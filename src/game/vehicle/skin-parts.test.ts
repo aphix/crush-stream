@@ -15,24 +15,26 @@ type Kind = (typeof KINDS)[number];
 
 /** The most skin (cm²) that may show before a grille, a lamp and a plate after each hit, more than as built: the worst measured of each style, rounded up, 1 where none was. Null: the style has no such part. */
 const SHOWN_CM2: Record<CarStyleId, Partial<Record<Hit, readonly [grille: number, lamp: number, plate: number | null]>>> = {
-  sedan: { "corner light": [1, 1, 1], "corner hard": [1, 1, 1], "front hard": [1, 1, 1], "rear hard": [1, 1, 1], beaten: [1, 5, 1] },
+  sedan: { "corner light": [1, 1, 1], "corner hard": [1, 1, 1], "front hard": [1, 1, 1], "rear hard": [1, 1, 1], beaten: [1, 1, 1] },
   hatchback: { "corner light": [1, 1, null], "corner hard": [1, 1, null], "front hard": [1, 1, null], "rear hard": [1, 1, null] },
   wagon: { "corner light": [1, 1, null], "corner hard": [1, 1, null], "front hard": [1, 1, null], "rear hard": [1, 1, null] },
-  coupe: { "corner light": [1, 1, 1], "corner hard": [1, 8, 1], "front hard": [1, 1, 1], "rear hard": [1, 1, 1] },
+  coupe: { "corner light": [1, 1, 1], "corner hard": [1, 6, 1], "front hard": [1, 1, 1], "rear hard": [1, 1, 1] },
   pickup: { "corner light": [1, 1, 1], "corner hard": [1, 1, 1], "front hard": [1, 1, 1], "rear hard": [1, 1, 1] },
-  police: { "corner light": [1, 1, 1], "corner hard": [1, 1, 1], "front hard": [1, 1, 1], "rear hard": [1, 1, 1], beaten: [1, 37, 1] },
+  police: { "corner light": [1, 1, 1], "corner hard": [1, 1, 1], "front hard": [1, 1, 1], "rear hard": [1, 1, 1], beaten: [1, 1, 1] },
   monster: { "corner light": [1, 1, 1], "corner hard": [1, 1, 1], "front hard": [1, 1, 1], "rear hard": [1, 1, 1] },
 };
-/** The most of a head or tail lamp's lens (cm²) that may stand over 8 mm off the skin under it after each hit: the worst measured, rounded up. A tail lamp's is the bumper's: pushed in, it takes the lower corners of the skin under the lens up to 4 cm with it. */
+/** The most of a head or tail lamp's lens (cm²) that may stand over 8 mm off the skin under it after each hit: the worst measured, rounded up. Rigid, the worst were 132, 12, 26, 149, 74, 44 and 125. */
 const GAP_CM2: Record<CarStyleId, Partial<Record<Hit, number>>> = {
-  sedan: { "corner light": 32, "corner hard": 132, "front hard": 82, "rear hard": 125, "side light": 91, beaten: 108 },
-  hatchback: { "corner light": 1, "corner hard": 12, "front hard": 7, "rear hard": 2 },
-  wagon: { "corner light": 1, "corner hard": 20, "front hard": 20, "rear hard": 1, beaten: 26 },
-  coupe: { "corner light": 68, "corner hard": 149, "front hard": 36, "rear hard": 37 },
-  pickup: { "corner light": 1, "corner hard": 74, "front hard": 1, "rear hard": 2 },
-  police: { "corner light": 1, "corner hard": 1, "front hard": 1, "rear hard": 44, beaten: 40 },
-  monster: { "corner light": 6, "corner hard": 27, "front hard": 1, "rear hard": 125 },
+  sedan: { "corner light": 1, "corner hard": 1, "front hard": 1, "rear hard": 1, "side light": 1, beaten: 1 },
+  hatchback: { "corner light": 1, "corner hard": 1, "front hard": 1, "rear hard": 1 },
+  wagon: { "corner light": 1, "corner hard": 1, "front hard": 1, "rear hard": 1, beaten: 1 },
+  coupe: { "corner light": 1, "corner hard": 1, "front hard": 1, "rear hard": 1 },
+  pickup: { "corner light": 1, "corner hard": 1, "front hard": 1, "rear hard": 1 },
+  police: { "corner light": 1, "corner hard": 1, "front hard": 1, "rear hard": 1, beaten: 1 },
+  monster: { "corner light": 1, "corner hard": 1, "front hard": 1, "rear hard": 2 },
 };
+/** The furthest (mm) any vertex of a head and of a tail lamp's lens, its corners among them, may have come off or gone into the skin drawn nearest it since built, over the same hits: the worst measured, rounded up. The sedan's head lamps lie in a fold of the skin, that far under its other side. */
+const CORNER_MM: Record<CarStyleId, readonly [head: number, tail: number]> = { sedan: [9, 7], hatchback: [1, 3], wagon: [1, 2], coupe: [1, 3], pickup: [1, 2], police: [2, 4], monster: [1, 9] };
 /** Where each style shows more than that with nothing sunk. No plate does: none was seen to need the sinking. */
 const BARE: Record<CarStyleId, readonly [Hit, Kind]> = {
   sedan: ["front hard", "lamp"],
@@ -91,6 +93,7 @@ function expectHeld(id: CarStyleId, hit: Hit): void {
 
 describe("given a car of each style after a light corner hit, or a hard one on its corner, its nose or its tail, the sedan and the police car after four in a row too", () => {
   for (const id of CAR_STYLE_IDS) {
+    // mutation: sed -i 's/^const TAIL_PROUD_M = 0.0054;/const TAIL_PROUD_M = 0;/' src/game/vehicle/car.ts
     it(`when the ${id}'s grille, lamps and plate are looked at, then no more skin shows before each than its style's worst, and more would with nothing sunk`, () => {
       for (const hit of HITS) if (SHOWN_CM2[id][hit]) expectHeld(id, hit);
       const [hit, kind] = BARE[id];
@@ -100,21 +103,35 @@ describe("given a car of each style after a light corner hit, or a hard one on i
   }
 });
 
-describe("given a car of each style after the same hits, the sedan after a light one on its flank and the wagon after four in a row too, its head and tail lamps rigid", () => {
+describe("given a car of each style after the same hits, the sedan after a light one on its flank and the wagon after four in a row too", () => {
   for (const id of CAR_STYLE_IDS) {
-    it(`when the ${id}'s lenses are looked at, then no more of any stands over 8 mm off the skin under it than its style's worst`, () => {
+    // mutation: sed -i '/^    this.bendLamps("head");/d; /^    this.bendLamps("tail");/d' src/game/vehicle/car.ts
+    it(`when the ${id}'s lenses are looked at, then no more of any stands over 8 mm off the skin under it than its style's worst, nor any corner further off than its worst`, () => {
       for (const [hit, most] of Object.entries(GAP_CM2[id]) as [Hit, number][]) {
         const fit = lampedFit(id, hit);
         const lamps = fit.held.filter(({ part }) => /^(head|tail) /.test(part));
         expect(lamps.length, "the control: a head and a tail lamp a side").toBe(4);
         for (const { part } of lamps) {
-          const { through } = fit.rows(part)[1]!;
+          const { through, off } = fit.rows(part)[1]!;
           expect(through, `the control: the ${part}'s lens is looked at`).not.toBeNull();
           expect(through!.fault, `${id}, ${hit}: cm² of the ${part}'s lens off its skin`).toBeLessThanOrEqual(most);
+          expect(off * 10, `${id}, ${hit}: mm the worst corner of the ${part}'s lens is off its skin`).toBeLessThanOrEqual(CORNER_MM[id][part.startsWith("head") ? 0 : 1]);
         }
       }
     });
   }
+});
+
+describe("given a coupe after a light hit on its left front corner", () => {
+  // mutation: sed -i 's/^const RIM_RUN = 0.012;/const RIM_RUN = Infinity;/' src/game/vehicle/part-variants.ts
+  it("when its head lamps are looked at, then at most 1 cm² of the skin shows between each lens and its bezel: the bezel bends with the lens", () => {
+    const fit = lampedFit("coupe", "corner light");
+    for (const lamp of ["head l", "head r"]) {
+      const { part, through } = fit.rows(`${lamp} lamp`)[2]!;
+      expect(part, "the control: the lamp's own layers are read").toBe(`${lamp} lamp, its layers`);
+      expect(through!.fault, `cm² between the ${lamp} lens and its bezel`).toBeLessThanOrEqual(1);
+    }
+  });
 });
 
 describe("given a wagon and a sedan hit on the nose, a corner, the nose again and the flank", () => {

@@ -10,7 +10,7 @@ import { drawnGeometry } from "./drawn-body.test-util.ts";
 import { type Bare, bareOf, openingUnder, type Spot, standsBefore } from "./fit-inside.test-util.ts";
 import { carInFitState, type ReadState } from "./fit-states.test-util.ts";
 import { type Eyes, FIT_KINDS, type Held, NO_SURFACE, pinnedCm2, type Shape, type SurfaceName, surfaceShape } from "./fit-table.test-util.ts";
-import { type Fault, LAMP_FAULTS, type LampReading, lampFaults, panelTriangles } from "./lamp-cover.test-util.ts";
+import { type Fault, LAMP_FAULTS, LAMP_LAYERS, type LampReading, lampFaults, panelTriangles } from "./lamp-cover.test-util.ts";
 import { PART_KIND, PartSeat } from "./part-geometry.ts";
 
 /** A panel swung further than this (rad) stands open. */
@@ -33,6 +33,8 @@ const HOLDS: readonly string[] = ["body", "front cover", "rear cover", "boot lid
 const PUSHED_M = 0.4;
 const PUSHED_CM2 = 50;
 const DROPPED_SHARE = 0.8;
+/** A lamp's lens among its layers. */
+const LENS_LAYER = LAMP_LAYERS.indexOf("lens");
 /** A point in every car's cabin (car frame, m): a pane or its trim looks away from it. */
 const CABIN = new THREE.Vector3(0, 0.9, 0);
 
@@ -211,12 +213,12 @@ export class CarFit {
     });
   }
 
-  private facesOf(name: SurfaceName, loose: DetachPart | null): Faces {
-    const key = `${name} ${loose?.name ?? ""}`;
+  private facesOf(name: SurfaceName, loose: DetachPart | null, drawn = false): Faces {
+    const key = `${name} ${loose?.name ?? ""} ${drawn}`;
     const known = this.faces.get(key);
     if (known) return known;
     const { shape, rides } = surfaceShape(this.car, name)!;
-    const triangles = this.trianglesIn(name === "body" ? { ...shape, geometry: this.skin } : shape, loose, this.laidFrame(rides, shape.object));
+    const triangles = this.trianglesIn(name === "body" && !drawn ? { ...shape, geometry: this.skin } : shape, loose, this.laidFrame(rides, shape.object));
     const made = new Faces(name, triangles, name === "body" ? bodyInView(this.style) : null);
     this.faces.set(key, made);
     return made;
@@ -256,7 +258,7 @@ export class CarFit {
   /** What `held` sits on and what may lie over that, as it is there now. */
   private surfacesOf(held: Held): [on: Faces[], over: Faces[]] {
     const loose = this.loose(held.rides);
-    const facesOf = (names: readonly SurfaceName[]): Faces[] => this.there(names, loose).map((name) => this.facesOf(name, loose));
+    const facesOf = (names: readonly SurfaceName[]): Faces[] => this.there(names, loose).map((name) => this.facesOf(name, loose, held.drawn));
     return [facesOf(held.on), facesOf(held.over)];
   }
 
@@ -310,6 +312,40 @@ export class CarFit {
       return readFit({ points }, on, { over, ...(since ? { since, alike: true } : {}) });
     };
     return read(this, held, read(built, was)).moved;
+  }
+
+  /** The vertices of the lens of `held` (of all of a lamp with none), its corners and rim among them. */
+  private lensPoints(held: Held): THREE.Vector3[] {
+    const { geometry, object } = held.shape;
+    const layers = geometry.userData.lampLayers as ArrayLike<number> | undefined;
+    const position = geometry.getAttribute("position");
+    const all = Array.from({ length: position.count }, (_, v) => v);
+    const lens = all.filter((v) => layers?.[v] === LENS_LAYER);
+    const matrix = this.laidFrame(held.rides, object).clone().multiply(object.matrixWorld);
+    return (lens.length > 0 ? lens : all).map((v) => new THREE.Vector3().fromBufferAttribute(position, v).applyMatrix4(matrix));
+  }
+
+  /** How far (cm) the worst vertex of the lens of `held` stands off or in the skin drawn nearest it, more than as built: `moved`, and the furthest out and in. A lens lies whole on its skin, so its corners are read as its middle is. Null where all it stood on is gone. */
+  private lensOff(held: Held): FitRow["fit"] {
+    const built = builtFit(this.style);
+    const was = built.held.find((one) => one.part === held.part)!;
+    const [rest, now] = [built.surfacesOf(was)[0], this.surfacesOf(held)[0]];
+    const points = this.lensPoints(held);
+    const spots = built.lensPoints(was).flatMap((stood, k) => {
+      const on = rest.map((faces) => ({ faces, ...faces.nearest(stood, blankNearest()) })).reduce((least, one) => (one.gap < least.gap ? one : least));
+      const faces = now.find(({ name }) => name === on.faces.name);
+      if (faces === undefined) return [];
+      // Only skin that faces as what it stood on does now: a dent brings an inner wall nearer.
+      const { gap, square, face, normal } = faces.nearest(points[k]!, blankNearest(), faces.normalOf(on.face, new THREE.Vector3()));
+      const [over, before] = [Math.sign(square) * gap * 100, Math.sign(on.square) * on.gap * 100];
+      return [{ over, moved: over - before, at: points[k]!.toArray(), surface: faces.name, face, normal: normal.toArray() }];
+    });
+    if (spots.length === 0) return null;
+    const worst = (of: (spot: (typeof spots)[number]) => number, by = of): Reading["moved"] => {
+      const { over, moved, ...spot } = spots.reduce((most, one) => (by(one) > by(most) ? one : most));
+      return { ...spot, cm: of({ over, moved, ...spot }) };
+    };
+    return { out: worst(({ over }) => over), in: worst(({ over }) => over, ({ over }) => -over), moved: worst(({ moved }) => moved, ({ moved }) => Math.abs(moved)), float: 0, read: 1, past: 0, hidden: 0, hiddenBy: "", collapsed: 0, setIn: false };
   }
 
   /** The reading of `part`; null for one this car has not. */
@@ -462,9 +498,10 @@ export class CarFit {
     }
     if (held.eyes === "lamp") {
       const beside = { ...row, note: "", fit: null, off: 0 };
+      const corners = this.lensOff(held);
       return [
         { ...row, through: this.lampThrough(held, LAMP_FAULTS.skin) },
-        { ...beside, part: `${part}, its lens`, through: this.lampThrough(held, LAMP_FAULTS.lens) },
+        { ...beside, part: `${part}, its lens`, fit: corners, off: Math.abs(corners?.moved.cm ?? 0), through: this.lampThrough(held, LAMP_FAULTS.lens) },
         { ...beside, part: `${part}, its layers`, on: "the lens over them", source: "userData.lampLayers", through: this.lampThrough(held, LAMP_FAULTS.own) },
       ];
     }

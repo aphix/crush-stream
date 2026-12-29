@@ -41,10 +41,17 @@ export class SeatDraw {
   private readonly packed: Int32Array;
   private readonly built: Int32Array;
   private builtCount = 0;
+  /** The same of a seat's own geometry, one bent off its variant (null: it draws the variant), and which write of it the draw's holds. */
+  private readonly packedOwn: (THREE.BufferGeometry | null)[];
+  private readonly builtOwn: (THREE.BufferGeometry | null)[];
+  private readonly ownAt: Int32Array;
+  /** Per seat, its first vertex in the geometry. */
+  private readonly starts: Int32Array;
   private readonly attributes: readonly string[];
   private room = { vertices: 0, indices: 0 };
-  /** Per buffer (`attributes`, the seat rows, the index), where the writes three has not uploaded yet begin (an item, Infinity: none): a rebuild marks only the seats it moved, and a buffer resets when three's upload of it calls back. */
+  /** Per buffer (`attributes`, the seat rows, the index), where the writes three has not uploaded yet begin (an item, Infinity: none) and end: a rebuild marks only the seats it moved, and a buffer resets when three's upload of it calls back. */
   private readonly pending: Float64Array;
+  private readonly pendingEnd: Float64Array;
   /** `seated` materials by their base. */
   private readonly flat = new Map<THREE.Material, THREE.Material>();
 
@@ -57,8 +64,13 @@ export class SeatDraw {
     this.texture = new THREE.DataTexture(this.data, SEAT_TEXTURE_WIDTH, rows, THREE.RGBAFormat, THREE.FloatType);
     this.packed = new Int32Array(capacity);
     this.built = new Int32Array(capacity);
+    this.packedOwn = Array.from({ length: capacity }, () => null);
+    this.builtOwn = Array.from({ length: capacity }, () => null);
+    this.ownAt = new Int32Array(capacity);
+    this.starts = new Int32Array(capacity);
     this.attributes = ["position", "normal", "uv", "color", ...(look === "tint" ? [PAINTED_ATTRIBUTE] : [])];
     this.pending = new Float64Array(this.attributes.length + 2).fill(Infinity);
+    this.pendingEnd = new Float64Array(this.pending.length);
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), seatMaterial(material, this.texture, look, this.lastTexture));
     // Seats span the pad and move every frame; a stale bound would cull live ones.
     this.mesh.frustumCulled = false;
@@ -83,8 +95,8 @@ export class SeatDraw {
 
   private readonly lastTexture = (): THREE.DataTexture => (this.motion ??= this.follow()).texture;
 
-  /** Pack a seat drawing `variant` at world `matrix` in `color` (and `glow`); false once the draw is full. */
-  put(variant: number, matrix: THREE.Matrix4, color: THREE.Color, glow?: THREE.Color): boolean {
+  /** Pack a seat drawing `variant`, or `own` in its stead (a geometry with the variants' attributes that moves its places and normals), at world `matrix` in `color` (and `glow`); false once the draw is full. */
+  put(variant: number, matrix: THREE.Matrix4, color: THREE.Color, glow?: THREE.Color, own: THREE.BufferGeometry | null = null): boolean {
     const row = this.count;
     if (row >= this.capacity) return false;
     const at = row * SEAT_TEXELS * 4;
@@ -100,6 +112,7 @@ export class SeatDraw {
     }
     this.motion?.hold(row, matrix, this.packed[row] !== variant);
     this.packed[row] = variant;
+    this.packedOwn[row] = own;
     this.count = row + 1;
     return true;
   }
@@ -108,8 +121,9 @@ export class SeatDraw {
   end(): void {
     const n = this.count;
     let same = n === this.builtCount;
-    for (let i = 0; same && i < n; i++) same = this.packed[i] === this.built[i];
+    for (let i = 0; same && i < n; i++) same = this.stands(i);
     if (!same) this.rebuild(n);
+    this.bend(n);
     this.mesh.visible = this.mesh.geometry.drawRange.count > 0;
     this.motion?.end(n, this.dirty);
     if (!this.dirty) return;
@@ -150,6 +164,11 @@ export class SeatDraw {
     return this.packed[i]!;
   }
 
+  /** What seat `i` draws, as packed: its own geometry, or its variant's. */
+  geometryAt(i: number): THREE.BufferGeometry {
+    return this.packedOwn[i] ?? this.variants[this.packed[i]!]!;
+  }
+
   /** Triangles the draw bills: the packed seats' own. */
   get triangles(): number {
     return this.mesh.geometry.drawRange.count / 3;
@@ -162,25 +181,52 @@ export class SeatDraw {
     return m;
   }
 
+  /** Whether the geometry holds seat `i` as it is packed. */
+  private stands(i: number): boolean {
+    return this.packed[i] === this.built[i] && this.packedOwn[i] === this.builtOwn[i];
+  }
+
+  /** Writes the places and normals of each seat whose own geometry was written since the draw's took them. */
+  private bend(n: number): void {
+    let from = Infinity;
+    let to = 0;
+    const position = this.mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const normal = this.mesh.geometry.getAttribute("normal") as THREE.BufferAttribute;
+    for (let i = 0; i < n; i++) {
+      const own = this.builtOwn[i]!;
+      if (own === null) continue;
+      const places = own.getAttribute("position") as THREE.BufferAttribute;
+      if (places.version === this.ownAt[i]) continue;
+      this.ownAt[i] = places.version;
+      const start = this.starts[i]!;
+      (position.array as Float32Array).set(places.array, start * 3);
+      (normal.array as Float32Array).set(own.getAttribute("normal").array, start * 3);
+      from = Math.min(from, start);
+      to = Math.max(to, start + places.count);
+    }
+    this.mark(this.attributes.indexOf("position"), position, from, to);
+    this.mark(this.attributes.indexOf("normal"), normal, from, to);
+  }
+
   /** Rewrites the geometry for the packed seats from the first seat that differs from the built ones: the seats before it keep their bytes, offsets and seat rows. */
   private rebuild(n: number): void {
     let vertices = 0;
     let indices = 0;
     for (let i = 0; i < n; i++) {
-      const g = this.variants[this.packed[i]!]!;
+      const g = this.geometryAt(i);
       vertices += g.getAttribute("position")?.count ?? 0;
       indices += g.index?.count ?? 0;
     }
     let first = 0;
     if (vertices > this.room.vertices || indices > this.room.indices) this.grow(vertices, indices);
-    else for (const shared = Math.min(n, this.builtCount); first < shared && this.packed[first] === this.built[first]; ) first++;
+    else for (const shared = Math.min(n, this.builtCount); first < shared && this.stands(first); ) first++;
     const geo = this.mesh.geometry;
     const seat = geo.getAttribute(SEAT_ATTRIBUTE).array as Float32Array;
     const index = geo.index!.array as Uint32Array;
     let v = 0;
     let k = 0;
     for (let i = 0; i < first; i++) {
-      const g = this.variants[this.packed[i]!]!;
+      const g = this.geometryAt(i);
       v += g.getAttribute("position")?.count ?? 0;
       k += g.index?.count ?? 0;
     }
@@ -188,9 +234,12 @@ export class SeatDraw {
     const k0 = k;
     for (let i = first; i < n; i++) {
       this.built[i] = this.packed[i]!;
-      const g = this.variants[this.packed[i]!]!;
+      this.builtOwn[i] = this.packedOwn[i]!;
+      this.starts[i] = v;
+      const g = this.geometryAt(i);
       const count = g.getAttribute("position")?.count ?? 0;
       if (count === 0) continue;
+      this.ownAt[i] = (g.getAttribute("position") as THREE.BufferAttribute).version;
       for (const name of this.attributes) {
         const a = geo.getAttribute(name);
         (a.array as Float32Array).set(g.getAttribute(name).array, v * a.itemSize);
@@ -208,11 +257,12 @@ export class SeatDraw {
     geo.setDrawRange(0, k);
   }
 
-  /** Items `from` to `to` of buffer `b` (`pending`) were written: it uploads from the earliest write three has not taken yet. */
+  /** Items `from` to `to` of buffer `b` (`pending`) were written: it uploads from the earliest to the last write three has not taken yet. */
   private mark(b: number, attr: THREE.BufferAttribute, from: number, to: number): void {
     if (to <= from) return;
     this.pending[b] = Math.min(this.pending[b]!, from);
-    upload(attr, this.pending[b]!, to);
+    this.pendingEnd[b] = Math.max(this.pendingEnd[b]!, to);
+    upload(attr, this.pending[b]!, this.pendingEnd[b]!);
   }
 
   /** A fresh geometry with room for `vertices` and `indices` and then some (a GL buffer never grows in place). Its buffers keep three's
@@ -226,12 +276,15 @@ export class SeatDraw {
       const size = sizes[names[b]!] ?? 1;
       geo.setAttribute(names[b]!, new THREE.BufferAttribute(new Float32Array(this.room.vertices * size), size).onUpload(() => {
           this.pending[b] = Infinity;
+          this.pendingEnd[b] = 0;
         }));
     }
     geo.setIndex(new THREE.BufferAttribute(new Uint32Array(this.room.indices), 1).onUpload(() => {
         this.pending[names.length] = Infinity;
+        this.pendingEnd[names.length] = 0;
       }));
     this.pending.fill(Infinity);
+    this.pendingEnd.fill(0);
     geo.setDrawRange(0, 0);
     this.mesh.geometry.dispose();
     this.mesh.geometry = geo;

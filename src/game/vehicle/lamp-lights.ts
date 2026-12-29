@@ -715,7 +715,8 @@ const LAMP_LOOK = {
 
 /** A car as the lamp batch reads it: its lamps (seat, state, kind, unit variant), whether it is on its brakes, and its drawn-only lamp fittings (a lid's share with its lamp and lid, a marker's tint). */
 interface LampCar {
-  readonly lamps: readonly { readonly seat: THREE.Object3D; readonly intact: boolean; readonly kind: LampKind; readonly variant: number }[];
+  /** `bend.bent`: the unit as a dent bent it, drawn in its variant's stead. */
+  readonly lamps: readonly { readonly seat: THREE.Object3D; readonly intact: boolean; readonly kind: LampKind; readonly variant: number; readonly bend?: { readonly bent: THREE.BufferGeometry | null } }[];
   readonly braking: boolean;
   readonly lampFittings: readonly {
     readonly seat: THREE.Object3D;
@@ -723,6 +724,7 @@ interface LampCar {
     readonly variant: number;
     readonly share: { readonly lamp: { readonly intact: boolean } | null; readonly lid: { readonly detached: boolean } | null } | null;
     readonly tint?: THREE.Color | null;
+    readonly bend?: { readonly bent: THREE.BufferGeometry | null } | null;
   }[];
 }
 
@@ -823,13 +825,13 @@ export class LampBatch {
     for (const car of cars) {
       for (const l of car.lamps) {
         if (!seatShown(l.seat)) continue;
-        this.put(!l.intact ? (l.kind === "head" ? 1 : 3) : l.kind === "head" ? 0 : car.braking ? TAIL_BRAKING : 2, l.seat, l.variant);
+        this.put(!l.intact ? (l.kind === "head" ? 1 : 3) : l.kind === "head" ? 0 : car.braking ? TAIL_BRAKING : 2, l.seat, l.variant, l.bend?.bent);
       }
       for (const f of car.lampFittings) {
         if (!seatShown(f.seat)) continue;
         // A lid's share goes dark with its lamp, and once its lid has torn off (the gate's high brake lamp has no lamp: only the lid).
         const dark = f.share !== null && (f.share.lamp?.intact === false || f.share.lid?.detached === true);
-        this.put(dark ? SHARE_BROKEN[f.kind] : car.braking ? FITTING_BRAKING[f.kind] : FITTING_MESH[f.kind], f.seat, f.variant, f.tint);
+        this.put(dark ? SHARE_BROKEN[f.kind] : car.braking ? FITTING_BRAKING[f.kind] : FITTING_MESH[f.kind], f.seat, f.variant, f.bend?.bent, f.tint);
       }
     }
     this.draw.end();
@@ -840,12 +842,12 @@ export class LampBatch {
     return this.n[b]!;
   }
 
-  private put(slot: number, seat: THREE.Object3D, variant: number, tint?: THREE.Color | null): void {
+  private put(slot: number, seat: THREE.Object3D, variant: number, bent?: THREE.BufferGeometry | null, tint?: THREE.Color | null): void {
     seat.updateWorldMatrix(false, false, true);
     const b = this.night ? slot : BY_DAY[slot]!;
     const [color, glow] = this.looks[b]!;
     const look = tint ? _tint.copy(color).multiply(tint) : color;
-    if (this.draw.put(this.first[b]! + (this.variants[b] === 1 ? 0 : variant), seat.matrixWorld, look, glow)) this.n[b]!++;
+    if (this.draw.put(this.first[b]! + (this.variants[b] === 1 ? 0 : variant), seat.matrixWorld, look, glow, bent)) this.n[b]!++;
   }
 
   dispose(): void {
