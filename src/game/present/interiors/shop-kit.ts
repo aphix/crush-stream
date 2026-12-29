@@ -63,7 +63,7 @@ const barberStation: Maker = (piece, look, _kind, out) => {
 };
 
 const barberChair: Maker = (_piece, look, _kind, out) => {
-  out.solid.push([post(0.22, 0.24, 0, 0.05), CHROME], [post(0.06, 0.06, 0.05, 0.4), CHROME], [part(0.52, 0.12, 0.5, 0.02, 0.4, 0), look.fabric], [part(0.12, 0.62, 0.48, -0.27, 0.48, 0), look.fabric], [part(0.1, 0.16, 0.26, -0.28, 1.12, 0), look.fabric], [part(0.22, 0.02, 0.36, 0.44, 0, 0), CHROME], [part(0.04, 0.4, 0.06, 0.32, 0.02, 0), CHROME]);
+  out.solid.push([post(0.22, 0.24, 0, 0.05), CHROME], [post(0.06, 0.06, 0.05, 0.4), CHROME], [part(0.52, 0.12, 0.5, 0.02, 0.4, 0), look.fabric], [part(0.12, 0.62, 0.48, -0.27, 0.48, 0), look.fabric], [part(0.1, 0.16, 0.26, -0.28, 1.12, 0), look.fabric], [part(0.22, 0.021, 0.36, 0.44, 0, 0), CHROME], [part(0.04, 0.4, 0.06, 0.32, 0.02, 0), CHROME]);
   for (const side of [-1, 1]) out.solid.push([part(0.42, 0.05, 0.07, -0.02, 0.68, side * 0.29), look.trim], [part(0.05, 0.2, 0.05, 0.1, 0.48, side * 0.28), CHROME]);
 };
 
