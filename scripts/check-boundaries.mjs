@@ -75,7 +75,7 @@ const HOT = {
   "src/game/present/engine-marks.ts": ["paint", "paintFine", "wipeGpu", "press", "walk", "print", "lie"],
   "src/game/present/snow-tracks.ts": ["roll", "print", "corner", "place", "upload", "lift"],
   "src/game/present/snow-press.ts": ["lift", "again", "touch", "drag", "shadowOf", "boxShadow"],
-  "src/game/present/snow-steps.ts": ["begin", "stop", "person", "animal", "comesDown", "put"],
+  "src/game/present/snow-steps.ts": ["begin", "stop", "person", "rest", "animal", "comesDown", "put"],
   "src/game/engine/body-follow.ts": ["recordTarget", "followAnchor"],
   "src/game/engine/people-index.ts": ["personOf", "kindOf", "idOf"],
   "src/game/engine/openworld-shared.ts": ["hear", "fresh", "bodyRecords", "drawnAt", "writePoseRows", "poseRows", "hide", "writeDummies", "threw", "dummy", "took", "personOfDummy", "knows", "giveBackRows", "unfollowRecorded", "placeable", "sortByDistance", "place", "drewBody", "drewDummy", "throwDummy", "reapDummies", "stale", "forgetDummy", "drawFigure", "isAstray"],

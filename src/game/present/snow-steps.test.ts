@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as THREE from "three";
+import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { LOOK, STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
 import { createCrowdPoses, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
@@ -10,7 +11,7 @@ import { AnimalArt } from "./animal-art.ts";
 import { ANIMAL_SHAPES } from "./animal-shapes.ts";
 import { CivilianArt } from "./civilian-art.ts";
 import { IN_SIGHT, sightWhere } from "./civilian-art.test-util.ts";
-import { CrowdSteps } from "./snow-steps.ts";
+import { CrowdSteps, DRAWN } from "./snow-steps.ts";
 import { FOOTPRINT, FP, KIND } from "./snow-tracks.ts";
 
 /** `walked`: how far (m) whoever laid it had come. */
@@ -106,6 +107,37 @@ describe("given a resident without a body who walks 6 m through snow", () => {
   });
 });
 
+describe("given somebody without a body who does not walk", () => {
+  const [SOLE, BOX] = [String(KIND.shoe), String(KIND.box)];
+
+  /** The kinds of the prints she leaves in `frames` frames, doing `activity`. */
+  function atRest(activity: number, frames: number): number[] {
+    const kinds: number[] = [];
+    const steps = new CrowdSteps(1, { print: (kind) => void kinds.push(kind) });
+    const poses = createCrowdPoses(1);
+    poses.shown[0] = 1;
+    poses.age[0] = 30;
+    poses.activity[0] = activity;
+    DRAWN.fill(0);
+    for (let frame = 0; frame < frames; frame++) if (steps.begin()) steps.person(poses, 0, false);
+    return kinds;
+  }
+
+  // mutation: sed -i 's/^      this.rest(poses, row);/      this.stop(row);/' src/game/present/snow-steps.ts
+  // mutation: sed -i 's/^      const isShin = kneels \&\& foot === 1;/      const isShin = false;/' src/game/present/snow-steps.ts
+  // mutation: sed -i 's/^    if (cycles\[first + RESTS\] === activity .*/    void first;/' src/game/present/snow-steps.ts
+  it("when she stands, kneels or sits for 100 frames, then she leaves two soles, a sole and a shin, and nothing, each once", () => {
+    expect(atRest(ACTIVITY.none, 100).join(), "standing").toBe(`${SOLE},${SOLE}`);
+    expect(atRest(ACTIVITY.kneel, 100).join(), "kneeling").toBe(`${SOLE},${BOX}`);
+    expect(atRest(ACTIVITY.sitSteps, 100), "sitting").toHaveLength(0);
+  });
+
+  // mutation: sed -i 's/^const AGAIN_FRAMES = 2048;/const AGAIN_FRAMES = 1e9;/' src/game/present/snow-steps.ts
+  it("when she stands on for 5000 frames, then she has been pressed in again, so the snow does not close under her", () => {
+    expect(atRest(ACTIVITY.idle, 5000).length).toBeGreaterThanOrEqual(6);
+  });
+});
+
 describe("given a dog and a cat who walk 4 m through snow", () => {
   // mutation: sed -i 's/^    this.treadSnow(this.steps, poses, 0, .*/    void 0;/' src/game/present/animal-art.ts
   // mutation: sed -i 's/(paw === 0 || paw === 3 ? 0.25 : -0.25)/0.25/' src/game/present/snow-steps.ts
@@ -117,7 +149,7 @@ describe("given a dog and a cat who walk 4 m through snow", () => {
         const strides = 4 / shape.stride;
         expect(prints.length, `${name}: prints`).toBeGreaterThanOrEqual(4 * Math.floor(strides) - 4);
         expect(prints.length, `${name}: prints`).toBeLessThanOrEqual(4 * Math.ceil(strides) + 4);
-        expect(new Set(prints.map((print) => print.kind)), `${name}: paws`).toEqual(new Set([KIND.paw]));
+        expect(prints.every((print) => print.kind === KIND.paw), `${name}: paws`).toBe(true);
         const lefts = prints.filter((print) => print.x > 0);
         expect(Math.abs(lefts.length * 2 - prints.length), `${name}: as many on either side`).toBeLessThanOrEqual(2);
         const landings = [...new Set(prints.map((print) => print.walked))];

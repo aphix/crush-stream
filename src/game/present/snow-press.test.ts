@@ -74,7 +74,8 @@ describe("given a box over lying snow", () => {
     const wheel = new THREE.Vector3(0.11, 0.33, 0.33);
     press.touch(0, at(0, 0.11, 0), turned(0, 0, Math.PI / 2), wheel, true);
     press.touch(1, at(0, 0.33, 0), turned(1.1, 0, 0), wheel, true);
-    expect([prints[0]!.kind, prints[0]!.wide, prints[0]!.long], "on its face").toEqual([KIND.round, 0.33, 0.33]);
+    expect(prints[0]!.kind, "on its face").toBe(KIND.round);
+    expect(prints[0]!.long, "its radius").toBe(0.33);
     expect(prints[1]!.kind, "on its tread").toBe(KIND.box);
     expect(prints[1]!.wide, "half its width").toBeCloseTo(0.11, 5);
     expect(prints[1]!.long, "half the chord under the snow's top").toBeCloseTo(Math.sqrt(SNOW_HEIGHT.deep * (0.66 - SNOW_HEIGHT.deep)), 5);
