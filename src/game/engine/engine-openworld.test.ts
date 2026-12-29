@@ -572,7 +572,7 @@ describe("given the hook aimed at the drawn people of the open world", () => {
     const c = shownOnTheHost(harness);
     const { poses } = harness.crowd();
     const calls: string[] = [];
-    harness.director["interiors"] = { update: () => {}, holdFloorAt: (x, z) => void calls.push(`floor ${x === poses.x[c] && z === poses.z[c]}`), dispose: () => {} };
+    harness.director["interiors"] = { update: () => {}, holdFloorAt: (x, z) => void calls.push(`floor ${x === poses.x[c] && z === poses.z[c]}`), isBuiltAt: () => true, dispose: () => {} };
     const bodies = harness.director["bodies"]!;
     const stand = bodies.stand.bind(bodies);
     bodies.stand = (...asked) => {

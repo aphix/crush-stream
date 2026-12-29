@@ -249,6 +249,7 @@ type InteriorArt = {
   update(eyeX: number, eyeZ: number, dt: number, sight: SightField, openers: DoorOpeners): void;
   /** The interior around (x, z) is held whole for the physics now, until the next `update` finds no hooked body in it. */
   holdFloorAt(x: number, z: number): void;
+  isBuiltAt(x: number, z: number): boolean;
   dispose(): void;
 };
 /** What the open world needs of the engine. */
@@ -1464,6 +1465,11 @@ export class OpenWorldDirector {
   /** How far (m) along `ray`, at most `reach`, the bars of a cell let anything pass. */
   private toBars(ray: LookRay, reach: number): number {
     return barsMet(this.station?.cells ?? NO_CELLS, ray, reach);
+  }
+
+  /** Whether the room at (x, z), if any, is there to be seen. */
+  isRoomBuilt(x: number, z: number): boolean {
+    return this.interiors?.isBuiltAt(x, z) ?? true;
   }
 
   /** The cell a player is held in whom the law sets down at (x, z), its room's floor held for him from now on; null: he is set down free where he stands. */

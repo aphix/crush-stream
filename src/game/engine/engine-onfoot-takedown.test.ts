@@ -7,6 +7,7 @@ import { PoseSmoothing } from "../present/civilian-anim-smoothing.ts";
 import { type Capture, HEAD, newCapture, posed, TORSO } from "../present/civilian-anim.test-util.ts";
 import { PARTS } from "../present/ragdoll-body.ts";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
+import { cellAt } from "../world/openworld/openworld-cells.test-util.ts";
 import { CELL_STAY_S } from "./engine-onfoot-cell.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 
@@ -166,6 +167,47 @@ describe("given the player on foot in the open world, cuffed by a cop", () => {
     rig.hold("KeyW", 1);
     rig.hold("KeyS", 1);
     expect(rig.torso().distanceTo(from), "he walks (m)").toBeGreaterThan(0.1);
+  });
+});
+
+describe("given the player on foot in the open world, whom the law sets down in a cell across the city", () => {
+  /** The law's two ways there: a cop's blow, and a finished arrest. */
+  const WAYS = [
+    { it: "his cop has struck him down", go: () => law().foot.players[0]!.knockOut(rig.engine["openWorld"]["seconds"]) },
+    { it: "he was brought there", go: () => {
+      const { doorX, doorZ } = rig.engine["openWorld"]["map"]!.places.find((place) => place.cells !== undefined)!;
+      rig.engine["openWorld"]["ports"].law!.footArrest.delivered(doorX, doorZ, 0);
+      expect(rig.engine["veilBlack"], "black the same frame").toBe(1);
+    } },
+  ];
+
+  // mutation: sed -i 's/^    return this.isOut || this.arrivingFor < ARRIVE_SECONDS;/    return this.isOut;/; s/^    if (this.isBlind) this.cam.cut();/    void 0;/' src/game/engine/engine-onfoot.ts
+  it.each(WAYS)("when $it, then from the first moment the black is not whole his view stands in that cell, its room built round it", ({ go }) => {
+    onFootFacing(0);
+    chased(0, COMES_FROM_M);
+    until(new Drawn(), 25, () => rig.phase() === "arrested");
+    go();
+    const { onFoot, camera, openWorld } = { onFoot: rig.engine["onFoot"], camera: rig.engine["camera"], openWorld: rig.engine["openWorld"] };
+    const { cells } = openWorld["station"]!;
+    let covered = 0;
+    let seen = 0;
+    let wrong = 0;
+    for (let t = 0; t < 4; t += FRAME) {
+      const cell = onFoot["cell"].index;
+      rig.run(FRAME);
+      if (cell < 0) continue;
+      if (rig.engine["veilBlack"] === 1) {
+        covered++;
+        continue;
+      }
+      seen++;
+      const { x, z } = camera.position;
+      if (cellAt(cells, x, z) !== cell || !openWorld.isRoomBuilt(x, z)) wrong++;
+    }
+    expect(covered, "control: frames of black in the cell").toBeGreaterThan(0);
+    expect(covered * FRAME, "and it lifts soon (s)").toBeLessThan(0.5);
+    expect(seen, "control: frames he sees it").toBeGreaterThan(60);
+    expect(wrong, "frames he sees anything else").toBe(0);
   });
 });
 

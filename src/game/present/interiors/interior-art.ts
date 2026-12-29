@@ -561,6 +561,18 @@ export class InteriorSet {
     if (changed) this.solidsListener?.(this.heldSolids());
   }
 
+  /** Whether the interior around (x, z) is built and furnished, or there is none. */
+  isBuiltAt(x: number, z: number): boolean {
+    let around = false;
+    for (let at = 0; at < this.entries.length; at++) {
+      const entry = this.entries[at]!;
+      if (!inFootprint(entry.place, x, z)) continue;
+      if (entry.shellBuilt && entry.detailBuilt) return true;
+      around = true;
+    }
+    return !around;
+  }
+
   /** Whether the room the holding cells are in is held whole: only then do their doors count for the physics. */
   private holdsStation(): boolean {
     for (let at = 0; at < this.entries.length; at++) if (this.entries[at]!.place.cells !== undefined) return this.entries[at]!.solids === SOLIDS.full;

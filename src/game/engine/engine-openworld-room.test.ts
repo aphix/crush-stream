@@ -691,7 +691,7 @@ describe("given a host and two guests in an open-world room with a police statio
     const sides = [r.host, r.guest, r.second!];
     for (const { director } of sides) {
       director["station"] = stationCells(city);
-      director["interiors"] = { update: () => {}, holdFloorAt: () => {}, dispose: () => {} };
+      director["interiors"] = { update: () => {}, holdFloorAt: () => {}, isBuiltAt: () => true, dispose: () => {} };
     }
     const { box } = r.host.director["station"]!.cells[CELL]!;
     r.guest.walk.path = { x0: (box.x0 + box.x1) / 2, z0: (box.z0 + box.z1) / 2, vx: 0, vz: 0, t0: 0, posture: BODY_POSTURE.stand };
