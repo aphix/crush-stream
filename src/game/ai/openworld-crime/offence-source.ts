@@ -71,6 +71,10 @@ export interface FootArrestPorts {
   busted(seconds: number): void;
   /** A cop has laid hands on him, or he is loose again: held, his walker only pulls. */
   held(on: boolean): void;
+  /** Arrested on a roof he climbs down way `way` of the city (`OpenWorldMap.ways`) by himself, his cop behind him. */
+  climbsDown(way: number): void;
+  /** He goes down through the house he has climbed into: out of sight till he is led again. */
+  goesIn(): void;
   /** Where the cop leads him now: his walker goes there, on the way to a patrol car or to the station. */
   led(x: number, z: number): void;
   /** Patrol car `carIndex` (the engine's list) has him aboard: he is off the street. */

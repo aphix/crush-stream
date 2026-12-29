@@ -13,7 +13,7 @@ const CORNER_SLACK = 0.1;
 /** A cop somebody shook off needs this long (s) before he goes for him again: the length of the clip he takes the blow in. */
 const DAZED_SECONDS = ACTIVITY_SECONDS.hit;
 
-export const COP_MODE = { patrol: 0, respond: 1, grip: 2, returning: 3, off: 4, escort: 5, down: 6, riding: 7, tackle: 8 } as const;
+export const COP_MODE = { patrol: 0, respond: 1, grip: 2, returning: 3, off: 4, escort: 5, down: 6, riding: 7, tackle: 8, climb: 9, roof: 10, inside: 11 } as const;
 
 /** The foot cops: walkers 0 .. FOOT_COP_COUNT - 1. The ones on patrol wander the sidewalks on seeded turns; a case calls the nearest free ones, who run to what they are aimed at. */
 export class FootCops {
@@ -87,7 +87,7 @@ export class FootCops {
 
   /** Whether cop `cop` is out on the street: not in his car, not down from a car's knock. */
   onStreet(cop: number): boolean {
-    return this.mode[cop] !== COP_MODE.off && this.mode[cop] !== COP_MODE.down && this.mode[cop] !== COP_MODE.riding;
+    return this.mode[cop] !== COP_MODE.off && this.mode[cop] !== COP_MODE.down && this.mode[cop] !== COP_MODE.riding && this.mode[cop] !== COP_MODE.inside;
   }
 
   /** Cop `cop` goes back to patrol; the car's cop runs back to where it stepped out, to its car. A cop down stays down. */
@@ -95,6 +95,12 @@ export class FootCops {
     this.caseOf[cop] = -1;
     if (this.mode[cop] === COP_MODE.down) return;
     this.walkers.halt(cop);
+    // Up on the roofs, or on his way there, he comes down first (`CopClimbs`).
+    if (this.mode[cop] === COP_MODE.climb || this.mode[cop] === COP_MODE.inside) return;
+    if (this.walkers.y[cop]! > 0) {
+      this.mode[cop] = COP_MODE.roof;
+      return;
+    }
     if (cop !== CAR_COP) this.mode[cop] = COP_MODE.patrol;
     else if (this.onStreet(cop)) this.mode[cop] = COP_MODE.returning;
   }
@@ -200,7 +206,26 @@ export class FootCops {
 
   /** Cop `cop` runs again for its case. */
   resume(cop: number): void {
-    this.mode[cop] = COP_MODE.respond;
+    this.mode[cop] = this.walkers.y[cop]! > 0 ? COP_MODE.roof : COP_MODE.respond;
+  }
+
+  /** Cop `cop` is down from the roofs: he runs for his case, or walks his beat. */
+  backOnStreet(cop: number): void {
+    if (this.caseOf[cop]! >= 0) this.resume(cop);
+    else this.release(cop);
+  }
+
+  /** Whether cop `cop` is on his feet after somebody with free hands. */
+  isAfter(cop: number): boolean {
+    return this.mode[cop] === COP_MODE.respond || this.mode[cop] === COP_MODE.roof;
+  }
+
+  x(cop: number): number {
+    return this.walkers.x[cop]!;
+  }
+
+  z(cop: number): number {
+    return this.walkers.z[cop]!;
   }
 
   gapTo(cop: number, x: number, z: number): number {

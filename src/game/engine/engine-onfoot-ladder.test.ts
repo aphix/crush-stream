@@ -135,4 +135,32 @@ describe("given the real engine in the open world, its player on foot at the lad
     const { street } = law["scene"].foot.players[rig.engine["openWorld"]["ports"].ownActor()]!;
     expect(hypot2(street.x - foot.x, street.z - foot.z), "where the street waits for him (m from the foot)").toBeLessThan(0.01);
   });
+
+  // mutation: sed -i 's/^    const holding = walker.state === "climb" \&\& this.climb.step(dt, -1, 0, false);/    const holding = walker.state === "climb" \&\& this.climb.step(dt, 0, 0, false);/' src/game/engine/engine-onfoot-interact.ts
+  it("when he is arrested on a roof, then he climbs down the ladder by himself whatever he presses; down a hatch he comes out at the house's door", () => {
+    const law = rig.engine["openWorld"]["ports"].law!.footArrest;
+    for (const kind of [WAY.ladder, WAY.hatch]) {
+      rig.freshAtWheel();
+      const way = waysOf(kind, 1)[0]!;
+      standAt(way.topX, way.top, way.topZ, 0);
+      law.busted(0);
+      rig.engine["keys"].add("KeyW");
+      law.climbsDown(lots.ways.indexOf(way));
+      rig.run(1);
+      expect(rig.walker().state, `way of kind ${kind}: on the rungs`).toBe("climb");
+      for (let at = 0; at < CLIMB_S && rig.walker().state === "climb"; at += 0.1) rig.run(0.1);
+      rig.engine["keys"].delete("KeyW");
+      rig.run(0.5);
+      expect(Math.abs(feet() - way.foot), `way of kind ${kind}: his feet from its floor (m)`).toBeLessThan(ON_FLOOR);
+      expect(rig.phase(), `way of kind ${kind}: in custody still`).toBe("arrested");
+      if (kind !== WAY.hatch) continue;
+      const door = lots.places[way.place]!;
+      law.goesIn();
+      rig.run(FRAME);
+      law.led(door.doorX, door.doorZ);
+      rig.run(0.5);
+      expect(hypot2(rig.torso().x - door.doorX, rig.torso().z - door.doorZ), "at the house's door (m)").toBeLessThan(1.5);
+      expect(feet(), "on its stoop or the street").toBeLessThan(1.5);
+    }
+  });
 });

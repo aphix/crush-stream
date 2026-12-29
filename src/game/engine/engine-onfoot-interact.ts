@@ -264,6 +264,25 @@ export class OnFootInteract {
     this.hangOn();
   }
 
+  /** Cuffed, he climbs down way `way` with no say in it (`comesDown`). */
+  climbDown(way: number): void {
+    this.letGo();
+    this.index = way;
+    this.goClimb();
+  }
+
+  /** A frame of that climb: true while he is on the ladder. */
+  comesDown(dt: number): boolean {
+    if (this.doing !== "climb") return false;
+    const { walker } = this.host.ragdolls;
+    const holding = walker.state === "climb" && this.climb.step(dt, -1, 0, false);
+    if (walker.state === "climb") this.hangOn();
+    if (holding) return true;
+    walker.stepOff();
+    this.finish();
+    return false;
+  }
+
   /** His figure and his body where the climb has him. */
   private hangOn(): void {
     const { at, way } = this.climb;

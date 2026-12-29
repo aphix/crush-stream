@@ -162,7 +162,7 @@ export class Chases {
     if (asks) this.lookForStolen(actor, seconds);
     if (this.ladder.step[rung] !== CHASE_STEP.none) {
       const there = player.body.present ? this.onFoot(player) : this.atWheel(this.carDrivenBy(actor));
-      this.ladder.tick(rung, there && this.isSeen(), dt);
+      this.ladder.tick(rung, there && (player.isUp ? player.isSeenUp() : this.isSeen()), dt);
       if (there) this.addQuarry(rung);
       if (player.body.present) this.goOnFoot(actor, seconds);
       else if (there) {

@@ -158,7 +158,7 @@ export class PlayerHold {
     let bestGap = Infinity;
     for (let index = 0; index < COPS_PER_CASE; index++) {
       const cop = table.copAt(caseIndex, index);
-      if (cop < 0 || cop === but || !cops.onStreet(cop) || Math.abs(walkers.y[cop]! - body.feet) > HOLD_HEIGHT) continue;
+      if (cop < 0 || cop === but || !cops.isAfter(cop) || Math.abs(walkers.y[cop]! - body.feet) > HOLD_HEIGHT) continue;
       const gap = cops.gapTo(cop, body.x, body.z);
       if (gap >= bestGap) continue;
       best = cop;
@@ -229,7 +229,7 @@ export class PlayerHold {
     const x = body.x + detSin(bearing) * far;
     const z = body.z + detCos(bearing) * far;
     // With his back to a wall they take hold of him from the side they stand on.
-    if (walkers.straightClear(body.x, body.z, x, z)) walkers.shift(cop, x, z, CRIME_STEP_SECONDS);
+    if (walkers.canStep(cop, x, z)) walkers.shift(cop, x, z, CRIME_STEP_SECONDS);
     cops.aimX[cop] = body.x;
     cops.aimZ[cop] = body.z;
     if (this.gripAt[which] === Infinity && cops.gapTo(cop, body.x, body.z) <= near + HAS_GRIP) this.gripAt[which] = seconds;

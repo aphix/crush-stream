@@ -9,20 +9,22 @@ import { blankNerve, CASE_KIND, CASE_PHASE, CaseTable, INDOORS, isHeldMode, SUBJ
 import { crimeDraw } from "./crime-draw.ts";
 import { BREAK, breakOf, WILL } from "./suspect-will.ts";
 import { CHASE_STEP, ChaseLadder, DEED, RUNG } from "./chase-ladder.ts";
-import { CAR_COP, COP_DOWN_SECONDS, COP_SIGHT, COPS_PER_CASE, CRIME_STEP_SECONDS, CRIME_STREAM, FACE_GAP, FOOT_COP_COUNT, FOOT_COPS_PER_CASE, GRIP_SECONDS, JAYWALK_AGAIN_SECONDS, MAX_SUBJECTS, PATROL_COPS, POLL_EVERY_STEPS, RAN_HEARD_SECONDS, STAND_OFF, STARTLED_SECONDS, SUBJECTS_PER_CASE, TRAIL_SECONDS } from "./crime-constants.ts";
+import { CAR_COP, COP_DOWN_SECONDS, COP_SIGHT, COPS_PER_CASE, CRIME_STEP_SECONDS, CRIME_STREAM, FACE_GAP, FOOT_COP_COUNT, FOOT_COPS_PER_CASE, GRIP_SECONDS, HOLD_HEIGHT, JAYWALK_AGAIN_SECONDS, MAX_SUBJECTS, PATROL_COPS, POLL_EVERY_STEPS, RAN_HEARD_SECONDS, STAND_OFF, STARTLED_SECONDS, SUBJECTS_PER_CASE, TRAIL_SECONDS } from "./crime-constants.ts";
 import { Arrests, stationOf, type ArrestCars } from "./arrests.ts";
 import { FightRules } from "./fight-rules.ts";
 import { CrossingWatch } from "./crossing-watch.ts";
 import { PlayerLaw } from "./player-law.ts";
 import { Flight } from "./flight.ts";
+import { CopClimbs } from "./cop-climbs.ts";
 import { CopSpacing } from "./cop-spacing.ts";
 import { CopTackles } from "./cop-tackle.ts";
 import { COP_MODE, FootCops } from "./foot-cops.ts";
+import { RoofRoutes } from "./roof-routes.ts";
 import type { PatrolCars } from "./patrol-cars.ts";
 import { FootWalkers } from "./foot-walkers.ts";
 import { Getaways } from "./getaways.ts";
 import { Suspects } from "./suspects.ts";
-import type { CrossingSignals, FootArrestPorts, LawPorts, LawSenses, LineOfSight, OffenceSource, OtherCopsSee, Spot, Walk } from "./offence-source.ts";
+import type { CrossingSignals, FootArrestPorts, FootBody, LawPorts, LawSenses, LineOfSight, OffenceSource, OtherCopsSee, Spot, Walk } from "./offence-source.ts";
 
 /** What the patrol cars need of the cases: to hear of them, to be let go when their case no longer needs them, and the cars themselves (null: the law is on foot) for the arrested to be driven to the station in. */
 interface LawHooks {
@@ -36,6 +38,9 @@ interface LawHooks {
   /** A suspect put foot cop `cop` down in a fight, along (dirX, dirZ). */
   copBeaten(cop: number, dirX: number, dirZ: number): void;
 }
+
+/** A cop on the roofs sees somebody on one no more than this (m) higher or lower. */
+const ROOF_SIGHT = 4;
 
 /**
  * The law on foot. Cops patrol the sidewalks; when the society holds a crime or a fight against someone (`OffenceSource`) the nearest free cops are called, run to the suspect (radio keeps them on
@@ -58,6 +63,8 @@ export class FootLaw {
   /** The runners who go for a car. */
   readonly getaways: Getaways;
   readonly tackles: CopTackles;
+  /** The cops who go up after somebody on a roof. */
+  readonly climbs: CopClimbs;
   /** Where the cops stand round whoever they deal with. */
   readonly spacing: CopSpacing;
   private readonly map: OpenWorldMap;
@@ -113,6 +120,11 @@ export class FootLaw {
       },
       breakOf: (slot, copHurt) => this.breakOf(slot, copHurt),
       brokeOut: (slot) => this.brokeOut(slot),
+    });
+    const routes = new RoofRoutes(map);
+    this.walkers.roofs = routes;
+    this.climbs = new CopClimbs(this.cops, this.walkers, routes, map.places, this.players, (cop, body) => {
+      if (this.authority) hooks.copBeaten(cop, body.dirX, body.dirZ);
     });
     this.tackles = new CopTackles(this.cops, this.walkers);
     this.spacing = new CopSpacing(this.table, this.cops, this.walkers, this.players);
@@ -182,6 +194,19 @@ export class FootLaw {
   /** Whether any cop, on foot or in a patrol car, within `COP_SIGHT` m of (x, z) sees it. */
   copSeesSpot(x: number, z: number): boolean {
     return this.copSees(x, z, COP_SIGHT) || (this.otherCopsSee?.(x, z, COP_SIGHT) ?? false);
+  }
+
+  /** Whether any cop sees the player of `body`: up on a roof only one on the roofs with him, or one in the street who has him over the parapet. */
+  copSeesPlayer(body: FootBody): boolean {
+    const roof = body.feet > HOLD_HEIGHT ? this.climbs.routes.roofOf(body.x, body.feet, body.z) : -1;
+    if (roof < 0) return this.copSeesSpot(body.x, body.z);
+    for (let cop = 0; cop < FOOT_COP_COUNT; cop++) {
+      const gap = this.cops.gapTo(cop, body.x, body.z);
+      if (!this.cops.onStreet(cop) || gap > COP_SIGHT) continue;
+      if (this.walkers.y[cop]! > HOLD_HEIGHT && Math.abs(this.walkers.y[cop]! - body.feet) < ROOF_SIGHT) return true;
+      if (this.walkers.y[cop] === 0 && this.climbs.routes.overEdge(roof, body.x, body.z, this.walkers.x[cop]!, this.walkers.z[cop]!, this.spot) && this.sees(cop, this.spot.x, this.spot.z)) return true;
+    }
+    return false;
   }
 
   /** The engine's calls for player `actor`'s arrest when he is this machine's own player; null for any other. */
@@ -285,7 +310,10 @@ export class FootLaw {
     for (let caseIndex = 0; caseIndex < this.table.phase.length; caseIndex++) {
       if (this.table.phase[caseIndex] !== CASE_PHASE.free) this.stepCase(caseIndex);
     }
-    for (let cop = 0; cop < FOOT_COP_COUNT; cop++) this.cops.step(cop, this.stepIndex);
+    for (let cop = 0; cop < FOOT_COP_COUNT; cop++) {
+      this.cops.step(cop, this.stepIndex);
+      this.climbs.step(cop, this.seconds);
+    }
     this.spacing.keepApart();
     this.arrests.step(this.seconds);
     this.releaseHeld();

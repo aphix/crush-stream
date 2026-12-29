@@ -41,6 +41,8 @@ export type ActorPlace = { x: number; y: number; z: number; heading: number; vel
 /** A player whose torso is this far (m) over the ground a car stands on, within `ON_CAR_M` of its middle, is up on it. */
 const ON_CAR_UP = 1.6;
 const ON_CAR_M = 1.8;
+/** A cop with his feet this far (m) up is in nobody's way in the street. */
+const OVERHEAD = 2;
 /** One who lies has his torso as low as somebody in the first steps of a cellar: down to this far (m) under his feet's place he is on the street. */
 const LIES_LOW = 1.2;
 /** Somebody this near (m) sees him play the fool, one of them every so often (s). */
@@ -273,7 +275,7 @@ export class OpenWorldLaw {
   feedCops(walkers: CrowdWalkers): void {
     const poses = this.scene.copPoses;
     for (let cop = 0; cop < FOOT_COP_COUNT; cop++) {
-      if (poses.shown[cop] === 0) continue;
+      if (poses.shown[cop] === 0 || poses.feetY[cop]! > OVERHEAD) continue;
       const speed = poses.speed[cop]!;
       walkers.addBody(poses.x[cop]!, poses.z[cop]!, detSin(poses.yaw[cop]!) * speed, detCos(poses.yaw[cop]!) * speed);
     }

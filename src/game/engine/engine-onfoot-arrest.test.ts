@@ -569,7 +569,7 @@ describe("given the real engine on the open world, the player on foot on the par
     expect(rig.torso().distanceTo(stood), "and he runs").toBeGreaterThan(2);
   });
 
-  // mutation: sed -i 's/^    if (isLed) this.interact.grasped(GRASP.cuffed, wallDt);/    if (isLed) void GRASP;/' src/game/engine/engine-onfoot.ts
+  // mutation: sed -i 's/^    else if (isLed) this.interact.grasped(GRASP.cuffed, wallDt);/    else if (isLed) void GRASP;/' src/game/engine/engine-onfoot.ts
   it("when he is led off, then he is drawn in cuffs, and once he is set down in his own body", () => {
     const from = busted();
     law().led(from.x + LED_M, from.z);

@@ -100,7 +100,7 @@ export class CopSpacing {
   /** Whether cop `cop` is out on his own feet with nobody in his hands. */
   private givesWay(cop: number): boolean {
     const mode = this.cops.mode[cop];
-    return mode === COP_MODE.patrol || mode === COP_MODE.respond || mode === COP_MODE.returning;
+    return mode === COP_MODE.patrol || mode === COP_MODE.respond || mode === COP_MODE.returning || mode === COP_MODE.roof;
   }
 
   private keepOffPlayers(cop: number): void {

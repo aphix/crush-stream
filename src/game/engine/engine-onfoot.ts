@@ -352,6 +352,18 @@ export class OnFootDirector {
     else if (this.steer.haul(_haul)) followAnchor(bodyHost, WALKER_SLOT, _haul, 0);
   }
 
+  /** Arrested on a roof: he climbs down way `way` of the city, whatever he presses. */
+  climbsDown(way: number): void {
+    if (this.flow.phase === "arrested" && this.host.ragdolls.walker.active) this.interact.climbDown(way);
+  }
+
+  /** He goes down the stairs of the house he has climbed into: the next lead finds him at its door (`lead`). */
+  goesIn(): void {
+    if (this.flow.phase !== "arrested") return;
+    this.interact.letGo();
+    this.host.ragdolls.stopWalker();
+  }
+
   /** His cop leads him to (x, z): his walker walks there until a patrol car takes him; let out again of one that found no way, he stands there first. */
   lead(x: number, z: number): void {
     if (this.flow.phase === "arrested" && !this.host.ragdolls.walker.active) {
@@ -704,7 +716,9 @@ export class OnFootDirector {
     this.arms.frame(wallDt);
     // Led on foot he is in cuffs; on foot otherwise only a cop's grip is his figure's business (below).
     const isLed = flow.phase === "arrested" && this.cell.index < 0 && this.host.ragdolls.walker.active;
-    if (isLed) this.interact.grasped(GRASP.cuffed, wallDt);
+    const climbs = isLed && this.interact.comesDown(wallDt);
+    if (climbs) this.steer.unseed();
+    else if (isLed) this.interact.grasped(GRASP.cuffed, wallDt);
     else {
       if (!this.isHeld) this.interact.letGo();
       if (!this.armed()) this.interact.release();
@@ -723,6 +737,7 @@ export class OnFootDirector {
     }
     const { ragdolls } = this.host;
     if (flow.phase === "arrested") {
+      if (climbs) return;
       if (this.cell.index < 0) this.led();
       else {
         if (this.host.available()) this.steer.walk(wallDt, false);

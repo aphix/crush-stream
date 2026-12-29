@@ -29,6 +29,8 @@ export class FootWalkers {
   private readonly routeCount: Uint16Array;
   private readonly routeAt: Uint16Array;
   private readonly fromY: Float64Array;
+  /** The roofs somebody up there walks on; none without any. */
+  roofs: { holds(x: number, z: number, y: number): boolean } | null = null;
   private readonly fromX: Float64Array;
   private readonly fromZ: Float64Array;
   private readonly fromYaw: Float64Array;
@@ -241,8 +243,9 @@ export class FootWalkers {
     this.carry(walker, step, dt);
   }
 
-  /** Whether `walker` may step to (x, z): nothing solid in between, nor from there to the corner it walks to next. */
+  /** Whether `walker` may step to (x, z): nothing solid in between, nor from there to the corner it walks to next; up on the roofs, that one holds it there. */
   canStep(walker: number, x: number, z: number): boolean {
+    if (this.y[walker]! > 0) return this.roofs?.holds(x, z, this.y[walker]!) === true;
     if (!this.straightClear(this.x[walker]!, this.z[walker]!, x, z)) return false;
     if (!this.hasRoute(walker)) return true;
     const next = this.route[walker * MAX_ROUTE_NODES + this.routeAt[walker]!]!;

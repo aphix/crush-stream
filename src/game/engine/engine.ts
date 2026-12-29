@@ -1005,6 +1005,8 @@ export class CrashEngine extends EngineGarage {
         },
         footArrest: {
           held: (isHeld) => this.onFoot.held(isHeld),
+          climbsDown: (way) => this.onFoot.climbsDown(way),
+          goesIn: () => this.onFoot.goesIn(),
           busted: () => this.onFoot.arrest(),
           led: (x, z) => this.onFoot.lead(x, z),
           taken: (carIndex) => this.onFoot.take(carIndex),

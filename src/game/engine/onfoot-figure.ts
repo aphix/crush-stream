@@ -4,11 +4,10 @@ import { STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constan
 import { detAtan2, detSin, hypot2 } from "../kernel/physics-core.js";
 import { KNEEL_DROP } from "../present/civilian-anim-clips.ts";
 import { HIP_Y } from "../present/civilian-anim-rig.ts";
-import { CLIMB_CYCLE } from "../present/civilian-anim-clips-climb.ts";
 import { RUN_SPEED, WALK_SPEED } from "../present/walker-locomotion.ts";
 import { smoothstep, wrapAngle } from "../present/walker-math.ts";
 import { HELD, isWeapon } from "../world/openworld/held-items.ts";
-import { onLadder, rungBaseOf, type WayUp } from "../world/openworld/openworld-ways-up.ts";
+import { climbClock, onLadder, type WayUp } from "../world/openworld/openworld-ways-up.ts";
 import { SEAT } from "../world/openworld/street-seats.ts";
 import type { FigurePose } from "./openworld-players.ts";
 
@@ -128,7 +127,7 @@ export class ActFigure {
     pose.feetY = feet;
     pose.left = ACTIVITY_OPEN_ENDED;
     pose.activity = on ? ACTIVITY.climb : ACTIVITY.none;
-    pose.clock = on ? (feet - rungBaseOf(way)) / CLIMB_CYCLE.rise + CLIMB_CYCLE.ahead : 0;
+    pose.clock = on ? climbClock(way, feet) : 0;
     pose.speed = on || step === 0 ? 0 : WALK_SPEED;
     pose.stride += step * STRIDE_RADIANS_PER_METRE;
   }

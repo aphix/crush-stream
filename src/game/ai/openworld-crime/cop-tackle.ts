@@ -53,7 +53,7 @@ export class CopTackles {
 
   private isClose(cop: number, body: FootBody): boolean {
     const { cops, walkers } = this;
-    if (cops.mode[cop] !== COP_MODE.respond || body.lies || body.armed || body.speed < RUNS_SPEED || Math.abs(walkers.y[cop]! - body.feet) > HOLD_HEIGHT) return false;
+    if (!cops.isAfter(cop) || body.lies || body.armed || body.speed < RUNS_SPEED || Math.abs(walkers.y[cop]! - body.feet) > HOLD_HEIGHT) return false;
     const ahead = (walkers.x[cop]! - body.x) * body.dirX + (walkers.z[cop]! - body.z) * body.dirZ;
     return ahead <= 0 && cops.gapTo(cop, body.x, body.z) <= DIVE_FROM;
   }
@@ -80,7 +80,7 @@ export class CopTackles {
     if (since > DIVE_SECONDS) return false;
     const x = walkers.x[cop]! + this.toX[cop]! * DIVE_SPEED * CRIME_STEP_SECONDS;
     const z = walkers.z[cop]! + this.toZ[cop]! * DIVE_SPEED * CRIME_STEP_SECONDS;
-    if (walkers.straightClear(walkers.x[cop]!, walkers.z[cop]!, x, z)) walkers.shift(cop, x, z, CRIME_STEP_SECONDS);
+    if (walkers.canStep(cop, x, z)) walkers.shift(cop, x, z, CRIME_STEP_SECONDS);
     cops.aimX[cop] = x + this.toX[cop]!;
     cops.aimZ[cop] = z + this.toZ[cop]!;
     // Whoever is in the air is dived under.

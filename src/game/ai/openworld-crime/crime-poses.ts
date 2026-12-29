@@ -7,6 +7,8 @@ import { officerDescent } from "../civilians/civilian-names.ts";
 import { createCrowdPoses, type CrowdPoses } from "../civilians/crowd-poses.ts";
 import { SUBJECT_MODE } from "./case-table.ts";
 import { BUST_REACH, COP_LOOK, CRIME_STEP_SECONDS, FOOT_COP_COUNT, GRIP_SECONDS, SUBJECTS_PER_CASE } from "./crime-constants.ts";
+import { climbClock, onLadder } from "../../world/openworld/openworld-ways-up.ts";
+import { COP_MODE } from "./foot-cops.ts";
 import type { FootLaw } from "./foot-law.ts";
 import { HOLD } from "./player-hold.ts";
 
@@ -156,7 +158,10 @@ export function fillCopPoses(law: FootLaw, poses: CrowdPoses, share: number, sto
     poses.yaw[cop] = walkers.drawnYaw(cop, share);
     poses.stride[cop] = walkers.drawnStride(cop, share);
     poses.speed[cop] = walkers.speed[cop]!;
-    if (stoops !== null) stoops.liftFeet(poses.x, poses.z, poses.feetY, cop);
+    const up = walkers.drawnY(cop, share);
+    if (up > 0) poses.feetY[cop] = up;
+    else if (stoops !== null) stoops.liftFeet(poses.x, poses.z, poses.feetY, cop);
+    else poses.feetY[cop] = 0;
     writeArrestActivity(law, 0, ACTIVITY.none, poses, cop);
   }
   for (let slot = 0; slot < table.mode.length; slot++) {
@@ -176,4 +181,15 @@ export function fillCopPoses(law: FootLaw, poses: CrowdPoses, share: number, sto
     else if (atCarDoor(mode)) law.arrests.poseAtDoor(slot, false, law.seconds + share * CRIME_STEP_SECONDS, poses, holder);
   }
   writeHolds(law, poses);
+  writeClimbs(law, poses);
+}
+
+/** The cops on a ladder, hands and feet on its rungs. */
+function writeClimbs(law: FootLaw, poses: CrowdPoses): void {
+  const { climbs, cops } = law;
+  for (let cop = 0; cop < FOOT_COP_COUNT; cop++) {
+    if (cops.mode[cop] !== COP_MODE.climb) continue;
+    const way = climbs.routes.ways[climbs.way[cop]!]!;
+    if (onLadder(way, poses.x[cop]!, poses.feetY[cop]!, poses.z[cop]!)) writeOn(poses, cop, ACTIVITY.climb, climbClock(way, poses.feetY[cop]!));
+  }
 }
