@@ -256,6 +256,22 @@
     }
   },
   {
+    "name": "activity_drag",
+    "description": "a cop dragging somebody off by the arms. Read by ai/openworld-crime/crime-poses.ts#writeHolds.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_escorting",
     "description": "a cop leading a suspect away. Read by ai/openworld-crime/crime-poses.ts#fillCopPoses.",
     "parameters": {
@@ -736,6 +752,22 @@
     }
   },
   {
+    "name": "activity_tackle",
+    "description": "a cop diving at somebody who runs (a 1.6 s clip). Read by ai/openworld-crime/crime-poses.ts#writeHolds.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_talk",
     "description": "talking with someone. Read by ai/civilians/society-activity.ts#readOutdoor.",
     "parameters": {
@@ -1136,6 +1168,27 @@
     }
   },
   {
+    "name": "event_fell",
+    "description": "someone was knocked off their feet and gets up again. Applied by ai/civilians/society-falls.ts#applyFall.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
     "name": "event_fight",
     "description": "a fight broke out. Applied by ai/civilians/society-reactions.ts#startFight.",
     "parameters": {
@@ -1180,6 +1233,27 @@
   {
     "name": "event_footChase",
     "description": "the cops were sent after a player on foot.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_footGrip",
+    "description": "a cop has laid hands on a player on foot, or the player is loose again.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1600,6 +1674,48 @@
   {
     "name": "event_spotZ",
     "description": "where the litter is, north to south. Applied by ai/civilians/civilian-events.ts#queueEvents.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_towIn",
+    "description": "the garage's tow truck is in, and its driver has the rest of her day. Applied by ai/civilians/society-tow.ts#applyTowIn.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_towOut",
+    "description": "a resident drives the garage's tow truck out. Applied by ai/civilians/society-tow.ts#applyTowOut.",
     "parameters": {
       "type": "object",
       "properties": {
