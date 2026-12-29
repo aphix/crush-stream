@@ -118,6 +118,7 @@ export const LOG_SHOWN: Readonly<Record<Exclude<keyof typeof LOG_EVENTS, "none">
   brokeOut: { signs: [raise("wanted")] },
   getaway: { signs: [raise("wanted")] },
   carStolen: act("recoil"),
+  towedOut: act("stretch"),
   gotAway: { signs: [raise("blinds")] },
   foughtPolice: mark("blackEye"),
   fedStray: act("feedDog"),

@@ -25,8 +25,14 @@ export type TowDesk = {
   /** For `dt` s the arm of car `truck` keeps car `car`, on its cable by the nose or by the tail, upright and in line behind it. */
   steady(truck: number, car: number, byNose: boolean, dt: number): void;
   cut(slot: number): void;
-  /** Which car is the truck, -1 for none. */
-  car(index: number): void;
+  /** Who of the city can take the truck out now, -1 for nobody: it stays in, and what is due waits. */
+  driver(): number;
+  /** Resident `driver` takes the truck, car `index`, out. */
+  takeOut(index: number, driver: number): void;
+  /** The truck, car `index`, is back in the bay: whoever drove it has the rest of her day. */
+  comeIn(index: number): void;
+  /** No car is the truck now. */
+  gone(): void;
 };
 
 /** A car that stands where it does not belong is fetched after two game hours; after one where it is in the way of traffic (s). */
@@ -77,8 +83,8 @@ const HALF_CAR = 0.9;
 /** Where up the lane before the door (m) it takes over from the traffic's driver, and where it waits for the door. */
 const TAKES_OVER = 28;
 const WAITS_AT = 9;
-/** So near (m) the middle of the bay, in it or on the sidewalk at the glass, a player sees what is done to the car there. */
-const BAY_ROOM = 14;
+/** So near (m) the middle of the bay, in it or on the sidewalk at the glass, a player sees what is done to the car there; so near somebody indoors, that she is gone. */
+export const BAY_ROOM = 14;
 const POINTS = 24;
 
 const TOW = { home: 0, leaves: 1, coming: 2, hooks: 3, homing: 4, enters: 5, resets: 6 } as const;
@@ -263,12 +269,14 @@ export class TowTruck {
   private setOut(): void {
     this.isWaiting = false;
     if (this.next() < 0 || this.desk.door() > 0 || this.isWatched()) return;
+    const driver = this.desk.driver();
+    if (driver < 0) return;
     const handle = this.fleet.stand(this.driveway[0]!, TOW_TRUCK_COLOUR);
     this.isWaiting = handle === null;
     if (handle === null) return;
     this.handle = handle;
     handle.tows = true;
-    this.desk.car(handle.index);
+    this.desk.takeOut(handle.index, driver);
     this.leave(handle);
   }
 
@@ -399,7 +407,7 @@ export class TowTruck {
     else if (this.target < 0 && this.next() >= 0) this.comeFor(this.next());
   }
 
-  /** The car behind the shut door is whole again and back in the pool; the truck goes out for the next, or to the store. */
+  /** The car behind the shut door is whole again and back in the pool; the truck goes out for the next with another driver, or to the store. */
   private reset(handle: DrivenCar): void {
     const fetched = this.target;
     this.unhook();
@@ -411,7 +419,12 @@ export class TowTruck {
       this.fleet.bringBack(fetched);
       this.kerb.bringBack(fetched);
     }
-    if (this.next() >= 0) return this.leave(handle);
+    this.desk.comeIn(handle.index);
+    const driver = this.next() >= 0 ? this.desk.driver() : -1;
+    if (driver >= 0) {
+      this.desk.takeOut(handle.index, driver);
+      return this.leave(handle);
+    }
     this.fleet.despawn(handle, true);
     this.goneIn();
   }
@@ -445,7 +458,7 @@ export class TowTruck {
     this.handle = null;
     this.target = -1;
     this.phase = TOW.home;
-    this.desk.car(-1);
+    this.desk.gone();
   }
 
   private point(x: number, z: number): void {

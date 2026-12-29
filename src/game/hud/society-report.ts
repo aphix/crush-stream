@@ -19,6 +19,7 @@ import { historyText, moodOf, residentNameText } from "../ai/civilians/civilian-
 import { EVENT_CODE, MOOD_WORDS, PURPOSE_LABELS, VISIT_BASE } from "../ai/civilians/civilian-names.ts";
 import { ageOf, isHomeless, isRunDown, residentName, type CityState } from "../ai/civilians/civilian-state.ts";
 import { isGettingAway } from "../ai/civilians/society-chase.ts";
+import { isOnTowDuty } from "../ai/civilians/society-tow.ts";
 import { ACTIVITIES } from "../ai/civilians/resident-spine.ts";
 import { isAsleep } from "../ai/civilians/society-awake.ts";
 import { isWanted } from "../ai/civilians/society-crime.ts";
@@ -61,6 +62,7 @@ const WHEREABOUTS: readonly Group[] = [
   { label: "in regional jail", holds: isAway },
   { label: "in the cells", holds: (state, resident) => (intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) !== 0 },
   { label: "getting away by car", holds: isGettingAway },
+  { label: "out with the tow truck", holds: isOnTowDuty },
   { label: ACTIVITIES.asleep.words, holds: isAsleep },
   { label: "at home", holds: (state, resident, tick) => isInside(state, resident, RESIDENT_INT.home, tick) },
   { label: "at work", holds: (state, resident, tick) => isInside(state, resident, RESIDENT_INT.work, tick) },

@@ -48,7 +48,7 @@ import { SEAT } from "../world/openworld/street-seats.ts";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { GarageDoor } from "../ai/openworld-traffic/garage-door.ts";
 import { OpenWorldTraffic, type FreeDrivers } from "../ai/openworld-traffic/openworld-traffic.ts";
-import type { TowDesk } from "../ai/openworld-traffic/tow-truck.ts";
+import { BAY_ROOM, type TowDesk } from "../ai/openworld-traffic/tow-truck.ts";
 import type { CommuterFeed } from "../ai/openworld-traffic/traffic-sight.ts";
 import { AMBULANCE_CARS, KERB_CARS, MOVER_CARS, PATROL_CARS, SERVICE_CARS } from "../ai/openworld-traffic/traffic-constants.ts";
 import { carPoseAtSpot } from "../ai/openworld-traffic/traffic-look.ts";
@@ -303,7 +303,7 @@ export type OpenWorldPorts = {
   /** The graveyard's stone `grave` is solid from now on, or is not there (yet); absent: a harness without a course. */
   headstone?(grave: number, stands: boolean): void;
   /** The cable from the tow truck's arm; absent: no tow truck runs (a harness without cables). */
-  towCable?: Omit<TowDesk, "door" | "car">;
+  towCable?: Pick<TowDesk, "tie" | "span" | "wind" | "steady" | "cut">;
   /** The garage's roller door is `open` (0 down, 1 up): solid until a car fits under it. */
   garageDoor?(open: number): void;
   /** The Track debug button is on: every place's name is printed on its building. */
@@ -568,8 +568,8 @@ export class OpenWorldDirector {
   constructor(ports: OpenWorldPorts) {
     this.ports = ports;
     this.culling = new OpenWorldCulling(ports.cull);
-    this.people = new CarPeople(() => ports.seatTable(), (carIndex) => this.law?.riderOf(carIndex) ?? -1);
-    this.carLook = new CarLook({ cars: () => ports.cars(), playerCars: () => ports.cull.playerCars(), own: () => ports.ownCar(), followed: () => (ports.foot(this.lookFoot) ? null : ports.cull.followed()), traffic: () => this.traffic });
+    this.people = new CarPeople(() => ports.seatTable(), (carIndex) => this.law?.riderOf(carIndex) ?? -1, (x, z) => this.sight.near(x, z, BAY_ROOM));
+    this.carLook = new CarLook({ cars: () => ports.cars(), playerCars: () => ports.cull.playerCars(), own: () => ports.ownCar(), followed: () => (ports.foot(this.lookFoot) ? null : ports.cull.followed()), traffic: () => this.traffic, towDriver: (index) => (this.serviceCars.carOf[TOW_CAR] === index ? this.people.occupantAt(index, SEAT_DRIVER) : null) });
     this.blows = new PlayerBlows(ports);
     this.named = new NamedThings({
       crowd: () => this.crowd?.poses ?? null,
@@ -2098,7 +2098,18 @@ export class OpenWorldDirector {
 
   private towDesk(crowd: CivilianCrowd): TowDesk | null {
     const cable = this.ports.towCable;
-    return cable === undefined ? null : { ...cable, door: () => this.garageDoor.open, car: (index) => this.serviceCars.tell(crowd, TOW_CAR, index) };
+    if (cable === undefined) return null;
+    return {
+      ...cable,
+      door: () => this.garageDoor.open,
+      driver: () => this.people.towDriver(),
+      takeOut: (index, driver) => {
+        this.serviceCars.tell(crowd, TOW_CAR, index);
+        this.people.takeTowTruck(index, driver);
+      },
+      comeIn: (index) => this.people.leaveTowTruck(index),
+      gone: () => this.serviceCars.tell(crowd, TOW_CAR, -1),
+    };
   }
 
   private stopTraffic(): void {

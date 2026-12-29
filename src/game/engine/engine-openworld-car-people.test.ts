@@ -8,6 +8,7 @@ import { newCrowd } from "../ai/civilians/civilian-crowd.test-util.ts";
 import { ageOf } from "../ai/civilians/civilian-state.ts";
 import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import { fillCommuterFeed } from "../ai/civilians/society-commuters.ts";
+import { isOnTowDuty } from "../ai/civilians/society-tow.ts";
 import type { OpenWorldTraffic } from "../ai/openworld-traffic/openworld-traffic.ts";
 import { AMBULANCE_CARS, KERB_CARS, MOVER_CARS, PATROL_CARS } from "../ai/openworld-traffic/traffic-constants.ts";
 import { Clock, emptyFeed, FakeField, makeTraffic, stepField } from "../ai/openworld-traffic/traffic-world.test-util.ts";
@@ -20,6 +21,7 @@ import type { DeformableCar } from "../vehicle/car.ts";
 import { MAX_SEATS, SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
+import { PLACE_NAMES } from "../world/openworld/openworld-programme.ts";
 import { CarPeople } from "./engine-openworld-car-people.ts";
 
 const map = buildOpenWorldMap(layOutLots());
@@ -166,6 +168,150 @@ describe("given cars that set out about town at five in the morning, when nobody
     }
     expect(calledAway, "control: drivers called away").toBeGreaterThan(CITIES);
     expect(calledFromWatched, "control: called away from a watched car").toBeGreaterThan(0);
+  });
+});
+
+/** The tow truck in the tests: a car of nobody's, out for as long (s) as a real trip takes; and how long (s) after it everybody has heard it is in. */
+const TRUCK = FIRST_POOL - 2;
+const TOW_TRIP = 300;
+const HEARD = 10;
+
+/** A host and a guest in the city `seed` whose garage has a tow truck. */
+function towCity(seed: number) {
+  const host = machine(seed);
+  const guest = machine(seed);
+  const { traffic } = trafficOf(host.crowd);
+  const truck = { carIndex: -1 };
+  Object.assign(traffic, { tow: truck, isStored: () => truck.carIndex < 0 });
+  const step = (): void => stepBoth(host, guest, traffic, host.crowd.crowdSeconds + STEP);
+  const garage = host.crowd.state.index.placeByName.get(PLACE_NAMES.garage);
+  return {
+    host,
+    guest,
+    truck,
+    step,
+    run: (seconds: number): void => {
+      for (let at = 0; at < seconds; at += STEP) step();
+    },
+    /** `driver` sets out with it. */
+    goOut: (driver: number): void => {
+      truck.carIndex = TRUCK;
+      host.people.takeTowTruck(TRUCK, driver);
+    },
+    comeIn: (): void => {
+      host.people.leaveTowTruck(TRUCK);
+      truck.carIndex = -1;
+    },
+    isGarages: (resident: number): boolean => host.crowd.state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.work] === garage,
+  };
+}
+
+/** A game day of trips of the tow truck, one after another, in the city `seed`: how many, by whom, and what must not be, by step and machine. */
+function dayOfTrips(seed: number) {
+  const { host, guest, step, run, goOut, comeIn, isGarages } = towCity(seed);
+  const { state, poses } = host.crowd;
+  const seen = { trips: 0, byGarage: 0, atNight: 0, fromBed: 0, nameless: 0, drawnToo: 0, underAge: 0, notBack: 0 };
+  while (host.crowd.crowdSeconds < DAY_S) {
+    step();
+    const driver = host.people.towDriver();
+    if (driver < 0) continue;
+    const row = driver * RESIDENT_INT_STRIDE;
+    const calledFrom = state.ints[row + RESIDENT_INT.place];
+    const tick = tickAt(host.crowd.crowdSeconds);
+    seen.trips++;
+    if (isGarages(driver)) seen.byGarage++;
+    if (hourOfDay(tick, state.startHour) < 5) seen.atNight++;
+    if (poses.abed[driver] !== 0) seen.fromBed++;
+    goOut(driver);
+    for (let at = 0; at < TOW_TRIP; at += STEP) {
+      step();
+      for (const { people, crowd } of [host, guest]) {
+        if (people.occupantAt(TRUCK, SEAT_DRIVER) !== driver) seen.nameless++;
+        if (crowd.poses.shown[driver] !== 0 || crowd.poses.abed[driver] !== 0) seen.drawnToo++;
+      }
+      if (ageOf(state, driver, dayOf(tickAt(host.crowd.crowdSeconds), state.startHour)) < ADULT_AGE) seen.underAge++;
+    }
+    comeIn();
+    run(HEARD);
+    // Her next tick is hers to think again: she may have set out from there since.
+    if (state.ints[row + RESIDENT_INT.fromPlace] !== calledFrom || isOnTowDuty(state, driver, tickAt(host.crowd.crowdSeconds)) || isOnTowDuty(guest.crowd.state, driver, tickAt(guest.crowd.crowdSeconds))) seen.notBack++;
+  }
+  return seen;
+}
+
+describe("given the garage's tow truck, which goes out by day and by night", () => {
+  // mutation: sed -i 's/^  state.ints\[base + RESIDENT_INT.nextDecisionTick\] = until + 1;/  state.ints[base + RESIDENT_INT.nextDecisionTick] = tick + 1;/' src/game/ai/civilians/society-tow.ts
+  it("when it is out all day long in four cities, then on every trip one living grown-up of the city is at its wheel from the bay to the bay, on the host's machine and the guest's, drawn nowhere else, called out of bed too, and back where she was called from after it", () => {
+    const cities = [1, 2, 3, 4].map(dayOfTrips);
+    const all = (what: keyof (typeof cities)[number]): number => cities.reduce((sum, city) => sum + city[what], 0);
+    expect(cities.every(({ trips }) => trips >= 3), `control: trips by city: ${cities.map(({ trips }) => trips).join()}`).toBe(true);
+    expect(all("atNight"), "control: trips at night").toBeGreaterThan(0);
+    expect(all("fromBed"), "control: called out of bed").toBeGreaterThan(0);
+    expect(all("nameless"), "steps with nobody, or somebody else, at the wheel").toBe(0);
+    expect(all("drawnToo"), "steps she was drawn somewhere else").toBe(0);
+    expect(all("underAge"), "steps with a child at the wheel").toBe(0);
+    expect(all("notBack"), "trips she was not back from").toBe(0);
+  });
+
+  // mutation: sed -i 's/^  return atHome !== NOBODY ? atHome : other;/  return other;/' src/game/ai/civilians/society-tow.ts
+  it("when it goes out at three in the morning in four cities, then somebody who works at the garage is got out of bed for it", () => {
+    for (const seed of [1, 2, 3, 4]) {
+      const { host, run, isGarages } = towCity(seed);
+      while (hourOfDay(tickAt(host.crowd.crowdSeconds), host.crowd.state.startHour) !== 3) run(STEP);
+      const driver = host.people.towDriver();
+      expect([isGarages(driver), host.crowd.poses.abed[driver]].join(), `city ${seed}: the garage's, in bed`).toBe("true,1");
+    }
+  });
+
+  // mutation: sed -i 's/ || (isDrawn \&\& isSeen(poses.x\[resident\]!, poses.z\[resident\]!))) continue;/) continue;/' src/game/ai/civilians/society-tow.ts
+  it("when a player is near everybody, then nobody he could see is called, by day or in bed", () => {
+    const { host, run } = towCity(1);
+    const watched = new CarPeople(() => host.table, () => -1, () => true);
+    watched.start(host.crowd);
+    let called = 0;
+    let before = 0;
+    while (host.crowd.crowdSeconds < DAY_S) {
+      run(HEARD);
+      const driver = watched.towDriver();
+      if (driver < 0) continue;
+      called++;
+      if (host.crowd.poses.shown[driver] !== 0 || host.crowd.poses.abed[driver] !== 0) before++;
+    }
+    expect(called, "control: somebody unseen was called").toBeGreaterThan(0);
+    expect(before, "called from before his eyes").toBe(0);
+  });
+
+  // mutation: sed -i 's/^      if (!(state.hiddenUntilTick\[subject\]! > reactionTick)) continue;$//' src/game/ai/civilians/civilian-events.ts
+  it("when she is hauled out of it on the way and the truck is told in after that, then she stays in the street, on both machines", () => {
+    const { host, guest, run, step, goOut, comeIn } = towCity(1);
+    run(STEP);
+    while (host.people.towDriver() < 0) step();
+    const driver = host.people.towDriver();
+    goOut(driver);
+    run(60);
+    host.crowd.putOut(driver, OUT_HOW.fled, { x: 4, y: 0, z: 4 }, { x: 1, z: 0 });
+    run(1);
+    comeIn();
+    let gone = 0;
+    for (let at = 0; at < 2 * HEARD; at += STEP) {
+      step();
+      for (const { crowd } of [host, guest]) if (crowd.poses.shown[driver] === 0) gone++;
+    }
+    expect(gone, "steps she was not to be seen").toBe(0);
+  });
+
+  // mutation: sed -i '/^      this.callIn(crowd);$/d' src/game/engine/engine-openworld-car-people.ts
+  it("when the truck is put away with her in it, then she has her day again", () => {
+    const { host, truck, run, step, goOut } = towCity(1);
+    run(STEP);
+    while (host.people.towDriver() < 0) step();
+    const driver = host.people.towDriver();
+    goOut(driver);
+    run(60);
+    expect(isOnTowDuty(host.crowd.state, driver, tickAt(host.crowd.crowdSeconds)), "control: she is out with it").toBe(true);
+    truck.carIndex = -1;
+    run(3 * HEARD);
+    expect(isOnTowDuty(host.crowd.state, driver, tickAt(host.crowd.crowdSeconds)), "half a minute later").toBe(false);
   });
 });
 
