@@ -67,7 +67,7 @@ export class OpenWorldScan {
   /** The resident the player picked by name, who is followed out of sight too: to the car she drives or the place she is in; -1 for none. */
   picked = -1;
 
-  /** Other players' cars are subjects too: on while the player picks with Q/E (Auto off), so a room still watches its players. */
+  /** Other players' cars are subjects too: on once the player sends the camera off, so a room still watches its players. */
   peersWatched = false;
 
   /** The subject is another player's car, and those are watched. */

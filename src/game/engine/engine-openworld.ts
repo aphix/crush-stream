@@ -559,6 +559,7 @@ export class OpenWorldDirector {
   /** The Auto camera: wanted (`setAuto`) across crowd rebuilds, made with each crowd. */
   private autoWanted = false;
   private auto: OpenWorldAuto | null = null;
+  private called = false;
 
   constructor(ports: OpenWorldPorts) {
     this.ports = ports;
@@ -1000,18 +1001,14 @@ export class OpenWorldDirector {
     return this.autoWanted;
   }
 
-  /** Auto is up only because Q / E picked a subject with it off (`OpenWorldAuto.pin`). */
-  get spectating(): boolean {
-    return this.autoWanted && this.auto?.pinned === true;
-  }
-
-  /** The camera is on somebody the player picked by name: he may stand in the street himself meanwhile. */
+  /** Auto is up because the player sent the camera off (`callAuto`, `watchPerson`), not as a view of his car: he may stand in the street himself meanwhile. */
   get watching(): boolean {
-    return this.autoWanted && this.auto?.watching === true;
+    return this.autoWanted && this.called;
   }
 
   setAuto(on: boolean): void {
     if (on === this.autoWanted) return;
+    this.called = false;
     if (on) this.auto?.begin();
     else this.text = null;
     this.autoWanted = on;
@@ -1022,26 +1019,25 @@ export class OpenWorldDirector {
     return this.autoWanted && this.auto !== null && this.auto.aim(camera, sight, wallDt, orbit);
   }
 
-  /**
-   * Q/E: the camera goes to the next or the previous person, foot cop or driver, and stays. With Auto off it comes on held to the pick (`pin`): no cuts of
-   * its own, the same orbit and Q/E as with Auto on, and other players' cars first in the walk (a room still watches its players). False when there is nobody to go to.
-   */
-  cycleAuto(dir: 1 | -1): boolean {
-    if (this.auto === null) return false;
-    const pinning = !this.autoWanted;
-    if (pinning) {
-      this.setAuto(true);
-      this.auto.pin();
-    }
-    if (this.auto.cycle(dir, this.ray.eyeX, this.ray.eyeZ)) return true;
-    if (pinning) this.setAuto(false);
-    return false;
+  /** The camera goes off to what is most worth a look in town, a room's other players among it; it stays with him when nobody is out. */
+  callAuto(): void {
+    this.setAuto(true);
+    this.called = true;
+    this.auto?.withPeers();
+    this.auto?.step(0);
+    if (this.auto === null || this.auto.subject === null) this.setAuto(false);
   }
 
-  /** A name clicked in the panels: the camera goes to resident `resident` and stays with her, held as a pick with Q / E is; false when she is no more. */
+  /** Q/E with Auto up: the camera goes to the next or the previous person, foot cop or driver and stays a while. False when there is nobody to go to. */
+  cycleAuto(dir: 1 | -1): boolean {
+    return this.autoWanted && this.auto !== null && this.auto.cycle(dir, this.ray.eyeX, this.ray.eyeZ);
+  }
+
+  /** A name clicked in the panels: the camera goes to resident `resident` and stays with her, making no cuts; false when she is no more. */
   watchPerson(resident: number): boolean {
     if (this.auto === null || this.crowd === null || !hasMind(this.crowd.state, resident)) return false;
     this.setAuto(true);
+    this.called = true;
     this.auto.watch(resident);
     return true;
   }

@@ -249,6 +249,10 @@ export abstract class EngineCore {
   protected cycleAutoCamera(): boolean {
     return false;
   }
+  /** The open world's camera goes off to what happens in town, or back to the view he had; false in every other scene. */
+  toggleWatch(): boolean {
+    return false;
+  }
   /** Q/E (LB/RB) while the open world's Auto camera is up: the camera goes to the next (1) or the previous (-1) person, foot cop or driver and stays; true when it took the press. */
   protected cycleAutoSubject(_dir: 1 | -1): boolean {
     return false;

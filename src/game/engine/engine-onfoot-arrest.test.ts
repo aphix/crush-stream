@@ -127,7 +127,7 @@ describe("given the real engine on the open world, the player on foot on the par
     expect(asked, "with no crash").not.toHaveBeenCalled();
     const crashed = vi.spyOn(world, "canBreakOut").mockReturnValue(true);
     try {
-      expect(rig.engine["onFoot"].prompt(), "the prompt").toBe("F or Y: climb out and run");
+      expect(rig.engine["onFoot"].prompt(), "the prompt").toBe("E, F or Y: climb out and run");
       rig.press("KeyF");
       expect(asked, "after it").toHaveBeenCalledTimes(1);
       // Where it is now: this row's police car is one of the city's everyday cars, which somebody may drive off in meanwhile.

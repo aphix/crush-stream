@@ -585,12 +585,12 @@ export class CrashEngine extends EngineGarage {
       changed: () => this.emitHud(),
     });
     this.view.click = () => {
-      if (!this.onFoot.armed()) return false;
+      if (!this.onFoot.armed() || this.watchesOthers) return false;
       this.onFoot.arms.press();
       this.onFoot.arms.release();
       return true;
     };
-    this.view.scroll = (px) => this.onFootOffered() && this.onFoot.arms.scroll(px);
+    this.view.scroll = (px) => this.onFootOffered() && !this.watchesOthers && this.onFoot.arms.scroll(px);
     this.tether = new TetherDirector({
       tethers: this.world.tethers,
       camera: this.camera,
@@ -1221,19 +1221,40 @@ export class CrashEngine extends EngineGarage {
   }
 
   protected override cycleAutoSubject(dir: 1 | -1): boolean {
-    return this.showOpenWorld && this.openWorld.cycleAuto(dir);
+    if (!this.showOpenWorld) return false;
+    // Nobody's car is followed there, so at the wheel the keys do nothing with the camera on him.
+    return this.openWorld.autoOn ? this.openWorld.cycleAuto(dir) || true : this.seat.mode === "drive";
+  }
+
+  override toggleWatch(): boolean {
+    if (!this.showOpenWorld || this.race.menuOpen) return false;
+    if (this.openWorld.autoOn) this.openWorld.setAuto(false);
+    else this.openWorld.callAuto();
+    this.emitHud();
+    return true;
+  }
+
+  /** The HUD's previous (-1) and next buttons while the camera watches others. */
+  watchNext(dir: 1 | -1): void {
+    if (this.autoCamOn) this.cycleAutoSubject(dir);
+    this.emitHud();
+  }
+
+  /** The camera is off watching others, so the mouse is its own and not his hands'. */
+  private get watchesOthers(): boolean {
+    return this.showOpenWorld && this.openWorld.watching;
   }
 
   /** The orbit the Auto camera hands the view to while the player turns it. */
   private autoOrbitOfView: AutoOrbit | null = null;
 
-  /** In the open world the driven car's last view (the hood's) is followed by Auto, and Auto by the first (the chase); Auto that Q / E brought up from off goes back to the view he had. */
+  /** In the open world the driven car's last view (the hood's) is followed by Auto, and Auto by the first (the chase); one the watch key or a name brought up goes back to the view he had. */
   protected override cycleAutoCamera(): boolean {
     if (!this.showOpenWorld || this.seat.mode !== "drive") return false;
     if (this.openWorld.autoOn) {
-      const spectated = this.openWorld.spectating;
+      const { watching } = this.openWorld;
       this.openWorld.setAuto(false);
-      return spectated;
+      return watching;
     }
     if (this.seat.view !== "first") return false;
     this.openWorld.setAuto(true);
@@ -1481,7 +1502,7 @@ export class CrashEngine extends EngineGarage {
 
   /** Fire and aim on the canvas (`OnFootArms`): the right button held aims; a left press fires at once while the mouse is captured (a free left click is the camera's `click`). */
   private readonly onArmsDown = (e: PointerEvent): void => {
-    if (!this.onFoot.armed()) return;
+    if (!this.onFoot.armed() || this.watchesOthers) return;
     if (e.button === 2) {
       this.aimedAt = e.timeStamp;
       this.onFoot.arms.aim(true);
@@ -2611,8 +2632,9 @@ export class CrashEngine extends EngineGarage {
     // The crash cam plays its cuts first (letterbox, bars and clock too); a thrown driver's ride-along, which opens on his
     // exit's windshield and then frames the dummy, waits for its window to close (the range's own dummy cam rides at once).
     // A drag hands the ride to the orbit around the dummy, the ride's cuts waiting; the ride then picks up from the user's view.
-    // Until he walks on, his walker stands there while he watches somebody he picked by name.
-    if (!(this.showOpenWorld && this.openWorld.watching && !this.onFoot.steer.wantsToWalk()) && this.onFoot.aim(wallDt)) {
+    // Until he walks on or gets in or out of a car, his walker stands there while he watches others.
+    const { phase } = this.onFoot.flow;
+    if (!(this.watchesOthers && phase !== "entering" && phase !== "exiting" && !this.onFoot.steer.wantsToWalk()) && this.onFoot.aim(wallDt)) {
       // The walker's camera is the player's alone: a ride-along's or the Auto camera's hold on the view ends, or a press of the mouse would take the orbit's pose from the eye and its aim and put it in first person.
       this.view.frameRide(null);
       this.openWorld.setAuto(false);

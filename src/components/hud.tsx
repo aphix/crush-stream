@@ -32,7 +32,7 @@ import { Button } from "@/components/ui/button";
 import type { CrashEngine } from "@/game/engine/engine";
 import { SCENE_KEY_BINDINGS } from "@/game/engine/engine-keys";
 import { audioLevels } from "@/game/hud/audio-levels";
-import { driveKeys, footKeys, withShowcaseKeys, withWheelExtras } from "@/game/hud/drive-keys";
+import { driveKeys, footKeys, WATCH_OTHERS, watchKeys, withShowcaseKeys, withWheelExtras } from "@/game/hud/drive-keys";
 import { showsPrevNext } from "@/game/hud/watch-cycle";
 import { freeHelp } from "@/game/hud/free-help";
 import { watchCalm, type CalmWatch } from "@/game/hud/hud-collapse";
@@ -120,21 +120,22 @@ const CAMERA_KEYS: [string, string][] = [
   ["V", "Camera view: chase, far, hood / trackside, wheel, orbit, auto, free fly"],
   ["Free fly · V", "Detached camera: W A S D · Space or PgUp up · Ctrl or PgDn down · Shift fast · wheel speed · drag look · V or Esc back"],
   ["Open world · Num + / Num −", "Skip the light to the next or the previous game hour, at once (this machine's light only: the crowd keeps its own hour)"],
-  ["Open world · on foot", "F or Y get in / out · Space or RB jump, vault, climb (sprinting takes you over by itself) · left-stick click walk slowly · scroll or hold Tab or LB: weapons · tap Tab or LB: arm / put away · right button or LT aim · left click or RT fire · E or X on the pad: use, sit, talk · G or B let go, set down, put away · V or Back view"],
+  ["Open world · in a car, on foot", "E, F or Y get out · E or F (X or Y on the pad) get in · Space or RB jump, vault, climb (sprinting takes you over by itself) · left-stick click walk slowly · scroll or hold Tab or LB: weapons · tap Tab or LB: arm / put away · right button or LT aim · left click or RT fire · E or X on the pad: what you face: a car's door, else use, sit, talk · G or B let go, set down, put away · V or Back view"],
   ["Open world · a cable out, on foot or driving", "Hold Q or D-pad → reel it in · X or D-pad ← cut it"],
-  ["Open world · Auto camera · Q / E", "Previous or next person, foot cop or driver; drag or mouse look turns the view round them; Auto cuts on again 30 s after the last pick or turn"],
+  ["Open world · T or D-pad ↑", "Watch what goes on in town, and back to you (V too, or just walk on); Q / E or LB / RB: the previous or next person, foot cop or driver; drag or mouse look turns the view round them; it cuts on again 30 s after the last pick or turn"],
   ["Showcase · 1 to 9 · 0", "Throw a cone, crate, tire stack, hay bale, muscle car bumper, monster truck wheel, car wheel, man or woman at the point under the cursor (the number pad too); 0 clears everything thrown"],
 ];
 
 function seatHint(state: CrashHudState): { title: string; keys: string } {
   // A pad that is not the standard mapping reads only its sticks: its buttons have no hints, the keyboard's do.
   const buttons = state.pad !== null && state.padMapped;
+  if (state.watching) return { title: "Watching others", keys: watchKeys(buttons ? (state.padFamily ?? "generic") : null) };
   if (state.foot?.out) return { title: "On foot", keys: footKeys(buttons ? (state.padFamily ?? "generic") : null, state.foot.prompt, state.foot.arms, state.tether?.count ?? 0, state.foot.thing) };
   if (state.race && state.seat === "drive") {
     const keys = buttons
       ? "RT gas · LT brake, then reverse · left stick steer · X handbrake · A boost · B view · R3 look back · D-pad ↓ respawn · hold D-pad ↓ back on the road, damage kept · Start pause"
       : "W gas · S brake, then reverse · A/D steer · Space handbrake · Shift boost · V view · C look back · R respawn · hold R back on the road, damage kept · Esc pause";
-    return { title: `Racing · ${CAM_LABEL[state.cam ?? state.view]}`, keys: withWheelExtras(keys, buttons, state.tether?.count ?? 0, state.foot?.prompt ?? null) };
+    return { title: `Racing · ${CAM_LABEL[state.cam ?? state.view]}`, keys: withWheelExtras(state.gameMinute === null ? keys : `${keys} · ${buttons ? WATCH_OTHERS.pad : WATCH_OTHERS.keyboard}`, buttons, state.tether?.count ?? 0, state.foot?.prompt ?? null) };
   }
   if (state.seat === "drive") {
     const keys = driveKeys(buttons, state.minigame?.bail == null);

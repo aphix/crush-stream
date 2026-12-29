@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { driveKeys, footKeys, SHOWCASE_THROW_KEYS, withShowcaseKeys, withWheelExtras } from "./drive-keys.ts";
+import { driveKeys, footKeys, SHOWCASE_THROW_KEYS, watchKeys, withShowcaseKeys, withWheelExtras } from "./drive-keys.ts";
 import { boostPadButton } from "../vehicle/drive-input.ts";
 import { padButtonName } from "../vehicle/gamepad.ts";
 import { must } from "../kernel/must.test-util.ts";
@@ -56,9 +56,18 @@ describe("given the walker's key line", () => {
     expect(footKeys("xbox", null, { slot: 0 })).not.toContain("B camera");
   });
 
-  it("when he is armed on a keyboard, then the line names the scroll, the Tab wheel, F to get in, aim and fire", () => {
+  it("when he is armed on a keyboard, then the line names the scroll, the Tab wheel, E or F to get in, aim and fire", () => {
     const line = footKeys(null, null, { slot: 0 });
-    for (const text of ["scroll or hold Tab weapons", "right button aim", "left click fire", "F get in at your car's driver door"]) expect(line, text).toContain(text);
+    for (const text of ["scroll or hold Tab weapons", "right button aim", "left click fire", "E or F get in a car"]) expect(line, text).toContain(text);
+  });
+
+  // mutation: sed -i 's/, WATCH_OTHERS.pad\]/]/' src/game/hud/drive-keys.ts
+  it("when he is on foot in the open world, then the line names the control that watches others, and nowhere else; while it does, what goes from one to the next and back to him", () => {
+    expect(footKeys(null, null, { slot: 0 })).toContain("T watch others");
+    expect(footKeys("xbox", null, { slot: 0 })).toContain("D-pad ↑ watch others");
+    expect(footKeys(null, null)).not.toContain("watch");
+    expect(watchKeys(null)).toBe("Q/E previous or next one · T back to you · drag look · ; mouse look");
+    expect(watchKeys("playstation")).toBe("L1/R1 previous or next one · D-pad ↑ back to you · right stick look");
   });
 
   it("when he is on foot in the open world, then the line names the interact control: E on a keyboard, X (Square) on a pad", () => {

@@ -57,7 +57,7 @@ export class OpenWorldAuto {
   private framedCuts = -1;
   /** Whether the player held the view last frame (the camera was the orbit's), so this frame's release hands it back where it stands. */
   private wasHeld = false;
-  /** Q/E's walk: the subjects as they stood when it began, other players first (while pinned), then nearest the start first, and where in it the camera is. */
+  /** Q/E's walk: the subjects as they stood when it began, other players first (`withPeers`), then nearest the start first, and where in it the camera is. */
   private readonly ring: AutoCandidates;
   private readonly ringDistance: Float32Array;
   /** Per walk entry, 1 for another player's car: those come before everyone else. */
@@ -69,8 +69,6 @@ export class OpenWorldAuto {
   /** The car on screen and who last drove it, -1 for nobody the city knows: whoever gets out of it is followed on. */
   private car = NO_SUBJECT;
   private driver = NO_SUBJECT;
-  /** How long (s) the player's pick or turn of the view holds the subject. */
-  private manualHold = MANUAL_HOLD_SECONDS;
 
   /** `sizes`: how many residents, foot cops, cars and logged events there can be, which is how many subjects a scan can list. */
   constructor(world: AutoWorld, sizes: { residents: number; cops: number; cars: number; events: number }, seed: number) {
@@ -90,32 +88,25 @@ export class OpenWorldAuto {
     this.wasHeld = false;
     this.ringCount = 0;
     this.ringAge = Infinity;
-    this.manualHold = MANUAL_HOLD_SECONDS;
     this.scan.peersWatched = false;
     this.scan.picked = NO_SUBJECT;
   }
 
-  /** The player picked his subject with Auto off: it is kept until he picks another or it goes, Auto making no cuts of its own; other players' cars are in the walk, first, so a room still watches its players. */
-  pin(): void {
-    this.manualHold = Infinity;
+  /** Other players' cars are watched too, and come first in Q/E's walk. */
+  withPeers(): void {
     this.scan.peersWatched = true;
   }
 
   /** The camera goes to resident `resident` and stays with her, wherever she goes (`OpenWorldScan.picked`), until the player picks another. */
   watch(resident: number): void {
-    this.pin();
+    this.withPeers();
     this.scan.picked = resident;
-    this.director.follow(SUBJECT.civilian, resident, this.manualHold);
+    this.director.follow(SUBJECT.civilian, resident, Infinity);
   }
 
   /** Whether the subject on screen was picked by name (`watch`). */
   get watching(): boolean {
     return this.scan.picked !== NO_SUBJECT;
-  }
-
-  /** Whether the subject on screen was picked with Auto off (`pin`). */
-  get pinned(): boolean {
-    return this.manualHold === Infinity;
   }
 
   /** The subject on screen, null before the first (nothing in the world worth a look yet). */
@@ -173,7 +164,7 @@ export class OpenWorldAuto {
     const held = orbit.held(wallDt);
     orbit.aim(_look);
     if (held) {
-      this.director.hold(this.manualHold);
+      this.director.hold(this.watching ? Infinity : MANUAL_HOLD_SECONDS);
       this.wasHeld = true;
       orbit.orbit(wallDt, sight);
       return true;
@@ -191,8 +182,8 @@ export class OpenWorldAuto {
   }
 
   /**
-   * Q/E: the next (`dir` 1) or the previous (-1) person, foot cop or driver (while `pin`ned, other players' cars first) in the walk of the subjects by distance from where it began (the subject on screen, else (x, z)), which is kept between presses so a
-   * press back undoes a press on. The camera goes there and the director keeps it (`MANUAL_HOLD_SECONDS`, or for good while `pin`ned). False when there is nobody to go to.
+   * Q/E: the next (`dir` 1) or the previous (-1) person, foot cop or driver (other players' cars first, `withPeers`) in the walk of the subjects by distance from where it began (the subject on screen, else (x, z)), which is kept between presses so a
+   * press back undoes a press on. The camera goes there and the director keeps it (`MANUAL_HOLD_SECONDS`). False when there is nobody to go to.
    */
   cycle(dir: 1 | -1, x: number, z: number): boolean {
     if (this.ringAge > RING_STALE_SECONDS || this.ringCount === 0 || !this.ringHolds(this.director.kind, this.director.id)) this.buildRing(x, z);
@@ -204,14 +195,14 @@ export class OpenWorldAuto {
       if (kind === this.director.kind && id === this.director.id) continue;
       if (!this.scan.watchable(kind, id)) continue;
       this.scan.picked = NO_SUBJECT;
-      this.director.follow(kind, id, this.manualHold);
+      this.director.follow(kind, id, MANUAL_HOLD_SECONDS);
       this.ringAge = 0;
       return true;
     }
     return false;
   }
 
-  /** The walk is the subjects now: other players' cars while pinned, then people, foot cops and drivers, each part nearest first by distance from the subject on screen, or from (x, z) with none. */
+  /** The walk is the subjects now: other players' cars (`withPeers`), then people, foot cops and drivers, each part nearest first by distance from the subject on screen, or from (x, z) with none. */
   private buildRing(x: number, z: number): void {
     const table = this.ring;
     table.clear();

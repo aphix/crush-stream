@@ -255,13 +255,13 @@ describe("given the Auto camera asked for the next and the previous subject on a
     expect(visited.join(" "), "who the presses went to").toBe(expected.join(" "));
   });
 
-  it("when E is pressed with Auto off in a room, then the camera goes first to the other player's car, the farthest, and then from the nearest outward; with Auto on it never goes to him", () => {
+  it("when E is pressed in a room with the camera sent off to watch, then it goes first to the other player's car, the farthest, and then from the nearest outward; as the car's own view it never goes to him", () => {
     const scene = sceneOf({ ...STREET, cars: [...STREET.cars!, { x: 60, z: 0, speed: 5, peer: "Rook" }] });
     const pinned = new OpenWorldAuto(scene.world, scene.sizes, SEED);
     pinned.begin();
-    pinned.pin();
+    pinned.withPeers();
     pressed(1, pinned);
-    expect(named(pinned), "the first press with Auto off").toBe(`${SUBJECT.driver}:3`);
+    expect(named(pinned), "the first press").toBe(`${SUBJECT.driver}:3`);
     expect(pinned.text()?.title, "his bubble names him").toBe("Rook");
     pressed(1, pinned);
     expect(named(pinned), "the second press").toBe(`${WALK[0]!.kind}:${WALK[0]!.id}`);
@@ -317,14 +317,13 @@ describe("given the Auto camera asked for the next and the previous subject on a
     expect(named(auto), "the subject once the hold is up").not.toBe(picked);
   });
 
-  it("when a subject is picked with Auto off (the pick held for good), then the camera stays on them past the manual hold and a drag still turns round them", () => {
+  it("when somebody is picked by name, then the camera stays on them past the manual hold and a drag still turns round them", () => {
     const scene = sceneOf(STREET);
     const auto = new OpenWorldAuto(scene.world, scene.sizes, SEED);
     auto.begin();
-    auto.pin();
     const camera = new THREE.PerspectiveCamera();
     const orbit = recorded();
-    pressed(1, auto);
+    auto.watch(0);
     const picked = named(auto);
     run(auto, camera, orbit, MANUAL_HOLD_S + 4);
     expect(named(auto), "the pick long after the manual hold").toBe(picked);

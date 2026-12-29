@@ -609,6 +609,12 @@ export class OnFootInteract {
     return kind === "person" && city !== null ? { verb: "Talk", text: `Talk to ${residentFirstName(city.state, this.index)}` } : null;
   }
 
+  /** Whether the control is better spent on a car's door at (dx, dz) from him, `gap` m off, than on what he would act on; `kept`: it was a moment ago. */
+  yieldsTo(dx: number, dz: number, gap: number, kept: boolean): boolean {
+    if (this.busy && this.doing !== "talk") return false;
+    return this.hands.load.index >= 0 || this.words === null || this.offFacing(dx, dz) + OFF_PER_M * gap - (kept ? KEEP_RAD : 0) < this.bestScore;
+  }
+
   /** Something `gap` m away and `off` rad off his facing, within `reach` m. */
   private offer(kind: TargetKind, index: number, gap: number, reach: number, off: number): void {
     const kept = kind === this.kind && index === this.index;

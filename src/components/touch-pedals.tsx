@@ -120,7 +120,7 @@ function BoostHold({ engine, bail }: Pick<HudProps, "engine"> & { bail: boolean 
  */
 function OnFootTap({ engine, foot, mirror, className, room, tether = null }: Pick<HudProps, "engine"> & { foot: FootHud | null; mirror: boolean; className: string; room?: string | false; tether?: ReactNode }) {
   if (foot === null) return null;
-  const door = foot.out ? foot.door : null;
+  const door = foot.out && foot.door?.verb !== "In" ? foot.door : null;
   const label = door !== null ? `${door.text} (tap)` : foot.out ? "Get back in the car (tap)" : "Get out and walk (tap)";
   const { arms, thing } = foot;
   const fire = thing?.use ?? "Fire";

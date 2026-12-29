@@ -39,6 +39,10 @@ import { EngineRigs } from "./engine-rigs.ts";
 import { SETTING_KEY } from "./constants.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 
+/** The pad's button that sends the camera off to watch others and brings it back; on foot the two that are its camera and its let-go bring it back too. */
+const WATCH_BUTTON = 1 << PAD_BUTTON.up;
+const WATCH_BACK_BUTTONS = (1 << PAD_BUTTON.east) | (1 << PAD_BUTTON.back);
+
 /** The pad bit `readIntent` reads as Boost (0 if none), for a press shorter than a frame that only `pad.pressed` keeps. */
 const BOOST_PAD_BUTTON = boostPadButton();
 const BOOST_PAD_MASK = BOOST_PAD_BUTTON === null ? 0 : 1 << BOOST_PAD_BUTTON;
@@ -989,6 +993,7 @@ export abstract class EngineInput extends EngineRigs {
     // Every Space keydown, repeats included: an unprevented repeat arms a focused HUD button and the release clicks it.
     if (e.code === "Space" || (e.code === "Tab" && this.onFoot.armed())) e.preventDefault();
     if (e.repeat) return;
+    if (this.watchKey(e.code)) return;
     if (this.tetherKey(e)) return;
     if (this.onFoot.key(e)) return;
     // The Konami code in a race brings out its course's secret (the keys still do their own jobs).
@@ -1091,6 +1096,15 @@ export abstract class EngineInput extends EngineRigs {
     return !this.race.fullUi;
   }
 
+  /** The watch key, and what Q, E and the camera key are while the camera is off watching: true when `code` was one. */
+  private watchKey(code: string): boolean {
+    if (code === SEAT_KEYS.watch || (code === SEAT_KEYS.camera && this.autoCamOn && this.onFoot.active)) return this.toggleWatch();
+    if (!this.autoCamOn || (code !== SEAT_KEYS.previousCar && code !== SEAT_KEYS.nextCar)) return false;
+    this.cycleAutoSubject(code === SEAT_KEYS.nextCar ? 1 : -1);
+    this.emitHud();
+    return true;
+  }
+
   /** The tether's cut key, its let-go key while a first end is held, and its reel while a cable of his is out (read held, in `pollInput`): true when `e` was it, kept from every other job of that key. */
   private tetherKey(e: KeyboardEvent): boolean {
     if (e.code === TETHER_KEYS.letGo) return this.tether.letGo();
@@ -1125,7 +1139,7 @@ export abstract class EngineInput extends EngineRigs {
     if (this.mouseLook.on && (this.race.menuOpen || this.sceneFade.pending !== null || this.sceneId !== this.lookScene)) this.mouseLook.exit();
     // Held, not toggled: C, R3 or the touch button looks back until released.
     this.view.rear = !this.race.menuOpen && (this.keys.has(SEAT_KEYS.lookBack) || (pad.held & (1 << PAD_BUTTON.r3)) !== 0);
-    this.tether.holdReel(this.keys.has(TETHER_KEYS.retract) || (pad.held & (1 << PAD_BUTTON.right)) !== 0);
+    this.tether.holdReel((this.keys.has(TETHER_KEYS.retract) && !this.autoCamOn) || (pad.held & (1 << PAD_BUTTON.right)) !== 0);
     // Polled every frame so button edges stay fresh; a race menu reads the pad itself through the HUD.
     if (this.race.menuOpen) {
       this.stepReset(false, false, wallDt);
@@ -1137,8 +1151,10 @@ export abstract class EngineInput extends EngineRigs {
     this.minigames.sampleBoost(this.seat.intent.boost, (pad.pressed & BOOST_PAD_MASK) !== 0, this.elapsedWall + wallDt);
     this.stepReset(this.race.active && (!this.onFoot.active || this.onFoot.resetsToCar), (pad.held & (1 << PAD_BUTTON.down)) !== 0, wallDt, (pad.pressed & (1 << PAD_BUTTON.down)) !== 0);
     if ((pad.pressed & (1 << PAD_BUTTON.left)) !== 0) this.tether.cut();
+    if ((pad.pressed & ~pad.touched & WATCH_BUTTON) !== 0) this.toggleWatch();
     const letsGo = this.onFoot.lettingGo(pad.pressed, pad.touched) && this.tether.letGo();
-    const hit = letsGo ? pad.pressed & ~LET_GO_BUTTONS : pad.pressed;
+    const given = letsGo ? pad.pressed & ~LET_GO_BUTTONS : pad.pressed;
+    const hit = this.onFoot.active && this.autoCamOn ? this.watchPad(given) : given;
     if (hit === 0) return;
     if (this.onFoot.padPress(hit, pad.touched)) {
       this.emitHud();
@@ -1156,6 +1172,14 @@ export abstract class EngineInput extends EngineRigs {
     if ((hit & (1 << PAD_BUTTON.east)) !== 0) this.cycleCamera();
     if (driving && (hit & (1 << PAD_BUTTON.down)) !== 0) this.recoverDriven();
     this.emitHud();
+  }
+
+  /** On foot, the camera off watching: the buttons `hit` that are the watching's act on it, the rest are returned. */
+  private watchPad(hit: number): number {
+    if ((hit & (1 << PAD_BUTTON.lb)) !== 0) this.cycleAutoSubject(-1);
+    if ((hit & (1 << PAD_BUTTON.rb)) !== 0) this.cycleAutoSubject(1);
+    if ((hit & WATCH_BACK_BUTTONS) !== 0) this.toggleWatch();
+    return hit & ~(WATCH_BACK_BUTTONS | (1 << PAD_BUTTON.lb) | (1 << PAD_BUTTON.rb));
   }
 
   /**
