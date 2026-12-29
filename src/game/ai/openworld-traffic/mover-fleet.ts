@@ -481,10 +481,10 @@ export class MoverFleet {
   }
 
   /**
-   * Resident `thief` drives off in the car of body `body` that stands in space `spot`, `owner`'s and in his paint: the pool's car parked there, else one that takes over from the kerb car. Its id, -1 when none is free or there is
+   * Resident `thief` drives off in car `id` of body `body` that stands in space `spot`, `owner`'s and in his paint: the pool's own, else one that takes over from the kerb car as it stands. Its id, -1 when none is free or there is
    * no way.
    */
-  stealParked(spot: number, thief: number, owner: number, body: CarStyleId): number {
+  stealParked(id: number, spot: number, thief: number, owner: number, body: CarStyleId): number {
     const parked = this.parkedIn(spot);
     const slot = parked >= 0 ? parked - this.first : this.standIn(body);
     if (slot < 0 || this.kindOf(slot) !== LEASE.ambient || this.context.ports.cars()[this.first + slot]!.style.id !== body) return -1;
@@ -492,7 +492,7 @@ export class MoverFleet {
     const to = this.farSpace(spots.x[spot]!, spots.z[spot]!, spots.x[spot]!, spots.z[spot]!);
     this.keepOutOfShut(slot, true);
     if (to < 0 || !this.planner.plan(this.routes[slot]!, spot, to)) return -1;
-    if (parked < 0) this.standAt(slot, spot, owner === NO_RESIDENT ? NO_COLOUR : residentColour(owner));
+    if (parked < 0) this.standAt(slot, spot, owner === NO_RESIDENT ? NO_COLOUR : residentColour(owner), this.context.snaps[id]!);
     this.takeOff(slot, thief, owner);
     this.launch(slot, to);
     return this.first + slot;
@@ -627,17 +627,17 @@ export class MoverFleet {
 
   /**
    * Leases a car for `resident` (-1: none) to drive from space `fromSpot` to `toSpot`: the resident's own parked car when it stands in `fromSpot`, else a free car or an ambient one parked
-   * out of the way, placed there. One that wears `stood`, the body of the car it takes over from in `fromSpot`, is preferred, so a car in view does not change as it leaves; with none there (null) the resident's body.
+   * out of the way, placed there. It takes over from kerb car `kerbCar` in `fromSpot` as that one stands, and one of the same body is preferred, so a car in view does not change as it leaves; with none there (-1) the resident's body.
    * Null when no car is free or there is no way between the spaces.
    */
-  spawn(resident: number, fromSpot: number, toSpot: number, kind: LeaseKind, dueSeconds: number, stood: CarStyleId | null): DrivenCar | null {
-    const body = stood ?? (resident === NO_RESIDENT ? null : residentBody(resident));
+  spawn(resident: number, fromSpot: number, toSpot: number, kind: LeaseKind, dueSeconds: number, kerbCar: number): DrivenCar | null {
+    const body = kerbCar >= 0 ? this.context.ports.cars()[kerbCar]!.style.id : resident === NO_RESIDENT ? null : residentBody(resident);
     const slot = this.slotFor(resident, fromSpot, kind, body);
     if (slot < 0) return null;
     const { ports } = this.context;
     const id = this.first + slot;
     const paint = kind === LEASE.ambulance ? AMBULANCE_COLOUR : resident === NO_RESIDENT ? NO_COLOUR : residentColour(resident);
-    if (this.state[slot] !== MOVER.parked || this.spot[slot] !== fromSpot) this.standAt(slot, fromSpot, paint);
+    if (this.state[slot] !== MOVER.parked || this.spot[slot] !== fromSpot) this.standAt(slot, fromSpot, paint, kerbCar >= 0 ? this.context.snaps[kerbCar]! : null);
     this.keepOutOfShut(slot);
     if (!this.planner.plan(this.routes[slot]!, fromSpot, toSpot)) return null;
     this.role[slot] = resident === NO_RESIDENT ? ROLE.leased : ROLE.commuter;
@@ -654,11 +654,11 @@ export class MoverFleet {
     return handle;
   }
 
-  /** Puts slot `slot`'s car, painted `paint`, in space `spot`, which it holds from now on. */
-  private standAt(slot: number, spot: number, paint: number): void {
+  /** Puts slot `slot`'s car, painted `paint`, in space `spot`, which it holds from now on: as car `stood` stands in it, whose place it takes (null: along its middle). */
+  private standAt(slot: number, spot: number, paint: number, stood: AiCar | null = null): void {
     const { ports, spots, taken, standing } = this.context;
     this.release(slot);
-    ports.place(this.first + slot, spots.x[spot]!, spots.z[spot]!, spots.yaw[spot]!, paint === NO_COLOUR ? null : paint);
+    ports.place(this.first + slot, stood?.x ?? spots.x[spot]!, stood?.z ?? spots.z[spot]!, stood?.yaw ?? spots.yaw[spot]!, paint === NO_COLOUR ? null : paint);
     this.colour[slot] = paint;
     this.spot[slot] = spot;
     this.state[slot] = MOVER.parked;

@@ -318,7 +318,7 @@ export class OpenWorldTraffic {
     const owner = this.cityOwnerOf(id);
     const kerbSpot = this.kerb.spotOf(id);
     const spot = kerbSpot >= 0 ? kerbSpot : this.movers.spotOf(id);
-    const now = spot >= 0 ? this.movers.stealParked(spot, thief, owner, ports.cars()[id]!.style.id) : this.movers.stealLeft(id, thief) ? id : -1;
+    const now = spot >= 0 ? this.movers.stealParked(id, spot, thief, owner, ports.cars()[id]!.style.id) : this.movers.stealLeft(id, thief) ? id : -1;
     if (now < 0) return -1;
     if (now !== id) {
       ports.carBecomes(id, now);
@@ -536,9 +536,8 @@ export class OpenWorldTraffic {
     if (fromSpot < 0 || fromSpot >= count || toSpot < 0 || toSpot >= count || fromSpot === toSpot) return null;
     if (this.kerb.dragged(fromSpot)) return null;
     const kerbCar = this.kerb.carAt(fromSpot);
-    const stood = kerbCar < 0 ? null : this.context.ports.cars()[kerbCar]!.style.id;
     const kind = options?.ambulance === true ? LEASE.ambulance : options?.urgent === true ? LEASE.patrol : LEASE.ambient;
-    const trip = this.movers.spawn(resident, fromSpot, toSpot, kind, options?.dueSeconds ?? Infinity, stood);
+    const trip = this.movers.spawn(resident, fromSpot, toSpot, kind, options?.dueSeconds ?? Infinity, kerbCar);
     // With no car free for the trip the one at the kerb stays, and whoever sits in it.
     const mover = kerbCar < 0 ? -1 : (trip?.index ?? this.movers.parkedIn(fromSpot));
     if (mover < 0) return trip;
