@@ -16,7 +16,7 @@ const [OUT_FROM, OUT_TO] = [0.0005, 0.04];
 const MM = 1000;
 
 /** `points` carried back into the frame of `figure`'s torso, where it stands at rest. */
-function inTorsoFrame({ mesh, slot }: Figure, points: Float32Array): Float32Array {
+export function inTorsoFrame({ mesh, slot }: Figure, points: Float32Array): Float32Array {
   const rows = mesh["rows"];
   const at = (slot * ROW_TEXELS + 2 * TORSO) * 4;
   const back = new THREE.Quaternion(rows[at + 4], rows[at + 5], rows[at + 6], rows[at + 7]).invert();

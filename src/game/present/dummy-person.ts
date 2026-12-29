@@ -188,7 +188,8 @@ vec3 personOf(vec3 p, vec3 n, int role, int a, int b, float w, float wrapped, bo
     o.xz += vec2(p.x - side * 0.24, p.z) * gain;
   }
   if ((word & ${MARK.plaster}) != 0) o += n * ${CAST_THICK} * wrapped * smoothstep(0.735, 0.765, p.y) * (1.0 - smoothstep(1.0, 1.03, p.y));
-  if (headShare > 0.35 && p.y > 1.4 && p.y < 1.51 && ax < 0.07) o.xz *= 1.0 + 0.22 * ds + 0.16 * dw - 0.16 * elder + 0.06 * child;
+  float neck = smoothstep(0.15, 0.6, headShare) * (1.0 - smoothstep(1.49, 1.53, p.y)) * (1.0 - smoothstep(0.07, 0.13, ax));
+  o.xz *= 1.0 + (0.22 * ds + 0.16 * dw - 0.16 * elder + 0.06 * child) * neck;
   if (headShare > 0.35 && p.y > 1.48) o = vec3(0.0, 1.5, 0.0) + (o - vec3(0.0, 1.5, 0.0)) * (1.0 + 0.16 * child);
   if (headShare > 0.99 && role == ${ROLE.SKIN}) {
     float eye = personBell(ax - 0.037, 0.02) * personBell(p.y - 1.62, 0.02);

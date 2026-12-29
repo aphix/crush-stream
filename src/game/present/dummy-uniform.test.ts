@@ -91,22 +91,23 @@ describe("given the uniformed kinds' wear", () => {
       expect(ofRole(rows, ROLE.SOLE).length > 0 && ofRole(rows, ROLE.SHOE).length > 0, "dress shoes").toBeTruthy();
     });
 
-    // mutation: sed -i 's/build === BUILD.PORTLY ? PORTLY_SUIT_COLLAR : SUIT_COLLAR/SUIT_COLLAR/' src/game/present/dummy-uniform.ts
-    it(`when the ${suit.name}'s suit is read from behind, then his white collar is a rim at the neck: lower down it lies under the jacket, not on it`, () => {
+    // mutation: sed -i 's/\["round", 180, 1.\(47\|508\)\]\],/["round", 180, 1.42]],/' src/game/present/dummy-lapel.ts
+    it(`when the ${suit.name}'s suit is read from behind, then his white collar is a rim at the neck: none of it is lower down his back, and the blazer's collar goes over its foot`, () => {
       const nape = drawn(false, suit.look).rows.filter((row) => Math.abs(row.at.x) < NAPE_HALF && row.at.z < 0 && row.at.y > NAPE[0]);
       const collar = nape.filter((row) => row.wear && row.role === ROLE.COLLAR);
       expect(collar.some((row) => row.at.y > NAPE[1]), "the rim over the neckline").toBe(true);
-      const low = collar.filter((row) => row.at.y < NAPE[1]);
-      expect(low.length, "collar under the neckline").toBeGreaterThan(0);
-      const jacket = Math.min(...nape.filter((row) => !row.wear && row.at.y < NAPE[1]).map((row) => row.at.z));
-      // 2 mm on the president, whose collar 17 mm outside it was a white patch down his back.
-      expect(Math.min(...low.map((row) => row.at.z)) - jacket, "how far under the jacket's back the collar lies (m)").toBeGreaterThan(0);
+      const foot = Math.min(...collar.map((row) => row.at.y));
+      // The president's went 7 cm down, 17 mm outside his jacket: a white patch on his back.
+      expect(foot, "the lowest of the collar behind him (m)").toBeGreaterThan(NAPE[1]);
+      const blazer = nape.filter((row) => row.wear && row.role === ROLE.SHIRT);
+      expect(Math.max(...blazer.map((row) => row.at.y)), "the top of the blazer's collar behind him, over the shirt collar's foot (m)").toBeGreaterThan(foot);
+      expect(Math.min(...blazer.map((row) => row.at.z)), "...and outside it (m)").toBeLessThan(Math.min(...collar.map((row) => row.at.z)));
     });
   }
 });
 
 describe("given the president with his head turned as far as it goes", () => {
-  // mutation: sed -i 's/^  \[-0.01, 0.002, 0.012, -0.006\],/  [-0.02, 0.006, 0.008, -0.006],/' src/game/present/dummy-uniform.ts
+  // mutation: sed -i 's/shirtLeaf: 0.007/shirtLeaf: 0.12/' src/game/present/dummy-lapel.ts
   it("when he looks to either side, then no point of his collar over the jacket's neckline stands out over his shoulder: his neck, deeper than wide, turns the collar's depth to the side", () => {
     const collar = ofRole(drawn(false, VIP_LOOK).rows, ROLE.COLLAR).map((row) => row.index);
     for (const pose of ["head-left", "head-right"] as const) {
@@ -125,7 +126,7 @@ describe("given a woman in the suit", () => {
 
   it("when she stands in the suit, then a white shirt V rests on her chest and a woman not in the suit has none", () => {
     const woman: DriverLook = { ...CIVILIAN, woman: true };
-    expect(ofRole(drawn(false, { ...woman, outfit: OUTFIT.SUIT }).rows, ROLE.COLLAR).length, "collar-white vertices in her suit").toBe(28);
+    expect(ofRole(drawn(false, { ...woman, outfit: OUTFIT.SUIT }).rows, ROLE.COLLAR).length, "collar-white vertices in her suit: the front's seven rows of five and the collar's three of 25").toBe(110);
     expect(ofRole(drawn(false, woman).rows, ROLE.COLLAR).length, "collar-white vertices in her top").toBe(0);
   });
 });

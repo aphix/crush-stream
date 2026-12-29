@@ -56,20 +56,25 @@ const ANKLE_RISE = 0.02;
 export const ankleShare = (y: number): number => smooth(RIG_ANKLE_Y + ANKLE_RISE + ANKLE_HALF_BAND, RIG_ANKLE_Y + ANKLE_RISE - ANKLE_HALF_BAND, y);
 /**
  * The head's weight climbs over `NECK_FROM`..`NECK_TO` (m) in a height that sheds `NECK_SLANT` m per metre of |x| beyond the
- * neck's half width `NECK_HALF_WIDTH`, so the trapezius beside the neck never rides the head while the jaw is rigid on it.
+ * neck's half width `NECK_HALF_WIDTH`, so the trapezius beside the neck never rides the head while the jaw is rigid on it, and
+ * `NAPE_SLANT` m per metre behind `NAPE_FROM_Z`: the nape bends higher than the throat, so a collar lies still on it.
  */
 const NECK_FROM = 1.4;
-const NECK_TO = 1.48;
+const NECK_TO = 1.5;
 const NECK_HALF_WIDTH = 0.07;
 const NECK_SLANT = 1.2;
-/** The head's share (0..1) of the neck's skin at height `y` (m) and distance `out` (m) from the centre line, the torso's the rest: a collar over it blends alike. */
-export const neckShare = (y: number, out: number): number => smooth(NECK_FROM, NECK_TO, y - NECK_SLANT * Math.max(0, out - NECK_HALF_WIDTH));
+const NAPE_FROM_Z = 0.02;
+const NAPE_SLANT = 0.5;
+/** How much higher (m) the neck bends `z` m ahead of the rig's middle than at its throat. */
+const napeRise = (z: number): number => NAPE_SLANT * Math.max(0, NAPE_FROM_Z - z);
+/** The head's share (0..1) of the neck's skin at height `y` (m), distance `out` (m) from the centre line and `z` (m) ahead, the torso's the rest: a collar over it blends alike. */
+export const neckShare = (y: number, out: number, z: number): number => smooth(NECK_FROM, NECK_TO, y - NECK_SLANT * Math.max(0, out - NECK_HALF_WIDTH) - napeRise(z));
 /** Her long hair hangs outside that blend: its share climbs over a band a little lower and wider and on a gentler slant, so its ends lie still on her shoulders and its strands are not wrung as tight as the skin. */
 const HAIR_FROM = 1.39;
 const HAIR_TO = 1.49;
 const HAIR_SLANT = 0.5;
-/** The head's share (0..1) of her long hair at height `y` (m) and distance `out` (m) from the centre line, the torso's the rest. */
-export const hairShare = (y: number, out: number): number => smooth(HAIR_FROM, HAIR_TO, y - HAIR_SLANT * Math.max(0, out - NECK_HALF_WIDTH));
+/** The head's share (0..1) of her long hair at height `y` (m), distance `out` (m) from the centre line and `z` (m) ahead, the torso's the rest. */
+export const hairShare = (y: number, out: number, z: number): number => smooth(HAIR_FROM, HAIR_TO, y - HAIR_SLANT * Math.max(0, out - NECK_HALF_WIDTH) - napeRise(z));
 /** The fingers (m above the fitted fingertip) curl toward the palm, `FINGER_CURL` rad at the tip: the reference's relaxed hands. */
 const FINGERS = 0.09;
 const FINGER_CURL = 1.15;
@@ -271,7 +276,7 @@ function fitBody(raw: Float32Array, width = 1): Fit {
     shoulderWeight[i] = shoulder;
     elbowWeight[i] = elbow;
     hipWeight[i] = hip;
-    neckWeight[i] = neckShare(y, out);
+    neckWeight[i] = neckShare(y, out, z);
     if (shoulder >= 1) fingertipY = Math.min(fingertipY, point.y);
   }
   return { tpose, rest, shoulderWeight, elbowWeight, hipWeight, neckWeight, fingertipY, knuckle: [0, 0] };

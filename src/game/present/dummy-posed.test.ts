@@ -17,6 +17,7 @@ import { buildCar, drawnField } from "../vehicle/drawn-body.test-util.ts";
 import { STOOP_SEAT_HEIGHT } from "../world/openworld/interior-kinds.ts";
 import { CarShell, DriverDoor } from "./dummy-door.test-util.ts";
 import { KINDS_ATTRIBUTE, ROLE, SUITED } from "./dummy-rig.ts";
+import { TriangleGrid } from "./dummy-posed-geometry.test-util.ts";
 import { figureAs, figureIn, posedOf, STOOP_SEAT_ROOT, stoopUnderSitter, type Figure, type PoseName } from "./dummy-posed.test-util.ts";
 import { RUN_SPEED, WALK_SPEED } from "./walker-locomotion.ts";
 
@@ -382,10 +383,13 @@ describe("given a figure of each build with the upper arm raised at the shoulder
 
 describe("given a woman in a suit", () => {
   const WOMAN_SUIT: DriverLook = { ...WOMAN, outfit: OUTFIT.SUIT };
-  /** The shirt V's top and point (m) and its half width at the top: the same V a man's suit has. */
-  const [V_TOP, V_POINT, V_HALF] = [1.455, 1.1, 0.085];
+  /** The shirt V's top and point (m) and its half width at the top, the same V a man's suit has, and the widest the front is laid under the lapels. */
+  const [V_TOP, V_POINT, V_HALF, V_MOST] = [1.455, 1.1, 0.085, 0.072];
+  /** Its rows and the corners in each: the first of the suit's collar-white; the shirt's collar comes after. */
+  const [V_ROWS, V_COLUMNS] = [7, 5];
+  const halfAt = (y: number): number => Math.min(V_MOST, Math.max(0.0005, (V_HALF * (y - V_POINT)) / (V_TOP - V_POINT)));
 
-  /** Her shirt V's vertices (the wear's collar-white that is a suit's), the body vertices in front of its footprint, and the front-corner pairs by height. */
+  /** Her shirt V's vertices, top row first, standing and in `pose`. */
   function shirtV(look: DriverLook, pose: PoseName) {
     // The figures share one mesh: the rest is read before the pose is put on it, and the pose read at once.
     const rest = posedOf(figureIn("rest", false, look));
@@ -394,48 +398,49 @@ describe("given a woman in a suit", () => {
     const posed = posedOf(figure);
     const wear: number[] = [];
     for (let v = BODY_VERTICES; v < rest.drawn.length; v++) if (rest.drawn[v] !== 0 && kinds.getX(v) === ROLE.COLLAR && (kinds.getY(v) & SUITED) !== 0) wear.push(v);
-    const byHeight = new Map<string, number[]>();
-    for (const v of wear) byHeight.set(rest.position[v * 3 + 1]!.toFixed(4), [...(byHeight.get(rest.position[v * 3 + 1]!.toFixed(4)) ?? []), v]);
-    const rings = [...byHeight.values()].sort((a, b) => rest.position[b[0]! * 3 + 1]! - rest.position[a[0]! * 3 + 1]!);
-    const corners = rings.map((ring) => [...ring].sort((a, b) => rest.position[b * 3 + 2]! - rest.position[a * 3 + 2]!).slice(0, 2));
-    return { rest, posed, wear, rings, corners };
+    return { rest, posed, front: wear.slice(0, V_ROWS * V_COLUMNS) };
   }
 
-  /** How far (mm) her V's front plane stands over the skin in front of it, at its worst, in `pose`: the skin's own motion (her bust's lag) against the V's. */
+  /** How far (mm) her V stands over the skin under it, at its worst, in `pose`: the skin's own motion (her bust's lag) against the V's. */
   function marginMm(pose: PoseName): number {
-    const { rest, posed, corners } = shirtV(WOMAN_SUIT, pose);
+    const { rest, posed, front } = shirtV(WOMAN_SUIT, pose);
+    const triangles: number[] = [];
+    for (let corner = 0; corner < (V_ROWS - 1) * V_COLUMNS; corner++) {
+      if (corner % V_COLUMNS === V_COLUMNS - 1) continue;
+      const [a, b, c, d] = [front[corner]!, front[corner + 1]!, front[corner + V_COLUMNS + 1]!, front[corner + V_COLUMNS]!];
+      triangles.push(a, b, d, b, c, d);
+    }
+    const cloth = new TriangleGrid(posed.position, triangles, 0.04);
     let least = Infinity;
     for (let b = 0; b < BODY_VERTICES; b++) {
       const [x, y, z] = [rest.position[b * 3]!, rest.position[b * 3 + 1]!, rest.position[b * 3 + 2]!];
-      if (rest.drawn[b] === 0 || z <= 0 || y <= V_POINT || y >= V_TOP || Math.abs(x) > (V_HALF * (y - V_POINT)) / (V_TOP - V_POINT)) continue;
-      const hi = Math.max(1, corners.findIndex((pair) => rest.position[pair[0]! * 3 + 1]! <= y));
-      const [upper, lower] = [corners[hi - 1]![0]!, corners[hi]![0]!];
-      const share = (rest.position[upper * 3 + 1]! - y) / (rest.position[upper * 3 + 1]! - rest.position[lower * 3 + 1]!);
-      const plane = rest.position[upper * 3 + 2]! * (1 - share) + rest.position[lower * 3 + 2]! * share - z;
-      const moved = (posed.position[upper * 3 + 2]! - rest.position[upper * 3 + 2]!) * (1 - share) + (posed.position[lower * 3 + 2]! - rest.position[lower * 3 + 2]!) * share - (posed.position[b * 3 + 2]! - z);
-      least = Math.min(least, (plane + moved) * 1000);
+      if (rest.drawn[b] === 0 || z <= 0 || y <= V_POINT || y >= V_TOP || Math.abs(x) > halfAt(y)) continue;
+      const [px, py, pz] = [posed.position[b * 3]!, posed.position[b * 3 + 1]!, posed.position[b * 3 + 2]!];
+      const nearest = cloth.nearest(px, py, pz, 0.05, () => true);
+      if (nearest >= 0) least = Math.min(least, -1000 * cloth.signedDistanceTo(nearest, px, py, pz));
     }
     return least;
   }
 
-  it("when she stands, then her shirt V is geometry as a man's is: seven rings of four, its front corners on the two straight edges from the collar to the point", () => {
-    const { rest, wear, rings, corners } = shirtV(WOMAN_SUIT, "rest");
-    expect(wear.length, "collar-white vertices of her suit").toBe(28);
-    expect(rings.length, "rings").toBe(7);
-    for (const pair of corners) {
-      const y = rest.position[pair[0]! * 3 + 1]!;
-      const half = Math.max(0.0005, (V_HALF * (y - V_POINT)) / (V_TOP - V_POINT));
-      for (const v of pair) expect(Math.abs(Math.abs(rest.position[v * 3]!) - half), `ring at y ${y.toFixed(3)}: its corner's distance from the straight edge (m)`).toBeLessThan(2e-4);
+  // mutation: sed -i 's/^const V_POINT = 1.1;/const V_POINT = 1.2;/' src/game/present/dummy-lapel.ts
+  it("when she stands, then her shirt V is geometry as a man's is: seven rows of five, the ends of each on the two straight edges from under the lapels to the point", () => {
+    const { rest, front } = shirtV(WOMAN_SUIT, "rest");
+    expect(front.length, "vertices of the V").toBe(V_ROWS * V_COLUMNS);
+    for (let row = 0; row < V_ROWS; row++) {
+      const ends = [front[row * V_COLUMNS]!, front[(row + 1) * V_COLUMNS - 1]!];
+      const y = (rest.position[ends[0]! * 3 + 1]! + rest.position[ends[1]! * 3 + 1]!) / 2;
+      // Its corners stand off her skin the skin's own way out, a little to the side of the ray they were laid by.
+      for (const v of ends) expect(Math.abs(Math.abs(rest.position[v * 3]!) - halfAt(y)), `row at y ${y.toFixed(3)}: its end's distance from the straight edge (m)`).toBeLessThan(0.01);
     }
   });
 
-  it("when the V's front plane is read against her skin standing, in a walk, a run's bust, sat, kneeling and with the phone, then none of her skin stands through it", () => {
-    for (const pose of ["rest", "walk-a", "run-a", "sit", "kneel", "phone"] as const) expect(marginMm(pose), `${pose}: the V's front plane over her skin (mm)`).toBeGreaterThanOrEqual(1);
+  // mutation: sed -i 's/^const OVER = 0.002;/const OVER = -0.004;/' src/game/present/dummy-lapel.ts
+  it("when the V is read against her skin standing, in a walk, a run's bust, sat, kneeling and with the phone, then none of her skin stands through it", () => {
+    for (const pose of ["rest", "walk-a", "run-a", "sit", "kneel", "phone"] as const) expect(marginMm(pose), `${pose}: the V over her skin (mm)`).toBeGreaterThanOrEqual(1);
   });
 
-  it("when her arms swing in the walk and the run, then the shoulder's blend stands through her V's edge by no more than it does today, 5.5 mm walking and 12.9 mm running (a man's suit: 9 and 15)", () => {
-    expect(marginMm("walk-b"), "walk-b: the V's front plane over her skin (mm)").toBeGreaterThanOrEqual(-6.5);
-    expect(marginMm("run-b"), "run-b: the V's front plane over her skin (mm)").toBeGreaterThanOrEqual(-14);
+  it("when her arms swing in the walk and the run, then the shoulder's blend does not stand through her V's edge either (5.5 mm walking and 12.9 mm running with the V stiff on her torso)", () => {
+    for (const pose of ["walk-b", "run-b"] as const) expect(marginMm(pose), `${pose}: the V over her skin (mm)`).toBeGreaterThanOrEqual(1);
   });
 });
 

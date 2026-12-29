@@ -202,7 +202,7 @@ export function personShaped(held: HeldValues, { p, n, role, a, b, w, wrapped }:
   let out = held.hold(asNode(select(armShare.lessThan(0.5), trunkShaped(p, who, spot), select(onArm, armShaped(p, who, spot), p)), "vec3"));
   if (wrapped !== null) out = out.add(n.mul(flag(marked(word, MARK.plaster)).mul(PERSON_LOOK.castThick).mul(wrapped).mul(between(p.y, [0.735, 0.765], [1, 1.03]))));
   const onHead = headShare.greaterThan(0.35);
-  const neck = flag(onHead.and(p.y.greaterThan(1.4)).and(p.y.lessThan(1.51)).and(ax.lessThan(0.07)));
+  const neck = smoothstep(0.15, 0.6, headShare).mul(float(1).sub(smoothstep(1.49, 1.53, p.y))).mul(float(1).sub(smoothstep(0.07, 0.13, ax)));
   const thick = who.ds.mul(0.22).add(who.dw.mul(0.16)).sub(who.elder.mul(0.16)).add(who.child.mul(0.06)).mul(neck).add(1);
   out = vec3(out.x.mul(thick), out.y, out.z.mul(thick));
   const crown = vec3(0, 1.5, 0);

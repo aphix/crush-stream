@@ -426,7 +426,7 @@ const SEAM_SHADE = 0.86;
 const WORN_SHADE = 1.18;
 
 /** Grooves along the polyline `path` ((across, y) points, m) on `face`. */
-function seam(face: Decal["face"], path: readonly (readonly [number, number])[], shade = SEAM_SHADE): Decal[] {
+export function seam(face: Decal["face"], path: readonly (readonly [number, number])[], shade = SEAM_SHADE): Decal[] {
   const dots: Decal[] = [];
   for (let p = 1; p < path.length; p++) {
     const [[ax, ay], [bx, by]] = [path[p - 1]!, path[p]!];
