@@ -12,7 +12,7 @@ import type { DeformableCar } from "../vehicle/car.ts";
 import { cleanName, DRIVER_CARS, type DriverCar, type SubmitContext, type TimeOfDay } from "../match/types.ts";
 import { driverCarApplies } from "../match/driver-pick.ts";
 import { FX_TIERS, type FxTier } from "../present/engine-post.ts";
-import { RIM_LIGHT } from "../present/rim-light.ts";
+import { setRimStrength } from "../present/rim-light.ts";
 import { CONTOUR_SMOOTHING } from "../vehicle/normal-smooth.ts";
 import { MATERIAL_STRENGTH } from "../vehicle/material-class.ts";
 import { CANDY_STRENGTH } from "../vehicle/car-candy.ts";
@@ -337,7 +337,7 @@ export abstract class EngineInput extends EngineRigs {
   /** The HUD's rim light on people: a strength holds it on; 0 and null are off. */
   setRimLight(value: number | null): void {
     this.rimLight = value === null || !Number.isFinite(value) || value <= 0 ? null : Math.min(value, KNOB_RANGES.rim.max);
-    RIM_LIGHT.value = this.rimLight ?? 0;
+    setRimStrength(this.rimLight ?? 0);
     this.emitHud();
   }
 

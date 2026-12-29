@@ -5,7 +5,7 @@ import { asNode, carLookOf, geometryVec3, type Rgb, type Scalar, vertexFloat } f
 import { ANIMAL_ACCENT, ANIMAL_COAT, ANIMAL_GROUND, ANIMAL_LEG_ANGLE, ANIMAL_LEG_STRETCH, ANIMAL_LIFT, ANIMAL_NODE_PATCH, ANIMAL_POSE, ANIMAL_RIG, ANIMAL_TURNS, animalFootOf, animalShapeOf, LIE_FRONT_FOLD, LIE_HIND_FOLD, NOSE_COLOUR, PAW_FORWARD, PAW_HEIGHT, PART, ROLE, SIT_HIND_FOLD } from "./animal-figure.ts";
 import { FIGURE_ATTRIBUTE, FIGURE_ROLE } from "./civilian-art-constants.ts";
 import { CIVILIAN_FIGURE_NODE_PATCH, FIGURE_DARK_LINEAR, HEAD_PIVOT_ABOVE, STILL_SWING } from "./civilian-figure.ts";
-import { provideDummyNodes } from "./dummy-nodes.ts";
+import { provideDummyNodes, rimLit } from "./dummy-nodes.ts";
 import { provideMarkNodes } from "./marks-nodes.ts";
 import { PURSE_DEPTH_NODE_PATCH, PURSE_INSTANCE_SHAPE_ATTRIBUTE, PURSE_NODE_PATCH, PURSE_SHADOW, PURSE_SHAPE_ATTRIBUTE } from "./ragdoll-purse.ts";
 
@@ -29,7 +29,7 @@ function swungFigure(point: Rgb, pivot: Scalar, neck: Rgb | null, swing: Node<"v
   return neck === null ? turnFigureHead(asNode(swung, "vec3"), turn) : turnFigureHead(asNode(swung.sub(neck), "vec3"), turn).add(neck);
 }
 
-/** The far figure: each limb swung about its pivot by the instance's walk phase, the head turned about the neck, and each vertex coloured by its role from the instance's shirt, trousers and skin. */
+/** The far figure: each limb swung about its pivot by the instance's walk phase, the head turned about the neck, each vertex coloured by its role from the instance's shirt, trousers and skin, and the people's rim. */
 function civilianNodes(node: NodeMaterial): void {
   const look = carLookOf(node);
   const rank = look.beginPatch();
@@ -47,6 +47,7 @@ function civilianNodes(node: NodeMaterial): void {
   const dark = vec3(FIGURE_DARK_LINEAR[0]!, FIGURE_DARK_LINEAR[1]!, FIGURE_DARK_LINEAR[2]!);
   const own = select(role.lessThan(FIGURE_ROLE.SKIN + 0.5), geometryVec3(FIGURE_ATTRIBUTE.SKIN), select(role.lessThan(FIGURE_ROLE.SHIRT + 0.5), instanceColor, select(role.lessThan(FIGURE_ROLE.TROUSERS + 0.5), geometryVec3(FIGURE_ATTRIBUTE.TROUSERS), dark)));
   look.add(look.colours, rank, (colour) => colour.mul(own));
+  look.add(look.lightsEnds, rank, (builder) => builder.context.reflectedLight.directSpecular.addAssign(rimLit()));
 }
 
 /** `v` turned by `angle` about `pivot` in its plane (`animalTurn`). */
