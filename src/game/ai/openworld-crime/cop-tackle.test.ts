@@ -138,6 +138,33 @@ describe("given a player on foot who runs with a cop close behind him", () => {
 });
 
 describe("given a player a cop has cuffed on the ground", () => {
+  // mutation: sed -i 's/ || (leads \&\& !body.lies) || / || leads || /' src/game/ai/openworld-crime/cop-spacing.ts
+  it("when he lies across the cop's way as he is taken off, then the cop goes round his trunk, not through it", () => {
+    let near = 0;
+    for (const seed of SEEDS) {
+      const runner = new Runner(seed, RUN);
+      const { run } = runner;
+      runner.until(8);
+      const { cops } = run.scene.foot;
+      const cop = holdOf(run).hands[0]!;
+      const lies = (x: number, z: number): void => run.scene.setFoot(true, x, z, 0, 1, 0, 0, 0, doing({ lies: true }));
+      lies(runner.x, runner.z);
+      while (run.footBusts.length === 0) runFor(run, STEP_SECONDS);
+      runFor(run, STEP_SECONDS);
+      const [x, z] = [run.scene.copPoses.x[cop]!, run.scene.copPoses.z[cop]!];
+      const { aimX, aimZ } = cops;
+      const gap = cops.gapTo(cop, aimX[cop]!, aimZ[cop]!);
+      lies(x + (aimX[cop]! - x) / gap, z + (aimZ[cop]! - z) / gap);
+      for (let step = 0; step < 30; step++) {
+        runFor(run, STEP_SECONDS);
+        const from = cops.gapTo(cop, x + (aimX[cop]! - x) / gap, z + (aimZ[cop]! - z) / gap);
+        if (from < 1) near++;
+        expect(from, `seed ${seed}, step ${step}: from his middle (m)`).toBeGreaterThan(0.6);
+      }
+    }
+    expect(near, "control: steps he was beside him").toBeGreaterThan(5);
+  });
+
   // mutation: sed -i 's/^    if (!this.arrested || !this.body.lies/    if (this.arrested || !this.body.lies/' src/game/ai/openworld-crime/player-law.ts
   it("when he still lies as he is taken off, then the cop drags him; on his feet he is led by the arm", () => {
     const runner = new Runner(2, RUN);

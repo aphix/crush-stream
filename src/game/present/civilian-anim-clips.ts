@@ -1,3 +1,4 @@
+import { hypot2 } from "../kernel/physics-core.js";
 import { ARREST, type ActivityName } from "../ai/civilians/civilian-activity.ts";
 import { CAR_DOOR, FAR_BACK_SEAT } from "../ai/civilians/civilian-car-door.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
@@ -247,7 +248,7 @@ const CUFFED_ELBOW = -0.9;
 /** A cuffed head hangs this far forward (rad). */
 const CUFFED_HEAD = 0.3;
 /** Where the cuffed pose puts her +x wrist (m, her body frame; the -x one mirrored): the cop's hold reaches for it. */
-const CUFFED_WRIST = { y: 0.93, z: -0.215 } as const;
+const CUFFED_WRIST = { x: 0.09, y: 0.93, z: -0.215 } as const;
 /** Where the escorting cop's hand holds her cuffed +x upper arm, on its back just over the elbow (m, her body frame). */
 const CUFFED_GRIP = { y: 1.15, z: -0.16 } as const;
 
@@ -293,17 +294,26 @@ const HANDS_UP: ClipSpec = {
   ],
 };
 
-/** The cop behind her works the cuffs: both hands on her wrists, his main one turning them. */
+/** How far (m) the cop who cuffs her stands from her middle, turned to it. */
+const CUFFS_FROM = hypot2(ARREST.cuffBehind, ARREST.cuffAside);
+/** Where her cuffed wrist `outward` m to her left is for him (m): ahead of him, and to his left. */
+const wristAhead = (outward: number): number => (ARREST.cuffBehind * (ARREST.cuffBehind + CUFFED_WRIST.z) + ARREST.cuffAside * (ARREST.cuffAside - outward)) / CUFFS_FROM;
+const wristLeft = (outward: number): number => (ARREST.cuffAside * (ARREST.cuffBehind + CUFFED_WRIST.z) - ARREST.cuffBehind * (ARREST.cuffAside - outward)) / CUFFS_FROM;
+
+/** The cop half behind her works the cuffs, upright: both hands on her wrists, his right one turning them. */
 const ARRESTING: ClipSpec = {
   blendIn: 0.25,
   blendOut: BLEND.usual,
+  side: "right",
   tracks: [
     ...bothArms("hand", (channel) => track(channel, 0, 0, 0.1, 0, 0.45, 1)),
-    ...bothArms("handZ", (channel) => hold(channel, ARREST.cuffBehind + CUFFED_WRIST.z)),
+    hold(armPart(MAIN, "handZ"), wristAhead(-CUFFED_WRIST.x)),
+    hold(armPart(MAIN, "handOut"), -wristLeft(-CUFFED_WRIST.x)),
+    hold(armPart(OTHER, "handZ"), wristAhead(CUFFED_WRIST.x)),
+    hold(armPart(OTHER, "handOut"), wristLeft(CUFFED_WRIST.x)),
     track(armPart(MAIN, "handY"), 0, CUFFED_WRIST.y, 0.6, CUFFED_WRIST.y, 0.8, CUFFED_WRIST.y - 0.03, 1, CUFFED_WRIST.y + 0.02, 1.2, CUFFED_WRIST.y),
     hold(armPart(OTHER, "handY"), CUFFED_WRIST.y),
-    track(CHANNEL.torsoPitch, 0, 0, 0.45, 0.15),
-    track(CHANNEL.headPitch, 0, 0, 0.45, 0.4),
+    track(CHANNEL.headPitch, 0, 0, 0.45, 0.35),
   ],
 };
 

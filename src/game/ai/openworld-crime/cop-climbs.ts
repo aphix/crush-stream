@@ -164,6 +164,14 @@ export class CopClimbs {
     this.onStreetAgain(cop);
   }
 
+  /** Cop `cop` stands at the foot of way `way`, wherever up there he was. */
+  bringDown(cop: number, way: number): void {
+    this.footOf(way, this.spot);
+    this.walkers.halt(cop);
+    this.walkers.place(cop, this.spot.x, this.spot.z);
+    this.onStreetAgain(cop);
+  }
+
   private onStreetAgain(cop: number): void {
     this.way[cop] = -1;
     this.cops.backOnStreet(cop);
@@ -231,7 +239,7 @@ export class CopClimbs {
     spot.x = cops.aimX[cop]!;
     spot.z = cops.aimZ[cop]!;
     if (on >= 0 && on !== wanted) routes.crossing(on, wanted, spot);
-    this.walkOver(cop, spot.x, spot.z);
+    this.walkOver(cop, spot.x, spot.z, wanted);
   }
 
   private headDown(cop: number, on: number, seconds: number): void {
@@ -248,7 +256,7 @@ export class CopClimbs {
         return;
       }
     }
-    this.walkOver(cop, spot.x, spot.z);
+    this.walkOver(cop, spot.x, spot.z, way.roof);
   }
 
   /** The nearest way down that roof `on` leads to, by where one steps onto it; -1 for none. */
@@ -265,17 +273,20 @@ export class CopClimbs {
     return best;
   }
 
-  /** A step toward (x, z) over the roofs, round what stands on them. */
-  private walkOver(cop: number, x: number, z: number): void {
+  /** A step toward (x, z) over the roofs, round what stands on them, and onto none that takes him farther from roof `goal` (`RoofRoutes.isOnward`). */
+  private walkOver(cop: number, x: number, z: number, goal: number): void {
     const { walkers } = this;
     const gap = this.cops.gapTo(cop, x, z);
     walkers.speed[cop] = 0;
+    const on = this.routes.under(walkers.x[cop]!, walkers.y[cop]!, walkers.z[cop]!);
     const pace = Math.min(gap, ROOF_SPEED * CRIME_STEP_SECONDS);
     const heading = detAtan2(x - walkers.x[cop]!, z - walkers.z[cop]!);
     for (let turn = 0; turn < TURNS.length && gap > 0.05; turn++) {
       const nextX = walkers.x[cop]! + detSin(heading + TURNS[turn]!) * pace;
       const nextZ = walkers.z[cop]! + detCos(heading + TURNS[turn]!) * pace;
       if (!this.routes.holds(nextX, nextZ, walkers.y[cop]!)) continue;
+      const over = this.routes.under(nextX, walkers.y[cop]!, nextZ);
+      if (over >= 0 && goal >= 0 && !this.routes.isOnward(on, over, goal)) continue;
       walkers.shift(cop, nextX, nextZ, CRIME_STEP_SECONDS);
       walkers.yaw[cop] = heading + TURNS[turn]!;
       break;

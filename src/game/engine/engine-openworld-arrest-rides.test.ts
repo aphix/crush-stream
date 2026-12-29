@@ -382,7 +382,7 @@ describe("given the host's log with rides and alightings among the other events"
 
 /** The police's engine ports with no course solids, nobody to bust and no light bars. */
 function idleLawPorts(): NonNullable<OpenWorldPorts["law"]> {
-  return { solids: () => null, playerBusted: () => {}, sirens: () => {}, lineOfSight: () => true, footArrest: IDLE_FOOT_ARREST };
+  return { solids: () => null, playerBusted: () => {}, sirens: () => {}, lineOfSight: () => true, actorDoes: () => {}, fells: () => {}, footArrest: IDLE_FOOT_ARREST };
 }
 
 /** A director with police in the open world on the fixture map, past its first frame: a client that has heard a host's clock, or a solo host. */

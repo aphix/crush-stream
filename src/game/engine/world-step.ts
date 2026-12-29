@@ -189,7 +189,7 @@ function collectNear(cars: readonly DeformableCar[]): number {
       const pb = cars[b]!.group.position;
       const dx = pa.x - pb.x;
       const dz = pa.z - pb.z;
-      if (dx * dx + dz * dz > NEAR_PAIR2) continue;
+      if (dx * dx + dz * dz > NEAR_PAIR2 || cars[a]!.ghost || cars[b]!.ghost) continue;
       out[k++] = a;
       out[k++] = b;
     }

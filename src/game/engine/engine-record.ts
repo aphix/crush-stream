@@ -419,7 +419,7 @@ export class CrashRecorder {
       inp[o] = Math.round(tx) & 255;
       inp[o + 1] = Math.round(sx) & 255;
       inp[o + 2] = Math.round(bx);
-      inp[o + 3] = (d.ebrake ? 1 : 0) | (d.boost ? 2 : 0) | (this.draft[i] ? 4 : 0) | (d.neutral ? 8 : 0);
+      inp[o + 3] = (d.ebrake ? 1 : 0) | (d.boost ? 2 : 0) | (this.draft[i] ? 4 : 0) | (d.neutral ? 8 : 0) | (c.ghost ? 16 : 0);
       this.draft[i] = 0;
       const alive = c.deform.drivetrainAlive ? 1 : 0;
       // A traffic or police car's death counts only where an impact would join a cluster a racer's hit opened.

@@ -10,7 +10,7 @@ import type { CrowdPoses } from "../civilians/crowd-poses.ts";
 import { type AtDoor, blankAtDoor, copAtDoor, PAIR_SECONDS, pairDoorOpenness, PLAYER_IN_SECONDS, suspectAtDoor } from "./car-boarding.ts";
 import { ESCORT_TO, SUBJECT_MODE, type CaseTable } from "./case-table.ts";
 import { roundCar } from "./round-car.ts";
-import { BOARD_REACH, CAR_BOARD_SECONDS, CAR_COME_SECONDS, CLIMB_OUT_SECONDS, COP_DAZED_SECONDS, COP_HURT_SECONDS, COPS_PER_CASE, DOOR_APPROACH, ROUND_THE_WRECK_SECONDS, CRIME_STEP_SECONDS, ESCORT_AHEAD_DISTANCE, ESCORT_ARRIVE, ESCORT_MIN_DISTANCE, ESCORT_SECONDS, FOOT_COP_COUNT, LAST_NODE_APPROACH, MAX_SUBJECTS, RIDE_FROM, STATION_ESCORT_SECONDS, SUBJECTS_PER_CASE } from "./crime-constants.ts";
+import { BOARD_REACH, CAR_BOARD_SECONDS, CAR_COME_SECONDS, CLIMB_OUT_SECONDS, CONVEY_GIVE_UP_SECONDS, COP_DAZED_SECONDS, COP_HURT_SECONDS, COPS_PER_CASE, DOOR_APPROACH, ROUND_THE_WRECK_SECONDS, CRIME_STEP_SECONDS, ESCORT_AHEAD_DISTANCE, ESCORT_ARRIVE, ESCORT_MIN_DISTANCE, ESCORT_SECONDS, FOOT_COP_COUNT, LAST_NODE_APPROACH, MAX_SUBJECTS, PLAYER_WALKED_SECONDS, RIDE_FROM, RIDE_SLACK_SECONDS, STATION_ESCORT_SECONDS, SUBJECTS_PER_CASE } from "./crime-constants.ts";
 import { COP_MODE, type FootCops } from "./foot-cops.ts";
 import type { PatrolCars } from "./patrol-cars.ts";
 import type { FootWalkers } from "./foot-walkers.ts";
@@ -47,6 +47,10 @@ interface ArrestHooks {
   cars(): ArrestCars | null;
   /** Car `carIndex` of the engine's list has come for the suspect of subject slot `slot` and her cop, who waited for it; `NO_CAR_COMES`: they are far from the station and walk all the same. */
   carComes(slot: number, carIndex: number): void;
+  /** The arrest of subject slot `slot` cannot be finished as it goes: true when it is a player's and this machine's to end (`PlayerLaw.knockOut`), and nothing more happens to it here. */
+  cannotFinish(slot: number): boolean;
+  /** Whether the player of subject slot `slot` has been struck down by his cop. */
+  isOut(slot: number): boolean;
   /** The suspect of subject slot `slot` and her cop start getting into car `carIndex` of the engine's list. */
   rode(slot: number, carIndex: number): void;
   /** The suspect of subject slot `slot` and her cop start getting out of car `carIndex`: it is at the station, or it found no way there. */
@@ -132,7 +136,7 @@ export class Arrests {
     else this.cameAt[slot] = toldAt;
   }
 
-  /** Cop `cop` takes hold of the suspect in subject slot `slot`: she turns her back to him and he steps in `ARREST.cuffBehind` behind her. */
+  /** Cop `cop` takes hold of the suspect in subject slot `slot`: she turns her back to him and he steps in half behind her (`ARREST`). */
   grip(slot: number, cop: number, seconds: number): void {
     const { walkers, table } = this;
     const walker = FOOT_COP_COUNT + slot;
@@ -144,13 +148,27 @@ export class Arrests {
     const gap = hypot2(walkers.x[walker]! - walkers.x[cop]!, walkers.z[walker]! - walkers.z[cop]!);
     let yaw = gap > 0 ? detAtan2(walkers.x[walker]! - walkers.x[cop]!, walkers.z[walker]! - walkers.z[cop]!) : walkers.yaw[cop]!;
     // By a wall there is room behind her on some other side.
-    for (let turn = 0; turn < 3 && !walkers.straightClear(walkers.x[walker]!, walkers.z[walker]!, walkers.x[walker]! - detSin(yaw) * ARREST.cuffBehind, walkers.z[walker]! - detCos(yaw) * ARREST.cuffBehind); turn++) yaw += Math.PI / 2;
+    for (let turn = 0; turn < 3 && !this.hasRoomBehind(walker, yaw); turn++) yaw += Math.PI / 2;
     walkers.yaw[walker] = yaw;
     this.cops.grip(cop);
-    walkers.place(cop, walkers.x[walker]! - detSin(yaw) * ARREST.cuffBehind, walkers.z[walker]! - detCos(yaw) * ARREST.cuffBehind);
-    walkers.yaw[cop] = yaw;
+    this.cuffingSpot(walker, yaw);
+    walkers.place(cop, this.way.x, this.way.z);
+    walkers.face(cop, walkers.x[walker]!, walkers.z[walker]!);
     this.cops.aimX[cop] = walkers.x[walker]!;
     this.cops.aimZ[cop] = walkers.z[walker]!;
+  }
+
+  /** Where the cop who cuffs walker `walker`, facing `yaw`, stands, into `way`. */
+  private cuffingSpot(walker: number, yaw: number): void {
+    const sin = detSin(yaw);
+    const cos = detCos(yaw);
+    this.way.x = this.walkers.x[walker]! - sin * ARREST.cuffBehind + cos * ARREST.cuffAside;
+    this.way.z = this.walkers.z[walker]! - cos * ARREST.cuffBehind - sin * ARREST.cuffAside;
+  }
+
+  private hasRoomBehind(walker: number, yaw: number): boolean {
+    this.cuffingSpot(walker, yaw);
+    return this.walkers.straightClear(this.walkers.x[walker]!, this.walkers.z[walker]!, this.way.x, this.way.z);
   }
 
   /** The cuffs are on: with a station, her cop walks her to its door, or, farther than `RIDE_FROM` from it, waits with her for a patrol car (`PatrolCars.carForArrest`), they get in, he drives her there and they walk in at the door (on foot all the way when no car can be had); with none he leads her to the sidewalk node at least `ESCORT_MIN_DISTANCE` m off that is nearest a point `ESCORT_AHEAD_DISTANCE` m ahead of him. */
@@ -159,6 +177,8 @@ export class Arrests {
     const cop = table.holder[slot]!;
     table.mode[slot] = SUBJECT_MODE.escorted;
     table.since[slot] = seconds;
+    // From half behind her he turns her way, and she is at his right hand already.
+    walkers.yaw[cop] = walkers.yaw[FOOT_COP_COUNT + slot]!;
     if (this.station === null) {
       this.leadAlongStreet(caseIndex, slot, cop);
       return;
@@ -183,9 +203,11 @@ export class Arrests {
     const { table } = this;
     for (let slot = 0; slot < table.mode.length; slot++) {
       const mode = table.mode[slot]!;
+      if (this.hooks.isOut(slot)) continue;
       if (mode === SUBJECT_MODE.escorted) this.stepEscort(slot, seconds);
       else if (mode === SUBJECT_MODE.boarding || mode === SUBJECT_MODE.alighting) this.stepDoor(slot, mode, seconds);
       else if (this.isInWreck(slot)) this.stepWreck(slot, seconds);
+      else if (mode === SUBJECT_MODE.conveyed && seconds - table.since[slot]! > CONVEY_GIVE_UP_SECONDS + RIDE_SLACK_SECONDS) this.hooks.cannotFinish(slot);
     }
     for (let cop = 0; cop < FOOT_COP_COUNT; cop++) if (seconds >= this.followsAt[cop]!) this.followOut(cop, seconds);
   }
@@ -306,8 +328,10 @@ export class Arrests {
       return;
     }
     const arrived = cops.gapTo(cop, cops.aimX[cop]!, cops.aimZ[cop]!) <= ESCORT_ARRIVE;
-    if (!arrived && elapsed < (to === ESCORT_TO.station ? STATION_ESCORT_SECONDS : ESCORT_SECONDS)) return;
-    if ((to === ESCORT_TO.station && station !== null) || table.isPlayerSlot(slot)) this.hooks.raise(caseIndex, slot);
+    const toStation = to === ESCORT_TO.station;
+    if (!arrived && elapsed < (!toStation ? ESCORT_SECONDS : table.isPlayerSlot(slot) ? PLAYER_WALKED_SECONDS : STATION_ESCORT_SECONDS)) return;
+    if (!arrived && toStation && this.hooks.cannotFinish(slot)) return;
+    if ((toStation && station !== null) || table.isPlayerSlot(slot)) this.hooks.raise(caseIndex, slot);
     this.finishCustody(slot, cop, seconds);
   }
 
@@ -560,6 +584,25 @@ export class Arrests {
     this.table.since[slot] = seconds;
     this.table.mode[slot] = SUBJECT_MODE.escorted;
     this.leadTo(slot, cop, ESCORT_TO.station, station.x, station.z);
+    // No car takes him, and nobody walks a player across the city.
+    if (this.cops.gapTo(cop, station.x, station.z) > RIDE_FROM) this.hooks.cannotFinish(slot);
+  }
+
+  /** The arrest of subject slot `slot` ends here, wherever it had got to: at the station (where there is one) as if it had been walked there, the car done with and the cop free. */
+  cutShort(slot: number, seconds: number): void {
+    const { table, station, walkers, cops } = this;
+    const cop = table.holder[slot]!;
+    const car = table.carOf[slot]!;
+    this.breakOff(slot, seconds);
+    if (car >= 0) this.hooks.cars()?.finishRide(car, seconds);
+    table.carOf[slot] = -1;
+    this.wreckedAt[slot] = -1;
+    if (station !== null) {
+      if (cops.mode[cop] === COP_MODE.riding) walkers.place(cop, station.x, station.z);
+      walkers.place(FOOT_COP_COUNT + slot, station.x, station.z);
+    }
+    this.hooks.raise(Math.floor(slot / SUBJECTS_PER_CASE), slot);
+    this.finishCustody(slot, cop, seconds);
   }
 
   private leadTo(slot: number, cop: number, to: number, x: number, z: number): void {

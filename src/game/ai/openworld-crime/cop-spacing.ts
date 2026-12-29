@@ -80,7 +80,7 @@ export class CopSpacing {
     return true;
   }
 
-  /** Once a grid step, after the cops moved: nobody stands in anybody. Whoever leads somebody goes round the suspects and the cops who have hold of one; everybody else gives way to him. */
+  /** Once a grid step, after the cops moved: nobody stands in anybody. Whoever leads somebody goes round the suspects, the cops who have hold of one and a player who lies; everybody else gives way to him. */
   keepApart(): void {
     const { cops, walkers } = this;
     for (let cop = 0; cop < FOOT_COP_COUNT; cop++) {
@@ -93,7 +93,7 @@ export class CopSpacing {
       }
       // Last, so that another cop's elbow never pushes him into the one they stand round.
       this.keepOffSuspects(cop);
-      if (!leads) this.keepOffPlayers(cop);
+      this.keepOffPlayers(cop, leads);
     }
   }
 
@@ -103,16 +103,16 @@ export class CopSpacing {
     return mode === COP_MODE.patrol || mode === COP_MODE.respond || mode === COP_MODE.returning || mode === COP_MODE.roof;
   }
 
-  private keepOffPlayers(cop: number): void {
+  private keepOffPlayers(cop: number, leads: boolean): void {
     const { cops, table, walkers } = this;
     for (let actor = 0; actor < this.players.length; actor++) {
       const { body } = this.players[actor]!;
-      if (!body.present || Math.abs(body.feet - walkers.y[cop]!) > HOLD_HEIGHT) continue;
+      if (!body.present || (leads && !body.lies) || Math.abs(body.feet - walkers.y[cop]!) > HOLD_HEIGHT) continue;
       const caseOf = cops.caseOf[cop]!;
       // Off all of the way he goes till the next step, and nearest that.
       const beside = (walkers.x[cop]! - body.x) * body.dirX + (walkers.z[cop]! - body.z) * body.dirZ;
       const ahead = Math.max(0, Math.min(body.speed * CRIME_STEP_SECONDS, beside));
-      this.giveWay(cop, body.x + body.dirX * ahead, body.z + body.dirZ * ahead, caseOf >= 0 && table.actorOfCase(caseOf) === actor ? FACE_GAP : PASS_GAP, body.dirX * body.speed, body.dirZ * body.speed);
+      this.giveWay(cop, body.x + body.dirX * ahead, body.z + body.dirZ * ahead, !body.lies && caseOf >= 0 && table.actorOfCase(caseOf) === actor ? FACE_GAP : PASS_GAP, body.dirX * body.speed, body.dirZ * body.speed);
     }
   }
 

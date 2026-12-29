@@ -75,6 +75,10 @@ export interface FootArrestPorts {
   climbsDown(way: number): void;
   /** He goes down through the house he has climbed into: out of sight till he is led again. */
   goesIn(): void;
+  /** His arrest cannot be finished as it goes, and his cop strikes him down: he goes limp, sees black, and is set down by `delivered`, as at the end of any arrest. */
+  knockedOut(): void;
+  /** His cop has gone down on the roof with him, or on its ladder: he is free where his body is, his own car left alone. */
+  letGo(): void;
   /** Where the cop leads him now: his walker goes there, on the way to a patrol car or to the station. */
   led(x: number, z: number): void;
   /** Patrol car `carIndex` (the engine's list) has him aboard: he is off the street. */
@@ -145,6 +149,8 @@ export interface LawPorts {
   getaway: GetawayPorts | null;
   /** The actor (car index) this machine's player is: the one whose arrest `footArrest` leads. */
   self(): number;
+  /** Player `actor` was just set down (the start, a reset, out of the station): small offences of his start no chase. */
+  graced?(actor: number): boolean;
   /** The host puts player `actor`'s car fresh on the road nearest (x, z), facing `yaw`, where the law sets him down: a guest's car is the host's to move. False where there is no clear spot. */
   placeCarNear(actor: number, x: number, z: number, yaw: number): boolean;
   /** What the engine does for this machine's own player once the cops have him: the same calls on the host and on a guest, driven by the host's events and the cop as this machine draws him. */

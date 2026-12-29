@@ -93,6 +93,13 @@ export class Reach {
     return this.world.intersectionWithShape(_at, _turn, this.box!, this.R!.QueryFilterFlags.EXCLUDE_SENSORS, SIGHT_GROUPS) === null;
   }
 
+  /** Whether a man standing at (x, z), his soles at `y` and facing `yaw`, is in something fixed (a wall, never a car): the world is pushing him out of it. */
+  inWall(x: number, y: number, z: number, yaw: number): boolean {
+    if (this.world === null) return false;
+    this.shape(x, y + STAND_CLEAR + STAND_HALF, z, yaw, STAND_ACROSS, STAND_HALF, STAND_DEEP);
+    return this.world.intersectionWithShape(_at, _turn, this.box!, this.R!.QueryFilterFlags.EXCLUDE_SENSORS | this.R!.QueryFilterFlags.ONLY_FIXED, SIGHT_GROUPS) !== null;
+  }
+
   /** The speed (m/s, x and z) into `out` of what a man standing at (x, z), his soles at `y`, stands on: true and a car's, or false and nothing for what is fixed. */
   drift(x: number, y: number, z: number, out: Float64Array): boolean {
     out[0] = out[1] = 0;

@@ -26,10 +26,13 @@ const STEP_IN = 4;
 const HAS_GRIP = 0.25;
 /** He steps in close only once he is within this far (rad) of the side he takes hold from. */
 const AT_SIDE = 0.8;
-/** The second cop has him by the arm, this far (m) off, at his left. */
+/** The one who cuffs him stands this far (m) from his middle, this far round (rad) from the way he faces. */
+const CUFFS_FROM = hypot2(ARREST.cuffBehind, ARREST.cuffAside);
+const CUFFS_ROUND = detAtan2(ARREST.cuffAside, -ARREST.cuffBehind);
+/** The second cop has him by the arm, this far (m) off, at his right. */
 const AT_ARM = 0.72;
-/** Whoever kneels on him does so this far (m) from his middle. */
-const KNEEL_GAP = 0.6;
+/** Whoever kneels over him does so this far (m) from his middle, his near foot short of his trunk. */
+const KNEEL_GAP = 0.7;
 /** Brought down he leaves the way he ran, no faster than this (m/s) and so much up, and lies by so long (s) after. */
 const FELLED_PACE = 4;
 const FELLED_LIFT = 1.5;
@@ -198,9 +201,10 @@ export class PlayerHold {
       if (second >= 0 && !law.cops.isDazed(second, seconds) && law.cops.gapTo(second, body.x, body.z) <= BUST_REACH) this.seize(1, second);
     }
     const facing = detAtan2(body.dirX, body.dirZ);
-    const first = isDown ? this.bearingOf(hands[0]!) : facing + Math.PI;
-    this.moveIn(0, first, isDown ? KNEEL_GAP : ARREST.cuffBehind, seconds);
-    if (hands[1]! >= 0) this.moveIn(1, isDown ? first + Math.PI : facing + Math.PI / 2, isDown ? KNEEL_GAP : AT_ARM, seconds);
+    // Lying he faces the way his head points: they kneel at his sides, the first at the one he is on.
+    const side = isDown && detSin(this.bearingOf(hands[0]!) - facing) < 0 ? -Math.PI / 2 : Math.PI / 2;
+    this.moveIn(0, facing + (isDown ? side : CUFFS_ROUND), isDown ? KNEEL_GAP : CUFFS_FROM, seconds);
+    if (hands[1]! >= 0) this.moveIn(1, facing - side, isDown ? KNEEL_GAP : AT_ARM, seconds);
   }
 
   private isDown(seconds: number): boolean {
@@ -218,6 +222,10 @@ export class PlayerHold {
     const { body, law } = this;
     const { walkers, cops } = law;
     const cop = this.hands[which]!;
+    cops.aimX[cop] = body.x;
+    cops.aimZ[cop] = body.z;
+    // Flat on the street from his dive he gets up before he comes near.
+    if (law.tackles.divedFor(cop, seconds) !== Infinity) return;
     const from = this.bearingOf(cop);
     const off = wrapPi(toward - from);
     const most = ROUND_RATE * CRIME_STEP_SECONDS;
@@ -230,8 +238,6 @@ export class PlayerHold {
     const z = body.z + detCos(bearing) * far;
     // With his back to a wall they take hold of him from the side they stand on.
     if (walkers.canStep(cop, x, z)) walkers.shift(cop, x, z, CRIME_STEP_SECONDS);
-    cops.aimX[cop] = body.x;
-    cops.aimZ[cop] = body.z;
     if (this.gripAt[which] === Infinity && cops.gapTo(cop, body.x, body.z) <= near + HAS_GRIP) this.gripAt[which] = seconds;
   }
 

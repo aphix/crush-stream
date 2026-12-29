@@ -112,12 +112,20 @@ and demands no `missed`, no `wrongWay` and the laps done.
   is respawning, out or finished. A netplay client's hold rides the input packet's flags byte to the host. AI reset: a car
   the race AI drives that gains < 25 m of track in the 8 s since it last gained 25 m takes the same tap reset (a pin is met 8 s
   after it starts, not up to 16 s as a fixed grid of 8 s windows met it).
-- Where a reset puts the car (`RaceSession.spot`): on the centreline of the path it is on, at its own spot if that is on the
+- Where a reset puts the car (`RaceSession.spot`): on the path it is on, at its own spot if that is on the
   road between the last checkpoint it hit and the first it still owes, else at the last such spot (`CarRecord.safe`), else
-  at the checkpoint it last hit. Never past the owed checkpoint (3 m short, `GATE_MARGIN`), never behind the last hit,
-  clear of every car (≥ 6 m, up to 12 tries), on the layer it was racing on. The missed banner says "Missed checkpoint:
+  at the checkpoint it last hit. Never past the owed checkpoint (3 m short, `GATE_MARGIN`), on the layer it was racing on.
+  There `RespawnSpots` (`match/respawn-spot.ts`) looks at every car on the course, police and traffic too, and at the solids: in
+  the middle of the road with nobody due for 6 s, else 1.5 m in from an edge nobody drives along for 3 s, else the same up to
+  three steps of 6.5 m back, behind the last car near it; never within 6 m of a car. With no such spot a tap or a crash waits up
+  to 2 s (`RESPAWN_WAIT`) for one, then takes the quietest; a hold, which is at once, takes the quietest. The missed banner says "Missed checkpoint:
   hold R to go back".
 - Default: `respawning` for 3 s, then back on the road, fully repaired.
+- **A soft start.** For 2 s after it (`SOFT_SECONDS`, `CarRecord.softSince`) the car and every other pass through each other
+  (`DeformableCar.ghost`: `stepWorld` visits no pair with it, no roof of the one carries the other), so nobody is wrecked,
+  crushed or thrown out by a reset, and no police bust runs. It ends after half a second for one at 12 m/s; and never while
+  somebody is within 5.5 m of it or will be in half a second. The host's rules decide; guests read `softSince` in the race
+  message, and a clip holds it in each step's pedal byte (bit 16).
 - No-reset: a death is final (`out`); resets are refused. The player gets the dead menu.
 - **Driver thrown out** (`DeformableCar.driverOut`, set by `EjectionWatch`, `vehicle/ejection.ts`, once per fixed step: a
   disabling or realistic-end-kill hit, head-on or from the side, closing ≥ 6 m/s, begun within the last 0.35 s). The car

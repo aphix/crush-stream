@@ -152,7 +152,7 @@ function live(meeting: Meeting, ending: Ending) {
 }
 
 describe("given someone on her way to a shop for a short stay who comes back for a fight that lasts longer than the stay", () => {
-  // mutation: sed -i 's/ + Math.min(stay, SHORTEST_STAY));/);/' src/game/ai/civilians/society-reactions.ts
+  // mutation: sed -i 's/, Math.min(stay, SHORTEST_STAY));/, 0);/' src/game/ai/civilians/society-reactions.ts
   it("when she gets there late, then she still has the whole of her stay, and in a longer one at least half a minute, and where the shop has shut meanwhile none: nobody is drawn through a room in half a second, nor into a shut shop", () => {
     for (const { planned, least, shuts } of [{ planned: 20, least: 20, shuts: false }, { planned: 60, least: 60, shuts: false }, { planned: 90, least: 60, shuts: false }, { planned: 90, least: 0, shuts: true }]) {
       const crowd = newCrowd(map);

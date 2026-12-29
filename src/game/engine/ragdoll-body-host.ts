@@ -111,7 +111,7 @@ export class RagdollBodyHost {
     const ragdolls = this.ragdolls();
     if (!ragdolls.dollMotion(slot, out)) return false;
     const walker = ragdolls.walkers[slot]!;
-    out.heading = walker.active ? walker.facing : 0;
+    out.heading = walker.active ? walker.pointing : 0;
     out.posture = walker.active && walker.up ? BODY_POSTURE.stand : walker.active && walker.state === "getUp" ? BODY_POSTURE.getUp : BODY_POSTURE.down;
     return true;
   }

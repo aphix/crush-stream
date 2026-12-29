@@ -102,10 +102,11 @@ import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { applyCarFinish, finishForTier } from "../vehicle/car-finish.ts";
 import { NO_CAR_PICK } from "../match/look-data.ts";
 import { layOnGround } from "../vehicle/car-air-points.ts";
-import { LAYOUT } from "../world/openworld/openworld-constants.ts";
+import { LAYOUT, OPENWORLD_ID } from "../world/openworld/openworld-constants.ts";
 import { openWorldGeometry } from "../world/openworld/openworld-layout.ts";
 import { buildRoadNetwork } from "../world/openworld/openworld-roads.ts";
 import { CivilianArt } from "../present/civilian-art.ts";
+import { DrawnFloor } from "../present/civilian-pose.ts";
 import { AnimalArt } from "../present/animal-art.ts";
 import { LifeArt } from "../present/life-art.ts";
 import { FacadeBays } from "../present/facade-bays.ts";
@@ -541,6 +542,7 @@ export class CrashEngine extends EngineGarage {
       racing: () => this.race.active,
       companyLine: (car) => this.openWorld.companyLine(car, this.isThreat(this.ownCar())),
       canBreakOut: () => this.openWorld.canBreakOut(),
+      blackOut: () => this.blackout.request(true),
       breakOut: () => (this.net.client ? this.desk.askBreakOut() : this.openWorld.breakOut(this.ownCar())),
       look: () => ownLook(this.looks.mine.person),
       sight: () => this.chaseSight(true),
@@ -548,7 +550,10 @@ export class CrashEngine extends EngineGarage {
       runsCars: () => !this.net.client,
       guest: () => this.net.client,
       bodyHost: this.bodyHost,
-      freshCarNear: (index, x, z, facing) => this.race.placeNear(index, x, z, facing),
+      freshCarNear: (index, x, z, facing) => {
+        this.openWorld.giveGrace(this.ownCar());
+        return this.race.placeNear(index, x, z, facing);
+      },
       respawn: () => this.respawnAtSpawn(),
       adopt: (index) => {
         if (this.race.adoptCar(index)) this.adoptedCar = index;
@@ -877,6 +882,7 @@ export class CrashEngine extends EngineGarage {
       driverLook: (car) => this.ragdolls.carDriverLook(car),
       seatTable: () => this.desk.table,
       placeCarNear: (actor, x, z, yaw) => {
+        this.openWorld.giveGrace(actor);
         const car = this.desk.lastDrivenBy(actor);
         // A car another player drives stays with him, and so does one the released player already sits in.
         const free = car >= 0 && this.desk.table.carOf(actor) < 0 && !this.desk.drivenByOther(car, actor);
@@ -955,6 +961,7 @@ export class CrashEngine extends EngineGarage {
         const art = new CivilianArt(desktop ? NEAR_SLOTS.desktop : NEAR_SLOTS.phone, capacity, desktop ? DETAIL_SLOTS.desktop : DETAIL_SLOTS.phone);
         // Here a shot, a look and the hook find a drawn person by her chest: no ray skins her mesh for a hit nobody reads.
         for (const mesh of art.dummies) mesh.raycast = () => {};
+        art.floor = this.drawnFloor;
         this.scene.add(art.group);
         this.queueWarm();
         return art;
@@ -962,6 +969,7 @@ export class CrashEngine extends EngineGarage {
       makeAnimals: (residents, dogs) => {
         const animals = new AnimalArt(residents, dogs);
         animals.bodies = () => this.ragdolls.pickMesh;
+        animals.floor = this.drawnFloor;
         animals.leashes.hands = (person, palm, hips) => this.openWorld.leashHand(person, this.ragdolls.pickMesh, palm, hips);
         this.scene.add(animals.group);
         this.queueWarm();
@@ -970,6 +978,7 @@ export class CrashEngine extends EngineGarage {
       livedSeconds: secondsOfGameMinutes(MINUTES_PER_GAME_DAY),
       makeLife: (capacity, places) => {
         const life = new LifeArt(capacity, places);
+        life.prams.floor = this.drawnFloor;
         this.scene.add(life.group);
         this.queueWarm();
         return life;
@@ -1065,10 +1074,15 @@ export class CrashEngine extends EngineGarage {
           held: (isHeld) => this.onFoot.held(isHeld),
           climbsDown: (way) => this.onFoot.climbsDown(way),
           goesIn: () => this.onFoot.goesIn(),
+          letGo: () => this.onFoot.letGo(),
+          knockedOut: () => this.onFoot.knockedOut(),
           busted: () => this.onFoot.arrest(),
           led: (x, z) => this.onFoot.lead(x, z),
           taken: (carIndex) => this.onFoot.take(carIndex),
-          delivered: (x, z, yaw, letGo = false) => this.onFoot.deliver(x, z, yaw, letGo ? null : this.openWorld.heldAt(x, z)),
+          delivered: (x, z, yaw, letGo = false) => {
+            this.openWorld.giveGrace(this.ownCar());
+            this.onFoot.deliver(x, z, yaw, letGo ? null : this.openWorld.heldAt(x, z));
+          },
           freed: (x, z, yaw) => this.onFoot.free(x, z, yaw),
         },
         sirens: (id, on) => {
@@ -1152,6 +1166,9 @@ export class CrashEngine extends EngineGarage {
       },
     });
   }
+
+  /** How high the open world's street is drawn (`DrawnFloor`), from its art's building on; null on any other course. */
+  private drawnFloor: DrawnFloor | null = null;
 
   /** The open world's traffic car stood on its street space: repaired, at rest, on the ground there, drawn and simulated. */
   /** What a traffic car needs each time it is stood on a space (`TrafficDress`). */
@@ -1273,6 +1290,10 @@ export class CrashEngine extends EngineGarage {
     return this.showOpenWorld && this.net.client ? this.openWorld.roomWeather() : this.weather;
   }
 
+  protected override liesOut(): boolean {
+    return this.onFoot.isOut;
+  }
+
   protected override gameMinuteText(): number | null {
     return this.showOpenWorld ? this.openWorld.gameMinute() : null;
   }
@@ -1357,6 +1378,7 @@ export class CrashEngine extends EngineGarage {
         this.queueWarm();
         const art = new TrackArt(track, placed, this.stage, thinScenery(drawn, sceneryShare(track.id, this.cine.tier, this.deviceClass === "desktop"), this.drawsFar(track.id)), reliefForTier(this.cine.tier, this.cine.marks.phone), this.deviceClass !== "desktop");
         this.ragdolls.setCourse(track, placed, art.props, arm);
+        this.drawnFloor = track.id === OPENWORLD_ID ? new DrawnFloor(art.sceneryPlaced, openWorldGeometry(LAYOUT)) : null;
         return art;
       },
       retireArt: (art) => {
@@ -1688,7 +1710,7 @@ export class CrashEngine extends EngineGarage {
     out.x = _actorMotion.x;
     out.y = _actorMotion.y;
     out.z = _actorMotion.z;
-    out.heading = this.ragdolls.walker.facing;
+    out.heading = this.ragdolls.walker.pointing;
     out.velocityX = _actorMotion.vx;
     out.velocityZ = _actorMotion.vz;
     return true;
@@ -1747,6 +1769,7 @@ export class CrashEngine extends EngineGarage {
     const car = this.desk.respawned(actor, true);
     // A passenger, or others drive every car that is his and none is spare.
     if (car < 0) return;
+    this.openWorld.giveGrace(actor);
     const body = this.live()[car]!;
     // Thrown out and not yet heard on foot: he is by his car. Only one who has just joined is not in `netSeats` yet.
     const byCar = driving || (!afoot && this.netSeats.has(actor));

@@ -127,6 +127,13 @@ function writeHolds(law: FootLaw, poses: CrowdPoses): void {
   for (let cop = 0; cop < FOOT_COP_COUNT; cop++) if (cops.onStreet(cop) && cops.isDazed(cop, seconds)) writeOn(poses, cop, ACTIVITY.hit, cops.dazedFor(cop, seconds));
   for (let actor = 0; actor < law.players.length; actor++) {
     const { kind, hands, gripAt } = law.players[actor]!.hold;
+    const { outBy } = law.players[actor]!;
+    if (outBy >= 0 && cops.onStreet(outBy)) {
+      const since = law.players[actor]!.outFor(seconds);
+      if (since < ACTIVITY_SECONDS.swing) writeOn(poses, outBy, ACTIVITY.swing, since);
+      else writeOn(poses, outBy, ACTIVITY.kneel, since - ACTIVITY_SECONDS.swing);
+      continue;
+    }
     const drags = law.players[actor]!.draggedBy;
     if (drags >= 0) writeOn(poses, drags, ACTIVITY.drag, seconds);
     if (kind === HOLD.none) continue;

@@ -38,7 +38,7 @@ describe("given two civilians in a fight", () => {
   const arrests = [
     // mutation: sed -i 's/ || isOffStreet(state, resident, landing \* DECISION_HZ)//' src/game/ai/civilians/society-activity.ts
     { it: "when a car runs down the one who started it a second in, then no blow of hers lands until she is out of hospital", kind: EVENT_KIND.knock, held: HOSPITAL_TICKS },
-    // mutation: sed -i '/^  dropCarLeg(state, resident, struck);/{n;d}' src/game/ai/civilians/society-reactions.ts
+    // mutation: sed -i '/^  leaveCar(state, resident, struck);/{n;d}' src/game/ai/civilians/society-reactions.ts
     { it: "when the police take the one who started it for the fight a second in, then no blow of hers lands until she is let out", kind: EVENT_KIND.bust, held: JAIL_TICKS },
   ] as const;
 

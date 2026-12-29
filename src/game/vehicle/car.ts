@@ -289,6 +289,7 @@ export class DeformableCar extends CarParts {
     this.invYaw = 0;
     this.vaporized = false;
     this.falling = false;
+    this.ghost = false;
     this.driverOut = null;
     this.group.scale.setScalar(1);
     this.deform.reset();

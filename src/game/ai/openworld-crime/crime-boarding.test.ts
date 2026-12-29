@@ -6,6 +6,7 @@ import { ACTIVITY } from "../civilians/civilian-activity.ts";
 import { CAR_DOOR } from "../civilians/civilian-car-door.ts";
 import { playerSubject } from "../civilians/civilian-constants.ts";
 import { blankAtDoor, copAtDoor, PAIR_SECONDS } from "./car-boarding.ts";
+import { CAR_AWAITED } from "./arrests.ts";
 import { CASE_PHASE, ESCORT_TO, SUBJECT_MODE } from "./case-table.ts";
 import { CAR_LINGER_SECONDS, CONVEY_GIVE_UP_SECONDS, ESCORT_SPEED, FOOT_COP_COUNT } from "./crime-constants.ts";
 import { bustedResidents, harness, kerbCar, runFor, runUntil, STATION_X, type Harness } from "./crime-fixture.test-util.ts";
@@ -213,9 +214,9 @@ describe("given two who have fought, each led away by a cop of his own, and the 
 describe("given a peer that hears of the ride of the player on foot from the host", () => {
   const RIDE_SECONDS = 20;
 
-  /** The player held by a cop on a peer whose own law has no car for him, led off on foot; the host's car stands at `parked`. */
+  /** The player held by a cop on a peer, the two waiting for the host's word of a car, which stands at `parked`. */
   function heldOnFoot(parked = { x: 52 }): Harness {
-    const run = harness([40, 0, 0], { station: true, rides: { ...kerbCar(parked), carForArrest: () => -1 } });
+    const run = harness([40, 0, 0], { station: true, rides: { ...kerbCar(parked), carForArrest: () => CAR_AWAITED } });
     run.signals.against = true;
     run.scene.setFoot(true, 65, 0, 1, 0, 0);
     runTo(run, SUBJECT_MODE.escorted, 1);

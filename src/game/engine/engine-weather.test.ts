@@ -4,6 +4,7 @@ import { FRAME_HZ } from "../kernel/constants.ts";
 import { WorldStage } from "../present/engine-world.ts";
 import { ViewDistance } from "../present/player-quality.ts";
 import { PREFAB } from "../world/constants.ts";
+import { BAY, bayStackOf, type Frontage, homeFrontages } from "../world/openworld/openworld-facade-solids.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
 import { newWeather, weatherAt, type WeatherChoice } from "../world/openworld/weather.ts";
@@ -62,6 +63,30 @@ describe("given the city's weather as the engine draws it", () => {
       const x = map.graph.nodeX[place.doorNode]! + Math.cos(place.yaw);
       const z = map.graph.nodeZ[place.doorNode]! - Math.sin(place.yaw);
       expect(shelteredAt(x, 1.6, z), `on the sidewalk before ${place.name}`).toBe(false);
+    }
+  });
+
+  // mutation: sed -i 's/ homeFrontages(map.places), placed);/ [], placed);/' src/game/engine/engine-weather.ts
+  it("when it snows, then nothing falls into a house's bay on any floor, and it falls again half a meter before the bay", () => {
+    const { weather, camera, pick } = city();
+    pick("snow");
+    const shelteredAt = (house: Frontage, out: number, across: number, y: number): boolean => {
+      const { x, z, yaw } = house;
+      camera.position.set(x + Math.cos(yaw) * out + Math.sin(yaw) * across, y, z - Math.sin(yaw) * out + Math.cos(yaw) * across);
+      weather.frame(...FRAME);
+      return weather.sheltered;
+    };
+    const houses = homeFrontages(map.places);
+    expect(houses.length, "houses with a bay").toBeGreaterThan(50);
+    for (const house of houses) {
+      const where = `the bay at ${house.x.toFixed(0)}, ${house.z.toFixed(0)}`;
+      const { top } = bayStackOf(house.storeys);
+      for (const y of [1.3, top - 0.5]) {
+        expect(shelteredAt(house, BAY.out - 0.05, BAY.across, y), `${where}: at its window, ${y.toFixed(1)} m up`).toBe(true);
+        for (const side of [-1, 1]) expect(shelteredAt(house, 0.05, BAY.across + side * (BAY.width / 2 - 0.1), y), `${where}: in its corner`).toBe(true);
+      }
+      expect(shelteredAt(house, BAY.out - 0.05, BAY.across, top + 0.5), `${where}: over it`).toBe(false);
+      expect(shelteredAt(house, BAY.out + 0.55, BAY.across, 1.3), `${where}: before it`).toBe(false);
     }
   });
 

@@ -3,7 +3,7 @@ import { ACTIVITY, ARREST } from "../civilians/civilian-activity.ts";
 import { CASE_PHASE, isHeldMode } from "./case-table.ts";
 import { GRIP_SECONDS } from "./crime-constants.ts";
 import { harness, runFor, type HarnessOptions } from "./crime-fixture.test-util.ts";
-import { detCos, detSin } from "../../kernel/physics-core.js";
+import { detAtan2, detCos, detSin } from "../../kernel/physics-core.js";
 
 const CRIMINAL = 1;
 /** The release is logged this long (s) before her grip would complete: inside the last grid step of it. */
@@ -18,7 +18,7 @@ function arrestRun(options: HarnessOptions = {}) {
 }
 
 describe("an arrest is acted", () => {
-  it("while the cuffs go on, the suspect has her back to the cop, who stands behind her facing her way, both acting it", () => {
+  it("while the cuffs go on, the suspect has her back to the cop, who stands half behind her at her left, turned to her, both acting it", () => {
     const run = arrestRun();
     runFor(run, 1);
     const cop = run.scene.foot.table.holder[0]!;
@@ -27,9 +27,11 @@ describe("an arrest is acted", () => {
     expect(run.poses.activity[CRIMINAL], "she is being cuffed").toBe(ACTIVITY.cuffing);
     expect(run.poses.activityClock[CRIMINAL], "on the grip's clock").toBeGreaterThan(0);
     expect(cops.activity[cop], "he works the cuffs").toBe(ACTIVITY.arresting);
-    expect(cops.yaw[cop], "facing her way").toBeCloseTo(yaw, 4);
-    expect(cops.x[cop], "behind her across x").toBeCloseTo(run.poses.x[CRIMINAL]! - detSin(yaw) * ARREST.cuffBehind, 3);
-    expect(cops.z[cop], "behind her across z").toBeCloseTo(run.poses.z[CRIMINAL]! - detCos(yaw) * ARREST.cuffBehind, 3);
+    const dx = cops.x[cop]! - run.poses.x[CRIMINAL]!;
+    const dz = cops.z[cop]! - run.poses.z[CRIMINAL]!;
+    expect(dx * detSin(yaw) + dz * detCos(yaw), "ahead of her").toBeCloseTo(-ARREST.cuffBehind, 3);
+    expect(dx * detCos(yaw) - dz * detSin(yaw), "to her left").toBeCloseTo(ARREST.cuffAside, 3);
+    expect(cops.yaw[cop], "turned to her").toBeCloseTo(detAtan2(-dx, -dz), 3);
   });
 
   it("once cuffed, she is led away walking at the cop's right, then is gone from the street and the case closes", () => {

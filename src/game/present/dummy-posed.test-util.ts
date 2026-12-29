@@ -95,7 +95,7 @@ const crowdMesh = once(() => new DummyMesh(1));
 
 /** A civilian's drawing state: standing at the origin facing +z, `over` changing what the pose is about. */
 function crowdPose(over: Partial<ActivityPose>): ActivityPose {
-  return { x: 0, y: 0, z: 0, yaw: 0, turnLeft: 0, stride: 0, speed: 0, activity: ACTIVITY.none, clock: 0, left: ACTIVITY_OPEN_ENDED, surface: 0, floor: 0, hasPartner: false, bearing: 0, variant: 0, marks: 0, nerve: 0, onSpur: false, stoops: null, gazed: false, gazeYaw: 0, gazePitch: 0, gazeTorso: 0, held: 0, use: 0, tableAhead: 0, tableUp: 0, farDoor: false, ...over };
+  return { x: 0, y: 0, z: 0, yaw: 0, turnLeft: 0, stride: 0, speed: 0, activity: ACTIVITY.none, clock: 0, left: ACTIVITY_OPEN_ENDED, surface: 0, floor: 0, hasPartner: false, bearing: 0, variant: 0, marks: 0, nerve: 0, onSpur: false, stoops: null, street: 0, gazed: false, gazeYaw: 0, gazePitch: 0, gazeTorso: 0, held: 0, use: 0, tableAhead: 0, tableUp: 0, farDoor: false, ...over };
 }
 
 /** The crowd's clip pose `over` on slot 0 of the shared mesh, dressed `cop`, `look`. */

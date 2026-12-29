@@ -1,10 +1,95 @@
 import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS, isSittingOrRising } from "../ai/civilians/civilian-activity.ts";
 import { atTable, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { detCos, detSin } from "../kernel/physics-core.js";
+import { PREFABS } from "../world/catalog.ts";
+import { PREFAB } from "../world/constants.ts";
+import type { Geometry } from "../world/openworld/openworld-layout.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
+import type { Placed } from "../world/placements.ts";
 import { type ActivityPose, isAtCarDoor, poseActivity, readCarried } from "./civilian-anim.ts";
 import type { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import type { CrowdGaze } from "./civilian-gaze.ts";
 import type { DummyMesh } from "./ragdoll-mesh.ts";
+import { ROAD_LIFT } from "./track-mesh.ts";
+
+/** A cell's side (m): over one, half on the sidewalk and half on the road, a figure goes up the curb. */
+const CELL = 0.25;
+/** A cell holds its height in these (m). */
+const UNIT = 0.001;
+const [SLAB_ACROSS, SLAB_TOP, SLAB_ALONG] = PREFABS[PREFAB.sidewalk].size;
+
+/**
+ * How high the open world's street is drawn over the flat ground its people walk on: a table over the city, filled once from the sidewalk's slabs and the road's ribbon.
+ * A figure reads the four cells about it, so it goes up a curb over a quarter of a meter and not in a jump.
+ */
+export class DrawnFloor {
+  private readonly cells: Uint8Array;
+  private readonly columns: number;
+  private readonly rows: number;
+  private readonly halfX: number;
+  private readonly halfZ: number;
+
+  /** `drawn` is the course's drawn scenery (`TrackArt.sceneryPlaced`), the slabs among it. */
+  constructor(drawn: readonly Placed[], city: Pick<Geometry, "halfX" | "halfZ" | "streetX" | "streetZ" | "carriageway">) {
+    this.halfX = city.halfX;
+    this.halfZ = city.halfZ;
+    this.columns = Math.ceil((2 * city.halfX) / CELL);
+    this.rows = Math.ceil((2 * city.halfZ) / CELL);
+    this.cells = new Uint8Array(this.columns * this.rows);
+    const half = city.carriageway / 2;
+    for (const x of city.streetX) this.layRoad(x - half, -city.halfZ, x + half, city.halfZ);
+    for (const z of city.streetZ) this.layRoad(-city.halfX, z - half, city.halfX, z + half);
+    for (const placed of drawn) if (placed.prefab === PREFAB.sidewalk) this.laySlab(placed);
+  }
+
+  /**
+   * `feet[to]`, the height (m) of somebody's feet at (`xs[at]`, `zs[at]`) over the flat ground, is raised to what is drawn there: in arrays, so no number is boxed.
+   * Whoever is higher (a stoop, a roof) or lower stays; going down a cellar's steps she is let go over as much of them as she was raised.
+   */
+  raise(xs: ArrayLike<number>, zs: ArrayLike<number>, at: number, feet: Float32Array, to: number): void {
+    const column = (xs[at]! + this.halfX) / CELL - 0.5;
+    const row = (zs[at]! + this.halfZ) / CELL - 0.5;
+    // Off the table, or no number at all: nothing is drawn there.
+    if (!(column >= 0 && row >= 0 && column < this.columns - 1 && row < this.rows - 1)) return;
+    const left = Math.floor(column);
+    const near = Math.floor(row);
+    const right = column - left;
+    const far = row - near;
+    const cell = near * this.columns + left;
+    const nearer = this.cells[cell]! * (1 - right) + this.cells[cell + 1]! * right;
+    const farther = this.cells[cell + this.columns]! * (1 - right) + this.cells[cell + this.columns + 1]! * right;
+    feet[to] = Math.max(feet[to]!, (nearer * (1 - far) + farther * far) * UNIT + 2 * Math.min(0, feet[to]!));
+  }
+
+  private columnOf(x: number): number {
+    return Math.max(0, Math.min(this.columns, Math.round((x + this.halfX) / CELL)));
+  }
+
+  private rowOf(z: number): number {
+    return Math.max(0, Math.min(this.rows, Math.round((z + this.halfZ) / CELL)));
+  }
+
+  private layRoad(x0: number, z0: number, x1: number, z1: number): void {
+    for (let row = this.rowOf(z0); row < this.rowOf(z1); row++) this.cells.fill(ROAD_LIFT / UNIT, row * this.columns + this.columnOf(x0), row * this.columns + this.columnOf(x1));
+  }
+
+  /** The cells whose middles `slab` covers. */
+  private laySlab(slab: Placed): void {
+    const cos = detCos(slab.yaw);
+    const sin = detSin(slab.yaw);
+    const across = (SLAB_ACROSS * slab.sx) / 2;
+    const along = (SLAB_ALONG * slab.sz) / 2;
+    const reachX = Math.abs(cos) * across + Math.abs(sin) * along;
+    const reachZ = Math.abs(sin) * across + Math.abs(cos) * along;
+    for (let row = this.rowOf(slab.z - reachZ); row < this.rowOf(slab.z + reachZ); row++) {
+      for (let column = this.columnOf(slab.x - reachX); column < this.columnOf(slab.x + reachX); column++) {
+        const dx = (column + 0.5) * CELL - this.halfX - slab.x;
+        const dz = (row + 0.5) * CELL - this.halfZ - slab.z;
+        if (Math.abs(dx * cos - dz * sin) <= across && Math.abs(dx * sin + dz * cos) <= along) this.cells[row * this.columns + column] = (SLAB_TOP * slab.sy) / UNIT;
+      }
+    }
+  }
+}
 
 const pose: ActivityPose = {
   x: 0,
@@ -26,6 +111,7 @@ const pose: ActivityPose = {
   nerve: 0,
   onSpur: false,
   stoops: null,
+  street: 0,
   gazed: false,
   gazeYaw: 0,
   gazePitch: 0,
@@ -52,11 +138,24 @@ function liftAtDrawnSpot(stoops: Stoops): void {
   pose.y = liftY[0]!;
 }
 
+/** She stands no lower than the street is drawn where she is drawn, nor do her feet as she comes off a stoop. */
+function standOnStreet(floor: DrawnFloor): void {
+  liftX[0] = pose.x;
+  liftZ[0] = pose.z;
+  liftY[0] = pose.y;
+  floor.raise(liftX, liftZ, 0, liftY, 0);
+  pose.y = liftY[0]!;
+  if (!pose.onSpur) return;
+  liftY[0] = 0;
+  floor.raise(liftX, liftZ, 0, liftY, 0);
+  pose.street = liftY[0]!;
+}
+
 /**
  * Slot `slot` of `mesh` posed as civilian `civilian` of `poses` stands, walks or does her activity: on her feet at her place facing her yaw, her pose not snapping (`smoothing`), her walk drawn smoothed
  * (`PoseSmoothing.walk`), with `stoops` her feet planted on the treads when she walks a stoop's spur, and with `gaze` her head, torso and eyes turned where she looks. Allocates nothing.
  */
-export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, civilian: number, smoothing: PoseSmoothing, stoops: Stoops | null, gaze: CrowdGaze | null = null): void {
+export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, civilian: number, smoothing: PoseSmoothing, stoops: Stoops | null, gaze: CrowdGaze | null = null, floor: DrawnFloor | null = null): void {
   pose.x = poses.x[civilian]!;
   pose.y = poses.feetY[civilian]!;
   pose.z = poses.z[civilian]!;
@@ -70,6 +169,8 @@ export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, c
   pose.stoops = stoops;
   pose.activity = poses.activity[civilian]!;
   if (stoops !== null && (pose.onSpur || isSittingOrRising(pose.activity))) liftAtDrawnSpot(stoops);
+  pose.street = 0;
+  if (floor !== null) standOnStreet(floor);
   pose.clock = poses.activityClock[civilian]!;
   pose.left = poses.activityLeft[civilian]!;
   pose.surface = poses.surfaceY[civilian]! - pose.y;

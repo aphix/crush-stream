@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { detTan } from "../kernel/det-tan-core.js";
 import { hypot2 } from "../kernel/physics-core.js";
 import type { Placed } from "../world/placements.ts";
+import { homeFrontages } from "../world/openworld/openworld-facade-solids.ts";
 import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
 import { STROKE_REACH, type Stroke, type Weather } from "../world/openworld/weather.ts";
 import { Bolt } from "../present/bolt.ts";
@@ -145,7 +146,7 @@ export class EngineWeather {
   private makeArt(map: OpenWorldMap): WeatherArt {
     const { scene, gpu } = this.host;
     const placed = this.host.placed();
-    const cover = new RainCover(map.halfX, map.halfZ, (map.roofs ?? []).map(({ roof }) => roof), placed);
+    const cover = new RainCover(map.halfX, map.halfZ, (map.roofs ?? []).map(({ roof }) => roof), homeFrontages(map.places), placed);
     const rain = new Rain(cover);
     const bolt = new Bolt();
     scene.add(rain.mesh, bolt.mesh);

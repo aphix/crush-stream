@@ -56,7 +56,7 @@ describe("given the open world's director whose ports make an art that draws fee
 
 /** A director on the real map with the police's engine ports: no course solids, nobody to bust, no light bars. */
 function lawDirector(extra: Partial<OpenWorldPorts>): OpenWorldDirector {
-  const director = new OpenWorldDirector({ ...idleOpenWorldPorts(), law: { solids: () => null, playerBusted: () => {}, sirens: () => {}, lineOfSight: () => true, footArrest: IDLE_FOOT_ARREST }, ...extra });
+  const director = new OpenWorldDirector({ ...idleOpenWorldPorts(), law: { solids: () => null, playerBusted: () => {}, sirens: () => {}, lineOfSight: () => true, actorDoes: () => {}, fells: () => {}, footArrest: IDLE_FOOT_ARREST }, ...extra });
   director.startOpenWorld(map);
   // A client has no crowd until the host's clock is heard.
   if (extra.isClient?.() === true) director.hear(1, 0, 0, new Float64Array(0));

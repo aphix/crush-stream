@@ -11,6 +11,7 @@ import { ANIMAL_SHAPES } from "./animal-shapes.ts";
 import type { DummyMesh } from "./ragdoll-mesh.ts";
 import { FAR_DRAW, FEET_Y, SIGHT_RADIUS } from "./civilian-art-constants.ts";
 import type { CrowdSight } from "./civilian-art.ts";
+import type { DrawnFloor } from "./civilian-pose.ts";
 import { LeashArt } from "./leash-art.ts";
 import { HIDE_GRACE } from "./openworld-sight.ts";
 
@@ -170,6 +171,8 @@ export class AnimalArt {
   private resident = 0;
   /** The stoops the animals' paws stand on beside the ground (`Stoops.liftFeet`, as the people's feet read them); null where the map has none. */
   stoops: Stoops | null = null;
+  /** How high the street is drawn, set by whoever draws one: no paw is in the sidewalk. */
+  floor: DrawnFloor | null = null;
 
   /** For a crowd of `residents` and `dogs` that are none. */
   constructor(residents: number, dogs = 0) {
@@ -409,9 +412,14 @@ export class AnimalArt {
     heightInto(activeGround(), QUERY);
     // Past a fleet disc's rim there is no floor (-Infinity): the figure stands on the street's height there, not in NaN.
     SPOT[AT_ANSWER] = QUERY[PQ_Y]! > NO_FLOOR ? QUERY[PQ_Y]! : 0;
-    if (this.stoops === null) return;
     LIFT_X[0] = SPOT[AT_X]!;
     LIFT_Z[0] = SPOT[AT_Z]!;
+    if (this.floor !== null) {
+      LIFT_Y[0] = SPOT[AT_ANSWER]!;
+      this.floor.raise(LIFT_X, LIFT_Z, 0, LIFT_Y, 0);
+      SPOT[AT_ANSWER] = LIFT_Y[0]!;
+    }
+    if (this.stoops === null) return;
     this.stoops.liftFeet(LIFT_X, LIFT_Z, LIFT_Y, 0, ease);
     if (LIFT_Y[0]! > SPOT[AT_ANSWER]!) SPOT[AT_ANSWER] = LIFT_Y[0]!;
   }
