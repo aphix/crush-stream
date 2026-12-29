@@ -535,7 +535,7 @@ describe("given a car that is not the focus car", () => {
     const cars = [carAt(0), carAt(8), carAt(9), carAt(10)];
     const context = fakeContext();
     const tyres = new TyreSound(context, node() as unknown as AudioNode, cars.length);
-    const faint: Wheel[] = [{ surface: "asphalt", slip: 0 }, { surface: "asphalt", slip: 0 }, { surface: "asphalt", slip: 0.2 }, { surface: "asphalt", slip: 0.2 }];
+    const faint: Wheel[] = [{ surface: "asphalt", slip: 0 }, { surface: "asphalt", slip: 0 }, { surface: "asphalt", slip: 0.44 }, { surface: "asphalt", slip: 0.44 }];
     const run = (wheels: Wheels, seconds: number): void => {
       for (let t = 0; t < seconds; t += 1 / 30) tyres.frame(1 / 30, cars, cars[0]!, false, LISTENER_AT as unknown as THREE.Camera, wheels, true);
     };

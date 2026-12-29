@@ -194,9 +194,9 @@ export function markInk(slip: number): number {
   return clamp01((slip - MARK_SLIP) / (1 - MARK_SLIP));
 }
 
-/** The squeal's level (0..1): the sum of the sealed-surface wheels' ink (`markInk`), `TYRE.wheelsForFull` wheels at full ink being the full squeal. */
+/** The squeal's level (0..1): the square of the sealed-surface wheels' summed ink (`markInk`) over `TYRE.wheelsForFull` wheels at full ink, the full squeal. Four wheels slip at once, so without the square a hard corner is nearly as loud as a slide. */
 export function squealLevel(inkSum: number): number {
-  return clamp01(inkSum / TYRE.wheelsForFull);
+  return clamp01(inkSum / TYRE.wheelsForFull) ** 2;
 }
 
 /** One loose-surface wheel's scrub (0..1): its ground's `looseLevel` times the greater of its mark's ink and its ground's rolling share (`looseRoll`, reached at `SCRUB.rollSpeed` m/s). */
