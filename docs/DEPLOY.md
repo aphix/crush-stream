@@ -55,7 +55,7 @@ The Benchmark entry starts the quick bench (about 3 minutes: the default maps (s
 
 ## Music (served from a folder on the box, not from git)
 
-The soundtrack is four NoCopyrightSounds releases (`.soundAssetStaging/`). NCS licenses them for use in a creator's own content, not for taking them separately from it, so **the mp3s are never committed**: this repository is public, and a committed mp3 is a free standalone download. `public/music/*.mp3` is gitignored. What is committed is `public/music/manifest.json`, the reference copy of the list the game reads.
+The soundtrack is 26 songs JXHNSXNT made for the game and four NoCopyrightSounds releases (`.soundAssetStaging/`). NCS licenses its songs for use in a creator's own content, not for taking them separately from it, so **the mp3s are never committed**: this repository is public, and a committed mp3 is a free standalone download. `public/music/*.mp3` is gitignored. What is committed is `public/music/manifest.json`, the reference copy of the list the game reads.
 
 The game reads the list from `<music base>manifest.json` the first time audio is turned on (and the credits dialog reads it when opened). `<music base>` is `<APP_BASE>music/` (`/crush/music/`), or the build variable `VITE_MUSIC_BASE` when set. The manifest is validated with zod (`src/game/present/music-manifest.ts`): `{ "tracks": [{ "file", "artist", "title", "attribution": [lines], "links": [{ "label", "url" }], "station"? }] }`, `file` lowercase kebab-case ending in `.mp3` (`aspyer-overdrive.mp3`), links `http(s)`, no file twice. A missing, unparsable or invalid manifest logs one `console.warn("music: no soundtrack", ...)` and the game plays on in silence (the credits dialog still shows the engine credit). A listed file that will not load is skipped; when every file of the station has failed, the music stops until the next audio toggle. The attribution lines and links are shown verbatim in the credits dialog.
 
@@ -70,7 +70,7 @@ Setting it up on the box (once; the box needs no rebuild or deploy for music):
 
 `VITE_MUSIC_BASE` (build time, a Vite client variable like `BASE_URL`) points the game at a music folder elsewhere, e.g. `VITE_MUSIC_BASE=https://cdn.example/crush-music/ npm run build:node`; on Windows `node scripts/with-app-env.mjs VITE_MUSIC_BASE=https://cdn.example/crush-music/ npm run build:node`. A value without a trailing slash gets one. The audio element is cross-origin anonymous so its samples reach the Web Audio graph: a folder on another origin must send `Access-Control-Allow-Origin` for both the mp3s and `manifest.json`, or the music plays as silence. `crush-deploy.sh` builds with `APP_BASE` only (a clean environment for `crush`), so the box uses the default `<APP_BASE>music/` unless the script is taught to pass `VITE_MUSIC_BASE`. There is no `.env` file in the repository.
 
-Dev: copy the mp3s (kebab names) into `public/music/`; Vite serves `public/` as is. With none there, the manifest lists four missing files: four warns, then silence.
+Dev: copy the mp3s (kebab names) into `public/music/`; Vite serves `public/` as is. With none there, the manifest lists files that are missing: a warn for each song of the station, then silence.
 
 ## The skin kernel (Rust -> WASM)
 

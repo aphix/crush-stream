@@ -15,6 +15,8 @@ const EYE_HEIGHT = 1;
 const BESIDE = 5;
 const REACH = 30;
 const RESIDENT = 0;
+/** The tow truck's place in a panel's cars. */
+const TOW_AT = 1;
 const TICK = 100;
 
 function carOf(style: CarStyleId, x = 0): LookCar {
@@ -33,7 +35,7 @@ function carOf(style: CarStyleId, x = 0): LookCar {
 /** The panel over `cars` with a traffic whose owners are `owners` (car index to resident, -1 none). */
 function lookOver(cars: LookCar[], owners: number[], players: LookCar[] = [], followed: LookCar | null = null, own: LookCar | null = null): CarLook {
   const traffic: CarLookTraffic = { ownerOf: (index) => owners[index] ?? -1, isEmptyCar: () => false, isStolen: () => false, ambulanceCar: () => -1 };
-  return new CarLook({ cars: () => cars, playerCars: () => players, own: () => own, followed: () => followed, traffic: () => traffic });
+  return new CarLook({ cars: () => cars, playerCars: () => players, own: () => own, followed: () => followed, traffic: () => traffic, towDriver: (index) => (index === TOW_AT ? RESIDENT : null) });
 }
 
 function rayAt(x: number): LookRay {
@@ -76,6 +78,17 @@ describe("given the look-at panel over the open world's cars", () => {
     expect(lookOver([mine], [-1], [mine], null, mine).text(0, state, TICK).title).toBe("Your car");
     expect(lookOver([theirs], [-1], [mine, theirs], null, mine).text(0, state, TICK).title).toBe("A player's car");
     expect(lookOver([mine], [-1], [mine], mine).met(rayAt(0), REACH, meeting()).index, "the car the camera rides").toBe(-1);
+  });
+
+  // mutation: sed -i 's/^    if (towDriver >= 0 \&\& state !== null) lines.splice/    if (false) lines.splice/' src/game/engine/engine-openworld-car-look.ts
+  it("when the eye rests on the garage's tow truck, then the panel says so and names who drives it, on a machine without traffic too", () => {
+    const cars = [carOf("sedan"), carOf("pickup")];
+    const world = { cars: () => cars, playerCars: () => [], own: () => null, followed: () => null, traffic: () => null, towDriver: (index: number) => (index === TOW_AT ? RESIDENT : null) };
+    for (const look of [lookOver(cars, [-1, -1]), new CarLook(world)]) {
+      const { title, lines } = look.text(TOW_AT, state, TICK);
+      expect([title, lines[1]].join(", ")).toBe(`Tow truck, driver: ${residentNameText(state, RESIDENT)}`);
+      expect(look.text(0, state, TICK).title, "another car").toBe("A parked car");
+    }
   });
 
   it("when the ray passes beside a car or the car is put away, then nothing is met", () => {

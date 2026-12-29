@@ -15,6 +15,7 @@ import { type AutoWorld, newAutoPose } from "../ai/openworld-auto/auto-scan.ts";
 import { AutoFollowCam } from "../present/openworld-auto-cam.ts";
 import { inside } from "../present/sight-scratch.test-util.ts";
 import { occluder, type Sight } from "../present/spectate-cam.ts";
+import { fieldOff } from "../kernel/compare-arrays.test-util.ts";
 import { DeformableCar } from "../vehicle/car.ts";
 import { FLAT_GROUND } from "../world/ground.ts";
 import { type AutoOrbit, OpenWorldAuto } from "./engine-openworld-auto.ts";
@@ -157,7 +158,7 @@ describe("given the Auto camera on somebody whose body is not where the crowd ha
     const lying = new Map([[dog, { x: 7, y: 0.2, z: 9 }]]);
     const auto = autoOver(crowd, { cars: [], resident: new Map(), yours: new Set(), ambulance: { car: -1, state: AMBULANCE.idle }, lying });
     auto.step(FRAME_S);
-    expect(auto.subject, "the subject").toEqual({ kind: SUBJECT.civilian, id: dog });
+    expect(fieldOff(auto.subject!, { kind: SUBJECT.civilian, id: dog }), "the subject").toBeUndefined();
     expect(auto.text()?.title, "the bubble").toContain("knocked down");
     const aimed = new THREE.Vector3();
     const orbit: AutoOrbit = { held: () => false, aim: (look) => aimed.copy(look), orbit() {}, release() {}, lens: () => 50 };

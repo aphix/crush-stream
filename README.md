@@ -69,7 +69,7 @@ Each row links the document that covers the system; [`docs/ARCHITECTURE.md`](doc
 | Podium | The top three of a race or a campaign, their cars as the race left them (dented, parts torn off), on a three-level podium floating over the course: name plates, trophy decals, a banner, fountains, a slow camera swing. A campaign's finale offers its three best highlights from all its courses. | [`PODIUM`](docs/PODIUM.md) |
 | FX tiers | `off`, `minimal`, `low`, `high`, `ultra` and Auto, which steps down when the frame is full and never lifts to Ultra. Bloom, grade, tyre marks and smoke, hit-stop, night and wet asphalt, the cel-shaded scene change. `high` and `ultra` also give every car a paint finish (panel waviness, orange peel on the clear coat, metal flake) and the bumpers a rubber grain; the lower tiers draw the plain paint. | [`CINEMATIC`](docs/CINEMATIC.md), [`PERF_HITCH`](docs/PERF_HITCH.md) |
 | Ultra | A lazy 12 MB look: an HDRI sky, a 2048 px sun shadow and PBR asphalt, concrete and ground. `?fx=ultra` picks it. | [`CINEMATIC`](docs/CINEMATIC.md) |
-| Audio | Engine voices from a worklet, tuned per class and damage; a four-track playlist with a credits dialog; levels in the Audio section. | [`CONTROLS`](docs/CONTROLS.md), [`DEPLOY`](docs/DEPLOY.md#music-served-from-a-folder-on-the-box-not-from-git) |
+| Audio | Engine voices from a worklet, tuned per class and damage; two radio stations (Calm and High Energy, 30 songs on the live site) with a credits dialog; levels in the Audio section. | [`CONTROLS`](docs/CONTROLS.md), [`DEPLOY`](docs/DEPLOY.md#music-served-from-a-folder-on-the-box-not-from-git) |
 | Share URL | The page's `#` records scene, settings and seed; copy it and anyone gets the same field. Changed settings carry a dot and a reset chip. | [`CONTROLS`](docs/CONTROLS.md#shareable-url) |
 | Benchmarks | `?bench=city`, `?bench=strip` and `?bench=lab` run a timed loop and submit a card; the page offers an update when a new build is live. | [`PERF_BENCH`](docs/PERF_BENCH.md), [`DEPLOY`](docs/DEPLOY.md) |
 
@@ -171,8 +171,22 @@ The papers behind the solver, each with an analysis note and the cross-paper fin
 
 ## Credits
 
-- Music: four NoCopyrightSounds releases (Aspyer, Luke Alexander, Syntact, MANSHN), credited in the game's Credits dialog (`?`
-  in the key list) from `public/music/manifest.json`. The mp3s are not in this repository.
+### Special thanks
+
+To the artists whose music plays in the game on [baconwhiskey.org/crush](https://baconwhiskey.org/crush/):
+
+- **JXHNSXNT (ScuffedEpoch)**, who made 26 songs for Crush Stream, from *The Map Keeps Moving* (Calm) and *Mage Pomp Knives* (High Energy):
+  [YouTube](https://www.youtube.com/@ScuffedEpoch), [YouTube (music)](https://www.youtube.com/channel/UCxnn0N5cKSpi4NjHmvrqTyg),
+  [Spotify](https://open.spotify.com/artist/4Wq6HaFqgVHjIKehhM3zbr/discography/all)
+- **Aspyer**, "Overdrive" [NCS Release]: [download/stream](http://ncs.io/A_Overdrive), [watch](http://ncs.lnk.to/A_OverdriveAT/youtube)
+- **Luke Alexander**, "RIDE WITH ME" [NCS Release]: [download/stream](http://ncs.io/RWM), [watch](http://ncs.lnk.to/RWMAT/youtube)
+- **Syntact**, "Ego" [NCS Release]: [download/stream](http://ncs.io/Ego)
+- **MANSHN**, "Code" [NCS Release]: [download/stream](http://ncs.io/Code)
+
+The four NCS releases are music provided by NoCopyrightSounds. Every song is credited in the game's Credits dialog (`?` in the key list) from
+`public/music/manifest.json`. The mp3s are not in this repository.
+
+### Everything else
 - Engine sound: a Rust port of the [engine-sound-generator](https://github.com/Antonio-R1/EngineSoundGenerator) model (its worklet before), MIT
   ([`kernels/motor/LICENSE`](kernels/motor/LICENSE)).
 - Ultra textures and sky: [Poly Haven](https://polyhaven.com/license), CC0; the four sets are named in `src/game/present/ultra/ultra.ts`.

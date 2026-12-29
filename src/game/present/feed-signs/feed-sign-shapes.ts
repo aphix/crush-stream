@@ -362,7 +362,8 @@ function binBags(): SignPiece[] {
   const bag = (x: number, z: number, size: number): SignPiece[] => [ball([0.27 * size, 0.3 * size, 0.25 * size], [x, 0.26 * size, z], 0x1f2226, 7), tube(0.03, 0.09, 0.12, [x, 0.6 * size, z], 0x1f2226, 5)];
   // The guitar lies back on the nearest bag: `up` m along it from where it stands.
   const lean = 0.5;
-  const along = (up: number, proud = 0): Vec => [0.42 - up * Math.sin(lean), up * Math.cos(lean), 0.12 + proud];
+  const guitarZ = 0.12;
+  const along = (up: number, proud = 0): Vec => [0.42 - up * Math.sin(lean), up * Math.cos(lean), guitarZ + proud];
   return [
     ...bag(-0.55, 0, 1),
     ...bag(-0.1, 0.12, 0.85),

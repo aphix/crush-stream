@@ -16,6 +16,7 @@ import type { FxTier } from "./engine-post.ts";
 import { TIME_OF_DAY, type TimeOfDay } from "../match/types.ts";
 import { SHADOW_LEVELS, type ShadowLevel } from "./player-quality.ts";
 import type { Weather } from "../world/openworld/weather.ts";
+import { lampOnSnow, lampsOnSnow } from "./snow-lamp.ts";
 
 /** The sandbox's asphalt disc: its UVs span this many metres (its texture repeats 18 times across). */
 const STAGE_DIAMETER = 96;
@@ -136,7 +137,7 @@ const lampHead = tagMaterial(new THREE.MeshStandardMaterial({
 const LAMP_POOL_OPACITY = 0.55;
 /** A lamp pool's brightening where the tier draws no bloom. */
 const NO_BLOOM_POOL_GAIN = 1.4;
-export const lampPool = groundMaterial(
+export const lampPool = lampOnSnow(groundMaterial(
   new THREE.MeshBasicMaterial({
     color: 0xffd9a0,
     transparent: true,
@@ -145,7 +146,7 @@ export const lampPool = groundMaterial(
     visible: false,
   }),
   "decal",
-);
+));
 
 /** Sides of the acorn lamp's round parts: an octagonal post and a dozen-sided globe, as the colliders' circles bound them. */
 const ACORN_POST_SIDES = 8;
@@ -739,6 +740,7 @@ export class WorldStage {
     MATERIAL_WET.value = this.wet ? 1 : (this.weather?.wet ?? 0);
     MATERIAL_ICE.value = this.weather === null || this.weather.wet === 0 ? 0 : this.weather.ice / this.weather.wet;
     MATERIAL_SNOW.value = this.weather?.snow ?? 0;
+    lampsOnSnow();
     MATERIAL_SNOW.falls = this.weather !== null && this.weather.rain * this.weather.flakes > 0.1;
     this.groundMat.roughness = GROUND_ROUGHNESS;
     this.groundMat.metalness = GROUND_METALNESS;

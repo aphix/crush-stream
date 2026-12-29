@@ -1,6 +1,6 @@
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { dayOf, tickAt } from "../ai/civilians/civilian-clock.ts";
-import { RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM } from "../ai/civilians/civilian-constants.ts";
+import { EVENT_KIND, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM } from "../ai/civilians/civilian-constants.ts";
 import { colouringOf } from "../ai/civilians/civilian-descent.ts";
 import { residentDraws } from "../ai/civilians/civilian-draws.ts";
 import { lookOf } from "../ai/civilians/civilian-look-word.ts";
@@ -8,6 +8,7 @@ import { marksWord } from "../ai/civilians/civilian-marks.ts";
 import { drawnAgeOf } from "../ai/civilians/civilian-state.ts";
 import { isOutOfCar } from "../ai/civilians/out-of-car.ts";
 import { canDriveAbout, CarsAboard, isUnseenInside, stayLeft } from "../ai/civilians/society-aboard.ts";
+import { isOnTowDuty, towDriverAt } from "../ai/civilians/society-tow.ts";
 import { isWreck } from "../ai/openworld-traffic/mover-fleet.ts";
 import type { OpenWorldTraffic } from "../ai/openworld-traffic/openworld-traffic.ts";
 import { NEXT_OUT_SECONDS } from "../ai/openworld-traffic/traffic-constants.ts";
@@ -17,7 +18,6 @@ import { MAX_CARS } from "../scenes/fleet.ts";
 import type { SeatTable } from "../scenes/seat-table.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { MAX_SEATS, SEAT_DRIVER } from "../vehicle/car-seats.ts";
-import { PLACE_NAMES } from "../world/openworld/openworld-programme.ts";
 
 const NOBODY = -1;
 /** By car, who drives it about town when nobody had time for it: a driver without a name. */
@@ -42,6 +42,7 @@ type GetOut = (carIndex: number, seat: number) => boolean;
 export class CarPeople {
   private readonly table: () => SeatTable;
   private readonly inCustody: (carIndex: number) => number;
+  private readonly isSeen: (x: number, z: number) => boolean;
   private crowd: CivilianCrowd | null = null;
   private seats: CarsAboard | null = null;
   /** Host: by car, who drives it about town. */
@@ -54,10 +55,11 @@ export class CarPeople {
   /** By resident, her dress and what it was made from: another object once either changes (`SeatedDrivers` tells two looks apart by them). */
   private readonly dresses = new Map<number, { look: number; marks: number; dress: DriverLook }>();
 
-  /** `inCustody`: the resident a patrol car drives to the station, -1 for none (`OpenWorldLaw.riderOf`). */
-  constructor(table: () => SeatTable, inCustody: (carIndex: number) => number = () => NOBODY) {
+  /** `inCustody`: the resident a patrol car drives to the station, -1 for none (`OpenWorldLaw.riderOf`). `isSeen`: whether a player is near enough to (x, z) to see somebody there gone. */
+  constructor(table: () => SeatTable, inCustody: (carIndex: number) => number = () => NOBODY, isSeen: (x: number, z: number) => boolean = () => false) {
     this.table = table;
     this.inCustody = inCustody;
+    this.isSeen = isSeen;
   }
 
   start(crowd: CivilianCrowd): void {
@@ -111,13 +113,20 @@ export class CarPeople {
     const crowd = this.crowd!;
     const { crowdSeconds } = crowd;
     const asksAgain = crowdSeconds >= this.asksAgainAt;
-    if (asksAgain) this.asksAgainAt = crowdSeconds + ASK_AGAIN_SECONDS;
+    if (asksAgain) {
+      this.asksAgainAt = crowdSeconds + ASK_AGAIN_SECONDS;
+      this.callIn(crowd);
+    }
     for (let car = 0; car < MAX_CARS; car++) {
       const owner = traffic.cityOwnerOf(car);
       const isNamedNow = this.drivers[car] === NOBODY || (asksAgain && this.about(car) === NOBODY && traffic.isUnwatched(car));
-      const tows = traffic.tow?.carIndex === car;
-      if (!tows && !traffic.goesAbout(car)) this.drivers[car] = NOBODY;
-      else if (isNamedNow) this.drivers[car] = tows ? this.garageHand() : this.pick(car, traffic.secondsLeft(car));
+      if (traffic.tow?.carIndex === car) {
+        // Whoever had it died at the wheel of old age, say.
+        if (isNamedNow) this.takeTowTruck(car, this.towDriver());
+      } else if (!traffic.goesAbout(car)) {
+        // Broken down or left, the truck still has her in it until she gets out (`letOut`).
+        if (!this.isOnTow(this.drivers[car]!) || traffic.isStored(car)) this.drivers[car] = NOBODY;
+      } else if (isNamedNow) this.drivers[car] = this.pick(car, traffic.secondsLeft(car));
       const driver = this.drivers[car]!;
       if (traffic.isStolen(car)) {
         const thief = traffic.occupantAt(car, SEAT_DRIVER);
@@ -224,10 +233,42 @@ export class CarPeople {
     }
   }
 
-  /** `resident`, who drives a car about town, while there is one of her: called away from home or work, or come to be seen there, her car's driver has no name. */
+  /** `resident`, who drives a car about town, while there is one of her: called away from home or work, or come to be seen there, her car's driver has no name. Whoever has the tow truck is not called away. */
   private namedAbout(resident: number): number {
     const { crowd } = this;
-    return crowd !== null && resident >= 0 && isUnseenInside(crowd.state, resident, crowd.poses.shown, tickAt(crowd.crowdSeconds)) ? resident : NOBODY;
+    return crowd !== null && resident >= 0 && (isUnseenInside(crowd.state, resident, crowd.poses.shown, tickAt(crowd.crowdSeconds)) || this.isOnTow(resident)) ? resident : NOBODY;
+  }
+
+  private isOnTow(resident: number): boolean {
+    return resident >= 0 && isOnTowDuty(this.crowd!.state, resident, tickAt(this.crowd!.crowdSeconds));
+  }
+
+  /** Host: who can take the garage's tow truck out now, -1 for nobody. */
+  towDriver(): number {
+    const { state, poses, crowdSeconds } = this.crowd!;
+    return towDriverAt(state, poses, tickAt(crowdSeconds), this.isSeen);
+  }
+
+  /** Host: `driver` (-1: nobody) has the tow truck, car `carIndex`, from now on, and is nowhere else on any machine. */
+  takeTowTruck(carIndex: number, driver: number): void {
+    this.drivers[carIndex] = driver;
+    if (driver < 0) return;
+    const { poses } = this.crowd!;
+    this.crowd!.raiseEvent(EVENT_KIND.towOut, driver);
+    poses.shown[driver] = 0;
+    poses.abed[driver] = 0;
+  }
+
+  /** Host: the tow truck, car `carIndex`, is in. */
+  leaveTowTruck(carIndex: number): void {
+    const driver = this.drivers[carIndex]!;
+    this.drivers[carIndex] = NOBODY;
+    if (driver >= 0) this.crowd!.raiseEvent(EVENT_KIND.towIn, driver);
+  }
+
+  /** Host: whoever is out with a tow truck there is none of any more (put away with her in it, or a host's who left) has her day again. */
+  private callIn(crowd: CivilianCrowd): void {
+    for (let resident = 0; resident < crowd.state.capacity; resident++) if (this.isOnTow(resident) && this.drivers.indexOf(resident) === -1) crowd.raiseEvent(EVENT_KIND.towIn, resident);
   }
 
   /** Host: the longest time (s) anybody of the city who drives no car yet has for a drive about town now, 0 when nobody has any. */
@@ -241,17 +282,6 @@ export class CarPeople {
       if (left > most && canDriveAbout(state, resident, poses, tick, left) && this.drivers.indexOf(resident) === -1) most = left;
     }
     return most;
-  }
-
-  /** Who drives the garage's tow truck: one of its people who is at work there and in nobody's sight; `NAMELESS`, a night driver, when none is. */
-  private garageHand(): number {
-    const { state } = this.crowd!;
-    const garage = state.index.placeByName.get(PLACE_NAMES.garage);
-    for (let resident = 0; resident < state.capacity; resident++) {
-      const at = resident * RESIDENT_INT_STRIDE;
-      if (state.ints[at + RESIDENT_INT.work] === garage && state.ints[at + RESIDENT_INT.place] === garage && this.namedAbout(resident) >= 0) return resident;
-    }
-    return NAMELESS;
   }
 
   /** Who drives car `carIndex` about town from now on, for `seconds`: anybody of the city who has time for it, from a seeded start; `NAMELESS` when nobody has. */

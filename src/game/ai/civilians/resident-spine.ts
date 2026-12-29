@@ -287,6 +287,9 @@ export const EVENT_KINDS = {
   footGrip: { about: "a cop has laid hands on a player on foot, or the player is loose again", remark: null, brain: [] },
   // WatchCam
   fell: { about: "someone was knocked off their feet and gets up again", remark: "someone taking a fall", brain: ["ai/civilians/society-falls.ts#applyFall"] },
+  // TowTruck
+  towOut: { about: "a resident drives the garage's tow truck out", remark: null, brain: ["ai/civilians/society-tow.ts#applyTowOut"] },
+  towIn: { about: "the garage's tow truck is in, and its driver has the rest of her day", remark: null, brain: ["ai/civilians/society-tow.ts#applyTowIn"] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 /**
@@ -420,6 +423,8 @@ export const LOG_EVENTS = {
   dogKnocked: { about: "the dog was knocked down", mood: M.sad, stress: 0.2 },
   dogBack: { about: "has the dog back from the vet", mood: M.happy, stress: -0.2 },
   dogLost: { about: "lost the dog", mood: M.sad, stress: 0.3 },
+  // TowTruck
+  towedOut: { about: "drove the garage's tow truck out", mood: M.busy },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
 /** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open); `meals` the hours [from, to) it cooks in, none for a place with no kitchen; `adults`: nobody under age goes in, as a guest or to work. */

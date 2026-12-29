@@ -1157,7 +1157,9 @@ export class CrashEngine extends EngineGarage {
           lifted: () => pieces.recheck(),
           dispose: () => {
             this.scene.remove(pieces.mesh, shells.waiting);
-            pieces.dispose();
+            // three reads a batch's textures as a compile comes to it: freed under one, it ended that compile with an error.
+            if (this.webgpu === null) pieces.dispose();
+            else void this.afterWarm(() => pieces.dispose());
             shells.dispose();
             roller.dispose();
           },
