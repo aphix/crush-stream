@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { detCos, detSin } from "../kernel/physics-core.js";
-import { heldItem, isWeapon, PALM_OUT, PALM_UP } from "../world/openworld/held-items.ts";
+import { detCos, detSin, sinCosAt } from "../kernel/physics-core.js";
+import { HELD_COUNT, heldItem, isWeapon, PALM_OUT, PALM_UP } from "../world/openworld/held-items.ts";
 import { SIP } from "./civilian-anim-rig.ts";
 import { HOLDING } from "./hand-close.ts";
 import { heldGeometry } from "./held-art.ts";
@@ -33,7 +33,8 @@ const _at = new THREE.Vector3();
 const _x = new THREE.Vector3();
 const _y = new THREE.Vector3();
 const _z = new THREE.Vector3();
-const _euler = new THREE.Euler(0, 0, 0, "YXZ");
+const _half = new Float64Array(4);
+const _quaternion = new Float64Array(4);
 const _turn = new THREE.Quaternion();
 const _basis = new THREE.Matrix4();
 const ONE = new THREE.Vector3(1, 1, 1);
@@ -91,40 +92,52 @@ export const NO_TABLE = -Infinity;
 /** The fist round a thing reaches this far (m) under its palm: it rests on the table when the thing is too short to stand in it. */
 const FIST = 0.05;
 
-/** How far (m) over a table the origin of thing `id` is while a hand has it standing there. */
-export function overTable(id: number): number {
-  return Math.max(-heldGeometry(id).boundingBox!.min.y, FIST + heldItem(id).grip[1]);
+const OVER_TABLE = new Float64Array(HELD_COUNT).fill(NaN);
+
+/** How far (m) over a table the origin of each thing is while a hand has it standing there, thing `id`'s filled in: a double handed back would be boxed for everybody at a table, every frame. */
+export function overTable(id: number): Float64Array {
+  if (Number.isNaN(OVER_TABLE[id]!)) OVER_TABLE[id] = Math.max(-heldGeometry(id).boundingBox!.min.y, FIST + heldItem(id).grip[1]);
+  return OVER_TABLE;
 }
 
 /** Food in the hand is eaten down toward the height (m) over the fist where the lips meet it, so every bite does; the last of it is this share of the whole. */
 const LIPS_UP = 0.083;
 const LAST_BITE = 0.35;
-const _size = new THREE.Vector3();
+const _size = new THREE.Vector3(1, 1, 1);
 
 /** Thing `id` as it is in the hand of body `body`, who stands as `holder` says, into `out`, the hand closed round it; false while nothing draws the body. */
 export function poseHeld(bodies: Bodies, body: number, id: number, holder: Holder, out: THREE.Matrix4): boolean {
   if (!palmOf(bodies, body, id, 0, _at)) return false;
   const { carry, round, finger } = heldItem(id);
+  if (carry === "upright") raise(holder);
   if (carry === "ear") turnWithHand(bodies, body, id);
   else {
-    // Written by branches: a lean chosen among them would be boxed for everybody who holds something, every frame.
-    _euler.x = 0;
-    _euler.y = holder.yaw;
-    if (carry === "upright") _euler.x = -SIP.tilt * raisedAt(holder.use) ** 2;
-    else if (carry === "pole") _euler.x = -POLE_LEAN;
+    // Half the lean (0) and half the way it faces (2), written by branches into an array: a double chosen among them, or handed to three's setters, would be boxed for everybody who holds something, every frame.
+    _half[0] = 0;
+    _half[2] = holder.yaw / 2;
+    if (carry === "upright") _half[0] = (-SIP.tilt * _raised[0]! ** 2) / 2;
+    else if (carry === "pole") _half[0] = -POLE_LEAN / 2;
     else if (carry === "read") {
-      _euler.x = -READ_LEAN;
-      _euler.y = holder.yaw + Math.PI;
+      _half[0] = -READ_LEAN / 2;
+      _half[2] = (holder.yaw + Math.PI) / 2;
     }
-    _turn.setFromEuler(_euler);
+    sinCosAt(_half, 0);
+    sinCosAt(_half, 2);
+    // The way he faces, then the lean about his own +x.
+    _quaternion[0] = _half[0]! * _half[3]!;
+    _quaternion[1] = _half[1]! * _half[2]!;
+    _quaternion[2] = -_half[0]! * _half[2]!;
+    _quaternion[3] = _half[1]! * _half[3]!;
+    _turn.fromArray(_quaternion);
   }
   // Round things have their own up as their axis; what hangs hangs from a bar across the hand.
   if (round > 0) bodies.closeHand(body, id, (carry === "hanging" ? _y.set(0, 0, 1) : _y.set(0, 1, 0)).applyQuaternion(_turn));
   // The arm brings it to within a few centimeters: it stands on the table all the same.
-  if (carry === "upright" && holder.table !== NO_TABLE) _at.y += (1 - raisedAt(holder.use)) * (holder.table + overTable(id) - _at.y);
+  if (carry === "upright" && holder.table !== NO_TABLE) _at.y += (1 - _raised[0]!) * (holder.table + overTable(id)[id]! - _at.y);
   if (finger === true && holder.left < 1) {
-    _size.set(1, LAST_BITE + (1 - LAST_BITE) * holder.left, 1);
-    _at.add(_y.set(0, LIPS_UP * (1 - _size.y), 0).applyQuaternion(_turn));
+    _size.y = LAST_BITE + (1 - LAST_BITE) * holder.left;
+    _y.set(0, 0, 0).y = LIPS_UP * (1 - _size.y);
+    _at.add(_y.applyQuaternion(_turn));
     out.compose(_at, _turn, _size);
   } else out.compose(_at, _turn, ONE);
   return true;
@@ -149,6 +162,13 @@ const DOWN_FROM = 2 / 3;
 /** How near the mouth (0 as it is held, 1 at the lips) a thing is `use` through a sip or a bite (`ActivityPose.use`). */
 export function raisedAt(use: number): number {
   return smoothstep(Math.max(0, Math.min(1, use / UP_BY, (1 - use) / (1 - DOWN_FROM))));
+}
+
+const _raised = new Float64Array(1);
+
+/** `raisedAt` of what `holder` holds, into `_raised`: neither his double nor the answer is handed across a call, which would box it. */
+function raise(holder: Holder): void {
+  _raised[0] = raisedAt(holder.use);
 }
 
 /** How far through a use of `id` somebody is `seconds` after he began it (`CrowdPoses.use`): 0 once it is over. */
