@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { length, materialReference, referenceAttribute, vec3, vec4 } from "three/tsl";
+import { fract, length, materialReference, referenceAttribute, vec3, vec4 } from "three/tsl";
 import type { MaterialReferenceNode, Node, NodeBuilder } from "three/webgpu";
 import { once } from "../kernel/scalar.ts";
 import { hasNodePatches } from "./material-seam.ts";
@@ -40,6 +40,17 @@ export function readsInstanceScale(material: THREE.Material | THREE.Material[]):
 
 function isReferenceOf<T extends "float" | "mat3" | "color">(node: MaterialReferenceNode, type: T): node is MaterialReferenceNode & Node<T> {
   return node.uniformType === type;
+}
+
+/** The lattice hash's constants, those of the GLSL `materialHash`: the scale and offset of the point, and the spread that makes its products cover [0, 1). */
+const NOISE_HASH_SCALE = 0.3183099;
+const NOISE_HASH_OFFSET = 0.1;
+const NOISE_HASH_SPREAD = 17;
+
+/** Hash of a lattice point, `materialHash` of the GLSL. */
+export function latticeHash(p: Node<"vec3">): Node<"float"> {
+  const q = fract(p.mul(NOISE_HASH_SCALE).add(NOISE_HASH_OFFSET)).mul(NOISE_HASH_SPREAD);
+  return fract(q.x.mul(q.y).mul(q.z).mul(q.x.add(q.y).add(q.z)));
 }
 
 /** The property `property` (a dotted path) of the material being drawn, as a uniform three updates for each render object: what one shader that several materials share reads per material. */

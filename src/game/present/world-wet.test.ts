@@ -157,7 +157,8 @@ describe("given a world surface shaded by its material kind when snow lies", () 
     const { fragmentShader } = shader;
     must(fragmentShader.includes("if (materialSnow > 0.0) {"), "the branch a clear frame does not take");
     must(fragmentShader.includes("dot(normalize(nonPerturbedNormal)"), "the surface's own normal, not its relief's");
-    const edge = /materialSnowK = smoothstep\(materialDrift, materialDrift \+ ([\d.]+), materialSnow \* materialWetShare \* MATERIAL_SNOW\[materialClass\] \* materialUp\);/.exec(fragmentShader);
+    must(fragmentShader.includes("float materialLevel = materialSnow * materialWetShare * MATERIAL_SNOW[materialClass] * materialUp;"), "how deep it lies");
+    const edge = /materialSnowK = smoothstep\(materialDrift, materialDrift \+ ([\d.]+), materialLevel\);/.exec(fragmentShader);
     must(edge, "the drifts' edge");
     const { from, to } = upLine(fragmentShader);
     const held = tableOf(fragmentShader, "MATERIAL_SNOW")[MATERIALS[materialClass][1]]! * Number(shader.uniforms.materialWetShare?.value);
