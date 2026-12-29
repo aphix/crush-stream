@@ -6,7 +6,7 @@ const PLACE = "bottom-[22%] pointer-coarse:portrait:bottom-[calc(min(36vh,280px)
 const WIDTH = "max-w-md phone-landscape:max-w-80";
 
 /**
- * On foot in the open world: what the get-in control does at a car somebody drives and how a fight for its wheel stands, else what the interact control does now, else how to put down what he holds, and what somebody just said to him.
+ * On foot in the open world: what the get-in control does at a car's door he faces and how a fight for its wheel stands, else what the interact control does now, else how to put down what he holds, and what somebody just said to him.
  * `button`, `letGo`, `door`, `gas`: the controls' names (null on a touch screen, whose own buttons say it).
  */
 export function FootPrompt({ foot, button, letGo, door, gas }: { foot: FootHud | null; button: string | null; letGo: string | null; door: string | null; gas: string | null }) {
@@ -14,7 +14,9 @@ export function FootPrompt({ foot, button, letGo, door, gas }: { foot: FootHud |
   const act = foot !== null && button !== null ? foot.act : null;
   const thing = foot?.thing ?? null;
   const atDoor = foot?.door ?? null;
-  const [key, text] = atDoor !== null ? [atDoor.seated ? gas : door, atDoor.text] : act !== null ? [button, act.text] : thing !== null && !thing.aiming ? [letGo, `Set down the ${thing.name.toLowerCase()}`] : [null, ""];
+  // The door's own key is told where the interact control is spent on something nearer.
+  const byDoor = atDoor !== null && !atDoor.first && act !== null && door !== null ? ` · ${door}: ${atDoor.text}` : "";
+  const [key, text] = atDoor !== null && byDoor === "" ? [atDoor.seated ? gas : atDoor.first ? button : door, atDoor.text] : act !== null ? [button, act.text] : thing !== null && !thing.aiming ? [letGo, `Set down the ${thing.name.toLowerCase()}`] : [null, ""];
   return (
     <div className={cn("pointer-events-none fixed inset-x-0 z-10 flex flex-col items-center gap-2 px-4 text-center", PLACE)}>
       {/* Always there: a screen reader speaks what comes into a status it knows, not one that arrives with its words. */}
@@ -29,6 +31,7 @@ export function FootPrompt({ foot, button, letGo, door, gas }: { foot: FootHud |
         <p className="rounded-md bg-surface/85 px-3 py-1.5 text-sm text-fg first-letter:uppercase">
           {key !== null ? <kbd className="mr-2 rounded border border-fg/40 px-1.5 font-semibold">{key}</kbd> : null}
           {text}
+          {byDoor}
         </p>
       ) : null}
       {atDoor !== null && atDoor.grip > 0 ? (

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
+import { hypot2 } from "../kernel/physics-core.js";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { DOWNED_LIFE_SECONDS, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { createCrowdPoses, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
@@ -508,6 +509,92 @@ describe("given a civilian a car runs down while her body stands for her", () =>
     poses.z[1] = poses.z[1]! + 5;
     run(1);
     expect(host.stopped.slice(stoppedBefore), "her body is let go (the pool slot is the fallen one's again)").toContain(slot);
+  });
+});
+
+describe("given somebody knocked off her feet on her way whose row is told of it (the host's crowd)", () => {
+  /** Her row walks on at 1.4 m/s until it hears of the fall, 6 s after it was told; from half a second later it goes on from there at 0.95 m/s. The metres her body moved in the fastest second of it all, and how it ended. */
+  function fallen(shownAfter = 1) {
+    const { host, poses, bodies, run } = world();
+    const told: { x: number; z: number; step: number }[] = [];
+    let step = 0;
+    bodies.fell = (_, x, z) => told.push({ x, z, step }) > 0;
+    walker(poses, 0, 2, 0);
+    run(SETTLE_STEPS);
+    const slot = bodies.slotOf(0);
+    const body = host.bodies.get(slot)!;
+    body.standing = false;
+    const at: number[] = [];
+    for (; step < 20 / STEP; step++) {
+      const heard = told.length === 0 ? Infinity : told[0]!.step + 6 / STEP;
+      if (step < heard) poses.z[0] = poses.z[0]! + 1.4 * STEP;
+      else {
+        poses.shown[0] = 1;
+        poses.speed[0] = step < heard + 0.5 / STEP ? 0 : 0.95;
+        poses.z[0] = told[0]!.z + Math.max(0, (step - heard) * STEP - 0.5) * 0.95;
+      }
+      if (step === 60) poses.shown[0] = shownAfter;
+      run(1);
+      at.push(body.z);
+    }
+    let fastest = 0;
+    for (let from = 0; from + 30 < at.length; from++) fastest = Math.max(fastest, at[from + 30]! - at[from]!);
+    return { host, bodies, told, slot, fastest, waited: at[Math.round(6.9 / STEP)]!, gap: hypot2(body.x - poses.x[0]!, body.z - poses.z[0]!) };
+  }
+
+  // mutation: sed -i 's/^    if (falls) {/    if (false) {/' src/game/engine/openworld-bodies.ts
+  it("when she is up again, then she stands where she fell until her row has her there, goes on with it no faster than 1.5 m/s, and is in step with it again; it was told once", () => {
+    const { host, bodies, told, slot, fastest, waited, gap } = fallen();
+    expect(told.length, "falls told of").toBe(1);
+    expect(Math.abs(waited - told[0]!.z), "metres from where she fell 6.9 s on").toBeLessThan(0.1);
+    expect(fastest, "metres in her fastest second").toBeLessThanOrEqual(1.55);
+    expect(gap, "metres from her row 20 s on").toBeLessThan(0.4);
+    expect(host.stopped, "never let go").toEqual([]);
+    expect(bodies.slotOf(0), "the same body").toBe(slot);
+  });
+
+  // mutation: sed -i 's/^    if (!falls \&\& !this.eligible(/    if (!this.eligible(/' src/game/engine/openworld-bodies.ts
+  it("when her row goes in at a door while she lies there, then her body is not let go", () => {
+    expect(fallen(0).host.stopped).toEqual([]);
+  });
+
+  // mutation: sed -i 's/ > LIMP_REACH) this.tellFall/ > 999) this.tellFall/' src/game/engine/openworld-bodies.ts
+  it("when a cable drags her 30 m off and is cut, then her row is told of it once more, where she stands up", () => {
+    const { host, poses, bodies, run } = world();
+    const told: number[] = [];
+    bodies.fell = (_, x) => told.push(x) > 0;
+    walker(poses, 0, 2, 0);
+    run(SETTLE_STEPS);
+    const slot = bodies.slotOf(0);
+    const body = host.bodies.get(slot)!;
+    host.ropedSlots.add(slot);
+    host.stubborn = true;
+    body.standing = false;
+    run(Math.round(9 / STEP));
+    body.x = 32;
+    host.ropedSlots.delete(slot);
+    host.stubborn = false;
+    run(Math.round(3 / STEP));
+    expect(told, "where she was told to be").toEqual([2, 32]);
+    expect(host.stopped, "not let go").toEqual([]);
+  });
+
+  // mutation: sed -i 's/this.recovering\[body\] === 0 \&\& this.limps\[body\] === 0 \&\& //' src/game/engine/openworld-bodies.ts
+  it("when it is asked whether her body is where the crowd has her, then it says where the body is from the fall until the two are in step, and nothing before", () => {
+    const { host, poses, bodies, run } = world();
+    bodies.fell = () => true;
+    walker(poses, 0, 2, 0);
+    run(SETTLE_STEPS);
+    const at = { x: 0, y: 0, z: 0 };
+    expect(bodies.strayed(0, at), "walking").toBe(false);
+    const body = host.bodies.get(bodies.slotOf(0))!;
+    body.standing = false;
+    run(1);
+    expect(bodies.strayed(0, at), "lying").toBe(true);
+    run(Math.round(4 / STEP));
+    expect(body.standing, "control: up again").toBe(true);
+    expect(bodies.strayed(0, at), "up, not on her way yet").toBe(true);
+    expect(at.x, "where the body is").toBe(body.x);
   });
 });
 

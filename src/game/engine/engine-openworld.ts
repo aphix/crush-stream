@@ -69,6 +69,7 @@ import { type AutoOrbit, OpenWorldAuto } from "./engine-openworld-auto.ts";
 import { SHOT } from "../ai/openworld-traffic/shot-seats.ts";
 import type { SeatTable } from "../scenes/seat-table.ts";
 import { CarPeople } from "./engine-openworld-car-people.ts";
+import type { FadeDoors } from "../present/fade-doors.ts";
 import { PlayerGrace } from "./engine-openworld-grace.ts";
 import { getawayPorts } from "./engine-openworld-getaway.ts";
 import { putOut } from "./engine-openworld-put-out.ts";
@@ -163,6 +164,7 @@ export type LyingThing = { id: number; x: number; y: number; z: number };
 
 /** The drawn crowd: `update` once a frame after the crowd's step. */
 type CrowdArt = {
+  readonly group?: THREE.Object3D;
   /** The stoops the crowd's walkers climb, so a foot on a tread is drawn on it: set once the crowd has them; art that draws no feet leaves it. */
   stoops?: Stoops | null;
   /** How high the street is drawn under its figures; art that draws no feet leaves it. */
@@ -178,6 +180,10 @@ type CrowdArt = {
   /** A row's hand closes round what it holds (`CivilianArt.closeHand`). */
   closeHand?(row: number, id: number, axis: THREE.Vector3): void;
   palmRest?(row: number, out: THREE.Vector3): void;
+  /** Those who come and go fade behind doors (`CivilianArt.fadeFrame`), but for one who was knocked down (`cut`); art with none leaves it. */
+  fades?: boolean;
+  cut?(row: number): void;
+  fadeFrame?(dt: number, doors: FadeDoors): void;
   update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number, held?: Uint8Array | null): void;
   dispose(): void;
 };
@@ -413,6 +419,8 @@ export class OpenWorldDirector {
   /** The floor (m) she was knocked down on: a roof's, an upper storey's or the street's. */
   private knockY = new Float32Array(0);
   private knockKnown = new Uint8Array(0);
+  /** Per civilian, the crowd second until which she lies where she was struck (the ambulance may take her sooner). */
+  private downUntil = new Float64Array(0);
   /** The driver's doors swung by the clips a client sees (the host's are the sim's: `doors`). */
   private readonly clientDoors = new OpenWorldClientDoors();
   private interiors: InteriorArt | null = null;
@@ -569,6 +577,7 @@ export class OpenWorldDirector {
   /** The Auto camera: wanted (`setAuto`) across crowd rebuilds, made with each crowd. */
   private autoWanted = false;
   private auto: OpenWorldAuto | null = null;
+  private called = false;
 
   constructor(ports: OpenWorldPorts) {
     this.ports = ports;
@@ -1037,18 +1046,14 @@ export class OpenWorldDirector {
     return this.autoWanted;
   }
 
-  /** Auto is up only because Q / E picked a subject with it off (`OpenWorldAuto.pin`). */
-  get spectating(): boolean {
-    return this.autoWanted && this.auto?.pinned === true;
-  }
-
-  /** The camera is on somebody the player picked by name: he may stand in the street himself meanwhile. */
+  /** Auto is up because the player sent the camera off (`callAuto`, `watchPerson`), not as a view of his car: he may stand in the street himself meanwhile. */
   get watching(): boolean {
-    return this.autoWanted && this.auto?.watching === true;
+    return this.autoWanted && this.called;
   }
 
   setAuto(on: boolean): void {
     if (on === this.autoWanted) return;
+    this.called = false;
     if (on) this.auto?.begin();
     else this.text = null;
     this.autoWanted = on;
@@ -1059,26 +1064,25 @@ export class OpenWorldDirector {
     return this.autoWanted && this.auto !== null && this.auto.aim(camera, sight, wallDt, orbit);
   }
 
-  /**
-   * Q/E: the camera goes to the next or the previous person, foot cop or driver, and stays. With Auto off it comes on held to the pick (`pin`): no cuts of
-   * its own, the same orbit and Q/E as with Auto on, and other players' cars first in the walk (a room still watches its players). False when there is nobody to go to.
-   */
-  cycleAuto(dir: 1 | -1): boolean {
-    if (this.auto === null) return false;
-    const pinning = !this.autoWanted;
-    if (pinning) {
-      this.setAuto(true);
-      this.auto.pin();
-    }
-    if (this.auto.cycle(dir, this.ray.eyeX, this.ray.eyeZ)) return true;
-    if (pinning) this.setAuto(false);
-    return false;
+  /** The camera goes off to what is most worth a look in town, a room's other players among it; it stays with him when nobody is out. */
+  callAuto(): void {
+    this.setAuto(true);
+    this.called = true;
+    this.auto?.withPeers();
+    this.auto?.step(0);
+    if (this.auto === null || this.auto.subject === null) this.setAuto(false);
   }
 
-  /** A name clicked in the panels: the camera goes to resident `resident` and stays with her, held as a pick with Q / E is; false when she is no more. */
+  /** Q/E with Auto up: the camera goes to the next or the previous person, foot cop or driver and stays a while. False when there is nobody to go to. */
+  cycleAuto(dir: 1 | -1): boolean {
+    return this.autoWanted && this.auto !== null && this.auto.cycle(dir, this.ray.eyeX, this.ray.eyeZ);
+  }
+
+  /** A name clicked in the panels: the camera goes to resident `resident` and stays with her, making no cuts; false when she is no more. */
   watchPerson(resident: number): boolean {
     if (this.auto === null || this.crowd === null || !hasMind(this.crowd.state, resident)) return false;
     this.setAuto(true);
+    this.called = true;
     this.auto.watch(resident);
     return true;
   }
@@ -2006,9 +2010,11 @@ export class OpenWorldDirector {
     this.knockZ = new Float32Array(this.crowd.poses.bodies);
     this.knockY = new Float32Array(this.crowd.poses.bodies);
     this.knockKnown = new Uint8Array(this.crowd.poses.bodies);
+    this.downUntil = new Float64Array(this.crowd.poses.bodies);
     this.auto = this.makeAuto(this.crowd, key & CROWD_SEED_MASK);
     this.fights = new StreetFights(key & CROWD_SEED_MASK, (x, z) => this.onlookers(x, z));
     this.art = this.ports.makeArt(this.crowd.poses.count);
+    this.art.fades = true;
     this.animals = this.ports.makeAnimals?.(this.crowd.poses.count, this.crowd.dogs.poses.count) ?? null;
     this.life = this.ports.makeLife?.(this.crowd.poses.count, map.places) ?? null;
     this.headstones = new HeadstoneSolids((grave, stands) => this.ports.headstone?.(grave, stands));
@@ -2018,6 +2024,7 @@ export class OpenWorldDirector {
     this.walkerBlowAt = -Infinity;
     if (this.ports.bodies !== undefined) this.bodies = new OpenWorldBodies(this.ports.bodies, map.places, this.crowd.poses.bodies, this.ports.tier() === POPULATION_TIER.phone ? BODY_COUNT.phone : BODY_COUNT.desktop);
     const crowd = this.crowd;
+    if (this.bodies !== null) this.bodies.fell = (civilian, x, z) => crowd.raiseFall(civilian, x, z);
     this.gaze = new OpenWorldGaze(crowd.poses.count, map, { cars: () => this.ports.cars(), foot: (out) => this.ports.foot(out), lineOfSight: this.ports.law?.lineOfSight ?? null });
     if (this.art !== null) this.art.gaze = this.gaze.gaze;
     this.minds = new OpenWorldMinds(crowd.poses.count);
@@ -2156,6 +2163,19 @@ export class OpenWorldDirector {
     return new OpenWorldLaw(map, crowd, { shared: () => this.shared, now: () => this.ports.now(), threw: (person, slot) => this.shared?.threw(person, slot), makeArt: (capacity) => gaze.follow(this.ports.makeArt(capacity), capacity), throwFigure: (strike, look) => this.ports.throwFigure(strike, look), anyoneNear: (x, z) => this.culling.anyoneNear(x, z, this.ray.eyeX, this.ray.eyeZ), traffic: () => this.traffic, getaway: getawayPorts({ traffic: () => this.traffic, riders: (car) => this.cityRiders(car), putOut: (car, seat, how) => this.putOut(car, seat, how), getawayCarOf: (resident) => this.people.getawayCarOf(resident) }), ownerOf: (carIndex) => this.traffic?.cityOwnerOf(carIndex) ?? -1, solids: () => extra.solids(), hunters: extra.hunters, driverActor: (carIndex) => this.ports.driverOf(carIndex), driverOut: (carIndex, how) => this.putOut(carIndex, SEAT_DRIVER, how), playerBusted: (carIndex, seconds) => extra.playerBusted(carIndex, seconds), sirens: (carIndex, on) => extra.sirens(carIndex, on), lineOfSight: extra.lineOfSight, actorPlace: (actor, out) => this.ports.seated?.(actor) !== true && this.ports.actorPlace(actor, out), ownActor: () => this.ports.ownActor(), graced: (actor) => this.grace.has(actor), placeCarNear: (actor, x, z, yaw) => this.ports.placeCarNear(actor, x, z, yaw), footArrest: extra.footArrest, actorDoes: (actor, out) => extra.actorDoes(actor, out), fells: (actor, vx, vy, vz) => extra.fells(actor, vx, vy, vz), cars: () => this.ports.cars() }, seed);
   }
 
+  /** Where civilian (or, `cop`, foot cop) `id` really is into `out` when that is not where the crowd (the law) has them: a body that fell or hangs on a cable, a figure thrown and lying, somebody run down whom nothing lies for here. */
+  private strayedAt(cop: boolean, id: number, out: { x: number; y: number; z: number }): boolean {
+    const crowd = this.crowd;
+    if (crowd === null) return false;
+    if (!cop && this.bodies?.strayed(id, out) === true) return true;
+    if (this.shared?.dummyAt(personOf(cop ? BODY_KIND.cop : BODY_KIND.civilian, id, crowd.poses.bodies), out) === true) return true;
+    if (cop || crowd.poses.shown[id] === 1 || !(crowd.crowdSeconds < this.downUntil[id]!)) return false;
+    out.x = crowd.poses.x[id]!;
+    out.y = crowd.poses.feetY[id]!;
+    out.z = crowd.poses.z[id]!;
+    return true;
+  }
+
   /** The Auto camera over this crowd: its cars (the traffic's drivers), its foot cops and the viewers' own cars left out. */
   private makeAuto(crowd: CivilianCrowd, seed: number): OpenWorldAuto {
     const auto = new OpenWorldAuto(
@@ -2168,10 +2188,12 @@ export class OpenWorldDirector {
         cars: () => this.ports.cars(),
         ambulanceCar: () => this.ambulanceCar(),
         ambulanceState: () => this.ambulanceState(),
+        ambulanceVictim: () => this.traffic?.ambulanceVictim() ?? -1,
+        strayedAt: (cop, id, out) => this.strayedAt(cop, id, out),
         isPlayerCar: (carIndex) => this.ports.cull.playerCars().includes(this.ports.cars()[carIndex]!),
         peerName: (carIndex) => this.ports.peerName(carIndex),
       },
-      { residents: crowd.poses.count, cops: FOOT_COP_COUNT, cars: MAX_CARS, events: EVENT_LOG_CAPACITY },
+      { residents: crowd.poses.bodies, cops: FOOT_COP_COUNT, cars: MAX_CARS, events: EVENT_LOG_CAPACITY },
       seed,
     );
     if (this.autoWanted) auto.begin();
@@ -2195,8 +2217,10 @@ export class OpenWorldDirector {
     for (let at = 0; at < strikes.length; at++) {
       const strike = strikes[at]!;
       this.gaze?.noteKnock(strike.x, strike.z);
+      this.art?.cut?.(strike.guard);
       const driver = strike.car < 0 ? -1 : this.ports.driverOf(strike.car);
       if (driver >= 0) this.players?.harm(driver, crowd.crowdSeconds);
+      this.downUntil[strike.guard] = crowd.crowdSeconds + DOWNED_LIFE_SECONDS;
       this.noteKnockSpot(strike);
       if (this.bodies?.knock(strike) === true) {
         this.law?.noteStrike(strike);
@@ -2211,9 +2235,20 @@ export class OpenWorldDirector {
     }
   }
 
+  /** One drawn frame of the residents who go in and come out. */
+  fadeFrame(dt: number, doors: FadeDoors): void {
+    this.art?.fadeFrame?.(dt, doors);
+  }
+
+  /** What draws the residents; null with no city about. */
+  residentsDrawn(): THREE.Object3D | null {
+    return this.art?.group ?? null;
+  }
+
   /** The ambulance has loaded this civilian and is leaving: whatever lies for her (her live body, or the dummy thrown for her) goes. */
   private removeVictim(victim: number): void {
     if (victim < 0 || this.crowd === null || this.shared === null || victim >= this.crowd.poses.bodies) return;
+    this.downUntil[victim] = 0;
     if (this.bodies?.remove(victim) === true) return;
     this.shared.took(victim);
   }

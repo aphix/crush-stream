@@ -285,6 +285,8 @@ export const EVENT_KINDS = {
   carStolen: { about: "a suspect on the run took a resident's car", remark: "the stolen car", brain: [`${CHASE}applyCarStolen`] },
   weather: { about: "the host picked the weather", remark: null, brain: [`${EVENTS}completeEvents`] },
   footGrip: { about: "a cop has laid hands on a player on foot, or the player is loose again", remark: null, brain: [] },
+  // WatchCam
+  fell: { about: "someone was knocked off their feet and gets up again", remark: "someone taking a fall", brain: ["ai/civilians/society-falls.ts#applyFall"] },
   // TowTruck
   towOut: { about: "a resident drives the garage's tow truck out", remark: null, brain: ["ai/civilians/society-tow.ts#applyTowOut"] },
   towIn: { about: "the garage's tow truck is in, and its driver has the rest of her day", remark: null, brain: ["ai/civilians/society-tow.ts#applyTowIn"] },

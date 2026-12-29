@@ -4,10 +4,12 @@ import { C_GRIP, C_H, C_OWNER, C_PY, C_SURF, HIT_SIZE, pointContact, PQ_MOUNT, P
 import { SURFACE_IDS, type SurfaceId } from "../world/catalog.ts";
 import { activeGround } from "../world/ground.ts";
 import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
-import { SLOTS } from "./ragdoll-config.ts";
+import { BASE_SLOTS, SLOTS } from "./ragdoll-config.ts";
+import { SNOW_MAP_UNIFORMS, SNOW_TREAD_GLSL, SnowTracks } from "./snow-tracks.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { PLATFORM_TYRE } from "../kernel/rig-spec.ts";
 import { MIN_SIM_DT } from "./constants.ts";
+import { SNOW_RELIEF } from "../vehicle/snow-relief.ts";
 import { uploadRange } from "../vehicle/buffer-store.ts";
 import { carClass, CLASSES, drivenAxles } from "../vehicle/vehicle-classes.ts";
 import type { WebGPURenderer } from "three/webgpu";
@@ -67,7 +69,7 @@ uniform vec4 uMarkRect;
 float snowTrodden(vec2 world) {
   vec2 within = (world - uMarkRect.xy) * uMarkRect.zw;
   return texture2D(uMarkMap, world * uMarkRect.zw).a * (step(0.0, within.x) * step(within.x, 1.0) * step(0.0, within.y) * step(within.y, 1.0));
-}`;
+}${SNOW_TREAD_GLSL}`;
 
 /** The snow on `material`'s surface shows the tracks through it; no other mark does, and nothing of the map is read while none lies. */
 export function applySnowTracks(material: THREE.MeshStandardMaterial): void {
@@ -75,6 +77,7 @@ export function applySnowTracks(material: THREE.MeshStandardMaterial): void {
     glsl: (shader) => {
       shader.uniforms.uMarkMap = markMapUniforms.uMarkMap;
       shader.uniforms.uMarkRect = markMapUniforms.uMarkRect;
+      Object.assign(shader.uniforms, SNOW_MAP_UNIFORMS);
       shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>${SNOW_TRACKS}`);
     },
     key: (previous) => `${previous()}|tracks`,
@@ -88,6 +91,7 @@ export function applyMarkMap(material: THREE.MeshStandardMaterial): void {
     glsl: (shader) => {
       shader.uniforms.uMarkMap = markMapUniforms.uMarkMap;
       shader.uniforms.uMarkRect = markMapUniforms.uMarkRect;
+      Object.assign(shader.uniforms, SNOW_MAP_UNIFORMS);
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", "#include <common>\nvarying vec2 vMarkXZ;")
         .replace("#include <project_vertex>", "#include <project_vertex>\nvMarkXZ = (modelMatrix * vec4(transformed, 1.0)).xz;");
@@ -162,6 +166,8 @@ const MIRRORED_GAP = 0.14;
 export const MARK_SLIP = 0.04;
 /** Subtract one 8-bit step from the whole map this often (s): a full-black mark is gone in ~2.5 min. */
 const FADE_EVERY = 0.6;
+/** One 8-bit step. */
+const FADE_STEP = 1 / 255;
 /** Fades that take a full-ink texel to 0 (one 8-bit step each): a map with no stamps for this many is empty, and its fade is skipped. */
 const FADES_TO_EMPTY = 255;
 /** Tracks in snow fill in as ink fades while it snows; under a clear sky they lose a step at one fade in this many. */
@@ -250,8 +256,14 @@ export class SkidMarks {
   private readonly pressedTo: Float64Array;
   /** Per walker slot and foot: its touchdowns last seen, -1 before the first. */
   private readonly stepsSeen = new Int32Array(SLOTS * 2).fill(-1);
+  /** Their shapes near the shot, where the tier draws the snow's relief. */
+  private readonly fine: SnowTracks;
+  /** The player is on his own feet, there: the fine window is round him, wherever his car stands. */
+  private afoot = false;
+  private footX = 0;
+  private footZ = 0;
   /** What a fade takes of each channel. */
-  private readonly uFade = { value: new THREE.Vector4(1 / 255, 1 / 255, 1 / 255, 1 / 255) };
+  private readonly uFade = { value: new THREE.Vector4(FADE_STEP, FADE_STEP, FADE_STEP, FADE_STEP) };
   private fades = 0;
   /** Per wheel slot, again for its strip in the snow, and one more for every print: the end edge of its last stamp (left x, z, right x, z), where the next one starts while `joinedWidth` matches. */
   private readonly edge: Float32Array;
@@ -337,7 +349,8 @@ export class SkidMarks {
       ),
     );
     this.fade.frustumCulled = false;
-    this.scene.add(this.stamp, this.fade);
+    this.fine = new SnowTracks(slots, this.cap, additive);
+    this.scene.add(this.stamp, this.fade, this.fine.stamp);
   }
 
   /** Map edge in texels (0 = no map: the off tier), capped on a phone. The target is created once and resized in place; the map is wiped, the wheel state kept (the tyre voices read it: a tier change moves no car). */
@@ -375,6 +388,7 @@ export class SkidMarks {
     this.quads = 0;
     this.framesQueued = 0;
     this.joinedWidth.fill(0);
+    this.fine.wipe();
   }
 
   /** Whether `wheels` is the wheel state of `cars` this frame: the tyre voices read it only then. */
@@ -488,11 +502,12 @@ export class SkidMarks {
         w.surface[s] = grounded && !popped ? hit[o + C_SURF]! : 255;
         if (slip > MARK_SLIP && this.on) this.queue(s, w.px[s]!, w.pz[s]!, x, z, scrape ? GROOVE_W : TYRE_W, ch, Math.min(1, slip * 0.9) * (1 - snow));
         else this.joinedWidth[s] = 0;
-        if (snow > 0 && this.on && hadPrev && !jump && grounded && !popped && inWindow(x, z)) this.press(s, x, z);
+        if (snow > 0 && this.on && hadPrev && !jump && grounded && !popped && inWindow(x, z)) this.press(s, x, z, rear === along >= 0);
         else {
           this.pressedTo[s * 2] = x;
           this.pressedTo[s * 2 + 1] = z;
           this.joinedWidth[this.wheels.slip.length + s] = 0;
+          this.fine.lift(s);
         }
         if (slip > MARK_SLIP) any = true;
         this.lastAt[s * 2] = x;
@@ -508,11 +523,12 @@ export class SkidMarks {
     this.any = any;
   }
 
-  /** Wheel slot `s` rolls on through snow to (x, z). */
-  private press(s: number, x: number, z: number): void {
+  /** Wheel slot `s` rolls on through snow to (x, z); `last`: its car's other wheel has gone before it. */
+  private press(s: number, x: number, z: number, last: boolean): void {
     const from = this.pressedTo;
     if (hypot2(x - from[s * 2]!, z - from[s * 2 + 1]!) < PRESS_EVERY) return;
     this.queue(this.wheels.slip.length + s, from[s * 2]!, from[s * 2 + 1]!, x, z, TYRE_W, PRESSED, 1);
+    if (SNOW_RELIEF.value > 0) this.fine.roll(s, from[s * 2]!, from[s * 2 + 1]!, x, z, last);
     from[s * 2] = x;
     from[s * 2 + 1] = z;
   }
@@ -521,7 +537,14 @@ export class SkidMarks {
   walk(walkers: readonly TreadingWalker[]): void {
     if (!this.on || MATERIAL_SNOW.value === 0) {
       this.stepsSeen.fill(-1);
+      this.afoot = false;
       return;
+    }
+    const own = walkers[BASE_SLOTS - 1];
+    this.afoot = own?.active === true;
+    if (own !== undefined && this.afoot) {
+      this.footX = own.gait.plant[0]!;
+      this.footZ = own.gait.plant[2]!;
     }
     const seen = this.stepsSeen;
     const print = this.joinedWidth.length - 1;
@@ -542,6 +565,7 @@ export class SkidMarks {
       // A print joins no other.
       this.joinedWidth[print] = 0;
       this.queue(print, x - dirX * PRINT.behind, z - dirZ * PRINT.behind, x + dirX * ahead, z + dirZ * ahead, PRINT.width, PRESSED, 1);
+      if (SNOW_RELIEF.value > 0) this.fine.tread(x, z, dirX, dirZ, (foot & 1) === 1 ? 1 : -1);
     }
   }
 
@@ -575,9 +599,13 @@ export class SkidMarks {
     this.placeWindow(rt.width, focusX, focusZ);
     const moved = !this.needsClear && (rect.x !== fromX || rect.y !== fromZ);
     const wiped = this.needsClear || moved;
-    if (!wiped && !fade && this.quads === 0) return;
+    const fineRect = SNOW_MAP_UNIFORMS.uSnowRect.value;
+    const fineX = fineRect.x;
+    const fineZ = fineRect.y;
+    const fineMoved = this.fine.place(MATERIAL_SNOW.value > 0 ? SNOW_RELIEF.value : 0, this.afoot ? this.footX : focusX, this.afoot ? this.footZ : focusZ);
+    if (!wiped && !fade && !fineMoved && this.quads === 0) return;
     const full = this.quads + this.wheels.slip.length * (MATERIAL_SNOW.value > 0 ? 2 : 1) > this.cap;
-    if (!wiped && !fade && !full) {
+    if (!wiped && !fade && !fineMoved && !full) {
       if (this.framesQueued === 0 && !stepped) return;
       if (++this.framesQueued < (MATERIAL_SNOW.value > 0 ? SNOW_DRAW_EVERY_FRAMES : DRAW_EVERY_FRAMES)) return;
     }
@@ -588,10 +616,12 @@ export class SkidMarks {
     if (isGpuRenderer(renderer)) {
       const prevTarget = renderer.getRenderTarget();
       this.paint(renderer, rt, fade, moved, fromX, fromZ);
+      this.paintFine(renderer, fade, fineX, fineZ);
       renderer.setRenderTarget(prevTarget);
     } else {
       const prevTarget = renderer.getRenderTarget();
       this.paint(renderer, rt, fade, moved, fromX, fromZ);
+      this.paintFine(renderer, fade, fineX, fineZ);
       renderer.setRenderTarget(prevTarget);
     }
     renderer.autoClear = ac;
@@ -612,10 +642,11 @@ export class SkidMarks {
     this.needsClear = false;
     renderer.setRenderTarget(rt);
     this.stamp.visible = this.quads > 0;
+    this.fine.stamp.visible = false;
     this.fade.visible = fade;
     if (fade) {
       this.fadesOwed--;
-      this.uFade.value.w = MATERIAL_SNOW.falls || this.fades++ % TRACKS_KEEP === 0 ? 1 / 255 : 0;
+      this.uFade.value.w = MATERIAL_SNOW.falls || this.fades++ % TRACKS_KEEP === 0 ? FADE_STEP : 0;
     }
     if (this.quads > 0) {
       this.fadesOwed = Math.max(this.fadesOwed, FADES_TO_EMPTY * (MATERIAL_SNOW.value > 0 ? TRACKS_KEEP : 1));
@@ -624,6 +655,29 @@ export class SkidMarks {
       uploadRange(this.geo.attributes.aInk as THREE.BufferAttribute, 0, this.quads * 16);
     }
     if (this.quads > 0 || fade) renderer.render(this.scene, this.camera);
+  }
+
+  /** The same into the fine window, whose start was (`fromX`, `fromZ`); what it knows better than the wide map (its third channel) stays known. */
+  private paintFine(renderer: MarkRenderer | GpuMarkRenderer, fade: boolean, fromX: number, fromZ: number): void {
+    const { fine } = this;
+    const { rt } = fine;
+    const rect = SNOW_MAP_UNIFORMS.uSnowRect.value;
+    if (rt === null || rect.z === 0) return;
+    if (fine.needsClear) this.wipe(renderer, rt, 0, 0, rt.width, rt.width);
+    else {
+      this.wipeBand(renderer, rt, 0, fromX, rect.x, 1 / rect.z);
+      this.wipeBand(renderer, rt, 1, fromZ, rect.y, 1 / rect.w);
+    }
+    fine.needsClear = false;
+    const taken = fade ? this.uFade.value.w : 0;
+    const stamps = fine.upload();
+    this.stamp.visible = false;
+    this.fade.visible = taken > 0;
+    if (stamps === 0 && taken === 0) return;
+    this.uFade.value.set(taken, taken, 0, 0);
+    renderer.setRenderTarget(rt);
+    renderer.render(this.scene, this.camera);
+    this.uFade.value.set(FADE_STEP, FADE_STEP, FADE_STEP, taken);
   }
 
   /** The window (`uMarkRect`) for a map `size` texels wide: per axis the whole course, or `size * MARK_TEXEL` m round the focus, on the step grid. */
@@ -664,10 +718,10 @@ export class SkidMarks {
     rt.scissorTest = false;
   }
 
-  /** WebGPU's clear takes the whole target, so the rect is taken out by a draw that subtracts all ink, clipped to it; a scissor there counts rows from the top. */
+  /** WebGPU's clear takes the whole target, so the rect is taken out by a draw that subtracts all ink, clipped to it. A scissor there counts rows from the top, as the map's own are (`marks-nodes.ts`). */
   private wipeGpu(renderer: GpuMarkRenderer, rt: THREE.WebGLRenderTarget, x: number, y: number, w: number, h: number): void {
     const wipe = this.wipeScene ?? this.makeWipeScene();
-    rt.scissor.set(x, rt.height - y - h, w, h);
+    rt.scissor.set(x, y, w, h);
     rt.scissorTest = true;
     renderer.setRenderTarget(rt);
     renderer.render(wipe, this.camera);
@@ -694,6 +748,7 @@ export class SkidMarks {
     if (!rt) return;
     this.stamp.visible = true;
     this.fade.visible = true;
+    this.fine.stamp.visible = true;
     rt.scissorTest = true;
     rt.scissor.set(0, 0, 0, 0);
     renderer.setRenderTarget(rt);
@@ -701,12 +756,14 @@ export class SkidMarks {
     rt.scissorTest = false;
     this.stamp.visible = false;
     this.fade.visible = false;
+    this.fine.stamp.visible = false;
   }
 
   dispose(): void {
     this.rt?.dispose();
     this.rt = null;
     markMapUniforms.uMarkMap.value = blank;
+    this.fine.dispose();
     this.geo.dispose();
     (this.stamp.material as THREE.Material).dispose();
     this.fade.geometry.dispose();

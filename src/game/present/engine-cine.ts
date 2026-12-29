@@ -6,6 +6,7 @@ import { applyCarFinish, finishForTier } from "../vehicle/car-finish.ts";
 import { CANDY_FILM, CANDY_TIER } from "../vehicle/car-candy.ts";
 import { SCRATCH_TIER } from "./paint-scratch.ts";
 import { MATERIAL_GRAIN } from "../vehicle/material-class.ts";
+import { SNOW_RELIEF } from "../vehicle/snow-relief.ts";
 import { SMOOTHING_TIER } from "../vehicle/normal-smooth.ts";
 import { setConcreteDetailTier } from "./concrete-detail.ts";
 import { reliefForTier, setReliefTier } from "./surface-relief.ts";
@@ -639,6 +640,7 @@ export class Cinematics {
     else if (was === "ultra") this.ultra?.disable();
     this.dressCarFinish(tier);
     MATERIAL_GRAIN.value = finishForTier(tier) ? 1 : 0;
+    SNOW_RELIEF.value = this.marks.phone || !finishForTier(tier) ? 0 : tier === "ultra" ? 2 : 1;
     SKIN_SSS.value = finishForTier(tier) ? 1 : 0;
     SMOOTHING_TIER.value = finishForTier(tier) ? 1 : 0;
     CANDY_TIER.value = tier === "off" || tier === "minimal" ? 0 : 1;

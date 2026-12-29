@@ -82,12 +82,14 @@ export function sceneOf(parts: SceneParts): AutoScene {
     cars: () => cars,
     ambulanceCar: () => ambulance,
     ambulanceState: () => (ambulance < 0 ? AMBULANCE.idle : AMBULANCE.loading),
+    ambulanceVictim: () => -1,
+    strayedAt: () => false,
     isPlayerCar: (carIndex) => specs[carIndex]?.peer !== undefined,
     peerName: (carIndex) => specs[carIndex]?.peer ?? null,
   };
   return {
     world,
-    sizes: { residents: crowd.poses.count, cops: Math.max(1, foot.length), cars: Math.max(1, specs.length), events: 512 },
+    sizes: { residents: crowd.poses.bodies, cops: Math.max(1, foot.length), cars: Math.max(1, specs.length), events: 512 },
     crowd,
     cops,
     cars,

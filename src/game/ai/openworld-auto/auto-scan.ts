@@ -2,21 +2,21 @@ import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import type { DeformableCar } from "../../vehicle/car.ts";
 import { PLATFORM_CAMERA } from "../../vehicle/car-styles/platform.ts";
 import { tickAt } from "../civilians/civilian-clock.ts";
-import { EVENT_KIND, EVENT_TRIPLE, FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../civilians/civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../civilians/civilian-crowd.ts";
 import type { LookText } from "../civilians/civilian-look.ts";
 import { buildingLines, civilianLine, historyLines, moodOf, residentNameText } from "../civilians/civilian-mood.ts";
 import { LOOK } from "../civilians/civilian-crowd-constants.ts";
-import { isDownAt } from "../civilians/civilian-state.ts";
+import { EVENT_CODE, officerName } from "../civilians/civilian-names.ts";
+import { type CityState, isDownAt } from "../civilians/civilian-state.ts";
 import { DOG, dogName } from "../civilians/dog-table.ts";
-import { officerName } from "../civilians/civilian-names.ts";
 import { offenceOf, offenceText } from "../civilians/society-custody.ts";
-import type { CrowdPoses } from "../civilians/crowd-poses.ts";
+import { chestOver, type CrowdPoses } from "../civilians/crowd-poses.ts";
 import { ACTIVITY, activityLine } from "../civilians/civilian-activity.ts";
 import { AMBULANCE } from "../openworld-traffic/ambulance.ts";
-import { CRIMINAL_INTEREST, GETAWAY_INTEREST, PERSON_SHOT, SPOT_SHOT, WANTED_INTEREST } from "./auto-constants.ts";
+import { CHASED_INTEREST, COP_RUN_SPEED, CRIMINAL_INTEREST, DOWN_INTEREST, GETAWAY_INTEREST, LYING_SHOT, NEWS_INTEREST, NEWS_SECONDS, PERSON_SHOT, PLOT_LEAD_SECONDS, SPOT_SHOT, WANTED_INTEREST } from "./auto-constants.ts";
 import { type AutoCandidates, SUBJECT, type SubjectKind } from "./auto-director.ts";
-import { activityInterest, ambulanceInterest, copInterest, driverInterest, eventInterest, moodInterest } from "./auto-interest.ts";
+import { activityInterest, ambulanceInterest, copInterest, driverInterest, eventInterest, moodInterest, purposeInterest } from "./auto-interest.ts";
 
 /** What the scan reads of the open world; each is null (or empty) where the thing is not there. */
 export type AutoWorld = {
@@ -33,17 +33,42 @@ export type AutoWorld = {
   /** The engine's index of the ambulance's car (-1 when none is out) and where its call is (`AMBULANCE`). */
   ambulanceCar(): number;
   ambulanceState(): number;
+  /** Whom the ambulance came for; -1 for nobody, or on a client, which is not told. */
+  ambulanceVictim(): number;
+  /** Where civilian (or, `cop`, foot cop) `id`'s torso is into `out` when that is not where the poses have them: lying where they were thrown, getting up, dragged. */
+  strayedAt(cop: boolean, id: number, out: { x: number; y: number; z: number }): boolean;
   /** Engine car `carIndex` is a viewer's own (a seated player's car), never followed. */
   isPlayerCar(carIndex: number): boolean;
   /** The name of the player in engine car `carIndex` when it is another player's (a seated peer's, in a room), else null. */
   peerName(carIndex: number): string | null;
 };
 
-/** Where the camera stands round a subject: its spot on the ground, the way it faces, and the shot (m behind, over its feet, aimed over them). */
-export type AutoPose = { x: number; y: number; z: number; yaw: number; back: number; height: number; aimUp: number };
+const _at = { x: 0, y: 0, z: 0 };
+
+/** What the table calls the theme of a subject that is no civilian, whose own is what she does (`ACTIVITY`). */
+const THEME = 200;
+/** What befalls somebody that is worth a look at her (`LOG_EVENTS`). */
+const NEWS: ReadonlySet<number> = new Set([EVENT_CODE.baby, EVENT_CODE.married, EVENT_CODE.promoted, EVENT_CODE.fired, EVENT_CODE.breakup, EVENT_CODE.wasMugged, EVENT_CODE.carBrokenInto, EVENT_CODE.walkedOut, EVENT_CODE.quarrelled, EVENT_CODE.wonFight, EVENT_CODE.partedFight, EVENT_CODE.wonRace, EVENT_CODE.lostHome, EVENT_CODE.foundHome, EVENT_CODE.raided, EVENT_CODE.tookInDog, EVENT_CODE.stoopWrecked, EVENT_CODE.gotAway]);
+
+/** What a subject does, as the camera films it: standing or sitting, with somebody, on foot, at a run, at the wheel, in a police chase, lying in the street, or a place and no person. */
+export const FILM = { still: 0, pair: 1, walk: 2, run: 3, drive: 4, chase: 5, down: 6, spot: 7 } as const;
+export type FilmDoing = (typeof FILM)[keyof typeof FILM];
+
+/** Where the camera stands round a subject: its spot on the ground, the way it faces, and the shot (m behind, over its feet, aimed over them); how it moves (m/s), what it does and its car. */
+export type AutoPose = { x: number; y: number; z: number; yaw: number; back: number; height: number; aimUp: number; vx: number; vz: number; doing: FilmDoing; car: DeformableCar | null };
 
 export function newAutoPose(): AutoPose {
-  return { x: 0, y: 0, z: 0, yaw: 0, back: 0, height: 0, aimUp: 0 };
+  return { x: 0, y: 0, z: 0, yaw: 0, back: 0, height: 0, aimUp: 0, vx: 0, vz: 0, doing: FILM.still, car: null };
+}
+
+/** Slower than this (m/s) somebody on foot stands. */
+const STANDING_SPEED = 0.3;
+
+function isNearOne(poses: CrowdPoses, x: number, z: number, within: number): boolean {
+  for (let at = 0; at < poses.bodies; at++) {
+    if (poses.shown[at] === 1 && (poses.x[at]! - x) ** 2 + (poses.z[at]! - z) ** 2 < within * within) return true;
+  }
+  return false;
 }
 
 /**
@@ -63,7 +88,7 @@ export class OpenWorldScan {
   /** The resident the player picked by name, who is followed out of sight too: to the car she drives or the place she is in; -1 for none. */
   picked = -1;
 
-  /** Other players' cars are subjects too: on while the player picks with Q/E (Auto off), so a room still watches its players. */
+  /** Other players' cars are subjects too: on once the player sends the camera off, so a room still watches its players. */
   peersWatched = false;
 
   /** The subject is another player's car, and those are watched. */
@@ -83,10 +108,10 @@ export class OpenWorldScan {
     const crowd = this.world.crowd();
     switch (kind) {
       case SUBJECT.civilian:
-        return crowd !== null && (crowd.poses.shown[id] === 1 || (id === this.picked && this.isAlive(crowd, id)));
+        return crowd !== null && (crowd.poses.shown[id] === 1 || this.world.strayedAt(false, id, _at) || (id === this.picked && this.isAlive(crowd, id)));
       case SUBJECT.cop: {
         const cops = this.world.cops();
-        return cops !== null && cops.shown[id] === 1;
+        return cops !== null && (cops.shown[id] === 1 || this.world.strayedAt(true, id, _at));
       }
       case SUBJECT.driver:
         return this.watchableCar(id);
@@ -99,10 +124,17 @@ export class OpenWorldScan {
   poseOf(kind: SubjectKind, id: number, out: AutoPose): boolean {
     const crowd = this.world.crowd();
     if (kind === SUBJECT.driver) return this.carPose(id, out);
-    if (kind === SUBJECT.cop) return this.world.cops() !== null && this.personPose(this.world.cops()!, id, out);
+    if (kind === SUBJECT.cop) return this.world.cops() !== null && (this.lyingPose(this.world.cops()!, true, id, out) || this.personPose(this.world.cops()!, id, out));
     if (crowd === null) return false;
-    if (kind === SUBJECT.civilian) return this.personPose(crowd.poses, id, out) || (id === this.picked && this.isAlive(crowd, id) && this.hiddenPose(crowd, id, out));
+    if (kind === SUBJECT.civilian) return this.lyingPose(crowd.poses, false, id, out) || this.personPose(crowd.poses, id, out) || (id === this.picked && this.isAlive(crowd, id) && this.hiddenPose(crowd, id, out));
     return kind === SUBJECT.wreck ? this.wreckPose(crowd, id, out) : this.knockPose(crowd, id, out);
+  }
+
+  /** Whether anybody on foot stands within `within` m of (x, z). */
+  isSomebodyNear(x: number, z: number, within: number): boolean {
+    const crowd = this.world.crowd();
+    const cops = this.world.cops();
+    return (crowd !== null && isNearOne(crowd.poses, x, z, within)) || (cops !== null && isNearOne(cops, x, z, within));
   }
 
   /** The bubble for the subject: a civilian's or a driver's own line and life log, a cop's, a wrecked building's; null when it has gone. */
@@ -122,17 +154,33 @@ export class OpenWorldScan {
     const tick = tickAt(crowd.crowdSeconds);
     this.heat.fill(0);
     this.heatFromLog(table, crowd);
-    for (let resident = 0; resident < poses.count; resident++) {
-      if (poses.shown[resident] === 0) continue;
+    for (let resident = 0; resident < poses.bodies; resident++) {
+      // A dog that is no resident is somebody to watch only while its body is not where its row walks.
+      if (poses.shown[resident] === 0 || resident >= poses.count) {
+        if (this.world.strayedAt(false, resident, _at)) table.add(SUBJECT.civilian, resident, Math.max(this.heat[resident]!, DOWN_INTEREST), THEME + SUBJECT.knock);
+        continue;
+      }
       const flags = state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]!;
-      let interest = Math.max(this.heat[resident]!, activityInterest(poses.activity[resident]!), moodInterest(moodOf(state, resident, tick)));
-      if ((flags & FLAG.wanted) !== 0) interest = Math.max(interest, WANTED_INTEREST);
+      const activity = poses.activity[resident]!;
+      const plot = this.plotOf(state, resident, tick);
+      let interest = Math.max(this.heat[resident]!, activityInterest(activity), plot, moodInterest(moodOf(state, resident, tick)));
+      if ((flags & FLAG.wanted) !== 0) interest = Math.max(interest, poses.speed[resident]! >= COP_RUN_SPEED ? CHASED_INTEREST : WANTED_INTEREST);
       else if ((flags & FLAG.criminal) !== 0) interest = Math.max(interest, CRIMINAL_INTEREST);
-      table.add(SUBJECT.civilian, resident, interest);
+      table.add(SUBJECT.civilian, resident, interest, activity);
     }
   }
 
-  /** The log's events in progress: a civilian they name gets their heat; a wreck, a knock and an ambulance call (where the one run down lies) are spots of their own. */
+  /** How interesting (0-1) what `resident` is about to do or doing there is, or what just befell her: nothing one sees on her yet. */
+  private plotOf(state: CityState, resident: number, tick: number): number {
+    const { ints } = state;
+    const base = resident * RESIDENT_INT_STRIDE;
+    const near = ints[base + RESIDENT_INT.arriveTick]! - tick <= PLOT_LEAD_SECONDS * DECISION_HZ;
+    const plot = near ? purposeInterest(ints[base + RESIDENT_INT.legPurpose]!) : 0;
+    const news = NEWS.has(ints[base + RESIDENT_INT.moodEvent]!) && tick - ints[base + RESIDENT_INT.moodTick]! <= NEWS_SECONDS * DECISION_HZ;
+    return news ? Math.max(plot, NEWS_INTEREST) : plot;
+  }
+
+  /** The log's events in progress: a civilian they name gets their heat; a wreck, and the place of a knock or an ambulance call whose body this machine does not have, are spots of their own. */
   private heatFromLog(table: AutoCandidates, crowd: CivilianCrowd): void {
     const log = crowd.eventLog();
     const now = crowd.crowdSeconds;
@@ -141,8 +189,8 @@ export class OpenWorldScan {
       const subject = log[at + 1]!;
       const interest = eventInterest(kind, now - log[at + 2]!);
       if (interest === 0) continue;
-      if (kind === EVENT_KIND.wreck) table.add(SUBJECT.wreck, subject, interest);
-      else if (kind === EVENT_KIND.knock || kind === EVENT_KIND.ambulance) table.add(SUBJECT.knock, subject, interest);
+      if (kind === EVENT_KIND.wreck) table.add(SUBJECT.wreck, subject, interest, THEME + SUBJECT.wreck);
+      else if ((kind === EVENT_KIND.knock || kind === EVENT_KIND.ambulance) && !this.world.strayedAt(false, subject, _at)) table.add(SUBJECT.knock, subject, interest, THEME + SUBJECT.knock);
       else if (kind !== EVENT_KIND.copDown) this.warm(subject, interest);
       if ((kind === EVENT_KIND.push || kind === EVENT_KIND.fight) && log[at + EVENT_TRIPLE] === EVENT_KIND.alongside) this.warm(log[at + EVENT_TRIPLE + 1]!, interest);
     }
@@ -155,7 +203,7 @@ export class OpenWorldScan {
   private fillCops(table: AutoCandidates, cops: CrowdPoses): void {
     for (let cop = 0; cop < cops.count; cop++) {
       if (cops.shown[cop] === 0) continue;
-      table.add(SUBJECT.cop, cop, copInterest(cops.activity[cop]!, cops.speed[cop]!));
+      table.add(SUBJECT.cop, cop, copInterest(cops.activity[cop]!, cops.speed[cop]!), THEME + SUBJECT.cop);
     }
   }
 
@@ -164,8 +212,8 @@ export class OpenWorldScan {
     for (let index = 0; index < cars.length; index++) {
       if (!this.watchableCar(index)) continue;
       const car = cars[index]!;
-      if (this.world.isGetaway(index)) table.add(SUBJECT.driver, index, GETAWAY_INTEREST);
-      else table.add(SUBJECT.driver, index, index === this.world.ambulanceCar() ? ambulanceInterest(this.world.ambulanceState()) : driverInterest(hypot2(car.velocity.x, car.velocity.z), car.sirens));
+      if (this.world.isGetaway(index)) table.add(SUBJECT.driver, index, GETAWAY_INTEREST, THEME + SUBJECT.driver);
+      else table.add(SUBJECT.driver, index, index === this.world.ambulanceCar() ? ambulanceInterest(this.world.ambulanceState()) : driverInterest(hypot2(car.velocity.x, car.velocity.z), car.sirens), THEME + SUBJECT.driver);
     }
   }
 
@@ -179,14 +227,36 @@ export class OpenWorldScan {
   }
 
   private personPose(poses: CrowdPoses, index: number, out: AutoPose): boolean {
-    if (index >= poses.count || poses.shown[index] === 0) return false;
+    if (index >= poses.bodies || poses.shown[index] === 0) return false;
     out.x = poses.x[index]!;
     out.y = poses.feetY[index]!;
     out.z = poses.z[index]!;
     out.yaw = poses.yaw[index]!;
+    const speed = poses.speed[index]!;
+    out.vx = detSin(out.yaw) * speed;
+    out.vz = detCos(out.yaw) * speed;
+    out.car = null;
+    out.doing = speed >= COP_RUN_SPEED ? FILM.run : speed >= STANDING_SPEED ? FILM.walk : poses.partner[index]! >= 0 ? FILM.pair : FILM.still;
     out.back = PERSON_SHOT.back;
     out.height = PERSON_SHOT.height;
-    out.aimUp = PERSON_SHOT.aimUp;
+    out.aimUp = chestOver(poses, index);
+    return true;
+  }
+
+  /** Somebody whose body is not where `poses` has them: over the body, from the side they last faced. */
+  private lyingPose(poses: CrowdPoses, cop: boolean, id: number, out: AutoPose): boolean {
+    if (id >= poses.bodies || !this.world.strayedAt(cop, id, _at)) return false;
+    out.x = _at.x;
+    out.y = _at.y;
+    out.z = _at.z;
+    out.yaw = poses.yaw[id]!;
+    out.vx = 0;
+    out.vz = 0;
+    out.car = null;
+    out.doing = FILM.down;
+    out.back = LYING_SHOT.back;
+    out.height = LYING_SHOT.height;
+    out.aimUp = LYING_SHOT.aimUp;
     return true;
   }
 
@@ -194,10 +264,22 @@ export class OpenWorldScan {
     return crowd.state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] === 1;
   }
 
-  /** Somebody who is not drawn: the car she drives, else the front of the place she is in or bound for. */
-  private hiddenPose(crowd: CivilianCrowd, resident: number, out: AutoPose): boolean {
+  /** The car resident `resident` drives, -1 for none. */
+  carOf(resident: number): number {
     const cars = this.world.cars();
-    for (let index = 0; index < cars.length; index++) if (this.world.residentAt(index) === resident) return this.carPose(index, out);
+    for (let index = 0; index < cars.length; index++) if (this.world.residentAt(index) === resident) return index;
+    return -1;
+  }
+
+  /** Who drives car `car`, -1 for nobody the city knows. */
+  driverOf(car: number): number {
+    return this.world.residentAt(car);
+  }
+
+  /** Somebody who is not drawn: the ambulance that took her, the car she drives, else the front of the place she is in or bound for. */
+  private hiddenPose(crowd: CivilianCrowd, resident: number, out: AutoPose): boolean {
+    const car = this.world.ambulanceVictim() === resident ? this.world.ambulanceCar() : this.carOf(resident);
+    if (car >= 0) return this.carPose(car, out);
     return this.wreckPose(crowd, crowd.state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.place]!, out);
   }
 
@@ -209,6 +291,10 @@ export class OpenWorldScan {
     out.y = car.group.position.y;
     out.z = car.group.position.z;
     out.yaw = detAtan2(car.fwdFlat.x, car.fwdFlat.z);
+    out.vx = car.velocity.x;
+    out.vz = car.velocity.z;
+    out.car = car;
+    out.doing = car.sirens || this.world.isGetaway(index) ? FILM.chase : FILM.drive;
     out.back = shot.dist;
     out.height = shot.height;
     out.aimUp = shot.aimUp;
@@ -239,6 +325,10 @@ export class OpenWorldScan {
   }
 
   private spotShot(out: AutoPose): void {
+    out.vx = 0;
+    out.vz = 0;
+    out.car = null;
+    out.doing = FILM.spot;
     out.back = SPOT_SHOT.back;
     out.height = SPOT_SHOT.height;
     out.aimUp = SPOT_SHOT.aimUp;
@@ -267,7 +357,7 @@ export class OpenWorldScan {
   /** A civilian's line, then what he is doing when the line does not say it, then his life log. */
   private civilianText(crowd: CivilianCrowd, resident: number, tick: number): LookText {
     const { capacity, dogs } = crowd.state;
-    if (resident >= capacity) return { title: `${dogName(dogs.get(resident - capacity, DOG.name))} - knocked down`, lines: [] };
+    if (resident >= capacity) return { title: `${dogName(dogs.get(resident - capacity, DOG.name))}${crowd.poses.shown[resident] === 1 ? "" : " - knocked down"}`, lines: [] };
     const doing = crowd.poses.shown[resident] === 1 ? activityLine(crowd.poses.activity[resident]!) : null;
     const history = historyLines(crowd.state, resident);
     return { title: civilianLine(crowd.state, resident, tick), lines: doing === null ? history : [doing, ...history] };

@@ -1,0 +1,117 @@
+import * as THREE from "three";import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { MAT } from "../src/game/kernel/material-ids.ts";
+import { applyMarkMap, applySnowTracks, SkidMarks } from "../src/game/present/engine-marks.ts";
+import { MATERIAL_SNOW, tagMaterial } from "../src/game/vehicle/material-class.ts";
+import { SNOW_RELIEF } from "../src/game/vehicle/snow-relief.ts";
+import { bothHalves } from "./node-gl.mjs";
+
+const SIDE = 160;
+/** What is looked at (m). */
+const VIEW = 2.4;
+/** Pixels this near (of 255) are the same. */
+const NEAR = 6;
+/** The share of a picture the two halves may differ in: a slanted read of the map is rounded otherwise in the 2 % a print and a strip take, and at one corner in some hundreds the lattice's hash falls on the edge of its wrap (1 %). */
+const ROUNDED = 0.035;
+/** @type {Record<string, { renderer: any; gl: any; frame: () => void }>} */
+let halves;
+
+beforeAll(async () => void (halves = await bothHalves(SIDE)));
+afterEach(() => {
+  MATERIAL_SNOW.value = 0;
+  SNOW_RELIEF.value = 0;
+});
+
+/**
+ * A ground of `id` round (x, z) under `snow` of snow, seen from straight above or (`eye`) from beside, a shoe's print and a tyre's strip pressed in it when `pressed`: its pixels.
+ * Red light comes from +x, green from +z, blue from above: a pixel's colour is the snow's normal there, and its brightness what the height does to the light.
+ */
+function drawn({ renderer, gl, frame }, { id = MAT.CONCRETE, x = 5, z = 5, snow = 1, relief = 1, pressed = true, eye = [0, 6, 0] }) {
+  MATERIAL_SNOW.value = snow;
+  SNOW_RELIEF.value = relief;
+  const material = tagMaterial(new THREE.MeshStandardMaterial({ color: 0x223322 }), id);
+  if (id === MAT.ASPHALT) applyMarkMap(material);
+  else applySnowTracks(material);
+  const light = (colour, from) => {
+    const lamp = new THREE.DirectionalLight(colour, 3);
+    lamp.position.set(...from);
+    return lamp;
+  };
+  const scene = new THREE.Scene().add(new THREE.Mesh(new THREE.PlaneGeometry(12, 12).rotateX(-Math.PI / 2).translate(x, 0, z), material), light(0xff0000, [1, 0.6, 0]), light(0x00ff00, [0, 0.6, 1]), light(0x0000ff, [0, 1, 0]));
+  const camera = new THREE.PerspectiveCamera((2 * Math.atan(VIEW / 2 / Math.hypot(...eye)) * 180) / Math.PI, 1, 0.1, 50);
+  camera.up.set(0, 0, -1);
+  camera.position.set(x + eye[0], eye[1], z + eye[2]);
+  camera.lookAt(x, 0, z);
+  camera.updateMatrixWorld();
+  const marks = new SkidMarks(1);
+  marks.setResolution(256);
+  marks.setBounds(-200, -200, 200, 200);
+  marks.flush(renderer, 0.001, x, z);
+  if (pressed) {
+    marks["fine"].tread(x - 0.5, z - 0.2, 0.6, 0.8, 1);
+    marks["fine"].roll(0, x + 0.2, z - 1, x + 0.6, z + 1, true);
+    marks["queue"](1, x - 0.5, z - 0.2, x - 0.35, z, 0.2, 3, 1);
+  }
+  for (let f = 0; f < 5; f++) {
+    frame();
+    marks.flush(renderer, 0.001, x, z);
+    renderer.render(scene, camera);
+  }
+  const pixels = new Uint8Array(4 * SIDE * SIDE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.readPixels(0, 0, SIDE, SIDE, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+  marks.dispose();
+  return pixels;
+}
+
+/** The share of pixels further apart than `NEAR` in any colour. */
+function apart(one, other) {
+  let count = 0;
+  for (let at = 0; at < one.length; at += 4) if (Math.max(Math.abs(one[at] - other[at]), Math.abs(one[at + 1] - other[at + 1]), Math.abs(one[at + 2] - other[at + 2])) > NEAR) count++;
+  return count / (one.length / 4);
+}
+
+const FROM_BESIDE = [1.2, 1.4, 2];
+const VIEWS = {
+  "a sidewalk": {},
+  "a sidewalk on Ultra, from beside": { relief: 2, eye: FROM_BESIDE },
+  "a road's lane": { id: MAT.ASPHALT, x: 0, z: 2.6 },
+  "a road's lane on Ultra, from beside": { id: MAT.ASPHALT, x: 0, z: 2.6, relief: 2, eye: FROM_BESIDE },
+  "thin snow": { snow: 0.45 },
+  "a sidewalk with no relief (Low)": { relief: 0 },
+};
+
+describe("given snow, a shoe's print and a tyre's strip in it", () => {
+  // mutation: sed -i 's/const downwind = vec2(world.x.mul(windX).add(world.z.mul(windZ))/const downwind = vec2(world.x.mul(windX).sub(world.z.mul(windZ))/' src/game/vehicle/snow-relief-nodes.ts
+  it("when the GLSL and the node graphs draw it, then every spot has one height and one normal in both", () => {
+    for (const [name, view] of Object.entries(VIEWS)) {
+      const [glsl, nodes] = Object.values(halves).map((half) => drawn(half, view));
+      expect(apart(glsl, nodes), `${name}: the share that differs`).toBeLessThan(ROUNDED);
+    }
+  });
+
+  // mutation: sed -i 's/^  packed = here.x;/  packed = 0.0; high = lies.x; slope = lies.yz;/' src/game/vehicle/snow-relief.ts
+  it("when what is pressed is taken away, then a sixth of the picture is other snow in both halves", () => {
+    for (const [half, renderer] of Object.entries(halves)) {
+      const share = apart(drawn(renderer, {}), drawn(renderer, { pressed: false }));
+      expect(share, `${half}: the share the print and the strip take`).toBeGreaterThan(0.14);
+      expect(share, `${half}: the share the print and the strip take`).toBeLessThan(0.2);
+    }
+  });
+
+  // mutation: sed -i 's/lean: 8,/lean: 1,/' src/game/vehicle/snow-relief.ts
+  it("when bare of prints it is drawn with relief and without, then with it the drifts lean the light and without it a sidewalk is one colour", () => {
+    const spread = (pixels) => {
+      let least = 255;
+      let most = 0;
+      for (let p = 0; p < pixels.length; p += 4) {
+        least = Math.min(least, pixels[p]);
+        most = Math.max(most, pixels[p]);
+      }
+      return most - least;
+    };
+    for (const [half, renderer] of Object.entries(halves)) {
+      expect(spread(drawn(renderer, { pressed: false })), `${half}: red from side to side, with relief`).toBeGreaterThan(80);
+      expect(spread(drawn(renderer, { pressed: false, relief: 0 })), `${half}: and without`).toBeLessThan(20);
+    }
+  });
+});

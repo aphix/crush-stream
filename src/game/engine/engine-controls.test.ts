@@ -8,7 +8,7 @@ import { FRAME, holdPad, OnFootRig } from "./engine-onfoot.test-util.ts";
 
 const LETTERS = Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ", (letter) => `Key${letter}`);
 /** The keys the last scheme had for the cable, the look back and the camera. */
-const OLD_KEYS = ["BracketRight", "Delete", "Backquote", "KeyT"];
+const OLD_KEYS = ["BracketRight", "Delete", "Backquote"];
 const CODES = [...new Set([...LETTERS, ...Array.from("0123456789", (digit) => `Digit${digit}`), ...Object.values(DRIVE_KEYS).flat(), ...Object.values(SEAT_KEYS), ...Object.values(TETHER_KEYS), ...SCENE_KEY_BINDINGS.map(({ code }) => code), ...OLD_KEYS, "Tab", "Period", "Backslash"])];
 const MOVES = new Set<string>(Object.values(DRIVE_KEYS).flat());
 
@@ -47,7 +47,8 @@ function recordJobs(): void {
   const plain = ["togglePlay", "toggleLoop", "toggleRig", "toggleParticles", "toggleBarrier", "toggleBalls", "toggleRamps", "toggleOrbit", "toggleSlomo", "toggleAudio", "toggleDeformMode", "toggleCapture", "cycleFxTier", "toggleStats", "setNight", "setWet", "setScene", "toggleMouseLook", "skipDay"];
   for (const method of plain) record(engine, method, () => method);
   record(engine, "cycleCamera", () => "view");
-  record(engine, "cycleAutoSubject", ([dir]) => (dir === 1 ? "next car" : "previous car"), () => true);
+  record(engine, "cycleAutoSubject", ([dir]) => (!engine["openWorld"].autoOn ? null : dir === 1 ? "next one" : "previous one"), () => true);
+  record(engine, "toggleWatch", () => "watch", () => true);
   for (const method of ["recoverDriven", "reset"]) record(engine, method, () => "reset");
   record(engine, "stepReset", ([, padDown]) => (padDown === true || engine["keys"].has(SEAT_KEYS.reset) ? "reset" : null));
   record(engine, "raceCommand", ([command]) => JSON.stringify(command));
@@ -109,7 +110,12 @@ function into(name: string): void {
   now = SITUATIONS[name]!;
   if (now.afoot !== (rig.phase() === "onFoot")) {
     for (const back of undo.splice(0)) back();
-    if (now.afoot) rig.getOut();
+    if (now.afoot) {
+      rig.getOut();
+      // Out of reach of its door, which would have the interact control.
+      const { x, z } = rig.beside(rig.cars()[rig.away()]!, 5, 0);
+      rig.standAt(x, z, 0);
+    }
     else rig.freshAtWheel();
     rig.run(0.2);
     recordJobs();
@@ -145,7 +151,7 @@ describe("given every key the game reads, in the open world", () => {
     into("at the wheel with a cable out");
     expect([key("KeyQ"), key("KeyX"), key("KeyV"), key("KeyC")]).toEqual([["reel"], ["cut"], ["view"], ["look back"]]);
     into("at the wheel");
-    expect([key("KeyQ"), key("KeyE")], "with no cable out").toEqual([["previous car"], ["next car"]]);
+    expect([key("KeyQ"), key("KeyE"), key("KeyT")], "with no cable out").toEqual([[], ["door"], ["watch"]]);
   });
 
   it("when a key of the old scheme is pressed, then nothing happens: there is no second set", () => {

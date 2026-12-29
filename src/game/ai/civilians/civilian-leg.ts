@@ -195,6 +195,7 @@ export function legPoseAtClock(state: CityState, resident: number, out: LegPose)
     walked = out.walked;
   }
   walked = Math.min(total, walked);
+  out.walked = walked;
   let step = 0;
   while (step + 2 < count && pathDistance[first + step + 1]! <= walked) step++;
   const from = pathNodes[first + step]!;

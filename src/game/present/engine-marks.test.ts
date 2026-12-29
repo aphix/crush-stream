@@ -3,6 +3,8 @@ import * as THREE from "three";
 import { DeformableCar } from "../vehicle/car.ts";
 import { paint } from "../vehicle/test-support.ts";
 import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
+import { SNOW_RELIEF } from "../vehicle/snow-relief.ts";
+import { SNOW_MAP_UNIFORMS } from "./snow-tracks.ts";
 import { applyMarkMap, SkidMarks, type MarkRenderer } from "./engine-marks.ts";
 import { OFF_MENU, TRACKS } from "../world/tracks/index.ts";
 import { Track } from "../world/track.ts";
@@ -416,6 +418,7 @@ describe("given the mark map at each tier's size on a phone and on a desktop", (
 describe("given snow on the street", () => {
   afterEach(() => {
     MATERIAL_SNOW.value = 0;
+    SNOW_RELIEF.value = 0;
     MATERIAL_SNOW.falls = false;
   });
 
@@ -471,6 +474,28 @@ describe("given snow on the street", () => {
     guest.gait.touchdowns[0]!++;
     marks.walk([guest]);
     expect(marks["quads"], "a foot in a room").toBe(1);
+  });
+
+  // mutation: sed -i 's/^    this.afoot = own?.active === true;/    this.afoot = false;/' src/game/present/engine-marks.ts
+  it("when the player walks 40 m from his car, then the fine window is round his feet; back in it, round the car", () => {
+    MATERIAL_SNOW.value = 1;
+    SNOW_RELIEF.value = 1;
+    const { marks, renderer } = settledMarks();
+    const own = walkerWith(false);
+    own.gait.plant.set([40, 0, 12]);
+    const others = [walkerWith(false), walkerWith(false), walkerWith(false)];
+    /** Where the fine window's middle is. */
+    const middle = () => {
+      marks.flush(renderer, WALL_DT, ...FOCUS);
+      const { x, y, z } = SNOW_MAP_UNIFORMS.uSnowRect.value;
+      return [x + 0.5 / z, y + 0.5 / z] as const;
+    };
+    marks.walk([...others, own]);
+    expect(Math.hypot(middle()[0] - 40, middle()[1] - 12), "from his feet (m)").toBeLessThan(3);
+    own.active = false;
+    marks.walk([...others, own]);
+    expect(Math.hypot(middle()[0] - FOCUS[0], middle()[1] - FOCUS[1]), "from the car (m)").toBeLessThan(3);
+    marks.dispose();
   });
 
   // mutation: sed -i 's/^const SNOW_DRAW_EVERY_FRAMES = 4;/const SNOW_DRAW_EVERY_FRAMES = 1;/' src/game/present/engine-marks.ts

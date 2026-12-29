@@ -1,7 +1,7 @@
 import { hypot2 } from "../kernel/physics-core.js";
 import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
-import { CINE, CLEAR_COST, CineCam, EyePull, SightLines, sightLine, solid, type Sight } from "./spectate-cam.ts";
+import { CINE, CLEAR_COST, CineCam, EyePull, lensFor, setFov, SightLines, sightLine, solid, type Sight } from "./spectate-cam.ts";
 import { DUTCH, DutchCam } from "./dutch-cam.ts";
 
 /**
@@ -57,12 +57,6 @@ export function foldHeading(heading: THREE.Vector2, car: Pick<DeformableCar, "ve
   const len = hypot2(hx, hz);
   if (len > 1e-6) heading.set(hx / len, hz / len);
   else heading.set(dx, dz);
-}
-
-function lens(cam: THREE.PerspectiveCamera, fov: number): void {
-  if (Math.abs(cam.fov - fov) < 0.01) return;
-  cam.fov = fov;
-  cam.updateProjectionMatrix();
 }
 
 export class ShotCam {
@@ -208,14 +202,14 @@ export class ShotCam {
     if (shot.kind === "cine" && this.found) {
       cam.position.copy(this.cine.eye);
       cam.lookAt(pos.x, pos.y + CINE.aimUp, pos.z);
-      lens(cam, THREE.MathUtils.clamp(2 * THREE.MathUtils.radToDeg(Math.atan2(CINE.frame, this.cine.eye.distanceTo(pos))), CINE.fov[0]!, CINE.fov[1]!));
+      setFov(cam, lensFor(CINE.frame, this.cine.eye.distanceTo(pos), CINE.fov));
     } else if (shot.kind === "dutch" && this.found) {
       this.dutch.place(cam, car, this.mount);
-      lens(cam, DUTCH.fov);
+      setFov(cam, DUTCH.fov);
     } else if (shot.kind === "high" && this.found) {
       cam.position.copy(this.highEye);
       cam.lookAt(pos.x, pos.y + CINE.aimUp, pos.z);
-      lens(cam, HIGH.fov);
+      setFov(cam, HIGH.fov);
     } else {
       // Chase (and a cine or high shot with no usable spot): behind the car along its travel, pulled in along its view
       // while a solid is at the eye (a street corner, a wall).
@@ -224,7 +218,7 @@ export class ShotCam {
       cam.position.copy(_e);
       if (this.sight) this.pull.apply(this.sight, cam.position, _d.subVectors(_a, _e).normalize(), dt);
       cam.lookAt(_a);
-      lens(cam, CHASE.fov);
+      setFov(cam, CHASE.fov);
     }
   }
 }

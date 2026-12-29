@@ -702,6 +702,119 @@ const SPOTS = CINE.leadTry.length * PER_LEAD;
 export type Subject = { group: { position: THREE.Vector3 }; velocity: THREE.Vector3; fwdFlat: THREE.Vector3 };
 
 /**
+ * A search for a fixed eye that films something moving: the spots of a list (`spotAt`) are tried in order until one is out of every solid,
+ * has room round it (`clearSpot`) and sees its subject now and at its places over the shot. A search tries at most `CINE.tries` spots that got
+ * as far as a sight line and resumes where the last call's budget ran out, so it never hitches a frame.
+ */
+export abstract class SpotSearch<S> {
+  readonly eye = new THREE.Vector3();
+  /** Searches finished so far: the order the next one tries its spots in follows from it. */
+  picks = 0;
+  /** The next spot the search in progress tries (0: none in progress), and how many it has sent to a sight line. */
+  protected next = 0;
+  private tried = 0;
+  /** Flat travel direction at the pick: the subject has passed once it is beyond the eye's plane across it. */
+  protected tx = 0;
+  protected tz = 1;
+  /** Sight-line samples tested so far (the search budget counts them). */
+  private spent = 0;
+  /** The spot being checked: its sight lines (they go on over several `pick` calls) and the travel direction there. */
+  protected readonly lines = new SightLines();
+  protected readonly spot = new THREE.Vector3();
+  protected sx = 0;
+  protected sz = 1;
+  /** Metres of room a spot has (`clearSpot`). */
+  private readonly room: number;
+
+  constructor(room: number) {
+    this.room = room;
+  }
+
+  /** Reads `subject` for this call of `pick`: how many spots its list has. */
+  protected abstract open(s: Sight, subject: S): number;
+  /** Spot `c` of the list into `spot`, the travel direction there into `sx`, `sz`; false when there is no such place. */
+  protected abstract spotAt(s: Sight, c: number): boolean;
+  /** The subject's places the spot last asked for must see, into `lines.points`: how many. */
+  protected abstract places(s: Sight): number;
+  /** A last word on a spot that sees them all. */
+  protected accepts(_s: Sight): boolean {
+    return true;
+  }
+
+  /** Drop the search in progress. */
+  protected cancel(): void {
+    this.next = 0;
+    this.tried = 0;
+    this.lines.cancel();
+  }
+
+  /**
+   * Try the list's spots, resuming where the last call stopped, until `budget` sight-line samples are spent (a spot's sight lines go on
+   * over the calls, one line at a time): "found" (sets `eye` and the pass plane), "none" when every spot is blocked, "more" when the
+   * budget ran out first. No allocation.
+   */
+  pick(s: Sight, subject: S, budget = Infinity): "found" | "none" | "more" {
+    const stop = this.spent + budget;
+    const spots = this.open(s, subject);
+    // A spot the last call left half-checked is finished first.
+    if (this.lines.active) {
+      const r = this.verify(s, stop);
+      if (r !== "blocked") return r;
+      this.next++;
+    }
+    for (; this.next < spots && this.spent < stop; this.next++) {
+      this.spent += SPOT_COST;
+      if (!this.spotAt(s, this.next)) continue;
+      const { x, y, z } = this.spot;
+      if (solid(s, x, y, z, CINE.pad)) continue;
+      this.spent += CLEAR_COST;
+      if (!clearSpot(s, x, y, z, this.room)) continue;
+      // A search stops after `CINE.tries` spots that got as far as a sight line.
+      if (this.tried >= CINE.tries) {
+        this.next = spots;
+        break;
+      }
+      this.tried++;
+      this.lines.start(s, x, y, z, this.places(s));
+      const r = this.verify(s, stop);
+      if (r !== "blocked") return r;
+    }
+    if (this.next < spots) return "more";
+    this.next = 0;
+    this.tried = 0;
+    this.picks++;
+    return "none";
+  }
+
+  /** Check the started spot's sight lines with what is left of `stop`; all clear: the spot becomes the shot. */
+  private verify(s: Sight, stop: number): "found" | "blocked" | "more" {
+    const r = this.lines.run(stop - this.spent);
+    this.spent += this.lines.spent;
+    if (r !== "clear") return r;
+    if (!this.accepts(s)) return "blocked";
+    this.eye.copy(this.lines.eye);
+    this.tx = this.sx;
+    this.tz = this.sz;
+    this.next = 0;
+    this.tried = 0;
+    this.picks++;
+    return "found";
+  }
+}
+
+/** The lens (deg) that shows `half` m either side of a point `range` m off, within `limits`. */
+export function lensFor(half: number, range: number, limits: readonly number[]): number {
+  return THREE.MathUtils.clamp(2 * THREE.MathUtils.radToDeg(Math.atan2(half, range)), limits[0]!, limits[1]!);
+}
+
+/** `camera` on a lens of `fov` deg. */
+export function setFov(camera: THREE.PerspectiveCamera, fov: number): void {
+  if (Math.abs(fov - camera.fov) <= 0.01) return;
+  camera.fov = fov;
+  camera.updateProjectionMatrix();
+}
+
+/**
  * Trackside cinematic: a fixed eye ahead of the car, between ground level and ~3 car heights, out of every solid
  * with `CLEAR.radius` m of room (`clearSpot`) and clear sight to the car now and at its places over the shot
  * (`aheadPoints`). It tracks the car until `CINE.after` s after it passes, then cuts to the next spot ahead. Picks
@@ -709,37 +822,35 @@ export type Subject = { group: { position: THREE.Vector3 }; velocity: THREE.Vect
  * sight line, and spends about `CINE.perFrame` sight-line samples a frame (the old shot holds meanwhile), so it never
  * hitches a frame.
  */
-export class CineCam {
-  readonly eye = new THREE.Vector3();
+export class CineCam extends SpotSearch<Subject> {
   /** A shot is set up (false until the first clear pick). */
   has = false;
-  /** Searches finished so far: the side and height order of the next one follow from it. */
-  picks = 0;
-  /** The next spot the search in progress tries (0: none in progress), and how many it has sent to a sight line. */
-  private next = 0;
-  private tried = 0;
-  /** Flat travel direction at the pick: the car has passed once it is beyond the eye's plane across it. */
-  private tx = 0;
-  private tz = 1;
   private car: Subject | null = null;
   private readonly last = new THREE.Vector3();
   private age = 0;
   private past = 0;
   private wait = 0;
-  /** Sight-line samples tested so far (the search budget counts them). */
-  private spent = 0;
-  /** The spot being checked: its sight lines (they go on over several `pick` calls) and the travel direction there. */
-  private readonly lines = new SightLines();
-  private sx = 0;
-  private sz = 1;
+  /** The car `open` read: where it is, its velocity, speed and travel; on a course its place along it, the way it goes and its path sample (-1 off one). */
+  private readonly p = new THREE.Vector3();
+  private readonly v = new THREE.Vector3();
+  private speed = 0;
+  private wx = 0;
+  private wz = 1;
+  private s0 = 0;
+  private dir = 1;
+  private k0 = -1;
+  private lead = 0;
+  private share = 1;
+
+  constructor() {
+    super(CLEAR.radius);
+  }
 
   /** Forget the shot; the next `update` picks one. `seed` restarts the pick counter (replays: same seed, same shots). */
   reset(seed = this.picks): void {
     this.has = false;
     this.wait = 0;
-    this.next = 0;
-    this.tried = 0;
-    this.lines.cancel();
+    this.cancel();
     this.picks = seed;
   }
 
@@ -767,123 +878,82 @@ export class CineCam {
     if (!this.has) return false;
     camera.position.copy(this.eye);
     camera.lookAt(p.x, p.y + CINE.aimUp, p.z);
-    const fov = THREE.MathUtils.clamp(2 * THREE.MathUtils.radToDeg(Math.atan2(CINE.frame, this.eye.distanceTo(p))), CINE.fov[0]!, CINE.fov[1]!);
-    if (Math.abs(fov - camera.fov) > 0.01) {
-      camera.fov = fov;
-      camera.updateProjectionMatrix();
-    }
+    setFov(camera, lensFor(CINE.frame, this.eye.distanceTo(p), CINE.fov));
     return true;
   }
 
-  /**
-   * Try the spots ahead of `car` in a fixed order (lead distance, side, lateral offset, height), resuming where the
-   * last call stopped, until `budget` sight-line samples are spent (a spot's sight lines go on over the calls, one line
-   * at a time): "found" (sets `eye` and the pass plane), "none" when every spot is blocked, "more" when the budget ran
-   * out first. No allocation.
-   */
-  pick(s: Sight, car: Subject, budget = Infinity): "found" | "none" | "more" {
-    const stop = this.spent + budget;
-    // A spot the last call left half-checked is finished first.
-    if (this.lines.active) {
-      const r = this.verify(stop);
-      if (r !== "blocked") return r;
-      this.next++;
-    }
-    const seq = this.picks;
-    const p = car.group.position;
-    const v = car.velocity;
-    const speed = hypot2(v.x, v.z);
-    let tx = car.fwdFlat.x;
-    let tz = car.fwdFlat.z;
+  protected open(s: Sight, car: Subject): number {
+    const p = this.p.copy(car.group.position);
+    const v = this.v.copy(car.velocity);
+    const speed = (this.speed = hypot2(v.x, v.z));
+    this.wx = car.fwdFlat.x;
+    this.wz = car.fwdFlat.z;
     if (speed > 1.5) {
-      tx = v.x / speed;
-      tz = v.z / speed;
+      this.wx = v.x / speed;
+      this.wz = v.z / speed;
     }
     const path = s.path;
-    let s0 = 0;
-    let dir = 1;
-    let k0 = -1;
+    this.s0 = 0;
+    this.dir = 1;
+    this.k0 = -1;
     if (path) {
       projectPath(path, p.x, p.z, -1, _proj);
-      s0 = _proj.s;
+      this.s0 = _proj.s;
       // Along the course the way the car travels (forward unless it is rolling backward).
-      k0 = _proj.k;
-      if (speed > 1.5 && tx * path.tx[k0]! + tz * path.tz[k0]! < 0) dir = -1;
+      this.k0 = _proj.k;
+      if (speed > 1.5 && this.wx * path.tx[this.k0]! + this.wz * path.tz[this.k0]! < 0) this.dir = -1;
     }
     const [lo, hi] = path ? CINE.lead : CINE.leadOff;
-    const lead = THREE.MathUtils.clamp(speed * CINE.leadTime, lo!, hi!);
-    const hs = CINE.heights;
-    const ay0 = p.y + CINE.aimUp;
-    for (; this.next < SPOTS && this.spent < stop; this.next++) {
-      const c = this.next;
-      this.spent += SPOT_COST;
-      const f = CINE.leadTry[Math.floor(c / PER_LEAD)]!;
-      const side = (Math.floor(c / (2 * hs.length)) + seq) % 2 === 0 ? 1 : -1;
-      const outer = Math.floor(c / hs.length) % 2 === 0;
-      const hh = hs[(c + (seq >> 1)) % hs.length]!;
-      // The spot's ground frame: the course point and its tangent, or straight down the travel.
-      let ax = p.x + tx * lead * f;
-      let az = p.z + tz * lead * f;
-      let ay = p.y;
-      let fx = tx;
-      let fz = tz;
-      // Left of travel = (fz, −fx). On a course: behind the wall (looking over it) or on the runoff inside it.
-      let lat = outer ? CINE.sideOff[1]! : CINE.sideOff[0]!;
-      if (path) {
-        const at = s0 + dir * lead * f;
-        pointOn(path, at, _pt);
-        const k = sampleAt(path, at);
-        ax = _pt.x;
-        az = _pt.z;
-        ay = _pt.y;
-        fx = _pt.tx * dir;
-        fz = _pt.tz * dir;
-        const left = side * dir > 0;
-        const limit = path.half[k]! + (left ? path.runL[k]! : path.runR[k]!);
-        lat = outer ? limit + 1.1 : limit - 0.9;
-        if (!outer && lat < path.half[k]! + 0.6) continue;
-        // Behind a wall the eye looks over it.
-        if (outer && (left ? path.wallL[k] : path.wallR[k]) && hh < s.wallTop + 0.5) continue;
-      }
-      const x = ax + fz * lat * side;
-      const z = az - fx * lat * side;
-      const gy = s.ground.heightAt(x, z, ay + 1);
-      if (gy === NO_FLOOR) continue;
-      const y = gy + hh;
-      if (solid(s, x, y, z, CINE.pad)) continue;
-      this.spent += CLEAR_COST;
-      if (!clearSpot(s, x, y, z)) continue;
-      // A search stops after `CINE.tries` spots that got as far as a sight line.
-      if (this.tried >= CINE.tries) {
-        this.next = SPOTS;
-        break;
-      }
-      this.tried++;
-      // The car's places until it has passed the eye a moment (the shot cuts then): every spot sees it at each one.
-      this.lines.start(s, x, y, z, aheadPoints(s, p.x, ay0, p.z, v.x, v.z, Math.min(CINE.maxShot, (lead * f) / Math.max(speed, 1) + CINE.after), this.lines.points, k0));
-      this.sx = fx;
-      this.sz = fz;
-      const r = this.verify(stop);
-      if (r !== "blocked") return r;
-    }
-    if (this.next < SPOTS) return "more";
-    this.next = 0;
-    this.tried = 0;
-    this.picks++;
-    return "none";
+    this.lead = THREE.MathUtils.clamp(speed * CINE.leadTime, lo!, hi!);
+    return SPOTS;
   }
 
-  /** Check the started spot's sight lines with what is left of `stop`; all clear: the spot becomes the shot. */
-  private verify(stop: number): "found" | "blocked" | "more" {
-    const r = this.lines.run(stop - this.spent);
-    this.spent += this.lines.spent;
-    if (r !== "clear") return r === "more" ? "more" : "blocked";
-    this.eye.copy(this.lines.eye);
-    this.tx = this.sx;
-    this.tz = this.sz;
-    this.next = 0;
-    this.tried = 0;
-    this.picks++;
-    return "found";
+  /** The spots ahead of the car in a fixed order: lead distance, side, lateral offset, height. */
+  protected spotAt(s: Sight, c: number): boolean {
+    const { p, lead, dir, picks: seq } = this;
+    const path = s.path;
+    const hs = CINE.heights;
+    const f = (this.share = CINE.leadTry[Math.floor(c / PER_LEAD)]!);
+    const side = (Math.floor(c / (2 * hs.length)) + seq) % 2 === 0 ? 1 : -1;
+    const outer = Math.floor(c / hs.length) % 2 === 0;
+    const hh = hs[(c + (seq >> 1)) % hs.length]!;
+    // The spot's ground frame: the course point and its tangent, or straight down the travel.
+    let ax = p.x + this.wx * lead * f;
+    let az = p.z + this.wz * lead * f;
+    let ay = p.y;
+    let fx = this.wx;
+    let fz = this.wz;
+    // Left of travel = (fz, −fx). On a course: behind the wall (looking over it) or on the runoff inside it.
+    let lat = outer ? CINE.sideOff[1]! : CINE.sideOff[0]!;
+    if (path) {
+      const at = this.s0 + dir * lead * f;
+      pointOn(path, at, _pt);
+      const k = sampleAt(path, at);
+      ax = _pt.x;
+      az = _pt.z;
+      ay = _pt.y;
+      fx = _pt.tx * dir;
+      fz = _pt.tz * dir;
+      const left = side * dir > 0;
+      const limit = path.half[k]! + (left ? path.runL[k]! : path.runR[k]!);
+      lat = outer ? limit + 1.1 : limit - 0.9;
+      if (!outer && lat < path.half[k]! + 0.6) return false;
+      // Behind a wall the eye looks over it.
+      if (outer && (left ? path.wallL[k] : path.wallR[k]) && hh < s.wallTop + 0.5) return false;
+    }
+    const x = ax + fz * lat * side;
+    const z = az - fx * lat * side;
+    const gy = s.ground.heightAt(x, z, ay + 1);
+    if (gy === NO_FLOOR) return false;
+    this.spot.set(x, gy + hh, z);
+    this.sx = fx;
+    this.sz = fz;
+    return true;
+  }
+
+  /** The car's places until it has passed the eye a moment (the shot cuts then). */
+  protected places(s: Sight): number {
+    const { p, v } = this;
+    return aheadPoints(s, p.x, p.y + CINE.aimUp, p.z, v.x, v.z, Math.min(CINE.maxShot, (this.lead * this.share) / Math.max(this.speed, 1) + CINE.after), this.lines.points, this.k0);
   }
 }

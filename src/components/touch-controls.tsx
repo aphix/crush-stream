@@ -1,5 +1,5 @@
-import { useEffect, useEffectEvent, useReducer, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronLeft, ChevronRight, LockOpen, LogOut, Maximize, Minimize, Mouse, Pause, SwitchCamera, Video, Wrench } from "lucide-react";
+import { type ReactNode, useEffect, useEffectEvent, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { ChevronLeft, ChevronRight, Eye, LockOpen, LogOut, Maximize, Minimize, Mouse, Pause, SwitchCamera, Video, Wrench } from "lucide-react";
 import type { HudProps } from "@/components/hud";
 import { showsDriveReadouts } from "@/components/drive-readouts";
 import { RESET_GLOW } from "@/components/reset-prompt";
@@ -131,9 +131,19 @@ const FULLSCREEN_PILL = "phone-landscape:w-auto phone-landscape:px-4";
 const STRIP_ROOM_ROUND = "mr-14";
 const STRIP_ROOM_PILL = "mr-14 phone-landscape:mr-[9.25rem]";
 
+/** A button of the strip with no pad button behind it. */
+function StripTap({ name, label, caption, onTap, children }: { name: string; label: string; caption?: string; onTap: () => void; children: ReactNode }) {
+  return (
+    <Button variant="ghost" aria-label={label} title={label} data-touch-control={name} data-keep-idle className={cn(ZONE, "pointer-events-auto touch-none select-none flex-col gap-0.5 [&_svg]:size-6", STRIP_BUTTON)} onClick={onTap}>
+      {children}
+      {caption === undefined ? null : <span className="font-display text-[10px] font-semibold uppercase leading-none tracking-wider">{caption}</span>}
+    </Button>
+  );
+}
+
 /**
  * The top-right strip: View, Rear and the way out (Pause in a race, Exit at the wheel, Free in a watched scene), Prev / Next while
- * nobody drives, and the reset control only while the car needs it; out of the car only View and a race's Pause. Each is held through the pad (`engine.touch`), so the pad bindings
+ * nobody drives, and the reset control only while the car needs it; out of the car only View and a race's Pause; in the open world the eye sends the camera off to watch others and back, Prev and Next beside it meanwhile. Each is held through the pad (`engine.touch`), so the pad bindings
  * run them: the race's pause and respawn, look back. Capped at 62 % of the screen, so a portrait phone wraps it to a second row.
  */
 function TopStrip({ state, engine }: Pick<HudProps, "state" | "engine">) {
@@ -162,6 +172,21 @@ function TopStrip({ state, engine }: Pick<HudProps, "state" | "engine">) {
             <ChevronRight />
           </PadButton>
         </>
+      ) : null}
+      {state.watching ? (
+        <>
+          <StripTap name="watch-prev" label="Previous one" onTap={() => engine.current?.watchNext(-1)}>
+            <ChevronLeft />
+          </StripTap>
+          <StripTap name="watch-next" label="Next one" onTap={() => engine.current?.watchNext(1)}>
+            <ChevronRight />
+          </StripTap>
+        </>
+      ) : null}
+      {state.gameMinute !== null && (driving || state.foot?.out === true) ? (
+        <StripTap name="watch" label={state.watching ? "Back to you" : "Watch others in town"} caption={state.watching ? "Back" : "Watch"} onTap={() => engine.current?.toggleWatch()}>
+          <Eye />
+        </StripTap>
       ) : null}
       {/* View cycles the spectator cam (the whole field's: orbit and free fly); a spectated race car has it on the Spectating bar. */}
       {!race?.spectating ? (

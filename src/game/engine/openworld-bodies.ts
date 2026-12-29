@@ -1,6 +1,6 @@
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
-import { SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { DECISION_HZ, EVENT_LEAD_TICKS, FALL_HOLD_TICKS, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { DOWNED_LIFE_SECONDS, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { punchGap } from "../ai/civilians/civilian-contact.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
@@ -46,6 +46,14 @@ const WAY_REACH = 0.5;
 /** A body down (a bump, a car's nudge the crowd did not judge a knockdown) is asked to get up after this long (s), and let go if it is not up by `RELEASE_DOWN`. */
 const GET_UP_AFTER = 1.5;
 const RELEASE_DOWN = 8;
+/** A fall the host told of (`fell`) is in her row this long (s) after it: until then her body stays where it fell, and walks on from there with her row no faster than this (m/s) until it has caught up. */
+const FALL_SECONDS = (EVENT_LEAD_TICKS + FALL_HOLD_TICKS) / DECISION_HZ;
+const LIMP_MPS = 1.5;
+/** It is told of once she has been down this long (s): where she came to lie, not where she was hit. */
+const FALL_LANDED = 1;
+/** A body on its feet farther than this (m) from where its fall was told of (it was dragged on) and from where its row has it tells of it anew; so far from its row alone, which would not hear of it, it runs. */
+const FELL_ELSEWHERE = 2;
+const LIMP_REACH = 6;
 /** A body stood for the hook's first fire is kept this long (s) for the second to tie it; then a cable must hold it, or the usual rules let it go. */
 const HOOK_HOLD_SECONDS = 6;
 /** Her feet are on the street when within this far (m) of the ground's height: on a stoop or an interior's floor she is drawn as a posed dummy. */
@@ -183,6 +191,13 @@ export class OpenWorldBodies {
   private readonly downFor: Float64Array;
   /** 1 for a body that fell or stumbled and has not yet rejoined her spot. */
   private readonly recovering: Uint8Array;
+  /** Set on the host: a body fell with no knock of the crowd's. Whether her row will have her at (x, z) (`EVENT_KIND.fell`); null, or false: it goes on as planned and her body runs after it. */
+  fell: ((civilian: number, x: number, z: number) => boolean) | null = null;
+  /** Per body, 1 from a fall its row is told of until it is in step with it again; where that was; and the crowd second its row has it. */
+  private readonly limps: Uint8Array;
+  private readonly fellX: Float64Array;
+  private readonly fellZ: Float64Array;
+  private readonly fellUntil: Float64Array;
   /** Per body, the points (x, z) her spot went by since it fell behind, `WAY_MOST` a body, the next one first, and how many are left. */
   private readonly way: Float64Array;
   private readonly wayCount: Uint8Array;
@@ -212,6 +227,10 @@ export class OpenWorldBodies {
     this.stoodFor = new Float64Array(size);
     this.downFor = new Float64Array(size);
     this.recovering = new Uint8Array(size);
+    this.limps = new Uint8Array(size);
+    this.fellX = new Float64Array(size);
+    this.fellZ = new Float64Array(size);
+    this.fellUntil = new Float64Array(size);
     this.way = new Float64Array(size * WAY_MOST * 2);
     this.wayCount = new Uint8Array(size);
     this.followed = new Uint8Array(size);
@@ -412,16 +431,21 @@ export class OpenWorldBodies {
     const kept = roped || this.seconds < this.hookedUntil[body]!;
     if (!this.host.torso(slot, _torso)) return this.release(body);
     this.host.hold(slot, poses.held[civilian]!, poses.use[civilian]!);
-    if (!this.eligible(poses, civilian, eyeX, eyeZ, kept ? Infinity : KEEP_RADIUS, kept)) {
+    const standing = this.host.standing(slot);
+    if (this.limps[body] === 1 && standing && this.seconds >= this.fellUntil[body]! && hypot2(_torso.x - this.fellX[body]!, _torso.z - this.fellZ[body]!) > FELL_ELSEWHERE && hypot2(_torso.x - poses.x[civilian]!, _torso.z - poses.z[civilian]!) > LIMP_REACH) this.tellFall(body, civilian);
+    // Lying, or waiting for her row to have her here: wherever that has gone meanwhile.
+    const falls = this.limps[body] === 1 && (!standing || this.seconds < this.fellUntil[body]!);
+    if (!falls && !this.eligible(poses, civilian, eyeX, eyeZ, kept ? Infinity : KEEP_RADIUS, kept)) {
       if (!roped) return this.release(body);
       this.host.steer(slot, poses.yaw[civilian]!, 0);
       return;
     }
     const spotX = poses.x[civilian]!;
     const spotZ = poses.z[civilian]!;
-    if (!this.host.standing(slot)) {
+    if (!standing) {
       this.recovering[body] = 1;
-      this.noteWay(body, spotX, spotZ);
+      if (this.limps[body] === 0 && this.downFor[body]! >= FALL_LANDED) this.tellFall(body, civilian);
+      if (this.limps[body] === 0) this.noteWay(body, spotX, spotZ);
       this.downFor[body] = this.downFor[body]! + dt;
       // Its time on the ground begins once the cable has let it go: one carried for long would vanish as it was set down.
       if (kept) this.downFor[body] = Math.min(this.downFor[body]!, GET_UP_AFTER + dt);
@@ -430,17 +454,23 @@ export class OpenWorldBodies {
       return;
     }
     this.downFor[body] = 0;
+    if (falls) {
+      this.recovering[body] = 1;
+      this.host.steer(slot, poses.yaw[civilian]!, 0);
+      return;
+    }
     const lag = hypot2(spotX - _torso.x, spotZ - _torso.z);
     const trailing = this.wayLeft(body, _torso.x, _torso.z);
     if (!this.host.steady(slot)) this.recovering[body] = 1;
     else if (lag <= LEASH && !trailing) this.recovering[body] = 0;
     if (this.recovering[body] === 1) this.noteWay(body, spotX, spotZ);
     else this.wayCount[body] = 0;
-    if (lag > (this.recovering[body] === 1 ? REJOIN_LEASH : LEASH) && !kept) return this.release(body);
+    if (lag > (this.recovering[body] === 1 || this.limps[body] === 1 ? REJOIN_LEASH : LEASH) && !kept) return this.release(body);
     // Not before it is at its spot: it would jump there.
     if (!kept && lag < STAND_REACH && isAnimal(poses, civilian) && !this.isTouched(body, poses, civilian)) return this.release(body);
     const yaw = poses.yaw[civilian]!;
     const pace = poses.speed[civilian]!;
+    if (lag < STAND_REACH) this.limps[body] = 0;
     if (pace < STILL && lag < STAND_REACH) {
       this.host.steer(slot, yaw, 0);
       if (!kept && this.host.steady(slot) && STANDS_ABOUT.has(poses.activity[civilian]!)) this.stoodFor[body] = stoodFor + dt;
@@ -456,7 +486,17 @@ export class OpenWorldBodies {
     }
     const vx = detSin(yaw) * pace + CATCH_UP * (spotX - _path.x);
     const vz = detCos(yaw) * pace + CATCH_UP * (spotZ - _path.z);
-    this.host.steer(slot, detAtan2(vx, vz), Math.min(Math.max(FASTEST, pace), hypot2(vx, vz)));
+    this.host.steer(slot, detAtan2(vx, vz), Math.min(this.limps[body] === 1 && lag <= LIMP_REACH ? LIMP_MPS : Math.max(FASTEST, pace), hypot2(vx, vz)));
+  }
+
+  /** Body `body` of `civilian` lies, or stands again after it was dragged, at `_torso`: her row is told of it (`fell`), and the body waits here for that. */
+  private tellFall(body: number, civilian: number): void {
+    if (this.fell === null || !this.fell(civilian, _torso.x, _torso.z)) return;
+    this.limps[body] = 1;
+    this.fellX[body] = _torso.x;
+    this.fellZ[body] = _torso.z;
+    this.fellUntil[body] = this.seconds + FALL_SECONDS;
+    this.wayCount[body] = 0;
   }
 
   /** Her spot is at (x, z): the way body `body` is to follow to it goes by there. */
@@ -590,6 +630,7 @@ export class OpenWorldBodies {
     this.downFor[body] = 0;
     this.stoodFor[body] = 0;
     this.recovering[body] = 0;
+    this.limps[body] = 0;
     this.wayCount[body] = 0;
     this.hookedUntil[body] = -Infinity;
     this.touchedUntil[body] = this.seconds + TOUCH_KEEPS;
@@ -733,6 +774,15 @@ export class OpenWorldBodies {
   torsoOf(person: number, out: { x: number; y: number; z: number }): boolean {
     const body = this.bodyOf[person]!;
     return body !== NOBODY && this.host.torso(this.slot[body]!, out);
+  }
+
+  /** Where the body of civilian `civilian` is into `out` when that is not where the crowd has her: struck down, lying, held by a cable or not yet back in step. */
+  strayed(civilian: number, out: { x: number; y: number; z: number }): boolean {
+    const body = this.bodyOf[civilian]!;
+    if (body === NOBODY) return false;
+    const slot = this.slot[body]!;
+    if (this.struckAt[body] === -Infinity && this.recovering[body] === 0 && this.limps[body] === 0 && !this.host.roped(slot) && this.host.standing(slot)) return false;
+    return this.host.torso(slot, out);
   }
 
   /** Whether person `person`'s body is on its feet; false when she has none. */

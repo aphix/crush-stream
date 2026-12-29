@@ -2,6 +2,7 @@ import { provideSurfaceNodes } from "../vehicle/material-class-nodes.ts";
 import { provideCardboardNodes } from "./cardboard-nodes.ts";
 import { provideCarLookNodes } from "./car-look-nodes.ts";
 import { provideFacadeNodes } from "./facade-nodes.ts";
+import { provideFadeNodes } from "./fade-nodes.ts";
 import { provideFigureNodes } from "./figure-nodes.ts";
 import { provideGroundNodes } from "./ground-nodes.ts";
 import { providePointQuads } from "./point-quad-nodes.ts";
@@ -18,6 +19,7 @@ export function provideNodePatches(): void {
   provideCarLookNodes();
   provideFacadeNodes();
   provideFigureNodes();
+  provideFadeNodes();
   provideUltraNodes();
   provideRainNodes();
   providePointQuads();

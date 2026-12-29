@@ -289,12 +289,11 @@ describe("given him at a bench with the hook in hand and a cable out", () => {
 });
 
 describe("given the interact control where it has nothing to do", () => {
-  it("when E is pressed at the wheel, then the next person is shown as before and nothing sits", () => {
-    const cycled = vi.spyOn(rig.engine["openWorld"], "cycleAuto").mockReturnValue(true);
+  it("when E is pressed at the wheel, then he gets out and nothing sits", () => {
     rig.press("KeyE");
-    expect(cycled, "asked for the next person").toHaveBeenCalledWith(1);
+    expect(rig.phase(), "the climb out").toBe("exiting");
     expect(interact().busy, "an action begun at the wheel").toBe(false);
-    cycled.mockRestore();
+    rig.run(3);
   });
 
   it("when his bench has been knocked over, then no seat is offered; while it stands there is one", () => {

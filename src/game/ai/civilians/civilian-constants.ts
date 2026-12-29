@@ -582,6 +582,9 @@ export const ASIDE_SECONDS = 1.5;
 export const COMES_OVER_MPS = 5.5;
 /** No way over takes longer than this (s): it is 80 m across the park. */
 export const COMES_OVER_MOST = 15;
+/** Whoever was knocked off their feet stands this long once the row knows of it (`applyFall`; they have lain and got up in the lead), then walks no faster than this (m/s) to where they were going. */
+export const FALL_HOLD_TICKS = 1;
+export const HURT_PACE = 0.95;
 /** Two civilians fighting stand this far (m) either side of the fight's spot, facing each other. */
 export const FIGHT_HALF_GAP = 0.5;
 /** The share of fights that end with someone knocked out, and the blow that does it: one of this many, from this one on. */

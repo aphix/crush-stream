@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { detAtan2, detCos, detSin } from "../kernel/physics-core.js";
+import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { HOLD_MAX_SECONDS } from "../ai/openworld-auto/auto-constants.ts";
 import { SUBJECT, type SubjectKind } from "../ai/openworld-auto/auto-director.ts";
 import { newAutoPose, OpenWorldScan } from "../ai/openworld-auto/auto-scan.ts";
@@ -108,10 +109,11 @@ describe.each(KINDS)("given the Auto camera following $it", ({ kind, parts }) =>
     run(auto, camera, orbit, 1);
     const subject = named(auto);
     orbit.holding = true;
+    run(auto, camera, orbit, DT);
     camera.position.set(100, 5, 100);
     expect(run(auto, camera, orbit, HOLD_MAX_SECONDS + 3), "the Auto camera has the view while he holds it").toBe(true);
     expect(named(auto), "still the subject he turned the view round").toBe(subject);
-    expect(orbit.orbited, "frames the orbit placed the camera").toBe(Math.round((HOLD_MAX_SECONDS + 3) * FRAME_HZ));
+    expect(orbit.orbited, "frames the orbit placed the camera").toBe(1 + Math.round((HOLD_MAX_SECONDS + 3) * FRAME_HZ));
     expect([camera.position.x, camera.position.y, camera.position.z].join(" "), "the Auto camera left the camera where the orbit put it").toBe("100 5 100");
   });
 
@@ -123,6 +125,7 @@ describe.each(KINDS)("given the Auto camera following $it", ({ kind, parts }) =>
     run(auto, camera, orbit, 1);
     const subject = named(auto);
     orbit.holding = true;
+    run(auto, camera, orbit, DT);
     camera.position.set(100, 5, 100);
     run(auto, camera, orbit, 1);
     orbit.holding = false;
@@ -130,6 +133,9 @@ describe.each(KINDS)("given the Auto camera following $it", ({ kind, parts }) =>
     expect(camera.position.distanceTo(new THREE.Vector3(100, 5, 100)), "one frame after he lets go the camera has moved less than a metre: the shot eases, it does not cut").toBeLessThan(1);
     run(auto, camera, orbit, MANUAL_HOLD_S - 2);
     expect(named(auto), "the subject shortly before the hold is up").toBe(subject);
+    // His fight or his chase is over by now: a story would keep the camera.
+    scene.crowd.poses.activity.fill(ACTIVITY.none);
+    scene.cops.speed.fill(0);
     run(auto, camera, orbit, 4);
     expect(named(auto), "the subject after the hold").not.toBe(subject);
   });
@@ -255,13 +261,13 @@ describe("given the Auto camera asked for the next and the previous subject on a
     expect(visited.join(" "), "who the presses went to").toBe(expected.join(" "));
   });
 
-  it("when E is pressed with Auto off in a room, then the camera goes first to the other player's car, the farthest, and then from the nearest outward; with Auto on it never goes to him", () => {
+  it("when E is pressed in a room with the camera sent off to watch, then it goes first to the other player's car, the farthest, and then from the nearest outward; as the car's own view it never goes to him", () => {
     const scene = sceneOf({ ...STREET, cars: [...STREET.cars!, { x: 60, z: 0, speed: 5, peer: "Rook" }] });
     const pinned = new OpenWorldAuto(scene.world, scene.sizes, SEED);
     pinned.begin();
-    pinned.pin();
+    pinned.withPeers();
     pressed(1, pinned);
-    expect(named(pinned), "the first press with Auto off").toBe(`${SUBJECT.driver}:3`);
+    expect(named(pinned), "the first press").toBe(`${SUBJECT.driver}:3`);
     expect(pinned.text()?.title, "his bubble names him").toBe("Rook");
     pressed(1, pinned);
     expect(named(pinned), "the second press").toBe(`${WALK[0]!.kind}:${WALK[0]!.id}`);
@@ -317,14 +323,13 @@ describe("given the Auto camera asked for the next and the previous subject on a
     expect(named(auto), "the subject once the hold is up").not.toBe(picked);
   });
 
-  it("when a subject is picked with Auto off (the pick held for good), then the camera stays on them past the manual hold and a drag still turns round them", () => {
+  it("when somebody is picked by name, then the camera stays on them past the manual hold and a drag still turns round them", () => {
     const scene = sceneOf(STREET);
     const auto = new OpenWorldAuto(scene.world, scene.sizes, SEED);
     auto.begin();
-    auto.pin();
     const camera = new THREE.PerspectiveCamera();
     const orbit = recorded();
-    pressed(1, auto);
+    auto.watch(0);
     const picked = named(auto);
     run(auto, camera, orbit, MANUAL_HOLD_S + 4);
     expect(named(auto), "the pick long after the manual hold").toBe(picked);

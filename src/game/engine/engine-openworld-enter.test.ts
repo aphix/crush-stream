@@ -1,11 +1,12 @@
 import * as THREE from "three";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { hypot2 } from "../kernel/physics-core.js";
+import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { blankEjection } from "../vehicle/ejection.ts";
 import { NO_CAR_PICK, NO_PERSON_PICK } from "../match/look-data.ts";
 import { ownLook } from "../present/driver-look.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
+import { HELD } from "../world/openworld/held-items.ts";
 import { AMBULANCE_COLOUR, MANNER, RESIDENT_CAR_COLOURS, SERVICE_COLOURS } from "../ai/openworld-traffic/traffic-constants.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 import { doorSpot } from "./onfoot-doors.ts";
@@ -84,7 +85,7 @@ describe("given the real engine in the open world, its player out of his car wit
     rig.press("KeyF");
     rig.run(2);
     expect(rig.phase(), "F got him out").toBe("onFoot");
-    expect(rig.engine["onFoot"].prompt(), "the prompt").toBe("F or Y: get in");
+    expect(rig.engine["onFoot"].prompt(), "the prompt").toBe("E, F or Y: get in");
     rig.press("KeyF");
     rig.run(2);
     expect(rig.phase(), "F got him back in").toBe("inCar");
@@ -395,6 +396,31 @@ describe("given the real engine in the open world, its player out of his car wit
       rig.engine["desk"].table.leave(2);
       hearCarEmpty(parked, false);
       world()["traffic"] = traffic;
+    }
+  });
+
+  // mutation: sed -i 's/^    return this.hands.load.index >= 0 || this.words === null || .*$/    return true;/' src/game/engine/engine-onfoot-interact.ts
+  it("when something lies on the ground beside a car's door he stands at, then E is for the one he faces, and the prompt says which", () => {
+    if (rig.phase() !== "onFoot") rig.getOut();
+    const car = rig.cars()[rig.away()]!;
+    rig.walkToDoor(car);
+    const { x, z } = rig.torso();
+    const toCar = detAtan2(car.group.position.x - x, car.group.position.z - z);
+    const lying = rig.engine["lyingNear"].bind(rig.engine);
+    rig.engine["lyingNear"] = (_x, _z, feet, out) => Object.assign(out, { id: HELD.cup, x: x - 0.7 * detSin(toCar), y: feet, z: z - 0.7 * detCos(toCar) }) !== null;
+    const facing = (yaw: number) => {
+      rig.standAt(x, z, yaw);
+      rig.run(0.5);
+      return rig.engine["onFoot"].hud()!;
+    };
+    try {
+      const away = facing(toCar + Math.PI);
+      expect(away.door, "control: the door is in reach").not.toBeNull();
+      expect(away.act?.verb, "facing the cup").toBe("Pick up");
+      expect(away.door!.first, "facing the cup, E is the door's").toBe(false);
+      expect(facing(toCar).door?.first, "facing the car, E is the door's").toBe(true);
+    } finally {
+      rig.engine["lyingNear"] = lying;
     }
   });
 });

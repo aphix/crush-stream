@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { detAtan2, detCos, detSin } from "../kernel/physics-core.js";
+import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import type { DeformableCar } from "../vehicle/car.ts";
 import type { DriverSeat } from "../vehicle/car-drive.ts";
 import type { Ejection } from "../vehicle/ejection.ts";
@@ -166,6 +166,8 @@ export class OnFootDirector {
   private refusalLeft = 0;
   /** Whether his car's door is in reach this frame, for the prompt. */
   private reach = false;
+  /** That door is what the interact control is for now (`isDoorFirst`). */
+  private doorFirst = false;
   /** Steers the walker: the controls, the law's lead and a turn for a shot. */
   readonly steer: OnFootSteer;
   /** What is in his hands (`OnFootHands`), and what the interact control does (`OnFootInteract`). */
@@ -561,6 +563,10 @@ export class OnFootDirector {
       this.cell.ask();
       return true;
     }
+    if (e.code === SEAT_KEYS.interact && this.host.openWorld() && this.usesDoor()) {
+      this.press();
+      return true;
+    }
     if (this.armed() && e.code === SEAT_KEYS.interact) {
       this.interact.press();
       return true;
@@ -585,6 +591,12 @@ export class OnFootDirector {
     if (e.code === SEAT_KEYS.reset && this.resetsToCar) return false;
     if (!this.flow.active || !SWALLOWED_KEYS.includes(e.code)) return false;
     return e.code !== SEAT_KEYS.stepOut || !this.host.racing();
+  }
+
+  /** Whether the interact control is the door's now: he sits in a car, or stands at one he would sooner get into than act on what is by it. */
+  private usesDoor(): boolean {
+    if (this.flow.phase === "onFoot") return this.doorFirst || this.fights();
+    return this.flow.active || this.seatedIndex() >= 0;
   }
 
   /** The jump control goes down: on his feet he leaps by what is ahead of him (`Walker.jump`), lying he gets up, and what he is busy with (a seat, a hand on a cat) goes on. */
@@ -616,7 +628,9 @@ export class OnFootDirector {
     const acts = ((byPad & INTERACT_BUTTON) | (byTouch & TOUCH_ACT_BUTTON)) !== 0;
     if (acts && this.cell.index >= 0) this.cell.ask();
     const interacts = acts && this.armed();
-    if (interacts) this.interact.press();
+    // A finger's button is named for the thing: the door has its own.
+    if (interacts && (byPad & INTERACT_BUTTON) !== 0 && this.usesDoor()) this.press();
+    else if (interacts) this.interact.press();
     const letsGo = this.armed() && this.lettingGo(pressed, touched) && this.hands.letGo();
     if (this.flow.active && ((byPad & VIEW_BUTTON) | (byTouch & TOUCH_VIEW_BUTTON)) !== 0) this.cycleView();
     // The touch strip's Pause in a race raises the pad's View: it still pauses.
@@ -803,7 +817,15 @@ export class OnFootDirector {
     } else ragdolls.walker.command = 0;
     const car = flow.car;
     this.finish(flow.tick(wallDt), car);
-    this.reach = flow.phase === "onFoot" && ragdolls.walkerTorso(_torso) && this.carInReach(this.host.cars()) >= 0;
+    const at = flow.phase === "onFoot" && ragdolls.walkerTorso(_torso) ? this.carInReach(this.host.cars()) : -1;
+    this.reach = at >= 0;
+    this.doorFirst = this.reach && this.armed() && this.isDoorFirst(this.host.cars()[at]!);
+  }
+
+  /** Whether the door of `car`, in reach of him (`_torso`), is what he faces most. */
+  private isDoorFirst(car: DeformableCar): boolean {
+    doorSpot(car, _spot, this.ride.side);
+    return this.interact.yieldsTo(car.group.position.x - _torso.x, car.group.position.z - _torso.z, hypot2(_spot.x - _torso.x, _spot.z - _torso.z), this.doorFirst);
   }
 
   /** What is called out to him where he is, on foot or in a car. */
@@ -928,9 +950,9 @@ export class OnFootDirector {
   /** What the control does at the door he stands at, when it is one of a car somebody drives, and how a fight for the wheel stands. */
   private doorHud(): FootHud["door"] {
     const grip = this.host.desk()?.grip() ?? 0;
-    if (grip > 0) return { verb: "Hold", text: HOLD_ON_TEXT, grip: Math.ceil(Math.min(1, grip) * GRIP_SHOWN) / GRIP_SHOWN, seated: !this.flow.active };
-    if (this.flow.phase !== "onFoot" || !this.reach || this.ride.entry === ENTRY.free || this.refusalText() !== null) return null;
-    return { ...ENTRY_TEXT[this.ride.entry]!, grip: 0, seated: false };
+    if (grip > 0) return { verb: "Hold", text: HOLD_ON_TEXT, grip: Math.ceil(Math.min(1, grip) * GRIP_SHOWN) / GRIP_SHOWN, seated: !this.flow.active, first: true };
+    if (this.flow.phase !== "onFoot" || !this.reach || !this.armed() || this.refusalText() !== null) return null;
+    return { ...ENTRY_TEXT[this.ride.entry]!, grip: 0, seated: false, first: this.doorFirst };
   }
 
   /** Why the control just refused, for `REFUSAL_SECONDS`; null otherwise. */
@@ -949,7 +971,7 @@ export class OnFootDirector {
     const refused = this.refusalText();
     if (refused !== null) return refused;
     if (!this.host.available()) return null;
-    const key = this.host.openWorld() ? "F" : "Enter";
+    const key = !this.host.openWorld() ? "Enter" : this.usesDoor() ? "E, F" : "F";
     if (this.flow.phase === "arrested") return this.host.canBreakOut() ? `${key} or Y: climb out and run` : "Under arrest";
     if (this.isHeld) return HELD_TEXT;
     if (this.flow.phase === "onFoot") return this.fights() ? `${key} or Y: ${HOLD_ON_TEXT}` : this.reach ? `${key} or Y: ${ENTRY_TEXT[this.ride.entry]!.text}` : this.noCarText();

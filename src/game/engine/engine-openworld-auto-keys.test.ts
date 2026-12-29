@@ -39,7 +39,7 @@ describe("given the real engine in the open world with the Auto camera on, the p
 
   /** The director cuts to (`kind`, `id`) as it would to any subject of its own choosing, and the camera is framed on it. */
   function cutTo(kind: SubjectKind, id: number): void {
-    auto()["director"]["go"](kind, id);
+    auto()["director"]["take"](kind, id);
     rig.run(FRAMED_S);
     expect(subjectText(), "the subject on screen").toBe(`${kind}:${id}`);
   }
@@ -71,6 +71,7 @@ describe("given the real engine in the open world with the Auto camera on, the p
     rig.engine.pace.reset();
     view().locked = false;
     world().setAuto(false);
+    if (rig.phase() !== "inCar") rig.freshAtWheel();
     rig.sit(0);
     rig.engine["seat"].view = "first";
     rig.press("KeyV");
@@ -128,13 +129,13 @@ describe("given the real engine in the open world with the Auto camera on, the p
     expect(seat.mode, "and is still at the wheel").toBe("drive");
   });
 
-  it("when Auto is off and E is pressed, then the camera goes to somebody to spectate, Q and a drag work on them as with Auto on, and the car's seat stays at the wheel", () => {
+  it("when Auto is off and T is pressed, then the camera goes to somebody in town, Q, E and a drag work on them, and the car's seat stays at the wheel", () => {
     world().setAuto(false);
     rig.run(0.2);
     const seat = rig.engine["seat"];
     const carIndex = seat.carIndex;
-    rig.press("KeyE");
-    expect(world().autoOn, "E with Auto off spectates").toBe(true);
+    rig.press("KeyT");
+    expect(world().autoOn, "T sends the camera off").toBe(true);
     const first = subjectText();
     expect(auto().subject, "somebody is on screen").not.toBeNull();
     rig.press("KeyE");
@@ -155,17 +156,54 @@ describe("given the real engine in the open world with the Auto camera on, the p
     expect(seat.mode, "and is still at the wheel").toBe("drive");
   });
 
-  it("when Auto is off, the far chase view up, and E then V are pressed, then the camera is back on his car in the far chase view, Auto off", () => {
+  for (const back of ["KeyT", "KeyV"]) {
+    // mutation: sed -i 's/^      return watching;/      return false;/;s/^    if (this.openWorld.autoOn) this.openWorld.setAuto(false);/    if (false) return false;/' src/game/engine/engine.ts
+    it(`when Auto is off, the far chase view up, and T then ${back} are pressed, then the camera is back on his car in the far chase view, Auto off`, () => {
+      world().setAuto(false);
+      const seat = rig.engine["seat"];
+      seat.view = "far";
+      rig.run(0.2);
+      rig.press("KeyT");
+      expect(world().autoOn, "control: T sends the camera off").toBe(true);
+      rig.press(back);
+      expect(world().autoOn, "the camera is his again").toBe(false);
+      expect(seat.view, "the view he had before").toBe("far");
+      expect(seat.mode, "at the wheel").toBe("drive");
+    });
+  }
+
+  // mutation: sed -i 's/^    if (!(this.watchesOthers \&\& phase/    if (!(false \&\& phase/' src/game/engine/engine.ts
+  it("when he is on foot and presses T, then the camera is off to somebody and E goes to the next while he stands there; when he walks, it is back on him", () => {
     world().setAuto(false);
-    const seat = rig.engine["seat"];
-    seat.view = "far";
+    rig.getOut();
+    rig.press("KeyT");
+    rig.run(0.2);
+    expect(world().autoOn, "off watching").toBe(true);
+    const first = subjectText();
+    rig.press("KeyE");
+    expect(subjectText(), "after E").not.toBe(first);
+    rig.engine["keys"].add("KeyW");
+    rig.run(0.2);
+    rig.engine["keys"].clear();
+    expect(world().autoOn, "he walks: back on him").toBe(false);
+    expect(rig.phase()).toBe("onFoot");
+  });
+
+  // mutation: sed -i 's/this.host.openWorld() \&\& this.usesDoor()/false/' src/game/engine/engine-onfoot.ts
+  it("when he sits at the wheel with the camera on him and presses E, then he gets out; E at the door he faces gets him in again", () => {
+    world().setAuto(false);
     rig.run(0.2);
     rig.press("KeyE");
-    expect(world().autoOn, "control: E with Auto off spectates").toBe(true);
-    rig.press("KeyV");
-    expect(world().autoOn, "V ends the spectate").toBe(false);
-    expect(seat.view, "the view he had before E").toBe("far");
-    expect(seat.mode, "at the wheel").toBe("drive");
+    rig.run(3);
+    expect(rig.phase(), "after E at the wheel").toBe("onFoot");
+    const car = rig.cars()[rig.engine["seat"].carIndex] ?? rig.cars()[0]!;
+    rig.walkToDoor(car);
+    rig.walker().heading = detAtan2(car.group.position.x - rig.torso().x, car.group.position.z - rig.torso().z);
+    rig.run(0.6);
+    expect(rig.engine["onFoot"].hud()?.door?.first, "E is the door's").toBe(true);
+    rig.press("KeyE");
+    rig.run(3);
+    expect(rig.phase(), "after E at the door").toBe("inCar");
   });
 
   it("when E is pressed once round everybody the world shows, then it has stopped on people and on foot cops", () => {

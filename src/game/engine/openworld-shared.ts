@@ -344,6 +344,12 @@ export class OpenWorldShared {
     this.world.ports.removeFigure(slot, spawn);
   }
 
+  /** Person `person`'s dummy's torso into `out`; false when she has none out. */
+  dummyAt(person: number, out: { x: number; y: number; z: number }): boolean {
+    const slot = this.dummy(person);
+    return slot >= 0 && this.world.host !== null && this.world.host.torso(slot, out);
+  }
+
   /** The person whose dummy is in pool slot `slot`, -1 for none (a stale entry is none, and is cleared). */
   personOfDummy(slot: number): number {
     const person = this.dummyPerson[slot] ?? -1;

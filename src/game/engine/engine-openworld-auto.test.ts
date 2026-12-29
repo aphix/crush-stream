@@ -24,7 +24,7 @@ const FRAME_S = 1 / 30;
 const MAP = buildFixtureMap();
 /** The crowd is let out for this long (crowd seconds) after the first person shows, so a good number are out. */
 const MORNING_S = 40;
-/** The crowd's rows are its capacity (population and animals), not its population: the scan is sized with `poses.count`. */
+/** The crowd's rows are its capacity (population and animals) and the dogs after them, not its population: the scan is sized with `poses.bodies`. */
 const POPULATION = 60;
 const SIZES = { residents: POPULATION, cops: 0, cars: 4, events: 512 };
 const DRIVING_MPS = 12;
@@ -41,7 +41,7 @@ function shownResidents(crowd: CivilianCrowd): number[] {
   return Array.from({ length: crowd.poses.count }, (_, resident) => resident).filter((resident) => crowd.poses.shown[resident] === 1);
 }
 
-type Fleet = { cars: DeformableCar[]; resident: Map<number, number>; yours: Set<number>; ambulance: { car: number; state: number } };
+type Fleet = { cars: DeformableCar[]; resident: Map<number, number>; yours: Set<number>; ambulance: { car: number; state: number }; lying?: Map<number, { x: number; y: number; z: number }> };
 
 /** The Auto camera over `crowd` and `fleet`'s cars, no foot cops. */
 function autoOver(crowd: CivilianCrowd | null, fleet: Fleet = { cars: [], resident: new Map(), yours: new Set(), ambulance: { car: -1, state: AMBULANCE.idle } }): OpenWorldAuto {
@@ -54,10 +54,12 @@ function autoOver(crowd: CivilianCrowd | null, fleet: Fleet = { cars: [], reside
     cars: () => fleet.cars,
     ambulanceCar: () => fleet.ambulance.car,
     ambulanceState: () => fleet.ambulance.state,
+    ambulanceVictim: () => -1,
+    strayedAt: (cop, id, out) => !cop && fleet.lying?.has(id) === true && Object.assign(out, fleet.lying.get(id)) !== null,
     isPlayerCar: (carIndex) => fleet.yours.has(carIndex),
     peerName: () => null,
   };
-  const auto = new OpenWorldAuto(world, { ...SIZES, residents: crowd?.poses.count ?? SIZES.residents }, SEED);
+  const auto = new OpenWorldAuto(world, { ...SIZES, residents: crowd?.poses.bodies ?? SIZES.residents }, SEED);
   auto.begin();
   return auto;
 }
@@ -120,6 +122,71 @@ describe("given a name clicked in the panels", () => {
     auto.step(FRAME_S);
     expect(auto.subject?.id === she && auto.subject.kind === SUBJECT.civilian, "still on one who is no more").toBe(false);
     expect(auto.watching, "his camera is his again").toBe(false);
+  });
+});
+
+describe("given the Auto camera on somebody whose body is not where the crowd has her", () => {
+  // mutation: sed -i 's/if (kind === SUBJECT.civilian) return this.lyingPose(crowd.poses, false, id, out) ||/if (kind === SUBJECT.civilian) return/' src/game/ai/openworld-auto/auto-scan.ts
+  it("when she lies 5 m from where her row walks on, and when the crowd hides her there for the hospital, then the camera stays on the body, with no cut", () => {
+    const crowd = morning();
+    const [her] = shownResidents(crowd);
+    const lying = new Map([[her!, { x: crowd.poses.x[her!]! + 5, y: 0.2, z: crowd.poses.z[her!]! }]]);
+    const auto = autoOver(crowd, { cars: [], resident: new Map(), yours: new Set(), ambulance: { car: -1, state: AMBULANCE.idle }, lying });
+    auto.watch(her!);
+    const cuts = auto.cuts;
+    const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 500);
+    const orbit: AutoOrbit = { held: () => false, aim: (look) => aimed.copy(look), orbit() {}, release() {}, lens: () => 50 };
+    const aimed = new THREE.Vector3();
+    for (const shown of [1, 0]) {
+      crowd.poses.shown[her!] = shown;
+      expect(auto.step(FRAME_S), `shown ${shown}: a cut`).toBe(false);
+      expect(auto.aim(camera, OPEN, FRAME_S, orbit), "framed").toBe(true);
+      expect(aimed.x - crowd.poses.x[her!]!, `shown ${shown}: metres from her row to the aim`).toBeCloseTo(5, 5);
+      expect(aimed.y, "the aim is at the ground, over the body").toBeLessThan(0.6);
+    }
+    expect(auto.cuts).toBe(cuts);
+    expect(auto.subject!.id).toBe(her);
+  });
+
+  // mutation: sed -i 's/resident < poses.bodies; resident++/resident < poses.count; resident++/' src/game/ai/openworld-auto/auto-scan.ts
+  it("when a dog that is no resident lies in the street and nobody else is out, then the camera is on it where it lies and through getting up, says whose fall it is, and leaves it once it is back in step", () => {
+    const crowd = morning();
+    crowd.poses.shown.fill(0);
+    const dog = crowd.poses.count;
+    expect(crowd.poses.bodies, "control: the city has such dogs").toBeGreaterThan(dog);
+    const lying = new Map([[dog, { x: 7, y: 0.2, z: 9 }]]);
+    const auto = autoOver(crowd, { cars: [], resident: new Map(), yours: new Set(), ambulance: { car: -1, state: AMBULANCE.idle }, lying });
+    auto.step(FRAME_S);
+    expect(auto.subject, "the subject").toEqual({ kind: SUBJECT.civilian, id: dog });
+    expect(auto.text()?.title, "the bubble").toContain("knocked down");
+    const aimed = new THREE.Vector3();
+    const orbit: AutoOrbit = { held: () => false, aim: (look) => aimed.copy(look), orbit() {}, release() {}, lens: () => 50 };
+    crowd.poses.shown[dog] = 1;
+    crowd.poses.x[dog] = 20;
+    expect(auto.aim(new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 500), OPEN, FRAME_S, orbit), "framed").toBe(true);
+    expect(aimed.x, "up again, its row 13 m on: the aim is at its body").toBe(7);
+    expect(auto.text()?.title, "the bubble, up again").not.toContain("knocked down");
+  });
+
+  // mutation: sed -i 's/^    this.followThrough();//' src/game/engine/engine-openworld-auto.ts
+  it("when the driver on screen is hauled out of her car, then the camera is on her and not on the empty car, with no cut", () => {
+    const crowd = morning();
+    const [her] = shownResidents(crowd);
+    crowd.poses.shown[her!] = 0;
+    const cars = [pooledCar(0)];
+    launch(cars[0]!, 0, 0, 0, 0, DRIVING_MPS);
+    const resident = new Map([[0, her!]]);
+    const auto = autoOver(crowd, { cars, resident, yours: new Set(), ambulance: { car: -1, state: AMBULANCE.idle } });
+    auto["director"].follow(SUBJECT.driver, 0, 30);
+    const cuts = auto.cuts;
+    auto.step(FRAME_S);
+    expect(auto.subject!.kind, "at the wheel").toBe(SUBJECT.driver);
+    resident.clear();
+    crowd.poses.shown[her!] = 1;
+    auto.step(FRAME_S);
+    expect(auto.subject!.kind, "out of the car").toBe(SUBJECT.civilian);
+    expect(auto.subject!.id, "who she is").toBe(her);
+    expect(auto.cuts).toBe(cuts);
   });
 });
 
@@ -249,7 +316,7 @@ describe("given the Auto camera with nothing in the world", () => {
 });
 
 const OPEN: Sight = { ground: FLAT_GROUND, path: null, wallTop: 0, rim: Infinity, occ: [] };
-const SHOT = { x: 0, y: 0, z: 0, yaw: 0, speed: 0, back: 4, height: 2, aimUp: 1.3 };
+const SHOT = { ...newAutoPose(), back: 4, height: 2, aimUp: 1.3 };
 const WALL = occluder(0, -2, 0, 5, 0.5, false, 0, 10);
 const REACH_TOLERANCE_M = 0.05;
 /** Where the shot's rig puts the eye on open ground: behind him by the shot's distance and over his feet by its height. */

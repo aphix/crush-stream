@@ -20,13 +20,13 @@ export function footKeys(pad: PadFamily | null, prompt: string | null, arms: { s
   const sprint = pad === null ? "" : padButtonName(pad, PAD_BUTTON.south);
   const getIn = pad === null ? "" : padButtonName(pad, PAD_BUTTON.north);
   const parts = names
-    ? ["left stick walk", arms === null ? `${sprint} or ${names.rt} run` : `${sprint} run`, `${names.rb} jump, vault, climb`, "left stick click walk slowly", "right stick look", `${names.view} camera`, `${getIn} get in at your car's driver door`]
-    : ["W/A/S/D walk", "Shift run", "Space jump, vault, climb", "drag look", "; mouse look", "V camera", `${arms === null ? "Enter" : "F"} get in at your car's driver door`];
+    ? ["left stick walk", arms === null ? `${sprint} or ${names.rt} run` : `${sprint} run`, `${names.rb} jump, vault, climb`, "left stick click walk slowly", "right stick look", `${names.view} camera`, arms === null ? `${getIn} get in at your car's driver door` : `${padButtonName(pad!, PAD_BUTTON.west)} or ${getIn} get in a car`]
+    : ["W/A/S/D walk", "Shift run", "Space jump, vault, climb", "drag look", "; mouse look", "V camera", arms === null ? "Enter get in at your car's driver door" : "E or F get in a car"];
   const marked = WEAPON_KEYS_HINT.map((hint, slot) => (thing === null && slot === arms?.slot ? `▸${hint}` : hint)).map((hint) => (hint === "▸0 Hook" ? `▸0 Hook ${cables}/6` : hint));
   const fire = thing === null ? "fire" : thing.use.toLowerCase();
   const aims = thing === null ? "aim" : "aim a throw";
   const letsGo = thing === null ? "let go" : `set down the ${thing.name.toLowerCase()}`;
-  const weapons = arms === null ? [] : names ? [`hold ${names.lb} weapon wheel`, `tap ${names.lb} arm / put away`, `${names.lt} ${aims}`, `${names.rt} ${fire}`, `${padButtonName(pad!, PAD_BUTTON.west)} interact`, `${padButtonName(pad!, PAD_BUTTON.east)} ${letsGo}`, "hold D-pad ↓ back to your car"] : [...marked, "scroll or hold Tab weapons", `right button ${aims}`, `left click ${fire}`, "E interact", `G ${letsGo}`, "hold R back to your car"];
+  const weapons = arms === null ? [] : names ? [`hold ${names.lb} weapon wheel`, `tap ${names.lb} arm / put away`, `${names.lt} ${aims}`, `${names.rt} ${fire}`, `${padButtonName(pad!, PAD_BUTTON.west)} interact`, `${padButtonName(pad!, PAD_BUTTON.east)} ${letsGo}`, "hold D-pad ↓ back to your car", WATCH_OTHERS.pad] : [...marked, "scroll or hold Tab weapons", `right button ${aims}`, `left click ${fire}`, "E interact", `G ${letsGo}`, "hold R back to your car", WATCH_OTHERS.keyboard];
   const all = [...parts, ...weapons];
   return (prompt === null ? all : [prompt, ...all]).join(" · ");
 }
@@ -41,6 +41,16 @@ export function driveKeys(pad: boolean, boostable: boolean): string {
     ? ["RT gas", "LT brake, then reverse", "left stick steer", "X handbrake", ...boost, "B view", "R3 look back", "right stick look", "LB/RB car", "D-pad ↓ recover", "Back watch"]
     : ["W gas", "S brake, then reverse", "A/D steer", "Space handbrake", ...boost, "drag look", "V view", "C look back", "R recover", "Esc watch"];
   return parts.join(" · ");
+}
+
+/** The open world's way to the camera that watches others, in the key line of the wheel and of the walk. */
+export const WATCH_OTHERS = { pad: "D-pad ↑ watch others", keyboard: "T watch others" } as const;
+
+/** The key line while that camera is off watching. */
+export function watchKeys(pad: PadFamily | null): string {
+  if (pad === null) return "Q/E previous or next one · T back to you · drag look · ; mouse look";
+  const names = PAD_PARTS[pad];
+  return `${names.lb}/${names.rb} previous or next one · D-pad ↑ back to you · right stick look`;
 }
 
 /** `keys` (the wheel's key line) with what else he can do there after it: the hook's `cables` he tows by reeled in and cut, and `prompt`, the way out of the car. */

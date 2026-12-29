@@ -33,17 +33,33 @@ function walkInstead(state: CityState, resident: number, node: number, tick: num
   const first = resident * MAX_PATH_NODES;
   const { ints } = state;
   const ticksPerMetre = DECISION_HZ / state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!;
-  const place = ints[base + RESIDENT_INT.place]!;
   if (tick < ints[base + RESIDENT_INT.driveLeaveTick]!) {
     const toStop = Math.ceil(state.pathDistance[first + ints[base + RESIDENT_INT.driveFirst]!]! * ticksPerMetre);
     ints[base + RESIDENT_INT.departTick] = Math.max(ints[base + RESIDENT_INT.departTick]!, tick - toStop);
-  } else {
-    const count = state.finder.find(node, state.index.doorNode[place]!, state.noFear, 1, state.pathNodes, first, MAX_PATH_NODES);
-    if (count === 0) return;
-    ints[base + RESIDENT_INT.pathCount] = count;
-    ints[base + RESIDENT_INT.departTick] = tick;
-    ints[base + RESIDENT_INT.flags] |= FLAG.fromOutside;
-  }
+    onFootNow(state, resident);
+  } else walkOnFrom(state, resident, node, tick);
+}
+
+/** `resident` walks from walk node `node` at tick `tick` to the place her row has her at or bound for, at the pace of her leg, and stays there as long as she would have; false, nothing written, when there is no way. */
+export function walkOnFrom(state: CityState, resident: number, node: number, tick: number): boolean {
+  const base = resident * RESIDENT_INT_STRIDE;
+  const { ints } = state;
+  const door = state.index.doorNode[ints[base + RESIDENT_INT.place]!]!;
+  const count = state.finder.find(node, door, state.noFear, 1, state.pathNodes, resident * MAX_PATH_NODES, MAX_PATH_NODES);
+  if (count === 0) return false;
+  ints[base + RESIDENT_INT.pathCount] = count;
+  ints[base + RESIDENT_INT.departTick] = tick;
+  ints[base + RESIDENT_INT.flags] |= FLAG.fromOutside;
+  onFootNow(state, resident);
+  return true;
+}
+
+/** The leg of `resident`, whose path and departure were just written, is a walk: her arrival and her stay by it. */
+function onFootNow(state: CityState, resident: number): void {
+  const base = resident * RESIDENT_INT_STRIDE;
+  const { ints } = state;
+  const place = ints[base + RESIDENT_INT.place]!;
+  const ticksPerMetre = DECISION_HZ / state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!;
   const stay = ints[base + RESIDENT_INT.nextDecisionTick]! - ints[base + RESIDENT_INT.arriveTick]!;
   const purpose = ints[base + RESIDENT_INT.legPurpose]!;
   const arrive = ints[base + RESIDENT_INT.departTick]! + Math.max(1, Math.ceil(measurePath(state, resident) * ticksPerMetre));

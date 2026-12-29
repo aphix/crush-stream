@@ -90,8 +90,8 @@ export type FootHud = {
   wheel: { pick: number; spokes: readonly string[] } | null;
   /** What the interact control does now: the word on the touch button and the prompt's words; null when nothing is near. */
   act: { verb: string; text: string } | null;
-  /** The get-in control at a car somebody drives: what it does there, the word on the touch button, and how much of the wheel (0 to 1) he has of one who holds on; `seated`: he fights for it from the seat beside, with the throttle. Null anywhere else. */
-  door: { text: string; verb: string; grip: number; seated: boolean } | null;
+  /** The get-in control at a car's door in the open world: what it does there, the word on the touch button, and how much of the wheel (0 to 1) he has of one who holds on; `seated`: he fights for it from the seat beside, with the throttle; `first`: the interact control does it too. Null anywhere else. */
+  door: { text: string; verb: string; grip: number; seated: boolean; first: boolean } | null;
   /** What somebody just said to him, while it shows. */
   said: { name: string; line: string } | null;
 };
@@ -257,6 +257,8 @@ export type CrashHudState = {
   bust: ChaseHud | null;
   /** The open world's clock in whole game minutes since midnight (0 to 1439), in steps of five; null in every other scene and before its first frame. */
   gameMinute: number | null;
+  /** The open world's camera is off watching others, as the player's own doing or as his car's last view. */
+  watching: boolean;
   /** The tether (a fire, retract and cut on a touch screen), null where it is not on offer. */
   tether: TetherHud | null;
   boost: number;
@@ -440,6 +442,7 @@ export const INITIAL_HUD: CrashHudState = {
   people: null,
   bust: null,
   gameMinute: null,
+  watching: false,
   tether: null,
   boost: 1,
   drift: NO_DRIFT,

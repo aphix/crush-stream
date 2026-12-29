@@ -235,7 +235,7 @@ export abstract class RagdollStepper extends RagdollPool {
       d.age += dt;
       if (d.apart >= 0) this.joinOwnCar(s, d);
       if ((d.age > d.life && d.ropes === 0) || torsoY(d) < -30 || this.fellOff(d)) {
-        this.despawn(s);
+        this.despawn(s, true);
         continue;
       }
       readLinvel(d.bodies[0]!, d.vel, 0);
