@@ -136,6 +136,24 @@ describe("given the city's own arts and lying snow", () => {
     }
   });
 
+  // Seen in review, 2026-12-29: a phone's window reaches 26 m past its middle, so a car 40 m off left no tracks in Auto's long shots.
+  // mutation: sed -i 's/this.autoCamOn \&\& this.openWorld.autoCar >= 0) return/false) return/' src/game/engine/engine.ts
+  it("when the Auto camera films a car 40 m off from 3 m up, then the windows go by that car", () => {
+    const { engine } = rig;
+    const world = engine["openWorld"];
+    const filmed = rig.cars().findIndex((car, index) => index !== engine["seat"].carIndex && !car.stored);
+    expect(filmed, "control: another car is out").toBeGreaterThan(0);
+    const { x, z } = rig.cars()[filmed]!.group.position;
+    world.setAuto(true);
+    Object.defineProperty(world, "autoCar", { value: filmed, configurable: true });
+    engine["camera"].position.set(x - 40, 3, z);
+    engine["camera"].lookAt(x, 0.7, z);
+    engine["camera"].updateMatrixWorld(true);
+    expect(engine["markFocus"]().distanceTo(rig.cars()[filmed]!.group.position), "metres off the car").toBe(0);
+    Reflect.deleteProperty(world, "autoCar");
+    world.setAuto(false);
+  });
+
   // Seen in review, 2026-12-29: from 60 m up the windows stayed under the eye, and the cars in the picture left no tracks.
   // mutation: sed -i 's/Math.max(SEEN_AHEAD, SEEN_FROM_ABOVE . over)/SEEN_AHEAD/' src/game/present/engine-cine.ts
   it("when the lens looks down from 40 m up at a street 50 m off, then the windows go by that street", () => {

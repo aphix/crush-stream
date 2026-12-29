@@ -2838,6 +2838,8 @@ export class CrashEngine extends EngineGarage {
   /** What the shot watches, for the tyre-mark window: the crash cam's hit while it cuts, else the watched car, else the eye. */
   private markFocus(): THREE.Vector3 {
     if (this.cine.cutting) return this.cine.crash.hit;
+    // Auto films a car from low down and far off: the ground its view meets is far short of it.
+    if (!this.highlights.playing && this.autoCamOn && this.openWorld.autoCar >= 0) return this.cars[this.openWorld.autoCar]!.group.position;
     // The free view, the Auto camera, the city's crash cinematic and a player on foot are out in the street, wherever the car stands.
     if (!this.highlights.playing && (this.view.flying || this.autoCamOn || this.cityCine.on || this.onFoot.active)) return this.cine.groundSeen(this.camera);
     const car = this.watchedCar();
