@@ -111,6 +111,9 @@ export interface CarPaint {
   name: string;
 }
 
+/** A siren's lamps: the mesh they are on, and each lens's first vertex in it and how many it has, red and blue in turn. */
+export type SirenLamps = { readonly mesh: THREE.Mesh; readonly lenses: readonly (readonly [first: number, count: number])[] };
+
 type GlassBurst = (origin: THREE.Vector3, velocity: THREE.Vector3, count: number) => void;
 
 /** G-key overlay: the cage's plan box drawn as a box over this height band (m, display only). */
@@ -651,6 +654,8 @@ export abstract class CarCore {
   protected readonly lightBarOrigin = new THREE.Vector3();
   private readonly regions: readonly PanelRegion[];
   private sirenMat: THREE.MeshStandardMaterial | null = null;
+  /** What flashes with the sirens on: the cruiser's own light bar, or what the body hung on the car has (`ServiceShells`); null: nothing. */
+  sirenLamps: SirenLamps | null = null;
   private sirensOn = false;
   private sirenLit = 0;
 
@@ -697,6 +702,7 @@ export abstract class CarCore {
       this.lightBarOrigin.copy(this.lightBar.position);
       this.group.add(this.lightBar);
       this.lightBarRest = this.copyRest(this.lightBar.geometry);
+      this.sirenLamps = { mesh: this.lightBar, lenses: LIGHT_BAR_LENS };
     }
 
     const door = this.style.door;
@@ -1319,7 +1325,7 @@ export abstract class CarCore {
   }
 
   get lampCount(): number {
-    return this.lamps.length + (this.lightBar ? LIGHT_BAR_LENS.length : 0);
+    return this.lamps.length + (this.sirenLamps?.lenses.length ?? 0);
   }
 
   /** Whether the brake pedal is down (any of it, as a brake-light switch reads it): the tail lamps burn bright and the high brake lamp lights. A clip replays the recorded input through `applyDrive`, so it reads the same there. */
@@ -1327,8 +1333,8 @@ export abstract class CarCore {
     return this.drive.brake > 0;
   }
 
-  /** Writes lamp `i`'s world seat on the skin and outward axis; returns its kind, or null once broken. Past the body lamps come the light bar's
-   *  sirens (red, blue), lit only while flashing. Via the full parent chain: a class lift (truck, monster) raises the lamps with the body.
+  /** Writes lamp `i`'s world seat on the skin and outward axis; returns its kind, or null once broken. Past the body lamps come the
+   *  sirens' (`sirenLamps`), lit only while flashing. Via the full parent chain: a class lift (truck, monster) raises the lamps with the body.
    *  `parentsCurrent`: the call for lamp `i - 1` just brought the seats' parents' matrices up to date (a body lamp's call does), so this one leaves them. */
   lampWorld(i: number, pos: THREE.Vector3, dir: THREE.Vector3, parentsCurrent = false): GlowKind | null {
     const l = this.lamps[i];
@@ -1345,12 +1351,13 @@ export abstract class CarCore {
     return l !== undefined && (l.kind === "head" || (l.kind === "tail" && !this.braking));
   }
 
-  /** Siren `k` (0 red, 1 blue) when lit on an attached bar: its lens centre on the skinned bar, axis out of the bar's side the lens sits on. */
+  /** Siren `k` (red and blue in turn) when lit and not torn off with the bar: its lens centre on the skinned mesh, axis out of the car's side the lens sits on. */
   private sirenWorld(k: number, pos: THREE.Vector3, dir: THREE.Vector3): GlowKind | null {
-    const bar = this.lightBar;
-    if (!bar || this.lightBarPart!.detached || this.sirenLit !== k + 1) return null;
-    const [first, count] = LIGHT_BAR_LENS[k]!;
-    const a = bar.geometry.getAttribute("position");
+    const red = k % 2 === 0;
+    if (this.sirenLamps === null || this.sirenLit !== (red ? 1 : 2) || this.lightBarPart?.detached === true) return null;
+    const { mesh, lenses } = this.sirenLamps;
+    const [first, count] = lenses[k]!;
+    const a = mesh.geometry.getAttribute("position");
     pos.set(0, 0, 0);
     for (let v = first; v < first + count; v++) {
       pos.x += a.getX(v);
@@ -1359,14 +1366,15 @@ export abstract class CarCore {
     }
     pos.multiplyScalar(1 / count);
     const side = Math.sign(pos.x);
-    bar.updateWorldMatrix(true, false);
-    pos.applyMatrix4(bar.matrixWorld);
-    dir.setFromMatrixColumn(bar.matrixWorld, 0).normalize().multiplyScalar(side);
-    return k === 0 ? "red" : "blue";
+    mesh.updateWorldMatrix(true, false);
+    pos.applyMatrix4(mesh.matrixWorld);
+    dir.setFromMatrixColumn(mesh.matrixWorld, 0).normalize().multiplyScalar(side);
+    return red ? "red" : "blue";
   }
 
+  /** On a car with nothing to flash they are on all the same: the body that brings its lamps may come later. */
   setSirens(on: boolean): void {
-    this.sirensOn = on && this.lightBar !== null;
+    this.sirensOn = on;
     if (!this.sirensOn) this.lightSiren(0);
   }
 
@@ -1374,10 +1382,15 @@ export abstract class CarCore {
     return this.sirensOn;
   }
 
+  /** Which lamps of its siren burn just now: 0 none, 1 the red, 2 the blue. */
+  get litSiren(): number {
+    return this.sirenLit;
+  }
+
   /** Once a frame (`LampLights.update`): red for the first half of `SIREN_PERIOD`, blue for the second; dark once the bar is torn off. */
   flashSirens(now: number): void {
     if (!this.sirensOn) return;
-    this.lightSiren(this.lightBarPart!.detached ? 0 : now % SIREN_PERIOD < SIREN_PERIOD / 2 ? 1 : 2);
+    this.lightSiren(this.lightBarPart?.detached === true ? 0 : now % SIREN_PERIOD < SIREN_PERIOD / 2 ? 1 : 2);
   }
 
   private lightSiren(lit: number): void {

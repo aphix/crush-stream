@@ -535,7 +535,7 @@ export class CrashEngine extends EngineGarage {
     this.ragdolls = new RagdollSystem(this.scene, (i) => this.onThrow(i), (at, frame, inherit) => this.onExit(at, frame, inherit));
     this.ragdolls.poles = this.poles;
     this.ragdolls.lookOf = (car) => this.looks.of(this.driverActor(car), this.ownCar());
-    this.ragdolls.cityLook = (car) => (this.showOpenWorld ? this.openWorld.people.driverLook(car) : null);
+    this.ragdolls.cityLook = (car) => (this.showOpenWorld ? this.openWorld.driverLook(car) : null);
     this.ragdolls.actorLookOf = (actor) => this.looks.of(actor, this.ownCar());
     this.riders = new SeatRiders((actor) => this.ragdolls.riderLook(actor));
     this.lab.dolls = this.ragdolls;
@@ -708,9 +708,9 @@ export class CrashEngine extends EngineGarage {
     this.scene.add(this.playerShots.group, this.handGun, this.heldArt.group);
     this.scene.add(this.remoteGuns.group);
     this.handGun.visible = false;
-    // Four body lamps per car plus at most one lit siren; a phone links the lean pool (`lampPoolFor`). Fixed here, before the programs
+    // Four body lamps per car plus at most one lit siren (the ambulance two); a phone links the lean pool (`lampPoolFor`). Fixed here, before the programs
     // link: a light-count change relinks every lit shader.
-    this.lampLights = new LampLights(this.scene, MAX_CARS * 5, lampPoolFor(desktop, new URLSearchParams(window.location.search).get("lamps")), this.webgpu !== null);
+    this.lampLights = new LampLights(this.scene, MAX_CARS * 5 + 1, lampPoolFor(desktop, new URLSearchParams(window.location.search).get("lamps")), this.webgpu !== null);
     this.lampLights.middleTile = desktop;
     groundMaterial(this.lampLights.pools.material as THREE.Material, GROUND_LEVEL.decal);
     this.lampLights.pools.renderOrder = levelOrder(GROUND_LEVEL.decal);
@@ -1190,8 +1190,8 @@ export class CrashEngine extends EngineGarage {
         this.scene.add(pieces.mesh, shells.waiting, roller.mesh);
         this.queueWarm();
         return {
-          update: (cars, carOf, eyeX, eyeZ, door, seconds) => {
-            shells.update(cars, carOf, seconds);
+          update: (cars, carOf, eyeX, eyeZ, door, seconds, ambulance, loading) => {
+            shells.update(cars, carOf, seconds, ambulance, loading);
             roller.update(door);
             pieces.update(eyeX, eyeZ);
           },

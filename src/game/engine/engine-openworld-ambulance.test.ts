@@ -18,10 +18,10 @@ describe("given the ambulance's stages in the crowd's event log", () => {
     let seconds = stepUntilShown(crowd);
     const stages = new AmbulanceStages();
     if (note) {
-      stages.note(crowd, AMBULANCE.coming, CAR);
-      stages.note(crowd, AMBULANCE.loading, CAR);
-      stages.note(crowd, AMBULANCE.leaving, CAR);
-      stages.note(crowd, AMBULANCE.idle, CAR);
+      stages.note(crowd, AMBULANCE.coming, CAR, CAR);
+      stages.note(crowd, AMBULANCE.loading, CAR, CAR);
+      stages.note(crowd, AMBULANCE.leaving, CAR, CAR);
+      stages.note(crowd, AMBULANCE.idle, CAR, CAR);
     }
     for (const end = seconds + SECONDS; seconds < end; seconds += FRAME_SECONDS) crowd.step(seconds, [], true);
     return { crowd, stages };
@@ -37,11 +37,27 @@ describe("given the ambulance's stages in the crowd's event log", () => {
     guest.hear(log);
     expect(guest.state, "the guest's state: the newest, idle").toBe(AMBULANCE.idle);
     expect(guest.car, "its car with none out").toBe(-1);
+    expect(guest.body, "the car that looks like one all the same").toBe(CAR);
     let lastStage = log.length;
     for (let at = log.length - EVENT_TRIPLE; at >= 0 && lastStage === log.length; at -= EVENT_TRIPLE) if (log[at] === EVENT_KIND.ambulanceStage) lastStage = at;
     guest.hear(log.slice(0, lastStage));
     expect(guest.state, "the guest's state with the last stage not yet heard").toBe(AMBULANCE.leaving);
     expect(guest.car, "its car while out").toBe(CAR);
+  });
+
+  // mutation: sed -i 's/ \&\& (this.body === NO_CAR || this.body === body)) return;/) return;/' src/game/engine/engine-openworld-ambulance.ts
+  it("when another machine has the city, whose ambulance is another car, then it says so though none is out, and one that never had any out says nothing", () => {
+    const crowd = newCrowd(MAP, 60, SEED);
+    stepUntilShown(crowd);
+    const stages = new AmbulanceStages();
+    stages.note(crowd, AMBULANCE.idle, -1, CAR);
+    expect(crowd.eventLog().includes(EVENT_KIND.ambulanceStage), "none out yet").toBe(false);
+    stages.hear(Float64Array.of(EVENT_KIND.ambulanceStage, 4 * CAR, 1));
+    stages.note(crowd, AMBULANCE.idle, -1, CAR + 1);
+    const guest = new AmbulanceStages();
+    guest.hear(crowd.eventLog());
+    expect(guest.state, "none out").toBe(AMBULANCE.idle);
+    expect(guest.body, "the car it is now").toBe(CAR + 1);
   });
 
   it("when a guest has heard no stage, then no ambulance is out", () => {

@@ -81,14 +81,14 @@ export class OpenWorldTraffic {
   private readonly claimPlace = new Int32Array(RESIDENT_CAPACITY).fill(-1);
   private readonly first: number;
   private readonly total: number;
-  /** The ids of the patrol cruisers, `patrolFrom` up to `patrolEnd`. */
+  /** The ids of the cars that go out on a call, `patrolFrom` up to `patrolEnd`: the ambulances, then the patrol cruisers. */
   private readonly patrolFrom: number;
   /** The ids of the city's service cars, `serviceFrom` up to `patrolFrom`. */
   private readonly serviceFrom: number;
   /** There is no car for each of the bus, the trash truck and the tow truck. */
   private readonly sharesCar: boolean;
   private readonly patrolEnd: number;
-  /** How many of them, the last ones, are the law's; the ambulances stand before them. */
+  /** How many of them, the last ones, are the law's. */
   private readonly patrolCount: number;
   private sinceFeed = 0;
   /** How many spaces no car stands in because a start seat's doors or car are beside them (`maskSeatSpaces`). */
@@ -117,7 +117,7 @@ export class OpenWorldTraffic {
     this.patrolEnd = first + movers;
     // New pool cars are built as their slot's everyday body at once: built from the fleet's mix and then worn, about half were built twice.
     ports.ensureCars(first + this.total, this.bodyOf);
-    if (patrol + ambulance > 0) ports.markPolice(this.patrolFrom, patrol + ambulance);
+    if (patrol > 0) ports.markPolice(this.patrolEnd - patrol, patrol);
     this.wearEverydayBodies(ports);
     for (let id = first; id < first + this.total; id++) ports.putAway(id);
     const sightBase = sight.claim(this.total + 1);
@@ -384,6 +384,16 @@ export class OpenWorldTraffic {
   /** The engine's index of the ambulance's car, -1 when none is out. */
   ambulanceCar(): number {
     return this.ambulance.carIndex;
+  }
+
+  /** The pool car that is the ambulance, out on a call or not; -1 in a pool with none. */
+  ambulanceBody(): number {
+    return this.patrolFrom < this.patrolEnd - this.patrolCount ? this.patrolFrom : -1;
+  }
+
+  /** `isOut` says whether the ambulance's crew are out of it: it does not leave without them. */
+  setAmbulanceCrew(isOut: () => boolean): void {
+    this.ambulance.crewIsOut = isOut;
   }
 
   /** The space the ambulance is at or coming to, -1 when none is out. */
@@ -729,12 +739,12 @@ export class OpenWorldTraffic {
   }
 
   /**
-   * Pool car `id`'s everyday body, `EVERYDAY_BODIES` dealt in turn, so four cars in a row have every resident's (`SERVICE_BODY` for the city's own); null for a patrol cruiser or a car outside the pool. By the id alone: a guest who takes the city over starts
+   * Pool car `id`'s everyday body, `EVERYDAY_BODIES` dealt in turn, so four cars in a row have every resident's (`SERVICE_BODY` for the city's own and the ambulance); null for a patrol cruiser or a car outside the pool. By the id alone: a guest who takes the city over starts
    * the traffic again past more seats, and the cars he already has keep their bodies.
    */
   private everydayBody(id: number): CarStyleId | null {
-    if (id < this.first || id >= this.first + this.total || (id >= this.patrolFrom && id < this.patrolEnd)) return null;
-    return id >= this.serviceFrom && id < this.patrolFrom ? SERVICE_BODY : EVERYDAY_BODIES[id % EVERYDAY_BODIES.length]!;
+    if (id < this.first || id >= this.first + this.total || (id >= this.patrolEnd - this.patrolCount && id < this.patrolEnd)) return null;
+    return id >= this.serviceFrom && id < this.patrolEnd ? SERVICE_BODY : EVERYDAY_BODIES[id % EVERYDAY_BODIES.length]!;
   }
 
   /** `everydayBody` as the `ensureCars` pick, made once: `step` makes no closure. */

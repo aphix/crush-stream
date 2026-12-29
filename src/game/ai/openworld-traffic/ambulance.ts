@@ -1,6 +1,6 @@
 import { hypot2 } from "../../kernel/physics-core.js";
-import { nearestFreeSpot } from "../../world/openworld/openworld-parking.ts";
-import { AMBULANCE_DEPOT_METRES, AMBULANCE_LOAD_SECONDS, AMBULANCE_QUEUE } from "./traffic-constants.ts";
+import { PARKING_SPACE } from "../../world/openworld/openworld-parking.ts";
+import { AMBULANCE_DEPOT_METRES, AMBULANCE_LOAD_MOST, AMBULANCE_LOAD_SECONDS, AMBULANCE_QUEUE } from "./traffic-constants.ts";
 import { LEASE, type DrivenCar, type MoverFleet } from "./mover-fleet.ts";
 import { spotUnseen, type TrafficContext } from "./traffic-ports.ts";
 
@@ -8,9 +8,12 @@ import { spotUnseen, type TrafficContext } from "./traffic-ports.ts";
 export const AMBULANCE = { idle: 0, coming: 1, loading: 2, leaving: 3 } as const;
 type AmbulanceState = (typeof AMBULANCE)[keyof typeof AMBULANCE];
 
+/** It stands this much (m) farther off for a space with none behind it. */
+const BEHIND_WORTH = 15;
+
 /**
- * The open world's ambulance: one call at a time, the others wait their turn (`AMBULANCE_QUEUE`). `call` sends an ambulance (a white police body with its lights on, leased from the movers) from a space at the edge of the district along the streets to the space nearest the scene,
- * where it stands `AMBULANCE_LOAD_SECONDS` with its lights on, then drives to another far space and is put away once it gets there (or at once when no eye sees it and none is near).
+ * The open world's ambulance: one call at a time, the others wait their turn (`AMBULANCE_QUEUE`). `call` sends an ambulance (a white pickup under an ambulance's body, its lights on, leased from the movers) from a space at the edge of the district along the streets to the space nearest the scene,
+ * where it stands `AMBULANCE_LOAD_SECONDS` with its lights on, or for as long as its crew are out of it (`crewIsOut`, `AMBULANCE_LOAD_MOST` at most), then drives to another far space and is put away once it gets there (or at once when no eye sees it and none is near).
  */
 export class AmbulanceService {
   state: AmbulanceState = AMBULANCE.idle;
@@ -22,6 +25,8 @@ export class AmbulanceService {
   victim = -1;
   /** Called with the victim (-1: unknown) when the ambulance has loaded and is about to leave: whoever holds their body lets it go. */
   onLoaded: ((victim: number) => void) | null = null;
+  /** Whether its crew are still out of it or carry somebody; null: it has none to wait for. */
+  crewIsOut: (() => boolean) | null = null;
   private readonly queueX = new Float64Array(AMBULANCE_QUEUE);
   private readonly queueZ = new Float64Array(AMBULANCE_QUEUE);
   private readonly queueVictim = new Int32Array(AMBULANCE_QUEUE);
@@ -37,7 +42,7 @@ export class AmbulanceService {
   }
 
   /**
-   * A call for someone down at (x, z), `victim` (-1: unknown), at crowd second `seconds`: the ambulance goes to the free space nearest, or when one is out already the call waits its turn. False when none is in the pool, there is no way,
+   * A call for someone down at (x, z), `victim` (-1: unknown), at crowd second `seconds`: the ambulance goes to the free space nearest with room behind it, or when one is out already the call waits its turn. False when none is in the pool, there is no way,
    * or the queue is full.
    */
   call(x: number, z: number, seconds: number, victim = -1): boolean {
@@ -52,7 +57,7 @@ export class AmbulanceService {
   }
 
   private start(x: number, z: number, seconds: number, victim: number): boolean {
-    const scene = nearestFreeSpot(this.context.spots, x, z, this.context.taken);
+    const scene = this.nearestSpot(x, z);
     if (scene < 0) return false;
     const depot = this.farSpot(scene);
     if (depot < 0) return false;
@@ -95,7 +100,7 @@ export class AmbulanceService {
     } else if (this.state === AMBULANCE.coming && handle.arrived) {
       this.state = AMBULANCE.loading;
       this.since = seconds;
-    } else if (this.state === AMBULANCE.loading && seconds - this.since >= AMBULANCE_LOAD_SECONDS) {
+    } else if (this.state === AMBULANCE.loading && seconds - this.since >= (this.crewIsOut?.() === true ? AMBULANCE_LOAD_MOST : AMBULANCE_LOAD_SECONDS)) {
       this.state = AMBULANCE.leaving;
       this.since = seconds;
       this.onLoaded?.(this.victim);
@@ -119,6 +124,23 @@ export class AmbulanceService {
     const { sight, sightBase } = this.context;
     const car = handle.car;
     return !sight.near(car.group.position.x, car.group.position.z, AMBULANCE_DEPOT_METRES / 2) && sight.unseenFor(sightBase + handle.index - this.fleet.first, seconds) >= sight.hideGrace;
+  }
+
+  /** The free space nearest (x, z), one with a car in the space behind it only when that saves `BEHIND_WORTH` m: she goes in at its back doors. -1 when there is none. */
+  private nearestSpot(x: number, z: number): number {
+    const { spots, taken } = this.context;
+    const isFree = (spot: number): boolean => spots.stays[spot] === 0 && taken[spot] === 0;
+    let best = -1;
+    let bestCost = Infinity;
+    for (let spot = 0; spot < spots.count; spot++) {
+      if (!isFree(spot)) continue;
+      const hasBehind = spot > 0 && hypot2(spots.x[spot - 1]! - spots.x[spot]!, spots.z[spot - 1]! - spots.z[spot]!) < 1.1 * PARKING_SPACE;
+      const cost = hypot2(spots.x[spot]! - x, spots.z[spot]! - z) + (hasBehind && !isFree(spot - 1) ? BEHIND_WORTH : 0);
+      if (cost >= bestCost) continue;
+      bestCost = cost;
+      best = spot;
+    }
+    return best;
   }
 
   /** The free space farthest from space `from` and at least `AMBULANCE_DEPOT_METRES` from it, one no eye sees before one some eye does; -1 when there is none. */
