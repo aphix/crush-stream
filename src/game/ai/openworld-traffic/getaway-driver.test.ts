@@ -169,6 +169,24 @@ describe("given somebody on the run at the wheel of a stolen car", () => {
     expect(least, "the least she is ahead of it (m)").toBeGreaterThan(0);
   });
 
+  // mutation: sed -i 's/^    else brakeForPeople(.*$//' src/game/ai/openworld-traffic/getaway-driver.ts
+  it("when somebody stands on the course ahead of her, then the race's brain does not take her over him", () => {
+    const { field, traffic, clock, car } = stolen();
+    runSeconds(field, traffic, clock, 1);
+    car.stand(ON_COURSE.x, ON_COURSE.z, ON_COURSE.yaw);
+    car.speed = ON_COURSE.speed;
+    const him = { count: 1, x: Float32Array.of(ON_COURSE.x), z: Float32Array.of(ON_COURSE.z + 90) };
+    traffic.setWalkers(him);
+    let nearest = Infinity;
+    let top = 0;
+    runSeconds(field, traffic, clock, 12, () => {
+      top = Math.max(top, car.speed);
+      nearest = Math.min(nearest, wayFrom(car, him.x[0]!, him.z[0]!));
+    });
+    expect(top, "control: at the race brain's pace (m/s)").toBeGreaterThan(ON_COURSE.speed);
+    expect(nearest, "the nearest her car's middle came to him (m)").toBeGreaterThan(3);
+  });
+
   // mutation: sed -i 's/^export const SHOVE = { moved: 0.5, chased: 1,/export const SHOVE = { moved: 0.5, chased: 1e9,/' src/game/ai/openworld-traffic/getaway-driver.ts
   it("when she is boxed in by what gives way only to a car driven hard at it, then she shoves herself free and drives on", () => {
     const run = stolen();

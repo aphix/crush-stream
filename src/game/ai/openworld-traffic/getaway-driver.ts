@@ -4,6 +4,7 @@ import { chargeBoost, clearDrive, idleDrive, type DriveInput } from "../../vehic
 import type { ClassStats } from "../../vehicle/vehicle-classes.ts";
 import type { RoadNetwork } from "../../world/openworld/openworld-roads.ts";
 import type { AiCar } from "../derby-ai.ts";
+import { brakeForPeople } from "../openworld-crime/pursuit-driver.ts";
 import { CourseDriver } from "./city-course.ts";
 import { PERSON_GAP, PERSON_REACH } from "./traffic-constants.ts";
 import type { TrafficDriver } from "./traffic-driver.ts";
@@ -17,9 +18,9 @@ const DASH = { done: 13, seconds: 3, turning: 5.5, over: 0.3, room: 16, beside: 
 const DASH_LEAVES = 0.3;
 /**
  * Not `moved` m on for `chased` s with the police behind her, `free` s without, she is boxed in: she shoves ahead for `ahead` s and back for `rolls` s by turns at up to `speed` m/s, her nose `off` rad (at `turn` rad/s) out of the
- * street's line to its middle, in the second half of the time to its curb, until she is `out` m from there and within `straight` rad of the street's line, where a route begins. After `seconds` of it she gets out. Slower than rolling back in a space (`SHUFFLE.speed`) is not getting on.
+ * street's line to its middle, in the second half of the time to its curb, until she is `out` m from there and within `lined` rad of the street's line, where a route begins. After `seconds` of it she gets out. Slower than rolling back in a space (`SHUFFLE.speed`) is not getting on.
  */
-export const SHOVE = { moved: 0.5, chased: 1, free: 4, ahead: 1, rolls: 0.8, speed: 8, off: 0.6, turn: 2, out: 6, straight: 0.2, seconds: 8 } as const;
+export const SHOVE = { moved: 0.5, chased: 1, free: 4, ahead: 1, rolls: 0.8, speed: 8, off: 0.6, turn: 2, out: 6, lined: 0.2, seconds: 8 } as const;
 const QUARTER_TURN = Math.PI / 2;
 
 /** What she is doing at the wheel. */
@@ -52,6 +53,12 @@ export class GetawayDriver {
   private readonly street: Float64Array;
   private readonly side: Int8Array;
   private readonly out: DriveInput = idleDrive();
+  private readonly onFoot = {
+    clearOfPeople: (x: number, z: number, yaw: number, look: number, side: number): number => {
+      const { people, walkers } = this.driver;
+      return clearAhead(walkers, null, x, z, yaw, clearAhead(people, people?.shown ?? null, x, z, yaw, look, side), side);
+    },
+  };
 
   /** The police cars are cars `policeFrom` up to `policeEnd`. */
   constructor(size: number, driver: TrafficDriver, network: RoadNetwork, policeFrom: number, policeEnd: number) {
@@ -143,6 +150,8 @@ export class GetawayDriver {
     if (this.does[slot] !== DOES.course) return null;
     const input = this.course.drive(self, cars, dt);
     if (input === null) this.leaveCourse(slot);
+    // The race's brain knows of nobody on foot.
+    else brakeForPeople(this.onFoot, self, self.x + self.vx, self.z + self.vz, input);
     return input;
   }
 
@@ -160,8 +169,7 @@ export class GetawayDriver {
   }
 
   private roomToPeople(self: AiCar, yaw: number): number {
-    const { people, walkers } = this.driver;
-    return clearAhead(walkers, null, self.x, self.z, yaw, clearAhead(people, people?.shown ?? null, self.x, self.z, yaw, 2 * PERSON_GAP, PERSON_REACH), PERSON_REACH);
+    return this.onFoot.clearOfPeople(self.x, self.z, yaw, 2 * PERSON_GAP, PERSON_REACH);
   }
 
   private beginShove(slot: number, self: AiCar, seconds: number): void {
@@ -181,7 +189,7 @@ export class GetawayDriver {
   /** One push of car `self`: over nobody on foot, whatever else is in the way. */
   private shove(slot: number, self: AiCar, cls: ClassStats, seconds: number): DriveInput | null {
     const isOut = hypot2(self.x - this.atX[slot]!, self.z - this.atZ[slot]!) > SHOVE.out;
-    if (isOut && Math.abs(wrapPi(this.street[slot]! - self.yaw)) < SHOVE.straight) {
+    if (isOut && Math.abs(wrapPi(this.street[slot]! - self.yaw)) < SHOVE.lined) {
       this.does[slot] = DOES.drives;
       this.stood[slot] = 0;
       this.lost[slot] = 1;
