@@ -149,6 +149,7 @@ const HOT = {
   "src/game/world/placements.ts": ["colliderGap"],
   "src/game/engine/engine-audio-feed.ts": ["pair", "wall", "frame", "slot", "touch", "enqueue", "scanCars", "scanPanes", "indexOf", "play", "scrapeSliding", "bodyMat"],
   "src/game/engine/engine-audio-steps.ts": ["frame", "touched"],
+  "src/game/world/openworld/street-screens.ts": ["keepOffScreens"],
   "src/game/engine/engine-audio-effects.ts": ["frame", "next", "placed", "hearSparks", "hearBodies", "hearScratches", "hearCrush", "hearParts", "dragPart", "hearSwing", "hearFlap", "emit", "loose", "hearWheels", "hearWheel", "hearHubs", "hearWater"],
   "src/game/present/ragdoll-step.ts": ["noteBodyHit", "logBodyHit", "isBody", "goDown"],
   "src/game/present/ragdoll-fall.ts": ["begin", "drive", "aim"],
