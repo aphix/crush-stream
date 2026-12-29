@@ -13,6 +13,7 @@ import { hasLogged } from "./society-custody.ts";
 import { GROUP } from "./society-groups.ts";
 import { releaseSeat } from "./society-seats.ts";
 
+/** No resident found for the call. */
 const NOBODY = -1;
 /** She stays where she is for so long (ticks) yet: until her row knows of the call. */
 const CALL_TICKS = EVENT_LEAD_TICKS + 4;

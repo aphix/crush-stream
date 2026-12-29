@@ -16,11 +16,14 @@ function lampGrid(d: Draft, deeps: readonly number[], acrosses: readonly number[
   for (const deep of deeps) for (const across of acrosses) d.lamp(0, deep, across);
 }
 
+/** How wide (m) the back room's restroom is. */
+const RESTROOM_WIDTH = 1.7;
+
 /** A restroom and shelves behind a wall at `deep`, its door at `doorAt`; the wall starts at the service stair's strip. */
 function backRoom(d: Draft, deep: number, from: number, doorAt: number): void {
   d.crossWall(0, deep, from, d.half, [doorway(doorAt)]);
   d.put("backShelf", 0, d.back - halfDepth("backShelf"), from + 1.75, toStreet);
-  d.spineWall(0, d.half - 1.7, deep, d.back, [doorway(deep + 0.7, 0.8)]);
+  d.spineWall(0, d.half - RESTROOM_WIDTH, deep, d.back, [doorway(deep + 0.7, 0.8)]);
   d.put("toilet", 0, d.back - halfDepth("toilet"), d.half - 0.5, toStreet);
   d.put("basin", 0, deep + 1.2, d.half - halfDepth("basin"), toLeft);
 }
