@@ -79,6 +79,20 @@ function coldAt(seed: number, minute: number): number {
   return clamp01(COLD.base + COLD.day * (2 * wander(seed ^ SALT.cold, minute, DAY) - 1) + COLD.night * night);
 }
 
+/** Between two hours the cold rises over both by less than this. */
+const HOURLY_MISS = 0.005;
+
+/** Whether it is cold enough for the ground to freeze at any time in the `hours` game hours after hour `hour` of the city of `seed`. */
+export function freezesWithin(seed: number, hour: number, hours: number): boolean {
+  for (let at = hour; at <= hour + hours; at++) if (coldAt(seed, at * HOUR) > FREEZES.from - HOURLY_MISS) return true;
+  return false;
+}
+
+/** Whether `choice` lays ice or snow on the ground, whatever the clock says. */
+export function fallsFrozen(choice: WeatherChoice): boolean {
+  return choice !== "auto" && (FORCED[choice].ice > 0 || FORCED[choice].snow > 0);
+}
+
 /** How much of what falls at this cold is snow. */
 function flakesAt(cold: number): number {
   return smooth((cold - SNOWS.from) / (SNOWS.to - SNOWS.from));

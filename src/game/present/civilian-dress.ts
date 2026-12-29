@@ -3,8 +3,9 @@ import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { LOOK, POLICE_HASH } from "../ai/civilians/civilian-crowd-constants.ts";
 import { DARK_HAIRS, DARK_TONE, hairOf, toneOf } from "../ai/civilians/civilian-descent.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
-import { ATTIRE_DRAWS, ATTIRE_WEAR, ATTIRE, CAP_COLOURS, LOOK_FIELD, LOOK_SCRAMBLE, MOUSTACHE_DRAWS, SHADES_DRAWS } from "./civilian-art-constants.ts";
-import { GREY_HAIRS, HAIRS, type DriverLook } from "./driver-look.ts";
+import { WINTER_WEAR } from "../ai/civilians/winter-wear.ts";
+import { ATTIRE_DRAWS, ATTIRE_WEAR, ATTIRE, CAP_COLOURS, LOOK_FIELD, LOOK_SCRAMBLE, MOUSTACHE_DRAWS, SHADES_DRAWS, WINTER_CAPS, WINTER_COATS } from "./civilian-art-constants.ts";
+import { GREY_HAIRS, HAIRS, OUTFIT, type DriverLook } from "./driver-look.ts";
 import { COP_LOOK } from "./dummy-dress.ts";
 import { FACE, FACES } from "./dummy-faces.ts";
 import { isUnderAge } from "./dummy-person.ts";
@@ -39,6 +40,10 @@ function fieldOf(scrambled: number, field: LookField): number {
   return (scrambled >>> field.shift) & ((1 << field.bits) - 1);
 }
 
+function capOf(scrambled: number): number {
+  return CAP_COLOURS[fieldOf(scrambled, LOOK_FIELD.shirt) % CAP_COLOURS.length]!;
+}
+
 /** Whether `look` is a foot cop's: the one who-hash no civilian has. */
 export function isPoliceLook(look: number): boolean {
   return (look & LOOK.hashMask) === POLICE_HASH;
@@ -59,6 +64,7 @@ export function dressOfPerson(look: number, colouring: number, marks: number, ag
   out.age = age;
   const young = isUnderAge(out);
   if (young) out.mustache = false;
+  if ((marks & WINTER_WEAR) !== 0) wrapUp(look, young, out);
   const isGrey = GREY_HAIRS.includes(out.hair);
   if (colouring === 0) {
     if (isGrey && age < GREY_FROM) out.hair = HAIRS[(look & LOOK.hashMask) % UNGREYED]!;
@@ -66,6 +72,21 @@ export function dressOfPerson(look: number, colouring: number, marks: number, ag
   }
   out.skin = SKINS[toneOf(colouring)]!;
   if (isGrey ? age < GREY_FROM : young || !DYED_HAIRS.includes(out.hair)) out.hair = HAIRS[hairOf(colouring)]!;
+}
+
+/** Long sleeves and long trousers over whatever bares arms or legs, in its own colours but for a coat's. */
+function wrapUp(look: number, young: boolean, out: DriverLook): void {
+  const scrambled = scrambleLook(look);
+  const draw = fieldOf(scrambled, LOOK_FIELD.cap);
+  const isLight = out.outfit === OUTFIT.TEE || out.outfit === OUTFIT.TOP;
+  if (isLight && !young && draw >= (1 << LOOK_FIELD.cap.bits) - WINTER_COATS) {
+    const coats = ATTIRE_WEAR[ATTIRE.SUIT]!.shirts;
+    out.outfit = OUTFIT.SUIT;
+    out.shirt = coats[fieldOf(scrambled, LOOK_FIELD.shirt) % coats.length]!;
+    return;
+  }
+  if (isLight) out.outfit = OUTFIT.LONG_SLEEVE;
+  if (out.outfit === OUTFIT.LONG_SLEEVE && draw < WINTER_CAPS) out.hat ??= capOf(scrambled);
 }
 
 /** `out` dressed as crowd look `look` says: build (the look's own woman bit), today's clothes, hair, cap, face; the same look always dresses the same. Returns the attire the look drew. */
@@ -85,7 +106,7 @@ export function dressOfLook(look: number, out: DriverLook): number {
   out.shirt = shirt;
   out.pants = wear.trousers.length === 0 ? shirt : wear.trousers[fieldOf(scrambled, LOOK_FIELD.trousers) % wear.trousers.length]!;
   out.hair = HAIRS[fieldOf(scrambled, LOOK_FIELD.hair) % hairs]!;
-  out.hat = capped ? (attire === ATTIRE.DELIVERY ? shirt : CAP_COLOURS[fieldOf(scrambled, LOOK_FIELD.shirt) % CAP_COLOURS.length]!) : null;
+  out.hat = capped ? (attire === ATTIRE.DELIVERY ? shirt : capOf(scrambled)) : null;
   out.mustache = !woman && fieldOf(scrambled, LOOK_FIELD.moustache) < MOUSTACHE_DRAWS;
   out.shades = attire !== ATTIRE.SCRUBS && fieldOf(scrambled, LOOK_FIELD.shades) < SHADES_DRAWS;
   out.face = woman ? FACE.WOMAN : MAN_FACES[fieldOf(scrambled, LOOK_FIELD.face) % MAN_FACES.length]!;

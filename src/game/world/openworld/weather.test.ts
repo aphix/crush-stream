@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Misses } from "../../kernel/misses.test-util.ts";
-import { newWeather, WEATHER_CHOICES, weatherAt, type Weather } from "./weather.ts";
+import { fallsFrozen, freezesWithin, newWeather, WEATHER_CHOICES, weatherAt, type Weather } from "./weather.ts";
 
 const HOUR = 60;
 const DAY = 24 * HOUR;
@@ -200,6 +200,40 @@ describe("given a dry street when it begins to rain", () => {
     expect(wetAt(spell.to + 40), "forty minutes after").toBeGreaterThan(0.4);
     expect(wetAt(spell.to + 40), "forty minutes after").toBeLessThan(0.6);
     expect(wetAt(spell.to + 90), "an hour and a half after").toBe(0);
+  });
+});
+
+describe("given a month of nights and days in forty cities, and somebody who asks what is ahead", () => {
+  const FREEZING = 0.55;
+  const AHEAD = 30;
+
+  // mutation: sed -i 's/at <= hour + hours; at++/at < hour + 6; at++/' src/game/world/openworld/weather.ts
+  it("when any minute of the next thirty hours is at the freezing point or colder, then it is told, and nothing is when all are well over it", () => {
+    const now = newWeather();
+    const untold = new Misses();
+    const wrong = new Misses();
+    let cold = 0;
+    let mild = 0;
+    for (const seed of SEEDS) {
+      for (let hour = 0; hour < DAYS * 24; hour += 7) {
+        let coldest = 0;
+        for (let minute = hour * HOUR; minute <= (hour + AHEAD) * HOUR; minute += 5) coldest = Math.max(coldest, weatherAt(seed, minute, "auto", now).cold);
+        const isTold = freezesWithin(seed, hour, AHEAD);
+        if (coldest >= FREEZING) cold++;
+        if (coldest < FREEZING) mild++;
+        if (coldest >= FREEZING && !isTold) untold.note(`city ${seed}, hour ${hour}: ${coldest}`);
+        if (coldest < FREEZING - 0.01 && isTold) wrong.note(`city ${seed}, hour ${hour}: ${coldest}`);
+      }
+    }
+    expect(cold, "stretches with frost").toBeGreaterThan(100);
+    expect(mild, "stretches without").toBeGreaterThan(100);
+    expect(untold.count, untold.report("frost told")).toBe(0);
+    expect(wrong.count, wrong.report("no frost told in mild weather")).toBe(0);
+  });
+
+  // mutation: sed -i 's/FORCED\[choice\].ice > 0 || //' src/game/world/openworld/weather.ts
+  it("when the weathers a player can pick are asked, then sleet, ice and snow lie frozen and the others do not", () => {
+    expect(WEATHER_CHOICES.filter(fallsFrozen).join()).toBe("sleet,ice,snow");
   });
 });
 

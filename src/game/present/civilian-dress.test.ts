@@ -3,11 +3,13 @@ import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { BACKGROUND } from "../ai/civilians/civilian-backgrounds.ts";
 import { LOOK, POLICE_HASH } from "../ai/civilians/civilian-crowd-constants.ts";
 import { colouringOf, descentOf } from "../ai/civilians/civilian-descent.ts";
+import { WINTER_WEAR } from "../ai/civilians/winter-wear.ts";
 import { ATTIRE } from "./civilian-art-constants.ts";
 import { dressOfLook, dressOfPerson, isPoliceLook, skinOfLook } from "./civilian-dress.ts";
 import { GREY_HAIRS, HAIRS, OUTFIT, type DriverLook } from "./driver-look.ts";
-import { COP_LOOK } from "./dummy-dress.ts";
+import { COP_LOOK, dressRow } from "./dummy-dress.ts";
 import { FACE } from "./dummy-faces.ts";
+import { CUTS_AT, FLAGS_AT, HEELS, ROW_TEXELS, SHORT_SLEEVES } from "./dummy-rig.ts";
 
 const LOOKS = 2000;
 const LOOK_STEP = 0x9e3779b1;
@@ -81,6 +83,53 @@ describe("given two thousand crowd looks at every age", () => {
     expect(moustaches(30), "moustaches at 30").toBeGreaterThan(20);
     const changed = looks.filter((look) => !GREY_HAIRS.includes(at(look, 70).hair) && at(look, 70).hair !== at(look, 5).hair);
     expect(changed.length, "looks whose colour changes though it is not grey").toBe(0);
+  });
+});
+
+describe("given two thousand crowd looks in the cold, as children and grown up", () => {
+  const worn = (look: number, age: number, marks: number): DriverLook => {
+    const person = blankLook();
+    dressOfPerson(look, 0, marks, age, person);
+    return person;
+  };
+  const AGES = [4, 12, 30, 70] as const;
+  const FLOATS = 4;
+  /** Whether the garments drawn for `person` leave arms or legs bare. */
+  const isBare = (person: DriverLook): boolean => {
+    const row = new Float32Array(ROW_TEXELS * FLOATS);
+    dressRow(row, 0, false, person);
+    return (row[FLAGS_AT * FLOATS]! & (SHORT_SLEEVES | HEELS)) !== 0 || row[CUTS_AT * FLOATS + 1]! > 0;
+  };
+
+  // mutation: sed -i 's/^  if (isLight) out.outfit = OUTFIT.LONG_SLEEVE;$//' src/game/present/civilian-dress.ts
+  it("when they are dressed for it, then nobody has bare arms or legs, as many have in the warm", () => {
+    for (const age of AGES) {
+      expect(looks.filter((look) => isBare(worn(look, age, 0))).length, `bare arms or legs at ${age} in the warm`).toBeGreaterThan(LOOKS / 4);
+      expect(looks.filter((look) => isBare(worn(look, age, WINTER_WEAR))), `bare arms or legs at ${age} in the cold`).toHaveLength(0);
+    }
+  });
+
+  // mutation: sed -i 's/out.hat ??= capOf(scrambled)/out.hat = capOf(scrambled)/' src/game/present/civilian-dress.ts
+  it("when they are dressed for it, then a suit and a cap stay as they are, trousers keep their colour, and only a grown-up's top gives way to a coat of another", () => {
+    let coats = 0;
+    let caps = 0;
+    for (const look of looks) {
+      for (const age of AGES) {
+        const warm = worn(look, age, 0);
+        const cold = worn(look, age, WINTER_WEAR);
+        const hasCoat = warm.outfit !== OUTFIT.SUIT && cold.outfit === OUTFIT.SUIT;
+        coats += Number(hasCoat);
+        caps += Number(warm.hat === null && cold.hat !== null);
+        if (hasCoat) expect(age, "the age of somebody in a coat").toBeGreaterThanOrEqual(18);
+        else expect(cold.shirt, "her top's colour").toBe(warm.shirt);
+        if (warm.outfit === OUTFIT.SUIT) expect(cold.outfit, "a suit").toBe(OUTFIT.SUIT);
+        if (warm.hat !== null) expect(cold.hat, "a cap she has anyway").toBe(warm.hat);
+        expect(cold.pants, "her trousers' colour").toBe(warm.pants);
+        expect(cold.hair, "her hair").toBe(warm.hair);
+      }
+    }
+    expect(coats, "coats").toBeGreaterThan(LOOKS / 10);
+    expect(caps, "caps put on").toBeGreaterThan(LOOKS / 4);
   });
 });
 

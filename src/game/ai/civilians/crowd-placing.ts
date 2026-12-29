@@ -4,7 +4,7 @@ import { ACTIVITY, isSittingOrRising } from "./civilian-activity.ts";
 import { STATURE_OF_AGE } from "./civilian-ages.ts";
 import { dayOf } from "./civilian-clock.ts";
 import type { DoorSpot } from "./civilian-car-door.ts";
-import { DECISION_HZ, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
+import { DECISION_HZ, FLAG, NO_PLACE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { STRIDE_RADIANS_PER_METRE } from "./civilian-crowd-constants.ts";
 import { colouringOf } from "./civilian-descent.ts";
 import { LegPose, legPositionAt } from "./civilian-leg.ts";
@@ -15,6 +15,7 @@ import type { CrowdSeparation } from "./civilian-separation.ts";
 import { drawnAgeOf, type CityState } from "./civilian-state.ts";
 import { ActivityReading, type readActivity } from "./society-activity.ts";
 import type { CrowdPoses } from "./crowd-poses.ts";
+import { isDressedForCold, WINTER_WEAR } from "./winter-wear.ts";
 
 /** Where the driver's door of resident `resident`'s car stands (the spot and facing of a person at it, her feet's height there, her seat top's and her soles' on the cabin floor), filled for activity `code` (`ACTIVITY.carIn` or `carOut`); false when she has no car to be at. */
 export type DriverDoors = (resident: number, code: number, out: DoorSpot) => boolean;
@@ -35,6 +36,8 @@ export class CrowdPlacing {
   readonly doorStanding: Uint8Array;
   /** The tick each resident's marks were last read at: they are asked for once a tick, not every frame. */
   private readonly marksTick: Int32Array;
+  private dressedTick = -1;
+  private dressedWeather = 0;
   private readonly door: DoorSpot = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
   private readonly pose = new LegPose();
   /** Of the class, not a literal like it: with two shapes of reading V8 boxes the numbers `readActivity` writes into it, for everybody asked about. */
@@ -58,7 +61,9 @@ export class CrowdPlacing {
     const reading = this.reading;
     const door = this.door;
     const { nodeX, nodeZ } = state.map.graph;
-    const day = dayOf(Math.floor(seconds * DECISION_HZ), state.startHour);
+    const tick = Math.floor(seconds * DECISION_HZ);
+    const day = dayOf(tick, state.startHour);
+    if (tick !== this.dressedTick) this.dressForCold(state, poses, tick);
     for (let resident = 0; resident < state.capacity; resident++) {
       const intBase = resident * RESIDENT_INT_STRIDE;
       shown[resident] = 0;
@@ -141,10 +146,23 @@ export class CrowdPlacing {
       fixed[resident] = reading.fixed || atCar ? 1 : 0;
       this.describe(resident, atCar, state, poses);
       if (reading.onCar > 0 && bonnets !== null && bonnets(reading.x, reading.z, door)) this.liftOntoCar(resident, poses, separation);
-      const tick = Math.floor(seconds * DECISION_HZ);
       if (this.marksTick[resident] === tick) continue;
       this.marksTick[resident] = tick;
-      poses.marks[resident] = marksWord(state, resident, tick);
+      poses.marks[resident] = marksWord(state, resident, tick) | (poses.marks[resident]! & WINTER_WEAR);
+    }
+  }
+
+  /** Whoever may be in view keeps on what she has, unless somebody moved the clock or picked the weather. */
+  private dressForCold(state: CityState, poses: CrowdPoses, tick: number): void {
+    const { marks } = poses;
+    const isAnew = this.dressedTick < 0 || Math.abs(tick - this.dressedTick) > TICKS_PER_GAME_HOUR || state.weather !== this.dressedWeather;
+    this.dressedTick = tick;
+    this.dressedWeather = state.weather;
+    for (let resident = 0; resident < state.capacity; resident++) {
+      const base = resident * RESIDENT_INT_STRIDE;
+      if (state.ints[base + RESIDENT_INT.alive] === 0 || state.ints[base + RESIDENT_INT.species] !== SPECIES.person) continue;
+      if (!isAnew && mayBeInView(state, resident, poses, tick)) continue;
+      marks[resident] = isDressedForCold(state, resident, tick) ? marks[resident]! | WINTER_WEAR : marks[resident]! & ~WINTER_WEAR;
     }
   }
 
@@ -169,7 +187,7 @@ export class CrowdPlacing {
     poses.age[resident] = drawnAgeOf(state, resident, dayOf(tick, state.startHour));
     poses.look[resident] = lookOf(state.seed, state.ints, resident * RESIDENT_INT_STRIDE);
     poses.colouring[resident] = colouringOf(state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.descent]!);
-    poses.marks[resident] = marksWord(state, resident, tick);
+    poses.marks[resident] = marksWord(state, resident, tick) | (poses.marks[resident]! & WINTER_WEAR);
   }
 
   /** Someone asleep, from the reading just taken: drawn in her bed and nowhere in the street's way. */
@@ -209,6 +227,13 @@ export class CrowdPlacing {
       surfaceY[resident] = reading.surfaceY;
     }
   }
+}
+
+/** Whether `resident` was drawn at the last step, sits in a car or is in the police's hands. */
+function mayBeInView({ ints }: CityState, resident: number, { shown, atWheel }: CrowdPoses, tick: number): boolean {
+  const base = resident * RESIDENT_INT_STRIDE;
+  if (shown[resident] === 1 || atWheel[resident] === 1 || (ints[base + RESIDENT_INT.flags]! & FLAG.custody) !== 0) return true;
+  return ints[base + RESIDENT_INT.carOwner] !== NO_PLACE && tick > ints[base + RESIDENT_INT.departTick]! && tick <= ints[base + RESIDENT_INT.arriveTick]!;
 }
 
 /** Every civilian who walks a stoop's door spur, or sits down on its treads, sits there or gets up from them, stands at the step under her: she leaves her door at the sill's height, goes down to the street, and the reverse coming home; a sitter is at her tread's height from her first frame to her last, so she neither drops into the steps as she sits nor as she rises. */

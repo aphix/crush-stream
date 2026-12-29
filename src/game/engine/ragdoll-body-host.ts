@@ -35,6 +35,10 @@ export class RagdollBodyHost {
     return started;
   }
 
+  dress(slot: number, look: DriverLook): void {
+    this.ragdolls().pickMesh.dress(slot, false, look);
+  }
+
   stop(slot: number): void {
     this.ragdolls().stopWalker(slot);
   }

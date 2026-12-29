@@ -4,6 +4,7 @@ import { hypot2 } from "../kernel/physics-core.js";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { DOWNED_LIFE_SECONDS, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { createCrowdPoses, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { WINTER_WEAR } from "../ai/civilians/winter-wear.ts";
 import { BODY_POSTURE } from "../net/body-codec.ts";
 import type { FigureStrike } from "../scenes/figure-strike.ts";
 import { sightWhere } from "../present/civilian-art.test-util.ts";
@@ -71,6 +72,22 @@ describe("given a 14-year-old walking by an eye", () => {
     poses.age[0] = 14;
     run(SETTLE_STEPS);
     expect(host.bodies.get(bodies.slotOf(0))!.look.age).toBe(14);
+  });
+});
+
+describe("given two people walking by an eye, one of whom is run down", () => {
+  // mutation: sed -i 's/^      this.changeClothes(body, poses);$//' src/game/engine/openworld-bodies.ts
+  it("when snow is picked, then the body of the one on her feet has winter clothes on at the next step, and the one lying keeps what she has", () => {
+    const { host, poses, bodies, run } = world();
+    walker(poses, 0, 3, 0);
+    walker(poses, 1, -3, 0);
+    run(SETTLE_STEPS);
+    bodies.knock(strikeOn(1));
+    poses.marks[0] = poses.marks[1] = WINTER_WEAR;
+    run(1);
+    const marksOf = (civilian: number): number => host.bodies.get(bodies.slotOf(civilian))!.look.marks! & WINTER_WEAR;
+    expect(marksOf(0), "on her feet").toBe(WINTER_WEAR);
+    expect(marksOf(1), "lying").toBe(0);
   });
 });
 

@@ -6,7 +6,9 @@ import { POPULATION, POPULATION_TIER } from "../ai/civilians/civilian-crowd-cons
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { newCrowd } from "../ai/civilians/civilian-crowd.test-util.ts";
 import { ageOf } from "../ai/civilians/civilian-state.ts";
+import { isPerson } from "../ai/civilians/crowd-poses.ts";
 import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
+import { WINTER_WEAR } from "../ai/civilians/winter-wear.ts";
 import { fillCommuterFeed } from "../ai/civilians/society-commuters.ts";
 import { isOnTowDuty } from "../ai/civilians/society-tow.ts";
 import { REV_SECONDS } from "../ai/openworld-traffic/getaway-driver.ts";
@@ -23,6 +25,8 @@ import { MAX_SEATS, SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
 import { PLACE_NAMES } from "../world/openworld/openworld-programme.ts";
+import { dressOfRow } from "../present/civilian-dress.ts";
+import { type DriverLook, OUTFIT } from "../present/driver-look.ts";
 import { CarPeople } from "./engine-openworld-car-people.ts";
 
 const map = buildOpenWorldMap(layOutLots());
@@ -598,6 +602,28 @@ describe("given the people of a city and how they are dressed in a car", () => {
     const grownUp = everybody.find((resident) => ageOf(state, resident, day) >= ADULT_AGE)!;
     expect([child, grownUp].every((resident) => resident !== undefined), "control: the city has both").toBe(true);
     for (const resident of [child, grownUp]) expect(people.lookOf(resident).age, `resident ${resident}`).toBe(ageOf(state, resident, day));
+  });
+
+  // mutation: sed -i 's/ | (poses.marks\[resident\]! \& WINTER_WEAR);/;/' src/game/engine/engine-openworld-car-people.ts
+  it("when her row has her in winter clothes and when it has not, then in a car she wears what she wears in the street", () => {
+    const { crowd, people } = machine();
+    const { poses } = crowd;
+    const street: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
+    let bare = 0;
+    for (let resident = 0; resident < poses.count; resident++) {
+      if (!isPerson(poses, resident)) continue;
+      crowd.dress(resident);
+      for (const wear of [0, WINTER_WEAR]) {
+        poses.marks[resident] = (poses.marks[resident]! & ~WINTER_WEAR) | wear;
+        dressOfRow(poses, resident, street);
+        const inCar = people.lookOf(resident);
+        expect(inCar.outfit, `outfit of resident ${resident}, wear ${wear}`).toBe(street.outfit);
+        expect(inCar.shirt, `top of resident ${resident}, wear ${wear}`).toBe(street.shirt);
+        expect(inCar.hat, `cap of resident ${resident}, wear ${wear}`).toBe(street.hat);
+        if (wear === 0 && (street.outfit === OUTFIT.TEE || street.outfit === OUTFIT.TOP)) bare++;
+      }
+    }
+    expect(bare, "control: people in a tee or a top in the warm").toBeGreaterThan(5);
   });
 });
 

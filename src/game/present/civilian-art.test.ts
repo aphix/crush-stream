@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { BACKGROUND } from "../ai/civilians/civilian-backgrounds.ts";
 import { POLICE_HASH } from "../ai/civilians/civilian-crowd-constants.ts";
 import { colouringOf, descentOf } from "../ai/civilians/civilian-descent.ts";
+import { WINTER_WEAR } from "../ai/civilians/winter-wear.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { CivilianArt } from "./civilian-art.ts";
 import { DETAIL_KEEP_M, DETAIL_NEAR_M, DETAIL_SLOTS, FAR_DRAW, FIGURE_FLOATS, NEAR_DRAW, NEAR_SLOTS, SLOTS_PER_DUMMY_MESH } from "./civilian-art-constants.ts";
@@ -148,6 +149,33 @@ describe("given a boy whose look has a moustache and somebody of twenty whose lo
     expect(drawnAs(whiskered, 10).mustache, "a moustache at ten").toBe(false);
     expect(GREY_HAIRS.includes(drawnAs(grey, 70).hair), "control: grey at seventy").toBe(true);
     expect(GREY_HAIRS.includes(drawnAs(grey, 20).hair), "grey at twenty").toBe(false);
+  });
+});
+
+describe("given two people with one look, whose coat is not the colour of her top, one near enough for the dummy and one far off", () => {
+  // mutation: sed -i 's/^  return (poses.marks\[civilian\]! \& WINTER_WEAR) === 0 ? 1 : 2;/  return poses.marks[civilian]! < 0 ? 2 : 1;/' src/game/present/civilian-art.ts
+  it("when both put on their winter clothes and take them off again, then the far figure is in the dummy's colours each time", () => {
+    const summer: DriverLook = { ...SCRATCH_LOOK };
+    const winter: DriverLook = { ...SCRATCH_LOOK };
+    let look = 0;
+    do {
+      look++;
+      dressOfPerson(look, 0, 0, 30, summer);
+      dressOfPerson(look, 0, WINTER_WEAR, 30, winter);
+    } while (summer.shirt === winter.shirt);
+    const poses = posesAlongStreet([5, 60]);
+    poses.look.fill(look);
+    poses.marks.fill(0);
+    poses.age.fill(30);
+    const art = new CivilianArt(1, 2);
+    const colour = new THREE.Color();
+    for (const { marks, dress } of [{ marks: 0, dress: summer }, { marks: WINTER_WEAR, dress: winter }, { marks: 0, dress: summer }]) {
+      poses.marks.fill(marks);
+      art.update(poses, 0, 0, IN_SIGHT, FRAME_SECONDS);
+      const red = new THREE.Color().setHex(dress.shirt).r;
+      expect(art.dummies[0]!.colourOf(0, ROLE.SHIRT, colour).r, `the dummy's top, marks ${marks}`).toBeCloseTo(red, 4);
+      expect(art["instances"].shirts[0]!, `the far figure's top, marks ${marks}`).toBeCloseTo(red, 4);
+    }
   });
 });
 

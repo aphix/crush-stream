@@ -54,6 +54,10 @@ export class FakeBodyHost {
     return slot;
   }
 
+  dress(slot: number, look: DriverLook): void {
+    this.bodies.get(slot)!.look = { ...look };
+  }
+
   stop(slot: number): void {
     this.stopped.push(slot);
     const body = this.bodies.get(slot);

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { WINTER_WEAR } from "../ai/civilians/winter-wear.ts";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
@@ -90,7 +91,7 @@ export class CivilianArt {
   private eyeX = 0;
   private eyeZ = 0;
   private readonly instances: CivilianFigures;
-  /** Per civilian: the look her cached figure colours (shirt, trousers, skin, linear) were made from, and whether there are any. */
+  /** Per civilian: the look her cached figure colours (shirt, trousers, skin, linear) were made from, and which clothes (`clothesOf`; 0: there are none). */
   private readonly figureLook: Uint32Array;
   private readonly figureCached: Uint8Array;
   private readonly figureColours: Float32Array;
@@ -362,12 +363,12 @@ export class CivilianArt {
     writeLinearColour(this.dress.pants, this.figureColours, at + TROUSERS_AT);
     writeLinearColour(skinOfLook(this.dress), this.figureColours, at + SKIN_AT);
     this.figureLook[civilian] = poses.look[civilian]!;
-    this.figureCached[civilian] = 1;
+    this.figureCached[civilian] = clothesOf(poses, civilian);
   }
 
   /** Instance `instance` standing where civilian `civilian` does, in her clothes, striding at her phase. */
   private writeFigure(instance: number, poses: CrowdPoses, civilian: number): void {
-    if (this.figureCached[civilian] === 0 || this.figureLook[civilian] !== poses.look[civilian]) this.cacheFigureColours(poses, civilian);
+    if (this.figureCached[civilian] !== clothesOf(poses, civilian) || this.figureLook[civilian] !== poses.look[civilian]) this.cacheFigureColours(poses, civilian);
     const { matrices, shirts, trousers, skins, gaits } = this.instances;
     const matrixAt = instance * FIGURE_FLOATS.MATRIX;
     const colourAt = instance * FIGURE_FLOATS.COLOUR;
@@ -390,6 +391,11 @@ export class CivilianArt {
     gaits[gaitAt + FIGURE_GAIT.HEAD_YAW] = gaze === null ? 0 : Math.max(-FIGURE_HEAD_YAW_LIMIT, Math.min(FIGURE_HEAD_YAW_LIMIT, gaze.headYaw[civilian]! + gaze.torsoTwist[civilian]!));
     gaits[gaitAt + FIGURE_GAIT.HEAD_PITCH] = gaze === null ? 0 : gaze.headPitch[civilian]!;
   }
+}
+
+/** 2 for a civilian in her winter clothes, 1 for one in what her look draws. */
+function clothesOf(poses: CrowdPoses, civilian: number): number {
+  return (poses.marks[civilian]! & WINTER_WEAR) === 0 ? 1 : 2;
 }
 
 /** `slots` posed dummies of `geometry` in meshes of at most `SLOTS_PER_DUMMY_MESH`, none out yet. */

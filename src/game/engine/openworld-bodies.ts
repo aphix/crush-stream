@@ -5,6 +5,7 @@ import { DOWNED_LIFE_SECONDS, LOOK } from "../ai/civilians/civilian-crowd-consta
 import { punchGap } from "../ai/civilians/civilian-contact.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { HABITS } from "../ai/civilians/society-idle.ts";
+import { WINTER_WEAR } from "../ai/civilians/winter-wear.ts";
 import { dressOfRow } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import { torsoOver } from "../present/ragdoll-rigs.ts";
@@ -82,6 +83,8 @@ export type BodyHost = {
   freeSlot(from: number): number;
   /** A walker in `slot` stands at (x, y, z) facing `yaw`, dressed in `look`, moving at (vx, vz); the slot, -1 while the world is not up. */
   start(x: number, y: number, z: number, yaw: number, look: DriverLook, slot: number, vx: number, vz: number): number;
+  /** The body in `slot` wears `look` from now on. */
+  dress(slot: number, look: DriverLook): void;
   /** The body in `slot` goes (his slot is free again). */
   stop(slot: number): void;
   /** The torso's place into `out`; false while nobody is out in the slot. */
@@ -364,6 +367,7 @@ export class OpenWorldBodies {
     this.seconds = seconds;
     for (let body = 0; body < this.size; body++) {
       if (this.resident[body]! === NOBODY) continue;
+      this.changeClothes(body, poses);
       this.tend(body, poses, eyeX, eyeZ, dt);
       this.drawAs(body, poses);
     }
@@ -409,6 +413,15 @@ export class OpenWorldBodies {
     if (!isPosed) return;
     poses.x[civilian] = _torso.x;
     poses.z[civilian] = _torso.z;
+  }
+
+  /** A weather somebody picked has her in other clothes at once, but not where she lies struck. */
+  private changeClothes(body: number, poses: CrowdPoses): void {
+    const person = this.resident[body]!;
+    const look = this.looks[body]!;
+    if (person >= this.held.length || this.struckAt[body]! > -Infinity || ((poses.marks[person]! ^ (look.marks ?? 0)) & WINTER_WEAR) === 0) return;
+    dressOfRow(poses, person, look);
+    this.host.dress(this.slot[body]!, look);
   }
 
   private tend(body: number, poses: CrowdPoses, eyeX: number, eyeZ: number, dt: number): void {
@@ -604,7 +617,7 @@ export class OpenWorldBodies {
     const feet = Math.abs(poses.feetY[civilian]! - ground) > ON_STREET ? poses.feetY[civilian]! : ground;
     const started = this.host.start(x, feet, z, yaw, _look, slot, detSin(yaw) * speed, detCos(yaw) * speed);
     if (started < 0) return false;
-    this.seat(body, civilian, started, isAnimal(poses, civilian) ? ANIMAL_CLASS : OWN_CLASS);
+    this.seat(body, civilian, started, isAnimal(poses, civilian) ? ANIMAL_CLASS : OWN_CLASS, _look);
     return true;
   }
 
@@ -624,7 +637,8 @@ export class OpenWorldBodies {
   }
 
   /** Body `body` is `person`'s, standing in pool slot `slot`: this machine's own until `takeFor` has it follow a record. */
-  private seat(body: number, person: number, slot: number, classOf: number): void {
+  private seat(body: number, person: number, slot: number, classOf: number, look: DriverLook): void {
+    copyLook(look, this.looks[body]!);
     this.resident[body] = person;
     this.slot[body] = slot;
     this.downFor[body] = 0;
@@ -663,10 +677,9 @@ export class OpenWorldBodies {
     if (started < 0) return false;
     let body = 0;
     while (this.resident[body]! !== NOBODY) body++;
-    this.seat(body, person, started, classOf);
+    this.seat(body, person, started, classOf, look);
     this.followed[body] = 1;
     this.cap[body] = cap;
-    copyLook(look, this.looks[body]!);
     copyMotion(t, this.target[body]!);
     return true;
   }
