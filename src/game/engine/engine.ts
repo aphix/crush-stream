@@ -2507,7 +2507,7 @@ export class CrashEngine extends EngineGarage {
     return (LOD_RADIUS / (d * detTan(THREE.MathUtils.degToRad(this.camera.fov * 0.5)))) * halfHeightPx;
   }
 
-  /** A guest's grid revs: its own car from its local pedal, the others from the host's race rows (`heardPedal`); idle off the grid. */
+  /** A guest's grid revs: its own car from its local pedal, the others from the host's race rows (`heardPedal`); off the grid idle, but for a car of the city's somebody is about to get away in (`CarPeople.revsUp`). */
   private easeGridRevs(dt: number): void {
     const own = this.net.ownCar;
     const cars = this.live();
@@ -2517,6 +2517,7 @@ export class CrashEngine extends EngineGarage {
       const car = cars[i]!;
       let pedal = 0;
       if (grid && car.driverOut === null) pedal = i !== own ? this.race.heardPedal(i) : this.seat.mode === "drive" && this.seat.carIndex === own ? this.seat.intent.gas : 0;
+      else if (this.showOpenWorld && this.openWorld.people.revsUp(i, car, dt)) pedal = 1;
       car.gridRev = stepGridRev(car.gridRev, pedal, dt);
     }
   }

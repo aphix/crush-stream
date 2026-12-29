@@ -10,8 +10,10 @@ import { isOutOfCar } from "../ai/civilians/out-of-car.ts";
 import { canDriveAbout, CarsAboard, isUnseenInside, stayLeft } from "../ai/civilians/society-aboard.ts";
 import { isOnTowDuty, towDriverAt } from "../ai/civilians/society-tow.ts";
 import { isWreck } from "../ai/openworld-traffic/mover-fleet.ts";
+import { REV_SECONDS } from "../ai/openworld-traffic/getaway-driver.ts";
 import type { OpenWorldTraffic } from "../ai/openworld-traffic/openworld-traffic.ts";
 import { NEXT_OUT_SECONDS } from "../ai/openworld-traffic/traffic-constants.ts";
+import { hypot2 } from "../kernel/physics-core.js";
 import { dressOfPerson } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
@@ -52,6 +54,8 @@ export class CarPeople {
   private readonly lastDriver = new Int16Array(MAX_CARS).fill(NOBODY);
   /** Host: by car, the seconds until the next of its people gets out of it (`letOut`); 0 while nobody has to. */
   private readonly outIn = new Float64Array(MAX_CARS);
+  /** Guest: by car, how long (s) whoever got away in it has been at its wheel, up to `REV_SECONDS`. */
+  private readonly revved = new Float64Array(MAX_CARS);
   /** By resident, her dress and what it was made from: another object once either changes (`SeatedDrivers` tells two looks apart by them). */
   private readonly dresses = new Map<number, { look: number; marks: number; dress: DriverLook }>();
 
@@ -75,6 +79,7 @@ export class CarPeople {
     this.asksAgainAt = 0;
     this.lastDriver.fill(NOBODY);
     this.outIn.fill(0);
+    this.revved.fill(0);
     this.dresses.clear();
   }
 
@@ -157,6 +162,17 @@ export class CarPeople {
     const { crowd } = this;
     const resident = this.table().cityCar(carIndex) - GETAWAY_CODE;
     return crowd !== null && resident >= 0 && !isOutOfCar(crowd.state, resident, crowd.crowdSeconds) ? resident : NOBODY;
+  }
+
+  /** Guest, once a frame of `dt` s: whether whoever has just got into `car`, number `carIndex`, to get away revs it up, as the host has her do (`GetawayDriver`): the table names her, and it still stands. */
+  revsUp(carIndex: number, car: { readonly velocity: { readonly x: number; readonly z: number } }, dt: number): boolean {
+    if (this.getawayDriverOf(carIndex) < 0) {
+      this.revved[carIndex] = 0;
+      return false;
+    }
+    if (this.revved[carIndex]! >= REV_SECONDS) return false;
+    this.revved[carIndex] = this.revved[carIndex]! + dt;
+    return hypot2(car.velocity.x, car.velocity.z) < STANDS_SPEED;
   }
 
   /** The car `resident` got away in and still drives (`getawayDriverOf`), -1 for none. */

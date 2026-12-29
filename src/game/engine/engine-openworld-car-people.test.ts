@@ -9,6 +9,7 @@ import { ageOf } from "../ai/civilians/civilian-state.ts";
 import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import { fillCommuterFeed } from "../ai/civilians/society-commuters.ts";
 import { isOnTowDuty } from "../ai/civilians/society-tow.ts";
+import { REV_SECONDS } from "../ai/openworld-traffic/getaway-driver.ts";
 import type { OpenWorldTraffic } from "../ai/openworld-traffic/openworld-traffic.ts";
 import { AMBULANCE_CARS, KERB_CARS, MOVER_CARS, PATROL_CARS } from "../ai/openworld-traffic/traffic-constants.ts";
 import { Clock, emptyFeed, FakeField, makeTraffic, stepField } from "../ai/openworld-traffic/traffic-world.test-util.ts";
@@ -103,6 +104,27 @@ describe("given a car somebody got away from the police in", () => {
     host.crowd.putOut(thief, OUT_HOW.fled, { x: 4, y: 0, z: 4 }, { x: 1, z: 0 });
     tell(host, guest, 1.5);
     for (const { people } of [host, guest]) expect(people.occupantAt(CAR, SEAT_DRIVER), "out of it").toBe(-1);
+  });
+
+  // mutation: sed -i 's/^    if (this.revved\[carIndex\]! >= REV_SECONDS) return false;$//' src/game/engine/engine-openworld-car-people.ts
+  it("when the guest hears of it, then her engine screams there for as long as the host's does, once, and not in a car that is under way already", () => {
+    const host = machine();
+    const guest = machine();
+    const [CAR, UNDER_WAY] = [FIRST_POOL + ABOUT, FIRST_POOL + ABOUT + 1];
+    const thief = host.crowd.state.cast.length + 20;
+    const { traffic } = trafficOf(host.crowd);
+    const isStolen = (car: number): boolean => car === CAR || car === UNDER_WAY;
+    Object.assign(traffic, { isStolen, occupantAt: (car: number, seat: number) => (isStolen(car) && seat === SEAT_DRIVER ? thief + car - CAR : -1) });
+    const screams = (car: number, speed: number): number => {
+      let seconds = 0;
+      for (let frame = 0; frame < 3 * FRAME_HZ; frame++) if (guest.people.revsUp(car, { velocity: { x: speed, z: 0 } }, 1 / FRAME_HZ)) seconds += 1 / FRAME_HZ;
+      return seconds;
+    };
+    expect(screams(CAR, 0), "before he hears of it (s)").toBe(0);
+    stepBoth(host, guest, traffic, 1);
+    expect(screams(CAR, 0), "after it (s)").toBeCloseTo(REV_SECONDS, 1);
+    expect(screams(CAR, 0), "a second time (s)").toBe(0);
+    expect(screams(UNDER_WAY, 12), "in one under way (s)").toBe(0);
   });
 });
 

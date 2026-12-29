@@ -59,7 +59,7 @@ import { TrafficCables } from "./traffic-cables.ts";
 import { PullOut } from "./pull-out.ts";
 import { TurnBack } from "./turn-back.ts";
 import { LIGHT, lightState } from "./traffic-lights.ts";
-import type { PeopleField, WalkerField } from "./traffic-sight.ts";
+import { clearAhead, type PeopleField, type WalkerField } from "./traffic-sight.ts";
 import { blankRouteProjection, pointAtArc, projectOnRoute, type TripRoute } from "./trip-route.ts";
 
 /** The streets run along x and z: where the product of a route's direction components is under this, it is on a street's straight, not in a turn or swinging into a space (a car parked in line beside one stands across it). */
@@ -221,6 +221,12 @@ export class TrafficDriver {
     if (!this.exit.isSwinging(self.id)) return null;
     this.pedals.follow(self.id, out);
     return out;
+  }
+
+  /** How far (m) ahead of (x, z) along `yaw` the way is clear of everybody on foot within `side` m of that line, `look` at most. */
+  clearOfPeople(x: number, z: number, yaw: number, look: number, side: number): number {
+    const { people, walkers } = this;
+    return clearAhead(walkers, null, x, z, yaw, clearAhead(people, people?.shown ?? null, x, z, yaw, look, side), side);
   }
 
   /** How far (m) from (x, z) the point of `route` is that car `id` had come to at its last step. */

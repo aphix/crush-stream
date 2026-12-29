@@ -712,6 +712,18 @@ describe("given the player takes a resident's kerb car on foot", () => {
     expect(traffic.carPoseOf(OWNER, pose), "the owner has his car again").toBe(true);
   });
 
+  // mutation: sed -i 's/(id === own ? OWN_CAR_NEAR : Math.min(CAR_NEAR, bestCost))/Math.min(CAR_NEAR, bestCost)/' src/game/ai/openworld-traffic/openworld-traffic.ts
+  it("when its owner is on the run and a stranger's car stands nearer to her, then she goes for her own", () => {
+    const { field, traffic, id, spot } = takenWorld();
+    const x = traffic.parkingSpots.x[spot]! + 10;
+    const z = traffic.parkingSpots.z[spot]!;
+    const strangers = field.cars.findIndex((_, index) => index !== id && traffic.canTake(index, false));
+    expect(strangers, "control: a stranger's car, tried before hers").toBeLessThan(id);
+    field.cars[strangers]!.stand(x + 3, z, 0);
+    expect(traffic.carToTake(OWNER + 1, x, z, false, () => true), "control: anyone else takes the nearer").toBe(strangers);
+    expect(traffic.carToTake(OWNER, x, z, false, () => true)).toBe(id);
+  });
+
   // mutation: sed -i 's/ || heldByHuman(this.context, id) || this.isOnDuty(id) || ports.roped(id)/ || ports.roped(id)/' src/game/ai/openworld-traffic/openworld-traffic.ts
   it("when a player has it, rides in it or has left it, or a car is the police's, then nobody on the run can have it", () => {
     const { field, traffic, id } = takenWorld();

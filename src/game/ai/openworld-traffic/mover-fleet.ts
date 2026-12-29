@@ -250,6 +250,7 @@ export class MoverFleet {
     const slot = id - this.first;
     if (slot < 0 || slot >= this.size || this.state[slot] !== MOVER.driving || heldByHuman(this.context, id)) return null;
     const manner = this.seconds < this.mannerUntil[slot]! ? this.manner[slot]! : MANNER.usual;
+    if (this.stolen[slot] === 1) this.easeRevs(slot, manner, dt);
     // One shot at the wheel has no foot to put down.
     if (manner === MANNER.stands && !this.wheels.isAdrift(slot)) return FOOT_DOWN;
     const snaps = this.context.snaps;
@@ -294,22 +295,33 @@ export class MoverFleet {
     return getsAway ? this.getaway.dash(slot, snaps[id]!, snaps, input, dt) : input;
   }
 
-  /** Whether whoever drove off in slot `slot`'s car has its wheel, and nobody has shot her off it. */
+  /** Whether whoever drove off in slot `slot`'s car has its wheel: nobody has shot her off it, and the police do not have her pull over. */
   private getsAway(slot: number): boolean {
-    return this.stolen[slot] === 1 && this.wheels.mode[slot] === WHEEL.his;
+    return this.stolen[slot] === 1 && this.wheels.mode[slot] === WHEEL.his && this.handles[slot]!.driver === null;
+  }
+
+  /** Whether she drives for dear life: a police car is after her, or she has only just got away. */
+  private flees(slot: number): boolean {
+    return this.chaser[slot]! >= 0 || this.seconds < this.mannerUntil[slot]!;
+  }
+
+  /** The engine of slot `slot`'s stolen car screams while she revs it up, and no longer once somebody has her foot off it. */
+  private easeRevs(slot: number, manner: number, dt: number): void {
+    const { ports, snaps } = this.context;
+    const id = this.first + slot;
+    const car = ports.cars()[id]!;
+    const revs = snaps[id]!.alive && manner !== MANNER.stands && this.getsAway(slot) && this.getaway.isRevving(slot, this.seconds);
+    car.gridRev = stepGridRev(car.gridRev, revs ? 1 : 0, dt);
   }
 
   /** What she does in her getaway car by no route (`GetawayDriver`); null: she follows hers. */
   private ownWay(slot: number, dt: number): DriveInput | null {
-    const { ports, snaps } = this.context;
+    const { snaps } = this.context;
     const id = this.first + slot;
-    const car = ports.cars()[id]!;
-    const { alive } = snaps[id]!;
-    const revs = alive && this.getaway.isRevving(slot, this.seconds);
-    car.gridRev = stepGridRev(car.gridRev, revs ? 1 : 0, dt);
-    if (revs || !alive) return FOOT_DOWN;
-    // With nobody after her any more she waits in traffic like anyone.
-    const patience = this.seconds >= this.mannerUntil[slot]! ? Infinity : this.chaser[slot]! >= 0 ? SHOVE.chased : SHOVE.free;
+    if (this.getaway.isRevving(slot, this.seconds) || !snaps[id]!.alive) return FOOT_DOWN;
+    // With nobody after her any more she waits in traffic like anyone, but not where no way begins.
+    const isPressed = this.chaser[slot]! >= 0 || this.getaway.isLost(slot);
+    const patience = isPressed ? SHOVE.chased : this.flees(slot) ? SHOVE.free : Infinity;
     const own = this.getaway.drive(slot, snaps[id]!, snaps, this.classes[slot]!, patience, this.seconds, dt);
     if (own !== null) this.quitSpace(slot);
     return own === null && this.getaway.isLost(slot) ? FOOT_DOWN : own;
@@ -929,7 +941,7 @@ export class MoverFleet {
     }
     const { snaps } = this.context;
     const me = snaps[this.first + slot]!;
-    this.getaway.lookForCourse(slot, me, snaps, this.classes[slot]!, this.seconds < this.mannerUntil[slot]!);
+    this.getaway.lookForCourse(slot, me, snaps, this.classes[slot]!, this.flees(slot));
     if (this.getaway.hasOwnWay(slot)) return true;
     if (!this.getaway.isLost(slot)) return false;
     const them = this.chaser[slot]! >= 0 ? snaps[this.chaser[slot]!]! : me;

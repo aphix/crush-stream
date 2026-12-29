@@ -6,7 +6,7 @@ import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import { blankStrike, stood } from "../scenes/figure-strike.ts";
 import { blankEjection, type Ejection } from "../vehicle/ejection.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
-import { OnFootRig } from "./engine-onfoot.test-util.ts";
+import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 import { freshCity, somebodies, tripCar } from "./openworld-street.test-util.ts";
 
 /** The longest (s) until one of the traffic's cars sets out about town. */
@@ -49,6 +49,19 @@ function crash(id: number): void {
   e.carVel.copy(car.velocity);
   car.driverOut = "windshield";
   rig.engine["throwDriver"](e, rig.cars());
+}
+
+/** Runs `act` with this machine a guest. */
+function asGuest(act: () => void): void {
+  const net = rig.engine["net"];
+  const before = Object.getOwnPropertyDescriptor(net, "role");
+  Object.defineProperty(net, "role", { value: "client", configurable: true, writable: true });
+  try {
+    act();
+  } finally {
+    if (before === undefined) Reflect.deleteProperty(net, "role");
+    else Object.defineProperty(net, "role", before);
+  }
 }
 
 /** Dummies out that car `id` threw or ran down. */
@@ -97,10 +110,7 @@ describe("given a resident's car with three people in it", () => {
   it("when a guest sees the driver fly and then hears that he lies there, then the dummy that flew is the one that lies, and only a later one is thrown anew", () => {
     const { id, inside } = carWith(1);
     people().driverLook(id);
-    const net = rig.engine["net"];
-    const before = Object.getOwnPropertyDescriptor(net, "role");
-    Object.defineProperty(net, "role", { value: "client", configurable: true, writable: true });
-    try {
+    asGuest(() => {
       crash(id);
       expect(told(EVENT_KIND.knock, inside[0]!), "a guest tells nobody").toBe(0);
       const flew = rig.engine["ragdolls"].thrownSlot(id);
@@ -110,10 +120,33 @@ describe("given a resident's car with three people in it", () => {
       const look = people().lookOf(inside[0]!);
       expect(lies.throwFigure(strike, look, 60), "the first record").toBe(flew);
       expect(lies.throwFigure(strike, look, 60), "a later one").not.toBe(flew);
-    } finally {
-      if (before === undefined) Reflect.deleteProperty(net, "role");
-      else Object.defineProperty(net, "role", before);
-    }
+    });
+  });
+});
+
+describe("given a guest in the city", () => {
+  // mutation: sed -i 's/^      else if (this.showOpenWorld \&\& this.openWorld.people.revsUp(i, car, dt)) pedal = 1;$//' src/game/engine/engine.ts
+  it("when the host's word comes that somebody has the wheel of a standing car to get away in it, then its engine screams on this machine for a moment and is still again", () => {
+    const [thief] = somebodies(rig, 1);
+    const empty = (): number => traffic().snaps.findIndex((_, car) => car > 0 && traffic().canTake(car, false));
+    const { table } = rig.engine["desk"];
+    // What a host says of a car so taken, about one he took.
+    const taken = traffic().stealCar(empty(), thief!);
+    rig.run(FRAME);
+    const word = table.cityCar(taken);
+    table.setCityCar(taken, -1);
+    const id = empty();
+    expect(id, "control: another empty car").toBeGreaterThan(0);
+    const car = rig.cars()[id]!;
+    asGuest(() => {
+      rig.run(FRAME);
+      expect(car.gridRev, "before").toBe(0);
+      table.setCityCar(id, word);
+      rig.run(0.6);
+      expect(car.gridRev, "the revs").toBeGreaterThan(0.7);
+      rig.run(2);
+      expect(car.gridRev, "the revs two seconds later").toBeLessThan(0.05);
+    });
   });
 });
 

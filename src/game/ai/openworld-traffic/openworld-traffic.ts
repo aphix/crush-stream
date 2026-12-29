@@ -23,7 +23,7 @@ import { TowTruck, type TowDesk } from "./tow-truck.ts";
 import { TrafficDriver } from "./traffic-driver.ts";
 import { lightPhase } from "./traffic-lights.ts";
 import { CARLESS, heldByHuman, RESIDENT_CAPACITY, spotBlocked, STANDING, type TrafficCar, type TrafficContext, type TrafficPorts } from "./traffic-ports.ts";
-import { clearAhead, type CommuterFeed, type PeopleField, type TrafficSight, type WalkerField } from "./traffic-sight.ts";
+import type { CommuterFeed, PeopleField, TrafficSight, WalkerField } from "./traffic-sight.ts";
 
 export type { DrivenCar } from "./mover-fleet.ts";
 
@@ -173,8 +173,7 @@ export class OpenWorldTraffic {
 
   /** How far (m) ahead of (x, z) along `yaw` the way is clear of people within `side` m of that line, `look` at most. */
   clearOfPeople(x: number, z: number, yaw: number, look: number, side: number): number {
-    const { people, walkers } = this.driver;
-    return clearAhead(walkers, null, x, z, yaw, clearAhead(people, people?.shown ?? null, x, z, yaw, look, side), side);
+    return this.driver.clearOfPeople(x, z, yaw, look, side);
   }
 
   /** The phase and stage junction `junction` shows at crowd time `seconds` (`lightPhase`). */
@@ -267,7 +266,7 @@ export class OpenWorldTraffic {
       if (car === undefined) continue;
       const { x: carX, z: carZ } = car.group.position;
       const gap = hypot2(carX - x, carZ - z);
-      if (id === except || gap >= (id === own ? OWN_CAR_NEAR : CAR_NEAR) || gap >= bestCost || !this.canTake(id, bold) || !isClear(carX, carZ)) continue;
+      if (id === except || gap >= (id === own ? OWN_CAR_NEAR : Math.min(CAR_NEAR, bestCost)) || !this.canTake(id, bold) || !isClear(carX, carZ)) continue;
       // A kerb car drives off only as a car of the pool with its body.
       if (this.kerb.holds(id) && this.movers.standIn(car.style.id) < 0) continue;
       if (id === own) return id;
@@ -296,11 +295,11 @@ export class OpenWorldTraffic {
     return true;
   }
 
-  /** Whether somebody on the run can have car `id`: a sound one that stands empty at the kerb or in the road, or (`bold`) waits in the street with its driver in it; none on duty, on the hook, or that a player drove, sits in or left. */
+  /** Whether somebody on the run can have car `id`: a sound one that stands empty at the kerb or in the road, or (`bold`) waits in the street with its driver in it; none on duty, on the hook, that a player drove, sits in or left, or that somebody on the run had already and gave up. */
   canTake(id: number, bold: boolean): boolean {
     const { ports } = this.context;
     const car = ports.cars()[id];
-    if (car === undefined || car.stored || isWreck(car) || heldByHuman(this.context, id) || this.isOnDuty(id) || ports.roped(id) || ports.ridden(id)) return false;
+    if (car === undefined || car.stored || isWreck(car) || heldByHuman(this.context, id) || this.isOnDuty(id) || ports.roped(id) || ports.ridden(id) || this.movers.isStolen(id)) return false;
     if (!this.isEmptyCar(id)) return bold && this.movers.waitsInStreet(id);
     const spot = this.kerb.spotOf(id);
     // A kerb car that is nobody's has a paint of its own, which the car that drives off for it could not wear.

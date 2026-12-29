@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { SHOVE } from "./getaway-driver.ts";
 import type { OpenWorldTraffic } from "./openworld-traffic.ts";
-import { DENTED_SPEED } from "./traffic-constants.ts";
+import { WHEEL } from "./shot-wheel.ts";
+import { DENTED_SPEED, FLEE_SPEED, MANNER } from "./traffic-constants.ts";
 import { Clock, FakeField, type KinematicCar, makeTraffic, runSeconds, STEP_SECONDS, stepField } from "./traffic-world.test-util.ts";
 
 const FAR = 1500;
@@ -37,6 +38,15 @@ function stolen(): Getaway {
   expect(run.traffic.residentOf(id), "control: she is at the wheel").toBe(THIEF);
   run.traffic.evade(id, POLICE);
   return { ...run, id, car: run.field.cars[id]! };
+}
+
+/** As `stolen`, and she has just come on to the course's first straight at speed. */
+function onCourse(): Getaway {
+  const run = stolen();
+  runSeconds(run.field, run.traffic, run.clock, 1);
+  run.car.stand(ON_COURSE.x, ON_COURSE.z, ON_COURSE.yaw);
+  run.car.speed = ON_COURSE.speed;
+  return run;
 }
 
 const wayFrom = (car: KinematicCar, x: number, z: number): number => hypot2(car.group.position.x - x, car.group.position.z - z);
@@ -106,7 +116,7 @@ describe("given a stolen car that has been hit", () => {
     expect(top, "her best speed (m/s)").toBeGreaterThan(1.5 * DENTED_SPEED);
   });
 
-  // mutation: sed -i 's/^    if (revs || !alive) return FOOT_DOWN;/    if (revs) return FOOT_DOWN;/' src/game/ai/openworld-traffic/mover-fleet.ts
+  // mutation: sed -i 's/ || !snaps\[id\]!.alive) return FOOT_DOWN;/) return FOOT_DOWN;/' src/game/ai/openworld-traffic/mover-fleet.ts
   it("when its engine is dead, then she gets no more out of it, not a rev and not a shove", () => {
     const { field, traffic, clock, car } = stolen();
     car.deform.drivetrainAlive = false;
@@ -138,8 +148,95 @@ describe("given a stolen car that has been hit", () => {
   }
 });
 
+describe("given somebody other than her at the wheel of a stolen car, or in her way", () => {
+  const HOLDS = { throttle: 0, steer: 0, brake: 1, ebrake: false, boost: false };
+
+  // mutation: sed -i 's/ \&\& this.handles\[slot\]!.driver === null;$/;/' src/game/ai/openworld-traffic/mover-fleet.ts
+  it("when the police have her pull over on the course, then she stands and neither races on nor shoves", () => {
+    const { field, traffic, clock, id, car } = onCourse();
+    runSeconds(field, traffic, clock, 2);
+    traffic.drivenCarAt(id)!.driver = () => HOLDS;
+    runSeconds(field, traffic, clock, 5);
+    const { x, z } = car.group.position;
+    runSeconds(field, traffic, clock, 12);
+    expect(wayFrom(car, x, z), "how far she got after she stood (m)").toBeLessThan(0.1);
+    expect(traffic.isStolenParked(id), "she has not given the car up").toBe(false);
+  });
+
+  // mutation: sed -i 's/^    this.stood\[slot\] = 0;$/    this.stood[slot] = this.lost[slot] = 0;/' src/game/ai/openworld-traffic/getaway-driver.ts
+  it("when they let her go again, then she finds herself a way from where the course has taken her", () => {
+    const { field, traffic, clock, id } = onCourse();
+    runSeconds(field, traffic, clock, 2);
+    const route = (): number => traffic["driver"].offRoute(id, traffic["movers"]["routes"][id - traffic["movers"].first]!, field.cars[id]!.group.position.x, field.cars[id]!.group.position.z);
+    traffic.drivenCarAt(id)!.driver = () => HOLDS;
+    runSeconds(field, traffic, clock, 8);
+    expect(route(), "control: her old way is somewhere else (m)").toBeGreaterThan(20);
+    traffic.endEvade(id);
+    traffic.drivenCarAt(id)!.driver = null;
+    runSeconds(field, traffic, clock, 2);
+    expect(route(), "how far she is from the way she has (m)").toBeLessThan(6);
+  });
+
+  const FOOT_OFF: Record<string, (run: Getaway) => void> = {
+    "she is shot at": ({ traffic, id }) => void traffic.takeWheel(id, WHEEL.stop, 0, 0),
+    "a player pulls at her door": ({ traffic, id }) => traffic.behave(id, MANNER.stands, 7),
+  };
+  for (const [how, takeFootOff] of Object.entries(FOOT_OFF)) {
+    // mutation: sed -i 's/^    const revs = snaps.*$/    const revs = car.gridRev > 0.5 || this.getaway.isRevving(slot, this.seconds);/' src/game/ai/openworld-traffic/mover-fleet.ts
+    it(`when ${how} while she revs the engine up, then it screams no longer`, () => {
+      const run = stolen();
+      runSeconds(run.field, run.traffic, run.clock, 0.5);
+      expect(run.car.gridRev, "control: the revs").toBeGreaterThan(0.8);
+      takeFootOff(run);
+      runSeconds(run.field, run.traffic, run.clock, 2);
+      expect(run.car.gridRev, "the revs two seconds later").toBeLessThan(0.05);
+    });
+  }
+
+  // mutation: sed -i 's/^    return this.chaser\[slot\]! >= 0 || this.seconds < this.mannerUntil\[slot\]!;/    return this.seconds < this.mannerUntil[slot]!;/' src/game/ai/openworld-traffic/mover-fleet.ts
+  it("when a player at her door has had her hurry for a moment only, then with the police behind her she is still at the race brain's pace long after", () => {
+    const { field, traffic, clock, id, car } = onCourse();
+    traffic.behave(id, MANNER.bolts, 1);
+    let top = 0;
+    runSeconds(field, traffic, clock, 12, () => {
+      field.cars[POLICE]!.stand(car.group.position.x, car.group.position.z - 40, 0);
+      top = Math.max(top, car.speed);
+    });
+    expect(top, "her best speed (m/s)").toBeGreaterThan(1.3 * FLEE_SPEED);
+  });
+
+  // mutation: sed -i 's/const isPressed = this.chaser\[slot\]! >= 0 || /const isPressed = /' src/game/ai/openworld-traffic/mover-fleet.ts
+  it("when the same has happened and she is boxed in, then with the police behind her she shoves as soon as ever", () => {
+    const run = stolen();
+    run.traffic.behave(run.id, MANNER.bolts, 1);
+    const { gaveUpAfter } = boxedIn(run, 20, () => false);
+    expect(gaveUpAfter, "the seconds she held on").toBeLessThan(SHOVE.seconds + SHOVE.chased + 2);
+  });
+
+  // mutation: sed -i 's/ || this.getaway.isLost(slot);$/;/' src/game/ai/openworld-traffic/mover-fleet.ts
+  it("when she has run off the road and the police have lost her there, then she makes her own way back to it", () => {
+    const { field, traffic, clock, id, car } = onCourse();
+    runSeconds(field, traffic, clock, 1);
+    const off = ON_COURSE.x + 8.5;
+    car.stand(off, car.group.position.z, 0);
+    traffic.endEvade(id);
+    runSeconds(field, traffic, clock, 12);
+    expect(Math.abs(car.group.position.x - ON_COURSE.x), "from the middle of the street (m)").toBeLessThan(traffic.network.boxHalf);
+    expect(traffic.isStolenParked(id), "she has not given the car up").toBe(false);
+  });
+
+  // mutation: sed -i 's/ || this.movers.isStolen(id)) return false;/) return false;/' src/game/ai/openworld-traffic/openworld-traffic.ts
+  it("when she has given the car up and got out, then it is not to be had again, by her or anyone", () => {
+    const { traffic, id, car } = stolen();
+    traffic.abandon(id);
+    expect(traffic.isEmptyCar(id), "control: it stands empty").toBe(true);
+    expect(traffic.canTake(id, true)).toBe(false);
+    expect(traffic.carToTake(THIEF, car.group.position.x, car.group.position.z, true, () => true), "the car she goes for").not.toBe(id);
+  });
+});
+
 describe("given somebody on the run at the wheel of a stolen car", () => {
-  // mutation: sed -i 's/^const REV_SECONDS = 0.7;$/const REV_SECONDS = 0;/' src/game/ai/openworld-traffic/getaway-driver.ts
+  // mutation: sed -i 's/^export const REV_SECONDS = 0.7;$/export const REV_SECONDS = 0;/' src/game/ai/openworld-traffic/getaway-driver.ts
   it("when she has just got in, then the engine screams while the car still stands, and then she is off", () => {
     const { field, traffic, clock, car } = stolen();
     const { x, z } = car.group.position;
@@ -153,10 +250,7 @@ describe("given somebody on the run at the wheel of a stolen car", () => {
 
   // mutation: sed -i 's/^const ENTERS = { speed: 9,/const ENTERS = { speed: 900,/' src/game/ai/openworld-traffic/city-course.ts
   it("when she is on the city's course at speed, then the race's brain drives her round it faster than a police car that does 25 m/s all the way", () => {
-    const { field, traffic, clock, car } = stolen();
-    runSeconds(field, traffic, clock, 1);
-    car.stand(ON_COURSE.x, ON_COURSE.z, ON_COURSE.yaw);
-    car.speed = ON_COURSE.speed;
+    const { field, traffic, clock, car } = onCourse();
     let way = 0;
     let least = Infinity;
     const from = clock.seconds;
@@ -171,10 +265,7 @@ describe("given somebody on the run at the wheel of a stolen car", () => {
 
   // mutation: sed -i 's/^    else brakeForPeople(.*$//' src/game/ai/openworld-traffic/getaway-driver.ts
   it("when somebody stands on the course ahead of her, then the race's brain does not take her over him", () => {
-    const { field, traffic, clock, car } = stolen();
-    runSeconds(field, traffic, clock, 1);
-    car.stand(ON_COURSE.x, ON_COURSE.z, ON_COURSE.yaw);
-    car.speed = ON_COURSE.speed;
+    const { field, traffic, clock, car } = onCourse();
     const him = { count: 1, x: Float32Array.of(ON_COURSE.x), z: Float32Array.of(ON_COURSE.z + 90) };
     traffic.setWalkers(him);
     let nearest = Infinity;

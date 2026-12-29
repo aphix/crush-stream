@@ -8,10 +8,9 @@ import { brakeForPeople } from "../openworld-crime/pursuit-driver.ts";
 import { CourseDriver } from "./city-course.ts";
 import { PERSON_GAP, PERSON_REACH } from "./traffic-constants.ts";
 import type { TrafficDriver } from "./traffic-driver.ts";
-import { clearAhead } from "./traffic-sight.ts";
 
 /** She revs it up this long (s) before she lets the clutch go: long enough to be heard as one, short of what a cop needs to the door. */
-const REV_SECONDS = 0.7;
+export const REV_SECONDS = 0.7;
 /** She burns her tires away until she does `done` m/s, `seconds` at most: no faster than `turning` m/s with the wheel over by `over` or more or where her driver brakes for a corner, and not with a car less than `room` m ahead within `beside` m of her line. */
 const DASH = { done: 13, seconds: 3, turning: 5.5, over: 0.3, room: 16, beside: 2 } as const;
 /** The nitro she keeps for later. */
@@ -53,12 +52,6 @@ export class GetawayDriver {
   private readonly street: Float64Array;
   private readonly side: Int8Array;
   private readonly out: DriveInput = idleDrive();
-  private readonly onFoot = {
-    clearOfPeople: (x: number, z: number, yaw: number, look: number, side: number): number => {
-      const { people, walkers } = this.driver;
-      return clearAhead(walkers, null, x, z, yaw, clearAhead(people, people?.shown ?? null, x, z, yaw, look, side), side);
-    },
-  };
 
   /** The police cars are cars `policeFrom` up to `policeEnd`. */
   constructor(size: number, driver: TrafficDriver, network: RoadNetwork, policeFrom: number, policeEnd: number) {
@@ -83,19 +76,19 @@ export class GetawayDriver {
   /** She is at the wheel of slot `slot`'s car from crowd second `seconds` on. */
   begin(slot: number, seconds: number): void {
     this.end(slot);
+    this.lost[slot] = 0;
     this.revsUntil[slot] = seconds + REV_SECONDS;
     this.dashLeft[slot] = DASH.seconds;
     this.meter[slot] = 1;
   }
 
-  /** She is out of it. */
+  /** She is out of it, or somebody else has the wheel for now: where that leaves her on the course she still needs a way from there. */
   end(slot: number): void {
     if (this.onCourse === slot) this.leaveCourse(slot);
     this.does[slot] = DOES.drives;
     this.revsUntil[slot] = 0;
     this.dashLeft[slot] = 0;
     this.stood[slot] = 0;
-    this.lost[slot] = 0;
   }
 
   isRevving(slot: number, seconds: number): boolean {
@@ -151,7 +144,7 @@ export class GetawayDriver {
     const input = this.course.drive(self, cars, dt);
     if (input === null) this.leaveCourse(slot);
     // The race's brain knows of nobody on foot.
-    else brakeForPeople(this.onFoot, self, self.x + self.vx, self.z + self.vz, input);
+    else brakeForPeople(this.driver, self, self.x + self.vx, self.z + self.vz, input);
     return input;
   }
 
@@ -169,7 +162,7 @@ export class GetawayDriver {
   }
 
   private roomToPeople(self: AiCar, yaw: number): number {
-    return this.onFoot.clearOfPeople(self.x, self.z, yaw, 2 * PERSON_GAP, PERSON_REACH);
+    return this.driver.clearOfPeople(self.x, self.z, yaw, 2 * PERSON_GAP, PERSON_REACH);
   }
 
   private beginShove(slot: number, self: AiCar, seconds: number): void {
