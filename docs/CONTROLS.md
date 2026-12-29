@@ -1,6 +1,6 @@
 # Controls
 
-Every action, with its keyboard key, controller button and touch control. Keyboard and controller work together: per control, the stronger input wins. Browsers only expose a controller after its first button press; the HUD then shows "Xbox controller connected" (or PlayStation / Controller).
+Every action, with its keyboard key, controller button and touch control. Keyboard and controller work together: per control, the stronger input wins. Browsers only expose a controller after its first button press; the HUD then shows "Xbox controller connected" (or PlayStation / Controller). It is read only while the game's window has the focus, so a controller used in another window does nothing here.
 
 Hotkeys leave Ctrl / Cmd / Alt chords to the browser (Ctrl+R reloads, Ctrl+C copies) and skip keys typed into a text field, select or editable area.
 

@@ -116,11 +116,13 @@ describe("given a pad's haptic actuator", () => {
 describe("given gamepads plugged in and out of the browser's pad list", () => {
   const real = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   const stub = (pads: unknown[]): void => {
+    Object.defineProperty(globalThis, "document", { value: { hasFocus: () => true }, configurable: true });
     Object.defineProperty(globalThis, "navigator", { value: { getGamepads: () => pads }, configurable: true });
   };
   afterEach(() => {
     if (real) Object.defineProperty(globalThis, "navigator", real);
     else Reflect.deleteProperty(globalThis, "navigator");
+    Reflect.deleteProperty(globalThis, "document");
   });
 
   const pad = (actuator: HapticSource | undefined) => ({

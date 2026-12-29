@@ -260,7 +260,8 @@ export class GamepadInput {
   }
 
   poll(): PadState {
-    const pads = typeof navigator.getGamepads === "function" ? navigator.getGamepads() : null;
+    // Browsers hand a window its pads without the focus too: whoever plays something else beside the game would drive here as well.
+    const pads = typeof navigator.getGamepads === "function" && document.hasFocus() ? navigator.getGamepads() : null;
     let pad: Gamepad | null = null;
     if (pads) {
       const held = this.index >= 0 ? pads[this.index] : null;

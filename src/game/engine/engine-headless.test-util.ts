@@ -76,7 +76,7 @@ export function stubBrowser(): void {
       disconnect() {}
     },
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-    document: { createElement: element, addEventListener() {}, removeEventListener() {}, body: element(), documentElement: element() },
+    document: { hasFocus: () => true, createElement: element, addEventListener() {}, removeEventListener() {}, body: element(), documentElement: element() },
   });
   (globalThis as { window?: unknown }).window = globalThis;
 }
