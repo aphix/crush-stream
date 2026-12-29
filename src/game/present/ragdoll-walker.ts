@@ -265,6 +265,11 @@ class FacesAhead {
     }
     const beside = gap + FALLS_AWAY;
     const middle = reach.ahead(x, z, yaw, level + FACE_FROM, level + FACE_TO, SLIT, beside);
+    // His middle is in it: he was put there and is on his way out, whichever way he faces.
+    if (middle === 0) {
+      this.holds = 0;
+      return;
+    }
     // Only a shoulder brushes it: that turns him aside by itself.
     if (middle >= beside) {
       if (goesAlong) this.keepOff(left);
@@ -291,6 +296,8 @@ export class Walker {
   strength = 1;
   /** How big he is to a grown-up (`Doll.size`). */
   private size = 1;
+  /** He may have been stood up in a wall: true until he has once been clear of all of them, so a wall he only brushes later is none he was put in. */
+  private putInWall = false;
   /** How much of his torso's lag behind the root (m) his own travel explains: it grows as far as the root moves and is never more than the lag itself. */
   private slack = 0;
   /** Set each frame by the pool: another body stands within reach of him, so a lean can stagger but not fell him (`meetWalkers` decides). */
@@ -321,6 +328,8 @@ export class Walker {
   /** What he does not step on stops him by this, which moves his root out from it (x, z m). */
   private readonly faces = new FacesAhead();
   private readonly off = new Float64Array(2);
+  /** How fast (x, z m/s) that moved his root, fading as the hold brings his torso after it. */
+  private readonly keptOff = new Float64Array(2);
   /** What he does off the ground, and how he holds himself there. */
   readonly leap = new Leap(this.reach);
   private readonly leapPose = new LeapPose();
@@ -837,6 +846,11 @@ export class Walker {
     const out = carry > 0 ? Math.min(CARRY_EXPLAINS, Math.max(0, (dx * this.carried[0]! + dz * this.carried[1]!) / carry)) / carry : 0;
     dx -= out * this.carried[0]!;
     dz -= out * this.carried[1]!;
+    // Kept off a face (`keptOff`), his root goes out from it at once and the hold swings his torso after it and past it: that much, either way along it, is his own doing.
+    const kept = hypot2(this.keptOff[0]!, this.keptOff[1]!);
+    const swung = kept > 0 ? Math.max(-kept, Math.min(kept, (dx * this.keptOff[0]! + dz * this.keptOff[1]!) / kept)) / kept : 0;
+    dx -= swung * this.keptOff[0]!;
+    dz -= swung * this.keptOff[1]!;
     // A wall ahead takes any amount off his way; any other solid only stops the root's own motion: a change inside the ball whose diameter is that velocity reversed.
     const sin = detSin(this.loco.yaw);
     const cos = detCos(this.loco.yaw);
@@ -906,6 +920,7 @@ export class Walker {
     this.state = "stand";
     this.loco.reset(yaw);
     this.framesOnFoot = 0;
+    this.putInWall = true;
     this.faces.forget();
     this.hopUp = 0;
     this.floor.perch = null;
@@ -921,6 +936,7 @@ export class Walker {
     this.slack = 0;
     this.push.fill(0);
     this.carried.fill(0);
+    this.keptOff.fill(0);
     _point.x = at.x;
     _point.y = at.y;
     _point.z = at.z;
@@ -938,6 +954,9 @@ export class Walker {
     this.faces.step(dt, this.reach, this.floor, this.gait.pathX, this.gait.pathZ, this.loco, this.command, this.off);
     this.gait.pathX += this.off[0]!;
     this.gait.pathZ += this.off[1]!;
+    const fades = Math.exp(-HOLD_RATE * dt);
+    const fresh = hypot2(this.off[0]!, this.off[1]!) / dt >= hypot2(this.keptOff[0]!, this.keptOff[1]!) * fades;
+    for (let i = 0; i < 2; i++) this.keptOff[i] = fresh ? this.off[i]! / dt : this.keptOff[i]! * fades;
     this.faces.limit(this.gait);
     this.gait.update(dt, this.loco, this.groundAt, doll.cur, 3);
     this.heldArm();
@@ -1075,13 +1094,15 @@ export class Walker {
     return false;
   }
 
-  /** A torso held back by the world (a wall, a car) brings the root back to within `LEASH` of it, and he goes no faster than he is moving; held by an edge he can clear, he sidesteps it. */
+  /** A torso held back by the world (a wall, a car) brings the root back to within `LEASH` of it, and he goes no faster than he is moving; held by an edge he can clear, he sidesteps it. A torso the world pushes out of a wall he was put in takes the root all the way with it: left in the wall, the root's distance would read as a blow. */
   private holdRootToBody(doll: Doll, dt: number): void {
     const dx = this.anchorPos[0]! - doll.cur[0]!;
     const dz = this.anchorPos[2]! - doll.cur[2]!;
     const slip = hypot2(dx, dz);
-    const leash = LEASH * this.size;
-    if (slip < leash) return;
+    const inWall = this.putInWall && this.reach.inWall(this.anchorPos[0]!, this.floor.level, this.anchorPos[2]!, this.loco.yaw);
+    if (this.framesOnFoot > FIRST_LOOKS) this.putInWall = inWall;
+    const leash = inWall ? 0 : LEASH * this.size;
+    if (slip <= leash) return;
     const back = (slip - leash) / slip;
     const sin = detSin(this.loco.yaw);
     const cos = detCos(this.loco.yaw);
