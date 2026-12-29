@@ -131,7 +131,7 @@ describe("given somebody drawn as a figure of the crowd, as the body near a play
     expect(Math.abs(teen.soles - grown.soles), "her soles off a grown-up's height over the street (m)").toBeLessThan(CLOSE_M);
   });
 
-  // mutation: sed -i 's/^    if (d.size !== size) resize(d, size);/    d.size = size;/' src/game/present/ragdoll-pool.ts
+  // mutation: sed -i 's/^    if (d.size !== size || d.rig !== rig) resize(d, size, rig);/    d.size = size;/' src/game/present/ragdoll-pool.ts
   it("when a 13-year-old is felled, then she lies on the street, neither over it nor in it", () => {
     const slot = sys.throwFigure(felled(-1, 0, 0, 0, 0, 1, blankStrike()), [], look(13), 60);
     run(4);
@@ -166,7 +166,7 @@ describe("given the body of a 13-year-old and a grown-up's", () => {
     }
   });
 
-  // mutation: sed -i 's/^    if (d.size !== size) resize(d, size);/    void size;/' src/game/present/ragdoll-pool.ts
+  // mutation: sed -i 's/^    if (d.size !== size || d.rig !== rig) resize(d, size, rig);/    void size;/' src/game/present/ragdoll-pool.ts
   it.each([3, 7, 13])("when a shot meets somebody of %i in the face, then it lands on the head of her body, where a grown-up's body has none", (age) => {
     standBody(age);
     const { soles, crown } = span(sys.pickMesh, WALKER_SLOT);
@@ -177,7 +177,7 @@ describe("given the body of a 13-year-old and a grown-up's", () => {
     expect(partAt(sys["dolls"][WALKER_SLOT]!.bodies, at), "control: the grown-up's part at that point").not.toBe(HEAD);
   });
 
-  // mutation: sed -i 's/^    if (d.size !== size) resize(d, size);/    void size;/' src/game/present/ragdoll-pool.ts
+  // mutation: sed -i 's/^    if (d.size !== size || d.rig !== rig) resize(d, size, rig);/    void size;/' src/game/present/ragdoll-pool.ts
   it.each([3, 7, 14, 30, 95])("when a cable is hooked to the drawn chest of somebody of %i, then its end is on her chest, on the street and towed along it", (age) => {
     standBody(age);
     const chest = (): THREE.Vector3 => sys.pickMesh.partPoint(WALKER_SLOT, 0, CHEST, new THREE.Vector3());

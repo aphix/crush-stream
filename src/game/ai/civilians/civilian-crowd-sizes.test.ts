@@ -137,18 +137,18 @@ describe("given somebody of 3, 7, 14, 30 or 95 standing 8 m down a level line of
     return chestMet(poses, 1, null, ray, SHOT_WITHIN, 50, { index: -1, along: 0 }).index;
   };
 
-  // mutation: sed -i 's/(poses.feetY\[figure\]! + CHEST_HEIGHT \* size)/(poses.feetY[figure]! + CHEST_HEIGHT)/' src/game/ai/civilians/civilian-look.ts
+  // mutation: sed -i 's/(poses.feetY\[figure\]! + chestOver(poses, figure))/(poses.feetY[figure]! + 1.3)/' src/game/ai/civilians/civilian-look.ts
   it.each(AGES)("when it is level with the chest of somebody of %i, then it meets her", (age) => {
     expect(metAt(age, CHEST_HEIGHT * STATURE_OF_AGE[age]!)).toBe(0);
   });
 
-  // mutation: sed -i 's/(isPerson ? sizeOf(poses, figure) : 1)/3/' src/game/ai/civilians/civilian-look.ts
+  // mutation: sed -i 's/^    const wide = radius \* sizeOf(poses, figure);/    const wide = radius * 3;/' src/game/ai/civilians/civilian-look.ts
   it.each([3, 7])("when it is level with a grown-up's chest, then it passes over the head of a child of %i", (age) => {
     expect(metAt(30, CHEST_HEIGHT), "control: a grown-up is met").toBe(0);
     expect(metAt(age, CHEST_HEIGHT)).toBe(-1);
   });
 
-  // mutation: sed -i 's/ = radius \* (isPerson ? sizeOf(poses, figure) : 1);/ = isPerson ? radius * sizeOf(poses, figure) : radius;/' src/game/ai/civilians/civilian-look.ts
+  // mutation: sed -i 's/^    const wide = radius \* sizeOf(poses, figure);/    const wide = figure % 2 === 0 ? radius * sizeOf(poses, figure) : radius;/' src/game/ai/civilians/civilian-look.ts
   it("when it is asked for 2000 times among 96 people of every age, then all of the asks together allocate under 8 KB (the sampling profiler's own cost is 4-5 KB)", () => {
     const poses = createCrowdPoses(96);
     poses.shown.fill(1);
