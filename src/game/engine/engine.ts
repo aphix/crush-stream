@@ -168,7 +168,7 @@ import { detTan } from "../kernel/det-tan-core.js";
 import { detAtan2, detSin, detCos } from "../kernel/physics-core.js";
 import { wrapPi } from "../kernel/scalar.ts";
 import { SHOT_SPARK_IMPULSE, SMOKE_PUFF_HZ, SPARK_MIN_IMPULSE } from "./constants.ts";
-import { FRAME_HZ } from "../kernel/constants.ts";
+import { FRAME_HZ, MAX_TETHERS } from "../kernel/constants.ts";
 import { firstMassContact } from "./car-contact-scan.ts";
 
 const FIXED = 1 / FRAME_HZ;
@@ -1004,6 +1004,8 @@ export class CrashEngine extends EngineGarage {
       towCable: {
         tie: (truck, car, byNose) => {
           const { tethers } = this.world;
+          // A full set would give up a player's cable for it.
+          if (tethers.count === MAX_TETHERS) return -1;
           const slot = tethers.open();
           tethers.setEnd(slot, 0, truck, 0, TOW_ARM.y, TOW_ARM.z);
           tethers.setEnd(slot, 1, car, 0, TOWED_AT.y, byNose ? TOWED_AT.z : -TOWED_AT.z);
@@ -1013,9 +1015,11 @@ export class CrashEngine extends EngineGarage {
         },
         span: (slot) => {
           const { tethers } = this.world;
-          return tethers.isAlive(slot) && tethers.anchor(slot, 0, this.live(), _p) && tethers.anchor(slot, 1, this.live(), _n) ? _p.distanceTo(_n) : -1;
+          return this.isTowCable(slot) && tethers.anchor(slot, 0, this.live(), _p) && tethers.anchor(slot, 1, this.live(), _n) ? _p.distanceTo(_n) : -1;
         },
-        wind: (slot, length) => this.world.tethers.wind(slot, length),
+        wind: (slot, length) => {
+          if (this.isTowCable(slot)) this.world.tethers.wind(slot, length);
+        },
         steady: (truck, id, byNose, dt) => {
           const { group, angular, yaw } = this.live()[id]!;
           const ahead = this.live()[truck]!;
@@ -1026,7 +1030,9 @@ export class CrashEngine extends EngineGarage {
           const leans = _p.x * _n.z - _p.z * _n.x;
           angular.addScaledVector(_n, (TOW_RIGHTS * leans - TOW_DAMPS * angular.dot(_n)) * dt);
         },
-        cut: (slot) => this.world.tethers.release(slot),
+        cut: (slot) => {
+          if (this.isTowCable(slot)) this.world.tethers.release(slot);
+        },
       },
       signsOn: () => this.showTrackDebug,
       makeSigns: (places) => {
@@ -1212,9 +1218,15 @@ export class CrashEngine extends EngineGarage {
     if (car !== undefined && this.trafficDress.wornBy(car) !== colour) this.trafficDress.stand(car, colour);
   }
 
+  /** Whether cable `slot` is one nobody fired, the tow truck's: a full set gives its slot to the next hook. */
+  private isTowCable(slot: number): boolean {
+    const { tethers } = this.world;
+    return tethers.isAlive(slot) && tethers.owner(slot) < 0;
+  }
+
   /** The open world's traffic car put away far off the course: hidden, still, and not simulated (`EPICENTER.storedSkip`). */
   private storeTrafficCar(car: DeformableCar, id: number, atOnce = false): void {
-    // A wreck towed away goes first, as the wreck it is: the traffic asks again until it is stored.
+    // A wreck towed away goes first, as the wreck it is; `fadeFrame` stores it once it has gone.
     if (!atOnce && car.crashed && car.group.visible && this.carFades.clear(id, car)) return;
     car.stored = true;
     car.group.visible = false;
@@ -1489,6 +1501,8 @@ export class CrashEngine extends EngineGarage {
     this.fadeDoors.begin();
     if (!this.race.active || this.highlights.playing) this.carFades.forget();
     else if (this.carFades.frame(this.live(), wallDt, this.camera.position, this.seat.mode === "drive" && !this.autoCamOn ? this.seat.carIndex : -1, this.dueIn)) this.blink();
+    const cars = this.live();
+    for (let id = 0; id < cars.length; id++) if (this.carFades.isCleared(id)) this.storeTrafficCar(cars[id]!, id, true);
     this.ragdolls.fadeFrame(wallDt, this.fadeDoors);
     if (this.showOpenWorld) this.openWorld.fadeFrame(wallDt, this.fadeDoors);
     this.fadeDoors.end();
