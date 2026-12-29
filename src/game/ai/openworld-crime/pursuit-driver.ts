@@ -41,10 +41,12 @@ const TURN_STEPS = 3;
  */
 const NEAR_LINE = 2 * CAR_AVOID_SWATH;
 const HARD_BRAKE = 7;
-const PASSING_SPEED = 12;
+export const PASSING_SPEED = 12;
 
 /** A foot on the brake for people eases off over this much speed (m/s) under what they allow, comes off (`Pedals.latch`), and the gas comes back over as much again: full gas and full brake took turns, and the brake lights with them. */
 const EASE_OFF = 2;
+/** With its pedals so eased a car settles this much (m/s) under what people allow: it is let past those beside its line that much faster, or it would pass at a jogger's pace on ice. */
+const SETTLES_UNDER = 1.2 * EASE_OFF;
 /** People are looked for as far as a car this much faster (m/s) would need: past where the gas is whole again (`EASE_OFF` twice), so that they are not lost from sight as the car slows for them. */
 const LOOK_OVER = 5;
 
@@ -74,7 +76,7 @@ function peopleLimit(street: Street, self: AiCar, speed: number, steer: number, 
   let near = street.clearOfPeople(self.x, self.z, way, early, NEAR_LINE);
   const between = street.clearOfPeople(self.x, self.z, detAtan2(aimX - self.x, aimZ - self.z), toAim, NEAR_LINE);
   if (between < toAim) near = Math.min(near, between);
-  return near >= early ? limit : Math.min(limit, Math.max(PASSING_SPEED * ease, Math.sqrt(2 * HARD_BRAKE * ease * Math.max(0, near - PERSON_GAP))));
+  return near >= early ? limit : Math.min(limit, Math.max(PASSING_SPEED * ease + SETTLES_UNDER, Math.sqrt(2 * HARD_BRAKE * ease * Math.max(0, near - PERSON_GAP))));
 }
 
 /** Whatever `out` has car `self` do on its way to (aimX, aimZ), it stops for people (`peopleLimit`), by the brake latch every AI driver has (`Pedals.latch`). */

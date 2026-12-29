@@ -24,7 +24,7 @@ describe("given somebody pushing a baby in a pram down the street", () => {
     return prams.visible ? prams.count : 0;
   };
 
-  // mutation: sed -i 's/ || (held !== null \&\& held\[civilian\] === 1)) continue;/) continue;/' src/game/present/life-art.ts
+  // mutation: sed -i 's/ || (held !== null \&\& held\[civilian\] === 1)) return false;/) return false;/' src/game/present/life-art.ts
   it("when a cable has her, or a car has run her down, then no pram is left in the street", () => {
     expect(drawn(0), "control: as she walks").toBe(1);
     expect(drawn(1), "with a cable on her").toBe(0);
