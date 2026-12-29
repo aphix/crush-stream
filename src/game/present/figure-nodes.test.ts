@@ -518,12 +518,12 @@ describe("given the skid-mark map on the WebGPU path", () => {
     expect(firstMismatch(draws[0]!.scissor, [0, 0, MAP_SIZE, MAP_SIZE]), "the whole map").toBeUndefined();
   });
 
-  it("when WebGPU wipes the texel rect from row 4 up for 6 rows, then its scissor, which counts rows from the top, starts at row 54", () => {
+  it("when WebGPU wipes rows 4 to 9 of the map, then its scissor is on those rows: both count from the top there", () => {
     const marks = new SkidMarks(2);
     marks.setResolution(MAP_SIZE);
     const { renderer, draws } = gpuRenderer(marks);
     marks["wipe"](renderer, present(marks["rt"], "the map"), 0, 4, 10, 6);
-    expect(firstMismatch(draws[0]!.scissor, [0, MAP_SIZE - 4 - 6, 10, 6])).toBeUndefined();
+    expect(firstMismatch(draws[0]!.scissor, [0, 4, 10, 6])).toBeUndefined();
     expect(draws[0]!.test, "scissor on").toBe(true);
   });
 

@@ -664,10 +664,10 @@ export class SkidMarks {
     rt.scissorTest = false;
   }
 
-  /** WebGPU's clear takes the whole target, so the rect is taken out by a draw that subtracts all ink, clipped to it; a scissor there counts rows from the top. */
+  /** WebGPU's clear takes the whole target, so the rect is taken out by a draw that subtracts all ink, clipped to it. A scissor there counts rows from the top, as the map's own are (`marks-nodes.ts`). */
   private wipeGpu(renderer: GpuMarkRenderer, rt: THREE.WebGLRenderTarget, x: number, y: number, w: number, h: number): void {
     const wipe = this.wipeScene ?? this.makeWipeScene();
-    rt.scissor.set(x, rt.height - y - h, w, h);
+    rt.scissor.set(x, y, w, h);
     rt.scissorTest = true;
     renderer.setRenderTarget(rt);
     renderer.render(wipe, this.camera);
