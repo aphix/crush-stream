@@ -95,7 +95,7 @@ const HOT = {
   "src/game/present/interiors/interior-doors.ts": ["update", "markOpeners", "touch"],
   "src/game/present/interiors/interior-light.ts": ["bakeCorner", "bake", "crosses", "blocked"],
   "src/game/present/interiors/interior-bake.ts": ["step", "lightCorners", "slotOfKey", "holdsKey"],
-  "src/game/present/eye-clear.ts": ["gatherAround", "liftOver", "aim", "chooseSwing"],
+  "src/game/present/eye-clear.ts": ["gatherAround", "liftOver", "aim", "chooseSwing", "searchSwing", "widen"],
   "src/game/present/drive-cam.ts": ["eyeFloor", "weighFollow", "rideStep"],
   "src/game/present/road-grid.ts": ["projectGrid"],
   "src/game/world/track.ts": ["projectPathAt"],
