@@ -258,7 +258,7 @@ describe("given him on foot with a litter bin in his hands", () => {
     { how: "he is arrested", act: () => rig.engine["openWorld"]["ports"].law!.footArrest.busted(0) },
     { how: "a cop lays hands on him", act: () => rig.engine["onFoot"].held(true) },
   ]) {
-    // mutation: sed -i 's/^    this.setLoadDown();\r*$/    void 0;/' src/game/engine/engine-onfoot-interact.ts
+    // mutation: sed -i 's/^    this.setLoadDown();/    void 0;/' src/game/engine/engine-onfoot-interact.ts
     it(`when ${how}, then it leaves his hands for the ground, and a room hears that nobody holds it`, () => {
       const index = carrying();
       act();
