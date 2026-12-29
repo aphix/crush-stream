@@ -99,9 +99,9 @@ describe("given two cars with a cable between them that has never been tight", (
     s.cars[1]!.velocity.set(6, 0, 0);
     run(s, 1);
     expect(towed(0), "the cable has pulled").toBe(true);
-    expect(s.set.leadsCar(0, s.cars, lead), "the one behind is led from the front").toBe(true);
+    expect(s.set.leadOf(0, s.cars, lead), "the one behind is led from the front").toBe(1);
     expect(lead.distanceTo(s.cars[1]!.group.position), "by the other's end of the cable (m from its middle)").toBeLessThan(1.5);
-    expect(s.set.leadsCar(1, s.cars, lead), "the one ahead has its load behind it").toBe(false);
+    expect(s.set.leadOf(1, s.cars, lead), "the one ahead has its load behind it").toBe(-1);
     s.cars[1]!.velocity.set(0, 0, 0);
     s.cars[0]!.velocity.set(2, 0, 0);
     run(s, 1);

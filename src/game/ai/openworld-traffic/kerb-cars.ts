@@ -219,6 +219,20 @@ export class KerbCars {
     this.vacate(slot);
   }
 
+  /** Whether kerb car `id` has been a wreck, or off its space, or nobody's anywhere, since the last pass. */
+  isAstray(id: number): boolean {
+    const slot = id - this.first;
+    return slot >= 0 && slot < this.size && this.strayFor[slot]! > 0;
+  }
+
+  /** Kerb car `id`, fetched, is back in the store, whole. */
+  bringBack(id: number): void {
+    const slot = id - this.first;
+    if (slot < 0 || slot >= this.size) return;
+    this.context.ports.putAway(id);
+    this.vacate(slot);
+  }
+
   /** Whether slot `slot`'s car waits in the store, nobody's. */
   private isPooled(slot: number): boolean {
     return this.spotOfSlot[slot]! < 0 && this.context.ports.cars()[this.first + slot]?.stored === true && !heldByHuman(this.context, this.first + slot);

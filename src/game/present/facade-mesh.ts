@@ -3,7 +3,7 @@ import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { ROOFLINE } from "../world/constants.ts";
 import { FACADE_FACE, faceBands, isOpenStyle, shopGroundOf } from "../world/openworld/facade-windows.ts";
 import { LAYOUT } from "../world/openworld/openworld-constants.ts";
-import { BACK_DOOR, BAY_WIDTH, BLOCK_HEIGHT, buildingHeight, CHURCH_LEAF, DEFAULT_STOREYS, frontBayWidth, ROWHOME_FLOOR_Y, SHOP_FLOOR_Y, SIDE_DOORWAY, SIDE_FLOOR_Y, sideDoorAcross, streetDoorways, type Opening } from "../world/openworld/interior-kinds.ts";
+import { BACK_DOOR, BAY_WIDTH, BLOCK_HEIGHT, buildingHeight, CHURCH_LEAF, DEFAULT_STOREYS, frontBayWidth, ROLLER_DOOR, ROWHOME_FLOOR_Y, SHOP_FLOOR_Y, SIDE_DOORWAY, SIDE_FLOOR_Y, sideDoorAcross, streetDoorways, type Opening } from "../world/openworld/interior-kinds.ts";
 import { drawnHalf, LOT_WIDTH } from "../world/openworld/openworld-facade-solids.ts";
 import { BACK_DOORWAY, FACADE_LAYERS, type FacadeStyle, LAYER, ROOF_LAYER, ROOF_TILE_M } from "./facades.ts";
 import { box, type Piece, type SurfaceRegion } from "./prefab-pieces.ts";
@@ -89,6 +89,7 @@ function doorwaysCut(style: FacadeStyle, storeys: number): FaceRect[] {
   const width = frontWithSideDoor(style);
   const cut = ({ centre, width: wide, top }: Pick<Opening, "centre" | "width" | "top">, floorY: number): FaceRect => ({ x0: (-centre - wide / 2) * across, x1: (-centre + wide / 2) * across, y0: 0, y1: (floorY + top) * up });
   const side = cut({ ...SIDE_DOORWAY, centre: sideDoorAcross(width) }, SIDE_FLOOR_Y);
+  if (style === "garage") return [side, cut(ROLLER_DOOR, SHOP_FLOOR_Y)];
   if (style !== CHURCH) return [side];
   const leaves = streetDoorways(CHURCH, width);
   return [cut({ centre: 0, width: leaves.reduce((sum, leaf) => sum + leaf.width, 0), top: leaves[0]!.top }, SHOP_FLOOR_Y), side].sort((a, b) => a.x0 - b.x0);

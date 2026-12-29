@@ -1,7 +1,11 @@
 import { FACING, LAMP_SPACING, TREE_LAMP_CLEARANCE, TREE_SPACING } from "./openworld-constants.ts";
+import { isOnDriveway } from "./garage-bay.ts";
 import type { BlockRef, Geometry, Side } from "./openworld-layout.ts";
 
 type Point = { x: number; z: number };
+
+/** About this far (m) out from the property line the furniture and the trees stand. */
+export const KERB_STRIP = 3.7;
 
 /** One face of a block's property line: where its sidewalk and street lie. `outwardYaw` is the yaw of a prop whose front (local +x) faces the street. */
 export type BlockSide = { side: Side; alongX: boolean; fixed: number; outward: number; start: number; length: number; outwardYaw: number };
@@ -34,8 +38,11 @@ export function lampStations(side: BlockSide): number[] {
   return stations(side, Math.max(1, Math.round(side.length / LAMP_SPACING)));
 }
 
-/** Where the side's street trees stand along it: none within the lamp clearance of a lamp. */
+/** Where the side's street trees stand along it: none within the lamp clearance of a lamp or on the garage's driveway. */
 export function treeStations(side: BlockSide): number[] {
   const lamps = lampStations(side);
-  return stations(side, Math.floor(side.length / TREE_SPACING)).filter((along) => lamps.every((lamp) => Math.abs(along - lamp) >= TREE_LAMP_CLEARANCE));
+  return stations(side, Math.floor(side.length / TREE_SPACING)).filter((along) => {
+    const { x, z } = sidePoint(side, along, KERB_STRIP);
+    return lamps.every((lamp) => Math.abs(along - lamp) >= TREE_LAMP_CLEARANCE) && !isOnDriveway(x, z);
+  });
 }

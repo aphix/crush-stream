@@ -616,13 +616,13 @@ export class RaceDirector extends RaceHudLayer {
     else if (this.mayAsk(id)) this.session!.holdReset(id);
   }
 
-  /** What a car led by a cable to `_lead` does: it rolls, and its front wheels turn after the pull, as a towed car's do, only as far as it rolls ahead: `applyDrive` turns a steered car even at rest, and one left standing on the cable would spin on the spot. */
-  private follow(car: DeformableCar): DriveInput {
+  /** What a car led by a cable to `_lead` does (`lead` 1: by its nose, -1: by its tail): it rolls, and turns that end after the pull, as a towed car does, only as far as it rolls that way: `applyDrive` turns a steered car even at rest, and one left standing on the cable would spin on the spot. */
+  private follow(car: DeformableCar, lead: number): DriveInput {
     const dx = _lead.x - car.group.position.x;
     const dz = _lead.z - car.group.position.z;
     const speed = hypot2(car.velocity.x, car.velocity.z);
-    const rolls = Math.max(0, Math.min(1, (car.velocity.x * detSin(car.yaw) + car.velocity.z * detCos(car.yaw)) / LED_ROLL));
-    _led.steer = rolls * pursuitSteer(wrapPi(detAtan2(dx, dz) - car.yaw), hypot2(dx, dz), speed, turnRate(classStats(carClass(car)), speed, SURFACES[SURFACE.asphalt]));
+    const rolls = Math.max(0, Math.min(1, (lead * (car.velocity.x * detSin(car.yaw) + car.velocity.z * detCos(car.yaw))) / LED_ROLL));
+    _led.steer = rolls * pursuitSteer(wrapPi(detAtan2(lead * dx, lead * dz) - car.yaw), hypot2(dx, dz), speed, turnRate(classStats(carClass(car)), speed, SURFACES[SURFACE.asphalt]));
     return _led;
   }
 
@@ -641,8 +641,9 @@ export class RaceDirector extends RaceHudLayer {
         const driven = !own && car.driverOut === null && peer < 0 && !this.seats.has(i) ? (this.freeDrivers?.inputOf(i, dt) ?? null) : null;
         // One the hook's cable has pulled on holds nobody back, or no car could tow it: with nobody in it it rolls, and so does one led from the front with somebody of the city at its wheel (he would steer round the car that tows him), its front wheels turned after the cable. With a load behind him he drives as ever.
         const human = own || peer >= 0 || this.seats.has(i) || car.driverOut !== null;
-        if (!human && this.host.led(i, _lead)) {
-          applyDrive(car, this.follow(car), dt);
+        const lead = human ? 0 : this.host.led(i, _lead);
+        if (lead > 0 || (lead < 0 && driven === null)) {
+          applyDrive(car, this.follow(car, lead), dt);
           continue;
         }
         if (driven !== null) {

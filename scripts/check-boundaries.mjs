@@ -326,7 +326,9 @@ const HOT = {
   "src/game/ai/openworld-traffic/crossing-order.ts": ["ask", "isHeld", "brake", "look", "counts", "crosses", "goesFirst", "canStopNoMore", "stopSpeed", "along", "phaseAt"],
   "src/game/ai/openworld-traffic/pull-out.ts": ["look", "back", "begin", "isSwinging", "keepOff", "swing", "clears", "stroke", "isBoxedAhead", "plan", "swingClears", "advance", "isOut", "widest", "along", "gatherNear", "across"],
   "src/game/ai/openworld-traffic/turn-back.ts": ["tend", "patience", "begin", "turnsNear", "drive", "canTurn", "turnRound", "lockThatFits", "backDown", "roll", "fits", "someoneNear", "facesOut", "faces", "pointGap", "bodyGap", "cornersFrom"],
-  "src/game/ai/openworld-traffic/shut-streets.ts": ["find", "remember", "isShut", "avoids", "fillAvoided"],
+  "src/game/ai/openworld-traffic/shut-streets.ts": ["find", "remember", "isShut", "avoids", "fillAvoided", "shutBy"],
+  "src/game/ai/openworld-traffic/tow-truck.ts": ["step", "watch", "isStray", "isStill", "next", "isInLane", "isPast", "wind", "leastLength", "steer", "isClear", "isInWay"],
+  "src/game/ai/openworld-traffic/garage-door.ts": ["step", "isWantedUp", "isDoorwayTaken"],
   "src/game/ai/openworld-traffic/standing-pass.ts": ["tend", "goOn", "passes", "offsetAt", "findLane", "place", "standsForGood", "staysPut", "wayRound", "laneFreeFrom", "junctionsAllow", "carInBox", "sideReach", "offLine", "laneRound", "personOnRoad", "onRoad", "someoneComes", "metresToRed", "inPassLane", "speedBeside", "isDriven", "leave", "isShut", "blocker", "roomToTurn", "clearBehind", "isBehind", "callBehind", "isStill", "cableOnLane", "noteCables"],
   "src/game/ai/openworld-traffic/mover-fleet.ts": ["step", "inputOf", "tend", "tendParked", "tendDriving", "wayClear", "quitSpace", "seesShutStreet", "isReachable", "goAnotherWay", "keepOutOfShut", "keep", "isStolen", "stolenOwner", "isStolenParked", "standsToTake", "waitsInStreet", "farSpace", "giveBack", "tendPushedOut", "giveUp", "isUnwatched", "isOutOfSight", "unseenAndFar"],
   "src/game/ai/openworld-traffic/openworld-traffic.ts": ["step", "drive", "inputOf", "refreshSnaps", "watchSignals", "clipSpot", "clipAtClaim", "clipFits", "carPoseOf", "occupantAt", "holderOf", "claimMovable", "moveClaim", "carToTake", "canTake", "keepCar"],
@@ -389,7 +391,7 @@ const HOT = {
   "src/game/present/ragdoll-loose.ts": ["topUnder"],
   "src/game/present/street-mirror.ts": ["aim", "follow", "draw", "look", "begin", "light", "pictures"],
   "src/game/vehicle/street-node.ts": ["show", "setSky"],
-  "src/game/contact/tether.ts": ["solveTethers", "spans", "prepare", "holds", "wanted", "pull", "tensionAfter", "wear", "push", "pointVelocity", "inverseMassAt", "placeEnd", "anchor", "setDrawn", "pulled", "pullsCar", "leadsCar", "tows"],
+  "src/game/contact/tether.ts": ["solveTethers", "spans", "prepare", "holds", "wanted", "pull", "tensionAfter", "wear", "push", "pointVelocity", "inverseMassAt", "placeEnd", "anchor", "setDrawn", "pulled", "pullsCar", "leadOf", "tows"],
 };
 const KNOB_CONTEXTS = new Set(["kernel", "world", "deform", "vehicle", "contact", "scenes", "ai"]);
 const MAX_FILE_LINES = 800;

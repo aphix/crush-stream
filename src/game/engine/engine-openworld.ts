@@ -46,7 +46,9 @@ import { backFrontages, hasStoop, homeFrontages } from "../world/openworld/openw
 import { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { SEAT } from "../world/openworld/street-seats.ts";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
+import { GarageDoor } from "../ai/openworld-traffic/garage-door.ts";
 import { OpenWorldTraffic, type FreeDrivers } from "../ai/openworld-traffic/openworld-traffic.ts";
+import type { TowDesk } from "../ai/openworld-traffic/tow-truck.ts";
 import type { CommuterFeed } from "../ai/openworld-traffic/traffic-sight.ts";
 import { AMBULANCE_CARS, KERB_CARS, MOVER_CARS, PATROL_CARS, SERVICE_CARS } from "../ai/openworld-traffic/traffic-constants.ts";
 import { carPoseAtSpot } from "../ai/openworld-traffic/traffic-look.ts";
@@ -93,7 +95,7 @@ import { SUBJECT } from "../ai/openworld-auto/auto-director.ts";
 import type { CrowdGaze } from "../present/civilian-gaze.ts";
 import { CellOfficer, type HeldIn, type StationCells, stationCells } from "./engine-openworld-cells.ts";
 import { MEDICS, OpenWorldMedics } from "./engine-openworld-medics.ts";
-import { ServiceCars } from "./engine-openworld-services.ts";
+import { ServiceCars, TOW_CAR } from "./engine-openworld-services.ts";
 import { CityAwaited } from "./engine-openworld-joining.ts";
 import { isOutOfCar, OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import { SeatsShotAt } from "./engine-openworld-shot-seats.ts";
@@ -300,6 +302,10 @@ export type OpenWorldPorts = {
   makeLife?(capacity: number, places: readonly Place[]): LifeDrawing;
   /** The graveyard's stone `grave` is solid from now on, or is not there (yet); absent: a harness without a course. */
   headstone?(grave: number, stands: boolean): void;
+  /** The cable from the tow truck's arm; absent: no tow truck runs (a harness without cables). */
+  towCable?: Omit<TowDesk, "door" | "car">;
+  /** The garage's roller door is `open` (0 down, 1 up): solid until a car fits under it. */
+  garageDoor?(open: number): void;
   /** The Track debug button is on: every place's name is printed on its building. */
   signsOn(): boolean;
   /** The signage of `places`, in the scene. */
@@ -369,7 +375,7 @@ export type OpenWorldPorts = {
 };
 
 /** The city's services as drawn: each body on the car it is now (`ServiceCars.carOf`), and the litter near the eye. */
-type ServiceArt = { update(cars: readonly DeformableCar[], carOf: Int32Array, eyeX: number, eyeZ: number): void; lifted(): void; dispose(): void };
+type ServiceArt = { update(cars: readonly DeformableCar[], carOf: Int32Array, eyeX: number, eyeZ: number, garageDoor: number, seconds: number): void; lifted(): void; dispose(): void };
 
 /**
  * The open world's society and crowd in the engine: made when the course is up and a map is given (`startOpenWorld`), stepped with the sim (host and solo) or by the host's clock (a client), drawn each frame, and gone when the
@@ -393,6 +399,7 @@ export class OpenWorldDirector {
   private readonly stages = new AmbulanceStages();
   /** Which cars are the bus and the rubbish truck, and their bodies and the litter as drawn. */
   private readonly serviceCars = new ServiceCars();
+  private readonly garageDoor = new GarageDoor();
   private serviceArt: ServiceArt | null = null;
   /** Whether a client has put its medics at the scene of the call it is hearing. */
   private sceneHeard = false;
@@ -1090,6 +1097,7 @@ export class OpenWorldDirector {
       this.doors?.step(this.crowd.poses);
       this.serviceCars.disown(this.crowd);
       this.traffic.step(this.seconds, dt);
+      this.garageDoor.step(this.ports.cars()[this.serviceCars.carOf[TOW_CAR]!], this.ports.cars(), dt);
       this.people.note(this.traffic);
       this.shotSeats.step(this.seconds, dt);
       this.people.letOut(this.traffic, this.ports.cars(), dt, this.leaves);
@@ -1166,6 +1174,7 @@ export class OpenWorldDirector {
       this.hearAmbulance(crowd);
       this.law?.hearRides();
       this.clientDoors.frame(crowd.poses, this.law?.copPoses ?? null, this.ports.cars(), wallDt);
+      this.garageDoor.step(this.ports.cars()[this.serviceCars.carOf[TOW_CAR]!], this.ports.cars(), wallDt);
     }
     if (!client && this.players !== null && this.shared !== null) {
       this.players.clearRows();
@@ -1194,7 +1203,8 @@ export class OpenWorldDirector {
     this.serviceCars.hear(crowd.eventLog());
     this.seatsShotAt.hear(crowd.eventLog(), crowd.crowdSeconds);
     this.serviceCars.watchBus(crowd, this.ports.cars());
-    this.serviceArt?.update(this.ports.cars(), this.serviceCars.carOf, this.ray.eyeX, this.ray.eyeZ);
+    this.serviceArt?.update(this.ports.cars(), this.serviceCars.carOf, this.ray.eyeX, this.ray.eyeZ, this.garageDoor.open, crowd.crowdSeconds);
+    this.ports.garageDoor?.(this.garageDoor.open);
     if (this.medics !== null) {
       this.medics.crew = this.serviceCars.collector(crowd, this.ports.cars());
       this.medics.officer = this.cellOfficer.step(this.station?.cells ?? NO_CELLS, this.station?.attended ?? -1, wallDt);
@@ -2060,13 +2070,23 @@ export class OpenWorldDirector {
       aboard: this.people,
     };
     const device = phone ? "phone" : "desktop";
-    this.traffic = new OpenWorldTraffic(map.places, host, this.sight, { movers: MOVER_CARS[device], kerb: KERB_CARS[device], patrol: PATROL_CARS[device], ambulance: AMBULANCE_CARS[device], service: SERVICE_CARS[device] }, this.feed, this.serviceCars.desk(map, crowd));
+    this.traffic = new OpenWorldTraffic(map.places, host, this.sight, { movers: MOVER_CARS[device], kerb: KERB_CARS[device], patrol: PATROL_CARS[device], ambulance: AMBULANCE_CARS[device], service: SERVICE_CARS[device] }, this.feed, this.serviceCars.desk(map, crowd), this.towDesk(crowd));
     this.traffic.setPeople(crowd.poses);
     this.traffic.setWalkers(crowd.walkers);
     this.traffic.setTempers((resident) => traitOf(crowd.state, resident, TRAIT.aggression));
     this.traffic.setSpareTime(() => this.people.spareTime());
     this.traffic.onAmbulanceLoaded((victim) => this.removeVictim(victim));
     host.setFreeDrivers(this.traffic);
+  }
+
+  /** Whether car `id` is the garage's tow truck: it stands on its brakes or drives, whatever hangs on its cable. */
+  isTowTruck(id: number): boolean {
+    return this.traffic !== null && this.traffic.tow?.carIndex === id;
+  }
+
+  private towDesk(crowd: CivilianCrowd): TowDesk | null {
+    const cable = this.ports.towCable;
+    return cable === undefined ? null : { ...cable, door: () => this.garageDoor.open, car: (index) => this.serviceCars.tell(crowd, TOW_CAR, index) };
   }
 
   private stopTraffic(): void {

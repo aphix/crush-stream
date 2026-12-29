@@ -352,6 +352,12 @@ export class OpenWorldSeats {
     return this.lastDriven[actor]!;
   }
 
+  /** Whether car `car` is the one some player last drove. */
+  isKept(car: number): boolean {
+    for (let actor = 0; actor < this.lastDriven.length; actor++) if (this.lastDriven[actor] === car) return true;
+    return false;
+  }
+
   /** Whether a player other than `actor` (default this machine's) is at the wheel of car `car`. */
   drivenByOther(car: number, actor = this.ports.self()): boolean {
     const driver = this.table.driverOf(car);

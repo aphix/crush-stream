@@ -19,6 +19,7 @@ import { carPoseAtSpot, residentBody, type ResidentCarPose } from "./traffic-loo
 import { maskSeatSpaces } from "./spawn-mask.ts";
 import { RedLightWatch } from "./red-light-watch.ts";
 import { EVERYDAY_BODIES, FEED_SECONDS } from "./traffic-constants.ts";
+import { TowTruck, type TowDesk } from "./tow-truck.ts";
 import { TrafficDriver } from "./traffic-driver.ts";
 import { lightPhase } from "./traffic-lights.ts";
 import { CARLESS, heldByHuman, RESIDENT_CAPACITY, spotBlocked, STANDING, type TrafficCar, type TrafficContext, type TrafficPorts } from "./traffic-ports.ts";
@@ -67,6 +68,8 @@ export class OpenWorldTraffic {
   private readonly ambulance: AmbulanceService;
   /** The bus and the rubbish truck; null where nobody runs any. */
   readonly services: CityServices | null;
+  /** The garage's tow truck; null where nobody runs one. */
+  readonly tow: TowTruck | null;
   private readonly listeners: RedLightListener[] = [];
   private readonly legKey = new Float64Array(RESIDENT_CAPACITY).fill(-1);
   private readonly candidates = new Int32Array(KERB_CANDIDATES);
@@ -85,7 +88,7 @@ export class OpenWorldTraffic {
   /** How many spaces no car stands in because a start seat's doors or car are beside them (`maskSeatSpaces`). */
   readonly maskedSpaces: number;
 
-  constructor(places: readonly Place[], ports: TrafficPorts, sight: TrafficSight, size: TrafficSize, feed: CommuterFeed | null, desk: ServiceDesk | null = null) {
+  constructor(places: readonly Place[], ports: TrafficPorts, sight: TrafficSight, size: TrafficSize, feed: CommuterFeed | null, desk: ServiceDesk | null = null, tow: TowDesk | null = null) {
     const network = buildRoadNetwork(openWorldGeometry(LAYOUT));
     const spots = buildParkingSpots(network);
     this.network = network;
@@ -137,6 +140,7 @@ export class OpenWorldTraffic {
     const transit = desk?.city.transit ?? null;
     this.services = desk === null || transit === null ? null : new CityServices(this.context, this.movers, desk, transit);
     this.kerb = new KerbCars(this.context, first + movers, kerb);
+    this.tow = tow === null || service === 0 ? null : new TowTruck(this.context, this.movers, this.kerb, this.driver, tow);
   }
 
   /** The people on the streets (the crowd's poses): every car stops for one on its way, at a crossing or in the lane; null: none are known. */
@@ -593,7 +597,7 @@ export class OpenWorldTraffic {
     if (car === undefined || this.context.ports.seated(id)) return false;
     if (id < this.first || this.context.humans[id] === 1 || car.driverOut !== null) return true;
     if (this.occupantAt(id, SEAT_DRIVER) >= 0) return false;
-    return (this.movers.standsEmpty(id) && this.services?.hasDriver(id) !== true) || this.kerb.holds(id);
+    return (this.movers.standsEmpty(id) && this.services?.hasDriver(id) !== true && this.tow?.carIndex !== id) || this.kerb.holds(id);
   }
 
   /** How many pool cars the law may lease: its cruisers but the ones a player took or the hook left standing. */
@@ -669,6 +673,7 @@ export class OpenWorldTraffic {
     this.movers.step(seconds, dt);
     this.ambulance.step(seconds);
     this.services?.step(seconds);
+    this.tow?.step(seconds, dt);
     this.kerb.step(seconds, dt, this.feed === null ? null : this.feed.parked);
     this.sinceFeed += dt;
     if (this.feed !== null && this.sinceFeed >= FEED_SECONDS) {

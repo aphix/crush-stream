@@ -29,6 +29,9 @@ export class DrivenCar {
   onCall = false;
   /** The car has come to the space it was sent to and stands in it. */
   arrived = false;
+  /** The tow truck, whose own cable is no reason to be cleared; and the car it is after, -1 for none: a street that one shuts is where it goes. */
+  tows = false;
+  fetches = -1;
   /** The car is not (or no longer) the owner's: not leased yet, towed, or a peer took its id. */
   lost = true;
   private readonly ports: TrafficPorts;
@@ -533,7 +536,7 @@ export class MoverFleet {
     const { streets } = this.driver;
     const { snaps, spots } = this.context;
     const lane = this.driver.laneAhead(id, this.routes[slot]!);
-    if (lane < 0 || streets.avoids(id, lane, this.seconds) || !streets.isShut(lane, snaps, this.seconds)) return false;
+    if (lane < 0 || streets.avoids(id, lane, this.seconds) || !streets.isShut(lane, snaps, this.seconds) || (this.handles[slot]!.tows && streets.shutBy(lane) === this.handles[slot]!.fetches)) return false;
     const spot = this.spot[slot]!;
     if (laneOfSpot(spots, spot) === lane && spots.along[spot]! < streets.along(lane) - SHUT_SHORT_OF) return false;
     streets.remember(id, lane, this.seconds);
@@ -610,7 +613,7 @@ export class MoverFleet {
     if (slot < 0 || slot >= this.size || handle.lost || this.state[slot] === MOVER.free) return false;
     if (toSpot === this.spot[slot]) return true;
     const { taken, spots } = this.context;
-    if (toSpot < 0 || toSpot >= spots.count || (this.kindOf(slot) !== LEASE.service && (spots.stays[toSpot] === 1 || taken[toSpot] === 1)) || this.dragged(slot)) return false;
+    if (toSpot < 0 || toSpot >= spots.count || (this.kindOf(slot) !== LEASE.service && (spots.stays[toSpot] === 1 || taken[toSpot] === 1)) || (this.dragged(slot) && !handle.tows)) return false;
     if (this.state[slot] !== MOVER.parked) return this.findWay(slot, toSpot);
     if (this.offSpace(slot, this.spot[slot]!)) return this.goFromHere(slot, toSpot);
     this.keepOutOfShut(slot);
@@ -668,7 +671,7 @@ export class MoverFleet {
     const state = this.state[slot];
     if (state !== MOVER.free || this.hookedFor[slot]! > 0) this.context.sight.observe(this.context.sightBase + slot, car.group.position.x, car.group.position.z, SIGHT_RADIUS, this.seconds, ports.hasGuest());
     if (state !== MOVER.free && ports.roped(id)) {
-      this.hookedFor[slot] = this.hookedFor[slot]! + passDt;
+      if (!this.handles[slot]!.tows) this.hookedFor[slot] = this.hookedFor[slot]! + passDt;
       this.wreckedFor[slot] = 0;
       this.stillFor[slot] = 0;
       // The law and the ambulance wait for one no longer than for a car in a jam, then it is nobody's.
@@ -832,7 +835,7 @@ export class MoverFleet {
       return;
     }
     // Nobody who stands in a jam is taken away in view: he turns back (`TurnBack`), and one who has no room for that either goes on trying. Where no eye sees it the jam is cleared.
-    if (this.stillFor[slot]! > STUCK_SECONDS && this.unseenAndFar(slot, car)) {
+    if (this.stillFor[slot]! > STUCK_SECONDS && !this.handles[slot]!.tows && this.unseenAndFar(slot, car)) {
       this.tow(slot);
       return;
     }
@@ -1029,6 +1032,26 @@ export class MoverFleet {
   private giveUp(slot: number): void {
     if (this.isUnwatched(this.first + slot)) this.tow(slot);
     else this.leaveEmpty(slot);
+  }
+
+  /** Whether pool car `id` stands where it does not belong: nobody's, pushed out of its space, or on a trip and not getting on. */
+  isAstray(id: number): boolean {
+    const slot = id - this.first;
+    if (slot < 0 || slot >= this.size) return false;
+    if (this.state[slot] === MOVER.parked) return this.offSpace(slot, this.spot[slot]!);
+    return this.state[slot] === MOVER.driving ? this.stillFor[slot]! > STUCK_SECONDS : this.isLeft(id);
+  }
+
+  /** The tow truck takes pool car `id`: whoever had it on a trip or a beat has it no more. */
+  hookUp(id: number): void {
+    const slot = id - this.first;
+    if (slot >= 0 && slot < this.size && this.state[slot] !== MOVER.free) this.leaveEmpty(slot);
+  }
+
+  /** Pool car `id`, fetched, is back in the store, whole. */
+  bringBack(id: number): void {
+    const slot = id - this.first;
+    if (slot >= 0 && slot < this.size) this.tow(slot);
   }
 
   /** The engine id of the car standing parked for resident `resident`, -1 when none does. */

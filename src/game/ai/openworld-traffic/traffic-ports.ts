@@ -29,6 +29,8 @@ export type TrafficPorts = {
   hasGuest(): boolean;
   /** The hook has a cable on car `id`: it is towed or dragged, so it is neither put away nor stood elsewhere meanwhile. */
   roped(id: number): boolean;
+  /** Car `id` is the one some player last drove: his own, wherever he left it. */
+  kept(id: number): boolean;
   /** A player rides in car `id` and none drives it: it is not put away under him, and sets out on no new trip. */
   ridden(id: number): boolean;
   /** Every cable of the hook that has a car on it, a row of `CABLE_ROW` numbers each, into `out`; how many. */

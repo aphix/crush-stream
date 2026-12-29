@@ -52,6 +52,7 @@ import { FootstepFeed } from "./engine-audio-steps.ts";
 import { coursePlace, DEFAULT_PLACE, hourOfDay, UiCues } from "./engine-audio-cues.ts";
 import { type Bodies, forearmOf, type Holder, NO_TABLE, palmOf, poseHeld } from "../present/hand-grips.ts";
 import { HeldArt } from "../present/held-art.ts";
+import { GARAGE_DOOR_STYLE } from "../world/openworld/garage-bay.ts";
 import { headstoneStyle } from "../world/openworld/graveyard.ts";
 import { HELD } from "../world/openworld/held-items.ts";
 import type { HeldPose } from "../present/ragdoll-props.ts";
@@ -92,7 +93,7 @@ import { TrafficLightArt } from "../present/traffic-lights.ts";
 import { wearCarLook } from "../present/car-look.ts";
 import { TrafficDress } from "./traffic-dress.ts";
 import { LitterArt } from "../present/litter-art.ts";
-import { ServiceShells } from "../present/service-shells.ts";
+import { RollerDoor, ServiceShells } from "../present/service-shells.ts";
 import { RagdollBodyHost } from "./ragdoll-body-host.ts";
 import { RemoteCables } from "./openworld-cables.ts";
 import { BODY_POSTURE, DOING, type BodyMotion } from "../net/body-codec.ts";
@@ -160,7 +161,8 @@ import { FOUNTAIN_TIER } from "../present/fountain-plan.ts";
 import { reliefForTier } from "../present/surface-relief.ts";
 import { EngineGarage } from "./engine-garage.ts";
 import { detTan } from "../kernel/det-tan-core.js";
-import { detSin, detCos } from "../kernel/physics-core.js";
+import { detAtan2, detSin, detCos } from "../kernel/physics-core.js";
+import { wrapPi } from "../kernel/scalar.ts";
 import { SHOT_SPARK_IMPULSE, SMOKE_PUFF_HZ, SPARK_MIN_IMPULSE } from "./constants.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { firstMassContact } from "./car-contact-scan.ts";
@@ -173,6 +175,14 @@ const REPORT_PICTURE_QUALITY = 0.8;
 /** Deform LoD: sphere around a car — rest half-diagonal 2.5 m plus crumple slack and the
  *  ≈0.9 m the sun throws the roof's shadow, so an off-screen car's shadow is never stale either. */
 const LOD_RADIUS = 3.5;
+/** The garage's roller door is in nobody's way from this far up (0 to 1): a truck's cab clears it. */
+const GARAGE_DOOR_PASSES = 0.85;
+/** The hook of the tow truck's arm and the towing eye of any car, in the car's own frame (m): just past the truck's tail, or the two bodies touch before the cable is wound in, and no farther, or the car swings and turns over. */
+const TOW_ARM = { y: 1.75, z: -2.75 } as const;
+const TOWED_AT = { y: 0.5, z: 2.1 } as const;
+/** How hard the arm turns a hooked car upright and into line behind the truck (rad/s² a radian) and takes its spin away (1/s): less, and a dead car turns over in the bends or trails sideways until the cable snaps. */
+const TOW_RIGHTS = 14;
+const TOW_DAMPS = 6;
 /** The right button up again within this long (ms) was a click, not an aim. */
 const RIGHT_CLICK_MS = 250;
 /** Projected sphere radius (CSS px) below which a car skins every 2nd / every 4th frame. */
@@ -364,6 +374,8 @@ export class CrashEngine extends EngineGarage {
   private audioEffects!: AudioEffects;
   /** The player's muzzle flash and tracers (the guards have their own in `People`). */
   private readonly playerShots = new ShotFx(1);
+  /** Whether the garage's roller door is solid now. */
+  private garageDoorStands = true;
   /** What the player holds out in his right hand while a gun or the hook's launcher is the weapon in hand: one mesh that wears that weapon's model (`HandGuns.model`), coloured per vertex. */
   private readonly handGun = new THREE.Mesh(gunModel("pistol").geometry, tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.3 }), MAT.GUN_STEEL));
   /** The one source of the held gun's mesh and lengths per weapon (`HandGuns`). */
@@ -960,6 +972,42 @@ export class CrashEngine extends EngineGarage {
         this.race.propStands(index, stands);
         this.ragdolls.standProp(index, stands);
       },
+      garageDoor: (open) => {
+        const stands = open < GARAGE_DOOR_PASSES;
+        if (stands === this.garageDoorStands) return;
+        this.garageDoorStands = stands;
+        const index = this.race.props.findIndex(({ style }) => style === GARAGE_DOOR_STYLE);
+        if (index < 0) return;
+        this.race.propStands(index, stands);
+        this.ragdolls.standProp(index, stands);
+      },
+      towCable: {
+        tie: (truck, car, byNose) => {
+          const { tethers } = this.world;
+          const slot = tethers.open();
+          tethers.setEnd(slot, 0, truck, 0, TOW_ARM.y, TOW_ARM.z);
+          tethers.setEnd(slot, 1, car, 0, TOWED_AT.y, byNose ? TOWED_AT.z : -TOWED_AT.z);
+          if (tethers.fit(slot, this.live())) return slot;
+          tethers.release(slot);
+          return -1;
+        },
+        span: (slot) => {
+          const { tethers } = this.world;
+          return tethers.isAlive(slot) && tethers.anchor(slot, 0, this.live(), _p) && tethers.anchor(slot, 1, this.live(), _n) ? _p.distanceTo(_n) : -1;
+        },
+        wind: (slot, length) => this.world.tethers.wind(slot, length),
+        steady: (truck, id, byNose, dt) => {
+          const { group, angular, yaw } = this.live()[id]!;
+          const ahead = this.live()[truck]!;
+          const line = detAtan2(ahead.group.position.x - group.position.x, ahead.group.position.z - group.position.z);
+          angular.y += (TOW_RIGHTS * wrapPi(line - yaw - (byNose ? 0 : Math.PI)) - TOW_DAMPS * (angular.y - ahead.angular.y)) * dt;
+          _n.set(0, 0, 1).applyQuaternion(group.quaternion);
+          _p.set(0, 1, 0).applyQuaternion(group.quaternion);
+          const leans = _p.x * _n.z - _p.z * _n.x;
+          angular.addScaledVector(_n, (TOW_RIGHTS * leans - TOW_DAMPS * angular.dot(_n)) * dt);
+        },
+        cut: (slot) => this.world.tethers.release(slot),
+      },
       signsOn: () => this.showTrackDebug,
       makeSigns: (places) => {
         const signs = new OpenWorldSigns(places);
@@ -981,6 +1029,8 @@ export class CrashEngine extends EngineGarage {
         playerCars: () => {
           const racers = this.race.racers;
           let count = 0;
+          // The free roam has no entrants: the seats say which cars have a player in them.
+          if (this.race.free) for (let id = 0; id < this.carCount; id++) if (this.desk.table.takenMask(id) !== 0) playerCars[count++] = this.cars[id]!;
           for (let at = 0; at < racers.length; at++) {
             const car = this.cars[racers[at]!.id];
             if (car !== undefined && racers[at]!.kind !== "ai") playerCars[count++] = car;
@@ -1021,6 +1071,7 @@ export class CrashEngine extends EngineGarage {
         ensureCars: (count, bodyOf) => this.ensureCars(count, bodyOf),
         seated: (id) => id === this.race.self || this.netSeats.has(id) || this.desk.table.driverOf(id) >= 0,
         ridden: (id) => this.desk.isRidden(id),
+        kept: (id) => this.desk.isKept(id),
         hasGuest: () => this.netSeats.size > 0,
         roped: (id) => this.world.tethers.holdsCar(id),
         cables: (out) => this.world.tethers.spans(this.live(), out),
@@ -1058,11 +1109,13 @@ export class CrashEngine extends EngineGarage {
       makeServices: (litter, isLifted) => {
         const pieces = new LitterArt(litter, isLifted);
         const shells = new ServiceShells();
-        this.scene.add(pieces.mesh, shells.waiting);
+        const roller = new RollerDoor();
+        this.scene.add(pieces.mesh, shells.waiting, roller.mesh);
         this.queueWarm();
         return {
-          update: (cars, carOf, eyeX, eyeZ) => {
-            shells.update(cars, carOf);
+          update: (cars, carOf, eyeX, eyeZ, door, seconds) => {
+            shells.update(cars, carOf, seconds);
+            roller.update(door);
             pieces.update(eyeX, eyeZ);
           },
           lifted: () => pieces.recheck(),
@@ -1070,6 +1123,7 @@ export class CrashEngine extends EngineGarage {
             this.scene.remove(pieces.mesh, shells.waiting);
             pieces.dispose();
             shells.dispose();
+            roller.dispose();
           },
         };
       },
@@ -1306,7 +1360,7 @@ export class CrashEngine extends EngineGarage {
       heardMeter: (i) => this.net.heard(i),
       afoot: (i) => this.awayCar() === i,
       roped: (i) => this.world.tethers.pullsCar(i),
-      led: (i, out) => this.world.tethers.leadsCar(i, this.live(), out),
+      led: (i, out) => (this.openWorld.isTowTruck(i) ? 0 : this.world.tethers.leadOf(i, this.live(), out)),
       carStood: (car) => this.tether?.carStood(car),
       runsCars: () => !this.net.client,
     });
