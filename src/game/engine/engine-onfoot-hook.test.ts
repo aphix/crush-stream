@@ -30,12 +30,16 @@ const MAN = 0;
 
 // One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
 let rig: OnFootRig;
-/** A car of the city on its way along a straight street, with no other car on the next `ROOM_M` m of it; the city runs on until there is one. */
+/** A car of the city on its way along a straight street, with the next `ROOM_M` m of it inside the city (at its edge he would tow into the wall) and no other car on them; the city runs on until there is one. */
 function driverWithRoomAhead(): number {
+  const { nodeX, nodeZ } = rig.engine["openWorld"].city!.state.map.graph;
+  const [farX, farZ] = [nodeX, nodeZ].map((nodes) => nodes.reduce((far, node) => Math.max(far, Math.abs(node)), 0)) as [number, number];
   for (let waited = 0; waited < 60; waited++) {
     const cars = rig.cars();
     const found = cars.findIndex((car, index) => {
       if (index === 0 || car.stored || rig.engine["openWorld"].canEnter(index) || car.velocity.length() < DRIVING_MPS || Math.abs(detSin(2 * car.yaw)) > 0.05) return false;
+      const { x, z } = car.group.position;
+      if (Math.abs(x + ROOM_M * detSin(car.yaw)) > farX || Math.abs(z + ROOM_M * detCos(car.yaw)) > farZ) return false;
       return cars.every((other) => {
         const dx = other.group.position.x - car.group.position.x;
         const dz = other.group.position.z - car.group.position.z;
