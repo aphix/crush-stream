@@ -19,7 +19,7 @@ const face = hisFace();
 const FACE_METRES = [2 * FACE_HALF_WIDTH, printTall()] as const;
 /** The nose is drawn hanging from the paint's origin: its tip's light and its nostrils this far under it (m). */
 const TIP_Y = -0.0375;
-const NOSTRIL_Y = -0.0492;
+const NOSTRIL_Y = -0.0498;
 const ORIGIN = face.tip.print - TIP_Y;
 const ORIGIN_V = printV(ORIGIN);
 /** The eyes' middles, out from the face's and over the origin, the brows' crest and the mouth's line (m). */
@@ -127,24 +127,23 @@ FacePaint paintFace(vec3 skin, vec2 p, float t, int slot, int word) {
   vec2 atEyes = vec2(q.x, q.y - ${n(EYE_Y)});
   vec2 atBrows = vec2(q.x, q.y - ${n(BROW_Y)});
   float hers = woman ? 1.0 : 0.0;
-  float wide = (0.8 + 0.5 * made.z) * (1.0 - 0.1 * hers - 0.1 * child);
   FacePaint face = FacePaint(skin, 0.0, 0.0);
 
   // Light and shade: sockets, the nose's sides, its tip and wings, the hollow over the chin.
   float shade = 1.0;
   shade *= 1.0 - (0.2 - 0.08 * hers) * faceSpot(atEyes, vec2(0.031, 0.007), vec2(0.021, 0.0095));
   shade *= 1.0 - 0.17 * faceSpot(atEyes, vec2(0.0145, 0.004), vec2(0.0065, 0.015));
-  shade *= 1.0 - 0.15 * exp(-pow((q.x - 0.0125 * wide) / 0.0048, 2.0)) * faceBand(q.y, -0.040, -0.004, 0.008);
+  shade *= 1.0 - 0.09 * exp(-pow((q.x - 0.0125) / 0.0055, 2.0)) * faceBand(q.y, -0.040, -0.004, 0.008);
   shade *= 1.0 + 0.07 * exp(-pow(q.x / 0.0042, 2.0)) * faceBand(q.y, -0.042, 0.004, 0.008);
-  shade *= 1.0 + 0.10 * faceSpot(q, vec2(0.0, ${n(TIP_Y)}), vec2(0.0055, 0.0045));
-  shade *= 1.0 - 0.30 * faceSpot(q, vec2(0.0, -0.0505), vec2(0.0125 * wide, 0.0036));
+  shade *= 1.0 + 0.08 * faceSpot(q, vec2(0.0, ${n(TIP_Y)}), vec2(0.0075, 0.0065));
+  shade *= 1.0 - 0.20 * faceSpot(q, vec2(0.0, -0.0520), vec2(0.0130, 0.0048));
   shade *= 1.0 - 0.09 * exp(-pow(q.x / 0.0024, 2.0)) * faceBand(q.y, -0.068, -0.055, 0.002);
   shade *= 1.0 - 0.20 * faceSpot(q, vec2(0.0, ${n(MOUTH_Y - 0.0175)}), vec2(0.0150, 0.0042));
   shade *= 1.0 + 0.05 * faceSpot(q, vec2(0.0, ${n(MOUTH_Y - 0.030)}), vec2(0.0120, 0.0080));
   shade *= 1.0 + 0.05 * faceSpot(q, vec2(0.046, -0.035), vec2(0.0150, 0.0090));
   shade *= 1.0 - 0.10 * faceSpot(q, vec2(0.056, -0.050), vec2(0.0140, 0.0200));
-  float wing = length((q - vec2(0.0098 * wide, -0.0440)) * vec2(1.0, 0.9)) - 0.0066;
-  shade *= 1.0 - 0.42 * faceLine(wing, 0.0011, t) * smoothstep(0.0098, 0.0130, q.x / wide);
+  float wing = length((q - vec2(0.0112, -0.0450)) * vec2(1.0, 0.9)) - 0.0078;
+  shade *= 1.0 - 0.28 * faceLine(wing, 0.0020, t) * smoothstep(0.0125, 0.0165, q.x);
 
   // Lines the years draw: across the brow, between the brows, from the eyes' corners, from the nose to the mouth and under it, and the bags.
   float lines = 0.0;
@@ -152,7 +151,7 @@ FacePaint paintFace(vec3 skin, vec2 p, float t, int slot, int word) {
   lines += (0.05 + 0.24 * old) * faceLine(q.x - 0.0062 - 0.09 * (atBrows.y + 0.0018), 0.0009, t) * faceBand(atBrows.y, -0.0088, 0.0052, 0.003);
   for (int k = -1; k < 2; k++) lines += 0.32 * old * faceLine(atEyes.y - 0.001 - 0.55 * float(k) * (q.x - 0.0520), 0.0007, t) * faceBand(q.x, 0.0570, 0.0690, 0.003);
   float down = clamp((-0.044 - q.y) / 0.036, 0.0, 1.0);
-  float fold = q.x - 0.0165 * wide - 0.0150 * pow(down, 0.7);
+  float fold = q.x - 0.0165 - 0.0150 * pow(down, 0.7);
   lines += (0.05 + 0.15 * old + 0.2 * max(0.0, person.x - 0.5)) * (1.0 - child) * (faceLine(fold, 0.0032, t) + 0.6 * old * faceLine(fold, 0.0010, t)) * faceBand(q.y, -0.070, -0.047, 0.007);
   lines += 0.11 * old * faceLine(q.x - 0.0290 - 0.12 * (${n(MOUTH_Y)} - q.y), 0.0022, t) * faceBand(q.y, ${n(MOUTH_Y - 0.020)}, ${n(MOUTH_Y - 0.006)}, 0.006);
   lines += (0.05 + 0.24 * old + 0.12 * drunk) * faceLine(atEyes.y + 0.0125 - 7.0 * pow(q.x - 0.0360, 2.0), 0.0011, t) * faceBand(q.x, 0.0240, 0.0480, 0.004);
@@ -171,8 +170,8 @@ FacePaint paintFace(vec3 skin, vec2 p, float t, int slot, int word) {
   face.colour = bruiseFace(face.colour, skin, p, word);
 
   // Nostrils.
-  vec2 hole = (q - vec2(0.0066 * wide, ${n(NOSTRIL_Y)} - 0.1 * (q.x - 0.0066 * wide))) / vec2(0.0043 * wide, 0.0021);
-  face.colour = mix(face.colour, skin * vec3(0.16, 0.10, 0.09), 0.85 * (1.0 - smoothstep(1.0 - t / 0.002, 1.25 + t / 0.002, length(hole))));
+  vec2 hole = (q - vec2(0.0080, ${n(NOSTRIL_Y)} - 0.2 * (q.x - 0.0080))) / vec2(0.0046, 0.0021);
+  face.colour = mix(face.colour, skin * vec3(0.30, 0.19, 0.17), 0.85 * (1.0 - smoothstep(0.45 - t / 0.002, 1.45 + t / 0.002, length(hole))));
 
   // Beard or stubble: along the jaw from the temples, over the lip and round the mouth.
   if (made.w > 0.0) {

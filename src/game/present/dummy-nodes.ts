@@ -9,7 +9,7 @@ import { EYE_U } from "./dummy-head.ts";
 import { PAINT_LOOK } from "./dummy-face-paint.ts";
 import { facedColour, faceNear, hairlineAt, paintedFace, splashed, wrapAt, wrapTurnAt } from "./dummy-paint-nodes.ts";
 import { MARK } from "./dummy-person.ts";
-import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FLAGS_AT, KINDS_ATTRIBUTE, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, RIGHT_ARM, SHOULDER_JOINTS, TORSO, NORMAL_WOMAN_ATTRIBUTE, OPTIONAL, ORBS_AT, PALETTE_AT, PERSON_AT, PRINT_ATTRIBUTE, ROLE, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "./dummy-rig.ts";
+import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FACE_AT, FLAGS_AT, KINDS_ATTRIBUTE, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, RIGHT_ARM, SHOULDER_JOINTS, TORSO, NORMAL_WOMAN_ATTRIBUTE, OPTIONAL, ORBS_AT, PALETTE_AT, PERSON_AT, PRINT_ATTRIBUTE, ROLE, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "./dummy-rig.ts";
 import { DOLL_DEPTH_NODE_PATCH, DOLL_LOOK, DOLL_NODE_PATCH, DOLL_SHADOW, dollInputsOf, SKIN_SSS } from "./dummy-shader.ts";
 import { FACE_RELIEF, faceReliefMap, PRINT_CELL, PRINT_CELLS, PRINT_TEXELS, printMap } from "./dummy-texture.ts";
 import { RIM_LIGHT } from "./rim-light.ts";
@@ -82,7 +82,7 @@ function restOf(row: RowReader, slot: Int, held: HeldValues, { a, b, role, flags
   const normal = held.hold(asNode(select(holds, closed.normal, shapedNormal), "vec3"));
   const person = held.hold(row(PERSON_AT, slot));
   const word = held.hold(asNode(int(person.w.add(0.5)), "int"));
-  return { position: held.hold(personShaped(held, { p: own, n: normal, role, a, b, w: bones.z, wrapped }, person, word, woman)), normal, own };
+  return { position: held.hold(personShaped(held, { p: own, n: normal, role, a, b, w: bones.z, wrapped }, person, row(FACE_AT, slot).z, word, woman)), normal, own };
 }
 
 /** Each vertex rides bones a and b (weight on b), moved by the slot's bone transforms; clothes hang off the body where the slot's cuts put cloth; a vertex the build does not draw collapses to a point. */

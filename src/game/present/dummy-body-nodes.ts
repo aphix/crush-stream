@@ -1,4 +1,4 @@
-import { abs, atan, cos, exp, float, length, max, min, mix, normalize, select, sin, smoothstep, vec2, vec3 } from "three/tsl";
+import { abs, atan, cos, exp, float, fract, length, max, min, mix, normalize, select, sin, smoothstep, vec2, vec3 } from "three/tsl";
 import { type Node, VarNode } from "three/webgpu";
 import { asNode, type Rgb, type Scalar } from "../vehicle/car-look-stack.ts";
 import { MARK, PERSON_LOOK } from "./dummy-person.ts";
@@ -127,8 +127,8 @@ const between = (y: Scalar, [from, full]: readonly [number, number], [last, gone
 
 /** A vertex of a body at rest: the bones it rides (weight `w` on `b`), its role, how much of it a cast or a bandage is on (null: a pass that draws none). */
 type Vertex = { p: Rgb; n: Rgb; role: Int; a: Int; b: Int; w: Scalar; wrapped: Scalar | null };
-/** Whose body it is, as `personOf` reads her row: weight and strength about the usual build, childhood and old age (0 to 1), her marks. */
-type Person = { dw: Scalar; ds: Scalar; child: Scalar; elder: Scalar; word: Int; woman: Node<"bool"> };
+/** Whose body it is, as `personOf` reads her row: weight and strength about the usual build, childhood and old age (0 to 1), her marks and her nose's draw. */
+type Person = { dw: Scalar; ds: Scalar; child: Scalar; elder: Scalar; word: Int; woman: Node<"bool">; nose: Scalar };
 /** Where a vertex is on the body: how much of it the arms and the legs carry, clear of the armpit, its side and how far out it is. */
 type Spot = { armShare: Scalar; legShare: Scalar; fromArm: Scalar; fromPit: Scalar; side: Scalar; ax: Scalar };
 
@@ -172,9 +172,17 @@ function featuresMoved(p: Rgb, { dw, child, elder, woman }: Person, { side, ax }
   return vec3(side.mul(wide), elder.mul(bell(p.x, 0.025)).mul(bell(y.sub(1.51), 0.012)).mul(-0.004), eye.mul(-0.008).add(ridge).add(full));
 }
 
-/** `personOf`: where a rest vertex stands on the body of whoever `row`'s person texel (`person`) says she is. */
-export function personShaped(held: HeldValues, { p, n, role, a, b, w, wrapped }: Vertex, person: Vec4, word: Int, woman: Node<"bool">): Rgb {
-  const who: Person = { dw: held.hold(person.x.sub(0.5)), ds: held.hold(person.y.sub(0.5)), child: held.hold(float(1).sub(smoothstep(6, 18, person.z))), elder: held.hold(smoothstep(65, 85, person.z)), word, woman };
+/** How far her own nose is moved from the build's. */
+function noseMoved(p: Rgb, { child, elder, woman, nose }: Person): Rgb {
+  const { his, hers, out, up, breadth, narrowChild, digit, proud, hang, childBack, childUp, elderDown } = PERSON_LOOK.nose;
+  const share = bell(p.x, out).mul(bell(p.y.sub(select(woman, hers, his)), up));
+  const longer = fract(nose.mul(digit)).mul(2).sub(1);
+  return vec3(p.x.mul(nose.mul(2).sub(1).mul(breadth).sub(child.mul(narrowChild))), child.mul(childUp).sub(longer.mul(hang)).sub(elder.mul(elderDown)), longer.mul(proud).sub(child.mul(childBack))).mul(share);
+}
+
+/** `personOf`: where a rest vertex stands on the body of whoever her row's person texel (`person`) and her nose's draw say she is. */
+export function personShaped(held: HeldValues, { p, n, role, a, b, w, wrapped }: Vertex, person: Vec4, nose: Scalar, word: Int, woman: Node<"bool">): Rgb {
+  const who: Person = { dw: held.hold(person.x.sub(0.5)), ds: held.hold(person.y.sub(0.5)), child: held.hold(float(1).sub(smoothstep(6, 18, person.z))), elder: held.hold(smoothstep(65, 85, person.z)), word, woman, nose };
   const shareOf = (first: number, last: number): Scalar => {
     const on = (bone: Int): Scalar => flag(bone.greaterThanEqual(first).and(bone.lessThanEqual(last)));
     return held.hold(mix(on(a), on(b), w));
@@ -199,5 +207,5 @@ export function personShaped(held: HeldValues, { p, n, role, a, b, w, wrapped }:
   out = vec3(out.x.mul(thick), out.y, out.z.mul(thick));
   const crown = vec3(0, 1.5, 0);
   out = held.hold(asNode(out.sub(crown).mul(who.child.mul(0.16).mul(flag(onHead.and(p.y.greaterThan(1.48)))).add(1)).add(crown), "vec3"));
-  return asNode(select(headShare.greaterThan(0.99).and(role.equal(ROLE.SKIN)), out.add(featuresMoved(p, who, spot)), out), "vec3");
+  return asNode(select(headShare.greaterThan(0.99).and(role.equal(ROLE.SKIN)), out.add(featuresMoved(p, who, spot)).add(noseMoved(p, who)), out), "vec3");
 }

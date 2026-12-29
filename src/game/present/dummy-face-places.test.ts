@@ -112,6 +112,54 @@ describe("given the mouth painted on a woman's face", () => {
   });
 });
 
+/** The outer edge of a nose's wing on the paint, and the inner corner of an eye (m out from the middle). */
+const WING = { x: 0.0165, y: -0.0455 } as const;
+const EYE_CORNER_X = PAINT_LOOK.eyeX - 0.0152;
+
+/** The nose of whoever wears `look`, read off his head (m): how far the skin sinks between brow and nose, how far the tip stands off the lip, how steeply the underside runs back at the nostrils, half its width at the wings, and how far out his eyes are. */
+function noseOf(look: DriverLook): { sunk: number; proud: number; under: number; half: number; eyes: number } {
+  const { at } = headOf(look);
+  const { browY, tipY, nostrilY, eyeX, eyeY } = PAINT_LOOK;
+  const [brow, tip, lip] = [at(MIDDLE_X, browY), at(MIDDLE_X, tipY), at(MIDDLE_X, LIP_Y + LIPS_REACH)];
+  const bridge = Array.from({ length: Math.round((browY - tipY) / STEP) }, (_, k) => at(MIDDLE_X, tipY + k * STEP).z);
+  const [low, high] = [at(NOSTRIL_X, nostrilY - 4 * STEP), at(NOSTRIL_X, nostrilY + 4 * STEP)];
+  return { sunk: brow.z - Math.min(...bridge), proud: tip.z - lip.z, under: (high.z - low.z) / (high.y - low.y), half: at(WING.x, WING.y).x, eyes: at(eyeX, eyeY).x };
+}
+
+describe("given the nose on a head", () => {
+  // mutation: sed -i 's/y: 1.619, wide: 0.008, tall: 0.014, forward: 0.0018/y: 1.619, wide: 0.008, tall: 0.014, forward: 0/' src/game/present/dummy-nose.ts
+  it("when a man's or a portly man's is read up from its tip, then its bridge runs into the brow with no more of a dip than the sculptor's own 2.6 mm", () => {
+    for (const who of ["man", "portly man"]) expect(noseOf(PEOPLE[who]!).sunk, `${who}: how far the bridge sinks behind the brow (m)`).toBeLessThan(0.0026);
+  });
+
+  // mutation: sed -i 's/y: 1.588, wide: 0.012, tall: 0.008, forward: 0.0045/y: 1.588, wide: 0.012, tall: 0.008, forward: 0/' src/game/present/dummy-nose.ts
+  it("when a man's or a woman's is read from the side, then its tip is neither cut off nor a beak and the nostrils are on its underside, not its front", () => {
+    for (const who of ["man", "woman"]) {
+      const { proud, under } = noseOf(PEOPLE[who]!);
+      expect(proud, `${who}: how far the tip stands off the lip (m)`).toBeGreaterThan(0.012);
+      expect(proud, `${who}: how far the tip stands off the lip (m)`).toBeLessThan(0.0165);
+      expect(under, `${who}: how far back the skin runs for each metre down at a nostril`).toBeGreaterThan(0.7);
+    }
+  });
+
+  // mutation: sed -i 's/up: 0.017, breadth: 0.18,/up: 0.017, breadth: 0,/' src/game/present/dummy-person.ts
+  it("when many people's are measured, then some are wider than others, none is pinched and every one lies between the eyes", () => {
+    for (const who of ["man", "woman"]) {
+      const halves = Array.from({ length: 12 }, (_, k) => noseOf({ ...PEOPLE[who]!, who: 100 + 37 * k }).half);
+      expect(Math.max(...halves) - Math.min(...halves), `${who}: widest less narrowest (m)`).toBeGreaterThan(0.002);
+      expect(Math.min(...halves), `${who}: the narrowest, half (m)`).toBeGreaterThan(0.011);
+      expect(Math.max(...halves), `${who}: the widest, half (m)`).toBeLessThan(EYE_CORNER_X);
+    }
+  });
+
+  // mutation: sed -i 's/narrowChild: 0.22,/narrowChild: 0,/' src/game/present/dummy-person.ts
+  it("when a boy's is measured beside that of a man with the same draws, then for the size of his face it is narrower and stands out less", () => {
+    const [man, boy] = [noseOf(PEOPLE.man!), noseOf({ ...PEOPLE.boy!, who: PEOPLE.man!.who })];
+    expect(boy.half / boy.eyes, "a boy's width against his eyes'").toBeLessThan((0.93 * man.half) / man.eyes);
+    expect(boy.proud / boy.eyes, "how far a boy's tip stands off, against his eyes'").toBeLessThan((0.93 * man.proud) / man.eyes);
+  });
+});
+
 describe("given the face painted on a head", () => {
   for (const [who, look] of Object.entries(PEOPLE)) {
     const { eyeX, eyeY, browY, nostrilY, mouthY, tipY } = PAINT_LOOK;

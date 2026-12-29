@@ -113,8 +113,6 @@ type FacePoint = {
   heavy: Scalar;
   side: Scalar;
   struck: Scalar;
-  /** How wide the nose is. */
-  wide: Scalar;
   /** How far her irises are turned (m). */
   turn: Vec2;
   /** How far shut her lids are. */
@@ -149,40 +147,39 @@ function facePoint(row: RowReader, slot: Int, word: Int, p: Vec2, t: Scalar): Fa
     heavy: max(0, person.x.sub(0.5)),
     side,
     struck: flag(marked(word, MARK.blackEye).and(side.equal(struckSideOf(word)))),
-    wide: made.z.mul(0.5).add(0.8).mul(float(1).sub(hers.mul(0.1)).sub(child.mul(0.1))),
     turn: vec2(side.mul(row(ORBS_AT, slot).w), row(ORBS_AT + 1, slot).w.negate()).mul(PAINT_LOOK.eyeball),
     shut: lids.w,
   };
 }
 
 /** Light and shade: sockets, the nose's sides, its tip and wings, the hollow over the chin. */
-function shadeOf({ q, atEyes, t, hers, wide }: FacePoint): Scalar {
+function shadeOf({ q, atEyes, t, hers }: FacePoint): Scalar {
   const { mouthY, tipY } = PAINT_LOOK;
-  const wing = length(q.sub(vec2(wide.mul(0.0098), -0.044)).mul(vec2(1, 0.9))).sub(0.0066);
+  const wing = length(q.sub(vec2(0.0112, -0.045)).mul(vec2(1, 0.9))).sub(0.0078);
   const terms: Scalar[] = [
     less(float(0.2).sub(hers.mul(0.08)), spot(atEyes, [0.031, 0.007], [0.021, 0.0095])),
     less(0.17, spot(atEyes, [0.0145, 0.004], [0.0065, 0.015])),
-    less(0.15, bell(q.x.sub(wide.mul(mm(12.5))).div(0.0048)).mul(band(q.y, -0.04, -0.004, 0.008))),
+    less(0.09, bell(q.x.sub(mm(12.5)).div(0.0055)).mul(band(q.y, -0.04, -0.004, 0.008))),
     less(-0.07, bell(q.x.div(0.0042)).mul(band(q.y, -0.042, 0.004, 0.008))),
-    less(-0.1, spot(q, [0, tipY], [0.0055, 0.0045])),
-    less(0.3, spot(q, [0, -0.0505], [wide.mul(mm(12.5)), 0.0036])),
+    less(-0.08, spot(q, [0, tipY], [0.0075, 0.0065])),
+    less(0.2, spot(q, [0, -0.052], [0.013, 0.0048])),
     less(0.09, bell(q.x.div(0.0024)).mul(band(q.y, -0.068, -0.055, 0.002))),
     less(0.2, spot(q, [0, mouthY - 0.0175], [0.015, 0.0042])),
     less(-0.05, spot(q, [0, mouthY - 0.03], [0.012, 0.008])),
     less(-0.05, spot(q, [0.046, -0.035], [0.015, 0.009])),
     less(0.1, spot(q, [0.056, -0.05], [0.014, 0.02])),
-    less(0.42, line(wing, 0.0011, t).mul(smoothstep(0.0098, 0.013, q.x.div(wide)))),
+    less(0.28, line(wing, 0.002, t).mul(smoothstep(mm(12.5), mm(16.5), q.x))),
   ];
   return terms.reduce((shade, term) => shade.mul(term));
 }
 
 /** Lines the years draw: across the brow, between the brows, from the eyes' corners, from the nose to the mouth and under it, and the bags. */
-function yearsOf({ p, q, atEyes, atBrows, t, old, child, drunk, heavy, wide }: FacePoint): Scalar {
+function yearsOf({ p, q, atEyes, atBrows, t, old, child, drunk, heavy }: FacePoint): Scalar {
   const { mouthY } = PAINT_LOOK;
   const brow = [0, 1, 2].map((k) => line(atBrows.y.sub(0.0187 + 0.0085 * k).sub(sin(p.x.mul(95).add(1.7 * k)).mul(0.0011)), 0.0008, t).mul(old).mul(0.3).mul(rest(smoothstep(0.022, 0.044, q.x))));
   const corner = [-1, 0, 1].map((k) => line(atEyes.y.sub(0.001).sub(q.x.sub(0.052).mul(0.55 * k)), 0.0007, t).mul(old).mul(0.32).mul(band(q.x, 0.057, 0.069, 0.003)));
   const down = clamp(float(-0.044).sub(q.y).div(0.036), 0, 1);
-  const fold = q.x.sub(wide.mul(0.0165)).sub(pow(down, 0.7).mul(0.015));
+  const fold = q.x.sub(mm(16.5)).sub(pow(down, 0.7).mul(0.015));
   const folds = line(fold, 0.0032, t).add(line(fold, 0.001, t).mul(old).mul(0.6));
   const terms = [
     ...brow,
@@ -197,7 +194,7 @@ function yearsOf({ p, q, atEyes, atBrows, t, old, child, drunk, heavy, wide }: F
 
 /** Her skin with its shade and lines, the blood under it, freckles and age spots, a bruise and the nostrils. */
 function skinPainted(face: FacePoint, shade: Scalar, skin: Rgb, word: Int): Rgb {
-  const { p, q, atEyes, t, iris, lips, old, child, drunk, wide } = face;
+  const { p, q, atEyes, t, iris, lips, old, child, drunk } = face;
   const tinted = (colour: Rgb, tint: readonly [number, number, number], share: Scalar): Rgb => colour.mul(mix(vec3(1), vec3(...tint), share));
   let colour: Rgb = skin.mul(shade.mul(float(1).sub(min(yearsOf(face), 0.75))));
   colour = tinted(colour, [0.74, 0.62, 0.74], spot(atEyes, [0.0345, -0.0095], [0.012, 0.0034]).mul(old.mul(0.22).add(drunk.mul(0.2)).add(0.06)));
@@ -210,9 +207,9 @@ function skinPainted(face: FacePoint, shade: Scalar, skin: Rgb, word: Int): Rgb 
   const aged = old.mul(band(q.y, -0.085, 0.055, 0.02)).mul(smoothstep(0.025, 0.05, q.x)).mul(spotsAt(asNode(p.add(0.0071), "vec2"), 0.0095, 0.45, t));
   colour = tinted(colour, [0.8, 0.68, 0.58], select(old.greaterThan(0.3), aged, 0));
   colour = bruised(colour, skin, p, word);
-  const out = q.x.sub(wide.mul(0.0066));
-  const hole = vec2(out, q.y.sub(PAINT_LOOK.nostrilY).add(out.mul(0.1))).div(vec2(wide.mul(0.0043), 0.0021));
-  return mix(colour, skin.mul(vec3(0.16, 0.1, 0.09)), rest(smoothstep(float(1).sub(t.div(0.002)), t.div(0.002).add(1.25), length(hole))).mul(0.85));
+  const out = q.x.sub(0.008);
+  const hole = vec2(out, q.y.sub(PAINT_LOOK.nostrilY).add(out.mul(0.2))).div(vec2(0.0046, 0.0021));
+  return mix(colour, skin.mul(vec3(0.3, 0.19, 0.17)), rest(smoothstep(float(0.45).sub(t.div(0.002)), t.div(0.002).add(1.45), length(hole))).mul(0.85));
 }
 
 /** Beard or stubble (along the jaw from the temples, over the lip and round the mouth), then the brows: an arch, its hairs leaning outward. */

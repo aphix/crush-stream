@@ -134,11 +134,17 @@ export const SPIRITS_GLSL = `(float((word >> ${SPIRITS_SHIFT + 1}) & 1) - float(
 /** -1 where her struck eye and wrapped arm are the -x ones, else 1. */
 export const STRUCK_SIDE_GLSL = `((word & ${STRUCK_LEFT}) != 0 ? -1.0 : 1.0)`;
 
+/**
+ * Her own nose, moved about its tip's height (`his`, `hers`, m) as a bell `out` by `up` (m): by her nose's draw wider or narrower (this share of its width, either way), and by another
+ * of its digits longer or shorter (m, forward and down, either way). A child's is smaller, narrower and turned up, an old one's hangs.
+ */
+const NOSE = { his: 1.592, hers: 1.582, out: 0.024, up: 0.017, breadth: 0.18, narrowChild: 0.22, digit: 13, proud: 0.0022, hang: 0.0022, childBack: 0.004, childUp: 0.002, elderDown: 0.0015 } as const;
+
 /** A plaster cast stands this far (m) off the arm, but for its ends. */
 const CAST_THICK = 0.004;
 
 /** What the node graphs (`dummy-body-nodes.ts`, `dummy-paint-nodes.ts`) read of the marks word's fields and of the cast. */
-export const PERSON_LOOK = { drunkShift: DRUNK_SHIFT, drunkMost: DRUNK_MOST, spiritsShift: SPIRITS_SHIFT, struckLeft: STRUCK_LEFT, castThick: CAST_THICK } as const;
+export const PERSON_LOOK = { drunkShift: DRUNK_SHIFT, drunkMost: DRUNK_MOST, spiritsShift: SPIRITS_SHIFT, struckLeft: STRUCK_LEFT, castThick: CAST_THICK, nose: NOSE } as const;
 
 /**
  * Moves a rest vertex for this person (`personOf`): weight and strength 0.5 leave the body where the builds put it. Clothes take the same move as the
@@ -192,6 +198,12 @@ vec3 personOf(vec3 p, vec3 n, int role, int a, int b, float w, float wrapped, bo
     o.z += (-0.008 * eye + 0.005 * (woman ? 0.55 : 1.0) * (1.0 + 0.45 * elder) * brow) + 0.004 * (1.3 * child - 0.8 * elder + dw) * cheek;
     o.x += side * (0.003 * child * cheek + (woman ? -0.002 : 0.003) * (1.0 - 0.4 * elder) * jaw);
     o.y -= 0.004 * elder * personBell(p.x, 0.025) * personBell(p.y - 1.51, 0.012);
+    float drawn = dollTexel(${FACE_AT}).z;
+    float nose = personBell(p.x, ${NOSE.out}) * personBell(p.y - (woman ? ${NOSE.hers} : ${NOSE.his}), ${NOSE.up});
+    float longer = 2.0 * fract(${NOSE.digit}.0 * drawn) - 1.0;
+    o.x += p.x * nose * (${NOSE.breadth} * (2.0 * drawn - 1.0) - ${NOSE.narrowChild} * child);
+    o.y -= nose * (${NOSE.hang} * longer - ${NOSE.childUp} * child + ${NOSE.elderDown} * elder);
+    o.z += nose * (${NOSE.proud} * longer - ${NOSE.childBack} * child);
   }
   return o;
 }`;
