@@ -128,10 +128,9 @@ const GIMBAL_AXIS = { x: 0, y: 0, z: 1 };
 /** No axis of the gimbal is locked: only its motors act on the torso. */
 const NO_LOCKED_AXES: number = 0;
 
-/** What stands between these heights (m) over his feet he neither steps on nor meets with his chest; what is as high as his chest too, up to the last, stops him by itself. */
-const LOW_FROM = 0.49;
-const LOW_TO = 1.15;
-const CHEST_TO = 1.3;
+/** What stands between these heights (m) over his feet he does not step on (`WALK_STEP` is the most he does): his legs or his chest would be in it. */
+const FACE_FROM = WALK_STEP + 0.02;
+const FACE_TO = 1.15;
 /** He looks this far (m) ahead for it, half his breadth (m) to either side, and again this far (m) before the end of what he saw, a sprint's room to slow. */
 const LOOK = 1.5;
 const ROOM_TO_SLOW = 0.8;
@@ -143,13 +142,23 @@ const AGAIN = 0.5;
 /** A face is read at his middle and shoulders this thinly (half, m), up to this far (m) beyond where he meets it, and as no nearer to his own way than this (cosine off square to it). */
 const SLIT = 0.02;
 const FALLS_AWAY = 0.6;
+/** Past the end of what he goes along he keeps off it for as long as his shoulder is over it and once more, looking again this often (m): his leg would go through its corner. */
+const PAST_END = 0.15;
 const SQUARE_LEAST = 0.25;
-/** His torso's middle stays this far (m) off it, and he comes to it at no more than this much (m/s) per m left. */
-const OFF = 0.2;
+/** The ground about a man just stood up comes into the dummies' world with him, and a sweep finds it only after a step: his first looks, this many, hold for a frame. */
+const FIRST_LOOKS = 3;
+/** His toes are this far (m) before his torso's middle, and the outer side of his foot this far beside it: his middle stays so far off it, however he goes at it. */
+const TOES = PARTS[10].c[2] + PARTS[10].h[2];
+const FOOT_ACROSS = PARTS[11].h[0];
+const FOOT_SIDE = PARTS[11].c[0] + FOOT_ACROSS;
+/** Beside a face his shin stands this much (m) nearer it than his shoe, and going on his knee swings ahead of his toes by this much (m) per m/s. Tuned on the city's low solids to keep a shin under 3 cm in. */
+const SHIN_ASIDE = 0.07;
+const KNEE_AHEAD = 0.025;
+/** He comes to it at no more than this much (m/s) per m left. */
 const SLOWS = 12;
 
-/** Keeps a walker's chest off what is too high to step on and too low to stop it (a headstone, a railing): he stops a hand before its face, or goes along it. */
-class LowSolids {
+/** Keeps a walker off what is too high to step on (a wall, a headstone, a low fence): he stops with his toes at its face, or goes along it. */
+class FacesAhead {
   /** Where he last looked from (m), which way (rad), how long ago (s), and how far (m) he may go from there before he looks again. */
   private x = 0;
   private z = 0;
@@ -157,8 +166,10 @@ class LowSolids {
   private yaw = 0;
   private age = 0;
   private holds = 0;
-  /** How far (m) he could go on from there. */
+  private firstLooks = 0;
+  /** How far (m) he could go on from there, and how far off the face stood. */
   private free = 0;
+  private gap = 0;
   /** A face is before him: how much of his way goes along it and how much at it, and the way (x, z) out from it. */
   private met = false;
   private along = 0;
@@ -166,15 +177,33 @@ class LowSolids {
   private outX = 0;
   private outZ = 0;
 
-  /** One frame of `dt` s of a man whose root is at (x, z), his feet on `level`, going as `loco` has it and wanting `asked` m/s: he is slowed before a face, and what takes him out from it again goes into `out` (x, z m). */
-  step(dt: number, reach: Reach, x: number, z: number, level: number, loco: Locomotion, asked: number, out: Float64Array): void {
+  /** He has been put somewhere: what he saw before is not before him now. */
+  forget(): void {
+    this.met = false;
+    this.holds = 0;
+    this.firstLooks = FIRST_LOOKS;
+  }
+
+  /** The face before him, if any, is what `gait`'s feet stay before. */
+  limit(gait: Gait): void {
+    gait.faceAt = -Infinity;
+    if (!this.met) return;
+    gait.faceX = this.outX;
+    gait.faceZ = this.outZ;
+    // His middle stands `FOOT_SIDE` off beside a face, an ankle only half its own shoe.
+    gait.faceAt = this.x * this.outX + this.z * this.outZ - this.free * this.at - (FOOT_SIDE - FOOT_ACROSS) * this.along;
+  }
+
+  /** One frame of `dt` s of a man whose root is at (x, z), his feet on `floor`, going as `loco` has it and wanting `asked` m/s: he is slowed before a face, and what takes him out from it again goes into `out` (x, z m). */
+  step(dt: number, reach: Reach, floor: WalkFloor, x: number, z: number, loco: Locomotion, asked: number, out: Float64Array): void {
+    const { level } = floor;
     out[0] = out[1] = 0;
     if (loco.speed === 0) return;
     this.age += dt;
-    const stale = hypot2(x - this.x, z - this.z) >= this.holds || Math.abs(level - this.level) > STEPPED || (this.met && this.age > AGAIN);
-    if (stale || Math.abs(wrapAngle(loco.yaw - this.yaw)) > TURNED) this.look(reach, x, z, loco.yaw, level);
+    const stale = hypot2(x - this.x, z - this.z) >= this.holds || Math.abs(level - this.level) > STEPPED || (this.met && this.age > AGAIN && !this.stillThere(reach));
+    if (stale || Math.abs(wrapAngle(loco.yaw - this.yaw)) > TURNED) this.look(reach, floor, x, z, loco.yaw);
     if (!this.met) return;
-    const free = this.free + ((x - this.x) * this.outX + (z - this.z) * this.outZ) / this.at;
+    const free = this.free + ((x - this.x) * this.outX + (z - this.z) * this.outZ) / this.at - KNEE_AHEAD * loco.speed;
     const goes = loco.speed * dt;
     const most = Math.max(asked * this.along, SLOWS * free);
     if (loco.speed > most) {
@@ -188,32 +217,68 @@ class LowSolids {
     out[1] = this.outZ * back;
   }
 
-  private look(reach: Reach, x: number, z: number, yaw: number, level: number): void {
+  /** Whether the face is where it was when he looked. */
+  private stillThere(reach: Reach): boolean {
+    this.age = 0;
+    return Math.abs(reach.ahead(this.x, this.z, this.yaw, this.level + FACE_FROM, this.level + FACE_TO, HALF_BREADTH, LOOK) - this.gap) < SLIT;
+  }
+
+  /** Whether a step he goes up onto is `ahead` m along his way and `across` m to its side: one he meets, or one only his floor knows. */
+  private steps(reach: Reach, floor: WalkFloor, ahead: number, across: number): boolean {
+    const x = this.x + detSin(this.yaw) * ahead + detCos(this.yaw) * across;
+    const z = this.z + detCos(this.yaw) * ahead - detSin(this.yaw) * across;
+    return Number.isFinite(reach.top(x, z, this.level + FACE_FROM, this.level + STEPPED)) || floor.under(x, z) > this.level + STEPPED;
+  }
+
+  /** He is past the end of the face he went along, `left` m from it: it is before him a little longer. */
+  private keepOff(left: number): void {
+    this.met = true;
+    this.free = left;
+    this.holds = PAST_END;
+  }
+
+  private look(reach: Reach, floor: WalkFloor, x: number, z: number, yaw: number): void {
+    const { level } = floor;
+    const goesAlong = this.met && Math.abs(wrapAngle(yaw - this.yaw)) <= TURNED;
+    const left = this.free + ((x - this.x) * this.outX + (z - this.z) * this.outZ) / this.at;
+    const wasPast = this.holds === PAST_END;
     this.x = x;
     this.z = z;
     this.level = level;
     this.yaw = yaw;
     this.age = 0;
-    this.holds = LOOK - ROOM_TO_SLOW;
+    this.holds = this.firstLooks > 0 ? 0 : LOOK - ROOM_TO_SLOW;
+    this.firstLooks = Math.max(0, this.firstLooks - 1);
     this.met = false;
-    const gap = reach.ahead(x, z, yaw, level + LOW_FROM, level + LOW_TO, HALF_BREADTH, LOOK);
-    if (gap >= LOOK) return;
+    const gap = reach.ahead(x, z, yaw, level + FACE_FROM, level + FACE_TO, HALF_BREADTH, LOOK);
+    this.gap = gap;
+    if (gap >= LOOK) {
+      if (goesAlong && !wasPast) this.keepOff(left);
+      return;
+    }
     // A step before it takes him up: a stair, a slope.
-    if (reach.top(x + detSin(yaw) * (gap - SLIT), z + detCos(yaw) * (gap - SLIT), level + LOW_FROM, level + STEPPED) !== NO_FLOOR) return;
-    if (reach.ahead(x, z, yaw, level + LOW_TO, level + CHEST_TO, HALF_BREADTH, gap + OFF) < gap + OFF) return;
+    if (this.steps(reach, floor, gap - SLIT, 0)) return;
+    // One level with it under his shoulder does so too (a stoop he goes across), for as long as it is there.
+    if (this.steps(reach, floor, gap + SLIT, HALF_BREADTH) || this.steps(reach, floor, gap + SLIT, -HALF_BREADTH)) {
+      this.holds = PAST_END;
+      return;
+    }
     const beside = gap + FALLS_AWAY;
-    const middle = reach.ahead(x, z, yaw, level + LOW_FROM, level + LOW_TO, SLIT, beside);
+    const middle = reach.ahead(x, z, yaw, level + FACE_FROM, level + FACE_TO, SLIT, beside);
     // Only a shoulder brushes it: that turns him aside by itself.
-    if (middle >= beside) return;
-    const one = reach.ahead(x + detCos(yaw) * HALF_BREADTH, z - detSin(yaw) * HALF_BREADTH, yaw, level + LOW_FROM, level + LOW_TO, SLIT, beside);
-    const other = reach.ahead(x - detCos(yaw) * HALF_BREADTH, z + detSin(yaw) * HALF_BREADTH, yaw, level + LOW_FROM, level + LOW_TO, SLIT, beside);
+    if (middle >= beside) {
+      if (goesAlong) this.keepOff(left);
+      return;
+    }
+    const one = reach.ahead(x + detCos(yaw) * HALF_BREADTH, z - detSin(yaw) * HALF_BREADTH, yaw, level + FACE_FROM, level + FACE_TO, SLIT, beside);
+    const other = reach.ahead(x - detCos(yaw) * HALF_BREADTH, z + detSin(yaw) * HALF_BREADTH, yaw, level + FACE_FROM, level + FACE_TO, SLIT, beside);
     const turn = detAtan2((one < beside ? one : middle) - (other < beside ? other : middle), one < beside && other < beside ? 2 * HALF_BREADTH : HALF_BREADTH);
     this.met = true;
     this.along = Math.abs(detSin(turn));
     this.at = Math.max(SQUARE_LEAST, detCos(turn));
     this.outX = -detSin(yaw - turn);
     this.outZ = -detCos(yaw - turn);
-    this.free = middle - OFF / this.at;
+    this.free = middle - (TOES * detCos(turn) + (FOOT_SIDE + SHIN_ASIDE) * this.along) / this.at;
   }
 }
 
@@ -253,8 +318,8 @@ export class Walker {
   readonly floor = new WalkFloor();
   /** What stands round him, for what he can leap, get up on or stand on. */
   readonly reach = new Reach();
-  /** What is too low to stop his chest stops him by this, which moves his root out from it (x, z m). */
-  private readonly low = new LowSolids();
+  /** What he does not step on stops him by this, which moves his root out from it (x, z m). */
+  private readonly faces = new FacesAhead();
   private readonly off = new Float64Array(2);
   /** What he does off the ground, and how he holds himself there. */
   readonly leap = new Leap(this.reach);
@@ -841,6 +906,7 @@ export class Walker {
     this.state = "stand";
     this.loco.reset(yaw);
     this.framesOnFoot = 0;
+    this.faces.forget();
     this.hopUp = 0;
     this.floor.perch = null;
     this.floor.reset(at.x, at.y, at.z);
@@ -869,9 +935,10 @@ export class Walker {
     this.getOut(dt, out, at);
     this.loco.update(dt, this.heading, this.stays ? 0 : this.floor.pace(this.anchorPos[0]!, this.anchorPos[2]!, this.loco.yaw, this.command));
     this.staysIn(dt);
-    this.low.step(dt, this.reach, this.gait.pathX, this.gait.pathZ, this.floor.level, this.loco, this.command, this.off);
+    this.faces.step(dt, this.reach, this.floor, this.gait.pathX, this.gait.pathZ, this.loco, this.command, this.off);
     this.gait.pathX += this.off[0]!;
     this.gait.pathZ += this.off[1]!;
+    this.faces.limit(this.gait);
     this.gait.update(dt, this.loco, this.groundAt, doll.cur, 3);
     this.heldArm();
     this.punchArm(dt);

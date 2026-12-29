@@ -76,6 +76,8 @@ export class AmbientBed {
   private rate = 1;
   private sentRate = 1;
   /** The one-shots still sounding (a ring of `SHOTS_LIVE`), so a rate change reaches them too. */
+  /** What thunder is heard through: shut where there is no city, as a clap may be due seconds after it was left. */
+  private readonly claps: GainNode;
   private readonly shots: (AudioBufferSourceNode | null)[] = new Array<AudioBufferSourceNode | null>(SHOTS_LIVE).fill(null);
   private nextShot = 0;
   private cheerLevel = 0;
@@ -99,6 +101,8 @@ export class AmbientBed {
       this.params.push(gain.gain);
     }
     this.params.push(this.windFilter.frequency, this.rainFilter.frequency, this.bedFilter.frequency, this.bed.gain);
+    this.claps = ctx.createGain();
+    this.claps.connect(this.rainFilter);
     this.ears.length = LAYERS.length * 2;
     this.ears.fill(null);
     this.sources.length = LAYERS.length * 2;
@@ -153,7 +157,7 @@ export class AmbientBed {
     gain.gain.setValueAtTime(0, at);
     gain.gain.linearRampToValueAtTime(level, at + rise);
     gain.gain.setTargetAtTime(0, at + rise, fall);
-    source.connect(gain).connect(this.rainFilter);
+    source.connect(gain).connect(this.claps);
     source.onended = () => gain.disconnect();
     source.start(at, nextDraw(this.rng) * buffer.duration);
     source.stop(at + rise + CLAP_FALLS * fall);
@@ -224,6 +228,7 @@ export class AmbientBed {
     this.loading?.cancel();
     this.loaded = this.place;
     const layers = placeLayers(this.place);
+    this.claps.gain.value = layers.includes(LAYER.rain) ? 1 : 0;
     const emitters = placeEmitters(this.place);
     const jobs: RenderJob[] = [];
     for (let l = 0; l < LAYERS.length; l++) {

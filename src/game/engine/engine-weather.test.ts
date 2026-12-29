@@ -26,8 +26,9 @@ function city(calm = false) {
   scene.fog = new THREE.FogExp2(0xffffff, COURSE_FOG);
   const view = new ViewDistance(camera, scene);
   const thunder: number[] = [];
-  const weather = new EngineWeather({ scene, stage, camera, view, gpu: false, placed: () => LAMPS, queueWarm: () => {}, thunder: (distance) => void thunder.push(distance), reduceMotion: () => calm });
-  return { scene, stage, camera, view, weather, thunder, pick: (choice: WeatherChoice) => weather.draw(weatherAt(1, 0, choice, newWeather()), map), added: () => scene.children.slice(empty) };
+  const posts: ((index: number, broken: boolean) => void)[] = [];
+  const weather = new EngineWeather({ scene, stage, camera, view, gpu: false, placed: () => LAMPS, queueWarm: () => {}, thunder: (distance) => void thunder.push(distance), followPosts: (told) => void posts.push(told), reduceMotion: () => calm });
+  return { scene, stage, camera, view, weather, thunder, posts, pick: (choice: WeatherChoice) => weather.draw(weatherAt(1, 0, choice, newWeather()), map), added: () => scene.children.slice(empty) };
 }
 
 describe("given the city's weather as the engine draws it", () => {

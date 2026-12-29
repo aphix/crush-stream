@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
+import * as THREE from "three";
 import { FRAME_HZ } from "../kernel/constants.ts";
+import { FLAT_GROUND } from "../world/ground.ts";
+import { EyeClear } from "./eye-clear.ts";
+import { occluder, type Sight, solid } from "./spectate-cam.ts";
 import { acrossAt, boomAt, CAMERA_RADIUS, FOLLOW_BOOM, PIVOT_OVER_TORSO, REST_PITCH, SHOULDER_BOOM, type Sweep, WalkerView } from "./walker-camera.ts";
 
 const FRAME = 1 / FRAME_HZ;
@@ -91,6 +95,59 @@ describe("given the camera behind him among solids", () => {
       }
     });
   }
+});
+
+describe("given a man whose head is nearer a wall than the camera's ball is wide", () => {
+  // mutation: sed -i 's/^    if (sweep(tx, hy, tz, 0, 1, 0, SKIN) === 0) this.setsOut/    if (false) this.setsOut/' src/game/present/walker-camera.ts
+  it("when the camera is on the open side of him, then it stands back at its boom, not in his head; seen along the wall it is outside the wall", () => {
+    for (const gap of [0.05, 0.08, 0.15]) {
+      // The wall is before him (-z); at yaw 0 the eye's way is +z.
+      const wall: Box[] = [{ x0: -5, y0: 0, z0: -gap - 0.3, x1: 5, y1: WALL_TOP, z1: -gap }];
+      const sweep = boxSweep(wall);
+      for (const yaw of [0, Math.PI / 2]) {
+        const view = new WalkerView();
+        view.shoulder(0, STANDING_TORSO, 0, 0, STANDING_TORSO + PIVOT_OVER_TORSO, 0, yaw, REST_PITCH, boomAt(FOLLOW_BOOM, REST_PITCH), 0, sweep, FRAME);
+        expect(view.headGap, `${gap} m from the wall, yaw ${yaw}: the eye from his head (m)`).toBeGreaterThan(2);
+        expect(depthInside(wall, view.eye[0]!, view.eye[1]!, view.eye[2]!), `${gap} m from the wall, yaw ${yaw}: the eye in the wall (m)`).toBe(0);
+      }
+    }
+  });
+});
+
+describe("given somebody in a passage 0.98 m wide and 12 m long, its walls 0.1 m thick, closed at one end", () => {
+  const WIDE = 0.98;
+  const THICK = 0.05;
+  const FAR = 5;
+  const walls = [-1, 1].map((side) => occluder(side * (WIDE / 2 + THICK), 0, 0, THICK, 6, false, 0, 4));
+  const sight: Sight = { ground: FLAT_GROUND, path: null, wallTop: 0, rim: Infinity, occ: [...walls, occluder(0, 6, 0, 1, THICK, false, 0, 4)] };
+  const subject = new THREE.Vector3(0, 1.3, 0);
+  /** The eye `seconds` on (0: a cut), the rig's standing 3.6 m off toward `yaw`, whoever it is on at `z` m along the passage. */
+  function eyeOf(yaw: number, z: number, seconds: number): THREE.Vector3 {
+    const clear = new EyeClear();
+    const eye = new THREE.Vector3();
+    subject.z = z;
+    for (let f = 0; f <= seconds * FRAME_HZ; f++) {
+      eye.set(Math.sin(yaw) * 3.6, 1.9, z + Math.cos(yaw) * 3.6);
+      clear.apply(sight, [], subject, eye, seconds === 0 ? Infinity : FRAME);
+    }
+    return eye;
+  }
+
+  // mutation: sed -i 's/^const NARROW_PAD = 0.2;/const NARROW_PAD = CINE.pad;/' src/game/present/eye-clear.ts
+  it("when the camera is behind them any way they face, at once and after two seconds, then the eye is over 1 m from them, 0.15 m or more off the walls, and no wall is between", () => {
+    for (const seconds of [0, 2]) {
+      for (const z of [0, FAR]) {
+        for (let facing = 0; facing < 8; facing++) {
+          const yaw = (facing * Math.PI) / 4 + 0.2;
+          const eye = eyeOf(yaw, z, seconds);
+          const where = `${seconds} s, ${z} m along, facing ${facing}`;
+          expect(eye.distanceTo(subject), `${where}: the eye from them (m)`).toBeGreaterThan(1);
+          expect(solid(sight, eye.x, eye.y, eye.z, 0.15), `${where}: the eye 0.15 m or less off a wall`).toBe(false);
+          for (let part = 0.02; part < 1; part += 0.02) expect(solid(sight, subject.x + (eye.x - subject.x) * part, subject.y + (eye.y - subject.y) * part, subject.z + (eye.z - subject.z) * part, 0), `${where}: a wall on the line`).toBe(false);
+        }
+      }
+    }
+  });
 });
 
 /** A wall `gap` m behind him (the eye's way at yaw 0 is +z): the boom stops short of it. */

@@ -577,8 +577,11 @@ export const FIGHT_TICKS = 16;
 export const FIGHT_BACK_TICKS = EVENT_LEAD_TICKS / 2;
 /** Nobody comes farther than this (m) sideways to a fight, or leaves it: the two have gone different ways. */
 export const FIGHT_CLOSE_METRES = 3;
-/** She comes from where a fight had her to where her walk or stay has her over this long (s). */
+/** She comes from where a fight had her to where her walk or stay has her over this long (s), from farther off no faster than this (m/s): it is added to her walk. */
 export const ASIDE_SECONDS = 1.5;
+export const COMES_OVER_MPS = 5.5;
+/** No way over takes longer than this (s): it is 80 m across the park. */
+export const COMES_OVER_MOST = 15;
 /** Two civilians fighting stand this far (m) either side of the fight's spot, facing each other. */
 export const FIGHT_HALF_GAP = 0.5;
 /** The share of fights that end with someone knocked out, and the blow that does it: one of this many, from this one on. */

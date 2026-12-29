@@ -82,6 +82,36 @@ describe("given the houses of the city whose roofs people go up on", () => {
   });
 });
 
+describe("given the city's park, court, garden and alleys on a day", () => {
+  // mutation: sed -i 's/ || (entry.openAir !== undefined \&\& .*VENUE.park));/);/' src/game/ai/civilians/society-rain.ts
+  // mutation: sed -i 's/ = rainsAt(state, tick) ? NO_PLACE : nearestOpen(/ = nearestOpen(/' src/game/ai/civilians/civilian-plan.ts
+  it("when it is clear, then people are there for company and for some quiet; when it rains all day, then nobody is", () => {
+    const map = buildOpenWorldMap(layOutLots());
+    /** People on foot there of their own free will, summed over looks a quarter hour apart: for company, for quiet. */
+    const there = (choice: WeatherChoice): { company: number; quiet: number } => {
+      const state = hold(createCityState(3, map, 150), choice);
+      runTicks(state, tickOfHour(state, 1, 10));
+      const seen = { company: 0, quiet: 0 };
+      for (let look = 0; look < 4 * 12; look++) {
+        runTicks(state, TICKS_PER_GAME_HOUR / 4);
+        for (let resident = 0; resident < state.capacity; resident++) {
+          const place = map.places[intAt(state, resident, RESIDENT_INT.place)];
+          if (intAt(state, resident, RESIDENT_INT.alive) === 0 || place?.openAir === undefined || !isDwelling(state, resident, state.nextTick)) continue;
+          if (intAt(state, resident, RESIDENT_INT.legPurpose) === NEED.social) seen.company++;
+          if (intAt(state, resident, RESIDENT_INT.legPurpose) === NEED.solitude) seen.quiet++;
+        }
+      }
+      return seen;
+    };
+    const clear = there("clear");
+    expect(clear.company, "for company on a clear day").toBeGreaterThan(10);
+    expect(clear.quiet, "for quiet on a clear day").toBeGreaterThan(10);
+    const wet = there("rain");
+    expect(wet.company, "for company in the rain").toBe(0);
+    expect(wet.quiet, "for quiet in the rain").toBe(0);
+  });
+});
+
 describe("given somebody sitting out on her stoop for the evening", () => {
   // mutation: sed -i '/^  callIn(state, tick);/d' src/game/ai/civilians/civilian-tick.ts
   it("when it starts to rain, then she is in within six game minutes; while it is clear she sits on", () => {
@@ -98,7 +128,7 @@ describe("given somebody sitting out on her stoop for the evening", () => {
 });
 
 describe("given a guest and one of the staff on a rooftop deck, both there for hours", () => {
-  // mutation: sed -i 's/(purpose !== NEED.work \&\& isDeck/(isDeck/' src/game/ai/civilians/society-rain.ts
+  // mutation: sed -i 's/(purpose !== NEED.work \&\& isUnroofed/(isUnroofed/' src/game/ai/civilians/society-rain.ts
   it("when it rains, then the guest thinks again within a game minute's few seconds and the one at work stays her shift", () => {
     const map = buildOpenWorldMap(layOutLots());
     const { state, tick, resident, neighbour } = newCast(18, map);

@@ -11,6 +11,7 @@ import { tagMaterial } from "../vehicle/material-class.ts";
 import { GRAVE_MAX, stoneSpot } from "../world/openworld/graveyard.ts";
 import { SECTOR, type Place } from "../world/openworld/walk-graph.ts";
 import { FAR_DRAW, FEET_Y } from "./civilian-art-constants.ts";
+import type { DrawnFloor } from "./civilian-pose.ts";
 import { box, cyl, painted, type Piece } from "./prefab-pieces.ts";
 
 /** Prams out at once: more than the babies of the biggest city who are ever out together. */
@@ -48,6 +49,9 @@ class Prams {
   /** Per civilian, the pram's own heading and the frame it was last out in. */
   private readonly yaw: Float32Array;
   private readonly outAt: Int32Array;
+  private readonly feet = new Float32Array(1);
+  /** How high the street is drawn: a pram stands as high as whoever pushes it. */
+  floor: DrawnFloor | null = null;
   private frame = 0;
 
   constructor(capacity: number, material: THREE.MeshStandardMaterial) {
@@ -83,7 +87,9 @@ class Prams {
       matrix[at + 8] = sin;
       matrix[at + 10] = cos;
       matrix[at + 12] = poses.x[civilian]! + sin * PRAM_AHEAD;
-      matrix[at + 13] = FEET_Y + poses.feetY[civilian]!;
+      this.feet[0] = poses.feetY[civilian]!;
+      this.floor?.raise(poses.x, poses.z, civilian, this.feet, 0);
+      matrix[at + 13] = FEET_Y + this.feet[0]!;
       matrix[at + 14] = poses.z[civilian]! + cos * PRAM_AHEAD;
       matrix[at + 15] = 1;
     }
@@ -269,7 +275,7 @@ function plateGeometry(grave: number): THREE.BufferGeometry {
 export class LifeArt {
   readonly group = new THREE.Group();
   private readonly material = tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0.03 }), MAT.GENERIC);
-  private readonly prams: Prams;
+  readonly prams: Prams;
   private readonly graves: Graves | null;
 
   constructor(capacity: number, places: readonly Place[]) {

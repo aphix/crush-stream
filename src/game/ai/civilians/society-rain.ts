@@ -2,6 +2,7 @@ import { newWeather, WEATHER_CHOICES, weatherAt } from "../../world/openworld/we
 import { gameTickOf, ticksIntoHour } from "./civilian-clock.ts";
 import { NEED, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { markDirty, type CityState } from "./civilian-state.ts";
+import { VENUE } from "./society-venues.ts";
 
 /** Rain harder than this (0 to 1) keeps people off their stoops. */
 const RAINS_FROM = 0.2;
@@ -22,7 +23,9 @@ function rainsOn({ seed, startHour, weather }: CityState, tick: number): boolean
 /** An answer kept, and what it was the answer to: a tick asks hundreds of times, the drawing for everybody every frame. */
 type Asked = { seed: number; startHour: number; weather: number; tick: number; rains: boolean };
 const ofTick: Asked = { seed: 0, startHour: 0, weather: -1, tick: 0, rains: false };
-const ofHour: Asked = { ...ofTick };
+/** By the hour: whoever is up on a roof asks for the hour she went up in, each frame. */
+const HOURS_KEPT = 8;
+const ofHour: readonly Asked[] = Array.from({ length: HOURS_KEPT }, () => ({ ...ofTick }));
 
 /** Whether `asked` is the answer for `state` at `tick`; if not, it is from now on, once `rains` is written. */
 function isAnswered(asked: Asked, { seed, startHour, weather }: CityState, tick: number): boolean {
@@ -46,8 +49,9 @@ export function rainsAt(state: CityState, tick: number): boolean {
  */
 export function rainsInHour(state: CityState, tick: number): boolean {
   const from = tick - ticksIntoHour(tick, state.startHour);
-  if (!isAnswered(ofHour, state, from)) ofHour.rains = rainsOn(state, from) || rainsOn(state, from + TICKS_PER_GAME_HOUR / 2) || rainsOn(state, from + TICKS_PER_GAME_HOUR);
-  return ofHour.rains;
+  const asked = ofHour[Math.floor(from / TICKS_PER_GAME_HOUR) & (HOURS_KEPT - 1)]!;
+  if (!isAnswered(asked, state, from)) asked.rains = rainsOn(state, from) || rainsOn(state, from + TICKS_PER_GAME_HOUR / 2) || rainsOn(state, from + TICKS_PER_GAME_HOUR);
+  return asked.rains;
 }
 
 /** How many times her pace somebody alone who sets out at `tick` walks. */
@@ -55,21 +59,22 @@ export function hasteAt(state: CityState, tick: number): number {
   return rainsAt(state, tick) ? RAIN_HASTE : 1;
 }
 
-/** Whether `place` is a deck on a roof, where there is nothing overhead. */
-function isDeck(state: CityState, place: number): boolean {
-  return state.map.places[place]?.onRowhomeRoof === true;
+/** Whether people go to `place` to be out of doors and there is nothing overhead: a deck on a roof, the park, its court, the garden. The bus stop has a roof, a burial goes on, and an alley hides whoever has to hide. */
+function isUnroofed(state: CityState, place: number): boolean {
+  const entry = state.map.places[place];
+  return entry !== undefined && (entry.onRowhomeRoof === true || (entry.openAir !== undefined && state.venues.venueOf[place] === VENUE.park));
 }
 
-/** Whether the rain at `tick` shuts `place`: a deck on a roof. */
+/** Whether the rain at `tick` shuts `place` (`isUnroofed`). */
 export function isRainedShut(state: CityState, place: number, tick: number): boolean {
-  return isDeck(state, place) && rainsAt(state, tick);
+  return isUnroofed(state, place) && rainsAt(state, tick);
 }
 
-/** Whether `resident` is out in the open where she is: about the street or on a stoop, or a guest on a deck. Its staff is not: a shift cut short takes its people from the cars about town (`canDriveAbout`). */
+/** Whether `resident` is out in the open where she is: about the street or on a stoop, in an alley for some quiet, or a guest on a deck or in the park. Its staff is not: a shift cut short takes its people from the cars about town (`canDriveAbout`). */
 function isOutInIt(state: CityState, resident: number): boolean {
   const base = resident * RESIDENT_INT_STRIDE;
   const purpose = state.ints[base + RESIDENT_INT.legPurpose]!;
-  return IN_THE_OPEN.has(purpose) || (purpose !== NEED.work && isDeck(state, state.ints[base + RESIDENT_INT.place]!));
+  return IN_THE_OPEN.has(purpose) || purpose === NEED.solitude || (purpose !== NEED.work && isUnroofed(state, state.ints[base + RESIDENT_INT.place]!));
 }
 
 /** Whether `purpose` is one the rain at `tick` keeps people from. */

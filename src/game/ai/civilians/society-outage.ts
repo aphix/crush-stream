@@ -15,7 +15,7 @@ import {
 } from "./civilian-constants.ts";
 import { markDirty, measurePath, type CityState } from "./civilian-state.ts";
 import { SERVICE } from "./litter-table.ts";
-import { goesByBus, waitsForAwayBus } from "./society-bus.ts";
+import { goesByBus, settleAway, waitsForAwayBus } from "./society-bus.ts";
 import { carSeatOf, clearDriveLeg, dropCarLeg } from "./society-cars.ts";
 import { stayOnArrival } from "./society-hours.ts";
 import { releaseSeat } from "./society-seats.ts";
@@ -94,6 +94,8 @@ export function applyServiceOut(state: CityState, subject: number, seconds: numb
   if (service !== SERVICE.bus) return;
   for (let resident = 0; resident < state.capacity; resident++) {
     const base = resident * RESIDENT_INT_STRIDE;
+    // Still on her way to the stop: she gives up there, as no bus will come.
+    if (state.ints[base + RESIDENT_INT.alive] === 1 && state.ints[base + RESIDENT_INT.arriveTick]! > tick) settleAway(state, resident);
     if (state.ints[base + RESIDENT_INT.alive] === 1 && waitsForAwayBus(state, resident, tick)) {
       // The next tick is hers to think again.
       state.ints[base + RESIDENT_INT.nextDecisionTick] = tick + 1;

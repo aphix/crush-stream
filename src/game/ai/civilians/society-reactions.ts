@@ -4,8 +4,8 @@ import { drawnAt, setAside } from "./civilian-aside.ts";
 import { bandage, bruise, drunkOf, keepNeeds, noteEvent, noteSleep, settleBody, stressOf, workOutNeeds } from "./civilian-body.ts";
 import { dayOf, tickAt } from "./civilian-clock.ts";
 import {
-  ASIDE_SECONDS,
   CENTIMETRES_PER_METRE,
+  COMES_OVER_MOST,
   CRIME_COOLDOWN_TICKS,
   CRIME_FEAR,
   CRIME_KIND,
@@ -46,7 +46,7 @@ import {
 } from "./civilian-constants.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
-import { legPose, placeNow } from "./civilian-leg.ts";
+import { comesOverSeconds, legPose, placeNow } from "./civilian-leg.ts";
 import { nearestPlaceTo } from "./civilian-map-index.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { endFight, finishFight, sendResidentTo, standOutside } from "./civilian-plan.ts";
@@ -171,10 +171,10 @@ function stepIn(state: CityState, resident: number, anchor: number, distance: nu
   return true;
 }
 
-/** Where `resident` is out of doors at `place` at `tick`, into `drawn`: on her spot of a place in the open, else at its door, as for one who has gone from there. */
+/** Where `resident` is out of doors at `place` at `tick`, into `drawn`: on her spot in the open or her stoop, else at its door, as for one who has gone from there. */
 function standsAt(state: CityState, resident: number, place: number, tick: number): void {
   const isThere = isDwelling(state, resident, tick) && intAt(state, resident, RESIDENT_INT.place) === place;
-  if (isThere && state.map.places[place]!.openAir !== undefined && drawnAt(state, resident, tick / DECISION_HZ, drawn)) return;
+  if (isThere && isOutOfDoors(state, resident) && drawnAt(state, resident, tick / DECISION_HZ, drawn)) return;
   drawn.x = state.index.placeX[place]!;
   drawn.z = state.index.placeZ[place]!;
 }
@@ -257,7 +257,9 @@ export function reactToCrime(state: CityState, criminal: number, tick: number): 
 
 /** Whether a fight has `resident` at `tick`: she is in one, stands where it had her until its time is up, or is just coming away from there. */
 export function isInFight(state: CityState, resident: number, tick: number): boolean {
-  return intAt(state, resident, RESIDENT_INT.fightTick) !== NEVER_TICK || tick < intAt(state, resident, RESIDENT_INT.asideTick) + ASIDE_SECONDS * DECISION_HZ;
+  if (intAt(state, resident, RESIDENT_INT.fightTick) !== NEVER_TICK) return true;
+  const since = tick - intAt(state, resident, RESIDENT_INT.asideTick);
+  return since < COMES_OVER_MOST * DECISION_HZ && since < comesOverSeconds(state, resident) * DECISION_HZ;
 }
 
 /** Whether `resident` is one who comes to blows: a free person, grown up and in no other fight at `tick`. */
@@ -450,19 +452,18 @@ export function applyPush(state: CityState, subject: number, seconds: number, ti
   startFight(state, victim, other, seconds, tick, bearing, byCar);
 }
 
-/** A civilian run down in front of someone standing at a door: the seeded chance that they take on the driver. One who stands there from a fight is no bystander: most likely it was with her. */
+/** A civilian run down in front of someone standing at a door or in the open: the seeded chance that they take on the driver. One who stands there from a fight is no bystander: most likely it was with her. */
 export function applyKnockWitness(state: CityState, knocked: number, seconds: number, tick: number): void {
   if ((intAt(state, knocked, RESIDENT_INT.flags) & FLAG.hurt) === 0) return;
   const spotX = intAt(state, knocked, RESIDENT_INT.knockX) / CENTIMETRES_PER_METRE;
   const spotZ = intAt(state, knocked, RESIDENT_INT.knockZ) / CENTIMETRES_PER_METRE;
-  const { placeX, placeZ } = state.index;
   let witness = -1;
   let nearest = WITNESS_RADIUS;
   for (let resident = 0; resident < state.capacity; resident++) {
     const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
     if (resident === knocked || purpose === PURPOSE.fight || !isOutOfDoors(state, resident) || !isFreePerson(state, resident) || !isDwelling(state, resident, tick)) continue;
-    const at = intAt(state, resident, RESIDENT_INT.place);
-    const distance = hypot2(placeX[at]! - spotX, placeZ[at]! - spotZ);
+    standsAt(state, resident, intAt(state, resident, RESIDENT_INT.place), tick);
+    const distance = hypot2(drawn.x - spotX, drawn.z - spotZ);
     if (distance >= nearest) continue;
     nearest = distance;
     witness = resident;

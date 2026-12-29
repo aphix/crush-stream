@@ -37,6 +37,11 @@ export const STOOP = {
   sill: STOOP_RISE * STOOP_STEPS,
 } as const;
 
+/** The iron railing (m) at each side of a front stoop: its height over the landing and the noses, how far in from the stone's side it stands, and half its posts' side. */
+export const STOOP_RAIL = { tall: 0.9, inset: 0.05, postHalf: 0.035 } as const;
+/** The `style` of the flight of a stoop with railings: whoever walks meets them (`courseSolids`), no car does. */
+export const RAILED_FLIGHT = "railed-stoop";
+
 /**
  * Door and bay side by side, the same on every house: across the lot (u, along the building's local z, from the lot's middle) the door and its stoop stand at +1.8 m and the bay stack
  * takes the other half, centred at -0.9 m and 2.8 m wide: 0.5 m of pier at each side of it and 0.45 m between the bay and the stoop (u 1.0 to 2.6).
@@ -160,7 +165,7 @@ export function stoopStepRange(step: number): { near: number; far: number; top: 
 }
 
 /** A box the course stands as a prop of the invisible wall's prefab: size is [along the building's front direction, height, across]; `stairs` makes it a flight of stairs (`world/stairs.ts`). */
-type FacadeSolid = { prefab: typeof PREFAB.invisibleWall; x: number; z: number; yaw: number; size: [number, number, number]; stairs?: true };
+type FacadeSolid = { prefab: typeof PREFAB.invisibleWall; x: number; z: number; yaw: number; size: [number, number, number]; stairs?: true; style?: typeof RAILED_FLIGHT };
 
 /** A box `out` m from the facade face and `across` m (u) from the lot's middle. */
 function boxOn(frontage: Frontage, out: number, across: number, size: [number, number, number]): FacadeSolid {
@@ -185,7 +190,8 @@ function stoopSolidsOf(frontage: Frontage): FacadeSolid[] {
 
 /** Colliders of one rowhome's kit, three boxes: the bay stack from the ground to its roof (one box of the footprint's own area), then its stoop's two. */
 export function facadeSolidsOf(frontage: Frontage): FacadeSolid[] {
-  return [boxOn(frontage, BAY.out / 2, BAY.across, [BAY.out, bayStackOf(frontage.storeys).top, BAY.width - BAY.out]), ...stoopSolidsOf(frontage)];
+  const [flight, landing] = stoopSolidsOf(frontage);
+  return [boxOn(frontage, BAY.out / 2, BAY.across, [BAY.out, bayStackOf(frontage.storeys).top, BAY.width - BAY.out]), { ...flight!, style: RAILED_FLIGHT }, landing!];
 }
 
 /** The kit's colliders for every playable home of the layout, then the steps at the back doors. */
