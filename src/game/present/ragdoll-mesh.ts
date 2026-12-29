@@ -322,11 +322,11 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     this.dolls.needsUpdate = true;
   }
 
-  /** Slot `s` wears `spray`'s paint (a `PERSON_SPRAY` bitmap), or none. Only a `sprayed` mesh's first `sprayedSlots` slots wear any: clearing a slot past them is a no-op (there is nothing to clear, so no upload), painting one throws. */
+  /** Slot `s` wears `spray`'s paint (a `PERSON_SPRAY` bitmap), or none. Only a `sprayed` mesh's first `sprayedSlots` slots wear any: a slot past them stays bare, painted or cleared (a city's crash fills more, and a throw here lost the whole step). */
   spray(s: number, spray: SprayBitmap | null): void {
     if (!this.sprayRgba) throw new Error("DummyMesh.spray on a mesh built without sprays");
     const at = s * PERSON_SPRAY.w * PERSON_SPRAY.h * 4;
-    if (!spray && at >= this.sprayRgba.length) return;
+    if (at >= this.sprayRgba.length) return;
     if (spray) this.sprayRgba.set(spray.rgba, at);
     else this.sprayRgba.fill(0, at, at + PERSON_SPRAY.w * PERSON_SPRAY.h * 4);
     this.sprayAtlas.needsUpdate = true;

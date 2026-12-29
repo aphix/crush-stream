@@ -70,6 +70,21 @@ describe("given every dummy mesh the game builds", () => {
     expect(mesh["sprayAtlas"].version, "after clearing slot 2").toBeGreaterThan(uploaded);
   });
 
+  // mutation: sed -i 's/^    if (at >= this.sprayRgba.length) return;$/    if (!spray \&\& at >= this.sprayRgba.length) return;/' src/game/present/ragdoll-mesh.ts
+  it("when a driver wearing a spray is thrown into a slot past the atlas's four, then he flies bare and nobody else's paint changes", async () => {
+    stubBrowser();
+    const sys = await flatSystem();
+    sys.setCapacity(SLOTS);
+    for (let n = 0; n < SLOTS; n++) sys.place(new THREE.Vector3(3 * (n % 8), 1.2, 3 * Math.floor(n / 8)), UP, STILL, STILL, Infinity, -1);
+    const bitmap = new SprayBitmap(PERSON_SPRAY);
+    bitmap.rgba.fill(255);
+    sys.lookOf = () => ({ person: NO_PERSON_PICK, personSpray: bitmap });
+    sys.place(new THREE.Vector3(0, 1.2, 12), UP, STILL, STILL, Infinity, 20);
+    expect(sys["dolls"][20]!.live, "he is out there").toBe(true);
+    expect(sys.pickMesh["sprayRgba"]!.some((texel) => texel !== 0), "paint in the four slots' atlas").toBe(false);
+    sys.dispose();
+  });
+
   it("when a mesh of more sprayed slots than a 2048 atlas stacks is made, then it refuses", () => {
     expect(() => new DummyMesh(9, true)).toThrow(/past 2048/);
   });
