@@ -134,6 +134,11 @@ export const ARRIVED_SPEED = 0.5;
 export const SHUFFLE = { crooked: 0.06, straight: 0.025, room: 0.45, speed: 0.9, tightest: 3.5, seconds: 14 } as const;
 /** Seconds a driving car may stand still before it is towed, once no eye sees it and no player is near: a full red lasts at most 45 s. */
 export const STUCK_SECONDS = 90;
+/** A driver who has stood this long (s) for no reason of the street's, a light, a queue or a person, gets himself out of where he is. */
+export const FREE_SELF_SECONDS = 9;
+/** After a crash a driver sits so long (s); a dented car that still runs he then drives on to his space at this speed (m/s). */
+export const SHAKEN_SECONDS = 15;
+export const DENTED_SPEED = 6;
 /** How the one at the wheel of a trip drives for a while (`MoverFleet.behave`): as ever, stopped and waiting, off at once whatever the light says, or with somebody pulling at the wheel. */
 export const MANNER = { usual: 0, stands: 1, bolts: 2, fought: 3 } as const;
 /** A parked car farther than this (m) from the middle of its kerb space, or a driven one from its route, was dragged off it: well past what a bump shifts one. */

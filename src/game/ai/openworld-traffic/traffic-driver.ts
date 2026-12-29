@@ -28,6 +28,7 @@ import {
   SWERVE_LEFT,
   SWERVE_RIGHT,
   CRUISE_SPEED,
+  DENTED_SPEED,
   FOLLOW_BRAKE,
   FOLLOW_GAP,
   LOOK_MINIMUM,
@@ -40,6 +41,7 @@ import {
   PERSON_REACH,
   PURSUIT_LONG,
   PURSUIT_SHORT,
+  SHAKEN_SECONDS,
   SHUFFLE,
   STOP_BRAKE,
   STOP_BRAKE_YELLOW,
@@ -107,6 +109,8 @@ export class TrafficDriver {
   /** Per car: the way it rolls while it straightens up in its space (1 ahead, -1 back, 0: it does not), and how long (s) it has been at it. */
   private readonly stroke = new Int8Array(MAX_CARS);
   private readonly shuffled = new Float64Array(MAX_CARS);
+  /** Per car: how long (s) its driver has sat still since the crash that dented it. */
+  private readonly shaken = new Float64Array(MAX_CARS);
   /** `leadLimit`'s scratch: the cars and people near one car's look, as indexes. */
   private readonly nearCars = new Int32Array(MAX_CARS);
   private nearPeople = new Int32Array(0);
@@ -231,7 +235,9 @@ export class TrafficDriver {
     const out = clearDrive(this.out);
     const id = self.id;
     if (!self.alive) return out;
-    if (self.crashed) {
+    if (!self.crashed) this.shaken[id] = 0;
+    else if (this.shaken[id]! < SHAKEN_SECONDS) {
+      this.shaken[id] = this.shaken[id]! + dt;
       // Hit while it straightened up, it stays as it stands and counts as parked.
       this.stroke[id] = 0;
       out.brake = 1;
@@ -272,6 +278,7 @@ export class TrafficDriver {
     out.steer = clamp((2 * Math.max(speed, 3) * detSin(alpha)) / reach / Math.max(0.2, turnMax), -1, 1);
     this.exit.keepOff(self, cls, others, out);
     let target = chaser !== null ? Math.min(FLEE_SPEED, cls.topSpeed) : urgent ? URGENT_SPEED : CRUISE_SPEED;
+    if (self.crashed) target = Math.min(target, DENTED_SPEED);
     target = Math.min(target, this.turnLimit(route, arc, chaser !== null ? FLEE_CORNER_SCALE : 1));
     if (chaser !== null) target = Math.min(target, arcSpeed(cls, reach, alpha, surface));
     if (urgent) target = Math.min(target, this.order.cap[id]!);
