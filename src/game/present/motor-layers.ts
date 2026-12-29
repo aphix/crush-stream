@@ -154,40 +154,45 @@ export function dopplerDelay(distance: number): number {
 /** A delay step faster than this (s per s, a 300 m/s closing speed) in one tick is a cut (a respawn, a camera cut, a car newly followed): no car makes it, while two cars at 55 m/s head-on past a moving camera stay well under it and ramp at their real rate. */
 const CUT_RATE = 300 / SPEED_OF_SOUND;
 
-/** One voice's delay line, driven a tick at a time: the line's `delayTime` ramps to the distance's delay over each tick, and a cut (a step over `CUT_RATE` a second) sets it at once, which `step` reports so the owner can dip its gain over the click. A line that takes a new source (`restart`) also sets straight to its target delay: its owner holds the line's input silent for the new car's delay first, so the jump reads only silence and the new car arrives `delay` late, as sound does. Remembers what it last wrote so a ramp is anchored where it began and a delay that did not move writes nothing. */
+/** The ramps end at most this far (s) past the audio clock: a frame clock that runs ahead of it shortens a ramp in place of piling up delay. */
+const MAX_LEAD_S = 0.15;
+
+/** One voice's delay line, driven a tick at a time: the line's `delayTime` ramps to the distance's delay over each tick, each ramp from where the last one ended (the audio clock moves a whole output buffer at a time, so a ramp begun at its "now" would overlap the last one or leave a gap: a pitch that flutters), and a cut (a step over `CUT_RATE` a second) sets it at once, which `step` reports so the owner can dip its gain over the click. A line that takes a new source (`restart`) also sets straight to its target delay: its owner holds the line's input silent for the new car's delay first, so the jump reads only silence and the new car arrives `delay` late, as sound does. Remembers what it last wrote so a ramp is anchored where it began and a delay that did not move writes nothing. */
 export class DopplerDelay {
   private last = 0;
-  /** The audio time the last write ends at; negative: the line starts over. */
-  private end = -1;
+  /** The audio time the last write ends at. */
+  private end = 0;
+  private started = false;
 
   /** The next source is another one: the line jumps to its delay at its next `step`. */
   restart(): void {
-    this.end = -1;
+    this.started = false;
   }
 
   /** Moves `param` toward the delay of `distance` m over the tick from `now`; true when it was a cut and the delay was set at once (the voice is playing: it clicks unless dipped). */
   step(param: AudioParam, distance: number, tick: number, now: number): boolean {
     const want = dopplerDelay(distance);
-    if (this.end < 0) {
-      param.setValueAtTime(want, now);
-      this.last = want;
-      this.end = now;
-      return false;
-    }
-    if (want === this.last) return false;
-    const cut = Math.abs(want - this.last) > CUT_RATE * tick;
-    if (cut) {
-      // A write at or before the ramp still pending would make it ramp back from here.
+    if (this.started && want === this.last) return false;
+    const cut = this.started && Math.abs(want - this.last) > CUT_RATE * tick;
+    if (cut || !this.started) {
+      // A write before a ramp still pending would make it ramp on from here.
       if (this.end > now) param.cancelScheduledValues(now);
       param.setValueAtTime(want, now);
-    } else {
-      // A ramp interpolates from the event before it: after a late tick that event is in the past, so the value is pinned at `now` first.
-      if (now > this.end) param.setValueAtTime(this.last, now);
-      param.linearRampToValueAtTime(want, now + tick);
+      this.started = true;
+      this.last = want;
+      this.end = now;
+      return cut;
     }
+    const from = Math.max(this.end, now);
+    const to = Math.min(from + tick, now + MAX_LEAD_S);
+    // The clock stands still (a suspended page, a buffer longer than the lead): the next ramp makes this tick's way too.
+    if (to <= from) return false;
+    // A ramp interpolates from the event before it: after a late tick that event is in the past, so the value is pinned at `now` first.
+    if (now > this.end) param.setValueAtTime(this.last, now);
+    param.linearRampToValueAtTime(want, to);
     this.last = want;
-    this.end = cut ? now : now + tick;
-    return cut;
+    this.end = to;
+    return false;
   }
 }
 
