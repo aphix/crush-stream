@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { Track, blankPoint, blankProjection, pointOn } from "../world/track.ts";
 import { BUST } from "../ai/constants.ts";
-import { CLEARANCE, COUNTDOWN, DRAFT, FINISH_GRACE, GRID_TIME, RESPAWN_BRAKE, RESPAWN_DELAY, RaceSession, WRONG_WAY_ON, startLights } from "./session.ts";
+import { CLEARANCE } from "./respawn-spot.ts";
+import { COUNTDOWN, DRAFT, FINISH_GRACE, GRID_TIME, RESPAWN_DELAY, RaceSession, WRONG_WAY_ON, startLights } from "./session.ts";
 import { Campaign, CAMPAIGN_POINTS } from "./campaign.ts";
 import type { CarPose, RaceEvent, RaceResultRow } from "./types.ts";
 import { DT, along, centreline, field, fromGrid, polyline, runTo, samples, shortcutLine, type Driver, type Pt } from "./session-drive.test-util.ts";
@@ -223,23 +224,73 @@ describe("given a three-lap race of two cars on the square track, where car 0 di
   });
 });
 
-describe("given car 0 whose wreck is due to respawn just as car 1 comes down the road at 30 m/s, 15 m short of the spot", () => {
-  it("when the respawn falls due, then it waits until the car has passed (never a car dropped in front of one that cannot stop for it), and still comes within the 2 s it waits at most", () => {
-    const s = new RaceSession(square, field(2), { laps: 3, noReset: false });
+describe("given car 0 whose wreck is due to respawn just as cars come down the road at 30 m/s, 15 m short of the spot", () => {
+  const DIE_AT = 4;
+  const DUE = DIE_AT + RESPAWN_DELAY;
+  /** Car 0 wrecks at `DIE_AT`; one car for each of `laterals` (m left of the centreline) comes down the road. The respawn, the race time of it, and those cars then. */
+  function respawnAmong(laterals: readonly number[]) {
+    const s = new RaceSession(square, field(1 + laterals.length), { laps: 3, noReset: false });
     const L = square.length;
-    const dieAt = 4;
     const crash = along(square, L - 6, 15, 3);
-    const wreck = { ...crash(dieAt), vx: 0, vz: 0 };
-    const dying: Driver = (t) => (t < dieAt ? crash(t) : { ...wreck, alive: false });
-    const due = dieAt + RESPAWN_DELAY;
-    const fast = along(square, 15 * dieAt - 6 - 30 * (due + 0.5) + 3 * L, 30);
-    const ev = runTo(s, [dying, fast], due + 3, (x) => x.cars[0]!.status === "racing" && x.time > dieAt);
+    const wreck = { ...crash(DIE_AT), vx: 0, vz: 0 };
+    const dying: Driver = (t) => (t < DIE_AT ? crash(t) : { ...wreck, alive: false });
+    const middle = along(square, 15 * DIE_AT - 6 - 30 * (DUE + 0.5) + 3 * L, 30);
+    const coming = laterals.map((lateral): Driver => (t) => {
+      const p = middle(t);
+      return { ...p, x: p.x + (p.vz / 30) * lateral, z: p.z - (p.vx / 30) * lateral };
+    });
+    const ev = runTo(s, [dying, ...coming], DUE + 3, (x) => x.cars[0]!.status === "racing" && x.time > DIE_AT);
     const rs = ev.find((e) => e.type === "respawn");
     must(rs && rs.type === "respawn", "the car respawned");
-    expect(s.time > due + 0.3 && s.time < due + 2.1, `respawned at ${s.time.toFixed(2)} s (due ${due} s)`).toBeTruthy();
-    const q = fast(s.time);
-    const ahead = ((rs.x - q.x) * q.vx + (rs.z - q.z) * q.vz) / 30;
-    expect(ahead < -FLEET_HALF.z || ahead > CLEARANCE + (30 * 30) / (2 * RESPAWN_BRAKE), `dropped ${ahead.toFixed(1)} m ahead of a car at 30 m/s`).toBeTruthy();
+    return { s, rs, cars: coming.map((drive) => drive(s.time)) };
+  }
+
+  // mutation: sed -i 's/      if (spot.quiet >= QUIET_SECONDS || this.time >= c.respawnAt! + RESPAWN_WAIT) this.respawn(i, spot);/      this.respawn(i, spot);/' src/game/match/session.ts
+  it("when they fill the road from edge to edge, then it waits until there is room behind them (never a car dropped in front of one that cannot stop for it), and still comes within the 2 s it waits at most", () => {
+    const { s, rs, cars } = respawnAmong([-4.5, 0, 4.5]);
+    expect(s.time > DUE + 0.05 && s.time < DUE + 2.1, `respawned at ${s.time.toFixed(2)} s (due ${DUE} s)`).toBeTruthy();
+    for (const q of cars) expect(((rs.x - q.x) * q.vx + (rs.z - q.z) * q.vz) / 30, "metres it dropped ahead of a car at 30 m/s").toBeLessThan(-FLEET_HALF.z);
+  });
+
+  // mutation: sed -i 's/lane === 1 ? edge : -edge/0/' src/game/match/respawn-spot.ts
+  it("when one car comes down the middle, then it comes at once, at the road's side where that car does not drive", () => {
+    const { s, rs } = respawnAmong([0]);
+    expect(s.time - DUE, "seconds it waited").toBeLessThan(0.05);
+    const p = blankProjection();
+    square.project(rs.x, rs.z, -1, p);
+    expect(Math.abs(p.lateral), "metres off the middle").toBeGreaterThan(2.9);
+    expect(Math.abs(p.lateral), "still on the road").toBeLessThan(square.path.half[p.k]! - 1);
+  });
+
+  // mutation: sed -i 's/if (since < SOFT_LEAST || (since < SOFT_SECONDS/if (since < 9 || (since < SOFT_SECONDS/' src/game/match/session.ts
+  it("when it has been put back and stands there with nobody near, then it passes through the others for 2 s and no longer; one who drives off is solid as soon as he is at speed", () => {
+    for (const { mps, least, most } of [{ mps: 0, least: 1.9, most: 2.1 }, { mps: 14, least: 0.4, most: 0.6 }]) {
+      const s = new RaceSession(square, field(1), { laps: 3, noReset: false });
+      const go = along(square, square.length - 6, 15);
+      runTo(s, [go], 3);
+      expect(s.holdReset(0), "put back").toBe(true);
+      const from = s.time;
+      expect(s.cars[0]!.softSince, "since then").toBe(from);
+      const on = along(square, square.length - 6 + 15 * from - mps * from, mps);
+      runTo(s, [on], from + 4, (x) => x.cars[0]!.softSince === null);
+      expect(s.time - from, `seconds it was soft at ${mps} m/s`).toBeGreaterThan(least);
+      expect(s.time - from, `seconds it was soft at ${mps} m/s`).toBeLessThan(most);
+    }
+  });
+
+  // mutation: sed -i 's/      if (!meetsSoon(me, this.surroundings().cars, SOFT_REACH, SOFT_AHEAD)) c.softSince = null;/      c.softSince = null;/' src/game/match/session.ts
+  it("when another car stands in it as its 2 s end, then it stays soft until that car has gone", () => {
+    const s = new RaceSession(square, field(2), { laps: 3, noReset: false });
+    const go = along(square, square.length - 6, 15);
+    runTo(s, [go, go], 3);
+    s.holdReset(0);
+    const from = s.time;
+    const stands = along(square, 15 * from - 6, 0)(0);
+    const inIt: Driver = (t) => (t < from + 3 ? { ...stands, x: stands.x + 1 } : { ...stands, x: stands.x + 40 });
+    runTo(s, [() => stands, inIt], from + 2.9);
+    expect(s.cars[0]!.softSince, "with the car in it").toBe(from);
+    runTo(s, [() => stands, inIt], from + 3.1);
+    expect(s.cars[0]!.softSince, "once it has gone").toBe(null);
   });
 });
 

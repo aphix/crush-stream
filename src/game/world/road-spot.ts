@@ -17,7 +17,7 @@ const _proj = blankProjection();
 const _pt = blankPoint();
 
 /** Whether one of `colliders` (`PropCollider`'s frame) stands within `reach` m of (`x`, `z`) in plan, between `y` and a car's height over it. */
-function solidNear(colliders: readonly PropCollider[], x: number, y: number, z: number, reach: number): boolean {
+export function solidNear(colliders: readonly PropCollider[], x: number, y: number, z: number, reach: number): boolean {
   for (let i = 0; i < colliders.length; i++) {
     const c = colliders[i]!;
     if (c.top <= y || c.base >= y + CAR_HEIGHT) continue;

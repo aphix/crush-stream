@@ -152,6 +152,8 @@ export type CarRecord = {
   missed: boolean;
   /** Race time the pending respawn fires, null when none. */
   respawnAt: number | null;
+  /** Race time a reset put this car back on the road, while it still passes through the others (`RaceSession.harden`); null when it is solid. Older hosts send none. */
+  softSince: number | null;
   deaths: number;
   /** Last reported position (gate crossings test the move from here). */
   x: number;

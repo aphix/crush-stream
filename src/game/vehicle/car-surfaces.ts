@@ -225,11 +225,12 @@ export class CarSurfaces extends Surface {
   /** Into `list`: the roofs but car `skip`'s that may meet a point within REACH + `span` of plan (`x`, `z`), while their plans are within 2·REACH (a hull point sits up to REACH from its car's origin); returns their count. */
   private reach(x: number, z: number, skip: number, list: Int32Array, span = 0): number {
     const m = this.cars.length;
+    if (skip >= 0 && this.cars[skip]?.ghost === true) return 0;
     const r = 2 * REACH + NEAR_SLACK + span;
     let k = 0;
     for (let i = 0; i < m && i < this.count; i++) {
       const o = this.cars[i]!;
-      if (i === skip || o.falling || o.vaporized) continue;
+      if (i === skip || o.falling || o.vaporized || o.ghost) continue;
       if (Math.abs(o.group.position.x - x) < r && Math.abs(o.group.position.z - z) < r) list[k++] = i;
     }
     return k;

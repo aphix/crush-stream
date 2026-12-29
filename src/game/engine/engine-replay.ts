@@ -410,6 +410,7 @@ export class ClipSim {
         d.ebrake = (inp[o + 3]! & 1) !== 0;
         d.boost = (inp[o + 3]! & 2) !== 0;
         d.neutral = (inp[o + 3]! & 8) !== 0;
+        cars[j]!.ghost = (inp[o + 3]! & 16) !== 0;
         applyDrive(cars[j]!, d, h, inp[o + 3]! & 4 ? DRAFT.top : 1);
       }
       // A car standing at its put-away spot is the one the live sim left unstepped (`EPICENTER.storedSkip`: `RaceDirector.putAway` stands it there, nothing else does): a replay skips it too.
