@@ -315,7 +315,7 @@ const HOT = {
   "src/game/ai/openworld-crime/chase-pack.ts": ["step", "drive", "nearest", "look", "dropFarthest"],
   "src/game/ai/openworld-crime/foot-cops.ts": ["step", "patrol", "run", "noCornerNearer", "replanIfAimMoved", "nearestFree", "isFree", "nearestOfCase", "nextCorner", "isRecent", "remember", "hasStopped"],
   "src/game/ai/openworld-crime/hurdles.ts": ["find", "takeIn", "meets", "clip", "pose"],
-  "src/game/ai/openworld-crime/foot-walkers.ts": ["isOver", "flyOn", "fly", "hasHurdleTo", "freeWay", "advance", "plan", "moveToward", "nearestNode", "nearestSeenNode", "scanSeenNode", "nextNode", "straightClear", "snapshot", "drawnX", "drawnY", "drawnZ", "canStep", "shift", "drawnYaw", "drawnStride", "carry"],
+  "src/game/ai/openworld-crime/foot-walkers.ts": ["isOver", "flyOn", "fly", "hasHurdleTo", "freeWay", "advance", "plan", "moveToward", "metresTo", "nearestNode", "nearestSeenNode", "scanSeenNode", "nextNode", "straightClear", "snapshot", "drawnX", "drawnY", "drawnZ", "canStep", "shift", "drawnYaw", "drawnStride", "carry"],
   "src/game/ai/openworld-crime/flight.ts": ["plan", "fillDanger", "fearCopsInSight", "homeAhead", "hideAhead", "farCorner", "corner", "copGap", "backStepsOf", "isBackClear", "isCopWithin"],
   "src/game/ai/openworld-crime/crime-scene.ts": ["step", "findCopHits", "applyDueCopDowns", "applyDueSpared", "applyDueFootEvents", "liftHeard", "markHeardCops"],
   "src/game/engine/engine-openworld-law.ts": ["feedCops", "hearCopDowns", "hearSpared", "hearFootEvents", "feedFoot", "noteFooling", "nearestWalker", "hearShoves", "shoverOf", "hearRides", "writePoses", "dressHeard"],

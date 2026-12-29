@@ -85,13 +85,13 @@ export class FakeStreet {
     return car;
   }
 
-  findCar(_resident: number, x: number, z: number, bold: boolean, isClear: (x: number, z: number) => boolean, except: number): number {
+  findCar(_resident: number, x: number, z: number, bold: boolean, isClear: (x: number, z: number, car: number) => boolean): number {
     let best = -1;
     let bestGap = Infinity;
     for (const car of this.toTake) {
       const at = this.snaps[car]!;
       const gap = hypot2(at.x - x, at.z - z);
-      if (car === except || gap >= bestGap || (this.residents[car]! >= 0 && !bold) || !isClear(at.x, at.z)) continue;
+      if (gap >= bestGap || (this.residents[car]! >= 0 && !bold) || !isClear(at.x, at.z, car)) continue;
       best = car;
       bestGap = gap;
     }
@@ -102,8 +102,11 @@ export class FakeStreet {
     return this.toTake.has(car) && this.doorSpot(car, out);
   }
 
-  isOpenGround(): boolean {
-    return true;
+  /** The cars another one stands right in front of. */
+  readonly behind = new Set<number>();
+
+  isOpenGround(car: number): boolean {
+    return !this.behind.has(car);
   }
 
   /** The cars that do not start for whoever gets in. */

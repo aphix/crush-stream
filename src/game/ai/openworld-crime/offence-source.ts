@@ -91,8 +91,8 @@ export interface FootArrestPorts {
 
 /** What a getaway by car asks of the traffic, on the machine that runs the cars. */
 export interface GetawayPorts {
-  /** The car resident `resident` at (x, z) goes for: her own near by, else the nearest that stands empty, or (`bold`) waits in traffic with somebody at its wheel, whose door `isClear`; never a police car, a player's or car `except`. -1 for none. */
-  findCar(resident: number, x: number, z: number, bold: boolean, isClear: (x: number, z: number) => boolean, except: number): number;
+  /** The car resident `resident` at (x, z) goes for: her own near by, else the nearest that stands empty, or (`bold`) waits in traffic with somebody at its wheel, that `isClear`, asked with its place and its number; never a police car or a player's. -1 for none. */
+  findCar(resident: number, x: number, z: number, bold: boolean, isClear: (x: number, z: number, car: number) => boolean): number;
   /** Car `carIndex` is kept for her a little longer, whoever drives it waiting, its driver's door into `out`; false once it is not to be had any more. */
   holdCar(carIndex: number, out: DoorSpot): boolean;
   /** Whether no car but `carIndex` stands on the straight way from (x, z) to (toX, toZ). */

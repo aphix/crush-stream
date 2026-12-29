@@ -256,8 +256,8 @@ export class OpenWorldTraffic {
     return this.movers.isStolenParked(carIndex);
   }
 
-  /** The car resident `resident`, on the run at (x, z), goes for: her own within `OWN_CAR_NEAR`, else the nearest within `CAR_NEAR` she can take (`canTake`) and drive off in, whose place `isClear`; never `except`. -1 for none. */
-  carToTake(resident: number, x: number, z: number, bold: boolean, isClear: (x: number, z: number) => boolean, except = -1): number {
+  /** The car resident `resident`, on the run at (x, z), goes for: her own within `OWN_CAR_NEAR`, else the nearest within `CAR_NEAR` she can take (`canTake`) and drive off in, and that `isClear`, asked with its place and number. -1 for none. */
+  carToTake(resident: number, x: number, z: number, bold: boolean, isClear: (x: number, z: number, car: number) => boolean): number {
     const own = this.carIdOf(resident);
     let best = -1;
     let bestCost = Infinity;
@@ -266,7 +266,7 @@ export class OpenWorldTraffic {
       if (car === undefined) continue;
       const { x: carX, z: carZ } = car.group.position;
       const gap = hypot2(carX - x, carZ - z);
-      if (id === except || gap >= (id === own ? OWN_CAR_NEAR : Math.min(CAR_NEAR, bestCost)) || !this.canTake(id, bold) || !isClear(carX, carZ)) continue;
+      if (gap >= (id === own ? OWN_CAR_NEAR : Math.min(CAR_NEAR, bestCost)) || !this.canTake(id, bold) || !isClear(carX, carZ, id)) continue;
       // A kerb car drives off only as a car of the pool with its body.
       if (this.kerb.holds(id) && this.movers.standIn(car.style.id) < 0) continue;
       if (id === own) return id;

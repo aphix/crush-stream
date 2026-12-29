@@ -318,6 +318,22 @@ export class FootWalkers {
     return this.routeCount[walker]! === 0 ? -1 : this.route[walker * MAX_ROUTE_NODES + this.routeCount[walker]! - 1]!;
   }
 
+  /** How far (m) it is for `walker` along its route and from there straight to (x, z). */
+  metresTo(walker: number, x: number, z: number): number {
+    const { nodeX, nodeZ } = this.graph;
+    const first = walker * MAX_ROUTE_NODES;
+    let atX = this.x[walker]!;
+    let atZ = this.z[walker]!;
+    let metres = 0;
+    for (let at = this.routeAt[walker]!; at < this.routeCount[walker]!; at++) {
+      const node = this.route[first + at]!;
+      metres += hypot2(nodeX[node]! - atX, nodeZ[node]! - atZ);
+      atX = nodeX[node]!;
+      atZ = nodeZ[node]!;
+    }
+    return metres + hypot2(x - atX, z - atZ);
+  }
+
   /** Walks `distance` metres of the route in `dt` s (the pace read off by `speed`); stands still with no route. */
   advance(walker: number, distance: number, dt: number): void {
     const { nodeX, nodeZ } = this.graph;
