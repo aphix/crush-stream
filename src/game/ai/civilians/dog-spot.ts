@@ -4,7 +4,7 @@ import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { PlaceFootprints } from "../../world/openworld/place-footprints.ts";
 import type { Place } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
-import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_KIND, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_KIND, EVENT_WORD, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
 import { ANIMAL_STILL_SPEED, LOOK, STRIDE_RADIANS_PER_METRE } from "./civilian-crowd-constants.ts";
 import { LegPose, legPoseAtClock } from "./civilian-leg.ts";
 import { type CityState, isOffStreet } from "./civilian-state.ts";
@@ -71,7 +71,9 @@ export function animalRow(city: City, civilian: number): number {
 function hasLetGo(state: CityState, walker: number, seconds: number): boolean {
   for (let at = 0; at < state.events.length; at++) {
     const event = state.events[at]!;
-    if (event.subject !== walker || event.seconds > seconds) continue;
+    if (event.seconds > seconds) continue;
+    if (event.kind === EVENT_KIND.cuffed && event.subject % EVENT_WORD === walker) return true;
+    if (event.subject !== walker) continue;
     if (event.kind === EVENT_KIND.ran || event.kind === EVENT_KIND.bust || event.kind === EVENT_KIND.knock || event.kind === EVENT_KIND.getaway) return true;
   }
   return false;

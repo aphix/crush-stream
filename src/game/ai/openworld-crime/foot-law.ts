@@ -654,6 +654,8 @@ export class FootLaw {
     const escorted = this.table.tookDown[slot] === 0;
     if (!escorted || !this.arrests.endsAtStation) this.raiseArrest(caseIndex, slot);
     if (escorted) {
+      const walker = this.walkerOf(slot);
+      if (this.authority && !this.table.isPlayerSlot(slot)) this.ports.cuffed(resident, this.walkers.x[walker]!, this.walkers.z[walker]!);
       this.arrests.escort(caseIndex, slot, this.seconds);
       return;
     }

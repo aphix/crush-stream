@@ -600,7 +600,7 @@ describe("given a pet out on the leash", () => {
     expect(crowd.dogs.holder[dog], "she holds it").toBe(walker);
   });
 
-  const LETS_GO: Record<string, readonly number[]> = { "runs from the police": [EVENT_KIND.ran], "is arrested": [EVENT_KIND.crime, EVENT_KIND.bust], "is knocked down": [EVENT_KIND.knock], "drives off in a car": [EVENT_KIND.ran, EVENT_KIND.getaway] };
+  const LETS_GO: Record<string, readonly number[]> = { "runs from the police": [EVENT_KIND.ran], "is thrown down and arrested": [EVENT_KIND.crime, EVENT_KIND.bust], "is knocked down": [EVENT_KIND.knock], "drives off in a car": [EVENT_KIND.getaway] };
   /** Her crowd and a guest's go on for `seconds` from `from`; `each` after every step with the dog's rows. */
   function goOn(crowds: readonly CivilianCrowd[], from: number, seconds: number, each: (poses: CivilianCrowd["poses"]) => void): number {
     let at = from;
@@ -657,6 +657,59 @@ describe("given a pet out on the leash", () => {
       expect(tookOutAgain(crowd, dog), "taken out again within three days").toBe(true);
     });
   }
+
+  // mutation: sed -i 's/^  else if (kind === EVENT_KIND.cuffed) slipLeash(.*$//' src/game/ai/civilians/civilian-events.ts
+  // mutation: sed -i 's/^    if (event.kind === EVENT_KIND.cuffed .*$//' src/game/ai/civilians/dog-spot.ts
+  // mutation: sed -i 's/, seconds, { x: spotXOf(subject), z: spotZOf(subject) });/, seconds);/' src/game/ai/civilians/civilian-events.ts
+  it("when she gives up, is cuffed where she stopped, driven away and booked at the station 40 s later, then the dog is off the leash at the cuffs and goes home from there, never gone from the street before; a guest sees the same", () => {
+    const { crowd, seconds, dog, walker } = onTheLeash(CAT_SEED, 40);
+    const guest = crowdOf(CAT_SEED);
+    const who = crowd.poses.count + dog;
+    const stopped = { x: crowd.poses.x[walker]!, z: crowd.poses.z[walker]! };
+    // The police have her: she stands where she stopped for 10 s, is cuffed, and rides away 15 s later. Her row knows nothing of it.
+    for (const each of [crowd, guest]) {
+      each.overlay = ({ x, z, shown }, now) => {
+        x[walker] = stopped.x;
+        z[walker] = stopped.z;
+        if (now > seconds + 25) shown[walker] = 0;
+      };
+    }
+    const cuffedAt = goOn([crowd, guest], seconds, 10, () => {});
+    crowd.cuffed(walker, stopped.x, stopped.z);
+    let held = 0;
+    let unseen = 0;
+    let far = 0;
+    let last = { x: crowd.poses.x[who]!, z: crowd.poses.z[who]! };
+    const watch = ({ x, z, shown }: CivilianCrowd["poses"]): void => {
+      if (crowd.crowdSeconds > cuffedAt + 0.5 && (crowd.dogs.holder[dog] !== NOBODY || guest.dogs.holder[dog] !== NOBODY)) held++;
+      const isHome = crowd.crowdSeconds > cuffedAt + 10 && crowd.state.dogs.get(dog, DOG.loose) === 0;
+      if (shown[who] === 0 && !isHome) unseen++;
+      if (shown[who] === 1) {
+        far = Math.max(far, hypot2(x[who]! - last.x, z[who]! - last.z) * 16);
+        last = { x: x[who]!, z: z[who]! };
+      }
+    };
+    const booked = goOn([crowd, guest], cuffedAt, 40, watch);
+    crowd.raiseEvent(EVENT_KIND.bust, walker, booked);
+    const after = goOn([crowd, guest], booked, 10, watch);
+    expect(held, "steps somebody held it in").toBe(0);
+    expect(unseen, "steps it was gone in, before it was home").toBe(0);
+    expect(far, "its fastest (m/s)").toBeLessThan(2.7);
+    expect(firstMismatch(guest.state.dogs.ints, crowd.state.dogs.ints), "the guest's dogs").toBeUndefined();
+    goOn([crowd], after, 120, watch);
+    const door = crowd.state.map.places[crowd.state.dogs.get(dog, DOG.home)]!;
+    expect(hypot2(last.x - door.doorX, last.z - door.doorZ), "where it went in, from its door (m)").toBeLessThan(3);
+  });
+
+  // mutation: sed -i 's/^    if (dogOutWith(this.state, resident) >= 0) this/    this/' src/game/ai/civilians/civilian-crowd.ts
+  it("when somebody with no dog is cuffed, then the host has nothing to say of it", () => {
+    const { crowd, walker } = onTheLeash(CAT_SEED);
+    const said = crowd.eventLog().length;
+    crowd.cuffed(walker === 0 ? 1 : 0, 0, 0);
+    expect(crowd.eventLog().length, "the log").toBe(said);
+    crowd.cuffed(walker, 0, 0);
+    expect(crowd.eventLog().length, "with one: the event and its spot").toBe(said + 9);
+  });
 
   /** Whether somebody has dog `dog` out within three game days. */
   function tookOutAgain(crowd: CivilianCrowd, dog: number): boolean {

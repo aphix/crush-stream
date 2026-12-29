@@ -90,7 +90,7 @@ class Scene {
     this.law = new FootLaw(
       real.map,
       source,
-      { bust: (resident) => this.raised(resident), jaywalked: () => {}, copDown: () => {}, ran: () => {}, gotAway: () => {}, resisted: () => {}, carComes: () => {}, rode: () => {}, alighted: () => {}, wrecked: () => {}, brokeOut: () => {}, droveOff: () => {}, getaway: null, footChased: () => {}, footFelled: () => {}, footGripped: () => {}, footArrested: () => {}, chaseStep: () => {}, driverActor: () => -1, carOfActor: () => -1, driverDoor: () => false, driverOut: () => false, self: () => 0, placeCarNear: () => false, footArrest: IDLE_FOOT_ARREST },
+      { bust: (resident) => this.raised(resident), cuffed: () => {}, jaywalked: () => {}, copDown: () => {}, ran: () => {}, gotAway: () => {}, resisted: () => {}, carComes: () => {}, rode: () => {}, alighted: () => {}, wrecked: () => {}, brokeOut: () => {}, droveOff: () => {}, getaway: null, footChased: () => {}, footFelled: () => {}, footGripped: () => {}, footArrested: () => {}, chaseStep: () => {}, driverActor: () => -1, carOfActor: () => -1, driverDoor: () => false, driverOut: () => false, self: () => 0, placeCarNear: () => false, footArrest: IDLE_FOOT_ARREST },
       { opened: () => {}, closed: () => {}, cars: () => null, rides: () => null, copBeaten: () => {}, droveOff: () => {} },
       seed,
       { lineOfSight: sight ? real.sight : null, signals: null, otherCopsSee: null },

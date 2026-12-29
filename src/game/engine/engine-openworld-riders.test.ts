@@ -164,4 +164,18 @@ describe("given the traffic's own cars about town", () => {
     rig.run(1);
     expect(people().occupantAt(car, SEAT_DRIVER), "a second later").toBe(driver);
   });
+
+  // mutation: sed -i 's/^    const { bodies: count, x, z, shown } = crowd.poses;$/    const { count, x, z, shown } = crowd.poses;/' src/game/engine/engine-openworld.ts
+  it("when a dog is out by itself in the road, then a car that comes up sees it as it sees people", () => {
+    const { poses } = crowd();
+    const dog = poses.count;
+    // Off the edge of the town, where nobody walks.
+    const spot = { x: 900, z: 900 };
+    expect(poses.bodies, "control: dogs have rows").toBeGreaterThan(dog);
+    expect(traffic().clearOfPeople(spot.x, spot.z - 10, 0, 20, 1), "with no dog there (m)").toBe(20);
+    poses.x[dog] = spot.x;
+    poses.z[dog] = spot.z;
+    poses.shown[dog] = 1;
+    expect(traffic().clearOfPeople(spot.x, spot.z - 10, 0, 20, 1), "with it there (m)").toBeCloseTo(10, 3);
+  });
 });

@@ -46,6 +46,7 @@ import { type Bonnets, CrowdPlacing, keepOverlaidOut, liftWalkers, type DriverDo
 import { CrowdWalkers } from "./crowd-walkers.ts";
 import { createCrowdPoses, sizeOf, type CrowdPoses } from "./crowd-poses.ts";
 import { DogPlacing } from "./dog-spot.ts";
+import { dogOutWith } from "./society-dog-walks.ts";
 import { OUT_HOW } from "./out-of-car.ts";
 import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { keepOffScreens } from "../../world/openworld/street-screens.ts";
@@ -248,6 +249,11 @@ export class CivilianCrowd {
     if (resident >= this.poses.count) return false;
     this.befell?.(resident, OUT_HOW.work);
     return this.raiseAt(EVENT_KIND.fell, resident, x, z);
+  }
+
+  /** `resident`, who is led away at the police's pace from here on, has the cuffs on at (x, z): the dog she is out with is on its own. Nothing for somebody with no dog, nor on a client. */
+  cuffed(resident: number, x: number, z: number): void {
+    if (dogOutWith(this.state, resident) >= 0) this.raiseAt(EVENT_KIND.cuffed, resident, x, z);
   }
 
   /** The host's event `kind` with subject `subject` at (x, z): it and its spot go into the log; false for a client. */

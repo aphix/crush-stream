@@ -12,6 +12,7 @@ import { type Company, cutDwellForDuty, cutDwellForShift, dueTick, onFoot, sendR
 import { type CityState, markDirty } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { isPersonOf, WALK_EVERY_TICKS } from "./dog-homes.ts";
+import { nearestNode } from "./crowd-places.ts";
 import { DOG, NOBODY, STREET } from "./dog-table.ts";
 import { LITTER } from "./litter-table.ts";
 import { isAsleep } from "./society-awake.ts";
@@ -330,20 +331,22 @@ function relieve(state: CityState, dog: number, tick: number): void {
 const STARTLED_TICKS = 2 * DECISION_HZ;
 const HOMEWARD_PACE = 2.2;
 
-/** `walker` has no hand left for a leash from crowd second `seconds` on: she runs, is arrested, lies in the street or drives off. The dog she is out with is left where she is on her way, which her row still says. */
-export function slipLeash(state: CityState, walker: number, seconds: number): void {
+/** `walker` has no hand left for a leash from crowd second `seconds` on: she runs, is arrested, lies in the street or drives off. The dog she is out with is left at `spot`, or where she is on her way, which her row still says. */
+export function slipLeash(state: CityState, walker: number, seconds: number, spot: { x: number; z: number } | null = null): void {
   const { dogs, pose } = state;
   const dog = dogOutWith(state, walker);
   if (dog < 0) return;
   const isOut = legPose(state, walker, seconds, pose);
   const tick = tickAt(seconds);
   letGo(state, dog, tick);
-  if (!isOut) return;
+  if (!isOut && spot === null) return;
+  const { x, z } = spot ?? pose;
+  const near = spot === null ? NO_PLACE : nearestNode(state.map, x, z);
   dogs.set(dog, DOG.loose, 1);
-  dogs.set(dog, DOG.node, pose.to);
-  dogs.set(dog, DOG.before, pose.from);
-  dogs.set(dog, DOG.toX, Math.round(pose.x * CENTIMETRES_PER_METRE));
-  dogs.set(dog, DOG.toZ, Math.round(pose.z * CENTIMETRES_PER_METRE));
+  dogs.set(dog, DOG.node, spot === null ? pose.to : near);
+  dogs.set(dog, DOG.before, spot === null ? pose.from : near);
+  dogs.set(dog, DOG.toX, Math.round(x * CENTIMETRES_PER_METRE));
+  dogs.set(dog, DOG.toZ, Math.round(z * CENTIMETRES_PER_METRE));
   dogs.set(dog, DOG.departTick, tick);
   dogs.set(dog, DOG.arriveTick, tick);
   dogs.set(dog, DOG.nextTick, tick + STARTLED_TICKS);
