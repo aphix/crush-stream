@@ -13,6 +13,8 @@ const STOOP_MIDDLE = STOOP.run / 2;
 const CELL_KEYS = 4096;
 /** A walker on the sidewalk is kept this far (m) beyond a stoop's foot: half a body and the drawn walk's lag. */
 const KEEP_CLEAR = 0.6;
+/** Two stoops of one row with no more bare wall (m) between them than this are passed on one line: a lot's 5.6 m less the stone's 1.6 m, and some to spare. */
+const ROW_GAP = 4.5;
 /** Over this much (m) of a door's spur before its street end the walker is led out to where the lane's walkers are kept (`leadOut`). */
 const LEAD_OUT = 1;
 /** Someone standing at a stoop's door keeps this far (m) in from the stone's side: about half her stance. */
@@ -41,6 +43,9 @@ export class Stoops {
   private readonly cosYaw: Float64Array;
   private readonly sinYaw: Float64Array;
   private readonly doors: Uint8Array;
+  /** The bare wall (m) from a stoop's stone to the row's next one, toward the lot's -u and its +u; 0 with none within `ROW_GAP`. */
+  private readonly bareBefore: Float64Array;
+  private readonly bareAfter: Float64Array;
 
   /** `frontages` are the stoops, `doorNodes` the walk graph's nodes of their doors. */
   constructor(frontages: readonly Frontage[], doorNodes: readonly number[] = []) {
@@ -51,6 +56,9 @@ export class Stoops {
     this.doors = new Uint8Array(doorNodes.reduce((most, node) => Math.max(most, node + 1), 0));
     for (const node of doorNodes) this.doors[node] = 1;
     for (let house = 0; house < frontages.length; house++) this.register(house);
+    this.bareBefore = new Float64Array(frontages.length);
+    this.bareAfter = new Float64Array(frontages.length);
+    for (let house = 0; house < frontages.length; house++) this.measureRow(house);
   }
 
   /** Whether the walk from node `from` to node `to` is the spur of a stoop's door (the door is one of its ends): the only walk a stoop lifts. */
@@ -83,11 +91,11 @@ export class Stoops {
   }
 
   /**
-   * A sidewalk walker at (`xs[at]`, `zs[at]`) who would stand on a stoop, or within `KEEP_CLEAR` of its foot, is moved straight out from the facade until she is clear. Past the stoop's sides the keep-out narrows at 45 degrees, so she slides round it
+   * A sidewalk walker at (`xs[at]`, `zs[at]`) who would stand on a stoop, or within `KEEP_CLEAR` of its foot, is moved straight out from the facade until she is clear. Between two stoops of a row she stays on that line, she does not go back to the wall and out again at every house. Past the row's last one the keep-out narrows at 45 degrees, so she slides round it
    * as she walks along the front; one who walks by the house's side (her way (`wayXs[at]`, `wayZs[at]`), of any length, nearer square to the front than along it) is clear of the stone and is not moved: held at the front's line, she was let go
-   * 1.8 m on in one frame. The way her walk runs, not where she faces: she turns to look at trouble. No ways: she is held whichever way she goes.
+   * 1.8 m on in one frame. The way her walk runs, not where she faces: she turns to look at trouble. No ways: she is held whichever way she goes. `clear`: how far (m) beyond the foot, for somebody narrower.
    */
-  keepOut(xs: Float32Array, zs: Float32Array, at: number, wayXs: Float32Array | null, wayZs: Float32Array | null): void {
+  keepOut(xs: Float32Array, zs: Float32Array, at: number, wayXs: Float32Array | null, wayZs: Float32Array | null, clear = KEEP_CLEAR): void {
     const x = xs[at]!;
     const z = zs[at]!;
     const houses = this.cells.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)));
@@ -97,9 +105,10 @@ export class Stoops {
       const dx = x - this.frontX[house]!;
       const dz = z - this.frontZ[house]!;
       const out = dx * this.cosYaw[house]! - dz * this.sinYaw[house]!;
-      const across = Math.abs(dx * this.sinYaw[house]! + dz * this.cosYaw[house]! - DOOR.across);
-      const beside = across - STOOP.width / 2;
-      const need = STOOP.run + KEEP_CLEAR - Math.max(0, beside);
+      const across = dx * this.sinYaw[house]! + dz * this.cosYaw[house]! - DOOR.across;
+      const beside = Math.abs(across) - STOOP.width / 2;
+      const bare = across < 0 ? this.bareBefore[house]! : this.bareAfter[house]!;
+      const need = STOOP.run + clear - (beside <= bare ? 0 : beside);
       if (out < -DOOR_DEPTH || out >= need) continue;
       if (beside > 0 && wayXs !== null && wayZs !== null) {
         const toFront = wayXs[at]! * this.cosYaw[house]! - wayZs[at]! * this.sinYaw[house]!;
@@ -154,6 +163,21 @@ export class Stoops {
       xs[at] = x + back * cos + over * sin;
       zs[at] = z - back * sin + over * cos;
       return;
+    }
+  }
+
+  /** How far the wall is bare on each side of house `house`'s stoop, up to the next one on the same front line. */
+  private measureRow(house: number): void {
+    const cos = this.cosYaw[house]!;
+    const sin = this.sinYaw[house]!;
+    for (let other = 0; other < this.frontX.length; other++) {
+      const dx = this.frontX[other]! - this.frontX[house]!;
+      const dz = this.frontZ[other]! - this.frontZ[house]!;
+      const along = dx * sin + dz * cos;
+      const bare = Math.abs(along) - STOOP.width;
+      const facesAlike = cos * this.cosYaw[other]! + sin * this.sinYaw[other]! > 0.999;
+      if (bare <= 0 || bare > ROW_GAP || !facesAlike || Math.abs(dx * cos - dz * sin) > 0.1) continue;
+      (along < 0 ? this.bareBefore : this.bareAfter)[house] = bare;
     }
   }
 

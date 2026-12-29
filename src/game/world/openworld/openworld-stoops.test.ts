@@ -86,6 +86,35 @@ describe("given a street with two rowhomes side by side and a house with no stoo
     expect(feetY[0], "the pier between the two stoops").toBe(0);
   });
 
+  /** Where somebody on the point `out`, `across` of HOUSE is drawn (m out from the facade), on her way along the row or (`square`) square to it. */
+  function keptOut(stoops: Stoops, out: number, across: number, square = false): number {
+    const at = pointAt(HOUSE, out, across);
+    const x = Float32Array.of(at.x);
+    const z = Float32Array.of(at.z);
+    const way = square ? [detCos(HOUSE.yaw), -detSin(HOUSE.yaw)] : [detSin(HOUSE.yaw), detCos(HOUSE.yaw)];
+    stoops.keepOut(x, z, PERSON, Float32Array.of(way[0]!), Float32Array.of(way[1]!));
+    return (x[0]! - HOUSE.x) * detCos(HOUSE.yaw) - (z[0]! - HOUSE.z) * detSin(HOUSE.yaw);
+  }
+  const LOT = 5.6;
+  const BY_THE_WALL = 0.9;
+  const row = [0, 1, 2].map((lot): Frontage => ({ ...HOUSE, x: HOUSE.x + lot * LOT * detSin(HOUSE.yaw), z: HOUSE.z + lot * LOT * detCos(HOUSE.yaw) }));
+
+  // mutation: sed -i 's/(beside <= bare ? 0 : beside)/Math.max(0, beside)/' src/game/world/openworld/openworld-stoops.ts
+  it("when somebody pushes a stroller along a row of three close to the wall, then he keeps one line from the first stoop to the last, no zigzag round each", () => {
+    const stoops = new Stoops(row);
+    for (let across = 0; across <= 2 * LOT; across += 0.05) expect(keptOut(stoops, BY_THE_WALL, across), `${across.toFixed(2)} m along the row`).toBeCloseTo(STOOP.run + 0.6, 3);
+    expect(keptOut(stoops, BY_THE_WALL, -3), "before the row").toBeCloseTo(BY_THE_WALL, 3);
+    expect(keptOut(stoops, BY_THE_WALL, 2 * LOT + 3), "past the row").toBeCloseTo(BY_THE_WALL, 3);
+    expect(keptOut(stoops, BY_THE_WALL, LOT / 2, true), "on his way to the wall between two stoops").toBeCloseTo(BY_THE_WALL, 3);
+  });
+
+  // mutation: sed -i 's/ || bare > ROW_GAP//' src/game/world/openworld/openworld-stoops.ts
+  it("when the next stoop is a lot farther on, then he goes back to his own line between the two", () => {
+    const stoops = new Stoops([row[0]!, row[2]!]);
+    expect(keptOut(stoops, BY_THE_WALL, 0), "control: at the stoop").toBeCloseTo(STOOP.run + 0.6, 3);
+    expect(keptOut(stoops, BY_THE_WALL, LOT), "a house with no stoop").toBeCloseTo(BY_THE_WALL, 3);
+  });
+
   it("when there is no stoop, then there are no steps: she stands at the street's height wherever she stands", () => {
     const none = new Stoops([]);
     expect(liftAt(none, HOUSE, 0)).toBe(0);
