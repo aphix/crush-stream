@@ -11,7 +11,7 @@ import { projectGrid, roadGrid, type RoadGrid } from "./road-grid.ts";
 import { GANTRY_BEAM, RoadIndex, sampleAt, TUNNEL_GAP, TUNNEL_SIDE } from "./track-mesh.ts";
 import { levelAt, sections } from "../world/track-sections.ts";
 import { heightInto, PQ_SIZE, PQ_X, PQ_Y, PQ_Z } from "../world/surfaces.ts";
-import { crownOf, treeOf } from "./street-trees.ts";
+import { canopyOf, treeOf } from "./street-trees.ts";
 import { pillarPieces } from "./track-structures.ts";
 import { NEAR_BOX, NEAR_PAD, NEAR_X0, NEAR_X1, NEAR_Z0, NEAR_Z1, PROBE, PROBE_PAD, PROBE_X, PROBE_Y, PROBE_Z, RAY, RAY_FROM, RAY_PAD, RAY_T, RAY_TO, RAY_VX, RAY_VY, RAY_VZ, RAY_X, RAY_Y, RAY_Z } from "./sight-scratch.ts";
 import { BELT_Y } from "./ragdoll-proxy.ts";
@@ -84,8 +84,8 @@ export type Sight = {
   grid?: RoadGrid;
   /** `occ` as arrays (`footprintsOf`), for `gather`: valid only while its `occ` is this sight's (a copy or a filter of `occ` is scanned object by object). */
   feet?: Footprints;
-  /** This course with the street trees' leaves among its solids, for an eye that stands still or cuts (`sceneSight`): a chase passes under them and would close in at every tree. Unset: it has none. */
-  leafy?: Sight;
+  /** The street trees' lumps of leaves (`LEAF_FLOATS` each: middle x, y, z, radius across and up, m): no solid, but a still eye does not stand in them or right behind them (`inLeaves`). Unset: none. */
+  leaves?: Float64Array;
 };
 
 export const CINE = {
@@ -172,15 +172,11 @@ export function raceSight(track: Track, placed: readonly Placed[]): Sight {
   const leaves = placed.flatMap((p) => {
     const tree = treeOf(p);
     if (tree === null) return [];
-    const { x, z, r, y0, y1 } = crownOf(tree.kind);
     const cos = Math.cos(p.yaw + tree.yaw) * tree.scale;
     const sin = Math.sin(p.yaw + tree.yaw) * tree.scale;
-    return [occluder(p.x + x * cos + z * sin, p.z - x * sin + z * cos, 0, r * tree.scale, r * tree.scale, true, p.y + y0 * tree.scale, p.y + y1 * tree.scale)];
+    return canopyOf(tree.kind).flatMap(([x, y, z, rx, ry, rz]) => [p.x + x * cos + z * sin, p.y + y * tree.scale, p.z - x * sin + z * cos, Math.max(rx, rz) * tree.scale, ry * tree.scale]);
   });
-  if (leaves.length > 0) {
-    const all = [...occ, ...leaves];
-    sight.leafy = { ...sight, occ: all, feet: footprintsOf(all) };
-  }
+  if (leaves.length > 0) sight.leaves = Float64Array.from(leaves);
   raceSights.set(track, sight);
   return sight;
 }
@@ -639,6 +635,33 @@ export function aheadPoints(s: Sight, tx: number, ty: number, tz: number, vx: nu
  * `start` (or `begin`), then `run` with a budget of samples until it answers. A line is never cut short, and a call goes
  * past its budget only by the first line it runs (at most `LINE_SAMPLES`). No allocation.
  */
+/** Floats a lump of leaves takes in `Sight.leaves`, how far (m) its leaves hang out of it, and how far (m) before a still eye there may be none. */
+const LEAF_FLOATS = 5;
+const LEAF_OVERHANG = 0.6;
+const LEAVES_BEFORE = 4;
+
+/** Whether an eye at `eye` looking at `target` has leaves round it or within `LEAVES_BEFORE` m of its lens. */
+function inLeaves(s: Sight, eye: Vec3, target: Vec3): boolean {
+  const { leaves } = s;
+  if (leaves === undefined) return false;
+  const dx = target.x - eye.x;
+  const dy = target.y - eye.y;
+  const dz = target.z - eye.z;
+  const far = hypot3(dx, dy, dz) || 1;
+  for (let at = 0; at < leaves.length; at += LEAF_FLOATS) {
+    const across = leaves[at + 3]! + LEAF_OVERHANG;
+    const up = leaves[at + 4]! + LEAF_OVERHANG;
+    const x = eye.x - leaves[at]!;
+    const z = eye.z - leaves[at + 2]!;
+    if (Math.abs(x) > across + LEAVES_BEFORE || Math.abs(z) > across + LEAVES_BEFORE) continue;
+    for (let ahead = 0; ahead <= LEAVES_BEFORE; ahead++) {
+      const u = ahead / far;
+      if (((x + dx * u) ** 2 + (z + dz * u) ** 2) / across ** 2 + ((eye.y + dy * u - leaves[at + 1]!) / up) ** 2 < 1) return true;
+    }
+  }
+  return false;
+}
+
 export class SightLines {
   readonly points = new Float64Array(3 * (CLEAR.most + 1));
   readonly eye = new THREE.Vector3();
@@ -663,7 +686,7 @@ export class SightLines {
 
   /** `camUsable`'s question, begun: false when `eye` has no room (`clearSpot`; costs `CLEAR_COST`) or a car's box holds it or stands on its line to `target` (`carsBlock`), else its lines are started. */
   begin(s: Sight, eye: Vec3, target: Vec3, vel: Vec3, horizon: number): boolean {
-    if (!clearSpot(s, eye.x, eye.y, eye.z) || carsBlock(s, eye, target)) return false;
+    if (!clearSpot(s, eye.x, eye.y, eye.z) || carsBlock(s, eye, target) || inLeaves(s, eye, target)) return false;
     this.start(s, eye.x, eye.y, eye.z, aheadPoints(s, target.x, target.y, target.z, vel.x, vel.z, horizon, this.points));
     return true;
   }
