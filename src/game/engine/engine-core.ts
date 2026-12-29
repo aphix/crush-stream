@@ -891,10 +891,11 @@ export abstract class EngineCore {
   /**
    * The scene's solids as the spectator and crash cams see them: the course's own, or the sandbox's lamp poles, barrier and
    * balls, or the derby bowl's rim and prisms (berms, containers, rails, pads). `cars`: every visible car but `followed` stands in it too (a crash cam leaves them out:
-   * they are what it films). A course with no cars in it is its own sight: a copy of its solids would lose their arrays (`Sight.feet`), and every sight line would scan them object by object.
+   * they are what it films). A course with no cars in it is its own sight: a copy of its solids would lose their arrays (`Sight.feet`), and every sight line would scan them object by object. The street trees' leaves stand in it (`Sight.leafy`), which a chase's sight looks through.
    */
   protected sceneSight(followed: DeformableCar | null, cars: boolean): Sight {
-    const course = this.race.active ? this.race.courseSight() : null;
+    const clear = this.race.active ? this.race.courseSight() : null;
+    const course = clear?.leafy ?? clear;
     if (course && !cars) return course;
     const occ: Occluder[] = course ? [...course.occ] : [];
     if (cars) addCars(occ, this.live(), followed);

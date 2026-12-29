@@ -11,6 +11,7 @@ import { projectGrid, roadGrid, type RoadGrid } from "./road-grid.ts";
 import { GANTRY_BEAM, RoadIndex, sampleAt, TUNNEL_GAP, TUNNEL_SIDE } from "./track-mesh.ts";
 import { levelAt, sections } from "../world/track-sections.ts";
 import { heightInto, PQ_SIZE, PQ_X, PQ_Y, PQ_Z } from "../world/surfaces.ts";
+import { crownOf, treeOf } from "./street-trees.ts";
 import { pillarPieces } from "./track-structures.ts";
 import { NEAR_BOX, NEAR_PAD, NEAR_X0, NEAR_X1, NEAR_Z0, NEAR_Z1, PROBE, PROBE_PAD, PROBE_X, PROBE_Y, PROBE_Z, RAY, RAY_FROM, RAY_PAD, RAY_T, RAY_TO, RAY_VX, RAY_VY, RAY_VZ, RAY_X, RAY_Y, RAY_Z } from "./sight-scratch.ts";
 import { BELT_Y } from "./ragdoll-proxy.ts";
@@ -83,6 +84,8 @@ export type Sight = {
   grid?: RoadGrid;
   /** `occ` as arrays (`footprintsOf`), for `gather`: valid only while its `occ` is this sight's (a copy or a filter of `occ` is scanned object by object). */
   feet?: Footprints;
+  /** This course with the street trees' leaves among its solids, for an eye that stands still or cuts (`sceneSight`): a chase passes under them and would close in at every tree. Unset: it has none. */
+  leafy?: Sight;
 };
 
 export const CINE = {
@@ -166,6 +169,18 @@ export function raceSight(track: Track, placed: readonly Placed[]): Sight {
     }
   }
   const sight: Sight = { ground, path, wallTop: track.json.road.wallHeight, rim: Infinity, occ, grid: roadGrid(path), feet: footprintsOf(occ) };
+  const leaves = placed.flatMap((p) => {
+    const tree = treeOf(p);
+    if (tree === null) return [];
+    const { x, z, r, y0, y1 } = crownOf(tree.kind);
+    const cos = Math.cos(p.yaw + tree.yaw) * tree.scale;
+    const sin = Math.sin(p.yaw + tree.yaw) * tree.scale;
+    return [occluder(p.x + x * cos + z * sin, p.z - x * sin + z * cos, 0, r * tree.scale, r * tree.scale, true, p.y + y0 * tree.scale, p.y + y1 * tree.scale)];
+  });
+  if (leaves.length > 0) {
+    const all = [...occ, ...leaves];
+    sight.leafy = { ...sight, occ: all, feet: footprintsOf(all) };
+  }
   raceSights.set(track, sight);
   return sight;
 }

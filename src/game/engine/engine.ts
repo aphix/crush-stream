@@ -6,7 +6,7 @@ import type { SubmitContext } from "../match/types.ts";
 import { COUNT, countPart, lapPart, PART } from "../kernel/frame-parts.ts";
 import * as THREE from "three";
 import { DeformableCar } from "../vehicle/car.ts";
-import { hidingSight, sightLine, type Occluder } from "../present/spectate-cam.ts";
+import { hidingSight, sightLine, type Occluder, type Sight } from "../present/spectate-cam.ts";
 import { holdDrift, holdHidden, holdWaits } from "./skin-hold.ts";
 import { EYE_HEIGHT } from "../ai/openworld-crime/crime-constants.ts";
 import { PISTON_ORBIT_RATE, PistonBank } from "../present/engine-pistons.ts";
@@ -1510,6 +1510,9 @@ export class CrashEngine extends EngineGarage {
     return this.onFoot.active || this.seat.mode === "global" ? -1 : this.seat.carIndex;
   }
 
+  /** The solids the eye that rides with a thrown driver keeps out of: a course's. */
+  private readonly rideSolids = (): Sight => this.chaseSight(false);
+
   private makeHighlights(): ReelDirector {
     return new ReelDirector({
       carsOf: (clip) => clip.cars.map((c) => this.cars[c.slot]!),
@@ -1533,7 +1536,7 @@ export class CrashEngine extends EngineGarage {
       },
       passenger: (car) => this.ragdolls.throwPassenger(car, VIP_LOOK),
       strike: (s) => this.ragdolls.throwFigure(s, this.live()),
-      ride: (camera, wallDt, subject) => this.ragdolls.rideAlong && this.ragdolls.frameCamera(camera, wallDt, false, this.cars.indexOf(subject), false, this.view.lens, () => this.sceneSight(subject, true)) !== "none",
+      ride: (camera, wallDt, subject) => this.ragdolls.rideAlong && this.ragdolls.frameCamera(camera, wallDt, false, this.cars.indexOf(subject), false, this.view.lens, () => this.sceneSight(subject, true), 0, this.rideSolids) !== "none",
     });
   }
 
@@ -2883,7 +2886,7 @@ export class CrashEngine extends EngineGarage {
     const watched = this.followedCar() ? this.seat.carIndex : -1;
     const held = this.view.rideHeld(this.ragdolls.rideAlong, wallDt);
     const waits = this.cine.holding && !this.showRange;
-    const ride = waits ? "none" : this.ragdolls.frameCamera(this.camera, wallDt, this.showRange, watched, held, this.view.lens, this.specScene.sight, this.minigameMode === null ? 0 : MINIGAME_AIM_LEAD);
+    const ride = waits ? "none" : this.ragdolls.frameCamera(this.camera, wallDt, this.showRange, watched, held, this.view.lens, this.specScene.sight, this.minigameMode === null ? 0 : MINIGAME_AIM_LEAD, this.race.active ? this.rideSolids : null);
     this.view.frameRide(ride === "none" ? null : this.ragdolls.rideLook);
     if (ride === "held") this.view.orbit(wallDt, 0, false);
     if (ride !== "none" || cut) return;

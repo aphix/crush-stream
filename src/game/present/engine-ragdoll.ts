@@ -19,11 +19,12 @@
  * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
  * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
-import type * as THREE from "three";
+import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
 import type { BoxPlacement } from "./ragdoll-boxes.ts";
 import type { RideFrame } from "./ride-cam.ts";
-import type { Sight } from "./spectate-cam.ts";
+import { EyeClear } from "./eye-clear.ts";
+import type { Occluder, Sight } from "./spectate-cam.ts";
 import { applyHit, LAG, type PartHit } from "./ragdoll-wire.ts";
 import { LIFE } from "./ragdoll-pool.ts";
 import { GROUND_ANGULAR, GROUND_LINEAR } from "./ragdoll-body.ts";
@@ -35,6 +36,10 @@ export type { RagdollStats, Throw } from "./ragdoll-pool.ts";
 /** The impulse and the place a haul or a shift hands Rapier: scratch, never kept. */
 const _impulse = { x: 0, y: 0, z: 0 };
 const _place = { x: 0, y: 0, z: 0 };
+const _ridden = new THREE.Vector3();
+/** Farther than this (m) off its own shot the ride's eye looks at the heads anew. */
+const RIDE_MOVED = 0.01;
+const NO_BOXES: readonly Occluder[] = [];
 
 export class RagdollSystem extends RagdollThrower {
   /**
@@ -233,9 +238,20 @@ export class RagdollSystem extends RagdollThrower {
     }
   }
 
-  /** Place `camera` on the dummies being followed: "none" when none is (the engine's own camera runs), "held" when the user's orbit has it (`RideAlong.frame`; `lead`: s the aim runs ahead of their velocity, the minigames). */
-  frameCamera(camera: THREE.PerspectiveCamera, wallDt: number, hold: boolean, watched: number, held: boolean, lens: number, sight: () => Sight, lead = 0): RideFrame {
-    return this.ride.frame(this.dolls, this.alpha, camera, wallDt, hold, watched, held, lens, sight, lead);
+  /** Keeps the ride's eye out of walls (`frameCamera`'s `solids`). */
+  private readonly rideClear = new EyeClear();
+
+  /** Place `camera` on the dummies being followed: "none" when none is (the engine's own camera runs), "held" when the user's orbit has it (`RideAlong.frame`; `lead`: s the aim runs ahead of their velocity, the minigames). With `solids` the eye keeps out of walls and sees the heads past them (`EyeClear`), as the follow cams' does. */
+  frameCamera(camera: THREE.PerspectiveCamera, wallDt: number, hold: boolean, watched: number, held: boolean, lens: number, sight: () => Sight, lead = 0, solids: (() => Sight) | null = null): RideFrame {
+    const opens = !this.ride.riding || this.ride.cam.fresh;
+    const frame = this.ride.frame(this.dolls, this.alpha, camera, wallDt, hold, watched, held, lens, sight, lead);
+    if (frame !== "shot" || solids === null) return frame;
+    if (opens) this.rideClear.reset();
+    const { c } = this.ride.cam.framing;
+    _ridden.copy(camera.position);
+    this.rideClear.apply(solids(), NO_BOXES, c, camera.position, opens ? Infinity : wallDt);
+    if (_ridden.distanceToSquared(camera.position) > RIDE_MOVED * RIDE_MOVED) camera.lookAt(this.ride.cam.look);
+    return frame;
   }
 
   dispose(): void {

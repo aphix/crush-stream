@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { MAT } from "../kernel/material-ids.ts";
 import { PLATFORM_CAMERA } from "../vehicle/car-styles/platform.ts";
 import { CAR_STYLES } from "../vehicle/car-variants.ts";
 import { GROUND_PAINT_PREFABS, PREFABS } from "../world/catalog.ts";
@@ -15,7 +16,9 @@ import { parseTrack } from "../world/track-schema.ts";
 import { Track } from "../world/track.ts";
 import { EyeClear } from "./eye-clear.ts";
 import { inside } from "./sight-scratch.test-util.ts";
-import { occluder, raceSight, solid } from "./spectate-cam.ts";
+import { occluder, raceSight, sightLine, solid } from "./spectate-cam.ts";
+import { crownOf, streetTreePieces, treeOf } from "./street-trees.ts";
+import { TREE_SCALE } from "../world/scenery.ts";
 
 import { detCos, detSin } from "../kernel/physics-core.js";
 /** A car at rest stands its origin a little over the road (tyre squash and suspension): over the top of the 1 m box a crossing's paint once made, under the chase line's first sample through it. */
@@ -51,6 +54,47 @@ describe("given the open world's course, its crossings painted on the road", () 
     const standing = crossings.filter((prop) => solid(sight, prop.x, prop.y + OVER_PAINT_M, prop.z, 0));
     expect(crossings.length, "crossings painted on the course").toBeGreaterThan(0);
     expect(standing.map((prop) => `${prop.x.toFixed(1)},${prop.z.toFixed(1)}`), "crossings a solid stands over").toEqual([]);
+  });
+
+  // mutation: replace `[...occ, ...leaves]` by `[...occ]` in src/game/present/spectate-cam.ts
+  it("when a still camera is held in any street tree's leaves, then it has no room and does not see the street under them, while a chase that passes there keeps its line", () => {
+    const trees = placed.flatMap((prop) => {
+      const tree = treeOf(prop);
+      return tree === null ? [] : [{ prop, tree }];
+    });
+    expect(trees.length, "street and park trees").toBeGreaterThan(50);
+    const { leafy } = sight;
+    for (const { prop, tree } of trees) {
+      const { x, z, y0, y1 } = crownOf(tree.kind);
+      const yaw = prop.yaw + tree.yaw;
+      const across = (x * detCos(yaw) + z * detSin(yaw)) * tree.scale;
+      const along = (z * detCos(yaw) - x * detSin(yaw)) * tree.scale;
+      const eye = new THREE.Vector3(prop.x + across, prop.y + ((y0 + y1) / 2) * tree.scale, prop.z + along);
+      const name = `${tree.kind} at ${prop.x.toFixed(0)},${prop.z.toFixed(0)}`;
+      expect(solid(leafy!, eye.x, eye.y, eye.z, 0), `${name}: in its leaves`).toBe(true);
+      expect(sightLine(leafy!, eye.x, eye.y, eye.z, eye.x, prop.y + 1.5, eye.z), `${name}: down through them`).toBeLessThan(0);
+    }
+    expect(sight.occ.length, "a chase's solids: no leaves among them").toBe(leafy!.occ.length - trees.length);
+  });
+
+  // mutation: replace `(least(0, 3) + most(0, 3)) / 2` by `0` in src/game/present/street-trees.ts
+  it("when each kind's leaves are read as drawn, then nine in ten of their corners are within the crown the still cameras keep out of", () => {
+    for (const kind of ["plane", "linden", "young", "cherry", "parkPlane", "parkLinden"] as const) {
+      const { x, z, r, y0, y1 } = crownOf(kind);
+      let within = 0;
+      let corners = 0;
+      for (const [geometry, , material] of streetTreePieces(`street-tree:${kind}`)) {
+        const at = geometry.getAttribute("position");
+        if (material !== MAT.CONIFER_FOLIAGE || at.getY(0) * TREE_SCALE < 1) continue;
+        for (let corner = 0; corner < at.count; corner++) {
+          corners++;
+          const height = at.getY(corner) * TREE_SCALE;
+          if (Math.hypot(at.getX(corner) * TREE_SCALE - x, at.getZ(corner) * TREE_SCALE - z) < r && height > y0 && height < y1) within++;
+        }
+      }
+      expect(corners, `${kind}: leaf corners`).toBeGreaterThan(100);
+      expect(within / corners, `${kind}: share within its crown`).toBeGreaterThan(0.9);
+    }
   });
 
   it("when the player's car stands on a crossing, then the chase eye keeps the chase view's distance and does not close on the cab", () => {

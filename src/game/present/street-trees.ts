@@ -236,6 +236,23 @@ export function streetTreePieces(skin: StreetTreeSkin): Piece[] {
   return pieces;
 }
 
+/** What a street tree's leaves fill, as one upright post in the tree's own frame and size (m): its middle toward the street and along it, its radius, and where the leaves begin and end. */
+export type Crown = { x: number; z: number; r: number; y0: number; y1: number };
+const crowns = new Map<StreetTreeKind, Crown>();
+
+/** The crown of a `kind` of street tree, from its canopy's lumps. */
+export function crownOf(kind: StreetTreeKind): Crown {
+  let crown = crowns.get(kind);
+  if (crown === undefined) {
+    const { canopy } = STREET_TREE_FORMS[kind];
+    const least = (axis: 0 | 1 | 2, reach: 3 | 4 | 5): number => Math.min(...canopy.map((lump) => lump[axis] - lump[reach]));
+    const most = (axis: 0 | 1 | 2, reach: 3 | 4 | 5): number => Math.max(...canopy.map((lump) => lump[axis] + lump[reach]));
+    crown = { x: (least(0, 3) + most(0, 3)) / 2, z: (least(2, 5) + most(2, 5)) / 2, r: Math.max(most(0, 3) - least(0, 3), most(2, 5) - least(2, 5)) / 2, y0: least(1, 4), y1: most(1, 4) };
+    crowns.set(kind, crown);
+  }
+  return crown;
+}
+
 /** The street tree a placement's `style` names (its kind, its drawn turn and size), null for any other: a tree of every other course has no style and draws as ever. */
 export function treeOf(p: Pick<Placed, "prefab" | "style">): StreetTree | null {
   return p.prefab === PREFAB.tree ? streetTreeOf(p.style) : null;
