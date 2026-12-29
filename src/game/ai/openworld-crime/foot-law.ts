@@ -9,12 +9,13 @@ import { blankNerve, CASE_KIND, CASE_PHASE, CaseTable, INDOORS, isHeldMode, SUBJ
 import { crimeDraw } from "./crime-draw.ts";
 import { BREAK, breakOf, WILL } from "./suspect-will.ts";
 import { CHASE_STEP, ChaseLadder, DEED, RUNG } from "./chase-ladder.ts";
-import { CAR_COP, COP_DOWN_SECONDS, COP_SIGHT, COPS_PER_CASE, CRIME_STEP_SECONDS, CRIME_STREAM, FOOT_COP_COUNT, FOOT_COPS_PER_CASE, GRIP_SECONDS, JAYWALK_AGAIN_SECONDS, MAX_SUBJECTS, PATROL_COPS, POLL_EVERY_STEPS, RAN_HEARD_SECONDS, STARTLED_SECONDS, SUBJECTS_PER_CASE, TRAIL_SECONDS } from "./crime-constants.ts";
+import { CAR_COP, COP_DOWN_SECONDS, COP_SIGHT, COPS_PER_CASE, CRIME_STEP_SECONDS, CRIME_STREAM, FACE_GAP, FOOT_COP_COUNT, FOOT_COPS_PER_CASE, GRIP_SECONDS, JAYWALK_AGAIN_SECONDS, MAX_SUBJECTS, PATROL_COPS, POLL_EVERY_STEPS, RAN_HEARD_SECONDS, STAND_OFF, STARTLED_SECONDS, SUBJECTS_PER_CASE, TRAIL_SECONDS } from "./crime-constants.ts";
 import { Arrests, stationOf, type ArrestCars } from "./arrests.ts";
 import { FightRules } from "./fight-rules.ts";
 import { CrossingWatch } from "./crossing-watch.ts";
 import { PlayerLaw } from "./player-law.ts";
 import { Flight } from "./flight.ts";
+import { CopSpacing } from "./cop-spacing.ts";
 import { COP_MODE, FootCops } from "./foot-cops.ts";
 import type { PatrolCars } from "./patrol-cars.ts";
 import { FootWalkers } from "./foot-walkers.ts";
@@ -55,7 +56,8 @@ export class FootLaw {
   private readonly suspects: Suspects;
   /** The runners who go for a car. */
   readonly getaways: Getaways;
-  private readonly facing: Spot = { x: 0, z: 0 };
+  /** Where the cops stand round whoever they deal with. */
+  readonly spacing: CopSpacing;
   private readonly map: OpenWorldMap;
   private readonly graph: WalkGraph;
   private readonly lineOfSight: LineOfSight | null;
@@ -110,6 +112,7 @@ export class FootLaw {
       breakOf: (slot, copHurt) => this.breakOf(slot, copHurt),
       brokeOut: (slot) => this.brokeOut(slot),
     });
+    this.spacing = new CopSpacing(this.table, this.cops, this.walkers, this.players);
     this.fights = new FightRules(this.table, this.cops, this.walkers, source, this.stats);
     const flight = new Flight(map, this.walkers, finder, this.table, source, this.cops);
     this.getaways = new Getaways({ table: this.table, walkers: this.walkers, finder, source, flight }, ports.getaway, { stepIndex: () => this.stepIndex, droveOff: (caseIndex, slot, car) => this.droveOff(caseIndex, slot, car) }, map.graph.nodeX.length, seed);
@@ -270,6 +273,7 @@ export class FootLaw {
       if (this.table.phase[caseIndex] !== CASE_PHASE.free) this.stepCase(caseIndex);
     }
     for (let cop = 0; cop < FOOT_COP_COUNT; cop++) this.cops.step(cop, this.stepIndex);
+    this.spacing.keepApart();
     this.arrests.step(this.seconds);
     this.releaseHeld();
   }
@@ -578,16 +582,12 @@ export class FootLaw {
         }
         const inSight = mode === SUBJECT_MODE.fleeing && this.seconds - table.seenAt[slot]! <= TRAIL_SECONDS;
         if (inSight || mode === SUBJECT_MODE.gripped || mode === SUBJECT_MODE.surrendered || mode === SUBJECT_MODE.arguing || mode === SUBJECT_MODE.fighting) {
-          this.suspects.facingSpot(mode, walkers.x[this.walkerOf(slot)]!, walkers.z[this.walkerOf(slot)]!, walkers.x[cop]!, walkers.z[cop]!, this.facing);
-          cops.aimX[cop] = this.facing.x;
-          cops.aimZ[cop] = this.facing.z;
+          const off = inSight ? 0 : mode === SUBJECT_MODE.arguing || mode === SUBJECT_MODE.fighting ? FACE_GAP : STAND_OFF;
+          this.spacing.aimRound(caseIndex, index, cop, walkers.x[this.walkerOf(slot)]!, walkers.z[this.walkerOf(slot)]!, off);
         } else if (mode === SUBJECT_MODE.hidden && hide >= 0 && table.indoors[slot] === INDOORS.no) {
           cops.aimX[cop] = nodeX[hide]!;
           cops.aimZ[cop] = nodeZ[hide]!;
-        } else {
-          cops.aimX[cop] = table.spotX[slot]!;
-          cops.aimZ[cop] = table.spotZ[slot]!;
-        }
+        } else this.spacing.aimRound(caseIndex, index, cop, table.spotX[slot]!, table.spotZ[slot]!, STAND_OFF);
         break;
       }
     }

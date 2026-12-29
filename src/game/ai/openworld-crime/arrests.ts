@@ -142,7 +142,9 @@ export class Arrests {
     walkers.halt(walker);
     walkers.speed[walker] = 0;
     const gap = hypot2(walkers.x[walker]! - walkers.x[cop]!, walkers.z[walker]! - walkers.z[cop]!);
-    const yaw = gap > 0 ? detAtan2(walkers.x[walker]! - walkers.x[cop]!, walkers.z[walker]! - walkers.z[cop]!) : walkers.yaw[cop]!;
+    let yaw = gap > 0 ? detAtan2(walkers.x[walker]! - walkers.x[cop]!, walkers.z[walker]! - walkers.z[cop]!) : walkers.yaw[cop]!;
+    // By a wall there is room behind her on some other side.
+    for (let turn = 0; turn < 3 && !walkers.straightClear(walkers.x[walker]!, walkers.z[walker]!, walkers.x[walker]! - detSin(yaw) * ARREST.cuffBehind, walkers.z[walker]! - detCos(yaw) * ARREST.cuffBehind); turn++) yaw += Math.PI / 2;
     walkers.yaw[walker] = yaw;
     this.cops.grip(cop);
     walkers.place(cop, walkers.x[walker]! - detSin(yaw) * ARREST.cuffBehind, walkers.z[walker]! - detCos(yaw) * ARREST.cuffBehind);

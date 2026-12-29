@@ -76,6 +76,8 @@ export const LONE_SECONDS = 4;
 export const FALLEN_SECONDS = 20;
 /** A cop this close (m) lays hands on a suspect: an arm's reach plus a shoulder's width. */
 export const BUST_REACH = 1.6;
+/** He stands this far (m) off whoever he comes for, inside that reach. */
+export const STAND_OFF = 1.4;
 /** Seconds the cuffs take (the cuffing clip's length, so the grip and the clip are one number); the arrest is raised when she is let out of the cop's hands: at the cuffs on a map with no police station, else at the station. */
 export const GRIP_SECONDS = ACTIVITY_SECONDS.cuffing;
 /** A cuffed suspect is led away at this walk (m/s) for at most this long (s), to the case's patrol car or this far along the street, and is gone from it within this many metres of where the cop leads her. */

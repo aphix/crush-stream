@@ -1,6 +1,6 @@
 import { tickAt } from "../civilians/civilian-clock.ts";
 import { CASE_KIND, SUBJECT_MODE } from "./case-table.ts";
-import { CAR_COP, CRIME_STEP_SECONDS, COPS_PER_CASE, FOOT_HOLD_REACH, FOOT_HOLD_SPEED, HOLD_HEIGHT } from "./crime-constants.ts";
+import { CAR_COP, CRIME_STEP_SECONDS, COPS_PER_CASE, FOOT_HOLD_REACH, FOOT_HOLD_SPEED, HOLD_HEIGHT, STAND_OFF } from "./crime-constants.ts";
 import { CHASE_STEP, DEED, RUNG } from "./chase-ladder.ts";
 import type { CrossingWatch } from "./crossing-watch.ts";
 import type { FootLaw } from "./foot-law.ts";
@@ -163,8 +163,7 @@ export class PlayerLaw {
     for (let index = 0; index < COPS_PER_CASE; index++) {
       const cop = table.copAt(caseIndex, index);
       if (cop < 0 || !cops.onStreet(cop)) continue;
-      cops.aimX[cop] = street.x;
-      cops.aimZ[cop] = street.z;
+      this.law.spacing.aimRound(caseIndex, index, cop, street.x, street.z, body.speed > FOOT_HOLD_SPEED && !this.isUp ? 0 : STAND_OFF);
       if (this.isUp) continue;
       const gap = cops.gapTo(cop, body.x, body.z);
       if (gap >= nearest) continue;
