@@ -55,6 +55,8 @@ export function isAlongStreet(self: AiCar): boolean {
  */
 export class CourseDriver {
   private readonly brains = courses().map((track) => new RaceBrain(track, 1));
+  private readonly numbered: readonly AiCar[] = Array.from({ length: MAX_CARS }, (_, id) => blankAiCar(id));
+  /** The first of `numbered`, as many as there are cars. */
   private readonly field: AiCar[] = [];
   private readonly number = new Int16Array(MAX_CARS);
   private readonly at = blankProjection();
@@ -125,15 +127,18 @@ export class CourseDriver {
     if (next !== OFF) this.take(next, self, count, this.cls!, this.meter);
   }
 
+  private isPolice(id: number): boolean {
+    return id >= this.policeFrom && id < this.policeEnd;
+  }
+
   private numberCars(self: number, count: number, brain: RaceBrain): void {
     let next = HER + 1;
-    const isPolice = (id: number): boolean => id >= this.policeFrom && id < this.policeEnd;
-    for (let id = 0; id < count; id++) if (id !== self && !isPolice(id)) this.number[id] = next++;
+    for (let id = 0; id < count; id++) if (id !== self && !this.isPolice(id)) this.number[id] = next++;
     brain.guarded = next;
-    for (let id = 0; id < count; id++) if (isPolice(id)) this.number[id] = next++;
+    for (let id = 0; id < count; id++) if (this.isPolice(id)) this.number[id] = next++;
     this.number[self] = HER;
-    while (this.field.length < count) this.field.push(blankAiCar(this.field.length));
     this.field.length = count;
+    for (let id = 0; id < count; id++) this.field[id] = this.numbered[id]!;
   }
 
   leave(): void {
