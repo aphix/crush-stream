@@ -143,6 +143,7 @@ export class PlayerLaw {
     }
     if (!this.onCrossing) this.walks++;
     this.onCrossing = true;
+    if (this.law.graced(this.actor)) this.stoppedWalk = this.walks;
     if (this.caseIndex >= 0 || this.signals === null || this.stoppedWalk === this.walks) return;
     if (!this.signals.againstSignal(body.x, body.z, this.crossings.dirX[crossing]!, this.crossings.dirZ[crossing]!, seconds)) return;
     const cop = this.law.copWhoSees(body.x, body.z);

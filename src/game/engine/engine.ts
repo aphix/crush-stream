@@ -548,7 +548,10 @@ export class CrashEngine extends EngineGarage {
       runsCars: () => !this.net.client,
       guest: () => this.net.client,
       bodyHost: this.bodyHost,
-      freshCarNear: (index, x, z, facing) => this.race.placeNear(index, x, z, facing),
+      freshCarNear: (index, x, z, facing) => {
+        this.openWorld.giveGrace(this.ownCar());
+        return this.race.placeNear(index, x, z, facing);
+      },
       respawn: () => this.respawnAtSpawn(),
       adopt: (index) => {
         if (this.race.adoptCar(index)) this.adoptedCar = index;
@@ -877,6 +880,7 @@ export class CrashEngine extends EngineGarage {
       driverLook: (car) => this.ragdolls.carDriverLook(car),
       seatTable: () => this.desk.table,
       placeCarNear: (actor, x, z, yaw) => {
+        this.openWorld.giveGrace(actor);
         const car = this.desk.lastDrivenBy(actor);
         // A car another player drives stays with him, and so does one the released player already sits in.
         const free = car >= 0 && this.desk.table.carOf(actor) < 0 && !this.desk.drivenByOther(car, actor);
@@ -1068,7 +1072,10 @@ export class CrashEngine extends EngineGarage {
           busted: () => this.onFoot.arrest(),
           led: (x, z) => this.onFoot.lead(x, z),
           taken: (carIndex) => this.onFoot.take(carIndex),
-          delivered: (x, z, yaw, letGo = false) => this.onFoot.deliver(x, z, yaw, letGo ? null : this.openWorld.heldAt(x, z)),
+          delivered: (x, z, yaw, letGo = false) => {
+            this.openWorld.giveGrace(this.ownCar());
+            this.onFoot.deliver(x, z, yaw, letGo ? null : this.openWorld.heldAt(x, z));
+          },
           freed: (x, z, yaw) => this.onFoot.free(x, z, yaw),
         },
         sirens: (id, on) => {
@@ -1747,6 +1754,7 @@ export class CrashEngine extends EngineGarage {
     const car = this.desk.respawned(actor, true);
     // A passenger, or others drive every car that is his and none is spare.
     if (car < 0) return;
+    this.openWorld.giveGrace(actor);
     const body = this.live()[car]!;
     // Thrown out and not yet heard on foot: he is by his car. Only one who has just joined is not in `netSeats` yet.
     const byCar = driving || (!afoot && this.netSeats.has(actor));
