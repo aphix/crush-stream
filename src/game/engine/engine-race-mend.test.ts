@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { MOVED } from "../net/moved-props.ts";
+import { hypot2 } from "../kernel/physics-core.js";
+import type { PrefabId } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
 import { setGround } from "../world/ground.ts";
 import { OPENWORLD_ID } from "../world/openworld/openworld-constants.ts";
@@ -105,6 +107,19 @@ describe("given a bench, a lamp and a bin off their spots in the host's open wor
     moved.who[row] = MOVED.rest;
     expect(leftDown(w, things), "left down once he let go").toBe("100");
     expect(moved.count, "rows").toBe(0);
+  });
+
+  // mutation: sed -i 's/^    return PREFABS\[prefab\].foot \* Math.max(sx, sz);$/    return this.colliders.find((c) => c.index === i)!.r + 0 * (sx + sz + String(prefab).length);/' src/game/engine/engine-race-field.ts
+  it("when somebody asks how far a thing reaches, then every piece of it stands within that: a café set's chairs as well as its table", () => {
+    const { w } = knockedOver();
+    const asked = new Set<PrefabId>();
+    for (const { index, prefab, x, z, hx, hz } of w.race["colliders"]) {
+      if (prefab === null || !([PREFAB.cafeSet, PREFAB.bench, PREFAB.bikeRack, PREFAB.streetSign, PREFAB.acornLamp] as PrefabId[]).includes(prefab)) continue;
+      asked.add(prefab);
+      const spot = w.race.props[index]!;
+      expect(hypot2(x - spot.x, z - spot.z) + Math.min(hx, hz), `${prefab} ${index}: a piece's far side from its middle (m)`).toBeLessThan(w.race.reachOf(index) + 0.05);
+    }
+    expect(asked.size, "kinds asked about").toBe(5);
   });
 
   // mutation: sed -i 's/^    this.repairs\[i\] = this.repairs\[i\]! | TAKEN_AWAY;/    void 0;/' src/game/engine/engine-race-field.ts

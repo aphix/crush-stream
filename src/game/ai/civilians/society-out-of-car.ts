@@ -1,4 +1,5 @@
 import { noteEvent, settleBody, workOutNeeds } from "./civilian-body.ts";
+import { tickAt } from "./civilian-clock.ts";
 import { FLAG, FLEE_INSIDE_MINUTES, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, NEED, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { type Company, endFight, onFoot, planLeg, stayPut } from "./civilian-plan.ts";
@@ -20,8 +21,8 @@ export function applyOutOfCar(state: CityState, resident: number, tick: number):
   if (ints[base + RESIDENT_INT.alive] === 0 || (ints[base + RESIDENT_INT.flags]! & (FLAG.hurt | FLAG.custody)) !== 0) return;
   endFight(state, resident);
   const worked = how === OUT_HOW.work;
-  // One on repairs sat in no car: hers may stand at her work.
-  if (!worked) leaveCar(state, resident, tick);
+  // One on repairs sat in no car: one that only stands at her work is left alone, a trip her row planned meanwhile is off, from before it left.
+  if (!worked || tick < ints[base + RESIDENT_INT.arriveTick]!) leaveCar(state, resident, worked ? tickAt(state.outOfCars.second[resident]!) : tick);
   // One who fell out is run down as anyone (`knockResident`): that event is the next.
   if (how === OUT_HOW.fell) return;
   // After `leaveCar`, which works out the needs of whoever rode with her: what is planned next keeps the ones worked out last.

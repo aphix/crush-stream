@@ -735,8 +735,8 @@ export abstract class RaceField {
 
   /** How far (m) prop `i` reaches from its middle while it stands. */
   reachOf(i: number): number {
-    for (let at = 0; at < this.colliders.length; at++) if (this.colliders[at]!.index === i) return this.colliders[at]!.r;
-    return 0;
+    const { prefab, sx, sz } = this.placed[i]!;
+    return PREFABS[prefab].foot * Math.max(sx, sz);
   }
 
   /** Whether prop `i` can stand on its spot: it is in nobody's hands and on no hook, and no car, body or player on foot is there. */
