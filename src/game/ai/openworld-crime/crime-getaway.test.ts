@@ -113,14 +113,18 @@ describe("given a suspect on the run who goes for a car", () => {
 
   // mutation: sed -i 's/^    if (cop >= 0 \&\& this.cops.nearestGap <= BUST_REACH) {/    if (false) {/' src/game/ai/openworld-crime/suspects.ts
   it("when the cop catches up with her before the door, then she is arrested on foot and the car stays where it is", () => {
-    const { run, car } = staged(106, 84);
+    const { run, car } = staged(106, 76);
+    const { table } = run.scene.foot;
     run.offences.nerves[SUSPECT]!.fitness = 0;
     let wentForIt = false;
+    let gotIn = false;
     runUntil(run, 60, () => {
-      wentForIt ||= run.scene.foot.table.getawayCar.includes(car);
+      wentForIt ||= table.getawayCar.includes(car);
+      gotIn ||= table.boardedAt.some((at) => at !== Infinity);
       return run.busts.length > 0;
     });
     expect(wentForIt, "control: she was after the car").toBe(true);
+    expect(gotIn, "she was at its door").toBe(false);
     expect(bustedResidents(run)).toBe(String(SUSPECT));
     expect(run.droveOffs, "cars taken").toHaveLength(0);
   });

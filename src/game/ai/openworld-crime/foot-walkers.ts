@@ -165,8 +165,9 @@ export class FootWalkers {
     const { near, far } = hurdles;
     const room = ROOM_TO_RISE + 0.01 - near;
     const back = Math.min(room, pace * dt);
-    // With something else next from back there she would run up and step back for good.
-    if (near < ROOM_TO_RISE && this.straightClear(x, z, x - wayX * back, z - wayZ * back) && hurdles.find(x - wayX * room, z - wayZ * room, wayX, wayZ, LOOK, true) && hurdles.near > ROOM_TO_RISE) {
+    const isClearFromBack = near < ROOM_TO_RISE && this.straightClear(x, z, x - wayX * back, z - wayZ * back) && this.straightClear(x - wayX * back, z - wayZ * back, x + wayX * (far + LANDS_LEAST), z + wayZ * (far + LANDS_LEAST));
+    // With something else next from back there, or a post before the landing, she would run up and step back for good.
+    if (isClearFromBack && hurdles.find(x - wayX * room, z - wayZ * room, wayX, wayZ, LOOK, true) && hurdles.near > ROOM_TO_RISE) {
       this.yaw[walker] = detAtan2(wayX, wayZ);
       this.x[walker] = x - wayX * back;
       this.z[walker] = z - wayZ * back;

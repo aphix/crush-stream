@@ -19,9 +19,9 @@ const STRIDE = 0.48;
 const across = (from: number, to: number, top = 0.45): PropCollider => ({ index: 0, prefab: PREFAB.hoopFence, body: "knock", x: (from + to) / 2, z: 0, yaw: 0, kind: "box", r: 0, hx: (to - from) / 2, hz: 3, mass: 8, base: 0, top, ends: 3 });
 const hurdlesOf = (things: readonly PropCollider[]): Hurdles => new Hurdles(things, [{}]);
 
-/** A runner from x = 0 to `aim`: the places (x) she had her feet on the ground at, the hops she took, and her seconds (Infinity: never there). */
-function runTo(aim: number, things: readonly PropCollider[]): { onFeet: number[]; hops: number; seconds: number } {
-  const { walkers } = harness([0], { hurdles: hurdlesOf(things) }).scene.foot;
+/** A runner from x = 0 to `aim`: the places (x) she had her feet on the ground at, the hops she took, and her seconds (Infinity: never there). A post at x = `post` bars the way from before it to beyond. */
+function runTo(aim: number, things: readonly PropCollider[], post = Infinity): { onFeet: number[]; hops: number; seconds: number } {
+  const { walkers } = harness([0], { hurdles: hurdlesOf(things), sight: (ax, _az, bx) => ax > post || bx < post }).scene.foot;
   const onFeet: number[] = [];
   let hops = 0;
   for (let step = 1; step <= 200; step++) {
@@ -41,6 +41,13 @@ describe("given somebody who runs at things that stand close together", () => {
   it("when she is beside a bin with a bench close behind it, the two too deep to go over in one, then she does not run up and step back for good", () => {
     const { seconds } = runTo(16, [across(10, 10.5, 0.9), across(11, 12.6)]);
     expect(seconds, "seconds for 16 m").toBeLessThan(5);
+  });
+
+  // mutation: sed -i 's/ \&\& this.straightClear(x - wayX \* back, z - wayZ \* back, x + wayX \* (far + LANDS_LEAST), z + wayZ \* (far + LANDS_LEAST));/;/' src/game/ai/openworld-crime/foot-walkers.ts
+  it("when she has just run past a post and a bollard is right before her, then she goes over it from there and does not step back behind the post for good", () => {
+    const { hops, seconds } = runTo(16, [across(10, 10.3, 0.9)], 9.4);
+    expect(seconds, "seconds for 16 m").toBeLessThan(5);
+    expect(hops).toBe(1);
   });
 
   // mutation: sed -i 's/^    if (gap < hurdles.far) return gap;$//' src/game/ai/openworld-crime/foot-walkers.ts
