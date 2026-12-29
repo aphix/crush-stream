@@ -299,7 +299,8 @@ export class SnowTracks {
       this.wipe();
     }
     SNOW_MAP_UNIFORMS.uSnowMap.value = this.rt.texture;
-    SNOW_MAP_UNIFORMS.snowTexel.value = texel;
+    // Written on a change alone: each write boxes the number.
+    if (SNOW_MAP_UNIFORMS.snowTexel.value !== texel) SNOW_MAP_UNIFORMS.snowTexel.value = texel;
     const reach = size * texel;
     const step = reach / SNOW_WINDOW_STEPS;
     const fromX = (Math.floor(x / step) - SNOW_WINDOW_STEPS / 2 + 0.5) * step;
