@@ -9,6 +9,7 @@ import { PREFAB, SURFACE } from "../constants.ts";
 import { placeCourse } from "../placements.ts";
 import { Track, blankProjection, projectPath } from "../track.ts";
 import { parseTrack } from "../track-schema.ts";
+import { buildRoadNetwork } from "./openworld-roads.ts";
 import { ROOM_MAX } from "../../../lib/multiplayer/rooms.ts";
 import { SIDE_DOOR_MARK } from "./interior-kinds.ts";
 import { LAMP_FROM_CURB, LAYOUT, PARK, SPAWN_LATERAL_SHIFT, SPAWN_SEATS, WALL_THICKNESS } from "./openworld-constants.ts";
@@ -279,7 +280,13 @@ for (const wallCase of WALL_CASES) {
           expect(crossings, `seat ${slot}'s ${what}: crossing bands it overlaps`).toBe(0);
         }
       }
-      expect(nearestToBand, "control: the first row stands within a metre of a crossing's band, so the bands were read").toBeLessThan(1);
+      expect(Number.isFinite(nearestToBand), "control: the bands were read").toBe(true);
+    });
+
+    // mutation: sed -i 's/^export const SPAWN_BEHIND_CENTRE = 40;/export const SPAWN_BEHIND_CENTRE = 12;/' src/game/world/openworld/openworld-constants.ts
+    it("when a full room's cars stand at the start, then every nose is at least 20 m short of the stop bar ahead: a driver at the street's 11 m/s who brakes at 3.2 m/s² stops in 19 m, so nobody's first metre runs a red", () => {
+      const bar = geometry.streetX[1]! - buildRoadNetwork(geometry).stopBar;
+      for (const [slot, seat] of seatsOf().entries()) expect(bar - carBoxes(seat).footprint.x1, `seat ${slot}: metres from its nose to the bar`).toBeGreaterThan(20);
     });
 
     it("when a full room's cars stand at the start, then no two cars' footprints or door boxes overlap, and no door's spot is within 2.6 m of another car's middle", () => {

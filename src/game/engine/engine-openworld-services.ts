@@ -9,14 +9,17 @@ import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
 
 /** A log subject is a car's index plus one (0: the service has no car) or a walk node's times this, plus the service. */
 const SERVICES = Object.keys(SERVICE).length;
+/** The garage's tow truck is told of as the two services' cars are, after them in `ServiceCars.carOf`. */
+export const TOW_CAR = SERVICES;
+const CARS_TOLD = SERVICES + 1;
 const NO_CAR = -1;
 /** The truck is at its stop within this far (m) of it: its man is off it only then. */
 const AT_STOP = 2.5;
 
-/** Which car is the bus and which the rubbish truck, told through the crowd's log so a guest, who has no traffic, dresses the same cars (`EVENT_KIND.serviceCar`). */
+/** Which car is the bus, which the rubbish truck and which the garage's tow truck, told through the crowd's log so a guest, who has no traffic, dresses the same cars (`EVENT_KIND.serviceCar`). */
 export class ServiceCars {
   /** By `SERVICE`: the engine's index of its car, -1 while none was ever out, or while the other service has it. */
-  readonly carOf = new Int32Array(SERVICES).fill(NO_CAR);
+  readonly carOf = new Int32Array(CARS_TOLD).fill(NO_CAR);
   /** Whether this machine's traffic has just taken over from a host that left. */
   private isHeir = false;
   private readonly truck = new TruckClock();
@@ -27,12 +30,15 @@ export class ServiceCars {
     return {
       city: crowd.state,
       // Told each time one is stood up, the same car or not: the log forgets its oldest entries, and who joins has the log alone.
-      car: (service, carIndex) => {
-        crowd.raiseEvent(EVENT_KIND.serviceCar, (carIndex + 1) * SERVICES + service);
-        this.hear(crowd.eventLog());
-      },
+      car: (service, carIndex) => this.tell(crowd, service, carIndex),
       out: (service, x, z) => crowd.raiseEvent(EVENT_KIND.serviceOut, nearestNode(map, x, z) * SERVICES + service),
     };
+  }
+
+  /** Host: car `carIndex` (-1: none) is `service`'s, or the tow truck (`TOW_CAR`). */
+  tell(crowd: CivilianCrowd, service: number, carIndex: number): void {
+    crowd.raiseEvent(EVENT_KIND.serviceCar, (carIndex + 1) * CARS_TOLD + service);
+    this.hear(crowd.eventLog());
   }
 
   /** The host left, and this machine's traffic goes on with the city: the cars the log names were his. */
@@ -44,16 +50,16 @@ export class ServiceCars {
   disown(crowd: CivilianCrowd): void {
     if (!this.isHeir) return;
     this.isHeir = false;
-    for (let service = 0; service < SERVICES; service++) crowd.raiseEvent(EVENT_KIND.serviceCar, service);
+    for (let service = 0; service < CARS_TOLD; service++) crowd.raiseEvent(EVENT_KIND.serviceCar, service);
   }
 
   /** Reads the log: each service has the car it was last given, but for one the other was given since. The whole of it each time: a full log drops its oldest entry for each new one, so its length tells nothing. */
   hear(log: Float64Array): void {
     for (let at = 0; at < log.length; at += EVENT_TRIPLE) {
       if (log[at] !== EVENT_KIND.serviceCar) continue;
-      const service = log[at + 1]! % SERVICES;
-      const car = Math.floor(log[at + 1]! / SERVICES) - 1;
-      for (let other = 0; other < SERVICES; other++) if (this.carOf[other] === car) this.carOf[other] = NO_CAR;
+      const service = log[at + 1]! % CARS_TOLD;
+      const car = Math.floor(log[at + 1]! / CARS_TOLD) - 1;
+      for (let other = 0; other < CARS_TOLD; other++) if (this.carOf[other] === car) this.carOf[other] = NO_CAR;
       this.carOf[service] = car;
     }
   }

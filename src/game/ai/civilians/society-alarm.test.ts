@@ -388,9 +388,9 @@ describe("given a crash at the bodega, and events the society cannot place", () 
     expect(alarmedOf(cast.state, people, cast.tick + EVENT_LEAD_TICKS).length, "people alarmed at the reaction tick").toBeGreaterThan(8);
   });
 
-  it("when a danger names a node the map does not have, or an ambulance a resident it does not have, then nothing is queued", () => {
+  it("when a danger names a node the map does not have, or an ambulance nobody it has, then nothing is queued", () => {
     const cast = newCast(NOON);
-    queueEvents(cast.state, cast.tick, [EVENT_KIND.danger, cast.state.index.nodeCount, 1, EVENT_KIND.ambulance, cast.state.capacity, 1]);
+    queueEvents(cast.state, cast.tick, [EVENT_KIND.danger, cast.state.index.nodeCount, 1, EVENT_KIND.ambulance, cast.state.capacity + cast.state.dogs.capacity, 1]);
     expect(cast.state.events.length, "events queued").toBe(0);
   });
 });

@@ -9,7 +9,7 @@ const CRIMINAL_WALKER = FOOT_COP_COUNT;
 
 describe("a crime calls the nearest cops", () => {
   it("sends the two nearest free cops running at the criminal, and they close on them", () => {
-    const run = harness([10, 0, 0]);
+    const run = harness([10, 5, 0]);
     run.offences.x[CRIMINAL] = 100;
     run.offences.commitCrime(CRIMINAL);
     runFor(run, 1);

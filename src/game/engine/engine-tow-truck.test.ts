@@ -1,0 +1,139 @@
+import * as THREE from "three";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { SERVICE } from "../ai/civilians/litter-table.ts";
+import { hypot2 } from "../kernel/physics-core.js";
+import { GARAGE_DOOR } from "../world/openworld/garage-bay.ts";
+import { OnFootRig } from "./engine-onfoot.test-util.ts";
+
+/** Where the truck stands, back to a car in the lane behind it, up the lane from the garage; and where it stands with one in the park beside it. */
+const TRUCK_IN_LANE = { x: -40, z: 37.15, yaw: Math.PI / 2 } as const;
+const CAR_IN_LANE = { x: -47, z: 37.15 } as const;
+const TRUCK_BY_PARK = { x: 11.8, z: 31.2, yaw: -Math.PI / 2 } as const;
+const CAR_IN_PARK = { x: 24, z: 7 } as const;
+const HOOKS = 3;
+const HOME_S = 60;
+
+describe("given the real engine's city with its tow truck out", () => {
+  // One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
+  let rig: OnFootRig;
+  const traffic = () => rig.engine["openWorld"]["traffic"]!;
+  const tow = () => traffic().tow!;
+  const up = (id: number): number => new THREE.Vector3(0, 1, 0).applyQuaternion(rig.cars()[id]!.group.quaternion).y;
+
+  function stand(id: number, x: number, z: number, yaw: number): void {
+    const car = rig.cars()[id]!;
+    const { y } = car.group.position;
+    car.stored = false;
+    car.group.visible = true;
+    car.spawnFacing(x, z, yaw, 0);
+    car.group.position.y = y;
+  }
+
+  /** The truck, out for wreck `id`, stands at `truck` and lets its hook down. */
+  function hook(id: number, truck: { x: number; z: number; yaw: number }): void {
+    const { x, z } = rig.cars()[id]!.group.position;
+    rig.run(1);
+    tow()["from"][id] = tow()["seconds"] - 200;
+    tow()["x"][id] = x;
+    tow()["z"][id] = z;
+    for (let second = 0; second < 20 && tow().carIndex < 0; second++) rig.run(1);
+    stand(tow().carIndex, truck.x, truck.z, truck.yaw);
+    tow().target = id;
+    tow()["handle"]!.fetches = id;
+    tow()["tries"] = 0;
+    tow()["begin"](HOOKS, true);
+  }
+
+  beforeAll(async () => {
+    rig = await OnFootRig.boot("#scene=openworld&seed=beef");
+  }, 60_000);
+
+  beforeEach(() => {
+    rig.freshAtWheel();
+    rig.run(2);
+  });
+
+  // mutation: sed -i '/^          if (this.race.free) for (let id = 0; id < this.carCount; id++)/d' src/game/engine/engine.ts
+  it("when the player is at the wheel, then the city knows him to be near his car, so nothing beside it is put away behind his back", () => {
+    const { x, z } = rig.cars()[0]!.group.position;
+    expect(rig.engine["openWorld"].sight.near(x, z, 1)).toBe(true);
+  });
+
+  // mutation: sed -i 's/, police: this.law?.patrolModeOf(id) ?? null };/, police: null };/' src/game/engine/engine-openworld.ts
+  it("when a report is asked what holds a police car on a call, the bus and the player's own car, then it names the errand, the service and nothing", () => {
+    const world = rig.engine["openWorld"];
+    const { patrol } = world["law"]!["scene"];
+    const said = (id: number): string => {
+      const { service, traffic: hold, police } = world.holdOf(id);
+      return `${service} ${hold?.lease} ${police}`;
+    };
+    const slot = patrol!["begin"](1, 60, 37, world["seconds"]);
+    expect(slot, "control: a police car is sent").toBeGreaterThanOrEqual(0);
+    expect(said(patrol!.carIndexOf(slot))).toBe("null patrol toScene");
+    const { carOf } = world["serviceCars"];
+    carOf[SERVICE.bus] = traffic()["serviceFrom"];
+    expect(said(carOf[SERVICE.bus]!)).toBe("bus service null");
+    expect(said(0)).toBe("null undefined null");
+  });
+
+  // mutation: sed -i 's/^const ROLL_SECONDS = 3;/const ROLL_SECONDS = 3000;/' src/game/ai/openworld-traffic/garage-door.ts
+  it("when a police car on its roof lies in the lane, then it is hooked, towed in through the open door, and whole again only once that is shut", () => {
+    const id = rig.cars().findIndex((car, at) => at >= traffic()["patrolFrom"] && !car.stored);
+    stand(0, -36, 44.4, -1.2);
+    stand(id, CAR_IN_LANE.x, CAR_IN_LANE.z, 1.2);
+    const { group } = rig.cars()[id]!;
+    group.quaternion.multiply(new THREE.Quaternion(0, 0, 1, 0));
+    group.position.y += 1.4;
+    hook(id, TRUCK_IN_LANE);
+    expect(up(id), "control: on its roof").toBeLessThan(-0.5);
+    const door = rig.engine["openWorld"]["garageDoor"];
+    let farthestIn = -Infinity;
+    let openWhenGone = -1;
+    for (let second = 0; second < HOME_S && openWhenGone < 0; second++) {
+      rig.run(0.5);
+      if (tow().target === id) farthestIn = Math.max(farthestIn, group.position.z);
+      else openWhenGone = door.open;
+    }
+    expect(farthestIn, "it came into the bay (m)").toBeGreaterThan(GARAGE_DOOR.z + 3);
+    expect(openWhenGone, "how far up the door was when it was put away").toBe(0);
+    expect(rig.cars()[id]!.deform.drivetrainAlive, "it is whole").toBe(true);
+    expect(up(id), "and on its wheels").toBeGreaterThan(0.9);
+  });
+
+  // mutation: sed -i 's/^const WIND_SPEED = 1.2;/const WIND_SPEED = 0;/' src/game/ai/openworld-traffic/tow-truck.ts
+  it("when a wreck stands in the park, then the truck stays in its street and winches it out over the grass, and tows it off in line behind it", () => {
+    stand(0, CAR_IN_PARK.x + 5, CAR_IN_PARK.z + 5, -1.2);
+    stand(1, CAR_IN_PARK.x, CAR_IN_PARK.z, 0.6);
+    rig.cars()[1]!.disable();
+    hook(1, TRUCK_BY_PARK);
+    const truck = rig.cars()[tow().carIndex]!.group.position;
+    rig.run(20);
+    expect(hypot2(truck.x - TRUCK_BY_PARK.x, truck.z - TRUCK_BY_PARK.z), "how far the winch drew the truck (m)").toBeLessThan(1.5);
+    expect(rig.cars()[1]!.group.position.z, "the car is at the curb").toBeGreaterThan(21);
+    rig.run(14);
+    const { group, yaw } = rig.cars()[1]!;
+    const behind = hypot2(truck.x - group.position.x, truck.z - group.position.z);
+    expect(behind, "it follows the truck (m)").toBeLessThan(7);
+    expect(((truck.x - group.position.x) * Math.sin(yaw) + (truck.z - group.position.z) * Math.cos(yaw)) / behind, "its nose to it").toBeGreaterThan(0.95);
+    expect(up(1), "on its wheels").toBeGreaterThan(0.9);
+  });
+
+  // mutation: sed -i 's/^        this.race.propStands(index, stands);/        this.race.propStands(index, false);/' src/game/engine/engine.ts
+  it("when the player drives at the garage's roller door, then he stops at it while it is down and is through while it is up", () => {
+    const door = rig.engine["openWorld"]["garageDoor"];
+    const step = door.step;
+    const driveAt = (open: number): number => {
+      door.step = () => void (door.open = open);
+      stand(0, GARAGE_DOOR.x, GARAGE_DOOR.z - 7, 0);
+      rig.run(0.2);
+      rig.hold("KeyW", 1.6);
+      return rig.cars()[0]!.group.position.z - GARAGE_DOOR.z;
+    };
+    try {
+      expect(driveAt(1), "through the open door (m past it)").toBeGreaterThan(1);
+      expect(driveAt(0), "at the shut door (m past it)").toBeLessThan(0);
+    } finally {
+      door.step = step;
+    }
+  });
+});

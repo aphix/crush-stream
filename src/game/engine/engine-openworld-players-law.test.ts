@@ -5,6 +5,7 @@ import { FRAME_SECONDS } from "../ai/civilians/civilian-crowd.test-util.ts";
 import { actorOfCopSubject, copOfCopSubject, EVENT_KIND, EVENT_TRIPLE } from "../ai/civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import type { FootArrestPorts } from "../ai/openworld-crime/offence-source.ts";
+import { GRACE_SECONDS } from "./engine-openworld-grace.ts";
 import { OpenWorldDirector } from "./engine-openworld.ts";
 import { idleOpenWorldPorts } from "./openworld-cull-ports.test-util.ts";
 
@@ -28,11 +29,11 @@ const strip = () => ({ cops: 0, hold: 0, left: 0 });
 /** What the host's own engine is told of its own player's arrest. */
 function recordingArrest(heard: { calls: number }): FootArrestPorts {
   const heardOne = (): void => void heard.calls++;
-  return { busted: heardOne, led: heardOne, taken: heardOne, delivered: heardOne, freed: heardOne };
+  return { held: () => {}, climbsDown: () => {}, goesIn: () => {}, letGo: () => {}, knockedOut: () => {}, busted: heardOne, led: heardOne, taken: heardOne, delivered: heardOne, freed: heardOne };
 }
 
-/** A solo host with two players on foot, the guest standing where the victim is drawn and a foot cop five metres from him; the crowd stepped once so its log can take a shove. `clearSpot`: whether a clear spot is found for a released player's car; `resets` takes each car sent back to its spawn. */
-function hostWithTwoOnFoot(heard: { calls: number }, clearSpot = true, resets: number[] = []) {
+/** A solo host with two players on foot, the guest standing where the victim is drawn and a foot cop five metres from him; the crowd stepped once so its log can take a shove. `settled`: both players' grace after being set down is over. `clearSpot`: whether a clear spot is found for a released player's car; `resets` takes each car sent back to its spawn. */
+function hostWithTwoOnFoot(heard: { calls: number }, clearSpot = true, resets: number[] = [], settled = true) {
   const places = { guestX: 0, guestZ: 0, guestVelocityX: 0, guestSeated: false };
   const broughtTo: number[] = [];
   const director = new OpenWorldDirector({
@@ -51,10 +52,11 @@ function hostWithTwoOnFoot(heard: { calls: number }, clearSpot = true, resets: n
       broughtTo.push(actor);
       return clearSpot;
     },
-    law: { solids: () => null, playerBusted: (car) => void resets.push(car), sirens: () => {}, lineOfSight: () => true, footArrest: recordingArrest(heard) },
+    law: { solids: () => null, playerBusted: (car) => void resets.push(car), sirens: () => {}, lineOfSight: () => true, actorDoes: () => {}, fells: () => {}, footArrest: recordingArrest(heard) },
   });
   director.startOpenWorld(map);
   director.frame(FRAME_SECONDS);
+  if (settled) for (const actor of [OWN, GUEST]) director["grace"].spend(actor, 8, GRACE_SECONDS);
   director.step(FRAME_SECONDS);
   const crowd = director["crowd"]!;
   places.guestX = crowd.poses.x[VICTIM]!;
@@ -86,6 +88,26 @@ describe("given a solo host in the open world with its own player and a guest bo
     expect(scene.footChaseOf(strip(), GUEST), "a chase of the guest").toBe(true);
     expect(scene.footChaseOf(strip(), OWN), "a chase of the host's player").toBe(false);
     expect(firstMismatch(playersNamed(crowd, EVENT_KIND.footChase), [GUEST]), "the players the log names as chased").toBeUndefined();
+  });
+
+  // mutation: sed -i 's/      if (this.ports.graced?.(actor) !== true) this.scene.playerShoved(this.shoveSeconds, actor);/      this.scene.playerShoved(this.shoveSeconds, actor);/' src/game/engine/engine-openworld-law.ts
+  it("when the guest was seated just now and bumps somebody a cop sees, then nobody is after him; when he hits her instead, the cops come at once", () => {
+    const { director, crowd, scene } = hostWithTwoOnFoot({ calls: 0 }, true, [], false);
+    guestShovesVictim(crowd);
+    director.step(FRAME_SECONDS);
+    expect(scene.footChaseOf(strip(), GUEST), "after the bump").toBe(false);
+    director["law"]!.playerStruck(director["seconds"], false, GUEST);
+    expect(scene.footChaseOf(strip(), GUEST), "after the blow").toBe(true);
+  });
+
+  // mutation: sed -i 's/      if (!this.grace.has(actor) || (actor === this.ports.ownActor()/      if (actor > 0 || (actor === this.ports.ownActor()/' src/game/engine/engine-openworld.ts
+  it("when the guest has been on the move for the length of his grace, then a bump a cop sees brings the cops after him", () => {
+    const { director, crowd, scene, places } = hostWithTwoOnFoot({ calls: 0 }, true, [], false);
+    places.guestVelocityX = 8;
+    director["spendGrace"](GRACE_SECONDS);
+    guestShovesVictim(crowd);
+    director.step(FRAME_SECONDS);
+    expect(scene.footChaseOf(strip(), GUEST), "a chase of the guest").toBe(true);
   });
 
   it("when the log names a chase, then it names the cop who answers it first", () => {

@@ -2,7 +2,7 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { drawnAt, setAside } from "./civilian-aside.ts";
 import { tickAt } from "./civilian-clock.ts";
-import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_LEAD_TICKS, FALL_HOLD_TICKS, FLAG, HURT_PACE, MAX_PATH_NODES, NEVER_TICK, NO_INDEX, NO_PLACE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_LEAD_TICKS, FALL_HOLD_TICKS, FLAG, HURT_PACE, MAX_PATH_NODES, NEVER_TICK, NO_INDEX, NO_PLACE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { legPose } from "./civilian-leg.ts";
 import { type CityState, markDirty } from "./civilian-state.ts";
 import { nearestNode } from "./crowd-places.ts";
@@ -74,11 +74,11 @@ function goOnFrom(state: CityState, resident: number, x: number, z: number, met:
 
 /**
  * `resident` was knocked off her feet at crowd second `seconds` and lay at (x, z) (`EVENT_KIND.fell`): nothing a doctor is called for. Her row, in which she has walked on for `EVENT_LEAD_TICKS`, has her there again, on her
- * feet by now, and she goes on from there, slower; a child she had by the hand, or who had her, with her. One in a fight, in custody or in hospital is not hers to say.
+ * feet by now, and she goes on from there, slower; a child she had by the hand, or who had her, with her. A cat or dog among the residents as well. One in a fight, in custody or in hospital is not hers to say.
  */
 export function applyFall(state: CityState, resident: number, x: number, z: number, seconds: number, tick: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
-  if (state.ints[base + RESIDENT_INT.alive] === 0 || state.ints[base + RESIDENT_INT.species] !== SPECIES.person) return;
+  if (state.ints[base + RESIDENT_INT.alive] === 0) return;
   if ((state.ints[base + RESIDENT_INT.flags]! & (FLAG.hurt | FLAG.custody)) !== 0 || state.ints[base + RESIDENT_INT.fightTick] !== NEVER_TICK) return;
   const met = Math.max(tickAt(seconds), tick - EVENT_LEAD_TICKS);
   const end = tick + FALL_HOLD_TICKS;

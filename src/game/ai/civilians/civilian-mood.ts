@@ -176,6 +176,10 @@ export function historyText(state: CityState, code: number, subject: number): st
     case EVENT_CODE.fedStray: return `fed a stray dog outside ${place()}`;
     case EVENT_CODE.tookInDog: return `took in a stray and called it ${dogName(subject)}`;
     case EVENT_CODE.tookOverDog: return `looks after ${dogName(subject)} from now on`;
+    case EVENT_CODE.calledForDog: return `called for help for ${dogName(subject)}, lying hurt`;
+    case EVENT_CODE.dogKnocked: return `${dogName(subject)} was knocked down`;
+    case EVENT_CODE.dogBack: return `${dogName(subject)} is back from the vet`;
+    case EVENT_CODE.dogLost: return `${dogName(subject)} died at the vet's`;
     case EVENT_CODE.onWhim: return `on a whim, ${PURPOSE_LOG_TEXT[Math.floor(subject / state.index.placeCount)]!} ${placeName(state, subject % state.index.placeCount)}`;
     case EVENT_CODE.ranFromPolice: return "ran from the police";
     case EVENT_CODE.gotAway: return "got away from the police";

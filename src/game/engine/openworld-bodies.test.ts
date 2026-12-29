@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { hypot2 } from "../kernel/physics-core.js";
-import { DOWNED_LIFE_SECONDS } from "../ai/civilians/civilian-crowd-constants.ts";
+import { SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { DOWNED_LIFE_SECONDS, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { createCrowdPoses, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { BODY_POSTURE } from "../net/body-codec.ts";
 import type { FigureStrike } from "../scenes/figure-strike.ts";
 import { sightWhere } from "../present/civilian-art.test-util.ts";
 import type { CrowdSight } from "../present/civilian-art.ts";
 import type { Place } from "../world/openworld/walk-graph.ts";
-import { BODY_COUNT, OpenWorldBodies } from "./openworld-bodies.ts";
+import { BODY_COUNT, OpenWorldBodies, PLAYER_CLASS } from "./openworld-bodies.ts";
 import { FakeBodyHost } from "./openworld-bodies.test-util.ts";
 
 const STEP = 1 / 30;
@@ -73,7 +75,7 @@ describe("given a 14-year-old walking by an eye", () => {
 });
 
 describe("given somebody of 3, 7, 14, 30 or 95 walking by an eye", () => {
-  // mutation: sed -i 's/>>> LOOK.speciesShift !== SPECIES.person) return false;/>>> LOOK.speciesShift !== SPECIES.person || poses.age[civilian]! < 13) return false;/' src/game/engine/openworld-bodies.ts
+  // mutation: sed -i 's/^    if (poses.shown\[civilian\] === 0) return false;/    if (poses.shown[civilian] === 0 || poses.age[civilian]! < 13) return false;/' src/game/engine/openworld-bodies.ts
   it.each([3, 7, 14, 30, 95])("when bodies are given out, then somebody of %i has one, which a punch thrown on her own ground reaches and one from a floor up does not", (age) => {
     const { host, poses, bodies, run } = world();
     walker(poses, 0, 3, 0);
@@ -86,6 +88,93 @@ describe("given somebody of 3, 7, 14, 30 or 95 walking by an eye", () => {
     expect(bodies.punch(x - 1, 0, z, 1, 0, 3), "on her ground").toBe(0);
     expect(host.blows, "bodies struck").toHaveLength(1);
     expect(host.blows[0]!.slot, "the one struck").toBe(slot);
+  });
+});
+
+describe("given a dog resting 3 m from the eye", () => {
+  const OWN_SLOT = 3;
+  const RUN_MPS = 3.5;
+  const PLAIN = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
+  const dogAt = (poses: CrowdPoses, row: number, x: number, z: number): void => {
+    walker(poses, row, x, z);
+    poses.speed[row] = 0;
+    poses.look[row] = ((SPECIES.dog << LOOK.speciesShift) | 1) >>> 0;
+  };
+  /** The player on foot stands at (x, z), facing the dog's way (+x). */
+  const playerAt = (host: FakeBodyHost, x: number, z: number): void => void host.start(x, 0, z, Math.PI / 2, PLAIN, OWN_SLOT, 0, 0);
+
+  // mutation: sed -i 's/ || (animals \&\& !this.isMetSoon(poses, civilian))) continue;/) continue;/' src/game/engine/openworld-bodies.ts
+  it("when nobody comes at it, or the player stands a metre from it, then it takes no body, and somebody 20 m off has one", () => {
+    const { host, poses, bodies, run } = world();
+    dogAt(poses, 0, 3, 0);
+    walker(poses, 1, 20, 0);
+    run(SETTLE_STEPS);
+    playerAt(host, 2, 0);
+    run(SETTLE_STEPS);
+    expect(bodies.has(0), "the dog").toBe(false);
+    expect(bodies.has(1), "the person").toBe(true);
+  });
+
+  // mutation: sed -i 's/ \&\& !this.isTouched(body, poses, civilian)) return this.release(body);/) void 0;/' src/game/engine/openworld-bodies.ts
+  it("when the player runs at it, then it has a body before he is there, keeps it while he is at it, and none two seconds after he has gone", () => {
+    const { host, poses, bodies, run } = world();
+    dogAt(poses, 0, 3, 0);
+    playerAt(host, -2, 0);
+    host.steer(OWN_SLOT, Math.PI / 2, RUN_MPS);
+    let gap = Infinity;
+    while (!bodies.has(0) && gap > 0.6) {
+      run(1);
+      gap = 3 - host.bodies.get(OWN_SLOT)!.x;
+    }
+    expect(bodies.has(0), "a body for it").toBe(true);
+    expect(gap, "how far off he still is (m)").toBeGreaterThan(0.8);
+    while (host.bodies.get(OWN_SLOT)!.x < 2.6) run(1);
+    host.steer(OWN_SLOT, Math.PI / 2, 0);
+    run(3 / STEP);
+    expect(bodies.has(0), "while he stands against it").toBe(true);
+    host.steer(OWN_SLOT, -Math.PI / 2, RUN_MPS);
+    run(2 / STEP);
+    expect(bodies.has(0), "after he has gone").toBe(false);
+  });
+
+  // mutation: sed -i 's/^    for (let body = 0; body < this.size; body++) if (this.resident\[body\]! !== NOBODY \&\& this.classOf\[body\] === PLAYER_CLASS .*//' src/game/engine/openworld-bodies.ts
+  it("when another player whose body stands here runs at it, then it has one too", () => {
+    const { poses, bodies, run } = world();
+    dogAt(poses, 0, 3, 0);
+    const at = { x: 1.8, y: 1.1, z: 0, vx: RUN_MPS, vy: 0, vz: 0, heading: Math.PI / 2, posture: BODY_POSTURE.stand };
+    expect(bodies.takeFor(CAPACITY, PLAYER_CLASS, PLAIN, at, 7, 0, 0), "his body").toBe(true);
+    for (let step = 0; step < SETTLE_STEPS && !bodies.has(0); step++) {
+      at.x += RUN_MPS * STEP;
+      bodies.aim(CAPACITY, at, PLAYER_CLASS, 7);
+      run(1);
+    }
+    expect(bodies.has(0)).toBe(true);
+  });
+
+  // mutation: sed -i 's/^    this.seat(body, civilian, started, isAnimal(poses, civilian) ? ANIMAL_CLASS : OWN_CLASS);/    this.seat(body, civilian, started, OWN_CLASS);/' src/game/engine/openworld-bodies.ts
+  it("when dogs all about the player have every body and somebody walks by 20 m off, then one of them gives her his", () => {
+    const { host, poses, bodies, run } = world();
+    for (let dog = 0; dog < SIZE; dog++) dogAt(poses, dog, dog % 2 === 0 ? 0.4 : -0.4, dog < 2 ? 0.2 : -0.2);
+    playerAt(host, 0, 0);
+    run(SETTLE_STEPS);
+    expect(bodies.count(), "control: every body in use").toBe(SIZE);
+    walker(poses, SIZE, 20, 0);
+    run(SETTLE_STEPS);
+    expect(bodies.has(SIZE), "a body for her").toBe(true);
+    expect(bodies.count(), "bodies").toBe(SIZE);
+  });
+
+  // mutation: sed -i 's/^    this.host.blow(this.slotOf(civilian), dirX, 0.3, dirZ, speed);/    void speed;/' src/game/engine/openworld-bodies.ts
+  it("when a punch lands on it, then a body is stood that takes the blow; a person without one plays her own flinch and is stood none", () => {
+    const { host, poses, bodies, run } = world();
+    dogAt(poses, 0, 3, 0);
+    walker(poses, 1, 60, 0);
+    run(SETTLE_STEPS);
+    bodies.flinch(poses, 0, 1, 0, 3);
+    bodies.flinch(poses, 1, 1, 0, 3);
+    expect(bodies.has(1), "the person").toBe(false);
+    expect(host.blows, "blows").toHaveLength(1);
+    expect(host.blows[0]!.slot, "the dog's").toBe(bodies.slotOf(0));
   });
 });
 

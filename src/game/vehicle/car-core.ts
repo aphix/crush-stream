@@ -466,6 +466,8 @@ export abstract class CarCore {
   falling = false;
   /** Fell 20 m below the fleet disc and burst into smoke (`CrashEngine.setVaporized`): hidden and out of the sim until respawned. */
   vaporized = false;
+  /** Just put back on the road among moving cars (`CarRecord.softSince`): it and the others pass through each other. */
+  ghost = false;
   /** The pane the driver was thrown out through, null while he is in the car (`EjectionWatch`). Sim state: a race gives the car no pedals or steering while it is set
    *  (`RaceDirector.drive`) and counts it a wreck (`judge`); netplay snapshots and highlight clips carry it. `resetVisual` puts him back. */
   driverOut: ExitPane | null = null;

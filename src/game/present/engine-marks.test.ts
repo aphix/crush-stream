@@ -1,10 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { DeformableCar } from "../vehicle/car.ts";
 import { paint } from "../vehicle/test-support.ts";
+import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
 import { applyMarkMap, SkidMarks, type MarkRenderer } from "./engine-marks.ts";
 import { OFF_MENU, TRACKS } from "../world/tracks/index.ts";
 import { Track } from "../world/track.ts";
+import { FLAT_GROUND } from "../world/ground.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
 
 /** Wall seconds a frame adds to the fade's clock: far under the 0.6 s fade period over a test's few frames. */
 const WALL_DT = 0.001;
@@ -52,6 +55,32 @@ function settledMarks() {
 function layStamp(marks: SkidMarks): void {
   marks["queue"](0, 0, 0, 1, 0, 0.24, 0, 1);
 }
+
+describe("given a car thrown sideways over the road", () => {
+  /** The most any wheel of it slips, as its marks, smoke and squeal read it, over a street with this much `ice`. */
+  function slipOn(ice: number): number {
+    FLAT_GROUND.setFrost(ice, 0);
+    const car = new DeformableCar(paint(), new THREE.Scene());
+    car.spawnFacing(0, 0, 0, 0);
+    car.velocity.set(12, 0, 0);
+    car.group.updateMatrixWorld(true);
+    car.refreshBasis();
+    car.restoreContact();
+    const { marks } = settledMarks();
+    const cars = [car];
+    marks.update(cars, 1 / FRAME_HZ);
+    car.group.position.x += 0.2;
+    marks.update(cars, 1 / FRAME_HZ);
+    FLAT_GROUND.setFrost(0, 0);
+    return Math.max(...marks.wheels.slip);
+  }
+
+  // mutation: sed -i 's/ ? spin : 0) \* slick;/ ? spin : 0);/' src/game/present/engine-marks.ts
+  it("when the street is iced over, then it leaves a quarter of the mark, smoke and squeal it does in the dry", () => {
+    expect(slipOn(0), "in the dry").toBe(1);
+    expect(slipOn(1), "on ice").toBeCloseTo(0.25, 6);
+  });
+});
 
 describe("given the mark map with a wheel laying one stamp every frame", () => {
   it("when 60 frames queue and flush, then the map is drawn once per two frames and every stamp is in a draw", () => {
@@ -381,5 +410,107 @@ describe("given the mark map at each tier's size on a phone and on a desktop", (
     const marks = new SkidMarks(4);
     marks.setResolution(high);
     expect(marks["rt"]!.width).toBe(high);
+  });
+});
+
+describe("given snow on the street", () => {
+  afterEach(() => {
+    MATERIAL_SNOW.value = 0;
+    MATERIAL_SNOW.falls = false;
+  });
+
+  /** What waits to be drawn: each quad's ink (r, g, b, a) at its first corner. */
+  const waiting = (marks: SkidMarks): number[][] => Array.from({ length: marks["quads"] }, (_, quad) => Array.from(marks["ink"].subarray(quad * 16, quad * 16 + 4)));
+
+  /** A sedan rolls 3 m without a slip under `snow`; the inks its wheels leave. */
+  function roll(snow: number): number[][] {
+    MATERIAL_SNOW.value = snow;
+    const { marks } = settledMarks();
+    const car = new DeformableCar(paint(), new THREE.Scene());
+    car.spawnFacing(0, 0, 0, 0);
+    const cars = [car];
+    for (let frame = 0; frame <= 30; frame++) {
+      marks.update(cars, 1 / FRAME_HZ, true);
+      car.group.position.addScaledVector(car.fwdFlat, 0.1);
+    }
+    return waiting(marks);
+  }
+
+  /** One walker, his feet planted at (0, 0) and (0.3, 0), facing +z; indoors or not. */
+  const walkerWith = (indoors: boolean) => ({ active: true, gait: { touchdowns: new Uint32Array(2), plant: new Float64Array([0, 0, 0, 0.3, 0, 0]) }, loco: { yaw: 0 }, floor: { indoors: () => indoors } });
+
+  // mutation: sed -i 's/if (snow > 0 \&\& this.on \&\& hadPrev/if (this.on \&\& hadPrev/' src/game/present/engine-marks.ts
+  // mutation: sed -i 's/^      ink\[i + 3\] = pressed;/      ink[i + 3] = 0;/' src/game/present/engine-marks.ts
+  it("when a car rolls 3 m with no slip, then each wheel presses the snow every 0.3 m, with no rubber; without snow it leaves nothing", () => {
+    const inks = roll(1);
+    expect(inks.length, "pieces of four strips").toBeGreaterThanOrEqual(4 * 7);
+    expect(inks.length, "pieces of four strips").toBeLessThanOrEqual(4 * 10);
+    for (const ink of inks) expect(ink, "ink (r, g, b, pressed)").toEqual([0, 0, 0, 1]);
+    expect(roll(0), "a dry street").toHaveLength(0);
+  });
+
+  // mutation: sed -i 's/before < 0 || count < 0 || before === count/before < 0 || count < 0/' src/game/present/engine-marks.ts
+  // mutation: sed -i 's/ || walker.floor.indoors(x, plant\[o + 1\]!, z)) continue;/) continue;/' src/game/present/engine-marks.ts
+  it("when a walker's foot comes down, then it leaves one print, as long as a shoe, ahead of its heel; a standing foot leaves none, nor one in a room", () => {
+    MATERIAL_SNOW.value = 1;
+    const { marks } = settledMarks();
+    const walker = walkerWith(false);
+    marks.walk([walker]);
+    expect(marks["quads"], "first seen").toBe(0);
+    walker.gait.touchdowns[1]!++;
+    for (let frame = 0; frame < 3; frame++) marks.walk([walker]);
+    expect(waiting(marks), "one print").toEqual([[0, 0, 0, 1]]);
+    const pos = marks["pos"];
+    const xs = [0, 3, 6, 9].map((o) => pos[o]!);
+    const zs = [1, 4, 7, 10].map((o) => pos[o]!);
+    expect((Math.min(...xs) + Math.max(...xs)) / 2, "under the foot that came down").toBeCloseTo(0.3, 5);
+    expect(Math.max(...zs), "the toe").toBeCloseTo(0.3, 5);
+    expect(Math.min(...zs), "behind the heel").toBeCloseTo(-0.04, 5);
+    const guest = walkerWith(true);
+    marks.walk([guest]);
+    guest.gait.touchdowns[0]!++;
+    marks.walk([guest]);
+    expect(marks["quads"], "a foot in a room").toBe(1);
+  });
+
+  // mutation: sed -i 's/^const SNOW_DRAW_EVERY_FRAMES = 4;/const SNOW_DRAW_EVERY_FRAMES = 1;/' src/game/present/engine-marks.ts
+  it("when something presses it every frame, then the map is drawn every fourth frame; when nothing does, not at all", () => {
+    MATERIAL_SNOW.value = 1;
+    const { marks, renderer, drawn } = settledMarks();
+    for (let frame = 0; frame < 40; frame++) {
+      layStamp(marks);
+      marks.flush(renderer, WALL_DT, ...FOCUS);
+    }
+    expect(drawn.renders, "draws in 40 frames").toBe(10);
+    expect(drawn.quads, "every stamp once").toBe(40);
+    for (let frame = 0; frame < 40; frame++) marks.flush(renderer, 0, ...FOCUS);
+    expect(drawn.renders, "draws in 40 more with nothing new").toBe(10);
+  });
+
+  // mutation: sed -i 's/MATERIAL_SNOW.falls || this.fades++ % TRACKS_KEEP === 0/true/' src/game/present/engine-marks.ts
+  // mutation: sed -i 's/FADES_TO_EMPTY \* (MATERIAL_SNOW.value > 0 ? TRACKS_KEEP : 1)/FADES_TO_EMPTY/' src/game/present/engine-marks.ts
+  it("when it has stopped snowing, then a track loses a step at one fade in four and is gone after four times as many; while it snows, at every fade", () => {
+    const { marks, renderer, drawn } = inkedMarks();
+    MATERIAL_SNOW.value = 1;
+    layStamp(marks);
+    marks.flush(renderer, FADE_DUE_DT, ...FOCUS);
+    marks["fades"] = 0;
+    drawn.renders = 0;
+    /** The steps of the tracks' channel `fades` fades take. */
+    const taken = (fades: number): number => {
+      let steps = 0;
+      for (let fade = 0; fade < fades; fade++) {
+        const before = drawn.renders;
+        fadeFrames(marks, renderer, 1);
+        if (drawn.renders > before) steps += marks["uFade"].value.w * 255;
+      }
+      return steps;
+    };
+    expect(taken(8), "steps in 8 fades under a clear sky").toBeCloseTo(2, 6);
+    MATERIAL_SNOW.falls = true;
+    expect(taken(8), "in 8 while it snows").toBeCloseTo(8, 6);
+    MATERIAL_SNOW.falls = false;
+    expect(taken(1100), "all that is left, no more").toBeGreaterThan(245);
+    expect(drawn.renders, "fades until it is left alone").toBe(4 * 255);
   });
 });

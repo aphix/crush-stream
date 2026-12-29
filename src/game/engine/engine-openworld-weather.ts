@@ -1,6 +1,7 @@
 import { EVENT_KIND, MINUTES_PER_GAME_HOUR } from "../ai/civilians/civilian-constants.ts";
 import { gameMinuteAt } from "../ai/civilians/civilian-clock.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
+import { activeGround, type Ground } from "../world/ground.ts";
 import { newWeather, strokeAt, WEATHER_CHOICES, weatherAt, type Stroke, type Weather, type WeatherChoice } from "../world/openworld/weather.ts";
 
 /** Real seconds a picked weather takes to come on by 63 %; the clock's own is far slower than this. */
@@ -27,6 +28,8 @@ export class OpenWorldWeather {
   /** The pick the city has or has been told of. */
   private told: WeatherChoice = "auto";
   private isMoving = false;
+  /** The ground its ice lies on, dried again as the city is left. */
+  private ground: Ground | null = null;
 
   constructor(draw: (now: Weather | null) => void, strike: (stroke: Stroke) => void) {
     this.draw = draw;
@@ -49,6 +52,7 @@ export class OpenWorldWeather {
       weatherAt(crowd.state.seed, crowd.state.startHour * MINUTES_PER_GAME_HOUR + minute, choice, this.due);
       this.isMoving = this.left() > 0 || isNew;
       if (hasJumped) this.ease(1);
+      this.freeze(activeGround(), this.due.ice, this.due.snow);
     }
     this.lighten(crowd);
     if (!this.isMoving) return;
@@ -73,6 +77,14 @@ export class OpenWorldWeather {
     if (this.crowd === null) return;
     this.crowd = null;
     this.draw(null);
+    this.freeze(null, 0, 0);
+  }
+
+  /** `ground` is glazed by `ice` and lies under `snow`, by the weather itself and not by what is eased for the eye, so every machine drives on the same; the ground before it is dry again. */
+  private freeze(ground: Ground | null, ice: number, snow: number): void {
+    if (this.ground !== ground) this.ground?.setFrost(0, 0);
+    this.ground = ground;
+    ground?.setFrost(ice, snow);
   }
 
   /** What the host picked, as the city has it. */
@@ -80,20 +92,23 @@ export class OpenWorldWeather {
     return WEATHER_CHOICES[crowd.state.weather] ?? "auto";
   }
 
-  /** How far the drawn weather is from where it is going; the wind counts only under clouds, since nothing in a clear city shows it. */
+  /** How far the drawn weather is from where it is going; the wind counts only under clouds and the flakes only while something falls, since nothing in a clear city shows them. */
   private left(): number {
     const { now, due } = this;
-    return Math.max(Math.abs(due.rain - now.rain), Math.abs(due.storm - now.storm), Math.abs(due.fog - now.fog), Math.abs(due.cover - now.cover), Math.abs(due.wind - now.wind) * due.cover, Math.abs(due.wet - now.wet));
+    return Math.max(Math.abs(due.rain - now.rain), Math.abs(due.storm - now.storm), Math.abs(due.fog - now.fog), Math.abs(due.cover - now.cover), Math.abs(due.wind - now.wind) * due.cover, Math.abs(due.wet - now.wet), Math.abs(due.ice - now.ice), Math.abs(due.snow - now.snow), Math.abs(due.flakes - now.flakes) * due.rain);
   }
 
   private ease(share: number): void {
     const { now, due } = this;
     now.rain += (due.rain - now.rain) * share;
+    now.flakes += (due.flakes - now.flakes) * share;
     now.storm += (due.storm - now.storm) * share;
     now.fog += (due.fog - now.fog) * share;
     now.cover += (due.cover - now.cover) * share;
     now.wind += (due.wind - now.wind) * share;
     now.wet += (due.wet - now.wet) * share;
+    now.ice += (due.ice - now.ice) * share;
+    now.snow += (due.snow - now.snow) * share;
     now.cold += (due.cold - now.cold) * share;
   }
 }

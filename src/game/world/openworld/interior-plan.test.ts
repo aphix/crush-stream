@@ -91,7 +91,7 @@ describe("given a place's door on the street face", () => {
 });
 
 describe("given every place's doors", () => {
-  it("when its door leaves are read, then each street doorway has a leaf shut along the face that swings into the room with a vestibule behind it, and so has the back door of a rowhome that has one", () => {
+  it("when its door leaves are read, then each street doorway but the garage's roller door has a leaf shut along the face that swings into the room with a vestibule behind it, and so has the back door of a rowhome that has one", () => {
     const wrong: string[] = [];
     for (const place of furnished) {
       const doors = interiorDoors(place);
@@ -99,7 +99,7 @@ describe("given every place's doors", () => {
       const back = doors.filter((door) => door.face === DOOR_FACE.back);
       // The flats' street door is a shop's own too; the lofts have no other.
       const halls = hasStairHall(place.interior!) && place.interior !== "lofts" ? 1 : 0;
-      if (street.length !== streetDoorways(place.interior!, place.width).length + halls) wrong.push(`${place.name}: ${street.length} street doors`);
+      if (street.length !== streetDoorways(place.interior!, place.width).filter((doorway) => doorway.rolls !== true).length + halls) wrong.push(`${place.name}: ${street.length} street doors`);
       if (back.length !== (place.backDoor === true ? 1 : 0)) wrong.push(`${place.name}: ${back.length} back doors`);
       const outX = detCos(place.yaw);
       const outZ = -detSin(place.yaw);

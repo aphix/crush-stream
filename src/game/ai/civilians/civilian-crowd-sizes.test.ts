@@ -6,8 +6,8 @@ import { runsDown } from "../../scenes/figure-strike.ts";
 import { STATURE_OF_AGE, birthDayFor } from "./civilian-ages.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { dayOf, tickAt } from "./civilian-clock.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, EVENT_TRIPLE, FLAG, HOSPITAL_TICKS, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
-import { AMBULANCE_DELAY_SECONDS, CHEST_HEIGHT } from "./civilian-crowd-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, EVENT_TRIPLE, FLAG, HOSPITAL_TICKS, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { AMBULANCE_DELAY_SECONDS, CHEST_HEIGHT, LOOK } from "./civilian-crowd-constants.ts";
 import { carAtWalker, FRAME_SECONDS, newCrowd, shownResident, stepUntilShown } from "./civilian-crowd.test-util.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { applyReactionEvents, applySocietyEvents, queueEvents } from "./civilian-events.ts";
@@ -67,7 +67,7 @@ describe("given somebody of 3, 7, 14, 30 or 95 out in the street and a sedan dri
     expect(thrown, "times she was thrown").toBe(1);
     expect(crowd.poses.shown[resident], "still drawn on her feet").toBe(0);
     // Somebody to phone, whom the street has at any hour: sitting on every stoop.
-    const caller = Array.from({ length: crowd.state.capacity }, (_, other) => other).find((other) => other >= crowd.state.cast.length && other !== resident && !crowd.isAnimal(other) && intAt(crowd.state, other, RESIDENT_INT.alive) === 1)!;
+    const caller = Array.from({ length: crowd.state.capacity }, (_, other) => other).find((other) => other >= crowd.state.cast.length && other !== resident && crowd.poses.look[other]! >>> LOOK.speciesShift === SPECIES.person && intAt(crowd.state, other, RESIDENT_INT.alive) === 1)!;
     const node = nearestDoor(crowd, crowd.poses.x[resident]!, crowd.poses.z[resident]!);
     stageResident(crowd.state, caller, { place: node, tick: tickAt(seconds), purpose: PURPOSE.stoopSit, nextDecision: tickAt(seconds) + 100_000 });
     crowd.step(seconds + AMBULANCE_DELAY_SECONDS, [], true);
@@ -114,7 +114,7 @@ describe("given a sedan at 14 m/s and somebody in its way, or under it as it fli
 });
 
 describe("given somebody of 3, 7, 14, 30 or 95 a metre in front of a fist", () => {
-  // mutation: sed -i 's/ || this.isAnimal(resident)) continue;/ || this.isAnimal(resident) || this.poses.age[resident]! < 13) continue;/' src/game/ai/civilians/civilian-crowd.ts
+  // mutation: sed -i 's/ || (held !== null \&\& held\[resident\] === 1)) continue;/ || (held !== null \&\& held[resident] === 1) || this.poses.age[resident]! < 13) continue;/' src/game/ai/civilians/civilian-crowd.ts
   it.each(AGES)("when somebody of %i is punched, then the blow is hers", (age) => {
     const { crowd, resident } = outAt(age);
     const { x, z, yaw, feetY } = crowd.poses;
@@ -137,18 +137,18 @@ describe("given somebody of 3, 7, 14, 30 or 95 standing 8 m down a level line of
     return chestMet(poses, 1, null, ray, SHOT_WITHIN, 50, { index: -1, along: 0 }).index;
   };
 
-  // mutation: sed -i 's/(poses.feetY\[figure\]! + CHEST_HEIGHT \* size)/(poses.feetY[figure]! + CHEST_HEIGHT)/' src/game/ai/civilians/civilian-look.ts
+  // mutation: sed -i 's/(poses.feetY\[figure\]! + chestOver(poses, figure))/(poses.feetY[figure]! + 1.3)/' src/game/ai/civilians/civilian-look.ts
   it.each(AGES)("when it is level with the chest of somebody of %i, then it meets her", (age) => {
     expect(metAt(age, CHEST_HEIGHT * STATURE_OF_AGE[age]!)).toBe(0);
   });
 
-  // mutation: sed -i 's/(isPerson ? sizeOf(poses, figure) : 1)/3/' src/game/ai/civilians/civilian-look.ts
+  // mutation: sed -i 's/^    const wide = radius \* sizeOf(poses, figure);/    const wide = radius * 3;/' src/game/ai/civilians/civilian-look.ts
   it.each([3, 7])("when it is level with a grown-up's chest, then it passes over the head of a child of %i", (age) => {
     expect(metAt(30, CHEST_HEIGHT), "control: a grown-up is met").toBe(0);
     expect(metAt(age, CHEST_HEIGHT)).toBe(-1);
   });
 
-  // mutation: sed -i 's/ = radius \* (isPerson ? sizeOf(poses, figure) : 1);/ = isPerson ? radius * sizeOf(poses, figure) : radius;/' src/game/ai/civilians/civilian-look.ts
+  // mutation: sed -i 's/^    const wide = radius \* sizeOf(poses, figure);/    const wide = figure % 2 === 0 ? radius * sizeOf(poses, figure) : radius;/' src/game/ai/civilians/civilian-look.ts
   it("when it is asked for 2000 times among 96 people of every age, then all of the asks together allocate under 8 KB (the sampling profiler's own cost is 4-5 KB)", () => {
     const poses = createCrowdPoses(96);
     poses.shown.fill(1);

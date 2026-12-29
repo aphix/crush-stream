@@ -34,7 +34,7 @@ export class HeardKnocks {
 
   /** The host's log entry `at` of `events` (kind, subject, `seconds`) is heard: a knock of a civilian of `poses` is kept to be thrown. */
   hear(events: Float64Array, at: number, kind: number, subject: number, seconds: number, poses: CrowdPoses): void {
-    if (kind === EVENT_KIND.knock && this.heardKnocks < HEARD_KNOCK_QUEUE && subject >= 0 && subject < poses.count) {
+    if (kind === EVENT_KIND.knock && this.heardKnocks < HEARD_KNOCK_QUEUE && subject >= 0 && subject < poses.bodies) {
       // A knock that names its striker is followed by her push and an `alongside` triple at the same second.
       const pushed = at + EVENT_TRIPLE;
       const alongside = pushed + EVENT_TRIPLE;
@@ -63,11 +63,11 @@ export class HeardKnocks {
         struck.push(felledBy(poses, resident, by, blankStrike()));
         continue;
       }
-      if (isOutOfCar(state, resident, at)) {
+      if (resident < poses.count && isOutOfCar(state, resident, at)) {
         this.pose.x = state.outOfCars.x[resident]!;
         this.pose.z = state.outOfCars.z[resident]!;
-      } else if (!legPose(state, resident, at, this.pose)) {
-        // Run down where she stood (at a grave, on a stoop): from where she was last drawn, the way she faced.
+      } else if (resident >= poses.count || !legPose(state, resident, at, this.pose)) {
+        // Run down where she stood (at a grave, on a stoop), or a dog of the table: from where she was last drawn, the way she faced.
         this.pose.x = poses.x[resident]!;
         this.pose.z = poses.z[resident]!;
         this.pose.dirX = detSin(poses.yaw[resident]!);

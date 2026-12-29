@@ -3,7 +3,7 @@ import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { must } from "../kernel/must.test-util.ts";
 import { setGround } from "../world/ground.ts";
 import { frame, makeWorld } from "../world/race-world.test-util.ts";
-import { ACT, Act, NAMED, packAct, readAct } from "./act-codec.ts";
+import { ACT, ACT_KINDS, Act, NAMED, packAct, readAct } from "./act-codec.ts";
 import { ActInbox } from "./act-link.ts";
 import { MSG } from "./codec.ts";
 import { FRAME_MS, Hub } from "./net-hub.test-util.ts";
@@ -61,7 +61,7 @@ describe("given a guest's act on foot", () => {
     { it: "when its eye is not a number, then nothing is packed", field: "eyeX", value: NaN },
     { it: "when its direction is infinite, then nothing is packed", field: "dirZ", value: Infinity },
     { it: "when its eye is past what 16 bits of centimetres hold, then nothing is packed", field: "eyeY", value: 400 },
-    { it: "when its kind is one this build does not know, then nothing is packed", field: "kind", value: 10 },
+    { it: "when its kind is one this build does not know, then nothing is packed", field: "kind", value: ACT_KINDS },
   ] as const;
   for (const testCase of refusedValues) {
     it(testCase.it, () => {
@@ -78,7 +78,7 @@ describe("given a guest's act on foot", () => {
     const wrongType = good.slice();
     wrongType[0] = MSG.input;
     const unknownKind = good.slice();
-    unknownKind[3] = 10;
+    unknownKind[3] = ACT_KINDS;
     const oneLong = new Uint8Array(ACT_BYTES + 1);
     oneLong.set(good);
     expect(readAct(good, out), "control: the good message reads").toBe(true);

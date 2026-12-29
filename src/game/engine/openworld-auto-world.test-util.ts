@@ -89,7 +89,7 @@ export function sceneOf(parts: SceneParts): AutoScene {
   };
   return {
     world,
-    sizes: { residents: crowd.poses.count, cops: Math.max(1, foot.length), cars: Math.max(1, specs.length), events: 512 },
+    sizes: { residents: crowd.poses.bodies, cops: Math.max(1, foot.length), cars: Math.max(1, specs.length), events: 512 },
     crowd,
     cops,
     cars,

@@ -3,6 +3,7 @@ import { detCos, detSin } from "../kernel/physics-core.js";
 import { PREFABS } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
 import type { Placed } from "../world/placements.ts";
+import { BAY, bayStackOf, type Frontage } from "../world/openworld/openworld-facade-solids.ts";
 import type { Roof } from "../world/openworld/openworld-roofs.ts";
 
 /** Side (m) of one square of the city's picture. */
@@ -17,7 +18,7 @@ const SHELTERS: readonly string[] = [PREFAB.busShelter, PREFAB.pavilion];
 
 /**
  * The city from above as the rain meets it, one square of `CELL` m a texel: in red the top of the roof over it (none: 0, a share of `COVER_REACH`), in green how brightly the street lamps light the air over it.
- * Every square a roof touches is under it, so no drop falls inside a wall. Drawn once as the city is laid out.
+ * Every square a roof or a house's bay touches is under it, so no drop falls inside a wall. Drawn once as the city is laid out.
  */
 export class RainCover {
   readonly texture: THREE.DataTexture;
@@ -27,12 +28,17 @@ export class RainCover {
   private readonly columns: number;
   private readonly rows: number;
 
-  constructor(halfX: number, halfZ: number, roofs: readonly Roof[], placed: readonly Placed[]) {
+  constructor(halfX: number, halfZ: number, roofs: readonly Roof[], houses: readonly Frontage[], placed: readonly Placed[]) {
     this.columns = 2 * Math.ceil(halfX / CELL);
     this.rows = 2 * Math.ceil(halfZ / CELL);
     this.rect = new THREE.Vector4((-this.columns / 2) * CELL, (-this.rows / 2) * CELL, 1 / CELL, 0);
     this.texels = new Uint8Array(2 * this.columns * this.rows);
     for (const roof of roofs) this.shelter(roof.x, roof.z, roof.yaw, roof.halfDepth, roof.halfWidth, roof.top);
+    for (const { x, z, yaw, storeys } of houses) {
+      const cos = detCos(yaw);
+      const sin = detSin(yaw);
+      this.shelter(x + (cos * BAY.out) / 2 + sin * BAY.across, z - (sin * BAY.out) / 2 + cos * BAY.across, yaw, BAY.out / 2, BAY.width / 2, bayStackOf(storeys).top);
+    }
     for (const prop of placed) {
       if (prop.prefab === PREFAB.acornLamp) this.light(prop.x, prop.z);
       if (!SHELTERS.includes(prop.prefab)) continue;

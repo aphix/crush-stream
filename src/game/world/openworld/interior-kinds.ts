@@ -13,7 +13,7 @@ export const OPENING = { door: 0, window: 1, bay: 2 } as const;
 type OpeningKind = (typeof OPENING)[keyof typeof OPENING];
 
 /** A gap in a wall: its centre along the wall, its width, its sill and top above the floor (m), and what it is. */
-export type Opening = { centre: number; width: number; sill: number; top: number; kind: OpeningKind; /** The right leaf of a pair: it hangs on its other side, so the two open from the middle. */ hungRight?: true };
+export type Opening = { centre: number; width: number; sill: number; top: number; kind: OpeningKind; /** The right leaf of a pair: it hangs on its other side, so the two open from the middle. */ hungRight?: true; /** It rolls up over its head: no leaf hangs in it. */ rolls?: true };
 
 /** A sheet of glass standing upright over a plan segment (deep and across at both ends) between two heights above the ground (m), on a floor's `level`. */
 export type Pane = { level: number; deep0: number; across0: number; deep1: number; across1: number; y0: number; y1: number };
@@ -353,6 +353,8 @@ const doorway = (centre: number, width: number, top: number): Opening => ({ cent
 
 /** A building's side door (`Place.sideDoor`), measured in the last bay of its front: beside the party wall, wide enough for one. */
 export const SIDE_DOORWAY = doorway(1.9, 0.95, 2.1);
+/** The auto body garage's roller door, across from the building's middle: a truck and the car it tows drive in. It takes the whole of that bay's painted shop door and its staff door. */
+export const ROLLER_DOOR: Opening = { ...doorway(2.15, 3.5, 3.1), rolls: true };
 /** Ends the style of a building prop whose front has one (`Building.style`): its facade is drawn with the doorway cut out. */
 export const SIDE_DOOR_MARK = "+";
 /** The room's own cut of it is this much (m) narrower, so its jambs stand proud of the building's where both are drawn. */
@@ -404,7 +406,8 @@ export function streetDoorways(kind: InteriorKind, width: number): Opening[] {
   if (isOwnRoom(kind) || kind === "lofts") return [{ ...SHOPFRONT[kind][0]!, centre: sideDoorAcross(width) }];
   const bayWidth = frontBayWidth(kind);
   const bays = Math.max(1, Math.round(width / bayWidth));
-  return Array.from({ length: bays }, (_, bay) => SHOPFRONT[kind].map((opening): Opening => ({ ...opening, centre: opening.centre + (bay - (bays - 1) / 2) * bayWidth }))).flat();
+  const fronts = Array.from({ length: bays }, (_, bay) => SHOPFRONT[kind].map((opening): Opening => ({ ...opening, centre: opening.centre + (bay - (bays - 1) / 2) * bayWidth }))).flat();
+  return kind === "garage" && bays > 1 ? [fronts[0]!, ROLLER_DOOR] : fronts;
 }
 
 /** The back door of a rowhome, down into its yard, in the houses that have one (`Place.backDoor`). */

@@ -340,6 +340,87 @@ describe("given the delay a voice's distance asks of it", () => {
   });
 });
 
+/** Uneven 60 Hz frames (s). */
+const FRAMES_S = [0.0135, 0.02, 0.0145, 0.019] as const;
+const PASS_M = 4;
+const PASS_SPEED = 30;
+const PASS_S = 8;
+/** The pass is read a second either side of the car being nearest: heard since 2.8 s before it, its ramps have settled ahead of the clock. */
+const READ_FROM_S = PASS_S / 2 - 1;
+const READ_TO_S = PASS_S / 2 + 1;
+/** How far (m) the passing car is at second `t`. */
+const passAway = (t: number): number => Math.hypot(PASS_M, PASS_SPEED * (t - PASS_S / 2));
+
+/** `away(t)` driven for `seconds` by uneven frames against an audio clock that moves `stepS` at a time and runs `clockRate` as fast as the frames: the delay's writes, and the furthest (s) one ends past the clock it was written at. */
+function againstClock(away: (t: number) => number, seconds: number, stepS: number, clockRate = 1): { calls: RecordedParam["calls"]; lead: number } {
+  const sound = new MotorSound(1);
+  const air = airVoice();
+  const calls = air.delay.delayTime.calls;
+  let lead = 0;
+  let tick = 0;
+  let t = 0;
+  for (let f = 0; t < seconds; f++) {
+    const dt = FRAMES_S[f % FRAMES_S.length]!;
+    t += dt;
+    tick += dt;
+    if (tick < TICK_S) continue;
+    const now = Math.floor((t * clockRate) / stepS) * stepS;
+    sound["driveAir"](0, air.node, true, away(t) ** 2, tick, now);
+    lead = Math.max(lead, calls.at(-1)!.at - now);
+    tick = 0;
+  }
+  return { calls, lead };
+}
+
+/** The most (cents) the pitch heard through `calls` is off a passing car's true shift, at the one lag (up to 0.2 s, the ramps ending ahead of the clock) that fits best; read over 20 ms. */
+function wobbleCents(calls: RecordedParam["calls"]): number {
+  const readS = 0.02;
+  const cents = (delay: (t: number) => number, t: number): number => 1200 * Math.log2(1 - (delay(t + readS) - delay(t)) / readS);
+  let best = Infinity;
+  for (let lag = 0; lag <= 0.2; lag += 0.005) {
+    let worst = 0;
+    for (let t = READ_FROM_S; t < READ_TO_S; t += 0.005) worst = Math.max(worst, Math.abs(cents((at) => delayAt(calls, at), t) - cents((at) => dopplerDelay(passAway(at - lag)), t)));
+    best = Math.min(best, worst);
+  }
+  return best;
+}
+
+describe("given an audio clock that moves one output buffer at a time under uneven 60 Hz frames", () => {
+  for (const stepMs of [20, 43, 85]) {
+    // mutation: sed -i 's/^    const from = Math.max(this.end, now);/    const from = now;/' src/game/present/motor-layers.ts
+    it(`when a car passes 4 m away at 30 m/s on a clock that moves ${stepMs} ms at a time, then its pitch falls smoothly: the delay never jumps by 0.25 ms and the pitch is within 15 cents of the true shift`, () => {
+      const { calls } = againstClock(passAway, PASS_S, stepMs / 1000);
+      let jump = 0;
+      for (let t = READ_FROM_S; t < READ_TO_S; t += 0.001) jump = Math.max(jump, Math.abs(delayAt(calls, t + 0.001) - delayAt(calls, t)));
+      expect(calls.filter((c) => c.kind === "ramp").length, "ramps written").toBeGreaterThan(60);
+      expect(jump * 1000, "the delay's largest step in a millisecond (ms)").toBeLessThan(0.25);
+      expect(wobbleCents(calls), "the pitch off the true shift (cents)").toBeLessThan(15);
+    });
+  }
+
+  // mutation: sed -i 's/^const MAX_LEAD_S = 0.15;/const MAX_LEAD_S = 15;/' src/game/present/motor-layers.ts
+  it("when the frames run 1% ahead of the clock for a minute, then the delay follows no more than 0.15 s behind and still moves", () => {
+    const away = (t: number): number => 30 + 20 * Math.sin(t);
+    const { calls, lead } = againstClock(away, 60, 0.043, 0.99);
+    expect(lead, "the furthest a ramp ends past the clock (s)").toBeLessThanOrEqual(0.15 + 1e-9);
+    expect(calls.at(-1)!.value, "the last delay written is the last distance's (s)").toBeCloseTo(dopplerDelay(away(60)), 2);
+  });
+
+  // mutation: sed -i 's/^      if (this.end > now) param.cancelScheduledValues(now);/      if (cut \&\& this.end > now) param.cancelScheduledValues(now);/' src/game/present/motor-layers.ts
+  it("when a voice takes another car while a ramp of the last one is pending, then what was pending is dropped, so the new car's pitch does not slide", () => {
+    const sound = new MotorSound(1);
+    const air = airVoice();
+    sound["voices"] = [standIn<MotorSound["voices"][number]>({ rpm: new RecordedParam() })];
+    for (const meters of [40, 39, 38]) sound["driveAir"](0, air.node, true, meters ** 2, TICK_S, 1);
+    sound["retire"](0, 1);
+    sound["driveAir"](0, air.node, true, 60 ** 2, TICK_S, 1);
+    expect(air.delay.delayTime.cancels.length, "one drop").toBe(1);
+    expect(air.delay.delayTime.cancels[0], "from the new car's first tick on").toBe(1);
+    expect(air.delay.delayTime.calls.at(-1)!.kind, "then the new delay is set").toBe("set");
+    expect(air.delay.delayTime.calls.at(-1)!.value, "to 60 m's").toBeCloseTo(60 / SPEED_OF_SOUND, 9);
+  });
+});
+
 describe("given the air of voices that need no new write", () => {
   it("when a car stands still, then its highpass, resonance and delay are written once, on its first tick, and never again", () => {
     const sound = new MotorSound(1);

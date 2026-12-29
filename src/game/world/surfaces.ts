@@ -165,8 +165,9 @@ const EMPTY64 = new Float64Array(0);
 const _box = new Float64Array(4);
 const EMPTY8 = new Uint8Array(0);
 
-const GRIPS = new Float64Array(SURFACE_IDS.length);
-for (let i = 0; i < SURFACE_IDS.length; i++) GRIPS[i] = SURFACES[SURFACE_IDS[i]!].grip;
+/** Each surface's grip in the dry, by surface index (`C_SURF`). */
+export const DRY_GRIPS = new Float64Array(SURFACE_IDS.length);
+for (let i = 0; i < SURFACE_IDS.length; i++) DRY_GRIPS[i] = SURFACES[SURFACE_IDS[i]!].grip;
 /** How hard each surface cuts the paint of a body sliding on it (`SCRATCH_CUT` of its ribbon material), by surface index (`C_SURF`). */
 export const SURFACE_CUT = new Float64Array(SURFACE_IDS.length);
 for (let i = 0; i < SURFACE_IDS.length; i++) SURFACE_CUT[i] = SCRATCH_CUT.get(SURFACES[SURFACE_IDS[i]!].ribbon) ?? 0;
@@ -270,6 +271,8 @@ export class Surface {
   count = 0;
   /** How many of them are prisms: the only patches with a side a tyre meets. */
   prisms = 0;
+  /** What its surfaces grip with now: the dry table, or a table of its own while it is iced over (`Ground.setFrost`). */
+  grips = DRY_GRIPS;
   p = new Float64Array(0);
   q = new Int32Array(0);
   /** Per patch: node heights, crease arrays, per-node surface ids, hills past the grid. */
@@ -1647,7 +1650,7 @@ function report(out: Float64Array): void {
   const qo = _s[S_PATCH] * Q_STRIDE;
   const surf = bestSurf(w, qo, w.q[qo + Q_KIND] === DECK);
   out[C_SURF] = surf;
-  out[C_GRIP] = w.p[_s[S_PATCH] * P_STRIDE + P_GRIP]! * GRIPS[surf]!;
+  out[C_GRIP] = w.p[_s[S_PATCH] * P_STRIDE + P_GRIP]! * w.grips[surf]!;
   out[C_OWNER] = w.q[qo + Q_OWNER]!;
   out[C_ARG] = _s[S_PATCH];
   out[C_AUX] = _s[S_AUX];
@@ -1820,7 +1823,7 @@ function answer(q: Float64Array, out: Float64Array): void {
   out[C_NZ] = _s[S_SNZ]!;
   out[C_DEPTH] = depth;
   out[C_SURF] = side.q[qo + Q_SURF]!;
-  out[C_GRIP] = side.p[_s[S_SPATCH]! * P_STRIDE + P_GRIP]! * GRIPS[out[C_SURF]!]!;
+  out[C_GRIP] = side.p[_s[S_SPATCH]! * P_STRIDE + P_GRIP]! * DRY_GRIPS[out[C_SURF]!]!;
   // A prism's patch has no owner (-1); a car's flank names its car.
   out[C_OWNER] = side.q[qo + Q_OWNER]!;
   out[C_ARG] = _s[S_SPATCH]!;

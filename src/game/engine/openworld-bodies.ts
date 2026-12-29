@@ -1,29 +1,35 @@
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
-import { DOWNED_LIFE_SECONDS, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { DECISION_HZ, EVENT_LEAD_TICKS, FALL_HOLD_TICKS, SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { DOWNED_LIFE_SECONDS, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { punchGap } from "../ai/civilians/civilian-contact.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { HABITS } from "../ai/civilians/society-idle.ts";
 import { dressOfRow } from "../present/civilian-dress.ts";
-import { type DriverLook, statureOf } from "../present/driver-look.ts";
+import type { DriverLook } from "../present/driver-look.ts";
+import { torsoOver } from "../present/ragdoll-rigs.ts";
 import type { CrowdSight } from "../present/civilian-art.ts";
 import { blankStrike, type FigureStrike } from "../scenes/figure-strike.ts";
 import { PlaceFootprints } from "../world/openworld/place-footprints.ts";
 import type { Place } from "../world/openworld/walk-graph.ts";
 import { addBodyRecord, BODY_FLAG, BODY_KIND, type BodyFrame, type BodyMotion } from "../net/body-codec.ts";
-import { CATCH_UP, FASTEST, FOLLOW, followAnchor, SNAP_M, STAND_REACH, STILL, TORSO_ABOVE_FEET } from "./body-follow.ts";
+import { CATCH_UP, FASTEST, FOLLOW, followAnchor, SNAP_M, STAND_REACH, STILL } from "./body-follow.ts";
 import { idOf, kindOf, PEOPLE_EXTRA } from "./people-index.ts";
 
-/** Physical bodies for the civilians near a player, desktop and phone: each costs a ragdoll in the dummies' world (10 parts, their joints and motors) every step. */
+/** Physical bodies for the civilians near a player, desktop and phone: each costs a ragdoll in the dummies' world (12 parts, their joints and motors) every step. */
 export const BODY_COUNT = { desktop: 6, phone: 3 } as const;
 /** Pool slots kept beyond the bodies for the figures thrown and left lying (a civilian run down far from a body, a driver thrown out). */
 const LYING_RESERVE = 4;
 /** The dummies' pool builds its first slots at load: the last of them is the player's walker, and bodies live past them. */
 const FIRST_BODY_SLOT = 4;
+const OWN_PLAYER_SLOT = FIRST_BODY_SLOT - 1;
 /** A civilian within this far (m) of an eye takes a body (a car coming at 13 m/s meets her in two seconds from the camera behind it, and a body wants a few ticks to stand), and one that has one keeps it out to `KEEP_RADIUS`, so a civilian on the edge does not flicker between drawn and body. */
 export const NEAR_RADIUS = 28;
 export const KEEP_RADIUS = 36;
+/** A cat or dog takes one only when a player on foot will be this near (m) it within so long (s), and keeps it so long after: nothing else needs one to meet it, and each costs what a person's does. */
+const TOUCH_M = 0.6;
+const TOUCH_SOON = 0.5;
+const TOUCH_KEEPS = 1;
 /** A civilian this far (m) across the view is looked for when a body is chosen for her. */
 const BODY_SIGHT_RADIUS = 1;
 /** Bodies are chosen this often (s). */
@@ -63,8 +69,10 @@ const POSED_AFTER = 0.5;
 const NOBODY = -1;
 /** A body that was struck lies until the crowd's hospital has her (\`DOWNED_LIFE_SECONDS\`). */
 const LIES_SECONDS = DOWNED_LIFE_SECONDS;
-/** The class of a body that follows no record: this machine's own civilian's, the first given up. */
+/** A body's class in the budget: another player's before anybody's (`OTHER_CLASS` in the shared people comes between), this machine's own civilian's, and a cat's or dog's, the first given up. */
+export const PLAYER_CLASS = 1;
 const OWN_CLASS = 3;
+const ANIMAL_CLASS = 4;
 
 /** What the bodies need of the dummies' world (`RagdollSystem`, through `RagdollBodyHost`): a pool of slots, a walker in each that is held up and steered, and a launch for a strike. */
 export type BodyHost = {
@@ -78,14 +86,16 @@ export type BodyHost = {
   stop(slot: number): void;
   /** The torso's place into `out`; false while nobody is out in the slot. */
   torso(slot: number, out: { x: number; y: number; z: number }): boolean;
-  /** How big the body in `slot` is to a grown-up (`Doll.size`): its torso stands that much of `TORSO_ABOVE_FEET` over its feet. */
-  size(slot: number): number;
+  /** How high (m) over its feet the torso of the body in `slot` stands. */
+  torsoOver(slot: number): number;
   /** Where the body in `slot` walks (x, z) into `out`: its torso's path without the step's sway. */
   path(slot: number, out: { x: number; z: number }): void;
   /** Where the body in `slot` faces (rad) and how fast (m/s) it is asked to go. */
   steer(slot: number, heading: number, speed: number): void;
   /** The body in `slot` turns its neck `turn` toward its +x and nods it `nod` down (rad) on top of its gait, and turns its eyes in its head by `eyeYaw` and `eyePitch`: where its civilian looks. */
   look(slot: number, turn: number, nod: number, eyeYaw: number, eyePitch: number): void;
+  /** Whether the body in `slot` walks by itself: a cat's or dog's is only moved along, and the crowd's drawing of it walks. */
+  strides(slot: number): boolean;
   /** The body in `slot` is on its feet. */
   standing(slot: number): boolean;
   /** The body in `slot` is out and held up by its motors (a walker): not a thrown figure, not gone. */
@@ -122,6 +132,11 @@ const _look: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null
 const _motion: BodyMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0 };
 const _strike = blankStrike();
 
+/** Whether row `row` is a cat's or a dog's. */
+function isAnimal(poses: CrowdPoses, row: number): boolean {
+  return poses.look[row]! >>> LOOK.speciesShift !== SPECIES.person;
+}
+
 /** `to` holds `from`'s look. */
 export function copyLook(from: DriverLook, to: DriverLook): void {
   to.woman = from.woman;
@@ -139,6 +154,7 @@ export function copyLook(from: DriverLook, to: DriverLook): void {
   to.skin = from.skin;
   to.marks = from.marks;
   to.age = from.age;
+  to.species = from.species;
 }
 
 /** `to` holds `from`. */
@@ -186,9 +202,11 @@ export class OpenWorldBodies {
   private readonly way: Float64Array;
   private readonly wayCount: Uint8Array;
   private readonly struckAt: Float64Array;
+  /** Per body, until which crowd second a cat's or dog's is kept for the player who came at it (`isTouched`). */
+  private readonly touchedUntil: Float64Array;
   /** Per body, the crowd second the hook's pin on it ends (`stand`). */
   private readonly hookedUntil: Float64Array;
-  /** Per body: 1 while it follows a host's record (`aim`), the class that decides who is given up for whom (1 players, 2 other recorded people, 3 this machine's own), the most it is steered (m/s), where the record puts it and the look it was stood in. */
+  /** Per body: 1 while it follows a host's record (`aim`), the class that decides who is given up for whom (1 players, 2 other recorded people, 3 this machine's own, 4 its cats and dogs), the most it is steered (m/s), where the record puts it and the look it was stood in. */
   private readonly followed: Uint8Array;
   private readonly classOf: Uint8Array;
   private readonly cap: Float32Array;
@@ -222,6 +240,7 @@ export class OpenWorldBodies {
     this.looks = Array.from({ length: size }, () => ({ woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false }));
     this.struckAt = new Float64Array(size).fill(-Infinity);
     this.hookedUntil = new Float64Array(size).fill(-Infinity);
+    this.touchedUntil = new Float64Array(size).fill(-Infinity);
     host.setCapacity(FIRST_BODY_SLOT + size + LYING_RESERVE);
   }
 
@@ -243,11 +262,17 @@ export class OpenWorldBodies {
     for (let body = 0; body < this.size; body++) {
       if (this.resident[body]! === NOBODY || this.resident[body]! >= this.held.length || this.struckAt[body]! > -Infinity) continue;
       const slot = this.slot[body]!;
-      if (!this.host.torso(slot, _torso) || punchGap(x, z, dirX, dirZ, _torso.x, _torso.z, _torso.y - TORSO_ABOVE_FEET * this.host.size(slot) - feet) < 0) continue;
+      if (!this.host.torso(slot, _torso) || punchGap(x, z, dirX, dirZ, _torso.x, _torso.z, _torso.y - this.host.torsoOver(slot) - feet) < 0) continue;
       this.host.blow(slot, dirX, 0.3, dirZ, speed);
       return this.resident[body]!;
     }
     return NOBODY;
+  }
+
+  /** The player's punch along (dirX, dirZ) landed on `civilian`, who has no body: a cat or dog, which has no flinch of its own to play, is stood one if there is one to spare, blown at `speed` and staggered. */
+  flinch(poses: CrowdPoses, civilian: number, dirX: number, dirZ: number, speed: number): void {
+    if (!isAnimal(poses, civilian) || this.count() >= this.size || !this.give(poses, civilian)) return;
+    this.host.blow(this.slotOf(civilian), dirX, 0.3, dirZ, speed);
   }
 
   /** The civilian the body in pool slot `slot` stands for, or -1. */
@@ -260,11 +285,11 @@ export class OpenWorldBodies {
   aimNecks(headYaw: Float32Array, torsoTwist: Float32Array, headPitch: Float32Array, eyeYaw: Float32Array, eyePitch: Float32Array): void {
     for (let body = 0; body < this.size; body++) {
       const civilian = this.resident[body]!;
-      if (civilian !== NOBODY && civilian < this.held.length) this.host.look(this.slot[body]!, headYaw[civilian]! + torsoTwist[civilian]!, headPitch[civilian]!, eyeYaw[civilian]!, eyePitch[civilian]!);
+      if (civilian !== NOBODY && civilian < headYaw.length) this.host.look(this.slot[body]!, headYaw[civilian]! + torsoTwist[civilian]!, headPitch[civilian]!, eyeYaw[civilian]!, eyePitch[civilian]!);
     }
   }
 
-  /** The hook takes civilian `civilian` wherever she is and whatever she does: a body is stood for her at her drawn feet and pinned `HOOK_HOLD_SECONDS`; its pool slot, -1 for no body (not a person, none free). With every body in use the farthest one that can be let go (`farthestToRelease`) is let go first. */
+  /** The hook takes civilian `civilian` wherever she is and whatever she does: a body is stood for her at her drawn feet and pinned `HOOK_HOLD_SECONDS`; its pool slot, -1 for no body (none free). With every body in use the farthest one that can be let go (`farthestToRelease`) is let go first. */
   stand(poses: CrowdPoses, civilian: number, eyeX: number, eyeZ: number): number {
     if (this.bodyOf[civilian]! === NOBODY) {
       if (!this.eligible(poses, civilian, eyeX, eyeZ, Infinity, true)) return NOBODY;
@@ -371,12 +396,12 @@ export class OpenWorldBodies {
     for (let body = 0; body < this.size; body++) if (this.resident[body]! !== NOBODY) this.release(body);
   }
 
-  /** Whoever has stood about for a moment is drawn as the crowd poses her, on the spot where her body stands: it is there to be met, and not drawn. */
+  /** Whoever has stood about for a moment, and a cat or dog on its feet, is drawn as the crowd poses her, on the spot where her body stands: it is there to be met, and not drawn. */
   private drawAs(body: number, poses: CrowdPoses): void {
     const civilian = this.resident[body]!;
     if (civilian === NOBODY || civilian >= this.held.length) return;
     const slot = this.slot[body]!;
-    const isPosed = this.stoodFor[body]! >= POSED_AFTER && this.host.torso(slot, _torso);
+    const isPosed = (this.stoodFor[body]! >= POSED_AFTER || (!this.host.strides(slot) && this.host.standing(slot))) && this.host.torso(slot, _torso);
     if (isPosed === (this.drawn[civilian] === 1)) {
       this.drawn[civilian] = isPosed ? 0 : 1;
       this.host.veil(slot, isPosed);
@@ -421,9 +446,10 @@ export class OpenWorldBodies {
       this.recovering[body] = 1;
       if (this.limps[body] === 0 && this.downFor[body]! >= FALL_LANDED) this.tellFall(body, civilian);
       if (this.limps[body] === 0) this.noteWay(body, spotX, spotZ);
-      // Dragged on a cable she has all the time to get up in once it is cut.
-      this.downFor[body] = roped ? Math.min(2 * GET_UP_AFTER, this.downFor[body]! + dt) : this.downFor[body]! + dt;
-      if (this.downFor[body]! > RELEASE_DOWN && !kept) return this.release(body);
+      this.downFor[body] = this.downFor[body]! + dt;
+      // Its time on the ground begins once the cable has let it go: one carried for long would vanish as it was set down.
+      if (kept) this.downFor[body] = Math.min(this.downFor[body]!, GET_UP_AFTER + dt);
+      if (this.downFor[body]! > RELEASE_DOWN) return this.release(body);
       if (this.downFor[body]! > GET_UP_AFTER) this.host.getUp(slot);
       return;
     }
@@ -440,6 +466,8 @@ export class OpenWorldBodies {
     if (this.recovering[body] === 1) this.noteWay(body, spotX, spotZ);
     else this.wayCount[body] = 0;
     if (lag > (this.recovering[body] === 1 || this.limps[body] === 1 ? REJOIN_LEASH : LEASH) && !kept) return this.release(body);
+    // Not before it is at its spot: it would jump there.
+    if (!kept && lag < STAND_REACH && isAnimal(poses, civilian) && !this.isTouched(body, poses, civilian)) return this.release(body);
     const yaw = poses.yaw[civilian]!;
     const pace = poses.speed[civilian]!;
     if (lag < STAND_REACH) this.limps[body] = 0;
@@ -458,7 +486,7 @@ export class OpenWorldBodies {
     }
     const vx = detSin(yaw) * pace + CATCH_UP * (spotX - _path.x);
     const vz = detCos(yaw) * pace + CATCH_UP * (spotZ - _path.z);
-    this.host.steer(slot, detAtan2(vx, vz), Math.min(this.limps[body] === 1 && lag <= LIMP_REACH ? LIMP_MPS : FASTEST, hypot2(vx, vz)));
+    this.host.steer(slot, detAtan2(vx, vz), Math.min(this.limps[body] === 1 && lag <= LIMP_REACH ? LIMP_MPS : Math.max(FASTEST, pace), hypot2(vx, vz)));
   }
 
   /** Body `body` of `civilian` lies, or stands again after it was dragged, at `_torso`: her row is told of it (`fell`), and the body waits here for that. */
@@ -496,9 +524,9 @@ export class OpenWorldBodies {
     return count > 1;
   }
 
-  /** Whether civilian `civilian` may have a body: a person (a body is a human dummy) shown, within `radius` of the eye, and, unless `hooked`, walking or standing about, on the street (not on a stoop) and not in a building. The hook (`hooked`) takes her wherever she is drawn and whatever she does: a counter, a seat, a stoop, a room, an arrest. */
+  /** Whether civilian `civilian` may have a body: shown, within `radius` of the eye, and, unless `hooked`, walking or standing about, on the street (not on a stoop) and not in a building. The hook (`hooked`) takes her wherever she is drawn and whatever she does: a counter, a seat, a stoop, a room, an arrest. */
   private eligible(poses: CrowdPoses, civilian: number, eyeX: number, eyeZ: number, radius: number, hooked = false): boolean {
-    if (poses.shown[civilian] === 0 || poses.look[civilian]! >>> LOOK.speciesShift !== SPECIES.person) return false;
+    if (poses.shown[civilian] === 0) return false;
     if (!hooked && !BODY_ACTIVITY.has(poses.activity[civilian]!)) return false;
     const x = poses.x[civilian]!;
     const z = poses.z[civilian]!;
@@ -508,24 +536,56 @@ export class OpenWorldBodies {
     return !this.buildings.inside(poses.x, poses.z, civilian);
   }
 
-  /** The nearest eligible civilians this machine's eye sees, without a body, take the free ones, nearest first, while there are any. */
+  /** The nearest eligible civilians this machine's eye sees, without a body, take the free ones, nearest first, while there are any: the people, then the cats and dogs, whose bodies a person takes when there is no other. */
   private fill(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight | null): void {
     if (sight !== null) sight.probe.radius = BODY_SIGHT_RADIUS;
-    for (let taken = this.count(); taken < this.size; taken++) {
-      let nearest = NOBODY;
-      let nearestDistance = NEAR_RADIUS;
-      for (let civilian = 0; civilian < this.held.length; civilian++) {
-        if (this.bodyOf[civilian]! !== NOBODY || !this.eligible(poses, civilian, eyeX, eyeZ, nearestDistance)) continue;
-        if (sight !== null) {
-          sight.probe.x = poses.x[civilian]!;
-          sight.probe.z = poses.z[civilian]!;
-          if (!sight.seenAtProbe()) continue;
-        }
-        nearestDistance = hypot2(poses.x[civilian]! - eyeX, poses.z[civilian]! - eyeZ);
-        nearest = civilian;
-      }
-      if (nearest === NOBODY || !this.give(poses, nearest)) return;
+    for (;;) {
+      const isFull = this.count() >= this.size;
+      if (isFull && this.toGiveUp(OWN_CLASS, eyeX, eyeZ) === NOBODY) return;
+      let next = this.nearestWithout(poses, eyeX, eyeZ, sight, false);
+      if (next === NOBODY && !isFull) next = this.nearestWithout(poses, eyeX, eyeZ, sight, true);
+      if (next === NOBODY || (isFull && !this.giveUpFor(OWN_CLASS, eyeX, eyeZ)) || !this.give(poses, next)) return;
     }
+  }
+
+  /** The nearest person (or, `animals`, cat or dog a player comes at) who may have a body, has none and is seen, NOBODY for none. */
+  private nearestWithout(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight | null, animals: boolean): number {
+    let nearest = NOBODY;
+    let nearestDistance = NEAR_RADIUS;
+    for (let civilian = 0; civilian < this.held.length; civilian++) {
+      if (this.bodyOf[civilian]! !== NOBODY || isAnimal(poses, civilian) !== animals || !this.eligible(poses, civilian, eyeX, eyeZ, nearestDistance) || (animals && !this.isMetSoon(poses, civilian))) continue;
+      if (sight !== null) {
+        sight.probe.x = poses.x[civilian]!;
+        sight.probe.z = poses.z[civilian]!;
+        if (!sight.seenAtProbe()) continue;
+      }
+      nearestDistance = hypot2(poses.x[civilian]! - eyeX, poses.z[civilian]! - eyeZ);
+      nearest = civilian;
+    }
+    return nearest;
+  }
+
+  /** Whether the cat or dog body `body` stands for is still in a player's way, or was a moment ago. */
+  private isTouched(body: number, poses: CrowdPoses, civilian: number): boolean {
+    if (this.isMetSoon(poses, civilian)) this.touchedUntil[body] = this.seconds + TOUCH_KEEPS;
+    return this.seconds < this.touchedUntil[body]!;
+  }
+
+  /** Whether a player on foot, this machine's own or another whose body stands here, will be at row `row` within `TOUCH_SOON` s, as the two go now. */
+  private isMetSoon(poses: CrowdPoses, row: number): boolean {
+    if (this.host.holds(OWN_PLAYER_SLOT) && this.isComingAt(OWN_PLAYER_SLOT, poses, row)) return true;
+    for (let body = 0; body < this.size; body++) if (this.resident[body]! !== NOBODY && this.classOf[body] === PLAYER_CLASS && this.isComingAt(this.slot[body]!, poses, row)) return true;
+    return false;
+  }
+
+  private isComingAt(slot: number, poses: CrowdPoses, row: number): boolean {
+    if (!this.host.motion(slot, _motion)) return false;
+    const dx = poses.x[row]! - _motion.x;
+    const dz = poses.z[row]! - _motion.z;
+    const gap = hypot2(dx, dz);
+    const pace = poses.speed[row]!;
+    const closing = gap > 0 ? ((_motion.vx - detSin(poses.yaw[row]!) * pace) * dx + (_motion.vz - detCos(poses.yaw[row]!) * pace) * dz) / gap : 0;
+    return gap - closing * TOUCH_SOON < TOUCH_M;
   }
 
   /** Stands a body for civilian \`civilian\` in a free slot; false when there is none, or the world is not up yet. */
@@ -544,7 +604,7 @@ export class OpenWorldBodies {
     const feet = Math.abs(poses.feetY[civilian]! - ground) > ON_STREET ? poses.feetY[civilian]! : ground;
     const started = this.host.start(x, feet, z, yaw, _look, slot, detSin(yaw) * speed, detCos(yaw) * speed);
     if (started < 0) return false;
-    this.seat(body, civilian, started);
+    this.seat(body, civilian, started, isAnimal(poses, civilian) ? ANIMAL_CLASS : OWN_CLASS);
     return true;
   }
 
@@ -564,7 +624,7 @@ export class OpenWorldBodies {
   }
 
   /** Body `body` is `person`'s, standing in pool slot `slot`: this machine's own until `takeFor` has it follow a record. */
-  private seat(body: number, person: number, slot: number): void {
+  private seat(body: number, person: number, slot: number, classOf: number): void {
     this.resident[body] = person;
     this.slot[body] = slot;
     this.downFor[body] = 0;
@@ -573,9 +633,10 @@ export class OpenWorldBodies {
     this.limps[body] = 0;
     this.wayCount[body] = 0;
     this.hookedUntil[body] = -Infinity;
+    this.touchedUntil[body] = this.seconds + TOUCH_KEEPS;
     this.struckAt[body] = -Infinity;
     this.followed[body] = 0;
-    this.classOf[body] = OWN_CLASS;
+    this.classOf[body] = classOf;
     this.bodyOf[person] = body;
     if (person < this.held.length) this.held[person] = this.drawn[person] = 1;
   }
@@ -587,7 +648,7 @@ export class OpenWorldBodies {
     if (followAnchor(this.host, slot, this.target[body]!, this.cap[body]!) !== FOLLOW.restand) return;
     const t = this.target[body]!;
     this.host.stop(slot);
-    const started = this.host.start(t.x, t.y - TORSO_ABOVE_FEET * statureOf(this.looks[body]!), t.z, t.heading, this.looks[body]!, slot, t.vx, t.vz);
+    const started = this.host.start(t.x, t.y - torsoOver(this.looks[body]!), t.z, t.heading, this.looks[body]!, slot, t.vx, t.vz);
     if (started < 0) return this.forget(body);
     this.slot[body] = started;
   }
@@ -598,13 +659,12 @@ export class OpenWorldBodies {
     if (this.count() === this.size && !this.giveUpFor(classOf, eyeX, eyeZ)) return false;
     const slot = this.nextSlot();
     if (slot < 0) return false;
-    const started = this.host.start(t.x, t.y - TORSO_ABOVE_FEET * statureOf(look), t.z, t.heading, look, slot, t.vx, t.vz);
+    const started = this.host.start(t.x, t.y - torsoOver(look), t.z, t.heading, look, slot, t.vx, t.vz);
     if (started < 0) return false;
     let body = 0;
     while (this.resident[body]! !== NOBODY) body++;
-    this.seat(body, person, started);
+    this.seat(body, person, started, classOf);
     this.followed[body] = 1;
-    this.classOf[body] = classOf;
     this.cap[body] = cap;
     copyLook(look, this.looks[body]!);
     copyMotion(t, this.target[body]!);
@@ -613,6 +673,14 @@ export class OpenWorldBodies {
 
   /** The body of the highest class number above `classOf` (the farthest from the eye among those) that nothing holds, lies, recovers or has just been struck is let go; whether one was. */
   private giveUpFor(classOf: number, eyeX: number, eyeZ: number): boolean {
+    const chosen = this.toGiveUp(classOf, eyeX, eyeZ);
+    if (chosen === NOBODY) return false;
+    this.release(chosen);
+    return true;
+  }
+
+  /** The body `giveUpFor` lets go, NOBODY when there is none. */
+  private toGiveUp(classOf: number, eyeX: number, eyeZ: number): number {
     let chosen = NOBODY;
     let chosenDistance = -1;
     for (let body = 0; body < this.size; body++) {
@@ -625,9 +693,7 @@ export class OpenWorldBodies {
       chosen = body;
       chosenDistance = distance;
     }
-    if (chosen === NOBODY) return false;
-    this.release(chosen);
-    return true;
+    return chosen;
   }
 
   /** Person `person`'s body follows target `t` as a body of class `classOf`, at most `cap` m/s. */
@@ -723,6 +789,12 @@ export class OpenWorldBodies {
   standing(person: number): boolean {
     const slot = this.slotOfPerson(person);
     return slot !== NOBODY && this.host.standing(slot);
+  }
+
+  /** Whether person `person`'s body is down, taken by the hook or not yet back at her spot: nobody has its leash then. */
+  isAstray(person: number): boolean {
+    const body = this.bodyOf[person]!;
+    return body !== NOBODY && (this.recovering[body] === 1 || this.seconds < this.hookedUntil[body]! || this.host.roped(this.slot[body]!) || !this.host.standing(this.slot[body]!));
   }
 
   /** The person the body in pool slot `slot` stands for, -1 for none. */

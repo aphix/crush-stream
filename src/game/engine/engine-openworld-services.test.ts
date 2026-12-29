@@ -5,7 +5,7 @@ import { newCrowd, stepUntilShown } from "../ai/civilians/civilian-crowd.test-ut
 import { SERVICE } from "../ai/civilians/litter-table.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
-import { ServiceCars } from "./engine-openworld-services.ts";
+import { ServiceCars, TOW_CAR } from "./engine-openworld-services.ts";
 
 const map = buildOpenWorldMap(layOutLots());
 const PEOPLE = 60;
@@ -37,6 +37,21 @@ describe("given the services' cars told through the host's log", () => {
     expect([guest.carOf[SERVICE.bus], guest.carOf[SERVICE.truck]], "the guest's").toEqual([-1, 4]);
   });
 
+  // mutation: sed -i 's/^const CARS_TOLD = SERVICES + 1;/const CARS_TOLD = SERVICES;/' src/game/engine/engine-openworld-services.ts
+  it("when the host sends the garage's tow truck out beside the bus, then who joins has both, and none once it is in again", () => {
+    const crowd = newCrowd(map, PEOPLE);
+    stepUntilShown(crowd);
+    const host = new ServiceCars();
+    host.desk(map, crowd).car(SERVICE.bus, 8);
+    host.tell(crowd, TOW_CAR, 10);
+    const joiner = new ServiceCars();
+    joiner.hear(crowd.eventLog());
+    expect([joiner.carOf[SERVICE.bus], joiner.carOf[TOW_CAR]], "the joiner's").toEqual([8, 10]);
+    host.tell(crowd, TOW_CAR, -1);
+    joiner.hear(crowd.eventLog());
+    expect([joiner.carOf[SERVICE.bus], joiner.carOf[TOW_CAR]], "it is in").toEqual([8, -1]);
+  });
+
   // mutation: in engine-openworld-services.ts `desk`, `if (this.carOf[service] === carIndex) return;` before the event is raised
   it("when the log has forgotten the morning's cars and the same two are stood up again, then who joins then knows them (he saw two plain pickups)", () => {
     const crowd = newCrowd(map, PEOPLE);
@@ -51,7 +66,7 @@ describe("given the services' cars told through the host's log", () => {
     for (let event = 0; event < EVENT_LOG_CAPACITY; event++) crowd.raiseEvent(EVENT_KIND.footChase, 0);
     const early = new ServiceCars();
     early.hear(crowd.eventLog());
-    expect([...early.carOf], "control: the log names neither").toEqual([-1, -1]);
+    expect([...early.carOf], "control: the log names none").toEqual([-1, -1, -1]);
     standUp();
     const joiner = new ServiceCars();
     joiner.hear(crowd.eventLog());

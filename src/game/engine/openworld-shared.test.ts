@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
+import { SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { createCrowdPoses, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { addBodyRecord, addHidden, BODY_FLAG, BODY_KIND, BODY_POSTURE, clearBodyFrame, makeBodyFrame, readBodyFrame, writeBodyFrame, type BodyFrame } from "../net/body-codec.ts";
@@ -34,7 +36,8 @@ const strikeOn = (guard: number): FigureStrike => ({ guard, car: 0, x: 0, y: 0, 
 
 /** A host's and a guest's bodies, each on a world of its own, over one crowd; the host's frame is heard by the guest each step. The guest's eye stands `eyeAway` m from the origin, along z. */
 class Rig {
-  readonly poses = createCrowdPoses(CAPACITY);
+  /** The last row a dog's of the table. */
+  readonly poses = createCrowdPoses(CAPACITY - 1, 1);
   readonly hostFake = new FakeBodyHost();
   readonly guestFake = new FakeBodyHost();
   readonly hostBodies = new OpenWorldBodies(this.hostFake, [], CAPACITY, HOST_BODIES);
@@ -186,8 +189,56 @@ describe("given a phone guest whose three bodies are its own civilians, the near
   });
 });
 
+describe("given a dog of the table the host's hook holds", () => {
+  const DOG_ROW = CAPACITY - 1;
+  const dogOut = (eyeAway: number): Rig => {
+    const rig = new Rig(PHONE_BODIES, eyeAway);
+    standing(rig, DOG_ROW, 3, 0);
+    rig.poses.look[DOG_ROW] = ((SPECIES.dog << LOOK.speciesShift) | 1) >>> 0;
+    return rig;
+  };
+
+  // mutation: sed -i 's/this.drawnAs\[person\] !== DRAWN.none || this.world.bodies/this.world.bodies/' src/game/engine/openworld-shared.ts
+  it.each([
+    ["near by", EYE_AWAY_M],
+    ["60 m off", FAR_EYE_AWAY_M],
+  ])("when a guest %s hears of it, then nobody holds its leash there from that frame on; and with no record she holds it", (_, eyeAway) => {
+    const rig = dogOut(eyeAway);
+    rig.run(0.2);
+    expect(rig.shared.isAstray(DOG_ROW), "before").toBe(false);
+    rig.handWritten.push({ civilian: DOG_ROW, x: 6, z: -4, posture: BODY_POSTURE.stand, torso: 0.4 });
+    rig.step();
+    expect(rig.shared.isAstray(DOG_ROW), "on the host's hook").toBe(true);
+    rig.handWritten.pop();
+    rig.run(10);
+    expect(rig.shared.isAstray(DOG_ROW), "let go and back").toBe(false);
+  });
+
+  // mutation: sed -i 's/^    this.idCounts = Uint16Array.of(capacity, /    this.idCounts = Uint16Array.of(capacity - 1, /' src/game/engine/openworld-shared.ts
+  it("when a guest near by hears of it, then a body of its own stands for the dog at the host's place", () => {
+    const rig = dogOut(EYE_AWAY_M);
+    rig.handWritten.push({ civilian: DOG_ROW, x: 6, z: -4, posture: BODY_POSTURE.stand, torso: 0.4 });
+    rig.run(1.5);
+    const at = { x: 0, y: 0, z: 0 };
+    expect(rig.guestBodies.torsoOf(DOG_ROW, at), "a body for it").toBe(true);
+    expect(hypot2(at.x - 6, at.z + 4), "from the host's place (m)").toBeLessThan(CLOSE_M);
+  });
+
+  // mutation: sed -i 's/^    const over = this.torsoOver(kind, id);/    const over = TORSO_ABOVE_FEET;/' src/game/engine/openworld-shared.ts
+  it("when a guest 60 m off hears of it, then it is drawn there with its paws on the street, and lies when the host's lies", () => {
+    const rig = dogOut(FAR_EYE_AWAY_M);
+    rig.handWritten.push({ civilian: DOG_ROW, x: 6, z: -4, posture: BODY_POSTURE.stand, torso: 0.4 });
+    rig.run(0.2);
+    expect(rig.poses.x[DOG_ROW], "where the host has it").toBeCloseTo(6, 3);
+    expect(rig.poses.feetY[DOG_ROW], "its paws over the street (m)").toBeCloseTo(0, 3);
+    rig.handWritten[0]!.posture = BODY_POSTURE.down;
+    rig.run(0.2);
+    expect(rig.poses.lying[DOG_ROW], "lying").toBe(1);
+  });
+});
+
 describe("given a child of 7 the host's hook holds, 60 m from a guest's eye", () => {
-  // mutation: sed -i 's/^    const over = TORSO_ABOVE_FEET \* this.sizeOf(kind, id);/    const over = TORSO_ABOVE_FEET;/' src/game/engine/openworld-shared.ts
+  // mutation: sed -i 's/^    const over = this.torsoOver(kind, id);/    const over = TORSO_ABOVE_FEET;/' src/game/engine/openworld-shared.ts
   it("when the host's record has her on her feet and then lying, then the guest draws her feet on the street, and her torso where the host has it as she lies", () => {
     const rig = new Rig(PHONE_BODIES, FAR_EYE_AWAY_M);
     const over = TORSO_ABOVE_FEET * STATURE_OF_AGE[7]!;

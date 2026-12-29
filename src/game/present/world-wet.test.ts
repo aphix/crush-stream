@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { stubBrowser } from "../engine/engine-headless.test-util.ts";
-import { MATERIAL_WET, tagMaterial } from "../vehicle/material-class.ts";
+import { MATERIAL_ICE, MATERIAL_SNOW, MATERIAL_WET, tagMaterial } from "../vehicle/material-class.ts";
 import { MAT, MATERIALS, type MaterialId } from "../kernel/material-ids.ts";
 import { SURFACE_IDS } from "../world/catalog.ts";
 import { cellMaterial } from "./track-mesh.ts";
+import { applyMarkMap } from "./engine-marks.ts";
 import { WorldStage } from "./engine-world.ts";
+import { makePrefabMaterials, raceTextures } from "./prefabs.ts";
 import { GarageArt } from "./garage-art.ts";
 import { ShowcaseArt } from "./showcase-art.ts";
 import { must } from "../kernel/must.test-util.ts";
@@ -147,6 +149,57 @@ describe("given a world surface shaded by its material kind (asphalt, soil, wood
   }
 });
 
+describe("given a world surface shaded by its material kind when snow lies", () => {
+  /** The snow a surface of `materialClass` holds (0 to 1) under `snow`, its own normal's up component `up`, where the drifts lie by `noise`: by the shader's own text. */
+  function whiteness(materialClass: MaterialId, snow: number, up: number, noise: number): number {
+    const shader = compile(tagMaterial(new THREE.MeshStandardMaterial(), materialClass));
+    expect(shader.uniforms.materialSnow, "the shared uniform object").toBe(MATERIAL_SNOW);
+    const { fragmentShader } = shader;
+    must(fragmentShader.includes("if (materialSnow > 0.0) {"), "the branch a clear frame does not take");
+    must(fragmentShader.includes("dot(normalize(nonPerturbedNormal)"), "the surface's own normal, not its relief's");
+    const edge = /materialSnowK = smoothstep\(materialDrift, materialDrift \+ ([\d.]+), materialSnow \* materialWetShare \* MATERIAL_SNOW\[materialClass\] \* materialUp\);/.exec(fragmentShader);
+    must(edge, "the drifts' edge");
+    const { from, to } = upLine(fragmentShader);
+    const held = tableOf(fragmentShader, "MATERIAL_SNOW")[MATERIALS[materialClass][1]]! * Number(shader.uniforms.materialWetShare?.value);
+    const drift = (1 - Number(edge[1])) * noise;
+    return step(drift, drift + Number(edge[1]), snow * held * step(from, to, up));
+  }
+
+  // mutation: sed -i 's/dark: 0.15, snow: 1 }/dark: 0.15, snow: 0 }/' src/game/vehicle/material-class.ts
+  // mutation: sed -i 's/ id === MAT.GUN_STEEL ? 0 : 1): T {/ 1): T {/' src/game/vehicle/material-class.ts
+  it("when it is deep, then roofs, lawns, sidewalks and benches are white all over and the road all but bare patches; walls, rooms, glass and a gun in a hand are not", () => {
+    for (const materialClass of [MAT.BUILDING_ROOF, MAT.WINDOW_SILL, MAT.PATCH_GRASS, MAT.CONCRETE, MAT.BENCH_MAPLE]) expect(whiteness(materialClass, 1, 1, 1), MATERIALS[materialClass][0]).toBe(1);
+    expect(whiteness(MAT.ROAD_ASPHALT, 1, 1, 0.3), "the road in a drift").toBe(1);
+    expect(whiteness(MAT.ROAD_ASPHALT, 1, 1, 1), "the road where it blew clear").toBe(0);
+    for (const materialClass of [MAT.BUILDING_WALL, MAT.PATCH_GRASS]) expect(whiteness(materialClass, 1, 0, 0.3), `${MATERIALS[materialClass][0]} upright`).toBe(0);
+    for (const materialClass of [MAT.INDOOR_CONCRETE, MAT.WINDOW_PANE, MAT.GUN_STEEL]) expect(whiteness(materialClass, 1, 1, 0.3), MATERIALS[materialClass][0]).toBe(0);
+  });
+
+  // mutation: sed -i 's/^  materialSnowK \*= 1.0 - .*snowTrodden(materialWorld.xz);/  materialSnowK *= 1.0;/' src/game/vehicle/material-class.ts
+  // mutation: sed -i '/^  applySnowTracks(material);/d' src/game/present/prefabs.ts
+  it("when it is trodden, then a street and a sidewalk's slabs ask the mark map for it, inside the snow's own branch; a roof does not", () => {
+    stubBrowser();
+    const road = tagMaterial(new THREE.MeshStandardMaterial(), MAT.ROAD_ASPHALT);
+    applyMarkMap(road);
+    const slab = makePrefabMaterials(raceTextures(), true).paving;
+    must(slab instanceof THREE.MeshStandardMaterial, "the slabs' material");
+    const asks = (material: THREE.MeshStandardMaterial): boolean => {
+      const { fragmentShader } = compile(material);
+      const branch = fragmentShader.slice(fragmentShader.indexOf("if (materialSnow > 0.0) {"));
+      return fragmentShader.includes("#define SNOW_TRACKS") && /materialSnowK \*= 1\.0 - [\d.]+ \* snowTrodden\(materialWorld\.xz\);/.test(branch);
+    };
+    expect(asks(road), "the street").toBe(true);
+    expect(asks(slab), "the slabs").toBe(true);
+    expect(asks(tagMaterial(new THREE.MeshStandardMaterial(), MAT.BUILDING_ROOF)), "a roof").toBe(false);
+  });
+
+  it("when half of it has melted, then a sidewalk is white in the drifts and bare between them; when none lies, then nothing is white", () => {
+    expect(whiteness(MAT.CONCRETE, 0.5, 1, 0.2), "in a drift").toBe(1);
+    expect(whiteness(MAT.CONCRETE, 0.5, 1, 0.8), "between them").toBe(0);
+    expect(whiteness(MAT.CONCRETE, 0, 1, 0), "with none").toBe(0);
+  });
+});
+
 /** A lit world material's effective dry and wet state, off the program its compile hook builds. */
 function dryAndWet(material: THREE.MeshStandardMaterial) {
   const shader = compile(material);
@@ -187,6 +240,24 @@ describe("given the stage's ground and the showcase's floor", () => {
     expect(MATERIAL_WET.value, "Wet off").toBe(0.4);
     stage.setWeather(null);
     expect(MATERIAL_WET.value, "the course left").toBe(0);
+  });
+
+  // mutation: sed -i 's/ this.weather.ice \/ this.weather.wet;/ 0;/' src/game/present/engine-world.ts
+  it("when half of the water on the ground is frozen, then the ground is told so, a smoother and paler gloss than water's, until the course is left", () => {
+    stubBrowser();
+    const stage = new WorldStage(new THREE.Scene());
+    const shader = compile(tagMaterial(new THREE.MeshStandardMaterial(), MAT.ASPHALT));
+    expect(shader.uniforms.materialIce, "the shared uniform object").toBe(MATERIAL_ICE);
+    const smoothest = /min\(roughnessFactor, mix\(WET_ROUGHNESS, ([\d.]+), materialIce\)\)/.exec(shader.fragmentShader);
+    must(smoothest, "the roughness of ice");
+    expect(Number(smoothest[1]), "the roughness of ice").toBeLessThan(constantOf(shader.fragmentShader, "WET_ROUGHNESS"));
+    stage.setWeather({ ...newWeather(), wet: 0.8, ice: 0.4 });
+    expect(MATERIAL_ICE.value, "the frozen share").toBe(0.5);
+    stage.setWeather({ ...newWeather(), wet: 0.8 });
+    expect(MATERIAL_ICE.value, "a mild rain").toBe(0);
+    stage.setWeather({ ...newWeather(), wet: 0.8, ice: 0.4 });
+    stage.setWeather(null);
+    expect(MATERIAL_ICE.value, "the course left").toBe(0);
   });
 
   it("when the showcase's floor is compiled, then it is a lit wet-prone surface that Wet changes as it does the ground", () => {

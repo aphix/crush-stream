@@ -13,7 +13,6 @@ import {
   CALL_MINUTES,
   CENTIMETRES_PER_METRE,
   DECISION_HZ,
-  FLAG,
   LOOK_ON_DOWNED_MINUTES,
   NEURO_INDOORS_FLOOR,
   NEURO_INDOORS_SLOPE,
@@ -32,7 +31,8 @@ import { residentDraws } from "./civilian-draws.ts";
 import { legPose } from "./civilian-leg.ts";
 import { EVENT_CODE, EVENT_STRESS } from "./civilian-names.ts";
 import { standOutside } from "./civilian-plan.ts";
-import { ageOf, isOffStreet, logHistory, markDirty, residentName, setVisitMood, type CityState } from "./civilian-state.ts";
+import { DOG } from "./dog-table.ts";
+import { ageOf, isDownAt, isOffStreet, logHistory, markDirty, residentName, setVisitMood, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { addStress } from "./civilian-body.ts";
 import { nearestPlaceTo } from "./civilian-map-index.ts";
@@ -114,11 +114,14 @@ export function alarmAt(state: CityState, x: number, z: number, tick: number, vi
   }
 }
 
+/** Where whoever is asked about lies. */
+const down = { x: 0, z: 0 };
+/** The row of `victim`, `NO_PLACE` for a dog of the table, which has none among the residents. */
+const rowOf = (state: CityState, victim: number): number => (victim < state.capacity ? victim : NO_PLACE);
+
 /** Someone run down, seen: the knock's spot is where the alarm is, and the one down is who it is about. */
 export function alarmAtKnock(state: CityState, victim: number, tick: number): void {
-  if ((state.ints[victim * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! & FLAG.hurt) === 0) return;
-  const base = victim * RESIDENT_INT_STRIDE;
-  alarmAt(state, state.ints[base + RESIDENT_INT.knockX]! / CENTIMETRES_PER_METRE, state.ints[base + RESIDENT_INT.knockZ]! / CENTIMETRES_PER_METRE, tick, victim, LOOK_ON_DOWNED_MINUTES, ATTENTION_DOWNED);
+  if (isDownAt(state, victim, down)) alarmAt(state, down.x, down.z, tick, rowOf(state, victim), LOOK_ON_DOWNED_MINUTES, ATTENTION_DOWNED);
 }
 
 /** Whether `resident`, who walks where `state.pose` has her, can stop there and phone: grown, on the pavement, on no way that a car or the bus is timed by, nobody by the hand, and nothing else holding her. */
@@ -150,10 +153,8 @@ function phoneOnTheWay(state: CityState, resident: number, tick: number, x: numb
  * since the machines hear of those at different ticks.
  */
 export function ambulanceCaller(state: CityState, victim: number, tick: number, asHost = false): number {
-  const victimBase = victim * RESIDENT_INT_STRIDE;
-  if ((state.ints[victimBase + RESIDENT_INT.flags]! & FLAG.hurt) === 0) return -1;
-  const x = state.ints[victimBase + RESIDENT_INT.knockX]! / CENTIMETRES_PER_METRE;
-  const z = state.ints[victimBase + RESIDENT_INT.knockZ]! / CENTIMETRES_PER_METRE;
+  if (!isDownAt(state, victim, down)) return -1;
+  const { x, z } = down;
   let caller = -1;
   let nearest = Infinity;
   for (let resident = 0; resident < state.capacity; resident++) {
@@ -174,15 +175,14 @@ export function ambulanceCaller(state: CityState, victim: number, tick: number, 
 export function callAmbulanceFor(state: CityState, victim: number, tick: number): void {
   const caller = ambulanceCaller(state, victim, tick);
   if (caller === -1) return;
-  const victimBase = victim * RESIDENT_INT_STRIDE;
-  const x = state.ints[victimBase + RESIDENT_INT.knockX]! / CENTIMETRES_PER_METRE;
-  const z = state.ints[victimBase + RESIDENT_INT.knockZ]! / CENTIMETRES_PER_METRE;
+  const { x, z } = down;
   const base = caller * RESIDENT_INT_STRIDE;
   state.ints[base + RESIDENT_INT.alarmTick] = tick;
   state.ints[base + RESIDENT_INT.alarmX] = Math.round(x * CENTIMETRES_PER_METRE);
   state.ints[base + RESIDENT_INT.alarmZ] = Math.round(z * CENTIMETRES_PER_METRE);
-  state.ints[base + RESIDENT_INT.alarmVictim] = victim;
+  state.ints[base + RESIDENT_INT.alarmVictim] = rowOf(state, victim);
   if (seeingFrom(state, caller, tick) === SEES.walking) phoneOnTheWay(state, caller, tick, x, z);
   else standOutside(state, caller, tick, PURPOSE.callAmbulance, CALL_MINUTES * TICKS_PER_GAME_MINUTE);
-  noteSight(state, caller, EVENT_CODE.calledAmbulance, residentName(state, victim), tick);
+  if (victim < state.capacity) noteSight(state, caller, EVENT_CODE.calledAmbulance, residentName(state, victim), tick);
+  else noteSight(state, caller, EVENT_CODE.calledForDog, state.dogs.get(victim - state.capacity, DOG.name), tick);
 }

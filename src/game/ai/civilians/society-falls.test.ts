@@ -3,6 +3,7 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, HURT_PACE, NO_INDEX, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, SPECIES, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { queueEvents, spotSubject } from "./civilian-events.ts";
+import { newCrowd } from "./civilian-crowd.test-util.ts";
 import { buildFixtureMap } from "./civilian-graph.test-util.ts";
 import { LegPose, legPose } from "./civilian-leg.ts";
 import { runTicks, stateDigest } from "./civilian-run.test-util.ts";
@@ -15,13 +16,13 @@ const MAP = buildFixtureMap();
 const pose = new LegPose();
 const reading = new ActivityReading();
 
-/** A city at the first tick somebody is three ticks into a walk with half a minute of it to go, on foot all the way (or with a car or bus in it: `rides`), and who. */
-function outWalking(rides = false): { state: CityState; walker: number } {
+/** A city at the first tick somebody is three ticks into a walk with half a minute of it to go, on foot all the way (or with a car or bus in it: `rides`), and who; `animal`: a cat or dog among the residents. */
+function outWalking(rides = false, animal = false): { state: CityState; walker: number } {
   const state = createCityState(9, MAP, 60);
   for (let step = 0; step < 3 * TICKS_PER_GAME_DAY; step++) {
     computeTick(state, state.nextTick);
-    for (let walker = state.cast.length; walker < state.capacity; walker++) {
-      if (intAt(state, walker, RESIDENT_INT.species) !== SPECIES.person || intAt(state, walker, RESIDENT_INT.pathCount) < 3 || (intAt(state, walker, RESIDENT_INT.driveFirst) !== NO_INDEX) !== rides) continue;
+    for (let walker = animal ? 0 : state.cast.length; walker < state.capacity; walker++) {
+      if ((intAt(state, walker, RESIDENT_INT.species) !== SPECIES.person) !== animal || intAt(state, walker, RESIDENT_INT.alive) === 0 || intAt(state, walker, RESIDENT_INT.pathCount) < 3 || (intAt(state, walker, RESIDENT_INT.driveFirst) !== NO_INDEX) !== rides) continue;
       const ends = rides ? intAt(state, walker, RESIDENT_INT.driveLeaveTick) : intAt(state, walker, RESIDENT_INT.arriveTick);
       if (intAt(state, walker, RESIDENT_INT.departTick) <= state.nextTick - 3 && ends - state.nextTick >= (rides ? 4 : 60)) return { state, walker };
     }
@@ -109,5 +110,34 @@ describe("given somebody who falls on her way to the car or the bus she is about
     const at = drawn(state, walker, struck + EVENT_LEAD_TICKS);
     expect(hypot2(at.x - was.x, at.z - was.z), "metres from where she fell").toBeLessThan(0.05);
     expect(intAt(state, walker, RESIDENT_INT.driveFirst), "no ride in her walk").toBe(NO_INDEX);
+  });
+});
+
+describe("given a cat or dog among the residents, struck off its feet on its way", () => {
+  // mutation: sed -i 's/^  if (state.ints\[base + RESIDENT_INT.alive\] === 0) return;/  if (state.ints[base + RESIDENT_INT.species] !== 0) return;/' src/game/ai/civilians/society-falls.ts
+  it("when its row hears of it, then it is where it lay and goes on from there, and has not gone on without its body", () => {
+    const { state, walker } = outWalking(false, true);
+    const struck = state.nextTick;
+    const was = drawn(state, walker, struck);
+    queueEvents(state, struck, fall(walker, struck, was.x + 2, was.z));
+    runTicks(state, EVENT_LEAD_TICKS + 1);
+    const heard = struck + EVENT_LEAD_TICKS;
+    const stands = drawn(state, walker, heard);
+    expect(hypot2(stands.x - was.x - 2, stands.z - was.z), "metres from where it lay when the row knows").toBeLessThan(0.05);
+    runTicks(state, 16);
+    const later = drawn(state, walker, heard + 15);
+    expect(hypot2(later.x - stands.x, later.z - stands.z), "metres it has gone since").toBeGreaterThan(1);
+    expect(hypot2(later.x - stands.x, later.z - stands.z), "metres it has gone since: at a hurt one's pace").toBeLessThan(12);
+  });
+
+  // mutation: sed -i 's/return resident < this.poses.count \&\& this.raiseAt(/return this.raiseAt(/' src/game/ai/civilians/civilian-crowd.ts
+  it("when a dog that is no resident falls, then the log has nothing of it and its body is told to run after its row; a resident's fall is in the log", () => {
+    const crowd = newCrowd(MAP, 20);
+    crowd.step(1, [], true);
+    const before = crowd.eventLog().length;
+    expect(crowd.raiseFall(crowd.poses.count, 3, 4), "the dog's").toBe(false);
+    expect(crowd.eventLog().length, "entries of the dog's").toBe(before);
+    expect(crowd.raiseFall(0, 3, 4), "a resident's").toBe(true);
+    expect(crowd.eventLog().length, "entries of the resident's").toBeGreaterThan(before);
   });
 });

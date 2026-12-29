@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_VOLUMES } from "./audio-mix.ts";
-import { busReadings } from "./bus-levels.test-util.ts";
+import { BUS_FULL, busGain, DEFAULT_VOLUMES } from "./audio-mix.ts";
+import { busReadings, momentaryDb, realDrag } from "./bus-levels.test-util.ts";
+import { centroidOf } from "./hit-sound.test-util.ts";
+import { SAMPLE_RATE } from "./mix-render.test-util.ts";
 
 /** Each bus's reference sound at the default sliders, loudest 400 ms RMS before the master chain (dBFS): the owner's balance from the earlier build, raised 0.8 dB for the quieter master (glass and world sit under the old -32 to -27 window by his choice), engines and tyres 3 dB over it, music's quiet Calm passage under the duck the player's engine puts on it. */
 const DEFAULT_LEVELS = { engines: -26.9, tyres: -27.4, hits: -30.4, glass: -33.8, ambient: -41.2, ui: -30.7, music: -33.6 } as const;
@@ -15,6 +17,18 @@ const MUSIC_SPLIT_DB = 1;
 const BED_UNDER_DB = [5, 12] as const;
 
 describe("given the sliders at their defaults", () => {
+  // mutation: sed -i 's/^const SCRAPE_LOUDEST_SHARE = 2;/const SCRAPE_LOUDEST_SHARE = 1;/' src/game/present/hit-scrapes.ts
+  it("when a loose panel drags along the road at 15, 30 and 40 m/s, then at 30 it is at least 4 dB louder than at 15 and sounds the same, at 40 no louder than at 30, and it stays under the player's engine at full load", async () => {
+    const [town, fast, faster] = await Promise.all([15, 30, 40].map(realDrag));
+    const db = (x: Float32Array): number => momentaryDb(x, SAMPLE_RATE);
+    expect(db(fast!) - db(town!), "30 over 15 m/s (dB)").toBeGreaterThanOrEqual(4);
+    expect(db(faster!) - db(fast!), "40 over 30 m/s (dB)").toBeCloseTo(0, 6);
+    expect(centroidOf(fast!, SAMPLE_RATE) / centroidOf(town!, SAMPLE_RATE), "the sound's middle pitch, 30 over 15 m/s").toBeCloseTo(1, 1);
+    const crashBusDb = 20 * Math.log10(busGain(DEFAULT_VOLUMES.crashes, BUS_FULL.hits) * Math.SQRT1_2);
+    const engine = (await busReadings()).find((r) => r.bus === "engines")!.momentaryDb;
+    expect(db(fast!) + crashBusDb, "the drag at 30 m/s against the engine at full load (dBFS)").toBeLessThan(engine);
+  });
+
   it("when each bus's reference sound is read before the master chain, then every bus is within 0.5 dB of its anchor, engines and tyres sit 2.5 dB or more over the crashes, Calm's quiet passage sits as far under the crashes as its median over the engine (the music under the engine's duck), and the bed 5 to 12 dB under the quietest other bus", async () => {
     const readings = await busReadings();
     const levels = new Map(readings.map((r) => [r.bus, r.momentaryDb]));

@@ -176,7 +176,7 @@ export function makeWorld(survivalCourse?: unknown): World {
     heardMeter: () => null,
     afoot: (i) => w.away === i,
     roped: () => false,
-    led: () => false,
+    led: () => 0,
     carStood: () => {},
     runsCars: () => !w.guest,
     throwPassenger: () => {},

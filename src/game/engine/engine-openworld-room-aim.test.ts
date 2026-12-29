@@ -274,7 +274,7 @@ function room(bodies: boolean) {
     cities,
     guestJoins(): void {
       guestNet.join("R", "bc");
-      hub.setDelay(hostNet["transport"]!.selfId, guestNet["transport"]!.selfId, LINK_DELAY_MS);
+      hub.impair(hostNet["transport"]!.selfId, guestNet["transport"]!.selfId, { delay: LINK_DELAY_MS });
     },
     /** `n` net frames of 1/30 s. */
     step(n: number): void {

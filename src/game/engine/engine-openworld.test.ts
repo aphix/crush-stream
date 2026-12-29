@@ -6,11 +6,11 @@ import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
 import { carAtWalker, FRAME_SECONDS, newCrowd, shownResident, stepUntilShown } from "../ai/civilians/civilian-crowd.test-util.ts";
 import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, FIGHT_PLAYER, FIGHT_TICKS, FLAG, GENDER, HOURS_PER_GAME_DAY, NEED, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY } from "../ai/civilians/civilian-constants.ts";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
-import { ANIMAL_CHEST_HEIGHT, CHEST_HEIGHT, LOOK, CROWD_TIER_SCALE, LOOK_HZ, POPULATION, POPULATION_TIER, WALKER_BEARING_STEPS, WRECK_SPEED } from "../ai/civilians/civilian-crowd-constants.ts";
+import { CHEST_HEIGHT, LOOK, CROWD_TIER_SCALE, LOOK_HZ, POPULATION, POPULATION_TIER, WALKER_BEARING_STEPS, WRECK_SPEED } from "../ai/civilians/civilian-crowd-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { chestMet, LookRay, placeMet } from "../ai/civilians/civilian-look.ts";
 import { residentNameText } from "../ai/civilians/civilian-mood.ts";
-import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { chestOver, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { SUBJECT } from "../ai/openworld-auto/auto-director.ts";
 import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
 import { launch, pooledCar } from "../contact/crash-scenarios.test-util.ts";
@@ -139,7 +139,7 @@ class Harness {
     },
     ...(bodies === null ? {} : { bodies }),
     ...(traffic ? { traffic: { ...new FakeField().ports, setFreeDrivers: () => {}, makeLights: () => ({ update: () => {}, dispose: () => {} }) } } : {}),
-    ...(police ? { law: { solids: () => null, playerBusted: () => {}, sirens: () => {}, lineOfSight: () => true, footArrest: IDLE_FOOT_ARREST } } : {}),
+    ...(police ? { law: { solids: () => null, playerBusted: () => {}, sirens: () => {}, lineOfSight: () => true, actorDoes: () => {}, fells: () => {}, footArrest: IDLE_FOOT_ARREST } } : {}),
     strikeWalker: (dirX, dirZ) => void this.strikes.push({ dirX, dirZ }),
     staggerWalker: (dirX, dirZ) => void this.staggers.push({ dirX, dirZ }),
     hookWallHits: (listener) => {
@@ -502,7 +502,7 @@ describe("given the hook aimed at the drawn people of the open world", () => {
   it("when the sight line passes a foot cop's chest far from any civilian, then the reticle names him, and the fire downs him where he stands, thrown and logged", () => {
     const harness = hostWithBodies();
     eyeNear(harness, 5000, 5000, 0);
-    const people = harness.crowd().poses.count;
+    const people = harness.crowd().poses.bodies;
     const cops = harness.director["law"]!.copPoses;
     cops.shown[2] = 1;
     cops.x[2] = 5000;
@@ -523,7 +523,7 @@ describe("given the hook aimed at the drawn people of the open world", () => {
   it("when a cop is hooked, then no body of the civilians' pool is stood for him", () => {
     const harness = hostWithBodies();
     eyeNear(harness, 5000, 5000, 0);
-    const people = harness.crowd().poses.count;
+    const people = harness.crowd().poses.bodies;
     const cops = harness.director["law"]!.copPoses;
     cops.shown[1] = 1;
     cops.x[1] = 5000;
@@ -538,7 +538,7 @@ describe("given the hook aimed at the drawn people of the open world", () => {
     poses.shown[1] = 1;
     poses.x[1] = 5000;
     poses.z[1] = 5000;
-    const people = harness.crowd().poses.count;
+    const people = harness.crowd().poses.bodies;
     const met = { index: -1, along: 0 };
     harness.director.hookMet(rayAtChest(5000, 0, 5000), 60, met);
     expect(met.index, "the medic's number past the cops'").toBe(people + FOOT_COP_COUNT + 1);
@@ -589,11 +589,11 @@ describe("given the hook aimed at the drawn people of the open world", () => {
     harness.director["bodies"]!.dispose();
     const { poses } = harness.crowd();
     poses.look[c] = ((species << LOOK.speciesShift) | (poses.look[c]! & ((1 << LOOK.speciesShift) - 1))) >>> 0;
-    const chest = species === SPECIES.person ? CHEST_HEIGHT : ANIMAL_CHEST_HEIGHT;
-    return { c, ray: rayAtChest(poses.x[c]!, poses.feetY[c]! + chest - CHEST_HEIGHT, poses.z[c]!) };
+    return { c, ray: rayAtChest(poses.x[c]!, poses.feetY[c]! + chestOver(poses, c) - CHEST_HEIGHT, poses.z[c]!) };
   }
 
-  it("when the sight line passes a cat's or a dog's chest, then the reticle names no one; a person at the same spot is named", () => {
+  // mutation: sed -i 's/^  return CHEST_OF_SPECIES\[poses.look\[row\]! >>> LOOK.speciesShift\]! \* sizeOf(poses, row);/  return CHEST_OF_SPECIES[0]!;/' src/game/ai/civilians/crowd-poses.ts
+  it("when the sight line passes a cat's or a dog's chest, then the reticle names it as it names a person there, and a body of its own size is stood for it", () => {
     const harness = hostWithBodies();
     const person = aimedAt(harness, SPECIES.person);
     const met = { index: -1, along: 0 };
@@ -602,7 +602,8 @@ describe("given the hook aimed at the drawn people of the open world", () => {
     for (const species of [SPECIES.cat, SPECIES.dog]) {
       const animal = aimedAt(harness, species);
       harness.director.hookMet(animal.ray, 60, met);
-      expect(met.index, `species ${species}`).toBe(-1);
+      expect(met.index, `species ${species}`).toBe(animal.c);
+      expect(harness.director.hookBody(animal.c), `species ${species}: a body on the hook`).toBeGreaterThanOrEqual(0);
     }
   });
 
@@ -650,7 +651,7 @@ describe("given the hook aimed at the drawn people of the open world", () => {
     cops.x[1] = x;
     cops.z[1] = z;
     cops.feetY[1] = 0;
-    return harness.crowd().poses.count + 1;
+    return harness.crowd().poses.bodies + 1;
   }
 
   /** A building a chest-high ray, level along its own depth axis from 40 m out, enters first: the ray, and the point `behind` m past its middle on the ray's line. */
@@ -694,7 +695,7 @@ describe("given the hook aimed at the drawn people of the open world", () => {
   it("when a cop the hook took is up again after his time, then the dummy thrown for him is the one taken away, and not before", () => {
     const harness = hostWithBodies();
     eyeNear(harness, 5000, 5000, 0);
-    const people = harness.crowd().poses.count;
+    const people = harness.crowd().poses.bodies;
     const cops = harness.director["law"]!.copPoses;
     cops.shown[2] = 1;
     cops.x[2] = 5000;
@@ -715,7 +716,7 @@ describe("given the hook aimed at the drawn people of the open world", () => {
     poses.shown[0] = 1;
     poses.x[0] = 5000;
     poses.z[0] = 5000;
-    const people = harness.crowd().poses.count;
+    const people = harness.crowd().poses.bodies;
     const slot = harness.director.hookBody(people + FOOT_COP_COUNT);
     expect(slot, "a dummy for him").toBeGreaterThanOrEqual(0);
     expect(harness.removed.length, "still there while the ambulance loads").toBe(0);

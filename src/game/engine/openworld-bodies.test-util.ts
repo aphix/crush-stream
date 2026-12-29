@@ -1,8 +1,9 @@
 import { detCos, detSin } from "../kernel/physics-core.js";
-import { type DriverLook, statureOf } from "../present/driver-look.ts";
+import type { DriverLook } from "../present/driver-look.ts";
+import { PERSON } from "../present/ragdoll-body.ts";
+import { rigOfLook, torsoOver } from "../present/ragdoll-rigs.ts";
 import type { FigureStrike } from "../scenes/figure-strike.ts";
 import { BODY_POSTURE, type BodyMotion } from "../net/body-codec.ts";
-import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 
 /** One body of the fake world: where it stands, its steering, whether it is out, on its feet and held up. */
 type FakeBody = { slot: number; x: number; z: number; heading: number; speed: number; out: boolean; standing: boolean; steady: boolean; held: boolean; look: DriverLook; dragX: number; dragZ: number; haulX: number; haulZ: number };
@@ -98,8 +99,12 @@ export class FakeBodyHost {
     return this.ropedSlots.has(slot);
   }
 
-  size(slot: number): number {
-    return statureOf(this.bodies.get(slot)!.look);
+  torsoOver(slot: number): number {
+    return torsoOver(this.bodies.get(slot)!.look);
+  }
+
+  strides(slot: number): boolean {
+    return rigOfLook(this.bodies.get(slot)!.look) === PERSON;
   }
 
   holds(slot: number): boolean {
@@ -126,7 +131,7 @@ export class FakeBodyHost {
     const body = this.bodies.get(slot);
     if (!body?.out) return false;
     out.x = body.x;
-    out.y = this.ground + TORSO_ABOVE_FEET * this.size(slot);
+    out.y = this.ground + this.torsoOver(slot);
     out.z = body.z;
     out.vx = (body.standing ? detSin(body.heading) * body.speed : body.dragX) + body.haulX;
     out.vy = 0;

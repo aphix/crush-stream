@@ -24,7 +24,7 @@ const FRAME_S = 1 / 30;
 const MAP = buildFixtureMap();
 /** The crowd is let out for this long (crowd seconds) after the first person shows, so a good number are out. */
 const MORNING_S = 40;
-/** The crowd's rows are its capacity (population and animals), not its population: the scan is sized with `poses.count`. */
+/** The crowd's rows are its capacity (population and animals) and the dogs after them, not its population: the scan is sized with `poses.bodies`. */
 const POPULATION = 60;
 const SIZES = { residents: POPULATION, cops: 0, cars: 4, events: 512 };
 const DRIVING_MPS = 12;
@@ -59,7 +59,7 @@ function autoOver(crowd: CivilianCrowd | null, fleet: Fleet = { cars: [], reside
     isPlayerCar: (carIndex) => fleet.yours.has(carIndex),
     peerName: () => null,
   };
-  const auto = new OpenWorldAuto(world, { ...SIZES, residents: crowd?.poses.count ?? SIZES.residents }, SEED);
+  const auto = new OpenWorldAuto(world, { ...SIZES, residents: crowd?.poses.bodies ?? SIZES.residents }, SEED);
   auto.begin();
   return auto;
 }
@@ -146,6 +146,26 @@ describe("given the Auto camera on somebody whose body is not where the crowd ha
     }
     expect(auto.cuts).toBe(cuts);
     expect(auto.subject!.id).toBe(her);
+  });
+
+  // mutation: sed -i 's/resident < poses.bodies; resident++/resident < poses.count; resident++/' src/game/ai/openworld-auto/auto-scan.ts
+  it("when a dog that is no resident lies in the street and nobody else is out, then the camera is on it where it lies and through getting up, says whose fall it is, and leaves it once it is back in step", () => {
+    const crowd = morning();
+    crowd.poses.shown.fill(0);
+    const dog = crowd.poses.count;
+    expect(crowd.poses.bodies, "control: the city has such dogs").toBeGreaterThan(dog);
+    const lying = new Map([[dog, { x: 7, y: 0.2, z: 9 }]]);
+    const auto = autoOver(crowd, { cars: [], resident: new Map(), yours: new Set(), ambulance: { car: -1, state: AMBULANCE.idle }, lying });
+    auto.step(FRAME_S);
+    expect(auto.subject, "the subject").toEqual({ kind: SUBJECT.civilian, id: dog });
+    expect(auto.text()?.title, "the bubble").toContain("knocked down");
+    const aimed = new THREE.Vector3();
+    const orbit: AutoOrbit = { held: () => false, aim: (look) => aimed.copy(look), orbit() {}, release() {}, lens: () => 50 };
+    crowd.poses.shown[dog] = 1;
+    crowd.poses.x[dog] = 20;
+    expect(auto.aim(new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 500), OPEN, FRAME_S, orbit), "framed").toBe(true);
+    expect(aimed.x, "up again, its row 13 m on: the aim is at its body").toBe(7);
+    expect(auto.text()?.title, "the bubble, up again").not.toContain("knocked down");
   });
 
   // mutation: sed -i 's/^    this.followThrough();//' src/game/engine/engine-openworld-auto.ts

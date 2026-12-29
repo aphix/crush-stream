@@ -8,7 +8,8 @@ import { GRAVITY } from "../kernel/constants.ts";
 import { MAT } from "../kernel/material-ids.ts";
 import { STRAIGHT_UP } from "../kernel/scalar.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
-import { ANIMAL_SHAPES, NECK_FLOATS, neckTop } from "./animal-figure.ts";
+import { NECK_FLOATS, neckTop } from "./animal-figure.ts";
+import { ANIMAL_SHAPES } from "./animal-shapes.ts";
 import { LEASH_HAND } from "./civilian-anim-clips-daily.ts";
 
 /** A city leash (m), and the cord's width drawn thick enough to be seen from across the street. */

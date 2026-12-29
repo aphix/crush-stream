@@ -454,6 +454,14 @@ export class RaceDirector extends RaceHudLayer {
   /** Per car id, the grid pedal (0-1) its driver held in the host's last message. */
   private readonly heardRev: number[] = [];
 
+  /** Seconds until the rules put car `id` back on the road; Infinity when they are not about to. */
+  respawnIn(id: number): number {
+    const s = this.session;
+    if (s === null || s.phase !== "racing") return Infinity;
+    for (let row = 0; row < s.cars.length; row++) if (s.cars[row]!.id === id) return s.cars[row]!.respawnAt === null ? Infinity : s.cars[row]!.respawnAt! - s.time;
+    return Infinity;
+  }
+
   /** Netplay client: the grid pedal (0-1) car `id`'s driver held in the host's last message; 0 for a car it said nothing of, or a race that is not the host's. */
   heardPedal(id: number): number {
     return this.mirrored ? (this.heardRev[id] ?? 0) : 0;
@@ -593,12 +601,12 @@ export class RaceDirector extends RaceHudLayer {
 
   /** Lobby: car `id` (a peer's request, or this browser's R) back at its spawn, repaired. */
   resetLobbyCar(id: number): void {
-    if (this.free) this.placeLobby(id);
+    if (this.free) this.placeLobby(id, true);
   }
 
   /** R / D-pad down (this browser), or a netplay peer's request for its car `id` (host). */
   requestRespawn(id = this.self): void {
-    if (this.free) this.placeLobby(id);
+    if (this.free) this.placeLobby(id, true);
     else if (this.mayAsk(id)) this.session!.requestRespawn(id);
   }
 
@@ -612,17 +620,17 @@ export class RaceDirector extends RaceHudLayer {
    * It works in a no-reset race and refuses where a tap does (a menu is up, spectating) and in Survival. In the lobby it is a tap: there is no damage worth keeping.
    */
   holdReset(id = this.self): void {
-    if (this.free) this.placeLobby(id);
+    if (this.free) this.placeLobby(id, true);
     else if (this.mayAsk(id)) this.session!.holdReset(id);
   }
 
-  /** What a car led by a cable to `_lead` does: it rolls, and its front wheels turn after the pull, as a towed car's do, only as far as it rolls ahead: `applyDrive` turns a steered car even at rest, and one left standing on the cable would spin on the spot. */
-  private follow(car: DeformableCar): DriveInput {
+  /** What a car led by a cable to `_lead` does (`lead` 1: by its nose, -1: by its tail): it rolls, and turns that end after the pull, as a towed car does, only as far as it rolls that way: `applyDrive` turns a steered car even at rest, and one left standing on the cable would spin on the spot. */
+  private follow(car: DeformableCar, lead: number): DriveInput {
     const dx = _lead.x - car.group.position.x;
     const dz = _lead.z - car.group.position.z;
     const speed = hypot2(car.velocity.x, car.velocity.z);
-    const rolls = Math.max(0, Math.min(1, (car.velocity.x * detSin(car.yaw) + car.velocity.z * detCos(car.yaw)) / LED_ROLL));
-    _led.steer = rolls * pursuitSteer(wrapPi(detAtan2(dx, dz) - car.yaw), hypot2(dx, dz), speed, turnRate(classStats(carClass(car)), speed, SURFACES[SURFACE.asphalt]));
+    const rolls = Math.max(0, Math.min(1, (lead * (car.velocity.x * detSin(car.yaw) + car.velocity.z * detCos(car.yaw))) / LED_ROLL));
+    _led.steer = rolls * pursuitSteer(wrapPi(detAtan2(lead * dx, lead * dz) - car.yaw), hypot2(dx, dz), speed, turnRate(classStats(carClass(car)), speed, SURFACES[SURFACE.asphalt]));
     return _led;
   }
 
@@ -641,8 +649,9 @@ export class RaceDirector extends RaceHudLayer {
         const driven = !own && car.driverOut === null && peer < 0 && !this.seats.has(i) ? (this.freeDrivers?.inputOf(i, dt) ?? null) : null;
         // One the hook's cable has pulled on holds nobody back, or no car could tow it: with nobody in it it rolls, and so does one led from the front with somebody of the city at its wheel (he would steer round the car that tows him), its front wheels turned after the cable. With a load behind him he drives as ever.
         const human = own || peer >= 0 || this.seats.has(i) || car.driverOut !== null;
-        if (!human && this.host.led(i, _lead)) {
-          applyDrive(car, this.follow(car), dt);
+        const lead = human ? 0 : this.host.led(i, _lead);
+        if (lead > 0 || (lead < 0 && driven === null)) {
+          applyDrive(car, this.follow(car, lead), dt);
           continue;
         }
         if (driven !== null) {
@@ -748,6 +757,7 @@ export class RaceDirector extends RaceHudLayer {
     if (!s) return;
     const cars = this.host.live();
     if (s.phase === "finished") {
+      this.markGhosts(s);
       // Over: a race's patrol goes on (a cop no racer is left to chase goes once unseen), and the recorder for the last thrown driver's hold (`CrashRecorder.over`): the reel goes out when it ends.
       if (!this.survival) this.patrol(dt);
       if (!this.recorder.on) return;
@@ -789,6 +799,7 @@ export class RaceDirector extends RaceHudLayer {
     this.recorder.endStep(cars, dt, shape, lone);
     if (racing) this.stalls(s);
     this.drain();
+    this.markGhosts(s);
     this.bubbleAcc += dt;
     if (this.bubbleAcc >= BUBBLE_EVERY) {
       this.bubbleAcc = 0;
@@ -816,6 +827,7 @@ export class RaceDirector extends RaceHudLayer {
   frame(wallDt: number, replay?: ReelPeople): void {
     if (!this.active) return;
     const s = this.session;
+    if (s !== null && this.mirrored) this.markGhosts(s);
     if (this.art) this.art.setLights(s ? s.lights : 0);
     const grounds = this.art?.grounds;
     if (grounds) {
@@ -839,6 +851,15 @@ export class RaceDirector extends RaceHudLayer {
       this.watchLeader();
     }
     this.followSun();
+  }
+
+  /** The cars just put back pass through the others, on the host that steps them and in a guest's picture. */
+  private markGhosts(s: RaceSession): void {
+    const cars = this.host.live();
+    for (let row = 0; row < s.cars.length; row++) {
+      const car = cars[s.cars[row]!.id];
+      if (car !== undefined) car.ghost = s.phase === "racing" && s.cars[row]!.softSince != null;
+    }
   }
 
   readFinish(): void {

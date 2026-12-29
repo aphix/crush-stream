@@ -17,7 +17,7 @@ import { fillCopPoses, liftHeard, newCopPoses, overlaySuspects } from "./crime-p
 import { CRIME_HZ, CRIME_STEP_SECONDS, FOOT_COP_COUNT, GRID_EPSILON, HEARD_COP_DOWN_LATE_SECONDS, HEARD_FOOT_LATE_SECONDS, HEAT_CARS, HEAT_KNOCKS, HEAT_SECONDS, MAX_STEPS_PER_CALL, PATROL_SLOTS, RED_LIGHT_SIGHT } from "./crime-constants.ts";
 import { COP_MODE } from "./foot-cops.ts";
 import { FootLaw } from "./foot-law.ts";
-import type { CrossingSignals, LawPorts, LineOfSight, OffenceSource, Spot } from "./offence-source.ts";
+import type { CrossingSignals, FootDoes, LawPorts, LineOfSight, OffenceSource, Spot } from "./offence-source.ts";
 import { WILL } from "./suspect-will.ts";
 import { PatrolCars, type PatrolCarPorts } from "./patrol-cars.ts";
 import type { ArrestCars } from "./arrests.ts";
@@ -42,6 +42,8 @@ export interface CrimePorts extends LawPorts {
   signals: CrossingSignals | null;
 }
 
+const DOES_NOTHING: FootDoes = { lies: false, strains: false, leaps: false, armed: false };
+
 /** The pursuit strip's numbers: the cops and cars after him, the bust hold run so far, the step the chase is on (`CHASE_STEP`) and the seconds he must stay out of sight for it to come down one. */
 type ChaseReading = { cops: number; hold: number; left: number; step?: number; hide?: number };
 /** Cops a guest's strip counts on each step: his machine has no patrol cars to count. */
@@ -54,7 +56,7 @@ const COPS_HEARD = [0, 1, 2, 2, PATROL_SLOTS] as const;
 export class CrimeScene {
   readonly copPoses: CrowdPoses;
   private readonly law: FootLaw;
-  private readonly patrol: PatrolCars | null;
+  readonly patrol: PatrolCars | null;
   private readonly pack: ChasePack | null;
   /** The chases going on, on the machine that judges them. */
   readonly chases: Chases;
@@ -82,10 +84,13 @@ export class CrimeScene {
   private readonly door: Spot = { x: 0, z: 0 };
   /** The share of the grid step after the last one taken that the poses were drawn at. */
   drawShare = 0;
-  /** Per actor: the crowd second of the latest chase and arrest the host told of, and one waiting for this peer's clock (-1 none) with its cop. */
+  /** Per actor: the crowd second of the latest chase, grip and arrest the host told of, and one waiting for this peer's clock (-1 none) with its cop. */
   private readonly footChaseAt = new Float64Array(PLAYER_ACTORS).fill(-1);
   private readonly footChaseDue = new Float64Array(PLAYER_ACTORS).fill(-1);
   private readonly footChaseCop = new Int8Array(PLAYER_ACTORS);
+  private readonly footGripAt = new Float64Array(PLAYER_ACTORS).fill(-1);
+  private readonly footGripDue = new Float64Array(PLAYER_ACTORS).fill(-1);
+  private readonly footGripCop = new Int8Array(PLAYER_ACTORS);
   private readonly footArrestAt = new Float64Array(PLAYER_ACTORS).fill(-1);
   private readonly footArrestDue = new Float64Array(PLAYER_ACTORS).fill(-1);
   private readonly footArrestCop = new Int8Array(PLAYER_ACTORS);
@@ -201,6 +206,13 @@ export class CrimeScene {
     this.footArrestCop[actor] = cop;
   }
 
+  /** The host's word that cop `cop` has hold of player `actor` at crowd second `seconds`, or that he is loose (-1), heard by a peer: applied once, when this peer's clock reaches it. */
+  hearFootGrip(actor: number, cop: number, seconds: number): void {
+    if (!this.hearsFoot(actor, seconds, this.footGripAt)) return;
+    this.footGripDue[actor] = seconds;
+    this.footGripCop[actor] = cop;
+  }
+
   /** Whether a heard event of `actor` at `seconds` is a new one this peer is not too far past: it is noted in `heardAt` when it is. */
   private hearsFoot(actor: number, seconds: number, heardAt: Float64Array): boolean {
     if (actor < 0 || actor >= PLAYER_ACTORS || seconds <= heardAt[actor]! || this.law.seconds - seconds > HEARD_FOOT_LATE_SECONDS) return false;
@@ -216,12 +228,23 @@ export class CrimeScene {
         this.footChaseDue[actor] = -1;
         player.hearChase(this.footChaseCop[actor]!, chaseDue);
       }
+      // A grip said after the arrest is the blow that ends it: in the order the host said them.
+      const isBlow = this.footArrestDue[actor]! >= 0 && this.footGripDue[actor]! >= this.footArrestDue[actor]!;
+      if (!isBlow) this.applyDueGrip(actor);
       const arrestDue = this.footArrestDue[actor]!;
       if (arrestDue >= 0 && this.law.seconds >= arrestDue) {
         this.footArrestDue[actor] = -1;
         player.hearArrest(this.footArrestCop[actor]!, arrestDue);
       }
+      if (isBlow) this.applyDueGrip(actor);
     }
+  }
+
+  private applyDueGrip(actor: number): void {
+    const due = this.footGripDue[actor]!;
+    if (due < 0 || this.law.seconds < due) return;
+    this.footGripDue[actor] = -1;
+    this.law.players[actor]!.hearGrip(this.footGripCop[actor]!, due);
   }
 
   /** The cops run down since the last call (the host's own hits, a client's heard ones): the engine throws them dressed as police. */
@@ -274,9 +297,10 @@ export class CrimeScene {
   /** Player `actor`'s punch from (x, z), his feet at `feet` m, along (dirX, dirZ): the nearest shown foot cop in reach and arc takes it, the law knows of the fight at once, and his `COP_KO_BLOWS`th blow puts the cop down. False when no cop was hit, or without authority. */
   punchCop(x: number, feet: number, z: number, dirX: number, dirZ: number, seconds: number, actor = this.ports.self()): boolean {
     if (!this.authority) return false;
+    // Whoever has him from behind is hit wherever the blow goes.
+    let nearest = this.law.players[actor]?.strikesOut(seconds) ?? -1;
     const poses = this.copPoses;
-    let nearest = -1;
-    let nearestGap = Infinity;
+    let nearestGap = nearest < 0 ? Infinity : 0;
     for (let cop = 0; cop < FOOT_COP_COUNT; cop++) {
       if (poses.shown[cop] === 0) continue;
       const gap = punchGap(x, z, dirX, dirZ, poses.x[cop]!, poses.z[cop]!, this.copGround(cop) - feet);
@@ -353,6 +377,7 @@ export class CrimeScene {
   /** A car ran a red light at (x, z). A cop who saw it (in range and in sight past the buildings, on foot or in a car) sends a patrol car after it; true when one was sent. */
   reportRedLight(carIndex: number, x: number, z: number): boolean {
     if (this.patrol === null) return false;
+    if (this.ports.graced?.(this.ports.driverActor(carIndex)) === true) return false;
     if (!this.law.copSees(x, z, RED_LIGHT_SIGHT) && !this.patrol.sees(x, z, RED_LIGHT_SIGHT, this.ports.lineOfSight)) return false;
     return this.chases.wantDriver(carIndex, x, z, CHASE_STEP.alone, this.law.seconds);
   }
@@ -372,9 +397,9 @@ export class CrimeScene {
     return this.chases.wantDriver(carIndex, x, z, CHASE_STEP.backup, now);
   }
 
-  /** Player `actor` (a car index; default this machine's own player) on foot, from the engine: where he stands, which way he faces and how fast he moves. Only the host judges him; every peer's copy follows the host's events. */
-  setFoot(present: boolean, x: number, z: number, dirX: number, dirZ: number, speed: number, actor = this.ports.self()): void {
-    this.law.players[actor]?.set(present, x, z, dirX, dirZ, speed);
+  /** Player `actor` (a car index; default this machine's own player) on foot, from the engine: where he stands, which way he faces, how fast he moves his feet's height (m) and what he does. Only the host judges him; every peer's copy follows the host's events. */
+  setFoot(present: boolean, x: number, z: number, dirX: number, dirZ: number, speed: number, actor = this.ports.self(), feet = 0, does: FootDoes = DOES_NOTHING): void {
+    this.law.players[actor]?.set(present, x, z, dirX, dirZ, speed, feet, does);
   }
 
   /** Player `actor` on foot shoved a civilian at crowd second `seconds`. */

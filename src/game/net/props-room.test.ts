@@ -26,6 +26,7 @@ afterEach(() => {
 function room() {
   const hub = new Hub();
   let now = 1000;
+  hub.now = () => now;
   const hw = makeWorld();
   const gw = makeWorld();
   const game = worldGame(hw, "Ann").game;
@@ -45,13 +46,17 @@ function room() {
       hub.flush();
     }
   };
-  const join = (): void => {
+  /** The two on the wire. */
+  const ends = (): [string, string] => [host["transport"]!.selfId, guest["transport"]!.selfId];
+  /** The guest joins over a link `delay` ms long. */
+  const join = (delay = 0): void => {
     guest.join("R", "bc");
+    if (delay > 0) hub.impair(...ends(), { delay });
     step(60);
     expect(guest.status().car, "the guest got car 1").toBe(1);
   };
   step(5);
-  return { hub, hw, gw, game, host, step, join };
+  return { hub, hw, gw, game, host, guest, step, join, ends };
 }
 
 /** How far (m) before the prop the car starts (at `NOSE_TO_IT`, its nose just short of it: a lobby's car is braked, and a slow one would come to it slower), how far beyond it its way must be clear, and how near (m) a neighbour's edge may come to the way: half a car and a hand. */
@@ -156,6 +161,41 @@ describe("given a host and a guest in the open world", () => {
     s.game.resetLobbyScene();
     s.step(30);
     expect([s.hw.race.propKnocked(index), s.gw.race.propKnocked(index)], "broken after the reset: host, guest").toEqual([false, false]);
+  });
+
+  // mutation: sed -i 's/^    this.propsOut.joined(this.now() \/ 1000);/    void 0;/' src/game/net/net-play.ts
+  it("when a lamp and a bin fall in 3.2 s of silence, in which the guest gives his host up, then he has his seat again and both are down on his machine too", () => {
+    const s = room();
+    s.join(80);
+    s.hub.impair(...s.ends(), { delay: 10 });
+    // Past the ten seconds in which a new guest is told of the props again and again.
+    s.step(300);
+    // The host's race state comes once a second: from then on the guest has 3.5 s before he leaves the race.
+    for (let frames = 0; s.guest["raceSilentFor"] > 0.04; frames++) {
+      expect(frames, "control: he hears the race state").toBeLessThan(60);
+      s.step(1);
+    }
+    s.hub.setCut(...s.ends(), true);
+    const fallen = [PREFAB.acornLamp, PREFAB.litterBin].map((prefab) => {
+      const index = driveAt(s.hw, prefab, 15);
+      s.step(48);
+      return index;
+    });
+    s.hub.setCut(...s.ends(), false);
+    let lost = false;
+    let inRace = true;
+    for (let n = 0; n < 60; n++) {
+      s.step(1);
+      lost ||= s.guest.status().problem === "host-lost";
+      inRace &&= s.gw.race.active;
+    }
+    expect(lost, "control: he gave his host up").toBe(true);
+    expect(inRace, "control: he never left the race").toBe(true);
+    expect(s.guest.status().problem, "his link after it").toBeNull();
+    for (const [n, index] of fallen.entries()) {
+      expect(s.hw.race.propKnocked(index), `control: thing ${n} is off its spot on the host's`).toBe(true);
+      expect(s.gw.race.propKnocked(index), `thing ${n} is off its spot on the guest's`).toBe(true);
+    }
   });
 
   it("when a message about the props is cut short, too long or of no clock, then the guest keeps what he has", () => {

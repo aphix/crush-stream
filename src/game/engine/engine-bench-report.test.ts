@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { FrameStats } from "./bench-frames.ts";
-import { browserName, describeBench, perSecond, stat, type Block, type BenchResult, type PhaseCard, type RagdollCost, type ReplayResult, type ReplayTier } from "./engine-bench-report.ts";
+import { browserName, describeBench, perSecond, soundVoid, stat, type Block, type BenchResult, type PhaseCard, type RagdollCost, type ReplayResult, type ReplayTier } from "./engine-bench-report.ts";
 import { COUNT_NAMES, PART_NAMES } from "../kernel/frame-parts.ts";
 import { HITCH } from "./bench-hitch.ts";
 import { roundCard, wireCard } from "./bench-card.ts";
@@ -521,6 +521,32 @@ describe("given a run that hitched as often as the table holds, over every A/B s
     const full = { ...RESULT, phases: { ...PHASES, perSecond }, pageSeconds: { flags: hex, phases: hex, sky: hex, epi: hex } };
     const bytes = JSON.stringify(roundCard(full)).length;
     expect(bytes, `${bytes} bytes against the cap of ${MAX_JSON_BYTES.bench}`).toBeLessThan(MAX_JSON_BYTES.bench - 12 * 1024);
+  });
+});
+
+describe("given a card whose page asked for the sound's cost", () => {
+  const block = (frames: number, cpuMs: number, audioMs: number): Block => ({ ...B(60, null), frames, wallS: 5, cpuMs, audioMs });
+  const blocks = { "off 1": block(300, 7, 0), "on 1": block(290, 7.6, 0.31), "on 2": block(292, 7.5, 0.29), "off 2": block(301, 7.1, 0) };
+  const cardOf = (clock: Record<string, number>): string[] => describeBench({ ...RESULT, abSound: { blocks, clock, void: soundVoid(clock) } });
+
+  test("when the audio clock ran in both blocks with the sound on and stood in both without, then each block's frame, cpu and audio part print, and what the sound costs against how far like blocks lie apart", () => {
+    const lines = cardOf({ "off 1": 0, "on 1": 0.98, "on 2": 1, "off 2": 0.02 });
+    const at = lines.findIndex((l) => l.startsWith("A/B sound"));
+    expect(lines[at + 1]!.trim()).toBe("on 1   17.24 ms a frame, cpu 7.60, audio part 0.310, audio clock ran 98 % of it");
+    expect(lines[at + 4]!).toBe("sound costs a frame +0.54 ms (like blocks 0.12 apart: OUTSIDE the spread), cpu +0.50 ms (like blocks 0.10 apart: OUTSIDE the spread)");
+    expect(describeBench(RESULT).some((l) => l.includes("sound")), "a card that was not asked").toBe(false);
+  });
+
+  // mutation: sed -i 's/^const CLOCK_RAN = 0.5;/const CLOCK_RAN = 0;/' src/game/engine/engine-bench-report.ts
+  test("when the audio clock stood still with the sound on, then the card is void and gives no cost", () => {
+    const lines = cardOf({ "off 1": 0, "on 1": 0, "on 2": 0, "off 2": 0 });
+    expect(lines.filter((l) => l.startsWith("SOUND READING VOID")).join()).toBe('SOUND READING VOID: the audio clock stood still in "on 1": the browser played nothing');
+    expect(lines.some((l) => l.startsWith("sound costs")), "a cost printed").toBe(false);
+  });
+
+  // mutation: sed -i 's/^    if (!on \&\& ran) return/    if (false) return/' src/game/engine/engine-bench-report.ts
+  test("when the sound went on playing in a block that had it off, then the card is void too", () => {
+    expect(cardOf({ "off 1": 0, "on 1": 1, "on 2": 1, "off 2": 0.9 }).some((l) => l.startsWith('SOUND READING VOID: the audio clock ran on in "off 2"'))).toBe(true);
   });
 });
 

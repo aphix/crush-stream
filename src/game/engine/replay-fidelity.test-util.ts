@@ -113,6 +113,8 @@ export interface Spawn {
   speed: number;
   throttle?: number;
   steer?: number;
+  /** It passes through the other cars until this long (s) into the recording, as one a reset has just put back. */
+  ghostFor?: number;
 }
 
 /** A car whose engine dies at the first step on or after `at` s of the recording (`DeformableCar.disable`). */
@@ -176,6 +178,7 @@ export function recordFlat(spawns: readonly Spawn[], seconds: number, derby: boo
         input.steer = spawns[i]!.steer ?? 0;
         applyDrive(car, input, h);
       }
+      for (const [i, car] of cars.entries()) car.ghost = rec.now < (spawns[i]!.ghostFor ?? 0);
       stepWorld(world, h);
       // A guard's gunfire (`LawnGuard.step`, after the world, ahead of the recorder's end of step): the car's engine dies from outside the crash sim.
       if (shot && rec.now >= shot.at && cars[shot.car]!.kills === 0) cars[shot.car]!.disable();

@@ -3,7 +3,7 @@ import { ACTIVITY } from "./civilian-activity.ts";
 import { ADULT_AGE } from "./civilian-ages.ts";
 import { noteEvent, noteMoment } from "./civilian-body.ts";
 import { hourOfDay, isDayTick } from "./civilian-clock.ts";
-import { CENTIMETRES_PER_METRE, DECISION_HZ, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, HOSPITAL_TICKS, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR, WOUND_DEATH_CHANCE } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { legPose } from "./civilian-leg.ts";
 import { nearestPlaceTo } from "./civilian-map-index.ts";
@@ -15,7 +15,7 @@ import { giveHome, hasDog, HUNGRY_AFTER_TICKS, isPersonOf, putOnStreet, whelp } 
 import { DOG, DOG_NAME_COUNT, NOBODY, playerOwner, STREET } from "./dog-table.ts";
 import { isCrossingBetween } from "./society-crossing.ts";
 import { isActing } from "./society-cues.ts";
-import { dogOutWith, isInForDog, stepHomeDog, stopFor, TO_SPARE_TICKS } from "./society-dog-walks.ts";
+import { dogOutWith, isInForDog, letGo, stepHomeDog, stopFor, TO_SPARE_TICKS } from "./society-dog-walks.ts";
 import { isFreePerson } from "./society-reactions.ts";
 import { isHourIn } from "./society-venues.ts";
 
@@ -212,7 +212,7 @@ export function eatFromPlayer(state: CityState, subject: number, tick: number): 
   const { dogs } = state;
   const dog = dogOfSubject(subject);
   const who = playerOwner(Math.floor(subject / PLAYER_AT));
-  if (!dogs.isDog(dog) || dogs.get(dog, DOG.owner) !== STREET || dogs.get(dog, DOG.feeder) !== NOBODY || tick - dogs.get(dog, DOG.fedTick) < HUNGRY_AFTER_TICKS) return;
+  if (!dogs.isWell(dog) || dogs.get(dog, DOG.owner) !== STREET || dogs.get(dog, DOG.feeder) !== NOBODY || tick - dogs.get(dog, DOG.fedTick) < HUNGRY_AFTER_TICKS) return;
   if (!trustsMore(state, dog, who, true, tick)) return;
   dogs.set(dog, DOG.owner, who);
   dogs.set(dog, DOG.name, nameFor(state, dog, tick));
@@ -260,6 +260,32 @@ function letStrayIn(state: CityState, tick: number): void {
   putOnStreet(state, free, portals[Math.floor(draw() * portals.length)]!, tick);
 }
 
+/** Dog `dog` was knocked down at tick `struck` at (x, z): off its leash or out of the hand that fed it, and off the street as anybody knocked down is; its owner hears of it. */
+export function knockDog(state: CityState, dog: number, x: number, z: number, struck: number): void {
+  const { dogs } = state;
+  if (!dogs.isWell(dog)) return;
+  if (dogs.get(dog, DOG.out) !== NOBODY) letGo(state, dog, struck);
+  dogs.set(dog, DOG.feeder, NOBODY);
+  dogs.set(dog, DOG.hurtTick, struck);
+  dogs.set(dog, DOG.knockX, Math.round(x * CENTIMETRES_PER_METRE));
+  dogs.set(dog, DOG.knockZ, Math.round(z * CENTIMETRES_PER_METRE));
+  tellOwner(state, dog, EVENT_CODE.dogKnocked, struck);
+}
+
+function tellOwner(state: CityState, dog: number, code: number, tick: number): void {
+  const owner = state.dogs.get(dog, DOG.owner);
+  if (owner >= 0 && intAt(state, owner, RESIDENT_INT.alive) === 1) noteEvent(state, owner, code, state.dogs.get(dog, DOG.name), tick);
+}
+
+/** Dog `dog`'s stay with the vet is over: it is well again, or has died there by the draw a resident's wounds have (`diesOfWounds`). */
+function leaveVet(state: CityState, dog: number, tick: number): void {
+  const { dogs } = state;
+  const isLost = residentDraws(state.seed, state.capacity + dog, STREAM.wound, dogs.get(dog, DOG.hurtTick))() < WOUND_DEATH_CHANCE;
+  tellOwner(state, dog, isLost ? EVENT_CODE.dogLost : EVENT_CODE.dogBack, tick);
+  dogs.set(dog, DOG.hurtTick, NEVER_TICK);
+  if (isLost) dogs.set(dog, DOG.coat, 0);
+}
+
 /** One tick of every dog: work for a stray only when it has rested, for one with a home only while it is out or its owner is gone. */
 export function stepDogs(state: CityState, tick: number): void {
   const { dogs } = state;
@@ -267,6 +293,10 @@ export function stepDogs(state: CityState, tick: number): void {
   const isWalkTime = isHourIn(hourOfDay(tick, state.startHour), WALK_HOURS[0], WALK_HOURS[1]);
   for (let dog = 0; dog < dogs.capacity; dog++) {
     if (!dogs.isDog(dog)) continue;
+    if (!dogs.isWell(dog)) {
+      if (tick >= dogs.get(dog, DOG.hurtTick) + HOSPITAL_TICKS) leaveVet(state, dog, tick);
+      continue;
+    }
     const isAsked = isWalkTime && (tick + dog * ASK_STEP) % ASK_EVERY_TICKS === 0;
     if (dogs.get(dog, DOG.owner) >= 0) {
       if (dogs.get(dog, DOG.out) === NOBODY) passOn(state, dog, tick);

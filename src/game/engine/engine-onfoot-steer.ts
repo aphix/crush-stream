@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import type { PadState, TouchPad } from "../vehicle/gamepad.ts";
+import type { BodyMotion } from "../net/body-codec.ts";
 import type { ChaseCamera } from "../present/engine-camera.ts";
 import type { RagdollSystem } from "../present/engine-ragdoll.ts";
 import { RUN_SPEED, SPRINT_SPEED, WALK_SPEED } from "../present/walker-locomotion.ts";
@@ -29,6 +30,11 @@ const ARRIVE_RATE = 3;
 const ARRIVE_SPEED = 0.5;
 /** Led by the law he walks at `WALK_SPEED` (a hair over the cop's escort pace) to where his cop leads him, and stands once within this far (m) of it. */
 const LED_REACH = 0.5;
+/** The middle of somebody dragged by the arms trails this far (m) behind the spot he would be led at. */
+const HAUL_ARMS = 1.5;
+/** In a cop's grip he gets no farther than this pace (m/s), and a push of so much (0 to 1) is a hard pull. */
+const STRAIN_SPEED = 0.6;
+const PULLS_HARD = 0.5;
 
 const _torso = new THREE.Vector3();
 
@@ -43,6 +49,8 @@ export class OnFootSteer {
   private intentSeeded = false;
   /** His hands are full of something heavy: he walks, and neither runs nor sprints. */
   laden = false;
+  /** A cop has hold of him: he only strains against it. */
+  isHeld = false;
   /** A car's door is offered to him (the prompt): sprinting to it he does not go over the car. */
   atDoor = false;
   /** The heading he turns to for a shot (`faceToward`), and the seconds that turn still holds him. */
@@ -89,6 +97,18 @@ export class OnFootSteer {
     walker.ask();
   }
 
+  /** The body lying at `body` is on the arms of the cop who drags him: moved into `body`, where they pull it to; false while they are slack. */
+  haul(body: BodyMotion): boolean {
+    const dx = body.x - this.ledX;
+    const dz = body.z - this.ledZ;
+    const gap = hypot2(dx, dz);
+    if (gap <= HAUL_ARMS) return false;
+    body.x = this.ledX + (dx / gap) * HAUL_ARMS;
+    body.z = this.ledZ + (dz / gap) * HAUL_ARMS;
+    body.vx = body.vy = body.vz = 0;
+    return true;
+  }
+
   /** He walks to (x, z) of his own accord, slowing onto it: true once he stands within `reach` m of it. */
   walkOver(x: number, z: number, reach: number): boolean {
     const { ragdolls } = this.host;
@@ -108,6 +128,12 @@ export class OnFootSteer {
     return hypot2(intent.forward, intent.strafe) >= WALK_STOP;
   }
 
+  /** Whether he pushes hard to get away. */
+  pullsHard(): boolean {
+    const intent = this.pushed();
+    return hypot2(intent.forward, intent.strafe) > PULLS_HARD;
+  }
+
   /** The walk controls as they are pushed: on a ladder ahead is up. */
   pushed(): WalkIntent {
     const { keys, pad, touch } = this.host;
@@ -120,6 +146,12 @@ export class OnFootSteer {
     if (intent.sprint) return SPRINT_SPEED;
     if (intent.walk) return WALK_SPEED;
     return run;
+  }
+
+  /** Lying he gets up, but not with a cop on top of him. */
+  private getsUp(): void {
+    const { walker } = this.host.ragdolls;
+    if (!this.isHeld || walker.up) walker.ask();
   }
 
   /**
@@ -143,8 +175,8 @@ export class OnFootSteer {
     if (this.arms.aiming) {
       // Aiming: he faces where the camera looks and walks forward only, at no more than a walk.
       walker.heading = detAtan2(ahead, side);
-      walker.command = intent.forward > 0.5 ? Math.min(this.pace(intent, reach), WALK_SPEED) : 0;
-      if (reach >= WALK_STOP) walker.ask();
+      walker.command = intent.forward > 0.5 ? Math.min(this.pace(intent, reach), this.isHeld ? STRAIN_SPEED : WALK_SPEED) : 0;
+      if (reach >= WALK_STOP) this.getsUp();
       this.intentSeeded = false;
       return;
     }
@@ -166,8 +198,8 @@ export class OnFootSteer {
     const z = side * this.smoothAhead + ahead * this.smoothSide;
     walker.heading = detAtan2(x, z);
     const pace = this.pace(intent, reach);
-    walker.command = this.laden ? Math.min(WALK_SPEED, pace) : pace;
-    walker.ask();
+    walker.command = Math.min(this.isHeld ? STRAIN_SPEED : this.laden ? WALK_SPEED : SPRINT_SPEED, pace);
+    this.getsUp();
     if (walker.command === SPRINT_SPEED) walker.sprints(this.atDoor);
   }
 }

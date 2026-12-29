@@ -8,6 +8,7 @@ import { type EffectEvent, type HitEvent, HitSound, type ScrapeEvent } from "./h
 import { bandpass, lowpass, MotorSound } from "./motor-sound.ts";
 import { MusicPlayer } from "./music.ts";
 import { DEFAULT_STATION, musicBase, type StationId } from "./music-manifest.ts";
+import { VOICES_PARAM } from "./constants.ts";
 import { StepSound } from "./step-sound.ts";
 import { SteadyAudioListener } from "./steady-audio.ts";
 import { TyreSound } from "./tyre-sound.ts";
@@ -34,8 +35,6 @@ const CAMERA_JUMP_MS = 250;
 const CAMERA_JUMP_M = 3;
 /** A UI sound books its voice this long (s). */
 const UI_LIFE_S = 0.5;
-/** `?voices=N` (0-8) overrides the engine voice count: the bench knob; 0 is no engine audio. */
-const VOICES_PARAM = "voices";
 const MAX_VOICES = 8;
 /** Engine voices without the override: each is up to 38 waveguides of simple per-sample maths. The phone figure is calibrated (docs/TOOLCHAIN.md). */
 const DESKTOP_VOICES = 6;
@@ -80,7 +79,7 @@ type GainBus = { gain: Pick<AudioParam, "setTargetAtTime"> };
  *   engines -> engineBus -> slowmoFilter -> master        tyres -> tyreBus -> slowmoFilter        music -> musicBus -> master
  *   HitSound -> hitBus (glass pairs: glassBus) -> master          AmbientBed, StepSound -> ambientBus -> master          UiSound -> uiBus -> master
  *   hitBus, glassBus, ambientBus, uiBus -> their sends -> one convolver (the shared reverb) -> wet -> master
- *   master -> EQ (`MASTER_EQ`) -> glue -> trim -> limiter -> ceiling (-1 dBFS) -> destination
+ *   master -> EQ (`MASTER_EQ`) -> glue -> trim -> limiter -> ceiling (-1 dBFS) -> outlet (`mute`) -> destination
  *   the EQ's rumble cut -> bass branch (lowpass, drive, soft curve, highpass, wet) -> glue
  *
  * A crash ducks the music and the ambient bed (`CrashDuck`); each of the hit and UI buses admits a bounded number of voices (`VoiceBudget`).
@@ -92,6 +91,9 @@ export class GameAudio {
   private context: AudioContext | null = null;
   private listener: THREE.AudioListener | null = null;
   private master: GainNode | null = null;
+  /** The last node before the speakers: 1, or 0 while `mute` holds it. */
+  private outlet: GainNode | null = null;
+  private muted = false;
   private engineBus: GainBus | null = null;
   private tyreBus: GainBus | null = null;
   private glassBus: GainBus | null = null;
@@ -170,6 +172,27 @@ export class GameAudio {
     return this.music?.nowPlaying ?? "";
   }
 
+  /** The audio clock (s): it moves only while the browser plays, and is 0 before the first `unlock`. */
+  get clock(): number {
+    return this.context?.currentTime ?? 0;
+  }
+
+  /**
+   * Shuts the outlet, so all the sound is made and none is heard (a bench reads its cost): the last node, because a browser skips the compressors and filters after a gain of 0.
+   * Shut at once; opened only when the sound has stopped, or for a player who has it on.
+   */
+  async mute(on: boolean): Promise<void> {
+    this.muted = on;
+    const { context, outlet } = this;
+    if (!context || !outlet) return;
+    if (on) {
+      outlet.gain.value = 0;
+      return;
+    }
+    if (!this.on) await context.suspend();
+    if (!this.muted) outlet.gain.value = 1;
+  }
+
   /** Builds the context and graph on the first call (a user gesture); later calls resume it. */
   unlock(): void {
     if (this.context) {
@@ -183,7 +206,10 @@ export class GameAudio {
     const listener = new SteadyAudioListener();
     this.camera.add(listener);
 
-    const master = masterChain(context);
+    const outlet = context.createGain();
+    outlet.gain.value = this.muted ? 0 : 1;
+    outlet.connect(context.destination);
+    const master = masterChain(context, outlet);
     master.gain.value = this.on ? 1 : 0;
 
     const slowmoFilter = lowpass(context, slowmoCutoff(1));
@@ -230,6 +256,7 @@ export class GameAudio {
     this.noise = shotNoise(context);
     this.listener = listener;
     this.master = master;
+    this.outlet = outlet;
     this.engineBus = engineBus;
     this.tyreBus = tyreBus;
     this.glassBus = glassBus;
@@ -431,6 +458,7 @@ export class GameAudio {
     this.context = null;
     this.listener = null;
     this.master = null;
+    this.outlet = null;
     this.engineBus = null;
     this.tyreBus = null;
     this.glassBus = null;
@@ -489,12 +517,12 @@ function bassBranch(context: AudioContext, from: AudioNode, into: AudioNode): vo
   });
 }
 
-/** The master chain into the destination: EQ, glue compressor, trim, limiter, ceiling, with the bass branch beside the EQ. Returns its input, a unity gain the buses feed. */
-export function masterChain(context: AudioContext): GainNode {
+/** The master chain into `out`: EQ, glue compressor, trim, limiter, ceiling, with the bass branch beside the EQ. Returns its input, a unity gain the buses feed. */
+export function masterChain(context: AudioContext, out: AudioNode = context.destination): GainNode {
   const ceiling = context.createWaveShaper();
   ceiling.curve = ceilingCurve(4097);
   ceiling.oversample = "4x";
-  ceiling.connect(context.destination);
+  ceiling.connect(out);
   const limiter = dynamics(context, MASTER_LIMITER);
   limiter.connect(ceiling);
   const trim = context.createGain();

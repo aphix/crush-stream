@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
+import { ANIMAL_SHAPES, type AnimalShape, HEAD_UP } from "./animal-shapes.ts";
 
 /**
  * The open world's cats and dogs: one flat-shaded low-poly quadruped per species (boxes for the body, head, ears, tail and four legs with paws), instanced, its legs swung and its body sat or laid down in
@@ -11,32 +12,6 @@ import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 export const PART = { body: 0, head: 1, tail: 2, frontLeft: 3, frontRight: 4, hindLeft: 5, hindRight: 6 } as const;
 /** Which colour a vertex takes: the instance's coat, its accent (paws, muzzle), or the dark of a nose. */
 export const ROLE = { coat: 0, accent: 1, dark: 2 } as const;
-
-/** A quadruped's build (m): leg length (the hip's height), body, head, ears, snout and tail; `stride` the metres of one whole stride (both pairs of legs) at a walk. */
-export type AnimalShape = {
-  leg: number;
-  legHalf: number;
-  legX: number;
-  legZ: number;
-  bodyLength: number;
-  bodyHalfWidth: number;
-  bodyHalfHeight: number;
-  headHalf: number;
-  earHalf: number;
-  earHeight: number;
-  floppyEars: boolean;
-  snout: number;
-  tailLength: number;
-  tailHalf: number;
-  tailLift: number;
-  stride: number;
-};
-
-/** A domestic cat (~46 cm of body, ~25 cm at the shoulder, ~0.5 m a stride) and a medium dog (~62 cm of body, ~50 cm at the shoulder, ~0.9 m a stride): tuned by feel on those sizes. */
-export const ANIMAL_SHAPES: Readonly<Record<number, AnimalShape>> = {
-  [SPECIES.cat]: { leg: 0.17, legHalf: 0.022, legX: 0.045, legZ: 0.15, bodyLength: 0.42, bodyHalfWidth: 0.07, bodyHalfHeight: 0.07, headHalf: 0.06, earHalf: 0.022, earHeight: 0.05, floppyEars: false, snout: 0, tailLength: 0.28, tailHalf: 0.015, tailLift: 1, stride: 0.5 },
-  [SPECIES.dog]: { leg: 0.3, legHalf: 0.035, legX: 0.07, legZ: 0.22, bodyLength: 0.62, bodyHalfWidth: 0.11, bodyHalfHeight: 0.1, headHalf: 0.08, earHalf: 0.035, earHeight: 0.1, floppyEars: true, snout: 0.12, tailLength: 0.3, tailHalf: 0.02, tailLift: 0.6, stride: 0.9 },
-};
 
 /** A leg's swing either way at a full walk (rad), and the folds (rad) that sit the hind legs under the haunch and stretch the legs out lying down: tuned by feel. */
 export const LEG_SWING = 0.5;
@@ -58,8 +33,7 @@ const FACE_SCALE = 0.88;
 const SNOUT_SCALE = 0.7;
 /** The neck's width as a share of the head's. */
 const NECK_WIDTH = 0.7;
-/** The head's middle is this share of its half size over the body's top, and ahead of its front. */
-const HEAD_UP = 0.3;
+/** The head's middle is this share of its half size ahead of the body's front. */
 const HEAD_AHEAD = 0.6;
 /** A cat's ears splay outward by this (rad); a dog's ears hang from the head's top swung out by this. */
 const EAR_SPLAY = 0.22;

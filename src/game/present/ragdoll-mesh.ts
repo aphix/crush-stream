@@ -1,10 +1,12 @@
 import * as THREE from "three";
 import { ADULT_AGE } from "../ai/civilians/civilian-ages.ts";
 import { JEANS, OUTFIT, statureOf, type DriverLook } from "./driver-look.ts";
-import { PARTS } from "./ragdoll-body.ts";
+import { PARTS, PERSON, type Rig } from "./ragdoll-body.ts";
+import { rigOfLook } from "./ragdoll-rigs.ts";
 import { applySpray, BARE_SPRAY, sprayUniforms, type SprayBitmap } from "./spray.ts";
 import { PERSON_SPRAY } from "../match/look-data.ts";
 import { BODY_REACH_M, BARE, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, skinPoint, WHISKERS } from "./dummy-rig.ts";
+import type { FadeDoors } from "./fade-doors.ts";
 import { dressRow } from "./dummy-dress.ts";
 import { writePerson } from "./dummy-person.ts";
 import { BustSprings } from "./dummy-jiggle.ts";
@@ -15,10 +17,16 @@ import { dummyGeometry } from "./dummy-skin.ts";
 import { SEAT_TABLE_SIZE, seatTableOf } from "./dummy-seat.ts";
 import { personSprayDepthTexture } from "./spray-depth.ts";
 
-/** A stalled frame steps her bust at most this long (s). */
-const MAX_FRAME = 0.05;
+/** A stalled frame steps what is only drawn (her bust, a fade) at most this long (s). */
+export const MAX_FRAME = 0.05;
 const _o = new THREE.Vector3();
 const _lag = new THREE.Vector3();
+/** A fading figure's door: a box (m) round it in its torso's frame, its floor this far under the torso's middle. */
+const DOOR_BOX = new THREE.Vector3(1.4, 2.2, 1.1);
+const DOOR_FEET = 1.35;
+const _doorAt = new THREE.Vector3();
+const _doorFeet = new THREE.Vector3();
+const _doorTurn = new THREE.Quaternion();
 /** Floats a slot's size takes (`DummyMesh.sized`). */
 const SIZED = 4;
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -225,6 +233,9 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
   private readonly seatMade: Uint8Array;
   /** Per slot, how tall whoever it is dressed as is to a grown-up. */
   private readonly statures: Float32Array;
+  /** Per slot, whose body is posed in it: a cat's or dog's is not drawn here (`AnimalArt` draws it, by `animalIn` and `partPose`) and is picked by its boxes; and its look word. */
+  private readonly rigs: Rig[];
+  private readonly words: Uint32Array;
   /** Per slot, how its pose is drawn (`sizeAbout`): times what, then moved by (x, y, z) m. */
   private readonly sized: Float32Array;
 
@@ -240,6 +251,8 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     this.seatTables = new Float32Array(slots * SEAT_TABLE_SIZE);
     this.seatMade = new Uint8Array(slots);
     this.statures = new Float32Array(slots);
+    this.rigs = new Array<Rig>(slots).fill(PERSON);
+    this.words = new Uint32Array(slots);
     this.sized = Float32Array.from({ length: slots * SIZED }, (_, at) => (at % SIZED === 0 ? 1 : 0));
     this.bust = new BustSprings(slots);
     this.dolls = new THREE.DataTexture(this.rows, ROW_TEXELS, slots, THREE.RGBAFormat, THREE.FloatType);
@@ -302,6 +315,8 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     dressRow(this.rows, at, cop, look);
     writePerson(this.rows, at, look);
     this.statures[s] = statureOf(look);
+    this.rigs[s] = rigOfLook(look);
+    this.words[s] = look.who ?? 0;
     this.seatMade[s] = 0;
     this.settleBust(s);
     this.dolls.needsUpdate = true;
@@ -357,9 +372,26 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     return this.statures[s] !== 1 || this.sized[s * SIZED] !== 1;
   }
 
-  /** Slot `s`'s instance matrix: its size and move, or nothing while it is veiled. */
+  /** The look word of the cat or dog lying or flung in slot `s`, 0 when there is none to draw. */
+  animalIn(s: number): number {
+    return ((this.shown >> s) & 1) === 1 && ((this.veiledSlots >> s) & 1) === 0 && this.rigs[s] !== PERSON ? this.words[s]! : 0;
+  }
+
+  /** The middle (world) and turn of slot `s`'s part `k` as posed now, into `p` and `q`. */
+  partPose(s: number, k: number, p: THREE.Vector3, q: THREE.Quaternion): void {
+    this.partPoint(s, k, _rest.fromArray(PARTS[k]!.c), p);
+    q.fromArray(this.rows, (s * ROW_TEXELS + 2 * k) * 4 + 4);
+  }
+
+  /** A door of `doors`, `shut` that far, round whoever is posed in slot `s`: a box in the frame of the torso, so he may lie. */
+  door(s: number, doors: FadeDoors, shut: number): void {
+    this.partPose(s, 0, _doorAt, _doorTurn);
+    doors.add(_doorAt.add(_doorFeet.set(0, -DOOR_FEET, 0).applyQuaternion(_doorTurn)), _doorTurn, DOOR_BOX, shut);
+  }
+
+  /** Slot `s`'s instance matrix: its size and move, or nothing while it is veiled or no person's. */
   private place(s: number): void {
-    if (((this.veiledSlots >> s) & 1) === 1) this.setMatrixAt(s, HIDDEN);
+    if (((this.veiledSlots >> s) & 1) === 1 || this.rigs[s] !== PERSON) this.setMatrixAt(s, HIDDEN);
     else {
       const matrix = this.instanceMatrix.array;
       const to = s * 16;
@@ -512,6 +544,30 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     return ray.intersectsSphere(_reach);
   }
 
+  /** The first point of slot `s`'s boxes that `ray` (the slot's own, `ownRay`) meets, into `_at`; false when it passes them all. */
+  private meetsBox(s: number, ray: THREE.Ray): boolean {
+    const { parts } = this.rigs[s]!;
+    let nearest = Infinity;
+    for (let k = 0; k < parts.length; k++) {
+      const at = (s * ROW_TEXELS + 2 * k) * 4;
+      _q.fromArray(this.rows, at + 4);
+      _o.fromArray(PARTS[k]!.c).applyQuaternion(_q);
+      _o.x += this.rows[at]!;
+      _o.y += this.rows[at + 1]!;
+      _o.z += this.rows[at + 2]!;
+      _box.max.fromArray(parts[k]!.h);
+      _box.min.copy(_box.max).negate();
+      _part.direction.copy(ray.direction).applyQuaternion(_q.conjugate());
+      _part.origin.copy(ray.origin).sub(_o).applyQuaternion(_q);
+      if (_part.intersectBox(_box, _va) === null) continue;
+      const far = _va.distanceToSquared(_part.origin);
+      if (far >= nearest) continue;
+      nearest = far;
+      _at.copy(_va).applyQuaternion(_q.conjugate()).add(_o);
+    }
+    return nearest < Infinity;
+  }
+
   /** Slot `s`'s vertices as posed now into the pick's points, and whether the slot draws each (one it does not keeps the point before it): only the groups `ray` (the slot's own, `ownRay`) passes within reach of, and the vertices of triangles that span groups. */
   private skinSlot(s: number, ray: THREE.Ray): PickGroups {
     const groups = pickGroupsOf(this.geometry);
@@ -561,6 +617,13 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     const cull = this.material.side !== THREE.DoubleSide;
     for (let s = 0; s < this.count; s++) {
       if (((this.shown >> s) & 1) === 0 || !this.crosses(s, this.ownRay(s))) continue;
+      if (this.rigs[s] !== PERSON) {
+        if (!this.meetsBox(s, _own)) continue;
+        const point = this.drawnAt(s, _at.clone()).applyMatrix4(this.matrixWorld);
+        const distance = raycaster.ray.origin.distanceTo(point);
+        if (distance >= raycaster.near && distance <= raycaster.far) intersects.push({ distance, point, instanceId: s, object: this });
+        continue;
+      }
       const { ofTriangle, hit, points, drawn } = this.skinSlot(s, _own);
       for (let t = 0; t < index.count; t += 3) {
         const g = ofTriangle[t / 3]!;
@@ -590,22 +653,31 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     const cull = this.material.side !== THREE.DoubleSide;
     for (let s = 0; s < this.count; s++) {
       if (s === skip || ((this.shown >> s) & 1) === 0 || !this.crosses(s, this.ownRay(s))) continue;
+      if (this.rigs[s] !== PERSON) {
+        if (this.meetsBox(s, _own)) this.takeHit(s, ray, near, far, out);
+        continue;
+      }
       const { ofTriangle, hit, points, drawn } = this.skinSlot(s, _own);
       for (let t = 0; t < index.count; t += 3) {
         const g = ofTriangle[t / 3]!;
         if (g >= 0 && hit[g] === 0) continue;
         const a = index.getX(t);
         if (drawn[a] === 0 || _own.intersectTriangle(_va.fromArray(points, 3 * a), _vb.fromArray(points, 3 * index.getX(t + 1)), _vc.fromArray(points, 3 * index.getX(t + 2)), cull, _at) === null) continue;
-        this.drawnAt(s, _at).applyMatrix4(this.matrixWorld);
-        const distance = ray.origin.distanceTo(_at);
-        if (distance < near || distance > far || distance >= out.along) continue;
-        out.slot = s;
-        out.x = _at.x;
-        out.y = _at.y;
-        out.z = _at.z;
-        out.along = distance;
+        this.takeHit(s, ray, near, far, out);
       }
     }
+  }
+
+  /** `_at`, a point of slot `s` as posed, is `out` when it is the nearest so far along `ray` (world) between `near` and `far` m. */
+  private takeHit(s: number, ray: THREE.Ray, near: number, far: number, out: MeshHit): void {
+    this.drawnAt(s, _at).applyMatrix4(this.matrixWorld);
+    const distance = ray.origin.distanceTo(_at);
+    if (distance < near || distance > far || distance >= out.along) return;
+    out.slot = s;
+    out.x = _at.x;
+    out.y = _at.y;
+    out.z = _at.z;
+    out.along = distance;
   }
 }
 
@@ -624,6 +696,9 @@ function sprayAtlas(rgba: Uint8Array, slots: number): THREE.DataTexture {
 const _inverse = new THREE.Matrix4();
 const _local = new THREE.Ray();
 const _own = new THREE.Ray();
+const _part = new THREE.Ray();
+const _box = new THREE.Box3();
+const _rest = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _va = new THREE.Vector3();
 const _vb = new THREE.Vector3();

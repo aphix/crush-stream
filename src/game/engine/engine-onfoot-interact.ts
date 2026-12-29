@@ -11,8 +11,10 @@ import { DOG, dogName } from "../ai/civilians/dog-table.ts";
 import { HABITS } from "../ai/civilians/society-idle.ts";
 import type { FootHud } from "../hud/hud-store.ts";
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
-import { DOING } from "../net/body-codec.ts";
-import { ANIMAL_SHAPES, sittingHead } from "../present/animal-figure.ts";
+import { DOING, GRASP } from "../net/body-codec.ts";
+import { sittingHead } from "../present/animal-figure.ts";
+import { ANIMAL_SHAPES } from "../present/animal-shapes.ts";
+import { HOVER } from "../present/walker-rocker.ts";
 import { WALK_SPEED } from "../present/walker-locomotion.ts";
 import { wrapAngle } from "../present/walker-math.ts";
 import { HELD, heldItem, isTasted } from "../world/openworld/held-items.ts";
@@ -51,7 +53,7 @@ export type InteractHost = HandsHost & {
 
 type TargetKind = "none" | "seat" | "person" | "animal" | "counter" | "prop" | "thing" | "ladder";
 /** `talk` and `approach` are his own body's; in the last two his figure is drawn in its place (`ActFigure`). */
-type Doing = "free" | "talk" | "approach" | "figure" | "climb";
+type Doing = "free" | "talk" | "approach" | "figure" | "climb" | "grasped";
 
 /** How often (Hz) he looks for something to act on: quick enough to read as at once, tuned by feel. */
 const FIND_HZ = 5;
@@ -128,6 +130,8 @@ export class OnFootInteract {
   private readonly steer: OnFootSteer;
   private readonly arms: OnFootArms;
   private doing: Doing = "free";
+  /** How the police have hold of him (`GRASP`), -1 while they do not. */
+  private grasp = -1;
   private kind: TargetKind = "none";
   private index = -1;
   private words: { verb: string; text: string } | null = null;
@@ -163,16 +167,17 @@ export class OnFootInteract {
 
   /** An action is under way: his walk controls are not his. */
   get busy(): boolean {
-    return this.doing !== "free";
+    return this.doing !== "free" && this.doing !== "grasped";
   }
 
   /** His figure as it is drawn in his walker's place, null while the walker itself is drawn. */
   figure(): FigurePose | null {
-    return this.doing === "figure" || this.doing === "climb" ? this.shape.pose : this.rest.drawn ? this.rest.pose : null;
+    return this.doing === "figure" || this.doing === "climb" || this.doing === "grasped" ? this.shape.pose : this.rest.drawn ? this.rest.pose : null;
   }
 
   /** What the others in a room see him do (`DOING`), at the seat, animal or place `at`. */
   does(): number {
+    if (this.grasp >= 0) return DOING.grasped;
     if (this.doing === "climb") return DOING.climb;
     const { phase } = this.shape;
     const drawn = this.doing === "figure";
@@ -182,12 +187,36 @@ export class OnFootInteract {
   }
 
   get at(): number {
-    return this.index;
+    return this.grasp >= 0 ? this.grasp : this.index;
+  }
+
+  /** One frame of `dt` s in the hands of the police, `how` (`GRASP`): drawn as they have him while he is on his feet, whatever he was doing over. */
+  grasped(how: number, dt: number): void {
+    const { ragdolls } = this.host;
+    this.rest.end(ragdolls);
+    this.grasp = how;
+    this.talk.hush();
+    this.setLoadDown();
+    this.hands.frame(dt);
+    const { walker } = ragdolls;
+    if (this.doing !== "grasped" || walker.state !== "stand") this.finish();
+    if (walker.state !== "stand" || !ragdolls.walkerTorso(_torso)) return;
+    if (this.doing !== "grasped") ragdolls.showWalker(false);
+    this.doing = "grasped";
+    this.shape.grasp(how === GRASP.cuffed, _torso.x, walker.floor.level + HOVER, _torso.z, walker.facing, dt);
+    this.shape.holds(this.hands.held, this.hands.use);
+  }
+
+  /** He is out of their hands. */
+  letGo(): void {
+    this.grasp = -1;
+    if (this.doing === "grasped") this.finish();
   }
 
   /** Fire goes down: what is in his hands has it (`OnFootHands.fire`, thrown with `throws`), seated too; else it is spent while he sits or gets up off his knee; on his feet it ends what he does and the weapon has it. */
   use(throws: boolean): boolean {
     this.rest.end(this.host.ragdolls);
+    if (this.doing === "grasped") return this.hands.fire(throws);
     if ((this.shape.phase === "seated" || this.figure() === null) && this.hands.fire(throws)) return true;
     if (this.shape.phase === "clip") this.leave();
     if (this.figure() !== null) return true;
@@ -202,7 +231,7 @@ export class OnFootInteract {
 
   /** The interact control goes down: the action under way ends, else the nearest thing is acted on. Both hands full it does nothing. */
   press(): void {
-    if (this.hands.load.index >= 0) return;
+    if (this.hands.load.index >= 0 || this.grasp >= 0) return;
     this.rest.end(this.host.ragdolls);
     if (this.doing === "climb") {
       this.leaveLadder();
@@ -235,6 +264,25 @@ export class OnFootInteract {
     this.doing = "climb";
     ragdolls.showWalker(false);
     this.hangOn();
+  }
+
+  /** Cuffed, he climbs down way `way` with no say in it (`comesDown`). */
+  climbDown(way: number): void {
+    this.letGo();
+    this.index = way;
+    this.goClimb();
+  }
+
+  /** A frame of that climb: true while he is on the ladder. */
+  comesDown(dt: number): boolean {
+    if (this.doing !== "climb") return false;
+    const { walker } = this.host.ragdolls;
+    const holding = walker.state === "climb" && this.climb.step(dt, -1, 0, false);
+    if (walker.state === "climb") this.hangOn();
+    if (holding) return true;
+    walker.stepOff();
+    this.finish();
+    return false;
   }
 
   /** His figure and his body where the climb has him. */
@@ -356,12 +404,17 @@ export class OnFootInteract {
     this.finish();
     this.rest.end(this.host.ragdolls);
     this.talk.hush();
+    this.setLoadDown();
+    if (this.host.people().city === null) this.hands.clear();
+  }
+
+  /** What fills both his hands is set down, one the host has yet to give him given back. */
+  private setLoadDown(): void {
     if (this.hands.load.index >= 0) {
       this.hands.setDown();
       // His hands take it the rest of the way down while he still stands at the car's door.
       if (!this.host.ragdolls.walker.active) this.hands.load.land();
     } else if (this.host.guest()) this.host.giveBackLoad();
-    if (this.host.people().city === null) this.hands.clear();
   }
 
   /** What he was doing is over this instant, his own body drawn again. */

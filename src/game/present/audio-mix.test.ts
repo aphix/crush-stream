@@ -218,11 +218,18 @@ describe("given a wheel's skid-mark slip", () => {
 });
 
 describe("given the squeal level from the sealed-surface wheels' ink", () => {
-  it("when two wheels lay full ink, then the squeal is full; one wheel at full ink is half; four wheels are no louder than two", () => {
+  it("when two wheels lay full ink, then the squeal is full; one wheel at full ink is a quarter; four wheels are no louder than two", () => {
     expect(squealLevel(0)).toBe(0);
-    expect(squealLevel(1)).toBeCloseTo(1 / TYRE.wheelsForFull, 9);
+    expect(squealLevel(1)).toBeCloseTo(1 / TYRE.wheelsForFull ** 2, 9);
     expect(squealLevel(TYRE.wheelsForFull)).toBe(1);
     expect(squealLevel(4)).toBe(1);
+  });
+
+  // mutation: sed -i 's/^  return clamp01(inkSum \/ TYRE.wheelsForFull) \*\* 2;/  return clamp01(inkSum \/ TYRE.wheelsForFull);/' src/game/present/audio-mix.ts
+  it("when all four wheels slip 0.3 in a hard corner, then the squeal is at least 8 dB under a full slide's, and with locked brakes (slip 0.45) no more than 4 dB under it", () => {
+    const underFullSlide = (slip: number): number => -20 * Math.log10(squealLevel(4 * markInk(slip)));
+    expect(underFullSlide(0.3), "a hard corner under a full slide (dB)").toBeGreaterThanOrEqual(8);
+    expect(underFullSlide(0.45), "locked brakes under a full slide (dB)").toBeLessThanOrEqual(4);
   });
 });
 

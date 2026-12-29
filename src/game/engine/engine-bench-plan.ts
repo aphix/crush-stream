@@ -8,7 +8,7 @@ import { PREFABS, type PrefabId } from "../world/catalog.ts";
 import { stripCourse, type StripProp, type StripSpec } from "../world/bench-strip.ts";
 import { CAMPAIGN } from "../world/tracks/index.ts";
 import { BENCH_STRIP_ID, SCENERY_ARM, TRACK_ID, type SceneryArm } from "../world/constants.ts";
-import { BENCH_KIND, BENCH_QUERY, COURSE_QUERY, EPI_QUERY, EXTENDED_QUERY, SCENERY_QUERY, STRIP_QUERY, ULTRA_QUERY } from "./constants.ts";
+import { BENCH_KIND, BENCH_QUERY, COURSE_QUERY, EPI_QUERY, EXTENDED_QUERY, SCENERY_QUERY, SOUND_QUERY, STRIP_QUERY, ULTRA_QUERY } from "./constants.ts";
 
 /**
  * Laps of a bench race: 20, and more on the short courses, so no race ends before the extended page's last block (its FX × scale matrix made a page outlast the strip's one 13 km lap
@@ -62,6 +62,8 @@ export interface BenchPlan {
   extended: boolean;
   /** `&scenery=0` (`off`: the authored props alone) or `&scenery=draw0` (`draw0`: the solid props kept, no drawn-only scenery): the scenery service's A/B arms; `on` otherwise. */
   scenery: SceneryArm;
+  /** `&sound=1`: after the window the page runs with the sound off, on, on, off (`soundAb`); the first page asks for a tap. */
+  sound: boolean;
 }
 
 /** The strip's defaults: a bare `?bench=strip` is the repeatable baseline. */
@@ -99,15 +101,16 @@ export function benchPlan(search: string): BenchPlan | null {
   const ultra = q.get(ULTRA_QUERY) === "1";
   const epicenter = q.get(EPI_QUERY) === "1";
   const extended = q.get(EXTENDED_QUERY) === "1";
+  const sound = q.get(SOUND_QUERY) === "1";
   // `?scenery=0`: the authored props alone; `?scenery=draw0`: no drawn-only scenery; anything else, the whole service.
   const sceneryValue = q.get(SCENERY_QUERY);
   const scenery = sceneryValue === "0" ? SCENERY_ARM.off : sceneryValue === SCENERY_ARM.draw0 ? SCENERY_ARM.draw0 : SCENERY_ARM.on;
   if (kind === BENCH_KIND.city) {
     const course = q.get(COURSE_QUERY);
     const id = course !== null && CAMPAIGN.includes(course) ? course : TRACK_ID.city;
-    return { id, race: id === TRACK_ID.city ? BENCH_RACE : benchRace(id), course: null, warmS: 20, racers: 16, body: null, strip: null, lab: null, ultra, epicenter, extended, scenery };
+    return { id, race: id === TRACK_ID.city ? BENCH_RACE : benchRace(id), course: null, warmS: 20, racers: 16, body: null, strip: null, lab: null, ultra, epicenter, extended, scenery, sound };
   }
-  if (kind === BENCH_KIND.lab) return { id: "lab", race: null, course: null, warmS: LAB_BENCH.settleS, racers: 0, body: null, strip: null, lab: LAB_BENCH, ultra, epicenter, extended, scenery };
+  if (kind === BENCH_KIND.lab) return { id: "lab", race: null, course: null, warmS: LAB_BENCH.settleS, racers: 0, body: null, strip: null, lab: LAB_BENCH, ultra, epicenter, extended, scenery, sound };
   if (kind !== BENCH_KIND.strip) return null;
   const racers = Math.min(16, Math.max(2, Math.round(Number(q.get(STRIP_QUERY.cars) ?? STRIP_DEFAULTS.cars)) || STRIP_DEFAULTS.cars));
   const same = q.get(STRIP_QUERY.same) ?? STRIP_DEFAULTS.same;
@@ -127,6 +130,7 @@ export function benchPlan(search: string): BenchPlan | null {
     epicenter,
     extended,
     scenery,
+    sound,
   };
 }
 

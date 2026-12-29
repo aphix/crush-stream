@@ -39,12 +39,8 @@ const LOWER_LEG_KG = DENSITY * 8 * 0.075 * 0.21 * 0.075;
 const volume = (k: number): number => 8 * PARTS[k]!.h[0] * PARTS[k]!.h[1] * PARTS[k]!.h[2];
 const SHIN_DENSITY = (LOWER_LEG_KG - FOOT_DENSITY * volume(10)) / volume(7);
 export const partDensity = (k: number): number => (k >= 10 ? FOOT_DENSITY : k === 7 || k === 9 ? SHIN_DENSITY : DENSITY);
-/** Each part's mass (kg) and largest principal inertia (kg m²): `isCalm`'s kinetic energy. */
+/** Each part's mass (kg). */
 export const MASS = PARTS.map((p, k) => 8 * partDensity(k) * p.h[0] * p.h[1] * p.h[2]);
-const INERTIA = PARTS.map((p, k) => {
-  const [a, b] = [p.h[0] ** 2, p.h[1] ** 2, p.h[2] ** 2].sort((x, y) => y - x);
-  return (MASS[k]! * (a! + b!)) / 3;
-});
 /** Arms (parts 2–5) start raised over the head: the superman dive out of the car. */
 export const ARM = (k: number) => k >= 2 && k <= 5;
 export const SHOULDER_Y = 1.35;
@@ -66,6 +62,29 @@ export const JOINTS = [
   [7, 10, -0.09, ANKLE_Y, 0],
   [9, 11, 0.09, ANKLE_Y, 0],
 ] as const;
+
+type Point = readonly [number, number, number];
+/** A body of twelve boxes on eleven joints, as `PARTS` and `JOINTS` are the person's: whoever has another shape has other numbers here and the same parts in the same places, so one pool, one walker and one law serve them all. Lengths are times `Doll.size`. */
+export type Rig = {
+  /** Whose it is (`SPECIES`). */
+  species: number;
+  parts: readonly { readonly c: Point; readonly h: Point }[];
+  joints: readonly (readonly [parent: number, child: number, x: number, y: number, z: number])[];
+  density: readonly number[];
+  /** Each part's mass (kg) and largest principal inertia (kg m²): `isCalm`'s kinetic energy. */
+  mass: readonly number[];
+  inertia: readonly number[];
+};
+
+/** The rig of `species` with these parts and joints, part `k` of `densityOf(k)` kg/m³. */
+export function rigOf(species: number, parts: Rig["parts"], joints: Rig["joints"], densityOf: (k: number) => number): Rig {
+  const mass = parts.map((p, k) => 8 * densityOf(k) * p.h[0] * p.h[1] * p.h[2]);
+  const inertia = parts.map((p, k) => {
+    const [a, b] = [p.h[0] ** 2, p.h[1] ** 2, p.h[2] ** 2].sort((x, y) => y - x);
+    return (mass[k]! * (a! + b!)) / 3;
+  });
+  return { species, parts, joints, density: parts.map((_, k) => densityOf(k)), mass, inertia };
+}
 
 /** Dummy damping (per s) in the air, and from his first touch of the ground on: he lies down and stays down. */
 export const AIR_LINEAR = 0.05;
@@ -96,6 +115,9 @@ const JOINT_SPIN = 12;
  */
 const CALM_ENERGY = 8;
 export const CALM_FOR = 0.5;
+
+/** A person's body. */
+export const PERSON = rigOf(0, PARTS, JOINTS, partDensity);
 
 const _v = { x: 0, y: 0, z: 0 };
 const _w = { x: 0, y: 0, z: 0 };
@@ -129,13 +151,14 @@ export function limit(bodies: readonly RigidBody[]): void {
 const MOTION = new Float64Array(6);
 
 /** Is the whole dummy's kinetic energy under `CALM_ENERGY`? A body `size` times a grown-up's: under its own mass's share of it (both sides here are over that share, `size` cubed). */
-export function isCalm(bodies: readonly RigidBody[], size: number): boolean {
+export function isCalm(bodies: readonly RigidBody[], size: number, rig: Rig): boolean {
+  const { mass, inertia } = rig;
   let energy = 0;
   for (let k = 0; energy < CALM_ENERGY && k < PARTS.length; k++) {
     readLinvel(bodies[k]!, MOTION, 0);
     readAngvel(bodies[k]!, MOTION, 3);
     const m = MOTION;
-    energy += 0.5 * MASS[k]! * (m[0]! * m[0]! + m[1]! * m[1]! + m[2]! * m[2]!) + 0.5 * INERTIA[k]! * size * size * (m[3]! * m[3]! + m[4]! * m[4]! + m[5]! * m[5]!);
+    energy += 0.5 * mass[k]! * (m[0]! * m[0]! + m[1]! * m[1]! + m[2]! * m[2]!) + 0.5 * inertia[k]! * size * size * (m[3]! * m[3]! + m[4]! * m[4]! + m[5]! * m[5]!);
   }
   return energy < CALM_ENERGY;
 }
@@ -229,24 +252,26 @@ export function limp(bodies: readonly RigidBody[], axis: THREE.Vector3, size: nu
 
 const _joint = { x: 0, y: 0, z: 0 };
 
-/** Dummy `d` made `size` times a grown-up: each part's box, and with it its mass (`size` cubed) and inertia, and each joint's points. At 1 every number is the one the slot was built with. */
-export function resize(d: Doll, size: number): void {
+/** Dummy `d` made `size` times `rig`'s body: each part's box, and with it its mass (`size` cubed) and inertia, and each joint's points. At 1 every number is the one the slot was built with. */
+export function resize(d: Doll, size: number, rig: Rig): void {
   d.size = size;
+  d.rig = rig;
   for (let k = 0; k < PARTS.length; k++) {
-    const half = PARTS[k]!.h;
+    const half = rig.parts[k]!.h;
+    d.bodies[k]!.collider(0).setDensity(rig.density[k]!);
     d.bodies[k]!.collider(0).setHalfExtents({ x: half[0] * size, y: half[1] * size, z: half[2] * size });
     d.bodies[k]!.recomputeMassPropertiesFromColliders();
   }
   for (const [j, [a, b]] of JOINTS.entries()) {
-    d.joints[j]!.setAnchor1(jointIn(j, a, size, _joint));
-    d.joints[j]!.setAnchor2(jointIn(j, b, size, _joint));
+    d.joints[j]!.setAnchor1(jointIn(j, a, size, _joint, rig));
+    d.joints[j]!.setAnchor2(jointIn(j, b, size, _joint, rig));
   }
 }
 
-/** Joint `j`'s point in part `k`'s own frame, of a body `size` times a grown-up's, into `out`. */
-export function jointIn(j: number, k: number, size: number, out: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
-  const [, , x, y, z] = JOINTS[j]!;
-  const c = PARTS[k]!.c;
+/** Joint `j`'s point in part `k`'s own frame, of a body `size` times `rig`'s, into `out`. */
+export function jointIn(j: number, k: number, size: number, out: { x: number; y: number; z: number }, rig: Rig = PERSON): { x: number; y: number; z: number } {
+  const [, , x, y, z] = rig.joints[j]!;
+  const c = rig.parts[k]!.c;
   out.x = (x - c[0]) * size;
   out.y = (y - c[1]) * size;
   out.z = (z - c[2]) * size;
@@ -272,12 +297,12 @@ const _poseInverse = new THREE.Quaternion();
 const _localUp = new THREE.Vector3();
 const _corner = new THREE.Vector3();
 
-/** The lowest point of any part's box in `pose` (`PARTS` order, 7 floats each: position xyz, rotation xyzw), of a body `size` times a grown-up's, into `out`. */
-export function lowestPoint(pose: Float32Array, out: THREE.Vector3, size: number): void {
+/** The lowest point of any part's box in `pose` (`PARTS` order, 7 floats each: position xyz, rotation xyzw), of a body `size` times `rig`'s, into `out`. */
+export function lowestPoint(pose: Float32Array, out: THREE.Vector3, size: number, rig: Rig = PERSON): void {
   out.y = Infinity;
   for (let k = 0; k < PARTS.length; k++) {
     const o = 7 * k;
-    const half = PARTS[k]!.h;
+    const half = rig.parts[k]!.h;
     _poseQuat.set(pose[o + 3]!, pose[o + 4]!, pose[o + 5]!, pose[o + 6]!);
     _localUp.set(0, 1, 0).applyQuaternion(_poseInverse.copy(_poseQuat).invert());
     _corner.set(_localUp.x > 0 ? -half[0] : half[0], _localUp.y > 0 ? -half[1] : half[1], _localUp.z > 0 ? -half[2] : half[2]).multiplyScalar(size).applyQuaternion(_poseQuat);
@@ -288,6 +313,8 @@ export function lowestPoint(pose: Float32Array, out: THREE.Vector3, size: number
 export type Doll = {
   /** How big he is to a grown-up (`statureOf` whoever is in the slot): his boxes, joint points, mass and inertia (`resize`). */
   size: number;
+  /** Whose body he has: a person's, a cat's, a dog's (`resize`). */
+  rig: Rig;
   bodies: RigidBody[];
   /** Its joints, `JOINTS` order. */
   joints: ImpulseJoint[];

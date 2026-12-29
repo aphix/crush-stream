@@ -7,6 +7,7 @@ import type { SceneryArm } from "../world/constants.ts";
 import type { Track } from "../world/track.ts";
 import type { Placed } from "../world/placements.ts";
 import { disable, loadRapier, type Rapier } from "../kernel/rapier.ts";
+import { FADE_SECONDS, type FadeDoors } from "./fade-doors.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
 import { isUnderAge } from "./dummy-person.ts";
 import { dummyGeometry } from "./dummy-skin.ts";
@@ -25,7 +26,8 @@ import { RagdollRemote, type PostTraffic } from "./ragdoll-remote.ts";
 import { Ropes } from "./ragdoll-ropes.ts";
 import { ROPE_FLOATS } from "./ragdoll-wire.ts";
 import { RideAlong } from "./ragdoll-ride.ts";
-import { AIR_ANGULAR, AIR_LINEAR, ARM, MASS, blendPose, type Doll, JOINTS, limp, PARTS, partDensity, readPose, resize, SHOULDER_Y } from "./ragdoll-body.ts";
+import { AIR_ANGULAR, AIR_LINEAR, ARM, MASS, blendPose, type Doll, JOINTS, limp, PARTS, partDensity, PERSON, readPose, resize, SHOULDER_Y } from "./ragdoll-body.ts";
+import { RIGS } from "./ragdoll-rigs.ts";
 import { brace, joinUp, loosen } from "./ragdoll-joints.ts";
 import { Fall } from "./ragdoll-fall.ts";
 import { Walker } from "./ragdoll-walker.ts";
@@ -106,7 +108,7 @@ export const ITERATIONS = 4;
 /** Rapier's internal solver passes per iteration (default 1): at the first touch of a 29 m/s throw one pass rose energy 75–325 J in a frame at 1/120 and 26–30 J (1 of 5 runs) at 1/480 and 1/960; two at most 0.6 J over 60 runs (60/144/240 Hz). */
 export const INTERNAL_PASSES = 2;
 /** A throw, placed: car (-1: none, `place`; else the one he ignores for `GRACE` s), torso point and orientation, linear and angular velocity (world), sim seconds waiting, a police driver, whether the ride-along may frame him, whether his purse flies too (unset: when his look is a woman's), arms hanging (a figure thrown standing) instead of raised, a look of his own (unset: his car's driver's), and whether his limbs leave loose (`limp`: a driver thrown out of a car). */
-export type Throw = { car: number; p: THREE.Vector3; q: THREE.Quaternion; v: THREE.Vector3; w: THREE.Vector3; age: number; cop: boolean; rides: boolean; purse?: boolean; armsDown?: boolean; look?: DriverLook; loose?: boolean; seated?: boolean; life?: number; /** How big he is to a grown-up, said by who sent him to the worker (unset: his look's `statureOf`). */ size?: number };
+export type Throw = { car: number; p: THREE.Vector3; q: THREE.Quaternion; v: THREE.Vector3; w: THREE.Vector3; age: number; cop: boolean; rides: boolean; purse?: boolean; armsDown?: boolean; look?: DriverLook; loose?: boolean; seated?: boolean; life?: number; /** Whose body he has (`SPECIES`), said with `size`. */ species?: number; /** How big he is to a grown-up, said by who sent him to the worker (unset: his look's `statureOf`). */ size?: number };
 
 /** What a dummy sent to the worker looks like, applied (`mesh.dress`, `spray`, `Purses.paint`) once the worker says which slot he took. */
 type Dressing = { cop: boolean; look: DriverLook; spray: SprayBitmap | null; purse: boolean; car: number; seed: number };
@@ -144,6 +146,8 @@ export abstract class RagdollPool {
   /** The course's `courseSolids` (`listSolids`), or the scene's own. */
   protected solids: readonly Solid[] | null = null;
   protected readonly mesh: DummyMesh;
+  /** Per slot, seconds its dead dummy is still drawn for, fading (`despawn`). */
+  protected readonly leaving = new Float32Array(SLOTS);
   /** The HUD's Rig and Particles views of the dummies (`set`). */
   readonly debug: RagdollDebug;
   protected readonly onThrow: (car: number) => void;
@@ -260,7 +264,7 @@ export abstract class RagdollPool {
   /** The ride-along camera over the dummies (`follow`, `frameCamera`). */
   protected readonly ride = new RideAlong();
   /** One walker per slot: a dummy of the pool (`startWalker`) held up and walked by motors, in this world with the cars and the ground. The player on foot is the one in `WALKER_SLOT`. The base slots' exist from construction; a slot built later (`buildDoll`) brings its own. */
-  private readonly walkerList: Walker[] = Array.from({ length: BASE_SLOTS }, () => new Walker());
+  private readonly walkerList: Walker[] = Array.from({ length: BASE_SLOTS }, (_, slot) => new Walker(slot === WALKER_SLOT));
   readonly walkers: readonly Walker[] = this.walkerList;
 
   /**
@@ -359,7 +363,7 @@ export abstract class RagdollPool {
       return body;
     });
     const joints = joinUp(R, world, bodies, 1);
-    this.dolls.push({ size: 1, bodies, joints, loose: false, braced: false, fall: new Fall(), live: false, age: 0, life: LIFE, still: 0, under: new GroundHold(), car: -1, rides: false, prev: new Float32Array(PARTS.length * 7), cur: new Float32Array(PARTS.length * 7), ground: false, settled: false, calm: 0, speed: 0, vel: new Float32Array(3), driven: false, ropes: 0, apart: -1, early: false, stepped: false });
+    this.dolls.push({ size: 1, rig: PERSON, bodies, joints, loose: false, braced: false, fall: new Fall(), live: false, age: 0, life: LIFE, still: 0, under: new GroundHold(), car: -1, rides: false, prev: new Float32Array(PARTS.length * 7), cur: new Float32Array(PARTS.length * 7), ground: false, settled: false, calm: 0, speed: 0, vel: new Float32Array(3), driven: false, ropes: 0, apart: -1, early: false, stepped: false });
     if (this.walkerList.length <= s) this.walkerList.push(new Walker());
     this.equipFloor(this.walkerList[s]!);
     this.purses?.build();
@@ -472,7 +476,7 @@ export abstract class RagdollPool {
     const { cur, size } = d;
     for (let k = 0; k < PARTS.length; k++) {
       this.blend(d, k, _p, _q);
-      if (this.debug.on) this.debug.pose(s, k, _p, _q, size);
+      if (this.debug.on && d.rig === PERSON) this.debug.pose(s, k, _p, _q, size);
       if (size !== 1) _p.set(cur[0]! + (_p.x - cur[0]!) / size, cur[1]! + (_p.y - cur[1]!) / size, cur[2]! + (_p.z - cur[2]!) / size);
       this.mesh.pose(s, k, _p, _q);
     }
@@ -532,12 +536,13 @@ export abstract class RagdollPool {
     const d = this.dolls[slot]!;
     const { look, spray } = this.dressingOf(t, dressed);
     const size = t.size ?? statureOf(look);
-    if (d.size !== size) resize(d, size);
-    const t0 = PARTS[0]!.c;
+    const rig = RIGS[t.species ?? look.species ?? 0]!;
+    if (d.size !== size || d.rig !== rig) resize(d, size, rig);
+    const t0 = rig.parts[0]!.c;
     const groups = thrownGroups(slot, t.car);
     for (let k = 0; k < PARTS.length; k++) {
       const b = d.bodies[k]!;
-      const c = PARTS[k]!.c;
+      const c = rig.parts[k]!.c;
       // A raised arm is the hanging one turned over about its shoulder.
       const y = ARM(k) && !t.armsDown ? 2 * SHOULDER_Y - c[1] : c[1];
       if (t.seated) seatedOffset(k, _r);
@@ -572,12 +577,13 @@ export abstract class RagdollPool {
       brace(this.world!, d.joints, true);
     } else if (d.loose) {
       for (const joint of d.joints) this.world!.removeImpulseJoint(joint, false);
-      d.joints = joinUp(this.R!, this.world!, d.bodies, size);
+      d.joints = joinUp(this.R!, this.world!, d.bodies, size, rig);
     }
     const onFeet = t.armsDown === true && t.loose !== true;
     if (onFeet) {
       limber(this.world!, d.joints);
-      d.fall.begin();
+      // On four legs it has no arms to put out.
+      d.fall.begin(rig !== PERSON);
     } else d.fall.end();
     d.apart = t.car;
     d.early = t.seated === true;
@@ -724,7 +730,8 @@ export abstract class RagdollPool {
     }
   }
 
-  protected despawn(s: number): void {
+  /** The dummy in slot `s` is gone; `isSeen`: his time was up as he lay there, so he is drawn on as he fades (`fadeFrame`). */
+  protected despawn(s: number, isSeen = false): void {
     const d = this.dolls[s]!;
     this.ropes.drop("doll", s);
     if (d.driven) this.walkers[s]!.detach();
@@ -733,9 +740,24 @@ export abstract class RagdollPool {
     for (const b of d.bodies) disable(b);
     this.tiles.drop(d.under);
     if (s === WALKER_SLOT) this.eye.on = false;
-    this.mesh.hide(s);
+    this.leaving[s] = isSeen ? FADE_SECONDS : 0;
+    if (!isSeen) this.mesh.hide(s);
     this.purses?.clear(s);
     this.debug.hide(s);
-    if (this.live === 0) this.mesh.visible = false;
+    if (this.live === 0 && !isSeen) this.mesh.visible = false;
+  }
+
+  /** One drawn frame of the dummies that fade where they lay, each behind its door. */
+  fadeFrame(dt: number, doors: FadeDoors): void {
+    for (let s = 0; s < this.dolls.length; s++) {
+      if (this.leaving[s] === 0) continue;
+      const left = (this.leaving[s] = Math.max(0, this.leaving[s]! - dt));
+      if (left === 0) {
+        this.mesh.hide(s);
+        this.mesh.visible = this.mesh.count > 0;
+        continue;
+      }
+      this.mesh.door(s, doors, 1 - left / FADE_SECONDS);
+    }
   }
 }

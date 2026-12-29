@@ -96,6 +96,16 @@ export class LeapCourse {
     return this.sys["dolls"][WALKER_SLOT]!.bodies[0]!.linvel().z;
   }
 
+  /** One frame of `dt` s, whatever the last one's length. */
+  frame(dt: number): void {
+    this.sys.update(dt, this.cars, true, true, null);
+  }
+
+  /** His torso takes a blow of `push` N·s along (`dirX`, `dirZ`). */
+  strike(dirX: number, dirZ: number, push: number): void {
+    this.sys["dolls"][WALKER_SLOT]!.bodies[0]!.applyImpulse({ x: dirX * push, y: 0, z: dirZ * push }, true);
+  }
+
   run(seconds: number, each?: () => void): void {
     for (let f = 0; f < Math.round(seconds * FRAME_HZ); f++) {
       this.walker.holds(this.held, 0);

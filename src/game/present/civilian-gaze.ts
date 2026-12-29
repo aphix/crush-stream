@@ -13,6 +13,7 @@ import {
   EYE_RATE,
   EYE_YAW_LIMIT,
   FACE_HEIGHTS,
+  faceRow,
   FOV_COS,
   GAZE_RANGE_M,
   HASH16,
@@ -29,7 +30,6 @@ import {
   LOOK_WORDS,
   LOS_FREE_M,
   LOS_PER_FRAME,
-  OF_ANIMAL,
   PARTNER_GLANCE_FACTOR,
   PITCH_LIMIT,
   PITCH_RATE,
@@ -363,10 +363,10 @@ export class CrowdGaze {
     return true;
   }
 
-  /** The scratch's point is civilian `other`'s face (a cat's or dog's body). */
+  /** The scratch's point is civilian `other`'s face (a cat's or dog's trunk). */
   private atFace(other: number, poses: CrowdPoses): void {
     this.scratch[SCRATCH.x] = poses.x[other]!;
-    this.scratch[SCRATCH.y] = poses.feetY[other]! + FACE_HEIGHTS[poses.look[other]! >>> LOOK.speciesShift === SPECIES.person ? poses.age[other]! : OF_ANIMAL]!;
+    this.scratch[SCRATCH.y] = poses.feetY[other]! + FACE_HEIGHTS[faceRow(poses, other)]!;
     this.scratch[SCRATCH.z] = poses.z[other]!;
   }
 

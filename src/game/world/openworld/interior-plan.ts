@@ -440,14 +440,14 @@ function vestibuleRect(plan: InteriorPlan, { opening, face }: Doorway): { deep0:
   return { deep0, deep1: deep0 + VESTIBULE_DEPTH, across0: opening.centre - half, across1: opening.centre + half };
 }
 
-/** The street level's doorways: every one in the street wall but a side door to another's room, whose leaf is that room's; then the back door. */
+/** The street level's doorways a leaf hangs in: every one in the street wall but a roller door and a side door to another's room, whose leaf is that room's; then the back door. */
 function doorways(plan: InteriorPlan): Doorway[] {
   const out: Doorway[] = [];
   const sideDoor = isOwnRoom(plan.kind) || hasStairHall(plan.kind) ? NaN : sideDoorAcross(plan.width);
   for (const wall of plan.walls) {
     if (wall.level !== plan.street || !wall.shell || wall.axis !== "across") continue;
     const face = wall.fixed < plan.depth / 2 ? DOOR_FACE.street : DOOR_FACE.back;
-    for (const opening of wall.openings) if (opening.kind === OPENING.door && (opening.width !== SIDE_DOORWAY.width || opening.centre !== sideDoor)) out.push({ opening, face });
+    for (const opening of wall.openings) if (opening.kind === OPENING.door && opening.rolls !== true && (opening.width !== SIDE_DOORWAY.width || opening.centre !== sideDoor)) out.push({ opening, face });
   }
   return out.sort((a, b) => b.face - a.face);
 }

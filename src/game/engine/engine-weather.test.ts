@@ -4,10 +4,11 @@ import { FRAME_HZ } from "../kernel/constants.ts";
 import { WorldStage } from "../present/engine-world.ts";
 import { ViewDistance } from "../present/player-quality.ts";
 import { PREFAB } from "../world/constants.ts";
+import { BAY, bayStackOf, type Frontage, homeFrontages } from "../world/openworld/openworld-facade-solids.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
 import { newWeather, weatherAt, type WeatherChoice } from "../world/openworld/weather.ts";
-import { MATERIAL_WET } from "../vehicle/material-class.ts";
+import { MATERIAL_SNOW, MATERIAL_WET } from "../vehicle/material-class.ts";
 import { stubBrowser } from "./engine-headless.test-util.ts";
 import { EngineWeather } from "./engine-weather.ts";
 
@@ -63,6 +64,52 @@ describe("given the city's weather as the engine draws it", () => {
       const z = map.graph.nodeZ[place.doorNode]! - Math.sin(place.yaw);
       expect(shelteredAt(x, 1.6, z), `on the sidewalk before ${place.name}`).toBe(false);
     }
+  });
+
+  // mutation: sed -i 's/ homeFrontages(map.places), placed);/ [], placed);/' src/game/engine/engine-weather.ts
+  it("when it snows, then nothing falls into a house's bay on any floor, and it falls again half a meter before the bay", () => {
+    const { weather, camera, pick } = city();
+    pick("snow");
+    const shelteredAt = (house: Frontage, out: number, across: number, y: number): boolean => {
+      const { x, z, yaw } = house;
+      camera.position.set(x + Math.cos(yaw) * out + Math.sin(yaw) * across, y, z - Math.sin(yaw) * out + Math.cos(yaw) * across);
+      weather.frame(...FRAME);
+      return weather.sheltered;
+    };
+    const houses = homeFrontages(map.places);
+    expect(houses.length, "houses with a bay").toBeGreaterThan(50);
+    for (const house of houses) {
+      const where = `the bay at ${house.x.toFixed(0)}, ${house.z.toFixed(0)}`;
+      const { top } = bayStackOf(house.storeys);
+      for (const y of [1.3, top - 0.5]) {
+        expect(shelteredAt(house, BAY.out - 0.05, BAY.across, y), `${where}: at its window, ${y.toFixed(1)} m up`).toBe(true);
+        for (const side of [-1, 1]) expect(shelteredAt(house, 0.05, BAY.across + side * (BAY.width / 2 - 0.1), y), `${where}: in its corner`).toBe(true);
+      }
+      expect(shelteredAt(house, BAY.out - 0.05, BAY.across, top + 0.5), `${where}: over it`).toBe(false);
+      expect(shelteredAt(house, BAY.out + 0.55, BAY.across, 1.3), `${where}: before it`).toBe(false);
+    }
+  });
+
+  // mutation: sed -i 's/^    this.rain = this.falls \* .*/    this.rain = this.falls;/' src/game/engine/engine-weather.ts
+  // mutation: sed -i 's/^const FLAKE_FALL = 1.4;/const FLAKE_FALL = 9;/' src/game/present/rain.ts
+  it("when it snows, then it falls in one draw of no more pieces than a storm has, far slower than rain, and is hardly heard", () => {
+    const { weather, pick, added } = city();
+    const drawn = () => added().filter((object): object is THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial> => object instanceof THREE.Mesh && object.visible);
+    pick("storm");
+    weather.frame(...FRAME);
+    const stormy = drawn()[0]!.geometry.instanceCount;
+    pick("snow");
+    expect(drawn(), "draws in snow").toHaveLength(1);
+    const { uFlakes, uDrifted, uFallen } = drawn()[0]!.material.uniforms;
+    const from = { flake: uDrifted!.value.y, drop: uFallen!.value.y };
+    weather.frame(...FRAME);
+    expect(drawn()[0]!.geometry.instanceCount, "flakes").toBeLessThanOrEqual(stormy);
+    expect(drawn()[0]!.geometry.instanceCount, "flakes").toBeGreaterThan(stormy / 2);
+    expect(uFlakes!.value.x, "the share of it that is snow").toBe(1);
+    expect(from.flake - uDrifted!.value.y, "what a flake fell").toBeGreaterThan(0);
+    expect(from.flake - uDrifted!.value.y, "what a flake fell").toBeLessThan((from.drop - uFallen!.value.y) / 5);
+    expect(weather.rain, "rain heard").toBeGreaterThan(0);
+    expect(weather.rain, "rain heard").toBeLessThan(0.1);
   });
 
   // mutation: sed -i 's/this.density \/ this.reach + this.haze;/this.density \/ this.reach;/' src/game/present/player-quality.ts
@@ -138,6 +185,8 @@ describe("given the city's weather as the engine draws it", () => {
   });
 
   // mutation: sed -i 's/^      this.dropArt();/      void 0;/' src/game/engine/engine-weather.ts
+  // mutation: sed -i '/^    MATERIAL_SNOW.value = /d' src/game/present/engine-world.ts
+  // mutation: sed -i '/^    MATERIAL_SNOW.falls = /d' src/game/present/engine-world.ts
   it("when the city is left in a storm, then nothing of the weather stays in the scene, the ground is dry and no rain is heard", () => {
     const { weather, pick, added } = city();
     pick("storm");
@@ -145,6 +194,12 @@ describe("given the city's weather as the engine draws it", () => {
     weather.draw(null, null);
     expect(added(), "left in the scene").toHaveLength(0);
     expect(MATERIAL_WET.value, "the ground's wetness").toBe(0);
+    pick("snow");
+    expect(MATERIAL_SNOW.value, "snow that lies").toBe(1);
+    expect(MATERIAL_SNOW.falls, "more of it coming down").toBe(true);
+    weather.draw(null, null);
+    expect(MATERIAL_SNOW.value, "snow once the city is left").toBe(0);
+    expect(MATERIAL_SNOW.falls, "none falls").toBe(false);
     expect(weather.rain, "rain heard").toBe(0);
   });
 });

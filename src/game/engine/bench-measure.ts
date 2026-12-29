@@ -458,6 +458,8 @@ export interface Acc {
   fineCuts: number;
   calls: number;
   tris: number;
+  /** The frames' `audio` part (ms). */
+  audio: number;
   gpuSum: number;
   gpuCount: number;
   /** The arm's whole scored seconds: how many, and the sums of each second's sim ms per sim-second and of its square (`spreadPct`). */
@@ -468,7 +470,7 @@ export interface Acc {
   unsettled: number;
 }
 
-export const emptyAcc = (): Acc => ({ frames: 0, wallS: 0, clockS: 0, sim: 0, cpu: 0, draw: 0, steps: 0, fineCuts: 0, calls: 0, tris: 0, gpuSum: 0, gpuCount: 0, binN: 0, binSum: 0, binSumSq: 0, unsettled: 0 });
+export const emptyAcc = (): Acc => ({ frames: 0, wallS: 0, clockS: 0, sim: 0, cpu: 0, draw: 0, steps: 0, fineCuts: 0, calls: 0, tris: 0, audio: 0, gpuSum: 0, gpuCount: 0, binN: 0, binSum: 0, binSumSq: 0, unsettled: 0 });
 
 /** The spread of an arm's per-second sim cost as a share of its mean (coefficient of variation, %): 0 with fewer than two seconds. */
 function spreadPct(n: number, sum: number, sumSq: number): number {
@@ -490,6 +492,7 @@ function toBlock(a: Acc): Block {
     msPerStep: a.steps ? a.sim / a.steps : 0,
     stepsPerFrame: a.steps / n,
     cpuMs: a.cpu / n,
+    audioMs: a.audio / n,
     drawMs: a.draw / n,
     gpuMs: a.gpuCount ? a.gpuSum / a.gpuCount : null,
     fineCutsPerSimS: a.clockS ? a.fineCuts / a.clockS : 0,

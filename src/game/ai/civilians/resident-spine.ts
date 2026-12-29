@@ -155,6 +155,7 @@ const READ = "ai/civilians/society-activity.ts#";
 const ACTS = "ai/civilians/society-act-reader.ts#";
 const FIDGET = "ai/civilians/society-idle.ts#readFidget";
 const LAW: Launch = ["ai/openworld-crime/crime-poses.ts#fillCopPoses"];
+const POLICE_HOLDS: Launch = ["ai/openworld-crime/crime-poses.ts#writeHolds"];
 const LED: Launch = ["ai/openworld-crime/car-boarding.ts#suspectAtDoor"];
 const CROWD_WRITES = "ai/civilians/civilian-crowd.ts#writeActivity";
 
@@ -213,6 +214,9 @@ export const ACTIVITIES = {
   wipeSweat: { about: "wiping the forehead in the heat of noon", words: null, clip: 4, launch: [FIDGET] },
   sway: { about: "swaying on her feet, drunk", words: "swaying", clip: 0, launch: [FIDGET] },
   paint: { about: "an artist painting at the easel at home", words: "painting", clip: 0, launch: [`${READ}readAtEasel`] },
+  // Takedown
+  tackle: { about: "a cop diving at somebody who runs", words: "tackling somebody", clip: 1.6, launch: POLICE_HOLDS },
+  drag: { about: "a cop dragging somebody off by the arms", words: "dragging somebody off", clip: 0, launch: POLICE_HOLDS },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**
@@ -280,6 +284,7 @@ export const EVENT_KINDS = {
   getaway: { about: "a suspect on the run drove off in a car", remark: "the getaway", brain: [`${CHASE}applyGetaway`] },
   carStolen: { about: "a suspect on the run took a resident's car", remark: "the stolen car", brain: [`${CHASE}applyCarStolen`] },
   weather: { about: "the host picked the weather", remark: null, brain: [`${EVENTS}completeEvents`] },
+  footGrip: { about: "a cop has laid hands on a player on foot, or the player is loose again", remark: null, brain: [] },
   // WatchCam
   fell: { about: "someone was knocked off their feet and gets up again", remark: "someone taking a fall", brain: ["ai/civilians/society-falls.ts#applyFall"] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
@@ -411,6 +416,10 @@ export const LOG_EVENTS = {
   // Getaway
   getaway: { about: "took off in a car with the police behind", mood: M.worried, stress: 0.3 },
   carStolen: { about: "had the car stolen by somebody on the run", mood: M.angry, stress: 0.2 },
+  calledForDog: { about: "called for help for a dog lying hurt", mood: M.worried, stress: 0.05 },
+  dogKnocked: { about: "the dog was knocked down", mood: M.sad, stress: 0.2 },
+  dogBack: { about: "has the dog back from the vet", mood: M.happy, stress: -0.2 },
+  dogLost: { about: "lost the dog", mood: M.sad, stress: 0.3 },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
 /** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open); `meals` the hours [from, to) it cooks in, none for a place with no kitchen; `adults`: nobody under age goes in, as a guest or to work. */

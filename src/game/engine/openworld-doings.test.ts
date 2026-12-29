@@ -3,7 +3,7 @@ import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
 import { fieldOff } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
-import { addBodyRecord, BODY_KIND, BODY_POSTURE, clearBodyFrame, DOING, makeBodyFrame, packArms } from "../net/body-codec.ts";
+import { addBodyRecord, BODY_KIND, BODY_POSTURE, clearBodyFrame, DOING, GRASP, makeBodyFrame, packArms } from "../net/body-codec.ts";
 import { HELD } from "../world/openworld/held-items.ts";
 import { raisedAt } from "../present/hand-grips.ts";
 import { LADDER } from "../world/openworld/openworld-roofs.ts";
@@ -27,7 +27,7 @@ const COUNTER = [0, 1.5, 0, 1.1];
 /** A ladder on a wall at z 1.32, the climber's line through where he stands. */
 const LADDER_WAY: WayUp = { roof: 0, place: 0, kind: WAY.ladder, x: STANDS.x, z: STANDS.z + LADDER.climber, outX: 0, outZ: -1, sideX: 1, sideZ: 0, foot: 0, top: 9, landings: [], topX: 0, topZ: 2 };
 
-type Says = { doing?: number; target?: number; slot?: number; shots?: number; y?: number };
+type Says = { doing?: number; target?: number; slot?: number; shots?: number; y?: number; posture?: number };
 
 /** One other player as this machine reads him, and what drawing his doings asked of the world. */
 function watched() {
@@ -57,7 +57,7 @@ function watched() {
   const draw = (says: Says | null): void => {
     clearBodyFrame(frame);
     if (says !== null) {
-      const at = addBodyRecord(frame, BODY_KIND.player, CAR, BODY_POSTURE.stand);
+      const at = addBodyRecord(frame, BODY_KIND.player, CAR, says.posture ?? BODY_POSTURE.stand);
       frame.pos.set([STANDS.x, says.y ?? 1, STANDS.z], 3 * at);
       frame.heading[at] = Math.PI;
       frame.activity[at] = says.doing ?? DOING.none;
@@ -102,6 +102,25 @@ describe("given another player whose record says he sits on a street seat", () =
     expect(fieldOff({ count: w.veiled.size, his: w.veiled.has(BODY_SLOT) }, { count: 1, his: true }), "bodies not drawn").toBeUndefined();
     w.run(1.5, { doing: DOING.claim, target: 0 });
     expect(w.seen().shown, "his figure is gone").toBe(false);
+    expect(w.veiled.size, "bodies not drawn").toBe(0);
+  });
+
+  // mutation: sed -i 's/^    if (doing === DOING.grasped) {/    if (doing < 0) {/' src/game/engine/openworld-doings.ts
+  it("when his record says a cop has him by the hands, then he is drawn so while he pulls too, in cuffs once he is led, and in his own body when he is loose or lies", () => {
+    const w = watched();
+    w.body.slot = BODY_SLOT;
+    w.run(FRAME, {});
+    for (const [target, activity] of [[GRASP.held, ACTIVITY.cuffing], [GRASP.pulls, ACTIVITY.cuffing], [GRASP.cuffed, ACTIVITY.cuffed]] as const) {
+      w.run(0.3, { doing: DOING.grasped, target });
+      expect(w.seen().shown, `grasp ${target}: his figure`).toBe(true);
+      expect(w.seen().activity, `grasp ${target}`).toBe(activity);
+      expect(w.veiled.has(BODY_SLOT), `grasp ${target}: his body is not drawn`).toBe(true);
+    }
+    w.run(FRAME, { doing: DOING.grasped, target: GRASP.held, posture: BODY_POSTURE.down });
+    expect(w.seen().shown, "on the ground").toBe(false);
+    w.run(0.3, { doing: DOING.grasped, target: GRASP.held });
+    w.run(FRAME, {});
+    expect(w.seen().shown, "loose").toBe(false);
     expect(w.veiled.size, "bodies not drawn").toBe(0);
   });
 

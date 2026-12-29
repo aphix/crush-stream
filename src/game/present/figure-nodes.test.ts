@@ -10,7 +10,8 @@ import { must } from "../kernel/must.test-util.ts";
 import { carLookOf, type Rgb } from "../vehicle/car-look-stack.ts";
 import { compileHooks } from "../vehicle/car-detail-map.test-util.ts";
 import { applyNodePatches } from "../vehicle/material-seam.ts";
-import { ANIMAL_GROUND, ANIMAL_LEG_ANGLE, ANIMAL_LEG_STRETCH, ANIMAL_LIFT, ANIMAL_SHAPES, ANIMAL_TURNS, animalFigures, type AnimalFigures, animalFootOf, animalShapeOf, PART } from "./animal-figure.ts";
+import { ANIMAL_GROUND, ANIMAL_LEG_ANGLE, ANIMAL_LEG_STRETCH, ANIMAL_LIFT, ANIMAL_TURNS, animalFigures, type AnimalFigures, animalFootOf, animalShapeOf, PART } from "./animal-figure.ts";
+import { ANIMAL_SHAPES } from "./animal-shapes.ts";
 import { drawnVertices } from "./animal-figure.test-util.ts";
 import { civilianFigures } from "./civilian-figure.ts";
 import { type DriverLook, driverLook, OUTFIT } from "./driver-look.ts";
@@ -517,12 +518,12 @@ describe("given the skid-mark map on the WebGPU path", () => {
     expect(firstMismatch(draws[0]!.scissor, [0, 0, MAP_SIZE, MAP_SIZE]), "the whole map").toBeUndefined();
   });
 
-  it("when WebGPU wipes the texel rect from row 4 up for 6 rows, then its scissor, which counts rows from the top, starts at row 54", () => {
+  it("when WebGPU wipes rows 4 to 9 of the map, then its scissor is on those rows: both count from the top there", () => {
     const marks = new SkidMarks(2);
     marks.setResolution(MAP_SIZE);
     const { renderer, draws } = gpuRenderer(marks);
     marks["wipe"](renderer, present(marks["rt"], "the map"), 0, 4, 10, 6);
-    expect(firstMismatch(draws[0]!.scissor, [0, MAP_SIZE - 4 - 6, 10, 6])).toBeUndefined();
+    expect(firstMismatch(draws[0]!.scissor, [0, 4, 10, 6])).toBeUndefined();
     expect(draws[0]!.test, "scissor on").toBe(true);
   });
 

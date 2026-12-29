@@ -41,9 +41,12 @@ import { LAB_SHOT, planLabShot } from "./lab-shot.ts";
 import { laterImpact, SLOMO_HELD, SLOMO_HOLD, struck } from "../match/phase.ts";
 import { countsAsImpact } from "../match/highlights.ts";
 import { MINIGAME_MODE } from "../scenes/minigame-constants.ts";
+import { FADE_SECONDS } from "../present/fade-doors.ts";
 import type { SimPacer } from "./sim-pace.ts";
 
 const _v = new THREE.Vector3();
+/** A player struck down sees black in half a second: so much slower than a scene's switch (`FADE.calm`). */
+const BLACKOUT_RATE = 0.4;
 
 /** Race commands a netplay client may run: viewing only (the host starts, pauses and ends races). */
 const CLIENT_RACE_COMMANDS: ReadonlySet<RaceCommand["type"]> = new Set(["fullUi", "cycle", "watch", "spectate"]);
@@ -119,6 +122,18 @@ export abstract class EngineScenes extends EngineMinigames {
   /** Off for probes and scripts that read the new scene right after a toggle; the shared link, the net and the boot never fade (`applyScene`). */
   fadeScenes = true;
   private veilBlack = 0;
+  /** The black his own view jumps behind (`blink`): 1 at the jump, then back to nothing. */
+  private jumpBlack = 0;
+
+  /** His view has jumped (a reset, waking elsewhere, another car): black at once, and back from it in `FADE_SECONDS`. */
+  protected blink(): void {
+    this.jumpBlack = 1;
+  }
+
+  /** Seconds until his own car is put elsewhere, which his view goes black before; Infinity when it is not about to be. */
+  protected jumpIn(): number {
+    return Infinity;
+  }
 
   /** Scene picker (HUD, keys): every pick goes through here; picking the scene in play (or on its way) goes back to the fleet. The switch waits for the transition's black frame, and a pick mid-transition retargets it. */
   protected setScene(next: SceneId): void {
@@ -156,7 +171,9 @@ export abstract class EngineScenes extends EngineMinigames {
     // and a pedal press then drive it, each taking the view off the shot and onto the car. Here, after the input and the switch, before the step and the camera.
     if (this.showLab || this.showGarage || this.showShowcase) this.seat.clear();
     this.cine.post.cel = celStrength(this.celLook, fade.cel);
-    this.showVeil(fade.black);
+    this.blackout.frame(wallDt * BLACKOUT_RATE, true, this.liesOut());
+    this.jumpBlack = Math.max(this.jumpBlack - wallDt / FADE_SECONDS, Math.min(1, 1 - this.jumpIn() / FADE_SECONDS), 0);
+    this.showVeil(Math.max(fade.black, this.blackout.black, this.jumpBlack));
   }
 
   /** Black is a DOM veil over the canvas and the HUD at every tier; written only while it changes. */

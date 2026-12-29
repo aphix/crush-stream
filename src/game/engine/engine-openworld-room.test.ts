@@ -2,7 +2,8 @@ import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { carAtWalker, shownResident } from "../ai/civilians/civilian-crowd.test-util.ts";
 import { actorOfCopSubject, DECISION_HZ, EVENT_KIND, FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
-import { CHEST_HEIGHT, POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
+import { putOnStreet, whelp } from "../ai/civilians/dog-homes.ts";
+import { CHEST_HEIGHT, LOOK, POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { legPositionAt, LegPose } from "../ai/civilians/civilian-leg.ts";
 import { historyLines } from "../ai/civilians/civilian-mood.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
@@ -171,7 +172,7 @@ function room({ bodies = false, guests = 1, law = false }: RoomOptions = {}) {
       // With `law`: the police are on, and each machine knows where its own player stands from his path and every other as the host has him.
       ...(law
         ? {
-            law: { solids: () => null, playerBusted: () => {}, sirens: () => {}, lineOfSight: () => true, footArrest: { busted: () => {}, led: () => {}, taken: () => {}, delivered: () => {}, freed: () => {} } },
+            law: { solids: () => null, playerBusted: () => {}, sirens: () => {}, lineOfSight: () => true, actorDoes: () => {}, fells: () => {}, footArrest: { held: () => {}, climbsDown: () => {}, goesIn: () => {}, letGo: () => {}, knockedOut: () => {}, busted: () => {}, led: () => {}, taken: () => {}, delivered: () => {}, freed: () => {} } },
             ownActor: () => slot,
             actorPlace: (actor: number, out: ActorPlace): boolean => {
               if (actor !== slot) return director.playerPlace(actor, out);
@@ -340,7 +341,7 @@ function worstPoseGap(r: ReturnType<typeof room>): { gap: number; shown: number 
 function personAlone(crowd: CivilianCrowd, walks: boolean | null = null): number {
   const { count, shown, x, z, speed, activity } = crowd.poses;
   const out = Array.from({ length: count }, (_, resident) => resident).filter((resident) => shown[resident] === 1);
-  return out.find((resident) => !crowd.isAnimal(resident) && (walks === null || (speed[resident]! > 0 === walks && activity[resident] === ACTIVITY.none && sizeOf(crowd.poses, resident) === 1)) && out.every((other) => other === resident || hypot2(x[other]! - x[resident]!, z[other]! - z[resident]!) > ALONE_M)) ?? -1;
+  return out.find((resident) => crowd.poses.look[resident]! >>> LOOK.speciesShift === SPECIES.person && (walks === null || (speed[resident]! > 0 === walks && activity[resident] === ACTIVITY.none && sizeOf(crowd.poses, resident) === 1)) && out.every((other) => other === resident || hypot2(x[other]! - x[resident]!, z[other]! - z[resident]!) > ALONE_M)) ?? -1;
 }
 
 describe("given a host and a guest in a room of the open world, each with the engine's crowd director as its crowd link", () => {
@@ -417,6 +418,30 @@ describe("given a host and a guest in an open-world room, and a civilian in the 
     expect(r.host.director["bodies"]!.has(civilian), "control: the host let her body go").toBe(false);
     r.step(15);
     expect(guestBodies.followedCount(), "no body of the guest's follows the host's record").toBe(0);
+  });
+
+  // mutation: sed -i 's/dogs.loose\[dog\] = this.shared!.isAstray(/dogs.loose[dog] = this.bodies?.isAstray(/' src/game/engine/engine-openworld.ts
+  it("when the host's hook takes a dog of the table 60 m from the guest's eye, then on both machines nobody holds its leash", () => {
+    const r = room({ bodies: true });
+    open.push(r.hostNet, r.guestNet);
+    r.step(60 + MORNING_FRAMES);
+    const { poses, dogs, state } = r.host.director["crowd"]!;
+    for (const side of [r.host, r.guest]) {
+      whelp(side.director["crowd"]!.state, 0);
+      putOnStreet(side.director["crowd"]!.state, 0, 0, state.nextTick);
+    }
+    r.step(2);
+    expect(dogs.poses.shown[0], "control: it is out").toBe(1);
+    r.guest.eye.x = dogs.poses.x[0]!;
+    r.guest.eye.z = dogs.poses.z[0]! + 60;
+    r.step(10);
+    const looseOn = (side: Side): number => side.director["crowd"]!.dogs.loose[0]!;
+    expect([looseOn(r.host), looseOn(r.guest)], "before").toEqual([0, 0]);
+    const slot = r.host.director.hookBody(poses.count);
+    r.host.fake!.ropedSlots.add(slot);
+    r.step(10);
+    expect(r.guest.director["bodies"]!.has(poses.count), "control: no body of the guest's").toBe(false);
+    expect([looseOn(r.host), looseOn(r.guest)], "on the hook").toEqual([1, 1]);
   });
 
   it("when the link to the host is cut for 2 s, then the guest's body for her is the guest's own again", () => {
@@ -535,7 +560,7 @@ describe("given a host and two guests in an open-world room, the first guest on 
     startWalking(r, 0);
     r.step(20);
     const bodies = r.host.director["bodies"]!;
-    const person = personOf(BODY_KIND.player, GUEST_CAR, r.host.director["crowd"]!.poses.count);
+    const person = personOf(BODY_KIND.player, GUEST_CAR, r.host.director["crowd"]!.poses.bodies);
     const slot = r.host.fake!.started.map((start) => start.slot).find((candidate) => bodies.personOfSlot(candidate) === person);
     expect(slot, "the host stood a body for him").toBeDefined();
     r.host.fake!.ropedSlots.add(slot!);
@@ -754,7 +779,7 @@ describe("given a civilian whom the host's car runs down", () => {
     r.step(guest.comesAfter);
     comes();
     r.step(AFTERMATH_FRAMES);
-    const person = personOf(BODY_KIND.civilian, resident, hostCrowd.poses.count);
+    const person = personOf(BODY_KIND.civilian, resident, hostCrowd.poses.bodies);
     const hostShared = r.host.director.peopleShared!;
     const guestShared = r.guest.director.peopleShared!;
     const guestBodies = r.guest.director["bodies"]!;
@@ -963,7 +988,7 @@ describe("given a host and two guests in an open-world room, the first guest on 
     startWalking(r, 0);
     r.step(20);
     const bodies = r.host.director["bodies"]!;
-    const person = personOf(BODY_KIND.player, GUEST_CAR, r.host.director["crowd"]!.poses.count);
+    const person = personOf(BODY_KIND.player, GUEST_CAR, r.host.director["crowd"]!.poses.bodies);
     const slot = r.host.fake!.started.map((start) => start.slot).find((candidate) => bodies.personOfSlot(candidate) === person);
     expect(slot, "control: the host stood a body for him").toBeDefined();
     expect(r.host.director.playerSlot(GUEST_CAR), "the slot the host names as his").toBe(slot);
@@ -1096,7 +1121,7 @@ describe("given a host and two guests in an open-world room, the first guest bef
 /** Where a guest's hand is drawn in the rows below (m). */
 const HAND_AT = new THREE.Vector3(FOOT_AT.x + 0.2, 1.1, FOOT_AT.z + 0.3);
 
-/** The host watching a guest's hands, as the engine wires them (his hand drawn at `HAND_AT`, or not at all unless `isDrawn`): what left it and what came into it. `step` runs the room and the hands `frames` frames. */
+/** Another guest watching a guest's hands, as the engine wires them (his hand drawn at `HAND_AT`, or not at all unless `isDrawn`): what left it and what came into it. `step` runs the room and the hands `frames` frames. */
 function watchedHands(isDrawn = true) {
   const r = footRoom();
   startWalking(r, 0);
@@ -1108,12 +1133,15 @@ function watchedHands(isDrawn = true) {
     hold: () => {},
     thrown: (_car, id, _from, v) => void seen.push({ what: v.length() === 0 ? "dropped" : "thrown", id, at: v.clone() }),
     stood: (_car, id, _from, to) => void seen.push({ what: "stood", id, at: to.clone() }),
-    taken: (at) => void seen.push({ what: "taken", id: HELD.none, at: at.clone() }),
+    taken: (at) => seen.push({ what: "taken", id: HELD.none, at: at.clone() }) > 0,
+    guest: () => true,
+    sendAct: () => {},
+    now: () => 0,
   });
   const step = (frames: number): void => {
     for (let frame = 0; frame < frames; frame++) {
       r.step(1);
-      hands.frame(r.host.director.playerArms, art);
+      hands.frame(r.second!.director.playerArms, art);
     }
   };
   /** The guest's hands hold `id` from now on, and last sent or took something at (x, y, z). */
@@ -1125,8 +1153,8 @@ function watchedHands(isDrawn = true) {
   return { r, seen, handsAt };
 }
 
-describe("given a host and a guest on foot who takes and lets go of things", () => {
-  it("when he picks a can up, throws it, sets a cup down and drops a bottle, then the host sees each once, with where and how fast", () => {
+describe("given two guests on foot, one of whom takes and lets go of things", () => {
+  it("when he picks a can up, throws it, sets a cup down and drops a bottle, then the other sees each once, with where and how fast", () => {
     const { r, seen, handsAt } = watchedHands();
     handsAt(HELD.can, HAND_AT.x, 0.1, HAND_AT.z);
     r.guest.director.sipMade();
@@ -1142,7 +1170,7 @@ describe("given a host and a guest on foot who takes and lets go of things", () 
   });
 
   // mutation: in engine-remote-hands.ts `frame`, leave out the `else` with his record's place
-  it("when he sets a cup down too far from the host to be drawn there, then it stands where he set it (it lay in the middle of the park)", () => {
+  it("when he sets a cup down too far from the other to be drawn there, then it stands where he set it (it lay in the middle of the park)", () => {
     const { seen, handsAt } = watchedHands(false);
     handsAt(HELD.cup, HAND_AT.x, 0.1, HAND_AT.z);
     handsAt(HELD.none, HAND_AT.x + 0.5, 0.9, HAND_AT.z);
@@ -1150,7 +1178,7 @@ describe("given a host and a guest on foot who takes and lets go of things", () 
     expect(seen[1]!.at.distanceTo(new THREE.Vector3(HAND_AT.x + 0.5, 0.9, HAND_AT.z)), "off the spot he set the cup down on (m)").toBeLessThan(0.05);
   });
 
-  it("when his record says he threw a can at 200 m/s, then the host lets it fly no faster than a can is thrown", () => {
+  it("when his record says he threw a can at 200 m/s, then the other sees it fly no faster than a can is thrown", () => {
     const { r, seen, handsAt } = watchedHands();
     handsAt(HELD.can, HAND_AT.x, 0.1, HAND_AT.z);
     r.guest.director.sipMade();

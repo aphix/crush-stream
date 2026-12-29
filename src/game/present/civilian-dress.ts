@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { LOOK, POLICE_HASH } from "../ai/civilians/civilian-crowd-constants.ts";
 import { DARK_HAIRS, DARK_TONE, hairOf, toneOf } from "../ai/civilians/civilian-descent.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
@@ -45,7 +46,10 @@ export function isPoliceLook(look: number): boolean {
 
 /** `out` as row `row` of `poses` is drawn: her clothes, what shows on her, and her age, which her size follows. */
 export function dressOfRow(poses: Pick<CrowdPoses, "look" | "colouring" | "marks" | "age">, row: number, out: DriverLook): void {
-  dressOfPerson(poses.look[row]!, poses.colouring[row]!, poses.marks[row]!, poses.age[row]!, out);
+  const look = poses.look[row]!;
+  dressOfPerson(look, poses.colouring[row]!, poses.marks[row]!, poses.age[row]!, out);
+  // A cat or a dog wears its coat, which the word has.
+  out.species = look >>> LOOK.speciesShift;
 }
 
 /** `out` as a person of look `look` and `age` years is drawn, with what shows on her: `dressOfLook` in the skin and hair she was born with (`colouring`; 0: those the look draws), but no child has a moustache or dyed hair and only the old are grey. */
@@ -66,6 +70,7 @@ export function dressOfPerson(look: number, colouring: number, marks: number, ag
 
 /** `out` dressed as crowd look `look` says: build (the look's own woman bit), today's clothes, hair, cap, face; the same look always dresses the same. Returns the attire the look drew. */
 export function dressOfLook(look: number, out: DriverLook): number {
+  out.species = SPECIES.person;
   if (isPoliceLook(look)) return dressPolice(look, out);
   const scrambled = scrambleLook(look);
   const attire = ATTIRE_DRAWS[fieldOf(scrambled, LOOK_FIELD.attire)]!;

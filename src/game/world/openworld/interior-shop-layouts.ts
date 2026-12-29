@@ -127,18 +127,16 @@ export function layoutPizza(d: Draft): void {
 
 /** The car on the lift hangs this high (m), low enough that nobody's way leads under it; its posts stand this far (m) either side of its middle. */
 const LIFT_HEIGHT = 1.6;
-const LIFT_ACROSS = 1.5;
+const LIFT_ACROSS = -3.8;
 const LIFT_DEEP = 4.6;
-const LIFT_POST = 1.3;
-const PARKED_ACROSS = -4.2;
+const LIFT_POST = 1.2;
 const GARAGE_BENCH = 9.6;
 
-/** A car on a two-post lift behind one big door and one on the floor behind the other, the workbench the mechanics stand at, tools, tires and oil along the walls. The street end of the right wall stays free. */
+/** A car on a two-post lift behind the painted shop door, the workbench the mechanics stand at, tools, tires and oil along the walls. Behind the roller door (`ROLLER_DOOR`) the floor is clear the whole depth, for the tow truck and the car on its hook. */
 export function layoutGarage(d: Draft): void {
   d.put("liftedCar", 0, LIFT_DEEP, LIFT_ACROSS, toStreet, { lift: LIFT_HEIGHT });
   for (const side of [-1, 1]) d.put("liftPost", 0, LIFT_DEEP, LIFT_ACROSS + side * LIFT_POST, side === 1 ? toLeft : toRight);
-  d.put("parkedCar", 0, 4.5, PARKED_ACROSS, toStreet);
-  d.put("counter", 0, GARAGE_BENCH, 0.4, toStreet, { width: 4.4, height: 0.94, serves: true });
+  d.put("counter", 0, GARAGE_BENCH, -1.5, toStreet, { width: 4.4, height: 0.94, serves: true });
   const stair = serviceStair(d, -1);
   d.put("toolChest", 0, d.back - halfDepth("toolChest"), -2.55, toStreet);
   d.put("toolChest", 0, d.back - halfDepth("toolChest"), -1.4, toStreet);

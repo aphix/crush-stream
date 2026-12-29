@@ -1,5 +1,5 @@
 import { hypot2 } from "../kernel/physics-core.js";
-import { BODY_POSTURE, DOING } from "../net/body-codec.ts";
+import { BODY_POSTURE, DOING, GRASP } from "../net/body-codec.ts";
 import { throughUse } from "../present/hand-grips.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
@@ -70,7 +70,7 @@ export class OpenWorldDoings {
 
   /** Whether `doing` at `target` is there to be done from (x, z): what a peer claims is not believed. */
   fits(doing: number, target: number, x: number, z: number): boolean {
-    if (doing === DOING.none || doing === DOING.leap || doing === DOING.cell) return true;
+    if (doing === DOING.none || doing === DOING.leap || doing === DOING.cell || doing === DOING.grasped) return true;
     if (doing === DOING.pet) return this.world.animalAt(target, _animal) && hypot2(_animal.x - x, _animal.z - z) <= CLAIM_M;
     if (doing === DOING.buy) {
       const counter = this.world.counterAt(target);
@@ -172,19 +172,23 @@ export class OpenWorldDoings {
     const { players } = this.world;
     const place = players.armsPlace[car]!;
     const doing = place.posture === BODY_POSTURE.stand ? players.doing[car]! : DOING.none;
-    const now = doing === DOING.none || doing === DOING.claim || doing === DOING.leap || doing === DOING.cell ? -1 : doing * TARGETS + players.doingAt[car]!;
+    const now = doing === DOING.none || doing === DOING.claim || doing === DOING.leap || doing === DOING.cell || doing === DOING.grasped ? -1 : doing * TARGETS + players.doingAt[car]!;
     const figure = this.figures[car]!;
+    if (doing === DOING.grasped) {
+      this.spotOf(car);
+      figure.grasp(players.doingAt[car] === GRASP.cuffed, _spot.x, place.y - TORSO_ABOVE_FEET, _spot.z, place.heading, this.dt);
+    }
     if (now < 0) this.ran[car] = -1;
     if (!figure.active && now >= 0 && now !== this.ran[car]) this.begin(car, doing, players.doingAt[car]!, now);
     if (figure.active) {
       if (place.posture !== BODY_POSTURE.stand) figure.end();
       else {
-        if (now < 0 || now !== this.ran[car]) {
+        if (doing !== DOING.grasped && (now < 0 || now !== this.ran[car])) {
           this.letGo(car);
           figure.leave();
         }
         if (figure.phase === "climb") this.hang(car, players.doingAt[car]!);
-        else this.carryOn(car);
+        else if (figure.phase !== "grasped") this.carryOn(car);
       }
     }
     players.figured[car] = figure.active ? 1 : 0;

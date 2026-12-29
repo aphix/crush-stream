@@ -196,7 +196,7 @@ const SPOILED: readonly { what: string; spoil: (state: CityState) => void; fault
     },
     fault: /^ints: resident \d+ holds spot /,
   },
-  { what: "an event about nobody", spoil: (state) => void state.events.push(pendingEvent({ kind: EVENT_KIND.knock, subject: state.capacity, seconds: 1, bearing: NO_BEARING, byCar: false, reactionTick: state.nextTick }, false)), fault: /^events: / },
+  { what: "an event about nobody", spoil: (state) => void state.events.push(pendingEvent({ kind: EVENT_KIND.knock, subject: state.capacity + state.dogs.capacity, seconds: 1, bearing: NO_BEARING, byCar: false, reactionTick: state.nextTick }, false)), fault: /^events: / },
   { what: "a corner feared without measure", spoil: (state) => void (state.fear[0] = Infinity), fault: /^fear: / },
 ];
 

@@ -4,12 +4,14 @@ import { type AttributeWrites, writesOf } from "../vehicle/attribute-writes.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 
 /** Floats per body: position (3), quaternion (4), Euler angles (3). */
-const N = 10;
+export const BODY_FLOATS = 10;
+const N = BODY_FLOATS;
 const noop = (): void => {};
 const _q0 = new THREE.Quaternion();
 const _q1 = new THREE.Quaternion();
 
-function read(o: THREE.Object3D, a: Float64Array, i: number): void {
+/** Body `i` of `a` as `o` stands. */
+export function readBody(o: THREE.Object3D, a: Float64Array, i: number): void {
   const k = i * N;
   a[k] = o.position.x;
   a[k + 1] = o.position.y;
@@ -23,7 +25,7 @@ function read(o: THREE.Object3D, a: Float64Array, i: number): void {
   a[k + 9] = o.rotation.z;
 }
 
-/** True when `o` is still exactly as `read` left it in `a` at `i`. */
+/** True when `o` is still exactly as `readBody` left it in `a` at `i`. */
 function same(o: THREE.Object3D, a: Float64Array, i: number): boolean {
   const k = i * N;
   return (
@@ -42,7 +44,7 @@ function same(o: THREE.Object3D, a: Float64Array, i: number): boolean {
  * switched off for it, or setting the quaternion would recompute the angles (and the angles the quaternion) a rounding
  * away from what the sim left.
  */
-function write(o: THREE.Object3D, a: Float64Array, i: number, order: THREE.EulerOrder): void {
+export function writeBody(o: THREE.Object3D, a: Float64Array, i: number, order: THREE.EulerOrder): void {
   const k = i * N;
   const qc = o.quaternion._onChangeCallback;
   const ec = o.rotation._onChangeCallback;
@@ -136,7 +138,7 @@ class SkinTrack {
   }
 }
 
-/** Floats per tracked part: the body layout (`read`) and the scale (3). */
+/** Floats per tracked part: the body layout (`readBody`) and the scale (3). */
 const S = N + 3;
 
 /**
@@ -162,7 +164,7 @@ class PartTrack {
   }
 
   private grab(a: Float64Array): void {
-    read(this.object, a, 0);
+    readBody(this.object, a, 0);
     const s = this.object.scale;
     a[N] = s.x;
     a[N + 1] = s.y;
@@ -213,7 +215,7 @@ class PartTrack {
     if (!this.drawn) return;
     this.drawn = false;
     if (!this.is(this.out)) return;
-    write(this.object, this.cur, 0, this.order);
+    writeBody(this.object, this.cur, 0, this.order);
     this.object.scale.set(this.cur[N]!, this.cur[N + 1]!, this.cur[N + 2]!);
   }
 }
@@ -308,12 +310,12 @@ class CarBlend {
       this.kept = new Float64Array(n * N);
       this.skip = new Uint8Array(n);
     }
-    for (let i = 0; i < n; i++) read(this.bodies[i]!, this.from, i);
+    for (let i = 0; i < n; i++) readBody(this.bodies[i]!, this.from, i);
     this.stepped = false;
   }
 
   end(): void {
-    for (let i = 0; i < this.count; i++) read(this.bodies[i]!, this.to, i);
+    for (let i = 0; i < this.count; i++) readBody(this.bodies[i]!, this.to, i);
     this.stepped = true;
   }
 
@@ -344,7 +346,7 @@ class CarBlend {
     for (let i = 0; i < this.count; i++) {
       const o = bodies[i]!;
       const k = i * N;
-      read(o, kept, i);
+      readBody(o, kept, i);
       this.orders[i] = o.rotation.order;
       const stay = this.stays(i);
       this.skip[i] = stay ? 1 : 0;
@@ -362,7 +364,7 @@ class CarBlend {
   restore(): void {
     this.putBack();
     if (!this.drawn) return;
-    for (let i = 0; i < this.count; i++) if (this.skip[i] === 0) write(this.bodies[i]!, this.kept, i, this.orders[i]!);
+    for (let i = 0; i < this.count; i++) if (this.skip[i] === 0) writeBody(this.bodies[i]!, this.kept, i, this.orders[i]!);
     this.group!.updateWorldMatrix(false, false);
     this.drawn = false;
   }

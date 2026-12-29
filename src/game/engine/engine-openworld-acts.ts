@@ -27,10 +27,10 @@ const SHOT_RAY_REACH = 2.9;
 const HOOK_RAY_REACH = 4.1;
 /** The point of a shot's line the rays start at (the eye, or the line's point nearest his torso when the eye is behind him) must be within this (m) of his torso: the farthest tip (the shotgun's, 0.7 m past a hand held 0.7 m out: 1.4 m) plus a sprint's lag at the oldest view of him (7 m/s x 0.32 s = 2.24 m) plus 0.3 m of margin, so no eye far along his line fires from there. */
 const SHOT_ORIGIN_REACH = 4;
-/** Network jitter bunches honest acts, so an actor's acts of one kind may run this far (s) ahead of the gun's own rate, and no further: a faster stream than the gun's is refused. */
+/** Network jitter bunches honest acts, so an actor's shots, punches or hook fires may run this far (s) ahead of the weapon's own rate, and no further: a faster stream than the weapon's is refused. */
 const ACT_BACKLOG_S = 0.5;
-/** A punch has no backlog to absorb jitter, so it spends this share of its cooldown: a little under the rate, so honest timing noise is not refused. A gun spends its whole cooldown: the backlog absorbs the noise and the long-run rate is the gun's. */
-const ACT_PUNCH_SHARE = 0.9;
+/** A get-in has no backlog to absorb jitter, so it spends this share of its cooldown: a little under the rate, so honest timing noise is not refused. A weapon spends its whole cooldown: the backlog absorbs the noise and the long-run rate is the weapon's. */
+const NO_BACKLOG_SHARE = 0.9;
 /** A guest does not know what its shot met: its tracer runs this far (m). */
 const GUEST_TRACER_M = 60;
 /** A target nearer the tip than this (m) gives no direction: the shot keeps its ray. */
@@ -187,7 +187,7 @@ export class OpenWorldActs {
     }
     if (act.kind === ACT.punch) {
       const level = hypot2(act.dirX, act.dirZ);
-      if (level < LEVEL_PUNCH || level > 1 + UNIT_SLACK || !this.admit(actor, act, PLAYER_PUNCH_COOLDOWN, 0, ACT_EYE_REACH)) return SEATS_NOTICE.none;
+      if (level < LEVEL_PUNCH || level > 1 + UNIT_SLACK || !this.admit(actor, act, PLAYER_PUNCH_COOLDOWN, ACT_BACKLOG_S, ACT_EYE_REACH)) return SEATS_NOTICE.none;
       this.punchBy(actor, act.dirX / level, act.dirZ / level);
       return SEATS_NOTICE.none;
     }
@@ -215,7 +215,7 @@ export class OpenWorldActs {
     return answer;
   }
 
-  /** On foot, the eye within `eyeReach` of his torso, and his acts of this kind no more than `backlog` s ahead of the rate `cooldown` sets (a punch has no backlog: a bunched one is not a second). */
+  /** On foot, the eye within `eyeReach` of his torso, and his acts of this kind no more than `backlog` s ahead of the rate `cooldown` sets (a get-in has no backlog: a bunched one is not a second). */
   private admit(actor: number, act: Act, cooldown: number, backlog: number, eyeReach: number): boolean {
     if (!this.ports.actorPlace(actor, _place)) return false;
     if (hypot3(act.eyeX - _place.x, act.eyeY - _place.y, act.eyeZ - _place.z) > eyeReach) return false;
@@ -223,14 +223,14 @@ export class OpenWorldActs {
     const now = this.ports.now();
     const start = Math.max(this.busyUntil[slot]!, now);
     if (start - now > backlog) return false;
-    this.busyUntil[slot] = start + (backlog > 0 ? 1 : ACT_PUNCH_SHARE) * cooldown;
+    this.busyUntil[slot] = start + (backlog > 0 ? 1 : NO_BACKLOG_SHARE) * cooldown;
     return true;
   }
 
   /** A guest fires the hook along his camera's sight line: his when he is on foot, the eye is within the camera's boom of his torso and not ahead of him along the line (a camera is behind him or at his head; an eye out in front would reach past him and past walls), and the line passes within `HOOK_RAY_REACH` of his torso. A person the act names is where the line is turned to when no wall stands between the camera's eye, which the hook is cast from, and her: a camera over his shoulder sees round a corner his torso does not. */
   private hearHookFire(actor: number, act: Act): number {
     const length = hypot3(act.dirX, act.dirY, act.dirZ);
-    if (Math.abs(length - 1) > UNIT_SLACK || !this.admit(actor, act, HOOK_FIRE_COOLDOWN, 0, HOOK_EYE_REACH)) return SEATS_NOTICE.none;
+    if (Math.abs(length - 1) > UNIT_SLACK || !this.admit(actor, act, HOOK_FIRE_COOLDOWN, ACT_BACKLOG_S, HOOK_EYE_REACH)) return SEATS_NOTICE.none;
     _aim.eyeX = act.eyeX;
     _aim.eyeY = act.eyeY;
     _aim.eyeZ = act.eyeZ;

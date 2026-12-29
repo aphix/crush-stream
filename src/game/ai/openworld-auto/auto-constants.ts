@@ -1,6 +1,5 @@
 import type { ActivityName } from "../civilians/civilian-activity.ts";
 import type { EVENT_KIND, PURPOSE } from "../civilians/civilian-constants.ts";
-import { CHEST_HEIGHT } from "../civilians/civilian-crowd-constants.ts";
 import type { MOODS } from "../civilians/resident-spine.ts";
 
 /** The owner's ask: a subject is held 5 to 10 seconds. One still worth watching goes on being watched (`STORY_INTEREST`), and a dull one gives way sooner to something that begins (`DULL_HOLD_SECONDS`). */
@@ -36,7 +35,7 @@ export const TIE_JITTER = 0.02;
 export const ACTIVITY_INTEREST = {
   none: 0.1, idle: 0.1, talk: 0.28, buy: 0.2, door: 0.15, sitDown: 0.18, sit: 0.14, standUp: 0.18, bump: 0.5, swing: 1, block: 0.95, hit: 1, sitSteps: 0.22, cuffing: 0.95, cuffed: 0.5, arresting: 0.95, escorting: 0.5,
   carIn: 0.35, carOut: 0.4, phoneCall: 0.75, kneel: 0.8, recoil: 0.6, carInLed: 0.9, carOutLed: 0.6, asleep: 0.05, mourn: 0.65, leadChild: 0.3, ledByHand: 0.3, pushPram: 0.3, pickUp: 0.25, tossLitter: 0.25, stagger: 0.5,
-  dance: 0.6, cheers: 0.5, sweep: 0.25, sing: 0.65, howl: 0.75, hugPost: 0.7, wearBin: 0.8, handsUp: 0.95, climb: 0.45, feedDog: 0.4, leadDog: 0.3, handsInPockets: 0.1, stretch: 0.15, checkWatch: 0.15, shiver: 0.2, wipeSweat: 0.15, sway: 0.45, paint: 0.35,
+  dance: 0.6, cheers: 0.5, sweep: 0.25, sing: 0.65, howl: 0.75, hugPost: 0.7, wearBin: 0.8, handsUp: 0.95, climb: 0.45, feedDog: 0.4, leadDog: 0.3, handsInPockets: 0.1, stretch: 0.15, checkWatch: 0.15, shiver: 0.2, wipeSweat: 0.15, sway: 0.45, paint: 0.35, tackle: 1, drag: 0.85,
 } as const satisfies Readonly<Record<ActivityName, number>>;
 /** Interest (0-1) of what somebody has set out for, from `PLOT_LEAD_SECONDS` before she is there until she leaves: the camera is with her as it begins. Every other walk is worth its walker. */
 export const PURPOSE_INTEREST: Partial<Readonly<Record<keyof typeof PURPOSE, number>>> = {
@@ -79,8 +78,8 @@ export const DRIVER_SPEED_INTEREST = 0.16;
 export const DRIVER_FULL_SPEED = 20;
 /** A car under this speed (m/s) is parked or stopped at a light: not worth following. */
 export const DRIVER_STOPPED_SPEED = 0.5;
-/** Where the camera stands round a person (m): behind him, over his feet, aimed at his chest. */
-export const PERSON_SHOT = { back: 3.6, height: 1.9, aimUp: CHEST_HEIGHT } as const;
+/** Where the camera stands round a person or an animal (m), aimed at the chest: behind, and over the feet. */
+export const PERSON_SHOT = { back: 3.6, height: 1.9 } as const;
 /** Where it stands round somebody who lies in the street, or gets up from it: over his torso, wherever that is. */
 export const LYING_SHOT = { back: 3.6, height: 1.35, aimUp: 0.15 } as const;
 /** Where it stands round a spot, the front of a wrecked building or where someone was knocked down (m). */

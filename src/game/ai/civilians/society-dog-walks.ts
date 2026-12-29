@@ -108,7 +108,7 @@ export function isInForDog(state: CityState, resident: number, tick: number): bo
 export function isDogWaiting(state: CityState, home: number, tick: number): boolean {
   const { dogs } = state;
   for (let dog = 0; dog < dogs.capacity; dog++) {
-    if (dogs.isDog(dog) && dogs.get(dog, DOG.home) === home && dogs.get(dog, DOG.owner) >= 0) return dogs.get(dog, DOG.out) === NOBODY && tick - dogs.get(dog, DOG.walkedTick) >= LONG_INDOORS_TICKS;
+    if (dogs.isDog(dog) && dogs.get(dog, DOG.home) === home && dogs.get(dog, DOG.owner) >= 0) return dogs.isWell(dog) && dogs.get(dog, DOG.out) === NOBODY && tick - dogs.get(dog, DOG.walkedTick) >= LONG_INDOORS_TICKS;
   }
   return false;
 }
@@ -272,11 +272,17 @@ function takeOut(state: CityState, dog: number, tick: number, isAsked: boolean):
 
 /** Back at her door, or taken from her: dog `dog` is out with nobody, and whoever had it walks no dog any more. */
 function bringIn(state: CityState, dog: number, tick: number): void {
-  const { dogs, ints } = state;
+  const { dogs } = state;
   const walker = dogs.get(dog, DOG.out);
   const isBack = intAt(state, walker, RESIDENT_INT.place) === intAt(state, walker, RESIDENT_INT.home) && tick >= intAt(state, walker, RESIDENT_INT.arriveTick);
   const isTakenAway = intAt(state, walker, RESIDENT_INT.alive) === 0 || (intAt(state, walker, RESIDENT_INT.flags) & (FLAG.hurt | FLAG.custody)) !== 0 || intAt(state, walker, RESIDENT_INT.driveLeaveTick) !== NEVER_TICK;
-  if (!isBack && !isTakenAway) return;
+  if (isBack || isTakenAway) letGo(state, dog, tick);
+}
+
+/** Dog `dog` is out with nobody any more, and whoever had it walks no dog. */
+export function letGo(state: CityState, dog: number, tick: number): void {
+  const { dogs, ints } = state;
+  const walker = dogs.get(dog, DOG.out);
   dogs.set(dog, DOG.out, NOBODY);
   dogs.set(dog, DOG.walkedTick, tick);
   if (intAt(state, walker, RESIDENT_INT.legPurpose) !== PURPOSE.walkDog) return;
@@ -347,7 +353,7 @@ function smells(state: CityState, x: number, z: number, tick: number): boolean {
     scent.z = sniffed[at + 1]!;
   }
   for (let dog = 0; dog < dogs.capacity; dog++) {
-    if (!dogs.isDog(dog) || dogs.get(dog, DOG.owner) !== STREET || dogs.get(dog, DOG.feeder) !== NOBODY || tick < dogs.get(dog, DOG.arriveTick)) continue;
+    if (!dogs.isWell(dog) || dogs.get(dog, DOG.owner) !== STREET || dogs.get(dog, DOG.feeder) !== NOBODY || tick < dogs.get(dog, DOG.arriveTick)) continue;
     const strayX = dogs.get(dog, DOG.toX) / CENTIMETRES_PER_METRE;
     const strayZ = dogs.get(dog, DOG.toZ) / CENTIMETRES_PER_METRE;
     const away = hypot2(strayX - x, strayZ - z);

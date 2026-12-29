@@ -51,6 +51,16 @@ describe("a red-light runner a cop sees is pursued and arrested", () => {
     expect(run.scene.reportRedLight(taken, 110, 0), "chased").toBe(false);
   });
 
+  // mutation: sed -i '/^    if (this.ports.graced?.(this.ports.driverActor(carIndex)) === true) return false;/d' src/game/ai/openworld-crime/crime-scene.ts
+  it("lets a player who was set down just now run the light in a cop's sight; the third person he runs down in a minute has the cars after him all the same", () => {
+    const { run, runner } = lightRun({ runnerSpeed: 12, resident: -1, traffic: false });
+    run.scene["ports"].graced = (actor) => actor === 0;
+    runFor(run, 0.2);
+    expect(run.scene.reportRedLight(runner, LIGHT_X, 0), "the red light").toBe(false);
+    const sent = [0, 1, 2].map(() => run.scene.noteKnock(runner, LIGHT_X, 0));
+    expect(sent, "cars sent, knock by knock").toEqual([false, false, true]);
+  });
+
   it("lets go of the runner's empty car at once, and of the patrol car when its cop is done with her", () => {
     const { run, runner } = lightRun({ runnerSpeed: 12, resident: RUNNER_RESIDENT, traffic: true });
     run.scene.reportRedLight(runner, LIGHT_X, 0);

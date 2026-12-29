@@ -65,6 +65,7 @@ function openWorldLobby(movers: number, patrol: number): { w: World; traffic: Op
     ensureCars: (count) => host.setCarCount(count),
     seated: (id) => id === 0,
     ridden: () => false,
+    kept: () => false,
     place: (id, x, z, yaw) => {
       const car = w.live()[id]!;
       car.stored = false;

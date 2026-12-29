@@ -72,7 +72,7 @@ function bodiesStoodFor(across: number, y: number): number {
   const stood: number[] = [];
   const ropes = { ropeAttach: () => 0, ropeCut: () => {}, ropeReel: () => {}, dollOut: () => false, torso: () => false, ropeReport: { command: 0, floats: new Float32Array(MAX_TETHERS * ROPE_FLOATS) } };
   const personMet = (ray: LookRay, reach: number, out: Meeting): Meeting => {
-    chestMet(people, 1, null, ray, 0.35, reach, out, true);
+    chestMet(people, 1, null, ray, 0.35, reach, out);
     if (out.index >= 0) out.index = PERSON;
     return out;
   };

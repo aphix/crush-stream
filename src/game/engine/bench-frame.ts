@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { epicenterOn } from "../deform/epicenter.ts";
-import { COUNT, countPart, endParts, frameParts, startParts } from "../kernel/frame-parts.ts";
+import { COUNT, countPart, endParts, frameParts, PART, startParts } from "../kernel/frame-parts.ts";
 import { skinKernel } from "../deform/skin-kernel.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { SKY_DRAWN, type SkyDrawn, type SkyMode } from "../present/sky-dome.ts";
@@ -278,6 +278,7 @@ export async function alternate(
       if (!settled.settled) acc.unsettled++;
       const clock0 = t.simS;
       const fine0 = parts.world.fineCuts;
+      const audio0 = frameParts.ms[PART.audio]!;
       binSim.fill(0);
       binClock.fill(0);
       binWall.fill(0);
@@ -309,6 +310,7 @@ export async function alternate(
       acc.wallS += wall;
       acc.clockS += t.simS - clock0;
       acc.fineCuts += parts.world.fineCuts - fine0;
+      acc.audio += frameParts.ms[PART.audio]! - audio0;
     }
   }
   t.timing = false;

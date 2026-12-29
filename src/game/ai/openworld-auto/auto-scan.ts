@@ -2,15 +2,16 @@ import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import type { DeformableCar } from "../../vehicle/car.ts";
 import { PLATFORM_CAMERA } from "../../vehicle/car-styles/platform.ts";
 import { tickAt } from "../civilians/civilian-clock.ts";
-import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../civilians/civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../civilians/civilian-crowd.ts";
 import type { LookText } from "../civilians/civilian-look.ts";
 import { buildingLines, civilianLine, historyLines, moodOf, residentNameText } from "../civilians/civilian-mood.ts";
 import { LOOK } from "../civilians/civilian-crowd-constants.ts";
 import { EVENT_CODE, officerName } from "../civilians/civilian-names.ts";
-import type { CityState } from "../civilians/civilian-state.ts";
+import { type CityState, isDownAt } from "../civilians/civilian-state.ts";
+import { DOG, dogName } from "../civilians/dog-table.ts";
 import { offenceOf, offenceText } from "../civilians/society-custody.ts";
-import type { CrowdPoses } from "../civilians/crowd-poses.ts";
+import { chestOver, type CrowdPoses } from "../civilians/crowd-poses.ts";
 import { ACTIVITY, activityLine } from "../civilians/civilian-activity.ts";
 import { AMBULANCE } from "../openworld-traffic/ambulance.ts";
 import { CHASED_INTEREST, COP_RUN_SPEED, CRIMINAL_INTEREST, DOWN_INTEREST, GETAWAY_INTEREST, LYING_SHOT, NEWS_INTEREST, NEWS_SECONDS, PERSON_SHOT, PLOT_LEAD_SECONDS, SPOT_SHOT, WANTED_INTEREST } from "./auto-constants.ts";
@@ -64,7 +65,7 @@ export function newAutoPose(): AutoPose {
 const STANDING_SPEED = 0.3;
 
 function isNearOne(poses: CrowdPoses, x: number, z: number, within: number): boolean {
-  for (let at = 0; at < poses.count; at++) {
+  for (let at = 0; at < poses.bodies; at++) {
     if (poses.shown[at] === 1 && (poses.x[at]! - x) ** 2 + (poses.z[at]! - z) ** 2 < within * within) return true;
   }
   return false;
@@ -153,8 +154,9 @@ export class OpenWorldScan {
     const tick = tickAt(crowd.crowdSeconds);
     this.heat.fill(0);
     this.heatFromLog(table, crowd);
-    for (let resident = 0; resident < poses.count; resident++) {
-      if (poses.shown[resident] === 0) {
+    for (let resident = 0; resident < poses.bodies; resident++) {
+      // A dog that is no resident is somebody to watch only while its body is not where its row walks.
+      if (poses.shown[resident] === 0 || resident >= poses.count) {
         if (this.world.strayedAt(false, resident, _at)) table.add(SUBJECT.civilian, resident, Math.max(this.heat[resident]!, DOWN_INTEREST), THEME + SUBJECT.knock);
         continue;
       }
@@ -225,7 +227,7 @@ export class OpenWorldScan {
   }
 
   private personPose(poses: CrowdPoses, index: number, out: AutoPose): boolean {
-    if (index >= poses.count || poses.shown[index] === 0) return false;
+    if (index >= poses.bodies || poses.shown[index] === 0) return false;
     out.x = poses.x[index]!;
     out.y = poses.feetY[index]!;
     out.z = poses.z[index]!;
@@ -237,13 +239,13 @@ export class OpenWorldScan {
     out.doing = speed >= COP_RUN_SPEED ? FILM.run : speed >= STANDING_SPEED ? FILM.walk : poses.partner[index]! >= 0 ? FILM.pair : FILM.still;
     out.back = PERSON_SHOT.back;
     out.height = PERSON_SHOT.height;
-    out.aimUp = PERSON_SHOT.aimUp;
+    out.aimUp = chestOver(poses, index);
     return true;
   }
 
   /** Somebody whose body is not where `poses` has them: over the body, from the side they last faced. */
   private lyingPose(poses: CrowdPoses, cop: boolean, id: number, out: AutoPose): boolean {
-    if (id >= poses.count || !this.world.strayedAt(cop, id, _at)) return false;
+    if (id >= poses.bodies || !this.world.strayedAt(cop, id, _at)) return false;
     out.x = _at.x;
     out.y = _at.y;
     out.z = _at.z;
@@ -313,15 +315,9 @@ export class OpenWorldScan {
 
   /** Where the one run down was last drawn, which is where she was hit: her row has the spot only some seconds after it. On a machine that has never drawn her (a guest who came in since) it is the row's, once that has it. */
   private knockPose(crowd: CivilianCrowd, resident: number, out: AutoPose): boolean {
-    const { ints } = crowd.state;
-    const base = resident * RESIDENT_INT_STRIDE;
     out.x = crowd.poses.x[resident]!;
     out.z = crowd.poses.z[resident]!;
-    if (out.x === 0 && out.z === 0) {
-      if ((ints[base + RESIDENT_INT.flags]! & FLAG.hurt) === 0) return false;
-      out.x = ints[base + RESIDENT_INT.knockX]! / CENTIMETRES_PER_METRE;
-      out.z = ints[base + RESIDENT_INT.knockZ]! / CENTIMETRES_PER_METRE;
-    }
+    if (out.x === 0 && out.z === 0 && !isDownAt(crowd.state, resident, out)) return false;
     out.y = 0;
     out.yaw = crowd.poses.yaw[resident]!;
     this.spotShot(out);
@@ -360,6 +356,8 @@ export class OpenWorldScan {
 
   /** A civilian's line, then what he is doing when the line does not say it, then his life log. */
   private civilianText(crowd: CivilianCrowd, resident: number, tick: number): LookText {
+    const { capacity, dogs } = crowd.state;
+    if (resident >= capacity) return { title: `${dogName(dogs.get(resident - capacity, DOG.name))}${crowd.poses.shown[resident] === 1 ? "" : " - knocked down"}`, lines: [] };
     const doing = crowd.poses.shown[resident] === 1 ? activityLine(crowd.poses.activity[resident]!) : null;
     const history = historyLines(crowd.state, resident);
     return { title: civilianLine(crowd.state, resident, tick), lines: doing === null ? history : [doing, ...history] };

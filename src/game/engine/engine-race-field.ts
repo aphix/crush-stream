@@ -45,7 +45,7 @@ import { CarDamage, FinalDamage } from "./car-damage.ts";
 import type { CourseMenu } from "../net/net-ports.ts";
 import type { HighlightClip } from "../match/highlights.ts";
 import type { FreeDrivers } from "../ai/openworld-traffic/openworld-traffic.ts";
-import { type RoadSpot, roadSpotNear } from "../world/road-spot.ts";
+import { type RoadSpot, roadSpotNear, solidNear } from "../world/road-spot.ts";
 import { punchGap } from "../ai/civilians/civilian-contact.ts";
 import type { LookRay } from "../ai/civilians/civilian-look.ts";
 import { PREFABS } from "../world/catalog.ts";
@@ -126,7 +126,7 @@ interface RaceHost {
   /** Car `i` is towed by the hook's cable. */
   roped(i: number): boolean;
   /** Car `i` is towed from the front, not pulling a load behind it: then where the cable that leads it goes, in `out`. */
-  led(i: number, out: THREE.Vector3): boolean;
+  led(i: number, out: THREE.Vector3): number;
   /** Whether this browser runs the cars (solo, or a room's host): a guest draws the host's and records nothing. */
   runsCars(): boolean;
 }
@@ -154,6 +154,15 @@ const parkX = (i: number): number => PARK_X + i * 12;
 const HIDE_MARGIN = 8;
 /** A car put on the road near a spot (`placeNear`) keeps this far (m) from every other car's centre: a car's length and a gap. */
 const CAR_GAP = 6;
+/** Nor is it put where one that drives comes within this far (m) of it in the next seconds. */
+const DRIVES_BY = 3;
+const DRIVES_BY_SECONDS = 2;
+/** A car whose middle is within this far (m) of a lobby spawn stands on it: the next spawn is 5.5 m off. */
+const ON_SPAWN = 4;
+/** The lobby spawns a reset looks through for a free one: a full room's. */
+const LOBBY_SPAWNS = 8;
+/** A reset at the road's side keeps this far (m) from a solid: half a car's width and a hand. */
+const SPOT_ROOM = 1.4;
 const _c = new THREE.Vector3();
 const _roadPt = blankPoint();
 
@@ -569,6 +578,7 @@ export abstract class RaceField {
     // A program that names no laps (a weak public host's) leaves the count to the player or the course.
     const laps = !this.lapsPicked && this.program?.laps === undefined ? courseLaps(tr.id) : this.rules.laps;
     this.session = new RaceSession(tr, ordered, { laps, noReset: sv ? true : this.rules.noReset, survival: sv ? SURVIVAL : undefined, bustRespawns: !sv && this.rules.bustRespawns === true });
+    this.session.about = { cars: this.snaps, solidAt: (x, y, z) => solidNear(this.colliders, x, y, z, SPOT_ROOM) };
     this.brain = new RaceBrain(tr, racers);
     this.brain.guarded = this.policeFrom;
     this.police = sv ? new HunterBrain(tr, this.colliders, racers, this.policeFrom, pcount, this.seed, this.knocked) : pcount > 0 ? new PoliceBrain(tr, this.brain, this.policeFrom, pcount, this.seed, Uint8Array.from(this.entrants, (e) => (e.kind === "remote" ? 1 : 0))) : null;
@@ -855,12 +865,13 @@ export abstract class RaceField {
     return tr.survival ? { ...humanSlot(tr.survival.start, k, tr.survival.seats), y: 0 } : tr.gridSlot(k);
   }
 
-  /** Lobby: car `id` back at its spawn, repaired (`place` dresses it afresh), upright and at rest. */
-  protected placeLobby(id: number): void {
+  /** Lobby: car `id` back at its spawn, repaired (`place` dresses it afresh), upright and at rest; `midPlay`: with the others driving, so at the next spawn nobody stands on or drives at. */
+  protected placeLobby(id: number, midPlay = false): void {
     const car = this.host.live()[id];
     if (!car || !this.track || this.freeDrivers?.owns(id)) return;
     car.stored = false;
-    const slot = this.lobbySlot(id);
+    let slot = this.lobbySlot(id);
+    for (let next = 1; midPlay && next < LOBBY_SPAWNS && (this.carNear(id, slot.x, slot.z, ON_SPAWN) || this.carDrivesBy(id, slot.x, slot.z)); next++) slot = this.lobbySlot((id + next) % LOBBY_SPAWNS);
     car.group.visible = true;
     this.place(car, slot.x, slot.z, slot.yaw, slot.y);
   }
@@ -871,7 +882,11 @@ export abstract class RaceField {
    */
   placeNear(id: number, x: number, z: number, facing: number): boolean {
     const car = this.host.live()[id];
-    if (!car || !this.track || !roadSpotNear(this.track, x, z, facing, this.colliders, (sx, sz) => this.carNear(id, sx, sz), this.nearSpot)) return false;
+    if (!car || !this.track) return false;
+    const isTaken = (sx: number, sz: number): boolean => this.carNear(id, sx, sz);
+    const isDangerous = (sx: number, sz: number): boolean => isTaken(sx, sz) || this.carDrivesBy(id, sx, sz);
+    // In a busy street every spot may be on somebody's way: then the nearest one nobody stands on.
+    if (!roadSpotNear(this.track, x, z, facing, this.colliders, isDangerous, this.nearSpot) && !roadSpotNear(this.track, x, z, facing, this.colliders, isTaken, this.nearSpot)) return false;
     car.stored = false;
     car.group.visible = true;
     this.place(car, this.nearSpot.x, this.nearSpot.z, this.nearSpot.yaw, this.nearSpot.y);
@@ -881,12 +896,27 @@ export abstract class RaceField {
   private readonly nearSpot: RoadSpot = { x: 0, z: 0, y: 0, yaw: 0 };
 
   /** Whether a car but `id` (drawn, not blown away) stands within `CAR_GAP` m of (`x`, `z`): a car put there would be in it. */
-  private carNear(id: number, x: number, z: number): boolean {
+  private carNear(id: number, x: number, z: number, gap = CAR_GAP): boolean {
     const cars = this.host.live();
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i]!;
       if (i === id || !car.group.visible || car.vaporized) continue;
-      if (hypot2(car.group.position.x - x, car.group.position.z - z) < CAR_GAP) return true;
+      if (hypot2(car.group.position.x - x, car.group.position.z - z) < gap) return true;
+    }
+    return false;
+  }
+
+  /** Whether a car but `id` drives through (`x`, `z`) in the next `DRIVES_BY_SECONDS`, if it goes on as it goes. */
+  private carDrivesBy(id: number, x: number, z: number): boolean {
+    const cars = this.host.live();
+    for (let i = 0; i < cars.length; i++) {
+      const { group, velocity, stored } = cars[i]!;
+      const speed = hypot2(velocity.x, velocity.z);
+      if (i === id || stored || speed < 1) continue;
+      const dx = x - group.position.x;
+      const dz = z - group.position.z;
+      const ahead = (dx * velocity.x + dz * velocity.z) / speed;
+      if (ahead > 0 && ahead < speed * DRIVES_BY_SECONDS + CAR_GAP && Math.abs(dx * velocity.z - dz * velocity.x) / speed < DRIVES_BY) return true;
     }
     return false;
   }

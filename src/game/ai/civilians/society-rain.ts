@@ -4,10 +4,13 @@ import { NEED, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR, 
 import { markDirty, type CityState } from "./civilian-state.ts";
 import { VENUE } from "./society-venues.ts";
 
-/** Rain harder than this (0 to 1) keeps people off their stoops. */
+/** Rain or snow harder than this (0 to 1) keeps people off their stoops, and so does a street with more ice than this. */
 const RAINS_FROM = 0.2;
+const ICY_FROM = 0.3;
 /** Somebody alone on an errand of her own walks this many times her pace in it. */
 const RAIN_HASTE = 1.3;
+/** And over ice, whatever falls, this many. */
+const ICE_HASTE = 0.85;
 /** Whoever it catches sitting or standing about outside goes in within this many ticks, one after another. */
 const IN_WITHIN_TICKS = 8;
 
@@ -16,18 +19,25 @@ const IN_THE_OPEN: ReadonlySet<number> = new Set([PURPOSE.stoopSit, PURPOSE.stoo
 
 const sky = newWeather();
 
-function rainsOn({ seed, startHour, weather }: CityState, tick: number): boolean {
-  return weatherAt(seed, gameTickOf(tick, startHour) / TICKS_PER_GAME_MINUTE, WEATHER_CHOICES[weather] ?? "auto", sky).rain > RAINS_FROM;
+/** What the weather at a tick has people do. */
+const OUTDOORS = { fair: 0, rain: 1, ice: 2 } as const;
+
+function outdoorsOn({ seed, startHour, weather }: CityState, tick: number): number {
+  const { rain, ice } = weatherAt(seed, gameTickOf(tick, startHour) / TICKS_PER_GAME_MINUTE, WEATHER_CHOICES[weather] ?? "auto", sky);
+  if (ice > ICY_FROM) return OUTDOORS.ice;
+  return rain > RAINS_FROM ? OUTDOORS.rain : OUTDOORS.fair;
 }
 
+const isFoulOn = (state: CityState, tick: number): boolean => outdoorsOn(state, tick) !== OUTDOORS.fair;
+
 /** An answer kept, and what it was the answer to: a tick asks hundreds of times, the drawing for everybody every frame. */
-type Asked = { seed: number; startHour: number; weather: number; tick: number; rains: boolean };
-const ofTick: Asked = { seed: 0, startHour: 0, weather: -1, tick: 0, rains: false };
+type Asked = { seed: number; startHour: number; weather: number; tick: number; outdoors: number };
+const ofTick: Asked = { seed: 0, startHour: 0, weather: -1, tick: 0, outdoors: OUTDOORS.fair };
 /** By the hour: whoever is up on a roof asks for the hour she went up in, each frame. */
 const HOURS_KEPT = 8;
 const ofHour: readonly Asked[] = Array.from({ length: HOURS_KEPT }, () => ({ ...ofTick }));
 
-/** Whether `asked` is the answer for `state` at `tick`; if not, it is from now on, once `rains` is written. */
+/** Whether `asked` is the answer for `state` at `tick`; if not, it is from now on, once `outdoors` is written. */
 function isAnswered(asked: Asked, { seed, startHour, weather }: CityState, tick: number): boolean {
   if (asked.tick === tick && asked.weather === weather && asked.seed === seed && asked.startHour === startHour) return true;
   asked.tick = tick;
@@ -37,10 +47,14 @@ function isAnswered(asked: Asked, { seed, startHour, weather }: CityState, tick:
   return false;
 }
 
-/** Whether it rains on the city at `tick`: from its seed, its clock and the host's pick alone, so every machine's people know it at the same tick. */
+function outdoorsAt(state: CityState, tick: number): number {
+  if (!isAnswered(ofTick, state, tick)) ofTick.outdoors = outdoorsOn(state, tick);
+  return ofTick.outdoors;
+}
+
+/** Whether it rains or snows on the city at `tick`, or its streets are iced over: from its seed, its clock and the host's pick alone, so every machine's people know it at the same tick. */
 export function rainsAt(state: CityState, tick: number): boolean {
-  if (!isAnswered(ofTick, state, tick)) ofTick.rains = rainsOn(state, tick);
-  return ofTick.rains;
+  return outdoorsAt(state, tick) !== OUTDOORS.fair;
 }
 
 /**
@@ -50,13 +64,15 @@ export function rainsAt(state: CityState, tick: number): boolean {
 export function rainsInHour(state: CityState, tick: number): boolean {
   const from = tick - ticksIntoHour(tick, state.startHour);
   const asked = ofHour[Math.floor(from / TICKS_PER_GAME_HOUR) & (HOURS_KEPT - 1)]!;
-  if (!isAnswered(asked, state, from)) asked.rains = rainsOn(state, from) || rainsOn(state, from + TICKS_PER_GAME_HOUR / 2) || rainsOn(state, from + TICKS_PER_GAME_HOUR);
-  return asked.rains;
+  if (!isAnswered(asked, state, from)) asked.outdoors = isFoulOn(state, from) || isFoulOn(state, from + TICKS_PER_GAME_HOUR / 2) || isFoulOn(state, from + TICKS_PER_GAME_HOUR) ? OUTDOORS.rain : OUTDOORS.fair;
+  return asked.outdoors !== OUTDOORS.fair;
 }
 
 /** How many times her pace somebody alone who sets out at `tick` walks. */
 export function hasteAt(state: CityState, tick: number): number {
-  return rainsAt(state, tick) ? RAIN_HASTE : 1;
+  const outdoors = outdoorsAt(state, tick);
+  if (outdoors === OUTDOORS.ice) return ICE_HASTE;
+  return outdoors === OUTDOORS.rain ? RAIN_HASTE : 1;
 }
 
 /** Whether people go to `place` to be out of doors and there is nothing overhead: a deck on a roof, the park, its court, the garden. The bus stop has a roof, a burial goes on, and an alley hides whoever has to hide. */

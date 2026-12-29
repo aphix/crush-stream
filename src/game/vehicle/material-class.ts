@@ -26,32 +26,44 @@ const SOFT_GROUND_RELIEF = 0.3;
 /**
  * specular: the share of the specular IBL kept; direct: the share of the lights' specular kept; relief: the share of a photograph's normal kept on
  * a fragment whose class is not the material's own; slope, freq: the grain (none at 0); detail: the worn-concrete map;
- * wet: how far Wet takes the class to `WET_ROUGHNESS` (0: stays dry); dark: the share of its albedo wet porous ground loses.
+ * wet: how far Wet takes the class to `WET_ROUGHNESS` (0: stays dry); dark: the share of its albedo wet porous ground loses;
+ * snow: how much of the lying snow its upward faces hold (0: none, what is indoors, held in a hand or glass; under 1 bare patches show, most on roads and their paint).
  * Starting values tuned from headless shots; a rough dielectric under a bright studio env reads grey and wet at env 1.
  */
-type Tune = { specular: number; direct: number; relief: number; slope: number; freq: number; detail: Detail; wet: number; dark: number };
+type Tune = { specular: number; direct: number; relief: number; slope: number; freq: number; detail: Detail; wet: number; dark: number; snow: number };
 export const MATERIAL_TUNE: Record<number, Tune> = {
-  [MAT.GENERIC]: { specular: 1, direct: 1, relief: 1, slope: 0, freq: 1, detail: NO_DETAIL, wet: 0, dark: 0 },
-  [MAT.PAINTED_METAL]: { specular: 0.8, direct: 1, relief: 1, slope: 0, freq: 1, detail: NO_DETAIL, wet: 0, dark: 0 },
-  [MAT.PLASTIC]: { specular: 0.55, direct: 1, relief: 1, slope: 0, freq: 1, detail: NO_DETAIL, wet: 0, dark: 0 },
-  [MAT.RUBBER]: { specular: 0.25, direct: 1, relief: 1, slope: 0.2, freq: 60, detail: NO_DETAIL, wet: 0, dark: 0 },
-  [MAT.CONCRETE]: { specular: 0.45, direct: 1, relief: 1, slope: 0, freq: 24, detail: CONCRETE_DETAIL, wet: 0.7, dark: 0.15 },
-  [MAT.ASPHALT]: { specular: 0.8, direct: 1, relief: 1, slope: 0, freq: 50, detail: { tile: 1, normal: 0.12, luma: 0.3, rough: 0, tint: 0.55, smooth: 1 }, wet: 1, dark: 0.25 },
-  [MAT.SOIL]: { specular: 0.2, direct: SOFT_GROUND_DIRECT, relief: SOFT_GROUND_RELIEF, slope: 0.25, freq: 18, detail: NO_DETAIL, wet: 0.8, dark: 0.35 },
-  [MAT.WOOD]: { specular: 0.35, direct: 1, relief: 1, slope: 0.25, freq: 20, detail: NO_DETAIL, wet: 0, dark: 0 },
-  [MAT.FOLIAGE]: { specular: 0.25, direct: SOFT_GROUND_DIRECT, relief: SOFT_GROUND_RELIEF, slope: 0.2, freq: 25, detail: NO_DETAIL, wet: 0, dark: 0 },
-  [MAT.GLASS]: { specular: 1, direct: 1, relief: 1, slope: 0, freq: 1, detail: NO_DETAIL, wet: 0, dark: 0 },
-  [MAT.STONE]: { specular: 0.6, direct: 1, relief: 1, slope: 0, freq: 30, detail: { tile: 0.9, normal: 0.5, luma: 0.5, rough: 0.3, tint: 1, smooth: 1 }, wet: 0.6, dark: 0 },
-  [MAT.LEATHER]: { specular: 0.6, direct: 1, relief: 1, slope: 0, freq: 1, detail: NO_DETAIL, wet: 0, dark: 0 },
-  [MAT.METAL]: { specular: 1, direct: 1, relief: 1, slope: 0, freq: 1, detail: NO_DETAIL, wet: 0, dark: 0 },
-  [MAT.INTERIOR]: { specular: 0.45, direct: 1, relief: 1, slope: 0, freq: 24, detail: CONCRETE_DETAIL, wet: 0, dark: 0 },
+  [MAT.GENERIC]: { specular: 1, direct: 1, relief: 1, slope: 0, freq: 1, detail: NO_DETAIL, wet: 0, dark: 0, snow: 0 },
+  [MAT.PAINTED_METAL]: { specular: 0.8, direct: 1, relief: 1, slope: 0, freq: 1, detail: NO_DETAIL, wet: 0, dark: 0, snow: 0.8 },
+  [MAT.PLASTIC]: { specular: 0.55, direct: 1, relief: 1, slope: 0, freq: 1, detail: NO_DETAIL, wet: 0, dark: 0, snow: 0.7 },
+  [MAT.RUBBER]: { specular: 0.25, direct: 1, relief: 1, slope: 0.2, freq: 60, detail: NO_DETAIL, wet: 0, dark: 0, snow: 0.7 },
+  [MAT.CONCRETE]: { specular: 0.45, direct: 1, relief: 1, slope: 0, freq: 24, detail: CONCRETE_DETAIL, wet: 0.7, dark: 0.15, snow: 1 },
+  [MAT.ASPHALT]: { specular: 0.8, direct: 1, relief: 1, slope: 0, freq: 50, detail: { tile: 1, normal: 0.12, luma: 0.3, rough: 0, tint: 0.55, smooth: 1 }, wet: 1, dark: 0.25, snow: 0.7 },
+  [MAT.SOIL]: { specular: 0.2, direct: SOFT_GROUND_DIRECT, relief: SOFT_GROUND_RELIEF, slope: 0.25, freq: 18, detail: NO_DETAIL, wet: 0.8, dark: 0.35, snow: 1 },
+  [MAT.WOOD]: { specular: 0.35, direct: 1, relief: 1, slope: 0.25, freq: 20, detail: NO_DETAIL, wet: 0, dark: 0, snow: 1 },
+  [MAT.FOLIAGE]: { specular: 0.25, direct: SOFT_GROUND_DIRECT, relief: SOFT_GROUND_RELIEF, slope: 0.2, freq: 25, detail: NO_DETAIL, wet: 0, dark: 0, snow: 0.6 },
+  [MAT.GLASS]: { specular: 1, direct: 1, relief: 1, slope: 0, freq: 1, detail: NO_DETAIL, wet: 0, dark: 0, snow: 0 },
+  [MAT.STONE]: { specular: 0.6, direct: 1, relief: 1, slope: 0, freq: 30, detail: { tile: 0.9, normal: 0.5, luma: 0.5, rough: 0.3, tint: 1, smooth: 1 }, wet: 0.6, dark: 0, snow: 1 },
+  [MAT.LEATHER]: { specular: 0.6, direct: 1, relief: 1, slope: 0, freq: 1, detail: NO_DETAIL, wet: 0, dark: 0, snow: 0 },
+  [MAT.METAL]: { specular: 1, direct: 1, relief: 1, slope: 0, freq: 1, detail: NO_DETAIL, wet: 0, dark: 0, snow: 0.8 },
+  [MAT.INTERIOR]: { specular: 0.45, direct: 1, relief: 1, slope: 0, freq: 24, detail: CONCRETE_DETAIL, wet: 0, dark: 0, snow: 0 },
 };
 
 /** How wet the ground is (0 dry to 1 wet through: the Wet switch, or the open world's weather), one uniform object every classed material shares: no recompile. */
 export const MATERIAL_WET = { value: 0 };
 /** A wet surface's roughness: a satin sheen, not the mirror whose glare band outshone the cars. */
 const WET_ROUGHNESS = 0.38;
-/** Rain wets what faces the sky: the wet drop fades in over this range of the normal's up component, so walls and kerb faces stay dry. */
+/** How much of that water is frozen (0 to 1), shared like `MATERIAL_WET`. Ice is smoother than water on rough ground, and pales it by a share of this colour (linear). */
+export const MATERIAL_ICE = { value: 0 };
+const ICE_ROUGHNESS = 0.2;
+const ICE_COLOUR = [0.55, 0.66, 0.74] as const;
+const ICE_PALES = 0.16;
+/** How deep snow lies (0 to 1), shared like `MATERIAL_WET`: at 0 its whole look is one branch not taken. */
+export const MATERIAL_SNOW = { value: 0, /** It is snowing now: tracks in it fill up. */ falls: false };
+/** Its colour (linear) and roughness; how much of the grain and relief under it it fills; the share of the sky's reflection it takes away. */
+const SNOW_LOOK = { colour: [0.62, 0.66, 0.72], roughness: 0.92, fills: 0.75, dulls: 0.6, /** What a wheel or a foot takes of it. */ trodden: 0.85 } as const;
+/** Thin snow lies in drifts: two waves of noise (each its features a metre and its share), and the span its edge fades over. */
+const SNOW_DRIFTS = { fine: 1.7, fineShare: 0.6, broad: 0.35, broadShare: 0.4, edge: 0.3 } as const;
+/** Rain wets and snow whitens what faces the sky: both fade in over this range of the normal's up component, so walls and kerb faces stay dry. */
 const WET_UP_FROM = 0.6;
 const WET_UP_TO = 0.9;
 /** Below `GLOSS_TO` a class's env cut lifts toward 1, fully by `GLOSS_FROM`: a glossy surface (wet, polished) keeps its reflection. */
@@ -108,6 +120,11 @@ export const hasDetail = (id: MaterialFamily): number => (MATERIAL_TUNE[id].deta
 /** The tuning numbers the node-graph form of the surface patch reads (`material-class-nodes.ts`): the ones the GLSL is built from. */
 export const SURFACE_CONSTANTS = {
   wetRoughness: WET_ROUGHNESS,
+  iceRoughness: ICE_ROUGHNESS,
+  iceColour: ICE_COLOUR,
+  icePales: ICE_PALES,
+  snowLook: SNOW_LOOK,
+  snowDrifts: SNOW_DRIFTS,
   wetUpFrom: WET_UP_FROM,
   wetUpTo: WET_UP_TO,
   glossFrom: GLOSS_FROM,
@@ -141,6 +158,8 @@ uniform float materialGrain;
 uniform float materialDetailReady;
 uniform sampler2D materialDetailMap;
 uniform float materialWet;
+uniform float materialIce;
+uniform float materialSnow;
 ${MATERIAL_STRENGTH_GLSL}
 flat varying float vMaterialAttribute;
 varying vec3 vMaterialPoint;
@@ -159,8 +178,10 @@ ${glslTable("MATERIAL_TINT", (id) => MATERIAL_TUNE[id].detail.tint)}
 ${glslTable("MATERIAL_SMOOTH", (id) => MATERIAL_TUNE[id].detail.smooth)}
 ${glslTable("MATERIAL_WET", (id) => MATERIAL_TUNE[id].wet)}
 ${glslTable("MATERIAL_DARK", (id) => MATERIAL_TUNE[id].dark)}
+${glslTable("MATERIAL_SNOW", (id) => MATERIAL_TUNE[id].snow)}
 const int MATERIAL_FAMILY[${MATERIALS.length}] = int[${MATERIALS.length}](${MATERIALS.map((row) => row[1]).join(", ")});
 const float WET_ROUGHNESS = ${glslFloat(WET_ROUGHNESS)};
+const float SNOW_DULLS = ${glslFloat(SNOW_LOOK.dulls)};
 float worldEnvShare(float share, float roughness, float wetK) { return mix(mix(share, 1.0, 1.0 - smoothstep(${glslFloat(GLOSS_FROM)}, ${glslFloat(GLOSS_TO)}, roughness)), 1.0, wetK); }
 float materialHash(vec3 p) {
   p = fract(p * 0.3183099 + 0.1);
@@ -223,9 +244,10 @@ roughnessFactor = clamp(roughnessFactor * mix(1.0, MATERIAL_SMOOTH[materialClass
  */
 const MATERIAL_NORMAL_FRAGMENT = /* glsl */ `
 float materialWetK = materialWet * materialWetShare * MATERIAL_WET[materialClass] * smoothstep(${glslFloat(WET_UP_FROM)}, ${glslFloat(WET_UP_TO)}, dot(normalize(normal), normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)));
-roughnessFactor = mix(roughnessFactor, min(roughnessFactor, WET_ROUGHNESS), materialWetK);
+roughnessFactor = mix(roughnessFactor, min(roughnessFactor, mix(WET_ROUGHNESS, ${glslFloat(ICE_ROUGHNESS)}, materialIce)), materialWetK);
 metalnessFactor *= 1.0 - materialWetK;
 diffuseColor.rgb *= 1.0 - MATERIAL_DARK[materialClass] * materialWetK;
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${ICE_COLOUR.map(glslFloat).join(", ")}), ${glslFloat(ICE_PALES)} * materialIce * materialWetK);
 #ifndef USE_NORMALMAP
 if (materialGrain > 0.0) {
   float materialFreq = MATERIAL_FREQ[materialClass];
@@ -240,14 +262,29 @@ if (materialGrain > 0.0) {
 #endif
 #ifdef USE_NORMALMAP
 if (materialClass != int(materialId + 0.5)) normal = normalize(mix(nonPerturbedNormal, normal, MATERIAL_RELIEF[materialClass]));
-#endif`;
+#endif
+float materialSnowK = 0.0;
+if (materialSnow > 0.0) {
+  // The surface's own way, not its relief's: a photograph's bumps speckle the snow.
+  float materialUp = smoothstep(${glslFloat(WET_UP_FROM)}, ${glslFloat(WET_UP_TO)}, dot(normalize(nonPerturbedNormal), normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)));
+  vec3 materialWorld = cameraPosition - (vec4(vViewPosition, 0.0) * viewMatrix).xyz;
+  float materialDrift = ${glslFloat(1 - SNOW_DRIFTS.edge)} * (${glslFloat(SNOW_DRIFTS.fineShare)} * materialNoise(materialWorld * ${glslFloat(SNOW_DRIFTS.fine)}) + ${glslFloat(SNOW_DRIFTS.broadShare)} * materialNoise(materialWorld * ${glslFloat(SNOW_DRIFTS.broad)}));
+  materialSnowK = smoothstep(materialDrift, materialDrift + ${glslFloat(SNOW_DRIFTS.edge)}, materialSnow * materialWetShare * MATERIAL_SNOW[materialClass] * materialUp);
+#ifdef SNOW_TRACKS
+  materialSnowK *= 1.0 - ${glslFloat(SNOW_LOOK.trodden)} * snowTrodden(materialWorld.xz);
+#endif
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SNOW_LOOK.colour.map(glslFloat).join(", ")}), materialSnowK);
+  roughnessFactor = mix(roughnessFactor, ${glslFloat(SNOW_LOOK.roughness)}, materialSnowK);
+  metalnessFactor *= 1.0 - materialSnowK;
+  normal = normalize(mix(normal, nonPerturbedNormal, ${glslFloat(SNOW_LOOK.fills)} * materialSnowK));
+}`;
 
 /**
  * Tag `material` with registry id `id`: its specular IBL scales by the shading family's env share, and on the finish tiers its normal takes the
- * family's grain or detail. `wetShare` (0-1) is how much of its family's wetness this one material takes (a studio floor wets less than a street). Chains the earlier compile hook and key like `applyMarkMap`; the id is a number in `userData`, so a `clone()` keeps it.
+ * family's grain or detail. `wetShare` (0-1) is how much of its family's wetness this one material takes (a studio floor wets less than a street; a gun goes about in a hand, where no snow lies). Chains the earlier compile hook and key like `applyMarkMap`; the id is a number in `userData`, so a `clone()` keeps it.
  * Tag every lit world material, or the untagged ones link a program of their own.
  */
-export function tagMaterial<T extends THREE.MeshStandardMaterial>(material: T, id: MaterialId, wetShare = 1): T {
+export function tagMaterial<T extends THREE.MeshStandardMaterial>(material: T, id: MaterialId, wetShare = id === MAT.GUN_STEEL ? 0 : 1): T {
   const materialId = { value: MATERIALS[id][1] as number };
   const materialWetShare = { value: wetShare };
   material.userData.materialClass = id;
@@ -261,6 +298,8 @@ export function tagMaterial<T extends THREE.MeshStandardMaterial>(material: T, i
       shader.uniforms.materialStrength = MATERIAL_STRENGTH;
       shader.uniforms.materialDetailMap = MATERIAL_DETAIL;
       shader.uniforms.materialWet = MATERIAL_WET;
+      shader.uniforms.materialIce = MATERIAL_ICE;
+      shader.uniforms.materialSnow = MATERIAL_SNOW;
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", `#include <common>${MATERIAL_VERTEX_PARS}`)
         .replace("#include <begin_vertex>", `#include <begin_vertex>\nvMaterialAttribute = ${MATERIAL_ATTRIBUTE};${MATERIAL_VERTEX_POINT}`);
@@ -269,7 +308,7 @@ export function tagMaterial<T extends THREE.MeshStandardMaterial>(material: T, i
         .replace("#include <color_fragment>", `#include <color_fragment>${MATERIAL_COLOR_FRAGMENT}`)
         .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>${MATERIAL_ROUGHNESS_FRAGMENT}`)
         .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>${MATERIAL_NORMAL_FRAGMENT}`)
-        .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.directSpecular *= materialSpecular(MATERIAL_DIRECT[materialClass]);\nreflectedLight.indirectSpecular *= materialSpecular(worldEnvShare(MATERIAL_ENV[materialClass], roughnessFactor, materialWetK));");
+        .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.directSpecular *= materialSpecular(MATERIAL_DIRECT[materialClass]);\nreflectedLight.indirectSpecular *= materialSpecular(worldEnvShare(MATERIAL_ENV[materialClass], roughnessFactor, materialWetK));\nreflectedLight.indirectSpecular *= 1.0 - SNOW_DULLS * materialSnowK;");
     },
     key: (previous) => `${previous()}|surf`,
     node: SURFACE_NODE_PATCH,

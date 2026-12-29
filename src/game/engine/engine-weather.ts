@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { detTan } from "../kernel/det-tan-core.js";
 import { hypot2 } from "../kernel/physics-core.js";
 import type { Placed } from "../world/placements.ts";
+import { homeFrontages } from "../world/openworld/openworld-facade-solids.ts";
 import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
 import { STROKE_REACH, type Stroke, type Weather } from "../world/openworld/weather.ts";
 import { Bolt } from "../present/bolt.ts";
@@ -50,12 +51,16 @@ const FOG_DENSITY = 0.028;
 const RAIN_DENSITY = 0.005;
 /** The heaviest rain shows a lamp's light as this share of the thickest fog does. */
 const RAIN_HAZE = 0.35;
+/** Snow is this much quieter than rain that falls as hard. */
+const SNOW_HUSH = 0.9;
 
 /** The open world's weather as it is seen and heard: made with the city, taken down with it. Under a clear sky it draws nothing and works nothing out. */
 export class EngineWeather {
-  /** How hard it rains where the listener is (0 to 1), and whether a roof is over the eye. */
+  /** How hard it rains as it is heard (0 to 1; snow hardly is), and whether a roof is over the eye. */
   rain = 0;
   sheltered = false;
+  /** How hard anything falls. */
+  private falls = 0;
   private readonly host: WeatherHost;
   private art: WeatherArt | null = null;
   /** The lightning's light now (0 to 1), and whether its bolt is seen. */
@@ -73,11 +78,12 @@ export class EngineWeather {
   /** The weather moved to `now` over the city of `map`, or went with it (null). */
   draw(now: Weather | null, map: OpenWorldMap | null): void {
     this.host.stage.setWeather(now);
-    this.rain = now?.rain ?? 0;
+    this.falls = now?.rain ?? 0;
+    this.rain = this.falls * (1 - SNOW_HUSH * (now?.flakes ?? 0));
     const fog = now?.fog ?? 0;
-    this.haze = Math.max(fog, RAIN_HAZE * this.rain);
+    this.haze = Math.max(fog, RAIN_HAZE * this.falls);
     // By the square: the first of the fog is a haze, the last of it closes in.
-    this.host.view.setHaze(FOG_DENSITY * fog * fog + RAIN_DENSITY * this.rain);
+    this.host.view.setHaze(FOG_DENSITY * fog * fog + RAIN_DENSITY * this.falls);
     if (now === null || map === null) {
       this.sheltered = false;
       this.light(0);
@@ -85,7 +91,7 @@ export class EngineWeather {
       return;
     }
     this.art ??= this.makeArt(map);
-    this.art.rain.set(now.rain, now.wind);
+    this.art.rain.set(now.rain, now.wind, now.flakes);
     this.art.lamps.set(this.haze * this.host.stage.lamps);
   }
 
@@ -115,7 +121,7 @@ export class EngineWeather {
     if (this.art === null || this.haze === 0) return;
     const { camera, stage } = this.host;
     this.art.lamps.set(this.haze * stage.lamps);
-    if (this.rain === 0) return;
+    if (this.falls === 0) return;
     const eye = camera.position;
     this.sheltered = this.art.cover.topAt(eye.x, eye.z) > eye.y;
     const { air, beam } = this;
@@ -140,7 +146,7 @@ export class EngineWeather {
   private makeArt(map: OpenWorldMap): WeatherArt {
     const { scene, gpu } = this.host;
     const placed = this.host.placed();
-    const cover = new RainCover(map.halfX, map.halfZ, (map.roofs ?? []).map(({ roof }) => roof), placed);
+    const cover = new RainCover(map.halfX, map.halfZ, (map.roofs ?? []).map(({ roof }) => roof), homeFrontages(map.places), placed);
     const rain = new Rain(cover);
     const bolt = new Bolt();
     scene.add(rain.mesh, bolt.mesh);

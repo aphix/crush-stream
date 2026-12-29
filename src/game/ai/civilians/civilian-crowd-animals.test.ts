@@ -7,7 +7,7 @@ import { carAtWalker, FRAME_SECONDS, newCrowd, shownResident } from "./civilian-
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { chestMet, lookAtOf, LookRay } from "./civilian-look.ts";
 import { residentNameText } from "./civilian-mood.ts";
-import { ANIMAL_SHAPES } from "../../present/animal-figure.ts";
+import { ANIMAL_SHAPES } from "../../present/animal-shapes.ts";
 import { DOOR, type Frontage, STOOP } from "../../world/openworld/openworld-facade-solids.ts";
 import { Stoops } from "../../world/openworld/openworld-stoops.ts";
 
@@ -47,10 +47,9 @@ describe("given a host crowd with the bodega's dog", () => {
     const bodega = map.places[placeNamed(map, PLACE_NAMES.bodega)]!;
     expect(Math.hypot(crowd.poses.x[dog]! - bodega.doorX, crowd.poses.z[dog]! - bodega.doorZ), "at the door").toBeLessThan(AT_DOOR);
     expect(crowd.poses.look[dog]! >>> 30, "a dog's look").toBe(SPECIES.dog);
-    expect(crowd.isAnimal(dog), "an animal").toBe(true);
   });
 
-  it("when a car drives into it, then it is knocked down by the host's hit rule, hidden, its knock in the log, and nobody calls it an ambulance", () => {
+  it("when a car drives into it, then it is knocked down by the host's hit rule, hidden, its knock in the log, and an ambulance is due for it as for anybody", () => {
     const start = hostCrowd();
     const crowd = start.crowd;
     let seconds = start.seconds;
@@ -67,10 +66,7 @@ describe("given a host crowd with the bodega's dog", () => {
     expect(struck[0]!.guard, "the dog struck").toBe(dog);
     expect(crowd.poses.shown[dog], "hidden").toBe(0);
     expect(loggedPairs(crowd), "the knock logged").toContain(`${EVENT_KIND.knock}:${dog}`);
-    expect(crowd.aftermath["ambulanceDue"][dog], "no ambulance call due for it, whoever is about").toBe(Infinity);
-    const until = seconds + AMBULANCE_DELAY_SECONDS * 2;
-    for (; seconds < until; seconds += 1) crowd.step(seconds, [], true);
-    expect(loggedPairs(crowd), "no ambulance").not.toContain(`${EVENT_KIND.ambulance}:${dog}`);
+    expect(crowd.aftermath["ambulanceDue"][dog], "when it is due (s)").toBeCloseTo(seconds + AMBULANCE_DELAY_SECONDS, 6);
   });
 
   it("when the eye looks level through its body from the street, then the look panel names it and a bullet's ray meets it; a ray 1.1 m above does neither", () => {

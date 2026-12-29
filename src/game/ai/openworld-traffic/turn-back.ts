@@ -8,7 +8,7 @@ import type { AiCar } from "../derby-ai.ts";
 import type { ShutStreets } from "./shut-streets.ts";
 import type { StandingPass } from "./standing-pass.ts";
 import type { TrafficCables } from "./traffic-cables.ts";
-import { FOLLOW_GAP, GIVE_UP, STANDING_SPEED, STUCK_SECONDS } from "./traffic-constants.ts";
+import { FOLLOW_GAP, FREE_SELF_SECONDS, GIVE_UP, STANDING_SPEED } from "./traffic-constants.ts";
 import type { PeopleField, WalkerField } from "./traffic-sight.ts";
 import { laneAt } from "./trip-route.ts";
 
@@ -75,6 +75,9 @@ export class TurnBack {
   private readonly lane = new Int16Array(MAX_CARS);
   private readonly backsTo = new Float64Array(MAX_CARS);
   private readonly gear = new Int8Array(MAX_CARS);
+  /** Per car, as it turns: which way its nose goes (1 to the left, round to face the other way, -1 to the right, back along the lane) and since when (crowd s) it gets on neither forward nor back. */
+  private readonly side = new Int8Array(MAX_CARS).fill(1);
+  private readonly wedgedFrom = new Float64Array(MAX_CARS);
   private readonly found = { along: 0, side: 0 };
   /** Where a car would be a little further on (`fits`), and where it is in a turn that is only thought through (`canTurn`). */
   private readonly next: Pose = { x: 0, z: 0, yaw: 0 };
@@ -110,11 +113,6 @@ export class TurnBack {
   /** Whether car `id` is through with it, turned round or not, and waits for a new way from where it is: its old one may begin before or behind it. */
   wantsWay(id: number): boolean {
     return this.phase[id]! >= PHASE.turned;
-  }
-
-  /** Whether car `id` found no room to turn and has been where it is for `STUCK_SECONDS`: it can go neither on nor back. */
-  isStuck(id: number, self: AiCar, seconds: number): boolean {
-    return this.phase[id] === PHASE.stuck && seconds - this.stoodFrom[id]! > STUCK_SECONDS && hypot2(self.x - this.stoodX[id]!, self.z - this.stoodZ[id]!) <= MOVED_ON_M;
   }
 
   /** One step of car `self` on its way behind `lead` (null: no car holds it; `person`: somebody on foot does): counts how long it has stood, and once its driver has had enough begins the turn when there is room. `urgent`: on a call. */
@@ -166,9 +164,37 @@ export class TurnBack {
     this.streets.remember(id, lane, seconds);
     // One that stands in the crossing it came from, its tail over the bar, may back over it; any other stops short of the bar.
     this.backsTo[id] = along - HALF_LONG < network.stopBar ? -network.boxHalf : network.stopBar;
+    this.beginTurn(id, 1, seconds);
+    if (!hasRoom) this.phase[id] = PHASE.backing;
+  }
+
+  /** Car `id` turns in the road from now on, its nose to the left (`side` 1) or to the right (-1). */
+  private beginTurn(id: number, side: number, seconds: number): void {
     this.gear[id] = 1;
+    this.side[id] = side;
     this.turnsFrom[id] = seconds;
-    this.phase[id] = hasRoom ? PHASE.turning : PHASE.backing;
+    this.wedgedFrom[id] = seconds;
+    this.phase[id] = PHASE.turning;
+  }
+
+  /** Car `self` stands across a street, where no route begins: it turns until it faces along it, whichever way is nearer. False when it is in no street. */
+  straighten(self: AiCar, seconds: number): boolean {
+    const { network, found } = this;
+    let nearest = -1;
+    let nearestTurn = Infinity;
+    for (let heading = 0; heading < HEADING_COUNT; heading++) {
+      const turn = wrapPi(HEADING_YAW[heading]! - self.yaw);
+      if (Math.abs(turn) >= Math.abs(nearestTurn) || laneAt(network, self.x, self.z, HEADING_YAW[heading]!, found) < 0) continue;
+      nearest = heading;
+      nearestTurn = turn;
+    }
+    if (nearest < 0) return false;
+    // Its nose goes left into the lane that comes the other way to the one it turns out of, or right into its own.
+    const out = nearestTurn > 0 ? (nearest + 2) % HEADING_COUNT : nearest;
+    this.lane[self.id] = laneAt(network, self.x, self.z, HEADING_YAW[out]!, found);
+    if (this.lane[self.id]! < 0) return false;
+    this.beginTurn(self.id, nearestTurn > 0 ? 1 : -1, seconds);
+    return true;
   }
 
   /** Whether another car near by is turning back; one that crashed as it turned is only a car that stands there. */
@@ -192,6 +218,7 @@ export class TurnBack {
   /** Whether the car can turn round where it is: nobody comes while it does, and it gets round between what stands there now, forward and back as `turnRound` goes. */
   private canTurn(self: AiCar, heading: number, others: readonly AiCar[], seconds: number): boolean {
     if (!this.pass.roomToTurn(self, HEADING_DX[heading]!, HEADING_DZ[heading]!, others, seconds)) return false;
+    this.side[self.id] = 1;
     const { thought, next } = this;
     thought.x = self.x;
     thought.z = self.z;
@@ -225,15 +252,14 @@ export class TurnBack {
     return (pose.x - network.junctionX[junction]!) * HEADING_DX[heading]! + (pose.z - network.junctionZ[junction]!) * HEADING_DZ[heading]! < network.boxHalf;
   }
 
-  /** To the left, forward until something is in the way, then back, and on: the wheel turns the nose the same way whichever way the car rolls. */
+  /** To its side, forward until something is in the way, then back, and on: the wheel turns the nose the same way whichever way the car rolls. One that gets on neither way for a while tries the other side: left so, across the road, it would shut the street itself. */
   private turnRound(self: AiCar, heading: number, others: readonly AiCar[], seconds: number, out: DriveInput): void {
     const id = self.id;
     out.brake = 1;
-    if (this.facesOut(id, heading, self)) {
+    if (this.facesOut(id, heading, self) || (this.side[id] === -1 && faces(heading, self.yaw))) {
       this.phase[id] = PHASE.turned;
       return;
     }
-    // One that stands across the road goes on trying: left so, it would shut the street itself.
     if (seconds - this.turnsFrom[id]! > TURN_PATIENCE && Math.abs(wrapPi(HEADING_YAW[heading]! - self.yaw)) < TURNED) {
       this.phase[id] = PHASE.stuck;
       return;
@@ -241,16 +267,22 @@ export class TurnBack {
     const gear = this.gear[id]!;
     const lock = this.lockThatFits(id, self, heading, gear, others, CAR_ROOM);
     if (lock === NO_WAY) {
-      if (hypot2(self.vx, self.vz) < STANDING_SPEED && this.lockThatFits(id, self, heading, -gear, others, CAR_ROOM) !== NO_WAY) this.gear[id] = -gear;
+      if (hypot2(self.vx, self.vz) >= STANDING_SPEED) return;
+      if (this.lockThatFits(id, self, heading, -gear, others, CAR_ROOM) !== NO_WAY) this.gear[id] = -gear;
+      else if (seconds - this.wedgedFrom[id]! > FREE_SELF_SECONDS && !faces(heading, self.yaw)) {
+        this.side[id] = -this.side[id]!;
+        this.wedgedFrom[id] = seconds;
+      }
       return;
     }
-    out.steer = lock;
+    this.wedgedFrom[id] = seconds;
+    out.steer = this.side[id]! * lock;
     this.roll(self, gear, TURN_SPEED, out);
   }
 
-  /** The most of the lock to the left with which the car at `from` gets on in gear `gear` with `room` m to every other; `NO_WAY` when it cannot. Where that takes it into `next`. */
+  /** The most of the lock to its side with which car `id` at `from` gets on in gear `gear` with `room` m to every other; `NO_WAY` when it cannot. Where that takes it into `next`. */
   private lockThatFits(id: number, from: Pose, heading: number, gear: number, others: readonly AiCar[], room: number): number {
-    for (let at = 0; at < LOCKS.length; at++) if (this.fits(id, from, heading, gear, LOCKS[at]!, others, room)) return LOCKS[at]!;
+    for (let at = 0; at < LOCKS.length; at++) if (this.fits(id, from, heading, gear, this.side[id]! * LOCKS[at]!, others, room)) return LOCKS[at]!;
     return NO_WAY;
   }
 
@@ -266,9 +298,7 @@ export class TurnBack {
     if (this.askAt[id]! <= seconds && Math.abs(right) < IN_LANE) {
       this.askAt[id] = seconds + ASK_SECONDS;
       if (this.canTurn(self, heading, others, seconds)) {
-        this.phase[id] = PHASE.turning;
-        this.gear[id] = 1;
-        this.turnsFrom[id] = seconds;
+        this.beginTurn(id, 1, seconds);
         return;
       }
     }

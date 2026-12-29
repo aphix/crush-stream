@@ -11,13 +11,14 @@ import { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { PlaceFootprints } from "../../world/openworld/place-footprints.ts";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { ADULT_AGE } from "./civilian-ages.ts";
-import { CENTIMETRES_PER_METRE, DECISION_HZ, HISTORY_FIELD, HISTORY_FIELDS, HOURS_PER_GAME_DAY, LOG_LINES, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SHIFT_FIT_HOURS, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, HISTORY_FIELD, HISTORY_FIELDS, HOSPITAL_TICKS, HOURS_PER_GAME_DAY, LOG_LINES, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SHIFT_FIT_HOURS, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
+import { packCity, takeCity } from "./city-snapshot.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { newCrowd } from "./civilian-crowd.test-util.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { legPose, LegPose } from "./civilian-leg.ts";
-import { ageOf, type CityState } from "./civilian-state.ts";
+import { ageOf, type CityState, isDownAt } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { applyAnswer } from "./civilian-wire.ts";
 import { createCrowdPoses } from "./crowd-poses.ts";
@@ -567,5 +568,61 @@ describe("given a host and a guest who steps four times less often", () => {
     expect(compared, "dogs compared").toBeGreaterThan(1000);
     expect(shownDiffers, "dogs only one of them shows").toBe(0);
     expect(apart, "the farthest apart (m)").toBeLessThan(1.5);
+  });
+});
+
+describe("given a pet out on the leash", () => {
+  /** A host's crowd at the first moment somebody holds a leash in the open, and that dog. */
+  function onTheLeash(seed: number): { crowd: CivilianCrowd; seconds: number; dog: number; walker: number } {
+    const crowd = crowdOf(seed);
+    for (let seconds = 1; seconds < TICKS_PER_GAME_DAY; seconds++) {
+      crowd.step(seconds, [], true);
+      const dog = crowd.dogs.holder.findIndex((holder) => holder >= 0);
+      if (dog >= 0) return { crowd, seconds, dog, walker: crowd.dogs.holder[dog]! };
+    }
+    throw new Error("nobody walked a dog on a leash");
+  }
+
+  // mutation: sed -i 's/ \&\& this.loose\[dog\] === 0) this.holder/) this.holder/' src/game/ai/civilians/dog-spot.ts
+  it("when the dog's body is down or on a cable, then the leash is out of her hand, and she has it again once it is back", () => {
+    const { crowd, seconds, dog, walker } = onTheLeash(CAT_SEED);
+    crowd.dogs.loose[dog] = 1;
+    crowd.step(seconds, [], true);
+    expect(crowd.dogs.holder[dog], "nobody holds it").toBe(NOBODY);
+    crowd.dogs.loose[dog] = 0;
+    crowd.step(seconds, [], true);
+    expect(crowd.dogs.holder[dog], "she holds it").toBe(walker);
+  });
+
+  // mutation: sed -i 's/^  tellOwner(state, dog, isLost ? EVENT_CODE.dogLost : EVENT_CODE.dogBack, tick);/  void tellOwner;/' src/game/ai/civilians/society-dogs.ts
+  it.each(LEASH_CITIES)("when it is run down in city %i, then its walk is over, its owner's log says so, a guest and one who comes in later have it lying where the host has, and after its stay the log says it is back or that it died", (seed) => {
+    const { crowd, seconds, dog, walker } = onTheLeash(seed);
+    const { state, poses } = crowd;
+    const guest = crowdOf(seed);
+    guest.hear(crowd.eventLog());
+    guest.step(seconds, [], false);
+    const who = poses.count + dog;
+    const at = { x: poses.x[who]!, z: poses.z[who]! };
+    const owner = state.dogs.get(dog, DOG.owner);
+    crowd.knockOut(who, seconds, 1, 0);
+    crowd.step(seconds + 6, [], true);
+    expect(state.dogs.get(dog, DOG.out), "out with nobody").toBe(NOBODY);
+    expect(intAt(state, walker, RESIDENT_INT.legPurpose) === PURPOSE.walkDog, "she still walks it").toBe(false);
+    expect(logged(state, owner, EVENT_CODE.dogKnocked).length, "in the owner's log").toBe(1);
+    guest.hear(crowd.eventLog());
+    guest.step(seconds + 6, [], false);
+    const late = createCityState(seed, map, PEOPLE);
+    expect(typeof takeCity(late, packCity(state, crowd.eventLog())), "the city as it is sent").toBe("object");
+    for (const [name, city] of Object.entries({ host: state, guest: guest.state, late })) {
+      const down = { x: 0, z: 0 };
+      expect(isDownAt(city, who, down), `${name}: it lies`).toBe(true);
+      expect(hypot2(down.x - at.x, down.z - at.z), `${name}: where it was struck (m off)`).toBeLessThan(0.1);
+      expect(city.hiddenUntilTick[who], `${name}: off the street till`).toBe(state.hiddenUntilTick[who]);
+    }
+    expect(guest.poses.shown[who], "drawn on the guest's street").toBe(0);
+    crowd.skipThrough(seconds + HOSPITAL_TICKS / DECISION_HZ + 10);
+    const told = logged(state, owner, EVENT_CODE.dogBack).length + logged(state, owner, EVENT_CODE.dogLost).length;
+    expect(told, "what became of it, in the owner's log").toBe(1);
+    expect(state.dogs.isWell(dog), "well again, unless it died").toBe(logged(state, owner, EVENT_CODE.dogBack).length === 1);
   });
 });

@@ -481,7 +481,7 @@ export class HighlightLedger<C extends { score: number }> {
 
 /**
  * Per car per step: throttle i8, steer i8 (1/127 steps, as a netplay peer's input), brake u8 (0–255), flags u8 (1 ebrake, 2 boost,
- * 4 drafting, 8 neutral: a thrown-out driver's freewheel). Exactly the pedals the sim ran: `applyDrive` puts them on this grid.
+ * 4 drafting, 8 neutral: a thrown-out driver's freewheel, 16 it passed through the other cars, just put back: `DeformableCar.ghost`). Exactly the pedals the sim ran: `applyDrive` puts them on this grid.
  */
 export const INPUT_BYTES = 4;
 /** Doubles of course memory per car in a keyframe: the road segment its projection hint is on (-1: none), as `RaceField` keeps it. */

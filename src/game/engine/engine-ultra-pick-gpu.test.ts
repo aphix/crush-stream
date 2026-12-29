@@ -164,7 +164,7 @@ describe("given a page drawing with WebGPU, and Ultra's images stood in for by t
     expect(prefiltered, "prefiltered once the tier is left").toBe(1);
   });
 
-  // mutation: sed -i 's/ultra || (tier === "high" \&\& !this.stage.phone)/ultra/' src/game/engine/engine.ts
+  // mutation: sed -i 's/ || (tier === "high" \&\& !this.stage.phone);/;/' src/game/engine/engine.ts
   it("when a frame is drawn on each tier, then the watched car mirrors the street on Ultra and on a desktop's High, and not on Low, on a phone's High or with the setting off", async () => {
     const course = new THREE.Group();
     vi.spyOn(engine["race"], "courseGroup", "get").mockReturnValue(course);

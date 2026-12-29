@@ -254,6 +254,9 @@ const DOG_COLUMNS: Readonly<Record<keyof typeof DOG, Range>> = {
   feeder: SOMEBODY,
   feedUntil: TICK,
   messTick: TICK,
+  hurtTick: TICK,
+  knockX: EITHER_WAY,
+  knockZ: EITHER_WAY,
 };
 const DOG_RANGES = rangesOf(DOG_INTS, DOG, DOG_COLUMNS);
 

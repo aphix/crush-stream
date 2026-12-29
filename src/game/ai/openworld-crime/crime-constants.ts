@@ -42,6 +42,8 @@ export const RED_LIGHT_SIGHT = 60;
 /** The player on foot is held by a cop within this many metres of him while he moves slower than this (m/s): standing, or creeping: the bust hold of a car held slow beside a chasing cop, on foot. */
 export const FOOT_HOLD_REACH = 3;
 export const FOOT_HOLD_SPEED = 1;
+/** Nobody is held by a cop whose feet are farther than this (m) over or under his own: more than a stoop, less than any landing. */
+export const HOLD_HEIGHT = 1.5;
 /** A chase or arrest of a player the host told of this long (s) or more after it happened is history: a peer joining late opens none of it. */
 export const HEARD_FOOT_LATE_SECONDS = 45;
 /** The player on foot faces the way he last moved at over this speed (m/s); standing still he keeps his last facing. */
@@ -74,6 +76,8 @@ export const LONE_SECONDS = 4;
 export const FALLEN_SECONDS = 20;
 /** A cop this close (m) lays hands on a suspect: an arm's reach plus a shoulder's width. */
 export const BUST_REACH = 1.6;
+/** He stands this far (m) off whoever he comes for, inside that reach. */
+export const STAND_OFF = 1.4;
 /** Seconds the cuffs take (the cuffing clip's length, so the grip and the clip are one number); the arrest is raised when she is let out of the cop's hands: at the cuffs on a map with no police station, else at the station. */
 export const GRIP_SECONDS = ACTIVITY_SECONDS.cuffing;
 /** A cuffed suspect is led away at this walk (m/s) for at most this long (s), to the case's patrol car or this far along the street, and is gone from it within this many metres of where the cop leads her. */
@@ -86,6 +90,10 @@ export const ESCORT_MIN_DISTANCE = 6;
 /** With a police station: the car there, she is led to it for at most this long (s), which is the way to the crossing and back when it stands across the street, then walked to the station's door; a walk that has not come to the door in this long (s) ends there anyway: the city's longest, 550 m corner to corner, takes 460 s. */
 export const CAR_BOARD_SECONDS = 130;
 export const STATION_ESCORT_SECONDS = 600;
+/** A player is walked in only from within `RIDE_FROM` m, and for at most this long (s): a way round some blocks at `ESCORT_SPEED`. */
+export const PLAYER_WALKED_SECONDS = 180;
+/** A player's ride that has not ended so long (s) after `CONVEY_GIVE_UP_SECONDS` does not end by itself. */
+export const RIDE_SLACK_SECONDS = 20;
 /** Cuffed farther than this (m, straight) from the station's door she rides: about a block and a half, a hundred seconds at the escort's walk. Nearer, they walk. */
 export const RIDE_FROM = 120;
 /** The two wait for a car called to them this long (s): most come within a minute, one that has to go round some blocks and find a space in two. */

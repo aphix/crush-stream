@@ -67,8 +67,8 @@ export class CityServices {
     this.held = Int32Array.from([...transit.bus.spots, ...transit.rounds.flatMap(({ spots }) => spots), ...serviceKerbs().ahead]);
   }
 
-  /** One sim step at crowd second `seconds`, before the kerb looks for spaces. */
-  step(seconds: number): void {
+  /** One sim step at crowd second `seconds`, before the kerb looks for spaces. `yields`: the garage's truck needs the one car there is (a phone's), and both services are out until it has it. */
+  step(seconds: number, yields = false): void {
     const { taken } = this.context;
     for (let index = 0; index < this.held.length; index++) taken[this.held[index]!] = 1;
     // At the start, and when the clock was moved by hand, each car stands where it is to be, seen or not.
@@ -76,7 +76,8 @@ export class CityServices {
     this.last = seconds;
     for (let service = 0; service < this.duties.length; service++) {
       const duty = this.duties[service]!;
-      if (fresh && duty.handle !== null) this.putAway(duty);
+      if (fresh && duty.handle !== null) this.putAway(duty, true);
+      if (yields && duty.handle !== null && !duty.done) this.fail(duty, seconds);
       this.tend(duty, seconds, fresh);
     }
   }
@@ -224,8 +225,8 @@ export class CityServices {
     this.desk.out(duty.service, duty.x, duty.z);
   }
 
-  private putAway(duty: Duty): void {
-    this.fleet.despawn(duty.handle!);
+  private putAway(duty: Duty, atOnce = false): void {
+    this.fleet.despawn(duty.handle!, atOnce);
     duty.handle = null;
   }
 

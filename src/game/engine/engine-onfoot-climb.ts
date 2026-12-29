@@ -1,7 +1,7 @@
 import { detAtan2, hypot2 } from "../kernel/physics-core.js";
 import { wrapAngle } from "../present/walker-math.ts";
 import { LADDER, ROOF_KIT } from "../world/openworld/openworld-roofs.ts";
-import { landingSpot, wayPoint, type WayUp } from "../world/openworld/openworld-ways-up.ts";
+import { landingSpot, OFF_BELOW_TOP, wayPoint, type WayUp } from "../world/openworld/openworld-ways-up.ts";
 import { WAY } from "../world/openworld/walk-graph.ts";
 
 /** He takes hold of a ladder from this far (m) off its foot, its top or a landing's spot, his feet within this much (m) of that floor. Tuned by feel. */
@@ -15,8 +15,7 @@ const CLIMB_FAST = 2.1;
 /** Stepping on and off (m/s), and how fast he turns meanwhile (rad/s). Tuned by feel. */
 const STEP_SPEED = 1.7;
 const TURN_RATE = 8;
-/** He steps off onto the roof with his feet this far (m) under it, and onto a landing within this much (m) of its floor. */
-const OFF_BELOW_TOP = 0.3;
+/** He steps off onto a landing within this much (m) of its floor. */
 const LANDING_WITHIN = 0.35;
 /** A push aside of this much (0 to 1) steps him onto the landing. */
 const ASIDE = 0.5;
