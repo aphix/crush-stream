@@ -49,6 +49,10 @@ const CLIP_HOLD_SECONDS = 4;
 const OWN_CAR_NEAR = 45;
 const CAR_NEAR = 25;
 const KEPT_SECONDS = 4;
+/** A car with another right ahead of it is as good to her as one so much (m) farther off that she can simply drive away in: about what rolling back and swinging round costs her. */
+const HEMMED_COST = 10;
+/** Somebody running past a car keeps this far (m) from its middle. */
+const CAR_ROUND = 2.2;
 
 /**
  * The open world's cars: real cars of the field that drive its streets (ambient traffic, residents' commutes, patrols), stop at the signals and park in the kerb spaces, and real cars that
@@ -253,22 +257,43 @@ export class OpenWorldTraffic {
     return this.movers.isStolenParked(carIndex);
   }
 
-  /** The car resident `resident`, on the run at (x, z), goes for: her own within `OWN_CAR_NEAR`, else the nearest she can take (`canTake`), whose place `isClear`; -1 for none. */
-  carToTake(resident: number, x: number, z: number, bold: boolean, isClear: (x: number, z: number) => boolean): number {
+  /** The car resident `resident`, on the run at (x, z), goes for: her own within `OWN_CAR_NEAR`, else the nearest within `CAR_NEAR` she can take (`canTake`) and drive off in, whose place `isClear`; never `except`. -1 for none. */
+  carToTake(resident: number, x: number, z: number, bold: boolean, isClear: (x: number, z: number) => boolean, except = -1): number {
     const own = this.carIdOf(resident);
     let best = -1;
-    let bestGap = CAR_NEAR;
+    let bestCost = Infinity;
     for (let id = this.first; id < this.first + this.total; id++) {
       const car = this.context.ports.cars()[id];
       if (car === undefined) continue;
       const { x: carX, z: carZ } = car.group.position;
       const gap = hypot2(carX - x, carZ - z);
-      if (gap >= (id === own ? OWN_CAR_NEAR : bestGap) || !this.canTake(id, bold) || !isClear(carX, carZ)) continue;
+      if (id === except || gap >= (id === own ? OWN_CAR_NEAR : CAR_NEAR) || gap >= bestCost || !this.canTake(id, bold) || !isClear(carX, carZ)) continue;
+      // A kerb car drives off only as a car of the pool with its body.
+      if (this.kerb.holds(id) && this.movers.standIn(car.style.id) < 0) continue;
       if (id === own) return id;
+      const cost = gap + (this.driver.exit.isBoxedAhead(this.snaps[id]!, car.yaw, this.snaps) ? HEMMED_COST : 0);
+      if (cost >= bestCost) continue;
       best = id;
-      bestGap = gap;
+      bestCost = cost;
     }
     return best;
+  }
+
+  /** Whether no car but `except` stands on the straight way from (x, z) to (toX, toZ). */
+  isOpenGround(except: number, x: number, z: number, toX: number, toZ: number): boolean {
+    const { snaps } = this.context;
+    const length = hypot2(toX - x, toZ - z);
+    if (length === 0) return true;
+    const dirX = (toX - x) / length;
+    const dirZ = (toZ - z) / length;
+    for (let index = 0; index < snaps.length; index++) {
+      if (index === except) continue;
+      const dx = snaps[index]!.x - x;
+      const dz = snaps[index]!.z - z;
+      const along = dx * dirX + dz * dirZ;
+      if (along > 0 && along < length && Math.abs(dx * dirZ - dz * dirX) < CAR_ROUND) return false;
+    }
+    return true;
   }
 
   /** Whether somebody on the run can have car `id`: a sound one that stands empty at the kerb or in the road, or (`bold`) waits in the street with its driver in it; none on duty, on the hook, or that a player drove, sits in or left. */
@@ -282,7 +307,7 @@ export class OpenWorldTraffic {
     return spot >= 0 ? !this.kerb.dragged(spot) && this.holderOf(spot) >= 0 : this.movers.standsToTake(id);
   }
 
-  /** Car `id` stays where it stands a little longer: somebody makes for it, or is getting in. */
+  /** Car `id` stays where it stands a little longer, a driver in it on his brakes: somebody makes for it, or is getting in. */
   keepCar(id: number): void {
     this.kerb.keep(id, KEPT_SECONDS);
     this.movers.keep(id, KEPT_SECONDS);

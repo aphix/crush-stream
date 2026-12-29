@@ -91,6 +91,7 @@ export class KinematicCar {
   readonly deform = { drivetrainAlive: true };
   style: { id: CarStyleId } = { id: "sedan" };
   crashed = false;
+  gridRev = 0;
   stored = false;
   /** Rolls backwards under a throttle below 0, as the field's cars do. Off for a driver's rows: this car pulls away so gently that `Backoff` takes it for stuck and backs it off, which the engine's never is. */
   reverses = false;

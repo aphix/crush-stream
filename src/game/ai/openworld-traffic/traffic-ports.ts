@@ -12,6 +12,8 @@ export type TrafficCar = {
   readonly velocity: { readonly x: number; readonly z: number };
   readonly yaw: number;
   readonly crashed: boolean;
+  /** The revs (0-1) of an engine held on its brakes (`DeformableCar.gridRev`). */
+  gridRev: number;
   readonly stored: boolean;
   readonly driverOut: unknown;
   readonly deform: { readonly drivetrainAlive: boolean };

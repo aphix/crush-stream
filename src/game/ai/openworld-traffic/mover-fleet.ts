@@ -6,10 +6,11 @@ import type { CarStyleId } from "../../vehicle/car-variants.ts";
 import { laneOfSpot } from "../../world/openworld/openworld-parking.ts";
 import { HEADING_DX, HEADING_DZ } from "../../world/openworld/openworld-roads.ts";
 import { FLIPPED_UP_Y } from "../../vehicle/constants.ts";
-import { carClass, classStats, type ClassStats } from "../../vehicle/vehicle-classes.ts";
-import { BOOKKEEPING_SECONDS, COMMUTER_HOLD_SECONDS, DWELL_SECONDS, FOLLOW_GAP, FORGOTTEN_SECONDS, FREE_SELF_SECONDS, KERB_BESIDE, KERB_KEEP, MANNER, MIN_TRIP_METRES, OFF_SPACE_M, PARK_LOOK, PATH_REACH, PRIME_PASSES, PULL_OUT_GAP, SHUT_SHORT_OF, SIGHT_RADIUS, STANDING_SPEED, STUCK_SECONDS, TOW_SECONDS, TRAFFIC_SEED, TRIP_PACE, TRIP_SPARE_SECONDS } from "./traffic-constants.ts";
+import { carClass, classStats, stepGridRev, type ClassStats } from "../../vehicle/vehicle-classes.ts";
+import { BOOKKEEPING_SECONDS, COMMUTER_HOLD_SECONDS, DWELL_SECONDS, FOLLOW_GAP, FORGOTTEN_SECONDS, FREE_SELF_SECONDS, KERB_BESIDE, KERB_KEEP, MANNER, MIN_TRIP_METRES, OFF_SPACE_M, PARK_LOOK, PATH_REACH, PRIME_PASSES, PULL_OUT_GAP, SHUT_SHORT_OF, SIGHT_RADIUS, SPAWN_CLEAR, STANDING_SPEED, STUCK_SECONDS, TOW_SECONDS, TRAFFIC_SEED, TRIP_PACE, TRIP_SPARE_SECONDS } from "./traffic-constants.ts";
 import { AMBULANCE_COLOUR } from "./traffic-constants.ts";
 import { FLEE_FAR_METRES, FLEE_NOTICE_METRES, FLEE_REPLAN_METRES } from "./traffic-constants.ts";
+import { GetawayDriver, SHOVE } from "./getaway-driver.ts";
 import { WAY_OUT } from "./pull-out.ts";
 import { ShotWheels, WHEEL } from "./shot-wheel.ts";
 import { TrafficDriver } from "./traffic-driver.ts";
@@ -141,6 +142,7 @@ export class MoverFleet {
   /** Per slot, 1 for a car somebody on the run drove off in, until it is put away or a player has it, and whose it was (-1: nobody's). */
   private readonly stolen: Uint8Array;
   private readonly stolenFrom: Int32Array;
+  private readonly getaway: GetawayDriver;
   /** Per slot, the second until which its car stays where it stands: somebody is about to get in (`keep`). */
   private readonly keptUntil: Float64Array;
   /** Per slot, how its driver drives (`MANNER`) and until which second. */
@@ -187,6 +189,7 @@ export class MoverFleet {
     this.stoodZ = new Float64Array(size);
     this.stolen = new Uint8Array(size);
     this.stolenFrom = new Int32Array(size).fill(NO_RESIDENT);
+    this.getaway = new GetawayDriver(size, driver, context.network, first + size - patrol, first + size);
     this.keptUntil = new Float64Array(size);
     this.manner = new Uint8Array(size);
     this.mannerUntil = new Float64Array(size);
@@ -252,6 +255,11 @@ export class MoverFleet {
     const snaps = this.context.snaps;
     const handle = this.handles[slot]!;
     const scared = this.wheels.mode[slot] === WHEEL.flee;
+    const getsAway = this.getsAway(slot);
+    if (getsAway) {
+      const own = this.ownWay(slot, dt);
+      if (own !== null) return own;
+    }
     const pushes = handle.onCall || scared;
     if (this.leaves[slot]! >= 0) {
       if (this.wheels.holds(slot)) return null;
@@ -267,6 +275,7 @@ export class MoverFleet {
     }
     if (this.wheels.isAdrift(slot)) return this.wheels.adrift(slot, dt);
     const swing = this.driver.exit.isSwinging(id) ? this.driver.swingOut(snaps[id]!, this.classes[slot]!, snaps, pushes) : null;
+    if (swing !== null && getsAway) return this.getaway.dash(slot, snaps[id]!, snaps, swing, dt);
     if (swing !== null) return this.wheels.mode[slot] === WHEEL.stop ? this.wheels.braked(swing) : swing;
     const from = scared ? this.wheels.from[slot]! : this.fleeing[slot] === 1 ? snaps[this.chaser[slot]!]! : null;
     // A car somebody else drives does not wait in traffic: what it stood for him counts for no turning back later.
@@ -282,7 +291,28 @@ export class MoverFleet {
       input.steer = Math.max(-1, Math.min(1, input.steer + FOUGHT_STEER * detSin(FOUGHT_RATE * this.seconds)));
       input.throttle *= FOUGHT_GAS;
     }
-    return input;
+    return getsAway ? this.getaway.dash(slot, snaps[id]!, snaps, input, dt) : input;
+  }
+
+  /** Whether whoever drove off in slot `slot`'s car has its wheel, and nobody has shot her off it. */
+  private getsAway(slot: number): boolean {
+    return this.stolen[slot] === 1 && this.wheels.mode[slot] === WHEEL.his;
+  }
+
+  /** What she does in her getaway car by no route (`GetawayDriver`); null: she follows hers. */
+  private ownWay(slot: number, dt: number): DriveInput | null {
+    const { ports, snaps } = this.context;
+    const id = this.first + slot;
+    const car = ports.cars()[id]!;
+    const { alive } = snaps[id]!;
+    const revs = alive && this.getaway.isRevving(slot, this.seconds);
+    car.gridRev = stepGridRev(car.gridRev, revs ? 1 : 0, dt);
+    if (revs || !alive) return FOOT_DOWN;
+    // With nobody after her any more she waits in traffic like anyone.
+    const patience = this.seconds >= this.mannerUntil[slot]! ? Infinity : this.chaser[slot]! >= 0 ? SHOVE.chased : SHOVE.free;
+    const own = this.getaway.drive(slot, snaps[id]!, snaps, this.classes[slot]!, patience, this.seconds, dt);
+    if (own !== null) this.quitSpace(slot);
+    return own === null && this.getaway.isLost(slot) ? FOOT_DOWN : own;
   }
 
   /** How the driver of car `id` drives (`MANNER`) for the next `seconds`; nothing for a car that is none of this fleet's. */
@@ -310,7 +340,9 @@ export class MoverFleet {
   evade(carId: number, chaserId: number): boolean {
     const slot = carId - this.first;
     if (slot < 0 || slot >= this.size || this.state[slot] !== MOVER.driving || this.kindOf(slot) !== LEASE.ambient || heldByHuman(this.context, carId)) return false;
+    if (this.stolen[slot] === 1 && this.chaser[slot]! < 0) this.behave(carId, MANNER.bolts, STOLEN_BOLTS_SECONDS);
     this.chaser[slot] = chaserId;
+    this.driver.onTheRun[carId] = 1;
     return true;
   }
 
@@ -320,6 +352,7 @@ export class MoverFleet {
     if (slot < 0 || slot >= this.size) return;
     this.chaser[slot] = -1;
     this.fleeing[slot] = 0;
+    this.driver.onTheRun[carId] = 0;
     if (this.stolen[slot] === 1) this.mannerUntil[slot] = 0;
   }
 
@@ -405,10 +438,12 @@ export class MoverFleet {
     return true;
   }
 
-  /** Pool car `id` stays where it stands for `seconds` more. */
+  /** Pool car `id` stays where it stands for `seconds` more, a driver in it with his foot down. */
   keep(id: number, seconds: number): void {
     const slot = id - this.first;
-    if (slot >= 0 && slot < this.size) this.keptUntil[slot] = this.seconds + seconds;
+    if (slot < 0 || slot >= this.size) return;
+    this.keptUntil[slot] = this.seconds + seconds;
+    if (this.state[slot] === MOVER.driving) this.behave(id, MANNER.stands, seconds);
   }
 
   /** Whether somebody on the run drove off in pool car `id`, at its wheel still or not. */
@@ -422,9 +457,9 @@ export class MoverFleet {
     return this.isStolen(id) ? this.stolenFrom[id - this.first]! : NO_RESIDENT;
   }
 
-  /** Whether a car somebody on the run drove off in has come to a space with her in it. */
+  /** Whether a car somebody on the run drove off in goes no farther with her in it: it has come to a space, or she is boxed in for good. */
   isStolenParked(id: number): boolean {
-    return this.isStolen(id) && this.state[id - this.first] === MOVER.parked;
+    return this.isStolen(id) && (this.state[id - this.first] === MOVER.parked || this.getaway.hasGivenUp(id - this.first));
   }
 
   /**
@@ -433,7 +468,7 @@ export class MoverFleet {
    */
   stealParked(spot: number, thief: number, owner: number, body: CarStyleId): number {
     const parked = this.parkedIn(spot);
-    const slot = parked >= 0 ? parked - this.first : this.slotFor(NO_RESIDENT, spot, LEASE.ambient, body);
+    const slot = parked >= 0 ? parked - this.first : this.standIn(body);
     if (slot < 0 || this.kindOf(slot) !== LEASE.ambient || this.context.ports.cars()[this.first + slot]!.style.id !== body) return -1;
     const { spots } = this.context;
     const to = this.farSpace(spots.x[spot]!, spots.z[spot]!, spots.x[spot]!, spots.z[spot]!);
@@ -443,6 +478,23 @@ export class MoverFleet {
     this.takeOff(slot, thief, owner);
     this.launch(slot, to);
     return this.first + slot;
+  }
+
+  /** The slot a stolen kerb car of body `body` goes on as, -1 for none: a free one, else one nobody sees, parked before one that drives about town. */
+  standIn(body: CarStyleId): number {
+    const { ports } = this.context;
+    let parked = -1;
+    let about = -1;
+    for (let slot = 0; slot < this.size; slot++) {
+      const id = this.first + slot;
+      if (this.kindOf(slot) !== LEASE.ambient || ports.cars()[id]!.style.id !== body || heldByHuman(this.context, id) || ports.ridden(id) || this.dragged(slot)) continue;
+      if (this.state[slot] === MOVER.free) return slot;
+      if (!this.isOutOfSight(slot, SPAWN_CLEAR)) continue;
+      if (this.state[slot] === MOVER.parked) {
+        if (this.role[slot] !== ROLE.leased && this.seconds >= this.keptUntil[slot]!) parked = slot;
+      } else if (this.goesAbout(id) && this.chaser[slot]! < 0 && this.wheels.mode[slot] === WHEEL.his) about = slot;
+    }
+    return parked >= 0 ? parked : about;
   }
 
   /** As `stealParked`, for pool car `id` left standing in the road with nobody in it (`abandon`): it goes on from there. */
@@ -473,7 +525,9 @@ export class MoverFleet {
     const slot = id - this.first;
     if (slot < 0 || slot >= this.size || this.state[slot] !== MOVER.driving || this.leaves[slot]! >= 0) return false;
     const { velocity } = this.context.ports.cars()[id]!;
-    return this.kindOf(slot) === LEASE.ambient && this.stolen[slot] === 0 && this.chaser[slot]! < 0 && this.handles[slot]!.driver === null && hypot2(velocity.x, velocity.z) < STANDING_SPEED;
+    // One kept for somebody still rolls out the last of its way.
+    const waits = this.seconds < this.keptUntil[slot]! || hypot2(velocity.x, velocity.z) < STANDING_SPEED;
+    return this.kindOf(slot) === LEASE.ambient && this.stolen[slot] === 0 && this.chaser[slot]! < 0 && this.handles[slot]!.driver === null && waits;
   }
 
   /** `thief` has the wheel of slot `slot`'s car, `owner`'s: she waits for no light and no gap. */
@@ -489,6 +543,8 @@ export class MoverFleet {
     this.stolenFrom[slot] = owner;
     this.classes[slot] = classStats(carClass(this.context.ports.cars()[this.first + slot]!));
     this.behave(this.first + slot, MANNER.bolts, STOLEN_BOLTS_SECONDS);
+    this.getaway.begin(slot, this.seconds);
+    this.driver.onTheRun[this.first + slot] = 1;
   }
 
   /** The car somebody drove off in is nobody's getaway any more: its owner, who had none meanwhile, has it again where he parks next. */
@@ -843,6 +899,7 @@ export class MoverFleet {
       this.shelve(slot);
       return;
     }
+    if (this.tendGetaway(slot)) return;
     // First, also for one that flees or is chased: it stands on its brake until it has a new way.
     if (this.driver.back.wantsWay(id)) this.goAnotherWay(slot);
     else if (this.wheels.mode[slot] === WHEEL.flee) {
@@ -864,6 +921,24 @@ export class MoverFleet {
     this.park(slot);
   }
 
+  /** Somebody gets away in slot `slot`'s car: by her own way (true), or she finds one along the streets from where that took her. */
+  private tendGetaway(slot: number): boolean {
+    if (!this.getsAway(slot)) {
+      this.getaway.end(slot);
+      return false;
+    }
+    const { snaps } = this.context;
+    const me = snaps[this.first + slot]!;
+    this.getaway.lookForCourse(slot, me, snaps, this.classes[slot]!, this.seconds < this.mannerUntil[slot]!);
+    if (this.getaway.hasOwnWay(slot)) return true;
+    if (!this.getaway.isLost(slot)) return false;
+    const them = this.chaser[slot]! >= 0 ? snaps[this.chaser[slot]!]! : me;
+    const far = this.farSpace(me.x, me.z, them.x, them.z);
+    if (far < 0 || !this.findWay(slot, far)) return true;
+    this.getaway.found(slot);
+    return false;
+  }
+
   /** The car, late for the walker waiting at its space, stands in the space (no one sees it happen). */
   private standInSpace(slot: number): void {
     this.quitSpace(slot);
@@ -877,9 +952,11 @@ export class MoverFleet {
   private park(slot: number): void {
     this.state[slot] = MOVER.parked;
     this.wheels.reset(slot);
+    this.getaway.end(slot);
     this.dueAt[slot] = Infinity;
     this.chaser[slot] = -1;
     this.fleeing[slot] = 0;
+    this.driver.onTheRun[this.first + slot] = 0;
     this.context.standing[this.spot[slot]!] = STANDING.mover;
     this.handles[slot]!.arrived = true;
     if (this.role[slot] === ROLE.commuter) this.context.residentSpot[this.resident[slot]!] = this.spot[slot]!;
@@ -1094,6 +1171,8 @@ export class MoverFleet {
   private release(slot: number): void {
     this.quitSpace(slot);
     this.wheels.reset(slot);
+    this.getaway.end(slot);
+    if (this.stolen[slot] === 1) this.context.ports.cars()[this.first + slot]!.gridRev = 0;
     const { taken, standing, residentSpot } = this.context;
     const spot = this.spot[slot]!;
     if (spot >= 0) {
@@ -1113,6 +1192,7 @@ export class MoverFleet {
     this.resident[slot] = NO_RESIDENT;
     this.urgent[slot] = 0;
     this.mannerUntil[slot] = 0;
+    this.driver.onTheRun[this.first + slot] = 0;
     this.driver.streets.forget(this.first + slot);
   }
 
@@ -1123,11 +1203,11 @@ export class MoverFleet {
     return slot >= 0 && slot < this.size && car !== undefined && this.unseenAndFar(slot, car);
   }
 
-  /** No eye sees the car of slot `slot` and no player is right beside it: a trip that needs a car may take it, parked, to where the trip begins. */
-  private isOutOfSight(slot: number): boolean {
+  /** No eye sees the car of slot `slot` and no player is within `beside` m of it: a trip that needs a car may take it, parked, to where the trip begins. */
+  private isOutOfSight(slot: number, beside: number = KERB_BESIDE): boolean {
     const { sight, sightBase, ports } = this.context;
     const { x, z } = ports.cars()[this.first + slot]!.group.position;
-    return !sight.near(x, z, KERB_BESIDE) && sight.unseenFor(sightBase + slot, this.seconds) >= sight.hideGrace;
+    return !sight.near(x, z, beside) && sight.unseenFor(sightBase + slot, this.seconds) >= sight.hideGrace;
   }
 
   /** No eye sees the car and no player is near it. */

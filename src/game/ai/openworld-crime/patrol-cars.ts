@@ -172,6 +172,8 @@ export class PatrolCars {
   /** The police are done with car `carIndex`: whoever chases it goes off it. */
   endPursuit(carIndex: number, seconds: number): void {
     for (let slot = 0; slot < PATROL_SLOTS; slot++) if (this.isAfter(slot, carIndex)) this.linger(slot, seconds, CAR_LINGER_SECONDS);
+    // The pack may have sent its last car after somebody else.
+    this.ports.endEvade(carIndex);
   }
 
   /** The cop of the police car nearest car `carIndex` that is after it gets out, for the foot case `caseIndex` of the one who drove it: he is out of his car, or about to be. False with none near enough and slow enough. */
@@ -204,6 +206,23 @@ export class PatrolCars {
   /** Whether car `slot` chases or hunts car `carIndex`. */
   private isAfter(slot: number, carIndex: number): boolean {
     return (this.mode[slot] === PATROL_MODE.pursuing || this.mode[slot] === PATROL_MODE.hunting) && this.targetCar[slot] === carIndex;
+  }
+
+  /** Whether car `slot` is the one the driver of car `carIndex` runs from: the nearest of those after it that can drive. */
+  private isNearestAfter(slot: number, carIndex: number): boolean {
+    const chased = this.ports.carSnap(carIndex);
+    if (chased === null) return false;
+    let nearest = -1;
+    let nearestGap = Infinity;
+    for (let other = 0; other < PATROL_SLOTS; other++) {
+      if (!this.isAfter(other, carIndex)) continue;
+      const car = this.ports.snap(this.handle[other]!);
+      const gap = hypot2(car.x - chased.x, car.z - chased.z);
+      if (!car.alive || gap >= nearestGap) continue;
+      nearestGap = gap;
+      nearest = other;
+    }
+    return nearest === slot;
   }
 
   /** How many cars before slot `slot` are after car `carIndex`: the first of them presses it, the next heads it off. */
@@ -606,7 +625,7 @@ export class PatrolCars {
     const cop = this.ports.snap(this.handle[slot]!);
     const gap = hypot2(offender.x - cop.x, offender.z - cop.z);
     if (this.hothead[slot] === 0) this.followStreets(slot, offender, gap, seconds);
-    if (this.yieldState[slot] !== YIELD.stopping && this.placeOf(slot, this.targetCar[slot]!) === 0) this.ports.evade(this.targetCar[slot]!, this.handle[slot]!);
+    if (this.yieldState[slot] !== YIELD.stopping && this.isNearestAfter(slot, this.targetCar[slot]!)) this.ports.evade(this.targetCar[slot]!, this.handle[slot]!);
     if (this.yieldState[slot] === YIELD.none && gap <= YIELD_DISTANCE) {
       const resident = this.ports.driverOf(this.targetCar[slot]!);
       this.yieldState[slot] = (resident < 0 || this.hooks.yields(resident)) && this.ports.takeTraffic(this.targetCar[slot]!, this.stopDriver) ? YIELD.stopping : YIELD.refused;
@@ -622,6 +641,7 @@ export class PatrolCars {
     const target = this.targetCar[slot]!;
     const offender = target < 0 ? null : this.ports.carSnap(target);
     if (offender === null) return;
+    if (this.isNearestAfter(slot, target)) this.ports.evade(target, this.handle[slot]!);
     const cop = this.ports.snap(this.handle[slot]!);
     this.holdSlow(slot, offender, hypot2(offender.x - cop.x, offender.z - cop.z), dt);
     if (this.heldFor[slot]! >= this.holdNeeded(slot)) this.bust(slot, seconds);
@@ -670,7 +690,9 @@ export class PatrolCars {
     this.mode[slot] = PATROL_MODE.lingering;
     this.lingerUntil[slot] = seconds + forSeconds;
     this.ports.setSirens(this.handle[slot]!, false);
-    if (this.targetCar[slot]! >= 0) this.ports.endEvade(this.targetCar[slot]!);
+    const target = this.targetCar[slot]!;
+    // Another police car may still be after it: then it runs on.
+    if (target >= 0 && this.placeOf(PATROL_SLOTS, target) === 0) this.ports.endEvade(target);
     // It stands where the chase left it, slantwise as like as not.
     if (this.wheel[slot] === 1 && !this.lineUp(slot, this.ports.snap(this.handle[slot]!).x, this.ports.snap(this.handle[slot]!).z, Infinity, seconds)) this.ports.setDriver(this.handle[slot]!, this.stopDriver);
   }
