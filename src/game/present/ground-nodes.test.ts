@@ -19,6 +19,9 @@ import { applyMacro, applyMottle } from "./track-mesh.ts";
 import { applyWaterLook } from "./water-look.ts";
 import { installNodePatches } from "./webgpu-boot.ts";
 import { branchedImplicitReads, buildShader, fixedLevelReads, hashNumbers, litScene, shaderRenderer } from "./wgsl-build.test-util.ts";
+import { lampOnSnow, lampsOnSnow } from "./snow-lamp.ts";
+import { SNOW_RELIEF } from "../vehicle/snow-relief.ts";
+import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
 
 stubBrowser();
 
@@ -219,6 +222,28 @@ describe("given the terrain, ground-layer, paving, water and spark materials on 
     expect(branch[1]!.match(/textureSample\(/g)?.length, "reads of the map inside it").toBe(1);
     expect(fragment.slice(0, branch.index).includes("v_positionWorld.xz * object"), "reads of it before").toBe(false);
     expect(branchedImplicitReads(fragment), "reads in a branch the frame does not decide").toEqual([]);
+  });
+
+  // mutation: sed -i 's/  return groundX.mul(right).add(groundY.mul(down)).mul(seen).div(turns.add(float(1).sub(seen)));/  return select(seen.greaterThan(0), groundX.mul(right).add(groundY.mul(down)).div(turns), vec2(0));/' src/game/present/snow-lamp-nodes.ts
+  it("when a street lamp's pool is built in the snow, then no screen step or read sits in a branch a quad's lanes could split", () => {
+    const renderer = shaderRenderer(element());
+    installNodePatches(renderer.library);
+    const pool = lampOnSnow(new THREE.MeshBasicMaterial({ map: raceTextures().detail, transparent: true, blending: THREE.AdditiveBlending }));
+    MATERIAL_SNOW.value = 1;
+    SNOW_RELIEF.value = 2;
+    try {
+      lampsOnSnow();
+      const node = renderer.library.fromMaterial(pool);
+      must(node instanceof NodeMaterial, "a node material");
+      const { fragment } = buildShader(renderer, new THREE.Mesh(new THREE.PlaneGeometry(9, 9), pool), node, litScene(renderer));
+      expect(fragment.includes("snowShade"), "the snow's part is in it").toBe(true);
+      expect(fixedLevelReads(fragment), "reads at a fixed level").toBe(0);
+      expect(branchedImplicitReads(fragment), "steps and reads in a branch").toEqual([]);
+    } finally {
+      MATERIAL_SNOW.value = 0;
+      SNOW_RELIEF.value = 0;
+      lampsOnSnow();
+    }
   });
 
   it("when a pool is built, then the caustics wrap its colour and the glints join its emissive", () => {

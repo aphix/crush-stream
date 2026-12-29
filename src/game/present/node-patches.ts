@@ -7,6 +7,7 @@ import { provideGroundNodes } from "./ground-nodes.ts";
 import { providePointQuads } from "./point-quad-nodes.ts";
 import { provideRainNodes } from "./rain-nodes.ts";
 import { provideSkyNodes } from "./sky-nodes.ts";
+import { provideSnowLampNodes } from "./snow-lamp-nodes.ts";
 import { provideUltraNodes } from "./ultra/ultra-nodes.ts";
 
 /** Gives every ported material patch its node graph and every set of points its quads: the WebGPU boot and every node row call this one list, so none is left out of either. */
@@ -20,5 +21,6 @@ export function provideNodePatches(): void {
   provideFigureNodes();
   provideUltraNodes();
   provideRainNodes();
+  provideSnowLampNodes();
   providePointQuads();
 }

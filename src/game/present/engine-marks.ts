@@ -71,15 +71,18 @@ float snowTrodden(vec2 world) {
   return texture2D(uMarkMap, world * uMarkRect.zw).a * (step(0.0, within.x) * step(within.x, 1.0) * step(0.0, within.y) * step(within.y, 1.0));
 }${SNOW_TREAD_GLSL}`;
 
+/** `shader` can ask what is pressed into the snow (`SNOW_TRACKS`, `snowTread`). */
+export function readSnowTracks(shader: { uniforms: Record<string, THREE.IUniform>; fragmentShader: string }): void {
+  shader.uniforms.uMarkMap = markMapUniforms.uMarkMap;
+  shader.uniforms.uMarkRect = markMapUniforms.uMarkRect;
+  Object.assign(shader.uniforms, SNOW_MAP_UNIFORMS);
+  shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>${SNOW_TRACKS}`);
+}
+
 /** The snow on `material`'s surface shows the tracks through it; no other mark does, and nothing of the map is read while none lies. */
 export function applySnowTracks(material: THREE.MeshStandardMaterial): void {
   patchMaterial(material, {
-    glsl: (shader) => {
-      shader.uniforms.uMarkMap = markMapUniforms.uMarkMap;
-      shader.uniforms.uMarkRect = markMapUniforms.uMarkRect;
-      Object.assign(shader.uniforms, SNOW_MAP_UNIFORMS);
-      shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>${SNOW_TRACKS}`);
-    },
+    glsl: readSnowTracks,
     key: (previous) => `${previous()}|tracks`,
     node: SNOW_TRACKS_NODE_PATCH,
   });

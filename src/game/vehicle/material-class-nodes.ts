@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { abs, attribute, cameraViewMatrix, cameraWorldMatrix, clamp, cross, dFdx, dFdy, diffuseColor, dot, Fn, faceDirection, float, floor, fract, If, int, inverseSqrt, length, materialMetalness, materialRoughness, max, min, mix, normalGeometry, normalize, normalViewGeometry, positionGeometry, positionView, property, select, sign, smoothstep, sqrt, step, texture, uniform, uniformArray, varying, vec2, vec3, vec4 } from "three/tsl";
+import { abs, ambientOcclusion, attribute, cameraViewMatrix, cameraWorldMatrix, clamp, cross, dFdx, dFdy, diffuseColor, dot, Fn, faceDirection, float, floor, fract, If, int, inverseSqrt, length, materialMetalness, materialRoughness, max, min, mix, normalGeometry, normalize, normalViewGeometry, positionGeometry, positionView, property, select, sign, smoothstep, sqrt, step, texture, uniform, uniformArray, varying, vec2, vec3, vec4 } from "three/tsl";
 import { MeshStandardNodeMaterial, type Node, type NodeMaterial } from "three/webgpu";
 import { once } from "../kernel/scalar.ts";
 import { MAT, MATERIALS, type MaterialFamily } from "../kernel/material-ids.ts";
@@ -18,7 +18,7 @@ const MIN_ROUGHNESS = 0.04;
 const VERTEX_ID_ROUNDING = 0.5;
 
 /** A uniform that reads `source.value` every frame: the engine's shared knobs (`MATERIAL_WET`, ...) move without a rebuild. */
-function followNumber(source: { value: number }) {
+export function followNumber(source: { value: number }) {
   const follower = uniform(source.value);
   follower.onFrameUpdate(() => {
     follower.value = source.value;
@@ -281,7 +281,7 @@ function scaleSpecular(builder: unknown, graph: SurfaceGraph, roughness: Node<"f
  */
 function tagMaterialNodes(node: NodeMaterial, source: THREE.Material): void {
   const tag = tagOf(source);
-  if (tag === null || !(node instanceof MeshStandardNodeMaterial)) return;
+  if (tag === null || !(node instanceof MeshStandardNodeMaterial) || !(source instanceof THREE.MeshStandardMaterial)) return;
   const graph = surfaceGraph(tag);
   const wet = wetness(graph);
   const dryRoughness = graph.dryRoughness(materialRoughness);
@@ -300,6 +300,8 @@ function tagMaterialNodes(node: NodeMaterial, source: THREE.Material): void {
   const stockVariants = node.setupVariants.bind(node);
   node.setupVariants = (builder) => {
     layIceAndSnow(graph, tag, wet, relief(), SNOW_TRACKS.get(node));
+    // A photograph's occlusion is of the ground's own cracks, and three has taken it by now: snow over them fills them.
+    if (source.aoMap !== null) ambientOcclusion.assign(mix(ambientOcclusion, float(1), snowed));
     stockVariants(builder);
   };
   node.roughnessNode = roughness;
