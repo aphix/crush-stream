@@ -16,9 +16,20 @@ const SNOW_WINDOW_STEPS = 8;
 /** A tyre's strip: half the tyre (m), half of what is drawn with its rims, how long a lug and its gap are and how far they lean back to the shoulder, and how deep the gaps are pressed (a lug: 1). */
 export const TREAD = { half: 0.11, reach: 0.21, pitch: 0.11, lean: 4.5, gap: 0.74, /** Past the tyre's edge (m): its wall is climbed, the rim's crest, where the rim starts to fall. */ wall: 0.012, crest: 0.025, brow: 0.035 } as const;
 /** A shoe's print (m, from the back of the heel, x out from the other foot): what is drawn round it, and its heel's and ball's middles and half sizes. */
-export const SHOE = { reach: 0.21, behind: 0.14, ahead: 0.43, heel: [0, 0.05, 0.034, 0.048], ball: [-0.006, 0.21, 0.049, 0.095], waist: [0.009, 0.115, 0.022, 0.06], arch: 0.6, bar: 0.045 } as const;
+export const SHOE = { reach: 0.21, behind: 0.14, ahead: 0.43, /** Half its footprint, how far its middle is ahead of the heel, and the ankle. */ wide: 0.125, long: 0.17, middle: 0.13, ankle: 0.03, heel: [0, 0.05, 0.034, 0.048], ball: [-0.006, 0.21, 0.049, 0.095], waist: [0.009, 0.115, 0.022, 0.06], arch: 0.6, bar: 0.045 } as const;
+
+/** A paw's print in shares of its half length: its pad and each of its toes (middle, half sizes; the toes mirrored), and how far round it is drawn. */
+export const PAW = { reach: 1.7, pad: [0, -0.35, 0.52, 0.42], inner: [0.27, 0.62, 0.2, 0.32], outer: [0.68, 0.22, 0.2, 0.3], rim: 0.35 } as const;
+/** A plain shape (m): how round a box's corners are and how soft its walls, as shares of its lesser half, neither past `soft`; and the rim beside it, its crest and its foot. */
+export const PLAIN = { corner: 0.35, wall: 0.5, soft: 0.03, crest: 0.02, brow: 0.03, foot: 0.08 } as const;
+
+/** What presses: its middle, the way it points, its half width and length (m), how much of the snow it presses away (0 to 1) and, of a shoe, which (1 right, -1 left). Slots, so no double is boxed to cross a call. */
+export const FP = { x: 0, z: 1, dirX: 2, dirZ: 3, wide: 4, long: 5, deep: 6, side: 7 } as const;
+export const FP_FLOATS = 8;
+export const FOOTPRINT = new Float64Array(FP_FLOATS);
 
 const vec2 = (x: number, y: number): string => `vec2(${x.toFixed(4)}, ${y.toFixed(4)})`;
+const pad = ([x, z, halfX, halfZ]: readonly [number, number, number, number], on: string): string => `(length((${on} - ${vec2(x, z)}) / ${vec2(halfX, halfZ)}) - 1.0)`;
 const n = (value: number): string => value.toFixed(4);
 
 const blankMap = new THREE.DataTexture(new Uint8Array(4), 1, 1);
@@ -55,20 +66,25 @@ export const SNOW_STAMP_PORT = new ShaderPort("snow-stamp");
 
 /** Where on a tyre's strip or a print a corner is (m across and along), and which of them it is (`KIND`). */
 export const SNOW_ON_ATTRIBUTE = "aOn";
+/** Its half width and length (m) and how deep it presses. */
+export const SNOW_SIZE_ATTRIBUTE = "aSize";
 
 const STAMP_VERT = /* glsl */ `
 attribute vec3 ${SNOW_ON_ATTRIBUTE};
+attribute vec3 ${SNOW_SIZE_ATTRIBUTE};
 uniform vec4 uRect;
 varying vec3 vOn;
+varying vec3 vSize;
 varying vec2 vIn;
 void main() {
   vOn = ${SNOW_ON_ATTRIBUTE};
+  vSize = ${SNOW_SIZE_ATTRIBUTE};
   vIn = (position.xz - uRect.xy) * uRect.zw;
   vec2 period = floor(uRect.xy * uRect.zw) + vec2(gl_InstanceID % 2, gl_InstanceID / 2);
   gl_Position = vec4((position.xz * uRect.zw - period) * 2.0 - 1.0, 0.0, 1.0);
 }`;
 
-/** `treadAt`, `shoeAt`: pressed (x) and pushed up (y) at a point of a strip (m across it, m along it) and of a print. */
+/** `treadAt`, `shoeAt`, `pawAt`, `plainAt`: pressed (x) and pushed up (y) at a point of a strip (m across it, m along it) and of a print. */
 const STAMP_SHAPES_GLSL = /* glsl */ `
 vec2 treadAt(vec2 on, float lugged) {
   float side = abs(on.x);
@@ -87,15 +103,31 @@ vec2 shoeAt(vec2 on) {
   sole = max(sole, ${n(SHOE.arch)} * (1.0 - smoothstep(-0.006, 0.006, max(waist.x, waist.y))));
   float off = min(min(heel * ${n(SHOE.heel[2])}, ball * ${n(SHOE.ball[2])}), max(waist.x, waist.y));
   return vec2(sole, smoothstep(0.002, 0.014, off) * (1.0 - smoothstep(0.02, 0.06, off)) * (0.55 + 0.45 * smoothstep(0.1, 0.3, on.y)));
+}
+vec2 pawAt(vec2 on) {
+  vec2 toe = vec2(abs(on.x), on.y);
+  float off = min(${pad(PAW.pad, "on")}, min(${[PAW.inner, PAW.outer].map((at) => pad(at, "toe")).join(", ")}));
+  return vec2(1.0 - smoothstep(-0.2, 0.25, off), smoothstep(0.1, 0.4, off) * (1.0 - smoothstep(0.5, 1.2, off)) * ${n(PAW.rim)});
+}
+vec2 plainAt(vec2 on, vec2 size, float round_) {
+  float least = min(size.x, size.y);
+  float corner = min(${n(PLAIN.corner)} * least, ${n(PLAIN.soft)});
+  vec2 past = abs(on) - size + corner;
+  float box = length(max(past, 0.0)) + min(max(past.x, past.y), 0.0) - corner;
+  float off = mix(box, (length(on / max(size, 1e-4)) - 1.0) * least, round_);
+  float under = 1.0 - smoothstep(-min(${n(PLAIN.wall)} * least, ${n(PLAIN.soft)}), 0.01, off);
+  return vec2(under, smoothstep(0.0, ${n(PLAIN.crest)}, off) * (1.0 - smoothstep(${n(PLAIN.brow)}, ${n(PLAIN.foot)}, off)));
 }`;
 
 const STAMP_FRAG = /* glsl */ `
 varying vec3 vOn;
+varying vec3 vSize;
 varying vec2 vIn;
 ${STAMP_SHAPES_GLSL}
 void main() {
   if (min(vIn.x, vIn.y) < 0.0 || max(vIn.x, vIn.y) >= 1.0) discard;
-  gl_FragColor = vec4(vOn.z > 1.5 ? shoeAt(vOn.xy) : treadAt(vOn.xy, vOn.z), 1.0, 0.0);
+  vec2 print = vOn.z > 3.5 ? plainAt(vOn.xy, vSize.xy, step(4.5, vOn.z)) : vOn.z > 2.5 ? pawAt(vOn.xy) : vOn.z > 1.5 ? shoeAt(vOn.xy) : treadAt(vOn.xy, vOn.z);
+  gl_FragColor = vec4(print * vSize.z, 1.0, 0.0);
 }`;
 
 /** An empty window's map, `size` texels wide. */
@@ -113,8 +145,8 @@ function mapOf(size: number): THREE.WebGLRenderTarget {
   return rt;
 }
 
-/** What a quad of the stamp is: a tyre that another follows in its track, a tyre whose tread stays, a shoe. */
-export const KIND = { tyre: 0, tread: 1, shoe: 2 } as const;
+/** What a quad of the stamp is: a tyre that another follows in its track, a tyre whose tread stays, a shoe, a paw, and what has no pattern: a box or a round thing. */
+export const KIND = { tyre: 0, tread: 1, shoe: 2, paw: 3, box: 4, round: 5 } as const;
 /** Floats of a quad's corners: x, z a corner (y unused), and across, along, kind. */
 const CORNER = 3;
 const QUAD = 4 * CORNER;
@@ -131,6 +163,7 @@ export class SnowTracks {
   private readonly cap: number;
   private readonly at: Float32Array;
   private readonly on: Float32Array;
+  private readonly size: Float32Array;
   private readonly geo = new THREE.InstancedBufferGeometry();
   /** Per wheel slot: the end edge of its last strip (left x, z, right x, z), how far along its tread it is (m), and whether the next one joins it. */
   private readonly edge: Float64Array;
@@ -144,6 +177,7 @@ export class SnowTracks {
     this.joins = new Uint8Array(slots);
     this.at = new Float32Array(cap * QUAD);
     this.on = new Float32Array(cap * QUAD);
+    this.size = new Float32Array(cap * QUAD);
     const index = new Uint16Array(cap * 6);
     for (let i = 0; i < cap; i++) index.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3], i * 6);
     this.geo.setIndex(new THREE.BufferAttribute(index, 1));
@@ -151,6 +185,7 @@ export class SnowTracks {
     this.geo.instanceCount = 4;
     this.geo.setAttribute("position", new THREE.BufferAttribute(this.at, CORNER).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute(SNOW_ON_ATTRIBUTE, new THREE.BufferAttribute(this.on, CORNER).setUsage(THREE.DynamicDrawUsage));
+    this.geo.setAttribute(SNOW_SIZE_ATTRIBUTE, new THREE.BufferAttribute(this.size, CORNER).setUsage(THREE.DynamicDrawUsage));
     this.stamp = new THREE.Mesh(
       this.geo,
       portShader(new THREE.ShaderMaterial({ ...additive, vertexShader: STAMP_VERT, fragmentShader: STAMP_FRAG, uniforms: { uRect: SNOW_MAP_UNIFORMS.uSnowRect }, blendEquation: THREE.MaxEquation }), SNOW_STAMP_PORT),
@@ -196,6 +231,7 @@ export class SnowTracks {
     this.corner(q + CORNER, e[o + 2]!, e[o + 3]!, TREAD.reach, from, kind);
     this.corner(q + 2 * CORNER, x1 + nx, z1 + nz, TREAD.reach, to, kind);
     this.corner(q + 3 * CORNER, x1 - nx, z1 - nz, -TREAD.reach, to, kind);
+    for (let at = q + 2; at < q + QUAD; at += CORNER) this.size[at] = 1;
     e[o] = x1 - nx;
     e[o + 1] = z1 - nz;
     e[o + 2] = x1 + nx;
@@ -204,17 +240,32 @@ export class SnowTracks {
     this.rolled[slot] = to % (LUG_LAP * TREAD.pitch);
   }
 
-  /** A shoe comes down with its heel at (x, z), pointing (dirX, dirZ); `side`: 1 the right foot, -1 the left. */
-  tread(x: number, z: number, dirX: number, dirZ: number, side: number): void {
+  /** What `FOOTPRINT` holds, as a `kind`, is pressed into the snow; the deeper of two prints stays. */
+  print(kind: number): void {
     if (this.quads >= this.cap) return;
     const q = this.quads++ * QUAD;
+    const f = FOOTPRINT;
+    const dirX = f[FP.dirX]!;
+    const dirZ = f[FP.dirZ]!;
     // Facing +z the right hand is -x.
-    const outX = -dirZ * side;
-    const outZ = dirX * side;
+    const outX = -dirZ * f[FP.side]!;
+    const outZ = dirX * f[FP.side]!;
+    const isShoe = kind === KIND.shoe;
+    const unit = isShoe ? f[FP.long]! / SHOE.long : kind === KIND.paw ? f[FP.long]! : 1;
+    const middle = isShoe ? SHOE.middle : 0;
+    const wide = isShoe ? SHOE.reach : kind === KIND.paw ? PAW.reach : f[FP.wide]! + PLAIN.foot;
+    const behind = isShoe ? SHOE.behind : kind === KIND.paw ? PAW.reach : f[FP.long]! + PLAIN.foot;
+    const ahead = isShoe ? SHOE.ahead : behind;
     for (let corner = 0; corner < 4; corner++) {
-      const across = corner === 0 || corner === 3 ? -SHOE.reach : SHOE.reach;
-      const along = corner < 2 ? -SHOE.behind : SHOE.ahead;
-      this.corner(q + corner * CORNER, x + outX * across + dirX * along, z + outZ * across + dirZ * along, across, along, KIND.shoe);
+      const across = corner === 0 || corner === 3 ? -wide : wide;
+      const along = corner < 2 ? -behind : ahead;
+      const on = (along - middle) * unit;
+      this.corner(q + corner * CORNER, f[FP.x]! + outX * across * unit + dirX * on, f[FP.z]! + outZ * across * unit + dirZ * on, across, along, kind);
+    }
+    for (let at = q; at < q + QUAD; at += CORNER) {
+      this.size[at] = f[FP.wide]!;
+      this.size[at + 1] = f[FP.long]!;
+      this.size[at + 2] = f[FP.deep]!;
     }
   }
 
@@ -262,6 +313,7 @@ export class SnowTracks {
     if (quads > 0) {
       uploadRange(this.geo.attributes.position as THREE.BufferAttribute, 0, quads * QUAD);
       uploadRange(this.geo.getAttribute(SNOW_ON_ATTRIBUTE) as THREE.BufferAttribute, 0, quads * QUAD);
+      uploadRange(this.geo.getAttribute(SNOW_SIZE_ATTRIBUTE) as THREE.BufferAttribute, 0, quads * QUAD);
     }
     return quads;
   }

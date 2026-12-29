@@ -4,6 +4,7 @@ import { applyMarkMap, applySnowTracks, SkidMarks } from "../src/game/present/en
 import { MATERIAL_SNOW, tagMaterial } from "../src/game/vehicle/material-class.ts";
 import { SNOW_RELIEF } from "../src/game/vehicle/snow-relief.ts";
 import { lampOnSnow, lampsOnSnow } from "../src/game/present/snow-lamp.ts";
+import { FOOTPRINT, KIND, SHOE } from "../src/game/present/snow-tracks.ts";
 import { bothHalves } from "./node-gl.mjs";
 
 const SIDE = 160;
@@ -29,7 +30,7 @@ afterEach(() => {
  * `cracks`: the ground's own occlusion map, under a sky alone.
  * Red light comes from +x, green from +z, blue from above: a pixel's colour is the snow's normal there, and its brightness what the height does to the light.
  */
-function drawn({ renderer, gl, frame }, { id = MAT.CONCRETE, x = 5, z = 5, snow = 1, relief = 1, pressed = true, eye = [0, 6, 0], pool = null, cracks = null }) {
+function drawn({ renderer, gl, frame }, { id = MAT.CONCRETE, x = 5, z = 5, snow = 1, relief = 1, pressed = true, eye = [0, 6, 0], pool = null, cracks = null, prints = [SHOE_PRINT] }) {
   MATERIAL_SNOW.value = snow;
   SNOW_RELIEF.value = relief;
   const material = tagMaterial(new THREE.MeshStandardMaterial({ color: 0x223322 }), id);
@@ -59,7 +60,10 @@ function drawn({ renderer, gl, frame }, { id = MAT.CONCRETE, x = 5, z = 5, snow 
   marks.setBounds(-200, -200, 200, 200);
   marks.flush(renderer, 0.001, x, z);
   if (pressed) {
-    marks["fine"].tread(x - 0.5, z - 0.2, 0.6, 0.8, 1);
+    for (const [kind, px, pz, wide, long, deep] of prints) {
+      FOOTPRINT.set([x + px, z + pz, 0.6, 0.8, wide, long, deep, 1]);
+      marks["fine"].print(kind);
+    }
     marks["fine"].roll(0, x + 0.2, z - 1, x + 0.6, z + 1, true);
     marks["queue"](1, x - 0.5, z - 0.2, x - 0.35, z, 0.2, 3, 1);
   }
@@ -75,6 +79,10 @@ function drawn({ renderer, gl, frame }, { id = MAT.CONCRETE, x = 5, z = 5, snow 
   return pixels;
 }
 
+/** A right shoe, a dog's paw, a limb half sunk and a wheel on its face: kind, middle (m from the picture's), half width and length, how deep. */
+const SHOE_PRINT = [KIND.shoe, -0.422, -0.096, SHOE.wide, SHOE.long, 1];
+const PRINTS = [SHOE_PRINT, [KIND.paw, -0.3, 0.5, 0.045, 0.045, 1], [KIND.box, -0.7, 0.4, 0.05, 0.14, 0.5], [KIND.round, -0.4, -0.7, 0.33, 0.33, 1]];
+
 /** The share of pixels further apart than `NEAR` in any colour. */
 function apart(one, other) {
   let count = 0;
@@ -86,6 +94,8 @@ const FROM_BESIDE = [1.2, 1.4, 2];
 const VIEWS = {
   "a sidewalk": {},
   "a sidewalk on Ultra, from beside": { relief: 2, eye: FROM_BESIDE },
+  "a paw, a limb and a wheel": { prints: PRINTS },
+  "a paw, a limb and a wheel on Ultra, from beside": { prints: PRINTS, relief: 2, eye: FROM_BESIDE },
   "a road's lane": { id: MAT.ASPHALT, x: 0, z: 2.6 },
   "a road's lane on Ultra, from beside": { id: MAT.ASPHALT, x: 0, z: 2.6, relief: 2, eye: FROM_BESIDE },
   "thin snow": { snow: 0.45 },
@@ -93,6 +103,15 @@ const VIEWS = {
 };
 
 describe("given snow, a shoe's print and a tyre's strip in it", () => {
+  // mutation: sed -i 's/      this.size\[at + 2\] = f\[FP.deep\]!;/      this.size[at + 2] = 1;/' src/game/present/snow-tracks.ts
+  // mutation: sed -i 's/vec4(print \* vSize.z, 1.0, 0.0)/vec4(print, 1.0, 0.0)/' src/game/present/snow-tracks.ts
+  it("when a limb lies half sunk in both, then its hollow is another than one pressed to the ground", () => {
+    for (const [half, renderer] of Object.entries(halves)) {
+      const at = (deep) => drawn(renderer, { prints: [[KIND.box, -0.5, 0, 0.2, 0.3, deep]] });
+      expect(apart(at(0.4), at(1)), `${half}: the share that differs`).toBeGreaterThan(0.02);
+    }
+  });
+
   // mutation: sed -i 's/const downwind = vec2(world.x.mul(windX).add(world.z.mul(windZ))/const downwind = vec2(world.x.mul(windX).sub(world.z.mul(windZ))/' src/game/vehicle/snow-relief-nodes.ts
   it("when the GLSL and the node graphs draw it, then every spot has one height and one normal in both", () => {
     for (const [name, view] of Object.entries(VIEWS)) {

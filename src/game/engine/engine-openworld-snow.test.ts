@@ -1,0 +1,120 @@
+import * as THREE from "three";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
+import { STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
+import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { must } from "../kernel/must.test-util.ts";
+import type { CivilianArt } from "../present/civilian-art.ts";
+import { FRAME_SECONDS, IN_SIGHT } from "../present/civilian-art.test-util.ts";
+import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
+import { OnFootRig } from "./engine-onfoot.test-util.ts";
+import { MEDICS } from "./engine-openworld-medics.ts";
+
+/** An art as its owner draws it: the officers' and the medics' is wrapped in the one that turns their heads. */
+type Drawn = Pick<CivilianArt, "update">;
+
+const PACE = 1.4;
+const METRES = 5;
+
+let rig: OnFootRig;
+
+beforeAll(async () => {
+  rig = await OnFootRig.boot("#scene=openworld&seed=beef");
+  rig.run(3);
+});
+afterAll(() => {
+  MATERIAL_SNOW.value = 0;
+  rig.dispose();
+});
+
+/** Every table of people the city draws, with the art that draws it and the row the row below walks. */
+function tables(): Record<string, { art: Drawn; poses: CrowdPoses; row: number }> {
+  const city = rig.engine["openWorld"];
+  const { law, medics, crowd, players, art, playersArt } = { law: city["law"], medics: city["medics"], crowd: city["crowd"], players: city["players"], art: city["art"], playersArt: city["playersArt"] };
+  must(law && medics && crowd && players && art && playersArt, "the city's people");
+  return {
+    resident: { art, poses: crowd.poses, row: 0 },
+    "suspect, whom the law draws as on a door's spur": { art, poses: crowd.poses, row: 1 },
+    officer: { art: law["art"], poses: law["scene"].copPoses, row: 0 },
+    "medics' table's man, who walks": { art: medics["art"], poses: medics.poses, row: MEDICS.collector },
+    "player's double": { art: playersArt, poses: players.poses, row: 1 },
+  };
+}
+
+/** Only `row` of `poses` walks 5 m of open street, drawn by `art`; the prints that reach the mark map. */
+function printsOver(art: Drawn, poses: CrowdPoses, row: number, onSpur: boolean): number {
+  const { marks } = rig.engine["cine"];
+  const print = marks.print.bind(marks);
+  let prints = 0;
+  marks.print = (kind) => {
+    prints++;
+    print(kind);
+  };
+  poses.shown.fill(0);
+  poses.shown[row] = 1;
+  poses.lying[row] = 0;
+  poses.onSpur[row] = onSpur ? 1 : 0;
+  poses.activity[row] = ACTIVITY.none;
+  poses.speed[row] = PACE;
+  poses.yaw[row] = 0;
+  poses.feetY[row] = 0;
+  try {
+    for (let z = 0; z < METRES; z += PACE * FRAME_SECONDS) {
+      poses.x[row] = 0;
+      poses.z[row] = z;
+      poses.stride[row] = z * STRIDE_RADIANS_PER_METRE;
+      art.update(poses, 0, 0, IN_SIGHT, FRAME_SECONDS);
+    }
+  } finally {
+    marks.print = print;
+  }
+  return prints;
+}
+
+describe("given the city's own arts and lying snow", () => {
+  // mutation: sed -i 's/^        art.steps = new CrowdSteps(capacity, this.cine.marks);/        void capacity;/' src/game/engine/engine.ts
+  // mutation: sed -i 's/^    if (poses.lying\[row\] === 1 ||/    if (poses.onSpur[row] === 1 || poses.lying[row] === 1 ||/' src/game/present/snow-steps.ts
+  it("when anybody of any table walks 5 m, then she leaves a print a step", () => {
+    MATERIAL_SNOW.value = 1;
+    for (const [name, { art, poses, row }] of Object.entries(tables())) expect(printsOver(art, poses, row, name.startsWith("suspect")), `prints of the ${name}`).toBeGreaterThanOrEqual(5);
+  });
+
+  // mutation: sed -i 's/^    if (!this.highlights.playing \&\& (this.view.flying .*/    void 0;/' src/game/engine/engine.ts
+  // mutation: sed -i 's/^    const far = _seen.y < 0 ? .*/    const far = SEEN_AHEAD;/' src/game/present/engine-cine.ts
+  it("when the free view films a street 200 m from his car, then the marks' windows go by the ground it looks at, not by the car", () => {
+    const { engine } = rig;
+    engine["view"].enterFree();
+    must(engine["view"].flying, "the free view");
+    const { x, z } = rig.cars()[0]!.group.position;
+    const street = new THREE.Vector3(x > 0 ? x - 200 : x + 200, 0, z);
+    engine["camera"].position.set(street.x - 5, 3, street.z);
+    engine["camera"].lookAt(street);
+    engine["camera"].updateMatrixWorld(true);
+    const at = engine["markFocus"]();
+    expect(Math.abs(at.x - street.x), "metres off along the view").toBeLessThan(1);
+    expect(Math.abs(at.z - street.z), "metres off across it").toBeLessThan(1);
+  });
+
+  // mutation: sed -i 's/^      applyMarkMap(mat);/      void mat;/' src/game/present/track-art.ts
+  // mutation: sed -i 's/^  applySnowTracks(material);/  void material;/' src/game/present/prefabs.ts
+  it("when the ground's materials are read, then all of it that people walk on shows what is pressed into its snow: the terrain (the alleys' asphalt, the lawns), the roads, the sidewalks", () => {
+    const kinds = new Map<string, boolean>();
+    const course = rig.engine["race"].courseGroup;
+    must(course, "the course");
+    course.traverse((object) => {
+      const tag = object.userData.race as { kind: string; surface?: string } | undefined;
+      if (!(object instanceof THREE.Mesh) || tag?.surface === undefined) return;
+      const { material } = object;
+      must(material instanceof THREE.Material, "one material a ground mesh");
+      const name = `${tag.kind}, ${tag.surface}`;
+      kinds.set(name, (kinds.get(name) ?? true) && material.customProgramCacheKey().includes("|marks"));
+    });
+    expect(kinds.size, "control: ground meshes found").toBeGreaterThan(1);
+    expect([...kinds].filter(([, reads]) => !reads).map(([name]) => name), "ground that shows no track").toEqual([]);
+    let slabs = 0;
+    course.traverse((object) => {
+      if (object instanceof THREE.Mesh && object.material instanceof THREE.Material && object.material.customProgramCacheKey().includes("|tracks")) slabs++;
+    });
+    expect(slabs, "sidewalk slabs that show them").toBeGreaterThan(0);
+  });
+});

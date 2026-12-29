@@ -5,7 +5,11 @@ import { SURFACE_IDS, type SurfaceId } from "../world/catalog.ts";
 import { activeGround } from "../world/ground.ts";
 import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
 import { BASE_SLOTS, SLOTS } from "./ragdoll-config.ts";
-import { SNOW_MAP_UNIFORMS, SNOW_TREAD_GLSL, SnowTracks } from "./snow-tracks.ts";
+import { FOOTPRINT, FP, KIND, SHOE, SNOW_MAP_UNIFORMS, SNOW_TREAD_GLSL, SnowTracks } from "./snow-tracks.ts";
+import { SnowPress } from "./snow-press.ts";
+import { PARTS } from "./ragdoll-body.ts";
+import { MAX_CARS } from "../scenes/fleet.ts";
+import { LOOSE_BODIES } from "../vehicle/part-state.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { PLATFORM_TYRE } from "../kernel/rig-spec.ts";
 import { MIN_SIM_DT } from "./constants.ts";
@@ -26,7 +30,7 @@ import { portShader, ShaderPort } from "./shader-port.ts";
  * map wraps (world xz / window size is its uv), so the window slides a step at a time and wipes only the band it enters.
  *
  * Channels: R rubber (asphalt, concrete, cobble), G rut / scrape groove (dirt, gravel, sand, mud, a bare hub),
- * B torn turf (grass), A snow pressed away (every wheel that rolls and every foot of a body, while snow lies).
+ * B torn turf (grass), A snow pressed away (`print`: whatever comes down on it, while it lies).
  */
 
 /** Surface id → mark channel (0 rubber, 1 rut, 2 turf); the rest leave rubber. Read from the surface under the tyre. */
@@ -168,8 +172,12 @@ const TYRE_W = 0.24;
 const GROOVE_W = 0.07;
 /** In snow a rolling wheel presses its strip a piece this long (m) at a time. */
 const PRESS_EVERY = 0.3;
-/** A shoe's print (m), from this far behind the planted heel: smaller would miss the map's texels. */
-const PRINT = { width: 0.25, length: 0.34, behind: 0.04 } as const;
+/** The least half width (m) the wide map draws a print at: smaller would miss its texels. A shorter one is as much shallower. */
+const LEAST_HALF = 0.125;
+/** Prints a frame there is room for beside the wheels: three bodies dragged, each part's print and its trough, and a crowd's feet. */
+const PRINTS_A_FRAME = 128;
+/** What lies in the snow is pressed in again after this many fades (10 s): it is snowed on, and the print fills up under it. */
+const AGAIN_FADES = 16;
 /** Rear-wheel sideways speed (m/s) where a slide starts to mark, at grip 1; a full-lock arcade turn stays under it. */
 const SLIDE_START = 2.3;
 const SLIDE_FULL = 4.5;
@@ -223,11 +231,23 @@ type WheelFx = {
 /** What the marks read of a walker (`Walker` has it). */
 interface TreadingWalker {
   readonly active: boolean;
-  readonly gait: { readonly touchdowns: Uint32Array; readonly plant: Float64Array };
+  readonly hasGait: boolean;
+  readonly state: string;
+  readonly gait: { readonly touchdowns: Uint32Array; readonly plant: Float64Array; readonly size: number };
   readonly loco: { readonly yaw: number };
   readonly floor: { indoors(x: number, y: number, z: number): boolean };
 }
 
+/** What the marks read of the dummies as they are posed (`DummyMesh` has it). */
+interface LyingDummies {
+  readonly count: number;
+  isPosed(slot: number): boolean;
+  partPose(slot: number, part: number, at: THREE.Vector3, turn: THREE.Quaternion): void;
+  partHalf(slot: number, part: number, out: THREE.Vector3): void;
+}
+
+const _turn = new THREE.Quaternion();
+const _half = new THREE.Vector3();
 const _q = new THREE.Vector3();
 const _hit = new Float64Array(HIT_SIZE);
 const _pq = new Float64Array(PQ_SIZE);
@@ -276,6 +296,11 @@ export class SkidMarks {
   private readonly stepsSeen = new Int32Array(SLOTS * 2).fill(-1);
   /** Their shapes near the shot, where the tier draws the snow's relief. */
   private readonly fine: SnowTracks;
+  /** What lies in the snow or is dragged through it: the dummies' parts, the cars' loose parts and wheels, the knocked props (`PropTumble`, which says when one moves). */
+  private readonly bodies = new SnowPress(SLOTS * PARTS.length, this);
+  private readonly debris = new SnowPress(MAX_CARS * LOOSE_BODIES, this);
+  readonly props = new SnowPress(0, this);
+  private snowed = false;
   /** The player is on his own feet, there: the fine window is round him, wherever his car stands. */
   private afoot = false;
   private footX = 0;
@@ -283,7 +308,8 @@ export class SkidMarks {
   /** What a fade takes of each channel. */
   private readonly uFade = { value: new THREE.Vector4(FADE_STEP, FADE_STEP, FADE_STEP, FADE_STEP) };
   private fades = 0;
-  /** Per wheel slot, again for its strip in the snow, and one more for every print: the end edge of its last stamp (left x, z, right x, z), where the next one starts while `joinedWidth` matches. */
+  private fadesSince = 0;
+  /** Per wheel slot, and again for its strip in the snow: the end edge of its last stamp (left x, z, right x, z), where the next one starts while `joinedWidth` matches. */
   private readonly edge: Float32Array;
   /** Per strip as `edge`: the width of the stamp it queued last frame, 0 when it queued none (its strip starts afresh). */
   private readonly joinedWidth: Float32Array;
@@ -307,7 +333,7 @@ export class SkidMarks {
   constructor(maxCars: number) {
     const slots = maxCars * 4;
     this.maxCars = maxCars;
-    this.cap = slots * HELD_FRAMES;
+    this.cap = (slots + PRINTS_A_FRAME) * HELD_FRAMES;
     this.wheels = {
       slip: new Float32Array(slots),
       scrape: new Uint8Array(slots),
@@ -322,8 +348,8 @@ export class SkidMarks {
     this.hasPrev = new Uint8Array(slots);
     this.lastAt = new Float64Array(slots * 2);
     this.pressedTo = new Float64Array(slots * 2);
-    this.edge = new Float32Array((slots * 2 + 1) * 4);
-    this.joinedWidth = new Float32Array(slots * 2 + 1);
+    this.edge = new Float32Array(slots * 2 * 4);
+    this.joinedWidth = new Float32Array(slots * 2);
     this.spinHold = new Float32Array(maxCars);
     this.pos = new Float32Array(this.cap * 4 * 3);
     this.ink = new Float32Array(this.cap * 4 * 4);
@@ -348,7 +374,8 @@ export class SkidMarks {
     } as const;
     this.stamp = new THREE.Mesh(
       this.geo,
-      portShader(new THREE.ShaderMaterial({ vertexShader: STAMP_VERT, fragmentShader: STAMP_FRAG, uniforms: { uRect: markMapUniforms.uMarkRect }, ...additive }), MARK_STAMP_PORT),
+      // Ink adds up; of two prints in the snow (the alpha) the deeper stays.
+      portShader(new THREE.ShaderMaterial({ vertexShader: STAMP_VERT, fragmentShader: STAMP_FRAG, uniforms: { uRect: markMapUniforms.uMarkRect }, ...additive, blendEquationAlpha: THREE.MaxEquation }), MARK_STAMP_PORT),
     );
     this.stamp.frustumCulled = false;
     const tri = new THREE.BufferGeometry();
@@ -551,6 +578,69 @@ export class SkidMarks {
     from[s * 2 + 1] = z;
   }
 
+  /** The one way into the snow: whatever `FOOTPRINT` says, as a `kind`, into both maps. */
+  print(kind: number): void {
+    const f = FOOTPRINT;
+    if (!this.on || !inWindow(f[FP.x]!, f[FP.z]!)) return;
+    if (SNOW_RELIEF.value > 0) this.fine.print(kind);
+    if (this.quads >= this.cap) return;
+    const q = this.quads++;
+    const long = Math.max(LEAST_HALF, f[FP.long]!);
+    const wide = Math.max(LEAST_HALF, f[FP.wide]!);
+    const deep = f[FP.deep]! * Math.min(1, f[FP.long]! / LEAST_HALF);
+    for (let corner = 0; corner < 4; corner++) {
+      const along = corner < 2 ? -long : long;
+      const edge = corner === 0 || corner === 3 ? -1 : 1;
+      const o = q * 12 + corner * 3;
+      this.pos[o] = f[FP.x]! + f[FP.dirX]! * along - f[FP.dirZ]! * edge * wide;
+      this.pos[o + 1] = f[FP.z]! + f[FP.dirZ]! * along + f[FP.dirX]! * edge * wide;
+      this.pos[o + 2] = edge;
+      const ink = q * 16 + corner * 4;
+      this.ink[ink] = this.ink[ink + 1] = this.ink[ink + 2] = 0;
+      this.ink[ink + PRESSED] = deep;
+    }
+  }
+
+  /** Once a frame: whatever of the `dummies` and of what is off the `cars` is down in the snow presses it, but for who stands on his feet (`walk`). */
+  lie(dummies: LyingDummies, walkers: readonly TreadingWalker[], cars: readonly DeformableCar[]): void {
+    if (!this.on || MATERIAL_SNOW.value === 0) {
+      if (this.snowed) {
+        this.bodies.reset();
+        this.debris.reset();
+      }
+      this.snowed = false;
+      return;
+    }
+    this.snowed = true;
+    for (let slot = 0; slot < SLOTS; slot++) {
+      const walker = walkers[slot];
+      const lies = slot < dummies.count && dummies.isPosed(slot) && !(walker !== undefined && walker.active && walker.hasGait && walker.state === "stand");
+      for (let part = 0; part < PARTS.length; part++) {
+        const key = slot * PARTS.length + part;
+        if (!lies) {
+          this.bodies.lift(key);
+          continue;
+        }
+        dummies.partPose(slot, part, _q, _turn);
+        dummies.partHalf(slot, part, _half);
+        this.bodies.touch(key, _q, _turn, _half, false);
+      }
+    }
+    for (let c = 0; c < MAX_CARS; c++) {
+      const car = cars[c];
+      for (let b = 0; b < LOOSE_BODIES; b++) {
+        const loose = car?.looseBody(b) ?? null;
+        if (loose === null) {
+          this.debris.lift(c * LOOSE_BODIES + b);
+          continue;
+        }
+        const { shape, object } = loose;
+        _q.copy(shape.centre).applyQuaternion(object.quaternion).add(object.position);
+        this.debris.touch(c * LOOSE_BODIES + b, _q, object.quaternion, shape.half, !shape.box && !shape.shell);
+      }
+    }
+  }
+
   /** Once a frame: every foot of `walkers` that came down since the last leaves its print in the snow under the sky. */
   walk(walkers: readonly TreadingWalker[]): void {
     if (!this.on || MATERIAL_SNOW.value === 0) {
@@ -565,10 +655,9 @@ export class SkidMarks {
       this.footZ = own.gait.plant[2]!;
     }
     const seen = this.stepsSeen;
-    const print = this.joinedWidth.length - 1;
     for (let foot = 0, feet = Math.min(walkers.length * 2, seen.length); foot < feet; foot++) {
       const walker = walkers[foot >> 1]!;
-      const count = walker.active ? walker.gait.touchdowns[foot & 1]! : -1;
+      const count = walker.active && walker.hasGait ? walker.gait.touchdowns[foot & 1]! : -1;
       const before = seen[foot]!;
       seen[foot] = count;
       if (before < 0 || count < 0 || before === count) continue;
@@ -577,13 +666,17 @@ export class SkidMarks {
       const x = plant[o]!;
       const z = plant[o + 2]!;
       if (!inWindow(x, z) || walker.floor.indoors(x, plant[o + 1]!, z)) continue;
-      const ahead = PRINT.length - PRINT.behind;
-      const dirX = detSin(walker.loco.yaw);
-      const dirZ = detCos(walker.loco.yaw);
-      // A print joins no other.
-      this.joinedWidth[print] = 0;
-      this.queue(print, x - dirX * PRINT.behind, z - dirZ * PRINT.behind, x + dirX * ahead, z + dirZ * ahead, PRINT.width, PRESSED, 1);
-      if (SNOW_RELIEF.value > 0) this.fine.tread(x, z, dirX, dirZ, (foot & 1) === 1 ? 1 : -1);
+      const f = FOOTPRINT;
+      const { size } = walker.gait;
+      f[FP.dirX] = detSin(walker.loco.yaw);
+      f[FP.dirZ] = detCos(walker.loco.yaw);
+      f[FP.x] = x + f[FP.dirX]! * SHOE.middle * size;
+      f[FP.z] = z + f[FP.dirZ]! * SHOE.middle * size;
+      f[FP.wide] = SHOE.wide * size;
+      f[FP.long] = SHOE.long * size;
+      f[FP.deep] = 1;
+      f[FP.side] = (foot & 1) === 1 ? 1 : -1;
+      this.print(KIND.shoe);
     }
   }
 
@@ -620,12 +713,20 @@ export class SkidMarks {
     const fineRect = SNOW_MAP_UNIFORMS.uSnowRect.value;
     const fineX = fineRect.x;
     const fineZ = fineRect.y;
-    const towardX = (this.afoot ? this.footX : focusX) - eyeX;
-    const towardZ = (this.afoot ? this.footZ : focusZ) - eyeZ;
+    // His own feet, unless the lens has left him.
+    const byFoot = this.afoot && hypot2(this.footX - eyeX, this.footZ - eyeZ) < FINE_AHEAD;
+    const towardX = (byFoot ? this.footX : focusX) - eyeX;
+    const towardZ = (byFoot ? this.footZ : focusZ) - eyeZ;
     const ahead = FINE_AHEAD / Math.max(FINE_AHEAD, hypot2(towardX, towardZ));
     const fineMoved = this.fine.place(MATERIAL_SNOW.value > 0 ? SNOW_RELIEF.value : 0, eyeX + towardX * ahead, eyeZ + towardZ * ahead);
+    if (MATERIAL_SNOW.value > 0 && (wiped || fineMoved || (due && ++this.fadesSince >= AGAIN_FADES))) {
+      this.fadesSince = 0;
+      this.bodies.again();
+      this.debris.again();
+      this.props.again();
+    }
     if (!wiped && !fade && !fineMoved && this.quads === 0) return;
-    const full = this.quads + this.wheels.slip.length * (MATERIAL_SNOW.value > 0 ? 2 : 1) > this.cap;
+    const full = this.quads + this.wheels.slip.length * (MATERIAL_SNOW.value > 0 ? 2 : 1) + (MATERIAL_SNOW.value > 0 ? PRINTS_A_FRAME : 0) > this.cap;
     if (!wiped && !fade && !fineMoved && !full) {
       if (this.framesQueued === 0 && !stepped) return;
       if (++this.framesQueued < (MATERIAL_SNOW.value > 0 ? SNOW_DRAW_EVERY_FRAMES : DRAW_EVERY_FRAMES)) return;

@@ -440,7 +440,7 @@ describe("given snow on the street", () => {
   }
 
   /** One walker, his feet planted at (0, 0) and (0.3, 0), facing +z; indoors or not. */
-  const walkerWith = (indoors: boolean) => ({ active: true, gait: { touchdowns: new Uint32Array(2), plant: new Float64Array([0, 0, 0, 0.3, 0, 0]) }, loco: { yaw: 0 }, floor: { indoors: () => indoors } });
+  const walkerWith = (indoors: boolean) => ({ active: true, hasGait: true, state: "stand", gait: { size: 1, touchdowns: new Uint32Array(2), plant: new Float64Array([0, 0, 0, 0.3, 0, 0]) }, loco: { yaw: 0 }, floor: { indoors: () => indoors } });
 
   // mutation: sed -i 's/if (snow > 0 \&\& this.on \&\& hadPrev/if (this.on \&\& hadPrev/' src/game/present/engine-marks.ts
   // mutation: sed -i 's/^      ink\[i + 3\] = pressed;/      ink[i + 3] = 0;/' src/game/present/engine-marks.ts
@@ -474,6 +474,62 @@ describe("given snow on the street", () => {
     guest.gait.touchdowns[0]!++;
     marks.walk([guest]);
     expect(marks["quads"], "a foot in a room").toBe(1);
+  });
+
+  // mutation: sed -i 's/^    const byFoot = this.afoot \&\& .*/    const byFoot = this.afoot;/' src/game/present/engine-marks.ts
+  it("when he stands still and the lens is 40 m from him, then the fine window lies where it looks, not toward him", () => {
+    MATERIAL_SNOW.value = 1;
+    SNOW_RELIEF.value = 1;
+    const { marks, renderer } = settledMarks();
+    marks.walk([walkerWith(false), walkerWith(false), walkerWith(false), walkerWith(false)]);
+    marks.flush(renderer, 0.001, 49, 0, 40, 0);
+    const { x, z } = SNOW_MAP_UNIFORMS.uSnowRect.value;
+    expect(x + 0.5 / z, "the window's middle (m)").toBeGreaterThan(45);
+    SNOW_RELIEF.value = 0;
+  });
+
+  /** Dummies in slot 0 alone, every part a limb on the ground at x = 1, 0.2 m apart along z. */
+  const dummies = { count: 1, isPosed: (slot: number) => slot === 0, partPose: (_slot: number, part: number, at: THREE.Vector3, turn: THREE.Quaternion) => (at.set(1, 0.05, part * 0.2), turn.identity()), partHalf: (_slot: number, _part: number, out: THREE.Vector3) => out.set(0.05, 0.05, 0.14) };
+
+  // mutation: sed -i 's/ \&\& !(walker !== undefined \&\& walker.active \&\& walker.hasGait \&\& walker.state === "stand");/;/' src/game/present/engine-marks.ts
+  it("when a dummy lies there, each part leaves its print; a man on his feet leaves none but his feet's, a fallen one his body's", () => {
+    MATERIAL_SNOW.value = 1;
+    const standing = walkerWith(false);
+    for (const [name, walkers, prints] of [["thrown", [], 12], ["on his feet", [standing], 0], ["fallen", [{ ...standing, state: "down" }], 12], ["on paws", [{ ...standing, hasGait: false }], 12]] as const) {
+      const { marks } = settledMarks();
+      for (let frame = 0; frame < 3; frame++) marks.lie(dummies, walkers, []);
+      expect(marks["quads"], name).toBe(prints);
+    }
+  });
+
+  // mutation: sed -i 's/^        const loose = car?.looseBody(b) ?? null;/        const loose = null;/' src/game/present/engine-marks.ts
+  it("when a torn door lies in the snow, then it leaves its print under it", () => {
+    MATERIAL_SNOW.value = 1;
+    const { marks } = settledMarks();
+    const object = new THREE.Object3D();
+    object.position.set(2, 0.04, 1);
+    const door = { object, shape: { centre: new THREE.Vector3(), half: new THREE.Vector3(0.5, 0.04, 0.4), box: true, shell: false } };
+    const car = Object.assign(Object.create(null) as DeformableCar, { looseBody: (b: number) => (b === 3 ? door : null) });
+    marks.lie({ ...dummies, count: 0 }, [], [car]);
+    expect(marks["quads"], "one print").toBe(1);
+    const xs = [0, 3, 6, 9].map((o) => marks["pos"][o]!);
+    expect((Math.min(...xs) + Math.max(...xs)) / 2, "under the door").toBeCloseTo(2, 5);
+  });
+
+  // mutation: sed -i 's/^      this.bodies.again();/      void 0;/' src/game/present/engine-marks.ts
+  it("when the window moves away and back, then who still lies there has his print again", () => {
+    MATERIAL_SNOW.value = 1;
+    SNOW_RELIEF.value = 1;
+    const { marks, renderer } = settledMarks();
+    marks.lie(dummies, [], []);
+    marks.flush(renderer, 0.001, 0, 0);
+    let stamped = 0;
+    const upload = marks["fine"].upload.bind(marks["fine"]);
+    marks["fine"].upload = () => (stamped = upload());
+    marks.flush(renderer, 0.001, 30, 0);
+    marks.flush(renderer, 0.001, 0, 0);
+    expect(stamped, "prints in the window's own draw").toBeGreaterThanOrEqual(12);
+    SNOW_RELIEF.value = 0;
   });
 
   // mutation: sed -i 's/^    this.afoot = own?.active === true;/    this.afoot = false;/' src/game/present/engine-marks.ts

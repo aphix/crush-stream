@@ -110,6 +110,7 @@ import { LAYOUT, OPENWORLD_ID } from "../world/openworld/openworld-constants.ts"
 import { openWorldGeometry } from "../world/openworld/openworld-layout.ts";
 import { buildRoadNetwork } from "../world/openworld/openworld-roads.ts";
 import { CivilianArt } from "../present/civilian-art.ts";
+import { CrowdSteps } from "../present/snow-steps.ts";
 import { DrawnFloor } from "../present/civilian-pose.ts";
 import { AnimalArt } from "../present/animal-art.ts";
 import { LifeArt } from "../present/life-art.ts";
@@ -993,6 +994,7 @@ export class CrashEngine extends EngineGarage {
         // Here a shot, a look and the hook find a drawn person by her chest: no ray skins her mesh for a hit nobody reads.
         for (const mesh of art.dummies) mesh.raycast = () => {};
         art.floor = this.drawnFloor;
+        art.steps = new CrowdSteps(capacity, this.cine.marks);
         this.scene.add(art.group);
         this.queueWarm();
         return art;
@@ -1001,6 +1003,7 @@ export class CrashEngine extends EngineGarage {
         const animals = new AnimalArt(residents, dogs);
         animals.bodies = () => this.ragdolls.pickMesh;
         animals.floor = this.drawnFloor;
+        animals.steps = new CrowdSteps(residents + dogs, this.cine.marks);
         animals.leashes.hands = (person, palm, hips) => this.openWorld.leashHand(person, this.ragdolls.pickMesh, palm, hips);
         this.scene.add(animals.group);
         this.queueWarm();
@@ -1455,6 +1458,7 @@ export class CrashEngine extends EngineGarage {
         this.queueWarm();
         const art = new TrackArt(track, placed, this.stage, thinScenery(drawn, sceneryShare(track.id, this.cine.tier, this.deviceClass === "desktop"), this.drawsFar(track.id)), reliefForTier(this.cine.tier, this.cine.marks.phone), this.deviceClass !== "desktop");
         this.ragdolls.setCourse(track, placed, art.props, arm);
+        art.props?.pressInto(this.cine.marks.props);
         this.drawnFloor = track.id === OPENWORLD_ID ? new DrawnFloor(art.sceneryPlaced, openWorldGeometry(LAYOUT)) : null;
         return art;
       },
@@ -2421,6 +2425,7 @@ export class CrashEngine extends EngineGarage {
     const paced = reelDt === null && !this.net.client;
     this.cine.wheelFrame(wallDt, simDt, cars, paced ? this.pace.drawn : simDt, this.net.client && !replaying, !paced || this.pace.steps > 0, this.fxDensity, this.audioOn);
     if (!replaying) this.cine.marks.walk(this.ragdolls.walkers);
+    this.cine.marks.lie(this.ragdolls.pickMesh, this.ragdolls.walkers, cars);
     lapPart(PART.fx);
     // A reel's cars keep the spatter they had: replays don't record it.
     if (!replaying) this.paintScratches.spatter(cars, this.cine.marks.wheels, simDt);
@@ -2820,6 +2825,8 @@ export class CrashEngine extends EngineGarage {
   /** What the shot watches, for the tyre-mark window: the crash cam's hit while it cuts, else the watched car, else the eye. */
   private markFocus(): THREE.Vector3 {
     if (this.cine.cutting) return this.cine.crash.hit;
+    // The free view, the Auto director's shots and a player on foot are out in the street, wherever the car stands.
+    if (!this.highlights.playing && (this.view.flying || this.cityCine.on || this.onFoot.active)) return this.cine.groundSeen(this.camera);
     const car = this.watchedCar();
     return car ? car.group.position : this.camera.position;
   }

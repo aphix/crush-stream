@@ -17,7 +17,7 @@ const SLOW_STRIDE = 0.35;
 const FULL_RUN = 2;
 const LONGEST_STRIDE = (FULL_RUN * WALK_SPEED) / RUN_STRIDES_PER_SECOND;
 /** Under this pace (m/s) her feet settle under her: a stop ends standing. */
-const SETTLE_UNDER = 0.3;
+export const SETTLE_UNDER = 0.3;
 
 /** `readStride`'s pace (m/s) in and length (m) out, and how level (0 to 1) the feet are held, as on steps: slots, not arguments, for the reason `solve` gives. */
 export const strideQuery = new Float64Array(3);
@@ -114,6 +114,13 @@ const FACE_LEVEL = 0.6;
 /** The arms are this share of a stride behind the legs, and the elbows this much behind the arms. */
 const ARM_LAG = 0.035;
 const ELBOW_LAG = 0.05;
+
+/** How far (m) ahead of her hips a grown-up's ankle is as the foot lands at `pace` (m/s), whatever her manner. */
+export function landsAhead(pace: number): number {
+  const run = Math.max(0, Math.min(1, (pace / WALK_SPEED - 1) / (FULL_RUN - 1)));
+  const stride = Math.max(WALK_STRIDE * (SLOW_STRIDE + (1 - SLOW_STRIDE) * Math.min(1, pace / WALK_SPEED)), pace / RUN_STRIDES_PER_SECOND);
+  return Math.min(LONGEST_STRIDE, stride) * (FIGURES.underHip[0] + (FIGURES.underHip[1] - FIGURES.underHip[0]) * run);
+}
 
 /** The step being posed: the share of the stride since the foot landed in; its ankle ahead of the hip (m), its turn over its toes (rad) and its lift over the ground (m) out; the stride's length (m), how much of it there is, down to none as she comes to a stand, and how much of that a shorter stride leaves the arms; the stride's phase (rad). */
 const step = new Float64Array(8);

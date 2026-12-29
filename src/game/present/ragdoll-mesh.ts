@@ -377,6 +377,16 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     return ((this.shown >> s) & 1) === 1 && ((this.veiledSlots >> s) & 1) === 0 && this.rigs[s] !== PERSON ? this.words[s]! : 0;
   }
 
+  /** Whether somebody is posed in slot `s` and nothing else draws him. */
+  isPosed(s: number): boolean {
+    return ((this.shown >> s) & 1) === 1 && ((this.veiledSlots >> s) & 1) === 0;
+  }
+
+  /** The half sizes (m) of slot `s`'s part `k`, into `out`. */
+  partHalf(s: number, k: number, out: THREE.Vector3): void {
+    out.fromArray(this.rigs[s]!.parts[k]!.h).multiplyScalar(this.statures[s]!);
+  }
+
   /** The middle (world) and turn of slot `s`'s part `k` as posed now, into `p` and `q`. */
   partPose(s: number, k: number, p: THREE.Vector3, q: THREE.Quaternion): void {
     this.partPoint(s, k, _rest.fromArray(PARTS[k]!.c), p);

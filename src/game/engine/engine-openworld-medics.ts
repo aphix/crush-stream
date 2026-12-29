@@ -1,5 +1,5 @@
 import { ACTIVITY, ACTIVITY_OPEN_ENDED } from "../ai/civilians/civilian-activity.ts";
-import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
+import { LOOK, STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
 import { COP_LOOK } from "../ai/openworld-crime/crime-constants.ts";
 import { OFF_THE_STREET } from "../present/roof-floors.ts";
 import type { CrewPose } from "../ai/civilians/city-transit.ts";
@@ -63,7 +63,7 @@ function placeCrew(poses: CrowdPoses, at: number, crew: CrewPose | null): void {
   poses.z[at] = crew.z;
   poses.yaw[at] = crew.yaw;
   poses.speed[at] = crew.speed;
-  poses.stride[at] = crew.walked;
+  poses.stride[at] = crew.walked * STRIDE_RADIANS_PER_METRE;
   poses.activity[at] = crew.speed > 0 ? ACTIVITY.none : ACTIVITY.idle;
   poses.activityLeft[at] = ACTIVITY_OPEN_ENDED;
   poses.feetY[at] = 0;

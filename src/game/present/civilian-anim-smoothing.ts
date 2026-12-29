@@ -1,6 +1,7 @@
 import { TRAIT, traitOfLook } from "../ai/civilians/civilian-traits.ts";
 import { CHANNELS } from "./civilian-anim-channels.ts";
 import { readManner } from "./civilian-anim-manner.ts";
+import { DRAWN_AT } from "./snow-steps.ts";
 import { readStride, STRIDE_LENGTH, STRIDE_PACE, strideQuery } from "./civilian-anim-walk.ts";
 import type { ActivityPose } from "./civilian-anim.ts";
 
@@ -158,6 +159,15 @@ export class PoseSmoothing {
     pose.yaw = this.drawnYaw[civilian]!;
     pose.speed = speed;
     pose.stride = this.drawnPhase[civilian]!;
+  }
+
+  /** Civilian `civilian` as `walk` drew her last, into `out` (`DRAWN`). */
+  drawnInto(civilian: number, out: Float64Array): void {
+    out[DRAWN_AT.x] = this.drawnX[civilian]!;
+    out[DRAWN_AT.z] = this.drawnZ[civilian]!;
+    out[DRAWN_AT.yaw] = this.drawnYaw[civilian]!;
+    out[DRAWN_AT.stride] = this.drawnPhase[civilian]!;
+    out[DRAWN_AT.speed] = this.drawnSpeed[civilian]!;
   }
 
   /** The lowest tread (m) each foot of civilian `civilian` can be on this frame, into `treads`, and after them the highest, for one who sits down; `keepTreads` hands back what they stood on. */

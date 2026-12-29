@@ -6,7 +6,7 @@ import type { SnowTracks } from "../vehicle/snow-relief-nodes.ts";
 import { carLookOf } from "../vehicle/car-look-stack.ts";
 import { STREET } from "../vehicle/street-node.ts";
 import { puddleNodes } from "./puddle-nodes.ts";
-import { KIND, SHOE, SNOW_MAP_UNIFORMS, SNOW_ON_ATTRIBUTE, SNOW_STAMP_PORT, TOUCH_TEXELS, TREAD } from "./snow-tracks.ts";
+import { KIND, PAW, PLAIN, SHOE, SNOW_MAP_UNIFORMS, SNOW_ON_ATTRIBUTE, SNOW_SIZE_ATTRIBUTE, SNOW_STAMP_PORT, TOUCH_TEXELS, TREAD } from "./snow-tracks.ts";
 import { MARK_FADE_PORT, MARK_INK_ATTRIBUTE, MARK_MAP_NODE_PATCH, MARK_STAMP_PORT, MARK_WIPE_PORT, markMapUniforms, SNOW_TRACKS_NODE_PATCH } from "./engine-marks.ts";
 
 /**
@@ -89,6 +89,7 @@ function withDrawState(node: NodeMaterial, source: THREE.ShaderMaterial): NodeMa
   node.blendEquation = source.blendEquation;
   node.blendSrc = source.blendSrc;
   node.blendDst = source.blendDst;
+  node.blendEquationAlpha = source.blendEquationAlpha;
   node.side = source.side;
   node.depthTest = source.depthTest;
   node.depthWrite = source.depthWrite;
@@ -135,11 +136,33 @@ function treadAt(on: Node<"vec2">, lugged: Node<"float">): Node<"vec2"> {
   return vec2(under.mul(mix(float(TREAD.gap), float(1), lug.mul(lugged))), rim.mul(crumbs));
 }
 
+/** How far `on` is out of an oval (its middle, its half sizes), in shares of it. */
+function pad([x, z, halfX, halfZ]: readonly [number, number, number, number], on: Node<"vec2">): Node<"float"> {
+  return length(on.sub(vec2(x, z)).div(vec2(halfX, halfZ))).sub(1);
+}
+
+/** `pawAt` of `snow-tracks.ts`. */
+function pawAt(on: Node<"vec2">): Node<"vec2"> {
+  const toe = vec2(abs(on.x), on.y);
+  const off = min(pad(PAW.pad, on), min(pad(PAW.inner, toe), pad(PAW.outer, toe)));
+  return vec2(float(1).sub(smoothstep(-0.2, 0.25, off)), smoothstep(0.1, 0.4, off).mul(float(1).sub(smoothstep(0.5, 1.2, off))).mul(PAW.rim));
+}
+
+/** `plainAt` of `snow-tracks.ts`: a box or a round thing. */
+function plainAt(on: Node<"vec2">, size: Node<"vec2">, round: Node<"float">): Node<"vec2"> {
+  const least = min(size.x, size.y);
+  const corner = min(least.mul(PLAIN.corner), PLAIN.soft);
+  const past = abs(on).sub(size).add(corner);
+  const box = length(max(past, vec2(0))).add(min(max(past.x, past.y), 0)).sub(corner);
+  const off = mix(box, length(on.div(max(size, vec2(1e-4)))).sub(1).mul(least), round);
+  const under = float(1).sub(smoothstep(min(least.mul(PLAIN.wall), PLAIN.soft).negate(), 0.01, off));
+  return vec2(under, smoothstep(0, PLAIN.crest, off).mul(float(1).sub(smoothstep(PLAIN.brow, PLAIN.foot, off))));
+}
+
 /** `shoeAt` of `snow-tracks.ts`: a shoe's print. */
 function shoeAt(on: Node<"vec2">): Node<"vec2"> {
-  const pad = ([x, z, halfX, halfZ]: readonly number[]) => length(on.sub(vec2(x!, z!)).div(vec2(halfX!, halfZ!))).sub(1);
-  const heel = pad(SHOE.heel);
-  const ball = pad(SHOE.ball);
+  const heel = pad(SHOE.heel, on);
+  const ball = pad(SHOE.ball, on);
   const [waistX, waistZ, waistHalfX, waistHalfZ] = SHOE.waist;
   const waist = abs(on.sub(vec2(waistX, waistZ))).sub(vec2(waistHalfX, waistHalfZ));
   const pastWaist = max(waist.x, waist.y);
@@ -150,10 +173,13 @@ function shoeAt(on: Node<"vec2">): Node<"vec2"> {
   return vec2(sole, smoothstep(0.002, 0.014, off).mul(float(1).sub(smoothstep(0.02, 0.06, off))).mul(smoothstep(0.1, 0.3, on.y).mul(0.45).add(0.55)));
 }
 
-/** The fine window's stamp: a tyre's strip or a shoe's print, its x z in the position's x and z, and where on it a corner is and what it is. */
+/** The fine window's stamp: a tyre's strip or a print, its x z in the position's x and z, where on it a corner is, what it is and its size. */
 function snowStampMaterial(source: THREE.ShaderMaterial): NodeMaterial {
   const on = varying(attribute(SNOW_ON_ATTRIBUTE, "vec3"));
-  return intoWindow(source, positionGeometry.xz, () => vec4(select(on.z.greaterThan((KIND.tread + KIND.shoe) / 2), shoeAt(on.xy), treadAt(on.xy, on.z)), 1, 0));
+  const size = varying(attribute(SNOW_SIZE_ATTRIBUTE, "vec3"));
+  const past = (kind: number) => on.z.greaterThan(kind + 0.5);
+  const plain = () => plainAt(on.xy, size.xy, step(KIND.box + 0.5, on.z));
+  return intoWindow(source, positionGeometry.xz, () => vec4(select(past(KIND.paw), plain(), select(past(KIND.shoe), pawAt(on.xy), select(past(KIND.tread), shoeAt(on.xy), treadAt(on.xy, on.z)))).mul(size.z), 1, 0));
 }
 
 /** A triangle over the whole map (`position` is already in clip space) that draws `amount`: the fade's step, or a wipe's all of it. */

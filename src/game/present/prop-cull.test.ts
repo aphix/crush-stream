@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
+import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
+import { SnowPress } from "./snow-press.ts";
+import { FOOTPRINT, FP } from "./snow-tracks.ts";
 import { stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { PREFAB, TRACK_ID } from "../world/constants.ts";
 import { placeCourse, type Placed } from "../world/placements.ts";
@@ -83,6 +86,23 @@ describe("given a knockable cone standing behind the camera, its draw cell out o
   eye.updateMatrixWorld();
   const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse));
   const shows = (mesh: THREE.InstancedMesh): boolean => !mesh.frustumCulled || view.intersectsObject(mesh);
+
+  // mutation: sed -i 's/^    this.snow.touch(index, .*/    void _middle;/' src/game/present/prop-tumble.ts
+  // mutation: sed -i '/^    this.moved\[index\] = 0;/{n;s/.*/    void 0;/}' src/game/present/prop-tumble.ts
+  it("when it is knocked over in the snow, then it leaves its print where it lies; stood up again, none is laid any more", () => {
+    MATERIAL_SNOW.value = 1;
+    const prints: number[] = [];
+    const snow = new SnowPress(0, { print: () => void prints.push(FOOTPRINT[FP.z]!) });
+    const props = new PropTumble([cone], mats, () => {});
+    props.pressInto(snow);
+    props.place(0, new THREE.Vector3(0, 0.2, 130), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2));
+    expect(prints.length, "lying").toBe(1);
+    expect(Math.abs(prints[0]! - 130), "under it").toBeLessThan(0.6);
+    props.standUp(0, false);
+    snow.again();
+    expect(prints.length, "standing on its spot").toBe(1);
+    MATERIAL_SNOW.value = 0;
+  });
 
   it("when a car knocks it 30 m out of its cell into the view, then it draws, and once the course resets, its cell is out of view again", () => {
     const meshes: THREE.InstancedMesh[] = [];
