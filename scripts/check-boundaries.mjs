@@ -64,7 +64,7 @@ const HOT = {
   "src/game/ai/civilians/society-easel.ts": ["hasTime", "goesOnFromEasel", "isAtEasel", "comesFromEasel"],
   "src/game/world/openworld/openworld-ways-up.ts": ["wayDown", "underARoof", "onLadder"],
   "src/game/engine/onfoot-figure.ts": ["hang", "stand", "sit", "settle", "kneel", "buy", "leave", "holds", "end", "drop", "step", "stepSeat", "takeSeat", "stepTo", "turnTo", "sinkTo"],
-  "src/game/engine/engine-remote-hands.ts": ["frame", "change", "isThing"],
+  "src/game/engine/engine-remote-hands.ts": ["frame", "change", "takeLate", "isThing", "fastest"],
   "src/game/engine/engine-onfoot-hands.ts": ["frame", "sheathe", "feetUnder"],
   "src/game/engine/openworld-things.ts": ["frame", "move", "lower", "land", "settleOnSide", "rest", "ride", "near", "halfHeight", "drop", "idOf", "spotOf"],
   "src/game/net/car-pose.ts": ["carriesWreck", "readCarPose"],

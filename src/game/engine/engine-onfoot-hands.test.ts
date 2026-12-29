@@ -8,6 +8,7 @@ import { litterNear, takeLitter } from "../ai/civilians/society-litter.ts";
 import { WORLD } from "../contact/tether.ts";
 import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
+import { ACT, Act, HAND, HAND_THINGS } from "../net/act-codec.ts";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { PAD_BUTTON } from "../vehicle/gamepad.ts";
 import { activeGround } from "../world/ground.ts";
@@ -223,6 +224,45 @@ describe("given him on foot with something in his hand who lets go of it", () =>
       rig.run(1);
       expect(lying(), `what lies there still ${second + 1} s later`).toBeNull();
     }
+  });
+
+  // mutation: sed -i 's/^        this.remoteHands.tell(HAND.takes, this.onFoot.hands.held, at);//' src/game/engine/engine.ts
+  it("when a guest sets a can down, picks it up and throws it, then he tells the host each, with the thing and where", () => {
+    withThing(HELD.can);
+    const net = rig.engine["net"];
+    const { role } = net;
+    const told: { arg: number; eye: { x: number; y: number; z: number }; level: number }[] = [];
+    const sent = vi.spyOn(net, "sendAct").mockImplementation((kind, arg, eye, dir) => {
+      if (kind === ACT.hand) told.push({ arg, eye: { ...eye }, level: hypot2(dir.x, dir.z) });
+    });
+    let can: LyingThing | null = null;
+    try {
+      Object.defineProperty(net, "role", { value: "client", configurable: true, writable: true });
+      rig.press("KeyG");
+      rig.run(1);
+      can = lying();
+      rig.engine["onFoot"].interact["look"]();
+      rig.press("KeyE");
+      hands().fire(true);
+      rig.run(SWING_S);
+    } finally {
+      Object.defineProperty(net, "role", { value: role, configurable: true, writable: true });
+      sent.mockRestore();
+    }
+    expect(told.map(({ arg }) => arg).join(), "what his hand did").toBe([HAND.stands, HAND.takes, HAND.throws].map((how) => how * HAND_THINGS + HELD.can).join());
+    for (const { eye } of told.slice(0, 2)) expect(hypot2(eye.x - can!.x, eye.z - can!.z), "the spot told from where it stood (m)").toBeLessThan(0.05);
+    expect(told[2]!.level, "how fast he told it flew over the ground, as a share of the fastest").toBeGreaterThan(0.5);
+  });
+
+  // mutation: sed -i 's/ || this.remoteHands.hear(actor, act) ? 0/ ? 0/' src/game/engine/engine.ts
+  it("when the host hears that a guest he saw beside him threw a can, then it flies here and is the city's litter", () => {
+    if (rig.phase() !== "onFoot") rig.getOut();
+    const { x, y, z } = rig.torso();
+    rig.engine["remoteHands"]["place"][1]!.set(x, y, z);
+    const act = Object.assign(new Act(), { kind: ACT.hand, arg: HAND.throws * HAND_THINGS + HELD.can, eyeX: x, eyeY: y + 0.3, eyeZ: z, dirY: 0.2 });
+    rig.engine["net"]["game"].hearAct(1, act);
+    rig.run(REST_S + 1);
+    expect(litterNear(rig.engine["openWorld"].city!.state, x, z, 3), "the piece in the city's rows").toBeGreaterThanOrEqual(0);
   });
 
   it("when he presses the pad's B or the touch strip's Let go, then it is set down", () => {

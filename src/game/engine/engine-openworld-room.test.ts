@@ -1096,7 +1096,7 @@ describe("given a host and two guests in an open-world room, the first guest bef
 /** Where a guest's hand is drawn in the rows below (m). */
 const HAND_AT = new THREE.Vector3(FOOT_AT.x + 0.2, 1.1, FOOT_AT.z + 0.3);
 
-/** The host watching a guest's hands, as the engine wires them (his hand drawn at `HAND_AT`, or not at all unless `isDrawn`): what left it and what came into it. `step` runs the room and the hands `frames` frames. */
+/** Another guest watching a guest's hands, as the engine wires them (his hand drawn at `HAND_AT`, or not at all unless `isDrawn`): what left it and what came into it. `step` runs the room and the hands `frames` frames. */
 function watchedHands(isDrawn = true) {
   const r = footRoom();
   startWalking(r, 0);
@@ -1108,12 +1108,15 @@ function watchedHands(isDrawn = true) {
     hold: () => {},
     thrown: (_car, id, _from, v) => void seen.push({ what: v.length() === 0 ? "dropped" : "thrown", id, at: v.clone() }),
     stood: (_car, id, _from, to) => void seen.push({ what: "stood", id, at: to.clone() }),
-    taken: (at) => void seen.push({ what: "taken", id: HELD.none, at: at.clone() }),
+    taken: (at) => seen.push({ what: "taken", id: HELD.none, at: at.clone() }) > 0,
+    guest: () => true,
+    sendAct: () => {},
+    now: () => 0,
   });
   const step = (frames: number): void => {
     for (let frame = 0; frame < frames; frame++) {
       r.step(1);
-      hands.frame(r.host.director.playerArms, art);
+      hands.frame(r.second!.director.playerArms, art);
     }
   };
   /** The guest's hands hold `id` from now on, and last sent or took something at (x, y, z). */
@@ -1125,8 +1128,8 @@ function watchedHands(isDrawn = true) {
   return { r, seen, handsAt };
 }
 
-describe("given a host and a guest on foot who takes and lets go of things", () => {
-  it("when he picks a can up, throws it, sets a cup down and drops a bottle, then the host sees each once, with where and how fast", () => {
+describe("given two guests on foot, one of whom takes and lets go of things", () => {
+  it("when he picks a can up, throws it, sets a cup down and drops a bottle, then the other sees each once, with where and how fast", () => {
     const { r, seen, handsAt } = watchedHands();
     handsAt(HELD.can, HAND_AT.x, 0.1, HAND_AT.z);
     r.guest.director.sipMade();
@@ -1142,7 +1145,7 @@ describe("given a host and a guest on foot who takes and lets go of things", () 
   });
 
   // mutation: in engine-remote-hands.ts `frame`, leave out the `else` with his record's place
-  it("when he sets a cup down too far from the host to be drawn there, then it stands where he set it (it lay in the middle of the park)", () => {
+  it("when he sets a cup down too far from the other to be drawn there, then it stands where he set it (it lay in the middle of the park)", () => {
     const { seen, handsAt } = watchedHands(false);
     handsAt(HELD.cup, HAND_AT.x, 0.1, HAND_AT.z);
     handsAt(HELD.none, HAND_AT.x + 0.5, 0.9, HAND_AT.z);
@@ -1150,7 +1153,7 @@ describe("given a host and a guest on foot who takes and lets go of things", () 
     expect(seen[1]!.at.distanceTo(new THREE.Vector3(HAND_AT.x + 0.5, 0.9, HAND_AT.z)), "off the spot he set the cup down on (m)").toBeLessThan(0.05);
   });
 
-  it("when his record says he threw a can at 200 m/s, then the host lets it fly no faster than a can is thrown", () => {
+  it("when his record says he threw a can at 200 m/s, then the other sees it fly no faster than a can is thrown", () => {
     const { r, seen, handsAt } = watchedHands();
     handsAt(HELD.can, HAND_AT.x, 0.1, HAND_AT.z);
     r.guest.director.sipMade();
