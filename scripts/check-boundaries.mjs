@@ -347,7 +347,7 @@ const HOT = {
   "src/game/ai/openworld-traffic/pull-out.ts": ["look", "back", "begin", "isSwinging", "keepOff", "swing", "clears", "stroke", "isBoxedAhead", "plan", "swingClears", "advance", "isOut", "widest", "along", "gatherNear", "across"],
   "src/game/ai/openworld-traffic/turn-back.ts": ["tend", "patience", "begin", "turnsNear", "drive", "canTurn", "turnRound", "lockThatFits", "backDown", "roll", "fits", "someoneNear", "facesOut", "faces", "pointGap", "bodyGap", "cornersFrom"],
   "src/game/ai/openworld-traffic/shut-streets.ts": ["find", "remember", "isShut", "avoids", "fillAvoided", "shutBy"],
-  "src/game/ai/openworld-traffic/getaway-driver.ts": ["isRevving", "hasOwnWay", "lookForCourse", "drive", "isBoxedIn", "roomToPeople", "beginShove", "shove", "dash", "hasRoomAhead", "nearestLine"],
+  "src/game/ai/openworld-traffic/getaway-driver.ts": ["isRevving", "hasOwnWay", "lookForCourse", "drive", "isBoxedIn", "roomToPeople", "beginShove", "shove", "dash", "passPeople", "isRoad", "hasRoom", "nearestLine"],
   "src/game/ai/openworld-traffic/city-course.ts": ["drive", "see", "courseAt", "take", "turnOff", "numberCars"],
   "src/game/ai/openworld-traffic/tow-truck.ts": ["step", "watch", "isStray", "isStill", "next", "isInLane", "isPast", "wind", "leastLength", "steer", "isClear", "isInWay"],
   "src/game/ai/openworld-traffic/garage-door.ts": ["step", "isWantedUp", "isDoorwayTaken"],

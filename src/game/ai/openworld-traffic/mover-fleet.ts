@@ -76,6 +76,8 @@ const FOUGHT_GAS = 0.35;
 const TEMPER_SEED = 0x7e3a;
 /** Whoever drives off in a car that is not hers minds no light for so long (s), or until the police are off her: as long as they go after a driver. */
 const STOLEN_BOLTS_SECONDS = 180;
+/** Once the police have lost her she drives on like that for this long (s), so as to be well away before she waits at a light like anyone. */
+const GETS_CLEAR_SECONDS = 20;
 /** A car this fast (m/s) and going away does not hold up a pull-out once it is `FOLLOW_GAP` off; a slower one beside the space may stand there. */
 const MOVING_SPEED = 1;
 
@@ -285,6 +287,8 @@ export class MoverFleet {
     if (this.urgent[slot] === 1) order.ask(snaps[id]!, handle.driver !== null ? null : this.routes[slot]!, handle.onCall, snaps, this.seconds, dt);
     // Whoever hunts is not asked while he stands and waits: giving gas and getting nowhere, he would take himself for wedged and shoot backwards (`Backoff`).
     if (handle.driver !== null && this.urgent[slot] === 1 && order.isHeld(snaps[id]!)) return FOOT_DOWN;
+    const goesRound = getsAway && this.flees(slot);
+    this.driver.goesRound[id] = goesRound ? 1 : 0;
     const input = handle.driver !== null ? handle.driver(snaps[id]!, snaps, dt) : this.driver.think(snaps[id]!, this.routes[slot]!, this.classes[slot]!, snaps, this.seconds, dt, this.urgent[slot] === 1 || manner === MANNER.bolts, from);
     if (handle.driver !== null && this.urgent[slot] === 1) order.brake(snaps[id]!, input);
     if (this.wheels.mode[slot] === WHEEL.stop) return this.wheels.braked(input);
@@ -292,6 +296,7 @@ export class MoverFleet {
       input.steer = Math.max(-1, Math.min(1, input.steer + FOUGHT_STEER * detSin(FOUGHT_RATE * this.seconds)));
       input.throttle *= FOUGHT_GAS;
     }
+    if (goesRound) this.getaway.passPeople(snaps[id]!, snaps, this.classes[slot]!, input);
     return getsAway ? this.getaway.dash(slot, snaps[id]!, snaps, input, dt) : input;
   }
 
@@ -358,14 +363,14 @@ export class MoverFleet {
     return true;
   }
 
-  /** The chase of car `carId` is over: it drives as traffic again (on the route it has, which ends in a space). */
+  /** The chase of car `carId` is over: it drives as traffic again (on the route it has, which ends in a space); somebody who got away in it a little later. */
   endEvade(carId: number): void {
     const slot = carId - this.first;
     if (slot < 0 || slot >= this.size) return;
     this.chaser[slot] = -1;
     this.fleeing[slot] = 0;
-    this.driver.onTheRun[carId] = 0;
-    if (this.stolen[slot] === 1) this.mannerUntil[slot] = 0;
+    if (this.stolen[slot] === 1) this.behave(carId, MANNER.bolts, GETS_CLEAR_SECONDS);
+    else this.driver.onTheRun[carId] = 0;
   }
 
   /** Whether car `carId` runs from a chaser now. */
@@ -943,7 +948,9 @@ export class MoverFleet {
     }
     const { snaps } = this.context;
     const me = snaps[this.first + slot]!;
-    this.getaway.lookForCourse(slot, me, snaps, this.classes[slot]!, this.flees(slot));
+    const flees = this.flees(slot);
+    if (!flees) this.driver.onTheRun[this.first + slot] = 0;
+    this.getaway.lookForCourse(slot, me, snaps, this.classes[slot]!, flees);
     if (this.getaway.hasOwnWay(slot)) return true;
     if (!this.getaway.isLost(slot)) return false;
     const them = this.chaser[slot]! >= 0 ? snaps[this.chaser[slot]!]! : me;
