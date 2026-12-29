@@ -168,6 +168,14 @@ export class Gait {
   /** Where the root walks (x, z): the torso's centre without the step's sideways sway. Only `Gait` writes them; others read them. */
   pathX = 0;
   pathZ = 0;
+  /** No ankle lands nearer than `faceAt` (m along the unit `faceX`, `faceZ` out from it) to the face before him; -Infinity: there is none. */
+  faceX = 0;
+  faceZ = 0;
+  faceAt = -Infinity;
+  /** The sway the root has taken up and the torso's centre from the pelvis (m), both read a frame late, and how long (s) the rest of their change may still take (`catchUp`). */
+  private swayed = 0;
+  private readonly lean = new Float64Array(3);
+  private late = 0;
   private hipY = 0;
   private hipRise = 0;
   private sway = 0;
@@ -212,7 +220,7 @@ export class Gait {
   seed(x: number, y: number, z: number, yaw: number, ground: GroundAt): void {
     this.pathX = x;
     this.pathZ = z;
-    this.twist = this.sway = this.hipRise = this.hop = 0;
+    this.twist = this.sway = this.swayed = this.late = this.hipRise = this.hop = 0;
     this.cadence = SEED_CADENCE;
     this.hipY = y - HIP_DROP * this.size;
     this.dirX = detSin(yaw);
@@ -311,8 +319,10 @@ export class Gait {
     this.pathZ += detCos(loc.yaw) * speed * dt;
     this.orient(loc, observed, at);
     this.heading(loc.yaw);
-    const hipX = this.pathX + this.sway * detCos(loc.yaw);
-    const hipZ = this.pathZ - this.sway * detSin(loc.yaw);
+    this.late = Math.max(dt, this.late - dt);
+    this.swayed = this.catchUp(this.swayed, this.sway, dt);
+    const hipX = this.pathX + this.swayed * detCos(loc.yaw);
+    const hipZ = this.pathZ - this.swayed * detSin(loc.yaw);
     const target = pace > MOVING_SPEED ? Math.min(CADENCE_MAX, atSpeed(pace, CADENCE) + (CADENCE_PER_PUSH * Math.max(0, loc.accel)) / this.size) : SETTLE_CADENCE;
     this.cadence += (target - this.cadence) * Math.min(1, dt * CADENCE_EASE);
     if (moving) this.phase = (this.phase + this.cadence * dt) % 1;
@@ -483,8 +493,13 @@ export class Gait {
     const across = SIDES[f]! * HIP_HALF * FOOT_WIDTH * this.size;
     const sinThen = detSin(yawThen);
     const cosThen = detCos(yawThen);
-    const targetX = hipX + detSin(loc.yaw) * speed * remaining + sinThen * ahead + cosThen * across;
-    const targetZ = hipZ + detCos(loc.yaw) * speed * remaining + cosThen * ahead - sinThen * across;
+    let targetX = hipX + detSin(loc.yaw) * speed * remaining + sinThen * ahead + cosThen * across;
+    let targetZ = hipZ + detCos(loc.yaw) * speed * remaining + cosThen * ahead - sinThen * across;
+    const past = this.faceAt - targetX * this.faceX - targetZ * this.faceZ;
+    if (past > 0) {
+      targetX += past * this.faceX;
+      targetZ += past * this.faceZ;
+    }
     this.rockOn(HEEL, roll.strike);
     const targetY = this.restHeight(targetX, targetZ, ground) + HOVER * this.size + this.rock[1]!;
     const pitch = swingPitch(s, this.liftPitch[f]!, roll.strike);
@@ -573,11 +588,15 @@ export class Gait {
     t[GAIT.NECK_NOD] = -NECK_LEVEL * loc.pitch + Math.max(-NECK_LOOK_NOD, Math.min(NECK_LOOK_NOD, this.lookNod));
     this.swayToStance(dt);
     this.writeRates(dt);
-    const r = this.rot;
-    const drop = HIP_DROP * this.size;
-    this.anchor[0] = hipX + r[1]! * drop;
-    this.anchor[1] = this.hipY + r[4]! * drop;
-    this.anchor[2] = hipZ + r[7]! * drop;
+    for (let i = 0; i < 3; i++) this.lean[i] = this.catchUp(this.lean[i]!, this.rot[1 + 3 * i]! * HIP_DROP * this.size, dt);
+    this.anchor[0] = hipX + this.lean[0]!;
+    this.anchor[1] = this.hipY + this.lean[1]!;
+    this.anchor[2] = hipZ + this.lean[2]!;
+  }
+
+  /** `now` toward `last`, a value of the last frame's: what changed over a long frame is taken up over as long again, not at once in the short frame after it, which would jerk the root. Frames of one length take it whole. */
+  private catchUp(now: number, last: number, dt: number): number {
+    return this.late === dt ? last : now + (last - now) * (dt / this.late);
   }
 
   /** The ankle targets: each foot's world pitch (toes down: minus its `pitch`) less the torso's lean, the thigh's swing and the knee's bend, within the joint's range. */

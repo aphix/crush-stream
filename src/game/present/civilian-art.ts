@@ -10,7 +10,7 @@ import { dressOfRow, isPoliceLook, skinOfLook, writeLinearColour } from "./civil
 import { civilianFigures, type CivilianFigures, writeFigureMatrix } from "./civilian-figure.ts";
 import { WALK_SPEED } from "./walker-locomotion.ts";
 import { PoseSmoothing } from "./civilian-anim-smoothing.ts";
-import { poseCivilian } from "./civilian-pose.ts";
+import { type DrawnFloor, poseCivilian } from "./civilian-pose.ts";
 import type { DriverLook } from "./driver-look.ts";
 import { drunkOf, mourningDim } from "./dummy-person.ts";
 import { HIDE_GRACE, type SightField } from "./openworld-sight.ts";
@@ -48,10 +48,13 @@ export class CivilianArt {
   nearDrawn = 0;
   farDrawn = 0;
   private readonly capacity: number;
+  private readonly feet = new Float32Array(1);
   /** What keeps a near civilian's pose from snapping when her activity or her walk changes. */
   private readonly smoothing: PoseSmoothing;
   /** The rowhomes' stoops, set once the crowd has them: a civilian walking a door's spur has her feet on its treads. */
   stoops: Stoops | null = null;
+  /** How high the street is drawn, set by whoever draws one: nobody's shoes are in the sidewalk. */
+  floor: DrawnFloor | null = null;
   /** Where the crowd looks (`CrowdGaze`, updated before this art), set by its owner: the dummies' heads and torsos and the figures' heads turn with it. Null: heads as the clips have them. */
   gaze: CrowdGaze | null = null;
   /** Dresses row `row` into `out` in place of her look word (the players' rows are dressed as their cars' drivers are); null: by the look word. */
@@ -279,7 +282,7 @@ export class CivilianArt {
       const slot = this.slotOf[civilian]!;
       // The foot cops have one look word between them, each his own skin.
       if (this.slotLook[slot] !== poses.look[civilian] || this.slotColouring[slot] !== poses.colouring[civilian] || this.slotMarks[slot] !== poses.marks[civilian] || this.slotAge[slot] !== poses.age[civilian]) this.dressSlot(slot, poses, civilian);
-      poseCivilian(this.meshOf(slot), this.indexIn(slot), poses, civilian, this.smoothing, this.stoops, this.gaze);
+      poseCivilian(this.meshOf(slot), this.indexIn(slot), poses, civilian, this.smoothing, this.stoops, this.gaze, this.floor);
     }
   }
 
@@ -319,7 +322,9 @@ export class CivilianArt {
     const matrixAt = instance * FIGURE_FLOATS.MATRIX;
     const colourAt = instance * FIGURE_FLOATS.COLOUR;
     const cacheAt = civilian * FIGURE_COLOUR_CACHE_FLOATS;
-    writeFigureMatrix(matrices, matrixAt, poses.x[civilian]!, FEET_Y + poses.feetY[civilian]!, poses.z[civilian]!, poses.yaw[civilian]!, poses.lying[civilian] === 1, STATURE_OF_AGE[poses.age[civilian]!]!);
+    this.feet[0] = poses.feetY[civilian]!;
+    this.floor?.raise(poses.x, poses.z, civilian, this.feet, 0);
+    writeFigureMatrix(matrices, matrixAt, poses.x[civilian]!, FEET_Y + this.feet[0]!, poses.z[civilian]!, poses.yaw[civilian]!, poses.lying[civilian] === 1, STATURE_OF_AGE[poses.age[civilian]!]!);
     const word = poses.marks[civilian]!;
     const mourn = mourningDim(word);
     for (let channel = 0; channel < FIGURE_FLOATS.COLOUR; channel++) {

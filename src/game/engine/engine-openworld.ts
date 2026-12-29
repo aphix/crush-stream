@@ -94,6 +94,7 @@ import type { Stroke, Weather, WeatherChoice } from "../world/openworld/weather.
 import { OpenWorldThoughts } from "./engine-openworld-thoughts.ts";
 import { SUBJECT } from "../ai/openworld-auto/auto-director.ts";
 import type { CrowdGaze } from "../present/civilian-gaze.ts";
+import type { DrawnFloor } from "../present/civilian-pose.ts";
 import { CellOfficer, type HeldIn, type StationCells, stationCells } from "./engine-openworld-cells.ts";
 import { MEDICS, OpenWorldMedics } from "./engine-openworld-medics.ts";
 import { ServiceCars, TOW_CAR } from "./engine-openworld-services.ts";
@@ -164,6 +165,8 @@ export type LyingThing = { id: number; x: number; y: number; z: number };
 type CrowdArt = {
   /** The stoops the crowd's walkers climb, so a foot on a tread is drawn on it: set once the crowd has them; art that draws no feet leaves it. */
   stoops?: Stoops | null;
+  /** How high the street is drawn under its figures; art that draws no feet leaves it. */
+  floor?: DrawnFloor | null;
   /** Where the crowd looks: set once the crowd has it; art that draws no heads leaves it. */
   gaze?: CrowdGaze | null;
   /** The row drawn exactly where it is put (-1: none): this machine's own player's, set by the players' art. */
@@ -2048,6 +2051,8 @@ export class OpenWorldDirector {
       feed: (civilian, held, player) => this.feedAnimal(civilian, held, player),
     });
     this.playersArt = this.ports.makeArt(MAX_CARS);
+    // A player's figure stands as high as his walking body, whose soles hover over the ground: lifted too, he would hop as the one takes the other's place.
+    this.playersArt.floor = null;
     this.playersArt.dressOf = (row, out) => copyLook(this.ports.playerLook(row), out);
     const tables = [crowd.poses, this.players.poses, this.law?.copPoses ?? null, this.medics.poses];
     this.tables = tables;
