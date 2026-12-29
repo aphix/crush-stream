@@ -54,7 +54,7 @@ const COPS_HEARD = [0, 1, 2, 2, PATROL_SLOTS] as const;
 export class CrimeScene {
   readonly copPoses: CrowdPoses;
   private readonly law: FootLaw;
-  private readonly patrol: PatrolCars | null;
+  readonly patrol: PatrolCars | null;
   private readonly pack: ChasePack | null;
   /** The chases going on, on the machine that judges them. */
   readonly chases: Chases;

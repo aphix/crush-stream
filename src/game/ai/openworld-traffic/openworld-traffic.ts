@@ -199,6 +199,12 @@ export class OpenWorldTraffic {
     return this.movers.residentAt(carIndex);
   }
 
+  /** For a player's report: what the traffic holds car `id` for, how long (s) it has stood where it does not belong, and whether the tow truck comes for it; null for a car of no pool. */
+  holdOf(id: number): { lease: string; astray: number; fetched: boolean } | null {
+    const hold = this.kerb.holds(id) ? { lease: "kerb" } : this.movers.holdOf(id);
+    return hold && { ...hold, astray: this.tow?.strayedFor(id) ?? 0, fetched: this.tow?.target === id };
+  }
+
   /** The resident engine car `carIndex` is his: leased to him (parked or on a trip), or a kerb car standing in his claimed space; -1 for none (an anonymous car, a patrol's, the player's). */
   ownerOf(carIndex: number): number {
     if (this.movers.isStolen(carIndex)) return this.movers.stolenOwner(carIndex);

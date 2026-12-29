@@ -833,6 +833,12 @@ export class OpenWorldDirector {
     if (this.crowd !== null && this.crowdKey === seed) this.crowd.hear(events);
   }
 
+  /** For a player's report: what the city has car `id` for, as its service's car on every machine, and what the traffic and the police hold it for where they run (solo or the host). */
+  holdOf(id: number): { service: string | null; traffic: { lease: string; astray: number; fetched: boolean } | null; police: string | null } {
+    const service = this.serviceCars.carOf.indexOf(id);
+    return { service: ["bus", "trash truck", "tow truck"][service] ?? null, traffic: this.traffic?.holdOf(id) ?? null, police: this.law?.patrolModeOf(id) ?? null };
+  }
+
   packedCity(): Uint8Array<ArrayBuffer> | null {
     return this.crowd !== null && this.crowdHosted ? this.crowd.packed() : null;
   }

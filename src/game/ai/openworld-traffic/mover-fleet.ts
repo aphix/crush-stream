@@ -1000,6 +1000,13 @@ export class MoverFleet {
     return -1;
   }
 
+  /** For a player's report, in words: whose pool car `id` is, what it does and for how long (s) it has stood where it is or hung on a cable; null for a car of no slot. */
+  holdOf(id: number): { lease: string; state: string; stood: number; hooked: number } | null {
+    const slot = id - this.first;
+    if (slot < 0 || slot >= this.size) return null;
+    return { lease: Object.keys(LEASE)[this.kindOf(slot)]!, state: this.isLeft(id) ? "left" : Object.keys(MOVER)[this.state[slot]!]!, stood: this.stillFor[slot]!, hooked: this.hookedFor[slot]! };
+  }
+
   /** The space pool car `id` stands in or drives to, -1 when it is none of this fleet's or is free. */
   spotOf(id: number): number {
     const slot = id - this.first;

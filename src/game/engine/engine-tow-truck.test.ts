@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { SERVICE } from "../ai/civilians/litter-table.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { GARAGE_DOOR } from "../world/openworld/garage-bay.ts";
 import { OnFootRig } from "./engine-onfoot.test-util.ts";
@@ -56,6 +57,23 @@ describe("given the real engine's city with its tow truck out", () => {
   it("when the player is at the wheel, then the city knows him to be near his car, so nothing beside it is put away behind his back", () => {
     const { x, z } = rig.cars()[0]!.group.position;
     expect(rig.engine["openWorld"].sight.near(x, z, 1)).toBe(true);
+  });
+
+  // mutation: sed -i 's/, police: this.law?.patrolModeOf(id) ?? null };/, police: null };/' src/game/engine/engine-openworld.ts
+  it("when a report is asked what holds a police car on a call, the bus and the player's own car, then it names the errand, the service and nothing", () => {
+    const world = rig.engine["openWorld"];
+    const { patrol } = world["law"]!["scene"];
+    const said = (id: number): string => {
+      const { service, traffic: hold, police } = world.holdOf(id);
+      return `${service} ${hold?.lease} ${police}`;
+    };
+    const slot = patrol!["begin"](1, 60, 37, world["seconds"]);
+    expect(slot, "control: a police car is sent").toBeGreaterThanOrEqual(0);
+    expect(said(patrol!.carIndexOf(slot))).toBe("null patrol toScene");
+    const { carOf } = world["serviceCars"];
+    carOf[SERVICE.bus] = traffic()["serviceFrom"];
+    expect(said(carOf[SERVICE.bus]!)).toBe("bus service null");
+    expect(said(0)).toBe("null undefined null");
   });
 
   // mutation: sed -i 's/^const ROLL_SECONDS = 3;/const ROLL_SECONDS = 3000;/' src/game/ai/openworld-traffic/garage-door.ts

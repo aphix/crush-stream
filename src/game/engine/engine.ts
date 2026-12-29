@@ -1207,7 +1207,7 @@ export class CrashEngine extends EngineGarage {
       if (car.stored) return [];
       const { x, y, z } = car.group.position;
       const { velocity } = car;
-      return [{ index, style: car.style.id, x, y, z, yaw: car.yaw, vx: velocity.x, vy: velocity.y, vz: velocity.z, crashed: car.crashed, thrown: car.driverOut !== null, runs: car.deform.drivetrainAlive, driver: this.driverActor(index) }];
+      return [{ index, style: car.style.id, x, y, z, yaw: car.yaw, vx: velocity.x, vy: velocity.y, vz: velocity.z, crashed: car.crashed, thrown: car.driverOut !== null, runs: car.deform.drivetrainAlive, driver: this.driverActor(index), held: this.showOpenWorld ? this.openWorld.holdOf(index) : null }];
     });
     // A private room's code is its password: it stays here, and so does who is in it.
     const { role, tx, car, snapHz, bytesPerSec, problem, public: publicKind, peers } = this.net.status();
