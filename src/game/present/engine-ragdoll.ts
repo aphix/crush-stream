@@ -205,7 +205,7 @@ export class RagdollSystem extends RagdollThrower {
   removeDummy(slot: number, spawn: number): boolean {
     const d = this.dolls[slot];
     if (!d?.live || d.driven || this.spawns[slot] !== spawn) return false;
-    this.despawn(slot);
+    this.despawn(slot, true);
     return true;
   }
 

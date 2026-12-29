@@ -157,6 +157,8 @@ const CAR_GAP = 6;
 /** Nor is it put where one that drives comes within this far (m) of it in the next seconds. */
 const DRIVES_BY = 3;
 const DRIVES_BY_SECONDS = 2;
+/** A car whose middle is within this far (m) of a lobby spawn stands on it: the next spawn is 5.5 m off. */
+const ON_SPAWN = 4;
 /** The lobby spawns a reset looks through for a free one: a full room's. */
 const LOBBY_SPAWNS = 8;
 /** A reset at the road's side keeps this far (m) from a solid: half a car's width and a hand. */
@@ -869,7 +871,7 @@ export abstract class RaceField {
     if (!car || !this.track || this.freeDrivers?.owns(id)) return;
     car.stored = false;
     let slot = this.lobbySlot(id);
-    for (let next = 1; midPlay && next < LOBBY_SPAWNS && (this.carNear(id, slot.x, slot.z) || this.carDrivesBy(id, slot.x, slot.z)); next++) slot = this.lobbySlot((id + next) % LOBBY_SPAWNS);
+    for (let next = 1; midPlay && next < LOBBY_SPAWNS && (this.carNear(id, slot.x, slot.z, ON_SPAWN) || this.carDrivesBy(id, slot.x, slot.z)); next++) slot = this.lobbySlot((id + next) % LOBBY_SPAWNS);
     car.group.visible = true;
     this.place(car, slot.x, slot.z, slot.yaw, slot.y);
   }
@@ -894,12 +896,12 @@ export abstract class RaceField {
   private readonly nearSpot: RoadSpot = { x: 0, z: 0, y: 0, yaw: 0 };
 
   /** Whether a car but `id` (drawn, not blown away) stands within `CAR_GAP` m of (`x`, `z`): a car put there would be in it. */
-  private carNear(id: number, x: number, z: number): boolean {
+  private carNear(id: number, x: number, z: number, gap = CAR_GAP): boolean {
     const cars = this.host.live();
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i]!;
       if (i === id || !car.group.visible || car.vaporized) continue;
-      if (hypot2(car.group.position.x - x, car.group.position.z - z) < CAR_GAP) return true;
+      if (hypot2(car.group.position.x - x, car.group.position.z - z) < gap) return true;
     }
     return false;
   }

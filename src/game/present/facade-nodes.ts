@@ -52,6 +52,7 @@ import { instanceMatrix, instanceScale } from "../vehicle/node-parts.ts";
 import { SURFACE_REGION_ATTRIBUTE } from "../vehicle/material-class.ts";
 import { asNode, geometryFloat } from "../vehicle/car-look-stack.ts";
 import { facadeGlow, followDraw, followFrame, layered, mapNormal, type LayeredRead } from "./draw-nodes.ts";
+import { FADE_NOISE } from "./fade-doors.ts";
 import { KIT_LOOK, KIT_NODE_PATCH } from "./facade-bays.ts";
 import { TINT_ATTRIBUTE } from "./facade-bay-parts.ts";
 import { FACADE_HOMES, FACADE_HOMES_FRAME, HOME_CELL_METRES, texelOfShare } from "./facade-homes.ts";
@@ -72,7 +73,6 @@ const ROOF_PICK = [7.31, 0.17] as const;
 const PARAPET_FROM_Y = 13.9;
 const SLAB_LAYER_BELOW = 2.5;
 /** The window cut's interleaved gradient noise. */
-const DITHER = { scale: 52.9829189, weights: [0.06711056, 0.00583715] } as const;
 /** The home share's byte decode: a texel is 1 + share * steps. */
 const SHARE_STEPS = texelOfShare(1) - 1;
 const NO_HOME_BELOW = 0.002;
@@ -207,7 +207,7 @@ const shareOf = (home: Node<"float">, fixed: number): Node<"float"> => select(ho
 
 /** A screen-door dither of an open window: whether this fragment is cut, `amount` of the way open. */
 function cuts(amount: Node<"float">): Node<"bool"> {
-  const noise = fract(float(DITHER.scale).mul(fract(dot(floor(screenCoordinate.xy), vec2(...DITHER.weights)))));
+  const noise = fract(float(FADE_NOISE.scale).mul(fract(dot(floor(screenCoordinate.xy), vec2(...FADE_NOISE.weights)))));
   return noise.lessThan(amount.mul(mix(float(FACADE_LOOK.openCut), float(1), facadeGlow)));
 }
 

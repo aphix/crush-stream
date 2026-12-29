@@ -32,6 +32,8 @@ import { setReliefDevice } from "../present/surface-relief.ts";
 import { FX_TIERS } from "../present/engine-post.ts";
 import { SKY_MODES } from "../present/sky-dome.ts";
 import { sceneryShare } from "./scenery-share.ts";
+import { CarFades } from "../present/car-fades.ts";
+import { FadeDoors } from "../present/fade-doors.ts";
 import { AutoFx, deviceClass, gpuRenderer, type DeviceClass } from "../present/auto-fx.ts";
 import { PHONE_LEVEL } from "../present/car-detail.ts";
 import { DetailGovernor } from "../present/detail-governor.ts";
@@ -488,6 +490,7 @@ export class CrashEngine extends EngineGarage {
     this.glassDots = new GlassDotSystem(this.scene, this.webgpu !== null);
     this.ensureCars(INITIAL_HUD.carCount);
     this.scene.add(this.wheels.group, ...this.lampBatch.meshes, ...this.partBatch.meshes, this.partBatch.looseWarm, this.seated.mesh, this.coverBatch.group);
+    this.scene.add(this.fadeDoors.mesh);
     // Under the wheel shadow prisms, shown to the shadow pass alone: the casters cost no camera-pass draw.
     this.wheels.meshes.at(-1)!.add(...this.partBatch.casters);
     const driverLook = (car: number) => this.ragdolls.carDriverLook(car);
@@ -1081,6 +1084,7 @@ export class CrashEngine extends EngineGarage {
           taken: (carIndex) => this.onFoot.take(carIndex),
           delivered: (x, z, yaw, letGo = false) => {
             this.openWorld.giveGrace(this.ownCar());
+            this.blink();
             this.onFoot.deliver(x, z, yaw, letGo ? null : this.openWorld.heldAt(x, z));
           },
           freed: (x, z, yaw) => this.onFoot.free(x, z, yaw),
@@ -1117,7 +1121,9 @@ export class CrashEngine extends EngineGarage {
         groundAt: (x, z) => activeGround().heightAt(x, z, 0.5),
         setBody: (id, style) => this.matchCar(id, style, STYLE_CLASS[style]),
         release: (id) => {
-          this.live()[id]!.stored = false;
+          const car = this.live()[id]!;
+          if (this.carFades.letBe(id)) this.storeTrafficCar(car, id, true);
+          car.stored = false;
         },
         setFreeDrivers: (drivers) => {
           this.race.freeDrivers = drivers;
@@ -1205,7 +1211,9 @@ export class CrashEngine extends EngineGarage {
   }
 
   /** The open world's traffic car put away far off the course: hidden, still, and not simulated (`EPICENTER.storedSkip`). */
-  private storeTrafficCar(car: DeformableCar, id: number): void {
+  private storeTrafficCar(car: DeformableCar, id: number, atOnce = false): void {
+    // A wreck towed away goes first, as the wreck it is: the traffic asks again until it is stored.
+    if (!atOnce && car.crashed && car.group.visible && this.carFades.clear(id, car)) return;
     car.stored = true;
     car.group.visible = false;
     car.spawnFacing(STORE_AT.x + id * STORE_AT.step, STORE_AT.z, 0, 0);
@@ -1434,6 +1442,35 @@ export class CrashEngine extends EngineGarage {
   /** The scratch list `drawnCars` rewrites in place. */
   private readonly drawnBuf: DeformableCar[] = [];
 
+  /** What may fade, drawn after the doors it fades behind. */
+  private readonly fadeDoors = new FadeDoors(() => [
+    ...this.live().map((car) => car.group),
+    this.wheels.group,
+    ...this.lampBatch.meshes,
+    ...this.partBatch.meshes,
+    this.partBatch.looseWarm,
+    this.seated.mesh,
+    this.coverBatch.group,
+    this.ragdolls.pickMesh,
+    ...[this.openWorld.residentsDrawn() ?? []].flat(),
+  ]);
+  private readonly carFades = new CarFades(this.fadeDoors);
+  private readonly dueIn = (car: number): number => this.race.respawnIn(car);
+
+  protected override jumpIn(): number {
+    return this.race.active && this.seat.mode === "drive" && !this.highlights.playing ? this.race.respawnIn(this.seat.carIndex) : Infinity;
+  }
+
+  /** Cars and dummies that come, go or are put elsewhere fade, on every machine that draws them. */
+  private fadeFrame(wallDt: number): void {
+    this.fadeDoors.begin();
+    if (!this.race.active || this.highlights.playing) this.carFades.forget();
+    else if (this.carFades.frame(this.live(), wallDt, this.camera.position, this.seat.mode === "drive" ? this.seat.carIndex : -1, this.dueIn)) this.blink();
+    this.ragdolls.fadeFrame(wallDt, this.fadeDoors);
+    if (this.showOpenWorld) this.openWorld.fadeFrame(wallDt, this.fadeDoors);
+    this.fadeDoors.end();
+  }
+
   /** The cars the wheel, lamp and part batches draw (instanced, not meshes of the car): the field's, the podium's own while it stands (it hides the field), and the showcase's set in its scene. */
   private drawnCars(): readonly DeformableCar[] {
     const live = this.live();
@@ -1518,7 +1555,7 @@ export class CrashEngine extends EngineGarage {
     this.garage?.dispose();
     this.looks.dispose();
     this.rivals.dispose();
-    for (const batch of [this.wheels, this.lampBatch, this.partBatch, this.seated, this.coverBatch]) batch.dispose();
+    for (const batch of [this.wheels, this.lampBatch, this.partBatch, this.seated, this.coverBatch, this.fadeDoors]) batch.dispose();
     this.tether.dispose();
     this.remoteCables.dispose();
     this.sparks.dispose();
@@ -2009,6 +2046,7 @@ export class CrashEngine extends EngineGarage {
       console.error("Crush Stream tick failed", err);
       this.renderer.setRenderTarget(null);
       this.renderer.render(this.scene, this.camera);
+      this.carFades.takeBack(this.live());
       this.blend.restore();
     }
   };
@@ -2240,13 +2278,16 @@ export class CrashEngine extends EngineGarage {
     if (this.stage.night) this.stage.syncPools(this.poles);
     lapPart(PART.scenery);
     const drawAt = performance.now();
+    this.fadeFrame(wallDt);
     if (!this.skipDraw) {
+      this.carFades.lend(this.live());
       this.scene.sync(this.warmsInFlight === 0);
       lapPart(PART.scenery);
       this.weatherArt.frame(wallDt * simRate, wallDt, this.cine.tier, this.canvas.height, this.cabinEye, this.watchedCar()?.group ?? null);
       PUDDLES.value = this.cine.tier === "ultra" && this.puddles ? 1 : 0;
       this.aimMirror();
       this.cine.render(this.scene, this.camera, wallDt, this.markFocus());
+      this.carFades.takeBack(this.live());
       this.frameDrawn();
     }
     this.renderMs = performance.now() - drawAt;
