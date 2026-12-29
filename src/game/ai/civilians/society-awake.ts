@@ -149,6 +149,17 @@ export function isOnAir(state: CityState, resident: number, tick: number): boole
   return hour >= RADIO_HOUR && hour < RADIO_HOUR + ON_AIR_HOURS;
 }
 
+/** The house the pirate radio is on the air from at `tick`, its host at home there; `NO_PLACE` while it is silent. */
+export function houseOnAir(state: CityState, tick: number): number {
+  for (let host = 0; host < state.cast.length; host++) {
+    if (!isOnAir(state, host, tick)) continue;
+    const base = host * RESIDENT_INT_STRIDE;
+    const home = state.ints[base + RESIDENT_INT.home]!;
+    if (state.ints[base + RESIDENT_INT.place] === home && tick >= state.ints[base + RESIDENT_INT.arriveTick]!) return home;
+  }
+  return NO_PLACE;
+}
+
 /** Whether `resident` is asleep at decision tick `tick`: at her own home, come to rest, past her bedtime. The windows' light and the bed she is drawn in both read it. */
 export function isAsleep(state: CityState, resident: number, tick: number): boolean {
   const base = resident * RESIDENT_INT_STRIDE;

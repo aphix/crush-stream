@@ -4,6 +4,8 @@ import { AT, LOG_SHOWN, SIGN, WALK_SHOWN, type Shown } from "../../ai/civilians/
 import { raiseSign } from "../../ai/civilians/feed-signs.ts";
 import { SIGN_SPOT, SIGN_SPOTS, SIGNS } from "../../ai/civilians/resident-spine.ts";
 import { createCityState } from "../../ai/civilians/society.ts";
+import { TICKS_PER_GAME_HOUR } from "../../ai/civilians/civilian-constants.ts";
+import { stageResident } from "../../ai/civilians/society.test-util.ts";
 import { stubBrowser } from "../../engine/engine-headless.test-util.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
@@ -11,7 +13,7 @@ import { SECTOR } from "../../world/openworld/walk-graph.ts";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { frontWallRoom, isBusiness, onFrontFace, SHOP_SIGN } from "../openworld-shop-signs.ts";
 import { FeedSignArt } from "./feed-sign-art.ts";
-import { buildSignShape } from "./feed-sign-shapes.ts";
+import { buildLitBulbShape, buildSignShape } from "./feed-sign-shapes.ts";
 import { signStands } from "./feed-sign-stands.ts";
 
 stubBrowser();
@@ -105,6 +107,69 @@ describe("given the flats and trades in the shops' buildings", () => {
       });
     });
     expect(covered.join("; ")).toBe("");
+  });
+});
+
+describe("given the pirate radio's mast with its work lamp, its host at home on the roof", () => {
+  const state = createCityState(3, map, 60);
+  const dee = state.cast.findIndex(({ member }) => member.trait === "radio");
+  const home = state.cast[dee]!.home;
+  const { x, z } = map.places[home]!;
+  const [chairX, chairZ, , , roof] = map.places[home]!.roofSpots!;
+  const bulb = buildLitBulbShape().corners;
+  const cornersAtHome = (art: FeedSignArt): number => heightsDrawnAt(art, x, z, 12).length;
+  const tickAtHour = (hour: number): number => ((hour - state.startHour + 24) % 24) * TICKS_PER_GAME_HOUR + 24 * TICKS_PER_GAME_HOUR;
+
+  /** Whether the lamp is lit at `hour` for an eye `off` m down the street while the host is in at `place`, and the corners drawn at her house. */
+  function lampAt(hour: number, place: number, off = 0): { isLit: boolean; corners: number } {
+    const tick = tickAtHour(hour);
+    stageResident(state, dee, { place, home, tick });
+    const art = new FeedSignArt(map.places, []);
+    // The mast is packed in the first frame, and its lamp is lit in the next.
+    for (let frame = 0; frame < 2; frame++) art.update(state, tick, x + off, z);
+    const seen = { isLit: art.workLamp.isLit, corners: cornersAtHome(art) };
+    if (seen.isLit) {
+      expect(Math.hypot(art.workLamp.x - chairX!, art.workLamp.z - chairZ!), "from her chair to the light (m)").toBeLessThan(2.5);
+      expect(art.workLamp.y - roof!, "the light over the roof (m)").toBeGreaterThan(1.5);
+      expect(art.workLamp.y - roof!, "the light over the roof (m)").toBeLessThan(2);
+    }
+    art.dispose();
+    return seen;
+  }
+
+  // mutation: sed -i 's/^    if (!isOnAir(state, host, tick)) continue;/    if (state.cast[host]!.member.trait !== "radio") continue;/' src/game/ai/civilians/society-awake.ts
+  it("when the night goes by, then the lamp is lit over her chair from midnight to three and dark before and after, its bulb drawn only while it is lit", () => {
+    const dark = lampAt(23.9, home);
+    expect(dark.isLit, "at 23:54").toBe(false);
+    for (const hour of [0, 0.7, 2.9]) {
+      const lit = lampAt(hour, home);
+      expect(lit.isLit, `at ${hour} h`).toBe(true);
+      expect(lit.corners - dark.corners, `at ${hour} h, corners more: the bulb`).toBe(bulb);
+    }
+    const after = lampAt(3.1, home);
+    expect(after.isLit, "at 3:06").toBe(false);
+    expect(after.corners, "at 3:06, corners").toBe(dark.corners);
+  });
+
+  // mutation: sed -i 's/^    if (state.ints\[base + RESIDENT_INT.place\] === home \&\& /    if (/' src/game/ai/civilians/society-awake.ts
+  it("when she is elsewhere in the hours of her show, or the eye is too far off for the mast to be drawn, then the lamp is dark", () => {
+    expect(lampAt(0.7, homes.find((place) => place !== home)!).isLit, "she is at another house").toBe(false);
+    expect(lampAt(0.7, home, 400).isLit, "from 400 m").toBe(false);
+    expect(lampAt(0.7, home).isLit, "control: at home, seen from her street").toBe(true);
+  });
+
+  // mutation: sed -i 's/^    this.signs.remove(this.packedBulb);$//' src/game/present/feed-signs/feed-sign-art.ts
+  it("when her show ends before the same eyes, then the bulb is taken out of the mesh", () => {
+    const art = new FeedSignArt(map.places, []);
+    const tick = tickAtHour(2.9);
+    stageResident(state, dee, { place: home, home, tick });
+    for (let frame = 0; frame < 2; frame++) art.update(state, tick, x, z);
+    const lit = cornersAtHome(art);
+    expect(art.workLamp.isLit, "control: lit at 2:54").toBe(true);
+    art.update(state, tickAtHour(3.1), x, z);
+    expect(art.workLamp.isLit, "at 3:06").toBe(false);
+    expect(lit - cornersAtHome(art), "corners fewer: the bulb").toBe(bulb);
+    art.dispose();
   });
 });
 

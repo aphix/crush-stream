@@ -505,6 +505,12 @@ function specularShare(share: Scalar): Scalar {
   return max(float(1).add(share.sub(1).mul(followed(MATERIAL_STRENGTH))), 0);
 }
 
+/** The people's rim light on the fragment (`RIM_FRAGMENT`). */
+export function rimLit(): Rgb {
+  const edge = pow(clamp(float(1).sub(dot(normalView, positionViewDirection)), 0, 1), RIM.power);
+  return asNode(followed(RIM_LIGHT).mul(edge).mul(vec3(...RIM.colour)), "vec3");
+}
+
 /** The lit dummy: skinned position and normal, the cloth over the map colour, the fabric's bump, each role's finish, the rim, and the skin's blood tint. */
 function dollNodes(node: NodeMaterial, source: THREE.Material): void {
   const inputs = dollInputsOf(source);
@@ -531,8 +537,7 @@ function dollNodes(node: NodeMaterial, source: THREE.Material): void {
     return perturbedNormal(normal, clamp(slope, steepest.negate(), steepest));
   });
   look.add(look.lightsEnds, rank, (builder) => {
-    const rim = followed(RIM_LIGHT).mul(pow(clamp(float(1).sub(dot(normalView, positionViewDirection)), 0, 1), RIM.power));
-    builder.context.reflectedLight.directSpecular.addAssign(rim.mul(vec3(...RIM.colour)));
+    builder.context.reflectedLight.directSpecular.addAssign(rimLit());
     builder.context.reflectedLight.indirectSpecular.mulAssign(specularShare(shading.env));
   });
   look.add(look.outputs, rank, (rgb) => rgb.add(max(float(1).sub(length(rgb)), 0).mul(shading.blood())));

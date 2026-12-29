@@ -6,7 +6,7 @@ import type { RoadNetwork } from "../../world/openworld/openworld-roads.ts";
 import type { AiCar } from "../derby-ai.ts";
 import { brakeForPeople } from "../openworld-crime/pursuit-driver.ts";
 import { easeNow } from "../road-grip.ts";
-import { CourseDriver } from "./city-course.ts";
+import { CourseDriver, isAlongStreet } from "./city-course.ts";
 import { PERSON_GAP, PERSON_REACH } from "./traffic-constants.ts";
 import type { TrafficDriver } from "./traffic-driver.ts";
 
@@ -115,9 +115,9 @@ export class GetawayDriver {
     this.lost[slot] = 0;
   }
 
-  /** The race's brain has the car in slot `slot` as soon as it is on the course and at speed, and only while she `flees`. */
+  /** The race's brain has the car in slot `slot` as soon as it is on a course and at speed, and only while she `flees`, or till she is out of the corner she is in: no route begins across a street. */
   lookForCourse(slot: number, self: AiCar, cars: readonly AiCar[], cls: ClassStats, flees: boolean): void {
-    if (!flees && this.onCourse === slot) this.leaveCourse(slot);
+    if (!flees && this.onCourse === slot && isAlongStreet(self)) this.leaveCourse(slot);
     if (!flees || this.does[slot] !== DOES.drives || this.onCourse !== NOBODY || !this.course.enter(self, cars, cls, this.meter[slot]!)) return;
     this.onCourse = slot;
     this.does[slot] = DOES.course;

@@ -9,6 +9,7 @@ import { SUN_HOP_METRES } from "./day-cycle.ts";
 import type { FxTier } from "./engine-post.ts";
 import { makeLamp, sunOffset, WorldStage } from "./engine-world.ts";
 import { FACADE_GLOW } from "./facades.ts";
+import { RIM_LIGHT } from "./rim-light.ts";
 import { SHADOW_LEVELS } from "./player-quality.ts";
 import type { SkyDetail } from "./sky-dome.ts";
 import { LOOK } from "./ultra/ultra-look.ts";
@@ -76,6 +77,22 @@ describe("given the open world's cycle set by the game hour", () => {
     const bright = lightOf(noon.stage, noon.scene);
     const plain = lightOf(day.stage, day.scene);
     for (const [at, value] of bright.entries()) if (at < 4 || at > 6) expect(value, `day value ${at}`).toBeCloseTo(plain[at]!, 6);
+  });
+
+  // mutation: sed -i 's/^    setRimNight(this.windows);$//' src/game/present/engine-world.ts
+  it("when the day runs, then the people's edge light is out from morning to afternoon and on at night, part way at dusk", () => {
+    const { stage } = newStage();
+    const rimAt = (hour: number): number => {
+      stage.setDayHour(hour);
+      return RIM_LIGHT.value;
+    };
+    const night = rimAt(22.5);
+    expect(night, "22:30").toBeGreaterThan(0);
+    expect(rimAt(0.7), "0:42").toBe(night);
+    for (const hour of [9, 13, 16]) expect(rimAt(hour), `${hour}:00`).toBe(0);
+    const dusk = rimAt(18.6);
+    expect(dusk > 0 && dusk < night, "dusk part way").toBe(true);
+    rimAt(12);
   });
 
   it("when a phone on Auto shadows sees the sun turn from noon to evening, then the sun's shadow still reaches the phone level's 28 m past the box's centre, not Auto's", () => {

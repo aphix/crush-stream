@@ -4,6 +4,7 @@ import { writeLinearColour } from "./civilian-dress.ts";
 import { blankStance, walkStance } from "./people.ts";
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 import { JOINTS, PARTS, SHOULDER_Y } from "./ragdoll-body.ts";
+import { RIM_FRAGMENT, RIM_LIGHT } from "./rim-light.ts";
 
 /** A tapered box standing on `bottomY` up to `topY` about (x, z): the far figure's one shape. */
 type Frustum = {
@@ -142,11 +143,12 @@ vec3 turnFigureHead(vec3 v, vec4 turn) {
   return vec3(nodded.x * turn.x + nodded.z * turn.y, nodded.y, nodded.z * turn.x - nodded.x * turn.y);
 }`;
 
-/** Standard lighting, coloured per vertex role from the instance's shirt (`instanceColor`), trousers and skin, each limb swung about its pivot by the instance's walk phase. */
+/** Standard lighting and the people's rim, coloured per vertex role from the instance's shirt (`instanceColor`), trousers and skin, each limb swung about its pivot by the instance's walk phase. */
 function civilianFigureMaterial(): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
   patchMaterial(material, {
     glsl: (shader) => {
+      shader.uniforms.uRim = RIM_LIGHT;
       shader.vertexShader = shader.vertexShader
         .replace(
           "#include <common>",
@@ -174,8 +176,9 @@ transformed = turnFigureHead(transformed - figureNeck, headTurn) + figureNeck;
 vFigureColour = ${FIGURE_ATTRIBUTE.RIG}.x < ${FIGURE_ROLE.SKIN + 0.5} ? ${FIGURE_ATTRIBUTE.SKIN} : ${FIGURE_ATTRIBUTE.RIG}.x < ${FIGURE_ROLE.SHIRT + 0.5} ? instanceColor : ${FIGURE_ATTRIBUTE.RIG}.x < ${FIGURE_ROLE.TROUSERS + 0.5} ? ${FIGURE_ATTRIBUTE.TROUSERS} : ${darkColourLiteral()};`,
         );
       shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", "#include <common>\nvarying vec3 vFigureColour;")
-        .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= vFigureColour;");
+        .replace("#include <common>", "#include <common>\nvarying vec3 vFigureColour;\nuniform float uRim;")
+        .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= vFigureColour;")
+        .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>\n${RIM_FRAGMENT}`);
     },
     key: () => CIVILIAN_KEY,
     node: CIVILIAN_FIGURE_NODE_PATCH,

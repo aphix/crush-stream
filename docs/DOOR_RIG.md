@@ -279,9 +279,9 @@ The ram (head, post and floor rail) is one instanced draw.
 ## Lamps on the body, each a light (`lamp-lights.ts`)
 
 Each lamp unit (housing and lens, one draw) is seated on the body skin, never on the bumper; the
-grille and number plate stay on the bumper. At build time a lamp is anchored to the nearest skin
-facet: 3 vertex indices, barycentric weights, an offset along the normal and its rotation in the
-facet frame. It is re-posed only when the skin is written, including the deferred LoD flush. So a
+grille and number plate stay on the bumper. Its seat is held to the skin all over its lens
+(`lamp-hold.ts`) and its unit bends with that skin (`lamp-bend.ts`). Both are done again only
+when the skin is written, including the deferred LoD flush. So a
 detached bumper leaves the lamps behind and a crushed corner carries its lamp. Each lamp breaks
 only from its own corner's sensors (heads [1,4] / [2,5], tails [16,10] / [17,11]); see
 `lamps.test.ts`.

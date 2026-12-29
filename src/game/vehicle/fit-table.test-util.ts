@@ -39,6 +39,8 @@ export interface Held {
   folds: boolean;
   /** Built to stand inside the shell, drawn only once a panel hangs or is off: judged only by what of it is seen before what is there to hide it. */
   inside: boolean;
+  /** Lies on the body's skin as it is drawn, sunk under its panels; any other part is read over that skin before it is sunk. */
+  drawn: boolean;
   /** Fills an opening of the skin: judged too by how much of that it leaves bare. */
   fills: boolean;
   /** Which of its vertices, where they are at rest, it still stands on when it tips up on one edge: its travel is theirs. Null for a part that is read whole. */
@@ -58,7 +60,7 @@ const SIDES = [["left", 0, "doorL", PART_KIND.liningL, PART_KIND.mirrorL], ["rig
 /** An inlay's rows stand within this far (m) of its band's heights: the middle's crown and the inlay's own lift. */
 const BAND_SLACK = 0.03;
 
-const BLANK = { over: [] as SurfaceName[], foot: false, sheet: false, folds: false, inside: false, fills: false, stands: null, rides: null, self: null };
+const BLANK = { over: [] as SurfaceName[], foot: false, sheet: false, folds: false, inside: false, drawn: false, fills: false, stands: null, rides: null, self: null };
 
 /** The pieces of a bumper's one mesh: its cover, its band's black inlay, its push bar, its lamps, and what keeps to the bumper's own pose (pipes, a hitch). */
 type BumperPiece = "cover" | "inlay" | "bar" | "lamps" | "pipes";
@@ -111,15 +113,15 @@ const pipes: Of = (car) => bumperShapes(car, "pipes").map(({ end, shape, part })
 
 const bumperLamps: Of = (car) => bumperShapes(car, "lamps").map(({ end, shape, part, ride }) => ({ ...BLANK, kind: "lamp", part: `${end} bumper lamps`, shape, on: [`${end} cover`], over: ["body", "hood", "boot lid"], source: ride?.lamps ? "coverRides.lamps" : null, eyes: "lamp", rides: part }));
 
-const bodyLamps: Of = (car) => car.lamps.map(({ seat, kind, side }) => {
+const bodyLamps: Of = (car) => car.lamps.map(({ seat, kind, side, bend }) => {
   const lamp = `${kind} ${side > 0 ? "r" : "l"}`;
-  return { ...BLANK, kind: "lamp", part: `${lamp} lamp`, shape: { geometry: drawnLamp(car.style, kind, side).geometry, object: seat }, on: ["body"], over: ["hood", "boot lid", "front cover", "rear cover"], source: "Lamp.hold", eyes: "lamp", lamp };
+  return { ...BLANK, kind: "lamp", part: `${lamp} lamp`, shape: { geometry: bend?.bent ?? drawnLamp(car.style, kind, side).geometry, object: seat }, on: ["body"], over: ["hood", "boot lid", "front cover", "rear cover"], source: "Lamp.hold", drawn: true, eyes: "lamp", lamp };
 });
 
-const lampFittings: Of = (car) => car.lampFittings.map(({ seat, kind, lid, share }, at) => {
+const lampFittings: Of = (car) => car.lampFittings.map(({ seat, kind, lid, share, bend }, at) => {
   const side = share?.lamp?.side;
   const lamp = side === undefined ? kind : `${kind} ${side > 0 ? "r" : "l"}`;
-  const geometry = kind === "brake" ? brakeLampUnit() : kind === "marker" ? sideMarkerUnit() : drawnLamp(car.style, kind, side!).geometry;
+  const geometry = kind === "brake" ? brakeLampUnit() : kind === "marker" ? sideMarkerUnit() : (bend?.bent ?? drawnLamp(car.style, kind, side!).geometry);
   const rides = lid === null ? null : lid === car["hood"] ? car["hoodPart"] : car["lidPart"];
   const on: SurfaceName = lid === null ? "body" : lid === car["hood"] ? "hood" : "boot lid";
   // The car seats a high brake lamp on what it meets first from behind, the skin or a fixed rear glass; the anchor names the skin nearest it either way.

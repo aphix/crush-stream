@@ -574,8 +574,8 @@ function clearRidges(skin: LampSkin, line: readonly SkinPoint[], points: readonl
   for (const [i, lift] of lifts.entries()) outer(i).p.addScaledVector(outer(i).n, lift);
 }
 
-/** Rows of points along the closed `line`, each `[out, up]` off its line point: out across the line (away from the loop's inside) and met on the skin again, so a bezel's foot hugs a curving corner; then up along the skin normal. Stitched into quads that face out. `foot`: the outer row is kept that far (m) over the skin between its points too (`clearRidges`). */
-function lampRibbon(skin: LampSkin, line: readonly SkinPoint[], rows: readonly (readonly [number, number])[], foot: number | null = null): Patch {
+/** Rows of points along the closed `line`, each `[out, up]` off its line point: out across the line (away from the loop's inside) and met on the skin again, so a bezel's foot hugs a curving corner; then up along the skin normal. Stitched into quads that face out. `foot`: the outer row is kept that far (m) over the skin between its points too (`clearRidges`). `run`: a longer stretch (m) between two points is cut at most that far apart, straight as it is. */
+function lampRibbon(skin: LampSkin, line: readonly SkinPoint[], rows: readonly (readonly [number, number])[], foot: number | null = null, run = Infinity): Patch {
   const n = line.length;
   const sign = loopSign(line);
   const points: SkinPoint[] = [];
@@ -604,8 +604,17 @@ function lampRibbon(skin: LampSkin, line: readonly SkinPoint[], rows: readonly (
     const j = (i + 1) % n;
     // A lid opens away from the body: nothing is stretched across its shut line.
     if (line[i]!.lid !== line[j]!.lid || (isWall && outs[i]!.y + outs[j]!.y >= 0)) continue;
-    const [a, b] = isWall && sign > 0 ? [j, i] : [i, j];
-    for (let k = 0; k < r - 1; k++) index.push(a * r + k, b * r + k, a * r + k + 1, a * r + k + 1, b * r + k, b * r + k + 1);
+    const steps = Math.max(1, Math.ceil(line[i]!.p.distanceTo(line[j]!.p) / run));
+    for (let step = 1, from = i; step <= steps; step++) {
+      const to = step === steps ? j : points.length / r;
+      for (let k = 0; to !== j && k < r; k++) {
+        const [p, q] = [points[i * r + k]!, points[j * r + k]!];
+        points.push({ p: p.p.clone().lerp(q.p, step / steps), n: p.n.clone().lerp(q.n, step / steps).normalize(), lid: p.lid });
+      }
+      const [a, b] = isWall && sign > 0 ? [to, from] : [from, to];
+      for (let k = 0; k < r - 1; k++) index.push(a * r + k, b * r + k, a * r + k + 1, a * r + k + 1, b * r + k, b * r + k + 1);
+      from = to;
+    }
   }
   return isWall ? { points, index } : facingOut({ points, index });
 }
@@ -753,6 +762,9 @@ function mergeLayered(parts: THREE.BufferGeometry[], what: string): THREE.Buffer
   return out;
 }
 
+/** The longest stretch (m) of a body lamp's bezel with no vertex: a dent folds the skin at its triangles' edges, and a longer one ran straight across the fold, off its lens. */
+const RIM_RUN = 0.012;
+
 type Piece = [Patch, number, LampTone, LampLayer, glows?: boolean];
 
 /** `shape` met on `skin`: its lens loops filled, a bezel lip round each, its cells, strips and rounds, each in its tone (`tone`; `glows` for a lens that lights over its tone). */
@@ -787,7 +799,7 @@ function buildShape(shape: LampShape, skin: LampSkin, tone: (geo: THREE.BufferGe
         pieces.push([lampRibbon(skin, rim, [crest, [LAMP_SHAPE.bezel, lift + LAMP_SHAPE.foot]], lift + LAMP_SHAPE.foot), 0, rimTone, LAMP_LAYER.bezel]);
         // Apart from the slope, so each is thinned as far as its own shape lets it.
         pieces.push([lampRibbon(skin, rim, [[-LAMP_SHAPE.lap, LAMP_SHAPE.lens + LAMP_SHAPE.wall + lift], crest]), 0, rimTone, LAMP_LAYER.bezel]);
-      } else pieces.push([lampRibbon(skin, rim, lip.slice(0, 2)), 0, rimTone, LAMP_LAYER.bezel], [lampRibbon(skin, rim, lip.slice(1)), 0, rimTone, LAMP_LAYER.foot]);
+      } else pieces.push([lampRibbon(skin, rim, lip.slice(0, 2), null, RIM_RUN), 0, rimTone, LAMP_LAYER.bezel], [lampRibbon(skin, rim, lip.slice(1), null, RIM_RUN), 0, rimTone, LAMP_LAYER.foot]);
     }
   }
   const body: THREE.BufferGeometry[] = [];

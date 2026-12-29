@@ -105,6 +105,12 @@ export function buildRoadNetwork(geometry: Geometry): RoadNetwork {
   };
 }
 
+/** Whether lane `heading` out of junction `junction` is on an outer street: one with blocks on one side only. */
+export function isOuterLane(network: RoadNetwork, junction: number, heading: number): boolean {
+  const first = junction * HEADING_COUNT;
+  return network.neighbour[first + ((heading + 1) % HEADING_COUNT)]! < 0 || network.neighbour[first + ((heading + 3) % HEADING_COUNT)]! < 0;
+}
+
 /** Whether a block lies on the right-hand side of lane `heading` out of junction `junction`: the outer streets have none on their outward side, so no one parks there. */
 export function blockOnRight(network: RoadNetwork, junction: number, heading: number): boolean {
   const column = junctionColumn(network, junction);

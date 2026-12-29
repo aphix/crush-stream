@@ -37,7 +37,7 @@ describe("given each style's head and tail lamps, each held to the body's skin a
 });
 
 /**
- * The furthest (cm) any point of a head or tail lens may stand off the skin that was under it, out or in, after the hits below: the worst measured of each style, rounded up. A lens is rigid and a dent
+ * The furthest (cm) any point of a head or tail lens may stand off the skin that was under it, out or in, after the hits below: the worst measured of each style, rounded up. Read with the lens rigid at its seat, before it bends (`lamp-bend.ts`): a dent
  * folds what is under it: held by one triangle, as it was, the worst were 4.26, 1.44, 1.66, 3.56, 2.42, 1.81 and 1.70.
  */
 const OFF_CM: Record<CarStyleId, number> = { sedan: 3.8, hatchback: 0.9, wagon: 0.8, coupe: 1.9, pickup: 1.3, police: 0.6, monster: 0.8 };

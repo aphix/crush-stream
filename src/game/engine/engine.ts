@@ -63,6 +63,7 @@ import { gunModel } from "../present/weapon-models.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { MAT, MATERIALS } from "../kernel/material-ids.ts";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
+import { IMPACT_LIGHT_REACH } from "./engine-core.ts";
 import { HandGuns } from "./engine-hand-gun.ts";
 import type { RacePhase } from "../match/types.ts";
 import { COUNTDOWN } from "../match/session.ts";
@@ -231,6 +232,8 @@ const _bp = new THREE.Vector3();
 /** The live cars' groups and the nearest hit for a bullet's car pick (`pickCar`): refilled each shot, so a shot allocates nothing of its own. */
 const _carGroups: THREE.Object3D[] = [];
 const _carHit = new RayNearest();
+/** The radio's work lamp: how far (m) it lights and how bright, enough to make out who sits 4 m off in a night's rain; tuned from shots. */
+const WORK_LAMP = { reach: 10, intensity: 7 } as const;
 /** No cars: the showcase's set outside its scene. */
 const NO_CARS: readonly DeformableCar[] = [];
 const NO_SOLIDS: readonly Occluder[] = [];
@@ -700,7 +703,7 @@ export class CrashEngine extends EngineGarage {
       debris: this.debris,
       ragdolls: this.ragdolls,
     });
-    this.impactLight = new THREE.PointLight(0xffc27a, 0, 22, 2);
+    this.impactLight = new THREE.PointLight(0xffc27a, 0, IMPACT_LIGHT_REACH, 2);
     this.scene.add(this.impactLight);
     this.scene.add(this.playerShots.group, this.handGun, this.heldArt.group);
     this.scene.add(this.remoteGuns.group);
@@ -2047,6 +2050,15 @@ export class CrashEngine extends EngineGarage {
     else this.ragdolls.blowWalker(slot, _p, _n, speed);
   }
 
+  /** The radio's lamp shines through the crash's flash, dark between crashes, as one light more would relink every lit shader; a crash anywhere puts it out for the flash's third of a second. */
+  private lightWorkLamp(): void {
+    const lamp = this.showOpenWorld ? this.openWorld.litWorkLamp() : null;
+    this.impactLight.intensity = lamp === null ? 0 : WORK_LAMP.intensity;
+    if (lamp === null) return;
+    this.impactLight.position.set(lamp.x, lamp.y, lamp.z);
+    this.impactLight.distance = WORK_LAMP.reach;
+  }
+
   /** Once a frame: the gun laid in the player's right hand (part 5, the one the ARM_R / ELBOW_R motors drive) with its barrel at what his aim is on (or on the lay of his last shot while its flash shows), and the tip the tracers start from; hidden with no gun in hand. */
   private poseHandGun(dt: number): void {
     const { arms, hands, interact, cell } = this.onFoot;
@@ -2239,7 +2251,7 @@ export class CrashEngine extends EngineGarage {
       if (this.impactLightLife > 0) {
         this.impactLightLife -= wallDt;
         this.impactLight.intensity = Math.max(0, this.impactLightLife * 90);
-      }
+      } else this.lightWorkLamp();
       this.shakeOnHits();
       this.view.trauma = Math.max(0, this.view.trauma - wallDt * SHAKE_DECAY_PER_S);
       if (this.barrierUp) this.barrier.step(simDt);

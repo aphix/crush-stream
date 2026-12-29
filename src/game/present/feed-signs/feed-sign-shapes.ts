@@ -103,13 +103,37 @@ const MAST_BACK = -1.5;
 const MAST_TOP = 7;
 const MAST_FOOT = 0.42;
 
-/** A three-legged lattice mast with a dish that looks up the street, a whip and a row of aerials. */
+/** A point `height` m up one of the mast's three legs; leg 1 is the one on the chairs' side. */
+function leg(side: number, height: number): Vec {
+  const spread = MAST_FOOT * (1 - height / (1.25 * MAST_TOP));
+  const angle = (side * 2 * Math.PI) / 3 + Math.PI / 6;
+  return [MAST_X + spread * Math.cos(angle), height, MAST_BACK + spread * Math.sin(angle)];
+}
+
+/** The work lamp's bulb, on an arm clamped to the mast, before the chairs so that it lights a face and not a neck. */
+const LAMP_BULB: Vec = [0.45, 1.9, -0.95];
+/** The shade's lean: its mouth looks down at the chairs. */
+const LAMP_LEAN: Vec = [0, 0, -0.9];
+/** Where the lamp's light comes from: just out of the shade's mouth. */
+export const LAMP_LIGHT_AT: Vec = [LAMP_BULB[0] - 0.13, LAMP_BULB[1] - 0.1, LAMP_BULB[2]];
+
+function workLamp(): SignPiece[] {
+  const [x, y, z] = LAMP_BULB;
+  const clamp = leg(1, 1.7);
+  const neck: Vec = [x + 0.08, y + 0.07, z];
+  return [
+    box([0.09, 0.07, 0.09], clamp, BLACK),
+    rod(clamp, neck, 0.012, STEEL),
+    piece(new THREE.CylinderGeometry(0.03, 0.12, 0.16, 10, 1, true), 0x2f4a3a, [x + 0.03, y + 0.025, z], LAMP_LEAN),
+    ball([0.04, 0.04, 0.04], LAMP_BULB, WHITE),
+  ];
+}
+
+/** The work lamp's bulb while it is lit, over the dark one. */
+export const buildLitBulbShape = (): SignShape => shapeOf([ball([0.05, 0.05, 0.05], LAMP_BULB, 0xffd9a0, 8, 1)]);
+
+/** A three-legged lattice mast with a dish that looks up the street, a whip and a row of aerials, and a work lamp clamped to it. */
 function mast(): SignPiece[] {
-  const leg = (side: number, height: number): Vec => {
-    const spread = MAST_FOOT * (1 - height / (1.25 * MAST_TOP));
-    const angle = (side * 2 * Math.PI) / 3 + Math.PI / 6;
-    return [MAST_X + spread * Math.cos(angle), height, MAST_BACK + spread * Math.sin(angle)];
-  };
   const bays = 6;
   const step = MAST_TOP / bays;
   const lattice = range(3).flatMap((side) => [
@@ -119,6 +143,7 @@ function mast(): SignPiece[] {
   const dish = new THREE.LatheGeometry([0, 0.3, 0.55, 0.75, 0.86].map((r) => new THREE.Vector2(r, 0.42 * r * r)), 14);
   return [
     ...lattice,
+    ...workLamp(),
     piece(dish, 0xe9e7e1, [MAST_X - 0.15, 2.5, MAST_BACK + 0.55], [1.15, 0, -0.45]),
     rod([MAST_X - 0.15, 2.5, MAST_BACK + 0.55], [MAST_X + 0.15, 2.78, MAST_BACK + 1.08], 0.02, STEEL),
     ball([0.07, 0.07, 0.07], [MAST_X + 0.15, 2.78, MAST_BACK + 1.08], 0x3a3f45),

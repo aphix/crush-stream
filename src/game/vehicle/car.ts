@@ -58,6 +58,9 @@ const RIDE_STILL = 5e-4;
 /** How far a bumper hangs off its pose is told to its cover's skin in steps this fine (m, and in unit rotation components). */
 const HANG_STEP = 5e-4;
 const _hung = new THREE.Matrix4();
+/** A tail lamp lies this far (m) over skin sunk under a panel, and goes in with it by no more than the second: laid at the skin's full depth the sedan's edge went in under the lid, the monster's behind an inner wall of its shell. A head lamp's skin is sunk by less, and it lies right on it. */
+const TAIL_PROUD_M = 0.0054;
+const TAIL_DEEPEST_M = 0.028;
 /** Where the boot lid and the front bumper stand among the panels on the body's skin (`ties`). */
 const LID_AT = 1;
 const BUMPERS_AT = 4;
@@ -147,6 +150,8 @@ export class DeformableCar extends CarParts {
   private cageRig: CageRig | null = null;
   /** The write of the drawn skin (`skinSerial`) the body's lamps stand on. */
   private lampsAt = -1;
+  /** The change of the skin as drawn, sunk under its panels, their units were last laid on. */
+  private bentAt = -1;
   /** The car's contact shape: its drawn body (`CarCage`), fitted by `refitCage`. */
   get cage(): CarCage {
     return (this.cageRig ??= new CageRig(this)).cage;
@@ -786,7 +791,7 @@ export class DeformableCar extends CarParts {
     this.settleCasters();
   }
 
-  /** What the car binds to its body's skin: each bumper's grille or plate, the lamps, the side markers and a high brake lamp. A lid's lamps are left out: the lid already hides the skin under them. */
+  /** What the car binds to its body's skin: each bumper's grille or plate, the lamps (each as built, at its seat), the side markers and a high brake lamp. A lid's lamps are left out: the lid already hides the skin under them. */
   private partsOnSkin(): SkinPart[] {
     const fittings = [0, 1].flatMap((i): SkinPart[] => {
       const { fitting } = this.coverRides[i]!;
@@ -803,8 +808,15 @@ export class DeformableCar extends CarParts {
     this.seatLamps();
     // A bumper hangs by its cover's lowest point over the road: laid on another skin, it is hung again.
     for (let i = 0; i < 2; i++) if (this.coverStale(i)) this.posePart(this.bumperParts[i]!);
-    if (!this.panelsFollow) return;
-    this.sink.lay(this.deform.skinOwed);
+    if (this.panelsFollow) this.sink.lay(this.deform.skinOwed);
+    // Last: a lens lies on the skin that is drawn, and a panel beside it sinks that by up to 4 cm.
+    const drawn = this.skinSerial + this.sink.finds;
+    if (drawn === this.bentAt) return;
+    this.bentAt = drawn;
+    this.bendLamps("head");
+    this.sink.stand(TAIL_PROUD_M, TAIL_DEEPEST_M);
+    this.bendLamps("tail");
+    this.sink.stand(0, Infinity);
   }
 
   /** LoD catch-up once the camera has moved: write a deferred dent before this car is drawn. */

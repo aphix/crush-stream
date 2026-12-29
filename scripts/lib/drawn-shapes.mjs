@@ -65,7 +65,7 @@ function seatedPieces(car, inverse) {
   const names = lampNames(car);
   if (names.length !== lamps.draw.count) throw new Error(`${car.style.id}: ${names.length} lamps are shown, the batch draws ${lamps.draw.count}`);
   for (let i = 0; i < lamps.draw.count; i++) {
-    pieces.push({ piece: `lamp unit ${i + 1}`, lamp: names[i], geometry: lamps.draw.variants[lamps.draw.variantAt(i)], matrix: new THREE.Matrix4().multiplyMatrices(inverse, lamps.draw.matrixAt(i, new THREE.Matrix4())), seated: true });
+    pieces.push({ piece: `lamp unit ${i + 1}`, lamp: names[i], geometry: lamps.draw.geometryAt(i), matrix: new THREE.Matrix4().multiplyMatrices(inverse, lamps.draw.matrixAt(i, new THREE.Matrix4())), seated: true });
   }
   return pieces;
 }
