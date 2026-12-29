@@ -35,7 +35,7 @@ function carOf(style: CarStyleId, x = 0): LookCar {
 /** The panel over `cars` with a traffic whose owners are `owners` (car index to resident, -1 none). */
 function lookOver(cars: LookCar[], owners: number[], players: LookCar[] = [], followed: LookCar | null = null, own: LookCar | null = null): CarLook {
   const traffic: CarLookTraffic = { ownerOf: (index) => owners[index] ?? -1, isEmptyCar: () => false, isStolen: () => false, ambulanceCar: () => -1 };
-  return new CarLook({ cars: () => cars, playerCars: () => players, own: () => own, followed: () => followed, traffic: () => traffic, towDriver: (index) => (index === TOW_AT ? RESIDENT : null) });
+  return new CarLook({ cars: () => cars, playerCars: () => players, own: () => own, followed: () => followed, traffic: () => traffic, towDriver: (index) => (index === TOW_AT ? RESIDENT : null), isSweeper: () => false });
 }
 
 function rayAt(x: number): LookRay {
@@ -83,7 +83,7 @@ describe("given the look-at panel over the open world's cars", () => {
   // mutation: sed -i 's/^    if (towDriver >= 0 \&\& state !== null) lines.splice/    if (false) lines.splice/' src/game/engine/engine-openworld-car-look.ts
   it("when the eye rests on the garage's tow truck, then the panel says so and names who drives it, on a machine without traffic too", () => {
     const cars = [carOf("sedan"), carOf("pickup")];
-    const world = { cars: () => cars, playerCars: () => [], own: () => null, followed: () => null, traffic: () => null, towDriver: (index: number) => (index === TOW_AT ? RESIDENT : null) };
+    const world = { cars: () => cars, playerCars: () => [], own: () => null, followed: () => null, traffic: () => null, towDriver: (index: number) => (index === TOW_AT ? RESIDENT : null), isSweeper: () => false };
     for (const look of [lookOver(cars, [-1, -1]), new CarLook(world)]) {
       const { title, lines } = look.text(TOW_AT, state, TICK);
       expect([title, lines[1]].join(", ")).toBe(`Tow truck, driver: ${residentNameText(state, RESIDENT)}`);

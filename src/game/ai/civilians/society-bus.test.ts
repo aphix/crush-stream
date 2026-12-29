@@ -9,7 +9,7 @@ import { legPose, LegPose } from "./civilian-leg.ts";
 import { openWorldSignals } from "./civilian-signals.ts";
 import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
-import { SERVICE } from "./litter-table.ts";
+import { SERVICE, SERVICE_COUNT } from "./litter-table.ts";
 import { createCityState } from "./society.ts";
 import { ActivityReading } from "./society-activity.ts";
 import { goesByBus, readBusStop } from "./society-bus.ts";
@@ -133,7 +133,7 @@ function cityWithRider(waiting: boolean): { state: CityState; ride: Ride } {
 /** The bus comes to grief now at the stop she got on at, and the brain has heard of it. */
 function wreckBus(state: CityState, { board }: Ride): void {
   const now = state.nextTick;
-  queueEvents(state, now, [EVENT_KIND.serviceOut, state.transit!.stops[board]!.node * 2 + SERVICE.bus, now / DECISION_HZ]);
+  queueEvents(state, now, [EVENT_KIND.serviceOut, state.transit!.stops[board]!.node * SERVICE_COUNT + SERVICE.bus, now / DECISION_HZ]);
   runUntil(state, now + EVENT_LEAD_TICKS + 2, () => {});
 }
 

@@ -82,7 +82,8 @@ import { BODY_COUNT, copyLook, OpenWorldBodies, type BodyHost } from "./openworl
 import { litterSubject } from "../ai/civilians/civilian-events.ts";
 import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS } from "../ai/civilians/civilian-constants.ts";
 import { NO_FLOOR } from "../world/ground.ts";
-import { LITTER, PIECE, PIECE_INTS } from "../ai/civilians/litter-table.ts";
+import { LITTER, PIECE, PIECE_INTS, SERVICE } from "../ai/civilians/litter-table.ts";
+import { sweptWay } from "../ai/civilians/city-transit.ts";
 import { animalPoses, animalRow } from "../ai/civilians/dog-spot.ts";
 import { handFedSubject } from "../ai/civilians/society-dogs.ts";
 import { litterKindAt, litterNear } from "../ai/civilians/society-litter.ts";
@@ -101,6 +102,7 @@ import { CellOfficer, type HeldIn, type StationCells, stationCells } from "./eng
 import { MEDICS, OpenWorldMedics } from "./engine-openworld-medics.ts";
 import { CityWorks, type RepairPorts } from "./city-works.ts";
 import { ServiceCars, TOW_CAR } from "./engine-openworld-services.ts";
+import { StreetSweeper, takeAlong } from "./street-sweeper.ts";
 import { CityAwaited } from "./engine-openworld-joining.ts";
 import { isOutOfCar, OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import { SeatsShotAt } from "./engine-openworld-shot-seats.ts";
@@ -392,7 +394,7 @@ export type OpenWorldPorts = {
 };
 
 /** The city's services as drawn: each body on the car it is now (`ServiceCars.carOf`), and the litter near the eye. */
-type ServiceArt = { update(cars: readonly DeformableCar[], carOf: Int32Array, eyeX: number, eyeZ: number, garageDoor: number, seconds: number): void; lifted(): void; dispose(): void };
+type ServiceArt = { update(cars: readonly DeformableCar[], carOf: Int32Array, eyeX: number, eyeZ: number, garageDoor: number, seconds: number): void; lifted(): void; slide(slot: number, x: number, z: number): void; dispose(): void };
 
 /**
  * The open world's society and crowd in the engine: made when the course is up and a map is given (`startOpenWorld`), stepped with the sim (host and solo) or by the host's clock (a client), drawn each frame, and gone when the
@@ -419,6 +421,10 @@ export class OpenWorldDirector {
   /** Which cars are the bus and the rubbish truck, and their bodies and the litter as drawn. */
   private readonly serviceCars = new ServiceCars();
   private readonly garageDoor = new GarageDoor();
+  private readonly sweeper = new StreetSweeper();
+  private readonly isGone = (x: number, z: number): boolean => this.isLifted(x, z);
+  private readonly slideLitter = (slot: number, x: number, z: number): void => this.serviceArt?.slide(slot, x, z);
+  private readonly sweepUp = (x: number, z: number): void => this.unlittered(x, z);
   private serviceArt: ServiceArt | null = null;
   /** Whether a client has put its medics at the scene of the call it is hearing. */
   private sceneHeard = false;
@@ -592,7 +598,7 @@ export class OpenWorldDirector {
     this.ports = ports;
     this.culling = new OpenWorldCulling(ports.cull);
     this.people = new CarPeople(() => ports.seatTable(), (carIndex) => this.law?.riderOf(carIndex) ?? -1, (x, z) => this.sight.near(x, z, BAY_ROOM));
-    this.carLook = new CarLook({ cars: () => ports.cars(), playerCars: () => ports.cull.playerCars(), own: () => ports.ownCar(), followed: () => (ports.foot(this.lookFoot) ? null : ports.cull.followed()), traffic: () => this.traffic, towDriver: (index) => (this.serviceCars.carOf[TOW_CAR] === index ? this.people.occupantAt(index, SEAT_DRIVER) : null) });
+    this.carLook = new CarLook({ cars: () => ports.cars(), playerCars: () => ports.cull.playerCars(), own: () => ports.ownCar(), followed: () => (ports.foot(this.lookFoot) ? null : ports.cull.followed()), traffic: () => this.traffic, isSweeper: (index) => this.serviceCars.carOf[SERVICE.sweeper] === index, towDriver: (index) => (this.serviceCars.carOf[TOW_CAR] === index || this.serviceCars.carOf[SERVICE.sweeper] === index ? this.people.occupantAt(index, SEAT_DRIVER) : null) });
     this.blows = new PlayerBlows(ports);
     this.named = new NamedThings({
       crowd: () => this.crowd?.poses ?? null,
@@ -728,6 +734,11 @@ export class OpenWorldDirector {
   private readonly lifted = new Float64Array(3 * LIFTED_PIECES);
   private nextLifted = 0;
 
+  /** The street sweeper as every machine knows it; undefined while none was ever out. */
+  private sweeperCar(): DeformableCar | undefined {
+    return this.ports.cars()[this.serviceCars.carOf[SERVICE.sweeper]!];
+  }
+
   /** The litter at (x, z) is there no more: not seen on this machine from now on, and the authority tells the city, whose rows follow `CITY_HEARS_S` later at most. */
   unlittered(x: number, z: number): void {
     if (this.crowd === null) return;
@@ -859,7 +870,7 @@ export class OpenWorldDirector {
   /** For a player's report: what the city has car `id` for, as its service's car on every machine, and what the traffic and the police hold it for where they run (solo or the host). */
   holdOf(id: number): { service: string | null; traffic: { lease: string; astray: number; fetched: boolean } | null; police: string | null } {
     const service = this.serviceCars.carOf.indexOf(id);
-    return { service: ["bus", "trash truck", "tow truck"][service] ?? null, traffic: this.traffic?.holdOf(id) ?? null, police: this.law?.patrolModeOf(id) ?? null };
+    return { service: ["bus", "trash truck", "street sweeper", "tow truck"][service] ?? null, traffic: this.traffic?.holdOf(id) ?? null, police: this.law?.patrolModeOf(id) ?? null };
   }
 
   packedCity(): Uint8Array<ArrayBuffer> | null {
@@ -1154,6 +1165,7 @@ export class OpenWorldDirector {
       this.serviceCars.disown(this.crowd);
       this.traffic.step(this.seconds, dt);
       this.garageDoor.step(this.ports.cars()[this.serviceCars.carOf[TOW_CAR]!], this.ports.cars(), dt);
+      this.sweeper.step(this.sweeperCar(), this.ports.cars(), this.crowd.walkers, dt, true);
       this.people.note(this.traffic);
       this.shotSeats.step(this.seconds, dt);
       this.people.letOut(this.traffic, this.ports.cars(), dt, this.leaves);
@@ -1231,6 +1243,7 @@ export class OpenWorldDirector {
       this.law?.hearRides();
       this.clientDoors.frame(crowd.poses, this.law?.copPoses ?? null, this.ports.cars(), wallDt);
       this.garageDoor.step(this.ports.cars()[this.serviceCars.carOf[TOW_CAR]!], this.ports.cars(), wallDt);
+      this.sweeper.step(this.sweeperCar(), this.ports.cars(), crowd.walkers, wallDt, false);
     }
     if (!client && this.players !== null && this.shared !== null) {
       this.players.clearRows();
@@ -1260,6 +1273,7 @@ export class OpenWorldDirector {
     this.seatsShotAt.hear(crowd.eventLog(), crowd.crowdSeconds);
     this.serviceCars.watchBus(crowd, this.ports.cars());
     this.serviceArt?.update(this.ports.cars(), this.serviceCars.carOf, this.ray.eyeX, this.ray.eyeZ, this.garageDoor.open, crowd.crowdSeconds);
+    this.sweeper.drawLitter(this.sweeperCar(), crowd.state.litter, crowd.walkers, wallDt, this.isGone, this.slideLitter, this.sweepUp);
     this.ports.garageDoor?.(this.garageDoor.open);
     if (this.medics !== null) {
       this.medics.crew = this.serviceCars.collector(crowd, this.ports.cars());
@@ -1928,7 +1942,13 @@ export class OpenWorldDirector {
 
   private skipToMinute(crowd: CivilianCrowd, now: number, target: number): boolean {
     const skipTo = this.seconds + secondsOfGameMinutes((target - now + MINUTES_PER_GAME_DAY) % MINUTES_PER_GAME_DAY);
+    const from = tickAt(this.seconds);
     if (!crowd.skipThrough(skipTo)) return false;
+    // The car parts the sweeper would have come by meanwhile; the litter is the crowd's own.
+    for (let tick = from + 1; tick <= tickAt(skipTo); tick++) {
+      const way = sweptWay(crowd.state, tick);
+      if (way !== null) takeAlong(this.ports.cars(), way, crowd.walkers);
+    }
     this.seconds = skipTo;
     this.dayMinute = gameMinuteAt(skipTo);
     this.traffic?.clockJumped();
@@ -2146,7 +2166,7 @@ export class OpenWorldDirector {
       aboard: this.people,
     };
     const device = phone ? "phone" : "desktop";
-    this.traffic = new OpenWorldTraffic(map.places, host, this.sight, { movers: MOVER_CARS[device], kerb: KERB_CARS[device], patrol: PATROL_CARS[device], ambulance: AMBULANCE_CARS[device], service: SERVICE_CARS[device] }, this.feed, this.serviceCars.desk(map, crowd), this.towDesk(crowd));
+    this.traffic = new OpenWorldTraffic(map.places, host, this.sight, { movers: MOVER_CARS[device], kerb: KERB_CARS[device], patrol: PATROL_CARS[device], ambulance: AMBULANCE_CARS[device], service: SERVICE_CARS[device] }, this.feed, this.serviceCars.desk(map, crowd, this.people), this.towDesk(crowd));
     this.traffic.setPeople(crowd.poses);
     this.traffic.setWalkers(crowd.walkers);
     this.traffic.setTempers((resident) => traitOf(crowd.state, resident, TRAIT.aggression));

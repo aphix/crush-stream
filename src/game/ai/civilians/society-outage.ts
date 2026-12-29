@@ -14,14 +14,14 @@ import {
   TICKS_PER_GAME_HOUR,
 } from "./civilian-constants.ts";
 import { markDirty, measurePath, type CityState } from "./civilian-state.ts";
-import { SERVICE } from "./litter-table.ts";
+import { SERVICE, SERVICE_COUNT } from "./litter-table.ts";
 import { goesByBus, settleAway, waitsForAwayBus } from "./society-bus.ts";
 import { carSeatOf, clearDriveLeg, dropCarLeg } from "./society-cars.ts";
 import { stayOnArrival } from "./society-hours.ts";
 import { releaseSeat } from "./society-seats.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
 
-/** A wrecked bus or truck is off the road this long: three game hours. */
+/** A wrecked bus, rubbish truck or street sweeper is off the road this long: three game hours. */
 const REPAIR_TICKS = 3 * TICKS_PER_GAME_HOUR;
 
 /** No walk node to go on from: the car has not left its kerb yet. */
@@ -101,9 +101,9 @@ export function leaveCar(state: CityState, resident: number, tick: number): void
   }
 }
 
-/** The bus or the truck (`subject` % 2, `SERVICE`) came to grief at crowd second `seconds` near walk node `subject` / 2: it is out of service for `REPAIR_TICKS`, and whoever counted on the bus walks. */
+/** A service's car (`subject` % `SERVICE_COUNT`, `SERVICE`) came to grief at crowd second `seconds` near walk node `subject` / `SERVICE_COUNT`: it is out of service for `REPAIR_TICKS`, and whoever counted on the bus walks. */
 export function applyServiceOut(state: CityState, subject: number, seconds: number, tick: number): void {
-  const service = subject % 2;
+  const service = subject % SERVICE_COUNT;
   const until = tickAt(seconds) + REPAIR_TICKS;
   state.litter.ints[service] = until;
   state.litter.dirty = true;
@@ -119,6 +119,6 @@ export function applyServiceOut(state: CityState, subject: number, seconds: numb
       continue;
     }
     if (state.ints[base + RESIDENT_INT.alive] === 0 || state.ints[base + RESIDENT_INT.pathCount] === 0 || !goesByBus(state, resident)) continue;
-    if (state.ints[base + RESIDENT_INT.driveParkTick]! > tick && state.ints[base + RESIDENT_INT.driveLeaveTick]! < until) walkInstead(state, resident, Math.floor(subject / 2), tick);
+    if (state.ints[base + RESIDENT_INT.driveParkTick]! > tick && state.ints[base + RESIDENT_INT.driveLeaveTick]! < until) walkInstead(state, resident, Math.floor(subject / SERVICE_COUNT), tick);
   }
 }

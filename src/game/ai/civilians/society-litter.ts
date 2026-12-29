@@ -26,7 +26,7 @@ import { boardTicks } from "./civilian-leg.ts";
 import { nearestPlaceTo } from "./civilian-map-index.ts";
 import { markDirty, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
-import { readTruck, TruckClock } from "./city-transit.ts";
+import { isBesideWay, readTruck, sweptWay, TruckClock } from "./city-transit.ts";
 import { BIN_ROOM, LITTER, LITTER_CAP, NO_PIECE, PIECE, PIECE_INTS, SERVICE } from "./litter-table.ts";
 import { openAirSpot, VENUE } from "./society-venues.ts";
 
@@ -383,6 +383,18 @@ function doorOfOldest(state: CityState, current: number, kinds: number, openReac
     door = place;
   }
   return door;
+}
+
+/** What lay in the street on the way the sweeper has behind it at `tick` is gone; what stands on a bench is not. */
+export function sweepStreets(state: CityState, tick: number): void {
+  const way = sweptWay(state, tick);
+  if (way === null) return;
+  const { ints, pieceBase } = state.litter;
+  for (let slot = 0; slot < LITTER_CAP; slot++) {
+    const base = pieceBase + slot * PIECE_INTS;
+    if (ints[base + PIECE.kind] === NO_PIECE || ints[base + PIECE.y]! > 0) continue;
+    if (isBesideWay(way, ints[base + PIECE.x]! / CENTIMETRES_PER_METRE, ints[base + PIECE.z]! / CENTIMETRES_PER_METRE)) takeLitter(state, slot);
+  }
 }
 
 const truck = new TruckClock();

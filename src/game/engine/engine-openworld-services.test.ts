@@ -5,17 +5,20 @@ import { newCrowd, stepUntilShown } from "../ai/civilians/civilian-crowd.test-ut
 import { SERVICE } from "../ai/civilians/litter-table.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
+import { CarPeople } from "./engine-openworld-car-people.ts";
 import { ServiceCars, TOW_CAR } from "./engine-openworld-services.ts";
+import { SeatTable } from "../scenes/seat-table.ts";
 
 const map = buildOpenWorldMap(layOutLots());
 const PEOPLE = 60;
+const people = new CarPeople(() => new SeatTable());
 
 /** A host whose traffic has made each of `given` (service, car) in turn its service's car, and a guest who has read its log. */
 function hostAndGuest(given: readonly (readonly [service: number, car: number])[]): { host: ServiceCars; guest: ServiceCars } {
   const crowd = newCrowd(map, PEOPLE);
   stepUntilShown(crowd);
   const host = new ServiceCars();
-  const desk = host.desk(map, crowd);
+  const desk = host.desk(map, crowd, people);
   for (const [service, car] of given) desk.car(service, car);
   const guest = new ServiceCars();
   guest.hear(crowd.eventLog());
@@ -37,12 +40,12 @@ describe("given the services' cars told through the host's log", () => {
     expect([guest.carOf[SERVICE.bus], guest.carOf[SERVICE.truck]], "the guest's").toEqual([-1, 4]);
   });
 
-  // mutation: sed -i 's/^const CARS_TOLD = SERVICES + 1;/const CARS_TOLD = SERVICES;/' src/game/engine/engine-openworld-services.ts
+  // mutation: sed -i 's/^const CARS_TOLD = SERVICE_COUNT + 1;/const CARS_TOLD = SERVICE_COUNT;/' src/game/engine/engine-openworld-services.ts
   it("when the host sends the garage's tow truck out beside the bus, then who joins has both, and none once it is in again", () => {
     const crowd = newCrowd(map, PEOPLE);
     stepUntilShown(crowd);
     const host = new ServiceCars();
-    host.desk(map, crowd).car(SERVICE.bus, 8);
+    host.desk(map, crowd, people).car(SERVICE.bus, 8);
     host.tell(crowd, TOW_CAR, 10);
     const joiner = new ServiceCars();
     joiner.hear(crowd.eventLog());
@@ -57,7 +60,7 @@ describe("given the services' cars told through the host's log", () => {
     const crowd = newCrowd(map, PEOPLE);
     stepUntilShown(crowd);
     const host = new ServiceCars();
-    const desk = host.desk(map, crowd);
+    const desk = host.desk(map, crowd, people);
     const standUp = (): void => {
       desk.car(SERVICE.bus, 8);
       desk.car(SERVICE.truck, 9);
@@ -66,7 +69,7 @@ describe("given the services' cars told through the host's log", () => {
     for (let event = 0; event < EVENT_LOG_CAPACITY; event++) crowd.raiseEvent(EVENT_KIND.footChase, 0);
     const early = new ServiceCars();
     early.hear(crowd.eventLog());
-    expect([...early.carOf], "control: the log names none").toEqual([-1, -1, -1]);
+    expect([...early.carOf], "control: the log names none").toEqual([-1, -1, -1, -1]);
     standUp();
     const joiner = new ServiceCars();
     joiner.hear(crowd.eventLog());
@@ -77,7 +80,7 @@ describe("given the services' cars told through the host's log", () => {
   it("when the log is full and the phone's one car turns from the bus into the truck, then a guest who was there all along sees it turn (it drove the truck's round dressed as the bus)", () => {
     const crowd = newCrowd(map, PEOPLE);
     stepUntilShown(crowd);
-    const desk = new ServiceCars().desk(map, crowd);
+    const desk = new ServiceCars().desk(map, crowd, people);
     for (let event = 0; event < EVENT_LOG_CAPACITY; event++) crowd.raiseEvent(EVENT_KIND.footChase, 0);
     const guest = new ServiceCars();
     desk.car(SERVICE.bus, 4);
@@ -92,7 +95,7 @@ describe("given the services' cars told through the host's log", () => {
   it("when the host leaves and a guest's traffic goes on, then the cars the old host named are nobody's until his own are stood up (a parked car wore the rubbish truck's body)", () => {
     const crowd = newCrowd(map, PEOPLE);
     stepUntilShown(crowd);
-    const old = new ServiceCars().desk(map, crowd);
+    const old = new ServiceCars().desk(map, crowd, people);
     old.car(SERVICE.bus, 8);
     old.car(SERVICE.truck, 9);
     const heir = new ServiceCars();
@@ -100,7 +103,7 @@ describe("given the services' cars told through the host's log", () => {
     expect(heir.carOf[SERVICE.truck], "control: as the guest he had the old host's").toBe(9);
     heir.takeOver();
     heir.disown(crowd);
-    heir.desk(map, crowd).car(SERVICE.bus, 4);
+    heir.desk(map, crowd, people).car(SERVICE.bus, 4);
     expect([heir.carOf[SERVICE.bus], heir.carOf[SERVICE.truck]], "his bus and his truck").toEqual([4, -1]);
   });
 });

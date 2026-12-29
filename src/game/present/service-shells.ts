@@ -17,6 +17,9 @@ const TRUCK_RIB = 0x24553a;
 const HOPPER = 0x15171a;
 const HAZARD = 0xf2c21a;
 const BEACON = 0xff7a18;
+const SWEEPER_YELLOW = 0xe0a81c;
+const SWEEPER_RIB = 0xb98814;
+const BRISTLE = 0x3a3d40;
 const TOW_BLUE = 0x1f4f8f;
 const STEEL = 0x8b9299;
 const DOOR_STEEL = 0x9aa3a8;
@@ -24,8 +27,9 @@ const DOOR_STEEL = 0x9aa3a8;
 const DOOR_IN = 0.12;
 const SLAT_TALL = 0.155;
 const ORIGIN = new THREE.Vector3();
-const SHELL_NAMES = ["service-bus", "service-truck", "service-tow"] as const;
-const TOW_SHELL = 2;
+const SHELL_NAMES = ["service-bus", "service-truck", "service-sweeper", "service-tow"] as const;
+const SWEEPER_SHELL = 2;
+const TOW_SHELL = 3;
 
 /** A body `HALF_WIDTH` either side of the car's middle with the side outline `points` (z forward, y up). */
 function hull(points: readonly (readonly [number, number])[], colour: number, material: MaterialId): Piece {
@@ -56,15 +60,39 @@ function busBody(): Piece[] {
   ];
 }
 
+/** The ribbed tank over the bed of the rubbish truck and of the street sweeper, in their colours. */
+function ribbedTank(colour: number, rib: number): Piece[] {
+  const ribs = [-0.86, -1.2, -1.54, -1.88].map((z) => bothSides(z - 0.03, z + 0.03, 0.82, 2.12, rib, MAT.PAINTED_METAL));
+  return [hull([[-0.62, 0.8], [-0.62, 1.95], [-0.78, 2.15], [-2, 2.15], [-2.45, 1.75], [-2.62, 1.02], [-2.38, 0.6], [-2.16, 0.6], [-2.16, 0.8]], colour, MAT.PAINTED_METAL), ...ribs];
+}
+
 /** A small rubbish truck: a ribbed compactor over the bed, its hopper open at the back, a beacon over the cab. */
 function truckBody(): Piece[] {
-  const ribs = [-0.86, -1.2, -1.54, -1.88].map((z) => bothSides(z - 0.03, z + 0.03, 0.82, 2.12, TRUCK_RIB, MAT.PAINTED_METAL));
   return [
-    hull([[-0.62, 0.8], [-0.62, 1.95], [-0.78, 2.15], [-2, 2.15], [-2.45, 1.75], [-2.62, 1.02], [-2.38, 0.6], [-2.16, 0.6], [-2.16, 0.8]], TRUCK_GREEN, MAT.PAINTED_METAL),
-    ...ribs,
+    ...ribbedTank(TRUCK_GREEN, TRUCK_RIB),
     [box(1.5, 0.6, 0.04, 0, 0, 0).rotateX(0.22).translate(0, 1.4, -2.53), HOPPER, MAT.RUBBER],
     [box(1.76, 0.09, 0.05, 0, 0, 0).rotateX(0.22).translate(0, 1.05, -2.62), HAZARD, MAT.PAINTED_METAL],
     [cyl(0.06, 0.07, 2.15, 2.28, 10).translate(0, 0, -0.86), BEACON, MAT.PLASTIC],
+  ];
+}
+
+/** The street sweeper: the rubbish truck's tank in yellow, shut at the back, a suction mouth low across the nose with a hose up its kerb side, and a round brush before each front wheel. */
+function sweeperBody(): Piece[] {
+  const brush = (x: number): Piece[] => [
+    [cyl(0.36, 0.26, 0.03, 0.17, 14).translate(x, 0, 1.98), BRISTLE, MAT.RUBBER],
+    [cyl(0.15, 0.15, 0.17, 0.25, 12).translate(x, 0, 1.98), SWEEPER_RIB, MAT.PAINTED_METAL],
+    [box(0.08, 0.16, 0.34, x * 0.8, 0.3, 1.86), STEEL, MAT.PAINTED_METAL],
+  ];
+  return [
+    ...ribbedTank(SWEEPER_YELLOW, SWEEPER_RIB),
+    [box(1.3, 0.5, 0.04, 0, 0, 0).rotateX(0.22).translate(0, 1.4, -2.53), SWEEPER_RIB, MAT.PAINTED_METAL],
+    [box(1.76, 0.09, 0.05, 0, 0, 0).rotateX(0.22).translate(0, 1.05, -2.62), HAZARD, MAT.PAINTED_METAL],
+    [box(1.1, 0.24, 0.3, 0, 0.19, 1.9), SWEEPER_YELLOW, MAT.PAINTED_METAL],
+    [box(1, 0.07, 0.26, 0, 0.055, 1.94), HOPPER, MAT.RUBBER],
+    ...brush(-0.72),
+    ...brush(0.72),
+    [cyl(0.08, 0.08, 0.8, 1.9, 10).translate(-0.9, 0, -0.56), HOPPER, MAT.RUBBER],
+    [cyl(0.07, 0.08, 2.15, 2.19, 10).translate(0, 0, -0.86), HOPPER, MAT.RUBBER],
   ];
 }
 
@@ -92,19 +120,19 @@ function towBody(): Piece[] {
   ];
 }
 
-/** The garage's name on the tow truck's doors: a plate this big (m), this far out from the car's middle, before the door's curve. */
+/** The name on the doors of the tow truck and of the street sweeper: a plate this big (m), this far out from the car's middle, before the door's curve. */
 const NAME_PLATE = { wide: 0.78, high: 0.26, out: 0.775, y: 0.8, z: 0.1 } as const;
 
-function namePlate(): THREE.MeshStandardMaterial {
+function namePlate(ground: string, name: string, trade: string): THREE.MeshStandardMaterial {
   const map = canvasTexture(384, 128, (ctx) => {
-    ctx.fillStyle = "#1f4f8f";
+    ctx.fillStyle = ground;
     ctx.fillRect(0, 0, 384, 128);
     ctx.fillStyle = CANVAS_WHITE;
     ctx.textAlign = "center";
     ctx.font = "bold 52px sans-serif";
-    ctx.fillText("MOORE", 192, 54, 360);
+    ctx.fillText(name, 192, 54, 360);
     ctx.font = "bold 34px sans-serif";
-    ctx.fillText("AUTO BODY · TOWING", 192, 104, 360);
+    ctx.fillText(trade, 192, 104, 360);
   });
   return tagMaterial(new THREE.MeshStandardMaterial({ map, roughness: 0.55, metalness: 0.1 }), MAT.PAINTED_METAL);
 }
@@ -142,7 +170,7 @@ export class RollerDoor {
 
 type Shelled = Pick<DeformableCar, "group" | "crashed" | "deform">;
 
-/** The bodies that make a pickup the bus, another the rubbish truck and a third the tow truck, by their place in `ServiceCars.carOf`: a mesh each, hung on the car it is now, bent with the bed's cage once the car is crashed. */
+/** The bodies that make a pickup the bus, another the rubbish truck, the street sweeper or the tow truck, by their place in `ServiceCars.carOf`: a mesh each, hung on the car it is now, bent with the bed's cage once the car is crashed. */
 export class ServiceShells {
   /** The bodies on no car wait here, hidden. In the scene from the start, so its warm-up builds their shaders: WebGPU built them in the frame of the first bus, 160 ms. */
   readonly waiting = new THREE.Group();
@@ -152,11 +180,12 @@ export class ServiceShells {
   private readonly bent: boolean[] = [];
   private readonly lampGlow = tagMaterial(new THREE.MeshStandardMaterial({ color: BEACON, emissive: BEACON, emissiveIntensity: 2 }), MAT.PLASTIC);
   private readonly lamps: readonly THREE.Mesh[];
-  /** The left door's; null where there is no page to draw a name on. */
-  private plate: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial> | null = null;
+  private readonly beacon: THREE.Mesh;
+  /** The left doors'; none where there is no page to draw a name on. */
+  private readonly plates: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>[] = [];
 
   constructor() {
-    this.shells = [busBody(), truckBody(), towBody()].map((pieces, service) => {
+    this.shells = [busBody(), truckBody(), sweeperBody(), towBody()].map((pieces, service) => {
       const shell = new THREE.Mesh(painted(pieces), this.material);
       shell.name = SHELL_NAMES[service]!;
       shell.castShadow = true;
@@ -173,20 +202,30 @@ export class ServiceShells {
       this.shells[TOW_SHELL]!.add(mesh);
       return mesh;
     });
+    this.beacon = new THREE.Mesh(lamp, this.lampGlow);
+    this.beacon.position.set(0, 0.18, -0.86);
+    this.shells[SWEEPER_SHELL]!.add(this.beacon);
     if (typeof document === "undefined") return;
-    this.plate = new THREE.Mesh(new THREE.PlaneGeometry(NAME_PLATE.wide, NAME_PLATE.high), namePlate());
+    this.nameOn(TOW_SHELL, namePlate("#1f4f8f", "MOORE", "AUTO BODY · TOWING"));
+    this.nameOn(SWEEPER_SHELL, namePlate("#2b2f33", "CITY STREETS", "SWEEPER · KEEP BACK"));
+  }
+
+  private nameOn(service: number, material: THREE.MeshStandardMaterial): void {
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(NAME_PLATE.wide, NAME_PLATE.high), material);
+    this.plates.push(plate);
     for (const side of [-1, 1]) {
-      const name = side < 0 ? this.plate : this.plate.clone();
+      const name = side < 0 ? plate : plate.clone();
       name.rotation.y = (side * Math.PI) / 2;
       name.position.set(side * NAME_PLATE.out, NAME_PLATE.y, NAME_PLATE.z);
-      this.shells[TOW_SHELL]!.add(name);
+      this.shells[service]!.add(name);
     }
   }
 
-  /** Once a frame: each body on its car (`carOf`, by service), or on none; `seconds` on any clock flash the tow truck's lamps. */
+  /** Once a frame: each body on its car (`carOf`, by service), or on none; `seconds` on any clock flash the tow truck's lamps and the sweeper's beacon. */
   update(cars: readonly Shelled[], carOf: Int32Array, seconds = 0): void {
     const lit = Math.floor(seconds * FLASHES_PER_S * 2) % 2;
     for (let lamp = 0; lamp < this.lamps.length; lamp++) this.lamps[lamp]!.visible = lamp === lit;
+    this.beacon.visible = lit === 0;
     for (let service = 0; service < this.shells.length; service++) {
       const shell = this.shells[service]!;
       const car = cars[carOf[service]!];
@@ -227,9 +266,11 @@ export class ServiceShells {
     }
     this.lamps[0]!.geometry.dispose();
     this.lampGlow.dispose();
-    this.plate?.geometry.dispose();
-    this.plate?.material.map?.dispose();
-    this.plate?.material.dispose();
+    for (const { geometry, material } of this.plates) {
+      geometry.dispose();
+      material.map?.dispose();
+      material.dispose();
+    }
     this.material.dispose();
   }
 }

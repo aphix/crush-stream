@@ -53,7 +53,7 @@ import { letGoOfChild } from "./society-children.ts";
 import { clearCues } from "./society-cues.ts";
 import { isIdeaSubject } from "./society-ideas.ts";
 import { alarmAt, alarmAtKnock, callAmbulanceFor } from "./society-alarm.ts";
-import { LITTER, LITTER_COUNT } from "./litter-table.ts";
+import { LITTER, LITTER_COUNT, SERVICE_COUNT } from "./litter-table.ts";
 import { dropLitter, litterNear, takeLitter } from "./society-litter.ts";
 import { applyServiceOut, leaveCar } from "./society-outage.ts";
 import { isOutOfCar, OUT_HOW } from "./out-of-car.ts";
@@ -206,7 +206,7 @@ export function queueEvents(state: CityState, postTick: number, events: ArrayLik
 }
 
 /** The kinds whose subject is a resident, or, of a knock or an ambulance called, a dog of the table too. */
-const NAMES_A_RESIDENT: ReadonlySet<number> = new Set([EVENT_KIND.crime, EVENT_KIND.bust, EVENT_KIND.jaywalk, EVENT_KIND.sentHome, EVENT_KIND.antics, EVENT_KIND.outOfCar, EVENT_KIND.ran, EVENT_KIND.gotAway, EVENT_KIND.resisted, EVENT_KIND.brokeOut, EVENT_KIND.getaway, EVENT_KIND.carStolen, EVENT_KIND.towOut, EVENT_KIND.towIn]);
+const NAMES_A_RESIDENT: ReadonlySet<number> = new Set([EVENT_KIND.crime, EVENT_KIND.bust, EVENT_KIND.jaywalk, EVENT_KIND.sentHome, EVENT_KIND.antics, EVENT_KIND.outOfCar, EVENT_KIND.ran, EVENT_KIND.gotAway, EVENT_KIND.resisted, EVENT_KIND.brokeOut, EVENT_KIND.getaway, EVENT_KIND.carStolen, EVENT_KIND.towOut, EVENT_KIND.towIn, EVENT_KIND.sweepOut]);
 
 /** The subject of one of `NAMES_A_RESIDENT` is a resident, a wreck's a place with a door, a danger's a walk-graph node, an idea's what `ideaSubject` packs, a push's or fight's a packed pair of residents (victim + capacity * (other + 1), other -1: a player); another kind (a lone `alongside`, `walker` or `car` too) is dropped. */
 export function subjectInRange(state: CityState, kind: number, subject: number): boolean {
@@ -215,7 +215,7 @@ export function subjectInRange(state: CityState, kind: number, subject: number):
   if (kind === EVENT_KIND.danger) return subject < state.index.nodeCount;
   if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) return subject % LITTER_KINDS < LITTER_COUNT && subject % LITTER_KINDS !== LITTER.mess;
   if (kind === EVENT_KIND.fell) return subject % WORD < state.capacity;
-  if (kind === EVENT_KIND.serviceOut) return subject < 2 * state.index.nodeCount;
+  if (kind === EVENT_KIND.serviceOut) return subject < SERVICE_COUNT * state.index.nodeCount;
   if (kind === EVENT_KIND.weather) return subject < WEATHER_CHOICES.length;
   // Whether there is a dog in that slot is asked when it eats (`eatFromPlayer`), at the same tick on every machine.
   if (kind === EVENT_KIND.handFed) return dogOfSubject(subject) < state.dogs.capacity;
@@ -323,7 +323,7 @@ function changeNamed(state: CityState, event: PendingEvent, tick: number): void 
   else if (kind === EVENT_KIND.brokeOut) applyBrokeOut(state, subject, seconds);
   else if (kind === EVENT_KIND.getaway) applyGetaway(state, subject, seconds);
   else if (kind === EVENT_KIND.carStolen) applyCarStolen(state, subject, seconds);
-  else if (kind === EVENT_KIND.towOut) applyTowOut(state, subject, seconds, tick);
+  else if (kind === EVENT_KIND.towOut || kind === EVENT_KIND.sweepOut) applyTowOut(state, kind, subject, seconds, tick);
   else if (kind === EVENT_KIND.towIn) applyTowIn(state, subject, tick);
   else if (kind === EVENT_KIND.handFed) eatFromPlayer(state, subject, tick);
 }

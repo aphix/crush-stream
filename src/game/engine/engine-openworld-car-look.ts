@@ -62,8 +62,9 @@ export type LookCar = {
 
 /** What the panel needs of the open world's cars: the field's cars, which ones are players', which one is this browser's own, which one the camera rides, and the traffic (null on a client, which has none). */
 type CarLookWorld = {
-  /** Who drives car `index` when that is the garage's tow truck (-1: nobody), null when it is not: the same on every machine. */
+  /** Who drives car `index` when that is the garage's tow truck or the street sweeper (-1: nobody), null when it is neither: the same on every machine. */
   towDriver(index: number): number | null;
+  isSweeper(index: number): boolean;
   cars(): readonly LookCar[];
   playerCars(): readonly object[];
   own(): object | null;
@@ -175,7 +176,7 @@ export class CarLook {
     const towDriver = player ? null : this.world.towDriver(index);
     if (towDriver === null) return { title: titleOf(own, player, ambulance, patrol, owner, state, moving), lines };
     if (towDriver >= 0 && state !== null) lines.splice(1, 0, `driver: ${residentNameText(state, towDriver)}`);
-    return { title: "Tow truck", lines };
+    return { title: this.world.isSweeper(index) ? "Street sweeper" : "Tow truck", lines };
   }
 }
 
