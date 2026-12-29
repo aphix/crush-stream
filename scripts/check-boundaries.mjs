@@ -274,7 +274,7 @@ const HOT = {
   "src/game/engine/engine-openworld-named.ts": ["namedFits", "namedReach", "personAt", "playerAt", "namePerson", "name", "nameCar", "nameHook", "place"],
   "src/game/net/act-codec.ts": ["readNamed"],
   "src/game/net/seats-codec.ts": ["exitDoorArg", "exitDoorOf"],
-  "src/game/present/civilian-art.ts": ["update", "fadeFrame", "cut", "partPoint", "closeHand", "palmRest", "refreshSight", "selectNearest", "assignSlots", "dressSlot", "poseDummies", "drawFigures", "cacheFigureColours", "writeFigure", "clothesOf"],
+  "src/game/present/civilian-art.ts": ["update", "fadeFrame", "cut", "partPoint", "closeHand", "palmRest", "refreshSight", "selectNearest", "assignSlots", "dressSlot", "poseDummies", "drawFigures", "cacheFigureColours", "writeFigure"],
   "src/game/present/animal-art.ts": ["update", "drawRows", "placeNecks", "kindOf", "easePosture", "easeTurns", "drawBodies", "write", "finish", "groundUnder", "standOn", "drawStance", "lookAhead", "plantAt"],
   "src/game/present/animal-figure.ts": ["neckTop", "animalBody", "animalPlant", "animalLegs"],
   "src/game/engine/engine-openworld-car-look.ts": ["met", "rayIntoCar"],

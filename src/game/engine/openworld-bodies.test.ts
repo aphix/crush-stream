@@ -89,6 +89,20 @@ describe("given two people walking by an eye, one of whom is run down", () => {
     expect(marksOf(0), "on her feet").toBe(WINTER_WEAR);
     expect(marksOf(1), "lying").toBe(0);
   });
+
+  // mutation: sed -i 's/ || poses.shown\[person\] === 0 || this.struckAt/ || this.struckAt/' src/game/engine/openworld-bodies.ts
+  it("when a cable holds one of them and her row is home and dressed for later, then the body on the cable keeps what she has on", () => {
+    const { host, poses, bodies, run } = world();
+    walker(poses, 0, 3, 0);
+    run(SETTLE_STEPS);
+    const slot = bodies.slotOf(0);
+    host.ropedSlots.add(slot);
+    poses.shown[0] = 0;
+    poses.marks[0] = WINTER_WEAR;
+    run(SETTLE_STEPS);
+    expect(bodies.slotOf(0), "control: her body is still on the cable").toBe(slot);
+    expect(host.bodies.get(slot)!.look.marks! & WINTER_WEAR, "winter clothes").toBe(0);
+  });
 });
 
 describe("given somebody of 3, 7, 14, 30 or 95 walking by an eye", () => {

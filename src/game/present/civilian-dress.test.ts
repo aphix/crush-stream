@@ -3,7 +3,8 @@ import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { BACKGROUND } from "../ai/civilians/civilian-backgrounds.ts";
 import { LOOK, POLICE_HASH } from "../ai/civilians/civilian-crowd-constants.ts";
 import { colouringOf, descentOf } from "../ai/civilians/civilian-descent.ts";
-import { WINTER_WEAR } from "../ai/civilians/winter-wear.ts";
+import { MARK } from "../ai/civilians/civilian-marks.ts";
+import { HOUSE_CLOTHES, WINTER_WEAR } from "../ai/civilians/winter-wear.ts";
 import { ATTIRE } from "./civilian-art-constants.ts";
 import { dressOfLook, dressOfPerson, isPoliceLook, skinOfLook } from "./civilian-dress.ts";
 import { GREY_HAIRS, HAIRS, OUTFIT, type DriverLook } from "./driver-look.ts";
@@ -101,7 +102,7 @@ describe("given two thousand crowd looks in the cold, as children and grown up",
     return (row[FLAGS_AT * FLOATS]! & (SHORT_SLEEVES | HEELS)) !== 0 || row[CUTS_AT * FLOATS + 1]! > 0;
   };
 
-  // mutation: sed -i 's/^  if (isLight) out.outfit = OUTFIT.LONG_SLEEVE;$//' src/game/present/civilian-dress.ts
+  // mutation: sed -i 's/ || out.outfit === OUTFIT.TOP) out.outfit = OUTFIT.LONG_SLEEVE;/) out.outfit = OUTFIT.LONG_SLEEVE;/' src/game/present/civilian-dress.ts
   it("when they are dressed for it, then nobody has bare arms or legs, as many have in the warm", () => {
     for (const age of AGES) {
       expect(looks.filter((look) => isBare(worn(look, age, 0))).length, `bare arms or legs at ${age} in the warm`).toBeGreaterThan(LOOKS / 4);
@@ -110,26 +111,41 @@ describe("given two thousand crowd looks in the cold, as children and grown up",
   });
 
   // mutation: sed -i 's/out.hat ??= capOf(scrambled)/out.hat = capOf(scrambled)/' src/game/present/civilian-dress.ts
-  it("when they are dressed for it, then a suit and a cap stay as they are, trousers keep their colour, and only a grown-up's top gives way to a coat of another", () => {
-    let coats = 0;
+  it("when they are dressed for it, then a suit and a cap stay as they are, everything keeps its colour, and more have a cap on", () => {
     let caps = 0;
     for (const look of looks) {
       for (const age of AGES) {
         const warm = worn(look, age, 0);
         const cold = worn(look, age, WINTER_WEAR);
-        const hasCoat = warm.outfit !== OUTFIT.SUIT && cold.outfit === OUTFIT.SUIT;
-        coats += Number(hasCoat);
         caps += Number(warm.hat === null && cold.hat !== null);
-        if (hasCoat) expect(age, "the age of somebody in a coat").toBeGreaterThanOrEqual(18);
-        else expect(cold.shirt, "her top's colour").toBe(warm.shirt);
-        if (warm.outfit === OUTFIT.SUIT) expect(cold.outfit, "a suit").toBe(OUTFIT.SUIT);
+        expect(cold.shirt, "her top's colour").toBe(warm.shirt);
+        expect(cold.outfit === OUTFIT.SUIT, "in a suit").toBe(warm.outfit === OUTFIT.SUIT);
         if (warm.hat !== null) expect(cold.hat, "a cap she has anyway").toBe(warm.hat);
         expect(cold.pants, "her trousers' colour").toBe(warm.pants);
         expect(cold.hair, "her hair").toBe(warm.hair);
       }
     }
-    expect(coats, "coats").toBeGreaterThan(LOOKS / 10);
     expect(caps, "caps put on").toBeGreaterThan(LOOKS / 4);
+  });
+
+  // mutation: sed -i 's/ \&\& mourningDim(out.marks!) === 1) out.hat/) out.hat/' src/game/present/civilian-dress.ts
+  it("when they mourn, then nobody bares arms or legs, and nobody has a cap on who has none in the warm", () => {
+    const dressed = looks.map((look) => ({ warm: worn(look, 30, MARK.mourning), cold: worn(look, 30, WINTER_WEAR | MARK.mourning) }));
+    expect(dressed.filter(({ cold }) => isBare(cold)), "bare arms or legs").toHaveLength(0);
+    expect(dressed.filter(({ warm, cold }) => warm.hat !== cold.hat), "another cap than in the warm").toHaveLength(0);
+  });
+
+  // mutation: sed -i 's/(marks \& (WINTER_WEAR | HOUSE_CLOTHES)) === WINTER_WEAR/(marks \& WINTER_WEAR) !== 0/' src/game/present/civilian-dress.ts
+  it("when they are in bed or at their own table, then each wears what she wears in the warm", () => {
+    let others = 0;
+    for (const look of looks) {
+      const warm = worn(look, 30, 0);
+      const inside = worn(look, 30, WINTER_WEAR | HOUSE_CLOTHES);
+      expect(inside.outfit, "outfit").toBe(warm.outfit);
+      expect(inside.hat, "cap").toBe(warm.hat);
+      others += Number(worn(look, 30, WINTER_WEAR).outfit !== warm.outfit);
+    }
+    expect(others, "control: people who wear something else outside").toBeGreaterThan(LOOKS / 4);
   });
 });
 

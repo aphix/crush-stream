@@ -415,11 +415,11 @@ export class OpenWorldBodies {
     poses.z[civilian] = _torso.z;
   }
 
-  /** A weather somebody picked has her in other clothes at once, but not where she lies struck. */
+  /** A weather somebody picked has her in other clothes at once, but not where she lies struck, nor while her row is out of sight and only her body, on a cable or lying, is not. */
   private changeClothes(body: number, poses: CrowdPoses): void {
     const person = this.resident[body]!;
     const look = this.looks[body]!;
-    if (person >= this.held.length || this.struckAt[body]! > -Infinity || ((poses.marks[person]! ^ (look.marks ?? 0)) & WINTER_WEAR) === 0) return;
+    if (person >= this.held.length || poses.shown[person] === 0 || this.struckAt[body]! > -Infinity || ((poses.marks[person]! ^ (look.marks ?? 0)) & WINTER_WEAR) === 0) return;
     dressOfRow(poses, person, look);
     this.host.dress(this.slot[body]!, look);
   }

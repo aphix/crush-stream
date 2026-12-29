@@ -3,12 +3,12 @@ import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { LOOK, POLICE_HASH } from "../ai/civilians/civilian-crowd-constants.ts";
 import { DARK_HAIRS, DARK_TONE, hairOf, toneOf } from "../ai/civilians/civilian-descent.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
-import { WINTER_WEAR } from "../ai/civilians/winter-wear.ts";
-import { ATTIRE_DRAWS, ATTIRE_WEAR, ATTIRE, CAP_COLOURS, LOOK_FIELD, LOOK_SCRAMBLE, MOUSTACHE_DRAWS, SHADES_DRAWS, WINTER_CAPS, WINTER_COATS } from "./civilian-art-constants.ts";
+import { HOUSE_CLOTHES, WINTER_WEAR } from "../ai/civilians/winter-wear.ts";
+import { ATTIRE_DRAWS, ATTIRE_WEAR, ATTIRE, CAP_COLOURS, LOOK_FIELD, LOOK_SCRAMBLE, MOUSTACHE_DRAWS, SHADES_DRAWS, WINTER_CAPS } from "./civilian-art-constants.ts";
 import { GREY_HAIRS, HAIRS, OUTFIT, type DriverLook } from "./driver-look.ts";
 import { COP_LOOK } from "./dummy-dress.ts";
 import { FACE, FACES } from "./dummy-faces.ts";
-import { isUnderAge } from "./dummy-person.ts";
+import { isUnderAge, mourningDim } from "./dummy-person.ts";
 
 /** The men's faces: the reference's two without a name (the president's and the elder's are people of the course, and the cap man's wears dark glasses). */
 const MAN_FACES = [FACE.MAN, FACE.COP] as const;
@@ -64,7 +64,7 @@ export function dressOfPerson(look: number, colouring: number, marks: number, ag
   out.age = age;
   const young = isUnderAge(out);
   if (young) out.mustache = false;
-  if ((marks & WINTER_WEAR) !== 0) wrapUp(look, young, out);
+  if ((marks & (WINTER_WEAR | HOUSE_CLOTHES)) === WINTER_WEAR) wrapUp(look, out);
   const isGrey = GREY_HAIRS.includes(out.hair);
   if (colouring === 0) {
     if (isGrey && age < GREY_FROM) out.hair = HAIRS[(look & LOOK.hashMask) % UNGREYED]!;
@@ -74,19 +74,12 @@ export function dressOfPerson(look: number, colouring: number, marks: number, ag
   if (isGrey ? age < GREY_FROM : young || !DYED_HAIRS.includes(out.hair)) out.hair = HAIRS[hairOf(colouring)]!;
 }
 
-/** Long sleeves and long trousers over whatever bares arms or legs, in its own colours but for a coat's. */
-function wrapUp(look: number, young: boolean, out: DriverLook): void {
+/** Long sleeves and long trousers over whatever bares arms or legs, in its own colours. */
+function wrapUp(look: number, out: DriverLook): void {
   const scrambled = scrambleLook(look);
-  const draw = fieldOf(scrambled, LOOK_FIELD.cap);
-  const isLight = out.outfit === OUTFIT.TEE || out.outfit === OUTFIT.TOP;
-  if (isLight && !young && draw >= (1 << LOOK_FIELD.cap.bits) - WINTER_COATS) {
-    const coats = ATTIRE_WEAR[ATTIRE.SUIT]!.shirts;
-    out.outfit = OUTFIT.SUIT;
-    out.shirt = coats[fieldOf(scrambled, LOOK_FIELD.shirt) % coats.length]!;
-    return;
-  }
-  if (isLight) out.outfit = OUTFIT.LONG_SLEEVE;
-  if (out.outfit === OUTFIT.LONG_SLEEVE && draw < WINTER_CAPS) out.hat ??= capOf(scrambled);
+  if (out.outfit === OUTFIT.TEE || out.outfit === OUTFIT.TOP) out.outfit = OUTFIT.LONG_SLEEVE;
+  // Mourning darkens no cap.
+  if (out.outfit === OUTFIT.LONG_SLEEVE && fieldOf(scrambled, LOOK_FIELD.cap) < WINTER_CAPS && mourningDim(out.marks!) === 1) out.hat ??= capOf(scrambled);
 }
 
 /** `out` dressed as crowd look `look` says: build (the look's own woman bit), today's clothes, hair, cap, face; the same look always dresses the same. Returns the attire the look drew. */

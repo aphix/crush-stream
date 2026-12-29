@@ -65,9 +65,8 @@ export const ATTIRE_WEAR: readonly AttireWear[] = [
   { outfitMan: OUTFIT.LONG_SLEEVE, outfitWoman: OUTFIT.LONG_SLEEVE, shirts: RIDER_COLOURS, trousers: RIDER_TROUSERS, capSixteenths: 16 },
 ];
 
-/** In the cold, of 16 people who wear no suit this many have a cap on, and of 16 grown-ups in a tee or a top this many wear a suit's jacket as a coat. */
+/** In the cold, of 16 people who wear no suit this many have a cap on. */
 export const WINTER_CAPS = 7;
-export const WINTER_COATS = 4;
 /** A look's bit fields once scrambled: where each starts and how wide it is (attire 4, shirt 4, trousers 3, hair 5, cap 4, moustache 4, shades 3, face 2). The woman bit is not one: it is read raw (`LOOK`). */
 export const LOOK_FIELD = {
   attire: { shift: 1, bits: 4 },

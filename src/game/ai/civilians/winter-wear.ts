@@ -5,8 +5,9 @@ import { EVENT_CODE, VISIT_BASE } from "./civilian-names.ts";
 import type { CityState } from "./civilian-state.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
 
-/** The bit of `CrowdPoses.marks` past `marksWord`'s own. */
+/** The bits of `CrowdPoses.marks` past `marksWord`'s own: winter clothes to go out in, and that she is in bed or at her own table without them (a tow truck's driver is called straight from there). */
 export const WINTER_WEAR = 1 << 22;
+export const HOUSE_CLOTHES = 1 << 23;
 
 /** Whoever sets out dresses for this many game hours: next to nobody is on the go for longer without once being out of sight, and only there does she change. */
 const OUTING_HOURS = 30;
@@ -30,8 +31,8 @@ function setOutTick({ ints }: CityState, resident: number, tick: number): number
     if (code < VISIT_BASE) continue;
     const purpose = code - VISIT_BASE;
     const walked = ints[line + HISTORY_FIELD.tick]!;
-    // Whoever moved house since rested at the old one: no place of an outing.
-    const isOut = purpose !== NEED.rest && (ints[line + HISTORY_FIELD.subject] !== home || isOutdoorPurpose(purpose));
+    // Whoever moved house since rested at the old one: no place of an outing. A dog's walk is logged as one to her home.
+    const isOut = purpose !== NEED.rest && (newest < 0 || ints[line + HISTORY_FIELD.subject] !== home || isOutdoorPurpose(purpose));
     if (newest < 0) newest = walked;
     if ((wasOut && !isOut) || newest - walked > OUTING_HOURS * TICKS_PER_GAME_HOUR) return setOut;
     wasOut ||= isOut;
