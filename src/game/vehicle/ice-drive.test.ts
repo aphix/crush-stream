@@ -14,7 +14,7 @@ const TOWN_SPEED = 11;
 type Drive = (car: ReturnType<typeof makeCar>, input: DriveInput, dt: number) => void;
 
 afterEach(() => {
-  FLAT_GROUND.setFrost(0);
+  FLAT_GROUND.setFrost(0, 0);
   setGround(null);
 });
 
@@ -65,9 +65,9 @@ describe("given a dry road", () => {
   // mutation: sed -i 's/_pedal\[18\] = dryTires ? 1 : 1 -/_pedal[18] = dryTires ? 1 : 0.999999 -/' src/game/vehicle/car-drive.ts
   it("when three kinds of cars are driven through every control, then they go as they did before there was ice, to the bit, and again once ice has gone", () => {
     expect(driveDigest(), "before any ice").toBe("199544e9");
-    FLAT_GROUND.setFrost(1);
+    FLAT_GROUND.setFrost(1, 0);
     expect(driveDigest(), "control: on ice").not.toBe("199544e9");
-    FLAT_GROUND.setFrost(0);
+    FLAT_GROUND.setFrost(0, 0);
     expect(driveDigest(), "dry again").toBe("199544e9");
   });
 });
@@ -76,7 +76,7 @@ describe("given a street under a full glaze of ice", () => {
   // mutation: sed -i 's/^  iceBrake: 0.8,/  iceBrake: 0,/' src/game/vehicle/car-drive.ts
   it("when the player brakes his sedan from 11 m/s, then it takes at least 2.5 times the dry road, and letting go of the gas never stops it sooner", () => {
     const dry = stopsIn(TOWN_SPEED, { brake: 1 });
-    FLAT_GROUND.setFrost(1);
+    FLAT_GROUND.setFrost(1, 0);
     const icy = stopsIn(TOWN_SPEED, { brake: 1 });
     expect(icy, `metres on ice, ${dry.toFixed(1)} in the dry`).toBeGreaterThan(2.5 * dry);
     expect(stopsIn(TOWN_SPEED, {}), "metres off the gas").toBeGreaterThan(icy);
@@ -95,12 +95,13 @@ describe("given a street under a full glaze of ice", () => {
       return car.yaw;
     };
     const dry = { stop: stopsIn(TOWN_SPEED, { brake: 1 }, applyAiDrive), yaw: bend() };
-    FLAT_GROUND.setFrost(1);
+    FLAT_GROUND.setFrost(1, 0);
     expect(stopsIn(TOWN_SPEED, { brake: 1 }, applyAiDrive), "metres to stop").toBeCloseTo(dry.stop, 6);
     expect(bend(), "the way it faces after the bend (rad)").toBeCloseTo(dry.yaw, 6);
     expect(dry.yaw, "control: it bent").toBeGreaterThan(0.5);
   });
 
+  // mutation: sed -i 's/Math.max((1 - ICE_GRIP) \* ice, (1 - SNOW_GRIP) \* snow)/(1 - ICE_GRIP) * ice/' src/game/world/ground.ts
   // mutation: sed -i 's/Math.min(DRY_GRIPS\[surface\]!, this.slick);/DRY_GRIPS[surface]! * this.slick;/' src/game/world/ground.ts
   it("when the grip of each ground is asked, then none is better than ice and none worse than ice makes it, half a glaze is between, and another ground is dry", () => {
     const grounds = SURFACE_IDS.map((_, surface) => {
@@ -110,12 +111,14 @@ describe("given a street under a full glaze of ice", () => {
     });
     const asphalt = SURFACE_IDS.indexOf(SURFACE.asphalt);
     for (const [surface, ground] of grounds.entries()) {
-      ground.setFrost(1);
+      ground.setFrost(1, 0);
       expect(ground.frictionAt(0, 0), `${SURFACE_IDS[surface]} under ice`).toBeCloseTo(0.25, 6);
-      ground.setFrost(0.5);
+      ground.setFrost(0.5, 0);
       expect(ground.frictionAt(0, 0), `${SURFACE_IDS[surface]} half iced`).toBeGreaterThan(0.25);
     }
     expect(grounds[asphalt]!.frictionAt(0, 0), "asphalt half iced").toBeCloseTo(0.625, 6);
+    grounds[asphalt]!.setFrost(0.5, 1);
+    expect(grounds[asphalt]!.frictionAt(0, 0), "asphalt half iced under deep snow: the worse of the two").toBeCloseTo(0.35, 6);
     expect(FLAT_GROUND.frictionAt(0, 0), "a ground no ice came to").toBe(1);
   });
 });

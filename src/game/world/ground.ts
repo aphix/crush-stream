@@ -15,8 +15,9 @@ export const DISC_RADIUS = 48;
 /** A body whose lowest point is this far (m) under the fleet disc's top, over no floor, has fallen off its rim. */
 const RIM_DROP = 0.01;
 
-/** What anything grips a full glaze of ice with (dry asphalt: 1). */
+/** What anything grips a full glaze of ice, and deep snow, with (dry asphalt: 1). */
 const ICE_GRIP = 0.25;
+const SNOW_GRIP = 0.35;
 
 const _out = new Float64Array(HIT_SIZE);
 const _q = new Float64Array(PQ_SIZE);
@@ -43,13 +44,13 @@ function ask(g: Ground, x: number, z: number, y: number): void {
 export class Ground extends Surface {
   /** The ground ends at a rim (the fleet disc's, with or without its ramps): `fellOffRim` judges a body past it. */
   rimmed = false;
-  /** The most anything of it grips with now: 1 in the dry, `ICE_GRIP` under a full glaze. */
+  /** The most anything of it grips with now: 1 in the dry, `ICE_GRIP` under a full glaze, `SNOW_GRIP` under snow. */
   slick = 1;
 
-  /** It is glazed over by this much (0: dry again, to the bit, to 1): the best grip goes first, and mud under ice is no worse than ice. */
-  setFrost(ice: number): void {
-    this.slick = 1 - (1 - ICE_GRIP) * ice;
-    if (ice === 0) {
+  /** It is glazed and snowed over by this much (0 to 1; both 0: dry again, to the bit), the worse of the two: the best grip goes first, and mud under ice is no worse than ice. */
+  setFrost(ice: number, snow: number): void {
+    this.slick = 1 - Math.max((1 - ICE_GRIP) * ice, (1 - SNOW_GRIP) * snow);
+    if (ice === 0 && snow === 0) {
       this.grips = DRY_GRIPS;
       return;
     }

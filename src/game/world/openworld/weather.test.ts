@@ -44,7 +44,7 @@ describe("given two machines in one room, each working out the weather from the 
     let different = 0;
     for (let minute = 0; minute < 10 * DAY; minute += 7) {
       weatherAt(SEEDS[0]!, minute, "auto", lived);
-      weatherAt(SEEDS[0]!, minute, "auto", Object.assign(joined, { rain: 1, flakes: 1, storm: 1, fog: 1, cover: 1, wind: 1, wet: 1, ice: 1, cold: 1 }));
+      weatherAt(SEEDS[0]!, minute, "auto", Object.assign(joined, { rain: 1, flakes: 1, storm: 1, fog: 1, cover: 1, wind: 1, wet: 1, ice: 1, snow: 1, cold: 1 }));
       weatherAt(SEEDS[1]!, minute, "auto", elsewhere);
       for (const kind of KINDS) if (!Object.is(lived[kind], joined[kind])) misses.note(`${kind} at minute ${minute}: ${lived[kind]} and ${joined[kind]}`);
       if (lived.rain !== elsewhere.rain) different++;
@@ -130,14 +130,14 @@ describe("given a month of the cold and the mild spells of forty cities", () => 
       let isEarly = false;
       for (const spell of spellsOf(seed, FIRST_NOON, FIRST_NOON + DAYS * DAY)) {
         for (let minute = spell.from + 20; minute < spell.to; minute += 10) {
-          const { rain, flakes, storm, ice, cold } = weatherAt(seed, minute, "auto", now);
+          const { rain, flakes, storm, ice, snow, cold } = weatherAt(seed, minute, "auto", now);
           if (rain === 0) continue;
           if (cold < 0.55) {
             seen.mild++;
             if (flakes !== 0 || ice !== 0) misses.note(`seed ${seed} at ${minute}: ${flakes} snow, ${ice} ice at a cold of ${cold}`);
           } else if (cold > 0.62 && cold < 0.65) {
             seen.glazed++;
-            if (!(ice > 0.5) || flakes !== 0) misses.note(`seed ${seed} at ${minute}: ${ice} ice at a cold of ${cold}`);
+            if (!(ice > 0.5 * (1 - snow)) || flakes !== 0) misses.note(`seed ${seed} at ${minute}: ${ice} ice at a cold of ${cold}`);
           } else if (cold > 0.68 && cold < 0.72) {
             seen.sleet++;
             if (!(flakes > 0.1 && flakes < 0.9)) misses.note(`seed ${seed} at ${minute}: ${flakes} snow at a cold of ${cold}`);
@@ -153,6 +153,33 @@ describe("given a month of the cold and the mild spells of forty cities", () => 
     expect(misses.count, misses.report("what falls goes by the cold")).toBe(0);
     for (const kind of ["mild", "glazed", "sleet", "snow"] as const) expect(seen[kind], `${kind}: looks`).toBeGreaterThan(20);
     expect(citiesInAWeek, "cities of 40 with frozen weather in their first week").toBeGreaterThan(20);
+  });
+});
+
+describe("given a city in which it snows for two hours or more, with no more snow for half a day after", () => {
+  const snowfall = SEEDS.flatMap((seed) => {
+    const spells = spellsOf(seed, FIRST_NOON, FIRST_NOON + DAYS * DAY);
+    const middleOf = (spell: Spell): Weather => weatherAt(seed, (spell.from + spell.to) / 2, "auto", newWeather());
+    const alone = spells.find((spell) => {
+      const lyingBefore = weatherAt(seed, spell.from - 1, "auto", newWeather()).snow;
+      const after = spells.filter(({ from }) => from > spell.to && from < spell.to + 13 * HOUR);
+      return spell.rain > 0 && middleOf(spell).cold > 0.8 && lyingBefore === 0 && spell.to - spell.from > 2 * HOUR && after.every((other) => middleOf(other).cold < 0.6);
+    });
+    return alone === undefined ? [] : [{ seed, spell: alone }];
+  })[0]!;
+  const at = (minute: number): Weather => weatherAt(snowfall.seed, minute, "auto", newWeather());
+
+  // mutation: sed -i 's/melt: 10 \* HOUR/melt: 80/' src/game/world/openworld/weather.ts
+  // mutation: sed -i 's/let near = stretch - LINGERS;/let near = stretch - 1;/' src/game/world/openworld/weather.ts
+  // mutation: sed -i 's/^  out.wet \*= 1 - out.snow;/  void 0;/' src/game/world/openworld/weather.ts
+  it("when an hour of it has fallen, then it covers the ground, where no water shows; it is still there five hours after the last flake and gone after twelve, never deeper from one hour to the next", () => {
+    const { from, to } = snowfall.spell;
+    expect(at(from + 5).snow, "five minutes in").toBeLessThan(0.1);
+    expect(at(from + 62).snow, "an hour in").toBeGreaterThan(0.95);
+    expect(at(from + 62).wet, "water an hour in").toBeLessThan(0.05);
+    expect(at(to + 5 * HOUR).snow, "five hours after").toBeGreaterThan(0.4);
+    expect(at(to + 12 * HOUR).snow, "twelve hours after").toBe(0);
+    for (let hour = 0; hour < 12; hour++) expect(at(to + (hour + 1) * HOUR).snow, `${hour + 1} hours after`).toBeLessThanOrEqual(at(to + hour * HOUR).snow);
   });
 });
 
@@ -191,6 +218,7 @@ describe("given a weather the player picked", () => {
       }
       expect(first.rain > 0, `${choice} rains`).toBe(choice !== "clear" && choice !== "fog");
       expect(first.flakes, `${choice}: the share that falls as snow`).toBe(choice === "snow" ? 1 : choice === "sleet" ? 0.5 : 0);
+      expect(first.snow > 0, `${choice} lies`).toBe(choice === "snow" || choice === "sleet");
       expect(first.ice > 0, `${choice} glazes the ground`).toBe(choice === "ice" || choice === "sleet");
       expect(first.fog > 0, `${choice} is foggy`).toBe(choice === "fog");
       expect(first.storm > 0, `${choice} thunders`).toBe(choice === "storm");

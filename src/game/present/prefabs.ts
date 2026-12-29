@@ -16,6 +16,7 @@ import { PARK_LAMP } from "../world/openworld/openworld-park.ts";
 import { LAMP_FROM_CURB, LAYOUT } from "../world/openworld/openworld-constants.ts";
 import { assetParts, disposeAssetMaterials, familyOf, isAssetFamily, makeAssetMaterials } from "./scenery-assets-art.ts";
 import { PREFAB } from "../world/constants.ts";
+import { applySnowTracks } from "./engine-marks.ts";
 import { dressPaving } from "./ground-relief.ts";
 import { buildingPieces, HALF as BLOCK_HALF } from "./facade-mesh.ts";
 import { disposeFacadeMaterials, type FacadeStyle, homeStyle, makeFacadeMaterials, splitFacadeSkin } from "./facades.ts";
@@ -287,6 +288,7 @@ export const raceTextures = once((): RaceTextures => {
 function paved(tex: RaceTextures): THREE.MeshStandardMaterial {
   const material = tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, map: tex.concrete, color: tex.concreteGain, roughness: 0.92, metalness: 0.04 }), MAT.CONCRETE);
   dressPaving(material);
+  applySnowTracks(material);
   return material;
 }
 

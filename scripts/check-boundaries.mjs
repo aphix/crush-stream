@@ -72,7 +72,7 @@ const HOT = {
   "src/game/engine/onfoot-shared.ts": ["knockOwnWalker", "dragOwnWalker"],
   "src/game/present/engine-ragdoll.ts": ["dollMotion", "dragDoll", "shiftDoll", "spawnOf", "removeDummy"],
   "src/game/present/civilian-figure.ts": ["writeFigureMatrix"],
-  "src/game/present/engine-marks.ts": ["paint", "wipeGpu"],
+  "src/game/present/engine-marks.ts": ["paint", "wipeGpu", "press", "walk"],
   "src/game/engine/body-follow.ts": ["recordTarget", "followAnchor"],
   "src/game/engine/people-index.ts": ["personOf", "kindOf", "idOf"],
   "src/game/engine/openworld-shared.ts": ["hear", "fresh", "bodyRecords", "drawnAt", "writePoseRows", "poseRows", "hide", "writeDummies", "threw", "dummy", "took", "personOfDummy", "knows", "giveBackRows", "unfollowRecorded", "placeable", "sortByDistance", "place", "drewBody", "drewDummy", "throwDummy", "reapDummies", "stale", "forgetDummy", "drawFigure"],

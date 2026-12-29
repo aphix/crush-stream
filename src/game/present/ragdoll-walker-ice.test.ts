@@ -18,7 +18,7 @@ let system: RagdollSystem | null = null;
 afterEach(() => {
   system?.dispose();
   system = null;
-  FLAT_GROUND.setFrost(0);
+  FLAT_GROUND.setFrost(0, 0);
 });
 
 type Run = { metres: number; stayedUp: boolean };
@@ -27,7 +27,7 @@ type Run = { metres: number; stayedUp: boolean };
 async function stopFrom(speed: number, ice: number, { slot = WALKER_SLOT, inRoom = false } = {}): Promise<Run> {
   system?.dispose();
   const sys = (system = await flatSystem());
-  activeGround().setFrost(ice);
+  activeGround().setFrost(ice, 0);
   sys.startWalker(new THREE.Vector3(0, 0, 0), 0, { cop: false, look: driverLook(0, 0) }, slot);
   const walker = sys.walkers[slot]!;
   if (inRoom) walker.floor.boxes = ROOM;

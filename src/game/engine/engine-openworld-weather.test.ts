@@ -107,12 +107,12 @@ describe("given a steady rain on a night that grows cold enough to freeze it", (
 describe("given a street a host has iced over", () => {
   afterEach(() => {
     setGround(null);
-    FLAT_GROUND.setFrost(0);
-    DISC_GROUND.setFrost(0);
+    FLAT_GROUND.setFrost(0, 0);
+    DISC_GROUND.setFrost(0, 0);
   });
 
-  // mutation: sed -i '/^      this.freeze(activeGround(), this.due.ice);/d' src/game/engine/engine-openworld-weather.ts
-  // mutation: sed -i 's/^    this.freeze(null, 0);/    void 0;/' src/game/engine/engine-openworld-weather.ts
+  // mutation: sed -i '/^      this.freeze(activeGround(), this.due.ice, this.due.snow);/d' src/game/engine/engine-openworld-weather.ts
+  // mutation: sed -i 's/^    this.freeze(null, 0, 0);/    void 0;/' src/game/engine/engine-openworld-weather.ts
   it("when he and a guest drive on it, then both have the ice's grip, by the weather and not by what is eased for the eye; once the city is left the ground is dry", () => {
     const host = new Machine(true);
     host.run(2, "auto");
@@ -128,7 +128,14 @@ describe("given a street a host has iced over", () => {
     expect(FLAT_GROUND.frictionAt(0, 0), "the guest's grip").toBe(0.25);
   });
 
-  // mutation: sed -i 's/^    if (this.ground !== ground) this.ground?.setFrost(0);/    void 0;/' src/game/engine/engine-openworld-weather.ts
+  // mutation: sed -i 's/this.due.ice, this.due.snow);/this.due.ice, 0);/' src/game/engine/engine-openworld-weather.ts
+  it("when snow lies in the street, then it grips a little better than ice and far worse than the dry road", () => {
+    const host = new Machine(true);
+    host.run(2, "snow");
+    expect(FLAT_GROUND.frictionAt(0, 0), "the grip on snow").toBeCloseTo(0.35, 6);
+  });
+
+  // mutation: sed -i 's/^    if (this.ground !== ground) this.ground?.setFrost(0, 0);/    void 0;/' src/game/engine/engine-openworld-weather.ts
   it("when the course is built anew, then the new ground is iced within a second or so and the old one is dry", () => {
     const host = new Machine(true);
     host.run(2, "ice");
@@ -204,7 +211,8 @@ describe("given a host who picks a weather and a guest in his room", () => {
 
   // mutation: sed -i '/^    now.ice += /d' src/game/engine/engine-openworld-weather.ts
   // mutation: sed -i 's/^    now.flakes += .*/    now.flakes = 0;/' src/game/engine/engine-openworld-weather.ts
-  it("when the host picks sleet, then he, a guest who heard of it and one who joins an hour later all have as much snow in the air and ice on the street", () => {
+  // mutation: sed -i '/^    now.snow += /d' src/game/engine/engine-openworld-weather.ts
+  it("when the host picks sleet, then he, a guest who heard of it and one who joins an hour later all have as much snow in the air and lying, and ice on the street", () => {
     const host = new Machine(true);
     const guest = new Machine(false);
     host.run(2, "sleet");
@@ -216,6 +224,7 @@ describe("given a host who picks a weather and a guest in his room", () => {
     for (const [who, { weather }] of Object.entries({ host, guest, late })) {
       expect(weather.now.flakes, `${who}: snow in what falls`).toBeCloseTo(0.5, 2);
       expect(weather.now.ice, `${who}: ice on the street`).toBeCloseTo(0.5, 2);
+      expect(weather.now.snow, `${who}: snow that lies`).toBeCloseTo(0.3, 2);
     }
   });
 
