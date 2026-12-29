@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { EVENT_KIND, EVENT_LEAD_TICKS, DECISION_HZ } from "../ai/civilians/civilian-constants.ts";
 import { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { CROWD_RESIDENTS, CROWD_SEED, newCrowd } from "../ai/civilians/civilian-crowd.test-util.ts";
@@ -6,6 +6,7 @@ import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
 import { CivilianRemote } from "../ai/civilians/civilian-remote.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
+import { DISC_GROUND, FLAT_GROUND, setGround } from "../world/ground.ts";
 import { newWeather, weatherAt, type Stroke, type Weather, type WeatherChoice } from "../world/openworld/weather.ts";
 import { OpenWorldWeather } from "./engine-openworld-weather.ts";
 
@@ -100,6 +101,41 @@ describe("given a steady rain on a night that grows cold enough to freeze it", (
     solo.run(0.9, "auto");
     expect(solo.drawn.length, "drawn again").toBeGreaterThan(drawn);
     expect(solo.weather.now.ice, "the ice drawn").toBeGreaterThan(ice);
+  });
+});
+
+describe("given a street a host has iced over", () => {
+  afterEach(() => {
+    setGround(null);
+    FLAT_GROUND.setFrost(0);
+    DISC_GROUND.setFrost(0);
+  });
+
+  // mutation: sed -i '/^      this.freeze(activeGround(), this.due.ice);/d' src/game/engine/engine-openworld-weather.ts
+  // mutation: sed -i 's/^    this.freeze(null, 0);/    void 0;/' src/game/engine/engine-openworld-weather.ts
+  it("when he and a guest drive on it, then both have the ice's grip, by the weather and not by what is eased for the eye; once the city is left the ground is dry", () => {
+    const host = new Machine(true);
+    host.run(2, "auto");
+    expect(FLAT_GROUND.frictionAt(0, 0), "on a clear morning").toBe(1);
+    host.run(2 * FRAME, "ice");
+    expect(host.weather.now.ice, "control: the ice drawn two frames after the pick").toBeLessThan(0.1);
+    expect(FLAT_GROUND.frictionAt(0, 0), "the host's grip").toBe(0.25);
+    host.weather.stop();
+    expect(FLAT_GROUND.frictionAt(0, 0), "after he left").toBe(1);
+    const guest = new Machine(false);
+    guest.crowd.hear(host.crowd.eventLog());
+    guest.run(LEAD_S + 4, null);
+    expect(FLAT_GROUND.frictionAt(0, 0), "the guest's grip").toBe(0.25);
+  });
+
+  // mutation: sed -i 's/^    if (this.ground !== ground) this.ground?.setFrost(0);/    void 0;/' src/game/engine/engine-openworld-weather.ts
+  it("when the course is built anew, then the new ground is iced within a second or so and the old one is dry", () => {
+    const host = new Machine(true);
+    host.run(2, "ice");
+    setGround(DISC_GROUND);
+    host.run(1.5, "ice");
+    expect(DISC_GROUND.frictionAt(0, 0), "the new ground").toBe(0.25);
+    expect(FLAT_GROUND.frictionAt(0, 0), "the old one").toBe(1);
   });
 });
 

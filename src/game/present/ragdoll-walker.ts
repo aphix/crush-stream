@@ -3,7 +3,7 @@ import type { Rapier } from "../kernel/rapier.ts";
 import { detAtan2, detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
 import { GRAVITY } from "../kernel/constants.ts";
 import { weightShare } from "../scenes/figure-strike.ts";
-import { NO_FLOOR } from "../world/ground.ts";
+import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { type Carry, HELD, heldItem, isTasted } from "../world/openworld/held-items.ts";
 import { SIP_SHORT } from "./civilian-anim-rig.ts";
 import { raisedAt } from "./hand-grips.ts";
@@ -328,6 +328,13 @@ export class Walker {
   /** How far (m) he has gone on past the way out looking for clear ground to come down on (`HOP_ON`). */
   private hopOn = 0;
   private ray: Ray | null = null;
+  /** Ice takes his grip: the player's own body's. The others follow spots that know nothing of it. */
+  private readonly slips: boolean;
+
+  constructor(slips = false) {
+    this.slips = slips;
+  }
+
   /** The floor under (x, z) for a foot; inside a wall, or across one from his root (a banister's far side), the floor his feet stand on. */
   private readonly groundAt = (x: number, z: number): number => {
     const height = this.floor.walled(this.anchorPos[0]!, this.anchorPos[2]!, x, z) ? NO_FLOOR : this.floor.under(x, z);
@@ -883,7 +890,11 @@ export class Walker {
     this.holdRootToBody(doll, dt);
     this.rides(dt);
     this.getOut(dt, out, at);
-    this.loco.update(dt, this.heading, this.stays ? 0 : this.floor.pace(this.anchorPos[0]!, this.anchorPos[2]!, this.loco.yaw, this.command));
+    const pace = this.stays ? 0 : this.floor.pace(this.anchorPos[0]!, this.anchorPos[2]!, this.loco.yaw, this.command);
+    // Ice is out of doors, and one who slows for a step has reckoned with it.
+    const isSliding = this.slips && pace === this.command && !this.floor.indoors(this.gait.pathX, this.floor.level, this.gait.pathZ);
+    this.loco.grip = isSliding ? activeGround().slick : 1;
+    this.loco.update(dt, this.heading, pace);
     this.staysIn(dt);
     if (this.onPaws) this.off.fill(0);
     else this.low.step(dt, this.reach, this.gait.pathX, this.gait.pathZ, this.floor.level, this.loco, this.command, this.off);

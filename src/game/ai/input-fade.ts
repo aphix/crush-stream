@@ -86,7 +86,7 @@ const _limited: DriveInput = idleDrive();
 /**
  * How every AI driver drives its car (racers, traffic, police, hunters, the derby, after their guards): `applyDrive` with the wheel turned toward the ask no faster than
  * a pad player's (`FEEL.steerPad` of lock a second), from the wheel the car ran last step (`drive.steer`; straight on a car put on a spot since, as at a race's start).
- * The player's and a peer's inputs do not pass here.
+ * The player's and a peer's inputs do not pass here. Its tires are winter tires: no AI plans for ice, and on it a car that turned as planned would cross into the other lane.
  */
 export function applyAiDrive(car: DeformableCar, input: DriveInput, dt: number, topScale = 1): void {
   copyDrive(input, _limited);
@@ -94,5 +94,5 @@ export function applyAiDrive(car: DeformableCar, input: DriveInput, dt: number, 
   const was = car.aiPlacements === car.placements ? car.drive.steer : 0;
   car.aiPlacements = car.placements;
   _limited.steer = clamp(input.steer, was - reach, was + reach);
-  applyDrive(car, _limited, dt, topScale);
+  applyDrive(car, _limited, dt, topScale, true);
 }

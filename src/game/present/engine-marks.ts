@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { C_GRIP, C_H, C_OWNER, C_PY, C_SURF, HIT_SIZE, pointContact, PQ_MOUNT, PQ_SIZE, PQ_X, PQ_Y, PQ_Z, treadMount } from "../world/surfaces.ts";
 import { SURFACE_IDS, type SurfaceId } from "../world/catalog.ts";
+import { activeGround } from "../world/ground.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { PLATFORM_TYRE } from "../kernel/rig-spec.ts";
 import { MIN_SIM_DT } from "./constants.ts";
@@ -348,7 +349,7 @@ export class SkidMarks {
    * Read every wheel of `cars` (state only) and queue this frame's stamps: live play's cars, a reel's while it plays. Per wheel still on its hub:
    * Handling's `car.drive` slip (launch `spin` on the rear, brake `lock` on all four, `slide` for drifts and
    * handbrake turns) plus the rear wheels' own sideways speed (wrecks sliding with no driver). A wheel off
-   * its hub marks nothing; the bare hub scraping low leaves a groove. Slide thresholds scale with grip.
+   * its hub marks nothing; the bare hub scraping low leaves a groove. Slide thresholds scale with grip; on ice a tyre slides nearly without a word, so its slip counts by the ground's grip (`Ground.slick`).
    * Other `cars` than last time forget the wheel history: another car's last place is no slip.
    * What a wheel stands on is the contact the sim kept for it (`DeformableCar.wheelHit`, `wheelsDown`), the one its grip came from, so mark, smoke, spatter and squeal agree with the grip.
    * It is of the last slice's end, up to a slice's travel ahead of the drawn wheel: a mark changes surface that much early. `mirrored`: no slice ran on `cars` here (a guest's), so the ground under each wheel is asked.
@@ -366,6 +367,7 @@ export class SkidMarks {
       this.of = cars;
     }
     const n = Math.min(cars.length, this.maxCars);
+    const { slick } = activeGround();
     let any = false;
     for (let c = 0; c < n; c++) {
       const car = cars[c]!;
@@ -419,7 +421,7 @@ export class SkidMarks {
             rear ? ramp(side, SLIDE_START * grip, SLIDE_FULL * grip) : ramp(Math.abs(v.x * fz - v.z * fx), SLIDE_START * grip, SLIDE_FULL * grip),
             rear ? bodySlide : bodySlide * 0.5,
           );
-          slip = Math.max(slide, lock, (driven & (rear ? 2 : 1)) !== 0 ? spin : 0);
+          slip = Math.max(slide, lock, (driven & (rear ? 2 : 1)) !== 0 ? spin : 0) * slick;
         } else if (hadPrev && !jump && popped && gap < -tyreR * 0.25 && vx * vx + vz * vz > 2) {
           scrape = 1;
           slip = 0.9;

@@ -1,6 +1,7 @@
 import { EVENT_KIND, MINUTES_PER_GAME_HOUR } from "../ai/civilians/civilian-constants.ts";
 import { gameMinuteAt } from "../ai/civilians/civilian-clock.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
+import { activeGround, type Ground } from "../world/ground.ts";
 import { newWeather, strokeAt, WEATHER_CHOICES, weatherAt, type Stroke, type Weather, type WeatherChoice } from "../world/openworld/weather.ts";
 
 /** Real seconds a picked weather takes to come on by 63 %; the clock's own is far slower than this. */
@@ -27,6 +28,8 @@ export class OpenWorldWeather {
   /** The pick the city has or has been told of. */
   private told: WeatherChoice = "auto";
   private isMoving = false;
+  /** The ground its ice lies on, dried again as the city is left. */
+  private ground: Ground | null = null;
 
   constructor(draw: (now: Weather | null) => void, strike: (stroke: Stroke) => void) {
     this.draw = draw;
@@ -49,6 +52,7 @@ export class OpenWorldWeather {
       weatherAt(crowd.state.seed, crowd.state.startHour * MINUTES_PER_GAME_HOUR + minute, choice, this.due);
       this.isMoving = this.left() > 0 || isNew;
       if (hasJumped) this.ease(1);
+      this.freeze(activeGround(), this.due.ice);
     }
     this.lighten(crowd);
     if (!this.isMoving) return;
@@ -73,6 +77,14 @@ export class OpenWorldWeather {
     if (this.crowd === null) return;
     this.crowd = null;
     this.draw(null);
+    this.freeze(null, 0);
+  }
+
+  /** `ground` is glazed by `ice`, by the weather itself and not by what is eased for the eye, so every machine drives on the same; the ground before it is dry again. */
+  private freeze(ground: Ground | null, ice: number): void {
+    if (this.ground !== ground) this.ground?.setFrost(0);
+    this.ground = ground;
+    ground?.setFrost(ice);
   }
 
   /** What the host picked, as the city has it. */
