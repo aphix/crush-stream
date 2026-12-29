@@ -3,7 +3,7 @@ import { MSG, type Reader, type Writer } from "./codec.ts";
 import { type MovedProps, readMovedProps } from "./moved-props.ts";
 import type { NetGame, NetRace } from "./net-ports.ts";
 
-/** The seconds after a guest joined through which every keyframe carries the props again: its reliable channel can open after it is seated. */
+/** The seconds after a guest was seated, for the first time or again, through which every keyframe carries the props: its reliable channel can open later. */
 const JOIN_S = 10;
 /** Most messages a guest holds before their draw time comes; each tells the whole state, so the oldest goes first. */
 const MAX_HELD = 16;
@@ -24,7 +24,7 @@ export class PropsOutbox {
   private sent = -1;
   private repeatUntil = -Infinity;
 
-  /** A guest joined at `now` (s). */
+  /** A guest was seated at `now` (s), for the first time or again. */
   joined(now: number): void {
     this.repeatUntil = now + JOIN_S;
   }
