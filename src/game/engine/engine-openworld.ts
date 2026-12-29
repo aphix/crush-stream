@@ -1051,6 +1051,16 @@ export class OpenWorldDirector {
     return this.autoWanted && this.called;
   }
 
+  /** The car the Auto camera follows, -1 while it follows none. */
+  get autoCar(): number {
+    const subject = this.auto?.subject;
+    return subject?.kind === SUBJECT.driver ? subject.id : -1;
+  }
+
+  isSomebodyNear(x: number, z: number, within: number): boolean {
+    return this.auto?.isSomebodyNear(x, z, within) ?? false;
+  }
+
   setAuto(on: boolean): void {
     if (on === this.autoWanted) return;
     this.called = false;

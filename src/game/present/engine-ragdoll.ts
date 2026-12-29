@@ -136,6 +136,11 @@ export class RagdollSystem extends RagdollThrower {
     this.ride.cam.unfade(camera);
   }
 
+  /** A camera other than the ride's hands `camera` back as it stands: `fadeRide` eases out of it as out of a ride. */
+  leaveRide(camera: THREE.PerspectiveCamera): void {
+    this.ride.cam.leave(camera);
+  }
+
   /** After the engine's own camera has placed `camera` this frame: ease it out of the ride's last pose (`RideCam.fade`). */
   fadeRide(camera: THREE.PerspectiveCamera, wallDt: number, on: boolean): void {
     this.ride.cam.fade(camera, wallDt, on);

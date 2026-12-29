@@ -4,6 +4,7 @@ import { hypot2 } from "../kernel/physics-core.js";
 import { FLAT_GROUND, NO_FLOOR } from "../world/ground.ts";
 import { AutoFollowCam } from "./openworld-auto-cam.ts";
 import { viewBlocked } from "./ride-cam.ts";
+import { LENS_CLEAR } from "./lens-metal.ts";
 import { ShotCam, type Shot } from "./shot-cam.ts";
 import { aheadPoints, carsBlock, CINE, gather, lensFor, type Occluder, probeIn, setFov, type Sight, sightLine, SpotSearch } from "./spectate-cam.ts";
 import { PROBE, PROBE_PAD, PROBE_X, PROBE_Y, PROBE_Z } from "./sight-scratch.ts";
@@ -85,6 +86,16 @@ const SPOT: Coverage = {
     { name: "long", along: -20, lead: 0, side: 8, up: 1.8, half: 3 },
   ],
 };
+/** A driver thrown out in a crash: near where he stops, about 1 s of his speed on (measured, thrown at 18 to 26 m/s), from beyond him, so what comes after him is in the frame. */
+const THROWN: Coverage = {
+  hold: 3.5,
+  takes: [
+    { name: "low", along: 3.5, lead: 1, side: 1.2, up: 0.5, half: 1.5 },
+    { name: "beyond", along: 5.5, lead: 1, side: 1.7, up: 1.2, half: 1.6 },
+    { name: "far", along: 9, lead: 1, side: 2, up: 0.8, half: 1.8 },
+    { name: "flank", along: 1.5, lead: 1, side: 3.5, up: 0.6, half: 1.5 },
+  ],
+};
 const COVERAGE: Readonly<Record<FilmDoing, Coverage>> = { [FILM.still]: STILL, [FILM.pair]: PAIR, [FILM.walk]: WALK, [FILM.run]: RUN, [FILM.drive]: DRIVE, [FILM.chase]: CHASE, [FILM.down]: DOWN, [FILM.spot]: SPOT };
 
 /** Shares of a take's distance tried in order, each on both sides. */
@@ -126,8 +137,6 @@ const LINE_REACH = 30;
 const FOLLOW_EVERY = 3;
 /** The rate (1/s) the aim's height follows a subject who falls or gets up with. */
 const AIM_RATE = 5;
-/** A car nearer than this (m) to the eye is in the lens. */
-const LENS_ROOM = 0.3;
 /** An eye within this many times the follow shot's distance is near enough for the player's orbit to start from. */
 const ORBIT_REACH = 2.5;
 /** Under this speed (m/s) the subject faces the way his body does, over it the way he goes. */
@@ -157,6 +166,8 @@ function lineOf(pose: AutoPose, out: THREE.Vector2): THREE.Vector2 {
 
 /** The film spots round a person, a car or a place: `SpotSearch` over the takes of what the subject does, on the side of his line the last shot was on. */
 class CitySpots extends SpotSearch<AutoPose> {
+  /** The subject is a thrown driver: `THROWN`'s takes, and a held shot ends when anything, a car too, comes between the eye and him. */
+  thrown = false;
   take: Take = STILL.takes[0]!;
   private coverage: Coverage = STILL;
   private last: TakeName | "" = "";
@@ -178,7 +189,7 @@ class CitySpots extends SpotSearch<AutoPose> {
   /** A search for the next shot of `pose` begins, on side `line` of him (0: either). */
   begin(pose: AutoPose, sight: Sight, line: number): void {
     this.cancel();
-    this.coverage = COVERAGE[pose.doing];
+    this.coverage = this.thrown ? THROWN : COVERAGE[pose.doing];
     this.last = this.take.name;
     this.line = line;
     this.look(pose, sight);
@@ -240,7 +251,7 @@ class CitySpots extends SpotSearch<AutoPose> {
   protected override accepts(s: Sight): boolean {
     const pose = this.pose!;
     _aim.set(pose.x, pose.y + pose.aimUp, pose.z);
-    return !carsBlock(s, this.lines.eye, _aim) && !viewBlocked(s, this.lines.eye, _aim);
+    return !isInCar(this.lines.eye, s.cars ?? NO_BOXES) && !carsBlock(s, this.lines.eye, _aim) && !viewBlocked(s, this.lines.eye, _aim);
   }
 
   /** Metres by which `pose` is past the eye's plane across the way he went at the pick; under 0 he is still coming. */
@@ -252,7 +263,9 @@ class CitySpots extends SpotSearch<AutoPose> {
   sees(pose: AutoPose, sight: Sight): boolean {
     this.look(pose, sight);
     const e = this.eye;
-    return sightLine(this.around, e.x, e.y, e.z, pose.x, pose.y + pose.aimUp, pose.z) >= 0;
+    _aim.set(pose.x, pose.y + pose.aimUp, pose.z);
+    if (this.thrown && (carsBlock(this.around, e, _aim) || viewBlocked(this.around, e, _aim))) return false;
+    return sightLine(this.around, e.x, e.y, e.z, _aim.x, _aim.y, _aim.z) >= 0;
   }
 
   /** The side of `pose`'s line the eye stands on: 1 left, -1 right, 0 on the line or too far off to say. */
@@ -300,9 +313,10 @@ export class CityFilmCam {
   private taken = 0;
   private aimUp = 0;
 
-  /** `isNear`: whether somebody stands within so many metres of a spot. */
-  constructor(seed: number, isNear: (x: number, z: number, within: number) => boolean) {
+  /** `isNear`: whether somebody stands within so many metres of a spot; `thrown`: `CitySpots.thrown`. */
+  constructor(seed: number, isNear: (x: number, z: number, within: number) => boolean, thrown = false) {
     this.spots = new CitySpots(seed, isNear);
+    this.spots.thrown = thrown;
     this.isNear = isNear;
   }
 
@@ -375,7 +389,7 @@ export class CityFilmCam {
     if (this.fresh) this.taken = 0;
     if (!this.searching || lost) {
       const moves = hypot2(pose.vx, pose.vz) > MOVING;
-      if (moves && this.rig !== "follow" && (this.spots.picks + this.taken) % FOLLOW_EVERY === 0) {
+      if (moves && !this.spots.thrown && this.rig !== "follow" && (this.spots.picks + this.taken) % FOLLOW_EVERY === 0) {
         if (this.taken % 2 === 1 && this.mount(pose, sight)) return;
         this.toFollow(camera, pose, lens, FOLLOW_HOLD);
         return;
@@ -429,7 +443,7 @@ function isInCar(eye: THREE.Vector3, boxes: readonly Occluder[]): boolean {
   PROBE[PROBE_X] = eye.x;
   PROBE[PROBE_Y] = eye.y;
   PROBE[PROBE_Z] = eye.z;
-  PROBE[PROBE_PAD] = LENS_ROOM;
+  PROBE[PROBE_PAD] = LENS_CLEAR;
   for (let at = 0; at < boxes.length; at++) if (probeIn(boxes[at]!)) return true;
   return false;
 }

@@ -115,6 +115,11 @@ export class OpenWorldAuto {
     return this.director.kind < 0 ? null : { kind: this.director.kind as SubjectKind, id: this.director.id };
   }
 
+  /** Whether somebody of the city's stands within `within` m of (x, z). */
+  isSomebodyNear(x: number, z: number, within: number): boolean {
+    return this.scan.isSomebodyNear(x, z, within);
+  }
+
   /** The director's cuts so far. */
   get cuts(): number {
     return this.director.cuts;
