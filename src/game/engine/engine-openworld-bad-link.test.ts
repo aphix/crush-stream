@@ -32,6 +32,12 @@ afterEach(() => {
   setGround(null);
 });
 
+const DELAY_ONLY = { delay: 40, jitter: 0, loss: 0, double: 0, seed: 1 };
+/** Longer (net frames) than a can he throws takes to come to rest. */
+const RESTS_FRAMES = 75;
+/** Where nothing lies: what he takes there he has from his pocket. */
+const POCKET = new THREE.Vector3(0, 50, 0);
+
 /** The guest does everything the host decides, one thing after another at gaps drawn from \`seed\`, the host's player at the same bench; a silence falls on one of the gaps. How much litter he left. */
 function doEverything(r: BadRoom, seed: number, silent: boolean): number {
   const { host, guest } = r;
@@ -67,12 +73,10 @@ function doEverything(r: BadRoom, seed: number, silent: boolean): number {
   }
   let left = 0;
   for (const id of [HELD.can, HELD.bottle, HELD.cup]) {
-    guest.takesThing(id, guest.palm().setY(50));
-    // As long as his empty hand is seen on the worst of the links.
-    r.step(45);
+    guest.takesThing(id, POCKET);
+    gap();
     guest.throwsThing(id, new THREE.Vector3(2 + left, 2, 5));
     left++;
-    r.step(45);
     gap();
   }
   guest.standsAtDoor();
@@ -102,4 +106,53 @@ describe("given a host and a guest on foot by a bin, a bench and a parked car", 
       });
     }
   }
+});
+
+describe("given a guest on foot with a can in his hand, and a link that falls silent as he throws it", () => {
+  /** The link falls silent for `silentMs` and he throws the can. */
+  async function throwsUnheard(silentMs: number) {
+    const r = (room = new BadRoom());
+    await r.start(DELAY_ONLY);
+    r.guest.takesThing(HELD.can, POCKET);
+    r.step(15);
+    const before = r.litterNearHome(THROW_REACH);
+    r.silence(silentMs);
+    r.guest.throwsThing(HELD.can, new THREE.Vector3(2, 2, 5));
+    r.step(3);
+    /** The litter there is more in the host's city ten seconds later, once the two cities are found to be the same. */
+    const litterLeft = (): number => {
+      r.step(QUIET_FRAMES);
+      expect(r.differences().join("; "), "what differs").toBe("");
+      return r.litterNearHome(THROW_REACH) - before;
+    };
+    return { r, litterLeft };
+  }
+
+  // mutation: sed -i 's/^    if (act.kind !== ACT.hand) return false;/    if (act.kind !== 99) return false;/' src/game/engine/engine-remote-hands.ts
+  it("when he takes another can before it is over, then the one he threw lies in both cities", async () => {
+    const { r, litterLeft } = await throwsUnheard(500);
+    r.guest.takesThing(HELD.can, POCKET);
+    expect(litterLeft(), "cans more than before").toBe(1);
+  });
+
+  // mutation: sed -i 's/^    if (act.kind !== ACT.hand) return false;/    if (act.kind !== 99) return false;/' src/game/engine/engine-remote-hands.ts
+  it("when he is in his car before it is over, then the can lies in both cities", async () => {
+    const { r, litterLeft } = await throwsUnheard(500);
+    r.guest.standsAtDoor();
+    r.guest.seatAs(true);
+    r.guest.feet = null;
+    r.guest.ride.atWheel();
+    expect(litterLeft(), "cans more than before").toBe(1);
+  });
+
+  // mutation: sed -i 's/^      this.takeUntil\[car\] = this.host.taken(_spot) ? 0 : now + TAKE_WAIT_S;/      this.host.taken(_spot);/' src/game/engine/engine-remote-hands.ts
+  it("when he takes the same can up again before it is over, so that the host hears both at once, then it lies in neither city", async () => {
+    const { r, litterLeft } = await throwsUnheard(2700);
+    r.step(RESTS_FRAMES);
+    const spot = r.guest.lyingSpot()!;
+    expect(spot, "control: it lies on his machine").not.toBeNull();
+    r.guest.takesThing(HELD.can, spot);
+    expect(r.guest.lyingSpot(), "control: it is in his hand").toBeNull();
+    expect(litterLeft(), "cans more than before").toBe(0);
+  });
 });

@@ -1,13 +1,17 @@
 import { MSG } from "./codec.ts";
 
 /** What a guest on foot does that the host decides: the act kinds of `MSG.act` (the type byte after the sequence number). */
-export const ACT = { punch: 0, shot: 1, hookFire: 2, hookCut: 3, hookReelOn: 4, hookReelOff: 5, getIn: 6, getOut: 7, grab: 8, letGo: 9 } as const;
+export const ACT = { punch: 0, shot: 1, hookFire: 2, hookCut: 3, hookReelOn: 4, hookReelOff: 5, getIn: 6, getOut: 7, grab: 8, letGo: 9, hand: 10 } as const;
 
 /** The `arg` of `ACT.hookCut`: every cable of his and the first end he holds, or that end alone. */
 export const HOOK_CUT = { all: 0, held: 1 } as const;
 
+/** What a hand did with a small thing: it threw it or let it fall (the direction is its speed, as a share of the fastest that thing is thrown), stood it at the eye's spot, or took it from there. The `arg` of `ACT.hand` is `HAND_THINGS` of these and the thing (`HELD`). */
+export const HAND = { throws: 0, stands: 1, takes: 2 } as const;
+export const HAND_THINGS = 64;
+
 /** Act kinds this build knows: a kind from `ACT_KINDS` on is refused. */
-export const ACT_KINDS = 10;
+export const ACT_KINDS = 11;
 
 /** A direction the host reads from an act is a unit vector to within this. */
 export const UNIT_SLACK = 0.05;

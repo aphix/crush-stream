@@ -64,6 +64,7 @@ import { HandGuns } from "./engine-hand-gun.ts";
 import type { RacePhase } from "../match/types.ts";
 import { COUNTDOWN } from "../match/session.ts";
 import { OpenWorldLoads } from "./openworld-loads.ts";
+import { HAND } from "../net/act-codec.ts";
 import { DROPPED_OVER, RemoteHands } from "./engine-remote-hands.ts";
 import { OpenWorldThings } from "./openworld-things.ts";
 import { RemoteGuns } from "./engine-remote-guns.ts";
@@ -301,7 +302,7 @@ export class CrashEngine extends EngineGarage {
     dropLooks: () => this.dropLooks(),
     courseMenu: () => this.race.courseMenu(),
     crowdLink: () => this.crowdLink(),
-    hearAct: (actor, act) => (this.loads.hear(actor, act) ? 0 : this.acts.hear(actor, act)),
+    hearAct: (actor, act) => (this.loads.hear(actor, act) || this.remoteHands.hear(actor, act) ? 0 : this.acts.hear(actor, act)),
     seatTable: () => (this.showOpenWorld ? this.desk.table : null),
     seatsHeard: (notice, act) => this.desk.heardAnswer(notice, act),
     drivenCar: () => this.drivenCar(),
@@ -391,6 +392,9 @@ export class CrashEngine extends EngineGarage {
     thrown: (car, id, from, v) => this.things.fly(car, id, from, v),
     stood: (car, id, from, to) => this.things.stand(car, id, from, to),
     taken: (at) => this.takeThing(at),
+    guest: () => this.net.client,
+    sendAct: (kind, arg, eye, dir) => this.net.sendAct(kind, arg, eye, dir),
+    now: () => performance.now() / 1000,
   });
   /** The guns in the other players' hands, and their shots' flashes and tracers. */
   private readonly remoteGuns = new RemoteGuns(
@@ -565,6 +569,7 @@ export class CrashEngine extends EngineGarage {
       },
       thingThrown: (id, from, v) => {
         this.things.fly(this.ownCar(), id, from, v);
+        this.remoteHands.tell(HAND.throws, id, from, v);
         if (v.lengthSq() === 0) {
           this.handAt(from.x, from.y + DROPPED_OVER, from.z);
           return;
@@ -574,10 +579,12 @@ export class CrashEngine extends EngineGarage {
       },
       thingStood: (id, from, to) => {
         this.things.stand(this.ownCar(), id, from, to);
+        this.remoteHands.tell(HAND.stands, id, to);
         this.handAt(to.x, to.y, to.z);
       },
       thingTaken: (at) => {
         this.takeThing(at);
+        this.remoteHands.tell(HAND.takes, this.onFoot.hands.held, at);
         this.handAt(at.x, at.y, at.z);
       },
       lyingNear: (x, z, feet, out) => this.lyingNear(x, z, feet, out),
@@ -1578,10 +1585,12 @@ export class CrashEngine extends EngineGarage {
     this.openWorld.handAt(x, y, z);
   }
 
-  /** What lay at `at` is in somebody's hand: it is there no more, the city's litter or one this machine keeps. */
-  private takeThing(at: THREE.Vector3): void {
-    const litter = this.things.taken(at, SAME_THING);
-    if (litter || (this.openWorld.litterAt(at.x, at.z, SAME_THING, _lying) && Math.abs(_lying.y - at.y) < SAME_THING)) this.openWorld.unlittered(at.x, at.z);
+  /** What lay at `at` is in somebody's hand: it is there no more, the city's litter or one this machine keeps. False when nothing lay there. */
+  private takeThing(at: THREE.Vector3): boolean {
+    const kept = this.things.near(at.x, at.z, at.y - SAME_THING, at.y + SAME_THING, SAME_THING) >= 0;
+    const litter = kept ? this.things.taken(at, SAME_THING) : this.openWorld.litterAt(at.x, at.z, SAME_THING, _lying) && Math.abs(_lying.y - at.y) < SAME_THING;
+    if (litter) this.openWorld.unlittered(at.x, at.z);
+    return kept || litter;
   }
 
   /** The small thing nearest (x, z) that somebody whose feet are at `feet` m reaches, into `out`. */

@@ -7,7 +7,7 @@ import { TetherSet } from "../contact/tether.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ, MAX_TETHERS } from "../kernel/constants.ts";
 import { hypot2 } from "../kernel/physics-core.js";
-import { ACT, HOOK_CUT } from "../net/act-codec.ts";
+import { ACT, HAND, HOOK_CUT } from "../net/act-codec.ts";
 import { type BodyMotion, BODY_POSTURE, DOING } from "../net/body-codec.ts";
 import { CitiesUnderWay } from "../net/cities-under-way.test-util.ts";
 import { FRAME_MS, Hub, type Impairment } from "../net/net-hub.test-util.ts";
@@ -62,6 +62,7 @@ const BOX_ASIDE = 3;
 const EYE_UP = 0.5;
 /** He waits this long (net frames) at most for the host to give him what he asked for. */
 const PATIENCE = 6 * 30;
+const PRESS_EVERY_MS = 1000;
 /** Bins of both machines fly this long (s) after a throw; the guest's comes down this far (m) from the host's. */
 const BIN_FLIGHT_S = 0.6;
 const BIN_ASTRAY = 1.2;
@@ -117,8 +118,8 @@ class Machine {
   carried = -1;
   /** He sits on the bench, or is on his way to it. */
   sits = false;
-  /** He has reached for the bin and has not got it yet. */
-  private reaches = false;
+  /** When (ms) he last pressed for the bin he has not got yet; -Infinity: he wants none. */
+  private pressedAt = -Infinity;
   readonly own: number;
   private readonly art = new HeldArt();
   private readonly spot = new THREE.Vector3();
@@ -227,6 +228,9 @@ class Machine {
       thrown: (car, id, from, v) => this.things.fly(car, id, from, v),
       stood: (car, id, from, to) => this.things.stand(car, id, from, to),
       taken: (at) => this.takeThing(at),
+      guest: () => guest,
+      sendAct,
+      now: () => now() / 1000,
     });
     this.ride = new OnFootRide({ seat: world.seat, desk: () => this.desk, adopt: () => {} });
   }
@@ -263,7 +267,7 @@ class Machine {
     // Another has the bench (`OnFootInteract`).
     if (this.sits && this.director.seatTaken(BENCH)) this.bench(false);
     // One the host gives him when he no longer waits for it falls (`OnFootInteract`).
-    if (this.carried < 0 && !this.reaches && this.loads.given() >= 0) this.loads.giveBack();
+    if (this.carried < 0 && this.pressedAt === -Infinity && this.loads.given() >= 0) this.loads.giveBack();
     this.loads.frame(NET_STEP);
     this.art.begin();
     this.hands.frame(this.director.playerArms, this.art);
@@ -301,16 +305,18 @@ class Machine {
     return false;
   }
 
-  /** He reaches for the bin until it is in his hands. */
+  /** He reaches for the bin until it is in his hands, pressing once a second: the host refuses one it has not heard on his feet for a second. */
   holdsBin(index: number): boolean {
     if (this.loads.given() === index) {
       this.loads.take(index);
       this.carried = index;
-      this.reaches = false;
+      this.pressedAt = -Infinity;
       return true;
     }
-    if (!this.reaches) this.loads.ask(index);
-    this.reaches = true;
+    if (this.room.now - this.pressedAt >= PRESS_EVERY_MS) {
+      this.loads.ask(index);
+      this.pressedAt = this.room.now;
+    }
     return false;
   }
 
@@ -332,22 +338,33 @@ class Machine {
     return new THREE.Vector3(x, activeGround().heightAt(x, z) + TORSO_ABOVE_FEET, z + HAND_AHEAD);
   }
 
-  /** What lay at `at` is in a hand now (`CrashEngine.takeThing`). */
-  private takeThing(at: THREE.Vector3): void {
-    if (this.things.taken(at, SAME_THING) || this.director.litterAt(at.x, at.z, SAME_THING, { id: 0, x: 0, y: 0, z: 0 })) this.director.unlittered(at.x, at.z);
+  /** What lay at `at` is in a hand now, if anything did (`CrashEngine.takeThing`). */
+  private takeThing(at: THREE.Vector3): boolean {
+    const litter = this.things.taken(at, SAME_THING) || this.director.litterAt(at.x, at.z, SAME_THING, { id: 0, x: 0, y: 0, z: 0 });
+    if (litter) this.director.unlittered(at.x, at.z);
+    return litter;
   }
 
   /** Thing `id` is in his hand, taken from `at` (`CrashEngine`'s `thingTaken`). */
   takesThing(id: number, at: THREE.Vector3): void {
     this.takeThing(at);
+    this.hands.tell(HAND.takes, id, at);
     this.director.armsHeld(id);
     this.director.handAt(at.x, at.y, at.z);
+  }
+
+  /** Where the thing lies that he threw last, null when none does here. */
+  lyingSpot(): THREE.Vector3 | null {
+    const { x, z } = this.feet!;
+    const slot = this.things.near(x, z, -1, 3, 15);
+    return slot < 0 ? null : this.things.spotOf(slot, new THREE.Vector3());
   }
 
   /** Thing `id` leaves his hand at `v` m/s, or falls from it (`thingThrown`). */
   throwsThing(id: number, v: THREE.Vector3): void {
     const from = this.palm();
     this.things.fly(this.own, id, from, v);
+    this.hands.tell(HAND.throws, id, from, v);
     this.director.armsHeld(HELD.none);
     if (v.lengthSq() === 0) {
       this.director.handAt(from.x, from.y + DROPPED_OVER, from.z);
@@ -411,7 +428,7 @@ export class BadRoom {
       },
       { punch: () => {}, shoot: () => 0, meet: () => 0, wallBetween: () => false, placeNamed: () => false, shotFired: () => {} },
     );
-    this.host = new Machine(this, HOST, (actor, act) => (this.host.loads.hear(actor, act) ? 0 : acts.hear(actor, act)));
+    this.host = new Machine(this, HOST, (actor, act) => (this.host.loads.hear(actor, act) || this.host.hands.hear(actor, act) ? 0 : acts.hear(actor, act)));
     this.guest = new Machine(this, GUEST, () => 0);
     this.tether = this.makeTether();
     this.host.net.hostRoom({ kind: "openworld", code: "R", tx: "bc", minPlayers: 1, course: "", playlist: [], autoNext: true });
@@ -529,7 +546,8 @@ export class BadRoom {
     if (knocked[0] !== knocked[1]) out.push(`off their spots: ${knocked.join(" | ")}`);
     const holders = [host, guest].map(({ world }) => world.race.moved.who[world.race.moved.find(bin)]);
     if (holders[0] !== holders[1]) out.push(`the bin is ${holders.join(" | ")}'s`);
-    const apart = host.bins.bodies.get(bin)!.at.distanceTo(guest.bins.bodies.get(bin)!.at);
+    const lies = [host, guest].map(({ bins }) => bins.bodies.get(bin)?.at ?? new THREE.Vector3());
+    const apart = lies[0]!.distanceTo(lies[1]!);
     if (apart > 0.05) out.push(`the bin lies ${apart.toFixed(2)} m apart`);
     if ((guest.carried >= 0) !== (holders[0] === GUEST)) out.push("the guest has the bin on one machine only");
     const cables = this.cablesOf(GUEST);
