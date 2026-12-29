@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { sinCosAt } from "../kernel/physics-core.js";
 import { MAT } from "../kernel/material-ids.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { PREFAB } from "../world/constants.ts";
@@ -243,9 +244,9 @@ const BEYOND = 0.03;
 const PLATE_FACE = 0.014;
 const LAST_OF_MEAL = 0.4;
 
-const _at = new THREE.Vector3();
-const _turn = new THREE.Quaternion();
-const _size = new THREE.Vector3();
+/** Where `HeldArt.stand` puts a thing: `across` m to the left (+x) of the plate's place and `past` m beyond it, at height `y`, `size` times its own size; and the sine and cosine of the sitter's yaw. Kept here: a double handed across a call is boxed. */
+const _place = { across: 0, past: 0, y: 0, size: 1 };
+const _turned = new Float64Array(2);
 const _matrix = new THREE.Matrix4();
 
 /** No ray meets a held thing: the hook's sight line, a shot and a look pass it. */
@@ -286,19 +287,44 @@ export class HeldArt {
     const top = poses.tableTop[row]!;
     const left = poses.left[row]!;
     const beside = poses.beside[row]!;
+    _turned[0] = poses.yaw[row]!;
+    sinCosAt(_turned, 0);
     if (poses.plate[row] === 1) {
-      this.stand(TABLEWARE.plate, poses, row, 0, 0, top, 1);
-      if (left > 0) this.stand(TABLEWARE.meal, poses, row, 0, 0, top + PLATE_FACE, LAST_OF_MEAL + (1 - LAST_OF_MEAL) * left);
+      _place.across = 0;
+      _place.past = 0;
+      _place.y = top;
+      _place.size = 1;
+      this.stand(TABLEWARE.plate, poses, row);
+      if (left > 0) {
+        _place.y = top + PLATE_FACE;
+        _place.size = LAST_OF_MEAL + (1 - LAST_OF_MEAL) * left;
+        this.stand(TABLEWARE.meal, poses, row);
+      }
     }
-    if (beside !== HELD.none) this.stand(beside, poses, row, -BESIDE, BEYOND, top - heldGeometry(beside).boundingBox!.min.y, 1);
+    if (beside !== HELD.none) {
+      _place.across = -BESIDE;
+      _place.past = BEYOND;
+      _place.y = top - heldGeometry(beside).boundingBox!.min.y;
+      _place.size = 1;
+      this.stand(beside, poses, row);
+    }
   }
 
-  /** Thing `id` stands at height `y`, `across` m to the left (+x) of where row `row` has a plate and `past` m beyond it, `size` times its own size. */
-  private stand(id: number, poses: CrowdPoses, row: number, across: number, past: number, y: number, size: number): void {
-    const yaw = poses.yaw[row]!;
+  /** Thing `id` stands at `_place` before row `row`, turned as whoever sits there is (`_turned`). */
+  private stand(id: number, poses: CrowdPoses, row: number): void {
+    const { across, past, y, size } = _place;
+    const sin = _turned[0]!;
+    const cos = _turned[1]!;
     const ahead = poses.tableAhead[row]! + past;
-    _at.set(poses.x[row]! + across * Math.cos(yaw) + ahead * Math.sin(yaw), y, poses.z[row]! - across * Math.sin(yaw) + ahead * Math.cos(yaw));
-    this.add(id, _matrix.compose(_at, _turn.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, yaw), _size.setScalar(size)));
+    const matrix = _matrix.elements;
+    matrix[0] = matrix[10] = cos * size;
+    matrix[2] = -sin * size;
+    matrix[5] = size;
+    matrix[8] = sin * size;
+    matrix[12] = poses.x[row]! + across * cos + ahead * sin;
+    matrix[13] = y;
+    matrix[14] = poses.z[row]! - across * sin + ahead * cos;
+    this.add(id, _matrix);
   }
 
   end(): void {

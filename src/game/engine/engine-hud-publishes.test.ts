@@ -5,6 +5,7 @@ import { setGround } from "../world/ground.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
 import { fixtureLots } from "../world/openworld/openworld-lots.test-util.ts";
 import { openWorldCourse } from "../world/openworld/openworld-course.ts";
+import { solidNear } from "../world/road-spot.ts";
 import { OFF_MENU } from "../world/tracks/index.ts";
 import type { CrashEngine } from "./engine.ts";
 import { bootEngine, runSeconds, stubBrowser } from "./engine-headless.test-util.ts";
@@ -18,8 +19,13 @@ const WINDOW_SECONDS = 10;
 const MIN_TRIES = 60;
 /** What a window of ten seconds may cost a view where nothing but a camera or a bubble moves: the gauge going or coming, the camera's name, a cut's bubble or two; the publishes that change nothing visible are no notification at all. */
 const MOST_NOTIFICATIONS = 6;
-/** His car is set this far (m) back down its street before the pedal goes down: ten seconds of full throttle cover about 350 m, and from the start place the street's end wall is 280 m ahead (measured: he hit it at 8.6 s and was thrown, so the window held a thrown driver and his look panel, not a view where only a camera moves). */
-const ROAD_BACK_M = 100;
+/** Before the pedal goes down his car is set back down its street in steps of this (m) as far as it is clear: ten seconds of full throttle cover about 350 m, and the street's end wall stands nearer than that ahead of his start (measured: he hit it and was thrown, so the window held a thrown driver and his look panel, not a view where only a camera moves). */
+const BACK_STEP_M = 5;
+/** Room (m) the car needs about its middle on the way. */
+const CAR_ROOM_M = 3;
+/** Long enough for a stoop to end (s), and the longest the row waits for it. */
+const SETTLED_S = 3;
+const SETTLES_WITHIN_S = 60;
 
 const lots = fixtureLots(WALL_REACH);
 const map = buildOpenWorldMap(lots);
@@ -68,6 +74,19 @@ function playWindow(seconds: number): { tries: number; notifications: number } {
   return counts;
 }
 
+/** Play goes on until the one the Auto camera watches has had nothing new in his panel for `SETTLED_S`: what he does is news, and which one it picks is the city's luck. */
+function watchedIsSettled(): void {
+  const panel = (): string => JSON.stringify(hud.get().lookAt);
+  let same = 0;
+  let last = panel();
+  for (let waited = 0; waited < SETTLES_WITHIN_S && same < SETTLED_S; waited += 0.5) {
+    runSeconds(engine, 0.5);
+    same = panel() === last ? same + 0.5 : 0;
+    last = panel();
+  }
+  expect(same, "control: the one watched has settled (s)").toBe(SETTLED_S);
+}
+
 describe("given the real engine in the open world, the HUD subscribed to its store", () => {
   it("when the car stands still for ten seconds with the crowd about, then the engine tries to publish many times and the HUD hears of almost none", () => {
     const quiet = playWindow(WINDOW_SECONDS);
@@ -78,8 +97,11 @@ describe("given the real engine in the open world, the HUD subscribed to its sto
   it("when the Auto camera is up and the pedal is down, then the car's gauge is not on screen and the HUD hears of almost nothing", () => {
     const car = engine["live"]()[engine["seat"].carIndex]!;
     const { x, z } = car.group.position;
-    car.spawnFacing(x - car.fwdFlat.x * ROAD_BACK_M, z - car.fwdFlat.z * ROAD_BACK_M, detAtan2(car.fwdFlat.x, car.fwdFlat.z), 0);
+    let back = 0;
+    while (!solidNear(engine["race"]["colliders"], x - car.fwdFlat.x * (back + BACK_STEP_M), 0, z - car.fwdFlat.z * (back + BACK_STEP_M), CAR_ROOM_M)) back += BACK_STEP_M;
+    car.spawnFacing(x - car.fwdFlat.x * back, z - car.fwdFlat.z * back, detAtan2(car.fwdFlat.x, car.fwdFlat.z), 0);
     engine["openWorld"].setAuto(true);
+    watchedIsSettled();
     engine["keys"].add("KeyW");
     const watched = playWindow(WINDOW_SECONDS);
     engine["keys"].delete("KeyW");
