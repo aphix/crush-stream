@@ -302,6 +302,19 @@ describe("given an AmbientBed on a recording context", () => {
     expect(fake.buffers.length, "no buffer made for it").toBe(built);
   });
 
+  // mutation: sed -i '/^    this.claps.gain.value = layers.includes(LAYER.rain)/d' src/game/present/ambient-bed.ts
+  it("when he leaves the city with a clap still to come, then what thunder is heard through is shut, and open again in the city", async () => {
+    const { bed } = await loadedBed("openworld", 12);
+    const claps = bed["claps"];
+    expect(claps.gain.value, "in the city").toBe(1);
+    bed.set("track", 12, 0, false);
+    bed.frame(1 / FRAME_HZ);
+    expect(claps.gain.value, "at a race").toBe(0);
+    bed.set("openworld", 12, 0, false);
+    bed.frame(1 / FRAME_HZ);
+    expect(claps.gain.value, "in the city again").toBe(1);
+  });
+
   it("when a layer's target falls to nothing, then its sources stop, and when it comes back they start again from the kept buffers without a render", async () => {
     const { fake, bed } = await loadedBed("city", 0);
     const running = fake.loopsStarted();

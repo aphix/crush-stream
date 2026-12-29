@@ -639,9 +639,10 @@ import { makeSnapshot, MAX_NET_CARS, MSG, NET_VERSION, readEjection, readSnapsho
  * 287: an open boot lid or tailgate is shut by the wall, solid prop, ram or car it meets, as a door is (`shutLidOn`), never past its crash jam: one held down while it rises does not latch and comes up when let go, a deck lid whose jam stands in the wall is left to come up, and a gate backed into a wall at about 10 m/s or more is wrenched off, so lids latch, hang and fly differently and what they meet with them; an undamaged parked car's tyres hold at 0.9 times the grip of the surface under them, not at 0.9 on every surface; the wagon's bumpers knocked loose hang level, not rolled about a corner, and leave the car so; a clip of 286 or before no longer reads.
  * 288: a quarter's and an arch's shell also has the 1 to 4 triangles beside it whose corners are all its own, so the side a torn one shows the wind (`facingOf`) can turn to another axis (1 of 41 panels torn in 54 wall crashes) and it flies otherwise; a clip of 287 or before no longer reads.
  * 289: the open world's solids changed: the graveyard's forty headstones stand (`headstoneProps`), a cellar lies under the garage (`cellars`), five businesses have rooms and doorways and two buildings a side door and a stair, so the walls round them (`interiorEnvelope`) and every prop index after the graveyard differ; a clip of 288 or before no longer reads.
+ * 290: the open world's solids changed: the church and the flats' street doors are walls with doorways and rooms behind them where a solid block stood, the shelter has a front of its own, and a bench, a bin and a bike rack stand elsewhere, so every prop index after them differs; a clip of 289 or before no longer reads.
  * A saved clip also records `NET_VERSION` (its snapshots' layout).
  */
-const REPLAY_VERSION = 289;
+const REPLAY_VERSION = 290;
 /** Bounds a decoder enforces (a clip is ≤ 13 s at ≤ 300 steps/s, ≤ 15 keyframes). */
 const MAX_STEPS = 8192;
 const MAX_KEYS = 64;

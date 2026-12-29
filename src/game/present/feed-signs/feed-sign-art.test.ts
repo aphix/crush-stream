@@ -81,7 +81,7 @@ describe("given the flats and trades in the shops' buildings", () => {
     }
   });
 
-  // mutation: sed -i 's/^    if (isBusiness(building) .*stand.spots = clearOfBoard(.*$//' src/game/present/feed-signs/feed-sign-stands.ts
+  // mutation: sed -i 's/^    if (isBusiness(building)) stand.spots = clearOfBoard(.*$//' src/game/present/feed-signs/feed-sign-stands.ts
   it("when each sign's outline is held against the name board of the building it hangs on, then none reaches into it", () => {
     const fresh = createCityState(3, map, 60);
     const covered = hosted.flatMap((place) => {

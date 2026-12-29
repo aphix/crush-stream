@@ -148,4 +148,21 @@ describe("given a host who picks a weather and a guest in his room", () => {
     expect(heir.weather.roomChoice(heir.crowd), "the room's weather").toBe("clear");
     expect(heir.weather.now.storm, "the storm is over").toBe(0);
   });
+
+  // mutation: sed -i 's/ \&\& crowd.raiseEvent(EVENT_KIND.weather, WEATHER_CHOICES.indexOf(picked))) this.told = picked;/) { crowd.raiseEvent(EVENT_KIND.weather, WEATHER_CHOICES.indexOf(picked)); this.told = picked; }/' src/game/engine/engine-openworld-weather.ts
+  it("when he has left the stormy room and his own pick is read a frame before the city takes his word, then the storm still leaves his city", () => {
+    const host = new Machine(true);
+    host.run(LEAD_S + 2, "storm");
+    const left = new Machine(false, new CivilianCrowd(map, CROWD_SEED, CROWD_RESIDENTS, CivilianRemote.open((err) => { throw err; }), false, host.crowd.packed()));
+    left.run(1, null);
+    expect(left.weather.roomChoice(left.crowd), "the room's weather").toBe("storm");
+    left.weather.frame(left.crowd, "auto", FRAME);
+    const own = new Machine(true, left.crowd);
+    for (let frame = 0; frame < (LEAD_S + 12) / FRAME; frame++) {
+      own.seconds += FRAME;
+      own.crowd.step(own.seconds, [], true);
+      left.weather.frame(own.crowd, "auto", FRAME);
+    }
+    expect(left.weather.roomChoice(left.crowd), "his city's weather").toBe("auto");
+  });
 });

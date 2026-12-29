@@ -6,15 +6,17 @@ import { SEAT_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { WALK_AGE } from "./civilian-ages.ts";
 import { dayOf, tickAt } from "./civilian-clock.ts";
+import { drawnAt } from "./civilian-aside.ts";
 import { CENTIMETRES_PER_METRE, DECISION_HZ, FLAG, NEED, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { CivilianCrowd } from "./civilian-crowd.ts";
 import { planLeg } from "./civilian-plan.ts";
 import { CivilianRemote } from "./civilian-remote.ts";
 import { ageOf } from "./civilian-state.ts";
-import { LITTER_CAP, NO_PIECE, PIECE, PIECE_INTS } from "./litter-table.ts";
+import { LITTER_CAP, NO_PIECE, PIECE, PIECE_INTS, SERVICE } from "./litter-table.ts";
 import { buildCityTransit } from "./city-transit.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { settleAway } from "./society-bus.ts";
+import { applyServiceOut } from "./society-outage.ts";
 import { claimSpot, isFull, releaseSeat } from "./society-seats.ts";
 import { createCityState } from "./society.ts";
 import { stageResident } from "./society.test-util.ts";
@@ -118,6 +120,7 @@ describe("given a day of three hundred people in four cities, the lights and the
   // mutation: sed -i 's/ || intAt(state, other, RESIDENT_INT.legPurpose) === PURPOSE.busAway//' src/game/ai/civilians/society-share.ts
   // mutation: sed -i '/if (isOnSpot && age < ROOM.walkIn + ROOM.walkOn) return leftOnTheWay/d' src/game/ai/civilians/civilian-plan.ts
   // mutation: sed -i 's/^  witnessAll(state, anchor, x, z, /  standsAt(state, victim, intAt(state, victim, RESIDENT_INT.place), tick);\n  witnessAll(state, anchor, drawn.x, drawn.z, /' src/game/ai/civilians/society-reactions.ts
+  // mutation: sed -i 's/^export const COMES_OVER_MPS = 5.5;/export const COMES_OVER_MPS = 55;/' src/game/ai/civilians/civilian-constants.ts
   it("when anybody is at the park, its court, the garden, the graveyard, a yard, an alley or the bus stop, then nobody vanishes there and nobody appears: they come and go on foot, by car or by bus", () => {
     expect(all((day) => day.vanished)).toEqual([]);
     expect(all((day) => day.appeared)).toEqual([]);
@@ -159,6 +162,7 @@ describe("given a day of three hundred people in four cities, the lights and the
 
 describe("given somebody at the bus stop to leave by the bus, which is twenty seconds late", () => {
   // mutation: sed -i 's/^  const isLate = seconds >= away.leaves .*/  const isLate = false;/' src/game/ai/civilians/society-bus.ts
+  // mutation: sed -i '/^  state.busSeen = null;/d' src/game/ai/civilians/civilian-aside.ts
   it("when it is due, then she walks to the curb and waits there, and is not drawn from when it has come", () => {
     const state = createCityState(3, map, 60, null, buildCityTransit(map, 60));
     const stop = map.places.findIndex((place) => place.name === "Moore Bus Stop");
@@ -187,8 +191,32 @@ describe("given somebody at the bus stop to leave by the bus, which is twenty se
       last = { x: reading.x, z: reading.z };
     }
     expect(hypot2(last.x - door.x, last.z - door.z), "metres from where its door will be").toBeLessThan(0.6);
+    // What a row is written from is the timetable's: only the page sees the bus.
+    const at = { x: 0, z: 0 };
+    expect(drawnAt(state, resident, leaves + 5, at), "to the rows she is away at the timetable's second").toBe(false);
+    expect(read(leaves + 5).hidden, "to the eye she waits").toBe(false);
     state.busSeen.fill(comes);
     expect(read(comes).hidden, "it has come").toBe(true);
+  });
+
+  // mutation: sed -i '/ > tick) settleAway(state, resident);/d' src/game/ai/civilians/society-outage.ts
+  it("when it is wrecked while she is still on her way to the stop, then she is never gone from there: she gives up half a minute after she came", () => {
+    const state = createCityState(3, map, 60, null, buildCityTransit(map, 60));
+    const stop = map.places.findIndex((place) => place.name === "Moore Bus Stop");
+    const resident = state.cast.length;
+    const reading = new ActivityReading();
+    const row = resident * RESIDENT_INT_STRIDE;
+    const comes = 60;
+    stageResident(state, resident, { place: stop, tick: comes, nextDecision: comes + TICKS_PER_GAME_DAY, purpose: PURPOSE.busAway });
+    claimSpot(state, resident, stop, PURPOSE.busAway);
+    settleAway(state, resident);
+    applyServiceOut(state, SERVICE.bus, 10, 10 * DECISION_HZ);
+    const ends = state.ints[row + RESIDENT_INT.nextDecisionTick]!;
+    expect((ends - comes) / DECISION_HZ, "seconds she waits there").toBeLessThanOrEqual(30);
+    for (let tick = comes; tick < ends; tick++) {
+      readActivity(state, resident, tick / DECISION_HZ, reading);
+      expect(reading.hidden, `gone ${tick - comes} ticks after she came`).toBe(false);
+    }
   });
 });
 

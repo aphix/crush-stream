@@ -82,9 +82,9 @@ export function setWork(state: CityState, resident: number, place: number, title
 
 /** A place nobody is served in (the church, a park, a back room) counts as having this many more staff than it has: the counters are staffed before it, each for all its shifts. */
 const NO_COUNTER_STAFF = 2;
-/** With room for fewer people than this (a phone's city) there are too few for those shifts anyhow, and a place with no counter counts as having this many fewer than it has: with everybody at a counter by day, nobody would be left to drive about town. */
+/** With room for fewer people than this (a phone's city) an office counts as having this many fewer than it has: whoever is no clerk there is out on business, and drives about town. With everybody seen at a counter or in the park by day, nobody would. */
 const SHIFTS_FROM = 120;
-const SMALL_CITY_STAFF = -2;
+const SMALL_CITY_OFFICE = -5;
 
 /** Whether the studio takes `resident`: one artist from each house with a studio room of its own (`Place.studio`), so an artist's home always shows it. */
 function isStudiosArtist(state: CityState, resident: number, studio: number): boolean {
@@ -101,7 +101,7 @@ function isStudiosArtist(state: CityState, resident: number, studio: number): bo
 export function findWorkplace(state: CityState, resident: number, day: number, draw: () => number): number {
   const list = state.index.workplaces;
   const { headcount } = state;
-  const behind = state.capacity < SHIFTS_FROM ? SMALL_CITY_STAFF : NO_COUNTER_STAFF;
+  const isSmall = state.capacity < SHIFTS_FROM;
   const start = Math.floor(draw() * list.length);
   let best = NO_PLACE;
   let fewest = Infinity;
@@ -110,7 +110,7 @@ export function findWorkplace(state: CityState, resident: number, day: number, d
     // A church's altar and the card room's bar have a clerk's spots, but nobody waits to be served there.
     const venue = state.venues.venueOf[place]!;
     const serves = state.venues.clerkCount[place]! > 0 && venue !== VENUE.church && venue !== VENUE.cardRoom;
-    const staff = headcount[place]! + (serves ? 0 : behind);
+    const staff = headcount[place]! + (isSmall && state.map.places[place]!.interior === "office" ? SMALL_CITY_OFFICE : serves ? 0 : NO_COUNTER_STAFF);
     const isFull = headcount[place]! >= state.index.jobCapacity[place]!;
     if (state.venues.venueOf[place] === VENUE.studio) {
       if (!isFull && isStudiosArtist(state, resident, place)) return place;

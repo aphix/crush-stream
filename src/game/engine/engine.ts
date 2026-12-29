@@ -680,7 +680,7 @@ export class CrashEngine extends EngineGarage {
     this.race.drivers = (car) => this.driverActor(car);
     this.highlights = this.makeHighlights();
     this.podium = this.makePodium();
-    this.weatherArt = new EngineWeather({ scene: this.scene, stage: this.stage, camera: this.camera, view: this.quality.view, gpu: this.webgpu !== null, placed: () => this.race.props, queueWarm: () => this.queueWarm(), thunder: (distance) => void (this.audioOn && this.audio.thunder(distance)), reduceMotion: () => this.clock.reduceMotion });
+    this.weatherArt = new EngineWeather({ scene: this.scene, stage: this.stage, camera: this.camera, view: this.quality.view, gpu: this.webgpu !== null, placed: () => this.race.props, queueWarm: () => this.queueWarm(), thunder: (distance) => void (this.audioOn && this.audio.thunder(distance)), followPosts: (told) => this.race.followPosts(told), reduceMotion: () => this.clock.reduceMotion });
     this.openWorld = this.makeOpenWorld();
     this.desk = new OpenWorldSeats({
       cars: () => this.live(),
@@ -2132,7 +2132,7 @@ export class CrashEngine extends EngineGarage {
       const heardCars = this.highlights.playing ? this.highlights.cars() : this.live();
       this.audioEffects.moved[0] = this.highlights.playing || this.net.client ? -1 : this.pace.stepped;
       this.audioEffects.frame(wallDt, simRate, heardCars, this.cine.marks.wheels, this.sparks, this.ragdolls);
-      if (simRate > 0 && this.race.active && this.race.hydrants?.active) this.audioEffects.hearWater(this.race.hydrants.spray.spouts);
+      if (simRate > 0 && this.race.active && this.race.hydrants?.active && this.race.hydrants.spray.mesh.visible) this.audioEffects.hearWater(this.race.hydrants.spray.spouts);
       this.audio.frame(wallDt, heardCars, heard, this.clock.timeScale * this.cine.timeWarp, this.playing && !held, this.ambientScene(), this.cabinEye && !this.highlights.playing, this.cine.marks.describes(heardCars), simRate);
     } else {
       this.audioFeed.clear();

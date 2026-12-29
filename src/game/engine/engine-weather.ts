@@ -26,6 +26,8 @@ type WeatherHost = {
   queueWarm(): void;
   /** Lightning struck this far (m) from the listener. */
   thunder(distance: number): void;
+  /** `told` hears of every post of the course that is broken or stands again. */
+  followPosts(told: (index: number, broken: boolean) => void): void;
   /** The player asked his system for less motion: flashes are faint. */
   reduceMotion(): boolean;
 };
@@ -143,6 +145,7 @@ export class EngineWeather {
     const bolt = new Bolt();
     scene.add(rain.mesh, bolt.mesh);
     const lamps = new LampHaze(scene, placed, gpu);
+    this.host.followPosts((index, broken) => lamps.follow(index, broken));
     this.host.queueWarm();
     return { cover, rain, lamps, bolt };
   }

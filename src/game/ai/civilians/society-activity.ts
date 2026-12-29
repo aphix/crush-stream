@@ -5,8 +5,8 @@ import { WALK_AGE } from "./civilian-ages.ts";
 import { dayOf } from "./civilian-clock.ts";
 import {
   ALARM_DELAY_STEPS_PER_SECOND,
-  ASIDE_SECONDS,
   CENTIMETRES_PER_METRE,
+  COMES_OVER_MOST,
   DECISION_HZ,
   DOOR_SPREAD,
   FIGHT_BACK_TICKS,
@@ -37,7 +37,7 @@ import {
 } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
-import { hasLeftStreet, legPose } from "./civilian-leg.ts";
+import { comesOverSeconds, hasLeftStreet, legPose } from "./civilian-leg.ts";
 import { MEAL, readMeal } from "./civilian-meal.ts";
 import { noteNeuroticism } from "./civilian-traits.ts";
 import { ageOf, isOffStreet, type CityState } from "./civilian-state.ts";
@@ -517,10 +517,13 @@ const RUNS_OVER = 1.2;
 /** Someone at a place who comes from where a fight had her, or to it (`setAside`), is drawn on the way. */
 function stepAside(state: CityState, resident: number, out: ActivityReading): void {
   const since = scratch.clock - intAt(state, resident, RESIDENT_INT.asideTick) / DECISION_HZ;
-  if (since >= ASIDE_SECONDS) return;
+  // Asked of everybody who ever came over, every frame: the way itself only while one may still be on it.
+  if (since >= COMES_OVER_MOST) return;
+  const takes = comesOverSeconds(state, resident);
+  if (since >= takes) return;
   const wayX = intAt(state, resident, RESIDENT_INT.asideX) / CENTIMETRES_PER_METRE;
   const wayZ = intAt(state, resident, RESIDENT_INT.asideZ) / CENTIMETRES_PER_METRE;
-  const share = 1 - Math.max(0, since) / ASIDE_SECONDS;
+  const share = 1 - Math.max(0, since) / takes;
   out.x += share * wayX;
   out.z += share * wayZ;
   const metres = Math.sqrt(wayX * wayX + wayZ * wayZ);
@@ -528,7 +531,7 @@ function stepAside(state: CityState, resident: number, out: ActivityReading): vo
   // Farther than a step or two in the open: she runs over.
   out.code = ACTIVITY.none;
   out.yaw = detAtan2(-wayX, -wayZ);
-  out.speed = metres / ASIDE_SECONDS;
+  out.speed = metres / takes;
   out.walked = metres * (1 - share);
   out.surfaceY = 0;
   out.fixed = false;

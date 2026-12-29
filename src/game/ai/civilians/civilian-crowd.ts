@@ -211,11 +211,12 @@ export class CivilianCrowd {
     return true;
   }
 
-  /** A host event the crowd does not decide itself (a bust, say) enters the log and the brain's next plan; a client's call does nothing. */
-  raiseEvent(kind: number, subject: number, seconds = this.seconds): void {
-    if (!this.authority) return;
+  /** A host event the crowd does not decide itself (a bust, say) enters the log and the brain's next plan; a client's call does nothing. Whether it is in the log. */
+  raiseEvent(kind: number, subject: number, seconds = this.seconds): boolean {
+    if (!this.authority) return false;
     this.log.logHostEvent(kind, subject, seconds);
     this.log.postBatch();
+    return true;
   }
 
   /** A host event between two civilians (`first` the victim, `second` the other; -1 for none) enters the log as a triple for each and the brain's next plan; a client's call does nothing. */

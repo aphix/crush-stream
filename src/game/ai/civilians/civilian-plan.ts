@@ -80,7 +80,7 @@ import { ideaOf, noteWhim } from "./society-ideas.ts";
 import { leaveGroup } from "./society-groups.ts";
 import { holdOnSpot, inHandOnSpot, isSweeping, nextToSweep, packHands, sweptNext } from "./society-litter.ts";
 import { likesToRead, noteReading, TEXTING_PACE } from "./society-phone.ts";
-import { hasteAt, isRainedShut } from "./society-rain.ts";
+import { hasteAt, isRainedShut, rainsAt } from "./society-rain.ts";
 import { eatsAtHome, eatsFirst, finishMeal, servesMeals } from "./society-meals.ts";
 import { claimFloor, claimSeat, claimSpot, claimSpotNear, claimStand, claimTable, hasSpots, isFull, isStaffIn, joinBeside, releaseSeat, spotNear, STRANGERS_TALK } from "./society-seats.ts";
 import { AISLE_WALK, LEFT_DOOR, LEFT_LANE, longestWalkOutTicks, planRoom, ROOM, ROOM_END, WALK, walkInTicks, walkOutTicks } from "./society-aisle.ts";
@@ -195,7 +195,7 @@ function candidateFor(state: CityState, resident: number, need: number, current:
   const age = person ? ageOf(state, resident, day) : 0;
   const adult = age >= JOB_AGE;
   if (need === NEED.rest) state.chosenPlace = intAt(state, resident, RESIDENT_INT.home);
-  else if (need === NEED.solitude) state.chosenPlace = nearestOpen(state, resident, PLACE_KIND.hide, current, tick, hour);
+  else if (need === NEED.solitude) state.chosenPlace = rainsAt(state, tick) ? NO_PLACE : nearestOpen(state, resident, PLACE_KIND.hide, current, tick, hour);
   else if (need === NEED.work) {
     if (adult && canStartShift(state, resident, current, tick) && !staysAway(state, resident, tick)) state.chosenPlace = intAt(state, resident, RESIDENT_INT.work);
   } else if (need === NEED.food && isHomeless(state, resident) && isHourIn(hour, SOUP_HOURS[0], SOUP_HOURS[1])) state.chosenPlace = state.index.shelter;

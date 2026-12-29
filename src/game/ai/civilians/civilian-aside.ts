@@ -10,12 +10,15 @@ const readingOf = once(() => new ActivityReading());
 
 /** Where her row has `resident` drawn at crowd time `seconds` into `out`, before the crowd keeps bodies apart; false when it does not. */
 export function drawnAt(state: CityState, resident: number, seconds: number, out: { x: number; z: number }): boolean {
-  // Read as if no knock or arrest hid her: a peer that hears the log late already knows of ones to come, and must write the same row.
+  // Read as if no knock or arrest hid her, and by the bus's timetable: a peer that hears the log late already knows of ones to come, only the page sees where the bus is, and all must write the same row.
   const hidden = state.hiddenUntilTick[resident]!;
+  const { busSeen } = state;
   state.hiddenUntilTick[resident] = 0;
+  state.busSeen = null;
   const reading = readingOf();
   readActivity(state, resident, seconds, reading);
   state.hiddenUntilTick[resident] = hidden;
+  state.busSeen = busSeen;
   const spot = reading.placed ? reading : state.pose;
   if (!reading.placed && !legPose(state, resident, seconds, state.pose)) return false;
   out.x = spot.x;

@@ -24,6 +24,8 @@ export class OpenWorldWeather {
   private crowd: CivilianCrowd | null = null;
   private minute = -1;
   private choice: WeatherChoice = "auto";
+  /** The pick the city has or has been told of. */
+  private told: WeatherChoice = "auto";
   private isMoving = false;
 
   constructor(draw: (now: Weather | null) => void, strike: (stroke: Stroke) => void) {
@@ -36,7 +38,9 @@ export class OpenWorldWeather {
     const minute = gameMinuteAt(crowd.crowdSeconds);
     const choice = picked ?? this.roomChoice(crowd);
     const isNew = crowd !== this.crowd;
-    if (picked !== null && picked !== (isNew ? this.roomChoice(crowd) : this.choice)) crowd.raiseEvent(EVENT_KIND.weather, WEATHER_CHOICES.indexOf(picked));
+    if (picked === null || isNew) this.told = this.roomChoice(crowd);
+    // Who takes a room over is its host a step later: told again each frame until the city's log has it.
+    if (picked !== null && picked !== this.told && crowd.raiseEvent(EVENT_KIND.weather, WEATHER_CHOICES.indexOf(picked))) this.told = picked;
     if (isNew || minute !== this.minute || choice !== this.choice) {
       const hasJumped = isNew || Math.abs(minute - this.minute) > 1;
       this.crowd = crowd;

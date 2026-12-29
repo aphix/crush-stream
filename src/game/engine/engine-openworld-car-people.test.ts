@@ -216,7 +216,7 @@ describe("given a city at three in the afternoon, when most people are at work a
   const CITIES = [1, 2, 3, 4];
 
   // mutation: sed -i 's/ || isInAtWork(state, resident, tick);/;/' src/game/ai/civilians/society-aboard.ts
-  // mutation: sed -i 's/^const SMALL_CITY_STAFF = -2;/const SMALL_CITY_STAFF = 2;/' src/game/ai/civilians/society.ts
+  // mutation: sed -i 's/^const SMALL_CITY_OFFICE = -5;/const SMALL_CITY_OFFICE = 0;/' src/game/ai/civilians/society.ts
   for (const device of ["desktop", "phone"] as const) {
     it(`when a ${device}'s cars go about town for an hour, then nine tenths of the time somebody of the city is at the wheel, out from work, drawn nowhere else and in no other car`, () => {
       const cities = CITIES.map((seed) => afternoon(device, seed));

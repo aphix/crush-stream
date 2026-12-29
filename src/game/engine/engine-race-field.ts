@@ -649,6 +649,11 @@ export abstract class RaceField {
     this.propsMoved();
   }
 
+  /** `told` hears of every post of the course that is broken (its number among the props) or stands again. */
+  followPosts(told: (index: number, broken: boolean) => void): void {
+    this.art?.props.followers.push((index, _by, broken) => told(index, broken));
+  }
+
   /** The traffic signals drawn on the course's signal poles go where their poles do: `move(head, by, broken)`, a head for every pole in the course's order. */
   followSignals(move: (head: number, by: THREE.Matrix4 | null, broken: boolean) => void): void {
     const heads = new Map<number, number>();
