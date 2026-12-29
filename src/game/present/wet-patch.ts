@@ -19,10 +19,12 @@ const PATCH_ROUGHNESS = 0.05;
 const PATCH_COVER = 0.62;
 /** The outline's picture: texels a side, the share of its half side the shore wanders about, and how wide the shore fades (a share too). */
 const SHORE = { texels: 128, at: 0.8, fade: 0.12 } as const;
-/** Four rows of two corners: the back, the curb's edge over the paving and at the road, the street end. */
-const ROWS = 4;
-const VERTICES = ROWS * 2;
-const INDICES = (ROWS - 1) * 6;
+/** Three strips of two rows of two corners: over the paving, down the curb's face, over the road. Each has its own corners, as each faces its own way. */
+const STRIPS = 3;
+const CURB = 1;
+const STRIP_VERTICES = 4;
+const VERTICES = STRIPS * STRIP_VERTICES;
+const INDICES = STRIPS * 6;
 
 /** White, its alpha 1 inside a ragged shore and 0 at the picture's edge. */
 function shoreTexture(): THREE.DataTexture {
@@ -49,6 +51,7 @@ function shoreTexture(): THREE.DataTexture {
 export class WetPatches {
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private readonly corners: THREE.BufferAttribute;
+  private readonly normals: THREE.BufferAttribute;
   private readonly tints: THREE.BufferAttribute;
   private readonly uvs: THREE.BufferAttribute;
   /** Per corner: how far (m) it lies toward the street and along the curb from its patch's foot. */
@@ -59,16 +62,17 @@ export class WetPatches {
     this.laid = new Uint8Array(most);
     this.lie = new Float32Array(most * VERTICES * 2);
     this.corners = new THREE.BufferAttribute(new Float32Array(most * VERTICES * 3), 3);
+    this.normals = new THREE.BufferAttribute(new Float32Array(most * VERTICES * 3), 3);
     this.tints = new THREE.BufferAttribute(new Float32Array(most * VERTICES * 4), 4).setUsage(THREE.DynamicDrawUsage);
     this.uvs = new THREE.BufferAttribute(new Float32Array(most * VERTICES * 2), 2).setUsage(THREE.DynamicDrawUsage);
     const index = new Uint16Array(most * INDICES);
-    for (let strip = 0; strip < most * (ROWS - 1); strip++) {
-      const first = Math.floor(strip / (ROWS - 1)) * VERTICES + (strip % (ROWS - 1)) * 2;
+    for (let strip = 0; strip < most * STRIPS; strip++) {
+      const first = strip * STRIP_VERTICES;
       index.set([first, first + 1, first + 2, first + 2, first + 1, first + 3], strip * 6);
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", this.corners);
-    geometry.setAttribute("normal", new THREE.BufferAttribute(Float32Array.from({ length: most * VERTICES * 3 }, (_, at) => (at % 3 === 1 ? 1 : 0)), 3));
+    geometry.setAttribute("normal", this.normals);
     geometry.setAttribute("color", this.tints);
     geometry.setAttribute("uv", this.uvs);
     geometry.setIndex(new THREE.BufferAttribute(index, 1));
@@ -84,14 +88,17 @@ export class WetPatches {
   lay(row: number, foot: { readonly x: number; readonly y: number; readonly z: number }, toX: number, toZ: number, curb: number): void {
     const fold = curb + FOLD_OUT;
     for (let corner = 0; corner < VERTICES; corner++) {
-      const end = corner >> 1;
-      const toStreet = end === 0 ? PATCH.shift - PATCH.toStreet : end === ROWS - 1 ? PATCH.shift + PATCH.toStreet : fold;
+      const strip = Math.floor(corner / STRIP_VERTICES);
+      const toStreet = corner < 2 ? PATCH.shift - PATCH.toStreet : corner >= VERTICES - 2 ? PATCH.shift + PATCH.toStreet : fold;
       const along = corner % 2 === 0 ? -PATCH.along : PATCH.along;
       const at = row * VERTICES + corner;
       this.lie[at * 2] = toStreet;
       this.lie[at * 2 + 1] = along;
-      const top = end < 2 ? PREFABS[PREFAB.sidewalk].size[1] : ROAD_LIFT;
+      const top = corner < STRIP_VERTICES + 2 ? PREFABS[PREFAB.sidewalk].size[1] : ROAD_LIFT;
       this.corners.setXYZ(at, foot.x + toStreet * toX - along * toZ, foot.y + top + PATCH_LIFT, foot.z + toStreet * toZ + along * toX);
+      // Upright on the curb's face too, they would lie in it: the material's grain then divides by nothing, and the bloom spreads that.
+      if (strip === CURB) this.normals.setXYZ(at, toX, 0, toZ);
+      else this.normals.setXYZ(at, 0, 1, 0);
       this.tints.setXYZW(at, 1, 1, 1, 0);
     }
     this.laid[row] = 1;
@@ -121,6 +128,7 @@ export class WetPatches {
 
   private changed(): void {
     this.corners.needsUpdate = true;
+    this.normals.needsUpdate = true;
     this.tints.needsUpdate = true;
     const bounds = this.mesh.geometry.boundingSphere!.makeEmpty();
     const corner = new THREE.Vector3();

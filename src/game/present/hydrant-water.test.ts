@@ -93,6 +93,29 @@ describe("given a course's hydrants, one of them broken off its foot this moment
     expect([of.puddles.mesh.visible, of.active], "gone two minutes on: drawn, active").toEqual([false, false]);
   });
 
+  // mutation: sed -i 's/^      if (strip === CURB) .*/      if (strip === 99) this.normals.setXYZ(at, toX, 0, toZ);/' src/game/present/wet-patch.ts
+  it("when its puddle lies, then every face of it, the one down the curb too, faces the way its normals point: one that lies in its own face is a black pixel, and the bloom makes a white glow of it", () => {
+    const of = water();
+    of.burst(0);
+    run(of, 16);
+    const { geometry } = of.puddles.mesh;
+    const { index } = geometry;
+    must(index, "the puddle's index");
+    const [position, normal] = [geometry.getAttribute("position"), geometry.getAttribute("normal")];
+    const corner = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] as const;
+    const triangle = new THREE.Triangle();
+    const facing = new THREE.Vector3();
+    let faces = 0;
+    for (let at = 0; at < index.count; at += 3) {
+      for (const [k, to] of corner.entries()) to.fromBufferAttribute(position, index.getX(at + k));
+      if (triangle.set(...corner).getArea() === 0) continue;
+      triangle.getNormal(facing);
+      faces++;
+      for (let k = 0; k < 3; k++) expect(corner[0].fromBufferAttribute(normal, index.getX(at + k)).dot(facing), `face ${at / 3}, corner ${k}`).toBeGreaterThan(0.99);
+    }
+    expect(faces, "over the paving, down the curb, over the road").toBe(6);
+  });
+
   // mutation: sed -i 's/^    for (let row = 0; row < MOST; row++) if (this.taken\[row\] === 1) this.end(row);/    void 0;/' src/game/present/hydrant-water.ts
   it("when the scene is reset while it runs, then water and puddle are gone at once and it can break again", () => {
     const of = water();
@@ -213,11 +236,11 @@ describe("given the open world's art and every hydrant of it broken in turn", ()
       of.burst(index);
       foot.set(prop.x, 0, prop.z);
       const position = of.puddles.mesh.geometry.getAttribute("position");
-      for (let at = 0; at < 8; at++) {
+      for (let at = 0; at < 12; at++) {
         corner.fromBufferAttribute(position, at);
-        // A hair toward the row's own side of the curb: the two rows of the fold stand on its face.
-        const inward = at < 4 ? 0.03 : -0.03;
-        const row = new THREE.Vector3().fromBufferAttribute(position, 6 + (at % 2)).sub(new THREE.Vector3().fromBufferAttribute(position, at % 2)).setY(0).normalize();
+        // A hair toward the row's own side of the curb: the four rows at the fold stand on its face.
+        const inward = at < 6 ? 0.03 : -0.03;
+        const row = new THREE.Vector3().fromBufferAttribute(position, 10 + (at % 2)).sub(new THREE.Vector3().fromBufferAttribute(position, at % 2)).setY(0).normalize();
         ray.ray.origin.copy(corner).addScaledVector(row, -inward).setY(1);
         const hit = ray.intersectObjects(ground, false)[0];
         const over = corner.y - (hit?.point.y ?? -Infinity);
