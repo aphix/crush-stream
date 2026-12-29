@@ -160,6 +160,39 @@ describe("given a page drawing with WebGPU that is still in its first compile", 
   });
 });
 
+describe("given the open world drawn with WebGPU while a compile holds its list of draws", () => {
+  // mutation: sed -i 's/^            else void this.afterWarm(() => pieces.dispose());/            else pieces.dispose();/' src/game/engine/engine.ts
+  it("when the scene is reset, then the old city's litter is out of the scene at once and freed only once that compile has ended", async () => {
+    globalThis.location.hash = "#scene=openworld&seed=1";
+    const held = heldEngine();
+    const engine = held.boot();
+    try {
+      await engine.ready;
+      await engine.warmsIdle();
+      const litter = engine["scene"].getObjectByName("city-litter") as THREE.BatchedMesh;
+      let freed = 0;
+      litter.geometry.addEventListener("dispose", () => void freed++);
+      held.hold();
+      const begun = held.begun();
+      engine["queueWarm"]();
+      await begun;
+      engine.reset();
+      await setImmediate();
+      expect(engine["scene"].getObjectByName("city-litter") === litter, "the old litter in the scene").toBe(false);
+      expect(freed, "during the compile").toBe(0);
+      held.release();
+      await engine.warmsIdle();
+      await setImmediate();
+      expect(freed, "after it").toBe(1);
+    } finally {
+      held.release();
+      engine.dispose();
+      setGround(null);
+      globalThis.location.hash = "";
+    }
+  });
+});
+
 describe("given a page drawing with WebGPU, booted, whose replaced cars wait for the compiles in flight", () => {
   const held = heldEngine();
   let engine: CrashEngine;
