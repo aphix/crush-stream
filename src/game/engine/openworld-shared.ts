@@ -137,7 +137,7 @@ export class OpenWorldShared {
 
   /**
    * A guest draws the pose records of `kind` in `frame` in `table`: with `whole` every row is hidden first (the table is all the host's), then each record writes its row: shown, the feet at the record's place moved by its velocity for the age
-   * (section 2.4), the facing, the pace, the activity, no partner, upright, and the stride advanced by pace x `wallDt`.
+   * (section 2.4), the facing, the pace, the activity, no partner, upright or laid flat (somebody carried), and the stride advanced by pace x `wallDt`.
    */
   poseRows(frame: BodyFrame, kind: number, table: CrowdPoses, whole: boolean, crowdSeconds: number, wallDt: number): void {
     if (whole) table.shown.fill(0);
@@ -159,7 +159,9 @@ export class OpenWorldShared {
       table.activityClock[id] = frame.activityClock[at]!;
       table.activityLeft[id] = frame.activityLeft[at]!;
       table.partner[id] = -1;
-      table.lying[id] = 0;
+      const isCarried = _target.posture === BODY_POSTURE.down;
+      table.lying[id] = isCarried ? 1 : 0;
+      if (isCarried) table.surfaceY[id] = _target.y;
     }
   }
 
@@ -428,7 +430,7 @@ export function writePoseRows(out: BodyFrame, kind: number, table: CrowdPoses, o
   for (let k = 0; k < rows; k++) {
     const row = only === null ? k : only[k]!;
     if (row < 0 || row >= table.count || table.shown[row] === 0) continue;
-    const at = addBodyRecord(out, kind, row, BODY_FLAG.pose);
+    const at = addBodyRecord(out, kind, row, BODY_FLAG.pose | (table.lying[row] === 1 ? BODY_POSTURE.down : BODY_POSTURE.stand));
     if (at < 0) return;
     const yaw = table.yaw[row]!;
     const speed = table.speed[row]!;

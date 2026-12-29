@@ -9,6 +9,7 @@ import type { Placed } from "../world/placements.ts";
 import { disable, loadRapier, type Rapier } from "../kernel/rapier.ts";
 import { FADE_SECONDS, type FadeDoors } from "./fade-doors.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
+import { EYES_KEPT } from "./dummy-eyes.ts";
 import { isUnderAge } from "./dummy-person.ts";
 import { dummyGeometry } from "./dummy-skin.ts";
 import { type DriverLook, driverLook, ownLook, statureOf } from "./driver-look.ts";
@@ -479,6 +480,7 @@ export abstract class RagdollPool {
   /** Slot `s`'s dummy `d` is drawn where his body is. The mesh draws a grown-up's parts, so whoever is smaller has them posed as far apart as a grown-up's about his torso, and the slot drawn as small as he is about that same point. */
   protected draw(s: number, d: Doll): void {
     const { cur, size } = d;
+    this.mesh.keepEyes(s, d.driven && this.walkers[s]!.state !== "down" ? EYES_KEPT.awake : EYES_KEPT.out);
     for (let k = 0; k < PARTS.length; k++) {
       this.blend(d, k, _p, _q);
       if (this.debug.on && d.rig === PERSON) this.debug.pose(s, k, _p, _q, size);

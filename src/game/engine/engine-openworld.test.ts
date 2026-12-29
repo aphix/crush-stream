@@ -1331,8 +1331,8 @@ describe("given a client hearing the host's ambulance through its event log", ()
     harness.frame();
     const crowd = harness.crowd();
     const stages = harness.director["stages"];
-    stages.note(crowd, AMBULANCE.coming, CALLED_CAR);
-    stages.note(crowd, AMBULANCE.coming, CALLED_CAR);
+    stages.note(crowd, AMBULANCE.coming, CALLED_CAR, CALLED_CAR);
+    stages.note(crowd, AMBULANCE.coming, CALLED_CAR, CALLED_CAR);
     const log = harness.director.eventLog();
     let stageEvents = 0;
     for (let at = 0; at + EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) if (log[at] === EVENT_KIND.ambulanceStage) stageEvents++;

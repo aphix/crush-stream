@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { ParkingScene } from "./parking-scene.ts";
-import { ServiceShells } from "./service-shells.ts";
+import { AMBULANCE_BOX, ServiceShells } from "./service-shells.ts";
+import { CAR_STYLES, type CarStyleId } from "../vehicle/car-variants.ts";
+import { DeformableCar } from "../vehicle/car.ts";
 
 const NONE = -1;
+const makeStyled = (style: CarStyleId): DeformableCar => new DeformableCar({ name: "t", body: 0xf4f4f2, accent: 0x222222 }, new THREE.Scene(), null, style);
 
 describe("given the bus's and the rubbish truck's bodies in the game's scene, which takes its hidden children out each frame", () => {
   const scene = new ParkingScene();
@@ -42,6 +45,78 @@ describe("given the bus's and the rubbish truck's bodies in the game's scene, wh
     expect(cars[0]!.group.getObjectByName("service-tow")?.visible, "on car 0").toBe(true);
     expect([...seen].sort().join(", ")).toBe("dark lit, lit dark");
     shells.update(cars, Int32Array.of(NONE, NONE, NONE, NONE));
+  });
+
+  /** The lowest and highest of the ambulance's body, or of one of its doors, where `wants` says. */
+  const spanOf = (wants: (x: number, y: number, z: number) => boolean) => {
+    const at = (scene.getObjectByName("service-ambulance") as THREE.Mesh).geometry.getAttribute("position");
+    const span = { low: Infinity, back: Infinity, count: 0 };
+    for (let vertex = 0; vertex < at.count; vertex++) {
+      if (!wants(at.getX(vertex), at.getY(vertex), at.getZ(vertex))) continue;
+      span.count++;
+      span.low = Math.min(span.low, at.getY(vertex));
+      span.back = Math.min(span.back, at.getZ(vertex));
+    }
+    return span;
+  };
+  const NO_SERVICE = Int32Array.of(NONE, NONE, NONE, NONE);
+
+  // mutation: sed -i 's/^    this.swing(seconds, loading);/    void loading;/' src/game/present/service-shells.ts
+  it("when a car is the ambulance and loads, then its body is on that car, its back doors swing out behind it, and are shut again once it has loaded", () => {
+    for (let tick = 0; tick < 30; tick++) shells.update(cars, NO_SERVICE, 50 + tick / 10, 1);
+    expect(scene.getObjectByName("service-ambulance")!.parent, "on car 1").toBe(cars[1]!.group);
+    const shut = spanOf(() => true).back;
+    for (let tick = 0; tick < 30; tick++) shells.update(cars, NO_SERVICE, 53 + tick / 10, 1, true);
+    expect(shut - spanOf(() => true).back, "how far the doors stand out behind (m)").toBeGreaterThan(0.5);
+    expect(spanOf((x, y, z) => Math.abs(x) < 0.6 && y > 0.8 && z < AMBULANCE_BOX.back - 0.02).count, "corners of a door in the way in").toBe(0);
+    for (let tick = 0; tick < 30; tick++) shells.update(cars, NO_SERVICE, 56 + tick / 10, 1);
+    expect(spanOf(() => true).back, "shut").toBeCloseTo(shut, 5);
+  });
+
+  // mutation: sed -i 's/\[0.3, 1.74\], \[0.36, 1.84\]/[0.9, 1.4], [0.9, 1.84]/' src/game/present/service-shells.ts
+  it("when it is seen out of from its wheel or from over its hood, then no part of its body is before the lens", () => {
+    const { camera, dims, seats } = CAR_STYLES.pickup;
+    expect(spanOf((_x, _y, z) => z > camera!.hood[0] - 0.5).count, "corners at the hood view's lens").toBe(0);
+    expect(spanOf((_x, _y, z) => z > seats.front[2] - 0.5).low, "the lowest over the cab (m)").toBeGreaterThan(dims.height);
+  });
+
+  // mutation: sed -i 's/^    this.flash(cars\[ambulance\] ?? null);/    void 0;/' src/game/present/service-shells.ts
+  it("when its siren is on, then its lamps burn and light the street at both ends of its roof, red on the left and blue on the right in turn, and a car that is the ambulance no more has none", () => {
+    const car = makeStyled("pickup");
+    scene.add(car.group);
+    const field = [cars[0]!, car];
+    shells.update(field, NO_SERVICE, 60, 1);
+    car.setSirens(true);
+    const seen: string[] = [];
+    for (const now of [0.01, 0.26]) {
+      car.flashSirens(now);
+      shells.update(field, NO_SERVICE, 60 + now, 1);
+      const pos = new THREE.Vector3();
+      const dir = new THREE.Vector3();
+      for (let lamp = 0; lamp < car.lampCount; lamp++) {
+        const kind = car.lampWorld(lamp, pos, dir);
+        if (kind !== "red" && kind !== "blue") continue;
+        car.group.worldToLocal(pos);
+        seen.push(`${kind} ${pos.x > 0 ? "left" : "right"} ${pos.z > -1 ? "front" : "back"} ${pos.y > 2.4 ? "roof" : "low"}`);
+      }
+      seen.push(shells["flashes"].map(({ visible }) => (visible ? "lit" : "dark")).join("/"));
+    }
+    expect(seen.join(", ")).toBe("red left front roof, red left back roof, lit/dark, blue right front roof, blue right back roof, dark/lit");
+    const lamps = car.lampCount;
+    shells.update(field, NO_SERVICE, 61);
+    expect(lamps - car.lampCount, "lamps it had as one").toBe(4);
+    car.flashSirens(0.01);
+    scene.remove(car.group);
+  });
+
+  it("when its meshes are counted, then it draws no more than the garage's tow truck does", () => {
+    const drawn = (name: string): number => {
+      let count = 0;
+      scene.getObjectByName(name)!.traverse((object) => void (count += object instanceof THREE.Mesh ? 1 : 0));
+      return count;
+    };
+    // The lettering, and the names on the tow truck's doors, need a page: one mesh more here, two there; of either's lamps one burns at a time.
+    expect(drawn("service-ambulance") + 1).toBeLessThanOrEqual(drawn("service-tow") + 2);
   });
 
   // mutation: sed -i 's/^    this.beacon.visible = lit === 0;/    this.beacon.visible = true;/' src/game/present/service-shells.ts

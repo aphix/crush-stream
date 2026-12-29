@@ -56,7 +56,7 @@ import type { TrafficPorts } from "../ai/openworld-traffic/traffic-ports.ts";
 import { INTERP_DELAY } from "../net/net-constants.ts";
 import type { CrowdLink } from "../net/net-ports.ts";
 import { BODY_KIND, clearBodyFrame, DOING, makeBodyFrame, PLAYER_FLAG, type BodyFrame, type BodyMotion, type FootRecord } from "../net/body-codec.ts";
-import { OpenWorldShared } from "./openworld-shared.ts";
+import { OpenWorldShared, writePoseRows } from "./openworld-shared.ts";
 import { personOf } from "./people-index.ts";
 import { OpenWorldDoings } from "./openworld-doings.ts";
 import { type FigurePose, OpenWorldPlayers } from "./openworld-players.ts";
@@ -99,6 +99,7 @@ import { SUBJECT } from "../ai/openworld-auto/auto-director.ts";
 import type { CrowdGaze } from "../present/civilian-gaze.ts";
 import type { DrawnFloor } from "../present/civilian-pose.ts";
 import { CellOfficer, type HeldIn, type StationCells, stationCells } from "./engine-openworld-cells.ts";
+import { AmbulanceCrew } from "./ambulance-crew.ts";
 import { MEDICS, OpenWorldMedics } from "./engine-openworld-medics.ts";
 import { CityWorks, type RepairPorts } from "./city-works.ts";
 import { ServiceCars, TOW_CAR } from "./engine-openworld-services.ts";
@@ -398,8 +399,8 @@ export type OpenWorldPorts = {
   repairs?: RepairPorts;
 };
 
-/** The city's services as drawn: each body on the car it is now (`ServiceCars.carOf`), and the litter near the eye. */
-type ServiceArt = { update(cars: readonly DeformableCar[], carOf: Int32Array, eyeX: number, eyeZ: number, garageDoor: number, seconds: number): void; lifted(): void; slide(slot: number, x: number, z: number): void; dispose(): void };
+/** The city's services as drawn: each body on the car it is now (`ServiceCars.carOf`, and the `ambulance`, its back doors open while it is `loading`), and the litter near the eye. */
+type ServiceArt = { update(cars: readonly DeformableCar[], carOf: Int32Array, eyeX: number, eyeZ: number, garageDoor: number, seconds: number, ambulance: number, loading: boolean): void; lifted(): void; slide(slot: number, x: number, z: number): void; dispose(): void };
 
 /**
  * The open world's society and crowd in the engine: made when the course is up and a map is given (`startOpenWorld`), stepped with the sim (host and solo) or by the host's clock (a client), drawn each frame, and gone when the
@@ -421,6 +422,8 @@ export class OpenWorldDirector {
   /** The crew that mends the street, on the machine that has the city; null on a guest. */
   works: CityWorks | null = null;
   private medics: OpenWorldMedics | null = null;
+  /** The ambulance's two at a scene, where the city is this machine's. */
+  private ambulanceCrew: AmbulanceCrew | null = null;
   /** Where the ambulance is: noted in the log by the host, read from it by a client (which has no traffic). */
   private readonly stages = new AmbulanceStages();
   /** Which cars are the bus and the rubbish truck, and their bodies and the litter as drawn. */
@@ -1174,7 +1177,9 @@ export class OpenWorldDirector {
       this.people.note(this.traffic);
       this.shotSeats.step(this.seconds, dt);
       this.people.letOut(this.traffic, this.ports.cars(), dt, this.leaves);
-      this.stages.note(this.crowd, this.traffic.ambulanceState(), this.traffic.ambulanceCar());
+      if (this.traffic.ambulanceScene(this.sceneScratch)) this.ambulanceCrew?.step(this.traffic.ambulanceState(), this.ports.cars(), this.traffic.ambulanceCar(), this.traffic.ambulanceVictim(), this.sceneScratch.x, this.sceneScratch.z, this.knockY[this.traffic.ambulanceVictim()] ?? 0, dt);
+      else this.ambulanceCrew?.step(AMBULANCE.idle, this.ports.cars(), -1, -1, 0, 0, 0, dt);
+      this.stages.note(this.crowd, this.traffic.ambulanceState(), this.traffic.ambulanceCar(), this.traffic.ambulanceBody());
     }
   }
 
@@ -1277,7 +1282,7 @@ export class OpenWorldDirector {
     this.serviceCars.hear(crowd.eventLog());
     this.seatsShotAt.hear(crowd.eventLog(), crowd.crowdSeconds);
     this.serviceCars.watchBus(crowd, this.ports.cars());
-    this.serviceArt?.update(this.ports.cars(), this.serviceCars.carOf, this.ray.eyeX, this.ray.eyeZ, this.garageDoor.open, crowd.crowdSeconds);
+    this.serviceArt?.update(this.ports.cars(), this.serviceCars.carOf, this.ray.eyeX, this.ray.eyeZ, this.garageDoor.open, crowd.crowdSeconds, this.traffic?.ambulanceBody() ?? this.stages.body, this.ambulanceState() === AMBULANCE.loading);
     this.sweeper.drawLitter(this.sweeperCar(), crowd.state.litter, crowd.walkers, wallDt, this.isGone, this.slideLitter, this.sweepUp);
     this.ports.garageDoor?.(this.garageDoor.open);
     if (this.medics !== null) {
@@ -1368,6 +1373,7 @@ export class OpenWorldDirector {
     this.law = null;
     this.works = null;
     this.medics = null;
+    this.ambulanceCrew = null;
     this.openers.others = [];
     this.auto = null;
     this.fights = null;
@@ -1588,6 +1594,7 @@ export class OpenWorldDirector {
     }
     this.law?.writePoses(out, this.crowd!.poses);
     this.medics?.writePoses(out);
+    if (this.ambulanceCrew !== null) writePoseRows(out, BODY_KIND.civilian, this.crowd!.poses, this.ambulanceCrew.carried, 1);
     this.bodies?.writeHooked(out);
     this.bodies?.writeUnfree(out);
     this.shared?.writeDummies(out);
@@ -2029,6 +2036,7 @@ export class OpenWorldDirector {
     this.stages.hear(crowd.eventLog());
     const victim = newestCalled(crowd.eventLog());
     if ((ambulance === AMBULANCE.coming || ambulance === AMBULANCE.loading) && this.knockKnown[victim] === 1) this.traffic?.callAmbulance(this.knockX[victim]!, this.knockZ[victim]!, crowdSeconds, victim);
+    this.crewUp(crowd);
   }
 
   /** The signage is made on the first frame and shows names while the Track debug button is on. */
@@ -2104,6 +2112,7 @@ export class OpenWorldDirector {
     this.works = client ? null : this.makeWorks(map, crowd, key & CROWD_SEED_MASK);
     this.law = this.makeLaw(map, crowd, key & CROWD_SEED_MASK, gaze);
     this.medics = new OpenWorldMedics(gaze.follow(this.ports.makeArt(MEDICS.count), MEDICS.count));
+    this.crewUp(crowd);
     this.openers.others = this.law === null ? [this.medics.poses] : [this.law.copPoses, this.medics.poses];
     this.players = new OpenWorldPlayers(crowd.poses.bodies);
     this.doings = new OpenWorldDoings({
@@ -2320,6 +2329,19 @@ export class OpenWorldDirector {
   /** What draws the residents; null with no city about. */
   residentsDrawn(): THREE.Object3D | null {
     return this.art?.group ?? null;
+  }
+
+  /** The ambulance's crew for the traffic this machine has; it waits for them. */
+  private crewUp(crowd: CivilianCrowd): void {
+    if (this.traffic === null || this.medics === null) return;
+    this.ambulanceCrew = new AmbulanceCrew(crowd, this.medics, this.ports.law?.lineOfSight ?? null, { lying: (victim, out) => this.strayedAt(false, victim, out), lift: (victim) => this.removeVictim(victim) });
+    this.traffic.setAmbulanceCrew(this.ambulanceCrew.isOut);
+  }
+
+  /** How the driver of car `carIndex` looks: one of the city's as she is, the ambulance's in scrubs; null: nobody the city knows. */
+  driverLook(carIndex: number): DriverLook | null {
+    const isAmbulance = carIndex === this.ambulanceCar() && !this.people.isPlayers(carIndex);
+    return isAmbulance && this.medics !== null ? this.medics.driver : this.people.driverLook(carIndex);
   }
 
   /** The ambulance has loaded this civilian and is leaving: whatever lies for her (her live body, or the dummy thrown for her) goes. */

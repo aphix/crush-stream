@@ -13,7 +13,7 @@ import { DECAL_FLAT, FABRIC_MAP } from "./dummy-cloth.ts";
 import { PAINT_LOOK } from "./dummy-face-paint.ts";
 import { provideDummyNodes } from "./dummy-nodes.ts";
 import { MARK } from "./dummy-person.ts";
-import { ARMPIT_RAISE_TO, BONES_ATTRIBUTE, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, LEFT_ARM, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, PRINT_ATTRIBUTE, RIGHT_ARM, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, TORSO } from "./dummy-rig.ts";
+import { ARMPIT_RAISE_TO, BONES_ATTRIBUTE, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, PRINT_ATTRIBUTE, RIGHT_ARM, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, TORSO } from "./dummy-rig.ts";
 import { applyDolls, DOLL_LOOK, SKIN_SSS } from "./dummy-shader.ts";
 import { faceReliefMap, printMap } from "./dummy-texture.ts";
 import { type GlslValue, glslProgram } from "./glsl-run.test-util.ts";
@@ -191,16 +191,21 @@ function sampled(mesh: DummyMesh): { vertex: number; held: Record<string, Lanes>
   return out;
 }
 
-/** Whether the GLSL's `face` is wet at a face's point under the eyes: a lip. */
-const isWetLip = (face: GlslValue | undefined, [, v]: Lanes): boolean => typeof face === "object" && "wet" in face && Number(face.wet) > 0.2 && v! < PAINT_LOOK.originV + (PAINT_LOOK.eyeY - 0.02) / PAINT_LOOK.metres[1]!;
+/** What of the GLSL's `face` is wet at a face's point: under the eyes a lip, else an open eye. */
+function wetAt(face: GlslValue | undefined, [, v]: Lanes): "lip" | "eye" | null {
+  if (typeof face !== "object" || !("wet" in face)) return null;
+  if (v! < PAINT_LOOK.originV + (PAINT_LOOK.eyeY - 0.02) / PAINT_LOOK.metres[1]!) return Number(face.wet) > 0.2 ? "lip" : null;
+  return Number(face.wet) > 0.3 ? "eye" : null;
+}
 
 /** Both shaders at every sampled point of `look`: the furthest their places, normals, colours and finishes are apart, and how many points the GLSL painted, haired and wrapped near the eye. */
-function compared(look: DriverLook) {
+function compared(look: DriverLook, shut = 0) {
   const mesh = standing(look);
+  mesh["rows"][LIDS_AT * 4 + 3] = shut;
   let span = 0;
   const [glsl, graphs] = [glslOf(mesh, () => span), graphsOf(mesh)];
   const worst = { place: 0, normal: 0, colour: 0, finish: 0 };
-  const seen = { points: 0, armpits: 0, painted: 0, wetLips: 0, haired: 0, wrapped: 0, splashed: 0 };
+  const seen = { points: 0, armpits: 0, painted: 0, openEyes: 0, wetLips: 0, haired: 0, wrapped: 0, splashed: 0 };
   for (const { held } of sampled(mesh)) {
     const vertex = glsl.vertex({ ...held, dolls: SAMPLER.dolls, instanceMatrix: IDENTITY, gl_InstanceID: 0 });
     worst.place = Math.max(worst.place, apart(lanes(vertex("transformed")!), readAt(graphs.place, mesh, held, 0)));
@@ -215,7 +220,9 @@ function compared(look: DriverLook) {
       worst.finish = Math.max(worst.finish, apart(["dollRoughness", "dollEnv", "dollHeight"].map((name) => Number(drawn(name))), readAt(graphs.finish, mesh, held, across)));
       if (where !== "near") continue;
       seen.painted += Number(Number(drawn("faceNearness") ?? 0) > 0);
-      seen.wetLips += Number(isWetLip(drawn("face"), held[PRINT_ATTRIBUTE]!));
+      const wet = wetAt(drawn("face"), held[PRINT_ATTRIBUTE]!);
+      seen.openEyes += Number(wet === "eye");
+      seen.wetLips += Number(wet === "lip");
       seen.haired += Number(Number(drawn("hairOn") ?? 0) > 0.1);
       seen.wrapped += Number(Number(drawn("wrapOn") ?? 0) > 0.1);
       seen.splashed += Number(Number(drawn("paintBlot") ?? 0) > 0.1 && lanes(drawn("paintDraw")!)[2]! > 0.45);
@@ -223,6 +230,20 @@ function compared(look: DriverLook) {
   }
   return { worst, seen };
 }
+
+describe("given a drunk woman with a black eye, her dummy's GLSL run beside its node graph", () => {
+  // mutation: sed -i 's/  const upper = mix(lifted, lower, shut);/  const upper = lifted;/' src/game/present/dummy-paint-nodes.ts
+  it("when her lids are half shut and shut, then both draw her in one colour and finish, and nothing of a shut eye shows", () => {
+    const look = PEOPLE["a drunk woman with a black eye and a bandage"]!;
+    expect(compared(look).seen.openEyes, "control: points of her open eyes").toBeGreaterThan(0);
+    for (const shut of [0.5, 1]) {
+      const { worst, seen } = compared(look, shut);
+      expect(worst.colour, `${shut} shut: the furthest a colour is off`).toBeLessThan(OFF.shade);
+      expect(worst.finish, `${shut} shut: the furthest a roughness, a sheen or a relief is off`).toBeLessThan(OFF.shade);
+      if (shut === 1) expect(seen.openEyes, "points of her shut eyes that show the eye").toBe(0);
+    }
+  });
+});
 
 describe("given people of every kind the crowd draws, their dummies' GLSL run beside their node graph", () => {
   for (const [who, look] of Object.entries(PEOPLE)) {

@@ -217,6 +217,11 @@ export class CarPeople {
     return this.lastDriver[carIndex]!;
   }
 
+  /** Whether a player is at the wheel of car `carIndex`. */
+  isPlayers(carIndex: number): boolean {
+    return this.table().driverOf(carIndex) >= 0;
+  }
+
   /** How the driver of car `carIndex` looks, or the one who has just been thrown out of it; null for one the city has no name for. */
   driverLook(carIndex: number): DriverLook | null {
     if (this.crowd === null || this.table().cityCar(carIndex) < 0 || this.table().driverOf(carIndex) >= 0) {

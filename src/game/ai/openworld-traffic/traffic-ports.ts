@@ -39,7 +39,7 @@ export type TrafficPorts = {
   cables(out: Float64Array): number;
   /** Stands car `id` on (x, z) facing `yaw`, repaired and at rest, drawn and simulated, in paint `colour` (sRGB; null: the car's own). */
   place(id: number, x: number, z: number, yaw: number, colour: number | null): void;
-  /** Car `id`'s light bar flashes (a car with none ignores it). */
+  /** Car `id`'s sirens are on: its light bar, or the ambulance's lights, flash. */
   sirens(id: number, on: boolean): void;
   /** Car `id`'s driver's door, or the `far` one across from it, stands open `radians` (0: shut and latched). */
   openDoor(id: number, radians: number, far?: boolean): void;
