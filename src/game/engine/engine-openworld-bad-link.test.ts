@@ -20,7 +20,7 @@ type Link = Omit<Impairment, "seed"> & { name: string; seeds: readonly number[];
 const LINKS: readonly Link[] = [
   { name: "a good link (40 ms)", delay: 40, jitter: 0, loss: 0, double: 0, silent: false, seeds: [1] },
   { name: "a poor link (120 to 160 ms, 5 % lost)", delay: 120, jitter: 40, loss: 0.05, double: 0.05, silent: false, seeds: [2, 3] },
-  { name: "an awful link (250 to 330 ms, 15 % lost, silent for a second)", delay: 250, jitter: 80, loss: 0.15, double: 0.05, silent: true, seeds: [4, 5] },
+  { name: "an awful link (250 to 330 ms, 15 % lost, silent for a second)", delay: 250, jitter: 80, loss: 0.15, double: 0.05, silent: true, seeds: [4, 5, 6] },
 ];
 
 let room: BadRoom | null = null;
