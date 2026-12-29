@@ -16,6 +16,7 @@ import { CrossingWatch } from "./crossing-watch.ts";
 import { PlayerLaw } from "./player-law.ts";
 import { Flight } from "./flight.ts";
 import { CopSpacing } from "./cop-spacing.ts";
+import { CopTackles } from "./cop-tackle.ts";
 import { COP_MODE, FootCops } from "./foot-cops.ts";
 import type { PatrolCars } from "./patrol-cars.ts";
 import { FootWalkers } from "./foot-walkers.ts";
@@ -56,6 +57,7 @@ export class FootLaw {
   private readonly suspects: Suspects;
   /** The runners who go for a car. */
   readonly getaways: Getaways;
+  readonly tackles: CopTackles;
   /** Where the cops stand round whoever they deal with. */
   readonly spacing: CopSpacing;
   private readonly map: OpenWorldMap;
@@ -112,6 +114,7 @@ export class FootLaw {
       breakOf: (slot, copHurt) => this.breakOf(slot, copHurt),
       brokeOut: (slot) => this.brokeOut(slot),
     });
+    this.tackles = new CopTackles(this.cops, this.walkers);
     this.spacing = new CopSpacing(this.table, this.cops, this.walkers, this.players);
     this.fights = new FightRules(this.table, this.cops, this.walkers, source, this.stats);
     const flight = new Flight(map, this.walkers, finder, this.table, source, this.cops);
@@ -200,6 +203,11 @@ export class FootLaw {
   /** The host's event that the cops were sent after player `actor`, foot cop `cop` first. */
   raiseFootChased(actor: number, cop: number, seconds: number): void {
     if (this.authority) this.ports.footChased(actor, cop, seconds);
+  }
+
+  /** Player `actor` is brought down by a cop's dive: his body leaves at (vx, vy, vz) m/s. */
+  fell(actor: number, vx: number, vy: number, vz: number): void {
+    this.ports.footFelled(actor, vx, vy, vz);
   }
 
   /** The host's event that foot cop `cop` has hold of player `actor`, or that nobody has (-1). */

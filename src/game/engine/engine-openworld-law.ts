@@ -89,6 +89,8 @@ export type LawEnginePorts = {
   actorPlace(actor: number, out: ActorPlace): boolean;
   /** What actor `actor` on foot does that the law asks after, into `out`; none: he stands or walks and holds no gun. */
   actorDoes?(actor: number, out: FootDoes): void;
+  /** Player `actor` on foot is thrown down, his body leaving at (vx, vy, vz) m/s: this machine's own at once, another's by his record. */
+  fells?(actor: number, vx: number, vy: number, vz: number): void;
   /** The actor (car index) this machine's own player is. */
   ownActor(): number;
   /** The host puts actor `actor`'s car fresh on the road nearest (x, z), facing `yaw`: where the law sets a released player down. False where there is no clear spot. */
@@ -160,6 +162,7 @@ export class OpenWorldLaw {
         },
         getaway: ports.getaway,
         footChased: (actor, cop, seconds) => crowd.raiseEvent(EVENT_KIND.footChase, playerCopSubject(actor, cop), seconds),
+        footFelled: (actor, vx, vy, vz) => ports.fells?.(actor, vx, vy, vz),
         footGripped: (actor, cop, seconds) => crowd.raiseEvent(EVENT_KIND.footGrip, playerCopSubject(actor, cop), seconds),
         footArrested: (actor, cop, seconds) => crowd.raiseEvent(EVENT_KIND.footArrest, playerCopSubject(actor, cop), seconds),
         chaseStep: (actor, step, seconds) => crowd.raiseEvent(EVENT_KIND.chaseStep, actor * CHASE_STEP_STRIDE + step, seconds),

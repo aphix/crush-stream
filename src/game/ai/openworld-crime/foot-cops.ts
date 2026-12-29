@@ -13,7 +13,7 @@ const CORNER_SLACK = 0.1;
 /** A cop somebody shook off needs this long (s) before he goes for him again: the length of the clip he takes the blow in. */
 const DAZED_SECONDS = ACTIVITY_SECONDS.hit;
 
-export const COP_MODE = { patrol: 0, respond: 1, grip: 2, returning: 3, off: 4, escort: 5, down: 6, riding: 7 } as const;
+export const COP_MODE = { patrol: 0, respond: 1, grip: 2, returning: 3, off: 4, escort: 5, down: 6, riding: 7, tackle: 8 } as const;
 
 /** The foot cops: walkers 0 .. FOOT_COP_COUNT - 1. The ones on patrol wander the sidewalks on seeded turns; a case calls the nearest free ones, who run to what they are aimed at. */
 export class FootCops {
@@ -138,6 +138,12 @@ export class FootCops {
     this.walkers.speed[cop] = 0;
   }
 
+  /** Cop `cop` dives at whoever he is after (`CopTackles`). */
+  tackle(cop: number): void {
+    this.mode[cop] = COP_MODE.tackle;
+    this.walkers.halt(cop);
+  }
+
   /** Somebody shook cop `cop` off at crowd second `seconds`. */
   daze(cop: number, seconds: number): void {
     this.dazedUntil[cop] = seconds + DAZED_SECONDS;
@@ -221,6 +227,7 @@ export class FootCops {
         if (this.gapTo(cop, this.carHomeX, this.carHomeZ) <= CAR_COP_BACK_REACH) this.mode[cop] = COP_MODE.off;
         break;
       case COP_MODE.grip:
+      case COP_MODE.tackle:
         this.walkers.speed[cop] = 0;
         this.walkers.face(cop, this.aimX[cop]!, this.aimZ[cop]!);
         break;

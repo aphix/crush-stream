@@ -30,6 +30,14 @@ const AT_SIDE = 0.8;
 const AT_ARM = 0.72;
 /** Whoever kneels on him does so this far (m) from his middle. */
 const KNEEL_GAP = 0.6;
+/** Brought down he leaves the way he ran, no faster than this (m/s) and so much up, and lies by so long (s) after. */
+const FELLED_PACE = 4;
+const FELLED_LIFT = 1.5;
+const FALLS_SECONDS = 0.8;
+/** Torn loose on the ground he has so long (s) to get up before they have him again. */
+const UP_SECONDS = 2.6;
+/** And so long (s) after that before anybody dives at him again: a good run is his. */
+const BREATHER_SECONDS = 6;
 /** Farther than this (m) from his cop something else has taken him: a hook, a car. */
 const TAKEN_AWAY = 3;
 
@@ -43,6 +51,9 @@ export class PlayerHold {
   /** The crowd second each of them had got his grip, Infinity while he still steps up. */
   readonly gripAt = Float64Array.of(Infinity, Infinity);
   private torn = 0;
+  /** The crowd second until which he is still falling from a cop's dive, whatever his machine says; and until which nobody has a hand on him again. */
+  private fallsUntil = -Infinity;
+  private looseUntil = -Infinity;
   private readonly law: FootLaw;
   private readonly body: FootBody;
   private readonly bustSeconds: number;
@@ -60,21 +71,36 @@ export class PlayerHold {
     const { body, law } = this;
     if (law.authority) this.dropLost(seconds);
     const nearest = this.nearestCop(caseIndex, -1);
+    if (law.authority) this.stepTackles(caseIndex, seconds);
     if (this.kind !== HOLD.none) this.stepHeld(caseIndex, seconds);
     else {
       const gap = nearest < 0 ? Infinity : law.cops.gapTo(nearest, body.x, body.z);
       const slow = body.lies || body.speed < FOOT_HOLD_SPEED;
       this.heldFor = slow && gap <= FOOT_HOLD_REACH ? this.heldFor + CRIME_STEP_SECONDS : 0;
-      if (law.authority && slow && !body.armed && gap <= BUST_REACH && !law.cops.isDazed(nearest, seconds)) this.take(nearest, seconds);
+      if (law.authority && slow && !body.armed && gap <= BUST_REACH && seconds >= this.looseUntil && !law.cops.isDazed(nearest, seconds)) this.take(nearest, seconds);
     }
     if (!law.authority || this.heldFor < this.bustSeconds) return -1;
     return this.hands[0]! >= 0 ? this.hands[0]! : nearest;
   }
 
+  /** The cops who run after him dive at him: one who gets him brings him down, and has him there. */
+  private stepTackles(caseIndex: number, seconds: number): void {
+    const { law, body } = this;
+    const mayDive = this.kind === HOLD.none && seconds >= this.looseUntil + BREATHER_SECONDS;
+    for (let index = 0; index < COPS_PER_CASE; index++) {
+      const cop = law.table.copAt(caseIndex, index);
+      if (cop < 0 || !law.tackles.step(cop, body, law.ladder.step[RUNG.player + this.actor]!, mayDive, seconds) || this.kind !== HOLD.none) continue;
+      const pace = Math.min(body.speed, FELLED_PACE);
+      this.fallsUntil = seconds + FALLS_SECONDS;
+      this.take(cop, seconds);
+      law.fell(this.actor, body.dirX * pace, FELLED_LIFT, body.dirZ * pace);
+    }
+  }
+
   /** Cop `cop` lays hands on him. */
   take(cop: number, seconds: number): void {
     this.end();
-    this.kind = this.body.lies ? HOLD.ground : HOLD.standing;
+    this.kind = this.isDown(seconds) ? HOLD.ground : HOLD.standing;
     this.torn = 0;
     this.seize(0, cop);
     this.law.raiseGrip(this.actor, cop, seconds);
@@ -85,6 +111,8 @@ export class PlayerHold {
   breakLoose(seconds: number): void {
     if (this.kind === HOLD.none) return;
     const { cops } = this.law;
+    // Off the ground he needs a moment to get to his feet.
+    if (this.kind === HOLD.ground) this.looseUntil = seconds + UP_SECONDS;
     for (let which = 0; which < this.hands.length; which++) {
       const cop = this.hands[which]!;
       if (cop < 0) continue;
@@ -156,11 +184,12 @@ export class PlayerHold {
 
   private stepHeld(caseIndex: number, seconds: number): void {
     const { body, law, hands } = this;
-    this.kind = body.lies ? HOLD.ground : HOLD.standing;
-    this.heldFor += CRIME_STEP_SECONDS * (body.lies ? PINNED_RATE : 1);
-    const pulls = body.leaps ? LEAP_PULLS : body.strains || (!body.lies && body.speed > FOOT_HOLD_SPEED) ? 1 : -1;
+    const isDown = this.isDown(seconds);
+    this.kind = isDown ? HOLD.ground : HOLD.standing;
+    this.heldFor += CRIME_STEP_SECONDS * (isDown ? PINNED_RATE : 1);
+    const pulls = body.leaps ? LEAP_PULLS : body.strains || (!isDown && body.speed > FOOT_HOLD_SPEED) ? 1 : -1;
     this.torn = Math.max(0, this.torn + pulls * CRIME_STEP_SECONDS);
-    if (law.authority && this.torn >= TEAR_SECONDS * (hands[1]! >= 0 ? TWO_HOLD : 1) * (body.lies ? PINNED : 1)) {
+    if (law.authority && this.torn >= TEAR_SECONDS * (hands[1]! >= 0 ? TWO_HOLD : 1) * (isDown ? PINNED : 1)) {
       this.breakLoose(seconds);
       return;
     }
@@ -169,9 +198,13 @@ export class PlayerHold {
       if (second >= 0 && !law.cops.isDazed(second, seconds) && law.cops.gapTo(second, body.x, body.z) <= BUST_REACH) this.seize(1, second);
     }
     const facing = detAtan2(body.dirX, body.dirZ);
-    const first = body.lies ? this.bearingOf(hands[0]!) : facing + Math.PI;
-    this.moveIn(0, first, body.lies ? KNEEL_GAP : ARREST.cuffBehind, seconds);
-    if (hands[1]! >= 0) this.moveIn(1, body.lies ? first + Math.PI : facing + Math.PI / 2, body.lies ? KNEEL_GAP : AT_ARM, seconds);
+    const first = isDown ? this.bearingOf(hands[0]!) : facing + Math.PI;
+    this.moveIn(0, first, isDown ? KNEEL_GAP : ARREST.cuffBehind, seconds);
+    if (hands[1]! >= 0) this.moveIn(1, isDown ? first + Math.PI : facing + Math.PI / 2, isDown ? KNEEL_GAP : AT_ARM, seconds);
+  }
+
+  private isDown(seconds: number): boolean {
+    return this.body.lies || seconds < this.fallsUntil;
   }
 
   /** The way (rad) cop `cop` is from him. */

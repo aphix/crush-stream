@@ -28,7 +28,9 @@ import type { HeldIn } from "./engine-openworld-cells.ts";
 import { type InteractHost, OnFootInteract } from "./engine-onfoot-interact.ts";
 import { HELD } from "../world/openworld/held-items.ts";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
-import { GRASP, type BodyMotion } from "../net/body-codec.ts";
+import { followAnchor } from "./body-follow.ts";
+import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
+import { BODY_POSTURE, GRASP, type BodyMotion } from "../net/body-codec.ts";
 import type { BodyHost } from "./openworld-bodies.ts";
 import { dragOwnWalker, knockOwnWalker, STRIKE_COOLDOWN } from "./onfoot-shared.ts";
 
@@ -135,6 +137,7 @@ const HELD_TEXT = "A cop has you: pull away, jump or punch to get loose";
 const GRIP_SHOWN = 16;
 
 const _torso = new THREE.Vector3();
+const _haul: BodyMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: BODY_POSTURE.down };
 const _spot = new THREE.Vector3();
 const _forward = new THREE.Vector3();
 const _aimRay = new LookRay();
@@ -342,6 +345,13 @@ export class OnFootDirector {
     if (desk !== null && desk.myCar() >= 0) desk.askOut();
   }
 
+  /** A frame in custody on foot: he walks where his cop leads him; one brought down who will not stop struggling is dragged there by the arms. */
+  private led(): void {
+    const { ragdolls, bodyHost } = this.host;
+    if (ragdolls.walker.up || !this.host.available() || !this.steer.pullsHard() || !ragdolls.dollMotion(WALKER_SLOT, _haul)) this.steer.walkLed();
+    else if (this.steer.haul(_haul)) followAnchor(bodyHost, WALKER_SLOT, _haul, 0);
+  }
+
   /** His cop leads him to (x, z): his walker walks there until a patrol car takes him; let out again of one that found no way, he stands there first. */
   lead(x: number, z: number): void {
     if (this.flow.phase === "arrested" && !this.host.ragdolls.walker.active) {
@@ -528,7 +538,7 @@ export class OnFootDirector {
   private jump(): void {
     if (this.interact.busy) return;
     const { walker } = this.host.ragdolls;
-    if (!walker.jump()) walker.ask();
+    if (!walker.jump() && !this.isHeld) walker.ask();
   }
 
   /** The jump control is down. A finger's button is among the pad's too, and the touch strip's weapon button is the pad's jump. */
@@ -713,7 +723,7 @@ export class OnFootDirector {
     }
     const { ragdolls } = this.host;
     if (flow.phase === "arrested") {
-      if (this.cell.index < 0) this.steer.walkLed();
+      if (this.cell.index < 0) this.led();
       else {
         if (this.host.available()) this.steer.walk(wallDt, false);
         else ragdolls.walker.command = 0;

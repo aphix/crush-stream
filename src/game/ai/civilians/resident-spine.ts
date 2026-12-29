@@ -213,6 +213,9 @@ export const ACTIVITIES = {
   wipeSweat: { about: "wiping the forehead in the heat of noon", words: null, clip: 4, launch: [FIDGET] },
   sway: { about: "swaying on her feet, drunk", words: "swaying", clip: 0, launch: [FIDGET] },
   paint: { about: "an artist painting at the easel at home", words: "painting", clip: 0, launch: [`${READ}readAtEasel`] },
+  // Takedown
+  tackle: { about: "a cop diving at somebody who runs", words: "tackling somebody", clip: 1.6, launch: ["ai/openworld-crime/crime-poses.ts#writeHolds"] },
+  drag: { about: "a cop dragging somebody off by the arms", words: "dragging somebody off", clip: 0, launch: ["ai/openworld-crime/crime-poses.ts#writeHolds"] },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**

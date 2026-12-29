@@ -121,16 +121,20 @@ function writeOn(poses: CrowdPoses, index: number, activity: number, clock: numb
 
 /** The cops with their hands on a player on foot, and the ones he has just shaken off. */
 function writeHolds(law: FootLaw, poses: CrowdPoses): void {
-  const { cops } = law;
-  for (let cop = 0; cop < FOOT_COP_COUNT; cop++) if (cops.onStreet(cop) && cops.isDazed(cop, law.seconds)) writeOn(poses, cop, ACTIVITY.hit, cops.dazedFor(cop, law.seconds));
+  const { cops, tackles, seconds } = law;
+  for (let cop = 0; cop < FOOT_COP_COUNT; cop++) if (cops.onStreet(cop) && cops.isDazed(cop, seconds)) writeOn(poses, cop, ACTIVITY.hit, cops.dazedFor(cop, seconds));
   for (let actor = 0; actor < law.players.length; actor++) {
     const { kind, hands, gripAt } = law.players[actor]!.hold;
+    const drags = law.players[actor]!.draggedBy;
+    if (drags >= 0) writeOn(poses, drags, ACTIVITY.drag, seconds);
     if (kind === HOLD.none) continue;
     for (let which = 0; which < hands.length; which++) {
       if (hands[which]! < 0 || gripAt[which] === Infinity) continue;
-      writeOn(poses, hands[which]!, kind === HOLD.ground ? ACTIVITY.kneel : which === 0 ? ACTIVITY.arresting : ACTIVITY.escorting, law.seconds - gripAt[which]!);
+      writeOn(poses, hands[which]!, kind === HOLD.ground ? ACTIVITY.kneel : which === 0 ? ACTIVITY.arresting : ACTIVITY.escorting, seconds - gripAt[which]!);
     }
   }
+  // Off the street he dived onto he comes to his knee over the one he has, or to his feet.
+  for (let cop = 0; cop < FOOT_COP_COUNT; cop++) if (cops.onStreet(cop) && tackles.divedFor(cop, seconds) !== Infinity) writeOn(poses, cop, ACTIVITY.tackle, tackles.divedFor(cop, seconds));
 }
 
 /** Pose `index` acts `activity` on the clock of subject slot `slot`'s phase (the grip, or the walk away): the grip's clips end with the cuffs, the walk's loop. */
@@ -155,7 +159,6 @@ export function fillCopPoses(law: FootLaw, poses: CrowdPoses, share: number, sto
     if (stoops !== null) stoops.liftFeet(poses.x, poses.z, poses.feetY, cop);
     writeArrestActivity(law, 0, ACTIVITY.none, poses, cop);
   }
-  writeHolds(law, poses);
   for (let slot = 0; slot < table.mode.length; slot++) {
     const mode = table.mode[slot]!;
     if (mode === SUBJECT_MODE.arguing || mode === SUBJECT_MODE.fighting) {
@@ -172,4 +175,5 @@ export function fillCopPoses(law: FootLaw, poses: CrowdPoses, share: number, sto
     else if (mode === SUBJECT_MODE.escorted) writeArrestActivity(law, slot, ACTIVITY.escorting, poses, holder);
     else if (atCarDoor(mode)) law.arrests.poseAtDoor(slot, false, law.seconds + share * CRIME_STEP_SECONDS, poses, holder);
   }
+  writeHolds(law, poses);
 }

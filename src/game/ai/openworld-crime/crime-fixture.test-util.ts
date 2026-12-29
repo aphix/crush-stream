@@ -267,6 +267,8 @@ export type Harness = {
   /** Each grip of a player on foot the host told of (-1: he is loose), and what his own machine heard of it. */
   grips: { actor: number; cop: number; seconds: number }[];
   footHeld: boolean[];
+  /** Each player a cop brought down, and the way his body left (m/s). */
+  felled: { actor: number; vx: number; vz: number }[];
   footBusts: number[];
   footLed: Spot[];
   footTaken: number[];
@@ -315,6 +317,7 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
   const footBusts: number[] = [];
   const grips: Harness["grips"] = [];
   const footHeld: boolean[] = [];
+  const felled: Harness["felled"] = [];
   const footLed: Spot[] = [];
   const footTaken: number[] = [];
   const footDelivered: { x: number; z: number; yaw: number; letGo: boolean }[] = [];
@@ -358,6 +361,7 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
       freed: (x, z, yaw) => void footFreed.push({ x, z, yaw }),
     },
     footChased: (actor, cop, seconds) => void chased.push({ actor, cop, seconds }),
+    footFelled: (actor, vx, _vy, vz) => void felled.push({ actor, vx, vz }),
     footGripped: (actor, cop, seconds) => void grips.push({ actor, cop, seconds }),
     footArrested: (actor, cop, seconds) => void arrested.push({ actor, cop, seconds }),
     chaseStep: (actor, step, seconds) => void chaseSteps.push({ actor, step, seconds }),
@@ -395,7 +399,7 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
   };
   const scene = new CrimeScene(options.map ?? lineCity(options.station ?? false), offences, ports, options.seed ?? 7);
   for (let cop = 0; cop < FOOT_COP_COUNT - 1; cop++) scene.foot.walkers.place(cop, copX[cop] ?? 0, 0);
-  return { scene, offences, poses: createCrowdPoses(RESIDENTS), busts, jaywalks, copDowns, rans, gotAways, resisteds, carsCame, rodes, alighteds, wreckeds, brokeOuts, droveOffs, footFreed, chased, arrested, placed, grips, footHeld, footBusts, footLed, footTaken, footDelivered, cars: [], signals, playerBusts, chaseSteps, driversOut, street, now: 0, authority: options.authority ?? true };
+  return { scene, offences, poses: createCrowdPoses(RESIDENTS), busts, jaywalks, copDowns, rans, gotAways, resisteds, carsCame, rodes, alighteds, wreckeds, brokeOuts, droveOffs, footFreed, chased, arrested, placed, grips, footHeld, felled, footBusts, footLed, footTaken, footDelivered, cars: [], signals, playerBusts, chaseSteps, driversOut, street, now: 0, authority: options.authority ?? true };
 }
 
 /** A car at the kerb of the line city's sidewalk has its middle this far (m) off the sidewalk's line. */

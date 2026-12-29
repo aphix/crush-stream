@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hypot2 } from "../../kernel/physics-core.js";
+import { COP_MODE } from "./foot-cops.ts";
 import { FACE_GAP, FOOT_COP_COUNT, FOOT_HOLD_REACH } from "./crime-constants.ts";
 import { harness, runFor, STEP_SECONDS, type Harness } from "./crime-fixture.test-util.ts";
 import type { FootDoes } from "./offence-source.ts";
@@ -55,16 +56,21 @@ describe("given two cops who come for a player on foot from the same side", () =
       const run = comeFor(seed);
       let x = PLAYER_AT;
       let least = Infinity;
+      let beside = 0;
       for (let step = 0; step < 300; step++) {
         const way = Math.floor(step / 25) % 2 === 0 ? 1 : -1;
         const speed = step % 50 < 20 ? 1.5 : 3.4;
         x += way * speed * STEP_SECONDS;
-        run.scene.setFoot(true, x, 0, way, 0, speed);
+        // In the air as he goes, nobody's dive brings him down.
+        run.scene.setFoot(true, x, 0, way, 0, speed, 0, 0, { ...armed, armed: false, leaps: true });
         runFor(run, STEP_SECONDS);
-        least = Math.min(least, nearestCop(run, x, 0));
+        if (run.scene.foot.cops.mode.includes(COP_MODE.tackle)) continue;
+        const gap = nearestCop(run, x, 0);
+        least = Math.min(least, gap);
+        if (gap < 2) beside++;
       }
       expect(least, `seed ${seed}: the nearest a cop came`).toBeGreaterThan(FACE_GAP - TURNED);
-      expect(nearestCop(run, x, 0), `seed ${seed}: control: they stay with him`).toBeLessThan(4);
+      expect(beside, `seed ${seed}: control: steps one was beside him`).toBeGreaterThan(50);
     }
   });
 });

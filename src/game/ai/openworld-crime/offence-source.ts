@@ -123,6 +123,8 @@ export interface LawPorts {
   footChased(actor: number, cop: number, seconds: number): void;
   /** Foot cop `cop` has player `actor` on foot in custody at crowd second `seconds`: the host's event, which every other peer's law takes the same arrest from. */
   footArrested(actor: number, cop: number, seconds: number): void;
+  /** A cop who dived at him brings player `actor` down: his body leaves at (vx, vy, vz) m/s. */
+  footFelled(actor: number, vx: number, vy: number, vz: number): void;
   /** Foot cop `cop` has hold of player `actor` on foot from crowd second `seconds`, or he is loose again (-1): the host's event, for his own machine and every other law. */
   footGripped(actor: number, cop: number, seconds: number): void;
   /** The chase of player `actor`, on foot or in a car, is on step `step` of the ladder (`CHASE_STEP`, `none`: over) from crowd second `seconds`: the host's word, for his own strip. */

@@ -266,6 +266,14 @@ export class PlayerLaw {
     this.engine?.taken(this.law.carIndexOf(table.carOf[slot]!));
   }
 
+  /** The cop who leads him off along the street while he lies: he drags him; -1 for none. */
+  get draggedBy(): number {
+    if (!this.arrested || !this.body.lies || this.caseIndex < 0) return -1;
+    const { table } = this.law;
+    const slot = table.slotOf(this.caseIndex, 0);
+    return table.mode[slot] === SUBJECT_MODE.escorted ? table.holder[slot]! : -1;
+  }
+
   /** Whether he sits, arrested, in a police car that has come to stand after a crash: he can climb out. */
   canBreakOut(): boolean {
     return this.arrested && this.caseIndex >= 0 && this.law.arrests.isInWreck(this.law.table.slotOf(this.caseIndex, 0));

@@ -579,4 +579,44 @@ describe("given the real engine on the open world, the player on foot on the par
     rig.run(0.3);
     expect(rig.engine["onFoot"].interact.figure(), "free").toBe(null);
   });
+
+  /** A cop's dive has him on the ground with the cop over him, and W is held. */
+  function pinned(): void {
+    rig.getOut();
+    law().held(true);
+    rig.engine["openWorld"]["ports"].law!.fells!(0, 0, 1.5, 4);
+    rig.engine["keys"].add("KeyW");
+    rig.run(3);
+  }
+
+  // mutation: sed -i 's/^    if (!this.isHeld || walker.up) walker.ask();/    walker.ask();/' src/game/engine/engine-onfoot-steer.ts
+  it("when a cop's dive brings him down, then he lies and struggles under the cop however long W is held, and gets up once he is loose", () => {
+    const does = { lies: false, strains: false, leaps: false, armed: false };
+    pinned();
+    rig.engine["onFoot"].does(does);
+    expect(does.lies, "he lies").toBe(true);
+    expect(does.strains, "and struggles").toBe(true);
+    expect(rig.walker().state, "down").toBe("down");
+    law().held(false);
+    rig.run(4);
+    rig.engine["keys"].delete("KeyW");
+    expect(rig.walker().state, "loose, he is on his feet").toBe("stand");
+  });
+
+  // mutation: sed -i 's/^    else if (this.steer.haul(_haul)) followAnchor(bodyHost, WALKER_SLOT, _haul, 0);/    else void followAnchor;/' src/game/engine/engine-onfoot.ts
+  it("when he is taken off lying and still struggles, then he is dragged after the cop on his back, and led on his feet once he gives up", () => {
+    pinned();
+    law().busted(0);
+    const from = rig.torso();
+    for (let metre = 0; metre < 5; metre += 0.1) {
+      law().led(from.x + metre, from.z);
+      rig.run(0.1);
+    }
+    expect(rig.walker().up, "he lies still").toBe(false);
+    expect(rig.torso().x - from.x, "metres he was dragged").toBeGreaterThan(3);
+    rig.engine["keys"].delete("KeyW");
+    rig.run(4);
+    expect(rig.walker().state, "on his feet").toBe("stand");
+    expect(rig.engine["onFoot"].interact.figure()?.activity, "in cuffs").toBe(ACTIVITY.cuffed);
+  });
 });
