@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { JOINTS } from "./ragdoll-body.ts";
 import { bodyPositions } from "./dummy-bodies.ts";
 import { archFeet, groundFeet, bustOf, curveHips, sculptBust } from "./dummy-curves.ts";
-import { HER_NOSE, HIS_NOSE, sculptNose } from "./dummy-nose.ts";
+import { HER_FACE, HIS_FACE, sculptFace, STOUT_FACE } from "./dummy-face-sculpt.ts";
 import { MAN, PORTLY, shape, WOMAN } from "./dummy-physique.ts";
 import { smooth, type Fit } from "./dummy-rig.ts";
 
@@ -341,9 +341,9 @@ const man = curlFingers(closeRanks(shape(fitBody(bodyPositions("slenderMan")), M
 const portly = curlFingers(closeRanks(shape(fitBody(bodyPositions("obeseMan")), PORTLY)));
 groundFeet(man.rest, SOLE_LIFT_END);
 groundFeet(portly.rest, SOLE_LIFT_END);
-sculptNose(woman, HER_NOSE);
-sculptNose(man, HIS_NOSE);
-sculptNose(portly, HIS_NOSE);
+sculptFace(woman, HER_FACE);
+sculptFace(man, HIS_FACE);
+sculptFace(portly, STOUT_FACE);
 const fits = { man, woman, portly };
 /** The three baked bodies fitted to the rig (computed once, on load) and given their physiques, the woman's feet arched onto her heels, her hips curved and her bust sculpted. */
 export function restFits(): { man: Fit; woman: Fit; portly: Fit } {

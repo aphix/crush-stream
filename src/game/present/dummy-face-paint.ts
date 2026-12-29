@@ -41,6 +41,9 @@ const TILE_TEXELS = 128;
 const WET_ROUGHNESS = 0.12;
 /** The painted hairline's strands reach this far (m) into the skin and back. */
 const HAIR_RAGGED = 0.016;
+/** A man's painted hair comes out of his skin over this much (m) about its edge: cropped hair thins out, and a harder edge is a cap's. A woman's, combed back from hers, over `HER_FADE`. */
+const HIS_FADE = [-0.007, 0.014] as const;
+const HER_FADE = [-0.005, 0.003] as const;
 /** The scalp in a woman's parting lies between her locks: this share of her skin's light. */
 const PARTING_SHADE = 0.6;
 
@@ -63,7 +66,7 @@ export const PAINT_LOOK = {
   tileTexels: TILE_TEXELS,
   wetRoughness: WET_ROUGHNESS,
   overSkin: asPrinted(1 / FACE_OVER_SKIN),
-  hair: { chin: asPrinted(head.chin), ragged: HAIR_RAGGED, parting: PARTING_SHADE, relief: asPrinted(FABRIC_RELIEF[FABRIC.HAIR] / STRANDS_FINER / 2), roughness: FABRIC_ROUGHNESS[FABRIC.HAIR], env: FABRIC_ENV[FABRIC.HAIR] },
+  hair: { chin: asPrinted(head.chin), ragged: HAIR_RAGGED, hisFade: HIS_FADE, herFade: HER_FADE, parting: PARTING_SHADE, relief: asPrinted(FABRIC_RELIEF[FABRIC.HAIR] / STRANDS_FINER / 2), roughness: FABRIC_ROUGHNESS[FABRIC.HAIR], env: FABRIC_ENV[FABRIC.HAIR] },
 } as const;
 
 export const FACE_PAINT_COMMON = /* glsl */ `
@@ -144,6 +147,7 @@ FacePaint paintFace(vec3 skin, vec2 p, float t, int slot, int word) {
   shade *= 1.0 + 0.05 * faceSpot(q, vec2(0.0, ${n(MOUTH_Y - 0.030)}), vec2(0.0120, 0.0080));
   shade *= 1.0 + 0.05 * faceSpot(q, vec2(0.046, -0.035), vec2(0.0150, 0.0090));
   shade *= 1.0 - 0.10 * faceSpot(q, vec2(0.056, -0.050), vec2(0.0140, 0.0200));
+  shade *= 1.0 - 0.10 * faceSpot(q, vec2(0.066, 0.022), vec2(0.0130, 0.0220));
   float wing = length((q - vec2(0.0112, -0.0450)) * vec2(1.0, 0.9)) - 0.0078;
   shade *= 1.0 - 0.28 * faceLine(wing, 0.0020, t) * smoothstep(0.0125, 0.0165, q.x);
 
@@ -161,9 +165,9 @@ FacePaint paintFace(vec3 skin, vec2 p, float t, int slot, int word) {
   float bag = faceSpot(atEyes, vec2(0.0345, -0.0095), vec2(0.0120, 0.0034)) * (0.06 + 0.22 * old + 0.2 * drunk);
   face.colour *= mix(vec3(1.0), vec3(0.74, 0.62, 0.74), bag);
 
-  // Blood under the skin: cheeks, nose, ears of the nose; rouge and drink add to it.
+  // Blood under the skin: cheeks, nose, chin; rouge and drink add to it.
   float cheeks = faceSpot(q, vec2(0.0440, -0.0420), vec2(0.0190, 0.0130));
-  float flush = cheeks * (0.28 + 0.30 * child + 0.42 * lips.w + 0.9 * drunk) + faceSpot(q, vec2(0.0, -0.0400), vec2(0.0100, 0.0080)) * (0.22 + 0.9 * drunk);
+  float flush = cheeks * (0.28 + 0.30 * child + 0.42 * lips.w + 0.9 * drunk) + faceSpot(q, vec2(0.0, -0.0400), vec2(0.0100, 0.0080)) * (0.22 + 0.9 * drunk) + 0.24 * faceSpot(q, vec2(0.0, ${n(MOUTH_Y - 0.030)}), vec2(0.0150, 0.0100));
   face.colour *= mix(vec3(1.0), vec3(1.10, 0.76, 0.74), min(flush, 1.0));
   float freckled = iris.w * faceSpot(q, vec2(0.0240, -0.0340), vec2(0.0340, 0.0180));
   if (freckled > 0.02) face.colour *= mix(vec3(1.0), vec3(0.72, 0.56, 0.47), min(1.0, 1.4 * freckled) * max(faceSpots(p, 0.0029, 0.75, t), faceSpots(p.yx + 0.0171, 0.0043, 0.8, t)));
@@ -175,12 +179,15 @@ FacePaint paintFace(vec3 skin, vec2 p, float t, int slot, int word) {
   vec2 hole = (q - vec2(0.0080, ${n(NOSTRIL_Y)} - 0.2 * (q.x - 0.0080))) / vec2(0.0046, 0.0021);
   face.colour = mix(face.colour, skin * vec3(0.30, 0.19, 0.17), 0.85 * (1.0 - smoothstep(0.45 - t / 0.002, 1.45 + t / 0.002, length(hole))));
 
-  // Beard or stubble: along the jaw from the temples, over the lip and round the mouth.
+  // Beard or stubble: over the lip, round the mouth and along the jaw toward the ears, thinning out on the cheek and under the jaw.
   if (made.w > 0.0) {
-    float edge = q.x < 0.026 ? -0.0555 : -0.0555 - 0.0075 * faceBand(q.x, 0.029, 0.040, 0.005) + 0.95 * max(0.0, q.x - 0.038);
-    float grown = smoothstep(0.0060, -0.0070, q.y - edge + 0.009 * (faceStrand(p, t) - 0.5));
+    float edge = q.x < 0.026 ? -0.0555 : -0.0555 - 0.0075 * faceBand(q.x, 0.029, 0.040, 0.005) + 0.35 * max(0.0, q.x - 0.038);
+    float soft = 1.0 + 1.2 * smoothstep(0.030, 0.050, q.x);
+    float ragged = 0.009 * (faceStrand(p, t) - 0.5);
+    float jaw = -0.1180 + 0.42 * max(0.0, q.x - 0.020);
+    float grown = (1.0 - smoothstep(-0.0070 * soft, 0.0060 * soft, q.y - edge + ragged)) * smoothstep(jaw - 0.0120, jaw + 0.0040, q.y + ragged);
     float cover = grown * made.w * mix(0.55 + 0.45 * faceStrand(p * vec2(1.3, 1.0), t), 1.0, smoothstep(0.7, 1.0, made.w) * 0.5);
-    face.colour = mix(face.colour, hair * (0.45 + 0.75 * faceStrand(p + 0.011, t)), 0.9 * cover);
+    face.colour = mix(face.colour, hair * vec3(1.04, 0.95, 0.86) * (0.45 + 0.75 * faceStrand(p + 0.011, t)), 0.9 * cover);
   }
 
   // Brows: an arch, thick at the nose and thin at the temple, its hairs leaning outward.
@@ -227,7 +234,7 @@ FacePaint paintFace(vec3 skin, vec2 p, float t, int slot, int word) {
   float wingtip = hers * faceLine(e.y - 0.0010 - 0.55 * (e.x - 0.0135), 0.0008 + 0.0005 * lips.w, t) * faceBand(e.x, 0.0135, 0.0168 + 0.0025 * lips.w, 0.0010);
   face.colour = mix(face.colour, vec3(0.014, 0.009, 0.007), min(1.0, (0.92 * lash + 0.8 * wingtip)));
   face.colour *= 1.0 - (0.34 + 0.2 * lips.w) * faceLine(e.y - min(lower, 0.0004), 0.0007, t) * corners;
-  face.relief += 0.0012 * faceSpot(e, vec2(0.0), vec2(0.0125, 0.0070));
+  face.relief += 0.0012 * faceSpot(e, vec2(0.0), vec2(0.0125, 0.0070)) - 0.0008 * faceSpot(q, vec2(0.0, -0.0610), vec2(0.0032, 0.0065));
 
   // Mouth: a bowed upper lip, a fuller lower one, the parting line between them and its corners.
   float corner = (0.0250 - 0.0020 * hers - 0.0030 * child) * (0.93 + 0.14 * fract(made.z * 7.0));
@@ -278,7 +285,7 @@ if (vDollRole >= ${ON_BODY_MESH} && dollP.y > ${n(head.chin)} && dollPixel.x < $
   float hairStrand = faceStrand(hairLies, dollPixel.x);
   float hairRagged = ${n(HAIR_RAGGED)} * (0.45 * hairStrand + 0.55 * faceStrand(0.31 * hairLies + 0.013, dollPixel.x) - 0.5);
   float hairIn = hairHers ? herHairEdge(vDollOwn.xyz, hairRagged) : hisHairEdge(dollP, hairRagged);
-  float hairOn = faceNear(dollPixel.x) * smoothstep(-0.005, 0.003, hairIn);
+  float hairOn = faceNear(dollPixel.x) * (hairHers ? smoothstep(${HER_FADE.map(n).join(", ")}, hairIn) : smoothstep(${HIS_FADE.map(n).join(", ")}, hairIn));
   diffuseColor.rgb = mix(diffuseColor.rgb, dollRow(${PALETTE_AT + ROLE.LOCKS}, vDollSlot).rgb * (0.50 + 0.62 * hairStrand), hairOn);
   dollHeight = mix(dollHeight, ${n(FABRIC_RELIEF[FABRIC.HAIR] / STRANDS_FINER / 2)} * hairStrand, hairOn);
   dollRoughness = mix(dollRoughness, ${n(FABRIC_ROUGHNESS[FABRIC.HAIR])}, hairOn);
