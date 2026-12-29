@@ -226,9 +226,13 @@ export interface DoorHinge {
   readonly spec: HingeSpec;
 }
 
+/** The flag of a torn part that lies nowhere any more (`PartNetState.flags`), and how far over a loose wheel's bit its own is. */
+export const PART_GONE = 8;
+export const WHEEL_GONE = 4;
+
 /** Netplay state of a car's detachable parts, lamps and glass, preallocated from `partNetSizes()`. */
 export interface PartNetState {
-  /** Per part: 1 detached, 2 folding, 4 its swing (a door's, the hood's, the lid's) is latched. */
+  /** Per part: 1 detached, 2 folding, 4 its swing (a door's, the hood's, the lid's) is latched, 8 it is off and gone from the street (`PART_GONE`). */
   readonly flags: Uint8Array;
   /** Per part × 3: hingeT, swing theta (rad), swing mirrorFold (rad); 0 without a swing. */
   readonly hinge: Float32Array;
@@ -236,7 +240,7 @@ export interface PartNetState {
   lamps: number;
   /** 2 bits per pane: 0 intact, 1 cracked, 2 shattered. */
   glass: number;
-  /** Bit i: wheel i is off its hub, loose in the world. */
+  /** Bit i: wheel i is off its hub, loose in the world; bit i + `WHEEL_GONE`: and gone from the street. */
   wheelLoose: number;
   /** Per wheel × 7: world position xyz and quaternion xyzw, while loose. */
   readonly wheels: Float32Array;

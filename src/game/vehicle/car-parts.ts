@@ -25,7 +25,7 @@ import { rigidCentre } from "./car-air.ts";
 import { cageLift } from "./car-cage-rig.ts";
 import { CarGlass } from "./car-glass-break.ts";
 import { GLASS_NAMES } from "./car-glass.ts";
-import { BUMPER_TEAR_MPS, type DetachPart, DOOR_AJAR, DOOR_DAMP, type DoorHinge, type GlassName, type GlassPane, type GlassPart, HIT_DOOR, HIT_HOOD, HIT_LID, HIT_MIRROR, HIT_PANEL, LATCH_CATCH_RATE, LATCH_POP_MPS, LATCH_REACH_M, LID_LATCH_CRUSH_M, type Lamp, type LooseBody, MIRROR_BREAK_J, type PartNetState, REST_BOX } from "./car-core.ts";
+import { BUMPER_TEAR_MPS, type DetachPart, DOOR_AJAR, DOOR_DAMP, type DoorHinge, type GlassName, type GlassPane, type GlassPart, HIT_DOOR, HIT_HOOD, HIT_LID, HIT_MIRROR, HIT_PANEL, LATCH_CATCH_RATE, LATCH_POP_MPS, LATCH_REACH_M, LID_LATCH_CRUSH_M, type Lamp, type LooseBody, MIRROR_BREAK_J, PART_GONE, type PartNetState, REST_BOX, WHEEL_GONE } from "./car-core.ts";
 import type { GlowKind } from "./lamp-lights.ts";
 import {
   DOOR_ACC_MAX,
@@ -1834,7 +1834,7 @@ export abstract class CarParts extends CarGlass {
       applyDents(p.dent, p.object);
     }
     if (!wheels) return;
-    for (let k = 0; k < this.looseWheels.length; k++) if (this.looseWheels[k]!.loose && stepLoose(this.looseWheels[k]!, dt, slot, undefined, met, 0, cars)) this.noteStirred(PART_SLOTS + k);
+    for (let k = 0; k < this.looseWheels.length; k++) if (this.looseWheels[k]!.loose && this.looseWheels[k]!.object.visible && stepLoose(this.looseWheels[k]!, dt, slot, undefined, met, 0, cars)) this.noteStirred(PART_SLOTS + k);
   }
 
   private noteStirred(body: number): void {
@@ -1858,7 +1858,7 @@ export abstract class CarParts extends CarGlass {
   /** Into `out` from index `n` on: the objects this car has put in the world instead of on its group, torn parts and popped wheels (`stepLooseParts` moves them). Returns the count past the last one written. */
   freeObjects(out: THREE.Object3D[], n: number): number {
     for (let k = 0; k < this.parts.length; k++) if (this.parts[k]!.detached && this.parts[k]!.object.visible) out[n++] = this.parts[k]!.object;
-    for (let k = 0; k < this.looseWheels.length; k++) if (this.looseWheels[k]!.loose) out[n++] = this.looseWheels[k]!.object;
+    for (let k = 0; k < this.looseWheels.length; k++) if (this.looseWheels[k]!.loose && this.looseWheels[k]!.object.visible) out[n++] = this.looseWheels[k]!.object;
     return n;
   }
 
@@ -1866,7 +1866,7 @@ export abstract class CarParts extends CarGlass {
   looseBody(i: number): LooseBody | null {
     if (i >= PART_SLOTS) {
       const w = this.looseWheels[i - PART_SLOTS];
-      return w?.loose && w.shape.count > 0 ? w : null;
+      return w?.loose && w.object.visible && w.shape.count > 0 ? w : null;
     }
     const p = this.parts[i];
     return p?.detached && p.object.visible && p.shape.count > 0 ? p : null;
@@ -1926,7 +1926,7 @@ export abstract class CarParts extends CarGlass {
     for (let i = 0; i < this.parts.length; i++) {
       const p = this.parts[i]!;
       const s = p.swing;
-      out.flags[i] = (p.detached ? 1 : 0) | (p.folding ? 2 : 0) | (s?.latched ? 4 : 0);
+      out.flags[i] = (p.detached ? 1 : 0) | (p.folding ? 2 : 0) | (s?.latched ? 4 : 0) | (p.detached && !p.object.visible ? PART_GONE : 0);
       out.hinge[i * 3] = p.hingeT;
       // Parts with no swing leave slots 1 and 2 free: they carry the host's wind wear and dent cap (`1 − hingeMax`, so 0 is "uncapped"
       // and old data reads as before), which a headless replay re-simulating from a keyframe needs to tear the same parts at the same time.
@@ -1940,7 +1940,7 @@ export abstract class CarParts extends CarGlass {
     let wheels = 0;
     for (let i = 0; i < this.wheels.length; i++) {
       if (!this.looseWheels[i]!.loose) continue;
-      wheels |= 1 << i;
+      wheels |= (this.wheels[i]!.visible ? 1 : 1 | (1 << WHEEL_GONE)) << i;
       this.wheels[i]!.position.toArray(out.wheels, i * 7);
       this.wheels[i]!.quaternion.toArray(out.wheels, i * 7 + 3);
     }

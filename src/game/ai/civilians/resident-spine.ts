@@ -227,6 +227,7 @@ export const ACTIVITIES = {
 type EventKindRow = Row & { readonly remark: string | null; readonly brain: Launch };
 
 const EVENTS = "ai/civilians/civilian-events.ts#";
+const TOW_OUT = "ai/civilians/society-tow.ts#applyTowOut";
 const REACT = "ai/civilians/society-reactions.ts#";
 const ALARM = "ai/civilians/society-alarm.ts#";
 const CHASE = "ai/civilians/society-chase.ts#";
@@ -253,8 +254,8 @@ export const EVENT_KINDS = {
   footChase: { about: "the cops were sent after a player on foot", remark: null, brain: [] },
   footArrest: { about: "a cop has a player on foot in custody", remark: null, brain: [] },
   // CityServices
-  serviceCar: { about: "which car is the bus or the rubbish truck", remark: null, brain: [] },
-  serviceOut: { about: "the bus or the rubbish truck came to grief", remark: null, brain: ["ai/civilians/society-outage.ts#applyServiceOut"] },
+  serviceCar: { about: "which car is the bus, the rubbish truck or the street sweeper", remark: null, brain: [] },
+  serviceOut: { about: "the bus, the rubbish truck or the street sweeper came to grief", remark: null, brain: ["ai/civilians/society-outage.ts#applyServiceOut"] },
   // Hands
   litterDown: { about: "a player left something lying", remark: null, brain: [`${EVENTS}applyLitter`] },
   litterUp: { about: "a player picked something up", remark: null, brain: [`${EVENTS}applyLitter`] },
@@ -289,8 +290,10 @@ export const EVENT_KINDS = {
   // WatchCam
   fell: { about: "someone was knocked off their feet and gets up again", remark: "someone taking a fall", brain: ["ai/civilians/society-falls.ts#applyFall"] },
   // TowTruck
-  towOut: { about: "a resident drives the garage's tow truck out", remark: null, brain: ["ai/civilians/society-tow.ts#applyTowOut"] },
-  towIn: { about: "the garage's tow truck is in, and its driver has the rest of her day", remark: null, brain: ["ai/civilians/society-tow.ts#applyTowIn"] },
+  towOut: { about: "a resident drives the garage's tow truck out", remark: null, brain: [TOW_OUT] },
+  towIn: { about: "the garage's tow truck or the street sweeper is in, and its driver has the rest of her day", remark: null, brain: ["ai/civilians/society-tow.ts#applyTowIn"] },
+  // StreetSweeper
+  sweepOut: { about: "a resident drives the city's street sweeper out", remark: null, brain: [TOW_OUT] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 /**
@@ -426,6 +429,8 @@ export const LOG_EVENTS = {
   dogLost: { about: "lost the dog", mood: M.sad, stress: 0.3 },
   // TowTruck
   towedOut: { about: "drove the garage's tow truck out", mood: M.busy },
+  // StreetSweeper
+  sweptOut: { about: "drove the street sweeper round", mood: M.busy },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
 /** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open); `meals` the hours [from, to) it cooks in, none for a place with no kitchen; `adults`: nobody under age goes in, as a guest or to work. */

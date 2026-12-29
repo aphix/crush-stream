@@ -1189,6 +1189,7 @@ export class CrashEngine extends EngineGarage {
             pieces.update(eyeX, eyeZ);
           },
           lifted: () => pieces.recheck(),
+          slide: (slot, x, z) => pieces.slide(slot, x, z),
           dispose: () => {
             this.scene.remove(pieces.mesh, shells.waiting);
             // three reads a batch's textures as a compile comes to it: freed under one, it ended that compile with an error.

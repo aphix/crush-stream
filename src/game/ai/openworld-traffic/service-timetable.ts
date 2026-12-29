@@ -1,6 +1,6 @@
 import { once } from "../../kernel/scalar.ts";
 import { serviceKerbs } from "../../world/openworld/openworld-transit.ts";
-import { CRUISE_SPEED, NOSE_OVERHANG, STOP_BRAKE, STOP_MARGIN } from "./traffic-constants.ts";
+import { CRUISE_SPEED, HAUL_CORNER_SCALE, NOSE_OVERHANG, STOP_BRAKE, STOP_MARGIN, SWEEP_SPEED } from "./traffic-constants.ts";
 import { CYCLE_SECONDS, LIGHT, lightState } from "./traffic-lights.ts";
 import { RoutePlanner, TripRoute } from "./trip-route.ts";
 
@@ -26,18 +26,23 @@ const PHASE_STEP = 4;
 /** A round's stops as kerb spaces, and when it is due at each and leaves it (s after the round's start). */
 export type ServiceRound = { readonly spots: readonly number[]; readonly due: Float64Array; readonly leaves: Float64Array; readonly seconds: number };
 
-/** Seconds a driver who pulls away at `pull` takes along `route` setting out at crowd second `start`: its caps, its signals, a stop at its end. */
-function reckonRide(route: TripRoute, start: number, pull: number): number {
+/** How fast (m/s) a service goes along a street, and at what share of the others' speed round a bend. */
+type Pace = { readonly speed: number; readonly corner: number };
+const AS_TRAFFIC: Pace = { speed: CRUISE_SPEED, corner: 1 };
+const AS_SWEEPER: Pace = { speed: SWEEP_SPEED, corner: HAUL_CORNER_SCALE };
+
+/** Seconds a driver who pulls away at `pull` takes along `route` at `pace` setting out at crowd second `start`: its caps, its signals, a stop at its end. */
+function reckonRide(route: TripRoute, start: number, pull: number, { speed: cruise, corner }: Pace): number {
   let arc = 0;
   let speed = 0;
   let signal = 0;
   for (let elapsed = 0; elapsed < RECKON_LIMIT; elapsed += RECKON_STEP) {
     const left = route.length - arc;
     if (left < 0.5) return elapsed;
-    let limit = Math.min(CRUISE_SPEED, Math.sqrt(2 * STOP_BRAKE * left));
+    let limit = Math.min(cruise, Math.sqrt(2 * STOP_BRAKE * left));
     for (let point = 0; point < route.count; point++) {
       const ahead = route.arc[point]! - arc;
-      if (ahead >= 0) limit = Math.min(limit, Math.sqrt(route.cap[point]! ** 2 + 2 * STOP_BRAKE * ahead));
+      if (ahead >= 0) limit = Math.min(limit, Math.sqrt((route.cap[point]! * corner) ** 2 + 2 * STOP_BRAKE * corner * ahead));
     }
     while (signal < route.signalCount && route.barArc[signal]! - NOSE_OVERHANG - STOP_MARGIN < arc - 0.5) signal++;
     if (signal < route.signalCount && lightState(route.signalJunction[signal]!, route.signalPhase[signal]!, start + elapsed) !== LIGHT.green) {
@@ -49,8 +54,8 @@ function reckonRide(route: TripRoute, start: number, pull: number): number {
   return RECKON_LIMIT;
 }
 
-/** The round over `spots` begun at crowd second `start` (its due time at the first), standing `dwell(stop)` s at each, each ride given `slack` s on top; `closed`: it ends back at the first. */
-function timeRound(planner: RoutePlanner, spots: readonly number[], start: number, dwell: (stop: number) => number, slack: number, closed: boolean): ServiceRound {
+/** The round over `spots` begun at crowd second `start` (its due time at the first), standing `dwell(stop)` s at each, each ride at `pace` and given `slack` s on top; `closed`: it ends back at the first. */
+function timeRound(planner: RoutePlanner, spots: readonly number[], start: number, dwell: (stop: number) => number, slack: number, closed: boolean, pace = AS_TRAFFIC): ServiceRound {
   const route = new TripRoute();
   const due = new Float64Array(spots.length);
   const leaves = new Float64Array(spots.length);
@@ -63,7 +68,7 @@ function timeRound(planner: RoutePlanner, spots: readonly number[], start: numbe
     if (next < 0) break;
     if (!planner.plan(route, spots[stop]!, next)) throw new Error(`openworld: no way for a service between kerb spaces ${spots[stop]} and ${next}`);
     const setsOut = start + clock;
-    clock += Math.ceil(Math.max(...RECKON_DRIVERS.map(({ waits, pull }) => waits + reckonRide(route, setsOut + waits, pull))) * (1 + SLACK_SHARE) + slack);
+    clock += Math.ceil(Math.max(...RECKON_DRIVERS.map(({ waits, pull }) => waits + reckonRide(route, setsOut + waits, pull, pace))) * (1 + SLACK_SHARE) + slack);
   }
   return { spots, due, leaves, seconds: clock };
 }
@@ -84,6 +89,27 @@ export const busLine = once((): BusLine => {
   }
   const seconds = Math.ceil(best.seconds / CYCLE_SECONDS) * CYCLE_SECONDS;
   return { ...best, seconds, phase };
+});
+
+/** The street sweeper stands so long (s) at a stop: they are where its way turns, not where it has work. */
+const SWEEPER_DWELL_SECONDS = 2;
+
+/** A round of the street sweeper, and the way of each of its rides from one stop to the next: points as x, z pairs. */
+export type SweeperRound = ServiceRound & { readonly ways: readonly Float32Array[] };
+
+/** The street sweeper's rounds, each begun on a whole light cycle. */
+export const sweeperRounds = once((): readonly SweeperRound[] => {
+  const { network, spots: kerb, sweeper } = serviceKerbs();
+  const planner = new RoutePlanner(network, kerb);
+  const route = new TripRoute();
+  return sweeper.map((spots) => {
+    const round = timeRound(planner, spots, 0, () => SWEEPER_DWELL_SECONDS, SLACK_SECONDS, false, AS_SWEEPER);
+    const ways = spots.slice(1).map((spot, ride) => {
+      planner.plan(route, spots[ride]!, spot);
+      return Float32Array.from({ length: 2 * route.count }, (_, at) => (at % 2 === 0 ? route.x : route.z)[at >> 1]!);
+    });
+    return { ...round, ways };
+  });
 });
 
 /** The truck's round over `spots`, begun on a whole light cycle, with `dwell(stop)` s at each for the bins there. */

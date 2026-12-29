@@ -6,7 +6,7 @@ import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { buildCityTransit } from "../civilians/city-transit.ts";
 import { DECISION_HZ } from "../civilians/civilian-constants.ts";
-import { SERVICE } from "../civilians/litter-table.ts";
+import { SERVICE, SERVICE_COUNT } from "../civilians/litter-table.ts";
 import { CRIME_STEP_SECONDS } from "../openworld-crime/crime-constants.ts";
 import { PatrolCars } from "../openworld-crime/patrol-cars.ts";
 import { TrafficPatrolPorts } from "../openworld-crime/traffic-patrol-ports.ts";
@@ -33,7 +33,7 @@ class PoliceStreet {
   private nextLawStep = 0;
 
   constructor() {
-    const city = { transit: buildCityTransit(map, 150), startHour: 10, startWeekday: 5, litter: { ints: new Int32Array(2) } };
+    const city = { transit: buildCityTransit(map, 150), startHour: 10, startWeekday: 5, litter: { ints: new Int32Array(SERVICE_COUNT) } };
     this.traffic = makeTraffic(this.field, { movers: 8, kerb: 0, patrol: 5, ambulance: 1, service: 2 }, null, map.places, {
       city,
       car: (service, car) => void (this.carOf[service] = car),

@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { ADULT_AGE } from "../ai/civilians/civilian-ages.ts";
 import { dayOf, hourOfDay, tickAt } from "../ai/civilians/civilian-clock.ts";
-import { FLAG, NEED, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { EVENT_KIND, FLAG, NEED, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { POPULATION, POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { newCrowd } from "../ai/civilians/civilian-crowd.test-util.ts";
@@ -335,6 +335,55 @@ describe("given the garage's tow truck, which goes out by day and by night", () 
     truck.carIndex = -1;
     run(3 * HEARD);
     expect(isOnTowDuty(host.crowd.state, driver, tickAt(host.crowd.crowdSeconds)), "half a minute later").toBe(false);
+  });
+});
+
+describe("given the city's street sweeper, out by night", () => {
+  // mutation: sed -i 's/ || isOnTowDuty(state, resident, tickAt(crowdSeconds), EVENT_KIND.sweepOut);/;/' src/game/engine/engine-openworld-car-people.ts
+  // mutation: sed -i 's/  \[EVENT_KIND.sweepOut\]: { depot: PLACE_NAMES.busStop,/  [EVENT_KIND.sweepOut]: { depot: PLACE_NAMES.garage,/' src/game/ai/civilians/society-tow.ts
+  it("when it is out, then somebody of the city, more than once one who works for its streets, is at its wheel on the host's machine, on a guest's and on the one of who joins, drawn nowhere on any, set down farther on as another car too, and is back after it", () => {
+    let ofDepot = 0;
+    for (const seed of [1, 2, 3, 4]) {
+      const host = machine(seed);
+      const guest = machine(seed);
+      const { traffic } = trafficOf(host.crowd);
+      const services = { sweeperCar: -1 };
+      Object.assign(traffic, { services, isStored: () => false });
+      const run = (seconds: number, each?: () => void): void => {
+        for (let at = 0; at < seconds; at += STEP) {
+          stepBoth(host, guest, traffic, host.crowd.crowdSeconds + STEP);
+          each?.();
+        }
+      };
+      const { state } = host.crowd;
+      while (hourOfDay(tickAt(host.crowd.crowdSeconds), state.startHour) !== 22 || host.people.towDriver(EVENT_KIND.sweepOut) < 0) run(STEP);
+      const driver = host.people.towDriver(EVENT_KIND.sweepOut);
+      if (state.ints[driver * RESIDENT_INT_STRIDE + RESIDENT_INT.work] === state.index.placeByName.get(PLACE_NAMES.busStop)) ofDepot++;
+      let wrong = "";
+      const check = (car: number, machines: readonly Machine[]): void => {
+        for (const { people, crowd } of machines) if (people.occupantAt(car, SEAT_DRIVER) !== driver || crowd.poses.shown[driver] !== 0 || crowd.poses.abed[driver] !== 0) wrong += ` ${crowd.crowdSeconds}`;
+      };
+      const goOut = (car: number): void => {
+        services.sweeperCar = car;
+        host.people.takeTowTruck(car, driver, EVENT_KIND.sweepOut);
+      };
+      goOut(TRUCK);
+      run(120, () => check(TRUCK, [host, guest]));
+      goOut(TRUCK + 1);
+      run(120, () => check(TRUCK + 1, [host, guest]));
+      const joiner = machine(seed);
+      // His first step is of the city before he has read the seats.
+      for (let steps = 0; steps < 2; steps++) tell(host, joiner, host.crowd.crowdSeconds);
+      check(TRUCK + 1, [joiner]);
+      expect(wrong, `city ${seed}: seconds she was not at the wheel, or somewhere else too`).toBe("");
+      expect(host.people.occupantAt(TRUCK, SEAT_DRIVER), "in the car she had").not.toBe(driver);
+      for (const { crowd } of [host, guest]) expect(isOnTowDuty(crowd.state, driver, tickAt(crowd.crowdSeconds), EVENT_KIND.sweepOut), "control: out with it").toBe(true);
+      host.people.leaveTowTruck(TRUCK + 1);
+      services.sweeperCar = -1;
+      run(HEARD);
+      for (const { crowd } of [host, guest]) expect(isOnTowDuty(crowd.state, driver, tickAt(crowd.crowdSeconds), EVENT_KIND.sweepOut), "out with it still").toBe(false);
+    }
+    expect(ofDepot, "cities whose own sweeper drove").toBeGreaterThan(1);
   });
 });
 

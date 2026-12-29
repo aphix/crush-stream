@@ -144,6 +144,12 @@ export class LitterArt {
     this.mesh.visible = any;
   }
 
+  /** The piece in slot `slot` slides over the ground: it is drawn at (x, z) until the table changes (`lay`). */
+  slide(slot: number, x: number, z: number): void {
+    this.mesh.getMatrixAt(slot, _matrix);
+    this.mesh.setMatrixAt(slot, _matrix.setPosition(x, _matrix.elements[13]!, z));
+  }
+
   /** Every piece where the table has it, turned its own way by its slot and the tick it fell. */
   private lay(): void {
     const { ints, pieceBase } = this.table;

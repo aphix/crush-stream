@@ -61,6 +61,10 @@ type ServiceKerbs = {
   bus: readonly number[];
   /** Per round of the rubbish truck, its stops in order. */
   truck: readonly (readonly number[])[];
+  /** Per round of the street sweeper, the truck's stops it goes by: along one street, round the end of the block and back along the next one; then the streets between them; the last goes round the park. */
+  sweeper: readonly (readonly number[])[];
+  /** Where the sweeper goes home to: the truck's stop by the bus stop, where the city's sweepers work. */
+  depot: number;
   /** The space ahead of each stop, kept empty as at a real bus stop: with a car in it there is no room to swing out. */
   ahead: readonly number[];
 };
@@ -99,5 +103,6 @@ export const serviceKerbs = once((): ServiceKerbs => {
   const bus = BUS_WISHES.map((wish) => spaceFor(network, spots, wish, new Set()));
   const buses = new Set([...bus, ...aheadOf(bus)]);
   const truck = TRUCK_WISHES.map((round) => round.map((wish) => spaceFor(network, spots, wish, buses)));
-  return { network, spots, bus, truck, ahead: aheadOf([...bus, ...truck.flat()]) };
+  const sweeper = [...truck.slice(0, 3).map((round) => [round[0]!, round[2]!, round.at(-1)!]), [truck[2]![1]!, truck[3]!.at(-1)!, truck[0]![4]!], [0, 3, 6, 7].map((stop) => truck[3]![stop]!)];
+  return { network, spots, bus, truck, sweeper, depot: truck[2]![0]!, ahead: aheadOf([...bus, ...truck.flat()]) };
 });

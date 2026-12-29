@@ -2,9 +2,10 @@ import { detAtan2, hypot2 } from "../../kernel/physics-core.js";
 import { HEADING_DX, HEADING_DZ, rightX, rightZ } from "../../world/openworld/openworld-roads.ts";
 import { serviceKerbs } from "../../world/openworld/openworld-transit.ts";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
-import { busLine, truckRound, type BusLine, type ServiceRound } from "../openworld-traffic/service-timetable.ts";
+import { busLine, sweeperRounds, truckRound, type BusLine, type ServiceRound, type SweeperRound } from "../openworld-traffic/service-timetable.ts";
 import { CYCLE_SECONDS } from "../openworld-traffic/traffic-lights.ts";
 import { DAYS_PER_WEEK, DECISION_HZ, HOURS_PER_GAME_DAY, MINUTES_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { clamp } from "../../kernel/scalar.ts";
 import { nearestNode } from "./crowd-places.ts";
 import { SERVICE } from "./litter-table.ts";
 
@@ -24,17 +25,21 @@ type ServiceStop = { readonly x: number; readonly z: number; readonly dirX: numb
 /** A round of the rubbish truck: per stop, the bins its collector walks to there, in that order (indices into `OpenWorldMap.bins`), and per bin the second of the round it is tipped (-1: not on this round). */
 type TruckRound = ServiceRound & { readonly stops: readonly ServiceStop[]; readonly bins: readonly (readonly number[])[]; readonly tipped: Float64Array };
 
-/** The bus and the rubbish truck as the brain knows them: a pure function of the layout, the same in the worker and on every peer. */
-export type CityTransit = { readonly bus: BusLine; readonly stops: readonly ServiceStop[]; readonly rounds: readonly TruckRound[]; readonly shared: boolean };
+/** The bus, the rubbish truck and the street sweeper (`sweeps`; none where one car is all the services') as the brain knows them: a pure function of the layout, the same in the worker and on every peer. */
+export type CityTransit = { readonly bus: BusLine; readonly stops: readonly ServiceStop[]; readonly rounds: readonly TruckRound[]; readonly sweeps: readonly SweeperRound[]; readonly shared: boolean };
 
-/** The truck sets out at this game hour, before the shops open, for the rounds of the weekday (Monday first; none on a Sunday): two whose streets follow on, with at least this long (s) between them to drive to the next one's first stop. */
-const TRUCK_HOUR = 5;
-const ROUNDS_OF_WEEKDAY: readonly (readonly number[])[] = [[0, 2], [1, 3], [0, 2], [1, 3], [0, 2], [1, 3], []];
+/** When a service sets out (game hour) and for which of its rounds, by the weekday it sets out on (Monday first). */
+type RoundPlan = { readonly hour: number; readonly ofWeekday: readonly (readonly number[])[] };
+
+/** The truck sets out before the shops open, but on a Sunday, for two rounds whose streets follow on, with at least this long (s) between them to drive to the next one's first stop. */
+const TRUCK_PLAN: RoundPlan = { hour: 5, ofWeekday: [[0, 2], [1, 3], [0, 2], [1, 3], [0, 2], [1, 3], []] };
+/** The sweeper goes one round a night, in the quiet hours: it has the truck's car, and is in again before the truck sets out. */
+const SWEEPER_PLAN: RoundPlan = { hour: 22, ofWeekday: [[0], [1], [2], [3], [0], [1], [4]] };
 const TURNROUND_SECONDS = 80;
 /** Two rounds of a day are at most this far (s) apart: the next begins on a whole light cycle. */
 export const BETWEEN_ROUNDS_SECONDS = TURNROUND_SECONDS + CYCLE_SECONDS;
 
-/** Which round the truck is on and how far into it (s): what `readTruck` fills. */
+/** Which round the truck or the sweeper is on and how far into it (s): what `readTruck` and `readSweeper` fill. */
 export class TruckClock {
   round = -1;
   since = 0;
@@ -42,22 +47,57 @@ export class TruckClock {
 
 /** The truck's round at crowd second `seconds` into `out`; false while it is on none. Each begins on a whole light cycle, as its times were reckoned. */
 export function readTruck(transit: CityTransit, startHour: number, startWeekday: number, seconds: number, out: TruckClock): boolean {
-  // A crowd second is a game minute.
-  const day = Math.floor((seconds / MINUTES_PER_GAME_HOUR + startHour) / HOURS_PER_GAME_DAY);
-  const rounds = ROUNDS_OF_WEEKDAY[(day + startWeekday) % DAYS_PER_WEEK]!;
-  let start = Math.ceil(((day * HOURS_PER_GAME_DAY + TRUCK_HOUR - startHour) * MINUTES_PER_GAME_HOUR) / CYCLE_SECONDS) * CYCLE_SECONDS;
-  for (let turn = 0; turn < rounds.length; turn++) {
-    out.round = rounds[turn]!;
+  return readRound(transit.rounds, TRUCK_PLAN, startHour, startWeekday, seconds, out);
+}
+
+/** The sweeper's round at crowd second `seconds` into `out`, as `readTruck` reads the truck's. */
+export function readSweeper(transit: CityTransit, startHour: number, startWeekday: number, seconds: number, out: TruckClock): boolean {
+  return transit.sweeps.length > 0 && readRound(transit.sweeps, SWEEPER_PLAN, startHour, startWeekday, seconds, out);
+}
+
+function readRound(rounds: readonly ServiceRound[], plan: RoundPlan, startHour: number, startWeekday: number, seconds: number, out: TruckClock): boolean {
+  // A crowd second is a game minute. A service's day begins as it sets out: a round goes on past midnight.
+  const day = Math.floor((seconds / MINUTES_PER_GAME_HOUR + startHour - plan.hour) / HOURS_PER_GAME_DAY);
+  const ofDay = plan.ofWeekday[(day + startWeekday + DAYS_PER_WEEK) % DAYS_PER_WEEK]!;
+  let start = Math.ceil(((day * HOURS_PER_GAME_DAY + plan.hour - startHour) * MINUTES_PER_GAME_HOUR) / CYCLE_SECONDS) * CYCLE_SECONDS;
+  for (let turn = 0; turn < ofDay.length; turn++) {
+    out.round = ofDay[turn]!;
     out.since = seconds - start;
     if (out.since < 0) return false;
-    if (out.since < transit.rounds[out.round]!.seconds) return true;
-    start = Math.ceil((start + transit.rounds[out.round]!.seconds + TURNROUND_SECONDS) / CYCLE_SECONDS) * CYCLE_SECONDS;
+    if (out.since < rounds[out.round]!.seconds) return true;
+    start = Math.ceil((start + rounds[out.round]!.seconds + TURNROUND_SECONDS) / CYCLE_SECONDS) * CYCLE_SECONDS;
   }
   return false;
 }
 
 /** What says when a service runs: the city's services, its clock and its outages (`CityState` is one). */
 export type ServiceCity = { readonly transit: CityTransit | null; readonly startHour: number; readonly startWeekday: number; readonly litter: { readonly ints: Int32Array } };
+
+/** What lies this near (m) the sweeper's way goes into its mouth. */
+export const SWEEP_REACH = 4;
+/** By the clock a ride of the sweeper's is behind it this long (s) after it was due at its end: as late as a service's car may be before it is given up. */
+export const SERVICE_GIVE_UP_SECONDS = 60;
+
+const sweeperNow = new TruckClock();
+
+/** The way of the ride the sweeper has behind it since the crowd tick before `tick`, by its timetable, null for none: what lay beside it is gone, whether anybody saw the car or the day was skipped. */
+export function sweptWay({ transit, startHour, startWeekday, litter }: ServiceCity, tick: number): Float32Array | null {
+  if (transit === null || tick < litter.ints[SERVICE.sweeper]! || !readSweeper(transit, startHour, startWeekday, tick / DECISION_HZ - SERVICE_GIVE_UP_SECONDS, sweeperNow)) return null;
+  const { due, ways } = transit.sweeps[sweeperNow.round]!;
+  for (let ride = 0; ride < ways.length; ride++) if (due[ride + 1]! <= sweeperNow.since && due[ride + 1]! > sweeperNow.since - 1 / DECISION_HZ) return ways[ride]!;
+  return null;
+}
+
+/** Whether (x, z) lies within `SWEEP_REACH` of `way` (x, z pairs). */
+export function isBesideWay(way: Float32Array, x: number, z: number): boolean {
+  for (let at = 0; at + 3 < way.length; at += 2) {
+    const spanX = way[at + 2]! - way[at]!;
+    const spanZ = way[at + 3]! - way[at + 1]!;
+    const along = clamp(((x - way[at]!) * spanX + (z - way[at + 1]!) * spanZ) / (spanX * spanX + spanZ * spanZ), 0, 1);
+    if (hypot2(way[at]! + spanX * along - x, way[at + 1]! + spanZ * along - z) <= SWEEP_REACH) return true;
+  }
+  return false;
+}
 
 /** One car is both the bus and the truck in a small city: the bus is off the road this long (s) either side of the truck's rounds, and so for the whole of the time between two. */
 const SHARED_MARGIN = Math.ceil(BETWEEN_ROUNDS_SECONDS / 2);
@@ -180,6 +220,7 @@ export function buildCityTransit(map: OpenWorldMap, residents: number): CityTran
     shared: residents <= SHARED_RESIDENTS,
     bus: busLine(),
     stops: kerbs.bus.map((spot) => stopAt(map, spot)),
+    sweeps: residents <= SHARED_RESIDENTS ? [] : sweeperRounds(),
     rounds: rounds.map((stops) => {
       const walked = stops.map(({ stop, bins }) => walkBins(at, stop, bins));
       const timed = truckRound(stops.map(({ spot }) => spot), (index) => walked[index]!.seconds);

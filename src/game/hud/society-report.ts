@@ -13,6 +13,7 @@ import {
   RESIDENT_INT_STRIDE,
   RETIRE_AGE,
   SPECIES,
+  EVENT_KIND,
   TICKS_PER_GAME_HOUR,
 } from "../ai/civilians/civilian-constants.ts";
 import { historyText, moodOf, residentNameText } from "../ai/civilians/civilian-mood.ts";
@@ -62,7 +63,8 @@ const WHEREABOUTS: readonly Group[] = [
   { label: "in regional jail", holds: isAway },
   { label: "in the cells", holds: (state, resident) => (intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) !== 0 },
   { label: "getting away by car", holds: isGettingAway },
-  { label: "out with the tow truck", holds: isOnTowDuty },
+  { label: "out with the tow truck", holds: (state, resident, tick) => isOnTowDuty(state, resident, tick) },
+  { label: "out with the street sweeper", holds: (state, resident, tick) => isOnTowDuty(state, resident, tick, EVENT_KIND.sweepOut) },
   { label: ACTIVITIES.asleep.words, holds: isAsleep },
   { label: "at home", holds: (state, resident, tick) => isInside(state, resident, RESIDENT_INT.home, tick) },
   { label: "at work", holds: (state, resident, tick) => isInside(state, resident, RESIDENT_INT.work, tick) },

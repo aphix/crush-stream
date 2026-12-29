@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { hypot2 } from "../../kernel/physics-core.js";
+import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { serviceKerbs } from "../../world/openworld/openworld-transit.ts";
-import { BETWEEN_ROUNDS_SECONDS, buildCityTransit, readTruck, TruckClock } from "../civilians/city-transit.ts";
+import { BETWEEN_ROUNDS_SECONDS, buildCityTransit, isBesideWay, readSweeper, readTruck, TruckClock } from "../civilians/city-transit.ts";
 import { DECISION_HZ } from "../civilians/civilian-constants.ts";
-import { SERVICE } from "../civilians/litter-table.ts";
+import { SERVICE, SERVICE_COUNT } from "../civilians/litter-table.ts";
 import type { OpenWorldTraffic } from "./openworld-traffic.ts";
 import { AMBULANCE_CARS, KERB_CARS, MOVER_CARS, PATROL_CARS, SERVICE_CARS } from "./traffic-constants.ts";
 import { Clock, FakeField, makeTraffic, runSeconds, type KinematicCar } from "./traffic-world.test-util.ts";
@@ -16,6 +16,9 @@ const { spots } = serviceKerbs();
 const START_HOUR = 4.75;
 /** The brain's part of an outage: the service runs again this long (s) after it. */
 const REPAIR_SECONDS = 180;
+/** A quarter of an hour (of the game) before the street sweeper sets out, and the resident who drives it. */
+const EVENING = 21.75;
+const SWEEPER = 40;
 
 type Outage = { service: number; seconds: number; x: number; z: number };
 
@@ -23,15 +26,18 @@ type Outage = { service: number; seconds: number; x: number; z: number };
 class ServiceWorld {
   readonly field = new FakeField();
   readonly clock = new Clock();
-  readonly carOf = [-1, -1];
+  readonly carOf = [-1, -1, -1];
   readonly outs: Outage[] = [];
+  /** Who can take the street sweeper out, and what its crew was told: who has which car, and that it is in. */
+  sweeper = SWEEPER;
+  readonly crewTold: string[] = [];
   readonly transit;
   readonly traffic: OpenWorldTraffic;
   readonly city;
 
-  constructor(device: "desktop" | "phone") {
+  constructor(device: "desktop" | "phone", startHour = START_HOUR) {
     this.transit = buildCityTransit(map, device === "phone" ? 60 : 150);
-    this.city = { transit: this.transit, startHour: START_HOUR, startWeekday: 0, litter: { ints: new Int32Array(2) } };
+    this.city = { transit: this.transit, startHour, startWeekday: 0, litter: { ints: new Int32Array(SERVICE_COUNT) } };
     const size = { movers: MOVER_CARS[device], kerb: KERB_CARS[device], patrol: PATROL_CARS[device], ambulance: AMBULANCE_CARS[device], service: SERVICE_CARS[device] };
     this.traffic = makeTraffic(this.field, size, null, map.places, {
       city: this.city,
@@ -39,6 +45,11 @@ class ServiceWorld {
       out: (service, x, z) => {
         this.outs.push({ service, seconds: this.clock.seconds, x, z });
         this.city.litter.ints[service] = Math.ceil((this.clock.seconds + REPAIR_SECONDS) * DECISION_HZ);
+      },
+      crew: {
+        driver: () => this.sweeper,
+        takeOut: (car, driver) => void this.crewTold.push(`${driver} has ${car}`),
+        comeIn: (car) => void this.crewTold.push(`${car} is in`),
       },
     });
     this.field.cars[0]!.stand(0, 0, 0);
@@ -135,6 +146,127 @@ describe("given the rubbish truck on a Monday morning", () => {
     const wanted = [0, 2].flatMap((round) => world.transit.rounds[round]!.bins.flatMap((bins, stop) => (bins.length > 0 ? [`${round}.${stop}`] : [])));
     expect(wanted.length, "stops with a bin").toBeGreaterThan(6);
     expect(wanted.filter((stop) => !stood.has(stop)), "stops with a bin it missed").toEqual([]);
+  });
+});
+
+describe("given the timetables of the bus and the rubbish truck", () => {
+  // mutation: sed -i 's/^const AS_TRAFFIC: Pace = { speed: CRUISE_SPEED, corner: 1 };/const AS_TRAFFIC: Pace = { speed: SWEEP_SPEED, corner: 1 };/' src/game/ai/openworld-traffic/service-timetable.ts
+  it("when the street sweeper has a timetable too, then theirs are what they were: the bus's 512 s from second 36, the truck's 428, 362, 404 and 567 s, two rounds a day at five from Monday to Saturday", () => {
+    const { bus, rounds } = buildCityTransit(map, 150);
+    expect([bus.seconds, bus.phase, ...rounds.map(({ seconds }) => seconds)].join()).toBe("512,36,428,362,404,567");
+    const clock = new TruckClock();
+    const mornings = Array.from({ length: 7 }, (_, day) => [6, 14, 23].map((hour) => (readTruck(buildCityTransit(map, 150), 0, 0, (day * 24 + hour) * 60 + 30, clock) ? clock.round : "-")).join(""));
+    expect(mornings.join(" "), "the round at 6:30, 14:30 and 23:30 of each day").toBe("02- 13- 02- 13- 02- 13- ---");
+  });
+});
+
+describe("given the street sweeper of a desktop's city at a quarter to ten on a Monday evening", () => {
+  // mutation: sed -i 's/^    this.driver.hauls\[duty.handle.index\] = SWEEP_SPEED;/    this.driver.hauls[duty.handle.index] = 0;/' src/game/ai/openworld-traffic/city-services.ts
+  it("when its round is over, then it has stood at each stop with its driver, went no faster than 25 km/h, was never late, and is in", () => {
+    const world = new ServiceWorld("desktop", EVENING);
+    const [round] = world.transit.sweeps;
+    const stood = new Set<number>();
+    let fastest = 0;
+    world.run(15 + 64 + round!.seconds + 60, () => {
+      const car = world.carFor(SERVICE.sweeper);
+      if (car === undefined || car.stored) return;
+      fastest = Math.max(fastest, hypot2(car.velocity.x, car.velocity.z));
+      for (const [stop, spot] of round!.spots.entries()) if (world.standsIn(SERVICE.sweeper, spot)) stood.add(stop);
+    });
+    expect([...stood].join(), "stops it stood at").toBe("0,1,2");
+    expect(fastest, "its fastest (m/s)").toBeLessThan(7.5);
+    expect(fastest, "control: it drove (m/s)").toBeGreaterThan(5);
+    expect(world.outs.filter(({ service }) => service === SERVICE.sweeper).length, "outages").toBe(0);
+    const car = world.carOf[SERVICE.sweeper];
+    expect(world.crewTold.join(", ")).toBe(`${SWEEPER} has ${car}, ${car} is in`);
+  });
+
+  // mutation: sed -i 's/ \&\& !fresh) {/ \&\& seconds < 0) {/' src/game/ai/openworld-traffic/city-services.ts
+  it("when a player stands by its first stop, then it comes there from farther off and goes its whole round before his eyes, and is never late", () => {
+    const world = new ServiceWorld("desktop", 19.5);
+    const [round] = world.transit.sweeps;
+    const first = round!.spots[0]!;
+    // On the sidewalk beside it: a car's right is (-cos yaw, sin yaw).
+    world.field.cars[0]!.stand(spots.x[first]! - 5 * detCos(spots.yaw[first]!), spots.z[first]! + 5 * detSin(spots.yaw[first]!), 0);
+    const stood: number[] = [];
+    let cameFrom = 0;
+    world.run(150 + 64 + round!.seconds + 60, () => {
+      const car = world.carFor(SERVICE.sweeper);
+      if (car === undefined || car.stored) return;
+      if (cameFrom === 0) cameFrom = hypot2(car.group.position.x - spots.x[first]!, car.group.position.z - spots.z[first]!);
+      const stop = round!.spots.findIndex((spot) => world.standsIn(SERVICE.sweeper, spot));
+      if (stop >= 0 && stood.at(-1) !== stop) stood.push(stop);
+    });
+    expect(cameFrom, "where it was stood up, from the stop he sees (m)").toBeGreaterThan(40);
+    expect(stood.slice(stood.indexOf(0)).join(), "the stops it stood at from the first on").toBe("0,1,2");
+    expect(world.outs.filter(({ service }) => service === SERVICE.sweeper).length, "outages").toBe(0);
+  });
+
+  // mutation: sed -i 's/ \&\& (duty.driver = this.desk.crew!.driver()) < 0) return;/ \&\& (duty.driver = this.desk.crew!.driver()) < -9) return;/' src/game/ai/openworld-traffic/city-services.ts
+  it("when nobody can drive it, then no sweeper is out", () => {
+    const world = new ServiceWorld("desktop", EVENING);
+    world.sweeper = -1;
+    world.run(150);
+    expect(world.carOf[SERVICE.sweeper], "its car").toBe(-1);
+    expect(world.carOf[SERVICE.bus], "control: the bus's").toBeGreaterThan(0);
+  });
+
+  // mutation: sed -i 's/city.litter.ints\[duty.service\]!/city.litter.ints[SERVICE.truck]!/' src/game/ai/openworld-traffic/city-services.ts
+  it("when it is wrecked on its round, then the outage is told once, and no other is out until it is repaired", () => {
+    const world = new ServiceWorld("desktop", EVENING);
+    world.run(120);
+    const car = world.carFor(SERVICE.sweeper)!;
+    expect(car.stored, "control: it is out").toBe(false);
+    car.deform.drivetrainAlive = false;
+    world.run(20);
+    car.deform.drivetrainAlive = true;
+    const told = world.crewTold.length;
+    world.run(REPAIR_SECONDS - 80);
+    expect(world.outs.filter(({ service }) => service === SERVICE.sweeper).length, "outages told").toBe(1);
+    expect(world.crewTold.length, "called out meanwhile").toBe(told);
+  });
+
+  // mutation: sed -i '/^      if (fresh \&\& duty.handle !== null) this.putAway(duty, true);/d' src/game/ai/openworld-traffic/city-services.ts
+  it("when the clock is moved on to the next noon by hand, then it is in at once, with a player beside it too", () => {
+    const world = new ServiceWorld("desktop", EVENING);
+    world.run(120);
+    expect(world.traffic.services!.sweeperCar, "control: it is out").toBeGreaterThan(0);
+    const { x, z } = world.carFor(SERVICE.sweeper)!.group.position;
+    world.field.cars[0]!.stand(x + 8, z + 8, 0);
+    world.clock.seconds += 14 * 60;
+    world.run(1);
+    expect(world.traffic.services!.sweeperCar).toBe(-1);
+    expect(world.crewTold.at(-1)).toBe(`${world.carOf[SERVICE.sweeper]} is in`);
+  });
+});
+
+describe("given a week's rounds of the street sweeper", () => {
+  // mutation: sed -i 's/, \[0, 3, 6, 7\].map((stop) => truck\[3\]!\[stop\]!)\];/];/' src/game/world/openworld/openworld-transit.ts
+  it("when they are laid over the city's streets, then every street between two crossings inside its edge has one go by, and each round is in before the truck sets out", () => {
+    const weekly = buildCityTransit(map, 150);
+    const clock = new TruckClock();
+    const nights = Array.from({ length: 7 }, (_, day) => (readSweeper(weekly, 0, 0, (day * 24 + 23) * 60 + 30, clock) ? clock.round : -1));
+    const sweeps = weekly.sweeps.filter((_, round) => nights.includes(round));
+    expect(nights.includes(-1), "a night with none").toBe(false);
+    const { network } = serviceKerbs();
+    const { junctionX, junctionZ, junctionColumns: columns, junctionCount: count } = network;
+    const missed: string[] = [];
+    let inside = 0;
+    for (let junction = 0; junction < count; junction++) {
+      const column = junction % columns;
+      const row = Math.floor(junction / columns);
+      for (const next of [column + 1 < columns ? junction + 1 : -1, junction + columns < count ? junction + columns : -1]) {
+        const isEdge = next === junction + 1 ? false : column === 0 || column === columns - 1;
+        if (next < 0 || isEdge) continue;
+        inside++;
+        const x = (junctionX[junction]! + junctionX[next]!) / 2;
+        const z = (junctionZ[junction]! + junctionZ[next]!) / 2;
+        if (!sweeps.some(({ ways }) => ways.some((way) => isBesideWay(way, x, z)))) missed.push(`${column},${row}`);
+      }
+    }
+    expect(inside, "streets asked").toBeGreaterThan(15);
+    expect(missed.join(" "), "streets none goes by").toBe("");
+    for (let second = 0; second < 7 * 24 * 60; second++) if (readTruck(weekly, 5, 0, second, clock)) expect(readSweeper(weekly, 5, 0, second, clock), `both out at second ${second}`).toBe(false);
   });
 });
 

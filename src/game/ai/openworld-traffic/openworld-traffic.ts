@@ -70,7 +70,7 @@ export class OpenWorldTraffic {
   private readonly watch: RedLightWatch;
   private readonly driver: TrafficDriver;
   private readonly ambulance: AmbulanceService;
-  /** The bus and the rubbish truck; null where nobody runs any. */
+  /** The bus, the rubbish truck and the street sweeper; null where nobody runs any. */
   readonly services: CityServices | null;
   /** The garage's tow truck; null where nobody runs one. */
   readonly tow: TowTruck | null;
@@ -145,7 +145,7 @@ export class OpenWorldTraffic {
     this.movers = new MoverFleet(this.context, first, movers, patrol, ambulance, service, this.driver);
     this.ambulance = new AmbulanceService(this.context, this.movers);
     const transit = desk?.city.transit ?? null;
-    this.services = desk === null || transit === null ? null : new CityServices(this.context, this.movers, desk, transit);
+    this.services = desk === null || transit === null ? null : new CityServices(this.context, this.movers, desk, transit, this.driver);
     this.kerb = new KerbCars(this.context, first + movers, kerb);
     this.tow = tow === null || service === 0 ? null : new TowTruck(this.context, this.movers, this.kerb, this.driver, tow);
   }

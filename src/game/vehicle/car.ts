@@ -4,7 +4,7 @@ import type { DeformNetState } from "../deform/streamed-deform.ts";
 import { applyGroundFriction, CRASH, hypot2 } from "../deform/physics-util.ts";
 import { activeGround } from "../world/ground.ts";
 import { CarParts } from "./car-parts.ts";
-import { type DetachPart, END_WINDOW, type PartNetState, REARM_QUIET_S, SHELLS, type ShellName } from "./car-core.ts";
+import { type DetachPart, END_WINDOW, PART_GONE, type PartNetState, REARM_QUIET_S, SHELLS, type ShellName, WHEEL_GONE } from "./car-core.ts";
 import { REST_SPEED } from "../kernel/constants.ts";
 import { HUBS, _s, S_LIFTING } from "./car-air-body.ts";
 import { FLIGHT_ASLEEP, FLIGHT_BORNE, FLIGHT_BRAKES, FLIGHT_CONTACT, FLIGHT_DOWN, FLIGHT_DRIFT, FLIGHT_END_AGO, FLIGHT_END_REACH, FLIGHT_END_SQUEEZE, FLIGHT_EULER, FLIGHT_INV_YAW, FLIGHT_POSITION, FLIGHT_QUATERNION, FLIGHT_RAMPS, FLIGHT_REST, FLIGHT_RIDE, FLIGHT_SLEEP, FLIGHT_SPIN, FLIGHT_VELOCITY, FLIGHT_WHEEL_RATE, FLIGHT_WHEEL_SPIN } from "./car-flight.ts";
@@ -1275,9 +1275,11 @@ export class DeformableCar extends CarParts {
           else if (p.name === "mirrorR") this.doorR.add(p.object);
           else this.bodyParent().add(p.object);
           if (p.bare) this.unbare(p);
+          p.object.visible = true;
           p.detached = false;
         }
       }
+      if (loose && (f & PART_GONE) !== 0) p.object.visible = false;
       p.folding = (f & 2) !== 0;
       if (p.swing) {
         p.swing.theta = parts.hinge[i * 3 + 1]!;
@@ -1311,7 +1313,7 @@ export class DeformableCar extends CarParts {
       if (!loose) continue;
       w.position.fromArray(parts.wheels, i * 7);
       w.quaternion.fromArray(parts.wheels, i * 7 + 3);
-      w.visible = true;
+      w.visible = ((parts.wheelLoose >> (i + WHEEL_GONE)) & 1) === 0;
     }
 
     let relight = false;

@@ -9,7 +9,7 @@ export const MOVER_CARS = { desktop: 15, phone: 6 } as const;
 export const PATROL_CARS = { desktop: 5, phone: 1 } as const;
 /** Of the mover cars, just before the patrol cruisers: ambulances (a police body in white with its light bar), leased only to a call. */
 export const AMBULANCE_CARS = { desktop: 1, phone: 1 } as const;
-/** Of the mover cars, just before the ambulances: the city's own (pickups with another body on), leased only as the bus, the rubbish truck and the garage's tow truck; a phone's one is each in turn. */
+/** Of the mover cars, just before the ambulances: the city's own (pickups with another body on), leased only as the bus, the rubbish truck (by night the street sweeper) and the garage's tow truck; a phone's one is each in turn, but no sweeper. */
 export const SERVICE_CARS = { desktop: 3, phone: 1 } as const;
 /** Cars that stand parked as scenery near the players: real cars at the kerb, taken from a second pool that never drives. */
 export const KERB_CARS = { desktop: 10, phone: 4 } as const;
@@ -214,10 +214,12 @@ export const RESIDENT_CAR_SEED = 0x51dec4;
 export const AMBULANCE_COLOUR = 0xf4f4f2;
 /** With a car on its hook, as heavy as itself, the tow truck takes a bend at this share of others' speed: faster, the load pulls it off its line. */
 export const HAUL_CORNER_SCALE = 0.4;
+/** The street sweeper goes round at this speed (m/s), 25 km/h, and takes its bends as the tow truck does with a load. */
+export const SWEEP_SPEED = 7;
 /** The garage's tow truck's paint (sRGB): its sign's blue. */
 export const TOW_TRUCK_COLOUR = 0x1f4f8f;
-/** The services' paints (sRGB), by `SERVICE`: the bus white, the rubbish truck a municipal green. */
-export const SERVICE_COLOURS = [0xe9ecef, 0x2f6b46] as const;
+/** The services' paints (sRGB), by `SERVICE`: the bus white, the rubbish truck a municipal green, the street sweeper the city's yellow. */
+export const SERVICE_COLOURS = [0xe9ecef, 0x2f6b46, 0xe0a81c] as const;
 /** Crowd seconds an ambulance stays at the scene with its lights on before it drives off. */
 export const AMBULANCE_LOAD_SECONDS = 18;
 /** An ambulance sets out from, and drives off to, a space at least this far (m) from the scene: it arrives along the streets, from the edge of the district. */

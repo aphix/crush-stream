@@ -3,7 +3,8 @@ import { firstMismatch } from "../../kernel/compare-arrays.test-util.ts";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
-import { buildCityTransit, readTruck, TruckClock } from "./city-transit.ts";
+import { serviceKerbs } from "../../world/openworld/openworld-transit.ts";
+import { buildCityTransit, isBesideWay, readTruck, TruckClock } from "./city-transit.ts";
 import { DECISION_HZ, NEVER_TICK, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { openWorldSignals } from "./civilian-signals.ts";
 import type { CityState } from "./civilian-state.ts";
@@ -60,6 +61,44 @@ describe("given a city's litter table", () => {
     });
     expect(most, "the most that lay at once").toBe(96);
     expect(dropped, "pieces dropped in all").toBeGreaterThan(96);
+  });
+});
+
+describe("given a Monday evening with a cup every few steps of the street sweeper's way, one on a bench beside it and one a block from it", () => {
+  const { spots } = serviceKerbs();
+  const evening = (): { state: CityState; laid: number } => {
+    const state = city(150);
+    // Nobody about: what goes, the sweeper took.
+    for (let resident = 0; resident < state.capacity; resident++) state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] = 0;
+    run(state, (22 - 6) * TICKS_PER_GAME_HOUR);
+    const ways = state.transit!.sweeps[0]!.ways;
+    let laid = 0;
+    for (const way of ways) for (let at = 0; at + 1 < way.length; at += 4) if (laid < 40) dropLitter(state, LITTER.cup, way[at]! + 1.5, way[at + 1]! + 1.5, laid++);
+    dropLitter(state, LITTER.can, spots.x[state.transit!.sweeps[0]!.spots[0]!]!, spots.z[state.transit!.sweeps[0]!.spots[0]!]!, laid);
+    const bench = state.litter.pieceBase + laid * PIECE_INTS;
+    state.litter.ints[bench + PIECE.y] = 46;
+    dropLitter(state, LITTER.bottle, 0, 0, laid + 1);
+    expect(ways.some((way) => isBesideWay(way, 0, 0)), "control: the park's middle is off its way").toBe(false);
+    return { state, laid };
+  };
+
+  // mutation: sed -i '/^  sweepStreets(state, tick);/d' src/game/ai/civilians/civilian-tick.ts
+  // mutation: sed -i 's/ || ints\[base + PIECE.y\]! > 0) continue;/) continue;/' src/game/ai/civilians/society-litter.ts
+  it("when the night goes by, seen by nobody, then all that lay beside its way is gone, once the ride by it is over, and the two others lie there", () => {
+    const { state, laid } = evening();
+    run(state, TICKS_PER_GAME_HOUR);
+    expect(lying(state), "an hour on, at its first stop").toBe(laid + 2);
+    run(state, 6 * TICKS_PER_GAME_HOUR);
+    const { ints, pieceBase } = state.litter;
+    expect(Array.from({ length: laid + 2 }, (_, slot) => (ints[pieceBase + slot * PIECE_INTS + PIECE.kind] === NO_PIECE ? "-" : slot)).join("").replaceAll("-", ""), "slots that lie there still").toBe(`${laid}${laid + 1}`);
+  });
+
+  // mutation: sed -i 's/transit === null || tick < litter.ints\[SERVICE.sweeper\]! || /transit === null || /' src/game/ai/civilians/city-transit.ts
+  it("when the sweeper is out of order that night, then everything lies there in the morning", () => {
+    const { state, laid } = evening();
+    state.litter.ints[SERVICE.sweeper] = NEVER_TICK;
+    run(state, 7 * TICKS_PER_GAME_HOUR);
+    expect(lying(state)).toBe(laid + 2);
   });
 });
 

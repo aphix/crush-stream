@@ -2,21 +2,21 @@ import { CrewPose, readCrew, readTruck, TruckClock } from "../ai/civilians/city-
 import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE } from "../ai/civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { nearestNode } from "../ai/civilians/crowd-places.ts";
-import { SERVICE } from "../ai/civilians/litter-table.ts";
+import { SERVICE, SERVICE_COUNT } from "../ai/civilians/litter-table.ts";
 import type { ServiceDesk } from "../ai/openworld-traffic/city-services.ts";
+import type { CarPeople } from "./engine-openworld-car-people.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
 
-/** A log subject is a car's index plus one (0: the service has no car) or a walk node's times this, plus the service. */
-const SERVICES = Object.keys(SERVICE).length;
-/** The garage's tow truck is told of as the two services' cars are, after them in `ServiceCars.carOf`. */
-export const TOW_CAR = SERVICES;
-const CARS_TOLD = SERVICES + 1;
+/** The garage's tow truck is told of as the services' cars are, after them in `ServiceCars.carOf`. */
+export const TOW_CAR = SERVICE_COUNT;
+/** A log subject is a car's index plus one (0: the service has no car) times this, plus the service. */
+const CARS_TOLD = SERVICE_COUNT + 1;
 const NO_CAR = -1;
 /** The truck is at its stop within this far (m) of it: its man is off it only then. */
 const AT_STOP = 2.5;
 
-/** Which car is the bus, which the rubbish truck and which the garage's tow truck, told through the crowd's log so a guest, who has no traffic, dresses the same cars (`EVENT_KIND.serviceCar`). */
+/** Which car is the bus, which the rubbish truck, which the street sweeper and which the garage's tow truck, told through the crowd's log so a guest, who has no traffic, dresses the same cars (`EVENT_KIND.serviceCar`). */
 export class ServiceCars {
   /** By `SERVICE`: the engine's index of its car, -1 while none was ever out, or while the other service has it. */
   readonly carOf = new Int32Array(CARS_TOLD).fill(NO_CAR);
@@ -25,13 +25,18 @@ export class ServiceCars {
   private readonly truck = new TruckClock();
   private readonly crew = new CrewPose();
 
-  /** What the host's traffic asks and tells: a new car and an outage go into the log. */
-  desk(map: OpenWorldMap, crowd: CivilianCrowd): ServiceDesk {
+  /** What the host's traffic asks and tells: a new car and an outage go into the log; `people` finds the street sweeper its driver. */
+  desk(map: OpenWorldMap, crowd: CivilianCrowd, people: CarPeople): ServiceDesk {
     return {
       city: crowd.state,
       // Told each time one is stood up, the same car or not: the log forgets its oldest entries, and who joins has the log alone.
       car: (service, carIndex) => this.tell(crowd, service, carIndex),
-      out: (service, x, z) => crowd.raiseEvent(EVENT_KIND.serviceOut, nearestNode(map, x, z) * SERVICES + service),
+      out: (service, x, z) => crowd.raiseEvent(EVENT_KIND.serviceOut, nearestNode(map, x, z) * SERVICE_COUNT + service),
+      crew: {
+        driver: () => people.towDriver(EVENT_KIND.sweepOut),
+        takeOut: (carIndex, driver) => people.takeTowTruck(carIndex, driver, EVENT_KIND.sweepOut),
+        comeIn: (carIndex) => people.leaveTowTruck(carIndex),
+      },
     };
   }
 
@@ -46,7 +51,7 @@ export class ServiceCars {
     this.isHeir = true;
   }
 
-  /** The new host's word that neither service has a car, before his traffic's first step: until then this machine may not write in the log. */
+  /** The new host's word that no service has a car, before his traffic's first step: until then this machine may not write in the log. */
   disown(crowd: CivilianCrowd): void {
     if (!this.isHeir) return;
     this.isHeir = false;

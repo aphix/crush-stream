@@ -3,6 +3,7 @@ import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { buildCityTransit } from "../civilians/city-transit.ts";
+import { SERVICE_COUNT } from "../civilians/litter-table.ts";
 import { DECISION_HZ } from "../civilians/civilian-constants.ts";
 import { OpenWorldTraffic, type DrivenCar } from "./openworld-traffic.ts";
 import { Clock, FakeField, ProximitySight, stepField } from "./traffic-world.test-util.ts";
@@ -58,7 +59,7 @@ function watchDay(seed: number): { vanished: string[]; wrecks: number; calls: nu
   const field = new FakeField();
   const clock = new Clock();
   const sight = new EyeSight(field);
-  const city = { transit: buildCityTransit(map, 150), startHour: 10, startWeekday: 5, litter: { ints: new Int32Array(2) } };
+  const city = { transit: buildCityTransit(map, 150), startHour: 10, startWeekday: 5, litter: { ints: new Int32Array(SERVICE_COUNT) } };
   const desk = { city, car: () => {}, out: (service: number) => void (city.litter.ints[service] = Math.ceil((clock.seconds + 180) * DECISION_HZ)) };
   const { putAway } = field.ports;
   field.ports.putAway = (id) => {
