@@ -58,8 +58,10 @@ export const BED_STRIDE = 5;
 export const ROOF_SPOT_STRIDE = 5;
 /** Floats per spot in `Place.counter`: x, z, yaw (as a seat's), counter-top height (world y). */
 export const COUNTER_STRIDE = 4;
-/** Floats per node in `Place.aisle`: x, z (world m), the index of the node it is reached from (-1 for the first), and the heading from it to that node (a walking civilian's yaw; 0 for the first). */
+/** Floats per node in `Place.aisle`: x, z (world m), the index of the node it is reached from (-1 for the first), and the heading from it to that node (a walking civilian's yaw; 0 for the first, or `NO_SHORTCUTS`). */
 export const AISLE_STRIDE = 4;
+/** As the first node's heading: spots near each other here have something solid between them, so every walk keeps to the aisle. */
+export const NO_SHORTCUTS = 1;
 /** Floats of `Place.stair`: x, z and height (world m) of its street end, then of the end in the room. */
 export const STAIR_ENDS = { streetX: 0, streetZ: 1, streetY: 2, roomX: 3, roomZ: 4, roomY: 5 } as const;
 /**
@@ -192,5 +194,5 @@ export function placeRecord(place: Place, doorNode: number): Place {
   };
 }
 
-/** `halfX`, `halfZ`: half the playable area's side along x and along z (m). Places with `doorNode = -1` lie beyond the walls; `portals` are the nodes where their residents enter and leave. `bins`, `benches`, `posts` (street lamps): where the street's and the park's stand (x, z pairs; absent: it has none). `sniffed`: the lamps, the street trees and the hydrants, which a dog on a leash stops at. `roofs`, `ways`: the roofs with what stands on them, and the ways up onto them (absent: it has none). */
-export type OpenWorldMap = { graph: WalkGraph; places: readonly Place[]; portals: Int32Array; halfX: number; halfZ: number; bins?: Float32Array; benches?: Float32Array; benchYaws?: Float32Array; posts?: Float32Array; sniffed?: Float32Array; roofs?: readonly RoofSolids[]; ways?: readonly WayUp[] };
+/** `halfX`, `halfZ`: half the playable area's side along x and along z (m). Places with `doorNode = -1` lie beyond the walls; `portals` are the nodes where their residents enter and leave. `bins`, `benches`, `posts` (street lamps): where the street's and the park's stand (x, z pairs; absent: it has none). `sniffed`: the lamps, the street trees and the hydrants, which a dog on a leash stops at. `screens`: the shelter's glass and the café sets, which no neighbor pushes anybody through (`street-screens.ts`). `roofs`, `ways`: the roofs with what stands on them, and the ways up onto them (absent: it has none). */
+export type OpenWorldMap = { graph: WalkGraph; places: readonly Place[]; portals: Int32Array; halfX: number; halfZ: number; bins?: Float32Array; benches?: Float32Array; benchYaws?: Float32Array; posts?: Float32Array; sniffed?: Float32Array; screens?: Float64Array; roofs?: readonly RoofSolids[]; ways?: readonly WayUp[] };

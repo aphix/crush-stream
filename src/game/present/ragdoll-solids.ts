@@ -11,6 +11,7 @@ import { levelAt, sampleStep, sections, surfY, wallColliders } from "../world/tr
 import { pillarPieces } from "./track-structures.ts";
 import { flightsOf, isFlight, type Flight } from "../world/stairs.ts";
 import { cellarLids } from "../world/cellars.ts";
+import { SCENERY_ASSETS } from "../world/scenery-assets/index.ts";
 import { isHeadstone } from "../world/openworld/graveyard.ts";
 import { RAILED_FLIGHT, STOOP, STOOP_RAIL } from "../world/openworld/openworld-facade-solids.ts";
 import { FIXED_GROUPS } from "./ragdoll-config.ts";
@@ -250,6 +251,7 @@ export function courseSolids(track: Track, placed: readonly Placed[]): Solid[] {
   for (let i = 0; i < solid.length; i++) if (isHeadstone(placed[solid[i]!.index]!)) out[walls.length + i]!.post = solid[i]!.index;
   for (const flight of flightsOf(props, placed)) treadSolids(flight, out);
   for (const flight of flightsOf(solid.filter((c) => placed[c.index]!.style === RAILED_FLIGHT), placed)) railSolids(flight, out);
+  for (const prop of placed) if (prop.asset !== undefined && POTS.has(prop.asset)) out.push(potSolid(prop));
   _q.identity();
   for (const cellar of track.json.environment.cellars) {
     for (const lid of cellarLids(cellar)) out.push({ ...box((lid.x0 + lid.x1) / 2, -CELLAR_LID / 2, (lid.z0 + lid.z1) / 2, (lid.x1 - lid.x0) / 2, CELLAR_LID / 2, (lid.z1 - lid.z0) / 2), floor: true });
@@ -285,6 +287,15 @@ function railSolids(flight: Flight, out: Solid[]): void {
       out.push({ x: flight.x + middle * flight.cos + across * flight.sin, z: flight.z - middle * flight.sin + across * flight.cos, r: (to - from) / 2 + postHalf, make: (R) => R.ColliderDesc.convexHull(points) });
     }
   }
+}
+
+/** The scenery's potted plants, by their index in it, and how far a pot and its leaves stand out of its middle (a share of the picture's width). */
+const POTS: ReadonlySet<number> = new Set(SCENERY_ASSETS.flatMap(({ id }, asset) => (id.startsWith("greenery-pot-") ? [asset] : [])));
+const POT_REACH = 0.32;
+
+/** A potted plant as whoever walks meets it: no car does, which has no room to get at one beside a stoop. */
+function potSolid({ x, y, z, sx, sy }: Placed): Solid {
+  return { x, z, r: POT_REACH * sx, make: (R) => R.ColliderDesc.cylinder(sy / 2, POT_REACH * sx).setTranslation(x, y + sy / 2, z) };
 }
 
 /** Friction of a streamed box: the walls' and props' (`solidInto`). */

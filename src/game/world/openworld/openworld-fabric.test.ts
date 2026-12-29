@@ -192,11 +192,13 @@ describe("given the street signs at the block corners", () => {
 
 describe("given the street kit's posts", () => {
   /** The post-like furniture a car must not drive through: where each stands in the course, and how tall its foot's solid must reach (m) to stop a bumper. */
-  const POSTS_THAT_STOP = [PREFAB.bollard, PREFAB.hydrant, PREFAB.parkingMeter, PREFAB.streetSign, PREFAB.busStopSign] as const;
+  const POSTS_THAT_STOP = [PREFAB.bollard, PREFAB.hydrant, PREFAB.parkingMeter, PREFAB.streetSign, PREFAB.busStopSign, PREFAB.busShelter] as const;
   const BUMPER_HEIGHT = 0.5;
+  /** The shelter's posts stand this far (m) from its middle at most. */
+  const SHELTER_REACH = 2.2;
   const colliders = propColliders(placeProps(track));
 
-  it("when the course is placed, then every bollard, hydrant, parking meter and street and bus stop sign stands a solid a car meets, its foot reaching a bumper's height", () => {
+  it("when the course is placed, then every bollard, hydrant, parking meter, street and bus stop sign and bus shelter stands a solid a car meets, its foot reaching a bumper's height", () => {
     for (const prefab of POSTS_THAT_STOP) {
       const placed = course.props.filter((prop) => prop.prefab === prefab);
       expect(placed.length, `${prefab} placed`).toBeGreaterThan(0);
@@ -204,7 +206,7 @@ describe("given the street kit's posts", () => {
       expect(pieces.filter((piece) => piece.body !== "solid").length, `${prefab} pieces that are no solid`).toBe(0);
       // The solid at a post's foot is its pieces together (a hydrant is four circles): from the lowest base to the highest top.
       const unmet = placed.filter((prop) => {
-        const here = pieces.filter((piece) => hypot2(piece.x - prop.x, piece.z - prop.z) < COORDINATE_SLACK);
+        const here = pieces.filter((piece) => hypot2(piece.x - prop.x, piece.z - prop.z) < (prefab === PREFAB.busShelter ? SHELTER_REACH : COORDINATE_SLACK));
         return here.length === 0 || Math.max(...here.map((piece) => piece.top)) - Math.min(...here.map((piece) => piece.base)) < BUMPER_HEIGHT;
       });
       expect(unmet.slice(0, 3).map((prop) => `${prop.x.toFixed(1)}, ${prop.z.toFixed(1)}`).join("; "), `${prefab}s with nothing a bumper meets at their foot`).toBe("");
@@ -214,13 +216,13 @@ describe("given the street kit's posts", () => {
 
 describe("given the street kit's knockable furniture and its pavilion", () => {
   /** The furniture a car knocks over once it closes fast enough; the pavilion's posts are solid. */
-  const KNOCKED = [PREFAB.litterBin, PREFAB.bench, PREFAB.newsBox, PREFAB.bikeRack] as const;
+  const KNOCKED = [PREFAB.litterBin, PREFAB.bench, PREFAB.newsBox, PREFAB.bikeRack, PREFAB.cafeSet] as const;
   /** A placed piece's colliders lie within this (m) of its place: the bench's and the rack's longest reach. */
   const PIECE_REACH = 1;
   const POSTS_ROUND_THE_PAVILION = 8;
   const colliders = propColliders(placeProps(track));
 
-  it("when the course is placed, then every bin, bench, news box and bike rack stands as a knock prop with its knock speed, and each has its colliders in place", () => {
+  it("when the course is placed, then every bin, bench, news box, bike rack and café set stands as a knock prop with its knock speed, and each has its colliders in place", () => {
     for (const prefab of KNOCKED) {
       const placed = course.props.filter((prop) => prop.prefab === prefab);
       expect(placed.length, `${prefab} placed`).toBeGreaterThan(0);
@@ -325,7 +327,7 @@ describe("given the shipped layout", () => {
     expect(furniture.filter(inABox).slice(0, 3).map((prop) => `${keyOf(prop)} at ${prop.x.toFixed(2)}, ${prop.z.toFixed(2)}`).join("; "), "pieces inside a box").toBe("");
   });
 
-  // mutation: sed -i '/^  standStops(lanes, lots, props);/d' src/game/world/openworld/openworld-fabric.ts
+  // mutation: sed -i '/^  for (const { lane, along, ahead } of stops) /d' src/game/world/openworld/openworld-fabric.ts
   it("when each of the bus's stops is read, then a bus stop's sign stands within 12 m of it on its own curb, with a bench or a shelter", () => {
     const { bus, spots } = serviceKerbs();
     expect(bus.length, "stops").toBeGreaterThan(3);

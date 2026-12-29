@@ -3,7 +3,7 @@ import { MAT } from "../kernel/material-ids.ts";
 import type { PrefabId } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
 import { plazaBricks } from "../world/openworld/openworld-plaza.ts";
-import { PAVILION, POSTS } from "../world/street-kit.ts";
+import { CAFE_CHAIR_OUT, PAVILION, POSTS } from "../world/street-kit.ts";
 import { box, cyl, painted, type Piece, type PrefabMaterials, type PrefabPart } from "./prefab-pieces.ts";
 import { bicyclePieces, spokePart } from "./bicycle.ts";
 import { monumentPieces } from "./prefabs-mall.ts";
@@ -126,7 +126,7 @@ function cafeSet(): Piece[] {
     [cyl(0.03, 0.55, 1.9, 2.25, THIN + 2), KIT_COLOUR.canopy, MAT.CANVAS],
   ];
   for (const side of [-1, 1]) {
-    const z = side * 0.62;
+    const z = side * CAFE_CHAIR_OUT;
     pieces.push(
       [box(CHAIR_SEAT, 0.04, CHAIR_SEAT, 0, 0.45, z), KIT_COLOUR.chair, MAT.CRATE_WOOD],
       [box(0.04, 0.43, 0.04, -0.15, 0.215, z), KIT_COLOUR.chair, MAT.CRATE_WOOD],

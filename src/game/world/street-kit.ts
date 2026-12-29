@@ -120,13 +120,14 @@ export const HOOP_FENCE = { knockSpeed: 3, massKg: 8, halfThickness: 0.03, halfL
 
 /**
  * The furniture a car knocks over, each what it weighs (kg) and the closing speed (m/s) at or under which a car meets it as a solid: a bin or a news box a nudge does not move, a bench
- * or a bolted rack with its bicycle holds a little harder. Above its speed the piece breaks loose and tumbles like a cone.
+ * or a bolted rack with its bicycle holds a little harder, a table with its chairs less than either. Above its speed the piece breaks loose and tumbles like a cone.
  */
 export const KNOCKABLE = {
   litterBin: { massKg: 20, knockSpeed: 3 },
   bench: { massKg: 45, knockSpeed: 4 },
   newsBox: { massKg: 35, knockSpeed: 3.5 },
   bikeRack: { massKg: 30, knockSpeed: 4 },
+  cafeSet: { massKg: 28, knockSpeed: 2 },
 } as const;
 
 /** The pavilion (m), as drawn and as a car meets it: a 16-sided floor and fascia, the eight posts on a ring, the roof's cone over the fascia and a finial. */
@@ -171,6 +172,32 @@ export function binPlan(): Collider[] {
 export function benchPlan(): Collider[] {
   const plan = [boxPiece(0.225, 0.8, 0.02, 0, 0.42, 0.48), boxPiece(0.025, 0.8, -0.2, 0, 0.5, 0.9)];
   for (const z of [-0.72, 0.72]) plan.push(boxPiece(0.25, 0.03, 0, z, 0, 0.42), boxPiece(0.03, 0.03, -0.2, z, 0.42, 0.9));
+  return plan;
+}
+
+/** A café chair's middle is this far (m) from its table's. */
+export const CAFE_CHAIR_OUT = 0.62;
+/** Half a café chair's square seat (m); its back stands on the edge. */
+const CAFE_CHAIR_HALF = 0.19;
+
+/** A café set's: the table on its pole and foot, the parasol over a man's head, and each chair's seat, back and two legs. */
+export function cafePlan(): Collider[] {
+  const plan = [circlePiece(0.2, 0, 0.02), circlePiece(0.02, 0.02, 2.25), circlePiece(0.35, 0.7, 0.73), circlePiece(0.55, 1.9, 2.05)];
+  for (const side of [-1, 1]) {
+    const z = side * CAFE_CHAIR_OUT;
+    plan.push(boxPiece(CAFE_CHAIR_HALF, CAFE_CHAIR_HALF, 0, z, 0.43, 0.47), boxPiece(CAFE_CHAIR_HALF, 0.02, 0, z + side * CAFE_CHAIR_HALF, 0.475, 0.925));
+    for (const x of [-0.15, 0.15]) plan.push(boxPiece(0.02, 0.02, x, z, 0, 0.43));
+  }
+  return plan;
+}
+
+/** The bus shelter's boxes: its roof, its bench, the glass at its back and either end, and its four posts; it is open to the curb. */
+export function shelterPlan(): Collider[] {
+  const plan = [boxPiece(0.55, 2.15, 0, 0, 2.42, 2.5), boxPiece(0.15, 1.2, -0.32, 0, 0.425, 0.475), boxPiece(0.015, 2, -0.5, 0, 0.2, 2.2)];
+  for (const side of [-1, 1]) {
+    plan.push(boxPiece(0.45, 0.015, 0, side * 2, 0.2, 2.2));
+    for (const x of [-0.5, 0.5]) plan.push(boxPiece(0.035, 0.035, x, side * 2.08, 0, 2.42));
+  }
   return plan;
 }
 

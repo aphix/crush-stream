@@ -8,6 +8,7 @@ import { roofSolidsOf } from "./openworld-ways-up.ts";
 import type { BlockRef, Geometry, Lots, PathPlan, Side } from "./openworld-layout.ts";
 import { buildParkingSpots, KERB_CANDIDATES, kerbSpotsNear } from "./openworld-parking.ts";
 import { buildRoadNetwork, rightX, rightZ } from "./openworld-roads.ts";
+import { screensOf } from "./street-screens.ts";
 import { PLACE_KIND, placeRecord, type OpenWorldMap, type Place, type WalkGraph } from "./walk-graph.ts";
 
 /** Two path points closer than this (m) are one node. */
@@ -243,5 +244,5 @@ export function buildOpenWorldMap(lots: Lots): OpenWorldMap {
   const trees = lots.blocks.flatMap((block) => sidesOf(block, geometry).flatMap((side) => treeStations(side).map((along) => sidePoint(side, along, geometry.sidewalk - geometry.sidewalkFurniture / 2))));
   const posts = Float32Array.from(lamps.flatMap((lamp) => [lamp.x, lamp.z]));
   const sniffed = Float32Array.from([...[...lamps, ...trees].flatMap((spot) => [spot.x, spot.z]), ...standing(PREFAB.hydrant)]);
-  return { graph, places, portals: Int32Array.from([...stops, ...entrances]), halfX: geometry.halfX, halfZ: geometry.halfZ, bins: standing(PREFAB.litterBin), benches: standing(PREFAB.bench), benchYaws: Float32Array.from(props.flatMap((prop) => (prop.prefab === PREFAB.bench ? [prop.yaw] : []))), posts, sniffed, roofs: roofSolidsOf(lots), ways: lots.ways };
+  return { graph, places, portals: Int32Array.from([...stops, ...entrances]), halfX: geometry.halfX, halfZ: geometry.halfZ, bins: standing(PREFAB.litterBin), benches: standing(PREFAB.bench), benchYaws: Float32Array.from(props.flatMap((prop) => (prop.prefab === PREFAB.bench ? [prop.yaw] : []))), posts, sniffed, screens: screensOf(props), roofs: roofSolidsOf(lots), ways: lots.ways };
 }

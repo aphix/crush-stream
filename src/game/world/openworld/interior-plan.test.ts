@@ -351,6 +351,38 @@ describe("given the plan of an office", () => {
   });
 });
 
+describe("given every potted plant in the rooms of the map", () => {
+  // mutation: sed -i 's/^  plant: { ...BARE, /  plant: { solid: false, seats: 0, seatHeight: 0, glow: false, /' src/game/world/openworld/interior-kinds.ts
+  it("when the rooms' solids are read, then it is one of them, and nobody's way, seat or standing spot is within half a body of it", () => {
+    let plants = 0;
+    const wrong: string[] = [];
+    for (const place of furnished) {
+      const plan = planInterior(place);
+      const solids = interiorSolids(place, plan);
+      for (const { kind, level, deep, across } of plan.furnishings) {
+        if (kind !== "plant") continue;
+        plants++;
+        const ahead = plan.depth / 2 - deep;
+        const x = place.x + ahead * detCos(place.yaw) + across * detSin(place.yaw);
+        const z = place.z - ahead * detSin(place.yaw) + across * detCos(place.yaw);
+        const floor = plan.floors[level]!;
+        const own = solids.find((solid) => Math.abs((solid.x0 + solid.x1) / 2 - x) < 0.01 && Math.abs((solid.z0 + solid.z1) / 2 - z) < 0.01 && Math.abs(solid.y0 - floor) < 0.01);
+        if (own === undefined || Math.abs(own.y1 - floor - FURNISHING.plant.height) > 0.01) {
+          wrong.push(`${place.name}: none at ${x.toFixed(1)}, ${z.toFixed(1)}`);
+          continue;
+        }
+        const isBy = (atX: number, atZ: number): boolean => atX > own.x0 - 0.2 && atX < own.x1 + 0.2 && atZ > own.z0 - 0.2 && atZ < own.z1 + 0.2;
+        if (level === plan.room) for (let node = 0; node < (place.aisle?.length ?? 0); node += AISLE_STRIDE) if (isBy(place.aisle![node]!, place.aisle![node + 1]!)) wrong.push(`${place.name}: a way through it`);
+        for (let spot = 0; spot < (place.standSpots?.length ?? 0) && level === plan.room; spot += 2) if (isBy(place.standSpots![spot]!, place.standSpots![spot + 1]!)) wrong.push(`${place.name}: a spot in it`);
+        const seats = place.seats ?? new Float32Array(0);
+        for (let seat = 0; seat < seats.length; seat += SEAT_STRIDE) if (Math.abs(seats[seat + 3]! - floor - 0.5) < 0.6 && isBy(seats[seat]!, seats[seat + 1]!)) wrong.push(`${place.name}: a seat in it`);
+      }
+    }
+    expect(plants, "plants in the rooms").toBeGreaterThan(200);
+    expect(wrong.slice(0, 4).join("; "), `${wrong.length} plants`).toBe("");
+  });
+});
+
 describe("given every place of the map with an interior", () => {
   it("when its aisle is read, then a business's starts within a metre and a half of its door, every node is half a metre or a diagonal step from the one it is reached from and clear of every solid at body height, and a home has none", () => {
     for (const place of furnished) {

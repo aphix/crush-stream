@@ -62,7 +62,8 @@ function watchDay(seed: number): Day {
       if (of(RESIDENT_INT.alive) !== 1 || of(RESIDENT_INT.species) !== SPECIES.person) continue;
       const dwells = tick >= of(RESIDENT_INT.arriveTick);
       const place = of(dwells ? RESIDENT_INT.place : RESIDENT_INT.fromPlace);
-      const drives = !dwells && of(RESIDENT_INT.driveFirst) >= 0 && tick >= of(RESIDENT_INT.driveLeaveTick) - BY_CAR_TICKS && tick <= of(RESIDENT_INT.driveParkTick) + BY_CAR_TICKS;
+      // A car that parks at the place's own point has her there the tick she is out of it.
+      const drives = tick <= of(RESIDENT_INT.arriveTick) && of(RESIDENT_INT.driveFirst) >= 0 && tick >= of(RESIDENT_INT.driveLeaveTick) - BY_CAR_TICKS && tick <= of(RESIDENT_INT.driveParkTick) + BY_CAR_TICKS;
       const isTaken = (of(RESIDENT_INT.flags) & (FLAG.hurt | FLAG.custody)) !== 0 || (state.hiddenFromTick[resident]! <= tick && tick < state.hiddenUntilTick[resident]!);
       const purpose = of(RESIDENT_INT.legPurpose);
       const byBus = dwells && purpose === PURPOSE.busAway;

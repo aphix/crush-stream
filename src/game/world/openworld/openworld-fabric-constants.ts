@@ -70,8 +70,8 @@ export const CELLAR = { share: 0.3, gap: 0.1 } as const;
 /** Seed of which rowhomes have cellar doors. */
 export const CELLAR_SEED = 0x0ce11a;
 
-/** One piece of a business's frontage kit: what it is, where it stands along the face from the door (m, + toward the face's far end), its turn off facing the street (rad), and where in the furniture strip (0 at the curb, 1 at the clear path). */
-export type KitItem = { piece: FurniturePiece; offset: number; turn: number; stripShare: number };
+/** One piece of a business's frontage kit: what it is, where it stands along the face from the door (m, + toward the face's far end), its turn off facing the street (rad), and where in the furniture strip (0 at the curb, 1 at the clear path); `eitherSide`: with no room there it stands as far to the door's other side. */
+export type KitItem = { piece: FurniturePiece; offset: number; turn: number; stripShare: number; eitherSide?: true };
 
 /** No turn: the piece faces the street, as a bench or a bike rack stands. */
 const SQUARE_ON = 0;
@@ -95,7 +95,7 @@ export const FRONTAGE_KITS: Partial<Record<PlaceKind, readonly KitItem[]>> = {
   ],
   [PLACE_KIND.food]: [
     { piece: PIECE.litterBin, offset: -BIN_REACH, turn: ANGLED, stripShare: MIDDLE },
-    { piece: PIECE.cafeSet, offset: BIN_REACH + 0.3, turn: SQUARE_ON, stripShare: MIDDLE },
+    { piece: PIECE.cafeSet, offset: BIN_REACH + 0.3, turn: SQUARE_ON, stripShare: MIDDLE, eitherSide: true },
     { piece: PIECE.bikeRack, offset: -FAR_REACH, turn: SQUARE_ON, stripShare: MIDDLE },
   ],
   [PLACE_KIND.hangout]: [
@@ -122,6 +122,8 @@ export const STOP_KIT: readonly KitItem[] = [
 ];
 export const STOP_SLIDE = 8;
 export const STOP_SHELTER_REACH = 12;
+/** Nothing stands at the curb this far (m) either way of a standing bus's middle: those who wait for it cross there to its door, and those who get off to the sidewalk. */
+export const STOP_CURB = 2.5;
 /** A stop's own curb is nearer the standing bus's middle than this (m). */
 export const STOP_CURB_REACH = 4;
 
