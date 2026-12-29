@@ -55,6 +55,8 @@ beforeEach(() => {
   backInCar();
   clock.now += 10;
   rig.engine["acts"]["ports"].now = () => clock.now;
+  // The file fires dozens of shots in one street: were they heard, a patrol would hold him by the later rows, and a held man has no gun in his hand.
+  vi.spyOn(rig.engine["openWorld"], "shotFired").mockImplementation(() => {});
 });
 afterEach(() => {
   Reflect.deleteProperty(rig.engine, "actorPlace");
