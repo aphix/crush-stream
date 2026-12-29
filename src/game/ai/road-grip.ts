@@ -1,5 +1,5 @@
 import { clamp } from "../kernel/scalar.ts";
-import type { DriveInput } from "../vehicle/car-drive.ts";
+import { DRIVE, type DriveInput } from "../vehicle/car-drive.ts";
 import { GRIP_YAW_CAP } from "../vehicle/constants.ts";
 import type { ClassStats } from "../vehicle/vehicle-classes.ts";
 import { SURFACES, type Surface } from "../world/catalog.ts";
@@ -23,6 +23,12 @@ export function roadNow(surf: Surface): Surface {
 /** What a driver leaves of his dry road's pace in a turn, of his braking and of his pace by the kerb, for the ice there is now: 1 in the dry. */
 export function easeNow(): number {
   return 1 - EASES_OFF * (1 - activeGround().slick);
+}
+
+/** The most (m/s²) the whole brake takes off a car on the road there is now: on ice it falls about as the square of a driver's ease. */
+export function brakeNow(): number {
+  const ease = easeNow();
+  return DRIVE.brake * ease * ease;
 }
 
 /** On ice `out` turns the wheel no farther than the tires follow at `speed` m/s on `surf` (`roadNow`): past that the nose comes round no faster. Nothing in the dry. */

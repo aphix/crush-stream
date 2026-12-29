@@ -1,15 +1,17 @@
 import { hypot2, detSin, detCos, detAtan2 } from "../kernel/physics-core.js";
-import { DRIVE, type DriveInput } from "../vehicle/car-drive.ts";
+import type { DriveInput } from "../vehicle/car-drive.ts";
 import type { AiCar } from "./derby-ai.ts";
 import { clamp, popcount, wrapPi } from "../kernel/scalar.ts";
 import { Obstacles } from "./obstacles.ts";
 import type { PropCollider } from "../world/placements.ts";
+import { activeGround } from "../world/ground.ts";
 import type { SurvivalSpec } from "../world/track-schema.ts";
 import type { Track } from "../world/track.ts";
 import { ATTACK, attackTarget, CATCH_UP, CopBrain, HEAD_ON, LEAD_AHEAD, PULL_OUT, pursuitSteer, RAM_TIME, TAIL_LANE, WAIT_BEHIND, type HunterWorld } from "./cop-brain.ts";
 import { ambushWakes, EscapeLine, MOVING } from "./ambush.ts";
 import { BRAKE_RISE } from "./pedals.ts";
 import { arcSpeed, brakeOver } from "./race-ai.ts";
+import { brakeNow } from "./road-grip.ts";
 
 /** Survival's pack (docs/SURVIVAL.md): how many cops, how fast more come, where a cop that is lost or wrecked is put back. */
 export const HUNT = {
@@ -379,7 +381,14 @@ export class HunterBrain extends CopBrain {
     } else this.chase(u, self, tg, speed, dist, out, bump ? 0 : CATCH_UP);
     // A ram throws a stopped player car over the bust's 20 km/h and restarts its hold, so the unit brakes in time to arrive slowly.
     const closing = Math.max(0, (self.vx * dx + self.vz * dz) / Math.max(dist, 1));
-    if (!ramming && tv <= BLOCKABLE && speed > CREEP && dist < SETTLE + (closing * closing) / (2 * DRIVE.brake) + closing / BRAKE_RISE) {
+    if (!ramming && tv <= BLOCKABLE && speed > CREEP && dist < SETTLE + (closing * closing) / (2 * brakeNow()) + closing / BRAKE_RISE) {
+      out.throttle = 0;
+      out.brake = 1;
+      out.boost = false;
+    }
+    // On ice it cannot make up for being near: behind one who drives off it keeps so far back that it meets him at `CLOSE_FLOOR` at most if he brakes now.
+    const away = (tg.vx * dx + tg.vz * dz) / Math.max(dist, 1);
+    if (!ramming && away > 0 && activeGround().slick < 1 && dist < HIT_ZONE + (closing * closing - away * away - CLOSE_FLOOR * CLOSE_FLOOR) / (2 * brakeNow()) + closing / BRAKE_RISE) {
       out.throttle = 0;
       out.brake = 1;
       out.boost = false;
@@ -388,7 +397,7 @@ export class HunterBrain extends CopBrain {
     if (mean < 1 && closing > 0) {
       const rel = ((self.vx - tg.vx) * dx + (self.vz - tg.vz) * dz) / Math.max(dist, 1);
       const cap = ramped(mean, CLOSE_FLOOR, CLOSE_FULL);
-      if (rel > cap && dist < HIT_ZONE + (rel * rel - cap * cap) / (2 * DRIVE.brake) + rel / BRAKE_RISE) {
+      if (rel > cap && dist < HIT_ZONE + (rel * rel - cap * cap) / (2 * brakeNow()) + rel / BRAKE_RISE) {
         out.throttle = 0;
         out.brake = 1;
         out.boost = false;
@@ -425,7 +434,7 @@ export class HunterBrain extends CopBrain {
     out.throttle = Math.abs(alpha) > 1.3 && speed > 6 ? 0.2 : 1;
     out.boost = out.throttle > 0.5 && Math.abs(alpha) < 0.35;
     // Short of the run-up point it brakes in time to be turning round there at `RUN_UP_TURN`, at about half the pedal's figure (the tyres' share, measured on the lawn).
-    if (!charge && speed > RUN_UP_TURN && toPoint - near < (speed * speed - RUN_UP_TURN * RUN_UP_TURN) / DRIVE.brake + speed / BRAKE_RISE) {
+    if (!charge && speed > RUN_UP_TURN && toPoint - near < (speed * speed - RUN_UP_TURN * RUN_UP_TURN) / brakeNow() + speed / BRAKE_RISE) {
       out.throttle = 0;
       out.brake = 1;
       out.boost = false;
