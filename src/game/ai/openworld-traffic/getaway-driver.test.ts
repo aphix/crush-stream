@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
+import { FLAT_GROUND } from "../../world/ground.ts";
 import { SHOVE } from "./getaway-driver.ts";
 import type { OpenWorldTraffic } from "./openworld-traffic.ts";
 import { WHEEL } from "./shot-wheel.ts";
@@ -261,6 +262,26 @@ describe("given somebody on the run at the wheel of a stolen car", () => {
       field.cars[POLICE]!.stand(car.group.position.x, car.group.position.z - 40, 0);
     });
     expect(least, "the least she is ahead of it (m)").toBeGreaterThan(0);
+  });
+
+  // mutation: sed -i 's/ || activeGround().slick < 1) return false;/) return false;/' src/game/ai/openworld-traffic/city-course.ts
+  it("when she is there at speed on an icy road, then the race's brain, which knows nothing of ice, does not take her", () => {
+    const { field, traffic, clock, id, car } = onCourse();
+    const { first } = traffic["movers"];
+    const getaway = traffic["movers"]["getaway"];
+    let raced = 0;
+    try {
+      FLAT_GROUND.setFrost(1, 0);
+      runSeconds(field, traffic, clock, 3, () => (raced += getaway["does"][id - first] === 1 ? 1 : 0));
+      expect(raced, "steps on the course on ice").toBe(0);
+      FLAT_GROUND.setFrost(0, 0);
+      car.stand(ON_COURSE.x, ON_COURSE.z, ON_COURSE.yaw);
+      car.speed = ON_COURSE.speed;
+      runSeconds(field, traffic, clock, 1, () => (raced += getaway["does"][id - first] === 1 ? 1 : 0));
+      expect(raced, "control: steps on it once the ice is gone").toBeGreaterThan(0);
+    } finally {
+      FLAT_GROUND.setFrost(0, 0);
+    }
   });
 
   // mutation: sed -i 's/^    else brakeForPeople(.*$//' src/game/ai/openworld-traffic/getaway-driver.ts

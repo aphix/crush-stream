@@ -4,7 +4,7 @@ import type { CarFrame } from "./car-rig.ts";
 import { blankIntent, readIntent, shapeDrive, type DriveFeel } from "./drive-input.ts";
 import type { PadState } from "./gamepad.ts";
 import { CRASH, FRICTION_G, hypot2 } from "../deform/physics-util.ts";
-import { C_GRIP, C_SURF, DRY_GRIPS, HIT_SIZE } from "../world/surfaces.ts";
+import { C_GRIP, C_SURF, HIT_SIZE } from "../world/surfaces.ts";
 import { assists, carClass, carDrivability, CLASSES, drivenAxles, enginePull, HANDLING, rollingOver, rotatingShare, SELF_RIGHT_SLOWEST, tractionLimit, TYRE_GRIP, TYRE_ROLL, type Assists, type Drivability } from "./vehicle-classes.ts";
 import { LOSS_SIZE, wheelLoss } from "./wheel-loss.ts";
 import { detSin, detCos, detAtan2 } from "../kernel/physics-core.js";
@@ -120,10 +120,10 @@ function resisted(s: number, drag: number): number {
 /**
  * `pedals` in/out: in [0] throttle, [1] brake, [2] along, [3] muF, [4] muR, [5] top-speed scale, [6] dt, [12] handbrake grip (`drive.ebrakeK`),
  * [13] boost thrust (`drive.boostK`), [14] wheel spin (`drive.spinSpeed`, m/s), [15] the road's rolling resistance over asphalt's (m/s², a driven car's),
- * [16] the whole of it (a freewheeling car's), [18] the share of the brakes the ice leaves; out [7] top, [8] speed, [9] want, [10] spin (the slip ratio), [11] lock, [17] wheel spin.
+ * [16] the whole of it (a freewheeling car's), [18] the share of the brakes the ice leaves, [19] 1 for a foot that gives no more gas than the driven wheels hold; out [7] top, [8] speed, [9] want, [10] spin (the slip ratio), [11] lock, [17] wheel spin.
  * Doubles in a typed array: passed or returned out of line they boxed.
  */
-const _pedal = new Float64Array(19);
+const _pedal = new Float64Array(20);
 /** What the wheels still on leave of each control (`wheelLoss`'s layout; `applyDrive` fills it, `pedals` reads it). */
 const _loss = new Float64Array(LOSS_SIZE);
 
@@ -200,6 +200,7 @@ function pedals(frame: CarFrame, k: (typeof CLASSES)[keyof typeof CLASSES], dmg:
         // The engine's pull at the wheels' speed (`enginePull`: the launch pull, then constant power through every gear). Gripping, the body
         // takes it; spinning, the body takes the road's kinetic friction, `cap`, no more and no less (Uncharted 4 16:33–16:55).
         engine = enginePull(k, ws, realism) * scale * (1 - ebrake);
+        if (io[19] === 1) engine = Math.min(engine, cap);
         rate = over > 0 || engine > cap ? cap : engine;
       }
       if (pushing) {
@@ -250,9 +251,9 @@ function pedal(v: number, lo: number, steps: number): number {
  * or inside the deadband (hands off), and catches it when the gas is lifted, the brake touched or counter-steer applied.
  * `HANDLING.realism` thins grip and assists and sharpens damage. Kinematic
  * until the first crash, then the same velocity change is pushed into every mass.
- * `topScale` raises the forward top speed (a race car drafting another, `DRAFT.top`). `dryTires`: ice under them (`Ground.setFrost`) takes nothing from it.
+ * `topScale` raises the forward top speed (a race car drafting another, `DRAFT.top`). `feathers`: on ice (`Ground.setFrost`) its driver gives no more gas than the driven wheels hold, so they never spin.
  */
-export function applyDrive(car: DeformableCar, input: DriveInput, dt: number, topScale = 1, dryTires = false): void {
+export function applyDrive(car: DeformableCar, input: DriveInput, dt: number, topScale = 1, feathers = false): void {
   if (dt <= 0) return;
   const d = car.drive;
   car.parked = false;
@@ -315,7 +316,6 @@ export function applyDrive(car: DeformableCar, input: DriveInput, dt: number, to
   const tg = TYRE_GRIP[k.tyre];
   const tr = TYRE_ROLL[k.tyre];
   const ground = activeGround();
-  const thaws = dryTires && ground.slick < 1;
   _grip[0] = 0;
   _grip[1] = 0;
   let crr = 0;
@@ -323,10 +323,7 @@ export function applyDrive(car: DeformableCar, input: DriveInput, dt: number, to
   for (let i = 0; i < 4; i++) {
     if ((down & (1 << i)) === 0) continue;
     const surf = hit[i * HIT_SIZE + C_SURF]!;
-    let bitten = hit[i * HIT_SIZE + C_GRIP]!;
-    // A roof it stands on was never iced: its grip is the dry one already.
-    if (thaws) bitten = Math.min(DRY_GRIPS[surf]!, (bitten * DRY_GRIPS[surf]!) / ground.grips[surf]!);
-    _grip[i >> 1] += (bitten * tg[surf]!) / 2;
+    _grip[i >> 1] += (hit[i * HIT_SIZE + C_GRIP]! * tg[surf]!) / 2;
     crr += tr[surf]!;
     standing++;
   }
@@ -353,7 +350,8 @@ export function applyDrive(car: DeformableCar, input: DriveInput, dt: number, to
   _pedal[14] = d.spinSpeed;
   _pedal[15] = rollingOver(crr);
   _pedal[16] = crr * FRICTION_G;
-  _pedal[18] = dryTires ? 1 : 1 - DRIVE.iceBrake * (1 - ground.slick);
+  _pedal[18] = 1 - DRIVE.iceBrake * (1 - ground.slick);
+  _pedal[19] = feathers && ground.slick < 1 ? 1 : 0;
   pedals(car.frame, k, dmg, input, _pedal);
   const top = _pedal[7]!;
   const speed = _pedal[8]!;

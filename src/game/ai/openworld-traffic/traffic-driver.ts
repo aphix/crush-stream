@@ -3,6 +3,7 @@ import { clamp, wrapPi } from "../../kernel/scalar.ts";
 import { clearDrive, DRIVE, idleDrive, type DriveInput } from "../../vehicle/car-drive.ts";
 import type { ClassStats } from "../../vehicle/vehicle-classes.ts";
 import { SURFACES } from "../../world/catalog.ts";
+import { activeGround } from "../../world/ground.ts";
 import { SURFACE } from "../../world/constants.ts";
 import { HEADING_COUNT, type RoadNetwork } from "../../world/openworld/openworld-roads.ts";
 import { MAX_CARS } from "../../scenes/fleet.ts";
@@ -10,6 +11,7 @@ import { Backoff } from "../cop-brain.ts";
 import type { AiCar } from "../derby-ai.ts";
 import { Pedals } from "../pedals.ts";
 import { arcSpeed, LINE_W, turnRate } from "../race-ai.ts";
+import { easeNow, easeWheel, roadNow } from "../road-grip.ts";
 import {
   ARRIVED_DISTANCE,
   ARRIVED_SPEED,
@@ -48,6 +50,7 @@ import {
   STOP_BRAKE_YELLOW,
   STOP_COMMIT,
   HELD_TARGET,
+  ICE_PACE,
   SHUT_SEEN_FROM,
   TURNED_REACH,
   URGENT_SPEED,
@@ -64,6 +67,9 @@ import { blankRouteProjection, pointAtArc, projectOnRoute, type TripRoute } from
 
 /** The streets run along x and z: where the product of a route's direction components is under this, it is on a street's straight, not in a turn or swinging into a space (a car parked in line beside one stands across it). */
 const STRAIGHT = 0.01;
+
+/** On ice one on a call takes a turn this much faster than others do, and slides wide in it: one chased takes them `FLEE_CORNER_SCALE` faster. */
+const CALL_TURN_ON_ICE = 2.4;
 
 /** A route point and the unit direction there. */
 type RoutePoint = { x: number; z: number; tx: number; tz: number };
@@ -91,6 +97,8 @@ export class TrafficDriver {
   private lead: AiCar | null = null;
   private cableAhead = 0;
   private person = false;
+  /** How much of its dry road's turns and braking the car being driven allows itself (`easeNow`). */
+  private ease = 1;
   private readonly out: DriveInput = idleDrive();
   private readonly pedals = new Pedals();
   private readonly wedge = new Backoff(MAX_CARS);
@@ -287,14 +295,18 @@ export class TrafficDriver {
     this.aim.z += this.aim.tz * past;
     const swing = chaser === null ? 0 : this.swerveShift(self, chaser);
     const alpha = wrapPi(detAtan2(this.aim.x + this.aim.tz * passLane + detCos(self.yaw) * swing - self.x, this.aim.z - this.aim.tx * passLane - detSin(self.yaw) * swing - self.z) - self.yaw);
-    const surface = SURFACES[SURFACE.asphalt];
+    const surface = roadNow(SURFACES[SURFACE.asphalt]);
+    this.ease = easeNow();
     const turnMax = turnRate(cls, speed, surface);
     out.steer = clamp((2 * Math.max(speed, 3) * detSin(alpha)) / reach / Math.max(0.2, turnMax), -1, 1);
+    easeWheel(cls, speed, surface, out);
     this.exit.keepOff(self, cls, others, out);
     let target = chaser !== null ? Math.min(FLEE_SPEED, cls.topSpeed) : urgent ? URGENT_SPEED : CRUISE_SPEED;
+    const hurry = chaser !== null || urgent;
+    target *= 1 - (hurry ? ICE_PACE.hurried : ICE_PACE.careful + (ICE_PACE.hothead - ICE_PACE.careful) * this.back.temper[id]!) * (1 - activeGround().slick);
     if (minds) target = Math.min(target, DENTED_SPEED);
     if (this.hauls[id]! > 0) target = Math.min(target, this.hauls[id]!);
-    target = Math.min(target, this.turnLimit(route, arc, chaser !== null ? FLEE_CORNER_SCALE : this.hauls[id]! > 0 ? HAUL_CORNER_SCALE : 1));
+    target = Math.min(target, this.turnLimit(route, arc, chaser !== null ? FLEE_CORNER_SCALE : this.hauls[id]! > 0 ? HAUL_CORNER_SCALE : urgent && this.ease < 1 ? CALL_TURN_ON_ICE : 1));
     if (chaser !== null) target = Math.min(target, arcSpeed(cls, reach, alpha, surface));
     if (urgent) target = Math.min(target, this.order.cap[id]!);
     else if (chaser === null) target = Math.min(target, this.signalLimit(self, route, arc, along, seconds, dt, others));
@@ -303,7 +315,7 @@ export class TrafficDriver {
       target = Math.min(target, this.pass.tend(self, route, arc, this.lead, this.cableAhead, others, seconds, dt, urgent));
       this.back.tend(self, this.lead, this.person, others, seconds, urgent);
     }
-    target = Math.min(target, Math.sqrt(2 * STOP_BRAKE * Math.max(0, route.length - arc)));
+    target = Math.min(target, Math.sqrt(2 * STOP_BRAKE * this.ease * Math.max(0, route.length - arc)));
     const stop = target < HELD_TARGET;
     if (this.pedals.latch(id, stop ? Infinity : along - target, BRAKE_ON, BRAKE_OFF)) out.brake = stop ? 1 : clamp((along - target + BRAKE_OFF) / BRAKE_SPAN, 0, 1);
     else out.throttle = clamp(target / DRIVE.maxFwd + (target - along) * 0.15, 0, 1);
@@ -316,8 +328,8 @@ export class TrafficDriver {
   private turnLimit(route: TripRoute, arc: number, scale: number): number {
     let limit = Infinity;
     for (let point = this.projection.segment + 1; point < route.count && route.arc[point]! - arc <= CAP_WINDOW; point++) {
-      const cap = route.cap[point]! * scale;
-      limit = Math.min(limit, Math.sqrt(cap * cap + 2 * STOP_BRAKE * scale * Math.max(0, route.arc[point]! - arc)));
+      const cap = route.cap[point]! * scale * (route.cap[point]! < CRUISE_SPEED ? this.ease : 1);
+      limit = Math.min(limit, Math.sqrt(cap * cap + 2 * STOP_BRAKE * scale * this.ease * Math.max(0, route.arc[point]! - arc)));
     }
     return limit;
   }
@@ -362,13 +374,13 @@ export class TrafficDriver {
       }
     }
     if (!hold) return Infinity;
-    return distance <= 0 ? 0 : Math.sqrt(2 * STOP_BRAKE * distance);
+    return distance <= 0 ? 0 : Math.sqrt(2 * STOP_BRAKE * this.ease * distance);
   }
 
   /** The speed (m/s) that keeps `FOLLOW_GAP` behind the nearest car on the way ahead (the route, or the lane of the car's pass), or short of a cable that lies across it, sampled every `PATH_SAMPLE_STEP` m out to what a driver at this speed looks; that car, or one the cable is on, into `lead`. */
   private leadLimit(self: AiCar, route: TripRoute, arc: number, speed: number, others: readonly AiCar[]): number {
     const id = self.id;
-    const look = Math.max(LOOK_MINIMUM, LOOK_SECONDS * speed);
+    const look = Math.max(LOOK_MINIMUM, (LOOK_SECONDS * speed) / this.ease);
     const sample = this.sample;
     const passes = this.pass.passes(id);
     this.sampleSegment[id] = this.segment[id]!;
@@ -396,17 +408,17 @@ export class TrafficDriver {
         if (off > PATH_REACH && (!onStraight || off > sideReach(other, sample.tx, sample.tz))) continue;
         this.lead = other;
         // One on a cable rolls to and fro, or stops dead when it is taut: followed at its speed and as near as any other, it was run into.
-        if (this.cables.holds(other.id)) return Math.sqrt(2 * FOLLOW_BRAKE * Math.max(0, ahead - FOLLOW_GAP - CABLE_ROLL));
+        if (this.cables.holds(other.id)) return Math.sqrt(2 * FOLLOW_BRAKE * this.ease * Math.max(0, ahead - FOLLOW_GAP - CABLE_ROLL));
         const leadSpeed = Math.max(0, other.vx * sample.tx + other.vz * sample.tz);
-        return leadSpeed + Math.sqrt(2 * FOLLOW_BRAKE * Math.max(0, ahead - FOLLOW_GAP));
+        return leadSpeed + Math.sqrt(2 * FOLLOW_BRAKE * this.ease * Math.max(0, ahead - FOLLOW_GAP));
       }
       if (this.cables.count > 0 && this.cableAcross(id, sample.x, sample.z, others)) {
         this.cableAhead = ahead;
-        return Math.sqrt(2 * FOLLOW_BRAKE * Math.max(0, ahead - FOLLOW_GAP));
+        return Math.sqrt(2 * FOLLOW_BRAKE * this.ease * Math.max(0, ahead - FOLLOW_GAP));
       }
       if (this.personNearAhead(sample.x, sample.z)) {
         this.person = true;
-        return Math.sqrt(2 * FOLLOW_BRAKE * Math.max(0, ahead - PERSON_GAP));
+        return Math.sqrt(2 * FOLLOW_BRAKE * this.ease * Math.max(0, ahead - PERSON_GAP));
       }
     }
     return Infinity;

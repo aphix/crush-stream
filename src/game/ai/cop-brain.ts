@@ -9,6 +9,7 @@ import { clamp, hash01, wrapPi } from "../kernel/scalar.ts";
 import { REVERSE_THROTTLE } from "./constants.ts";
 import { TailSwings } from "./tail-swing.ts";
 import { turnRate } from "./race-ai.ts";
+import { easeWheel, roadNow } from "./road-grip.ts";
 import { SURFACES, type Surface } from "../world/catalog.ts";
 import type { Track } from "../world/track.ts";
 
@@ -332,10 +333,12 @@ export abstract class CopBrain {
   think(self: AiCar, cars: readonly AiCar[], dt: number): DriveInput {
     this.driven = false;
     const cls = this.cls[self.id]!;
-    this.surf = SURFACES[this.track.ground().surfaceAtPoint(self)];
-    this.turnMax = turnRate(cls, hypot2(self.vx, self.vz), this.surf);
+    const speed = hypot2(self.vx, self.vz);
+    this.surf = roadNow(SURFACES[this.track.ground().surfaceAtPoint(self)]);
+    this.turnMax = turnRate(cls, speed, this.surf);
     const out = this.drive(self, cars, dt);
     if (this.driven) {
+      easeWheel(cls, speed, this.surf, out);
       this.pedals.shape(self.id, out, dt);
       out.boost = this.pedals.holdBoost(self.id, out.boost, dt, false);
     } else this.pedals.follow(self.id, out);

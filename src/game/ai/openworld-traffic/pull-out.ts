@@ -8,6 +8,7 @@ import { SURFACE } from "../../world/constants.ts";
 import { HALF_LONG, HALF_WIDE } from "../contact-guard.ts";
 import type { AiCar } from "../derby-ai.ts";
 import { turnRate } from "../race-ai.ts";
+import { easeNow, roadNow } from "../road-grip.ts";
 import type { TrafficCables } from "./traffic-cables.ts";
 import { CABLE_REACH, PERSON_GAP, PERSON_REACH, PULL_OUT, PURSUIT_SHORT, SHUFFLE } from "./traffic-constants.ts";
 import { clearAhead, type PeopleField, type WalkerField } from "./traffic-sight.ts";
@@ -96,7 +97,7 @@ export class PullOut {
       return;
     }
     const pace = Math.abs(self.vx * detSin(self.yaw) + self.vz * detCos(self.yaw));
-    const bend = (out.steer * turnRate(cls, pace, SURFACES[SURFACE.asphalt])) / Math.max(0.2, pace);
+    const bend = (out.steer * turnRate(cls, pace, roadNow(SURFACES[SURFACE.asphalt]))) / Math.max(0.2, pace);
     this.gatherNear(self, others);
     if (!this.clears(self, bend, others) && this.clears(self, 0, others)) out.steer = 0;
   }
@@ -138,11 +139,12 @@ export class PullOut {
   }
 
   /**
-   * One stroke of car `self`, into `out`: it rolls `way` (1 ahead, -1 back) at `speed` m/s, its wheels over for `turn` rad/s, and stands on its brake while it still rolls the other way or a person is near on the way it goes (`yaw`).
+   * One stroke of car `self`, into `out`: it rolls `way` (1 ahead, -1 back) at `dryPace` m/s, slower on ice, its wheels over for `turn` rad/s, and stands on its brake while it still rolls the other way or a person is near on the way it goes (`yaw`).
    * It turns only as far as it rolls: `applyDrive` would turn it on the spot.
    */
-  stroke(self: AiCar, cls: ClassStats, way: number, yaw: number, speed: number, turn: number, out: DriveInput): void {
+  stroke(self: AiCar, cls: ClassStats, way: number, yaw: number, dryPace: number, turn: number, out: DriveInput): void {
     const { people, walkers } = this.street;
+    const speed = dryPace * easeNow();
     const along = way * (self.vx * detSin(self.yaw) + self.vz * detCos(self.yaw));
     if (along < -0.05 || along > 2 * speed || clearAhead(walkers, null, self.x, self.z, yaw, clearAhead(people, people?.shown ?? null, self.x, self.z, yaw, PERSON_GAP, PERSON_REACH), PERSON_REACH) < PERSON_GAP) {
       out.brake = 1;
@@ -150,7 +152,7 @@ export class PullOut {
     }
     const pace = Math.abs(along);
     out.throttle = way * clamp(speed / DRIVE.maxFwd + (speed - pace) * 0.4, 0, 1);
-    out.steer = clamp(turn / Math.max(0.2, turnRate(cls, pace, SURFACES[SURFACE.asphalt])), -1, 1);
+    out.steer = clamp(turn / Math.max(0.2, turnRate(cls, pace, roadNow(SURFACES[SURFACE.asphalt]))), -1, 1);
   }
 
   /** Whether a car stands by the kerb ahead, nearer than an ordinary swing out clears it. */

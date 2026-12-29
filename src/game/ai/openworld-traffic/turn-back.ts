@@ -5,6 +5,7 @@ import { DRIVE, type DriveInput } from "../../vehicle/car-drive.ts";
 import { HEADING_COUNT, HEADING_DX, HEADING_DZ, HEADING_YAW, rightX, rightZ, type RoadNetwork } from "../../world/openworld/openworld-roads.ts";
 import { HALF_LONG, HALF_WIDE } from "../contact-guard.ts";
 import type { AiCar } from "../derby-ai.ts";
+import { easeNow } from "../road-grip.ts";
 import type { ShutStreets } from "./shut-streets.ts";
 import type { StandingPass } from "./standing-pass.ts";
 import type { TrafficCables } from "./traffic-cables.ts";
@@ -316,8 +317,9 @@ export class TurnBack {
     this.roll(self, -1, BACK_SPEED, out);
   }
 
-  /** The gas that rolls the car forward (`gear` 1) or back (-1) at `target` m/s. */
-  private roll(self: AiCar, gear: number, target: number, out: DriveInput): void {
+  /** The gas that rolls the car forward (`gear` 1) or back (-1) at `dryPace` m/s, on ice as much slower as the wheel's lock (`LOCK_PER_M`) then takes to turn it as sharply. */
+  private roll(self: AiCar, gear: number, dryPace: number, out: DriveInput): void {
+    const target = dryPace * easeNow();
     const along = gear * (self.vx * detSin(self.yaw) + self.vz * detCos(self.yaw));
     out.brake = 0;
     out.throttle = gear * clamp(target / (gear > 0 ? DRIVE.maxFwd : DRIVE.maxRev) + (target - along) * 0.15, 0, 1);

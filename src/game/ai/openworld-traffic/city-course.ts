@@ -6,6 +6,7 @@ import type { ClassStats } from "../../vehicle/vehicle-classes.ts";
 import { LAYOUT } from "../../world/openworld/openworld-constants.ts";
 import { openWorldLoop } from "../../world/openworld/openworld-course.ts";
 import { openWorldGeometry } from "../../world/openworld/openworld-layout.ts";
+import { activeGround } from "../../world/ground.ts";
 import { blankProjection, projectPath, Track } from "../../world/track.ts";
 import { AI_EVERY_SLICE } from "../constants.ts";
 import { blankAiCar, type AiCar } from "../derby-ai.ts";
@@ -52,9 +53,9 @@ export class CourseDriver {
     }
   }
 
-  /** The brain takes car `self` over with `meter` of its nitro left, if it is on the course and at speed. */
+  /** The brain takes car `self` over with `meter` of its nitro left, if it is on the course and at speed. Not on ice, of which the race knows nothing: she runs along the streets. */
   enter(self: AiCar, cars: readonly AiCar[], cls: ClassStats, meter: number): boolean {
-    if (hypot2(self.vx, self.vz) < ENTERS.speed) return false;
+    if (hypot2(self.vx, self.vz) < ENTERS.speed || activeGround().slick < 1) return false;
     const { path } = courses()[0];
     const { k, lateral } = projectPath(path, self.x, self.z, -1, this.at);
     const along = path.tx[k]! * detSin(self.yaw) + path.tz[k]! * detCos(self.yaw);

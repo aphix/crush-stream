@@ -62,7 +62,7 @@ function driveDigest(): string {
 
 describe("given a dry road", () => {
   // The number is that of the build before there was ice: a change of it is a change of how every car drives, and of every saved replay.
-  // mutation: sed -i 's/_pedal\[18\] = dryTires ? 1 : 1 -/_pedal[18] = dryTires ? 1 : 0.999999 -/' src/game/vehicle/car-drive.ts
+  // mutation: sed -i 's/_pedal\[18\] = 1 -/_pedal[18] = 0.999999 -/' src/game/vehicle/car-drive.ts
   it("when three kinds of cars are driven through every control, then they go as they did before there was ice, to the bit, and again once ice has gone", () => {
     expect(driveDigest(), "before any ice").toBe("199544e9");
     FLAT_GROUND.setFrost(1, 0);
@@ -82,23 +82,21 @@ describe("given a street under a full glaze of ice", () => {
     expect(stopsIn(TOWN_SPEED, {}), "metres off the gas").toBeGreaterThan(icy);
   });
 
-  // mutation: sed -i 's/  applyDrive(car, _limited, dt, topScale, true);/  applyDrive(car, _limited, dt, topScale);/' src/game/ai/input-fade.ts
-  // mutation: sed -i 's/^    if (thaws) bitten = .*/    void thaws;/' src/game/vehicle/car-drive.ts
-  it("when a driver of the city brakes or bends the same car, then it goes as in the dry: his tires are winter tires", () => {
-    const bend = (): number => {
+  // mutation: sed -i 's/^        if (io\[19\] === 1) engine = Math.min(engine, cap);//' src/game/vehicle/car-drive.ts
+  it("when a driver of the city brakes the same car, then it slides as far as the player's, and when he floors it his wheels hold where the player's spin", () => {
+    FLAT_GROUND.setFrost(1, 0);
+    expect(stopsIn(TOWN_SPEED, { brake: 1 }, applyAiDrive), "metres to stop").toBeCloseTo(stopsIn(TOWN_SPEED, { brake: 1 }), 6);
+    const spinOf = (drive: Drive): number => {
       const car = makeCar("sedan");
-      car.spawnFacing(0, 0, 0, TOWN_SPEED);
-      for (let at = 0; at < 2; at += SLICE) {
-        applyAiDrive(car, { ...idleDrive(), throttle: 0.4, steer: 1 }, SLICE);
+      car.spawnFacing(0, 0, 0, 0);
+      for (let at = 0; at < 1; at += SLICE) {
+        drive(car, { ...idleDrive(), throttle: 1 }, SLICE);
         car.integrate(SLICE);
       }
-      return car.yaw;
+      return car.drive.spin;
     };
-    const dry = { stop: stopsIn(TOWN_SPEED, { brake: 1 }, applyAiDrive), yaw: bend() };
-    FLAT_GROUND.setFrost(1, 0);
-    expect(stopsIn(TOWN_SPEED, { brake: 1 }, applyAiDrive), "metres to stop").toBeCloseTo(dry.stop, 6);
-    expect(bend(), "the way it faces after the bend (rad)").toBeCloseTo(dry.yaw, 6);
-    expect(dry.yaw, "control: it bent").toBeGreaterThan(0.5);
+    expect(spinOf(applyDrive), "the player's wheels").toBeGreaterThan(0.5);
+    expect(spinOf(applyAiDrive), "his").toBe(0);
   });
 
   // mutation: sed -i 's/Math.max((1 - ICE_GRIP) \* ice, (1 - SNOW_GRIP) \* snow)/(1 - ICE_GRIP) * ice/' src/game/world/ground.ts

@@ -218,6 +218,7 @@ const HOT = {
   "src/game/ai/police.ts": ["drive"],
   "src/game/ai/cop-brain.ts": ["think", "attackTarget", "pursuitSteer"],
   "src/game/ai/input-fade.ts": ["applyAiDrive"],
+  "src/game/ai/road-grip.ts": ["roadNow", "easeNow", "easeWheel"],
   "src/game/ai/hunter.ts": ["drive", "update"],
   "src/game/present/pose-blend.ts": ["end", "present", "putBack", "restore", "blend"],
   "src/game/present/motor-sound.ts": ["update", "driveVoice", "driveParts", "windDown", "trackGear", "driveView", "driveAir"],

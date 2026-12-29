@@ -3,11 +3,13 @@ import { clamp, wrapPi } from "../../kernel/scalar.ts";
 import type { DriveInput } from "../../vehicle/car-drive.ts";
 import { classStats } from "../../vehicle/vehicle-classes.ts";
 import { SURFACES } from "../../world/catalog.ts";
+import { activeGround } from "../../world/ground.ts";
 import { Backoff, pursuitSteer } from "../cop-brain.ts";
 import type { AiCar } from "../derby-ai.ts";
 import type { Obstacles } from "../obstacles.ts";
 import { Pedals } from "../pedals.ts";
 import { arcSpeed, brakeOver, turnRate } from "../race-ai.ts";
+import { easeNow, easeWheel, roadNow } from "../road-grip.ts";
 import { PERSON_GAP } from "../openworld-traffic/traffic-constants.ts";
 import type { PatrolCarPorts } from "./patrol-cars.ts";
 import { AVOID_TURN_COST, AVOID_TURNS, BRAKE_SECONDS, CAR_AVOID_DECEL, CAR_AVOID_GAP, CAR_AVOID_LOOK, CAR_AVOID_SWATH, CAR_LEAD_SECONDS, CAR_STOP_DECEL, HOLD_BRAKE_SPEED, PATROL_SLOTS } from "./crime-constants.ts";
@@ -23,6 +25,8 @@ const LOOK_MAX = 34;
 const REACH_PER_SPEED = 0.8;
 const REACH_MIN = 8;
 const REACH_MAX = 24;
+/** On ice the police take a bend faster than the tires hold, and run wide: by this share for the whole of the grip gone, a quarter on sheer ice. */
+const ICE_RISK = 0.33;
 /** A car slowed for a solid on its line still rolls this fast (m/s), so it can steer round it; a touch at a walking pace throws nobody. Tuned by feel. */
 const SOLID_CREEP = 3;
 /** A car this slow (m/s) that wants to stand still is held on the brake. */
@@ -46,24 +50,25 @@ type Street = Pick<PatrolCarPorts, "clearOfPeople">;
  * curve is seen in time. Going forward it slows early for whoever stands near that line or near the way to (aimX, aimZ), where it is going: a hunting car that wove at 100 km/h had him on its nose's line for the last 30 m only. A hothead's run through the park met the bystanders of the fight it was called to at 60 km/h.
  */
 function peopleLimit(street: Street, self: AiCar, speed: number, steer: number, backwards: boolean, aimX: number, aimZ: number): number {
-  const look = PERSON_GAP + speed * BRAKE_SECONDS + (speed * speed) / (2 * CAR_AVOID_DECEL);
+  const ease = easeNow();
+  const look = PERSON_GAP + speed * BRAKE_SECONDS + (speed * speed) / (2 * CAR_AVOID_DECEL * ease);
   const way = backwards ? self.yaw + Math.PI : self.yaw;
   let clear = street.clearOfPeople(self.x, self.z, way, look, CAR_AVOID_SWATH);
   // Where the bend has brought the car after a time lies half as far aside as it has turned by then.
-  const bend = (steer * turnRate(PATROL_CLASS, speed, GROUND) * TURN_SECONDS) / 2;
+  const bend = (steer * turnRate(PATROL_CLASS, speed, roadNow(GROUND)) * TURN_SECONDS) / 2;
   const reach = PERSON_GAP + speed * TURN_SECONDS;
   for (let step = 1; step <= TURN_STEPS; step++) {
     const along = street.clearOfPeople(self.x, self.z, way + (bend * step) / TURN_STEPS, reach, CAR_AVOID_SWATH);
     if (along < reach) clear = Math.min(clear, along);
   }
-  const limit = clear >= look ? Infinity : Math.sqrt(2 * CAR_AVOID_DECEL * Math.max(0, clear - PERSON_GAP));
+  const limit = clear >= look ? Infinity : Math.sqrt(2 * CAR_AVOID_DECEL * ease * Math.max(0, clear - PERSON_GAP));
   if (backwards) return limit;
-  const early = PERSON_GAP + speed * BRAKE_SECONDS + (speed * speed) / (2 * HARD_BRAKE);
+  const early = PERSON_GAP + speed * BRAKE_SECONDS + (speed * speed) / (2 * HARD_BRAKE * ease);
   const toAim = Math.min(early, hypot2(aimX - self.x, aimZ - self.z));
   let near = street.clearOfPeople(self.x, self.z, way, early, NEAR_LINE);
   const between = street.clearOfPeople(self.x, self.z, detAtan2(aimX - self.x, aimZ - self.z), toAim, NEAR_LINE);
   if (between < toAim) near = Math.min(near, between);
-  return near >= early ? limit : Math.min(limit, Math.max(PASSING_SPEED, Math.sqrt(2 * HARD_BRAKE * Math.max(0, near - PERSON_GAP))));
+  return near >= early ? limit : Math.min(limit, Math.max(PASSING_SPEED * ease, Math.sqrt(2 * HARD_BRAKE * ease * Math.max(0, near - PERSON_GAP))));
 }
 
 /** Whatever `out` has car `self` do on its way to (aimX, aimZ), it stops for people (`peopleLimit`). */
@@ -100,6 +105,8 @@ export class PursuitDriver {
       this.pedals.follow(self.id, out);
       return;
     }
+    const road = roadNow(GROUND);
+    const ease = easeNow();
     const speed = hypot2(self.vx, self.vz);
     const distance = hypot2(aimX - self.x, aimZ - self.z);
     const lead = Math.min(CAR_LEAD_SECONDS, distance / Math.max(LOOK_BASE, speed));
@@ -108,9 +115,10 @@ export class PursuitDriver {
     const leadDistance = hypot2(leadX - self.x, leadZ - self.z);
     const heading = this.openHeading(slot, self, detAtan2(leadX - self.x, leadZ - self.z), speed, leadDistance);
     const alpha = wrapPi(heading - self.yaw);
-    out.steer = pursuitSteer(alpha, Math.min(leadDistance, clamp(speed * REACH_PER_SPEED, REACH_MIN, REACH_MAX)), speed, turnRate(PATROL_CLASS, speed, GROUND));
-    const turnSpeed = arcSpeed(PATROL_CLASS, Math.max(4, leadDistance), Math.min(Math.abs(alpha), Math.PI / 2), GROUND);
-    const stopSpeed = stopGap > 0 ? Math.sqrt(2 * CAR_STOP_DECEL * Math.max(0, distance - stopGap)) : Infinity;
+    out.steer = pursuitSteer(alpha, Math.min(leadDistance, clamp(speed * REACH_PER_SPEED, REACH_MIN, REACH_MAX)), speed, turnRate(PATROL_CLASS, speed, road));
+    easeWheel(PATROL_CLASS, speed, road, out);
+    const turnSpeed = arcSpeed(PATROL_CLASS, Math.max(4, leadDistance), Math.min(Math.abs(alpha), Math.PI / 2), road) * (1 + ICE_RISK * (1 - activeGround().slick));
+    const stopSpeed = stopGap > 0 ? Math.sqrt(2 * CAR_STOP_DECEL * ease * Math.max(0, distance - stopGap)) : Infinity;
     const wanted = Math.min(turnSpeed, stopSpeed, maxSpeed, this.carLimit(self, others, targetId), this.solidLimit(self, speed), peopleLimit(this.street, self, speed, out.steer, false, aimX, aimZ));
     const brake = brakeOver(this.pedals, self.id, speed - wanted);
     if (brake > 0) out.brake = brake;
@@ -133,7 +141,7 @@ export class PursuitDriver {
       const ahead = dx * forwardX + dz * forwardZ;
       if (ahead <= 0 || ahead > CAR_AVOID_LOOK || Math.abs(dx * forwardZ - dz * forwardX) > CAR_AVOID_SWATH) continue;
       const along = Math.max(0, other.vx * forwardX + other.vz * forwardZ);
-      limit = Math.min(limit, along + Math.sqrt(2 * CAR_AVOID_DECEL * Math.max(0, ahead - CAR_AVOID_GAP)));
+      limit = Math.min(limit, along + Math.sqrt(2 * CAR_AVOID_DECEL * easeNow() * Math.max(0, ahead - CAR_AVOID_GAP)));
     }
     return limit;
   }
@@ -144,7 +152,7 @@ export class PursuitDriver {
     if (obstacles === null) return Infinity;
     const look = clamp(speed * LOOK_PER_SPEED + LOOK_BASE, LOOK_MIN, LOOK_MAX);
     const run = obstacles.run(self.x, self.z, self.yaw, look);
-    return run >= look ? Infinity : Math.max(SOLID_CREEP, Math.sqrt(2 * CAR_STOP_DECEL * run));
+    return run >= look ? Infinity : Math.max(SOLID_CREEP, Math.sqrt(2 * CAR_STOP_DECEL * easeNow() * run));
   }
 
   /** How far (m) the way along `heading` is clear of solids and people, `length` at most. */

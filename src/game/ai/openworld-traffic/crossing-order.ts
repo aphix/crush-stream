@@ -4,6 +4,7 @@ import { MAX_CARS } from "../../scenes/fleet.ts";
 import type { DriveInput } from "../../vehicle/car-drive.ts";
 import type { RoadNetwork } from "../../world/openworld/openworld-roads.ts";
 import type { AiCar } from "../derby-ai.ts";
+import { easeNow } from "../road-grip.ts";
 import { BOX_MARGIN, BOX_PATIENCE, BRAKE_OFF, BRAKE_SPAN, CROSS_FIRST, NOSE_OVERHANG, STOP_BRAKE, STOP_BRAKE_YELLOW, STOP_COMMIT, STOP_MARGIN } from "./traffic-constants.ts";
 import { isLeftPhase } from "./traffic-lights.ts";
 import type { TripRoute } from "./trip-route.ts";
@@ -143,7 +144,7 @@ export class CrossingOrder {
   /** Whether car `car` is too fast to stop short of the box any more. */
   private canStopNoMore(car: AiCar): boolean {
     const pace = along(car);
-    return pace > CROSS_FIRST.moving && pace * pace > 2 * CROSS_FIRST.brake * (this.gap[car.id]! - CROSS_FIRST.shortOf);
+    return pace > CROSS_FIRST.moving && pace * pace > 2 * CROSS_FIRST.brake * easeNow() * (this.gap[car.id]! - CROSS_FIRST.shortOf);
   }
 
   /** The speed (m/s) at which car `self` still stops at the bar, or, past that or too fast for it, short of the box. */
@@ -152,8 +153,8 @@ export class CrossingOrder {
     const gap = this.gap[self.id]!;
     const toBar = gap - (stopBar - boxHalf) - NOSE_OVERHANG - STOP_MARGIN;
     const pace = along(self);
-    const atBar = toBar > -STOP_COMMIT && pace * pace <= 2 * STOP_BRAKE_YELLOW * Math.max(0, toBar) + CROSS_FIRST.moving;
-    return Math.sqrt(2 * STOP_BRAKE * Math.max(0, atBar ? toBar : gap - CROSS_FIRST.shortOf));
+    const atBar = toBar > -STOP_COMMIT && pace * pace <= 2 * STOP_BRAKE_YELLOW * easeNow() * Math.max(0, toBar) + CROSS_FIRST.moving;
+    return Math.sqrt(2 * STOP_BRAKE * easeNow() * Math.max(0, atBar ? toBar : gap - CROSS_FIRST.shortOf));
   }
 }
 

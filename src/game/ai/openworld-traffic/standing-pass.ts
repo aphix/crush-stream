@@ -5,6 +5,7 @@ import type { RoadNetwork } from "../../world/openworld/openworld-roads.ts";
 import { reachAcross } from "../contact-guard.ts";
 import type { AiCar } from "../derby-ai.ts";
 import { LINE_W } from "../race-ai.ts";
+import { easeNow } from "../road-grip.ts";
 import { PASS_CLEAR, PASS_TAIL, WreckPass } from "../wreck-pass.ts";
 import type { TrafficCables } from "./traffic-cables.ts";
 import { BOX_MARGIN, CABLE_REACH, CRUISE_SPEED, FOLLOW_GAP, NOSE_OVERHANG, PARK_SWING, PASS_GREEN_STOOD, PASS_RETRY, PASS_SPEED, PASS_START_SECONDS, PASS_WAIT, PATH_REACH, PATH_SAMPLE_STEP, PERSON_GAP, STANDING_SPEED, STOP_COMMIT, TRAFFIC_SEED } from "./traffic-constants.ts";
@@ -254,16 +255,16 @@ export class StandingPass {
       this.passTo[id] = 0;
       return Infinity;
     }
-    if (arc >= turnsIn) return PASS_SPEED;
+    if (arc >= turnsIn) return PASS_SPEED * easeNow();
     if (arc >= turnsIn - PATH_SAMPLE_STEP) {
       const speedBeside = this.speedBeside(self, others);
-      if (speedBeside < 0) return PASS_SPEED;
+      if (speedBeside < 0) return PASS_SPEED * easeNow();
       this.passTo[id] = arc + PATH_SAMPLE_STEP;
-      return speedBeside < STANDING_SPEED ? PASS_SPEED : 0;
+      return speedBeside < STANDING_SPEED ? PASS_SPEED * easeNow() : 0;
     }
     const ahead = this.passBy[id]! - arc;
     if (ahead > 2 * NOSE_OVERHANG && !this.wayRound(self, route, arc, ahead, others, seconds, 0)) this.passTo[id] = 0;
-    return PASS_SPEED;
+    return PASS_SPEED * easeNow();
   }
 
   /** Whether `other` stands and is not a car of traffic's on its trip, which waits for something itself. One on a cable stands for good once that lies, whoever sits in it: until then it is being towed. */
@@ -294,7 +295,7 @@ export class StandingPass {
     // Its own space may lie just behind the standing car: it swings into it as soon as it is clear of that one.
     const end = Math.min(free, route.length - PARK_SWING - arc);
     const back = end + PARK_SWING;
-    const time = back / PASS_SPEED + delay;
+    const time = back / (PASS_SPEED * easeNow()) + delay;
     if (!this.junctionsAllow(self, route, arc, back, time, others, seconds)) return false;
     if (end < free - PASS_TAIL + CLEAR_AHEAD || this.offLine(route, arc + end)) {
       this.waits[id] = 0;

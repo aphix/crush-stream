@@ -28,6 +28,8 @@ export const LIGHT_STAGGER_SECONDS = 19;
 export const CRUISE_SPEED = 11;
 /** A car in a hurry (a patrol car out to a call) drives this fast (m/s) and ignores signals. */
 export const URGENT_SPEED = 20;
+/** Of its speed on a street's straight this much goes with the whole of the road's grip: a careful driver's, a hothead's, and that of one on a call or on the run. On sheer ice (`Ground.slick` 0.25) they do 6, 8 and 12 m/s. */
+export const ICE_PACE = { careful: 0.6, hothead: 0.36, hurried: 0.53 } as const;
 /** Comfortable deceleration (m/s²) a car plans a stop at a red with; follows use `FOLLOW_BRAKE`. */
 export const STOP_BRAKE = 3.2;
 /** Deceleration (m/s²) a car follows a slower car with: the same gentle 4 m/s² traffic uses. */
