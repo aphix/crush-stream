@@ -67,6 +67,7 @@ import { type AutoOrbit, OpenWorldAuto } from "./engine-openworld-auto.ts";
 import { SHOT } from "../ai/openworld-traffic/shot-seats.ts";
 import type { SeatTable } from "../scenes/seat-table.ts";
 import { CarPeople } from "./engine-openworld-car-people.ts";
+import type { FadeDoors } from "../present/fade-doors.ts";
 import { PlayerGrace } from "./engine-openworld-grace.ts";
 import { getawayPorts } from "./engine-openworld-getaway.ts";
 import { putOut } from "./engine-openworld-put-out.ts";
@@ -160,6 +161,7 @@ export type LyingThing = { id: number; x: number; y: number; z: number };
 
 /** The drawn crowd: `update` once a frame after the crowd's step. */
 type CrowdArt = {
+  readonly group?: THREE.Object3D;
   /** The stoops the crowd's walkers climb, so a foot on a tread is drawn on it: set once the crowd has them; art that draws no feet leaves it. */
   stoops?: Stoops | null;
   /** Where the crowd looks: set once the crowd has it; art that draws no heads leaves it. */
@@ -173,6 +175,10 @@ type CrowdArt = {
   /** A row's hand closes round what it holds (`CivilianArt.closeHand`). */
   closeHand?(row: number, id: number, axis: THREE.Vector3): void;
   palmRest?(row: number, out: THREE.Vector3): void;
+  /** Those who come and go fade behind doors (`CivilianArt.fadeFrame`), but for one who was knocked down (`cut`); art with none leaves it. */
+  fades?: boolean;
+  cut?(row: number): void;
+  fadeFrame?(dt: number, doors: FadeDoors): void;
   update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number, held?: Uint8Array | null): void;
   dispose(): void;
 };
@@ -1987,6 +1993,7 @@ export class OpenWorldDirector {
     this.auto = this.makeAuto(this.crowd, key & CROWD_SEED_MASK);
     this.fights = new StreetFights(key & CROWD_SEED_MASK, (x, z) => this.onlookers(x, z));
     this.art = this.ports.makeArt(this.crowd.poses.count);
+    this.art.fades = true;
     this.animals = this.ports.makeAnimals?.(this.crowd.poses.count, this.crowd.dogs.poses.count) ?? null;
     this.life = this.ports.makeLife?.(this.crowd.poses.count, map.places) ?? null;
     this.headstones = new HeadstoneSolids((grave, stands) => this.ports.headstone?.(grave, stands));
@@ -2152,6 +2159,7 @@ export class OpenWorldDirector {
     for (let at = 0; at < strikes.length; at++) {
       const strike = strikes[at]!;
       this.gaze?.noteKnock(strike.x, strike.z);
+      this.art?.cut?.(strike.guard);
       const driver = strike.car < 0 ? -1 : this.ports.driverOf(strike.car);
       if (driver >= 0) this.players?.harm(driver, crowd.crowdSeconds);
       this.noteKnockSpot(strike);
@@ -2166,6 +2174,16 @@ export class OpenWorldDirector {
       }
       this.law?.noteStrike(strike);
     }
+  }
+
+  /** One drawn frame of the residents who go in and come out. */
+  fadeFrame(dt: number, doors: FadeDoors): void {
+    this.art?.fadeFrame?.(dt, doors);
+  }
+
+  /** What draws the residents; null with no city about. */
+  residentsDrawn(): THREE.Object3D | null {
+    return this.art?.group ?? null;
   }
 
   /** The ambulance has loaded this civilian and is leaving: whatever lies for her (her live body, or the dummy thrown for her) goes. */

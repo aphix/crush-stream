@@ -7,6 +7,7 @@ import type { SceneryArm } from "../world/constants.ts";
 import type { Track } from "../world/track.ts";
 import type { Placed } from "../world/placements.ts";
 import { disable, loadRapier, type Rapier } from "../kernel/rapier.ts";
+import { FADE_SECONDS, type FadeDoors } from "./fade-doors.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
 import { isUnderAge } from "./dummy-person.ts";
 import { dummyGeometry } from "./dummy-skin.ts";
@@ -145,6 +146,8 @@ export abstract class RagdollPool {
   /** The course's `courseSolids` (`listSolids`), or the scene's own. */
   protected solids: readonly Solid[] | null = null;
   protected readonly mesh: DummyMesh;
+  /** Per slot, seconds its dead dummy is still drawn for, fading (`despawn`). */
+  protected readonly leaving = new Float32Array(SLOTS);
   /** The HUD's Rig and Particles views of the dummies (`set`). */
   readonly debug: RagdollDebug;
   protected readonly onThrow: (car: number) => void;
@@ -727,7 +730,8 @@ export abstract class RagdollPool {
     }
   }
 
-  protected despawn(s: number): void {
+  /** The dummy in slot `s` is gone; `isSeen`: his time was up as he lay there, so he is drawn on as he fades (`fadeFrame`). */
+  protected despawn(s: number, isSeen = false): void {
     const d = this.dolls[s]!;
     this.ropes.drop("doll", s);
     if (d.driven) this.walkers[s]!.detach();
@@ -736,9 +740,24 @@ export abstract class RagdollPool {
     for (const b of d.bodies) disable(b);
     this.tiles.drop(d.under);
     if (s === WALKER_SLOT) this.eye.on = false;
-    this.mesh.hide(s);
+    this.leaving[s] = isSeen ? FADE_SECONDS : 0;
+    if (!isSeen) this.mesh.hide(s);
     this.purses?.clear(s);
     this.debug.hide(s);
-    if (this.live === 0) this.mesh.visible = false;
+    if (this.live === 0 && !isSeen) this.mesh.visible = false;
+  }
+
+  /** One drawn frame of the dummies that fade where they lay, each behind its door. */
+  fadeFrame(dt: number, doors: FadeDoors): void {
+    for (let s = 0; s < this.dolls.length; s++) {
+      if (this.leaving[s] === 0) continue;
+      const left = (this.leaving[s] = Math.max(0, this.leaving[s]! - dt));
+      if (left === 0) {
+        this.mesh.hide(s);
+        this.mesh.visible = this.mesh.count > 0;
+        continue;
+      }
+      this.mesh.door(s, doors, 1 - left / FADE_SECONDS);
+    }
   }
 }

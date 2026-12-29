@@ -9,6 +9,7 @@ import { type DriverLook, statureOf } from "./driver-look.ts";
 import { VIP_LOOK } from "./dummy-dress.ts";
 import { isUnderAge } from "./dummy-person.ts";
 import { guardDress, passengerThrow } from "./people.ts";
+import { FADE_SECONDS } from "./fade-doors.ts";
 import { FIGURE_KG, knocksDown, type FigureStrike, weightShare } from "../scenes/figure-strike.ts";
 import type { HeldPose, PropDraw, PropTrace } from "./ragdoll-props.ts";
 import { NO_RELEASE_SCALE, type ReleaseScale } from "./ragdoll-boxes.ts";
@@ -702,13 +703,14 @@ export abstract class RagdollThrower extends RagdollStepper {
       if (r.dolls[o + DOLL_LIVE] !== 1) {
         if (d.live) {
           d.live = false;
-          this.mesh.hide(s);
+          this.leaving[s] = FADE_SECONDS;
           this.debug.hide(s);
         }
         continue;
       }
       live++;
       d.live = true;
+      this.leaving[s] = 0;
       d.rides = r.dolls[o + DOLL_RIDES] === 1;
       d.car = r.dolls[o + DOLL_CAR]!;
       d.still = r.dolls[o + DOLL_STILL]!;
@@ -719,7 +721,7 @@ export abstract class RagdollThrower extends RagdollStepper {
       this.draw(s, d);
     }
     this.live = live;
-    this.mesh.visible = live > 0;
+    this.mesh.visible = this.mesh.count > 0;
     this.purses?.importPoses(r.purses);
     this.purses?.pose(this.alpha);
     this.ropeReport.command = r.ropeCommand;

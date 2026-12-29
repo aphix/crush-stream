@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
 import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
@@ -17,6 +18,7 @@ import { HIDE_GRACE, type SightField } from "./openworld-sight.ts";
 
 /** What the crowd's drawing asks of the sight field: whether a person is in view. */
 export type CrowdSight = Pick<SightField, "probe" | "seenAtProbe">;
+import { FADE_SECONDS, type FadeDoors } from "./fade-doors.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
 import { dummyGeometry, streetGeometry } from "./dummy-skin.ts";
 
@@ -52,6 +54,8 @@ export class CivilianArt {
   private readonly smoothing: PoseSmoothing;
   /** The rowhomes' stoops, set once the crowd has them: a civilian walking a door's spur has her feet on its treads. */
   stoops: Stoops | null = null;
+  /** Those who go in or come out near the eye fade: its owner then calls `fadeFrame` after each `update`. */
+  fades = false;
   /** Where the crowd looks (`CrowdGaze`, updated before this art), set by its owner: the dummies' heads and torsos and the figures' heads turn with it. Null: heads as the clips have them. */
   gaze: CrowdGaze | null = null;
   /** Dresses row `row` into `out` in place of her look word (the players' rows are dressed as their cars' drivers are); null: by the look word. */
@@ -62,6 +66,12 @@ export class CivilianArt {
   private readonly detailSlots: number;
   private readonly detailChunks: number;
   private readonly slotOwner: Int32Array;
+  /** Per slot: seconds of its fade left (below 0: she comes, above: she goes, nobody's slot by then), whose it was, and what she last did. */
+  private readonly slotFade: Float32Array;
+  private readonly slotWas: Int32Array;
+  private readonly slotDoing: Uint8Array;
+  /** Per civilian: she was in the street at the last frame. */
+  private readonly wasOut: Uint8Array;
   private readonly slotLook: Uint32Array;
   private readonly slotColouring: Uint8Array;
   private readonly slotMarks: Uint32Array;
@@ -91,6 +101,10 @@ export class CivilianArt {
     this.detailSlots = Math.min(detailSlots, nearSlots);
     this.detailChunks = Math.ceil(this.detailSlots / SLOTS_PER_DUMMY_MESH);
     this.slotOwner = new Int32Array(nearSlots).fill(NO_SLOT);
+    this.slotFade = new Float32Array(nearSlots);
+    this.slotWas = new Int32Array(nearSlots).fill(NO_SLOT);
+    this.slotDoing = new Uint8Array(nearSlots);
+    this.wasOut = new Uint8Array(capacity);
     this.slotLook = new Uint32Array(nearSlots);
     this.slotColouring = new Uint8Array(nearSlots);
     this.slotMarks = new Uint32Array(nearSlots);
@@ -143,7 +157,8 @@ export class CivilianArt {
     this.eyeZ = eyeZ;
     this.refreshSight(poses, count, sight, wallDt, held);
     const selected = this.selectNearest(poses, count);
-    this.assignSlots(poses, selected);
+    this.assignSlots(poses, selected, held);
+    for (let civilian = 0; civilian < count; civilian++) this.wasOut[civilian] = poses.shown[civilian]!;
     this.poseDummies(poses, selected, wallDt);
     // An instanced draw of no instances still costs a program bind and uniform upload in every pass: a chunk with nobody out is skipped.
     for (let chunk = 0; chunk < this.dummies.length; chunk++) this.dummies[chunk]!.visible = this.dummies[chunk]!.count > 0;
@@ -211,30 +226,37 @@ export class CivilianArt {
   }
 
   /** Slots of civilians no longer near are freed; each newly near civilian takes a free slot of the pool her distance wants (full body inside `DETAIL_NEAR_M`, kept to `DETAIL_KEEP_M`; else street), the other pool's when that is full, and is dressed in it. A holder in the other pool moves only into a free slot. */
-  private assignSlots(poses: CrowdPoses, selected: number): void {
+  private assignSlots(poses: CrowdPoses, selected: number, held: Uint8Array | null): void {
     for (let k = 0; k < selected; k++) this.nearStamp[this.nearList[k]!] = this.stamp;
     for (let slot = 0; slot < this.slotCount; slot++) {
       const owner = this.slotOwner[slot]!;
       if (owner === NO_SLOT || this.nearStamp[owner] === this.stamp) continue;
       this.slotOwner[slot] = NO_SLOT;
       this.slotOf[owner] = NO_SLOT;
-      this.meshOf(slot).hide(this.indexIn(slot));
+      // She has gone in, out of the street: she fades where she was. One who took a seat in a car is drawn in it, one with a body by that.
+      const isGone = this.fades && poses.shown[owner] === 0 && this.wasOut[owner] === 1 && this.slotDoing[slot] !== ACTIVITY.carIn && (held === null || held[owner] === 0);
+      this.slotFade[slot] = isGone ? FADE_SECONDS : 0;
+      this.slotWas[slot] = owner;
+      if (!isGone) this.meshOf(slot).hide(this.indexIn(slot));
     }
     for (let k = 0; k < selected; k++) {
       const civilian = this.nearList[k]!;
-      const held = this.slotOf[civilian]!;
+      const own = this.slotOf[civilian]!;
       const dx = poses.x[civilian]! - this.eyeX;
       const dz = poses.z[civilian]! - this.eyeZ;
       const squared = dx * dx + dz * dz;
-      const wantsDetail = squared < DETAIL_NEAR_SQUARED || (held !== NO_SLOT && held < this.detailSlots && squared < DETAIL_KEEP_SQUARED);
-      if (held !== NO_SLOT && held < this.detailSlots === wantsDetail) continue;
+      const wantsDetail = squared < DETAIL_NEAR_SQUARED || (own !== NO_SLOT && own < this.detailSlots && squared < DETAIL_KEEP_SQUARED);
+      if (own !== NO_SLOT && own < this.detailSlots === wantsDetail) continue;
       let slot = this.lowestFree(wantsDetail);
-      if (held === NO_SLOT && slot === NO_SLOT) slot = this.lowestFree(!wantsDetail);
+      if (own === NO_SLOT && slot === NO_SLOT) slot = this.lowestFree(!wantsDetail);
       if (slot === NO_SLOT) continue;
-      if (held !== NO_SLOT) {
-        this.slotOwner[held] = NO_SLOT;
-        this.meshOf(held).hide(this.indexIn(held));
+      if (own !== NO_SLOT) {
+        this.slotOwner[own] = NO_SLOT;
+        this.slotFade[own] = 0;
+        this.meshOf(own).hide(this.indexIn(own));
       }
+      if (this.slotFade[slot]! > 0) this.meshOf(slot).hide(this.indexIn(slot));
+      this.slotFade[slot] = this.fades && own === NO_SLOT && this.wasOut[civilian] === 0 && poses.shown[civilian] === 1 && poses.activity[civilian] !== ACTIVITY.carOut ? -FADE_SECONDS : 0;
       this.slotOwner[slot] = civilian;
       this.slotOf[civilian] = slot;
       this.dressSlot(slot, poses, civilian);
@@ -245,8 +267,35 @@ export class CivilianArt {
   private lowestFree(detail: boolean): number {
     const from = detail ? 0 : this.detailSlots;
     const to = detail ? this.detailSlots : this.slotCount;
-    for (let slot = from; slot < to; slot++) if (this.slotOwner[slot]! === NO_SLOT) return slot;
-    return NO_SLOT;
+    let fading = NO_SLOT;
+    for (let slot = from; slot < to; slot++) {
+      if (this.slotOwner[slot]! !== NO_SLOT) continue;
+      if (this.slotFade[slot]! <= 0) return slot;
+      if (fading === NO_SLOT) fading = slot;
+    }
+    return fading;
+  }
+
+  /** Civilian `civilian` was knocked down: her dummy flies from there, so what is drawn of her here goes at once. */
+  cut(civilian: number): void {
+    this.wasOut[civilian] = 0;
+    for (let slot = 0; slot < this.slotCount; slot++) {
+      if (this.slotFade[slot]! <= 0 || this.slotWas[slot] !== civilian) continue;
+      this.slotFade[slot] = 0;
+      this.meshOf(slot).hide(this.indexIn(slot));
+    }
+  }
+
+  /** One drawn frame, after `update`, of those who come and go, each behind her door. */
+  fadeFrame(dt: number, doors: FadeDoors): void {
+    for (let slot = 0; slot < this.slotCount; slot++) {
+      const fade = this.slotFade[slot]!;
+      if (fade === 0) continue;
+      const left = Math.max(0, Math.abs(fade) - dt);
+      this.slotFade[slot] = fade > 0 ? left : -left;
+      if (left > 0) this.meshOf(slot).door(this.indexIn(slot), doors, fade > 0 ? 1 - left / FADE_SECONDS : left / FADE_SECONDS);
+      else if (fade > 0) this.meshOf(slot).hide(this.indexIn(slot));
+    }
   }
 
   private meshOf(slot: number): DummyMesh {
@@ -279,6 +328,7 @@ export class CivilianArt {
       const slot = this.slotOf[civilian]!;
       // The foot cops have one look word between them, each his own skin.
       if (this.slotLook[slot] !== poses.look[civilian] || this.slotColouring[slot] !== poses.colouring[civilian] || this.slotMarks[slot] !== poses.marks[civilian] || this.slotAge[slot] !== poses.age[civilian]) this.dressSlot(slot, poses, civilian);
+      this.slotDoing[slot] = poses.activity[civilian]!;
       poseCivilian(this.meshOf(slot), this.indexIn(slot), poses, civilian, this.smoothing, this.stoops, this.gaze);
     }
   }

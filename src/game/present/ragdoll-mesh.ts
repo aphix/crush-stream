@@ -6,6 +6,7 @@ import { rigOfLook } from "./ragdoll-rigs.ts";
 import { applySpray, BARE_SPRAY, sprayUniforms, type SprayBitmap } from "./spray.ts";
 import { PERSON_SPRAY } from "../match/look-data.ts";
 import { BODY_REACH_M, BARE, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, skinPoint, WHISKERS } from "./dummy-rig.ts";
+import type { FadeDoors } from "./fade-doors.ts";
 import { dressRow } from "./dummy-dress.ts";
 import { writePerson } from "./dummy-person.ts";
 import { BustSprings } from "./dummy-jiggle.ts";
@@ -16,10 +17,16 @@ import { dummyGeometry } from "./dummy-skin.ts";
 import { SEAT_TABLE_SIZE, seatTableOf } from "./dummy-seat.ts";
 import { personSprayDepthTexture } from "./spray-depth.ts";
 
-/** A stalled frame steps her bust at most this long (s). */
-const MAX_FRAME = 0.05;
+/** A stalled frame steps what is only drawn (her bust, a fade) at most this long (s). */
+export const MAX_FRAME = 0.05;
 const _o = new THREE.Vector3();
 const _lag = new THREE.Vector3();
+/** A fading figure's door: a box (m) round it in its torso's frame, its floor this far under the torso's middle. */
+const DOOR_BOX = new THREE.Vector3(1.4, 2.2, 1.1);
+const DOOR_FEET = 1.35;
+const _doorAt = new THREE.Vector3();
+const _doorFeet = new THREE.Vector3();
+const _doorTurn = new THREE.Quaternion();
 /** Floats a slot's size takes (`DummyMesh.sized`). */
 const SIZED = 4;
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -374,6 +381,12 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
   partPose(s: number, k: number, p: THREE.Vector3, q: THREE.Quaternion): void {
     this.partPoint(s, k, _rest.fromArray(PARTS[k]!.c), p);
     q.fromArray(this.rows, (s * ROW_TEXELS + 2 * k) * 4 + 4);
+  }
+
+  /** A door of `doors`, `shut` that far, round whoever is posed in slot `s`: a box in the frame of the torso, so he may lie. */
+  door(s: number, doors: FadeDoors, shut: number): void {
+    this.partPose(s, 0, _doorAt, _doorTurn);
+    doors.add(_doorAt.add(_doorFeet.set(0, -DOOR_FEET, 0).applyQuaternion(_doorTurn)), _doorTurn, DOOR_BOX, shut);
   }
 
   /** Slot `s`'s instance matrix: its size and move, or nothing while it is veiled or no person's. */
