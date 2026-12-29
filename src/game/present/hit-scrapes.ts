@@ -24,7 +24,9 @@ const SCRAPE_DYING = -2;
 const KIND_HOLD_FRAMES = 3;
 const KIND_FADE_TAU_S = 0.003;
 const KIND_FADE_STOP_S = 0.015;
+/** The sliding speed (m/s) a scrape is at its full pitch and brightness from. Its level goes on rising to this many times that speed (30 m/s): the road's roar does too, and a dragging bumper sank under it. */
 const SCRAPE_FULL_SPEED = 15;
+const SCRAPE_LOUDEST_SHARE = 2;
 const SCRAPE_FADE_S = 0.25;
 const SCRAPE_TAU_S = 0.03;
 const SCRAPE_CHANGE = 0.05;
@@ -114,8 +116,9 @@ export class ScrapeLoops {
       }
     } else if (slot >= 0) this.scrapeHeld[slot] = 0;
     const speedShare = clamp01(speed / SCRAPE_FULL_SPEED);
+    const levelShare = Math.min(SCRAPE_LOUDEST_SHARE, Math.max(0, speed / SCRAPE_FULL_SPEED));
     const forceShare = clamp01(force);
-    const level = distance > HEARD_M ? 0 : scrapeGain(kind) * distanceGain(distance) * Math.pow(speedShare, 0.8) * (0.25 + 0.75 * Math.sqrt(forceShare));
+    const level = distance > HEARD_M ? 0 : scrapeGain(kind) * distanceGain(distance) * Math.pow(levelShare, 0.8) * (0.25 + 0.75 * Math.sqrt(forceShare));
     if (slot < 0) slot = this.startScrape(id, kind, level, now);
     if (slot < 0) return;
     routePanner(this.scrapePanner[slot]!, a === "glass" || b === "glass", this.scrapeGlass, slot, this.out, this.glassOut);

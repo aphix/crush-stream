@@ -1,4 +1,5 @@
 import { ROAD, roadHz, roadLevel, TYRE, VOICES, BUS_FULL, busGain, DEFAULT_VOLUMES, engineBusGain, engineDuck, musicGain, type Volumes } from "./audio-mix.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
 import { renderBed } from "./ambient-render.test-util.ts";
 import { HitSound } from "./hit-sound.ts";
 import { FakeContext, FakeNode, mixRecording } from "./hit-sound.test-util.ts";
@@ -36,13 +37,31 @@ export function peakDb(x: Float32Array, gain = 1): number {
   return dbOf(peak * gain);
 }
 
-/** One hit of `a` on `b` at `impulse` m/s, 4 m from the listener, as the real `HitSound` voices it, resampled to `SAMPLE_RATE`: before any bus. The bank renders off the frames (a node has no worker: a timer task a job), so this waits for it. */
-export async function realHit(impulse: number, a: "steel" | "fibreglass" | "glass", b: "steel" | "fibreglass" | "glass"): Promise<Float32Array> {
+/** The real `HitSound` on a recording context, its bank rendered: off the frames (a node has no worker: a timer task a job), so this waits for it. */
+async function readyHitSound(): Promise<{ ctx: FakeContext; sound: HitSound }> {
   const ctx = new FakeContext(true);
   const sound = new HitSound(ctx, new FakeNode(true));
   while (!sound.bankReady) await new Promise((resolve) => setTimeout(resolve, 1));
+  return { ctx, sound };
+}
+
+/** One hit of `a` on `b` at `impulse` m/s, 4 m from the listener, as the real `HitSound` voices it, resampled to `SAMPLE_RATE`: before any bus. */
+export async function realHit(impulse: number, a: "steel" | "fibreglass" | "glass", b: "steel" | "fibreglass" | "glass"): Promise<Float32Array> {
+  const { ctx, sound } = await readyHitSound();
   sound.hit({ impulse, x: 4, y: 0, z: 0, a, b }, 0, 0, 0);
   return mixRecording(ctx, 1.2, SAMPLE_RATE);
+}
+
+/** A panel dragged along asphalt at `speed` m/s, 7 m from the listener (behind the followed car), as the real `HitSound` voices it once steady: a second, before any bus. */
+export async function realDrag(speed: number): Promise<Float32Array> {
+  const seconds = 1.5;
+  const { ctx, sound } = await readyHitSound();
+  for (let frame = 0; frame < seconds * FRAME_HZ; frame++) {
+    ctx.currentTime = frame / FRAME_HZ;
+    sound.scrape({ id: 1, speed, force: 0.6, x: 7, y: 0, z: 0, a: "fibreglass", b: "asphalt" });
+    sound.frame(1 / FRAME_HZ, 0, 0, 0);
+  }
+  return mixRecording(ctx, 1, SAMPLE_RATE, seconds - 1);
 }
 
 /** The tyre voices' sealed-road sounds before their bus: a full squeal through its narrow band, and the road roar at 22 m/s, from one noise. */
