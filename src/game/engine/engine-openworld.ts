@@ -1359,7 +1359,10 @@ export class OpenWorldDirector {
     if (this.toBars(fist, PLAYER_PUNCH_REACH) < PLAYER_PUNCH_REACH) return;
     if (this.law?.punchCop(x, feet, z, dirX, dirZ, this.seconds, actor) === true) return;
     let c = this.bodies?.punch(x, feet, z, dirX, dirZ, PLAYER_PUNCH_SPEED) ?? -1;
-    if (c < 0) c = crowd.punchTarget(x, feet, z, dirX, dirZ, this.bodies?.held ?? null);
+    if (c < 0) {
+      c = crowd.punchTarget(x, feet, z, dirX, dirZ, this.bodies?.held ?? null);
+      if (c >= 0) this.bodies?.flinch(crowd.poses, c, dirX, dirZ, PLAYER_PUNCH_SPEED);
+    }
     if (c < 0 && this.blows.punch(actor, x, feet, z, dirX, dirZ, this.seconds)) return;
     if (c < 0) {
       this.ports.punchProp(x, feet, z, dirX, dirZ);
@@ -2119,13 +2122,11 @@ export class OpenWorldDirector {
     return this.ports.isClient() && this.shared !== null && this.shared.fresh(this.ports.now());
   }
 
-  /** The bodies' step, and what it leaves of the leashes: one whose dog is down or on a cable is let go. */
+  /** The bodies' step, and what it leaves of the leashes: one whose dog is down or on a cable, here or on the host's machine, is let go. */
   private stepBodies(crowd: CivilianCrowd, dt: number): void {
-    const { bodies } = this;
-    if (bodies === null) return;
     const { poses, dogs } = crowd;
-    bodies.step(poses, this.ray.eyeX, this.ray.eyeZ, crowd.crowdSeconds, dt, this.sight);
-    for (let dog = 0; dog < dogs.loose.length; dog++) dogs.loose[dog] = bodies.isAstray(poses.count + dog) ? 1 : 0;
+    this.bodies?.step(poses, this.ray.eyeX, this.ray.eyeZ, crowd.crowdSeconds, dt, this.sight);
+    for (let dog = 0; dog < dogs.loose.length; dog++) dogs.loose[dog] = this.shared!.isAstray(poses.count + dog) ? 1 : 0;
   }
 
   private throwStruck(crowd: CivilianCrowd): void {

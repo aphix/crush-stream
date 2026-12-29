@@ -13,7 +13,7 @@ import { SPRINT_SPEED } from "../present/walker-locomotion.ts";
 import { blankStrike, stood, type FigureStrike } from "../scenes/figure-strike.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { FASTEST, followAnchor, recordTarget, TORSO_ABOVE_FEET } from "./body-follow.ts";
-import { KEEP_RADIUS, NEAR_RADIUS, type BodyHost, type OpenWorldBodies } from "./openworld-bodies.ts";
+import { KEEP_RADIUS, NEAR_RADIUS, PLAYER_CLASS, type BodyHost, type OpenWorldBodies } from "./openworld-bodies.ts";
 import { idOf, kindOf, MEDICS_COUNT, PEOPLE_EXTRA, personOf } from "./people-index.ts";
 
 /** What a person recorded in the host's frame is drawn as on this machine. */
@@ -40,8 +40,7 @@ type SharedWorld = {
   ports: SharedPorts;
 };
 
-/** A body's class in the budget: players first, then every other recorded person (this machine's own civilians are the last, `OWN_CLASS` in the bodies). */
-const PLAYER_CLASS = 1;
+/** The class of every recorded person but a player (`PLAYER_CLASS`). */
 const OTHER_CLASS = 2;
 
 const _target: BodyMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0 };
@@ -379,6 +378,11 @@ export class OpenWorldShared {
   /** Whether a person of kind `kind` and id `id` exists in this build: a cable that names one past that is a peer's mistake. */
   knows(kind: number, id: number): boolean {
     return kind <= BODY_KIND.medic && id < this.idCounts[kind]!;
+  }
+
+  /** Whether nobody holds the leash of dog `person`: its body here is astray, or the host's records drew it this frame (they have a dog only when it is on the hook, down or on its way back). */
+  isAstray(person: number): boolean {
+    return this.drawnAs[person] !== DRAWN.none || this.world.bodies?.isAstray(person) === true;
   }
 
   /** `_target` as a row of her kind's pose table: upright at the target while she stands, else laid flat on her back, her head along the heading, so her torso is at the target. */

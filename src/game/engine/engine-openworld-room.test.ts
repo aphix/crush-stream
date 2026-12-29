@@ -2,6 +2,7 @@ import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { carAtWalker, shownResident } from "../ai/civilians/civilian-crowd.test-util.ts";
 import { actorOfCopSubject, DECISION_HZ, EVENT_KIND, FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
+import { putOnStreet, whelp } from "../ai/civilians/dog-homes.ts";
 import { CHEST_HEIGHT, LOOK, POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { legPositionAt, LegPose } from "../ai/civilians/civilian-leg.ts";
 import { historyLines } from "../ai/civilians/civilian-mood.ts";
@@ -417,6 +418,30 @@ describe("given a host and a guest in an open-world room, and a civilian in the 
     expect(r.host.director["bodies"]!.has(civilian), "control: the host let her body go").toBe(false);
     r.step(15);
     expect(guestBodies.followedCount(), "no body of the guest's follows the host's record").toBe(0);
+  });
+
+  // mutation: sed -i 's/dogs.loose\[dog\] = this.shared!.isAstray(/dogs.loose[dog] = this.bodies?.isAstray(/' src/game/engine/engine-openworld.ts
+  it("when the host's hook takes a dog of the table 60 m from the guest's eye, then on both machines nobody holds its leash", () => {
+    const r = room({ bodies: true });
+    open.push(r.hostNet, r.guestNet);
+    r.step(60 + MORNING_FRAMES);
+    const { poses, dogs, state } = r.host.director["crowd"]!;
+    for (const side of [r.host, r.guest]) {
+      whelp(side.director["crowd"]!.state, 0);
+      putOnStreet(side.director["crowd"]!.state, 0, 0, state.nextTick);
+    }
+    r.step(2);
+    expect(dogs.poses.shown[0], "control: it is out").toBe(1);
+    r.guest.eye.x = dogs.poses.x[0]!;
+    r.guest.eye.z = dogs.poses.z[0]! + 60;
+    r.step(10);
+    const looseOn = (side: Side): number => side.director["crowd"]!.dogs.loose[0]!;
+    expect([looseOn(r.host), looseOn(r.guest)], "before").toEqual([0, 0]);
+    const slot = r.host.director.hookBody(poses.count);
+    r.host.fake!.ropedSlots.add(slot);
+    r.step(10);
+    expect(r.guest.director["bodies"]!.has(poses.count), "control: no body of the guest's").toBe(false);
+    expect([looseOn(r.host), looseOn(r.guest)], "on the hook").toEqual([1, 1]);
   });
 
   it("when the link to the host is cut for 2 s, then the guest's body for her is the guest's own again", () => {

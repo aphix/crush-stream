@@ -198,6 +198,22 @@ describe("given a dog of the table the host's hook holds", () => {
     return rig;
   };
 
+  // mutation: sed -i 's/this.drawnAs\[person\] !== DRAWN.none || this.world.bodies/this.world.bodies/' src/game/engine/openworld-shared.ts
+  it.each([
+    ["near by", EYE_AWAY_M],
+    ["60 m off", FAR_EYE_AWAY_M],
+  ])("when a guest %s hears of it, then nobody holds its leash there from that frame on; and with no record she holds it", (_, eyeAway) => {
+    const rig = dogOut(eyeAway);
+    rig.run(0.2);
+    expect(rig.shared.isAstray(DOG_ROW), "before").toBe(false);
+    rig.handWritten.push({ civilian: DOG_ROW, x: 6, z: -4, posture: BODY_POSTURE.stand, torso: 0.4 });
+    rig.step();
+    expect(rig.shared.isAstray(DOG_ROW), "on the host's hook").toBe(true);
+    rig.handWritten.pop();
+    rig.run(10);
+    expect(rig.shared.isAstray(DOG_ROW), "let go and back").toBe(false);
+  });
+
   // mutation: sed -i 's/^    this.idCounts = Uint16Array.of(capacity, /    this.idCounts = Uint16Array.of(capacity - 1, /' src/game/engine/openworld-shared.ts
   it("when a guest near by hears of it, then a body of its own stands for the dog at the host's place", () => {
     const rig = dogOut(EYE_AWAY_M);
