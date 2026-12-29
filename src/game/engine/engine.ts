@@ -933,6 +933,26 @@ export class CrashEngine extends EngineGarage {
       shotSparks: (x, y, z, ray) => this.shotFx(_p.set(x, y, z), _n.set(-ray.dirX, -ray.dirY, -ray.dirZ)),
       shootProp: (ray, limit, vx, vz) => this.race.shootProp(ray, limit, vx, vz),
       propMet: (ray, limit) => this.race.propMet(ray, limit),
+      repairs: {
+        count: () => this.race.props.length,
+        serial: () => this.race.propsSerial,
+        broken: (out) => this.race.broken(out),
+        isTakenAway: (index) => this.race.isTakenAway(index),
+        isHeld: (index) => this.race.isHeld(index),
+        canStand: (index) => this.race.canStand(index),
+        takeAway: (index) => this.race.takeAway(index),
+        mend: (index, swing) => this.race.mend(index, swing),
+        reachOf: (index) => this.race.reachOf(index),
+        placeOf: (index, out) => {
+          const spot = this.race.props[index]!;
+          out.isDown = this.race.propKnocked(index);
+          const lies = out.isDown && this.ragdolls.propAt(index, _p, _v);
+          out.x = spot.x;
+          out.z = spot.z;
+          out.lieX = lies ? _p.x : spot.x;
+          out.lieZ = lies ? _p.z : spot.z;
+        },
+      },
       ownFigure: () => (this.onFoot.footView === "first" ? null : this.onFoot.interact.figure()),
       seats: () => this.onFoot.interact.seatRows(),
       hookWallHits: (listener) => {

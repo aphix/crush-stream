@@ -98,6 +98,7 @@ import type { CrowdGaze } from "../present/civilian-gaze.ts";
 import type { DrawnFloor } from "../present/civilian-pose.ts";
 import { CellOfficer, type HeldIn, type StationCells, stationCells } from "./engine-openworld-cells.ts";
 import { MEDICS, OpenWorldMedics } from "./engine-openworld-medics.ts";
+import { CityWorks, type RepairPorts } from "./city-works.ts";
 import { ServiceCars, TOW_CAR } from "./engine-openworld-services.ts";
 import { CityAwaited } from "./engine-openworld-joining.ts";
 import { isOutOfCar, OUT_HOW } from "../ai/civilians/out-of-car.ts";
@@ -238,6 +239,8 @@ const NO_PLACES: readonly Place[] = [];
 /** Somebody of the city's sits on a seat whose hips are this near (m) hers. */
 const SITS_ON = 0.4;
 const NO_CELLS: readonly Cell[] = [];
+/** A thing knocked down in the street, a lamp's length of it, is this wide (m) to an eye. */
+const REPAIR_SEEN_M = 2;
 /** A fist flies so high (m) over the feet of whoever strikes. */
 const FIST_HEIGHT = 1.3;
 
@@ -382,6 +385,8 @@ export type OpenWorldPorts = {
   seats(): Float64Array;
   /** How far along the ray the nearest standing knockable prop nearer than `limit` m is, Infinity for none; nothing is knocked (`RaceField.propMet`). */
   propMet(ray: LookRay, limit: number): number;
+  /** The course's things as City Works mends them; absent: nothing is mended (a harness without a course). */
+  repairs?: RepairPorts;
 };
 
 /** The city's services as drawn: each body on the car it is now (`ServiceCars.carOf`), and the litter near the eye. */
@@ -404,6 +409,8 @@ export class OpenWorldDirector {
   private feedSigns: FeedSigns | null = null;
   private facades: FacadeArt | null = null;
   private law: OpenWorldLaw | null = null;
+  /** The crew that mends the street, on the machine that has the city; null on a guest. */
+  works: CityWorks | null = null;
   private medics: OpenWorldMedics | null = null;
   /** Where the ambulance is: noted in the log by the host, read from it by a client (which has no traffic). */
   private readonly stages = new AmbulanceStages();
@@ -1328,6 +1335,7 @@ export class OpenWorldDirector {
     this.life = null;
     this.headstones = null;
     this.law = null;
+    this.works = null;
     this.medics = null;
     this.openers.others = [];
     this.auto = null;
@@ -1489,7 +1497,10 @@ export class OpenWorldDirector {
     if (index >= people) return this.hookCop(index - people, actor);
     this.interiors?.holdFloorAt(crowd.poses.x[index]!, crowd.poses.z[index]!);
     const slot = this.bodies.stand(crowd.poses, index, eyeX, eyeZ);
-    if (slot >= 0 && index < crowd.poses.count) this.law?.releaseSuspect(index);
+    if (slot >= 0 && index < crowd.poses.count) {
+      crowd.befell?.(index, OUT_HOW.work);
+      this.law?.releaseSuspect(index);
+    }
     return slot;
   }
 
@@ -1958,6 +1969,7 @@ export class OpenWorldDirector {
     this.medics!.heard = false;
     this.serviceCars.takeOver();
     this.startCars(map, crowd);
+    this.works = this.makeWorks(map, crowd, seed);
     // Patrol cars are leased when the law is made.
     this.law?.dispose();
     this.law = this.makeLaw(map, crowd, seed, this.gaze!);
@@ -2041,6 +2053,7 @@ export class OpenWorldDirector {
     if (this.art !== null) this.art.stoops = crowd.stoops;
     if (this.animals !== null) this.animals.stoops = crowd.stoops;
     this.closedPlaces = new Uint8Array(crowd.state.index.placeCount);
+    this.works = client ? null : this.makeWorks(map, crowd, key & CROWD_SEED_MASK);
     this.law = this.makeLaw(map, crowd, key & CROWD_SEED_MASK, gaze);
     this.medics = new OpenWorldMedics(gaze.follow(this.ports.makeArt(MEDICS.count), MEDICS.count));
     this.openers.others = this.law === null ? [this.medics.poses] : [this.law.copPoses, this.medics.poses];
@@ -2156,11 +2169,23 @@ export class OpenWorldDirector {
     this.lights = null;
   }
 
+  /** The crew, with this machine's eyes and wherever a guest could look from; none without a course to mend. */
+  private makeWorks(map: OpenWorldMap, crowd: CivilianCrowd, seed: number): CityWorks | null {
+    const { repairs, law } = this.ports;
+    if (repairs === undefined) return null;
+    const { sight } = this;
+    const eyes = {
+      seen: (x: number, z: number) => sight.seen(x, z, REPAIR_SEEN_M) || sight.somePlayerCouldSee(x, z, REPAIR_SEEN_M),
+      anyoneNear: (x: number, z: number) => this.culling.anyoneNear(x, z, this.ray.eyeX, this.ray.eyeZ),
+    };
+    return new CityWorks(crowd, map, repairs, eyes, law?.lineOfSight ?? null, seed);
+  }
+
   /** The police, made after the traffic (they lease its cars); none where the engine gives no law ports. */
   private makeLaw(map: OpenWorldMap, crowd: CivilianCrowd, seed: number, gaze: OpenWorldGaze): OpenWorldLaw | null {
     const extra = this.ports.law;
     if (extra === undefined) return null;
-    return new OpenWorldLaw(map, crowd, { shared: () => this.shared, now: () => this.ports.now(), threw: (person, slot) => this.shared?.threw(person, slot), makeArt: (capacity) => gaze.follow(this.ports.makeArt(capacity), capacity), throwFigure: (strike, look) => this.ports.throwFigure(strike, look), anyoneNear: (x, z) => this.culling.anyoneNear(x, z, this.ray.eyeX, this.ray.eyeZ), traffic: () => this.traffic, getaway: getawayPorts({ traffic: () => this.traffic, riders: (car) => this.cityRiders(car), putOut: (car, seat, how) => this.putOut(car, seat, how), getawayCarOf: (resident) => this.people.getawayCarOf(resident) }), ownerOf: (carIndex) => this.traffic?.cityOwnerOf(carIndex) ?? -1, solids: () => extra.solids(), hunters: extra.hunters, driverActor: (carIndex) => this.ports.driverOf(carIndex), driverOut: (carIndex, how) => this.putOut(carIndex, SEAT_DRIVER, how), playerBusted: (carIndex, seconds) => extra.playerBusted(carIndex, seconds), sirens: (carIndex, on) => extra.sirens(carIndex, on), lineOfSight: extra.lineOfSight, actorPlace: (actor, out) => this.ports.seated?.(actor) !== true && this.ports.actorPlace(actor, out), ownActor: () => this.ports.ownActor(), graced: (actor) => this.grace.has(actor), placeCarNear: (actor, x, z, yaw) => this.ports.placeCarNear(actor, x, z, yaw), footArrest: extra.footArrest, actorDoes: (actor, out) => extra.actorDoes(actor, out), fells: (actor, vx, vy, vz) => extra.fells(actor, vx, vy, vz), cars: () => this.ports.cars() }, seed);
+    return new OpenWorldLaw(map, crowd, { crew: () => this.works, shared: () => this.shared, now: () => this.ports.now(), threw: (person, slot) => this.shared?.threw(person, slot), makeArt: (capacity) => gaze.follow(this.ports.makeArt(capacity), capacity), throwFigure: (strike, look) => this.ports.throwFigure(strike, look), anyoneNear: (x, z) => this.culling.anyoneNear(x, z, this.ray.eyeX, this.ray.eyeZ), traffic: () => this.traffic, getaway: getawayPorts({ traffic: () => this.traffic, riders: (car) => this.cityRiders(car), putOut: (car, seat, how) => this.putOut(car, seat, how), getawayCarOf: (resident) => this.people.getawayCarOf(resident) }), ownerOf: (carIndex) => this.traffic?.cityOwnerOf(carIndex) ?? -1, solids: () => extra.solids(), hunters: extra.hunters, driverActor: (carIndex) => this.ports.driverOf(carIndex), driverOut: (carIndex, how) => this.putOut(carIndex, SEAT_DRIVER, how), playerBusted: (carIndex, seconds) => extra.playerBusted(carIndex, seconds), sirens: (carIndex, on) => extra.sirens(carIndex, on), lineOfSight: extra.lineOfSight, actorPlace: (actor, out) => this.ports.seated?.(actor) !== true && this.ports.actorPlace(actor, out), ownActor: () => this.ports.ownActor(), graced: (actor) => this.grace.has(actor), placeCarNear: (actor, x, z, yaw) => this.ports.placeCarNear(actor, x, z, yaw), footArrest: extra.footArrest, actorDoes: (actor, out) => extra.actorDoes(actor, out), fells: (actor, vx, vy, vz) => extra.fells(actor, vx, vy, vz), cars: () => this.ports.cars() }, seed);
   }
 
   /** Where civilian (or, `cop`, foot cop) `id` really is into `out` when that is not where the crowd (the law) has them: a body that fell or hangs on a cable, a figure thrown and lying, somebody run down whom nothing lies for here. */

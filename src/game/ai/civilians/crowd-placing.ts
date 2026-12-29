@@ -152,7 +152,7 @@ export class CrowdPlacing {
   standOut(resident: number, seconds: number, state: CityState, poses: CrowdPoses, groundY: number, activityReader: typeof readActivity): void {
     const reading = this.reading;
     activityReader(state, resident, seconds, reading);
-    poses.age[resident] = drawnAgeOf(state, resident, dayOf(Math.floor(seconds * DECISION_HZ), state.startHour));
+    this.dress(resident, seconds, state, poses);
     this.describe(resident, false, state, poses);
     poses.x[resident] = reading.x;
     poses.z[resident] = reading.z;
@@ -161,6 +161,15 @@ export class CrowdPlacing {
     poses.stride[resident] = 0;
     poses.feetY[resident] = groundY;
     poses.shown[resident] = 1;
+  }
+
+  /** What `resident` looks like at crowd time `seconds`, for one drawn where her row does not have her. */
+  dress(resident: number, seconds: number, state: CityState, poses: CrowdPoses): void {
+    const tick = Math.floor(seconds * DECISION_HZ);
+    poses.age[resident] = drawnAgeOf(state, resident, dayOf(tick, state.startHour));
+    poses.look[resident] = lookOf(state.seed, state.ints, resident * RESIDENT_INT_STRIDE);
+    poses.colouring[resident] = colouringOf(state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.descent]!);
+    poses.marks[resident] = marksWord(state, resident, tick);
   }
 
   /** Someone asleep, from the reading just taken: drawn in her bed and nowhere in the street's way. */

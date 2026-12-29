@@ -83,8 +83,8 @@ export const MOVING_SPEED = 0.1;
 /** Pairs each body lists as the lower of the two: a ninth neighbour inside reach is a mob, not a street. The grid's cells hash by position (a power of two). */
 export const PAIRS_PER_BODY = 8;
 export const SEPARATION_CELLS = 2048;
-/** Bodies on foot the crowd makes room for: a room's eight players, the law's four foot cops, the ambulance's two medics and the rubbish collector. */
-export const WALKER_CAPACITY = 15;
+/** Bodies on foot the crowd makes room for: a room's eight players, the law's four foot cops, the ambulance's two medics, the rubbish collector and the worker on street repairs. */
+export const WALKER_CAPACITY = 16;
 /** Bodies closer than this (m) have no direction between them: they part along +x. */
 export const COINCIDENT_DISTANCE = 1e-4;
 

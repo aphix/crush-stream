@@ -81,7 +81,7 @@ describe("given a host and a guest on foot, and a bench, a lamp, a hydrant and a
       });
     }
 
-    // mutation: sed -i 's/^    if ((row >= 0 \&\& this.moved.who\[row\]! < MAX_CARS) || this.host.hooked(i)) return false;/    if (this.host.hooked(i)) return false;/' src/game/engine/engine-race-field.ts
+    // mutation: sed -i 's/^    return (row >= 0 \&\& this.moved.who\[row\]! < MAX_CARS) || this.host.hooked(i);/    return this.host.hooked(i);/' src/game/engine/engine-race-field.ts
     it(`when the host resets the scene while the guest holds a bin over ${name}, then he holds it still and stands where he stood, his scene is not cleared, and what was clear swings up`, async () => {
       const { r, race, cleared, one, told } = await street(link);
       const bench = one(PREFAB.bench);
@@ -123,7 +123,7 @@ describe("given a host and a guest on foot, and a bench, a lamp, a hydrant and a
       expect(cleared.mock.calls.length, "scenes cleared").toBe(0);
     });
 
-    // mutation: sed -i 's/ || this.host.hooked(i)) return false;/) return false;/' src/game/engine/engine-race-field.ts
+    // mutation: sed -i 's/ || this.host.hooked(i);/;/' src/game/engine/engine-race-field.ts
     it(`when the host resets the scene while a cable of the guest's is out and a hook is on a bench over ${name}, then his cable and that bench stay as they are and another bench stands`, async () => {
       const { r, race, cleared, one } = await street(link);
       const tied = one(PREFAB.bench);

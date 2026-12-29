@@ -19,7 +19,9 @@ export function applyOutOfCar(state: CityState, resident: number, tick: number):
   const how = state.outOfCars.how[resident]!;
   if (ints[base + RESIDENT_INT.alive] === 0 || (ints[base + RESIDENT_INT.flags]! & (FLAG.hurt | FLAG.custody)) !== 0) return;
   endFight(state, resident);
-  leaveCar(state, resident, tick);
+  const worked = how === OUT_HOW.work;
+  // One on repairs sat in no car: hers may stand at her work.
+  if (!worked) leaveCar(state, resident, tick);
   // One who fell out is run down as anyone (`knockResident`): that event is the next.
   if (how === OUT_HOW.fell) return;
   // After `leaveCar`, which works out the needs of whoever rode with her: what is planned next keeps the ones worked out last.
@@ -28,13 +30,13 @@ export function applyOutOfCar(state: CityState, resident: number, tick: number):
   const bound = ints[base + RESIDENT_INT.place]!;
   const home = ints[base + RESIDENT_INT.home]!;
   const purpose = ints[base + RESIDENT_INT.legPurpose]!;
-  const stay = Math.max(1, ints[base + RESIDENT_INT.nextDecisionTick]! - ints[base + RESIDENT_INT.arriveTick]!);
-  noteEvent(state, resident, how === OUT_HOW.pulled ? EVENT_CODE.pulledFromCar : EVENT_CODE.leftCar, NO_PLACE, tick);
+  const stay = Math.max(1, ints[base + RESIDENT_INT.nextDecisionTick]! - Math.max(tick, ints[base + RESIDENT_INT.arriveTick]!));
+  if (!worked) noteEvent(state, resident, how === OUT_HOW.pulled ? EVENT_CODE.pulledFromCar : EVENT_CODE.leftCar, NO_PLACE, tick);
   fromTheCar.start = tick;
   fromTheCar.pace = state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!;
   fromTheCar.from = state.outOfCars.node[resident]!;
-  const shaken = how === OUT_HOW.fled || traitOf(state, resident, TRAIT.neuroticism) >= SHAKEN;
-  if (!shaken && bound !== home && bound !== NO_PLACE && planLeg(state, resident, tick, bound, purpose, stay, false, fromTheCar)) return;
+  const shaken = !worked && (how === OUT_HOW.fled || traitOf(state, resident, TRAIT.neuroticism) >= SHAKEN);
+  if (!shaken && (worked || bound !== home) && bound !== NO_PLACE && planLeg(state, resident, tick, bound, purpose, stay, false, fromTheCar)) return;
   const inside = FLEE_INSIDE_MINUTES * TICKS_PER_GAME_MINUTE;
   if (!planLeg(state, resident, tick, home, shaken ? PURPOSE.flee : NEED.rest, inside, false, fromTheCar)) stayPut(state, resident, tick, home, inside, NEED.rest);
 }

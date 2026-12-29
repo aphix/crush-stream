@@ -41,6 +41,7 @@ export const PLACE_NAMES = {
   cardRoom: "the laundry's back room",
   redLamp: "the red lamp door",
   shelter: "St. Brendan's Shelter",
+  cityWorks: "City Works",
 } as const;
 
 export const PARK_NAME = "Moore Park";
@@ -178,6 +179,7 @@ export const UNITS: readonly Unit[] = [
   { in: LAUNDROMAT.name, kind: PLACE_KIND.hangout, sector: SECTOR.cards, level: 0, name: PLACE_NAMES.cardRoom, hours: [20, 4], interior: "cards" },
   { in: BARBER.name, kind: PLACE_KIND.hangout, sector: SECTOR.redLamp, level: 1, name: PLACE_NAMES.redLamp, hours: [19, 3], interior: "parlor" },
   { in: CHURCH.name, kind: PLACE_KIND.home, sector: SECTOR.shelter, level: 0, name: PLACE_NAMES.shelter, interior: "shelter" },
+  { in: POLICE_STATION.name, kind: PLACE_KIND.work, sector: SECTOR.works, level: 1, name: PLACE_NAMES.cityWorks, hours: [7, 19] },
 ];
 
 /** The houses with a studio in their top front room: whoever works at Top Light Studio lives in one (`findWorkplace`). */
