@@ -86,12 +86,13 @@ describe("given a host and a guest on foot, and a bench, a lamp, a hydrant and a
     // mutation: sed -i 's/^    if (isAway) this.takeAway(i);$//' src/game/engine/engine-race-field.ts
     // mutation: sed -i 's/^      ports.mend(index, false);$/      void 0;/' src/game/engine/city-works.ts
     it(`when City Works takes things away and mends them while others fall over ${name}, then the street is the same on both machines each time all is heard, and whole at the end`, async () => {
-      const { r, race, cleared, one, down } = await street(link);
+      const { r, race, cleared, one, down, told } = await street(link);
       const things = [PREFAB.bench, PREFAB.acornLamp, PREFAB.hydrant, PREFAB.litterBin].map(one);
       const spots = things.map((index) => race.props[index]!);
       const eyes = { watched: spots[0]! };
       const isWatched = (x: number, z: number): boolean => hypot2(x - eyes.watched.x, z - eyes.watched.z) < 1;
-      const works = new CityWorks(r.host.city, r.host.city.state.map, repairPortsOf(race), { seen: isWatched, anyoneNear: () => false }, null, 1);
+      const lies = new Map(things.map((index, at) => [index, { x: spots[at]!.x + 6, z: spots[at]!.z }]));
+      const works = new CityWorks(r.host.city, r.host.city.state.map, repairPortsOf(race, lies), { seen: isWatched, anyoneNear: () => false }, null, 1);
       let now = r.host.city.crowdSeconds;
       const crewSteps = (seconds: number): void => {
         for (let second = 0; second < seconds; second++) works.step((now += 1.01));
@@ -104,9 +105,10 @@ describe("given a host and a guest on foot, and a bench, a lamp, a hydrant and a
         for (const index of things) works.book.dueTick[index] = 1;
         crewSteps(3);
         r.step(HEARD);
-        expect(things.map((index) => race.propKnocked(index)), `round ${round}: only the one he looks at is down`).toEqual(things.map((_, at) => at === round));
+        expect(things.map((index) => race.propKnocked(index)), `round ${round}: only the one whose spot he looks at is down, and gone`).toEqual(things.map((_, at) => at === round));
         expect(down()[1]!.join(), `round ${round}: off their spots, the guest's`).toBe(down()[0]!.join());
-        expect(r.guest.world.race["repairs"][things[round]!], "how often the one that lies stood up, the guest's").toBe(race["repairs"][things[round]!]);
+        expect(r.guest.world.race["repairs"][things[round]!], "how often that one stood up and that it is gone, the guest's").toBe(race["repairs"][things[round]!]);
+        expect(told.get(things[round]!)!.at(-1), "the last his engine was told of it").toBe("gone");
       }
       eyes.watched = { ...spots[0]!, x: 1e6 };
       crewSteps(3);

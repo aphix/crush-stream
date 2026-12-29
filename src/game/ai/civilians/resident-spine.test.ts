@@ -135,7 +135,7 @@ describe("given the spine's rows, the words and moods the look-at panel and the 
 
   it("when an activity is worded for the bubble, then each code reads the hand-kept words", () => {
     const words = Array.from({ length: PROBE_CODES }, (_, code) => activityLine(code));
-    const ofDailyLife = ["asleep", "paying respects", "out with a child", "holding a grown-up's hand", "pushing a baby carriage", "picking something up", "using a trash can", "reeling", "dancing", "raising a glass", "sweeping up", "singing", "howling at the moon", "hugging a post", "wearing a trash can", "giving up, hands in the air", "climbing a ladder", "feeding a stray", "walking the dog", null, "having a stretch", "checking the time", "shivering", null, "swaying", "painting", "tackling somebody", "dragging somebody off"];
+    const ofDailyLife = ["asleep", "paying respects", "out with a child", "holding a grown-up's hand", "pushing a baby carriage", "picking something up", "using a trash can", "reeling", "dancing", "raising a glass", "sweeping up", "singing", "howling at the moon", "hugging a post", "wearing a trash can", "giving up, hands in the air", "climbing a ladder", "feeding a stray", "walking the dog", null, "having a stretch", "checking the time", "shivering", null, "swaying", "painting", "tackling somebody", "dragging somebody off", "repairing something"];
     const expected = [...OLD_ACTIVITY_WORDS, "getting into a patrol car", "getting out of a patrol car", ...ofDailyLife];
     expect(firstMismatch(words, Array.from({ length: PROBE_CODES }, (_, code) => expected[code] ?? null)), "activity words by code").toBeUndefined();
   });
