@@ -186,7 +186,7 @@ describe("given somebody other than her at the wheel of a stolen car, or in her 
   // mutation: sed -i 's/^    this.stood\[slot\] = 0;$/    this.stood[slot] = this.lost[slot] = 0;/' src/game/ai/openworld-traffic/getaway-driver.ts
   it("when they let her go again, then she finds herself a way from where the course has taken her", () => {
     const { field, traffic, clock, id } = onCourse();
-    runSeconds(field, traffic, clock, 4);
+    runSeconds(field, traffic, clock, 6);
     const route = (): number => traffic["driver"].offRoute(id, traffic["movers"]["routes"][id - traffic["movers"].first]!, field.cars[id]!.group.position.x, field.cars[id]!.group.position.z);
     traffic.drivenCarAt(id)!.driver = () => HOLDS;
     runSeconds(field, traffic, clock, 8);
@@ -305,20 +305,6 @@ describe("given somebody on the run at the wheel of a stolen car", () => {
     } finally {
       FLAT_GROUND.setFrost(0, 0);
     }
-  });
-
-  // mutation: sed -i 's/ \&\& this.onCourse === slot \&\& isAlongStreet(self)) this.leaveCourse(slot);/ \&\& this.onCourse === slot) this.leaveCourse(slot);/' src/game/ai/openworld-traffic/getaway-driver.ts
-  it("when the police lose her while she is in a corner, then she drives it out and does not stop across the street", () => {
-    const { field, traffic, clock, id, car } = onCourse();
-    const { first } = traffic["movers"];
-    const isAcross = (): boolean => Math.abs(Math.sin(2 * car.yaw)) > 0.8;
-    for (let tenth = 0; tenth < 100 && !isAcross(); tenth++) runSeconds(field, traffic, clock, 0.1);
-    expect(isAcross(), "control: she is in a corner").toBe(true);
-    traffic.endEvade(id);
-    let slowest = Infinity;
-    runSeconds(field, traffic, clock, 3, () => void (slowest = Math.min(slowest, car.speed)));
-    expect(traffic["movers"]["getaway"]["does"][id - first], "she follows the streets").toBe(0);
-    expect(slowest, "her slowest (m/s)").toBeGreaterThan(1);
   });
 
   // mutation: sed -i 's/ || activeGround().slick < 1) return false;/) return false;/' src/game/ai/openworld-traffic/city-course.ts

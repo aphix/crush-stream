@@ -6,6 +6,7 @@ import { endFight } from "./civilian-plan.ts";
 import { isOffStreet, markDirty, type CityState } from "./civilian-state.ts";
 import { letGoOfChild } from "./society-children.ts";
 import { hasLogged } from "./society-custody.ts";
+import { slipLeash } from "./society-dog-walks.ts";
 import { releaseSeat } from "./society-seats.ts";
 
 /** Whether the police can have had anything to do with `resident`: alive, out of hospital, not behind bars already. */
@@ -29,6 +30,7 @@ function want(state: CityState, resident: number, seconds: number, ticks: number
 export function applyRan(state: CityState, resident: number, seconds: number): void {
   if (!isAtLarge(state, resident)) return;
   want(state, resident, seconds, FIGHT_WANTED_TICKS);
+  slipLeash(state, resident, seconds);
   endFight(state, resident);
   note(state, resident, EVENT_CODE.ranFromPolice, seconds);
   markDirty(state, resident);
@@ -47,6 +49,7 @@ export function applyGetaway(state: CityState, resident: number, seconds: number
   if (!isAtLarge(state, resident)) return;
   want(state, resident, seconds, 2 * FIGHT_WANTED_TICKS);
   letGoOfChild(state, resident);
+  slipLeash(state, resident, seconds);
   releaseSeat(state, resident);
   const base = resident * RESIDENT_INT_STRIDE;
   const until = tickAt(seconds) + OFF_STREET_TICKS[EVENT_KIND.getaway]!;
