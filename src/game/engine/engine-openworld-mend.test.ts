@@ -105,7 +105,7 @@ describe("given a host and a guest on foot, and a bench, a lamp, a hydrant and a
         for (const index of things) works.book.dueTick[index] = 1;
         crewSteps(3);
         r.step(HEARD);
-        expect(things.map((index) => race.propKnocked(index)), `round ${round}: only the one whose spot he looks at is down, and gone`).toEqual(things.map((_, at) => at === round));
+        expect(things.map((index) => race.propKnocked(index)).join(), `round ${round}: only the one whose spot he looks at is down, and gone`).toBe(things.map((_, at) => at === round).join());
         expect(down()[1]!.join(), `round ${round}: off their spots, the guest's`).toBe(down()[0]!.join());
         expect(r.guest.world.race["repairs"][things[round]!], "how often that one stood up and that it is gone, the guest's").toBe(race["repairs"][things[round]!]);
         expect(told.get(things[round]!)!.at(-1), "the last his engine was told of it").toBe("gone");

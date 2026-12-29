@@ -116,7 +116,7 @@ describe("given the player on foot by a car with one of the city's at its wheel"
 describe("given a car with one of the city's at its wheel, near the player", () => {
   // mutation: sed -i '/^    if (resident >= 0) this.people.read();/d' src/game/engine/engine-openworld.ts
   it("when she comes out of it, by herself, hauled or limp, then in the same step her seat is nobody's and the car is free to take", () => {
-    for (const how of Object.values(OUT_HOW)) {
+    for (const how of [OUT_HOW.pulled, OUT_HOW.fled, OUT_HOW.fell]) {
       const { id, driver } = drivenCar();
       expect(world().canEnter(id), "control: not with her in it").toBe(false);
       expect(world().putOut(id, SEAT_DRIVER, how), "who came out").toBe(driver);

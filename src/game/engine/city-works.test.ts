@@ -12,6 +12,7 @@ import { mulberry32 } from "../world/placements.ts";
 import { IDLE_FOOT_ARREST } from "../ai/openworld-crime/crime-fixture.test-util.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
 import { BODY_KIND, makeBodyFrame } from "../net/body-codec.ts";
 import { PREFAB } from "../world/constants.ts";
 import { setGround } from "../world/ground.ts";
@@ -285,7 +286,7 @@ describe("given a worker of City Works out in the street, watched by a player", 
     const drawn = [crowd.poses.look[worker], crowd.poses.age[worker]];
     crowd.poses.look[worker] = -1;
     crowd.dress(worker);
-    expect(drawn, "her look and age").toEqual([crowd.poses.look[worker], crowd.poses.age[worker]]);
+    expect(drawn.join(), "her look and age").toBe([crowd.poses.look[worker], crowd.poses.age[worker]].join());
     expect(run(200, () => crowd.poses.activity[worker] === ACTIVITY.mend), "she kneels at it").toBe(true);
   });
 
@@ -368,7 +369,7 @@ describe("given a worker of City Works out in the street, watched by a player", 
     guest.hear(crowd.eventLog());
     guest.step(state.seconds, [], false);
     expect(stateDigest(guest.state), "the guest's city").toBe(stateDigest(crowd.state));
-    expect([intOf(crowd, worker, RESIDENT_INT.place), intOf(crowd, worker, RESIDENT_INT.legPurpose)], "bound for").toEqual([DEPOT, NEED.work]);
+    expect([intOf(crowd, worker, RESIDENT_INT.place), intOf(crowd, worker, RESIDENT_INT.legPurpose)].join(), "bound for").toBe([DEPOT, NEED.work].join());
     expect(legPose(crowd.state, worker, state.seconds, crowd.state.pose), "on foot").toBe(true);
   });
 });
@@ -420,7 +421,7 @@ describe("given a host and a guest in one city, and a worker sent out on the hos
     const [mine, his] = [host.city!.poses, guest.city!.poses];
     expect(his.shown[worker], "drawn on the guest's").toBe(1);
     expect(hypot2(his.x[worker]! - mine.x[worker]!, his.z[worker]! - mine.z[worker]!), "between the two (m)").toBeLessThan(0.3);
-    expect([his.activity[worker], his.look[worker], his.colouring[worker], his.age[worker]], "what she does and looks like").toEqual([ACTIVITY.mend, mine.look[worker], mine.colouring[worker], mine.age[worker]]);
+    expect([his.activity[worker], his.look[worker], his.colouring[worker], his.age[worker]].join(), "what she does and looks like").toBe([ACTIVITY.mend, mine.look[worker], mine.colouring[worker], mine.age[worker]].join());
     expect(guest.works, "a crew on the guest's machine").toBeNull();
   });
 });
@@ -443,7 +444,7 @@ describe("given a crew at work on a street full of broken things", () => {
       works["goTo"](index, tickAt(from.seconds));
     };
     const tenSeconds = (): void => {
-      for (let step = 0; step < 600; step++) works.step((state.seconds += 1 / 60));
+      for (let step = 0; step < 600; step++) works.step((state.seconds += 1 / FRAME_HZ));
     };
     const bytes = untilQuiet(() => {
       again();

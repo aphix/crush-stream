@@ -556,6 +556,16 @@ describe("given the hook aimed at the drawn people of the open world", () => {
     expect(released).toHaveBeenCalledWith(c);
   });
 
+  // mutation: sed -i 's/^      crowd.befell?.(index, OUT_HOW.work);$//' src/game/engine/engine-openworld.ts
+  it("when the fire takes a civilian, then the crew that has her out on repairs is told, so that she comes off them", () => {
+    const harness = hostWithBodies();
+    const c = shownOnTheHost(harness);
+    const told: number[] = [];
+    harness.crowd().befell = (resident) => void told.push(resident);
+    expect(harness.director.hookBody(c), "a body for her").toBeGreaterThanOrEqual(0);
+    expect(told.join(), "whom it befell").toBe(String(c));
+  });
+
   it("when the fire takes a civilian, then the host logs her release from the police for every peer's law", () => {
     const harness = hostWithBodies();
     const c = shownOnTheHost(harness);
