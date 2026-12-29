@@ -2,7 +2,7 @@ import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { carAtWalker, shownResident } from "../ai/civilians/civilian-crowd.test-util.ts";
 import { actorOfCopSubject, DECISION_HZ, EVENT_KIND, FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
-import { CHEST_HEIGHT, POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
+import { CHEST_HEIGHT, LOOK, POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { legPositionAt, LegPose } from "../ai/civilians/civilian-leg.ts";
 import { historyLines } from "../ai/civilians/civilian-mood.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
@@ -340,7 +340,7 @@ function worstPoseGap(r: ReturnType<typeof room>): { gap: number; shown: number 
 function personAlone(crowd: CivilianCrowd, walks: boolean | null = null): number {
   const { count, shown, x, z, speed, activity } = crowd.poses;
   const out = Array.from({ length: count }, (_, resident) => resident).filter((resident) => shown[resident] === 1);
-  return out.find((resident) => !crowd.isAnimal(resident) && (walks === null || (speed[resident]! > 0 === walks && activity[resident] === ACTIVITY.none && sizeOf(crowd.poses, resident) === 1)) && out.every((other) => other === resident || hypot2(x[other]! - x[resident]!, z[other]! - z[resident]!) > ALONE_M)) ?? -1;
+  return out.find((resident) => crowd.poses.look[resident]! >>> LOOK.speciesShift === SPECIES.person && (walks === null || (speed[resident]! > 0 === walks && activity[resident] === ACTIVITY.none && sizeOf(crowd.poses, resident) === 1)) && out.every((other) => other === resident || hypot2(x[other]! - x[resident]!, z[other]! - z[resident]!) > ALONE_M)) ?? -1;
 }
 
 describe("given a host and a guest in a room of the open world, each with the engine's crowd director as its crowd link", () => {
@@ -535,7 +535,7 @@ describe("given a host and two guests in an open-world room, the first guest on 
     startWalking(r, 0);
     r.step(20);
     const bodies = r.host.director["bodies"]!;
-    const person = personOf(BODY_KIND.player, GUEST_CAR, r.host.director["crowd"]!.poses.count);
+    const person = personOf(BODY_KIND.player, GUEST_CAR, r.host.director["crowd"]!.poses.bodies);
     const slot = r.host.fake!.started.map((start) => start.slot).find((candidate) => bodies.personOfSlot(candidate) === person);
     expect(slot, "the host stood a body for him").toBeDefined();
     r.host.fake!.ropedSlots.add(slot!);
@@ -754,7 +754,7 @@ describe("given a civilian whom the host's car runs down", () => {
     r.step(guest.comesAfter);
     comes();
     r.step(AFTERMATH_FRAMES);
-    const person = personOf(BODY_KIND.civilian, resident, hostCrowd.poses.count);
+    const person = personOf(BODY_KIND.civilian, resident, hostCrowd.poses.bodies);
     const hostShared = r.host.director.peopleShared!;
     const guestShared = r.guest.director.peopleShared!;
     const guestBodies = r.guest.director["bodies"]!;
@@ -963,7 +963,7 @@ describe("given a host and two guests in an open-world room, the first guest on 
     startWalking(r, 0);
     r.step(20);
     const bodies = r.host.director["bodies"]!;
-    const person = personOf(BODY_KIND.player, GUEST_CAR, r.host.director["crowd"]!.poses.count);
+    const person = personOf(BODY_KIND.player, GUEST_CAR, r.host.director["crowd"]!.poses.bodies);
     const slot = r.host.fake!.started.map((start) => start.slot).find((candidate) => bodies.personOfSlot(candidate) === person);
     expect(slot, "control: the host stood a body for him").toBeDefined();
     expect(r.host.director.playerSlot(GUEST_CAR), "the slot the host names as his").toBe(slot);

@@ -6,7 +6,7 @@ import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
 import { packCity } from "./city-snapshot.ts";
 import { tickAt } from "./civilian-clock.ts";
 import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, NEVER_TICK, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, NEVER_TICK, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { carGap, punchGap } from "./civilian-contact.ts";
 import {
   BODY_GAP,
@@ -115,12 +115,13 @@ export class CivilianCrowd {
     this.remote = remote;
     this.map = map;
     const { capacity } = remote.state;
-    this.poses = createCrowdPoses(capacity);
+    const { dogs } = remote.state;
+    this.poses = createCrowdPoses(capacity, dogs.capacity);
     this.separation = new CrowdSeparation(capacity);
-    this.dogs = new DogPlacing(remote.state.dogs.capacity, remote.state.map.places);
+    this.dogs = new DogPlacing(dogs.capacity, remote.state.map.places, this.poses);
     this.log = new CrowdEventLog(capacity, remote);
     this.placing = new CrowdPlacing(capacity);
-    this.aftermath = new CrowdAftermath(capacity);
+    this.aftermath = new CrowdAftermath(this.poses.bodies);
     this.bumpSince = new Float64Array(capacity).fill(-Infinity);
     this.hitSince = new Float64Array(capacity).fill(-Infinity);
     this.bumpPartner = new Int32Array(capacity).fill(-1);
@@ -401,7 +402,7 @@ export class CivilianCrowd {
       const first = pairFirst[at]!;
       const second = pairSecond[at]!;
       const byWalker = second >= separation.capacity;
-      if (separation.fixed[first] === 1 || (!byWalker && separation.fixed[second] === 1) || this.isAnimal(first) || (!byWalker && this.isAnimal(second))) continue;
+      if (separation.fixed[first] === 1 || (!byWalker && separation.fixed[second] === 1)) continue;
       if (closing >= BUMP_CLOSING_SPEED) {
         this.startBump(first, byWalker ? NOT_A_CIVILIAN : second, seconds);
         if (!byWalker) this.startBump(second, first, seconds);
@@ -468,7 +469,8 @@ export class CivilianCrowd {
   /** A player on foot at (`walkerX`, `walkerZ`) shoved `victim`: the push triple, then a `walker` triple of the bearing from the victim's brain spot to him, so the brain tells a shove from a car's nudge and turns the fight his way. */
   /** A push by a body at (x, z) that is not a civilian, logged with the bearing to it (`party`: `EVENT_KIND.walker` for the player on foot, `EVENT_KIND.car` for a car): the one pushed turns on it. */
   private raiseBearingPush(victim: number, x: number, z: number, seconds: number, party: number): void {
-    if (!this.mayPush(victim, NOT_A_CIVILIAN, seconds)) return;
+    // A dog of the table has no row that could turn on anybody.
+    if (victim >= this.poses.count || !this.mayPush(victim, NOT_A_CIVILIAN, seconds)) return;
     const turns = detAtan2(x - this.separation.brainX[victim]!, z - this.separation.brainZ[victim]!) / (2 * Math.PI);
     this.log.logHostEvent(EVENT_KIND.push, victim, seconds);
     this.log.logHostEvent(party, Math.round(turns * WALKER_BEARING_STEPS) & (WALKER_BEARING_STEPS - 1), seconds);
@@ -485,8 +487,8 @@ export class CivilianCrowd {
     const { x: px, z: pz, shown, feetY } = this.poses;
     let nearest = -1;
     let nearestGap = Infinity;
-    for (let resident = 0; resident < this.separation.capacity; resident++) {
-      if (shown[resident] === 0 || (held !== null && held[resident] === 1) || this.isAnimal(resident)) continue;
+    for (let resident = 0; resident < this.poses.bodies; resident++) {
+      if (shown[resident] === 0 || (held !== null && held[resident] === 1)) continue;
       const gap = punchGap(x, z, dirX, dirZ, px[resident]!, pz[resident]!, feetY[resident]! - feet);
       if (gap < 0 || gap >= nearestGap) continue;
       nearestGap = gap;
@@ -535,8 +537,7 @@ export class CivilianCrowd {
 
   /** The host's hits meet the body the player sees. The separation is a pure function of the brain's spots and the fixed bodies, and a client hears the knock as an event, so the host's drawn spots are the authority; a client's own walker shifts only its drawn spots, never a hit. */
   private findHits(cars: readonly DeformableCar[], seconds: number): void {
-    const state = this.remote.state;
-    const { x, z, yaw, shown } = this.poses;
+    const { x, z, yaw, shown, bodies } = this.poses;
     for (let carIndex = 0; carIndex < cars.length; carIndex++) {
       const car = cars[carIndex]!;
       const carX = car.group.position.x;
@@ -544,21 +545,20 @@ export class CivilianCrowd {
       const carSpeed = hypot2(car.velocity.x, car.velocity.z);
       const flying = noteFlying(car, this.flying);
       const coming = carSpeed >= DANGER_MIN_SPEED;
-      for (let resident = 0; resident < state.capacity; resident++) {
+      for (let resident = 0; resident < bodies; resident++) {
         if (shown[resident] === 0) continue;
         const spotX = x[resident]!;
         const spotZ = z[resident]!;
-        const animal = this.isAnimal(resident);
-        if (coming && !animal) this.aftermath.watchApproach(resident, carIndex, spotX - carX, spotZ - carZ, car.velocity.x, car.velocity.z, carSpeed, seconds);
+        if (coming) this.aftermath.watchApproach(resident, carIndex, spotX - carX, spotZ - carZ, car.velocity.x, car.velocity.z, carSpeed, seconds);
         const apartX = carX - spotX;
         const apartZ = carZ - spotZ;
         const near = apartX * apartX + apartZ * apartZ <= CAR_REACH_SQUARED;
         const partNear = flying > 0 && flyingNear(this.flying, flying, spotX, spotZ);
         if (!near && !partNear) continue;
         const spotY = groundUnder(this.poses, resident, spotX, spotZ);
-        const by = runDownBy(car, spotX, spotZ, spotY, partNear ? 0 : LOOSE_BODIES, animal ? 1 : sizeOf(this.poses, resident));
+        const by = runDownBy(car, spotX, spotZ, spotY, partNear ? 0 : LOOSE_BODIES, sizeOf(this.poses, resident));
         if (by !== RUN_DOWN.no) this.knockDown(resident, seconds, thrownBy(by, car, carIndex, resident, spotX, spotY, spotZ, detSin(yaw[resident]!), detCos(yaw[resident]!), blankStrike()));
-        else if (!animal && near && carSpeed >= CAR_NUDGE_SPEED && carGap(car, spotX, spotZ) < CAR_NUDGE_GAP) this.raiseBearingPush(resident, carX, carZ, seconds, EVENT_KIND.car);
+        else if (near && carSpeed >= CAR_NUDGE_SPEED && carGap(car, spotX, spotZ) < CAR_NUDGE_GAP) this.raiseBearingPush(resident, carX, carZ, seconds, EVENT_KIND.car);
       }
     }
   }
@@ -591,17 +591,16 @@ export class CivilianCrowd {
   }
 
   private knockDown(resident: number, seconds: number, strike: FigureStrike, by = NOT_A_CIVILIAN): void {
-    // Nobody calls an ambulance for a run-down animal.
-    this.aftermath.knockedDown(resident, seconds, this.isAnimal(resident), this.poses);
+    this.aftermath.knockedDown(resident, seconds, this.poses);
     this.poses.shown[resident] = 0;
     this.struck.push(strike);
-    this.log.appendLog(EVENT_KIND.knock, resident, seconds);
-    this.log.queueForBrain(EVENT_KIND.knock, resident, seconds);
-    this.logPush(resident, by, seconds);
-  }
-
-  /** Whether `resident` is a cat or a dog: shown and run down like a person, never bumped, pushed, punched, warned of a car or sent an ambulance. */
-  isAnimal(resident: number): boolean {
-    return this.remote.state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.species] !== SPECIES.person;
+    this.log.logHostEvent(EVENT_KIND.knock, resident, seconds);
+    if (resident < this.poses.count) {
+      this.logPush(resident, by, seconds);
+      return;
+    }
+    // No row says where a dog of the table is.
+    this.log.logHostEvent(EVENT_KIND.spotX, spotSubject(this.poses.x[resident]!), seconds);
+    this.log.logHostEvent(EVENT_KIND.spotZ, spotSubject(this.poses.z[resident]!), seconds);
   }
 }

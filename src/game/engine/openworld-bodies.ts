@@ -1,18 +1,18 @@
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
-import { DOWNED_LIFE_SECONDS, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
-import { SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { DOWNED_LIFE_SECONDS } from "../ai/civilians/civilian-crowd-constants.ts";
 import { punchGap } from "../ai/civilians/civilian-contact.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { HABITS } from "../ai/civilians/society-idle.ts";
 import { dressOfRow } from "../present/civilian-dress.ts";
-import { type DriverLook, statureOf } from "../present/driver-look.ts";
+import type { DriverLook } from "../present/driver-look.ts";
+import { torsoOver } from "../present/ragdoll-rigs.ts";
 import type { CrowdSight } from "../present/civilian-art.ts";
 import { blankStrike, type FigureStrike } from "../scenes/figure-strike.ts";
 import { PlaceFootprints } from "../world/openworld/place-footprints.ts";
 import type { Place } from "../world/openworld/walk-graph.ts";
 import { addBodyRecord, BODY_FLAG, BODY_KIND, type BodyFrame, type BodyMotion } from "../net/body-codec.ts";
-import { CATCH_UP, FASTEST, FOLLOW, followAnchor, SNAP_M, STAND_REACH, STILL, TORSO_ABOVE_FEET } from "./body-follow.ts";
+import { CATCH_UP, FASTEST, FOLLOW, followAnchor, SNAP_M, STAND_REACH, STILL } from "./body-follow.ts";
 import { idOf, kindOf, PEOPLE_EXTRA } from "./people-index.ts";
 
 /** Physical bodies for the civilians near a player, desktop and phone: each costs a ragdoll in the dummies' world (10 parts, their joints and motors) every step. */
@@ -70,14 +70,16 @@ export type BodyHost = {
   stop(slot: number): void;
   /** The torso's place into `out`; false while nobody is out in the slot. */
   torso(slot: number, out: { x: number; y: number; z: number }): boolean;
-  /** How big the body in `slot` is to a grown-up (`Doll.size`): its torso stands that much of `TORSO_ABOVE_FEET` over its feet. */
-  size(slot: number): number;
+  /** How high (m) over its feet the torso of the body in `slot` stands. */
+  torsoOver(slot: number): number;
   /** Where the body in `slot` walks (x, z) into `out`: its torso's path without the step's sway. */
   path(slot: number, out: { x: number; z: number }): void;
   /** Where the body in `slot` faces (rad) and how fast (m/s) it is asked to go. */
   steer(slot: number, heading: number, speed: number): void;
   /** The body in `slot` turns its neck `turn` toward its +x and nods it `nod` down (rad) on top of its gait, and turns its eyes in its head by `eyeYaw` and `eyePitch`: where its civilian looks. */
   look(slot: number, turn: number, nod: number, eyeYaw: number, eyePitch: number): void;
+  /** Whether the body in `slot` walks by itself: a cat's or dog's is only moved along, and the crowd's drawing of it walks. */
+  strides(slot: number): boolean;
   /** The body in `slot` is on its feet. */
   standing(slot: number): boolean;
   /** The body in `slot` is out and held up by its motors (a walker): not a thrown figure, not gone. */
@@ -131,6 +133,7 @@ export function copyLook(from: DriverLook, to: DriverLook): void {
   to.skin = from.skin;
   to.marks = from.marks;
   to.age = from.age;
+  to.species = from.species;
 }
 
 /** `to` holds `from`. */
@@ -224,7 +227,7 @@ export class OpenWorldBodies {
     for (let body = 0; body < this.size; body++) {
       if (this.resident[body]! === NOBODY || this.resident[body]! >= this.held.length || this.struckAt[body]! > -Infinity) continue;
       const slot = this.slot[body]!;
-      if (!this.host.torso(slot, _torso) || punchGap(x, z, dirX, dirZ, _torso.x, _torso.z, _torso.y - TORSO_ABOVE_FEET * this.host.size(slot) - feet) < 0) continue;
+      if (!this.host.torso(slot, _torso) || punchGap(x, z, dirX, dirZ, _torso.x, _torso.z, _torso.y - this.host.torsoOver(slot) - feet) < 0) continue;
       this.host.blow(slot, dirX, 0.3, dirZ, speed);
       return this.resident[body]!;
     }
@@ -241,11 +244,11 @@ export class OpenWorldBodies {
   aimNecks(headYaw: Float32Array, torsoTwist: Float32Array, headPitch: Float32Array, eyeYaw: Float32Array, eyePitch: Float32Array): void {
     for (let body = 0; body < this.size; body++) {
       const civilian = this.resident[body]!;
-      if (civilian !== NOBODY && civilian < this.held.length) this.host.look(this.slot[body]!, headYaw[civilian]! + torsoTwist[civilian]!, headPitch[civilian]!, eyeYaw[civilian]!, eyePitch[civilian]!);
+      if (civilian !== NOBODY && civilian < headYaw.length) this.host.look(this.slot[body]!, headYaw[civilian]! + torsoTwist[civilian]!, headPitch[civilian]!, eyeYaw[civilian]!, eyePitch[civilian]!);
     }
   }
 
-  /** The hook takes civilian `civilian` wherever she is and whatever she does: a body is stood for her at her drawn feet and pinned `HOOK_HOLD_SECONDS`; its pool slot, -1 for no body (not a person, none free). With every body in use the farthest one that can be let go (`farthestToRelease`) is let go first. */
+  /** The hook takes civilian `civilian` wherever she is and whatever she does: a body is stood for her at her drawn feet and pinned `HOOK_HOLD_SECONDS`; its pool slot, -1 for no body (none free). With every body in use the farthest one that can be let go (`farthestToRelease`) is let go first. */
   stand(poses: CrowdPoses, civilian: number, eyeX: number, eyeZ: number): number {
     if (this.bodyOf[civilian]! === NOBODY) {
       if (!this.eligible(poses, civilian, eyeX, eyeZ, Infinity, true)) return NOBODY;
@@ -352,12 +355,12 @@ export class OpenWorldBodies {
     for (let body = 0; body < this.size; body++) if (this.resident[body]! !== NOBODY) this.release(body);
   }
 
-  /** Whoever has stood about for a moment is drawn as the crowd poses her, on the spot where her body stands: it is there to be met, and not drawn. */
+  /** Whoever has stood about for a moment, and a cat or dog on its feet, is drawn as the crowd poses her, on the spot where her body stands: it is there to be met, and not drawn. */
   private drawAs(body: number, poses: CrowdPoses): void {
     const civilian = this.resident[body]!;
     if (civilian === NOBODY || civilian >= this.held.length) return;
     const slot = this.slot[body]!;
-    const isPosed = this.stoodFor[body]! >= POSED_AFTER && this.host.torso(slot, _torso);
+    const isPosed = (this.stoodFor[body]! >= POSED_AFTER || (!this.host.strides(slot) && this.host.standing(slot))) && this.host.torso(slot, _torso);
     if (isPosed === (this.drawn[civilian] === 1)) {
       this.drawn[civilian] = isPosed ? 0 : 1;
       this.host.veil(slot, isPosed);
@@ -427,7 +430,7 @@ export class OpenWorldBodies {
     }
     const vx = detSin(yaw) * pace + CATCH_UP * (spotX - _path.x);
     const vz = detCos(yaw) * pace + CATCH_UP * (spotZ - _path.z);
-    this.host.steer(slot, detAtan2(vx, vz), Math.min(FASTEST, hypot2(vx, vz)));
+    this.host.steer(slot, detAtan2(vx, vz), Math.min(Math.max(FASTEST, pace), hypot2(vx, vz)));
   }
 
   /** Her spot is at (x, z): the way body `body` is to follow to it goes by there. */
@@ -455,9 +458,9 @@ export class OpenWorldBodies {
     return count > 1;
   }
 
-  /** Whether civilian `civilian` may have a body: a person (a body is a human dummy) shown, within `radius` of the eye, and, unless `hooked`, walking or standing about, on the street (not on a stoop) and not in a building. The hook (`hooked`) takes her wherever she is drawn and whatever she does: a counter, a seat, a stoop, a room, an arrest. */
+  /** Whether civilian `civilian` may have a body: shown, within `radius` of the eye, and, unless `hooked`, walking or standing about, on the street (not on a stoop) and not in a building. The hook (`hooked`) takes her wherever she is drawn and whatever she does: a counter, a seat, a stoop, a room, an arrest. */
   private eligible(poses: CrowdPoses, civilian: number, eyeX: number, eyeZ: number, radius: number, hooked = false): boolean {
-    if (poses.shown[civilian] === 0 || poses.look[civilian]! >>> LOOK.speciesShift !== SPECIES.person) return false;
+    if (poses.shown[civilian] === 0) return false;
     if (!hooked && !BODY_ACTIVITY.has(poses.activity[civilian]!)) return false;
     const x = poses.x[civilian]!;
     const z = poses.z[civilian]!;
@@ -545,7 +548,7 @@ export class OpenWorldBodies {
     if (followAnchor(this.host, slot, this.target[body]!, this.cap[body]!) !== FOLLOW.restand) return;
     const t = this.target[body]!;
     this.host.stop(slot);
-    const started = this.host.start(t.x, t.y - TORSO_ABOVE_FEET * statureOf(this.looks[body]!), t.z, t.heading, this.looks[body]!, slot, t.vx, t.vz);
+    const started = this.host.start(t.x, t.y - torsoOver(this.looks[body]!), t.z, t.heading, this.looks[body]!, slot, t.vx, t.vz);
     if (started < 0) return this.forget(body);
     this.slot[body] = started;
   }
@@ -556,7 +559,7 @@ export class OpenWorldBodies {
     if (this.count() === this.size && !this.giveUpFor(classOf, eyeX, eyeZ)) return false;
     const slot = this.nextSlot();
     if (slot < 0) return false;
-    const started = this.host.start(t.x, t.y - TORSO_ABOVE_FEET * statureOf(look), t.z, t.heading, look, slot, t.vx, t.vz);
+    const started = this.host.start(t.x, t.y - torsoOver(look), t.z, t.heading, look, slot, t.vx, t.vz);
     if (started < 0) return false;
     let body = 0;
     while (this.resident[body]! !== NOBODY) body++;
@@ -672,6 +675,12 @@ export class OpenWorldBodies {
   standing(person: number): boolean {
     const slot = this.slotOfPerson(person);
     return slot !== NOBODY && this.host.standing(slot);
+  }
+
+  /** Whether person `person`'s body is down, on a cable or not yet back at her spot: nobody has its leash then. */
+  isAstray(person: number): boolean {
+    const body = this.bodyOf[person]!;
+    return body !== NOBODY && (this.recovering[body] === 1 || this.host.roped(this.slot[body]!) || !this.host.standing(this.slot[body]!));
   }
 
   /** The person the body in pool slot `slot` stands for, -1 for none. */

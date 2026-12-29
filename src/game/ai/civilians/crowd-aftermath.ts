@@ -15,7 +15,7 @@ import type { CrowdPoses } from "./crowd-poses.ts";
 export class CrowdAftermath {
   /** Called on the host when someone run down has stayed down long enough to call an ambulance for: where they lie, when it was called and who they are. */
   onAmbulanceCall: ((x: number, z: number, seconds: number, victim: number) => void) | null = null;
-  /** Per resident: when a car was first seen coming at them (-Infinity: none), when they may next be in danger, and when an ambulance is due for them and where they lie (Infinity: none). */
+  /** Per body: when a car was first seen coming at them (-Infinity: none), when they may next be in danger, and when an ambulance is due for them and where they lie (Infinity: none). */
   private readonly dangerSince: Float64Array;
   private readonly dangerCar: Int16Array;
   private readonly dangerUntil: Float64Array;
@@ -36,9 +36,9 @@ export class CrowdAftermath {
     this.ambulanceZ = new Float32Array(capacity);
   }
 
-  /** `resident` was knocked down at crowd second `seconds`, where `poses` has her: an ambulance is due for her, but never for a run-down animal. */
-  knockedDown(resident: number, seconds: number, animal: boolean, poses: CrowdPoses): void {
-    this.ambulanceDue[resident] = animal ? Infinity : seconds + AMBULANCE_DELAY_SECONDS;
+  /** `resident` was knocked down at crowd second `seconds`, where `poses` has her: an ambulance is due for her. */
+  knockedDown(resident: number, seconds: number, poses: CrowdPoses): void {
+    this.ambulanceDue[resident] = seconds + AMBULANCE_DELAY_SECONDS;
     this.ambulanceTries[resident] = 0;
     this.ambulanceX[resident] = poses.x[resident]!;
     this.ambulanceZ[resident] = poses.z[resident]!;

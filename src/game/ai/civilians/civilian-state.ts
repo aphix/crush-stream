@@ -4,6 +4,7 @@ import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
 import { ADULT_AGE, OLDEST_DRAWN, YEARS_PER_DAY } from "./civilian-ages.ts";
 import {
   ALARM_DELAY_STEPS,
+  CENTIMETRES_PER_METRE,
   EVENT_KIND,
   FLAG,
   GRAVE_FIELDS,
@@ -14,6 +15,7 @@ import {
   MAX_PATH_NODES,
   MOOD_HOLD_TICKS,
   NEED_COUNT,
+  NEVER_TICK,
   NO_PLACE,
   RESIDENT_FLOAT_STRIDE,
   RESIDENT_INT,
@@ -26,7 +28,7 @@ import type { MapIndex } from "./civilian-map-index.ts";
 import { moodHold, packName } from "./civilian-names.ts";
 import { castHomesOf, newAppointmentSlot, type ResolvedMember } from "./civilian-story.ts";
 import type { PedestrianSignals } from "./civilian-signals.ts";
-import { DogTable } from "./dog-table.ts";
+import { DOG, DogTable } from "./dog-table.ts";
 import { raiseFeedSigns, SIGN_SPOT_COUNT } from "./feed-signs.ts";
 import { LitterTable } from "./litter-table.ts";
 import { OutOfCars } from "./out-of-car.ts";
@@ -164,8 +166,8 @@ export class CityState {
     this.jumpy = new Float64Array(capacity);
     this.pastimeRound = new Float64Array(capacity).fill(-1);
     this.pastimeDrawn = new Uint8Array(capacity);
-    this.hiddenFromTick = new Int32Array(capacity);
-    this.hiddenUntilTick = new Int32Array(capacity);
+    this.hiddenFromTick = new Int32Array(capacity + this.dogs.capacity);
+    this.hiddenUntilTick = new Int32Array(capacity + this.dogs.capacity);
     this.outOfCars = new OutOfCars(capacity);
     this.closedUntilTick = new Int32Array(this.index.placeCount);
     this.occupants = new Uint16Array(this.index.placeCount);
@@ -223,6 +225,23 @@ export function isPending(state: CityState, kind: number, subject: number): bool
     if (event.kind === kind && event.subject === subject && !event.reactionDone) return true;
   }
   return false;
+}
+
+/** Whether `who` (a resident, or a dog of the table, numbered after them) lies knocked down by the rows, and where (m) into `out`. */
+export function isDownAt(state: CityState, who: number, out: { x: number; z: number }): boolean {
+  const { ints, dogs } = state;
+  const dog = who - state.capacity;
+  if (dog >= 0) {
+    if (!dogs.isDog(dog) || dogs.get(dog, DOG.hurtTick) === NEVER_TICK) return false;
+    out.x = dogs.get(dog, DOG.knockX) / CENTIMETRES_PER_METRE;
+    out.z = dogs.get(dog, DOG.knockZ) / CENTIMETRES_PER_METRE;
+    return true;
+  }
+  const base = who * RESIDENT_INT_STRIDE;
+  if ((ints[base + RESIDENT_INT.flags]! & FLAG.hurt) === 0) return false;
+  out.x = ints[base + RESIDENT_INT.knockX]! / CENTIMETRES_PER_METRE;
+  out.z = ints[base + RESIDENT_INT.knockZ]! / CENTIMETRES_PER_METRE;
+  return true;
 }
 
 /** Whether `resident` has been run down: her row (`FLAG.hurt`) says so only from the knock's reaction tick on. */

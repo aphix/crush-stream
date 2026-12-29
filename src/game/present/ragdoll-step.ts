@@ -282,7 +282,7 @@ export abstract class RagdollStepper extends RagdollPool {
   /** Whether his lowest point has fallen off the active ground's rim (`fellOffRim`): he is put away at once, not 30 m down. */
   private fellOff(d: Doll): boolean {
     if (!activeGround().rimmed) return false;
-    lowestPoint(d.cur, _c, d.size);
+    lowestPoint(d.cur, _c, d.size, d.rig);
     return fellOffRim(_c.x, _c.y, _c.z);
   }
 
@@ -416,7 +416,7 @@ export abstract class RagdollStepper extends RagdollPool {
         b.setAngularDamping(SETTLE_ANGULAR);
       }
     }
-    d.calm = d.ground && !pushed && isCalm(d.bodies, d.size) ? d.calm + dt : 0;
+    d.calm = d.ground && !pushed && isCalm(d.bodies, d.size, d.rig) ? d.calm + dt : 0;
     if (d.calm >= CALM_FOR && !d.bodies[0]!.isSleeping()) for (const b of d.bodies) b.sleep();
   }
 }

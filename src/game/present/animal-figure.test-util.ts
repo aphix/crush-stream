@@ -6,7 +6,8 @@ import { FRAME_HZ } from "../kernel/constants.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { AnimalArt } from "./animal-art.ts";
 import { IN_SIGHT } from "./civilian-art.test-util.ts";
-import { ANIMAL_RIG, ANIMAL_SHAPES, type AnimalFigures, animalGeometry, type AnimalShape, GROUND_FLOATS, LEG_SWING, LIE_FRONT_FOLD, LIE_HIND_FOLD, neckHeight, PART, PAW_HEIGHT, PAW_FORWARD, ROLE, SIT_HIND_FOLD, sitPitchOf, turnAboutX, STANCE, STANCE_FLOATS, animalBody, animalLegs, animalPlant, LIFT_FLOATS, TURN_FLOATS } from "./animal-figure.ts";
+import { ANIMAL_RIG, type AnimalFigures, animalGeometry, GROUND_FLOATS, LEG_SWING, LIE_FRONT_FOLD, LIE_HIND_FOLD, neckHeight, PART, PAW_HEIGHT, PAW_FORWARD, ROLE, SIT_HIND_FOLD, sitPitchOf, turnAboutX, STANCE, STANCE_FLOATS, animalBody, animalLegs, animalPlant, LIFT_FLOATS, TURN_FLOATS } from "./animal-figure.ts";
+import { ANIMAL_SHAPES, type AnimalShape } from "./animal-shapes.ts";
 
 /** The instance's pose: walk phase (rad), gait (0 still to 1 a full walk), sit and lie weights (0-1). */
 export type AnimalPose = { phase: number; gait: number; sit: number; lie: number };
@@ -31,7 +32,7 @@ export function swingAngle(part: number, pose: AnimalPose): number {
 /**
  * Where the shader puts a vertex at `x, y, z` (the figure's own frame) of `part` (`role`), whose leg pivots at (`pivotY`, `pivotZ`), in `pose` for `shape` with paws set on `ground`: into `out`. A leg is a rod from its hip to the planted paw (stretched, angled), the paw is kept flat on its ground, a paw is kept flat on it, the body pitches front against hind and the whole figure is lifted; all of it fades as the animal sits or lies.
  */
-export function animalPoint(x: number, y: number, z: number, part: number, pivotY: number, pivotZ: number, pose: AnimalPose, shape: AnimalShape, out: THREE.Vector3, ground: readonly number[] = FLAT_PAWS, role = 0, lift: readonly number[] | null = null, turns: readonly number[] = [0, 0]): THREE.Vector3 {
+export function animalPoint(x: number, y: number, z: number, part: number, pivotY: number, pivotZ: number, pose: AnimalPose, shape: AnimalShape, out: THREE.Vector3, ground: readonly number[] = FLAT_PAWS, role = 0, lift: readonly number[] | null = null, turns: readonly number[] = [0, 0], legs: ArrayLike<number> | null = null): THREE.Vector3 {
   const walk = 1 - Math.max(pose.sit, pose.lie);
   const stance = new Float64Array(STANCE_FLOATS);
   stance[STANCE.swing] = pose.gait * LEG_SWING * Math.sin(pose.phase) * walk;
@@ -45,8 +46,8 @@ export function animalPoint(x: number, y: number, z: number, part: number, pivot
   stance[STANCE.shift] = shift;
   animalPlant(shape, stance);
   animalLegs(shape, ground, stance);
-  const bend = leg ? stance[STANCE.angle + part - PART.frontLeft]! : 0;
-  const stretch = leg ? stance[STANCE.stretch + part - PART.frontLeft]! : 1;
+  const bend = !leg ? 0 : legs === null ? stance[STANCE.angle + part - PART.frontLeft]! : legs[part - PART.frontLeft]!;
+  const stretch = !leg ? 1 : legs === null ? stance[STANCE.stretch + part - PART.frontLeft]! : legs[4 + part - PART.frontLeft]!;
   const target = leg ? ground[part - PART.frontLeft]! : 0;
   const place = (v: THREE.Vector3, k: number): THREE.Vector3 => {
     v.y = pivotY + (v.y - pivotY) * k;
@@ -86,10 +87,11 @@ export function drawnVertices(figures: AnimalFigures, species: number, visit: (p
   const ground = Array.from(figures.grounds.subarray(0, GROUND_FLOATS));
   const lift = Array.from(figures.lifts.subarray(0, LIFT_FLOATS));
   const turns = Array.from(figures.turns.subarray(0, TURN_FLOATS));
+  const legs = [...figures.legAngles.subarray(0, GROUND_FLOATS), ...figures.legStretches.subarray(0, GROUND_FLOATS)];
   const matrix = new THREE.Matrix4().fromArray(figures.matrices, 0);
   const point = new THREE.Vector3();
   for (let vertex = 0; vertex < position.count; vertex++) {
-    animalPoint(position.getX(vertex), position.getY(vertex), position.getZ(vertex), rig.getX(vertex), rig.getZ(vertex), rig.getW(vertex), pose, ANIMAL_SHAPES[species]!, point, ground, rig.getY(vertex), lift, turns);
+    animalPoint(position.getX(vertex), position.getY(vertex), position.getZ(vertex), rig.getX(vertex), rig.getZ(vertex), rig.getW(vertex), pose, ANIMAL_SHAPES[species]!, point, ground, rig.getY(vertex), lift, turns, legs);
     visit(rig.getX(vertex), rig.getY(vertex), vertex, point.applyMatrix4(matrix));
   }
 }

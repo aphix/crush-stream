@@ -32,6 +32,10 @@ export const DOG = {
   feedUntil: 21,
   /** When it does its business on the walk it is on (`NEVER_TICK`: not this time). */
   messTick: 22,
+  /** When it was knocked down (`NEVER_TICK`: it is well) and where it lay. */
+  hurtTick: 23,
+  knockX: 24,
+  knockZ: 25,
 } as const;
 export const DOG_INTS = Object.keys(DOG).length;
 

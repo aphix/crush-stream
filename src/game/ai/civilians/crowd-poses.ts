@@ -1,9 +1,14 @@
 import { ACTIVITY, ACTIVITY_OPEN_ENDED } from "./civilian-activity.ts";
+import { FIGURE_KG } from "../../scenes/figure-strike.ts";
 import { STATURE_OF_AGE } from "./civilian-ages.ts";
+import { SPECIES } from "./civilian-constants.ts";
+import { CHEST_HEIGHT, LOOK } from "./civilian-crowd-constants.ts";
 
 /** The drawn crowd, one entry per civilian, owned by the crowd and read by its drawing; `stride` is the walk phase (rad), `shown` 0 hides one. */
 export type CrowdPoses = {
+  /** How many residents it has, and how many rows with the dogs of the table after them (`DogPlacing`): whatever meets a body in the street asks every row. */
   count: number;
+  bodies: number;
   x: Float32Array;
   z: Float32Array;
   yaw: Float32Array;
@@ -55,11 +60,23 @@ export type CrowdPoses = {
 };
 
 /** What the drawing of an animal reads: the crowd's own rows have it, and the dogs that are no residents. */
-export type AnimalPoses = Pick<CrowdPoses, "count" | "x" | "z" | "yaw" | "speed" | "stride" | "shown" | "look" | "activityClock">;
+export type AnimalPoses = Pick<CrowdPoses, "count" | "x" | "z" | "yaw" | "speed" | "stride" | "shown" | "look" | "activityClock" | "feetY" | "lying">;
 
-/** How tall the person of row `row` is to a grown-up: her body, and where a car, a fist, a bullet or the hook meets it, is as much smaller. A cat's or dog's age says nothing of the kind. */
-export function sizeOf(poses: Pick<CrowdPoses, "age">, row: number): number {
-  return STATURE_OF_AGE[poses.age[row]!]!;
+/** How big a cat (4.5 kg) or a medium dog (20 kg) is to a grown-up, by `SPECIES` (0 for a person, whose age says): its weight is the cube of it of his. */
+export const SIZE_OF_SPECIES = Float32Array.from([0, 4.5, 20], (kg) => Math.cbrt(kg / FIGURE_KG));
+
+/** How big whoever row `row` is is to a grown-up: a person by her age, an animal by its kind. Her body, and where a car, a fist, a bullet or the hook meets it, is as much smaller. */
+export function sizeOf(poses: Pick<CrowdPoses, "age" | "look">, row: number): number {
+  const species = poses.look[row]! >>> LOOK.speciesShift;
+  return species === SPECIES.person ? STATURE_OF_AGE[poses.age[row]!]! : SIZE_OF_SPECIES[species]!;
+}
+
+/** Where a chest is by `SPECIES`, over the size: a person's, and the middle of a cat's (0.24 m) and a dog's (0.4 m) trunk (`RIGS`). */
+const CHEST_OF_SPECIES = Float64Array.of(CHEST_HEIGHT, 0.24 / SIZE_OF_SPECIES[1]!, 0.4 / SIZE_OF_SPECIES[2]!);
+
+/** How high (m) over the feet the chest of whoever row `row` is stands. */
+export function chestOver(poses: Pick<CrowdPoses, "age" | "look">, row: number): number {
+  return CHEST_OF_SPECIES[poses.look[row]! >>> LOOK.speciesShift]! * sizeOf(poses, row);
 }
 
 /** Whether row `row` is in her seat at a table that has something of hers on it: not on her way there, nor at the counter buying it. */
@@ -70,9 +87,12 @@ export function atTable(poses: Pick<CrowdPoses, "tableAhead" | "surfaceY" | "act
 /** What a row that nobody ages (a cop, a medic, a player) is drawn as. */
 const GROWN_AGE = 30;
 
-export function createCrowdPoses(capacity: number): CrowdPoses {
+/** Rows for `residents` and `dogs` that are none. */
+export function createCrowdPoses(residents: number, dogs = 0): CrowdPoses {
+  const capacity = residents + dogs;
   return {
-    count: capacity,
+    count: residents,
+    bodies: capacity,
     x: new Float32Array(capacity),
     z: new Float32Array(capacity),
     yaw: new Float32Array(capacity),

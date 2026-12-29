@@ -74,6 +74,7 @@ export function whelp(state: CityState, dog: number): () => number {
   dogs.set(dog, DOG.coat, 1 + Math.floor(draw() * 65535));
   dogs.set(dog, DOG.out, NOBODY);
   dogs.set(dog, DOG.feeder, NOBODY);
+  dogs.set(dog, DOG.hurtTick, NEVER_TICK);
   return draw;
 }
 

@@ -47,8 +47,8 @@ export class RagdollBodyHost {
     return true;
   }
 
-  size(slot: number): number {
-    return this.ragdolls().dollSize(slot);
+  torsoOver(slot: number): number {
+    return this.ragdolls().dollTorsoOver(slot);
   }
 
   path(slot: number, out: { x: number; z: number }): void {
@@ -69,6 +69,10 @@ export class RagdollBodyHost {
     gait.lookTurn = turn;
     gait.lookNod = nod;
     ragdolls.pickMesh.eyes(slot, eyeYaw, eyePitch);
+  }
+
+  strides(slot: number): boolean {
+    return this.ragdolls().walkers[slot]!.hasGait;
   }
 
   standing(slot: number): boolean {

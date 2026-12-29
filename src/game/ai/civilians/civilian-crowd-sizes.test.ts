@@ -6,8 +6,8 @@ import { runsDown } from "../../scenes/figure-strike.ts";
 import { STATURE_OF_AGE, birthDayFor } from "./civilian-ages.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { dayOf, tickAt } from "./civilian-clock.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, EVENT_TRIPLE, FLAG, HOSPITAL_TICKS, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
-import { AMBULANCE_DELAY_SECONDS, CHEST_HEIGHT } from "./civilian-crowd-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, EVENT_TRIPLE, FLAG, HOSPITAL_TICKS, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { AMBULANCE_DELAY_SECONDS, CHEST_HEIGHT, LOOK } from "./civilian-crowd-constants.ts";
 import { carAtWalker, FRAME_SECONDS, newCrowd, shownResident, stepUntilShown } from "./civilian-crowd.test-util.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { applyReactionEvents, applySocietyEvents, queueEvents } from "./civilian-events.ts";
@@ -67,7 +67,7 @@ describe("given somebody of 3, 7, 14, 30 or 95 out in the street and a sedan dri
     expect(thrown, "times she was thrown").toBe(1);
     expect(crowd.poses.shown[resident], "still drawn on her feet").toBe(0);
     // Somebody to phone, whom the street has at any hour: sitting on every stoop.
-    const caller = Array.from({ length: crowd.state.capacity }, (_, other) => other).find((other) => other >= crowd.state.cast.length && other !== resident && !crowd.isAnimal(other) && intAt(crowd.state, other, RESIDENT_INT.alive) === 1)!;
+    const caller = Array.from({ length: crowd.state.capacity }, (_, other) => other).find((other) => other >= crowd.state.cast.length && other !== resident && crowd.poses.look[other]! >>> LOOK.speciesShift === SPECIES.person && intAt(crowd.state, other, RESIDENT_INT.alive) === 1)!;
     const node = nearestDoor(crowd, crowd.poses.x[resident]!, crowd.poses.z[resident]!);
     stageResident(crowd.state, caller, { place: node, tick: tickAt(seconds), purpose: PURPOSE.stoopSit, nextDecision: tickAt(seconds) + 100_000 });
     crowd.step(seconds + AMBULANCE_DELAY_SECONDS, [], true);
@@ -114,7 +114,7 @@ describe("given a sedan at 14 m/s and somebody in its way, or under it as it fli
 });
 
 describe("given somebody of 3, 7, 14, 30 or 95 a metre in front of a fist", () => {
-  // mutation: sed -i 's/ || this.isAnimal(resident)) continue;/ || this.isAnimal(resident) || this.poses.age[resident]! < 13) continue;/' src/game/ai/civilians/civilian-crowd.ts
+  // mutation: sed -i 's/ || (held !== null \&\& held\[resident\] === 1)) continue;/ || (held !== null \&\& held[resident] === 1) || this.poses.age[resident]! < 13) continue;/' src/game/ai/civilians/civilian-crowd.ts
   it.each(AGES)("when somebody of %i is punched, then the blow is hers", (age) => {
     const { crowd, resident } = outAt(age);
     const { x, z, yaw, feetY } = crowd.poses;

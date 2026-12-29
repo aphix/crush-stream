@@ -2,11 +2,13 @@ import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import type { DeformableCar } from "../../vehicle/car.ts";
 import { PLATFORM_CAMERA } from "../../vehicle/car-styles/platform.ts";
 import { tickAt } from "../civilians/civilian-clock.ts";
-import { CENTIMETRES_PER_METRE, EVENT_KIND, EVENT_TRIPLE, FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../civilians/civilian-constants.ts";
+import { EVENT_KIND, EVENT_TRIPLE, FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../civilians/civilian-crowd.ts";
 import type { LookText } from "../civilians/civilian-look.ts";
 import { buildingLines, civilianLine, historyLines, moodOf, residentNameText } from "../civilians/civilian-mood.ts";
 import { LOOK } from "../civilians/civilian-crowd-constants.ts";
+import { isDownAt } from "../civilians/civilian-state.ts";
+import { DOG, dogName } from "../civilians/dog-table.ts";
 import { officerName } from "../civilians/civilian-names.ts";
 import { offenceOf, offenceText } from "../civilians/society-custody.ts";
 import type { CrowdPoses } from "../civilians/crowd-poses.ts";
@@ -227,15 +229,9 @@ export class OpenWorldScan {
 
   /** Where the one run down was last drawn, which is where she was hit: her row has the spot only some seconds after it. On a machine that has never drawn her (a guest who came in since) it is the row's, once that has it. */
   private knockPose(crowd: CivilianCrowd, resident: number, out: AutoPose): boolean {
-    const { ints } = crowd.state;
-    const base = resident * RESIDENT_INT_STRIDE;
     out.x = crowd.poses.x[resident]!;
     out.z = crowd.poses.z[resident]!;
-    if (out.x === 0 && out.z === 0) {
-      if ((ints[base + RESIDENT_INT.flags]! & FLAG.hurt) === 0) return false;
-      out.x = ints[base + RESIDENT_INT.knockX]! / CENTIMETRES_PER_METRE;
-      out.z = ints[base + RESIDENT_INT.knockZ]! / CENTIMETRES_PER_METRE;
-    }
+    if (out.x === 0 && out.z === 0 && !isDownAt(crowd.state, resident, out)) return false;
     out.y = 0;
     out.yaw = crowd.poses.yaw[resident]!;
     this.spotShot(out);
@@ -270,6 +266,8 @@ export class OpenWorldScan {
 
   /** A civilian's line, then what he is doing when the line does not say it, then his life log. */
   private civilianText(crowd: CivilianCrowd, resident: number, tick: number): LookText {
+    const { capacity, dogs } = crowd.state;
+    if (resident >= capacity) return { title: `${dogName(dogs.get(resident - capacity, DOG.name))} - knocked down`, lines: [] };
     const doing = crowd.poses.shown[resident] === 1 ? activityLine(crowd.poses.activity[resident]!) : null;
     const history = historyLines(crowd.state, resident);
     return { title: civilianLine(crowd.state, resident, tick), lines: doing === null ? history : [doing, ...history] };

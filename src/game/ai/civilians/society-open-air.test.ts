@@ -6,7 +6,7 @@ import { SEAT_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { WALK_AGE } from "./civilian-ages.ts";
 import { dayOf, tickAt } from "./civilian-clock.ts";
-import { CENTIMETRES_PER_METRE, DECISION_HZ, FLAG, NEED, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, FLAG, NEED, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { CivilianCrowd } from "./civilian-crowd.ts";
 import { planLeg } from "./civilian-plan.ts";
 import { CivilianRemote } from "./civilian-remote.ts";
@@ -57,7 +57,7 @@ function watchDay(seed: number): Day {
       const last = was[resident]!;
       const now = { shown: poses.shown[resident] === 1, x: poses.x[resident]!, z: poses.z[resident]! };
       was[resident] = now;
-      if (of(RESIDENT_INT.alive) !== 1 || crowd.isAnimal(resident)) continue;
+      if (of(RESIDENT_INT.alive) !== 1 || of(RESIDENT_INT.species) !== SPECIES.person) continue;
       const dwells = tick >= of(RESIDENT_INT.arriveTick);
       const place = of(dwells ? RESIDENT_INT.place : RESIDENT_INT.fromPlace);
       const drives = !dwells && of(RESIDENT_INT.driveFirst) >= 0 && tick >= of(RESIDENT_INT.driveLeaveTick) - BY_CAR_TICKS && tick <= of(RESIDENT_INT.driveParkTick) + BY_CAR_TICKS;

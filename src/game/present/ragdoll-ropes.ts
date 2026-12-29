@@ -4,7 +4,7 @@ import { MAX_TETHERS, WINCH_MIN_LENGTH, WINCH_SPEED } from "../kernel/constants.
 import { hypot3 } from "../kernel/physics-core.js";
 import { disable, type Rapier } from "../kernel/rapier.ts";
 import type { BoxPile } from "./ragdoll-boxes.ts";
-import { type Doll, PARTS } from "./ragdoll-body.ts";
+import type { Doll } from "./ragdoll-body.ts";
 import type { RagCar } from "./ragdoll-car-view.ts";
 import type { PropBodies } from "./ragdoll-props.ts";
 import { ROPE_A, ROPE_B, ROPE_FLOATS, ROPE_JOINED, ROPE_LENGTH, ROPE_PENDING, ROPE_STATE, type RopeEnd } from "./ragdoll-wire.ts";
@@ -282,14 +282,14 @@ export class Ropes {
     const doll = this.dolls[side.id];
     if (doll === undefined || !doll.live) return false;
     let nearest = Infinity;
-    for (let k = 0; k < PARTS.length; k++) {
-      const gap = boxGap(inFrame(doll.bodies[k]!, at, _local), PARTS[k]!.h, doll.size);
+    for (let k = 0; k < doll.bodies.length; k++) {
+      const gap = boxGap(inFrame(doll.bodies[k]!, at, _local), doll.rig.parts[k]!.h, doll.size);
       if (gap >= nearest) continue;
       nearest = gap;
       side.body = doll.bodies[k]!;
       side.local.copy(_local);
     }
-    const { h } = PARTS[doll.bodies.indexOf(side.body!)]!;
+    const { h } = doll.rig.parts[doll.bodies.indexOf(side.body!)]!;
     const x = h[0] * doll.size;
     const y = h[1] * doll.size;
     const z = h[2] * doll.size;

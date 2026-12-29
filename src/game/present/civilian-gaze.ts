@@ -1,6 +1,6 @@
 import { ALARM_DELAY_JITTER_SHARE, ALARM_DELAY_MAX_SECONDS, ALARM_DELAY_MIN_SECONDS, SPECIES } from "../ai/civilians/civilian-constants.ts";
-import { ANIMAL_CHEST_HEIGHT, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
-import { type CrowdPoses, sizeOf } from "../ai/civilians/crowd-poses.ts";
+import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
+import { chestOver, type CrowdPoses, sizeOf } from "../ai/civilians/crowd-poses.ts";
 import { TRAIT, traitOfLook } from "../ai/civilians/civilian-traits.ts";
 import {
   ALIGN_MASK,
@@ -361,10 +361,10 @@ export class CrowdGaze {
     return true;
   }
 
-  /** The scratch's point is civilian `other`'s face (a cat's or dog's body: `ANIMAL_CHEST_HEIGHT`). */
+  /** The scratch's point is civilian `other`'s face (a cat's or dog's trunk). */
   private atFace(other: number, poses: CrowdPoses): void {
     this.scratch[SCRATCH.x] = poses.x[other]!;
-    this.scratch[SCRATCH.y] = poses.feetY[other]! + (poses.look[other]! >>> LOOK.speciesShift === SPECIES.person ? FACE_HEIGHT_M * sizeOf(poses, other) : ANIMAL_CHEST_HEIGHT);
+    this.scratch[SCRATCH.y] = poses.feetY[other]! + (poses.look[other]! >>> LOOK.speciesShift === SPECIES.person ? FACE_HEIGHT_M * sizeOf(poses, other) : chestOver(poses, other));
     this.scratch[SCRATCH.z] = poses.z[other]!;
   }
 
