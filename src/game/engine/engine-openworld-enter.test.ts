@@ -9,7 +9,7 @@ import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { AMBULANCE_COLOUR, MANNER, RESIDENT_CAR_COLOURS, SERVICE_COLOURS } from "../ai/openworld-traffic/traffic-constants.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 import { doorSpot } from "./onfoot-doors.ts";
-import { aboutCar, freshCity } from "./openworld-street.test-util.ts";
+import { aboutCar, freshCity, leased } from "./openworld-street.test-util.ts";
 import { CALM, TIMID } from "./openworld-wheel.test-util.ts";
 
 const LINK = "#scene=openworld&seed=beef";
@@ -343,7 +343,7 @@ describe("given the real engine in the open world, its player out of his car wit
     const yaw = spots.yaw[spot]!;
     const toLane = network.parkingOffset - network.laneOffset;
     own.spawnFacing(spots.x[spot]! + Math.cos(yaw) * toLane, spots.z[spot]! - Math.sin(yaw) * toLane, yaw, 0);
-    const told = traffic.spawnDrivenCar(-1, spot, traffic.nearestSpot(spots.x[spot]! + 80, spots.z[spot]!))!;
+    const told = leased(rig, () => traffic.spawnDrivenCar(-1, spot, traffic.nearestSpot(spots.x[spot]! + 80, spots.z[spot]!)));
     rig.run(3);
     const waiting = rig.cars()[told.index]!;
     expect(hypot2(waiting.group.position.x - spots.x[spot]!, waiting.group.position.z - spots.z[spot]!), "control: it waits in its space (m)").toBeLessThan(HELD_CREEP_M);

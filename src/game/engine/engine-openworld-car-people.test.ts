@@ -241,6 +241,7 @@ function dayOfTrips(seed: number) {
 
 describe("given the garage's tow truck, which goes out by day and by night", () => {
   // mutation: sed -i 's/^  state.ints\[base + RESIDENT_INT.nextDecisionTick\] = until + 1;/  state.ints[base + RESIDENT_INT.nextDecisionTick] = tick + 1;/' src/game/ai/civilians/society-tow.ts
+  // mutation: sed -i 's/ || this.isOnTow(resident)) ? resident : NOBODY;/) ? resident : NOBODY;/' src/game/engine/engine-openworld-car-people.ts
   it("when it is out all day long in four cities, then on every trip one living grown-up of the city is at its wheel from the bay to the bay, on the host's machine and the guest's, drawn nowhere else, called out of bed too, and back where she was called from after it", () => {
     const cities = [1, 2, 3, 4].map(dayOfTrips);
     const all = (what: keyof (typeof cities)[number]): number => cities.reduce((sum, city) => sum + city[what], 0);

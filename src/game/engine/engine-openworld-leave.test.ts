@@ -23,6 +23,9 @@ const HOST_SECONDS = 20;
 const SETTLE_S = 0.2;
 const CLIMB_S = 1.2;
 const DRIVING = 8;
+/** The guest's car, as the host closes his room: right beside him, or this far down the city (m). */
+const BESIDE_M = 5;
+const OUT_OF_SIGHT_M = 900;
 
 // One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
 let rig: OnFootRig;
@@ -207,10 +210,23 @@ describe("given the real engine as the host of an open-world room with one guest
     return engine["openWorld"].city!;
   }
 
-  it("when he closes the room, then his city stays with him in it and the guest's car is put away; and a guest who takes that seat later has a car that is simulated", () => {
+  // mutation: sed -i 's/if (!this.openWorld.sight.near(x, z, KERB_BESIDE) \&\& !this.openWorld.sight.seen(x, z, SIGHT_RADIUS)) this.storeTrafficCar(car, id);/this.storeTrafficCar(car, id);/' src/game/engine/engine.ts
+  it("when he closes the room with the guest's car beside him, then it does not vanish before his eyes: it stands there, nobody's", () => {
+    hosting();
+    const { engine } = rig;
+    const car = rig.cars()[GUEST_CAR]!;
+    const own = rig.cars()[0]!.group.position;
+    car.spawnFacing(own.x + BESIDE_M, own.z, 0, 0);
+    engine["net"].leave();
+    expect([car.stored, car.group.visible], "the guest's car: put away, drawn").toEqual([false, true]);
+    expect(engine["desk"].table.driverOf(GUEST_CAR), "who has that wheel").toBe(-1);
+  });
+
+  it("when he closes the room and does not see the guest's car, then his city stays with him in it and that car is put away; and a guest who takes that seat later has a car that is simulated", () => {
     const crowd = hosting();
     const { engine } = rig;
     const car = rig.cars()[GUEST_CAR]!;
+    car.spawnFacing(rig.cars()[0]!.group.position.x + OUT_OF_SIGHT_M, 0, 0, 0);
     engine["net"].leave();
     expect([car.stored, car.group.visible], "the guest's car: put away, drawn").toEqual([true, false]);
     rig.run(FRAME);
