@@ -1,5 +1,5 @@
 import { HASH_RANGE } from "../civilians/civilian-crowd-constants.ts";
-import { DULL_HOLD_SECONDS, DULL_INTEREST, HOLD_MAX_SECONDS, HOLD_MIN_SECONDS, INTERRUPT_INTEREST, INTERRUPT_MARGIN, MIN_INTEREST, RECENT_FACTOR, RECENT_SUBJECTS, RECENT_THEMES, SAME_THEME_FACTOR, SCAN_SECONDS, STORY_INTEREST, STORY_SECONDS, TIE_JITTER } from "./auto-constants.ts";
+import { DULL_HOLD_SECONDS, DULL_INTEREST, HOLD_MAX_SECONDS, HOLD_MIN_SECONDS, INTERRUPT_INTEREST, INTERRUPT_MARGIN, MIN_INTEREST, PASS_SECONDS, PASSED_SUBJECTS, RECENT_FACTOR, RECENT_SUBJECTS, RECENT_THEMES, SAME_THEME_FACTOR, SCAN_SECONDS, STORY_INTEREST, STORY_SECONDS, TIE_JITTER } from "./auto-constants.ts";
 
 /** What the camera can follow: a civilian (an index into the crowd), a foot cop (his slot), a car with a driver (the engine's car index), a wrecked building (its place) or the spot someone was run down at (the civilian). */
 export const SUBJECT = { civilian: 0, cop: 1, driver: 2, wreck: 3, knock: 4 } as const;
@@ -82,6 +82,12 @@ export class AutoDirector {
   private readonly recentId = new Int32Array(RECENT_SUBJECTS).fill(NONE);
   private readonly recentTheme = new Int16Array(RECENT_THEMES).fill(NONE);
 
+  /** Whom no spot shows (`pass`), the last ones, and how long (s) each is passed over yet. */
+  private readonly passedKind = new Int8Array(PASSED_SUBJECTS).fill(NONE);
+  private readonly passedId = new Int32Array(PASSED_SUBJECTS).fill(NONE);
+  private readonly passedFor = new Float64Array(PASSED_SUBJECTS);
+  private passes = 0;
+
   constructor(capacity: number, seed: number) {
     this.table = new AutoCandidates(capacity);
     this.seed = seed;
@@ -105,6 +111,7 @@ export class AutoDirector {
     this.recentKind.fill(NONE);
     this.recentId.fill(NONE);
     this.recentTheme.fill(NONE);
+    this.passedFor.fill(0);
   }
 
   /** One frame of `wallDt` s: true when the camera cuts (the subject changed). */
@@ -112,11 +119,28 @@ export class AutoDirector {
     this.heldFor += wallDt;
     this.scanIn -= wallDt;
     this.retryIn -= wallDt;
+    for (let at = 0; at < PASSED_SUBJECTS; at++) this.passedFor[at] = this.passedFor[at]! - wallDt;
     if (this.kind === NONE) return this.retryIn <= 0 && this.cut(scan);
     if (!scan.watchable(this.kind as SubjectKind, this.id)) return this.retryIn <= 0 && this.cut(scan);
     if (this.manual ? this.heldFor < this.holdFor : this.heldFor < DULL_HOLD_SECONDS || this.scanIn > 0) return false;
     this.scanIn = SCAN_SECONDS;
     return !this.manual && this.heldFor < this.holdFor ? this.interrupt(scan) : this.cut(scan);
+  }
+
+  /** Nothing shows the subject: another at once, this one not again for `PASS_SECONDS`. False when there is no other, or the player holds this one. */
+  pass(scan: AutoScan): boolean {
+    if (this.kind === NONE || this.manual) return false;
+    const slot = this.passes++ % PASSED_SUBJECTS;
+    this.passedKind[slot] = this.kind;
+    this.passedId[slot] = this.id;
+    this.passedFor[slot] = PASS_SECONDS;
+    const table = this.table;
+    table.clear();
+    scan.fill(table);
+    const best = this.pick(table);
+    if (best < 0) return false;
+    this.go(table, best);
+    return true;
   }
 
   /** The player's pick: the camera goes to this subject now and stays with it, past the interruptions, for `seconds` from the last pick or `hold`. */
@@ -173,13 +197,18 @@ export class AutoDirector {
     let hottest = NONE;
     let heat = 0;
     for (let at = 0; at < table.count; at++) {
-      if (table.kind[at] === this.kind && table.id[at] === this.id) continue;
+      if ((table.kind[at] === this.kind && table.id[at] === this.id) || this.isPassed(table.kind[at]!, table.id[at]!)) continue;
       if (table.interest[at]! > heat) {
         heat = table.interest[at]!;
         hottest = at;
       }
     }
     return hottest;
+  }
+
+  private isPassed(kind: number, id: number): boolean {
+    for (let at = 0; at < PASSED_SUBJECTS; at++) if (this.passedFor[at]! > 0 && this.passedKind[at] === kind && this.passedId[at] === id) return true;
+    return false;
   }
 
   /** What the subject on screen is worth yet: its interest, less the longer it is held. */
@@ -205,7 +234,7 @@ export class AutoDirector {
     for (let at = 0; at < table.count; at++) {
       const kind = table.kind[at]!;
       const id = table.id[at]!;
-      if (kind === this.kind && id === this.id) continue;
+      if ((kind === this.kind && id === this.id) || this.isPassed(kind, id)) continue;
       if (skipPrevious && kind === this.recentKind[0] && id === this.recentId[0] && table.interest[at]! < STORY_INTEREST) continue;
       const score = this.adjusted(table, at);
       if (score > bestScore) {

@@ -79,6 +79,11 @@ export function chestOver(poses: Pick<CrowdPoses, "age" | "look">, row: number):
   return CHEST_OF_SPECIES[poses.look[row]! >>> LOOK.speciesShift]! * sizeOf(poses, row);
 }
 
+/** Whether row `row` is a person, not a cat or a dog. */
+export function isPerson(poses: Pick<CrowdPoses, "look">, row: number): boolean {
+  return poses.look[row]! >>> LOOK.speciesShift === 0;
+}
+
 /** Whether row `row` is in her seat at a table that has something of hers on it: not on her way there, nor at the counter buying it. */
 export function atTable(poses: Pick<CrowdPoses, "tableAhead" | "surfaceY" | "activity">, row: number): boolean {
   return poses.tableAhead[row]! > 0 && poses.surfaceY[row]! > 0 && poses.activity[row] !== ACTIVITY.buy;

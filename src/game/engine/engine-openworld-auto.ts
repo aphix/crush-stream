@@ -4,7 +4,7 @@ import { AutoCandidates, AutoDirector, SUBJECT, type SubjectKind } from "../ai/o
 import { type AutoWorld, newAutoPose, OpenWorldScan } from "../ai/openworld-auto/auto-scan.ts";
 import type { LookText } from "../ai/civilians/civilian-look.ts";
 import type { ChaseCamera } from "../present/engine-camera.ts";
-import { CityFilmCam } from "../present/city-film-cam.ts";
+import { CityFilmCam, type RoomsAt } from "../present/city-film-cam.ts";
 import type { Sight } from "../present/spectate-cam.ts";
 
 /** What the Auto camera asks of the orbit camera that takes the view while the player turns it: the ride-along's (`ChaseCamera`'s drag and orbit), the one control path every followed thing has. */
@@ -35,6 +35,9 @@ export function autoOrbitOf(view: ChaseCamera): AutoOrbit {
 const NO_SUBJECT = -1;
 /** Kinds Q/E walk: the people and what they drive (a wreck's or a knock's spot is a place, not someone to follow). */
 const WALKED: readonly SubjectKind[] = [SUBJECT.civilian, SUBJECT.cop, SUBJECT.driver];
+
+/** With nobody to be seen, this many others are tried within the frame; the next frame tries on. */
+const BLIND_TRIES = 3;
 
 const _look = new THREE.Vector3();
 
@@ -70,8 +73,8 @@ export class OpenWorldAuto {
   private car = NO_SUBJECT;
   private driver = NO_SUBJECT;
 
-  /** `sizes`: how many residents, foot cops, cars and logged events there can be, which is how many subjects a scan can list. */
-  constructor(world: AutoWorld, sizes: { residents: number; cops: number; cars: number; events: number }, seed: number) {
+  /** `roomsAt`: what stands in the rooms. `sizes`: how many residents, foot cops, cars and logged events there can be, which is how many subjects a scan can list. */
+  constructor(world: AutoWorld, sizes: { residents: number; cops: number; cars: number; events: number }, seed: number, roomsAt?: RoomsAt) {
     this.scan = new OpenWorldScan(world, sizes.residents);
     const capacity = sizes.residents + sizes.cops + sizes.cars + sizes.events;
     this.director = new AutoDirector(capacity, seed);
@@ -79,7 +82,7 @@ export class OpenWorldAuto {
     this.ringDistance = new Float32Array(capacity);
     this.ringPeer = new Uint8Array(capacity);
     this.seed = seed;
-    this.cam = new CityFilmCam(seed, (x, z, within) => this.scan.isSomebodyNear(x, z, within));
+    this.cam = new CityFilmCam(seed, (x, z, within) => this.scan.isSomebodyNear(x, z, within), roomsAt);
   }
 
   /** Auto came on: the director forgets who it followed. */
@@ -180,6 +183,12 @@ export class OpenWorldAuto {
       this.cam.cut(sideOf(this.seed, this.director.cuts));
     }
     this.cam.update(camera, this.pose, sight, wallDt, orbit.lens(), this.director.left);
+    for (let tries = 0; this.cam.blind && tries < BLIND_TRIES && this.director.pass(this.scan); tries++) {
+      if (!this.scan.poseOf(this.director.kind as SubjectKind, this.director.id, this.pose)) break;
+      this.framedCuts = this.director.cuts;
+      this.cam.cut(sideOf(this.seed, this.director.cuts));
+      this.cam.update(camera, this.pose, sight, 0, orbit.lens(), this.director.left);
+    }
     return true;
   }
 
