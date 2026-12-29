@@ -1,7 +1,9 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
-import { tagMaterial } from "../vehicle/material-class.ts";
+import { AMBULANCE_COLOUR } from "../ai/openworld-traffic/traffic-constants.ts";
+import { makePaintMaterial } from "../vehicle/car-materials.ts";
+import { MATERIAL_ATTRIBUTE, tagMaterial } from "../vehicle/material-class.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import type { SirenLamps } from "../vehicle/car-core.ts";
 import { GARAGE_DOOR } from "../world/openworld/garage-bay.ts";
@@ -50,24 +52,24 @@ function bothSides(z0: number, z1: number, y0: number, y1: number, colour: numbe
 /** A city shuttle: a passenger body over the bed that reaches out over the cab, its door on the kerb side (-x), a lit board at its brow. */
 function busBody(): Piece[] {
   return [
-    hull([[-0.62, 0.8], [-0.62, 1.74], [0.38, 1.74], [0.05, 2.42], [-2.3, 2.42], [-2.34, 0.8]], BUS_WHITE, MAT.PAINTED_METAL),
-    bothSides(-2.3, -0.64, 1.08, 1.2, BUS_BLUE, MAT.PAINTED_METAL),
+    hull([[-0.62, 0.8], [-0.62, 1.74], [0.38, 1.74], [0.05, 2.42], [-2.3, 2.42], [-2.34, 0.8]], BUS_WHITE, MAT.CAR_PAINT),
+    bothSides(-2.3, -0.64, 1.08, 1.2, BUS_BLUE, MAT.CAR_PAINT),
     bothSides(-2.18, -1.76, 1.38, 2.05, GLASS, MAT.GLASS),
     bothSides(-1.68, -1.26, 1.38, 2.05, GLASS, MAT.GLASS),
     [box(0.04, 0.67, 0.42, HALF_WIDTH, 1.715, -0.93), GLASS, MAT.GLASS],
     [box(0.05, 1.22, 0.5, -HALF_WIDTH, 1.47, -0.93), GLASS, MAT.GLASS],
-    [box(0.06, 1.22, 0.03, -HALF_WIDTH, 1.47, -0.93), BUS_WHITE, MAT.PAINTED_METAL],
+    [box(0.06, 1.22, 0.03, -HALF_WIDTH, 1.47, -0.93), BUS_WHITE, MAT.CAR_PAINT],
     [box(1.2, 0.24, 0.04, 0, 0, 0).rotateX(-0.44).translate(0, 2.08, 0.225), GLASS, MAT.GLASS],
     [box(0.96, 0.11, 0.05, 0, 0, 0).rotateX(-0.44).translate(0, 2.08, 0.225), BOARD, MAT.PLASTIC],
     [box(1.3, 0.6, 0.03, 0, 1.74, -2.33), GLASS, MAT.GLASS],
-    [box(0.8, 0.13, 0.7, 0, 2.48, -1.5), BUS_WHITE, MAT.PAINTED_METAL],
+    [box(0.8, 0.13, 0.7, 0, 2.48, -1.5), BUS_WHITE, MAT.CAR_PAINT],
   ];
 }
 
 /** The ribbed tank over the bed of the rubbish truck and of the street sweeper, in their colours. */
 function ribbedTank(colour: number, rib: number): Piece[] {
-  const ribs = [-0.86, -1.2, -1.54, -1.88].map((z) => bothSides(z - 0.03, z + 0.03, 0.82, 2.12, rib, MAT.PAINTED_METAL));
-  return [hull([[-0.62, 0.8], [-0.62, 1.95], [-0.78, 2.15], [-2, 2.15], [-2.45, 1.75], [-2.62, 1.02], [-2.38, 0.6], [-2.16, 0.6], [-2.16, 0.8]], colour, MAT.PAINTED_METAL), ...ribs];
+  const ribs = [-0.86, -1.2, -1.54, -1.88].map((z) => bothSides(z - 0.03, z + 0.03, 0.82, 2.12, rib, MAT.CAR_PAINT));
+  return [hull([[-0.62, 0.8], [-0.62, 1.95], [-0.78, 2.15], [-2, 2.15], [-2.45, 1.75], [-2.62, 1.02], [-2.38, 0.6], [-2.16, 0.6], [-2.16, 0.8]], colour, MAT.CAR_PAINT), ...ribs];
 }
 
 /** A small rubbish truck: a ribbed compactor over the bed, its hopper open at the back, a beacon over the cab. */
@@ -84,14 +86,14 @@ function truckBody(): Piece[] {
 function sweeperBody(): Piece[] {
   const brush = (x: number): Piece[] => [
     [cyl(0.36, 0.26, 0.03, 0.17, 14).translate(x, 0, 1.98), BRISTLE, MAT.RUBBER],
-    [cyl(0.15, 0.15, 0.17, 0.25, 12).translate(x, 0, 1.98), SWEEPER_RIB, MAT.PAINTED_METAL],
+    [cyl(0.15, 0.15, 0.17, 0.25, 12).translate(x, 0, 1.98), SWEEPER_RIB, MAT.CAR_PAINT],
     [box(0.08, 0.16, 0.34, x * 0.8, 0.3, 1.86), STEEL, MAT.PAINTED_METAL],
   ];
   return [
     ...ribbedTank(SWEEPER_YELLOW, SWEEPER_RIB),
-    [box(1.3, 0.5, 0.04, 0, 0, 0).rotateX(0.22).translate(0, 1.4, -2.53), SWEEPER_RIB, MAT.PAINTED_METAL],
+    [box(1.3, 0.5, 0.04, 0, 0, 0).rotateX(0.22).translate(0, 1.4, -2.53), SWEEPER_RIB, MAT.CAR_PAINT],
     [box(1.76, 0.09, 0.05, 0, 0, 0).rotateX(0.22).translate(0, 1.05, -2.62), HAZARD, MAT.PAINTED_METAL],
-    [box(1.1, 0.24, 0.3, 0, 0.19, 1.9), SWEEPER_YELLOW, MAT.PAINTED_METAL],
+    [box(1.1, 0.24, 0.3, 0, 0.19, 1.9), SWEEPER_YELLOW, MAT.CAR_PAINT],
     [box(1, 0.07, 0.26, 0, 0.055, 1.94), HOPPER, MAT.RUBBER],
     ...brush(-0.72),
     ...brush(0.72),
@@ -104,7 +106,7 @@ function sweeperBody(): Piece[] {
 function towBody(): Piece[] {
   const arm = (x: number, wide: number, colour: number): Piece => [box(wide, 0.15, 2.06, 0, 0, 0).rotateX(0.408).translate(x, 1.35, -1.825), colour, MAT.PAINTED_METAL];
   return [
-    hull([[-0.62, 0.8], [-0.62, 1.06], [-2.2, 1.06], [-2.42, 0.94], [-2.42, 0.8]], TOW_BLUE, MAT.PAINTED_METAL),
+    hull([[-0.62, 0.8], [-0.62, 1.06], [-2.2, 1.06], [-2.42, 0.94], [-2.42, 0.8]], TOW_BLUE, MAT.CAR_PAINT),
     bothSides(-2.38, -0.66, 0.83, 0.92, HAZARD, MAT.PAINTED_METAL),
     [box(1.5, 0.06, 0.07, 0, 1.92, -0.68), STEEL, MAT.PAINTED_METAL],
     [box(0.07, 0.86, 0.07, -0.72, 1.48, -0.68), STEEL, MAT.PAINTED_METAL],
@@ -178,7 +180,7 @@ function ambulanceBody(): Piece[] {
   const lengths = [1, -1].flatMap((side): Piece[] => {
     const lip = new THREE.RingGeometry(ARCH.radius, ARCH.radius + ARCH.lip, ARCH.sides, 1, foot, Math.PI - 2 * foot).rotateY((side * Math.PI) / 2);
     return [
-      flat(side, middle, long, band[0], band[1], RESCUE_RED, MAT.PAINTED_METAL),
+      flat(side, middle, long, band[0], band[1], RESCUE_RED, MAT.CAR_PAINT),
       flat(side, (front + back) / 2, front - back - 0.06, top - ROOF_CUT, top - ROOF_CUT / 2, STEEL, MAT.PAINTED_METAL),
       [lip.translate(side * (half + 4 * PROUD), ARCH.y, ARCH.z), KICK_PLATE, MAT.PAINTED_METAL],
       // The compartment behind the wheel, and the white scene lights beside the flashing ones.
@@ -191,13 +193,13 @@ function ambulanceBody(): Piece[] {
   });
   const kerb = -1;
   return [
-    hull([[-0.62, sill], [-0.62, 1.16], [front, 1.16], [front, top - ROOF_CUT], [front - ROOF_CUT, top], [back + ROOF_CUT, top], [back, top - ROOF_CUT], [back, sill], ...arch], BUS_WHITE, MAT.PAINTED_METAL, half),
+    hull([[-0.62, sill], [-0.62, 1.16], [front, 1.16], [front, top - ROOF_CUT], [front - ROOF_CUT, top], [back + ROOF_CUT, top], [back, top - ROOF_CUT], [back, sill], ...arch], AMBULANCE_COLOUR, MAT.CAR_PAINT, half),
     // The way in, the plate and the step under it, and what is on the back beside and over the doors.
     [box(2 * hinge, high - low, 0.02, 0, (low + high) / 2, back - 0.004), HOPPER, MAT.RUBBER],
     flat(0, 0, 2 * half - 0.02, sill + 0.01, low - 0.01, KICK_PLATE, MAT.PAINTED_METAL),
     [box(1.5, 0.05, 0.22, 0, sill, back - 0.1), STEEL, MAT.PAINTED_METAL],
     ...[1, -1].flatMap((side): Piece[] => [
-      flat(0, side * (half + hinge) / 2, half - hinge, band[0], band[1], RESCUE_RED, MAT.PAINTED_METAL),
+      flat(0, side * (half + hinge) / 2, half - hinge, band[0], band[1], RESCUE_RED, MAT.CAR_PAINT),
       flat(0, side * 0.82, 0.18, 1.7, 1.84, AMBER, MAT.PLASTIC),
       flat(0, side * 0.82, 0.16, 0.68, 0.84, RESCUE_RED, MAT.PLASTIC),
       flat(0, side * 0.36, 0.24, 2.05, 2.21, LAMP_WHITE, MAT.GLASS),
@@ -206,8 +208,8 @@ function ambulanceBody(): Piece[] {
     ]),
     // The side door: its frame, its window, its handle and the rail beside it.
     flat(kerb, -1.0, 0.56, 0.9, 1.97, STEEL, MAT.PAINTED_METAL),
-    flat(kerb, -1.0, 0.52, 0.92, 1.95, BUS_WHITE, MAT.PAINTED_METAL, 2 * PROUD),
-    flat(kerb, -1.0, 0.52, band[0], band[1], RESCUE_RED, MAT.PAINTED_METAL, 3 * PROUD),
+    flat(kerb, -1.0, 0.52, 0.92, 1.95, AMBULANCE_COLOUR, MAT.CAR_PAINT, 2 * PROUD),
+    flat(kerb, -1.0, 0.52, band[0], band[1], RESCUE_RED, MAT.CAR_PAINT, 3 * PROUD),
     flat(kerb, -1.0, 0.36, 1.42, 1.84, GLASS, MAT.GLASS, 3 * PROUD),
     flat(kerb, -1.19, 0.09, 1.22, 1.3, HOPPER, MAT.PLASTIC, 3 * PROUD),
     [box(0.03, 0.55, 0.03, -half - 0.04, 1.45, -0.68), STEEL, MAT.PAINTED_METAL],
@@ -224,8 +226,8 @@ function ambulanceDoor(side: number): Piece[] {
   const middle = (side * hinge) / 2;
   const wide = hinge - 0.008;
   return [
-    [box(wide, high - low, 0.035, middle, (low + high) / 2, at), BUS_WHITE, MAT.PAINTED_METAL],
-    [box(wide, band[1] - band[0], 0.053, middle, (band[0] + band[1]) / 2, at), RESCUE_RED, MAT.PAINTED_METAL],
+    [box(wide, high - low, 0.035, middle, (low + high) / 2, at), AMBULANCE_COLOUR, MAT.CAR_PAINT],
+    [box(wide, band[1] - band[0], 0.053, middle, (band[0] + band[1]) / 2, at), RESCUE_RED, MAT.CAR_PAINT],
     [box(0.4, 0.4, 0.053, middle, 1.69, at), GLASS, MAT.GLASS],
     [box(0.05, 0.16, 0.07, side * 0.075, 0.78, at), HOPPER, MAT.PLASTIC],
   ];
@@ -235,11 +237,9 @@ function ambulanceDoor(side: number): Piece[] {
 const WORD = [0, 0.02, 0.8, 0.98] as const;
 const STAR = [0.8, 0, 1, 1] as const;
 
-/** The lettering's sheet: AMBULANCE in red beside a blue star of life, on the box's white. */
+/** The lettering's sheet: AMBULANCE in red beside a blue star of life, on nothing: the paint of the box shows between. */
 function ambulanceLettering(): THREE.MeshStandardMaterial {
   const map = canvasTexture(1280, 256, (ctx) => {
-    ctx.fillStyle = "#e9ecef";
-    ctx.fillRect(0, 0, 1280, 256);
     ctx.fillStyle = "#c4242b";
     ctx.textAlign = "center";
     ctx.font = "bold 190px sans-serif";
@@ -260,7 +260,7 @@ function ambulanceLettering(): THREE.MeshStandardMaterial {
     ctx.stroke();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   });
-  return tagMaterial(new THREE.MeshStandardMaterial({ map, roughness: 0.55, metalness: 0.1 }), MAT.PAINTED_METAL);
+  return tagMaterial(new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, roughness: 0.55, metalness: 0.1 }), MAT.PAINTED_METAL);
 }
 
 /** A piece of the lettering, `wide` by `high` m, facing +z at the middle; `mirrored`: as it reads right in a mirror. */
@@ -301,12 +301,12 @@ const DOORS_RATE = 2.6;
 /** Something that moves on a body: the vertices `from` up to `to` of its mesh turn about the hinge of the back door on side `side`. */
 type Leaf = { side: number; from: number; to: number };
 
-/** A mesh that bends with the bed's cage: its own shape, and the shape the cage bends, which its doors move in. */
-type Bends = { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>; shut: Float32Array; rest: Float32Array; leaves: readonly Leaf[] };
+/** What bends with the bed's cage: its own shape, and the shape the cage bends, which its doors move in. */
+type Bends = { geometry: THREE.BufferGeometry; shut: Float32Array; rest: Float32Array; leaves: readonly Leaf[] };
 
-const bendsOf = (mesh: Bends["mesh"], leaves: readonly Leaf[]): Bends => {
-  const shut = Float32Array.from(mesh.geometry.getAttribute("position").array);
-  return { mesh, shut, rest: Float32Array.from(shut), leaves };
+const bendsOf = (geometry: THREE.BufferGeometry, leaves: readonly Leaf[]): Bends => {
+  const shut = Float32Array.from(geometry.getAttribute("position").array);
+  return { geometry, shut, rest: Float32Array.from(shut), leaves };
 };
 
 /** Stands the doors of `part` `angle` rad open in the shape that is bent. */
@@ -331,6 +331,21 @@ function withDoors(body: THREE.BufferGeometry, left: THREE.BufferGeometry, right
   const second = first + left.getAttribute("position").count;
   const geometry = mergeGeometries([body, left, right])!;
   return { geometry, leaves: [{ side: 1, from: first, to: second }, { side: -1, from: second, to: geometry.getAttribute("position").count }] };
+}
+
+/** The painted panels of `body` (`MAT.CAR_PAINT`) and the rest of it, each a geometry over the vertices of the one, so what bends or opens is written once. */
+function halvesOf(body: THREE.BufferGeometry): { panels: THREE.BufferGeometry; trim: THREE.BufferGeometry } {
+  const id = body.getAttribute(MATERIAL_ATTRIBUTE);
+  const [panels, trim]: [number[], number[]] = [[], []];
+  for (let vertex = 0; vertex < id.count; vertex += 3) (id.getX(vertex) === MAT.CAR_PAINT ? panels : trim).push(vertex, vertex + 1, vertex + 2);
+  body.computeBoundingSphere();
+  const over = (index: number[]): THREE.BufferGeometry => {
+    const half = new THREE.BufferGeometry().setIndex(index);
+    for (const [name, attribute] of Object.entries(body.attributes)) half.setAttribute(name, attribute);
+    half.boundingSphere = body.boundingSphere;
+    return half;
+  };
+  return { panels: over(panels), trim: over(trim) };
 }
 
 /** The name on the doors of the tow truck and of the street sweeper: a plate this big (m), this far out from the car's middle, before the door's curve. */
@@ -381,7 +396,7 @@ export class RollerDoor {
   }
 }
 
-type Shelled = Pick<DeformableCar, "group" | "crashed" | "deform"> & Partial<Pick<DeformableCar, "sirenLamps" | "litSiren">>;
+type Shelled = Pick<DeformableCar, "group" | "crashed" | "deform"> & Partial<Pick<DeformableCar, "sirenLamps" | "litSiren" | "paintRoughness">>;
 
 const NO_CAR = -1;
 /** A flashing light's glow: this many times its color. */
@@ -391,12 +406,13 @@ const LENS_VERTICES = 36;
 /** The doors swing on by no more than this (s) in a frame, however far the clock went. */
 const SWING_STEP = 0.1;
 
-/** The bodies that make a pickup the bus, another the rubbish truck, the street sweeper or the tow truck, by their place in `ServiceCars.carOf`, and last the ambulance: a mesh each, hung on the car it is now, bent with the bed's cage once the car is crashed. */
+/** The bodies that make a pickup the bus, another the rubbish truck, the street sweeper or the tow truck, by their place in `ServiceCars.carOf`, and last the ambulance: two meshes each, the panels in the cars' own paint and the trim, hung on the car it is now, bent with the bed's cage once the car is crashed. */
 export class ServiceShells {
   /** The bodies on no car wait here, hidden. In the scene from the start, so its warm-up builds their shaders: WebGPU built them in the frame of the first bus, 160 ms. */
   readonly waiting = new THREE.Group();
   private readonly material = tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.1 }), MAT.PAINTED_METAL);
-  private readonly shells: readonly THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[];
+  /** By service, the painted panels; the trim hangs on them. */
+  private readonly shells: readonly THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhysicalMaterial>[];
   /** By service, what bends with its car: the body, and the ambulance's lettering and lit lamps. */
   private readonly bends: readonly Bends[][];
   private readonly bent: boolean[] = [];
@@ -411,21 +427,31 @@ export class ServiceShells {
   /** How far (rad) the ambulance's back doors stand open, and the clock when they last moved. */
   private doors = 0;
   private swungAt = 0;
-  /** The left doors'; none where there is no page to draw a name on. */
+  /** The ambulance's lettering, and the left doors' names; none where there is no page to draw them on. */
+  private words: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | null = null;
   private readonly plates: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>[] = [];
 
   constructor() {
     const ambulance = withDoors(painted(ambulanceBody()), painted(ambulanceDoor(1)), painted(ambulanceDoor(-1)));
-    this.shells = [painted(busBody()), painted(truckBody()), painted(sweeperBody()), painted(towBody()), ambulance.geometry].map((geometry, service) => {
-      const shell = new THREE.Mesh(geometry, this.material);
+    const bodies = [painted(busBody()), painted(truckBody()), painted(sweeperBody()), painted(towBody()), ambulance.geometry];
+    this.shells = bodies.map((body, service) => {
+      const { panels, trim } = halvesOf(body);
+      const shell = new THREE.Mesh(panels, makePaintMaterial(0xffffff, CAR_STYLES.pickup.paintFinish));
+      shell.material.vertexColors = true;
+      const rest = new THREE.Mesh(trim, this.material);
       shell.name = SHELL_NAMES[service]!;
-      shell.castShadow = true;
+      rest.name = `${shell.name}-trim`;
+      // One of the two casts: the tow truck's rack and arm, else the box its trim lies on.
+      rest.castShadow = service === TOW_SHELL;
+      shell.castShadow = !rest.castShadow;
       shell.receiveShadow = true;
+      rest.receiveShadow = true;
+      shell.add(rest);
       this.bent.push(false);
       this.wait(shell);
       return shell;
     });
-    this.bends = this.shells.map((mesh, service) => [bendsOf(mesh, service === AMBULANCE_SHELL ? ambulance.leaves : [])]);
+    this.bends = bodies.map((body, service) => [bendsOf(body, service === AMBULANCE_SHELL ? ambulance.leaves : [])]);
     const ambulanceShell = this.shells[AMBULANCE_SHELL]!;
     const lenses = ambulance.leaves[0]!.from - 2 * FLASHERS.length * LENS_VERTICES;
     const lensOf = (lamp: number, blue: number) => [lenses + (blue * FLASHERS.length + FLASHERS.length - STREET_LAMPS + lamp) * LENS_VERTICES, LENS_VERTICES] as const;
@@ -435,7 +461,7 @@ export class ServiceShells {
       const mesh = new THREE.Mesh(lit, tagMaterial(new THREE.MeshStandardMaterial({ color: colour, emissive: colour, emissiveIntensity: FLASH_GAIN }), MAT.PLASTIC));
       mesh.visible = false;
       ambulanceShell.add(mesh);
-      this.bends[AMBULANCE_SHELL]!.push(bendsOf(mesh, []));
+      this.bends[AMBULANCE_SHELL]!.push(bendsOf(lit, []));
       return mesh;
     });
     const lamp = cyl(0.065, 0.075, 2.01, 2.13, 10);
@@ -453,7 +479,8 @@ export class ServiceShells {
     const words = new THREE.Mesh(lettering.geometry, ambulanceLettering());
     words.name = "service-ambulance-lettering";
     ambulanceShell.add(words);
-    this.bends[AMBULANCE_SHELL]!.push(bendsOf(words, lettering.leaves));
+    this.words = words;
+    this.bends[AMBULANCE_SHELL]!.push(bendsOf(lettering.geometry, lettering.leaves));
     this.nameOn(TOW_SHELL, namePlate("#1f4f8f", "MOORE", "AUTO BODY · TOWING"));
     this.nameOn(SWEEPER_SHELL, namePlate("#2b2f33", "CITY STREETS", "SWEEPER · KEEP BACK"));
   }
@@ -487,9 +514,11 @@ export class ServiceShells {
         car.group.add(shell);
         shell.visible = true;
       }
+      // Its paint is scuffed as its car's is.
+      if (car.paintRoughness !== undefined) shell.material.roughness = car.paintRoughness;
       if (car.crashed) {
         const bends = this.bends[service]!;
-        for (let part = 0; part < bends.length; part++) car.deform.skinPanel(bends[part]!.mesh.geometry, bends[part]!.rest, "boot", ORIGIN, 0, undefined, true, true);
+        for (let part = 0; part < bends.length; part++) car.deform.skinPanel(bends[part]!.geometry, bends[part]!.rest, "boot", ORIGIN, 0, undefined, true, true);
         this.bent[service] = true;
       } else if (this.bent[service]) this.straighten(service);
     }
@@ -525,30 +554,27 @@ export class ServiceShells {
   }
 
   private straighten(service: number): void {
-    for (const { mesh, rest } of this.bends[service]!) {
-      const position = mesh.geometry.getAttribute("position");
+    for (const { geometry, rest } of this.bends[service]!) {
+      const position = geometry.getAttribute("position");
       (position.array as Float32Array).set(rest);
       position.needsUpdate = true;
-      mesh.geometry.computeVertexNormals();
-      mesh.geometry.computeBoundingSphere();
+      geometry.computeVertexNormals();
+      geometry.computeBoundingSphere();
     }
     this.bent[service] = false;
   }
 
   dispose(): void {
     if (this.flashesOf !== null) this.flashesOf.sirenLamps = null;
-    for (const [service, shell] of this.shells.entries()) {
+    for (const shell of this.shells) {
       shell.removeFromParent();
-      for (const { mesh } of this.bends[service]!) {
-        mesh.geometry.dispose();
-        if (mesh === shell) continue;
-        mesh.material.map?.dispose();
-        mesh.material.dispose();
-      }
+      shell.geometry.dispose();
+      (shell.children[0] as THREE.Mesh).geometry.dispose();
+      shell.material.dispose();
     }
     this.lamps[0]!.geometry.dispose();
     this.lampGlow.dispose();
-    for (const { geometry, material } of this.plates) {
+    for (const { geometry, material } of [...this.flashes, ...this.plates, ...(this.words === null ? [] : [this.words])]) {
       geometry.dispose();
       material.map?.dispose();
       material.dispose();

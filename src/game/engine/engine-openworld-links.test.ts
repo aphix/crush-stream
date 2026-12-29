@@ -7,6 +7,7 @@ import { HudStore } from "../hud/hud-store.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { DRIVER_CARS } from "../match/types.ts";
 import { RagdollSystem } from "../present/engine-ragdoll.ts";
+import { finishOn } from "../vehicle/car-finish.ts";
 import { setGround } from "../world/ground.ts";
 import { CrashEngine } from "./engine.ts";
 import { cityMissing, element, glRendererOfEngine, runSeconds, stubBrowser } from "./engine-headless.test-util.ts";
@@ -154,5 +155,36 @@ describe("given the open world warmed on a renderer that links what it draws", (
     engine.setWeather("clear");
     expect([art.rain.mesh.visible, art.lamps.points.visible, art.bolt.mesh.visible], "control: rain, lamps and bolt were in the picture").toEqual([true, true, true]);
     expect(programs() - before, "programs linked as it broke").toBe(0);
+  });
+
+  /** Five of the city's cars are the bus, the trucks, the sweeper and the ambulance: each with its body's panels. */
+  const cityCars = () => {
+    const cars = engine["live"]();
+    engine["openWorld"]["serviceArt"]!.update(cars, Int32Array.of(1, 2, 3, 4), 0, 0, 0, 0, 5, false);
+    return ["service-bus", "service-truck", "service-sweeper", "service-tow", "service-ambulance"].map((name, at) => {
+      const panels = engine["scene"].getObjectByName(name) as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+      expect(panels.parent === cars[at + 1]!.group, `control: ${name} is on its car`).toBe(true);
+      return { name, panels, cab: cars[at + 1]!.lookMeshes().bodyPaint };
+    });
+  };
+
+  // mutation: sed -i 's/^    this.waiting.add(shell);/    shell.removeFromParent();/' src/game/present/service-shells.ts
+  it("when five of its cars become the bus, the trucks, the sweeper and the ambulance, then no program links as their bodies come", () => {
+    const before = programs();
+    cityCars();
+    engine["renderer"].render(engine["scene"], engine["camera"]);
+    expect(programs() - before, "programs linked").toBe(0);
+  });
+
+  // mutation: sed -i 's/^        applyCarFinish(shells.waiting, finishForTier(this.cine.tier));/        void 0;/' src/game/engine/engine.ts
+  it("when it is made anew on the high tier, then those bodies' panels wear the paint finish their cabs do", async () => {
+    await engine.setFxTier("high");
+    engine["openWorld"].restart();
+    runSeconds(engine, 1);
+    await engine.warmsIdle();
+    for (const { name, panels, cab } of cityCars()) {
+      expect(finishOn(cab), "control: the cab's finish").toBe(true);
+      expect(finishOn(panels.material), `${name}'s`).toBe(true);
+    }
   });
 });
