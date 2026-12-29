@@ -168,6 +168,10 @@ export class Gait {
   /** Where the root walks (x, z): the torso's centre without the step's sideways sway. Only `Gait` writes them; others read them. */
   pathX = 0;
   pathZ = 0;
+  /** No ankle lands nearer than `faceAt` (m along the unit `faceX`, `faceZ` out from it) to the face before him; -Infinity: there is none. */
+  faceX = 0;
+  faceZ = 0;
+  faceAt = -Infinity;
   private hipY = 0;
   private hipRise = 0;
   private sway = 0;
@@ -483,8 +487,13 @@ export class Gait {
     const across = SIDES[f]! * HIP_HALF * FOOT_WIDTH * this.size;
     const sinThen = detSin(yawThen);
     const cosThen = detCos(yawThen);
-    const targetX = hipX + detSin(loc.yaw) * speed * remaining + sinThen * ahead + cosThen * across;
-    const targetZ = hipZ + detCos(loc.yaw) * speed * remaining + cosThen * ahead - sinThen * across;
+    let targetX = hipX + detSin(loc.yaw) * speed * remaining + sinThen * ahead + cosThen * across;
+    let targetZ = hipZ + detCos(loc.yaw) * speed * remaining + cosThen * ahead - sinThen * across;
+    const past = this.faceAt - targetX * this.faceX - targetZ * this.faceZ;
+    if (past > 0) {
+      targetX += past * this.faceX;
+      targetZ += past * this.faceZ;
+    }
     this.rockOn(HEEL, roll.strike);
     const targetY = this.restHeight(targetX, targetZ, ground) + HOVER * this.size + this.rock[1]!;
     const pitch = swingPitch(s, this.liftPitch[f]!, roll.strike);

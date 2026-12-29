@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
 import { CORNICE_DEPTH } from "../world/openworld/interior-kinds.ts";
-import { BAY, bayOutline, bayStackOf, DOOR, HOME_HEIGHT, LOT_WIDTH, STOOP, stoopStepRange } from "../world/openworld/openworld-facade-solids.ts";
+import { BAY, bayOutline, bayStackOf, DOOR, HOME_HEIGHT, LOT_WIDTH, STOOP, STOOP_RAIL, stoopStepRange } from "../world/openworld/openworld-facade-solids.ts";
 import { ROOF_KIT } from "../world/openworld/openworld-roofs.ts";
 import { KIT_CELL, RAIL_SOLID_CELL, type UvRect } from "./facade-kit-atlas.ts";
 
@@ -333,11 +333,9 @@ export function buildCorniceGeometry(): THREE.BufferGeometry {
   return builder.geometry(true);
 }
 
-/** The railing: 0.9 m high on the stoop's cheeks 0.05 m in from their outer edge, bars every 0.12 m, a post at the top and the foot of the stair. */
-const RAIL_HEIGHT = 0.9;
-const RAIL_INSET = 0.05;
+/** The railing (`STOOP_RAIL`) on the stoop's cheeks: bars every 0.12 m, a post at the top and the foot of the stair. */
+const { tall: RAIL_HEIGHT, inset: RAIL_INSET, postHalf: POST_HALF } = STOOP_RAIL;
 const BAR_PITCH = 0.12;
-const POST_HALF = 0.035;
 const POST_OVER = 0.05;
 
 /** Each side's railing: a flat run along the landing, a sloped run down the nosings, two posts. Bars are the strip's alpha; posts read its solid top rail. */
