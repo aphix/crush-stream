@@ -31,12 +31,10 @@ const GIVES_WAY_M = 1.1;
 const WALL_CLEAR = 0.3;
 /** What is this near (m) it may come in its way before it looks round again. */
 const IN_THE_WAY_M = 3;
-/** With somebody who comes to a door or stands at it, whichever way she faces, it is this far (m) out on the street from it: she stands right at the wall, and the leash would go through it. */
+/** With somebody who comes to a door or stands at it, whichever way she faces, it is this far (m) out on the street from it: she stands right at the wall, and it would stand in it. */
 const STREETWARD_M = 0.6;
 /** She has gone in once she is this far (m) behind the door: the dog waits outside, off her hand, till she sets out again. */
 const INDOORS_M = 0.05;
-/** She has a hand on the door she comes out by for this long (s) after she has set out. */
-const LETS_GO_S = 1;
 /** It stands this far (m) from what it sniffs at, and has its nose down from this much (m) short of there on. */
 const SNIFF_OFF = 0.4;
 const SNIFF_NEAR = 0.15;
@@ -241,7 +239,8 @@ export class DogPlacing {
     // Still walking out of where she was, she has the next place in her row: the dog comes to where her way begins, and she takes it by the leash there.
     const setsOut = state.ints[row + RESIDENT_INT.departTick]! / DECISION_HZ;
     const atDoor = people.activity[walker] === ACTIVITY.door;
-    if (seconds < setsOut || (atDoor && seconds < setsOut + LETS_GO_S)) this.holder[dog] = NOBODY;
+    // She needs the hand for the door, going out and coming home, wherever the dog is on the way.
+    if (seconds < setsOut || atDoor) this.holder[dog] = NOBODY;
     const place = state.map.places[state.ints[row + RESIDENT_INT.place]!]!;
     trig[0] = place.yaw;
     sinCosAt(trig, 0);
@@ -265,8 +264,7 @@ export class DogPlacing {
     } else {
       goalX[0] = place.doorX;
       goalZ[0] = place.doorZ;
-      // She needs the hand for the door, and lets it off there.
-      if (atDoor || this.outOf(place, people.x[walker]!, people.z[walker]!) < -INDOORS_M) this.holder[dog] = NOBODY;
+      if (this.outOf(place, people.x[walker]!, people.z[walker]!) < -INDOORS_M) this.holder[dog] = NOBODY;
     }
     if (this.holder[dog] !== NOBODY) this.aimAside(state, dog, walker, people, isOnWay);
     if (isOnWay && hypot2(goalX[0]! - place.doorX, goalZ[0]! - place.doorZ) > STREETWARD_M) return;

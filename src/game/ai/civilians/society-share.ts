@@ -122,7 +122,7 @@ function wishes(state: CityState, other: number, driver: number, tick: number): 
 
 /** Whether `other` is about with nothing on, near the door `driver` sets out from: she can be asked along. */
 function canCome(state: CityState, other: number, driver: number, tick: number): boolean {
-  if (other === driver || !isDwelling(state, other, tick) || (intAt(state, other, RESIDENT_INT.flags) & NOT_FREE) !== 0 || ageOf(state, other, dayOf(tick, state.startHour)) < ALONE_AGE) return false;
+  if (other === driver || !isDwelling(state, other, tick) || intAt(state, other, RESIDENT_INT.legPurpose) === PURPOSE.busAway || (intAt(state, other, RESIDENT_INT.flags) & NOT_FREE) !== 0 || ageOf(state, other, dayOf(tick, state.startHour)) < ALONE_AGE) return false;
   if (intAt(state, other, RESIDENT_INT.groupKind) !== GROUP.none || intAt(state, other, RESIDENT_INT.charge) !== NO_PLACE || intAt(state, other, RESIDENT_INT.guardian) !== NO_PLACE || intAt(state, other, RESIDENT_INT.act) !== 0) return false;
   return intAt(state, other, RESIDENT_INT.fightTick) === NEVER_TICK && !isSweeping(state, other, tick) && isNear(state, intAt(state, other, RESIDENT_INT.place), intAt(state, driver, RESIDENT_INT.fromPlace));
 }

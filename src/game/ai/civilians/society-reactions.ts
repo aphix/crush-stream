@@ -117,7 +117,7 @@ function backsDown(state: CityState, resident: number, tick: number): boolean {
 
 /** A bystander this near (m) may step into a fight: farther off it would be over before they got there. */
 const STEP_IN_METRES = 6;
-/** Whoever parts the two stands at their door after it, so she comes from a door this near (m) at most: from the next house she would come through both front steps. */
+/** Whoever parts the two stays where she stood, her door or her spot in the open, and talks to them from there: this near (m) at most. */
 const PART_METRES = 4;
 /** The chance an average bystander joins in, how many times that when a friend or one of the household is in it, and the chance one parts the two. */
 const JOIN_SHARE = 0.08;
@@ -149,7 +149,7 @@ function partFight(state: CityState, resident: number, anchor: number, tick: num
   const parted = fightEndTick(state, partyA) - FIGHT_TICKS + PART_AFTER_TICKS;
   state.ints[partyA * RESIDENT_INT_STRIDE + RESIDENT_INT.fightPartedTick] = parted;
   if (partyB >= 0) state.ints[partyB * RESIDENT_INT_STRIDE + RESIDENT_INT.fightPartedTick] = parted;
-  standOutside(state, resident, tick, PURPOSE.partFight, PART_MINUTES * TICKS_PER_GAME_MINUTE, anchor);
+  standOutside(state, resident, tick, PURPOSE.partFight, PART_MINUTES * TICKS_PER_GAME_MINUTE);
   if (seen) setAside(state, resident, drawn.x, drawn.z, tick);
   state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.companion] = partyA;
   // Who comes between two fighters catches a blow meant for one of them.
@@ -171,23 +171,21 @@ function stepIn(state: CityState, resident: number, anchor: number, distance: nu
   return true;
 }
 
-/** Where `resident`, at a place, is out of doors at `tick`, into `drawn`: on her spot of a place in the open, else at its door. */
-function standsAt(state: CityState, resident: number, tick: number): void {
-  const place = intAt(state, resident, RESIDENT_INT.place);
-  if (state.map.places[place]!.openAir !== undefined && drawnAt(state, resident, tick / DECISION_HZ, drawn)) return;
+/** Where `resident` is out of doors at `place` at `tick`, into `drawn`: on her spot of a place in the open, else at its door, as for one who has gone from there. */
+function standsAt(state: CityState, resident: number, place: number, tick: number): void {
+  const isThere = isDwelling(state, resident, tick) && intAt(state, resident, RESIDENT_INT.place) === place;
+  if (isThere && state.map.places[place]!.openAir !== undefined && drawnAt(state, resident, tick / DECISION_HZ, drawn)) return;
   drawn.x = state.index.placeX[place]!;
   drawn.z = state.index.placeZ[place]!;
 }
 
-/** Everyone standing at a door, or in the open, within `WITNESS_RADIUS` of a crime or fight at `place` sees it: the first by it who will steps into a `fight`; most of the others report it, the generous more than the nervous, and the rest run home. */
-function witnessAll(state: CityState, place: number, tick: number, partyA: number, partyB: number, fight: boolean): void {
-  standsAt(state, partyA, tick);
-  const { x, z } = drawn;
+/** Everyone standing at a door, or in the open, within `WITNESS_RADIUS` of a crime or fight at (x, z), by `place`, sees it: the first by it who will steps into a `fight`; most of the others report it, the generous more than the nervous, and the rest run home. */
+function witnessAll(state: CityState, place: number, x: number, z: number, tick: number, partyA: number, partyB: number, fight: boolean): void {
   let settled = !fight;
   for (let resident = 0; resident < state.capacity; resident++) {
     if (resident === partyA || resident === partyB || !isFreePerson(state, resident) || !isDwelling(state, resident, tick)) continue;
     if (!isOutOfDoors(state, resident) || intAt(state, resident, RESIDENT_INT.fightTick) !== NEVER_TICK) continue;
-    standsAt(state, resident, tick);
+    standsAt(state, resident, intAt(state, resident, RESIDENT_INT.place), tick);
     const distance = hypot2(drawn.x - x, drawn.z - z);
     if (distance > WITNESS_RADIUS) continue;
     const draw = residentDraws(state.seed, resident, STREAM.crime, tick);
@@ -253,7 +251,8 @@ export function reactToCrime(state: CityState, criminal: number, tick: number): 
       if (isFreePerson(state, victim)) fleeHome(state, victim, tick);
     }
   }
-  witnessAll(state, place, tick, criminal, victim, false);
+  standsAt(state, criminal, place, tick);
+  witnessAll(state, place, drawn.x, drawn.z, tick, criminal, victim, false);
 }
 
 /** Whether a fight has `resident` at `tick`: she is in one, stands where it had her until its time is up, or is just coming away from there. */
@@ -432,7 +431,7 @@ export function startFight(state: CityState, victim: number, other: number, seco
     bruise(state, Math.max(victim, second), tick + wait + 1);
   }
   raiseFear(state, x, z, FIGHT_FEAR);
-  witnessAll(state, anchor, tick, victim, second, true);
+  witnessAll(state, anchor, x, z, tick, victim, second, true);
 }
 
 /** A push (by a civilian, a car, or with a `bearing` the human player on foot): the seeded chance that it becomes a fight, small, several times larger when either civilian is angry, and larger the worse the temper of the one pushed; none with someone who runs from fights, who goes home if she stands at a door. */

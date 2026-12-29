@@ -92,7 +92,7 @@ function watch(state: CityState): Sight[] {
 describe("given the city of 150 people over a game day", () => {
   const map = buildOpenWorldMap(layOutLots());
   let seen: Sight[] = [];
-  /** The city's next two days, and three of two other cities: on one evening alone it may be that no two feel like it (nine of ten evenings have a pair, counted over ten cities). */
+  /** The city's next two days, and three of nine other cities: on one evening alone it may be that no two feel like it (four of five evenings have a pair, counted over twenty cities). */
   let later: Sight[][] = [];
   let drawn: ReturnType<typeof watchDrawn>;
   beforeAll(() => {
@@ -100,7 +100,7 @@ describe("given the city of 150 people over a game day", () => {
     runTicks(state, TICKS_PER_GAME_DAY / 2);
     seen = watch(state);
     later = [watch(state), watch(state)];
-    for (const seed of [4, 5]) {
+    for (const seed of [1, 2, 4, 5, 6, 7, 8, 9, 10]) {
       const other = createCityState(seed, map, RESIDENTS);
       runTicks(other, TICKS_PER_GAME_DAY / 2);
       later.push(watch(other), watch(other), watch(other));
@@ -113,7 +113,7 @@ describe("given the city of 150 people over a game day", () => {
     expect(new Set(seen.map((each) => each.resident)).size, "people seen on a roof").toBeGreaterThan(5);
     expect(seen.some((each) => each.code === ACTIVITY.sit), "somebody sits up there").toBe(true);
     const hasPair = (day: Sight[]): boolean => day.some((each, at) => each.hour >= 18 && each.hour < 23 && day.some((other, second) => second > at && other.tick === each.tick && other.place === each.place));
-    expect([seen, ...later].filter(hasPair).length, "evenings of nine, in three cities, with two together").toBeGreaterThanOrEqual(6);
+    expect([seen, ...later].filter(hasPair).length, "evenings of thirty, in ten cities, with two together").toBeGreaterThanOrEqual(20);
     for (const each of seen) expect(each.feetY, `${map.places[each.place]!.name}: on its roof`).toBe(map.places[each.place]!.roofSpots![4]!);
   });
 

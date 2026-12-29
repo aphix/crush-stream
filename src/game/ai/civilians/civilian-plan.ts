@@ -82,7 +82,7 @@ import { holdOnSpot, inHandOnSpot, isSweeping, nextToSweep, packHands, sweptNext
 import { likesToRead, noteReading, TEXTING_PACE } from "./society-phone.ts";
 import { hasteAt, isRainedShut } from "./society-rain.ts";
 import { eatsAtHome, eatsFirst, finishMeal, servesMeals } from "./society-meals.ts";
-import { claimFloor, claimSeat, claimSpot, claimSpotNear, claimStand, claimTable, hasSpots, isFull, isStaffIn, joinBeside, releaseSeat, STRANGERS_TALK } from "./society-seats.ts";
+import { claimFloor, claimSeat, claimSpot, claimSpotNear, claimStand, claimTable, hasSpots, isFull, isStaffIn, joinBeside, releaseSeat, spotNear, STRANGERS_TALK } from "./society-seats.ts";
 import { AISLE_WALK, LEFT_DOOR, LEFT_LANE, longestWalkOutTicks, planRoom, ROOM, ROOM_END, WALK, walkInTicks, walkOutTicks } from "./society-aisle.ts";
 import { isAtEasel } from "./society-easel.ts";
 import { isOnRoof, LEFT_EASEL, roofSpotLeft } from "./society-roof.ts";
@@ -358,12 +358,23 @@ export function leftSpotOf(state: CityState, resident: number, place: number, ti
   AISLE_WALK[WALK.stay] = (ints[base + RESIDENT_INT.nextDecisionTick]! - ints[base + RESIDENT_INT.arriveTick]!) / DECISION_HZ;
   if (!planRoom(state, resident, place, worker, held)) return NO_SEAT;
   const age = (tick - ints[base + RESIDENT_INT.arriveTick]!) / DECISION_HZ;
+  if (isOnSpot && age < ROOM.walkIn + ROOM.walkOn) return leftOnTheWay(state, resident, place, tick);
   if (age < ROOM.walkIn / 2) return LEFT_DOOR;
   if (age < ROOM.walkIn + ROOM.buy + ROOM.walkOn / 2) {
     const goesOn = ints[base + RESIDENT_INT.pathCount] === 0 && ints[base + RESIDENT_INT.fromPlace] === place;
-    return goesOn ? ints[base + RESIDENT_INT.leftSpot]! : isOnSpot || ROOM.kind === ROOM_END.spot ? held : LEFT_LANE;
+    return goesOn ? ints[base + RESIDENT_INT.leftSpot]! : ROOM.kind === ROOM_END.spot ? held : LEFT_LANE;
   }
   return held !== NO_SEAT ? held : LEFT_LANE;
+}
+
+/** Where she is in `place`, one in the open, part way to her spot at `tick`: the nearest she can stand at, or `LEFT_DOOR` nearer its door. An alley is so long that half way is from neither end. */
+function leftOnTheWay(state: CityState, resident: number, place: number, tick: number): number {
+  if (!drawnAt(state, resident, (tick - 1 / 2) / DECISION_HZ, fought)) return LEFT_DOOR;
+  const { x, z } = fought;
+  const spot = spotNear(state, resident, place, x, z);
+  if (spot === NO_SEAT) return LEFT_DOOR;
+  const { doorX, doorZ, seats } = state.map.places[place]!;
+  return hypot2(doorX - x, doorZ - z) < hypot2(seats![spot * SEAT_STRIDE]! - x, seats![spot * SEAT_STRIDE + 1]! - z) ? LEFT_DOOR : spot;
 }
 
 /** The tick she reaches the door of the room she is walking out of at `tick` (a leg's `departTick`, or an outdoor stay's `arriveTick`), or -1 when she is not walking out. */
@@ -434,7 +445,7 @@ export function stayPut(state: CityState, resident: number, tick: number, place:
   const out = walkingOutUntil(state, resident, tick);
   const at = out >= 0 ? state.ints[base + RESIDENT_INT.leftSpot]! : leftSpotOf(state, resident, place, tick);
   // A seat she keeps but has not come to yet (still at the door, or buying) is walked to; up on the roof she is there already.
-  const left = !here ? NO_SEAT : !keeps || (out < 0 && at < NO_SEAT) ? at : NO_SEAT;
+  const left = !here ? NO_SEAT : !keeps || (out < 0 && at !== state.ints[base + RESIDENT_INT.seat]) ? at : NO_SEAT;
   // A stay out at the door of the room she is in (a fight aside, which starts where it is raised) begins once she has walked out to it.
   const walkOut = here && !(keeps && isOpenAir) && isOutdoorPurpose(purpose) && purpose !== PURPOSE.fight ? (out >= 0 ? out - tick : walkOutTicks(state, resident, place, left)) : 0;
   if (!keeps) releaseSeat(state, resident);

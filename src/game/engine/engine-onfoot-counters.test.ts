@@ -8,8 +8,8 @@ import { OnFootCoffee } from "./engine-onfoot-coffee.ts";
 
 /** His chest over the floor (m). */
 const CHEST = 1.1;
-/** The rooms whose counter sells nobody anything to eat or drink. */
-const NO_FOOD = new Set(["office", "station", "school", "laundry", "barber", "garage"]);
+/** The rooms whose counter sells nobody anything to eat or drink; a church's is its altar. */
+const NO_FOOD = new Set(["office", "station", "school", "laundry", "barber", "garage", "church"]);
 
 describe("given a counter that sells food or drink to the city's people", () => {
   // mutation: sed -i 's/^  club: \[.*$//' src/game/engine/engine-onfoot-coffee.ts
@@ -26,6 +26,6 @@ describe("given a counter that sells food or drink to the city's people", () => 
       expect(map.places[coffee.shop]!.name, "whose counter it is").toBe(place.name);
       sold[place.interior] = coffee.thing;
     }
-    for (const [room, thing] of [["coffee", HELD.cup], ["bar", HELD.glass], ["store", HELD.sandwich], ["market", HELD.groceries], ["pizza", HELD.slice], ["club", HELD.bottle], ["parlor", HELD.tumbler]] as const) expect(sold[room], `over the counter of a ${room}`).toBe(thing);
+    for (const [room, thing] of [["coffee", HELD.cup], ["bar", HELD.glass], ["store", HELD.sandwich], ["market", HELD.groceries], ["pizza", HELD.slice], ["club", HELD.bottle], ["parlor", HELD.tumbler], ["cards", HELD.tumbler]] as const) expect(sold[room], `over the counter of a ${room}`).toBe(thing);
   });
 });

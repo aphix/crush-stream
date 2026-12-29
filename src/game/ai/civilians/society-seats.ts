@@ -183,18 +183,25 @@ export function claimSpot(state: CityState, resident: number, place: number, pur
   return true;
 }
 
-/** Gives `resident` the free spot of `place`, one in the open, nearest (x, z): the sweeper goes to what he sweeps. */
-export function claimSpotNear(state: CityState, resident: number, place: number, x: number, z: number): void {
+/** The spot of `place`, one in the open, nearest (x, z) that `resident` can stand at: free, or hers; `NO_SEAT` for none. */
+export function spotNear(state: CityState, resident: number, place: number, x: number, z: number): number {
   const seats = state.map.places[place]!.seats!;
   let best = NO_SEAT;
   let least = Infinity;
   for (let spot = 0; spot < state.venues.seatCount[place]!; spot++) {
     const gap = hypot2(seats[spot * SEAT_STRIDE]! - x, seats[spot * SEAT_STRIDE + 1]! - z);
-    if (gap >= least || seats[spot * SEAT_STRIDE + 3]! > 0 || state.seatOwner[state.venues.seatBase[place]! + spot] !== NO_PLACE) continue;
+    const owner = state.seatOwner[state.venues.seatBase[place]! + spot]!;
+    if (gap >= least || seats[spot * SEAT_STRIDE + 3]! > 0 || (owner !== NO_PLACE && owner !== resident)) continue;
     least = gap;
     best = spot;
   }
-  if (best !== NO_SEAT) hold(state, resident, place, best);
+  return best;
+}
+
+/** Gives `resident` the spot of `place` nearest (x, z) (`spotNear`): the sweeper goes to what he sweeps. */
+export function claimSpotNear(state: CityState, resident: number, place: number, x: number, z: number): void {
+  const spot = spotNear(state, resident, place, x, z);
+  if (spot !== NO_SEAT) hold(state, resident, place, spot);
 }
 
 /** Where a standing spot is, into `out`: the owner table's index `index` of `place` (a customer's spot after the seats, then the clerks'), the counter's spots as its base. */

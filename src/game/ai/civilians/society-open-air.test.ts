@@ -115,6 +115,9 @@ describe("given a day of three hundred people in four cities, the lights and the
   const all = (pick: (day: Day) => string[]): string[] => days.flatMap(pick);
 
   // mutation: sed -i 's/^  const isOnSpot = .*/  const isOnSpot = false;/' src/game/ai/civilians/civilian-plan.ts
+  // mutation: sed -i 's/ || intAt(state, other, RESIDENT_INT.legPurpose) === PURPOSE.busAway//' src/game/ai/civilians/society-share.ts
+  // mutation: sed -i '/if (isOnSpot && age < ROOM.walkIn + ROOM.walkOn) return leftOnTheWay/d' src/game/ai/civilians/civilian-plan.ts
+  // mutation: sed -i 's/^  witnessAll(state, anchor, x, z, /  standsAt(state, victim, intAt(state, victim, RESIDENT_INT.place), tick);\n  witnessAll(state, anchor, drawn.x, drawn.z, /' src/game/ai/civilians/society-reactions.ts
   it("when anybody is at the park, its court, the garden, the graveyard, a yard, an alley or the bus stop, then nobody vanishes there and nobody appears: they come and go on foot, by car or by bus", () => {
     expect(all((day) => day.vanished)).toEqual([]);
     expect(all((day) => day.appeared)).toEqual([]);
