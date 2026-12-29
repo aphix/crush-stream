@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { stubBrowser } from "../engine/engine-headless.test-util.ts";
-import { MATERIAL_WET, tagMaterial } from "../vehicle/material-class.ts";
+import { MATERIAL_ICE, MATERIAL_WET, tagMaterial } from "../vehicle/material-class.ts";
 import { MAT, MATERIALS, type MaterialId } from "../kernel/material-ids.ts";
 import { SURFACE_IDS } from "../world/catalog.ts";
 import { cellMaterial } from "./track-mesh.ts";
@@ -187,6 +187,24 @@ describe("given the stage's ground and the showcase's floor", () => {
     expect(MATERIAL_WET.value, "Wet off").toBe(0.4);
     stage.setWeather(null);
     expect(MATERIAL_WET.value, "the course left").toBe(0);
+  });
+
+  // mutation: sed -i 's/ this.weather.ice \/ this.weather.wet;/ 0;/' src/game/present/engine-world.ts
+  it("when half of the water on the ground is frozen, then the ground is told so, a smoother and paler gloss than water's, until the course is left", () => {
+    stubBrowser();
+    const stage = new WorldStage(new THREE.Scene());
+    const shader = compile(tagMaterial(new THREE.MeshStandardMaterial(), MAT.ASPHALT));
+    expect(shader.uniforms.materialIce, "the shared uniform object").toBe(MATERIAL_ICE);
+    const smoothest = /min\(roughnessFactor, mix\(WET_ROUGHNESS, ([\d.]+), materialIce\)\)/.exec(shader.fragmentShader);
+    must(smoothest, "the roughness of ice");
+    expect(Number(smoothest[1]), "the roughness of ice").toBeLessThan(constantOf(shader.fragmentShader, "WET_ROUGHNESS"));
+    stage.setWeather({ ...newWeather(), wet: 0.8, ice: 0.4 });
+    expect(MATERIAL_ICE.value, "the frozen share").toBe(0.5);
+    stage.setWeather({ ...newWeather(), wet: 0.8 });
+    expect(MATERIAL_ICE.value, "a mild rain").toBe(0);
+    stage.setWeather({ ...newWeather(), wet: 0.8, ice: 0.4 });
+    stage.setWeather(null);
+    expect(MATERIAL_ICE.value, "the course left").toBe(0);
   });
 
   it("when the showcase's floor is compiled, then it is a lit wet-prone surface that Wet changes as it does the ground", () => {

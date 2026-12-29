@@ -261,7 +261,7 @@ export abstract class RagdollPool {
   /** The ride-along camera over the dummies (`follow`, `frameCamera`). */
   protected readonly ride = new RideAlong();
   /** One walker per slot: a dummy of the pool (`startWalker`) held up and walked by motors, in this world with the cars and the ground. The player on foot is the one in `WALKER_SLOT`. The base slots' exist from construction; a slot built later (`buildDoll`) brings its own. */
-  private readonly walkerList: Walker[] = Array.from({ length: BASE_SLOTS }, () => new Walker());
+  private readonly walkerList: Walker[] = Array.from({ length: BASE_SLOTS }, (_, slot) => new Walker(slot === WALKER_SLOT));
   readonly walkers: readonly Walker[] = this.walkerList;
 
   /**

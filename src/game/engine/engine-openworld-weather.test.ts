@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { EVENT_KIND, EVENT_LEAD_TICKS, DECISION_HZ } from "../ai/civilians/civilian-constants.ts";
 import { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { CROWD_RESIDENTS, CROWD_SEED, newCrowd } from "../ai/civilians/civilian-crowd.test-util.ts";
@@ -6,7 +6,8 @@ import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
 import { CivilianRemote } from "../ai/civilians/civilian-remote.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
-import type { Stroke, Weather, WeatherChoice } from "../world/openworld/weather.ts";
+import { DISC_GROUND, FLAT_GROUND, setGround } from "../world/ground.ts";
+import { newWeather, weatherAt, type Stroke, type Weather, type WeatherChoice } from "../world/openworld/weather.ts";
 import { OpenWorldWeather } from "./engine-openworld-weather.ts";
 
 const FRAME = 1 / FRAME_HZ;
@@ -74,6 +75,70 @@ describe("given a player alone in the open world on a clear first morning", () =
   });
 });
 
+describe("given a steady rain on a night that grows cold enough to freeze it", () => {
+  // mutation: sed -i 's/ Math.abs(due.ice - now.ice),//' src/game/engine/engine-openworld-weather.ts
+  it("when a game minute brings more ice and nothing else, then it is drawn", () => {
+    const before = newWeather();
+    const after = newWeather();
+    let found = { seed: 0, minute: -1 };
+    for (let seed = 1; seed < 400 && found.minute < 0; seed++) {
+      for (let minute = 2160; minute < 7200; minute += 7) {
+        weatherAt(seed, minute, "auto", before);
+        weatherAt(seed, minute + 1, "auto", after);
+        const others = Math.max(Math.abs(after.rain - before.rain), Math.abs(after.wet - before.wet), Math.abs(after.cover - before.cover), Math.abs(after.flakes - before.flakes), Math.abs(after.wind - before.wind), Math.abs(after.storm - before.storm));
+        if (before.rain > 0 && others === 0 && after.ice - before.ice > 0.005) {
+          found = { seed, minute };
+          break;
+        }
+      }
+    }
+    expect(found.minute, "such a minute was found").toBeGreaterThan(0);
+    const solo = new Machine(true);
+    Object.assign(solo.crowd.state, { seed: found.seed, startHour: (found.minute - 1) / 60 });
+    solo.run(0.9, "auto");
+    const drawn = solo.drawn.length;
+    const { ice } = solo.weather.now;
+    solo.run(0.9, "auto");
+    expect(solo.drawn.length, "drawn again").toBeGreaterThan(drawn);
+    expect(solo.weather.now.ice, "the ice drawn").toBeGreaterThan(ice);
+  });
+});
+
+describe("given a street a host has iced over", () => {
+  afterEach(() => {
+    setGround(null);
+    FLAT_GROUND.setFrost(0);
+    DISC_GROUND.setFrost(0);
+  });
+
+  // mutation: sed -i '/^      this.freeze(activeGround(), this.due.ice);/d' src/game/engine/engine-openworld-weather.ts
+  // mutation: sed -i 's/^    this.freeze(null, 0);/    void 0;/' src/game/engine/engine-openworld-weather.ts
+  it("when he and a guest drive on it, then both have the ice's grip, by the weather and not by what is eased for the eye; once the city is left the ground is dry", () => {
+    const host = new Machine(true);
+    host.run(2, "auto");
+    expect(FLAT_GROUND.frictionAt(0, 0), "on a clear morning").toBe(1);
+    host.run(2 * FRAME, "ice");
+    expect(host.weather.now.ice, "control: the ice drawn two frames after the pick").toBeLessThan(0.1);
+    expect(FLAT_GROUND.frictionAt(0, 0), "the host's grip").toBe(0.25);
+    host.weather.stop();
+    expect(FLAT_GROUND.frictionAt(0, 0), "after he left").toBe(1);
+    const guest = new Machine(false);
+    guest.crowd.hear(host.crowd.eventLog());
+    guest.run(LEAD_S + 4, null);
+    expect(FLAT_GROUND.frictionAt(0, 0), "the guest's grip").toBe(0.25);
+  });
+
+  // mutation: sed -i 's/^    if (this.ground !== ground) this.ground?.setFrost(0);/    void 0;/' src/game/engine/engine-openworld-weather.ts
+  it("when the course is built anew, then the new ground is iced within a second or so and the old one is dry", () => {
+    const host = new Machine(true);
+    host.run(2, "ice");
+    setGround(DISC_GROUND);
+    host.run(1.5, "ice");
+    expect(DISC_GROUND.frictionAt(0, 0), "the new ground").toBe(0.25);
+    expect(FLAT_GROUND.frictionAt(0, 0), "the old one").toBe(1);
+  });
+});
+
 describe("given a thunderstorm a host picked and a guest of his", () => {
   const MINUTES = 3;
 
@@ -135,6 +200,23 @@ describe("given a host who picks a weather and a guest in his room", () => {
     late.run(2 * FRAME, null);
     expect(late.weather.roomChoice(late.crowd), "the room's weather").toBe("storm");
     expect(late.weather.now.rain, "his rain on his first frames").toBe(1);
+  });
+
+  // mutation: sed -i '/^    now.ice += /d' src/game/engine/engine-openworld-weather.ts
+  // mutation: sed -i 's/^    now.flakes += .*/    now.flakes = 0;/' src/game/engine/engine-openworld-weather.ts
+  it("when the host picks sleet, then he, a guest who heard of it and one who joins an hour later all have as much snow in the air and ice on the street", () => {
+    const host = new Machine(true);
+    const guest = new Machine(false);
+    host.run(2, "sleet");
+    guest.crowd.hear(host.crowd.eventLog());
+    guest.run(LEAD_S + 14, null);
+    host.run(LEAD_S + 12, "sleet");
+    const late = new Machine(false, new CivilianCrowd(map, CROWD_SEED, CROWD_RESIDENTS, CivilianRemote.open((err) => { throw err; }), false, host.crowd.packed()));
+    late.run(2 * FRAME, null);
+    for (const [who, { weather }] of Object.entries({ host, guest, late })) {
+      expect(weather.now.flakes, `${who}: snow in what falls`).toBeCloseTo(0.5, 2);
+      expect(weather.now.ice, `${who}: ice on the street`).toBeCloseTo(0.5, 2);
+    }
   });
 
   // mutation: sed -i 's/^    const choice = picked ?? this.roomChoice(crowd);/    const choice = picked ?? "auto";/' src/game/engine/engine-openworld-weather.ts

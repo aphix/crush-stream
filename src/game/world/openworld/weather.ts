@@ -3,14 +3,14 @@ import { clamp01 } from "../../kernel/scalar.ts";
 import { mix, unit } from "../scenery-field.ts";
 
 /** What the player may pick; a choice's place in the list is its code on the wire, so new ones go at the end. */
-export const WEATHER_CHOICES = ["auto", "clear", "rain", "storm", "fog"] as const;
+export const WEATHER_CHOICES = ["auto", "clear", "rain", "storm", "fog", "sleet", "ice", "snow"] as const;
 export type WeatherChoice = (typeof WEATHER_CHOICES)[number];
 
-/** Shares, 0 to 1. `cover`: clouds, overcast at 1; `wet`: the water on the ground; `cold`: 1 the coldest night of the coldest day (what falls then is still drawn as rain). */
-export type Weather = { rain: number; storm: number; fog: number; cover: number; wind: number; wet: number; cold: number };
+/** Shares, 0 to 1. `rain`: how hard anything falls, `flakes` how much of it is snow; `cover`: clouds, overcast at 1; `wet`: the water on the ground, frozen or not, `ice` what of it is a glaze; `cold`: 1 the coldest night of the coldest day. */
+export type Weather = { rain: number; flakes: number; storm: number; fog: number; cover: number; wind: number; wet: number; ice: number; cold: number };
 
 export function newWeather(): Weather {
-  return { rain: 0, storm: 0, fog: 0, cover: 0, wind: 0, wet: 0, cold: 0 };
+  return { rain: 0, flakes: 0, storm: 0, fog: 0, cover: 0, wind: 0, wet: 0, ice: 0, cold: 0 };
 }
 
 /** Everything here is in game minutes. */
@@ -37,6 +37,9 @@ const COVER = { rain: 0.85, storm: 1, fog: 0.6 } as const;
 const WIND = { calm: 0.1, breeze: 0.25, rain: 0.4, storm: 0.85, turns: 3 * HOUR } as const;
 /** How cold it is by the day (drawn) and by the hour, coldest at `at`. */
 const COLD = { base: 0.3, day: 0.5, night: 0.2, at: 5 * HOUR } as const;
+/** The cold at which the ground begins to freeze what falls and does so wholly; then sleet begins, and nothing but snow falls (it does not lie, and leaves no ice). */
+const FREEZES = { from: 0.55, to: 0.65 } as const;
+const SNOWS = { from: 0.65, to: 0.75 } as const;
 const SALT = { spell: 0x3c6ef372, wind: 0x510e527f, cold: 0x1f83d9ab, stroke: 0x5be0cd19 } as const;
 const DRAW = { any: 1, lasts: 2, starts: 3, kind: 4, heavy: 5 } as const;
 
@@ -48,10 +51,13 @@ export const STROKE_REACH = 3200;
 const STROKE_FAR = { least: 260, seen: 1100 } as const;
 
 const FORCED: Record<Exclude<WeatherChoice, "auto">, Omit<Weather, "cold">> = {
-  clear: { rain: 0, storm: 0, fog: 0, cover: 0, wind: 0.15, wet: 0 },
-  rain: { rain: 0.65, storm: 0, fog: 0, cover: COVER.rain, wind: WIND.rain, wet: 1 },
-  storm: { rain: 1, storm: 1, fog: 0, cover: COVER.storm, wind: WIND.storm, wet: 1 },
-  fog: { rain: 0, storm: 0, fog: 1, cover: COVER.fog, wind: 0.05, wet: 0 },
+  clear: { rain: 0, flakes: 0, storm: 0, fog: 0, cover: 0, wind: 0.15, wet: 0, ice: 0 },
+  rain: { rain: 0.65, flakes: 0, storm: 0, fog: 0, cover: COVER.rain, wind: WIND.rain, wet: 1, ice: 0 },
+  storm: { rain: 1, flakes: 0, storm: 1, fog: 0, cover: COVER.storm, wind: WIND.storm, wet: 1, ice: 0 },
+  fog: { rain: 0, flakes: 0, storm: 0, fog: 1, cover: COVER.fog, wind: 0.05, wet: 0, ice: 0 },
+  sleet: { rain: 0.65, flakes: 0.5, storm: 0, fog: 0, cover: COVER.rain, wind: WIND.rain, wet: 1, ice: 0.5 },
+  ice: { rain: 0.5, flakes: 0, storm: 0, fog: 0, cover: COVER.rain, wind: WIND.rain, wet: 1, ice: 1 },
+  snow: { rain: 0.8, flakes: 1, storm: 0, fog: 0, cover: COVER.rain, wind: WIND.breeze, wet: 1, ice: 0 },
 };
 
 function smooth(share: number): number {
@@ -119,19 +125,14 @@ export function strokeAt(seed: number, seconds: number, out: Stroke): boolean {
 export function weatherAt(seed: number, minute: number, choice: WeatherChoice, out: Weather): Weather {
   const night = 0.5 + 0.5 * detCos((2 * Math.PI * (minute - COLD.at)) / DAY);
   out.cold = clamp01(COLD.base + COLD.day * (2 * wander(seed ^ SALT.cold, minute, DAY) - 1) + COLD.night * night);
-  if (choice !== "auto") {
-    const { rain, storm, fog, cover, wind, wet } = FORCED[choice];
-    out.rain = rain;
-    out.storm = storm;
-    out.fog = fog;
-    out.cover = cover;
-    out.wind = wind;
-    out.wet = wet;
-    return out;
-  }
+  if (choice !== "auto") return Object.assign(out, FORCED[choice]);
   out.rain = out.storm = out.fog = out.cover = out.wet = 0;
   out.wind = WIND.calm + WIND.breeze * wander(seed ^ SALT.wind, minute, WIND.turns);
   const stretch = Math.floor(minute / STRETCH);
   for (let near = stretch - 1; near <= stretch + 1; near++) addSpell(seed, near, minute, out);
+  out.flakes = smooth((out.cold - SNOWS.from) / (SNOWS.to - SNOWS.from));
+  out.ice = out.wet * smooth((out.cold - FREEZES.from) / (FREEZES.to - FREEZES.from)) * (1 - out.flakes);
+  // No thunder in snow.
+  out.storm *= 1 - out.flakes;
   return out;
 }

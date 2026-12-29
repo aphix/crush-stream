@@ -51,6 +51,11 @@ export const MATERIAL_TUNE: Record<number, Tune> = {
 export const MATERIAL_WET = { value: 0 };
 /** A wet surface's roughness: a satin sheen, not the mirror whose glare band outshone the cars. */
 const WET_ROUGHNESS = 0.38;
+/** How much of that water is frozen (0 to 1), shared like `MATERIAL_WET`. Ice is smoother than water on rough ground, and pales it by a share of this colour (linear). */
+export const MATERIAL_ICE = { value: 0 };
+const ICE_ROUGHNESS = 0.2;
+const ICE_COLOUR = [0.55, 0.66, 0.74] as const;
+const ICE_PALES = 0.16;
 /** Rain wets what faces the sky: the wet drop fades in over this range of the normal's up component, so walls and kerb faces stay dry. */
 const WET_UP_FROM = 0.6;
 const WET_UP_TO = 0.9;
@@ -108,6 +113,9 @@ export const hasDetail = (id: MaterialFamily): number => (MATERIAL_TUNE[id].deta
 /** The tuning numbers the node-graph form of the surface patch reads (`material-class-nodes.ts`): the ones the GLSL is built from. */
 export const SURFACE_CONSTANTS = {
   wetRoughness: WET_ROUGHNESS,
+  iceRoughness: ICE_ROUGHNESS,
+  iceColour: ICE_COLOUR,
+  icePales: ICE_PALES,
   wetUpFrom: WET_UP_FROM,
   wetUpTo: WET_UP_TO,
   glossFrom: GLOSS_FROM,
@@ -141,6 +149,7 @@ uniform float materialGrain;
 uniform float materialDetailReady;
 uniform sampler2D materialDetailMap;
 uniform float materialWet;
+uniform float materialIce;
 ${MATERIAL_STRENGTH_GLSL}
 flat varying float vMaterialAttribute;
 varying vec3 vMaterialPoint;
@@ -223,9 +232,10 @@ roughnessFactor = clamp(roughnessFactor * mix(1.0, MATERIAL_SMOOTH[materialClass
  */
 const MATERIAL_NORMAL_FRAGMENT = /* glsl */ `
 float materialWetK = materialWet * materialWetShare * MATERIAL_WET[materialClass] * smoothstep(${glslFloat(WET_UP_FROM)}, ${glslFloat(WET_UP_TO)}, dot(normalize(normal), normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)));
-roughnessFactor = mix(roughnessFactor, min(roughnessFactor, WET_ROUGHNESS), materialWetK);
+roughnessFactor = mix(roughnessFactor, min(roughnessFactor, mix(WET_ROUGHNESS, ${glslFloat(ICE_ROUGHNESS)}, materialIce)), materialWetK);
 metalnessFactor *= 1.0 - materialWetK;
 diffuseColor.rgb *= 1.0 - MATERIAL_DARK[materialClass] * materialWetK;
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${ICE_COLOUR.map(glslFloat).join(", ")}), ${glslFloat(ICE_PALES)} * materialIce * materialWetK);
 #ifndef USE_NORMALMAP
 if (materialGrain > 0.0) {
   float materialFreq = MATERIAL_FREQ[materialClass];
@@ -261,6 +271,7 @@ export function tagMaterial<T extends THREE.MeshStandardMaterial>(material: T, i
       shader.uniforms.materialStrength = MATERIAL_STRENGTH;
       shader.uniforms.materialDetailMap = MATERIAL_DETAIL;
       shader.uniforms.materialWet = MATERIAL_WET;
+      shader.uniforms.materialIce = MATERIAL_ICE;
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", `#include <common>${MATERIAL_VERTEX_PARS}`)
         .replace("#include <begin_vertex>", `#include <begin_vertex>\nvMaterialAttribute = ${MATERIAL_ATTRIBUTE};${MATERIAL_VERTEX_POINT}`);

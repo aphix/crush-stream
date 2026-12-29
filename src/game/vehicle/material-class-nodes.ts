@@ -3,7 +3,7 @@ import { abs, attribute, cameraViewMatrix, clamp, cross, dFdx, dFdy, diffuseColo
 import { MeshStandardNodeMaterial, type Node, type NodeMaterial } from "three/webgpu";
 import { once } from "../kernel/scalar.ts";
 import { MATERIALS, type MaterialFamily } from "../kernel/material-ids.ts";
-import { MATERIAL_ATTRIBUTE, MATERIAL_DETAIL, MATERIAL_DETAIL_READY, MATERIAL_GRAIN, MATERIAL_STRENGTH, MATERIAL_TUNE, MATERIAL_WET, SURFACE_CONSTANTS, SURFACE_NODE_PATCH, hasDetail, surfaceTable } from "./material-class.ts";
+import { MATERIAL_ATTRIBUTE, MATERIAL_DETAIL, MATERIAL_DETAIL_READY, MATERIAL_GRAIN, MATERIAL_ICE, MATERIAL_STRENGTH, MATERIAL_TUNE, MATERIAL_WET, SURFACE_CONSTANTS, SURFACE_NODE_PATCH, hasDetail, surfaceTable } from "./material-class.ts";
 import { instanceScale, materialProperty } from "./node-parts.ts";
 import { isLightingBuilder, normalBeforeLayers } from "./car-look-stack.ts";
 
@@ -76,6 +76,7 @@ const shared = once(() => {
   });
   return {
     wet: followNumber(MATERIAL_WET),
+    ice: followNumber(MATERIAL_ICE),
     grain: followNumber(MATERIAL_GRAIN),
     detailReady: followNumber(MATERIAL_DETAIL_READY),
     strength: followNumber(MATERIAL_STRENGTH),
@@ -230,12 +231,13 @@ function tagMaterialNodes(node: NodeMaterial, source: THREE.Material): void {
   const graph = surfaceGraph(tag);
   const wet = wetness(graph);
   const dryRoughness = graph.dryRoughness(materialRoughness);
-  const roughness = mix(dryRoughness, min(dryRoughness, SURFACE_CONSTANTS.wetRoughness), wet);
+  const roughness = mix(dryRoughness, min(dryRoughness, mix(float(SURFACE_CONSTANTS.wetRoughness), float(SURFACE_CONSTANTS.iceRoughness), graph.k.ice)), wet);
   const colorFactor = graph.tint.mul(float(1).sub(graph.pick("dark").mul(wet)));
   const stockDiffuse = node.setupDiffuseColor.bind(node);
   node.setupDiffuseColor = (builder) => {
     stockDiffuse(builder);
     diffuseColor.rgb.mulAssign(colorFactor);
+    diffuseColor.rgb.assign(mix(diffuseColor.rgb, vec3(...SURFACE_CONSTANTS.iceColour), graph.k.ice.mul(wet).mul(SURFACE_CONSTANTS.icePales)));
   };
   node.roughnessNode = roughness;
   node.metalnessNode = materialMetalness.mul(float(1).sub(wet));

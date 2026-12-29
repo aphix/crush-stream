@@ -5,6 +5,8 @@ import { paint } from "../vehicle/test-support.ts";
 import { applyMarkMap, SkidMarks, type MarkRenderer } from "./engine-marks.ts";
 import { OFF_MENU, TRACKS } from "../world/tracks/index.ts";
 import { Track } from "../world/track.ts";
+import { FLAT_GROUND } from "../world/ground.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
 
 /** Wall seconds a frame adds to the fade's clock: far under the 0.6 s fade period over a test's few frames. */
 const WALL_DT = 0.001;
@@ -52,6 +54,32 @@ function settledMarks() {
 function layStamp(marks: SkidMarks): void {
   marks["queue"](0, 0, 0, 1, 0, 0.24, 0, 1);
 }
+
+describe("given a car thrown sideways over the road", () => {
+  /** The most any wheel of it slips, as its marks, smoke and squeal read it, over a street with this much `ice`. */
+  function slipOn(ice: number): number {
+    FLAT_GROUND.setFrost(ice);
+    const car = new DeformableCar(paint(), new THREE.Scene());
+    car.spawnFacing(0, 0, 0, 0);
+    car.velocity.set(12, 0, 0);
+    car.group.updateMatrixWorld(true);
+    car.refreshBasis();
+    car.restoreContact();
+    const { marks } = settledMarks();
+    const cars = [car];
+    marks.update(cars, 1 / FRAME_HZ);
+    car.group.position.x += 0.2;
+    marks.update(cars, 1 / FRAME_HZ);
+    FLAT_GROUND.setFrost(0);
+    return Math.max(...marks.wheels.slip);
+  }
+
+  // mutation: sed -i 's/ ? spin : 0) \* slick;/ ? spin : 0);/' src/game/present/engine-marks.ts
+  it("when the street is iced over, then it leaves a quarter of the mark, smoke and squeal it does in the dry", () => {
+    expect(slipOn(0), "in the dry").toBe(1);
+    expect(slipOn(1), "on ice").toBeCloseTo(0.25, 6);
+  });
+});
 
 describe("given the mark map with a wheel laying one stamp every frame", () => {
   it("when 60 frames queue and flush, then the map is drawn once per two frames and every stamp is in a draw", () => {

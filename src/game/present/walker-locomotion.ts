@@ -70,6 +70,8 @@ export class Locomotion {
   /** Forward lean and bank (rad) the body shows. */
   pitch = 0;
   roll = 0;
+  /** What his soles hold on to the ground with (1: dry): a push, a stop and a turn have no more. */
+  grip = 1;
 
   reset(yaw: number): void {
     this.yaw = yaw;
@@ -80,7 +82,7 @@ export class Locomotion {
   update(dt: number, heading: number, command: number): void {
     const error = wrapAngle(heading - this.yaw);
     const target = this.targetSpeed(command, Math.abs(error));
-    const want = Math.max(-brakeRate(this.speed), Math.min(pushRate(this.speed), APPROACH * (target - this.speed)));
+    const want = Math.max(-brakeRate(this.speed) * this.grip, Math.min(pushRate(this.speed) * this.grip, APPROACH * (target - this.speed)));
     this.accel += Math.max(-JERK * dt, Math.min(JERK * dt, want - this.accel));
     this.speed = Math.max(0, this.speed + this.accel * dt);
     if (target === 0 && this.speed < STOP_SNAP) {
@@ -102,7 +104,7 @@ export class Locomotion {
 
   /** Turn toward the heading at the rate the speed allows, easing the rate so it neither jumps nor overshoots the heading. */
   private turn(dt: number, error: number): void {
-    const limit = Math.min(TURN_RATE_MAX, LATERAL_ACCEL / Math.max(this.speed, TURN_SPEED_FLOOR));
+    const limit = Math.min(TURN_RATE_MAX, (LATERAL_ACCEL * this.grip) / Math.max(this.speed, TURN_SPEED_FLOOR * this.grip));
     const stopping = Math.sqrt(2 * TURN_RATE_CHANGE * Math.abs(error));
     const wanted = Math.sign(error) * Math.min(limit, stopping);
     const change = TURN_RATE_CHANGE * dt;

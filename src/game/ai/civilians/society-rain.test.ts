@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
-import { WEATHER_CHOICES, type WeatherChoice } from "../../world/openworld/weather.ts";
+import { newWeather, WEATHER_CHOICES, weatherAt, type WeatherChoice } from "../../world/openworld/weather.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { NEED, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { runTicks, stateDigest, tickOfHour } from "./civilian-run.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { createCityState } from "./society.ts";
-import { callIn } from "./society-rain.ts";
+import { callIn, hasteAt, isRainedOff } from "./society-rain.ts";
 import { isDwelling } from "./society-reactions.ts";
 import { isOnRoof } from "./society-roof.ts";
 import { decideAs, intAt, needsWith, placeIn, stageResident } from "./society.test-util.ts";
@@ -146,8 +146,8 @@ describe("given a guest and one of the staff on a rooftop deck, both there for h
 
 describe("given somebody hungry at home who sets out alone for a meal", () => {
   // mutation: sed -i 's/^  const haste = customer \&\& company === null ? hasteAt(state, tick) : 1;/  const haste = 1;/' src/game/ai/civilians/civilian-plan.ts
-  it("when it rains, then she walks three tenths faster than her own pace; when it is clear, no faster than it", () => {
-    const paces = (["clear", "rain"] as const).map((choice) => {
+  it("when it rains, then she walks three tenths faster than her own pace; when it is clear, no faster than it; over ice, slower", () => {
+    const paces = (["clear", "rain", "ice"] as const).map((choice) => {
       const { state, tick, resident } = newCast(13);
       hold(state, choice);
       // Some of her decisions are to eat at home: the first that takes her out.
@@ -161,6 +161,31 @@ describe("given somebody hungry at home who sets out alone for a meal", () => {
     });
     expect(paces[0]!, "when clear").toBeLessThanOrEqual(1 + 1e-6);
     expect(paces[1]!, "in the rain").toBeCloseTo(1.3, 5);
+    expect(paces[2]!, "over ice").toBeCloseTo(0.85, 5);
+  });
+});
+
+describe("given a cold night on which the rain has stopped and its water has frozen", () => {
+  // mutation: sed -i '/^  if (ice > ICY_FROM) return OUTDOORS.ice;/d' src/game/ai/civilians/society-rain.ts
+  it("when somebody would sit out on her stoop, then she does not, and whoever walks goes slower; when it has dried she may", () => {
+    const now = newWeather();
+    let icy = -1;
+    let seed = 0;
+    while (seed < 400 && icy < 0) {
+      seed++;
+      for (let minute = 2160; minute < 7200 && icy < 0; minute++) {
+        const { rain, ice } = weatherAt(seed, minute, "auto", now);
+        if (rain === 0 && ice > 0.35) icy = minute;
+      }
+    }
+    expect(icy, "such a minute was found").toBeGreaterThan(0);
+    const state: CityState = { ...createCityState(SEED, societyMap, RESIDENTS), seed, startHour: 0 };
+    const tick = icy * TICKS_PER_GAME_MINUTE;
+    expect(isRainedOff(state, PURPOSE.stoopSit, tick), "the stoop on ice").toBe(true);
+    expect(hasteAt(state, tick), "her pace on ice").toBeLessThan(1);
+    const dry = tick + 90 * TICKS_PER_GAME_MINUTE;
+    expect(isRainedOff(state, PURPOSE.stoopSit, dry), "the stoop an hour and a half later").toBe(false);
+    expect(hasteAt(state, dry), "her pace then").toBe(1);
   });
 });
 
