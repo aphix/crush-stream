@@ -6,6 +6,7 @@ import { CrewPose } from "../ai/civilians/city-transit.ts";
 import { createCrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { CrowdWalkers } from "../ai/civilians/crowd-walkers.ts";
 import { FOOT_COP_COUNT } from "../ai/openworld-crime/crime-constants.ts";
+import { STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
 import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
 import { FRAME_DT } from "./bench-frame.ts";
 import { MEDICS, OpenWorldMedics, placeMedics } from "./engine-openworld-medics.ts";
@@ -116,6 +117,20 @@ describe("given the hook has taken one of the two medics kneeling at a scene", (
 });
 
 describe("given the rubbish truck's man off his truck", () => {
+  // mutation: sed -i 's/^  poses.stride\[at\] = crew.walked \* STRIDE_RADIANS_PER_METRE;/  poses.stride[at] = crew.walked;/' src/game/engine/engine-openworld-medics.ts
+  it("when he walks four strides' length, then he is drawn four strides on, as anybody who walks so far", () => {
+    const medics = new OpenWorldMedics({ update() {}, dispose() {} });
+    const crew = new CrewPose();
+    medics.crew = crew;
+    const stride = (2 * Math.PI) / STRIDE_RADIANS_PER_METRE;
+    for (let share = 0; share <= 1; share += 0.25) {
+      crew.walked = 4 * stride * share;
+      crew.x = crew.walked;
+      medics.frame(AMBULANCE.idle, 0, 0, {} as Parameters<OpenWorldMedics["frame"]>[3], FRAME_DT);
+      expect(medics.poses.stride[MEDICS.collector]! / (2 * Math.PI), `strides after ${crew.walked} m`).toBeCloseTo(4 * share, 5);
+    }
+  });
+
   // mutation: sed -i 's/^  poses.shown\[at\] = crew === null ? 0 : 1;/  poses.shown[at] = 0;/' src/game/engine/engine-openworld-medics.ts
   it("when he walks to a bin, then he is drawn there and is a body cars stop for; back on the truck he is neither", () => {
     const medics = new OpenWorldMedics({ update() {}, dispose() {} });

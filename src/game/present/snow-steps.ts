@@ -8,7 +8,7 @@ import { heightInto, PQ_SIZE, PQ_X, PQ_Y, PQ_Z } from "../world/surfaces.ts";
 import { LEG_SWING, PAW_FORWARD, PAW_HEIGHT } from "./animal-figure.ts";
 import { ANIMAL_SHAPES } from "./animal-shapes.ts";
 import { KNEEL_FEET } from "./civilian-anim-clips.ts";
-import { landsAhead, SETTLE_UNDER } from "./civilian-anim-walk.ts";
+import { LANDS, LANDS_AT, landsAhead, SETTLE_UNDER } from "./civilian-anim-walk.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import type { SnowPrinter } from "./snow-press.ts";
 import { FOOTPRINT, FP, KIND, SHOE } from "./snow-tracks.ts";
@@ -32,6 +32,8 @@ const AGAIN_FRAMES = 2048;
 const SHIN = { wide: 0.06, long: 0.24 } as const;
 
 const QUERY = new Float64Array(PQ_SIZE);
+/** How many strides on the foot is that `comesDown` is asked about: a slot, since a double that crosses a call is boxed. */
+const STRIDES = new Float64Array(1);
 
 /** The prints of a crowd drawn without bodies: each foot's as its stride brings it down, seen by an eye or not. */
 export class CrowdSteps {
@@ -77,14 +79,17 @@ export class CrowdSteps {
     this.cycles[row * FEET + RESTS] = NaN;
     const landed = DRAWN[DRAWN_AT.stride]! / TURN - 0.25;
     for (let foot = 0; foot < 2; foot++) {
-      if (!this.comesDown(row * FEET + foot, landed + foot / 2)) continue;
+      STRIDES[0] = landed + foot / 2;
+      if (!this.comesDown(row * FEET + foot)) continue;
       const size = sizeOf(poses, row);
       const right = foot === 0 ? 1 : -1;
       FOOTPRINT[FP.wide] = SHOE.wide * size;
       FOOTPRINT[FP.long] = SHOE.long * size;
       FOOTPRINT[FP.side] = right;
       FOOTPRINT[FP.x] = -right * HIP * size;
-      FOOTPRINT[FP.z] = (landsAhead(speed) + SHOE.middle - SHOE.ankle) * size;
+      LANDS[LANDS_AT.pace] = speed;
+      landsAhead();
+      FOOTPRINT[FP.z] = (LANDS[LANDS_AT.ahead]! + SHOE.middle - SHOE.ankle) * size;
       this.put(poses.feetY, row, KIND.shoe);
     }
   }
@@ -127,7 +132,8 @@ export class CrowdSteps {
     const strides = DRAWN[DRAWN_AT.stride]! / STRIDE_RADIANS_PER_METRE / shape.stride;
     const reach = (shape.leg - PAW_HEIGHT) * Math.sin(LEG_SWING * Math.min(1, speed / SPECIES_SPEED[species]!)) + PAW_FORWARD * shape.legHalf;
     for (let paw = 0; paw < FEET; paw++) {
-      if (!this.comesDown((first + row) * FEET + paw, strides + (paw === 0 || paw === 3 ? 0.25 : -0.25))) continue;
+      STRIDES[0] = strides + (paw === 0 || paw === 3 ? 0.25 : -0.25);
+      if (!this.comesDown((first + row) * FEET + paw)) continue;
       FOOTPRINT[FP.wide] = FOOTPRINT[FP.long] = shape.legHalf * PAW_SPREAD;
       FOOTPRINT[FP.side] = 1;
       FOOTPRINT[FP.x] = (paw & 1) === 0 ? -shape.legX : shape.legX;
@@ -136,8 +142,9 @@ export class CrowdSteps {
     }
   }
 
-  /** Foot `foot`, `at` strides on, has begun a new one since it was last asked. */
-  private comesDown(foot: number, at: number): boolean {
+  /** Foot `foot`, as many strides on as `STRIDES` says, has begun a new one since it was last asked. */
+  private comesDown(foot: number): boolean {
+    const at = STRIDES[0]!;
     const was = this.cycles[foot]!;
     const cycle = at - Math.floor(at);
     this.cycles[foot] = cycle;

@@ -208,6 +208,9 @@ const HELD_FRAMES = 4;
 const MARK_TEXEL = 0.1;
 /** The window moves in steps of this fraction of its size (a whole number of texels), wiping the band each step enters. */
 const WINDOW_STEPS = 16;
+/** Where both windows began before this `flush`: slots, since a double that crosses a call is boxed. */
+const WAS = new Float64Array(4);
+const WAS_AT = { x: 0, z: 1, fineX: 2, fineZ: 3 } as const;
 /** A phone's map stops at this edge (texels): 4 MiB, not 16 plus mips, blurrier marks, and an Auto tier flip never resizes it. */
 const PHONE_MAP_SIZE = 1024;
 
@@ -705,20 +708,22 @@ export class SkidMarks {
     if (due) this.fadeAcc = 0;
     const fade = due && this.fadesOwed > 0;
     const rect = markMapUniforms.uMarkRect.value;
-    const fromX = rect.x;
-    const fromZ = rect.y;
+    WAS[WAS_AT.x] = rect.x;
+    WAS[WAS_AT.z] = rect.y;
     this.placeWindow(rt.width, focusX, focusZ);
-    const moved = !this.needsClear && (rect.x !== fromX || rect.y !== fromZ);
+    const moved = !this.needsClear && (rect.x !== WAS[WAS_AT.x] || rect.y !== WAS[WAS_AT.z]);
     const wiped = this.needsClear || moved;
     const fineRect = SNOW_MAP_UNIFORMS.uSnowRect.value;
-    const fineX = fineRect.x;
-    const fineZ = fineRect.y;
+    WAS[WAS_AT.fineX] = fineRect.x;
+    WAS[WAS_AT.fineZ] = fineRect.y;
     // His own feet, unless the lens has left him.
     const byFoot = this.afoot && hypot2(this.footX - eyeX, this.footZ - eyeZ) < FINE_AHEAD;
     const towardX = (byFoot ? this.footX : focusX) - eyeX;
     const towardZ = (byFoot ? this.footZ : focusZ) - eyeZ;
     const ahead = FINE_AHEAD / Math.max(FINE_AHEAD, hypot2(towardX, towardZ));
-    const fineMoved = this.fine.place(MATERIAL_SNOW.value > 0 ? SNOW_RELIEF.value : 0, eyeX + towardX * ahead, eyeZ + towardZ * ahead);
+    this.fine.round[0] = eyeX + towardX * ahead;
+    this.fine.round[1] = eyeZ + towardZ * ahead;
+    const fineMoved = this.fine.place(MATERIAL_SNOW.value > 0 ? SNOW_RELIEF.value : 0);
     if (MATERIAL_SNOW.value > 0 && (wiped || fineMoved || (due && ++this.fadesSince >= AGAIN_FADES))) {
       this.fadesSince = 0;
       this.bodies.again();
@@ -737,13 +742,13 @@ export class SkidMarks {
     // Each renderer gives back the type of target it holds, so the restore stays inside its branch.
     if (isGpuRenderer(renderer)) {
       const prevTarget = renderer.getRenderTarget();
-      this.paint(renderer, rt, fade, moved, fromX, fromZ);
-      this.paintFine(renderer, fade, fineX, fineZ);
+      this.paint(renderer, rt, fade, moved);
+      this.paintFine(renderer, fade);
       renderer.setRenderTarget(prevTarget);
     } else {
       const prevTarget = renderer.getRenderTarget();
-      this.paint(renderer, rt, fade, moved, fromX, fromZ);
-      this.paintFine(renderer, fade, fineX, fineZ);
+      this.paint(renderer, rt, fade, moved);
+      this.paintFine(renderer, fade);
       renderer.setRenderTarget(prevTarget);
     }
     renderer.autoClear = ac;
@@ -751,15 +756,15 @@ export class SkidMarks {
   }
 
   /** The wipes the flush owes (all of the map, or the bands a window move brought in), then the stamps and the fade, into the map. */
-  private paint(renderer: MarkRenderer | GpuMarkRenderer, rt: THREE.WebGLRenderTarget, fade: boolean, moved: boolean, fromX: number, fromZ: number): void {
+  private paint(renderer: MarkRenderer | GpuMarkRenderer, rt: THREE.WebGLRenderTarget, fade: boolean, moved: boolean): void {
     const rect = markMapUniforms.uMarkRect.value;
     if (this.needsClear) {
       this.wipe(renderer, rt, 0, 0, rt.width, rt.width);
       this.fadesOwed = 0;
     }
     if (moved) {
-      this.wipeBand(renderer, rt, 0, fromX, rect.x, 1 / rect.z);
-      this.wipeBand(renderer, rt, 1, fromZ, rect.y, 1 / rect.w);
+      this.wipeBand(renderer, rt, 0, WAS[WAS_AT.x]!, rect.x, 1 / rect.z);
+      this.wipeBand(renderer, rt, 1, WAS[WAS_AT.z]!, rect.y, 1 / rect.w);
     }
     this.needsClear = false;
     renderer.setRenderTarget(rt);
@@ -779,16 +784,16 @@ export class SkidMarks {
     if (this.quads > 0 || fade) renderer.render(this.scene, this.camera);
   }
 
-  /** The same into the fine window, whose start was (`fromX`, `fromZ`); what it knows better than the wide map (its third channel) stays known. */
-  private paintFine(renderer: MarkRenderer | GpuMarkRenderer, fade: boolean, fromX: number, fromZ: number): void {
+  /** The same into the fine window; what it knows better than the wide map (its third channel) stays known. */
+  private paintFine(renderer: MarkRenderer | GpuMarkRenderer, fade: boolean): void {
     const { fine } = this;
     const { rt } = fine;
     const rect = SNOW_MAP_UNIFORMS.uSnowRect.value;
     if (rt === null || rect.z === 0) return;
     if (fine.needsClear) this.wipe(renderer, rt, 0, 0, rt.width, rt.width);
     else {
-      this.wipeBand(renderer, rt, 0, fromX, rect.x, 1 / rect.z);
-      this.wipeBand(renderer, rt, 1, fromZ, rect.y, 1 / rect.w);
+      if (WAS[WAS_AT.fineX] !== rect.x) this.wipeBand(renderer, rt, 0, WAS[WAS_AT.fineX]!, rect.x, 1 / rect.z);
+      if (WAS[WAS_AT.fineZ] !== rect.y) this.wipeBand(renderer, rt, 1, WAS[WAS_AT.fineZ]!, rect.y, 1 / rect.w);
     }
     fine.needsClear = false;
     const taken = fade ? this.uFade.value.w : 0;
@@ -802,13 +807,15 @@ export class SkidMarks {
     this.uFade.value.set(FADE_STEP, FADE_STEP, FADE_STEP, taken);
   }
 
-  /** The window (`uMarkRect`) for a map `size` texels wide: per axis the whole course, or `size * MARK_TEXEL` m round the focus, on the step grid. */
+  /** The window (`uMarkRect`) for a map `size` texels wide: per axis the whole course, or `size * MARK_TEXEL` m round the focus, on the step grid, where it was while that still does. */
   private placeWindow(size: number, focusX: number, focusZ: number): void {
     const c = this.course;
     const reach = size * MARK_TEXEL;
     const wx = Math.min(c.z, reach);
     const wz = Math.min(c.w, reach);
-    markMapUniforms.uMarkRect.value.set(windowStart(c.x, c.z, wx, focusX), windowStart(c.y, c.w, wz, focusZ), 1 / wx, 1 / wz);
+    const rect = markMapUniforms.uMarkRect.value;
+    const isSame = !this.needsClear && rect.z === 1 / wx && rect.w === 1 / wz;
+    rect.set(windowStart(c.x, c.z, wx, focusX, isSame ? rect.x : NaN), windowStart(c.y, c.w, wz, focusZ, isSame ? rect.y : NaN), 1 / wx, 1 / wz);
   }
 
   /** Wipe the map texels of the world band a window move on `axis` (0 x: columns, 1 z: rows) from start `from` to `to` brought in. */
@@ -946,9 +953,10 @@ function groundUnder(car: DeformableCar, k: number, tyreR: number): void {
   pointContact(_pq, car.slot, _hit);
 }
 
-/** Start of a window `w` m wide on one axis of a course from `min`, `extent` m long: the course's start when it fits, else on the step grid round `focus`. */
-function windowStart(min: number, extent: number, w: number, focus: number): number {
+/** Start of a window `w` m wide on one axis of a course from `min`, `extent` m long: the course's start when it fits, else on the step grid round `focus`; where it `was` (NaN: nowhere) while `focus` is in its middle half, so a look round or a short trip wipes nothing. */
+function windowStart(min: number, extent: number, w: number, focus: number, was: number): number {
   if (extent <= w) return min;
+  if (Math.abs(focus - was - w / 2) <= w / 4) return was;
   const step = w / WINDOW_STEPS;
   return (Math.floor(focus / step) - WINDOW_STEPS / 2) * step;
 }

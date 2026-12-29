@@ -121,9 +121,21 @@ describe("given the city's own arts and lying snow", () => {
     }
   });
 
+  // mutation: sed -i 's/^const SEEN_AHEAD = 10;/const SEEN_AHEAD = 30;/' src/game/present/engine-cine.ts
+  it("when the lens looks level down a street, then the windows go by the ground 10 m ahead, so a phone's still holds the trail 40 m behind him", () => {
+    const { engine } = rig;
+    engine["view"].enterFree();
+    const { x, z } = rig.cars()[engine["seat"].carIndex]!.group.position;
+    engine["camera"].position.set(x, 1.7, z);
+    engine["camera"].lookAt(x + 50, 1.7, z);
+    engine["camera"].updateMatrixWorld(true);
+    expect(engine["markFocus"]().x - x, "metres ahead").toBeCloseTo(10, 3);
+    engine["view"].leaveFree();
+  });
+
   // mutation: sed -i 's/^      applyMarkMap(mat);/      void mat;/' src/game/present/track-art.ts
   // mutation: sed -i 's/^  applySnowTracks(material);/  void material;/' src/game/present/prefabs.ts
-  it("when the ground's materials are read, then all of it that people walk on shows what is pressed into its snow: the terrain (the alleys' asphalt, the lawns), the roads, the sidewalks", () => {
+  it("when the ground's materials are read, then all of it that people walk on shows what is pressed into its snow: the terrain (the alleys' asphalt, the lawns), the roads, the sidewalks (guard)", () => {
     const kinds = new Map<string, boolean>();
     const course = rig.engine["race"].courseGroup;
     must(course, "the course");

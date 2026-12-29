@@ -304,28 +304,38 @@ function wideCourseMarks(size = MAP_SIZE, bounds: readonly [number, number, numb
 }
 
 describe("given a course wider than the map's window", () => {
-  it("when the shot's focus moves one step along x, then one band of columns a step wide is wiped, where the window just reached", () => {
+  it("when the shot's focus leaves the window's middle half along x, then one band of columns is wiped, where the window just reached", () => {
     const { marks, renderer, wiped } = wideCourseMarks();
     marks.flush(renderer, WALL_DT, 0.2, 0.1);
     wiped.length = 0;
-    marks.flush(renderer, WALL_DT, 0.6, 0.1);
-    expect(wiped.join(" "), "window x 3.2..3.6 m: columns 32-35").toBe(`32,0,4,${MAP_SIZE}`);
+    marks.flush(renderer, WALL_DT, 1.7, 0.1);
+    expect(wiped.join(" "), "window x 3.2..4.8 m: columns 32-47").toBe(`32,0,16,${MAP_SIZE}`);
   });
 
-  it("when the shot's focus jumps three steps across the map's edge, then the band is wiped in two parts: the last columns and the first", () => {
+  it("when the shot's focus jumps four steps across the map's edge, then the band is wiped in two parts: the last columns and the first", () => {
     const { marks, renderer, wiped } = wideCourseMarks();
     marks.flush(renderer, WALL_DT, 2.6, 0.1);
     wiped.length = 0;
-    marks.flush(renderer, WALL_DT, 3.8, 0.1);
-    expect(wiped.join(" "), "window x 5.6..6.8 m: columns 56-63 and 0-3").toBe(`56,0,8,${MAP_SIZE} 0,0,4,${MAP_SIZE}`);
+    marks.flush(renderer, WALL_DT, 4.3, 0.1);
+    expect(wiped.join(" "), "window x 5.6..7.2 m: columns 56-63 and 0-7").toBe(`56,0,8,${MAP_SIZE} 0,0,8,${MAP_SIZE}`);
   });
 
-  it("when the shot's focus stays inside its step, then nothing is wiped", () => {
+  // mutation: sed -i 's/^  if (Math.abs(focus - was - w \/ 2) <= w \/ 4) return was;/  void was;/' src/game/present/engine-marks.ts
+  it("when the shot's focus goes about inside the window's middle half and comes back, then nothing is wiped", () => {
     const { marks, renderer, wiped } = wideCourseMarks();
     marks.flush(renderer, WALL_DT, 0.2, 0.1);
     wiped.length = 0;
-    marks.flush(renderer, WALL_DT, 0.35, 0.3);
+    for (const [x, z] of [[1.5, 0.1], [-1.5, 1.5], [0.2, -1.5], [0.2, 0.1]] as const) marks.flush(renderer, WALL_DT, x, z);
     expect(wiped.length).toBe(0);
+  });
+
+  // mutation: sed -i 's/^    const isSame = !this.needsClear \&\& .*/    const isSame = true;/' src/game/present/engine-marks.ts
+  it("when the map changes its size, then its window begins on the new size's grid, not where the old one's did", () => {
+    const { marks, renderer } = wideCourseMarks();
+    marks.flush(renderer, WALL_DT, 0.5, 0.5);
+    marks.setResolution(2 * MAP_SIZE);
+    marks.flush(renderer, WALL_DT, 0.5, 0.5);
+    expect(groundSample().rect.x, "the window's start (m)").toBeCloseTo(-6.4, 6);
   });
 });
 
