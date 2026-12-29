@@ -739,6 +739,7 @@ export class WorldStage {
     MATERIAL_WET.value = this.wet ? 1 : (this.weather?.wet ?? 0);
     MATERIAL_ICE.value = this.weather === null || this.weather.wet === 0 ? 0 : this.weather.ice / this.weather.wet;
     MATERIAL_SNOW.value = this.weather?.snow ?? 0;
+    MATERIAL_SNOW.falls = this.weather !== null && this.weather.rain * this.weather.flakes > 0.1;
     this.groundMat.roughness = GROUND_ROUGHNESS;
     this.groundMat.metalness = GROUND_METALNESS;
   }

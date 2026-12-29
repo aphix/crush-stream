@@ -161,6 +161,7 @@ describe("given the city's weather as the engine draws it", () => {
 
   // mutation: sed -i 's/^      this.dropArt();/      void 0;/' src/game/engine/engine-weather.ts
   // mutation: sed -i '/^    MATERIAL_SNOW.value = /d' src/game/present/engine-world.ts
+  // mutation: sed -i '/^    MATERIAL_SNOW.falls = /d' src/game/present/engine-world.ts
   it("when the city is left in a storm, then nothing of the weather stays in the scene, the ground is dry and no rain is heard", () => {
     const { weather, pick, added } = city();
     pick("storm");
@@ -170,8 +171,10 @@ describe("given the city's weather as the engine draws it", () => {
     expect(MATERIAL_WET.value, "the ground's wetness").toBe(0);
     pick("snow");
     expect(MATERIAL_SNOW.value, "snow that lies").toBe(1);
+    expect(MATERIAL_SNOW.falls, "more of it coming down").toBe(true);
     weather.draw(null, null);
     expect(MATERIAL_SNOW.value, "snow once the city is left").toBe(0);
+    expect(MATERIAL_SNOW.falls, "none falls").toBe(false);
     expect(weather.rain, "rain heard").toBe(0);
   });
 });

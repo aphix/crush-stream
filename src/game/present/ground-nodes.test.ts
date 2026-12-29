@@ -9,6 +9,7 @@ import { SURFACE_CONSTANTS, tagMaterial } from "../vehicle/material-class.ts";
 import { applyNodePatches } from "../vehicle/material-seam.ts";
 import { GROUND_LEVEL } from "../scenes/constants.ts";
 import { groundMaterial } from "../scenes/ground-stack.ts";
+import { applySnowTracks } from "./engine-marks.ts";
 import { BRICK, dressPaving, layBrick } from "./ground-relief.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { LeafMaterial, leafDepth, NatureMaterial } from "./nature-look.ts";
@@ -201,6 +202,23 @@ describe("given the terrain, ground-layer, paving, water and spark materials on 
     expect(branch.index, "then the branch").toBeGreaterThan(brick);
     expect(snow, "and in it the snow").toBeGreaterThan(branch.index);
     expect(branchedImplicitReads(fragment), "reads in a branch").toEqual([]);
+  });
+
+  // mutation: sed -i 's/^    if (trodden !== undefined) .*/    void 0;/' src/game/vehicle/material-class-nodes.ts
+  it("when a trodden sidewalk is built, then the mark map is read for the snow and only inside its branch", () => {
+    const renderer = shaderRenderer(element());
+    installNodePatches(renderer.library);
+    const paving = tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true }), MAT.CONCRETE);
+    dressPaving(paving);
+    applySnowTracks(paving);
+    const node = renderer.library.fromMaterial(paving);
+    must(node instanceof NodeMaterial, "a node material");
+    const { fragment } = buildShader(renderer, new THREE.Mesh(new THREE.BoxGeometry(2, 0.1, 4), paving), node, litScene(renderer));
+    const branch = /materialSnowK = 0\.0;[^{}]*if \( \( object\.nodeUniform\d+ > 0\.0 \) \) \{([^}]*)\}/.exec(fragment);
+    must(branch, "the branch the snow is laid in");
+    expect(branch[1]!.match(/textureSample\(/g)?.length, "reads of the map inside it").toBe(1);
+    expect(fragment.slice(0, branch.index).includes("v_positionWorld.xz * object"), "reads of it before").toBe(false);
+    expect(branchedImplicitReads(fragment), "reads in a branch the frame does not decide").toEqual([]);
   });
 
   it("when a pool is built, then the caustics wrap its colour and the glints join its emissive", () => {

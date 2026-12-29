@@ -2186,6 +2186,7 @@ export class CrashEngine extends EngineGarage {
     if (reelDt !== null && reelDt <= MIN_SIM_DT) this.cine.marks.forget();
     const paced = reelDt === null && !this.net.client;
     this.cine.wheelFrame(wallDt, simDt, cars, paced ? this.pace.drawn : simDt, this.net.client && !replaying, !paced || this.pace.steps > 0, this.fxDensity, this.audioOn);
+    if (!replaying) this.cine.marks.walk(this.ragdolls.walkers);
     lapPart(PART.fx);
     // A reel's cars keep the spatter they had: replays don't record it.
     if (!replaying) this.paintScratches.spatter(cars, this.cine.marks.wheels, simDt);

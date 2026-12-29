@@ -58,9 +58,9 @@ const ICE_ROUGHNESS = 0.2;
 const ICE_COLOUR = [0.55, 0.66, 0.74] as const;
 const ICE_PALES = 0.16;
 /** How deep snow lies (0 to 1), shared like `MATERIAL_WET`: at 0 its whole look is one branch not taken. */
-export const MATERIAL_SNOW = { value: 0 };
+export const MATERIAL_SNOW = { value: 0, /** It is snowing now: tracks in it fill up. */ falls: false };
 /** Its colour (linear) and roughness; how much of the grain and relief under it it fills; the share of the sky's reflection it takes away. */
-const SNOW_LOOK = { colour: [0.62, 0.66, 0.72], roughness: 0.92, fills: 0.75, dulls: 0.6 } as const;
+const SNOW_LOOK = { colour: [0.62, 0.66, 0.72], roughness: 0.92, fills: 0.75, dulls: 0.6, /** What a wheel or a foot takes of it. */ trodden: 0.85 } as const;
 /** Thin snow lies in drifts: two waves of noise (each its features a metre and its share), and the span its edge fades over. */
 const SNOW_DRIFTS = { fine: 1.7, fineShare: 0.6, broad: 0.35, broadShare: 0.4, edge: 0.3 } as const;
 /** Rain wets and snow whitens what faces the sky: both fade in over this range of the normal's up component, so walls and kerb faces stay dry. */
@@ -270,6 +270,9 @@ if (materialSnow > 0.0) {
   vec3 materialWorld = cameraPosition - (vec4(vViewPosition, 0.0) * viewMatrix).xyz;
   float materialDrift = ${glslFloat(1 - SNOW_DRIFTS.edge)} * (${glslFloat(SNOW_DRIFTS.fineShare)} * materialNoise(materialWorld * ${glslFloat(SNOW_DRIFTS.fine)}) + ${glslFloat(SNOW_DRIFTS.broadShare)} * materialNoise(materialWorld * ${glslFloat(SNOW_DRIFTS.broad)}));
   materialSnowK = smoothstep(materialDrift, materialDrift + ${glslFloat(SNOW_DRIFTS.edge)}, materialSnow * materialWetShare * MATERIAL_SNOW[materialClass] * materialUp);
+#ifdef SNOW_TRACKS
+  materialSnowK *= 1.0 - ${glslFloat(SNOW_LOOK.trodden)} * snowTrodden(materialWorld.xz);
+#endif
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SNOW_LOOK.colour.map(glslFloat).join(", ")}), materialSnowK);
   roughnessFactor = mix(roughnessFactor, ${glslFloat(SNOW_LOOK.roughness)}, materialSnowK);
   metalnessFactor *= 1.0 - materialSnowK;

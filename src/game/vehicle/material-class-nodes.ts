@@ -208,8 +208,11 @@ function snowDepth({ k, pick, wetShare }: SurfaceGraph, normal: Node<"vec3">): N
 /** How much of this fragment is snow, once `layIceAndSnow` has worked it out. */
 const snowed = property("float", "materialSnowK");
 
+/** Where the snow on a ground is trodden or driven away (0 to 1), by the node material of whoever keeps its tracks; asked only while snow lies. */
+export const SNOW_TRODDEN = new WeakMap<NodeMaterial, () => Node<"float">>();
+
 /** The ice's pale tint, then the snow, over the colour every patch has settled on; thin snow lies in drifts. Nothing of the snow runs while none lies. */
-function layIceAndSnow(graph: SurfaceGraph, tag: Tag, wet: Node<"float">): void {
+function layIceAndSnow(graph: SurfaceGraph, tag: Tag, wet: Node<"float">, trodden: (() => Node<"float">) | undefined): void {
   const { k } = graph;
   const { iceColour, icePales, snowLook, snowDrifts } = SURFACE_CONSTANTS;
   diffuseColor.rgb.assign(mix(diffuseColor.rgb, vec3(...iceColour), k.ice.mul(wet).mul(icePales)));
@@ -220,6 +223,7 @@ function layIceAndSnow(graph: SurfaceGraph, tag: Tag, wet: Node<"float">): void 
     const world = cameraWorldMatrix.mul(vec4(positionView, 1)).xyz.toVar();
     const drift = noise(world.mul(snowDrifts.fine)).mul(snowDrifts.fineShare).add(noise(world.mul(snowDrifts.broad)).mul(snowDrifts.broadShare)).mul(1 - snowDrifts.edge).toVar();
     snowed.assign(smoothstep(drift, drift.add(snowDrifts.edge), snowDepth(graph, normal)));
+    if (trodden !== undefined) snowed.mulAssign(float(1).sub(trodden().mul(snowLook.trodden)));
     diffuseColor.rgb.assign(mix(diffuseColor.rgb, vec3(...snowLook.colour), snowed));
   });
 }
@@ -284,7 +288,7 @@ function tagMaterialNodes(node: NodeMaterial, source: THREE.Material): void {
   // Not with the colour: a patch made later may still replace that (the sidewalk's bricks).
   const stockVariants = node.setupVariants.bind(node);
   node.setupVariants = (builder) => {
-    layIceAndSnow(graph, tag, wet);
+    layIceAndSnow(graph, tag, wet, SNOW_TRODDEN.get(node));
     stockVariants(builder);
   };
   node.roughnessNode = roughness;

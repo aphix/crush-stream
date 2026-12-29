@@ -5,7 +5,9 @@ import { MATERIAL_ICE, MATERIAL_SNOW, MATERIAL_WET, tagMaterial } from "../vehic
 import { MAT, MATERIALS, type MaterialId } from "../kernel/material-ids.ts";
 import { SURFACE_IDS } from "../world/catalog.ts";
 import { cellMaterial } from "./track-mesh.ts";
+import { applyMarkMap } from "./engine-marks.ts";
 import { WorldStage } from "./engine-world.ts";
+import { makePrefabMaterials, raceTextures } from "./prefabs.ts";
 import { GarageArt } from "./garage-art.ts";
 import { ShowcaseArt } from "./showcase-art.ts";
 import { must } from "../kernel/must.test-util.ts";
@@ -171,6 +173,24 @@ describe("given a world surface shaded by its material kind when snow lies", () 
     expect(whiteness(MAT.ROAD_ASPHALT, 1, 1, 1), "the road where it blew clear").toBe(0);
     for (const materialClass of [MAT.BUILDING_WALL, MAT.PATCH_GRASS]) expect(whiteness(materialClass, 1, 0, 0.3), `${MATERIALS[materialClass][0]} upright`).toBe(0);
     for (const materialClass of [MAT.INDOOR_CONCRETE, MAT.WINDOW_PANE, MAT.GUN_STEEL]) expect(whiteness(materialClass, 1, 1, 0.3), MATERIALS[materialClass][0]).toBe(0);
+  });
+
+  // mutation: sed -i 's/^  materialSnowK \*= 1.0 - .*snowTrodden(materialWorld.xz);/  materialSnowK *= 1.0;/' src/game/vehicle/material-class.ts
+  // mutation: sed -i '/^  applySnowTracks(material);/d' src/game/present/prefabs.ts
+  it("when it is trodden, then a street and a sidewalk's slabs ask the mark map for it, inside the snow's own branch; a roof does not", () => {
+    stubBrowser();
+    const road = tagMaterial(new THREE.MeshStandardMaterial(), MAT.ROAD_ASPHALT);
+    applyMarkMap(road);
+    const slab = makePrefabMaterials(raceTextures(), true).paving;
+    must(slab instanceof THREE.MeshStandardMaterial, "the slabs' material");
+    const asks = (material: THREE.MeshStandardMaterial): boolean => {
+      const { fragmentShader } = compile(material);
+      const branch = fragmentShader.slice(fragmentShader.indexOf("if (materialSnow > 0.0) {"));
+      return fragmentShader.includes("#define SNOW_TRACKS") && /materialSnowK \*= 1\.0 - [\d.]+ \* snowTrodden\(materialWorld\.xz\);/.test(branch);
+    };
+    expect(asks(road), "the street").toBe(true);
+    expect(asks(slab), "the slabs").toBe(true);
+    expect(asks(tagMaterial(new THREE.MeshStandardMaterial(), MAT.BUILDING_ROOF)), "a roof").toBe(false);
   });
 
   it("when half of it has melted, then a sidewalk is white in the drifts and bare between them; when none lies, then nothing is white", () => {

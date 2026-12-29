@@ -3,7 +3,9 @@ import type { DeformableCar } from "../vehicle/car.ts";
 import { C_GRIP, C_H, C_OWNER, C_PY, C_SURF, HIT_SIZE, pointContact, PQ_MOUNT, PQ_SIZE, PQ_X, PQ_Y, PQ_Z, treadMount } from "../world/surfaces.ts";
 import { SURFACE_IDS, type SurfaceId } from "../world/catalog.ts";
 import { activeGround } from "../world/ground.ts";
-import { hypot2 } from "../kernel/physics-core.js";
+import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
+import { SLOTS } from "./ragdoll-config.ts";
+import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { PLATFORM_TYRE } from "../kernel/rig-spec.ts";
 import { MIN_SIM_DT } from "./constants.ts";
 import { uploadRange } from "../vehicle/buffer-store.ts";
@@ -22,11 +24,14 @@ import { portShader, ShaderPort } from "./shader-port.ts";
  * map wraps (world xz / window size is its uv), so the window slides a step at a time and wipes only the band it enters.
  *
  * Channels: R rubber (asphalt, concrete, cobble), G rut / scrape groove (dirt, gravel, sand, mud, a bare hub),
- * B torn turf (grass).
+ * B torn turf (grass), A snow pressed away (every wheel that rolls and every foot of a body, while snow lies).
  */
 
 /** Surface id → mark channel (0 rubber, 1 rut, 2 turf); the rest leave rubber. Read from the surface under the tyre. */
 const CHANNEL: Partial<Record<SurfaceId, number>> = { dirt: 1, gravel: 1, sand: 1, mud: 1, grass: 2 };
+
+/** The channel of snow pressed away. */
+const PRESSED = 3;
 
 /** Sandbox mark rect: the 48 m ground disc. */
 const SANDBOX = { minX: -48, minZ: -48, maxX: 48, maxZ: 48 } as const;
@@ -47,11 +52,35 @@ export const markMapUniforms = {
 
 /** The WebGPU halves of the mark map (`present/marks-nodes.ts`): the ground's patch, the stamp and fade materials, and the wipe the WebGPU path draws in place of a scissored clear. */
 export const MARK_MAP_NODE_PATCH = new NodePatch("mark-map");
+export const SNOW_TRACKS_NODE_PATCH = new NodePatch("snow-tracks");
 export const MARK_STAMP_PORT = new ShaderPort("mark-stamp");
 export const MARK_FADE_PORT = new ShaderPort("mark-fade");
 export const MARK_WIPE_PORT = new ShaderPort("mark-wipe");
-/** The stamp geometry's per-vertex ink attribute (r, g, b, 0). */
+/** The stamp geometry's per-vertex ink attribute (r, g, b, a). */
 export const MARK_INK_ATTRIBUTE = "aInk";
+
+/** What the snow a tagged material lies under asks of the mark map (`material-class.ts`). */
+const SNOW_TRACKS = /* glsl */ `
+uniform sampler2D uMarkMap;
+uniform vec4 uMarkRect;
+#define SNOW_TRACKS
+float snowTrodden(vec2 world) {
+  vec2 within = (world - uMarkRect.xy) * uMarkRect.zw;
+  return texture2D(uMarkMap, world * uMarkRect.zw).a * (step(0.0, within.x) * step(within.x, 1.0) * step(0.0, within.y) * step(within.y, 1.0));
+}`;
+
+/** The snow on `material`'s surface shows the tracks through it; no other mark does, and nothing of the map is read while none lies. */
+export function applySnowTracks(material: THREE.MeshStandardMaterial): void {
+  patchMaterial(material, {
+    glsl: (shader) => {
+      shader.uniforms.uMarkMap = markMapUniforms.uMarkMap;
+      shader.uniforms.uMarkRect = markMapUniforms.uMarkRect;
+      shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>${SNOW_TRACKS}`);
+    },
+    key: (previous) => `${previous()}|tracks`,
+    node: SNOW_TRACKS_NODE_PATCH,
+  });
+}
 
 /** Patch a ground / road MeshStandardMaterial to darken by the mark map, sampled at its world xz. */
 export function applyMarkMap(material: THREE.MeshStandardMaterial): void {
@@ -63,7 +92,7 @@ export function applyMarkMap(material: THREE.MeshStandardMaterial): void {
         .replace("#include <common>", "#include <common>\nvarying vec2 vMarkXZ;")
         .replace("#include <project_vertex>", "#include <project_vertex>\nvMarkXZ = (modelMatrix * vec4(transformed, 1.0)).xz;");
       shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", "#include <common>\nuniform sampler2D uMarkMap;\nuniform vec4 uMarkRect;\nvarying vec2 vMarkXZ;")
+        .replace("#include <common>", `#include <common>${SNOW_TRACKS}\nvarying vec2 vMarkXZ;`)
         .replace(
           "#include <map_fragment>",
           /* glsl */ `#include <map_fragment>
@@ -117,6 +146,10 @@ void main() {
 const HUBS = ["hubFL", "hubFR", "hubRL", "hubRR"] as const;
 const TYRE_W = 0.24;
 const GROOVE_W = 0.07;
+/** In snow a rolling wheel presses its strip a piece this long (m) at a time. */
+const PRESS_EVERY = 0.3;
+/** A shoe's print (m), from this far behind the planted heel: smaller would miss the map's texels. */
+const PRINT = { width: 0.25, length: 0.34, behind: 0.04 } as const;
 /** Rear-wheel sideways speed (m/s) where a slide starts to mark, at grip 1; a full-lock arcade turn stays under it. */
 const SLIDE_START = 2.3;
 const SLIDE_FULL = 4.5;
@@ -131,8 +164,12 @@ export const MARK_SLIP = 0.04;
 const FADE_EVERY = 0.6;
 /** Fades that take a full-ink texel to 0 (one 8-bit step each): a map with no stamps for this many is empty, and its fade is skipped. */
 const FADES_TO_EMPTY = 255;
+/** Tracks in snow fill in as ink fades while it snows; under a clear sky they lose a step at one fade in this many. */
+const TRACKS_KEEP = 4;
 /** The stamps go into the map in one draw on this frame counted from one that ran a sim step: each draw rebuilds the map's mips, and a screen faster than the sim must not ask for more of them. */
 const DRAW_EVERY_FRAMES = 2;
+/** In snow something always presses it: half as often. */
+const SNOW_DRAW_EVERY_FRAMES = 4;
 /** Frames of every wheel's stamp the buffers hold: a 240 Hz screen can wait two frames for a step and draws on the one after it, with one to spare. */
 const HELD_FRAMES = 4;
 /** Largest map texel (m): a 24 cm tyre is wider than its diagonal (14 cm), so a stamp covers a texel centre in every row it crosses (no dots). */
@@ -158,6 +195,14 @@ type WheelFx = {
   readonly vx: Float32Array;
   readonly vz: Float32Array;
 };
+
+/** What the marks read of a walker (`Walker` has it). */
+interface TreadingWalker {
+  readonly active: boolean;
+  readonly gait: { readonly touchdowns: Uint32Array; readonly plant: Float64Array };
+  readonly loco: { readonly yaw: number };
+  readonly floor: { indoors(x: number, y: number, z: number): boolean };
+}
 
 const _q = new THREE.Vector3();
 const _hit = new Float64Array(HIT_SIZE);
@@ -201,9 +246,16 @@ export class SkidMarks {
   private unread = 0;
   /** The cars `wheels` describes (slot = car index x 4 + wheel): the array the last wheel pass read, null when it holds nothing current. */
   private of: readonly DeformableCar[] | null = null;
-  /** Per wheel slot: the end edge of its last stamp (left x, z, right x, z), where the next one starts while `joinedWidth` matches. */
+  /** Per wheel slot: where the snow it has pressed ends (x, z). */
+  private readonly pressedTo: Float64Array;
+  /** Per walker slot and foot: its touchdowns last seen, -1 before the first. */
+  private readonly stepsSeen = new Int32Array(SLOTS * 2).fill(-1);
+  /** What a fade takes of each channel. */
+  private readonly uFade = { value: new THREE.Vector4(1 / 255, 1 / 255, 1 / 255, 1 / 255) };
+  private fades = 0;
+  /** Per wheel slot, again for its strip in the snow, and one more for every print: the end edge of its last stamp (left x, z, right x, z), where the next one starts while `joinedWidth` matches. */
   private readonly edge: Float32Array;
-  /** Per wheel slot: the width of the stamp it queued last frame, 0 when it queued none (its strip starts afresh). */
+  /** Per strip as `edge`: the width of the stamp it queued last frame, 0 when it queued none (its strip starts afresh). */
   private readonly joinedWidth: Float32Array;
   /** The course the marks cover (minX, minZ, sizeX, sizeZ); the window (`uMarkRect`) is all of it or a part round the shot's focus. */
   private readonly course = new THREE.Vector4(SANDBOX.minX, SANDBOX.minZ, SANDBOX.maxX - SANDBOX.minX, SANDBOX.maxZ - SANDBOX.minZ);
@@ -239,8 +291,9 @@ export class SkidMarks {
     };
     this.hasPrev = new Uint8Array(slots);
     this.lastAt = new Float64Array(slots * 2);
-    this.edge = new Float32Array(slots * 4);
-    this.joinedWidth = new Float32Array(slots);
+    this.pressedTo = new Float64Array(slots * 2);
+    this.edge = new Float32Array((slots * 2 + 1) * 4);
+    this.joinedWidth = new Float32Array(slots * 2 + 1);
     this.spinHold = new Float32Array(maxCars);
     this.pos = new Float32Array(this.cap * 4 * 3);
     this.ink = new Float32Array(this.cap * 4 * 4);
@@ -275,7 +328,8 @@ export class SkidMarks {
       portShader(
         new THREE.ShaderMaterial({
           vertexShader: "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }",
-          fragmentShader: "void main() { gl_FragColor = vec4(1.0 / 255.0); }",
+          fragmentShader: "uniform vec4 uFade;\nvoid main() { gl_FragColor = uFade; }",
+          uniforms: { uFade: this.uFade },
           ...additive,
           blendEquation: THREE.ReverseSubtractEquation,
         }),
@@ -368,6 +422,7 @@ export class SkidMarks {
     }
     const n = Math.min(cars.length, this.maxCars);
     const { slick } = activeGround();
+    const snow = MATERIAL_SNOW.value;
     let any = false;
     for (let c = 0; c < n; c++) {
       const car = cars[c]!;
@@ -431,8 +486,14 @@ export class SkidMarks {
         const ch = scrape ? 1 : (CHANNEL[SURFACE_IDS[hit[o + C_SURF]!]!] ?? 0);
         w.channel[s] = ch;
         w.surface[s] = grounded && !popped ? hit[o + C_SURF]! : 255;
-        if (slip > MARK_SLIP && this.on) this.queue(s, w.px[s]!, w.pz[s]!, x, z, scrape ? GROOVE_W : TYRE_W, ch, Math.min(1, slip * 0.9));
+        if (slip > MARK_SLIP && this.on) this.queue(s, w.px[s]!, w.pz[s]!, x, z, scrape ? GROOVE_W : TYRE_W, ch, Math.min(1, slip * 0.9) * (1 - snow));
         else this.joinedWidth[s] = 0;
+        if (snow > 0 && this.on && hadPrev && !jump && grounded && !popped && inWindow(x, z)) this.press(s, x, z);
+        else {
+          this.pressedTo[s * 2] = x;
+          this.pressedTo[s * 2 + 1] = z;
+          this.joinedWidth[this.wheels.slip.length + s] = 0;
+        }
         if (slip > MARK_SLIP) any = true;
         this.lastAt[s * 2] = x;
         this.lastAt[s * 2 + 1] = z;
@@ -445,6 +506,43 @@ export class SkidMarks {
       }
     }
     this.any = any;
+  }
+
+  /** Wheel slot `s` rolls on through snow to (x, z). */
+  private press(s: number, x: number, z: number): void {
+    const from = this.pressedTo;
+    if (hypot2(x - from[s * 2]!, z - from[s * 2 + 1]!) < PRESS_EVERY) return;
+    this.queue(this.wheels.slip.length + s, from[s * 2]!, from[s * 2 + 1]!, x, z, TYRE_W, PRESSED, 1);
+    from[s * 2] = x;
+    from[s * 2 + 1] = z;
+  }
+
+  /** Once a frame: every foot of `walkers` that came down since the last leaves its print in the snow under the sky. */
+  walk(walkers: readonly TreadingWalker[]): void {
+    if (!this.on || MATERIAL_SNOW.value === 0) {
+      this.stepsSeen.fill(-1);
+      return;
+    }
+    const seen = this.stepsSeen;
+    const print = this.joinedWidth.length - 1;
+    for (let foot = 0, feet = Math.min(walkers.length * 2, seen.length); foot < feet; foot++) {
+      const walker = walkers[foot >> 1]!;
+      const count = walker.active ? walker.gait.touchdowns[foot & 1]! : -1;
+      const before = seen[foot]!;
+      seen[foot] = count;
+      if (before < 0 || count < 0 || before === count) continue;
+      const { plant } = walker.gait;
+      const o = (foot & 1) * 3;
+      const x = plant[o]!;
+      const z = plant[o + 2]!;
+      if (!inWindow(x, z) || walker.floor.indoors(x, plant[o + 1]!, z)) continue;
+      const ahead = PRINT.length - PRINT.behind;
+      const dirX = detSin(walker.loco.yaw);
+      const dirZ = detCos(walker.loco.yaw);
+      // A print joins no other.
+      this.joinedWidth[print] = 0;
+      this.queue(print, x - dirX * PRINT.behind, z - dirZ * PRINT.behind, x + dirX * ahead, z + dirZ * ahead, PRINT.width, PRESSED, 1);
+    }
   }
 
   /** True when any wheel slipped this frame (`wheels` holds the detail). */
@@ -478,10 +576,10 @@ export class SkidMarks {
     const moved = !this.needsClear && (rect.x !== fromX || rect.y !== fromZ);
     const wiped = this.needsClear || moved;
     if (!wiped && !fade && this.quads === 0) return;
-    const full = this.quads + this.wheels.slip.length > this.cap;
+    const full = this.quads + this.wheels.slip.length * (MATERIAL_SNOW.value > 0 ? 2 : 1) > this.cap;
     if (!wiped && !fade && !full) {
       if (this.framesQueued === 0 && !stepped) return;
-      if (++this.framesQueued < DRAW_EVERY_FRAMES) return;
+      if (++this.framesQueued < (MATERIAL_SNOW.value > 0 ? SNOW_DRAW_EVERY_FRAMES : DRAW_EVERY_FRAMES)) return;
     }
     this.framesQueued = 0;
     const ac = renderer.autoClear;
@@ -515,9 +613,12 @@ export class SkidMarks {
     renderer.setRenderTarget(rt);
     this.stamp.visible = this.quads > 0;
     this.fade.visible = fade;
-    if (fade) this.fadesOwed--;
+    if (fade) {
+      this.fadesOwed--;
+      this.uFade.value.w = MATERIAL_SNOW.falls || this.fades++ % TRACKS_KEEP === 0 ? 1 / 255 : 0;
+    }
     if (this.quads > 0) {
-      this.fadesOwed = FADES_TO_EMPTY;
+      this.fadesOwed = Math.max(this.fadesOwed, FADES_TO_EMPTY * (MATERIAL_SNOW.value > 0 ? TRACKS_KEEP : 1));
       this.geo.setDrawRange(0, this.quads * 6);
       uploadRange(this.geo.attributes.position as THREE.BufferAttribute, 0, this.quads * 12);
       uploadRange(this.geo.attributes.aInk as THREE.BufferAttribute, 0, this.quads * 16);
@@ -614,7 +715,7 @@ export class SkidMarks {
   }
 
   /**
-   * One quad from wheel slot `s`'s last contact to this one, `width` across, ink `a` in channel `ch`. It starts on the slot's last
+   * One quad from strip `s`'s last contact to this one, `width` across, ink `a` in channel `ch`. It starts on the slot's last
    * stamp's end edge, so a wheel's stamps join in one strip of even width, round a turn too.
    */
   private queue(s: number, x0: number, z0: number, x1: number, z1: number, width: number, ch: number, a: number): void {
@@ -646,12 +747,13 @@ export class SkidMarks {
     const r = ch === 0 ? a : 0;
     const g = ch === 1 ? a : ch === 2 ? a * 0.3 : 0;
     const b = ch === 2 ? a : 0;
+    const pressed = ch === PRESSED ? a : 0;
     const ink = this.ink;
     for (let i = q * 16; i < q * 16 + 16; i += 4) {
       ink[i] = r;
       ink[i + 1] = g;
       ink[i + 2] = b;
-      ink[i + 3] = 0;
+      ink[i + 3] = pressed;
     }
   }
 }
@@ -670,6 +772,14 @@ function windowStart(min: number, extent: number, w: number, focus: number): num
   if (extent <= w) return min;
   const step = w / WINDOW_STEPS;
   return (Math.floor(focus / step) - WINDOW_STEPS / 2) * step;
+}
+
+/** Whether the map's window holds (x, z). */
+function inWindow(x: number, z: number): boolean {
+  const rect = markMapUniforms.uMarkRect.value;
+  const u = (x - rect.x) * rect.z;
+  const v = (z - rect.y) * rect.w;
+  return u >= 0 && u <= 1 && v >= 0 && v <= 1;
 }
 
 /** 0 below `a`, 1 above `b`, linear between. */
