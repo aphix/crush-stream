@@ -3,6 +3,7 @@ import { MAT } from "../src/game/kernel/material-ids.ts";
 import { applyMarkMap, applySnowTracks, SkidMarks } from "../src/game/present/engine-marks.ts";
 import { MATERIAL_SNOW, tagMaterial } from "../src/game/vehicle/material-class.ts";
 import { SNOW_RELIEF } from "../src/game/vehicle/snow-relief.ts";
+import { lampOnSnow, lampsOnSnow } from "../src/game/present/snow-lamp.ts";
 import { bothHalves } from "./node-gl.mjs";
 
 const SIDE = 160;
@@ -19,13 +20,16 @@ beforeAll(async () => void (halves = await bothHalves(SIDE)));
 afterEach(() => {
   MATERIAL_SNOW.value = 0;
   SNOW_RELIEF.value = 0;
+  lampsOnSnow();
 });
 
 /**
  * A ground of `id` round (x, z) under `snow` of snow, seen from straight above or (`eye`) from beside, a shoe's print and a tyre's strip pressed in it when `pressed`: its pixels.
+ * `pool`: the ground is black and in the dark, and a lamp's pool of this material lies on it, its middle 1.5 m toward -x.
+ * `cracks`: the ground's own occlusion map, under a sky alone.
  * Red light comes from +x, green from +z, blue from above: a pixel's colour is the snow's normal there, and its brightness what the height does to the light.
  */
-function drawn({ renderer, gl, frame }, { id = MAT.CONCRETE, x = 5, z = 5, snow = 1, relief = 1, pressed = true, eye = [0, 6, 0] }) {
+function drawn({ renderer, gl, frame }, { id = MAT.CONCRETE, x = 5, z = 5, snow = 1, relief = 1, pressed = true, eye = [0, 6, 0], pool = null, cracks = null }) {
   MATERIAL_SNOW.value = snow;
   SNOW_RELIEF.value = relief;
   const material = tagMaterial(new THREE.MeshStandardMaterial({ color: 0x223322 }), id);
@@ -36,7 +40,15 @@ function drawn({ renderer, gl, frame }, { id = MAT.CONCRETE, x = 5, z = 5, snow 
     lamp.position.set(...from);
     return lamp;
   };
-  const scene = new THREE.Scene().add(new THREE.Mesh(new THREE.PlaneGeometry(12, 12).rotateX(-Math.PI / 2).translate(x, 0, z), material), light(0xff0000, [1, 0.6, 0]), light(0x00ff00, [0, 0.6, 1]), light(0x0000ff, [0, 1, 0]));
+  const scene = new THREE.Scene().add(new THREE.Mesh(new THREE.PlaneGeometry(12, 12).rotateX(-Math.PI / 2).translate(x, 0, z), material));
+  if (cracks !== null) {
+    Object.assign(material, { aoMap: cracks, aoMapIntensity: 1 });
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xffffff, 2));
+  } else if (pool === null) scene.add(light(0xff0000, [1, 0.6, 0]), light(0x00ff00, [0, 0.6, 1]), light(0x0000ff, [0, 1, 0]));
+  else {
+    lampsOnSnow();
+    scene.add(new THREE.Mesh(new THREE.PlaneGeometry(9, 9).rotateX(-Math.PI / 2).translate(x - 1.5, 0.004, z), pool));
+  }
   const camera = new THREE.PerspectiveCamera((2 * Math.atan(VIEW / 2 / Math.hypot(...eye)) * 180) / Math.PI, 1, 0.1, 50);
   camera.up.set(0, 0, -1);
   camera.position.set(x + eye[0], eye[1], z + eye[2]);
@@ -112,6 +124,53 @@ describe("given snow, a shoe's print and a tyre's strip in it", () => {
     for (const [half, renderer] of Object.entries(halves)) {
       expect(spread(drawn(renderer, { pressed: false })), `${half}: red from side to side, with relief`).toBeGreaterThan(80);
       expect(spread(drawn(renderer, { pressed: false, relief: 0 })), `${half}: and without`).toBeLessThan(20);
+    }
+  });
+});
+
+describe("given a ground whose photograph shades its cracks (Ultra's occlusion map)", () => {
+  const cracked = new THREE.DataTexture(new Uint8Array(16).fill(60), 2, 2);
+  const smooth = new THREE.DataTexture(new Uint8Array(16).fill(255), 2, 2);
+  for (const map of [cracked, smooth]) map.needsUpdate = true;
+
+  // mutation: sed -i 's/"\* aoMapIntensity \* (1.0 - materialSnowK) + 1.0;"/"* aoMapIntensity + 1.0;"/' src/game/vehicle/material-class.ts
+  // mutation: sed -i '/^    if (source.aoMap !== null) ambientOcclusion.assign/d' src/game/vehicle/material-class-nodes.ts
+  it("when snow covers it, then no crack is shaded through the snow; bare, they all are", () => {
+    for (const [name, half] of Object.entries(halves)) {
+      for (const relief of [0, 1]) expect(apart(drawn(half, { relief, pressed: false, cracks: cracked }), drawn(half, { relief, pressed: false, cracks: smooth })), `${name}, relief ${relief}: the share shaded through snow`).toBeLessThan(0.02);
+      expect(apart(drawn(half, { snow: 0, cracks: cracked }), drawn(half, { snow: 0, cracks: smooth })), `${name}: bare`).toBe(1);
+    }
+  });
+});
+
+describe("given a street lamp's pool of light over that ground", () => {
+  const white = new THREE.DataTexture(new Uint8Array(16).fill(255), 2, 2);
+  white.needsUpdate = true;
+  const poolOf = () => new THREE.MeshBasicMaterial({ color: 0x808080, map: white, transparent: true, blending: THREE.AdditiveBlending });
+
+  // mutation: sed -i 's/^  diffuseColor.rgb \*= mix(1.0, snowLit .*/  diffuseColor.rgb *= 1.0;/' src/game/present/snow-lamp.ts
+  // mutation: sed -i 's/const right = off.x.mul(pictureY.y).sub(off.y.mul(pictureY.x));/const right = off.x.mul(pictureY.y).negate();/' src/game/present/snow-lamp-nodes.ts
+  it("when snow lies, then the light shows the print, the strip and the drifts, the same in both halves", () => {
+    const [glsl, nodes] = Object.values(halves).map((half) => {
+      const lit = drawn(half, { pool: lampOnSnow(poolOf()) });
+      const bare = drawn(half, { pool: lampOnSnow(poolOf()), pressed: false });
+      expect(apart(lit, bare), "the share the print and the strip take").toBeGreaterThan(0.12);
+      return lit;
+    });
+    expect(apart(glsl, nodes), "the share that differs").toBeLessThan(ROUNDED);
+  });
+
+  // mutation: sed -i 's/^  const on = MATERIAL_SNOW.value > 0 .*/  const on = true;/' src/game/present/snow-lamp.ts
+  it("when no snow lies, or none with relief, then it is the program and the pixels of a pool nobody patched, also after a snowfall", () => {
+    for (const [name, half] of Object.entries(halves)) {
+      const pool = lampOnSnow(poolOf());
+      drawn(half, { pool });
+      expect(pool.customProgramCacheKey(), `${name}: its key in the snow`).toContain("snow-lamp");
+      for (const bare of [{ snow: 0 }, { relief: 0 }]) {
+        const plain = poolOf();
+        expect(apart(drawn(half, { ...bare, pool }), drawn(half, { ...bare, pool: plain })), `${name}: pixels that differ`).toBe(0);
+        expect(pool.customProgramCacheKey(), `${name}: its key`).not.toContain("snow-lamp");
+      }
     }
   });
 });

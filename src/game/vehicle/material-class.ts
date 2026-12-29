@@ -277,6 +277,9 @@ if (materialSnow > 0.0) {
   }
 }`;
 
+/** A photograph's occlusion is of the ground's own cracks: snow over them fills them. */
+const SNOW_FILLS_CRACKS = THREE.ShaderChunk.aomap_fragment.replace("* aoMapIntensity + 1.0;", "* aoMapIntensity * (1.0 - materialSnowK) + 1.0;");
+
 /**
  * Tag `material` with registry id `id`: its specular IBL scales by the shading family's env share, and on the finish tiers its normal takes the
  * family's grain or detail. `wetShare` (0-1) is how much of its family's wetness this one material takes (a studio floor wets less than a street; a gun goes about in a hand, where no snow lies). Chains the earlier compile hook and key like `applyMarkMap`; the id is a number in `userData`, so a `clone()` keeps it.
@@ -307,6 +310,7 @@ export function tagMaterial<T extends THREE.MeshStandardMaterial>(material: T, i
         .replace("#include <color_fragment>", `#include <color_fragment>${MATERIAL_COLOR_FRAGMENT}`)
         .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>${MATERIAL_ROUGHNESS_FRAGMENT}`)
         .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>${MATERIAL_NORMAL_FRAGMENT}`)
+        .replace("#include <aomap_fragment>", SNOW_FILLS_CRACKS)
         .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.directSpecular *= materialSpecular(MATERIAL_DIRECT[materialClass]);\nreflectedLight.indirectSpecular *= materialSpecular(worldEnvShare(MATERIAL_ENV[materialClass], roughnessFactor, materialWetK));\nreflectedLight.indirectSpecular *= 1.0 - SNOW_DULLS * materialSnowK;");
     },
     key: (previous) => `${previous()}|surf`,

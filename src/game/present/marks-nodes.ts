@@ -58,6 +58,9 @@ function markReader(): { marks: () => Node<"vec4">; tracks: SnowTracks } {
   };
 }
 
+/** What is pressed into the snow, for a graph that is no ground's own. */
+export const snowTracksOf = (): SnowTracks => markReader().tracks;
+
 /** The ground darkened by the map: rubber, ruts and torn turf over the colour, and the specular and diffuse the lights give killed where the ink is. */
 function markMapNodes(node: NodeMaterial, source: THREE.Material): void {
   node.envNode = STREET.onRoad;
