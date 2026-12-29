@@ -50,6 +50,7 @@ import { applyTowIn, applyTowOut } from "./society-tow.ts";
 import { applySentHome, catchOn } from "./society-antics.ts";
 import { dogOfSubject, eatFromPlayer, knockDog } from "./society-dogs.ts";
 import { letGoOfChild } from "./society-children.ts";
+import { slipLeash } from "./society-dog-walks.ts";
 import { clearCues } from "./society-cues.ts";
 import { isIdeaSubject } from "./society-ideas.ts";
 import { alarmAt, alarmAtKnock, callAmbulanceFor } from "./society-alarm.ts";
@@ -241,6 +242,7 @@ function knockResident(state: CityState, resident: number, seconds: number, tick
   const grownUp = ints[base + RESIDENT_INT.guardian]!;
   if (grownUp !== NO_PLACE && intAt(state, grownUp, RESIDENT_INT.charge) === resident) letGoOfChild(state, grownUp);
   letGoOfChild(state, resident);
+  slipLeash(state, resident, seconds);
   const byCar = isOutOfCar(state, resident, seconds);
   const onLeg = legPose(state, resident, seconds, state.pose);
   leaveCar(state, resident, struck);
@@ -307,6 +309,7 @@ function changeNamed(state: CityState, event: PendingEvent, tick: number): void 
   } else if (kind === EVENT_KIND.wreck) sendMechanicOut(state, subject, tick);
   else if (kind === EVENT_KIND.crime) applyCrime(state, subject, seconds, tick);
   else if (kind === EVENT_KIND.bust) {
+    slipLeash(state, subject, seconds);
     applyBust(state, subject, seconds);
     releaseFightPartner(state, subject);
   } else if (kind === EVENT_KIND.jaywalk) applyJaywalk(state, subject, seconds, tick);

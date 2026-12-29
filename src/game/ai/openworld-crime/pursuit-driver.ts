@@ -41,7 +41,14 @@ const TURN_STEPS = 3;
  */
 const NEAR_LINE = 2 * CAR_AVOID_SWATH;
 const HARD_BRAKE = 7;
-const PASSING_SPEED = 12;
+export const PASSING_SPEED = 12;
+
+/** A foot on the brake for people eases off over this much speed (m/s) under what they allow, comes off (`Pedals.latch`), and the gas comes back over as much again: full gas and full brake took turns, and the brake lights with them. */
+const EASE_OFF = 2;
+/** With its pedals so eased a car settles this much (m/s) under what people allow: it is let past those beside its line that much faster, or it would pass at a jogger's pace on ice. */
+const SETTLES_UNDER = 1.2 * EASE_OFF;
+/** People are looked for as far as a car this much faster (m/s) would need: past where the gas is whole again (`EASE_OFF` twice), so that they are not lost from sight as the car slows for them. */
+const LOOK_OVER = 5;
 
 type Street = Pick<PatrolCarPorts, "clearOfPeople">;
 
@@ -51,7 +58,8 @@ type Street = Pick<PatrolCarPorts, "clearOfPeople">;
  */
 function peopleLimit(street: Street, self: AiCar, speed: number, steer: number, backwards: boolean, aimX: number, aimZ: number): number {
   const ease = easeNow();
-  const look = PERSON_GAP + speed * BRAKE_SECONDS + (speed * speed) / (2 * CAR_AVOID_DECEL * ease);
+  const sees = speed + LOOK_OVER;
+  const look = PERSON_GAP + sees * BRAKE_SECONDS + (sees * sees) / (2 * CAR_AVOID_DECEL * ease);
   const way = backwards ? self.yaw + Math.PI : self.yaw;
   let clear = street.clearOfPeople(self.x, self.z, way, look, CAR_AVOID_SWATH);
   // Where the bend has brought the car after a time lies half as far aside as it has turned by then.
@@ -63,21 +71,27 @@ function peopleLimit(street: Street, self: AiCar, speed: number, steer: number, 
   }
   const limit = clear >= look ? Infinity : Math.sqrt(2 * CAR_AVOID_DECEL * ease * Math.max(0, clear - PERSON_GAP));
   if (backwards) return limit;
-  const early = PERSON_GAP + speed * BRAKE_SECONDS + (speed * speed) / (2 * HARD_BRAKE * ease);
+  const early = PERSON_GAP + sees * BRAKE_SECONDS + (sees * sees) / (2 * HARD_BRAKE * ease);
   const toAim = Math.min(early, hypot2(aimX - self.x, aimZ - self.z));
   let near = street.clearOfPeople(self.x, self.z, way, early, NEAR_LINE);
   const between = street.clearOfPeople(self.x, self.z, detAtan2(aimX - self.x, aimZ - self.z), toAim, NEAR_LINE);
   if (between < toAim) near = Math.min(near, between);
-  return near >= early ? limit : Math.min(limit, Math.max(PASSING_SPEED * ease, Math.sqrt(2 * HARD_BRAKE * ease * Math.max(0, near - PERSON_GAP))));
+  return near >= early ? limit : Math.min(limit, Math.max(PASSING_SPEED * ease + SETTLES_UNDER, Math.sqrt(2 * HARD_BRAKE * ease * Math.max(0, near - PERSON_GAP))));
 }
 
-/** Whatever `out` has car `self` do on its way to (aimX, aimZ), it stops for people (`peopleLimit`). */
-export function brakeForPeople(street: Street, self: AiCar, aimX: number, aimZ: number, out: DriveInput): void {
+/** Whatever `out` has car `self` do on its way to (aimX, aimZ), it stops for people (`peopleLimit`), by the brake latch every AI driver has (`Pedals.latch`). */
+export function brakeForPeople(street: Street, pedals: Pedals, self: AiCar, aimX: number, aimZ: number, out: DriveInput): void {
   const speed = hypot2(self.vx, self.vz);
-  if (peopleLimit(street, self, speed, out.steer, out.throttle < 0, aimX, aimZ) >= Math.max(speed, STANDING_SPEED)) return;
+  const over = Math.max(speed, STANDING_SPEED) - peopleLimit(street, self, speed, out.steer, out.throttle < 0, aimX, aimZ);
+  if (!pedals.latch(self.id, over, 0, EASE_OFF)) {
+    const gas = clamp(-over / EASE_OFF - 1, 0, 1);
+    out.throttle = Math.min(out.throttle, gas);
+    out.boost = out.boost && gas === 1;
+    return;
+  }
   out.throttle = 0;
   out.boost = false;
-  out.brake = 1;
+  out.brake = Math.max(out.brake, clamp(1 + over / EASE_OFF, 0, 1));
 }
 
 /** The police's open-ground pursuit for one car at a time of `PATROL_SLOTS`: pure pursuit (`pursuitSteer`) at where the aim will be, bent round the course's solids when `obstacles` are given, held to the speed its turn allows (`arcSpeed`) and brought to a stop short of the aim on request, with the wedge back-off the police share (`Backoff`). */
@@ -101,7 +115,7 @@ export class PursuitDriver {
     out.ebrake = false;
     out.boost = false;
     if (this.backoff.backing(slot, dt, out)) {
-      brakeForPeople(this.street, self, aimX, aimZ, out);
+      brakeForPeople(this.street, this.pedals, self, aimX, aimZ, out);
       this.pedals.follow(self.id, out);
       return;
     }

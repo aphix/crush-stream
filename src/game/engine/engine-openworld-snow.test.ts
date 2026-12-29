@@ -72,6 +72,21 @@ function printsOver(art: Drawn, poses: CrowdPoses, row: number, onSpur: boolean)
 }
 
 describe("given the city's own arts and lying snow", () => {
+  // mutation: sed -i '/^        life.prams.pressInto(this.cine.marks.prams);/d' src/game/engine/engine.ts
+  it("when a resident pushes a pram 5 m, then its wheels' lines reach the mark map", () => {
+    MATERIAL_SNOW.value = 1;
+    const { crowd, life } = { crowd: rig.engine["openWorld"]["crowd"], life: rig.engine["openWorld"]["life"] };
+    must(crowd && life, "the crowd and its prams");
+    const pram: Drawn = {
+      update: (poses, eyeX, eyeZ, _sight, dt) => {
+        poses.activity[0] = ACTIVITY.pushPram;
+        life.update(poses, null, crowd.state, 0, eyeX, eyeZ, dt ?? FRAME_SECONDS);
+      },
+    };
+    expect(printsOver(pram, crowd.poses, 0, false), "prints").toBeGreaterThan(20);
+    crowd.poses.activity[0] = ACTIVITY.none;
+  });
+
   // mutation: sed -i 's/^        art.steps = new CrowdSteps(capacity, this.cine.marks);/        void capacity;/' src/game/engine/engine.ts
   // mutation: sed -i 's/^    if (poses.lying\[row\] === 1 ||/    if (poses.onSpur[row] === 1 || poses.lying[row] === 1 ||/' src/game/present/snow-steps.ts
   it("when anybody of any table walks 5 m, then she leaves a print a step", () => {

@@ -20,7 +20,7 @@ export const DRAWN_AT = { x: 0, z: 1, yaw: 2, stride: 3, speed: 4 } as const;
 const TURN = 2 * Math.PI;
 const FEET = 4;
 /** Feet this far (m) over the ground are on a stoop or a floor, where no snow lies. */
-const OFF_GROUND = 0.1;
+export const OFF_GROUND = 0.1;
 /** A paw's print is this many times as long as the drawn leg is thick: its toes spread. */
 const PAW_SPREAD = 1.25;
 const HIP = PARTS[8].c[0];

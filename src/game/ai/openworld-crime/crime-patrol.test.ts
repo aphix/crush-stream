@@ -5,7 +5,10 @@ import { MAX_PATROL_CARS, PARK_DISTANCE, PATROL_SLOTS, CAR_ARRIVE_DISTANCE, CROW
 import { crimeDraw } from "./crime-draw.ts";
 import { harness, runFor, runUntil, seedWhere } from "./crime-fixture.test-util.ts";
 import { PatrolCars } from "./patrol-cars.ts";
-import { brakeForPeople, PursuitDriver } from "./pursuit-driver.ts";
+import { PERSON_GAP } from "../openworld-traffic/traffic-constants.ts";
+import { KinematicCar, STEP_SECONDS } from "../openworld-traffic/traffic-world.test-util.ts";
+import { Pedals } from "../pedals.ts";
+import { brakeForPeople, PASSING_SPEED, PursuitDriver } from "./pursuit-driver.ts";
 import { Obstacles } from "../obstacles.ts";
 import { blankAiCar } from "../derby-ai.ts";
 import { idleDrive, type DriveInput } from "../../vehicle/car-drive.ts";
@@ -355,9 +358,56 @@ describe("given a police car at 10 m/s and somebody on foot near it", () => {
     street.people.x[0] = x;
     street.people.z[0] = z;
     const out = { ...idleDrive(), throttle, steer };
-    brakeForPeople(street, { ...blankAiCar(0), vz: speed }, 0, 200, out);
+    brakeForPeople(street, new Pedals(), { ...blankAiCar(0), vz: speed }, 0, 200, out);
     return out;
   }
+
+  // mutation: sed -i 's/^const SETTLES_UNDER = 1.2 \* EASE_OFF;/const SETTLES_UNDER = 0;/' src/game/ai/openworld-crime/pursuit-driver.ts
+  it("when people stand along both sides of its way, clear of it, then it goes past them at the passing speed, no slower", () => {
+    const street = new FakeStreet();
+    street.people.count = street.people.x.length;
+    for (let k = 0; k < street.people.count; k++) {
+      street.people.x[k] = k % 2 === 0 ? 3.5 : -3.5;
+      street.people.z[k] = 60 + 12 * k;
+    }
+    const pedals = new Pedals();
+    const car = new KinematicCar();
+    const paces: number[] = [];
+    for (let t = 0; t < 30 && car.group.position.z < 130; t += STEP_SECONDS) {
+      const input = { ...idleDrive(), throttle: 1 };
+      const self = car.snapshot(0);
+      brakeForPeople(street, pedals, self, self.x, self.z + 20, input);
+      car.run(input, STEP_SECONDS);
+      if (car.group.position.z > 90) paces.push(car.speed);
+    }
+    expect(Math.min(...paces), "its slowest beside them (m/s)").toBeGreaterThan(PASSING_SPEED - 1);
+    expect(Math.max(...paces), "its fastest beside them (m/s)").toBeLessThan(PASSING_SPEED + 1.5);
+  });
+
+  // mutation: sed -i 's/^const EASE_OFF = 2;/const EASE_OFF = 0;/' src/game/ai/openworld-crime/pursuit-driver.ts
+  // mutation: sed -i 's/^const LOOK_OVER = 5;/const LOOK_OVER = 0;/' src/game/ai/openworld-crime/pursuit-driver.ts
+  it("when it drives up to people who cross and its driver would go on at full throttle, then its brake lights come on and stay on till it stands: no flicker", () => {
+    for (const top of [8, 14, 22]) {
+      const street = new FakeStreet();
+      street.people.count = 1;
+      street.people.z[0] = 60;
+      const pedals = new Pedals();
+      const car = new KinematicCar();
+      let switches = 0;
+      let isLit = false;
+      for (let t = 0; t < 24; t += STEP_SECONDS) {
+        const input = { ...idleDrive(), throttle: car.speed < top ? 1 : 0 };
+        const self = car.snapshot(0);
+        brakeForPeople(street, pedals, self, self.x + self.vx, self.z + self.vz, input);
+        if (input.brake > 0 !== isLit) switches++;
+        isLit = input.brake > 0;
+        car.run(input, STEP_SECONDS);
+      }
+      expect(car.speed, `${top} m/s: it stands`).toBeLessThan(0.5);
+      expect(60 - car.group.position.z, `${top} m/s: short of him`).toBeGreaterThan(PERSON_GAP - 0.5);
+      expect(switches, `${top} m/s: brake lights on and off`).toBe(1);
+    }
+  });
 
   it("when he stands on the inside of the bend the car turns into, then it brakes; driving straight on past him or turning away it does not", () => {
     expect(pedalsWith(3.8, 8, 1).brake, "turning towards him").toBe(1);
@@ -380,13 +430,13 @@ describe("given a police car at 10 m/s and somebody on foot near it", () => {
     }
   });
 
-  // mutation: sed -i 's/ out.throttle < 0, aimX, aimZ) >= / false, aimX, aimZ) >= /' src/game/ai/openworld-crime/pursuit-driver.ts
+  // mutation: sed -i 's/ out.throttle < 0, aimX, aimZ);/ false, aimX, aimZ);/' src/game/ai/openworld-crime/pursuit-driver.ts
   it("when it backs off and he stands behind it, then it stays where it is, and one ahead does not keep it from backing off", () => {
     expect(pedalsWith(0, -4, 0, -1, 0).throttle, "behind it").toBe(0);
     expect(pedalsWith(0, 4, 0, -1, 0).throttle, "ahead of it").toBe(-1);
   });
 
-  // mutation: sed -i 's/ >= Math.max(speed, STANDING_SPEED)) return;/ >= speed) return;/' src/game/ai/openworld-crime/pursuit-driver.ts
+  // mutation: sed -i 's/ = Math.max(speed, STANDING_SPEED) - peopleLimit/ = speed - peopleLimit/' src/game/ai/openworld-crime/pursuit-driver.ts
   it("when it stands right before him, then it does not creep into him", () => {
     expect(pedalsWith(0, 4, 0, 1, 0).brake).toBe(1);
   });

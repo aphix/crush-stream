@@ -257,6 +257,7 @@ const DOG_COLUMNS: Readonly<Record<keyof typeof DOG, Range>> = {
   hurtTick: TICK,
   knockX: EITHER_WAY,
   knockZ: EITHER_WAY,
+  loose: BIT,
 };
 const DOG_RANGES = rangesOf(DOG_INTS, DOG, DOG_COLUMNS);
 

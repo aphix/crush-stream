@@ -1016,6 +1016,7 @@ export class CrashEngine extends EngineGarage {
       makeLife: (capacity, places) => {
         const life = new LifeArt(capacity, places);
         life.prams.floor = this.drawnFloor;
+        life.prams.pressInto(this.cine.marks.prams);
         this.scene.add(life.group);
         this.queueWarm();
         return life;

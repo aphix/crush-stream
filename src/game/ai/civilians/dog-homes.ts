@@ -55,6 +55,7 @@ export function putOnStreet(state: CityState, dog: number, node: number, tick: n
   dogs.set(dog, DOG.owner, STREET);
   dogs.set(dog, DOG.home, NO_PLACE);
   dogs.set(dog, DOG.out, NOBODY);
+  dogs.set(dog, DOG.loose, 0);
   dogs.set(dog, DOG.friend, NOBODY);
   dogs.set(dog, DOG.trust, 0);
   dogs.set(dog, DOG.feeder, NOBODY);

@@ -44,17 +44,14 @@ const courses = once((): readonly Track[] => {
   });
 });
 
-/** Whether car `self` points along a street, not across one. */
-export function isAlongStreet(self: AiCar): boolean {
-  return Math.abs(self.yaw - Math.round(self.yaw / QUARTER_TURN) * QUARTER_TURN) < STRAIGHT;
-}
-
 /**
  * One car at a time driven through the city's inner streets by the race's own brain, hard and out for blood: round the park, and off round a block beside it and back. The brain knows the cars by numbers of its own: hers, everyone else's, and from `guarded` on the police, whom it
  * runs from and does not mind hitting.
  */
 export class CourseDriver {
   private readonly brains = courses().map((track) => new RaceBrain(track, 1));
+  private readonly numbered: readonly AiCar[] = Array.from({ length: MAX_CARS }, (_, id) => blankAiCar(id));
+  /** The first of `numbered`, as many as there are cars. */
   private readonly field: AiCar[] = [];
   private readonly number = new Int16Array(MAX_CARS);
   private readonly at = blankProjection();
@@ -116,8 +113,8 @@ export class CourseDriver {
 
   /** Once she has come out of enough corners she goes on round the next block from the street they share: from the park one beside it, from there the park again. */
   private turnOff(self: AiCar, count: number): void {
-    if (!isAlongStreet(self)) return;
     const quarter = Math.round(self.yaw / QUARTER_TURN);
+    if (Math.abs(self.yaw - quarter * QUARTER_TURN) > STRAIGHT) return;
     if (((quarter - this.quarter) & 3) !== 0) this.corners--;
     this.quarter = quarter;
     if (this.corners > 0) return;
@@ -125,15 +122,18 @@ export class CourseDriver {
     if (next !== OFF) this.take(next, self, count, this.cls!, this.meter);
   }
 
+  private isPolice(id: number): boolean {
+    return id >= this.policeFrom && id < this.policeEnd;
+  }
+
   private numberCars(self: number, count: number, brain: RaceBrain): void {
     let next = HER + 1;
-    const isPolice = (id: number): boolean => id >= this.policeFrom && id < this.policeEnd;
-    for (let id = 0; id < count; id++) if (id !== self && !isPolice(id)) this.number[id] = next++;
+    for (let id = 0; id < count; id++) if (id !== self && !this.isPolice(id)) this.number[id] = next++;
     brain.guarded = next;
-    for (let id = 0; id < count; id++) if (isPolice(id)) this.number[id] = next++;
+    for (let id = 0; id < count; id++) if (this.isPolice(id)) this.number[id] = next++;
     this.number[self] = HER;
-    while (this.field.length < count) this.field.push(blankAiCar(this.field.length));
     this.field.length = count;
+    for (let id = 0; id < count; id++) this.field[id] = this.numbered[id]!;
   }
 
   leave(): void {
