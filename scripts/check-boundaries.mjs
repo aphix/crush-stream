@@ -378,6 +378,7 @@ const HOT = {
   "src/game/ai/civilians/society-activity.ts": ["readActivity", "readWalk", "readOutdoor", "readIndoors", "readSitting", "readStoopSitting", "walkStoop", "readFight", "fightEndTick", "stepAside", "standAtDoor", "outAtDoor", "companionIsHere", "readFlinch", "standAt", "readWatcher", "faceHazard", "stepBack", "bearingYaw", "swingLandingIn", "findWalkerStrike", "readRoom", "readBuying", "placeAt", "spotOf", "readLeaving", "readGraveside", "readAsleep", "walkTogether", "isBaby", "readHand", "readOnRoof", "readSeatAt", "standOnOwnFloor", "readAtEasel", "walkRoof", "readRoofSpot"],
   "src/game/ai/civilians/society-awake.ts": ["isAsleep", "isOnAir", "houseOnAir"],
   "src/game/world/openworld/graveyard.ts": ["mournerWay"],
+  "src/game/present/stretcher-art.ts": ["update", "place"],
   "src/game/present/life-art.ts": ["update", "stageOf", "isOut", "roll", "lift"],
   "src/game/ai/civilians/society-act-reader.ts": ["playAct", "readStreetAct", "readWalkingAct", "hasCompany", "isSociable", "seatedBeside", "isInRoom", "readRoomAct"],
   "src/game/ai/civilians/society-cues.ts": ["isActing", "ticksToSpot"],

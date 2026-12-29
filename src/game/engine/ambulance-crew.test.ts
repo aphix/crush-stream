@@ -6,6 +6,7 @@ import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
 import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { AMBULANCE_BOX } from "../present/service-shells.ts";
+import { STRETCHER_STANDS } from "../present/stretcher-art.ts";
 import { CAR_STYLES, type CarStyleId } from "../vehicle/car-variants.ts";
 import { AmbulanceCrew } from "./ambulance-crew.ts";
 import { OpenWorldMedics } from "./engine-openworld-medics.ts";
@@ -85,6 +86,7 @@ describe("given an ambulance that loads for somebody lying past the car before i
   });
 
   // mutation: sed -i 's/^const LAID = AMBULANCE_BOX.back + 0.9;/const LAID = AMBULANCE_BOX.back - 1.5;/' src/game/engine/ambulance-crew.ts
+  // mutation: sed -i 's/^const LITTER = { low: STRETCHER_STANDS,/const LITTER = { low: 0.05,/' src/game/engine/ambulance-crew.ts
   // mutation: sed -i 's/^    poses.lying\[patient\] = 1;/    poses.lying[patient] = 0;/' src/game/engine/ambulance-crew.ts
   it("when she is carried, then she goes from where she lay without a jump, laid flat between the two, and in at the back doors head first until all of her is inside, as one record for the guests", () => {
     const stage = scene(0.4, 9.5);
@@ -96,6 +98,7 @@ describe("given an ambulance that loads for somebody lying past the car before i
     load(stage, () => {
       if (stage.crew.carried[0] === NOBODY) return;
       expect([poses.shown[victim], poses.lying[victim]], "drawn, flat").toEqual([1, 1]);
+      expect(poses.surfaceY[victim], "the stretcher's wheels, not under the street (m)").toBeGreaterThan(STRETCHER_STANDS - 1e-6);
       const middle = { x: poses.x[victim]!, z: poses.z[victim]! };
       expect(hypot2(middle.x - last.x, middle.z - last.z), "a step of hers (m)").toBeLessThan(0.1);
       last = middle;

@@ -8,6 +8,7 @@ import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { wrapPi } from "../kernel/scalar.ts";
 import { OFF_THE_STREET } from "../present/roof-floors.ts";
 import { AMBULANCE_BOX } from "../present/service-shells.ts";
+import { STRETCHER_STANDS } from "../present/stretcher-art.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { MEDICS, type OpenWorldMedics } from "./engine-openworld-medics.ts";
 
@@ -43,7 +44,7 @@ const LAID = AMBULANCE_BOX.back + 0.9;
 /** How far (m) either side of the middle they come out. */
 const ABREAST = 0.32;
 /** Somebody carried: how high (m) from the street up, and from her middle to each of the two. */
-const LITTER = { low: 0.05, high: 0.88, ends: 1.22 } as const;
+const LITTER = { low: STRETCHER_STANDS, high: 0.96, ends: 1.22 } as const;
 /** She has lain there by then (s): she does not lie down in their hands. */
 const LAIN_SECONDS = 5;
 /** The one behind, held up at a car's corner, gets round it this much faster than the one ahead goes. */
