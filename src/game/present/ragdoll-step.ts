@@ -73,6 +73,16 @@ export abstract class RagdollStepper extends RagdollPool {
   /** The hits the skin gave since the audio last took them (`bodyHits` of them, `BODY_HIT_FLOATS` each): the skin's give is the hit's own record. */
   readonly bodyHitLog = new Float32Array(BODY_HIT_LOG * BODY_HIT_FLOATS);
   bodyHits = 0;
+  /** Somebody thrown flies, slides or rolls, or is about to be put out; one who has lain still (`SETTLE_AFTER`), on the ground or a roof, no longer counts, nor does a walker's body, up or down. */
+  get thrownMoving(): boolean {
+    if (this.pending.length > 0 || this.dressing.size > 0) return true;
+    for (let s = 0; s < this.dolls.length; s++) {
+      const d = this.dolls[s]!;
+      if (d.live && !d.driven && d.still < SETTLE_AFTER) return true;
+    }
+    return false;
+  }
+
   /** A thrown dummy (live, not the player's walker) is out and awake: one lying asleep needs no finer solver, which costs every walker's steps over a fifth more. */
   private thrownOut(): boolean {
     for (const d of this.dolls) if (d.live && !d.driven && !d.bodies[0]!.isSleeping()) return true;
