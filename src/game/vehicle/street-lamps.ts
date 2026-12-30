@@ -18,8 +18,10 @@ const MOST_SQUARES = 256;
 /** Numbers a square: from its middle to its lamp's globe along x and z, the globe's height, and the lamp's size, 0 where none reaches it. */
 const NUMBERS = 4;
 
+/** The one empty grid, for wherever no lamp stands. */
+const NO_LAMPS = gridTexture(new Uint16Array(NUMBERS), 1, 1);
 /** What every shader reads: the grid (an empty square until a course has lamps), and its low corner (x, z), its squares a metre and how strongly the lamps shine (0 by day and on a phone, whose lamps keep their painted pools). */
-export const STREET_LAMP_GRID = { value: gridTexture(new Uint16Array(NUMBERS), 1, 1) };
+export const STREET_LAMP_GRID = { value: NO_LAMPS };
 export const STREET_LAMP_GROUND = { value: new THREE.Vector4(0, 0, 1, 0) };
 
 function gridTexture(data: Uint16Array<ArrayBuffer>, width: number, height: number): THREE.DataTexture {
@@ -77,7 +79,7 @@ export class StreetLamps {
 
   /** The course is left: nothing lights the next one until it brings its own. */
   dispose(): void {
-    if (STREET_LAMP_GRID.value === this.texture) STREET_LAMP_GRID.value = gridTexture(new Uint16Array(NUMBERS), 1, 1);
+    if (STREET_LAMP_GRID.value === this.texture) STREET_LAMP_GRID.value = NO_LAMPS;
     this.texture.dispose();
   }
 
