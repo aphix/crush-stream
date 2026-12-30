@@ -57,8 +57,8 @@ const FOOD = { ...DRINK, use: "eat", uses: 5, throwSpeed: 9, finger: true } as c
 const against = (round: number, up = 0.015) => ({ grip: [round, 0, up], round }) as const;
 /** What a phone shares: its back is to the palm, aslant across the fingers, which close round its edges; it is seen past both sides of the hand. */
 const PHONE = { ...WEAPON, name: "Phone", grip: [0.03, 0, 0.015], round: 0.046, up: [0, -0.8, 0.6], throwSpeed: 11, setDown: true } as const;
-/** What is swung shares: held by its end, the rest of it out past the thumb, more or less on a line with the forearm. */
-const CLUB = { ...WEAPON, carry: "shouldered", ...against(0.0175), up: [0, -0.82, 0.57], use: "swing", throwSpeed: 9, setDown: true } as const;
+/** What is swung shares: held by its end, the rest of it out past the thumb. More aslant than this the closed fingers sink into it. */
+const CLUB = { ...WEAPON, carry: "shouldered", ...against(0.0175), up: [0, -0.2, 0.98], use: "swing", throwSpeed: 9, setDown: true } as const;
 /** What fills both hands. */
 const LOAD = { hands: 2, carry: "front", grip: [0, -0.08, 0.02], round: 0, up: TO_THUMB, use: "none", uses: 0, useSeconds: 0, setDown: true, litter: null } as const;
 

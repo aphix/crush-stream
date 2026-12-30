@@ -45,8 +45,8 @@ const RECOVER_SECONDS = 0.6;
 type ArmPose = readonly [arm: number, elbow: number, spread: number, turn: number];
 type Strike = { readonly seconds: number; readonly backBy: number; readonly outBy: number; readonly back: ArmPose; readonly out: ArmPose };
 const PUNCH: Strike = { seconds: 0.45, backBy: 0.12, outBy: 0.22, back: [-0.6, -1.7, 0, 0], out: [-1.45, -0.1, 0, 0] };
-/** What is swung comes over his shoulder, down and across before him. */
-const SWING: Strike = { seconds: 0.62, backBy: 0.16, outBy: 0.32, back: [-1.35, -2.25, 0.65, 0], out: [-0.5, -0.2, -0.5, -1] };
+/** What is swung comes over his shoulder, clear of his head, and down across before him. Fitted on the standing body. */
+const SWING: Strike = { seconds: 0.62, backBy: 0.13, outBy: 0.34, back: [-1, -2.2, 0, 0.3], out: [-0.45, 0, 0, -0.6] };
 /** How much stronger (times) the motors of an arm that strikes or holds something are. */
 const PUNCH_STRENGTH = 4;
 /** How his right arm holds what is in that hand, by how it is carried (`Carry`): its shoulder's and elbow's targets (rad): a gun held out toward its target (the thrown punch's, held), a cup level ahead of him, a phone at his ear, a broom's shaft before him; a bin's are both arms', which grip it before his chest. What hangs from the hand leaves the arm to the gait. Tuned by eye. */
@@ -1023,7 +1023,7 @@ export class Walker {
     const eased = Math.max(0, (this.punchFor - outBy) / (seconds - outBy));
     targets[GAIT.ARM_R] = pose[0] + (targets[GAIT.ARM_R]! - pose[0]) * eased;
     targets[GAIT.ELBOW_R] = pose[1] + (targets[GAIT.ELBOW_R]! - pose[1]) * eased;
-    if (this.strike === SWING) {
+    if (this.strike !== PUNCH) {
       targets[GAIT.ARM_ROLL_R] = pose[2] * (1 - eased);
       targets[GAIT.ARM_TURN_R] = pose[3] * (1 - eased);
     }
