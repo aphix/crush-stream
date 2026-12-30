@@ -4,6 +4,7 @@ import { FACADE_FACE, OPEN_SIDE } from "./facade-windows.ts";
 import { buildingHeight, levelsOf } from "./interior-kinds.ts";
 import { drawnHalf, homeFrontages, type Frontage } from "./openworld-facade-solids.ts";
 import type { Lots, Rect } from "./openworld-layout.ts";
+import { rangeBoxesOf, rangeSiteOf } from "./roof-range.ts";
 import { PLACE_NAMES } from "./openworld-programme.ts";
 import { IRON_BAR, LADDER, overRoof, ROOF_KIT, roofBoxesOf, roofPoint, roofsOf, type Roof, type RoofBox } from "./openworld-roofs.ts";
 import { AISLE_STRIDE, ROOF_SPOT_STRIDE, SECTOR, WAY, type OpenWorldMap, type Place, type WayKind } from "./walk-graph.ts";
@@ -259,8 +260,10 @@ export function roofSolidsOf(lots: Pick<Lots, "buildings" | "places" | "backdrop
   const wayOn = new Map(lots.ways.map((way) => [way.roof, way]));
   const frontageAt = new Map<string, Frontage>();
   for (const place of lots.places.slice(0, lots.backdropStart)) for (const frontage of homeFrontages([place])) frontageAt.set(`${place.x},${place.z}`, frontage);
-  return roofsOf(lots).map((roof, at) => {
+  const roofs = roofsOf(lots);
+  const range = rangeSiteOf(lots.places, roofs);
+  return roofs.map((roof, at) => {
     const way = wayOn.get(at);
-    return { roof, boxes: [...roofBoxesOf(roof, ladderAcross(way, roof), frontageAt.get(`${roof.x},${roof.z}`) ?? null), ...(way === undefined ? [] : wayBoxesOf(way))] };
+    return { roof, boxes: [...roofBoxesOf(roof, ladderAcross(way, roof), frontageAt.get(`${roof.x},${roof.z}`) ?? null), ...(way === undefined ? [] : wayBoxesOf(way)), ...rangeBoxesOf(range, at, roof)] };
   });
 }

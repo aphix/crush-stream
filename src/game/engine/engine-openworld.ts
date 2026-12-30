@@ -262,7 +262,7 @@ const REPAIR_SEEN_M = 2;
 const FIST_HEIGHT = 1.3;
 
 /** Who opens the interiors' doors: the drawn crowd and the player's walker, null where there is none. */
-type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; cells?: Uint8Array | null; high?: boolean; pinned?: { count: number; x: Float32Array; z: Float32Array } };
+type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; cells?: Uint8Array | null; high?: boolean; seconds?: number; pinned?: { count: number; x: Float32Array; z: Float32Array } };
 
 /** The streamed interiors of the map's places: `update` once a frame with the eye and the sight field, `dispose` when the course is left. */
 type InteriorArt = {
@@ -1282,6 +1282,7 @@ export class OpenWorldDirector {
     if (this.crowd !== null && this.closedPlaces !== null) fillClosedPlaces(this.crowd.state, tickAt(this.crowd.crowdSeconds), this.closedPlaces);
     if (this.interiors !== null) {
       this.openers.poses = this.crowd?.poses ?? null;
+      this.openers.seconds = this.crowd?.crowdSeconds ?? 0;
       this.openers.closed = this.crowd === null ? null : this.closedPlaces;
       const afoot = this.ports.foot(this.foot);
       const up = afoot ? (this.foot.y ?? 0) : 0;

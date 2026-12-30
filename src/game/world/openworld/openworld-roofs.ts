@@ -120,6 +120,13 @@ export const hasDeck = (frontage: Pick<Frontage, "variant" | "hatchOpen">): bool
 /** A fixed world-axis box the walkers' physics holds while a walker is near it. */
 export type RoofBox = { x0: number; z0: number; x1: number; z1: number; y0: number; y1: number };
 
+/** A box on `roof` in the frame of what stands on it: `x` across the front (the lot's `across` negated), `back` from the street edge, `y0` to `y1` m over the roof. */
+export function fittingBox(roof: Roof, { x0, x1, back0, back1 }: { x0: number; x1: number; back0: number; back1: number }, y0: number, y1: number): RoofBox {
+  const a = roofPoint(roof, roof.halfDepth - back0, -x0);
+  const b = roofPoint(roof, roof.halfDepth - back1, -x1);
+  return { x0: Math.min(a.x, b.x), z0: Math.min(a.z, b.z), x1: Math.max(a.x, b.x), z1: Math.max(a.z, b.z), y0: roof.top + y0, y1: roof.top + y1 };
+}
+
 /** The solids on `roof`, each as drawn: its parapet, and a rowhome's (`frontage`, null for any other building) chimney, hatch, condenser and deck. */
 export function roofBoxesOf(roof: Roof, ladderAcross: number | null, frontage: Frontage | null): RoofBox[] {
   const boxes: RoofBox[] = [];
