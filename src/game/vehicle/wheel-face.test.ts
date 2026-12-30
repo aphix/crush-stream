@@ -2,13 +2,14 @@ import { afterEach, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { launch, makeWorld, tickWorld, type CrashWorld } from "../contact/crash-scenarios.test-util.ts";
 import { BARRIER_HALF } from "../contact/sat.ts";
+import { stepWorld } from "../engine/world-step.ts";
 import { armedCar } from "../world/solid-parity.test-util.ts";
 import { setGround } from "../world/ground.ts";
 import { MU_TYRE } from "../world/surfaces.ts";
-import type { DeformableCar } from "./car.ts";
+import { bleedAfterSlide, type DeformableCar } from "./car.ts";
 import { ACC, bindBody, GRIP, HELD, N, R, TYRE, _x } from "./car-air-body.ts";
 import { ROW_WHEEL } from "./car-air-points.ts";
-import { idleDrive, type DriveInput } from "./car-drive.ts";
+import { applyDrive, COAST, idleDrive, type DriveInput } from "./car-drive.ts";
 import { FINE_HZ, GRAVITY } from "../kernel/constants.ts";
 import { DT } from "./test-support.ts";
 import { CLASSES, enginePull, HANDLING, type VehicleClassId } from "./vehicle-classes.ts";
@@ -74,20 +75,47 @@ describe("given a monster truck's driven tyre pressed on a wall square ahead", (
   });
 });
 
-type Crossing = { world: CrashWorld; sedan: DeformableCar; truck: DeformableCar };
+type Crossing = { world: CrashWorld; sedan: DeformableCar; truck: DeformableCar; stepsAFrame: number; step: number; at: number };
+
+/** The game's two step lengths: the fine one, and one a device that cannot keep up takes, cut in up to three slices in a hit. */
+const STEPS = [
+  { it: "1/240 s", stepsAFrame: 4, step: 1 / 240 },
+  { it: "1/80 s", stepsAFrame: 1, step: 1 / 80 },
+];
+/** A truck can hang against the sedan's side for up to 3 s before its tyres have it up. */
+const OVER_S = 4;
+/** A crashed car's slide is bled from this long (s) into a run. */
+const SLIDE_AFTER_S = 0.6;
 
 afterEach(() => setGround(null));
 
 /** A monster truck 7 m from a parked sedan's flank, coming at it square at `speed` m/s, the sedan `aside` m along its own length. */
-function crossing(speed: number, pedals: DriveInput, aside = 0): Crossing {
+function crossing(speed: number, aside = 0, { stepsAFrame, step } = STEPS[0]!): Crossing {
   const sedan = armedCar("sedan");
   launch(sedan, aside, 0, Math.PI / 2, 0, 0);
   sedan.parked = true;
   const truck = armedCar("monster");
   launch(truck, 0, -7, 0, 0, speed);
   const world = makeWorld([sedan, truck], false, false);
-  world.pedals.set(truck, pedals);
-  return { world, sedan, truck };
+  world.world.beforeSlice = null;
+  world.world.fine = SLICE;
+  return { world, sedan, truck, stepsAFrame, step, at: 0 };
+}
+
+/** One frame as the game takes it: the drive once a step, however many slices the step is cut in (`tickWorld` gives it every slice). */
+function frameOf(run: Crossing, pedals: DriveInput): void {
+  const { world, sedan, truck, step } = run;
+  for (let k = 0; k < run.stepsAFrame; k++, run.at += step) {
+    applyDrive(truck, pedals, step);
+    stepWorld(world.world, step);
+    for (const car of [sedan, truck]) {
+      if (car.deform.massActive && !car.deform.drivetrainAlive) car.deform.cutDrive(step);
+      if (car.crashed && run.at > SLIDE_AFTER_S) bleedAfterSlide(car, step);
+      car.stepBreakage(step);
+    }
+  }
+  sedan.updateSkin();
+  truck.updateSkin();
 }
 
 /** How far (m) past the sedan's middle the rearmost of the truck's hubs is. */
@@ -104,15 +132,16 @@ function energyOf(car: DeformableCar): number {
   return car.deform.totalMass * ((car.velocity.lengthSq() + turning) / 2 + GRAVITY * car.group.position.y);
 }
 
-/** Runs `crossing` for `RUN_S`: the most (J) the two cars' energy rose in one frame past what the truck's engine gave in it. */
-function mostGained({ world, sedan, truck }: Crossing): number {
+/** Runs `run` until `until` s: the most (J) the two cars' energy rose in one frame past what the truck's engine gave in it. */
+function mostGained(run: Crossing, pedals: DriveInput, until: number): number {
+  const { sedan, truck } = run;
   let most = 0;
   let held = energyOf(truck) + energyOf(sedan);
-  for (let frame = 0; frame < RUN_S / DT; frame++) {
+  while (run.at < until) {
     const before = truck.velocity.length();
-    tickWorld(world, DT);
+    frameOf(run, pedals);
     const speed = Math.max(before, truck.velocity.length());
-    const engine = enginePull(CLASSES.monster, speed, HANDLING.realism) * truck.deform.totalMass * speed * DT;
+    const engine = pedals.throttle * enginePull(CLASSES.monster, speed, HANDLING.realism) * truck.deform.totalMass * speed * run.step * run.stepsAFrame;
     const now = energyOf(truck) + energyOf(sedan);
     most = Math.max(most, now - held - engine);
     held = now;
@@ -125,16 +154,16 @@ describe("given a monster truck coming square at a parked sedan's flank", () => 
     // mutation: sed -i '/^      climbFace(c);/d' src/game/vehicle/car-air.ts
     // mutation: sed -i '/^  if (tyreOn(b, a)) return false;/d' src/game/contact/sat.ts
     it(`when it comes at ${speed} m/s and keeps its foot down, then its tyres pull it up and over: all four hubs are past the sedan`, () => {
-      const run = crossing(speed, GAS);
-      for (let frame = 0; frame < RUN_S / DT; frame++) tickWorld(run.world, DT);
+      const run = crossing(speed);
+      while (run.at < RUN_S) frameOf(run, GAS);
       expect(lastHubPast(run), "the last hub past the sedan's middle (m)").toBeGreaterThan(1);
     });
 
     it(`when it comes at ${speed} m/s and coasts, then it does not climb: it stops against the sedan with its wheels on the road (guard)`, () => {
-      const run = crossing(speed, COASTING);
+      const run = crossing(speed);
       let highest = 0;
-      for (let frame = 0; frame < RUN_S / DT; frame++) {
-        tickWorld(run.world, DT);
+      while (run.at < RUN_S) {
+        frameOf(run, COASTING);
         highest = Math.max(highest, run.truck.group.position.y);
       }
       expect(highest, "the truck's rise (m)").toBeLessThan(0.1);
@@ -142,20 +171,78 @@ describe("given a monster truck coming square at a parked sedan's flank", () => 
     });
   }
 
-  // mutation: sed -i 's/^  return !hubsUnderBody(car) \&\& car.wheelHit/  return car.wheelHit/' src/game/vehicle/car-air-points.ts
-  // mutation: sed -i '/^    if (own >= 0 \&\& N\[n\]!.y < CLIMB_NY \&\& hubsUnderBody(car)) N\[n\]!.copy(UP);/d' src/game/vehicle/car-air.ts
-  it("when it comes at 9 to 15 m/s with its foot down, the sedan 0.6 m to either side or none, then at least 11 of the 12 runs get over, and in no frame do the cars gain 2 kJ more than the engine gives", () => {
-    let over = 0;
-    for (const speed of [9, 11, 13, 15]) {
-      for (const aside of [-0.6, 0, 0.6]) {
-        const run = crossing(speed, GAS, aside);
-        expect(mostGained(run), `${speed} m/s, ${aside} m aside: the most a frame gained past the engine (J)`).toBeLessThan(2000);
-        if (lastHubPast(run) > 1) over++;
+  for (const steps of STEPS) {
+    // mutation: sed -i 's/^  return !hubsUnderBody(car) \&\& car.wheelHit/  return car.wheelHit/' src/game/vehicle/car-air-points.ts
+    // mutation: sed -i 's/^  const { drive, treadPull } = car;/&\n  car.treadPull = 0;/' src/game/vehicle/wheel-face.ts
+    it(`when it comes at 9 to 15 m/s in steps of ${steps.it} with its foot down, the sedan 0.6 m to either side or none, then at least 11 of the 12 runs get over, and in no frame do the cars gain 2 kJ more than the engine gives`, () => {
+      let over = 0;
+      for (const speed of [9, 11, 13, 15]) {
+        for (const aside of [-0.6, 0, 0.6]) {
+          const run = crossing(speed, aside, steps);
+          expect(mostGained(run, GAS, OVER_S), `${speed} m/s, ${aside} m aside: the most a frame gained past the engine (J)`).toBeLessThan(2000);
+          if (lastHubPast(run) > 1) over++;
+        }
       }
-    }
-    expect(over, "runs over the sedan").toBeGreaterThanOrEqual(11);
-  });
+      expect(over, "runs over the sedan").toBeGreaterThanOrEqual(11);
+    });
+  }
+
+  const letGo = [
+    { it: "its driver is thrown out", speed: 5, aside: 0.6, after: 0.9, pedals: COAST },
+    { it: "its driver lifts off", speed: 11, aside: -0.2, after: 0.9, pedals: idleDrive() },
+  ];
+  for (const { it: when, speed, aside, after, pedals } of letGo) {
+    it(`when ${when} on its way over, then for 4 s in no frame do the two cars gain 2 kJ (guard)`, () => {
+      const run = crossing(speed, aside);
+      while (run.at < after) frameOf(run, GAS);
+      expect(mostGained(run, pedals, after + 4), "the most a frame gained (J)").toBeLessThan(2000);
+    });
+  }
 });
+
+/** A wrecked monster truck square across a wrecked sedan, its front and rear tyres pressed on the sedan's two sides, both at rest, the truck lifted by `up` m: the most (J) the two move with over eight slices. */
+function movedAstride(up: number, pedals: DriveInput): number {
+  const run = crossing(0);
+  const { sedan, truck, world } = run;
+  truck.group.position.set(0, up, 0);
+  truck.group.updateMatrixWorld(true);
+  for (const car of [sedan, truck]) car.deform.armMasses(car.group, car.velocity, car.angular);
+  let most = 0;
+  for (let slice = 0; slice < 8; slice++) {
+    applyDrive(truck, pedals, SLICE);
+    stepWorld(world.world, SLICE);
+    for (const car of [sedan, truck]) car.stepBreakage(SLICE);
+    most = Math.max(most, (sedan.deform.totalMass * sedan.velocity.lengthSq() + truck.deform.totalMass * truck.velocity.lengthSq()) / 2);
+  }
+  return most;
+}
+
+describe("given a wrecked monster truck at rest astride a wrecked sedan, its front and rear tyres pressed on the sedan's two sides", () => {
+  for (const { it: when, pedals } of [{ it: "its driver is thrown out", pedals: COAST }, { it: "its driver has his foot off", pedals: idleDrive() }]) {
+    // mutation: sed -i 's/^  const parting = flank ? 0 : GROUND_LIFT_V;/  const parting = GROUND_LIFT_V;/' src/game/vehicle/car-air-points.ts
+    it(`when ${when}, then the two sides do not throw the cars apart: eight slices give them under 500 J`, () => {
+      for (const up of [0, 0.1, 0.2]) expect(movedAstride(up, pedals), `the truck ${up} m up (J)`).toBeLessThan(500);
+    });
+  }
+});
+
+/** The fastest (m/s) a monster truck goes up in the tenth of a second after it hits a jersey barrier's end with one side's wheels. */
+function climbRate(speed: number, pedals: DriveInput): number {
+  const truck = armedCar("monster");
+  launch(truck, BARRIER_HALF.x + 6, BARRIER_HALF.z + 0.1, -Math.PI / 2, -speed, 0);
+  const world = makeWorld([truck], true, false);
+  world.pedals.set(truck, pedals);
+  let fastest = 0;
+  let frames = 0;
+  for (let frame = 0; frame < RUN_S / DT && frames < 6; frame++) {
+    tickWorld(world, DT);
+    if (!truck.deform.massActive) continue;
+    frames++;
+    fastest = Math.max(fastest, truck.velocity.y);
+  }
+  expect(frames, "frames after the hit").toBe(6);
+  return fastest;
+}
 
 /** The highest (m) a car's body rises in `RUN_S` coming at 5 m/s with its right wheels in line with the end of a jersey barrier. */
 function riseAtBarrier(cls: VehicleClassId, z: number, pedals: DriveInput): number {
@@ -172,6 +259,14 @@ function riseAtBarrier(cls: VehicleClassId, z: number, pedals: DriveInput): numb
 }
 
 describe("given a jersey barrier", () => {
+  // mutation: sed -i '/^      climbFace(c);/d' src/game/vehicle/car-air.ts
+  it("when a monster truck hits it with one side's wheels at 4, 5 and 6 m/s, then with its foot down it goes up at once, and coasting it does not", () => {
+    for (const speed of [4, 5, 6]) {
+      expect(climbRate(speed, GAS), `${speed} m/s, foot down (m/s up)`).toBeGreaterThan(0.4);
+      expect(climbRate(speed, COASTING), `${speed} m/s, coasting (m/s up)`).toBeLessThan(0.1);
+    }
+  });
+
   it("when a monster truck meets it with one side's wheels, then its foot down lifts it more than coasting does (guard)", () => {
     const oneSide = BARRIER_HALF.z + 0.1;
     expect(riseAtBarrier("monster", oneSide, GAS)).toBeGreaterThan(riseAtBarrier("monster", oneSide, COASTING) + 0.1);

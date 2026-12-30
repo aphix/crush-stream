@@ -605,7 +605,7 @@ function blow(p: LooseBody, mass: number, dt: number): void {
  * at a wall. Here: its sleep, the gate that asks no point when nothing is near, its spin dying in the air, and its dent. A torn panel of `mass`
  * kg flies in the wind (`blow`) and meets surfaces as the body's metal (`body.panel`); 0, a popped wheel: no wind, its rims a locked tyre's
  * contact. True when a sleeper at rest woke because something came near it (`stirNear`; with `cars`, the world's, only a top whose car moves): a body woken by speed given it is not a stir. `met`
- * hears each of its points on a car's top (not its own's). No car feels a part: its contacts take no impulse, crush or touch. A tyre on one drags it along its tread (`flingUnderTyres`).
+ * hears each of its points on a car's top (not its own's). No car feels a part: its contacts take no impulse, crush or touch. A tyre on one drags it along its tread, and `met` hears that too (`flingUnderTyres`).
  */
 export function stepLoose(p: LooseBody, dt: number, owner: number, dent?: DentState, met?: TopMet, mass = 0, cars: readonly DeformableCar[] | null = null): boolean {
   const shape = p.shape;
@@ -622,7 +622,7 @@ export function stepLoose(p: LooseBody, dt: number, owner: number, dent?: DentSt
     stirred = still;
   }
   if (mass > 0) blow(p, mass, dt);
-  if (mass > 0 && cars !== null) flingUnderTyres(p, mass, cars, dt);
+  if (mass > 0 && cars !== null) flingUnderTyres(p, mass, owner, cars, met, dt);
   bindBody(object, v, w, shape.centre, shape.invI, -1, true, dt, owner);
   if (met) body.met = met;
   if (cars !== null) body.cars = cars;

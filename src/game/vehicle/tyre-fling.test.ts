@@ -43,7 +43,7 @@ describe("given a torn panel under a monster truck's tyre", () => {
   const cases = [
     { it: "when the wheel spins in a forward gear, then the panel leaves backward, no faster than the tread runs over the road", along: TRUCK_MPS, spin: SPIN_MPS, lock: 0, least: -SPIN_MPS, most: -SPIN_MPS / 2 },
     { it: "when the wheel spins in reverse, then the panel leaves forward, no faster than the tread", along: -TRUCK_MPS, spin: SPIN_MPS, lock: 0, least: SPIN_MPS / 2, most: SPIN_MPS },
-    { it: "when the wheel only rolls, then the panel stays where it lies", along: TRUCK_MPS, spin: 0, lock: 0, least: -0.05, most: 0.05 },
+    { it: "when the wheel only rolls, then the panel stays where it lies (guard)", along: TRUCK_MPS, spin: 0, lock: 0, least: -0.05, most: 0.05 },
     { it: "when the wheel is locked, then the panel is taken along, no faster than the truck", along: TRUCK_MPS, spin: 0, lock: 1, least: TRUCK_MPS / 2, most: TRUCK_MPS },
   ];
   for (const c of cases) {
@@ -57,6 +57,19 @@ describe("given a torn panel under a monster truck's tyre", () => {
       expect(speed, "the panel's speed along the truck's nose").toBeLessThanOrEqual(c.most + 1e-6);
     });
   }
+
+  // mutation: sed -i '/^      if (c !== owner) met?.(owner, c);/d' src/game/vehicle/tyre-fling.ts
+  // mutation: sed -i 's/^      if (c !== owner) met/      met/' src/game/vehicle/tyre-fling.ts
+  it("when the panel is another car's, then the clip's recorder hears which car's tyre dragged it, and of its own car's tyre it hears nothing", () => {
+    const heardOf = (owner: number): string[] => {
+      const truck = rolling(TRUCK_MPS);
+      const heard: string[] = [];
+      stepLoose(panelUnder(truck), SLICE, owner, undefined, (own, by) => heard.push(`${own} by ${by}`), PANEL_KG, [truck]);
+      return heard;
+    };
+    expect(heardOf(1), "car 1's panel under car 0's tyre").toEqual(["1 by 0"]);
+    expect(heardOf(0), "car 0's own panel").toEqual([]);
+  });
 
   // mutation: sed -i 's/^  p.velocity.addScaledVector(_slip, j);/&\n  p.velocity.addScaledVector(_slip, j);/' src/game/vehicle/tyre-fling.ts
   it("when the road under the wheel is icy, then the panel takes no more in a slice than the wheel's push there, and the truck's speed is left to its drive", () => {

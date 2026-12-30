@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { DeformableCar } from "./car.ts";
 import type { LooseBody } from "./car-core.ts";
-import { G, invInertia, WHEELS } from "./car-air-body.ts";
+import { G, invInertia, type TopMet, WHEELS } from "./car-air-body.ts";
 import { carClass, CLASSES, drivenAxles } from "./vehicle-classes.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { C_GRIP, C_H, C_PX, C_PY, C_PZ, HIT_SIZE, MU_TYRE } from "../world/surfaces.ts";
@@ -49,8 +49,11 @@ function drag(p: LooseBody, mass: number, push: number, dt: number): void {
   p.angular.addScaledVector(_turn, j);
 }
 
-/** Every tyre of `cars` that stands on the torn part `p` drags it along its tread: a spinning wheel flings it out behind, a locked one takes it along, a rolling one holds it still. */
-export function flingUnderTyres(p: LooseBody, mass: number, cars: readonly DeformableCar[], dt: number): void {
+/**
+ * Every tyre of `cars` that stands on car `owner`'s torn part `p` drags it along its tread: a spinning wheel flings it out behind, a locked one takes it along, a rolling one holds it still.
+ * `met` hears of each other car whose tyre did: a clip that keeps the part's car must keep that one.
+ */
+export function flingUnderTyres(p: LooseBody, mass: number, owner: number, cars: readonly DeformableCar[], met: TopMet | undefined, dt: number): void {
   const q = p.object.quaternion;
   _centre.copy(p.shape.centre).applyQuaternion(q).add(p.object.position);
   _inverse.copy(q).invert();
@@ -68,6 +71,7 @@ export function flingUnderTyres(p: LooseBody, mass: number, cars: readonly Defor
       if (!pressed(p, car, i)) continue;
       treadSlip(car, i, driven);
       drag(p, mass, MU_TYRE * car.wheelHit[o + C_GRIP]! * load, dt);
+      if (c !== owner) met?.(owner, c);
     }
   }
 }

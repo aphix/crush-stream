@@ -679,7 +679,9 @@ function tyreSampleRow(n: number, hx: number, hy: number, hz: number, a: number,
   }
   const shoved = wreck && depth >= stroke;
   SINK[n] = shoved ? 0 : depth - stroke;
-  GAPV[n] = depth < stroke || shoved ? Math.max(CLOSING[n]! - spring * Math.min(depth, stroke) * body.dt, -GROUND_LIFT_V) : 0;
+  // Another car's side stops a tyre and never asks it to part: a truck astride a car presses both its sides, both cannot part, and the solver threw the two apart with 973 kJ.
+  const parting = flank ? 0 : GROUND_LIFT_V;
+  GAPV[n] = depth < stroke || shoved ? Math.max(CLOSING[n]! - spring * Math.min(depth, stroke) * body.dt, -parting) : 0;
   if (shoved && depth - stroke > TYRE_OVER[0]!) {
     TYRE_OVER[0] = depth - stroke;
     TYRE_OVER[1] = N[n]!.x;

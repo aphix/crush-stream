@@ -29,9 +29,6 @@ export function openFaces(car: DeformableCar, n: number): void {
   state[NOSE_Z] = car.fwdFlat.z;
   const climbs = hubsUnderBody(car);
   state[GEAR] = climbs ? Math.sign(treadPull) : 0;
-  // Spent by this step: a body the drive leaves alone has no pull to climb with.
-  car.treadPull = 0;
-  car.treadSpare = 0;
   axles.driven = drivenAxles(CLASSES[carClass(car)]);
   axles.braked = !climbs ? 0 : drive.brake > 0 ? 3 : drive.ebrake ? 2 : 0;
   CLIMBED.fill(0, 0, n);

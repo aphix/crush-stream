@@ -69,7 +69,7 @@ describe("given a monster truck standing with all four tyres on a sedan's hood a
   }
 
   // mutation: sed -i 's/^    const gainLon = .*/    const gainLon = 0.1;/' src/game/vehicle/car-drive.ts
-  it("when its wheels are still, then neither car is pushed", () => {
+  it("when its wheels are still, then neither car is pushed (guard)", () => {
     const push = pushOf(truckOnSedan(), {});
     expect(Math.abs(push.truck), "the truck's momentum").toBeLessThan(1e-3);
     expect(Math.abs(push.sedan), "the sedan's momentum").toBeLessThan(1e-3);
@@ -104,7 +104,7 @@ function planEnergy({ sedan, truck }: Pair): number {
 
 describe("given a monster truck at full throttle on a sedan's hood and trunk", () => {
   // mutation: sed -i 's/^  const mass = car.deform.totalMass;$/  const mass = 4 * car.deform.totalMass;/' src/game/vehicle/wheel-push.ts
-  it("when each slice's drive is weighed, then the two cars gain no more energy than the engine put in at the tread", () => {
+  it("when each slice's drive is weighed, then the two cars gain no more energy than the engine put in at the tread (guard)", () => {
     const pair = truckOnSedan();
     const { sedan, truck } = pair;
     const pull = enginePull(CLASSES.monster, 0, HANDLING.realism) * truck.deform.totalMass;

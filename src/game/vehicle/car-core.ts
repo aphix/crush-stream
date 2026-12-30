@@ -560,7 +560,7 @@ export abstract class CarCore {
   readonly wheelRate = new Float64Array(4);
   /** The speed (m/s) along the nose of what each wheel stands on, 0 for the world's ground: its tread turns against that (`applyDrive` writes it). */
   readonly wheelGround = new Float64Array(4);
-  /** The engine's pull at the treads this step (m/s², forward positive), and how much of it the ground's grip did not take: what is there for a face its tyres press (`applyDrive` writes them). */
+  /** The engine's pull at the treads this step (m/s², forward positive), and how much of it the ground's grip did not take: what is there for a face its tyres press (`applyDrive` writes them, the step's end clears them). */
   treadPull = -0;
   treadSpare = -0;
   /** Throttle (−1..1) of a driven body in the air, which winds its wheels up (`applyDrive` writes it; drive state idles there). */
