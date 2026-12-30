@@ -50,6 +50,7 @@ import {
 import { MeshStandardNodeMaterial, type Node, type NodeBuilder, type NodeMaterial } from "three/webgpu";
 import { instanceMatrix, instanceScale } from "../vehicle/node-parts.ts";
 import { SURFACE_REGION_ATTRIBUTE } from "../vehicle/material-class.ts";
+import { layMapNormal } from "../vehicle/material-class-nodes.ts";
 import { asNode, geometryFloat } from "../vehicle/car-look-stack.ts";
 import { facadeGlow, followDraw, followFrame, layered, mapNormal, type LayeredRead } from "./draw-nodes.ts";
 import { FADE_NOISE } from "./fade-doors.ts";
@@ -339,7 +340,7 @@ function facadeNodes(node: NodeMaterial, source: THREE.Material): void {
     const gradient = extras.height ? ([dFdx(metres), dFdy(metres)] as const) : undefined;
     // Both strips are read for every fragment and weighed: a branch around a texture read leaves its mip level undefined where a quad straddles it.
     const texel = mix(strips.normal(shifted, layer, gradient), strips.roofNormal(metres, kind), float(1).sub(step(0, rows.flat.x)));
-    node.normalNode = mapNormal(texel, numbers.scale.mul(rows.flat.y), metres, normalView);
+    layMapNormal(node, mapNormal(texel, numbers.scale.mul(rows.flat.y), metres, normalView));
   }
   const stockDiffuse = node.setupDiffuseColor.bind(node);
   node.setupDiffuseColor = (builder) => {

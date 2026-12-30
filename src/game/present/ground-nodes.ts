@@ -3,6 +3,7 @@ import { cameraProjectionMatrix, diffuseColor, dot, float, floor, fract, fwidth,
 import { MeshStandardNodeMaterial, type Node, type NodeBuilder, type NodeMaterial } from "three/webgpu";
 import type { MaterialId } from "../kernel/material-ids.ts";
 import { GROUND_LIFT_M, GROUND_LIFT_NODE_PATCH } from "../scenes/ground-stack.ts";
+import { layMapNormal } from "../vehicle/material-class-nodes.ts";
 import { materialProperty } from "../vehicle/node-parts.ts";
 import { followDraw, mapNormal } from "./draw-nodes.ts";
 import { provideFountainNodes } from "./fountain-nodes.ts";
@@ -152,7 +153,7 @@ function pavingNodes(node: NodeMaterial, source: THREE.Material): void {
     // The slab's map repeats once over its uv (`specOf(SLAB, ...)`), so the uv is the map's own.
     const texel = followDraw(texture(source.normalMap).sample(slab.xy), (material) => (material instanceof THREE.MeshStandardMaterial ? (material.normalMap ?? undefined) : undefined));
     node.normalMap = null;
-    node.normalNode = mapNormal(texel, materialProperty("normalScale.x", "float"), slab.xy, normalView);
+    layMapNormal(node, mapNormal(texel, materialProperty("normalScale.x", "float"), slab.xy, normalView));
   }
   const stockDiffuse = node.setupDiffuseColor.bind(node);
   node.setupDiffuseColor = (builder) => {

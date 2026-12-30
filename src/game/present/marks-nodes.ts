@@ -6,7 +6,7 @@ import type { SnowTracks } from "../vehicle/snow-relief-nodes.ts";
 import { carLookOf } from "../vehicle/car-look-stack.ts";
 import { STREET } from "../vehicle/street-node.ts";
 import { puddleNodes } from "./puddle-nodes.ts";
-import { KIND, PAW, PLAIN, SHOE, SNOW_MAP_UNIFORMS, SNOW_ON_ATTRIBUTE, SNOW_SIZE_ATTRIBUTE, SNOW_STAMP_PORT, TOUCH_TEXELS, TREAD } from "./snow-tracks.ts";
+import { KIND, PAW, PLAIN, SCRAPE, SHOE, SNOW_MAP_UNIFORMS, SNOW_ON_ATTRIBUTE, SNOW_SIZE_ATTRIBUTE, SNOW_STAMP_PORT, TOUCH_TEXELS, TREAD } from "./snow-tracks.ts";
 import { MARK_FADE_PORT, MARK_INK_ATTRIBUTE, MARK_MAP_NODE_PATCH, MARK_STAMP_PORT, MARK_WIPE_PORT, markMapUniforms, SNOW_TRACKS_NODE_PATCH } from "./engine-marks.ts";
 
 /**
@@ -159,6 +159,25 @@ function plainAt(on: Node<"vec2">, size: Node<"vec2">, round: Node<"float">): No
   return vec2(under, smoothstep(0, PLAIN.crest, off).mul(float(1).sub(smoothstep(PLAIN.brow, PLAIN.foot, off))));
 }
 
+const scrapeHash = (p: Node<"vec2">): Node<"float"> => fract(sin(p.dot(vec2(12.9898, 78.233))).mul(43758.5453));
+
+function scrapeNoise(p: Node<"vec2">): Node<"float"> {
+  const i = floor(p).toVar();
+  const t = fract(p);
+  const eased = t.mul(t).mul(float(3).sub(t.mul(2))).toVar();
+  return mix(mix(scrapeHash(i), scrapeHash(i.add(vec2(1, 0))), eased.x), mix(scrapeHash(i.add(vec2(0, 1))), scrapeHash(i.add(1)), eased.x), eased.y);
+}
+
+/** `scrapeAt` of `snow-tracks.ts`: what a thin part's edge scratches. */
+function scrapeAt(on: Node<"vec2">, size: Node<"vec2">, ground: Node<"vec2">): Node<"vec2"> {
+  const coarse = scrapeNoise(ground.mul(SCRAPE.coarse)).toVar();
+  const ragged = coarse.mul(0.65).add(scrapeNoise(ground.mul(SCRAPE.fine)).mul(0.35)).toVar();
+  const off = max(abs(on.x).sub(size.x.mul(ragged.mul(SCRAPE.wander).add(SCRAPE.inmost))), abs(on.y).sub(size.y)).toVar();
+  const groove = sin(on.x.mul((2 * Math.PI) / SCRAPE.groove).add(coarse.mul(4))).mul(0.5).add(0.5);
+  const under = float(1).sub(smoothstep(-SCRAPE.soft, 0.01, off)).mul(mix(float(SCRAPE.shallow), float(SCRAPE.deep), groove.mul(ragged.mul(0.6).add(0.4))));
+  return vec2(under, ragged.mul(SCRAPE.rim).mul(smoothstep(0, PLAIN.crest, off)).mul(float(1).sub(smoothstep(PLAIN.brow, PLAIN.foot, off))));
+}
+
 /** `shoeAt` of `snow-tracks.ts`: a shoe's print. */
 function shoeAt(on: Node<"vec2">): Node<"vec2"> {
   const heel = pad(SHOE.heel, on);
@@ -179,7 +198,9 @@ function snowStampMaterial(source: THREE.ShaderMaterial): NodeMaterial {
   const size = varying(attribute(SNOW_SIZE_ATTRIBUTE, "vec3"));
   const past = (kind: number) => on.z.greaterThan(kind + 0.5);
   const plain = () => plainAt(on.xy, size.xy, step(KIND.box + 0.5, on.z));
-  return intoWindow(source, positionGeometry.xz, () => vec4(select(past(KIND.paw), plain(), select(past(KIND.shoe), pawAt(on.xy), select(past(KIND.tread), shoeAt(on.xy), treadAt(on.xy, on.z)))).mul(size.z), 1, 0));
+  const ground = varying(positionGeometry.xz);
+  const patterned = () => select(past(KIND.shoe), pawAt(on.xy), select(past(KIND.tread), shoeAt(on.xy), treadAt(on.xy, on.z)));
+  return intoWindow(source, positionGeometry.xz, () => vec4(select(past(KIND.round), scrapeAt(on.xy, size.xy, ground), select(past(KIND.paw), plain(), patterned())).mul(size.z), 1, 0));
 }
 
 /** A triangle over the whole map (`position` is already in clip space) that draws `amount`: the fade's step, or a wipe's all of it. */
