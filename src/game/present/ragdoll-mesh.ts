@@ -5,13 +5,13 @@ import { PARTS, PERSON, type Rig } from "./ragdoll-body.ts";
 import { rigOfLook } from "./ragdoll-rigs.ts";
 import { applySpray, BARE_SPRAY, sprayUniforms, type SprayBitmap } from "./spray.ts";
 import { PERSON_SPRAY } from "../match/look-data.ts";
-import { BODY_REACH_M, BARE, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, HEAD, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, PEAKED, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, skinPoint, TIED, WHISKERS } from "./dummy-rig.ts";
+import { BODY_REACH_M, BARE, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, HEAD, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, PEAKED, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, SITES, skinPoint, TIED, WHISKERS } from "./dummy-rig.ts";
 import { hash16 } from "./civilian-gaze-constants.ts";
 import type { FadeDoors } from "./fade-doors.ts";
 import { dressRow } from "./dummy-dress.ts";
 import { DummyEyes } from "./dummy-eyes.ts";
 import { writePerson } from "./dummy-person.ts";
-import { BustSprings, FIGURE_TIME } from "./dummy-jiggle.ts";
+import { addSway, FIGURE_TIME, LANE_FIRST, SoftSprings, swayShown } from "./dummy-jiggle.ts";
 import { armShort, CLOSED_AT, closeHand, HOLDING, LEAN_OUT_AT, LEAN_UP_AT, palmRest } from "./hand-close.ts";
 import { heldItem } from "../world/openworld/held-items.ts";
 import { applyDolls } from "./dummy-shader.ts";
@@ -19,10 +19,9 @@ import { dummyGeometry } from "./dummy-skin.ts";
 import { SEAT_TABLE_SIZE, seatTableOf } from "./dummy-seat.ts";
 import { personSprayDepthTexture } from "./spray-depth.ts";
 
-/** A stalled frame steps what is only drawn (her bust, a fade) at most this long (s). */
+/** A stalled frame steps what is only drawn (hair, a fade) at most this long (s). */
 export const MAX_FRAME = 0.05;
 const _o = new THREE.Vector3();
-const _lag = new THREE.Vector3();
 /** A fading figure's door: a box (m) round it in its torso's frame, its floor this far under the torso's middle. */
 const DOOR_BOX = new THREE.Vector3(1.4, 2.2, 1.1);
 const DOOR_FEET = 1.35;
@@ -97,6 +96,8 @@ function seatTablesOf(geometry: THREE.BufferGeometry): Map<number, Float32Array>
   return tables;
 }
 
+/** The farthest a lag moves a vertex of whole share against its own length: rising hair flares out too (`addSway`). */
+const SWAY_MOST = 1.5;
 /** Room (m) the reach test leaves for the float32 points the triangles are tested on. */
 const PICK_SLACK = 1e-3;
 
@@ -110,9 +111,8 @@ type PickGroups = {
   b: Uint8Array;
   centre: Float32Array;
   radius: Float32Array;
-  /** The greatest weight a group's vertices give each bust lag. */
-  orbA: Float32Array;
-  orbB: Float32Array;
+  /** The greatest share a group's vertices take of each `SITE`'s lag. */
+  sways: Float32Array;
   /** This pick's answer per group: 1 when the ray passes within reach. */
   hit: Uint8Array;
   /** What a pick skins a slot's vertices into, and which of them the slot draws: read only inside the pick that wrote them. */
@@ -161,8 +161,8 @@ function bonePairs(bones: Float32Array): Pick<PickGroups, "ofVertex" | "a" | "b"
   return { ofVertex, a: Uint8Array.from(a), b: Uint8Array.from(b) };
 }
 
-/** Per group, the rest ball (centre, radius) its vertices lie in for all three builds, and its greatest bust-lag weights. */
-function restBalls(geometry: THREE.BufferGeometry, ofVertex: Uint16Array, groups: number): Pick<PickGroups, "centre" | "radius" | "orbA" | "orbB"> {
+/** Per group, the rest ball (centre, radius) its vertices lie in for all three builds, and its greatest shares of what sways. */
+function restBalls(geometry: THREE.BufferGeometry, ofVertex: Uint16Array, groups: number): Pick<PickGroups, "centre" | "radius" | "sways"> {
   const shapes = [floatsOf(geometry, "position", 3), floatsOf(geometry, SHAPE_WOMAN_ATTRIBUTE, VEC4), floatsOf(geometry, SHAPE_PORTLY_ATTRIBUTE, VEC4)] as const;
   const sizes = [3, VEC4, VEC4] as const;
   const kinds = floatsOf(geometry, KINDS_ATTRIBUTE, VEC4);
@@ -175,18 +175,20 @@ function restBalls(geometry: THREE.BufferGeometry, ofVertex: Uint16Array, groups
   const centre = new Float32Array(groups * 3);
   for (let g = 0; g < groups; g++) for (let axis = 0; axis < 3; axis++) centre[g * 3 + axis] = sum[g * 4 + axis]! / sum[g * 4 + 3]!;
   const radius = new Float32Array(groups);
-  const orbA = new Float32Array(groups);
-  const orbB = new Float32Array(groups);
+  const sways = new Float32Array(groups * SITES);
   for (let i = 0; i < ofVertex.length; i++) {
     const g = ofVertex[i]!;
     for (let k = 0; k < 3; k++) {
       const at = i * sizes[k];
       radius[g] = Math.max(radius[g]!, Math.sqrt((shapes[k][at]! - centre[g * 3]!) ** 2 + (shapes[k][at + 1]! - centre[g * 3 + 1]!) ** 2 + (shapes[k][at + 2]! - centre[g * 3 + 2]!) ** 2));
     }
-    orbA[g] = Math.max(orbA[g]!, Math.abs(kinds[i * VEC4 + 2]!));
-    orbB[g] = Math.max(orbB[g]!, Math.abs(kinds[i * VEC4 + 3]!));
+    for (const [lane, first] of LANE_FIRST.entries()) {
+      const named = kinds[i * VEC4 + 2 + lane]!;
+      const site = g * SITES + first + Math.floor(named / 2);
+      sways[site] = Math.max(sways[site]!, named % 2);
+    }
   }
-  return { centre, radius, orbA, orbB };
+  return { centre, radius, sways };
 }
 
 /** Each triangle's one group, or -1 with its vertices marked always skinned when they span groups or touch the armpit's torso-and-arm blend, which the halfway turn (`skinPoint`) carries off its groups' balls. */
@@ -214,14 +216,18 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
   private shown = 0;
   /** A bit a slot: its dummy is posed but not drawn (`veil`), from its first pose on. */
   private veiledSlots = 0;
-  /** Every slot's row of bone transforms (translation, rotation: `PARTS` rest to pose), role colours, flags and bust lag. */
+  /** Every slot's row of bone transforms (translation, rotation: `PARTS` rest to pose), role colours, flags and what trails the body. */
   private readonly rows: Float32Array;
-  private readonly bust: BustSprings;
+  private readonly soft: SoftSprings;
+  /** Drawn too far off or too coarsely for anything to sway on it (the street body). */
+  rigid = false;
+  /** Out in the open: the wind and the speed they go at pull at hair and hems. */
+  outdoors = true;
   private readonly watch: DummyEyes;
   /** A bit a slot: its head was posed, and its eyes with it, since the last draw. */
   private headsPosed = 0;
-  /** The wall clock (s) at the last jiggle. */
-  private clock = 0;
+  /** The frame (`FIGURE_TIME`) last jiggled in: a mesh is drawn several times in one. */
+  private jiggled = 0;
   private readonly dolls: THREE.DataTexture;
   /** Per slot, its row's span in `rows` (floats), kept to hand three's update ranges without making one a frame. */
   private readonly rowRanges: { start: number; count: number }[];
@@ -257,7 +263,7 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     this.rigs = new Array<Rig>(slots).fill(PERSON);
     this.words = new Uint32Array(slots);
     this.sized = Float32Array.from({ length: slots * SIZED }, (_, at) => (at % SIZED === 0 ? 1 : 0));
-    this.bust = new BustSprings(slots);
+    this.soft = new SoftSprings(slots);
     this.watch = new DummyEyes(slots);
     this.dolls = new THREE.DataTexture(this.rows, ROW_TEXELS, slots, THREE.RGBAFormat, THREE.FloatType);
     this.rowRanges = Array.from({ length: slots }, (_, s) => ({ start: s * ROW_TEXELS * 4, count: ROW_TEXELS * 4 }));
@@ -279,14 +285,11 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
       this.dress(s, false, { woman: false, shirt: 0x2b2d32, pants: JEANS, hair: 0x2a1d15, hat: null, mustache: false });
     }
     this.count = 0;
-    this.onBeforeRender = () => {
-      const now = performance.now() * 0.001;
-      this.jiggle(Math.min(MAX_FRAME, now - this.clock));
-      this.clock = now;
+    // The shadow pass, when there is one, draws first: whichever pass comes first in a frame jiggles, so one upload serves both.
+    this.onBeforeRender = this.onBeforeShadow = () => {
+      this.jiggleOnce();
       this.uploadDrawnRows();
     };
-    // The shadow pass draws first and uploads the bone texture before `onBeforeRender` runs.
-    this.onBeforeShadow = () => this.uploadDrawnRows();
   }
 
   /** The next upload of the bone texture takes the rows of the slots the draw ends after (`count`) and no others. One range a row: three's partial upload copies a range along one row. Nothing drawn: a whole upload, if one is due. */
@@ -296,24 +299,28 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     for (let s = 0; s < this.count; s++) ranges.push(this.rowRanges[s]!);
   }
 
-  /** Everybody out stepped `dt` wall seconds, slowed by `FIGURE_TIME`. The rows upload only when something moved; the shadow pass has sent them already, so only eyes whose head no pose moved (the garage's) are written here. */
+  /** The frame's jiggle, unless an earlier pass had it. */
+  private jiggleOnce(): void {
+    if (this.jiggled === FIGURE_TIME.frame) return;
+    this.jiggled = FIGURE_TIME.frame;
+    this.jiggle(Math.min(MAX_FRAME, FIGURE_TIME.dt));
+  }
+
+  /** Everybody out stepped `dt` wall seconds, slowed by `FIGURE_TIME`. The rows upload only when something moved. */
   jiggle(dt: number): void {
     dt *= FIGURE_TIME.scale;
     this.watch.advance(this.count, dt);
     let moved = false;
+    if (dt > 0) this.soft.begin(dt);
     for (let s = 0; s < this.count; s++) {
       if (((this.shown >> s) & 1) === 0) continue;
       if (((this.headsPosed >> s) & 1) === 0) moved = this.watch.step(this.rows, s) || moved;
-      if ((this.flagsOf(s) & BUILD.WOMAN) !== 0) moved = this.bust.step(this.rows, s, dt) || moved;
+      const share = this.rigid ? 0 : swayShown(this.rows, s * ROW_TEXELS * 4);
+      if (share === 0) moved = this.soft.settle(this.rows, s) || moved;
+      else if (dt > 0) moved = this.soft.step(this.rows, s, share, this.outdoors) || moved;
     }
     this.headsPosed = 0;
     if (moved) this.dolls.needsUpdate = true;
-  }
-
-  /** Slot `s`'s bust at rest on its torso from its next step: no lag left from another figure or another place. */
-  private settleBust(s: number): void {
-    this.bust.reset(s);
-    this.rows.fill(0, (s * ROW_TEXELS + ORBS_AT) * 4, (s * ROW_TEXELS + ORBS_AT + 2) * 4);
   }
 
   /** Slot `s`'s clothes, face and build from `look` (`dressRow`), or (`cop`) a police uniform over the driver's own hair and face. */
@@ -325,7 +332,8 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     this.rigs[s] = rigOfLook(look);
     this.words[s] = look.who ?? 0;
     this.seatMade[s] = 0;
-    this.settleBust(s);
+    this.soft.settle(this.rows, s);
+    this.soft.dress(this.rows, s);
     // Figures with no number of their own (the guards) share one: the slot sets their blinks apart.
     this.watch.settle(s, hash16(look.who ?? look.face ?? 0, s));
     this.watch.step(this.rows, s);
@@ -478,7 +486,7 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     this.sized[s * SIZED] = 1;
     this.setMatrixAt(s, HIDDEN);
     this.instanceMatrix.needsUpdate = true;
-    this.settleBust(s);
+    this.soft.settle(this.rows, s);
     this.watch.turn(s, 0, 0, true);
   }
 
@@ -520,7 +528,7 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     this.dolls.needsUpdate = true;
   }
 
-  /** Vertex `i` of slot `s` as posed now (her bust's lag too) into `out`; false when the slot's build does not draw it. */
+  /** Vertex `i` of slot `s` as posed now (what sways too) into `out`; false when the slot's build does not draw it. */
   posed(s: number, i: number, out: THREE.Vector3): boolean {
     const flags = this.flagsOf(s);
     const shape = shapeOf(flags);
@@ -530,12 +538,14 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
   /** `posed` over the attributes' own arrays, read raw: three's per-item getters box each double they return when they are not inlined (about 100 B a vertex). */
   private posedFrom(s: number, i: number, flags: number, shape: Float32Array, size: number, kinds: Float32Array, bones: Float32Array, out: THREE.Vector3): boolean {
     if (!isDrawn(kinds[i * VEC4 + 1]!, flags)) return false;
-    const lag = (s * ROW_TEXELS + ORBS_AT) * 4;
     _o.set(shape[i * size]!, shape[i * size + 1]!, shape[i * size + 2]!);
     const closed = this.rows[(s * ROW_TEXELS + CLOSED_AT) * 4 + 3]!;
     if (closed > 0 && (bones[i * VEC4 + 2]! < 0.5 ? bones[i * VEC4]! : bones[i * VEC4 + 1]!) === HOLDING) closeHand(_o, flags, closed, this.rows[(s * ROW_TEXELS + LEAN_OUT_AT) * 4 + 3]!, this.rows[(s * ROW_TEXELS + LEAN_UP_AT) * 4 + 3]!);
-    _o.addScaledVector(_lag.fromArray(this.rows, lag), kinds[i * VEC4 + 2]!).addScaledVector(_lag.fromArray(this.rows, lag + 4), kinds[i * VEC4 + 3]!);
+    _sway.set(0, 0, 0);
+    addSway(this.rows, s, 0, kinds[i * VEC4 + 2]!, _o, _sway);
+    addSway(this.rows, s, 1, kinds[i * VEC4 + 3]!, _o, _sway);
     skinPoint(this.rows, s, bones[i * VEC4]!, bones[i * VEC4 + 1]!, bones[i * VEC4 + 2]!, _o, out);
+    out.add(_sway.applyQuaternion(_q.fromArray(this.rows, s * ROW_TEXELS * 4 + 4)));
     return true;
   }
 
@@ -634,15 +644,14 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
 
   /** Marks in `groups.hit` the groups of slot `s` whose posed reach `ray` (the slot's own, `ownRay`) passes within. */
   private reached(s: number, ray: THREE.Ray, groups: PickGroups): void {
-    const lag = (s * ROW_TEXELS + ORBS_AT) * 4;
-    const lagA = _lag.fromArray(this.rows, lag).length();
-    const lagB = _lag.fromArray(this.rows, lag + 4).length();
-    const { a, b, centre, radius, orbA, orbB, hit } = groups;
+    const { a, b, centre, radius, sways, hit } = groups;
     for (let g = 0; g < hit.length; g++) {
       _o.fromArray(centre, 3 * g);
       skinPoint(this.rows, s, a[g]!, a[g]!, 0, _o, _va);
       skinPoint(this.rows, s, b[g]!, b[g]!, 0, _o, _vb);
-      const reach = radius[g]! + orbA[g]! * lagA + orbB[g]! * lagB + PICK_SLACK;
+      let swayed = 0;
+      for (let site = 0; site < SITES; site++) if (sways[g * SITES + site]! > 0) swayed += sways[g * SITES + site]! * _sway.fromArray(this.rows, (s * ROW_TEXELS + ORBS_AT + site) * 4).length();
+      const reach = radius[g]! + SWAY_MOST * swayed + PICK_SLACK;
       hit[g] = ray.distanceSqToSegment(_va, _vb) <= reach * reach ? 1 : 0;
     }
   }
@@ -741,6 +750,7 @@ const _own = new THREE.Ray();
 const _part = new THREE.Ray();
 const _box = new THREE.Box3();
 const _rest = new THREE.Vector3();
+const _sway = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _va = new THREE.Vector3();
 const _vb = new THREE.Vector3();

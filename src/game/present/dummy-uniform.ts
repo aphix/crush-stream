@@ -267,7 +267,7 @@ function epaulettes(fit: Fit, kinds: number): Shell[] {
 /** The jacket's skirt over the body below the arms (the hips and the tops of both thighs in one section), and its hip pocket flaps on its front. */
 function jacketSkirt(fit: Fit, kinds: number, flare: number): Shell[] {
   const below = (i: number) => fit.shoulderWeight[i] === 0;
-  const skirt = { ...fitted(fit, below, JACKET_RINGS.map(([y, out]) => ({ y, out: y <= JACKET_VENT_BELOW ? Array.from({ length: TORSO_SIDES }, (_, k) => out + (FRONT_FLARE[k]! + BACK_FLARE[k]!) * flare) : out, role: SHIRT, holds: JACKET_TOP })), { bone: TORSO, kinds, sides: TORSO_SIDES }), skinned: "hips" as const, ventBelow: JACKET_VENT_BELOW };
+  const skirt = { ...fitted(fit, below, JACKET_RINGS.map(([y, out]) => ({ y, out: y <= JACKET_VENT_BELOW ? Array.from({ length: TORSO_SIDES }, (_, k) => out + (FRONT_FLARE[k]! + BACK_FLARE[k]!) * flare) : out, role: SHIRT, holds: JACKET_TOP })), { bone: TORSO, kinds, sides: TORSO_SIDES }), skinned: "hips" as const, sways: "hem" as const, ventBelow: JACKET_VENT_BELOW };
   const skirtOut = (y: number) => {
     const under = JACKET_RINGS.findIndex(([at]) => at <= y);
     const [[y0, out0], [y1, out1]] = [JACKET_RINGS[under - 1]!, JACKET_RINGS[under]!];
@@ -279,7 +279,7 @@ function jacketSkirt(fit: Fit, kinds: number, flare: number): Shell[] {
     return fromSide >= FLAP_ANGLES[0] && fromSide <= FLAP_ANGLES[1];
   });
   const band = (y: number, proud: boolean) => ({ y, out: onFlap.map((flap) => skirtOut(y) + (proud && flap ? FLAP_PROUD : FLAP_INSIDE)), role: SHIRT, holds: JACKET_TOP });
-  const flaps = { ...fitted(fit, below, [band(FLAP_TOP, false), band(FLAP_TOP, true), band(FLAP_BOTTOM, true), band(FLAP_BOTTOM, false)], { bone: TORSO, kinds, sides: FLAP_SIDES, axis: [skirt.x, skirt.rings[0]![3]] }), nearOnly: true, skinned: "hips" as const };
+  const flaps = { ...fitted(fit, below, [band(FLAP_TOP, false), band(FLAP_TOP, true), band(FLAP_BOTTOM, true), band(FLAP_BOTTOM, false)], { bone: TORSO, kinds, sides: FLAP_SIDES, axis: [skirt.x, skirt.rings[0]![3]] }), nearOnly: true, skinned: "hips" as const, sways: "hem" as const };
   return [skirt, flaps];
 }
 
