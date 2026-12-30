@@ -5,6 +5,8 @@ import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { FRAME_SECONDS, newCrowd, shownResident, stepUntilShown } from "../ai/civilians/civilian-crowd.test-util.ts";
 import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
 import { residentFirstName, residentNameText } from "../ai/civilians/civilian-mood.ts";
+import { createCrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { COP_MODE } from "../ai/openworld-crime/foot-cops.ts";
 import { weighLastDecision } from "../ai/civilians/civilian-weighed.ts";
 import { HEADS_SHOWN } from "../hud/head-labels.ts";
 import { CrowdMinds } from "../present/minds/crowd-minds.ts";
@@ -23,6 +25,9 @@ class Rig {
   readonly person: number;
   reads = 0;
   aimed = -1;
+  aimedCop = -1;
+  /** The city's cops as they are drawn: the first is on the street. */
+  readonly cops = createCrowdPoses(2);
   footAt: { x: number; z: number } | null = null;
   readonly workers: StandInWorker[] = [];
   /** Needle's side, on, over the same crowd, with a stand-in for its worker. */
@@ -38,6 +43,9 @@ class Rig {
     spot: () => true,
     foot: (out) => this.footAt !== null && Object.assign(out, this.footAt) !== null,
     aimed: () => this.aimed,
+    aimedCop: () => this.aimedCop,
+    cops: () => this.cops,
+    copFile: () => ({ suspect: { subject: this.person, jaywalk: true }, duty: { mode: COP_MODE.respond, partners: [1] } }),
   });
 
   constructor() {
@@ -117,6 +125,17 @@ describe("given the thoughts on and one person out", () => {
     rig.footAt = { x: rig.crowd.poses.x[rig.person]! + 1, z: rig.crowd.poses.z[rig.person]! };
     rig.watchASecond();
     expect(rig.view.mind!.title, "beside him").toContain(name);
+  });
+
+  it("when a cop is watched, then the panel is about the cop, not whoever stands beside the player, and it goes back to her once the cop is not", () => {
+    rig.view.show(true, false);
+    rig.footAt = { x: rig.crowd.poses.x[rig.person]! + 1, z: rig.crowd.poses.z[rig.person]! };
+    rig.aimedCop = 0;
+    rig.watchASecond();
+    expect(rig.view.mind!.title, "the panel").toMatch(/^Officer /);
+    rig.aimedCop = -1;
+    rig.watchASecond();
+    expect(rig.view.mind!.id, "the cop walked off").toBe(rig.person);
   });
 
   // mutation: sed -i 's/ || resident === except) continue;/) continue;/' src/game/engine/engine-openworld-thoughts.ts
