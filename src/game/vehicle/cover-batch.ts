@@ -4,6 +4,7 @@ import { insideTone, makeGlassMaterial, makeInsideMaterial, makePaintMaterial, P
 import { CAR_INSIDES, GLASS_ATTRIBUTE } from "./constants.ts";
 import type { DeformableCar } from "./car.ts";
 import { type FlatBacking, PartSeat } from "./part-geometry.ts";
+import { CARRIED_SNOW_ATTRIBUTE, carrySnow } from "./standing-snow.ts";
 
 /** A car's parts in the paint lane: its two doors, its hood and its boot lid. */
 const CLOSERS = 4;
@@ -37,6 +38,8 @@ interface Cover {
   readonly vertexStart: number;
   version: number;
   readonly color: THREE.Color;
+  /** How much snow stands on it. */
+  snow: number;
   /** The `sync` that last drew it. */
   seen: number;
   /** Whether its indices stand in the index buffer's drawn run (`pack`). */
@@ -102,13 +105,13 @@ class CoverLane {
     this.changed = false;
   }
 
-  /** Draw `part` this frame where it stands, in its material's colour (a privacy pane's darkened, a frit's black: its `GLASS_ATTRIBUTE`). */
-  add(part: THREE.Mesh): void {
-    this.put(part, part.geometry, (part.material as THREE.MeshStandardMaterial).color);
+  /** Draw `part` this frame where it stands, in its material's colour (a privacy pane's darkened, a frit's black: its `GLASS_ATTRIBUTE`), under `snow` of its car's. */
+  add(part: THREE.Mesh, snow: number): void {
+    this.put(part, part.geometry, (part.material as THREE.MeshStandardMaterial).color, snow);
   }
 
-  /** Draw `source` this frame where `part` stands, in `color`. */
-  put(part: THREE.Object3D, source: THREE.BufferGeometry, color: THREE.Color): void {
+  /** Draw `source` this frame where `part` stands, in `color`, under `snow`. */
+  put(part: THREE.Object3D, source: THREE.BufferGeometry, color: THREE.Color, snow: number): void {
     const turn = this.drawn++;
     let cover = this.order[turn];
     if (cover === undefined || cover.source !== source) {
@@ -122,6 +125,7 @@ class CoverLane {
       cover.version = version;
     }
     if (!cover.color.equals(color)) this.paint(cover, color);
+    if (cover.snow !== snow) this.cap(cover, snow);
     cover.seen = this.frame;
     if (cover.place !== part.matrixWorld) placeAt(cover, part.matrixWorld);
   }
@@ -172,7 +176,7 @@ class CoverLane {
     const indices = index.length;
     if (this.vertexCount + vertices > this.maxVertices || this.indexCount + indices > this.maxIndices || this.covers.length + 1 >= this.bones.length) this.makeRoom(vertices, indices);
     const position = source.attributes.position as THREE.BufferAttribute;
-    const cover: Cover = { source, position, vertices, index, bone: this.bones[this.covers.length + 1]!, place: GONE, vertexStart: this.vertexCount, version: position.version, color: new THREE.Color(-1, -1, -1), seen: this.frame, packed: false };
+    const cover: Cover = { source, position, vertices, index, bone: this.bones[this.covers.length + 1]!, place: GONE, vertexStart: this.vertexCount, version: position.version, color: new THREE.Color(-1, -1, -1), snow: -1, seen: this.frame, packed: false };
     const g = this.mesh.geometry;
     const skinIndex = g.attributes.skinIndex as THREE.BufferAttribute;
     const skinWeight = g.attributes.skinWeight as THREE.BufferAttribute;
@@ -222,6 +226,14 @@ class CoverLane {
     to.needsUpdate = true;
   }
 
+  private cap(cover: Cover, snow: number): void {
+    cover.snow = snow;
+    const to = this.mesh.geometry.getAttribute(CARRIED_SNOW_ATTRIBUTE) as THREE.BufferAttribute;
+    to.array.fill(snow, cover.vertexStart, cover.vertexStart + cover.vertices);
+    to.addUpdateRange(cover.vertexStart, cover.vertices);
+    to.needsUpdate = true;
+  }
+
   /** Empties the lane, its buffers kept: cars that are gone take up no room of the next field's. */
   clear(): void {
     for (const cover of this.covers) placeAt(cover, GONE);
@@ -257,12 +269,13 @@ class CoverLane {
       const moved = this.register(c.source);
       placeAt(moved, c.place);
       this.paint(moved, c.color);
+      this.cap(moved, c.snow);
     }
   }
 
   private makeGeometry(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
-    for (const [name, size] of [["position", 3], ["normal", 3], ["color", 3], ["skinWeight", 4]] as const) {
+    for (const [name, size] of [["position", 3], ["normal", 3], ["color", 3], [CARRIED_SNOW_ATTRIBUTE, 1], ["skinWeight", 4]] as const) {
       g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(this.maxVertices * size), size));
     }
     g.setAttribute("skinIndex", new THREE.BufferAttribute(new Uint16Array(this.maxVertices * 4), 4));
@@ -323,8 +336,8 @@ export class CoverBatch {
   warm = false;
 
   constructor(cars: number) {
-    this.paint = new CoverLane(makePaintMaterial(0xffffff), cars * CLOSERS, PART_VERTICES, PART_INDICES);
-    this.glass = new CoverLane(makeGlassMaterial(), cars * 6, PANE_VERTICES, PANE_INDICES);
+    this.paint = new CoverLane(carrySnow(makePaintMaterial(0xffffff)), cars * CLOSERS, PART_VERTICES, PART_INDICES);
+    this.glass = new CoverLane(carrySnow(makeGlassMaterial()), cars * 6, PANE_VERTICES, PANE_INDICES);
     this.glass.mesh.renderOrder = 2;
     this.insides = new CoverLane(makeInsideMaterial(), cars * CAR_INSIDES, INSIDE_VERTICES, INSIDE_INDICES, true);
     this.insides.mesh.receiveShadow = true;
@@ -340,8 +353,9 @@ export class CoverBatch {
     this.glass.begin();
     this.insides.begin();
     for (const car of cars) {
-      for (const part of car.apertureParts) if (cut(car, part)) this.paint.add(part);
-      for (const pane of car.glassPanes) if (cut(car, pane.mesh)) this.glass.add(pane.mesh);
+      const snow = car.standingSnow.value;
+      for (const part of car.apertureParts) if (cut(car, part)) this.paint.add(part, snow);
+      for (const pane of car.glassPanes) if (cut(car, pane.mesh)) this.glass.add(pane.mesh, snow);
       // The grille's backing is open only with the front bumper it stands on.
       if (this.drawInside(car, 0)) this.drawInside(car, 2);
       this.drawInside(car, 1);
@@ -355,7 +369,7 @@ export class CoverBatch {
   private drawInside(car: DeformableCar, k: number): boolean {
     const sheet = car.openInside(k);
     if (sheet === null) return false;
-    if (drawn(sheet)) this.insides.put(sheet, insideShape(sheet), insideTone(sheet instanceof PartSeat ? null : (sheet.material as THREE.Material)));
+    if (drawn(sheet)) this.insides.put(sheet, insideShape(sheet), insideTone(sheet instanceof PartSeat ? null : (sheet.material as THREE.Material)), 0);
     return true;
   }
 

@@ -1,11 +1,13 @@
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { element, stubBrowser } from "../../engine/engine-headless.test-util.ts";
+import { MAT } from "../../kernel/material-ids.ts";
 import { must } from "../../kernel/must.test-util.ts";
+import { tagMaterial } from "../../vehicle/material-class.ts";
 import { dressPaving } from "../ground-relief.ts";
 import { provideNodePatches } from "../node-patches.ts";
 import { installNodePatches } from "../webgpu-boot.ts";
-import { buildShader, shaderRenderer } from "../wgsl-build.test-util.ts";
+import { buildShader, litScene, shaderRenderer } from "../wgsl-build.test-util.ts";
 import { tagSurface } from "./surface-tag.ts";
 import { Ultra } from "./ultra.ts";
 import { patchUltraSurface, ULTRA_REPEAT, ULTRA_SAVED } from "./ultra-patch.ts";
@@ -21,9 +23,9 @@ function texel(): THREE.DataTexture {
   return texture;
 }
 
-/** A surface that has the four photographs' slots filled, dressed (tiling `repeat`) or not, on a sidewalk slab's ground uv or not. */
+/** A surface of the ground, with its class as the game's all have, that has the four photographs' slots filled, dressed (tiling `repeat`) or not, on a sidewalk slab's ground uv or not. */
 function surface(dressed: boolean, repeat: number, paving = false): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({ map: texel(), normalMap: texel(), aoMap: texel(), roughnessMap: texel() });
+  const material = tagMaterial(new THREE.MeshStandardMaterial({ map: texel(), normalMap: texel(), aoMap: texel(), roughnessMap: texel() }), MAT.CONCRETE);
   if (paving) dressPaving(material);
   if (dressed) {
     material.userData[ULTRA_SAVED] = {};
@@ -39,7 +41,8 @@ function fragmentOf(material: THREE.MeshStandardMaterial): string {
   installNodePatches(renderer.library);
   const node = renderer.library.fromMaterial(material);
   must(node !== null, "the material has a node form");
-  return buildShader(renderer, new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material), node).fragment;
+  // Under a light: without one nothing reads a normal.
+  return buildShader(renderer, new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material), node, litScene(renderer)).fragment;
 }
 
 /** How many texture reads in `wgsl` have their uv multiplied by a uniform vec2 (the tiling). */
@@ -48,14 +51,15 @@ function tiledReads(wgsl: string): number {
 }
 
 describe("given a surface Ultra dresses, on the WebGPU path", () => {
-  it("when it is built undressed, then no texture read is tiled, and dressed, then all three (colour, normals, occlusion and roughness share one) are", () => {
+  it("when it is built undressed, then no texture read is tiled, and dressed, then all four (colour, normals, occlusion, roughness) are", () => {
     expect(tiledReads(fragmentOf(surface(false, 1.5))), "undressed").toBe(0);
-    expect(tiledReads(fragmentOf(surface(true, 1.5))), "dressed").toBe(3);
+    expect(tiledReads(fragmentOf(surface(true, 1.5))), "dressed").toBe(4);
   });
 
+  // mutation: sed -i 's/const tiled = isDressed(source) ? .* : slab.xy;/const tiled = slab.xy;/' src/game/present/ground-nodes.ts
   it("when a sidewalk slab is dressed, then the tiling multiplies the ground point its own graph maps the photographs by", () => {
     const wgsl = fragmentOf(surface(true, 1.5, true));
-    expect(tiledReads(wgsl), "tiled reads").toBe(3);
+    expect(tiledReads(wgsl), "tiled reads").toBe(4);
     expect(wgsl, "over the slab's ground uv").toMatch(/nodeVarying\d+\.xy \* vec2<f32>\( object\.nodeUniform\d+ \)/);
   });
 

@@ -56,10 +56,10 @@ const colliders = listedBoxes.map((box) => (box.kind === DERBY_PROP.wall || box.
 /** What is drawn of a listed box: the wall's concrete foot (the glass above it is its own draw), every other box whole. */
 const drawnBoxes = [...DERBY_WALL_DRAWN.map(({ kind, x, z, yaw, hx, hz }) => ({ kind, x, z, base: 0, yaw, hx, hz, height: DERBY_ARENA.concreteHeight })), ...listedBoxes.filter((box) => box.kind !== DERBY_PROP.wall)];
 
-/** Every instance of a drawn box mesh, read back from its matrix and its box geometry. */
+/** Every instance of a drawn box mesh, read back from its matrix and the box its geometry fills. */
 function placementsOf(mesh: THREE.InstancedMesh): Placement[] {
-  must(mesh.geometry instanceof THREE.BoxGeometry, `${mesh.name} is drawn from a box`);
-  const { width, height, depth } = mesh.geometry.parameters;
+  mesh.geometry.computeBoundingBox();
+  const { x: width, y: height, z: depth } = mesh.geometry.boundingBox!.getSize(new THREE.Vector3());
   const matrix = new THREE.Matrix4();
   const position = new THREE.Vector3();
   const quaternion = new THREE.Quaternion();
@@ -414,14 +414,13 @@ describe("given the derby arena's floor and ramp decks and their materials", () 
   }
 });
 
-/** Metres one tile of each texture covers across and up its box faces (the textures' own scale: 1 m tiles, a 3 m panel, a 1.83 x 1.8 m K-rail panel, 1.3 m of two tyres), and the glass tile is its whole height. */
+/** Metres one tile of each texture covers across and up its box faces (the textures' own scale: 1 m tiles, a 3 m panel, a 1.83 x 1.8 m K-rail panel), and the glass tile is its whole height. */
 const tileCases = [
   { name: DERBY_PROP.wall, across: 3, up: 3.5 },
   { name: GLASS_MESH_NAME, across: 3, up: DERBY_ARENA.wallHeight - DERBY_ARENA.concreteHeight },
   { name: DERBY_PROP.container, across: 1, up: 1 },
   { name: DERBY_PROP.rail, across: 1.83, up: 1.8 },
   { name: DERBY_PROP.pad, across: 1, up: 1 },
-  { name: DERBY_PROP.tyres, across: 1.3, up: 1.3 },
 ];
 
 describe("given each derby arena box mesh drawn with a texture on its side faces", () => {
@@ -437,4 +436,22 @@ describe("given each derby arena box mesh drawn with a texture on its side faces
       expect(Math.abs(reachV - geometry.parameters.height / up), `${name} v reach`).toBeLessThan(TOLERANCE);
     });
   }
+});
+
+describe("given the derby's tyre walls", () => {
+  // mutation: sed -i 's/, shape: tyreWall }/ }/' src/game/scenes/derby-arena.ts
+  it("when their outline is read along the top, then it is round tyres: between two of them the wall stands at least 5 cm lower than on them", () => {
+    const { geometry } = boxMesh(DERBY_PROP.tyres);
+    const ray = new THREE.Raycaster();
+    const wall = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    geometry.computeBoundingBox();
+    const { min, max } = geometry.boundingBox!;
+    const tops: number[] = [];
+    for (let z = min.z * 0.8; z <= max.z * 0.8; z += 0.02) {
+      ray.set(new THREE.Vector3(0.02, max.y + 1, z), new THREE.Vector3(0, -1, 0));
+      tops.push(ray.intersectObject(wall)[0]!.point.y);
+    }
+    expect(tops.length, "places read").toBeGreaterThan(100);
+    expect(Math.max(...tops) - Math.min(...tops), "how far the outline dips between two tyres (m)").toBeGreaterThan(0.05);
+  });
 });
