@@ -403,7 +403,8 @@ describe("given a worker of City Works out in the street, watched by a player", 
     { it: "a car crashes beside her", befalls: ({ crowd }, worker) => void crowd.alarm(crowd.poses.x[worker]!, crowd.poses.z[worker]!), shown: 1, kinds: [EVENT_KIND.danger, OUT], hurries: true },
     { it: "the police want her", befalls: (scene, worker) => { setInt(scene, worker, RESIDENT_INT.flags, FLAG.wanted); setInt(scene, worker, RESIDENT_INT.wantedUntilTick, 1e8); }, shown: 1, kinds: [OUT] },
     { it: "she is taken ill", befalls: (scene, worker) => setInt(scene, worker, RESIDENT_INT.flags, FLAG.injured), shown: 1, kinds: [OUT] },
-    { it: "her shift ends", befalls: (scene, worker) => setInt(scene, worker, RESIDENT_INT.nextDecisionTick, tickAt(scene.state.seconds) + 1), shown: 1, kinds: [OUT] },
+    // With work still among her choices she may well go on with it when she thinks again.
+    { it: "her shift ends", befalls: (scene, worker) => { setInt(scene, worker, RESIDENT_INT.flags, FLAG.laidOff); setInt(scene, worker, RESIDENT_INT.nextDecisionTick, tickAt(scene.state.seconds) + 1); }, shown: 1, kinds: [OUT] },
   ];
 
   // mutation: sed -i 's/^    this.befell?.(resident, OUT_HOW.fell);$//' src/game/ai/civilians/civilian-crowd.ts

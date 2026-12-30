@@ -1,12 +1,16 @@
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { clamp, wrapPi } from "../../kernel/scalar.ts";
 import { chargeBoost, clearDrive, idleDrive, type DriveInput } from "../../vehicle/car-drive.ts";
+import { SURFACES } from "../../world/catalog.ts";
+import { SURFACE } from "../../world/constants.ts";
 import type { ClassStats } from "../../vehicle/vehicle-classes.ts";
 import type { RoadNetwork } from "../../world/openworld/openworld-roads.ts";
+import { pursuitSteer } from "../cop-brain.ts";
 import type { AiCar } from "../derby-ai.ts";
 import { brakeForPeople } from "../openworld-crime/pursuit-driver.ts";
 import { Pedals } from "../pedals.ts";
-import { easeNow } from "../road-grip.ts";
+import { turnRate } from "../race-ai.ts";
+import { easeNow, easeWheel, roadNow } from "../road-grip.ts";
 import { CourseDriver } from "./city-course.ts";
 import { PERSON_GAP, PERSON_REACH } from "./traffic-constants.ts";
 import type { TrafficDriver } from "./traffic-driver.ts";
@@ -18,11 +22,18 @@ const DASH = { done: 13, seconds: 3, turning: 5.5, over: 0.3, room: 16, beside: 
 /** The nitro she keeps for later. */
 const DASH_LEAVES = 0.3;
 /**
- * Not `moved` m on for `chased` s with the police behind her, `free` s without, she is boxed in: she shoves ahead for `ahead` s and back for `rolls` s by turns at up to `speed` m/s, her nose `off` rad (at `turn` rad/s) out of the
+ * Not `moved` m on for `chased` s with the police behind her, `free` s without or before somebody on foot, she is boxed in: she shoves ahead for `ahead` s and back for `rolls` s by turns at up to `speed` m/s, her nose `off` rad (at `turn` rad/s) out of the
  * street's line to its middle, in the second half of the time to its curb, until she is `out` m from there and within `lined` rad of the street's line, where a route begins. After `seconds` of it she gets out. Slower than rolling back in a space (`SHUFFLE.speed`) is not getting on.
  */
-export const SHOVE = { moved: 0.5, chased: 1, free: 4, ahead: 1, rolls: 0.8, speed: 8, off: 0.6, turn: 2, out: 6, lined: 0.2, seconds: 8 } as const;
+export const SHOVE = { moved: 0.5, chased: 1, free: 1.5, ahead: 1, rolls: 0.8, speed: 8, off: 0.6, turn: 2, out: 6, lined: 0.2, seconds: 8 } as const;
 const QUARTER_TURN = Math.PI / 2;
+
+/**
+ * Somebody on foot is in her way within `beside` m of her line, as far ahead as she comes in `seconds` s (`least` to `most` m): she steers for the first of `ROUND_TURNS` (rad), to either side, that leads past them with nobody and no car within
+ * `beside` m, on the road, `offCurb` m from its curb. More than the brake for people minds beside a line (`CAR_AVOID_SWATH`), so that it lets her go on past them.
+ */
+const ROUND = { seconds: 1.6, least: 10, most: 25, beside: 3.2, offCurb: 1.2 } as const;
+const ROUND_TURNS = [0.1, 0.2, 0.32, 0.45, 0.6] as const;
 
 /** What she is doing at the wheel. */
 const DOES = { drives: 0, course: 1, shoves: 2, givesUp: 3 } as const;
@@ -147,21 +158,45 @@ export class GetawayDriver {
     const input = this.course.drive(self, cars, dt);
     if (input === null) this.leaveCourse(slot);
     // The race's brain knows of nobody on foot.
-    else brakeForPeople(this.driver, this.pedals, self, self.x + self.vx, self.z + self.vz, input);
+    else this.passPeople(self, cars, cls, input);
     return input;
   }
 
-  /** She has not got on for a while, and nobody on foot is the reason. */
+  /** Whatever `out` has car `self` do, she goes round whoever is on foot in her way, and slower as far as that needs; before one there is no way round she stops. */
+  passPeople(self: AiCar, cars: readonly AiCar[], cls: ClassStats, out: DriveInput): void {
+    const speed = hypot2(self.vx, self.vz);
+    const look = clamp(ROUND.seconds * speed, ROUND.least, ROUND.most);
+    const ahead = this.driver.clearOfPeople(self.x, self.z, self.yaw, look, ROUND.beside);
+    if (ahead < look) {
+      const past = ahead + ROUND.beside;
+      for (let at = 0; at < 2 * ROUND_TURNS.length; at++) {
+        const turn = (at % 2 === 0 ? 1 : -1) * ROUND_TURNS[at >> 1]!;
+        const yaw = self.yaw + turn;
+        if (this.driver.clearOfPeople(self.x, self.z, yaw, past, ROUND.beside) < past || !hasRoom(self, cars, yaw, past, ROUND.beside) || !this.isRoad(self.x + ahead * detSin(yaw), self.z + ahead * detCos(yaw))) continue;
+        out.steer = pursuitSteer(turn, look / 4, speed, turnRate(cls, speed, roadNow(SURFACES[SURFACE.asphalt])));
+        easeWheel(cls, speed, roadNow(SURFACES[SURFACE.asphalt]), out);
+        break;
+      }
+    }
+    brakeForPeople(this.driver, this.pedals, self, self.x + self.vx, self.z + self.vz, out);
+  }
+
+  private isRoad(x: number, z: number): boolean {
+    const { junctionX, junctionZ, boxHalf } = this.network;
+    const half = boxHalf - ROUND.offCurb;
+    return Math.abs(nearestLine(junctionX, x)) < half || Math.abs(nearestLine(junctionZ, z)) < half;
+  }
+
+  /** She has not got on for a while; where somebody on foot before her is the reason, for `SHOVE.free` s: whoever crosses is gone by then, and round one who stays she finds a way (`shove` goes over nobody). */
   private isBoxedIn(slot: number, self: AiCar, patience: number, dt: number): boolean {
-    const isOn = hypot2(self.x - this.atX[slot]!, self.z - this.atZ[slot]!) > SHOVE.moved;
-    if (isOn || this.roomToPeople(self, self.yaw) < 2 * PERSON_GAP) {
+    if (hypot2(self.x - this.atX[slot]!, self.z - this.atZ[slot]!) > SHOVE.moved) {
       this.atX[slot] = self.x;
       this.atZ[slot] = self.z;
       this.stood[slot] = 0;
       return false;
     }
     this.stood[slot] = this.stood[slot]! + dt;
-    return this.stood[slot]! > patience;
+    return this.stood[slot]! > (this.roomToPeople(self, self.yaw) < 2 * PERSON_GAP ? Math.max(patience, SHOVE.free) : patience);
   }
 
   private roomToPeople(self: AiCar, yaw: number): number {
@@ -218,7 +253,7 @@ export class GetawayDriver {
     const along = self.vx * detSin(self.yaw) + self.vz * detCos(self.yaw);
     if (input.brake > 0 && along > DASH.turning) return input;
     if (along >= DASH.done) this.dashLeft[slot] = 0;
-    if (this.roomToPeople(self, self.yaw) < 2 * PERSON_GAP || !hasRoomAhead(self, cars)) return input;
+    if (this.roomToPeople(self, self.yaw) < 2 * PERSON_GAP || !hasRoom(self, cars, self.yaw, DASH.room, DASH.beside)) return input;
     const pushes = along < (Math.abs(input.steer) > DASH.over ? DASH.turning : DASH.done);
     input.brake = 0;
     if (pushes) input.throttle = 1;
@@ -228,14 +263,15 @@ export class GetawayDriver {
   }
 }
 
-function hasRoomAhead(self: AiCar, cars: readonly AiCar[]): boolean {
-  const sin = detSin(self.yaw);
-  const cos = detCos(self.yaw);
+/** Whether no car is within `beside` m of the line of `length` m from car `self` along `yaw`. */
+function hasRoom(self: AiCar, cars: readonly AiCar[], yaw: number, length: number, beside: number): boolean {
+  const sin = detSin(yaw);
+  const cos = detCos(yaw);
   for (let index = 0; index < cars.length; index++) {
     const dx = cars[index]!.x - self.x;
     const dz = cars[index]!.z - self.z;
     const ahead = dx * sin + dz * cos;
-    if (ahead > 0 && ahead < DASH.room && Math.abs(dx * cos - dz * sin) < DASH.beside) return false;
+    if (ahead > 0 && ahead < length && Math.abs(dx * cos - dz * sin) < beside) return false;
   }
   return true;
 }

@@ -163,10 +163,10 @@ const HEM_TOP = 0.997;
 const HEM_LIP = 0.99;
 const HEM_OUT = 0.009;
 
-/** Where a short sleeve ends on the arm (m): half way down the upper arm, as the reference tee's. Its hem is a thin lip over the hung sleeve, its top below the shoulder's blend. */
-export const SHORT_SLEEVE_END = 1.19;
-const SLEEVE_TOP = 1.21;
-const SLEEVE_FLARE = 1.2;
+/** Where a short sleeve ends on the arm (m): half way down the upper arm, as the reference tee's. Its hem is a thin lip over the hung sleeve, its top below the shoulder's blend, armpit and all. */
+export const SHORT_SLEEVE_END = 1.165;
+const SLEEVE_TOP = 1.185;
+const SLEEVE_FLARE = 1.175;
 const SLEEVE_OUT = 0.006;
 /** A long sleeve ends here (m, the man's rest: the cut, vertex for vertex the same wrist on every build). */
 export const LONG_SLEEVE_END = 0.79;
@@ -217,25 +217,43 @@ const TOE_OUT = 0.019;
  * sleeve narrows only part way to the wrist. Each body vertex moves its `share` of the way (a sleeve fades out across the shoulder's blend, no ledge at its
  * top), and is never pushed nearer the body's middle than `gap` m (none at `from`, all of it at `to`), so two hung legs falling from pressed thighs part.
  * One that `rests` is never wider at a height than the body's widest from `from` down to there: it falls from a belly instead of standing off the chest above it.
+ * One that `leans` falls about the line its limb hangs in, not about a plumb line: an arm leans out from the shoulder.
  */
-type Hang = { taken: (fit: Fit, side: number) => Take; share: (fit: Fit, side: number) => (vertex: number) => number; sides: readonly number[]; from: number; to: number; fade: number; ease: readonly [number, number]; keep: number; gap: number; rests: boolean };
+type Hang = { taken: (fit: Fit, side: number) => Take; share: (fit: Fit, side: number) => (vertex: number) => number; sides: readonly number[]; from: number; to: number; fade: number; ease: readonly [number, number]; keep: number; gap: number; rests: boolean; leans: boolean };
 /** The tee falls from under the pecs to its hem (above them the chest is the shoulders' blend), a sleeve from the deltoid narrowing to its cuff as the reference's do (a short one is cut at its end), the jeans from the thigh to the hem. */
 const HANGS: readonly Hang[] = [
-  { taken: torsoOf, share: (fit) => (vertex) => (torsoOf(fit)(vertex) ? 1 : 0), sides: [0], from: 1.25, to: HEM_TOP, fade: 0.04, ease: [0.004, 0.008], keep: 0, gap: 0, rests: true },
-  { taken: armOf, share: (fit, side) => (vertex) => ((fit.tpose[vertex * 3]! < 0 ? -1 : 1) === side ? fit.shoulderWeight[vertex]! : 0), sides: [-1, 1], from: 1.24, to: SLEEVE_HANG_TO, fade: 0.04, ease: [0.008, 0], keep: 0.65, gap: 0, rests: false },
-  { taken: legOf, share: (fit, side) => (vertex) => (legOf(fit, side)(vertex) ? 1 : 0), sides: [-1, 1], from: 0.7, to: LEG_HANG_TO, fade: 0.1, ease: [0.01, 0.012], keep: 0.85, gap: LEG_GAP, rests: false },
+  { taken: torsoOf, share: (fit) => (vertex) => (torsoOf(fit)(vertex) ? 1 : 0), sides: [0], from: 1.25, to: HEM_TOP, fade: 0.04, ease: [0.004, 0.008], keep: 0, gap: 0, rests: true, leans: false },
+  { taken: armOf, share: (fit, side) => (vertex) => ((fit.tpose[vertex * 3]! < 0 ? -1 : 1) === side ? fit.shoulderWeight[vertex]! : 0), sides: [-1, 1], from: 1.24, to: SLEEVE_HANG_TO, fade: 0.07, ease: [0.008, 0], keep: 0.65, gap: 0, rests: false, leans: true },
+  { taken: legOf, share: (fit, side) => (vertex) => (legOf(fit, side)(vertex) ? 1 : 0), sides: [-1, 1], from: 0.7, to: LEG_HANG_TO, fade: 0.1, ease: [0.01, 0.012], keep: 0.85, gap: LEG_GAP, rests: false, leans: false },
 ];
 /** Sides of the polygons a hang's width is read off, between which it is interpolated by angle. */
 const HANG_SIDES = 32;
 /** A hang's top holds the body's widest (per side) down the upper half of its stretch, read this often (m): a tee falls from the pecs and the lats alike, a sleeve over the biceps. */
 const HANG_TOP_STEP = 0.02;
 
-/** Radii (one per `HANG_SIDES` side about (x, z)) holding the sections of `triangles` from `from` down to `from - n * HANG_TOP_STEP`, for each n while that stays above `to`. */
-function widestDown(fit: Fit, triangles: readonly number[], from: number, to: number, x: number, z: number): number[][] {
-  const widest = [sectionRadii(fit, triangles, from, x, z, HANG_SIDES)];
+/** The line a hang falls about: its (x, z) at height `y`. */
+type Axis = (y: number) => readonly [x: number, z: number];
+
+/** `hang`'s line on `fit`: upright through the middle of its stretch, or, where it `leans`, through its limb's middle a quarter of the way down (over that the shoulder's blend has part of the arm's section) and at its end. */
+function hangAxis(fit: Fit, triangles: readonly number[], { from, to, leans }: Hang): Axis {
+  if (!leans) {
+    const middle = sectionMiddle(fit, triangles, (from + to) / 2);
+    return () => middle;
+  }
+  const whole = from - (from - to) / 4;
+  const [upper, lower] = [sectionMiddle(fit, triangles, whole), sectionMiddle(fit, triangles, to)];
+  return (y) => {
+    const down = (whole - y) / (whole - to);
+    return [upper[0] + down * (lower[0] - upper[0]), upper[1] + down * (lower[1] - upper[1])];
+  };
+}
+
+/** Radii (one per `HANG_SIDES` side about `axis`) holding the sections of `triangles` from `from` down to `from - n * HANG_TOP_STEP`, for each n while that stays above `to`. */
+function widestDown(fit: Fit, triangles: readonly number[], from: number, to: number, axis: Axis): number[][] {
+  const widest = [sectionRadii(fit, triangles, from, ...axis(from), HANG_SIDES)];
   for (let n = 1; from - n * HANG_TOP_STEP > to; n++) {
-    const above = widest[n - 1]!;
-    widest.push(sectionRadii(fit, triangles, from - n * HANG_TOP_STEP, x, z, HANG_SIDES).map((radius, k) => Math.max(radius, above[k]!)));
+    const [above, y] = [widest[n - 1]!, from - n * HANG_TOP_STEP];
+    widest.push(sectionRadii(fit, triangles, y, ...axis(y), HANG_SIDES).map((radius, k) => Math.max(radius, above[k]!)));
   }
   return widest;
 }
@@ -253,12 +271,13 @@ export function hangOffsets(fit: Fit): Float32Array {
       const shareOf = hang.share(fit, side);
       const triangles = takenTriangles(taken);
       const middle = (hang.from + hang.to) / 2;
-      const [x, z] = sectionMiddle(fit, triangles, middle);
-      const widest = widestDown(fit, triangles, hang.from, hang.to, x, z);
-      const [top, bottom] = [widest[Math.ceil((hang.from - middle) / HANG_TOP_STEP) - 1]!, sectionRadii(fit, triangles, hang.to, x, z, HANG_SIDES)];
+      const axis = hangAxis(fit, triangles, hang);
+      const widest = widestDown(fit, triangles, hang.from, hang.to, axis);
+      const [top, bottom] = [widest[Math.ceil((hang.from - middle) / HANG_TOP_STEP) - 1]!, sectionRadii(fit, triangles, hang.to, ...axis(hang.to), HANG_SIDES)];
       for (let i = 0; i < BODY_VERTICES; i++) {
         const [y, share] = [fit.rest[i * 3 + 1]!, shareOf(i)];
         if (y < hang.to || y > hang.from + hang.fade || share === 0) continue;
+        const [x, z] = axis(y);
         const [dx, dz] = [fit.rest[i * 3]! - x, fit.rest[i * 3 + 2]! - z];
         const at = (((Math.atan2(dz, dx) / step - 0.5) % HANG_SIDES) + HANG_SIDES) % HANG_SIDES;
         const [k, f] = [Math.floor(at), at - Math.floor(at)];
@@ -289,7 +308,7 @@ const hangs = new WeakMap<Fit, Float32Array>();
  * uniform shirt stand further off than a tee; both trousers hang as jeans do, so one dress shoe and hem fit under either.
  */
 const TROUSERS_HANG = 1;
-export const SUIT_HANG = [1.8, TROUSERS_HANG] as const;
+export const SUIT_HANG = [1.2, TROUSERS_HANG] as const;
 export const UNIFORM_HANG = [1.3, TROUSERS_HANG] as const;
 
 /** `fit` with its body hung out by `hangOffsets`, the legs taking `share[1]` of it and the rest `share[0]` (the shader's split): what the clothes over a hung body are fitted over. */

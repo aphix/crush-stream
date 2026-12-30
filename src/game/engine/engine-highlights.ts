@@ -250,7 +250,10 @@ export type ReelHost = {
 /** A clip ready to play. `id` names it for as long as the director holds it (every loop of a reel, and its solo view, are the same id); `from` is how it came (the results reel, a saved highlight). */
 type Prepared = { id: number; from: "reel" | "saved"; clip: HighlightClip; sim: ClipSim; tl: Timeline; shots: Shot[] };
 /** `passes`: how many times the clip plays before the view ends by itself (Infinity: until `back`); `back` hears whether it ended that way. */
-type Solo = Prepared & { startAt: number; back: (ended: boolean) => void; passes: number };
+type Solo = Prepared & { startAt: number; frameAt: number; back: (ended: boolean) => void; passes: number };
+
+/** The longest frame (s) a clip watched alone runs on by: the wrecks and their shaders load on its first ones, and its first hit would be over unseen. */
+const SOLO_FRAME_MAX = 0.1;
 
 const NO_CARS: readonly DeformableCar[] = [];
 const _c = new THREE.Vector3();
@@ -455,6 +458,8 @@ export class ReelDirector {
     this.shown ??= this.host.live().map((c) => c.group.visible);
     if (solo) {
       const lap = solo.tl.wall + SOLO_HOLD;
+      solo.startAt += Math.max(0, now - solo.frameAt - SOLO_FRAME_MAX);
+      solo.frameAt = now;
       // A frame's timestamp can precede the click that set `startAt`: a negative t would run pass −1 to its end (its hit).
       const t = Math.max(0, now - solo.startAt);
       const pass = Math.floor(t / lap);
@@ -583,7 +588,7 @@ export class ReelDirector {
   }
 
   private soloOf(p: Prepared, now: number, back: (ended: boolean) => void, passes: number): void {
-    this.solo = { ...p, startAt: now, back, passes };
+    this.solo = { ...p, startAt: now, frameAt: now, back, passes };
     this.cur = null;
   }
 

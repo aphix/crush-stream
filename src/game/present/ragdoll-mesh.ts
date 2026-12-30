@@ -5,13 +5,13 @@ import { PARTS, PERSON, type Rig } from "./ragdoll-body.ts";
 import { rigOfLook } from "./ragdoll-rigs.ts";
 import { applySpray, BARE_SPRAY, sprayUniforms, type SprayBitmap } from "./spray.ts";
 import { PERSON_SPRAY } from "../match/look-data.ts";
-import { BODY_REACH_M, BARE, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, HEAD, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, skinPoint, WHISKERS } from "./dummy-rig.ts";
+import { BODY_REACH_M, BARE, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, HEAD, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, skinPoint, TIED, WHISKERS } from "./dummy-rig.ts";
 import { hash16 } from "./civilian-gaze-constants.ts";
 import type { FadeDoors } from "./fade-doors.ts";
 import { dressRow } from "./dummy-dress.ts";
 import { DummyEyes } from "./dummy-eyes.ts";
 import { writePerson } from "./dummy-person.ts";
-import { BustSprings } from "./dummy-jiggle.ts";
+import { BustSprings, FIGURE_TIME } from "./dummy-jiggle.ts";
 import { armShort, CLOSED_AT, closeHand, HOLDING, LEAN_OUT_AT, LEAN_UP_AT, palmRest } from "./hand-close.ts";
 import { heldItem } from "../world/openworld/held-items.ts";
 import { applyDolls } from "./dummy-shader.ts";
@@ -58,13 +58,13 @@ function floatsOf(geometry: THREE.BufferGeometry, name: string, size: number): F
   return attribute.array;
 }
 
-/** The head's optional parts (whiskers, cap, bare, shades) change no vertex a seat is made of: the seat table's key leaves them out. */
-const HEAD_FLAGS = WHISKERS | CAPPED | BARE | SHADES;
+/** The head's optional parts (whiskers, cap, bare, shades) and a tie change no vertex a seat is made of: the seat table's key leaves them out. */
+const SEATLESS_FLAGS = WHISKERS | CAPPED | BARE | SHADES | TIED;
 const OUTFIT_COUNT = Object.keys(OUTFIT).length;
 
 /** The seat table's key of the row at float `at`: its build and outfit flags, hang and cuts (the bits of the floats, mixed), not its colours or face. Allocates nothing. */
 function seatKeyOf(rows: Float32Array, bits: Int32Array, at: number): number {
-  let key = (rows[at + FLAGS_AT * 4]! | 0) & ~HEAD_FLAGS;
+  let key = (rows[at + FLAGS_AT * 4]! | 0) & ~SEATLESS_FLAGS;
   key = Math.imul(key ^ bits[at + FLAGS_AT * 4 + 2]!, 0x9e3779b1);
   key = Math.imul(key ^ bits[at + FLAGS_AT * 4 + 3]!, 0x85ebca6b);
   key = Math.imul(key ^ bits[at + CUTS_AT * 4]!, 0xc2b2ae35);
@@ -222,8 +222,6 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
   private headsPosed = 0;
   /** The wall clock (s) at the last jiggle. */
   private clock = 0;
-  /** The sim's share of wall time (the engine sets it each frame): in slow-mo the bust moves as slowly as the body. */
-  timeScale = 1;
   private readonly dolls: THREE.DataTexture;
   /** Per slot, its row's span in `rows` (floats), kept to hand three's update ranges without making one a frame. */
   private readonly rowRanges: { start: number; count: number }[];
@@ -298,9 +296,9 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     for (let s = 0; s < this.count; s++) ranges.push(this.rowRanges[s]!);
   }
 
-  /** Everybody out stepped `dt` wall seconds, slowed by `timeScale`. The rows upload only when something moved; the shadow pass has sent them already, so only eyes whose head no pose moved (the garage's) are written here. */
+  /** Everybody out stepped `dt` wall seconds, slowed by `FIGURE_TIME`. The rows upload only when something moved; the shadow pass has sent them already, so only eyes whose head no pose moved (the garage's) are written here. */
   jiggle(dt: number): void {
-    dt *= this.timeScale;
+    dt *= FIGURE_TIME.scale;
     this.watch.advance(this.count, dt);
     let moved = false;
     for (let s = 0; s < this.count; s++) {

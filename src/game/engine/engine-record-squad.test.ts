@@ -175,6 +175,38 @@ describe("given the squad running out of the White House when the clip starts, o
     expect(moving, `${moving} steps with a guard running out`).toBeGreaterThan(0.5 / H);
   });
 
+  // Seen in review, 2026-12-29: in slow motion the guards stood still and then hopped, once a step.
+  // mutation: sed -i 's/^    if (this.squad) this.standSquad(this.squad, u);$//' src/game/engine/engine-replay.ts
+  // mutation: sed -i 's/^    if (this.squad) this.standSquad(this.squad, 1);$//' src/game/engine/engine-replay.ts
+  it("when ten frames are drawn a step, then a guard running out moves a tenth of the step's way on each, and the squad steps on from where the step left it", () => {
+    const sim = new ClipSim(run.clip, run.clip.cars.map((c) => run.cars[c.slot]!), { dress: () => {}, collide: () => {}, guards: () => spec, blend: new PoseBlend() });
+    sim.restart();
+    /** Every guard's x, then every guard's z. */
+    const places = (): number[] => [...sim.squad!.guardX, ...sim.squad!.guardZ];
+    let ran = 0;
+    for (let step = 0; step < 1 / H; step++) {
+      const from = sim.time;
+      const began = places();
+      const was = places();
+      let most = 0;
+      for (let k = 1; k <= 10; k++) {
+        sim.advanceTo(from + (H * k) / 10);
+        sim.present(from + (H * k) / 10);
+        for (const [i, at] of places().entries()) {
+          most = Math.max(most, Math.abs(at - was[i]!));
+          was[i] = at;
+        }
+      }
+      const way = Math.max(...was.map((now, i) => Math.abs(now - began[i]!)));
+      if (way > 0.5) continue;
+      if (way > 0.005) ran++;
+      expect(most, `the most on one frame of step ${step} (m)`).toBeLessThan(0.15 * way + 1e-9);
+      const left = [...frames[step]!.x, ...frames[step]!.z];
+      expect(places().every((at, i) => Math.abs(at - left[i]!) < 1e-9), `where step ${step} leaves them`).toBe(true);
+    }
+    expect(ran, "control: steps with somebody running").toBeGreaterThan(50);
+  });
+
   it("when the guard run down before the clip is checked in every step, then he is never standing", () => {
     for (const f of frames) {
       expect(f.mode[DOWN_GUARD], `step ${f.step}`).toBe(GUARD_DOWN);

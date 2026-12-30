@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import type { DeformableCar } from "../vehicle/car.ts";
 import { PLATFORM_CAMERA } from "../vehicle/car-styles/platform.ts";
 import { CAR_STYLES } from "../vehicle/car-variants.ts";
 import { GROUND_PAINT_PREFABS, PREFABS } from "../world/catalog.ts";
@@ -15,7 +16,10 @@ import { parseTrack } from "../world/track-schema.ts";
 import { Track } from "../world/track.ts";
 import { EyeClear } from "./eye-clear.ts";
 import { inside } from "./sight-scratch.test-util.ts";
-import { camUsable, occluder, raceSight, solid } from "./spectate-cam.ts";
+import { ChaseSolids } from "./chase-solids.ts";
+import { CityFilmCam } from "./city-film-cam.ts";
+import { ShotCam } from "./shot-cam.ts";
+import { camUsable, CINE, occluder, raceSight, type Sight, solid, SpotSearch } from "./spectate-cam.ts";
 import { canopyOf, treeOf } from "./street-trees.ts";
 
 import { detCos, detSin } from "../kernel/physics-core.js";
@@ -47,6 +51,23 @@ function chaseOf(x: number, z: number, yaw: number) {
 /** (x, z) at a chest's height (m). */
 const at3 = ([x, z]: readonly [number, number]): [number, number, number] => [x, 1.3, z];
 
+/** A search with one spot, `at`, from which `target` must be seen. */
+class OneSpot extends SpotSearch<null> {
+  readonly at = new THREE.Vector3();
+  readonly target = new THREE.Vector3();
+  protected open(): number {
+    return 1;
+  }
+  protected spotAt(): boolean {
+    this.spot.copy(this.at);
+    return true;
+  }
+  protected places(): number {
+    this.target.toArray(this.lines.points);
+    return 1;
+  }
+}
+
 describe("given the open world's course, its crossings painted on the road", () => {
   it("when the solids the cameras keep clear of are read, then no crossing's paint stands up as one", () => {
     const standing = crossings.filter((prop) => solid(sight, prop.x, prop.y + OVER_PAINT_M, prop.z, 0));
@@ -54,7 +75,7 @@ describe("given the open world's course, its crossings painted on the road", () 
     expect(standing.map((prop) => `${prop.x.toFixed(1)},${prop.z.toFixed(1)}`), "crossings a solid stands over").toEqual([]);
   });
 
-  // mutation: replace ` || inLeaves(s, eye, target)` by nothing in src/game/present/spectate-cam.ts
+  // mutation: replace ` || inLeaves(s, eye, target, leafless)` by nothing in src/game/present/spectate-cam.ts
   it("when a still camera is offered a spot in any lump of a street tree's leaves, then it is refused; the same spot with the leaves away is often good, and past the leaves it may look", () => {
     const bare = { ...sight, leaves: undefined };
     const at = new THREE.Vector3();
@@ -80,6 +101,63 @@ describe("given the open world's course, its crossings painted on the road", () 
     expect(spots, "lumps of leaves").toBeGreaterThan(300);
     expect(goodBare / spots, "share good without leaves").toBeGreaterThan(0.2);
     expect(past, "spots that look past leaves").toBeGreaterThan(50);
+  });
+
+  // Seen in the film of 2026-12-29: the high shot of a crash in the rain stood eight seconds with a tree's crown before the cars.
+  // mutation: sed -i 's/car.velocity, SHOT_AHEAD, Infinity)/car.velocity, SHOT_AHEAD)/' src/game/present/shot-cam.ts
+  // mutation: sed -i 's/vel, horizon, Infinity) \&\& _lines/vel, horizon) \&\& _lines/' src/game/present/spectate-cam.ts
+  it("when a high shot of a car beside any street tree is found, or a crash cut is offered a line through its leaves, then no crown stands between the lens and the car", () => {
+    const leaves = sight.leaves!;
+    const bare = { ...sight, leaves: undefined };
+    const still = new THREE.Vector3();
+    const cam = new ShotCam();
+    const [eye, at] = [new THREE.Vector3(), new THREE.Vector3()];
+    let [found, through, hidden] = [0, 0, 0];
+    for (let lump = 0; lump < leaves.length; lump += 5) {
+      const [x, y, z] = [leaves[lump]!, leaves[lump + 1]!, leaves[lump + 2]!];
+      const car = { group: { position: at.set(x + 3, 0, z + 3).clone() }, velocity: still } as unknown as DeformableCar;
+      const shot = { kind: "high" as const, mount: 0, angle: lump, seed: 1 };
+      cam.frame(shot, car, sight, x + 3, z + 3, []);
+      at.set(x + 3, CINE.aimUp, z + 3);
+      if (cam.found) found++;
+      if (cam.found && !camUsable(sight, cam["highEye"], at, still, 0)) hidden++;
+      // The same slope down through the lump's middle to a car on the ground.
+      eye.set(x + 12, y + 4, z);
+      at.set(x - 3 * (y - 1), 1, z);
+      if (!camUsable(bare, eye, at, still, 0)) continue;
+      through++;
+      if (camUsable(sight, eye, at, still, 0)) hidden++;
+    }
+    expect(found, "control: high shots found").toBeGreaterThan(100);
+    expect(through, "control: lines through leaves, good without them").toBeGreaterThan(50);
+    expect(hidden, "shots with leaves before the car").toBe(0);
+  });
+
+  // Seen in review, 2026-12-29: the Auto camera and the trackside ones search their spots another way, which never asked about leaves.
+  // mutation: sed -i 's/^      if (inLeaves(s, this.spot, .*) continue;$//' src/game/present/spectate-cam.ts
+  it("when a search for a spot is offered the middle of any street tree's leaves, then it takes none; with the leaves away it takes many", () => {
+    const bare = { ...sight, leaves: undefined };
+    const search = new OneSpot(0.5);
+    const leaves = sight.leaves!;
+    const taken = (s: Sight): number => {
+      let count = 0;
+      for (let at = 0; at < leaves.length; at += 5) {
+        search.at.set(leaves[at]!, leaves[at + 1]!, leaves[at + 2]!);
+        search.target.set(search.at.x + 6, 1, search.at.z + 2);
+        if (search.pick(s, null) === "found") count++;
+      }
+      return count;
+    };
+    expect(taken(bare), "spots taken without leaves").toBeGreaterThan(50);
+    expect(taken(sight), "spots taken in the leaves").toBe(0);
+  });
+
+  // mutation: sed -i 's/^      s.leaves = course.leaves;$//' src/game/present/chase-solids.ts
+  // mutation: sed -i 's/^    around.leaves = sight.leaves;$//' src/game/present/city-film-cam.ts
+  it("when the Auto camera looks round its subject, then the street trees' leaves are among what it sees", () => {
+    const spots = new CityFilmCam(1, () => false)["spots"];
+    spots["look"]({ x: 0, y: 0, z: 0, aimUp: 1, car: null } as Parameters<(typeof spots)["begin"]>[0], new ChaseSolids(() => {}).frame(sight, false, null, null));
+    expect(spots["around"].leaves).toBe(sight.leaves);
   });
 
   it("when the player's car stands on a crossing, then the chase eye keeps the chase view's distance and does not close on the cab", () => {

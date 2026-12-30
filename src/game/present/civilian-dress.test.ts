@@ -5,12 +5,12 @@ import { LOOK, POLICE_HASH } from "../ai/civilians/civilian-crowd-constants.ts";
 import { colouringOf, descentOf } from "../ai/civilians/civilian-descent.ts";
 import { MARK } from "../ai/civilians/civilian-marks.ts";
 import { HOUSE_CLOTHES, WINTER_WEAR } from "../ai/civilians/winter-wear.ts";
-import { ATTIRE } from "./civilian-art-constants.ts";
+import { ATTIRE, TIE_COLOURS } from "./civilian-art-constants.ts";
 import { dressOfLook, dressOfPerson, isPoliceLook, skinOfLook } from "./civilian-dress.ts";
-import { GREY_HAIRS, HAIRS, OUTFIT, type DriverLook } from "./driver-look.ts";
+import { FRONT, GREY_HAIRS, HAIRS, OUTFIT, type DriverLook } from "./driver-look.ts";
 import { COP_LOOK, dressRow } from "./dummy-dress.ts";
 import { FACE } from "./dummy-faces.ts";
-import { CUTS_AT, FLAGS_AT, HEELS, ROW_TEXELS, SHORT_SLEEVES } from "./dummy-rig.ts";
+import { CUTS_AT, FLAGS_AT, HEELS, ROW_TEXELS, SHORT_SLEEVES, TIED } from "./dummy-rig.ts";
 
 const LOOKS = 2000;
 const LOOK_STEP = 0x9e3779b1;
@@ -23,6 +23,67 @@ function dressed(look: number): { person: DriverLook; attire: number } {
   const person = blankLook();
   return { person, attire: dressOfLook(look, person) };
 }
+
+/** Look `look` as a person of `age` with marks `marks` is dressed, over whatever `out` held. */
+function personOf(look: number, age: number, marks: number, out: DriverLook = blankLook()): DriverLook {
+  dressOfPerson(look, 0, marks, age, out);
+  return out;
+}
+
+/** What sets a person apart from others in her attire, as text. */
+const setApart = (person: DriverLook): string => `tie ${person.tie}, accent ${person.accent}, front ${person.front}`;
+const PLAIN = "tie undefined, accent undefined, front undefined";
+
+describe("given grown-ups in the same attire", () => {
+  const grown = looks.map((look) => personOf(look, 30, 0));
+
+  // mutation: sed -i 's/^    out.tie = third < TIELESS_DRAWS ? null : .*/    out.tie = 0x7a2d16;/' src/game/present/civilian-dress.ts
+  it("when they are dressed, then suits have ties of every colour and some have none, and tees and long sleeves have every front", () => {
+    const suits = grown.filter((person) => person.outfit === OUTFIT.SUIT);
+    for (const colour of TIE_COLOURS) expect(suits.some((person) => person.tie === colour), `a tie of ${colour.toString(16)}`).toBe(true);
+    expect(suits.some((person) => person.tie === null), "a suit with no tie").toBe(true);
+    for (const [name, front] of Object.entries(FRONT)) expect(grown.filter((person) => person.front === front).length, `tops: ${name}`).toBeGreaterThan(LOOKS / 50);
+  });
+
+  // mutation: sed -i 's/^  out.front = undefined;//' src/game/present/civilian-dress.ts
+  it("when one is dressed over whoever was dressed there before, then nothing of the other's clothes is left on her", () => {
+    const reused = blankLook();
+    for (const [i, look] of looks.entries()) expect(setApart(personOf(look, 30, 0, reused)), `look ${i}`).toBe(setApart(grown[i]!));
+  });
+
+  // mutation: sed -i 's/^const WARDROBE_SALT = 0x3c6ef372;/const WARDROBE_SALT = 0;/; s/  const draws = scrambleLook(look ^ WARDROBE_SALT);/  const draws = scrambleLook(look ^ WARDROBE_SALT); out.shirt = draws;/' src/game/present/civilian-dress.ts
+  it("when what sets them apart is left out, then everything else about them is as their look alone draws it", () => {
+    for (const [i, look] of looks.entries()) {
+      const { person } = dressed(look);
+      const kept = [person.woman, person.outfit, person.shirt, person.pants, person.hat, person.shades, person.face, person.skin].join();
+      const now = grown[i]!;
+      expect([now.woman, now.outfit, now.shirt, now.pants, now.hat, now.shades, now.face, now.skin].join(), `look ${i}`).toBe(kept);
+    }
+  });
+});
+
+describe("given those whose clothes are not theirs to choose", () => {
+  // mutation: sed -i 's/  if (!young \&\& mourningDim(marks) === 1) vary(look, attire, out);/  vary(look, attire, out);/' src/game/present/civilian-dress.ts
+  it("when children, mourners, medics, riders and foot cops are dressed, then they have what they had", () => {
+    for (const look of looks) {
+      const { attire } = dressed(look);
+      expect(setApart(personOf(look, 9, 0)), "a child").toBe(PLAIN);
+      expect(setApart(personOf(look, 30, MARK.mourning)), "a mourner").toBe(PLAIN);
+      if (attire === ATTIRE.SCRUBS || attire === ATTIRE.DELIVERY) expect(setApart(personOf(look, 30, 0)), "a medic or a rider").toBe(PLAIN);
+    }
+    expect(setApart(personOf(POLICE_HASH, 30, 0)), "a foot cop").toBe(PLAIN);
+  });
+
+  // mutation: sed -i 's/outfit === OUTFIT.SUIT \&\& look.tie !== null ? TIED : 0/TIED/' src/game/present/dummy-dress.ts
+  it("when somebody in a suit has no tie, then none is drawn on him, and one is on everybody else in a suit", () => {
+    for (const look of looks) {
+      const person = personOf(look, 30, 0);
+      const row = new Float32Array(ROW_TEXELS * 4);
+      dressRow(row, 0, false, person);
+      expect((row[FLAGS_AT * 4]! & TIED) !== 0, "a tie drawn").toBe(person.outfit === OUTFIT.SUIT && person.tie !== null);
+    }
+  });
+});
 
 describe("given two thousand crowd looks", () => {
   const everyone = looks.map(dressed);
