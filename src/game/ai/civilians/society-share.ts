@@ -25,7 +25,7 @@ import {
 } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { cutDwellForDuty, cutDwellForShift, doorTick, onFoot, planLeg } from "./civilian-plan.ts";
-import { ageOf, markDirty, type CityState } from "./civilian-state.ts";
+import { ageOf, isNamed, markDirty, type CityState } from "./civilian-state.ts";
 import { dwellTicksOf } from "./needs.ts";
 import { isAsleep } from "./society-awake.ts";
 import { boardTicks } from "./civilian-leg.ts";
@@ -177,7 +177,7 @@ function hasJustSetOut(state: CityState, resident: number, tick: number): boolea
 function hasRider(state: CityState, driver: number): boolean {
   const owner = intAt(state, driver, RESIDENT_INT.carOwner);
   const leaves = intAt(state, driver, RESIDENT_INT.driveLeaveTick);
-  for (let other = state.cast.length; other < state.capacity; other++) if (other !== driver && intAt(state, other, RESIDENT_INT.carOwner) === owner && intAt(state, other, RESIDENT_INT.driveLeaveTick) === leaves) return true;
+  for (let other = 0; other < state.capacity; other++) if (!isNamed(state, other) && other !== driver && intAt(state, other, RESIDENT_INT.carOwner) === owner && intAt(state, other, RESIDENT_INT.driveLeaveTick) === leaves) return true;
   return false;
 }
 
@@ -209,7 +209,8 @@ function goTheSameWay(state: CityState, one: number, other: number): boolean {
 /** `resident` has just set out on her own: a housemate who is about to drive the same way alone takes her along, or she him if he only walks. */
 export function shareTheWay(state: CityState, resident: number, tick: number): void {
   if (!hasJustSetOut(state, resident, tick)) return;
-  for (let other = state.cast.length; other < state.capacity; other++) {
+  for (let other = 0; other < state.capacity; other++) {
+    if (isNamed(state, other)) continue;
     if (!goTheSameWay(state, resident, other) || intAt(state, other, RESIDENT_INT.alive) === 0 || !hasJustSetOut(state, other, tick)) continue;
     const drives = intAt(state, other, RESIDENT_INT.carOwner) !== NO_PLACE;
     if (!drives && intAt(state, resident, RESIDENT_INT.carOwner) === NO_PLACE) continue;
@@ -220,7 +221,8 @@ export function shareTheWay(state: CityState, resident: number, tick: number): v
 /** `driver`, who has just planned a trip by car alone, takes along the first who is going the same way: a housemate, a colleague or a neighbour with the same shift, whoever would soon go home to the same door or next to it; waited for, a little. */
 export function offerSeats(state: CityState, driver: number, tick: number): void {
   if (!setsOutAlone(state, driver, tick) || hasRider(state, driver)) return;
-  for (let other = state.cast.length; other < state.capacity; other++) {
+  for (let other = 0; other < state.capacity; other++) {
+    if (isNamed(state, other)) continue;
     if (!canCome(state, other, driver, tick) || !wishes(state, other, driver, tick)) continue;
     const late = lateBy(state, other, driver, tick);
     if (late > DRIVER_WAITS) continue;

@@ -20,7 +20,7 @@ import {
 } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { noteEvent } from "./civilian-body.ts";
-import { ageOf, markDirty, residentName, type CityState } from "./civilian-state.ts";
+import { ageOf, isNamed, markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { longestWalkOutTicks } from "./society-aisle.ts";
 import { isMourning } from "./society-family.ts";
 import { bondOf, FRIEND_BOND } from "./society-friends.ts";
@@ -194,7 +194,8 @@ export function holdFuneral(state: CityState, dead: number, tick: number): void 
   const family = spots;
   // Friends first, then those who knew the dead one from work or the usual haunt.
   for (const friends of [true, false]) {
-    for (let other = state.cast.length; other < state.capacity && spots < family + FRIENDS; other++) {
+    for (let other = 0; other < state.capacity && spots < family + FRIENDS; other++) {
+      if (isNamed(state, other)) continue;
       if (other === dead || intAt(state, other, RESIDENT_INT.alive) === 0 || !(friends ? bondOf(state, other, dead) >= FRIEND_BOND : hadToDoWith(state, other, dead))) continue;
       if (invite(state, other, serial, spots, day, funeralOf(state, other, tick) !== NEVER_TICK)) spots++;
     }

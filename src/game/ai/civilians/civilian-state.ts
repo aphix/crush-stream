@@ -306,6 +306,11 @@ export function ageOf(state: CityState, resident: number, day: number): number {
   return state.ints[base + RESIDENT_INT.flags]! & FLAG.cast ? -birthDay : Math.floor((day - birthDay) * YEARS_PER_DAY);
 }
 
+/** Whether `resident` is one of the cast, animals too: they keep to their stories, and the city rolls none of its own for them. */
+export function isNamed(state: CityState, resident: number): boolean {
+  return (state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! & FLAG.cast) !== 0;
+}
+
 /** Whether `resident` has no home but the shelter's roof. */
 export function isHomeless(state: CityState, resident: number): boolean {
   return state.index.shelter !== NO_PLACE && state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.home] === state.index.shelter;

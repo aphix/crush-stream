@@ -3,7 +3,7 @@ import { noteEvent } from "./civilian-body.ts";
 import { dayOf } from "./civilian-clock.ts";
 import { FLAG, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, RETIRE_AGE, SPECIES, DEPOSIT_RENTS, RENT } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { ageOf, markDirty, residentName, type CityState, isHomeless } from "./civilian-state.ts";
+import { ageOf, isHomeless, isNamed, markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { childrenElsewhere, homeFor, isOnWayHome, moveHome } from "./society-family.ts";
 import { FRIEND_SLOTS, friendAt } from "./society-friends.ts";
@@ -78,7 +78,8 @@ export function collectRents(state: CityState, day: number, tick: number): void 
     let children = 0;
     let put = 0;
     let due = home % RENT_DAYS === day % RENT_DAYS;
-    for (let resident = state.cast.length; resident < state.capacity; resident++) {
+    for (let resident = 0; resident < state.capacity; resident++) {
+      if (isNamed(state, resident)) continue;
       if (!isPerson(state, resident) || intAt(state, resident, RESIDENT_INT.home) !== home) continue;
       if (ageOf(state, resident, day) < ADULT_AGE) children++;
       else {
@@ -135,7 +136,7 @@ function hostFor(state: CityState, resident: number, day: number): number {
     return place !== home && !state.castHomes.has(place) && intAt(state, host, RESIDENT_INT.rentMissed) <= 0 && state.occupants[place]! < state.index.homeRoom[place]!;
   };
   for (const kin of [intAt(state, resident, RESIDENT_INT.partner), intAt(state, resident, RESIDENT_INT.parent)]) if (hasRoom(kin)) return kin;
-  for (let child = state.cast.length; child < state.capacity; child++) if (intAt(state, child, RESIDENT_INT.parent) === resident && hasRoom(child)) return child;
+  for (let child = 0; child < state.capacity; child++) if (!isNamed(state, child) && intAt(state, child, RESIDENT_INT.parent) === resident && hasRoom(child)) return child;
   for (let slot = 0; slot < FRIEND_SLOTS; slot++) {
     const friend = friendAt(state, resident, slot);
     if (hasRoom(friend) && traitOf(state, friend, TRAIT.generosity) >= OPEN_DOOR) return friend;

@@ -48,7 +48,7 @@ import { childDescent, descentDraws, drawDescent, drawFamilyName, drawFirstName 
 import { residentDraws } from "./civilian-draws.ts";
 import { noteEvent, noteMoment, setInPlaster } from "./civilian-body.ts";
 import { EVENT_CODE, jobTitlesOf } from "./civilian-names.ts";
-import { ageOf, CityState, isHomeless, markDirty, residentName, retractResident } from "./civilian-state.ts";
+import { ageOf, CityState, isHomeless, isNamed, markDirty, residentName, retractResident } from "./civilian-state.ts";
 import { rollCrimeDay } from "./society-crime.ts";
 import { goBackHome, isHeld } from "./society-custody.ts";
 import { adopt, claimBed, foster, grownUpAt, homeFor, isExpecting, isNeededAtHome, isOnWayHome, moveFamily, moveHome } from "./society-family.ts";
@@ -78,13 +78,14 @@ export function diesOfWounds(state: CityState, resident: number, tick: number): 
 
 /** The lowest free slot after the named residents (a dead resident's, or one never lived in), or -1. */
 function firstFreeSlot(state: CityState): number {
-  for (let slot = state.cast.length; slot < state.capacity; slot++) if (intAt(state, slot, RESIDENT_INT.alive) === 0) return slot;
+  for (let slot = 0; slot < state.capacity; slot++) if (!isNamed(state, slot) && intAt(state, slot, RESIDENT_INT.alive) === 0) return slot;
   return -1;
 }
 
 /** The children `home`'s last grown-up leaves behind go to live with the nearest household that has room; with one of the home in the police's hands, until that one is out. */
 function rehomeOrphans(state: CityState, home: number, day: number, tick: number): void {
-  for (let child = state.cast.length; child < state.capacity; child++) {
+  for (let child = 0; child < state.capacity; child++) {
+    if (isNamed(state, child)) continue;
     if (!isLivingPerson(state, child) || intAt(state, child, RESIDENT_INT.home) !== home || ageOf(state, child, day) >= ADULT_AGE) continue;
     const parent = foster(state, home, day);
     if (parent === -1) return;
@@ -223,7 +224,7 @@ function marry(state: CityState, woman: number, man: number, day: number, tick: 
 /** Whether the city has room for one more baby, those on the way counted: asked as one is conceived, so that none has to wait to be born. */
 function hasRoomForBaby(state: CityState): boolean {
   let people = state.alive;
-  for (let resident = state.cast.length; resident < state.capacity; resident++) if (isExpecting(state, resident) && isLivingPerson(state, resident)) people++;
+  for (let resident = 0; resident < state.capacity; resident++) if (!isNamed(state, resident) && isExpecting(state, resident) && isLivingPerson(state, resident)) people++;
   return people < state.targetPopulation * (1 + BIRTH_CAP_SHARE);
 }
 
@@ -421,7 +422,8 @@ export function runGameDay(state: CityState, tick: number): void {
     else if (age >= OLD_AGE) old++;
   }
   const mayConceive = children < CHILDREN_SHARE_MAX * state.targetPopulation;
-  for (let resident = state.cast.length; resident < state.capacity; resident++) {
+  for (let resident = 0; resident < state.capacity; resident++) {
+    if (isNamed(state, resident)) continue;
     if (isLivingPerson(state, resident) && !(intAt(state, resident, RESIDENT_INT.flags) & FLAG.cast)) rollDay(state, resident, mayConceive, day, tick);
   }
   collectRents(state, day, tick);
