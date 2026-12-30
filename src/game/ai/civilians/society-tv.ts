@@ -110,14 +110,14 @@ export class HomeTvs {
     this.company = new Uint8Array(places);
   }
 
-  /** Looks again once a decision tick: whether it did. */
-  update(state: CityState, tick: number): boolean {
+  /** Looks again once a decision tick: whether it did. `atWheel`: 1 by resident for whoever is out in a car though her row has her at home. */
+  update(state: CityState, tick: number, atWheel: Uint8Array | null = null): boolean {
     if (tick === this.tick) return false;
     this.tick = tick;
     this.viewer.fill(-1);
     this.company.fill(0);
     for (let resident = 0; resident < state.capacity; resident++) {
-      if (!isAtLeisure(state, resident, tick)) continue;
+      if (atWheel?.[resident] === 1 || !isAtLeisure(state, resident, tick)) continue;
       const place = intAt(state, resident, RESIDENT_INT.place);
       if (this.viewer[place] === -1) this.viewer[place] = resident;
       else this.company[place] = 1;

@@ -6,6 +6,8 @@ import { ACTIVITY } from "./civilian-activity.ts";
 import { DECISION_HZ, NEED, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { heldOf } from "./civilian-held.ts";
 import type { CityState } from "./civilian-state.ts";
+import { createCrowdPoses } from "./crowd-poses.ts";
+import { canDriveAbout } from "./society-aboard.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { cityMap, newCast, societyMap } from "./society-scenes.test-util.ts";
 import { placeIn, stageResident } from "./society.test-util.ts";
@@ -121,6 +123,33 @@ describe("given a child on the sofa when a grown-up comes in who would sit there
     expect(seen(state, child, tick + 2).seat, "alone, the child sits").toBeGreaterThanOrEqual(0);
     expect(seen(state, grown, tick + 10).seat, "the grown-up").toBeGreaterThanOrEqual(0);
     expect(seen(state, child, tick + 10).reading.placed, "the child on the same seat").toBe(false);
+  });
+});
+
+describe("given somebody alone before her TV when a car about town wants a driver", () => {
+  it("when no player is near enough to see her go, then she may take it, and with one near she may not; nor may she from her bed", () => {
+    const { state, tick, pair } = twoInRooms(16);
+    const [viewer] = pair;
+    state.ints[viewer * RESIDENT_INT_STRIDE + RESIDENT_INT.flags] = 0;
+    const poses = createCrowdPoses(state.capacity);
+    poses.abed[viewer] = 1;
+    poses.activity[viewer] = ACTIVITY.watch;
+    const now = tick + 10;
+    expect(canDriveAbout(state, viewer, poses, now, 60, () => false), "nobody near").toBe(true);
+    expect(canDriveAbout(state, viewer, poses, now, 60, () => true), "a player in the room").toBe(false);
+    poses.activity[viewer] = ACTIVITY.asleep;
+    expect(canDriveAbout(state, viewer, poses, now, 60, () => false), "in bed").toBe(false);
+  });
+
+  it("when the only one at home is out at a wheel, then her TV is off", () => {
+    const { state, tick, tvs, pair } = twoAtHome(16);
+    const atWheel = new Uint8Array(state.capacity);
+    atWheel[pair[0]] = 1;
+    tvs.update(state, tick + 10, atWheel);
+    expect(tvs.channels[HOME], "the other is still in").not.toBe(CHANNEL.off);
+    atWheel[pair[1]] = 1;
+    tvs.update(state, tick + 11, atWheel);
+    expect(tvs.channels[HOME], "both out").toBe(CHANNEL.off);
   });
 });
 
