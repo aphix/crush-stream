@@ -14,10 +14,14 @@ export function isPlaceDark({ power, index }: CityState, place: number, tick: nu
   return place !== NO_PLACE && power.isAnyDark(tick) && power.isDark(power.blockAt(index.placeX[place]!, index.placeZ[place]!), tick);
 }
 
-/** Whether a power cut has `place` shut: a shop, or anywhere that serves food or drink. */
+/** Whether places of `kind` shut without light: a shop, or anywhere that serves food or drink. */
+export function shutsInTheDark(kind: number): boolean {
+  return kind === PLACE_KIND.shop || kind === PLACE_KIND.food;
+}
+
+/** Whether a power cut has `place` shut. */
 export function isDarkShut(state: CityState, place: number, tick: number): boolean {
-  const kind = state.index.kindOf[place];
-  return (kind === PLACE_KIND.shop || kind === PLACE_KIND.food) && isPlaceDark(state, place, tick);
+  return shutsInTheDark(state.index.kindOf[place]!) && isPlaceDark(state, place, tick);
 }
 
 /** Once a game minute of a power cut: whoever is up at home in a dark block, or a thief about in one, thinks again now and then, and whoever is a customer in a dark shop at once. */

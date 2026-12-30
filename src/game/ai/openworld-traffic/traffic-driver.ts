@@ -321,7 +321,7 @@ export class TrafficDriver {
     if (chaser !== null) target = Math.min(target, arcSpeed(cls, reach, alpha, surface));
     if (urgent) target = Math.min(target, this.order.cap[id]!);
     else if (chaser === null) target = Math.min(target, this.signalLimit(self, route, arc, along, seconds, dt, others));
-    target = Math.min(target, this.leadLimit(self, route, arc, speed, others, urgent));
+    target = Math.min(target, this.leadLimit(self, route, arc, speed, others, urgent || this.stoodAt[id]! >= 0));
     if (chaser === null) {
       target = Math.min(target, this.pass.tend(self, route, arc, this.lead, this.cableAhead, others, seconds, dt, urgent));
       this.back.tend(self, this.lead, this.person, others, seconds, urgent);
@@ -362,16 +362,19 @@ export class TrafficDriver {
     return clamp(to, -SWERVE_RIGHT, SWERVE_LEFT);
   }
 
-  /** How fast (m/s) car `self` may go for whoever goes first at the unlit crossing it has stopped at, or is in; Infinity at none. */
+  /** How fast (m/s) car `self` may go over the unlit crossing it has stopped at, up to the far crosswalk, for whoever goes first there; Infinity at none. */
   private turnAtUnlit(self: AiCar, route: TripRoute, arc: number, seconds: number, dt: number, others: readonly AiCar[]): number {
     const stood = this.stoodAt[self.id]!;
     if (stood < 0) return Infinity;
-    if (stood >= route.signalCount || arc > route.boxArc[stood]! + 2 * this.network.boxHalf) {
+    const { boxHalf, stopBar } = this.network;
+    const exit = route.boxArc[stood]! + 2 * boxHalf;
+    if (stood >= route.signalCount || arc > exit + stopBar - boxHalf) {
       this.stoodAt[self.id] = -1;
       return Infinity;
     }
+    if (arc > exit) return FOUR_WAY.pace;
     this.order.ask(self, route, false, others, seconds, dt);
-    return this.order.cap[self.id]!;
+    return Math.min(FOUR_WAY.pace, this.order.cap[self.id]!);
   }
 
   /** The speed (m/s) the next signal allows: unlimited on green, a stop at the bar on red, on yellow a stop when braking at `STOP_BRAKE_YELLOW` still makes it; one without power, a stop and then its turn. */
@@ -410,8 +413,8 @@ export class TrafficDriver {
     return Math.min(turn, distance <= 0 ? 0 : Math.sqrt(2 * STOP_BRAKE * this.ease * distance));
   }
 
-  /** The speed (m/s) that keeps `FOLLOW_GAP` behind the nearest car on the way ahead (the route, or the lane of the car's pass), or short of a cable that lies across it, sampled every `PATH_SAMPLE_STEP` m out to what a driver at this speed looks; that car, or one the cable is on, into `lead`. */
-  private leadLimit(self: AiCar, route: TripRoute, arc: number, speed: number, others: readonly AiCar[], urgent: boolean): number {
+  /** The speed (m/s) that keeps `FOLLOW_GAP` behind the nearest car on the way ahead (the route, or the lane of the car's pass), or short of a cable that lies across it, sampled every `PATH_SAMPLE_STEP` m out to what a driver at this speed looks; that car, or one the cable is on, into `lead`. `foresees`: also short of whoever will have walked into the way by then. */
+  private leadLimit(self: AiCar, route: TripRoute, arc: number, speed: number, others: readonly AiCar[], foresees: boolean): number {
     const id = self.id;
     const look = Math.max(LOOK_MINIMUM, (LOOK_SECONDS * speed) / this.ease);
     const sample = this.sample;
@@ -449,7 +452,7 @@ export class TrafficDriver {
         this.cableAhead = ahead;
         return Math.sqrt(2 * FOLLOW_BRAKE * this.ease * Math.max(0, ahead - FOLLOW_GAP));
       }
-      if (this.goesRound[id] === 0 && (this.personNearAhead(sample.x, sample.z) || (urgent && this.someoneWalksTo(sample.x, sample.z, ahead / Math.max(FORESEES_AT, speed))))) {
+      if (this.goesRound[id] === 0 && (this.personNearAhead(sample.x, sample.z) || (foresees && this.someoneWalksTo(sample.x, sample.z, ahead / Math.max(FORESEES_AT, speed))))) {
         this.person = true;
         return Math.sqrt(2 * FOLLOW_BRAKE * this.ease * Math.max(0, ahead - PERSON_GAP));
       }

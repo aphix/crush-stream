@@ -6,6 +6,7 @@ import { NOBODY, playerOwner } from "../ai/civilians/dog-table.ts";
 import { RUMOR, RUMOR_SLOTS } from "../ai/civilians/rumor-table.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import type { DarkAt } from "../vehicle/street-lamps.ts";
+import { PLACE_KIND } from "../world/openworld/walk-graph.ts";
 import type { Place } from "../world/openworld/walk-graph.ts";
 import { OpenWorldDirector } from "./engine-openworld.ts";
 import { idleOpenWorldPorts } from "./openworld-cull-ports.test-util.ts";
@@ -144,13 +145,14 @@ describe("given the open world director in the open world", () => {
     }
   });
 
-  it("when the west half loses its power, then its signs go out and its lamps are told once; when it is back, or the city is left, they are told again", () => {
+  it("when the west half loses its power, then its signs go out and its lamps are told once, its shops and eateries are shut and its homes stay open; when it is back, or the city is left, they are told again", () => {
     const harness = new Harness({ ...map, streets: { x: [-map.halfX, 0, map.halfX], z: [-map.halfZ, map.halfZ] } });
     harness.director.frame(FRAME);
     harness.director.frame(FRAME);
     const power = harness.director["crowd"]!.state.power;
     const signs = (): Uint8Array => harness.updates.at(-1)!.closed!;
     const before = Uint8Array.from(signs());
+    const wasShut = map.places.map((_, place) => harness.director.isClosed(place));
     expect(harness.darkAt.length, "told while all have power").toBe(0);
     power.ints[0] = WRECKED_FOR_TICKS;
     harness.director.frame(FRAME);
@@ -158,6 +160,12 @@ describe("given the open world director in the open world", () => {
     expect(harness.darkAt.length, "told of the cut").toBe(1);
     expect([-1, 1].map((x) => harness.darkAt[0]!(x, 0)), "dark west and east of the middle").toEqual([true, false]);
     for (const [place, { x }] of map.places.entries()) expect(signs()[place], `the sign of place ${place} at x ${x}`).toBe(x < 0 ? 1 : before[place]);
+    const west = map.places.flatMap(({ x, kind }, place) => (x < 0 ? [{ kind, place }] : []));
+    const homes = west.filter(({ kind }) => kind === PLACE_KIND.home);
+    const served = west.filter(({ kind }) => kind === PLACE_KIND.shop || kind === PLACE_KIND.food);
+    expect(Math.min(homes.length, served.length), "control: homes, and shops or eateries, in the west").toBeGreaterThan(0);
+    for (const { place } of homes) expect(harness.director.isClosed(place), `home ${place} is shut`).toBe(wasShut[place]);
+    for (const { place } of served) expect(harness.director.isClosed(place), `shop ${place} is shut`).toBe(true);
     power.ints[0] = 0;
     harness.director.frame(FRAME);
     expect(harness.darkAt.length, "told of the light").toBe(2);

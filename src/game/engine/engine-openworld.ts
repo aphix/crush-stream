@@ -29,6 +29,7 @@ import { nearestPlaceTo } from "../ai/civilians/civilian-map-index.ts";
 import { NOBODY, playerOwner } from "../ai/civilians/dog-table.ts";
 import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, NEWS, NO_PLACE, PLAYER_ACTORS, PLAYER_KO_BLOWS, PLAYER_KO_WINDOW, PLAYER_PUNCH_REACH, PLAYER_PUNCH_SPEED, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { fillAwakeAtHomes } from "../ai/civilians/society-awake.ts";
+import { shutsInTheDark } from "../ai/civilians/society-blackout.ts";
 import { ImaginedHouseholds } from "../ai/civilians/society-households.ts";
 import { HomeLights } from "../present/facade-homes.ts";
 import { OFF_THE_STREET } from "../present/roof-floors.ts";
@@ -270,7 +271,7 @@ const REPAIR_SEEN_M = 2;
 const FIST_HEIGHT = 1.3;
 
 /** Who opens the interiors' doors: the drawn crowd and the player's walker, null where there is none. */
-type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; cells?: Uint8Array | null; high?: boolean; seconds?: number; pinned?: { count: number; x: Float32Array; z: Float32Array } };
+type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; unlit?: Uint8Array | null; cells?: Uint8Array | null; high?: boolean; seconds?: number; pinned?: { count: number; x: Float32Array; z: Float32Array } };
 
 /** The streamed interiors of the map's places: `update` once a frame with the eye and the sight field, `dispose` when the course is left. */
 type InteriorArt = {
@@ -630,6 +631,8 @@ export class OpenWorldDirector {
   /** 1 by block and by place for those without power (`frameDark`). */
   private darkBlocks = new Uint8Array(0);
   private darkPlaces = new Uint8Array(0);
+  /** 1 for each place whose lights are out: it is shut, or has no power. */
+  private unlitPlaces = new Uint8Array(0);
   /** 1 by block for one whose pole is down here, and for one the city was told so of. */
   private polesDown = new Uint8Array(0);
   private polesTold = new Uint8Array(0);
@@ -1335,12 +1338,17 @@ export class OpenWorldDirector {
     if (this.crowd !== null) this.frameDark(this.crowd);
     if (this.crowd !== null && this.closedPlaces !== null) {
       fillClosedPlaces(this.crowd.state, tickAt(this.crowd.crowdSeconds), this.closedPlaces);
-      for (let place = 0; place < this.closedPlaces.length; place++) if (this.darkPlaces[place] === 1) this.closedPlaces[place] = 1;
+      for (let place = 0; place < this.closedPlaces.length; place++) {
+        const isDark = this.darkPlaces[place] === 1;
+        if (isDark && shutsInTheDark(this.map.places[place]!.kind)) this.closedPlaces[place] = 1;
+        this.unlitPlaces[place] = isDark ? 1 : this.closedPlaces[place]!;
+      }
     }
     if (this.interiors !== null) {
       this.openers.poses = this.crowd?.poses ?? null;
       this.openers.seconds = this.crowd?.crowdSeconds ?? 0;
       this.openers.closed = this.crowd === null ? null : this.closedPlaces;
+      this.openers.unlit = this.crowd === null ? null : this.unlitPlaces;
       const afoot = this.ports.foot(this.foot);
       const up = afoot ? (this.foot.y ?? 0) : 0;
       this.openers.high = up > OFF_THE_STREET || this.players?.anyAbove(OFF_THE_STREET) === true;
@@ -2261,7 +2269,7 @@ export class OpenWorldDirector {
   /** The signage is made on the first frame and shows names while the Track debug button is on. */
   private frameSigns(map: OpenWorldMap): void {
     this.signs ??= this.ports.makeSigns(map.places);
-    this.signs.update(this.ray.eyeX, this.ray.eyeZ, this.ports.signsOn(), this.sight, this.crowd === null ? null : this.closedPlaces);
+    this.signs.update(this.ray.eyeX, this.ray.eyeZ, this.ports.signsOn(), this.sight, this.crowd === null ? null : this.unlitPlaces);
     this.feedSigns ??= this.ports.makeFeedSigns?.(map.places) ?? null;
     if (this.crowd !== null) this.feedSigns?.update(this.crowd.state, tickAt(this.crowd.crowdSeconds), this.ray.eyeX, this.ray.eyeZ);
   }
@@ -2332,6 +2340,7 @@ export class OpenWorldDirector {
     if (this.animals !== null) this.animals.stoops = crowd.stoops;
     this.closedPlaces = new Uint8Array(crowd.state.index.placeCount);
     this.darkPlaces = new Uint8Array(crowd.state.index.placeCount);
+    this.unlitPlaces = new Uint8Array(crowd.state.index.placeCount);
     const { power } = crowd.state;
     this.darkBlocks = new Uint8Array(power.blocks);
     this.polesDown = new Uint8Array(power.blocks);
