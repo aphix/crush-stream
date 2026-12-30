@@ -1,5 +1,6 @@
-import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS, isHop, isSittingOrRising } from "../ai/civilians/civilian-activity.ts";
-import { atTable, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import type * as THREE from "three";
+import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS, isHandInHand, isHop, isSittingOrRising } from "../ai/civilians/civilian-activity.ts";
+import { atTable, type CrowdPoses, sizeOf } from "../ai/civilians/crowd-poses.ts";
 import { detCos, detSin } from "../kernel/physics-core.js";
 import { PREFABS } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
@@ -7,7 +8,7 @@ import { HOP } from "../ai/openworld-crime/hurdles.ts";
 import type { Geometry } from "../world/openworld/openworld-layout.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import type { Placed } from "../world/placements.ts";
-import { type ActivityPose, isAtCarDoor, poseActivity, readCarried } from "./civilian-anim.ts";
+import { type ActivityPose, GRIP, gripSide, isAtCarDoor, poseActivity, readCarried } from "./civilian-anim.ts";
 import type { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import type { CrowdGaze } from "./civilian-gaze.ts";
 import { EYES_KEPT } from "./dummy-eyes.ts";
@@ -122,6 +123,10 @@ const pose: ActivityPose = {
   use: 0,
   tableAhead: 0,
   tableUp: 0,
+  grip: GRIP.none,
+  gripAside: 0,
+  gripUp: 0,
+  gripAhead: 0,
   farDoor: false,
 };
 
@@ -153,11 +158,41 @@ function standOnStreet(floor: DrawnFloor): void {
   pose.street = liftY[0]!;
 }
 
+/** The hand (m, her frame) a grown-up gives a child beside her: low, a little out, and this share of the way after a child who is farther off or ahead or behind, to these most (m). */
+const GIVEN = { up: 0.72, aside: 0.27, ahead: 0.08, beside: 0.62, follows: 0.5, farAside: 0.2, farAhead: 0.25 } as const;
+
+/** Hand in hand: the child's palm goes to `palm`, the grown-up's as she is drawn this frame (null: no dummy draws her); the grown-up's hand goes out to where the child is. */
+function joinHands(poses: CrowdPoses, civilian: number, palm: THREE.Vector3 | null): void {
+  const sin = Math.sin(pose.yaw);
+  const cos = Math.cos(pose.yaw);
+  const size = sizeOf(poses, civilian);
+  if (pose.activity === ACTIVITY.ledByHand) {
+    if (palm === null) return;
+    const dx = palm.x - pose.x;
+    const dz = palm.z - pose.z;
+    pose.grip = GRIP.palm;
+    pose.gripAside = (dx * cos - dz * sin) / size;
+    pose.gripUp = (palm.y - pose.y) / size;
+    pose.gripAhead = (dx * sin + dz * cos) / size;
+    return;
+  }
+  const child = poses.partner[civilian]!;
+  const dx = poses.x[child]! - poses.x[civilian]!;
+  const dz = poses.z[child]! - poses.z[civilian]!;
+  const aside = dx * cos - dz * sin;
+  const ahead = dx * sin + dz * cos;
+  const farther = Math.max(0, Math.min(GIVEN.farAside, GIVEN.follows * (Math.abs(aside) - GIVEN.beside)));
+  pose.grip = GRIP.tips;
+  pose.gripAside = (gripSide(pose) === 0 ? -1 : 1) * (GIVEN.aside + farther);
+  pose.gripUp = GIVEN.up;
+  pose.gripAhead = GIVEN.ahead + Math.max(-GIVEN.farAhead, Math.min(GIVEN.farAhead, GIVEN.follows * ahead));
+}
+
 /**
  * Slot `slot` of `mesh` posed as civilian `civilian` of `poses` stands, walks or does her activity: on her feet at her place facing her yaw, her pose not snapping (`smoothing`), her walk drawn smoothed
- * (`PoseSmoothing.walk`), with `stoops` her feet planted on the treads when she walks a stoop's spur, and with `gaze` her head, torso and eyes turned where she looks. Allocates nothing.
+ * (`PoseSmoothing.walk`), with `stoops` her feet planted on the treads when she walks a stoop's spur, and with `gaze` her head, torso and eyes turned where she looks; `palm`: whose hand a led child holds (`joinHands`). Allocates nothing.
  */
-export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, civilian: number, smoothing: PoseSmoothing, stoops: Stoops | null, gaze: CrowdGaze | null = null, floor: DrawnFloor | null = null): void {
+export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, civilian: number, smoothing: PoseSmoothing, stoops: Stoops | null, gaze: CrowdGaze | null = null, floor: DrawnFloor | null = null, palm: THREE.Vector3 | null = null): void {
   pose.x = poses.x[civilian]!;
   pose.y = poses.feetY[civilian]!;
   pose.z = poses.z[civilian]!;
@@ -203,6 +238,8 @@ export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, c
     const yaw = pose.yaw;
     pose.bearing = Math.atan2(dx * Math.cos(yaw) - dz * Math.sin(yaw), dx * Math.sin(yaw) + dz * Math.cos(yaw));
   }
+  pose.grip = GRIP.none;
+  if (pose.hasPartner && isHandInHand(pose.activity)) joinHands(poses, civilian, palm);
   poseActivity(mesh, slot, pose, smoothing, civilian);
   // A child ends on the car's seat, not beside it: her size is taken about where the clip has brought her.
   if (isAtCarDoor(pose.activity)) readCarried(pose, sizedAbout);

@@ -5,7 +5,7 @@ import type { DeformableCar } from "../../vehicle/car.ts";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
 import { packCity } from "./city-snapshot.ts";
 import { tickAt } from "./civilian-clock.ts";
-import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
+import { ACTIVITY, ACTIVITY_SECONDS, isHandInHand } from "./civilian-activity.ts";
 import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, NEVER_TICK, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { carGap, punchGap } from "./civilian-contact.ts";
 import {
@@ -21,6 +21,7 @@ import {
   HARD_CLOSING_SPEED,
   HARD_DISTANCE,
   NOT_A_CIVILIAN,
+  PRAM_AHEAD,
   PUSH_LOCKOUT_SECONDS,
   WALKER_BEARING_STEPS,
   WALKER_CAPACITY,
@@ -371,10 +372,22 @@ export class CivilianCrowd {
     for (let at = 0; at < due; at++) this.log.logHostEvent(EVENT_KIND.crime, this.crimesDue[at]!, tick / DECISION_HZ);
   }
 
-  /** The drawn spots: the brain's, with the players on foot as bodies that do not give way, pushed apart; then the bumps and pushes the closing pairs make. */
+  /** A body ahead of whoever pushes a pram joins those on foot, for people to walk round. */
+  private addPrams(): void {
+    const { activity, shown, yaw } = this.poses;
+    const { brainX, brainZ, velocityX, velocityZ } = this.separation;
+    for (let resident = 0; resident < this.separation.capacity; resident++) {
+      if (activity[resident] !== ACTIVITY.pushPram || shown[resident] === 0) continue;
+      this.walkers.addBody(brainX[resident]! + PRAM_AHEAD * detSin(yaw[resident]!), brainZ[resident]! + PRAM_AHEAD * detCos(yaw[resident]!), velocityX[resident]!, velocityZ[resident]!);
+    }
+  }
+
+  /** The drawn spots: the brain's, with the players on foot and the prams as bodies that do not give way, pushed apart, two who go hand in hand always together; then the bumps and pushes the closing pairs make. */
   private separate(seconds: number): void {
     const separation = this.separation;
     const walkers = this.walkers;
+    const afoot = walkers.count;
+    this.addPrams();
     for (let walker = 0; walker < WALKER_CAPACITY; walker++) {
       const body = separation.capacity + walker;
       const there = walker < walkers.count;
@@ -386,9 +399,10 @@ export class CivilianCrowd {
       separation.velocityX[body] = walkers.velocityX[walker]!;
       separation.velocityZ[body] = walkers.velocityZ[walker]!;
     }
+    walkers.count = afoot;
     separation.now[0] = seconds;
     separation.resolve();
-    const { x, z, shown, onSpur } = this.poses;
+    const { x, z, shown, onSpur, activity, partner } = this.poses;
     const { laneWalking, doorStanding, wayX, wayZ, spurLeft } = this.placing;
     const stoops = this.stoops;
     const { screens } = this.map;
@@ -396,6 +410,11 @@ export class CivilianCrowd {
       if (shown[resident] === 0) continue;
       x[resident] = separation.drawX[resident]!;
       z[resident] = separation.drawZ[resident]!;
+      const other = isHandInHand(activity[resident]!) ? partner[resident]! : NOT_A_CIVILIAN;
+      if (other >= 0 && shown[other] === 1) {
+        x[resident] = x[resident]! + separation.drawX[other]! - separation.brainX[other]!;
+        z[resident] = z[resident]! + separation.drawZ[other]! - separation.brainZ[other]!;
+      }
       if (screens !== undefined && separation.fixed[resident] === 0) keepOffScreens(screens, x, z, resident, separation.brainX, separation.brainZ);
       if (stoops === null) continue;
       if (laneWalking[resident] === 1) stoops.keepOut(x, z, resident, wayX, wayZ);
@@ -426,6 +445,7 @@ export class CivilianCrowd {
   private noteContacts(seconds: number): void {
     const separation = this.separation;
     const { pairFirst, pairSecond, pairDistance, pairClosing, brainX, brainZ, velocityX, velocityZ } = separation;
+    const prams = separation.capacity + this.walkers.count;
     for (let at = 0; at < separation.pairCount; at++) {
       const distance = pairDistance[at]!;
       if (distance >= BUMP_DISTANCE) continue;
@@ -433,7 +453,7 @@ export class CivilianCrowd {
       const first = pairFirst[at]!;
       const second = pairSecond[at]!;
       const byWalker = second >= separation.capacity;
-      if (separation.fixed[first] === 1 || (!byWalker && separation.fixed[second] === 1)) continue;
+      if (second >= prams || separation.fixed[first] === 1 || (!byWalker && separation.fixed[second] === 1)) continue;
       if (closing >= BUMP_CLOSING_SPEED) {
         this.startBump(first, byWalker ? NOT_A_CIVILIAN : second, seconds);
         if (!byWalker) this.startBump(second, first, seconds);

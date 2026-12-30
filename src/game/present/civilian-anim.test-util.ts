@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS, type ActivityName } from "../ai/civilians/civilian-activity.ts";
 import { TRAIT, traitOfLook } from "../ai/civilians/civilian-traits.ts";
-import { type ActivityPose, poseActivity } from "./civilian-anim.ts";
+import { type ActivityPose, GRIP, poseActivity } from "./civilian-anim.ts";
 import type { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import { FOREARM_LENGTH, type PoseSink } from "./civilian-anim-rig.ts";
 import { PARTS } from "./ragdoll-body.ts";
@@ -33,7 +33,7 @@ export const MINUS_X = 0;
 export const PLUS_X = 1;
 export const TIGHT = 1e-6;
 
-export const STANDING: ActivityPose = { x: 0, y: 0, z: 0, yaw: 0, turnLeft: 0, stride: 0, speed: 0, activity: ACTIVITY.none, clock: 0, left: ACTIVITY_OPEN_ENDED, surface: 0, floor: 0, hasPartner: false, bearing: 0, variant: 0, marks: 0, nerve: traitOfLook(0, TRAIT.neuroticism), onSpur: false, stoops: null, street: 0, gazed: false, gazeYaw: 0, gazePitch: 0, gazeTorso: 0, held: 0, use: 0, tableAhead: 0, tableUp: 0, farDoor: false };
+export const STANDING: ActivityPose = { x: 0, y: 0, z: 0, yaw: 0, turnLeft: 0, stride: 0, speed: 0, activity: ACTIVITY.none, clock: 0, left: ACTIVITY_OPEN_ENDED, surface: 0, floor: 0, hasPartner: false, bearing: 0, variant: 0, marks: 0, nerve: traitOfLook(0, TRAIT.neuroticism), onSpur: false, stoops: null, street: 0, gazed: false, gazeYaw: 0, gazePitch: 0, gazeTorso: 0, held: 0, use: 0, tableAhead: 0, tableUp: 0, grip: GRIP.none, gripAside: 0, gripUp: 0, gripAhead: 0, farDoor: false };
 export const WALKING = { stride: 1.3, speed: 1.2 } as const;
 
 /** A pose from `STANDING` with `changes`; variant 0 is right-handed (her main side is +x), starts loops at their beginning and has no pace or amplitude of her own. */

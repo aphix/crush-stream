@@ -32,6 +32,10 @@ const BED_DRAW_SQUARED = BED_DRAW * BED_DRAW;
 const KEEP_SLOT_SQUARED = SLOT_KEEP_DISTANCE_SCALE * SLOT_KEEP_DISTANCE_SCALE;
 const DETAIL_NEAR_SQUARED = DETAIL_NEAR_M * DETAIL_NEAR_M;
 const DETAIL_KEEP_SQUARED = DETAIL_KEEP_M * DETAIL_KEEP_M;
+/** The forearm parts (`PARTS`) by side. */
+const FOREARMS = { minusX: 3, plusX: 5 } as const;
+const _rest = new THREE.Vector3();
+const _palm = new THREE.Vector3();
 const SHIRT_AT = 0;
 /** A far figure's gait amplitude is her brain's pace over a walk's, to this most (the near dummies' leg swing stops growing at the same 1.6). */
 const FIGURE_MAX_GAIT = 1.6;
@@ -352,14 +356,43 @@ export class CivilianArt {
   private poseDummies(poses: CrowdPoses, selected: number, wallDt: number): void {
     this.smoothing.begin(this.stamp, wallDt);
     this.smoothing.steady = this.steady;
+    this.poseThose(poses, selected, false);
+    // After whoever leads them: a child holds the hand its grown-up has this frame.
+    this.poseThose(poses, selected, true);
+  }
+
+  private poseThose(poses: CrowdPoses, selected: number, areLed: boolean): void {
     for (let k = 0; k < selected; k++) {
       const civilian = this.nearList[k]!;
+      if ((poses.activity[civilian] === ACTIVITY.ledByHand) !== areLed) continue;
       const slot = this.slotOf[civilian]!;
       // The foot cops have one look word between them, each his own skin.
       if (this.slotLook[slot] !== poses.look[civilian] || this.slotColouring[slot] !== poses.colouring[civilian] || this.slotMarks[slot] !== poses.marks[civilian] || this.slotAge[slot] !== poses.age[civilian]) this.dressSlot(slot, poses, civilian);
       this.slotDoing[slot] = poses.activity[civilian]!;
-      poseCivilian(this.meshOf(slot), this.indexIn(slot), poses, civilian, this.smoothing, this.stoops, this.gaze, this.floor);
+      poseCivilian(this.meshOf(slot), this.indexIn(slot), poses, civilian, this.smoothing, this.stoops, this.gaze, this.floor, areLed ? this.leadingPalm(poses, civilian) : null);
     }
+  }
+
+  /** The palm led child `child` holds, where its grown-up was just posed; null when no dummy draws her. */
+  private leadingPalm(poses: CrowdPoses, child: number): THREE.Vector3 | null {
+    const leader = poses.partner[child]!;
+    if (leader < 0 || leader >= this.capacity || poses.activity[leader] !== ACTIVITY.leadChild) return null;
+    const slot = this.slotOf[leader]!;
+    if (slot === NO_SLOT) return null;
+    const dx = poses.x[child]! - poses.x[leader]!;
+    const dz = poses.z[child]! - poses.z[leader]!;
+    const yaw = poses.yaw[leader]!;
+    const isOnLeft = dx * Math.cos(yaw) - dz * Math.sin(yaw) > 0;
+    this.meshOf(slot).palmRest(this.indexIn(slot), _rest);
+    if (!isOnLeft) _rest.x = -_rest.x;
+    return this.meshOf(slot).partPoint(this.indexIn(slot), isOnLeft ? FOREARMS.plusX : FOREARMS.minusX, _rest, _palm);
+  }
+
+  /** Where a dummy was drawn standing for civilian `civilian` by the last `update`, into `out` (`DRAWN`); false when none was. */
+  drawnInto(civilian: number, out: Float64Array): boolean {
+    if (civilian === this.steady || this.slotOf[civilian]! === NO_SLOT) return false;
+    this.smoothing.drawnInto(civilian, out);
+    return true;
   }
 
   /** Every shown civilian within `FAR_DRAW` that has no dummy, packed into the figures' instances from 0; a figure cannot lie in a bed. */

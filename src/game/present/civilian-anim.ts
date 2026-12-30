@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ACTIVITY, ACTIVITY_SECONDS, type ActivityName, isHop, isSittingOrRising } from "../ai/civilians/civilian-activity.ts";
+import { ACTIVITY, ACTIVITY_SECONDS, type ActivityName, isHandInHand, isHop, isSittingOrRising } from "../ai/civilians/civilian-activity.ts";
 import { CAR_DOOR, carDoorOpennessOf, type DoorPoint, HELD_DOORS, type HeldDoor } from "../ai/civilians/civilian-car-door.ts";
 import { ARM, armChannel, CHANNEL, CHANNELS, EXPRESSIVE, LEG, legChannel, LOWER_BODY, MIRROR_CHANNEL, MIRROR_SIGN, sideSign } from "./civilian-anim-channels.ts";
 import { CLIPS, EAR } from "./civilian-anim-clips.ts";
@@ -10,16 +10,20 @@ import type { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import { fillWalk, STRIDE_LEVEL, strideQuery } from "./civilian-anim-walk.ts";
 import { FOREARM_LENGTH, HIP_X, HIP_Y, renderRig, setTorsoRotation, SHIN_LENGTH, SHOULDER_X, SIP, SIP_SHORT, THIGH_LENGTH, UPPER_ARM_LENGTH, type PoseSink } from "./civilian-anim-rig.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
-import { type Carry, HELD, heldItem, isTasted, isWeapon } from "../world/openworld/held-items.ts";
+import { type Carry, HELD, heldItem, isTasted, isWeapon, PALM_UP } from "../world/openworld/held-items.ts";
 import { STOOP } from "../world/openworld/openworld-facade-solids.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { POSE_ARM_OUT, POSE_FOOT_FOLLOW } from "./civilian-art-constants.ts";
 import { HEAD_YAW_LIMIT, PITCH_LIMIT, TORSO_YAW_LIMIT } from "./civilian-gaze-constants.ts";
 import { FOOT_RISE, FOOT_TURN, LEVEL_THIGHS, readSeat, SEAT_DEPTH, SEAT_PITCH, SEAT_REAR, SEAT_SWING, seatQuery } from "./dummy-seat.ts";
 import { overTable, raisedAt } from "./hand-grips.ts";
-import { ANKLE_Y, PARTS, SHOULDER_Y } from "./ragdoll-body.ts";
+import { ANKLE_Y, JOINTS, PARTS, SHOULDER_Y } from "./ragdoll-body.ts";
 
 /** One civilian's drawing state: where she stands, her walk, and the activity (`ACTIVITY`) she is in. */
+/** What the hand toward her partner does of `ActivityPose.gripAside` and the rest: nothing is known of it, its fingertips go there, or its palm does. */
+export const GRIP = { none: 0, tips: 1, palm: 2 } as const;
+type Grip = (typeof GRIP)[keyof typeof GRIP];
+
 export type ActivityPose = {
   x: number;
   y: number;
@@ -63,6 +67,11 @@ export type ActivityPose = {
   /** The table before her chair: how far ahead of her its things stand (m; 0: there is none), and its top over her feet. What she holds rests on it between sips and bites. */
   tableAhead: number;
   tableUp: number;
+  /** Where the hand toward whoever she walks hand in hand with goes (m, her frame: toward her +x, up, ahead), and with what of it. */
+  grip: Grip;
+  gripAside: number;
+  gripUp: number;
+  gripAhead: number;
   /** She gets into or out of a car by the door across from the driver's: its clips are mirrored. */
   farDoor: boolean;
 };
@@ -209,8 +218,8 @@ const RISER_SHIFT = 6;
 /** 1 while her seat is a stoop tread whose table the hips follow: her root stands on the tread, so no floor under the hips is added to it. */
 const ON_STOOP_SEAT = 7;
 const SEATED_HIP = 8;
-/** How much shorter (m) than the rig's the arm is that reaches with what one hand holds: a thing goes where it goes whoever holds it. */
-const HOLD_SHORT = 12;
+/** How much shorter (m) than the rig's each arm is that reaches with what its hand holds: a thing goes where it goes whoever holds it. */
+const handShort = new Float64Array(2);
 /** How far (0 to 1) she is walking up a stoop's steps (`readClimb`). */
 const CLIMB = 9;
 /** How much (0 to 1) of her own bearing shows: all of it as she stands, walks or does what leaves her standing (`ClipSpec.stands`). */
@@ -637,8 +646,7 @@ function solveHands(): void {
     const lateral = target.x - sideSign(side) * SHOULDER_X;
     const horizontal = Math.sqrt(lateral * lateral + target.z * target.z);
     solve[SOLVE_UPPER] = UPPER_ARM_LENGTH;
-    // Not a ternary that picks a double: it boxes one on the heap every call.
-    solve[SOLVE_LOWER] = FOREARM_LENGTH - (side === HELD_SIDE ? 1 : 0) * scratch[HOLD_SHORT]!;
+    solve[SOLVE_LOWER] = FOREARM_LENGTH - handShort[side]!;
     solve[SOLVE_FORWARD] = horizontal;
     solve[SOLVE_DOWN] = SHOULDER_Y - HIP_Y - target.y;
     solveTwoBone();
@@ -774,7 +782,7 @@ function restOnTable(pose: ActivityPose, arm: number): void {
 /** The hand that holds something is where such a thing is carried; `PoseSmoothing` eases it there. A clip that moves the thing itself begins and ends there. */
 function holdItem(pose: ActivityPose, sink: PoseSink, slot: number): void {
   const { carry, hands } = heldItem(pose.held);
-  if (hands === 1 && !isWeapon(pose.held) && sink.armShort !== undefined) scratch[HOLD_SHORT] = sink.armShort(slot);
+  if (hands === 1 && !isWeapon(pose.held) && sink.armShort !== undefined) handShort[HELD_SIDE] = sink.armShort(slot);
   const at = HOLD_HAND[carry];
   if (at === null) return;
   const bob = carry === "read" ? SCROLL_BOB * Math.sin(2 * Math.PI * pose.use) : 0;
@@ -789,12 +797,37 @@ function holdItem(pose: ActivityPose, sink: PoseSink, slot: number): void {
   }
 }
 
+/** From the fingertips back to the middle of the palm (m), along a straight hand. */
+const PALM_BACK = PALM_UP - (JOINTS[2][3] - FOREARM_LENGTH);
+
+/** The arm on `side` reaches with its palm, however long it is. */
+function shortenToPalm(sink: PoseSink, slot: number, side: number): void {
+  if (sink.armShort !== undefined) handShort[side] = sink.armShort(slot);
+  handShort[side] = handShort[side]! + PALM_BACK;
+}
+
+/** Hand in hand, her hand is where `pose.grip*` have it; on a pram's handle both palms are, however long her arms. */
+function takeHold(pose: ActivityPose, sink: PoseSink, slot: number): void {
+  const isPushing = pose.activity === ACTIVITY.pushPram;
+  if (!isPushing && (pose.grip === GRIP.none || !isHandInHand(pose.activity))) return;
+  if (isPushing) {
+    for (let hand = 0; hand < 2; hand++) shortenToPalm(sink, slot, hand);
+    return;
+  }
+  const side = mirrorIndexOf(pose, CLIP_SIDE.partner);
+  const arm = armChannel(side, 0);
+  if (pose.grip === GRIP.palm) shortenToPalm(sink, slot, side);
+  channels[arm + ARM.handOut] = sideSign(side) * pose.gripAside;
+  channels[arm + ARM.handY] = pose.gripUp;
+  channels[arm + ARM.handZ] = pose.gripAhead;
+}
+
 /** The arm on its way from where a thing is held (`solveHands`) to her lips. */
 function sip(pose: ActivityPose): void {
   const raised = armHolds(pose) && isTasted(pose.held) ? raisedAt(pose.use) : 0;
   if (raised <= 0) return;
   const arm = armChannel(HELD_SIDE, 0);
-  const short = scratch[HOLD_SHORT]!;
+  const short = handShort[HELD_SIDE]!;
   channels[arm + ARM.sweep] = channels[arm + ARM.sweep]! + raised * (SIP.sweep + short * SIP_SHORT.sweep - channels[arm + ARM.sweep]!);
   channels[arm + ARM.swing] = channels[arm + ARM.swing]! + raised * (SIP.swing + short * SIP_SHORT.swing - channels[arm + ARM.swing]!);
   channels[arm + ARM.twist] = channels[arm + ARM.twist]! + raised * (SIP.twist + short * SIP_SHORT.twist - channels[arm + ARM.twist]!);
@@ -823,6 +856,9 @@ function applyGaze(pose: ActivityPose): void {
   channels[CHANNEL.headPitch] = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, channels[CHANNEL.headPitch]! + pose.gazePitch));
 }
 
+/** Which side the hand is on that `poseActivity` gave whoever `pose` walks hand in hand with: 0 her -x, 1 her +x. */
+export const gripSide = (pose: ActivityPose): number => mirrorIndexOf(pose, CLIP_SIDE.partner);
+
 /** Slot `slot` of `sink` posed as `pose` says: the walk or stand, with her activity's clip blended over it; with `smoothing`, civilian `civilian`'s pose does not snap when her activity or her walk changes. Allocates nothing. */
 export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, smoothing?: PoseSmoothing, civilian = 0): void {
   scratch[CLIMB] = 0;
@@ -834,7 +870,7 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
   scratch[ON_STEPS] = isSittingOrRising(code) && onStoopTread(pose) ? 1 : 0;
   scratch[BEARING] = 1;
   const byClip = pose.held !== HELD.none && !armHolds(pose);
-  scratch[HOLD_SHORT] = 0;
+  handShort.fill(0);
   if (byClip) holdItem(pose, sink, slot);
   if (code < ACTIVITY_CODES && CLIP_TRACK_COUNT[code]! > 0) applyClip(code, pose);
   bearHerself();
@@ -866,6 +902,7 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
   reachForDoor(pose);
   restHands();
   if (pose.held !== HELD.none && !byClip) holdItem(pose, sink, slot);
+  takeHold(pose, sink, slot);
   solveHands();
   sip(pose);
   if (!pose.gazed) lookAtPartner(pose);
