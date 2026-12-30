@@ -40,7 +40,6 @@ function heard(record = true) {
 }
 
 describe("given the ice cream truck's tune", () => {
-  // mutation: sed -i 's/^      out\[(from + i) % out.length\]! += now;/      if (from + i < out.length) out[from + i]! += now;/' src/game/present/jingle-synth.ts
   it("when it is played round and round, then it does not click where it begins again, and the last note rings on into the first bar", () => {
     const tune = renderJingle();
     expect(tune.length).toBe(Math.round(JINGLE_SECONDS * SHOT_RATE));
@@ -53,8 +52,6 @@ describe("given the ice cream truck's tune", () => {
 });
 
 describe("given the ice cream truck's jingle in the street", () => {
-  // mutation: sed -i 's/(1 - distance \/ HEARD_M);/1;/' src/game/present/truck-jingle.ts
-  // mutation: sed -i 's/^const HEARD_M = 150;/const HEARD_M = 1500;/' src/game/present/truck-jingle.ts
   it("when the truck comes nearer, then its jingle is silent and costs no voice 160 m off, faint at 120 m and louder with every step nearer, from where the truck is", () => {
     const { run, level, plays, ctx } = heard();
     run(3, truckAt(160));
@@ -66,7 +63,6 @@ describe("given the ice cream truck's jingle in the street", () => {
     expect(ctx.sources.length, "voices ever started").toBe(1);
   });
 
-  // mutation: sed -i 's/^const STOP_S = 9;/const STOP_S = 900;/' src/game/present/truck-jingle.ts
   it("when it stands at a stop, then the jingle plays on a few seconds and is quiet, and begins again as it drives off", () => {
     const { run, plays } = heard();
     run(3, truckAt(20));
@@ -78,8 +74,6 @@ describe("given the ice cream truck's jingle in the street", () => {
     expect(plays(), "off again").toBe(true);
   });
 
-  // mutation: sed -i 's/^      if (this.source !== null) this.follow(dt, 0);/      void dt;/' src/game/present/truck-jingle.ts
-  // mutation: sed -i 's/^    if (car === null) {/    if (car === null \&\& this.tune !== null) {/; s/= car.group.position;/= car!.group.position;/; s/hypot2(car.velocity.x, car.velocity.z)/hypot2(car!.velocity.x, car!.velocity.z)/' src/game/present/truck-jingle.ts
   it("when there is no truck, then no tune is rendered and nothing plays; when it goes in, then its voice is gone within two seconds", () => {
     const { run, plays, renders } = heard();
     run(5, null);

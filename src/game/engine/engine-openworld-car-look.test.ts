@@ -82,7 +82,6 @@ describe("given the look-at panel over the open world's cars", () => {
     expect(lookOver([mine], [-1], [mine], mine).met(rayAt(0), REACH, meeting()).index, "the car the camera rides").toBe(-1);
   });
 
-  // mutation: sed -i 's/^    if (truck.driver >= 0 \&\& state !== null) lines.splice/    if (false) lines.splice/' src/game/engine/engine-openworld-car-look.ts
   it("when the eye rests on the garage's tow truck, then the panel says so and names who drives it, on a machine without traffic too", () => {
     const cars = [carOf("sedan"), carOf("pickup")];
     const world = { cars: () => cars, playerCars: () => [], own: () => null, followed: () => null, traffic: () => null, truck: TRUCK };

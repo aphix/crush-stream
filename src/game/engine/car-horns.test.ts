@@ -21,8 +21,6 @@ const heardBy = (ear: CarHorns, log: Float64Array, seconds: number): number[] =>
 };
 
 describe("given a car's horn, told by the host", () => {
-  // mutation: sed -i 's/^    this.read = newest;/    void newest;/' src/game/engine/car-horns.ts
-  // mutation: sed -i 's/^const LATE_SECONDS = 1.5;/const LATE_SECONDS = 1e9;/' src/game/engine/car-horns.ts
   it("when it is in the log, then a guest hears it once, and somebody who joins later does not hear it", () => {
     const { crowd, log } = host();
     new CarHorns().tell(crowd, { near: () => true }, 7, 0, 0);
@@ -32,8 +30,6 @@ describe("given a car's horn, told by the host", () => {
     expect(heardBy(new CarHorns(), log(), 60), "who joins").toEqual([]);
   });
 
-  // mutation: sed -i 's/ || !sight.near(x, z, HEARD_M)//' src/game/engine/car-horns.ts
-  // mutation: sed -i 's/^const GAP_SECONDS = 2;/const GAP_SECONDS = 0;/' src/game/engine/car-horns.ts
   it("when cars honk far from every player, or right after another, then nothing is told", () => {
     const { crowd, log } = host();
     const horns = new CarHorns();

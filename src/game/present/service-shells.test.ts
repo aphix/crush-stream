@@ -170,7 +170,6 @@ describe("given the bus's and the rubbish truck's bodies in the game's scene, wh
     expect(drawn("service-ambulance") + 1).toBeLessThanOrEqual(drawn("service-tow") + 2);
   });
 
-  // mutation: sed -i 's/^    \.\.\.awning,$//' src/game/present/service-shells.ts
   it("when a car is the ice cream truck, then its body is on that car alone, its awning reaches out over the kerb side and not the street side, and its cone is the highest thing in the street's traffic", () => {
     shells.update(cars, Int32Array.of(NONE, NONE, NONE, 1, NONE));
     const body = cars[1]!.group.getObjectByName("service-ice-cream") as THREE.Mesh;

@@ -122,7 +122,6 @@ describe("given the real engine's city with one of its vehicles standing in the 
     });
   }
 
-  // mutation: sed -i 's/=== SERVICE.iceCream) return taken\[at\] as DeformableCar;/=== SERVICE.sweeper) return taken[at] as DeformableCar;/' src/game/engine/engine-openworld.ts
   it("when the player drives off in the ice cream truck and its service puts up another, then the jingle goes with him, and it is the other's once he has left his", () => {
     rig.freshAtWheel();
     world().restart();
@@ -141,7 +140,6 @@ describe("given the real engine's city with one of its vehicles standing in the 
     expect(world().iceCreamTruck(), "once he sits in his own").toBe(rig.cars()[next.index]);
   });
 
-  // mutation: sed -i 's/^    if (this.ridesWithCrew(actor, car)) return;/    void 0;/' src/game/engine/engine-openworld-takeover.ts
   it("when the player sits down beside its driver, then each of the city's vehicles takes him along for a quarter of a minute, the driver at the wheel all the while (the tow truck's got out and left it to him)", () => {
     for (const vehicle of VEHICLES) {
       rig.freshAtWheel();
@@ -159,7 +157,6 @@ describe("given the real engine's city with one of its vehicles standing in the 
     }
   });
 
-  // mutation: sed -i 's/^    return hasPatient || isAfterHim ? CREW.refuses : CREW.takes;/    return CREW.takes;/' src/game/engine/engine-openworld.ts
   it("when somebody lies in the ambulance, or the police are after him, then that crew will not have him; every other takes him", () => {
     rig.freshAtWheel();
     world().restart();

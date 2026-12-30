@@ -76,7 +76,6 @@ function comesFromSchool(state: CityState, resident: number): boolean {
 const secondOf = (state: CityState, resident: number, field: number): number => intAt(state, resident, field) / DECISION_HZ;
 
 describe("given a city on an afternoon the ice cream truck is out", () => {
-  // mutation: sed -i 's/^  return fair < most ? fair - LOOK_MINUTES : most;/  return fair;/' src/game/ai/civilians/ice-cream.ts
   it("when the weather turns while it is out, then it has left its round before people go in from the rain", () => {
     const state = createCityState(5, map, 150);
     state.transit = buildCityTransit(map, 150);
@@ -96,7 +95,6 @@ describe("given a city on an afternoon the ice cream truck is out", () => {
     city = cityAtJingle(5);
   });
 
-  // mutation: sed -i 's/^    if (served > 0) turn = served + SERVE_SECONDS \* DECISION_HZ;/    if (served > 0) turn = served;/' src/game/ai/civilians/society-ice-cream.ts
   it("when its jingle is heard, then people come out for it, a party is served every 8 s or more while the truck stands there, and each is at the hatch when it is her turn", () => {
     const { state, goers } = city;
     expect(goers.length, "how many come").toBeGreaterThanOrEqual(4);
@@ -111,7 +109,6 @@ describe("given a city on an afternoon the ice cream truck is out", () => {
     for (const hatch of hatches) expect(hypot2(hatch.x - hatches[0]!.x, hatch.z - hatches[0]!.z), "the same hatch for all (m)").toBeLessThan(0.05);
   });
 
-  // mutation: sed -i 's/^  const stepping = Math.max(0, .*$/  const stepping = 0;/' src/game/ai/civilians/ice-cream-line.ts
   it("when each is followed from her door to the line and home again, then she never moves faster than a run, and in line stands behind the one before her", () => {
     const { state, goers } = city;
     for (const resident of goers) {
@@ -131,7 +128,6 @@ describe("given a city on an afternoon the ice cream truck is out", () => {
     expect(hypot2(a.x - b.x, a.z - b.z), "between the two (m)").toBeGreaterThan(0.6);
   });
 
-  // mutation: sed -i 's/^    walkBeside(state, small, leads, at);//' src/game/ai/civilians/society-ice-cream.ts
   it("when a child under ten comes, then somebody older has brought her, and she is at that one's side in the line and never on the same spot", () => {
     const { state, goers } = cityAtJingle(5, true, (at, all) => all.filter((resident) => isSmall(at, resident)).length > new Set(all.map((resident) => intAt(at, resident, RESIDENT_INT.guardian))).size - 1);
     const small = goers.filter((resident) => isSmall(state, resident));
@@ -154,7 +150,6 @@ describe("given a city on an afternoon the ice cream truck is out", () => {
     }
   });
 
-  // mutation: sed -i 's/^  const leavesAt = sellsBySchool(state, tick);/  const leavesAt = 0;/' src/game/ai/civilians/society-ice-cream.ts
   it("when school is out and the truck stands by its door, then a small pupil goes there by the hand of whoever fetches her, older ones by themselves, and each comes home from there", () => {
     const { state, goers } = cityAtJingle(5, true, (at, all) => all.some((resident) => isSmall(at, resident) && comesFromSchool(at, resident)) && all.some((resident) => !isSmall(at, resident) && comesFromSchool(at, resident) && intAt(at, resident, RESIDENT_INT.charge) === NO_PLACE));
     const pupils = goers.filter((resident) => comesFromSchool(state, resident));
@@ -173,7 +168,6 @@ describe("given a city on an afternoon the ice cream truck is out", () => {
     }
   });
 
-  // mutation: sed -i 's/^const EATEN_SECONDS = 45;/const EATEN_SECONDS = 4500;/' src/game/ai/civilians/ice-cream-line.ts
   it("when she has been served, then she has a cone in her hand, smaller and smaller, and none before it or a minute later; and none where the truck was not there to serve her", () => {
     const { state, goers } = city;
     const buyer = goers[0]!;
@@ -189,7 +183,6 @@ describe("given a city on an afternoon the ice cream truck is out", () => {
     }
   });
 
-  // mutation: sed -i 's/^  leaveUnserved(state, tick);//' src/game/ai/civilians/civilian-tick.ts
   it("when the host has it rain while they wait, then all who have not been served go home; whatever the day's own weather, nobody is sent home with the truck still to come", () => {
     const { state, goers } = cityAtJingle(5);
     const last = Math.max(...goers.map((resident) => intAt(state, resident, RESIDENT_INT.driveLeaveTick)));
@@ -202,7 +195,6 @@ describe("given a city on an afternoon the ice cream truck is out", () => {
     for (const resident of waiting) expect(goesForIceCream(state, resident), `resident ${resident} still waits`).toBe(false);
   });
 
-  // mutation: sed -i 's/^    if (subject % SERVICE_COUNT === SERVICE.iceCream) breakUpLine(state, tick, isDrivenOff(state, subject));//' src/game/ai/civilians/civilian-events.ts
   it("when the truck comes to grief while they wait, then whoever stands in line or is on the way goes home without one, from where she is", () => {
     const { state, goers } = cityAtJingle(5);
     while (state.nextTick < Math.max(...goers.map((resident) => intAt(state, resident, RESIDENT_INT.driveLeaveTick))) - 20) runTicks(state, 1);
@@ -227,7 +219,6 @@ describe("given a city on an afternoon the ice cream truck is out", () => {
     }
   });
 
-  // mutation: sed -i 's/subject >= SERVICE_COUNT \* index.nodeCount;/false;/' src/game/ai/civilians/society-outage.ts
   it("when somebody drives the truck off while they stand in line, then the big children run after it to the next corner, stand there and go home, grown-ups and small ones go home at once, and nobody has a cone", () => {
     const runs = (state: CityState, resident: number): boolean => {
       const age = ageOf(state, resident, dayOf(state.nextTick, state.startHour));
@@ -266,7 +257,6 @@ describe("given a city on an afternoon the ice cream truck is out", () => {
 });
 
 describe("given the same afternoons with nobody to drive the truck", () => {
-  // mutation: sed -i 's/ || !isDrivenOut(state, tick)) return;/) return;/' src/game/ai/civilians/society-ice-cream.ts
   it("when the truck would be due, then nobody comes out for it", () => {
     const { goers, stops } = cityAtJingle(5, false);
     expect(stops, "control: rounds it would have gone").toBeGreaterThan(2);

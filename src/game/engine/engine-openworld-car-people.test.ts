@@ -349,7 +349,6 @@ describe.each([
   { truck: "ice cream truck, out in the afternoon", service: SERVICE.iceCream, hour: 16, own: 0 },
 ])("given the city's $truck", ({ service, hour, own }) => {
   const call = CREW_CALL[service]!;
-  // mutation: sed -i 's/^const TRUCK_KINDS = Object.keys(TRUCKS).map(Number);/const TRUCK_KINDS: number[] = [EVENT_KIND.towOut];/' src/game/ai/civilians/society-tow.ts
   // mutation: sed -i 's/  \[EVENT_KIND.sweepOut\]: { depot: PLACE_NAMES.busStop,/  [EVENT_KIND.sweepOut]: { depot: PLACE_NAMES.garage,/' src/game/ai/civilians/society-tow.ts
   it("when it is out, then somebody of the city, more than once one who works for its streets if it is theirs, is at its wheel on the host's machine, on a guest's and on the one of who joins, drawn nowhere on any, set down farther on as another car too, and is back after it", () => {
     let ofDepot = 0;

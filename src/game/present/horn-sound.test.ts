@@ -14,9 +14,6 @@ function street() {
 }
 
 describe("given a listener in the street", () => {
-  // mutation: sed -i 's/^const HEARD_M = 90;/const HEARD_M = 900;/' src/game/present/horn-sound.ts
-  // mutation: sed -i 's/^const VOICES = 3;/const VOICES = 5;/' src/game/present/horn-sound.ts
-  // mutation: sed -i 's/end <= ctx.currentTime/end < 0/' src/game/present/horn-sound.ts
   it("when cars honk, then one 100 m off is not heard, three at once are and a fourth is not, and it is heard again once they are done", () => {
     const { ctx, horns } = street();
     horns.honk(1, 100, 0, 0);

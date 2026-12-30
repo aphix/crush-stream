@@ -208,7 +208,6 @@ describe("given the street sweeper of a desktop's city at a quarter to ten on a 
     expect(world.outs.filter(({ service }) => service === SERVICE.sweeper).length, "outages").toBe(0);
   });
 
-  // mutation: sed -i 's/ \&\& (duty.driver = this.desk.crew!.driver(duty.service)) < 0) return;/ \&\& (duty.driver = this.desk.crew!.driver(duty.service)) < -9) return;/' src/game/ai/openworld-traffic/city-services.ts
   it("when nobody can drive it, then no sweeper is out", () => {
     const world = new ServiceWorld("desktop", EVENING);
     world.sweeper = -1;
@@ -255,8 +254,6 @@ describe("given the street sweeper of a desktop's city at a quarter to ten on a 
     }
   });
 
-  // mutation: sed -i 's/^const TAKEN_SECONDS = 5;/const TAKEN_SECONDS = 0;/' src/game/ai/openworld-traffic/city-services.ts
-  // mutation: sed -i 's/duty.x, duty.z, isDrivenOff);/duty.x, duty.z, true);/' src/game/ai/openworld-traffic/city-services.ts
   it("when a player throws the ice cream truck's driver out, then the city hears that it was driven off if he sits in it two seconds later, and that it is just out if he goes away", () => {
     for (const getsIn of [true, false]) {
       const world = new ServiceWorld("desktop", 14.25, warmDay(14.25, 0));
@@ -296,9 +293,6 @@ function warmDay(startHour: number, startWeekday: number, weather = CLEAR): { se
 }
 
 describe("given the ice cream truck of a desktop's city on a warm, dry afternoon", () => {
-  // mutation: sed -i 's/^    if (service === SERVICE.iceCream) return readIceCream(this.desk.city, seconds, this.truck);/    if (service === SERVICE.iceCream) return false;/' src/game/ai/openworld-traffic/city-services.ts
-  // mutation: sed -i 's/^const ICE_CREAM_DWELL_SECONDS = 60;/const ICE_CREAM_DWELL_SECONDS = 20;/' src/game/ai/openworld-traffic/service-timetable.ts
-  // mutation: sed -i 's/^const ROUND_OF_WEEKDAY = \[0, 1, 0, 1, 0, 1, 0\] as const;/const ROUND_OF_WEEKDAY = [1, 0, 1, 0, 1, 0, 1] as const;/' src/game/ai/civilians/ice-cream.ts
   it("when its round is over, on a Monday and on a Tuesday, then it has stood nearly a minute at least at its stop and longer by the school with its driver, went at 25 km/h at most, never met the rubbish truck there, and is in", () => {
     for (const startWeekday of [0, 1]) {
       const world = new ServiceWorld("desktop", 14.25, warmDay(14.25, startWeekday));
@@ -324,7 +318,6 @@ describe("given the ice cream truck of a desktop's city on a warm, dry afternoon
     }
   });
 
-  // mutation: sed -i 's/ || outing.weather === weather/;/; s/outing.day === day \&\& outing.weather === weather \&\& /outing.day === day \&\& /' src/game/ai/civilians/ice-cream.ts
   it("when the host has it rain while it is on its round, then it sells no more, and is in within half a minute where nobody looks, and nobody calls it an outage", () => {
     const world = new ServiceWorld("desktop", 14.75, warmDay(14.75, 0));
     world.run(180);
@@ -340,9 +333,6 @@ describe("given the ice cream truck of a desktop's city on a warm, dry afternoon
 });
 
 describe("given two hundred days of a city's own weather", () => {
-  // mutation: sed -i 's/ \&\& seconds < outing.until / /' src/game/ai/civilians/ice-cream.ts
-  // mutation: sed -i 's/^const TOO_COLD = 0.5;/const TOO_COLD = 1;/' src/game/ai/civilians/ice-cream.ts
-  // mutation: sed -i 's/^const EARLIEST = 15 - /const EARLIEST = 13 - /' src/game/ai/civilians/ice-cream.ts
   it("when the ice cream truck's days are read, then it is out on a third to a half of them, in the afternoon, sets out in the dry, is in before people go in from the rain, never out in the cold, and never due at a stop the rubbish truck stands at", () => {
     const transit = buildCityTransit(map, 150);
     const [ice, truck] = [new TruckClock(), new TruckClock()];

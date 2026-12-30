@@ -20,17 +20,12 @@ function honks(until: number, { lead = AHEAD, person = false, atLight = false, t
 }
 
 describe("given a driver of the city who cannot go on", () => {
-  // mutation: sed -i 's/again: 9 }/again: 0 }/' src/game/ai/openworld-traffic/horns.ts
-  // mutation: sed -i 's/hothead: 3, careful: 10,/hothead: 3, careful: 3,/' src/game/ai/openworld-traffic/horns.ts
-  // mutation: sed -i 's/person: 2, again/person: 1, again/' src/game/ai/openworld-traffic/horns.ts
   it("when a car nobody of the city drives stands before him, then a hothead honks after 3 s and every 9 s, a careful one after 10 s, and behind somebody on foot he waits twice as long", () => {
     expect(honks(14, {})).toEqual([3, 12]);
     expect(honks(14, { temper: 0 })).toEqual([10]);
     expect(honks(14, { lead: -1, person: true })).toEqual([6]);
   });
 
-  // mutation: sed -i 's/atLight || speed/speed/' src/game/ai/openworld-traffic/horns.ts
-  // mutation: sed -i 's/(lead >= 0 \&\& seconds - this.drivenAt\[lead\]! > DRIVEN_SECONDS)/lead >= 0/' src/game/ai/openworld-traffic/horns.ts
   it("when he waits for his light, or behind a car somebody of the city has in hand, or for nobody, then he does not honk", () => {
     expect(honks(60, { atLight: true }), "his light").toEqual([]);
     expect(honks(60, { isDriven: true }), "behind one who waits").toEqual([]);

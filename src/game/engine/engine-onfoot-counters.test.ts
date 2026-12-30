@@ -29,7 +29,6 @@ describe("given a counter that sells food or drink to the city's people", () => 
     for (const [room, thing] of [["coffee", HELD.cup], ["bar", HELD.glass], ["store", HELD.sandwich], ["market", HELD.groceries], ["pizza", HELD.slice], ["club", HELD.bottle], ["parlor", HELD.tumbler], ["cards", HELD.tumbler]] as const) expect(sold[room], `over the counter of a ${room}`).toBe(thing);
   });
 
-  // mutation: sed -i 's/^        this.thing = HELD.cone;//' src/game/engine/engine-onfoot-coffee.ts
   it("when he stands at the ice cream truck's hatch, then it has a cone for him, handed over by its driver; two steps to the side, or turned away, it has nothing", () => {
     const map = buildOpenWorldMap(layOutLots());
     const city = newCrowd(map, 60, 1);

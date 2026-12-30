@@ -365,8 +365,6 @@ describe("given the seated drivers' batch and cars the open world says are parke
 });
 
 describe("given the ice cream truck with its driver in it", () => {
-  // mutation: sed -i 's/, place === DRIVER_PLACE.hatch ? atHatch(car) : car.interior.matrixWorld);/);/' src/game/present/seated-drivers.ts
-  // mutation: sed -i 's/^const TO_KERB = .*$/const TO_KERB = new THREE.Quaternion();/' src/game/present/seated-drivers.ts
   test("when she sells at the hatch, then her head is in its opening, under its top, and both her hands are over the counter; on her way there she is drawn nowhere, and driving she is at the wheel", () => {
     const car = new DeformableCar(paint(), new THREE.Scene(), null, "pickup");
     car.spawn(3, 5, 0.7);

@@ -248,7 +248,6 @@ describe("given a city saved on its fifth day, before stories were handed on", (
     expect(years()[dee]! - then, "Dee's years in a week").toBe(7);
   });
 
-  // mutation: sed -i 's/^  if (isOlder) moveVisits(state, hasNoStories ? VISITS_BEFORE_HEIRS : VISITS_BEFORE_ICE_CREAM);/  void isOlder;/' src/game/ai/civilians/society-heirs.ts
   it("when it is loaded, then every line of everybody's life reads as it did", () => {
     const loaded = cityOf(1);
     takeCity(loaded, packCity(before, NO_LOG));
@@ -259,8 +258,6 @@ describe("given a city saved on its fifth day, before stories were handed on", (
 });
 
 describe("given a city saved on its fifth day, after stories were handed on and before the ice cream truck", () => {
-  // mutation: sed -i 's/^const VISITS_BEFORE_ICE_CREAM = 129;/const VISITS_BEFORE_ICE_CREAM = 114;/' src/game/ai/civilians/society-heirs.ts
-  // mutation: sed -i 's/ 0, \.\.\.litter.subarray(SERVICE.iceCream));/ ...litter.subarray(SERVICE.iceCream), 0);/' src/game/ai/civilians/city-snapshot.ts
   it("when it is loaded, then every line of everybody's life reads as it did, and the bins are as full and the pieces lie where they did", () => {
     const saved = cityOf(1);
     runTicks(saved, 5 * TICKS_PER_GAME_DAY);
