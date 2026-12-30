@@ -1199,6 +1199,7 @@ export class CrashEngine extends EngineGarage {
         const shells = new ServiceShells();
         const roller = new RollerDoor();
         this.scene.add(pieces.mesh, shells.waiting, roller.mesh);
+        applyCarFinish(shells.waiting, finishForTier(this.cine.tier));
         this.queueWarm();
         return {
           update: (cars, carOf, eyeX, eyeZ, door, seconds, ambulance, loading) => {
