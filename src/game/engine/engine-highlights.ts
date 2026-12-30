@@ -36,6 +36,11 @@ const SHOT_CHECK = 0.5;
 const EYES = { fov: 82, near: 0.015, over: 0.09, turnOver: 1.5, awaited: 0.4, lead: 0.75, launch: 0.045, held: 0.16, air: 0.12, tumble: 2, ground: 0.25, lies: 0.4 } as const;
 /** Each rise of the rate takes this long (clip s). */
 const EYES_RISE = 0.34;
+/**
+ * What the replay may take of a frame: `ms`, and for `eased` wall s after a frame longer than `slow` s only `share` of it. Without that a PC that just misses 60 pictures
+ * a second would miss every other one: a late frame asks for more steps, and more of them make the next one late too.
+ */
+const BUDGET = { ms: 10, slow: 0.02, eased: 1, share: 0.6 } as const;
 /** A clip's timeline steps the phase clock at this fixed wall rate (`TIMELINE_HZ`): the same curve on every peer, whatever its frame rate. */
 const TL_DT = 1 / TIMELINE_HZ;
 /**
@@ -318,8 +323,11 @@ const _turn = new THREE.Quaternion();
 export class ReelDirector {
   /** A reel or solo clip drew this frame (`frame` returned non-null). */
   playing = false;
-  /** Replay stepping per frame (ms); a frame behind its target catches up over the next ones (tests: Infinity). */
-  stepBudgetMs = 6;
+  /** Replay stepping per frame (ms, `BUDGET`); a frame behind its target catches up over the next ones (tests: Infinity). */
+  stepBudgetMs: number = BUDGET.ms;
+  /** When (s) the last frame was, and the last one that came slowly (`BUDGET`). */
+  private lastFrame = -Infinity;
+  private slowFrame = -Infinity;
   private readonly host: ReelHost;
   private clips: Prepared[] = [];
   private startAt = Infinity;
@@ -534,6 +542,8 @@ export class ReelDirector {
    * the crash clock. The sim seconds it advanced (the frame's sim dt), or null when no reel plays (the engine simulates).
    */
   frame(now: number): number | null {
+    if (now - this.lastFrame > BUDGET.slow) this.slowFrame = now;
+    this.lastFrame = now;
     if (this.podium) {
       this.playing = true;
       this.podium.time[NOW] = now;
@@ -816,7 +826,8 @@ export class ReelDirector {
   /** Clip `p`'s replay run to clip time `target`, or as far as the frame's budget goes, and drawn there. */
   private show(p: Prepared, target: number): number {
     const { sim, shots } = p;
-    const deadline = performance.now() + this.stepBudgetMs;
+    const share = this.lastFrame - this.slowFrame < BUDGET.eased ? BUDGET.share : 1;
+    const deadline = performance.now() + this.stepBudgetMs * share;
     // Each shot is framed from the car as drawn at the shot's own clip time: every peer picks the same.
     while (this.shot + 1 < shots.length && shots[this.shot + 1]!.at <= target) {
       const next = shots[this.shot + 1]!;

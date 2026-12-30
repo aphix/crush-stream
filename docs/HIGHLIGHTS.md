@@ -331,7 +331,8 @@ the shot. A peer at 45 Hz and one at 60 Hz therefore frame the same camera at th
   hardest), at most every `SPARK_GAP`, and only when a step has run since the last look: the slow-mo between steps and a
   solo view's hold on the last frame never throw one step's contact again (owner 2026-10-18: sparks "continuing post reset
   for the loop"). `ClipSim.restart` drops the last step's contact too, so a play never starts on the last one's.
-- **Stepping.** The replay runs up to 6 ms per frame (`stepBudgetMs`). A frame that falls behind catches up over the
+- **Stepping.** The replay runs up to 10 ms per frame, and 6 for a second after a frame over 20 ms (`BUDGET`, `stepBudgetMs`): a PC that just
+  misses 60 pictures a second would else miss every other one. A frame that falls behind catches up over the
   next ones.
 - **Late join.** A peer that reaches a clip more than `JOIN_LATE` (0.25 s) in (a late join, back from the solo view, a
   stalled tab) hovers over it until the next flight instead of replaying seconds in one frame. The hover is set up once
