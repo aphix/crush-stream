@@ -3,6 +3,7 @@ import { Ground, STEP_UP } from "./ground.ts";
 import { detTan } from "../kernel/det-tan-core.js";
 import { detAtan2, detCos, hypot2 } from "../kernel/physics-core.js";
 import { clamp01, wrapPi } from "../kernel/scalar.ts";
+import { SURFACE } from "./constants.ts";
 import { SURFACE_IDS, type SurfaceId } from "./catalog.ts";
 import { parseTrack, type SurvivalSpec, type TrackJson } from "./track-schema.ts";
 import { checkPlateaus, paintGrid, raisePlateaus } from "./terrain.ts";
@@ -501,6 +502,8 @@ export class Track {
   /** Arc length (m) of each JSON node on the main loop. */
   readonly nodeS: readonly number[];
   readonly routes: Route[];
+  /** The streets drawn past the course (`environment.beyond`): on no list of its roads. */
+  readonly beyond: readonly TrackPath[];
   /** Survival mode's start and cop formation slots; null on a course without them. */
   readonly survival: SurvivalSpec | null;
   readonly bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
@@ -542,6 +545,7 @@ export class Track {
       count: r.count,
       lanes: r.lanes,
     }));
+    this.beyond = (this.json.environment.beyond?.streets ?? []).map((street) => sidePath(street.path, street.width, SURFACE.asphalt, false).path);
     this.checkCrossings();
     this.checkStartLine();
     for (let k = 0; k < path.count; k++) if (path.deck[k] && path.dish[k]) throw new Error(`${this.id}: a bridge deck at s=${k} is dished: a deck's top is a plane`);

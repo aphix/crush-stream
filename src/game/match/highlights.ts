@@ -563,6 +563,12 @@ export const MAX_SLICKS = 256;
 /** The ground's grip (`Ground.slick`) became `slick` before the step `step` ran (counted from the clip's first step). */
 export type ClipSlick = { step: number; slick: number };
 
+/** Most writes from outside the crash sim a clip lists; a decoder takes no more. */
+export const MAX_POKES = 4096;
+
+/** A write from outside the crash sim (`POKE`) before the step `step` ran: `car` a clip car index, `a`, `b`, `c` what the kind carries. */
+export type ClipPoke = { step: number; car: number; kind: number; a: number; b: number; c: number };
+
 /** The car the VIP rides in changed in the step `step` (counted from the clip's first step): `car` a clip car index, `CLIP_NO_CAR` for none. */
 type ClipVipEvent = { step: number; car: number };
 
@@ -604,6 +610,8 @@ export type HighlightClip = {
   /** The most the ground grips with at the clip's start (`Ground.slick`: 1 but on ice or snow), and each change of it, in step order. What stays dry in any weather is the ground's own to know. */
   slick: number;
   slicks: ClipSlick[];
+  /** What the game did to the clip's cars outside the crash sim, in step order (a swung door, a bullet's push, a pane shot). */
+  pokes: ClipPoke[];
   /** Every figure (a lawn guard, the VIP) the clip's cars ran down, in step order, at most `MAX_STRIKES` (one a car the clip leaves out ran down is not listed): the replay throws him again at that step. */
   strikes: ClipStrike[];
   /** The course's guard squad (the National Mall's White House lawn) at the clip's start and every decision it made in the clip's steps (shots at a car the clip leaves out are not listed), null on a course without; the replay steps a squad from them, so the standing guards are drawn as they were. */

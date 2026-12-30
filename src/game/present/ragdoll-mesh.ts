@@ -381,6 +381,17 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     if (((this.shown >> s) & 1) === 1) this.place(s);
   }
 
+  /** Slot `s`'s whole body, as posed, moved on (`dx`, `dz`) m. */
+  slide(s: number, dx: number, dz: number): void {
+    const size = this.sized[s * SIZED]!;
+    for (let k = 0; k < PARTS.length; k++) {
+      const at = (s * ROW_TEXELS + 2 * k) * 4;
+      this.rows[at] = this.rows[at]! + dx / size;
+      this.rows[at + 2] = this.rows[at + 2]! + dz / size;
+    }
+    this.dolls.needsUpdate = true;
+  }
+
   /** Whether slot `s` holds somebody who is not as tall as a grown-up, or is still drawn as one who was not. */
   isSized(s: number): boolean {
     return this.statures[s] !== 1 || this.sized[s * SIZED] !== 1;

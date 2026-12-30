@@ -1276,7 +1276,7 @@ export class CrashEngine extends EngineGarage {
     },
   );
 
-  /** Whether course `trackId`'s art draws the far scenery clumps: a desktop at the full scenery share. A phone, and the course's load for the ragdoll worker, leave them out. */
+  /** Whether course `trackId`'s art draws the far scenery clumps and what stands past it (`environment.beyond`): a desktop at the full scenery share. A phone, and the course's load for the ragdoll worker, leave them out. */
   private drawsFar(trackId: string): boolean {
     const desktop = this.deviceClass === "desktop";
     return desktop && sceneryShare(trackId, this.cine.tier, desktop) >= 1;
@@ -1522,7 +1522,7 @@ export class CrashEngine extends EngineGarage {
       hooked: (index) => this.tether.ties(index),
       buildArt: (track, placed, drawn, arm) => {
         this.queueWarm();
-        const art = new TrackArt(track, placed, this.stage, thinScenery(drawn, sceneryShare(track.id, this.cine.tier, this.deviceClass === "desktop"), this.drawsFar(track.id)), reliefForTier(this.cine.tier, this.cine.marks.phone), this.deviceClass !== "desktop");
+        const art = new TrackArt(track, placed, this.stage, thinScenery(drawn, sceneryShare(track.id, this.cine.tier, this.deviceClass === "desktop"), this.drawsFar(track.id)), reliefForTier(this.cine.tier, this.cine.marks.phone), this.deviceClass !== "desktop", this.drawsFar(track.id));
         this.ragdolls.setCourse(track, placed, art.props, arm);
         art.props?.pressInto(this.cine.marks.props);
         this.drawnFloor = track.id === OPENWORLD_ID ? new DrawnFloor(art.sceneryPlaced, openWorldGeometry(LAYOUT)) : null;

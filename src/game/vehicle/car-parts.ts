@@ -25,7 +25,7 @@ import { rigidCentre } from "./car-air.ts";
 import { cageLift } from "./car-cage-rig.ts";
 import { CarGlass } from "./car-glass-break.ts";
 import { GLASS_NAMES } from "./car-glass.ts";
-import { BUMPER_TEAR_MPS, type DetachPart, DOOR_AJAR, DOOR_DAMP, type DoorHinge, type GlassName, type GlassPane, type GlassPart, HIT_DOOR, HIT_HOOD, HIT_LID, HIT_MIRROR, HIT_PANEL, LATCH_CATCH_RATE, LATCH_POP_MPS, LATCH_REACH_M, LID_LATCH_CRUSH_M, type Lamp, type LooseBody, MIRROR_BREAK_J, PART_GONE, type PartNetState, REST_BOX, WHEEL_GONE } from "./car-core.ts";
+import { BUMPER_TEAR_MPS, type DetachPart, DOOR_AJAR, DOOR_DAMP, type DoorHinge, type GlassName, type GlassPane, type GlassPart, HIT_DOOR, HIT_HOOD, HIT_LID, HIT_MIRROR, HIT_PANEL, LATCH_CATCH_RATE, LATCH_POP_MPS, LATCH_REACH_M, LID_LATCH_CRUSH_M, type Lamp, type LooseBody, MIRROR_BREAK_J, PART_GONE, type PartNetState, POKE, REST_BOX, WHEEL_GONE } from "./car-core.ts";
 import type { GlowKind } from "./lamp-lights.ts";
 import {
   DOOR_ACC_MAX,
@@ -895,6 +895,7 @@ export abstract class CarParts extends CarGlass {
 
   /** Unlatch a door and leave it at rest `theta` open (rad, up to the stop); 0 shuts and latches it. */
   setDoorOpen(side: number, theta: number): void {
+    this.poked?.(this, POKE.door, side, theta, 0);
     this.setSwingOpen(this.doorParts[side < 0 ? 0 : 1]!, theta);
   }
 

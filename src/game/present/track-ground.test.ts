@@ -511,6 +511,31 @@ describe("given Razor Shelf, whose inside cut is a dirt road across dirt terrain
   });
 });
 
+describe("given ribbons of a course's roads and run-off", () => {
+  const layersOf = (course: string) => {
+    const track = trackOf(course);
+    const paths = track.paths();
+    return buildGroundLayers(track, track.ground(), new RoadIndex(paths), paths, paths.map((p) => sections(p, 0)));
+  };
+
+  // mutation: sed -i 's/m: new Mesher(SURFACES\[SURFACE_IDS\[sid\]!\].ribbon) };/m: new Mesher() };/' src/game/present/track-ground.ts
+  it("when the rally's grass run-off is built, then each of its vertices names grass, so it is as dull in the rain as the grass beside it", () => {
+    const verge = layersOf("rally").find((layer) => layer.kind === "runoff" && layer.surface === "grass");
+    must(verge?.m.cls, "a grass run-off whose vertices name their surface");
+    expect(verge.m.cls.length, "vertices").toBeGreaterThan(0);
+    expect(verge.m.cls.filter((id) => id !== MAT.ROAD_GRASS), "vertices that name another").toHaveLength(0);
+  });
+
+  // mutation: sed -i 's/^const asphaltOf = (track: Track): number => track.json.environment.asphalt ?? /const asphaltOf = (track: Track): number => track \&\& /' src/game/present/track-ground.ts
+  it("when a course names its asphalt's colour, then its road is drawn in it, and a course that names none keeps the catalog's", () => {
+    const redOf = (course: string): number => layersOf(course).find((layer) => layer.kind === "road" && layer.surface === "asphalt" && layer.level !== "deck")!.m.col[0]!;
+    const named = trackOf("openworld").json.environment.asphalt;
+    must(named !== undefined, "the open world names one");
+    expect(redOf("openworld"), "the open world's").toBeCloseTo(new THREE.Color(named).r, 6);
+    expect(redOf("rally"), "the rally's").toBeCloseTo(new THREE.Color(SURFACES.asphalt.color).r, 6);
+  });
+});
+
 describe("given a terrain material patched with the mottle shader", () => {
   const compile = (surface: keyof typeof SURFACES) => {
     const material = tagMaterial(new THREE.MeshStandardMaterial(), SURFACES[surface].ribbon);

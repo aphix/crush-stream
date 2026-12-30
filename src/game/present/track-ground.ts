@@ -2,9 +2,10 @@ import * as THREE from "three";
 import { SURFACE } from "../world/constants.ts";
 import { clamp } from "../kernel/scalar.ts";
 import { MAT, MATERIALS } from "../kernel/material-ids.ts";
-import { SURFACE_IDS, type SurfaceId } from "../world/catalog.ts";
+import { SURFACE_IDS, SURFACES, type SurfaceId } from "../world/catalog.ts";
 import { TILE } from "./prefabs.ts";
 import { CELL as NODE, type Track, type TrackGround, type TrackPath } from "../world/track.ts";
+import { paintGrid } from "../world/terrain.ts";
 import { TERRAIN_SPAN } from "../world/terrain-cells.ts";
 import { sampleStep, surfY } from "../world/track-sections.ts";
 import type { GroundLevel } from "../scenes/ground-stack.ts";
@@ -16,6 +17,8 @@ import { detCos, detSin } from "../kernel/physics-core.js";
 
 /** How far (m) past the farthest scatter the terrain extends beyond the track's bounds. */
 const SCATTER_PAD = 40;
+/** The same past the last street drawn beyond a course: the row of houses across it stands on it. */
+const BEYOND_PAD = 32;
 
 /** Edge (m) of a drawn terrain cell; a fine cell (`TerrainCells`) is drawn as four of half this edge, one baked node. */
 const CELL = TERRAIN_SPAN * NODE;
@@ -95,14 +98,26 @@ type TerrainGrid = {
   miss: Float32Array;
 };
 
-function sampleTerrain(track: Track, ground: TrackGround, index: RoadIndex): TerrainGrid {
+/** The world box (m) the terrain is drawn over: the course and `margin` round it, and `BEYOND_PAD` round the streets drawn past it (`beyond`). */
+function terrainBox(track: Track, margin: number, beyond: readonly TrackPath[]): { x0: number; z0: number; x1: number; z1: number } {
+  const { minX, minZ, maxX, maxZ } = track.bounds;
+  const ends = beyond.flatMap((p) => [0, p.count - 1].map((k) => ({ x: p.x[k]!, z: p.z[k]! })));
+  return {
+    x0: Math.min(minX - margin, ...ends.map(({ x }) => x - BEYOND_PAD)),
+    z0: Math.min(minZ - margin, ...ends.map(({ z }) => z - BEYOND_PAD)),
+    x1: Math.max(maxX + margin, ...ends.map(({ x }) => x + BEYOND_PAD)),
+    z1: Math.max(maxZ + margin, ...ends.map(({ z }) => z + BEYOND_PAD)),
+  };
+}
+
+function sampleTerrain(track: Track, ground: TrackGround, index: RoadIndex, beyond: readonly TrackPath[]): TerrainGrid {
   const far = Math.max(60, ...track.json.scatter.map((s) => s.far));
   const margin = Math.max(80, far + SCATTER_PAD);
-  const b = track.bounds;
-  const x0 = Math.floor((b.minX - margin) / BLOCK) * BLOCK;
-  const z0 = Math.floor((b.minZ - margin) / BLOCK) * BLOCK;
-  const bx = Math.ceil((b.maxX + margin - x0) / BLOCK);
-  const bz = Math.ceil((b.maxZ + margin - z0) / BLOCK);
+  const drawn = terrainBox(track, margin, beyond);
+  const x0 = Math.floor(drawn.x0 / BLOCK) * BLOCK;
+  const z0 = Math.floor(drawn.z0 / BLOCK) * BLOCK;
+  const bx = Math.ceil((drawn.x1 - x0) / BLOCK);
+  const bz = Math.ceil((drawn.z1 - z0) / BLOCK);
   const per = BLOCK / CELL;
   const nx = bx * per + 1;
   const nz = bz * per + 1;
@@ -139,6 +154,7 @@ function sampleTerrain(track: Track, ground: TrackGround, index: RoadIndex): Ter
       }
     }
   }
+  if (beyond.length > 0) paintGrid(track.json.environment.beyond!.paint, surf, terrain, x0, z0, nx, CELL);
   const bare = (i: number, j: number) => i < 0 || j < 0 || i >= nx || j >= nz || surf[j * nx + i] === terrain;
   // Road / runoff patches shrink by one cell, so 2 m triangles never smear their colour past the
   // ribbons that cover them; uncovered patches (open shortcut ends) still show.
@@ -361,9 +377,12 @@ function oneClassATriangle(m: Mesher, from: number, terrainClass: number): void 
   }
 }
 
-function buildTerrain(track: Track, ground: TrackGround, index: RoadIndex): { m: Mesher; chunks: TerrainChunks } {
+const asphaltOf = (track: Track): number => track.json.environment.asphalt ?? SURFACES.asphalt.color;
+
+function buildTerrain(track: Track, ground: TrackGround, index: RoadIndex, beyond: readonly TrackPath[]): { m: Mesher; chunks: TerrainChunks } {
   const m = new Mesher(0);
-  const g = sampleTerrain(track, ground, index);
+  const asphalt = asphaltOf(track);
+  const g = sampleTerrain(track, ground, index, beyond);
   const { x0, z0, bx, bz, per, nx, terrain, tile, h, col } = g;
   const terrainClass = cellMaterial(terrain, terrain);
   const nz = bz * per + 1;
@@ -489,7 +508,7 @@ function buildTerrain(track: Track, ground: TrackGround, index: RoadIndex): { m:
     const z = z0 + j2 * NODE;
     const corner = (i2 & 1) === 0 && (j2 & 1) === 0;
     const surface = colourAt(colours, i2, j2);
-    const id = out.v(x, corner ? pointY(kinds, i2 >> 1, j2 >> 1) : halfY(kinds, fine, i2, j2), z, surfaceHex(surface), x / tile, z / tile, 1, cellMaterial(surface, terrain));
+    const id = out.v(x, corner ? pointY(kinds, i2 >> 1, j2 >> 1) : halfY(kinds, fine, i2, j2), z, surfaceHex(surface, asphalt), x / tile, z / tile, 1, cellMaterial(surface, terrain));
     ground.normalAt(x, z, n, -Infinity);
     out.normal(id, n.x, n.y, n.z);
     return id;
@@ -652,12 +671,12 @@ function buildTerrain(track: Track, ground: TrackGround, index: RoadIndex): { m:
     oneClassATriangle(coarse, coarseAt[c * 2 + 1]!, terrainClass);
   }
   mark(cx * cz);
-  addSkirt(m, ground, x0, z0, bx, bz, terrain, tile);
+  addSkirt(m, ground, x0, z0, bx, bz, terrain, tile, asphalt);
   return { m, chunks: { coarse, box, fineAt, coarseAt } };
 }
 
 /** Far skirt: an annulus under the terrain grid's edge out to the horizon, just below the base terrain. */
-function addSkirt(m: Mesher, ground: TrackGround, x0: number, z0: number, bx: number, bz: number, surface: number, tile: number): void {
+function addSkirt(m: Mesher, ground: TrackGround, x0: number, z0: number, bx: number, bz: number, surface: number, tile: number, asphalt: number): void {
   const cx = x0 + (bx * BLOCK) / 2;
   const cz = z0 + (bz * BLOCK) / 2;
   const inner = (Math.min(bx, bz) * BLOCK) / 2;
@@ -670,7 +689,7 @@ function addSkirt(m: Mesher, ground: TrackGround, x0: number, z0: number, bx: nu
       const a = (s / seg) * Math.PI * 2;
       const x = cx + detSin(a) * rad;
       const z = cz + detCos(a) * rad;
-      m.v(x, ground.base(x, z) - 0.25, z, surfaceHex(surface), x / tile, z / tile, 1, cellMaterial(surface, surface));
+      m.v(x, ground.base(x, z) - 0.25, z, surfaceHex(surface, asphalt), x / tile, z / tile, 1, cellMaterial(surface, surface));
     }
   }
   for (let r = 0; r < rings; r++) {
@@ -687,7 +706,7 @@ function addSkirt(m: Mesher, ground: TrackGround, x0: number, z0: number, bx: nu
 type Ribbons = Map<string, { kind: "road" | "runoff"; surface: number; deck: boolean; isIndoors: boolean; m: Mesher }>;
 
 /** Road and runoff strips of `p` (smooth along the path, one mesher per kind + surface); a road strip on the terrain's own surface (`terrain`) is drawn at `ROAD_ON_TERRAIN_SHADE`. */
-function addRibbons(out: Ribbons, p: TrackPath, secs: readonly number[], ground: TrackGround, lift: number, terrain: number): void {
+function addRibbons(out: Ribbons, p: TrackPath, secs: readonly number[], ground: TrackGround, lift: number, terrain: number, asphalt: number): void {
   const n = secs.length;
   const last = p.closed ? n : n - 1;
   const bridge = bridgeSamples(ground, p);
@@ -719,7 +738,7 @@ function addRibbons(out: Ribbons, p: TrackPath, secs: readonly number[], ground:
       const key = `${kind}:${sid}:${deck ? "deck" : ""}:${isIndoors ? "indoors" : ""}`;
       let found = out.get(key);
       if (!found) {
-        found = { kind, surface: sid, deck, isIndoors, m: new Mesher() };
+        found = { kind, surface: sid, deck, isIndoors, m: new Mesher(SURFACES[SURFACE_IDS[sid]!].ribbon) };
         out.set(key, found);
       }
       const r = found;
@@ -733,7 +752,7 @@ function addRibbons(out: Ribbons, p: TrackPath, secs: readonly number[], ground:
           const x = p.x[at]! + p.tz[at]! * lat;
           const z = p.z[at]! - p.tx[at]! * lat;
           const shade = strip === 0 && sid === terrain ? ROAD_ON_TERRAIN_SHADE : 1;
-          ids.push(r.m.v(x, surfY(ground, p, at, lat) + lift, z, surfaceHex(sid), mud ? lat / TILE.mud : x / tile, mud ? s / along : z / tile, shade));
+          ids.push(r.m.v(x, surfY(ground, p, at, lat) + lift, z, surfaceHex(sid, asphalt), mud ? lat / TILE.mud : x / tile, mud ? s / along : z / tile, shade));
         }
         return ids;
       };
@@ -947,15 +966,16 @@ type GroundLayer = { kind: "terrain" | "runoff" | "road" | "marking" | "kerb"; s
  * Every ground mesh of a course, bottom of the stack up: the terrain, the road and runoff ribbons (one per kind and
  * surface, all paths together), markings, kerbs. The ribbons all lift by `ROAD_LIFT`; their level orders them. What lies
  * on a bridge deck is split off into "deck" level meshes (depth-written, ordered by height), after the ground ones.
+ * `beyond`: those of `paths` that are drawn past the course (`Track.beyond`), whose painted ground the terrain then shows too.
  */
-export function buildGroundLayers(track: Track, ground: TrackGround, index: RoadIndex, paths: readonly TrackPath[], pathSecs: readonly (readonly number[])[]): GroundLayer[] {
+export function buildGroundLayers(track: Track, ground: TrackGround, index: RoadIndex, paths: readonly TrackPath[], pathSecs: readonly (readonly number[])[], beyond: readonly TrackPath[] = []): GroundLayer[] {
   // A dished path's ribbon takes every sample: where two dishes cross, the ground creases between sections.
   const secs = paths.map((p, i) => (roadCols(p) > 1 ? Array.from({ length: p.count }, (_, k) => k) : pathSecs[i]!));
-  const terrain = buildTerrain(track, ground, index);
+  const terrain = buildTerrain(track, ground, index, beyond);
   const out: GroundLayer[] = [{ kind: "terrain", surface: track.json.environment.terrain, level: "terrain", m: terrain.m, smooth: false, isIndoors: false, chunks: terrain.chunks }];
   const ribbons: Ribbons = new Map();
   const terrainSurface = SURFACE_IDS.indexOf(track.json.environment.terrain);
-  for (const [i, p] of paths.entries()) addRibbons(ribbons, p, secs[i]!, ground, ROAD_LIFT, terrainSurface);
+  for (const [i, p] of paths.entries()) addRibbons(ribbons, p, secs[i]!, ground, ROAD_LIFT, terrainSurface, asphaltOf(track));
   for (const r of ribbons.values()) {
     const surface = SURFACE_IDS[r.surface]!;
     out.push({ kind: r.kind, surface, level: r.deck ? "deck" : r.kind === "road" ? surface : "runoff", m: r.m, smooth: true, isIndoors: r.isIndoors, chunks: null });

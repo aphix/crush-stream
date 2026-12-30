@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { hypot2, hypot3 } from "../kernel/physics-core.js";
 import { clamp } from "../kernel/scalar.ts";
+import { SURFACE } from "../world/constants.ts";
 import { SURFACE_IDS, SURFACES } from "../world/catalog.ts";
 import { MATERIAL_ATTRIBUTE } from "../vehicle/material-class.ts";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
@@ -192,8 +193,10 @@ export class Mesher {
   }
 }
 
-export function surfaceHex(index: number): number {
-  return SURFACES[SURFACE_IDS[index]!].color;
+/** The colour surface `index` is drawn in on a course whose asphalt is `asphalt`. */
+export function surfaceHex(index: number, asphalt: number): number {
+  const id = SURFACE_IDS[index]!;
+  return id === SURFACE.asphalt ? asphalt : SURFACES[id].color;
 }
 
 /** Texture family of a surface: asphalt, concrete, or natural ground. */

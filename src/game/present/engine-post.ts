@@ -242,10 +242,10 @@ export function describePost(tier: FxTier): string {
 const GRADE = { bloom: 0.45, threshold: 1.6, scatter: 0.8, vignette: 0.55, saturation: 1.12, contrast: 0.22 };
 
 /**
- * What the WebGPU post chain (`post-nodes.ts`) takes from the GLSL one: the bloom's soft-knee threshold, the share of the canvas its first mip is (`mip0` of the shared chain: ½, or ¼ at low),
+ * What the WebGPU post chain (`post-nodes.ts`, `bloom-nodes.ts`) takes from the GLSL one: the bloom's soft-knee threshold, its scatter and its pictures (`mip0` and `mips` of the shared chain),
  * and the boost zoom's taps (a tier with none has no zoom).
  */
-export const POST_LOOK = { threshold: GRADE.threshold, firstMipShare: { low: 1 / 4, high: 1 / 2 }, zoomTaps: { low: TIER.low.zoomTaps, high: TIER.high.zoomTaps } } as const;
+export const POST_LOOK = { threshold: GRADE.threshold, scatter: GRADE.scatter, bloom: { low: TIER.low, high: TIER.high }, zoomTaps: { low: TIER.low.zoomTaps, high: TIER.high.zoomTaps } } as const;
 
 const _size = new THREE.Vector2();
 

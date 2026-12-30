@@ -45,6 +45,15 @@ describe("given a course's wet ground built for WebGPU", () => {
     expect(shader, "the same wetness lets water stand at all").toContain(`( ( ${shore[1]} * `);
   });
 
+  // mutation: sed -i 's/, normalWorldGeometry.y)).mul(holds);/, normalWorldGeometry.y));/' src/game/present/puddle-nodes.ts
+  it("when a lawn is painted into its mesh, then no water stands on the triangles that carry the lawn's id", () => {
+    const shader = groundShader(SURFACE.concrete);
+    const share = /smoothstep\( 0\.97, 0\.995, normalWorldGeometry\.y \) \) \* (nodeVar\d+)/.exec(shader);
+    must(share, "a share of the water by what the triangle is");
+    const [before] = shader.split(`${share[1]} = 0.0;`);
+    expect(before!.slice(before!.lastIndexOf("if (")), "what the ground is asked where it holds none").toContain(` == ${SURFACES[SURFACE.grass].patch} )`);
+  });
+
   it("when it is grass, then no water stands on it", () => {
     expect(groundShader(SURFACE.grass)).not.toContain(POOL_WAVE);
   });
