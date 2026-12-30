@@ -34,9 +34,9 @@ const FOLD_HEIGHT = 0.032;
 export const KNIT_FOLD_V = (FOLD_HEIGHT - EMBLEM_RISE) / EMBLEM_SIZE[1] + 0.5;
 /**
  * A knitted cap is a peaked one's crown pulled on in the vertex shader: from `high` m over the rim (`rim`, the same on every build to a few mm) down to it, its rings go up to
- * `drop` m lower, `slant` of their z less in front and more behind, and up to `wide` of their width wider, to clear the skull there; the full width from `fold` of the way down, so the folded edge stands upright.
+ * `drop` m lower, `slant` of their z less in front and more behind, and up to `stretch` of their width wider, to clear the skull there; the full width from `fold` of the way down, so the folded edge stands upright.
  */
-export const KNIT_PULL = { rim: 1.679, high: 0.06, drop: 0.034, slant: 0.08, wide: 0.08, fold: 0.5 } as const;
+export const KNIT_PULL = { rim: 1.679, high: 0.06, drop: 0.034, slant: 0.08, stretch: 0.08, fold: 0.5 } as const;
 /**
  * What a cap covers is drawn `inward` of its way toward the point (0, `y`, `z`) in the head, more and more between these heights (m) over the cap's edge, `skin` none at the edge itself, where it is seen, `locks` from under it; between the heights `held` they swing less and less, not at all under the cap: the street body's cap has so few
  * corners that it cuts 2 cm into the head it is fitted to.

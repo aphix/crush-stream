@@ -74,10 +74,10 @@ type Skinned = { position: Rgb; normal: Rgb; own: Rgb; held: HeldValues };
 
 /** How far a knitted cap's crown is pulled down over the head (`KNIT_PULL`, the GLSL of `dollSkin`); nothing at any other vertex. */
 function knitPull(shaped: Rgb, flags: Int): Rgb {
-  const { rim, high, drop, slant, wide, fold } = KNIT_PULL;
+  const { rim, high, drop, slant, stretch, fold } = KNIT_PULL;
   const isKnit = int(attribute(KINDS_ATTRIBUTE, "vec4").y.add(0.5)).bitAnd(CAPPED).notEqual(0).and(flags.bitAnd(PEAKED).equal(0));
   const low = clamp(float(1).sub(shaped.y.sub(rim).div(high)), 0, 1);
-  const wider = clamp(low.div(fold), 0, 1).mul(wide);
+  const wider = clamp(low.div(fold), 0, 1).mul(stretch);
   return asNode(select(isKnit, vec3(shaped.x.mul(wider), low.mul(shaped.z.mul(slant).sub(drop)), shaped.z.mul(wider)), vec3(0)), "vec3");
 }
 

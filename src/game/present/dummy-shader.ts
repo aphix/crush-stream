@@ -97,7 +97,7 @@ void dollSkin(out vec3 p, out vec3 n) {
   vec3 pull = vec3(0.0);
   if ((int(roleKind.y + 0.5) & ${CAPPED}) != 0 && (flags & ${PEAKED}) == 0) {
     float low = clamp(1.0 - (shaped.y - ${glslFloat(KNIT_PULL.rim)}) / ${glslFloat(KNIT_PULL.high)}, 0.0, 1.0);
-    float wider = ${glslFloat(KNIT_PULL.wide)} * min(1.0, low / ${glslFloat(KNIT_PULL.fold)});
+    float wider = ${glslFloat(KNIT_PULL.stretch)} * min(1.0, low / ${glslFloat(KNIT_PULL.fold)});
     pull = vec3(shaped.x * wider, -low * (${glslFloat(KNIT_PULL.drop)} - ${glslFloat(KNIT_PULL.slant)} * shaped.z), shaped.z * wider);
   }
   vec2 tucked = dollTucked(shaped, flags);
