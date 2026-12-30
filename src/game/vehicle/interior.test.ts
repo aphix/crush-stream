@@ -1,16 +1,18 @@
 import { describe, expect, test } from "vitest";
 import * as THREE from "three";
 import { beltY, floorY } from "./car-lines.ts";
-import { makeRoofGeometry } from "./car-greenhouse-mesh.ts";
+import { makeGreenhouseFrame, makeRoofGeometry } from "./car-greenhouse-mesh.ts";
 import { roofAt } from "./car-mesh.ts";
 import { DeformableCar } from "./car.ts";
 import { CAR_STYLE_IDS, CAR_STYLES, drawnStyle, type BodyStyle, type CarStyleId } from "./car-variants.ts";
-import { BUMPER_F, CABIN_TRIM, INNER_PANEL, LID, PRIMER_ATTRIBUTE, WELL_PANEL } from "./constants.ts";
+import { BUMPER_F, CABIN_TRIM, HEADLINER, INNER_PANEL, LID, PRIMER_ATTRIBUTE, WELL_PANEL } from "./constants.ts";
 import { makeDoorGeometry } from "./car-door-mesh.ts";
 import { makeChassisGeometry } from "./car-chassis-mesh.ts";
 import { bayAt, bayTub, glassX, makeHoodGeometry, sampleSlice, TUB_EDGE } from "./car-mesh.ts";
 import { carFrame } from "./car-rig.ts";
 import { makeWellLiners } from "./car-well-mesh.ts";
+import { carTone } from "./car-tones.ts";
+import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { cabinGeometry, cageInterior, doorCardGeometry } from "./interior-geometry.ts";
 import { CarCabin, driverSeat } from "./interior.ts";
 import { PartBatch } from "./part-batch.ts";
@@ -623,14 +625,27 @@ describe("given the door cards", () => {
 });
 
 describe("given every style's cabin as its glass shows it", () => {
-  test("when the drawn body and doors are read, then the headliner, the cabin tub's floor corners away from its blends, and each door's flat inner face are dark cabin trim, not body paint or bare steel", () => {
+  // mutation: sed -i 's/^const CABIN: Tone = \[0x3b3c3f,/const CABIN: Tone = [0x16191d,/' src/game/vehicle/car-tones.ts
+  test("when its trim's colours are read, then the dash, the door cards, the seats and the tub give back 3 to 9 % of the light, and the roof lining at least five times the trim's", () => {
+    const share = (id: MaterialId): number => {
+      const { r, g, b } = new THREE.Color(carTone(id)[0]);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    for (const [name, id] of Object.entries({ dash: MAT.DASH_PLASTIC, "dash top": MAT.DASH_SOFT_TOUCH, "door card": MAT.DOOR_CARD, seat: MAT.SEAT_LEATHER, insert: MAT.SEAT_CLOTH, tub: MAT.CAR_CABIN_TRIM })) {
+      expect(share(id) > 0.03 && share(id) < 0.09, `${name} gives back ${(100 * share(id)).toFixed(1)} %`).toBe(true);
+    }
+    expect(share(MAT.CAR_HEADLINER) / share(MAT.CAR_CABIN_TRIM), "the lining over the trim").toBeGreaterThan(5);
+  });
+
+  // mutation: sed -i 's/primer\[twins\[k\]!\] = HEADLINER;/primer[twins[k]!] = CABIN_TRIM;/' src/game/vehicle/car-chassis-mesh.ts
+  test("when the drawn body and doors are read, then the roof's inner face is its lining, and the cabin tub's floor corners away from its blends and each door's flat inner face are dark cabin trim, not body paint or bare steel", () => {
     for (const id of CAR_STYLE_IDS) {
       const style = CAR_STYLES[id];
       const body = makeChassisGeometry(style);
       const primer = body.getAttribute(PRIMER_ATTRIBUTE);
       const pos = body.getAttribute("position");
       const twins = body.userData.shellTwins as Int32Array;
-      for (let k = 0; k < twins.length; k += 2) expect(primer.getX(twins[k]!), `${id}: headliner vertex ${twins[k]}`).toBe(CABIN_TRIM);
+      for (let k = 0; k < twins.length; k += 2) expect(primer.getX(twins[k]!), `${id}: headliner vertex ${twins[k]}`).toBe(HEADLINER);
       const { ring, slices } = body.userData.loft as { ring: number; slices: number };
       const [zRear, zFront] = style.tubs[0]!;
       let floor = 0;
@@ -653,6 +668,39 @@ describe("given every style's cabin as its glass shows it", () => {
         expect(inner, `${id} door ${sign}: an inner face`).toBeGreaterThan(0);
       }
     }
+  });
+
+  // mutation: sed -i '/^  if (source === "drawn") trimFrameInside(/d' src/game/vehicle/car-chassis-mesh.ts
+  // mutation: sed -i 's/^const FACES_CABIN = 0.3;/const FACES_CABIN = -2;/' src/game/vehicle/car-chassis-mesh.ts
+  test("when a painted windshield post is met by a look from the driver's eyes, then it is dark cabin trim, both posts; by a look from the street beside it, it is the car's paint", () => {
+    const seen: string[] = [];
+    for (const id of CAR_STYLE_IDS) {
+      const style = drawnStyle(CAR_STYLES[id]);
+      if (style.blackout?.a !== undefined) continue;
+      seen.push(id);
+      const body = new THREE.Mesh(makeChassisGeometry(style), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+      const primer = body.geometry.getAttribute(PRIMER_ATTRIBUTE);
+      const toneFrom = (eye: THREE.Vector3, at: THREE.Vector3): number => {
+        const [hit] = new THREE.Raycaster(eye, at.clone().sub(eye).normalize()).intersectObject(body);
+        must(hit?.face, `${id}: a look at the post meets the body`);
+        return Math.min(...[hit.face.a, hit.face.b, hit.face.c].map((v) => primer.getX(v)));
+      };
+      const { hip, recline } = driverSeat(style);
+      const eye = new THREE.Vector3(hip.x, hip.y + 0.79 * Math.cos(recline), hip.z - 0.79 * Math.sin(recline) + 0.14);
+      const posts = makeGreenhouseFrame(style).filter((part) => part.name === "a");
+      expect(posts.length, `${id}: windshield posts`).toBe(2);
+      for (const post of posts) {
+        // Its middle section's own middle: a bent post passes its box's by.
+        const points = Array.from({ length: post.getAttribute("position").count }, (_, v) => new THREE.Vector3().fromBufferAttribute(post.getAttribute("position"), v));
+        const height = new THREE.Box3().setFromPoints(points).getCenter(new THREE.Vector3()).y;
+        const nearest = Math.min(...points.map((p) => Math.abs(p.y - height)));
+        const section = points.filter((p) => Math.abs(p.y - height) < nearest + 0.04);
+        const middle = new THREE.Box3().setFromPoints(section).getCenter(new THREE.Vector3());
+        expect(toneFrom(eye, middle), `${id}: the post at x ${middle.x.toFixed(2)} from the driver's eyes`).toBe(CABIN_TRIM);
+        expect(toneFrom(new THREE.Vector3(Math.sign(middle.x) * 4, middle.y, middle.z), middle), `${id}: the same post from the street`).toBe(0);
+      }
+    }
+    expect(seen.length, `styles with painted posts: ${seen.join()}`).toBeGreaterThanOrEqual(4);
   });
 
   /** A drawn interior point may stand this far (m) past a pane or the roof line before it shows through: the glass's own thickness. */

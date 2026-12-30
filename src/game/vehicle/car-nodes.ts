@@ -1,10 +1,10 @@
 import * as THREE from "three";
-import { abs, acos, clamp, clearcoat, clearcoatNormalView, clearcoatRoughness, cos, dFdx, dFdy, dot, exp, float, floor, fract, length, max, min, mix, normalGeometry, normalize, normalView, positionGeometry, positionViewDirection, pow, pow2, roughness, select, sign, sin, smoothstep, sqrt, step, varying, vec2, vec3 } from "three/tsl";
+import { abs, acos, clamp, clearcoat, clearcoatNormalView, clearcoatRoughness, cos, dFdx, dFdy, diffuseColor, dot, exp, faceDirection, float, floor, fract, length, materialOpacity, max, min, mix, normalGeometry, normalize, normalView, positionGeometry, positionViewDirection, pow, pow2, roughness, select, sign, sin, smoothstep, sqrt, step, varying, vec2, vec3 } from "three/tsl";
 import type { Node, NodeMaterial } from "three/webgpu";
 import { TAKES_SCRATCH } from "../kernel/material-ids.ts";
 import { SPATTER_ROUGHNESS } from "./bare-metal.ts";
 import { CANDY_FILM, CANDY_STRENGTH, CANDY_TIER } from "./car-candy.ts";
-import { CABIN_TONE, CAP_NODE_PATCH, FITTINGS_NODE_PATCH, GLASS_NODE_PATCH, LAMP_FITTINGS, MATTE_GLASS_ROUGHNESS, PAINT_COLOR_TONE, PAINT_ROUGHNESS_TONE, PRIMER_NODE_PATCH, PRIVACY_OPACITY, PRIVACY_SHADE, SMEAR_ATTRIBUTE, SMEAR_TONE, SPEC_AA_KAPPA, SPEC_AA_SIGMA2, TRIM_BLACK, TRIM_CHROME, TRIM_FINISH, TYRE_ATTRIBUTE, TYRE_LOAD_ATTRIBUTE, WHEEL_NODE_PATCH } from "./car-materials.ts";
+import { CABIN_TONE, CAP_NODE_PATCH, FITTINGS_NODE_PATCH, GLASS_INSIDE, GLASS_NODE_PATCH, LAMP_FITTINGS, LINING_COLOR, MATTE_GLASS_ROUGHNESS, PAINT_COLOR_TONE, PAINT_ROUGHNESS_TONE, PRIMER_NODE_PATCH, PRIVACY_OPACITY, PRIVACY_SHADE, SMEAR_ATTRIBUTE, SMEAR_TONE, SPEC_AA_KAPPA, SPEC_AA_SIGMA2, TRIM_BLACK, TRIM_CHROME, TRIM_FINISH, TYRE_ATTRIBUTE, TYRE_LOAD_ATTRIBUTE, WHEEL_NODE_PATCH } from "./car-materials.ts";
 import type { Tone } from "./car-tones.ts";
 import { type CarLook, carLookOf, followed, geometryFloat, geometryVec2, normalBeforeLayers, type Rgb, type Scalar, vertexFloat, vertexVec4 } from "./car-look-stack.ts";
 import { FITTED_OVER, FITTING_ATTRIBUTE, FITTING_TONE, GLASS_ATTRIBUTE, PRIMER_ATTRIBUTE, PRIMER_MATERIAL, RAISED_ATTRIBUTE, WHOLLY_DARK } from "./constants.ts";
@@ -70,7 +70,7 @@ const HIGHLIGHT = { knee: 0.7, shoulder: 0.4 } as const;
 const CAR_ENV = { roughFrom: 0.45, roughTo: 0.92, floor: 0.25, metalFrom: 0.3, metalTo: 0.7 } as const;
 
 /** The primer codes where each black or cabin trim reads (`GLOSS_BLACK`): over the paint's own smoothsteps of the vertex's negated `primer`. */
-const BLACKS = { glossOn: [0.3, 0.6], glossOff: [1.3, 1.6], matteOn: [1.0, 1.25], cabinOn: [1.3, 1.6], innerOn: [1.2, 1.8], bareOn: [0.3, 0.6], wellOn: [2.2, 2.8] } as const;
+const BLACKS = { glossOn: [0.3, 0.6], glossOff: [1.3, 1.6], matteOn: [1.0, 1.25], cabinOn: [1.3, 1.6], liningOn: [2.3, 2.7], innerOn: [1.2, 1.8], bareOn: [0.3, 0.6], wellOn: [2.2, 2.8] } as const;
 
 type Triple = readonly [number, number, number];
 
@@ -196,7 +196,7 @@ function primerColour(w: PrimerWeights, candy: { colour: Rgb | null }): (colour:
     colour = mix(colour, vec3(BARE.wellDark), w.wellW);
     if (w.wear !== null) colour = wornColour(colour, w.wear);
     colour = mix(colour, toneOf(TRIM_BLACK), w.glossW);
-    colour = mix(colour, toneOf(CABIN_TONE[0]), w.cabinW);
+    colour = mix(colour, mix(toneOf(CABIN_TONE[0]), toneOf(LINING_COLOR), smoothstep(BLACKS.liningOn[0], BLACKS.liningOn[1], w.primer.negate())), w.cabinW);
     candy.colour = candyColour(colour, w).toVar();
     return candy.colour;
   };
@@ -338,13 +338,22 @@ function fittingNodes(node: NodeMaterial): void {
 
 // --- withGlassTone ----------------------------------------------------------------------------------------------------
 
-function glassNodes(node: NodeMaterial): void {
+function glassNodes(node: NodeMaterial, source: THREE.Material): void {
   node.envNode = STREET.onCars;
   const look = carLookOf(node);
   const rank = look.beginPatch();
   const tone = geometryVec2(GLASS_ATTRIBUTE);
   const privacy = min(tone.y, 1);
-  look.add(look.opacities, rank, (opacity) => max(opacity, privacy.mul(PRIVACY_OPACITY)));
+  const solidOf = (opacity: Scalar): Scalar => max(opacity, privacy.mul(PRIVACY_OPACITY));
+  if (source instanceof THREE.MeshStandardMaterial && source.map === null) {
+    const inside = mix(float(GLASS_INSIDE.clear), float(GLASS_INSIDE.privacy), privacy);
+    look.add(look.opacities, rank, (opacity) => select(faceDirection.lessThan(0), mix(inside, solidOf(opacity), tone.x), solidOf(opacity)));
+    look.add(look.lightsEnds, rank, (builder) => {
+      const gleam = max(float(1), solidOf(materialOpacity).div(diffuseColor.a));
+      builder.context.reflectedLight.directSpecular.mulAssign(gleam);
+      builder.context.reflectedLight.indirectSpecular.mulAssign(gleam);
+    });
+  } else look.add(look.opacities, rank, solidOf);
   look.add(look.mapColours, rank, (colour) => colour.mul(float(1).sub(max(tone.x, privacy.mul(1 - PRIVACY_SHADE)))));
   look.add(look.roughnesses, rank, (value) => mix(value, float(MATTE_GLASS_ROUGHNESS), clamp(tone.y.sub(1), 0, 1)));
 }

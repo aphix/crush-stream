@@ -38,6 +38,8 @@ export const DECK_RISE = 0.012;
  * walls, a door's inner face): matte dark trim with no clear coat (`car-materials.ts`), as the references' cabins read through the glass.
  */
 export const CABIN_TRIM = -2;
+/** `PRIMER_ATTRIBUTE` of the roof lining: the cabin's matte trim in a pale cloth of its own, past `CABIN_TRIM` so whatever leaves the cabin alone leaves the lining alone. */
+export const HEADLINER = -3;
 /** `PRIMER_ATTRIBUTE` of a matte blacked-out part (`blackout` "matte"): the gloss black at black plastic's roughness, its clear coat off (`car-materials.ts`). */
 export const MATTE_BLACKOUT = -1.25;
 /** The material id each `PRIMER_ATTRIBUTE` value draws as (0 paint, 1 a torn panel's bare steel): `withPrimer` tags the paint material with it. */
@@ -49,6 +51,7 @@ export const PRIMER_MATERIAL: readonly (readonly [code: number, id: MaterialId])
   [BLACKOUT, MAT.CAR_GLOSS_BLACK],
   [MATTE_BLACKOUT, MAT.CAR_MATTE_BLACKOUT],
   [CABIN_TRIM, MAT.CAR_CABIN_TRIM],
+  [HEADLINER, MAT.CAR_HEADLINER],
 ];
 /** A bumper's per-vertex trim attribute: 0 the bumper's own trim, else the `FITTING_TONE` of what is drawn in its one mesh: exhaust tips and tow hitch in black and chrome, its lamps in the rest. */
 export const FITTING_ATTRIBUTE = "fitting";

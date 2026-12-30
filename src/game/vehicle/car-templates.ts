@@ -48,6 +48,19 @@ function windshieldGeometry(style: BodyStyle): THREE.BufferGeometry {
   return windshield;
 }
 
+/** `makeRearGlass`'s faces look into the car: the drawn pane's are turned to look out, as the other five panes' do, since glass is clear from its back (`GLASS_INSIDE`). The cage keeps the pane as it was made. */
+function rearGlassGeometry(style: BodyStyle): THREE.BufferGeometry {
+  const pane = makeRearGlass(drawnStyle(style));
+  const index = pane.getIndex()!;
+  for (let t = 0; t < index.count; t += 3) {
+    const second = index.getX(t + 1);
+    index.setX(t + 1, index.getX(t + 2));
+    index.setX(t + 2, second);
+  }
+  pane.computeVertexNormals();
+  return pane;
+}
+
 const RECIPES: Record<StyleProduct, (style: BodyStyle) => THREE.BufferGeometry> = {
   body: (style) => makeChassisGeometry(drawnStyle(style)),
   hood: hoodGeometry,
@@ -57,7 +70,7 @@ const RECIPES: Record<StyleProduct, (style: BodyStyle) => THREE.BufferGeometry> 
   bumperFront: (style) => bumperGeometry(true, style),
   bumperRear: (style) => bumperGeometry(false, style),
   windshield: windshieldGeometry,
-  rearGlass: (style) => makeRearGlass(drawnStyle(style)),
+  rearGlass: rearGlassGeometry,
   doorGlassLeft: (style) => makeSideGlass(-1, drawnStyle(style)),
   doorGlassRight: (style) => makeSideGlass(1, drawnStyle(style)),
   quarterGlassLeft: (style) => makeRearSideGlass(-1, drawnStyle(style)),

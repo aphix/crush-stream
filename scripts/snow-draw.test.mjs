@@ -33,10 +33,10 @@ afterEach(() => {
 /**
  * A ground of `id` round (x, z) under `snow` of snow, seen from straight above or (`eye`) from beside, a shoe's print and a tyre's strip pressed in it when `pressed`: its pixels.
  * `pool`: the ground is black and in the dark, and a lamp's pool of this material lies on it, its middle 1.5 m toward -x.
- * `course`: whose roads they are; `bare`: the ground's own colour; `stands`: the ground is a car's paint, its glass or a stoop's stone, and the snow what stands on it, in `carried` by its vertices. `cracks`: the ground's own occlusion map, under a sky alone.
+ * `course`: whose roads they are; `bare`: the ground's own colour; `stands`: the ground is a car's paint, its glass or a stoop's stone, and the snow what stands on it, in `carried` by its vertices. `cracks`: the ground's own occlusion map, under a sky alone. `behind`: the colour of what is seen through it.
  * Red light comes from +x, green from +z, blue from above: a pixel's colour is the snow's normal there, and its brightness what the height does to the light.
  */
-function drawn({ renderer, gl, frame }, { id = MAT.CONCRETE, x = 5, z = 5, snow = 1, relief = 1, pressed = true, eye = [0, 6, 0], pool = null, cracks = null, prints = [SHOE_PRINT], course = OPENWORLD_ID, bare = 0x223322, stands = null, carried = false }) {
+function drawn({ renderer, gl, frame }, { id = MAT.CONCRETE, x = 5, z = 5, snow = 1, relief = 1, pressed = true, eye = [0, 6, 0], pool = null, cracks = null, prints = [SHOE_PRINT], course = OPENWORLD_ID, bare = 0x223322, stands = null, carried = false, behind = null }) {
   layRoadSnow(course);
   MATERIAL_SNOW.value = snow;
   SNOW_RELIEF.value = relief;
@@ -55,6 +55,7 @@ function drawn({ renderer, gl, frame }, { id = MAT.CONCRETE, x = 5, z = 5, snow 
   const plane = new THREE.PlaneGeometry(12, 12).rotateX(-Math.PI / 2).translate(x, 0, z);
   if (carried) plane.setAttribute(CARRIED_SNOW_ATTRIBUTE, new THREE.BufferAttribute(new Float32Array(4).fill(snow), 1));
   const scene = new THREE.Scene().add(new THREE.Mesh(plane, material));
+  if (behind !== null) scene.background = new THREE.Color(behind);
   if (cracks !== null) {
     Object.assign(material, { aoMap: cracks, aoMapIntensity: 1 });
     scene.add(new THREE.HemisphereLight(0xffffff, 0xffffff, 2));
@@ -150,6 +151,18 @@ describe("given snow, a shoe's print and a tyre's strip in it", () => {
     for (const [half, renderer] of Object.entries(halves)) {
       for (const stands of ["paint", "glass"]) {
         for (const carried of [false, true]) expect(apart(drawn(renderer, { stands, carried, pressed: false, snow: 0.9 }), drawn(renderer, { stands, carried, pressed: false, snow: 0 })), `${half}, ${stands}, carried ${carried}`).toBeGreaterThan(0.5);
+      }
+    }
+  });
+
+  // mutation: sed -i 's/gl_FrontFacing ? standingSnow : 0.0/standingSnow/' src/game/vehicle/standing-snow.ts
+  // mutation: sed -i 's/select(frontFacing, standing, float(0))/standing/' src/game/vehicle/standing-snow-nodes.ts
+  it("when a snowed pane is looked through from its back, then the view is the one through a bare pane; from its front the snow hides it", () => {
+    for (const [half, renderer] of Object.entries(halves)) {
+      for (const carried of [false, true]) {
+        const hidden = (eye) => apart(...[0.9, 0].map((snow) => drawn(renderer, { stands: "glass", carried, pressed: false, behind: 0xffffff, eye, snow })));
+        expect(hidden([0, -6, 0]), `${half}, carried ${carried}: from the driver's side`).toBe(0);
+        expect(hidden([0, 6, 0]), `${half}, carried ${carried}: from the street`).toBeGreaterThan(0.5);
       }
     }
   });

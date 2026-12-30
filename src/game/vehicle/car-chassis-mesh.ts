@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { detSin } from "../kernel/physics-core.js";
-import { BLACKOUT, CABIN_TRIM, INNER_PANEL, MATTE_BLACKOUT, PRIMER_ATTRIBUTE, RAISED_ATTRIBUTE, WELL_PANEL } from "./constants.ts";
+import { BLACKOUT, CABIN_TRIM, HEADLINER, INNER_PANEL, MATTE_BLACKOUT, PRIMER_ATTRIBUTE, RAISED_ATTRIBUTE, WELL_PANEL } from "./constants.ts";
 import { markSkinDynamic } from "../deform/fast-normals.ts";
 import type { BodyStyle, ProfileStation } from "./car-variants.ts";
 import { gatePosts, gateRails, makeGreenhouseFrame, makeBox, makeRoofGeometry } from "./car-greenhouse-mesh.ts";
@@ -269,6 +269,27 @@ function splitTubEndWalls(body: THREE.BufferGeometry, ring: number, slices: numb
 /** A `blackout.cowl` darkens the deck from this far (m) under the windshield's foot to as far under the hood's rear edge. */
 const COWL_LAP = 0.05;
 
+/**
+ * A drawn window frame's vertex is the cabin's when its normal turns by more than this both to the car's middle plane and to the cabin's middle, `CABIN_MIDDLE_Y` (m) up; by more than
+ * `FACES_CABIN_REAR` behind that middle, where a fastback's sails stand open beside the rear glass and stay paint.
+ */
+const FACES_CABIN = 0.3;
+const FACES_CABIN_REAR = 0.5;
+const CABIN_MIDDLE_Y = 0.95;
+
+/** The posts, rails and fills of the window frame (vertices `from` up to `to`) in the cabin's trim where they face it, as one sees them from a seat; those of a blacked-out frame are dark already. */
+function trimFrameInside(geo: THREE.BufferGeometry, primer: Float32Array, from: number, to: number, [rear, front]: BodyStyle["tubs"][number]): void {
+  const [pos, normal] = [geo.getAttribute("position"), geo.getAttribute("normal")];
+  const [point, facing, middle] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(0, CABIN_MIDDLE_Y, (rear + front) / 2)];
+  for (let v = from; v < to; v++) {
+    if (primer[v] !== 0) continue;
+    point.fromBufferAttribute(pos, v);
+    facing.fromBufferAttribute(normal, v);
+    const turned = point.z > middle.z ? FACES_CABIN : FACES_CABIN_REAR;
+    if (-Math.sign(point.x) * facing.x > turned && facing.dot(point.subVectors(middle, point).normalize()) > turned) primer[v] = CABIN_TRIM;
+  }
+}
+
 /** A cage loft's ring points the boot cut shapes (deck crown and rim, both sides) at each slice it is open on: held through the cage's decimation, which would otherwise take the cut's sill for the closed deck's chord. */
 function tailCutHold(zs: readonly number[], ring: number, style: BodyStyle): number[] {
   const cut = bootCut(style);
@@ -372,7 +393,9 @@ export function makeChassisGeometry(style: BodyStyle = SEDAN, source: BodySource
   const roof = makeRoofGeometry(style, source);
   const parts: THREE.BufferGeometry[] = [body, roof];
   parts.push(...makeWellLiners(style, source, body));
-  parts.push(...makeGreenhouseFrame(style, source));
+  const frame = makeGreenhouseFrame(style, source);
+  const frameCount = frame.reduce((total, g) => total + g.getAttribute("position").count, 0);
+  parts.push(...frame);
   // The cowl wall under the dash and the wall behind the rear seats: cabin trim, as the glass shows them.
   const cabinWall = (geo: THREE.BufferGeometry) => Object.assign(geo, { userData: { ...geo.userData, cabinTrim: true } });
   parts.push(cabinWall(makeBox(1.2, 0.52, 0.045, 0, 0.6, 0.72)));
@@ -405,7 +428,7 @@ export function makeChassisGeometry(style: BodyStyle = SEDAN, source: BodySource
   const merged = mergeGeometries(parts, false);
   if (!merged) throw new Error("Failed to merge chassis");
   // 0 = paint, 1 = primer (`car-materials.ts` withPrimer): torn panels; `BLACKOUT` gloss black: blacked-out pillars, roof rails and
-  // glass panel, the cowl; `CABIN_TRIM` the cabin: the headliner, the tub's floor and walls, the cowl and rear walls; `INNER_PANEL` an
+  // glass panel, the cowl; `CABIN_TRIM` the cabin: the tub's floor and walls, the cowl and rear walls; `HEADLINER` the roof's lining; `INNER_PANEL` an
   // unpainted inner panel.
   const primer = new Float32Array(merged.getAttribute("position").count);
   let start = 0;
@@ -433,8 +456,9 @@ export function makeChassisGeometry(style: BodyStyle = SEDAN, source: BodySource
   const roofFrom = body.getAttribute("position").count;
   const roofTwins: unknown = roof.userData.shellTwins;
   const twins = roofTwins instanceof Int32Array ? roofTwins.map((v) => v + roofFrom) : new Int32Array(0);
-  // The drawn headliner (the roof's inner face) is the cabin's dark trim; the cage build is all paint.
-  if (source === "drawn") for (let k = 0; k < twins.length; k += 2) primer[twins[k]!] = CABIN_TRIM;
+  // The drawn headliner is the roof's inner face; the cage build is all paint.
+  if (source === "drawn") for (let k = 0; k < twins.length; k += 2) primer[twins[k]!] = HEADLINER;
+  if (source === "drawn") trimFrameInside(merged, primer, linerTo, linerTo + frameCount, style.tubs[0]!);
   merged.userData.shellTwins = twins;
   if (fittings) primer.fill(BLACKOUT, primer.length - fittingCount, primer.length - fittingCount + fittings.dark);
   if (source === "drawn") {

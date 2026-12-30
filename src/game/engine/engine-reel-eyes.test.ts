@@ -2,7 +2,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import "../kernel/rapier-node.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
-import { hypot2 } from "../kernel/physics-core.js";
 import type { HighlightClip } from "../match/highlights.ts";
 import { blankEjection } from "../vehicle/ejection.ts";
 import { activeGround, setGround } from "../world/ground.ts";
@@ -164,6 +163,7 @@ describe("given a clip watched alone whose head-on throws both drivers", () => {
       last.copy(show.camera.quaternion);
     });
     expect(widest, "the widest turn in one frame (rad)").toBeLessThan(0.3);
+    // Once he has turned, his head points 0.70 rad off the road.
     expect(road.angleTo(last), "how far his look has turned (rad)").toBeGreaterThan(0.5);
   });
 
@@ -181,7 +181,7 @@ describe("given a clip watched alone whose head-on throws both drivers", () => {
     }
   });
 
-  // mutation: sed -i 's/^    s.eyes = s.eyes + 1 < s.thrownAt.length ? s.eyes + 1 : -1;/    s.eyes = s.eyes < 0 ? 0 : -1;/' src/game/engine/engine-highlights.ts
+  // mutation: sed -i 's/^    for (const doll of this.dolls) doll.kept = false;$//' src/game/present/ragdoll-pool.ts
   it("when it is switched on, then it goes to the next driver's eyes, and then back outside with the lens as it was", () => {
     show.reel.nextEyes();
     show.runTo(show.thrownAt(0) + 0.1);
@@ -218,18 +218,42 @@ describe("given a clip watched alone whose head-on throws both drivers", () => {
     expect(farthest, "farthest from his head's middle (m)").toBeLessThan(0.35);
   });
 
-  // mutation: sed -i 's/^    for (let s = 0; s < SLOTS; s++) if (this.driverOf\[s\] === e.car) this.driverOf\[s\] = -1;$//' src/game/present/ragdoll-throw.ts
-  it("when the same car throws a driver again while its first still lies about, then his eyes are the second one's, at the car", () => {
+  /** One car throws a driver, and another 200 steps later while the first still lies about. How far (m) the camera is from where they left the car just after the second did, seen through the eyes of throw `watched`. */
+  function secondOfOneCar(watched: number): number {
     const [first] = show.clip.ejections;
-    const again = { ...first!, step: first!.step + 200 };
-    show.start({ ...show.clip, ejections: [first!, again] });
-    show.reel.nextEyes();
-    show.reel.nextEyes();
-    show.runTo(show.thrownAt(1) - 0.05);
-    const { x, z } = show.engine["ragdolls"]["dolls"].find((doll) => doll.live)!.bodies[0]!.translation();
-    expect(hypot2(x - first!.e.pos.x, z - first!.e.pos.z), "control: metres the first one has flown").toBeGreaterThan(1.5);
+    show.start({ ...show.clip, ejections: [first!, { ...first!, step: first!.step + 200 }] });
+    for (let k = 0; k <= watched; k++) show.reel.nextEyes();
     show.runTo(show.thrownAt(1) + 0.01);
-    expect(show.camera.position.distanceTo(first!.e.pos), "metres from where the second one leaves").toBeLessThan(1);
+    return show.camera.position.distanceTo(first!.e.pos);
+  }
+
+  // mutation: sed -i 's/e.index === watched/e.index === 1/' src/game/engine/engine-highlights.ts
+  it("when his car throws another driver after him, then the eyes stay his", () => {
+    expect(secondOfOneCar(0), "metres from the car").toBeGreaterThan(1.5);
+    expect(show.camera.near, "the lens of his eyes").toBeLessThan(show.near);
+  });
+
+  // mutation: sed -i 's/e.index === watched/e.index === 0/' src/game/engine/engine-highlights.ts
+  it("when his car threw another driver before him, then the eyes are his, at the car", () => {
+    expect(secondOfOneCar(1), "metres from the car").toBeLessThan(1);
+  });
+
+  // mutation: sed -i 's/^          solo.rest = Infinity;//' src/game/engine/engine-highlights.ts
+  it("when his body did not come in one pass of the clip, then the next pass is seen through his eyes again", () => {
+    const { host } = show.reel as unknown as { host: { eyes: (...of: unknown[]) => number } };
+    const { eyes } = host;
+    show.reel.nextEyes();
+    show.runTo(show.thrownAt(0) - 0.05);
+    host.eyes = () => -1;
+    try {
+      show.run(undefined, () => show.camera.near === show.near);
+    } finally {
+      host.eyes = eyes;
+    }
+    show.run(undefined, () => show.reel["pass"] === 1);
+    show.runTo(show.thrownAt(0) + 0.1);
+    expect(show.camera.near, "the lens of his eyes").toBeLessThan(show.near);
+    expect(show.atHead(0).off, "metres from his head").toBeLessThan(0.35);
   });
 
   // mutation: sed -i 's/^    if (isGone || still >= EYES.lies) {/    if (still >= EYES.lies) {/' src/game/engine/engine-highlights.ts

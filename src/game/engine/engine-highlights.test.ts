@@ -329,6 +329,41 @@ describe("given a city race whose first crash is a 30 m/s car meeting a 10 m/s c
     }
   });
 
+  /** The reel played on a machine where a step costs `stepMs`, everything else of a frame `drawMs`, and the screen shows 60 pictures a second at best: the most the picture was behind (clip s), and the pictures a second. */
+  function playedOn(stepMs: number, drawMs: number): { behind: number; pictures: number } {
+    const director = new ReelDirector(hostOf(fast.w));
+    director.play(fast.reel, 0);
+    const { sim, tl } = director["clips"][0]!;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => stepMs * sim.step);
+    try {
+      let [behind, frames, now] = [0, 0, FLIGHT_S - 1];
+      while (now < FLIGHT_S + tl.wall) {
+        const before = sim.step;
+        director.frame(now);
+        if (now >= FLIGHT_S) {
+          behind = Math.max(behind, simAt(tl, now - FLIGHT_S) - sim.time);
+          frames++;
+        }
+        const ran = Math.max(0, sim.step - before);
+        now += Math.ceil(((drawMs + stepMs * ran) / 1000) * FRAME_HZ) / FRAME_HZ;
+      }
+      return { behind, pictures: frames / tl.wall };
+    } finally {
+      clock.mockRestore();
+    }
+  }
+
+  // A clip of 30 cars, figure eight, on the owner's PC: 1.85 ms a step on average, 1.45 times that in its dearest half second (measured), here all through.
+  // mutation: sed -i 's/^const BUDGET = { ms: 10,/const BUDGET = { ms: 6,/' src/game/engine/engine-highlights.ts
+  it("when every step costs what the dearest of a clip of 30 cars do, then the picture keeps up with its clock", () => {
+    expect(playedOn(1.45 * 1.85, 4).behind, "the most it was behind (clip s)").toBeLessThan(0.05);
+  });
+
+  // mutation: sed -i 's/eased: 1, share: 0.6 }/eased: 1, share: 1 }/' src/game/engine/engine-highlights.ts
+  it("when a machine half as fast cannot keep up, then it still shows nearly the 60 pictures a second its screen can, not every other one", () => {
+    expect(playedOn(3.7, 8).pictures).toBeGreaterThan(55);
+  });
+
   it("when its slow-mo eases in, then the crash cam begins before it, sparks and dust are asked for at the clip's recorded impact point at most every 0.08 s, only once both cars' drawn bodies are within 1 m of it, until the cars meet and never after, and the flash and burst go off once, as they meet", () => {
     const { w: a, reel } = fast;
     const clip = reel.clips[0]!;

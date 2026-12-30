@@ -5,6 +5,7 @@ import { freshGeometry, ownGeometry, STYLE_PRODUCTS, type StyleProduct } from ".
 import { CAR_STYLE_IDS, CAR_STYLES, type CarStyleId } from "./car-variants.ts";
 import { assertSameDigest, assertSameNumbers, paint } from "./test-support.ts";
 import { must } from "../kernel/must.test-util.ts";
+import { trianglesOf } from "../kernel/surface-faces.test-util.ts";
 
 function bytesOf(array: ArrayBufferView): Uint8Array {
   return new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
@@ -181,6 +182,32 @@ describe("given a car of each style built with its style's templates retired and
       for (const [k, geometry] of coldGeometries.entries()) assertSameGeometry(warmGeometries[k]!, geometry, `${styleId} geometry ${k}`);
       cold.dispose();
       warm.dispose();
+    });
+  }
+});
+
+describe("given the six panes of a car of each style", () => {
+  for (const styleId of CAR_STYLE_IDS) {
+    // mutation: sed -i 's/^  rearGlass: rearGlassGeometry,/  rearGlass: (style) => makeRearGlass(drawnStyle(style)),/' src/game/vehicle/car-templates.ts
+    it(`when the ${styleId}'s are looked at from its cabin's middle, then every triangle of each shows its back: glass is clear from there`, () => {
+      const car = new DeformableCar(paint(), new THREE.Scene(), null, styleId);
+      car.group.updateMatrixWorld(true);
+      const cabin = new THREE.Box3();
+      for (const pane of car.glassPanes) cabin.expandByObject(pane.mesh);
+      const middle = cabin.getCenter(new THREE.Vector3());
+      const face = new THREE.Triangle();
+      const [normal, centre] = [new THREE.Vector3(), new THREE.Vector3()];
+      for (const { name, mesh } of car.glassPanes) {
+        const points = trianglesOf(mesh.geometry, mesh.matrixWorld);
+        let front = 0;
+        for (let t = 0; t < points.length; t += 9) {
+          face.a.fromArray(points, t);
+          face.b.fromArray(points, t + 3);
+          face.c.fromArray(points, t + 6);
+          if (face.getNormal(normal).dot(face.getMidpoint(centre).sub(middle)) < 0) front++;
+        }
+        expect(front, `${styleId} ${name}: triangles that face the cabin`).toBe(0);
+      }
     });
   }
 });
