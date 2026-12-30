@@ -31,7 +31,9 @@ const testCases = [
   { it: "when a browser is still looking for a public room, then the chip says it is finding one", change: { role: "off", finding: true, peers: [] }, expected: "Finding a room…" },
   { it: "when the relay refused the guest, then the chip says why, first letter capitalised, instead of the room line", change: { relayError: "room full" }, expected: "Room full" },
   { it: "when the host runs another build, then the chip tells the guest to reload", change: { problem: "version" }, expected: "Different game version: reload" },
-  { it: "when the host left, then the chip says the guest waits for a new host", change: { problem: "host-lost" }, expected: "Host left: waiting for a new host…" },
+  // mutation: sed -i '/^  if (status.problem === "host-lost" /d' src/game/net/session-text.ts
+  { it: "when nothing comes from the host of a city, then the chip says so and that the guest waits", change: { problem: "host-lost", gate: { min: 1, kind: "openworld", course: "", playlist: [], players: 2 } }, expected: "No word from the host: waiting…" },
+  { it: "when nothing comes from the host of a race, then the chip says that the game is off until he is back", change: { problem: "host-lost" }, expected: "No word from the host: the game is off until he is back" },
   { it: "when nobody answered in the room, then the chip says it may be closed", change: { problem: "no-host", peers: [] }, expected: "Nobody is hosting this room: it may be closed" },
   { it: "when the relay refused the guest and the host is also paused, then the refusal wins", change: { relayError: "host taken", problem: "host-paused" }, expected: "Host taken" },
   { it: "when a host is alone in a private lobby that needs two players, then the chip says it waits for one more player", change: { role: "host", peers: [], gate: { min: 2, kind: "race", course: "oval", playlist: [], players: 1 } }, expected: "Waiting for 1 more player" },
