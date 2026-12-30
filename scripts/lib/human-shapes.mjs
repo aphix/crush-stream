@@ -42,7 +42,7 @@ export const SHAPES = {
       [`${MACRO}universal-male-young-maxmuscle-averageweight`]: 0.85,
       [`${MACRO}proportions/male-young-averagemuscle-averageweight-idealproportions`]: 0.7,
       "torso/torso-vshape-incr": 0.45,
-      "measure/measure-waist-circ-decr": 0.3,
+      "measure/measure-waist-circ-incr": 0.05,
       "torso/torso-scale-horiz-incr": 0.7,
       "nose/nose-scale-horiz-incr": 0.2,
       "torso/torso-scale-depth-incr": 0.4,
@@ -56,7 +56,7 @@ export const SHAPES = {
       "neck/neck-scale-depth-incr": 0.5,
       "head/head-fat-incr": 0.15,
     },
-    stand: { ...LEGS, shoulder: vec(0.216, 1.319, -0.008), elbow: vec(0.228, 1.08, -0.004), wrist: vec(0.248, 0.803, 0), palmDown: vec(0.06, -1, 0).normalize(), fan: 0.02, head: HEAD },
+    stand: { ...LEGS, shoulder: vec(0.216, 1.319, -0.008), elbow: vec(0.226, 1.08, -0.004), wrist: vec(0.247, 0.803, 0), palmDown: vec(0.06, -1, 0).normalize(), fan: 0.02, head: HEAD },
   },
   slenderWoman: {
     mix: {
@@ -70,8 +70,9 @@ export const SHAPES = {
       "head/head-oval": 0.2,
       "chin/chin-width-decr": 0.5,
       "chin/chin-triangle": 0.4,
+      ...both("armslegs/*-upperarm-shoulder-muscle-decr", 1),
     },
-    stand: { ...LEGS, hip: vec(0.1, 0.9, -0.035), ankle: vec(0.098, 0.075, 0.03), shoulder: vec(0.223, 1.342, -0.002), elbow: vec(0.224, 1.075, -0.004), wrist: vec(0.224, 0.83, 0), palmDown: vec(0.06, -1, 0).normalize(), hand: 0.172, fan: 0.02, head: HEAD },
+    stand: { ...LEGS, hip: vec(0.1, 0.9, -0.035), ankle: vec(0.098, 0.075, 0.03), shoulder: vec(0.216, 1.342, -0.002), elbow: vec(0.224, 1.075, -0.004), wrist: vec(0.224, 0.83, 0), palmDown: vec(0.06, -1, 0).normalize(), hand: 0.172, fan: 0.02, head: HEAD },
   },
   obeseMan: {
     mix: {
@@ -95,7 +96,7 @@ export const SHAPES = {
       ...both("armslegs/*-lowerleg-fat-incr", 0.5),
       ...both("cheek/*-cheek-volume-incr", 0.6),
     },
-    stand: { ...LEGS, hip: vec(0.1, 0.9, -0.028), shoulder: vec(0.2205, 1.342, 0.008), elbow: vec(0.228, 1.075, 0.002), wrist: vec(0.276, 0.803, 0.01), palmDown: vec(0.04, -1, 0).normalize(), fan: 0.02, head: HEAD },
+    stand: { ...LEGS, hip: vec(0.1, 0.9, -0.028), shoulder: vec(0.2205, 1.342, 0.008), elbow: vec(0.23, 1.075, 0.002), wrist: vec(0.255, 0.803, 0.01), palmDown: vec(0.04, -1, 0).normalize(), fan: 0.02, head: HEAD },
   },
 };
 

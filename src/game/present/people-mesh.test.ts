@@ -14,9 +14,9 @@ import { gunModel, type GunModelId } from "./weapon-models.ts";
 
 /** Vertices within this far (m) are one point when the drawn triangles' edges are counted. */
 const WELD_M = 1e-5;
-/** The baked body alone is this many triangles; the slim man MakeHuman gave holds 69 litres (the first bodies' man held 88). */
+/** The baked body alone is this many triangles, and its clothes hang out from it: what is drawn of it holds at least this share of the build's own baked volume. */
 const BODY_TRIANGLES = 8000;
-const BODY_LITRES_MIN = 0.06;
+const LEAST_VOLUME = 0.95;
 /** Two vertices closer than this (m) are at one place: the bake keeps a tenth of a millimetre. */
 const ONE_PLACE = 1e-4;
 /** A cap's top is round: the fan of triangles about its highest point rises no steeper than this (rad) from the level; a pole over a wide ring rises 27 to 38 degrees. */
@@ -81,12 +81,13 @@ describe("given each look the dummy wears, standing", () => {
   for (const [name, { cop, look }] of Object.entries(LOOKS)) {
     it(`when its drawn triangles are counted for ${name}, then no edge is shared by three faces or wound two ways, no triangle has no area, and the body is one closed piece`, () => {
       const census = drawnCensus(cop, look);
+      const baked = meshCensus(fits[look.woman ? "woman" : look.portly ? "portly" : "man"].rest, Array.from(bodyIndex()), WELD_M).pieces.reduce((most, piece) => Math.max(most, piece.volume), 0);
       expect(census.triangles, "drawn triangles").toBeGreaterThan(BODY_TRIANGLES);
       expect(census.nonManifold, "edges shared by three or more faces").toBe(0);
       expect(census.flipped, "edges whose two faces wind the same way").toBe(0);
       expect(census.degenerate, "triangles with no area").toBe(0);
       expect(census.pieces.filter((piece) => piece.open === 0 && piece.volume < 0).length, "closed pieces wound inside out").toBe(0);
-      expect(census.pieces.filter((piece) => piece.open === 0 && piece.triangles >= BODY_TRIANGLES && piece.volume > BODY_LITRES_MIN).length, "closed body pieces").toBe(1);
+      expect(census.pieces.filter((piece) => piece.open === 0 && piece.triangles >= BODY_TRIANGLES && piece.volume > LEAST_VOLUME * baked).length, "closed body pieces").toBe(1);
     });
   }
 });

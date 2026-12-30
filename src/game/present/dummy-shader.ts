@@ -86,6 +86,9 @@ void dollSkin(out vec3 p, out vec3 n) {
   int role = int(roleKind.x + 0.5);
   dollOwn.xyz = shaped;
   shaped = personOf(shaped, shapedNormal, role, a, b, bones.z, dollOwn.w, (flags & 2) != 0);
+  vec3 level = youngChest(dollOwn.xyz);
+  shaped.z += level.z;
+  shapedNormal = normalize(shapedNormal - shapedNormal.z * vec3(level.xy, 0.0));
   vec4 cuts = dollTexel(${CUTS_AT});
   vec4 flagged = dollTexel(${FLAGS_AT});
   vec2 hung = (flags & 4) != 0 ? vec2(${SHAPE_PORTLY_ATTRIBUTE}.w, ${NORMAL_PORTLY_ATTRIBUTE}.w) : vec2(${SHAPE_WOMAN_ATTRIBUTE}.w, ${NORMAL_WOMAN_ATTRIBUTE}.w);
@@ -114,8 +117,9 @@ vec3 dollColour() { return dollTexel(${PALETTE_AT} + int(roleKind.x + 0.5)).rgb;
 
 /** What a body region shows where the cuts put it: bare skin, the top, the trousers, the shoes (their roles, in this order). */
 const PICK = { BARE: 0, TOP: 1, PANTS: 2, SHOES: 3 } as const;
-/** Behind (her rest z under 0), a scoop runs no lower than her neck's base (m, her rest). */
-const BACK_NECKLINE = 1.45;
+/** Behind the ridge of her shoulders (rest z, m), a scoop runs no lower than her neck's base (m, her rest): as high as its front comes over the ridge, so the two meet there. */
+const SHOULDER_RIDGE_Z = -0.03;
+const BACK_NECKLINE = 1.458;
 /** The upright axis (rest z, m) of the cone a crew neck is cut by, opening upward at 45 degrees: a level cut runs out along the nearly level tops of the shoulders. It stands forward of the neck's middle, so the ring rides higher behind and dips in front. */
 const NECK_AXIS_Z = -0.015;
 /** A crew neck's rib ends in a stitched groove this wide (m) each side of its middle, sunk this deep (m) and shaded so. */
@@ -204,7 +208,7 @@ float dollNeckline(vec4 scoop, vec3 p) {
   float ahead = p.z - ${glslFloat(NECK_AXIS_Z)};
   if (dollNeckPower(scoop) == ${ROUND_NECK}) return scoop.x + sqrt(p.x * p.x + ahead * ahead);
   float curve = dollScoopHeight(scoop, abs(p.x));
-  return p.z > 0.0 ? curve : max(curve, ${glslFloat(BACK_NECKLINE)});
+  return p.z > ${glslFloat(SHOULDER_RIDGE_Z)} ? curve : max(curve, ${glslFloat(BACK_NECKLINE)});
 }
 vec3 dollCut(int slot, vec3 p, vec3 neck, vec4 region, out int pick) {
   vec4 cuts = dollRow(${CUTS_AT}, slot);
@@ -282,7 +286,7 @@ float dollScoopHem(vec4 scoop, vec3 p, vec3 n) {
   float across = side * slope - n.y;
   float curve = under / sqrt(max(1.0 + slope * slope - across * across, 0.01));
   float base = (${glslFloat(BACK_NECKLINE)} - p.y) / sqrt(max(1.0 - n.y * n.y, 0.01));
-  float behind = -p.z / sqrt(max(1.0 - n.z * n.z, 0.01));
+  float behind = (${glslFloat(SHOULDER_RIDGE_Z)} - p.z) / sqrt(max(1.0 - n.z * n.z, 0.01));
   return clamp(max(curve, min(base, behind)), ${glslFloat(-SCOOP_REACH)}, ${glslFloat(SCOOP_REACH)});
 }
 // How far (m) down the cloth from the neckline's edge the rest point p is (under 0: up the skin). A crew neck's: its height under the cut, over how fast the two part along the body there, whose rest normal is n.
@@ -492,6 +496,7 @@ export const DOLL_LOOK = {
   roundNeck: ROUND_NECK,
   neckAxisZ: NECK_AXIS_Z,
   backNeckline: BACK_NECKLINE,
+  shoulderRidgeZ: SHOULDER_RIDGE_Z,
   ribGroove: { half: RIB_GROOVE_HALF, sink: RIB_GROOVE_SINK, shade: RIB_GROOVE_SHADE },
   scoopNeck: { hem: SCOOP_HEM, reach: SCOOP_REACH, slopeReach: SCOOP_SLOPE_REACH, dip: SCOOP_DIP, dipHalf: SCOOP_DIP_HALF, leastSpan: LEAST_SPAN },
   neckSkinFrom: NECK_SKIN_FROM,

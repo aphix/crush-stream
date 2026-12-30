@@ -14,7 +14,9 @@ import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { dressRow } from "./dummy-dress.ts";
 import { CREW_NECK } from "./dummy-garments.ts";
 import { writePerson } from "./dummy-person.ts";
-import { BUILD, CUTS_AT, EVERY_BUILD, FACE_AT, FLAGS_AT, HEELS, KINDS_ATTRIBUTE, ORBS_AT, PERSON_AT, ROLE, ROW_TEXELS, SNEAKERS, SUITED, UNIFORM } from "./dummy-rig.ts";
+import { BONES_ATTRIBUTE, BUILD, CUTS_AT, EVERY_BUILD, FACE_AT, FLAGS_AT, HEELS, KINDS_ATTRIBUTE, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ORBS_AT, PERSON_AT, PRINT_ATTRIBUTE, ROLE, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SNEAKERS, SUITED, UNIFORM } from "./dummy-rig.ts";
+import { applyDolls } from "./dummy-shader.ts";
+import { type GlslValue, glslProgram } from "./glsl-run.test-util.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
 
@@ -178,5 +180,81 @@ describe("given somebody of the crowd close by, whose look is a woman's", () => 
     expect(buildAt(12), "at 12").toBe(BUILD.GIRL);
     expect(buildAt(18), "at 18").toBe(BUILD.WOMAN);
     art.dispose();
+  });
+});
+
+/** The chest is read this far (m) out from the middle and over the ground at rest, on the drawn triangles that face ahead. */
+const CHEST_OUT = [0.02, 0.04, 0.06, 0.08] as const;
+const CHEST_UP = Array.from({ length: 16 }, (_, k) => 1.2 + 0.01 * k);
+/** On nobody under age a side of the chest stands farther than this (m) out of its middle. */
+const MOST_GROOVE = 0.007;
+/** Its normals are within this many degrees of the drawn skin's own: a grown man's worst is 26, by his armpit. */
+const MOST_OFF = 32;
+const READ = ["position", "normal", BONES_ATTRIBUTE, KINDS_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SHAPE_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, NORMAL_PORTLY_ATTRIBUTE, PRINT_ATTRIBUTE] as const;
+const IDENTITY = [0, 1, 2, 3].map((column) => [0, 1, 2, 3].map((row) => Number(row === column)));
+
+/** The chest of whoever wears `look`, standing, by the dummies' own vertex GLSL: how far (m) its sides stand out of its middle, and how far (degrees) at most a normal is off the drawn skin's own. */
+function drawnChest(look: DriverLook): { groove: number; off: number } {
+  const mesh = new DummyMesh(1);
+  mesh.dress(0, false, look);
+  for (const [k, { c }] of PARTS.entries()) mesh.pose(0, k, new THREE.Vector3(...c), new THREE.Quaternion());
+  const shader = { uniforms: {}, vertexShader: "#include <common>\nvoid main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}", fragmentShader: "" };
+  const material = new THREE.MeshStandardMaterial();
+  applyDolls(material, mesh["dolls"], true, { value: -1 });
+  Reflect.apply(material.onBeforeCompile, material, [shader]);
+  const row = mesh["rows"].subarray(0, ROW_TEXELS * 4);
+  const run = glslProgram(shader.vertexShader, { texelFetch: (_dolls: GlslValue, at: GlslValue) => Array.from(row.subarray((at as number[])[0]! * 4, (at as number[])[0]! * 4 + 4)) });
+  const { geometry } = mesh;
+  const rest = geometry.getAttribute("position");
+  const points = Array.from({ length: BODY_VERTICES }, (_, vertex) => {
+    if (rest.getY(vertex) < 1.1 || rest.getY(vertex) > 1.42 || rest.getZ(vertex) < 0.02 || Math.abs(rest.getX(vertex)) > 0.15) return null;
+    const read = run({ ...Object.fromEntries(READ.map((name) => [name, Array.from({ length: geometry.getAttribute(name).itemSize }, (_, lane) => geometry.getAttribute(name).getComponent(vertex, lane))])), dolls: 0, instanceMatrix: IDENTITY, gl_InstanceID: 0 });
+    return { at: new THREE.Vector3().fromArray(read("transformed") as number[]), normal: new THREE.Vector3().fromArray(read("objectNormal") as number[]) };
+  });
+  const index = geometry.index!;
+  const skin: THREE.Triangle[] = [];
+  const own = points.map(() => new THREE.Vector3());
+  const whole = points.map(() => true);
+  const _area = new THREE.Vector3();
+  for (let t = 0; t < index.count; t += 3) {
+    const corners = [index.getX(t), index.getX(t + 1), index.getX(t + 2)];
+    if (corners.some((vertex) => vertex >= BODY_VERTICES)) continue;
+    const [a, b, c] = corners.map((vertex) => points[vertex]!);
+    if (!a || !b || !c) {
+      for (const vertex of corners) whole[vertex] = false;
+      continue;
+    }
+    const triangle = new THREE.Triangle(a.at, b.at, c.at);
+    skin.push(triangle);
+    triangle.getNormal(_area).multiplyScalar(triangle.getArea());
+    for (const vertex of corners) own[vertex]!.add(_area);
+  }
+  const ray = new THREE.Ray(new THREE.Vector3(), new THREE.Vector3(0, 0, -1));
+  const hit = new THREE.Vector3();
+  const depth = (x: number, y: number): number => {
+    ray.origin.set(x, y, 1);
+    return Math.max(...skin.flatMap(({ a, b, c }) => (ray.intersectTriangle(a, b, c, true, hit) ? [hit.z] : [])));
+  };
+  const isChest = (vertex: number): boolean => Math.abs(rest.getX(vertex)) < 0.11 && rest.getY(vertex) > 1.2 && rest.getY(vertex) < 1.37;
+  let [groove, off] = [0, 0];
+  for (const y of CHEST_UP) {
+    for (const x of CHEST_OUT) groove = Math.max(groove, depth(x, y) - depth(1e-4, y));
+  }
+  for (const [vertex, point] of points.entries()) if (point && whole[vertex] && isChest(vertex)) off = Math.max(off, THREE.MathUtils.radToDeg(point.normal.angleTo(own[vertex]!)));
+  return { groove, off };
+}
+
+describe("given the chest under the tee of everybody under 18", () => {
+  const YOUNG = [false, true].flatMap((woman) => [6, 9, 12, 15, 17].map((age) => ({ who: `${woman ? "a girl" : "a boy"} of ${age}`, look: { ...PLAIN, woman, age } })));
+
+  // mutation: sed -i 's/{ forward: -0.022,/{ forward: 0,/' src/game/present/dummy-person.ts
+  it("when boys and girls of 6 to 17 are drawn, then a man's chest muscles do not stand out on them, as they do on a man of 18", () => {
+    for (const { who, look } of YOUNG) expect(drawnChest(look).groove, `${who}: a side of the chest out of its middle (m)`).toBeLessThan(MOST_GROOVE);
+    expect(drawnChest({ ...PLAIN, age: ADULT_AGE }).groove, "control: a man's of 18 (m)").toBeGreaterThan(MOST_GROOVE);
+  });
+
+  // mutation: sed -i 's/shapedNormal.z \* vec3(level.xy, 0.0)/shapedNormal.z * vec3(0.0)/' src/game/present/dummy-shader.ts
+  it("when the light falls on it, then it is shaded as the level chest it is, not as the man's", () => {
+    for (const { who, look } of YOUNG) expect(drawnChest(look).off, `${who}: a normal off the drawn skin's own (degrees)`).toBeLessThan(MOST_OFF);
   });
 });

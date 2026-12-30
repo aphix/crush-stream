@@ -714,8 +714,8 @@ function reachForDoor(pose: ActivityPose): void {
 }
 
 /** Seated, her fingertips lie this far (m) down a level thigh from the hip, a little above the knee, less the steeper it is (her arms are too short for a bar stool's), this far over the bone (the cloth and half a hand) and this far out from the middle line; the forearm rolls this much (rad) to turn the palm down. Tuned by eye. */
-const LAP_ALONG = 0.35;
-const LAP_OVER = 0.1;
+const LAP_ALONG = 0.335;
+const LAP_OVER = 0.143;
 const LAP_OUT = 0.11;
 const PALM_DOWN = 1.2;
 

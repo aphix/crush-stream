@@ -1,7 +1,10 @@
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { driverLook, OUTFIT, type DriverLook } from "./driver-look.ts";
 import { drawnRows } from "./dummy-pose.test-util.ts";
 import { bareUnderCollar, edgeSamples, heightReversals, highestCloth, highestPeak, litFragment, neckColumns, neckRing, neckShaderOf, scoopOf } from "./dummy-neckline.test-util.ts";
+import { restFits } from "./dummy-fit.ts";
+import { surfaceY } from "./dummy-loft.ts";
 import { figureIn, type PoseName } from "./dummy-posed.test-util.ts";
 import { ROLE } from "./dummy-rig.ts";
 
@@ -48,6 +51,10 @@ const LOWEST_HALF = 0.05;
 const LINE_STEP = 1;
 /** Its points lie at most this far apart (m): more, and a peak could stand between two. */
 const LINE_GAP = 0.005;
+/** Followed from front to back over the shoulder's top, this far out (m) on both sides of where the scoop leaves it: behind the opening comes cloth, and bare skin behind that cloth is at most this long (m). */
+const STRAP = [0.07, 0.08, 0.09, 0.095, 0.1, 0.105] as const;
+const STRAY = 0.004;
+const [STRAP_FRONT, STRAP_BACK, STRAP_STEP] = [0.05, -0.1, 0.001] as const;
 /** The eyes (degrees round from her front, and over eye level) it must look one clean curve from: no peak in it as high as this (m). */
 const EYES = [{ round: 0, over: -20 }, { round: 0, over: 0 }, { round: 0, over: 8.6 }, { round: 0, over: 20 }, { round: 45, over: 8.6 }, { round: 90, over: 0 }, { round: 90, over: 8.6 }] as const;
 const PEAK = 0.001;
@@ -226,5 +233,22 @@ describe("given a woman in her scoop-necked top", () => {
     const side = drawnRing("rest", HER, SCOOP_SIDE);
     expect(side.length, "bearings read").toBe(5);
     expect(Math.min(...side.map(({ at }) => at.x)), "the scoop's narrowest half width there (m)").toBeGreaterThan(SCOOP_WIDE);
+  });
+
+  // mutation: sed -i 's/^const SHOULDER_RIDGE_Z = -0.03;/const SHOULDER_RIDGE_Z = 0;/' src/game/present/dummy-shader.ts
+  it("when the edge is followed over her shoulder, then it goes over once: no tongue of cloth before the ridge with bare skin behind it", () => {
+    const { shader, scoop } = standingNeck(HER);
+    const her = restFits().woman;
+    for (const out of STRAP) {
+      const cloth: boolean[] = [];
+      for (let z: number = STRAP_FRONT; z >= STRAP_BACK; z -= STRAP_STEP) {
+        const at = new THREE.Vector3(out, surfaceY(her, out, z), z);
+        cloth.push(at.y <= shader.neckline(scoop, at));
+      }
+      const opening = cloth.indexOf(false);
+      const behind = opening < 0 ? -1 : cloth.indexOf(true, opening);
+      const bareAgain = behind < 0 ? 0 : cloth.slice(behind).filter((is) => !is).length * STRAP_STEP;
+      expect(bareAgain, `${out} m out: bare skin behind the cloth that closes the opening (m)`).toBeLessThanOrEqual(STRAY);
+    }
   });
 });

@@ -3,7 +3,7 @@ import { abs, attribute, clamp, cross, dFdx, dFdy, dot, exp, float, floor, Fn, f
 import type { Node, NodeMaterial } from "three/webgpu";
 import { MATERIAL_STRENGTH } from "../vehicle/material-class.ts";
 import { asNode, carLookOf, followed, perturbedNormal, type Rgb, type Scalar } from "../vehicle/car-look-stack.ts";
-import { closedHand, flag, HeldValues, type Int, marked, personShaped, type RowReader, struckSideOf, type Vec2, type Vec4 } from "./dummy-body-nodes.ts";
+import { closedHand, flag, HeldValues, type Int, marked, personShaped, type RowReader, struckSideOf, youngChest, type Vec2, type Vec4 } from "./dummy-body-nodes.ts";
 import { DECAL_FACE_AT, DECAL_FLAT, DECAL_H, DECAL_HALF_X, DECAL_HALF_Z, DECAL_NO_PAINT, DECAL_RAISE_STEP, DECAL_W, DECAL_Y, FABRIC, FABRIC_CONTRAST, FABRIC_ENV, FABRIC_MAP, FABRIC_RELIEF, FABRIC_ROUGHNESS, FABRIC_TILE } from "./dummy-cloth.ts";
 import { EYE_U } from "./dummy-head.ts";
 import { LANE_FIRST, LOOSE_FLARE, LOOSE_INWARD } from "./dummy-jiggle.ts";
@@ -95,7 +95,9 @@ function restOf(row: RowReader, slot: Int, held: HeldValues, { a, b, role, flags
   const normal = held.hold(asNode(select(holds, closed.normal, shapedNormal), "vec3"));
   const person = held.hold(row(PERSON_AT, slot));
   const word = held.hold(asNode(int(person.w.add(0.5)), "int"));
-  return { position: held.hold(personShaped(held, { p: own, n: normal, role, a, b, w: bones.z, wrapped }, person, row(FACE_AT, slot).z, word, woman)), normal, own };
+  const level = youngChest(held, own, person);
+  const position = held.hold(personShaped(held, { p: own, n: normal, role, a, b, w: bones.z, wrapped }, person, row(FACE_AT, slot).z, word, woman).add(vec3(0, 0, level.z)));
+  return { position, normal: held.hold(normalize(normal.sub(vec3(level.xy, 0).mul(normal.z)))), own };
 }
 
 /** `dollSway`. A lane of 0 names a site too, and takes none of it. */
@@ -192,9 +194,9 @@ const neckPointOf = (scoop: Vec4, p: Rgb, hers: Rgb): Rgb => asNode(select(neckP
 
 /** `dollNeckline`: skin above this height over rest point `p`, cloth below. */
 function necklineOver(scoop: Vec4, p: Rgb): Scalar {
-  const { roundNeck, backNeckline } = DOLL_LOOK;
+  const { roundNeck, backNeckline, shoulderRidgeZ } = DOLL_LOOK;
   const curve = scoopHeight(scoop, asNode(abs(p.x), "float"));
-  return asNode(select(neckPowerOf(scoop).equal(roundNeck), scoop.x.add(fromNeckAxis(p)), select(p.z.greaterThan(0), curve, max(curve, backNeckline))), "float");
+  return asNode(select(neckPowerOf(scoop).equal(roundNeck), scoop.x.add(fromNeckAxis(p)), select(p.z.greaterThan(shoulderRidgeZ), curve, max(curve, backNeckline))), "float");
 }
 
 /** `dollScoopHem`: how far (m) down the cloth from a scoop's edge rest point `p` is, whose rest normal is `n`. */
@@ -211,7 +213,7 @@ function scoopHemOf(scoop: Vec4, p: Rgb, n: Rgb): Scalar {
   const across = side.mul(slope).sub(n.y);
   const curve = under.div(sqrt(max(slope.mul(slope).add(1).sub(across.mul(across)), 0.01)));
   const base = float(DOLL_LOOK.backNeckline).sub(p.y).div(sqrt(max(float(1).sub(n.y.mul(n.y)), 0.01)));
-  const behind = p.z.negate().div(sqrt(max(float(1).sub(n.z.mul(n.z)), 0.01)));
+  const behind = float(DOLL_LOOK.shoulderRidgeZ).sub(p.z).div(sqrt(max(float(1).sub(n.z.mul(n.z)), 0.01)));
   return asNode(clamp(max(curve, min(base, behind)), -reach, reach), "float");
 }
 

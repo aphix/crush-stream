@@ -274,7 +274,7 @@ function showLag({ reach, dead, up, down, ahead, over }: Site, share: number): v
 const HAIR_FALLS = [1.7, 1.45] as const;
 const HEM_FALLS = [0.97, 0.76] as const;
 /** The belly's and the seat's heights (m, rest): where each begins and is whole from below, then above. */
-const BELLY = { from: 0.87, whole: 0.97, until: 1.03, gone: 1.1 } as const;
+const BELLY = { from: 0.92, whole: 1.02, until: 1.08, gone: 1.15 } as const;
 const SEAT = { from: 0.76, whole: 0.86, until: 0.92, gone: 1.02 } as const;
 /** Each lies ahead or behind: whole at this cosine off straight ahead or behind, none at the sides. */
 const LOBE_FACING = 0.8;
