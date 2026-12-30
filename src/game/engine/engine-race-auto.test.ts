@@ -35,7 +35,6 @@ function throwTogether(engine: CrashEngine): void {
 
 /** The cars pile up; over the `seconds` that follow, the slowest time ran and the most cars in the pile on screen. */
 function pileUp(engine: CrashEngine, seconds: number): { slowest: number; cars: number } {
-  runSeconds(engine, SETTLE_S);
   Object.assign(engine, { pileSlomo: new PileSlomo() });
   throwTogether(engine);
   let slowest = Infinity;
@@ -125,7 +124,9 @@ describe("given a spectator race on Auto on the real engine, five of its cars ab
       return race["autoCands"].filter((cand) => cand.winning).map((cand) => cand.id);
     };
     expect(winningAt(200), "200 m before the line").toHaveLength(0);
-    expect(winningAt(60), "60 m before it").toEqual([first]);
+    const near = winningAt(60);
+    expect(near, "60 m before it").toHaveLength(1);
+    expect(near[0], "the leader").toBe(first);
   });
 
   for (const testCase of IN_TROUBLE) {
@@ -146,6 +147,7 @@ describe("given a spectator race on Auto on the real engine, five of its cars ab
 
   for (const testCase of NEVER_SLOWS) {
     it(testCase.it, () => {
+      runSeconds(engine, SETTLE_S);
       arrange(engine, testCase);
       try {
         const { slowest, cars } = pileUp(engine, 1.5);
