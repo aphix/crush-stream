@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ADULT_AGE } from "../ai/civilians/civilian-ages.ts";
+import { ADULT_AGE, STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { BONES_ATTRIBUTE, BUILD, CAPPED, HEAD, KINDS_ATTRIBUTE, ROLE, smooth } from "./dummy-rig.ts";
 import { dummyGeometry } from "./dummy-skin.ts";
@@ -208,16 +208,48 @@ function buildTexture(): THREE.DataTexture {
 /** What the vertices of whoever is under age move by, built on first use and shared by every DummyMesh. */
 export const youngTexture = once(buildTexture);
 
+const glsl = (value: number): string => value.toFixed(6);
+/** A head has its whole size at the last of `YOUNG_AGES`: from there on it keeps it while the rest of her grows, so it is smaller to her height, drawn in toward its crown (m, the man's rest). What her height is at that age, and what it gains a year from there, both shares of a grown-up's. */
+const HEAD_GROWN = YOUNG_AGES[2];
+export const HEAD_KEPT = { from: HEAD_GROWN, tall: STATURE_OF_AGE[HEAD_GROWN]!, yearly: (STATURE_OF_AGE[ADULT_AGE - 1]! - STATURE_OF_AGE[HEAD_GROWN]!) / (ADULT_AGE - 1 - HEAD_GROWN), crown: [0, 1.74, 0.03] } as const;
+/** How large a head is at `age` to the one of the shape drawn. */
+const headKept = (age: number): number => HEAD_KEPT.tall / (HEAD_KEPT.tall + HEAD_KEPT.yearly * Math.max(0, age - HEAD_KEPT.from));
+
+/** The man's lips at rest (m), where his mouth is painted: the mesh's nearest vertex goes with them. */
+const LIPS = [0, 1.556, 0.116] as const;
+
+/** How far (m, at a grown-up's size) the lips of a boy, then of a girl, of each whole year under age lie under a grown-up's. */
+const LIPS_LOW = once((): Float32Array => {
+  const rest = dummyGeometry().getAttribute("position").array;
+  let lips = 0;
+  const away = (v: number): number => hypot3(rest[v * 3]! - LIPS[0], rest[v * 3 + 1]! - LIPS[1], rest[v * 3 + 2]! - LIPS[2]);
+  for (let v = 0; v < BODY_VERTICES; v++) if (away(v) < away(lips)) lips = v;
+  const texels = youngTexture().image.data as Float32Array;
+  const upAt = (girl: number, k: number): number => texels[(lips * YOUNG_TEXELS + 2 * (girl * YOUNG_AGES.length + k)) * 4 + 1]!;
+  return Float32Array.from({ length: 2 * ADULT_AGE }, (_, i) => {
+    const [girl, age] = [Math.floor(i / ADULT_AGE), i % ADULT_AGE];
+    const k = age > YOUNG_AGES[1] ? 1 : 0;
+    const grown = Math.min(1, Math.max(0, (age - YOUNG_AGES[k]!) / (YOUNG_AGES[k + 1]! - YOUNG_AGES[k]!)));
+    const y = rest[lips * 3 + 1]! + upAt(girl, k) + grown * (upAt(girl, k + 1) - upAt(girl, k));
+    return rest[lips * 3 + 1]! - (HEAD_KEPT.crown[1] + (y - HEAD_KEPT.crown[1]) * headKept(age));
+  });
+});
+/** `LIPS_LOW` of a girl or a boy of `age` (whole years, under age). */
+export const lipsLow = (girl: boolean, age: number): number => LIPS_LOW()[(girl ? ADULT_AGE : 0) + Math.max(0, Math.floor(age))]!;
+
 /** `dollYoung`: moves rest point `p` and normal `n` of the man's mesh to the body of a boy or a girl of `age`; how large the head is to the man's. */
 export const YOUNG_GLSL = /* glsl */ `
 uniform highp sampler2D youngs;
 vec4 youngTexel(int lane) { int at = int(abs(bones.w) - 0.5) * ${YOUNG_TEXELS} + lane; return texelFetch(youngs, ivec2(at & ${YOUNG_WIDTH - 1}, at >> ${YOUNG_WIDTH_BITS}), 0); }
-float dollYoung(inout vec3 p, inout vec3 n, bool girl, float age) {
+float dollYoung(inout vec3 p, inout vec3 n, bool girl, float age, float headShare) {
   bool older = age > ${YOUNG_AGES[1]}.0;
   int lane = (girl ? ${YOUNG_TEXELS / 2} : 0) + (older ? 2 : 0);
   float grown = older ? min((age - ${YOUNG_AGES[1]}.0) / ${YOUNG_AGES[2] - YOUNG_AGES[1]}.0, 1.0) : max((age - ${YOUNG_AGES[0]}.0) / ${YOUNG_AGES[1] - YOUNG_AGES[0]}.0, 0.0);
   vec4 moved = mix(youngTexel(lane), youngTexel(lane + 2), grown);
   p += moved.xyz;
+  float kept = mix(1.0, ${glsl(HEAD_KEPT.tall)} / (${glsl(HEAD_KEPT.tall)} + ${glsl(HEAD_KEPT.yearly)} * max(0.0, age - ${HEAD_KEPT.from}.0)), headShare);
+  vec3 crown = vec3(${HEAD_KEPT.crown.map(glsl).join(", ")});
+  p = crown + (p - crown) * kept;
   n = normalize(mix(youngTexel(lane + 1), youngTexel(lane + 3), grown).xyz);
-  return moved.w;
+  return moved.w * kept;
 }`;

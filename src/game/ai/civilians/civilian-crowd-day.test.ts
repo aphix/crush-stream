@@ -27,6 +27,35 @@ describe("given a crowd one frame old", () => {
   });
 });
 
+describe("given a street with children on it as the day turns", () => {
+  it("when midnight comes, then nobody who is in view grows a year in it, and those who are not do", () => {
+    const crowd = newCrowd(map);
+    const { state, poses } = crowd;
+    const people = Array.from({ length: poses.count }, (_, resident) => resident).filter((resident) => state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.species] === SPECIES.person);
+    let [seen, aged, days] = [0, 0, 0];
+    let day = dayOf(0, state.startHour);
+    const before = { shown: poses.shown.slice(), age: poses.age.slice() };
+    for (let seconds = STEP_SECONDS; days < 4; seconds += STEP_SECONDS) {
+      crowd.step(seconds, [], true);
+      const now = dayOf(Math.floor(seconds * DECISION_HZ), state.startHour);
+      if (now !== day) {
+        days++;
+        for (const resident of people) {
+          if (poses.age[resident] !== before.age[resident]) aged++;
+          if (before.shown[resident] === 0 || before.age[resident]! >= ADULT_AGE) continue;
+          seen++;
+          expect(poses.age[resident], `resident ${resident}, in view as day ${now} began`).toBe(before.age[resident]);
+        }
+      }
+      day = now;
+      before.shown.set(poses.shown);
+      before.age.set(poses.age);
+    }
+    expect(aged, "control: birthdays out of view").toBeGreaterThan(0);
+    expect(seen, "control: children in view at midnight").toBeGreaterThan(0);
+  });
+});
+
 describe("given a crowd whose cat was born today", () => {
   // mutation: sed -i 's/^      poses.age\[resident\] = age;/      if (ints[intBase + RESIDENT_INT.species] === SPECIES.person) poses.age[resident] = age;/' src/game/ai/civilians/crowd-placing.ts
   it("when it is placed, then its row has its own age, which it is drawn as small by", () => {

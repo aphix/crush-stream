@@ -11,7 +11,7 @@ import { PAINT_LOOK } from "./dummy-face-paint.ts";
 import { facedColour, faceNear, hairlineAt, paintedFace, partingAt, splashed, wrapAt, wrapTurnAt } from "./dummy-paint-nodes.ts";
 import { GLOVED_SHIFT } from "./dummy-dress.ts";
 import { MARK } from "./dummy-person.ts";
-import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FACE_AT, FLAGS_AT, KINDS_ATTRIBUTE, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, RIGHT_ARM, SHOULDER_JOINTS, TORSO, NORMAL_WOMAN_ATTRIBUTE, OPTIONAL, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, PRINT_ATTRIBUTE, ROLE, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SITE } from "./dummy-rig.ts";
+import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FACE_AT, FLAGS_AT, HEAD, KINDS_ATTRIBUTE, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, RIGHT_ARM, SHOULDER_JOINTS, TORSO, NORMAL_WOMAN_ATTRIBUTE, OPTIONAL, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, PRINT_ATTRIBUTE, ROLE, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SITE } from "./dummy-rig.ts";
 import { DOLL_DEPTH_NODE_PATCH, DOLL_LOOK, DOLL_NODE_PATCH, DOLL_SHADOW, dollInputsOf, SKIN_SSS } from "./dummy-shader.ts";
 import { FACE_RELIEF, faceReliefMap, PRINT_CELL, PRINT_CELLS, PRINT_TEXELS, printMap } from "./dummy-texture.ts";
 import { KNIT_PULL } from "./dummy-wear.ts";
@@ -88,7 +88,7 @@ function restOf(row: RowReader, slot: Int, held: HeldValues, { a, b, role, flags
   const built = held.hold(asNode(select(woman, attribute(SHAPE_WOMAN_ATTRIBUTE, "vec4").xyz, select(portly, attribute(SHAPE_PORTLY_ATTRIBUTE, "vec4").xyz, positionGeometry)), "vec3"));
   const builtNormal = held.hold(asNode(select(woman, attribute(NORMAL_WOMAN_ATTRIBUTE, "vec4").xyz, select(portly, attribute(NORMAL_PORTLY_ATTRIBUTE, "vec4").xyz, normalGeometry)), "vec3"));
   const person = held.hold(row(PERSON_AT, slot));
-  const moved = youngMoved(held, { p: built, n: builtNormal, vertex: abs(bones.w).sub(1) }, marked(flags, BUILD.GIRL), person.z);
+  const moved = youngMoved(held, { p: built, n: builtNormal, vertex: abs(bones.w).sub(1) }, marked(flags, BUILD.GIRL), person.z, mix(flag(a.equal(HEAD)), flag(b.equal(HEAD)), bones.z));
   const shaped = held.hold(moved.position.add(knitPull(built, flags).mul(moved.size)));
   const shapedNormal = held.hold(moved.normal);
   const radius = held.hold(row(CLOSED_AT, slot).w);

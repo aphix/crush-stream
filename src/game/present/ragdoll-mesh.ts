@@ -5,7 +5,7 @@ import { PARTS, PERSON, type Rig } from "./ragdoll-body.ts";
 import { rigOfLook } from "./ragdoll-rigs.ts";
 import { applySpray, BARE_SPRAY, sprayUniforms, type SprayBitmap } from "./spray.ts";
 import { PERSON_SPRAY } from "../match/look-data.ts";
-import { BODY_REACH_M, BARE, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, HEAD, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, PEAKED, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, SITES, skinPoint, TIED, WHISKERS } from "./dummy-rig.ts";
+import { BODY_REACH_M, BARE, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, HEAD, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, SITES, skinPoint, TIED, WHISKERS } from "./dummy-rig.ts";
 import { hash16 } from "./civilian-gaze-constants.ts";
 import type { FadeDoors } from "./fade-doors.ts";
 import { dressRow } from "./dummy-dress.ts";
@@ -13,6 +13,7 @@ import { DummyEyes } from "./dummy-eyes.ts";
 import { writePerson } from "./dummy-person.ts";
 import { addSway, FIGURE_TIME, LANE_FIRST, SoftSprings, swayShown } from "./dummy-jiggle.ts";
 import { armShort, CLOSED_AT, closeHand, HOLDING, LEAN_OUT_AT, LEAN_UP_AT, palmRest } from "./hand-close.ts";
+import { lipsLow, UNDER_AGE } from "./dummy-young-shape.ts";
 import { heldItem } from "../world/openworld/held-items.ts";
 import { applyDolls } from "./dummy-shader.ts";
 import { dummyGeometry } from "./dummy-skin.ts";
@@ -510,6 +511,12 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
 
   armShort(s: number): number {
     return armShort(this.flagsOf(s));
+  }
+
+  /** How far (m, at a grown-up's size) the lips of slot `s` lie under a grown-up's. */
+  lipsLow(s: number): number {
+    const years = this.rows[(s * ROW_TEXELS + PERSON_AT) * 4 + 2]!;
+    return years < UNDER_AGE ? lipsLow((this.flagsOf(s) & BUILD.GIRL) !== 0, years) : 0;
   }
 
   /** The hand that holds things of slot `s`, as posed now, is closed round thing `id` (`HeldItem.round`), whose axis is the unit `axis` in the world, until it is posed again. */

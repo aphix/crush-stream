@@ -3,7 +3,7 @@ import { type Node, VarNode } from "three/webgpu";
 import { asNode, type Rgb, type Scalar } from "../vehicle/car-look-stack.ts";
 import { MARK, PERSON_LOOK } from "./dummy-person.ts";
 import { LEFT_ARM, HEAD, RIGHT_ARM, LEFT_LEG, RIGHT_FOOT, ROLE } from "./dummy-rig.ts";
-import { UNDER_AGE, YOUNG_AGES, YOUNG_TEXELS, YOUNG_WIDTH, YOUNG_WIDTH_BITS, youngTexture } from "./dummy-young-shape.ts";
+import { HEAD_KEPT, UNDER_AGE, YOUNG_AGES, YOUNG_TEXELS, YOUNG_WIDTH, YOUNG_WIDTH_BITS, youngTexture } from "./dummy-young-shape.ts";
 import { HAND_LOOK } from "./hand-close.ts";
 
 /** The node graphs of what makes a body at rest this person's (`closeHandGlsl`, `PERSON_SHAPE`): the hand closed round what it holds, then her weight, strength, years and marks. */
@@ -182,7 +182,7 @@ function noseMoved(p: Rgb, { elder, woman, nose }: Person): Rgb {
 }
 
 /** `dollYoung`: where rest point `p` and normal `n` of the man's mesh are on the body of whoever is under age (`years`, a `girl` or a boy); a grown-up reads none of it. `size`: how large the head is to the man's. */
-export function youngMoved(held: HeldValues, { p, n, vertex }: { p: Rgb; n: Rgb; vertex: Scalar }, girl: Node<"bool">, years: Scalar): Placed & { size: Scalar } {
+export function youngMoved(held: HeldValues, { p, n, vertex }: { p: Rgb; n: Rgb; vertex: Scalar }, girl: Node<"bool">, years: Scalar, headShare: Scalar): Placed & { size: Scalar } {
   const map = texture(youngTexture());
   const [low, middle, high] = YOUNG_AGES;
   const older = held.hold(years.greaterThan(middle));
@@ -194,7 +194,10 @@ export function youngMoved(held: HeldValues, { p, n, vertex }: { p: Rgb; n: Rgb;
   };
   const isYoung = held.hold(years.lessThan(UNDER_AGE));
   const moved = held.hold(asNode(select(isYoung, mix(texelAt(0), texelAt(2), grown), vec4(0, 0, 0, 1)), "vec4"));
-  return { position: p.add(moved.xyz), normal: asNode(select(isYoung, normalize(mix(texelAt(1), texelAt(3), grown).xyz), n), "vec3"), size: moved.w };
+  const { from, tall, yearly, crown: [cx, cy, cz] } = HEAD_KEPT;
+  const crown = vec3(cx, cy, cz);
+  const kept = held.hold(asNode(select(isYoung, mix(float(1), float(tall).div(max(years.sub(from), 0).mul(yearly).add(tall)), headShare), 1), "float"));
+  return { position: crown.add(p.add(moved.xyz).sub(crown).mul(kept)), normal: asNode(select(isYoung, normalize(mix(texelAt(1), texelAt(3), grown).xyz), n), "vec3"), size: moved.w.mul(kept) };
 }
 
 /** `personOf`: where a rest vertex stands on the body of whoever her row's person texel (`person`) and her nose's draw say she is. */

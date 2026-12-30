@@ -249,7 +249,20 @@ describe("given two thousand crowd looks in the cold, as children and grown up",
     }
   });
 
-  // mutation: sed -i 's/ % (out.gloves ? GLOVE_COLOURS : BOOT_COLOURS.length)/ % BOOT_COLOURS.length/' src/game/present/civilian-dress.ts
+  it("when they have a coat on with a scarf in its collar, then the scarf is of another colour than the skin over it, whoever they were born to", () => {
+    let scarves = 0;
+    for (const look of looks) {
+      for (const colouring of [0, 1, 2, 3, 5, 8, 13, 21, 34, 55]) {
+        const person = blankLook();
+        dressOfPerson(look, colouring, WINTER_WEAR, 14, person);
+        if (person.front !== FRONT.COAT || person.accent === undefined) continue;
+        scarves++;
+        expect(colourGap(person.accent, skinOfLook(person)), `a scarf of ${person.accent.toString(16)} on skin of ${skinOfLook(person).toString(16)}`).toBeGreaterThanOrEqual(TROUSERS_GAP);
+      }
+    }
+    expect(scarves, "control: scarves seen").toBeGreaterThan(LOOKS);
+  });
+
   it("when they have gloves on, then these are near black, never the brown of leather or of skin; boots without gloves are brown too", () => {
     const boots = (gloves: boolean): Set<number> => new Set(looks.map((look) => worn(look, 30, WINTER_WEAR)).filter((person) => person.gloves === gloves && person.boots !== undefined).map((person) => person.boots!));
     const redOverBlue = (colour: number): number => (colour >> 16) - (colour & 255);

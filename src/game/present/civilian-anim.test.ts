@@ -126,7 +126,7 @@ describe("given a civilian sitting down on seats of each height the interiors pu
       const drawn: Bodies = { partPoint: (_row, part, rest, out) => out.copy(pointOn(body, part, rest.clone().sub(new THREE.Vector3(...PARTS[part]!.c)))), closeHand: () => {}, palmRest: (_row, out) => void out.set(PALM_OUT, PALM_UP, 0) };
       expect(poseHeld(drawn, 0, HELD.cup, { yaw: 0, use: 0.5, left: 1, table: NO_TABLE }, cup), "control: it is in his hand").toBe(true);
       const edge = rim.clone().applyMatrix4(cup);
-      expect(edge.distanceTo(headAt(body, 0, 1.51, 0.12)), `${name}: the rim from his mouth (m)`).toBeLessThan(0.04);
+      expect(edge.distanceTo(headAt(body, 0, 1.556, 0.116)), `${name}: the rim from his mouth (m)`).toBeLessThan(0.04);
       for (const side of [-1, 1]) {
         const eye = headAt(body, side * 0.037, 1.61, 0.115);
         expect(handTip(body, PLUS_X).distanceTo(eye), `${name}: his fingertips from the eye at ${side} (m), against the rim's`).toBeGreaterThan(edge.distanceTo(eye));
