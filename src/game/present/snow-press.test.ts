@@ -84,7 +84,7 @@ describe("given a box over lying snow", () => {
 });
 
 describe("given a body lying in the snow", () => {
-  // mutation: sed -i 's/^    this.drag();/    void 0;/' src/game/present/snow-press.ts
+  // mutation: sed -i 's/^    this.drag(kind .*/    void 0;/' src/game/present/snow-press.ts
   it("when it is dragged half a metre between two frames, then the trough runs from the one print to the other, as wide as it is across its way", () => {
     const { press, prints } = newPress();
     press.touch(0, at(0, 0.05, 0), LEVEL, LIMB, false);

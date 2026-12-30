@@ -3,7 +3,7 @@ import type { Node } from "three/webgpu";
 import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
 import { followNumber } from "../vehicle/material-class-nodes.ts";
 import { SNOW_RELIEF } from "../vehicle/snow-relief.ts";
-import { snowShade, snowSurface } from "../vehicle/snow-relief-nodes.ts";
+import { snowGlint, snowShade, snowSurface } from "../vehicle/snow-relief-nodes.ts";
 import { snowTracksOf } from "./marks-nodes.ts";
 import { SNOW_LAMP, SNOW_LAMP_NODE_PATCH, SNOW_LAMP_ON } from "./snow-lamp.ts";
 
@@ -34,7 +34,7 @@ export function provideSnowLampNodes(): void {
       const middle = towardMiddle().toVar();
       const toward = normalize(vec3(middle.x, SNOW_LAMP.height, middle.y)).toVar();
       const lit = min(SNOW_LAMP.most, max(0, dot(normalize(vec3(lies.x.negate(), 1, lies.y.negate())), toward)).div(toward.y));
-      diffuseColor.rgb.mulAssign(mix(float(1), lit.mul(mix(float(1), float(SNOW_LAMP.packed), lies.w)), lies.z).mul(snowShade));
+      diffuseColor.rgb.mulAssign(mix(float(1), lit.mul(mix(float(1), float(SNOW_LAMP.packed), lies.w)).mul(snowGlint.add(1)), lies.z).mul(snowShade));
     };
   });
 }

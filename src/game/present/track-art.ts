@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { detAtan2 } from "../kernel/physics-core.js";
 import { PROXY_MIN_INSTANCES, ShadowProxy } from "./shadow-proxy.ts";
 import { applyMarkMap, applyRoadSnow } from "./engine-marks.ts";
+import { layRoadSnow } from "./snow-road.ts";
 import type { WorldStage } from "./engine-world.ts";
 import { GROUND_PAINT_PREFABS, PARKED_PREFABS, PREFABS, SURFACE_IDS, SURFACES, type PrefabId, type SurfaceId } from "../world/catalog.ts";
 import type { Placed } from "../world/placements.ts";
@@ -121,6 +122,7 @@ export class TrackArt {
     this.track = track;
     this.stage = stage;
     stage.look(track.json.environment.light ?? null, track.json.environment.sky, longestStraightBearing(track.path));
+    layRoadSnow(track.json.id);
     this.backdropSpec = track.json.environment.backdrop ?? null;
     if (this.backdropSpec && !this.backdropSpec.secret) this.standBackdrop(this.backdropSpec);
     const ground = track.ground();
