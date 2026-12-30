@@ -7,7 +7,8 @@ import { uploadRange } from "../vehicle/buffer-store.ts";
 import { landOn } from "../vehicle/loose-step.ts";
 import { activeGround } from "../world/ground.ts";
 import { mulberry32 } from "../world/placements.ts";
-import { BARE_STEEL, BIT_PAINT, paintedOutside, tornGeometry } from "./debris-shape.ts";
+import type { DrawnFloor } from "./civilian-pose.ts";
+import { BARE_STEEL, BIT_PAINT, paintedOutside, tornDepth, tornGeometry } from "./debris-shape.ts";
 import { PUFF_FADE, fadePuffs } from "./smoke-fade.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { MAT } from "../kernel/material-ids.ts";
@@ -49,6 +50,12 @@ function uploadFront(attr: THREE.BufferAttribute, floats: number): void {
 const LIE_SPEED = 0.3;
 /** A flat bit is drawn this much (m) lower than it is stepped, so it lies on the ground it was kept clear of. */
 const LIE_SINK = 0.032;
+/** So a bit that lies is drawn this high (m) over what it lies on. */
+const LIE_HEIGHT = FX_FLOOR - LIE_SINK;
+/** What `DrawnFloor.raise` reads and writes: arrays, so no number is boxed. */
+const _spotX = new Float32Array(1);
+const _spotZ = new Float32Array(1);
+const _spotUp = new Float32Array(1);
 /** How fast (1/s) a bit on the ground stops tumbling and tips flat. */
 const SETTLE_RATE = 8;
 /** The square of a flat bit's axis' height: within 6 degrees of upright. */
@@ -82,6 +89,8 @@ class TumblingBits {
   private readonly at = new THREE.Vector3();
   private readonly vel = new THREE.Vector3();
   private cursor = 0;
+  /** How high the street is drawn over the ground the bits are stepped on (a city's sidewalks); null where they are one. */
+  floor: DrawnFloor | null = null;
 
   constructor(scene: THREE.Scene, n: number, shape: THREE.BufferGeometry, material: THREE.MeshStandardMaterial, liesFor: number) {
     this.n = n;
@@ -94,6 +103,8 @@ class TumblingBits {
     // three caches an InstancedMesh's bounding sphere the first time it culls (here: count 0, radius −1), so
     // camera culling hid every piece; the pieces move every frame, a sphere would need recomputing each one.
     this.mesh.frustumCulled = false;
+    // A ray meets no bit: the hook aims past them.
+    this.mesh.raycast = () => {};
     this.mesh.count = 0;
     this.mesh.visible = false;
     this.life = new Float32Array(n);
@@ -176,9 +187,20 @@ class TumblingBits {
     m[o + 9] = (t * ay * az - s * ax) * sz;
     m[o + 10] = (t * az * az + c) * sz;
     m[o + 12] = this.pos[i * 3]!;
-    m[o + 13] = this.pos[i * 3 + 1]! - LIE_SINK * ay * ay;
+    m[o + 13] = this.drawnUp(i, ay);
     m[o + 14] = this.pos[i * 3 + 2]!;
     m[o + 15] = 1;
+  }
+
+  /** The height (m) bit `i`, its axis `ay` upright, is drawn at: a flat one sunk to the ground, none under the street as it is drawn. */
+  private drawnUp(i: number, ay: number): number {
+    const up = this.pos[i * 3 + 1]! - LIE_SINK * ay * ay;
+    if (this.floor === null) return up;
+    _spotX[0] = this.pos[i * 3]!;
+    _spotZ[0] = this.pos[i * 3 + 2]!;
+    _spotUp[0] = up - LIE_HEIGHT;
+    this.floor.raise(_spotX, _spotZ, 0, _spotUp, 0);
+    return _spotUp[0]! + LIE_HEIGHT;
   }
 
   update(dt: number): void {
@@ -257,23 +279,18 @@ const DEBRIS_LIES_S = 4;
 
 /** Bits of torn sheet and trim, some with the struck car's paint on their outer side: four shapes in one draw. */
 export class DebrisSystem extends TumblingBits {
-  /** Per bit, how much of each of `tornGeometry`'s shapes it is: all of one. */
-  private readonly shapes: THREE.DataTexture;
-  private readonly weights: Float32Array;
+  /** Per bit, its paint and which of `tornGeometry`'s shapes it is. */
   private readonly paints: Float32Array;
   private readonly paintAttr: THREE.InstancedBufferAttribute;
 
   constructor(scene: THREE.Scene, n = 180) {
     super(scene, n, tornGeometry(), paintedOutside(tagMaterial(new THREE.MeshStandardMaterial({ metalness: 0.6, roughness: 0.38, flatShading: true, side: THREE.DoubleSide }), MAT.DEBRIS_STEEL)), DEBRIS_LIES_S);
-    this.weights = new Float32Array(n * DEBRIS_KINDS.length);
-    this.shapes = new THREE.DataTexture(this.weights, DEBRIS_KINDS.length, n, THREE.RedFormat, THREE.FloatType);
-    this.mesh.morphTexture = this.shapes;
-    this.paints = new Float32Array(n * 3);
-    this.paintAttr = new THREE.InstancedBufferAttribute(this.paints, 3).setUsage(THREE.DynamicDrawUsage);
+    this.paints = new Float32Array(n * 4);
+    this.paintAttr = new THREE.InstancedBufferAttribute(this.paints, 4).setUsage(THREE.DynamicDrawUsage);
     this.mesh.geometry.setAttribute(BIT_PAINT, this.paintAttr);
     this.mesh.castShadow = true;
     // Its own shadow depth material: on three's shared one, every instanced ↔ plain caster switch reselects the program.
-    this.mesh.customDepthMaterial = new THREE.MeshDepthMaterial();
+    this.mesh.customDepthMaterial = tornDepth();
   }
 
   snapshot() {
@@ -306,28 +323,20 @@ export class DebrisSystem extends TumblingBits {
       this.tear(i, paint);
     }
     this.commit();
-    if (n <= 0) return;
-    this.shapes.needsUpdate = true;
-    uploadFront(this.paintAttr, this.mesh.count * 3);
+    if (n > 0) uploadFront(this.paintAttr, this.mesh.count * 4);
   }
 
   /** Bit `i` becomes one of the shapes, in a size and a paint of its own. */
   private tear(i: number, paint: THREE.Color): void {
     const pick = Math.floor(Math.random() * DEBRIS_KINDS.length);
     const kind = DEBRIS_KINDS[pick]!;
-    this.weights.fill(0, i * DEBRIS_KINDS.length, (i + 1) * DEBRIS_KINDS.length);
-    this.weights[i * DEBRIS_KINDS.length + pick] = 1;
-    if (!kind.painted) this.paints.set(TRIM, i * 3);
-    else if (Math.random() < PAINTED_SHARE) paint.toArray(this.paints, i * 3);
-    else this.paints.set(BARE_STEEL, i * 3);
+    if (!kind.painted) this.paints.set(TRIM, i * 4);
+    else if (Math.random() < PAINTED_SHARE) paint.toArray(this.paints, i * 4);
+    else this.paints.set(BARE_STEEL, i * 4);
+    this.paints[i * 4 + 3] = pick;
     const long = kind.long * (0.55 + Math.random() * 0.8);
     const shade = 0.8 + Math.random() * 0.4;
     this.dress(i, kind.wide * (0.6 + Math.random() * 0.7), long, long, shade, shade, shade);
-  }
-
-  override dispose(): void {
-    super.dispose();
-    this.shapes.dispose();
   }
 }
 
@@ -420,6 +429,8 @@ const BEAD = 0.014;
 /** Half a streak is never thinner than this share of a line of a 1080-line picture, nor wider than this share of its distance from the eye. */
 const HALF_LINE = 0.9 / 540;
 const WIDEST_SHARE = 0.005;
+/** A hit's own shower is never thinner than this many times that line: the bright knot a far crash is found by. A scrape's is. */
+const HIT_LINES = 1.5;
 /** One spark in this many bursts into `SPLIT.into` short ones once `at` of its life is left. */
 const SPLIT = { oneIn: 9, into: 3, at: 0.45 } as const;
 /** What a spark cools through over its life (linear): yellow-white hot, orange, a dull red. Whiter, it was lost on snow. */
@@ -448,6 +459,9 @@ export class SparkSystem {
   private readonly half: Float32Array;
   private readonly bright: Float32Array;
   private readonly splitAt: Float32Array;
+  /** How far (m) it is over what is under it, and its thinnest streak in lines (`HIT_LINES`, 1). */
+  private readonly over: Float32Array;
+  private readonly lines: Float32Array;
   /** What the GPU reads: `SPARK_CORNERS` a spark. */
   private readonly corners: Float32Array;
   private readonly hues: Uint8Array;
@@ -476,6 +490,8 @@ export class SparkSystem {
     this.half = new Float32Array(n);
     this.bright = new Float32Array(n);
     this.splitAt = new Float32Array(n);
+    this.over = new Float32Array(n);
+    this.lines = new Float32Array(n);
     this.corners = new Float32Array(n * SPARK_CORNERS * 3);
     this.hues = new Uint8Array(n * SPARK_CORNERS * 4);
     this.cornersAttr = new THREE.BufferAttribute(this.corners, 3).setUsage(THREE.DynamicDrawUsage);
@@ -532,6 +548,8 @@ export class SparkSystem {
       this.splitAt[i] = 0;
       for (let child = 0; child < SPLIT.into; child++) {
         const k = this.claim(0.1 + Math.random() * 0.14);
+        this.over[k] = this.over[i]!;
+        this.lines[k] = this.lines[i]!;
         this.pos[k * 3] = this.pos[i * 3]!;
         this.pos[k * 3 + 1] = this.pos[i * 3 + 1]!;
         this.pos[k * 3 + 2] = this.pos[i * 3 + 2]!;
@@ -542,34 +560,43 @@ export class SparkSystem {
     }
   }
 
-  /** Age every live spark by `dt`, move it and pack its streak as `camera` sees it: the one pass over the ring a frame. */
-  update(dt: number, camera: THREE.Camera): void {
+  /** Ages every live spark by `dt` and moves it. */
+  update(dt: number): void {
     if (!this.anyAlive) return;
     this.split();
-    cameraBasis(camera.quaternion, this.basis);
     let any = false;
-    let live = 0;
     for (let i = 0; i < this.n; i++) {
       if (this.life[i]! <= 0) continue;
-      any = true;
       this.life[i]! -= dt;
       if (this.life[i]! <= 0) continue;
+      any = true;
       this.tmp.set(this.pos[i * 3]!, this.pos[i * 3 + 1]!, this.pos[i * 3 + 2]!);
       this.vel.set(this.vx[i]!, this.vy[i]!, this.vz[i]!);
       this.tmp.addScaledVector(this.vel, dt);
       this.vel.y -= SPARK_GRAVITY * dt;
       landBit(this.tmp, this.vel, 0, dt);
+      this.over[i] = _over[0]!;
       this.pos[i * 3] = this.tmp.x;
       this.pos[i * 3 + 1] = this.tmp.y;
       this.pos[i * 3 + 2] = this.tmp.z;
       this.vx[i] = this.vel.x;
       this.vy[i] = this.vel.y;
       this.vz[i] = this.vel.z;
+    }
+    this.anyAlive = any;
+  }
+
+  /** Packs every live spark's streak as `camera` sees it, once the frame's camera stands: paused too, so a streak never shows its edge to an eye that goes round it. */
+  face(camera: THREE.Camera): void {
+    if (!this.anyAlive && !this.mesh.visible) return;
+    cameraBasis(camera.quaternion, this.basis);
+    let live = 0;
+    for (let i = 0; i < this.n; i++) {
+      if (this.life[i]! <= 0) continue;
       this.streak(i, live, camera);
       this.paint(i, live);
       live++;
     }
-    this.anyAlive = any;
     this.geo.setDrawRange(0, live * SPARK_FAN.length);
     this.mesh.visible = live > 0;
     if (live === 0) return;
@@ -589,7 +616,7 @@ export class SparkSystem {
     let backY = -this.vy[i]! * this.reach[i]!;
     let backZ = -this.vz[i]! * this.reach[i]!;
     // Only a rising spark's tail hangs under it, where what it flies over may be.
-    if (backY < 0) backY = Math.max(0.02 - _over[0]!, backY);
+    if (backY < 0) backY = Math.max(0.02 - this.over[i]!, backY);
     if (hypot3(backX, backY, backZ) < BEAD) {
       backX = basis[3]! * BEAD;
       backY = basis[4]! * BEAD;
@@ -603,7 +630,7 @@ export class SparkSystem {
     let sideY = backZ * eyeX - backX * eyeZ;
     let sideZ = backX * eyeY - backY * eyeX;
     const square = hypot3(sideX, sideY, sideZ);
-    const line = (HALF_LINE * away) / camera.projectionMatrix.elements[5]!;
+    const line = (HALF_LINE * this.lines[i]! * away) / camera.projectionMatrix.elements[5]!;
     const wide = Math.max(line, Math.min(this.half[i]!, away * WIDEST_SHARE));
     // One that flies straight at the eye has no side of its own.
     if (square > 1e-6) {
@@ -669,7 +696,8 @@ export class SparkSystem {
   poof(origin: THREE.Vector3, normal: THREE.Vector3, count: number, heard: number): void {
     this.hear(origin, heard);
     const n = Math.min(this.n, Math.max(0, Math.floor(count)));
-    const low = Math.max(bornFloor(origin, 0.08), origin.y);
+    const ground = bornFloor(origin, 0);
+    const low = Math.max(ground + 0.08, origin.y);
     for (let i = 0; i < n; i++) {
       const life = 0.28 + Math.random() * 0.35;
       const k = this.claim(life);
@@ -680,6 +708,8 @@ export class SparkSystem {
       const mag = hypot3(ox, oy, oz) || 1;
       this.pos[k * 3] = origin.x + (Math.random() - 0.5) * 0.22;
       this.pos[k * 3 + 1] = low + Math.random() * 0.12;
+      this.over[k] = this.pos[k * 3 + 1]! - ground;
+      this.lines[k] = heard > 0 ? HIT_LINES : 1;
       this.pos[k * 3 + 2] = origin.z + (Math.random() - 0.5) * 0.22;
       // Most are slow and short, a few race ahead of the shower.
       const quick = Math.random();
@@ -714,7 +744,7 @@ const PANE_DUST: PuffLook = { size: 0.5, life: 0.2, lifeMore: 0.15, rise: 0.32, 
 export const WHEEL_PUFF: Record<"tire" | "dust" | "powder", PuffLook> = {
   tire: { size: 1.1, life: 1.1, lifeMore: 0.7, rise: 0.42, lift: 0.35, swell: 1.7, thick: 0.28, gray: 0.72, floor: -Infinity },
   dust: { size: 1.3, life: 1.1, lifeMore: 0.8, rise: 0.6, lift: 0.05, swell: 2.1, thick: 0.5, gray: 1, floor: -Infinity },
-  powder: { size: 1.2, life: 0.7, lifeMore: 0.6, rise: 0.8, lift: -0.9, swell: 1.8, thick: 0.48, gray: 1, floor: -Infinity },
+  powder: { size: 1.2, life: 0.7, lifeMore: 0.6, rise: 0.8, lift: -0.9, swell: 1.8, thick: 0.4, gray: 1, floor: -Infinity },
 };
 /** A puff has this much of its thickness when it is born and all of it once it has lived `by` of its life. */
 const PUFF_BIRTH = { share: 0.34, by: 0.08 } as const;
@@ -799,11 +829,13 @@ export class TireSmokeSystem {
   /** Puffs asked for since the last `update`, times how long (s) they live, and that a second, smoothed: how many would be in the air at once. */
   private asked = 0;
   private demand = 0;
+  /** How many puffs it may hold, at most its slots: fewer on a phone, whose GPU pays for every layer of them. */
+  room: number;
   /** Scene light on the (unlit) smoke: 1 by day, low at night. */
   shade = 1;
 
   constructor(scene: THREE.Scene, n = 420) {
-    this.n = n;
+    this.n = this.room = n;
     this.px = new Float32Array(n);
     this.py = new Float32Array(n);
     this.pz = new Float32Array(n);
@@ -886,7 +918,8 @@ export class TireSmokeSystem {
   private spawn(look: PuffLook, origin: THREE.Vector3, inherit: THREE.Vector3, count: number, tint: THREE.Color | null, strength: number, trail: number): void {
     const wanted = Math.min(this.n, Math.max(0, Math.floor(count)));
     this.asked += wanted * (look.life + look.lifeMore / 2);
-    const share = Math.min(1, (FULLEST * this.n) / Math.max(1, this.demand));
+    // A crash's own burst is never thinned for the threads of the wrecks before it.
+    const share = look === PLUME && trail === 0 ? 1 : Math.min(1, (FULLEST * this.room) / Math.max(1, this.demand));
     const n = Math.floor(wanted * share + Math.random());
     const low = look.floor === -Infinity ? origin.y : Math.max(bornFloor(origin, look.floor), origin.y);
     const { r, g, b } = tint ?? WHITE;
@@ -918,32 +951,43 @@ export class TireSmokeSystem {
     return snapshotPoints(this.px, this.py, this.pz, this.life, false);
   }
 
-  update(dt: number, camera: THREE.Camera): void {
+  /** Ages every puff by `dt` and lets it drift. */
+  update(dt: number): void {
     if (dt > 0) {
       this.demand += (this.asked / dt - this.demand) * (1 - Math.exp(-dt * DEMAND_RATE));
       this.asked = 0;
     }
     if (!this.anyAlive) return;
     const damp = Math.exp(-0.7 * dt);
-    const basis = this.basis;
-    cameraBasis(camera.quaternion, basis);
-    const { matrices, colours, fades } = this;
-    const light = this.shade ** SHADE_POWER;
-    let live = 0;
+    let any = false;
     for (let i = 0; i < this.n; i++) {
       if (this.life[i]! <= 0) continue;
       this.life[i]! -= dt;
-      const left = this.life[i]! / this.maxLife[i]!;
-      if (left <= 0) {
+      if (this.life[i]! <= 0) {
         this.life[i] = 0;
         continue;
       }
+      any = true;
       this.px[i]! += this.vx[i]! * dt;
       this.py[i]! += this.vy[i]! * dt;
       this.pz[i]! += this.vz[i]! * dt;
       this.vy[i]! += this.lift[i]! * dt;
       this.vx[i]! *= damp;
       this.vz[i]! *= damp;
+    }
+    this.anyAlive = any;
+  }
+
+  /** Turns every living puff to `camera` and packs it for the draw, once the frame's camera stands: paused too. */
+  face(camera: THREE.Camera): void {
+    if (!this.anyAlive && !this.mesh.visible) return;
+    const { basis, matrices, colours, fades } = this;
+    cameraBasis(camera.quaternion, basis);
+    const light = this.shade ** SHADE_POWER;
+    let live = 0;
+    for (let i = 0; i < this.n; i++) {
+      if (this.life[i]! <= 0) continue;
+      const left = this.life[i]! / this.maxLife[i]!;
       const lived = 1 - left;
       // It billows out fast and then hangs, turning slowly the way it was thrown.
       const wide = this.size[i]! * (0.7 + lived * (2 - lived) * this.swell[i]!);
@@ -957,7 +1001,7 @@ export class TireSmokeSystem {
       live++;
     }
     this.mesh.count = live;
-    this.anyAlive = this.mesh.visible = live > 0;
+    this.mesh.visible = live > 0;
     if (live === 0) return;
     uploadFront(this.mesh.instanceMatrix, live * MATRIX_FLOATS);
     uploadFront(this.mesh.instanceColor!, live * 3);

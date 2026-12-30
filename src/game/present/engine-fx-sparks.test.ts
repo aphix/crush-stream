@@ -28,7 +28,8 @@ describe("given a shower of 48 sparks in the air 6 m from the eye", () => {
   // mutation: sed -i 's/const SPARK_HALF = { least: 0.003, most: 0.0065 }/const SPARK_HALF = { least: 0.06, most: 0.06 }/' src/game/present/engine-fx.ts
   it("when it flies, then every spark is a streak under 1.5 cm wide, most over five times as long, its tail behind it on its way", () => {
     const sparks = thrown(48);
-    sparks.update(STEP, CAMERA);
+    sparks.update(STEP);
+    sparks.face(CAMERA);
     const slots = liveSlots(sparks);
     expect(slots, "control: the shower is up").toHaveLength(48);
     let widest = 0;
@@ -52,8 +53,50 @@ describe("given a shower of 48 sparks in the air 6 m from the eye", () => {
     sparks["half"][0] = 0.0065;
     const near = new THREE.PerspectiveCamera();
     near.position.fromArray(sparks["pos"], 0).add(new THREE.Vector3(0, 0, 0.3));
-    sparks.update(1e-4, near);
+    sparks.update(1e-4);
+    sparks.face(near);
     expect(corner(sparks, 0, LEFT).distanceTo(corner(sparks, 0, RIGHT))).toBeLessThan(0.004);
+  });
+});
+
+describe("given a spark flying level across the view, 12 m from the eye", () => {
+  function crossing(heard: number): SparkSystem {
+    const sparks = new SparkSystem(new THREE.Scene());
+    sparks.poof(ORIGIN, UP, 1, heard);
+    sparks["half"][0] = 0.003;
+    sparks["vx"][0] = 4;
+    sparks["vy"][0] = sparks["vz"][0] = 0;
+    return sparks;
+  }
+  const eyeAt = (x: number, z: number): THREE.PerspectiveCamera => {
+    const eye = new THREE.PerspectiveCamera();
+    eye.position.set(x, 1, z);
+    eye.lookAt(ORIGIN);
+    eye.updateMatrixWorld();
+    return eye;
+  };
+  const wide = (sparks: SparkSystem): number => corner(sparks, 0, LEFT).distanceTo(corner(sparks, 0, RIGHT));
+
+  // mutation: sed -i 's/^const HIT_LINES = 1.5;/const HIT_LINES = 1;/' src/game/present/engine-fx.ts
+  it("when it comes off a hit, then its streak is one and a half times as wide as a scrape's", () => {
+    const [hit, scrape] = [crossing(48), crossing(0)];
+    for (const sparks of [hit, scrape]) {
+      sparks["pos"].set([0, 1, 0]);
+      sparks.face(eyeAt(0, 12));
+    }
+    expect(wide(hit) / wide(scrape)).toBeCloseTo(1.5, 2);
+  });
+
+  // mutation: sed -i 's/^    const eyeZ = camera.position.z - z;/    const eyeZ = 12;/' src/game/present/engine-fx.ts
+  it("when time stands still and the eye goes over to above it, then its streak lies square to the eye there too", () => {
+    const sparks = crossing(48);
+    sparks.face(eyeAt(0, 12));
+    const above = new THREE.PerspectiveCamera();
+    above.position.set(0, 13, 0.01);
+    above.lookAt(ORIGIN);
+    sparks.face(above);
+    const across = corner(sparks, 0, LEFT).sub(corner(sparks, 0, RIGHT)).normalize();
+    expect(Math.abs(across.z), "its width runs along z, seen whole from above").toBeGreaterThan(0.99);
   });
 });
 
@@ -63,7 +106,8 @@ describe("given one spark as it burns down", () => {
     const sparks = thrown(1);
     sparks["bright"][0] = 1;
     sparks["life"][0] = left * sparks["span"][0]!;
-    sparks.update(1e-6, CAMERA);
+    sparks.update(1e-6);
+    sparks.face(CAMERA);
     const [red, green, blue, cover] = sparks["hues"];
     return { red: red!, green: green!, blue: blue!, cover: cover!, tail: sparks["hues"][TAIL * 4 + 3]! };
   }
@@ -82,11 +126,13 @@ describe("given one spark as it burns down", () => {
   it("when it is one that splits and comes to that point, then three short ones fly off from where it is", () => {
     const sparks = thrown(1);
     sparks["splitAt"][0] = sparks["life"][0]! / 2;
-    sparks.update(STEP, CAMERA);
+    sparks.update(STEP);
+    sparks.face(CAMERA);
     expect(liveSlots(sparks), "before").toHaveLength(1);
     sparks["life"][0] = sparks["splitAt"][0]! - 1e-3;
     const from = new THREE.Vector3().fromArray(sparks["pos"], 0);
-    sparks.update(1e-4, CAMERA);
+    sparks.update(1e-4);
+    sparks.face(CAMERA);
     expect(liveSlots(sparks), "after").toHaveLength(4);
     for (let spark = 0; spark < 4; spark++) expect(corner(sparks, spark, NOSE).distanceTo(from), `spark ${spark}'s way from it (m)`).toBeLessThan(0.01);
   });

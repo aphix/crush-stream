@@ -791,7 +791,7 @@ export abstract class EngineScenes extends EngineMinigames {
     this.view.rim = this.derbyMode ? DERBY_RADIUS : Infinity;
     // The pistons, the doors, the stack, the Lab, the garage and the showcase frame on entering only (`applyScene`): their resets keep the user's view.
     if (!this.showPistons && !this.showDoors && !this.showStack && !this.showLab && !this.showGarage && !this.showShowcase) this.view.frameReset(this.showCompactor, this.live());
-    this.smokeUntil.fill(0);
+    this.smokeLeft.fill(0);
     this.deadSmokeAcc.length = 0;
     this.vaporAt.length = 0;
     this.sparkAt = -10;

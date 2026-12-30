@@ -8,7 +8,7 @@ import type { RendererKind } from "../kernel/renderer-kind.ts";
 import { DeformableCar } from "../vehicle/car.ts";
 import type { CarPaint } from "../vehicle/car-core.ts";
 import { FLIPPED_UP_Y } from "../vehicle/constants.ts";
-import { DEAD_PUFF_S, SMOKE_PUFF_HZ } from "./constants.ts";
+import { CRASH_SMOKE_S, DEAD_PUFF_S, SMOKE_PUFF_HZ } from "./constants.ts";
 import { applyCarFinish, finishForTier } from "../vehicle/car-finish.ts";
 import { WheelBatch } from "../vehicle/wheel-batch.ts";
 import { COMPACTOR, CompactorRig } from "../scenes/compactor.ts";
@@ -437,7 +437,8 @@ export abstract class EngineCore {
   /** The fleet's rigs as prisms of one store (`RigSolids`), and which of its knockable ones a car has knocked. */
   protected readonly rigs = new RigSolids();
   protected readonly rigKnocked = new Uint8Array(RIG_BALL_FIRST + RIG_BALLS);
-  protected smokeUntil: number[] = [];
+  /** Per car, how long (s of the effects' clock) its engine still burns after a crash (`armEngineSmoke`). */
+  protected smokeLeft: number[] = [];
   protected readonly compactor = new CompactorRig();
   protected compactFxAt = 0;
   protected press!: CompactorPress;
@@ -553,8 +554,8 @@ export abstract class EngineCore {
       this.cars[i]!.group.visible = i < count;
     }
     this.barrierHits = Array.from({ length: count }, () => false);
-    while (this.smokeUntil.length < count) this.smokeUntil.push(0);
-    this.smokeUntil.length = count;
+    while (this.smokeLeft.length < count) this.smokeLeft.push(0);
+    this.smokeLeft.length = count;
     if (this.seat.carIndex >= count) this.seat.clear();
   }
 
@@ -881,9 +882,9 @@ export abstract class EngineCore {
     const src = this.nearestCar(contact);
     this.debris.burst(_fxAt, normal, Math.min(90, 28 + impulse * 0.9) * this.fxDensity, src.lookMeshes().bodyPaint.color);
     this.smoke.plume(_fxAt, src.velocity, Math.max(8, (14 * this.fxDensity) | 0));
-    this.armEngineSmoke(src, 4.5);
+    this.armEngineSmoke(src);
     for (const car of this.live()) {
-      if (car.crashed && car !== src) this.armEngineSmoke(car, 4.5);
+      if (car.crashed && car !== src) this.armEngineSmoke(car);
     }
     this.fxPoofed = true;
     // The rig scenes' hits come as this one cinematic; every other scene's reach the feed contact by contact.
@@ -990,11 +991,8 @@ export abstract class EngineCore {
     return this.nearestCar(point).lookMeshes().bodyPaint.color;
   }
 
-  protected armEngineSmoke(car: DeformableCar, extra: number): void {
-    if (!car.crashed) return;
-    const until = this.elapsedWall + extra;
-    const i = Math.max(0, this.cars.indexOf(car));
-    this.smokeUntil[i] = Math.max(this.smokeUntil[i] ?? 0, until);
+  protected armEngineSmoke(car: DeformableCar): void {
+    if (car.crashed) this.smokeLeft[Math.max(0, this.cars.indexOf(car))] = CRASH_SMOKE_S;
   }
 
   protected puffDeadEngine(car: DeformableCar, every = DEAD_PUFF_S): void {

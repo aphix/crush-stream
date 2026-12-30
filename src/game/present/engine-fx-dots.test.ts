@@ -62,7 +62,10 @@ const livesOf = (sys: Dots): Float32Array => (sys instanceof SparkSystem ? sys["
 const run = (sys: Dots | FountainSystem, seconds: number): void => {
   for (let i = 0; i < Math.round(seconds / STEP); i++) {
     if (i > 0) drawQueued(sys instanceof FountainSystem ? sys["points"] : meshOf(sys));
-    if (sys instanceof SparkSystem) sys.update(STEP, CAMERA);
+    if (sys instanceof SparkSystem) {
+      sys.update(STEP);
+      sys.face(CAMERA);
+    }
     else sys.update(STEP);
   }
 };
@@ -256,7 +259,8 @@ describe("given a fountain pool", () => {
 const runSmoke = (smoke: TireSmokeSystem, seconds: number): void => {
   for (let i = 0; i < Math.round(seconds / STEP); i++) {
     if (i > 0) drawQueued(smoke["mesh"]);
-    smoke.update(STEP, CAMERA);
+    smoke.update(STEP);
+    smoke.face(CAMERA);
   }
 };
 const liveSlots = (life: Float32Array): number[] => Array.from(life.keys()).filter((i) => life[i]! > 0);
@@ -360,7 +364,8 @@ describe("given effects thrown right at the road's surface", () => {
       const sparks = new SparkSystem(new THREE.Scene());
       sparks.poof(at, UP, 1, 0);
       sparks["vy"][0] = 9;
-      sparks.update(1e-3, CAMERA);
+      sparks.update(1e-3);
+      sparks.face(CAMERA);
       expect(sparks["corners"][10], "the tail's height (m)").toBeCloseTo(height + 0.02, 5);
     });
   }

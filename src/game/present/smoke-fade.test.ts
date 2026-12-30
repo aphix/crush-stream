@@ -88,7 +88,8 @@ function plume(): TireSmokeSystem {
   const camera = new THREE.PerspectiveCamera(LENS_DEG, ASPECT);
   for (let burst = 0; burst < BURSTS; burst++) {
     system.plume(new THREE.Vector3(0, 0.3, 0), STILL, PUFFS);
-    for (let step = 0; step < BURST_STEPS; step++) system.update(1 / FRAME_HZ, camera);
+    for (let step = 0; step < BURST_STEPS; step++) system.update(1 / FRAME_HZ);
+    system.face(camera);
   }
   return system;
 }

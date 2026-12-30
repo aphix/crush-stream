@@ -275,3 +275,51 @@ describe("given a wreck whose dead engine smokes", () => {
     });
   }
 });
+
+/** Runs `run` with the game's clock at `scale`, then puts the clock back. */
+function atRate(scale: number, run: () => void): void {
+  Object.assign(engine["clock"], { timeScale: scale, targetScale: scale, userTimeScale: scale });
+  try {
+    run();
+  } finally {
+    Object.assign(engine["clock"], { timeScale: 1, targetScale: 1, userTimeScale: null });
+  }
+}
+
+describe("given a car whose engine still runs after a crash", () => {
+  // mutation: sed -i 's/this.smokeLeft\[i\] = Math.max(0, burns - fxDt);/this.smokeLeft[i] = Math.max(0, burns - wallDt);/' src/game/engine/engine.ts
+  it("when 4 s pass at a twentieth of the speed and then 3 s at full speed, then it still burns after the slow motion and has stopped after the rest", () => {
+    vi.spyOn(engine["witness"], "sees").mockReturnValue(true);
+    const plume = vi.spyOn(engine["smoke"], "plume");
+    const car = standCar(0);
+    // It smokes once its hood is pushed in.
+    car.crashed = car.deform.massActive = car.deform.drivetrainAlive = true;
+    vi.spyOn(car.deform, "partCompression").mockReturnValue(0.2);
+    engine["armEngineSmoke"](car);
+    const at = engine["cars"].indexOf(car);
+    atRate(0.05, () => engine.advance(4, { frameDt: FRAME }));
+    expect(engine["smokeLeft"][at], "seconds left to burn after 0.2 s of its own").toBeGreaterThan(1.5);
+    plume.mockClear();
+    engine.advance(1, { frameDt: FRAME });
+    expect(plume.mock.calls.length, "puffs in the next second").toBeGreaterThanOrEqual(8);
+    engine.advance(2, { frameDt: FRAME });
+    expect(engine["smokeLeft"][at], "burnt out").toBe(0);
+  });
+});
+
+describe("given sparks and smoke in the air as the game is paused", () => {
+  // mutation: sed -i '/^    this.sparks.face(this.camera);/d; /^    this.smoke.face(this.camera);/d; /^    this.cine.tyreSmoke.face(this.camera);/d' src/game/engine/engine.ts
+  it("when frames are drawn, then each pool is still turned to the camera, once a frame, and none is moved on", () => {
+    const pools = [engine["sparks"], engine["smoke"], engine["cine"].tyreSmoke];
+    const faced = pools.map((pool) => vi.spyOn(pool, "face"));
+    const moved = pools.map((pool) => vi.spyOn(pool, "update"));
+    engine.playing = false;
+    try {
+      engine.advance(3 * FRAME, { frameDt: FRAME });
+    } finally {
+      engine.playing = true;
+    }
+    for (const face of faced) expect(face.mock.calls.map(([camera]) => camera === engine["camera"]).join(), "turned to the frame's camera").toBe("true,true,true");
+    for (const update of moved) expect(update, "moved").not.toHaveBeenCalled();
+  });
+});

@@ -2,12 +2,18 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { must } from "../kernel/must.test-util.ts";
-import { GlassDotSystem, TireSmokeSystem } from "./engine-fx.ts";
+import type { Placed } from "../world/placements.ts";
+import { PREFABS } from "../world/catalog.ts";
+import { PREFAB } from "../world/constants.ts";
+import { DrawnFloor } from "./civilian-pose.ts";
+import { GlassDotSystem, TireSmokeSystem, WHEEL_PUFF } from "./engine-fx.ts";
 
 const STEP = 1 / FRAME_HZ;
 const ORIGIN = new THREE.Vector3(0, 1, 0);
 const STILL = new THREE.Vector3();
 const CAMERA = new THREE.PerspectiveCamera();
+/** A sidewalk slab 24 m by 26 m under the origin: wider than flakes fly. */
+const SLAB: Placed = { prefab: PREFAB.sidewalk, x: 0, y: 0, z: 0, yaw: 0, sx: 10, sy: 1, sz: 8 };
 
 describe("given the picture every puff of smoke and dust is drawn with", () => {
   // mutation: sed -i 's/gray: 0.8 + 0.2 \* random()/gray: random()/' src/game/present/engine-fx.ts
@@ -36,7 +42,8 @@ describe("given a pool of smoke", () => {
     smoke.plume(ORIGIN, STILL, 1);
     const cover: number[] = [];
     while (smoke["anyAlive"]) {
-      smoke.update(STEP, CAMERA);
+      smoke.update(STEP);
+      smoke.face(CAMERA);
       if (smoke["mesh"].count > 0) cover.push(smoke["fades"][0]!);
     }
     const thickest = Math.max(...cover);
@@ -51,13 +58,15 @@ describe("given a pool of smoke", () => {
     let [cutShort, bornLate] = [0, 0];
     for (let frame = 0; frame < 5 * FRAME_HZ; frame++) {
       const before = Float32Array.from(smoke["life"]);
-      if (frame % 4 === 0) smoke.plume(ORIGIN, STILL, 6);
+      // As burning engines do, which puff on and on; a crash's one burst is never thinned.
+      if (frame % 4 === 0) smoke.plume(ORIGIN, STILL, 6, 0.1);
       for (const [slot, life] of smoke["life"].entries()) {
         if (life === before[slot]) continue;
         if (before[slot]! > 0) cutShort++;
         else if (frame > 4 * FRAME_HZ) bornLate++;
       }
-      smoke.update(STEP, CAMERA);
+      smoke.update(STEP);
+      smoke.face(CAMERA);
     }
     expect(cutShort, "puffs cut short").toBe(0);
     expect(bornLate, "control: puffs born in the last second").toBeGreaterThan(5);
@@ -67,10 +76,12 @@ describe("given a pool of smoke", () => {
   it("when the scene's shade falls to 0.4 for the night, then its light falls to under a tenth, as the unlit road's does", () => {
     const smoke = new TireSmokeSystem(new THREE.Scene());
     smoke.plume(ORIGIN, STILL, 1);
-    smoke.update(STEP, CAMERA);
+    smoke.update(STEP);
+    smoke.face(CAMERA);
     const byDay = smoke["colours"][0]!;
     smoke.shade = 0.4;
-    smoke.update(STEP, CAMERA);
+    smoke.update(STEP);
+    smoke.face(CAMERA);
     expect(byDay, "control: it has a colour").toBeGreaterThan(0);
     expect(smoke["colours"][0]! / byDay).toBeLessThan(0.1);
   });
@@ -87,7 +98,38 @@ describe("given a pool of smoke", () => {
   });
 });
 
+describe("given a phone's pool of 120 puffs", () => {
+  // mutation: sed -i 's/(FULLEST \* this.room)/(FULLEST * this.n)/' src/game/present/engine-fx.ts
+  it("when its wheels ask for five times that, then about 120 at most are in the air", () => {
+    const smoke = new TireSmokeSystem(new THREE.Scene(), 360);
+    smoke.room = 120;
+    let most = 0;
+    for (let step = 0; step < 6 / STEP; step++) {
+      smoke.emitAt(ORIGIN, STILL, 7, WHEEL_PUFF.dust, null, 1, 0);
+      smoke.update(STEP);
+      if (step > 3 / STEP) most = Math.max(most, smoke["life"].filter((life) => life > 0).length);
+    }
+    expect(most, "control: it is in use").toBeGreaterThan(40);
+    expect(most).toBeLessThanOrEqual(120);
+  });
+});
+
 describe("given a pane that bursts a metre over the ground", () => {
+  // mutation: sed -i 's/^    if (this.floor === null) return up;/    return up;/' src/game/present/engine-fx.ts
+  it("when it bursts over a city's sidewalk, whose slab is drawn over the flat ground, then its flakes lie on the slab and not under it", () => {
+    const glass = new GlassDotSystem(new THREE.Scene());
+    glass.floor = new DrawnFloor([SLAB], { halfX: 20, halfZ: 20, streetX: [], streetZ: [], carriageway: 8 });
+    glass.burst(ORIGIN, STILL, 40);
+    for (let t = 0; t < 3; t += STEP) glass.update(STEP);
+    const top = PREFABS[PREFAB.sidewalk].size[1];
+    const heights = Array.from(glass["life"].keys())
+      .filter((slot) => glass["life"][slot]! > 0)
+      .map((slot) => glass["matrices"][slot * 16 + 13]!);
+    expect(heights.length, "control: flakes on the slab").toBeGreaterThan(30);
+    expect(Math.min(...heights), "the lowest (m)").toBeGreaterThan(top + 0.005);
+    expect(Math.max(...heights), "the highest (m)").toBeLessThan(top + 0.02);
+  });
+
   // mutation: sed -i 's/^const GLASS_LIES_S = 7;/const GLASS_LIES_S = 0;/' src/game/present/engine-fx.ts
   it("when its flakes come down, then most lie on the ground 3 s later and send nothing to the GPU, and 12 s later all are gone", () => {
     const glass = new GlassDotSystem(new THREE.Scene());

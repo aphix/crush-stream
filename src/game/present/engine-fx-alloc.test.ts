@@ -50,12 +50,14 @@ function frame(p: Pools, f: number): void {
   if (f % 90 === 0) p.debris.burst(ORIGIN, UP, 40, PAINT);
   p.debris.update(STEP);
   if (f % 60 === 0) p.sparks.poof(ORIGIN, UP, 48, 48);
-  p.sparks.update(STEP, CAMERA);
+  p.sparks.update(STEP);
+  p.sparks.face(CAMERA);
   if (f % 100 === 0) p.glass.burst(ORIGIN, STILL, 40);
   p.glass.update(STEP);
   p.fountain.update(STEP);
   p.smoke.plume(ORIGIN, STILL, 4);
-  p.smoke.update(STEP, CAMERA);
+  p.smoke.update(STEP);
+  p.smoke.face(CAMERA);
 }
 
 /** `update` followed by a burst of vectors kept in a few slots: the allocation the measure must see. */

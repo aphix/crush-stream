@@ -798,7 +798,7 @@ export class Cinematics {
     this.marks.update(cars, drawnDt, mirrored, stepped);
     if (this.tierNow === "off") return;
     this.emitSlipFx(cars.length, simDt, fxDensity);
-    this.tyreSmoke.update(simDt, this.view.camera);
+    this.tyreSmoke.update(simDt);
   }
 
   /** The crash cam is on a cut (not just letterboxing in or out): it holds the camera this frame. */

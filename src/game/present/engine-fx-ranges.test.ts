@@ -66,7 +66,8 @@ const DRIVES: Record<DriveName, (scene: THREE.Scene) => (frame: number) => void>
     const sys = new SparkSystem(scene, RING);
     return (f) => {
       if (f % 3 === 0) sys.poof(ORIGIN, UP, 7 + (f % 50), 7 + (f % 50));
-      sys.update(STEP, CAMERA);
+      sys.update(STEP);
+      sys.face(CAMERA);
     };
   },
   glass: (scene) => {
@@ -92,7 +93,8 @@ const DRIVES: Record<DriveName, (scene: THREE.Scene) => (frame: number) => void>
     return (f) => {
       if (f % 2 === 0) sys.emitAt(ORIGIN, UP, 3 + (f % 9), WHEEL_PUFF.dust, null, 1, 0.1);
       if (f % 60 === 0) sys.plume(ORIGIN, UP, 2 * RING);
-      sys.update(STEP, CAMERA);
+      sys.update(STEP);
+      sys.face(CAMERA);
     };
   },
 };
