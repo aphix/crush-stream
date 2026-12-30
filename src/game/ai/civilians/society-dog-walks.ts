@@ -1,4 +1,6 @@
-import { detAtan2, hypot2 } from "../../kernel/physics-core.js";
+import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
+import { PARK } from "../../world/openworld/openworld-constants.ts";
+import { PARK_NAME } from "../../world/openworld/openworld-programme.ts";
 import { SECTOR } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { ALONE_AGE } from "./civilian-ages.ts";
@@ -52,6 +54,17 @@ const TO_THE_CAT = 0.3;
 const CAT_FAR = 75;
 const TO_THE_PARK = 0.6;
 
+/** Whoever takes a dog out between these hours goes to where the others are, if there is time, and home the shortest way: the crossing of the park's west path and the one through its middle. They are there about two hours later. */
+const TO_THE_OTHERS = [[4, 8.5], [15, 19]] as const;
+/** Between these hours whoever comes by there with a dog stops; at night it is walked on. */
+const OTHERS_THERE = [[5, 21]] as const;
+/** There she stands in a ring this wide (m) with whoever else has come, for as much of so long (ticks) as she has the time, once she is this near (m). */
+const RING_M = 2.2;
+const RING_TICKS = { least: 30, most: 160 } as const;
+const RING_NEAR = 4;
+/** Turns between two dogs of the table on the ring: no two of a few stand in one spot. */
+const RING_APART = 0.381966;
+
 /** She stands and waits this long (ticks) while it sniffs at something, longer when it meets another dog; then they walk on at least so far (ticks) before it wants to stop again. */
 const SNIFF_TICKS = { least: 6, most: 16 } as const;
 const MEET_TICKS = { least: 12, most: 20 } as const;
@@ -70,6 +83,10 @@ const CARELESS = 0.42;
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
+}
+
+function isWithin(hours: readonly (readonly [number, number])[], hour: number): boolean {
+  return hours.some(([from, to]) => isHourIn(hour, from, to));
 }
 
 /** Between `least` and `most` by the unit draw `share`, whole. */
@@ -138,8 +155,8 @@ function metresInTime(state: CityState, resident: number, home: number, from: nu
   return seconds * ON_THE_MOVE * state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!;
 }
 
-/** Where walks turn back on a map: the corners where a street is crossed, every node of its paths but the doors, and its parks. */
-type Turns = { readonly corners: readonly number[]; readonly paths: readonly number[]; readonly parks: readonly number[] };
+/** Where walks turn back on a map: the corners where a street is crossed, every node of its paths but the doors, its parks, and where the dogs meet (`NO_PLACE`: nowhere). */
+type Turns = { readonly corners: readonly number[]; readonly paths: readonly number[]; readonly parks: readonly number[]; readonly meadow: number };
 
 /** Worked out once a map. */
 const TURNS = new WeakMap<object, Turns>();
@@ -152,7 +169,9 @@ function turnsOf(state: CityState): Turns {
   const paths = Array.from(graph.nodeX, (_, node) => node).filter((node) => !doors.has(node));
   const corners = paths.filter((node) => graph.edgeCrossing.subarray(graph.edgeStart[node]!, graph.edgeStart[node + 1]!).includes(1));
   const parks = places.flatMap((place) => (place.sector === SECTOR.recreation && place.doorNode >= 0 ? [place.doorNode] : []));
-  const turns = { corners, paths, parks };
+  const park = places.find((place) => place.name === PARK_NAME);
+  const meadow = park === undefined ? NO_PLACE : nearestNode(state.map, park.x + PARK.crossPaths[0], park.z);
+  const turns = { corners, paths, parks, meadow };
   TURNS.set(state.map, turns);
   return turns;
 }
@@ -178,13 +197,13 @@ function nodeOfCat(state: CityState, home: number): number {
 const tried: Way = { nodes: new Uint16Array(MAX_PATH_NODES), count: 0 };
 const round = { nodes: new Uint16Array(MAX_PATH_NODES), count: 0, mess: 0 };
 
-/** Into `tried`: from node `door` to `turn` the shortest way, and back another if there is one. Its length (m); Infinity for one no leg holds, or with more crossings than a leg can wait at. `worn` is the city's fear, lent to mark the way there. */
-function tryRound(state: CityState, door: number, turn: number, worn: Float32Array): number {
+/** Into `tried`: from node `door` to `turn` the shortest way, and back another if there is one, a street they came by being `trodden` dearer. Its length (m); Infinity for one no leg holds, or with more crossings than a leg can wait at. `worn` is the city's fear, lent to mark the way there. */
+function tryRound(state: CityState, door: number, turn: number, worn: Float32Array, trodden = TRODDEN): number {
   const { nodeX, nodeZ } = state.map.graph;
   const { nodes } = tried;
   const there = state.finder.find(door, turn, worn, 1, nodes, 0, MAX_PATH_NODES);
   if (there < 2) return Infinity;
-  for (let step = 1; step < there - 1; step++) worn[nodes[step]!] = state.fear[nodes[step]!]! + TRODDEN;
+  for (let step = 1; step < there - 1; step++) worn[nodes[step]!] = state.fear[nodes[step]!]! + trodden;
   const back = state.finder.find(turn, door, worn, 1, nodes, there - 1, MAX_PATH_NODES - there + 1);
   for (let step = 1; step < there - 1; step++) worn[nodes[step]!] = state.fear[nodes[step]!]!;
   tried.count = there - 1 + back;
@@ -210,16 +229,23 @@ function planRound(state: CityState, dog: number, resident: number, tick: number
   const door = state.index.doorNode[home]!;
   // One who should be on her way to work, or is late for it already.
   if (door < 0 || shiftIsDue(state, resident, home, tick)) return false;
-  const longest = Math.min(BLOCKS.most * BLOCK_M, metresInTime(state, resident, home, tick));
+  const inTime = metresInTime(state, resident, home, tick);
+  const longest = Math.min(BLOCKS.most * BLOCK_M, inTime);
   if (longest < (isDogWaiting(state, home, tick) ? QUICK_M : BLOCKS.least * BLOCK_M)) return false;
   const { nodeX, nodeZ } = state.map.graph;
-  const { corners, paths, parks } = turnsOf(state);
+  const { corners, paths, parks, meadow } = turnsOf(state);
   const draw = residentDraws(state.seed, dog, STREAM.pets, tick);
   const keenness = ((fitnessOf(state, resident) + draw()) / 2) * (isHourIn(hourOfDay(tick, state.startHour), BROAD_DAY[0], BROAD_DAY[1]) ? 1 : EARLY_OR_LATE);
   const wished = Math.min(longest, BLOCK_M * (BLOCKS.least + (BLOCKS.most - BLOCKS.least) * keenness));
   round.mess = draw() < MESS_SHARE ? 0.3 + 0.5 * draw() : 2;
   const worn = state.fear.slice();
   const away = (node: number): number => hypot2(nodeX[node]! - nodeX[door]!, nodeZ[node]! - nodeZ[door]!);
+  // The time they stand there is no time to walk in.
+  const stood = (RING_TICKS.least / DECISION_HZ) * ON_THE_MOVE * state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!;
+  if (meadow !== NO_PLACE && isWithin(TO_THE_OTHERS, hourOfDay(tick, state.startHour)) && 2 * away(meadow) <= inTime - stood && tryRound(state, door, meadow, worn, 0) <= inTime - stood) {
+    keepTried();
+    return true;
+  }
   const cat = draw() < TO_THE_CAT ? nodeOfCat(state, home) : NO_PLACE;
   const park = draw() < TO_THE_PARK && parks.length > 0 ? parks.reduce((one, other) => (away(other) < away(one) ? other : one)) : NO_PLACE;
   for (const turn of [cat, park]) {
@@ -433,8 +459,12 @@ function smells(state: CityState, x: number, z: number, tick: number): boolean {
 
 /** The person of `dog`, on her way at (x, z), stands facing (atX, atZ) until it has had its nose at `scent` for `ticks`; they walk on for `walksOn` before it wants to stop again. */
 function waitForDog(state: CityState, dog: number, tick: number, x: number, z: number, atX: number, atZ: number, ticks: number, walksOn: number): void {
+  sniffsAt(state, dog, tick, stopFor(state, state.dogs.get(dog, DOG.out), tick, x, z, x, z, atX, atZ, ACTIVITY.leadDog, ticks), walksOn);
+}
+
+/** `dog` has its nose at `scent` from `tick` until `until`, and does not want to stop again for `walksOn` ticks after that. */
+function sniffsAt(state: CityState, dog: number, tick: number, until: number, walksOn: number): void {
   const { dogs } = state;
-  const until = stopFor(state, dogs.get(dog, DOG.out), tick, x, z, x, z, atX, atZ, ACTIVITY.leadDog, ticks);
   dogs.set(dog, DOG.toX, Math.round(scent.x * CENTIMETRES_PER_METRE));
   dogs.set(dog, DOG.toZ, Math.round(scent.z * CENTIMETRES_PER_METRE));
   dogs.set(dog, DOG.departTick, tick);
@@ -453,12 +483,33 @@ function dogToMeet(state: CityState, dog: number, x: number, z: number, tick: nu
   return -1;
 }
 
+/** The person of `dog`, by the meadow at (x, z), takes her place in the ring and stands there with the others for as long as she has. */
+function standInRing(state: CityState, dog: number, tick: number, x: number, z: number, draw: () => number): void {
+  const { nodeX, nodeZ } = state.map.graph;
+  const { meadow } = turnsOf(state);
+  const { dogs } = state;
+  const walker = dogs.get(dog, DOG.out);
+  const spare = dueTick(state, walker, dogs.get(dog, DOG.home), tick) - TO_SPARE_TICKS - intAt(state, walker, RESIDENT_INT.arriveTick);
+  const ticks = Math.max(RING_TICKS.least, Math.min(RING_TICKS.most, spare));
+  const turn = 2 * Math.PI * ((dog * RING_APART) % 1);
+  const spotX = nodeX[meadow]! + RING_M * detSin(turn);
+  const spotZ = nodeZ[meadow]! + RING_M * detCos(turn);
+  const until = stopFor(state, walker, tick, x, z, spotX, spotZ, nodeX[meadow]!, nodeZ[meadow]!, ACTIVITY.leadDog, ticks);
+  noseTo(nodeX[meadow]!, nodeZ[meadow]!, spotX, spotZ);
+  sniffsAt(state, dog, tick, until, ticksBetween(WALKS_ON_TICKS, draw()));
+}
+
 /** Dog `dog`, on the leash, comes by another or by something to sniff at, and its person waits for it. */
 function stopOnTheWay(state: CityState, dog: number, tick: number): void {
   const { dogs, pose } = state;
   if (tick < dogs.get(dog, DOG.nextTick) || !isStrolling(state, dogs.get(dog, DOG.out), tick)) return;
   const { x, z } = pose;
   const draw = residentDraws(state.seed, dog, STREAM.pets, tick);
+  const { meadow } = turnsOf(state);
+  if (meadow !== NO_PLACE && isWithin(OTHERS_THERE, hourOfDay(tick, state.startHour)) && hypot2(state.map.graph.nodeX[meadow]! - x, state.map.graph.nodeZ[meadow]! - z) < RING_NEAR) {
+    standInRing(state, dog, tick, x, z, draw);
+    return;
+  }
   const other = dogToMeet(state, dog, x, z, tick);
   if (other >= 0) {
     const otherX = pose.x;

@@ -78,12 +78,13 @@ function watchDay(seed: number): Day {
       else if (now.shown && hypot2(now.x - last.x, now.z - last.z) > FASTEST_STEP) day.jumped.push(`${who}: ${hypot2(now.x - last.x, now.z - last.z).toFixed(1)} m`);
       if (!dwells || (byBus && !now.shown)) continue;
       if (!isOutdoorPurpose(purpose)) here[place]!++;
-      day.there[place]!++;
+      // Nobody too young to walk is ever drawn.
+      const isGrown = ageOf(state, resident, dayOf(tick, state.startHour)) >= WALK_AGE;
+      if (isGrown) day.there[place]!++;
       if (!now.shown) continue;
       day.drawn[place]!++;
       day.does.add(poses.activity[resident]!);
       if (poses.activity[resident] === ACTIVITY.asleep) day.asleep++;
-      const isGrown = ageOf(state, resident, dayOf(tick, state.startHour)) >= WALK_AGE;
       if (isGrown && !isOutdoorPurpose(purpose) && of(RESIDENT_INT.seat) === NO_SEAT) day.spotless.push(who);
     }
     for (const [place, count] of here.entries()) day.most[place] = Math.max(day.most[place]!, count);
