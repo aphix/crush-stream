@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { idleDrive } from "../../vehicle/car-drive.ts";
+import type { PropCollider } from "../../world/placements.ts";
+import { Obstacles } from "../obstacles.ts";
 import { CASE_KIND, CASE_PHASE } from "./case-table.ts";
 import { CHASE_STEP, RUNG } from "./chase-ladder.ts";
 import { CAR_COP, COP_HURT_SECONDS, RESIDENT_CASES } from "./crime-constants.ts";
@@ -8,10 +10,11 @@ import { type Harness, harness, runFor, runUntil } from "./crime-fixture.test-ut
 const HERE = 65;
 const LIES = { lies: true, strains: false, leaps: false, armed: false };
 const STANDS = { ...LIES, lies: false };
+const WALL: PropCollider = { index: 0, prefab: "building", body: "solid", x: 0, z: 0, yaw: 0, kind: "box", r: 7, hx: 1.5, hz: 6, mass: 0, base: 0, top: 14, ends: 3 };
 
 /** The player on foot at x `HERE` with the whole force after him, no foot cop anywhere near, and no police car to be had till `carBeside`. */
-function hunted(does = LIES, speed = 0): Harness {
-  const run = harness([0, 0, 0], { withCars: true });
+function hunted(does = LIES, speed = 0, obstacles?: Obstacles): Harness {
+  const run = harness([0, 0, 0], { withCars: true, obstacles });
   run.street!.pool = 0;
   run.scene.setFoot(true, HERE, 0, 1, 0, speed, 0, 0, does);
   runFor(run, 0.1);
@@ -72,13 +75,17 @@ describe("given a wanted player on foot and a police car that has stopped beside
     expect(Math.abs(creeping.z), "how far it still rolled (m)").toBeLessThan(4);
   });
 
-  it("when a wall is right at the cop's door, then he gets out on the other side", () => {
-    const run = hunted();
-    run.street!.wedged.add(run.street!.snaps.length);
-    const car = carBeside(run);
-    runUntil(run, 3, () => isOut(run));
-    expect(run.scene.foot.walkers.x[CAR_COP]!, "west of his car, where the driver's door is east").toBeLessThan(run.street!.snaps[car]!.x);
-  });
+  for (const by of ["another car", "a wall"]) {
+    it(`when ${by} is right at the cop's door, then he gets out on the other side`, () => {
+      // His door is on the east side of the car, 1.5 m out from its middle.
+      const run = by === "a wall" ? hunted(LIES, 0, new Obstacles([{ ...WALL, x: HERE + 8.5 }])) : hunted();
+      if (by === "another car") run.street!.wedged.add(run.street!.snaps.length);
+      const car = carBeside(run);
+      runUntil(run, 3, () => isOut(run));
+      expect(isOut(run), "he is out").toBe(true);
+      expect(run.scene.foot.walkers.x[CAR_COP]!, "west of his car").toBeLessThan(run.street!.snaps[car]!.x);
+    });
+  }
 
   it("when he runs off, then the cop stays at the wheel and drives after him", () => {
     const run = hunted(STANDS, 5);

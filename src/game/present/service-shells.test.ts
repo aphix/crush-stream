@@ -170,6 +170,31 @@ describe("given the bus's and the rubbish truck's bodies in the game's scene, wh
     expect(drawn("service-ambulance") + 1).toBeLessThanOrEqual(drawn("service-tow") + 2);
   });
 
+  it("when the sweeper's or the tow truck's amber lamps flash, then between two flashes each still stands there, unlit", () => {
+    const lampsOf = { "service-sweeper": [[0, -0.86, 2.25]], "service-tow": [[-0.4, -0.68, 2.08], [0.4, -0.68, 2.08]] } as const;
+    const spot = new THREE.Vector3();
+    for (let tenth = 0; tenth < 20; tenth++) {
+      shells.update(cars, Int32Array.of(NONE, NONE, 1, 0), tenth / 10);
+      for (const [name, lamps] of Object.entries(lampsOf)) {
+        const truck = scene.getObjectByName(name)!;
+        truck.updateWorldMatrix(true, true);
+        for (const [x, z, height] of lamps) {
+          let top = -Infinity;
+          truck.traverseVisible((object) => {
+            if (!(object instanceof THREE.Mesh)) return;
+            const at = object.geometry.getAttribute("position");
+            for (let vertex = 0; vertex < at.count; vertex++) {
+              truck.worldToLocal(object.localToWorld(spot.fromBufferAttribute(at, vertex)));
+              if (Math.hypot(spot.x - x, spot.z - z) < 0.1) top = Math.max(top, spot.y);
+            }
+          });
+          expect(top, `${name}, the lamp at x ${x}, ${tenth / 10} s: its top (m)`).toBeGreaterThan(height);
+        }
+      }
+    }
+    shells.update(cars, Int32Array.of(NONE, NONE, NONE, NONE));
+  });
+
   // mutation: sed -i 's/^    this.beacon.visible = lit === 0;/    this.beacon.visible = true;/' src/game/present/service-shells.ts
   // mutation: sed -i 's/^    ...brush(0.72),$//' src/game/present/service-shells.ts
   it("when a car is the street sweeper, then its own body is on that car alone, a brush down to the street before each front wheel, and its beacon flashes", () => {

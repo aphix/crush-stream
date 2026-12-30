@@ -7,6 +7,7 @@ import type { DeformableCar } from "../../vehicle/car.ts";
 import { CAR_STYLES } from "../../vehicle/car-variants.ts";
 import { carDoorSpot } from "../civilians/civilian-car-door.ts";
 import type { ArrestCars } from "./arrests.ts";
+import type { Obstacles } from "../obstacles.ts";
 import type { MakeHunters } from "./chase-pack.ts";
 import { CrimeScene, type CrimePorts } from "./crime-scene.ts";
 import type { Hurdles } from "./hurdles.ts";
@@ -295,7 +296,7 @@ export type Harness = {
 export type Wall = { minX: number; maxX: number };
 
 /** `hurdles`: the low things a runner gets over; `map` and `sight`: another city than the line's (`station` and `wall` are the line's). */
-export type HarnessOptions = { seed?: number; withCars?: boolean; authority?: boolean; wall?: Wall; station?: boolean; rides?: ArrestCars; self?: number; hunters?: MakeHunters; map?: OpenWorldMap; sight?: LineOfSight; hurdles?: Hurdles };
+export type HarnessOptions = { seed?: number; withCars?: boolean; authority?: boolean; wall?: Wall; station?: boolean; rides?: ArrestCars; self?: number; hunters?: MakeHunters; map?: OpenWorldMap; sight?: LineOfSight; hurdles?: Hurdles; obstacles?: Obstacles };
 
 /** Sight lines along the line city past `wall`. */
 function sightPast(wall: Wall): LineOfSight {
@@ -404,7 +405,7 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
     playerBusted: (carIndex) => void playerBusts.push(carIndex),
     cars: street,
     rides: options.rides ?? null,
-    obstacles: null,
+    obstacles: options.obstacles ?? null,
     hurdles: options.hurdles ?? null,
     playerBustSeconds: 12,
     lineOfSight: options.sight ?? (options.wall === undefined ? null : sightPast(options.wall)),

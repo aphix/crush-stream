@@ -47,8 +47,8 @@ describe("given a wheel that rolls through snow round a bend", () => {
   // mutation: sed -i 's/^    this.joins\[slot\] = 1;/    this.joins[slot] = 0;/' src/game/present/snow-tracks.ts
   it("when it goes on from where it was, then the next strip starts at the last one's end, edge on edge, and its tread runs on; lifted, it starts anew", () => {
     const tracks = newTracks();
-    tracks.roll(0, 0, 0, 0, 1, true);
-    tracks.roll(0, 0, 1, 0.5, 2, true);
+    tracks.roll(0, 0, 0, 0, 1, true, 1);
+    tracks.roll(0, 0, 1, 0.5, 2, true, 1);
     const [first, second] = [quadOf(tracks, 0), quadOf(tracks, 1)];
     for (const [end, start] of [[first[3]!, second[0]!], [first[2]!, second[1]!]] as const) {
       expect(start.x, "the edge's x").toBeCloseTo(end.x, 6);
@@ -56,7 +56,7 @@ describe("given a wheel that rolls through snow round a bend", () => {
       expect(start.along, "how far along its tread").toBeCloseTo(end.along, 5);
     }
     tracks.lift(0);
-    tracks.roll(0, 5, 5, 6, 5, true);
+    tracks.roll(0, 5, 5, 6, 5, true, 1);
     expect((quadOf(tracks, 2)[0]!.x + quadOf(tracks, 2)[1]!.x) / 2, "a new strip's start").toBeCloseTo(5, 6);
     expect(Math.abs(quadOf(tracks, 2)[0]!.z - 5), "half its width").toBeCloseTo(TREAD.reach, 6);
   });

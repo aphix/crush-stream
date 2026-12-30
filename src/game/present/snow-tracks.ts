@@ -13,7 +13,7 @@ export const SNOW_WINDOWS = { 1: { size: 1024, texel: 0.02 }, 2: { size: 2048, t
 /** The window moves in steps of this fraction of its size, wiping the band each step enters. */
 const SNOW_WINDOW_STEPS = 8;
 
-/** A tyre's strip: half the tyre (m), half of what is drawn with its rims, how long a lug and its gap are and how far they lean back to the shoulder, and how deep the gaps are pressed (a lug: 1). */
+/** The strip of a tyre 22 cm wide, a sedan's; another's is as many times it, lugs and rims with it (`roll`): half the tyre (m), half of what is drawn with its rims, how long a lug and its gap are and how far they lean back to the shoulder, and how deep the gaps are pressed (a lug: 1). */
 export const TREAD = { half: 0.11, reach: 0.21, pitch: 0.11, lean: 4.5, gap: 0.74, /** Past the tyre's edge (m): its wall is climbed, the rim's crest, where the rim starts to fall. */ wall: 0.012, crest: 0.025, brow: 0.035 } as const;
 /** A shoe's print (m, from the back of the heel, x out from the other foot): what is drawn round it, and its heel's and ball's middles and half sizes. */
 export const SHOE = { reach: 0.21, behind: 0.14, ahead: 0.43, /** Half its footprint, how far its middle is ahead of the heel, and the ankle. */ wide: 0.125, long: 0.17, middle: 0.13, ankle: 0.03, heel: [0, 0.05, 0.034, 0.048], ball: [-0.006, 0.21, 0.049, 0.095], waist: [0.009, 0.115, 0.022, 0.06], arch: 0.6, bar: 0.045 } as const;
@@ -29,7 +29,7 @@ export const PLAIN = { corner: 0.35, wall: 0.5, soft: 0.03, crest: 0.02, brow: 0
  */
 export const SCRAPE = { inmost: 0.45, wander: 0.9, coarse: 11, fine: 31, soft: 0.022, groove: 0.052, shallow: 0.3, deep: 0.85, rim: 0.8 } as const;
 
-/** Largest texel (m) of the wide map (`SkidMarks`): a 24 cm tyre is wider than its diagonal (14 cm), so a stamp covers a texel centre in every row it crosses (no dots). */
+/** Largest texel (m) of the wide map (`SkidMarks`): the narrowest tyre's stamp (a hatchback's, 18 cm) is wider than its diagonal (14 cm), so a stamp covers a texel centre in every row it crosses (no dots). */
 export const MARK_TEXEL = 0.1;
 /** The least half width (m) the wide map draws a print at: smaller would miss its texels. A shorter one is as much shallower. */
 export const LEAST_HALF = 0.125;
@@ -235,8 +235,8 @@ export class SnowTracks {
     this.joins.fill(0);
   }
 
-  /** Wheel slot `slot` rolled from (x0, z0) to (x1, z1) through snow; `last`: no wheel of its car follows in its track, so its tread stays. */
-  roll(slot: number, x0: number, z0: number, x1: number, z1: number, last: boolean): void {
+  /** Wheel slot `slot`, `times` as wide as `TREAD`, rolled from (x0, z0) to (x1, z1) through snow; `last`: no wheel of its car follows in its track, so its tread stays. */
+  roll(slot: number, x0: number, z0: number, x1: number, z1: number, last: boolean, times: number): void {
     const dx = x1 - x0;
     const dz = z1 - z0;
     const length = hypot2(dx, dz);
@@ -244,8 +244,8 @@ export class SnowTracks {
       this.joins[slot] = 0;
       return;
     }
-    const nx = (-dz / length) * TREAD.reach;
-    const nz = (dx / length) * TREAD.reach;
+    const nx = (-dz / length) * TREAD.reach * times;
+    const nz = (dx / length) * TREAD.reach * times;
     const e = this.edge;
     const o = slot * 4;
     if (this.joins[slot] === 0 || (e[o + 2]! - e[o]!) * nx + (e[o + 3]! - e[o + 1]!) * nz <= 0) {
@@ -255,7 +255,7 @@ export class SnowTracks {
       e[o + 3] = z0 + nz;
     }
     const from = this.rolled[slot]!;
-    const to = from + length;
+    const to = from + length / times;
     const kind = last ? KIND.tread : KIND.tyre;
     const q = this.quads++ * QUAD;
     this.corner(q, e[o]!, e[o + 1]!, -TREAD.reach, from, kind);

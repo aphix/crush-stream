@@ -195,7 +195,7 @@ function yearsOf({ p, q, atEyes, atBrows, t, old, child, drunk, heavy }: FacePoi
 
 /** Her skin with its shade and lines, the blood under it, freckles and age spots, a bruise and the nostrils. */
 function skinPainted(face: FacePoint, shade: Scalar, skin: Rgb, word: Int): Rgb {
-  const { p, q, atEyes, t, iris, lips, old, child, drunk } = face;
+  const { p, q, atEyes, t, iris, lips, hers, old, child, drunk } = face;
   const tinted = (colour: Rgb, tint: readonly [number, number, number], share: Scalar): Rgb => colour.mul(mix(vec3(1), vec3(...tint), share));
   let colour: Rgb = skin.mul(shade.mul(float(1).sub(min(yearsOf(face), 0.75))));
   colour = tinted(colour, [0.74, 0.62, 0.74], spot(atEyes, [0.0345, -0.0095], [0.012, 0.0034]).mul(old.mul(0.22).add(drunk.mul(0.2)).add(0.06)));
@@ -209,8 +209,9 @@ function skinPainted(face: FacePoint, shade: Scalar, skin: Rgb, word: Int): Rgb 
   const aged = old.mul(band(q.y, -0.085, 0.055, 0.02)).mul(smoothstep(0.025, 0.05, q.x)).mul(spotsAt(asNode(p.add(0.0071), "vec2"), 0.0095, 0.45, t));
   colour = tinted(colour, [0.8, 0.68, 0.58], select(old.greaterThan(0.3), aged, 0));
   colour = bruised(colour, skin, p, word);
-  const out = q.x.sub(0.008);
-  const hole = vec2(out, q.y.sub(PAINT_LOOK.nostrilY).add(out.mul(0.2))).div(vec2(0.0046, 0.0021));
+  const { his, hers: her } = PAINT_LOOK.nostril;
+  const out = q.x.sub(mix(his.out, her.out, hers));
+  const hole = vec2(out, q.y.sub(PAINT_LOOK.nostrilY).add(out.mul(0.2))).div(mix(vec2(his.wide, his.high), vec2(her.wide, her.high), hers));
   return mix(colour, skin.mul(vec3(0.3, 0.19, 0.17)), rest(smoothstep(float(0.45).sub(t.div(0.002)), t.div(0.002).add(1.45), length(hole))).mul(0.85));
 }
 
@@ -330,10 +331,12 @@ function hisHairEdge(p: Rgb, ragged: Scalar): Scalar {
 }
 
 function herHairEdge(p: Rgb, ragged: Scalar): Scalar {
-  const { top, part, arc, side, eyes, back, backMost, round, under } = hairEdges().hers;
+  const { top, part, arc, side, eyes, back, backMost, corner, round, under } = hairEdges().hers;
   const edge = clamp(float(eyes).sub(p.y).mul(back), -backMost, backMost).add(side);
-  const off = p.x.sub(part);
-  return max(p.y.add(ragged).sub(top).add(off.mul(off).mul(arc)), atan(abs(p.x), p.z).sub(edge).mul(round).add(ragged.mul(0.3))).add(under);
+  const off = atan(p.x, p.z).mul(round).sub(max(0, p.z.div(length(p.xz))).mul(part));
+  const over = p.y.add(ragged).sub(top).add(off.mul(off).mul(arc));
+  const beside = atan(abs(p.x), p.z).sub(edge).mul(round).add(ragged.mul(0.3));
+  return over.add(beside).add(length(vec2(over.sub(beside), corner))).mul(0.5).add(under);
 }
 
 /** `herParting`: how much of a point of her lofted hair is the scalp in her parting. */
