@@ -188,7 +188,7 @@ describe("given the sliders' two shared strength uniforms", () => {
     const shader = compile(tagMaterial(new THREE.MeshStandardMaterial(), MAT.CONCRETE));
     expect(shader.uniforms.materialStrength, "the shared uniform object").toBe(MATERIAL_STRENGTH);
     expect(countOf(shader.fragmentShader, "uniform float materialStrength;"), "declaration").toBe(1);
-    expect(shader.fragmentShader.includes("*= materialSpecular(worldEnvShare(MATERIAL_ENV[materialClass], roughnessFactor, materialWetK));"), "the scaled env line").toBeTruthy();
+    expect(shader.fragmentShader.includes("*= materialSpecular(worldEnvShare(MATERIAL_ENV[materialClass], roughnessFactor, materialSheenK));"), "the scaled env line").toBeTruthy();
     expect(shader.fragmentShader.includes("MATERIAL_SLOPE[materialClass] * materialStrength"), "the scaled grain").toBeTruthy();
   });
 });

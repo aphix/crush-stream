@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { fract, length, materialReference, referenceAttribute, vec3, vec4 } from "three/tsl";
+import { bool, fract, length, materialReference, referenceAttribute, vec3, vec4 } from "three/tsl";
 import type { MaterialReferenceNode, Node, NodeBuilder } from "three/webgpu";
 import { once } from "../kernel/scalar.ts";
 import { hasNodePatches } from "./material-seam.ts";
@@ -51,6 +51,11 @@ const NOISE_HASH_SPREAD = 17;
 export function latticeHash(p: Node<"vec3">): Node<"float"> {
   const q = fract(p.mul(NOISE_HASH_SCALE).add(NOISE_HASH_OFFSET)).mul(NOISE_HASH_SPREAD);
   return fract(q.x.mul(q.y).mul(q.z).mul(q.x.add(q.y).add(q.z)));
+}
+
+/** Whether the integer `id` is one of `ids`. */
+export function isOneOf(id: Node<"int">, ids: readonly number[]): Node<"bool"> {
+  return ids.reduce<Node<"bool">>((found, one) => found.or(id.equal(one)), bool(false));
 }
 
 /** The property `property` (a dotted path) of the material being drawn, as a uniform three updates for each render object: what one shader that several materials share reads per material. */

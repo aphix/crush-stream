@@ -3,8 +3,8 @@ import { abs, ambientOcclusion, attribute, cameraViewMatrix, cameraWorldMatrix, 
 import { MeshStandardNodeMaterial, type Node, type NodeMaterial } from "three/webgpu";
 import { once } from "../kernel/scalar.ts";
 import { MAT, MATERIALS, type MaterialFamily } from "../kernel/material-ids.ts";
-import { MATERIAL_ATTRIBUTE, MATERIAL_DETAIL, MATERIAL_DETAIL_READY, MATERIAL_GRAIN, MATERIAL_ICE, MATERIAL_SNOW, MATERIAL_STRENGTH, MATERIAL_TUNE, MATERIAL_WET, SURFACE_CONSTANTS, SURFACE_NODE_PATCH, hasDetail, surfaceTable } from "./material-class.ts";
-import { instanceScale, latticeHash, materialProperty } from "./node-parts.ts";
+import { GRASS_IDS, MATERIAL_ATTRIBUTE, MATERIAL_DETAIL, MATERIAL_DETAIL_READY, MATERIAL_GRAIN, MATERIAL_ICE, MATERIAL_SNOW, MATERIAL_STRENGTH, MATERIAL_TUNE, MATERIAL_WET, SURFACE_CONSTANTS, SURFACE_NODE_PATCH, hasDetail, surfaceTable } from "./material-class.ts";
+import { instanceScale, isOneOf, latticeHash, materialProperty } from "./node-parts.ts";
 import { SNOW_RELIEF, SNOW_SHADE } from "./snow-relief.ts";
 import { snowNormal, snowShade, snowSurface, type SnowTracks } from "./snow-relief-nodes.ts";
 import { isLightingBuilder, normalBeforeLayers } from "./car-look-stack.ts";
@@ -94,7 +94,7 @@ function familyOfId(id: Node<"int">): Node<"float"> {
 }
 
 /** The vertex's registry id as a float that does not change across a triangle (0 where the geometry has none, as an unbound attribute reads in WebGL). */
-const vertexClass = Fn((builder) => (builder.geometry.hasAttribute(MATERIAL_ATTRIBUTE) ? varying(attribute(MATERIAL_ATTRIBUTE, "float")).setInterpolation("flat") : float(0)))();
+export const vertexClass = Fn((builder) => (builder.geometry.hasAttribute(MATERIAL_ATTRIBUTE) ? varying(attribute(MATERIAL_ATTRIBUTE, "float")).setInterpolation("flat") : float(0)))();
 
 /** The object's own scale: an instance's matrix columns' lengths, else 1. */
 const objectScale = Fn((builder) => (builder.object instanceof THREE.InstancedMesh ? instanceScale() : vec3(1)))();
@@ -149,6 +149,7 @@ function surfaceGraph(tag: Tag) {
   const ownFamily = int(familyOfId(int(materialProperty("userData.materialClass", "float"))));
   const family = select(vertexId.greaterThan(0), int(familyOfId(vertexId)), ownFamily);
   const wetShare = materialProperty("userData.wetShare", "float");
+  const sheenShare = select(isOneOf(vertexId, GRASS_IDS), float(SURFACE_CONSTANTS.grassSheen), float(1));
   const pickOf = (of: Node<"int">, column: Column): Node<"float"> => {
     const at = COLUMNS.indexOf(column);
     return k.tables.element(of.mul(SLOTS_PER_FAMILY).add(Math.floor(at / LANES.length)))[LANES[at % LANES.length]!];
@@ -170,7 +171,7 @@ function surfaceGraph(tag: Tag) {
   const tintBlend = tag.hasNormalMap ? blend.mul(SURFACE_CONSTANTS.photographTintShare) : blend;
   const tint = mix(float(1), detail.b.mul(2), min(pick("luma").mul(k.strength), 1).mul(detailOn)).mul(mix(float(1), pick("tint"), tintBlend));
   const dryRoughness = (base: Node<"float">) => clamp(base.mul(mix(float(1), pick("smooth"), blend)).add(float(0.5).sub(detail.b).mul(2).mul(pick("rough")).mul(detailOn).mul(k.strength)), MIN_ROUGHNESS, 1);
-  return { k, family, ownFamily, snowFamily, snowShare, wetShare, pick, point, detail, detailDx, detailDy, tint, dryRoughness };
+  return { k, family, ownFamily, snowFamily, snowShare, wetShare, sheenShare, pick, point, detail, detailDx, detailDy, tint, dryRoughness };
 }
 
 type SurfaceGraph = ReturnType<typeof surfaceGraph>;
@@ -287,9 +288,10 @@ function tagMaterialNodes(node: NodeMaterial, source: THREE.Material): void {
   if (tag === null || !(node instanceof MeshStandardNodeMaterial) || !(source instanceof THREE.MeshStandardMaterial)) return;
   const graph = surfaceGraph(tag);
   const wet = wetness(graph);
+  const sheen = wet.mul(graph.sheenShare);
   const dryRoughness = graph.dryRoughness(materialRoughness);
   const { snowLook } = SURFACE_CONSTANTS;
-  const bareRoughness = mix(dryRoughness, min(dryRoughness, mix(float(SURFACE_CONSTANTS.wetRoughness), float(SURFACE_CONSTANTS.iceRoughness), graph.k.ice)), wet);
+  const bareRoughness = mix(dryRoughness, min(dryRoughness, mix(float(SURFACE_CONSTANTS.wetRoughness), float(SURFACE_CONSTANTS.iceRoughness), graph.k.ice)), sheen);
   // The tracks' keeper may come after this patch: asked for when the graph is built.
   const relief = once(() => reliefOf(graph, tag, SNOW_TRACKS.get(node)));
   const roughness = mix(bareRoughness, mix(float(snowLook.roughness), float(SNOW_SHADE.packedRoughness), Fn(() => relief().w)()), snowed);
@@ -316,7 +318,7 @@ function tagMaterialNodes(node: NodeMaterial, source: THREE.Material): void {
     const stockStart = model.start.bind(model);
     model.start = (builder) => {
       stockStart(builder);
-      scaleSpecular(builder, graph, roughness, wet);
+      scaleSpecular(builder, graph, roughness, sheen);
     };
     return model;
   };
