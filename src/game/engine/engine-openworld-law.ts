@@ -31,6 +31,7 @@ import { SURVIVAL } from "../match/survival.ts";
 import { dressOfRow } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import type { SightField } from "../present/openworld-sight.ts";
+import type { CopFile } from "../hud/other-minds.ts";
 import type { FigureStrike } from "../scenes/figure-strike.ts";
 import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
@@ -285,6 +286,16 @@ export class OpenWorldLaw {
   /** Whom foot cop `cop` deals with (`FootLaw.dealsWith`). */
   suspectOf(cop: number): { subject: number; jaywalk: boolean } | null {
     return this.scene.foot.dealsWith(cop);
+  }
+
+  /** What the law knows of foot cop `cop`; a guest's machine draws the host's cops and is not told what they are on. */
+  fileOf(cop: number): CopFile {
+    const suspect = this.suspectOf(cop);
+    if (this.scene.heardPoses) return { suspect, duty: null };
+    const { cops } = this.scene.foot;
+    const onCase = cops.caseOf[cop]!;
+    const partners = onCase < 0 ? [] : Array.from(cops.caseOf.keys()).filter((other) => other !== cop && cops.caseOf[other] === onCase && cops.onStreet(other));
+    return { suspect, duty: { mode: cops.mode[cop]!, partners } };
   }
 
   /** Whether the police have the traffic's cars to patrol in (false: they are on foot). */

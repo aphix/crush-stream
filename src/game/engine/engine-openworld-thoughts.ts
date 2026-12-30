@@ -7,8 +7,9 @@ import type { CityState, WeighedOption } from "../ai/civilians/civilian-state.ts
 import { weighLastDecision } from "../ai/civilians/civilian-weighed.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { HEADS_SHOWN, layHeads } from "../hud/head-labels.ts";
-import { hasMind, headOf, mindOf, subjectOf, type HeadHud, type MindHud } from "../hud/mind-readers.ts";
+import { animalMind, hasMind, headOf, isAnimal, mindOf, subjectOf, type HeadHud, type MindHud } from "../hud/mind-readers.ts";
 import { needleOn, needleReport } from "../hud/needle-report.ts";
+import { copMind, dogMind, type CopFile } from "../hud/other-minds.ts";
 import { societyReport, type SocietyHud } from "../hud/society-report.ts";
 import { peopleByName, type PeopleByName } from "../hud/person-names.ts";
 import type { CrowdMinds } from "../present/minds/crowd-minds.ts";
@@ -31,8 +32,12 @@ type ThoughtPorts = {
   spot(civilian: number, out: { x: number; z: number }): boolean;
   /** Where the player on foot stands; false while he is in a car. */
   foot(out: { x: number; z: number; velocityX: number; velocityZ: number }): boolean;
-  /** The civilian the look panel or the Auto camera is on, -1 for none. */
+  /** The civilian the look panel or the Auto camera is on, -1 for none; past the residents the city's dogs (`DogTable`). */
   aimed(): number;
+  /** The foot cop the eye or the Auto camera is on, -1 for none, how the cops are drawn, and what the law knows of one. */
+  aimedCop(): number;
+  cops(): CrowdPoses | null;
+  copFile(cop: number): CopFile;
 };
 
 /** The debug view of the society: what the people near the eye think, one person's whole mind, and the city's numbers. It reads this machine's own copy of the rows and writes nothing to them; while both switches are off it reads nothing. */
@@ -122,7 +127,17 @@ export class OpenWorldThoughts {
     const count = this.findNearest(state, poses, x, z, HEADS_RANGE_M, about);
     this.heads = Array.from(this.near.subarray(0, count), (resident) => headOf(subjectOf(state, poses, resident, tick), minds?.thoughtNow(resident) ?? null));
     const needle = about < 0 || minds === null ? null : needleOn(minds, this.ports.needleStatus(), about);
-    this.mind = about < 0 ? null : mindOf(subjectOf(state, poses, about, tick), this.optionsOf(state, about), needle);
+    this.mind = this.otherMind(state, poses, tick) ?? (about < 0 ? null : mindOf(subjectOf(state, poses, about, tick), this.optionsOf(state, about), needle));
+  }
+
+  /** The panel of a cop or an animal the eye or the Auto camera is on; null for anybody else. */
+  private otherMind(state: CityState, poses: CrowdPoses, tick: number): MindHud | null {
+    const aimed = this.ports.aimed();
+    if (aimed >= state.capacity) return state.dogs.isDog(aimed - state.capacity) ? dogMind(state, poses, aimed - state.capacity, tick) : null;
+    if (aimed >= 0) return isAnimal(state, aimed) ? animalMind(subjectOf(state, poses, aimed, tick)) : null;
+    const cop = this.ports.aimedCop();
+    const cops = this.ports.cops();
+    return cop < 0 || cops === null ? null : copMind(state, cops, cop, this.ports.copFile(cop));
   }
 
   private readSociety(): void {
