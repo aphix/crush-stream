@@ -1,8 +1,9 @@
-import { abs, atan, cos, exp, float, fract, length, max, min, mix, normalize, select, sin, smoothstep, vec2, vec3 } from "three/tsl";
+import { abs, atan, cos, exp, float, fract, int, ivec2, length, max, min, mix, normalize, select, sin, smoothstep, texture, vec2, vec3, vec4 } from "three/tsl";
 import { type Node, VarNode } from "three/webgpu";
 import { asNode, type Rgb, type Scalar } from "../vehicle/car-look-stack.ts";
 import { MARK, PERSON_LOOK } from "./dummy-person.ts";
 import { LEFT_ARM, HEAD, RIGHT_ARM, LEFT_LEG, RIGHT_FOOT, ROLE } from "./dummy-rig.ts";
+import { UNDER_AGE, YOUNG_AGES, YOUNG_TEXELS, YOUNG_WIDTH, YOUNG_WIDTH_BITS, youngTexture } from "./dummy-young-shape.ts";
 import { HAND_LOOK } from "./hand-close.ts";
 
 /** The node graphs of what makes a body at rest this person's (`closeHandGlsl`, `PERSON_SHAPE`): the hand closed round what it holds, then her weight, strength, years and marks. */
@@ -167,34 +168,38 @@ function featuresMoved(p: Rgb, { dw, child, elder, woman }: Person, { side, ax }
   const cheek = bell(ax.sub(0.055), 0.022).mul(bell(y.sub(1.58), 0.02));
   const jaw = bell(ax.sub(0.055), 0.03).mul(bell(y.sub(1.52), 0.018));
   const ridge = select(woman, 0.55, 1).mul(elder.mul(0.45).add(1)).mul(brow).mul(0.005);
-  const full = child.mul(1.3).sub(elder.mul(0.8)).add(dw).mul(cheek).mul(0.004);
-  const wide = child.mul(cheek).mul(0.003).add(select(woman, -0.002, 0.003).mul(float(1).sub(elder.mul(0.4))).mul(jaw));
+  const full = dw.sub(elder.mul(0.8)).mul(cheek).mul(0.004);
+  const wide = select(woman, -0.002, 0.003).mul(float(1).sub(elder.mul(0.4))).mul(float(1).sub(child)).mul(jaw);
   return vec3(side.mul(wide), elder.mul(bell(p.x, 0.025)).mul(bell(y.sub(1.51), 0.012)).mul(-0.004), eye.mul(-0.008).add(ridge).add(full));
 }
 
 /** How far her own nose is moved from the build's. */
-function noseMoved(p: Rgb, { child, elder, woman, nose }: Person): Rgb {
-  const { his, hers, out, up, breadth, narrowChild, digit, proud, hang, childBack, childUp, elderDown } = PERSON_LOOK.nose;
+function noseMoved(p: Rgb, { elder, woman, nose }: Person): Rgb {
+  const { his, hers, out, up, breadth, digit, proud, hang, elderDown } = PERSON_LOOK.nose;
   const share = bell(p.x, out).mul(bell(p.y.sub(select(woman, hers, his)), up));
   const longer = fract(nose.mul(digit)).mul(2).sub(1);
-  return vec3(p.x.mul(nose.mul(2).sub(1).mul(breadth).sub(child.mul(narrowChild))), child.mul(childUp).sub(longer.mul(hang)).sub(elder.mul(elderDown)), longer.mul(proud).sub(child.mul(childBack))).mul(share);
+  return vec3(p.x.mul(nose.mul(2).sub(1).mul(breadth)), longer.mul(hang).add(elder.mul(elderDown)).negate(), longer.mul(proud)).mul(share);
 }
 
-/** `youngChest` of the GLSL: how far a rest point of somebody under age goes forward (z), and how that slopes (x, y). */
-export function youngChest(held: HeldValues, p: Rgb, person: Vec4): Rgb {
-  const { until, wholeFromZ, bells } = PERSON_LOOK.youngChest;
-  const [ax, side] = [held.hold(abs(p.x)), select(p.x.lessThan(0), -1, 1)];
-  const [first, second] = bells.map(({ forward, aside, up, wide, tall }) => {
-    const [across, over] = [ax.sub(aside), p.y.sub(up)];
-    const z = held.hold(bell(across, wide).mul(bell(over, tall)).mul(forward));
-    return vec3(across.mul(side).mul(-2 / (wide * wide)).mul(z), over.mul(-2 / (tall * tall)).mul(z), z);
-  });
-  return held.hold(first!.add(second!).mul(smoothstep(0, wholeFromZ, p.z)).mul(flag(person.z.lessThanEqual(until))));
+/** `dollYoung`: where rest point `p` and normal `n` of the man's mesh are on the body of whoever is under age (`years`, a `girl` or a boy); a grown-up reads none of it. `size`: how large the head is to the man's. */
+export function youngMoved(held: HeldValues, { p, n, vertex }: { p: Rgb; n: Rgb; vertex: Scalar }, girl: Node<"bool">, years: Scalar): Placed & { size: Scalar } {
+  const map = texture(youngTexture());
+  const [low, middle, high] = YOUNG_AGES;
+  const older = held.hold(years.greaterThan(middle));
+  const first = held.hold(asNode(int(vertex.add(0.5)).mul(YOUNG_TEXELS).add(select(girl, int(YOUNG_TEXELS / 2), int(0))).add(select(older, int(2), int(0))), "int"));
+  const grown = held.hold(asNode(select(older, min(years.sub(middle).div(high - middle), 1), max(years.sub(low).div(middle - low), 0)), "float"));
+  const texelAt = (lane: number): Vec4 => {
+    const at = asNode(first.add(lane), "int");
+    return asNode(map.load(ivec2(at.bitAnd(YOUNG_WIDTH - 1), at.shiftRight(YOUNG_WIDTH_BITS))), "vec4");
+  };
+  const isYoung = held.hold(years.lessThan(UNDER_AGE));
+  const moved = held.hold(asNode(select(isYoung, mix(texelAt(0), texelAt(2), grown), vec4(0, 0, 0, 1)), "vec4"));
+  return { position: p.add(moved.xyz), normal: asNode(select(isYoung, normalize(mix(texelAt(1), texelAt(3), grown).xyz), n), "vec3"), size: moved.w };
 }
 
 /** `personOf`: where a rest vertex stands on the body of whoever her row's person texel (`person`) and her nose's draw say she is. */
 export function personShaped(held: HeldValues, { p, n, role, a, b, w, wrapped }: Vertex, person: Vec4, nose: Scalar, word: Int, woman: Node<"bool">): Rgb {
-  const who: Person = { dw: held.hold(person.x.sub(0.5)), ds: held.hold(person.y.sub(0.5)), child: held.hold(float(1).sub(smoothstep(6, 18, person.z))), elder: held.hold(smoothstep(65, 85, person.z)), word, woman, nose };
+  const who: Person = { dw: held.hold(person.x.sub(0.5)), ds: held.hold(person.y.sub(0.5)), child: held.hold(float(1).sub(smoothstep(...PERSON_LOOK.childFaced, person.z))), elder: held.hold(smoothstep(65, 85, person.z)), word, woman, nose };
   const shareOf = (first: number, last: number): Scalar => {
     const on = (bone: Int): Scalar => flag(bone.greaterThanEqual(first).and(bone.lessThanEqual(last)));
     return held.hold(mix(on(a), on(b), w));
@@ -213,11 +218,8 @@ export function personShaped(held: HeldValues, { p, n, role, a, b, w, wrapped }:
   const onArm = p.y.greaterThan(0.8).and(length(vec2(ax.sub(0.24), p.z)).lessThan(0.14));
   let out = held.hold(asNode(select(armShare.lessThan(0.5), trunkShaped(p, who, spot), select(onArm, armShaped(p, who, spot), p)), "vec3"));
   if (wrapped !== null) out = out.add(n.mul(flag(marked(word, MARK.plaster)).mul(PERSON_LOOK.castThick).mul(wrapped).mul(between(p.y, [0.735, 0.765], [1, 1.03]))));
-  const onHead = headShare.greaterThan(0.35);
   const neck = smoothstep(0.15, 0.6, headShare).mul(float(1).sub(smoothstep(1.49, 1.53, p.y))).mul(float(1).sub(smoothstep(0.07, 0.13, ax)));
-  const thick = who.ds.mul(0.22).add(who.dw.mul(0.16)).sub(who.elder.mul(0.16)).add(who.child.mul(0.06)).mul(neck).add(1);
-  out = vec3(out.x.mul(thick), out.y, out.z.mul(thick));
-  const crown = vec3(0, 1.5, 0);
-  out = held.hold(asNode(out.sub(crown).mul(who.child.mul(0.16).mul(flag(onHead.and(p.y.greaterThan(1.48)))).add(1)).add(crown), "vec3"));
+  const thick = who.ds.mul(0.22).add(who.dw.mul(0.16)).sub(who.elder.mul(0.16)).mul(neck).add(1);
+  out = held.hold(vec3(out.x.mul(thick), out.y, out.z.mul(thick)));
   return asNode(select(headShare.greaterThan(0.99).and(role.equal(ROLE.SKIN)), out.add(featuresMoved(p, who, spot)).add(noseMoved(p, who)), out), "vec3");
 }

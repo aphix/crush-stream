@@ -3,6 +3,7 @@ import type { DriverLook } from "./driver-look.ts";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { figureIn, type PoseName } from "./dummy-posed.test-util.ts";
 import { BONES_ATTRIBUTE, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, LEFT_ARM, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, RIGHT_ARM, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "./dummy-rig.ts";
+import { YOUNGS, youngTexelOf } from "./dummy-vertex.test-util.ts";
 import { type GlslValue, glslProgram } from "./glsl-run.test-util.ts";
 
 /** A band round the hips (a belt, a waistband) against the skin under it, both as the card draws them: by the dummies' own vertex GLSL, so with her weight, her strength and her pose. */
@@ -42,7 +43,7 @@ export function bandOn(pose: PoseName, look: DriverLook, role: number, kindsOf: 
   const material = mesh.customDepthMaterial!;
   Reflect.apply(material.onBeforeCompile, material, [shader]);
   const row = mesh["rows"].subarray(slot * ROW_TEXELS * 4);
-  const run = glslProgram(shader.vertexShader, { texelFetch: (_dolls: GlslValue, at: GlslValue) => Array.from(row.subarray((at as number[])[0]! * 4, (at as number[])[0]! * 4 + 4)) });
+  const run = glslProgram(shader.vertexShader, { texelFetch: (sampler: GlslValue, at: GlslValue) => (sampler === YOUNGS ? youngTexelOf(at as readonly number[]) : Array.from(row.subarray((at as number[])[0]! * 4, (at as number[])[0]! * 4 + 4))) });
   const flags = row[FLAGS_AT * 4]!;
   const attributes = ATTRIBUTES.map((name) => [name, geometry.getAttribute(name)] as const);
   const placed = new Map<number, THREE.Vector3>();
@@ -50,7 +51,7 @@ export function bandOn(pose: PoseName, look: DriverLook, role: number, kindsOf: 
     let point = placed.get(vertex);
     if (point === undefined) {
       const held = Object.fromEntries(attributes.map(([name, attribute]) => [name, Array.from({ length: attribute.itemSize }, (_, lane) => attribute.getComponent(vertex, lane))]));
-      placed.set(vertex, (point = new THREE.Vector3().fromArray(run({ ...held, dolls: 0, instanceMatrix: IDENTITY, gl_InstanceID: 0 })("transformed") as number[])));
+      placed.set(vertex, (point = new THREE.Vector3().fromArray(run({ ...held, dolls: 0, youngs: YOUNGS, instanceMatrix: IDENTITY, gl_InstanceID: 0 })("transformed") as number[])));
     }
     return point;
   };

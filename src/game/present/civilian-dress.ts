@@ -6,7 +6,7 @@ import { MARK, WEAR } from "../ai/civilians/civilian-marks.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { HOUSE_CLOTHES, WINTER_WEAR } from "../ai/civilians/winter-wear.ts";
 import {
-  ATTIRE_DRAWS, ATTIRE_WEAR, ATTIRE, BOOT_COLOURS, CAP_COLOURS, CORD_COLOUR, HOODIE_DRAWS, KNIT_COLOURS, LOOK_FIELD, LOOK_SCRAMBLE, LOUD_ONE_IN, LOUD_TOPS, MOURNING_COLOURS, MOURNING_TIE, MOUSTACHE_DRAWS,
+  ATTIRE_DRAWS, ATTIRE_WEAR, ATTIRE, BOOT_COLOURS, GLOVE_COLOURS, CAP_COLOURS, CORD_COLOUR, HOODIE_DRAWS, KNIT_COLOURS, LOOK_FIELD, LOOK_SCRAMBLE, LOUD_ONE_IN, LOUD_TOPS, MOURNING_COLOURS, MOURNING_TIE, MOUSTACHE_DRAWS,
   OPEN_DRAWS, POLO_DRAWS, SCARF_COLOURS, SHADES_DRAWS, SUIT_SHIRTS, SUIT_TROUSERS_WOMAN, TIE_COLOURS, TIELESS_DRAWS, TROUSERS_GAP, UNDER_SHIRTS, WINTER_CAPS, WINTER_COLOURS, WINTER_FRONTS,
 } from "./civilian-art-constants.ts";
 import { FRONT, GREY_HAIRS, HAIRS, OUTFIT, type DriverLook } from "./driver-look.ts";
@@ -147,7 +147,7 @@ function wrapUp(look: number, attire: number, mourns: boolean, out: DriverLook):
   if (!mourns && attire !== ATTIRE.SCRUBS) out.pants = apartFrom(out.shirt, ATTIRE_WEAR[ATTIRE.CASUAL]!.trousers, draws >>> 13, out.pants);
   out.accent = mourns ? out.pants : out.front === FRONT.COAT ? SCARF_COLOURS[(draws >>> 16) % SCARF_COLOURS.length]! : over.plain ? undefined : CORD_COLOUR;
   out.tie = undefined;
-  out.boots = BOOT_COLOURS[(draws >>> 1) % BOOT_COLOURS.length]!;
+  out.boots = BOOT_COLOURS[(draws >>> 1) % (out.gloves ? GLOVE_COLOURS : BOOT_COLOURS.length)]!;
   if (mourns || attire === ATTIRE.DELIVERY) return;
   out.knitted = out.hat !== null || (draws >>> 20) % 16 < WINTER_CAPS;
   if (out.knitted) out.hat = KNIT_COLOURS[(draws >>> 24) % KNIT_COLOURS.length]!;

@@ -14,11 +14,11 @@ import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { dressRow } from "./dummy-dress.ts";
 import { CREW_NECK } from "./dummy-garments.ts";
 import { writePerson } from "./dummy-person.ts";
-import { BONES_ATTRIBUTE, BUILD, CUTS_AT, EVERY_BUILD, FACE_AT, FLAGS_AT, HEELS, KINDS_ATTRIBUTE, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ORBS_AT, PERSON_AT, PRINT_ATTRIBUTE, ROLE, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SNEAKERS, SUITED, UNIFORM } from "./dummy-rig.ts";
-import { applyDolls } from "./dummy-shader.ts";
-import { type GlslValue, glslProgram } from "./glsl-run.test-util.ts";
+import { standingVertices } from "./dummy-vertex.test-util.ts";
+import { BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FACE_AT, FLAGS_AT, HEELS, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PERSON_AT, ROLE, ROW_TEXELS, SNEAKERS, SUITED, UNIFORM } from "./dummy-rig.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
+import { KNIT_PULL } from "./dummy-wear.ts";
 
 const PLAIN: DriverLook = { woman: false, shirt: 0xc0392b, pants: 0x333840, hair: 0x3a2618, hat: null, mustache: false, who: 77 };
 /** The heaviest and strongest build a marks word can say, and its three bands under 18 (the band is stored exclusive-or 3). */
@@ -47,7 +47,8 @@ function grownAbout(row: Float32Array, woman: boolean): string[] {
     ["a neckline that is no crew neck", CREW_NECK.some((value, k) => row[cuts + 4 + k] !== Math.fround(value))],
     ["bare legs", row[cuts + 1] !== 0],
     ["a belly", row[PERSON_AT * 4]! > 0.5],
-    ["a broad chest", row[PERSON_AT * 4 + 1] !== 0],
+    // Her own body has no muscles; a strength over the usual would give it a man's shoulders.
+    ["a broad chest", row[PERSON_AT * 4 + 1]! > 0.5],
     ["a beard", row[FACE_AT * 4 + 3] !== 0],
     ["make-up", row[FACE_AT * 4 + 11] !== 0],
   ];
@@ -190,25 +191,14 @@ const CHEST_UP = Array.from({ length: 16 }, (_, k) => 1.2 + 0.01 * k);
 const MOST_GROOVE = 0.007;
 /** Its normals are within this many degrees of the drawn skin's own: a grown man's worst is 26, by his armpit. */
 const MOST_OFF = 32;
-const READ = ["position", "normal", BONES_ATTRIBUTE, KINDS_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SHAPE_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, NORMAL_PORTLY_ATTRIBUTE, PRINT_ATTRIBUTE] as const;
-const IDENTITY = [0, 1, 2, 3].map((column) => [0, 1, 2, 3].map((row) => Number(row === column)));
-
 /** The chest of whoever wears `look`, standing, by the dummies' own vertex GLSL: how far (m) its sides stand out of its middle, and how far (degrees) at most a normal is off the drawn skin's own. */
 function drawnChest(look: DriverLook): { groove: number; off: number } {
-  const mesh = new DummyMesh(1);
-  mesh.dress(0, false, look);
-  for (const [k, { c }] of PARTS.entries()) mesh.pose(0, k, new THREE.Vector3(...c), new THREE.Quaternion());
-  const shader = { uniforms: {}, vertexShader: "#include <common>\nvoid main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}", fragmentShader: "" };
-  const material = new THREE.MeshStandardMaterial();
-  applyDolls(material, mesh["dolls"], true, { value: -1 });
-  Reflect.apply(material.onBeforeCompile, material, [shader]);
-  const row = mesh["rows"].subarray(0, ROW_TEXELS * 4);
-  const run = glslProgram(shader.vertexShader, { texelFetch: (_dolls: GlslValue, at: GlslValue) => Array.from(row.subarray((at as number[])[0]! * 4, (at as number[])[0]! * 4 + 4)) });
+  const { mesh, read: readOf } = standingVertices(look);
   const { geometry } = mesh;
   const rest = geometry.getAttribute("position");
   const points = Array.from({ length: BODY_VERTICES }, (_, vertex) => {
-    if (rest.getY(vertex) < 1.1 || rest.getY(vertex) > 1.42 || rest.getZ(vertex) < 0.02 || Math.abs(rest.getX(vertex)) > 0.15) return null;
-    const read = run({ ...Object.fromEntries(READ.map((name) => [name, Array.from({ length: geometry.getAttribute(name).itemSize }, (_, lane) => geometry.getAttribute(name).getComponent(vertex, lane))])), dolls: 0, instanceMatrix: IDENTITY, gl_InstanceID: 0 });
+    if (rest.getY(vertex) < 1.05 || rest.getY(vertex) > 1.48 || rest.getZ(vertex) < 0.02 || Math.abs(rest.getX(vertex)) > 0.15) return null;
+    const read = readOf(vertex);
     return { at: new THREE.Vector3().fromArray(read("transformed") as number[]), normal: new THREE.Vector3().fromArray(read("objectNormal") as number[]) };
   });
   const index = geometry.index!;
@@ -247,14 +237,117 @@ function drawnChest(look: DriverLook): { groove: number; off: number } {
 describe("given the chest under the tee of everybody under 18", () => {
   const YOUNG = [false, true].flatMap((woman) => [6, 9, 12, 15, 17].map((age) => ({ who: `${woman ? "a girl" : "a boy"} of ${age}`, look: { ...PLAIN, woman, age } })));
 
-  // mutation: sed -i 's/{ forward: -0.022,/{ forward: 0,/' src/game/present/dummy-person.ts
+  // mutation: sed -i 's/^  p += moved.xyz;//' src/game/present/dummy-young-shape.ts
   it("when boys and girls of 6 to 17 are drawn, then a man's chest muscles do not stand out on them, as they do on a man of 18", () => {
     for (const { who, look } of YOUNG) expect(drawnChest(look).groove, `${who}: a side of the chest out of its middle (m)`).toBeLessThan(MOST_GROOVE);
     expect(drawnChest({ ...PLAIN, age: ADULT_AGE }).groove, "control: a man's of 18 (m)").toBeGreaterThan(MOST_GROOVE);
   });
 
-  // mutation: sed -i 's/shapedNormal.z \* vec3(level.xy, 0.0)/shapedNormal.z * vec3(0.0)/' src/game/present/dummy-shader.ts
+  // mutation: sed -i 's/^  n = normalize(mix(youngTexel(lane + 1), youngTexel(lane + 3), grown).xyz);//' src/game/present/dummy-young-shape.ts
   it("when the light falls on it, then it is shaded as the level chest it is, not as the man's", () => {
     for (const { who, look } of YOUNG) expect(drawnChest(look).off, `${who}: a normal off the drawn skin's own (degrees)`).toBeLessThan(MOST_OFF);
+  });
+});
+
+/** The man's own vertices that a place on a body is read at, by where they are on him (m, at rest). */
+function placesOnHim(): { crown: number; chin: number; crotch: number } {
+  const rest = new DummyMesh(1).geometry.getAttribute("position");
+  const middle = Array.from({ length: BODY_VERTICES }, (_, vertex) => vertex).filter((vertex) => Math.abs(rest.getX(vertex)) < 1e-4);
+  const lowest = (of: readonly number[]): number => of.reduce((low, vertex) => (rest.getY(vertex) < rest.getY(low) ? vertex : low));
+  return {
+    crown: middle.reduce((high, vertex) => (rest.getY(vertex) > rest.getY(high) ? vertex : high)),
+    chin: lowest(middle.filter((vertex) => rest.getY(vertex) > 1.47 && rest.getZ(vertex) > 0.06)),
+    crotch: lowest(middle),
+  };
+}
+
+/** The shares of a standing person's height that the head and the legs take, by the dummies' own vertex GLSL. */
+function sharesOf(look: DriverLook): { head: number; legs: number } {
+  const { read } = standingVertices(look);
+  const { crown, chin, crotch } = placesOnHim();
+  const heightOf = (vertex: number): number => (read(vertex)("transformed") as number[])[1]!;
+  return { head: 1 - heightOf(chin) / heightOf(crown), legs: heightOf(crotch) / heightOf(crown) };
+}
+
+/** How far (m) apart the two bodies are drawn at most, at every ninth vertex of the skin under the neck. */
+function bodiesApart(a: DriverLook, b: DriverLook): number {
+  const [first, second] = [standingVertices(a), standingVertices(b)];
+  const rest = first.mesh.geometry.getAttribute("position");
+  let most = 0;
+  for (let vertex = 0; vertex < BODY_VERTICES; vertex += 9) {
+    if (rest.getY(vertex) > 1.4) continue;
+    const [at, other] = [first, second].map(({ read }) => read(vertex)("transformed") as number[]);
+    most = Math.max(most, Math.hypot(...at!.map((lane, k) => lane - other![k]!)));
+  }
+  return most;
+}
+
+describe("given boys and girls of every age standing beside a man of 18", () => {
+  // mutation: sed -i 's/^export const YOUNG_AGES = \[3, 8, 14\] as const;/export const YOUNG_AGES = [1, 2, 3] as const;/' src/game/present/dummy-young-shape.ts
+  it("when their heads and legs are measured, then the younger one is the larger her head and the shorter her legs for her height: a head of 19 to 21 % and legs of 39 to 42 % at 3, 16 to 18 and 44 to 46 at 8, 14 to 16 and 46 to 48 at 14, 13 and 49 at 18", () => {
+    for (const woman of [false, true]) {
+      for (const [age, head, legs] of [[3, 0.2, 0.405], [8, 0.17, 0.45], [14, 0.15, 0.47]] as const) {
+        const shares = sharesOf({ ...PLAIN, woman, age });
+        expect(Math.abs(shares.head - head), `${woman ? "a girl" : "a boy"} of ${age}: her head's share ${shares.head} off ${head}`).toBeLessThan(0.01);
+        expect(Math.abs(shares.legs - legs), `${woman ? "a girl" : "a boy"} of ${age}: her legs' share ${shares.legs} off ${legs}`).toBeLessThan(0.015);
+      }
+    }
+    const grown = sharesOf({ ...PLAIN, age: ADULT_AGE });
+    expect(grown.head, "a man's head").toBeLessThan(0.14);
+    expect(grown.legs, "a man's legs").toBeGreaterThan(0.48);
+  });
+
+  // mutation: sed -i 's/^export const UNDER_AGE = ADULT_AGE - 0.5;/export const UNDER_AGE = 16;/' src/game/present/dummy-young-shape.ts
+  it("when 17 is set beside 14 and beside 18, then the body is still the teenager's, a girl's and a boy's alike, and only from 18 on the grown-up's", () => {
+    const at = (age: number, woman = false): DriverLook => ({ ...PLAIN, woman, age });
+    expect(bodiesApart(at(17), at(14)), "17 off 14 (m)").toBeLessThan(1e-6);
+    expect(bodiesApart(at(17), at(17, true)), "a boy of 17 off a girl of 17 (m)").toBeLessThan(1e-6);
+    expect(bodiesApart(at(17), at(ADULT_AGE)), "17 off 18 (m)").toBeGreaterThan(0.02);
+  });
+});
+
+/** How far (m) at most the hair and the head's skin over the cap's rim on whoever wears `look` come out through the cap, by the dummies' own vertex GLSL, and how many of their points are read. */
+function headThroughCap(look: DriverLook): { out: number; read: number } {
+  const { mesh, read } = standingVertices(look);
+  const { geometry } = mesh;
+  const [rest, kinds, index] = [geometry.getAttribute("position"), geometry.getAttribute(KINDS_ATTRIBUTE), geometry.index!];
+  const flags = mesh["flagsOf"](0);
+  const placed = (vertex: number): THREE.Vector3 => new THREE.Vector3().fromArray(read(vertex)("transformed") as number[]);
+  const isWorn = (vertex: number, role: number): boolean => vertex >= BODY_VERTICES && kinds.getX(vertex) === role && (kinds.getY(vertex) & CAPPED) !== 0 && isDrawn(kinds.getY(vertex), flags);
+  const crown: THREE.Vector3[][] = [];
+  for (let t = 0; t < index.count; t += 3) {
+    const corners = [index.getX(t), index.getX(t + 1), index.getX(t + 2)];
+    if (corners.every((vertex) => isWorn(vertex, ROLE.HAIR))) crown.push(corners.map(placed));
+  }
+  const middle = new THREE.Box3().setFromPoints(crown.flat()).getCenter(new THREE.Vector3());
+  const [ray, hit] = [new THREE.Ray(), new THREE.Vector3()];
+  let [out, points] = [0, 0];
+  for (let vertex = 0; vertex < kinds.count; vertex++) {
+    if ((vertex >= BODY_VERTICES && !isWorn(vertex, ROLE.LOCKS)) || rest.getY(vertex) < KNIT_PULL.rim) continue;
+    const point = placed(vertex);
+    ray.origin.set(middle.x, point.y, middle.z);
+    ray.direction.copy(point).sub(ray.origin).normalize();
+    const cap = Math.max(...crown.flatMap(([a, b, c]) => (ray.intersectTriangle(a!, b!, c!, false, hit) ? [hit.distanceTo(ray.origin)] : [])));
+    if (!Number.isFinite(cap)) continue;
+    points++;
+    out = Math.max(out, point.distanceTo(ray.origin) - cap);
+  }
+  return { out, read: points };
+}
+
+describe("given people of every age and build in a cap with a peak and in a knitted one", () => {
+  const WEARERS = [...[3, 6, 8, 11, 14, 17, 30].flatMap((age) => [false, true].map((woman) => ({ woman, age }))), { woman: false, portly: true, age: 30 }];
+
+  // mutation: sed -i 's/ + (1 + growth\[i % 3\]!) \* fitted\[i\]!;/;/' src/game/present/dummy-young-shape.ts
+  // mutation: sed -i 's/! += growth\[i % 3\]! \* off\[i\]! + /! += /' src/game/present/dummy-young-shape.ts
+  it("when each is drawn, then the cap is closed over the crown: no hair and no skin over its rim comes out through it", () => {
+    for (const knitted of [false, true]) {
+      for (const who of WEARERS) {
+        const { out, read } = headThroughCap({ ...PLAIN, ...who, hat: 0x8c423b, knitted });
+        const name = `${who.woman ? "woman's" : "man's"} looks at ${who.age}, knitted ${knitted}`;
+        expect(read, `${name}: points under the cap`).toBeGreaterThan(50);
+        expect(out, `${name}: how far the head is out of it (m)`).toBeLessThan(0.0005);
+      }
+    }
   });
 });

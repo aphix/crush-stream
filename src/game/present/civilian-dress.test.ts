@@ -249,6 +249,14 @@ describe("given two thousand crowd looks in the cold, as children and grown up",
     }
   });
 
+  // mutation: sed -i 's/ % (out.gloves ? GLOVE_COLOURS : BOOT_COLOURS.length)/ % BOOT_COLOURS.length/' src/game/present/civilian-dress.ts
+  it("when they have gloves on, then these are near black, never the brown of leather or of skin; boots without gloves are brown too", () => {
+    const boots = (gloves: boolean): Set<number> => new Set(looks.map((look) => worn(look, 30, WINTER_WEAR)).filter((person) => person.gloves === gloves && person.boots !== undefined).map((person) => person.boots!));
+    const redOverBlue = (colour: number): number => (colour >> 16) - (colour & 255);
+    for (const colour of boots(true)) expect(redOverBlue(colour), `gloves of ${colour.toString(16)}: red over blue`).toBeLessThanOrEqual(0);
+    expect(Math.max(...Array.from(boots(false), redOverBlue)), "control: boots without gloves").toBeGreaterThan(20);
+  });
+
   // mutation: sed -i 's/^  if (mourns || attire === ATTIRE.DELIVERY) return;/  if (attire === ATTIRE.DELIVERY) return;/' src/game/present/civilian-dress.ts
   it("when they mourn or go to a funeral, warm or cold, then everything they have on is dark and long, and nobody has a cap on; to the funeral every grown-up goes in a suit with a dark tie", () => {
     const cases = [MARK.mourning, WEAR.funeral, MARK.mourning | WEAR.funeral].flatMap((marks) => [9, 30].map((age) => ({ marks, age })));
