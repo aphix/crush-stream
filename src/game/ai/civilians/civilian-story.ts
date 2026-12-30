@@ -1,4 +1,4 @@
-import { BLOCK_OF_DAY, CAST, type CastMember } from "./civilian-cast.ts";
+import { BLOCK_OF_DAY, CAST, STORIES, type CastMember, type Story } from "./civilian-cast.ts";
 import { BLOCK_COUNT, BLOCK_DAY_STEP, DAYS_PER_WEEK, MINUTES_PER_GAME_HOUR, NO_PLACE, STREAM } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import type { MapIndex } from "./civilian-map-index.ts";
@@ -8,7 +8,8 @@ import type { CityState } from "./civilian-state.ts";
 export const BLOCK_OF_DAY_PLACE = -2;
 
 export type ResolvedAppointment = { purpose: number; place: number; minuteOfDay: number; weekday: number; dwellMinutes: number };
-export type ResolvedMember = { member: CastMember; home: number; workplace: number; appointments: readonly ResolvedAppointment[] };
+export type ResolvedStory<Member extends Story = Story> = { member: Member; home: number; workplace: number; appointments: readonly ResolvedAppointment[] };
+export type ResolvedMember = ResolvedStory<CastMember>;
 
 /** The next appointment a walker is to keep: the leg's purpose, the place, the tick it ends at the place and how long it stays. */
 export type AppointmentSlot = { purpose: number; place: number; arriveTick: number; dwellTicks: number };
@@ -17,10 +18,10 @@ export function newAppointmentSlot(): AppointmentSlot {
   return { purpose: 0, place: NO_PLACE, arriveTick: 0, dwellTicks: 0 };
 }
 
-/** The cast whose home the map has (a missing home drops the person); a story whose place is missing is skipped, not an error. */
-export function resolveCast(index: MapIndex): ResolvedMember[] {
-  const resolved: ResolvedMember[] = [];
-  for (const member of CAST) {
+/** Those of `members` whose home the map has; an appointment whose place is missing is skipped, not an error. */
+function resolved<Member extends Story>(members: readonly Member[], index: MapIndex, workplaceOf: (member: Member) => string | null): ResolvedStory<Member>[] {
+  const out: ResolvedStory<Member>[] = [];
+  for (const member of members) {
     const home = index.placeByName.get(member.home);
     if (home === undefined) continue;
     const appointments: ResolvedAppointment[] = [];
@@ -30,9 +31,19 @@ export function resolveCast(index: MapIndex): ResolvedMember[] {
       appointments.push({ purpose: appointment.purpose, place, minuteOfDay: appointment.hour * MINUTES_PER_GAME_HOUR + appointment.minute, weekday: appointment.weekday ?? -1, dwellMinutes: appointment.dwellMinutes });
     }
     appointments.sort((first, second) => first.minuteOfDay - second.minuteOfDay);
-    resolved.push({ member, home, workplace: member.workplace === null ? NO_PLACE : (index.placeByName.get(member.workplace) ?? NO_PLACE), appointments });
+    out.push({ member, home, workplace: index.placeByName.get(workplaceOf(member) ?? "") ?? NO_PLACE, appointments });
   }
-  return resolved;
+  return out;
+}
+
+/** The cast whose home the map has: a missing home drops the person. */
+export function resolveCast(index: MapIndex): ResolvedMember[] {
+  return resolved(CAST, index, ({ workplace }) => workplace);
+}
+
+/** Every story of a city by its number: the cast's own, then those that have nobody of their own. */
+export function storiesOf(cast: readonly ResolvedMember[], index: MapIndex): readonly ResolvedStory[] {
+  return [...cast, ...resolved(STORIES, index, () => null)];
 }
 
 /** The places the named residents live at: a newcomer or a mover does not take a room there. */

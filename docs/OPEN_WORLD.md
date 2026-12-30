@@ -221,7 +221,8 @@ on the main thread and in the brain's worker alike, and works out what follows f
 new city and the taking a guest 7 to 25 ms.
 
 - **What the state is, is said in one place.** `CITY_FIELDS` has every field of `CityState`: sent, or why it need not be (made from the seed, derived, scratch between ticks, a machine's own). Every column of a resident's row has its range beside it. A field or a
-  column that is missing there does not build; one named wrongly makes the two cities differ, which the rows look for in every field. What is called scratch is filled with rubbish after every step in one row, and the city must live the same day: whoever plans
+  column that is missing there does not build; one named wrongly makes the two cities differ, which the rows look for in every field. A saved city may have fewer places than the map (`placeTable`): new places go last in the list
+  (`layRange`), never in the middle, and are private (`PRIVATE_PLACE_NAMES`) unless everybody is to go there, which changes who lives and works where in a new city. What is called scratch is filled with rubbish after every step in one row, and the city must live the same day: whoever plans
   a walk or a stay (`planLeg`, `stayPut`) works out that person's needs first (`workOutNeeds`), as the plan keeps whatever was worked out last.
 - **A lane that adds state** adds one line in `city-fields.ts`: a column of a resident's row its range in `INT_COLUMNS` or `FLOAT_COLUMNS`, a field of `CityState` its line in `CITY_FIELDS` (a table of numbers: `table(form, which, range of each)`, as `graves` or `dogs`), and what a
   table keeps to itself (a `dirty` or `version` mark) goes into `forgetChanges` (`civilian-wire.ts`) and `OWN_PARTS` (`city-compare.test-util.ts`). Then `city-snapshot.test.ts` says whether it was right.
@@ -538,7 +539,7 @@ that only applies the worker's answers never runs that step.
 
 ## Stories that are handed on (`ai/civilians/civilian-roles.ts`, `society-heirs.ts`, `society-radio.ts`)
 
-The cast ages a year a day like everybody else. A story (its place, appointments, job and broadcasts) is a role, a place in `state.cast`; who has it is in the row (`RESIDENT_INT.role`, and `learns`,
+The cast ages a year a day like everybody else. A story (its place, appointments, job and broadcasts) is a role, a place in `state.stories`; who has it is in the row (`RESIDENT_INT.role`, and `learns`,
 `stage`, `lessons` for whoever learns it). `SUCCESSIONS` says which stories are handed on, from what age, until when and what character suits each; the others end with whoever has them, and a child of the
 cast lives like anybody else from 18.
 
@@ -546,8 +547,9 @@ cast lives like anybody else from 18.
 - **Learning it.** She keeps its appointments beside a life of her own (`nextAppointment`), every other day at first: two up at the mast, two at the pigeons. After `LESSONS` she does it once alone (`tells`), then goes on with the holder until it is time. Then a banner hangs out, UNDER NEW MANAGEMENT, they meet once more, and it is hers. The holder lives on as anybody does.
 - **Being there for it.** Whoever has a story beside a life of her own goes nowhere she would not be back from in time (`missesStory`), waits at its place when it begins within two game hours and home is too far to go to first, and joins nobody for an evening out or a ride within eight hours of it (`isStorySoon`). A shift, a funeral or a small child comes first.
 - **An early death.** Age takes none of the cast before the years at which her story is given up; a car or a beating may. Whoever is learning it has it the same noon. If nobody is, the story stands still under HELP WANTED until somebody who suits it takes it up, in about four days.
+- **Stories without anybody of their own** (`STORIES`: Rita Repo's towing lot, Gus's driving range on a roof) come after the cast's and add nobody to the city. Whoever fits one best of those who live there takes it up at the next hour (`takeUpStories`), in a new city, in one saved before the story was told, and after an early death alike, so no sign hangs out for it. She keeps her name, home and life, and is shown by the story's too: "Rita Repo (Simone Brooks)" (`knownAs`). One that is a living (`fullTime`) goes to somebody without a job if one fits, else the job is given up for it; it pays as a job does, and she is offered none. To add one: a row at the end of `STORIES` (where and when), one in `SUCCESSIONS` under the same key (its name, years, character), and a purpose at the end of `PURPOSES` with its row in `WALK_SHOWN`.
 - **Animals** live nine to fifteen years; a young one of the same name (Biscuit the 2nd) has the place and the story after one that dies, drawn small for two years.
-- **All of it moves once a day at noon** (`tendStories`), when no story is told, from the rows and seeded draws (`STREAM.heir`), so every peer has the same heirs. A city saved before this gets each of the cast her own story and the years she was said to have (`bringUpToDate`).
+- **All the rest moves once a day at noon** (`tendStories`), when most stories are not told, from the rows and seeded draws (`STREAM.heir`), so every peer has the same heirs. A city saved before this gets each of the cast her own story and the years she was said to have (`bringUpToDate`).
 
 **Sides about the radio** (`sideOf`): everybody from 13 up on the blocks that hear it is for it, against it or does not care, by character, friendship with the host, how near the mast is, an early shift, small
 children at home and how loud this host's show is (`SHOWS`: her strongest trait picks it, so each heir sounds different). Those against ask for signatures at the door, and the police may come for them: a fine

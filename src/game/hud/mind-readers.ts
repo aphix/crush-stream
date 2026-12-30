@@ -21,9 +21,9 @@ import {
 } from "../ai/civilians/civilian-constants.ts";
 import { purposeNow } from "../ai/civilians/civilian-leg.ts";
 import { MARK, marksWord } from "../ai/civilians/civilian-marks.ts";
-import { historyLines, moodOf, residentFirstName, residentNameText } from "../ai/civilians/civilian-mood.ts";
+import { historyLines, knownAs, moodOf, residentFirstName, residentNameText } from "../ai/civilians/civilian-mood.ts";
 import { EVENT_CODE, MOOD_WORDS, PURPOSE_LABELS, jobTitleText } from "../ai/civilians/civilian-names.ts";
-import { holderOf, learnerOf, learnsOf, roleOf, tells } from "../ai/civilians/civilian-roles.ts";
+import { holderOf, learnerOf, learnsOf, roleOf, successionOf, tells } from "../ai/civilians/civilian-roles.ts";
 import { ageOf, residentName, type CityState, type WeighedOption } from "../ai/civilians/civilian-state.ts";
 import { newAppointmentSlot } from "../ai/civilians/civilian-story.ts";
 import { nextAppointment } from "../ai/civilians/society-appointments.ts";
@@ -39,7 +39,6 @@ import { areChildrenAlone } from "../ai/civilians/society-children.ts";
 import { isDogWaiting } from "../ai/civilians/society-dog-walks.ts";
 import { radioRole } from "../ai/civilians/feed-signs.ts";
 import { isMourning } from "../ai/civilians/society-family.ts";
-import { successionOf } from "../ai/civilians/society-heirs.ts";
 import { shiftStartOf } from "../ai/civilians/society-hours.ts";
 import { isOnWhim, optionName, optionText } from "../ai/civilians/society-ideas.ts";
 import { showWords, sideOf } from "../ai/civilians/society-radio.ts";
@@ -318,7 +317,7 @@ export function mindOf(subject: Subject, options: readonly WeighedOption[], need
   const taken = options.findIndex((option) => option.purpose === purpose && option.place === place);
   return {
     id: resident,
-    title: `${residentNameText(state, resident)}, ${ageOf(state, resident, dayOf(tick, state.startHour))}`,
+    title: `${knownAs(state, resident)}, ${ageOf(state, resident, dayOf(tick, state.startHour))}`,
     levels: LEVELS.map(({ label, read }) => ({ label, level: Math.round(read(subject) * 100) / 100 })),
     facts: FACTS.flatMap(({ label, read }) => {
       const text = read(subject);
