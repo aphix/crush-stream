@@ -99,8 +99,7 @@ async function restandsOfGuest(speed: number, share: number): Promise<number> {
   }
 }
 
-describe("given a guest who runs past the host, whose machine steps its world a part of each frame's time while it is overloaded", () => {
-  // mutation: sed -i 's/^export const CATCH_UP = 2.5;/export const CATCH_UP = 0;/' src/game/engine/body-follow.ts
+describe("given a guest who runs past the host, whose overloaded machine steps its dummies a part of each frame's time while a thrown one is in the air", () => {
   it("when the host keeps up, or steps two thirds of the time and the guest jogs, then the body that stands for him keeps up with him", async () => {
     expect(await restandsOfGuest(SPRINT_SPEED, 1), "a sprint, the host keeping up").toBe(0);
     expect(await restandsOfGuest(3.5, 2 / 3), "a run, the host stepping two thirds").toBe(0);

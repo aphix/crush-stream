@@ -60,7 +60,6 @@ function boxesOf(fitter: ProxyFitter, input: Input): Float64Array {
 }
 
 describe("given every car style's cage at rest and after crushes, and fields no car has", () => {
-  // mutation: sed -i 's/this.lo\[k\] = found\[o + LEAF.lo\]!;/this.lo[k] = found[o + LEAF.hi]!;/' src/game/present/ragdoll-proxy.ts
   it("when the boxes the dummies meet are cut in the kernel, then every number of every box is the JS's to the bit", async () => {
     expect(skinKernel(), "the JS leg runs with no kernel").toBeNull();
     const cars = carInputs();

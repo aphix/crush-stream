@@ -157,8 +157,6 @@ describe(`given ${TRIANGLES} loose skin triangles strewn over and round a camber
       expect(counted.lists, "lists made once it left it").toBe(1);
     });
 
-    // mutation: sed -i 's/^const SKIN_ROOM = 0.004;/const SKIN_ROOM = 0;/' src/game/vehicle/tyre-sag-near.ts
-    // mutation: sed -i '/^      for (let n = 0; n < this.corners; n++) this.place(pos, n, this.vertices\[n\]!);$/d' src/game/vehicle/tyre-sag-near.ts
     it(`when a ${label}'s points are written a few millimetres off where they stood, time and again, then every write is lifted as the JS lifts it bit for bit, its triangles listed again only once a point has left their room`, () => {
       const js = strewnSkin(frame, strewn, pushSide, false);
       const kernel = strewnSkin(frame, strewn, pushSide, true);
