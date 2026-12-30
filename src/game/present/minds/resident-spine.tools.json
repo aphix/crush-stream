@@ -384,6 +384,22 @@
     }
   },
   {
+    "name": "activity_hangHead",
+    "description": "being told off, head down. Read by ai/civilians/society-open-air.ts#readOpenAir.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_hit",
     "description": "taking a hit (a 0.9 s clip). Read by ai/civilians/society-activity.ts#readFight, ai/civilians/civilian-crowd.ts#writeActivity.",
     "parameters": {
@@ -642,6 +658,22 @@
   {
     "name": "activity_recoil",
     "description": "flinching back from danger (a 0.9 s clip). Read by ai/civilians/society-activity.ts#readFlinch, ai/civilians/society-activity.ts#readWatcher.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "activity_scold",
+    "description": "telling a child off, a finger up. Read by ai/civilians/society-open-air.ts#readOpenAir.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -2240,6 +2272,22 @@
     }
   },
   {
+    "name": "purpose_fetchChild",
+    "description": "fetching a child home: walks over to where a child of the household plays on after dark (ends standing outdoors, on foot). Launched by ai/civilians/society-lamps.ts#missChildren.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "purpose_fight",
     "description": "a fight: gets into a fight in the street (ends standing outdoors, on foot). Launched by ai/civilians/society-reactions.ts#enterFight.",
     "parameters": {
@@ -2946,6 +2994,38 @@
   {
     "name": "purpose_tabbyPlay",
     "description": "a run: the tabby gang runs about (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_tellOff",
+    "description": "telling a child off: tells a child off for playing on after the street lamps came on (ends at a door, on foot). Launched by ai/civilians/society-lamps.ts#tellOff.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_toldOff",
+    "description": "being told off: is told off for playing on after the street lamps came on (ends at a door, on foot). Launched by ai/civilians/society-lamps.ts#keepLamps.",
     "parameters": {
       "type": "object",
       "properties": {

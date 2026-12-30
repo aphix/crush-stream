@@ -158,6 +158,8 @@ function tellOff(state: CityState, count: number, place: number, tick: number): 
     noteMoment(state, grownUp, EVENT_CODE.toldOffChild, residentName(state, family[at]!), tick);
     noteMoment(state, family[at]!, EVENT_CODE.gotToldOff, residentName(state, grownUp), tick);
     decidesAt(state, family[at]!, tick + TOLD_OFF_TICKS + 2);
+    // Not the friend who has just left any more: she takes his place.
+    setInt(state, family[at]!, RESIDENT_INT.companion, NO_PLACE);
   }
   stayPut(state, grownUp, tick, place, TOLD_OFF_TICKS, PURPOSE.tellOff, STAY_SPOT.table);
 }
