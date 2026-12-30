@@ -450,7 +450,7 @@ describe("given snow on the street", () => {
   }
 
   /** One walker, his feet planted at (0, 0) and (0.3, 0), facing +z; indoors or not. */
-  const walkerWith = (indoors: boolean) => ({ active: true, hasGait: true, state: "stand", gait: { size: 1, touchdowns: new Uint32Array(2), plant: new Float64Array([0, 0, 0, 0.3, 0, 0]) }, loco: { yaw: 0 }, floor: { indoors: () => indoors } });
+  const walkerWith = (indoors: boolean) => ({ active: true, hasGait: true, state: "stand", gait: { size: 1, touchdowns: new Uint32Array(2), plant: new Float64Array([0, 0, 0, 0.3, 0, 0]), planted: new Uint8Array(2).fill(1), pivot: new Uint8Array(2) }, loco: { yaw: 0 }, floor: { indoors: () => indoors } });
 
   // mutation: sed -i 's/if (snow > 0 \&\& this.on \&\& hadPrev/if (this.on \&\& hadPrev/' src/game/present/engine-marks.ts
   // mutation: sed -i 's/^      ink\[i + 3\] = pressed;/      ink[i + 3] = 0;/' src/game/present/engine-marks.ts
@@ -462,18 +462,27 @@ describe("given snow on the street", () => {
     expect(roll(0), "a dry street").toHaveLength(0);
   });
 
-  // mutation: sed -i 's/before < 0 || count < 0 || before === count/before < 0 || count < 0/' src/game/present/engine-marks.ts
+  // mutation: sed -i 's/^      if (count < 0 || before === count || !isDown) continue;/      if (count < 0 || !isDown) continue;/' src/game/present/engine-marks.ts
+  // mutation: sed -i 's/^      if (count < 0 || before === count || !isDown) continue;/      if (before < 0 || count < 0 || before === count) continue;/' src/game/present/engine-marks.ts
+  // mutation: sed -i 's/^      const isDown = before >= 0 || .*/      const isDown = true;/' src/game/present/engine-marks.ts
   // mutation: sed -i 's/ || walker.floor.indoors(x, plant\[o + 1\]!, z)) continue;/) continue;/' src/game/present/engine-marks.ts
-  it("when a walker's foot comes down, then it leaves one print, as long as a shoe, ahead of its heel; a standing foot leaves none, nor one in a room", () => {
+  it("when a walker is first seen standing, then both his feet print, but none he has in the air; when a foot comes down, it leaves one print, as long as a shoe, ahead of its heel; none in a room", () => {
     MATERIAL_SNOW.value = 1;
     const { marks } = settledMarks();
+    const midStep = walkerWith(false);
+    midStep.gait.planted.fill(0);
+    marks.walk([midStep]);
+    expect(marks["quads"], "first seen with both feet in the air").toBe(0);
+    marks.walk([]);
     const walker = walkerWith(false);
+    marks["stepsSeen"].fill(-1);
     marks.walk([walker]);
-    expect(marks["quads"], "first seen").toBe(0);
+    expect(marks["quads"], "first seen standing").toBe(2);
     walker.gait.touchdowns[1]!++;
     for (let frame = 0; frame < 3; frame++) marks.walk([walker]);
-    expect(waiting(marks), "one print").toEqual([[0, 0, 0, 1]]);
-    const pos = marks["pos"];
+    expect(marks["quads"], "and one that came down").toBe(3);
+    expect(waiting(marks)[2]!.join(), "a print").toBe("0,0,0,1");
+    const pos = marks["pos"].subarray(2 * 12);
     const xs = [0, 3, 6, 9].map((o) => pos[o]!);
     const zs = [1, 4, 7, 10].map((o) => pos[o]!);
     expect((Math.min(...xs) + Math.max(...xs)) / 2, "under the foot that came down").toBeCloseTo(0.3, 5);
@@ -483,7 +492,7 @@ describe("given snow on the street", () => {
     marks.walk([guest]);
     guest.gait.touchdowns[0]!++;
     marks.walk([guest]);
-    expect(marks["quads"], "a foot in a room").toBe(1);
+    expect(marks["quads"], "a foot in a room").toBe(3);
   });
 
   // mutation: sed -i 's/^    const byFoot = this.afoot \&\& .*/    const byFoot = this.afoot;/' src/game/present/engine-marks.ts

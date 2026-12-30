@@ -172,18 +172,22 @@ export class CivilianArt {
     for (let chunk = 0; chunk < this.dummies.length; chunk++) this.dummies[chunk]!.visible = this.dummies[chunk]!.count > 0;
     this.drawFigures(poses, count);
     this.nearDrawn = selected;
-    if (this.steps !== null && this.steps.begin()) this.treadSnow(this.steps, poses, count, held);
+    if (this.steps === null || !this.steps.begin()) return;
+    this.steps.frameSeconds = wallDt;
+    this.steps.floor = this.floor;
+    this.treadSnow(this.steps, poses, count, held);
   }
 
   /** Everybody out in the street treads the snow, seen or not: who looks away and back finds her trail. */
   private treadSnow(steps: CrowdSteps, poses: CrowdPoses, count: number, held: Uint8Array | null): void {
+    for (let slot = 0; slot < this.slotCount; slot++) steps.holds(slot, this.slotOwner[slot]!);
     for (let civilian = 0; civilian < count; civilian++) {
       if (poses.shown[civilian] === 0 || poses.look[civilian]! >>> LOOK.speciesShift !== SPECIES.person || (held !== null && held[civilian] === 1)) {
         steps.stop(civilian);
         continue;
       }
-      const near = this.slotOf[civilian]! !== NO_SLOT && civilian !== this.steady;
-      if (near) this.smoothing.drawnInto(civilian, DRAWN);
+      const slot = this.slotOf[civilian]!;
+      if (slot !== NO_SLOT && civilian !== this.steady) this.smoothing.drawnInto(civilian, DRAWN);
       else {
         DRAWN[DRAWN_AT.x] = poses.x[civilian]!;
         DRAWN[DRAWN_AT.z] = poses.z[civilian]!;
@@ -191,7 +195,8 @@ export class CivilianArt {
         DRAWN[DRAWN_AT.stride] = poses.stride[civilian]!;
         DRAWN[DRAWN_AT.speed] = poses.speed[civilian]!;
       }
-      steps.person(poses, civilian, near);
+      if (slot === NO_SLOT) steps.person(poses, civilian);
+      else steps.posed(poses, civilian, slot, this.meshOf(slot), this.indexIn(slot));
     }
   }
 

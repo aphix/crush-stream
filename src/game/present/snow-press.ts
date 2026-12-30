@@ -6,8 +6,8 @@ import { activeGround } from "../world/ground.ts";
 import { heightInto, PQ_SIZE, PQ_X, PQ_Y, PQ_Z } from "../world/surfaces.ts";
 import { FOOTPRINT, FP, FP_FLOATS, KIND } from "./snow-tracks.ts";
 
-/** What takes the footprint in `FOOTPRINT` into the snow: `SkidMarks`. */
-export type SnowPrinter = { print(kind: number): void };
+/** What takes the footprint in `FOOTPRINT` into the snow: `SkidMarks`. `agains` counts how often it has lost prints or they have been snowed on: whatever still stands in one presses it again. */
+export type SnowPrinter = { print(kind: number): void; readonly agains?: number };
 
 /** A thing that has moved this far (m), sunk this much further (a share) or turned past this cosine presses anew. */
 const STIRRED = { moved: 0.05, sunk: 0.06, turned: 0.985 } as const;

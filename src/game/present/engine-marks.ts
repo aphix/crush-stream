@@ -7,6 +7,7 @@ import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
 import { BASE_SLOTS, SLOTS } from "./ragdoll-config.ts";
 import { FOOTPRINT, FP, KIND, LEAST_HALF, MARK_TEXEL, SHOE, SNOW_MAP_UNIFORMS, SNOW_TREAD_GLSL, SnowTracks } from "./snow-tracks.ts";
 import { SnowPress } from "./snow-press.ts";
+import { HEEL } from "./walker-rocker.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { LOOSE_BODIES } from "../vehicle/part-state.ts";
@@ -232,7 +233,7 @@ interface TreadingWalker {
   readonly active: boolean;
   readonly hasGait: boolean;
   readonly state: string;
-  readonly gait: { readonly touchdowns: Uint32Array; readonly plant: Float64Array; readonly size: number };
+  readonly gait: { readonly touchdowns: Uint32Array; readonly plant: Float64Array; readonly planted: Uint8Array; readonly pivot: Uint8Array; readonly size: number };
   readonly loco: { readonly yaw: number };
   readonly floor: { indoors(x: number, y: number, z: number): boolean };
 }
@@ -310,6 +311,8 @@ export class SkidMarks {
   private readonly uFade = { value: new THREE.Vector4(FADE_STEP, FADE_STEP, FADE_STEP, FADE_STEP) };
   private fades = 0;
   private fadesSince = 0;
+  /** How often the map has lost prints or they have been snowed on (`SnowPrinter`). */
+  agains = 0;
   /** Per wheel slot, and again for its strip in the snow: the end edge of its last stamp (left x, z, right x, z), where the next one starts while `joinedWidth` matches. */
   private readonly edge: Float32Array;
   /** Per strip as `edge`: the width of the stamp it queued last frame, 0 when it queued none (its strip starts afresh). */
@@ -642,7 +645,7 @@ export class SkidMarks {
     }
   }
 
-  /** Once a frame: every foot of `walkers` that came down since the last leaves its print in the snow under the sky. */
+  /** Once a frame: every foot of `walkers` that came down since the last, or stands where nothing has seen it come down (he got out, got up, or his prints were lost), leaves its print in the snow under the sky. */
   walk(walkers: readonly TreadingWalker[]): void {
     if (!this.on || MATERIAL_SNOW.value === 0) {
       this.stepsSeen.fill(-1);
@@ -658,11 +661,13 @@ export class SkidMarks {
     const seen = this.stepsSeen;
     for (let foot = 0, feet = Math.min(walkers.length * 2, seen.length); foot < feet; foot++) {
       const walker = walkers[foot >> 1]!;
-      const count = walker.active && walker.hasGait ? walker.gait.touchdowns[foot & 1]! : -1;
+      const { plant, planted, pivot, touchdowns } = walker.gait;
+      const count = walker.active && walker.hasGait && walker.state === "stand" ? touchdowns[foot & 1]! : -1;
       const before = seen[foot]!;
+      // One nobody saw come down must be flat on the ground now; up on its toe its point is not its heel's, and its next step prints.
+      const isDown = before >= 0 || (planted[foot & 1] === 1 && pivot[foot & 1] === HEEL);
       seen[foot] = count;
-      if (before < 0 || count < 0 || before === count) continue;
-      const { plant } = walker.gait;
+      if (count < 0 || before === count || !isDown) continue;
       const o = (foot & 1) * 3;
       const x = plant[o]!;
       const z = plant[o + 2]!;
@@ -728,6 +733,8 @@ export class SkidMarks {
       this.debris.again();
       this.props.again();
       this.prams.again();
+      this.agains++;
+      this.stepsSeen.fill(-1);
     }
     if (!wiped && !fade && !fineMoved && this.quads === 0) return;
     const full = this.quads + this.wheels.slip.length * (MATERIAL_SNOW.value > 0 ? 2 : 1) + (MATERIAL_SNOW.value > 0 ? PRINTS_A_FRAME : 0) > this.cap;
