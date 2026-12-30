@@ -36,6 +36,11 @@ const SHOT_CHECK = 0.5;
 const EYES = { fov: 82, near: 0.015, over: 0.09, turnOver: 1.5, awaited: 0.4, lead: 0.75, launch: 0.045, held: 0.16, air: 0.12, tumble: 2, ground: 0.25, lies: 0.4 } as const;
 /** Each rise of the rate takes this long (clip s). */
 const EYES_RISE = 0.34;
+/**
+ * What the replay may take of a frame: `ms`, and for `eased` wall s after a frame longer than `slow` s only `share` of it. Without that a PC that just misses 60 pictures
+ * a second would miss every other one: a late frame asks for more steps, and more of them make the next one late too.
+ */
+const BUDGET = { ms: 10, slow: 0.02, eased: 1, share: 0.6 } as const;
 /** A clip's timeline steps the phase clock at this fixed wall rate (`TIMELINE_HZ`): the same curve on every peer, whatever its frame rate. */
 const TL_DT = 1 / TIMELINE_HZ;
 /**
@@ -289,8 +294,8 @@ export type ReelHost = {
   ride(camera: THREE.PerspectiveCamera, wallDt: number, subject: DeformableCar): boolean;
   /** The eyes of car `car`'s driver (the engine slot) as he sits at its wheel, into `at` and `turn` (a camera's). */
   wheelEyes(car: number, at: THREE.Vector3, turn: THREE.Quaternion): void;
-  /** The eyes of the driver thrown from car `car` (the engine slot) as his head is drawn now, into `at` and `turn` (a camera's): how long (s) he has lain still, -1 while he is not about. */
-  eyes(car: number, at: THREE.Vector3, turn: THREE.Quaternion): number;
+  /** The eyes of the driver thrown with `kept` (`eject`) as his head is drawn now, into `at` and `turn` (a camera's): how long (s) he has lain still, -1 while he is not about. */
+  eyes(at: THREE.Vector3, turn: THREE.Quaternion): number;
 };
 
 /** A clip ready to play. `id` names it for as long as the director holds it (every loop of a reel, and its solo view, are the same id); `from` is how it came (the results reel, a saved highlight). */
@@ -318,8 +323,11 @@ const _turn = new THREE.Quaternion();
 export class ReelDirector {
   /** A reel or solo clip drew this frame (`frame` returned non-null). */
   playing = false;
-  /** Replay stepping per frame (ms); a frame behind its target catches up over the next ones (tests: Infinity). */
-  stepBudgetMs = 6;
+  /** Replay stepping per frame (ms, `BUDGET`); a frame behind its target catches up over the next ones (tests: Infinity). */
+  stepBudgetMs: number = BUDGET.ms;
+  /** When (s) the last frame was, and the last one that came slowly (`BUDGET`). */
+  private lastFrame = -Infinity;
+  private slowFrame = -Infinity;
   private readonly host: ReelHost;
   private clips: Prepared[] = [];
   private startAt = Infinity;
@@ -428,7 +436,8 @@ export class ReelDirector {
     s.rest = Infinity;
     const isOn = this.cur === s;
     if (!isOn) this.pass = 0;
-    const isOver = !isOn || (s.eyes >= 0 && (this.began || this.presentedAt >= s.thrownAt[s.eyes]!));
+    // The replay runs up to a step ahead of the picture: a driver it has thrown by then was thrown unmarked (`kept`).
+    const isOver = !isOn || (s.eyes >= 0 && (this.began || s.sim.time >= s.thrownAt[s.eyes]!));
     this.retime(s, isOver ? 0 : this.presentedAt);
     if (isOver) {
       this.cur = null;
@@ -533,6 +542,8 @@ export class ReelDirector {
    * the crash clock. The sim seconds it advanced (the frame's sim dt), or null when no reel plays (the engine simulates).
    */
   frame(now: number): number | null {
+    if (now - this.lastFrame > BUDGET.slow) this.slowFrame = now;
+    this.lastFrame = now;
     if (this.podium) {
       this.playing = true;
       this.podium.time[NOW] = now;
@@ -555,8 +566,16 @@ export class ReelDirector {
         this.leave(true);
         return this.frame(now);
       }
-      if (this.cur !== solo || this.pass !== pass) this.setup(solo, pass);
       this.showing = -1;
+      if (this.cur !== solo || this.pass !== pass) {
+        this.setup(solo, pass);
+        if (solo.rest < Infinity) {
+          // He lay still, or did not come, in the pass before: this one looks for him anew.
+          solo.rest = Infinity;
+          this.retime(solo, 0);
+          return this.run(solo, 0);
+        }
+      }
       const asked = Math.min(t - pass * lap, solo.tl.wall);
       const shown = this.run(solo, asked);
       // A replay slower than its clock is waited for.
@@ -624,10 +643,10 @@ export class ReelDirector {
     if (s === null || s.eyes < 0 || this.cur !== s) return false;
     const launch = s.thrownAt[s.eyes]!;
     if (this.presentedAt < launch - EYES.lead || this.presentedAt >= s.rest) return false;
-    const car = this.watchedCar(s);
+    const car = s.clip.cars[s.clip.ejections[s.eyes]!.e.car]!.slot;
     this.host.wheelEyes(car, camera.position, camera.quaternion);
     const since = this.wall - wallAt(s.tl, launch);
-    const still = this.presentedAt < launch ? -1 : this.host.eyes(car, camera.position, _turn);
+    const still = this.presentedAt < launch ? -1 : this.host.eyes(camera.position, _turn);
     if (still >= 0) camera.quaternion.slerp(_turn, smoothstep(since / EYES.turnOver));
     // Until a worker answers that he is out, he looks from his seat.
     const isGone = still < 0 && since > EYES.awaited;
@@ -807,7 +826,8 @@ export class ReelDirector {
   /** Clip `p`'s replay run to clip time `target`, or as far as the frame's budget goes, and drawn there. */
   private show(p: Prepared, target: number): number {
     const { sim, shots } = p;
-    const deadline = performance.now() + this.stepBudgetMs;
+    const share = this.lastFrame - this.slowFrame < BUDGET.eased ? BUDGET.share : 1;
+    const deadline = performance.now() + this.stepBudgetMs * share;
     // Each shot is framed from the car as drawn at the shot's own clip time: every peer picks the same.
     while (this.shot + 1 < shots.length && shots[this.shot + 1]!.at <= target) {
       const next = shots[this.shot + 1]!;
@@ -859,16 +879,10 @@ export class ReelDirector {
    */
   private launch(p: Prepared): void {
     const thrown = p.sim.take();
-    const watched = this.watchedCar(p);
-    for (const e of thrown) this.host.eject(e, e.own, e.car === watched);
+    const watched = this.solo === p ? this.solo.eyes : -1;
+    for (const e of thrown) this.host.eject(e, e.own, e.index === watched);
     for (const e of thrown) if (e.vip) this.host.passenger(e.car);
     for (const s of p.sim.takeStrikes()) this.host.strike(s);
-  }
-
-  /** The engine slot of the car whose driver's eyes clip `p` is seen through, -1 for none. */
-  private watchedCar(p: Prepared): number {
-    const s = this.solo;
-    return s === p && s.eyes >= 0 ? p.clip.cars[p.clip.ejections[s.eyes]!.e.car]!.slot : -1;
   }
 
   private frameShot(p: Prepared, shot: Shot): void {
