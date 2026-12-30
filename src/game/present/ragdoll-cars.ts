@@ -14,6 +14,7 @@ import { PURSE_BODIES, type Purses } from "./ragdoll-purse.ts";
 import { CAR_BOX } from "./ragdoll-props.ts";
 import { BELT_Y, BOX_FLOATS, PANE_CORNERS, PANE_FLOATS, PANE_GONE, PANES, PROXY_BOXES, ProxyFitter, UNDER } from "./ragdoll-proxy.ts";
 import type { Doll } from "./ragdoll-body.ts";
+import { KEPT_OFF, PartReach } from "./ragdoll-reach.ts";
 import { carGroups, FIXED_GROUPS, MAX_ACC, SLOTS, STEP } from "./ragdoll-config.ts";
 
 /** Jersey barrier height (m): the barrier-block prefab's art. */
@@ -62,7 +63,10 @@ const GLASS_SKIN = 0.005;
 const FACE_COS = Math.SQRT1_2;
 
 /** A part is clear of a car's proxy only when it is this far (m) from every leaf and standing pane slab: a limb swinging back toward the car as he tumbles must not catch it. */
-const CLEAR_MARGIN = 0.1;
+const CLEAR_MARGIN = KEPT_OFF;
+
+/** How a car's leaves in the world were chosen: not at all, those within reach, every one. */
+const CHOSEN = { none: 0, reached: 1, all: 2 } as const;
 
 const _cq = new THREE.Quaternion();
 const _qb = new THREE.Quaternion();
@@ -118,8 +122,17 @@ export class CarProxies {
   /** Each car's fitted leaves (`BOX_FLOATS` each) and pane slabs (`PANE_FLOATS` each), kept for `cull`, which puts those near a dummy in the world. */
   private readonly leafFits = new Float64Array(MAX_CARS * PROXY_BOXES * BOX_FLOATS);
   private readonly paneFits = new Float64Array(MAX_CARS * PANES * PANE_FLOATS);
-  /** `cull`'s dummy points in a car's frame: x, y, z and the distance (m) a leaf's sphere must be within, 4 per dummy. */
+  /** Each leaf's bounding radius (m), and how far (m) from the car frame's origin the farthest reaches. */
+  private readonly leafRad = new Float64Array(MAX_CARS * PROXY_BOXES);
+  private readonly hull = new Float64Array(MAX_CARS);
+  /** `gather`'s points in a car's frame: x, y, z and the distance (m) a sphere must be within, 4 each: `wide` of walkers and purse things, then the thrown torsos, which ask only for panes. */
   private readonly pts = new Float64Array(4 * SLOTS * (1 + PURSE_BODIES));
+  private wide = 0;
+  private ptN = 0;
+  /** Per car, how its leaves were chosen for this frame's steps (`CHOSEN`); and 1 when its fit has changed since. */
+  private readonly chosen = new Uint8Array(MAX_CARS);
+  private readonly stale = new Uint8Array(MAX_CARS);
+  private readonly parts: PartReach;
   /** The car each slot's proxy was last fitted to (`fitProxy`), its glass corners, its body lift (m), the cage fit it was fitted from (`CarCage.serial`), and its glass state as the slabs show it (`glassBits`, -1: refit). */
   private readonly fitted: (RagCar | null)[] = Array.from({ length: MAX_CARS }, () => null);
   private readonly glass: Float32Array[] = Array.from({ length: MAX_CARS }, () => new Float32Array(0));
@@ -134,8 +147,10 @@ export class CarProxies {
 
   private readonly dolls: readonly Doll[];
 
-  constructor(dolls: readonly Doll[]) {
+  /** `sunk`: per part, how long it has been stuck in something (`Untangle.held`). */
+  constructor(dolls: readonly Doll[], sunk: ArrayLike<number>) {
     this.dolls = dolls;
+    this.parts = new PartReach(sunk);
   }
 
   /** The kinematic bodies, parked under the world: one per car and the sandbox's jersey barrier. */
@@ -154,19 +169,17 @@ export class CarProxies {
     this.nearN[s] = 0;
   }
 
-  /** Whether `part` is clear of car `i`'s proxy: `CLEAR_MARGIN` from every leaf or standing pane slab of it that is in the world. */
+  /** Whether `part` is clear of car `i`'s proxy: `CLEAR_MARGIN` from every leaf or standing pane slab of it (one out of the world is farther off). */
   clearOf(i: number, part: Collider): boolean {
     const body = this.carBodies[i]!;
-    if (!body.isEnabled()) return false;
-    let any = false;
+    // A car not yet stepped here, or never fitted, may appear on him.
+    if (!body.isEnabled() || this.fitted[i] === null) return false;
     for (let k = 0, n = body.numColliders(); k < n; k++) {
       const other = body.collider(k);
       if (!other.isEnabled()) continue;
-      any = true;
       if (part.contactCollider(other, CLEAR_MARGIN) !== null) return false;
     }
-    // A car with no proxy in the world yet (not on, never fitted, all culled) may appear on him: not clear.
-    return any;
+    return true;
   }
 
   /** The panes and parts struck since `takeStrikes` last emptied it (`LooseProxies` adds the parts); the sim hears of each `LAG` frames later (`RagdollSystem`, `RagdollRemote`). */
@@ -394,78 +407,100 @@ export class CarProxies {
     c.setRotation(_qb.multiply(_qx.fromArray(boxes, o + 6)));
   }
 
+  /** Before a frame's steps: whom the leaves are chosen for. */
+  gatherParts(): void {
+    this.parts.gather(this.dolls);
+    this.parts.look(true);
+  }
+
   /**
-   * Car `i`'s leaves and pane slabs in the world: those a dummy's torso may meet within `DOLL_REACH` and `NEAR_MARGIN` and two
-   * frames of travel (each leaf's bounding sphere), a purse thing within `PURSE_REACH` and `NEAR_MARGIN`, all of them while a knocked prop is near the car (`whole`)
-   * or for `all`. One in the world stays until `NEAR_HOLD` further out. A pane that is gone has no slab.
+   * Car `i`'s leaves and pane slabs in the world for `ahead` s of steps: the leaves a thrown dummy's parts can touch in them (`PartReach`); those near a walker (`DOLL_REACH`: he feels ahead,
+   * and his camera sweeps them) or a purse thing; all of them while a knocked prop is near the car (`whole`) or for `all`. The panes go by the torsos. A pane that is gone has no slab.
    */
-  cull(i: number, cars: readonly RagCar[], all: boolean, dt: number): void {
+  cull(i: number, cars: readonly RagCar[], all: boolean, dt: number, ahead = dt): void {
     const everything = all || this.whole[i] === 1;
-    let m = 0;
-    if (!everything) {
-      const frame = this.frames[i]!;
-      _cq.copy(frame.quaternion).invert();
-      const speed = cars[i]!.velocity.length();
-      for (let s = 0; s < this.dolls.length; s++) {
-        const d = this.dolls[s]!;
-        if (!d.live) continue;
-        _c.set(d.cur[0]! - frame.position.x, d.cur[1]! - frame.position.y, d.cur[2]! - frame.position.z).applyQuaternion(_cq);
-        this.pts[4 * m] = _c.x;
-        this.pts[4 * m + 1] = _c.y;
-        this.pts[4 * m + 2] = _c.z;
-        this.pts[4 * m + 3] = DOLL_REACH + NEAR_MARGIN + 2 * (speed + d.speed) * Math.min(dt, MAX_ACC);
-        m++;
-      }
-      // Purse things too (their points come in the world's frame).
-      const m0 = m;
-      if (this.purses) m = this.purses.points(this.pts, m, PURSE_REACH + NEAR_MARGIN);
-      for (let j = m0; j < m; j++) {
-        _c.set(this.pts[4 * j]! - frame.position.x, this.pts[4 * j + 1]! - frame.position.y, this.pts[4 * j + 2]! - frame.position.z).applyQuaternion(_cq);
-        this.pts[4 * j] = _c.x;
-        this.pts[4 * j + 1] = _c.y;
-        this.pts[4 * j + 2] = _c.z;
-      }
-    }
-    const leafO = i * PROXY_BOXES * BOX_FLOATS;
-    for (let k = 0; k < this.shapeN[i]!; k++) {
-      const c = this.shapes[i * PROXY_BOXES + k];
-      const want = everything || this.reaches(this.leafFits, leafO + k * BOX_FLOATS, m, c ? NEAR_HOLD : 0);
-      if (want && !c) this.shapes[i * PROXY_BOXES + k] = this.addCuboid(i, this.leafFits, leafO + k * BOX_FLOATS);
-      else if (!want && c) {
-        this.world!.removeCollider(c, false);
-        this.shapes[i * PROXY_BOXES + k] = null;
-      }
-    }
+    this.chosen[i] = everything ? CHOSEN.all : CHOSEN.reached;
+    if (!everything) this.gather(i, cars, dt);
+    this.parts.ahead = ahead;
+    this.putLeaves(i, everything);
     const paneO = i * PANES * PANE_FLOATS;
     for (let p = 0; p < PANES; p++) {
       if (((this.paneBits[i]! >> (2 * p)) & 3) === PANE_GONE) continue;
       const s = i * PANES + p;
       const shown = this.paneIn[s] === 1;
-      const o = paneO + p * PANE_FLOATS;
-      const want = everything || this.paneNear(o, m, shown ? NEAR_HOLD : 0);
+      const want = everything || this.within(this.paneFits, paneO + p * PANE_FLOATS, this.paneFits[paneO + p * PANE_FLOATS + 3]!, this.ptN, shown ? NEAR_HOLD : 0);
       if (want && !shown) this.showPane(i, p);
       else if (!want && shown) this.hidePane(s);
     }
   }
 
-  /** Is the cuboid at float offset `o` of `boxes` (its bounding sphere) within `hold` of any of `cull`'s `m` dummy points (car frame, reach)? */
-  private reaches(boxes: Float64Array, o: number, m: number, hold: number): boolean {
-    const rad = hypot3(boxes[o + 3]!, boxes[o + 4]!, boxes[o + 5]!);
-    for (let j = 0; j < m; j++) {
-      if (hypot3(this.pts[4 * j]! - boxes[o]!, this.pts[4 * j + 1]! - boxes[o + 1]!, this.pts[4 * j + 2]! - boxes[o + 2]!) - rad < this.pts[4 * j + 3]! + hold) return true;
+  /** Before each step, with `ahead` s of them left: a car whose fit changed, or whom a thrown part left the way it was foreseen to go, has its leaves chosen again. No leaf out of the world is touched in a step. */
+  recull(cars: readonly RagCar[], dt: number, ahead: number): void {
+    this.parts.look(false);
+    this.parts.ahead = ahead;
+    let timed = false;
+    for (let i = 0; i < MAX_CARS; i++) {
+      if (!this.on[i] || this.chosen[i] === CHOSEN.none) continue;
+      const reached = this.chosen[i] === CHOSEN.reached;
+      if (this.stale[i] === 0 && !(reached && this.parts.strayed(i, this.carBodies[i]!))) continue;
+      if (!timed) this.parts.look(true);
+      timed = true;
+      if (reached) this.gather(i, cars, dt);
+      this.putLeaves(i, !reached);
     }
-    return false;
   }
 
-  /**
-   * Is the pane slab at float offset `o` of `paneFits` (its bounding sphere: centre, radius) within `hold` of any of `cull`'s `m` dummy
-   * points (car frame, reach)? Read from the array here: the sphere passed in as four numbers, a call per pane, boxed each one, 14 KB a
-   * frame of the dummies' heap with a driver flying past 32 cars.
-   */
-  private paneNear(o: number, m: number, hold: number): boolean {
-    const f = this.paneFits;
-    for (let j = 0; j < m; j++) {
-      if (hypot3(this.pts[4 * j]! - f[o]!, this.pts[4 * j + 1]! - f[o + 1]!, this.pts[4 * j + 2]! - f[o + 2]!) - f[o + 3]! < this.pts[4 * j + 3]! + hold) return true;
+  /** Car `i`'s points for this frame, in its frame (`pts`). */
+  private gather(i: number, cars: readonly RagCar[], dt: number): void {
+    const frame = this.frames[i]!;
+    _cq.copy(frame.quaternion).invert();
+    const travel = 2 * Math.min(dt, MAX_ACC);
+    const speed = cars[i]!.velocity.length();
+    const purses = this.purses;
+    this.ptN = 0;
+    for (let thrown = 0; thrown < 2; thrown++) {
+      for (let s = 0; s < this.dolls.length; s++) {
+        const d = this.dolls[s]!;
+        if (!d.live || d.driven === (thrown === 1)) continue;
+        this.pts[4 * this.ptN] = d.cur[0]!;
+        this.pts[4 * this.ptN + 1] = d.cur[1]!;
+        this.pts[4 * this.ptN + 2] = d.cur[2]!;
+        this.pts[4 * this.ptN++ + 3] = DOLL_REACH + NEAR_MARGIN + (speed + d.speed) * travel;
+      }
+      if (thrown === 1) continue;
+      if (purses) this.ptN = purses.points(this.pts, this.ptN, PURSE_REACH + NEAR_MARGIN);
+      this.wide = this.ptN;
+    }
+    for (let j = 0; j < 4 * this.ptN; j += 4) {
+      _c.fromArray(this.pts, j).sub(frame.position).applyQuaternion(_cq);
+      this.pts[j] = _c.x;
+      this.pts[j + 1] = _c.y;
+      this.pts[j + 2] = _c.z;
+    }
+  }
+
+  private putLeaves(i: number, everything: boolean): void {
+    this.stale[i] = 0;
+    this.parts.hull = this.hull[i]!;
+    if (!everything) this.parts.foresee(i, this.carBodies[i]!, this.aim, 14 * i + 7);
+    for (let k = 0; k < this.shapeN[i]!; k++) {
+      const n = i * PROXY_BOXES + k;
+      const o = n * BOX_FLOATS;
+      const c = this.shapes[n];
+      const held = c !== null;
+      const want = everything || this.parts.reaches(this.leafFits, o, this.leafRad[n]!, held) || this.within(this.leafFits, o, this.leafRad[n]!, this.wide, held ? NEAR_HOLD : 0);
+      if (want && !held) this.shapes[n] = this.addCuboid(i, this.leafFits, o);
+      else if (!want && held) {
+        this.world!.removeCollider(c!, false);
+        this.shapes[n] = null;
+      }
+    }
+  }
+
+  /** Is the sphere of `rad` m round the middle at float offset `o` of `fits` within `hold` of any of `gather`'s first `m` points? */
+  private within(fits: Float64Array, o: number, rad: number, m: number, hold: number): boolean {
+    for (let j = 0; j < 4 * m; j += 4) {
+      if (hypot3(this.pts[j]! - fits[o]!, this.pts[j + 1]! - fits[o + 1]!, this.pts[j + 2]! - fits[o + 2]!) - rad < this.pts[j + 3]! + hold) return true;
     }
     return false;
   }
@@ -484,6 +519,14 @@ export class CarProxies {
     // The fit is kept per car: `cull` builds the leaves and slabs a dummy is near from it.
     const leafO = i * PROXY_BOXES * BOX_FLOATS;
     for (let n = 0; n < fitter.count * BOX_FLOATS; n++) this.leafFits[leafO + n] = fitter.boxes[n]!;
+    this.stale[i] = 1;
+    this.hull[i] = 0;
+    for (let k = 0; k < fitter.count; k++) {
+      const o = leafO + k * BOX_FLOATS;
+      const rad = hypot3(this.leafFits[o + 3]!, this.leafFits[o + 4]!, this.leafFits[o + 5]!);
+      this.leafRad[i * PROXY_BOXES + k] = rad;
+      this.hull[i] = Math.max(this.hull[i]!, hypot3(this.leafFits[o]!, this.leafFits[o + 1]!, this.leafFits[o + 2]!) + rad);
+    }
     const paneO = i * PANES * PANE_FLOATS;
     // Per pane, whether its fit moved: a hull is built again only then (each build allocates; a cage refit leaves most glass where it was).
     let moved = 0;

@@ -161,6 +161,8 @@ const HOT = {
   "src/game/engine/engine-audio-steps.ts": ["frame", "touched"],
   "src/game/world/openworld/street-screens.ts": ["keepOffScreens"],
   "src/game/engine/engine-audio-effects.ts": ["frame", "next", "placed", "hearSparks", "hearBodies", "hearScratches", "hearCrush", "hearParts", "dragPart", "hearSwing", "hearFlap", "emit", "loose", "hearWheels", "hearWheel", "hearHubs", "hearWater"],
+  "src/game/present/ragdoll-cars.ts": ["gatherParts", "cull", "recull", "gather", "putLeaves", "within"],
+  "src/game/present/ragdoll-reach.ts": ["setFrame", "intoFrame", "gather", "look", "foresee", "close", "keepNear", "frameOf", "strayed", "reaches", "gapSquared"],
   "src/game/present/ragdoll-step.ts": ["noteBodyHit", "logBodyHit", "isBody", "goDown"],
   "src/game/present/ragdoll-fall.ts": ["begin", "drive", "aim"],
   "src/game/present/engine-fx.ts": ["poof", "hear", "face", "streak", "paint", "split", "place", "drawnUp", "fly", "tipFlat", "spawn"],
