@@ -240,7 +240,7 @@ export function MindPanel({ mind }: { mind: MindHud }) {
 export function SocietyPanel({ society }: { society: SocietyHud }) {
   return (
     <DebugPanel title={`Society, day ${society.day}: ${society.alive} people`} reading={society.whereabouts.map(({ label, count }) => `${count} ${label}`).join(" · ")} kept={KEPT.society}>
-      <PersonSearch />
+      <PersonSearch ranking={society.ranking} />
       <Counts title="Where they are" counts={society.whereabouts} />
       <Counts title="In trouble" counts={society.law} />
       <section>

@@ -1156,9 +1156,9 @@ export class OpenWorldDirector {
     if (this.auto === null || this.auto.subject === null) this.setAuto(false);
   }
 
-  /** Q/E with Auto up: the camera goes to the next or the previous person, foot cop or driver and stays a while. False when there is nobody to go to. */
+  /** Q/E with Auto up: the camera goes to the next or the previous person, foot cop or driver (whoever has most of the stat picked in the society panel first) and stays a while. False when there is nobody to go to. */
   cycleAuto(dir: 1 | -1): boolean {
-    return this.autoWanted && this.auto !== null && this.auto.cycle(dir, this.ray.eyeX, this.ray.eyeZ);
+    return this.autoWanted && this.auto !== null && this.auto.cycle(dir, this.ray.eyeX, this.ray.eyeZ, this.thoughts.levelOf);
   }
 
   /** A name clicked in the panels: the camera goes to resident `resident` and stays with her, making no cuts; false when she is no more. */
