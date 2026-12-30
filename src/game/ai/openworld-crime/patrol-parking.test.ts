@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { idleDrive } from "../../vehicle/car-drive.ts";
-import { Clock, FakeField, makeTraffic, stepField } from "../openworld-traffic/traffic-world.test-util.ts";
+import { Clock, FakeField, makeTraffic, peopleAt, stepField } from "../openworld-traffic/traffic-world.test-util.ts";
 import { CRIME_STEP_SECONDS, CRIME_STREAM, HOTHEAD_RUN_SHARE } from "./crime-constants.ts";
 import { crimeDraw } from "./crime-draw.ts";
 import { seedWhere } from "./crime-fixture.test-util.ts";
@@ -28,7 +28,7 @@ function hotheadsRun(scene: number, isSomeoneThere: boolean): { slant: number; s
   const { x, z, yaw, count } = traffic.parkingSpots;
   const toLane = traffic.network.parkingOffset - traffic.network.laneOffset;
   const person = { x: x[scene]! + Math.cos(yaw[scene]!) * toLane, z: z[scene]! - Math.sin(yaw[scene]!) * toLane };
-  if (isSomeoneThere) traffic.setPeople({ count: 1, x: Float32Array.of(person.x), z: Float32Array.of(person.z), shown: Uint8Array.of(1) });
+  if (isSomeoneThere) traffic.setPeople(peopleAt(Float32Array.of(person.x), Float32Array.of(person.z)));
   let cameOut = false;
   const hooks = { arrived: () => void (cameOut = true), busted: () => {}, delivered: () => {}, crashed: () => {}, hunt: () => idleDrive(), yields: () => true };
   const ports = new TrafficPatrolPorts(traffic, () => {});

@@ -175,7 +175,7 @@ function launch(car: DeformableCar, i: number, exit: ExitPane, v: THREE.Vector3,
   e.dir.copy(_out);
   f32(e.dir);
   // Car-local: at the pane (a windshield's on the driver's side, `DRIVER_SIDE`), pushed out past it.
-  car.glassWorld(exit, _p).sub(g.position).applyQuaternion(_inv.copy(g.quaternion).invert());
+  car.exitWorld(exit, _p).sub(g.position).applyQuaternion(_inv.copy(g.quaternion).invert());
   if (side === 0) _p.x += DRIVER_SIDE * 0.25;
   if (side === 0) {
     // Out of the windshield, as ever: the torso down the lean behind the pane, at the pane's height, so he leaves through the opening clear of the bonnet and the roof.

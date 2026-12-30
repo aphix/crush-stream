@@ -512,7 +512,7 @@ export class VipEscort {
     if (!car) return this.reset();
     if (this.runOver(cars, throwFigure)) return;
     _door.set(-DRIVER_SIDE * DOOR_OUT, 0, 0).applyQuaternion(car.group.quaternion);
-    car.glassWorld(PASSENGER_PANE, _pane).add(_door);
+    car.exitWorld(PASSENGER_PANE, _pane).add(_door);
     const dx = _pane.x - this.x;
     const dz = _pane.z - this.z;
     const left = hypot2(dx, dz);

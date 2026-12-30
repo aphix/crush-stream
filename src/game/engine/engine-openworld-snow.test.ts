@@ -4,8 +4,9 @@ import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { must } from "../kernel/must.test-util.ts";
-import type { CivilianArt } from "../present/civilian-art.ts";
+import { CivilianArt } from "../present/civilian-art.ts";
 import { FRAME_SECONDS, IN_SIGHT } from "../present/civilian-art.test-util.ts";
+import { SnowWatch } from "../present/snow-watch.test-util.ts";
 import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
 import { OnFootRig } from "./engine-onfoot.test-util.ts";
 import { MEDICS } from "./engine-openworld-medics.ts";
@@ -87,11 +88,48 @@ describe("given the city's own arts and lying snow", () => {
     crowd.poses.activity[0] = ACTIVITY.none;
   });
 
-  // mutation: sed -i 's/^        art.steps = new CrowdSteps(capacity, this.cine.marks);/        void capacity;/' src/game/engine/engine.ts
-  // mutation: sed -i 's/^    if (poses.lying\[row\] === 1 ||/    if (poses.onSpur[row] === 1 || poses.lying[row] === 1 ||/' src/game/present/snow-steps.ts
+  // mutation: sed -i 's/^        art.steps = new CrowdSteps(capacity, this.cine.marks, nearSlots);/        void capacity;/' src/game/engine/engine.ts
+  // mutation: sed -i 's/^    if (poses.lying\[row\] === 1) {/    if (poses.onSpur[row] === 1) return;\n    if (poses.lying[row] === 1) {/' src/game/present/snow-steps.ts
   it("when anybody of any table walks 5 m, then she leaves a print a step", () => {
     MATERIAL_SNOW.value = 1;
     for (const [name, { art, poses, row }] of Object.entries(tables())) expect(printsOver(art, poses, row, name.startsWith("suspect")), `prints of the ${name}`).toBeGreaterThanOrEqual(5);
+  });
+
+  // mutation: sed -i 's/^    if (speed < SETTLE_UNDER || .*/    if (speed < SETTLE_UNDER \&\& poses.activity[row] === 0) {/' src/game/present/snow-steps.ts
+  it("when the real residents are out in the snow in the morning, at noon and in the evening, then nobody on the ground goes a step or stands two seconds without her print, whatever she is about", () => {
+    const city = rig.engine["openWorld"];
+    const { crowd, art } = { crowd: city["crowd"], art: city["art"] };
+    must(crowd && art instanceof CivilianArt, "the crowd and its art");
+    // Fresh snow: nobody stands in a print from before.
+    MATERIAL_SNOW.value = 0;
+    rig.run(2 * FRAME_SECONDS);
+    MATERIAL_SNOW.value = 1;
+    const watch = new SnowWatch(crowd.poses);
+    const { marks } = rig.engine["cine"];
+    const { print } = marks;
+    const { steps } = art;
+    must(steps, "their steps");
+    watch.follow(steps, marks);
+    const advance = rig.engine["openWorld"].frame.bind(city);
+    city.frame = (dt) => {
+      advance(dt);
+      MATERIAL_SNOW.value = 1;
+      watch.look(dt, city["bodies"]?.held ?? null);
+    };
+    try {
+      for (const hour of [8, 12.5, 18]) {
+        city.setHour(hour);
+        rig.run(20);
+      }
+    } finally {
+      marks.print = print;
+      Reflect.deleteProperty(city, "frame");
+      Reflect.deleteProperty(steps, "person");
+      Reflect.deleteProperty(steps, "posed");
+    }
+    expect(watch.seconds.size, "control: how many different things they were about").toBeGreaterThan(4);
+    expect(watch.prints, "control: prints").toBeGreaterThan(1000);
+    expect(watch.report(), "who left none, by what they were about").toBe("");
   });
 
   /** Each camera that leaves the car, put up; what it returns takes it down again. */

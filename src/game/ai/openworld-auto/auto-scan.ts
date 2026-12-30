@@ -346,7 +346,7 @@ export class OpenWorldScan {
     if (cops === null || cops.shown[cop] === 0) return null;
     const state = this.world.crowd()?.state;
     const name = state === undefined ? cop + 1 : officerName(state.seed, cop, ((cops.look[cop]! >>> LOOK.womanShift) & 1) === 1);
-    const doing = this.policeWork(cop, cops.activity[cop]!) ?? (cops.speed[cop]! > 0 ? "on the move" : "on the beat");
+    const doing = this.policeWork(cop, cops.activity[cop]!) ?? (cops.activity[cop] === ACTIVITY.phoneCall ? "calling the tow truck" : cops.speed[cop]! > 0 ? "on the move" : "on the beat");
     return { title: `Officer ${name} - ${doing}`, lines: [] };
   }
 
