@@ -145,16 +145,16 @@ export function bustOf(fit: Fit): Bust {
  * Each dome's footprint on the chest (m) about its orb's centre: `BUST_ABOVE` over it, `BUST_BELOW` under it, `BUST_INNER`
  * toward the cleavage (past the midline, so the two meet and the top bridges them) and `BUST_OUTER` toward the armpit.
  */
-const BUST_ABOVE = 0.13 * BUST_SIZE;
-const BUST_BELOW = 0.092 * BUST_SIZE;
-const BUST_INNER = 0.1 * BUST_SIZE;
-const BUST_OUTER = 0.06 * BUST_SIZE;
-/** A dome's height share is (1 - d²)^p over the footprint's normalised distance d: flatter above, rounder underneath. */
-const BUST_POWER_ACROSS = 1;
-const BUST_POWER_UP = 1.5;
-const BUST_POWER_DOWN = 1.3;
+const BUST_ABOVE = 0.125 * BUST_SIZE;
+const BUST_BELOW = 0.078 * BUST_SIZE;
+const BUST_INNER = 0.086 * BUST_SIZE;
+const BUST_OUTER = 0.055 * BUST_SIZE;
+/** A dome's height share is (1 - d²)^p over the footprint's normalised distance d: a long slope above, full and round underneath and to the sides (a power over 1 there hollows the flanks and the dome reads as a cone). */
+const BUST_POWER_ACROSS = 0.8;
+const BUST_POWER_UP = 1.4;
+const BUST_POWER_DOWN = 0.7;
 /** From this share of the way out the dome fades to nothing, so it leaves the chest with no rim. */
-const BUST_FADE = 0.4;
+const BUST_FADE = 0.6;
 /** The chest under the domes is fitted to the body's own chest in a ring this far out (footprint distances) around them. */
 const CHEST_RING = 1.35;
 /** Only the chest's own front gives way to that fit: a vertex this far (m) behind it (the torso's side under the arm) keeps its place. */

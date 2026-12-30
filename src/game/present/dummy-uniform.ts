@@ -388,15 +388,16 @@ export const UNIFORM_DECALS: readonly Decal[] = [
 ];
 
 /** The shade a lapel's edge throws on the jacket under it. */
-const LAPEL_EDGE_SHADE = 0.72;
+export const LAPEL_EDGE_SHADE = 0.72;
 
-/** A suit's own marks on the body it hangs on (`hung`): the shade along its lapels' edges, a welt pocket, the jacket's opening under the button above its skirt, and its two buttons; the lapels and the shirt's front are shells (`suitNeck`). */
-const suitDecals = (hung: Fit): readonly Decal[] => [
-  ...[1, -1].flatMap((side) => seam("+z", lapelOutline(hung).map(([x, y]) => [side * x, y] as const), LAPEL_EDGE_SHADE)),
+/** A suit's own marks on the body of build `build` it hangs on (`hung`): the shade along its lapels' edges, a welt pocket, the jacket's opening under the button above its skirt, and its two buttons; the lapels and the shirt's front are shells (`suitNeck`). */
+const suitDecals = (build: number, hung: Fit): readonly Decal[] => [
+  ...[1, -1].flatMap((side) => seam("+z", lapelOutline(build, hung).map(([x, y]) => [side * x, y] as const), LAPEL_EDGE_SHADE)),
   front(0.075, 0.145, 1.27, 1.28, STITCH),
   front(-0.0015, 0.0015, 1.0, 1.09, STITCH),
   front(-0.006, 0.006, 1.079, 1.091, BUTTON),
   front(-0.006, 0.006, 1.014, 1.026, BUTTON),
 ];
-export const SUIT_DECALS = suitDecals(hangingFit(restFits().man, SUIT_HANG));
-export const WOMAN_SUIT_DECALS = suitDecals(restFits().woman);
+export const SUIT_DECALS = suitDecals(BUILD.MAN, hangingFit(restFits().man, SUIT_HANG));
+export const WOMAN_SUIT_DECALS = suitDecals(BUILD.WOMAN, restFits().woman);
+export const PORTLY_SUIT_DECALS = suitDecals(BUILD.PORTLY, hangingFit(restFits().portly, SUIT_HANG));

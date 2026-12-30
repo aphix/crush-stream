@@ -183,7 +183,7 @@ describe("given a driver's spray, a box projection every surface facing the same
 });
 
 describe("given the dummy's spray depth surface", () => {
-  /** Re-pinned when the body at rest changed, which the surface is built from: the men's shoe soles were lifted 16 to 18 mm onto the floor, then the fingers laid side by side. */
+  /** Re-pinned when the body at rest changed, which the surface is built from: the men's shoe soles were lifted 16 to 18 mm onto the floor, then the fingers laid side by side, then the men's shoulders drawn in and lowered and her bust rounded. */
   it("when it is made, then its bytes are the ones pinned for the body at rest with the men's soles on the floor and the fingers side by side", () => {
     const fnv = (bytes: ArrayLike<number>): number => {
       let h = 2166136261;
@@ -191,6 +191,6 @@ describe("given the dummy's spray depth surface", () => {
       return h;
     };
     const surface = personSpraySurface();
-    expect([fnv(surface.depth), fnv(surface.part)]).toEqual([3573157058, 2661369051]);
+    expect([fnv(surface.depth), fnv(surface.part)]).toEqual([765685094, 2031913471]);
   });
 });
