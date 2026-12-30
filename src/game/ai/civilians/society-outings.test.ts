@@ -17,6 +17,7 @@ import { SIGN_SPOT } from "./resident-spine.ts";
 import { createCityState } from "./society.ts";
 import { GROUP, joinGroup, WAIT_TICKS } from "./society-groups.ts";
 import { eatOnNightOut } from "./society-meals.ts";
+import { isTogether } from "./society-seats.ts";
 import { newCast, societyMap } from "./society-scenes.test-util.ts";
 import { intAt, needsWith, placeIn, stageResident } from "./society.test-util.ts";
 import { VENUE } from "./society-venues.ts";
@@ -178,7 +179,7 @@ const city = buildOpenWorldMap(layOutLots());
 function auditCity(days: number) {
   const state = createCityState(1, city, 60);
   const waited = new Int32Array(state.capacity);
-  const found = { sharedSeats: 0, longestWait: 0, waits: 0, outings: 0 };
+  const found = { sharedSeats: 0, longestWait: 0, waits: 0, outings: 0, talks: 0, overShoulder: 0 };
   watch(state, days * TICKS_PER_GAME_DAY, (tick) => {
     const taken = new Set<number>();
     for (let resident = 0; resident < state.capacity; resident++) {
@@ -189,6 +190,11 @@ function auditCity(days: number) {
       if (isAt(state, resident, PURPOSE.nightOut, tick) || isAt(state, resident, PURPOSE.mealOut, tick)) found.outings++;
       const seat = intAt(state, resident, RESIDENT_INT.seat);
       if (seat === NO_SEAT) continue;
+      const companion = intAt(state, resident, RESIDENT_INT.companion);
+      if (isAt(state, resident, PURPOSE.nightOut, tick) && companion >= 0 && isAt(state, companion, PURPOSE.nightOut, tick) && intAt(state, companion, RESIDENT_INT.groupLead) === intAt(state, resident, RESIDENT_INT.groupLead)) {
+        found.talks++;
+        if (!isTogether(state, intAt(state, resident, RESIDENT_INT.place), resident, companion)) found.overShoulder++;
+      }
       const slot = state.venues.seatBase[intAt(state, resident, RESIDENT_INT.place)]! + seat;
       if (taken.has(slot)) found.sharedSeats++;
       taken.add(slot);
@@ -199,8 +205,10 @@ function auditCity(days: number) {
 
 describe("given a city left to itself for a game week", () => {
   // mutation: sed -i 's/  if (staysTillThen(state, resident, meet, sets, tick)) return true;//' src/game/ai/civilians/society-outings.ts
-  it("when every tick is looked at, then no seat has two people, and nobody stands at a door for friends longer than she may be early and then has to give up", () => {
-    const { sharedSeats, longestWait, waits, outings } = auditCity(7);
+  it("when every tick is looked at, then no seat has two people, whoever is out for the evening talks with one of hers at her own table, and nobody stands at a door for friends longer than she may be early and then has to give up", () => {
+    const { sharedSeats, longestWait, waits, outings, talks, overShoulder } = auditCity(7);
+    expect(talks, "control: ticks somebody out for the evening talked with one of hers").toBeGreaterThan(0);
+    expect(overShoulder, "of them, with somebody at another table").toBe(0);
     expect(outings, "control: ticks somebody was out with others").toBeGreaterThan(0);
     expect(waits, "control: times somebody waited at a door").toBeGreaterThan(5);
     expect(sharedSeats, "people on a seat somebody else has").toBe(0);

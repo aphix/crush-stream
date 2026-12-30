@@ -322,14 +322,21 @@ export function takeSeat(state: CityState, resident: number, place: number, purp
   if (isOutdoorPurpose(purpose)) return;
   const dwellMinutes = (state.ints[base + RESIDENT_INT.nextDecisionTick]! - state.ints[base + RESIDENT_INT.arriveTick]!) / TICKS_PER_GAME_MINUTE;
   if (state.ints[base + RESIDENT_INT.species] !== SPECIES.person) return;
-  if (state.ints[base + RESIDENT_INT.work] === place) {
+  const lead = state.ints[base + RESIDENT_INT.groupLead]!;
+  // Out with others where she works she is a guest like them.
+  const isGuest = lead !== NO_PLACE && (purpose === PURPOSE.nightOut || purpose === PURPOSE.mealOut);
+  if (state.ints[base + RESIDENT_INT.work] === place && !isGuest) {
     if (state.venues.clerkCount[place]! > 0) claimStand(state, resident, place, true);
     return;
   }
   if (dwellMinutes < SEAT_MIN_DWELL_MINUTES) return;
   const venue = state.venues.venueOf[place]!;
-  const lead = state.ints[base + RESIDENT_INT.groupLead]!;
-  if (isSeatedVenue(venue) && ((lead !== NO_PLACE && claimTable(state, resident, place, lead)) || claimSeat(state, resident, place, false))) return;
+  const sits = isSeatedVenue(venue);
+  // Out together they sit at one table or stand together, but for a meal, which is eaten sitting.
+  const standsRather = lead !== NO_PLACE && purpose !== PURPOSE.mealOut && isCounterVenue(venue);
+  if (sits && (lead === NO_PLACE ? claimSeat(state, resident, place, false) : claimTable(state, resident, place, lead))) return;
+  if (standsRather && claimStand(state, resident, place, false)) return;
+  if (sits && lead !== NO_PLACE && claimSeat(state, resident, place, false)) return;
   if (!isCounterVenue(venue) || state.venues.standCount[place] === 0 || claimStand(state, resident, place, false)) return;
   // Every seat, standing spot and spot of standing room is taken: she walks in, buys and goes, never in the room unseen.
   const walkIn = state.ints[base + RESIDENT_INT.pathCount]! > 0 ? walkInTicks(state, resident, place) : 0;
