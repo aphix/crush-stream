@@ -29,10 +29,10 @@ const B = 1;
 const PARKED = 2;
 const IMPACT_X = 160;
 const PARKED_Z = 25;
-/** A car standing 100 m from the hit with the parked car's trunk lid on its roof. */
+/** A car standing 2.5 km from the hit with the parked car's trunk lid on its roof. */
 const CARRIER = 3;
-/** Past `BYSTANDER_R` (80 m) of the hit and of the pair's road: only what its roof does to the lid can put it in the clip. */
-const CARRIER_Z = 100;
+/** Past `BYSTANDER_R` (2 km) of the hit and of the pair's road: only what its roof does to the lid can put it in the clip. */
+const CARRIER_Z = 2500;
 /** A second into the clip the carrier drives off at this throttle (about 6 m/s) and the lid slides off its roof's back, 1.7 m in 1.5 s (measured). */
 const DRIVE_AFTER_KEY = FINE_HZ;
 const CARRIER_THROTTLE = 0.1;
@@ -67,7 +67,7 @@ function looseBodies(car: DeformableCar): Float64Array {
   return Float64Array.from(rows);
 }
 
-/** A head-on in a flat field with a parked car beside it and a car standing 100 m off. `keyStep`, the step of the clip's keyframe (-1 while it is not known: a first pass finds it), is when the parked car's hood and wheel are torn, that long before it. */
+/** A head-on in a flat field with a parked car beside it and a car standing 2.5 km off. `keyStep`, the step of the clip's keyframe (-1 while it is not known: a first pass finds it), is when the parked car's hood and wheel are torn, that long before it. */
 function record(keyStep: number): Recorded {
   const { dress } = makeWorld();
   const scene = new THREE.Scene();
@@ -157,7 +157,7 @@ function replayAgainstLive(): { atStart: number; later: number } {
   return { atStart, later };
 }
 
-describe("given a parked car with a door, a quarter panel and a wheel off before a head-on's clip begins, its hood in the air when the clip's keyframe is taken and its trunk lid on the roof of a car 100 m from the hit that drives off from under it", () => {
+describe("given a parked car with a door, a quarter panel and a wheel off before a head-on's clip begins, its hood in the air when the clip's keyframe is taken and its trunk lid on the roof of a car 2.5 km from the hit that drives off from under it", () => {
   it("when the clip is filed, then the parked car rides in it with its parts already off at the keyframe: some lying asleep, one still flying", () => {
     expect(parkedSlot, "the parked car is a bystander of the clip").toBeGreaterThanOrEqual(0);
     expect(keyStep, `the clip's keyframe is at step ${keyStep}`).toBeGreaterThan(HOOD_BEFORE_KEY);
@@ -172,6 +172,7 @@ describe("given a parked car with a door, a quarter panel and a wheel off before
     expect(bodyRows(atKey).some((r) => r[ROW_DENTS]! > 0), "a part has been dented in its fall").toBeTruthy();
   });
 
+  // mutation: sed -i 's/^    if (this.on \&\& own >= 0 \&\& own < this.pre.count .*$//' src/game/engine/engine-record.ts
   it("when the clip is filed, then the car the trunk lid slid off rides in it, and the lid moved over a metre while the clip ran", () => {
     const lidSlot = cars[PARKED]!["parts"].findIndex((p) => p.name === "trunk");
     const [atKey, atEnd] = [trace[keyStep - 1]!, trace[keyStep - 1 + clip.h.length]!].map((bodies) => bodyRows(bodies).find((r) => r[0] === lidSlot)!.subarray(ROW_POSITION, ROW_POSITION + 3));
