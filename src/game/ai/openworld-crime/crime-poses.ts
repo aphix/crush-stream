@@ -2,6 +2,7 @@ import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS, isHop } from "../civil
 import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { CAR_STYLES } from "../../vehicle/car-variants.ts";
 import { carDoorSpot, type DoorSpot } from "../civilians/civilian-car-door.ts";
+import { OUT_OF_STEP } from "../civilians/civilian-crowd-constants.ts";
 import { colouringOf } from "../civilians/civilian-descent.ts";
 import { officerDescent } from "../civilians/civilian-names.ts";
 import { createCrowdPoses, type CrowdPoses } from "../civilians/crowd-poses.ts";
@@ -20,7 +21,11 @@ carDoorSpot(0, 0, 0, 0, CAR_STYLES.police, PATROL_DOOR);
 export function newCopPoses(seed: number): CrowdPoses {
   const poses = createCrowdPoses(FOOT_COP_COUNT);
   poses.look.fill(COP_LOOK);
-  for (let cop = 0; cop < FOOT_COP_COUNT; cop++) poses.colouring[cop] = colouringOf(officerDescent(seed, cop));
+  for (let cop = 0; cop < FOOT_COP_COUNT; cop++) {
+    poses.colouring[cop] = colouringOf(officerDescent(seed, cop));
+    // A guest hears no strides of the host's cops: they go on from here.
+    poses.stride[cop] = cop * OUT_OF_STEP;
+  }
   poses.surfaceY.fill(PATROL_DOOR.surfaceY);
   poses.floorY.fill(PATROL_DOOR.floorY);
   return poses;

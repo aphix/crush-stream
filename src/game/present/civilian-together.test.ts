@@ -4,6 +4,7 @@ import { ACTIVITY, ACTIVITY_OPEN_ENDED } from "../ai/civilians/civilian-activity
 import { STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
 import { newCast } from "../ai/civilians/society-scenes.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
+import { hypot2 } from "../kernel/physics-core.js";
 import { emptyPoses } from "./civilian-art.test-util.ts";
 import { type CrowdSight, CivilianArt } from "./civilian-art.ts";
 import { CrowdGaze } from "./civilian-gaze.ts";
@@ -17,7 +18,10 @@ const SEEN: CrowdSight = { probe: { x: 0, z: 0, yaw: 0, radius: 0, halfDepth: 0,
 const SETTLED = 1;
 const CORNER = 4;
 const FOREARMS = [3, 5] as const;
+const FEET = [10, 11] as const;
 const HEAD = 1;
+/** A heel or a toe this near (m) the ground bears on it: a walker carries his foot only 3 cm over it. */
+const ON_THE_GROUND = 0.003;
 
 /** People drawn as the game draws them, looking where the game has them look, with their prams. */
 class Street {
@@ -142,5 +146,35 @@ describe("given somebody who pushes a pram", () => {
       }
     }
     expect(farthest, "from a palm to the handle (m)").toBeLessThan(0.06);
+  });
+});
+
+describe("given somebody who walks, runs or sprints down the street", () => {
+  // mutation: sed -i 's/^  step\[STEP_GROUND\] = Math.min(1, LONGEST_STRIDE \/ strideQuery\[STRIDE_LENGTH\]!);/  step[STEP_STRIDE] = Math.min(LONGEST_STRIDE, strideQuery[STRIDE_LENGTH]!);\n  step[STEP_GROUND] = 1;/' src/game/present/civilian-anim-walk.ts
+  it.each([1.4, 3, 4.8, 6])("when the pace is %f m/s, then a foot that is down stays where it came down", (pace) => {
+    const street = new Street(1);
+    const down = new Map<string, THREE.Vector3>();
+    let slip = 0;
+    let steps = 0;
+    for (let frame = 0; frame < (CORNER - 0.2) * FRAME_HZ; frame++) {
+      street.walk(0, pace, 0, frame * FRAME);
+      street.frame();
+      if (frame * FRAME < SETTLED) continue;
+      for (const foot of FEET) {
+        const { c, h } = PARTS[foot];
+        for (const end of [-1, 1]) {
+          const at = street.point(0, foot, new THREE.Vector3(c[0], c[1] - h[1], c[2] + end * h[2]));
+          const key = `${foot} ${end}`;
+          const from = down.get(key);
+          if (at.y > ON_THE_GROUND) down.delete(key);
+          else if (from === undefined) {
+            down.set(key, at);
+            steps++;
+          } else slip = Math.max(slip, hypot2(at.x - from.x, at.z - from.z));
+        }
+      }
+    }
+    expect(steps, "times a heel or a toe came down").toBeGreaterThan(8);
+    expect(slip, "the farthest one slid (m)").toBeLessThan(0.03);
   });
 });

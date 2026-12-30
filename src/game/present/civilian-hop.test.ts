@@ -89,6 +89,7 @@ const RAILS: readonly (Rail & { it: string })[] = [
 
 describe("given a runner and the officer after her with something low across the street", () => {
   // mutation: sed -i 's/^const CLEAR = 0.05;/const CLEAR = -0.2;/' src/game/present/civilian-anim-clips-hop.ts
+  // mutation: sed -i '/^  for (const group of \[MAIN, OTHER\]) tracks.push(hold(legPart(group, "rolled"), 0));/d' src/game/present/civilian-anim-clips-hop.ts
   it.each(RAILS)("when they come to $it, then both go over it at the same place, no part of either in it at any frame and their feet over its top", (rail) => {
     const { runner, officer } = chaseOver(rail);
     for (const [who, one] of Object.entries({ runner, officer })) {
