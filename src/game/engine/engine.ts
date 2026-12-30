@@ -995,11 +995,12 @@ export class CrashEngine extends EngineGarage {
       },
       makeArt: (capacity) => {
         const desktop = this.deviceClass === "desktop";
-        const art = new CivilianArt(desktop ? NEAR_SLOTS.desktop : NEAR_SLOTS.phone, capacity, desktop ? DETAIL_SLOTS.desktop : DETAIL_SLOTS.phone);
+        const nearSlots = desktop ? NEAR_SLOTS.desktop : NEAR_SLOTS.phone;
+        const art = new CivilianArt(nearSlots, capacity, desktop ? DETAIL_SLOTS.desktop : DETAIL_SLOTS.phone);
         // Here a shot, a look and the hook find a drawn person by her chest: no ray skins her mesh for a hit nobody reads.
         for (const mesh of art.dummies) mesh.raycast = () => {};
         art.floor = this.drawnFloor;
-        art.steps = new CrowdSteps(capacity, this.cine.marks);
+        art.steps = new CrowdSteps(capacity, this.cine.marks, nearSlots);
         this.scene.add(art.group);
         this.queueWarm();
         return art;
@@ -2361,6 +2362,7 @@ export class CrashEngine extends EngineGarage {
     lapPart(PART.rest);
     const simRate = stepping ? this.clock.timeScale * this.cine.timeWarp : 0;
     this.view.drive.land.rate = simRate;
+    FIGURE_TIME.walk = stepping ? FIGURE_TIME.scale : 0;
     this.updateCamera(wallDt);
     lapPart(PART.camera);
     this.openWorld.mindsSetting = this.minds;
@@ -2447,7 +2449,7 @@ export class CrashEngine extends EngineGarage {
     if (reelDt !== null && reelDt <= MIN_SIM_DT) this.cine.marks.forget();
     const paced = reelDt === null && !this.net.client;
     this.cine.wheelFrame(wallDt, simDt, cars, paced ? this.pace.drawn : simDt, this.net.client && !replaying, !paced || this.pace.steps > 0, this.fxDensity, this.audioOn);
-    if (!replaying) this.cine.marks.walk(this.ragdolls.walkers);
+    if (!replaying) this.cine.marks.walk(this.ragdolls.walkers, this.ragdolls.pickMesh);
     this.cine.marks.lie(this.ragdolls.pickMesh, this.ragdolls.walkers, cars);
     lapPart(PART.fx);
     // A reel's cars keep the spatter they had: replays don't record it.
