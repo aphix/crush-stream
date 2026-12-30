@@ -21,6 +21,7 @@ import {
   Volume2,
   VolumeX,
   Droplets,
+  History,
   Sparkles,
   Zap,
 } from "lucide-react";
@@ -576,6 +577,10 @@ function DebugSection({ state, engine }: HudProps) {
         <Toggle on={state.showTrackDebug} changed={isChanged(state, "trackDebug")} label="Toggle track debug (node indices, checkpoint gates; place names in the open world)" onClick={() => engine.current?.toggleTrackDebug()}>
           <Route />
           Track
+        </Toggle>
+        <Toggle on={state.showLastTen} changed={isChanged(state, "lastTen")} label="Toggle the Last 10 s button, its key (F8) and the pad's Back held: they save the last ten seconds as a replay" onClick={() => engine.current?.toggleLastTen()}>
+          <History />
+          Last 10 s
         </Toggle>
         {state.openworld ? (
           <>

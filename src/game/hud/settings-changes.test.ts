@@ -111,6 +111,7 @@ describe("given the settings menu, where each setting is a group of HUD fields w
       showRig: true,
       showParticles: true,
       showTrackDebug: true,
+      showLastTen: !INITIAL_HUD.showLastTen,
       showThoughts: true,
       showSociety: true,
       captureTrace: true,

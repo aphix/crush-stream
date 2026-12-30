@@ -20,7 +20,8 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { z } from "zod";
 import type { Sql } from "@/lib/db";
 import { clientIp, RateLimiter } from "../multiplayer/rate-limit.ts";
-import { KINDS, MAX_JSON_BYTES, MAX_WIRE_BYTES, RECEIPT_ALPHABET, RECEIPT_PATTERN, type Kind } from "./kinds.ts";
+import { KIND, KINDS, MAX_JSON_BYTES, MAX_WIRE_BYTES, RECEIPT_ALPHABET, RECEIPT_PATTERN, type Kind } from "./kinds.ts";
+import { writeCapture } from "./capture-file.server.ts";
 
 type GetSql = () => Promise<Sql>;
 
@@ -69,6 +70,7 @@ const envelopeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("bench"), ...common, payload: z.record(z.string(), z.unknown()) }),
   z.object({ kind: z.literal("capture"), ...common, payload: z.looseObject({ samples: z.array(z.unknown()).min(1) }) }),
   z.object({ kind: z.literal("report"), ...common, payload: z.looseObject({ picture: z.string().regex(PICTURE), log: z.array(z.unknown()) }) }),
+  z.object({ kind: z.literal("moment"), ...common, payload: z.looseObject({ picture: z.string().regex(PICTURE), log: z.array(z.unknown()), clip: z.string().regex(CLIP_TEXT).nullable() }) }),
   z.object({
     kind: z.literal("flag"),
     ...common,
@@ -163,7 +165,7 @@ function jsonBytes(wire: Buffer, gzip: boolean): Buffer | 400 | 413 {
   }
 }
 
-async function storePost(wire: Buffer, gzip: boolean, getSql: GetSql): Promise<Response> {
+async function storePost(wire: Buffer, gzip: boolean, getSql: GetSql, files: string | null): Promise<Response> {
   const bytes = jsonBytes(wire, gzip);
   if (typeof bytes === "number") return json({ error: bytes === 413 ? "too large" : "invalid gzip" }, bytes);
   let raw: unknown;
@@ -178,8 +180,9 @@ async function storePost(wire: Buffer, gzip: boolean, getSql: GetSql): Promise<R
   const parsed = envelopeSchema.safeParse(raw);
   if (!parsed.success) return json({ error: "invalid submission" }, 400);
 
-  const body = gzipSync(JSON.stringify(parsed.data)).toString("base64");
   const id = newReceipt();
+  if (parsed.data.kind === KIND.moment && files !== null) return json({ id, file: await writeCapture(files, id, parsed.data) }, 201);
+  const body = gzipSync(JSON.stringify(parsed.data)).toString("base64");
   const sql = await getSql();
   // One statement checks the caps and inserts, so two posts in flight cannot both take the last slot.
   const stored = await sql.query<{ id: string }>(
@@ -194,14 +197,14 @@ async function storePost(wire: Buffer, gzip: boolean, getSql: GetSql): Promise<R
   return json({ id }, 201);
 }
 
-async function handlePost(request: Request, ip: string, getSql: GetSql, now: number): Promise<Response> {
+async function handlePost(request: Request, ip: string, getSql: GetSql, now: number, files: string | null): Promise<Response> {
   if (!limiter.submit(ip, now)) return json({ error: "rate limited" }, 429);
   if (!(request.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) return json({ error: "not JSON" }, 415);
   const encoding = (request.headers.get("content-encoding") ?? "identity").toLowerCase();
   if (encoding !== "identity" && encoding !== "gzip") return json({ error: "unsupported encoding" }, 415);
   const wire = await readCapped(request, MAX_WIRE_BYTES);
   if (!wire) return json({ error: "too large" }, 413);
-  return (await exclusive(() => storePost(wire, encoding === "gzip", getSql))) ?? busy();
+  return (await exclusive(() => storePost(wire, encoding === "gzip", getSql, files))) ?? busy();
 }
 
 /** True when `request` carries exactly the owner token; compared as digests, so the comparison's time leaks nothing about the token. */
@@ -254,11 +257,11 @@ async function handleRead(request: Request, ip: string, getSql: GetSql, ownerTok
   return json({ submissions: rows.map((r) => ({ id: r.id, kind: r.kind, receivedAt: r.received_at, sha: r.sha, size: r.size })) });
 }
 
-/** Request entrypoint for the /api/submissions route. `getSql` is `@/lib/db`'s; `ownerToken` the deploy env's. */
-export async function handleSubmissions(request: Request, getSql: GetSql, ownerToken: string | undefined, now = Date.now()): Promise<Response> {
+/** Request entrypoint for the /api/submissions route. `getSql` is `@/lib/db`'s; `ownerToken` the deploy env's; `files` the folder a capture is written to instead (null: none, it goes to the database). */
+export async function handleSubmissions(request: Request, getSql: GetSql, ownerToken: string | undefined, now = Date.now(), files: string | null = null): Promise<Response> {
   const ip = clientIp(request);
   try {
-    if (request.method === "POST") return await handlePost(request, ip, getSql, now);
+    if (request.method === "POST") return await handlePost(request, ip, getSql, now, files);
     if (request.method === "GET") return await handleRead(request, ip, getSql, ownerToken, now);
     return json({ error: "method not allowed" }, 405);
   } catch (error) {

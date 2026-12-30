@@ -6,6 +6,7 @@ import type { StackConfig } from "../scenes/stack-rig.ts";
 import type { WeatherChoice } from "../world/openworld/weather.ts";
 import type { LabPresetId } from "../scenes/lab.ts";
 import { crushStroke } from "../kernel/physics-core.js";
+import { isLocalHost } from "../kernel/local-host.ts";
 import { RENDERER, type RendererKind } from "../kernel/renderer-kind.ts";
 import { DEFAULT_CONTOUR_STRENGTH } from "../vehicle/normal-smooth.ts";
 import { DEFAULT_REALISM } from "../vehicle/vehicle-classes.ts";
@@ -111,6 +112,9 @@ export type CrashHudState = {
   showRig: boolean;
   showParticles: boolean;
   showTrackDebug: boolean;
+  /** The capture tool is on, and how many times it was pressed: each press has a capture waiting (`CrashEngine.takeLastTen`). */
+  showLastTen: boolean;
+  lastTenPresses: number;
   /** The Debug views' two switches of the open world: what people think over their heads (and one person's whole mind), and the society's numbers. */
   showThoughts: boolean;
   showSociety: boolean;
@@ -347,6 +351,8 @@ export const INITIAL_HUD: CrashHudState = {
   showRig: false,
   showParticles: false,
   showTrackDebug: false,
+  showLastTen: isLocalHost(globalThis.location?.hostname ?? ""),
+  lastTenPresses: 0,
   showThoughts: false,
   showSociety: false,
   showBarrier: false,

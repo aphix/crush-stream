@@ -76,6 +76,7 @@ const BASE_SETTINGS = {
   particles: { section: "debug", label: "Particles", defaults: { showParticles: D.showParticles } },
   capture: { section: "debug", label: "Capture", defaults: { captureTrace: D.captureTrace } },
   trackDebug: { section: "debug", label: "Track", defaults: { showTrackDebug: D.showTrackDebug } },
+  lastTen: { section: "debug", label: "Last 10 s", defaults: { showLastTen: D.showLastTen } },
   thoughts: { section: "debug", label: "Thoughts", defaults: { showThoughts: D.showThoughts } },
   society: { section: "debug", label: "Society", defaults: { showSociety: D.showSociety } },
 } as const satisfies Record<string, Setting>;

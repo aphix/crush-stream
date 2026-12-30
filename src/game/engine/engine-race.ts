@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { applyDrive, COAST, type DriveInput } from "../vehicle/car-drive.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
-import { carClass, classStats, stepGridRev } from "../vehicle/vehicle-classes.ts";
+import { carClass, classStats, HANDLING, stepGridRev } from "../vehicle/vehicle-classes.ts";
+import { OPENWORLD_ID } from "../world/openworld/openworld-constants.ts";
 import type { ContactHit } from "../scenes/engine-props.ts";
 import { propContact } from "../contact/prop-contact.ts";
 import { snapshotAiCar } from "../match/derby.ts";
@@ -677,6 +678,7 @@ export class RaceDirector extends RaceHudLayer {
     const ground = this.track?.ground();
     if (this.free && ground) {
       this.freeDrivers?.drive(cars);
+      if (this.keepsLast) this.recordRoam(cars);
       for (let i = 0; i < cars.length; i++) {
         const car = cars[i]!;
         const own = i === this.self && this.host.seat.mode === "drive" && this.host.seat.carIndex === i;
@@ -762,6 +764,15 @@ export class RaceDirector extends RaceHudLayer {
     }
   }
 
+  /** Free roam as the recorder keeps it: with nobody a racer no moment makes a highlight, and the city's wrecks slide with no bleed (`settleStep`). */
+  private recordRoam(cars: readonly DeformableCar[]): void {
+    const { recorder } = this;
+    const { id } = this.track!;
+    if (!this.host.runsCars()) return;
+    if (!recorder.on || recorder.courseId !== id) recorder.begin(id, HANDLING.realism, id !== OPENWORLD_ID && this.host.bleeds(), 0, (i) => (i === this.self ? "You" : `Car ${i}`), this.look);
+    recorder.startStep(cars);
+  }
+
   /** The pedal (0–1) a human holds on car `i` before the green, which the sim answers with the brakes: this browser's driver's gas, or a peer's throttle the host was sent. Only the revs read it (`DeformableCar.gridRev`). */
   private gridPedal(i: number): number {
     if (this.entrants[i]!.kind === "remote") return Math.max(0, this.remote[i]!.throttle);
@@ -789,10 +800,13 @@ export class RaceDirector extends RaceHudLayer {
   /** End of a physics step of `dt` s, which the world ran on the schedule `shape` with the lone cars `lone` (`World.shape`, `World.loners`): rules step, deaths, respawns. */
   step(dt: number, shape: number, lone: number): void {
     const s = this.session;
-    if (!s) return;
+    const cars = this.host.live();
+    if (!s) {
+      if (this.keepsLast && this.free && this.host.runsCars()) this.recorder.endStep(cars, dt, shape, lone);
+      return;
+    }
     // Before any return: a squad that stands still is drawn still.
     this.squad?.between.keep(this.squad.table);
-    const cars = this.host.live();
     if (s.phase === "finished") {
       this.markGhosts(s);
       // Over: a race's patrol goes on (a cop no racer is left to chase goes once unseen), and the recorder for the last thrown driver's hold (`CrashRecorder.over`): the reel goes out when it ends.

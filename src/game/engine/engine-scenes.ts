@@ -847,6 +847,7 @@ export abstract class EngineScenes extends EngineMinigames {
     },
     wall: (index, i, closing, x, z) => {
       this.noteHit(i, closing);
+      if (this.showLastTen) this.race.recorder.wallHit(i, closing, x, z);
       if (this.audioOn) this.heardSolid(i, closing, x, z, derbyBoxMat(index));
     },
   };
