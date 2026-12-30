@@ -21,7 +21,7 @@ import { learn, memoryAt } from "./rumor-memory.ts";
 import { NO_NEWS, RUMOR, RUMOR_SLOTS } from "./rumor-table.ts";
 import { rumorLines } from "./rumor-words.ts";
 import { isDwelling } from "./society-reactions.ts";
-import { putNews } from "./society-rumors.ts";
+import { placeOfDeed, putNews } from "./society-rumors.ts";
 import { createCityState, createResident } from "./society.ts";
 import { stageResident } from "./society.test-util.ts";
 
@@ -329,11 +329,13 @@ describe("given a player people speak of", () => {
   });
 
   // mutation: sed -i 's/facesNowhere ? ground.width : ground.depth/ground.depth/; s/facesNowhere ? ground.depth : ground.width/ground.width/' src/game/ai/civilians/society-rumors.ts
+  // mutation: sed -i 's/^    const metres = metresOff(state, place, x, z);/    const metres = 0;/' src/game/ai/civilians/society-rumors.ts
   // mutation: sed -i 's/^const SEEN_WITHIN = 24;/const SEEN_WITHIN = 240;/' src/game/ai/civilians/society-rumors.ts
   it("when he hurts somebody in the park, then whoever stands on the street at either end of it saw it, and nobody blocks away", () => {
     const state = newCity();
     const park = map.places.findIndex((place) => place.name === PARK_NAME);
     const { x: middle, z: line, width, depth } = map.places[park]!;
+    for (const end of [-1, 1]) expect(placeOfDeed(state, middle + (end * width) / 2 - end * 4, line), "the place of what happens on its path, 4 m from its end").toBe(park);
     // Doors across the street from it, 40 m or more along it from its middle, and one blocks off.
     const doorAt = (from: number, to: number): number => map.places.findIndex(({ doorNode, doorX, doorZ }) => doorNode >= 0 && doorX - middle > from && doorX - middle < to && Math.abs(doorZ - line) < depth / 2 + 20);
     const street = people(state, 3) as [number, number, number];

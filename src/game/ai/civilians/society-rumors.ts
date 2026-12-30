@@ -81,6 +81,24 @@ function metresOff(state: CityState, place: number, x: number, z: number): numbe
   return hypot2(Math.max(0, ahead), Math.max(0, aside));
 }
 
+/** The place whose ground (x, z) is on or nearest to; of several there (a court in the park, flats in one house) the one whose middle is nearest. */
+export function placeOfDeed(state: CityState, x: number, z: number): number {
+  const { placeCount, doorNode, placeX, placeZ } = state.index;
+  let best = NO_PLACE;
+  let least = Infinity;
+  let leastMiddle = Infinity;
+  for (let place = 0; place < placeCount; place++) {
+    if (doorNode[place]! < 0) continue;
+    const metres = metresOff(state, place, x, z);
+    const middle = hypot2(placeX[place]! - x, placeZ[place]! - z);
+    if (metres > least || (metres === least && middle >= leastMiddle)) continue;
+    best = place;
+    least = metres;
+    leastMiddle = middle;
+  }
+  return best;
+}
+
 /** Whether `resident` sees what happens at `place`: she is in it, or out of doors near it. */
 function canSee(state: CityState, resident: number, place: number, tick: number): boolean {
   const base = resident * RESIDENT_INT_STRIDE;

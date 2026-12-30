@@ -24,11 +24,10 @@ import { TRAIT, traitOf } from "../ai/civilians/civilian-traits.ts";
 import { StreetFights } from "../ai/civilians/street-fights.ts";
 import { ClientCrowdClock } from "../ai/civilians/crowd-clock.ts";
 import { gameHourAtMinute, gameMinuteAt, secondsOfGameMinutes, tickAt } from "../ai/civilians/civilian-clock.ts";
-import { nearestPlaceTo } from "../ai/civilians/civilian-map-index.ts";
 import { playerOwner } from "../ai/civilians/dog-table.ts";
 import { copLine } from "../ai/civilians/rumor-words.ts";
 import { officerText } from "../ai/openworld-auto/cop-words.ts";
-import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, NEWS, NO_PLACE, PLAYER_ACTORS, PLAYER_KO_BLOWS, PLAYER_KO_WINDOW, PLAYER_PUNCH_REACH, PLAYER_PUNCH_SPEED, SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, NEWS, PLAYER_ACTORS, PLAYER_KO_BLOWS, PLAYER_KO_WINDOW, PLAYER_PUNCH_REACH, PLAYER_PUNCH_SPEED, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { fillAwakeAtHomes } from "../ai/civilians/society-awake.ts";
 import { ImaginedHouseholds } from "../ai/civilians/society-households.ts";
 import { HomeLights } from "../present/facade-homes.ts";
@@ -94,6 +93,7 @@ import { sweptWay } from "../ai/civilians/city-transit.ts";
 import { animalPoses, animalRow } from "../ai/civilians/dog-spot.ts";
 import { handFedSubject } from "../ai/civilians/society-dogs.ts";
 import { litterKindAt, litterNear } from "../ai/civilians/society-litter.ts";
+import { placeOfDeed } from "../ai/civilians/society-rumors.ts";
 import { type Bodies, type Holder, leashHandOf, NO_TABLE, poseHeld } from "../present/hand-grips.ts";
 import { HELD, heldItem, itemOfLitter, type LitterName } from "../world/openworld/held-items.ts";
 import { OpenWorldGaze } from "./engine-openworld-gaze.ts";
@@ -1081,7 +1081,7 @@ export class OpenWorldDirector {
 
   /** Player `actor` did something at (x, z) that people will talk about (`NEWS`). */
   private raiseDeed(crowd: CivilianCrowd, news: number, actor: number, x: number, z: number): void {
-    crowd.raiseNews(news, playerOwner(actor), nearestPlaceTo(crowd.state.index, x, z, NO_PLACE));
+    crowd.raiseNews(news, playerOwner(actor), placeOfDeed(crowd.state, x, z));
   }
 
   /** Player `actor` hurt somebody at (x, z): people speak of it, and of a spree as one thing. */
