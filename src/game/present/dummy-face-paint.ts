@@ -17,16 +17,18 @@ const head = measureHead(restFits().man);
 const face = hisFace();
 /** Metres a face cell spans, across and up. */
 const FACE_METRES = [2 * FACE_HALF_WIDTH, printTall()] as const;
-/** The nose is drawn hanging from the paint's origin: its tip's light and its nostrils this far under it (m). */
+/** The nose is drawn hanging from the paint's origin: its tip's light this far under it (m), its nostrils where the skin has them. */
 const TIP_Y = -0.0375;
-const NOSTRIL_Y = -0.0498;
 const ORIGIN = face.tip.print - TIP_Y;
+const NOSTRIL_Y = face.nostrils.print - ORIGIN;
 const ORIGIN_V = printV(ORIGIN);
 /** The eyes' middles, out from the face's and over the origin, the brows' crest and the mouth's line (m). */
 const EYE_X = 2 * FACE_HALF_WIDTH * EYE_U;
 const EYE_Y = face.eyes.print - ORIGIN;
 const BROW_Y = face.brows.print - ORIGIN;
 const MOUTH_Y = face.mouth.print - ORIGIN;
+/** The hollow between nose and lips lies this far (m) over the mouth's line. */
+const PHILTRUM_OVER = 0.0195;
 /** The paint is whole where a pixel is under the first (m) and gone over the second: there the picture has a texel a pixel, so nobody pays for it down the street. */
 const PAINT_WHOLE = 0.0024;
 const PAINT_GONE = 0.0042;
@@ -56,8 +58,9 @@ export const PAINT_LOOK = {
   eyeY: asPrinted(EYE_Y),
   browY: asPrinted(BROW_Y),
   tipY: TIP_Y,
-  nostrilY: NOSTRIL_Y,
+  nostrilY: asPrinted(NOSTRIL_Y),
   mouthY: asPrinted(MOUTH_Y),
+  philtrumY: asPrinted(MOUTH_Y + PHILTRUM_OVER),
   whole: PAINT_WHOLE,
   gone: PAINT_GONE,
   eyeball: EYEBALL,
@@ -190,8 +193,8 @@ FacePaint paintFace(vec3 skin, vec2 p, float t, int slot, int word) {
     face.colour = mix(face.colour, hair * vec3(1.04, 0.95, 0.86) * (0.45 + 0.75 * faceStrand(p + 0.011, t)), 0.9 * cover);
   }
 
-  // Brows: an arch, thick at the nose and thin at the temple, its hairs leaning outward.
-  float arch = 0.0008 * hers - 7.0 * pow(q.x - 0.0420, 2.0) - 0.42 * max(0.0, q.x - 0.0505) + 0.0012 * (made.y - 0.5);
+  // Brows: an arch, thick at the nose and thin at the temple, its hairs leaning outward. It hardly falls toward the nose: one that does is a frown.
+  float arch = 0.0010 + 0.0008 * hers - (q.x < 0.0420 ? 2.5 : 7.0) * pow(q.x - 0.0420, 2.0) - 0.42 * max(0.0, q.x - 0.0505) + 0.0012 * (made.y - 0.5);
   float taper = smoothstep(0.0085, 0.0170, q.x) * (1.0 - 0.8 * smoothstep(0.0400, 0.0640, q.x));
   float thick = mix(0.0022, 0.0048, made.x) * (1.0 - 0.42 * hers) * (0.35 + 0.65 * taper) * (1.0 + 0.2 * old * (1.0 - hers));
   float lean = mix(0.9, 0.18, smoothstep(0.012, 0.045, q.x));
@@ -234,12 +237,12 @@ FacePaint paintFace(vec3 skin, vec2 p, float t, int slot, int word) {
   float wingtip = hers * faceLine(e.y - 0.0010 - 0.55 * (e.x - 0.0135), 0.0008 + 0.0005 * lips.w, t) * faceBand(e.x, 0.0135, 0.0168 + 0.0025 * lips.w, 0.0010);
   face.colour = mix(face.colour, vec3(0.014, 0.009, 0.007), min(1.0, (0.92 * lash + 0.8 * wingtip)));
   face.colour *= 1.0 - (0.34 + 0.2 * lips.w) * faceLine(e.y - min(lower, 0.0004), 0.0007, t) * corners;
-  face.relief += 0.0012 * faceSpot(e, vec2(0.0), vec2(0.0125, 0.0070)) - 0.0008 * faceSpot(q, vec2(0.0, -0.0610), vec2(0.0032, 0.0065));
+  face.relief += 0.0012 * faceSpot(e, vec2(0.0), vec2(0.0125, 0.0070)) - 0.0008 * faceSpot(q, vec2(0.0, ${n(MOUTH_Y + PHILTRUM_OVER)}), vec2(0.0032, 0.0065));
 
   // Mouth: a bowed upper lip, a fuller lower one, the parting line between them and its corners.
   float corner = (0.0250 - 0.0020 * hers - 0.0030 * child) * (0.93 + 0.14 * fract(made.z * 7.0));
   float k = clamp(q.x / corner, 0.0, 1.0);
-  float m = q.y - ${n(MOUTH_Y)} + 0.0009 * faceSpot(q, vec2(0.0, ${n(MOUTH_Y)}), vec2(0.0050, 0.1)) - (0.0004 + 0.0021 * spirits) * k * k;
+  float m = q.y - ${n(MOUTH_Y)} + 0.0009 * faceSpot(q, vec2(0.0, ${n(MOUTH_Y)}), vec2(0.0050, 0.1)) - (0.0018 + 0.0018 * spirits) * k * k;
   float full = (0.60 + 0.70 * made.y) * (0.90 + 0.26 * hers) * (1.0 - 0.38 * old);
   float bow = 1.0 - 0.26 * exp(-pow(q.x / 0.0028, 2.0)) + 0.10 * exp(-pow((q.x - 0.0058) / 0.0030, 2.0));
   // The relief is the lip's without its bow: a notch in it was a steep little slope that shone white.

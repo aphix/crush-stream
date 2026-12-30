@@ -175,12 +175,8 @@ function scoopSlope(scoop: Vec4, aside: Scalar): Scalar {
   return asNode(climb.add(aside.mul(scoopDip(aside)).mul((4 * dip) / dipHalf ** 2)), "float");
 }
 
-/** `dollNeckHeight`: the height the neckline is read against at rest point `p`, whose height on her is `hers`. */
-function neckHeightOf(scoop: Vec4, p: Rgb, hers: Scalar): Scalar {
-  const { herLow, herChestGain, herAside, herUp } = DOLL_LOOK.scoopNeck;
-  const share = step(0, p.z).mul(float(1).sub(smoothstep(herAside[0], herAside[1], abs(p.x)))).mul(float(1).sub(smoothstep(herUp[0], herUp[1], p.y)));
-  return asNode(select(neckPowerOf(scoop).equal(DOLL_LOOK.roundNeck), p.y, mix(p.y, scoop.x.add(hers.sub(herLow).mul(herChestGain)), share)), "float");
-}
+/** `dollNeckPoint`: the rest point the neckline is read at, `p` of the man's for a crew neck and `hers` for a scoop. */
+const neckPointOf = (scoop: Vec4, p: Rgb, hers: Rgb): Rgb => asNode(select(neckPowerOf(scoop).equal(DOLL_LOOK.roundNeck), p, hers), "vec3");
 
 /** `dollNeckline`: skin above this height over rest point `p`, cloth below. */
 function necklineOver(scoop: Vec4, p: Rgb): Scalar {
@@ -210,11 +206,11 @@ function scoopHemOf(scoop: Vec4, p: Rgb, n: Rgb): Scalar {
 /** A body region's colour and the garment it picked: the slot's cuts put the rest point in bare skin, the top, the trousers or the shoes. */
 type Cut = { colour: Rgb; pick: Int };
 
-function cutOf(row: RowReader, slot: Int, p: Rgb, neckHeight: Scalar, region: Vec4): Cut {
+function cutOf(row: RowReader, slot: Int, p: Rgb, neck: Rgb, region: Vec4): Cut {
   const { pick } = DOLL_LOOK;
   const cuts = row(CUTS_AT, slot);
   const scoop = row(CUTS_AT + 1, slot);
-  const scooped = neckHeight.greaterThan(necklineOver(scoop, p));
+  const scooped = neck.y.greaterThan(necklineOver(scoop, neck));
   const torso = asNode(select(p.y.lessThan(cuts.z), int(pick.PANTS), select(scooped, int(pick.BARE), int(pick.TOP))), "int");
   const arm = asNode(select(p.y.lessThan(cuts.x), select(isGloved(scoop), int(pick.SHOES), int(pick.BARE)), int(pick.TOP)), "int");
   const leg = asNode(select(p.y.lessThan(cuts.y), int(pick.BARE), int(pick.PANTS)), "int");
@@ -229,7 +225,7 @@ function cutOf(row: RowReader, slot: Int, p: Rgb, neckHeight: Scalar, region: Ve
 }
 
 /** What the vertex stage hands the fragment: `own` is the rest point in her own build, `wrapped` how much of it a cast or a bandage is on, `word` her marks. */
-type DollVaryings = { print: Vec4; role: Int; region: Vec4; colour: Rgb; slot: Int; hidden: Scalar; neckHeight: Scalar; own: Rgb; wrapped: Scalar; word: Int };
+type DollVaryings = { print: Vec4; role: Int; region: Vec4; colour: Rgb; slot: Int; hidden: Scalar; neck: Rgb; own: Rgb; wrapped: Scalar; word: Int };
 
 /** A role with its body bit fits this many bits of the flat varying; the marks word lies over them. */
 const ROLE_BITS = 6;
@@ -245,13 +241,13 @@ function vertexVaryings(row: RowReader, slot: Int, { own, wrapped }: { own: Rgb;
   const isGlove = role.equal(ROLE.SKIN).and(positionGeometry.y.lessThanEqual(neckSkinFrom)).and(isGloved(scoop));
   const region = bodyMesh.mul(vec4(flag(role.equal(ROLE.SHIRT).or(role.equal(ROLE.SKIN).and(positionGeometry.y.greaterThan(neckSkinFrom)))), flag(role.equal(ROLE.ARM).or(isGlove)), flag(role.equal(ROLE.LEGS)), flag(role.equal(ROLE.SHOE))));
   const total = region.x.add(region.y).add(region.z).add(region.w);
-  const neckHeight = neckHeightOf(scoop, positionGeometry, attribute(SHAPE_WOMAN_ATTRIBUTE, "vec4").y);
-  const cut = cutOf(row, slot, positionGeometry, neckHeight, asNode(region, "vec4"));
+  const neck = neckPointOf(scoop, positionGeometry, asNode(attribute(SHAPE_WOMAN_ATTRIBUTE, "vec4").xyz, "vec3"));
+  const cut = cutOf(row, slot, positionGeometry, neck, asNode(region, "vec4"));
   const bareColour = row(role.add(PALETTE_AT), slot).rgb;
   const hiddenA = select(int(bones.x.add(0.5)).lessThanEqual(viewHiddenLastPart), float(1).sub(bones.z), float(0));
   const hiddenB = select(int(bones.y.add(0.5)).lessThanEqual(viewHiddenLastPart), bones.z, float(0));
-  // WebGPU passes at most 16 varyings between the stages, so two floats share one, and so do the flat numbers.
-  const smooth = varying(vec2(hiddenA.add(hiddenB), neckHeight));
+  // WebGPU passes at most 16 varyings between the stages, so a float and a point share one, and so do the flat numbers.
+  const smooth = varying(vec4(neck, hiddenA.add(hiddenB)));
   const bodyRole = role.add(int(bodyMesh).mul(onBodyMesh));
   const flat = varying(ivec2(bodyRole.add(wordOf(row, slot).mul(2 ** ROLE_BITS)), slot)).setInterpolation(THREE.InterpolationSamplingType.FLAT);
   const body = asNode(varying(vec4(own, wrapped)), "vec4");
@@ -265,8 +261,8 @@ function vertexVaryings(row: RowReader, slot: Int, { own, wrapped }: { own: Rgb;
     region: asNode(varying(region).setInterpolation(THREE.InterpolationSamplingType.PERSPECTIVE, THREE.InterpolationSamplingMode.CENTROID), "vec4"),
     colour: asNode(varying(select(total.greaterThan(0), cut.colour, bareColour)), "vec3"),
     slot: asNode(flat.y, "int"),
-    hidden: smooth.x,
-    neckHeight: smooth.y,
+    hidden: smooth.w,
+    neck: smooth.xyz,
     own: body.xyz,
     wrapped: body.w,
     word: asNode(flat.x.shiftRight(ROLE_BITS), "int"),
@@ -483,15 +479,16 @@ function dollShading(dolls: THREE.Texture, viewHidden: { value: number }, vertex
   const row = held.texels(load);
   const point = positionGeometry;
   const normal = normalize(normalGeometry);
-  const { colour: cutColour, pick } = cutOf(row, v.slot, point, v.neckHeight, v.region);
+  const { colour: cutColour, pick } = cutOf(row, v.slot, point, v.neck, v.region);
   const cut: Cut = { colour: cutColour, pick: held.hold(pick) };
   const onBody = asNode(min(v.region.x.add(v.region.y).add(v.region.z).add(v.region.w), 1), "float");
   const { fabric: woven, roleHere, kit } = fabricOf(v, row, cut);
   const fabric = held.hold(woven);
   const weave = weaveOf(held, fabric, point, asNode(normal, "vec3"));
   const decal = decalOf(held, v, kit, point, asNode(normal, "vec3"), onBody, cut, row);
-  // Over a crew neck `neckHeight` is the rest point's own height (`neckHeightOf`), so it stands for both of the GLSL's (`dollNeckP`).
-  const rib = ribOf(held, row(CUTS_AT + 1, v.slot), v, cut, onBody, asNode(vec3(point.x, v.neckHeight, point.z), "vec3"), asNode(normal, "vec3"));
+  const scoop = row(CUTS_AT + 1, v.slot);
+  const neckNormal = select(neckPowerOf(scoop).equal(DOLL_LOOK.roundNeck), normal, held.hold(asNode(normalize(cross(dFdx(v.neck), dFdy(v.neck))), "vec3")));
+  const rib = ribOf(held, scoop, v, cut, onBody, v.neck, asNode(neckNormal, "vec3"));
   const isCloth = rib.down.greaterThan(0);
   // What the pixel takes of the far side of a scoop's edge: skin's where its middle is cloth, cloth's where it is skin.
   const bleed = select(rib.over.greaterThan(0), row(PALETTE_AT + ROLE.SHIRT, v.slot).rgb.sub(row(PALETTE_AT + ROLE.SKIN, v.slot).rgb).mul(rib.over).mul(select(isCloth, float(-1), float(1))), vec3(0));

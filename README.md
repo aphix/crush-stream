@@ -198,9 +198,7 @@ The four NCS releases are music provided by NoCopyrightSounds. Every song is cre
 - The moon's face: the [CGI Moon Kit](https://science.nasa.gov/svs/cgi-moon-kit/) color map (NASA's Scientific Visualization Studio, Ernie Wright; Lunar Reconnaissance Orbiter camera data, Arizona State University), free to use
   under NASA's [media guidelines](https://www.nasa.gov/nasa-brand-center/images-and-media/); its near side, 256 x 256, is `public/sky/moon.webp`.
 - Ragdolls: the approach of [rapierjs-ragdoll](https://github.com/mattvb91/rapierjs-ragdoll), MIT, rewritten for this engine.
-- People's bodies: edited from [BaseMesh3d](https://basemesh3d.com/)'s slender man, slender woman and obese man base meshes (TurboSquid Standard
-  License), credited in the game's Credits dialog. The source OBJs are not in this repository (the licence covers using them in the game, not
-  passing the files on): put them in `assets-src/` to re-bake `src/game/present/dummy-bodies.ts` with `scripts/bake-dummy-bodies.mjs`.
+- People's bodies: shaped from [MakeHuman](https://github.com/makehumancommunity/makehuman)'s base mesh, targets and weights, CC0, by `scripts/bake-dummy-bodies.mjs` (it fetches them).
 - Sky, print and rim shaders: functions after [shader-skills](https://github.com/gokayfem/shader-skills), MIT, reimplemented for the dome, the composite pass and the people's material.
 - Residents' thoughts (Minds): [needle-rs](https://github.com/geekgineer/needle-rs) 0.3.1 by Abdalrahman Ibrahim, MIT, an independent
   re-implementation of [Needle](https://github.com/cactus-compute/needle) by Cactus Compute (Apache-2.0, no code of it shipped); the

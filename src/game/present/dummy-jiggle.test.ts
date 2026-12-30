@@ -126,7 +126,8 @@ function landmarks(mesh: DummyMesh): { tip: number; back: number } {
   const shape = mesh.geometry.getAttribute("shapeWoman");
   let [tip, back] = [0, -1];
   for (let i = 0; i < BODY_VERTICES; i++) {
-    if (kinds.getZ(i) > kinds.getZ(tip)) tip = i;
+    // Many share the whole lag: her breast's front is the foremost of them.
+    if (kinds.getZ(i) > kinds.getZ(tip) || (kinds.getZ(i) === kinds.getZ(tip) && shape.getZ(i) > shape.getZ(tip))) tip = i;
     const isBack = kinds.getZ(i) === 0 && kinds.getW(i) === 0 && shape.getY(i) > BACK_FROM && shape.getY(i) < BACK_TO;
     if (isBack && (back < 0 || shape.getZ(i) < shape.getZ(back))) back = i;
   }

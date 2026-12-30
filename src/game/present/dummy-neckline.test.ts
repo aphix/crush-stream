@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { driverLook, OUTFIT, type DriverLook } from "./driver-look.ts";
 import { drawnRows } from "./dummy-pose.test-util.ts";
-import { edgeSamples, heightReversals, highestCloth, highestPeak, litFragment, neckColumns, neckRing, neckShaderOf, scoopOf } from "./dummy-neckline.test-util.ts";
+import { bareUnderCollar, edgeSamples, heightReversals, highestCloth, highestPeak, litFragment, neckColumns, neckRing, neckShaderOf, scoopOf } from "./dummy-neckline.test-util.ts";
 import { figureIn, type PoseName } from "./dummy-posed.test-util.ts";
 import { ROLE } from "./dummy-rig.ts";
 
@@ -124,6 +124,24 @@ describe("given the groove that ends a crew neck's rib", () => {
 
   it("when he is near, then it is whole in its middle and gone 3 mm to each side", () => {
     expect([-0.003, 0, 0.003].map((off) => groove(off, 0.001))).toEqual([0, 1, 0]);
+  });
+});
+
+/** The collar is looked at from every this many degrees round the neck, and this much skin (m) under it may show: two steps of the look. */
+const COLLAR_BEARING = 6;
+const BARE_UNDER_COLLAR = 0.003;
+
+describe("given people in a uniform and in a suit, looked at from all round, from a little below to well above", () => {
+  const people = { "a man": {}, "a woman": { woman: true }, "a portly man": { portly: true } } as const;
+
+  // mutation: sed -i '/^  \[0.056, 0.05, 0.024, 0.006\],$/d' src/game/present/dummy-uniform.ts
+  it("when each stands, then no skin shows between the collar and the cloth under it: a cop's collar ended in the air over a crescent of bare neck 2 cm high", () => {
+    for (const [who, build] of Object.entries(people)) {
+      for (const [wear, cop, outfit] of [["a police uniform", true, OUTFIT.UNIFORM], ["a uniform", false, OUTFIT.UNIFORM], ["a suit", false, OUTFIT.SUIT]] as const) {
+        const { most, bearing } = bareUnderCollar(figureIn("rest", cop, { ...MAN, ...build, outfit }), COLLAR_BEARING);
+        expect(most, `${who} in ${wear}: skin under the collar (m), at ${bearing} degrees round the neck`).toBeLessThanOrEqual(BARE_UNDER_COLLAR);
+      }
+    }
   });
 });
 

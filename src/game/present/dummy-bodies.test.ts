@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { Misses } from "../kernel/misses.test-util.ts";
+import { BODY_VERTICES, bodyIndex, bodyPositions, bodyShare } from "./dummy-bodies.ts";
 import { BUST, restFits } from "./dummy-fit.ts";
 import { surfaceZ } from "./dummy-loft.ts";
 
@@ -20,10 +22,36 @@ function lineAt(rest: Float32Array, x: number): number {
   return top;
 }
 
+/** The drawn body may be a tenth dearer than the 8,040 triangles people's bodies had first. */
+const MOST_TRIANGLES = 8844;
+/** The bake keeps a tenth of a millimetre. */
+const QUANTUM = 1e-4;
+
+describe("given the baked bodies", () => {
+  // mutation: sed -i 's/^const HALF_VERTICES = .1772, 398.;/const HALF_VERTICES = [2000, 398];/' scripts/bake-dummy-bodies.mjs && node scripts/bake-dummy-bodies.mjs
+  it("when the shared skin's triangles are counted, then a person costs no more than a tenth over what one did", () => {
+    expect(bodyIndex().length / 3, "triangles").toBeGreaterThan(8000);
+    expect(bodyIndex().length / 3, "triangles").toBeLessThanOrEqual(MOST_TRIANGLES);
+  });
+
+  // mutation: sed -i 's/(axis === 0 \&\& i >= kept.length \* 3 ? -1 : 1)/(axis === 0 \&\& i >= kept.length * 3 ? -1.01 : 1)/' scripts/bake-dummy-bodies.mjs && node scripts/bake-dummy-bodies.mjs
+  it("when each is held to a mirror, then every vertex has one across the middle at the same height and depth that goes with the same bones as far", () => {
+    const shares = (["arm", "elbow", "knee"] as const).map((joint) => bodyShare(joint));
+    const misses = new Misses();
+    for (const shape of ["slenderMan", "slenderWoman", "obeseMan"] as const) {
+      const p = bodyPositions(shape);
+      const placeOf = (v: number, side: number): string => [side * p[v * 3]!, p[v * 3 + 1]!, p[v * 3 + 2]!].map((n) => Math.round(n / QUANTUM) + 0).concat(shares.map((share) => share[v]!)).join(",");
+      const places = new Set(Array.from({ length: BODY_VERTICES }, (_, v) => placeOf(v, 1)));
+      for (let v = 0; v < BODY_VERTICES; v++) if (!places.has(placeOf(v, -1))) misses.note(`the ${shape}'s vertex ${v} at ${placeOf(v, 1)}`);
+    }
+    expect(misses.count, misses.report("vertices with a mirror image")).toBe(0);
+  });
+});
+
 describe("given a man at rest", () => {
   const { rest } = fits.man;
 
-  // mutation: sed -i 's/^  armIn: 0.0286,/  armIn: 0,/' src/game/present/dummy-physique.ts
+  // mutation: sed -i 's/shoulder: vec(0.216, 1.319, -0.008), elbow: vec(0.23,/shoulder: vec(0.25, 1.319, -0.008), elbow: vec(0.264,/' scripts/lib/human-shapes.mjs && node scripts/bake-dummy-bodies.mjs
   it("when he is measured across the shoulders, then he is at most 55 cm wide and his upper arm hangs within 2 cm of his chest: he was 59 wide, with daylight under the arm", () => {
     const widest = 2 * Math.max(...[1.24, 1.28, 1.32, 1.36].flatMap((y) => acrossAt(rest, y, () => true)));
     expect(widest, "across both arms (m)").toBeLessThan(0.55);
@@ -33,14 +61,14 @@ describe("given a man at rest", () => {
     }
   });
 
-  // mutation: sed -i 's/^  cap: 0.025,/  cap: 0,/' src/game/present/dummy-physique.ts
+  // mutation: sed -i 's/shoulder: vec(0.216, 1.319,/shoulder: vec(0.216, 1.39,/' scripts/lib/human-shapes.mjs && node scripts/bake-dummy-bodies.mjs
   it("when his shoulder line is followed from the neck to the arm, then it falls: 24 cm out it is at least 8 cm under where it leaves the neck", () => {
     expect(lineAt(rest, 0.12) - lineAt(rest, 0.24), "how far the line falls (m)").toBeGreaterThan(0.08);
   });
 });
 
 describe("given a woman at rest", () => {
-  // mutation: sed -i 's/^const BUST_POWER_DOWN = 0.7;/const BUST_POWER_DOWN = 1.3;/; s/^const BUST_FADE = 0.6;/const BUST_FADE = 0.4;/' src/game/present/dummy-curves.ts
+  // mutation: sed -i 's/down: 0.7, fades: 0.6 }/down: 1.3, fades: 0.4 }/' scripts/lib/fitted-top.mjs && node scripts/bake-dummy-bodies.mjs
   it("when her bust is read down its middle line, then it is round underneath: 4 cm below its centre it still stands out over two thirds of its height, where a cone would have fallen away", () => {
     const out = (down: number): number => surfaceZ(fits.woman, BUST.x, BUST.y - down) - BUST.wall;
     expect(out(0.04) / out(0), "its height 4 cm under its centre, as a share of its own").toBeGreaterThan(0.68);

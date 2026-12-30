@@ -163,12 +163,12 @@ function noseOf(look: DriverLook): { sunk: number; proud: number; under: number;
 }
 
 describe("given the nose on a head", () => {
-  // mutation: sed -i 's/y: 1.619, wide: 0.008, tall: 0.014, forward: 0.0018/y: 1.619, wide: 0.008, tall: 0.014, forward: 0/' src/game/present/dummy-face-sculpt.ts
+  // mutation: sed -i 's/tall: 0.014, forward: 0.0022/tall: 0.014, forward: -0.002/' scripts/lib/face-form.mjs && node scripts/bake-dummy-bodies.mjs
   it("when a man's or a portly man's is read up from its tip, then its bridge runs into the brow with no more of a dip than the sculptor's own 2.6 mm", () => {
     for (const who of ["man", "portly man"]) expect(noseOf(PEOPLE[who]!).sunk, `${who}: how far the bridge sinks behind the brow (m)`).toBeLessThan(0.0026);
   });
 
-  // mutation: sed -i 's/y: 1.588, wide: 0.012, tall: 0.008, forward: 0.0045/y: 1.588, wide: 0.012, tall: 0.008, forward: 0/' src/game/present/dummy-face-sculpt.ts
+  // mutation: sed -i 's/\[0.026, 0.0148\]/[0.026, 0.0048]/' scripts/lib/face-form.mjs && node scripts/bake-dummy-bodies.mjs
   it("when a man's or a woman's is read from the side, then its tip is neither cut off nor a beak and the nostrils are on its underside, not its front", () => {
     for (const who of ["man", "woman"]) {
       const { proud, under } = noseOf(PEOPLE[who]!);
@@ -178,7 +178,7 @@ describe("given the nose on a head", () => {
     }
   });
 
-  // mutation: sed -i 's/up: 0.017, breadth: 0.18,/up: 0.017, breadth: 0,/' src/game/present/dummy-person.ts
+  // mutation: sed -i 's/up: 0.017, breadth: 0.21,/up: 0.017, breadth: 0,/' src/game/present/dummy-person.ts
   it("when many people's are measured, then some are wider than others, none is pinched and every one lies between the eyes", () => {
     for (const who of ["man", "woman"]) {
       const halves = Array.from({ length: 12 }, (_, k) => noseOf({ ...PEOPLE[who]!, who: 100 + 37 * k }).half);
@@ -188,7 +188,7 @@ describe("given the nose on a head", () => {
     }
   });
 
-  // mutation: sed -i 's/narrowChild: 0.22,/narrowChild: 0,/' src/game/present/dummy-person.ts
+  // mutation: sed -i 's/narrowChild: 0.25,/narrowChild: 0,/' src/game/present/dummy-person.ts
   it("when a boy's is measured beside that of a man with the same draws, then for the size of his face it is narrower and stands out less", () => {
     const [man, boy] = [noseOf(PEOPLE.man!), noseOf({ ...PEOPLE.boy!, who: PEOPLE.man!.who })];
     expect(boy.half / boy.eyes, "a boy's width against his eyes'").toBeLessThan((0.93 * man.half) / man.eyes);
@@ -202,7 +202,7 @@ function stands(fit: Fit, y: number, reach: number): number {
 }
 
 describe("given the lower half of a face", () => {
-  // mutation: sed -i 's/tall: 0.01, forward: 0.003 }/tall: 0.01, forward: 0 }/; s/tall: 0.0095, forward: 0.0028/tall: 0.0095, forward: 0/' src/game/present/dummy-face-sculpt.ts
+  // mutation: sed -i 's/\[0.038, 0.0132\]/[0.038, 0.0172]/' scripts/lib/face-form.mjs && node scripts/bake-dummy-bodies.mjs
   it("when it is read down its middle, then the lips stand out and a groove lies under them", () => {
     for (const [who, fit] of Object.entries(restFits())) {
       const mouth = measureFace(fit).mouth.own;
@@ -212,7 +212,7 @@ describe("given the lower half of a face", () => {
     }
   });
 
-  // mutation: sed -i 's/forward: 0.003, up: 0.003 }/forward: 0.003 }/' src/game/present/dummy-face-sculpt.ts
+  // mutation: sed -i 's/\[0.068, 0.0278\]/[0.068, 0.0178]/' scripts/lib/face-form.mjs && node scripts/bake-dummy-bodies.mjs
   it("when the man's is held against the cone every crew neck is cut by, then his chin is clear of it: a chin inside it is drawn as shirt", () => {
     const { rest, neckWeight } = restFits().man;
     let least = Infinity;
@@ -223,7 +223,7 @@ describe("given the lower half of a face", () => {
     expect(least, "the nearest his head comes to it (m)").toBeGreaterThan(0.0005);
   });
 
-  // mutation: sed -i 's/tall: 0.026, share: 0.14/tall: 0.026, share: 0/' src/game/present/dummy-face-sculpt.ts
+  // mutation: sed -i 's/"head\/head-fat-incr": 0.15/"head\/head-fat-incr": 1/' scripts/lib/human-shapes.mjs && node scripts/bake-dummy-bodies.mjs
   it("when a slender man's is measured under his ears, then he is narrower there than at his cheekbones by an eighth or more", () => {
     const { rest, neckWeight } = restFits().man;
     const widest = (from: number, to: number): number => {

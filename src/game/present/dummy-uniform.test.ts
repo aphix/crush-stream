@@ -107,7 +107,7 @@ describe("given the uniformed kinds' wear", () => {
 });
 
 describe("given the president with his head turned as far as it goes", () => {
-  // mutation: sed -i 's/shirtLeaf: 0.007/shirtLeaf: 0.12/' src/game/present/dummy-lapel.ts
+  // mutation: sed -i 's/rowOver(ends, LAYER.front)/rowOver(ends, 0.15)/' src/game/present/dummy-lapel.ts
   it("when he looks to either side, then no point of his collar over the jacket's neckline stands out over his shoulder: his neck, deeper than wide, turns the collar's depth to the side", () => {
     const collar = ofRole(drawn(false, VIP_LOOK).rows, ROLE.COLLAR).map((row) => row.index);
     for (const pose of ["head-left", "head-right"] as const) {
@@ -126,7 +126,7 @@ describe("given a woman in the suit", () => {
 
   it("when she stands in the suit, then a white shirt V rests on her chest and a woman not in the suit has none", () => {
     const woman: DriverLook = { ...CIVILIAN, woman: true };
-    expect(ofRole(drawn(false, { ...woman, outfit: OUTFIT.SUIT }).rows, ROLE.COLLAR).length, "collar-white vertices in her suit: the front's seven rows of five and the collar's three of 25").toBe(110);
+    expect(ofRole(drawn(false, { ...woman, outfit: OUTFIT.SUIT }).rows, ROLE.COLLAR).length, "collar-white vertices in her suit: the front's ten rows of five and the collar's four of 25").toBe(150);
     expect(ofRole(drawn(false, woman).rows, ROLE.COLLAR).length, "collar-white vertices in her top").toBe(0);
   });
 });

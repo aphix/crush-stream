@@ -4,7 +4,7 @@ import { bandOn } from "./dummy-band.test-util.ts";
 import { BODY_VERTICES, bodyIndex } from "./dummy-bodies.ts";
 import { restFits } from "./dummy-fit.ts";
 import { armOf, casualWear, fitted, hangAttribute, hangOffsets, legOf, torsoOf, type Take } from "./dummy-garments.ts";
-import { loft, type Lofted } from "./dummy-loft.ts";
+import { loft, ringCorner, type Lofted } from "./dummy-loft.ts";
 import { BELTED, BONES_ATTRIBUTE, BUILD, HEELS, LONG_SLEEVES, ROLE, type Fit, type Ring, type Shell } from "./dummy-rig.ts";
 import { dummyGeometry } from "./dummy-skin.ts";
 import { PRINT_CELL } from "./dummy-texture.ts";
@@ -22,14 +22,9 @@ const LACES_OFF_MIDDLE = 0.005;
 /** The toe cap print's middle sits this close (m) to the middle of the toe's front half (the toe turns out 19 mm). */
 const TOE_OFF_MIDDLE = 0.01;
 
-/** The (x, z) corners of `shell`'s ring `ring`, at loft's side angles (k + 1/2) 2π / sides. */
+/** The (x, z) corners of `shell`'s ring `ring`, where the loft has them. */
 function corners(shell: Shell, ring: Ring): [number, number][] {
-  const [, halfWidth, halfDepth, middleZ, , , radii, across = 0] = ring;
-  return Array.from({ length: shell.sides }, (_, k) => {
-    const angle = ((k + 0.5) * 2 * Math.PI) / shell.sides;
-    const scale = radii?.[k] ?? 1;
-    return [shell.x + across + scale * halfWidth * Math.cos(angle), middleZ + scale * halfDepth * Math.sin(angle)];
-  });
+  return Array.from({ length: shell.sides }, (_, k) => ringCorner(shell, ring, k));
 }
 
 /** Whether (x, z) lies inside the polygon `polygon` (even-odd crossings of a ray along +x). */
@@ -189,7 +184,7 @@ describe("given a belt or a waistband on a man, a woman and a girl, as the card 
       const [belt, buckle] = [ROLE.BELT, ROLE.BUCKLE].map((role) => casualWear(build, fit).find((shell) => shell.rings[0]![4] === role)!);
       for (const [at, ring] of buckle!.rings.entries()) {
         const zs = corners(buckle!, ring).map(([, z]) => z);
-        const front = corners(belt!, belt!.rings[at + 1]!).sort((a, b) => b[1] - a[1]);
+        const front = corners(belt!, belt!.rings[at + 1]!).filter(([, z]) => z > 0).sort((a, b) => Math.abs(a[0]) - Math.abs(b[0]));
         const [middle, beside] = [front[0]!, front[2]!];
         const beltAtSide = middle[1] + ((beside[1] - middle[1]) * (corners(buckle!, ring)[0]![0] - Math.abs(middle[0]))) / (Math.abs(beside[0]) - Math.abs(middle[0]));
         const sunk = beltAtSide - Math.min(...zs);

@@ -386,7 +386,7 @@ describe("given a woman in a suit", () => {
   /** The shirt V's top and point (m) and its half width at the top, the same V a man's suit has, and the widest the front is laid under the lapels. */
   const [V_TOP, V_POINT, V_HALF, V_MOST] = [1.455, 1.1, 0.085, 0.072];
   /** Its rows and the corners in each: the first of the suit's collar-white; the shirt's collar comes after. */
-  const [V_ROWS, V_COLUMNS] = [7, 5];
+  const [V_ROWS, V_COLUMNS] = [10, 5];
   const halfAt = (y: number): number => Math.min(V_MOST, Math.max(0.0005, (V_HALF * (y - V_POINT)) / (V_TOP - V_POINT)));
 
   /** Her shirt V's vertices, top row first, standing and in `pose`. */
@@ -423,7 +423,7 @@ describe("given a woman in a suit", () => {
   }
 
   // mutation: sed -i 's/^const V_POINT = 1.1;/const V_POINT = 1.2;/' src/game/present/dummy-lapel.ts
-  it("when she stands, then her shirt V is geometry as a man's is: seven rows of five, the ends of each on the two straight edges from under the lapels to the point", () => {
+  it("when she stands, then her shirt V is geometry as a man's is: ten rows of five, the ends of each on the two straight edges from under the lapels to the point", () => {
     const { rest, front } = shirtV(WOMAN_SUIT, "rest");
     expect(front.length, "vertices of the V").toBe(V_ROWS * V_COLUMNS);
     for (let row = 0; row < V_ROWS; row++) {

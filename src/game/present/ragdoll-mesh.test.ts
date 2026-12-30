@@ -42,7 +42,7 @@ const KINDS = [
   { name: "older aide", cop: false, look: ELDER_LOOK },
   { name: "cop", cop: true, look: COP_LOOK },
 ] as const;
-/** The lores body's triangles (refined over her bust), and the most one person may draw: ragdolls run in a worker, so the draw is the cost. */
+/** The baked body's triangles, and the most one person may draw: ragdolls run in a worker, so the draw is the cost. */
 const BODY_TRIANGLES = bodyIndex().length / 3;
 const DRAWN_TRIANGLES = 12000;
 
@@ -54,13 +54,8 @@ const DRAWN_TRIANGLES = 12000;
 const HEIGHT_BOUND = 0.01;
 const PIVOT_BOUND = 0.02;
 const PIVOT_BOUND_Y = 0.04;
-/**
- * A fitted rest edge is at most `REST_RATIO` times its T-pose length and `REST_GROW` m longer: a bend about a pivot keeps
- * lengths, so only the weight bands across an edge may stretch it (a baked edge is up to 6.7 cm across a shoulder, and the
- * widest band's stretch is 4.5 cm); the old fit's sheets from shoulder to hip were 3 to 9 times and 0.1 m and more.
- */
-const REST_RATIO = 3;
-const REST_GROW = 0.05;
+/** The longest edge (m) of the skin of anybody at rest: the baked bodies' triangles are 1 to 6 cm across, a sheet from a shoulder to a hip or a forearm 10 cm and more. */
+const LONGEST_EDGE = 0.075;
 /**
  * A limb vertex (not a blend with the torso, whose bulk is the deltoid's and the buttock's, nor a foot, a wedge ahead of the
  * shin) stands within its rig part's box grown by this skin margin (m): the portly man's thigh and arm are the thickest, 0.04 m
@@ -122,13 +117,6 @@ function restShape(mesh: DummyMesh): THREE.BufferAttribute | THREE.InterleavedBu
   const flags = mesh["rows"][FLAGS_AT * 4]!;
   const name = (flags & BUILD.WOMAN) !== 0 ? "shapeWoman" : (flags & BUILD.PORTLY) !== 0 ? "shapePortly" : "position";
   return mesh.geometry.getAttribute(name);
-}
-
-/** The fitted body (`restFits`: its scaled T-pose among other things) the slot's build draws. */
-function fitOf(mesh: DummyMesh) {
-  const flags = mesh["rows"][FLAGS_AT * 4]!;
-  const fits = restFits();
-  return (flags & BUILD.WOMAN) !== 0 ? fits.woman : (flags & BUILD.PORTLY) !== 0 ? fits.portly : fits.man;
 }
 
 const hexOf = (hex: number) => new THREE.Color(hex).getHex();
@@ -218,7 +206,7 @@ describe("given the crash-test dummies drawn for thrown drivers", () => {
   });
 
   for (const kind of KINDS) {
-    it(`when the ${kind.name}'s drawn triangles are counted, then the baked lores body is all there and the wear on top stays within ${DRAWN_TRIANGLES}`, () => {
+    it(`when the ${kind.name}'s drawn triangles are counted, then the baked body is all there and the wear on top stays within ${DRAWN_TRIANGLES}`, () => {
       const mesh = new DummyMesh(1);
       mesh.dress(0, kind.cop, kind.look);
       const flags = mesh["rows"][FLAGS_AT * 4]!;
@@ -284,20 +272,18 @@ describe("given the crash-test dummies drawn for thrown drivers", () => {
   });
 
   for (const build of BUILDS) {
-    it(`when the ${build.name} is fitted to the rig, then no rest edge is more than ${REST_RATIO}x its T-pose length or ${REST_GROW} m longer (no sheet hangs from a shoulder or a forearm)`, () => {
+    it(`when the ${build.name} stands on the rig, then no edge of the skin is longer than ${LONGEST_EDGE} m (no sheet hangs from a shoulder or a forearm)`, () => {
       const mesh = new DummyMesh(1);
       mesh.dress(0, false, build.look);
-      const [rest, tpose, index] = [restShape(mesh), fitOf(mesh).tpose, bodyIndex()];
-      let [sheet, grown, checked] = ["", 0, 0];
+      const [rest, index] = [restShape(mesh), bodyIndex()];
+      let [sheet, longest, checked] = ["", LONGEST_EDGE, 0];
       for (let t = 0; t < index.length; t++) {
         const [i, j] = [index[t]!, index[t % 3 === 2 ? t - 2 : t + 1]!];
-        const standing = Math.hypot(tpose[i * 3]! - tpose[j * 3]!, tpose[i * 3 + 1]! - tpose[j * 3 + 1]!, tpose[i * 3 + 2]! - tpose[j * 3 + 2]!);
-        const fitted = Math.hypot(rest.getX(i) - rest.getX(j), rest.getY(i) - rest.getY(j), rest.getZ(i) - rest.getZ(j));
+        const standing = Math.hypot(rest.getX(i) - rest.getX(j), rest.getY(i) - rest.getY(j), rest.getZ(i) - rest.getZ(j));
         checked++;
-        if ((fitted > REST_RATIO * standing || fitted - standing > REST_GROW) && fitted - standing > grown) {
-          grown = fitted - standing;
-          sheet = `edge ${i}-${j} at (${rest.getX(i).toFixed(2)}, ${rest.getY(i).toFixed(2)}, ${rest.getZ(i).toFixed(2)}) is ${standing.toFixed(3)} m in the T-pose and ${fitted.toFixed(3)} m fitted`;
-        }
+        if (standing <= longest) continue;
+        longest = standing;
+        sheet = `edge ${i}-${j} at (${rest.getX(i).toFixed(2)}, ${rest.getY(i).toFixed(2)}, ${rest.getZ(i).toFixed(2)}) is ${standing.toFixed(3)} m`;
       }
       expect(checked, `${checked} edges checked`).toBe(index.length);
       expect(sheet, `a sheet: ${sheet}`).toBe("");
@@ -366,16 +352,16 @@ const BENDS: readonly Bend[] = [
 
 /**
  * An edge's posed length over its standing length, with the bones it rides: the set of bones of nonzero weight over both ends
- * (one bone: rigid; two: a joint's band), `t`, its length in the T-pose the weights were weighed on (on the wear, whose hip-hung
+ * (one bone: rigid; two: a joint's band), `t`, its length on the man, on whom the weights were weighed (on the wear, whose hip-hung
  * pieces blend from the torso to the thigh on their own hung shape: its standing length) and `dw`, how far the child bone's weight
  * differs across it. `snap` rounds every weight to its nearest bone.
  */
 type Stretch = { bones: number[]; ratio: number; extra: number; reach: number; t: number; dw: number };
 
-/** The weights are shared by the three builds, weighed on the man's T-pose (`dummyGeometry`): the climb of a weight is bounded against its edge there. */
+/** The weights are shared by the three builds, weighed on the man (`dummyGeometry`): the climb of a weight is bounded against its edge there. */
 function stretches(mesh: DummyMesh, snap: boolean): Stretch[] {
   const geo = mesh.geometry;
-  const [pos, skin, index, tpose] = [restShape(mesh), geo.getAttribute(BONES_ATTRIBUTE), geo.index!, restFits().man.tpose];
+  const [pos, skin, index, his] = [restShape(mesh), geo.getAttribute(BONES_ATTRIBUTE), geo.index!, restFits().man.rest];
   const rows = mesh["rows"];
   const ends = [new THREE.Vector3(), new THREE.Vector3()];
   const standing = [new THREE.Vector3(), new THREE.Vector3()];
@@ -396,7 +382,7 @@ function stretches(mesh: DummyMesh, snap: boolean): Stretch[] {
       const joint = JOINTS.find((j) => bones.length === 2 && j[0] === bones[0] && j[1] === bones[1]);
       const reach = joint ? Math.max(...ij.map((i) => standing[0]!.fromBufferAttribute(pos, i).distanceTo(new THREE.Vector3(joint[2], joint[3], joint[4])))) : 0;
       const [i, j] = ij;
-      const t0 = i < BODY_VERTICES && j < BODY_VERTICES ? Math.hypot(tpose[i * 3]! - tpose[j * 3]!, tpose[i * 3 + 1]! - tpose[j * 3 + 1]!, tpose[i * 3 + 2]! - tpose[j * 3 + 2]!) : length;
+      const t0 = i < BODY_VERTICES && j < BODY_VERTICES ? Math.hypot(his[i * 3]! - his[j * 3]!, his[i * 3 + 1]! - his[j * 3 + 1]!, his[i * 3 + 2]! - his[j * 3 + 2]!) : length;
       const onChild = (k: number) => {
         const w = snap ? Math.round(skin.getZ(k)) : skin.getZ(k);
         return (skin.getX(k) === bones[1] ? 1 - w : 0) + (skin.getY(k) === bones[1] ? w : 0);
@@ -418,7 +404,7 @@ function swung(mesh: DummyMesh, a: number, b: number): number {
  * The most a joint's edge may grow. A vertex in the band rides bones A and B with weight w on B: its two rigid images differ by
  * 2 sin(θ/2) times its distance `reach` from the joint (θ, the bones' relative turn; the joint stays closed in every pose), and
  * an edge between vertices i and j is p_j - p_i = M_j (v_j - v_i) + (w_j - w_i)(image_B - image_A)(v_i) with |M_j| <= 1 (a blend
- * of rotations). w climbs at most `JOINT_SLOPE` per metre of the T-pose the vertices were weighed in (the band widths of
+ * of rotations). w climbs at most `JOINT_SLOPE` per metre of the man they were weighed on (the band widths of
  * dummy-skin.ts), so |w_j - w_i| <= slope * t and |p_j - p_i| <= |v_j - v_i| + 2 sin(θ/2) * reach * slope * t. Both halves are
  * checked: the weights' slope (`steep`, the bound's premise: a weight steeper than its band width says is what a hard seam is)
  * and the growth (`worst`). Snapping every weight to its nearest bone makes w_j - w_i a whole 1 across the seam, which neither allows.

@@ -42,7 +42,7 @@ function markOn(position: THREE.BufferAttribute | THREE.InterleavedBufferAttribu
 const ALLOWED = 17;
 
 describe("given people in suits", () => {
-  // mutation: sed -i 's/for (const \[i, by\] of raised.entries()) offs\[i\]! += by;/void raised;/' src/game/present/dummy-clear.ts
+  // mutation: sed -i 's/offs\[i\] = Math.min(offs\[i\]! + by, wanted\[i\]! + most);/void by;/' src/game/present/dummy-clear.ts
   it("when they stand, walk, run, sit, raise their arms, turn and tip their heads and are thrown, then eight eyes see no shirt through the blazer, no neck through a collar, no blazer through the shirt and no shirt through the tie", () => {
     const faults: string[] = [];
     let shirt = 0;

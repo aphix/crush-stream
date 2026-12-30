@@ -5,7 +5,6 @@ import { BODY_VERTICES, bodyIndex } from "./dummy-bodies.ts";
 import { posture } from "./dummy-pose.test-util.ts";
 import { figureAs, posedOf } from "./dummy-posed.test-util.ts";
 import { restFits } from "./dummy-fit.ts";
-import { seamTwins } from "./dummy-weights.ts";
 
 const MAN: DriverLook = { woman: false, shirt: 0x3a63c9, pants: 0x26303f, hair: 0x3a2618, hat: null, mustache: false };
 const PEOPLE = { man: MAN, woman: { ...MAN, woman: true }, "portly man": { ...MAN, portly: true }, "nine-year-old": { ...MAN, age: 9 } } as const;
@@ -32,7 +31,7 @@ function isAt(joint: "shoulder" | "elbow" | "knee", rest: Float32Array, v: numbe
 /** How many edges of the skin at `joint` are folded over `FOLD` in `position`. */
 function foldsAt(joint: "shoulder" | "elbow" | "knee", position: Float32Array): number {
   const rest = restFits().man.rest;
-  const [index, twin] = [bodyIndex(), seamTwins(rest)];
+  const index = bodyIndex();
   const normals = new Map<string, THREE.Vector3>();
   const [a, b, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   let folds = 0;
@@ -41,7 +40,7 @@ function foldsAt(joint: "shoulder" | "elbow" | "knee", position: Float32Array): 
     if (!corners.some((v) => v < BODY_VERTICES && isAt(joint, rest, v))) continue;
     const normal = new THREE.Triangle(a.fromArray(position, corners[0]! * 3), b.fromArray(position, corners[1]! * 3), c.fromArray(position, corners[2]! * 3)).getNormal(new THREE.Vector3());
     for (let k = 0; k < 3; k++) {
-      const [from, to] = [twin[corners[k]!]!, twin[corners[(k + 1) % 3]!]!];
+      const [from, to] = [corners[k]!, corners[(k + 1) % 3]!];
       const key = `${Math.min(from, to)},${Math.max(from, to)}`;
       const other = normals.get(key);
       if (other === undefined) normals.set(key, normal);
@@ -52,7 +51,7 @@ function foldsAt(joint: "shoulder" | "elbow" | "knee", position: Float32Array): 
 }
 
 describe("given people of each build and a child", () => {
-  // mutation: sed -i 's/^const ARM_PASSES = 8;/const ARM_PASSES = 0;/; s/^const ELBOW_PASSES = 6;/const ELBOW_PASSES = 0;/; s/^const KNEE_PASSES = 4;/const KNEE_PASSES = 0;/' src/game/present/dummy-weights.ts
+  // mutation: sed -i 's/(share) => share \/ 255/(share) => Math.round(share \/ 255)/' src/game/present/dummy-bodies.ts
   it("when their arms go up and ahead and their elbows and knees bend, then their skin folds sharply at far fewer edges than with shares cut straight across the limb", () => {
     for (const [pose, { joint, swings }] of Object.entries(BENT)) {
       let folds = 0;

@@ -6,7 +6,7 @@ import { BARE, BELTED, BUILD, CAPPED, CUTS_AT, DRESS_SHOES, FLAGS_AT, HEELS, LON
 import { isUnderAge } from "./dummy-person.ts";
 import { TOP_DECALS } from "./dummy-tops.ts";
 import { PORTLY_SUIT_DECALS, SUIT_DECALS, UNIFORM_DECALS, WOMAN_SUIT_DECALS } from "./dummy-uniform.ts";
-import { SHORTS_END, SLEEVE_END } from "./dummy-woman.ts";
+import { HER_WAIST, SHORTS_END, SLEEVE_END } from "./dummy-woman.ts";
 import { RUBBER_WHITE } from "./dummy-texture.ts";
 import { FRONT, OUTFIT, type DriverLook } from "./driver-look.ts";
 
@@ -17,10 +17,10 @@ import { FRONT, OUTFIT, type DriverLook } from "./driver-look.ts";
 
 /** A cut no body vertex reaches (m, man's rest): the garment runs the whole region. */
 const NO_CUT = 9;
-/** Her scoop neckline (m, man's rest): its lowest and highest height at the middle, and its half width at the top (the second reference's top: 5 cm above her bust's peak, 11 cm wide each side on her). */
-const SCOOP_LOW = 1.32;
-const SCOOP_HIGH = 1.47;
-const SCOOP_HALF = 0.13;
+/** Her scoop neckline (m, her own rest): its lowest height, at the middle, its highest, over her shoulder's ridge, and its half width there. */
+const SCOOP_LOW = 1.308;
+const SCOOP_HIGH = 1.462;
+const SCOOP_HALF = 0.1;
 /** The neckline's shape: `ROUND_NECK` a crew's ring about the neck; any other a scoop whose cut rises as |x|^power, hers the reference's flat-bottomed U. */
 export const ROUND_NECK = 2;
 const SCOOP_POWER = 6;
@@ -72,7 +72,7 @@ const OUTFITS: readonly Outfit[] = [
   {
     flags: SHORT_SLEEVES | HEELS,
     colours: { [ROLE.SHOE]: 0x141a33, [ROLE.SOLE]: 0x141a33, [ROLE.EYES]: 0x0b0b0c },
-    cuts: [SLEEVE_END, SHORTS_END, TROUSERS_FROM, HEEL_SHOE_TOP, SCOOP_LOW, SCOOP_HIGH, SCOOP_HALF, kit(FABRIC.JERSEY, FABRIC.DENIM, FABRIC.LEATHER, LAYER.JEANS, SCOOP_POWER)],
+    cuts: [SLEEVE_END, SHORTS_END, HER_WAIST, HEEL_SHOE_TOP, SCOOP_LOW, SCOOP_HIGH, SCOOP_HALF, kit(FABRIC.JERSEY, FABRIC.DENIM, FABRIC.LEATHER, LAYER.JEANS, SCOOP_POWER)],
     hang: CLINGS,
   },
   {

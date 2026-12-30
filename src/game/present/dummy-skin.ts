@@ -1,14 +1,13 @@
 import * as THREE from "three";
-import { BODY_VERTICES, bodyIndex } from "./dummy-bodies.ts";
-import { ankleShare, hairShare, HAND_LENGTH, hipShare, neckShare, restFits } from "./dummy-fit.ts";
+import { BODY_VERTICES, bodyIndex, bodyShare } from "./dummy-bodies.ts";
+import { ankleShare, hairShare, HAND_LENGTH, hipShare, neckShare, restFits, sideOf } from "./dummy-fit.ts";
 import { FACE_FRONT_FROM, FACE_FRONT_TO, FACE_HALF_WIDTH, headAt, measureFace, measureHead, printedAs, printV, RIM_AT } from "./dummy-head.ts";
 import { scalpHairline } from "./dummy-hair.ts";
 import { loft, type Lofted } from "./dummy-loft.ts";
 import { BACK_FADE_WIDTH, BONES_ATTRIBUTE, BUILD, EVERY_BUILD, FLAGS_AT, HEAD, isDrawn, KINDS_ATTRIBUTE, LEFT_ARM, LEFT_FOOT, LEFT_LEG, NO_PRINT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, PRINT_ATTRIBUTE, RIGHT_ARM, RIGHT_FOOT, RIGHT_LEG, ROLE, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, smooth, TORSO, type Fit } from "./dummy-rig.ts";
 import { dressRow } from "./dummy-dress.ts";
-import { BELT_BOTTOM, hangAttribute } from "./dummy-garments.ts";
+import { BELT_BOTTOM, hangAttribute, SLEEVE_FROM_SHARE } from "./dummy-garments.ts";
 import { wearFor } from "./dummy-wear.ts";
-import { seamTwins, skinWeights } from "./dummy-weights.ts";
 import { bustWeights } from "./dummy-jiggle.ts";
 import { once } from "../kernel/scalar.ts";
 import { decimate } from "../vehicle/cage-mesh.ts";
@@ -31,6 +30,9 @@ function blendOf(first: number, second: number, weight: number): [number, number
 /** The foot is the shoe below this height (m); the shin above is the trouser's. */
 const FOOT_TOP = 0.1;
 
+/** A cast or a bandage starts under this height (m): the elbow's own bend stays free. */
+const WRAP_TOP = 1.13;
+
 /**
  * The body's bones, roles and prints, from the man's fit: the three builds share one topology, so a vertex is the same
  * anatomy on each. Neck skin begins where the neck's blend is done, all round: below it the shirt's neckline is the slot's
@@ -44,13 +46,14 @@ function paintBody(fit: Fit): { bones: number[]; roleKind: number[]; print: numb
   const herFace = measureFace(restFits().woman);
   const height = head.top - head.chin;
   const wrist = fit.fingertipY + HAND_LENGTH;
-  const { arm, elbow, knee } = skinWeights();
+  const { shoulderWeight: arm, elbowWeight: elbow } = fit;
+  const knee = bodyShare("knee");
   const bones: number[] = [];
   const roleKind: number[] = [];
   const print: number[] = [];
   for (let i = 0; i < BODY_VERTICES; i++) {
     const [x, y, z] = [fit.rest[i * 3]!, fit.rest[i * 3 + 1]!, fit.rest[i * 3 + 2]!];
-    const isLeft = fit.tpose[i * 3]! < 0;
+    const isLeft = sideOf(fit.rest, i) < 0;
     const upperArm = isLeft ? LEFT_ARM : RIGHT_ARM;
     const thigh = isLeft ? LEFT_LEG : RIGHT_LEG;
     const foot = isLeft ? LEFT_FOOT : RIGHT_FOOT;
@@ -61,7 +64,7 @@ function paintBody(fit: Fit): { bones: number[]; roleKind: number[]; print: numb
     else bones.push(...blendOf(TORSO, HEAD, fit.neckWeight[i]!));
     const isHand = fit.shoulderWeight[i]! >= 1 && y < wrist;
     const isSkin = isHand || fit.neckWeight[i]! >= 1;
-    const role = y < FOOT_TOP ? SHOE : isSkin ? SKIN : fit.shoulderWeight[i]! >= 1 ? ARM : fit.hipWeight[i]! > 0 ? LEGS : SHIRT;
+    const role = y < FOOT_TOP ? SHOE : isSkin ? SKIN : fit.shoulderWeight[i]! >= SLEEVE_FROM_SHARE ? ARM : fit.hipWeight[i]! > 0 ? LEGS : SHIRT;
     let kind: number = role;
     let printed: readonly number[] = NO_PRINT;
     if (fit.neckWeight[i] === 1 && role === SKIN) {
@@ -69,7 +72,7 @@ function paintBody(fit: Fit): { bones: number[]; roleKind: number[]; print: numb
       const frontness = (z - middleZ) / halfDepth;
       if (y > head.chin + height * scalpHairline(detAtan2(Math.abs(x), z))) kind = y > head.chin + RIM_AT * height ? HAIR : LOCKS;
       printed = [0.5 + x / (2 * FACE_HALF_WIDTH), printV(y), NO_PRINT[2] - printV(printedAs(herFace, y)), kind === SKIN ? smooth(FACE_FRONT_FROM, FACE_FRONT_TO, frontness) : 0];
-    } else if (fit.shoulderWeight[i]! >= 1) printed = [0, 0, NO_PRINT[2], -elbow[i]!];
+    } else if (fit.shoulderWeight[i]! >= 1) printed = [0, 0, NO_PRINT[2], y < WRAP_TOP ? -elbow[i]! : 0];
     roleKind.push(kind, EVERY_BUILD);
     print.push(...printed);
   }
@@ -87,15 +90,14 @@ function interleave(a: ArrayLike<number>, aSize: number, b: ArrayLike<number>, b
   return out;
 }
 
-/** `positions`' vertex normals over `index`, each seam twin taking its whole neighbourhood's normal, so smooth skin shades across a baked seam. */
-function weldedNormals(positions: Float32Array, index: readonly number[], twin: Int32Array): Float32Array {
+/** `positions`' vertex normals over `index`. */
+function normalsOf(positions: Float32Array, index: number[]): Float32Array {
   const shape = new THREE.BufferGeometry();
   shape.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  shape.setIndex(index.map((vertex) => (vertex < BODY_VERTICES ? twin[vertex]! : vertex)));
+  shape.setIndex(index);
   shape.computeVertexNormals();
   const normals = new Float32Array(shape.getAttribute("normal").array);
   shape.dispose();
-  for (let v = 0; v < BODY_VERTICES; v++) if (twin[v] !== v) normals.copyWithin(v * 3, twin[v]! * 3, twin[v]! * 3 + 3);
   return normals;
 }
 
@@ -103,13 +105,13 @@ function weldedNormals(positions: Float32Array, index: readonly number[], twin: 
 const SETTLE_BLEND = [0.05, 0.95] as const;
 const SETTLE_OUT = 0.12;
 
-/** How far (m) `fit`'s rest stands under the man's T-pose height, on average, over the vertices of the hip's blend: the skin's weights were measured on the man's T-pose, and each build settles a little differently. */
+/** How far (m) `fit`'s hips stand under the man's, on average, over the vertices of the hip's blend: the skin's weights are the man's. */
 function hipSettle(man: Fit, fit: Fit): number {
   let [sum, count] = [0, 0];
   for (let i = 0; i < BODY_VERTICES; i++) {
     const w = man.hipWeight[i]!;
     if (w < SETTLE_BLEND[0] || w > SETTLE_BLEND[1] || man.shoulderWeight[i]! > 0 || Math.abs(fit.rest[i * 3]!) < SETTLE_OUT) continue;
-    sum += man.tpose[i * 3 + 1]! - fit.rest[i * 3 + 1]!;
+    sum += man.rest[i * 3 + 1]! - fit.rest[i * 3 + 1]!;
     count++;
   }
   return sum / count;
@@ -165,7 +167,6 @@ function buildDummy(): { geometry: THREE.BufferGeometry; coarseWear: number[] } 
     return all;
   };
   for (const vertex of wear.index) index.push(vertex + BODY_VERTICES);
-  const twin = seamTwins(man.rest);
   const [womanRest, portlyRest] = [withWear(woman.rest), withWear(portly.rest)];
   const kinds = roleKind.concat(wear.roleKind);
   const bust = bustWeights(new THREE.Float32BufferAttribute(womanRest, 3), new THREE.Float32BufferAttribute(kinds, 2));
@@ -174,13 +175,13 @@ function buildDummy(): { geometry: THREE.BufferGeometry; coarseWear: number[] } 
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(withWear(man.rest), 3));
   geometry.setAttribute(SHAPE_WOMAN_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(womanRest, 3, push(0), 1), 4));
   geometry.setAttribute(SHAPE_PORTLY_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(portlyRest, 3, push(2), 1), 4));
-  geometry.setAttribute(NORMAL_WOMAN_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(weldedNormals(womanRest, index, twin), 3, push(1), 1), 4));
-  geometry.setAttribute(NORMAL_PORTLY_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(weldedNormals(portlyRest, index, twin), 3, push(3), 1), 4));
+  geometry.setAttribute(NORMAL_WOMAN_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(normalsOf(womanRest, index), 3, push(1), 1), 4));
+  geometry.setAttribute(NORMAL_PORTLY_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(normalsOf(portlyRest, index), 3, push(3), 1), 4));
   geometry.setAttribute(PRINT_ATTRIBUTE, new THREE.Float32BufferAttribute(print.concat(wear.print), 4));
   geometry.setAttribute(BONES_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(bones.concat(wear.bones), 3, onBody, 1), 4));
   geometry.setAttribute(KINDS_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(kinds, 2, bust, 2), 4));
   geometry.setIndex(index);
-  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(weldedNormals(withWear(man.rest), index, twin), 3));
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normalsOf(withWear(man.rest), index), 3));
   // Nine attributes are nine WebGPU vertex buffers, one over its eight: the three nothing reads by array share one.
   interleaveAttributes(geometry, [NORMAL_WOMAN_ATTRIBUTE, NORMAL_PORTLY_ATTRIBUTE, PRINT_ATTRIBUTE]);
   return { geometry, coarseWear: wear.coarse.map((vertex) => vertex + BODY_VERTICES) };

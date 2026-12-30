@@ -51,27 +51,30 @@ const PATCH_PROUD = 0.002;
  * A uniform shirt's collar: rings dropping under the neck's section at `COLLAR_AT` (m), each wider by the neck's half width plus these (drop, widen, in front, behind).
  * Behind, only its top stands out of the back neckline; its points are marks on the chest under it (`UNIFORM_DECALS`).
  */
-const COLLAR_AT = 1.47;
+const COLLAR_AT = 1.48;
 type CollarShape = readonly (readonly [drop: number, widen: number, front: number, behind: number])[];
 const UNIFORM_COLLAR: CollarShape = [
   [0, 0.012, 0.012, 0.012],
-  [0.035, 0.03, 0.012, 0],
-  [0.07, 0.065, 0.012, 0],
+  [0.016, 0.022, 0.016, 0.01],
+  [0.034, 0.036, 0.018, 0.01],
+  [0.056, 0.05, 0.024, 0.006],
 ];
 const COLLAR_MAX_X = 0.1;
 
 /** A suit's tie down the chest, top to bottom as (height, half width) m: the knot, the narrow neck under it, the blade widening to its point at the belt. */
 const TIE_OUTLINE = [
-  [1.43, 0.02],
-  [1.395, 0.016],
+  [1.456, 0.015],
+  [1.45, 0.019],
+  [1.422, 0.013],
+  [1.38, 0.0185],
   [1.33, 0.024],
   [1.2, 0.032],
   [1.06, 0.04],
   [1.0, 0.016],
 ] as const;
 /** Its half thickness, and how far (m) its middle stands off the chest. */
-const TIE_HALF_DEPTH = 0.014;
-const TIE_OUT = 0.006;
+const TIE_HALF_DEPTH = 0.0066;
+const TIE_OUT = 0.015;
 
 /** The dress shoe (m): a low polished upper from the ankle over the foot, on a thin sole, the trousers' hem standing on its collar. */
 const SHOE_COLLAR = 0.095;
@@ -94,14 +97,14 @@ const BLOUSE_RINGS = [
 const BLOUSE_TUCK = BELT_OUT - 0.002;
 /** A suit jacket's skirt (m), on the hung body: out of the hung jacket, falling straight from its bottom (over a belly as over the hips) to its hem over the thighs (the reference's at 0.43 of his height). */
 const JACKET_RINGS = [
-  [1.0, TUCK],
+  [1.03, TUCK],
   [0.97, 0.003],
   [0.88, 0.008],
   [0.76, 0.012],
 ] as const;
 const JACKET_TOP = JACKET_RINGS[0][0];
-/** The skirt's bands from this height (m) down are open at the front: the cloth over a leg's hip follows that leg. */
-const JACKET_VENT_BELOW = JACKET_TOP;
+/** The skirt's bands from this height (m) down are open at the front: the cloth over a leg's hip follows that leg. The band over it lies on the jacket, so there is no ledge at the waist. */
+const JACKET_VENT_BELOW = JACKET_RINGS[1][0];
 /** How far (m) each side of the open skirt stands out more by the front opening: the edge flares off the belly and the lap instead of sinking into them when he sits; only the sides next to the front pair. */
 const flareAround = (centre: number, far: number) => Array.from({ length: TORSO_SIDES }, (_, k) => far * Math.max(0, 1 - Math.abs(k - centre) / 3));
 const FRONT_FLARE = flareAround(TORSO_SIDES / 4 - 0.5, 0.03);
@@ -140,7 +143,7 @@ const EPAULETTE_PROUD = 0.004;
 const EPAULETTE_ACROSS = 0.02;
 const EPAULETTE_WIDE = 0.045;
 /** The shoulder's ridge is the highest of the body's tops sampled this often (m) across z from its back to its front, over the strap's middle. */
-const RIDGE_FROM = -0.12;
+const RIDGE_FROM = -0.09;
 const RIDGE_TO = 0.06;
 const RIDGE_STEP = 0.01;
 
@@ -234,7 +237,7 @@ function dressShoes(fit: Fit, trousered: Fit, kinds: number): Shell[] {
     const upper = [SHOE_COLLAR, ...SHOE_UPPER].map((y) => ({ y, out: SHOE_OUT, role: SHOE }));
     shells.push(
       trouserHem(trousered, side, { ...fitting, bone: foot, shin: thigh + 1 }, DRESS_HEM, SHOE_OUT),
-      fitted(fit, leg, [{ y: SHOE_COLLAR, out: TUCK, role: SHOE }, ...upper, { y: SHOE_SOLE_TOP, out: SHOE_SOLE_OUT, role: SOLE }, { y: SHOE_SOLE_BOTTOM, out: SHOE_SOLE_OUT, role: SOLE, at: FOOTPRINT_AT }], { ...fitting, bone: foot, shin: thigh + 1, bottom: 0 }),
+      fitted(fit, leg, [{ y: SHOE_COLLAR, out: TUCK, role: SHOE }, ...upper, { y: SHOE_SOLE_TOP, out: SHOE_SOLE_OUT, role: SOLE }, { y: SHOE_SOLE_BOTTOM, out: SHOE_SOLE_OUT, role: SOLE, at: FOOTPRINT_AT }], { ...fitting, bone: foot, shin: thigh + 1, centred: true, bottom: 0 }),
     );
   }
   return shells;

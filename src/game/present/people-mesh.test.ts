@@ -3,23 +3,22 @@ import { meshCensus } from "../kernel/mesh-census.test-util.ts";
 import { Misses } from "../kernel/misses.test-util.ts";
 import { OUTFIT, type DriverLook } from "./driver-look.ts";
 import { COP_LOOK, GUARD_LOOK, VIP_LOOK } from "./dummy-dress.ts";
+import { bodyIndex } from "./dummy-bodies.ts";
 import { restFits } from "./dummy-fit.ts";
 import { headAt, measureHead } from "./dummy-head.ts";
 import { loft, type Lofted } from "./dummy-loft.ts";
 import { drawnRows } from "./dummy-pose.test-util.ts";
-import { BUILD, CAPPED, HEAD, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ROLE, SHADES, TORSO, type Shell } from "./dummy-rig.ts";
-import { dummyGeometry } from "./dummy-skin.ts";
-import { seamTwins } from "./dummy-weights.ts";
+import { BUILD, CAPPED, HEAD, ROLE, SHADES, TORSO, type Shell } from "./dummy-rig.ts";
 import { wearFor } from "./dummy-wear.ts";
 import { gunModel, type GunModelId } from "./weapon-models.ts";
 
 /** Vertices within this far (m) are one point when the drawn triangles' edges are counted. */
 const WELD_M = 1e-5;
-/** The baked body alone is this many triangles; a closed body of a man is about 80 litres. */
+/** The baked body alone is this many triangles; the slim man MakeHuman gave holds 69 litres (the first bodies' man held 88). */
 const BODY_TRIANGLES = 8000;
-const BODY_LITRES_MIN = 0.07;
-/** Two normals closer than this (cosine) are one. */
-const SAME_NORMAL = 0.99999;
+const BODY_LITRES_MIN = 0.06;
+/** Two vertices closer than this (m) are at one place: the bake keeps a tenth of a millimetre. */
+const ONE_PLACE = 1e-4;
 /** A cap's top is round: the fan of triangles about its highest point rises no steeper than this (rad) from the level; a pole over a wide ring rises 27 to 38 degrees. */
 const CROWN_TOP_SLOPE = (20 * Math.PI) / 180;
 
@@ -106,41 +105,32 @@ describe("given a shell whose rings stand at one place", () => {
   });
 });
 
-describe("given the baked body, whose bake splits vertices along seams", () => {
-  const ATTRIBUTES = ["normal", NORMAL_WOMAN_ATTRIBUTE, NORMAL_PORTLY_ATTRIBUTE] as const;
-
-  it("when the three builds' rest shapes are read, then every split vertex stands where its twin does in each", () => {
-    const twin = seamTwins(fits.man.rest);
+describe("given the baked body, one skin for three builds", () => {
+  it("when its edges are counted, then each is shared by two triangles that wind opposite ways: the skin has no hole and no fin", () => {
+    const index = bodyIndex();
+    const edges = new Set<string>();
     const misses = new Misses();
-    let split = 0;
-    for (const { fit } of Object.values(BUILD_FITS)) {
-      for (let v = 0; v < twin.length; v++) {
-        if (twin[v] === v) continue;
-        split++;
-        const [a, b] = [v * 3, twin[v]! * 3];
-        if (!(Math.abs(fit.rest[a]! - fit.rest[b]!) < 1e-6 && Math.abs(fit.rest[a + 1]! - fit.rest[b + 1]!) < 1e-6 && Math.abs(fit.rest[a + 2]! - fit.rest[b + 2]!) < 1e-6)) misses.note(`vertex ${v} and its twin ${twin[v]}`);
-      }
+    for (let t = 0; t < index.length; t++) {
+      const [a, b] = [index[t]!, index[t % 3 === 2 ? t - 2 : t + 1]!];
+      if (edges.has(`${a},${b}`)) misses.note(`edge ${a}-${b} is walked twice the same way`);
+      edges.add(`${a},${b}`);
     }
-    expect(split, "split vertices over the three builds").toBeGreaterThan(1000);
-    expect(misses.count, misses.report("twins at one place in every build")).toBe(0);
+    for (const edge of edges) if (!edges.has(edge.split(",").reverse().join(","))) misses.note(`edge ${edge} has a triangle on one side only`);
+    expect(edges.size, "edges walked, both ways").toBe(index.length);
+    expect(misses.count, misses.report("every edge has two sides")).toBe(0);
   });
 
-  it("when the skin's normals are read at every split vertex, then each shades as its twin does, so no seam creases smooth skin", () => {
-    const geometry = dummyGeometry();
-    const twin = seamTwins(fits.man.rest);
+  it("when the three builds' rest shapes are read, then no two joined vertices stand at one place in any, so no seam or pinched triangle creases smooth skin", () => {
+    const index = bodyIndex();
     const misses = new Misses();
-    let split = 0;
-    for (const name of ATTRIBUTES) {
-      const normal = geometry.getAttribute(name);
-      for (let v = 0; v < twin.length; v++) {
-        if (twin[v] === v) continue;
-        split++;
-        const cosine = normal.getX(v) * normal.getX(twin[v]!) + normal.getY(v) * normal.getY(twin[v]!) + normal.getZ(v) * normal.getZ(twin[v]!);
-        if (!(cosine >= SAME_NORMAL)) misses.note(`${name} at vertex ${v}: cosine ${cosine} to its twin ${twin[v]}`);
+    for (const [name, { fit }] of Object.entries(BUILD_FITS)) {
+      for (let t = 0; t < index.length; t++) {
+        const [a, b] = [index[t]! * 3, index[t % 3 === 2 ? t - 2 : t + 1]! * 3];
+        const apart = Math.hypot(fit.rest[a]! - fit.rest[b]!, fit.rest[a + 1]! - fit.rest[b + 1]!, fit.rest[a + 2]! - fit.rest[b + 2]!);
+        if (!(apart > ONE_PLACE)) misses.note(`the ${name}'s vertices ${a / 3} and ${b / 3}`);
       }
     }
-    expect(split, "split vertices over the three normal sets").toBeGreaterThan(1000);
-    expect(misses.count, misses.report("normals equal across a seam")).toBe(0);
+    expect(misses.count, misses.report("joined vertices stand apart")).toBe(0);
   });
 });
 

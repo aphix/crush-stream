@@ -100,6 +100,13 @@ function patchedMaterial(mesh: DummyMesh): THREE.MeshStandardMaterial {
 
 const texelOf = (mesh: DummyMesh, texel: number, row: number): Lanes => Array.from(mesh["rows"].subarray((row * ROW_TEXELS + texel) * 4, (row * ROW_TEXELS + texel + 1) * 4));
 
+/** How a value changes over a pixel `span` m wide, along the screen (`axis` 0) or up it (1): a place's slope is made of the place itself, so two shaders that disagree on the place disagree on its slope. */
+function slopeOf(value: Lanes, span: number, axis: 0 | 1): Lanes {
+  if (value.length < 3) return axis === 0 ? [span, 0] : [0, span];
+  const lean = 0.5 * Math.sin(20 * value[axis]! + 9 * value[2]!);
+  return axis === 0 ? [span, 0, lean * span] : [0, span, lean * span];
+}
+
 /** The patch's two GLSL stages without three's own, run for one vertex and for the point of the skin at it. */
 function glslOf(mesh: DummyMesh, span: () => number) {
   const shader = { uniforms: {}, vertexShader: "#include <common>\nvoid main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}", fragmentShader: "#include <common>\nvoid main() {\n#include <map_fragment>\n}" };
@@ -112,14 +119,15 @@ function glslOf(mesh: DummyMesh, span: () => number) {
     texture2D: read,
     textureLod: read,
     fwidth: (value: GlslValue) => (typeof value === "object" ? lanes(value).map(span) : span()),
-    dFdx: () => [span(), 0],
+    dFdx: (value: GlslValue) => slopeOf(lanes(value), span(), 0),
+    dFdy: (value: GlslValue) => slopeOf(lanes(value), span(), 1),
   };
   return { vertex: glslProgram(shader.vertexShader, builtins), fragment: glslProgram(shader.fragmentShader, builtins) };
 }
 
 /** What the fragment is handed that is the same at every point. */
 const HANDED = { ...SAMPLER, vViewPosition: EYE.view, vNormal: EYE.normal, diffuseColor: [1, 1, 1, 1], uSkinSss: 1, uViewHidden: -1 };
-const VARYINGS = ["vPrint", "vDollRole", "vDollRegion", "vDollOwn", "vDollColour", "vDollSlot", "vDollWord", "vDollNeckHeight"] as const;
+const VARYINGS = ["vPrint", "vDollRole", "vDollRegion", "vDollOwn", "vDollColour", "vDollSlot", "vDollWord", "vDollNeckP"] as const;
 const IDENTITY = [0, 1, 2, 3].map((column) => [0, 1, 2, 3].map((row) => Number(row === column)));
 
 type Shading = { height: Scalar; roughness: Scalar; env: Scalar };
@@ -150,7 +158,8 @@ function readAt(graph: Node, mesh: DummyMesh, held: Readonly<Record<string, Lane
     const known = given.get(node);
     if (known !== undefined) return known;
     if (node.type === "AttributeNode") return held[String(Reflect.get(node, "_attributeName"))];
-    if (node.type === "MathNode" && Reflect.get(node, "method") === "dFdx") return [span, 0];
+    const slope = node.type === "MathNode" ? ["dFdx", "dFdy"].indexOf(String(Reflect.get(node, "method"))) : -1;
+    if (slope >= 0) return slopeOf(lanes(work(Reflect.get(node, "aNode") as Node)), span, slope === 0 ? 0 : 1);
     if (node.type === "MathNode" && Reflect.get(node, "method") === "fwidth") {
       const of = work(Reflect.get(node, "aNode") as Node);
       return typeof of === "object" ? of.map(() => span) : span;

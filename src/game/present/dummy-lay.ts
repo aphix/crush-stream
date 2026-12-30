@@ -3,7 +3,6 @@ import { detCos, detSin } from "../kernel/physics-core.js";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { restFits } from "./dummy-fit.ts";
 import { BODY_INDEX } from "./dummy-loft.ts";
-import { seamTwins, skinWeights } from "./dummy-weights.ts";
 import { HEAD, LEFT_ARM, RIGHT_ARM, type Fit, type Place } from "./dummy-rig.ts";
 
 /** Cloth laid on a fitted body's skin: each corner has its seat there and moves by that skin's own weights, so whatever lies outside it at rest lies outside it in every pose. */
@@ -18,13 +17,14 @@ const AHEAD_FROM_Z = -0.06;
 const UP_FROM_Y = 1.36;
 /** A triangle seen this near edge on (twice its area, m², times the cosine) is no way out. */
 const LEAST_FACING = 1e-12;
+/** A ray this near a triangle's edge (of its size) meets it: one down the body's middle edge would else slip between its two sides. */
+const ON_EDGE = 1e-6;
 /** A middle seat is looked for from this far (m) under the line between the two it lies between. */
 const MIDDLE_FROM = 0.06;
 
-/** Each vertex's own way out of `fit`'s skin, the split vertices of a baked seam taking one between them. */
+/** Each vertex's own way out of `fit`'s skin. */
 function skinNormals(fit: Fit): Float32Array {
   const { rest } = fit;
-  const twin = seamTwins(rest);
   const out = new Float32Array(BODY_VERTICES * 3);
   const [a, b, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   for (let t = 0; t < BODY_INDEX.length; t += 3) {
@@ -33,12 +33,11 @@ function skinNormals(fit: Fit): Float32Array {
     c.fromArray(rest, BODY_INDEX[t + 2]! * 3).sub(a);
     b.cross(c);
     for (let k = 0; k < 3; k++) {
-      const at = twin[BODY_INDEX[t + k]!]! * 3;
+      const at = BODY_INDEX[t + k]! * 3;
       a.fromArray(out, at).add(b).toArray(out, at);
     }
   }
-  // A twin comes after its first, so each reads a normal already of length 1 or its own sum.
-  for (let v = 0; v < BODY_VERTICES; v++) a.fromArray(out, twin[v]! * 3).normalize().toArray(out, v * 3);
+  for (let v = 0; v < BODY_VERTICES; v++) a.fromArray(out, v * 3).normalize().toArray(out, v * 3);
   return out;
 }
 
@@ -60,7 +59,7 @@ export class Skin {
   private readonly fit: Fit;
   /** Every build's body is skinned by the man's weights (`paintBody`). */
   private readonly neckWeight = restFits().man.neckWeight;
-  private readonly armWeight = skinWeights().arm;
+  private readonly armWeight = restFits().man.shoulderWeight;
   private readonly normals: Float32Array;
   private readonly triangles: readonly number[];
   /** Their corners, nine numbers each. */
@@ -117,11 +116,11 @@ export class Skin {
       if (facing > -LEAST_FACING) continue;
       const [sx, sy, sz] = [origin.x - corners[at]!, origin.y - corners[at + 1]!, origin.z - corners[at + 2]!];
       const u = (sx * px + sy * py + sz * pz) / facing;
-      if (u < 0 || u > 1) continue;
+      if (u < -ON_EDGE || u > 1 + ON_EDGE) continue;
       const [qx, qy, qz] = [sy * ez - sz * ey, sz * ex - sx * ez, sx * ey - sy * ex];
       const v = (dx * qx + dy * qy + dz * qz) / facing;
       const along = (fx * qx + fy * qy + fz * qz) / facing;
-      if (v < 0 || u + v > 1 || along < 0 || along >= nearest) continue;
+      if (v < -ON_EDGE || u + v > 1 + ON_EDGE || along < 0 || along >= nearest) continue;
       nearest = along;
       triangle = this.triangles[at / 9]!;
     }

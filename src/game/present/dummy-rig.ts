@@ -113,11 +113,9 @@ export function smooth(from: number, to: number, value: number): number {
   return fraction * fraction * (3 - 2 * fraction);
 }
 
-/** One baked body fitted to the rig: its scaled T-pose, its arms-down rest, and the weights the bending and the skinning share. */
+/** One baked body on the rig: its arms-down rest and the bones' shares of its skin. */
 export type Fit = {
-  /** The T-pose scaled to the rig (x, y, z a vertex). */
-  tpose: Float32Array;
-  /** The rest pose: arms and legs bent straight down onto the rig's joints. */
+  /** The rest pose (m, x, y, z a vertex): arms and legs straight down on the rig's joints. */
   rest: Float32Array;
   /** 0 torso to 1 arm: the shoulder's blend. */
   shoulderWeight: Float32Array;
@@ -136,9 +134,10 @@ export type Fit = {
 /**
  * One cross-section: height, half widths in x and z (to the polygon's corners), the z of its middle, its role, the share of its
  * z half width its face half keeps (default 1), a scale per side on both half widths, and the x offset of its
- * middle from the shell's axis (a strip running across the body as it falls, a lapel).
+ * middle from the shell's axis (a strip running across the body as it falls, a lapel); or in place of widths and scales each
+ * side's own corner, (x, z) from that middle.
  */
-export type Ring = readonly [y: number, halfWidth: number, halfDepth: number, middleZ: number, role: number, frontShare?: number, radii?: readonly number[], across?: number];
+export type Ring = readonly [y: number, halfWidth: number, halfDepth: number, middleZ: number, role: number, frontShare?: number, radii?: readonly number[], across?: number, corners?: readonly (readonly [x: number, z: number])[]];
 /**
  * A picture from the print atlas laid flat on a shell: atlas `cell`, centred at `centre` and `size` wide and tall (m) in the
  * plane across the axis it is seen `along` ("z": seen from +z, x right, y up; "x": seen from -x, z right, y up), shown only

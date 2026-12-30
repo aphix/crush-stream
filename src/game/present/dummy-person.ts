@@ -129,7 +129,7 @@ export const STRUCK_SIDE_GLSL = `((word & ${STRUCK_LEFT}) != 0 ? -1.0 : 1.0)`;
  * Her own nose, moved about its tip's height (`his`, `hers`, m) as a bell `out` by `up` (m): by her nose's draw wider or narrower (this share of its width, either way), and by another
  * of its digits longer or shorter (m, forward and down, either way). A child's is smaller, narrower and turned up, an old one's hangs.
  */
-const NOSE = { his: 1.592, hers: 1.582, out: 0.024, up: 0.017, breadth: 0.18, narrowChild: 0.22, digit: 13, proud: 0.0022, hang: 0.0022, childBack: 0.004, childUp: 0.002, elderDown: 0.0015 } as const;
+const NOSE = { his: 1.592, hers: 1.582, out: 0.024, up: 0.017, breadth: 0.21, narrowChild: 0.25, digit: 13, proud: 0.0022, hang: 0.0022, childBack: 0.004, childUp: 0.002, elderDown: 0.0015 } as const;
 
 /** A plaster cast stands this far (m) off the arm, but for its ends. */
 const CAST_THICK = 0.004;
