@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { ADULT_AGE, OLDEST_DRAWN } from "../ai/civilians/civilian-ages.ts";
 import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
+import { MARK, WEAR } from "../ai/civilians/civilian-marks.ts";
+import { HOUSE_CLOTHES, WINTER_WEAR } from "../ai/civilians/winter-wear.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { CivilianArt } from "./civilian-art.ts";
 import { emptyPoses, FRAME_SECONDS, IN_SIGHT } from "./civilian-art.test-util.ts";
-import { OUTFIT, type DriverLook } from "./driver-look.ts";
+import { dressOfPerson } from "./civilian-dress.ts";
+import { FRONT, OUTFIT, type DriverLook } from "./driver-look.ts";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { dressRow } from "./dummy-dress.ts";
 import { CREW_NECK } from "./dummy-garments.ts";
@@ -72,6 +75,35 @@ describe("given looks of every sex, build and outfit", () => {
       const row = rowOf(look);
       for (const age of GROWN_AGES) expect(firstMismatch(Array.from(rowOf({ ...look, age })), Array.from(row)), `${age}, outfit ${look.outfit}, woman ${look.woman}`).toBeUndefined();
     }
+  });
+});
+
+/** So many people of the crowd, every other one a woman by her look word. */
+const PEOPLE = 400;
+/** Every day's clothes the marks word can ask for: her own, winter's, at home, a mourner's, to a funeral, the medics'. */
+const DAYS = { "her own clothes": 0, winter: WINTER_WEAR, "at home": HOUSE_CLOTHES, mourning: MARK.mourning, "winter, mourning": WINTER_WEAR | MARK.mourning, "a funeral": WEAR.funeral, "a medic's": WEAR.crew };
+
+/** What is not a child's about each person of the crowd at `age`, as her look word and the day dress her. */
+function grownInCrowd(age: number): string[] {
+  return Object.entries(DAYS).flatMap(([day, marks]) =>
+    Array.from({ length: PEOPLE }, (_, person) => {
+      const word = (((person % 2) << LOOK.womanShift) | (Math.imul(person + 1, 0x9e3779b1) & LOOK.hashMask)) >>> 0;
+      const look: DriverLook = { ...PLAIN };
+      dressOfPerson(word, 0, marks, age, look);
+      const faults = grownAbout(rowOf(look), look.woman);
+      if (look.front === FRONT.OPEN) faults.push("an open jacket");
+      return faults.map((fault) => `${age}, person ${person}, ${day}: ${fault}`);
+    }).flat(),
+  );
+}
+
+describe("given four hundred people of the crowd, dressed by their looks for every kind of day", () => {
+  // mutation: sed -i 's/^  const outfit = cop ? OUTFIT.UNIFORM : young ? youngOutfit : drawnOutfit;/  const outfit = cop ? OUTFIT.UNIFORM : drawnOutfit;/' src/game/present/dummy-dress.ts
+  it("when each is 0 to 17, then none has a low neckline, an open jacket, bare legs, heels or a suit; at 30 the same people have all of them", () => {
+    const grown = YOUNG_AGES.flatMap(grownInCrowd);
+    expect(grown.slice(0, 5).join("\n"), `${grown.length} things that are not a child's`).toBe("");
+    const adults = grownInCrowd(30).join();
+    for (const fault of ["a neckline that is no crew neck", "an open jacket", "bare legs", "heels, a suit or a uniform"]) expect(adults, "control: at 30").toContain(fault);
   });
 });
 
