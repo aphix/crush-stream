@@ -3,8 +3,10 @@ import { cameraProjectionMatrix, diffuseColor, dot, float, floor, fract, fwidth,
 import { MeshStandardNodeMaterial, type Node, type NodeBuilder, type NodeMaterial } from "three/webgpu";
 import type { MaterialId } from "../kernel/material-ids.ts";
 import { GROUND_LIFT_M, GROUND_LIFT_NODE_PATCH } from "../scenes/ground-stack.ts";
+import { layMapColour, layMapNormal } from "../vehicle/material-class-nodes.ts";
 import { materialProperty } from "../vehicle/node-parts.ts";
 import { followDraw, mapNormal } from "./draw-nodes.ts";
+import { isDressed, ULTRA_REPEAT } from "./ultra/ultra-patch.ts";
 import { provideFountainNodes } from "./fountain-nodes.ts";
 import { BOND_FADE, BRICK, BRICK_WANDER, GROUND_METRES, PAVING_NODE_PATCH } from "./ground-relief.ts";
 import { latticeBits, unitHash } from "./lattice-nodes.ts";
@@ -149,18 +151,17 @@ function pavingNodes(node: NodeMaterial, source: THREE.Material): void {
     stockSetup(builder);
   };
   if (node instanceof MeshStandardNodeMaterial && source instanceof THREE.MeshStandardMaterial && source.normalMap !== null) {
-    // The slab's map repeats once over its uv (`specOf(SLAB, ...)`), so the uv is the map's own.
-    const texel = followDraw(texture(source.normalMap).sample(slab.xy), (material) => (material instanceof THREE.MeshStandardMaterial ? (material.normalMap ?? undefined) : undefined));
+    // The slab's map repeats once over its uv (`specOf(SLAB, ...)`), so the uv is the map's own; a photograph of Ultra's tiles over it, which the context the other maps have it from does not say here.
+    const tiled = isDressed(source) ? slab.xy.mul(materialProperty(`userData.${ULTRA_REPEAT}`, "float")) : slab.xy;
+    const texel = followDraw(texture(source.normalMap).sample(tiled), (material) => (material instanceof THREE.MeshStandardMaterial ? (material.normalMap ?? undefined) : undefined));
     node.normalMap = null;
-    node.normalNode = mapNormal(texel, materialProperty("normalScale.x", "float"), slab.xy, normalView);
+    layMapNormal(node, mapNormal(texel, materialProperty("normalScale.x", "float"), slab.xy, normalView));
   }
-  const stockDiffuse = node.setupDiffuseColor.bind(node);
-  node.setupDiffuseColor = (builder) => {
-    stockDiffuse(builder);
+  layMapColour(node, () => {
     const bond = brickColour(positionWorld.xz);
     const laid = materialProperty("userData.pavingBrick", "float").greaterThan(0.5).and(slab.z.greaterThan(0.5));
     diffuseColor.rgb.assign(select(laid, bond, diffuseColor.rgb));
-  };
+  });
 }
 
 /** Gives the ground, nature, water and fountain patches their node graphs; called when the WebGPU path boots. */
