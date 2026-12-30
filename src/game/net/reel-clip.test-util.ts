@@ -1,6 +1,7 @@
 import { expect } from "vitest";
 import * as THREE from "three";
 import { DeformableCar } from "../vehicle/car.ts";
+import { POKE } from "../vehicle/car-core.ts";
 import { FLIGHT } from "../vehicle/car-flight.ts";
 import { assertSameDigest, assertSameNumbers } from "../vehicle/test-support.ts";
 import { CLIP_NO_CAR, INPUT_BYTES, MEMORY, type HighlightClip } from "../match/highlights.ts";
@@ -103,6 +104,10 @@ export function makeClip(): { clip: HighlightClip; car: DeformableCar } {
       { step: 9, slick: 1 / 3 },
       { step: 500, slick: 1 },
     ],
+    pokes: [
+      { step: 5, car: 1, kind: POKE.door, a: -1, b: 0.7331, c: 0 },
+      { step: 9, car: 0, kind: POKE.shove, a: 0.1, b: -0.2, c: 1 / 3 },
+    ],
     strikes: [
       { step: 120, s: { guard: 4, car: 0, x: 12.5, y: 0.25, z: -30.75, faceX: 0.5, faceZ: -0.875, vx: 9.5, vy: 1.5, vz: -4.25, wx: 0.75, wy: 0, wz: 2.125, loose: false } },
       { step: 361, s: { guard: -1, car: 1, x: -3.5, y: 0.125, z: 8, faceX: 0, faceZ: 1, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, loose: true } },
@@ -191,6 +196,7 @@ export function sameClip(got: HighlightClip, want: HighlightClip): void {
   sameRows(got.partHits, want.partHits, ["step", "car", "part", "energy", "px", "py", "pz"], "part hit");
   expect(got.slick, "the ground's grip").toBe(want.slick);
   sameRows(got.slicks, want.slicks, ["step", "slick"], "grip change");
+  sameRows(got.pokes, want.pokes, ["step", "car", "kind", "a", "b", "c"], "poke");
   expect(got.strikes.length).toBe(want.strikes.length);
   for (const [i, x] of got.strikes.entries()) {
     const w = want.strikes[i]!;

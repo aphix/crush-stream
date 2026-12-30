@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { CarCore, type ExitPane, type GlassName, type GlassPane, REST_BOX } from "./car-core.ts";
+import { CarCore, type ExitPane, type GlassName, type GlassPane, POKE, REST_BOX } from "./car-core.ts";
 
 /**
  * A car's panes as events and queries: a pane cracks or shatters (its frame's distortion in `CarParts.evaluateBreakage`, a thrown
@@ -24,6 +24,12 @@ export abstract class CarGlass extends CarCore {
   protected crackGlass(g: GlassPane): void {
     g.state = "cracked";
     this.wearGlass(g, "cracked");
+  }
+
+  /** A bullet struck pane `name`: `hitGlass`, and told as a poke (a torso's hit the recorder hears of as a part hit). */
+  shootGlass(name: GlassName): void {
+    this.poked?.(this, POKE.glass, this.glassPanes.findIndex((pane) => pane.name === name), 0, 0);
+    this.hitGlass(name);
   }
 
   /**
