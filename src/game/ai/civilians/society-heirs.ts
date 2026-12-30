@@ -36,7 +36,7 @@ import { setWork } from "./society.ts";
 /** No story is told at this hour, so a step taken at it never changes one that somebody is on her way to. */
 const TENDED_HOUR = 12;
 /** A holder looks for an heir this many years before it is time, for a story of every day, a weekly one and a child's, but over no more than half of the story's years. */
-const LEAD_YEARS = { daily: 17, weekly: 24, child: 4 } as const;
+const LEAD_YEARS = { daily: 17, weekly: 24, young: 4 } as const;
 /** An heir is this much younger than the holder, or half of the story's years. */
 const YEARS_YOUNGER = 12;
 /** Each gives up a little sooner or later than the story's age for it, by up to this many years. */
@@ -44,13 +44,13 @@ const OWN_YEARS = 3;
 /** The chance a day that somebody has had enough of it long before it is time: once in a few lives. */
 const HAD_ENOUGH = 0.004;
 /** Lessons before the one alone, and those an heir who is ready waits before a holder makes room who would still go on: about a week and two of her nights, or a Saturday. */
-const LESSONS = { daily: 4, weekly: 1, child: 1 } as const;
-const PATIENCE = { daily: 8, weekly: 2, child: 1 } as const;
+const LESSONS = { daily: 4, weekly: 1, young: 1 } as const;
+const PATIENCE = { daily: 8, weekly: 2, young: 1 } as const;
 /** The chance a day, after the first, that somebody takes up a story that nobody has: it stands still for about four days. */
 const TAKEN_UP = 0.35;
 
-/** Character counts for more than closeness; whoever comes to less than `least`, or is a stranger to it, is no heir. */
-const WORTH = { suits: 0.6, tie: 0.4, least: 0.35, leastTie: 0.1 } as const;
+/** Character counts for more than closeness; whoever comes to less than `floor`, or is a stranger to it, is no heir. */
+const WORTH = { suits: 0.6, tie: 0.4, floor: 0.35, leastTie: 0.1 } as const;
 const TIE = { family: 1, home: 0.9, work: 0.6, hangout: 0.6, friend: 0.5, neighbour: 0.5, metres: 160 } as const;
 const BOND_FULL = 100;
 
@@ -70,7 +70,7 @@ export function successionOf(state: CityState, role: number): Succession | null 
 
 /** How fast story `role` is learned: a child's own is over in a few years. */
 function paceOf(state: CityState, role: number): keyof typeof LESSONS {
-  if (successionOf(state, role)!.until < ADULT_AGE) return "child";
+  if (successionOf(state, role)!.until < ADULT_AGE) return "young";
   return state.cast[role]!.appointments.some(({ weekday }) => weekday === -1) ? "daily" : "weekly";
 }
 
@@ -158,9 +158,9 @@ function mayBegin(state: CityState, role: number, resident: number, day: number,
 }
 
 /** What makes somebody the one for a story: how far her character suits it, how near she is to it, and the two together. */
-export type Worth = { readonly suits: number; readonly tie: number; readonly worth: number };
+type Worth = { readonly suits: number; readonly tie: number; readonly worth: number };
 
-export function worthFor(state: CityState, role: number, holder: number, resident: number): Worth {
+function worthFor(state: CityState, role: number, holder: number, resident: number): Worth {
   const suits = fitnessFor(state, successionOf(state, role)!, resident);
   const tie = tieTo(state, role, holder, resident);
   return { suits, tie, worth: WORTH.suits * suits + WORTH.tie * tie };
@@ -171,7 +171,7 @@ export function worthiestFor(state: CityState, role: number, holder: number, day
   const { from, until } = successionOf(state, role)!;
   const oldest = (holder === NO_PLACE ? until : Math.min(until, ageOf(state, holder, day))) - Math.min(YEARS_YOUNGER, Math.floor((until - from) / 2));
   let best = NO_PLACE;
-  let most: number = WORTH.least;
+  let most: number = WORTH.floor;
   for (let resident = 0; resident < state.capacity; resident++) {
     if (resident === holder || !mayBegin(state, role, resident, day, oldest)) continue;
     const { tie, worth } = worthFor(state, role, holder, resident);

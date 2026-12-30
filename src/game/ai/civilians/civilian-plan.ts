@@ -61,7 +61,8 @@ import { fitnessOf, keepNeeds, noteEvent, noteSleep, settleBody, workOutNeeds } 
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE, PURPOSE_MOODS, VISIT_BASE } from "./civilian-names.ts";
 import { admits, ageOf, CityState, isNamed, logHistory, markDirty, measurePath, residentName, setMoodEvent, setVisitMood, isHomeless } from "./civilian-state.ts";
-import { nextAppointment, weekdayOf } from "./civilian-story.ts";
+import { weekdayOf } from "./civilian-story.ts";
+import { nextAppointment } from "./society-appointments.ts";
 import { paceWith } from "./society-children.ts";
 import { diesOfWounds } from "./society-day.ts";
 import { hasHadEnough, noteStayAway, staysAway, walkOut } from "./society-work.ts";

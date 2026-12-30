@@ -25,7 +25,8 @@ import { historyLines, moodOf, residentFirstName, residentNameText } from "../ai
 import { EVENT_CODE, MOOD_WORDS, PURPOSE_LABELS, jobTitleText } from "../ai/civilians/civilian-names.ts";
 import { holderOf, learnerOf, learnsOf, roleOf, tells } from "../ai/civilians/civilian-roles.ts";
 import { ageOf, residentName, type CityState, type WeighedOption } from "../ai/civilians/civilian-state.ts";
-import { newAppointmentSlot, nextAppointment } from "../ai/civilians/civilian-story.ts";
+import { newAppointmentSlot } from "../ai/civilians/civilian-story.ts";
+import { nextAppointment } from "../ai/civilians/society-appointments.ts";
 import { TRAIT, traitOf } from "../ai/civilians/civilian-traits.ts";
 import { homeLeaveTick, isTooLateFor } from "../ai/civilians/civilian-plan.ts";
 import { lastDecisionTick, weighLastDecision } from "../ai/civilians/civilian-weighed.ts";

@@ -21,7 +21,8 @@ import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { CLERK_SPOTS, COUNTER_STRIDE, STAND_SPACING, STAND_SPOTS } from "../../world/openworld/walk-graph.ts";
 import { claimSeat, claimStand, releaseSeat } from "./society-seats.ts";
 import { HABITS } from "./society-idle.ts";
-import { newAppointmentSlot, nextAppointment } from "./civilian-story.ts";
+import { newAppointmentSlot } from "./civilian-story.ts";
+import { nextAppointment } from "./society-appointments.ts";
 import { applyReactionEvents, queueEvents } from "./civilian-events.ts";
 import { isSeatedVenue } from "./society-venues.ts";
 

@@ -20,22 +20,25 @@ const POLICE_BLUE = "#14326e";
 const TAG_NAME = "ZEKO";
 const OPEN = "OPEN";
 const CREAM = "#f4efe0";
+const LINEN = "#fbf6ea";
+const NOTE_YELLOW = "#fff7d6";
+const POLICE = "POLICE";
 
 const PRINTS = {
   onAir: { lines: ["ON AIR"], paper: "#5a0d0d", ink: "#ffd9c8" },
   girl: { lines: ["IT'S A", "GIRL!"], paper: "#e8779f", ink: WHITE },
   boy: { lines: ["IT'S A", "BOY!"], paper: "#4f93c9", ink: WHITE },
-  married: { lines: ["JUST", "MARRIED"], paper: "#fbf6ea", ink: "#b03a55" },
+  married: { lines: ["JUST", "MARRIED"], paper: LINEN, ink: "#b03a55" },
   welcome: { lines: ["WELCOME", "HOME"], paper: "#f2d45c", ink: "#2d4f8f" },
   getWell: { lines: ["GET WELL", "SOON"], paper: "#fdfbf5", ink: "#c0433b" },
   helpWanted: { lines: ["HELP", "WANTED"], paper: INK, ink: "#ff6a2b" },
   forRent: { lines: ["FOR", "RENT"], paper: RED, ink: WHITE },
   freeHim: { lines: ["FREE HIM"], paper: BEDSHEET, ink: INK },
   freeHer: { lines: ["FREE HER"], paper: BEDSHEET, ink: INK },
-  turnItDown: { lines: ["TURN IT", "DOWN!"], paper: "#fff7d6", ink: RED },
+  turnItDown: { lines: ["TURN IT", "DOWN!"], paper: NOTE_YELLOW, ink: RED },
   camera: { lines: ["SMILE!", "YOU'RE ON", "CAMERA"], paper: "#f2c12e", ink: INK },
   openAgain: { lines: [OPEN, "AGAIN"], paper: "#22301f", ink: CREAM },
-  witnesses: { lines: ["POLICE", "DID YOU", "SEE IT?"], paper: POLICE_YELLOW, ink: POLICE_BLUE },
+  witnesses: { lines: [POLICE, "DID YOU", "SEE IT?"], paper: POLICE_YELLOW, ink: POLICE_BLUE },
   crosswalk: { lines: ["USE THE", "CROSSWALK"], paper: POLICE_YELLOW, ink: POLICE_BLUE },
   free: { lines: ["FREE"], paper: "#b98a5a", ink: INK },
   keepOut: { lines: ["KEEP CLEAR"], paper: "#f4f1ea", ink: "#c2321f" },
@@ -43,11 +46,11 @@ const PRINTS = {
   shelter: { lines: ["SHELTER", "A BED", "AND SOUP"], paper: "#2f4d63", ink: CREAM },
   openStudio: { lines: [OPEN, "STUDIO", "TONIGHT"], paper: "#26323a", ink: "#ffd76a" },
   rentDue: { lines: ["THE RENT", "IS LATE"], paper: "#fffdf6", ink: RED },
-  newHands: { lines: ["UNDER NEW", "MANAGEMENT"], paper: "#fbf6ea", ink: "#2d6b4f" },
-  petition: { lines: ["SIGN HERE", "TO SLEEP", "AT NIGHT"], paper: "#fff7d6", ink: INK },
+  newHands: { lines: ["UNDER NEW", "MANAGEMENT"], paper: LINEN, ink: "#2d6b4f" },
+  petition: { lines: ["SIGN HERE", "TO SLEEP", "AT NIGHT"], paper: NOTE_YELLOW, ink: INK },
   keepRadio: { lines: ["SAVE OUR", "RADIO"], paper: BEDSHEET, ink: "#8a1f6b" },
   offAir: { lines: ["OFF AIR"], paper: "#232326", ink: "#77777c" },
-  policeNotice: { lines: ["POLICE", "OFF THE AIR"], paper: POLICE_YELLOW, ink: POLICE_BLUE },
+  policeNotice: { lines: [POLICE, "OFF THE AIR"], paper: POLICE_YELLOW, ink: POLICE_BLUE },
 } as const satisfies Readonly<Record<string, Print>>;
 
 /** The cells drawn by hand rather than lettered; a poster stands upright in the left of its cell. */
