@@ -56,6 +56,7 @@ export class Garage {
 
   down(x: number, y: number): boolean {
     if (!this.tool.on) return false;
+    if (this.editing === "person") this.art.hold();
     this.target = this.puff(x, y, true) ? this.editing : null;
     return this.target !== null;
   }
@@ -72,6 +73,11 @@ export class Garage {
     this.looks.save(this.target);
     this.onSprayed(this.target);
     this.target = null;
+  }
+
+  /** Once a frame: the driver idles, or stands still while the can is on him. */
+  frame(dt: number): void {
+    this.art.idle(dt, this.tool.on && this.editing === "person");
   }
 
   /** `target`'s undo and redo chain: a stroke is one step, from the press to the release. */

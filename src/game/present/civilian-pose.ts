@@ -96,7 +96,8 @@ export class DrawnFloor {
   }
 }
 
-const pose: ActivityPose = {
+/** Somebody grown up standing at the origin, facing +z, with nothing in hand. */
+export const standingPose = (): ActivityPose => ({
   x: 0,
   y: 0,
   z: 0,
@@ -131,7 +132,9 @@ const pose: ActivityPose = {
   gripUp: 0,
   gripAhead: 0,
   farDoor: false,
-};
+});
+
+const pose = standingPose();
 
 /** What her size is taken about: x and z, and how far (0 to 1) it is up on what she sits or lies on. */
 const sizedAbout = new Float64Array(3);

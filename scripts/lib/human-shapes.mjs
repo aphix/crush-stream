@@ -100,6 +100,34 @@ export const SHAPES = {
   },
 };
 
+/** The macro targets of somebody of `sex` at `age` (MakeHuman's baby is 1, its child 10, its young 25), `weight` of them. */
+const ofAge = (weight, sex, age) => ({ [`${MACRO}caucasian-${sex}-${age}`]: weight, [`${MACRO}universal-${sex}-${age}-averagemuscle-averageweight`]: weight });
+const YOUNG_LEGS = { ...LEGS, toe: { ...LEGS.toe, reach: 1.45 } };
+/** Their palms are where the man's is, so that a hand closes round what it holds and is held as his does. */
+const YOUNG_STAND = { ...YOUNG_LEGS, shoulder: vec(0.194, 1.312, -0.006), elbow: vec(0.217, 1.077, -0.004), wrist: vec(0.2475, 0.8045, 0), palmDown: vec(0.06, -1, 0).normalize(), hand: 0.18, fan: 0.02 };
+const FLAT_CHEST = { "torso/torso-muscle-pectoral-decr": 1 };
+/** The body of 8 and of 14 years: half a boy's and half a girl's, and of a grown-up's share the man's thin one alone, so nobody under age has muscles or a bust. */
+const CHILD_BODY = { ...FLAT_CHEST, ...ofAge(1 / 9, "male", "baby"), ...ofAge(1 / 9, "female", "baby"), ...ofAge(7 / 18, "male", "child"), ...ofAge(7 / 18, "female", "child"), ...both("armslegs/*-upperarm-shoulder-muscle-decr", 1) };
+const TEEN_BODY = { ...FLAT_CHEST, "torso/torso-scale-horiz-decr": 0.5, ...ofAge(11 / 30, "male", "child"), ...ofAge(11 / 30, "female", "child"), [`${MACRO}caucasian-male-young`]: 4 / 15, [`${MACRO}universal-male-young-minmuscle-averageweight`]: 4 / 15, ...both("armslegs/*-upperarm-shoulder-muscle-decr", 1) };
+/** At 3: a baby's and a child's; its legs are short, so its hips and the fork are lower on it by `drop` (m) than a man's. */
+const TODDLER_BODY = { ...FLAT_CHEST, ...ofAge(7 / 18, "male", "baby"), ...ofAge(7 / 18, "female", "baby"), ...ofAge(1 / 9, "male", "child"), ...ofAge(1 / 9, "female", "child"), ...both("armslegs/*-upperarm-shoulder-muscle-decr", 1) };
+const TODDLER_STAND = { ...YOUNG_STAND, hip: vec(0.103, 0.84, -0.035), drop: 0.06, shoulder: vec(0.178, 1.268, -0.006), head: [1.1, 1.04, 1.05] };
+/** A man's mouth and chin are this far (m) under his nose's tip, on the front of his face, ahead of this z (m): the same skin is a child's. */
+const HIS_PLACES = [0.035, 0.068];
+const FACE_AHEAD = 0.07;
+/** Their noses' tips are this far (m) ahead, a grown man's 0.131: MakeHuman's boys poke their heads out. */
+const YOUNG_TIP = 0.142;
+const CHEEKS = (weight) => ({ ...both("cheek/*-cheek-volume-incr", weight) });
+/** People under age, drawn on the man's topology: one body for a boy and a girl of an age, and each their own head. */
+export const YOUNG = {
+  boy3: { mix: TODDLER_BODY, head: { ...ofAge(7 / 9, "male", "baby"), ...ofAge(2 / 9, "male", "child"), ...CHEEKS(0.4) }, stand: TODDLER_STAND, face: { deep: 1.2, wide: 1.6, snub: 0.0014, sockets: 1.7 } },
+  girl3: { mix: TODDLER_BODY, head: { ...ofAge(7 / 9, "female", "baby"), ...ofAge(2 / 9, "female", "child"), ...CHEEKS(0.4) }, stand: TODDLER_STAND, face: { deep: 1.2, wide: 1.6, snub: 0.0014, sockets: 1.7 } },
+  boy8: { mix: CHILD_BODY, head: { ...ofAge(2 / 9, "male", "baby"), ...ofAge(7 / 9, "male", "child"), ...CHEEKS(0.7) }, stand: { ...YOUNG_STAND, head: [1.2, 1.08, 1.1] }, face: { deep: 1.1, wide: 1.33, snub: 0.0014, sockets: 1.35 } },
+  girl8: { mix: CHILD_BODY, head: { ...ofAge(2 / 9, "female", "baby"), ...ofAge(7 / 9, "female", "child"), ...CHEEKS(0.7) }, stand: { ...YOUNG_STAND, head: [1.2, 1.08, 1.1] }, face: { deep: 1.1, wide: 1.33, snub: 0.0014, sockets: 1.35 } },
+  boy14: { mix: TEEN_BODY, head: { ...ofAge(11 / 15, "male", "child"), ...ofAge(4 / 15, "male", "young"), ...CHEEKS(0.4) }, stand: { ...YOUNG_STAND, shoulder: vec(0.194, 1.314, -0.006), elbow: vec(0.217, 1.078, -0.004), wrist: vec(0.2475, 0.8035, 0), head: [1.18, 1.05, 1.07] }, face: { deep: 1.05, wide: 1.15, snub: 0.0005, sockets: 1.33 } },
+  girl14: { mix: TEEN_BODY, head: { ...ofAge(11 / 15, "female", "child"), ...ofAge(4 / 15, "female", "young"), ...CHEEKS(0.4) }, stand: { ...YOUNG_STAND, shoulder: vec(0.194, 1.314, -0.006), elbow: vec(0.217, 1.078, -0.004), wrist: vec(0.2475, 0.8035, 0), head: [1.18, 1.05, 1.07] }, face: { deep: 1.05, wide: 1.15, snub: 0.0005, sockets: 1.33 } },
+};
+
 /** The fork of the legs on the base mesh (dm): the skin within `half` of the middle from `low` up to `front`, and to `back` behind, which cloth spans. */
 const FORK = { half: 0.32, low: -0.55, front: 0.2, back: 1.5 };
 
@@ -217,15 +245,15 @@ async function plainParts(base, near, count) {
   };
 }
 
-/** The three bodies on the base's topology: each one's x >= 0 half (m) stood on the rig. */
+/** The bodies on the base's topology, the three grown ones (`shapes`) and those under age (`young`): each one's x >= 0 half (m) stood on the rig. */
 export async function humanShapes() {
   const base = await readBase();
   const count = Math.max(...base.quads.flat()) + 1;
   const weights = await readWeights();
   const parts = await plainParts(base, neighboursOf(count, base.quads), count);
   const near = neighboursOf(count, base.quads);
-  const shapes = {};
-  for (const [name, { mix, stand }] of Object.entries(SHAPES)) {
+  /** The body mixed from `mix`, stood as `stand` says. */
+  const stood = async (mix, stand) => {
     const positions = await blended(base.positions, mix);
     let [low, high] = [Infinity, -Infinity];
     for (let v = 0; v < count; v++) [low, high] = [Math.min(low, positions[v * 3 + 1]), Math.max(high, positions[v * 3 + 1])];
@@ -245,20 +273,34 @@ export async function humanShapes() {
         if (out.length() < radius) out.setLength(radius).add(centre).toArray(positions, v * 3);
       }
     }
-    shapes[name] = posed(positions, count, weights, (joint) => centreOf(positions, base.verticesOf(joint)).toArray(), stand);
-    for (let v = 0; v < count; v++) if (Math.abs(base.positions[v * 3]) < 1e-6) shapes[name][v * 3] = 0;
+    const P = posed(positions, count, weights, (joint) => centreOf(positions, base.verticesOf(joint)).toArray(), stand);
+    for (let v = 0; v < count; v++) if (Math.abs(base.positions[v * 3]) < 1e-6) P[v * 3] = 0;
+    return P;
+  };
+  const head = shareOf(weights, count, FACE_BONES);
+  const [shapes, young] = [{}, {}];
+  for (const [name, { mix, stand }] of Object.entries(SHAPES)) shapes[name] = await stood(mix, stand);
+  for (const [name, { mix, head: headMix, stand }] of Object.entries(YOUNG)) {
+    const own = await stood(headMix, stand);
+    const back = [0, 0, YOUNG_TIP - own[parts.mouth.tip * 3 + 2]];
+    young[name] = (await stood(mix, stand)).map((at, i) => at + Math.min(1, head[Math.floor(i / 3)]) * (own[i] + back[i % 3] - at));
   }
-  const human = { base, count, weights, shapes };
+  const every = [...Object.values(shapes), ...Object.values(young)];
+  const human = { base, count, weights, shapes, young };
   const { arm } = sharesOf(human);
   const { triangles } = halfOf(human);
   // The same share for all: a cut in the cloth is placed on his skin and must run as evenly on hers.
   const armpit = armpitOf(shapes.slenderMan, near, arm);
-  for (const P of Object.values(shapes)) relax(P, near, triangles, armpit, ARMPIT);
+  for (const P of every) relax(P, near, triangles, armpit, ARMPIT);
   alignHeights(human);
-  const head = shareOf(weights, count, FACE_BONES);
-  for (const P of Object.values(shapes)) formFace(P, head, { tip: vec().fromArray(P, parts.mouth.tip * 3), bridgeY: P[parts.mouth.bridge * 3 + 1], eye: vec().fromArray(P, parts.eye * 3), isHers: P === shapes.slenderWoman, triangles });
+  const his = shapes.slenderMan;
+  const underTip = (P, v) => P[parts.mouth.tip * 3 + 1] - P[v * 3 + 1];
+  const front = Array.from({ length: count }, (_, v) => v).filter((v) => his[v * 3] === 0 && head[v] > 0.99 && his[v * 3 + 2] > FACE_AHEAD);
+  const places = [parts.mouth.tip, ...HIS_PLACES.map((under) => front.reduce((best, v) => (Math.abs(underTip(his, v) - under) < Math.abs(underTip(his, best) - under) ? v : best)))];
+  const faceOf = new Map(Object.entries(young).map(([name, P]) => [P, { ...YOUNG[name].face, under: places.map((v) => [underTip(his, v), underTip(P, v)]) }]));
+  for (const P of every) formFace(P, head, { ...faceOf.get(P), tip: vec().fromArray(P, parts.mouth.tip * 3), bridgeY: P[parts.mouth.bridge * 3 + 1], eye: vec().fromArray(P, parts.eye * 3), isHers: P === shapes.slenderWoman, triangles });
   // A thigh's skin past the middle would go with the other leg.
-  for (const P of Object.values(shapes)) for (let v = 0; v < count; v++) if (base.positions[v * 3] > 1e-6) P[v * 3] = Math.max(P[v * 3], OWN_SIDE);
+  for (const P of every) for (let v = 0; v < count; v++) if (base.positions[v * 3] > 1e-6) P[v * 3] = Math.max(P[v * 3], OWN_SIDE);
   human.landmarks = new Set([parts.eye, parts.mouth.tip]);
   return human;
 }
@@ -292,14 +334,14 @@ function sleeved(y) {
  * Clothes are cut at the man's heights (a sleeve's end, a trouser's), vertex for vertex: along each limb the other bodies' vertices are moved up or down, evenly round it, until the same skin is as high as his.
  * Below the elbow only up to where the build's own wrist is.
  */
-function alignHeights({ count, weights, shapes }) {
+function alignHeights({ count, weights, shapes, young }) {
   const [name] = Object.keys(shapes);
   const his = shapes[name];
-  for (const [other, own] of Object.entries(shapes)) {
+  for (const [other, own] of Object.entries({ ...shapes, ...young })) {
     if (other === name) continue;
     const [elbow, wrist] = [SHAPES[name].stand.elbow.y, SHAPES[name].stand.wrist.y];
-    const lift = SHAPES[other].stand.wrist.y - wrist;
-    const wanted = { arm: (y) => lift * Math.min(1, Math.max(0, (elbow - y) / (elbow - wrist))), leg: () => 0 };
+    const lift = (SHAPES[other] ?? YOUNG[other]).stand.wrist.y - wrist;
+    const wanted = { arm: (y) => lift * Math.min(1, Math.max(0, (elbow - y) / (elbow - wrist))), leg: (y) => -(YOUNG[other]?.stand.drop ?? 0) * Math.min(1, Math.max(0, (y - LEGS.knee.y) / (LEGS.hip.y - LEGS.knee.y))) };
     for (const [limb, bones] of [["arm", /^(upperarm|lowerarm|wrist|metacarpal|finger).*\.L$/], ["leg", /^(upperleg|lowerleg|foot|toe).*\.L$/]]) {
       const share = shareOf(weights, count, bones);
       const whole = [];

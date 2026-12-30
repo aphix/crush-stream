@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
+import { STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
 import { BACKGROUND } from "../ai/civilians/civilian-backgrounds.ts";
 import { POLICE_HASH } from "../ai/civilians/civilian-crowd-constants.ts";
 import { WEAR } from "../ai/civilians/civilian-marks.ts";
@@ -55,6 +56,24 @@ describe("given a street of civilians and a tier of twelve dummies, the eye at o
     const expectedFigureXs = [...NEAR_STREET.slice(NEAR_SLOTS.phone), 60, 100, 119];
     const drawnFigureXs = Array.from({ length: art.farDrawn }, (_, instance) => figureX(art, instance)).sort((a, b) => a - b);
     expect(firstMismatch(drawnFigureXs, expectedFigureXs), "figure positions").toBeUndefined();
+  });
+});
+
+describe("given one person of 3, 8, 14 or 34 years alone in the street", () => {
+  // mutation: sed -i 's/^      if (dx \* dx + dz \* dz > FAR_DRAW_SQUARED) continue;/      if (poses.age[civilian]! < 18) continue;/' src/game/present/civilian-art.ts
+  it("when she stands anywhere from 3 to 118 m off, then she is drawn once: a dummy to 58 m, a figure of her own height from 62 m", () => {
+    for (const age of [3, 8, 14, 34]) {
+      for (const away of [3, 11, 15, 25, 40, 58, 62, 90, 118]) {
+        const poses = posesAlongStreet([away]);
+        poses.age[0] = age;
+        const art = new CivilianArt(12, 1, 6);
+        for (let frame = 0; frame < 2; frame++) art.update(poses, 0, 0, IN_SIGHT, FRAME_SECONDS);
+        expect(art.nearDrawn, `${age} years, ${away} m off: as a dummy`).toBe(away < NEAR_DRAW ? 1 : 0);
+        expect(art.farDrawn, `${age} years, ${away} m off: as a figure`).toBe(away < NEAR_DRAW ? 0 : 1);
+        if (away > NEAR_DRAW) expect(art["instances"].matrices[5], `${age} years, ${away} m off: her figure's height to a man's`).toBeCloseTo(STATURE_OF_AGE[age]!, 5);
+        art.dispose();
+      }
+    }
   });
 });
 

@@ -4,6 +4,7 @@ import { DRESS_DECALS, GLOVED_SHIFT, ROUND_NECK } from "./dummy-dress.ts";
 import { EYE_U, FACE_HALF_WIDTH, hisFace, printV } from "./dummy-head.ts";
 import { LANE_FIRST, LOOSE_FLARE, LOOSE_INWARD } from "./dummy-jiggle.ts";
 import { CLOSED_AT, closeHandGlsl, HOLDING, LEAN_OUT_AT, LEAN_UP_AT } from "./hand-close.ts";
+import { UNDER_AGE, YOUNG_GLSL, youngTexture } from "./dummy-young-shape.ts";
 import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FLAGS_AT, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ON_BODY_MESH, OPTIONAL, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, PRINT_ATTRIBUTE, ROLE, ROLES, RIGHT_ARM, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SHOULDER_JOINTS, SITE, TORSO } from "./dummy-rig.ts";
 import { FACE_FRAGMENT, FACE_PAINT_COMMON, HAIRLINE_FRAGMENT, WRAP_FRAGMENT } from "./dummy-face-paint.ts";
 import { MARK, PERSON_SHAPE, STRUCK_SIDE_GLSL } from "./dummy-person.ts";
@@ -47,6 +48,7 @@ bool dollShown() {
 }
 ${closeHandGlsl()}
 ${PERSON_SHAPE}
+${YOUNG_GLSL}
 // What a vertex at rest point rest moves by in its torso's frame, by one of its lanes (addSway).
 vec3 dollSway(int first, float lane, vec3 rest) {
   if (lane == 0.0) return vec3(0.0);
@@ -74,11 +76,15 @@ void dollSkin(out vec3 p, out vec3 n) {
     shaped = ${SHAPE_PORTLY_ATTRIBUTE}.xyz;
     shapedNormal = ${NORMAL_PORTLY_ATTRIBUTE}.xyz;
   }
+  vec3 pull = vec3(0.0);
   if ((int(roleKind.y + 0.5) & ${CAPPED}) != 0 && (flags & ${PEAKED}) == 0) {
     float low = clamp(1.0 - (shaped.y - ${glslFloat(KNIT_PULL.rim)}) / ${glslFloat(KNIT_PULL.high)}, 0.0, 1.0);
-    float wider = 1.0 + ${glslFloat(KNIT_PULL.wide)} * min(1.0, low / ${glslFloat(KNIT_PULL.fold)});
-    shaped = vec3(shaped.x * wider, shaped.y - low * (${glslFloat(KNIT_PULL.drop)} - ${glslFloat(KNIT_PULL.slant)} * shaped.z), shaped.z * wider);
+    float wider = ${glslFloat(KNIT_PULL.wide)} * min(1.0, low / ${glslFloat(KNIT_PULL.fold)});
+    pull = vec3(shaped.x * wider, -low * (${glslFloat(KNIT_PULL.drop)} - ${glslFloat(KNIT_PULL.slant)} * shaped.z), shaped.z * wider);
   }
+  float age = dollTexel(${PERSON_AT}).z;
+  if (age < ${UNDER_AGE.toFixed(1)}) pull *= dollYoung(shaped, shapedNormal, (flags & ${BUILD.GIRL}) != 0, age);
+  shaped += pull;
   if ((bones.z < 0.5 ? a : b) == ${HOLDING}) {
     float closed = dollTexel(${CLOSED_AT}).w;
     if (closed > 0.0) dollCloseHand(shaped, shapedNormal, flags, closed, vec2(dollTexel(${LEAN_OUT_AT}).w, dollTexel(${LEAN_UP_AT}).w));
@@ -86,9 +92,6 @@ void dollSkin(out vec3 p, out vec3 n) {
   int role = int(roleKind.x + 0.5);
   dollOwn.xyz = shaped;
   shaped = personOf(shaped, shapedNormal, role, a, b, bones.z, dollOwn.w, (flags & 2) != 0);
-  vec3 level = youngChest(dollOwn.xyz);
-  shaped.z += level.z;
-  shapedNormal = normalize(shapedNormal - shapedNormal.z * vec3(level.xy, 0.0));
   vec4 cuts = dollTexel(${CUTS_AT});
   vec4 flagged = dollTexel(${FLAGS_AT});
   vec2 hung = (flags & 4) != 0 ? vec2(${SHAPE_PORTLY_ATTRIBUTE}.w, ${NORMAL_PORTLY_ATTRIBUTE}.w) : vec2(${SHAPE_WOMAN_ATTRIBUTE}.w, ${NORMAL_WOMAN_ATTRIBUTE}.w);
@@ -544,6 +547,7 @@ export function applyDolls(material: THREE.Material, dolls: THREE.Texture, lit: 
   patchMaterial(material, {
     glsl: (shader) => {
       shader.uniforms.dolls = { value: dolls };
+      shader.uniforms.youngs = { value: youngTexture() };
       if (!lit) {
         shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>\n${DOLL_COMMON}`);
         shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", `${HIDDEN_SLOT_EXIT}#include <begin_vertex>\nvec3 dollP;\nvec3 dollN;\ndollSkin(dollP, dollN);\ntransformed = dollP;`);
@@ -566,7 +570,7 @@ vec4 dollScoopHere = dollTexel(${CUTS_AT + 1});
 // A knitted cap has no star, a boot no rubber cap on its toe.
 if ((abs(${PRINT_ATTRIBUTE}.z - ${glslFloat(PRINT_CELL.EMBLEM)}) < 0.5 && (int(dollFlags.x + 0.5) & ${PEAKED}) == 0) || (abs(${PRINT_ATTRIBUTE}.z - ${glslFloat(PRINT_CELL.TOE_CAP)}) < 0.5 && ((int(dollScoopHere.w + 0.5) >> 8) & 15) == ${FABRIC.LEATHER})) vPrint.w = 0.0;
 int dollRole = int(roleKind.x + 0.5);
-float dollBodyMesh = bones.w;
+float dollBodyMesh = float(bones.w > 0.0);
 vDollRole = dollRole + ${ON_BODY_MESH} * int(dollBodyMesh);
 vDollRegion = dollBodyMesh * vec4(float(dollRole == ${ROLE.SHIRT} || (dollRole == ${ROLE.SKIN} && position.y > ${glslFloat(NECK_SKIN_FROM)})), float(dollRole == ${ROLE.ARM} || (dollRole == ${ROLE.SKIN} && position.y <= ${glslFloat(NECK_SKIN_FROM)} && dollGloved(dollScoopHere))), float(dollRole == ${ROLE.LEGS}), float(dollRole == ${ROLE.SHOE}));
 int dollVertexPick;

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import "../kernel/rapier-node.test-util.ts";
 import { HudStore } from "../hud/hud-store.ts";
@@ -193,6 +193,67 @@ describe("given the real engine in the garage", () => {
     engine.frameGarage("car");
     runSeconds(engine, FRAME);
     expect(look().distanceTo(new THREE.Vector3(GARAGE.shot.lookX, GARAGE.shot.lookY, GARAGE.shot.lookZ)), "the car's pick centres on the car's shot").toBeLessThan(STILL);
+  });
+
+  /** Where the middle of each of the driver's body parts is drawn (m). */
+  const limbs = (): THREE.Vector3[] => PARTS.map((part, k) => engine["garage"]!.art.dummy.partPoint(0, k, new THREE.Vector3().fromArray(part.c), new THREE.Vector3()));
+  /** The farthest any of them goes (m) from where it is now while `seconds` pass. */
+  const strays = (seconds: number): number => {
+    const from = limbs();
+    let farthest = 0;
+    for (let passed = 0; passed < seconds; passed += 0.5) {
+      runSeconds(engine, 0.5);
+      farthest = Math.max(farthest, ...limbs().map((at, k) => at.distanceTo(from[k]!)));
+    }
+    return farthest;
+  };
+
+  it("when nobody paints the driver, then he moves about where he stands, also while the car is painted; with the can on him he holds still", async () => {
+    await enter("fleet");
+    try {
+      expect(strays(30), "the farthest a limb goes in half a minute, the can off (m)").toBeGreaterThan(0.2);
+      engine.setSprayTool({ on: true });
+      expect(strays(30), "with the can on the car (m)").toBeGreaterThan(0.2);
+      engine.frameGarage("person");
+      runSeconds(engine, 0.5);
+      expect(strays(30), "with the can on him (m)").toBeLessThan(STILL);
+    } finally {
+      engine.setSprayTool({ on: false });
+    }
+  });
+
+  it("when he is sprayed the moment the can is turned on him, in the middle of a stretch, then the paint lands as it does on a driver who stood still", async () => {
+    await enter("fleet");
+    const garage = engine["garage"]!;
+    const chance = vi.spyOn(Math, "random").mockReturnValue(0.5);
+    try {
+      engine.frameGarage("person");
+      engine.setSprayTool({ on: true });
+      runSeconds(engine, 1);
+      const at = pointOver("driverOnly");
+      /** The paint one press at `at` leaves on him. */
+      const press = (): Uint8Array => {
+        engine.clearSpray("person");
+        expect(garage.down(at.x, at.y), "the press meets him").toBe(true);
+        garage.up();
+        return engine["looks"].sprayOf("person").texels.slice();
+      };
+      const onStill = press();
+      const still = limbs();
+      engine.setSprayTool({ on: false });
+      let away = 0;
+      for (let passed = 0; passed < 60 && away < 0.2; passed += 0.5) {
+        runSeconds(engine, 0.5);
+        away = Math.max(...limbs().map((limb, k) => limb.distanceTo(still[k]!)));
+      }
+      expect(away, "control: how far a limb is from where it stood still (m)").toBeGreaterThan(0.2);
+      engine.setSprayTool({ on: true });
+      assertSameNumbers(press(), onStill, "the paint on him");
+    } finally {
+      chance.mockRestore();
+      engine.setSprayTool({ on: false });
+      engine.clearSpray("person");
+    }
   });
 
   it("when the wheel or a pinch zooms in, then the orbit comes in to its shot's closest, the car's or the driver's, and in a race or the fleet no closer than before", async () => {

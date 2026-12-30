@@ -2503,6 +2503,7 @@ export class CrashEngine extends EngineGarage {
     this.openWorld.weatherSetting = this.weather;
     this.openWorld.thoughts.show(this.showThoughts, this.showSociety);
     this.openWorld.frame(wallDt);
+    if (this.showGarage) this.garage?.frame(wallDt);
     if (this.showLastTen) this.moments.note(this.elapsedWall, this.readMoment);
     this.poseThings(wallDt);
     this.onFoot.hands.load.pose(wallDt);

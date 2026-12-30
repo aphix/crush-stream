@@ -3,7 +3,7 @@ import { abs, attribute, clamp, cross, dFdx, dFdy, dot, exp, float, floor, Fn, f
 import type { Node, NodeMaterial } from "three/webgpu";
 import { MATERIAL_STRENGTH } from "../vehicle/material-class.ts";
 import { asNode, carLookOf, followed, perturbedNormal, type Rgb, type Scalar } from "../vehicle/car-look-stack.ts";
-import { closedHand, flag, HeldValues, type Int, marked, personShaped, type RowReader, struckSideOf, youngChest, type Vec2, type Vec4 } from "./dummy-body-nodes.ts";
+import { closedHand, flag, HeldValues, type Int, marked, personShaped, type RowReader, struckSideOf, youngMoved, type Vec2, type Vec4 } from "./dummy-body-nodes.ts";
 import { DECAL_FACE_AT, DECAL_FLAT, DECAL_H, DECAL_HALF_X, DECAL_HALF_Z, DECAL_NO_PAINT, DECAL_RAISE_STEP, DECAL_W, DECAL_Y, FABRIC, FABRIC_CONTRAST, FABRIC_ENV, FABRIC_MAP, FABRIC_RELIEF, FABRIC_ROUGHNESS, FABRIC_TILE } from "./dummy-cloth.ts";
 import { EYE_U } from "./dummy-head.ts";
 import { LANE_FIRST, LOOSE_FLARE, LOOSE_INWARD } from "./dummy-jiggle.ts";
@@ -72,13 +72,13 @@ function wrappedShare(row: RowReader, slot: Int): Scalar {
 /** `own`: the vertex at rest in her own build, before what makes her this person. `held`: what its branches share, run before them. */
 type Skinned = { position: Rgb; normal: Rgb; own: Rgb; held: HeldValues };
 
-/** A knitted cap's crown pulled down over the head (`KNIT_PULL`, the GLSL of `dollSkin`); any other vertex where it is. */
-function knitPulled(shaped: Rgb, flags: Int): Rgb {
+/** How far a knitted cap's crown is pulled down over the head (`KNIT_PULL`, the GLSL of `dollSkin`); nothing at any other vertex. */
+function knitPull(shaped: Rgb, flags: Int): Rgb {
   const { rim, high, drop, slant, wide, fold } = KNIT_PULL;
   const isKnit = int(attribute(KINDS_ATTRIBUTE, "vec4").y.add(0.5)).bitAnd(CAPPED).notEqual(0).and(flags.bitAnd(PEAKED).equal(0));
   const low = clamp(float(1).sub(shaped.y.sub(rim).div(high)), 0, 1);
-  const wider = clamp(low.div(fold), 0, 1).mul(wide).add(1);
-  return asNode(select(isKnit, vec3(shaped.x.mul(wider), shaped.y.sub(low.mul(float(drop).sub(shaped.z.mul(slant)))), shaped.z.mul(wider)), shaped), "vec3");
+  const wider = clamp(low.div(fold), 0, 1).mul(wide);
+  return asNode(select(isKnit, vec3(shaped.x.mul(wider), low.mul(shaped.z.mul(slant).sub(drop)), shaped.z.mul(wider)), vec3(0)), "vec3");
 }
 
 /** The rest point of the slot's build at the vertex, the hand that holds something closed round it, then moved as the slot's person is made. */
@@ -86,18 +86,19 @@ function restOf(row: RowReader, slot: Int, held: HeldValues, { a, b, role, flags
   const bones = attribute(BONES_ATTRIBUTE, "vec4");
   const [woman, portly] = [held.hold(marked(flags, BUILD.WOMAN)), held.hold(marked(flags, BUILD.PORTLY))];
   const built = held.hold(asNode(select(woman, attribute(SHAPE_WOMAN_ATTRIBUTE, "vec4").xyz, select(portly, attribute(SHAPE_PORTLY_ATTRIBUTE, "vec4").xyz, positionGeometry)), "vec3"));
-  const shaped = held.hold(knitPulled(built, flags));
-  const shapedNormal = held.hold(asNode(select(woman, attribute(NORMAL_WOMAN_ATTRIBUTE, "vec4").xyz, select(portly, attribute(NORMAL_PORTLY_ATTRIBUTE, "vec4").xyz, normalGeometry)), "vec3"));
+  const builtNormal = held.hold(asNode(select(woman, attribute(NORMAL_WOMAN_ATTRIBUTE, "vec4").xyz, select(portly, attribute(NORMAL_PORTLY_ATTRIBUTE, "vec4").xyz, normalGeometry)), "vec3"));
+  const person = held.hold(row(PERSON_AT, slot));
+  const moved = youngMoved(held, { p: built, n: builtNormal, vertex: abs(bones.w).sub(1) }, marked(flags, BUILD.GIRL), person.z);
+  const shaped = held.hold(moved.position.add(knitPull(built, flags).mul(moved.size)));
+  const shapedNormal = held.hold(moved.normal);
   const radius = held.hold(row(CLOSED_AT, slot).w);
   const holds = held.hold(asNode(select(bones.z.lessThan(0.5), a, b), "int").equal(HOLDING).and(radius.greaterThan(0)));
   const closed = closedHand(held, shaped, shapedNormal, { woman, portly }, radius, held.hold(vec2(row(LEAN_OUT_AT, slot).w, row(LEAN_UP_AT, slot).w)));
   const own = held.hold(asNode(select(holds, closed.position, shaped), "vec3"));
   const normal = held.hold(asNode(select(holds, closed.normal, shapedNormal), "vec3"));
-  const person = held.hold(row(PERSON_AT, slot));
   const word = held.hold(asNode(int(person.w.add(0.5)), "int"));
-  const level = youngChest(held, own, person);
-  const position = held.hold(personShaped(held, { p: own, n: normal, role, a, b, w: bones.z, wrapped }, person, row(FACE_AT, slot).z, word, woman).add(vec3(0, 0, level.z)));
-  return { position, normal: held.hold(normalize(normal.sub(vec3(level.xy, 0).mul(normal.z)))), own };
+  const position = held.hold(personShaped(held, { p: own, n: normal, role, a, b, w: bones.z, wrapped }, person, row(FACE_AT, slot).z, word, woman));
+  return { position, normal, own };
 }
 
 /** `dollSway`. A lane of 0 names a site too, and takes none of it. */
@@ -250,7 +251,7 @@ function vertexVaryings(row: RowReader, slot: Int, { own, wrapped }: { own: Rgb;
   const roleKind = attribute(KINDS_ATTRIBUTE, "vec4");
   const print = attribute(PRINT_ATTRIBUTE, "vec4");
   const role = int(roleKind.x.add(0.5));
-  const bodyMesh = bones.w;
+  const bodyMesh = flag(bones.w.greaterThan(0));
   const scoop = row(CUTS_AT + 1, slot);
   const isGlove = role.equal(ROLE.SKIN).and(positionGeometry.y.lessThanEqual(neckSkinFrom)).and(isGloved(scoop));
   const region = bodyMesh.mul(vec4(flag(role.equal(ROLE.SHIRT).or(role.equal(ROLE.SKIN).and(positionGeometry.y.greaterThan(neckSkinFrom)))), flag(role.equal(ROLE.ARM).or(isGlove)), flag(role.equal(ROLE.LEGS)), flag(role.equal(ROLE.SHOE))));
