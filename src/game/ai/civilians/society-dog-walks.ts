@@ -253,7 +253,8 @@ function takeOut(state: CityState, dog: number, tick: number, isAsked: boolean):
   const owner = dogs.get(dog, DOG.owner);
   let walker = NOBODY;
   for (let resident = 0; resident < state.capacity && walker !== owner; resident++) {
-    if (isNamed(state, resident)) continue;
+    // One whose fight at the door is over in this very tick still stands where it had her: she goes in first.
+    if (isNamed(state, resident) || intAt(state, resident, RESIDENT_INT.asideTick) >= tick) continue;
     if (intAt(state, resident, RESIDENT_INT.home) !== home || (walker !== NOBODY && resident !== owner)) continue;
     if ((justCameHome(state, resident, tick) || (isAsked && isInForDog(state, resident, tick))) && planRound(state, dog, resident, tick)) walker = resident;
   }
