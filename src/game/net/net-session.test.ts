@@ -120,6 +120,13 @@ function fakeGame(raceApplied?: number[], playerName = "") {
       matched.push([i, style, cls]);
     },
     setRealism(): void {},
+    weatherCode: 0,
+    weather(): number {
+      return this.weatherCode;
+    },
+    setWeather(code: number): void {
+      this.weatherCode = code;
+    },
     phase: () => "approach" as const,
     timeScale: () => 1,
     mirrorClock(): void {},
@@ -466,6 +473,16 @@ describe("given a guest connected to its host, with other peers in the room", ()
     expect(Math.abs(s.cg.cars()[0]!.group.position.x - 5), "the host's snapshots still apply").toBeLessThan(0.01);
   });
 
+  // mutation: sed -i 's/^    if (latest.weather !== this.game.weather()) .*/    void 0;/' src/game/net/net-play-client.ts
+  // mutation: sed -i 's/^    s.weather = this.game.weather();/    s.weather = 0;/' src/game/net/net-play.ts
+  it("when the host picks snow, then the guest's cars are drawn in it, and its own pick before does not reach the host", () => {
+    const s = session();
+    s.cg.weatherCode = 2;
+    s.hg.weatherCode = 7;
+    s.step(20);
+    expect([s.hg.weatherCode, s.cg.weatherCode], "the host's weather and the guest's").toEqual([7, 7]);
+  });
+
   it("when the host sends a snapshot the guest cannot decode, then the guest keeps applying the host's following snapshots", () => {
     const s = session();
     s.hub.sendAs(s.hostId(), s.clientId(), new Uint8Array([codec.MSG.snapshot, 0, 0xe8, 0x03]));
@@ -569,6 +586,24 @@ describe("given a host with one guest driving at full throttle", () => {
   });
 });
 
+describe("given a guest whose look the host has, and a link that is cut for longer than the host keeps a seat", () => {
+  // mutation: sed -i 's/^    this.transport?.send(packLook(car, this.game.playerLook()), from, true);/    if (car !== this.car) this.transport?.send(packLook(car, this.game.playerLook()), from, true);/' src/game/net/net-play-client.ts
+  it("when he is seated again in the car he had, then the host wears his look again, not a bare car", () => {
+    const s = session();
+    const wear = vi.spyOn(s.hg, "wearLook");
+    s.hub.setCut(s.hostId(), s.clientId(), true);
+    s.step(5);
+    s.advance(SLOT_GRACE_MS + 2000);
+    s.step(5);
+    expect(wear.mock.calls.at(-1), "control: the host has dropped it with the seat").toEqual([1, null]);
+    s.hub.setCut(s.hostId(), s.clientId(), false);
+    s.step(40);
+    expect(s.client.status().car, "control: the same car").toBe(1);
+    expect(wear.mock.calls.at(-1)![0], "whose look came last").toBe(1);
+    expect(wear.mock.calls.at(-1)![1], "his look").not.toBe(null);
+  });
+});
+
 describe("given a guest connected to a host whose tab is hidden", () => {
   it("when the host stays hidden and then really leaves, then the guest reports the host paused while it waits, and host lost once it is gone, keeping its car, camera and held pedal to seat again", () => {
     const s = session();
@@ -658,18 +693,34 @@ describe("given a guest in its host's open-world city", () => {
     expect(exit, "as one who leaves the room").toHaveBeenCalledWith(true);
   });
 
-  it("when the host's snapshots go on for 0.8 s after its last race message and then stop, then the guest leaves the room keeping the city, and is told so for 8 s", () => {
+  // mutation: sed -i 's/this.now() - this.hostAt < SLOT_GRACE_MS \&\& this.game/this.game/' src/game/net/net-play-client.ts
+  it("when the host's snapshots go on for 0.8 s after its last race message and then stop, his name still on the room's list, then the guest waits as long as the host would keep his seat, leaves the room then, keeping the city, and is told so for 8 s", () => {
     const { s, exits } = inTheCity();
     const exit = vi.spyOn(s.cg, "exitRace");
     s.step(0.8 * FRAMES_PER_SECOND);
     expect(s.client.status().cityKept, "told while the host is there").toBe(false);
-    s.step(4 * FRAMES_PER_SECOND, { host: false });
+    s.hub.setCut(s.hostId(), s.clientId(), true);
+    s.step((SLOT_GRACE_MS / 1000 - 0.5) * FRAMES_PER_SECOND);
+    expect(s.client.status().role, "his part in a room, 9.5 s without a word").toBe("client");
+    expect(exits(), "times he left the host's race mode by then").toBe(0);
+    s.step(FRAMES_PER_SECOND);
     expect(s.client.status().role, "his part in a room").toBe("off");
     expect(exits(), "times he left the host's race mode").toBe(1);
     expect(exit, "as one who leaves the room").toHaveBeenCalledWith(true);
     expect(s.client.status().cityKept, "told he lost the host").toBe(true);
     s.advance(8000);
     expect(s.client.status().cityKept, "still told 8 s later").toBe(false);
+  });
+
+  // mutation: sed -i 's/^export const HOST_MISSED_MS = 2000;/export const HOST_MISSED_MS = 9000;/' src/game/net/net-constants.ts
+  it("when nothing has come from the host for 2 s, then the guest is told that the link is waited for, and no more once it is back", () => {
+    const { s } = inTheCity();
+    s.step(1.9 * FRAMES_PER_SECOND, { host: false });
+    expect(s.client.status().problem, "after 1.9 s").toBe(null);
+    s.step(0.3 * FRAMES_PER_SECOND, { host: false });
+    expect(s.client.status().problem, "after 2.2 s").toBe("host-lost");
+    s.step(5);
+    expect(s.client.status().problem, "the host heard again").toBe(null);
   });
 
   /** The host is silent from 0.2 s to 2.9 s after his last race message; then his snapshots are back. */

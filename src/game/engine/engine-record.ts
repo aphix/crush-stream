@@ -8,6 +8,7 @@ import { LOOSE_BODIES, LOOSE_STATE_MAX, PART_STATE } from "../vehicle/part-state
 import { CLASSES, carClass } from "../vehicle/vehicle-classes.ts";
 import type { Ejection } from "../vehicle/ejection.ts";
 import type { FigureStrike } from "../scenes/figure-strike.ts";
+import type { WeatherChoice } from "../world/openworld/weather.ts";
 import { SQUAD_SHOT, SQUAD_TARGET, squadStateLength, type LawnGuard, type SquadEvent } from "../scenes/lawn-guard.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { CAGES } from "../kernel/rig-spec.ts";
@@ -255,7 +256,6 @@ export class CrashRecorder {
   private readonly bodyStirs: BodyStir[] = [];
   /** The open run of each body (car × `LOOSE_BODIES` + body): the one `endStep` extends if the body is stirred in the slice after its end. */
   private readonly bodyRuns: (BodyStir | null)[] = Array.from({ length: MAX_CARS * LOOSE_BODIES }, () => null);
-  /** The race's slices so far (each step runs `shape + 1`), and the count at each ring step's start. */
   /** The ground's grip as of the last step begun, at each keyframe, and every change of it. */
   private slick = 1;
   private readonly keySlick = new Float64Array(KEY_SLOTS);
@@ -263,6 +263,7 @@ export class CrashRecorder {
   /** What was done to the cars outside the crash sim, `car` a race slot, and the car each slot held at the last step. */
   private readonly pokes: ClipPoke[] = [];
   private readonly bodies: (DeformableCar | null)[] = Array.from({ length: MAX_CARS }, () => null);
+  /** The race's slices so far (each step runs `shape + 1`), and the count at each ring step's start. */
   private sliceCount = 0;
   private readonly sliceAt = new Uint32Array(RING);
   /**
@@ -274,6 +275,8 @@ export class CrashRecorder {
   private closing = false;
   /** The last step a tether was out in (-1: none this race): the sim a clip replays has no cable, so a clip that holds such a step is not filed. */
   private tetherStep = -1;
+  /** The weather over the course, for the clip's look; what it does to the grip is `slick`'s. */
+  private weather: WeatherChoice = "auto";
 
   constructor(course: CourseMemory | null = null) {
     this.course = course;
@@ -325,6 +328,11 @@ export class CrashRecorder {
     this.throwing = false;
     this.closing = false;
     this.tetherStep = -1;
+  }
+
+  /** `weather` is over the course from now on. */
+  weatherTurned(weather: WeatherChoice): void {
+    this.weather = weather;
   }
 
   /** `CarCore.poked`: kept for the step about to run. */
@@ -1026,6 +1034,7 @@ export class CrashRecorder {
       firstA: Math.max(0, slots.indexOf(c.a0)),
       firstB: c.b0 < 0 ? -1 : slots.indexOf(c.b0),
       realism: this.realism,
+      weather: this.weather,
       bleed: this.bleed,
       squash: this.cars[c.a0]!.deform.squash,
       buckle: this.cars[c.a0]!.deform.buckle,

@@ -76,7 +76,7 @@ export class SeatsShotAt {
     return bearingOfState(this.state[at]!) === BEARING.upright ? (this.before[at] === BEARING.upright ? 0 : 1 - gone) : gone;
   }
 
-  /** Tells every seat whose occupant is in any state but well, for a machine that takes the city over. */
+  /** Tells every seat whose occupant is in any state but well, for a machine that takes the city over, or for somebody who joins: a full log has dropped what was told long ago. */
   eachNotWell(tell: (car: number, seat: number, state: number) => void): void {
     for (let at = 0; at < this.state.length; at++) if (this.state[at] !== SHOT.well) tell(Math.floor(at / MAX_SEATS), at % MAX_SEATS, this.state[at]!);
   }

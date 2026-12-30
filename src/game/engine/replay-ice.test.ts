@@ -21,6 +21,7 @@ describe("given a race on an iced course, a head-on in it and some of the ice go
     const w = makeWorld();
     w.race.enter();
     const r = w.race;
+    r.enter();
     let staged = false;
     const [rec] = recordField(w, {
       options: { trackId: "city", laps: 1, aiCount: 5, noReset: false, aggression: 1 },

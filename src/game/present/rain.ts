@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { mulberry32 } from "../world/placements.ts";
 import type { FxTier } from "./engine-post.ts";
-import { COVER_REACH, type RainCover } from "./rain-cover.ts";
+import type { RainCover } from "./rain-cover.ts";
 import { portShader, ShaderPort } from "./shader-port.ts";
 
 /** Drops by FX tier in the heaviest rain, splashes among them; a phone draws half. */
@@ -52,7 +52,7 @@ export const RAIN = {
   shine: [0.6, 0.45],
   /** A snowflake's, hanging still. */
   flakeShine: 1.1,
-  /** A lamp lights the rain up to this height (m), and none of it this much higher. */
+  /** A lamp lights the rain up to this height over the ground (m), and none of it this much higher. */
   lampTop: [4, 3],
   /** A headlamp beam's edge and middle (cosines), and how fast it thins with the square of the distance. */
   beam: [0.86, 0.97, 0.02],
@@ -97,19 +97,19 @@ void main() {
   vec3 at = low + box * fract(start - low / box);
   ivec2 cell = clamp(ivec2(floor((at.xz - uCoverRect.xy) * uCoverRect.z)), ivec2(0), textureSize(uCover, 0) - 1);
   vec2 cover = texelFetch(uCover, cell, 0).xy;
-  float roof = cover.x * ${glsl(COVER_REACH)};
+  float roof = cover.x * uCoverRect.w;
   if (splash) at.y = roof + ${glsl(RAIN.lift)};
   vec3 off = at - uEye;
   float far = length(off);
   float wide = splash ? ${glsl(RAIN.splash[0])} + ${glsl(RAIN.splash[1])} * age : max(flake ? ${glsl(RAIN.flake)} : ${glsl(RAIN.halfWidth)}, far * uView.z);
   vec3 along = splash ? vec3(0.0, wide, 0.0) : flake ? -uTrail : -uStreak * drop.w;
   vec3 side = normalize(cross(along, off) + vec3(1e-6, 0.0, 0.0));
-  bool gone = at.y < roof || at.y < 0.0 || far < uView.y;
+  bool gone = at.y < roof || far < uView.y;
   gl_Position = gone ? vec4(0.0, 0.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(at + side * (position.x * wide) + along * position.y, 1.0);
   vec3 beam = at - uBeamAt.xyz;
   float reach = dot(beam, beam) + 0.01;
   float lit = uBeamAt.w * smoothstep(${glsl(RAIN.beam[0])}, ${glsl(RAIN.beam[1])}, dot(beam, uBeamAlong) / sqrt(reach)) / (1.0 + reach * ${glsl(RAIN.beam[2])});
-  float lamp = cover.y * (1.0 - smoothstep(${glsl(RAIN.lampTop[0])}, ${glsl(RAIN.lampTop[0] + RAIN.lampTop[1])}, at.y));
+  float lamp = cover.y * (1.0 - smoothstep(${glsl(RAIN.lampTop[0])}, ${glsl(RAIN.lampTop[0] + RAIN.lampTop[1])}, at.y - roof));
   float share = splash ? ${glsl(RAIN.shine[1])} * (1.0 - age) : (flake ? uFlakes.y : ${glsl(RAIN.shine[0] * RAIN.halfWidth)}) / wide;
   share *= 1.0 - smoothstep(${glsl(RAIN.fade[0])}, ${glsl(RAIN.fade[1])}, length(at.xz - uMiddle.xz) / box.x);
   vLight = (uSky + uLamp * lamp + vec3(lit)) * share;

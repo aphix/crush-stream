@@ -8,6 +8,7 @@ import { beginImpact, CONTACT_HOLD, easeTimeScale, FUDGE_GAP, fudgeStrength, imp
 import { clipTitle, MAX_HITS, type HighlightClip, type Reel } from "../match/highlights.ts";
 import type { ReelHud, SaveResult, ViewBox } from "../match/types.ts";
 import { mulberry32 } from "../world/placements.ts";
+import type { WeatherChoice } from "../world/openworld/weather.ts";
 import { AFTERS, OPENERS, pickShot, RUN_INS, ShotCam, type Shot as PickedShot, type ShotKind } from "../present/shot-cam.ts";
 import { CINE, type Sight } from "../present/spectate-cam.ts";
 import { crashCamEnd, CUTS, hitAim, laterHits, type CrashCam, type CrashHold } from "../present/engine-cine.ts";
@@ -323,6 +324,11 @@ export class ReelDirector {
   /** The driver-look seed of the clip on screen (`driverLook`), null while no clip plays: its drivers look as they did in the race. */
   get look(): number | null {
     return this.playing ? (this.cur?.clip.look ?? null) : null;
+  }
+
+  /** The weather of the clip that plays, null while none does. */
+  get weather(): WeatherChoice | null {
+    return this.playing ? (this.cur?.clip.weather ?? null) : null;
   }
 
   /** What the grounds draw while a reel plays, undefined while none does: the guard squad of the clip on screen (`ClipSim.squad`, null while no clip is on or it carries none) and the car its VIP rides in (`ClipSim.vipRide`), not the race's own squad and VIP. */

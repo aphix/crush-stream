@@ -4,13 +4,13 @@ import { element } from "../engine/engine-headless.test-util.ts";
 import { must } from "../kernel/must.test-util.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { Rain } from "./rain.ts";
-import { RainCover } from "./rain-cover.ts";
+import { cityCover } from "./rain-cover.ts";
 import { nodeFormOf } from "./shader-port.ts";
 import { buildShader, shaderRenderer, textureReads, upscalerRenderer, vertexAttributes } from "./wgsl-build.test-util.ts";
 
 beforeAll(provideNodePatches);
 
-const cover = new RainCover(20, 10, [], [], []);
+const cover = cityCover(20, 10, [], [], []);
 const rain = new Rain(cover);
 
 function nodes() {
@@ -37,10 +37,10 @@ describe("given the rain on the WebGPU path", () => {
     }
   });
 
-  // mutation: sed -i 's/at.y.lessThan(roof).or(at.y.lessThan(0))/at.y.lessThan(0)/' src/game/present/rain-nodes.ts
+  // mutation: sed -i 's/at.y.lessThan(roof).or(/at.y.lessThan(0).or(/' src/game/present/rain-nodes.ts
   it("when its vertex stage is built, then a drop under the roof over it, under the ground or too near the eye is put out of the picture", () => {
     const { vertex } = buildShader(shaderRenderer(element()), rain.mesh, nodes());
-    const roof = /(\w+) = \( \w+\.x \* 25\.5 \);/.exec(vertex);
+    const roof = /(\w+) = \( \w+\.x \* [\w.]+\.w \);/.exec(vertex);
     must(roof, "the roof's height read from the picture");
     expect(vertex, "a drop is held against that roof").toMatch(new RegExp(`\\w+\\.y < ${roof[1]} `));
   });

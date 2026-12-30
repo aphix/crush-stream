@@ -316,19 +316,23 @@ export function applyDrive(car: DeformableCar, input: DriveInput, dt: number, to
   const down = car.wheelsDown;
   const tg = TYRE_GRIP[k.tyre];
   const tr = TYRE_ROLL[k.tyre];
-  const ground = activeGround();
   _grip[0] = 0;
   _grip[1] = 0;
   let crr = 0;
   let standing = 0;
+  let wheelGrips = 0;
   for (let i = 0; i < 4; i++) {
     if ((down & (1 << i)) === 0) continue;
     const surf = hit[i * HIT_SIZE + C_SURF]!;
-    _grip[i >> 1] += (hit[i * HIT_SIZE + C_GRIP]! * tg[surf]!) / 2;
+    const contact = hit[i * HIT_SIZE + C_GRIP]!;
+    _grip[i >> 1] += (contact * tg[surf]!) / 2;
+    wheelGrips += contact;
     crr += tr[surf]!;
     standing++;
   }
   crr /= standing;
+  // Under a roof its wheels grip better than anything the weather leaves outside.
+  const slick = Math.max(activeGround().slick, wheelGrips / standing);
   const muF = _grip[0]! * _loss[3]!; // an axle with its wheels off grips like a body on the road
   const muR = _grip[1]! * _loss[4]!;
   // The traction reads what the standing wheels of each axle stand on: an axle with one wheel down reads that wheel (a wheel in the air is no tyre
@@ -351,8 +355,8 @@ export function applyDrive(car: DeformableCar, input: DriveInput, dt: number, to
   _pedal[14] = d.spinSpeed;
   _pedal[15] = rollingOver(crr);
   _pedal[16] = crr * FRICTION_G;
-  _pedal[18] = 1 - DRIVE.iceBrake * (1 - ground.slick);
-  d.feathers = feathers && ground.slick < 1;
+  _pedal[18] = 1 - DRIVE.iceBrake * (1 - slick);
+  d.feathers = feathers && slick < 1;
   _pedal[19] = d.feathers ? 1 : 0;
   pedals(car.frame, k, dmg, input, _pedal);
   const top = _pedal[7]!;

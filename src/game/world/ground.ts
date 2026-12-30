@@ -47,6 +47,11 @@ export class Ground extends Surface {
   /** The most anything of it grips with now: 1 in the dry, `ICE_GRIP` under a full glaze, `SNOW_GRIP` under snow. */
   slick = 1;
 
+  /** Whether a roof keeps rain and snow off the ground at (x, z). */
+  isUnderRoof(_x: number, _z: number): boolean {
+    return false;
+  }
+
   /** It is glazed and snowed over by this much (0 to 1; both 0: dry again, to the bit), the worse of the two: the best grip goes first, and mud under ice is no worse than ice. */
   setFrost(ice: number, snow: number): void {
     this.setSlick(1 - Math.max((1 - ICE_GRIP) * ice, (1 - SNOW_GRIP) * snow));

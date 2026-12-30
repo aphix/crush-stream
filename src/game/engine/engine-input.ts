@@ -475,7 +475,7 @@ export abstract class EngineInput extends EngineRigs {
     this.emitHud();
   }
 
-  /** The open world's weather, held or (auto) the city's own; in a room the host's pick is everybody's. */
+  /** The weather over the city, a course or the derby, held or (auto) the city's own and clear elsewhere; in a room the host's pick is everybody's. */
   setWeather(choice: WeatherChoice): void {
     if (this.net.client) return;
     this.weather = choice;

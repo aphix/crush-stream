@@ -14,6 +14,8 @@ import { Ground, setGround } from "../world/ground.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { blankStrike, felled } from "../scenes/figure-strike.ts";
 import { FEET_Y } from "./civilian-art-constants.ts";
+import { FIGURE_TIME } from "./dummy-jiggle.ts";
+import { HIDE_GRACE } from "./openworld-sight.ts";
 import { driverLook } from "./driver-look.ts";
 import { flatSystem } from "./ragdoll-throws.test-util.ts";
 import { FRAME_SECONDS, IN_SIGHT, sightWhere } from "./civilian-art.test-util.ts";
@@ -69,6 +71,69 @@ describe("given two cats, one behind a wall", () => {
     const art = new AnimalArt(2);
     art.update(poses, 0, 0, sightWhere((x) => x > 10), FRAME_SECONDS);
     expect(art.figuresOf(SPECIES.cat).mesh.count, "cats drawn").toBe(1);
+  });
+});
+
+describe("given a dog that has long lain at rest", () => {
+  function resting() {
+    const poses = createCrowdPoses(1);
+    poses.shown[0] = 1;
+    poses.look[0] = lookWord(SPECIES.dog, 0);
+    poses.x[0] = 4;
+    poses.activityClock[0] = 1e3;
+    return { art: new AnimalArt(1), poses };
+  }
+
+  // mutation: sed -i 's/^    const share = comesIntoSight ? 1 : this.ease;/    const share = this.ease;/' src/game/present/animal-art.ts
+  it("when it comes into sight while the game is paused, then it lies there in the first frame and in the ones after", () => {
+    const { art, poses } = resting();
+    FIGURE_TIME.walk = 0;
+    for (let frame = 0; frame < 3; frame++) {
+      art.update(poses, 0, 0, IN_SIGHT, FRAME_SECONDS);
+      expect(poseOf(art, SPECIES.dog).lie, `frame ${frame}: how far it lies`).toBeCloseTo(1, 5);
+    }
+    FIGURE_TIME.walk = 1;
+  });
+
+  // mutation: sed -i 's/isBody \&\& poses.shown\[row\] === 1 ? 0 : HIDE_GRACE;/HIDE_GRACE;/' src/game/present/animal-art.ts
+  it("when its body, drawn for it till now, is up again, then it goes down from its feet, not at once", () => {
+    const { art, poses } = resting();
+    for (let frame = 0; frame < 3; frame++) art.update(poses, 0, 0, IN_SIGHT, FRAME_SECONDS, null, Uint8Array.of(1));
+    art.update(poses, 0, 0, IN_SIGHT, FRAME_SECONDS, null, Uint8Array.of(0));
+    expect(poseOf(art, SPECIES.dog).lie, "how far it lies in its first frame").toBeLessThan(0.2);
+  });
+});
+
+describe("given a dog that has just sat down while the game goes slowly", () => {
+  // mutation: sed -i 's/^    this.gameSeconds = wallDt \* FIGURE_TIME.walk;/    this.gameSeconds = wallDt;/' src/game/present/animal-art.ts
+  // mutation: sed -i 's/^    this.frameSeconds = wallDt;/    this.frameSeconds = wallDt * FIGURE_TIME.walk;/' src/game/present/animal-art.ts
+  it("when it goes at a tenth, then the dog is as far down after a second as after a tenth at full pace; paused it stays as it is, and one behind a wall is still put away", () => {
+    /** One dog walks, then stands still for `count` frames of `dt` s at `rate`. */
+    const sitting = (count: number, dt: number, rate: number) => {
+      const poses = createCrowdPoses(1);
+      poses.shown[0] = 1;
+      poses.look[0] = lookWord(SPECIES.dog, 0);
+      poses.x[0] = 4;
+      poses.speed[0] = 1.4;
+      const art = new AnimalArt(1);
+      FIGURE_TIME.walk = rate;
+      art.update(poses, 0, 0, IN_SIGHT, dt);
+      poses.speed[0] = 0;
+      poses.activityClock[0] = 1e3;
+      for (let frame = 0; frame < count; frame++) art.update(poses, 0, 0, IN_SIGHT, dt);
+      return { art, poses };
+    };
+    const slowed = sitting(120, FRAME_SECONDS, 0.1);
+    const full = sitting(120, FRAME_SECONDS * 0.1, 1);
+    const then = JSON.stringify(poseOf(slowed.art, SPECIES.dog));
+    expect(poseOf(slowed.art, SPECIES.dog).sit + poseOf(slowed.art, SPECIES.dog).lie, "control: it is on its way down").toBeGreaterThan(0.01);
+    expect(then, "slowed").toBe(JSON.stringify(poseOf(full.art, SPECIES.dog)));
+    FIGURE_TIME.walk = 0;
+    for (let frame = 0; frame < 120; frame++) slowed.art.update(slowed.poses, 0, 0, IN_SIGHT, FRAME_SECONDS);
+    expect(JSON.stringify(poseOf(slowed.art, SPECIES.dog)), "paused").toBe(then);
+    for (let seconds = 0; seconds <= HIDE_GRACE + 0.1; seconds += FRAME_SECONDS) slowed.art.update(slowed.poses, 0, 0, sightWhere(() => false), FRAME_SECONDS);
+    expect(slowed.art.figuresOf(SPECIES.dog).mesh.count, "drawn once it has been out of sight for the grace").toBe(0);
+    FIGURE_TIME.walk = 1;
   });
 });
 

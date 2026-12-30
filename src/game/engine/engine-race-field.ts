@@ -818,6 +818,11 @@ export abstract class RaceField {
     }
   }
 
+  /** The course in play, null while none is laid out. */
+  get course(): Track | null {
+    return this.track;
+  }
+
   /** The course's placed props: a new list for each course. */
   get props(): readonly Placed[] {
     return this.placed;

@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { FABRIC } from "./dummy-cloth.ts";
 import { FACE, FACES } from "./dummy-faces.ts";
 import { CREW_NECK, JACKET_NECK, JEANS_DECALS, LONG_SLEEVE_END, SHORT_SLEEVE_END, SUIT_HANG, TROUSERS_FROM, UNIFORM_HANG, UNIFORM_NECK } from "./dummy-garments.ts";
-import { BARE, BELTED, BUILD, CAPPED, CUTS_AT, DRESS_SHOES, FLAGS_AT, HEELS, LONG_SLEEVES, PALETTE_AT, POLICE, ROLE, ROLES, SHADES, SHORT_SLEEVES, SNEAKERS, SUITED, TIED, UNIFORM, WHISKERS, type Decal } from "./dummy-rig.ts";
+import { BARE, BELTED, BUILD, CAPPED, CUTS_AT, DRESS_SHOES, FLAGS_AT, HEELS, LONG_SLEEVES, PALETTE_AT, PEAKED, POLICE, ROLE, ROLES, SHADES, SHORT_SLEEVES, SNEAKERS, SUITED, TIED, UNIFORM, WHISKERS, type Decal } from "./dummy-rig.ts";
 import { isUnderAge } from "./dummy-person.ts";
 import { TOP_DECALS } from "./dummy-tops.ts";
 import { PORTLY_SUIT_DECALS, SUIT_DECALS, UNIFORM_DECALS, WOMAN_SUIT_DECALS } from "./dummy-uniform.ts";
@@ -35,10 +35,15 @@ const PATCH_FIELD = 0x8fa2c4;
 /** The decal layers, by index: the jeans' (a woman's cut-offs show their top), the suit's, the uniform's, and the guard's (the uniform's with the earpiece). A woman's and a stout man's suit have their own: their lapels' edges lie elsewhere on the body they share with the man. After them the jeans' again under each `FRONT` but the plain one, in its order. */
 const LAYER = { JEANS: 0, SUIT: 1, UNIFORM: 2, GUARD: 3, WOMAN_SUIT: 4, PORTLY_SUIT: 5, FRONTS: 6 } as const;
 
-/** Fabric kit (cuts texel 2's w): the shirt's, the legs' and the shoes' fabric, the decal layer and the neckline's power, four bits each. */
+/** Fabric kit (cuts texel 2's w): the shirt's, the legs' and the shoes' fabric, the decal layer and the neckline's power, four bits each, then the glove bit. */
+const KIT_SHIFT = { shirt: 0, legs: 4, shoe: 8, layer: 12, neckPower: 16 } as const;
+/** The kit's bit for gloves: what a sleeve leaves bare is the shoes' leather and colour. */
+export const GLOVED_SHIFT = 20;
 function kit(shirt: number, legs: number, shoe: number, layer: number, neckPower = ROUND_NECK): number {
-  return shirt | (legs << 4) | (shoe << 8) | (layer << 12) | (neckPower << 16);
+  return shirt | (legs << KIT_SHIFT.legs) | (shoe << KIT_SHIFT.shoe) | (layer << KIT_SHIFT.layer) | (neckPower << KIT_SHIFT.neckPower);
 }
+/** Kit `worn` with `value` in its field `field`. */
+const kitWith = (worn: number, field: keyof typeof KIT_SHIFT, value: number): number => (worn & ~(15 << KIT_SHIFT[field])) | (value << KIT_SHIFT[field]);
 
 type Outfit = {
   /** The wear bits it draws. */
@@ -93,7 +98,7 @@ const EARPIECE_DECALS: readonly Decal[] = [
 ];
 
 /** The decal layers in `LAYER` order. */
-export const DRESS_DECALS: readonly (readonly Decal[])[] = [JEANS_DECALS, SUIT_DECALS, UNIFORM_DECALS, [...UNIFORM_DECALS, ...EARPIECE_DECALS], WOMAN_SUIT_DECALS, PORTLY_SUIT_DECALS, TOP_DECALS[FRONT.POLO]!, TOP_DECALS[FRONT.HOODIE]!, TOP_DECALS[FRONT.OPEN]!];
+export const DRESS_DECALS: readonly (readonly Decal[])[] = [JEANS_DECALS, SUIT_DECALS, UNIFORM_DECALS, [...UNIFORM_DECALS, ...EARPIECE_DECALS], WOMAN_SUIT_DECALS, PORTLY_SUIT_DECALS, TOP_DECALS[FRONT.POLO]!, TOP_DECALS[FRONT.HOODIE]!, TOP_DECALS[FRONT.OPEN]!, TOP_DECALS[FRONT.COAT]!];
 
 /** The uniformed division: dark-navy shirt and trousers, short dark hair, no cap, no glasses (the reference's cop; sRGB tuned to read as it under the showcase's light). */
 export const COP_LOOK: DriverLook = { woman: false, shirt: 0x2c3749, pants: 0x192333, hair: 0x473727, hat: null, mustache: false, outfit: OUTFIT.UNIFORM, face: FACE.COP };
@@ -106,7 +111,18 @@ export const ELDER_LOOK: DriverLook = { woman: false, shirt: 0x26272a, pants: 0x
 
 const _c = new THREE.Color();
 
-/** Dress the pose row at `at` (floats) in `rows`: a police driver (`cop`) wears the uniform over his own hair and face, whoever is under age the plain body in a tee or long sleeves, jeans and sneakers, whatever the look has. */
+/** The kit of outfit `outfit` (`worn`) on build `build`, with what the look changes of it: its front's marks (a coat is wool), a suit's shade by build, the guard's earpiece, boots' leather, gloves. */
+function kitOf(worn: number, outfit: number, build: number, cloth: number, look: DriverLook, cop: boolean): number {
+  let own = worn;
+  if (cloth !== FRONT.PLAIN) own = kitWith(own, "layer", LAYER.FRONTS + cloth - FRONT.POLO);
+  if (cloth === FRONT.COAT) own = kitWith(own, "shirt", FABRIC.WOOL);
+  if (outfit === OUTFIT.SUIT && build !== BUILD.MAN) own = kitWith(own, "layer", build === BUILD.PORTLY ? LAYER.PORTLY_SUIT : LAYER.WOMAN_SUIT);
+  if (outfit === OUTFIT.UNIFORM) return !cop && look.shades ? kitWith(own, "layer", LAYER.GUARD) : own;
+  if (look.boots !== undefined) own = kitWith(own, "shoe", FABRIC.LEATHER);
+  return look.gloves === true ? own | (1 << GLOVED_SHIFT) : own;
+}
+
+/** Dress the pose row at `at` (floats) in `rows`: a police driver (`cop`) wears the uniform over his own hair and face, whoever is under age the plain body in a tee or long sleeves, long trousers and flat shoes, whatever the look has. */
 export function dressRow(rows: Float32Array, at: number, cop: boolean, look: DriverLook): void {
   const young = isUnderAge(look);
   const grownBuild = look.woman ? BUILD.WOMAN : look.portly ? BUILD.PORTLY : BUILD.MAN;
@@ -115,19 +131,21 @@ export function dressRow(rows: Float32Array, at: number, cop: boolean, look: Dri
   const youngOutfit = drawnOutfit === OUTFIT.TEE || drawnOutfit === OUTFIT.TOP ? OUTFIT.TEE : OUTFIT.LONG_SLEEVE;
   const outfit = cop ? OUTFIT.UNIFORM : young ? youngOutfit : drawnOutfit;
   const wear = OUTFITS[outfit]!;
-  // A child's and a uniform's clothes have no second colour and no other front.
-  const accent = cop || young ? undefined : look.accent;
-  const cloth = cop || young || (outfit !== OUTFIT.TEE && outfit !== OUTFIT.LONG_SLEEVE) ? FRONT.PLAIN : (look.front ?? FRONT.PLAIN);
+  // A uniform has no second colour and no other front.
+  const accent = cop ? undefined : look.accent;
+  const cloth = cop || (outfit !== OUTFIT.TEE && outfit !== OUTFIT.LONG_SLEEVE) ? FRONT.PLAIN : (look.front ?? FRONT.PLAIN);
+  const boots = outfit === OUTFIT.LONG_SLEEVE ? look.boots : undefined;
   const capped = !cop && look.hat !== null;
   const face = look.face ?? (look.woman ? FACE.WOMAN : FACE.MAN);
   const shirt = cop ? COP_LOOK.shirt : look.shirt;
   const pants = cop ? COP_LOOK.pants : look.pants;
-  const flags = build | wear.flags | (look.mustache ? WHISKERS : 0) | (capped ? CAPPED : BARE) | (outfit === OUTFIT.SUIT && look.tie !== null ? TIED : 0) | (look.shades ? SHADES : 0) | (cop ? POLICE : 0);
+  const flags = build | wear.flags | (look.mustache ? WHISKERS : 0) | (capped ? (look.knitted === true ? CAPPED : CAPPED | PEAKED) : BARE) | (outfit === OUTFIT.SUIT && look.tie !== null ? TIED : 0) | (look.shades ? SHADES : 0) | (cop ? POLICE : 0);
   for (let role = 0; role < ROLES; role++) {
     const fixed = wear.colours[role] ?? 0;
     const colour =
       role === ROLE.SHIRT || role === ROLE.ARM ? shirt
       : role === ROLE.LEGS ? pants
+      : role === ROLE.SHOE || role === ROLE.SOLE ? (boots ?? fixed)
       : role === ROLE.SKIN ? (look.skin ?? FACES[face]!.skin)
       : role === ROLE.HAIR ? (capped ? look.hat! : look.hair)
       : role === ROLE.BRIM ? (capped ? look.hat! : look.hair)
@@ -144,8 +162,5 @@ export function dressRow(rows: Float32Array, at: number, cop: boolean, look: Dri
   rows[at + FLAGS_AT * 4 + 1] = face;
   rows.set(build === BUILD.WOMAN ? CLINGS : wear.hang, at + FLAGS_AT * 4 + 2);
   rows.set(wear.cuts, at + CUTS_AT * 4);
-  if (cloth !== FRONT.PLAIN) rows[at + (CUTS_AT + 1) * 4 + 3] = kit(FABRIC.JERSEY, FABRIC.DENIM, FABRIC.CANVAS, LAYER.FRONTS + cloth - FRONT.POLO);
-  if (build !== BUILD.MAN && outfit === OUTFIT.SUIT) rows[at + (CUTS_AT + 1) * 4 + 3] = kit(FABRIC.WOOL, FABRIC.WOOL, FABRIC.LEATHER, build === BUILD.PORTLY ? LAYER.PORTLY_SUIT : LAYER.WOMAN_SUIT);
-  if (cop || !look.shades || outfit !== OUTFIT.UNIFORM) return;
-  rows[at + (CUTS_AT + 1) * 4 + 3] = kit(FABRIC.TWILL, FABRIC.TWILL, FABRIC.LEATHER, LAYER.GUARD);
+  rows[at + (CUTS_AT + 1) * 4 + 3] = kitOf(wear.cuts[7], outfit, build, cloth, look, cop);
 }

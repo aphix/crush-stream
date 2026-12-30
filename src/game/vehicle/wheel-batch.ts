@@ -9,6 +9,7 @@ import { HubTrail, keepTravel, TravelRows } from "./wheel-travel.ts";
 import { PLATFORM_TYRE } from "../kernel/rig-spec.ts";
 import { detCos, detSin } from "../kernel/physics-core.js";
 import { GRAVITY } from "../kernel/constants.ts";
+import { wrapPi } from "../kernel/scalar.ts";
 import { CLASSES, carClass } from "./vehicle-classes.ts";
 import { interleaveAttributes } from "./vertex-buffers.ts";
 
@@ -247,7 +248,8 @@ export class WheelBatch {
         let t = this.turn.get(w);
         if (!t) this.turn.set(w, (t = { angle: w.rotation.x, step: 0, hub: null }));
         if (w.rotation.x !== t.angle) {
-          t.step = w.rotation.x - t.angle;
+          // Read off the wheel's quaternion the angle wraps once a turn, which is no turn made.
+          t.step = wrapPi(w.rotation.x - t.angle);
           t.angle = w.rotation.x;
         }
         if (!shown) continue;
