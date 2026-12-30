@@ -46,30 +46,25 @@ function atWall(press: number, pull: number, spare: number, cls: VehicleClassId 
 }
 
 describe("given a monster truck's driven tyre pressed on a wall square ahead", () => {
-  // mutation: sed -i 's/^  state\[LEFT_TO_GIVE\] = .*/  state[LEFT_TO_GIVE] = 100;/' src/game/vehicle/wheel-face.ts
   it("when it is pressed hard, then it pulls the truck up by all the engine has and no more, and the road's push ahead is less by what was not spare", () => {
     const given = atWall(1, PULL, SPARE);
     expect(given.up, "up the wall (m/s)").toBeCloseTo(PULL, 6);
     expect(given.ahead, "along the nose (m/s)").toBeCloseTo(SPARE - PULL, 6);
   });
 
-  // mutation: sed -i 's/^  const short = MU_TYRE \* GRIP/  const short = 9 * GRIP/' src/game/vehicle/wheel-face.ts
   it("when it is pressed lightly, then it pulls up by its friction times the press only", () => {
     const press = PULL / 10;
     expect(atWall(press, PULL, 0).up, "up the wall (m/s)").toBeCloseTo(MU_TYRE * press, 6);
   });
 
-  // mutation: sed -i 's/^  state\[GEAR\] = .*/  state[GEAR] = 1;/' src/game/vehicle/wheel-face.ts
   it("when the engine turns it in reverse, then it pushes the truck down the wall", () => {
     expect(atWall(1, -PULL, 0).up, "up the wall (m/s)").toBeCloseTo(-PULL, 6);
   });
 
-  // mutation: sed -i 's/^  const climbs = hubsUnderBody(car);/  const climbs = true;/' src/game/vehicle/wheel-face.ts
   it("when the car is a pickup, whose body hangs lower than its hubs, then its tyre does not pull it up", () => {
     expect(atWall(1, PULL, SPARE, "truck")).toEqual({ up: 0, ahead: 0 });
   });
 
-  // mutation: sed -i 's/^  state\[LEFT_TO_GIVE\] = .*/  state[LEFT_TO_GIVE] = 1;/; s/^  state\[GEAR\] = .*/  state[GEAR] = 1;/' src/game/vehicle/wheel-face.ts
   it("when the engine does not pull, then it gives nothing", () => {
     expect(atWall(1, 0, 0)).toEqual({ up: 0, ahead: 0 });
   });
@@ -151,8 +146,6 @@ function mostGained(run: Crossing, pedals: DriveInput, until: number): number {
 
 describe("given a monster truck coming square at a parked sedan's flank", () => {
   for (const speed of [5, 8]) {
-    // mutation: sed -i '/^      climbFace(c);/d' src/game/vehicle/car-air.ts
-    // mutation: sed -i '/^  if (tyreOn(b, a)) return false;/d' src/game/contact/sat.ts
     it(`when it comes at ${speed} m/s and keeps its foot down, then its tyres pull it up and over: all four hubs are past the sedan`, () => {
       const run = crossing(speed);
       while (run.at < RUN_S) frameOf(run, GAS);
@@ -172,8 +165,6 @@ describe("given a monster truck coming square at a parked sedan's flank", () => 
   }
 
   for (const steps of STEPS) {
-    // mutation: sed -i 's/^  return !hubsUnderBody(car) \&\& car.wheelHit/  return car.wheelHit/' src/game/vehicle/car-air-points.ts
-    // mutation: sed -i 's/^  const { drive, treadPull } = car;/&\n  car.treadPull = 0;/' src/game/vehicle/wheel-face.ts
     it(`when it comes at 9 to 15 m/s in steps of ${steps.it} with its foot down, the sedan 0.6 m to either side or none, then at least 11 of the 12 runs get over, and in no frame do the cars gain 2 kJ more than the engine gives`, () => {
       let over = 0;
       for (const speed of [9, 11, 13, 15]) {
@@ -219,7 +210,6 @@ function movedAstride(up: number, pedals: DriveInput): number {
 
 describe("given a wrecked monster truck at rest astride a wrecked sedan, its front and rear tyres pressed on the sedan's two sides", () => {
   for (const { it: when, pedals } of [{ it: "its driver is thrown out", pedals: COAST }, { it: "its driver has his foot off", pedals: idleDrive() }]) {
-    // mutation: sed -i 's/^  const parting = flank ? 0 : GROUND_LIFT_V;/  const parting = GROUND_LIFT_V;/' src/game/vehicle/car-air-points.ts
     it(`when ${when}, then the two sides do not throw the cars apart: eight slices give them under 500 J`, () => {
       for (const up of [0, 0.1, 0.2]) expect(movedAstride(up, pedals), `the truck ${up} m up (J)`).toBeLessThan(500);
     });
@@ -259,7 +249,6 @@ function riseAtBarrier(cls: VehicleClassId, z: number, pedals: DriveInput): numb
 }
 
 describe("given a jersey barrier", () => {
-  // mutation: sed -i '/^      climbFace(c);/d' src/game/vehicle/car-air.ts
   it("when a monster truck hits it with one side's wheels at 4, 5 and 6 m/s, then with its foot down it goes up at once, and coasting it does not", () => {
     for (const speed of [4, 5, 6]) {
       expect(climbRate(speed, GAS), `${speed} m/s, foot down (m/s up)`).toBeGreaterThan(0.4);

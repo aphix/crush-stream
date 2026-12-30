@@ -47,7 +47,6 @@ describe("given a torn panel under a monster truck's tyre", () => {
     { it: "when the wheel is locked, then the panel is taken along, no faster than the truck", along: TRUCK_MPS, spin: 0, lock: 1, least: TRUCK_MPS / 2, most: TRUCK_MPS },
   ];
   for (const c of cases) {
-    // mutation: sed -i 's/^  if (mass > 0 \&\& cars !== null) flingUnderTyres(.*/  void flingUnderTyres;/' src/game/vehicle/loose-step.ts
     it(c.it, () => {
       const truck = rolling(c.along);
       truck.drive.spinSpeed = c.spin;
@@ -58,8 +57,6 @@ describe("given a torn panel under a monster truck's tyre", () => {
     });
   }
 
-  // mutation: sed -i '/^      if (c !== owner) met?.(owner, c);/d' src/game/vehicle/tyre-fling.ts
-  // mutation: sed -i 's/^      if (c !== owner) met/      met/' src/game/vehicle/tyre-fling.ts
   it("when the panel is another car's, then the clip's recorder hears which car's tyre dragged it, and of its own car's tyre it hears nothing", () => {
     const heardOf = (owner: number): string[] => {
       const truck = rolling(TRUCK_MPS);
@@ -71,7 +68,6 @@ describe("given a torn panel under a monster truck's tyre", () => {
     expect(heardOf(0), "car 0's own panel").toEqual([]);
   });
 
-  // mutation: sed -i 's/^  p.velocity.addScaledVector(_slip, j);/&\n  p.velocity.addScaledVector(_slip, j);/' src/game/vehicle/tyre-fling.ts
   it("when the road under the wheel is icy, then the panel takes no more in a slice than the wheel's push there, and the truck's speed is left to its drive", () => {
     const icy = 0.1;
     const truck = rolling(TRUCK_MPS);

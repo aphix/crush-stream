@@ -63,7 +63,6 @@ describe("given a monster truck's wreck leaning 30 degrees, its body lifted 0.87
     expect(rows[BODY_VZ], "speed along z (m/s)").toBeCloseTo(car.velocity.z, 6);
   });
 
-  // mutation: sed -i 's/^  car.velocity.z = vz + wx \* lift;/  car.velocity.z = vz;/' src/game/contact/external-contact.ts
   it("when it also pitches and rolls and a rigid contact hands it back the motion it has, then its speed does not change", () => {
     const car = leaningWreck(SPIN, 1.2, 0.7);
     const { x, z } = car.velocity;

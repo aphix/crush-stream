@@ -60,7 +60,6 @@ describe("given a monster truck standing with all four tyres on a sedan's hood a
   ] as const;
 
   for (const gear of gears) {
-    // mutation: sed -i '/^    pushCarriers(car);/d' src/game/vehicle/car-drive.ts
     it(gear.it, () => {
       const push = pushOf(truckOnSedan(), { throttle: gear.throttle });
       expect(push.truck * gear.truckSign, "the truck's momentum along its gear").toBeGreaterThan(50);
@@ -68,14 +67,12 @@ describe("given a monster truck standing with all four tyres on a sedan's hood a
     });
   }
 
-  // mutation: sed -i 's/^    const gainLon = .*/    const gainLon = 0.1;/' src/game/vehicle/car-drive.ts
   it("when its wheels are still, then neither car is pushed (guard)", () => {
     const push = pushOf(truckOnSedan(), {});
     expect(Math.abs(push.truck), "the truck's momentum").toBeLessThan(1e-3);
     expect(Math.abs(push.sedan), "the sedan's momentum").toBeLessThan(1e-3);
   });
 
-  // mutation: sed -i 's/^  const vz = carried ? .*/  const vz = car.velocity.z;/' src/game/vehicle/car-drive.ts
   it("when the sedan is carried along at the truck's own speed, then a truck that brakes takes no speed off itself or the sedan: its tyres do not slip on it", () => {
     const { sedan, truck } = truckOnSedan();
     for (const car of [sedan, truck]) car.velocity.set(0, 0, 5);
@@ -86,7 +83,6 @@ describe("given a monster truck standing with all four tyres on a sedan's hood a
 });
 
 describe("given a monster truck with its front tyres on a sedan and its rear tyres on the road", () => {
-  // mutation: sed -i 's/^  for (let i = 0; i < WHEELS; i++) engineShare\[i\] = engine > 0 .*/  engineShare.fill(1);/' src/game/vehicle/wheel-push.ts
   it("when it gives gas for a slice, then the sedan takes only the front tyres' share of the push and the road the rest", () => {
     const pair = truckOnSedan();
     for (const rear of [2, 3]) pair.truck.wheelHit[rear * HIT_SIZE + C_OWNER] = -1;
@@ -103,7 +99,6 @@ function planEnergy({ sedan, truck }: Pair): number {
 }
 
 describe("given a monster truck at full throttle on a sedan's hood and trunk", () => {
-  // mutation: sed -i 's/^  const mass = car.deform.totalMass;$/  const mass = 4 * car.deform.totalMass;/' src/game/vehicle/wheel-push.ts
   it("when each slice's drive is weighed, then the two cars gain no more energy than the engine put in at the tread (guard)", () => {
     const pair = truckOnSedan();
     const { sedan, truck } = pair;
@@ -121,7 +116,6 @@ describe("given a monster truck at full throttle on a sedan's hood and trunk", (
 });
 
 describe("given a monster truck parked on a sedan", () => {
-  // mutation: sed -i 's/^  CARRIED\[CARRIED_STOP\] = .*/  CARRIED[CARRIED_STOP] = 3;/' src/game/vehicle/wheel-push.ts
   it("when its driver stands on the brake for 10 s, then neither car walks or shakes", () => {
     const pair = truckOnSedan();
     const { world, sedan, truck } = pair;
