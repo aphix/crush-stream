@@ -343,7 +343,7 @@ export class RaceDirector extends RaceHudLayer {
     const cars = this.host.live();
     const n = this.entrants.length;
     const cands = this.autoCands;
-    while (cands.length < n) cands.push({ id: cands.length, x: 0, z: 0, vx: 0, vz: 0, place: 0, split: null, stopped: 0, air: false, racing: false });
+    while (cands.length < n) cands.push({ id: cands.length, x: 0, z: 0, vx: 0, vz: 0, place: 0, split: null, stopped: 0, air: false, racing: false, down: false });
     cands.length = n;
     for (let i = 0; i < n; i++) {
       const c = cands[i]!;
@@ -358,7 +358,9 @@ export class RaceDirector extends RaceHudLayer {
       c.split = rec.split;
       c.stopped = rec.stopped;
       c.air = car.airborne;
-      c.racing = rec.status === "racing" && !this.dormant[i] && !this.mine(i);
+      const isThere = !this.dormant[i] && !this.mine(i);
+      c.racing = rec.status === "racing" && isThere;
+      c.down = (rec.status === "respawning" || rec.status === "out") && isThere;
     }
     const ledger = this.recorder.ledger.open;
     const now = this.recorder.now;
