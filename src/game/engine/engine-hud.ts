@@ -72,6 +72,8 @@ export abstract class EngineHud extends EngineWarm {
       showRig: this.showRig,
       showParticles: this.showParticles,
       showTrackDebug: this.showTrackDebug,
+      showLastTen: this.showLastTen,
+      lastTenPresses: this.lastTenPresses,
       showThoughts: this.showThoughts,
       showSociety: this.showSociety,
       heads,

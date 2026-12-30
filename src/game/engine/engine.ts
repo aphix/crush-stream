@@ -3,6 +3,9 @@ import "../kernel/three-trig.ts";
 import { takeTierWork } from "../kernel/tier-work.ts";
 import { base64Of } from "../kernel/base64.ts";
 import type { SubmitContext } from "../match/types.ts";
+import { DERBY_CLIP } from "../match/highlights.ts";
+import { encodeSaved } from "../net/reel-codec.ts";
+import { HANDLING } from "../vehicle/vehicle-classes.ts";
 import { COUNT, countPart, lapPart, PART } from "../kernel/frame-parts.ts";
 import * as THREE from "three";
 import { DeformableCar } from "../vehicle/car.ts";
@@ -161,6 +164,7 @@ import { NetPlay } from "../net/net-play.ts";
 import { SKINS_A_FRAME } from "../net/net-view.ts";
 import { RaceDirector } from "./engine-race.ts";
 import { ReelDirector } from "./engine-highlights.ts";
+import { type CityMoment, cityStart, MomentLog } from "./engine-moments.ts";
 import { PodiumDirector } from "./engine-podium.ts";
 import { takeApart } from "../present/let-go.ts";
 import { EngineWeather } from "./engine-weather.ts";
@@ -180,6 +184,12 @@ import { firstMassContact } from "./car-contact-scan.ts";
 const FIXED = 1 / FRAME_HZ;
 /** A quick report's picture: at most this wide (px), at this JPEG quality. */
 const REPORT_PICTURE_PX = 1280;
+/** What the page tells of its errors by. */
+const PAGE_ERRORS = ["error", "unhandledrejection"] as const;
+/** How far back (s) the capture tool reaches. */
+const LAST_TEN_S = 10;
+/** What a press of the capture tool sends, the replay's text to paste (empty: none) and what the player is told. */
+type LastTen = { context: SubmitContext; payload: object; text: string; said: string };
 const REPORT_PICTURE_QUALITY = 0.8;
 /** Share of a course's drawn-only scenery (`thinScenery`) each effects tier draws: the cheap tiers a third, Low three fifths, High and above all of it. */
 /** Deform LoD: sphere around a car — rest half-diagonal 2.5 m plus crumple slack and the
@@ -544,7 +554,7 @@ export class CrashEngine extends EngineGarage {
     this.riders = new SeatRiders((actor) => this.ragdolls.riderLook(actor));
     this.lab.dolls = this.ragdolls;
     this.ragdolls.onPartHit = (car, part, energy, push) => {
-      if (this.race.active) this.race.recorder.partHit(car, part, energy, push.x, push.y, push.z);
+      if (this.isRecorded) this.race.recorder.partHit(car, part, energy, push.x, push.y, push.z);
     };
     this.onFoot = new OnFootDirector({
       ragdolls: this.ragdolls,
@@ -719,6 +729,7 @@ export class CrashEngine extends EngineGarage {
     groundMaterial(this.lampLights.pools.material as THREE.Material, GROUND_LEVEL.decal);
     this.lampLights.pools.renderOrder = levelOrder(GROUND_LEVEL.decal);
     this.race = this.makeRace();
+    this.race.keepsLast = this.showLastTen;
     this.race.drivers = (car) => this.driverActor(car);
     this.highlights = this.makeHighlights();
     this.podium = this.makePodium();
@@ -790,6 +801,7 @@ export class CrashEngine extends EngineGarage {
     });
     this.resizeObs.observe(canvas.parentElement ?? canvas);
 
+    for (const error of PAGE_ERRORS) window.addEventListener(error, this.onPageError);
     window.addEventListener("keydown", this.onKey);
     window.addEventListener("keyup", this.onKeyUp);
     window.addEventListener("blur", this.onBlur);
@@ -919,7 +931,11 @@ export class CrashEngine extends EngineGarage {
         ray.dirY = _v.y;
         ray.dirZ = _v.z;
       },
-      throwFigure: (strike, look, life) => this.ragdolls.throwFigure(strike, this.live(), look, life),
+      throwFigure: (strike, look, life) => {
+        // A clip knows guards, not residents: whoever a car runs down flies again in the VIP's suit.
+        if (strike.car >= 0) this.race.recorder.strike({ ...strike, guard: -1 });
+        return this.ragdolls.throwFigure(strike, this.live(), look, life);
+      },
       removeFigure: (slot, spawn) => this.ragdolls.removeDummy(slot, spawn),
       spawnOf: (slot) => this.ragdolls.spawnOf(slot),
       thrownFrom: (car, out) => {
@@ -1333,6 +1349,50 @@ export class CrashEngine extends EngineGarage {
     return { payload, context: this.submitContext() };
   }
 
+  private readonly moments = new MomentLog();
+  private readonly onPageError = (e: Event): void => this.moments.fail(e instanceof ErrorEvent ? (e.error ?? e.message) : e instanceof PromiseRejectionEvent ? e.reason : e.type);
+  private readonly readMoment = (): { self: number[] | null; city: CityMoment | null } => {
+    const own = this.live()[this.ownCar()];
+    const self = this.ragdolls.walkerTorso(_p) ? _p.toArray() : own ? own.group.position.toArray() : null;
+    return { self, city: this.showOpenWorld ? this.openWorld.moment(this.camera.position.x, this.camera.position.z) : null };
+  };
+  private lastTen: Promise<LastTen> | null = null;
+
+  /** The capture tool's press: the last ten seconds are cut out of the recorder now, whatever ran in them, and wait for the page to send them (`takeLastTen`). */
+  override captureLastTen(): void {
+    if (!this.showLastTen) return;
+    this.lastTen = this.makeLastTen();
+    this.lastTenPresses++;
+    this.emitHud();
+  }
+
+  /** What the last press kept. */
+  takeLastTen(): Promise<LastTen> | null {
+    return this.lastTen;
+  }
+
+  private async makeLastTen(): Promise<LastTen> {
+    const { recorder } = this.race;
+    const isKept = this.isRecorded && !this.net.client && recorder.courseId === (this.derbyMode ? DERBY_CLIP : this.race.courseId);
+    const cars = this.live();
+    const cut = isKept ? recorder.cut(LAST_TEN_S, cars.indexOf(this.onFoot.active ? this.nearestCar(this.camera.position) : (this.followedCar() ?? this.nearestCar(this.camera.position)))) : null;
+    const notes: string[] = [];
+    if (cut === null) notes.push(this.net.client ? "A guest's cars are the host's: no replay, only what was on screen." : "Nothing is recorded in this scene: no replay, only what was on screen.");
+    if (cut?.cabled) notes.push("A hook's cable was out: the replay has none, so the cars on it go another way.");
+    if (cut !== null && this.race.phase === "finished") notes.push("The race was over: the replay ends when its recording did.");
+    if (this.showOpenWorld) notes.push("The replay has the cars. The people, the police and the law are in `moments`, four times a second.");
+    const rows = [...this.moments.rows];
+    const city = this.showOpenWorld && this.openWorld.city ? cityStart(this.openWorld.city.state) : null;
+    const [report, clip] = await Promise.all([this.quickReport(), cut === null ? null : encodeSaved(cut.clip)]);
+    const seconds = cut === null ? 0 : cut.clip.h.reduce((sum, h) => sum + h, 0);
+    return {
+      context: report.context,
+      payload: { ...report.payload, mode: report.context.scene, seconds, clip, notes, start: city, moments: rows, errors: this.moments.errors },
+      text: clip ?? "",
+      said: cut === null ? "Saved what is on screen" : `Saved the last ${Math.min(LAST_TEN_S, Math.round(seconds))} seconds`,
+    };
+  }
+
   /** The next frame drawn, as a JPEG no wider than `REPORT_PICTURE_PX` (a data URL). Asked for between two frames, it runs right after the draw, while the canvas still holds it. */
   private nextPicture(): Promise<string> {
     return new Promise((resolve) => {
@@ -1542,7 +1602,7 @@ export class CrashEngine extends EngineGarage {
     return new ReelDirector({
       carsOf: (clip) => clip.cars.map((c) => this.cars[c.slot]!),
       live: () => this.live(),
-      scene: { dress: (car) => this.dressCar(car), collide: (car, slot, h) => this.race.courseHit(car, slot, h), restore: (slot, mem, at) => this.race.remember(slot, mem, at), stored: (slot, x, z) => this.race.stored(slot, x, z), knocks: (bits) => this.race.knockTo(bits), leans: (leans) => this.race.leanTo(leans), guards: () => this.race.guardSpec(), blend: this.blend },
+      scene: { dress: (car) => this.dressCar(car), collide: (car, slot, h) => (this.derbyMode ? this.derbyCollide(car, slot, h) : this.race.courseHit(car, slot, h)), restore: (slot, mem, at) => this.race.remember(slot, mem, at), stored: (slot, x, z) => this.race.stored(slot, x, z), knocks: (bits) => this.race.knockTo(bits), leans: (leans) => this.race.leanTo(leans), guards: () => this.race.guardSpec(), blend: this.blend },
       resetProps: () => this.race.resetProps(),
       clear: () => this.clearLocal(),
       sight: (focus) => this.sceneSight(focus, true),
@@ -1655,6 +1715,7 @@ export class CrashEngine extends EngineGarage {
 
   dispose(): void {
     this.mouseLook.exit();
+    for (const error of PAGE_ERRORS) window.removeEventListener(error, this.onPageError);
     this.disposed = true;
     this.releaseFrameWaiters();
     // The veil and the panel are the page's, and an engine built in this one's place knows nothing of them.
@@ -2183,6 +2244,7 @@ export class CrashEngine extends EngineGarage {
       this.frame(now);
     } catch (err) {
       console.error("Crush Stream tick failed", err);
+      this.moments.fail(err);
       this.renderer.setRenderTarget(null);
       this.renderer.render(this.scene, this.camera);
       this.carFades.takeBack(this.live());
@@ -2373,6 +2435,7 @@ export class CrashEngine extends EngineGarage {
     this.openWorld.weatherSetting = this.weather;
     this.openWorld.thoughts.show(this.showThoughts, this.showSociety);
     this.openWorld.frame(wallDt);
+    if (this.showLastTen) this.moments.note(this.elapsedWall, this.readMoment);
     this.poseThings(wallDt);
     this.onFoot.hands.load.pose(wallDt);
     if (this.showOpenWorld && !this.highlights.playing) this.loads.frame(wallDt);
@@ -2575,8 +2638,10 @@ export class CrashEngine extends EngineGarage {
   // world's field (or one call site over several targets) per scene made every call site polymorphic, which SpiderMonkey bails out of.
   /** Each car-pair hit: the scene's own hook (the derby's credit, the race recorder, the Lab's), then the shake of whichever of the two is watched. */
   private readonly pairHit = (a: number, b: number, hit: ContactHit): void => {
-    if (this.derbyMode) this.derbyHit(a, b, hit);
-    else if (this.race.active) {
+    if (this.derbyMode) {
+      this.derbyHit(a, b, hit);
+      if (this.showLastTen) this.race.recorder.pairHit(a, b, hit);
+    } else if (this.race.active) {
       this.race.pairHit(a, b, hit);
       if (this.showOpenWorld && this.crashCounts(a, b, hit)) this.cityCine.hit(a, b, hit);
     } else if (this.showLab) this.lab.pairHit(a, b, hit);
@@ -2645,12 +2710,12 @@ export class CrashEngine extends EngineGarage {
 
   /** A door, mirror or top met between two cars: the race recorder keeps both (`World.partTouch`). */
   private readonly partTouch = (a: number, b: number): void => {
-    if (this.race.active) this.race.partTouch(a, b);
+    if (this.isRecorded) this.race.partTouch(a, b);
   };
 
   /** A loose part met another car's top: the race recorder keeps that car with the part's (`World.partMet`). */
   private readonly partMet = (own: number, top: number): void => {
-    if (this.race.active) this.race.partMet(own, top);
+    if (this.isRecorded) this.race.partMet(own, top);
   };
 
   /** Each car at a slice's end. The corkscrew's walls hold its car on its floor: the ramps are put away there (`SCENE_PROPS`), like the slab and the balls, so their faces cannot stand in for them (a 6 m/s car slid off the bank onto its roof) or wall in a parked car. */
@@ -2672,7 +2737,7 @@ export class CrashEngine extends EngineGarage {
     this.cityCine.threw(e.car);
     if (this.showOpenWorld) this.openWorld.driverThrown(e.car, e.pos);
     if (this.minigameMode !== null) this.minigames.noteThrown();
-    if (this.race.active) this.race.recorder.eject(e);
+    if (this.isRecorded) this.race.recorder.eject(e);
     this.net.sendEject(e);
   }
 
@@ -2687,8 +2752,22 @@ export class CrashEngine extends EngineGarage {
     return !this.showGarage && !this.showLab && !this.showShowcase && !this.race.menuOpen;
   }
 
+  /** The race's recorder hears of this scene: a race, free roam, or the derby while the capture tool is on. */
+  private get isRecorded(): boolean {
+    return this.race.active || (this.derbyMode && this.showLastTen);
+  }
+
+  /** The derby as a race's recorder keeps it, nobody in it a racer: it makes no highlights. */
+  private recordDerby(cars: readonly DeformableCar[]): void {
+    const { recorder } = this.race;
+    if (!recorder.on || recorder.courseId !== DERBY_CLIP) recorder.begin(DERBY_CLIP, HANDLING.realism, this.clock.wallSinceImpact > 0.2, 0, (i) => (i === this.ownCar() ? "You" : `Car ${i}`), this.derbyRound);
+    recorder.startStep(cars);
+  }
+
   private fixedStep(dt: number): void {
     const cars = this.live();
+    const rolls = this.derbyMode && this.showLastTen;
+    if (rolls) this.recordDerby(cars);
     // Race: every car (the player too) is driven through its controller slot by the director.
     if (this.race.active) this.race.drive(dt);
     const driven = this.seat.mode === "drive" && !this.race.active ? this.seat.carIndex : -1;
@@ -2745,7 +2824,7 @@ export class CrashEngine extends EngineGarage {
     this.ejection.minigame = this.minigameMode !== null;
     w.fine = this.pace.fine;
     lap(w.phases, PHASE.drive);
-    if (w.tethers.sim && this.race.active) this.race.recorder.tethered();
+    if (w.tethers.sim && this.isRecorded) this.race.recorder.tethered();
     stepWorld(w, dt);
     // The slab names no car: a hit it took from the watched one, at the step's hardest contact next to that car.
     const watched = this.seat.mode !== "global" ? cars[this.seat.carIndex] : undefined;
@@ -2765,6 +2844,7 @@ export class CrashEngine extends EngineGarage {
     const bailed = this.minigameMode === MINIGAME_MODE.longJump ? this.minigames.bailThrowDue(this.elapsedWall) : null;
     if (bailed !== null) this.throwDriver(bailed.event, cars, bailed.release);
     if (this.race.active) this.race.step(dt, w.shape, w.loners);
+    if (rolls) this.race.recorder.endStep(cars, dt, w.shape, w.loners);
 
     const { impulse, contact, normal } = w.strongest;
     // The Lab's crash is its throw's first contact (`Lab.shot`): a stack settling before any throw is no crash.

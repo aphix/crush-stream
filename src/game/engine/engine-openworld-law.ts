@@ -6,6 +6,7 @@ import type { ChaseHud } from "../hud/hud-store.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import type { FootLaw } from "../ai/openworld-crime/foot-law.ts";
 import type { LookRay, Meeting } from "../ai/civilians/civilian-look.ts";
 import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import type { MakeHunters } from "../ai/openworld-crime/chase-pack.ts";
@@ -117,6 +118,11 @@ export type LawEnginePorts = {
  */
 export class OpenWorldLaw {
   private readonly scene: CrimeScene;
+  /** The foot side of the law. */
+  get foot(): FootLaw {
+    return this.scene.foot;
+  }
+
   private readonly crowd: CivilianCrowd;
   private readonly ports: LawEnginePorts;
   private readonly art: CopArt;

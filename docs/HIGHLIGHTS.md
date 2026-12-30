@@ -88,6 +88,11 @@ and 1 of 5 kept clips had no racer in their first impact (a cop's wall hit, traf
 When a cluster's post-roll ends and it ranks, its slice is copied out of the rings. That copy is the recorder's only
 allocation, a few times a race. Steady state allocates nothing (`engine-record.quiet.test.ts`).
 
+**The last ten seconds** (`CrashRecorder.cut`, the capture tool, `CrashEngine.captureLastTen`). The same rings are cut at any moment, crash or none, with
+every car in play, so nothing outside the clip can bend its replay. While the tool is on the recorder also runs in free roam (`RaceDirector.recordRoam`)
+and the derby, with nobody a racer: no moment there becomes a highlight. What the game does to a car between steps (a door swung, a bullet's push, a pane
+shot) is in the clip's `pokes` (`POKE`). A clip has no hook cable, no resident at a wheel (only his pedals) and no mended prop.
+
 A clip also takes **bystanders**: every car within `BYSTANDER_R` (80 m) of its hit (the first impact, the cluster's mean
 point or one of its cars, each car from the step it was put on a spot before the impact: where it stood before is not
 the crash) at any keyframe of the clip or at its end, nearest first, each with the cars that touched it

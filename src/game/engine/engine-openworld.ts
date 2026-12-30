@@ -92,6 +92,7 @@ import { HELD, heldItem, itemOfLitter, type LitterName } from "../world/openworl
 import { OpenWorldGaze } from "./engine-openworld-gaze.ts";
 import { HeadstoneSolids } from "./engine-openworld-graves.ts";
 import { OpenWorldMinds } from "./engine-openworld-minds.ts";
+import { cityMoment, type CityMoment } from "./engine-moments.ts";
 import { OpenWorldWeather } from "./engine-openworld-weather.ts";
 import type { Stroke, Weather, WeatherChoice } from "../world/openworld/weather.ts";
 import { OpenWorldThoughts } from "./engine-openworld-thoughts.ts";
@@ -879,6 +880,10 @@ export class OpenWorldDirector {
   holdOf(id: number): { service: string | null; traffic: { lease: string; astray: number; fetched: boolean } | null; police: string | null } {
     const service = this.serviceCars.carOf.indexOf(id);
     return { service: ["bus", "trash truck", "street sweeper", "tow truck"][service] ?? null, traffic: this.traffic?.holdOf(id) ?? null, police: this.law?.patrolModeOf(id) ?? null };
+  }
+
+  moment(x: number, z: number): CityMoment | null {
+    return this.crowd === null ? null : cityMoment(this.crowd.crowdSeconds, this.crowd.poses, this.law?.copPoses ?? null, this.law?.foot ?? null, x, z);
   }
 
   packedCity(): Uint8Array<ArrayBuffer> | null {

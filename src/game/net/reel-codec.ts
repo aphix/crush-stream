@@ -1126,7 +1126,7 @@ function readVip(r: Reader, steps: number, nc: number): ClipVip {
 }
 
 /** A decoder never inflates past this (a hostile peer's or a corrupt store's deflate bomb). */
-const INFLATE_MAX = 4 << 20;
+const INFLATE_MAX = 8 << 20;
 
 function clipsBytes(clips: readonly HighlightClip[]): Uint8Array<ArrayBuffer> {
   const w = new Writer(1 + clips.reduce((n, c) => n + clipBytes(c), 0));

@@ -269,6 +269,8 @@ export abstract class RaceField {
   onWallHit: (i: number, closing: number, x: number, z: number) => void = (i, closing, x, z) => this.recorder.wallHit(i, closing, x, z);
   /** A post broke or stood up again since the course's sight (shared by every race on it) was last read. */
   private sightStale = false;
+  /** The capture tool is on: free roam is recorded too (`RaceDirector.drive`). */
+  keepsLast = false;
   /** Moves when a prop is knocked, leans or stands up again, or `moved` changes: a host's guests are told then (`NetRace.propsSerial`). */
   propsSerial = 0;
   /** The bins and boxes off their spots: whose hands they are in and where they lie (`OpenWorldLoads` keeps it at the host). */
@@ -1136,6 +1138,7 @@ export abstract class RaceField {
     this.track = null;
     this.moved.count = 0;
     this.placed = [];
+    this.knocked = new Uint8Array(0);
     this.colliders = [];
     this.walls = [];
     this.solids = solidsOf([], []);

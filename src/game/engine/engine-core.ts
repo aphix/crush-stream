@@ -147,6 +147,9 @@ export abstract class EngineCore {
   showRig = false;
   showParticles = false;
   showTrackDebug = false;
+  /** The capture tool is on (`captureLastTen`): the open world and the derby are recorded as a race is. */
+  showLastTen = INITIAL_HUD.showLastTen;
+  protected lastTenPresses = 0;
   showThoughts = false;
   showSociety = false;
   /** The user's fleet props (HUD, hash). A scene never writes them; read the `…Up` getters for what is on screen. */

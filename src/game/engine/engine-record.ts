@@ -41,6 +41,7 @@ import {
   type ReelCar,
   MAX_PART_STIRS,
   MAX_PART_HITS,
+  MAX_HITS,
   MAX_STRIKES,
   MAX_SQUAD_EVENTS,
   CLIP_NO_CAR,
@@ -74,6 +75,8 @@ const KEY_SLOTS = 40;
 const MAX_EJECTED = 64;
 /** Figures run down remembered for the clips (a pathological run drops the oldest). */
 const MAX_STRUCK = 64;
+/** Impacts remembered for a cut (a pile-up's; the oldest drops out). */
+const MAX_IMPACTS = 128;
 /** Numbers one more panel in a car's cage adds to its refit history (a police car's light bar over the civilian cars' hood, boot, two skinned panes and two bumpers: `CarCage.stateSize`), left in the keyframe's solver scratch. */
 const CAGE_PANEL_SLACK = 8;
 /** Most slices one clip part stir runs (its length is a u16: a clip of 8192 steps of 8 slices holds a run longer than that). */
@@ -112,6 +115,23 @@ const NO_MEMORY = [-1];
 function keyframeSolver(car: DeformableCar): boolean {
   return (car.crashed || car.hasLoosePart() || car.deform.loadCrushed()) && !car.falling && !car.vaporized;
 }
+
+/** An impact as the recorder met it, its cars race slots (`b` -1: a wall or a prop), `t` on the recorder's clock. */
+type Impact = { t: number; a: number; b: number; x: number; y: number; z: number };
+
+/** What a clip is about: the part of it no ring holds. Cars are race slots, times the recorder's clock. */
+type Scope = Pick<HighlightClip, "score" | "impacts" | "kills" | "ejects" | "hit" | "deform" | "x" | "z"> & {
+  /** Its strongest closing speed and its main car's own (m/s). */
+  peak: number;
+  hitMps: number;
+  hits: readonly Impact[];
+  first: number;
+  last: number;
+  focus: number;
+  a: number;
+  b: number;
+  owns(car: number, at: number): boolean;
+};
 
 /** A spell of slices in which a loose body was stirred (`CrashRecorder.bodyStirs`): the step and slice it began in, its car (race slot) and body, the race's slice count at its start, its length in slices, and the step it was last stirred in. */
 interface BodyStir {
@@ -263,6 +283,10 @@ export class CrashRecorder {
   /** What was done to the cars outside the crash sim, `car` a race slot, and the car each slot held at the last step. */
   private readonly pokes: ClipPoke[] = [];
   private readonly bodies: (DeformableCar | null)[] = Array.from({ length: MAX_CARS }, () => null);
+  /** The step each slot last held another car than before (a city car changes its body out of sight). */
+  private readonly rebuiltAt = new Float64Array(MAX_CARS);
+  /** The impacts of every car met lately, a racer's or not, with their closing speeds (m/s): what `cut` tells of a moment no cluster holds. */
+  private readonly impacts: (Impact & { closing: number })[] = [];
   private sliceCount = 0;
   private readonly sliceAt = new Uint32Array(RING);
   /**
@@ -311,6 +335,8 @@ export class CrashRecorder {
     this.slickLog.length = 0;
     this.pokes.length = 0;
     this.bodies.fill(null);
+    this.rebuiltAt.fill(-1);
+    this.impacts.length = 0;
     this.sliceCount = 0;
     this.alive.fill(1);
     this.tracked = 0;
@@ -325,6 +351,11 @@ export class CrashRecorder {
     this.throwing = false;
     this.closing = false;
     this.tetherStep = -1;
+  }
+
+  /** The course being recorded. */
+  get courseId(): string {
+    return this.trackId;
   }
 
   /** `CarCore.poked`: kept for the step about to run. */
@@ -393,9 +424,10 @@ export class CrashRecorder {
       if (car.placements !== this.placed[i]) this.strainCar[i] = null;
       this.readStrain(car, this.strainPre, i * CAGES.length, i);
       // Placed (a respawn, a wake, a put-away, wherever it landed): the replay cannot drive there, so a keyframe is taken at once, and a clip keeps it for this car.
-      if (i < prev && car.placements !== this.placed[i]) placed |= 1 << i;
+      if (i < prev && (car.placements !== this.placed[i] || car !== this.bodies[i])) placed |= 1 << i;
       if (car !== this.bodies[i]) {
         this.bodies[i] = car;
+        this.rebuiltAt[i] = this.step;
         car.poked = this.poke;
       }
       this.placed[i] = car.placements;
@@ -529,8 +561,14 @@ export class CrashRecorder {
     const k = a * MAX_CARS + b;
     const counts = countsAsImpact(this.time - this.pairAt[k]!, closing);
     this.pairAt[k] = this.carAt[a] = this.carAt[b] = this.time;
+    if (counts) this.noteImpact(a, b, closing, x, y, z);
     // Traffic and police make a moment only against a racer (`begin`).
     if (counts && (a < this.racers || b < this.racers)) this.count(a, b, closing, x, y, z);
+  }
+
+  private noteImpact(a: number, b: number, closing: number, x: number, y: number, z: number): void {
+    if (this.impacts.length >= MAX_IMPACTS) this.impacts.shift();
+    this.impacts.push({ t: this.time, a, b, closing, x, y, z });
   }
 
   /** Cars `a` < `b` hit each other at (x, y, z), closing at `closing` m/s: the ledger takes the impact. */
@@ -564,6 +602,7 @@ export class CrashRecorder {
     if (!this.on || i >= this.pre.count) return;
     const counts = countsAsImpact(this.time - this.wallAt[i]!, closing);
     this.wallAt[i] = this.time;
+    if (counts) this.noteImpact(i, -1, closing, x, this.pre.cars[i]!.y, z);
     if (!counts || i >= this.racers) return;
     const e = impactEnergy(closing, CLASSES[carClass(this.cars[i]!)].mass, Infinity);
     this.ledger.impact(this.time, i, -1, closing, e, x, this.pre.cars[i]!.y, z, closing, 0);
@@ -780,7 +819,7 @@ export class CrashRecorder {
    * Ring keyframe `bytes` (`encodeKey`) cut down to the cars `slots`: their snapshot, the course's section, then
    * each car's flight block, course memory and solver state.
    */
-  private cutKey(bytes: Uint8Array, slots: number[]): Uint8Array {
+  private cutKey(bytes: Uint8Array, slots: readonly number[]): Uint8Array {
     const L = this.layout!;
     const all = makeSnapshot();
     const r = new Reader().reset(bytes);
@@ -894,23 +933,10 @@ export class CrashRecorder {
    * crash the cluster joined is a clip of its own, from the same rings.
    */
   private fileScope(c: CrashCluster): void {
-    // The clip starts at the last keyframe at or before the pre-roll whose step is still in the ring; failing that, the earliest left.
-    const want = c.scopeFirst - PRE_ROLL;
-    const oldest = this.step - RING + 1;
-    const filled = Math.min(this.keyCount, KEY_SLOTS);
-    let slot = -1;
-    let early = -1;
-    for (let k = 0; k < filled; k++) {
-      const st = this.keyStep[k]!;
-      if (st < oldest) continue;
-      if (this.at[st % RING]! <= want && (slot < 0 || st > this.keyStep[slot]!)) slot = k;
-      if (early < 0 || st < this.keyStep[early]!) early = k;
-    }
-    if (slot < 0) slot = early;
+    const slot = this.keyBefore(c.scopeFirst - PRE_ROLL);
     if (slot < 0) return;
     const start = this.keyStep[slot]!;
-    const steps = this.step - start;
-    if (steps <= 0 || this.tetherStep >= start) return;
+    if (this.step <= start || this.tetherStep >= start) return;
     const deform = this.deformGain(c.hitCars);
     const score = clipScore(c.score, deform);
     if (!this.ledger.ranks(score)) return;
@@ -921,6 +947,59 @@ export class CrashRecorder {
     const mask = this.bystanders(c, this.touched(c.cars, n, t0), slot, n, t0);
     const slots: number[] = [];
     for (let i = 0; i < n; i++) if ((mask >>> i) & 1) slots.push(i);
+    const { impacts, kills, ejects, hit, peak, hitMps } = c;
+    this.ledger.keep(this.slice(slot, slots, { score, impacts, kills, ejects, hit, deform, peak, hitMps, x: c.x0, z: c.z0, hits: c.hits(), first: c.scopeFirst, last: c.scopeLast, focus: c.focus, a: c.a0, b: c.b0, owns: (car, at) => c.owns(car, at) }));
+  }
+
+  /**
+   * The last `seconds` recorded (all there is, if less), crash or no crash, watching car `subject`, with every car that was in play: what leaves none out replays exactly.
+   * `cabled`: a hook's cable was out in it, which no replay has. Null when nothing was recorded.
+   */
+  cut(seconds: number, subject: number): { clip: HighlightClip; cabled: boolean } | null {
+    if (!this.layout || this.pre.count === 0) return null;
+    const slot = this.keyBefore(this.time - seconds);
+    if (slot < 0 || this.step <= this.keyStep[slot]!) return null;
+    const start = this.keyStep[slot]!;
+    const from = this.at[start % RING]!;
+    const slots: number[] = [];
+    // A wreck whose slot holds another body by now cannot be put back in it.
+    for (let i = 0; i < Math.min(this.pre.count, this.keyN[slot]!); i++) if (this.rebuiltAt[i]! <= start || ((this.keyWreck[slot]! >>> i) & 1) === 0) slots.push(i);
+    if (slots.length === 0) return null;
+    const focus = slots.includes(subject) ? subject : slots[0]!;
+    const hits = this.impacts.filter((x) => x.t >= from && slots.includes(x.a) && (x.b < 0 || slots.includes(x.b))).slice(-MAX_HITS);
+    const [first] = hits;
+    const peak = hits.reduce((most, x) => Math.max(most, x.closing), 0);
+    const met = new Set(hits.flatMap((x) => (x.b < 0 ? [x.a] : [x.a, x.b])));
+    const clip = this.slice(slot, slots, {
+      score: 0, impacts: hits.length, kills: 0, ejects: this.ejected.filter((x) => x.step >= start).length, hit: met.size, deform: 0, peak, hitMps: peak, hits,
+      x: first?.x ?? this.lastPos[2 * focus]!, z: first?.z ?? this.lastPos[2 * focus + 1]!,
+      first: first?.t ?? from, last: hits.at(-1)?.t ?? from, focus, a: first?.a ?? focus, b: first?.b ?? -1, owns: () => true,
+    });
+    return { clip, cabled: this.tetherStep >= start };
+  }
+
+  /** The keyframe a clip of the time from `want` starts at: the last at or before it whose step is still in the ring; failing that, the earliest left (-1: none). */
+  private keyBefore(want: number): number {
+    const oldest = this.step - RING + 1;
+    const filled = Math.min(this.keyCount, KEY_SLOTS);
+    let slot = -1;
+    let early = -1;
+    for (let k = 0; k < filled; k++) {
+      const st = this.keyStep[k]!;
+      if (st < oldest) continue;
+      if (this.at[st % RING]! <= want && (slot < 0 || st > this.keyStep[slot]!)) slot = k;
+      if (early < 0 || st < this.keyStep[early]!) early = k;
+    }
+    return slot < 0 ? early : slot;
+  }
+
+  /** The rings from keyframe `slot` to now as a clip of the cars `slots`, about `c`. */
+  private slice(slot: number, slots: readonly number[], c: Scope): HighlightClip {
+    const start = this.keyStep[slot]!;
+    const steps = this.step - start;
+    const filled = Math.min(this.keyCount, KEY_SLOTS);
+    const t0 = this.at[start % RING]!;
+    const mask = slots.reduce((m, i) => (m | (1 << i)) >>> 0, 0);
     const nc = slots.length;
     const h = new Float32Array(steps);
     const shape = new Uint32Array(steps);
@@ -932,13 +1011,13 @@ export class CrashRecorder {
       // The ring's float32, whole: the codec stores it as is (`writeClip`), so this clip, its decoded copy and the live step agree to 6e-8.
       h[s] = this.h[r]!;
       shape[s] = this.shapes[r]!;
-      if (this.at[r] === c.scopeFirst && firstStep === 0) firstStep = s;
+      if (this.at[r] === c.first && firstStep === 0) firstStep = s;
       for (let j = 0; j < nc; j++) {
         const src = (r * MAX_CARS + slots[j]!) * INPUT_BYTES;
         inputs.set(this.inputs.subarray(src, src + INPUT_BYTES), (s * nc + j) * INPUT_BYTES);
       }
-      const mask = this.lones[r]!;
-      for (let j = 0; j < nc; j++) if (slots[j]! < 32 && (mask >>> slots[j]!) & 1) lone[s]! |= 1 << j;
+      const alone = this.lones[r]!;
+      for (let j = 0; j < nc; j++) if (slots[j]! < 32 && (alone >>> slots[j]!) & 1) lone[s]! |= 1 << j;
     }
     // Keyframes: the clip's start with every clip car, then each step after it that put some of them on a spot, with those cars.
     const placedKeys: number[] = [];
@@ -971,7 +1050,7 @@ export class CrashRecorder {
     }
     const squad = this.clipSquad(slot, slots, start);
     const vip = this.clipVip(slot, slots, start);
-    const hits: ClipHit[] = c.hits().map((p) => ({ t: p.t - t0, x: p.x, y: p.y, z: p.z, a: slots.indexOf(p.a), b: p.b < 0 ? -1 : slots.indexOf(p.b) }));
+    const hits: ClipHit[] = c.hits.map((p) => ({ t: p.t - t0, x: p.x, y: p.y, z: p.z, a: slots.indexOf(p.a), b: p.b < 0 ? -1 : slots.indexOf(p.b) }));
     // The props knocked off their spot during the clip's steps by cars it leaves out: the replay knocks them at those steps (the clip's own cars do their own).
     const knocks: ClipKnock[] = [];
     for (const x of this.knocked) if (x.step >= start && x.step < this.step && !slots.includes(x.car)) knocks.push({ step: x.step - start, prop: x.prop });
@@ -994,9 +1073,9 @@ export class CrashRecorder {
       const j = slots.indexOf(x.car);
       if (j >= 0 && x.step > start && x.step < this.step && pokes.length < MAX_POKES) pokes.push({ ...x, step: x.step - start, car: j });
     }
-    this.ledger.keep({
+    return {
       trackId: this.trackId,
-      score,
+      score: c.score,
       impacts: c.impacts,
       kills: c.kills,
       ejects: c.ejects,
@@ -1014,22 +1093,22 @@ export class CrashRecorder {
       vip,
       peakKph: c.peak * 3.6,
       hitKph: c.hitMps * 3.6,
-      deform,
+      deform: c.deform,
       hits,
       t0,
-      firstImpact: c.scopeFirst - t0,
+      firstImpact: c.first - t0,
       firstStep,
-      lastImpact: c.scopeLast - t0,
-      x: c.x0,
-      z: c.z0,
+      lastImpact: c.last - t0,
+      x: c.x,
+      z: c.z,
       focus: Math.max(0, slots.indexOf(c.focus)),
-      firstA: Math.max(0, slots.indexOf(c.a0)),
-      firstB: c.b0 < 0 ? -1 : slots.indexOf(c.b0),
+      firstA: Math.max(0, slots.indexOf(c.a)),
+      firstB: c.b < 0 ? -1 : slots.indexOf(c.b),
       realism: this.realism,
       bleed: this.bleed,
-      squash: this.cars[c.a0]!.deform.squash,
-      buckle: this.cars[c.a0]!.deform.buckle,
-      deformMode: this.cars[c.a0]!.deform.mode,
+      squash: this.cars[c.a]!.deform.squash,
+      buckle: this.cars[c.a]!.deform.buckle,
+      deformMode: this.cars[c.a]!.deform.mode,
       epicenter: epicenterOn() ? epicenterValues() : null,
       look: this.look,
       cars,
@@ -1040,7 +1119,7 @@ export class CrashRecorder {
       keyStep: Uint32Array.from(keyStep),
       keyCars: Uint32Array.from(keyCars),
       keys,
-    });
+    };
   }
 
   /**

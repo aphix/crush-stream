@@ -20,6 +20,7 @@ import { LawnGuard, NO_TARGET, SQUAD_SHOT, SQUAD_TARGET, squadStateLength, type 
 import type { GuardSpec } from "../world/track-schema.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { activeGround } from "../world/ground.ts";
+import { OPENWORLD_ID } from "../world/openworld/openworld-constants.ts";
 
 /**
  * What a replay needs from its scene: dress a respawned car, the course's walls and props for car `slot`, and (a scene
@@ -206,6 +207,8 @@ export class ClipSim {
     });
     this.knockBits = new Uint8Array(this.course[0]!.knocked.length);
     const w = newWorld(cars);
+    // The city alone lets intact cars sleep (`World.restSleep`).
+    w.restSleep = clip.trackId === OPENWORLD_ID;
     const slots = clip.cars.map((c) => c.slot);
     w.collide = (car, k, h) => scene.collide(car, slots[k]!, h);
     w.pairHit = (a, b, hit) => this.noteHit(a, b, hit.impulse);
