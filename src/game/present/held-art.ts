@@ -228,7 +228,7 @@ function remote(): Piece[] {
 
 /** A game controller between two hands, its own up ahead of him and its buttons (-z) toward his face. */
 function gamepad(): Piece[] {
-  const horn = (side: number): Piece => [new THREE.CapsuleGeometry(0.02, 0.05, 2, 6).rotateZ(side * 0.3).translate(side * 0.062, -0.032, 0.006), PAD_WHITE, MAT.PLASTIC];
+  const horn = (side: number): Piece => [new THREE.CapsuleGeometry(0.02, 0.05, 2, 6).rotateZ(side * 0.35).translate(side * 0.062, -0.032, 0.006), PAD_WHITE, MAT.PLASTIC];
   const stick = (x: number, y: number): Piece => [cyl(0.009, 0.007, 0, 0.012, 6).rotateX(-Math.PI / 2).translate(x, y, -0.016), PAD_BLACK, MAT.PLASTIC];
   return [
     [box(0.13, 0.07, 0.034, 0, 0, 0), PAD_WHITE, MAT.PLASTIC],

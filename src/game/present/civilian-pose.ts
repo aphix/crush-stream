@@ -264,9 +264,13 @@ export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, c
   mesh.sizeAbout(slot, sizedAbout[0]!, pose.y + pose.surface * sizedAbout[2]!, sizedAbout[1]!);
 }
 
+/** 1 by the code of what she does wholly on a seat or a bed. A table: with a compare each `offFeet` is too long for V8 to inline, and boxes what it returns. */
+const OFF_FEET = new Uint8Array(256);
+for (const code of [ACTIVITY.sit, ACTIVITY.asleep, ACTIVITY.watch, ACTIVITY.play]) OFF_FEET[code] = 1;
+
 /** How far from her feet to what she sits or lies on her size is taken about, 0 to 1, from the pose just filled: a child on a grown-up's chair sits on it with her feet off the floor, and does not sink or hop as she sits down and gets up. */
 function offFeet(): number {
-  if (pose.activity === ACTIVITY.sit || pose.activity === ACTIVITY.asleep || pose.activity === ACTIVITY.watch || pose.activity === ACTIVITY.play) return 1;
+  if (OFF_FEET[pose.activity] === 1) return 1;
   if (pose.activity === ACTIVITY.sitDown) return Math.min(1, pose.clock / ACTIVITY_SECONDS.sitDown);
   return pose.activity === ACTIVITY.standUp ? Math.max(0, 1 - pose.clock / ACTIVITY_SECONDS.standUp) : 0;
 }
