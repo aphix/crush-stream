@@ -56,12 +56,18 @@ export class MomentLog {
 
   /** `read` is asked only when a row is due. */
   note(at: number, read: () => { self: readonly number[] | null; city: CityMoment | null }): void {
-    // Either way: the clock starts again with every scene.
-    if (Math.abs(at - this.lastAt) < EVERY_S) return;
+    if (at < this.lastAt) this.startAgain();
+    if (at - this.lastAt < EVERY_S) return;
     this.lastAt = at;
     if (this.rows.length > KEPT_S / EVERY_S) this.rows.shift();
     const { self, city } = read();
     this.rows.push({ at: cm(at), self: self?.map(cm) ?? null, city });
+  }
+
+  /** The clock starts again with every scene: what was written down is another scene's. */
+  private startAgain(): void {
+    this.rows.length = 0;
+    this.lastAt = -Infinity;
   }
 
   fail(error: unknown): void {

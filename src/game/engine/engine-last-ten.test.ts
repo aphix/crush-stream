@@ -129,8 +129,8 @@ describe("given the real engine with the capture tool on", () => {
     expect(strayed, first).toBe(0);
   }, 120_000);
 
-  // mutation: sed -i 's/Math.abs(at - this.lastAt) < EVERY_S/at - this.lastAt < EVERY_S/' src/game/engine/engine-moments.ts
-  it("when the open world was entered after a race that ran longer, then who stands near is written down four times a second up to now", () => {
+  // mutation: sed -i 's/^    if (at < this.lastAt) this.startAgain();//' src/game/engine/engine-moments.ts
+  it("when the open world was entered after a race that ran longer, then who stands near is written down four times a second up to now, and nothing of the race is left", () => {
     engine["setScene"]("race");
     engine.raceCommand({ type: "start" });
     runSeconds(engine, 8);
@@ -139,8 +139,9 @@ describe("given the real engine with the capture tool on", () => {
     runSeconds(engine, 5);
     const { rows } = engine["moments"];
     const last = rows.at(-1)!;
-    expect(engine["elapsedWall"] - last.at, "seconds since the last row").toBeLessThanOrEqual(0.3);
-    expect(rows.filter(({ city }) => city !== null).length, "rows of the city in five seconds").toBeGreaterThanOrEqual(15);
+    expect(Math.abs(engine["elapsedWall"] - last.at), "seconds between the last row and now").toBeLessThanOrEqual(0.3);
+    expect(rows.length, "rows in five seconds").toBeGreaterThanOrEqual(15);
+    expect(rows.every(({ at, city }) => at <= last.at && city !== null), "each one the city's").toBe(true);
     expect(rows.some(({ city }) => city !== null && city.people.length > 0), "somebody near").toBe(true);
   }, 120_000);
 
