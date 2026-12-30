@@ -8,22 +8,28 @@ import { lampPool, makePoolTexture } from "./engine-world.ts";
 /** How wide (m) the light round a lamp shows in the thickest fog, and how bright. */
 const HAZE_SIZE = 5;
 const HAZE_OPACITY = 0.5;
+/** A race course's lamp shines this high (m) over its foot, before its placement's scale. */
+const COURSE_HEAD = 4.35;
 /** A broken lamp's ball waits this far (m) under the street. */
 const OUT_OF_SIGHT = 1000;
 
-/** The light a street lamp throws into fog: a soft ball round every lamp's globe, one draw for the whole city and none in clear air or by day. */
+/** The light a street lamp throws into fog: a soft ball round every lamp's globe, one draw for the whole place and none in clear air or by day. */
 export class LampHaze {
   readonly points: PointSet;
   private readonly quads: PointQuads | null;
   private readonly scene: THREE.Scene;
   /** Each lamp's place among the globes, by its number among the course's props. */
   private readonly globeOf = new Map<number, number>();
+  private readonly isBroken: boolean[] = [];
 
   /** `gpu`: WebGPU draws the page. */
   constructor(scene: THREE.Scene, placed: readonly Placed[], gpu: boolean) {
     this.scene = scene;
-    for (const [index, prop] of placed.entries()) if (prop.prefab === PREFAB.acornLamp) this.globeOf.set(index, this.globeOf.size);
-    const globes = [...this.globeOf.keys()].flatMap((index) => [placed[index]!.x, placed[index]!.y + ACORN_LAMP.globeCentre, placed[index]!.z]);
+    for (const [index, prop] of placed.entries()) if (prop.prefab === PREFAB.acornLamp || prop.prefab === PREFAB.lamp) this.globeOf.set(index, this.globeOf.size);
+    const globes = [...this.globeOf.keys()].flatMap((index) => {
+      const { x, y, z, sy, prefab } = placed[index]!;
+      return [x, y + sy * (prefab === PREFAB.lamp ? COURSE_HEAD : ACORN_LAMP.globeCentre), z];
+    });
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", pointAttribute(Float32Array.from(globes), 3, gpu));
     geometry.setDrawRange(0, globes.length / 3);
@@ -50,8 +56,8 @@ export class LampHaze {
     const globe = this.globeOf.get(index);
     if (globe === undefined) return;
     const at = this.points.geometry.getAttribute("position");
-    const isGone = at.getY(globe) < 0;
-    if (isGone === broken) return;
+    if ((this.isBroken[globe] ?? false) === broken) return;
+    this.isBroken[globe] = broken;
     at.setY(globe, at.getY(globe) + (broken ? -OUT_OF_SIGHT : OUT_OF_SIGHT));
     at.needsUpdate = true;
   }

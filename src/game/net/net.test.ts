@@ -115,6 +115,7 @@ describe("given a two-car network snapshot with every field filled in", () => {
     s.keyframe = true;
     s.count = 2;
     s.realism = 0.25;
+    s.weather = 7;
     s.phase = 2;
     s.timeScale = 0.032;
     for (let c = 0; c < 2; c++) {
@@ -152,6 +153,7 @@ describe("given a two-car network snapshot with every field filled in", () => {
     expect(got.keyframe).toBe(true);
     expect(got.count).toBe(2);
     expect(Math.abs(got.realism - 0.25)).toBeLessThanOrEqual(0.5 / 255);
+    expect(got.weather, "the host's weather").toBe(7);
     expect(got.phase).toBe(2);
     expect(Math.abs(got.timeScale - 0.032)).toBeLessThanOrEqual(0.5e-4);
     for (let c = 0; c < 2; c++) {
@@ -200,8 +202,8 @@ describe("given a two-car network snapshot with every field filled in", () => {
       for (let k = 0; k < 3; k++) expect(b.parts.wheels[i * 7 + k]).toBe(Math.fround(a.parts.wheels[i * 7 + k]!));
       for (let k = 3; k < 7; k++) expect(Math.abs(b.parts.wheels[i * 7 + k]! - a.parts.wheels[i * 7 + k]!)).toBeLessThanOrEqual(Q.quat);
     }
-    // 17-byte header, 31-byte poses (body, paint, meter, spin, pose), a 688-byte wreck (its impact block is 12 numbers of 2 bytes, its load crush 10, its paint's stroke count 1) with 20 more per loose wheel (2): a loose part's pose is not sent.
-    expect(w.off).toBe(17 + 31 + (688 + 20 * 2) + 31);
+    // 18-byte header, 31-byte poses (body, paint, meter, spin, pose), a 688-byte wreck (its impact block is 12 numbers of 2 bytes, its load crush 10, its paint's stroke count 1) with 20 more per loose wheel (2): a loose part's pose is not sent.
+    expect(w.off).toBe(18 + 31 + (688 + 20 * 2) + 31);
   });
 });
 

@@ -1246,6 +1246,11 @@ export class OpenWorldDirector {
     medics.place(this.ambulanceState(), dt);
   }
 
+  /** The city is left: its weather goes with it. */
+  stopWeather(): void {
+    this.weather.stop();
+  }
+
   /** A frame: the crowd is made, rebuilt on a new seed or dropped as the course comes and goes; a client steps it by the host's clock; the crowd is drawn and the look-at text kept up. */
   frame(wallDt: number): void {
     if (this.map === null || !this.ports.inOpenWorld()) {

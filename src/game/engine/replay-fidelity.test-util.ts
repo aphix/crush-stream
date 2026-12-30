@@ -196,10 +196,10 @@ export function recordFlat(spawns: readonly Spawn[], seconds: number, derby: boo
 }
 
 /** The race of `race-eject-reel.test.ts` (oval, `ai` AI drivers besides the player's car, which the AI drives too; seed 1) a second in; `place` puts the crash's cars on the road. `untilClipped` as `recordFlat`'s. */
-export function recordRace(w: World, place: () => void, seconds: number, ai: number, untilClipped = false): Recording {
+export function recordRace(w: World, place: () => void, seconds: number, ai: number, untilClipped = false, trackId = "oval"): Recording {
   const r = w.race;
   r.command({ type: "quit" });
-  r.command({ type: "options", options: { trackId: "oval", laps: 3, aiCount: ai, noReset: false, aggression: 0.35 } });
+  r.command({ type: "options", options: { trackId, laps: 3, aiCount: ai, noReset: false, aggression: 0.35 } });
   r.reseed(1);
   w.ejections.length = 0;
   r.command({ type: "start" });

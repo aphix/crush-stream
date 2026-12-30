@@ -5,6 +5,8 @@ import { mix, unit } from "../scenery-field.ts";
 /** What the player may pick; a choice's place in the list is its code on the wire, so new ones go at the end. */
 export const WEATHER_CHOICES = ["auto", "clear", "rain", "storm", "fog", "sleet", "ice", "snow"] as const;
 export type WeatherChoice = (typeof WEATHER_CHOICES)[number];
+/** What a course's setup offers: its clear sky is `auto`, which leaves the city its own weather. */
+export const COURSE_WEATHERS = WEATHER_CHOICES.filter((choice) => choice !== "clear");
 
 /** Shares, 0 to 1. `rain`: how hard anything falls, `flakes` how much of it is snow; `cover`: clouds, overcast at 1; `wet`: the water on the ground, frozen or not, `ice` what of it is a glaze; `snow`: what lies; `cold`: 1 the coldest night of the coldest day. */
 export type Weather = { rain: number; flakes: number; storm: number; fog: number; cover: number; wind: number; wet: number; ice: number; snow: number; cold: number };
@@ -61,6 +63,11 @@ const FORCED: Record<Exclude<WeatherChoice, "auto">, Omit<Weather, "cold">> = {
   ice: { rain: 0.5, flakes: 0, storm: 0, fog: 0, cover: COVER.rain, wind: WIND.rain, wet: 1, ice: 1, snow: 0 },
   snow: { rain: 0.8, flakes: 1, storm: 0, fog: 0, cover: COVER.rain, wind: WIND.breeze, wet: 0, ice: 0, snow: 1 },
 };
+
+/** The weather `choice` holds whatever the clock says; auto, on a course with no clock of its own, is clear. */
+export function heldWeather(choice: WeatherChoice): Omit<Weather, "cold"> {
+  return FORCED[choice === "auto" ? "clear" : choice];
+}
 
 function smooth(share: number): number {
   const t = clamp01(share);

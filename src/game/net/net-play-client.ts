@@ -425,6 +425,7 @@ export abstract class NetPlayClient {
     }
     const latest = this.ring[newest]!;
     if (Math.abs(latest.realism - HANDLING.realism) > 0.5 / 255) this.game.setRealism(latest.realism);
+    if (latest.weather !== this.game.weather()) this.game.setWeather(latest.weather);
     this.game.mirrorClock(PHASES[latest.phase] ?? "approach", latest.timeScale);
     for (let i = 0; i < count; i++) {
       const was = this.game.cars()[i];
