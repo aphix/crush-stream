@@ -103,7 +103,7 @@ describe("given a pane that bursts a metre over the ground", () => {
     expect(glass["mesh"].visible, "12 s on").toBe(false);
   });
 
-  // mutation: sed -i 's/^const FLAKE_SHADE = \[0.36, 0.46, 0.44\]/const FLAKE_SHADE = [1, 1, 1]/' src/game/present/engine-fx.ts
+  // mutation: sed -i 's/^const FLAKE_SHADE = \[0.38, 0.45, 0.43\]/const FLAKE_SHADE = [1, 1, 1]/' src/game/present/engine-fx.ts
   it("when it is drawn, then its flakes are lit and cover what is behind them, each its own shade and all darker than snow", () => {
     const glass = new GlassDotSystem(new THREE.Scene());
     glass.burst(ORIGIN, STILL, 40);
