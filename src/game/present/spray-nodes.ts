@@ -1,13 +1,15 @@
 import * as THREE from "three";
-import { abs, clamp, float, floor, instanceIndex, mod, normalGeometry, positionGeometry, select, texture, uniform, vec2, vec4 } from "three/tsl";
+import { abs, clamp, dFdx, dFdy, float, floor, fract, instanceIndex, length, max, mix, mod, normalGeometry, positionGeometry, select, smoothstep, texture, textureSize, uniform, vec2, vec3, vec4 } from "three/tsl";
 import type { Node, NodeMaterial, TextureNode } from "three/webgpu";
 import { SPRAY_FINE_STEPS, SPRAY_PART_RANGE } from "../match/look-data.ts";
 import { restNormal, restPoint } from "../vehicle/car-finish-nodes.ts";
-import { carLookOf, type Rgb, type Scalar } from "../vehicle/car-look-stack.ts";
-import { sprayStateOf, SPRAY_NODE_PATCH, type SprayState } from "./spray.ts";
+import { asNode, carLookOf, type Rgb, type Scalar } from "../vehicle/car-look-stack.ts";
+import { latticeHash } from "../vehicle/node-parts.ts";
+import { SPRAY_DROPS, sprayStateOf, SPRAY_NODE_PATCH, type SprayState } from "./spray.ts";
 
 /** The WebGPU graph of the spray (`spray.ts`): the face mapping of a rest point onto the bitmap, the depth test that hides paint under a cover, and the bitmap's paint over the colour. */
 
+type Vec2 = Node<"vec2">;
 type Vec4 = Node<"vec4">;
 
 /** The faces' order in the layout: the car's left, right, roof, nose and tail (`SPRAY_FACE`). */
@@ -98,6 +100,24 @@ function hiddenByCover(inputs: SprayInputs, face: Vec4): Node<"bool"> {
   return hidden.and(lost.greaterThan(0.5));
 }
 
+/** `sprayNoise` of the GLSL: smooth noise over the plane, another for each `layer`. */
+function sprayNoise(p: Vec2, layer: number): Scalar {
+  const cell = floor(p).toVar();
+  const part = fract(p);
+  const f = part.mul(part).mul(part.mul(-2).add(3)).toVar();
+  const corner = (x: number, y: number): Scalar => latticeHash(vec3(cell.add(vec2(x, y)), layer));
+  return mix(mix(corner(0, 0), corner(1, 0), f.x), mix(corner(0, 1), corner(1, 1), f.x), f.y);
+}
+
+/** `sprayDrops` of the GLSL: the spray read as droplets at the bitmap's `uv`. */
+function sprayDrops(map: TextureNode, uv: Vec2): Vec4 {
+  const size = vec2(asNode(textureSize(map), "vec2")).toVar();
+  const cells = uv.mul(size).mul(SPRAY_DROPS.cells).toVar();
+  const at = uv.mul(size).sub(0.5).add(vec2(sprayNoise(cells, 1), sprayNoise(cells, 2)).sub(0.5).mul(2 * SPRAY_DROPS.reach)).toVar();
+  const texel = floor(at).toVar();
+  return map.sample(texel.add(0.5).add(smoothstep(SPRAY_DROPS.soft, 1 - SPRAY_DROPS.soft, at.sub(texel))).div(size)).level(0);
+}
+
 /** `sprayTexel` of the GLSL: the premultiplied spray over this fragment, none off the painted faces, past the atlas's rows, or under a cover. */
 function sprayTexel(state: SprayState, inputs: SprayInputs): Vec4 {
   const point = state.restFrame ? restPoint : positionGeometry;
@@ -105,7 +125,11 @@ function sprayTexel(state: SprayState, inputs: SprayInputs): Vec4 {
   // An integer varying is flat in WGSL, so a fragment reads its instance's own row.
   const row = state.rowOfInstance ? float(instanceIndex) : float(0);
   const face = sprayFaceAt(point, normal, inputs.min, inputs.span, inputs.faces);
-  const sample = inputs.map.sample(vec2(face.x, row.add(face.y).div(inputs.rows)));
+  const uv = vec2(face.x, row.add(face.y).div(inputs.rows));
+  // Kept in a variable here, outside the branches below: a screen derivative in one is undefined.
+  const near = float(1).sub(smoothstep(SPRAY_DROPS.whole, SPRAY_DROPS.gone, max(length(dFdx(point)), length(dFdy(point))))).toVar();
+  const spray = inputs.map.sample(uv);
+  const sample = select(near.greaterThan(0), mix(spray, sprayDrops(inputs.map, uv), near), spray);
   const off = face.x.lessThan(0).or(row.greaterThan(inputs.rows.sub(0.5))).or(hiddenByCover(inputs, face));
   return select(off, vec4(0), sample);
 }
