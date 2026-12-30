@@ -418,6 +418,16 @@ export class OpenWorldBodies {
     poses.z[civilian] = _torso.z;
   }
 
+  /** Whoever is drawn as the crowd poses her (`drawAs`) stands in `poses` on her body's spot as it is now: a body moves once a frame, her row once a step. */
+  standOnBodies(poses: CrowdPoses): void {
+    for (let body = 0; body < this.size; body++) {
+      const civilian = this.resident[body]!;
+      if (civilian === NOBODY || civilian >= this.held.length || this.drawn[civilian] === 1 || !this.host.torso(this.slot[body]!, _torso)) continue;
+      poses.x[civilian] = _torso.x;
+      poses.z[civilian] = _torso.z;
+    }
+  }
+
   /** A weather somebody picked has her in other clothes at once, but not where she lies struck, nor while her row is out of sight and only her body, on a cable or lying, is not. */
   private changeClothes(body: number, poses: CrowdPoses): void {
     const person = this.resident[body]!;

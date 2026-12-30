@@ -1114,7 +1114,7 @@ export class OpenWorldDirector {
     const people = this.crowd?.poses ?? null;
     const cops = this.law?.copPoses ?? null;
     const share = this.ports.isClient() ? 1 : this.ports.stepShare();
-    if (people !== null) this.crowdBetween?.show(people, share);
+    if (people !== null) this.showPeople(people, share);
     if (cops !== null) this.copsBetween?.show(cops, share);
     const isAimed = this.auto.aim(camera, sight, wallDt, orbit);
     if (people !== null) this.crowdBetween?.giveBack(people);
@@ -1167,6 +1167,13 @@ export class OpenWorldDirector {
     if (kept !== null && kept.cops === next.cops && kept.left === left && kept.hold === hold && kept.step === next.step && kept.hide === hide) return kept;
     this.bust = { cops: next.cops, hold, left, step: next.step, hide };
     return this.bust;
+  }
+
+  /** `people` as they are drawn `share` of the way through the last step, until `giveBack`: whoever is drawn for her body stands where it is now, for it moves by the frame. */
+  private showPeople(people: CrowdPoses, share: number): void {
+    if (this.crowdBetween === null) return;
+    this.crowdBetween.show(people, share);
+    this.bodies?.standOnBodies(people);
   }
 
   /** Before a step: where everybody, the foot cops and the medics stand, for the frames drawn between it and the next. */
@@ -1312,7 +1319,7 @@ export class OpenWorldDirector {
     this.doings?.frame(wallDt);
     this.ports.eye(this.ray);
     this.frameSigns(this.map);
-    if (!client) this.crowdBetween?.show(crowd.poses, this.ports.stepShare());
+    if (!client) this.showPeople(crowd.poses, this.ports.stepShare());
     this.gaze?.frame(crowd.poses, this.ray.eyeX, this.ray.eyeZ, wallDt, this.bodies);
     if (!this.mindsAuto && this.mindsSetting === null) this.mindsAuto = this.ports.mindsAuto?.() === true;
     this.minds?.frame(crowd, this.gaze?.gaze ?? null, this.ray, this.mindsSetting ?? this.mindsAuto, !this.ports.isClient(), wallDt);

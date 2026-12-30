@@ -291,8 +291,10 @@ export class AnimalArt {
       const species = poses.look[row]! >>> LOOK.speciesShift;
       const dx = poses.x[row]! - this.eyeX;
       const dz = poses.z[row]! - this.eyeZ;
-      if (poses.shown[row] === 0 || (this.drawnByBody !== null && this.drawnByBody[resident] === 1) || (species !== SPECIES.cat && species !== SPECIES.dog) || dx * dx + dz * dz > FAR_DRAW_SQUARED) {
-        this.unseenSeconds[resident] = HIDE_GRACE;
+      const isBody = this.drawnByBody !== null && this.drawnByBody[resident] === 1;
+      if (poses.shown[row] === 0 || isBody || (species !== SPECIES.cat && species !== SPECIES.dog) || dx * dx + dz * dz > FAR_DRAW_SQUARED) {
+        // One its body was drawn for was in sight all along.
+        this.unseenSeconds[resident] = isBody && poses.shown[row] === 1 ? 0 : HIDE_GRACE;
         this.bodyState.fill(NaN, resident * LIFT_FLOATS, (resident + 1) * LIFT_FLOATS);
         this.lookLeft[resident] = 0;
         this.cacheOn[resident] = 0;
@@ -300,11 +302,14 @@ export class AnimalArt {
       }
       probe.x = poses.x[row]!;
       probe.z = poses.z[row]!;
+      const comesIntoSight = this.unseenSeconds[resident]! >= HIDE_GRACE;
       const unseen = sight.seenAtProbe() ? 0 : Math.min(HIDE_GRACE, this.unseenSeconds[resident]! + this.frameSeconds);
       this.unseenSeconds[resident] = unseen;
       if (unseen >= HIDE_GRACE) continue;
-      this.easePosture(poses, row, resident, species);
-      this.easeTurns(poses, row, resident, species);
+      // Nobody saw it lie down: it lies there already, in a pause too.
+      const ease = comesIntoSight ? 1 : this.ease;
+      this.easePosture(poses, row, resident, species, ease);
+      this.easeTurns(poses, row, resident, species, ease);
       const kind = this.kindOf(species);
       if (kind.drawn >= ANIMAL_SLOTS) continue;
       const shape = ANIMAL_SHAPES[species]!;
@@ -338,7 +343,7 @@ export class AnimalArt {
   }
 
   /** `TURNS` for resident `resident`: its head toward whoever pets it (away, when it does not like it) and its tail's swing, and its nose down where it sniffs, eased in and out. */
-  private easeTurns(poses: AnimalPoses, row: number, resident: number, species: number): void {
+  private easeTurns(poses: AnimalPoses, row: number, resident: number, species: number, ease: number): void {
     const petted = this.clock < this.petUntil[resident]!;
     const liked = this.petLiked[resident] === 1;
     let turn = 0;
@@ -350,12 +355,12 @@ export class AnimalArt {
       const across = dx * cos - dz * sin;
       turn = liked ? Math.max(-HEAD_TURN, Math.min(HEAD_TURN, Math.atan2(across, dx * sin + dz * cos))) : across > 0 ? -HEAD_TURN : HEAD_TURN;
     }
-    this.headTurn[resident] = this.headTurn[resident]! + (turn - this.headTurn[resident]!) * this.ease;
-    this.tailShare[resident] = this.tailShare[resident]! + ((petted && liked ? 1 : 0) - this.tailShare[resident]!) * this.ease;
+    this.headTurn[resident] = this.headTurn[resident]! + (turn - this.headTurn[resident]!) * ease;
+    this.tailShare[resident] = this.tailShare[resident]! + ((petted && liked ? 1 : 0) - this.tailShare[resident]!) * ease;
     TURNS[0] = this.headTurn[resident]!;
     TURNS[1] = this.tailShare[resident]! * TAIL_SWING[species]! * Math.sin(2 * Math.PI * TAIL_HZ[species]! * this.clock);
     const isSniffing = this.sniffs !== null && this.sniffs[row] === 1;
-    this.noseDown[resident] = this.noseDown[resident]! + ((isSniffing ? 1 : 0) - this.noseDown[resident]!) * this.ease;
+    this.noseDown[resident] = this.noseDown[resident]! + ((isSniffing ? 1 : 0) - this.noseDown[resident]!) * ease;
     TURNS[2] = this.noseDown[resident]! * (NOD + SNIFF_NOD * Math.sin(2 * Math.PI * SNIFF_HZ * this.clock));
   }
 
@@ -366,10 +371,10 @@ export class AnimalArt {
     return this.clock >= this.petUntil[resident]! && poses.activityClock[row]! >= LIE_AFTER_SECONDS[species]! ? POSTURE.lies : POSTURE.sits;
   }
 
-  /** Its posture eased into, twice as fast with a hand on it. */
-  private easePosture(poses: AnimalPoses, row: number, resident: number, species: number): void {
+  /** Its posture eased into by `share` this frame, twice as fast with a hand on it. */
+  private easePosture(poses: AnimalPoses, row: number, resident: number, species: number, share: number): void {
     const petted = this.clock < this.petUntil[resident]!;
-    const ease = petted ? this.ease * (2 - this.ease) : this.ease;
+    const ease = petted ? share * (2 - share) : share;
     const posture = this.postureOf(poses, row, resident, species);
     this.sit[resident] = this.sit[resident]! + ((posture === POSTURE.sits ? 1 : 0) - this.sit[resident]!) * ease;
     this.lie[resident] = this.lie[resident]! + ((posture === POSTURE.lies ? 1 : 0) - this.lie[resident]!) * ease;

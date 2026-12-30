@@ -8,7 +8,7 @@ const STRIDE_STEP = 1;
 
 /**
  * A table of people (the crowd's, the foot cops', the medics', a lawn squad's) drawn between its last two sim steps, as the cars are (`PoseBlend`): the sim steps 80 times a second and a screen does not, so drawn where the last step left them runners go by fits
- * and starts. `keep` before each step, `show` before they are drawn, `giveBack` after: the next step starts from its own numbers, bit for bit.
+ * and starts. `keep` before each step, `show` before they are drawn, `giveBack` after, whatever was written in between: the next step starts from its own numbers, bit for bit.
  */
 export class CrowdBetween {
   private readonly was: Columns;
@@ -31,9 +31,9 @@ export class CrowdBetween {
 
   /** Writes into `poses` where everybody is `share` (0 to 1) of the way through the last step. Who was hidden before it, or put somewhere by it, stays. */
   show(poses: PeopleTable, share: number): void {
-    if (!(share < 1)) return;
     copy(poses, this.now);
     this.isShown = true;
+    if (!(share < 1)) return;
     const { was, now, wasShown } = this;
     const left = 1 - share;
     for (let row = 0; row < wasShown.length; row++) {

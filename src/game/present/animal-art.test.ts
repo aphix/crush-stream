@@ -74,6 +74,36 @@ describe("given two cats, one behind a wall", () => {
   });
 });
 
+describe("given a dog that has long lain at rest", () => {
+  function resting() {
+    const poses = createCrowdPoses(1);
+    poses.shown[0] = 1;
+    poses.look[0] = lookWord(SPECIES.dog, 0);
+    poses.x[0] = 4;
+    poses.activityClock[0] = 1e3;
+    return { art: new AnimalArt(1), poses };
+  }
+
+  // mutation: sed -i 's/^      const ease = comesIntoSight ? 1 : this.ease;/      const ease = this.ease;/' src/game/present/animal-art.ts
+  it("when it comes into sight while the game is paused, then it lies there in the first frame and in the ones after", () => {
+    const { art, poses } = resting();
+    FIGURE_TIME.walk = 0;
+    for (let frame = 0; frame < 3; frame++) {
+      art.update(poses, 0, 0, IN_SIGHT, FRAME_SECONDS);
+      expect(poseOf(art, SPECIES.dog).lie, `frame ${frame}: how far it lies`).toBeCloseTo(1, 5);
+    }
+    FIGURE_TIME.walk = 1;
+  });
+
+  // mutation: sed -i 's/isBody \&\& poses.shown\[row\] === 1 ? 0 : HIDE_GRACE;/HIDE_GRACE;/' src/game/present/animal-art.ts
+  it("when its body, drawn for it till now, is up again, then it goes down from its feet, not at once", () => {
+    const { art, poses } = resting();
+    for (let frame = 0; frame < 3; frame++) art.update(poses, 0, 0, IN_SIGHT, FRAME_SECONDS, null, Uint8Array.of(1));
+    art.update(poses, 0, 0, IN_SIGHT, FRAME_SECONDS, null, Uint8Array.of(0));
+    expect(poseOf(art, SPECIES.dog).lie, "how far it lies in its first frame").toBeLessThan(0.2);
+  });
+});
+
 describe("given a dog that has just sat down while the game goes slowly", () => {
   // mutation: sed -i 's/^    this.gameSeconds = wallDt \* FIGURE_TIME.walk;/    this.gameSeconds = wallDt;/' src/game/present/animal-art.ts
   // mutation: sed -i 's/^    this.frameSeconds = wallDt;/    this.frameSeconds = wallDt * FIGURE_TIME.walk;/' src/game/present/animal-art.ts

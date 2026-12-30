@@ -400,10 +400,10 @@ describe("given a host's screen of 60 frames a second over a sim of 80 steps", (
     return off.sort((a, b) => a - b);
   }
 
-  // mutation: sed -i 's/^    if (!client) this.crowdBetween?.show(crowd.poses, this.ports.stepShare());//' src/game/engine/engine-openworld.ts
+  // mutation: sed -i 's/^    if (!client) this.showPeople(crowd.poses, this.ports.stepShare());//' src/game/engine/engine-openworld.ts
   // mutation: sed -i 's/^      if (!client) this.copsBetween?.show(this.law.copPoses, this.ports.stepShare());//' src/game/engine/engine-openworld.ts
   // mutation: sed -i '/^      if (!client) this.medicsBetween?.show(this.medics.poses, this.ports.stepShare());/d' src/game/engine/engine-openworld.ts
-  // mutation: sed -i 's/^    if (people !== null) this.crowdBetween?.show(people, share);//' src/game/engine/engine-openworld.ts
+  // mutation: sed -i 's/^    if (people !== null) this.showPeople(people, share);//' src/game/engine/engine-openworld.ts
   // mutation: sed -i 's/^    if (cops !== null) this.copsBetween?.show(cops, share);//' src/game/engine/engine-openworld.ts
   it("when people, foot cops and the rubbish truck's man walk, then nine moves in ten of theirs are within 1 mm of the moves beside them, and the Auto camera aims by where they are drawn", () => {
     const { tables, aimed } = drawnFrames(90);
@@ -433,6 +433,47 @@ describe("given a host's screen of 60 frames a second over a sim of 80 steps", (
       if (firstMismatch(tables.people.drawn[frame]!.x, people!.x) !== undefined) changed++;
     }
     expect(changed, "control: frames drawn between two steps").toBeGreaterThan(15);
+  });
+});
+
+describe("given somebody who from this step on is drawn for her body, which stands 0.3 m beside her spot", () => {
+  // mutation: sed -i '/^    this.bodies?.standOnBodies(people);/d' src/game/engine/engine-openworld.ts
+  // mutation: sed -i 's/^    this.isShown = true;/    this.isShown = share < 1;/' src/game/present/crowd-between.ts
+  it("when the very next frame is drawn, half a step on or a whole one, then she stands on her body, for the Auto camera too, and her row is given back as the step left it", () => {
+    const host = new FakeBodyHost();
+    const harness = hostWithMap(host);
+    const { director } = harness;
+    harness.frame();
+    stepUntilShown(harness.crowd());
+    const { poses } = harness.crowd();
+    let resident = shownResident(harness.crowd());
+    for (let frames = 0; frames < BODY_WAIT_FRAMES && director["bodies"]!.slotOf(resident) < 0; frames++) {
+      harness.eye.eyeX = poses.x[resident]!;
+      harness.eye.eyeZ = poses.z[resident]!;
+      harness.frame();
+      host.advance(FRAME);
+      if (poses.shown[resident] === 0) resident = shownResident(harness.crowd());
+    }
+    const body = host.bodies.get(director["bodies"]!.slotOf(resident))!;
+    expect(body, "she has a body").toBeDefined();
+    const seen: Record<string, number> = {};
+    director.setAuto(true);
+    vi.spyOn(director["auto"]!, "aim").mockImplementation(() => ((seen.aimed = poses.x[resident]!), true));
+    vi.spyOn(director["art"]!, "update").mockImplementation((drawn) => void (seen.drawn = drawn.x[resident]!));
+    for (const share of [0.5, 1]) {
+      director["ports"].stepShare = () => share;
+      director.step(FRAME);
+      const stepped = poses.x[resident]!;
+      director["bodies"]!.drawn[resident] = 0;
+      body.x = stepped + 0.3;
+      director.aimAuto(camera, NO_SOLIDS, FRAME, NO_ORBIT);
+      expect(poses.x[resident], `share ${share}: her row after the camera's look`).toBe(stepped);
+      director.frame(FRAME);
+      expect(seen.aimed, `share ${share}: where the camera has her`).toBeCloseTo(body.x, 4);
+      expect(seen.drawn, `share ${share}: where she is drawn`).toBeCloseTo(body.x, 4);
+      expect(poses.x[resident], `share ${share}: her row after the frame`).toBe(stepped);
+    }
+    director.stop();
   });
 });
 
