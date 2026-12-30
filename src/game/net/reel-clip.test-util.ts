@@ -101,7 +101,7 @@ export function makeClip(): { clip: HighlightClip; car: DeformableCar } {
     slick: 0.25,
     slicks: [
       { step: 9, slick: 1 / 3 },
-      { step: 700, slick: 1 },
+      { step: 500, slick: 1 },
     ],
     strikes: [
       { step: 120, s: { guard: 4, car: 0, x: 12.5, y: 0.25, z: -30.75, faceX: 0.5, faceZ: -0.875, vx: 9.5, vy: 1.5, vz: -4.25, wx: 0.75, wy: 0, wz: 2.125, loose: false } },
