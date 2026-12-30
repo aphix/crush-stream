@@ -390,7 +390,7 @@ monster's 1.73× tyres put it 0.7 m further out than a sedan's), level with the 
 car's open or torn door, hanging panel or lid covers the lens (`DutchCam.clear`: its lines to the frame's centre and to the
 car's flank at the end it looks toward, raycast against those parts' drawn triangles); no clear mount, the chase. The Auto
 cam and the Wheel cam view leave a mount once it is covered. The shot picking and posing is `present/shot-cam.ts` (`pickShot`, `ShotCam`), shared with the Auto
-spectator cam (`present/auto-cam.ts`: the same kinds and pool order run live on the watched car; when the Auto driver goes on to another car the old shot stays on the old one until the new one's opener is found). Every searched spot
+spectator cam (`present/auto-cam.ts`: the same kinds and pool order run live on the watched car; when the Auto driver goes on to another car the old shot stays on the old one until the new one's opener is found, and with eight or more cars standing within 15 m only high and trackside shots are cut, the high one round the jam's middle). Every searched spot
 (trackside, high, each crash-cam eye) must pass `camUsable` (`present/spectate-cam.ts`): 2 m of room round it
 (`clearSpot`: 12 flat samples, one up, one down) and a clear sight line to the car now and over the next seconds. Each
 shot is framed from the car as it stands at the shot's own clip time. The crash cam

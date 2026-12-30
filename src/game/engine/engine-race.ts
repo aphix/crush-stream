@@ -32,12 +32,21 @@ const _lead = new THREE.Vector3();
 const _led: DriveInput = { ...COAST };
 /** A led car's wheels steer in full from this speed (m/s) ahead on, `pursuitSteer`'s own floor; under it by its share. */
 const LED_ROLL = 4;
+/** A car tilted past this (its up against the world's: 37°, more than any course banks) or short of a wheel drives on in trouble from this speed (m/s) on. */
+const LIMP = { up: 0.8, speed: 5 };
 /** Seconds between traffic-bubble passes. */
 const BUBBLE_EVERY = 0.25;
 /** The most m/s a guest runs a car's distance bar on at: a bit above the fastest car's top speed, so a respawn's jump back or a teleport forward is not read as a speed. */
 const MAX_PROGRESS_RATE = 100;
 /** Seconds the finish card shows before the results menu (and the results reel), and the BUSTED banner before the camera moves on. */
 export const RESULTS_DELAY = 2.5;
+
+/** `car` drives on in trouble (`Cand.limp`). */
+function isLimping(car: DeformableCar): boolean {
+  if (hypot2(car.velocity.x, car.velocity.z) < LIMP.speed) return false;
+  const { x, z } = car.group.quaternion;
+  return car.deform.wheelsOn < 4 || 1 - 2 * (x * x + z * z) < LIMP.up;
+}
 
 /**
  * Race scene glue: owns the course (track, art, ground), the field's controller slots, the rules
@@ -343,7 +352,7 @@ export class RaceDirector extends RaceHudLayer {
     const cars = this.host.live();
     const n = this.entrants.length;
     const cands = this.autoCands;
-    while (cands.length < n) cands.push({ id: cands.length, x: 0, z: 0, vx: 0, vz: 0, place: 0, split: null, stopped: 0, air: false, racing: false, down: false });
+    while (cands.length < n) cands.push({ id: cands.length, x: 0, z: 0, vx: 0, vz: 0, place: 0, split: null, stopped: 0, air: false, racing: false, down: false, limp: false });
     cands.length = n;
     for (let i = 0; i < n; i++) {
       const c = cands[i]!;
@@ -361,6 +370,7 @@ export class RaceDirector extends RaceHudLayer {
       const isThere = !this.dormant[i] && !this.mine(i);
       c.racing = rec.status === "racing" && isThere;
       c.down = (rec.status === "respawning" || rec.status === "out") && isThere;
+      c.limp = isLimping(car);
     }
     const ledger = this.recorder.ledger.open;
     const now = this.recorder.now;

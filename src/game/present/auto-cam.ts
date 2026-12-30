@@ -1,8 +1,10 @@
 import * as THREE from "three";
+import { hypot2 } from "../kernel/physics-core.js";
+import { WATCH } from "../match/auto-watch.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { mulberry32 } from "../world/placements.ts";
 import { CINE, type Sight } from "./spectate-cam.ts";
-import { foldHeading, OPENERS, pickShot, RUN_INS, ShotCam, type Shot } from "./shot-cam.ts";
+import { foldHeading, OPENERS, pickShot, RUN_INS, ShotCam, type Shot, type ShotKind } from "./shot-cam.ts";
 
 /** What the Auto cam reads from the scene, only when it cuts or re-asks. */
 export type AutoScene = {
@@ -23,6 +25,9 @@ const RECHECK = 0.5;
 const MIN_SHOT = 2;
 /** The view goes on to another car only once the shot in play is this old (s), less than `MIN_SHOT` so a crash about to happen is not missed. */
 const MIN_BEFORE_OPENER = 1;
+/** This many cars standing or crawling (under twice `WATCH.stand` m/s) within `WATCH.pileR` m of the watched car are a jam: only the shots that show all of it. */
+const JAM_CARS = 8;
+const JAM_SHOTS: readonly ShotKind[] = ["high", "cine"];
 /** A car that moved farther than this (m) in a frame was put there. */
 const PUT_ELSEWHERE = 8;
 /**
@@ -40,7 +45,8 @@ const CHASE_SHOT: Shot = { kind: "chase", mount: 0, angle: 0, seed: 0 };
  * (`ShotCam.usable`, re-asked every `RECHECK` s, and not before `MIN_SHOT` s) or `CINE.maxShot` s (the trackside
  * cam's longest hold), seconds the viewer sees. The next shot's spot is searched over the frames after that decision
  * (`PICK_BUDGET` a frame, into `next`), then swapped in. A cut onto another car keeps the held shot, on the old car,
- * until the new one's opener is found: car and shot change in one cut. The crash cam takes each hit
+ * until the new one's opener is found: car and shot change in one cut. In a jam (`JAM_CARS`) the shots are the wide
+ * ones, the high one aimed at the jam's middle and kept over a change of car inside it. The crash cam takes each hit
  * itself (`Cinematics.direct` runs before any spectator cam). No spot for a cut: the chase, which follows the car's
  * travel as `foldHeading` low-passes it.
  */
@@ -65,6 +71,9 @@ export class AutoCam {
   private readonly heading = new THREE.Vector2();
   private age = 0;
   private ask = 0;
+  /** The jam the shot in play, and the one searched for, was picked for: its middle, null for none. */
+  private jam: THREE.Vector3 | null = null;
+  private nextJam: THREE.Vector3 | null = null;
 
   /** Forget the shot and any search; the next `update` opens a new sequence. */
   reset(): void {
@@ -92,11 +101,12 @@ export class AutoCam {
     if (this.pending === null && this.isDue(car, scene)) {
       const to = scene.cut(car);
       if (to !== car) this.turnTo((car = to));
-      this.pending = pickShot(this.opens ? OPENERS : RUN_INS, this.opens ? undefined : this.shot?.kind, mulberry32(Math.imul(++this.cuts, 0x9e3779b9)));
+      this.nextJam = jamRound(car, scene.rivals());
+      this.pending = pickShot(this.nextJam !== null ? JAM_SHOTS : this.opens ? OPENERS : RUN_INS, this.opens ? undefined : this.shot?.kind, mulberry32(Math.imul(++this.cuts, 0x9e3779b9)));
       this.next.start(this.pending, scene.sight(), scene.rivals());
     }
     if (this.pending !== null) {
-      const p = car.group.position;
+      const p = this.nextJam ?? car.group.position;
       if (this.next.step(this.pending, car, p.x, p.z, PICK_BUDGET)) this.swapIn(car);
     }
     const shown = this.film!;
@@ -104,6 +114,7 @@ export class AutoCam {
     if (this.isStill) return;
     foldHeading(this.heading, shown, dt);
     this.cam.pose(camera, shown, this.shot ?? CHASE_SHOT, this.heading, dt);
+    if (this.showsJam()) camera.lookAt(this.jam!.x, this.jam!.y + CINE.aimUp, this.jam!.z);
   }
 
   /** The first frame on `car`: the chase poses it until its opener is found. */
@@ -111,18 +122,29 @@ export class AutoCam {
     this.film = car;
     this.last.copy(car.group.position);
     this.heading.set(0, 0);
+    this.jam = null;
     this.isStill = false;
     this.turnTo(car);
   }
 
-  /** `car` is watched from now on: its opener is due. */
+  /** `car` is watched from now on: its opener is due, but for one in the jam the held shot already shows. */
   private turnTo(car: DeformableCar): void {
     this.car = car;
     this.pending = null;
-    this.opens = true;
+    if (this.showsJam() && hypot2(car.group.position.x - this.jam!.x, car.group.position.z - this.jam!.z) < WATCH.pileR) {
+      this.film = car;
+      this.last.copy(car.group.position);
+      this.isStill = false;
+      this.opens = false;
+    } else this.opens = true;
   }
 
-  /** Whether the shot in play is over: another car's turn, its longest hold, or a spot gone blind. */
+  /** The held shot is the high one over a jam. */
+  private showsJam(): boolean {
+    return this.jam !== null && this.shot?.kind === "high" && this.cam.found;
+  }
+
+  /** Whether the shot in play is over: another car's turn, its longest hold, a spot gone blind, or a jam it does not show whole. */
   private isDue(car: DeformableCar, scene: AutoScene): boolean {
     if (this.shot === null || this.isStill || this.age > CINE.maxShot) return true;
     if (this.opens) return this.age >= MIN_BEFORE_OPENER;
@@ -131,13 +153,14 @@ export class AutoCam {
     const answer = this.cam.usable(this.cam.asking ? null : scene.sight(), car, PICK_BUDGET);
     if (answer === "more") return false;
     this.ask = RECHECK;
-    return this.age >= MIN_SHOT && answer === "blocked";
+    return this.age >= MIN_SHOT && (answer === "blocked" || (this.jam === null && jamRound(car, scene.rivals()) !== null));
   }
 
   /** The search is over: its shot is the one in play, and `car` the one it is of. */
   private swapIn(car: DeformableCar): void {
     [this.cam, this.next] = [this.next, this.cam];
     this.shot = this.pending;
+    this.jam = this.nextJam;
     this.pending = null;
     this.age = 0;
     this.ask = RECHECK;
@@ -147,4 +170,18 @@ export class AutoCam {
     this.film = car;
     this.heading.set(0, 0);
   }
+}
+
+/** The middle of the jam round `car` (`JAM_CARS`); null when there is none. */
+function jamRound(car: DeformableCar, cars: readonly DeformableCar[]): THREE.Vector3 | null {
+  const at = car.group.position;
+  const middle = new THREE.Vector3();
+  let count = 0;
+  for (const other of cars) {
+    const p = other.group.position;
+    if (!other.group.visible || hypot2(other.velocity.x, other.velocity.z) > 2 * WATCH.stand || p.distanceToSquared(at) > WATCH.pileR * WATCH.pileR) continue;
+    middle.add(p);
+    count++;
+  }
+  return count < JAM_CARS ? null : middle.divideScalar(count);
 }

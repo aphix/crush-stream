@@ -3,7 +3,7 @@ import { AutoWatch, WATCH, type Cand, type Wreck } from "./auto-watch.ts";
 
 /** A car parked far from every other (no contact, no battle: nothing happens to it), place id + 1. */
 function car(id: number, over: Partial<Cand> = {}): Cand {
-  return { id, x: id * 500, z: 0, vx: 0, vz: 0, place: id + 1, split: null, stopped: 0, air: false, racing: true, down: false, ...over };
+  return { id, x: id * 500, z: 0, vx: 0, vz: 0, place: id + 1, split: null, stopped: 0, air: false, racing: true, down: false, limp: false, ...over };
 }
 
 /** Cars `a` and `b` head on, `gap` m apart on a line at z = 1000, each doing `v` m/s toward the other: contact in gap / 2v s at 2v closing. */
@@ -349,6 +349,18 @@ describe("given the Auto spectator view is on a car in a pile", () => {
     const w = watching(0, 0);
     const field = [...standing([0, 1, 2, 3, 4, 5, 6, 7], 0), ...others];
     expect(w.step(5, field, NONE, 0, false)).toBe(10);
+  });
+});
+
+describe("given the Auto spectator view and a car that drives on in trouble (on its side, up a wall, short of a wheel)", () => {
+  // mutation: sed -i 's/^  limp: 0.7,/  limp: 0,/' src/game/match/auto-watch.ts
+  it("when nothing happens to the watched car, then the view goes to the one in trouble at the next cut, keeps it past a coming crash, and lets it go after 12 s on screen", () => {
+    const field = [car(0), ...headOn(1, 2, 16, 10), car(3, { limp: true, vx: 15 })];
+    const w = watching(0, 0);
+    expect(w.step(4, [car(0), car(3, { limp: true, vx: 15 })], NONE, 0, true)).toBe(3);
+    expectSwitch(w.log[0], 4, 0, 3, "limp");
+    for (let t = 4.25; t <= 16; t += 0.25) expect(w.step(t, field, NONE, 0, false), `kept at ${t}`).toBe(3);
+    expect(w.step(16.25, field, NONE, 0, false), "past its 12 s").toBe(1);
   });
 });
 

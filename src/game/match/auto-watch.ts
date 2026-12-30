@@ -43,6 +43,9 @@ export const WATCH = {
   more: 3,
   /** A pile of this many cars that goes on scores 1. */
   pileRef: 8,
+  /** A car on its side, up a wall or short of a wheel that drives on: `hot`, for its first `limpS` seconds on screen. */
+  limp: 0.7,
+  limpS: 12,
   /**
    * The watched car finished, is out, respawning or put away: nothing left to see on it. Leaving it is a necessity, not
    * a taste, so the 4 s floor does not apply; 1 s only keeps a one-frame status blip from flipping the view.
@@ -95,13 +98,15 @@ export type Cand = {
   racing: boolean;
   /** Wrecked, and still lying where it crashed: the view may stay on it, never go to it. */
   down: boolean;
+  /** Drives on in trouble: tilted, or on three wheels or fewer. */
+  limp: boolean;
 };
 
 /** An open highlight-ledger cluster: its cars (bit i = car i), seconds since its last impact, and its score (`CrashCluster.score`). */
 export type Wreck = { cars: number; age: number; score: number };
 
 /** What a switch was for: the dominant signal of the car it went to, or `rotate` / `crash` / `invalid`. */
-type Why = "contact" | "wreck" | "bust" | "battle" | "air" | "pass" | "jolt" | "pile" | "rotate" | "crash" | "invalid";
+type Why = "contact" | "wreck" | "bust" | "battle" | "air" | "pass" | "jolt" | "pile" | "limp" | "rotate" | "crash" | "invalid";
 
 type Switch = { t: number; from: number; to: number; why: Why };
 
@@ -303,6 +308,7 @@ export class AutoWatch {
       h.seen = t;
       this.busy[k] = speed < WATCH.stand || t - h.blowAt < WATCH.rest;
       if (!c.racing) continue;
+      if (c.limp && !(c.id === this.current && t - this.since > WATCH.limpS)) this.add(k, WATCH.limp, "limp");
       if (t - h.placeAt < WATCH.passS) this.add(k, WATCH.pass, "pass");
       if (c.air) this.add(k, WATCH.air, "air");
       if (c.stopped > 0) this.add(k, Math.min(1, c.stopped / BUST.time) * WATCH.bust, "bust");

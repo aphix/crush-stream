@@ -499,6 +499,46 @@ describe("given the Auto spectator camera (the shot director that cuts between s
     expect(camera.position.distanceTo(first!.group.position), "the chase's distance (m)").toBeLessThan(12);
   });
 
+  // mutation: sed -i 's/^const JAM_CARS = 8;/const JAM_CARS = 99;/' src/game/present/auto-cam.ts
+  it("when eight cars stand within 15 m of the watched one, then only high and trackside shots are cut, the high one from over the jam with all of it in the picture, held over a change of car inside it", () => {
+    const { camera, auto, cars, step, watch } = jamScene(8);
+    const kinds = new Set<string>();
+    let high = 0;
+    for (let n = 0; n < 60 / FRAME; n++) {
+      step(camera);
+      kinds.add(auto.shot?.kind ?? "none");
+      if (auto.shot?.kind !== "high" || !auto.cam.found) continue;
+      camera.updateMatrixWorld();
+      for (const car of cars) {
+        const p = car.group.position.clone().project(camera);
+        expect(Math.max(Math.abs(p.x), Math.abs(p.y)), `car ${cars.indexOf(car)} in the picture at ${(n * FRAME).toFixed(1)} s`).toBeLessThan(1);
+      }
+      if (high++ !== 30) continue;
+      const { shot } = auto;
+      const eye = camera.position.clone();
+      const turn = camera.quaternion.clone();
+      watch(5);
+      step(camera);
+      expect(auto.film, "the other car is the one filmed").toBe(cars[5]);
+      expect(auto.shot, "by the same shot").toBe(shot);
+      expect(camera.position.distanceTo(eye), "from the same spot (m)").toBe(0);
+      expect(camera.quaternion.angleTo(turn), "looking the same way (rad)").toBeLessThan(1e-6);
+    }
+    kinds.delete("none");
+    expect([...kinds].sort(), "the kinds of shot").toEqual(["cine", "high"]);
+    expect(high, "frames of the high shot").toBeGreaterThan(60);
+  });
+
+  it("when only seven stand there, then other shots are cut too", () => {
+    const { camera, auto, step } = jamScene(7);
+    const kinds = new Set<string>();
+    for (let n = 0; n < 60 / FRAME; n++) {
+      step(camera);
+      kinds.add(auto.shot?.kind ?? "none");
+    }
+    expect(kinds.has("dutch") || kinds.has("chase"), [...kinds].join(", ")).toBe(true);
+  });
+
   it("when a wreck's velocity swings 4° a frame at 60 and 240 Hz, then the chase eye follows a low-passed heading and does not swing", (t) => {
     // Every spot is solid: every shot poses as the chase.
     const solidAll: Sight = { ground: FLAT_GROUND, path: null, wallTop: 0, rim: 1, occ: [] };
