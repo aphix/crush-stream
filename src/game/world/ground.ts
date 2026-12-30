@@ -57,10 +57,13 @@ export class Ground extends Surface {
 
   /** It is glazed and snowed over by this much (0 to 1; both 0: dry again, to the bit), the worse of the two: the best grip goes first, and mud under ice is no worse than ice. */
   setFrost(ice: number, snow: number): void {
-    this.ice = ice;
-    this.snow = snow;
-    this.slick = 1 - Math.max((1 - ICE_GRIP) * ice, (1 - SNOW_GRIP) * snow);
-    if (ice === 0 && snow === 0) {
+    this.setSlick(1 - Math.max((1 - ICE_GRIP) * ice, (1 - SNOW_GRIP) * snow));
+  }
+
+  /** The most anything of it grips with from now on (`slick`). */
+  setSlick(slick: number): void {
+    this.slick = slick;
+    if (slick === 1) {
       this.grips = DRY_GRIPS;
       return;
     }

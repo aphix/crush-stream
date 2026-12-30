@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { QUIET_HZ } from "../kernel/constants.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { applyDrive, idleDrive } from "../vehicle/car-drive.ts";
@@ -89,20 +90,38 @@ describe("given the stunt course, whose road runs through a tunnel", () => {
 
   // mutation: sed -i 's/  return path.tunnel\[k\] === 1 ? surf : roadNow(surf);/  return surf;/' src/game/ai/race-ai.ts
   // mutation: sed -i 's/^const WARY = 0.7;/const WARY = 2.5;/' src/game/ai/road-grip.ts
-  it("when eight AI drivers race on it in snow, then all are home with no car put back on the road, a tenth slower than in the dry at least and three fifths at most; once it is gone the dry race is run again, to the bit", () => {
+  it("when eight AI drivers race on it in snow, then all are home with no car put back on the road, a tenth slower than in the dry at least and three fifths at most", () => {
     const world = makeWorld();
     world.skin = false;
     world.race.enter();
     const dry = raceOnce(world, stunt, 300, 7, 0.35, undefined, 7);
     stunt.ground().setFrost(0, 1);
     const snowed = raceOnce(world, stunt, 300, 7, 0.35, undefined, 7);
-    stunt.ground().setFrost(0, 0);
-    const again = raceOnce(world, stunt, 300, 7, 0.35, undefined, 7);
     world.race.exit();
-    expect([again.winner, again.slowestLap, again.closedAt], "the race after the snow: winner, slowest lap, end (s)").toEqual([dry.winner, dry.slowestLap, dry.closedAt]);
     expect(snowed.finished, "cars home in snow").toBe(8);
     expect(snowed.respawns, "cars put back on the road in snow").toBe(0);
     expect(snowed.winner / dry.winner, `the winner's time over the dry one's (${dry.winner.toFixed(1)} s)`).toBeGreaterThan(1.1);
     expect(snowed.winner / dry.winner, "the winner's time over the dry one's").toBeLessThan(1.6);
-  }, 60_000);
+  }, 120_000);
+});
+
+describe("given a course that lay under ice and snow and is dry again", () => {
+  // mutation: sed -i 's/^    if (slick === 1) {/    if (slick === 2) {/; s/Math.min(DRY_GRIPS\[surface\]!, this.slick)/Math.min(0.99, this.slick)/' src/game/world/ground.ts
+  it("when the race of before is run on it, then every car takes the same line, to the bit", () => {
+    const eight = course("figure-8");
+    const world = makeWorld();
+    world.skin = false;
+    world.race.enter();
+    const linesOf = (): number[] => {
+      const lines: number[] = [];
+      raceOnce(world, eight, 60, 7, 0.35, (n) => void (n % 30 === 0 && lines.push(...world.live().flatMap(({ group, velocity }) => [group.position.x, group.position.z, velocity.x, velocity.z]))));
+      return lines;
+    };
+    const before = linesOf();
+    eight.ground().setFrost(1, 1);
+    eight.ground().setFrost(0, 0);
+    expect(firstMismatch(linesOf(), before), "the first number that differs").toBeUndefined();
+    expect(before.length, "numbers compared").toBeGreaterThan(1000);
+    world.race.exit();
+  }, 120_000);
 });

@@ -2,7 +2,7 @@ import { FLIGHT } from "../vehicle/car-flight.ts";
 import { EPICENTER_FIELDS } from "../deform/epicenter.ts";
 import { CAR_STYLE_IDS } from "../vehicle/car-variants.ts";
 import { VEHICLE_CLASS_IDS } from "../vehicle/vehicle-classes.ts";
-import { CLIP_NO_CAR, CLIP_OUT_CAR, INPUT_BYTES, MAX_HITS, MAX_KNOCKS, MAX_PART_HITS, MAX_PART_STIRS, MAX_SQUAD, MAX_SQUAD_EVENTS, MAX_STIRS, MAX_STRIKES, MAX_VIP_EVENTS, MEMORY, simFingerprint, type ClipEjection, type ClipHit, type ClipKnock, type ClipPartHit, type ClipPartStir, type ClipSquad, type ClipStir, type ClipStrike, type ClipVip, type HighlightClip, type Reel, type ReelCar } from "../match/highlights.ts";
+import { CLIP_NO_CAR, CLIP_OUT_CAR, INPUT_BYTES, MAX_HITS, MAX_KNOCKS, MAX_PART_HITS, MAX_PART_STIRS, MAX_SLICKS, MAX_SQUAD, MAX_SQUAD_EVENTS, MAX_STIRS, MAX_STRIKES, MAX_VIP_EVENTS, MEMORY, simFingerprint, type ClipEjection, type ClipHit, type ClipKnock, type ClipPartHit, type ClipPartStir, type ClipSlick, type ClipSquad, type ClipStir, type ClipStrike, type ClipVip, type HighlightClip, type Reel, type ReelCar } from "../match/highlights.ts";
 import { LOOSE_BODIES } from "../vehicle/part-state.ts";
 import { HIT_PARTS } from "../vehicle/car-core.ts";
 import { blankStrike } from "../scenes/figure-strike.ts";
@@ -673,6 +673,9 @@ const VIP_EVENT_BYTES = 4 + 1;
 /** A clip's scope hit: its time (f64), position (3 x f32) and cars (2 x u8). */
 const HIT_BYTES = 8 + 4 + 4 + 4 + 2;
 
+/** A change of the ground's grip: its step (u32) and the grip (f64). */
+const SLICK_BYTES = 4 + 8;
+
 /** One lone step on the wire: its step (u16) and its mask (u32). */
 const LONE_BYTES = 6;
 
@@ -686,7 +689,7 @@ function loneSteps(c: HighlightClip): number {
 /** Exact encoded size of `clip` (`writeClip`). */
 export function clipBytes(c: HighlightClip): number {
   const nc = c.cars.length;
-  let n = 1 + utf8(c.trackId) + 93 + (c.epicenter ? c.epicenter.length * 8 : 0) + c.cars.reduce((a, car) => a + 4 + utf8(car.name), 0);
+  let n = 1 + utf8(c.trackId) + 93 + 8 + 2 + c.slicks.length * SLICK_BYTES + (c.epicenter ? c.epicenter.length * 8 : 0) + c.cars.reduce((a, car) => a + 4 + utf8(car.name), 0);
   n += 4 + c.h.length * (8 + nc * INPUT_BYTES) + 2 + 2 + loneSteps(c) * LONE_BYTES;
   for (const k of c.keys) n += 12 + k.length;
   const squad = c.squad ? 1 + c.squad.state.length * 4 + 2 + c.squad.events.length * SQUAD_EVENT_BYTES : 1;
@@ -783,6 +786,12 @@ export function writeClip(w: Writer, c: HighlightClip): void {
     w.f32(x.px);
     w.f32(x.py);
     w.f32(x.pz);
+  }
+  w.f64(c.slick);
+  w.u16(c.slicks.length);
+  for (const x of c.slicks) {
+    w.u32(x.step);
+    w.f64(x.slick);
   }
   w.u8(c.strikes.length);
   for (const x of c.strikes) {
@@ -1003,6 +1012,16 @@ export function readClip(r: Reader, L: NetLayout): HighlightClip {
     if (step >= steps || car >= nc || part >= HIT_PARTS.length || energy < 0 || (k > 0 && step < partHits[k - 1]!.step)) throw new RangeError("clip part hit");
     partHits.push({ step, car, part, energy, px, py, pz });
   }
+  const isGrip = (grip: number): boolean => grip > 0 && grip <= 1;
+  const slick = r.f64();
+  const nsl = r.u16();
+  if (nsl > MAX_SLICKS || !isGrip(slick)) throw new RangeError("clip grip");
+  const slicks: ClipSlick[] = [];
+  for (let k = 0; k < nsl; k++) {
+    const x = { step: r.u32(), slick: r.f64() };
+    if (x.step >= steps || !isGrip(x.slick) || (k > 0 && x.step < slicks[k - 1]!.step)) throw new RangeError("clip grip change");
+    slicks.push(x);
+  }
   const nsk = r.u8();
   if (nsk > MAX_STRIKES) throw new RangeError("clip strikes");
   const strikes: ClipStrike[] = [];
@@ -1043,7 +1062,7 @@ export function readClip(r: Reader, L: NetLayout): HighlightClip {
     if (!Number.isFinite(t) || a >= nc || b >= nc || (k > 0 && t < hits[k - 1]!.t)) throw new RangeError("clip hit");
     hits.push({ t, x: hx, y: hy, z: hz, a, b });
   }
-  return { trackId, score, impacts, kills, ejects, hit, ejections, knocks, stirs, partStirs, partHits, strikes, squad, vip, peakKph, hitKph, deform, hits, t0, firstImpact, lastImpact, firstStep, x, z, focus, firstA, firstB, realism, weather, bleed, squash, buckle, deformMode, epicenter, look, cars, h, shape, lone, inputs, keyStep, keyCars, keys };
+  return { trackId, score, impacts, kills, ejects, hit, ejections, knocks, stirs, partStirs, partHits, slick, slicks, strikes, squad, vip, peakKph, hitKph, deform, hits, t0, firstImpact, lastImpact, firstStep, x, z, focus, firstA, firstB, realism, weather, bleed, squash, buckle, deformMode, epicenter, look, cars, h, shape, lone, inputs, keyStep, keyCars, keys };
 }
 
 /** A clip's squad block (`squadBytes`); throws RangeError on one that names a guard, a car or a step the clip has not. */

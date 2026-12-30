@@ -238,8 +238,8 @@ and the derby; `auto`, with no clock to go by, is clear. Clear, nothing of it is
   another's tails. A field of eight on the stunt course takes about a third longer in snow than in the dry.
   A derby's drivers plan nothing for it and need not: in three heats of eight they met 21 times a minute in the dry, 26 in snow and 33 on ice, and stood still for less of it (44, 33 and 29 %).
 - **Drawn** by the city's code (`EngineWeather`) over a picture of the course from above (`courseCover`: its ground, decks and tunnel roofs, its lamps), so rain and flakes land on hills and stay out of tunnels.
-- **Rooms and clips.** Every snapshot carries the host's pick, so a guest drives and sees the same; his own pick waits for when he plays alone. A clip carries the weather it was recorded in, and `ClipSim` lays its snow on the ground for the steps it runs and takes it up again;
-  a clip that spans a change of weather is not filed.
+- **Rooms and clips.** Every snapshot carries the host's pick, so a guest drives and sees the same; his own pick waits for when he plays alone. A clip carries its weather for the look and the ground's grip step by step
+  (`HighlightClip.slick`, `slicks`), which `ClipSim` lays on the ground for the steps it runs and takes up again.
 
 ## AI difficulty (`ai/constants.ts`, `ai/plan-clock.ts`)
 
