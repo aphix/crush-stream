@@ -63,7 +63,7 @@ const HUD_SECTIONS_KEY = "crush.hud.sections";
 type AccordionId = SectionId | "controls";
 
 /**
- * The settings accordion. On a desktop it is the panel in the HUD grid's `settings` area. On touch (and given `onClose`) it is a docked
+ * The settings accordion. On a desktop it is the panel in the HUD grid's `settings` area. Given `onClose` (on touch, and from the Pause card everywhere) it is a docked
  * `Sheet` (right half on a phone on its side, bottom 70 % upright) so a slider's effect shows beside it; the sheet owns Back and the
  * scroll, and Controls is its first section.
  */
@@ -80,7 +80,7 @@ function HudSectionsView({ onClose, ...props }: HudProps & { onClose?: () => voi
     },
   });
   const section = (id: SectionId) => ({ ...fold(id), changed: changedSettings(props.state, id), engine: props.engine });
-  const sheeted = touch && onClose !== undefined;
+  const sheeted = onClose !== undefined;
   const accordion = (
     <div
       className={sheeted ? "min-w-0 divide-y divide-border pr-2" : "hud-panel hud-settings pointer-events-auto divide-y divide-border self-end overflow-y-auto idle:hidden"}

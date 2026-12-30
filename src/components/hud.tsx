@@ -306,6 +306,7 @@ function DesktopHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
           onCommand={raceCommand}
           inRoom={state.inRoom}
           audio={audioLevels(state, engine)}
+          settings={(close) => <HudSections {...hud} onClose={close} />}
         />
       ) : null}
       {state.race ? <RaceStatus race={state.race} corner={focus} /> : null}
@@ -371,6 +372,10 @@ function PhoneHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
         <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto", minimal && "hidden")} aria-label={state.playing ? "Pause" : "Play"} title={state.playing ? "Pause" : "Play"} onClick={() => engine.current?.togglePlay()}>
           {state.playing ? <Pause /> : <Play className="ml-0.5" />}
         </Button>
+        {/* An upright phone's row has no room for a fourth: Settings is the big button of its Menu. */}
+        <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto max-[28rem]:hidden", minimal && "hidden")} aria-label="Settings" title="Settings" onClick={() => setSettingsOpen(true)}>
+          <SlidersHorizontal />
+        </Button>
         {/* Not while driving: the pill is a thing to tap between runs. */}
         {onlineShown && race?.reel == null ? (
           <div className={cn((driving || minimal) && "hidden", state.seat !== "global" && "portrait:hidden")}>
@@ -433,6 +438,7 @@ function PhoneHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
           onCommand={raceCommand}
           inRoom={state.inRoom}
           audio={audioLevels(state, engine)}
+          settings={(close) => <HudSections {...hud} onClose={close} />}
           onOpenHome={() => setHomeOpen(true)}
         />
       ) : null}
