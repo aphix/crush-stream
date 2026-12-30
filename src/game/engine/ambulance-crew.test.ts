@@ -85,9 +85,6 @@ describe("given an ambulance that loads for somebody lying past the car before i
     expect(Array.from(poses.shown), "all in").toEqual([0, 0, 0, 0]);
   });
 
-  // mutation: sed -i 's/^const LAID = AMBULANCE_BOX.back + 0.9;/const LAID = AMBULANCE_BOX.back - 1.5;/' src/game/engine/ambulance-crew.ts
-  // mutation: sed -i 's/^const LITTER = { low: STRETCHER_STANDS,/const LITTER = { low: 0.05,/' src/game/engine/ambulance-crew.ts
-  // mutation: sed -i 's/^    poses.lying\[patient\] = 1;/    poses.lying[patient] = 0;/' src/game/engine/ambulance-crew.ts
   // Seen in review, 2026-12-29: whoever walks backward at her head was sent as walking forward, and slid into the stretcher for a guest.
   // mutation: sed -i 's/Math.max(0, metres) \/ dt/Math.abs(metres) \/ dt/' src/game/engine/ambulance-crew.ts
   it("when the two carry her, then neither is told to the guests as going the other way than he goes", () => {
@@ -108,6 +105,9 @@ describe("given an ambulance that loads for somebody lying past the car before i
     expect(backward, "control: frames one of them walks backward").toBeGreaterThan(20);
   });
 
+  // mutation: sed -i 's/^const LAID = AMBULANCE_BOX.back + 0.9;/const LAID = AMBULANCE_BOX.back - 1.5;/' src/game/engine/ambulance-crew.ts
+  // mutation: sed -i 's/^const LITTER = { low: STRETCHER_STANDS,/const LITTER = { low: 0.05,/' src/game/engine/ambulance-crew.ts
+  // mutation: sed -i 's/^    poses.lying\[patient\] = 1;/    poses.lying[patient] = 0;/' src/game/engine/ambulance-crew.ts
   it("when she is carried, then she goes from where she lay without a jump, laid flat between the two, and in at the back doors head first until all of her is inside, as one record for the guests", () => {
     const stage = scene(0.4, 9.5);
     const { poses } = stage.crowd;
