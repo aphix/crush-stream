@@ -664,6 +664,7 @@ export class CrashEngine extends EngineGarage {
     this.scene.add(this.remoteCables.art.group);
     this.cine = new Cinematics(this.renderer, this.scene, this.view, { sparks: this.sparks, fountains: this.fountains.jets, glass: this.glassDots, witness: this.witness }, MAX_CARS, this.clock.reduceMotion, () => this.queuePaintWarm(), webgpu);
     // `?fx=off|minimal|low|high|ultra` picks the tier for the session (bench A/B); the auto tier otherwise. Ultra loads after boot (below).
+    this.cine.crash.bodies = this.ragdolls;
     const fxParam = FX_TIERS.find((t) => t === new URLSearchParams(window.location.search).get(SETTING_KEY.fx));
     this.cine.marks.phone = !desktop;
     this.cine.post.phone = !desktop;

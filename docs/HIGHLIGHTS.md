@@ -353,6 +353,10 @@ race held the whole reel, over an empty road at the figure-8's crossing (68 m fr
 HUD still naming Free. View flies free over the reel again (the free eye holds the camera there, `engine-free-cam.test.ts`;
 `engine-reel-free.test.ts` stages the crossing hit).
 
+**No lens in metal.** A wheel mount is taken only clear of every other car (`DutchCam.clear`); a held shot with a car at its lens, or (asked twice a
+clip second) with its own car out of range or hidden, becomes the chase (`ShotCam.dropInMetal`, `shows`); a crash cut ends once a car is at its eye
+or a flying body fills its picture (`fillsPicture`).
+
 **Every crash on the crash cam** (owner 2026-10-19: "continue through the subsequent crashes with their camera angles, then
 once crash moments are done with, the camera follows the ejected person"). The clip lists the impacts of its scope
 (`HighlightClip.hits`: when, where, between which cars). Each holds a slow-mo `CONTACT_HOLD` past itself and the timeline's

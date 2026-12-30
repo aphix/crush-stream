@@ -12,6 +12,7 @@ import { CLASSES, VEHICLE_CLASS_IDS } from "../vehicle/vehicle-classes.ts";
 import { FLAT_GROUND, setGround } from "../world/ground.ts";
 import { ShotCam, type Shot } from "./shot-cam.ts";
 import { DutchCam } from "./dutch-cam.ts";
+import { nearMetal } from "./lens-metal.ts";
 import type { Sight } from "./spectate-cam.ts";
 
 /** Open flat ground, nothing standing on it: only the car's own parts can cover a lens. */
@@ -112,6 +113,29 @@ describe("given the wheel-well dutch camera on every class's drawn body", () => 
 });
 
 describe("given a dutch shot seeded on the left rear well looking forward", () => {
+  // mutation: sed -i '/^    if (nearMetal(rivals, c.position, car)) return false;/d' src/game/present/dutch-cam.ts
+  it("when another car stands against that well, then the shot takes a mount out of that car, and one that slides over the held mount ends the shot at once", () => {
+    const car = buildCar("sedan", "sedan");
+    const rival = buildCar("sedan", "sedan");
+    const cars = [car, rival];
+    car.group.updateMatrixWorld(true);
+    const shot: Shot = { kind: "dutch", mount: LEFT_REAR_FORWARD, angle: 0, seed: 0 };
+    const seeded = lens();
+    new DutchCam().place(seeded, car, LEFT_REAR_FORWARD);
+    rival.group.position.copy(seeded.position).setY(0);
+    expect(nearMetal(cars, seeded.position, car), "control: the seeded mount is in the other car").toBe(true);
+    const sc = new ShotCam();
+    const cam = lens();
+    sc.frame(shot, car, OPEN, 0, 0, cars);
+    expect(sc.found, "a mount was found").toBe(true);
+    sc.pose(cam, car, shot, { x: 0, y: 1 });
+    expect(nearMetal(cars, cam.position, car), "the shot's mount is in it").toBe(false);
+    expect(sc.dropInMetal(car), "dropped while clear").toBe(false);
+    rival.group.position.copy(cam.position).setY(0);
+    expect(sc.dropInMetal(car), "dropped with the car at the lens").toBe(true);
+    expect(sc.found, "the shot goes on").toBe(false);
+  });
+
   it("when the left door is shut the shot takes that mount; when it stands open across the lens, another mount whose centre and subject are clear of the door and the subject in frame", () => {
     const car = buildCar("sedan", "sedan");
     car.group.updateMatrixWorld(true);
