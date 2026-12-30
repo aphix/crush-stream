@@ -36,6 +36,7 @@ export const PLACE_NAMES = {
   policeStation: "Moore St Police Station",
   school: "Moore St School",
   graveyard: "St. Brendan's Graveyard",
+  range: "Rooftop range",
   studio: "Top Light Studio",
   club: "The Pit",
   cardRoom: "the laundry's back room",
@@ -149,6 +150,9 @@ export const SIDE_PLACES: readonly SidePlace[] = [
   { row: ROW.B, column: 0, face: "south", at: 12, name: PLACE_NAMES.kowalskiYard, kind: PLACE_KIND.hide, sector: SECTOR.hideout, where: "yard", lots: 1 },
   { row: ROW.B, column: 2, face: "south", at: 9, name: PLACE_NAMES.garden, kind: PLACE_KIND.hangout, sector: SECTOR.recreation, where: "yard", lots: 3 },
 ];
+
+/** The house with the driving range on its roof. Not one of `SIDE_PLACES`: a place among those gives every later one another number, and a saved city's people other homes (`layRange`). */
+export const RANGE_HOUSE = "807 Tasker St";
 
 /** Which block carries the bus stop and on which lot's frontage: Moore St at 10th, on C1's north face. */
 export const BUS_STOP = { row: ROW.C, column: 0, at: 1, name: PLACE_NAMES.busStop } as const;

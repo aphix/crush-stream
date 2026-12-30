@@ -257,11 +257,11 @@ describe("given two game days in each of four cities, with dogs taken out early 
   /** In the last, a full one, somebody who comes by has work before the others leave. */
   const CITIES = [...LEASH_CITIES.map((seed) => ({ seed, people: PEOPLE })), { seed: 7, people: 2 * PEOPLE }];
 
-  /** Every dog on the leash whose person stands where the dogs meet, with her and her spot. */
+  /** Every dog on the leash whose person waits for it where the dogs meet, with her and her spot. */
   function meadowOf({ state, poses }: CivilianCrowd): { dog: number; walker: number; x: number; z: number }[] {
     const { dogs } = state;
     return Array.from({ length: dogs.capacity }, (_, dog) => ({ dog, walker: dogs.isDog(dog) ? dogs.get(dog, DOG.out) : NOBODY }))
-      .filter(({ walker }) => walker !== NOBODY && poses.shown[walker] === 1 && poses.speed[walker]! < 0.05)
+      .filter(({ walker }) => walker !== NOBODY && poses.shown[walker] === 1 && poses.activity[walker] === ACTIVITY.leadDog && poses.speed[walker]! < 0.05)
       .map((one) => ({ ...one, x: poses.x[one.walker]!, z: poses.z[one.walker]! }))
       .filter((at) => fromMeadow(at) < 3);
   }
@@ -278,9 +278,9 @@ describe("given two game days in each of four cities, with dogs taken out early 
         for (const { dog, walker } of there.filter((one) => !standing.has(one.dog))) {
           expect(intAt(state, walker, RESIDENT_INT.arriveTick), `resident ${walker}, there at tick ${tick}, is home again before anything is due`).toBeLessThanOrEqual(dueTick(state, walker, state.dogs.get(dog, DOG.home), tick));
         }
+        for (const [at, one] of there.entries()) for (const other of there.slice(at + 1)) expect(hypot2(one.x - other.x, one.z - other.z), `two at tick ${tick}: metres apart`).toBeGreaterThan(1);
         standing = new Set(there.map((one) => one.dog));
         if (there.length > 1) company++;
-        for (const [at, one] of there.entries()) for (const other of there.slice(at + 1)) expect(hypot2(one.x - other.x, one.z - other.z), `two at tick ${tick}: metres apart`).toBeGreaterThan(0.4);
         const hour = hourOfDay(tick, state.startHour);
         if (hour > 23 || hour < 4) expect(there.length, `standing about at ${hour} o'clock`).toBe(0);
       }

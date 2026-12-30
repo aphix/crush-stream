@@ -3,7 +3,8 @@ import { EVENT_TRIPLE, NO_SEAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_IN
 import { EVENT_LOG_CAPACITY, NOT_A_CIVILIAN } from "./civilian-crowd-constants.ts";
 import { commitResident, measurePath, type CityState } from "./civilian-state.ts";
 import { forgetChanges } from "./civilian-wire.ts";
-import { bringUpToDate } from "./society-heirs.ts";
+import { SIGN_SPOT_COUNT } from "./feed-signs.ts";
+import { bringUpToDate, recountPlaces } from "./society-heirs.ts";
 
 /**
  * The city as it stands between two ticks, for who joins late: every field that `CITY_FIELDS` sends, then the crowd's event log. The event log alone cannot bring a joiner up to date once it is full (it keeps the newest
@@ -20,7 +21,9 @@ const SUBJECT_MOST = 0xffff;
 type Part = { name: string; field: Sent };
 const PARTS: readonly Part[] = Object.entries(CITY_FIELDS).flatMap(([name, field]) => (typeof field === "string" ? [] : [{ name, field }]));
 /** The rows are what other parts are judged by. */
-const ROWS = PARTS.findIndex(({ name }) => name === "ints");
+const partOf = (field: keyof CityState): number => PARTS.findIndex(({ name }) => name === field);
+const ROWS = partOf("ints");
+const [PLACES, SIGNS, SIGN_ENDS] = [partOf("closedUntilTick"), partOf("signOf"), partOf("signUntil")] as const;
 const HEAD = IDENTITY + PARTS.length + 1;
 
 const aligned = (bytes: number): number => Math.ceil(bytes / ALIGN) * ALIGN;
@@ -103,7 +106,10 @@ export function takeCity(state: CityState, bytes: Uint8Array): Float64Array | st
   }
   const fault = logFault(parts.at(-1)!);
   if (fault !== null) return fault;
+  const places = parts[PLACES]!.length;
+  if (parts[SIGNS]!.length !== places * SIGN_SPOT_COUNT || parts[SIGN_ENDS]!.length !== places * SIGN_SPOT_COUNT) return `signs of more or fewer than ${places} places`;
   for (const [part, { field }] of PARTS.entries()) field.take(state, parts[part]!);
+  recountPlaces(state, places);
   bringUpToDate(state);
   settleCity(state);
   return Float64Array.from(parts.at(-1)!);

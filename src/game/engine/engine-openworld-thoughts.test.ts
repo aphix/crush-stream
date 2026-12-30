@@ -5,12 +5,15 @@ import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { FRAME_SECONDS, newCrowd, shownResident, stepUntilShown } from "../ai/civilians/civilian-crowd.test-util.ts";
 import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
 import { residentFirstName, residentNameText } from "../ai/civilians/civilian-mood.ts";
+import { createCrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { COP_MODE } from "../ai/openworld-crime/foot-cops.ts";
 import { weighLastDecision } from "../ai/civilians/civilian-weighed.ts";
 import { HEADS_SHOWN } from "../hud/head-labels.ts";
 import { CrowdMinds } from "../present/minds/crowd-minds.ts";
 import { MindsWorld } from "../present/minds/minds-read.ts";
 import { StandInWorker } from "../present/minds/minds.test-util.ts";
 import { mindOf, subjectOf } from "../hud/mind-readers.ts";
+import { PEOPLE_STATS } from "../hud/people-stats.ts";
 import { societyReport } from "../hud/society-report.ts";
 import { OpenWorldThoughts } from "./engine-openworld-thoughts.ts";
 
@@ -23,6 +26,9 @@ class Rig {
   readonly person: number;
   reads = 0;
   aimed = -1;
+  aimedCop = -1;
+  /** The city's cops as they are drawn: the first is on the street. */
+  readonly cops = createCrowdPoses(2);
   footAt: { x: number; z: number } | null = null;
   readonly workers: StandInWorker[] = [];
   /** Needle's side, on, over the same crowd, with a stand-in for its worker. */
@@ -38,6 +44,9 @@ class Rig {
     spot: () => true,
     foot: (out) => this.footAt !== null && Object.assign(out, this.footAt) !== null,
     aimed: () => this.aimed,
+    aimedCop: () => this.aimedCop,
+    cops: () => this.cops,
+    copFile: () => ({ suspect: { subject: this.person, jaywalk: true }, duty: { mode: COP_MODE.respond, partners: [1] } }),
   });
 
   constructor() {
@@ -94,6 +103,23 @@ describe("given the debug view's two switches over a street with somebody on it"
     expect(rig.view.society, "the other switch is off").toBeNull();
   });
 
+  it("when he lines the people up by hunger, then the society's list is there at once, most hungry first, and it is gone with the stat put away or the panel switched off", () => {
+    rig.view.show(false, true);
+    rig.watchASecond();
+    expect(rig.view.society!.ranking, "before he picks one").toBeNull();
+    rig.view.sortPeople(PEOPLE_STATS.findIndex(({ label }) => label === "Hungry"));
+    const levels = rig.view.society!.ranking!.people.map(({ level }) => level);
+    expect(levels.length, "people listed").toBeGreaterThan(1);
+    for (let at = 1; at < levels.length; at++) expect(levels[at]!, `place ${at + 1} in the list`).toBeLessThanOrEqual(levels[at - 1]!);
+    const top = rig.view.society!.ranking!.people[0]!;
+    expect(rig.view.levelOf!(top.resident), "what Q/E goes by").toBeCloseTo(top.level, 1);
+    rig.view.sortPeople(-1);
+    expect([rig.view.society!.ranking, rig.view.levelOf], "put away").toEqual([null, null]);
+    rig.view.sortPeople(0);
+    rig.view.show(false, false);
+    expect(rig.view.levelOf, "the panel off").toBeNull();
+  });
+
   it("when a switch goes off again, then what it showed is gone", () => {
     rig.view.show(true, true);
     rig.aimed = rig.person;
@@ -117,6 +143,17 @@ describe("given the thoughts on and one person out", () => {
     rig.footAt = { x: rig.crowd.poses.x[rig.person]! + 1, z: rig.crowd.poses.z[rig.person]! };
     rig.watchASecond();
     expect(rig.view.mind!.title, "beside him").toContain(name);
+  });
+
+  it("when a cop is watched, then the panel is about the cop, not whoever stands beside the player, and it goes back to her once the cop is not", () => {
+    rig.view.show(true, false);
+    rig.footAt = { x: rig.crowd.poses.x[rig.person]! + 1, z: rig.crowd.poses.z[rig.person]! };
+    rig.aimedCop = 0;
+    rig.watchASecond();
+    expect(rig.view.mind!.title, "the panel").toMatch(/^Officer /);
+    rig.aimedCop = -1;
+    rig.watchASecond();
+    expect(rig.view.mind!.id, "the cop walked off").toBe(rig.person);
   });
 
   // mutation: sed -i 's/ || resident === except) continue;/) continue;/' src/game/engine/engine-openworld-thoughts.ts

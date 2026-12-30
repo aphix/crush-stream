@@ -38,6 +38,7 @@ import { STAGE } from "./civilian-roles.ts";
 import type { CityState } from "./civilian-state.ts";
 import { DOG, DOG_INTS, playerOwner } from "./dog-table.ts";
 import { SIGN } from "./feed-shown.ts";
+import { SIGN_SPOT_COUNT } from "./feed-signs.ts";
 import { BIN_ROOM, LITTER, LITTER_CAP, NO_PIECE, PIECE, PIECE_INTS } from "./litter-table.ts";
 import { OUT_HOW, type OutOfCars } from "./out-of-car.ts";
 import { LEFT_ROOF, ROOF_SPOTS_MOST } from "./society-roof.ts";
@@ -191,8 +192,8 @@ const INT_COLUMNS: Readonly<Record<keyof typeof RESIDENT_INT, Range>> = {
   descent: upTo(DESCENT_MOST),
   fatherDescent: upTo(DESCENT_MOST),
   history: LOG_CODE,
-  role: { least: -1, most: (state) => state.cast.length },
-  learns: { least: 0, most: (state) => state.cast.length },
+  role: { least: -1, most: (state) => state.stories.length },
+  learns: { least: 0, most: (state) => state.stories.length },
   stage: upTo(highest(STAGE)),
   lessons: COUNT,
   agelessDays: COUNT,
@@ -303,6 +304,14 @@ function table(form: Form, of: (state: CityState) => Numbers, rangeOf: (at: numb
     give: of,
     fault: (state, heard) => (heard.length === of(state).length ? outOfRange(state, heard, rangeOf) : `${heard.length} numbers for ${of(state).length}`),
     take: (state, heard) => of(state).set(heard),
+  };
+}
+
+/** An array of the city's with `each` numbers a place. A city saved before the map's last places were laid has none for those: they stay as they are in a new city. */
+function placeTable(form: Form, of: (state: CityState) => Numbers, range: Range, each: number): Sent {
+  return {
+    ...table(form, of, () => range),
+    fault: (state, heard) => (heard.length > 0 && heard.length <= of(state).length && heard.length % each === 0 ? outOfRange(state, heard, () => range) : `${heard.length} numbers for ${of(state).length}`),
   };
 }
 
@@ -450,6 +459,7 @@ export const CITY_FIELDS: Readonly<Record<keyof CityState, Sent | typeof MADE | 
   index: MADE,
   venues: MADE,
   cast: MADE,
+  stories: MADE,
   castHomes: MADE,
   startHour: MADE,
   startWeekday: MADE,
@@ -467,12 +477,12 @@ export const CITY_FIELDS: Readonly<Record<keyof CityState, Sent | typeof MADE | 
   hiddenFromTick: table(INTS, (state) => state.hiddenFromTick, () => TICK),
   hiddenUntilTick: table(INTS, (state) => state.hiddenUntilTick, () => TICK),
   outOfCars,
-  closedUntilTick: table(INTS, (state) => state.closedUntilTick, () => TICK),
+  closedUntilTick: placeTable(INTS, (state) => state.closedUntilTick, TICK, 1),
   fear: table(FLOATS, (state) => state.fear, () => SHARE),
   graves: table(INTS, (state) => state.graves, (at) => GRAVE_RANGES[at % GRAVE_FIELDS]!),
   graveCount: single((state) => state.graveCount, (state, value) => void (state.graveCount = value), COUNT),
-  signOf: table(BYTES, (state) => state.signOf, () => upTo(highest(SIGN))),
-  signUntil: table(INTS, (state) => state.signUntil, () => TICK),
+  signOf: placeTable(BYTES, (state) => state.signOf, upTo(highest(SIGN)), SIGN_SPOT_COUNT),
+  signUntil: placeTable(INTS, (state) => state.signUntil, TICK, SIGN_SPOT_COUNT),
   litter: table(INTS, (state) => state.litter.ints, (at, { litter }) => (at < litter.binBase ? TICK : at < litter.pieceBase ? BIN : PIECE_RANGES[(at - litter.pieceBase) % PIECE_INTS]!)),
   dogs: table(INTS, (state) => state.dogs.ints, (at) => DOG_RANGES[at % DOG_INTS]!),
   events,

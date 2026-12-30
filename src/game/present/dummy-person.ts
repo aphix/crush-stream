@@ -137,8 +137,11 @@ const CHILD_FACED = [8, 18] as const;
 /** A plaster cast stands this far (m) off the arm, but for its ends. */
 const CAST_THICK = 0.004;
 
+/** A heavy one's cheeks and jaw are wider: `wide` m a side for a whole of weight over the usual, as a bell `round` by `tall` (m) about `out` off her middle and `y` up. */
+const FULL_FACE = { wide: 0.016, out: 0.062, round: 0.032, y: 1.548, tall: 0.036 } as const;
+
 /** What the node graphs (`dummy-body-nodes.ts`, `dummy-paint-nodes.ts`) read of the marks word's fields and of the cast. */
-export const PERSON_LOOK = { drunkShift: DRUNK_SHIFT, drunkMost: DRUNK_MOST, spiritsShift: SPIRITS_SHIFT, struckLeft: STRUCK_LEFT, castThick: CAST_THICK, nose: NOSE, childFaced: CHILD_FACED } as const;
+export const PERSON_LOOK = { drunkShift: DRUNK_SHIFT, drunkMost: DRUNK_MOST, spiritsShift: SPIRITS_SHIFT, struckLeft: STRUCK_LEFT, castThick: CAST_THICK, nose: NOSE, childFaced: CHILD_FACED, fullFace: FULL_FACE } as const;
 
 /**
  * Moves a rest vertex for this person (`personOf`): weight and strength 0.5 leave the body where the builds put it. Clothes take the same move as the
@@ -191,6 +194,7 @@ vec3 personOf(vec3 p, vec3 n, int role, int a, int b, float w, float wrapped, bo
     float jaw = personBell(ax - 0.055, 0.03) * personBell(p.y - 1.52, 0.018);
     o.z += (-0.008 * eye + 0.005 * (woman ? 0.55 : 1.0) * (1.0 + 0.45 * elder) * brow) + 0.004 * (dw - 0.8 * elder) * cheek;
     o.x += side * (woman ? -0.002 : 0.003) * (1.0 - 0.4 * elder) * (1.0 - child) * jaw;
+    o.x += side * ${FULL_FACE.wide} * max(0.0, dw) * personBell(ax - ${FULL_FACE.out}, ${FULL_FACE.round}) * personBell(p.y - ${FULL_FACE.y}, ${FULL_FACE.tall});
     o.y -= 0.004 * elder * personBell(p.x, 0.025) * personBell(p.y - 1.51, 0.012);
     float drawn = dollTexel(${FACE_AT}).z;
     float nose = personBell(p.x, ${NOSE.out}) * personBell(p.y - (woman ? ${NOSE.hers} : ${NOSE.his}), ${NOSE.up});

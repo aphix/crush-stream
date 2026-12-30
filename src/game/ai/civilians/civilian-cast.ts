@@ -26,6 +26,7 @@ export const PLACE_NAMES = {
   policeStation: "Moore St Police Station",
   school: "Moore St School",
   graveyard: "St. Brendan's Graveyard",
+  range: "Rooftop range",
 } as const;
 
 /** The place of an appointment that is the block of the day's (Jamal's flyers). */
@@ -133,8 +134,18 @@ export const CAST: readonly CastMember[] = [
   },
 ];
 
+/** A story that has nobody of its own in the cast: whoever fits it best of those who live there anyway takes it up (`takeUpStories`). `home`: where it is told. */
+export type Story = Pick<CastMember, "key" | "home" | "trait" | "appointments">;
+
+/** Rows and life logs name a story by its number, and every one of the cast is a row of a city: new stories go here, at the end, and a city saved without them takes them in. */
+export const STORIES: readonly Story[] = [
+  { key: "rita", home: PLACE_NAMES.tabbyAlley, trait: null, appointments: [{ purpose: PURPOSE.repoLot, place: PLACE_NAMES.tabbyAlley, hour: 14, minute: 30, weekday: null, dwellMinutes: 120 }] },
+  // Open from 10 to 21 but for an hour to eat, in turns short enough that a shower does not cost him the day.
+  { key: "gus", home: PLACE_NAMES.range, trait: null, appointments: ([[10, 180], [14, 120], [16, 120], [18, 180]] as const).map(([hour, dwellMinutes]) => ({ purpose: PURPOSE.roofGolf, place: PLACE_NAMES.range, hour, minute: 0, weekday: null, dwellMinutes })) },
+];
+
 /** Places only their own story goes to: no one else picks them as a hangout, a favourite or a job; the police station is only where the arrested are held, the graveyard only where funerals are. */
-export const PRIVATE_PLACE_NAMES: readonly string[] = [PLACE_NAMES.okaforDeck, PLACE_NAMES.policeStation, PLACE_NAMES.graveyard];
+export const PRIVATE_PLACE_NAMES: readonly string[] = [PLACE_NAMES.okaforDeck, PLACE_NAMES.policeStation, PLACE_NAMES.graveyard, PLACE_NAMES.range];
 
 /** Places that draw a crowd only at some hours (the court in the afternoon, the garden in the morning); a window may wrap past midnight. */
 export const PLACE_HOURS: readonly { place: string; from: number; to: number }[] = [

@@ -5,6 +5,7 @@ import { SECTOR } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { ALONE_AGE } from "./civilian-ages.ts";
 import { fitnessOf } from "./civilian-body.ts";
+import { PRIVATE_PLACE_NAMES } from "./civilian-cast.ts";
 import { hourOfDay, tickAt } from "./civilian-clock.ts";
 import { CENTIMETRES_PER_METRE, DECISION_HZ, FLAG, MAX_PATH_NODES, MAX_WAITS, NEED, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
@@ -62,8 +63,8 @@ const OTHERS_THERE = [[5, 21]] as const;
 const RING_M = 2.2;
 const RING_TICKS = { least: 30, most: 160 } as const;
 const RING_NEAR = 4;
-/** Turns between two dogs of the table on the ring: no two of a few stand in one spot. */
-const RING_APART = 0.381966;
+/** So many have room on the ring. */
+const RING_PLACES = 8;
 
 /** She stands and waits this long (ticks) while it sniffs at something, longer when it meets another dog; then they walk on at least so far (ticks) before it wants to stop again. */
 const SNIFF_TICKS = { least: 6, most: 16 } as const;
@@ -168,7 +169,7 @@ function turnsOf(state: CityState): Turns {
   const doors = new Set(state.index.doorNode);
   const paths = Array.from(graph.nodeX, (_, node) => node).filter((node) => !doors.has(node));
   const corners = paths.filter((node) => graph.edgeCrossing.subarray(graph.edgeStart[node]!, graph.edgeStart[node + 1]!).includes(1));
-  const parks = places.flatMap((place) => (place.sector === SECTOR.recreation && place.doorNode >= 0 ? [place.doorNode] : []));
+  const parks = places.flatMap((place) => (place.sector === SECTOR.recreation && place.doorNode >= 0 && !PRIVATE_PLACE_NAMES.includes(place.name) ? [place.doorNode] : []));
   const park = places.find((place) => place.name === PARK_NAME);
   const meadow = park === undefined ? NO_PLACE : nearestNode(state.map, park.x + PARK.crossPaths[0], park.z);
   const turns = { corners, paths, parks, meadow };
@@ -483,6 +484,17 @@ function dogToMeet(state: CityState, dog: number, x: number, z: number, tick: nu
   return -1;
 }
 
+/** Whether somebody stands at (x, z) at `tick` with a dog other than `dog`. */
+function isTaken(state: CityState, dog: number, x: number, z: number, tick: number): boolean {
+  const { dogs } = state;
+  for (let other = 0; other < dogs.capacity; other++) {
+    const walker = other === dog || !dogs.isDog(other) ? NOBODY : dogs.get(other, DOG.out);
+    if (walker === NOBODY || !isActing(state, walker, tick)) continue;
+    if (hypot2(intAt(state, walker, RESIDENT_INT.actX) / CENTIMETRES_PER_METRE - x, intAt(state, walker, RESIDENT_INT.actZ) / CENTIMETRES_PER_METRE - z) < 1) return true;
+  }
+  return false;
+}
+
 /** The person of `dog`, by the meadow at (x, z), takes her place in the ring and stands there with the others for as long as she has. */
 function standInRing(state: CityState, dog: number, tick: number, x: number, z: number, draw: () => number): void {
   const { nodeX, nodeZ } = state.map.graph;
@@ -491,9 +503,14 @@ function standInRing(state: CityState, dog: number, tick: number, x: number, z: 
   const walker = dogs.get(dog, DOG.out);
   const spare = dueTick(state, walker, dogs.get(dog, DOG.home), tick) - TO_SPARE_TICKS - intAt(state, walker, RESIDENT_INT.arriveTick);
   const ticks = Math.max(RING_TICKS.least, Math.min(RING_TICKS.most, spare));
-  const turn = 2 * Math.PI * ((dog * RING_APART) % 1);
-  const spotX = nodeX[meadow]! + RING_M * detSin(turn);
-  const spotZ = nodeZ[meadow]! + RING_M * detCos(turn);
+  let spotX = 0;
+  let spotZ = 0;
+  for (let place = 0; place < RING_PLACES; place++) {
+    const turn = (2 * Math.PI * ((dog + place) % RING_PLACES)) / RING_PLACES;
+    spotX = nodeX[meadow]! + RING_M * detSin(turn);
+    spotZ = nodeZ[meadow]! + RING_M * detCos(turn);
+    if (!isTaken(state, dog, spotX, spotZ, tick)) break;
+  }
   const until = stopFor(state, walker, tick, x, z, spotX, spotZ, nodeX[meadow]!, nodeZ[meadow]!, ACTIVITY.leadDog, ticks);
   noseTo(nodeX[meadow]!, nodeZ[meadow]!, spotX, spotZ);
   sniffsAt(state, dog, tick, until, ticksBetween(WALKS_ON_TICKS, draw()));

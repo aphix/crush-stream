@@ -194,7 +194,7 @@ function NeedleFeed({ needle }: { needle: NeedleHud }) {
 /** The facts a folded mind panel still reads (a phone's): how she feels, why, and what she is doing. */
 const READ_FACTS = 3;
 
-/** One person's whole mind: whoever is aimed at, or stands beside the player. */
+/** One person's whole mind, or what is known of a cop or an animal: whoever is aimed at, or stands beside the player. */
 export function MindPanel({ mind }: { mind: MindHud }) {
   const hers = (lines: string[]) => lines.map((text) => ({ resident: mind.id, text }));
   return (
@@ -217,7 +217,8 @@ export function MindPanel({ mind }: { mind: MindHud }) {
         ))}
       </dl>
       <Lines title="Today" lines={hers(mind.plan)} />
-      <section>
+      {/* A cop and an animal weigh nothing the game could show. */}
+      <section className={cn(mind.verdict === null && mind.options.length === 0 && "hidden")}>
         <p className="hud-label">Weighed at the last decision</p>
         {mind.verdict === null ? null : <p>{mind.verdict}</p>}
         <ul>
@@ -239,7 +240,7 @@ export function MindPanel({ mind }: { mind: MindHud }) {
 export function SocietyPanel({ society }: { society: SocietyHud }) {
   return (
     <DebugPanel title={`Society, day ${society.day}: ${society.alive} people`} reading={society.whereabouts.map(({ label, count }) => `${count} ${label}`).join(" · ")} kept={KEPT.society}>
-      <PersonSearch />
+      <PersonSearch ranking={society.ranking} />
       <Counts title="Where they are" counts={society.whereabouts} />
       <Counts title="In trouble" counts={society.law} />
       <section>
