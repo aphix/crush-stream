@@ -19,9 +19,10 @@ import { LIGHT, lightState, SIGNAL_PHASE } from "./traffic-lights.ts";
 import { kerbSpotsNear, residentSpotAt } from "../../world/openworld/openworld-parking.ts";
 import { residentBody, residentColour, type ResidentCarPose } from "./traffic-look.ts";
 import { spotUnseen } from "./traffic-ports.ts";
+import type { PeopleField } from "./traffic-sight.ts";
 import { spawnSeats } from "../../world/openworld/openworld-spawn.ts";
 import { maskSeatSpaces } from "./spawn-mask.ts";
-import { Clock, cornerGap, CYCLE_SECONDS, emptyFeed, FakeField, HOLD, homeAt, KinematicCar, makeTraffic, ProximitySight, runSeconds, STEP_SECONDS, stepField } from "./traffic-world.test-util.ts";
+import { Clock, cornerGap, CYCLE_SECONDS, emptyFeed, FakeField, HOLD, homeAt, KinematicCar, makeTraffic, peopleAt, ProximitySight, runSeconds, STEP_SECONDS, stepField } from "./traffic-world.test-util.ts";
 
 const FAR = 1500;
 const HOME = { x: -100, z: -45 };
@@ -599,6 +600,61 @@ describe("given the open world's ambulance", () => {
     expect(field.cars[id]!.stored, "put away").toBe(true);
     expect(field.sirens.has(id), "lights off").toBe(false);
     expect(traffic.callAmbulance(SCENE.x, SCENE.z, clock.seconds), "a new call is taken again").toBe(true);
+  });
+
+  /** Where it is on a straight street, driving east at `MID_STREET_S` s of its call with the road clear. */
+  const MID_STREET_S = 11.3;
+  const WALKS_MPS = 1.4;
+
+  /** One who only comes up to the curb is at it this long (s) after she sets out. */
+  const TO_CURB_S = 1.5;
+
+  /** Somebody at a curb of the street it comes down sets out to the other one `early` s before it is there: `north` of its lane or south of it, and across, or only up to the curb. Whether it ran her down, and when (s) it passed. */
+  function walksAcross(early: number, from: "north" | "south", isCrossing: boolean): { isRunDown: boolean; passed: number } {
+    const drive = ambulanceWorld();
+    drive.traffic.callAmbulance(SCENE.x, SCENE.z, 0);
+    const id = ambulanceId(drive.field);
+    runSeconds(drive.field, drive.traffic, drive.clock, MID_STREET_S);
+    const { x } = drive.field.cars[id]!.group.position;
+    const { network } = drive.traffic;
+    const middle = drive.field.cars[id]!.group.position.z - network.laneOffset;
+    const { field, traffic, clock } = ambulanceWorld();
+    traffic.callAmbulance(SCENE.x, SCENE.z, 0);
+    const way = from === "north" ? 1 : -1;
+    const starts = -way * (network.boxHalf + (isCrossing ? 0 : WALKS_MPS * TO_CURB_S));
+    const ends = way * (isCrossing ? 1 : -1) * network.boxHalf;
+    const her = peopleAt(Float32Array.of(x), Float32Array.of(middle + starts));
+    her.yaw[0] = way === 1 ? 0 : Math.PI;
+    traffic.setPeople(her);
+    const car = field.cars[id]!;
+    let isRunDown = false;
+    let passed = Infinity;
+    runSeconds(field, traffic, clock, MID_STREET_S + 12, () => {
+      const walked = Math.max(0, clock.seconds - (MID_STREET_S - early)) * WALKS_MPS;
+      const isThere = walked >= Math.abs(ends - starts);
+      her.speed[0] = walked > 0 && !isThere ? WALKS_MPS : 0;
+      her.z[0] = middle + (isThere ? ends : starts + way * walked);
+      const ahead = x - car.group.position.x;
+      if (ahead < -5) passed = Math.min(passed, clock.seconds);
+      isRunDown ||= car.speed > 1.5 && Math.abs(ahead) < HALF_LONG + 0.3 && Math.abs(her.z[0]! - car.group.position.z) < HALF_WIDE + 0.3;
+    });
+    return { isRunDown, passed };
+  }
+
+  // mutation: sed -i 's/ || (urgent \&\& this.someoneWalksTo(.*$/)) {/' src/game/ai/openworld-traffic/traffic-driver.ts
+  it("when somebody walks across the road before it on its way to a call, from either curb and whenever she sets out, then it is not run over her", () => {
+    const runDown: string[] = [];
+    for (const from of ["north", "south"] as const) {
+      for (let early = 1.5; early <= 9; early += 0.25) if (walksAcross(early, from, true).isRunDown) runDown.push(`${from} ${early} s before`);
+    }
+    expect(runDown.join(), "run down").toBe("");
+  });
+
+  // mutation: sed -i 's/^      if (isWithinStreet(this.network, people.x\[index\]!, .*$/      return true;/' src/game/ai/openworld-traffic/traffic-driver.ts
+  it("when somebody only walks up to the curb and stands there, then it slows for her no more than for nobody", () => {
+    const asEver = walksAcross(-8, "south", false).passed;
+    expect(asEver, "control: it comes by").toBeLessThan(MID_STREET_S + 1);
+    expect(walksAcross(3, "south", false).passed - asEver, "how much later it is past her (s)").toBeLessThan(0.02);
   });
 
   // mutation: sed -i 's/this.crewIsOut?.() === true ? AMBULANCE_LOAD_MOST : AMBULANCE_LOAD_SECONDS/AMBULANCE_LOAD_SECONDS/' src/game/ai/openworld-traffic/ambulance.ts
@@ -2572,7 +2628,7 @@ describe("given two cars of the traffic tied together by a cable in a street, th
     runSeconds(field, traffic, clock, 20);
     const { x } = body.group.position;
     const PEOPLE = 8;
-    traffic.setPeople({ count: PEOPLE, x: Float32Array.from({ length: PEOPLE }, (_, at) => x + 8 - 3 * at), z: new Float32Array(PEOPLE).fill(middleZ - IN_LANE), shown: new Uint8Array(PEOPLE).fill(1) });
+    traffic.setPeople(peopleAt(Float32Array.from({ length: PEOPLE }, (_, at) => x + 8 - 3 * at), new Float32Array(PEOPLE).fill(middleZ - IN_LANE)));
     field.cars[0]!.stand(x - 6, middleZ + IN_LANE, Math.PI / 2);
     const stands = clock.seconds;
     let goneAt = Infinity;
@@ -2594,7 +2650,7 @@ describe("given two cars of the traffic tied together by a cable in a street, th
     const startX = body.group.position.x;
     const { back } = traffic["driver"];
     const PEOPLE = 14;
-    traffic.setPeople({ count: PEOPLE, x: Float32Array.from({ length: PEOPLE }, (_, at) => pairX - 6 - 5 * at), z: new Float32Array(PEOPLE).fill(middleZ - IN_LANE), shown: new Uint8Array(PEOPLE).fill(1) });
+    traffic.setPeople(peopleAt(Float32Array.from({ length: PEOPLE }, (_, at) => pairX - 6 - 5 * at), new Float32Array(PEOPLE).fill(middleZ - IN_LANE)));
     let backed = false;
     for (const end = clock.seconds + DAY_PART_S; clock.seconds < end && !(backed && !back.isBusy(car.index)); ) {
       stepField(field, traffic, clock);
@@ -2688,11 +2744,11 @@ describe("given people on the streets and a car of the traffic on its trip", () 
   const WAIT_S = 8;
   const UNDER_WAY_MPS = 2;
 
-  function onTheWay(): { field: FakeField; traffic: OpenWorldTraffic; clock: Clock; car: DrivenCar; people: { count: number; x: Float32Array; z: Float32Array; shown: Uint8Array } } {
+  function onTheWay(): { field: FakeField; traffic: OpenWorldTraffic; clock: Clock; car: DrivenCar; people: PeopleField } {
     const field = quietField();
     const traffic = makeTraffic(field, { movers: 3, kerb: 0 });
     const car = traffic.spawnDrivenCar(3, traffic.nearestSpot(HOME.x, HOME.z), traffic.nearestSpot(WORK.x, WORK.z))!;
-    const people = { count: 1, x: new Float32Array(1), z: new Float32Array(1), shown: new Uint8Array(1) };
+    const people = peopleAt(new Float32Array(1), new Float32Array(1), 0);
     traffic.setPeople(people);
     return { field, traffic, clock: new Clock(), car, people };
   }

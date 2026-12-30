@@ -5,7 +5,7 @@ import type { ClassStats } from "../../vehicle/vehicle-classes.ts";
 import { SURFACES } from "../../world/catalog.ts";
 import { activeGround } from "../../world/ground.ts";
 import { SURFACE } from "../../world/constants.ts";
-import { HEADING_COUNT, type RoadNetwork } from "../../world/openworld/openworld-roads.ts";
+import { HEADING_COUNT, isWithinStreet, type RoadNetwork } from "../../world/openworld/openworld-roads.ts";
 import { MAX_CARS } from "../../scenes/fleet.ts";
 import { Backoff } from "../cop-brain.ts";
 import type { AiCar } from "../derby-ai.ts";
@@ -40,6 +40,7 @@ import {
   PASS_PURSUIT,
   PATH_REACH,
   PATH_SAMPLE_STEP,
+  FORESEES_AT,
   PERSON_GAP,
   PERSON_REACH,
   PURSUIT_LONG,
@@ -313,7 +314,7 @@ export class TrafficDriver {
     if (chaser !== null) target = Math.min(target, arcSpeed(cls, reach, alpha, surface));
     if (urgent) target = Math.min(target, this.order.cap[id]!);
     else if (chaser === null) target = Math.min(target, this.signalLimit(self, route, arc, along, seconds, dt, others));
-    target = Math.min(target, this.leadLimit(self, route, arc, speed, others));
+    target = Math.min(target, this.leadLimit(self, route, arc, speed, others, urgent));
     if (chaser === null) {
       target = Math.min(target, this.pass.tend(self, route, arc, this.lead, this.cableAhead, others, seconds, dt, urgent));
       this.back.tend(self, this.lead, this.person, others, seconds, urgent);
@@ -381,7 +382,7 @@ export class TrafficDriver {
   }
 
   /** The speed (m/s) that keeps `FOLLOW_GAP` behind the nearest car on the way ahead (the route, or the lane of the car's pass), or short of a cable that lies across it, sampled every `PATH_SAMPLE_STEP` m out to what a driver at this speed looks; that car, or one the cable is on, into `lead`. */
-  private leadLimit(self: AiCar, route: TripRoute, arc: number, speed: number, others: readonly AiCar[]): number {
+  private leadLimit(self: AiCar, route: TripRoute, arc: number, speed: number, others: readonly AiCar[], urgent: boolean): number {
     const id = self.id;
     const look = Math.max(LOOK_MINIMUM, (LOOK_SECONDS * speed) / this.ease);
     const sample = this.sample;
@@ -419,7 +420,7 @@ export class TrafficDriver {
         this.cableAhead = ahead;
         return Math.sqrt(2 * FOLLOW_BRAKE * this.ease * Math.max(0, ahead - FOLLOW_GAP));
       }
-      if (this.goesRound[id] === 0 && this.personNearAhead(sample.x, sample.z)) {
+      if (this.goesRound[id] === 0 && (this.personNearAhead(sample.x, sample.z) || (urgent && this.someoneWalksTo(sample.x, sample.z, ahead / Math.max(FORESEES_AT, speed))))) {
         this.person = true;
         return Math.sqrt(2 * FOLLOW_BRAKE * this.ease * Math.max(0, ahead - PERSON_GAP));
       }
@@ -479,6 +480,20 @@ export class TrafficDriver {
       }
     }
     return this.walkerNear(x, z);
+  }
+
+  /** Whether one of the people `gatherAhead` found walks across the road now and will be within `PERSON_REACH` of (x, z) in `later` s. */
+  private someoneWalksTo(x: number, z: number, later: number): boolean {
+    const people = this.people;
+    if (people === null) return false;
+    for (let at = 0; at < this.nearPeopleCount; at++) {
+      const index = this.nearPeople[at]!;
+      const way = people.speed[index]! * later;
+      const yaw = people.yaw[index]!;
+      if (hypot2(people.x[index]! + way * detSin(yaw) - x, people.z[index]! + way * detCos(yaw) - z) > PERSON_REACH) continue;
+      if (isWithinStreet(this.network, people.x[index]!, people.z[index]!, this.network.boxHalf)) return true;
+    }
+    return false;
   }
 
   /** Whether a body on foot (a player, standing or lying; a foot cop; a medic) is within `PERSON_REACH` of (x, z). */

@@ -2188,8 +2188,8 @@ export class OpenWorldDirector {
     const device = phone ? "phone" : "desktop";
     this.traffic = new OpenWorldTraffic(map.places, host, this.sight, { movers: MOVER_CARS[device], kerb: KERB_CARS[device], patrol: PATROL_CARS[device], ambulance: AMBULANCE_CARS[device], service: SERVICE_CARS[device] }, this.feed, this.serviceCars.desk(map, crowd, this.people), this.towDesk(crowd));
     // The dogs' rows come after the people's: one that trots home by itself crosses the road too.
-    const { bodies: count, x, z, shown } = crowd.poses;
-    this.traffic.setPeople({ count, x, z, shown });
+    const { bodies: count, x, z, yaw, speed, shown } = crowd.poses;
+    this.traffic.setPeople({ count, x, z, yaw, speed, shown });
     this.traffic.setWalkers(crowd.walkers);
     this.traffic.setTempers((resident) => traitOf(crowd.state, resident, TRAIT.aggression));
     this.traffic.setSpareTime(() => this.people.spareTime());
