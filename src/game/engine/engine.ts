@@ -1567,7 +1567,7 @@ export class CrashEngine extends EngineGarage {
       },
       passenger: (car) => this.ragdolls.throwPassenger(car, VIP_LOOK),
       strike: (s) => this.ragdolls.throwFigure(s, this.live()),
-      eyes: (car, at, turn) => this.ragdolls.eyesOf(car, at, turn),
+      eyes: (at, turn) => this.ragdolls.keptEyes(at, turn),
       wheelEyes: (car, at, turn) => wheelEyes(this.cars[car]!, this.ragdolls.carDriverLook(car), at, turn),
       ride: (camera, wallDt, subject) => this.ragdolls.rideAlong && this.ragdolls.frameCamera(camera, wallDt, false, this.cars.indexOf(subject), false, this.view.lens, () => this.sceneSight(subject, true), 0, this.rideSolids) !== "none",
     });

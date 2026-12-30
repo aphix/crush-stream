@@ -502,7 +502,7 @@ may round `Math` functions differently, and the replays can then drift apart.
   full-screen transparent exit (tap, Esc or B). Leaving rejoins the reel at its next flight.
 - **His eyes** (`reelEyes`, `ReelDirector.nextEyes`): in a clip watched alone that throws a driver, V, pad Y or the button beside the flag goes to
   the eyes of the first one thrown, the next one, then back outside; the eye button on a clip's row starts there. From 0.75 s before his launch, in his seat, until he has lain still
-  0.4 s the camera is his head's (`RagdollPool.eyesOf`), kept 9 cm or more over the ground, his look turning from the road to where his head points in 1.5 s, and the clip runs at `eyesRate`: 0.045 at the launch, 0.12 in the
+  0.4 s the camera is his head's (`RagdollPool.keptEyes`), kept 9 cm or more over the ground, his look turning from the road to where his head points in 1.5 s, and the clip runs at `eyesRate`: 0.045 at the launch, 0.12 in the
   air, 0.25 once he tumbles. Before that and after it the clip's own shots show, without the crash cam. The timeline is this browser's alone. His body keeps its slot whoever else is thrown (`Throw.kept`); if it is gone, the clip goes outside again.
 - A clip watched alone waits for a replay slower than its clock, and in the reel too the flash and burst come only with the hit shown.
 - **Save** (`reelSave`, `saveClip`) stores the clip as base64 text: a magic number, `REPLAY_VERSION`, `NET_VERSION`

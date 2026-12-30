@@ -288,8 +288,8 @@ export type ReelHost = {
   ride(camera: THREE.PerspectiveCamera, wallDt: number, subject: DeformableCar): boolean;
   /** The eyes of car `car`'s driver (the engine slot) as he sits at its wheel, into `at` and `turn` (a camera's). */
   wheelEyes(car: number, at: THREE.Vector3, turn: THREE.Quaternion): void;
-  /** The eyes of the driver thrown from car `car` (the engine slot) as his head is drawn now, into `at` and `turn` (a camera's): how long (s) he has lain still, -1 while he is not about. */
-  eyes(car: number, at: THREE.Vector3, turn: THREE.Quaternion): number;
+  /** The eyes of the driver thrown with `kept` (`eject`) as his head is drawn now, into `at` and `turn` (a camera's): how long (s) he has lain still, -1 while he is not about. */
+  eyes(at: THREE.Vector3, turn: THREE.Quaternion): number;
 };
 
 /** A clip ready to play. `id` names it for as long as the director holds it (every loop of a reel, and its solo view, are the same id); `from` is how it came (the results reel, a saved highlight). */
@@ -422,7 +422,8 @@ export class ReelDirector {
     s.rest = Infinity;
     const isOn = this.cur === s;
     if (!isOn) this.pass = 0;
-    const isOver = !isOn || (s.eyes >= 0 && (this.began || this.presentedAt >= s.thrownAt[s.eyes]!));
+    // The replay runs up to a step ahead of the picture: a driver it has thrown by then was thrown unmarked (`kept`).
+    const isOver = !isOn || (s.eyes >= 0 && (this.began || s.sim.time >= s.thrownAt[s.eyes]!));
     this.retime(s, isOver ? 0 : this.presentedAt);
     if (isOver) {
       this.cur = null;
@@ -549,8 +550,16 @@ export class ReelDirector {
         this.leave(true);
         return this.frame(now);
       }
-      if (this.cur !== solo || this.pass !== pass) this.setup(solo, pass);
       this.showing = -1;
+      if (this.cur !== solo || this.pass !== pass) {
+        this.setup(solo, pass);
+        if (solo.rest < Infinity) {
+          // He lay still, or did not come, in the pass before: this one looks for him anew.
+          solo.rest = Infinity;
+          this.retime(solo, 0);
+          return this.run(solo, 0);
+        }
+      }
       const asked = Math.min(t - pass * lap, solo.tl.wall);
       const shown = this.run(solo, asked);
       // A replay slower than its clock is waited for.
@@ -618,10 +627,10 @@ export class ReelDirector {
     if (s === null || s.eyes < 0 || this.cur !== s) return false;
     const launch = s.thrownAt[s.eyes]!;
     if (this.presentedAt < launch - EYES.lead || this.presentedAt >= s.rest) return false;
-    const car = this.watchedCar(s);
+    const car = s.clip.cars[s.clip.ejections[s.eyes]!.e.car]!.slot;
     this.host.wheelEyes(car, camera.position, camera.quaternion);
     const since = this.wall - wallAt(s.tl, launch);
-    const still = this.presentedAt < launch ? -1 : this.host.eyes(car, camera.position, _turn);
+    const still = this.presentedAt < launch ? -1 : this.host.eyes(camera.position, _turn);
     if (still >= 0) camera.quaternion.slerp(_turn, smoothstep(since / EYES.turnOver));
     // Until a worker answers that he is out, he looks from his seat.
     const isGone = still < 0 && since > EYES.awaited;
@@ -853,16 +862,10 @@ export class ReelDirector {
    */
   private launch(p: Prepared): void {
     const thrown = p.sim.take();
-    const watched = this.watchedCar(p);
-    for (const e of thrown) this.host.eject(e, e.own, e.car === watched);
+    const watched = this.solo === p ? this.solo.eyes : -1;
+    for (const e of thrown) this.host.eject(e, e.own, e.index === watched);
     for (const e of thrown) if (e.vip) this.host.passenger(e.car);
     for (const s of p.sim.takeStrikes()) this.host.strike(s);
-  }
-
-  /** The engine slot of the car whose driver's eyes clip `p` is seen through, -1 for none. */
-  private watchedCar(p: Prepared): number {
-    const s = this.solo;
-    return s === p && s.eyes >= 0 ? p.clip.cars[p.clip.ejections[s.eyes]!.e.car]!.slot : -1;
   }
 
   private frameShot(p: Prepared, shot: Shot): void {
