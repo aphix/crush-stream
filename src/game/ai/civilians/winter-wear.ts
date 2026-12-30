@@ -2,12 +2,15 @@ import { fallsFrozen, freezesWithin, newWeather, WEATHER_CHOICES, weatherAt } fr
 import { gameTickOf } from "./civilian-clock.ts";
 import { HISTORY_FIELD, HISTORY_FIELDS, LOG_LINES, MINUTES_PER_GAME_HOUR, NEED, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { EVENT_CODE, VISIT_BASE } from "./civilian-names.ts";
+import { MARK, WEAR } from "./civilian-marks.ts";
 import type { CityState } from "./civilian-state.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
 
 /** The bits of `CrowdPoses.marks` past `marksWord`'s own: winter clothes to go out in, and that she is in bed or at her own table without them (a tow truck's driver is called straight from there). */
 export const WINTER_WEAR = 1 << 22;
 export const HOUSE_CLOTHES = 1 << 23;
+/** Every bit of the marks that says what a person has on: when one of them changes, she is dressed anew. */
+export const CLOTHES_MARKS = WINTER_WEAR | HOUSE_CLOTHES | MARK.mourning | WEAR.funeral | WEAR.crew;
 
 /** Whoever sets out dresses for this many game hours: next to nobody is on the go for longer without once being out of sight, and only there does she change. */
 const OUTING_HOURS = 30;

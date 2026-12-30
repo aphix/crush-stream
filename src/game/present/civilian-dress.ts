@@ -2,13 +2,17 @@ import * as THREE from "three";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { LOOK, POLICE_HASH } from "../ai/civilians/civilian-crowd-constants.ts";
 import { DARK_HAIRS, DARK_TONE, hairOf, toneOf } from "../ai/civilians/civilian-descent.ts";
+import { MARK, WEAR } from "../ai/civilians/civilian-marks.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { HOUSE_CLOTHES, WINTER_WEAR } from "../ai/civilians/winter-wear.ts";
-import { ATTIRE_DRAWS, ATTIRE_WEAR, ATTIRE, CAP_COLOURS, CORD_COLOUR, HOODIE_DRAWS, LOOK_FIELD, LOOK_SCRAMBLE, MOUSTACHE_DRAWS, OPEN_DRAWS, POLO_DRAWS, SHADES_DRAWS, SUIT_SHIRTS, TIE_COLOURS, TIELESS_DRAWS, UNDER_SHIRTS, WINTER_CAPS } from "./civilian-art-constants.ts";
+import {
+  ATTIRE_DRAWS, ATTIRE_WEAR, ATTIRE, BOOT_COLOURS, CAP_COLOURS, CORD_COLOUR, HOODIE_DRAWS, KNIT_COLOURS, LOOK_FIELD, LOOK_SCRAMBLE, LOUD_ONE_IN, LOUD_TOPS, MOURNING_COLOURS, MOURNING_TIE, MOUSTACHE_DRAWS,
+  OPEN_DRAWS, POLO_DRAWS, SCARF_COLOURS, SHADES_DRAWS, SUIT_SHIRTS, SUIT_TROUSERS_WOMAN, TIE_COLOURS, TIELESS_DRAWS, TROUSERS_GAP, UNDER_SHIRTS, WINTER_CAPS, WINTER_COLOURS, WINTER_FRONTS,
+} from "./civilian-art-constants.ts";
 import { FRONT, GREY_HAIRS, HAIRS, OUTFIT, type DriverLook } from "./driver-look.ts";
 import { COP_LOOK } from "./dummy-dress.ts";
 import { FACE, FACES } from "./dummy-faces.ts";
-import { isUnderAge, mourningDim } from "./dummy-person.ts";
+import { isUnderAge } from "./dummy-person.ts";
 
 /** The men's faces: the reference's two without a name (the president's and the elder's are people of the course, and the cap man's wears dark glasses). */
 const MAN_FACES = [FACE.MAN, FACE.COP] as const;
@@ -18,9 +22,12 @@ const SKINS: readonly number[] = [0xcf9f82, 0xc99878, 0xb98867, 0xb48162, 0xb481
 const GREY_FROM = 45;
 const UNGREYED = HAIRS.indexOf(GREY_HAIRS[0]!);
 const DYED_HAIRS = HAIRS.slice(UNGREYED + GREY_HAIRS.length);
-/** Sets a look's skin draw apart from its clothes', and what varies within an attire apart from both: neither moves a draw that was there before it. */
+/** Sets a look's skin draw apart from its clothes', and what varies within an attire, the top's colour, winter's and mourning's clothes each apart from all the others: none moves a draw that was there before it. */
 const SKIN_SALT = 0x5bd1e995;
 const WARDROBE_SALT = 0x3c6ef372;
+const COLOUR_SALT = 0x1f83d9ab;
+const WINTER_SALT = 0x6a09e667;
+const MOURNING_SALT = 0x510e527f;
 const BYTE_RANGE = 256;
 const BYTE_MAX = 255;
 const COLOUR_CHANNELS = 3;
@@ -60,13 +67,15 @@ export function dressOfRow(poses: Pick<CrowdPoses, "look" | "colouring" | "marks
 
 /** `out` as a person of look `look` and `age` years is drawn, with what shows on her: `dressOfLook` in the skin and hair she was born with (`colouring`; 0: those the look draws), but no child has a moustache or dyed hair and only the old are grey. */
 export function dressOfPerson(look: number, colouring: number, marks: number, age: number, out: DriverLook): void {
-  const attire = dressOfLook(look, out);
+  const attire = dressOfLook(look, out, (marks & WEAR.crew) !== 0);
   out.marks = marks;
   out.age = age;
   const young = isUnderAge(out);
   if (young) out.mustache = false;
-  if ((marks & (WINTER_WEAR | HOUSE_CLOTHES)) === WINTER_WEAR) wrapUp(look, out);
-  if (!young && mourningDim(marks) === 1) vary(look, attire, out);
+  const mourns = (marks & (MARK.mourning | WEAR.funeral)) !== 0;
+  if (mourns) mourn(look, !young && (marks & WEAR.funeral) !== 0, out);
+  else if (!young) vary(look, attire, out);
+  if ((marks & (WINTER_WEAR | HOUSE_CLOTHES)) === WINTER_WEAR) wrapUp(look, attire, mourns, out);
   const isGrey = GREY_HAIRS.includes(out.hair);
   if (colouring === 0) {
     if (isGrey && age < GREY_FROM) out.hair = HAIRS[(look & LOOK.hashMask) % UNGREYED]!;
@@ -100,33 +109,96 @@ function otherThan(taken: number, colours: readonly number[], draw: number): num
   return picked === taken ? colours.find((colour) => colour !== taken)! : picked;
 }
 
-/** Long sleeves and long trousers over whatever bares arms or legs, in its own colours. */
-function wrapUp(look: number, out: DriverLook): void {
-  const scrambled = scrambleLook(look);
-  if (out.outfit === OUTFIT.TEE || out.outfit === OUTFIT.TOP) out.outfit = OUTFIT.LONG_SLEEVE;
-  // Mourning darkens no cap.
-  if (out.outfit === OUTFIT.LONG_SLEEVE && fieldOf(scrambled, LOOK_FIELD.cap) < WINTER_CAPS && mourningDim(out.marks!) === 1) out.hat ??= capOf(scrambled);
+/**
+ * The dark clothes of a mourner in place of her own colours: charcoal, black or navy, no arms or legs bare, no cap. To a funeral itself (`formal`: a grown-up on the day of one) everybody goes in a suit, with a dark tie.
+ * A uniform stays.
+ */
+function mourn(look: number, formal: boolean, out: DriverLook): void {
+  if (out.outfit === OUTFIT.UNIFORM) return;
+  const draws = scrambleLook(look ^ MOURNING_SALT);
+  const at = draws % MOURNING_COLOURS.length;
+  if (formal) out.outfit = OUTFIT.SUIT;
+  else if (out.outfit !== OUTFIT.SUIT) out.outfit = OUTFIT.LONG_SLEEVE;
+  out.shirt = MOURNING_COLOURS[at]!;
+  out.pants = out.outfit === OUTFIT.SUIT && !out.woman ? out.shirt : MOURNING_COLOURS[(at + 1 + ((draws >>> 8) & 1)) % MOURNING_COLOURS.length]!;
+  out.hat = null;
+  if (out.outfit === OUTFIT.SUIT) out.tie = MOURNING_TIE;
 }
 
-/** `out` dressed as crowd look `look` says: build (the look's own woman bit), today's clothes, hair, cap, face; the same look always dresses the same. Returns the attire the look drew. */
-export function dressOfLook(look: number, out: DriverLook): number {
+/**
+ * What she has on over everything in the cold: a coat with a scarf in its collar, a hoodie or a zipped jacket, buttoned or zipped to the neck, in a dark colour of winter's (a rider's jacket and the crew's scrubs keep
+ * theirs, a mourner's stay dark), over long trousers of another colour; gloves for half the people, a knitted cap for about as many, dark boots. Every other suit is under a coat, the rest go as they are but for the gloves.
+ * A uniform stays.
+ */
+function wrapUp(look: number, attire: number, mourns: boolean, out: DriverLook): void {
+  if (out.outfit === OUTFIT.UNIFORM) return;
+  const draws = scrambleLook(look ^ WINTER_SALT);
+  out.gloves = (draws & 1) === 0;
+  const suited = out.outfit === OUTFIT.SUIT;
+  if (suited && ((draws >>> 4) & 1) === 0) return;
+  const over = WINTER_FRONTS[(draws >>> 5) & 15]!;
+  const works = attire === ATTIRE.DELIVERY || attire === ATTIRE.SCRUBS;
+  out.outfit = OUTFIT.LONG_SLEEVE;
+  out.front = suited || mourns ? FRONT.COAT : over.front;
+  if (!works && !mourns) out.shirt = WINTER_COLOURS[(draws >>> 9) % WINTER_COLOURS.length]!;
+  if (!mourns && attire !== ATTIRE.SCRUBS) out.pants = apartFrom(out.shirt, ATTIRE_WEAR[ATTIRE.CASUAL]!.trousers, draws >>> 13, out.pants);
+  out.accent = mourns ? out.pants : out.front === FRONT.COAT ? SCARF_COLOURS[(draws >>> 16) % SCARF_COLOURS.length]! : over.plain ? undefined : CORD_COLOUR;
+  out.tie = undefined;
+  out.boots = BOOT_COLOURS[(draws >>> 1) % BOOT_COLOURS.length]!;
+  if (mourns || attire === ATTIRE.DELIVERY) return;
+  out.knitted = out.hat !== null || (draws >>> 20) % 16 < WINTER_CAPS;
+  if (out.knitted) out.hat = KNIT_COLOURS[(draws >>> 24) % KNIT_COLOURS.length]!;
+}
+
+/** How far two colours (sRGB) lie apart to the eye: their channels' differences squared, weighted 2, 4 and 3. */
+export function colourGap(a: number, b: number): number {
+  const red = (a >>> 16) - (b >>> 16);
+  const green = ((a >>> 8) & CHANNEL_MASK) - ((b >>> 8) & CHANNEL_MASK);
+  const blue = (a & CHANNEL_MASK) - (b & CHANNEL_MASK);
+  return 2 * red * red + 4 * green * green + 3 * blue * blue;
+}
+
+/** `own` where it is another colour than `top` (`TROUSERS_GAP`), else the first of `colours` from place `draw` on that is. */
+function apartFrom(top: number, colours: readonly number[], draw: number, own: number): number {
+  if (colourGap(top, own) >= TROUSERS_GAP) return own;
+  for (let step = 0; step < colours.length; step++) {
+    const colour = colours[(draw + step) % colours.length]!;
+    if (colourGap(top, colour) >= TROUSERS_GAP) return colour;
+  }
+  return own;
+}
+
+/** The colour of the top look `look` wears of `shirts`: where she has the choice (`free`), now and then a loud one. */
+function topOf(look: number, shirts: readonly number[], free: boolean): number {
+  const draws = scrambleLook(look ^ COLOUR_SALT);
+  const colours = free && draws % LOUD_ONE_IN === 0 ? LOUD_TOPS : shirts;
+  return colours[(draws >>> 12) % colours.length]!;
+}
+
+/** `out` dressed as crowd look `look` says: build (the look's own woman bit), today's clothes, hair, cap, face; the same look always dresses the same. Returns the attire the look drew, or for one of the ambulance's `crew` her scrubs. */
+export function dressOfLook(look: number, out: DriverLook, crew = false): number {
   out.species = SPECIES.person;
   out.tie = undefined;
   out.accent = undefined;
   out.front = undefined;
+  out.gloves = undefined;
+  out.knitted = undefined;
+  out.boots = undefined;
   if (isPoliceLook(look)) return dressPolice(look, out);
   const scrambled = scrambleLook(look);
-  const attire = ATTIRE_DRAWS[fieldOf(scrambled, LOOK_FIELD.attire)]!;
+  const attire = crew ? ATTIRE.SCRUBS : ATTIRE_DRAWS[fieldOf(scrambled, LOOK_FIELD.attire)]!;
   const skin = (scrambleLook(look ^ SKIN_SALT) >>> 16) % SKINS.length;
   const hairs = skin < DARK_TONE ? HAIRS.length : DARK_HAIRS;
   const wear = ATTIRE_WEAR[attire]!;
   const woman = ((look >>> LOOK.womanShift) & 1) === 1;
-  const shirt = wear.shirts[fieldOf(scrambled, LOOK_FIELD.shirt) % wear.shirts.length]!;
+  const shirt = topOf(look, wear.shirts, attire === ATTIRE.CASUAL || attire === ATTIRE.HOODIE);
+  const trousers = attire === ATTIRE.SUIT && woman ? SUIT_TROUSERS_WOMAN : wear.trousers;
+  const drawn = fieldOf(scrambled, LOOK_FIELD.trousers);
   const capped = fieldOf(scrambled, LOOK_FIELD.cap) < wear.capSixteenths;
   out.woman = woman;
   out.outfit = woman ? wear.outfitWoman : wear.outfitMan;
   out.shirt = shirt;
-  out.pants = wear.trousers.length === 0 ? shirt : wear.trousers[fieldOf(scrambled, LOOK_FIELD.trousers) % wear.trousers.length]!;
+  out.pants = trousers.length === 0 ? shirt : apartFrom(shirt, trousers, drawn, trousers[drawn % trousers.length]!);
   out.hair = HAIRS[fieldOf(scrambled, LOOK_FIELD.hair) % hairs]!;
   out.hat = capped ? (attire === ATTIRE.DELIVERY ? shirt : capOf(scrambled)) : null;
   out.mustache = !woman && fieldOf(scrambled, LOOK_FIELD.moustache) < MOUSTACHE_DRAWS;

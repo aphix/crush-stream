@@ -1,5 +1,6 @@
 import { ACTIVITY, ACTIVITY_OPEN_ENDED } from "../ai/civilians/civilian-activity.ts";
 import { LOOK, STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
+import { WEAR } from "../ai/civilians/civilian-marks.ts";
 import { COP_LOOK } from "../ai/openworld-crime/crime-constants.ts";
 import { OFF_THE_STREET } from "../present/roof-floors.ts";
 import type { CrewPose } from "../ai/civilians/city-transit.ts";
@@ -7,7 +8,7 @@ import type { CrowdWalkers } from "../ai/civilians/crowd-walkers.ts";
 import { createCrowdPoses, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
 import { ATTIRE } from "../present/civilian-art-constants.ts";
-import { dressOfLook } from "../present/civilian-dress.ts";
+import { dressOfLook, dressOfRow } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import type { CrowdSight } from "../present/civilian-art.ts";
 import { BODY_KIND, type BodyFrame } from "../net/body-codec.ts";
@@ -92,9 +93,11 @@ export class OpenWorldMedics {
 
   constructor(art: MedicArt) {
     this.art = art;
-    this.poses.look[0] = lookIn(ATTIRE.SCRUBS, false);
-    this.poses.look[1] = lookIn(ATTIRE.SCRUBS, true);
-    dressOfLook(this.poses.look[0]!, this.driver);
+    for (let medic = 0; medic < MEDICS.collector; medic++) {
+      this.poses.look[medic] = lookIn(ATTIRE.CASUAL, medic === 1);
+      this.poses.marks[medic] = WEAR.crew;
+    }
+    dressOfRow(this.poses, 0, this.driver);
     this.poses.look[MEDICS.collector] = lookIn(ATTIRE.DELIVERY, false);
     this.poses.look[MEDICS.officer] = COP_LOOK;
   }

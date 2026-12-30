@@ -5,6 +5,7 @@ import { moodOf } from "./civilian-mood.ts";
 import { MOOD } from "./civilian-names.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
 import { isExpecting, isMourning } from "./society-family.ts";
+import { isFuneralToday } from "./society-funerals.ts";
 import { VENUE } from "./society-venues.ts";
 
 /**
@@ -12,6 +13,9 @@ import { VENUE } from "./society-venues.ts";
  * Bits 0-3 weight, 4-7 strength (sixteenths, exclusive-or 8), 8-10 how drunk (sevenths), 11-13 age band (exclusive-or 3), 14-15 spirits (1 low, 2 high), then `MARK`'s single bits.
  */
 export const MARK = { blackEye: 1 << 16, bandage: 1 << 17, plaster: 1 << 18, mourning: 1 << 19, expecting: 1 << 20, paint: 1 << 21 } as const;
+
+/** What a person has to wear, in the word's bits past `winter-wear.ts`'s two: dressed for a funeral (whoever is asked to one, all that day), and an ambulance crew's scrubs (no resident's). */
+export const WEAR = { funeral: 1 << 24, crew: 1 << 25 } as const;
 
 /** Where each field of the word starts (bits). */
 const STRENGTH_SHIFT = 4;
@@ -60,6 +64,7 @@ export function marksWord(state: CityState, resident: number, tick: number): num
   if (tick < ints[base + RESIDENT_INT.bandageUntilTick]!) word |= MARK.bandage;
   if (tick < ints[base + RESIDENT_INT.plasterUntilTick]!) word |= MARK.plaster;
   if (isMourning(state, resident, tick)) word |= MARK.mourning;
+  if (isFuneralToday(state, resident, tick)) word |= WEAR.funeral;
   if (isExpecting(state, resident)) word |= MARK.expecting;
   const work = ints[base + RESIDENT_INT.work]!;
   if (work !== NO_PLACE && state.venues.venueOf[work] === VENUE.studio) word |= MARK.paint;

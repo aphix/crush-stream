@@ -5,7 +5,7 @@ import { PARTS, PERSON, type Rig } from "./ragdoll-body.ts";
 import { rigOfLook } from "./ragdoll-rigs.ts";
 import { applySpray, BARE_SPRAY, sprayUniforms, type SprayBitmap } from "./spray.ts";
 import { PERSON_SPRAY } from "../match/look-data.ts";
-import { BODY_REACH_M, BARE, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, HEAD, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, skinPoint, TIED, WHISKERS } from "./dummy-rig.ts";
+import { BODY_REACH_M, BARE, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, HEAD, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, PEAKED, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, skinPoint, TIED, WHISKERS } from "./dummy-rig.ts";
 import { hash16 } from "./civilian-gaze-constants.ts";
 import type { FadeDoors } from "./fade-doors.ts";
 import { dressRow } from "./dummy-dress.ts";
@@ -58,8 +58,8 @@ function floatsOf(geometry: THREE.BufferGeometry, name: string, size: number): F
   return attribute.array;
 }
 
-/** The head's optional parts (whiskers, cap, bare, shades) and a tie change no vertex a seat is made of: the seat table's key leaves them out. */
-const SEATLESS_FLAGS = WHISKERS | CAPPED | BARE | SHADES | TIED;
+/** The head's optional parts (whiskers, cap, peak, bare, shades) and a tie change no vertex a seat is made of: the seat table's key leaves them out. */
+const SEATLESS_FLAGS = WHISKERS | CAPPED | PEAKED | BARE | SHADES | TIED;
 const OUTFIT_COUNT = Object.keys(OUTFIT).length;
 
 /** The seat table's key of the row at float `at`: its build and outfit flags, hang and cuts (the bits of the floats, mixed), not its colours or face. Allocates nothing. */

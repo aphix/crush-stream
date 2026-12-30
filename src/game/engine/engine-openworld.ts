@@ -2,7 +2,7 @@ import type * as THREE from "three";
 import type { CrowdSight } from "../present/civilian-art.ts";
 import type { Sight } from "../present/spectate-cam.ts";
 import type { SightField } from "../present/openworld-sight.ts";
-import { dressOfLook, dressOfRow } from "../present/civilian-dress.ts";
+import { dressOfRow } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import { blankStrike, stood, type FigureStrike } from "../scenes/figure-strike.ts";
 import type { ChaseHud, FootHud } from "../hud/hud-store.ts";
@@ -1573,7 +1573,7 @@ export class OpenWorldDirector {
     if (medics === null || this.shared === null || this.crowd === null || medics.poses.shown[medic] === 0) return -1;
     const { poses } = medics;
     const look: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
-    dressOfLook(poses.look[medic]!, look);
+    dressOfRow(poses, medic, look);
     const x = poses.x[medic]!;
     const z = poses.z[medic]!;
     const slot = this.ports.throwFigure(stood(-1, -1, x, activeGround().heightAt(x, z), z, detSin(poses.yaw[medic]!), detCos(poses.yaw[medic]!), blankStrike()), look);
