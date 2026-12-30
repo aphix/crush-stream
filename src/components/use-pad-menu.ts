@@ -58,6 +58,35 @@ function focusItem(el: HTMLElement | undefined, scroll = true): void {
   if (scroll) el.scrollIntoView({ block: "nearest" });
 }
 
+/** While `onBack` is set, Esc and a pad's B or Start call it: for a sheet whose sliders keep every other key, so `usePadMenu` is not for it. */
+export function useBackKeys(onBack: (() => void) | null): void {
+  const latest = useRef(onBack);
+  const on = onBack !== null;
+  useEffect(() => {
+    latest.current = onBack;
+  });
+  useEffect(() => {
+    if (!on) return;
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === "Escape" && !e.repeat) latest.current?.();
+    };
+    const pad = new GamepadInput();
+    // The buttons held as it opens are no press.
+    pad.poll();
+    let raf = 0;
+    const frame = (): void => {
+      raf = requestAnimationFrame(frame);
+      if (pad.poll().pressed & (bit(PAD_BUTTON.east) | bit(PAD_BUTTON.start))) latest.current?.();
+    };
+    raf = requestAnimationFrame(frame);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [on]);
+}
+
 /** Click the focused `[data-nav]` item inside `menu`; with none focused, focus the first. */
 export function activateIn(menu: HTMLElement): void {
   const cur = focusedNav(menu);

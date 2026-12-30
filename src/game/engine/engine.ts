@@ -36,6 +36,7 @@ import { FX_TIERS } from "../present/engine-post.ts";
 import { SKY_MODES } from "../present/sky-dome.ts";
 import { sceneryShare } from "./scenery-share.ts";
 import { CarFades } from "../present/car-fades.ts";
+import { PartsOnCurb } from "../present/parts-on-curb.ts";
 import { CarSnow } from "../present/car-snow.ts";
 import { FadeDoors } from "../present/fade-doors.ts";
 import { AutoFx, gpuRenderer, pageDeviceClass, type DeviceClass } from "../present/auto-fx.ts";
@@ -1450,6 +1451,12 @@ export class CrashEngine extends EngineGarage {
     if (this.showOpenWorld && this.openWorld.watchPerson(resident)) this.emitHud();
   }
 
+  /** The society panel's stat was picked (`PEOPLE_STATS`, -1: none): its list and Q/E go from who has most of it to who has least. */
+  sortPeople(stat: number): void {
+    this.openWorld.thoughts.sortPeople(stat);
+    this.emitHud();
+  }
+
   /** Where the thought labels of the people `ids` go on a `width` x `height` (px) page (`OpenWorldThoughts.lay`). */
   layHeads(ids: readonly number[], width: number, height: number): Float32Array {
     return this.openWorld.thoughts.lay(ids, this.camera, width, height);
@@ -1697,6 +1704,7 @@ export class CrashEngine extends EngineGarage {
     ...[this.openWorld.residentsDrawn() ?? []].flat(),
   ]);
   private readonly carFades = new CarFades(this.fadeDoors);
+  private readonly partsOnCurb = new PartsOnCurb();
   private readonly dueIn = (car: number): number => this.race.respawnIn(car);
 
   protected override jumpIn(): number {
@@ -2303,6 +2311,7 @@ export class CrashEngine extends EngineGarage {
       this.moments.fail(err);
       this.renderer.setRenderTarget(null);
       this.renderer.render(this.scene, this.camera);
+      this.partsOnCurb.takeBack();
       this.carFades.takeBack(this.live());
       this.blend.restore();
     }
@@ -2552,12 +2561,14 @@ export class CrashEngine extends EngineGarage {
     this.fadeFrame(wallDt);
     if (!this.skipDraw) {
       this.carFades.lend(this.live());
+      this.partsOnCurb.lend(this.live(), this.showOpenWorld ? this.drawnFloor : null);
       this.scene.sync(this.warmsInFlight === 0);
       lapPart(PART.scenery);
       this.weatherArt.frame(wallDt * simRate, wallDt, this.cine.tier, this.canvas.height, this.cabinEye, this.watchedCar()?.group ?? null);
       PUDDLES.value = this.cine.tier === "ultra" && this.puddles ? 1 : 0;
       this.aimMirror();
       this.cine.render(this.scene, this.camera, wallDt, this.markFocus());
+      this.partsOnCurb.takeBack();
       this.carFades.takeBack(this.live());
       this.frameDrawn();
       this.webgpu?.trail.frame(wallDt, this.cine.tier);

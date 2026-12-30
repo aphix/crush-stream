@@ -13,6 +13,7 @@ import {
   Play,
   RotateCcw,
   Skull,
+  SlidersHorizontal,
   TriangleAlert,
   Trophy,
   UserX,
@@ -26,6 +27,8 @@ import { DriverRows } from "@/components/race-driver";
 import { CARD, MenuShell, NavButton, PINNED_BAR } from "@/components/race-menu-shell";
 import { BustedBanner } from "@/components/race-busted";
 import { AudioRows } from "@/components/race-audio";
+import { useBackKeys } from "@/components/use-pad-menu";
+import { SEAT_KEYS } from "@/game/engine/engine-keys";
 import type { AudioLevels } from "@/game/hud/audio-levels";
 import { ReelList, SavedList } from "@/components/race-reel";
 import { Choice, CourseCard, Stepper, TimeOfDayRow, WeatherRow } from "@/components/race-rows";
@@ -328,6 +331,7 @@ export function RaceOverlay({
   onCommand,
   inRoom,
   audio,
+  settings,
   onOpenHome,
 }: {
   race: RaceHud;
@@ -339,10 +343,12 @@ export function RaceOverlay({
   inRoom: boolean;
   /** The sound settings the setup and pause menus show (the modal covers the settings panel). */
   audio: AudioLevels;
+  /** Every setting as a sheet with a way back: the Pause card's Settings button shows it in the card's place. */
+  settings: (onClose: () => void) => ReactNode;
   /** Opens the Home menu (the mode cards): the touch Pause card's Modes button calls it, and the button is hidden when this is absent. */
   onOpenHome?: () => void;
 }) {
-  if (race.menu !== null) return <RaceMenu race={race} pad={pad} onCommand={onCommand} inRoom={inRoom} audio={audio} onOpenHome={onOpenHome} />;
+  if (race.menu !== null) return <RaceMenu race={race} pad={pad} onCommand={onCommand} inRoom={inRoom} audio={audio} settings={settings} onOpenHome={onOpenHome} />;
   const you = race.you;
   return (
     // Portrait drops the stack under the top strip (48 px buttons and a gap) so a banner never sits over the read-outs; a phone on its side has the width beside the read-outs.
@@ -452,7 +458,7 @@ function FinishCard({ race }: { race: RaceHud }) {
  * in portrait, two on a phone on its side (the buttons left, the settings right) so the card needs no scrolling at 340 px tall.
  * No "Full menu" here: the phone's race view has no use for it.
  */
-function PauseTouchBody({ race, onCommand, audio, onOpenHome }: { race: RaceHud; onCommand: Send; audio: AudioLevels; onOpenHome?: () => void }) {
+function PauseTouchBody({ race, onCommand, audio, onOpenSettings, onOpenHome }: { race: RaceHud; onCommand: Send; audio: AudioLevels; onOpenSettings: () => void; onOpenHome?: () => void }) {
   const resume = () => onCommand({ type: "resume" });
   return (
     <div className="grid gap-2 phone-landscape:grid-cols-2 phone-landscape:items-start phone-landscape:gap-x-3">
@@ -468,6 +474,10 @@ function PauseTouchBody({ race, onCommand, audio, onOpenHome }: { race: RaceHud;
         <NavButton variant="secondary" onClick={() => onCommand({ type: "end" })}>
           <Flag />
           {race.survival ? "End run" : "End race"}
+        </NavButton>
+        <NavButton variant="secondary" onClick={onOpenSettings}>
+          <SlidersHorizontal />
+          Settings
         </NavButton>
         <div className="flex gap-2 phone-landscape:gap-1">
           {/* Fullscreen is also the top-right corner's button while the race runs; the card covers that corner, so it has its own here. */}
@@ -494,9 +504,66 @@ function PauseTouchBody({ race, onCommand, audio, onOpenHome }: { race: RaceHud;
   );
 }
 
-function RaceMenu({ race, pad, onCommand, inRoom, audio, onOpenHome }: { race: RaceHud; pad: boolean; onCommand: Send; inRoom: boolean; audio: AudioLevels; onOpenHome?: () => void }) {
+/** The Pause card, or, once Settings is picked (H does it too, the key of the full menu in a race), the settings in its place, beside the paused view. */
+function PauseMenu({ race, pad, onCommand, audio, settings, onOpenHome }: Pick<Parameters<typeof RaceOverlay>[0], "race" | "pad" | "onCommand" | "audio" | "settings" | "onOpenHome">) {
   const touch = useCoarsePointer();
-  const quit = () => onCommand({ type: "quit" });
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const closeSettings = () => setSettingsOpen(false);
+  useBackKeys(settingsOpen ? closeSettings : null);
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      const typing = e.target instanceof HTMLInputElement && e.target.type !== "range";
+      if (e.code === SEAT_KEYS.raceView && !e.repeat && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) setSettingsOpen((open) => !open);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+  if (settingsOpen) return settings(closeSettings);
+  const resume = () => onCommand({ type: "resume" });
+  return (
+    <MenuShell
+      id="pause"
+      eyebrow={race.survival ? `${race.trackName} · Survival` : `${race.trackName} · Lap ${race.you?.lap ?? 1}/${race.laps}`}
+      title="Paused"
+      pad={pad}
+      twoColumns
+      online={false}
+      adjust
+      onBack={resume}
+      onStart={resume}
+    >
+      {touch ? (
+        <PauseTouchBody race={race} onCommand={onCommand} audio={audio} onOpenSettings={() => setSettingsOpen(true)} onOpenHome={onOpenHome} />
+      ) : (
+        <div className="grid gap-2">
+          <NavButton onClick={resume}>
+            <Play />
+            Resume
+          </NavButton>
+          <NavButton variant="secondary" onClick={() => onCommand({ type: "retry" })}>
+            <RotateCcw />
+            Restart
+          </NavButton>
+          <NavButton variant="secondary" onClick={() => onCommand({ type: "end" })}>
+            <Flag />
+            {race.survival ? "End run" : "End race"}
+          </NavButton>
+          <NavButton variant="secondary" onClick={() => setSettingsOpen(true)} aria-keyshortcuts="H">
+            <SlidersHorizontal />
+            Settings
+            <kbd className="rounded bg-surface px-1.5 font-display text-xs text-muted shadow-[var(--shadow-border)]">H</kbd>
+          </NavButton>
+          <AudioRows audio={audio} />
+          <NavButton variant="ghost" onClick={() => onCommand({ type: "quit" })}>
+            Quit to menu
+          </NavButton>
+        </div>
+      )}
+    </MenuShell>
+  );
+}
+
+function RaceMenu({ race, pad, onCommand, inRoom, audio, settings, onOpenHome }: Omit<Parameters<typeof RaceOverlay>[0], "reset" | "onReset">) {
   const retry = () => onCommand({ type: "retry" });
   const end = () => onCommand({ type: "end" });
   switch (race.menu) {
@@ -504,49 +571,8 @@ function RaceMenu({ race, pad, onCommand, inRoom, audio, onOpenHome }: { race: R
       return <SetupMenu race={race} pad={pad} onCommand={onCommand} audio={audio} />;
     case "survival":
       return <SurvivalMenu race={race} pad={pad} onCommand={onCommand} audio={audio} />;
-    case "pause": {
-      const resume = () => onCommand({ type: "resume" });
-      return (
-        <MenuShell
-          id="pause"
-          eyebrow={race.survival ? `${race.trackName} · Survival` : `${race.trackName} · Lap ${race.you?.lap ?? 1}/${race.laps}`}
-          title="Paused"
-          pad={pad}
-          twoColumns
-          online={false}
-          adjust
-          onBack={resume}
-          onStart={resume}
-        >
-          {touch ? (
-            <PauseTouchBody race={race} onCommand={onCommand} audio={audio} onOpenHome={onOpenHome} />
-          ) : (
-            <div className="grid gap-2">
-              <NavButton onClick={resume}>
-                <Play />
-                Resume
-              </NavButton>
-              <NavButton variant="secondary" onClick={retry}>
-                <RotateCcw />
-                Restart
-              </NavButton>
-              <NavButton variant="secondary" onClick={end}>
-                <Flag />
-                {race.survival ? "End run" : "End race"}
-              </NavButton>
-              <NavButton variant="secondary" onClick={() => onCommand({ type: "fullUi", on: !race.fullUi })} aria-keyshortcuts="H">
-                {race.fullUi ? <Focus /> : <PanelsTopLeft />}
-                {race.fullUi ? "Race view" : "Full menu"}
-              </NavButton>
-              <AudioRows audio={audio} />
-              <NavButton variant="ghost" onClick={quit}>
-                Quit to menu
-              </NavButton>
-            </div>
-          )}
-        </MenuShell>
-      );
-    }
+    case "pause":
+      return <PauseMenu race={race} pad={pad} onCommand={onCommand} audio={audio} settings={settings} onOpenHome={onOpenHome} />;
     case "dead":
       return (
         <MenuShell id="dead" eyebrow={race.trackName} title={race.you?.driverOut ? "Driver out" : "Wrecked"} pad={pad} onBack={null} onStart={null}>

@@ -16,7 +16,7 @@ import { CHASE_STEP, DEED, RUNG } from "./chase-ladder.ts";
 import { ChasePack, type MakeHunters } from "./chase-pack.ts";
 import { Chases } from "./chases.ts";
 import { fillCopPoses, liftHeard, newCopPoses, overlaySuspects } from "./crime-poses.ts";
-import { CAR_COP, CRIME_HZ, CRIME_STEP_SECONDS, FOOT_COP_COUNT, GRID_EPSILON, HEARD_COP_DOWN_LATE_SECONDS, HEARD_FOOT_LATE_SECONDS, HEAT_CARS, HEAT_KNOCKS, HEAT_SECONDS, MAX_STEPS_PER_CALL, PATROL_SLOTS, RED_LIGHT_SIGHT } from "./crime-constants.ts";
+import { CAR_COP, CRIME_HZ, CRIME_STEP_SECONDS, FOOT_COP_COUNT, GRID_EPSILON, HEARD_COP_DOWN_LATE_SECONDS, HEARD_FOOT_LATE_SECONDS, HEAT_CARS, HEAT_KNOCKS, HEAT_SECONDS, MAX_STEPS_PER_CALL, PATROL_SLOTS, ROLLS_UP, RED_LIGHT_SIGHT } from "./crime-constants.ts";
 import { COP_MODE } from "./foot-cops.ts";
 import { FootLaw } from "./foot-law.ts";
 import type { Hurdles } from "./hurdles.ts";
@@ -289,9 +289,8 @@ export class CrimeScene {
   private findCopHits(cars: readonly DeformableCar[], seconds: number): void {
     const poses = this.copPoses;
     for (let carIndex = 0; carIndex < cars.length; carIndex++) {
-      // No police car runs a cop down: he gets out right beside one, and the pack stands round him.
-      if (this.patrol?.holds(carIndex) === true) continue;
       const car = cars[carIndex]!;
+      const isHarmless = this.patrol?.holds(carIndex) === true && hypot2(car.velocity.x, car.velocity.z) <= ROLLS_UP;
       const flying = noteFlying(car, this.flying);
       for (let cop = 0; cop < FOOT_COP_COUNT; cop++) {
         if (poses.shown[cop] === 0) continue;
@@ -303,6 +302,7 @@ export class CrimeScene {
         if (!partNear && apartX * apartX + apartZ * apartZ > CAR_REACH_SQUARED) continue;
         const groundY = this.copGround(cop);
         const by = runDownBy(car, x, z, groundY, partNear ? 0 : LOOSE_BODIES);
+        if (by === RUN_DOWN.byCar && isHarmless) continue;
         if (by !== RUN_DOWN.no) this.downCop(cop, thrownBy(by, car, carIndex, cop, x, groundY, z, detSin(poses.yaw[cop]!), detCos(poses.yaw[cop]!), blankStrike()), seconds);
       }
     }

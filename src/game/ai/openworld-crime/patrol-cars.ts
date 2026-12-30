@@ -132,6 +132,7 @@ export class PatrolCars {
   private readonly yieldState = new Uint8Array(PATROL_SLOTS);
   private readonly drivers: readonly CarDriver[];
   private readonly stopDriver: CarDriver;
+  private readonly obstacles: Obstacles | null;
   private readonly out: DriveInput = idleDrive();
   private readonly seed: number;
   private runs = 0;
@@ -144,6 +145,7 @@ export class PatrolCars {
     this.seed = seed;
     this.ports = ports;
     this.hooks = hooks;
+    this.obstacles = obstacles;
     this.pursuit = new PursuitDriver(obstacles, ports);
     this.playerBustSeconds = playerBustSeconds;
     this.drivers = Array.from({ length: PATROL_SLOTS }, (_, slot): CarDriver => (self, cars, dt) => this.driveSlot(slot, self, cars, dt));
@@ -232,7 +234,13 @@ export class PatrolCars {
   }
 
   private hasRoomToGetOut(slot: number): boolean {
-    return !this.ports.doorBlocked(this.handle[slot]!, false) || !this.ports.doorBlocked(this.handle[slot]!, true);
+    return this.canUseDoor(slot, false) || this.canUseDoor(slot, true);
+  }
+
+  /** Whether there is room outside the driver's door of car `slot`, or the `far` one: no car, post or wall. */
+  private canUseDoor(slot: number, far: boolean): boolean {
+    const handle = this.handle[slot]!;
+    return !this.ports.doorBlocked(handle, far) && this.ports.doorSpot(handle, this.door, far) && this.obstacles?.blocked(this.door.x, this.door.z) !== true;
   }
 
   /** Car `slot` stands where it is, for case `caseIndex`. */
@@ -249,7 +257,7 @@ export class PatrolCars {
   /** The cop of car `slot` gets out for case `caseIndex`, by the far door when there is no room at his own. */
   private letOut(slot: number, caseIndex: number, seconds: number): void {
     const handle = this.handle[slot]!;
-    const far = this.ports.doorBlocked(handle, false) && !this.ports.doorBlocked(handle, true);
+    const far = !this.canUseDoor(slot, false) && this.canUseDoor(slot, true);
     if (!this.ports.doorSpot(handle, this.door, far)) return;
     this.outOf = slot;
     this.isOutFar = far;

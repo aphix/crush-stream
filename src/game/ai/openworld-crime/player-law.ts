@@ -45,6 +45,11 @@ export class PlayerLaw {
   private stoppedWalk = -1;
   /** Whether a cop has him in custody (his case's first subject slot runs `Arrests`), and whether the engine has been told a patrol car has him aboard. */
   private arrested = false;
+
+  get isArrested(): boolean {
+    return this.arrested;
+  }
+
   private taken = false;
   /** The crowd second he climbed out of a wrecked police car. */
   private outAt = -Infinity;

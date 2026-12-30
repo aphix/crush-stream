@@ -1,3 +1,4 @@
+import { hypot2 } from "../kernel/physics-core.js";
 import { fitted, type Take } from "./dummy-garments.ts";
 import { DOME } from "./dummy-loft.ts";
 import { restFits } from "./dummy-fit.ts";
@@ -63,11 +64,11 @@ export function scalpHairline(away: number): number {
 }
 
 /**
- * Where her long hair opens round her face (m): under an arc that falls away from her side parting (`part`, on her left) as `arc` times the square of the way off it, `line` of her head's height over her chin at the
+ * Where her long hair opens round her face (m): under an arc that falls away from her side parting (`part`, on her left) as `arc` times the square of the way off it round her head (by x alone it ran level along her temple, a step; the parting counts less toward her ears and not at all behind them, where left and right are alike), `line` of her head's height over her chin at the
  * parting, and ahead of an edge down each side, `side` rad from straight ahead at `eyes`, farther back below and farther ahead over them by `back` rad a metre, `backMost` rad at the most: over the temple, before
- * the ear, under it at the jaw.
+ * the ear, under it at the jaw. The two run into each other at her temple over about `corner` (m).
  */
-const OPENING = { part: 0.015, line: 0.83, arc: 7, side: 1.04, eyes: 1.62, back: 2.6, backMost: 0.3 } as const;
+const OPENING = { part: 0.015, line: 0.83, arc: 6, side: 1.04, eyes: 1.62, back: 2.6, backMost: 0.3, corner: 0.018 } as const;
 /** An edge round her head is measured at this radius (m). */
 const HEAD_ROUND = 0.085;
 /** The painted hair reaches this far (m) out from under the lofted hair's edge, which steps a ring at a time. */
@@ -107,19 +108,23 @@ float hisHairEdge(vec3 p, float ragged) {
 
 /** How far (m) her rest point (x, y, z) is into her long hair, under 0 in its opening; `top` is the hairline's height at her parting. */
 function intoHerHair(x: number, y: number, z: number, top: number): number {
-  const { part, arc, side, eyes, back, backMost } = OPENING;
+  const { part, arc, side, eyes, back, backMost, corner } = OPENING;
   const edge = side + Math.min(backMost, Math.max(-backMost, back * (eyes - y)));
-  return Math.max(y - top + arc * (x - part) ** 2, HEAD_ROUND * (Math.atan2(Math.abs(x), z) - edge));
+  const over = y - top + arc * (HEAD_ROUND * Math.atan2(x, z) - part * Math.max(0, z / hypot2(x, z))) ** 2;
+  const beside = HEAD_ROUND * (Math.atan2(Math.abs(x), z) - edge);
+  return (over + beside + hypot2(over - beside, corner)) / 2;
 }
 
 /** GLSL: the same for her painted hair (`intoHerHair`), and how much of a point of her lofted hair is the scalp in her parting (`t`: a pixel's width, m). */
 export function herHairEdgeGlsl(): string {
-  const { top, part, arc, side, eyes, back, backMost, round, under, partHalf, partBack } = hairEdges().hers;
+  const { top, part, arc, side, eyes, back, backMost, corner, round, under, partHalf, partBack } = hairEdges().hers;
   return `
 float herHairEdge(vec3 p, float ragged) {
   float edge = ${glsl(side)} + clamp(${glsl(back)} * (${glsl(eyes)} - p.y), ${glsl(-backMost)}, ${glsl(backMost)});
-  float off = p.x - ${glsl(part)};
-  return max(p.y + ragged - ${glsl(top)} + ${glsl(arc)} * off * off, ${glsl(round)} * (atan(abs(p.x), p.z) - edge) + 0.3 * ragged) + ${glsl(under)};
+  float off = ${glsl(round)} * atan(p.x, p.z) - ${glsl(part)} * max(0.0, p.z / length(p.xz));
+  float over = p.y + ragged - ${glsl(top)} + ${glsl(arc)} * off * off;
+  float beside = ${glsl(round)} * (atan(abs(p.x), p.z) - edge) + 0.3 * ragged;
+  return 0.5 * (over + beside + length(vec2(over - beside, ${glsl(corner)}))) + ${glsl(under)};
 }
 float herParting(vec3 p, float t) {
   float half_ = max(${glsl(partHalf)}, 0.5 * t);
@@ -169,19 +174,19 @@ function shortHair(fit: Fit, head: Head, style: HairStyle, kinds: number): Shell
  * Beside her cheek it stands 1 to 3 cm off her head, as hair does that falls from the crown: 5 cm is a helmet. It rests on her shoulders `HAIR_END` m up.
  */
 const OUTLINE: readonly (readonly [over: number, halfWidth: number, ahead: number, behind: number])[] = [
-  [0.235, 0.06, 0.07, 0.07],
-  [0.206, 0.082, 0.085, 0.085],
-  [0.174, 0.092, 0.095, 0.093],
-  [0.13, 0.099, 0.095, 0.097],
-  [0.086, 0.1, 0.09, 0.096],
-  [0.048, 0.098, 0.085, 0.096],
-  [0, 0.099, 0.075, 0.098],
-  [-0.08, 0.106, 0.065, 0.104],
+  [0.235, 0.045, 0.054, 0.052],
+  [0.206, 0.067, 0.075, 0.072],
+  [0.174, 0.08, 0.085, 0.087],
+  [0.13, 0.088, 0.087, 0.094],
+  [0.086, 0.093, 0.09, 0.096],
+  [0.048, 0.092, 0.085, 0.096],
+  [0, 0.094, 0.075, 0.098],
+  [-0.08, 0.103, 0.065, 0.104],
 ];
 const HAIR_END = 1.436;
 /** It lies at least this far (m) off her head and neck, and this far over the top of her head. */
-const HAIR_THICK = 0.01;
-const CROWN_THICK = 0.02;
+const HAIR_THICK = 0.008;
+const CROWN_THICK = 0.011;
 /** It thickens to the crown's over the top of her head, from this share of its height. */
 const CROWN_FROM = 0.8;
 /** Under a cap it stands this far (m) off her head over the cap's rim (the cap's crown is 0.008 out, so the hair lies inside it), and is whole again by `JOIN_AT` of her head's height. */
@@ -190,17 +195,23 @@ const JOIN_AT = 0.62;
 /** It falls about this z (m): inside her head and her neck (the throat's front is near z = 0), so every side's ray leaves her once. */
 const HAIR_AXIS_Z = -0.03;
 const HAIR_SIDES = 32;
-/** The street body keeps these of them: the same to her left and right of the face (side k faces 15 - k), which no even eighth of 32 is. */
-const STREET_SIDES = [2, 3, 5, 10, 12, 13, 16, 20, 27, 31] as const;
+/** The street body keeps these of them, close together about her face, where an even eighth of 32 has two. */
+const STREET_SIDES = [0, 3, 4, 6, 8, 10, 12, 17, 23, 28] as const;
+/** ...and three rings of her bare crown and of the fall: both ends, and the one this share of the way down, found, as the sides are, by where hair and skin are seen from six sides. */
+const STREET_CROWN = 0.5;
+const STREET_FALL = 0.53;
 const HAIR_STEP = 0.012;
-/** At the opening's edge it lies `EDGE_UNDER` m under her skin, rises to its whole depth over `EDGE_RISE` m of hair, so its edge is no wall, and over her face dives to `OPEN_SINK_SHARE` of the head's radius within `OPEN_DIVE` m. */
-const EDGE_UNDER = 0.002;
-const EDGE_RISE = 0.024;
-const OPEN_DIVE = 0.02;
+/**
+ * At the opening's edge it comes out of her skin at one even slope, `EDGE_SLOPE` m up for each m of hair, and goes in at the same: only an even slope is cut by the skin where the edge is and not at the nearest ring,
+ * which was a flight of steps. `OPEN_FROM` to `OPEN_DIVE` m into her face it dives to `OPEN_SINK_SHARE` of the head's radius.
+ */
+const EDGE_SLOPE = 1;
+const OPEN_FROM = 0.015;
+const OPEN_DIVE = 0.04;
 const OPEN_SINK_SHARE = 0.5;
 /** Its ends curl in onto her shoulders over the last `END_BAND` m, `TUCK_UNDER` m under the skin, a lock's middle `END_JAG` m lower than the gap beside it; the pole under them sits inside her. */
 const END_BAND = 0.05;
-const END_JAG = 0.055;
+const END_JAG = 0.06;
 const TUCK_UNDER = 0.008;
 const END_POLE = 0.01;
 /** Its locks: `WAVES` round, `WAVE_DEPTH` m deep, alike on her left and right, each a whole lock's width farther back every `WAVE_TURN` m down. */
@@ -240,8 +251,10 @@ function longRadius(under: number, k: number, y: number, head: Head, capped: boo
   const hair = capped ? under + CAPPED_OUT + (bare - under - CAPPED_OUT) * smooth(RIM_AT, JOIN_AT, share) : bare;
   const end = HAIR_END + (END_JAG / 2) * (1 - crest) * (1 - 0.8 * smooth(-0.3, 0.4, ahead));
   const shown = under - TUCK_UNDER + (hair - under + TUCK_UNDER) * smooth(end, end + END_BAND, y);
-  const edge = under - EDGE_UNDER;
-  return into > 0 ? edge + (shown - edge) * smooth(0, EDGE_RISE, into) : edge + (under * OPEN_SINK_SHARE - edge) * smooth(0, OPEN_DIVE, -into);
+  const depth = shown - under;
+  if (into > 0) return under + (depth > 0 ? depth * Math.tanh((into * EDGE_SLOPE) / depth) : depth);
+  const edge = under + into * EDGE_SLOPE;
+  return edge + (under * OPEN_SINK_SHARE - edge) * smooth(OPEN_FROM, OPEN_DIVE, -into);
 }
 
 /** The share of her hair's sway that rest point (x, y, z) of it takes: its lock's, a little less beside the lock's middle. */
@@ -257,20 +270,26 @@ const LONG_HAIRED = BUILD.WOMAN | BUILD.GIRL;
 /** Her long wavy hair: a crown bare and one under a cap, each down to `JOIN_AT` of her head's height, then the fall to her shoulders. */
 function longHair(fit: Fit, head: Head): Shell[] {
   const join = head.chin + JOIN_AT * (head.top - head.chin);
-  const crownYs: number[] = [];
-  for (let y = head.top - TOP_GAP; y > join; y -= HAIR_STEP) crownYs.push(y);
-  crownYs.push(join);
-  const falls = Math.ceil((join - HAIR_END) / HAIR_STEP);
-  const fallYs = Array.from({ length: falls + 1 }, (_, k) => join - (k * (join - HAIR_END)) / falls);
+  // Evenly from end to end: a last ring just over the join was a crease all round her head.
+  const evenly = (from: number, to: number): number[] => {
+    const steps = Math.ceil((from - to) / HAIR_STEP);
+    return Array.from({ length: steps + 1 }, (_, k) => from - (k * (from - to)) / steps);
+  };
+  const crownYs = evenly(head.top - TOP_GAP, join);
+  const fallYs = evenly(join, HAIR_END);
   const underHair: Take = (vertex) => fit.shoulderWeight[vertex]! < 1 && fit.hipWeight[vertex] === 0 && Math.abs(fit.rest[vertex * 3]!) < UNDER_HAIR_X;
   const shell = (ys: readonly number[], kinds: number, capped: boolean): Shell => {
     const body = fitted(fit, underHair, ys.map((y) => ({ y, out: 0, role: ROLE.LOCKS })), { bone: HEAD, kinds, sides: HAIR_SIDES, axis: [0, HAIR_AXIS_Z] });
     return { ...body, skinned: "hair", sways: "hair", coarseSides: STREET_SIDES, rings: body.rings.map((ring): Ring => [ring[0], 1, 1, ring[3], ROLE.LOCKS, 1, ring[6]!.map((under, k) => longRadius(under, k, ring[0], head, capped)), ring[7]]) };
   };
+  const forStreet = (from: Shell, middle: number): Shell => {
+    const last = from.rings.length - 1;
+    return { ...from, coarseRings: [0, Math.round(middle * last), last] };
+  };
   return [
-    domed(shell(crownYs, LONG_HAIRED | BARE, false), TOP_GAP + CROWN_THICK),
+    forStreet(domed(shell(crownYs, LONG_HAIRED | BARE, false), TOP_GAP + CROWN_THICK), STREET_CROWN),
     { ...shell(crownYs, LONG_HAIRED | CAPPED, true), top: TOP_GAP + CAPPED_OUT },
-    { ...shell(fallYs, LONG_HAIRED, false), bottom: END_POLE },
+    forStreet({ ...shell(fallYs, LONG_HAIRED, false), bottom: END_POLE }, STREET_FALL),
   ];
 }
 

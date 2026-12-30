@@ -176,6 +176,7 @@ const SCREENS = {
   "openworld-said": { hash: "scene=openworld&seed=beef", setup: hearSomebody, onFoot: true, said: true },
   "openworld-said-pedals": { hash: "scene=openworld&seed=beef", scheme: "pedals", setup: hearSomebody, onFoot: true, said: true },
   "race-pause": { hash: "scene=race", sheet: true, setup: async (page) => { await startRace(page); await settle(page, 5000); await page.locator("[data-touch-control=pause]").tap(); await settle(page, 900); } },
+  "race-pause-settings": { hash: "scene=race", sheet: true, setup: async (page) => { await startRace(page); await settle(page, 5000); await page.locator("[data-touch-control=pause]").tap(); await settle(page, 900); await page.getByRole("button", { name: "Settings" }).tap(); await settle(page, 900); } },
   "race-results": { hash: "scene=race", sheet: true, setup: async (page) => { await startRace(page); await settle(page, 5000); await evaluate(page, () => window.__crush.raceCommand({ type: "end" })); await settle(page, 2500); } },
   "race-setup": { hash: "scene=race", sheet: true, expect: ["play-online"] },
   "garage": { hash: "scene=garage", sheet: true },

@@ -1,3 +1,4 @@
+import { thingHints, type ThingControls } from "@/game/hud/drive-keys";
 import type { FootHud } from "@/game/hud/hud-store";
 import { cn } from "@/lib/utils";
 
@@ -6,17 +7,17 @@ const PLACE = "bottom-[22%] pointer-coarse:portrait:bottom-[calc(min(36vh,280px)
 const WIDTH = "max-w-md phone-landscape:max-w-80";
 
 /**
- * On foot in the open world: what the get-in control does at a car's door he faces and how a fight for its wheel stands, else what the interact control does now, else how to put down what he holds, and what somebody just said to him.
- * `button`, `letGo`, `door`, `gas`: the controls' names (null on a touch screen, whose own buttons say it).
+ * On foot in the open world: what the get-in control does at a car's door he faces and how a fight for its wheel stands, else what the interact control does now, under it what each control does with a thing in his hands, and what somebody just said to him.
+ * `button`, `hands`, `door`, `gas`: the controls' names (null on a touch screen, whose own buttons say it).
  */
-export function FootPrompt({ foot, button, letGo, door, gas }: { foot: FootHud | null; button: string | null; letGo: string | null; door: string | null; gas: string | null }) {
+export function FootPrompt({ foot, button, hands, door, gas }: { foot: FootHud | null; button: string | null; hands: ThingControls | null; door: string | null; gas: string | null }) {
   const said = foot?.said ?? null;
   const act = foot !== null && button !== null ? foot.act : null;
-  const thing = foot?.thing ?? null;
+  const hints = foot?.thing == null ? [] : thingHints(foot.thing, hands);
   const atDoor = foot?.door ?? null;
   // The door's own key is told where the interact control is spent on something nearer.
   const byDoor = atDoor !== null && !atDoor.first && act !== null && door !== null ? ` · ${door}: ${atDoor.text}` : "";
-  const [key, text] = atDoor !== null && byDoor === "" ? [atDoor.seated ? gas : atDoor.first ? button : door, atDoor.text] : act !== null ? [button, act.text] : thing !== null && !thing.aiming ? [letGo, `Set down the ${thing.name.toLowerCase()}`] : [null, ""];
+  const [key, text] = atDoor !== null && byDoor === "" ? [atDoor.seated ? gas : atDoor.first ? button : door, atDoor.text] : act !== null ? [button, act.text] : [null, ""];
   return (
     <div className={cn("pointer-events-none fixed inset-x-0 z-10 flex flex-col items-center gap-2 px-4 text-center", PLACE)}>
       {/* Always there: a screen reader speaks what comes into a status it knows, not one that arrives with its words. */}
@@ -32,6 +33,16 @@ export function FootPrompt({ foot, button, letGo, door, gas }: { foot: FootHud |
           {key !== null ? <kbd className="mr-2 rounded border border-fg/40 px-1.5 font-semibold">{key}</kbd> : null}
           {text}
           {byDoor}
+        </p>
+      ) : null}
+      {hints.length > 0 ? (
+        <p data-foot-hands className={cn("flex flex-wrap justify-center gap-x-4 gap-y-1 rounded-md bg-surface/85 px-3 py-1.5 text-sm text-fg", WIDTH)}>
+          {hints.map(([control, does]) => (
+            <span key={control} className="whitespace-nowrap">
+              <kbd className="mr-1.5 rounded border border-fg/40 px-1.5 font-semibold">{control}</kbd>
+              {does}
+            </span>
+          ))}
         </p>
       ) : null}
       {atDoor !== null && atDoor.grip > 0 ? (

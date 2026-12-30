@@ -161,7 +161,7 @@ function wrappedRing(fit: Fit, triangles: readonly number[], { y, at = y, out, r
 /** A shell over the `taken` body of `fit`: one ring per step (top to bottom), each holding the body's section at its height `out` off it. */
 export function fitted(fit: Fit, taken: Take, steps: readonly Step[], fitting: Fitting): Shell {
   const triangles = takenTriangles(taken);
-  const [x, z] = fitting.axis ?? sectionMiddle(fit, triangles, steps[0]!.y);
+  const [x, z] = fitting.axis ?? sectionMiddle(fit, triangles, steps[0]!.at ?? steps[0]!.y);
   const sides = fitting.sides;
   const rings = steps.map((step): Ring => {
     const at = step.at ?? step.y;
@@ -403,7 +403,7 @@ function sleeves(build: number, fit: Fit, hanging: Fit): Shell[] {
     if ((build & CASUAL_BUILDS) === 0) continue;
     shells.push(
       fitted(hanging, armOf(hanging, side), [
-        { y: SLEEVE_TOP, out: TUCK, role: SHIRT },
+        { y: SLEEVE_TOP, out: BAND_TUCK, role: SHIRT },
         { y: SLEEVE_FLARE, out: SLEEVE_OUT, role: SHIRT },
         { y: SHORT_SLEEVE_END, out: SLEEVE_OUT, role: SHIRT },
         { y: SHORT_SLEEVE_END, out: TUCK, role: SHIRT },
