@@ -293,6 +293,24 @@ function longHair(fit: Fit, head: Head): Shell[] {
   ];
 }
 
+/** How deep the scalp lies under hair (0 not, 1 wholly) by how far (m) a place is in from the hairline: at the line hair is as thin as the skin is near. */
+const UNDER_HAIR = [0.008, 0.032] as const;
+/** Her scalp is hidden from this share of the head's height up: lower her hair hangs clear of her neck. */
+const HER_SCALP = [0.45, 0.6] as const;
+
+/** How much of rest point (x, y, z) on `build`'s `head` lies under its hair, bare-headed or in a cap: 0 where somebody's skin or painted hair may be seen. */
+export function underHair(build: number, head: Head, x: number, y: number, z: number): number {
+  const height = head.top - head.chin;
+  const share = (y - head.chin) / height;
+  if (share < HER_SCALP[0]) return 0;
+  const hers = smooth(...UNDER_HAIR, intoHerHair(x, y, z, head.chin + OPENING.line * height)) * smooth(...HER_SCALP, share);
+  if (build === BUILD.WOMAN) return hers;
+  const style = build === BUILD.PORTLY ? SWEPT_HAIR : SHORT_HAIR;
+  // Under a cap's edge his short hair is painted on his skin.
+  const his = smooth(...UNDER_HAIR, Math.min(share - along(style.hairline, Math.acos(z / Math.max(hypot2(x, z), 1e-6))), share - RIM_AT) * height);
+  return build === BUILD.PORTLY ? his : Math.min(his, hers);
+}
+
 /** The hair of `build` over its fitted `head`. */
 export function hairFor(build: number, fit: Fit, head: Head): Shell[] {
   if ((build & BUILD.MAN) !== 0) return [shortHair(fit, head, SHORT_HAIR, BUILD.MAN | BARE)];

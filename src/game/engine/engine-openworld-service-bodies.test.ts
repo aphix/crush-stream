@@ -1,0 +1,120 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
+import { SERVICE } from "../ai/civilians/litter-table.ts";
+import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
+import { AmbulanceStages } from "./engine-openworld-ambulance.ts";
+import { ServiceCars, TOW_CAR } from "./engine-openworld-services.ts";
+import { OnFootRig } from "./engine-onfoot.test-util.ts";
+
+/** The city's vehicles and the body each is known by; a police car's is its own (`CarStyle`), light bar and all. */
+const VEHICLES = [
+  { name: "bus", body: "service-bus" },
+  { name: "trash truck", body: "service-truck" },
+  { name: "street sweeper", body: "service-sweeper" },
+  { name: "tow truck", body: "service-tow" },
+  { name: "ambulance", body: "service-ambulance" },
+  { name: "police car", body: "police" },
+] as const;
+type Vehicle = (typeof VEHICLES)[number];
+const SERVICES: Partial<Record<Vehicle["name"], number>> = { bus: SERVICE.bus, "trash truck": SERVICE.truck, "street sweeper": SERVICE.sweeper, "tow truck": TOW_CAR };
+
+describe("given the real engine's city with one of its vehicles standing in the street by the player", () => {
+  // One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
+  let rig: OnFootRig;
+  const world = () => rig.engine["openWorld"];
+  const traffic = () => world()["traffic"]!;
+
+  /** Vehicle `name` out in the street beside the player's car, its driver at the wheel: its car. */
+  function out({ name }: Vehicle): number {
+    const fleet = traffic()["movers"];
+    let car: number;
+    if (name === "ambulance") {
+      const { x, z } = rig.cars()[0]!.group.position;
+      if (traffic().ambulanceCar() < 0) traffic().callAmbulance(x + 60, z, world()["seconds"]);
+      for (let second = 0; second < 30 && traffic().ambulanceCar() < 0; second++) rig.run(1);
+      car = traffic().ambulanceCar();
+    } else if (name === "police car") {
+      const { patrol } = world()["law"]!["scene"];
+      car = patrol!.carIndexOf(patrol!["begin"](1, 60, 37, world()["seconds"]));
+    } else {
+      const { spots } = traffic()["context"];
+      let far = 0;
+      for (let spot = 0; spot < spots.count; spot++) if (fleet["context"].taken[spot] !== 1 && spots.stays[spot] !== 1) far = spot;
+      const handle = fleet.stand(far, 0x808080);
+      car = handle!.index;
+      world()["serviceCars"].tell(world()["crowd"]!, SERVICES[name]!, car);
+    }
+    const body = rig.cars()[car]!;
+    const own = rig.cars()[0]!.group.position;
+    body.spawnFacing(own.x + 5, own.z, 0, 0);
+    rig.run(0.1);
+    return car;
+  }
+
+  const bodyOf = (car: number): string => {
+    const { group, style } = rig.cars()[car]!;
+    const shell = group.children.find(({ name, visible }) => visible && name.startsWith("service-"));
+    return shell?.name ?? style.id;
+  };
+  /** What a guest who joins now would dress car `car` as; the police car's body is its slot's on every machine. */
+  function joinersBodyOf(car: number): string {
+    const crowd = world()["crowd"]!;
+    world()["serviceCars"].tellAgain(crowd);
+    world()["stages"].tellAgain(crowd);
+    const [cars, stages] = [new ServiceCars(), new AmbulanceStages()];
+    cars.hear(crowd.eventLog());
+    stages.hear(crowd.eventLog());
+    if (stages.body === car) return "service-ambulance";
+    return ["service-bus", "service-truck", "service-sweeper", "service-tow"][cars.wears[car]!] ?? rig.cars()[car]!.style.id;
+  }
+
+  const WAYS: Record<string, (car: number, vehicle: Vehicle) => void> = {
+    "its driver steps out by himself": (car) => void world().putOut(car, SEAT_DRIVER, OUT_HOW.fled),
+    "the player hauls him out and drives it": (car) => {
+      world().putOut(car, SEAT_DRIVER, OUT_HOW.pulled);
+      rig.sit(car);
+    },
+    "he is shot at the wheel and falls out": (car) => void world().putOut(car, SEAT_DRIVER, OUT_HOW.fell),
+    "he is thrown out in a crash": (car) => {
+      rig.cars()[car]!.driverOut = "windshield";
+      rig.cars()[car]!.disable();
+    },
+    "its service gives it up and puts up another": (car, { name }) => {
+      world().putOut(car, SEAT_DRIVER, OUT_HOW.fled);
+      const service = SERVICES[name];
+      if (service === undefined) return;
+      world()["serviceCars"].tell(world()["crowd"]!, service, -1);
+      const { spots } = traffic()["context"];
+      const next = traffic()["movers"].stand(spots.count - 1, 0x808080);
+      if (next !== null) world()["serviceCars"].tell(world()["crowd"]!, service, next.index);
+    },
+    "he gets out and the clock is moved": (car) => {
+      world().putOut(car, SEAT_DRIVER, OUT_HOW.fled);
+      rig.sit(car);
+      world().setHour(12);
+    },
+  };
+
+  beforeAll(async () => {
+    rig = await OnFootRig.boot("#scene=openworld&seed=beef");
+  }, 60_000);
+
+  // mutation: sed -i 's/^      if (car !== NO_CAR) this.wears\[car\] = service === PLAIN ? NO_CAR : service;/      if (service < CARS_TOLD \&\& this.carOf[service]! >= 0) this.wears[this.carOf[service]!] = NO_CAR;\n      if (car !== NO_CAR) this.wears[car] = service === PLAIN ? NO_CAR : service;/' src/game/engine/engine-openworld-services.ts
+  for (const [way, happens] of Object.entries(WAYS)) {
+    it(`when ${way}, then the bus, the trash truck, the sweeper, the tow truck, the ambulance and the police car each keep their body, here and for one who joins`, () => {
+      for (const vehicle of VEHICLES) {
+        // Out of the last one first: a car he sits in is no slot of the new traffic's.
+        rig.freshAtWheel();
+        world().restart();
+        rig.run(1);
+        const car = out(vehicle);
+        expect(bodyOf(car), `control: the ${vehicle.name} at work`).toBe(vehicle.body);
+        happens(car, vehicle);
+        rig.run(1);
+        expect(rig.cars()[car]!.stored, `control: the ${vehicle.name} still stands there`).toBe(false);
+        expect(bodyOf(car), `the ${vehicle.name}`).toBe(vehicle.body);
+        expect(joinersBodyOf(car), `the ${vehicle.name} for one who joins`).toBe(vehicle.body);
+      }
+    });
+  }
+});

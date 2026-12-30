@@ -63,6 +63,8 @@ const GROUND_SINKS = 1;
 const NO_GROUND = -1000;
 /** The float of a slot's row that holds the height (m, world) of the ground its hair lies on: the hair's lag's fourth. */
 const GROUND_LANE = (ORBS_AT + SITE.HAIR) * 4 + 3;
+/** The float of a slot's row that holds how far whoever it is lies (0 to 1): the skirt's lag's fourth. */
+const LYING_LANE = (ORBS_AT + SITE.HEM) * 4 + 3;
 /** The share of the belly's lag an adult of the usual weight shows, against a heavy one's all. */
 const SLIM_SHARE = 0.12;
 /** All of it shows this near the eye (m, through a lens of `USUAL_LENS`) and nothing past the second: the full bodies end there. */
@@ -162,6 +164,7 @@ export class SoftSprings {
     this.gains[at + SITE.HEM] = Number((flags & SUITED) !== 0 && !woman);
     this.gains[at + SITE.BELLY] = adult ? SLIM_SHARE + (1 - SLIM_SHARE) * heavy : 0;
     rows[row + GROUND_LANE] = NO_GROUND;
+    rows[row + LYING_LANE] = 0;
   }
 
   /** Slot `s` rides its body rigidly until its next step (hidden, dressed anew, far off): whether it did not already. */
@@ -173,6 +176,7 @@ export class SoftSprings {
       rows.fill(0, at, at + 3);
     }
     rows[s * ROW_TEXELS * 4 + GROUND_LANE] = NO_GROUND;
+    rows[s * ROW_TEXELS * 4 + LYING_LANE] = 0;
     return true;
   }
 
@@ -254,6 +258,7 @@ export class SoftSprings {
     }
     if (rows[row + GROUND_LANE] === ground) return false;
     rows[row + GROUND_LANE] = ground;
+    rows[row + LYING_LANE] = lying;
     return true;
   }
 
@@ -413,6 +418,8 @@ export function swayWeights(rests: { readonly man: Float32Array; readonly woman:
 
 /** Hair and hems pressed into the body keep this share of the way in, and rising ones flare out by this share of the rise: cloth lies on what is under it. */
 export const LOOSE_INWARD = 0.1;
+/** Who lies has her weight of hair on her head: it keeps this much more of the way in. */
+export const LIES_INWARD = 0.35;
 export const LOOSE_FLARE = 0.18;
 
 /** Hair that would sink into the ground lies on it, no thicker than this (m), and goes aside by this share of what it was lifted. A strand this share loose lies wholly so. */
@@ -448,7 +455,7 @@ export function addSway(rows: Float32Array, s: number, which: 0 | 1, lane: numbe
     const off = Math.max(1e-4, Math.sqrt(rest.x * rest.x + rest.z * rest.z));
     const outX = rest.x / off;
     const outZ = rest.z / off;
-    const push = LOOSE_FLARE * Math.max(0, y) - (1 - LOOSE_INWARD) * Math.min(0, x * outX + z * outZ);
+    const push = LOOSE_FLARE * Math.max(0, y) - (1 - LOOSE_INWARD - (site === SITE.HAIR ? LIES_INWARD * rows[s * ROW_TEXELS * 4 + LYING_LANE]! : 0)) * Math.min(0, x * outX + z * outZ);
     x += outX * push;
     z += outZ * push;
   }
