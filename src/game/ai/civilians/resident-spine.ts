@@ -269,7 +269,7 @@ export const EVENT_KINDS = {
   footArrest: { about: "a cop has a player on foot in custody", remark: null, brain: [] },
   // CityServices
   serviceCar: { about: "which car is the bus, the rubbish truck, the street sweeper or the ice cream truck", remark: null, brain: [] },
-  serviceOut: { about: "the bus, the rubbish truck, the street sweeper or the ice cream truck came to grief", remark: null, brain: ["ai/civilians/society-outage.ts#applyServiceOut"] },
+  serviceOut: { about: "the bus, the rubbish truck, the street sweeper or the ice cream truck came to grief, or somebody drove it off", remark: null, brain: ["ai/civilians/society-outage.ts#applyServiceOut"] },
   // Hands
   litterDown: { about: "a player left something lying", remark: null, brain: [`${EVENTS}applyLitter`] },
   litterUp: { about: "a player picked something up", remark: null, brain: [`${EVENTS}applyLitter`] },
@@ -312,6 +312,8 @@ export const EVENT_KINDS = {
   cuffed: { about: "someone out with a dog has the cuffs on, before she is led away", remark: null, brain: ["ai/civilians/society-dog-walks.ts#slipLeash"] },
   // IceCream
   iceOut: { about: "a resident drives the ice cream truck out", remark: null, brain: [TOW_OUT] },
+  // Horns
+  horn: { about: "the driver of a car honks at what is in the way", remark: null, brain: [] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 /**

@@ -57,7 +57,7 @@ import { alarmAt, alarmAtKnock, callAmbulanceFor } from "./society-alarm.ts";
 import { LITTER, LITTER_COUNT, SERVICE, SERVICE_COUNT } from "./litter-table.ts";
 import { dropLitter, litterNear, takeLitter } from "./society-litter.ts";
 import { breakUpLine } from "./society-ice-cream.ts";
-import { applyServiceOut, leaveCar } from "./society-outage.ts";
+import { applyServiceOut, isDrivenOff, leaveCar } from "./society-outage.ts";
 import { isOutOfCar, OUT_HOW } from "./out-of-car.ts";
 import { applyOutOfCar } from "./society-out-of-car.ts";
 import { applyFall } from "./society-falls.ts";
@@ -217,7 +217,7 @@ export function subjectInRange(state: CityState, kind: number, subject: number):
   if (kind === EVENT_KIND.danger) return subject < state.index.nodeCount;
   if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) return subject % LITTER_KINDS < LITTER_COUNT && subject % LITTER_KINDS !== LITTER.mess;
   if (kind === EVENT_KIND.fell || kind === EVENT_KIND.cuffed) return subject % WORD < state.capacity;
-  if (kind === EVENT_KIND.serviceOut) return subject < SERVICE_COUNT * state.index.nodeCount;
+  if (kind === EVENT_KIND.serviceOut) return subject < 2 * SERVICE_COUNT * state.index.nodeCount;
   if (kind === EVENT_KIND.weather) return subject < WEATHER_CHOICES.length;
   // Whether there is a dog in that slot is asked when it eats (`eatFromPlayer`), at the same tick on every machine.
   if (kind === EVENT_KIND.handFed) return dogOfSubject(subject) < state.dogs.capacity;
@@ -316,9 +316,8 @@ function changeNamed(state: CityState, event: PendingEvent, tick: number): void 
   } else if (kind === EVENT_KIND.jaywalk) applyJaywalk(state, subject, seconds, tick);
   else if (kind === EVENT_KIND.serviceOut) {
     applyServiceOut(state, subject, seconds, tick);
-    if (subject % SERVICE_COUNT === SERVICE.iceCream) breakUpLine(state, tick);
-  }
-  else if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) applyLitter(state, kind, subject, tick);
+    if (subject % SERVICE_COUNT === SERVICE.iceCream) breakUpLine(state, tick, isDrivenOff(state, subject));
+  } else if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) applyLitter(state, kind, subject, tick);
   else if (kind === EVENT_KIND.fell) applyFall(state, subject % WORD, metresOf(Math.floor(subject / WORD) % WORD), metresOf(Math.floor(subject / (WORD * WORD))), seconds, tick);
   else if (kind === EVENT_KIND.cuffed) slipLeash(state, subject % WORD, seconds, { x: spotXOf(subject), z: spotZOf(subject) });
   else if (kind === EVENT_KIND.sentHome) applySentHome(state, subject, tick);

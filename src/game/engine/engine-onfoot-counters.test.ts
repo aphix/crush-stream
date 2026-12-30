@@ -38,7 +38,8 @@ describe("given a counter that sells food or drink to the city's people", () => 
     const people = { city, isClosed: () => false, streetCounter: () => street } as never;
     const at = (along: number, facing = street.yaw): number => coffee.look(people, new THREE.Vector3(street.x + along * Math.cos(street.yaw), 1, street.z - along * Math.sin(street.yaw)), facing);
     expect(at(0.3), "before it: how far he is from its line (m)").toBeLessThan(0.01);
-    expect([coffee.thing, coffee.clerk, coffee.service], "what it has, who serves").toEqual([HELD.cone, 33, "open"]);
+    expect(coffee.thing, "what it has").toBe(HELD.cone);
+    expect([coffee.clerk, coffee.service], "who serves").toEqual([33, "open"]);
     expect(at(3), "3 m along the kerb").toBe(Infinity);
     expect(at(0, street.yaw + Math.PI), "his back to it").toBe(Infinity);
   });

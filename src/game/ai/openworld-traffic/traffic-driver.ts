@@ -58,6 +58,7 @@ import {
 } from "./traffic-constants.ts";
 import { CrossingOrder } from "./crossing-order.ts";
 import { ShutStreets } from "./shut-streets.ts";
+import { Horns } from "./horns.ts";
 import { carInBox, sideReach, StandingPass } from "./standing-pass.ts";
 import { TrafficCables } from "./traffic-cables.ts";
 import { PullOut } from "./pull-out.ts";
@@ -89,6 +90,7 @@ export class TrafficDriver {
   readonly cables = new TrafficCables();
   readonly pass: StandingPass;
   readonly back: TurnBack;
+  readonly horns = new Horns();
   readonly exit: PullOut;
   /** Who goes first at a crossing among the cars no light holds. */
   readonly order: CrossingOrder;
@@ -318,6 +320,7 @@ export class TrafficDriver {
     if (chaser === null) {
       target = Math.min(target, this.pass.tend(self, route, arc, this.lead, this.cableAhead, others, seconds, dt, urgent));
       this.back.tend(self, this.lead, this.person, others, seconds, urgent);
+      if (!urgent) this.horns.tend(id, speed, this.lead?.id ?? -1, this.person, this.stopLatched[id] !== -1, this.back.temper[id]!, seconds);
     }
     target = Math.min(target, Math.sqrt(2 * STOP_BRAKE * this.ease * Math.max(0, route.length - arc)));
     const stop = target < HELD_TARGET;

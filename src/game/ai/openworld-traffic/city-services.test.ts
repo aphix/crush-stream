@@ -26,7 +26,7 @@ const RAIN = WEATHER_CHOICES.indexOf("rain");
 const CLEAR = WEATHER_CHOICES.indexOf("clear");
 const AUTO = WEATHER_CHOICES.indexOf("auto");
 
-type Outage = { service: number; seconds: number; x: number; z: number };
+type Outage = { service: number; seconds: number; x: number; z: number; isDrivenOff: boolean };
 
 /** The traffic of a `device` with its services, a brain that only keeps their outages, and what it was told. */
 class ServiceWorld {
@@ -48,8 +48,8 @@ class ServiceWorld {
     this.traffic = makeTraffic(this.field, size, null, map.places, {
       city: this.city,
       car: (service, car) => void (this.carOf[service] = car),
-      out: (service, x, z) => {
-        this.outs.push({ service, seconds: this.clock.seconds, x, z });
+      out: (service, x, z, isDrivenOff) => {
+        this.outs.push({ service, seconds: this.clock.seconds, x, z, isDrivenOff });
         this.city.litter.ints[service] = Math.ceil((this.clock.seconds + REPAIR_SECONDS) * DECISION_HZ);
       },
       crew: {
@@ -252,6 +252,24 @@ describe("given the street sweeper of a desktop's city at a quarter to ten on a 
       expect(farthest, `service ${service}: how far it went (m)`).toBeLessThan(0.5);
       expect(world.traffic.isEmptyCar(id), "nobody in it").toBe(true);
       expect(world.outs.filter((out) => out.service === service).length, "outages told").toBe(1);
+    }
+  });
+
+  // mutation: sed -i 's/^const TAKEN_SECONDS = 5;/const TAKEN_SECONDS = 0;/' src/game/ai/openworld-traffic/city-services.ts
+  // mutation: sed -i 's/duty.x, duty.z, isDrivenOff);/duty.x, duty.z, true);/' src/game/ai/openworld-traffic/city-services.ts
+  it("when a player throws the ice cream truck's driver out, then the city hears that it was driven off if he sits in it two seconds later, and that it is just out if he goes away", () => {
+    for (const getsIn of [true, false]) {
+      const world = new ServiceWorld("desktop", 14.25, warmDay(14.25, 0));
+      const { spots: stops } = world.transit.iceCream[0]!;
+      const isAtStop = (): boolean => stops.some((spot) => world.standsIn(SERVICE.iceCream, spot));
+      for (let second = 0; second < 200 && !isAtStop(); second++) world.run(1);
+      expect(isAtStop(), "control: it stands at a stop").toBe(true);
+      const id = world.carOf[SERVICE.iceCream]!;
+      world.traffic.abandon(id);
+      world.run(2);
+      if (getsIn) world.field.seats.add(id);
+      world.run(8);
+      expect(world.outs.map(({ service, isDrivenOff }) => `${service} ${isDrivenOff}`).join(), `he gets in: ${getsIn}`).toBe(`${SERVICE.iceCream} ${getsIn}`);
     }
   });
 

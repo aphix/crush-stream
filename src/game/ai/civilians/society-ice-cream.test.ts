@@ -5,9 +5,9 @@ import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { buildCityTransit, TruckClock } from "./city-transit.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
-import { ALONE_AGE } from "./civilian-ages.ts";
+import { ADULT_AGE, ALONE_AGE } from "./civilian-ages.ts";
 import { dayOf } from "./civilian-clock.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, NO_PLACE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, NEVER_TICK, NO_PLACE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT } from "./civilian-constants.ts";
 import { queueEvents } from "./civilian-events.ts";
 import { heldOf } from "./civilian-held.ts";
 import { LegPose, legPose } from "./civilian-leg.ts";
@@ -18,6 +18,7 @@ import { goesForIceCream } from "./ice-cream-line.ts";
 import { SERVICE } from "./litter-table.ts";
 import { WEATHER_CHOICES } from "../../world/openworld/weather.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
+import { outageOf } from "./society-outage.ts";
 import { rainsAt } from "./society-rain.ts";
 import { VENUE } from "./society-venues.ts";
 import { createCityState } from "./society.ts";
@@ -201,7 +202,7 @@ describe("given a city on an afternoon the ice cream truck is out", () => {
     for (const resident of waiting) expect(goesForIceCream(state, resident), `resident ${resident} still waits`).toBe(false);
   });
 
-  // mutation: sed -i 's/^    if (subject % SERVICE_COUNT === SERVICE.iceCream) breakUpLine(state, tick);//' src/game/ai/civilians/civilian-events.ts
+  // mutation: sed -i 's/^    if (subject % SERVICE_COUNT === SERVICE.iceCream) breakUpLine(state, tick, isDrivenOff(state, subject));//' src/game/ai/civilians/civilian-events.ts
   it("when the truck comes to grief while they wait, then whoever stands in line or is on the way goes home without one, from where she is", () => {
     const { state, goers } = cityAtJingle(5);
     while (state.nextTick < Math.max(...goers.map((resident) => intAt(state, resident, RESIDENT_INT.driveLeaveTick))) - 20) runTicks(state, 1);
@@ -223,6 +224,43 @@ describe("given a city on an afternoon the ice cream truck is out", () => {
     for (const resident of waiting) {
       expect(!goesForIceCream(state, resident) || intAt(state, resident, RESIDENT_INT.driveParkTick) === intAt(state, resident, RESIDENT_INT.driveLeaveTick), `resident ${resident} waits no more`).toBe(true);
       expect(heldOf(state, resident, state.nextTick), "no cone").not.toBe(HELD.cone);
+    }
+  });
+
+  // mutation: sed -i 's/subject >= SERVICE_COUNT \* index.nodeCount;/false;/' src/game/ai/civilians/society-outage.ts
+  it("when somebody drives the truck off while they stand in line, then the big children run after it to the next corner, stand there and go home, grown-ups and small ones go home at once, and nobody has a cone", () => {
+    const runs = (state: CityState, resident: number): boolean => {
+      const age = ageOf(state, resident, dayOf(state.nextTick, state.startHour));
+      return age >= ALONE_AGE && age < ADULT_AGE && intAt(state, resident, RESIDENT_INT.charge) === NO_PLACE;
+    };
+    const { state, goers } = cityAtJingle(5, true, (at, all) => all.filter((resident) => runs(at, resident)).length >= 2);
+    const inLineAt = (tick: number) => goers.filter((resident) => goesForIceCream(state, resident) && intAt(state, resident, RESIDENT_INT.driveLeaveTick) <= tick && intAt(state, resident, RESIDENT_INT.driveParkTick) > tick);
+    const heard = (): number => state.nextTick + EVENT_LEAD_TICKS;
+    for (let step = 0; step < 400 && !inLineAt(heard()).some((resident) => runs(state, resident)); step++) runTicks(state, 1);
+    const line = inLineAt(heard());
+    const runners = line.filter((resident) => runs(state, resident));
+    expect(runners.length, "control: a big child in line").toBeGreaterThan(0);
+    queueEvents(state, state.nextTick - 1, [EVENT_KIND.serviceOut, outageOf(SERVICE.iceCream, 0, state.index.nodeCount, true), state.nextTick / DECISION_HZ]);
+    const from = new Map(line.map((resident) => [resident, spotAt(state, resident, heard() / DECISION_HZ - 1)!]));
+    runTicks(state, EVENT_LEAD_TICKS + 2);
+    const stop = state.transit!.iceCream.flatMap(({ stops }) => stops).sort((a, b) => hypot2(a.x - from.get(runners[0]!)!.x, a.z - from.get(runners[0]!)!.z) - hypot2(b.x - from.get(runners[0]!)!.x, b.z - from.get(runners[0]!)!.z))[0]!;
+    for (const resident of line) {
+      if (!runners.includes(resident)) {
+        expect(intAt(state, resident, RESIDENT_INT.driveLeaveTick), `resident ${resident} is on the way home`).toBe(NEVER_TICK);
+        continue;
+      }
+      const [reaches, turns] = [secondOf(state, resident, RESIDENT_INT.driveLeaveTick), secondOf(state, resident, RESIDENT_INT.driveParkTick)];
+      const corner = spotAt(state, resident, (reaches + turns) / 2)!;
+      expect(reading.code, "stands there").toBe(ACTIVITY.idle);
+      const start = from.get(resident)!;
+      expect((corner.x - start.x) * stop.dirX + (corner.z - start.z) * stop.dirZ, `resident ${resident}: how far the truck's way (m)`).toBeGreaterThan(8);
+      let was = spotAt(state, resident, state.nextTick / DECISION_HZ)!;
+      for (let at = state.nextTick / DECISION_HZ; at < secondOf(state, resident, RESIDENT_INT.arriveTick) - 3; at += 0.125) {
+        const is = spotAt(state, resident, at)!;
+        expect(hypot2(is.x - was.x, is.z - was.z), `resident ${resident} at ${at} (m in an eighth of a second)`).toBeLessThan(0.45);
+        was = is;
+      }
+      expect(heldOf(state, resident, Math.ceil(turns * DECISION_HZ) + 4), "no cone").not.toBe(HELD.cone);
     }
   });
 });

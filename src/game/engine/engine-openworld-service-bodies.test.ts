@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import { SERVICE } from "../ai/civilians/litter-table.ts";
+import { outageOf } from "../ai/civilians/society-outage.ts";
 import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { AmbulanceStages } from "./engine-openworld-ambulance.ts";
@@ -120,6 +121,25 @@ describe("given the real engine's city with one of its vehicles standing in the 
       }
     });
   }
+
+  // mutation: sed -i 's/=== SERVICE.iceCream) return taken\[at\] as DeformableCar;/=== SERVICE.sweeper) return taken[at] as DeformableCar;/' src/game/engine/engine-openworld.ts
+  it("when the player drives off in the ice cream truck and its service puts up another, then the jingle goes with him, and it is the other's once he has left his", () => {
+    rig.freshAtWheel();
+    world().restart();
+    rig.run(1);
+    const iceCream = VEHICLES.find(({ name }) => name === "ice cream truck")!;
+    const car = out(iceCream);
+    WAYS["the player hauls him out and drives it"]!(car, iceCream);
+    rig.run(1);
+    const { state } = world()["crowd"]!;
+    expect(outageOf(SERVICE.iceCream, state.index.nodeCount - 1, state.index.nodeCount, true), "the wire's 16 bits hold the farthest theft").toBeLessThan(2 ** 16);
+    const { spots } = traffic()["context"];
+    const next = traffic()["movers"].stand(spots.count - 1, 0x808080)!;
+    world()["serviceCars"].tell(world()["crowd"]!, SERVICE.iceCream, next.index);
+    expect(world().iceCreamTruck(), "with him").toBe(rig.cars()[car]);
+    rig.freshAtWheel();
+    expect(world().iceCreamTruck(), "once he sits in his own").toBe(rig.cars()[next.index]);
+  });
 
   // mutation: sed -i 's/^    if (this.ridesWithCrew(actor, car)) return;/    void 0;/' src/game/engine/engine-openworld-takeover.ts
   it("when the player sits down beside its driver, then each of the city's vehicles takes him along for a quarter of a minute, the driver at the wheel all the while (the tow truck's got out and left it to him)", () => {

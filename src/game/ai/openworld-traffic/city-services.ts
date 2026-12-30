@@ -8,7 +8,7 @@ import { KERB_KEEP, SERVICE_COLOURS, SWEEP_SPEED } from "./traffic-constants.ts"
 import type { ServiceRound } from "./service-timetable.ts";
 import type { TrafficDriver } from "./traffic-driver.ts";
 import { isWreck, type DrivenCar, type MoverFleet } from "./mover-fleet.ts";
-import { spotBlocked, spotUnseen, type TrafficContext } from "./traffic-ports.ts";
+import { heldByHuman, spotBlocked, spotUnseen, type TrafficContext } from "./traffic-ports.ts";
 
 /** The street sweeper's driver and the ice cream truck's, by name: who can take `service`'s out now (-1: nobody), that `driver` has it as car `carIndex` from now on, and that it is in again. */
 type ServiceCrew = { readonly driver: (service: number) => number; readonly takeOut: (service: number, carIndex: number, driver: number) => void; readonly comeIn: (carIndex: number) => void };
@@ -17,7 +17,7 @@ type ServiceCrew = { readonly driver: (service: number) => number; readonly take
 export type ServiceDesk = {
   readonly city: ServiceCity;
   readonly car: (service: number, carIndex: number) => void;
-  readonly out: (service: number, x: number, z: number) => void;
+  readonly out: (service: number, x: number, z: number, isDrivenOff: boolean) => void;
   /** Absent: nobody drives the street sweeper or the ice cream truck, and neither runs. */
   readonly crew?: ServiceCrew;
 };
@@ -33,6 +33,8 @@ const GIVE_UP_SECONDS = SERVICE_GIVE_UP_SECONDS;
 const RESUME_SECONDS = 40;
 /** The crowd clock was moved by hand when it jumps this far (s) in a step. */
 const SKIP_SECONDS = 5;
+/** So long (s) after its driver was taken out a car may still be driven off by whoever did it: he has yet to get in. */
+const TAKEN_SECONDS = 5;
 /** Until the brain has heard of an outage (s): the event's lead and a little. */
 const TELL_SECONDS = 10;
 
@@ -48,6 +50,8 @@ class Duty {
   downUntil = -Infinity;
   /** The resident who has the street sweeper or the ice cream truck, -1 for nobody. */
   driver = -1;
+  /** The crowd second its driver was taken out of its car (Infinity: he was not). */
+  lostAt = Infinity;
   /** The crowd second its car was first looked for in vain (Infinity: it is out, or not due). */
   missingSince = Infinity;
   /** Where its car was last seen on the road (m): a car towed or taken is elsewhere by the time it is missed. */
@@ -126,7 +130,12 @@ export class CityServices {
       duty.z = handle.car.group.position.z;
     }
     if (handle !== null && (handle.lost || isWreck(handle.car))) {
-      if (!duty.done) this.fail(duty, seconds);
+      const isTaken = !isWreck(handle.car) && heldByHuman(this.context, handle.index);
+      if (!duty.done && handle.lost && !isTaken && !isWreck(handle.car)) {
+        duty.lostAt = Math.min(duty.lostAt, seconds);
+        if (seconds - duty.lostAt < TAKEN_SECONDS) return;
+      }
+      if (!duty.done) this.fail(duty, seconds, isTaken);
       if (handle.lost) this.letGo(duty, handle);
       return;
     }
@@ -283,12 +292,12 @@ export class CityServices {
     this.fleet.redirect(handle, far);
   }
 
-  /** The service is out: whoever counts on it hears, and the brain says when it runs again. */
-  private fail(duty: Duty, seconds: number): void {
+  /** The service is out (`isDrivenOff`: a player has its car): whoever counts on it hears, and the brain says when it runs again. */
+  private fail(duty: Duty, seconds: number, isDrivenOff = false): void {
     duty.done = true;
     duty.missingSince = Infinity;
     duty.downUntil = seconds + TELL_SECONDS;
-    this.desk.out(duty.service, duty.x, duty.z);
+    this.desk.out(duty.service, duty.x, duty.z, isDrivenOff);
   }
 
   private putAway(duty: Duty, atOnce = false): void {
@@ -301,6 +310,7 @@ export class CityServices {
   private letGo(duty: Duty, handle: DrivenCar): void {
     this.driver.hauls[handle.index] = 0;
     duty.handle = null;
+    duty.lostAt = Infinity;
   }
 
   /** The timetable of the round `duty` is on. */

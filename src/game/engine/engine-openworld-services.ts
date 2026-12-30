@@ -4,6 +4,7 @@ import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE } from "../ai/civilians/civilian-
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { CREW_CALL } from "../ai/civilians/society-tow.ts";
 import { nearestNode } from "../ai/civilians/crowd-places.ts";
+import { outageOf } from "../ai/civilians/society-outage.ts";
 import { SERVICE, SERVICE_COUNT } from "../ai/civilians/litter-table.ts";
 import type { ServiceDesk } from "../ai/openworld-traffic/city-services.ts";
 import { SERVICE_CARS } from "../ai/openworld-traffic/traffic-constants.ts";
@@ -32,7 +33,7 @@ const AT_STOP = 2.5;
 const CLIMBS_SECONDS = 1.2;
 /** A customer stands this far (m) out from the truck's side at its hatch, and it serves this far (m) along it to either side of its middle. */
 const STANDS_OUT = 0.68;
-const HATCH_HALF = 0.45;
+const BUYS_WITHIN = 0.45;
 
 /** A counter in the street: where a customer stands, which way he faces, its top, how far it reaches either way along itself, and who is behind it. */
 export type StreetCounter = { x: number; z: number; yaw: number; top: number; half: number; clerk: number };
@@ -56,7 +57,7 @@ export class ServiceCars {
       city: crowd.state,
       // Told each time one is stood up, the same car or not: the log forgets its oldest entries, and who joins has the log alone.
       car: (service, carIndex) => this.tell(crowd, service, carIndex),
-      out: (service, x, z) => crowd.raiseEvent(EVENT_KIND.serviceOut, nearestNode(map, x, z) * SERVICE_COUNT + service),
+      out: (service, x, z, isDrivenOff) => crowd.raiseEvent(EVENT_KIND.serviceOut, outageOf(service, nearestNode(map, x, z), crowd.state.index.nodeCount, isDrivenOff)),
       crew: {
         driver: (service) => people.towDriver(CREW_CALL[service]!),
         takeOut: (service, carIndex, driver) => people.takeTowTruck(carIndex, driver, CREW_CALL[service]!),
@@ -159,7 +160,7 @@ export class ServiceCars {
     }
   }
 
-  private readonly counter: StreetCounter = { x: 0, z: 0, yaw: 0, top: 0, half: HATCH_HALF, clerk: NO_CAR };
+  private readonly counter: StreetCounter = { x: 0, z: 0, yaw: 0, top: 0, half: BUYS_WITHIN, clerk: NO_CAR };
 
   /** The ice cream truck's hatch while somebody sells at it (`people` knows who); null else. */
   hatch(cars: readonly DeformableCar[], people: CarPeople): StreetCounter | null {

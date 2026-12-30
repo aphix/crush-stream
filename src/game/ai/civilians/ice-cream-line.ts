@@ -78,8 +78,20 @@ function besideMinder({ ints, floats }: CityState, resident: number): number {
 export function readLine(state: CityState, resident: number, seconds: number, joins: number, served: number, out: ActivityReading): boolean {
   const leaves = served + CAR_OUT_TICKS / DECISION_HZ;
   if (seconds < joins || seconds >= leaves) return false;
+  const isOff = seconds >= served;
+  if (!legPose(state, resident, isOff ? leaves : joins - AN_INSTANT, edge)) return false;
+  out.placed = true;
   const index = stopIndex(state, resident);
-  if (index === NO_INDEX) return false;
+  // Turned round on her way there, or run after a truck that was driven off, to a corner: no truck, no line.
+  if (served <= joins || index === NO_INDEX) {
+    out.x = edge.x;
+    out.z = edge.z;
+    out.yaw = edge.yaw;
+    out.code = ACTIVITY.idle;
+    out.sinceSeconds = seconds - joins;
+    out.leftSeconds = leaves - seconds;
+    return true;
+  }
   const stop = stopAt(state, index);
   // Her place in whole customers before her, and a step up as each is done.
   const until = Math.max(0, served - seconds) / SERVE_SECONDS;
@@ -89,19 +101,6 @@ export function readLine(state: CityState, resident: number, seconds: number, jo
   const side = LINE_OUT + besideMinder(state, resident);
   const lineX = stop.x - stop.dirX * back + stop.kerbX * side;
   const lineZ = stop.z - stop.dirZ * back + stop.kerbZ * side;
-  out.placed = true;
-  const isOff = seconds >= served;
-  if (!legPose(state, resident, isOff ? leaves : joins - AN_INSTANT, edge)) return false;
-  // Turned round on her way there: no truck, no line.
-  if (served <= joins) {
-    out.x = edge.x;
-    out.z = edge.z;
-    out.yaw = edge.yaw;
-    out.code = ACTIVITY.idle;
-    out.sinceSeconds = seconds - joins;
-    out.leftSeconds = leaves - seconds;
-    return true;
-  }
   const metres = hypot2(lineX - edge.x, lineZ - edge.z);
   const share = isOff ? (leaves - seconds) / (leaves - served) : Math.min(1, metres === 0 ? 1 : ((seconds - joins) * LINE_PACE) / metres);
   out.x = edge.x + (lineX - edge.x) * share;
@@ -133,5 +132,6 @@ export function coneLeft(state: CityState, resident: number, tick: number): numb
   const served = state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.driveParkTick]!;
   const since = (tick - served) / DECISION_HZ + HANDED_SECONDS;
   if (since < 0 || since >= EATEN_SECONDS) return 0;
-  return wasThere(state, stopIndex(state, resident), served / DECISION_HZ, tick / DECISION_HZ) ? 1 - since / EATEN_SECONDS : 0;
+  const index = stopIndex(state, resident);
+  return index !== NO_INDEX && wasThere(state, index, served / DECISION_HZ, tick / DECISION_HZ) ? 1 - since / EATEN_SECONDS : 0;
 }

@@ -4,10 +4,10 @@ import { ADULT_AGE, ALONE_AGE, TEEN_AGE, WALK_AGE } from "./civilian-ages.ts";
 import { TruckClock } from "./city-transit.ts";
 import { comeFrom, drawnAt } from "./civilian-aside.ts";
 import { dayOf } from "./civilian-clock.ts";
-import { CAR_OUT_TICKS, DECISION_HZ, EVENT_KIND, LATERAL_MAX, MAX_PATH_NODES, NEED, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { CAR_OUT_TICKS, DECISION_HZ, EVENT_KIND, FLAG, LATERAL_MAX, MAX_PATH_NODES, NEED, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { doorTick, type Duties, onFoot, sendResidentTo, withChild } from "./civilian-plan.ts";
-import { ageOf, isNamed, markDirty, type CityState } from "./civilian-state.ts";
+import { ageOf, isNamed, markDirty, measurePath, type CityState } from "./civilian-state.ts";
 import { HEARD_SECONDS, readIceCream } from "./ice-cream.ts";
 import { goesForIceCream, lineNode, SERVE_SECONDS } from "./ice-cream-line.ts";
 import { SERVICE } from "./litter-table.ts";
@@ -38,6 +38,12 @@ const SITS_ABOUT: ReadonlySet<number> = new Set([NEED.social, NEED.solitude, NEE
 const RUNS = 1.7;
 /** Whoever is home again thinks of the next thing after this long. */
 const HOME_TICKS = 10 * TICKS_PER_GAME_MINUTE;
+
+/** Whoever is in line as somebody drives the truck off runs after it to the next corner, this far (m) at the most, looks after it there for this long (s) and goes home. */
+const CHASE_METRES = 60;
+const LOOKS_AFTER_SECONDS = 5;
+/** A way goes on along the street where it turns less than this (cosine). */
+const AHEAD = 0.95;
 
 /** The first stop of every round is by the school's door. */
 const SCHOOL_STOP = 0;
@@ -138,9 +144,10 @@ function metresOf(state: CityState, first: number, last: number): number {
 }
 
 /** The way from place `from` to walk node `node` and on to `home`, into `way`; false: there is none. */
+/** The way from walk node `from` to `node` and home, into `way`; false for none. */
 function findWay(state: CityState, from: number, node: number, home: number): boolean {
   const { finder, index, fear } = state;
-  const there = finder.find(index.doorNode[from]!, node, fear, 1, way.nodes, 0, MAX_PATH_NODES);
+  const there = finder.find(from, node, fear, 1, way.nodes, 0, MAX_PATH_NODES);
   if (there < 2) return false;
   const back = finder.find(node, index.doorNode[home]!, fear, 1, way.nodes, there - 1, MAX_PATH_NODES - there + 1);
   if (back < 2) return false;
@@ -182,7 +189,7 @@ function goOut(state: CityState, resident: number, tick: number, node: number, t
     if (leads === NO_PLACE) leads = olderPupilAtHome(state, child, tick);
     if (leads === NO_PLACE) return 0;
   } else if (age >= ADULT_AGE && (mindsChildren(state, resident, tick) || !hasTimeBeforeShift(state, resident, tick, 1))) return 0;
-  if (!findWay(state, from, node, home)) return 0;
+  if (!findWay(state, state.index.doorNode[from]!, node, home)) return 0;
   const runs = child === NO_PLACE && age < TEEN_AGE ? RUNS : 1;
   const alone = { ...onFoot(), start: doorTick(state, leads, tick), pace: state.floats[leads * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]! * runs };
   const company = { ...(withChild(state, leads, child, tick) ?? alone), child: false, way };
@@ -275,7 +282,7 @@ export function goHomeByTruck(state: CityState, leads: number, child: number, ti
   if (leavesAt === 0 || residentDraws(state.seed, eats, STREAM.iceCream, tick)() >= share) return false;
   const { node } = state.transit!.iceCream[clock.round]!.stops[SCHOOL_STOP]!;
   const home = intAt(state, leads, RESIDENT_INT.home);
-  if (home === NO_PLACE || !findWay(state, from, node, home)) return false;
+  if (home === NO_PLACE || !findWay(state, state.index.doorNode[from]!, node, home)) return false;
   const company = { ...(withChild(state, leads, child, tick) ?? { ...onFoot(), start: doorTick(state, leads, tick), pace: state.floats[leads * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]! }), child: false, way };
   const there = Math.ceil((way.there / company.pace) * DECISION_HZ);
   const free = lastServed(state, node, tick);
@@ -292,17 +299,58 @@ export function goHomeByTruck(state: CityState, leads: number, child: number, ti
 
 const inLine = { x: 0, z: 0 };
 
-/** Whoever is out for an ice cream at `tick` and has not got it goes home: no truck comes, or it is off. */
-export function breakUpLine(state: CityState, tick: number): void {
+/** The walk node at the next corner from the stop at `node`, the way the truck faces there; `node` itself where the street has none. */
+function cornerAhead({ transit, map }: CityState, node: number): number {
+  const stop = transit!.iceCream.flatMap(({ stops }) => stops).find((one) => one.node === node);
+  if (stop === undefined) return node;
+  const { nodeX, nodeZ, edgeStart, edgeTo, edgeLength, edgeCrossing } = map.graph;
+  let corner = node;
+  let gone = 0;
+  for (let from = -1; from !== corner; ) {
+    from = corner;
+    for (let edge = edgeStart[from]!; edge < edgeStart[from + 1]!; edge++) {
+      const to = edgeTo[edge]!;
+      const metres = edgeLength[edge]!;
+      if (edgeCrossing[edge] === 1 || gone + metres > CHASE_METRES || (nodeX[to]! - nodeX[from]!) * stop.dirX + (nodeZ[to]! - nodeZ[from]!) * stop.dirZ < AHEAD * metres) continue;
+      corner = to;
+      gone += metres;
+      break;
+    }
+  }
+  return corner;
+}
+
+/** `resident`, in line at `node` as somebody drives the truck off at `tick`, runs after it; false for whoever does not: a grown-up, a small child, and whoever has one by the hand. */
+function runAfter(state: CityState, resident: number, node: number, tick: number): boolean {
+  const base = resident * RESIDENT_INT_STRIDE;
+  const { ints, floats } = state;
+  const age = ageOf(state, resident, dayOf(tick, state.startHour));
+  if (age < ALONE_AGE || age >= ADULT_AGE || ints[base + RESIDENT_INT.charge] !== NO_PLACE) return false;
+  const corner = cornerAhead(state, node);
+  if (corner === node || !findWay(state, node, corner, ints[base + RESIDENT_INT.place]!)) return false;
+  const speed = floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]! * RUNS;
+  floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed] = speed;
+  state.pathNodes.set(way.nodes.subarray(0, way.count), resident * MAX_PATH_NODES);
+  ints[base + RESIDENT_INT.pathCount] = way.count;
+  measurePath(state, resident);
+  ints[base + RESIDENT_INT.flags] |= FLAG.fromOutside;
+  const there = tick + Math.ceil((way.there / speed) * DECISION_HZ);
+  pauseInLine(state, resident, tick, there, there + LOOKS_AFTER_SECONDS * DECISION_HZ, Math.ceil((way.back / speed) * DECISION_HZ));
+  return true;
+}
+
+/** Whoever is out for an ice cream at `tick` and has not got it goes home: no truck comes, or it is off. `isDrivenOff`: somebody took it from under their noses. */
+export function breakUpLine(state: CityState, tick: number, isDrivenOff = false): void {
   const { ints } = state;
   for (let resident = 0; resident < state.capacity; resident++) {
     const base = resident * RESIDENT_INT_STRIDE;
     if (ints[base + RESIDENT_INT.alive] === 0 || !goesForIceCream(state, resident) || ints[base + RESIDENT_INT.driveParkTick]! <= tick) continue;
     const isSeen = drawnAt(state, resident, (tick - 1 / 2) / DECISION_HZ, inLine);
     const isInLine = ints[base + RESIDENT_INT.driveLeaveTick]! <= tick;
-    if (isInLine) walkOnFrom(state, resident, lineNode(state, resident), tick);
+    const node = lineNode(state, resident);
+    if (isInLine && !(isDrivenOff && runAfter(state, resident, node, tick))) walkOnFrom(state, resident, node, tick);
     // Not there yet: she hears of it on the way, goes as far as the corner and turns round.
-    else {
+    if (!isInLine) {
       const waited = ints[base + RESIDENT_INT.driveParkTick]! - ints[base + RESIDENT_INT.driveLeaveTick]!;
       for (const field of [RESIDENT_INT.driveParkTick, RESIDENT_INT.arriveTick, RESIDENT_INT.nextDecisionTick]) ints[base + field] -= waited;
     }
