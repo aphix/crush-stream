@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, type ReactNode, type RefObject } from "react";
 import type { CrashEngine } from "@/game/engine/engine";
+import { PEOPLE_STATS, type RankingHud } from "@/game/hud/people-stats";
 import { namesIn, searchPeople, type PeopleByName } from "@/game/hud/person-names";
 
 const Links = createContext<{ people: PeopleByName; engine: RefObject<CrashEngine | null> } | null>(null);
@@ -11,8 +12,8 @@ export function PersonLinks({ people, engine, children }: { people: PeopleByName
 
 const MOST_FOUND = 6;
 
-/** Finds somebody by name: whoever matches as links under the field; Enter takes the camera to the first. */
-export function PersonSearch() {
+/** Finds somebody by name: whoever matches as links under the field; Enter takes the camera to the first. Beside it a stat to line everybody up by: who has most of it as links, and Q / E go in that order. */
+export function PersonSearch({ ranking }: { ranking: RankingHud | null }) {
   const links = useContext(Links);
   const [wanted, setWanted] = useState("");
   if (links === null) return null;
@@ -38,6 +39,39 @@ export function PersonSearch() {
         autoComplete="off"
         className="h-11 w-full rounded-md bg-surface-2 px-2 text-sm text-fg shadow-[var(--shadow-border)] pointer-coarse:text-base pointer-fine:h-8 pointer-fine:text-xs"
       />
+      <label className="flex items-center gap-2 pt-1">
+        <span className="shrink-0 text-muted">Most</span>
+        <select
+          value={ranking?.stat ?? -1}
+          onChange={(e) => {
+            links.engine.current?.sortPeople(Number(e.target.value));
+            // The next Q or E is the game's.
+            e.target.blur();
+          }}
+          aria-label="Line people up by"
+          className="h-11 min-w-0 flex-1 rounded-md bg-surface-2 px-2 text-sm text-fg shadow-[var(--shadow-border)] first-letter:uppercase pointer-coarse:text-base pointer-fine:h-8 pointer-fine:text-xs"
+        >
+          <option value={-1}>Any: nearest first</option>
+          {PEOPLE_STATS.map(({ label }, stat) => (
+            <option key={label} value={stat}>
+              {label[0]!.toUpperCase() + label.slice(1)}
+            </option>
+          ))}
+        </select>
+      </label>
+      {ranking === null || wanted.trim() !== "" ? null : (
+        <ol className="space-y-1 pt-1">
+          {ranking.people.length === 0 ? <li className="text-muted">Nobody right now</li> : null}
+          {ranking.people.map(({ resident, name, level }) => (
+            <li key={resident} className="flex justify-between gap-2">
+              <span className="min-w-0 truncate">
+                <Named text={name} own={resident} />
+              </span>
+              <span className="text-muted tabular-nums">{Math.round(level * 100)} %</span>
+            </li>
+          ))}
+        </ol>
+      )}
       {wanted.trim() === "" ? null : (
         <ul className="space-y-1 pt-1">
           {found.length === 0 ? <li className="text-muted">Nobody by that name</li> : null}

@@ -95,21 +95,26 @@ beforeEach(() => {
 afterAll(() => rig.dispose());
 
 describe("given him on foot at the counter of a coffee shop", () => {
-  it("when E is pressed in its hours with a clerk in, then he is handed a cup in the clerk's words and is on his feet again; five sips on it is empty and the next press throws it", () => {
+  it("when E is pressed in its hours with a clerk in, then he is handed a cup in the clerk's words and is on his feet again; five sips on it is empty, another press leaves it in his hand, and one while he aims throws it", () => {
     standServed();
     expect(getCup(), "the clerk").toBe("Here you go. On the house.");
     const swung = vi.spyOn(rig.walker(), "punch");
     for (let sip = 0; sip < SIPS; sip++) {
-      expect(hud().thing?.use, `what fire does before sip ${sip + 1}`).toBe("Sip");
+      expect(hud().thing?.use, `what fire does before sip ${sip + 1}`).toBe("Drink");
       fire();
       rig.run(SIP_S);
       expect(hands().held, `after sip ${sip + 1}`).toBe(HELD.cup);
     }
     expect(swung, "swings of his arm meanwhile").not.toHaveBeenCalled();
-    expect(hud().thing?.use, "what fire does with an empty one").toBe("Throw");
+    expect(hud().thing?.use, "what fire does with an empty one").toBe(null);
     fire();
     rig.run(FIST.land + 2 * FRAME);
-    expect(hands().held, "the empty cup, fire pressed once more").toBe(HELD.none);
+    expect(hands().held, "the empty cup, fire pressed once more").toBe(HELD.cup);
+    rig.engine["onFoot"].arms.aim(true);
+    fire();
+    rig.run(FIST.land + 2 * FRAME);
+    rig.engine["onFoot"].arms.aim(false);
+    expect(hands().held, "the empty cup, fire pressed while he aims").toBe(HELD.none);
     expect(swung, "swings of his arm").toHaveBeenCalledTimes(1);
     swung.mockRestore();
   });

@@ -13,7 +13,11 @@ const CORNER_SLACK = 0.1;
 /** A cop somebody shook off needs this long (s) before he goes for him again: the length of the clip he takes the blow in. */
 const DAZED_SECONDS = ACTIVITY_SECONDS.hit;
 
-export const COP_MODE = { patrol: 0, respond: 1, grip: 2, returning: 3, off: 4, escort: 5, down: 6, riding: 7, tackle: 8, climb: 9, roof: 10, inside: 11 } as const;
+export const COP_MODE = { patrol: 0, respond: 1, grip: 2, returning: 3, off: 4, escort: 5, down: 6, riding: 7, tackle: 8, climb: 9, roof: 10, inside: 11, gettingOut: 12 } as const;
+
+/** He gets out of his car this many times as fast as somebody who parks, in so many seconds. */
+const GET_OUT_HURRY = 2;
+const GET_OUT_SECONDS = ACTIVITY_SECONDS.carOut / GET_OUT_HURRY;
 
 /** The foot cops: walkers 0 .. FOOT_COP_COUNT - 1. The ones on patrol wander the sidewalks on seeded turns; a case calls the nearest free ones, who run to what they are aimed at. */
 export class FootCops {
@@ -34,6 +38,8 @@ export class FootCops {
   private readonly patrolDraws = new Uint32Array(FOOT_COP_COUNT);
   /** The gap (m) `nearestOfCase` found. */
   nearestGap = Infinity;
+  /** The crowd second the car's cop began to get out of it. */
+  private outAt = -Infinity;
   private carHomeX = 0;
   private carHomeZ = 0;
   /** Per cop: where his beat starts, and the crowd second a car's knock leaves him off the street until. */
@@ -115,6 +121,24 @@ export class FootCops {
     }
     if (cop !== CAR_COP) this.mode[cop] = COP_MODE.patrol;
     else if (this.onStreet(cop)) this.mode[cop] = COP_MODE.returning;
+  }
+
+  /** Whether the car's cop sits in his car with nobody to see to. */
+  get isCarCopFree(): boolean {
+    return this.mode[CAR_COP] === COP_MODE.off;
+  }
+
+  /** The car's cop, put at the door (`emerge`), gets out of it from crowd second `seconds` on, facing `yaw`; then he runs for his case. */
+  getOut(yaw: number, seconds: number): void {
+    this.mode[CAR_COP] = COP_MODE.gettingOut;
+    this.outAt = seconds;
+    this.walkers.yaw[CAR_COP] = yaw;
+    this.walkers.speed[CAR_COP] = 0;
+  }
+
+  /** How far (s) the car's cop is into getting out at crowd second `seconds`, in the clip's own seconds; -1 while he does not. */
+  gettingOutFor(seconds: number): number {
+    return this.mode[CAR_COP] === COP_MODE.gettingOut ? Math.min(ACTIVITY_SECONDS.carOut, Math.max(0, seconds - this.outAt) * GET_OUT_HURRY) : -1;
   }
 
   /** The car's cop steps out of its car at (x, z) for case `caseIndex`. */
@@ -268,6 +292,10 @@ export class FootCops {
       case COP_MODE.tackle:
         this.walkers.speed[cop] = 0;
         this.walkers.face(cop, this.aimX[cop]!, this.aimZ[cop]!);
+        break;
+      case COP_MODE.gettingOut:
+        this.walkers.speed[cop] = 0;
+        if (stepIndex * CRIME_STEP_SECONDS >= this.outAt + GET_OUT_SECONDS) this.resume(cop);
         break;
       case COP_MODE.down:
         if (stepIndex * CRIME_STEP_SECONDS >= this.downUntil[cop]!) this.getUp(cop);

@@ -60,9 +60,12 @@ export class OpenWorldAuto {
   private framedCuts = -1;
   /** Whether the player held the view last frame (the camera was the orbit's), so this frame's release hands it back where it stands. */
   private wasHeld = false;
-  /** Q/E's walk: the subjects as they stood when it began, other players first (`withPeers`), then nearest the start first, and where in it the camera is. */
+  /** Q/E's walk: the subjects as they stood when it began, other players first (`withPeers`), then nearest the start first (or by `levelOf`), and where in it the camera is. */
   private readonly ring: AutoCandidates;
-  private readonly ringDistance: Float32Array;
+  /** What each is sorted by, least first: the squared distance (m²), or, with a stat picked, minus how much of it a person has. */
+  private readonly ringRank: Float32Array;
+  /** How much of the stat he sorts by a resident has (0 to 1); null: the walk goes by distance. */
+  private levelOf: ((resident: number) => number) | null = null;
   /** Per walk entry, 1 for another player's car: those come before everyone else. */
   private readonly ringPeer: Uint8Array;
   private ringCount = 0;
@@ -79,7 +82,7 @@ export class OpenWorldAuto {
     const capacity = sizes.residents + sizes.cops + sizes.cars + sizes.events;
     this.director = new AutoDirector(capacity, seed);
     this.ring = new AutoCandidates(capacity);
-    this.ringDistance = new Float32Array(capacity);
+    this.ringRank = new Float32Array(capacity);
     this.ringPeer = new Uint8Array(capacity);
     this.seed = seed;
     this.cam = new CityFilmCam(seed, (x, z, within) => this.scan.isSomebodyNear(x, z, within), roomsAt);
@@ -199,10 +202,13 @@ export class OpenWorldAuto {
 
   /**
    * Q/E: the next (`dir` 1) or the previous (-1) person, foot cop or driver (other players' cars first, `withPeers`) in the walk of the subjects by distance from where it began (the subject on screen, else (x, z)), which is kept between presses so a
-   * press back undoes a press on. The camera goes there and the director keeps it (`MANUAL_HOLD_SECONDS`). False when there is nobody to go to.
+   * press back undoes a press on. `levelOf`: how much of the stat he has picked a resident has; those who have any come first, most first, from the top at the first press. The camera goes there and the director keeps it (`MANUAL_HOLD_SECONDS`). False when there is nobody to go to.
    */
-  cycle(dir: 1 | -1, x: number, z: number): boolean {
-    if (this.ringAge > RING_STALE_SECONDS || this.ringCount === 0 || !this.ringHolds(this.director.kind, this.director.id)) this.buildRing(x, z);
+  cycle(dir: 1 | -1, x: number, z: number, levelOf: ((resident: number) => number) | null = null): boolean {
+    const isNewOrder = levelOf !== this.levelOf;
+    this.levelOf = levelOf;
+    if (isNewOrder || this.ringAge > RING_STALE_SECONDS || this.ringCount === 0 || !this.ringHolds(this.director.kind, this.director.id)) this.buildRing(x, z);
+    if (isNewOrder && levelOf !== null) this.ringAt = NO_SUBJECT;
     const count = this.ringCount;
     for (let tried = 0; tried < count; tried++) {
       this.ringAt = this.ringAt === NO_SUBJECT ? (dir > 0 ? 0 : count - 1) : (((this.ringAt + dir) % count) + count) % count;
@@ -235,18 +241,21 @@ export class OpenWorldAuto {
       const id = table.id[at]!;
       if (!WALKED.includes(kind) || !this.scan.poseOf(kind, id, this.ringPose)) continue;
       const distance = (this.ringPose.x - aroundX) ** 2 + (this.ringPose.z - aroundZ) ** 2;
-      const peer = this.scan.isPeer(kind, id) ? 1 : 0;
+      const person = this.levelOf === null ? -1 : this.scan.personOf(kind, id);
+      const level = person < 0 ? 0 : this.levelOf!(person);
+      const rank = level > 0 ? -level : distance;
+      const peer = this.levelOf === null && this.scan.isPeer(kind, id) ? 1 : 0;
       let into = kept++;
-      while (into > 0 && (this.ringPeer[into - 1]! < peer || (this.ringPeer[into - 1] === peer && this.ringDistance[into - 1]! > distance))) {
+      while (into > 0 && (this.ringPeer[into - 1]! < peer || (this.ringPeer[into - 1] === peer && this.ringRank[into - 1]! > rank))) {
         table.kind[into] = table.kind[into - 1]!;
         table.id[into] = table.id[into - 1]!;
-        this.ringDistance[into] = this.ringDistance[into - 1]!;
+        this.ringRank[into] = this.ringRank[into - 1]!;
         this.ringPeer[into] = this.ringPeer[into - 1]!;
         into--;
       }
       table.kind[into] = kind;
       table.id[into] = id;
-      this.ringDistance[into] = distance;
+      this.ringRank[into] = rank;
       this.ringPeer[into] = peer;
     }
     table.count = kept;

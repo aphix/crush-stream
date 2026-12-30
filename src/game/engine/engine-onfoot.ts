@@ -344,10 +344,12 @@ export class OnFootDirector {
     if (this.host.ragdolls.walkerTorso(_torso)) this.lead(_torso.x, _torso.z);
   }
 
-  /** The police pull him out of the car he drives: it stays where it stands, and he is on the street where his cop first leads him (`lead`). False when he drives none. */
+  /** The police pull him out of the car he drives or rides in: it stays where it stands, and he is on the street where his cop first leads him (`lead`). False when he sits in none. */
   private outOfTheCar(): boolean {
     const { seat } = this.host;
-    if (!this.host.openWorld() || !this.host.available() || seat.mode !== "drive") return false;
+    const rides = this.ride.seatedAsPassenger();
+    if (!this.host.openWorld() || !this.host.available() || (seat.mode !== "drive" && !rides)) return false;
+    this.ride.passenger = rides;
     this.flow.thrownOut(seat.carIndex);
     this.ride.dropOut();
     seat.esc();

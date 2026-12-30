@@ -1,5 +1,5 @@
 import { actorOfSubject } from "../civilians/civilian-constants.ts";
-import { COPS_PER_CASE, MAX_CASES, MAX_HELD, MAX_SUBJECTS, SUBJECTS_PER_CASE } from "./crime-constants.ts";
+import { COPS_PER_CASE, MAX_CASES, MAX_HELD, MAX_SUBJECTS, RESIDENT_CASES, SUBJECTS_PER_CASE } from "./crime-constants.ts";
 import type { Nerve } from "./offence-source.ts";
 
 /** An average person, sober. */
@@ -99,9 +99,15 @@ export class CaseTable {
     this.reportDue = new Int32Array(residentCount);
   }
 
-  freeCase(): number {
-    for (let caseIndex = 0; caseIndex < MAX_CASES; caseIndex++) if (this.phase[caseIndex] === CASE_PHASE.free) return caseIndex;
-    return -1;
+  /** A free case, -1 with none. Residents have `RESIDENT_CASES` of them at once and no more, so one is left for a player. */
+  freeCase(isPlayers = false): number {
+    let free = -1;
+    let residents = 0;
+    for (let caseIndex = MAX_CASES - 1; caseIndex >= 0; caseIndex--) {
+      if (this.phase[caseIndex] === CASE_PHASE.free) free = caseIndex;
+      else if (this.kind[caseIndex] !== CASE_KIND.player) residents++;
+    }
+    return isPlayers || residents < RESIDENT_CASES ? free : -1;
   }
 
   /** Takes subject slot `slot` for `resident`, an at-large suspect last seen at (x, z). */

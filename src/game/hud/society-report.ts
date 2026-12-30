@@ -27,6 +27,7 @@ import { isWanted } from "../ai/civilians/society-crime.ts";
 import { isAway } from "../ai/civilians/society-custody.ts";
 import { NEED_LABELS, clockAt, type LevelHud } from "./mind-readers.ts";
 import type { NeedleHud } from "./needle-report.ts";
+import type { RankingHud } from "./people-stats.ts";
 
 type CountHud = { label: string; count: number };
 
@@ -42,6 +43,8 @@ export type SocietyHud = {
   today: CountHud[];
   events: { resident: number; text: string }[];
   needle: NeedleHud | null;
+  /** Whom the player has lined up by a stat, null while he has not. */
+  ranking: RankingHud | null;
 };
 
 const LISTED = 4;
@@ -180,5 +183,6 @@ export function societyReport(state: CityState, tick: number, needle: NeedleHud 
     today: [...TODAY.map(({ label, code, also }) => ({ label, count: tally.today[code]! + (also === undefined ? 0 : tally.today[also]!) })), { label: "died", count: tally.dead.size }],
     events: tally.latest.map(({ resident, tick: at, code, subject }) => ({ resident, text: `${clockAt(state, at)} ${residentNameText(state, resident)} ${historyText(state, code, subject)}` })),
     needle,
+    ranking: null,
   };
 }
