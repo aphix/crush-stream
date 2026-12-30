@@ -551,6 +551,17 @@ export abstract class RagdollPool {
     return oldest;
   }
 
+  /** `d` is in the air, or on his feet: the damping of whoever has come down (`GROUND_LINEAR`) is off him. */
+  protected leaveGround(d: Doll): void {
+    if (!d.ground) return;
+    d.ground = false;
+    d.settled = false;
+    for (const b of d.bodies) {
+      b.setLinearDamping(AIR_LINEAR);
+      b.setAngularDamping(AIR_ANGULAR);
+    }
+  }
+
   /** Throw `t`'s dummy into slot `at` (-1: a free slot, else the oldest one's), to lie about `life` sim s (the throw's own `life`, else the pool's), in `dressed` (none: his car's driver's look); returns the slot. */
   spawn(t: Throw, at = -1, life = t.life ?? this.thrownLife, dressed: DriverLook | null = null): number {
     if (t.kept) this.releaseKept();
@@ -633,14 +644,7 @@ export abstract class RagdollPool {
     d.vel[2] = t.v.z;
     this.proxies.release(slot);
     for (let k = 0; k < PARTS.length; k++) this.vel[(slot * PARTS.length + k) * 4 + 3] = 3;
-    if (d.ground) {
-      d.ground = false;
-      d.settled = false;
-      for (const b of d.bodies) {
-        b.setLinearDamping(AIR_LINEAR);
-        b.setAngularDamping(AIR_ANGULAR);
-      }
-    }
+    this.leaveGround(d);
     // The pose one step before the release, along his launch motion: from the first frame he is drawn moving out of the
     // pane, one step behind the sim as on every later frame, not held at it until his first step (4 frames at 0.03× and
     // 60 Hz, 16 at 240).
