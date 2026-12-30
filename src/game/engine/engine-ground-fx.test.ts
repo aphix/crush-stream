@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { FIGURE_TIME } from "../present/dummy-jiggle.ts";
 import "../kernel/rapier-node.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
@@ -130,10 +131,12 @@ describe("given the game with its sound on", () => {
     return { feed: feed.mock.calls.at(-1)![1], camera: engine["view"].drive.land.rate, tyres: audio.mock.calls.at(-1)![8] };
   }
   const clocks = [
-    { it: "when it runs at a tenth of the speed, then a landing is timed at that rate by the feed, the camera and the tyres", playing: true, expectedRate: 0.1 },
-    { it: "when it is paused, then a landing's clock stands still for all three", playing: false, expectedRate: 0 },
+    { it: "when it runs at a tenth of the speed, then a landing is timed at that rate by the feed, the camera and the tyres, and the crowd walks at it", playing: true, expectedRate: 0.1 },
+    { it: "when it is paused, then a landing's clock stands still for all three, and so does the crowd's walk", playing: false, expectedRate: 0 },
   ] as const;
   for (const clock of clocks) {
+    // mutation: sed -i 's/^    FIGURE_TIME.walk = stepping ? FIGURE_TIME.scale : 0;/    FIGURE_TIME.walk = 1;/' src/game/engine/engine.ts
+    // mutation: sed -i 's/^    FIGURE_TIME.walk = stepping ? FIGURE_TIME.scale : 0;/    FIGURE_TIME.walk = FIGURE_TIME.scale;/' src/game/engine/engine.ts
     it(clock.it, () => {
       Object.assign(engine["clock"], { timeScale: 0.1, targetScale: 0.1, userTimeScale: 0.1 });
       engine.audioOn = true;
@@ -143,6 +146,7 @@ describe("given the game with its sound on", () => {
         expect(rates.feed, "the feed's rate").toBeCloseTo(clock.expectedRate, 6);
         expect(rates.camera, "the camera's rate").toBe(rates.feed);
         expect(rates.tyres, "the tyres' rate").toBe(rates.feed);
+        expect(FIGURE_TIME.walk, "the crowd's rate").toBeCloseTo(clock.expectedRate, 6);
       } finally {
         engine.audioOn = false;
         engine.playing = true;

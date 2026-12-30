@@ -3,7 +3,7 @@ import { acos, asin, atan, abs, cameraProjectionMatrix, cameraViewMatrix, clamp,
 import { NodeMaterial, type Node, type TextureNode } from "three/webgpu";
 import { BACKDROP_NODE_PATCH, FAR_DEPTH as BACKDROP_FAR_DEPTH } from "./sky-backdrop.ts";
 import { FAR_DEPTH, MID_ELEVATION, SKY_DOME_NAME, SKY_DOME_PORT } from "./sky-dome.ts";
-import { CLOUD_DRIFT, CLOUD_SCALE, DECK, EARTHSHINE, FLASH, MOON_DROWNS, MOON_GAIN, MOON_HALO, MOON_LIMB, MOON_RADIUS, MOON_TINTS, STAR_CELLS, SUN_DISC, SUN_GLOW, SUN_RADIUS } from "./sky-procedural.ts";
+import { CLOUD_DRIFT, CLOUD_SCALE, DECK, EARTHSHINE, FLASH, MOON_DROWNS, MOON_GAIN, MOON_HALO, MOON_LIMB, MOON_TINTS, STAR_CELLS, SUN_DISC, SUN_GLOW, SUN_RADIUS } from "./sky-procedural.ts";
 import { skipToneMapping } from "./untoned-nodes.ts";
 
 const TURN = 2 * Math.PI;
@@ -103,6 +103,7 @@ function uniformsOf(source: THREE.ShaderMaterial) {
     fog: number("uFog"),
     moon: number("uMoon"),
     moonLight: direction("uMoonLight"),
+    moonRadius: number("uMoonRadius"),
   };
 }
 
@@ -129,7 +130,7 @@ type MoonDrawn = { light: Node<"vec3">; starry: Node<"float"> };
 /** The moon on the light's direction, `seen` (0-1) through the clouds and the hour. Its derivatives are kept as variables, taken before the branch on the disc. */
 function moonOver(u: SkyUniforms, map: TextureNode, d: Node<"vec3">, seen: Node<"float">): MoonDrawn {
   const right = vec3(u.sun.z.negate(), 0, u.sun.x).div(max(length(u.sun.xz), 0.001)).toVar("moonRight");
-  const p = vec2(dot(d, right), dot(d, cross(right, u.sun))).div(MOON_RADIUS).toVar("moonPlane");
+  const p = vec2(dot(d, right), dot(d, cross(right, u.sun))).div(u.moonRadius).toVar("moonPlane");
   const rim = length(p).toVar("moonRim");
   const pixel = max(fwidth(rim), 1e-4).toVar("moonPixel");
   const across = dFdx(p).mul(0.5).toVar("moonAcross");
@@ -141,7 +142,7 @@ function moonOver(u: SkyUniforms, map: TextureNode, d: Node<"vec3">, seen: Node<
   If(disc.greaterThan(0), () => {
     light.addAssign(moonSurface(u, map, p, across, down).mul(disc));
   });
-  const drowned = max(disc, ahead.mul(full).mul(exp(rim.div(-MOON_DROWNS))));
+  const drowned = max(disc, ahead.mul(full).mul(exp(rim.mul(u.moonRadius).div(-MOON_DROWNS))));
   return { light: light.mul(seen), starry: u.moon.mul(drowned).oneMinus() };
 }
 

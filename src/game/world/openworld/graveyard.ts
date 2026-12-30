@@ -57,10 +57,11 @@ export function stoneSpot(plot: Plot, grave: number, out: GravePoint): void {
   plotPoint(plot, rowDeep(grave), columnAcross(grave), out);
 }
 
-/** Where mourner `spot` (0 to `MOURNER_SPOTS` - 1) of stone `grave` stands, facing it: the first in the middle of the front row. */
+/** Where mourner `spot` (0 to `MOURNER_SPOTS` - 1) of stone `grave` stands, facing it: the first in the middle of the front row, the second row in the gaps between the first's shoulders. */
 function mournerSpot(plot: Plot, grave: number, spot: number, out: GravePoint): void {
   const place = spot % MOURNERS_A_ROW;
-  const aside = (place % 2 === 0 ? 1 : -1) * (Math.floor(place / 2) + 0.5) * MOURNER_PITCH;
+  const fromMiddle = spot < MOURNERS_A_ROW ? Math.floor(place / 2) + 0.5 : Math.ceil(place / 2);
+  const aside = (place % 2 === 0 ? 1 : -1) * fromMiddle * MOURNER_PITCH;
   plotPoint(plot, rowDeep(grave) - MOURNER_ROWS[Math.floor(spot / MOURNERS_A_ROW)]!, columnAcross(grave) + aside, out);
 }
 

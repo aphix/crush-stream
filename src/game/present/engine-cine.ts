@@ -818,13 +818,13 @@ export class Cinematics {
     return on;
   }
 
-  /** Where the middle of `camera`'s view meets the ground, no further than `SEEN_AHEAD` or, from above, `SEEN_FROM_ABOVE` (level): a scratch, good until the next call. */
-  groundSeen(camera: THREE.Camera): THREE.Vector3 {
+  /** Where the middle of `camera`'s view meets the ground, no further than `ahead` m or, from above, `SEEN_FROM_ABOVE` (level): a scratch, good until the next call. */
+  groundSeen(camera: THREE.Camera, ahead = SEEN_AHEAD): THREE.Vector3 {
     const { position } = camera;
     camera.getWorldDirection(_seen);
     const level = hypot2(_seen.x, _seen.z);
     const over = Math.max(0, position.y - activeGround().heightAt(position.x, position.z));
-    const far = _seen.y < 0 ? Math.min(Math.max(SEEN_AHEAD, SEEN_FROM_ABOVE * over), (over * level) / -_seen.y) : SEEN_AHEAD;
+    const far = _seen.y < 0 ? Math.min(Math.max(ahead, SEEN_FROM_ABOVE * over), (over * level) / -_seen.y) : ahead;
     const share = level > 0 ? far / level : 0;
     return _seen.set(position.x + _seen.x * share, 0, position.z + _seen.z * share);
   }

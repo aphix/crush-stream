@@ -6,15 +6,15 @@ import { activeGround } from "../world/ground.ts";
 import { heightInto, PQ_SIZE, PQ_X, PQ_Y, PQ_Z } from "../world/surfaces.ts";
 import { FOOTPRINT, FP, FP_FLOATS, KIND } from "./snow-tracks.ts";
 
-/** What takes the footprint in `FOOTPRINT` into the snow: `SkidMarks`. */
-export type SnowPrinter = { print(kind: number): void };
+/** What takes the footprint in `FOOTPRINT` into the snow: `SkidMarks`. `agains` counts how often it has lost prints or they have been snowed on: whatever still stands in one presses it again. */
+export type SnowPrinter = { print(kind: number): void; readonly agains?: number };
 
-/** A thing that has moved this far (m), sunk this much further (a share) or turned past this cosine presses anew. */
+/** A thing that has moved this far (m), grown as much, sunk this much further (a share) or turned past this cosine presses anew. */
 const STIRRED = { moved: 0.05, sunk: 0.06, turned: 0.985 } as const;
 /** Further than this (m) between two frames it was put there, not dragged. */
 const JUMPED = 3;
 /** The ground is asked from this far (m) over a thing's middle: a car's roof or a deck above it is not what it lies on. */
-const ASK_OVER = 0.3;
+export const ASK_OVER = 0.3;
 /** A wheel whose axle is steeper than this lies on its face. */
 const ON_ITS_FACE = 0.7;
 
@@ -55,6 +55,15 @@ export class SnowPress {
     this.rows[key * ROW + POSE + FP.deep] = 0;
   }
 
+  /** Whether thing `key` is down in the snow; where its print is (x, how deep, z) goes into `out` from `from`. */
+  at(key: number, out: Float64Array, from: number): boolean {
+    const print = key * ROW + POSE;
+    out[from] = this.rows[print + FP.x]!;
+    out[from + 1] = this.rows[print + FP.deep]!;
+    out[from + 2] = this.rows[print + FP.z]!;
+    return out[from + 1]! > 0;
+  }
+
   /** Every print whose thing still lies in it is laid again: the map lost it, or it has been snowed on. */
   again(): void {
     const { rows } = this;
@@ -78,8 +87,14 @@ export class SnowPress {
     rows[row + 4] = turn.y;
     rows[row + 5] = turn.z;
     rows[row + 6] = turn.w;
+    this.leave(key, shadowOf(at, turn, half, disk));
+  }
+
+  /** `FOOTPRINT` is thing `key`'s now, of `kind`, `deep` 0 for none: printed if it is another than its last, with the trough it was dragged in from there. */
+  leave(key: number, kind: number): void {
+    const { rows } = this;
+    const row = key * ROW;
     const last = row + POSE;
-    const kind = shadowOf(at, turn, half, disk);
     if (FOOTPRINT[FP.deep]! <= 0) {
       rows[last + FP.deep] = 0;
       return;
@@ -89,7 +104,8 @@ export class SnowPress {
     const dz = FOOTPRINT[FP.z]! - rows[last + FP.z]!;
     const moved = wasDown ? hypot2(dx, dz) : 0;
     const alike = Math.abs(FOOTPRINT[FP.dirX]! * rows[last + FP.dirX]! + FOOTPRINT[FP.dirZ]! * rows[last + FP.dirZ]!);
-    if (wasDown && moved < STIRRED.moved && FOOTPRINT[FP.deep]! < rows[last + FP.deep]! + STIRRED.sunk && alike > STIRRED.turned) return;
+    const grown = Math.max(FOOTPRINT[FP.long]! - rows[last + FP.long]!, FOOTPRINT[FP.wide]! - rows[last + FP.wide]!);
+    if (wasDown && moved < STIRRED.moved && grown < STIRRED.moved && FOOTPRINT[FP.deep]! < rows[last + FP.deep]! + STIRRED.sunk && alike > STIRRED.turned) return;
     const wasDeep = rows[last + FP.deep]!;
     for (let k = 0; k < FP_FLOATS; k++) rows[last + k] = FOOTPRINT[k]!;
     rows[row + KIND_AT] = kind;
@@ -99,11 +115,11 @@ export class SnowPress {
     TOLD[WAY_Z] = dz / moved;
     TOLD[MOVED] = moved;
     FOOTPRINT[FP.deep] = Math.min(FOOTPRINT[FP.deep]!, wasDeep);
-    this.drag();
+    this.drag(kind === KIND.scrape ? KIND.scrape : KIND.box);
   }
 
-  /** The trough from the last print to the one in `FOOTPRINT`, `TOLD`'s way and length back, where the two do not cover it. */
-  private drag(): void {
+  /** The trough, a `kind`, from the last print to the one in `FOOTPRINT`, `TOLD`'s way and length back, where the two do not cover it. */
+  private drag(kind: number): void {
     const f = FOOTPRINT;
     const wayX = TOLD[WAY_X]!;
     const wayZ = TOLD[WAY_Z]!;
@@ -118,7 +134,7 @@ export class SnowPress {
     f[FP.dirZ] = wayZ;
     f[FP.long] = moved / 2;
     f[FP.wide] = wide;
-    this.printer.print(KIND.box);
+    this.printer.print(kind);
   }
 }
 

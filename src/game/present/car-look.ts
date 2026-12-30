@@ -136,9 +136,9 @@ function firstWear(car: DeformableCar): Worn {
   for (const mesh of [m.body, m.hood, m.trunk, ...m.doors]) mesh.onBeforeRender = handTorn;
   const w: Worn = {
     uniforms: sprayUniforms(CAR_SPRAY, BARE_SPRAY, 1, { map: BARE_SPRAY_DEPTH, band: CAR_SPRAY_DEPTH_BAND, torn }),
-    hood: makePaintMaterial(base.body, car.style.paintFinish),
-    trunk: makePaintMaterial(base.body, car.style.paintFinish),
-    doors: makePaintMaterial(base.doors, car.style.paintFinish),
+    hood: makePaintMaterial(base.body, car.style.paintFinish, car.standingSnow),
+    trunk: makePaintMaterial(base.body, car.style.paintFinish, car.standingSnow),
+    doors: makePaintMaterial(base.doors, car.style.paintFinish, car.standingSnow),
     bumpers: m.bumpers,
     base,
   };

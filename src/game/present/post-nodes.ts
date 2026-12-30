@@ -1,7 +1,7 @@
 import type * as THREE from "three";
-import { clamp, dot, Fn, fract, If, ivec2, length, max, min, mix, renderOutput, screenCoordinate, smoothstep, step, texture, uniform, uv, vec3, vec4 } from "three/tsl";
+import { clamp, dot, Fn, fract, If, ivec2, length, max, mix, renderOutput, screenCoordinate, smoothstep, step, texture, uniform, uv, vec3, vec4 } from "three/tsl";
 import type { Node, TextureNode, UniformNode } from "three/webgpu";
-import { bloom } from "three/addons/tsl/display/BloomNode.js";
+import { BloomChain } from "./bloom-nodes.ts";
 import { BLUE_NOISE, BLUE_NOISE_SIZE } from "./blue-noise.ts";
 import { BOOST_ZOOM_FULL_RADIUS } from "./boost-zoom.ts";
 import { POST_LOOK } from "./engine-post.ts";
@@ -14,10 +14,6 @@ const LUMA = [0.2126, 0.7152, 0.0722] as const;
 const NOISE_HALF_STEP = 0.5 / 255;
 /** The chromatic punch moves the red and blue taps this far (UV) at full strength, from the screen centre. */
 const PUNCH_SHIFT = 0.02;
-/** The brightest a bloom tap may be: one firefly cannot light the chain. */
-const BLOOM_TAP_CAP = 24;
-/** The bloom prefilter's knee, as a share of its threshold. */
-const BLOOM_KNEE = 0.1;
 /** The grade's warm highlights and cool shadows (display space), blended by luminance between `GRADE_MID_LOW` and `GRADE_MID_HIGH`. */
 const GRADE_COOL = [0.96, 0.99, 1.05] as const;
 const GRADE_WARM = [1.04, 1.0, 0.95] as const;
@@ -30,16 +26,6 @@ const LETTERBOX_HALF = 0.128;
 function driven(read: () => number): UniformNode<"float"> {
   return uniform(0).onRenderUpdate(read);
 }
-
-/** The bloom prefilter of the GLSL chain: taps capped, then everything over the threshold through a soft knee on the brightest channel. */
-const prefilter = Fn(({ input, threshold }: { input: Node<"vec4">; threshold: Node<"float"> }) => {
-  const tap = min(input.rgb, BLOOM_TAP_CAP);
-  const brightest = max(tap.r, max(tap.g, tap.b));
-  const knee = threshold.mul(BLOOM_KNEE);
-  const soft = clamp(brightest.sub(threshold).add(knee), 0, knee.mul(2));
-  const smooth = soft.mul(soft).div(knee.mul(4).add(1e-4));
-  return vec4(tap.mul(max(smooth, brightest.sub(threshold)).div(max(brightest, 1e-4))), 1);
-});
 
 /** What the chain is built from: the frame's colour (upscaled or not), the render-resolution scene to take bloom and the boost's taps from, the strengths, and the scene's motion where the picture is smeared by it. */
 type PostInputs = { colour: Node<"vec4">; scene: TextureNode; kind: Exclude<PostKind, "none">; drive: PostDrive; motion?: SceneMotion | null };
@@ -66,9 +52,7 @@ export function postStrengths(drive: PostDrive): PostStrengths {
 
 /** The composite as TSL: radial blur (high), chromatic punch, bloom, flash, the renderer's tone mapping and sRGB, the grade, the vignette, letterbox and blue-noise grain. Returns the display-space frame. */
 export function composeFrame({ colour, scene, kind, drive, motion = null }: PostInputs, toneMapping: THREE.ToneMapping, outputColorSpace: string): { output: Node<"vec4">; dispose(): void } {
-  const bloomNode = bloom(scene, 1, 0, POST_LOOK.threshold);
-  bloomNode.highPassFn = prefilter;
-  bloomNode.setResolutionScale(POST_LOOK.firstMipShare[kind]);
+  const bloom = new BloomChain(scene, kind);
   const strengths = postStrengths(drive);
   const center = uniform(drive.center);
   const position = uv();
@@ -104,7 +88,7 @@ export function composeFrame({ colour, scene, kind, drive, motion = null }: Post
       hdr.r.assign(max(hdr.r.add(red).sub(still.r), 0));
       hdr.b.assign(max(hdr.b.add(blue).sub(still.b), 0));
     });
-    const lit = hdr.add(bloomNode.rgb.mul(strengths.bloom)).mul(strengths.flash.add(1));
+    const lit = hdr.add(bloom.rgb.mul(strengths.bloom)).mul(strengths.flash.add(1));
     const display = renderOutput(vec4(lit, 1), toneMapping, outputColorSpace).rgb;
     const luma = dot(display, vec3(...LUMA));
     const saturated = mix(vec3(luma), display, strengths.saturation);
@@ -116,5 +100,5 @@ export function composeFrame({ colour, scene, kind, drive, motion = null }: Post
     const bars = step(strengths.letterbox.mul(-LETTERBOX_HALF).add(0.5), fromCentre.y.abs()).oneMinus();
     return vec4(curved.mul(vignette).mul(bars).add(noise.sub(0.5).mul(strengths.grain)), 1);
   });
-  return { output: frame(), dispose: () => bloomNode.dispose() };
+  return { output: frame(), dispose: () => bloom.dispose() };
 }

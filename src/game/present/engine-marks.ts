@@ -7,9 +7,12 @@ import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
 import { BASE_SLOTS, SLOTS } from "./ragdoll-config.ts";
 import { FOOTPRINT, FP, KIND, LEAST_HALF, MARK_TEXEL, SHOE, SNOW_MAP_UNIFORMS, SNOW_TREAD_GLSL, SnowTracks } from "./snow-tracks.ts";
 import { SnowPress } from "./snow-press.ts";
+import { SnowScrapes } from "./snow-scrapes.ts";
+import { SnowWrecks } from "./snow-wrecks.ts";
+import { HEEL } from "./walker-rocker.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
-import { LOOSE_BODIES } from "../vehicle/part-state.ts";
+import { LOOSE_BODIES, PART_SLOTS } from "../vehicle/part-state.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { PLATFORM_TYRE } from "../kernel/rig-spec.ts";
 import { MIN_SIM_DT } from "./constants.ts";
@@ -232,7 +235,7 @@ interface TreadingWalker {
   readonly active: boolean;
   readonly hasGait: boolean;
   readonly state: string;
-  readonly gait: { readonly touchdowns: Uint32Array; readonly plant: Float64Array; readonly size: number };
+  readonly gait: { readonly touchdowns: Uint32Array; readonly plant: Float64Array; readonly planted: Uint8Array; readonly pivot: Uint8Array; readonly size: number };
   readonly loco: { readonly yaw: number };
   readonly floor: { indoors(x: number, y: number, z: number): boolean };
 }
@@ -295,9 +298,13 @@ export class SkidMarks {
   private readonly stepsSeen = new Int32Array(SLOTS * 2).fill(-1);
   /** Their shapes near the shot, where the tier draws the snow's relief. */
   private readonly fine: SnowTracks;
-  /** What lies in the snow or is dragged through it: the dummies' parts, the cars' loose parts and wheels, the knocked props (`PropTumble`, which says when one moves). */
+  /** What lies in the snow or is dragged through it: the dummies' parts, the cars' popped wheels and what else of them flies as a box, the knocked props (`PropTumble`, which says when one moves). */
   private readonly bodies = new SnowPress(SLOTS * PARTS.length, this);
   private readonly debris = new SnowPress(MAX_CARS * LOOSE_BODIES, this);
+  /** The cars' torn panels and bumpers. */
+  private readonly shells = new SnowScrapes(MAX_CARS * PART_SLOTS, this);
+  /** The cars' own bodies, where they are off their wheels. */
+  private readonly wrecks = new SnowWrecks(MAX_CARS, this);
   readonly props = new SnowPress(0, this);
   /** The prams' wheels (`LifeArt`). */
   readonly prams = new SnowPress(0, this);
@@ -310,6 +317,8 @@ export class SkidMarks {
   private readonly uFade = { value: new THREE.Vector4(FADE_STEP, FADE_STEP, FADE_STEP, FADE_STEP) };
   private fades = 0;
   private fadesSince = 0;
+  /** How often the map has lost prints or they have been snowed on (`SnowPrinter`). */
+  agains = 0;
   /** Per wheel slot, and again for its strip in the snow: the end edge of its last stamp (left x, z, right x, z), where the next one starts while `joinedWidth` matches. */
   private readonly edge: Float32Array;
   /** Per strip as `edge`: the width of the stamp it queued last frame, 0 when it queued none (its strip starts afresh). */
@@ -583,7 +592,7 @@ export class SkidMarks {
     const q = this.quads++;
     const long = Math.max(LEAST_HALF, f[FP.long]!);
     const wide = Math.max(LEAST_HALF, f[FP.wide]!);
-    const deep = f[FP.deep]! * Math.min(1, f[FP.long]! / LEAST_HALF);
+    const deep = f[FP.deep]! * Math.min(1, f[FP.long]! / LEAST_HALF) * (kind === KIND.scrape ? Math.min(1, f[FP.wide]! / LEAST_HALF) : 1);
     for (let corner = 0; corner < 4; corner++) {
       const along = corner < 2 ? -long : long;
       const edge = corner === 0 || corner === 3 ? -1 : 1;
@@ -603,6 +612,8 @@ export class SkidMarks {
       if (this.snowed) {
         this.bodies.reset();
         this.debris.reset();
+        this.shells.reset();
+        this.wrecks.reset();
       }
       this.snowed = false;
       return;
@@ -624,21 +635,27 @@ export class SkidMarks {
     }
     for (let c = 0; c < MAX_CARS; c++) {
       const car = cars[c];
+      this.wrecks.lie(c, car);
       for (let b = 0; b < LOOSE_BODIES; b++) {
         const loose = car?.looseBody(b) ?? null;
         if (loose === null) {
           this.debris.lift(c * LOOSE_BODIES + b);
+          if (b < PART_SLOTS) this.shells.lift(c * PART_SLOTS + b);
           continue;
         }
         const { shape, object } = loose;
+        if (shape.shell) {
+          this.shells.touch(c * PART_SLOTS + b, object, shape);
+          continue;
+        }
         _q.copy(shape.centre).applyQuaternion(object.quaternion).add(object.position);
-        this.debris.touch(c * LOOSE_BODIES + b, _q, object.quaternion, shape.half, !shape.box && !shape.shell);
+        this.debris.touch(c * LOOSE_BODIES + b, _q, object.quaternion, shape.half, !shape.box);
       }
     }
   }
 
-  /** Once a frame: every foot of `walkers` that came down since the last leaves its print in the snow under the sky. */
-  walk(walkers: readonly TreadingWalker[]): void {
+  /** Once a frame: every foot of `walkers` that came down since the last, or stands where nothing has seen it come down (he got out, got up, or his prints were lost), leaves its print in the snow under the sky. One of the `dummies` that is not drawn leaves none: a figure is drawn in his place, whose feet print. */
+  walk(walkers: readonly TreadingWalker[], dummies: Pick<LyingDummies, "isPosed">): void {
     if (!this.on || MATERIAL_SNOW.value === 0) {
       this.stepsSeen.fill(-1);
       this.afoot = false;
@@ -653,11 +670,13 @@ export class SkidMarks {
     const seen = this.stepsSeen;
     for (let foot = 0, feet = Math.min(walkers.length * 2, seen.length); foot < feet; foot++) {
       const walker = walkers[foot >> 1]!;
-      const count = walker.active && walker.hasGait ? walker.gait.touchdowns[foot & 1]! : -1;
+      const { plant, planted, pivot, touchdowns } = walker.gait;
+      const count = walker.active && walker.hasGait && walker.state === "stand" && dummies.isPosed(foot >> 1) ? touchdowns[foot & 1]! : -1;
       const before = seen[foot]!;
+      // One nobody saw come down must be flat on the ground now; up on its toe its point is not its heel's, and its next step prints.
+      const isDown = before >= 0 || (planted[foot & 1] === 1 && pivot[foot & 1] === HEEL);
       seen[foot] = count;
-      if (before < 0 || count < 0 || before === count) continue;
-      const { plant } = walker.gait;
+      if (count < 0 || before === count || !isDown) continue;
       const o = (foot & 1) * 3;
       const x = plant[o]!;
       const z = plant[o + 2]!;
@@ -716,8 +735,12 @@ export class SkidMarks {
       this.fadesSince = 0;
       this.bodies.again();
       this.debris.again();
+      this.shells.again();
+      this.wrecks.again();
       this.props.again();
       this.prams.again();
+      this.agains++;
+      this.stepsSeen.fill(-1);
     }
     if (!wiped && !fade && !fineMoved && this.quads === 0) return;
     const full = this.quads + this.wheels.slip.length * (MATERIAL_SNOW.value > 0 ? 2 : 1) + (MATERIAL_SNOW.value > 0 ? PRINTS_A_FRAME : 0) > this.cap;

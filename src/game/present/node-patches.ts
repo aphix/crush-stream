@@ -1,4 +1,5 @@
 import { provideSurfaceNodes } from "../vehicle/material-class-nodes.ts";
+import { provideStandingSnowNodes } from "../vehicle/standing-snow-nodes.ts";
 import { provideCardboardNodes } from "./cardboard-nodes.ts";
 import { provideCarLookNodes } from "./car-look-nodes.ts";
 import { provideDebrisNodes } from "./debris-nodes.ts";
@@ -21,6 +22,7 @@ export function provideNodePatches(): void {
   provideGroundNodes();
   provideCarLookNodes();
   provideFacadeNodes();
+  provideStandingSnowNodes();
   provideFigureNodes();
   provideFadeNodes();
   provideUltraNodes();

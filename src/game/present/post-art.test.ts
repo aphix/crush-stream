@@ -19,8 +19,8 @@ import { TrafficLightArt } from "./traffic-lights.ts";
 
 /** Everything on a post stands within this far (m, plan) of its foot: a signal's head and signs, a street sign's names. */
 const ON_POST = 1.5;
-/** What a signal carries: its pole, its head, four lamps, two signs and their two backs. */
-const ON_SIGNAL = 10;
+/** What a signal carries: its pole, its head, four lamps, the turn's arrow, two signs and their two backs. */
+const ON_SIGNAL = 11;
 const SIGNAL = "a traffic signal";
 const LEAN = 0.36;
 

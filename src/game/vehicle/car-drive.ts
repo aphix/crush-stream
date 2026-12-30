@@ -142,6 +142,7 @@ function idleDriveState(d: DeformableCar["drive"]): void {
   d.ebrakeK = 0;
   d.boostK = 0;
   d.neutral = false;
+  d.feathers = false;
 }
 
 /** applyDrive's pedals: speed along the nose (`_pedal` layout above). */
@@ -301,7 +302,7 @@ export function applyDrive(car: DeformableCar, input: DriveInput, dt: number, to
   const boost = d.boostK;
   // The pedals as commanded (a replay re-applies them to the same wheels): what the wheels do with them is `wheelLoss`'s.
   d.throttle = throttle; d.steer = command; d.brake = brake;
-  d.ebrake = input.ebrake; d.boost = boosting; d.neutral = input.neutral === true;
+  d.ebrake = input.ebrake; d.boost = boosting; d.neutral = input.neutral === true; d.feathers = false;
   car.refreshBasis();
   const fx0 = car.fwdFlat.x;
   const fz0 = car.fwdFlat.z;
@@ -351,7 +352,8 @@ export function applyDrive(car: DeformableCar, input: DriveInput, dt: number, to
   _pedal[15] = rollingOver(crr);
   _pedal[16] = crr * FRICTION_G;
   _pedal[18] = 1 - DRIVE.iceBrake * (1 - ground.slick);
-  _pedal[19] = feathers && ground.slick < 1 ? 1 : 0;
+  d.feathers = feathers && ground.slick < 1;
+  _pedal[19] = d.feathers ? 1 : 0;
   pedals(car.frame, k, dmg, input, _pedal);
   const top = _pedal[7]!;
   const speed = _pedal[8]!;
