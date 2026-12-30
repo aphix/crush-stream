@@ -267,8 +267,8 @@ export const EVENT_KINDS = {
   footChase: { about: "the cops were sent after a player on foot", remark: null, brain: [] },
   footArrest: { about: "a cop has a player on foot in custody", remark: null, brain: [] },
   // CityServices
-  serviceCar: { about: "which car is the bus, the rubbish truck or the street sweeper", remark: null, brain: [] },
-  serviceOut: { about: "the bus, the rubbish truck or the street sweeper came to grief", remark: null, brain: ["ai/civilians/society-outage.ts#applyServiceOut"] },
+  serviceCar: { about: "which car is the bus, the rubbish truck, the street sweeper or the ice cream truck", remark: null, brain: [] },
+  serviceOut: { about: "the bus, the rubbish truck, the street sweeper or the ice cream truck came to grief", remark: null, brain: ["ai/civilians/society-outage.ts#applyServiceOut"] },
   // Hands
   litterDown: { about: "a player left something lying", remark: null, brain: [`${EVENTS}applyLitter`] },
   litterUp: { about: "a player picked something up", remark: null, brain: [`${EVENTS}applyLitter`] },
@@ -304,11 +304,13 @@ export const EVENT_KINDS = {
   fell: { about: "someone was knocked off their feet and gets up again", remark: "someone taking a fall", brain: ["ai/civilians/society-falls.ts#applyFall"] },
   // TowTruck
   towOut: { about: "a resident drives the garage's tow truck out", remark: null, brain: [TOW_OUT] },
-  towIn: { about: "the garage's tow truck or the street sweeper is in, and its driver has the rest of her day", remark: null, brain: ["ai/civilians/society-tow.ts#applyTowIn"] },
+  towIn: { about: "the garage's tow truck, the street sweeper or the ice cream truck is in, and its driver has the rest of her day", remark: null, brain: ["ai/civilians/society-tow.ts#applyTowIn"] },
   // StreetSweeper
   sweepOut: { about: "a resident drives the city's street sweeper out", remark: null, brain: [TOW_OUT] },
   // The dog of somebody under arrest
   cuffed: { about: "someone out with a dog has the cuffs on, before she is led away", remark: null, brain: ["ai/civilians/society-dog-walks.ts#slipLeash"] },
+  // IceCream
+  iceOut: { about: "a resident drives the ice cream truck out", remark: null, brain: [TOW_OUT] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 /**
@@ -462,6 +464,8 @@ export const LOG_EVENTS = {
   warnedRadio: { about: "warned the radio of the police", mood: M.proud },
   laidLow: { about: "stayed off the air for a night after a warning", mood: M.worried, stress: 0.05 },
   radioFined: { about: "was fined for the pirate radio", mood: M.angry, stress: 0.2 },
+  // IceCream
+  iceCreamOut: { about: "drove the ice cream truck round", mood: M.happy, stress: -0.05 },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
 /** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open); `meals` the hours [from, to) it cooks in, none for a place with no kitchen; `adults`: nobody under age goes in, as a guest or to work. */

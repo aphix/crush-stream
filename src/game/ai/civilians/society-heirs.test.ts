@@ -10,6 +10,7 @@ import { EVENT_CODE, VISIT_BASE } from "./civilian-names.ts";
 import { holderOf, learnerOf, learnsOf, roleOf, STAGE } from "./civilian-roles.ts";
 import { runTicks, stateDigest } from "./civilian-run.test-util.ts";
 import { ageOf, isNamed, type CityState } from "./civilian-state.ts";
+import { SERVICE } from "./litter-table.ts";
 import { SIGN } from "./feed-shown.ts";
 import { isSignUp, radioHome, radioRole } from "./feed-signs.ts";
 import { hostOnAir } from "./society-awake.ts";
@@ -218,6 +219,12 @@ function asSavedBefore(state: CityState): void {
     if (resident < state.cast.length) state.ints[base + RESIDENT_INT.birthDay] = birthDayFor(state.cast[resident]!.member.age, 0);
   }
   for (const slot of codeSlots(state)) if (state.ints[slot]! >= VISIT_BASE) state.ints[slot]! -= VISIT_BASE - (EVENT_CODE.sweptOut + 1);
+  forgetIceCream(state);
+}
+
+/** The litter table of a city saved before the ice cream truck: one service less. */
+function forgetIceCream({ litter }: CityState): void {
+  Object.assign(litter, { ints: litter.ints.filter((_, at) => at !== SERVICE.iceCream) });
 }
 
 describe("given a city saved on its fifth day, before stories were handed on", () => {
@@ -241,12 +248,31 @@ describe("given a city saved on its fifth day, before stories were handed on", (
     expect(years()[dee]! - then, "Dee's years in a week").toBe(7);
   });
 
-  // mutation: sed -i 's/^    updateCode(state, base + RESIDENT_INT.moodEvent);$//; s/^    for (let line = 0; line < LOG_LINES; line++) updateCode.*$//' src/game/ai/civilians/society-heirs.ts
+  // mutation: sed -i 's/^  if (isOlder) moveVisits(state, hasNoStories ? VISITS_BEFORE_HEIRS : VISITS_BEFORE_ICE_CREAM);/  void isOlder;/' src/game/ai/civilians/society-heirs.ts
   it("when it is loaded, then every line of everybody's life reads as it did", () => {
     const loaded = cityOf(1);
     takeCity(loaded, packCity(before, NO_LOG));
     const read = people(loaded).map((resident) => historyLines(loaded, resident).join("; "));
     expect(read.filter((feed, at) => feed !== feeds[at]).slice(0, 3).join(" | ")).toBe("");
     expect(feeds.some((feed) => feed.length > 0), "control: they have lines").toBe(true);
+  });
+});
+
+describe("given a city saved on its fifth day, after stories were handed on and before the ice cream truck", () => {
+  // mutation: sed -i 's/^const VISITS_BEFORE_ICE_CREAM = 129;/const VISITS_BEFORE_ICE_CREAM = 114;/' src/game/ai/civilians/society-heirs.ts
+  // mutation: sed -i 's/ 0, \.\.\.litter.subarray(SERVICE.iceCream));/ ...litter.subarray(SERVICE.iceCream), 0);/' src/game/ai/civilians/city-snapshot.ts
+  it("when it is loaded, then every line of everybody's life reads as it did, and the bins are as full and the pieces lie where they did", () => {
+    const saved = cityOf(1);
+    runTicks(saved, 5 * TICKS_PER_GAME_DAY);
+    const linesOf = (state: CityState): string[] => people(state).map((resident) => historyLines(state, resident).join("; "));
+    const feeds = linesOf(saved);
+    const streets = saved.litter.ints.slice(saved.litter.binBase).join();
+    for (const slot of codeSlots(saved)) if (saved.ints[slot]! >= VISIT_BASE) saved.ints[slot]! -= 1;
+    forgetIceCream(saved);
+    const state = cityOf(1);
+    const taken = takeCity(state, packCity(saved, NO_LOG));
+    expect(typeof taken, String(taken)).not.toBe("string");
+    expect(linesOf(state).filter((feed, at) => feed !== feeds[at]).slice(0, 3).join(" | ")).toBe("");
+    expect(state.litter.ints.slice(state.litter.binBase).join() === streets, "the bins and the pieces").toBe(true);
   });
 });

@@ -120,6 +120,7 @@ export const LOG_SHOWN: Readonly<Record<Exclude<keyof typeof LOG_EVENTS, "none">
   carStolen: act("recoil"),
   towedOut: act("stretch"),
   sweptOut: act("stretch"),
+  iceCreamOut: act("stretch"),
   gotAway: { signs: [raise("blinds")] },
   foughtPolice: mark("blackEye"),
   fedStray: act("feedDog"),

@@ -1,6 +1,7 @@
 import { CrewPose, readCrew, readTruck, TruckClock } from "../ai/civilians/city-transit.ts";
 import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE } from "../ai/civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
+import { CREW_CALL } from "../ai/civilians/society-tow.ts";
 import { nearestNode } from "../ai/civilians/crowd-places.ts";
 import { SERVICE, SERVICE_COUNT } from "../ai/civilians/litter-table.ts";
 import type { ServiceDesk } from "../ai/openworld-traffic/city-services.ts";
@@ -20,7 +21,7 @@ const NO_CAR = -1;
 /** The truck is at its stop within this far (m) of it: its man is off it only then. */
 const AT_STOP = 2.5;
 
-/** Which car is the bus, which the rubbish truck, which the street sweeper and which the garage's tow truck, told through the crowd's log so a guest, who has no traffic, dresses the same cars (`EVENT_KIND.serviceCar`). */
+/** Which car is the bus, which the rubbish truck, which the street sweeper, which the ice cream truck and which the garage's tow truck, told through the crowd's log so a guest, who has no traffic, dresses the same cars (`EVENT_KIND.serviceCar`). */
 export class ServiceCars {
   /** By `SERVICE`: the engine's index of its car, -1 while none was ever out, or while the other service has it. */
   readonly carOf = new Int32Array(CARS_TOLD).fill(NO_CAR);
@@ -33,7 +34,7 @@ export class ServiceCars {
   private readonly truck = new TruckClock();
   private readonly crew = new CrewPose();
 
-  /** What the host's traffic asks and tells: a new car and an outage go into the log; `people` finds the street sweeper its driver. */
+  /** What the host's traffic asks and tells: a new car and an outage go into the log; `people` finds the street sweeper and the ice cream truck their drivers. */
   desk(map: OpenWorldMap, crowd: CivilianCrowd, people: CarPeople): ServiceDesk {
     return {
       city: crowd.state,
@@ -41,8 +42,8 @@ export class ServiceCars {
       car: (service, carIndex) => this.tell(crowd, service, carIndex),
       out: (service, x, z) => crowd.raiseEvent(EVENT_KIND.serviceOut, nearestNode(map, x, z) * SERVICE_COUNT + service),
       crew: {
-        driver: () => people.towDriver(EVENT_KIND.sweepOut),
-        takeOut: (carIndex, driver) => people.takeTowTruck(carIndex, driver, EVENT_KIND.sweepOut),
+        driver: (service) => people.towDriver(CREW_CALL[service]!),
+        takeOut: (service, carIndex, driver) => people.takeTowTruck(carIndex, driver, CREW_CALL[service]!),
         comeIn: (carIndex) => people.leaveTowTruck(carIndex),
       },
     };

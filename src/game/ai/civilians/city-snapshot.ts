@@ -3,6 +3,7 @@ import { EVENT_TRIPLE, NO_SEAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_IN
 import { EVENT_LOG_CAPACITY, NOT_A_CIVILIAN } from "./civilian-crowd-constants.ts";
 import { commitResident, measurePath, type CityState } from "./civilian-state.ts";
 import { forgetChanges } from "./civilian-wire.ts";
+import { SERVICE } from "./litter-table.ts";
 import { bringUpToDate } from "./society-heirs.ts";
 
 /**
@@ -21,6 +22,7 @@ type Part = { name: string; field: Sent };
 const PARTS: readonly Part[] = Object.entries(CITY_FIELDS).flatMap(([name, field]) => (typeof field === "string" ? [] : [{ name, field }]));
 /** The rows are what other parts are judged by. */
 const ROWS = PARTS.findIndex(({ name }) => name === "ints");
+const LITTER = PARTS.findIndex(({ name }) => name === "litter");
 const HEAD = IDENTITY + PARTS.length + 1;
 
 const aligned = (bytes: number): number => Math.ceil(bytes / ALIGN) * ALIGN;
@@ -97,6 +99,10 @@ export function takeCity(state: CityState, bytes: Uint8Array): Float64Array | st
   // A copy that begins at 0: a view of numbers has to lie on a multiple of their size.
   const parts = partsOf(state, bytes.slice().buffer);
   if (typeof parts === "string") return parts;
+  const litter = parts[LITTER]!;
+  // A city saved before there was an ice cream truck: nothing says when that service runs again.
+  const isOlder = litter.length === state.litter.ints.length - 1;
+  if (isOlder) parts[LITTER] = Int32Array.of(...litter.subarray(0, SERVICE.iceCream), 0, ...litter.subarray(SERVICE.iceCream));
   for (const [part, { name, field }] of PARTS.entries()) {
     const fault = field.fault(state, parts[part]!, parts[ROWS]!);
     if (fault !== null) return `${name}: ${fault}`;
@@ -104,7 +110,7 @@ export function takeCity(state: CityState, bytes: Uint8Array): Float64Array | st
   const fault = logFault(parts.at(-1)!);
   if (fault !== null) return fault;
   for (const [part, { field }] of PARTS.entries()) field.take(state, parts[part]!);
-  bringUpToDate(state);
+  bringUpToDate(state, isOlder);
   settleCity(state);
   return Float64Array.from(parts.at(-1)!);
 }

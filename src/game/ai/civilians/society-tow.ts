@@ -7,17 +7,23 @@ import { stayPut } from "./civilian-plan.ts";
 import { isNamed, isOffStreet, markDirty, type CityState } from "./civilian-state.ts";
 import type { CrowdPoses } from "./crowd-poses.ts";
 import { canDriveAbout, isInAtWork } from "./society-aboard.ts";
+import { SERVICE } from "./litter-table.ts";
 import { mayDrive } from "./society-cars.ts";
 import { isInAt, letGoOfChild, mindsChildren } from "./society-children.ts";
 import { hasLogged } from "./society-custody.ts";
 import { GROUP } from "./society-groups.ts";
 import { releaseSeat } from "./society-seats.ts";
 
-/** The city's trucks somebody is called to, by the event that has her drive one out: where its people work, and what her log says of it. */
-const TRUCKS: Readonly<Record<number, { readonly depot: string; readonly code: number }>> = {
+/** The city's trucks somebody is called to, by the event that has her drive one out: where its people work (null: it is a job for whoever has the time), and what her log says of it. */
+const TRUCKS: Readonly<Record<number, { readonly depot: string | null; readonly code: number }>> = {
   [EVENT_KIND.towOut]: { depot: PLACE_NAMES.garage, code: EVENT_CODE.towedOut },
   [EVENT_KIND.sweepOut]: { depot: PLACE_NAMES.busStop, code: EVENT_CODE.sweptOut },
+  [EVENT_KIND.iceOut]: { depot: null, code: EVENT_CODE.iceCreamOut },
 };
+const TRUCK_KINDS = Object.keys(TRUCKS).map(Number);
+
+/** The event that has somebody drive out the car of a service that has a driver by name. */
+export const CREW_CALL: Readonly<Record<number, number>> = { [SERVICE.sweeper]: EVENT_KIND.sweepOut, [SERVICE.iceCream]: EVENT_KIND.iceOut };
 
 /** No resident found for the call. */
 const NOBODY = -1;
@@ -36,9 +42,16 @@ function hasTruckOut(state: CityState, resident: number, kind: number): boolean 
   return isAtLarge(state, resident) && hasLogged(state, resident, TRUCKS[kind]!.code, state.hiddenFromTick[resident]!);
 }
 
-/** Whether `resident` is out with the garage's tow truck (the street sweeper: `kind` `sweepOut`) at `tick` by her row. */
+/** Whether `resident` is out at `tick`, by her row, with the garage's tow truck, or with the truck that event `kind` has her drive. */
 export function isOnTowDuty(state: CityState, resident: number, tick: number, kind: number = EVENT_KIND.towOut): boolean {
   return isOffStreet(state, resident, tick) && hasTruckOut(state, resident, kind);
+}
+
+/** Whether she is out with any of them. */
+export function isOnTruckDuty(state: CityState, resident: number, tick: number): boolean {
+  if (!isOffStreet(state, resident, tick)) return false;
+  for (let truck = 0; truck < TRUCK_KINDS.length; truck++) if (hasTruckOut(state, resident, TRUCK_KINDS[truck]!)) return true;
+  return false;
 }
 
 /** She stays in the place she is in for `ticks`, at what she does there. */
@@ -49,7 +62,7 @@ function stayIn(state: CityState, resident: number, tick: number, ticks: number)
   stayPut(state, resident, tick, place, ticks, place === intAt(state, resident, RESIDENT_INT.work) ? NEED.work : NEED.rest);
 }
 
-/** She drives the garage's tow truck or the street sweeper out (the host's event, `kind`): till she is back (`applyTowIn`) her day stands still, as one's does who gets away by car (`applyGetaway`). */
+/** She drives one of the city's trucks out (the host's event, `kind`): till she is back (`applyTowIn`) her day stands still, as one's does who gets away by car (`applyGetaway`). */
 export function applyTowOut(state: CityState, kind: number, resident: number, seconds: number, tick: number): void {
   if (!isAtLarge(state, resident)) return;
   letGoOfChild(state, resident);
@@ -65,7 +78,7 @@ export function applyTowOut(state: CityState, kind: number, resident: number, se
 
 /** The truck is in again (the host's event): she is back where she was called from, and the next tick is hers to think again. */
 export function applyTowIn(state: CityState, resident: number, tick: number): void {
-  if ((hasTruckOut(state, resident, EVENT_KIND.towOut) || hasTruckOut(state, resident, EVENT_KIND.sweepOut)) && intAt(state, resident, RESIDENT_INT.arriveTick) > tick) stayIn(state, resident, tick, 1);
+  if (TRUCK_KINDS.some((kind) => hasTruckOut(state, resident, kind)) && intAt(state, resident, RESIDENT_INT.arriveTick) > tick) stayIn(state, resident, tick, 1);
 }
 
 /** Whether `resident`, who works at `depot`, can be called to its truck at `tick`: at work there or at home, in bed too, fit to drive and with nobody in her care. */
@@ -75,9 +88,9 @@ function isOnCall(state: CityState, resident: number, depot: number, tick: numbe
   return intAt(state, resident, RESIDENT_INT.groupKind) === GROUP.none && mayDrive(state, resident, tick) && !mindsChildren(state, resident, tick);
 }
 
-/** Who can take the garage's tow truck (the street sweeper: `kind` `sweepOut`, whose people are the city's sweepers) out at `tick`, -1 for nobody: one of its people at work, else one at home, else anybody free to drive (`canDriveAbout`). `isSeen`: whether a player is near (x, z), who would see her gone; nobody is taken who is drawn standing in the open, as at the bus stop, where she is seen from afar. */
+/** Who can take the garage's tow truck (or the truck of event `kind`: the street sweeper's people are the city's sweepers) out at `tick`, -1 for nobody: one of its people at work, else one at home, else anybody free to drive (`canDriveAbout`). `isSeen`: whether a player is near (x, z), who would see her gone; nobody is taken who is drawn standing in the open, as at the bus stop, where she is seen from afar. */
 export function towDriverAt(state: CityState, poses: CrowdPoses, tick: number, isSeen: (x: number, z: number) => boolean, kind: number = EVENT_KIND.towOut): number {
-  const depot = state.index.placeByName.get(TRUCKS[kind]!.depot);
+  const depot = state.index.placeByName.get(TRUCKS[kind]!.depot ?? "");
   let atHome = NOBODY;
   let other = NOBODY;
   for (let resident = 0; resident < state.capacity; resident++) {

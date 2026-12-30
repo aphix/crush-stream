@@ -207,7 +207,7 @@ export function queueEvents(state: CityState, postTick: number, events: ArrayLik
 }
 
 /** The kinds whose subject is a resident, or, of a knock or an ambulance called, a dog of the table too. */
-const NAMES_A_RESIDENT: ReadonlySet<number> = new Set([EVENT_KIND.crime, EVENT_KIND.bust, EVENT_KIND.jaywalk, EVENT_KIND.sentHome, EVENT_KIND.antics, EVENT_KIND.outOfCar, EVENT_KIND.ran, EVENT_KIND.gotAway, EVENT_KIND.resisted, EVENT_KIND.brokeOut, EVENT_KIND.getaway, EVENT_KIND.carStolen, EVENT_KIND.towOut, EVENT_KIND.towIn, EVENT_KIND.sweepOut]);
+const NAMES_A_RESIDENT: ReadonlySet<number> = new Set([EVENT_KIND.crime, EVENT_KIND.bust, EVENT_KIND.jaywalk, EVENT_KIND.sentHome, EVENT_KIND.antics, EVENT_KIND.outOfCar, EVENT_KIND.ran, EVENT_KIND.gotAway, EVENT_KIND.resisted, EVENT_KIND.brokeOut, EVENT_KIND.getaway, EVENT_KIND.carStolen, EVENT_KIND.towOut, EVENT_KIND.towIn, EVENT_KIND.sweepOut, EVENT_KIND.iceOut]);
 
 /** The subject of one of `NAMES_A_RESIDENT` is a resident, a wreck's a place with a door, a danger's a walk-graph node, an idea's what `ideaSubject` packs, a push's or fight's a packed pair of residents (victim + capacity * (other + 1), other -1: a player); another kind (a lone `alongside`, `walker` or `car` too) is dropped. */
 export function subjectInRange(state: CityState, kind: number, subject: number): boolean {
@@ -327,7 +327,7 @@ function changeNamed(state: CityState, event: PendingEvent, tick: number): void 
   else if (kind === EVENT_KIND.brokeOut) applyBrokeOut(state, subject, seconds);
   else if (kind === EVENT_KIND.getaway) applyGetaway(state, subject, seconds);
   else if (kind === EVENT_KIND.carStolen) applyCarStolen(state, subject, seconds);
-  else if (kind === EVENT_KIND.towOut || kind === EVENT_KIND.sweepOut) applyTowOut(state, kind, subject, seconds, tick);
+  else if (kind === EVENT_KIND.towOut || kind === EVENT_KIND.sweepOut || kind === EVENT_KIND.iceOut) applyTowOut(state, kind, subject, seconds, tick);
   else if (kind === EVENT_KIND.towIn) applyTowIn(state, subject, tick);
   else if (kind === EVENT_KIND.handFed) eatFromPlayer(state, subject, tick);
 }

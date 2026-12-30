@@ -257,6 +257,8 @@ const NO_PLACES: readonly Place[] = [];
 /** Somebody of the city's sits on a seat whose hips are this near (m) hers. */
 const SITS_ON = 0.4;
 const NO_CELLS: readonly Cell[] = [];
+/** The trucks that somebody of the city drives by name, by their place in `ServiceCars.carOf`. */
+const CREWED_TITLES: Readonly<Record<number, string>> = { [SERVICE.sweeper]: "Street sweeper", [SERVICE.iceCream]: "Ice cream truck", [TOW_CAR]: "Tow truck" };
 /** A thing knocked down in the street, a lamp's length of it, is this wide (m) to an eye. */
 const REPAIR_SEEN_M = 2;
 /** A fist flies so high (m) over the feet of whoever strikes. */
@@ -627,7 +629,10 @@ export class OpenWorldDirector {
     this.ports = ports;
     this.culling = new OpenWorldCulling(ports.cull);
     this.people = new CarPeople(() => ports.seatTable(), (carIndex) => this.law?.riderOf(carIndex) ?? -1, (x, z) => this.sight.near(x, z, BAY_ROOM));
-    this.carLook = new CarLook({ cars: () => ports.cars(), playerCars: () => ports.cull.playerCars(), own: () => ports.ownCar(), followed: () => (ports.foot(this.lookFoot) ? null : ports.cull.followed()), traffic: () => this.traffic, isSweeper: (index) => this.serviceCars.wears[index] === SERVICE.sweeper, towDriver: (index) => (this.serviceCars.wears[index] === TOW_CAR || this.serviceCars.wears[index] === SERVICE.sweeper ? this.people.occupantAt(index, SEAT_DRIVER) : null) });
+    this.carLook = new CarLook({ cars: () => ports.cars(), playerCars: () => ports.cull.playerCars(), own: () => ports.ownCar(), followed: () => (ports.foot(this.lookFoot) ? null : ports.cull.followed()), traffic: () => this.traffic, truck: (index) => {
+      const title = CREWED_TITLES[this.serviceCars.wears[index] ?? -1];
+      return title === undefined ? null : { title, driver: this.people.occupantAt(index, SEAT_DRIVER) };
+    } });
     this.blows = new PlayerBlows(ports);
     this.named = new NamedThings({
       crowd: () => this.crowd?.poses ?? null,
@@ -899,7 +904,7 @@ export class OpenWorldDirector {
   /** For a player's report: what the city has car `id` for, as its service's car on every machine, and what the traffic and the police hold it for where they run (solo or the host). */
   holdOf(id: number): { service: string | null; traffic: { lease: string; astray: number; fetched: boolean } | null; police: string | null } {
     const service = this.serviceCars.wears[id] ?? -1;
-    return { service: ["bus", "trash truck", "street sweeper", "tow truck"][service] ?? null, traffic: this.traffic?.holdOf(id) ?? null, police: this.law?.patrolModeOf(id) ?? null };
+    return { service: ["bus", "trash truck", "street sweeper", "ice cream truck", "tow truck"][service] ?? null, traffic: this.traffic?.holdOf(id) ?? null, police: this.law?.patrolModeOf(id) ?? null };
   }
 
   moment(x: number, z: number): CityMoment | null {

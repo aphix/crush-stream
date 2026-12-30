@@ -9,7 +9,7 @@ import { OUTING_WEAR } from "../ai/civilians/winter-wear.ts";
 import { isNamed } from "../ai/civilians/civilian-state.ts";
 import { isOutOfCar } from "../ai/civilians/out-of-car.ts";
 import { canDriveAbout, CarsAboard, isUnseenInside, stayLeft } from "../ai/civilians/society-aboard.ts";
-import { isOnTowDuty, towDriverAt } from "../ai/civilians/society-tow.ts";
+import { CREW_CALL, isOnTruckDuty, towDriverAt } from "../ai/civilians/society-tow.ts";
 import { isWreck } from "../ai/openworld-traffic/mover-fleet.ts";
 import { REV_SECONDS } from "../ai/openworld-traffic/getaway-driver.ts";
 import type { OpenWorldTraffic } from "../ai/openworld-traffic/openworld-traffic.ts";
@@ -125,12 +125,13 @@ export class CarPeople {
     }
     for (let car = 0; car < MAX_CARS; car++) {
       const owner = traffic.cityOwnerOf(car);
+      const service = traffic.services?.crewedAs(car) ?? -1;
       const isNamedNow = this.drivers[car] === NOBODY || (asksAgain && this.about(car) === NOBODY && traffic.isUnwatched(car));
       if (traffic.tow?.carIndex === car) {
         // Whoever had it died at the wheel of old age, say.
         if (isNamedNow) this.takeTowTruck(car, this.towDriver());
-      } else if (traffic.services?.sweeperCar === car) {
-        if (isNamedNow) this.takeTowTruck(car, this.towDriver(EVENT_KIND.sweepOut), EVENT_KIND.sweepOut);
+      } else if (service >= 0) {
+        if (isNamedNow) this.takeTowTruck(car, this.towDriver(CREW_CALL[service]!), CREW_CALL[service]!);
       } else if (!traffic.goesAbout(car)) {
         // Broken down or left, the truck still has her in it until she gets out (`letOut`).
         if (!this.isOnTow(this.drivers[car]!) || traffic.isStored(car)) this.drivers[car] = NOBODY;
@@ -257,7 +258,7 @@ export class CarPeople {
     }
   }
 
-  /** `resident`, who drives a car about town, while there is one of her: called away from home or work, or come to be seen there, her car's driver has no name. Whoever has the tow truck or the street sweeper is not called away. */
+  /** `resident`, who drives a car about town, while there is one of her: called away from home or work, or come to be seen there, her car's driver has no name. Whoever has one of the city's trucks is not called away. */
   private namedAbout(resident: number): number {
     const { crowd } = this;
     return crowd !== null && resident >= 0 && (isUnseenInside(crowd.state, resident, crowd.poses.shown, tickAt(crowd.crowdSeconds)) || this.isOnTow(resident)) ? resident : NOBODY;
@@ -266,16 +267,16 @@ export class CarPeople {
   private isOnTow(resident: number): boolean {
     if (resident < 0) return false;
     const { state, crowdSeconds } = this.crowd!;
-    return isOnTowDuty(state, resident, tickAt(crowdSeconds)) || isOnTowDuty(state, resident, tickAt(crowdSeconds), EVENT_KIND.sweepOut);
+    return isOnTruckDuty(state, resident, tickAt(crowdSeconds));
   }
 
-  /** Host: who can take the garage's tow truck (the street sweeper: `kind` `sweepOut`) out now, -1 for nobody. */
+  /** Host: who can take the garage's tow truck (or the truck of event `kind`) out now, -1 for nobody. */
   towDriver(kind: number = EVENT_KIND.towOut): number {
     const { state, poses, crowdSeconds } = this.crowd!;
     return towDriverAt(state, poses, tickAt(crowdSeconds), this.isSeen, kind);
   }
 
-  /** Host: `driver` (-1: nobody) has the tow truck (the street sweeper: `kind` `sweepOut`), car `carIndex`, from now on, and is nowhere else on any machine. */
+  /** Host: `driver` (-1: nobody) has the tow truck (or the truck of event `kind`), car `carIndex`, from now on, and is nowhere else on any machine. */
   takeTowTruck(carIndex: number, driver: number, kind: number = EVENT_KIND.towOut): void {
     const before = driver < 0 ? -1 : this.drivers.indexOf(driver);
     if (before >= 0) this.drivers[before] = NOBODY;
@@ -288,14 +289,14 @@ export class CarPeople {
     poses.abed[driver] = 0;
   }
 
-  /** Host: the tow truck or the street sweeper, car `carIndex`, is in. */
+  /** Host: the tow truck, the street sweeper or the ice cream truck, car `carIndex`, is in. */
   leaveTowTruck(carIndex: number): void {
     const driver = this.drivers[carIndex]!;
     this.drivers[carIndex] = NOBODY;
     if (driver >= 0) this.crowd!.raiseEvent(EVENT_KIND.towIn, driver);
   }
 
-  /** Host: whoever is out with a tow truck or a street sweeper there is none of any more (put away with her in it, or a host's who left) has her day again. */
+  /** Host: whoever is out with a truck there is none of any more (put away with her in it, or a host's who left) has her day again. */
   private callIn(crowd: CivilianCrowd): void {
     for (let resident = 0; resident < crowd.state.capacity; resident++) if (this.isOnTow(resident) && this.drivers.indexOf(resident) === -1) crowd.raiseEvent(EVENT_KIND.towIn, resident);
   }
