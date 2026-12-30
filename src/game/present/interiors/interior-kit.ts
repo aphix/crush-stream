@@ -2,10 +2,10 @@ import { FURNISHING, ROOM_LOOK, type Furnishing, type FurnishingKind } from "../
 import { CELL_ROW } from "../../world/openworld/openworld-cells.ts";
 import { LADDER } from "../../world/openworld/openworld-roofs.ts";
 import type { InteriorKind } from "../../world/openworld/walk-graph.ts";
-import { BLACK, GLASS, INSET, part, post, PROUD, STEEL, TRIM, WHITE, type Look, type Maker, type Parts } from "./kit-parts.ts";
+import { copyOf, templateOf, BLACK, GLASS, INSET, part, post, PROUD, STEEL, TRIM, WHITE, type Look, type Maker, type Parts } from "./kit-parts.ts";
 import * as THREE from "three";
+import { once } from "../../kernel/scalar.ts";
 import { detCos, detSin } from "../../kernel/physics-core.js";
-import type { Piece } from "../prefab-pieces.ts";
 import { CHURCH_MAKERS } from "./church-kit.ts";
 import { NIGHT_MAKERS } from "./night-kit.ts";
 import { picture } from "./room-screens.ts";
@@ -108,21 +108,30 @@ const basin: Maker = (piece, _look, _kind, out) => {
 /** The TV's cabinet: open to the front, its boards this thick (m), a shelf in one half with the cable box on it, a game console in the other. */
 const BOARD = 0.03;
 const PLINTH = 0.05;
-const tvUnit: Maker = ({ depth, width, height }, look, _kind, out) => {
+function tvUnitOf({ depth, width, height }: Furnishing): { wood: THREE.BufferGeometry; black: THREE.BufferGeometry; white: THREE.BufferGeometry } {
   const inside = height - PLINTH - 2 * BOARD;
   const floor = PLINTH + BOARD;
   const half = width / 4;
-  out.solid.push(
-    [part(depth - INSET, PLINTH, width - INSET, 0, 0, 0), BLACK],
-    [part(depth, BOARD, width, 0, PLINTH, 0), look.wood],
-    [part(depth + 0.02, BOARD, width + BOARD, 0, height - BOARD, 0), look.wood],
+  const wood = [
+    part(depth, BOARD, width, 0, PLINTH, 0),
+    part(depth + 0.02, BOARD, width + BOARD, 0, height - BOARD, 0),
     // Thicker than a skirting is proud of its wall: their faces would fight for one plane.
-    [part(BOARD, inside, width - 2 * BOARD, BOARD / 2 - depth / 2, floor, 0), look.wood],
-    ...[BOARD / 2 - width / 2, 0, width / 2 - BOARD / 2].map((z): Piece => [part(depth - 0.02, inside, BOARD, 0.01, floor, z), look.wood]),
-    [part(depth - PLINTH, 0.02, 2 * half - 2 * BOARD, 0.01, floor + 0.18, -half), look.wood],
-    [part(0.2, 0.05, 0.34, 0.06, floor + 0.2, -half), BLACK],
-    [part(0.24, 0.07, 0.3, 0.04, floor, half), WHITE],
-  );
+    part(BOARD, inside, width - 2 * BOARD, BOARD / 2 - depth / 2, floor, 0),
+    ...[BOARD / 2 - width / 2, 0, width / 2 - BOARD / 2].map((z) => part(depth - 0.02, inside, BOARD, 0.01, floor, z)),
+    part(depth - PLINTH, 0.02, 2 * half - 2 * BOARD, 0.01, floor + 0.18, -half),
+  ];
+  return {
+    wood: templateOf(wood),
+    black: templateOf([part(depth - INSET, PLINTH, width - INSET, 0, 0, 0), part(0.2, 0.05, 0.34, 0.06, floor + 0.2, -half)]),
+    white: templateOf([part(0.24, 0.07, 0.3, 0.04, floor, half)]),
+  };
+}
+const tvUnits = new Map<number, ReturnType<typeof tvUnitOf>>();
+const tvUnit: Maker = (piece, look, _kind, out) => {
+  // Every home's is one size; the width tells one size from another.
+  let made = tvUnits.get(piece.width);
+  if (made === undefined) tvUnits.set(piece.width, (made = tvUnitOf(piece)));
+  out.solid.push([copyOf(made.wood), look.wood], [copyOf(made.black), BLACK], [copyOf(made.white), WHITE]);
 };
 
 const screen: Maker = (piece, _look, _kind, out) => {
@@ -235,8 +244,10 @@ function leaves(from: number, turned: number): THREE.BufferGeometry {
   return geometry;
 }
 
+const plantParts = once(() => ({ pot: templateOf([post(0.17, 0.12, 0, 0.3)]), old: templateOf([post(0.012, 0.018, 0.3, 0.95), leaves(0.34, 0)]), young: leaves(0.4, LEAF_TURN / 2) }));
 const plant: Maker = (_piece, _look, _kind, out) => {
-  out.solid.push([post(0.17, 0.12, 0, 0.3), 0x8a4b32], [post(0.012, 0.018, 0.3, 0.95), FOLIAGE], [leaves(0.34, 0), FOLIAGE], [leaves(0.4, LEAF_TURN / 2), YOUNG_LEAF]);
+  const { pot, old, young } = plantParts();
+  out.solid.push([copyOf(pot), 0x8a4b32], [copyOf(old), FOLIAGE], [copyOf(young), YOUNG_LEAF]);
 };
 
 const lamp: Maker = (piece, _look, _kind, out) => {
