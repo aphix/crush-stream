@@ -10,6 +10,7 @@ import type { RendererPage } from "./engine-input.ts";
 import { EngineReel } from "./engine-reel.ts";
 import { carPickText, NO_CAR_PICK, NO_PERSON_PICK, parseCarPick, parsePersonPick, personPickText, type CarPick, type PersonPick } from "../match/look-data.ts";
 import { KNOBS, knobValues } from "../hud/knobs.ts";
+import { statId, statOfId } from "../hud/people-stats.ts";
 import { ownLook } from "../present/driver-look.ts";
 import { rendererOfAddress, shareHashOf } from "./bench-loop.ts";
 
@@ -85,6 +86,7 @@ export abstract class EngineShare extends EngineReel {
       buckle: this.buckle,
       loop: this.looping,
       slomo: this.autoSlomo,
+      orbit: this.autoRotate,
       mvol: this.musicVolume,
       evol: this.engineVolume,
       tvol: this.tyreVolume,
@@ -128,6 +130,12 @@ export abstract class EngineShare extends EngineReel {
       stats: this.statsPanel(),
       tdbg: this.showTrackDebug,
       last10: this.showLastTen,
+      rig: this.showRig,
+      particles: this.showParticles,
+      capture: this.captureTrace,
+      thoughts: this.showThoughts,
+      society: this.showSociety,
+      most: statId(this.peopleStat),
       mg: this.minigameMode,
       mgset: this.minigameMode === MINIGAME_MODE.ringFling ? this.minigames.setLength : THROWS_PER_SET.default,
       cam: sc === "showcase" ? this.showcaseCam : null,
@@ -225,6 +233,13 @@ export abstract class EngineShare extends EngineReel {
       if (differs("stats")) this.setStats(t.stats);
       if (differs("tdbg")) this.toggleTrackDebug();
       if (differs("last10")) this.toggleLastTen();
+      if (differs("rig")) this.toggleRig();
+      if (differs("particles")) this.toggleParticles();
+      if (differs("capture")) this.toggleCapture();
+      if (differs("thoughts")) this.toggleThoughts();
+      if (differs("society")) this.toggleSociety();
+      if (differs("most")) this.sortPeople(statOfId(t.most));
+      if (differs("orbit")) this.toggleOrbit();
       if (differs("slomo")) this.toggleSlomo();
       if (differs("mvol")) this.setMusicVolume(t.mvol);
       if (differs("evol")) this.setEngineVolume(t.evol);

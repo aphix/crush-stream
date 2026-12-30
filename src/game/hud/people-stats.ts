@@ -16,8 +16,13 @@ export const PEOPLE_STATS: readonly LevelReader[] = [
   { label: "Broke", read: ({ state, resident }) => ((state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! & FLAG.broke) !== 0 ? 1 : 0) },
 ];
 
+/** Stat `stat` of `PEOPLE_STATS` as the address names it, "" for none (-1). */
+export const statId = (stat: number): string => (stat < 0 ? "" : PEOPLE_STATS[stat]!.label.toLowerCase().replaceAll(" ", "-"));
+/** The stat the address names `id`, -1 for none and for one there is not. */
+export const statOfId = (id: string): number => PEOPLE_STATS.findIndex((_, stat) => statId(stat) === id);
+
 /** The people lined up by stat `stat` (of `PEOPLE_STATS`), as the panel lists them. */
-export type RankingHud = { stat: number; people: { resident: number; name: string; level: number }[] };
+export type RankingHud = { people: { resident: number; name: string; level: number }[] };
 
 /** The `most` people with the most of stat `stat`, most first; nobody who has none of it. */
 export function rankPeople(state: CityState, poses: CrowdPoses, tick: number, stat: number, most: number): RankingHud {
@@ -28,5 +33,5 @@ export function rankPeople(state: CityState, poses: CrowdPoses, tick: number, st
     const level = Math.round(read(subjectOf(state, poses, resident, tick)) * 100) / 100;
     if (level > 0) people.push({ resident, name: residentNameText(state, resident), level });
   }
-  return { stat, people: people.sort((first, second) => second.level - first.level).slice(0, most) };
+  return { people: people.sort((first, second) => second.level - first.level).slice(0, most) };
 }

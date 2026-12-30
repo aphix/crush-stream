@@ -55,6 +55,7 @@ import { goesForIceCream, readLine } from "./ice-cream-line.ts";
 import { goesByBus, readAway, readBusStop } from "./society-bus.ts";
 import { getOutTick, satTick } from "./society-cars.ts";
 import { readCell } from "./society-cells.ts";
+import { golfs, swingAt } from "./society-golf.ts";
 import { readFidget } from "./society-idle.ts";
 import { getsUp, readOpenAir } from "./society-open-air.ts";
 import { paceOnCall, phoneOf } from "./society-phone.ts";
@@ -819,6 +820,12 @@ function readOnRoof(state: CityState, resident: number, place: number, out: Acti
   const { roofSpots, roofWays } = state.map.places[place]!;
   // At her stay's end she may stay on: her way back is part of her leaving (`readLeaving`).
   readRoofSpot(roofSpots!, roofWays, ROOF_STAY.spot * ROOF_SPOT_STRIDE, ROOF_STAY.downTick !== intAt(state, resident, RESIDENT_INT.nextDecisionTick), out);
+  if (out.code !== ACTIVITY.idle || !golfs(intAt(state, resident, RESIDENT_INT.legPurpose))) return true;
+  const swing = swingAt(ROOF_STAY.spot, scratch.clock, scratch.age, ROOF_STAY.downTick / DECISION_HZ - scratch.clock);
+  if (swing < 0) return true;
+  out.code = ACTIVITY.teeOff;
+  out.sinceSeconds = swing;
+  out.leftSeconds = ACTIVITY_SECONDS.teeOff - swing;
   return true;
 }
 

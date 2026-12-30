@@ -151,7 +151,12 @@ describe("given a city on an afternoon the ice cream truck is out", () => {
   });
 
   it("when school is out and the truck stands by its door, then a small pupil goes there by the hand of whoever fetches her, older ones by themselves, and each comes home from there", () => {
-    const { state, goers } = cityAtJingle(5, true, (at, all) => all.some((resident) => isSmall(at, resident) && comesFromSchool(at, resident)) && all.some((resident) => !isSmall(at, resident) && comesFromSchool(at, resident) && intAt(at, resident, RESIDENT_INT.charge) === NO_PLACE));
+    const hasBoth = (at: CityState, all: readonly number[]): boolean => all.some((resident) => isSmall(at, resident) && comesFromSchool(at, resident)) && all.some((resident) => !isSmall(at, resident) && comesFromSchool(at, resident) && intAt(at, resident, RESIDENT_INT.charge) === NO_PLACE);
+    // Not every city has both in its first days.
+    let seed = 5;
+    let found = cityAtJingle(seed, true, hasBoth);
+    while (found.goers.length === 0 && seed < 9) found = cityAtJingle(++seed, true, hasBoth);
+    const { state, goers } = found;
     const pupils = goers.filter((resident) => comesFromSchool(state, resident));
     const small = pupils.filter((resident) => isSmall(state, resident));
     expect(small.length, "small pupils").toBeGreaterThan(0);

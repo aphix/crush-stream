@@ -41,7 +41,7 @@ import {
   packedNameText,
 } from "./civilian-names.ts";
 import { purposeNow } from "./civilian-leg.ts";
-import { nameOfSubject, roleOfSubject, SUCCESSIONS, type Succession } from "./civilian-roles.ts";
+import { nameOfSubject, roleOf, roleOfSubject, successionOf, type Succession } from "./civilian-roles.ts";
 import { ageOf, isRunDown, type CityState } from "./civilian-state.ts";
 import { dogName } from "./dog-table.ts";
 import { findLogLine, signCause, signsSeen, signWords } from "./feed-signs.ts";
@@ -65,7 +65,7 @@ function intAt(state: CityState, resident: number, field: number): number {
 const needsNow = new Float32Array(NEED_COUNT);
 
 /** "nowhere" for none, and for a number in a peer's life log that is no place. */
-function placeName(state: CityState, place: number): string {
+export function placeName(state: CityState, place: number): string {
   return state.map.places[place]?.name ?? "nowhere";
 }
 
@@ -95,6 +95,13 @@ export function residentNameText(state: CityState, resident: number): string {
   return fullNameText(intAt(state, resident, RESIDENT_INT.gender), intAt(state, resident, RESIDENT_INT.firstName), intAt(state, resident, RESIDENT_INT.familyName));
 }
 
+/** Her name, behind the one her story is known by if it has one: "Rita Repo (Maria Price)". */
+export function knownAs(state: CityState, resident: number): string {
+  const name = residentNameText(state, resident);
+  const stageName = successionOf(state, roleOf(state, resident))?.stageName;
+  return stageName === undefined ? name : `${stageName} (${name})`;
+}
+
 /** What cat or dog `resident` of the cast is: "an orange cat". */
 export function castDescription(state: CityState, resident: number): string {
   return CAST[intAt(state, resident, RESIDENT_INT.firstName) - CAST_NAME_BASE]?.description ?? "an animal";
@@ -102,7 +109,7 @@ export function castDescription(state: CityState, resident: number): string {
 
 /** The look-at line of a resident: "{name}, {age}, {job} at {workplace} - {purpose} -> {place}, feeling {mood}" (an animal: its kind in place of age and job; a child no job; in a fight no place; in hospital, so). */
 export function civilianLine(state: CityState, resident: number, tick: number): string {
-  const name = residentNameText(state, resident);
+  const name = knownAs(state, resident);
   if (isRunDown(state, resident)) return `${name}, in the hospital - recovering, feeling ${MOOD_WORDS[MOOD.hurt]!}`;
   const mood = MOOD_WORDS[moodOf(state, resident, tick)]!;
   if (intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) {
@@ -132,8 +139,8 @@ export function whimSubject(state: CityState, place: number, purpose: number): n
 }
 
 /** How the story a line's subject names is handed on; a peer's log may name none. */
-function successionAt(state: CityState, subject: number): Succession | undefined {
-  return SUCCESSIONS[state.cast[roleOfSubject(subject)]?.member.key ?? ""];
+function successionAt(state: CityState, subject: number): Succession | null {
+  return successionOf(state, roleOfSubject(subject));
 }
 
 function storyWords(state: CityState, subject: number): string {

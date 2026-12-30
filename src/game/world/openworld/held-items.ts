@@ -4,8 +4,8 @@
 export const PALM_OUT = 0.25;
 export const PALM_UP = 0.717;
 
-/** How a thing is carried: laid along the aim; standing upright in one hand; before the chest between both hands; hanging from the hand; at the ear; its shaft through the hand, down to the ground; low before her, to be read. */
-export type Carry = "aimed" | "upright" | "front" | "hanging" | "ear" | "pole" | "read";
+/** How a thing is carried: laid along the aim; standing upright in one hand; before the chest between both hands; hanging from the hand; at the ear; its shaft through the hand, down to the ground; low before her, to be read; by its end, over the shoulder. */
+export type Carry = "aimed" | "upright" | "front" | "hanging" | "ear" | "pole" | "read" | "shouldered";
 /** What using it does. */
 type Use = "punch" | "fire" | "hook" | "sip" | "eat" | "call" | "sweep" | "none";
 /** The litter it is once nobody wants it. */
@@ -51,6 +51,8 @@ const FOOD = { ...DRINK, use: "eat", uses: 5, throwSpeed: 9, finger: true } as c
 const against = (round: number, up = 0.015) => ({ grip: [round, 0, up], round }) as const;
 /** What a phone shares: its back is to the palm, aslant across the fingers, which close round its edges; it is seen past both sides of the hand. */
 const PHONE = { ...WEAPON, name: "Phone", grip: [0.03, 0, 0.015], round: 0.046, up: [0, -0.8, 0.6], throwSpeed: 11, setDown: true } as const;
+/** What a bat, a stick and a golf club share: held by its end, the rest of it out past the thumb. More aslant than this the closed fingers sink into it. */
+const CLUB = { ...WEAPON, carry: "shouldered", ...against(0.0175), up: [0, -0.2, 0.98], use: "none", throwSpeed: 9, setDown: true } as const;
 /** What fills both hands. */
 const LOAD = { hands: 2, carry: "front", grip: [0, -0.08, 0.02], round: 0, up: TO_THUMB, use: "none", uses: 0, useSeconds: 0, setDown: true, litter: null } as const;
 
@@ -86,6 +88,10 @@ const HELD_ITEMS = {
   wrapper: { ...DRINK, name: "Wrapper", ...against(0.028), use: "none", uses: 0, throwSpeed: 7, litter: "wrapper" },
   // The house's, with a bite on it; a player never has one, since he sits at no table.
   fork: { ...DRINK, name: "Fork", ...against(0.0175), use: "eat", uses: 8, throwSpeed: 9, litter: null },
+  bat: { ...CLUB, name: "Baseball bat" },
+  // A broom's handle, for stickball.
+  stick: { ...CLUB, name: "Stickball bat" },
+  golfClub: { ...CLUB, name: "Golf club" },
   // Eaten to the last bite: it leaves nothing.
   cone: { ...DRINK, name: "Ice cream", ...against(0.022), use: "eat", uses: 5, throwSpeed: 9, litter: null },
 } as const satisfies Readonly<Record<string, HeldItem>>;

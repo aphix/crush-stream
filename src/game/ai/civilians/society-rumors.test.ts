@@ -1,0 +1,164 @@
+import { describe, expect, it } from "vitest";
+import { firstMismatch } from "../../kernel/compare-arrays.test-util.ts";
+import { layOutLots } from "../../world/openworld/openworld-lots.ts";
+import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
+import { cityDifference } from "./city-compare.test-util.ts";
+import { packCity, takeCity } from "./city-snapshot.ts";
+import { EVENT_LEAD_TICKS, NEWS, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
+import { newCrowd } from "./civilian-crowd.test-util.ts";
+import { TEEN_AGE } from "./civilian-ages.ts";
+import { ageOf, type CityState } from "./civilian-state.ts";
+import { computeTick } from "./civilian-tick.ts";
+import { applyAnswer } from "./civilian-wire.ts";
+import { NOBODY, playerOwner } from "./dog-table.ts";
+import { learn, memoryAt } from "./rumor-memory.ts";
+import { NO_NEWS, RUMOR, RUMOR_SLOTS } from "./rumor-table.ts";
+import { rumorLines } from "./rumor-words.ts";
+import { isDwelling } from "./society-reactions.ts";
+import { putNews } from "./society-rumors.ts";
+import { createCityState, createResident } from "./society.ts";
+
+const PEOPLE = 60;
+const SEED = 5;
+const PLAYER = playerOwner(0);
+const map = buildOpenWorldMap(layOutLots());
+
+const newCity = (): CityState => createCityState(SEED, map, PEOPLE);
+
+/** The first `count` people of the city with no story of their own who are old enough to tell something. */
+function people(state: CityState, count: number): number[] {
+  const all = Array.from({ length: state.capacity - state.cast.length }, (_, at) => state.cast.length + at);
+  const found = all.filter((resident) => {
+    const base = resident * RESIDENT_INT_STRIDE;
+    return state.ints[base + RESIDENT_INT.alive] === 1 && state.ints[base + RESIDENT_INT.species] === SPECIES.person && ageOf(state, resident, 0) >= TEEN_AGE;
+  });
+  if (found.length < count) throw new Error(`${found.length} people for ${count}`);
+  return found.slice(0, count);
+}
+
+/** What `resident` knows: the slots of the table, each with whom she has it from. */
+function known(state: CityState, resident: number): string {
+  const memories = [0, 1, 2].map((at) => memoryAt(state, resident, at, { slot: -1, grown: 0, about: NOBODY, from: NOBODY })).filter(({ slot }) => slot >= 0);
+  return memories.map(({ slot, from }) => (from === NOBODY ? `${slot} seen` : `${slot} from ${from}`)).join(", ");
+}
+
+const told = (state: CityState): number => Array.from({ length: RUMOR_SLOTS }, (_, slot) => slot).filter((slot) => state.rumors.isTold(slot)).length;
+
+describe("given a host's city with a guest in it", () => {
+  // mutation: sed -i '/^  else if (kind === EVENT_KIND.news) hearNews(state, subject, tick);/d' src/game/ai/civilians/civilian-events.ts
+  // mutation: sed -i 's/=== place;$/=== -9;/' src/game/ai/civilians/society-rumors.ts
+  it("when a player has hurt somebody, then six seconds later whoever is at the place knows it of a stranger, and the guest's city is the host's", () => {
+    const [host, guest] = [newCrowd(map, PEOPLE, SEED), newCrowd(map, PEOPLE, SEED)];
+    host.step(0, [], true);
+    guest.step(0, [], false);
+    const { state } = host;
+    const witness = people(state, 20).find((resident) => isDwelling(state, resident, EVENT_LEAD_TICKS + 1))!;
+    const place = state.ints[witness * RESIDENT_INT_STRIDE + RESIDENT_INT.place]!;
+    expect(host.raiseNews(NEWS.hurtSomebody, PLAYER, place), "the host's word").toBe(true);
+    expect(guest.raiseNews(NEWS.hurtSomebody, PLAYER, place), "a guest's").toBe(false);
+    for (let at = 0.5; at <= 7; at += 0.5) {
+      host.step(at, [], true);
+      guest.hear(host.eventLog());
+      guest.step(at, [], false);
+      if (at === 5) expect(told(state), "news before it is time").toBe(0);
+    }
+    expect(told(state), "news").toBe(1);
+    expect(rumorLines(state, witness, state.nextTick), "what she says").toContain(`saw that a stranger hurt somebody near ${map.places[place]!.name}`);
+    expect(cityDifference(state, guest.state)).toBe(null);
+  });
+
+  it("when the news names nobody there is, no place there is or no news there is, then it does not go into the log", () => {
+    const host = newCrowd(map, PEOPLE, SEED);
+    host.step(0, [], true);
+    const { capacity } = host.state;
+    for (const [news, about, place] of [[NEWS.hurtSomebody, capacity, 0], [NEWS.hurtSomebody, playerOwner(8), 0], [NEWS.hurtSomebody, 0, map.places.length], [99, 0, 0]] as const) expect(host.raiseNews(news, about, place), `${news}, ${about}, ${place}`).toBe(false);
+    expect(host.raiseNews(NEWS.hurtSomebody, NOBODY, NO_PLACE), "control: nobody and nowhere are named so").toBe(true);
+  });
+
+  // mutation: sed -i '/^  rumors: table(INTS/d; s/^  signVersion: OWN,/  signVersion: OWN, rumors: SCRATCH,/' src/game/ai/civilians/city-fields.ts
+  it("when somebody joins, then he knows what the city talks about", () => {
+    const state = newCity();
+    const [teller, about] = people(state, 2) as [number, number];
+    // Nobody joins a city before its first tick.
+    computeTick(state, 0);
+    putNews(state, NEWS.hurtSomebody, about, 3, 1, teller);
+    const joined = newCity();
+    expect(typeof takeCity(joined, packCity(state, new Float64Array(0))), "taken without a fault").toBe("object");
+    expect(joined.rumors.get(0, RUMOR.about)).toBe(about);
+    expect(known(joined, teller), "the teller's memory").toBe("0 seen");
+  });
+
+  // mutation: sed -i '/^  if (answer.rumors.length > 0) state.rumors.ints.set(answer.rumors);/d' src/game/ai/civilians/civilian-wire.ts
+  it("when the brain's answers are applied to a second city, then it has the brain's news", () => {
+    const [brain, mirror] = [newCity(), newCity()];
+    const [teller] = people(brain, 1) as [number];
+    putNews(brain, NEWS.hurtSomebody, PLAYER, 3, 0, teller);
+    applyAnswer(mirror, computeTick(brain, 0));
+    expect(firstMismatch(mirror.rumors.ints, brain.rumors.ints)).toBeUndefined();
+    expect(known(mirror, teller)).toBe("0 seen");
+  });
+});
+
+describe("given a city that talks about as much as it can", () => {
+  const talk = (): { state: CityState; tellers: number[] } => {
+    const state = newCity();
+    const tellers = people(state, RUMOR_SLOTS);
+    for (const [at, teller] of tellers.entries()) putNews(state, NEWS.hurtSomebody, tellers[(at + 1) % RUMOR_SLOTS]!, 3, 10 + at, teller);
+    return { state, tellers };
+  };
+
+  // mutation: sed -i 's/^  if (into >= 0 \&\& state.rumors.isTold(into)) forgetRumor(state, into);//' src/game/ai/civilians/society-rumors.ts
+  it("when something as big happens later, then it takes the place of the oldest, which nobody knows of any more", () => {
+    const { state, tellers } = talk();
+    expect(told(state), "control: a full table").toBe(RUMOR_SLOTS);
+    putNews(state, NEWS.hurtSomebody, PLAYER, 3, 100, tellers[5]!);
+    expect(state.rumors.get(0, RUMOR.about), "in the oldest one's slot").toBe(PLAYER);
+    expect(known(state, tellers[0]!), "who had told the oldest").toBe("");
+    expect(known(state, tellers[5]!), "what the new one's teller knows").toBe("5 seen, 0 seen");
+  });
+
+  // mutation: sed -i 's/^    if (worth >= least) continue;$/    if (worth > least) continue;/' src/game/ai/civilians/society-rumors.ts
+  it("when something no bigger happens at the time of the oldest, then nobody speaks of it", () => {
+    const { state, tellers } = talk();
+    putNews(state, NEWS.hurtSomebody, PLAYER, 3, 10, tellers[5]!);
+    expect(state.rumors.get(0, RUMOR.about)).toBe(tellers[1]);
+    expect(known(state, tellers[5]!)).toBe("5 seen");
+  });
+});
+
+describe("given a player people speak of", () => {
+  // mutation: sed -i 's/^  const before = sameBefore(state, news, about, place);/  const before = -1;/' src/game/ai/civilians/society-rumors.ts
+  it("when he does the same again elsewhere, then it is one story, the newest, and who knew of it knows it once", () => {
+    const state = newCity();
+    const [teller] = people(state, 1) as [number];
+    putNews(state, NEWS.hurtSomebody, PLAYER, 3, 10, teller);
+    putNews(state, NEWS.hurtSomebody, PLAYER, 7, 200, teller);
+    expect(told(state)).toBe(1);
+    expect([state.rumors.get(0, RUMOR.place), state.rumors.get(0, RUMOR.tick)]).toEqual([7, 200]);
+    expect(known(state, teller)).toBe("0 seen");
+  });
+
+  // mutation: sed -i 's/Math.max(0, 1 - (tick - state.rumors.get(slot, RUMOR.tick)) \/ FADE_TICKS)/1/' src/game/ai/civilians/rumor-memory.ts
+  it("when it was told on and three game days have gone by, then nobody speaks of it", () => {
+    const state = newCity();
+    const [teller, hearer] = people(state, 2) as [number, number];
+    putNews(state, NEWS.hurtSomebody, PLAYER, 3, 10, teller);
+    learn(state, hearer, { slot: 0, grown: 0, about: PLAYER, from: teller }, 11);
+    expect(rumorLines(state, hearer, 12)[0], "a day later").toMatch(/^heard from \S+ that a stranger hurt somebody near /);
+    expect(rumorLines(state, hearer, 10 + 3 * 2880), "three days later").toEqual([]);
+  });
+
+  // mutation: sed -i '/^  forgetRumorsOf(state, id);/d' src/game/ai/civilians/society.ts
+  it("when somebody else comes to live in the row of one who is gone, then nothing is said of her, and nothing was heard from her", () => {
+    const state = newCity();
+    const [gone, hearer, third] = people(state, 3) as [number, number, number];
+    putNews(state, NEWS.hurtSomebody, gone, 3, 10, hearer);
+    putNews(state, NEWS.hurtSomebody, PLAYER, 3, 10, gone);
+    learn(state, third, { slot: 1, grown: 0, about: PLAYER, from: gone }, 11);
+    const at = (field: number): number => state.ints[gone * RESIDENT_INT_STRIDE + field]!;
+    createResident(state, gone, { species: SPECIES.person, gender: at(RESIDENT_INT.gender), firstName: 1, familyName: 1, descent: at(RESIDENT_INT.descent), birthDay: at(RESIDENT_INT.birthDay), home: at(RESIDENT_INT.home), parent: NO_PLACE, partner: NO_PLACE, flags: 0, paceFactor: 1 }, 12);
+    expect(state.rumors.get(0, RUMOR.news), "what was said of her").toBe(NO_NEWS);
+    expect(known(state, hearer)).toBe("");
+    expect(known(state, third)).toBe("1 seen");
+  });
+});

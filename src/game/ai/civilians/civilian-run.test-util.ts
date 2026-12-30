@@ -32,6 +32,7 @@ export function stateDigest(state: CityState): string {
   hash = mixInts(hash, bitsOf(state.fear));
   hash = mixInts(hash, state.graves);
   hash = mixInts(hash, state.dogs.ints);
+  hash = mixInts(hash, state.rumors.ints);
   hash = mix(hash, state.graveCount);
   hash = mix(hash, state.alive);
   hash = mix(hash, state.nextTick);
@@ -49,6 +50,7 @@ export function answerDigest(answer: TickAnswer): string {
   hash = mixInts(hash, bitsOf(answer.fear));
   hash = mixInts(hash, answer.graves);
   hash = mixInts(hash, answer.dogs);
+  hash = mixInts(hash, answer.rumors);
   return hash.toString(16);
 }
 

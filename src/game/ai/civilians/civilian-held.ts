@@ -1,4 +1,5 @@
 import { HELD, heldItem, isTasted, itemOfLitter, type LitterName } from "../../world/openworld/held-items.ts";
+import { isTee } from "../../world/openworld/roof-range.ts";
 import { TABLE, TABLE_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { NEED, NEVER_TICK, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
@@ -7,6 +8,7 @@ import type { CityState } from "./civilian-state.ts";
 import type { CrowdPoses } from "./crowd-poses.ts";
 import { coneLeft } from "./ice-cream-line.ts";
 import { LITTER } from "./litter-table.ts";
+import { golfs } from "./society-golf.ts";
 import { isDrawnUnder } from "./society-idle.ts";
 import { DOOR_TICKS, phoneOf, walksAlone } from "./society-phone.ts";
 import { VENUE } from "./society-venues.ts";
@@ -107,6 +109,8 @@ function servedTo(state: CityState, resident: number, tick: number): number {
   const arrived = ints[base + RESIDENT_INT.arriveTick]!;
   const venue = state.venues.venueOf[ints[base + RESIDENT_INT.place]!]!;
   const purpose = ints[base + RESIDENT_INT.legPurpose]!;
+  // A golfer's own club, from the hatch on.
+  if (golfs(purpose)) return isTee(ints[base + RESIDENT_INT.seat]!) ? HELD.golfClub : HELD.none;
   if (purpose === NEED.work || tick < arrived + SERVED_AFTER || tick >= ints[base + RESIDENT_INT.nextDecisionTick]!) return HELD.none;
   if (venue === VENUE.club) return purpose === PURPOSE.clubNight && isDrawnUnder(state, resident, DANCER_ROUND + arrived, DANCES_WITH_DRINK) ? drinkOf(state, resident, venue, tick) : HELD.none;
   if (venue === VENUE.redLamp) return purpose === PURPOSE.redLamp ? drinkOf(state, resident, venue, tick) : HELD.none;

@@ -73,17 +73,17 @@ export class OpenWorldThoughts {
     this.ports = ports;
   }
 
-  /** The HUD's two switches. */
-  show(heads: boolean, society: boolean): void {
+  /** The HUD's two switches, and the stat the people are lined up by while the society is shown (`PEOPLE_STATS`, -1: none). */
+  show(heads: boolean, society: boolean, stat: number): void {
     if (!heads && !society) this.dropPeople();
     this.headsOn = heads;
     this.societyOn = society;
     if (!heads) this.dropHeads();
     if (!society) this.dropSociety();
+    else if (stat !== this.stat) this.sortPeople(stat);
   }
 
-  /** He lines the people up by stat `stat` of `PEOPLE_STATS` (-1: not any more): the panel's list and Q/E go from most to least, while the society is shown. */
-  sortPeople(stat: number): void {
+  private sortPeople(stat: number): void {
     this.stat = stat;
     this.levelOf = stat < 0 ? null : (resident) => {
       const crowd = this.ports.crowd();
