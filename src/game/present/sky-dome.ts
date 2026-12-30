@@ -4,7 +4,7 @@ import { loadUprightBitmap } from "./bitmap-loader.ts";
 import { moonShareAt } from "./day-cycle.ts";
 import type { FxTier } from "./engine-post.ts";
 import { portShader, ShaderPort } from "./shader-port.ts";
-import { PROCEDURAL_LOOKS, PROCEDURAL_SKY_GLSL, SANDBOX_SKY, type SkyStops } from "./sky-procedural.ts";
+import { MOON_RADIUS, PROCEDURAL_LOOKS, PROCEDURAL_SKY_GLSL, RACE_MOON_RADIUS, RACE_MOON_TURN, SANDBOX_SKY, type SkyStops } from "./sky-procedural.ts";
 
 const BASE = import.meta.env?.BASE_URL ?? "/";
 const TURN = 2 * Math.PI;
@@ -120,7 +120,7 @@ export type SkyDrawn = (typeof SKY_DRAWN)[keyof typeof SKY_DRAWN];
 /** The procedural sky's clock (s) wraps this often, so the shader's float keeps its precision (the clouds jump once a wrap). */
 const TIME_WRAP_S = 3600;
 
-/** The moon's place in its month where no city's calendar sets it (a race's night, the sandbox's): 0.42, a bright gibbous moon, rounder to the eye than a full one. */
+/** The moon's place in its month where no city's calendar sets it (the sandbox's night): 0.42, a bright gibbous moon, rounder to the eye than a full one. */
 const PLAIN_MOON = 0.42;
 /** How far under the moon's level its light comes from (rad): the sun is below the horizon while the moon is out. */
 const SUN_BELOW = 0.45;
@@ -211,6 +211,8 @@ export class SkyDome {
   private readonly discTint = new THREE.Vector3();
   /** The sunlight on the moon in its own disc's axes: right, up, toward the eye (`setMoon`). */
   private readonly moonLight = new THREE.Vector3();
+  /** The moon's place in its month as the city's calendar has it (`setMoon`); a race's night has its own. */
+  private moonTurn = PLAIN_MOON;
   private moonAsked = false;
   /** The weather's cloud over the whole sky (`setCover`), 0 to 1. */
   private overcast = 0;
@@ -245,6 +247,7 @@ export class SkyDome {
         uFog: { value: 0 },
         uMoon: { value: 0 },
         uMoonLight: { value: this.moonLight },
+        uMoonRadius: { value: MOON_RADIUS },
         uMoonMap: { value: null },
       },
       depthWrite: false,
@@ -313,6 +316,7 @@ export class SkyDome {
 
   /** The moon's place in its month (`moonTurnAt`); left out, the plain one no calendar sets. */
   setMoon(turn = PLAIN_MOON): void {
+    this.moonTurn = turn;
     this.aimMoonLight(turn);
     if (this.detail === "procedural") this.showProcedural();
   }
@@ -386,6 +390,9 @@ export class SkyDome {
   /** The procedural sky over the race's strip stops (`show`), or over the sandbox's own; the strip is let go. */
   private showProcedural(): void {
     const { time } = this;
+    const race = time === TIME_OF_DAY.night && this.cycle === null;
+    this.mat.uniforms.uMoonRadius!.value = race ? RACE_MOON_RADIUS : MOON_RADIUS;
+    this.aimMoonLight(race ? RACE_MOON_TURN : this.moonTurn);
     if (this.cycle !== null) {
       this.showCycle(this.cycle.warm, this.cycle.night);
       return;

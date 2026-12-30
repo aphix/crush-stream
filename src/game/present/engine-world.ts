@@ -257,6 +257,8 @@ const NIGHT = {
   glow: 1,
   smoke: 0.4,
 } as const;
+/** A race's night, lit by the big moon it hangs (`RACE_MOON_RADIUS`): a road one can read, with the moon's shadows on it. */
+const MOONLIT = { ...NIGHT, hemi: [NIGHT.hemi[0], 0.42], sun: [0xb4c6ee, 1.15], fill: [NIGHT.fill[0], 0.14], env: 0.2 } as const;
 
 /**
  * Sunset (`TIME_OF_DAY.sunset`): a low orange sun, a rose-violet sky light, a cool blue fill from the far side of the sky, the
@@ -284,6 +286,9 @@ const SUN_BEARING = detAtan2(DEFAULT_SUN_OFFSET.x, -DEFAULT_SUN_OFFSET.z);
 const LOW_SUN = THREE.MathUtils.degToRad(12);
 /** The moon's light stays between these elevations (rad) whatever the picture has: lower stretches the shadows, higher flattens them. */
 const MOON_ELEVATION = { min: THREE.MathUtils.degToRad(20), max: THREE.MathUtils.degToRad(60) };
+/** A race's big moon is drawn this high (rad), under the light it gives: at racing speed the chase camera's picture ends at about 23 degrees, and the whole disc is in it. */
+const RACE_MOON_ELEVATION = THREE.MathUtils.degToRad(15);
+const _moonAt = new THREE.Vector3();
 /** Where the unshadowed fill shines from (m) when a daylight sets no `fillAt`: across the sky from the default sun. */
 const DEFAULT_FILL_AT = [10, 12, -14] as const;
 /** The sky light's colour from below: what the dark asphalt bounces back up. */
@@ -300,10 +305,10 @@ export function sunElevation(time: TimeOfDay | null): number {
   return detAtan2(DEFAULT_SUN_OFFSET.y, Math.sqrt(DEFAULT_SUN_OFFSET.x ** 2 + DEFAULT_SUN_OFFSET.z ** 2));
 }
 
-/** `out` = the offset (m) from the shadow box's centre to a light at `elevation` (rad): on `SUN_BEARING`, at the default's height. */
-function offsetAt(elevation: number, out: THREE.Vector3): THREE.Vector3 {
+/** `out` = the offset (m) from the shadow box's centre to a light at `elevation` (rad): on `bearing`, at the default's height. */
+function offsetAt(elevation: number, out: THREE.Vector3, bearing = SUN_BEARING): THREE.Vector3 {
   const flat = DEFAULT_SUN_OFFSET.y / Math.tan(elevation);
-  return out.set(detSin(SUN_BEARING) * flat, DEFAULT_SUN_OFFSET.y, -detCos(SUN_BEARING) * flat);
+  return out.set(detSin(bearing) * flat, DEFAULT_SUN_OFFSET.y, -detCos(bearing) * flat);
 }
 
 /** `out` = the offset (m) from the shadow box's centre to the sun for `time`: on `SUN_BEARING`, at the default's height. */
@@ -465,7 +470,15 @@ export class WorldStage {
 
   /** Environment-map strength for the current time of day (the studio env loads async). */
   get envIntensity(): number {
-    return mixScalar(this.lit.env, SUNSET.env, NIGHT.env, this.warm, this.depth) * this.envGain * this.under("env");
+    return mixScalar(this.lit.env, SUNSET.env, this.dark.env, this.warm, this.depth) * this.envGain * this.under("env");
+  }
+
+  /** Where a race's moon is drawn (rad from −z toward +x). */
+  private moonBearing = SUN_BEARING;
+
+  /** The palette night darkens to: a race's moonlit one, else the city's and the sandbox's. */
+  private get dark(): typeof NIGHT | typeof MOONLIT {
+    return this.dayHour === null && this.time === TIME_OF_DAY.night ? MOONLIT : NIGHT;
   }
 
   /** What the clouds leave of a light (0 to 1). */
@@ -518,8 +531,9 @@ export class WorldStage {
    * A course's own daylight, or the default (null: it leaves), and its sky (and fog) colour `sky` when it has one: every relight
    * (night, a time of day) starts from it, never from the studio's.
    */
-  look(light: Daylight | null, sky?: string): void {
+  look(light: Daylight | null, sky?: string, moonBearing = SUN_BEARING): void {
     this.day = courseDay(light, sky);
+    this.moonBearing = moonBearing;
     if (light?.sunAt) this.sunOffset.fromArray(light.sunAt);
     else this.restoreSun();
     this.aimSun();
@@ -697,7 +711,7 @@ export class WorldStage {
     this.sunRight.set(0, 1, 0).cross(this.sunOffset).normalize();
     this.sunUp.copy(this.sunOffset).cross(this.sunRight).normalize();
     this.fitShadow();
-    this.sky.setSun(this.sunOffset);
+    this.sky.setSun(this.dark === MOONLIT ? offsetAt(RACE_MOON_ELEVATION, _moonAt, this.moonBearing) : this.sunOffset);
   }
 
   private apply(): void {
@@ -705,6 +719,7 @@ export class WorldStage {
     if (!(this.scene.background instanceof THREE.Color)) this.scene.background = new THREE.Color();
     const sky = this.scene.background;
     const day = this.lit;
+    const dark = this.dark;
     const warm = this.warm;
     const cycling = this.dayHour !== null;
     // A race's night is its night sky's horizon, not the day's haze darkened; the sandbox's procedural sky is its own horizon.
@@ -718,12 +733,12 @@ export class WorldStage {
     this.scene.fog?.color.copy(sky);
     this.sky.setHaze(sky);
     this.sky.setNight(this.night);
-    mixHex(this.hemi.color, day.hemi[0], NIGHT.hemi[0], k, SUNSET.hemi[0], warm);
-    this.hemi.intensity = mixScalar(day.hemi[1], SUNSET.hemi[1], NIGHT.hemi[1], warm, k) * this.under("hemi");
-    mixHex(this.sun.color, day.sun[0], NIGHT.sun[0], k, SUNSET.sun[0], warm);
-    this.sun.intensity = mixScalar(day.sun[1], SUNSET.sun[1], NIGHT.sun[1], warm, k) * this.under("sun");
-    mixHex(this.fill.color, day.fill[0], NIGHT.fill[0], k, SUNSET.fill[0], warm);
-    this.fill.intensity = mixScalar(day.fill[1], SUNSET.fill[1], NIGHT.fill[1], warm, k) * this.under("fill");
+    mixHex(this.hemi.color, day.hemi[0], dark.hemi[0], k, SUNSET.hemi[0], warm);
+    this.hemi.intensity = mixScalar(day.hemi[1], SUNSET.hemi[1], dark.hemi[1], warm, k) * this.under("hemi");
+    mixHex(this.sun.color, day.sun[0], dark.sun[0], k, SUNSET.sun[0], warm);
+    this.sun.intensity = mixScalar(day.sun[1], SUNSET.sun[1], dark.sun[1], warm, k) * this.under("sun");
+    mixHex(this.fill.color, day.fill[0], dark.fill[0], k, SUNSET.fill[0], warm);
+    this.fill.intensity = mixScalar(day.fill[1], SUNSET.fill[1], dark.fill[1], warm, k) * this.under("fill");
     this.clouded(this.hemi.color);
     if (this.flash > 0) {
       this.hemi.intensity += FLASH_LIGHT * this.flash;

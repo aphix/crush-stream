@@ -220,7 +220,10 @@ setup menu shows a change at once on the course behind it.
   time: the day's 58.6° (unchanged), sunset's disc but no lower than 12° (the shadow texels stretch 1 / sin of it), night's moon
   between 20° and 60°. The disc in the picture is turned onto that bearing (`uAtNorth`), and the shadow camera reaches 34 m past
   the sun. Daytime is each course's own `environment.light`; sunset has its own palette (an orange sun, a rose-violet sky light, a
-  cool fill, the lamps lit early, dimmer reflections); nighttime is the sandbox's night lighting (`nightDepth`), lamps and pools on.
+  cool fill, the lamps lit early, dimmer reflections); nighttime is the sandbox's night depth (`nightDepth`) in a brighter, moonlit
+  palette (`MOONLIT`), lamps and pools on. A race's moon is big and all but full (`RACE_MOON_RADIUS`, `RACE_MOON_TURN`) and drawn 15° up,
+  inside the chase camera's picture, at the end of the course's longest straight (`longestStraightBearing`); its light and shadows stay
+  where every night has them.
   The settings' night toggle during a race switches between nighttime and daytime; leaving the race restores the sandbox's own
   night setting.
 - **Once, never per frame.** A time of day (or the night toggle) is applied when it is chosen: `WorldStage.setTime` / `apply` write the sky and fog colours, the lights, the dome's haze and the sun's shadow-camera axes (`sunRight`, `sunUp`) then, and a race's frames write none of them (`engine-time-of-day.test.ts` counts the writes over 120 frames on the Mall and the city at each time). The frame only moves the sun's shadow box onto the followed car (`RaceDirector.followSun`). A see-through double-sided material takes three's two-pass draw, which bumps its version twice a frame and re-resolves its program: such materials set `forceSinglePass` (the same test scans the scene).

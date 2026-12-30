@@ -153,7 +153,7 @@ import { FleetRamps } from "../scenes/fleet-ramps.ts";
 import { Corkscrew } from "../scenes/corkscrew.ts";
 import { TraceRecorder } from "./engine-trace.ts";
 import { snapshotAiCar } from "../match/derby.ts";
-import { LampLights, lampPoolFor } from "../vehicle/lamp-lights.ts";
+import { HEAD, LampLights, lampPoolFor, STREET_REACH } from "../vehicle/lamp-lights.ts";
 import { applyDrive, carRuns, COAST, idleDrive, type DriveInput } from "../vehicle/car-drive.ts";
 import { applyAiDrive } from "../ai/input-fade.ts";
 import { makeDerbyArena, WinnerSpot } from "../scenes/derby-arena.ts";
@@ -2386,6 +2386,7 @@ export class CrashEngine extends EngineGarage {
     lapPart(PART.paint);
     this.detail.update(this.cars, this.camera, this.followedCar(), this.highlights.playing ? this.highlights.focus() : null);
     this.lampLights.night = this.stage.night;
+    this.lampLights.reach = this.showOpenWorld ? STREET_REACH : HEAD.distance;
     this.showcase?.art.setNight(this.stage.night);
     lapPart(PART.rest);
     this.lampLights.update(this.showShowcase ? this.drawnCars() : this.live(), this.camera, this.followedCar(), performance.now() / 1000, this.highlights.playing ? this.highlights.cars() : undefined, wallDt);

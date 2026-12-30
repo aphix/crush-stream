@@ -19,6 +19,7 @@ import { facadeDepth, facadeSkin, facadeTint, PASTELS, placedFacadeStyle, splitS
 import { leafDepth } from "./nature-look.ts";
 import { blankPoint, type Track } from "../world/track.ts";
 import { sections } from "../world/track-sections.ts";
+import { longestStraightBearing } from "../world/track-straight.ts";
 import {
   applyMacro, applyMottle, BLACK, DEPTH_INSTANCED, DEPTH_INSTANCED_COLOR, type DrawKind, drawCell, GANTRY_BEAM, hash01, LIGHT_OFF, LIGHT_ON,
   LIGHT_RGB, Mesher, RED, RoadIndex, texClass,
@@ -112,7 +113,7 @@ export class TrackArt {
     this.group.name = "track-art";
     this.track = track;
     this.stage = stage;
-    stage.look(track.json.environment.light ?? null, track.json.environment.sky);
+    stage.look(track.json.environment.light ?? null, track.json.environment.sky, longestStraightBearing(track.path));
     this.backdropSpec = track.json.environment.backdrop ?? null;
     if (this.backdropSpec && !this.backdropSpec.secret) this.standBackdrop(this.backdropSpec);
     const ground = track.ground();
