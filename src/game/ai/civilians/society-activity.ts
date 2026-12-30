@@ -208,6 +208,24 @@ function readDoorStay(state: CityState, resident: number, place: number, stay: D
   out.code = stay.code;
   out.sinceSeconds = scratch.age;
   out.leftSeconds = scratch.rest;
+  if (intAt(state, resident, RESIDENT_INT.pathCount) > 0) walkOver(out, entry.doorX, entry.doorZ, state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!);
+}
+
+/** Her walk ended at (fromX, fromZ), and `out` has her on her own spot: until she has walked over there at `speed` m/s she is on the way. */
+function walkOver(out: ActivityReading, fromX: number, fromZ: number, speed: number): void {
+  const wayX = out.x - fromX;
+  const wayZ = out.z - fromZ;
+  const metres = hypot2(wayX, wayZ);
+  const walked = scratch.age * speed;
+  if (walked >= metres) return;
+  out.x = fromX + (walked / metres) * wayX;
+  out.z = fromZ + (walked / metres) * wayZ;
+  out.yaw = detAtan2(wayX, wayZ);
+  out.code = ACTIVITY.none;
+  out.speed = speed;
+  out.walked = walked;
+  out.surfaceY = 0;
+  out.fixed = false;
 }
 
 function outAtDoor(doorNode: number, out: ActivityReading): void {
