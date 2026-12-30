@@ -22,6 +22,7 @@ const TRUCK_RIB = 0x24553a;
 const HOPPER = 0x15171a;
 const HAZARD = 0xf2c21a;
 const BEACON = 0xff7a18;
+const LENS_AMBER = 0x7a3a0c;
 const SWEEPER_YELLOW = 0xe0a81c;
 const SWEEPER_RIB = 0xb98814;
 const BRISTLE = 0x3a3d40;
@@ -84,6 +85,11 @@ function truckBody(): Piece[] {
   ];
 }
 
+/** An amber lamp's dome over y 2.01, `more` m larger all round than the dark one of the truck's body, over which the lit one flashes. */
+function lampDome(more = 0): THREE.BufferGeometry {
+  return cyl(0.055 + more, 0.065 + more, 2.01, 2.12 + more, 10);
+}
+
 /** The street sweeper: the rubbish truck's tank in yellow, shut at the back, a suction mouth low across the nose with a hose up its kerb side, and a round brush before each front wheel. */
 function sweeperBody(): Piece[] {
   const brush = (x: number): Piece[] => [
@@ -101,6 +107,7 @@ function sweeperBody(): Piece[] {
     ...brush(0.72),
     [cyl(0.08, 0.08, 0.8, 1.9, 10).translate(-0.9, 0, -0.56), HOPPER, MAT.RUBBER],
     [cyl(0.07, 0.08, 2.15, 2.19, 10).translate(0, 0, -0.86), HOPPER, MAT.RUBBER],
+    [lampDome().translate(0, 0.18, -0.86), LENS_AMBER, MAT.PLASTIC],
   ];
 }
 
@@ -125,6 +132,8 @@ function towBody(): Piece[] {
     [box(1.1, 0.12, 0.27, 0, 0.62, -2.38), HAZARD, MAT.PAINTED_METAL],
     [cyl(0.07, 0.08, 1.95, 2.01, 10).translate(-0.4, 0, -0.68), HOPPER, MAT.RUBBER],
     [cyl(0.07, 0.08, 1.95, 2.01, 10).translate(0.4, 0, -0.68), HOPPER, MAT.RUBBER],
+    [lampDome().translate(-0.4, 0, -0.68), LENS_AMBER, MAT.PLASTIC],
+    [lampDome().translate(0.4, 0, -0.68), LENS_AMBER, MAT.PLASTIC],
   ];
 }
 
@@ -476,7 +485,7 @@ export class ServiceShells {
       this.bends[AMBULANCE_SHELL]!.push(bendsOf(lit, []));
       return mesh;
     });
-    const lamp = cyl(0.065, 0.075, 2.01, 2.13, 10);
+    const lamp = lampDome(0.01);
     this.lamps = [-0.4, 0.4].map((x) => {
       const mesh = new THREE.Mesh(lamp, this.lampGlow);
       mesh.name = `${SHELL_NAMES[TOW_SHELL]}-lamp`;

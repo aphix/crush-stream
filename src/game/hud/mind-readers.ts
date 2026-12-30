@@ -21,7 +21,7 @@ import {
 } from "../ai/civilians/civilian-constants.ts";
 import { purposeNow } from "../ai/civilians/civilian-leg.ts";
 import { MARK, marksWord } from "../ai/civilians/civilian-marks.ts";
-import { historyLines, moodOf, residentFirstName, residentNameText } from "../ai/civilians/civilian-mood.ts";
+import { castDescription, historyLines, moodOf, residentFirstName, residentNameText } from "../ai/civilians/civilian-mood.ts";
 import { EVENT_CODE, MOOD_WORDS, PURPOSE_LABELS, jobTitleText } from "../ai/civilians/civilian-names.ts";
 import { holderOf, learnerOf, learnsOf, roleOf, tells } from "../ai/civilians/civilian-roles.ts";
 import { ageOf, residentName, type CityState, type WeighedOption } from "../ai/civilians/civilian-state.ts";
@@ -78,6 +78,9 @@ const NEED_WORDS: Readonly<Record<keyof typeof NEEDS, string>> = { rest: "Tired"
 export const NEED_LABELS: readonly string[] = (Object.keys(NEEDS) as (keyof typeof NEEDS)[]).map((need) => NEED_WORDS[need]);
 
 const MARK_WORDS: Readonly<Record<keyof typeof MARK, string>> = { blackEye: "a black eye", bandage: "a bandage", plaster: "a cast", mourning: "in mourning", expecting: "expecting a baby", paint: "paint on the clothes" };
+
+/** What a fact about others says when there is none. */
+export const NO_ONE = "nobody";
 
 /** People this far (m) from her count as near. */
 const NEAR_M = 30;
@@ -207,7 +210,7 @@ function tiesNear({ state, poses, resident }: Subject, ties: readonly Tie[]): st
     const tie = ties.find((candidate) => candidate.holds(state, resident, other));
     if (tie !== undefined) near.push(`${residentNameText(state, other)} (${tie.word})`);
   }
-  return near.length === 0 ? "nobody" : near.join(", ");
+  return near.length === 0 ? NO_ONE : near.join(", ");
 }
 
 function stayText(subject: Subject): string {
@@ -253,8 +256,15 @@ function appointmentText({ state, resident, tick }: Subject): string | null {
   return `${PURPOSE_LABELS[slot.purpose]!} at ${clockAt(state, slot.arriveTick)}, ${state.map.places[slot.place]!.name}`;
 }
 
+/** One bar: its name and how full it is, 0..1. */
+export type LevelReader = { label: string; read(subject: Subject): number };
+
+/** What an animal of the cast has a word for among them: it has no job, no money and no stories. */
+const ANIMAL_LEVELS: ReadonlySet<string> = new Set([NEED_LABELS[NEED.rest]!, NEED_LABELS[NEED.food]!]);
+const ANIMAL_FACTS: ReadonlySet<string> = new Set(["Feels", "Why", "Doing", "Shows"]);
+
 /** The panel's bars, facts and plan lines: a new thing to know about a person is one line in one of these. */
-const LEVELS: readonly { label: string; read(subject: Subject): number }[] = [
+export const LEVELS: readonly LevelReader[] = [
   ...NEED_LABELS.map((label, need) => ({ label, read: ({ needs }: Subject) => needs[need]! })),
   { label: "Stress", read: ({ state, resident, tick }) => stressOf(state, resident, tick) },
   { label: "Drunk", read: ({ state, resident, tick }) => drunkOf(state, resident, tick) },
@@ -334,6 +344,32 @@ export function mindOf(subject: Subject, options: readonly WeighedOption[], need
     })),
     needle,
   };
+}
+
+/** Everything the panel says of a cat or dog of the cast: whose or what it is, and of a person's lines the ones that hold for it. */
+export function animalMind(subject: Subject): MindHud {
+  const { state, resident } = subject;
+  const known = FACTS.flatMap(({ label, read }) => {
+    const text = ANIMAL_FACTS.has(label) ? read(subject) : null;
+    return text === null ? [] : [{ label, text }];
+  });
+  const home = state.map.places[intAt(state, resident, RESIDENT_INT.home)]!.name;
+  return {
+    id: resident,
+    title: residentNameText(state, resident),
+    levels: LEVELS.filter(({ label }) => ANIMAL_LEVELS.has(label)).map(({ label, read }) => ({ label, level: Math.round(read(subject) * 100) / 100 })),
+    facts: [{ label: "Is", text: castDescription(state, resident) }, ...known, { label: "Lives at", text: home }],
+    plan: [stayText(subject)],
+    feed: historyLines(state, resident).slice(0, FEED_SHOWN),
+    verdict: null,
+    options: [],
+    needle: null,
+  };
+}
+
+/** Whether resident `resident` is one of the cast's cats and dogs. */
+export function isAnimal(state: CityState, resident: number): boolean {
+  return intAt(state, resident, RESIDENT_INT.alive) === 1 && intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person;
 }
 
 /** Whether resident `resident` is a living person: the only ones with a mind to show. */

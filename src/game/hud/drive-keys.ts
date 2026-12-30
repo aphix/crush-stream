@@ -1,4 +1,5 @@
 import { PAD_BUTTON, padButtonName, type PadFamily } from "../vehicle/gamepad.ts";
+import type { FootHud } from "./hud-store.ts";
 
 const WEAPON_KEYS_HINT = ["1 Fists", "2 Pistol", "3 Shotgun", "4 Rifle", "0 Hook"] as const;
 
@@ -10,12 +11,28 @@ const PAD_PARTS: Record<PadFamily, { lb: string; rb: string; lt: string; rt: str
   generic: XBOX_PARTS,
 };
 
+/** What is in his hands, as the HUD has it. */
+type Thing = NonNullable<FootHud["thing"]>;
+/** The names of the controls that act on it: fire, aim held, and let go. */
+export type ThingControls = { fire: string; aim: string; letGo: string };
+
+/** What each control does with `thing` in his hands, one act a control: `[control, act]`, the thing named where it leaves his hand. On a touch screen (`controls` null) the one line its Fire button needs, whose tap and hold differ. */
+export function thingHints({ name, use, aiming }: Thing, controls: ThingControls | null): [control: string, act: string][] {
+  const throws = `throw the ${name.toLowerCase()}`;
+  if (controls === null) return use === "Throw" ? [] : use === null ? [["Hold Throw", throws]] : [[`Tap ${use}`, use.toLowerCase()], [`Hold ${use}`, throws]];
+  const { fire, aim, letGo } = controls;
+  const down: [string, string] = [letGo, "set it down"];
+  if (aiming || use === "Throw") return [[fire, throws], down];
+  const thrown: [string, string] = [`${aim} + ${fire}`, throws];
+  return use === null ? [thrown, down] : [[fire, use.toLowerCase()], thrown, down];
+}
+
 /**
  * The walker's controls as the HUD's key line, behind `prompt` (what the control does now, or why it refused) when there is one: GTA's on-foot layout.
  * `pad`: the connected pad's family (null: keyboard and mouse), named in its own glyphs. `arms`: the weapon in hand, marked `▸` on a keyboard; with it
  * RT fires, hold LB opens the weapon wheel and A alone runs. `cables`: the hook's cables out, shown on the marked hook.
  */
-export function footKeys(pad: PadFamily | null, prompt: string | null, arms: { slot: number } | null = null, cables = 0, thing: { name: string; use: string } | null = null): string {
+export function footKeys(pad: PadFamily | null, prompt: string | null, arms: { slot: number } | null = null, cables = 0, thing: Thing | null = null): string {
   const names = pad === null ? null : PAD_PARTS[pad];
   const sprint = pad === null ? "" : padButtonName(pad, PAD_BUTTON.south);
   const getIn = pad === null ? "" : padButtonName(pad, PAD_BUTTON.north);
@@ -23,10 +40,8 @@ export function footKeys(pad: PadFamily | null, prompt: string | null, arms: { s
     ? ["left stick walk", arms === null ? `${sprint} or ${names.rt} run` : `${sprint} run`, `${names.rb} jump, vault, climb`, "left stick click walk slowly", "right stick look", `${names.view} camera`, arms === null ? `${getIn} get in at your car's driver door` : `${padButtonName(pad!, PAD_BUTTON.west)} or ${getIn} get in a car`]
     : ["W/A/S/D walk", "Shift run", "Space jump, vault, climb", "drag look", "; mouse look", "V camera", arms === null ? "Enter get in at your car's driver door" : "E or F get in a car"];
   const marked = WEAPON_KEYS_HINT.map((hint, slot) => (thing === null && slot === arms?.slot ? `▸${hint}` : hint)).map((hint) => (hint === "▸0 Hook" ? `▸0 Hook ${cables}/6` : hint));
-  const fire = thing === null ? "fire" : thing.use.toLowerCase();
-  const aims = thing === null ? "aim" : "aim a throw";
-  const letsGo = thing === null ? "let go" : `set down the ${thing.name.toLowerCase()}`;
-  const weapons = arms === null ? [] : names ? [`hold ${names.lb} weapon wheel`, `tap ${names.lb} arm / put away`, `${names.lt} ${aims}`, `${names.rt} ${fire}`, `${padButtonName(pad!, PAD_BUTTON.west)} interact`, `${padButtonName(pad!, PAD_BUTTON.east)} ${letsGo}`, "hold D-pad ↓ back to your car", WATCH_OTHERS.pad] : [...marked, "scroll or hold Tab weapons", `right button ${aims}`, `left click ${fire}`, "E interact", `G ${letsGo}`, "hold R back to your car", WATCH_OTHERS.keyboard];
+  const hands = (fire: string, aim: string, letGo: string): string[] => (thing === null ? [`${aim} aim`, `${fire} fire`, `${letGo} let go`] : thingHints(thing, { fire, aim, letGo }).map((hint) => hint.join(" ")));
+  const weapons = arms === null ? [] : names ? [`hold ${names.lb} weapon wheel`, `tap ${names.lb} arm / put away`, ...hands(names.rt, names.lt, padButtonName(pad!, PAD_BUTTON.east)), `${padButtonName(pad!, PAD_BUTTON.west)} interact`, "hold D-pad ↓ back to your car", WATCH_OTHERS.pad] : [...marked, "scroll or hold Tab weapons", ...hands("left click", "right button", "G"), "E interact", "hold R back to your car", WATCH_OTHERS.keyboard];
   const all = [...parts, ...weapons];
   return (prompt === null ? all : [prompt, ...all]).join(" · ");
 }

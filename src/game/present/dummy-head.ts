@@ -65,6 +65,8 @@ export const RIM_AT = 0.74;
 /** The face print's v runs from the chin up over this share of the head's height, its u over `FACE_HALF_WIDTH` m either side of the middle. */
 export const FACE_SPAN = 0.885;
 export const FACE_HALF_WIDTH = 0.117;
+/** The print is drawn for a head this many times as wide as the man's, and laid on narrower by as much: eyes, brows and cheeks lie where his skull has them. */
+export const PRINT_WIDER = 1.12;
 /** The atlas's pupils sit this share of u off its middle: 0.0375 m, as wide-set as the reference's. */
 export const EYE_U = 0.16;
 /** A head vertex's (z - middle) / half depth: the face print fades in from `FACE_FRONT_FROM` to whole at `FACE_FRONT_TO`. */
@@ -156,7 +158,7 @@ function hollowOver({ y, z }: Profile, from: number): { floor: number; rim: numb
 
 /** Where `fit`'s face has its features, read off its own surface. */
 export function measureFace(fit: Fit): Face {
-  const [middle, nostril, eye] = [profileOf(fit, 0), profileOf(fit, NOSTRIL_X), profileOf(fit, 2 * FACE_HALF_WIDTH * EYE_U)];
+  const [middle, nostril, eye] = [profileOf(fit, 0), profileOf(fit, NOSTRIL_X / PRINT_WIDER), profileOf(fit, (2 * FACE_HALF_WIDTH * EYE_U) / PRINT_WIDER)];
   const tip = mostAt(0, middle.z.length - 1, (step) => middle.z[step]!);
   const underside = nostril.z.subarray(tip - NOSE_UNDER / PROFILE_STEP, tip + 1);
   const halfBack = (Math.min(...underside) + Math.max(...underside)) / 2;

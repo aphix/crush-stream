@@ -170,7 +170,9 @@ function featuresMoved(p: Rgb, { dw, child, elder, woman }: Person, { side, ax }
   const ridge = select(woman, 0.55, 1).mul(elder.mul(0.45).add(1)).mul(brow).mul(0.005);
   const full = dw.sub(elder.mul(0.8)).mul(cheek).mul(0.004);
   const wide = select(woman, -0.002, 0.003).mul(float(1).sub(elder.mul(0.4))).mul(float(1).sub(child)).mul(jaw);
-  return vec3(side.mul(wide), elder.mul(bell(p.x, 0.025)).mul(bell(y.sub(1.51), 0.012)).mul(-0.004), eye.mul(-0.008).add(ridge).add(full));
+  const { wide: widest, out, round, y: at, tall } = PERSON_LOOK.fullFace;
+  const fuller = max(dw, 0).mul(bell(ax.sub(out), round)).mul(bell(y.sub(at), tall)).mul(widest);
+  return vec3(side.mul(wide.add(fuller)), elder.mul(bell(p.x, 0.025)).mul(bell(y.sub(1.51), 0.012)).mul(-0.004), eye.mul(-0.008).add(ridge).add(full));
 }
 
 /** How far her own nose is moved from the build's. */
