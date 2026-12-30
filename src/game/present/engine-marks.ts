@@ -108,8 +108,9 @@ export function applyRoadSnow(material: THREE.MeshStandardMaterial): void {
   });
 }
 
-/** Patch a ground / road MeshStandardMaterial to darken by the mark map, sampled at its world xz. */
-export function applyMarkMap(material: THREE.MeshStandardMaterial): void {
+/** Patch a ground / road MeshStandardMaterial to darken by the mark map, sampled at its world xz. `roadSnow`: the snow on it is a road's (`SNOW_ROAD`), whatever its class holds. */
+export function applyMarkMap(material: THREE.MeshStandardMaterial, roadSnow = false): void {
+  material.userData.roadSnow = roadSnow;
   patchMaterial(material, {
     glsl: (shader) => {
       shader.uniforms.uMarkMap = markMapUniforms.uMarkMap;
@@ -119,7 +120,7 @@ export function applyMarkMap(material: THREE.MeshStandardMaterial): void {
         .replace("#include <common>", "#include <common>\nvarying vec2 vMarkXZ;")
         .replace("#include <project_vertex>", "#include <project_vertex>\nvMarkXZ = (modelMatrix * vec4(transformed, 1.0)).xz;");
       shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", `#include <common>${SNOW_TRACKS}\nvarying vec2 vMarkXZ;`)
+        .replace("#include <common>", `#include <common>${roadSnow ? "\n#define SNOW_OF_ROAD" : ""}${SNOW_TRACKS}\nvarying vec2 vMarkXZ;`)
         .replace(
           "#include <map_fragment>",
           /* glsl */ `#include <map_fragment>
@@ -139,7 +140,7 @@ reflectedLight.directSpecular *= 1.0 - markDark * 0.8;
 reflectedLight.indirectDiffuse *= 1.0 - markDark * 0.5;`,
         );
     },
-    key: (previous) => `${previous()}|marks`,
+    key: (previous) => `${previous()}|marks${roadSnow ? "|road snow" : ""}`,
     node: MARK_MAP_NODE_PATCH,
   });
   material.needsUpdate = true;

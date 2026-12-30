@@ -2,7 +2,7 @@ import { carClass } from "../vehicle/vehicle-classes.ts";
 import { applyCarFinish, finishForTier } from "../vehicle/car-finish.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { carLayout } from "../net/car-pose.ts";
-import { decodeSaved, encodeSaved, packReel, unpackReel } from "../net/reel-codec.ts";
+import { decodeSaved, encodeSaved, fitClips, packReel, unpackReel } from "../net/reel-codec.ts";
 import { MSG } from "../net/codec.ts";
 import { messageParts } from "../net/message-parts.ts";
 import { clipTitle, DERBY_CLIP, type HighlightClip } from "../match/highlights.ts";
@@ -45,7 +45,8 @@ export abstract class EngineReel extends EngineInput {
     if (clips.length === 0 || this.net.client) return;
     if (this.race.inCampaign) this.campaignClips.note(clips);
     const lay = carLayout(this.cars[0]!);
-    const reel = { seed: (Math.random() * 2 ** 32) >>> 0, clips: [...clips] };
+    const reel = { seed: (Math.random() * 2 ** 32) >>> 0, clips: fitClips(clips) };
+    if (reel.clips.length < clips.length) console.warn(`Crush Stream: ${clips.length - reel.clips.length} clips left out of a reel that is too big`);
     const startAt = performance.now() / 1000 + RESULTS_DELAY - since;
     try {
       const msg = await packReel(reel, startAt);
@@ -64,6 +65,12 @@ export abstract class EngineReel extends EngineInput {
       case "reelView":
         this.cine.direct(this.camera, 0, false);
         r.view(cmd.clip, performance.now() / 1000);
+        return true;
+      case "reelEyes":
+        this.cine.direct(this.camera, 0, false);
+        if (cmd.clip !== undefined) r.view(cmd.clip, performance.now() / 1000);
+        r.nextEyes();
+        this.emitHud();
         return true;
       case "reelBack":
         this.cine.direct(this.camera, 0, false);
@@ -256,6 +263,7 @@ export abstract class EngineReel extends EngineInput {
       if (on) this.view.leaveFree();
       this.fitLens();
     }
+    if (!on) this.highlights.giveLens(this.camera);
     if (on || this.reelFov === null) return;
     this.camera.fov = this.reelFov;
     this.camera.updateProjectionMatrix();
@@ -267,7 +275,7 @@ export abstract class EngineReel extends EngineInput {
     coverLens(this.camera, this.canvas.getBoundingClientRect(), open);
   }
 
-  protected reelHud(): Pick<RaceHud, "reel" | "solo" | "shown" | "saved" | "outdated" | "autoPurge" | "podium" | "campaignReel"> {
+  protected reelHud(): Pick<RaceHud, "reel" | "solo" | "eyes" | "shown" | "saved" | "outdated" | "autoPurge" | "podium" | "campaignReel"> {
     this.savedList ??= { ...listSaved(), autoPurge: autoPurge() };
     const reel = this.race.campaignFinale && this.net.role === "off" ? Math.min(CAMPAIGN_REEL_CLIPS, this.campaignClips.clips.length) : 0;
     return { ...this.highlights.hud(), ...this.savedList, podium: this.podium.hud(reel), campaignReel: reel };

@@ -77,8 +77,10 @@ export const PREFAB = {
   invisibleWall: "invisible-wall",
   // A building drawn exactly like `building` with nothing solid: the open world's enterable lots, whose walls are invisible-wall pieces with the doorways left open.
   buildingShell: "building-shell",
-  // The street doors of a whole row of drawn-only houses: one painted board behind the doorways cut in their fronts.
-  rowDoors: "row-doors",
+  // Painted boards, drawn only: the street doors of a whole row of houses behind the doorways cut in their fronts, and the fence across a block's yards at the open world's edge.
+  boards: "boards",
+  // The stone steps under a drawn-only house's street door, in three treads.
+  stoneStep: "stone-step",
   // The roof of a building inside the open world's walls, as the solid under the drawn one: only what stands on a roof meets it.
   roofSlab: "roof-slab",
   // The open world's street kit (`STREET_KIT` in street-kit.ts): drawn only, each in a few boxes and cylinders.
@@ -154,6 +156,9 @@ export const TRACK_ID = {
   breakerYard: "breaker-yard",
   nationalMall: "national-mall",
 } as const;
+
+/** A tunnel's inner face stands this far (m) outside the wall line. */
+export const TUNNEL_GAP = 0.8;
 
 /** The id of the bench strip's generated course (`stripCourse`), also the `trackId` of its race program. */
 export const BENCH_STRIP_ID = "bench";

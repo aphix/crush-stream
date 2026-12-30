@@ -31,6 +31,7 @@ import { propContact, sideContact, type PropHits } from "../contact/prop-contact
 import { DERBY_RADIUS } from "../scenes/derby-arena.ts";
 import { DERBY_FREE_PROPS } from "../scenes/derby-ground.ts";
 import type { RaceCommand } from "../match/types.ts";
+import type { WeatherChoice } from "../world/openworld/weather.ts";
 import { OWN_FIELD_SCENES, SOLO_SCENES, type SceneId } from "../scenes/scene-id.ts";
 import { mulberry32 } from "../world/placements.ts";
 import { OPENWORLD_ID } from "../world/openworld/openworld-course.ts";
@@ -365,9 +366,12 @@ export abstract class EngineScenes extends EngineMinigames {
       return;
     }
     if (this.net.client && !CLIENT_RACE_COMMANDS.has(cmd.type)) return;
-    this.race.command(cmd);
+    if (cmd.type === "weather") this.setWeather(cmd.weather);
+    else this.race.command(cmd);
     this.emitHud();
   }
+
+  abstract setWeather(choice: WeatherChoice): void;
 
   /** The results reel's commands (this browser only: true when handled); a command leaving the results stops the reel first. */
   protected abstract reelCommand(cmd: RaceCommand): boolean;

@@ -6,6 +6,7 @@ import { createCrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { IN_SIGHT } from "../present/civilian-art.test-util.ts";
 import type { CrowdGaze } from "../present/civilian-gaze.ts";
 import { STIMULUS } from "../present/civilian-gaze-constants.ts";
+import { FIGURE_TIME } from "../present/dummy-jiggle.ts";
 import { OpenWorldGaze } from "./engine-openworld-gaze.ts";
 
 const CAPACITY = 4;
@@ -114,8 +115,43 @@ describe("given the foot cops drawn by an art of their own beside the crowd's", 
         drawn.update(cops, STREET_X, 0, IN_SIGHT, 1 / FRAME_HZ);
       }
     };
-    return { gaze, art, cops, run };
+    return { gaze, art, cops, crowd, run };
   }
+
+  // mutation: sed -i 's/^    this.gaze.update(poses, wallDt \* FIGURE_TIME.walk, senses);/    this.gaze.update(poses, wallDt, senses);/' src/game/engine/engine-openworld-gaze.ts
+  // mutation: sed -i 's/^    this.gaze.update(poses, wallDt \* FIGURE_TIME.walk, this.senses);/    this.gaze.update(poses, wallDt, this.senses);/' src/game/engine/engine-openworld-gaze.ts
+  it("when the game goes at half its pace, then his head and the crowd's turn as far in two seconds as they do in one at full pace; paused, they stay as they are", () => {
+    /** Every head's and eye's angle after `frames` frames of `dt` s at `rate`, and after as many more paused. */
+    const turned = (frames: number, dt: number, rate: number) => {
+      const { gaze, art, cops, crowd } = copsOn(2);
+      cops.x.fill(STREET_X + 1.5);
+      crowd.x.fill(STREET_X + 1.5);
+      crowd.z.set([2, 3, 4, 5]);
+      crowd.yaw.fill(Math.PI);
+      crowd.shown.fill(1);
+      const drawn = gaze.follow(art, COPS);
+      const angles = () => [gaze.gaze, art.gaze!].flatMap((one) => [...one.headYaw, ...one.headPitch, ...one.eyeYaw, ...one.eyePitch]).join();
+      const run = () => {
+        for (let frame = 0; frame < frames; frame++) {
+          gaze.frame(crowd, STREET_X, 0, dt, null);
+          drawn.update(cops, STREET_X, 0, IN_SIGHT, dt);
+        }
+      };
+      FIGURE_TIME.walk = rate;
+      run();
+      const then = angles();
+      FIGURE_TIME.walk = 0;
+      run();
+      FIGURE_TIME.walk = 1;
+      return { then, paused: angles(), turn: Math.max(...gaze.gaze.headYaw.map(Math.abs)), copsTurn: Math.max(...art.gaze!.headYaw.map(Math.abs)) };
+    };
+    const slowed = turned(2 * FRAME_HZ, 1 / FRAME_HZ, 0.5);
+    const full = turned(2 * FRAME_HZ, 0.5 / FRAME_HZ, 1);
+    expect(slowed.turn, "control: somebody in the crowd has turned her head (rad)").toBeGreaterThan(0.05);
+    expect(slowed.copsTurn, "control: a cop has (rad)").toBeGreaterThan(0.05);
+    expect(slowed.then, "slowed").toBe(full.then);
+    expect(slowed.paused, "paused").toBe(slowed.then);
+  });
 
   it("when the player stands on foot 2 m in front of the nearest of them, then within a second that cop's art turns his head to the player", () => {
     const { art, run } = copsOn(2);

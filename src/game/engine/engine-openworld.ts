@@ -2,12 +2,14 @@ import type * as THREE from "three";
 import type { CrowdSight } from "../present/civilian-art.ts";
 import type { Sight } from "../present/spectate-cam.ts";
 import type { SightField } from "../present/openworld-sight.ts";
-import { dressOfLook, dressOfRow } from "../present/civilian-dress.ts";
+import { dressOfRow } from "../present/civilian-dress.ts";
+import { CrowdBetween } from "../present/crowd-between.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import { blankStrike, stood, type FigureStrike } from "../scenes/figure-strike.ts";
 import type { ChaseHud, FootHud } from "../hud/hud-store.ts";
 import { hasMind } from "../hud/mind-readers.ts";
 import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
+import { dressesForCold } from "../ai/civilians/winter-wear.ts";
 import { COMPANY_LINE, companyOf, LIMP, type Nerve, nerveOf } from "../ai/civilians/driver-nerve.ts";
 import { copDriver } from "../vehicle/ejection.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
@@ -304,6 +306,8 @@ export type OpenWorldPorts = {
   placeCarNear(actor: number, x: number, z: number, yaw: number): boolean;
   /** This machine's wall clock (s). */
   now(): number;
+  /** How far the drawn frame stands from the step before last to the last one (0 to 1). */
+  stepShare(): number;
   /** Writes where the eye is and which way it looks. */
   eye(ray: LookRay): void;
   /** A civilian run down is thrown dressed as the crowd draws them (`look`). */
@@ -473,6 +477,7 @@ export class OpenWorldDirector {
   };
   /** Those shot at in cars: as every machine has them, and what becomes of them, at the authority. */
   readonly seatsShotAt = new SeatsShotAt();
+  private readonly tellShot = (car: number, seat: number, state: number): void => void this.crowd?.raiseEvent(EVENT_KIND.shotInCar, SeatsShotAt.subject(car, seat, state));
   private readonly shotSeats = new ShotSeats({
     inSeat: (car, seat) => this.isAboard(car, seat),
     speedOf: (car) => this.streetSpeed(car),
@@ -482,7 +487,7 @@ export class OpenWorldDirector {
       const lies = how === "fell" && seat === SEAT_DRIVER && this.ports.cars()[car]?.driverOut != null && this.ports.thrownFrom?.(car, this.liesAt) === true;
       this.putOut(car, seat, OUT_HOW[how], lies ? this.liesAt : undefined);
     },
-    tell: (car, seat, state) => this.crowd?.raiseEvent(EVENT_KIND.shotInCar, SeatsShotAt.subject(car, seat, state)),
+    tell: this.tellShot,
   });
   /** On a guest: by resident, the car a crash threw her out of, until the host's record of her lying there is heard. */
   private readonly flewFrom = new Map<number, number>();
@@ -525,6 +530,10 @@ export class OpenWorldDirector {
   private readonly ownMotion: BodyMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0 };
   /** Where the drawn crowd looks (`CrowdGaze` inside), made with the crowd: presentation only. */
   gaze: OpenWorldGaze | null = null;
+  /** The crowd, the foot cops and the medics' table drawn between their last two steps; null before this machine's first step of them (a guest steps his by the frame). */
+  private crowdBetween: CrowdBetween | null = null;
+  private copsBetween: CrowdBetween | null = null;
+  private medicsBetween: CrowdBetween | null = null;
   /** What the drawn crowd thinks (`CrowdMinds` inside), made with the crowd: presentation only. */
   minds: OpenWorldMinds | null = null;
   /** The Debug views' look into the society, off until its switches are on. */
@@ -890,11 +899,19 @@ export class OpenWorldDirector {
     if (this.crowd === null || !this.crowdHosted) return null;
     this.serviceCars.tellAgain(this.crowd);
     this.stages.tellAgain(this.crowd);
+    this.seatsShotAt.eachNotWell(this.tellShot);
     return this.crowd.packed();
   }
 
   wantsCity(): boolean {
     return this.ports.isClient() && this.hasHeard && !this.isUp(this.heardKey, true) && this.awaited.ask(this.heardKey);
+  }
+
+  forgetCity(): void {
+    this.stopCrowd();
+    this.awaited.forget();
+    // Until he hears of it: a frame before that would start a city from the event log alone, and with one up he asks for none.
+    this.hasHeard = false;
   }
 
   hearCity(city: Uint8Array): void {
@@ -1107,7 +1124,17 @@ export class OpenWorldDirector {
 
   /** The Auto camera frames its subject in `camera`; false where it is off or has none (the regular camera keeps the view). */
   aimAuto(camera: THREE.PerspectiveCamera, sight: Sight, wallDt: number, orbit: AutoOrbit): boolean {
-    return this.autoWanted && this.auto !== null && this.auto.aim(camera, sight, wallDt, orbit);
+    if (!this.autoWanted || this.auto === null) return false;
+    // On whoever it follows as she will be drawn, or a runner judders against the view that follows her.
+    const people = this.crowd?.poses ?? null;
+    const cops = this.law?.copPoses ?? null;
+    const share = this.ports.isClient() ? 1 : this.ports.stepShare();
+    if (people !== null) this.showPeople(people, share);
+    if (cops !== null) this.copsBetween?.show(cops, share);
+    const isAimed = this.auto.aim(camera, sight, wallDt, orbit);
+    if (people !== null) this.crowdBetween?.giveBack(people);
+    if (cops !== null) this.copsBetween?.giveBack(cops);
+    return isAimed;
   }
 
   /** The camera goes off to what is most worth a look in town, a room's other players among it; it stays with him when nobody is out. */
@@ -1157,6 +1184,26 @@ export class OpenWorldDirector {
     return this.bust;
   }
 
+  /** `people` as they are drawn `share` of the way through the last step, until `giveBack`: whoever is drawn for her body stands where it is now, for it moves by the frame. */
+  private showPeople(people: CrowdPoses, share: number): void {
+    if (this.crowdBetween === null) return;
+    this.crowdBetween.show(people, share);
+    this.bodies?.standOnBodies(people);
+  }
+
+  /** Before a step: where everybody, the foot cops and the medics stand, for the frames drawn between it and the next. */
+  private keepBetween(crowd: CivilianCrowd): void {
+    this.crowdBetween ??= new CrowdBetween(crowd.poses);
+    this.crowdBetween.keep(crowd.poses);
+    if (this.medics !== null) {
+      this.medicsBetween ??= new CrowdBetween(this.medics.poses);
+      this.medicsBetween.keep(this.medics.poses);
+    }
+    if (this.law === null) return;
+    this.copsBetween ??= new CrowdBetween(this.law.copPoses);
+    this.copsBetween.keep(this.law.copPoses);
+  }
+
   /** A sim step of `dt` s: the host's and the solo player's crowd takes it. */
   step(dt: number): void {
     // The crowd of a scene just left lives until the next `frame` drops it: a step in between would grow its traffic's cars back into the new scene's field.
@@ -1165,6 +1212,7 @@ export class OpenWorldDirector {
     this.seconds += dt;
     this.spendGrace(dt);
     this.feedWalkers(this.crowd);
+    this.keepBetween(this.crowd);
     this.crowd.step(this.seconds, this.ports.cars(), true);
     // The strikes first: a civilian the crowd has just hidden (run down) still has her body, which takes the blow.
     this.throwStruck(this.crowd);
@@ -1189,6 +1237,23 @@ export class OpenWorldDirector {
       else this.ambulanceCrew?.step(AMBULANCE.idle, this.ports.cars(), -1, -1, 0, 0, 0, dt);
       this.stages.note(this.crowd, this.traffic.ambulanceState(), this.traffic.ambulanceCar(), this.traffic.ambulanceBody());
     }
+    this.placeMedics(this.crowd, dt);
+  }
+
+  /** The medics, the rubbish truck's man and the officer at the cells, where they are after `dt` s more. */
+  private placeMedics(crowd: CivilianCrowd, dt: number): void {
+    const { medics } = this;
+    if (medics === null) return;
+    if (this.traffic?.ambulanceScene(this.sceneScratch) === true) medics.setScene(this.sceneScratch.x, this.sceneScratch.z, this.knockY[this.traffic.ambulanceVictim()] ?? 0);
+    medics.isCold = dressesForCold(crowd.state, tickAt(crowd.crowdSeconds));
+    medics.crew = this.serviceCars.collector(crowd, this.ports.cars());
+    medics.officer = this.cellOfficer.step(this.station?.cells ?? NO_CELLS, this.station?.attended ?? -1, dt);
+    medics.place(this.ambulanceState(), dt);
+  }
+
+  /** The city is left: its weather goes with it. */
+  stopWeather(): void {
+    this.weather.stop();
   }
 
   /** A frame: the crowd is made, rebuilt on a new seed or dropped as the course comes and goes; a client steps it by the host's clock; the crowd is drawn and the look-at text kept up. */
@@ -1275,6 +1340,7 @@ export class OpenWorldDirector {
     this.doings?.frame(wallDt);
     this.ports.eye(this.ray);
     this.frameSigns(this.map);
+    if (!client) this.showPeople(crowd.poses, this.ports.stepShare());
     this.gaze?.frame(crowd.poses, this.ray.eyeX, this.ray.eyeZ, wallDt, this.bodies);
     if (!this.mindsAuto && this.mindsSetting === null) this.mindsAuto = this.ports.mindsAuto?.() === true;
     this.minds?.frame(crowd, this.gaze?.gaze ?? null, this.ray, this.mindsSetting ?? this.mindsAuto, !this.ports.isClient(), wallDt);
@@ -1284,20 +1350,25 @@ export class OpenWorldDirector {
     this.playersArt?.update(this.players!.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
     this.animals?.update(crowd.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt, crowd.dogs, this.bodies?.drawn ?? null);
     this.life?.update(crowd.poses, this.bodies?.held ?? null, crowd.state, tickAt(crowd.crowdSeconds), this.ray.eyeX, this.ray.eyeZ, wallDt);
+    this.crowdBetween?.giveBack(crowd.poses);
     this.headstones?.update(crowd.state, tickAt(crowd.crowdSeconds));
-    this.law?.frame(this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
-    if (this.traffic?.ambulanceScene(this.sceneScratch) === true) this.medics?.setScene(this.sceneScratch.x, this.sceneScratch.z, this.knockY[this.traffic.ambulanceVictim()] ?? 0);
+    if (this.law !== null) {
+      if (!client) this.copsBetween?.show(this.law.copPoses, this.ports.stepShare());
+      this.law.frame(this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
+      this.copsBetween?.giveBack(this.law.copPoses);
+    }
     this.serviceCars.hear(crowd.eventLog());
     this.seatsShotAt.hear(crowd.eventLog(), crowd.crowdSeconds);
     this.serviceCars.watchBus(crowd, this.ports.cars());
     this.serviceArt?.update(this.ports.cars(), this.serviceCars.carOf, this.ray.eyeX, this.ray.eyeZ, this.garageDoor.open, crowd.crowdSeconds, this.traffic?.ambulanceBody() ?? this.stages.body, this.ambulanceState() === AMBULANCE.loading);
     this.sweeper.drawLitter(this.sweeperCar(), crowd.state.litter, crowd.walkers, wallDt, this.isGone, this.slideLitter, this.sweepUp);
     this.ports.garageDoor?.(this.garageDoor.open);
+    if (client) this.placeMedics(crowd, wallDt);
     if (this.medics !== null) {
-      this.medics.crew = this.serviceCars.collector(crowd, this.ports.cars());
-      this.medics.officer = this.cellOfficer.step(this.station?.cells ?? NO_CELLS, this.station?.attended ?? -1, wallDt);
+      if (!client) this.medicsBetween?.show(this.medics.poses, this.ports.stepShare());
+      this.medics.frame(this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
+      this.medicsBetween?.giveBack(this.medics.poses);
     }
-    this.medics?.frame(this.ambulanceState(), this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
     this.lights?.update(crowd.crowdSeconds);
     this.frameDay(crowd);
     this.weather.frame(crowd, client ? null : this.weatherSetting, wallDt);
@@ -1350,6 +1421,9 @@ export class OpenWorldDirector {
   private stopCrowd(): void {
     this.dropHomeLights();
     if (this.crowd === null) return;
+    this.crowdBetween = null;
+    this.copsBetween = null;
+    this.medicsBetween = null;
     this.unhook?.();
     this.bodies?.dispose();
     this.bodies = null;
@@ -1578,7 +1652,7 @@ export class OpenWorldDirector {
     if (medics === null || this.shared === null || this.crowd === null || medics.poses.shown[medic] === 0) return -1;
     const { poses } = medics;
     const look: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
-    dressOfLook(poses.look[medic]!, look);
+    dressOfRow(poses, medic, look);
     const x = poses.x[medic]!;
     const z = poses.z[medic]!;
     const slot = this.ports.throwFigure(stood(-1, -1, x, activeGround().heightAt(x, z), z, detSin(poses.yaw[medic]!), detCos(poses.yaw[medic]!), blankStrike()), look);
@@ -2008,6 +2082,9 @@ export class OpenWorldDirector {
 
   /** The city `followed`, stepped by a host's clock until now, is this machine's own: its people, clock and events as they stand. One of another device tier is made again at this one's, at the same seed and second. */
   private takeOver(map: OpenWorldMap, followed: CivilianCrowd): void {
+    this.crowdBetween = null;
+    this.copsBetween = null;
+    this.medicsBetween = null;
     const { crowdSeconds } = followed;
     const seed = this.crowdKey & CROWD_SEED_MASK;
     const key = (this.ports.tier() * CROWD_TIER_SCALE + seed) >>> 0;

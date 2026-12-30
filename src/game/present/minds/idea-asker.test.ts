@@ -130,7 +130,7 @@ describe("given a host's city with the Minds on", () => {
       expect(length, "things to choose from").toBeLessThanOrEqual(6);
       city.answerRanked([0, 1, 1, -1][ideas.asked % 4]!);
       words.add(log.asks[0]!.became);
-      expect(city.minds.ideaNow(about)?.text, "the label over her head").toBe(`Needle's idea (${log.asks[0]!.became}): ${log.asks[0]!.pick}`);
+      expect(city.minds.ideaNow(about)?.text, "what the panel says of it").toBe(`Needle's idea (${log.asks[0]!.became}): ${log.asks[0]!.pick}`);
       if (log.asks[0]!.became === "took it") took++;
     });
     expect(ideas.asked, "ideas asked for").toBeGreaterThan(4);

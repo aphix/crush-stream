@@ -17,6 +17,11 @@ export function drawnByWebGpu(s: CrashHudState): boolean {
   return s.renderer === RENDERER.webgpu;
 }
 
+/** Whether the scene in play has weather: the city, a race course, the derby. */
+export function hasWeather(s: CrashHudState): boolean {
+  return s.openworld || s.derby || s.race !== null;
+}
+
 type Setting = {
   section: SectionId;
   label: string;
@@ -33,7 +38,7 @@ const BASE_SETTINGS = {
   orbit: { section: "playback", label: "Orbit", defaults: { autoRotate: D.autoRotate } },
   night: { section: "playback", label: "Night", defaults: { night: D.night } },
   wet: { section: "playback", label: "Wet", defaults: { wet: D.wet } },
-  weather: { section: "playback", label: "Weather", defaults: { weather: D.weather }, shown: (s: CrashHudState) => s.openworld },
+  weather: { section: "playback", label: "Weather", defaults: { weather: D.weather }, shown: hasWeather },
   bzoom: { section: "playback", label: "Boost zoom", defaults: { boostZoom: D.boostZoom } },
   renderer: { section: "playback", label: "Renderer", defaults: { renderer: D.renderer } },
   refl: { section: "playback", label: "Reflections", defaults: { reflections: D.reflections }, shown: drawnByWebGpu },

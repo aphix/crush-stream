@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { beforeAll, describe, expect, it } from "vitest";
 import { Rain } from "../src/game/present/rain.ts";
-import { RainCover } from "../src/game/present/rain-cover.ts";
+import { cityCover } from "../src/game/present/rain-cover.ts";
 import { loadHeadlessGl, NO_CONTEXT } from "./headless-gl.mjs";
 
 const SIDE = 160;
@@ -28,7 +28,7 @@ beforeAll(async () => {
 
 /** The rain of `amount` drawn for an eye at (x, y, 0) in black air: how many pixels it lights and the draws it took. `stops`: it stopped after its last frame. */
 function drawn({ x, y = EYE, amount = 1, light = DAY, placed = [], stops = false }) {
-  const cover = new RainCover(100, 100, [ROOF], [], placed);
+  const cover = cityCover(100, 100, [ROOF], [], placed);
   const rain = new Rain(cover);
   const scene = new THREE.Scene().add(rain.mesh);
   const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
@@ -56,7 +56,7 @@ describe("given rain drawn by its own shader on headless GL", () => {
     expect(drawn({ x: STREET_X, amount: 0.3 }).lit, "pixels lit in light rain").toBeLessThan(0.6 * hard.lit);
   });
 
-  // mutation: sed -i 's/  bool gone = at.y < roof || at.y < 0.0 ||/  bool gone = at.y < 0.0 ||/' src/game/present/rain.ts
+  // mutation: sed -i 's/  bool gone = at.y < roof ||/  bool gone = at.y < 0.0 ||/' src/game/present/rain.ts
   it("when the eye is under a roof, on the ground, upstairs or in its cellar, then not one drop is drawn; over the roof it rains", () => {
     for (const y of [EYE, 5, -3]) expect(drawn({ x: 0, y }).lit, `pixels lit with the eye at ${y} m`).toBe(0);
     expect(drawn({ x: 0, y: 26 }).lit, "pixels lit over the roof").toBeGreaterThan(200);

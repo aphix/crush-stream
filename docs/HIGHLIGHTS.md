@@ -93,16 +93,16 @@ every car in play, so nothing outside the clip can bend its replay. While the to
 and the derby, with nobody a racer: no moment there becomes a highlight. What the game does to a car between steps (a door swung, a bullet's push, a pane
 shot) is in the clip's `pokes` (`POKE`). A clip has no hook cable, no resident at a wheel (only his pedals) and no mended prop.
 
-A clip also takes **bystanders**: every car within `BYSTANDER_R` (80 m) of its hit (the first impact, the cluster's mean
+A clip also takes **bystanders**: every car within `BYSTANDER_R` (2 km: all of any course) of its hit (the first impact, the cluster's mean
 point or one of its cars, each car from the step it was put on a spot before the impact: where it stood before is not
 the crash) at any keyframe of the clip or at its end, nearest first, each with the cars that touched it
 since the clip's start (a touch is a SAT contact, a door, mirror or panel meeting, or masses overlapping), and each car whose top moved one of
 their torn parts or popped wheels (`partMet`, one way: the part's car keeps the top's, as the top feels nothing of the part). Left out: a car
 that did not exist at the clip's first keyframe. A car put on a spot after the first impact is taken like any other (its
-keyframe puts it there again). 80 m covers the replay cameras' sight lines (`DUTCH.range` is 90 m): of
-the 46 cars a camera could see on five seeded races, 80 m holds 44 and 60 m holds 39. A clip grows by bystanders only to
-`CLIP_SHARE` (`REEL_BUDGET` / `TOP` × 3.3 ≈ 158 KiB estimated: a car's inputs plus its 21 KB solver state if it is a
-wreck in the clip's first keyframe). A bystander too big for what is left is skipped (a cheaper one further out may still
+keyframe puts it there again). A car left out is hidden for the whole replay, and on the
+figure eight the cameras look across to the far loop. A clip grows by bystanders only to
+`CLIP_SHARE` (6/7 of 4 MiB / `TOP` ≈ 700 KiB estimated: a car's inputs and flight state, plus its 23 KB solver state if it is a
+wreck in the clip's first keyframe), so a reel of `TOP` full clips still unpacks (`INFLATE_MAX`, 6 MiB, leaves room for pile-ups whose own cars take more; past it the lowest scored clips are left out, `fitClips`). A bystander too big for what is left is skipped (a cheaper one further out may still
 fit), and a pile-up that already fills the share takes none. The recorder's steady-state allocation is 14-15 B a step (the bytes V8's sampling heap profiler
 sees allocated, dead objects included; the typed-array views a keyframe makes) against a 16 B bound (`engine-record.quiet.test.ts`, read through `kernel/alloc-sample.test-util.ts`): `simState` reads a wreck's scalar fields as plain properties (`simScalarsOut`,
 `simScalarsIn`; read by name, V8 boxed every double: 1050 B a wreck a keyframe, 46.0 B a step at 11 wrecks, now 48 B a wreck a keyframe).
@@ -358,6 +358,10 @@ race held the whole reel, over an empty road at the figure-8's crossing (68 m fr
 HUD still naming Free. View flies free over the reel again (the free eye holds the camera there, `engine-free-cam.test.ts`;
 `engine-reel-free.test.ts` stages the crossing hit).
 
+**No lens in metal.** A wheel mount is taken only clear of every other car (`DutchCam.clear`); a held shot with a car at its lens, or (asked twice a
+clip second) with its own car out of range or hidden, becomes the chase (`ShotCam.dropInMetal`, `shows`); a crash cut ends once a car is at its eye
+or a flying body fills its picture (`fillsPicture`).
+
 **Every crash on the crash cam** (owner 2026-10-19: "continue through the subsequent crashes with their camera angles, then
 once crash moments are done with, the camera follows the ejected person"). The clip lists the impacts of its scope
 (`HighlightClip.hits`: when, where, between which cars). Each holds a slow-mo `CONTACT_HOLD` past itself and the timeline's
@@ -483,9 +487,9 @@ The host runs the reel; clients never record.
 2. The reel message is the type (`MSG.reel`), the seed (u32), the start in host-clock seconds (f64), then every clip deflated
    (`deflate-raw`). It is cut into frames of 32 KiB (`net/message-parts.ts`: `MSG.reelPart`, a flags byte `FIRST` / `LAST`, up to
    `PART_BYTES` bytes), so a reel of any size passes the relay's 240 KiB message cap and WebRTC's 256 KiB one: before
-   (`NET_VERSION` 5-9) a reel over `REEL_BUDGET` (240 KiB) dropped whole clips (the seed-5 race sent 3 of 5). The reliable
+   (`NET_VERSION` 5-9) a reel over 240 KiB dropped whole clips (the seed-5 race sent 3 of 5). The reliable
    channel is ordered, so a client's `MessageParts` gathers a reel from its `FIRST` frame to its `LAST` (a new `FIRST` drops a
-   half-gathered one, and more than 4 MiB, `GATHERED_MOST`, drops it, as does a frame that is empty or, but for the last, not full). Measured in two Chromium pages over WebRTC (city, 10
+   half-gathered one, and more than 6 MiB, `GATHERED_MOST`, drops it, as does a frame that is empty or, but for the last, not full). Measured in two Chromium pages over WebRTC (city, 10
    cars, pedal bytes noise-filled to be incompressible): 280,795 bytes in 9 frames and 385,042 bytes in 12 frames, both with
    every clip on the guest, which played the same shot as the host. `NET_VERSION` is 10.
 3. A client decodes it (`unpackReel`) and plays it at `startAt + offset`, its estimate of the host clock. While the
@@ -501,11 +505,17 @@ may round `Math` functions differently, and the replays can then drift apart.
 
 - **Watch** (`reelView`) plays one reel clip alone, full screen, looping with a 1.5 s hold. The HUD is only a
   full-screen transparent exit (tap, Esc or B). Leaving rejoins the reel at its next flight.
+- **His eyes** (`reelEyes`, `ReelDirector.nextEyes`): in a clip watched alone that throws a driver, V, pad Y or the button beside the flag goes to
+  the eyes of the first one thrown, the next one, then back outside; the eye button on a clip's row starts there. From 0.75 s before his launch, in his seat, until he has lain still
+  0.4 s the camera is his head's (`RagdollPool.eyesOf`), kept 9 cm or more over the ground, his look turning from the road to where his head points in 1.5 s, and the clip runs at `eyesRate`: 0.045 at the launch, 0.12 in the
+  air, 0.25 once he tumbles. Before that and after it the clip's own shots show, without the crash cam. The timeline is this browser's alone. His body keeps its slot whoever else is thrown (`Throw.kept`); if it is gone, the clip goes outside again.
+- A clip watched alone waits for a replay slower than its clock, and in the reel too the flash and burst come only with the hit shown.
 - **Save** (`reelSave`, `saveClip`) stores the clip as base64 text: a magic number, `REPLAY_VERSION`, `NET_VERSION`
-  and the sim fingerprint, then the deflated clip. One clip may take up to `CLIP_MAX_CHARS` (300 K), and all clips
-  together up to `TOTAL_MAX_CHARS` (2 M). Nothing is evicted, because a saved clip is the player's. A save past either
+  and the sim fingerprint, then the deflated clip. One clip may take up to `CLIP_MAX_CHARS` (650 K), and all clips
+  together up to `TOTAL_MAX_CHARS` (4 M). Nothing is evicted, because a saved clip is the player's. A save past either
   cap, or past the browser's quota, is refused, and the clip's row says why ("too big", "full", or the browser refused).
-  On the seed-5 race the 5 clips encode to 20–266 K characters, all under the per-clip cap.
+  The five clips of a figure-eight race with 30 cars encode to 496-541 K characters (28-30 cars each; 121-328 K when a clip held only the cars
+  within 80 m), their reel packs to 1.9 MB (0.9), and a replayed step costs 1.7-2.0 ms (0.4-1.4).
 - **Saved clips** are listed in the race setup menu with Play and Delete. Play restyles the clip's slot cars with the
   recorded paint and class, plays the clip solo, and restores the field when it ends. A clip saved by another clip or
   keyframe layout, or by another sim build (fingerprint), is refused as "version" rather than replayed wrong.

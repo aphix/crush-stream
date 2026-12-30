@@ -71,12 +71,14 @@ export class AmbientBed {
   private cabin = false;
   private party = 0;
   private rain = 0;
+  /** It has rained since the place was entered: its loops are loaded. */
+  private hasRained = false;
   private isShut = false;
   /** The slow-time rate the sources play at (`slowRate`), and the one last sent to them. */
   private rate = 1;
   private sentRate = 1;
   /** The one-shots still sounding (a ring of `SHOTS_LIVE`), so a rate change reaches them too. */
-  /** What thunder is heard through: shut where there is no city, as a clap may be due seconds after it was left. */
+  /** What thunder is heard through: shut where it does not rain, as a clap may be due seconds after a storm was left. */
   private readonly claps: GainNode;
   private readonly shots: (AudioBufferSourceNode | null)[] = new Array<AudioBufferSourceNode | null>(SHOTS_LIVE).fill(null);
   private nextShot = 0;
@@ -170,7 +172,7 @@ export class AmbientBed {
 
   /** Once a frame: levels glide to the mix, layers start and stop, the schedule may fire a one-shot; `rate` (the presented-time rate) slows and pitches every loop and one-shot to a floor. Nothing is rendered here. */
   frame(dt: number, rate = 1): void {
-    if (this.place !== this.loaded) this.loadPlace();
+    if (this.place !== this.loaded || (this.rain > 0 && !this.hasRained)) this.loadPlace();
     const step = Math.min(dt, MAX_STEP_S);
     this.rate = slowRate(rate);
     bedLevels(this.place, this.hour, this.speed, this.indoors, this.cheerLevel, this.target, this.cabin, this.party);
@@ -227,7 +229,8 @@ export class AmbientBed {
   private loadPlace(): void {
     this.loading?.cancel();
     this.loaded = this.place;
-    const layers = placeLayers(this.place);
+    this.hasRained = this.rain > 0;
+    const layers = placeLayers(this.place, this.hasRained);
     this.claps.gain.value = layers.includes(LAYER.rain) ? 1 : 0;
     const emitters = placeEmitters(this.place);
     const jobs: RenderJob[] = [];

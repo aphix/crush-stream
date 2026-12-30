@@ -63,6 +63,18 @@ describe("given the minds of people who took an idea", () => {
   });
 });
 
+describe("given somebody who has just lost one of the family", () => {
+  // mutation: sed -i 's/ | (isMourning(state, resident, tick) ? MARK.mourning : 0)//' src/game/hud/mind-readers.ts
+  it("when her mind is read before she has changed her clothes, then the panel says that she mourns", () => {
+    const state = createCityState(SEED, societyMap, PEOPLE);
+    const poses = createCrowdPoses(state.capacity);
+    const shows = (): string | undefined => mindOf(subjectOf(state, poses, 0, 0), weighLastDecision(state, 0), null).facts.find(({ label }) => label === "Shows")?.text;
+    expect(shows() ?? "", "control: before").not.toContain("mourning");
+    state.ints[RESIDENT_INT.mournUntil] = TICKS_PER_GAME_DAY;
+    expect(shows()).toContain("in mourning");
+  });
+});
+
 describe("given the minds of people as they set out", () => {
   // mutation: sed -i 's/^  if (purpose === NEED.work) return .*$//' src/game/hud/mind-readers.ts
   it("when they go to work though something else scored best, then the panel says the shift was due, or that somebody driving there took them along", () => {

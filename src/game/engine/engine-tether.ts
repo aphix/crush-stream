@@ -277,7 +277,15 @@ export class TetherDirector {
       if (due) this.attach();
     }
     this.fireDue = false;
+    if (ready) this.followSight();
     this.art.update(tethers, this.host.cars(), this.host.camera, ready ? this.mine : null, this.heldPlace());
+  }
+
+  /** The ring stands where he looks now; what it is on, a cast through the city, stays as `aim` last read it. */
+  private followSight(): void {
+    this.host.camera.updateWorldMatrix(true, false);
+    this.cameraRay();
+    this.mine.dir.set(this.sight.dirX, this.sight.dirY, this.sight.dirZ);
   }
 
   /** This machine's reticle: the aim of its camera's sight line. */

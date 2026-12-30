@@ -140,7 +140,7 @@ export function makeClip(): { clip: HighlightClip; car: DeformableCar } {
     focus: 1,
     firstA: 0,
     firstB: 1,
-    realism: 0.35,
+    weather: "snow", realism: 0.35,
     bleed: false,
     squash: 0.4,
     buckle: 0.55,

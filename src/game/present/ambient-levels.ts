@@ -24,7 +24,7 @@ const CHEER_RMS = 0.08;
 const CHEER_SWELL_RMS = 0.025;
 /** The music of a party at its door (RMS): the street at nine in the evening grows about 5 dB louder there. */
 const PARTY_RMS = 0.024;
-/** Where people give parties, and where it rains. */
+/** Where people give parties, and where it may rain any hour: its loops are there from the start. */
 const PARTY_PLACE: AmbientPlace = "openworld";
 /** The heaviest rain (RMS), and its low-pass (Hz) in the open; under a roof or in a car this share of it is left, and only this low: drumming. */
 const RAIN_RMS = 0.085;
@@ -71,11 +71,11 @@ for (let p = 0; p < PLACES.length; p++) {
   }
 }
 
-/** The layers a place can ever want (any hour; the cheer too wherever a crowd is): loaded when the place is entered. */
-export function placeLayers(place: AmbientPlace): number[] {
+/** The layers a place can ever want (any hour; the cheer too wherever a crowd is): loaded when the place is entered, what a storm is made of (`isRaining`) as it comes. */
+export function placeLayers(place: AmbientPlace, isRaining: boolean): number[] {
   const p = PLACES.indexOf(place);
   const crowd = MIX[place].murmur !== undefined || MIX[place].roar !== undefined;
-  return LAYERS.map((_, l) => l).filter((l) => mixOf[(p * LAYERS.length + l) * 2]! + mixOf[(p * LAYERS.length + l) * 2 + 1]! > 0 || (crowd && l === LAYER.cheer) || (place === PARTY_PLACE && (l === LAYER.party || l === LAYER.rain)));
+  return LAYERS.map((_, l) => l).filter((l) => mixOf[(p * LAYERS.length + l) * 2]! + mixOf[(p * LAYERS.length + l) * 2 + 1]! > 0 || (crowd && l === LAYER.cheer) || (place === PARTY_PLACE && l === LAYER.party) || ((isRaining || place === PARTY_PLACE) && (l === LAYER.rain || l === LAYER.rumble)));
 }
 
 /** The one-shots a place can ever fire (an `EMITTERS` index each): loaded when the place is entered. */

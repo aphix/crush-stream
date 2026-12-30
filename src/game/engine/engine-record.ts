@@ -8,6 +8,7 @@ import { LOOSE_BODIES, LOOSE_STATE_MAX, PART_STATE } from "../vehicle/part-state
 import { CLASSES, carClass } from "../vehicle/vehicle-classes.ts";
 import type { Ejection } from "../vehicle/ejection.ts";
 import type { FigureStrike } from "../scenes/figure-strike.ts";
+import type { WeatherChoice } from "../world/openworld/weather.ts";
 import { SQUAD_SHOT, SQUAD_TARGET, squadStateLength, type LawnGuard, type SquadEvent } from "../scenes/lawn-guard.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { CAGES } from "../kernel/rig-spec.ts";
@@ -54,7 +55,6 @@ import {
 import { THROW_HOLD_SIM } from "../match/phase.ts";
 import { ensureFrames, makeSnapshot, readSnapshot, Reader, snapshotMaxBytes, writeSnapshot, Writer, type NetLayout, type Snapshot } from "../net/codec.ts";
 import { carLayout, carriesWreck, readCarPose } from "../net/car-pose.ts";
-import { REEL_BUDGET } from "../net/reel-codec.ts";
 
 /**
  * Ring depth in steps. A race steps at 240–300 Hz (`physicsSlice` caps a step at 7 cm of travel, and a frame's
@@ -83,17 +83,16 @@ const CAGE_PANEL_SLACK = 8;
 const MAX_RUN_SLICES = 0xffff;
 
 /**
- * A clip also takes cars within this many metres of its hit (`bystanders`): a camera sees them, and a car left out of
- * a clip is hidden for the whole replay. The longest sight line of a replay camera (the dutch cams' `DUTCH.range`) is
- * 90 m.
+ * A clip also takes cars within this many metres of its hit (`bystanders`): a car left out of a clip is hidden for the whole
+ * replay, and a camera sees across the whole course. Past any course's far side, short of where the cars put away stand
+ * (4 km out: `RaceField.putAway`).
  */
-const BYSTANDER_R = 80;
+const BYSTANDER_R = 2000;
 /**
- * The size (estimated bytes, `bystanders`) a clip may grow to by bystanders: its share of a reel's budget, `REEL_BUDGET`
- * over the `TOP` clips of a reel, at 3.3 estimated bytes per deflated byte (measured over 23 recorded clips). A clip
- * that a pile-up already fills takes none.
+ * The size (estimated bytes, `bystanders`) a clip may grow to by bystanders: its share of a reel
+ * of `TOP` clips filled to 4 MiB (a decoder inflates `INFLATE_MAX`: the rest is for pile-ups, whose own cars may take more), less a seventh for what the estimate leaves out (the net state of the dents, later keyframes, stirs). A clip that a pile-up already fills takes none.
  */
-const CLIP_SHARE = (REEL_BUDGET / TOP) * 3.3;
+const CLIP_SHARE = (((4 << 20) / TOP) * 6) / 7;
 
 /**
  * What the course (the race's walls and props) remembers between steps, which a keyframe carries so a replay starts
@@ -275,7 +274,6 @@ export class CrashRecorder {
   private readonly bodyStirs: BodyStir[] = [];
   /** The open run of each body (car × `LOOSE_BODIES` + body): the one `endStep` extends if the body is stirred in the slice after its end. */
   private readonly bodyRuns: (BodyStir | null)[] = Array.from({ length: MAX_CARS * LOOSE_BODIES }, () => null);
-  /** The race's slices so far (each step runs `shape + 1`), and the count at each ring step's start. */
   /** The ground's grip as of the last step begun, at each keyframe, and every change of it. */
   private slick = 1;
   private readonly keySlick = new Float64Array(KEY_SLOTS);
@@ -287,6 +285,7 @@ export class CrashRecorder {
   private readonly rebuiltAt = new Float64Array(MAX_CARS);
   /** The impacts of every car met lately, a racer's or not, with their closing speeds (m/s): what `cut` tells of a moment no cluster holds. */
   private readonly impacts: (Impact & { closing: number })[] = [];
+  /** The race's slices so far (each step runs `shape + 1`), and the count at each ring step's start. */
   private sliceCount = 0;
   private readonly sliceAt = new Uint32Array(RING);
   /**
@@ -298,6 +297,8 @@ export class CrashRecorder {
   private closing = false;
   /** The last step a tether was out in (-1: none this race): the sim a clip replays has no cable, so a clip that holds such a step is not filed. */
   private tetherStep = -1;
+  /** The weather over the course, for the clip's look; what it does to the grip is `slick`'s. */
+  private weather: WeatherChoice = "auto";
 
   constructor(course: CourseMemory | null = null) {
     this.course = course;
@@ -356,6 +357,11 @@ export class CrashRecorder {
   /** The course being recorded. */
   get courseId(): string {
     return this.trackId;
+  }
+
+  /** `weather` is over the course from now on. */
+  weatherTurned(weather: WeatherChoice): void {
+    this.weather = weather;
   }
 
   /** `CarCore.poked`: kept for the step about to run. */
@@ -768,7 +774,7 @@ export class CrashRecorder {
    * (`c`'s first impact, mean point, or its cars from the step each arrived there: `arrivedAt`) at any keyframe from the clip's
    * keyframe `slot` to its end, nearest first, each with the cars that touched it, while the clip's estimated size stays
    * within `CLIP_SHARE`. A bystander too big for what is left is skipped; a smaller one further out may still fit. A car's
-   * estimate is its inputs plus its solver state if it is a wreck in the clip's first keyframe. Never taken: a car that did
+   * estimate is its inputs, its flight block and parts, and its solver state if it is a wreck in the clip's first keyframe. Never taken: a car that did
    * not exist for the whole clip (it has no state in the clip's first keyframe).
    */
   private bystanders(c: CrashCluster, mask: number, slot: number, n: number, t0: number): number {
@@ -797,7 +803,7 @@ export class CrashRecorder {
     const wrecks = this.keyWreck[slot]!;
     const bytes = (cars: number): number => {
       let sum = 0;
-      for (let j = 0; j < n; j++) if ((cars >>> j) & 1) sum += (this.step - start) * INPUT_BYTES + ((wrecks >>> j) & 1) * (this.sim.length + PART_STATE) * 8;
+      for (let j = 0; j < n; j++) if ((cars >>> j) & 1) sum += (this.step - start) * INPUT_BYTES + (FLIGHT + MEMORY + PART_STATE + ((wrecks >>> j) & 1) * this.sim.length) * 8;
       return sum;
     };
     const order: number[] = [];
@@ -1105,6 +1111,7 @@ export class CrashRecorder {
       firstA: Math.max(0, slots.indexOf(c.a)),
       firstB: c.b < 0 ? -1 : slots.indexOf(c.b),
       realism: this.realism,
+      weather: this.weather,
       bleed: this.bleed,
       squash: this.cars[c.a]!.deform.squash,
       buckle: this.cars[c.a]!.deform.buckle,

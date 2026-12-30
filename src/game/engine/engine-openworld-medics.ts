@@ -1,5 +1,7 @@
 import { ACTIVITY, ACTIVITY_OPEN_ENDED } from "../ai/civilians/civilian-activity.ts";
 import { LOOK, STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
+import { WEAR } from "../ai/civilians/civilian-marks.ts";
+import { WINTER_WEAR } from "../ai/civilians/winter-wear.ts";
 import { COP_LOOK } from "../ai/openworld-crime/crime-constants.ts";
 import { OFF_THE_STREET } from "../present/roof-floors.ts";
 import type { CrewPose } from "../ai/civilians/city-transit.ts";
@@ -7,7 +9,7 @@ import type { CrowdWalkers } from "../ai/civilians/crowd-walkers.ts";
 import { createCrowdPoses, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
 import { ATTIRE } from "../present/civilian-art-constants.ts";
-import { dressOfLook } from "../present/civilian-dress.ts";
+import { dressOfLook, dressOfRow } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import type { CrowdSight } from "../present/civilian-art.ts";
 import { BODY_KIND, type BodyFrame } from "../net/body-codec.ts";
@@ -79,12 +81,14 @@ export class OpenWorldMedics {
   private readonly art: MedicArt;
   /** 1 for a medic the hook has taken at this scene. */
   private readonly taken = new Uint8Array(MEDICS.count);
-  /** A guest has the host's medics in a fresh frame of people (`OpenWorldShared.poseRows` writes them): `frame` only draws. */
+  /** A guest has the host's medics in a fresh frame of people (`OpenWorldShared.poseRows` writes them): `place` leaves them. */
   heard = false;
   /** The ambulance's two are where its crew's step has them (`AmbulanceCrew`), not on their knees where `placeMedics` puts them. */
   walk = false;
   /** Who sits at the ambulance's wheel, as he is drawn. */
-  readonly driver: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
+  driver: DriverLook;
+  /** Whoever is called out now dresses for the cold (`dressesForCold`). */
+  isCold = false;
   /** Where the rubbish truck's man is this frame, null while he rides. */
   crew: CrewPose | null = null;
   /** Where the officer who sees to a player in a cell is, null while nobody needs him. */
@@ -92,11 +96,29 @@ export class OpenWorldMedics {
 
   constructor(art: MedicArt) {
     this.art = art;
-    this.poses.look[0] = lookIn(ATTIRE.SCRUBS, false);
-    this.poses.look[1] = lookIn(ATTIRE.SCRUBS, true);
-    dressOfLook(this.poses.look[0]!, this.driver);
+    for (let medic = 0; medic < MEDICS.collector; medic++) {
+      this.poses.look[medic] = lookIn(ATTIRE.CASUAL, medic === 1);
+      this.poses.marks[medic] = WEAR.crew;
+    }
+    this.driver = this.driverDressed();
     this.poses.look[MEDICS.collector] = lookIn(ATTIRE.DELIVERY, false);
     this.poses.look[MEDICS.officer] = COP_LOOK;
+  }
+
+  /** The first medic as his row has him: a new look, so whoever drew the old one sees that it changed. */
+  private driverDressed(): DriverLook {
+    const look: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
+    dressOfRow(this.poses, 0, look);
+    return look;
+  }
+
+  /** The ambulance's crew dress for the weather while no ambulance is out, the rubbish truck's man while he is in it: nobody sees them change. */
+  private dress(ambulanceState: number): void {
+    const { marks } = this.poses;
+    const wear = this.isCold ? WINTER_WEAR : 0;
+    const wasDriver = marks[0]!;
+    for (let medic = 0; medic < MEDICS.officer; medic++) if (medic === MEDICS.collector ? this.crew === null : ambulanceState === AMBULANCE.idle) marks[medic] = (marks[medic]! & ~WINTER_WEAR) | wear;
+    if (marks[0] !== wasDriver) this.driver = this.driverDressed();
   }
 
   /** A call for someone down at (x, z) on a floor at `y` m: a client's crew go there when the host's log says an ambulance was `sent` (none is while one is already out). */
@@ -114,6 +136,7 @@ export class OpenWorldMedics {
   /** The hook took medic `medic` off his knees: he is drawn no more while the ambulance loads (the hook holds a dummy in his place), and is back at the next one. */
   take(medic: number): void {
     this.taken[medic] = 1;
+    this.poses.shown[medic] = 0;
   }
 
   /** Whether the hook has him off his knees at this scene. */
@@ -132,16 +155,20 @@ export class OpenWorldMedics {
     writePoseRows(out, BODY_KIND.medic, this.poses, null, 0);
   }
 
-  frame(ambulanceState: number, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number): void {
-    if (!this.heard) {
-      if (!this.walk) placeMedics(this.poses, this.sceneX, this.sceneZ, ambulanceState, wallDt, this.sceneY);
-      placeCrew(this.poses, MEDICS.collector, this.crew);
-      placeCrew(this.poses, MEDICS.officer, this.officer);
-      for (let medic = 0; medic < MEDICS.officer; medic++) {
-        if (medic === MEDICS.collector ? this.crew === null : ambulanceState !== AMBULANCE.loading) this.taken[medic] = 0;
-        else if (this.taken[medic] === 1) this.poses.shown[medic] = 0;
-      }
+  /** Where everybody is after `dt` s more: in the host's step, or once a guest's frame, unless he has the host's (`heard`). */
+  place(ambulanceState: number, dt: number): void {
+    this.dress(ambulanceState);
+    if (this.heard) return;
+    if (!this.walk) placeMedics(this.poses, this.sceneX, this.sceneZ, ambulanceState, dt, this.sceneY);
+    placeCrew(this.poses, MEDICS.collector, this.crew);
+    placeCrew(this.poses, MEDICS.officer, this.officer);
+    for (let medic = 0; medic < MEDICS.officer; medic++) {
+      if (medic === MEDICS.collector ? this.crew === null : ambulanceState !== AMBULANCE.loading) this.taken[medic] = 0;
+      else if (this.taken[medic] === 1) this.poses.shown[medic] = 0;
     }
+  }
+
+  frame(eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number): void {
     this.art.update(this.poses, eyeX, eyeZ, sight, wallDt);
   }
 

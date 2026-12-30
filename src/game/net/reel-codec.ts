@@ -10,6 +10,7 @@ import { blankEjection } from "../vehicle/ejection.ts";
 import { GUARD_DOWN, SQUAD_ALARM, SQUAD_DOWN, SQUAD_SHOT, SQUAD_TARGET, squadStateLength } from "../scenes/lawn-guard.ts";
 import { base64Of } from "../kernel/base64.ts";
 import { readCourseKey } from "./course-key.ts";
+import { WEATHER_CHOICES } from "../world/openworld/weather.ts";
 import { deflate, inflate } from "./deflate.ts";
 import { makeSnapshot, MAX_NET_CARS, MSG, NET_VERSION, readEjection, readSnapshot, Reader, writeEjection, Writer, type NetLayout } from "./codec.ts";
 
@@ -648,8 +649,6 @@ const REPLAY_VERSION = 292;
 /** Bounds a decoder enforces (a clip is ≤ 13 s at ≤ 300 steps/s, ≤ 15 keyframes). */
 const MAX_STEPS = 8192;
 const MAX_KEYS = 64;
-/** The deflated size the recorder budgets a reel's clips to (`CrashRecorder`). A reel over it still goes whole, in `messageParts` frames. */
-export const REEL_BUDGET = 240 * 1024;
 const SAVE_MAGIC = 0x4c484353; // "SCHL"
 const utf8 = (s: string): number => Math.min(255, new TextEncoder().encode(s).length);
 
@@ -691,7 +690,7 @@ function loneSteps(c: HighlightClip): number {
 /** Exact encoded size of `clip` (`writeClip`). */
 export function clipBytes(c: HighlightClip): number {
   const nc = c.cars.length;
-  let n = 1 + utf8(c.trackId) + 92 + 8 + 2 + c.slicks.length * SLICK_BYTES + 2 + c.pokes.length * POKE_BYTES + (c.epicenter ? c.epicenter.length * 8 : 0) + c.cars.reduce((a, car) => a + 4 + utf8(car.name), 0);
+  let n = 1 + utf8(c.trackId) + 93 + 8 + 2 + c.slicks.length * SLICK_BYTES + 2 + c.pokes.length * POKE_BYTES + (c.epicenter ? c.epicenter.length * 8 : 0) + c.cars.reduce((a, car) => a + 4 + utf8(car.name), 0);
   n += 4 + c.h.length * (8 + nc * INPUT_BYTES) + 2 + 2 + loneSteps(c) * LONE_BYTES;
   for (const k of c.keys) n += 12 + k.length;
   const squad = c.squad ? 1 + c.squad.state.length * 4 + 2 + c.squad.events.length * SQUAD_EVENT_BYTES : 1;
@@ -719,6 +718,7 @@ export function writeClip(w: Writer, c: HighlightClip): void {
   w.u8(c.firstA);
   w.u8(c.firstB < 0 ? 255 : c.firstB);
   w.f64(c.realism);
+  w.u8(WEATHER_CHOICES.indexOf(c.weather));
   w.u8(c.bleed ? 1 : 0);
   w.f64(c.squash);
   w.f64(c.buckle);
@@ -876,6 +876,8 @@ export function readClip(r: Reader, L: NetLayout): HighlightClip {
   const b = r.u8();
   const firstB = b === 255 ? -1 : b;
   const realism = r.f64();
+  const weather = WEATHER_CHOICES[r.u8()];
+  if (weather === undefined) throw new RangeError("clip weather");
   const bleed = r.u8() === 1;
   const squash = r.f64();
   const buckle = r.f64();
@@ -1078,7 +1080,7 @@ export function readClip(r: Reader, L: NetLayout): HighlightClip {
     if (!Number.isFinite(t) || a >= nc || b >= nc || (k > 0 && t < hits[k - 1]!.t)) throw new RangeError("clip hit");
     hits.push({ t, x: hx, y: hy, z: hz, a, b });
   }
-  return { trackId, score, impacts, kills, ejects, hit, ejections, knocks, stirs, partStirs, partHits, slick, slicks, pokes, strikes, squad, vip, peakKph, hitKph, deform, hits, t0, firstImpact, lastImpact, firstStep, x, z, focus, firstA, firstB, realism, bleed, squash, buckle, deformMode, epicenter, look, cars, h, shape, lone, inputs, keyStep, keyCars, keys };
+  return { trackId, score, impacts, kills, ejects, hit, ejections, knocks, stirs, partStirs, partHits, slick, slicks, pokes, strikes, squad, vip, peakKph, hitKph, deform, hits, t0, firstImpact, lastImpact, firstStep, x, z, focus, firstA, firstB, realism, weather, bleed, squash, buckle, deformMode, epicenter, look, cars, h, shape, lone, inputs, keyStep, keyCars, keys };
 }
 
 /** A clip's squad block (`squadBytes`); throws RangeError on one that names a guard, a car or a step the clip has not. */
@@ -1125,8 +1127,22 @@ function readVip(r: Reader, steps: number, nc: number): ClipVip {
   return { start, events };
 }
 
-/** A decoder never inflates past this (a hostile peer's or a corrupt store's deflate bomb). */
-const INFLATE_MAX = 8 << 20;
+/** A decoder never inflates past this (a hostile peer's or a corrupt store's deflate bomb): the recorder keeps a reel of clips under it (`CrashRecorder`). */
+export const INFLATE_MAX = 6 << 20;
+
+/** `clips` less the lowest scored ones that a reel of them has no room for (`INFLATE_MAX`): a peer refuses a reel that is too big whole. */
+export function fitClips(clips: readonly HighlightClip[]): HighlightClip[] {
+  const best = [...clips].sort((a, b) => b.score - a.score);
+  const kept = new Set<HighlightClip>();
+  let bytes = 1;
+  for (const clip of best) {
+    const size = clipBytes(clip);
+    if (bytes + size > INFLATE_MAX) continue;
+    bytes += size;
+    kept.add(clip);
+  }
+  return clips.filter((clip) => kept.has(clip));
+}
 
 function clipsBytes(clips: readonly HighlightClip[]): Uint8Array<ArrayBuffer> {
   const w = new Writer(1 + clips.reduce((n, c) => n + clipBytes(c), 0));

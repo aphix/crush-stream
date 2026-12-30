@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { DeformableCar } from "../vehicle/car.ts";
-import { nearMetal } from "./lens-metal.ts";
+import { fillsPicture, nearMetal } from "./lens-metal.ts";
 
 const ROLLED = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2);
 
@@ -50,4 +50,29 @@ describe("given a car standing at (10, 5) and an eye beside it at door height", 
     expect(nearMetal([hidden], new THREE.Vector3(10, 0.7, 5)), "hidden").toBe(false);
     expect(nearMetal([standing], new THREE.Vector3(10, 0.7, 5)), "on screen").toBe(true);
   });
+
+  // mutation: sed -i 's/if (car === except || car.vaporized/if (car.vaporized/' src/game/present/lens-metal.ts
+  it("when the eye rides on that car, then its own metal does not count, and another's there does", () => {
+    const eye = new THREE.Vector3(10 + side + 0.2, 0.7, 5);
+    expect(nearMetal([standing], eye, standing), "its own").toBe(false);
+    expect(nearMetal([standing, car()], eye, standing), "another's").toBe(true);
+  });
+});
+
+describe("given a lens of 50 degrees at chest height that looks along +z", () => {
+  const eye = new THREE.Vector3(0, 1.3, 0);
+  const aim = new THREE.Vector3(0, 1.3, 10);
+  const cases = [
+    { it: "when a body flies 1.2 m before it, then it fills the picture", x: 0.3, z: 1.2, fills: true },
+    { it: "when a body flies 4 m before it, then it does not", x: 0.3, z: 4, fills: false },
+    { it: "when a body flies 1.2 m before it and 2 m aside, then it does not", x: 2, z: 1.2, fills: false },
+    { it: "when a body is behind it, then it does not", x: 0.3, z: -1.2, fills: false },
+  ] as const;
+
+  // mutation: sed -i 's/^const BODY_TALL = 1.7;/const BODY_TALL = 0;/' src/game/present/lens-metal.ts
+  for (const testCase of cases) {
+    it(testCase.it, () => {
+      expect(fillsPicture(new THREE.Vector3(testCase.x, 1.3, testCase.z), eye, aim, 50)).toBe(testCase.fills);
+    });
+  }
 });

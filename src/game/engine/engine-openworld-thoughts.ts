@@ -117,10 +117,10 @@ export class OpenWorldThoughts {
     const { state, poses } = crowd;
     const tick = tickAt(crowd.crowdSeconds);
     this.readPeople(state, tick);
-    const count = this.findNearest(state, poses, x, z, HEADS_RANGE_M);
     const minds = this.ports.minds();
-    this.heads = Array.from(this.near.subarray(0, count), (resident) => headOf(subjectOf(state, poses, resident, tick), minds?.ideaNow(resident) ?? minds?.thoughtNow(resident) ?? null));
     const about = this.personAbout(state, poses);
+    const count = this.findNearest(state, poses, x, z, HEADS_RANGE_M, about);
+    this.heads = Array.from(this.near.subarray(0, count), (resident) => headOf(subjectOf(state, poses, resident, tick), minds?.thoughtNow(resident) ?? null));
     const needle = about < 0 || minds === null ? null : needleOn(minds, this.ports.needleStatus(), about);
     this.mind = about < 0 ? null : mindOf(subjectOf(state, poses, about, tick), this.optionsOf(state, about), needle);
   }
@@ -136,12 +136,12 @@ export class OpenWorldThoughts {
     this.society = societyReport(crowd.state, tick, minds === null ? null : needleReport(minds, this.ports.needleStatus()));
   }
 
-  /** The people in view within `range` m of (x, z), nearest first, into `near`; how many. */
-  private findNearest(state: CityState, poses: CrowdPoses, x: number, z: number, range: number): number {
+  /** The people in view within `range` m of (x, z), but for `except`, nearest first, into `near`; how many. */
+  private findNearest(state: CityState, poses: CrowdPoses, x: number, z: number, range: number, except = -1): number {
     const { near, nearGap } = this;
     let count = 0;
     for (let resident = 0; resident < poses.count; resident++) {
-      if (poses.shown[resident] === 0) continue;
+      if (poses.shown[resident] === 0 || resident === except) continue;
       const gap = (poses.x[resident]! - x) ** 2 + (poses.z[resident]! - z) ** 2;
       if (gap > range * range || (count === HEADS_SHOWN && gap >= nearGap[count - 1]!)) continue;
       if (!hasMind(state, resident) || !this.ports.seen(poses.x[resident]!, poses.z[resident]!)) continue;

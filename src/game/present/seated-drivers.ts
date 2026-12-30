@@ -10,7 +10,7 @@ import { copDriver } from "../vehicle/ejection.ts";
 import { benchPlace, driverSeat, HEAD } from "../vehicle/interior.ts";
 import { PART_KIND } from "../vehicle/part-geometry.ts";
 import { statureOf, type DriverLook } from "./driver-look.ts";
-import { ANKLE_Y, JOINTS, PARTS } from "./ragdoll-body.ts";
+import { ANKLE_Y, headToEyes, JOINTS, PARTS } from "./ragdoll-body.ts";
 import { LEFT_LEG } from "./dummy-rig.ts";
 import { EYES_KEPT } from "./dummy-eyes.ts";
 import { seatedGeometry } from "./dummy-skin.ts";
@@ -159,6 +159,22 @@ function seatedPose(style: BodyStyle, seatIndex: number, bearing: number, arms: 
   const pose = { p, q };
   made[key] = pose;
   return pose;
+}
+
+/** The eyes of `car`'s driver as he sits upright at the wheel, in or thrown out, dressed as `look`, into `at` and (a camera's) `turn`. */
+export function wheelEyes(car: DeformableCar, look: DriverLook, at: THREE.Vector3, turn: THREE.Quaternion): void {
+  const pose = seatedPose(car.style, SEAT_DRIVER, BEARING.upright, ARMS.wheel, false);
+  const { hip } = driverSeat(car.style);
+  const size = statureOf(look);
+  car.interior.updateWorldMatrix(true, false);
+  car.interior.matrixWorld.decompose(_at, _turn, _scale);
+  at.copy(pose.p[1]!);
+  turn.copy(pose.q[1]!);
+  headToEyes(at, turn);
+  at.sub(hip).multiplyScalar(size).add(hip);
+  at.y += (size - 1) * CUSHION_UNDER_HIP + boosterUnder(size);
+  at.applyMatrix4(car.interior.matrixWorld);
+  turn.premultiply(_turn);
 }
 
 /** How somebody shot at in a car holds himself: `bearingOf` (`BEARING`) and how far he is into it (0 to 1). */
@@ -377,6 +393,9 @@ function sameLook(a: DriverLook | null, b: DriverLook): boolean {
     a.tie === b.tie &&
     a.accent === b.accent &&
     a.front === b.front &&
+    a.gloves === b.gloves &&
+    a.knitted === b.knitted &&
+    a.boots === b.boots &&
     a.who === b.who &&
     a.marks === b.marks &&
     a.age === b.age

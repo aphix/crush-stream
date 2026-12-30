@@ -4,7 +4,7 @@ import { PanelHeader } from "@/components/hud-panels";
 import { Named, PersonSearch } from "@/components/person-links";
 import { FOLDED, UNFOLDED_SCROLL, usePanelFold } from "@/components/use-panel-fold";
 import type { CrashEngine } from "@/game/engine/engine";
-import { HEAD_BOX, headHeight, isShortThought } from "@/game/hud/head-labels";
+import { headHeight, headWidth, isShortLine } from "@/game/hud/head-labels";
 import type { HeadHud, LevelHud, MindHud } from "@/game/hud/mind-readers";
 import type { MindNeedleHud, NeedleHud } from "@/game/hud/needle-report";
 import type { SocietyHud } from "@/game/hud/society-report";
@@ -17,7 +17,7 @@ function ThoughtMark({ by }: { by: ThoughtNow["by"] }) {
   return by === "needle" ? <Sparkles role="img" aria-label="Needle's own" className="mr-1 inline size-3 text-accent" /> : <Ellipsis role="img" aria-label="Needle is thinking" className="mr-1 inline size-3 text-accent" />;
 }
 
-/** What the people nearest the eye think, over their heads. The page asks the engine for the places each frame, and only while labels are up. */
+/** Who the people nearest the eye are and what they think or do, over their heads. The page asks the engine for the places each frame, and only while labels are up. */
 export function HeadThoughts({ heads, engine }: { heads: HeadHud[] | null; engine: RefObject<CrashEngine | null> }) {
   const labels = useRef<(HTMLDivElement | null)[]>([]);
   useEffect(() => {
@@ -45,20 +45,11 @@ export function HeadThoughts({ heads, engine }: { heads: HeadHud[] | null; engin
             labels.current[at] = label;
           }}
           className="absolute left-0 top-0 flex flex-col justify-end"
-          style={{ width: HEAD_BOX.width, height: headHeight(window.innerWidth), transform: "translate(-9999px, 0)" }}
+          style={{ width: headWidth(window.innerWidth), height: headHeight(window.innerWidth), transform: "translate(-9999px, 0)" }}
         >
           <div className="rounded-md bg-surface/85 px-1.5 py-0.5 text-center text-xs leading-4 text-fg">
-            {head.lines.map((line, row) => (
-              <p key={row} className={cn("truncate", row === 0 && "font-semibold", row === 2 && "text-muted")}>
-                {line}
-              </p>
-            ))}
-            {head.thought === null ? null : (
-              <p className={cn("italic", isShortThought(window.innerWidth) ? "truncate" : "line-clamp-2")}>
-                <ThoughtMark by={head.thought.by} />
-                {head.thought.text}
-              </p>
-            )}
+            <p className="truncate font-semibold">{head.name}</p>
+            <p className={isShortLine(window.innerWidth) ? "truncate" : "line-clamp-2"}>{head.line}</p>
           </div>
         </div>
       ))}
@@ -145,17 +136,15 @@ function Judgement({ ask }: { ask: NeedleAsk }) {
   );
 }
 
-/** Needle's side of one person's mind: her thought and whose it is, what it was asked about her, and what it said. */
-function NeedleMind({ needle }: { needle: MindNeedleHud }) {
+/** What Needle was asked about one person and what it said, word for word, folded away: a debug reading, not hers. */
+function NeedleExchange({ needle }: { needle: MindNeedleHud }) {
   return (
-    <section className="space-y-0.5 break-words">
-      <p className="hud-label">Needle: {needle.status}</p>
-      {needle.thought === null ? null : (
-        <p>
-          <ThoughtMark by={needle.thought.by} />
-          {needle.thought.text}
-        </p>
-      )}
+    <details className="space-y-0.5 break-words">
+      {/* The keys stay the game's: a header that kept the focus would take Space and Enter. */}
+      <summary onMouseDown={(e) => e.preventDefault()} className="hud-label cursor-pointer select-none hover:text-fg">
+        Needle: {needle.status}
+      </summary>
+      {needle.idea === null ? null : <p>{needle.idea.text}</p>}
       {needle.asks.length === 0 ? <p className="text-muted">Not asked lately</p> : null}
       {needle.asks.map((ask) => (
         <div key={ask.kind} className="space-y-0.5">
@@ -174,7 +163,7 @@ function NeedleMind({ needle }: { needle: MindNeedleHud }) {
           <Judgement ask={ask} />
         </div>
       ))}
-    </section>
+    </details>
   );
 }
 
@@ -206,6 +195,12 @@ export function MindPanel({ mind }: { mind: MindHud }) {
   const hers = (lines: string[]) => lines.map((text) => ({ resident: mind.id, text }));
   return (
     <DebugPanel title={mind.title} about={mind.id} reading={mind.facts.slice(0, READ_FACTS).map(({ text }) => text).join(" · ")} startOpen={false}>
+      {mind.needle?.thought == null ? null : (
+        <p className="text-sm leading-snug">
+          <ThoughtMark by={mind.needle.thought.by} />
+          {mind.needle.thought.text}
+        </p>
+      )}
       <Levels levels={mind.levels} />
       <dl className="space-y-0.5">
         {mind.facts.map(({ label, text }) => (
@@ -230,8 +225,8 @@ export function MindPanel({ mind }: { mind: MindHud }) {
           ))}
         </ul>
       </section>
-      {mind.needle === null ? null : <NeedleMind needle={mind.needle} />}
       <Lines title="Feed" lines={hers(mind.feed)} />
+      {mind.needle === null ? null : <NeedleExchange needle={mind.needle} />}
     </DebugPanel>
   );
 }

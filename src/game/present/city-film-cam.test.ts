@@ -72,6 +72,55 @@ describe("given the city's camera on somebody walking an open street", () => {
   });
 });
 
+/** Seconds the first film shot of seed `seed` holds once a tall van has parked right before somebody standing at the origin; null when no shot was far enough off for one. */
+function secondsOnVan(seed: number): number | null {
+  const cam = new CityFilmCam(seed, () => false);
+  const camera = new THREE.PerspectiveCamera(LENS_DEG, 16 / 9, 0.1, 400);
+  const pose = { ...newAutoPose(), back: 3.6, height: 1.9, aimUp: 1.3, doing: FILM.still };
+  let sight = street();
+  let since: number | null = null;
+  cam.cut(0.3);
+  for (let at = 0; at < 30 * FRAME_HZ; at++) {
+    const from = camera.position.clone();
+    cam.update(camera, pose, sight, DT, LENS_DEG);
+    const isCut = at > 0 && camera.position.distanceTo(from) > CUT_M;
+    if (since !== null) {
+      if (isCut) return since;
+      since += DT;
+    } else if (cam.take !== "follow" && !isCut && Math.hypot(camera.position.x, camera.position.z) > 4) {
+      const yaw = Math.atan2(camera.position.x, camera.position.z);
+      sight = { ...street(), cars: [occluder(Math.sin(yaw) * 1.6, Math.cos(yaw) * 1.6, yaw, 2.4, 0.5, false, 0, 8)] };
+      since = 0;
+    }
+  }
+  return since;
+}
+
+describe("given the city's camera on somebody who stands in the street", () => {
+  // mutation: sed -i 's/^const ASKS_BEHIND_CAR = 2;/const ASKS_BEHIND_CAR = 200;/' src/game/present/city-film-cam.ts
+  it("when a van parks between a film shot's eye and him, then that shot is over within 1.1 s", () => {
+    const held = SEEDS.map(secondsOnVan).filter((seconds) => seconds !== null);
+    expect(held.length, "shots a van parked in").toBeGreaterThan(3);
+    expect(Math.max(...held), "the longest look at the van (s)").toBeLessThan(1.1);
+  });
+
+  // mutation: sed -i 's/ || this.isInHisFace(camera.position, pose);/;/' src/game/present/city-film-cam.ts
+  it("when he turns about under the shot from behind him, then the lens does not pass within arm's reach before his face", () => {
+    const cam = new CityFilmCam(1, () => true);
+    const camera = new THREE.PerspectiveCamera(LENS_DEG, 16 / 9, 0.1, 400);
+    const pose = { ...newAutoPose(), back: 1.4, height: 1.9, aimUp: 1.3, doing: FILM.still };
+    let close = 0;
+    cam.cut(0.3);
+    for (let at = 0; at < 20 * FRAME_HZ; at++) {
+      if (at % (4 * FRAME_HZ) === 2 * FRAME_HZ) pose.yaw += Math.PI;
+      cam.update(camera, pose, street(), DT, LENS_DEG);
+      const { x, z } = camera.position;
+      if (Math.hypot(x, z) < 1.5 && x * Math.sin(pose.yaw) + z * Math.cos(pose.yaw) > 0) close++;
+    }
+    expect(close * DT, "seconds in his face").toBeLessThan(0.1);
+  });
+});
+
 describe("given the city's camera on somebody by a house wall", () => {
   // mutation: sed -i 's/^    return !isInBox(this\.lines\.eye, .*$/    return true;/' src/game/present/city-film-cam.ts
   it("when he leans on it, thin as a room's, then no film shot is taken through it", () => {

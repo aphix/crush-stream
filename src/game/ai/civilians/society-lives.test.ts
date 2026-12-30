@@ -22,8 +22,8 @@ import { carSeatOf, walkMetres } from "./society-cars.ts";
 import { areChildrenAlone } from "./society-children.ts";
 import { crimeKindOf } from "./society-crime.ts";
 import { diesOfWounds, runGameDay } from "./society-day.ts";
-import { isExpecting } from "./society-family.ts";
-import { funeralEnd, graveRow, holdFuneral, isFuneralDay } from "./society-funerals.ts";
+import { isExpecting, isMourning } from "./society-family.ts";
+import { funeralEnd, graveRow, holdFuneral, isFuneralDay, isFuneralToday } from "./society-funerals.ts";
 import { GROUP } from "./society-groups.ts";
 import { schoolOutTick } from "./society-school.ts";
 import { isForAdults, isOutdoorPurpose } from "./society-venues.ts";
@@ -291,6 +291,20 @@ describe("given someone with a job who lives alone and dies of their wounds", ()
     expect(spots.size, "people at the grave").toBeGreaterThanOrEqual(Math.ceil(asked.length / 2));
     const others = Array.from({ length: state.graveCount - serial - 1 }, (_, at) => state.graves[graveRow(serial + 1 + at) + GRAVE_FIELD.funeralTick]!);
     expect(others.filter((other) => other === begins), "funerals at the same hour").toHaveLength(0);
+  });
+
+  // mutation: sed -i 's/^  if (serial === NO_PLACE || serial < state.graveCount - GRAVE_MAX) return false;/  if (serial === NO_PLACE || !isMourning(state, resident, tick)) return false;/' src/game/ai/civilians/society-funerals.ts
+  it("when the day of the funeral is looked at from morning to night, then everybody asked to it, friends too, dresses for it whenever she sets out, nobody who is asked to none does, and not on the days beside it", () => {
+    const funeralOf = (resident: number): number => intAt(state, resident, RESIDENT_INT.funeral);
+    const asked = peopleOf(state).filter((resident) => funeralOf(resident) === serial);
+    const day = dayOf(begins, state.startHour);
+    expect(asked.some((resident) => !isMourning(state, resident, begins)), "control: a friend among them, who is not of the family").toBe(true);
+    for (const hour of [1, 9, 13, 23]) {
+      const tick = tickOfHour(state, day, hour);
+      expect(asked.filter((resident) => !isFuneralToday(state, resident, tick)), `asked and not dressed for it at ${hour}`).toHaveLength(0);
+      expect(peopleOf(state).filter((resident) => funeralOf(resident) === NO_PLACE && isFuneralToday(state, resident, tick)), `not asked and dressed for it at ${hour}`).toHaveLength(0);
+    }
+    for (const beside of [day - 1, day + 1]) expect(asked.filter((resident) => isFuneralToday(state, resident, tickOfHour(state, beside, 13))), `on day ${beside}`).toHaveLength(0);
   });
 
   it("when the days go on, then somebody new moves into the home, and the stone stands on", () => {

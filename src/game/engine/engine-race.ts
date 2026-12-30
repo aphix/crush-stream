@@ -13,7 +13,8 @@ import { PoliceBrain } from "../ai/police.ts";
 import { HunterBrain } from "../ai/hunter.ts";
 import type { AiCar } from "../ai/derby-ai.ts";
 import { applyAiDrive, InputFade } from "../ai/input-fade.ts";
-import { copyDrive, turnRate } from "../ai/race-ai.ts";
+import { copyDrive } from "../ai/race-ai.ts";
+import { turnRate } from "../ai/road-grip.ts";
 import { pursuitSteer } from "../ai/cop-brain.ts";
 import { SURFACES } from "../world/catalog.ts";
 import { SURFACE } from "../world/constants.ts";
@@ -24,6 +25,7 @@ import { cleanName, courseLaps, MAX_LAPS, RACE_MODES, TIMES_OF_DAY, type Entrant
 import type { Cand, Wreck } from "../match/auto-watch.ts";
 import { RaceHudLayer } from "./engine-race-hud.ts";
 import { LawnGuard } from "../scenes/lawn-guard.ts";
+import { CrowdBetween, squadTable } from "../present/crowd-between.ts";
 import type { GroundsHost, ReelPeople } from "../present/grounds-art.ts";
 import type { Track } from "../world/track.ts";
 import type { GuardSpec } from "../world/track-schema.ts";
@@ -62,6 +64,8 @@ export class RaceDirector extends RaceHudLayer {
   /** The course's guarded grounds (`TrackJson.guards`): its squad's sim, made once per course (`armGuard`); none on a course without. */
   private guard: LawnGuard | null = null;
   private guardOn: Track | null = null;
+  /** The squad's places as a table, and what draws it between its last two steps. */
+  private squad: { readonly table: ReturnType<typeof squadTable>; readonly between: CrowdBetween } | null = null;
   /** What the grounds' people draw with: sparks at a hit, the VIP's throw out of his car and where a car runs him down. */
   private readonly grounds: GroundsHost = {
     sparks: (at, normal) => this.host.shotFx(at, normal),
@@ -94,6 +98,8 @@ export class RaceDirector extends RaceHudLayer {
     if (tr !== this.guardOn) {
       this.guardOn = tr;
       this.guard = tr?.json.guards ? new LawnGuard(tr.json.guards, MAX_CARS) : null;
+      const table = this.guard && squadTable(this.guard);
+      this.squad = table && { table, between: new CrowdBetween(table) };
     }
     this.guard?.reset(this.seed);
     this.recorder.watchSquad(this.guard);
@@ -773,6 +779,8 @@ export class RaceDirector extends RaceHudLayer {
       if (this.keepsLast && this.free && this.host.runsCars()) this.recorder.endStep(cars, dt, shape, lone);
       return;
     }
+    // Before any return: a squad that stands still is drawn still.
+    this.squad?.between.keep(this.squad.table);
     if (s.phase === "finished") {
       this.markGhosts(s);
       // Over: a race's patrol goes on (a cop no racer is left to chase goes once unseen), and the recorder for the last thrown driver's hold (`CrashRecorder.over`): the reel goes out when it ends.
@@ -840,8 +848,8 @@ export class RaceDirector extends RaceHudLayer {
     }
   }
 
-  /** Once per rendered frame. `replay`: what a reel plays over the grounds (`ReelDirector.people`: its clip's squad and the car its clip's VIP rides in), else the race's own (the squad, none on a netplay client). */
-  frame(wallDt: number, replay?: ReelPeople): void {
+  /** Once per rendered frame. `replay`: what a reel plays over the grounds (`ReelDirector.people`: its clip's squad and the car its clip's VIP rides in), else the race's own (the squad, none on a netplay client). `share`: how far the frame stands from the step before last to the last one (0 to 1). */
+  frame(wallDt: number, replay?: ReelPeople, share = 1): void {
     if (!this.active) return;
     const s = this.session;
     if (s !== null && this.mirrored) this.markGhosts(s);
@@ -849,7 +857,9 @@ export class RaceDirector extends RaceHudLayer {
     const grounds = this.art?.grounds;
     if (grounds) {
       const player = s && this.entrants[this.self]?.kind === "player" ? this.self : -1;
+      if (!replay) this.squad?.between.show(this.squad.table, share);
       grounds.frame(wallDt, replay ? replay.squad : this.mirrored ? null : this.guard, this.secretOut, this.host.live(), player, this.grounds, replay);
+      this.squad?.between.giveBack(this.squad.table);
       if (!replay) this.recorder.vipRides(grounds.vipRide);
     }
     if (s && s.phase === "finished" && (this.menu == null || this.menu === "dead")) {

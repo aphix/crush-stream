@@ -48,7 +48,9 @@ function lookHash(look: DriverLook): number {
   h = (Math.imul(h, 31) + (look.face ?? -1)) | 0;
   h = (Math.imul(h, 31) + (look.tie === null ? -2 : (look.tie ?? -1))) | 0;
   h = (Math.imul(h, 31) + (look.accent ?? -1)) | 0;
-  return (Math.imul(h, 31) + (look.front ?? -1)) | 0;
+  h = (Math.imul(h, 31) + (look.front ?? -1)) | 0;
+  h = (Math.imul(h, 31) + (look.boots ?? -1)) | 0;
+  return (Math.imul(h, 31) + (look.knitted === true ? 1 : 0) + (look.gloves === true ? 2 : 0)) | 0;
 }
 
 /** This machine's own player drawn as a figure of the crowd in his walker's place: his spot, facing, stride and pace, the ground under his feet, the seat or counter top (world y), his clip with its second and the seconds it has `left`, what is in his hand (`HELD`) and how far through a use of it he is (`CrowdPoses.use`). */

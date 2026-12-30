@@ -316,11 +316,10 @@ brain (below).
 Two switches in the Debug views, in the open world only and off by default. It reads this machine's own copy of the society and writes
 nothing to it, so a guest sees what the host sees; only Needle's part is each machine's own.
 
-- **Thoughts** puts a label over the 5 nearest people in view within 25 m: name and mood, the need or table row that has her where she
-  is and the place (`Hungry 80 % -> Slice Brothers Pizza`), what she is doing, and her thought of the hour if she has had one, with a
-  spark when it is Needle's own and dots while Needle still thinks; until she has decided, and on what she does then, Needle's idea and her
-  answer stand there instead (`Needle's idea (took it): a drink -> Mifflin Bar`). A label never asks Needle anything. `layHeads` gives each a fixed
-  box, the nearest over its head and any that would cover it above, so nothing on the page is measured.
+- **Thoughts** puts a label over the 5 nearest people in view within 25 m: the first name, and one plain line, her thought of the hour if
+  she has had one, else what she does and where (`walking, on the way to Slice Brothers Pizza`); none over whoever has the panel. A label
+  never asks Needle anything. `layHeads` gives each a fixed box (172 px wide on a phone, up to 280 on a wide page), the nearest over its
+  head and any that would cover it above, so nothing on the page is measured.
 - **The whole mind** takes the look panel's place for whoever is aimed at, the Auto camera follows, or stands within 2.5 m of the player on
   foot: needs, body and traits as bars, job, money, home, friends and enemies near, the plan, the feed, and what she weighed. Each is
   one line in a list of readers (`LEVELS`, `FACTS`, `PLANS`, `FRIENDS`, `ENEMIES`): a new thing to know is one more line.
@@ -331,8 +330,8 @@ nothing to it, so a guest sees what the host sees; only Needle's part is each ma
   first. The town around her is as it is now, so a replay long after may rank them otherwise. `verdictOf` says why the first line is
   not what she did: a whim, a shift that was due, an appointment, a place that shut or filled up and sent her home, a duty at home, or a town
   that has moved on.
-- **Needle beside the rules**: its status, her thought and whose it is, and the last ask of each kind about her as the log above has it,
-  marked where it differs from the rules.
+- **Her thought** stands first in the panel, with a spark when it is Needle's own and dots while Needle still thinks. What Needle was asked
+  and said, word for word, its idea for her and where it differs from the rules are folded away at the panel's foot (**Needle**, a click opens it).
 - **Society** counts everybody alive once by where they are (hospital, custody, asleep, at home, at work, on the way, out), with average needs,
   moods, what people set out for this hour, the day's births, deaths and jobs, the latest events with names, and Needle's status,
   totals and last asks.
@@ -666,8 +665,9 @@ milliseconds a frame at 50, 150 and 300 civilians. A look word that is all ones 
 
 **The city past the walls** (`world/openworld/openworld-outskirts.ts`): the 16 outer blocks as plain rows of houses, the streets on between them, a last street round
 them and a row of houses across that, so no street and no view from above ends on a plain. It is `environment.beyond` of the course: streets, painted ground and props
-that are drawn and nothing else (no ground, collider, road or bounds, on no list of the course's own), and only where the far scenery is (`drawsFar`: a desktop at the
-full share; a phone draws none of it). Its rows are `eyeWalls`, so no camera flies into them; concrete blocks close each street where the cars' invisible wall stands.
+that are drawn and nothing else (no ground, collider, road or bounds, on no list of the course's own), and only where the far scenery is (`drawsFar`: a desktop at every
+effects tier, about 15 draws and 80 000 triangles; a phone draws none of it). Its rows are `eyeWalls`, so no camera flies into them. Something drawn stands on every
+metre of the cars' invisible wall: a house, across a street concrete blocks from house to house with arrow boards behind them, across a block's yards a board fence.
 
 ## Signs
 
@@ -1046,9 +1046,9 @@ The weather is a function of the city's seed and its clock alone (`weatherAt`, `
 
 **People in the rain** (`ai/civilians/society-rain.ts`). While it rains nobody starts to sit out on a stoop, chat at a door, hang about or beg by a shop, and nobody goes up on a roof, to the park, its court or the garden, or into an alley for some quiet; whoever it catches out there is in within a few seconds, but for the staff of a rooftop deck or a park, who stay their shift, and somebody who has to hide. Somebody alone on an errand of her own walks 1.3 times her pace and leaves her phone alone; people who go together, and whoever is due at work or school, keep theirs. Snow and sleet are rain to them, and an iced street (`ice` over 0.3) keeps them in as rain does, also when nothing falls any more; over ice, though, she walks at 0.85 of her pace. All of it goes by the city's own rain at the tick, so every machine's people do the same.
 
-**Clothes in the cold** (`ai/civilians/winter-wear.ts`). A resident dresses as she leaves home for what the next 30 game hours bring: if the ground can freeze in any of them (a cold of 0.55), or snow lies as she sets out, a tee or a top becomes long sleeves in its own color, scrubs too, shorts become trousers, and more people have a cap on, but no mourner (`wrapUp` in `civilian-dress.ts`). Uniforms, suits and a player's own look stay. It is one bit of `poses.marks` (`WINTER_WEAR`), read from her life log, the city's seed and the clock, so nothing is sent, and the near dummy, her body, the ragdoll and her seat in a car all dress from it; the far figure has long sleeves and trousers at any time, and the colors stay. In bed and at her own table a second bit (`HOUSE_CLOTHES`) has her in what she wears in the warm, but not on a cell's bunk. Nobody changes while she is drawn, in a car, lying hurt or in custody (`CrowdPlacing.dressForCold`); a picked sleet, ice or snow, or a moved clock, changes everybody on the tick it reaches the city.
+**Clothes in the cold** (`ai/civilians/winter-wear.ts`). A resident dresses as she leaves home for what the next 48 game hours bring: if the ground can freeze in any of them (a cold of 0.55), or snow lies as she sets out, she has a coat, a zipped jacket or a hoodie on, closed to the neck and in a dark color of winter's, over long trousers and boots; about half the people have gloves and about half a knitted cap (`wrapUp` in `civilian-dress.ts`). Half the grown-ups in suits have a coat over them; a rider keeps his own jacket, and the ambulance's crew and the rubbish truck's man dress for the weather while they are out of sight. Uniforms and a player's own look stay. Whoever sets out on the day of a funeral she is asked to, family or friend, is dressed for it (`WEAR.funeral`): a grown-up in a charcoal, black or navy suit with a dark tie; the family goes out in the same colors as long as it mourns (`mourn`). All three (`OUTING_WEAR`) are what was asked for when she last set out (`outingWear`). Scrubs are the ambulance crew's alone (`WEAR.crew`). Each is one bit of `poses.marks` (the cold's is `WINTER_WEAR`), read from her life log, the city's seed and the clock, so nothing is sent, and the near dummy, her body, the ragdoll and her seat in a car all dress from it; the far figure has long sleeves and trousers at any time and takes their colors. In bed and at her own table a further bit (`HOUSE_CLOTHES`) has her in what she wears on any other day in the warm, but not on a cell's bunk. Nobody changes while she is drawn, in a car, lying hurt or in custody (`CrowdPlacing.dressToGoOut`); a picked sleet, ice or snow, or a moved clock, changes everybody on the tick it reaches the city.
 
-**The Weather setting** (HUD → Playback, in the open world; `weather=` in the link) holds clear, rain, storm, fog, sleet, ice (freezing rain) or snow over the clock's own. In a room the host's pick is everybody's: it goes out as one event of the crowd's log (`EVENT_KIND.weather`, its subject the pick's place in `WEATHER_CHOICES`), the city keeps it (`CityState.weather`), and a late guest finds it in the city he is sent.
+**The Weather setting** (HUD → Playback; `weather=` in the link; race courses and the derby have it too, [`RACE_DESIGN.md`](RACE_DESIGN.md) "Weather") holds clear, rain, storm, fog, sleet, ice (freezing rain) or snow over the clock's own. In a room the host's pick is everybody's: it goes out as one event of the crowd's log (`EVENT_KIND.weather`, its subject the pick's place in `WEATHER_CHOICES`), the city keeps it (`CityState.weather`), and a late guest finds it in the city he is sent.
 
 ## Where it lives
 
