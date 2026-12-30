@@ -38,6 +38,8 @@ async function chosenRun(search: string): Promise<BenchRun | null> {
  * held back by the backoff if earlier reloads did not land): the loop's one navigation, which drops fullscreen and the wake lock with the page.
  */
 export async function runBenchPage(engine: CrashEngine, hud: () => CrashHudState): Promise<void> {
+  // A bench is measured without the capture tool's recorder.
+  if (engine.showLastTen) engine.toggleLastTen();
   const search = location.search;
   const first = parseRun(search) ?? (asksOptions(search) ? await chosenRun(search) : runFromPage(search, newSession()));
   if (first !== null) history.replaceState(history.state, "", stepHref(location.href, first));

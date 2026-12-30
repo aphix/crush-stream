@@ -22,6 +22,9 @@ const capturePayload = (text) => {
   return (file.submission ?? file).payload ?? file;
 };
 
+/** The build a capture was made on, as the page sent it; null in a clip's bare text. */
+const buildOf = (text) => (text.trimStart().startsWith("{") ? (JSON.parse(text).submission?.sha ?? null) : null);
+
 /** The clip's text in a file's: a capture's own, else the file is one. */
 export function clipTextOf(text) {
   const payload = capturePayload(text);
@@ -105,7 +108,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (values.picture !== undefined) writeFileSync(values.picture, Buffer.from(payload.picture.split(",")[1] ?? "", "base64"));
   if (!values["no-replay"] && (payload === null || payload.clip !== null)) {
     const refused = await replay(clipTextOf(text), payload?.cars ?? []);
-    if (refused !== null) console.error(`It does not replay on this build: ${refused}`);
+    if (refused !== null) console.error(`It does not replay on this build: ${refused}. It was made on ${buildOf(text) ?? "a build the file does not name"}: check that commit out.`);
     process.exit(refused === null ? 0 : 1);
   }
 }
