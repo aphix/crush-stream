@@ -24,7 +24,7 @@ export class BarkFeed {
     const { poses, doing } = city.dogs;
     if (this.seen.length !== poses.count) this.seen = new Float64Array(poses.count).fill(-1);
     for (let dog = 0; dog < poses.count; dog++) {
-      if (poses.shown[dog] === 0 || doing[dog] !== DOING.barks) {
+      if (poses.shown[dog] === 0 || (doing[dog] !== DOING.barks && doing[dog] !== DOING.lunges)) {
         this.seen[dog] = -1;
         continue;
       }

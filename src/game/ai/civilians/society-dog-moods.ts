@@ -1,11 +1,15 @@
 import { hypot2 } from "../../kernel/physics-core.js";
+import { FIGURE_KG } from "../../scenes/figure-strike.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { drawnAt } from "./civilian-aside.ts";
+import { STATURE_OF_AGE } from "./civilian-ages.ts";
+import { fitnessOf } from "./civilian-body.ts";
+import { dayOf } from "./civilian-clock.ts";
 import { CENTIMETRES_PER_METRE, DECISION_HZ, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
-import type { CityState } from "./civilian-state.ts";
+import { ageOf, type CityState } from "./civilian-state.ts";
 import { DOG, NOBODY, STREET } from "./dog-table.ts";
-import { DEED, TEMPER, temperOf } from "./dog-temper.ts";
+import { DEED, dogKg, TEMPER, temperOf } from "./dog-temper.ts";
 import { isActing } from "./society-cues.ts";
 
 /** What a dog on the leash makes of the dogs and cats it comes by, by its temper (`dog-temper.ts`). */
@@ -41,6 +45,17 @@ function dogAt(state: CityState, dog: number, tick: number, out: { x: number; z:
   return true;
 }
 
+/** Where row `row` of the crowd's bodies, a resident's or a dog's, is about at `tick`, into `out`; false when nobody sees it. */
+export function bodyAt(state: CityState, row: number, tick: number, out: { x: number; z: number }): boolean {
+  return row < state.capacity ? drawnAt(state, row, tick / DECISION_HZ, out) : dogAt(state, row - state.capacity, tick, out);
+}
+
+/** What the leash asks of resident `walker` when dog `dog` throws itself into it: the dog's weight to hers, less to one in good form and more to one in bad. */
+export function strainOf(state: CityState, dog: number, walker: number, tick: number): number {
+  const size = STATURE_OF_AGE[ageOf(state, walker, dayOf(tick, state.startHour))]!;
+  return dogKg(state.dogs.get(dog, DOG.coat)) / (FIGURE_KG * size * size * size * (0.5 + fitnessOf(state, walker)));
+}
+
 const here = { x: 0, z: 0 };
 const there = { x: 0, z: 0 };
 
@@ -58,10 +73,10 @@ function nearestDog(state: CityState, dog: number, tick: number, reach: number, 
   return nearest;
 }
 
-/** The cat of the cast nearest `here` within `CAT_NOTICED`, -1 for none. */
-function nearestCat(state: CityState, tick: number): number {
+/** The cat of the cast nearest `here` within `reach` m, -1 for none. */
+function nearestCat(state: CityState, tick: number, reach: number): number {
   let nearest = -1;
-  let least = CAT_NOTICED;
+  let least = reach;
   for (let animal = 0; animal < state.cast.length; animal++) {
     if (intAt(state, animal, RESIDENT_INT.species) !== SPECIES.cat || intAt(state, animal, RESIDENT_INT.alive) === 0 || !drawnAt(state, animal, tick / DECISION_HZ, there)) continue;
     const away = hypot2(there.x - here.x, there.z - here.z);
@@ -81,6 +96,15 @@ export function temperIn(state: CityState, dog: number): number {
 function isIdle(state: CityState, dog: number, tick: number): boolean {
   const { dogs } = state;
   return dogs.isWell(dog) && dogs.get(dog, DOG.leashed) === 1 && dogs.get(dog, DOG.out) !== NOBODY && tick >= dogs.get(dog, DOG.deedUntil) + (dogs.get(dog, DOG.deed) === DEED.none ? 0 : SETTLED_TICKS);
+}
+
+/** The row of the crowd's bodies nearest dog `dog` within `reach` m that it would go for now, -1 for none: another dog, for one that hates cats a cat. */
+export function provokerOf(state: CityState, dog: number, tick: number, reach: number): number {
+  const temper = temperIn(state, dog);
+  if ((temper !== TEMPER.barker && temper !== TEMPER.catHater) || !isIdle(state, dog, tick) || !dogAt(state, dog, tick, here)) return -1;
+  if (temper === TEMPER.catHater) return nearestCat(state, tick, reach);
+  const other = nearestDog(state, dog, tick, reach, false);
+  return other < 0 ? -1 : state.capacity + other;
 }
 
 function begin(state: CityState, dog: number, deed: number, row: number, until: number): void {
@@ -122,7 +146,7 @@ export function noticeOthers(state: CityState, dog: number, tick: number): void 
   const draw = residentDraws(state.seed, dog, STREAM.pets, tick);
   const temper = temperIn(state, dog);
   if (temper === TEMPER.catHater) {
-    const cat = nearestCat(state, tick);
+    const cat = nearestCat(state, tick, CAT_NOTICED);
     if (cat >= 0) {
       begin(state, dog, DEED.bark, cat, tick + lasts(BARK_TICKS, draw));
       return;

@@ -4,13 +4,14 @@ import { wrapPi } from "../../kernel/scalar.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { BarkFeed } from "../../engine/engine-audio-barks.ts";
+import { ACTIVITY } from "./civilian-activity.ts";
 import { DECISION_HZ, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { LOOK } from "./civilian-crowd-constants.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { newCrowd } from "./civilian-crowd.test-util.ts";
 import { sizeOf } from "./crowd-poses.ts";
 import { DOG } from "./dog-table.ts";
-import { DOING, TEMPER, temperOf } from "./dog-temper.ts";
+import { DEED, DOING, TEMPER, temperOf } from "./dog-temper.ts";
 
 const PEOPLE = 300;
 /** Cities whose dogs together have every temper. */
@@ -69,7 +70,7 @@ describe("given a day of three cities with dogs of every temper", () => {
       const speciesOf = (row: number): number => crowd.poses.look[row]! >>> LOOK.speciesShift;
       watch(crowd, ({ dog, temper, doing, seconds }) => {
         if (seconds < TURNED_S) return;
-        if (doing === DOING.barks) {
+        if (doing === DOING.barks || doing === DOING.lunges) {
           expect([TEMPER.barker, TEMPER.catHater], `temper of dog ${dog}, which barks`).toContain(temper);
           const { turned } = nearestTo(crowd, dog, (row) => speciesOf(row) === (temper === TEMPER.barker ? SPECIES.dog : SPECIES.cat));
           if (turned > ABOUT_AT) behind++;
@@ -89,6 +90,65 @@ describe("given a day of three cities with dogs of every temper", () => {
     }
     expect(behind / (seen.dogs + seen.cats), "share of the moments it barks at somebody it is not turned to: they pass close by").toBeLessThan(0.01);
     for (const [what, moments] of Object.entries(seen)) expect(moments, `moments: ${what}`).toBeGreaterThan(STEPS_A_SECOND);
+  });
+
+  it("when one goes for somebody near by, then its person stands turned to them and hauls: the dog strains at the end of the leash and is back at her legs by the end, a big one later than a small one", () => {
+    const took: Record<"small" | "big", number[]> = { small: [], big: [] };
+    for (const crowd of CITIES.map((seed) => newCrowd(map, PEOPLE, seed))) {
+      const { poses } = crowd;
+      const last = new Map<number, { seconds: number; away: number; most: number; nearest: number }>();
+      watch(crowd, ({ dog, doing, seconds }) => {
+        const was = last.get(dog);
+        if (doing !== DOING.lunges) {
+          if (was === undefined) return;
+          last.delete(dog);
+          // One that stands before her nose it need not strain for.
+          if (was.nearest > 2.2) expect(was.most, `dog ${dog}: the farthest it got from her (m)`).toBeGreaterThan(0.7);
+          expect(was.away, `dog ${dog}: from her when it is over (m)`).toBeLessThan(0.55);
+          const size = sizeOf(poses, poses.count + dog);
+          if (size < 0.5) took.small.push(was.seconds);
+          else if (size > 0.7) took.big.push(was.seconds);
+          return;
+        }
+        const walker = crowd.state.dogs.get(dog, DOG.out);
+        const [x, z] = [poses.x[poses.count + dog]! - poses.x[walker]!, poses.z[poses.count + dog]! - poses.z[walker]!];
+        const other = crowd.state.dogs.get(dog, DOG.deedWith);
+        const nearest = Math.min(was?.nearest ?? Infinity, hypot2(poses.x[other]! - poses.x[walker]!, poses.z[other]! - poses.z[walker]!));
+        last.set(dog, { seconds: seconds + 1 / STEPS_A_SECOND, away: hypot2(x, z), most: Math.max(was?.most ?? 0, hypot2(x, z)), nearest });
+        // She is on her way again half a second before it is quite in.
+        if (seconds < TURNED_S || crowd.state.dogs.get(dog, DOG.deedUntil) / DECISION_HZ - crowd.crowdSeconds < 0.5) return;
+        expect(poses.activity[walker], `what the person of dog ${dog} does`).toBe(ACTIVITY.haulDog);
+        expect(poses.speed[walker], `her pace (m/s)`).toBeLessThan(0.05);
+      });
+    }
+    const mean = (of: number[]): number => of.reduce((sum, one) => sum + one, 0) / of.length;
+    expect(took.small.length, "small ones that went for somebody").toBeGreaterThan(2);
+    expect(mean(took.big), "seconds to haul in a big one").toBeGreaterThan(1.3 * mean(took.small));
+  });
+
+  it("when somebody careful sees a dog or a cat ahead that hers would go for, then she takes another way in good time: she comes no nearer to them, and nobody sees her jump", () => {
+    let steered = 0;
+    for (const crowd of CITIES.map((seed) => newCrowd(map, PEOPLE, seed))) {
+      const { poses, state } = crowd;
+      const from = new Map<number, { away: number; until: number; x: number; z: number }>();
+      watch(crowd, ({ dog }) => {
+        const walker = state.dogs.get(dog, DOG.out);
+        const at = from.get(dog);
+        if (state.dogs.get(dog, DOG.deed) !== DEED.steered || crowd.crowdSeconds > (at?.until ?? Infinity) || poses.shown[walker] === 0) return void from.delete(dog);
+        const other = state.dogs.get(dog, DOG.deedWith);
+        const [x, z] = [poses.x[walker]!, poses.z[walker]!];
+        const away = hypot2(poses.x[other]! - x, poses.z[other]! - z);
+        if (at === undefined) {
+          steered++;
+          from.set(dog, { away, until: state.dogs.get(dog, DOG.deedUntil) / DECISION_HZ, x, z });
+          return;
+        }
+        expect(away, `the person of dog ${dog}: from whom she steers clear of (m), ${at.away.toFixed(1)} when she saw them`).toBeGreaterThan(Math.min(6, at.away - 2));
+        expect(hypot2(x - at.x, z - at.z), `the person of dog ${dog}: metres in an eighth of a second`).toBeLessThan(1);
+        Object.assign(at, { x, z });
+      });
+    }
+    expect(steered, "times somebody took another way").toBeGreaterThan(4);
   });
 
   it("when they are drawn, then there are small, medium and big ones, the big over half as big again as the small, and none changes", () => {
@@ -111,12 +171,13 @@ describe("given a dog that is drawn barking, its game running at 60 frames a sec
     const heardAt: number[] = [];
     const openAt: number[] = [];
     let wasOpen = crowd.dogs.mouths[dog]! > 0;
-    const until = crowd.state.dogs.get(dog, DOG.deedUntil) / DECISION_HZ;
     const from = seconds;
     const own = { dogs: { poses: crowd.dogs.poses, doing: new Uint8Array(crowd.dogs.poses.count) }, state: crowd.state, get crowdSeconds() { return crowd.crowdSeconds; } };
+    let until = Infinity;
     while (seconds < until + 2) {
       crowd.step((seconds += 1 / 60), [], true);
       own.dogs.doing[dog] = crowd.dogs.doing[dog]!;
+      if (until === Infinity && crowd.dogs.doing[dog] !== DOING.barks && crowd.dogs.doing[dog] !== DOING.lunges) until = seconds;
       feed.frame(own, { bark: () => void heardAt.push(seconds) });
       const isOpen = crowd.dogs.mouths[dog]! > 0;
       if (isOpen && !wasOpen) openAt.push(seconds);
@@ -125,6 +186,6 @@ describe("given a dog that is drawn barking, its game running at 60 frames a sec
     expect(openAt.length / (until - from), "barks a second").toBeGreaterThan(1);
     expect(openAt.length / (until - from), "barks a second").toBeLessThan(2.5);
     for (const at of openAt) expect(Math.min(...heardAt.map((heard) => Math.abs(heard - at))), `a bark heard as the mouth opens at ${at.toFixed(2)} s`).toBeLessThan(0.05);
-    expect(Math.max(...heardAt), "the last is heard before it is quiet").toBeLessThanOrEqual(until + 1 / DECISION_HZ);
+    expect(Math.max(...heardAt), "the last is heard before it is quiet").toBeLessThanOrEqual(until);
   });
 });

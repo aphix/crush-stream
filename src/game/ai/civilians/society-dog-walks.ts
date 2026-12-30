@@ -22,8 +22,9 @@ import { LITTER } from "./litter-table.ts";
 import { isAsleep } from "./society-awake.ts";
 import { isInAt, mindsChildren } from "./society-children.ts";
 import { isCrossingBetween } from "./society-crossing.ts";
-import { ANTIC_PACE, isActing, startAct } from "./society-cues.ts";
-import { noticeOthers, temperIn } from "./society-dog-moods.ts";
+import { ANTIC_PACE, isActing, startAct, ticksToSpot } from "./society-cues.ts";
+import { steerClear } from "./society-dog-avoid.ts";
+import { bodyAt, noticeOthers, strainOf, temperIn } from "./society-dog-moods.ts";
 import { dropLitter } from "./society-litter.ts";
 import { holdWalk, isFreePerson } from "./society-reactions.ts";
 import { isOpenAt } from "./society-table.ts";
@@ -517,7 +518,8 @@ function standInRing(state: CityState, dog: number, tick: number, x: number, z: 
   }
   const until = stopFor(state, walker, tick, x, z, spotX, spotZ, nodeX[meadow]!, nodeZ[meadow]!, ACTIVITY.leadDog, ticks);
   noseTo(nodeX[meadow]!, nodeZ[meadow]!, spotX, spotZ);
-  sniffsAt(state, dog, tick, until, ticksBetween(WALKS_ON_TICKS, draw()));
+  // Once she is on her spot; until then it walks beside her.
+  sniffsAt(state, dog, tick + ticksToSpot(state, walker), until, ticksBetween(WALKS_ON_TICKS, draw()));
 }
 
 /** Dog `dog`, on the leash, comes by another or by something to sniff at, and its person waits for it. */
@@ -548,12 +550,31 @@ function stopOnTheWay(state: CityState, dog: number, tick: number): void {
   if (scent.dog !== NOBODY) dogs.set(scent.dog, DOG.nextTick, Math.max(dogs.get(scent.dog, DOG.nextTick), dogs.get(dog, DOG.arriveTick)));
 }
 
+/** A dog goes for whom it barks at when they are this near (m), and its person needs so long (ticks) to haul it in: the longer the more the leash asks of her. */
+const LUNGES_WITHIN = 6;
+const HAUL_TICKS = { least: 6, most: 20 } as const;
+const target = { x: 0, z: 0 };
+
+/** Dog `dog`, barking at somebody, throws itself into the leash once they are near: its person stops, holds it and hauls it in. One who stands with it already only holds it. */
+function lungeAt(state: CityState, dog: number, tick: number): void {
+  const { dogs, pose } = state;
+  const walker = dogs.get(dog, DOG.out);
+  if (!bodyAt(state, dogs.get(dog, DOG.deedWith), tick, target) || !isStrolling(state, walker, tick)) return;
+  const { x, z } = pose;
+  if (hypot2(target.x - x, target.z - z) > LUNGES_WITHIN) return;
+  const until = stopFor(state, walker, tick, x, z, x, z, target.x, target.z, ACTIVITY.haulDog, ticksBetween(HAUL_TICKS, Math.min(1, strainOf(state, dog, walker, tick))));
+  dogs.set(dog, DOG.deed, DEED.lunge);
+  dogs.set(dog, DOG.deedUntil, until);
+  dogs.set(dog, DOG.nextTick, Math.max(dogs.get(dog, DOG.nextTick), until + WALKS_ON_TICKS.least));
+}
+
 function stepWalk(state: CityState, dog: number, tick: number): void {
   const { dogs } = state;
   if (tick === dogs.get(dog, DOG.messTick)) relieve(state, dog, tick);
-  if (dogs.get(dog, DOG.leashed) === 1) {
+  if (dogs.get(dog, DOG.leashed) === 1 && !(isStrolling(state, dogs.get(dog, DOG.out), tick) && steerClear(state, dog, dogs.get(dog, DOG.out), tick))) {
     stopOnTheWay(state, dog, tick);
     noticeOthers(state, dog, tick);
+    if (dogs.get(dog, DOG.deed) === DEED.bark && tick < dogs.get(dog, DOG.deedUntil)) lungeAt(state, dog, tick);
   }
   bringIn(state, dog, tick);
 }

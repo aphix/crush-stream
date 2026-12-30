@@ -34,6 +34,9 @@ const BARK_HEAD = 0.5;
 const BARK_CHEST = 0.1;
 const BOW = 0.42;
 const COWER = 0.35;
+/** In the leash its chest goes up by as much as this (rad) so often (Hz). */
+const REAR = 0.34;
+const REAR_HZ = 1.2;
 /** A chest this near (rad) to level is. */
 const LEVEL = 1e-3;
 const TAIL_SWING: Readonly<Record<number, number>> = { [SPECIES.cat]: 0.35, [SPECIES.dog]: 0.7 };
@@ -378,7 +381,8 @@ export class AnimalArt {
     const mouth = this.dogs === null ? 0 : this.dogs.mouths[row]!;
     this.noseDown[resident] = this.noseDown[resident]! + ((doing === DOING.sniffs ? 1 : doing === DOING.hides ? COWER : 0) - this.noseDown[resident]!) * ease;
     // Bowed down it still looks at the other.
-    const chest = (doing === DOING.bows ? BOW : 0) - mouth * BARK_CHEST;
+    const rears = doing === DOING.lunges ? REAR * (0.6 + 0.4 * Math.sin(2 * Math.PI * REAR_HZ * this.clock)) : 0;
+    const chest = (doing === DOING.bows ? BOW : 0) - rears - mouth * BARK_CHEST;
     this.tilt[resident] = this.tilt[resident]! + (chest - this.tilt[resident]!) * (mouth > 0 ? 1 : ease);
     if (Math.abs(this.tilt[resident]!) < LEVEL) this.tilt[resident] = 0;
     TURNS[2] = this.noseDown[resident]! * (NOD + SNIFF_NOD * Math.sin(2 * Math.PI * SNIFF_HZ * this.clock)) - mouth * BARK_HEAD - Math.max(0, this.tilt[resident]!);

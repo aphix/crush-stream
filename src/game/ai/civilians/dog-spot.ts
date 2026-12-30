@@ -11,7 +11,7 @@ import { type CityState, isOffStreet } from "./civilian-state.ts";
 import { type AnimalPoses, createCrowdPoses, type CrowdPoses } from "./crowd-poses.ts";
 import type { CrowdWalkers } from "./crowd-walkers.ts";
 import { DOG, NOBODY, ownerPlayer, STREET } from "./dog-table.ts";
-import { barkOf, DEED, DOING } from "./dog-temper.ts";
+import { barkOf, DEED, DOING, HAULED_IN_S } from "./dog-temper.ts";
 
 /** From its person's middle to its own (m): with the hand on the other side of her, the cord round her legs and the collar of a dog that strains away at the far end, the leash is 0.8 m longer. */
 const LEASH_M = 1.2;
@@ -289,14 +289,16 @@ export class DogPlacing {
     const row = walker * RESIDENT_INT_STRIDE;
     // Still walking out of where she was, she has the next place in her row: the dog comes to where her way begins, and she takes it by the leash there.
     const setsOut = state.ints[row + RESIDENT_INT.departTick]! / DECISION_HZ;
+    // Held where she stops for it, her walk is put off by as long, and seems not to have begun.
+    const isHeld = seconds < state.ints[row + RESIDENT_INT.asideTick]! / DECISION_HZ;
     const atDoor = people.activity[walker] === ACTIVITY.door;
     // She needs the hand for the door, going out and coming home, wherever the dog is on the way.
-    if (seconds < setsOut || atDoor) this.holder[dog] = NOBODY;
+    if ((seconds < setsOut) || atDoor) this.holder[dog] = NOBODY;
     const place = state.map.places[state.ints[row + RESIDENT_INT.place]!]!;
     trig[0] = place.yaw;
     sinCosAt(trig, 0);
     this.roam(dog);
-    pose.clock = Math.max(setsOut, seconds + (isLeashed ? lane[0]! : -BEHIND_S));
+    pose.clock = isHeld ? seconds : Math.max(setsOut, seconds + (isLeashed ? lane[0]! : -BEHIND_S));
     const isOnWay = legPoseAtClock(state, walker, pose);
     if (isOnWay) {
       goalX[0] = pose.x;
@@ -344,7 +346,7 @@ export class DogPlacing {
     const cat = this.cat[dog]!;
     const isWaitedFor = ints[walker * RESIDENT_INT_STRIDE + RESIDENT_INT.act] === ACTIVITY.leadDog && this.seconds >= dogs.get(dog, DOG.departTick) / DECISION_HZ && this.seconds < dogs.get(dog, DOG.arriveTick) / DECISION_HZ;
     const deed = this.seconds < dogs.get(dog, DOG.deedUntil) / DECISION_HZ ? dogs.get(dog, DOG.deed) : DEED.none;
-    if (deed !== DEED.none && this.aimDeed(dog, deed, dogs.get(dog, DOG.deedWith), walker, state, people)) return;
+    if (deed !== DEED.none && deed !== DEED.steered && this.aimDeed(dog, deed, dogs.get(dog, DOG.deedWith), walker, state, people)) return;
     if (isWaitedFor) this.sniffAt(dog, dogs.get(dog, DOG.toX) / CENTIMETRES_PER_METRE, dogs.get(dog, DOG.toZ) / CENTIMETRES_PER_METRE, walker, people);
     else if (cat >= 0 && (!isOnWay || this.isAhead(cat, walker, people))) this.aimShortOf(people.x[cat]!, people.z[cat]!, CAT_OFF, walker, people);
   }
@@ -359,14 +361,15 @@ export class DogPlacing {
       this.romp(dog, state.dogs.get(other, DOG.out), walker, people);
       return true;
     }
-    this.doing[dog] = deed === DEED.bark ? DOING.barks : DOING.hides;
-    if (deed === DEED.bark) this.mouths[dog] = barkOf(dog, this.seconds);
+    this.doing[dog] = deed === DEED.hide ? DOING.hides : deed === DEED.lunge ? DOING.lunges : DOING.barks;
+    if (deed !== DEED.hide) this.mouths[dog] = barkOf(dog, this.seconds);
     const x = people.x[walker]!;
     const z = people.z[walker]!;
     const gap = hypot2(faceX[0]! - x, faceZ[0]! - z);
     if (gap === 0) return false;
-    // At the end of the leash, or behind her.
-    const out = deed === DEED.bark ? Math.min(LEASH_M, Math.max(LEGS_M, gap - BARKS_OFF)) : -HIDES_OFF;
+    // At the end of the leash, or as far as she has hauled it in; or behind her.
+    const leash = deed === DEED.lunge ? LEGS_M + (LEASH_M - LEGS_M) * Math.min(1, (state.dogs.get(dog, DOG.deedUntil) / DECISION_HZ - this.seconds) / HAULED_IN_S) : LEASH_M;
+    const out = deed === DEED.hide ? -HIDES_OFF : Math.min(leash, Math.max(LEGS_M, gap - BARKS_OFF));
     goalX[0] = x + ((faceX[0]! - x) / gap) * out;
     goalZ[0] = z + ((faceZ[0]! - z) / gap) * out;
     return true;
@@ -455,7 +458,7 @@ export class DogPlacing {
     x[dog] = x[dog]! + (wayX / gap) * step;
     z[dog] = z[dog]! + (wayZ / gap) * step;
     // It strains toward whom it barks at, wherever its person drags it.
-    const isDragged = this.doing[dog] === DOING.barks;
+    const isDragged = this.doing[dog] === DOING.barks || this.doing[dog] === DOING.lunges;
     way[0] = isDragged ? faceX[0]! - x[dog]! : wayX;
     way[1] = isDragged ? faceZ[0]! - z[dog]! : wayZ;
     this.turnTo(dog);
