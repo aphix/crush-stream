@@ -7,7 +7,8 @@ import { loft, type Lofted } from "./dummy-loft.ts";
 import { BACK_FADE_WIDTH, BONES_ATTRIBUTE, BUILD, EVERY_BUILD, FLAGS_AT, HEAD, isDrawn, KINDS_ATTRIBUTE, LEFT_ARM, LEFT_FOOT, LEFT_LEG, NO_PRINT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, PRINT_ATTRIBUTE, RIGHT_ARM, RIGHT_FOOT, RIGHT_LEG, ROLE, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, smooth, TORSO, type Fit } from "./dummy-rig.ts";
 import { dressRow } from "./dummy-dress.ts";
 import { BELT_BOTTOM, hangAttribute, SLEEVE_FROM_SHARE } from "./dummy-garments.ts";
-import { wearFor } from "./dummy-wear.ts";
+import { UNDER_CAP, wearFor } from "./dummy-wear.ts";
+import { underHair } from "./dummy-hair.ts";
 import { swayWeights, type Sways } from "./dummy-jiggle.ts";
 import { once } from "../kernel/scalar.ts";
 import { decimate } from "../vehicle/cage-mesh.ts";
@@ -216,8 +217,23 @@ function followNeck(wear: Lofted, first: number, share: (y: number, out: number,
   }
 }
 
+/** `rest` with `build`'s scalp drawn in under its hair, as far as what a cap covers is (`UNDER_CAP`): the street body's few triangles of hair cut 3 cm into the head. */
+function scalpIn(rest: Float32Array, build: number, fit: Fit): Float32Array {
+  const out = rest.slice();
+  const head = measureHead(fit);
+  for (let v = 0; v < BODY_VERTICES; v++) {
+    if (fit.neckWeight[v] !== 1) continue;
+    const [x, y, z] = [rest[v * 3]!, rest[v * 3 + 1]!, rest[v * 3 + 2]!];
+    const inward = UNDER_CAP.inward * underHair(build, head, x, y, z);
+    out[v * 3] = x * (1 - inward);
+    out[v * 3 + 1] = y + inward * (UNDER_CAP.y - y);
+    out[v * 3 + 2] = z + inward * (UNDER_CAP.z - z);
+  }
+  return out;
+}
+
 /** The baked bodies, plus each build's wear lofted on after (one vertex order; three position attributes), and the wear's coarse index (`Lofted.coarse`). */
-function buildDummy(): { geometry: THREE.BufferGeometry; coarseWear: number[] } {
+function buildDummy(): { geometry: THREE.BufferGeometry; coarseWear: number[]; rests: { man: Float32Array; woman: Float32Array } } {
   const { man, woman, portly } = restFits();
   const index = Array.from(bodyIndex());
   const { bones, roleKind, print } = paintBody(man);
@@ -252,9 +268,9 @@ function buildDummy(): { geometry: THREE.BufferGeometry; coarseWear: number[] } 
   const seams = seamsOf(manRest, (v) => kinds[v * 2] === LOCKS, count);
   const near = faceNeighbours(man, index);
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(manRest, 3));
-  geometry.setAttribute(SHAPE_WOMAN_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(womanRest, 3, push(0), 1), 4));
-  geometry.setAttribute(SHAPE_PORTLY_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(portlyRest, 3, push(2), 1), 4));
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(scalpIn(manRest, BUILD.MAN, man), 3));
+  geometry.setAttribute(SHAPE_WOMAN_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(scalpIn(womanRest, BUILD.WOMAN, woman), 3, push(0), 1), 4));
+  geometry.setAttribute(SHAPE_PORTLY_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(scalpIn(portlyRest, BUILD.PORTLY, portly), 3, push(2), 1), 4));
   geometry.setAttribute(NORMAL_WOMAN_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(normalsOf(womanRest, index, seams, near), 3, push(1), 1), 4));
   geometry.setAttribute(NORMAL_PORTLY_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(normalsOf(portlyRest, index, seams, near), 3, push(3), 1), 4));
   geometry.setAttribute(PRINT_ATTRIBUTE, new THREE.Float32BufferAttribute(print.concat(wear.print), 4));
@@ -264,10 +280,13 @@ function buildDummy(): { geometry: THREE.BufferGeometry; coarseWear: number[] } 
   geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normalsOf(manRest, index, seams, near), 3));
   // Nine attributes are nine WebGPU vertex buffers, one over its eight: the three nothing reads by array share one.
   interleaveAttributes(geometry, [NORMAL_WOMAN_ATTRIBUTE, NORMAL_PORTLY_ATTRIBUTE, PRINT_ATTRIBUTE]);
-  return { geometry, coarseWear: wear.coarse.map((vertex) => vertex + BODY_VERTICES) };
+  return { geometry, coarseWear: wear.coarse.map((vertex) => vertex + BODY_VERTICES), rests: { man: manRest, woman: womanRest } };
 }
 
 const dummy = once(buildDummy);
+
+/** The man's and the woman's vertices at rest with the scalp where it is fitted, before `scalpIn`: what hair, caps and other builds are laid on. */
+export const fittedRests = (): { man: Float32Array; woman: Float32Array } => dummy().rests;
 
 /** The one body every DummyMesh draws, built on first use and shared: only engine teardown disposes it. */
 export const dummyGeometry = (): THREE.BufferGeometry => dummy().geometry;
@@ -295,7 +314,7 @@ function coarseGeometry(hidden: (v: number) => boolean, budget: number): THREE.B
   const { geometry: full, coarseWear } = dummy();
   const index = full.index!.array;
   const kinds = full.getAttribute(KINDS_ATTRIBUTE);
-  const rest = full.getAttribute("position");
+  const rest = fittedRests().man;
   const shown = (triangles: ArrayLike<number>, to: number, into: number[]) => {
     for (let t = 0; t < to; t += 3) if (!hidden(triangles[t]!) && !hidden(triangles[t + 1]!) && !hidden(triangles[t + 2]!)) into.push(triangles[t]!, triangles[t + 1]!, triangles[t + 2]!);
     return into;
@@ -305,7 +324,7 @@ function coarseGeometry(hidden: (v: number) => boolean, budget: number): THREE.B
   const local = new Map(vertices.map((v, i) => [v, i]));
   // Weld groups by colour role, from 1: `decimate` pins group 0's nose and tail (a car body's).
   const group = Uint8Array.from(vertices, (v) => kinds.getX(v) + 1);
-  const at = Float32Array.from(vertices.flatMap((v) => [rest.getX(v), rest.getY(v), rest.getZ(v)]));
+  const at = Float32Array.from(vertices.flatMap((v) => [rest[v * 3]!, rest[v * 3 + 1]!, rest[v * 3 + 2]!]));
   const { source, tris } = decimate(at, body.map((v) => local.get(v)!), group, budget);
   const geometry = new THREE.BufferGeometry();
   for (const [name, attribute] of Object.entries(full.attributes)) geometry.setAttribute(name, attribute);
@@ -327,7 +346,7 @@ function buildSeatedGeometry(): THREE.BufferGeometry {
 export const seatedGeometry = once(buildSeatedGeometry);
 
 /** The crowd's street body: the whole dummy decimated, legs and all. */
-const STREET_BODY_VERTICES = 1200;
+const STREET_BODY_VERTICES = 1172;
 
 /** The crowd's body past the nearest few (`CivilianArt`), built on first use and shared like `dummyGeometry`, whose attributes it draws. */
 export const streetGeometry = once(() => coarseGeometry(() => false, STREET_BODY_VERTICES));

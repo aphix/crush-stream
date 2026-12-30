@@ -250,8 +250,8 @@ describe("given a knitted cap", () => {
       const lowest = rim - (KNIT_PULL.drop - KNIT_PULL.slant * front0);
       const [halfWidth, halfDepth, middle] = headAt(head, rim - KNIT_PULL.drop);
       expect(lowest, `${name}: its front edge over the eyes`).toBeGreaterThan(face.eyes.own + 0.02);
-      expect(side * (1 + KNIT_PULL.wide), `${name}: half its width against the skull's`).toBeGreaterThan(halfWidth + 0.003);
-      expect(front0 * (1 + KNIT_PULL.wide), `${name}: its front against the skull's`).toBeGreaterThan(middle + halfDepth + 0.003);
+      expect(side * (1 + KNIT_PULL.stretch), `${name}: half its width against the skull's`).toBeGreaterThan(halfWidth + 0.003);
+      expect(front0 * (1 + KNIT_PULL.stretch), `${name}: its front against the skull's`).toBeGreaterThan(middle + halfDepth + 0.003);
     }
   });
 });

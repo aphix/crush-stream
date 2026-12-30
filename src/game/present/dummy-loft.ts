@@ -170,11 +170,11 @@ export function loft(shell: Shell, mesh: Lofted): void {
       addTriangle(mesh.coarse, mesh.position, b, c, d);
     }
   }
-  const close = (ring: number[], at: Ring, poleOffset: number, up: boolean): void => {
+  const close = (ring: number[], at: Ring, poleOffset: number, up: boolean, coarse = ring): void => {
     const pole = addVertex(at[0] + poleOffset, shell.x + (at[7] ?? 0), at[3], at[4]);
     for (let k = 0; k < sides; k++) addTriangle(mesh.index, mesh.position, pole, up ? ring[(k + 1) % sides]! : ring[k]!, up ? ring[k]! : ring[(k + 1) % sides]!);
-    if (shell.nearOnly !== true) for (const [k, next] of around) addTriangle(mesh.coarse, mesh.position, pole, up ? ring[next]! : ring[k]!, up ? ring[k]! : ring[next]!);
+    if (shell.nearOnly !== true) for (const [k, next] of around) addTriangle(mesh.coarse, mesh.position, pole, up ? coarse[next]! : coarse[k]!, up ? coarse[k]! : coarse[next]!);
   };
-  if (shell.top !== undefined) close(rings[0]!, shell.rings[0]!, shell.top, true);
+  if (shell.top !== undefined) close(rings[0]!, shell.rings[0]!, shell.top, true, rings[keep.indexOf(true)]!);
   if (shell.bottom !== undefined) close(rings[last]!, shell.rings[last]!, -shell.bottom, false);
 }
