@@ -110,7 +110,7 @@ import { SeatsShotAt } from "./engine-openworld-shot-seats.ts";
 import { ShotSeats, TEMPER, woundOf } from "../ai/openworld-traffic/shot-seats.ts";
 import { BARRIER } from "../vehicle/seat-body.ts";
 import type { LitterTable } from "../ai/civilians/litter-table.ts";
-import { FOOT_COP_COUNT } from "../ai/openworld-crime/crime-constants.ts";
+import { COP_SIGHT, FOOT_COP_COUNT } from "../ai/openworld-crime/crime-constants.ts";
 import { EVENT_LOG_CAPACITY } from "../ai/civilians/civilian-crowd-constants.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { KILL_HITS_MIN, KILL_HITS_SPREAD } from "../scenes/lawn-guard.ts";
@@ -2208,6 +2208,7 @@ export class OpenWorldDirector {
     return {
       ...cable,
       door: () => this.garageDoor.open,
+      isReported: (x, z) => this.law?.reportsStray(x, z) === true || this.ambulancePasses(x, z),
       driver: () => this.people.towDriver(),
       takeOut: (index, driver) => {
         this.serviceCars.tell(crowd, TOW_CAR, index);
@@ -2216,6 +2217,14 @@ export class OpenWorldDirector {
       comeIn: (index) => this.people.leaveTowTruck(index),
       gone: () => this.serviceCars.tell(crowd, TOW_CAR, -1),
     };
+  }
+
+  /** Whether the ambulance, on its way with its crew in it, has (x, z) in plain sight as a cop would. */
+  private ambulancePasses(x: number, z: number): boolean {
+    const { traffic } = this;
+    if (traffic === null || traffic.ambulanceState() === AMBULANCE.loading) return false;
+    const car = traffic.snaps[traffic.ambulanceCar()];
+    return car !== undefined && car.alive && hypot2(car.x - x, car.z - z) <= COP_SIGHT && this.ports.law?.lineOfSight(car.x, car.z, x, z) !== false;
   }
 
   private stopTraffic(): void {

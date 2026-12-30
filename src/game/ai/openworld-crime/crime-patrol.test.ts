@@ -1,7 +1,7 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { FRAME_HZ } from "../../kernel/constants.ts";
 import { describe, expect, it } from "vitest";
-import { MAX_PATROL_CARS, PARK_DISTANCE, PATROL_SLOTS, CAR_ARRIVE_DISTANCE, CROWD_ARRIVE_DISTANCE, CAR_AVOID_GAP, CAR_LINGER_SECONDS, CAR_LOST_DISTANCE, CAR_LOST_SECONDS, CAREFUL_PURSUIT_SPEED, CHASE_LEAD_SECONDS, CHASE_RESUME_DISTANCE, CLOSE_PURSUIT_DISTANCE, CRIME_STEP_SECONDS, CRIME_STREAM, HOTHEAD_RUN_SHARE, REDIRECT_SECONDS } from "./crime-constants.ts";
+import { COP_SIGHT, MAX_PATROL_CARS, PARK_DISTANCE, PATROL_SLOTS, CAR_ARRIVE_DISTANCE, CROWD_ARRIVE_DISTANCE, CAR_AVOID_GAP, CAR_LINGER_SECONDS, CAR_LOST_DISTANCE, CAR_LOST_SECONDS, CAREFUL_PURSUIT_SPEED, CHASE_LEAD_SECONDS, CHASE_RESUME_DISTANCE, CLOSE_PURSUIT_DISTANCE, CRIME_STEP_SECONDS, CRIME_STREAM, HOTHEAD_RUN_SHARE, REDIRECT_SECONDS } from "./crime-constants.ts";
 import { crimeDraw } from "./crime-draw.ts";
 import { harness, runFor, runUntil, seedWhere } from "./crime-fixture.test-util.ts";
 import { PatrolCars } from "./patrol-cars.ts";
@@ -347,6 +347,50 @@ describe("given a foot cop's own car that the pack took along and that stands wh
     patrol.finishCase(0, time);
     run(5 * CAR_LINGER_SECONDS);
     expect([patrol.mode[slot], street.sirens[own]].join(), "parked as it was before, its siren off").toBe([parked, false].join());
+  });
+});
+
+describe("given a patrol car on its way to its cop's beat, and a wreck 20 m from it", () => {
+  const WRECK_Z = 20;
+
+  function onItsWay() {
+    const street = new FakeStreet();
+    street.homeCars = 1;
+    const patrol = new PatrolCars(street, NO_HOOKS, null, 12, CAREFUL_SEED);
+    patrol.keepHome(0, 200, 6, 0);
+    let time = 0;
+    const run = (seconds: number): void => {
+      for (let step = 0; step < seconds / CRIME_STEP_SECONDS; step++) {
+        time += CRIME_STEP_SECONDS;
+        patrol.step(time, CRIME_STEP_SECONDS);
+        street.step(CRIME_STEP_SECONDS);
+      }
+    };
+    run(2);
+    const sees = (isOpen = true): boolean => patrol.sees(street.snaps[0]!.x, street.snaps[0]!.z + WRECK_Z, COP_SIGHT, () => isOpen, true);
+    return { street, patrol, run, sees };
+  }
+
+  // mutation: sed -i 's/ || !(idle ? this.isIdle(slot) : mode !== PATROL_MODE.parked \&\& mode !== PATROL_MODE.called)) continue;/ || mode === PATROL_MODE.parked) continue;/' src/game/ai/openworld-crime/patrol-cars.ts
+  it("when it drives by, then its cop sees it, but not with a house between, nor once it is parked with nobody in it", () => {
+    const { street, run, sees } = onItsWay();
+    expect(sees(), "drives by").toBe(true);
+    expect(sees(false), "a house between").toBe(false);
+    run(60);
+    expect(street.tripDone[0], "control: it has come to its kerb").toBe(true);
+    expect(sees(), "parked").toBe(false);
+  });
+
+  // mutation: sed -i 's/!(idle ? this.isIdle(slot) : /!(idle || /' src/game/ai/openworld-crime/patrol-cars.ts
+  it("when it is sent after a car, then its cop has no eyes for it", () => {
+    const { street, patrol, run, sees } = onItsWay();
+    expect(sees(), "control: before").toBe(true);
+    const chased = street.addCar(400, 0, EAST, 12, 5, true);
+    const slot = patrol.enlist(street.snaps[0]!.x, street.snaps[0]!.z, 2);
+    patrol.setHunted(slot, chased);
+    run(0.5);
+    expect(slot, "control: it is the one sent").toBe(MAX_PATROL_CARS);
+    expect(sees(), "after somebody").toBe(false);
   });
 });
 

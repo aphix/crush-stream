@@ -10,7 +10,7 @@ import type { KerbCars } from "./kerb-cars.ts";
 import { isWreck, type DrivenCar, type MoverFleet } from "./mover-fleet.ts";
 import { BOOKKEEPING_SECONDS, DENTED_SPEED, TOW_TRUCK_COLOUR } from "./traffic-constants.ts";
 import type { TrafficDriver } from "./traffic-driver.ts";
-import type { TrafficContext } from "./traffic-ports.ts";
+import { STANDING, type TrafficContext } from "./traffic-ports.ts";
 
 /** What the tow truck needs of the engine: the garage's door, and a cable from its arm to a car. */
 export type TowDesk = {
@@ -25,6 +25,8 @@ export type TowDesk = {
   /** For `dt` s the arm of car `truck` keeps car `car`, on its cable by the nose or by the tail, upright and in line behind it. */
   steady(truck: number, car: number, byNose: boolean, dt: number): void;
   cut(slot: number): void;
+  /** Somebody of the police or the ambulance with nobody to see to has the car that stands at (x, z) in plain sight, and sends for the truck. */
+  isReported(x: number, z: number): boolean;
   /** Who of the city can take the truck out now, -1 for nobody: it stays in, and what is due waits. */
   driver(): number;
   /** Resident `driver` takes the truck, car `index`, out. */
@@ -35,7 +37,7 @@ export type TowDesk = {
   gone(): void;
 };
 
-/** A car that stands where it does not belong is fetched after two game hours; after one where it is in the way of traffic (s). */
+/** A car that stands where it does not belong and that nobody has reported is fetched after two game hours; after one where it is in the way of traffic (s). */
 const FETCH_AFTER = 120;
 const FETCH_FROM_LANE_AFTER = 60;
 /** One that has moved this far (m) has not stood. */
@@ -48,6 +50,8 @@ const HOOK_FAR = 30;
 const HOOK_FAR_OFF = 60;
 /** The space it makes for lies so far (m) past the car. */
 const STOP_PAST = 12;
+/** Parked, it may stand this much (m) short of the middle of its space. */
+const PARKS_SHORT = 1;
 /** The hook is let down for so long (s), then the winch winds so fast (m/s) until so much cable (m) is left. */
 const HOOK_SECONDS = 2;
 const WIND_SPEED = 1.2;
@@ -90,13 +94,15 @@ const POINTS = 24;
 const TOW = { home: 0, leaves: 1, coming: 2, hooks: 3, homing: 4, enters: 5, resets: 6 } as const;
 
 /**
- * The garage's tow truck: fetches the cars that stand where they do not belong, the ones in the way of traffic first, then the oldest. It drives as all traffic does to a place ahead of the car, winds it in on a
+ * The garage's tow truck: fetches the cars that stand where they do not belong, the ones in the way of traffic first, then the reported ones, then the oldest. It drives as all traffic does to a place ahead of the car, winds it in on a
  * cable from its arm, tows it into the garage, and behind the shut door the car is whole again and back in the pool. While there is nothing to fetch it is in the store.
  */
 export class TowTruck {
   phase: number = TOW.home;
   /** The car it fetches, -1 for none. */
   target = -1;
+  /** The space it was sent to for that one: it makes for another once it has found the street shut. */
+  private goal = -1;
   private handle: DrivenCar | null = null;
   private cable = -1;
   private byNose = true;
@@ -116,6 +122,8 @@ export class TowTruck {
   private readonly from = new Float64Array(MAX_CARS).fill(Infinity);
   private readonly x = new Float64Array(MAX_CARS);
   private readonly z = new Float64Array(MAX_CARS);
+  /** Per car: 1 once it is reported where it stands. */
+  private readonly reported = new Uint8Array(MAX_CARS);
   private readonly leftUntil = new Float64Array(MAX_CARS);
   /** Per car: how often it was left; every other time it is come at from the other side. */
   private readonly leftTimes = new Uint8Array(MAX_CARS);
@@ -183,9 +191,10 @@ export class TowTruck {
       if (x > GARAGE_DOOR.x + BEND + 1) this.comeFor(this.next());
       else if (this.points === 0 && this.desk.door() === 1) this.layOut();
     } else if (this.phase === TOW.coming) {
-      // Not as it goes by on the other side: from there it is a long way round at a tow's pace.
-      const isItsWay = handle.arrived || detCos(handle.car.yaw - this.context.spots.yaw[this.fleet.spotOf(handle.index)]!) > 0.7;
-      if (isItsWay && this.isPast(handle)) this.begin(TOW.hooks, true);
+      const spot = this.fleet.spotOf(handle.index);
+      // Not as it goes by on the other side: from there it is a long way round at a tow's pace. But one that has turned back before a car it cannot get round has it behind it now.
+      const isItsWay = handle.arrived || spot !== this.goal || detCos(handle.car.yaw - this.context.spots.yaw[spot]!) > 0.7;
+      if (isItsWay && this.isPast(x, z, handle.car.yaw, handle.arrived)) this.begin(TOW.hooks, true);
       else if (handle.arrived || this.seconds - this.since > WAY_SECONDS) this.letGo(LEFT_FOR);
     } else if (this.phase === TOW.hooks) this.hook(handle);
     else if (this.phase === TOW.homing) this.goHome(handle);
@@ -214,12 +223,18 @@ export class TowTruck {
     const cars = this.context.ports.cars();
     for (let id = 0; id < cars.length; id++) {
       const { x, z } = cars[id]!.group.position;
-      if (!this.isStray(id)) this.from[id] = Infinity;
-      else if (this.from[id] === Infinity || hypot2(x - this.x[id]!, z - this.z[id]!) > SAME_PLACE_M) {
+      if (!this.isStray(id)) {
+        this.from[id] = Infinity;
+        this.reported[id] = 0;
+        continue;
+      }
+      if (this.from[id] === Infinity || hypot2(x - this.x[id]!, z - this.z[id]!) > SAME_PLACE_M) {
         this.from[id] = this.seconds;
         this.x[id] = x;
         this.z[id] = z;
       }
+      // One held up with a driver at its wheel is no stray to whoever looks at it.
+      if (this.reported[id] === 0 && (isWreck(cars[id]!) || this.fleet.handleAt(id) === null) && this.desk.isReported(x, z)) this.reported[id] = 1;
     }
   }
 
@@ -250,17 +265,20 @@ export class TowTruck {
     return false;
   }
 
-  /** The car to fetch next: one in the way of traffic before any other, then the one that has stood longest; -1 for none that is due. */
+  /** The car to fetch next: one in the way of traffic before any other, then a reported one, then the one that has stood longest; -1 for none that is due. */
   private next(): number {
     let best = -1;
-    let bestInLane = false;
+    let bestRank = -1;
     for (let id = 0; id < this.context.ports.cars().length; id++) {
       const stood = this.seconds - this.from[id]!;
-      if (!(stood > FETCH_FROM_LANE_AFTER) || this.seconds < this.leftUntil[id]!) continue;
+      const isReported = this.reported[id] === 1;
+      if (!(stood > (isReported ? -1 : FETCH_FROM_LANE_AFTER)) || this.seconds < this.leftUntil[id]!) continue;
       const inLane = this.isInLane(this.x[id]!, this.z[id]!);
-      if ((!inLane && stood <= FETCH_AFTER) || (best >= 0 && (bestInLane ? !inLane || this.from[id]! >= this.from[best]! : !inLane && this.from[id]! >= this.from[best]!))) continue;
+      if (!inLane && !isReported && stood <= FETCH_AFTER) continue;
+      const rank = (inLane ? 2 : 0) + (isReported ? 1 : 0);
+      if (rank < bestRank || (rank === bestRank && this.from[id]! >= this.from[best]!)) continue;
       best = id;
-      bestInLane = inLane;
+      bestRank = rank;
     }
     return best;
   }
@@ -293,19 +311,34 @@ export class TowTruck {
     this.handle!.fetches = id;
     this.tries = 0;
     this.begin(id < 0 ? TOW.homing : TOW.coming, false);
-    if (id < 0) this.fleet.redirect(this.handle!, this.approach);
-    else if (!this.isPast(this.handle!) && !this.fleet.redirect(this.handle!, this.spotPast(id))) this.letGo(LEFT_FOR);
+    if (id < 0) {
+      this.fleet.redirect(this.handle!, this.approach);
+      return;
+    }
+    const { car, arrived } = this.handle!;
+    this.goal = this.fleet.spotOf(this.handle!.index);
+    if (this.isPast(car.group.position.x, car.group.position.z, car.yaw, arrived)) return;
+    this.goal = this.spotPast(id);
+    if (!this.fleet.redirect(this.handle!, this.goal)) this.letGo(LEFT_FOR);
   }
 
-  /** The space beside whose lane the truck stands with car `id` behind it, nearest. */
+  /** The space in which the truck stands with car `id`, the one it is after, behind it, nearest: a free one, or it would stop behind whoever stands there; with none free any. */
   private spotPast(id: number): number {
-    const nearest = this.spotBeside(id, Infinity);
-    return this.leftTimes[id]! % 2 === 0 ? nearest : this.spotBeside(id, this.context.spots.yaw[nearest]!);
+    const free = this.spotOnASide(id, true);
+    return free < 0 ? this.spotOnASide(id, false) : free;
   }
 
-  private spotBeside(id: number, notYaw: number): number {
+  /** The nearest such space, on every other try the nearest on the other side of the street, if there is one. */
+  private spotOnASide(id: number, onlyFree: boolean): number {
+    const nearest = this.spotBeside(id, Infinity, onlyFree);
+    const other = nearest < 0 || this.leftTimes[id]! % 2 === 0 ? -1 : this.spotBeside(id, this.context.spots.yaw[nearest]!, onlyFree);
+    return other < 0 ? nearest : other;
+  }
+
+  /** The nearest such space whose side of the street does not face `notYaw`, -1 for none. */
+  private spotBeside(id: number, notYaw: number, onlyFree: boolean): number {
     const { spots } = this.context;
-    let best = 0;
+    let best = -1;
     let least = Infinity;
     for (let spot = 0; spot < spots.count; spot++) {
       const dx = spots.x[spot]! - this.x[id]!;
@@ -313,22 +346,32 @@ export class TowTruck {
       const sin = detSin(spots.yaw[spot]!);
       const cos = detCos(spots.yaw[spot]!);
       const cost = Math.abs(dx * sin + dz * cos - STOP_PAST) + 2 * Math.abs(dx * cos - dz * sin);
-      if (cost >= least || spots.yaw[spot] === notYaw || laneOfSpot(spots, spot) < 0) continue;
+      if (cost >= least || (onlyFree && !this.isFree(spot)) || spots.yaw[spot] === notYaw || laneOfSpot(spots, spot) < 0 || !this.isPastFrom(spot, 0) || !this.isPastFrom(spot, PARKS_SHORT)) continue;
       least = cost;
       best = spot;
     }
     return best;
   }
 
-  /** Whether the car it is after is behind it, within the cable's reach; beside it will do for one off the street, or where the truck has parked. */
-  private isPast({ car, arrived }: DrivenCar): boolean {
-    const { x, z } = car.group.position;
+  private isFree(spot: number): boolean {
+    const { spots, standing, taken } = this.context;
+    return spots.stays[spot] === 0 && taken[spot] === 0 && standing[spot] === STANDING.none;
+  }
+
+  /** `isPast` for the truck parked `short` m short of the middle of space `spot`. */
+  private isPastFrom(spot: number, short: number): boolean {
+    const { x, z, yaw } = this.context.spots;
+    return this.isPast(x[spot]! - short * detSin(yaw[spot]!), z[spot]! - short * detCos(yaw[spot]!), yaw[spot]!, true);
+  }
+
+  /** Whether the car it is after is behind the truck at (x, z) facing `yaw`, within the cable's reach; beside it will do for one off the street, or where the truck has parked (`arrived`). */
+  private isPast(x: number, z: number, yaw: number, arrived: boolean): boolean {
     const dx = this.x[this.target]! - x;
     const dz = this.z[this.target]! - z;
     const away = hypot2(dx, dz);
     const isOff = !this.isInLane(this.x[this.target]!, this.z[this.target]!);
     const isBeside = arrived || isOff;
-    return away > HOOK_NEAR && away < (isOff && arrived ? HOOK_FAR_OFF : HOOK_FAR) && -(dx * detSin(car.yaw) + dz * detCos(car.yaw)) > (isBeside ? -0.2 : 0.75) * away;
+    return away > HOOK_NEAR && away < (isOff && arrived ? HOOK_FAR_OFF : HOOK_FAR) && -(dx * detSin(yaw) + dz * detCos(yaw)) > (isBeside ? -0.2 : 0.75) * away;
   }
 
   private hook(handle: DrivenCar): void {
@@ -415,6 +458,7 @@ export class TowTruck {
     if (fetched >= 0) {
       this.context.humans[fetched] = 0;
       this.from[fetched] = Infinity;
+      this.reported[fetched] = 0;
       this.leftTimes[fetched] = 0;
       this.fleet.bringBack(fetched);
       this.kerb.bringBack(fetched);
