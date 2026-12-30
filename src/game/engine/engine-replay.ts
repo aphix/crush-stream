@@ -522,6 +522,17 @@ export class ClipSim {
 
   /** Car `j` respawned as keyframe `k` has it: pose and motion, then a wreck's dents, parts (the torn ones where they lay), lamps, glass and solver state. */
   private spawn(j: number, k: number): void {
+    // Dressing the car arms its engine's kill travel by the realism in force: the recording's, not this viewer's slider.
+    const own = HANDLING.realism;
+    HANDLING.realism = this.clip.realism;
+    try {
+      this.respawn(j, k);
+    } finally {
+      HANDLING.realism = own;
+    }
+  }
+
+  private respawn(j: number, k: number): void {
     const car = this.cars[j]!;
     const f = this.keys[k]!.cars[j]!;
     car.spawnFacing(f.x, f.z, f.yaw, 0);

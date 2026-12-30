@@ -253,6 +253,51 @@ describe("given the ejection range: a straight head-on into the barrier, at yaw 
   }
 });
 
+describe("given a car whose right door tore off and lies far behind it on the road", () => {
+  /** The spinning car's speed (m/s) and yaw rate (rad/s), and how far back its door lies (m), as a stunt course race had them when its driver left at 115 m/s. */
+  const DRIVING = 39;
+  const TURNING = -2.7;
+  const DOOR_BACK = 37;
+  /** In the air (m) nothing but its own spin turns the car: on the road its drive sets the heading. */
+  const CLEAR_OF_ROAD = 3;
+  /** What his own throw adds at most (m/s): out of the pane and up, and a turn at his seat's arm. */
+  const OWN_THROW = 10;
+
+  for (const cls of VEHICLE_CLASS_IDS) {
+    // mutation: in ejection.ts `launch`, car.exitWorld(exit, _p) -> car.glassWorld(exit, _p)
+    // mutation: in car-glass-break.ts `shatterGlass`, torn ? torn.velocity.clone() : dropped
+    it(`when a ${cls} spinning at 39 m/s is then struck on that side and dies, then its driver leaves through the empty doorway no faster than the car and his throw`, () => {
+      const car = classCar(cls);
+      const shards: number[] = [];
+      car["onGlass"] = (_origin, velocity) => void shards.push(velocity.length());
+      launch(car, 0, 0, 0, 0, DRIVING);
+      const doorway = car.group.worldToLocal(car.exitWorld("doorL", new THREE.Vector3()));
+      const door = car["doorL"];
+      car["detachPart"](car["doorParts"][0]!, 0, new THREE.Vector3());
+      door.position.set(0, 0.3, -DOOR_BACK);
+      const gone = car.group.worldToLocal(car.exitWorld("doorL", new THREE.Vector3()));
+      expect(gone.distanceTo(doorway), "the doorway's move as its door tore off (m)").toBeLessThan(1e-5);
+      car.group.position.y = CLEAR_OF_ROAD;
+      car.restoreContact();
+      car.angular.y = TURNING;
+      const w = makeWorld([car], false, false, null);
+      for (let f = 0; f < 6; f++) tickWorld(w);
+      expect(car.angular.y, "control: the car still spins (rad/s)").toBeCloseTo(TURNING, 1);
+      car.applyImpact(new THREE.Vector3(-0.9, 0.5, 0).applyMatrix4(car.group.matrixWorld), new THREE.Vector3(0.84, 0, -0.52).applyQuaternion(car.group.quaternion), 9, 4.5);
+      car.deform.drivetrainAlive = false;
+      for (let f = 0; f < 3; f++) tickWorld(w);
+      expect(door.position.distanceTo(car.group.position), "control: the door lies far off (m)").toBeGreaterThan(DOOR_BACK / 2);
+      expect(firstMismatch(w.ejections.map((e) => e.exit), ["doorL"]), "thrown out of the torn door's side").toBeUndefined();
+      const e = w.ejections[0]!;
+      expect(ejectionVelocity(e, new THREE.Vector3()).length(), "his speed (m/s)").toBeLessThan(DRIVING + OWN_THROW);
+      expect(Math.hypot(e.local.x, e.local.z), "how far from the car's middle he starts (m)").toBeLessThan(1.5);
+      expect(shards.length, "panes burst").toBeGreaterThan(0);
+      expect(Math.max(...shards), "the fastest burst of glass (m/s)").toBeLessThan(DRIVING + OWN_THROW);
+      car.dispose();
+    });
+  }
+});
+
 describe("given a car placed so close to the barrier that its kill lands before the watch has one velocity sample", () => {
   it("when a fleet sedan, 0.3 m into the barrier's run (killed within its first step), is driven into it at 30 m/s, then its driver is thrown out of the windshield as when it started 0.5 s back", () => {
     const run = (nose: number): Ejection[] => {
