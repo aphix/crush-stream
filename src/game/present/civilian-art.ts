@@ -14,6 +14,7 @@ import { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import { type CrowdSteps, DRAWN, DRAWN_AT } from "./snow-steps.ts";
 import { type DrawnFloor, poseCivilian } from "./civilian-pose.ts";
 import type { DriverLook } from "./driver-look.ts";
+import { FIGURE_TIME } from "./dummy-jiggle.ts";
 import { drunkOf, mourningDim } from "./dummy-person.ts";
 import { HIDE_GRACE, type SightField } from "./openworld-sight.ts";
 
@@ -172,8 +173,9 @@ export class CivilianArt {
     for (let chunk = 0; chunk < this.dummies.length; chunk++) this.dummies[chunk]!.visible = this.dummies[chunk]!.count > 0;
     this.drawFigures(poses, count);
     this.nearDrawn = selected;
-    if (this.steps === null || !this.steps.begin()) return;
+    if (this.steps === null) return;
     this.steps.frameSeconds = wallDt;
+    if (!this.steps.begin()) return;
     this.steps.floor = this.floor;
     this.treadSnow(this.steps, poses, count, held);
   }
@@ -355,7 +357,8 @@ export class CivilianArt {
 
   /** Each near civilian posed in her slot, dressed again first when her look or what shows on her changed. */
   private poseDummies(poses: CrowdPoses, selected: number, wallDt: number): void {
-    this.smoothing.begin(this.stamp, wallDt);
+    // By the game's time: by the wall's, whoever walks in slow motion is drawn too slow to take a step, and glides.
+    this.smoothing.begin(this.stamp, wallDt * FIGURE_TIME.walk);
     this.smoothing.steady = this.steady;
     for (let k = 0; k < selected; k++) {
       const civilian = this.nearList[k]!;
