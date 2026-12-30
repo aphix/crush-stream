@@ -243,6 +243,7 @@ const HOT = {
   "src/game/present/game-audio.ts": ["frame", "hit", "scrape", "playUi", "sendDuck", "musicTarget", "ambientTarget", "stepCameraSpeed", "footstep"],
   "src/game/present/hit-sound.ts": ["hit", "scrape", "effect", "frame", "claim", "play", "deflam", "release", "followRate"],
   "src/game/present/hit-scrapes.ts": ["scrape", "frame", "startScrape", "stopScrape", "fadeScrape", "routePanner"],
+  "src/game/present/truck-jingle.ts": ["frame", "follow"],
   "src/game/present/step-sound.ts": ["step", "claim", "release", "dropOld"],
   "src/game/present/step-synth.ts": ["stepGain", "stepDistanceGain"],
   "src/game/present/hit-synth.ts": ["hitSize", "hitGain", "distanceGain", "distanceCutoff", "hash32"],

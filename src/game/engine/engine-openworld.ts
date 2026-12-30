@@ -768,6 +768,12 @@ export class OpenWorldDirector {
   private readonly lifted = new Float64Array(3 * LIFTED_PIECES);
   private nextLifted = 0;
 
+  /** The ice cream truck while it is out, whoever drives it; null else. */
+  iceCreamTruck(): DeformableCar | null {
+    const car = this.ports.cars()[this.serviceCars.carOf[SERVICE.iceCream]!];
+    return car === undefined || car.stored ? null : car;
+  }
+
   /** The street sweeper as every machine knows it; undefined while none was ever out. */
   private sweeperCar(): DeformableCar | undefined {
     return this.ports.cars()[this.serviceCars.carOf[SERVICE.sweeper]!];

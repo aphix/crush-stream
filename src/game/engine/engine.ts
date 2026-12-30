@@ -2783,6 +2783,7 @@ export class CrashEngine extends EngineGarage {
     const followed = this.followedCar();
     s.indoors = false;
     s.party = this.showOpenWorld ? this.openWorld.partyMusic() : 0;
+    s.iceCream = this.showOpenWorld ? this.openWorld.iceCreamTruck() : null;
     s.rain = this.weatherArt.rain;
     s.sheltered = this.weatherArt.sheltered;
     if (this.showOpenWorld) {
