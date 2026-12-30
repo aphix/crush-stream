@@ -1356,7 +1356,7 @@ export class CrashEngine extends EngineGarage {
 
   /** The open world's traffic car put away far off the course: hidden, still, and not simulated (`EPICENTER.storedSkip`). */
   private storeTrafficCar(car: DeformableCar, id: number, atOnce = false): void {
-    // A wreck towed away goes first, as the wreck it is; `fadeFrame` stores it once it has gone.
+    // A wreck towed away goes first, as the wreck it is; `storeCleared` stores it once it has gone.
     if (!atOnce && car.crashed && car.group.visible && this.carFades.clear(id, car)) return;
     car.stored = true;
     car.group.visible = false;
@@ -1740,11 +1740,15 @@ export class CrashEngine extends EngineGarage {
     this.fadeDoors.begin();
     if (!this.race.active || this.highlights.playing) this.carFades.forget();
     else if (this.carFades.frame(this.live(), wallDt, this.camera.position, this.seat.mode === "drive" && !this.autoCamOn ? this.seat.carIndex : -1, this.dueIn)) this.blink();
-    const cars = this.live();
-    for (let id = 0; id < cars.length; id++) if (this.carFades.isCleared(id)) this.storeTrafficCar(cars[id]!, id, true);
     this.ragdolls.fadeFrame(wallDt, this.fadeDoors);
     if (this.showOpenWorld) this.openWorld.fadeFrame(wallDt, this.fadeDoors);
     this.fadeDoors.end();
+  }
+
+  /** The wrecks that have gone are put away: once the frame has given every car its own pose back, or that would stand them, whole again, where they were towed from. */
+  private storeCleared(): void {
+    const cars = this.live();
+    for (let id = 0; id < cars.length; id++) if (this.carFades.isCleared(id)) this.storeTrafficCar(cars[id]!, id, true);
   }
 
   /** The cars the wheel, lamp and part batches draw (instanced, not meshes of the car): the field's, the podium's own while it stands (it hides the field), and the showcase's set in its scene. */
@@ -2606,6 +2610,7 @@ export class CrashEngine extends EngineGarage {
     this.renderMs = performance.now() - drawAt;
     this.tierWorkMs = takeTierWork();
     this.blend.restore();
+    this.storeCleared();
     this.race.readFinish(); // after the restore: the blend draws skins between two steps, and the finish keeps the sim's
     this.hudAcc += wallDt;
     if (this.hudAcc > (this.clock.timeScale < 0.5 ? 0.05 : 0.12)) {
