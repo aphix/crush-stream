@@ -8,6 +8,7 @@ import { JOINTS, PARTS } from "./ragdoll-body.ts";
 import { BODY_VERTICES, bodyIndex } from "./dummy-bodies.ts";
 import { restFits } from "./dummy-fit.ts";
 import { BONES_ATTRIBUTE, BUILD, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, ROLE, ROLES, skinPoint, WHISKERS } from "./dummy-rig.ts";
+import { skullRest } from "./dummy-vertex.test-util.ts";
 import { COP_LOOK, ELDER_LOOK, GUARD_LOOK, VIP_LOOK } from "./dummy-dress.ts";
 
 /**
@@ -242,8 +243,9 @@ describe("given the crash-test dummies drawn for thrown drivers", () => {
       const mesh = new DummyMesh(1);
       mesh.dress(0, false, build.look);
       const [rest, skin] = [restShape(mesh), mesh.geometry.getAttribute(BONES_ATTRIBUTE)];
+      const skull = skullRest(mesh);
       let height = 0;
-      for (let i = 0; i < BODY_VERTICES; i++) height = Math.max(height, rest.getY(i));
+      for (let i = 0; i < BODY_VERTICES; i++) height = Math.max(height, skull.getY(i));
       expect(Math.abs(height - top), `${build.name} is ${height.toFixed(3)} m, the rig top is ${top}`).toBeLessThan(HEIGHT_BOUND);
       for (const limb of limbs) {
         const [, , jx, , jz] = JOINTS[limb.joint]!;
@@ -496,10 +498,10 @@ describe("given a dummy ray-picked as the garage's driver is", () => {
   });
 });
 
-/** The head's triangles (the baked body's, rigid on the head bone: skull, scalp and face) of the standing slot 0 in its build's rest shape. */
+/** The head's triangles (the baked body's, rigid on the head bone: skull, scalp and face) of the standing slot 0 in its build's rest shape, the scalp on the skull. */
 function skinTriangles(mesh: DummyMesh): THREE.Triangle[] {
   const geo = mesh.geometry;
-  const [pos, skin, index] = [restShape(mesh), geo.getAttribute(BONES_ATTRIBUTE), geo.index!];
+  const [pos, skin, index] = [skullRest(mesh), geo.getAttribute(BONES_ATTRIBUTE), geo.index!];
   const onHead = (i: number) => i < BODY_VERTICES && skin.getX(i) === 1 && skin.getY(i) === 1 && pos.getY(i) >= 1.5;
   const out: THREE.Triangle[] = [];
   for (let t = 0; t < index.count; t += 3) {
