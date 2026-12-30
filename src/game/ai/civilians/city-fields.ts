@@ -507,6 +507,7 @@ export const CITY_FIELDS: Readonly<Record<keyof CityState, Sent | typeof MADE | 
   pastimeRound: SCRATCH,
   pastimeDrawn: SCRATCH,
   gravesDirty: SCRATCH,
+  linesLogged: SCRATCH,
   dirty: SCRATCH,
   dirtyMark: SCRATCH,
   dirtyCount: SCRATCH,

@@ -315,14 +315,45 @@ export const EVENT_KINDS = {
   newsAt: { about: "where the news happened", remark: null, brain: [`${EVENTS}queueEvents`] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
-type NewsRow = Row & { readonly words: string; readonly fame: 1 | 2 | 3 | 4 | 5; readonly tone: "good" | "funny" | "bad" };
+export type NewsRow = Row & { readonly words: string; readonly fame: 1 | 2 | 3 | 4 | 5; readonly tone: "good" | "funny" | "bad"; readonly share?: number };
 
 /**
  * What people talk about (`putNews`, `society-rumors.ts`; `CivilianCrowd.raiseNews` from the engine). `words` follow the name of who did it ("somebody" when nobody knows), `{place}` is where; `fame`: how much there is to tell
- * (5: the talk of the town for days, 1: gone as soon as anything else happens); `tone`: how people take it, and what they think of whoever did it.
+ * (5: the talk of the town for days, 1: gone as soon as anything else happens); `tone`: how people take it, and what they think of whoever did it. With a `share` it comes of itself from the life log's lines of the
+ * same name (`LOG_EVENTS`; `society-gossip.ts`), that share of them in a city of 300: the common ones would drown the rest.
  */
 export const NEWS_KINDS = {
   hurtSomebody: { about: "a player ran down, shot or knocked out somebody", words: "hurt somebody near {place}", fame: 5, tone: "bad" },
+  // Out of the residents' own lives
+  muggedSomeone: { about: "robbed somebody in the street", words: "robbed somebody near {place}", fame: 5, tone: "bad", share: 1 },
+  wasMugged: { about: "was robbed in the street", words: "was robbed", fame: 4, tone: "good", share: 1 },
+  shoplifted: { about: "stole from a store", words: "stole something", fame: 3, tone: "bad", share: 1 },
+  brokeIntoCar: { about: "broke into a parked car", words: "broke into a car", fame: 3, tone: "bad", share: 1 },
+  fought: { about: "had a fight", words: "got into a fight near {place}", fame: 4, tone: "bad", share: 0.25 },
+  foughtStranger: { about: "had a fight with a stranger", words: "fought with a stranger near {place}", fame: 4, tone: "bad", share: 1 },
+  arrested: { about: "was arrested", words: "was arrested", fame: 5, tone: "bad", share: 1 },
+  getaway: { about: "got away from the police in a car", words: "drove off with the police after the car", fame: 5, tone: "bad", share: 1 },
+  knocked: { about: "was run down or knocked out", words: "ended up in the hospital", fame: 4, tone: "good", share: 1 },
+  climbedCar: { about: "climbed up on a parked car", words: "danced on a parked car near {place}", fame: 3, tone: "funny", share: 1 },
+  dancedOnBench: { about: "danced on a bench", words: "danced on a bench near {place}", fame: 2, tone: "funny", share: 1 },
+  huggedPost: { about: "hugged a lamp post", words: "hugged a lamp post near {place}", fame: 2, tone: "funny", share: 1 },
+  woreBin: { about: "put a trash can on for a hat", words: "wore a trash can as a hat", fame: 2, tone: "funny", share: 1 },
+  sleptOnBench: { about: "slept on a bench", words: "slept on a bench near {place}", fame: 2, tone: "funny", share: 1 },
+  raided: { about: "was at the card game when the police came", words: "ran from the police at the card game", fame: 2, tone: "funny", share: 0.5 },
+  breakup: { about: "broke up", words: "broke up", fame: 3, tone: "good", share: 0.25 },
+  married: { about: "got married", words: "got married", fame: 3, tone: "good", share: 0.4 },
+  relationship: { about: "found somebody", words: "is seeing somebody", fame: 2, tone: "good", share: 0.2 },
+  expecting: { about: "expects a baby", words: "is having a baby", fame: 2, tone: "good", share: 0.2 },
+  quarrelled: { about: "fell out with somebody", words: "had a big argument", fame: 2, tone: "funny", share: 0.25 },
+  turnedDown: { about: "was turned down", words: "was turned down", fame: 2, tone: "funny", share: 0.3 },
+  walkedOut: { about: "walked out of the job", words: "walked out of the job", fame: 2, tone: "funny", share: 0.4 },
+  fired: { about: "lost the job", words: "was fired", fame: 2, tone: "good", share: 0.3 },
+  promoted: { about: "got a better job", words: "got promoted", fame: 2, tone: "good", share: 0.1 },
+  lostHome: { about: "lost the home", words: "lost the apartment", fame: 2, tone: "good", share: 1 },
+  wonCards: { about: "won at cards", words: "won a lot at cards", fame: 2, tone: "good", share: 0.15 },
+  lostCards: { about: "lost at cards", words: "lost a lot at cards", fame: 2, tone: "funny", share: 0.15 },
+  boughtRound: { about: "bought everybody a drink", words: "bought the whole bar a round", fame: 2, tone: "good", share: 0.4 },
+  tookInDog: { about: "took in a stray", words: "took in a stray dog", fame: 2, tone: "good", share: 1 },
 } as const satisfies Readonly<Record<string, NewsRow>>;
 
 /**

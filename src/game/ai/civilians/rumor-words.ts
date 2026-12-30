@@ -22,7 +22,7 @@ export function rumorLines(state: CityState, resident: number, tick: number): st
     const { slot, grown, about, from } = memoryAt(state, resident, at, memory);
     if (about === resident || worthOf(state, slot, grown, tick) === 0) continue;
     const told = `${whoText(state, about)} ${WORDS[state.rumors.get(slot, RUMOR.news)]!.replace("{place}", placeName(state, state.rumors.get(slot, RUMOR.place)))}`;
-    lines.push(from === NOBODY ? `saw that ${told}` : `heard from ${residentFirstName(state, from)} that ${told}`);
+    lines.push(from === NOBODY ? `saw that ${told}` : from === about ? `heard that ${told}` : `heard from ${residentFirstName(state, from)} that ${told}`);
   }
   return lines;
 }

@@ -12,6 +12,7 @@ import { CUE, setCue } from "./society-cues.ts";
 import { runGameDay } from "./society-day.ts";
 import { stepDogs } from "./society-dogs.ts";
 import { DUTIES } from "./society-duties.ts";
+import { stepGossip } from "./society-gossip.ts";
 import { EVENINGS } from "./society-evenings.ts";
 import { tendStories } from "./society-heirs.ts";
 import { offerSeats, shareTheWay } from "./society-share.ts";
@@ -56,6 +57,7 @@ function decideDue(state: CityState, tick: number): void {
  * the state, so the worker and the main thread, stepping the same ticks in order, keep equal states.
  */
 function stepTick(state: CityState, tick: number): void {
+  state.linesLogged.length = 0;
   applyReactionEvents(state, tick);
   if (isHourTick(tick)) {
     applySocietyEvents(state, tick);
@@ -72,6 +74,7 @@ function stepTick(state: CityState, tick: number): void {
   tendDoors(state, tick);
   callIn(state, tick);
   decideDue(state, tick);
+  stepGossip(state, tick);
   completeEvents(state, tick);
   state.nextTick = tick + 1;
 }

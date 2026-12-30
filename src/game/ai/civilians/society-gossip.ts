@@ -1,0 +1,123 @@
+import { dayOf } from "./civilian-clock.ts";
+import { FLAG, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM } from "./civilian-constants.ts";
+import { residentDraws } from "./civilian-draws.ts";
+import { EVENT_CODE } from "./civilian-names.ts";
+import { ageOf, type CityState } from "./civilian-state.ts";
+import { TRAIT, traitOf } from "./civilian-traits.ts";
+import { NOBODY } from "./dog-table.ts";
+import { NEWS_KINDS, type NewsRow } from "./resident-spine.ts";
+import { learn, MEMORIES, memoryAt, worthOf, type Memory } from "./rumor-memory.ts";
+import { isAsleep } from "./society-awake.ts";
+import { FRIEND_SLOTS, friendAt } from "./society-friends.ts";
+import { PASTIME, pastimeOf } from "./society-idle.ts";
+import { isDwelling } from "./society-reactions.ts";
+import { putNews, TELLING_AGE } from "./society-rumors.ts";
+
+/** Everybody is asked this often (ticks), each at her own tick, whether she talks with somebody right now. */
+const ASKED_EVERY = 60;
+/** The chance that she then has a word with one of those she works with, lives with or is out with: they are together for hours. Tuned so that a third of the people know something at noon. */
+const WORD_CHANCE = 0.25;
+/** The chance that somebody passes on the best she knows: this for the most withdrawn, and as much more for the most sociable. */
+const TELLS_LEAST = 0.3;
+const TELLS_MORE = 0.7;
+/** How many people a kind's `share` is for: a smaller city has less to say, so more of it is talked about. */
+const SHARE_OF = 300;
+
+/** The kinds of news the city makes itself, by the code of the life log's line they come from. */
+const FROM_LOG = new Map<number, { readonly news: number; readonly row: NewsRow }>();
+for (const [news, [name, row]] of Object.entries<NewsRow>(NEWS_KINDS).entries()) {
+  if (row.share === undefined) continue;
+  const code = Object.entries(EVENT_CODE).find(([key]) => key === name)?.[1];
+  if (code === undefined) throw new Error(`news ${name} comes from no line of the life log`);
+  FROM_LOG.set(code, { news, row });
+}
+
+function intAt(state: CityState, resident: number, field: number): number {
+  return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
+}
+
+/** The lines the life logs got in this tick that people talk about: a bad deed is known to who saw it, anything else she tells of herself. */
+function noteLines(state: CityState, tick: number): void {
+  const { linesLogged } = state;
+  for (let at = 0; at < linesLogged.length; at += 2) {
+    const resident = linesLogged[at]!;
+    const kind = FROM_LOG.get(linesLogged[at + 1]!);
+    if (kind === undefined || intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person) continue;
+    const { news, row } = kind;
+    if (residentDraws(state.seed, resident, STREAM.rumor, tick * 2 + 1)() >= (row.share! * SHARE_OF) / state.alive) continue;
+    putNews(state, news, resident, intAt(state, resident, RESIDENT_INT.place), tick, row.tone === "bad" ? NOBODY : resident);
+  }
+}
+
+/** Whether `other` is somebody one can talk to at `tick`. */
+function isUp(state: CityState, other: number, tick: number): boolean {
+  if (intAt(state, other, RESIDENT_INT.alive) === 0 || intAt(state, other, RESIDENT_INT.species) !== SPECIES.person || (intAt(state, other, RESIDENT_INT.flags) & (FLAG.hurt | FLAG.custody)) !== 0) return false;
+  return !isAsleep(state, other, tick);
+}
+
+/** One of those at the same place whom `resident` works with, lives with or is out with, each as likely; -1 for none. */
+function oneOfHers(state: CityState, resident: number, tick: number, draw: () => number): number {
+  const place = intAt(state, resident, RESIDENT_INT.place);
+  const lead = intAt(state, resident, RESIDENT_INT.groupLead);
+  const isWork = intAt(state, resident, RESIDENT_INT.work) === place;
+  const isHome = intAt(state, resident, RESIDENT_INT.home) === place;
+  let found = -1;
+  let count = 0;
+  for (let other = 0; other < state.capacity; other++) {
+    if (other === resident || intAt(state, other, RESIDENT_INT.place) !== place || !isDwelling(state, other, tick)) continue;
+    const isHers = (isWork && intAt(state, other, RESIDENT_INT.work) === place) || (isHome && intAt(state, other, RESIDENT_INT.home) === place) || (lead !== NO_PLACE && intAt(state, other, RESIDENT_INT.groupLead) === lead);
+    if (isHers && isUp(state, other, tick) && draw() * ++count < 1) found = other;
+  }
+  return found;
+}
+
+/** Whom `resident` talks to at `tick`, -1 for nobody: the one she stands or sits with, a friend on the phone, or now and then one of those about her. */
+function talksTo(state: CityState, resident: number, tick: number, draw: () => number): number {
+  if (isDwelling(state, resident, tick)) {
+    const other = intAt(state, resident, RESIDENT_INT.companion);
+    if (other >= 0 && isDwelling(state, other, tick) && isUp(state, other, tick)) return other;
+    if (draw() < WORD_CHANCE) return oneOfHers(state, resident, tick, draw);
+  }
+  if (pastimeOf(state, resident, tick) !== PASTIME.call) return -1;
+  const friend = friendAt(state, resident, Math.floor(draw() * FRIEND_SLOTS));
+  return friend >= 0 && isUp(state, friend, tick) ? friend : -1;
+}
+
+const told: Memory = { slot: -1, grown: 0, about: NOBODY, from: NOBODY };
+const best: Memory = { slot: -1, grown: 0, about: NOBODY, from: NOBODY };
+
+function knows(state: CityState, resident: number, slot: number): boolean {
+  for (let at = 0; at < MEMORIES; at++) if (memoryAt(state, resident, at, told).slot === slot) return true;
+  return false;
+}
+
+/** `teller` passes on to `hearer` the best she knows that is not about the hearer and new to him. */
+function passOn(state: CityState, teller: number, hearer: number, tick: number): void {
+  let most = 0;
+  best.slot = -1;
+  for (let at = 0; at < MEMORIES; at++) {
+    const { slot, grown, about } = memoryAt(state, teller, at, told);
+    const worth = worthOf(state, slot, grown, tick);
+    if (worth <= most || about === hearer || knows(state, hearer, slot)) continue;
+    most = worth;
+    best.slot = slot;
+    best.grown = grown;
+    best.about = about;
+  }
+  if (best.slot < 0) return;
+  best.from = teller;
+  learn(state, hearer, best, tick);
+}
+
+/** At every tick: what the life logs just got becomes news, and whoever talks with somebody may pass on what she has heard. */
+export function stepGossip(state: CityState, tick: number): void {
+  noteLines(state, tick);
+  const today = dayOf(tick, state.startHour);
+  for (let resident = tick % ASKED_EVERY; resident < state.capacity; resident += ASKED_EVERY) {
+    if (state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.rumor0]! === 0 || !isUp(state, resident, tick) || ageOf(state, resident, today) < TELLING_AGE) continue;
+    const draw = residentDraws(state.seed, resident, STREAM.rumor, tick * 2);
+    if (draw() >= TELLS_LEAST + TELLS_MORE * traitOf(state, resident, TRAIT.sociability)) continue;
+    const other = talksTo(state, resident, tick, draw);
+    if (other >= 0 && ageOf(state, other, today) >= TELLING_AGE) passOn(state, resident, other, tick);
+  }
+}

@@ -128,6 +128,8 @@ export class CityState {
   readonly litter: LitterTable;
   readonly dogs: DogTable;
   readonly rumors = new RumorTable();
+  /** The life logs' lines of the tick being stepped, two numbers each: whose, and the code (`society-gossip.ts`). */
+  readonly linesLogged: number[] = [];
   /** The reaction steps one alarm has given out (1: taken), so that no two people react on one. */
   readonly alarmSlots: Uint8Array;
   readonly scratchNeeds: Float32Array;
@@ -280,6 +282,7 @@ export function logHistory(state: CityState, resident: number, code: number, sub
   ints[line + HISTORY_FIELD.subject] = subject;
   ints[line + HISTORY_FIELD.tick] = tick;
   ints[base + RESIDENT_INT.historyHead] = head + 1;
+  state.linesLogged.push(resident, code);
   raiseFeedSigns(state, resident, code, subject, tick);
 }
 

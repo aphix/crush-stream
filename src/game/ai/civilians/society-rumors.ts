@@ -11,7 +11,7 @@ import { isDwelling } from "./society-reactions.ts";
 import { isOutOfDoors } from "./society-venues.ts";
 
 /** From this age on somebody understands what she sees and tells it. */
-const TELLING_AGE = 6;
+export const TELLING_AGE = 6;
 /** Who is out of doors within this many metres of a place sees what happens there. */
 const SEEN_WITHIN = 30;
 /** A `news` event's subject is the `NEWS` and, over this, whether it is true. */
@@ -66,6 +66,8 @@ function slotFor(state: CityState, fame: number, tick: number): number {
 
 const spot = { x: 0, z: 0 };
 const seen: Memory = { slot: -1, grown: 0, about: NOBODY, from: NOBODY };
+/** Who knows of the news in hand first. */
+const seers: number[] = [];
 
 /** Whether `resident` sees what happens at `place`: she is in it, or out of doors near it. */
 function canSee(state: CityState, resident: number, place: number, tick: number): boolean {
@@ -82,7 +84,10 @@ function canSee(state: CityState, resident: number, place: number, tick: number)
  * Once a deed, in the society's own step: from the engine it is `CivilianCrowd.raiseNews`.
  */
 export function putNews(state: CityState, news: number, about: number, place: number, tick: number, teller = NOBODY, isTrue = true): void {
-  if (teller === NOBODY && place === NO_PLACE) return;
+  seers.length = 0;
+  if (teller !== NOBODY) seers.push(teller);
+  else if (place !== NO_PLACE) for (let resident = 0; resident < state.capacity; resident++) if (resident !== about && canSee(state, resident, place, tick)) seers.push(resident);
+  if (seers.length === 0) return;
   const before = sameBefore(state, news, about, place);
   const slot = before >= 0 ? before : slotFor(state, FAMES[news]!, tick);
   if (slot < 0) return;
@@ -94,6 +99,5 @@ export function putNews(state: CityState, news: number, about: number, place: nu
   rumors.set(slot, RUMOR.isTrue, isTrue ? 1 : 0);
   seen.slot = slot;
   seen.about = about;
-  if (teller !== NOBODY) learn(state, teller, seen, tick);
-  else for (let resident = 0; resident < state.capacity; resident++) if (resident !== about && canSee(state, resident, place, tick)) learn(state, resident, seen, tick);
+  for (const seer of seers) learn(state, seer, seen, tick);
 }

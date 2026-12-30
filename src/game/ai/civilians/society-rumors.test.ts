@@ -4,7 +4,7 @@ import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { cityDifference } from "./city-compare.test-util.ts";
 import { packCity, takeCity } from "./city-snapshot.ts";
-import { EVENT_LEAD_TICKS, NEWS, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
+import { EVENT_LEAD_TICKS, NEWS, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { newCrowd } from "./civilian-crowd.test-util.ts";
 import { TEEN_AGE } from "./civilian-ages.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
@@ -67,6 +67,13 @@ describe("given a host's city with a guest in it", () => {
     expect(cityDifference(state, guest.state)).toBe(null);
   });
 
+  // mutation: sed -i 's/^  if (seers.length === 0) return;//' src/game/ai/civilians/society-rumors.ts
+  it("when nobody saw it and nobody tells it, then it is no news", () => {
+    const state = newCity();
+    putNews(state, NEWS.hurtSomebody, PLAYER, NO_PLACE, 5);
+    expect(told(state)).toBe(0);
+  });
+
   it("when the news names nobody there is, no place there is or no news there is, then it does not go into the log", () => {
     const host = newCrowd(map, PEOPLE, SEED);
     host.step(0, [], true);
@@ -123,6 +130,40 @@ describe("given a city that talks about as much as it can", () => {
     putNews(state, NEWS.hurtSomebody, PLAYER, 3, 10, tellers[5]!);
     expect(state.rumors.get(0, RUMOR.about)).toBe(tellers[1]);
     expect(known(state, tellers[5]!)).toBe("5 seen");
+  });
+});
+
+describe("given a city left to itself for four game days", () => {
+  const state = createCityState(SEED, map, 150);
+  for (let tick = 0; tick < 4 * TICKS_PER_GAME_DAY; tick++) computeTick(state, tick);
+  const memories = people(state, 100).flatMap((resident) => [0, 1, 2].map((at) => ({ resident, ...memoryAt(state, resident, at, { slot: -1, grown: 0, about: NOBODY, from: NOBODY }) }))).filter(({ slot }) => slot >= 0);
+
+  // mutation: sed -i '/^  noteLines(state, tick);/d' src/game/ai/civilians/society-gossip.ts
+  // mutation: sed -i 's/^  learn(state, hearer, best, tick);//' src/game/ai/civilians/society-gossip.ts
+  it("when the people are asked what they know, then things of their own lives are talked about, and a good deal is known only from others", () => {
+    expect(told(state), "news").toBeGreaterThan(10);
+    const heard = memories.filter(({ from }) => from !== NOBODY).length;
+    expect(heard, `of ${memories.length} memories, heard from others`).toBeGreaterThan(20);
+  });
+});
+
+describe("given a city in which everybody but two knows something of one of the two", () => {
+  // mutation: sed -i 's/worth <= most || about === hearer || /worth <= most || /' src/game/ai/civilians/society-gossip.ts
+  it("when a game day passes, then the other has mostly been told, and the one it is about never, whoever the two are", () => {
+    let others = 0;
+    let herself = 0;
+    for (let pair = 0; pair < 10; pair++) {
+      const state = createCityState(SEED, map, 150);
+      const all = people(state, 100);
+      const [about, other, teller] = all.slice(pair * 3) as [number, number, number];
+      putNews(state, NEWS.hurtSomebody, about, 3, 0, teller);
+      for (const knower of all) if (knower !== about && knower !== other) learn(state, knower, { slot: 0, grown: 0, about, from: NOBODY }, 0);
+      for (let tick = 0; tick < TICKS_PER_GAME_DAY; tick++) computeTick(state, tick);
+      if (known(state, other).includes("0 from")) others++;
+      if (known(state, about).includes("0 from")) herself++;
+    }
+    expect(others, "of ten, told").toBeGreaterThan(4);
+    expect(herself, "of ten, told of herself").toBe(0);
   });
 });
 
