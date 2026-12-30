@@ -1,8 +1,8 @@
 import * as THREE from "three";
 import { ADULT_AGE, STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
-import { BONES_ATTRIBUTE, BUILD, CAPPED, HEAD, KINDS_ATTRIBUTE, ROLE, SHADES, SHAPE_WOMAN_ATTRIBUTE, smooth } from "./dummy-rig.ts";
-import { dummyGeometry, joinNormals, normalsInto, seamsOf } from "./dummy-skin.ts";
+import { BONES_ATTRIBUTE, BUILD, CAPPED, HEAD, KINDS_ATTRIBUTE, ROLE, SHADES, smooth } from "./dummy-rig.ts";
+import { fittedRests, dummyGeometry, joinNormals, normalsInto, seamsOf } from "./dummy-skin.ts";
 import { KNIT_PULL } from "./dummy-wear.ts";
 import { HALF_VERTICES, YOUNG_APART } from "./dummy-young-bodies.ts";
 import { hypot3 } from "../kernel/physics-core.js";
@@ -127,6 +127,9 @@ function headGrowth(rest: ArrayLike<number>, apart: Float32Array, heads: readonl
 
 /** The middle of the man's closed eye at rest (m). */
 const EYE = [0.0294, 1.6262, 0.0967] as const;
+/** The man's temple where the arms of his glasses end, over the ear (m), and how far out (m) the frame goes over from her eyes' width to her temples'. */
+const TEMPLE = [0.08, 1.632, 0.01] as const;
+const FRAME_TURNS = [0.06, 0.074] as const;
 
 /** The vertex of the skin at `rest` nearest `to`. */
 function nearestSkin(rest: ArrayLike<number>, [x, y, z]: readonly [number, number, number]): number {
@@ -138,10 +141,9 @@ function nearestSkin(rest: ArrayLike<number>, [x, y, z]: readonly [number, numbe
 
 function buildTexture(): THREE.DataTexture {
   const geometry = dummyGeometry();
-  const rest = geometry.getAttribute("position").array;
+  const { man: rest, woman: hers } = fittedRests();
   const kinds = geometry.getAttribute(KINDS_ATTRIBUTE);
   const bones = geometry.getAttribute(BONES_ATTRIBUTE);
-  const hers = geometry.getAttribute(SHAPE_WOMAN_ATTRIBUTE);
   const count = kinds.count;
   const isWorn = (v: number): boolean => (kinds.getY(v) & (BUILD.MAN | BUILD.GIRL)) !== 0;
   const worn = Array.from({ length: count - BODY_VERTICES }, (_, w) => BODY_VERTICES + w).filter(isWorn);
@@ -162,7 +164,7 @@ function buildTexture(): THREE.DataTexture {
       const pressed = isCapped ? smooth(KNIT_PULL.rim - PRESS_EASE, KNIT_PULL.rim, rest[v * 3 + 1]!) : 0;
       const onHead = smooth(0.5, 1, bones.getX(v) === HEAD ? 1 - bones.getZ(v) : bones.getZ(v));
       for (let k = 0; k < 3; k++) {
-        for (let u = w * UNDER; u < (w + 1) * UNDER; u++) fitted[w * 3 + k]! += (1 - pressed) * onHead * shares[u]! * (rest[skins[u]! * 3 + k]! - hers.getComponent(skins[u]!, k));
+        for (let u = w * UNDER; u < (w + 1) * UNDER; u++) fitted[w * 3 + k]! += (1 - pressed) * onHead * shares[u]! * (rest[skins[u]! * 3 + k]! - hers[skins[u]! * 3 + k]!);
         fitted[w * 3 + k]! -= pressed * off[w * 3 + k]!;
       }
     } else if (isCapped) {
@@ -171,7 +173,7 @@ function buildTexture(): THREE.DataTexture {
     }
   }
   const isShades = (v: number): boolean => (kinds.getY(v) & SHADES) !== 0;
-  const eye = nearestSkin(rest, EYE);
+  const [eye, temple] = [nearestSkin(rest, EYE), nearestSkin(rest, TEMPLE)];
   const seams = seamsOf(rest, (v) => isWorn(v) && kinds.getX(v) === ROLE.LOCKS, count);
   const triangles = Uint16Array.from(geometry.index!.array.filter((v, i, all) => isWorn(all[i - (i % 3)]!)));
   const boys = [YOUNG_APART.boy3, YOUNG_APART.boy8, YOUNG_APART.boy14].map((packed) => apartOf(packed, null));
@@ -186,8 +188,14 @@ function buildTexture(): THREE.DataTexture {
       for (let k = 0; k < 3; k++) apart[v * 3 + k]! += shares[u]! * apart[skins[u]! * 3 + k]!;
     }
     const growth = headGrowth(rest, apart, heads);
-    // Glasses keep their form, as much larger as her head is, and lie before her eyes.
-    for (const v of worn) if (isShades(v)) for (let k = 0; k < 3; k++) apart[v * 3 + k] = (k === 0 ? 0 : apart[eye * 3 + k]!) + growth[k]! * (rest[v * 3 + k]! - (k === 0 ? 0 : rest[eye * 3 + k]!));
+    // Glasses keep their form, as much larger as her head is, and lie before her eyes; their arms lie along her temples.
+    const toTemple = apart[temple * 3]! / rest[temple * 3]!;
+    for (const v of worn) {
+      if (!isShades(v)) continue;
+      const across = rest[v * 3]!;
+      for (let k = 1; k < 3; k++) apart[v * 3 + k] = apart[eye * 3 + k]! + growth[k]! * (rest[v * 3 + k]! - rest[eye * 3 + k]!);
+      apart[v * 3] = across * (growth[0] + (toTemple - growth[0]) * smooth(...FRAME_TURNS, Math.abs(across)));
+    }
     for (let i = 0; i < off.length; i++) if (!isShades(worn[Math.floor(i / 3)]!)) apart[worn[Math.floor(i / 3)]! * 3 + (i % 3)]! += growth[i % 3]! * off[i]! + (1 + growth[i % 3]!) * fitted[i]!;
     const size = 1 + (growth[0] + growth[1] + growth[2]) / 3;
     for (let i = 0; i < at.length; i++) at[i] = rest[i]! + apart[i]!;

@@ -22,6 +22,8 @@ const PEAK_TOP_DROP = 0.004;
 const PEAK_DROP = 0.01;
 /** The crown's rings round the head's top at these drops (m) under it; a pole straight over a wide ring would be a cone. */
 const CROWN_DROPS = [0.004, 0.016, 0.035];
+/** The street body's cap has all its sides, its edge and this ring of the crown's: six sides cut 13 mm into a round head, and from the crown's first ring, a palm wide, it was a cone inside it. */
+const CAP_SHOULDER = 3;
 /** Metres a cap's crown stands off the skull's own section (a cap over short hair or none), at every ring: it follows the skull, not an ellipse about it. */
 const CROWN_OUT = 0.008;
 /** The cap's star (m): its middle this far above the rim on the crown's front, and its print cell's size (the star fills 0.7 of it). */
@@ -34,7 +36,12 @@ export const KNIT_FOLD_V = (FOLD_HEIGHT - EMBLEM_RISE) / EMBLEM_SIZE[1] + 0.5;
  * A knitted cap is a peaked one's crown pulled on in the vertex shader: from `high` m over the rim (`rim`, the same on every build to a few mm) down to it, its rings go up to
  * `drop` m lower, `slant` of their z less in front and more behind, and up to `wide` of their width wider, to clear the skull there; the full width from `fold` of the way down, so the folded edge stands upright.
  */
-export const KNIT_PULL = { rim: 1.679, high: 0.06, drop: 0.034, slant: 0.08, wide: 0.07, fold: 0.5 } as const;
+export const KNIT_PULL = { rim: 1.679, high: 0.06, drop: 0.034, slant: 0.08, wide: 0.08, fold: 0.5 } as const;
+/**
+ * What a cap covers is drawn `inward` of its way toward the point (0, `y`, `z`) in the head, more and more between these heights (m) over the cap's edge, `skin` none at the edge itself, where it is seen, `locks` from under it; between the heights `held` they swing less and less, not at all under the cap: the street body's cap has so few
+ * corners that it cuts 2 cm into the head it is fitted to.
+ */
+export const UNDER_CAP = { inward: 0.45, y: 1.655, z: 0.015, skin: [0, 0.016], locks: [-0.014, 0.004], held: [-0.075, -0.014] } as const;
 /** A print on the crown's front shows only on its front, past this z (m) of the head's middle at the rim. */
 const EMBLEM_FROM = 0.03;
 /**
@@ -149,7 +156,7 @@ export function wearFor(build: number, fit: Fit): Shell[] {
   const onHead = (kinds: number, rings: readonly Ring[], poleTop?: number, poleBottom?: number): Shell => ({ x: 0, sides: TUBE_SIDES, kinds, bone: HEAD, rings, top: poleTop, bottom: poleBottom });
   const peak = { ...onHead(build | CAPPED | PEAKED, [peakRing(0), peakRing(PEAK_TOP_DROP, reach), peakRing(PEAK_DROP, reach), peakRing(PEAK_DROP)]), frontPower: PEAK_POWER };
   const emblem = { cell: PRINT_CELL.EMBLEM, centre: [0, rim + EMBLEM_RISE], size: EMBLEM_SIZE, along: "z", from: edge[3] + EMBLEM_FROM } as const;
-  const shells: Shell[] = [{ ...onHead(build | CAPPED, [...roundTop, ...crown], (1 - DOME[0][0]) * crownRise), print: emblem }, peak];
+  const shells: Shell[] = [{ ...onHead(build | CAPPED, [...roundTop, ...crown], (1 - DOME[0][0]) * crownRise), print: emblem, coarseRings: [CAP_SHOULDER, roundTop.length + crown.length - 1], coarseSides: Array.from({ length: TUBE_SIDES }, (_, k) => k) }, peak];
   shells.push(...hairFor(build, fit, head));
   if (build === BUILD.WOMAN) shells.push(...womanWear(fit));
   else shells.push(...ears(head, build & ~BUILD.GIRL)); // Her hair lies over hers.
