@@ -7,10 +7,13 @@ import { hypot2 } from "../kernel/physics-core.js";
 import { carLayout } from "../net/car-pose.ts";
 import { makeCarFrame } from "../net/codec.ts";
 import { sentAll } from "../net/sent-snapshot.test-util.ts";
+import { ParkingScene } from "../present/parking-scene.ts";
+import { HUBS } from "../vehicle/car-air-body.ts";
 import { paint } from "../vehicle/test-support.ts";
 import { DeformableCar } from "../vehicle/car.ts";
 import type { LooseBody } from "../vehicle/car-core.ts";
 import { LOOSE_BODIES } from "../vehicle/part-state.ts";
+import { assignClass } from "../vehicle/vehicle-classes.ts";
 import { StreetSweeper, takeAlong } from "./street-sweeper.ts";
 
 const FRAME = 1 / FRAME_HZ;
@@ -204,6 +207,33 @@ describe("given a car four of whose panels came off in the reverse of their orde
     host["detachPart"](next!, 0);
     expect(drawnOf(host).split(",").length, "the host's").toBe(2);
     expect(drawnOf(joinerOf(host)), "who joins").toBe(drawnOf(host));
+  });
+});
+
+describe("given a wreck in the game's scene, one of its wheels off and far down the street", () => {
+  /** The wreck's body as drawn once wheel `wheel` lies there, or once the sweeper `took` it. */
+  function drawnWithout(wheel: number, took: boolean): number[] {
+    const scene = new ParkingScene();
+    const car = new DeformableCar(paint(), scene, null, "sedan");
+    assignClass(car, "sedan");
+    scene.add(car.group);
+    launch(car, 0, 0, 0, 0, 0);
+    car.applyImpact(new THREE.Vector3(0.6, 0.6, 2), new THREE.Vector3(0, 0, -1), 14, 14);
+    for (let frame = 0; frame < 30; frame++) {
+      car.step(FRAME);
+      car.updateSkin();
+    }
+    car["dropWheel"](wheel, HUBS[wheel]!);
+    const { object } = car["looseWheels"][wheel]!;
+    object.position.set(40, 0.3, 0);
+    object.visible = !took;
+    scene.sync(true);
+    car.updateSkin();
+    return Array.from(car["body"].geometry.getAttribute("position").array);
+  }
+
+  it("when the sweeper takes the wheel, whichever it is, then the wreck is drawn on as if it still lay there", () => {
+    for (const wheel of HUBS.keys()) expect(drawnWithout(wheel, true), `wheel ${wheel}`).toEqual(drawnWithout(wheel, false));
   });
 });
 

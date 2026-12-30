@@ -369,9 +369,9 @@ export class TyreSkin {
    * (`seats`, x and z per wheel, null: none), read to `SEAT_STEP`. True when any was found again.
    */
   private findOver(group: THREE.Object3D, wheels: readonly THREE.Object3D[], lift: number, seats: ArrayLike<number> | null): boolean {
-    const hubs = wheels[0]!.parent!;
-    const hubShift = hubs === group ? 0 : hubs.position.y;
     const scale = wheels[0]!.scale.x;
+    // As `assignClass` hangs them. Not asked of a wheel: one that came off hangs in the world, and in nothing once the sweeper has it.
+    const hubShift = this.frame.rig.tyre.r * (scale - 1);
     const f = this.overFor;
     const all = f[0] !== lift || f[1] !== hubShift || f[2] !== scale;
     let found = false;
