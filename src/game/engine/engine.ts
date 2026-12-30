@@ -208,6 +208,8 @@ const _actorSpot: ActorPlace = { x: 0, y: 0, z: 0, heading: 0, velocityX: 0, vel
 const _actorMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
 const _n = new THREE.Vector3();
 const _p = new THREE.Vector3();
+/** Ahead of a free eye the sun's shadow box stands at most this share of its half width: the rest of it is behind the eye, for what casts into the picture. */
+const SHADE_AHEAD = 0.75;
 const _ownMotion: BodyMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0 };
 /** The seat table of every scene but the open world: nobody sits in it. */
 const NOBODY_SEATED = new SeatTable();
@@ -999,11 +1001,12 @@ export class CrashEngine extends EngineGarage {
       },
       makeArt: (capacity) => {
         const desktop = this.deviceClass === "desktop";
-        const art = new CivilianArt(desktop ? NEAR_SLOTS.desktop : NEAR_SLOTS.phone, capacity, desktop ? DETAIL_SLOTS.desktop : DETAIL_SLOTS.phone);
+        const nearSlots = desktop ? NEAR_SLOTS.desktop : NEAR_SLOTS.phone;
+        const art = new CivilianArt(nearSlots, capacity, desktop ? DETAIL_SLOTS.desktop : DETAIL_SLOTS.phone);
         // Here a shot, a look and the hook find a drawn person by her chest: no ray skins her mesh for a hit nobody reads.
         for (const mesh of art.dummies) mesh.raycast = () => {};
         art.floor = this.drawnFloor;
-        art.steps = new CrowdSteps(capacity, this.cine.marks);
+        art.steps = new CrowdSteps(capacity, this.cine.marks, nearSlots);
         this.scene.add(art.group);
         this.queueWarm();
         return art;
@@ -1165,6 +1168,7 @@ export class CrashEngine extends EngineGarage {
           if (carriesWreck(parked)) {
             this.handedOver.read(parked);
             this.handedOver.lay(this.live()[to]!);
+            this.live()[to]!.setPaintRoughness(parked.lookMeshes().bodyPaint.roughness);
           }
           this.desk.carBecomes(from, to);
         },
@@ -1203,6 +1207,7 @@ export class CrashEngine extends EngineGarage {
         const shells = new ServiceShells();
         const roller = new RollerDoor();
         this.scene.add(pieces.mesh, shells.waiting, roller.mesh);
+        applyCarFinish(shells.waiting, finishForTier(this.cine.tier));
         this.queueWarm();
         return {
           update: (cars, carOf, eyeX, eyeZ, door, seconds, ambulance, loading) => {
@@ -2363,11 +2368,12 @@ export class CrashEngine extends EngineGarage {
       this.fountains.runUpFrame(this.minigameMode, car.group.position.x, Math.max(0, car.velocity.x));
     }
     const focus = this.highlights.playing ? this.highlights.focus() : null;
-    if (focus) this.race.followSun(focus);
     lapPart(PART.rest);
     const simRate = stepping ? this.clock.timeScale * this.cine.timeWarp : 0;
     this.view.drive.land.rate = simRate;
+    FIGURE_TIME.walk = stepping ? FIGURE_TIME.scale : 0;
     this.updateCamera(wallDt);
+    if (focus || this.race.active) this.race.followSun(focus?.group.position ?? this.shadeFocus());
     lapPart(PART.camera);
     this.openWorld.mindsSetting = this.minds;
     this.openWorld.weatherSetting = this.weather;
@@ -2453,7 +2459,7 @@ export class CrashEngine extends EngineGarage {
     if (reelDt !== null && reelDt <= MIN_SIM_DT) this.cine.marks.forget();
     const paced = reelDt === null && !this.net.client;
     this.cine.wheelFrame(wallDt, simDt, cars, paced ? this.pace.drawn : simDt, this.net.client && !replaying, !paced || this.pace.steps > 0, this.fxDensity, this.audioOn);
-    if (!replaying) this.cine.marks.walk(this.ragdolls.walkers);
+    if (!replaying) this.cine.marks.walk(this.ragdolls.walkers, this.ragdolls.pickMesh);
     this.cine.marks.lie(this.ragdolls.pickMesh, this.ragdolls.walkers, cars);
     lapPart(PART.fx);
     // A reel's cars keep the spatter they had: replays don't record it.
@@ -2860,6 +2866,18 @@ export class CrashEngine extends EngineGarage {
     if (!this.highlights.playing && (this.view.flying || this.autoCamOn || this.cityCine.on || this.onFoot.active)) return this.cine.groundSeen(this.camera);
     const car = this.watchedCar();
     return car ? car.group.position : this.camera.position;
+  }
+
+  /** What the sun's shadow box stands round on a course: the crash cam's hit, the subject of the Auto camera, the player on foot or the watched car; for a free eye, and where none of them is filmed, the ground it looks at. */
+  private shadeFocus(): THREE.Vector3 {
+    if (this.cine.cutting) return this.cine.crash.hit;
+    if (!this.highlights.playing && !this.view.flying && !this.cityCine.on) {
+      if (this.autoCamOn) return this.view.look;
+      if (this.onFoot.active && this.ragdolls.walkerTorso(_p)) return _p;
+      const car = this.followedCar();
+      if (car) return car.group.position;
+    }
+    return this.cine.groundSeen(this.camera, SHADE_AHEAD * this.sun.shadow.camera.right);
   }
 
   /** The rigs' shot, then the rear-view hold over it (undone before the next frame's rigs, so they never see it). */

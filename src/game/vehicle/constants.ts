@@ -4,6 +4,8 @@ import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 export const LID = { hood: "hood", trunk: "trunk" } as const;
 /** The names a car's meshes carry in the scene graph (`Object3D.name`) and its parts carry in `DetachPart.name`: found by name from the cage, the ragdoll, the suspension and the class lift. */
 export const LIGHT_BAR = "lightBar";
+/** What the name of every mesh of a city vehicle's body (the bus's, the ambulance's: `ServiceShells`) begins with. */
+export const SERVICE_BODY = "service-";
 export const CLASS_LIFT = "classLift";
 export const CLASS_HUBS = "classHubs";
 export const INTERIOR_MESH = "interior";

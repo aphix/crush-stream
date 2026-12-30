@@ -105,6 +105,18 @@ export function buildRoadNetwork(geometry: Geometry): RoadNetwork {
   };
 }
 
+/** How far (m) `at` is from the middle of the nearest of the streets `lines`, less than 0 past it. */
+export function nearestLine(lines: Float32Array, at: number): number {
+  let nearest = Infinity;
+  for (let index = 0; index < lines.length; index++) if (Math.abs(lines[index]! - at) < Math.abs(nearest)) nearest = lines[index]! - at;
+  return nearest;
+}
+
+/** Whether (x, z) lies within `half` m of the middle of a street. */
+export function isWithinStreet(network: RoadNetwork, x: number, z: number, half: number): boolean {
+  return Math.abs(nearestLine(network.junctionX, x)) < half || Math.abs(nearestLine(network.junctionZ, z)) < half;
+}
+
 /** Whether lane `heading` out of junction `junction` is on an outer street: one with blocks on one side only. */
 export function isOuterLane(network: RoadNetwork, junction: number, heading: number): boolean {
   const first = junction * HEADING_COUNT;
