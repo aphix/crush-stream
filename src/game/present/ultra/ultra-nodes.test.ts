@@ -1,7 +1,9 @@
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { element, stubBrowser } from "../../engine/engine-headless.test-util.ts";
+import { MAT } from "../../kernel/material-ids.ts";
 import { must } from "../../kernel/must.test-util.ts";
+import { tagMaterial } from "../../vehicle/material-class.ts";
 import { dressPaving } from "../ground-relief.ts";
 import { provideNodePatches } from "../node-patches.ts";
 import { installNodePatches } from "../webgpu-boot.ts";
@@ -21,9 +23,9 @@ function texel(): THREE.DataTexture {
   return texture;
 }
 
-/** A surface that has the four photographs' slots filled, dressed (tiling `repeat`) or not, on a sidewalk slab's ground uv or not. */
+/** A surface of the ground, with its class as the game's all have, that has the four photographs' slots filled, dressed (tiling `repeat`) or not, on a sidewalk slab's ground uv or not. */
 function surface(dressed: boolean, repeat: number, paving = false): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({ map: texel(), normalMap: texel(), aoMap: texel(), roughnessMap: texel() });
+  const material = tagMaterial(new THREE.MeshStandardMaterial({ map: texel(), normalMap: texel(), aoMap: texel(), roughnessMap: texel() }), MAT.CONCRETE);
   if (paving) dressPaving(material);
   if (dressed) {
     material.userData[ULTRA_SAVED] = {};
@@ -54,7 +56,7 @@ describe("given a surface Ultra dresses, on the WebGPU path", () => {
     expect(tiledReads(fragmentOf(surface(true, 1.5))), "dressed").toBe(4);
   });
 
-  // mutation: sed -i 's/followDraw(texture(source.normalMap), (material)/followDraw(texture(source.normalMap).sample(slab.xy), (material)/' src/game/present/ground-nodes.ts
+  // mutation: sed -i 's/const tiled = isDressed(source) ? .* : slab.xy;/const tiled = slab.xy;/' src/game/present/ground-nodes.ts
   it("when a sidewalk slab is dressed, then the tiling multiplies the ground point its own graph maps the photographs by", () => {
     const wgsl = fragmentOf(surface(true, 1.5, true));
     expect(tiledReads(wgsl), "tiled reads").toBe(4);

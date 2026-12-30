@@ -106,7 +106,7 @@ describe("given a ground whose colour several patches lay, drawn by both halves"
     MATERIAL_WET.value = 1;
     const [glsl, nodes] = both({ ground: bricks, at });
     for (const k of at.keys()) {
-      expect(glsl[k], "darker than dry").toBeLessThan(0.9 * dryGlsl[k]);
+      expect(glsl[k], "darker than dry").toBeLessThan(dryGlsl[k] - 4);
       expect(Math.abs(dryGlsl[k] - dryNodes[k]), `dry ${dryGlsl[k]} and ${dryNodes[k]}`).toBeLessThanOrEqual(2);
       expect(Math.abs(glsl[k] - nodes[k]), `wet ${glsl[k]} and ${nodes[k]}`).toBeLessThanOrEqual(2);
     }

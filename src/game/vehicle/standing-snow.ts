@@ -27,6 +27,11 @@ type Stands = "paint" | "glass" | "house";
 /** The WebGPU halves (`standing-snow-nodes.ts`). */
 export const STANDING_SNOW_NODE_PATCHES = { paint: new NodePatch("standing-snow-paint"), glass: new NodePatch("standing-snow-glass"), house: new NodePatch("standing-snow-house") } as const;
 
+/** By this vertex attribute one mesh of many cars' parts has each car's snow (`carrySnow`), in place of the material's one number. */
+export const CARRIED_SNOW_ATTRIBUTE = "carriedSnow";
+/** Metres of a pane over its uv, about, along it and up it. */
+export const PANE_METRES = [1.4, 0.7] as const;
+
 const f = glslFloat;
 const tone = (colour: readonly number[]): string => `vec3(${colour.map(f).join(", ")})`;
 const { up, cap, lumps, edge, high, dust, rim } = STANDING_SNOW;
@@ -56,7 +61,7 @@ const STANDS_ON: Record<Stands, { any: string; level: string; point: string; hol
   glass: {
     any: "max(standingSnow, standingRim * materialSnow) > 0.0",
     level: `max(standingSnow, standingRim * materialSnow * ${f(rim.holds)} * (1.0 - smoothstep(0.0, 1.0, min(min(vStandingUv.x, 1.0 - vStandingUv.x) / ${f(rim.wide)}, vStandingUv.y / ${f(rim.foot)}))))`,
-    point: "vec3(vStandingUv * vec2(1.4, 0.7), 0.0).xzy",
+    point: `vec3(vStandingUv * vec2(${PANE_METRES.map(f).join(", ")}), 0.0).xzy`,
     holds: "1.0",
   },
   house: { any: "materialSnow > 0.0", level: "materialSnow", point: "(cameraPosition - (vec4(vViewPosition, 0.0) * viewMatrix).xyz)", holds: "1.0" },
@@ -88,6 +93,7 @@ if (${STANDS_ON[on].any}) normal = normalize(mix(normal, standingPerturbedNormal
 export function standSnowOn<T extends THREE.MeshStandardMaterial>(material: T, on: Stands, standing: { value: number } = { value: 0 }): T {
   material.userData.standing = standing;
   material.userData.standingRim = { value: 0 };
+  material.userData.snowCarried = false;
   return patchMaterial(material, {
     glsl: (shader) => {
       shader.uniforms.standingSnow = material.userData.standing;
@@ -97,8 +103,16 @@ export function standSnowOn<T extends THREE.MeshStandardMaterial>(material: T, o
         shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vStandingUv;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvStandingUv = uv;");
         shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vStandingUv;");
       }
+      const carried: unknown = material.userData.snowCarried;
+      if (carried === true) {
+        shader.vertexShader = shader.vertexShader
+          .replace("#include <common>", `#include <common>\nattribute float ${CARRIED_SNOW_ATTRIBUTE};\nflat varying float vCarriedSnow;`)
+          // A part of the lot has no uv: its own points place the lumps.
+          .replace("vStandingUv = uv;", `vStandingUv = position.zx / vec2(${PANE_METRES.map(f).join(", ")});`)
+          .replace("#include <begin_vertex>", `#include <begin_vertex>\nvCarriedSnow = ${CARRIED_SNOW_ATTRIBUTE};`);
+      }
       shader.fragmentShader = shader.fragmentShader
-        .replace("void main() {", `${STANDING_PARS}\nvoid main() {`)
+        .replace("void main() {", `${carried === true ? STANDING_PARS.replace("uniform float standingSnow;", "flat varying float vCarriedSnow;\n#define standingSnow vCarriedSnow") : STANDING_PARS}\nvoid main() {`)
         .replace("#include <color_fragment>", `#include <color_fragment>${colourOf(on)}`)
         .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, ${f(SNOW_LOOK.roughness)}, standingK.x);`)
         .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - standingK.x;")
@@ -109,4 +123,12 @@ export function standSnowOn<T extends THREE.MeshStandardMaterial>(material: T, o
     key: (previous) => `${previous()}|standing-${on}`,
     node: STANDING_SNOW_NODE_PATCHES[on],
   });
+}
+
+/** `material`, a paint or a glass, draws many cars' parts: each vertex says how much stands there (`CARRIED_SNOW_ATTRIBUTE`). Before its first draw. */
+export function carrySnow<T extends THREE.MeshStandardMaterial>(material: T): T {
+  material.userData.snowCarried = true;
+  const own = material.customProgramCacheKey;
+  material.customProgramCacheKey = () => `${own.call(material)}|carried-snow`;
+  return material;
 }
