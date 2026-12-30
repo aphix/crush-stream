@@ -150,6 +150,9 @@ export const PURPOSES = {
   petition: { about: "asks for signatures against the pirate radio at its door", label: "a petition against the radio", log: "asked for signatures outside", mood: M.annoyed, outdoor: true, drive: false, crime: C.none, launch: [`${RADIO}takeSides`] },
   pullPlug: { about: "climbs up to turn the pirate radio off", label: "turning that radio off", log: "climbed up to turn the radio off at", mood: M.angry, outdoor: false, drive: false, crime: C.none, launch: [`${RADIO}takeSides`] },
   warnRadio: { about: "runs over to warn the pirate radio of the police", label: "a word of warning", log: "ran to warn them at", mood: M.worried, outdoor: true, drive: false, crime: C.none, launch: [`${RADIO}callPolice`] },
+  // Stories of those who live there anyway
+  repoLot: { about: "whoever has the private tow truck waits at her lot for people to pay", label: "her own towing lot", log: "waited for people to pay at", mood: M.busy, outdoor: false, drive: false, crime: C.none, launch: STORY },
+  roofGolf: { about: "whoever has the driving range on the roof runs it", label: "the driving range", log: "ran the driving range at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: STORY },
 } as const satisfies Readonly<Record<string, PurposeRow>>;
 
 /** Needs then purposes: every leg purpose by its code. */

@@ -2,7 +2,7 @@ import { dayOf, hourOfDay } from "../../ai/civilians/civilian-clock.ts";
 import { EVENT_KIND, EVENT_TRIPLE, MOOD_NEED_LEVEL, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "../../ai/civilians/civilian-constants.ts";
 import { outSubject } from "../../ai/civilians/civilian-events.ts";
 import { purposeNow } from "../../ai/civilians/civilian-leg.ts";
-import { moodOf, residentNameText } from "../../ai/civilians/civilian-mood.ts";
+import { knownAs, moodOf } from "../../ai/civilians/civilian-mood.ts";
 import { MOOD_WORDS } from "../../ai/civilians/civilian-names.ts";
 import { ageOf, type CityState, type WeighedOption } from "../../ai/civilians/civilian-state.ts";
 import type { CrowdPoses } from "../../ai/civilians/crowd-poses.ts";
@@ -74,7 +74,7 @@ export function readResident(sit: Situation, world: MindsWorld, state: CityState
   const ints = state.ints;
   const tick = world.tick;
   sit.resident = resident;
-  sit.who = `${residentNameText(state, resident)}, ${ageOf(state, resident, dayOf(tick, state.startHour))}`;
+  sit.who = `${knownAs(state, resident)}, ${ageOf(state, resident, dayOf(tick, state.startHour))}`;
   sit.feeling = MOOD_WORDS[moodOf(state, resident, tick)] ?? "";
   sit.hour = hourOfDay(tick, state.startHour);
   sit.purpose = purposeNow(state, resident);

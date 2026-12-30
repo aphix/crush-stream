@@ -2624,6 +2624,22 @@
     }
   },
   {
+    "name": "purpose_repoLot",
+    "description": "her own towing lot: whoever has the private tow truck waits at her lot for people to pay (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "purpose_report",
     "description": "calling the police: calls the police about a crime seen (ends standing outdoors, on foot). Launched by ai/civilians/society-reactions.ts#witnessAll.",
     "parameters": {
@@ -2642,6 +2658,22 @@
   {
     "name": "purpose_rest",
     "description": "rest: go home to rest or sleep (ends at a door, may take the car). Launched by ai/civilians/civilian-plan.ts#chooseByUtility.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_roofGolf",
+    "description": "the driving range: whoever has the driving range on the roof runs it (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
     "parameters": {
       "type": "object",
       "properties": {

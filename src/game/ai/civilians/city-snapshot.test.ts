@@ -208,7 +208,6 @@ function hoursOld(): CityState {
 }
 
 describe("given a peer's bytes for a city", () => {
-  // mutation: sed -i 's/^    if (fault !== null) return `${name}: ${fault}`;/    if (fault !== null \&\& name === "") return fault;/' src/game/ai/civilians/city-snapshot.ts
   it("when one number in them is out of its range, then all of them are dropped, whatever it is of", () => {
     const untouched = createCityState(SEED, buildFixtureMap(), 60);
     const target = createCityState(SEED, untouched.map, 60);
@@ -219,6 +218,15 @@ describe("given a peer's bytes for a city", () => {
       expect(String(takeCity(target, packCity(sent, NO_LOG))), what).toMatch(fault);
       expect(cityDifference(target, untouched), `${what}: written all the same`).toBe(null);
     }
+  });
+
+  it("when a table in them has fewer numbers than such tables have now, then it is refused as one an older version of the game saved", () => {
+    const sent = hoursOld();
+    const target = createCityState(SEED, sent.map, 60);
+    const older: CityState = { ...sent, fear: sent.fear.slice(0, -1) };
+    const newer: CityState = { ...sent, fear: Float32Array.from([...sent.fear, 0]) };
+    expect(String(takeCity(target, packCity(older, NO_LOG)))).toMatch(/^This city was saved by an older version of the game and cannot be opened \(fear: /);
+    expect(String(takeCity(target, packCity(newer, NO_LOG))), "one number more").toMatch(/^fear: /);
   });
 
   // mutation: sed -i 's/^  return from === buffer.byteLength ? parts : .*/  return parts;/' src/game/ai/civilians/city-snapshot.ts
