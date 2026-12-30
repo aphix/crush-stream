@@ -305,6 +305,29 @@ describe("given a hothead's car that is lining up with the kerb after its case",
   });
 });
 
+describe("given a police car that took a pair to the station and was towed off the street on the way", () => {
+  // Seen 2026-12-30 in a city run: "Cannot set properties of undefined (setting 'onCall')", the cop who had walked round his wreck gave it back a second time.
+  // mutation: sed -i 's/^    if (this.hasPair\[slot\] === 0) return;//' src/game/ai/openworld-crime/patrol-cars.ts
+  it("when its cop is done with the wreck only after the car is let go, then the slot stays free, and another case's car in it keeps its siren", () => {
+    const street = new FakeStreet();
+    street.leaseAt = { x: 0, z: 0, yaw: EAST };
+    const patrol = new PatrolCars(street, NO_HOOKS, null, 12, CAREFUL_SEED);
+    const slot = patrol.carForArrest(0, 0, 10, 0, 0);
+    expect(slot, "control: a car came").toBeGreaterThanOrEqual(0);
+    expect(patrol.convey(slot, 200, 0, 1), "control: it drives them").toBe(true);
+    street.gone.add(street.leases - 1);
+    patrol.step(2, CRIME_STEP_SECONDS);
+    patrol.step(3 + CAR_LINGER_SECONDS, CRIME_STEP_SECONDS);
+    expect(patrol.isLeased(slot), "control: the lost car is let go").toBe(false);
+    patrol.finishRide(slot, 4 + CAR_LINGER_SECONDS);
+    expect(patrol.isLeased(slot), "after the late word").toBe(false);
+    expect(patrol.dispatchToScene(1, 60, 0, 5 + CAR_LINGER_SECONDS), "the next case's car").toBe(true);
+    expect(patrol.isLeased(slot), "control: in the same slot").toBe(true);
+    patrol.finishRide(slot, 6 + CAR_LINGER_SECONDS);
+    expect(street.sirens.at(-1), "its siren, after a second late word").toBe(true);
+  });
+});
+
 describe("given each of the police cars, the foot cops' own too", () => {
   // mutation: sed -i 's/new Backoff(PATROL_SLOTS)/new Backoff(MAX_OF_A_CASE)/; s/^const GROUND = /const MAX_OF_A_CASE = 2;\nconst GROUND = /' src/game/ai/openworld-crime/pursuit-driver.ts
   it("when it drives itself, then its wheel and pedals are numbers and it goes ahead: a cop's own car went off to nowhere at all", () => {
