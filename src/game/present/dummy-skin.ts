@@ -173,7 +173,8 @@ function buildDummy(): { geometry: THREE.BufferGeometry; coarseWear: number[] } 
   const kinds = roleKind.concat(wear.roleKind);
   const allBones = bones.concat(wear.bones);
   const lanes = swayWeights({ man: manRest, woman: womanRest }, kinds, allBones, sways);
-  const onBody = Float32Array.from({ length: count }, (_, i) => Number(i < BODY_VERTICES));
+  // A vertex's own number, from 1, under 0 off the body mesh: a built-in id in the shader would take an attribute slot more.
+  const numbered = Float32Array.from({ length: count }, (_, i) => (i < BODY_VERTICES ? i + 1 : -i - 1));
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(manRest, 3));
   geometry.setAttribute(SHAPE_WOMAN_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(womanRest, 3, push(0), 1), 4));
@@ -181,7 +182,7 @@ function buildDummy(): { geometry: THREE.BufferGeometry; coarseWear: number[] } 
   geometry.setAttribute(NORMAL_WOMAN_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(normalsOf(womanRest, index), 3, push(1), 1), 4));
   geometry.setAttribute(NORMAL_PORTLY_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(normalsOf(portlyRest, index), 3, push(3), 1), 4));
   geometry.setAttribute(PRINT_ATTRIBUTE, new THREE.Float32BufferAttribute(print.concat(wear.print), 4));
-  geometry.setAttribute(BONES_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(allBones, 3, onBody, 1), 4));
+  geometry.setAttribute(BONES_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(allBones, 3, numbered, 1), 4));
   geometry.setAttribute(KINDS_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(kinds, 2, lanes, 2), 4));
   geometry.setIndex(index);
   geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normalsOf(manRest, index), 3));

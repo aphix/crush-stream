@@ -50,6 +50,9 @@ const HER_FADE = [-0.005, 0.003] as const;
 const PARTING_SHADE = 0.6;
 
 const asPrinted = (value: number): number => Number(n(value));
+/** A child's face: its eyes this much larger, its brows this much thinner and this much paler, its mouth's corners this much (m) higher. */
+const YOUNG_FACE = { eyes: 0.16, brows: 0.62, paler: 0.5, corners: 0.0016 } as const;
+
 /** What the node graph of the paint (`dummy-paint-nodes.ts`) reads of this file's GLSL, as it prints them. */
 export const PAINT_LOOK = {
   metres: FACE_METRES.map(asPrinted),
@@ -64,6 +67,7 @@ export const PAINT_LOOK = {
   whole: PAINT_WHOLE,
   gone: PAINT_GONE,
   eyeball: EYEBALL,
+  youngFace: YOUNG_FACE,
   strandScale: asPrinted(STRANDS_FINER / FABRIC_TILE),
   hairFabric: FABRIC.HAIR,
   tileTexels: TILE_TEXELS,
@@ -196,15 +200,15 @@ FacePaint paintFace(vec3 skin, vec2 p, float t, int slot, int word) {
   // Brows: an arch, thick at the nose and thin at the temple, its hairs leaning outward. It hardly falls toward the nose: one that does is a frown.
   float arch = 0.0010 + 0.0008 * hers - (q.x < 0.0420 ? 2.5 : 7.0) * pow(q.x - 0.0420, 2.0) - 0.42 * max(0.0, q.x - 0.0505) + 0.0012 * (made.y - 0.5);
   float taper = smoothstep(0.0085, 0.0170, q.x) * (1.0 - 0.8 * smoothstep(0.0400, 0.0640, q.x));
-  float thick = mix(0.0022, 0.0048, made.x) * (1.0 - 0.42 * hers) * (0.35 + 0.65 * taper) * (1.0 + 0.2 * old * (1.0 - hers));
+  float thick = mix(0.0022, 0.0048, made.x) * (1.0 - 0.42 * hers) * (0.35 + 0.65 * taper) * (1.0 + 0.2 * old * (1.0 - hers)) * (1.0 - ${n(YOUNG_FACE.brows)} * child);
   float lean = mix(0.9, 0.18, smoothstep(0.012, 0.045, q.x));
   vec2 along = vec2(q.x * lean - q.y, q.x + q.y * lean) / sqrt(1.0 + lean * lean);
   float strand = faceStrand(along * vec2(1.7, 1.2), t);
   float brow = 1.12 * (1.0 - smoothstep(0.35, 1.30, abs(atBrows.y - arch) / max(thick, 0.7 * t) + 1.0 * (0.5 - strand))) * faceBand(q.x, 0.0105, 0.0630, 0.0030);
-  face.colour = mix(face.colour, min(hair, vec3(0.40)) * vec3(1.04, 0.84, 0.72) * (0.34 + 0.6 * strand), min(brow, 1.0) * (0.76 + 0.16 * made.x));
+  face.colour = mix(face.colour, min(hair, vec3(0.40)) * vec3(1.04, 0.84, 0.72) * (0.34 + 0.6 * strand), min(brow, 1.0) * (0.76 + 0.16 * made.x) * (1.0 - ${n(YOUNG_FACE.paler)} * child));
 
   // Eyes: the opening between two lids, white, iris, pupil and a glint; the lash line, the crease over it.
-  vec2 e = atEyes - vec2(${n(EYE_X)}, 0.0);
+  vec2 e = (atEyes - vec2(${n(EYE_X)}, 0.0)) / (1.0 + ${n(YOUNG_FACE.eyes)} * child);
   e.y -= (0.03 + 0.06 * hers) * e.x;
   float open = (0.90 + 0.18 * hers + 0.24 * child - 0.12 * old - 0.34 * drunk) * (1.0 - 0.55 * struck);
   float reach = 1.0 - pow(e.x / 0.0152, 2.0);
@@ -242,7 +246,7 @@ FacePaint paintFace(vec3 skin, vec2 p, float t, int slot, int word) {
   // Mouth: a bowed upper lip, a fuller lower one, the parting line between them and its corners.
   float corner = (0.0250 - 0.0020 * hers - 0.0030 * child) * (0.93 + 0.14 * fract(made.z * 7.0));
   float k = clamp(q.x / corner, 0.0, 1.0);
-  float m = q.y - ${n(MOUTH_Y)} + 0.0009 * faceSpot(q, vec2(0.0, ${n(MOUTH_Y)}), vec2(0.0050, 0.1)) - (0.0018 + 0.0018 * spirits) * k * k;
+  float m = q.y - ${n(MOUTH_Y)} + 0.0009 * faceSpot(q, vec2(0.0, ${n(MOUTH_Y)}), vec2(0.0050, 0.1)) - (0.0018 + 0.0018 * spirits + ${n(YOUNG_FACE.corners)} * child) * k * k;
   float full = (0.60 + 0.70 * made.y) * (0.90 + 0.26 * hers) * (1.0 - 0.38 * old);
   float bow = 1.0 - 0.26 * exp(-pow(q.x / 0.0028, 2.0)) + 0.10 * exp(-pow((q.x - 0.0058) / 0.0030, 2.0));
   // The relief is the lip's without its bow: a notch in it was a steep little slope that shone white.

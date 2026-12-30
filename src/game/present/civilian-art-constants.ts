@@ -90,8 +90,9 @@ export const WINTER_FRONTS: readonly { front: number; plain: boolean }[] = [
 export const SCARF_COLOURS: readonly number[] = [0xd9cdb0, 0x8d9094, 0x7c423d, 0x5b6b80, 0xa88f5c, 0x2f3238];
 /** Knitted caps (sRGB): charcoal, navy, grey, burgundy, cream, forest, then the loud ones: mustard, red. */
 export const KNIT_COLOURS: readonly number[] = [0x2f3238, 0x2d3547, 0x8d9094, 0x5f2f3b, 0xcfc5ac, 0x3a4d42, 0xad8f56, 0x8c423b];
-/** Winter boots and the gloves of the same leather (sRGB): black, charcoal, dark brown, tan. Half the people have gloves. */
+/** Winter boots (sRGB): black, charcoal, dark brown, tan. Gloves are of the same leather and only of the first `GLOVE_COLOURS`: brown next to skin reads as somebody else's hands. */
 export const BOOT_COLOURS: readonly number[] = [0x17181b, 0x2b2d31, 0x33241b, 0x5a4027];
+export const GLOVE_COLOURS = 2;
 
 /** What a mourner wears in place of her own colours (sRGB): charcoal, black, navy; and the tie with it. */
 export const MOURNING_COLOURS: readonly number[] = [0x2b2d31, 0x17181b, 0x1d2536];

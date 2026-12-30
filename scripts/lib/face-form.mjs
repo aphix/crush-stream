@@ -30,6 +30,8 @@ const HER_CHIN = [
   { under: 0.075, wide: 0.02, tall: 0.007, forward: 0.007 },
 ];
 const HER_BROW = { over: 0.0265, wide: 0.016, tall: 0.006, forward: 0.0018 };
+/** A child's nose is snub: its tip lies back by `snub` (m), a bell this wide and tall about it. */
+const SNUB = { wide: 0.014, tall: 0.01, over: 0.002 };
 /** The face's skin lies this far (m) ahead. */
 const FACE_Z = 0.045;
 
@@ -48,25 +50,32 @@ function behindTip(under) {
   return z0 + t * (a + t * (3 * (z1 - z0) - 2 * a - b + t * (2 * (z0 - z1) + a + b)));
 }
 
-/** The face of the x >= 0 half `P` (m) of a body formed in place. `head(v)`: how much of a vertex is the head's; `tip`: the nose's tip; `bridgeY`: the height of its bridge's middle; `eye`: the middle of a closed eye; `triangles`: the half's skin. */
-export function formFace(P, head, { tip, bridgeY, eye, isHers, triangles }) {
-  const dabs = [{ ...BRIDGE, x: 0, y: bridgeY }, ...(isHers ? [...HER_CHIN.map((dab) => ({ ...dab, x: 0, y: tip.y - dab.under })), { ...HER_BROW, x: eye.x, y: eye.y + HER_BROW.over }] : [])];
+/** How far under his nose's tip the place on a man's face is that lies `under` m under this face's own: straight from one of `places` (his, its own) to the next, and on past the last. */
+function asHis(places, under) {
+  const at = Math.max(1, Math.min(places.length - 1, places.findIndex(([, own]) => own >= under) + (under > places.at(-1)[1] ? places.length : 0)));
+  const [[his0, own0], [his1, own1]] = [places[at - 1], places[at]];
+  return his0 + ((under - own0) * (his1 - his0)) / (own1 - own0);
+}
+
+/** The face of the x >= 0 half `P` (m) of a body formed in place. `head(v)`: how much of a vertex is the head's; `tip`: the nose's tip; `bridgeY`: the height of its bridge's middle; `eye`: the middle of a closed eye; `under`: how far under the tip (m) his places are that `PROFILE` names, against its own, from the tip down; `deep` and `wide`: how deep and how wide its lower face is to a grown one's; `snub`: how far back its nose's tip lies; `sockets`: how large its sockets are to a grown one's; `triangles`: the half's skin. */
+export function formFace(P, head, { tip, bridgeY, eye, isHers, triangles, under: places = [[0, 0], [1, 1]], deep = 1, wide = 1, snub = 0, sockets = 1 }) {
+  const dabs = [{ ...BRIDGE, x: 0, y: bridgeY }, { ...SNUB, x: 0, y: tip.y + SNUB.over, forward: -snub }, ...(isHers ? [...HER_CHIN.map((dab) => ({ ...dab, x: 0, y: tip.y - dab.under })), { ...HER_BROW, x: eye.x, y: eye.y + HER_BROW.over }] : [])];
   const face = triangles.filter((corners) => corners.every((v) => head[v] > 0 && P[v * 3 + 2] > FACE_Z && Math.abs(P[v * 3 + 1] - tip.y) < 0.1));
   const column = (y) => frontAt(P, face, eye.x, y);
-  const browY = eye.y + SOCKET.over;
+  const browY = eye.y + SOCKET.over * sockets;
   const [cheek, brow] = [column(tip.y), column(browY)];
   const sinks = new Map();
   for (let v = 0; v < head.length; v++) {
     const [x, y, z] = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]];
     if (head[v] === 0 || z < FACE_Z) continue;
     const own = Math.min(1, head[v]);
-    const under = tip.y - y;
-    const formed = own * smooth(FROM, under) * (1 - smooth(TO, under)) * Math.exp(-((x / WIDE) ** 4));
-    P[v * 3 + 2] += formed * (tip.z - behindTip(under) - x ** 2 / (2 * ROUND) - z);
+    const under = asHis(places, tip.y - y);
+    const formed = own * smooth(FROM, under) * (1 - smooth(TO, under)) * Math.exp(-((x / (WIDE * wide)) ** 4));
+    P[v * 3 + 2] += formed * (tip.z - deep * behindTip(under) - x ** 2 / (2 * ROUND * wide) - z);
     const [out, over] = [x - eye.x, y - eye.y];
-    const inSocket = own * Math.exp(-((out / SOCKET.wide) ** 4) - (over / SOCKET.high) ** 4);
+    const inSocket = own * Math.exp(-((out / (SOCKET.wide * sockets)) ** 4) - (over / (SOCKET.high * sockets)) ** 4);
     if (inSocket > 0.001) {
-      const floor = cheek + ((brow - cheek) * (y - tip.y)) / (browY - tip.y) - SOCKET.deep * Math.exp(-((over / SOCKET.tall) ** 2));
+      const floor = cheek + ((brow - cheek) * (y - tip.y)) / (browY - tip.y) - SOCKET.deep * Math.exp(-((over / (SOCKET.tall * sockets)) ** 2));
       sinks.set(v, inSocket * (floor - column(y)));
     }
     for (const dab of dabs) P[v * 3 + 2] += own * dab.forward * Math.exp(-(((x - dab.x) / dab.wide) ** 2) - ((y - dab.y) / dab.tall) ** 2);
