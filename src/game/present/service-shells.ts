@@ -32,6 +32,7 @@ const DOOR_STEEL = 0x9aa3a8;
 const DOOR_IN = 0.12;
 const SLAT_TALL = 0.155;
 const ORIGIN = new THREE.Vector3();
+/** Each begins with `SERVICE_BODY`, and so do its parts' names: the distance detail leaves them on. */
 const SHELL_NAMES = ["service-bus", "service-truck", "service-sweeper", "service-tow", "service-ambulance"] as const;
 const SWEEPER_SHELL = 2;
 const TOW_SHELL = 3;
@@ -53,7 +54,8 @@ function bothSides(z0: number, z1: number, y0: number, y1: number, colour: numbe
 function busBody(): Piece[] {
   return [
     hull([[-0.62, 0.8], [-0.62, 1.74], [0.38, 1.74], [0.05, 2.42], [-2.3, 2.42], [-2.34, 0.8]], BUS_WHITE, MAT.CAR_PAINT),
-    bothSides(-2.3, -0.64, 1.08, 1.2, BUS_BLUE, MAT.CAR_PAINT),
+    // A plain blue: under the clear coat the sky washes it out.
+    bothSides(-2.3, -0.64, 1.08, 1.2, BUS_BLUE, MAT.PAINTED_METAL),
     bothSides(-2.18, -1.76, 1.38, 2.05, GLASS, MAT.GLASS),
     bothSides(-1.68, -1.26, 1.38, 2.05, GLASS, MAT.GLASS),
     [box(0.04, 0.67, 0.42, HALF_WIDTH, 1.715, -0.93), GLASS, MAT.GLASS],
@@ -237,9 +239,16 @@ function ambulanceDoor(side: number): Piece[] {
 const WORD = [0, 0.02, 0.8, 0.98] as const;
 const STAR = [0.8, 0, 1, 1] as const;
 
-/** The lettering's sheet: AMBULANCE in red beside a blue star of life, on nothing: the paint of the box shows between. */
+/** The lettering is drawn from this alpha up. */
+const LETTERS_FROM = 0.05;
+
+/** The lettering's sheet: AMBULANCE in red beside a blue star of life, on nothing: the paint of the box shows between. The bare ground is a breath of either's colour, under `LETTERS_FROM`, so an edge blends into that and not into black. */
 function ambulanceLettering(): THREE.MeshStandardMaterial {
   const map = canvasTexture(1280, 256, (ctx) => {
+    ctx.fillStyle = "rgba(196, 36, 43, 0.02)";
+    ctx.fillRect(0, 0, 1024, 256);
+    ctx.fillStyle = "rgba(31, 79, 163, 0.02)";
+    ctx.fillRect(1024, 0, 256, 256);
     ctx.fillStyle = "#c4242b";
     ctx.textAlign = "center";
     ctx.font = "bold 190px sans-serif";
@@ -260,7 +269,7 @@ function ambulanceLettering(): THREE.MeshStandardMaterial {
     ctx.stroke();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   });
-  return tagMaterial(new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, roughness: 0.55, metalness: 0.1 }), MAT.PAINTED_METAL);
+  return tagMaterial(new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, alphaTest: LETTERS_FROM, roughness: 0.55, metalness: 0.1 }), MAT.PAINTED_METAL);
 }
 
 /** A piece of the lettering, `wide` by `high` m, facing +z at the middle; `mirrored`: as it reads right in a mirror. */
@@ -396,6 +405,8 @@ export class RollerDoor {
   }
 }
 
+const shownToCamera = (part: THREE.Object3D): void => part.layers.enable(0);
+
 type Shelled = Pick<DeformableCar, "group" | "crashed" | "deform"> & Partial<Pick<DeformableCar, "sirenLamps" | "litSiren" | "paintRoughness">>;
 
 const NO_CAR = -1;
@@ -459,6 +470,7 @@ export class ServiceShells {
     this.flashes = [RED_FLASH, BLUE_FLASH].map((colour, blue) => {
       const lit = mergeGeometries(flasherLenses(blue === 0 ? 1 : -1, 0.02).map((lens) => lens.toNonIndexed()))!;
       const mesh = new THREE.Mesh(lit, tagMaterial(new THREE.MeshStandardMaterial({ color: colour, emissive: colour, emissiveIntensity: FLASH_GAIN }), MAT.PLASTIC));
+      mesh.name = `${ambulanceShell.name}-flash`;
       mesh.visible = false;
       ambulanceShell.add(mesh);
       this.bends[AMBULANCE_SHELL]!.push(bendsOf(lit, []));
@@ -467,17 +479,19 @@ export class ServiceShells {
     const lamp = cyl(0.065, 0.075, 2.01, 2.13, 10);
     this.lamps = [-0.4, 0.4].map((x) => {
       const mesh = new THREE.Mesh(lamp, this.lampGlow);
+      mesh.name = `${SHELL_NAMES[TOW_SHELL]}-lamp`;
       mesh.position.set(x, 0, -0.68);
       this.shells[TOW_SHELL]!.add(mesh);
       return mesh;
     });
     this.beacon = new THREE.Mesh(lamp, this.lampGlow);
+    this.beacon.name = `${SHELL_NAMES[SWEEPER_SHELL]}-beacon`;
     this.beacon.position.set(0, 0.18, -0.86);
     this.shells[SWEEPER_SHELL]!.add(this.beacon);
     if (typeof document === "undefined") return;
     const lettering = withDoors(mergeGeometries(boxLettering())!, doorLettering(1), doorLettering(-1));
     const words = new THREE.Mesh(lettering.geometry, ambulanceLettering());
-    words.name = "service-ambulance-lettering";
+    words.name = `${ambulanceShell.name}-lettering`;
     ambulanceShell.add(words);
     this.words = words;
     this.bends[AMBULANCE_SHELL]!.push(bendsOf(lettering.geometry, lettering.leaves));
@@ -513,6 +527,8 @@ export class ServiceShells {
       if (shell.parent !== car.group) {
         car.group.add(shell);
         shell.visible = true;
+        // The car it was on may have been far off, its small parts off the camera's layer.
+        shell.traverse(shownToCamera);
       }
       // Its paint is scuffed as its car's is.
       if (car.paintRoughness !== undefined) shell.material.roughness = car.paintRoughness;

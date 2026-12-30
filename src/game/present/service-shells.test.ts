@@ -72,8 +72,8 @@ describe("given the bus's and the rubbish truck's bodies in the game's scene, wh
       painted.push(coloursOf(shell));
       expect(coloursOf(trim), `${trim.name}: its glass or rubber`).toMatch(/18212a|15171a/);
     }
-    // White and blue; two greens; two yellows; the garage's blue; white and red.
-    expect(painted.join(", ")).toBe("1f5fa8 e9ecef, 24553a 2f6b46, b98814 e0a81c, 1f4f8f, c4242b f4f4f2");
+    // White; two greens; two yellows; the garage's blue; white and red.
+    expect(painted.join(", ")).toBe("e9ecef, 24553a 2f6b46, b98814 e0a81c, 1f4f8f, c4242b f4f4f2");
   });
 
   // mutation: sed -i 's/^      if (car.paintRoughness !== undefined) shell.material.roughness = car.paintRoughness;/      void car.paintRoughness;/' src/game/present/service-shells.ts
@@ -82,6 +82,19 @@ describe("given the bus's and the rubbish truck's bodies in the game's scene, wh
     car.setPaintRoughness(0.8);
     shells.update([car], Int32Array.of(0, NONE, NONE, NONE));
     expect(shells["shells"].slice(0, 2).map(({ material }) => material.roughness).join(), "the bus's and the truck's").toBe("0.8,0.42");
+    shells.update(cars, Int32Array.of(NONE, NONE, NONE, NONE));
+  });
+
+  // mutation: sed -i 's/^        shell.traverse(shownToCamera);/        void shownToCamera;/' src/game/present/service-shells.ts
+  it("when the car a body is on drives off so far that its small parts leave the camera, and another car then becomes that service, then the camera sees every part of the body on it", () => {
+    shells.update(cars, Int32Array.of(NONE, NONE, NONE, 0));
+    const tow = cars[0]!.group.getObjectByName("service-tow")!;
+    tow.traverse((part) => part.layers.disable(0));
+    shells.update(cars, Int32Array.of(NONE, NONE, NONE, 1));
+    let unseen = 0;
+    tow.traverse((part) => void (unseen += part.layers.isEnabled(0) ? 0 : 1));
+    expect(tow.parent, "on car 1").toBe(cars[1]!.group);
+    expect(unseen, "parts the camera does not see").toBe(0);
     shells.update(cars, Int32Array.of(NONE, NONE, NONE, NONE));
   });
 
