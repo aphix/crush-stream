@@ -141,7 +141,7 @@ export abstract class EngineScenes extends EngineMinigames {
   /** Scene picker (HUD, keys): every pick goes through here; picking the scene in play (or on its way) goes back to the fleet. The switch waits for the transition's black frame, and a pick mid-transition retargets it. */
   protected setScene(next: SceneId): void {
     // A room refuses the single-player scenes; a public room, which runs the race or derby its name says, refuses Survival too (a private room's host may run it as a team). A host in the lobby picks its game in the session panel, not here.
-    if (this.net.client || this.net.status().gate !== null || (this.net.role !== "off" && (SOLO_SCENES[next] || (next === "survival" && this.net.status().public !== null)))) return;
+    if (this.net.client || this.net.status().gate !== null || (this.net.inRoom && (SOLO_SCENES[next] || (next === "survival" && this.net.status().public !== null)))) return;
     if (next === (this.sceneFade.pending ?? this.sceneId)) next = "fleet";
     if (this.fadeScenes && !this.warming) {
       this.sceneFade.request(next);
@@ -152,7 +152,7 @@ export abstract class EngineScenes extends EngineMinigames {
   protected stepSceneFade(wallDt: number): void {
     const fade = this.sceneFade;
     // The Lab and the garage are single player: a room (hosted or joined) takes the player back to the fleet. So does a guest's own Survival run: a hosted one is the host's.
-    if ((SOLO_SCENES[this.sceneId] || (this.sceneId === "survival" && this.net.client && !this.race.mirrored)) && this.net.role !== "off") {
+    if ((SOLO_SCENES[this.sceneId] || (this.sceneId === "survival" && this.net.client && !this.race.mirrored)) && this.net.inRoom) {
       this.setRace(false);
       if (SOLO_SCENES[this.sceneId]) {
         // A pick's own steps (`applyScene`): the free eye and a scene's lens go with it, and the scene's lights and props (`leaveScene`).
@@ -223,7 +223,7 @@ export abstract class EngineScenes extends EngineMinigames {
     }
     // The garage holds the player's car alone: the fleet's others are freed, not parked off the set where a camera could still go.
     if (next === "garage") this.dropCars(1);
-    if (next === "race" || next === "survival") this.setRace(true, next === "survival", false, next === "survival" && menu && this.net.role === "off");
+    if (next === "race" || next === "survival") this.setRace(true, next === "survival", false, next === "survival" && menu && !this.net.inRoom);
     else if (next === "openworld") this.enterOpenWorld();
     else this.sceneId = next;
     // The smaller, tighter modes (the Range with its Mini games, the derby) default to the far chase: more of the place in view. A view the player picked stays.

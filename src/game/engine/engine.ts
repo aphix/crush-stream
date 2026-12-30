@@ -919,7 +919,7 @@ export class CrashEngine extends EngineGarage {
     return new OpenWorldDirector({
       inOpenWorld: () => this.showOpenWorld,
       isClient: () => this.net.client,
-      inRoom: () => this.net.role !== "off",
+      inRoom: () => this.net.inRoom,
       seed: () => this.sceneSeed,
       mindsAuto: () => this.mindsAuto(),
       tier: () => (this.deviceClass !== "desktop" ? POPULATION_TIER.phone : this.cine.tier === "ultra" || this.ultraWanted ? POPULATION_TIER.ultra : POPULATION_TIER.desktop),
@@ -2335,7 +2335,7 @@ export class CrashEngine extends EngineGarage {
     if (this.rivals.useTier(this.cine.tier, this.deviceClass)) for (let i = 0; i < this.cars.length; i++) this.dressCar(this.cars[i]!);
     // The new scene's sim waits behind the transition's black (a slow first-use warm-up would play its opening unseen).
     // Local presentation only: a netplay session or the results replay owns time, so they never wait.
-    const held = this.layingOut || (this.sceneFade.holding && this.net.role === "off" && !this.highlights.playing);
+    const held = this.layingOut || (this.sceneFade.holding && !this.net.inRoom && !this.highlights.playing);
 
     // The results reel lives until its race is left or the next one sets up (a client's host may start it). Not "until
     // the phase leaves finished": a client's race state comes 5 times a second, unreliably, so the host's reel (reliable,
@@ -2707,7 +2707,7 @@ export class CrashEngine extends EngineGarage {
   /** A pile Auto films in a race nobody drives, watched alone, slows time under the Slow-mo setting; time is back at its pace as soon as any of that ends. */
   private slowForPile(wallDt: number): void {
     const c = this.clock;
-    const offered = this.race.active && this.net.role === "off" && this.autoSlomo && c.userTimeScale === null && this.seat.mode === "follow" && !this.view.flying;
+    const offered = this.race.active && !this.net.inRoom && this.autoSlomo && c.userTimeScale === null && this.seat.mode === "follow" && !this.view.flying;
     const slow = this.pileSlomo.step(offered && this.race.pileOnScreen, this.race.blowOnScreen, wallDt) && offered;
     if (slow) c.targetScale = PILE_SLOMO.scale;
     else if (this.slowedForPile) c.targetScale = c.userTimeScale ?? 1;

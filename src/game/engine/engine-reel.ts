@@ -206,7 +206,7 @@ export abstract class EngineReel extends EngineInput {
    * is part of it: its standings are gone, so the reel option is not offered where the campaign is shared (a room). A tap, Esc or B leaves the reel at once.
    */
   private async playCampaignReel(): Promise<void> {
-    if (!this.race.campaignFinale || this.net.role !== "off") return;
+    if (!this.race.campaignFinale || this.net.inRoom) return;
     const clips = this.campaignClips.top(this.race.campaignWinners());
     if (clips.length === 0) return;
     this.lowerPodium();
@@ -277,7 +277,7 @@ export abstract class EngineReel extends EngineInput {
 
   protected reelHud(): Pick<RaceHud, "reel" | "solo" | "eyes" | "shown" | "saved" | "outdated" | "autoPurge" | "podium" | "campaignReel"> {
     this.savedList ??= { ...listSaved(), autoPurge: autoPurge() };
-    const reel = this.race.campaignFinale && this.net.role === "off" ? Math.min(CAMPAIGN_REEL_CLIPS, this.campaignClips.clips.length) : 0;
+    const reel = this.race.campaignFinale && !this.net.inRoom ? Math.min(CAMPAIGN_REEL_CLIPS, this.campaignClips.clips.length) : 0;
     return { ...this.highlights.hud(), ...this.savedList, podium: this.podium.hud(reel), campaignReel: reel };
   }
 
