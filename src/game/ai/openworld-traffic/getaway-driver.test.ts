@@ -95,10 +95,11 @@ function boxedIn({ field, traffic, clock, id, car }: Getaway, seconds: number, g
   return { away: wayFrom(car, x, z), gaveUpAfter };
 }
 
-/** `people` cross the street before her both ways, one after the other `apart` s after the last at `pace` m/s, tried for every moment the first sets out: the nearest (m) any of them came to her moving car's body, her longest stand (s) and how far (m) off the middle of the street she came. */
-function crossed(people: number, apart: number, pace: number): { nearest: number; longest: number; aside: number } {
+const BEFORE_HER = 3;
+/** `people` cross the street before her both ways, one after the other `apart` s after the last at `pace` m/s, tried for every moment the first sets out: the nearest (m) any of them came to her moving car's body, her longest stand (s), the longest with none of them within `BEFORE_HER` m of her line (s), how far (m) off the middle of the street she came and her least speed (m/s, less than 0 backwards). */
+function crossed(people: number, apart: number, pace: number): { nearest: number; longest: number; idle: number; aside: number; least: number } {
   const at = ON_COURSE.z + 40;
-  const seen = { nearest: Infinity, longest: 0, aside: 0 };
+  const seen = { nearest: Infinity, longest: 0, idle: 0, aside: 0, least: Infinity };
   for (let sets = -5; sets <= 3; sets += 0.5) {
     const { field, traffic, clock, car } = onCourse();
     const { boxHalf, junctionX } = traffic.network;
@@ -107,6 +108,7 @@ function crossed(people: number, apart: number, pace: number): { nearest: number
     traffic.setPeople(them);
     const from = clock.seconds;
     let stands = 0;
+    let idles = 0;
     let isPast = false;
     runSeconds(field, traffic, clock, 20, () => {
       const { x, z } = car.group.position;
@@ -123,8 +125,11 @@ function crossed(people: number, apart: number, pace: number): { nearest: number
         if (them.shown[one] === 1 && Math.abs(car.speed) > 1.5) seen.nearest = Math.min(seen.nearest, bodyGap(car, them.x[one]!, them.z[one]!));
       }
       stands = Math.abs(car.speed) < 1 ? stands + STEP_SECONDS : 0;
+      idles = stands > 0 && !them.x.some((theirs, one) => them.shown[one] === 1 && Math.abs(theirs - x) < BEFORE_HER) ? idles + STEP_SECONDS : 0;
+      seen.idle = Math.max(seen.idle, idles);
       seen.longest = Math.max(seen.longest, stands);
       seen.aside = Math.max(seen.aside, Math.abs(x - middle));
+      seen.least = Math.min(seen.least, car.speed);
     });
   }
   return seen;
@@ -452,10 +457,13 @@ describe("given somebody on the run at the wheel of a stolen car", () => {
   });
 
   // mutation: sed -i 's/^    if (this.isCrossedBefore(self)) return false;$//' src/game/ai/openworld-traffic/getaway-driver.ts
-  it("when a crowd streams across before her, then she lets them by rather than shove about among them: she touches nobody and stays on the road", () => {
-    const { nearest, longest, aside } = crossed(8, 0.9, 1);
+  // mutation: sed -i 's/^    if (this.goesRound\[id\] === 0) this.wedge.watch(/    this.wedge.watch(/' src/game/ai/openworld-traffic/traffic-driver.ts
+  it("when a crowd streams across before her, then she lets them by rather than shuttle about among them: she touches nobody, never rolls back, stays on the road and is off as soon as the last is by", () => {
+    const { nearest, idle, aside, least } = crossed(8, 0.9, 1);
     expect(nearest, "from her moving car to the nearest of them (m)").toBeGreaterThan(0);
-    expect(longest, "her longest stand (s)").toBeLessThan(3);
+    expect(least, "her least speed (m/s)").toBeGreaterThanOrEqual(0);
+    // How long she stands is up to them: they leave her no gap. With nobody before her she has no reason to.
+    expect(idle, "her longest stand with nobody before her (s)").toBeLessThan(0.5);
     expect(aside, "how far off the middle of the street she came (m)").toBeLessThan(5.5);
   });
 

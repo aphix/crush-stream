@@ -324,7 +324,8 @@ export class TrafficDriver {
     if (this.pedals.latch(id, stop ? Infinity : along - target, BRAKE_ON, BRAKE_OFF)) out.brake = stop ? 1 : clamp((along - target + BRAKE_OFF) / BRAKE_SPAN, 0, 1);
     else out.throttle = clamp(target / DRIVE.maxFwd + (target - along) * 0.15, 0, 1);
     this.pedals.shape(id, out, dt);
-    this.wedge.watch(id, self.x, self.z, dt, out);
+    // Whoever goes round people brakes for them after this: with her foot still down here she would pass for wedged and shoot backwards. `GetawayDriver.isBoxedIn` sees when she really is.
+    if (this.goesRound[id] === 0) this.wedge.watch(id, self.x, self.z, dt, out);
     return out;
   }
 
