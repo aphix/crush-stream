@@ -4,6 +4,7 @@ import { FACADE_FACE, OPEN_SIDE } from "./facade-windows.ts";
 import { buildingHeight, levelsOf } from "./interior-kinds.ts";
 import { drawnHalf, homeFrontages, type Frontage } from "./openworld-facade-solids.ts";
 import type { Lots, Rect } from "./openworld-layout.ts";
+import { rangeBoxesOf, rangeSiteOf } from "./roof-range.ts";
 import { PLACE_NAMES } from "./openworld-programme.ts";
 import { IRON_BAR, LADDER, overRoof, ROOF_KIT, roofBoxesOf, roofPoint, roofsOf, type Roof, type RoofBox } from "./openworld-roofs.ts";
 import { AISLE_STRIDE, ROOF_SPOT_STRIDE, SECTOR, WAY, type OpenWorldMap, type Place, type WayKind } from "./walk-graph.ts";
@@ -145,8 +146,7 @@ export function roofSpotsOf(roof: Roof, guests = false): Float32Array {
   }));
 }
 
-/** The way over a roof from its hatch to its spots: she steps out this far (m) from its middle, and goes round the chairs, this far beside them by the party wall and by the middle, turning this far behind them and again this far before them. */
-const HATCH_STEP = 0.9;
+/** The way over a roof from its hatch to its spots goes round the chairs, this far (m) beside them by the party wall and by the middle, turning this far behind them and again this far before them. */
 const ROUND_CHAIRS = { byWall: 0.32, byMiddle: 0.42, behind: 0.8, before: 0.8 } as const;
 /** Whoever sits stands this far (m) before the chair first. */
 const CHAIR_BEFORE = 0.55;
@@ -162,7 +162,7 @@ export function roofWaysOf(roof: Roof, spots: Float32Array): Float32Array {
     nodes.push(at.x, at.z, parent, parent < 0 ? 0 : detAtan2(nodes[up]! - at.x, nodes[up + 1]! - at.z));
     return nodes.length / AISLE_STRIDE - 1;
   };
-  const out = add(hatch.x, hatch.back - HATCH_STEP, -1);
+  const out = add(hatch.x, hatch.back - hatch.step, -1);
   const lanes = [Math.min(...chairs.x) - chairs.half - ROUND_CHAIRS.byWall, Math.max(...chairs.x) + chairs.half + ROUND_CHAIRS.byMiddle] as const;
   const [left, right] = lanes.map((x) => add(x, chairs.back - ROUND_CHAIRS.before, add(x, chairs.back + ROUND_CHAIRS.behind, out)));
   for (let at = 0; at < spots.length; at += ROOF_SPOT_STRIDE) {
@@ -259,8 +259,10 @@ export function roofSolidsOf(lots: Pick<Lots, "buildings" | "places" | "backdrop
   const wayOn = new Map(lots.ways.map((way) => [way.roof, way]));
   const frontageAt = new Map<string, Frontage>();
   for (const place of lots.places.slice(0, lots.backdropStart)) for (const frontage of homeFrontages([place])) frontageAt.set(`${place.x},${place.z}`, frontage);
-  return roofsOf(lots).map((roof, at) => {
+  const roofs = roofsOf(lots);
+  const range = rangeSiteOf(lots.places, roofs);
+  return roofs.map((roof, at) => {
     const way = wayOn.get(at);
-    return { roof, boxes: [...roofBoxesOf(roof, ladderAcross(way, roof), frontageAt.get(`${roof.x},${roof.z}`) ?? null), ...(way === undefined ? [] : wayBoxesOf(way))] };
+    return { roof, boxes: [...roofBoxesOf(roof, ladderAcross(way, roof), frontageAt.get(`${roof.x},${roof.z}`) ?? null), ...(way === undefined ? [] : wayBoxesOf(way)), ...rangeBoxesOf(range, at, roof)] };
   });
 }

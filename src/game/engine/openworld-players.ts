@@ -309,9 +309,11 @@ export class OpenWorldPlayers {
     this.staggerUntil[car] = crowdSeconds + STAGGER_HOLD_S;
   }
 
-  /** Authority: player `car` ran down, shot or knocked out somebody at crowd second `crowdSeconds`. */
-  harm(car: number, crowdSeconds: number): void {
+  /** Authority: player `car` ran down, shot or knocked out somebody at crowd second `crowdSeconds`. False while people still speak of the last time. */
+  harm(car: number, crowdSeconds: number): boolean {
+    const isNew = crowdSeconds >= this.harmUntil[car]!;
     this.harmUntil[car] = crowdSeconds + TROUBLE_S;
+    return isNew;
   }
 
   /** Whether player `car` did harm lately: by this machine's own word at the authority, by his record in `frame` on a guest's (`guest`). */

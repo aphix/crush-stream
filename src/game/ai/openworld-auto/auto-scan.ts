@@ -6,6 +6,7 @@ import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, FLAG, RESIDENT_INT, RESIDENT_INT
 import type { CivilianCrowd } from "../civilians/civilian-crowd.ts";
 import { chestY, type LookText } from "../civilians/civilian-look.ts";
 import { buildingLines, civilianLine, historyLines, moodOf } from "../civilians/civilian-mood.ts";
+import { rumorLines } from "../civilians/rumor-words.ts";
 import { EVENT_CODE } from "../civilians/civilian-names.ts";
 import { type CityState, isDownAt } from "../civilians/civilian-state.ts";
 import { DOG, dogName } from "../civilians/dog-table.ts";
@@ -361,7 +362,7 @@ export class OpenWorldScan {
     const { capacity, dogs } = crowd.state;
     if (resident >= capacity) return { title: `${dogName(dogs.get(resident - capacity, DOG.name))}${crowd.poses.shown[resident] === 1 ? "" : " - knocked down"}`, lines: [] };
     const doing = crowd.poses.shown[resident] === 1 ? activityLine(crowd.poses.activity[resident]!) : null;
-    const history = historyLines(crowd.state, resident);
+    const history = [...rumorLines(crowd.state, resident, tick), ...historyLines(crowd.state, resident)];
     return { title: civilianLine(crowd.state, resident, tick), lines: doing === null ? history : [doing, ...history] };
   }
 

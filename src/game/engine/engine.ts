@@ -52,6 +52,7 @@ import { checkUploads, uploadCheckAsked } from "./upload-check.ts";
 import { DebrisSystem, SparkSystem, GlassDotSystem, TireSmokeSystem } from "../present/engine-fx.ts";
 import { Fountains } from "./engine-fountains.ts";
 import { GameAudio, type AmbientScene } from "../present/game-audio.ts";
+import { GolfBallArt } from "../present/golf-ball-art.ts";
 import { propSoundMat } from "../present/hit-sound.ts";
 import { AudioFeed, FIBREGLASS } from "./engine-audio-feed.ts";
 import { AudioEffects } from "./engine-audio-effects.ts";
@@ -73,6 +74,7 @@ import { IMPACT_LIGHT_REACH } from "./engine-core.ts";
 import { HandGuns } from "./engine-hand-gun.ts";
 import type { RacePhase } from "../match/types.ts";
 import { COUNTDOWN } from "../match/session.ts";
+import { CRACKS, GOLF_BALLS } from "./openworld-golf.ts";
 import { OpenWorldLoads } from "./openworld-loads.ts";
 import { HAND } from "../net/act-codec.ts";
 import { DROPPED_OVER, RemoteHands } from "./engine-remote-hands.ts";
@@ -118,6 +120,7 @@ import { layOnGround } from "../vehicle/car-air-points.ts";
 import { LAYOUT, OPENWORLD_ID } from "../world/openworld/openworld-constants.ts";
 import { openWorldGeometry } from "../world/openworld/openworld-layout.ts";
 import { buildRoadNetwork } from "../world/openworld/openworld-roads.ts";
+import { TEES } from "../world/openworld/roof-range.ts";
 import { CivilianArt } from "../present/civilian-art.ts";
 import { CrowdSteps } from "../present/snow-steps.ts";
 import { DrawnFloor } from "../present/civilian-pose.ts";
@@ -893,11 +896,19 @@ export class CrashEngine extends EngineGarage {
     this.aimMirror();
   }
 
-  /** WebGPU: the street for the watched car's paint, chrome and glass, where the tier mirrors it. A phone's High keeps the sky alone: the mirror's quarter of a millisecond is a desktop's. */
+  /** WebGPU: the street for paint, chrome, glass and wet ground, where the tier mirrors it. A phone's High keeps the sky alone: the mirror's quarter of a millisecond is a desktop's. */
   private aimMirror(): void {
     const { tier } = this.cine;
     const shown = tier === "ultra" || (tier === "high" && !this.stage.phone);
-    this.webgpu?.mirror.aim(this.reflections ? this.race.courseGroup : null, this.watchedCar()?.group.position ?? null, shown);
+    this.webgpu?.mirror.aim(this.reflections ? this.race.courseGroup : null, this.mirrorFocus(), shown);
+  }
+
+  /** The ground under what the shot shows: a street mirrored from anywhere else, as from the parked car of a player on foot, shows houses that do not stand there. Null: a reel between two clips. */
+  private mirrorFocus(): THREE.Vector3 | null {
+    if (this.highlights.playing) return this.watchedCar()?.group.position ?? null;
+    const { x, y, z } = this.shadeFocus();
+    const floor = activeGround().heightAt(x, z, y);
+    return _p.set(x, floor === NO_FLOOR ? y : floor, z);
   }
 
   /** The open world's dummies' world as the bodies see it, shared by the bodies and the walker's host drag. */
@@ -926,7 +937,7 @@ export class CrashEngine extends EngineGarage {
     return new OpenWorldDirector({
       inOpenWorld: () => this.showOpenWorld,
       isClient: () => this.net.client,
-      inRoom: () => this.net.role !== "off",
+      inRoom: () => this.net.inRoom,
       seed: () => this.sceneSeed,
       mindsAuto: () => this.mindsAuto(),
       tier: () => (this.deviceClass !== "desktop" ? POPULATION_TIER.phone : this.cine.tier === "ultra" || this.ultraWanted ? POPULATION_TIER.ultra : POPULATION_TIER.desktop),
@@ -1303,6 +1314,12 @@ export class CrashEngine extends EngineGarage {
         interiors.onSolids((boxes) => this.ragdolls.setFixedBoxes(boxes));
         return interiors;
       },
+      makeGolfBalls: () => {
+        const art = new GolfBallArt(GOLF_BALLS, TEES.length, CRACKS);
+        this.scene.add(art.mesh, art.panes);
+        this.queueWarm();
+        return art;
+      },
     });
   }
 
@@ -1353,7 +1370,7 @@ export class CrashEngine extends EngineGarage {
 
   /** The open world's traffic car put away far off the course: hidden, still, and not simulated (`EPICENTER.storedSkip`). */
   private storeTrafficCar(car: DeformableCar, id: number, atOnce = false): void {
-    // A wreck towed away goes first, as the wreck it is; `fadeFrame` stores it once it has gone.
+    // A wreck towed away goes first, as the wreck it is; `storeCleared` stores it once it has gone.
     if (!atOnce && car.crashed && car.group.visible && this.carFades.clear(id, car)) return;
     car.stored = true;
     car.group.visible = false;
@@ -1468,12 +1485,6 @@ export class CrashEngine extends EngineGarage {
   /** A name in the thoughts or society panel was clicked: the camera goes to resident `resident` and stays with her (`OpenWorld.watchPerson`). */
   watchPerson(resident: number): void {
     if (this.showOpenWorld && this.openWorld.watchPerson(resident)) this.emitHud();
-  }
-
-  /** The society panel's stat was picked (`PEOPLE_STATS`, -1: none): its list and Q/E go from who has most of it to who has least. */
-  sortPeople(stat: number): void {
-    this.openWorld.thoughts.sortPeople(stat);
-    this.emitHud();
   }
 
   /** Where the thought labels of the people `ids` go on a `width` x `height` (px) page (`OpenWorldThoughts.lay`). */
@@ -1735,11 +1746,15 @@ export class CrashEngine extends EngineGarage {
     this.fadeDoors.begin();
     if (!this.race.active || this.highlights.playing) this.carFades.forget();
     else if (this.carFades.frame(this.live(), wallDt, this.camera.position, this.seat.mode === "drive" && !this.autoCamOn ? this.seat.carIndex : -1, this.dueIn)) this.blink();
-    const cars = this.live();
-    for (let id = 0; id < cars.length; id++) if (this.carFades.isCleared(id)) this.storeTrafficCar(cars[id]!, id, true);
     this.ragdolls.fadeFrame(wallDt, this.fadeDoors);
     if (this.showOpenWorld) this.openWorld.fadeFrame(wallDt, this.fadeDoors);
     this.fadeDoors.end();
+  }
+
+  /** The wrecks that have gone are put away: once the frame has given every car its own pose back, or that would stand them, whole again, where they were towed from. */
+  private storeCleared(): void {
+    const cars = this.live();
+    for (let id = 0; id < cars.length; id++) if (this.carFades.isCleared(id)) this.storeTrafficCar(cars[id]!, id, true);
   }
 
   /** The cars the wheel, lamp and part batches draw (instanced, not meshes of the car): the field's, the podium's own while it stands (it hides the field), and the showcase's set in its scene. */
@@ -2039,6 +2054,7 @@ export class CrashEngine extends EngineGarage {
       driven: (car) => world.cityDrives(car) && !(this.net.client && car === this.drivenCar()),
       riders: (car) => world.cityRiders(car),
       nerve: (car, out) => world.driverNerve(car, out),
+      crew: (car, actor) => world.crewSays(car, actor),
       threat: (actor) => this.isThreat(actor),
       putOut: (car, seat, how) => world.putOut(car, seat, how),
       behave: (car, manner, seconds) => world.behaveDriver(car, manner, seconds),
@@ -2357,7 +2373,7 @@ export class CrashEngine extends EngineGarage {
     if (this.rivals.useTier(this.cine.tier, this.deviceClass)) for (let i = 0; i < this.cars.length; i++) this.dressCar(this.cars[i]!);
     // The new scene's sim waits behind the transition's black (a slow first-use warm-up would play its opening unseen).
     // Local presentation only: a netplay session or the results replay owns time, so they never wait.
-    const held = this.layingOut || (this.sceneFade.holding && this.net.role === "off" && !this.highlights.playing);
+    const held = this.layingOut || (this.sceneFade.holding && !this.net.inRoom && !this.highlights.playing);
 
     // The results reel lives until its race is left or the next one sets up (a client's host may start it). Not "until
     // the phase leaves finished": a client's race state comes 5 times a second, unreliably, so the host's reel (reliable,
@@ -2529,7 +2545,7 @@ export class CrashEngine extends EngineGarage {
     lapPart(PART.camera);
     this.openWorld.mindsSetting = this.minds;
     this.openWorld.weatherSetting = this.weather;
-    this.openWorld.thoughts.show(this.showThoughts, this.showSociety);
+    this.openWorld.thoughts.show(this.showThoughts, this.showSociety, this.peopleStat);
     this.openWorld.frame(wallDt);
     if (this.showGarage) this.garage?.frame(wallDt);
     if (this.showLastTen) this.moments.note(this.elapsedWall, this.readMoment);
@@ -2595,6 +2611,7 @@ export class CrashEngine extends EngineGarage {
     this.renderMs = performance.now() - drawAt;
     this.tierWorkMs = takeTierWork();
     this.blend.restore();
+    this.storeCleared();
     this.race.readFinish(); // after the restore: the blend draws skins between two steps, and the finish keeps the sim's
     this.hudAcc += wallDt;
     if (this.hudAcc > (this.clock.timeScale < 0.5 ? 0.05 : 0.12)) {
@@ -2732,7 +2749,7 @@ export class CrashEngine extends EngineGarage {
   /** A pile Auto films in a race nobody drives, watched alone, slows time under the Slow-mo setting; time is back at its pace as soon as any of that ends. */
   private slowForPile(wallDt: number): void {
     const c = this.clock;
-    const offered = this.race.active && this.net.role === "off" && this.autoSlomo && c.userTimeScale === null && this.seat.mode === "follow" && !this.view.flying;
+    const offered = this.race.active && !this.net.inRoom && this.autoSlomo && c.userTimeScale === null && this.seat.mode === "follow" && !this.view.flying;
     const slow = this.pileSlomo.step(offered && this.race.pileOnScreen, this.race.blowOnScreen, wallDt) && offered;
     if (slow) c.targetScale = PILE_SLOMO.scale;
     else if (this.slowedForPile) c.targetScale = c.userTimeScale ?? 1;

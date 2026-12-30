@@ -469,3 +469,30 @@ describe("given the open world with Scale on Auto", () => {
     }
   });
 });
+
+describe("given a wreck at the curb that the city has cleared away", () => {
+  /** Frames that end between two steps of the sim, as a player's nearly always do. */
+  const SCREEN_HZ = 144;
+
+  it("when it has gone, then nobody who is told only where the cars are, a guest or a clip, sees a whole car where the wreck was", () => {
+    if (!hud.get().openworld) engine["setScene"]("openworld");
+    runSeconds(engine, 3);
+    const cars = engine["live"]();
+    const kerb = engine["openWorld"]["traffic"]!["kerb"];
+    const id = cars.findIndex((other, at) => at > 0 && kerb.holds(at) && !other.stored);
+    expect(id, "control: a parked car of the city is near").toBeGreaterThan(0);
+    const wreck = cars[id]!;
+    wreck.disable();
+    engine["storeTrafficCar"](wreck, id);
+    expect([wreck.stored, wreck.group.visible], "control: it is going").toEqual([false, true]);
+    let between = 0;
+    for (let frame = 0; frame < SCREEN_HZ && !wreck.stored; frame++) {
+      engine.advance(1 / SCREEN_HZ, { frameDt: 1 / SCREEN_HZ });
+      between = engine.pace.alpha;
+    }
+    expect([wreck.stored, wreck.group.visible, wreck.crashed], "control: gone, and whole again").toEqual([true, false, false]);
+    expect(between, "control: that frame ended between two steps").toBeLessThan(1);
+    const { x, z } = wreck.group.position;
+    expect(engine["race"].stored(id, x, z), `put away, it stands at (${x.toFixed(1)}, ${z.toFixed(1)})`).toBe(true);
+  });
+});

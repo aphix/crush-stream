@@ -218,7 +218,7 @@ function ScenePanels({ state, engine, touch }: HudProps & { touch: boolean }) {
       {state.derby && state.derbyBoard.length > 0 ? <DerbyBoard board={state.derbyBoard} engine={engine} /> : null}
       <PersonLinks people={state.people} engine={engine}>
         {state.mind ? <MindPanel mind={state.mind} /> : <LookPanel lookAt={state.lookAt} />}
-        {state.society ? <SocietyPanel society={state.society} /> : null}
+        {state.society ? <SocietyPanel society={state.society} stat={state.peopleStat} /> : null}
       </PersonLinks>
     </>
   );

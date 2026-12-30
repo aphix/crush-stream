@@ -11,7 +11,7 @@ import { publicKindOf } from "./scene-picks.ts";
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 const OFFLINE: NetStatus = {
-  role: "off", public: null, finding: false, room: "", tx: "rtc", selfId: "", car: -1, lobby: null, nextIn: null, autoNext: null, gate: null,
+  role: "off", public: null, finding: false, waits: false, room: "", tx: "rtc", selfId: "", car: -1, lobby: null, nextIn: null, autoNext: null, gate: null,
   survivalCourse: { id: "", courses: [] }, peers: [], snapHz: 0, bytesPerSec: 0, problem: null, relayError: null, cityKept: false, unreachable: false,
 };
 

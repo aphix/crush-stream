@@ -90,6 +90,42 @@ describe("given a player in the race setup menu whose Play online search finds n
   });
 });
 
+describe("given a player racing alone who pressed Play online with nobody there", () => {
+  it("when his race runs on and a guest then finds his room, then the race is the same one, cars and course, and the guest is seated in the room without a lobby over it", async () => {
+    const [hub, hw, gw] = [new Hub(), makeWorld(), makeWorld()];
+    let now = 1000;
+    hw.race.enter();
+    hw.race.command({ type: "start" });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({ rooms: [] })));
+    const opts = { connect: hub.connect, now: () => now, sleep: async () => {} };
+    const host = new NetPlay(worldGame(hw, "Ann").game, opts);
+    const guest = new NetPlay(worldGame(gw, "Zed").game, opts);
+    open.push(host, guest);
+    const state = { acc: 0 };
+    const step = (frames: number): void => {
+      for (let k = 0; k < frames; k++) {
+        now += FRAME_MS;
+        frame(hw, state);
+        host.frame(FRAME_MS / 1000);
+        guest.frame(FRAME_MS / 1000);
+        hub.flush();
+      }
+    };
+    const { matchOn, courseId } = hw.race;
+    const field = hw.live().length;
+    await host.publicMatch("race");
+    step(60);
+    expect(hw.race.free, "in a lobby while he waits").toBe(false);
+    guest.publicJoin(host.status().room, "race");
+    step(60);
+    expect(guest.status().car, "the guest's car").toBe(1);
+    expect(hw.race.matchOn, "the race that is on").toBe(matchOn);
+    expect(hw.race.courseId, "its course").toBe(courseId);
+    expect(hw.live().length, "its field").toBe(field);
+    expect(hw.race.free, "in a lobby with the guest there").toBe(false);
+  });
+});
+
 describe("given a host and a guest waiting in the Havana lobby", () => {
   it("when they have waited a second, then every car on both worlds is on the Havana course, the lobby is the one course both load, and nobody races or hunts", () => {
     const s = lobby();
