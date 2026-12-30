@@ -97,6 +97,15 @@ export function forgetRumorsOf(state: CityState, resident: number): void {
   }
 }
 
+/** How many people have the rumor in `slot` in mind. */
+export function knowersOf(state: CityState, slot: number): number {
+  let count = 0;
+  for (let resident = 0; resident < state.capacity; resident++) {
+    for (let at = 0; at < MEMORIES; at++) if (memoryAt(state, resident, at, mine).slot === slot) count++;
+  }
+  return count;
+}
+
 /** What `resident` thinks of `other` (a resident, `playerOwner(actor)`) by the story most worth telling that she knows of them: its `tone`, null when she knows none. */
 export function opinionOf(state: CityState, resident: number, other: number, tick: number): NewsRow["tone"] | null {
   let most = 0;

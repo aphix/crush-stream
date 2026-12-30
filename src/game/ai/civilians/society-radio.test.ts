@@ -4,7 +4,7 @@ import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { packCity, takeCity } from "./city-snapshot.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { dayOf } from "./civilian-clock.ts";
-import { NO_PLACE, PURPOSE, RADIO_BLOCKS, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { NEWS, NO_PLACE, PURPOSE, RADIO_BLOCKS, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { historyLines, moodOf } from "./civilian-mood.ts";
 import { EVENT_CODE, MOOD } from "./civilian-names.ts";
 import { holderOf } from "./civilian-roles.ts";
@@ -12,10 +12,15 @@ import { runTicks, tickOfHour } from "./civilian-run.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { SIGN } from "./feed-shown.ts";
-import { isRadioDark, isSignUp, radioHome, radioRole, raiseSign } from "./feed-signs.ts";
-import { hostOnAir } from "./society-awake.ts";
+import { isRadioDark, isSignUp, lowerSign, radioHome, radioRole, raiseSign } from "./feed-signs.ts";
+import { NOBODY } from "./dog-table.ts";
+import { learn, memoryAt } from "./rumor-memory.ts";
+import { RUMOR } from "./rumor-table.ts";
+import { radioLine } from "./rumor-words.ts";
+import { hostOnAir, isAsleep } from "./society-awake.ts";
 import { befriend } from "./society-day.ts";
-import { sideOf, takeSides } from "./society-radio.ts";
+import { sideOf, storyOnAir, takeSides } from "./society-radio.ts";
+import { putNews } from "./society-rumors.ts";
 import { intAt, stageResident } from "./society.test-util.ts";
 import { createCityState } from "./society.ts";
 
@@ -198,5 +203,58 @@ describe("given the show on the air and somebody who climbed up to the mast agai
     expect(hostOnAir(state, tick), "on the air").toBe(NO_PLACE);
     expect(historyLines(state, foe).join("; ")).toContain("pulled the plug on Dee Reyes's radio");
     expect(historyLines(state, host).join("; ")).toContain("was cut off mid-show");
+  });
+});
+
+describe("given two things people talk about on a night with a show, the second known to more of them", () => {
+  /** The city in the show's first hour, everybody at home and up; the news in slots 0 and 1. */
+  function talkTonight(): { state: CityState; host: number; tick: number; fans: number[]; foes: number[] } {
+    const state = createCityState(1, map, 150);
+    const host = holderOf(state, radioRole(state));
+    const tick = tickOfHour(state, 1, 0);
+    atHome(state, tick);
+    const others = neighbours(state).slice(state.cast.length).filter((resident) => intAt(state, resident, RESIDENT_INT.alive) === 1);
+    // Up for it, and not in bed.
+    for (const resident of others) state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.legPurpose] = PURPOSE.stoopSit;
+    const [first, second, ...rest] = others.filter((resident) => sideOf(state, resident, host, 1) === 0) as [number, number, ...number[]];
+    for (const [slot, about] of [first, second].entries()) {
+      putNews(state, NEWS.shoplifted, about, 3, tick - 100, rest[0]!);
+      for (const knower of rest.slice(1, 6 + slot * 3)) learn(state, knower, { slot, grown: 0, about, from: NOBODY }, tick);
+    }
+    const on = (side: number): number[] => others.filter((resident) => sideOf(state, resident, host, 1) === side && !isAsleep(state, resident, tick));
+    return { state, host, tick, fans: on(1), foes: on(-1) };
+  }
+  const heard = (state: CityState, resident: number, slot: number, host: number): boolean => [0, 1, 2].some((at) => { const memory = memoryAt(state, resident, at, { slot: -1, grown: 0, about: NOBODY, from: NOBODY }); return memory.slot === slot && memory.from === host; });
+
+  // mutation: sed -i 's/^    const talk = knowers \* worthOf/    const talk = worthOf/' src/game/ai/civilians/society-radio.ts
+  // mutation: sed -i 's/ || rumors.get(at, RUMOR.aired) !== 0) continue;/) continue;/' src/game/ai/civilians/society-radio.ts
+  // mutation: sed -i 's/ \&\& sideOf(state, resident, host, day) > 0 \&\& !isAsleep/ \&\& !isAsleep/' src/game/ai/civilians/society-radio.ts
+  it("when the hours of the show strike, then the host tells the one more know of first and the other next, to those up who are for the show, and the third hour has nothing new", () => {
+    const { state, host, tick, fans, foes } = talkTonight();
+    expect([fans.length, foes.length].every((count) => count > 2), `control: ${fans.length} for it, ${foes.length} against`).toBe(true);
+    const told: (number | undefined)[] = [];
+    for (let hour = 0; hour < 3; hour++) {
+      const now = tick + hour * TICKS_PER_GAME_HOUR;
+      atHome(state, now);
+      expect(hostOnAir(state, now), "control: she is on the air").toBe(host);
+      takeSides(state, now);
+      told.push(storyOnAir(state, now)?.slot);
+    }
+    expect(told).toEqual([1, 0, undefined]);
+    expect(fans.filter((fan) => !heard(state, fan, 1, host)).length, "for it, and has not heard").toBe(0);
+    expect(foes.filter((foe) => heard(state, foe, 1, host)).length, "against it, and has heard").toBe(0);
+  });
+
+  // mutation: sed -i 's/^  if (host === NO_PLACE) return null;/  if (host === -9) return null;/' src/game/ai/civilians/society-radio.ts
+  it("when the story is read while she tells it, then it is hers, a size bigger than it was, and off the air there is none", () => {
+    const { state, tick } = talkTonight();
+    takeSides(state, tick);
+    const line = radioLine(state, storyOnAir(state, tick + 5)!);
+    expect(line.name).toMatch(/ on the air$/);
+    expect(line.line).toMatch(/^Word is, .+ stole something, and .+\.$/);
+    lowerSign(state, radioHome(state), SIGN.onAir);
+    raiseSign(state, radioHome(state), SIGN.darkMast, tick + 6);
+    expect(storyOnAir(state, tick + 7)).toBe(null);
+    expect(state.rumors.get(1, RUMOR.aired), "control: told").toBe(tick);
   });
 });

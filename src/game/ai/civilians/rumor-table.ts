@@ -1,5 +1,5 @@
-/** One thing people talk about in `RumorTable.ints`: what (a `NEWS`; `NO_NEWS`: a free slot), who did it (a resident, `playerOwner(actor)`, or `NOBODY` when nobody knows), at which place, when, and whether it is true; then whom the police want a word with over it (`NOBODY`: no one), and whether they were called over it already. */
-export const RUMOR = { news: 0, about: 1, place: 2, tick: 3, isTrue: 4, suspect: 5, called: 6 } as const;
+/** One thing people talk about in `RumorTable.ints`: what (a `NEWS`; `NO_NEWS`: a free slot), who did it (a resident, `playerOwner(actor)`, or `NOBODY` when nobody knows), at which place, when, and whether it is true; then whom the police want a word with over it (`NOBODY`: no one), whether they were called over it already, and when it was told on the pirate radio (0: not since it last happened). */
+export const RUMOR = { news: 0, about: 1, place: 2, tick: 3, isTrue: 4, suspect: 5, called: 6, aired: 7 } as const;
 export const RUMOR_INTS = Object.keys(RUMOR).length;
 export const NO_NEWS = -1;
 /** What the whole city talks about at once; more of it pushes the smallest out. */

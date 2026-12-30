@@ -64,6 +64,14 @@ export function tellPlayer(state: CityState, resident: number, player: number, t
   return `Did you hear? ${capital(whoText(state, best.about))} ${storyText(state, best.slot, best.grown, true)}.`;
 }
 
+/** A story told on the pirate radio: by whom, the rumor's slot, how much it has grown and when she told it (tick). */
+export type AirStory = { host: number; slot: number; grown: number; tick: number };
+
+/** `story` as the caption of who tells it on the air. */
+export function radioLine(state: CityState, { host, slot, grown }: AirStory): { name: string; line: string } {
+  return { name: `${residentFirstName(state, host)} on the air`, line: `Word is, ${whoText(state, state.rumors.get(slot, RUMOR.about))} ${storyText(state, slot, grown, false)}.` };
+}
+
 function capital(words: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }

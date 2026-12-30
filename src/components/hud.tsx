@@ -184,7 +184,7 @@ export function Hud({ store, engine, onlineShown }: Omit<HudProps, "state"> & { 
       <HeadThoughts heads={state.heads} engine={engine} />
       <Crosshair arms={state.foot?.arms ?? null} throwing={state.foot?.thing?.aiming === true} mouseLook={state.mouseLook} />
       <WeaponWheel wheel={state.foot?.wheel ?? null} />
-      <FootPrompt foot={state.foot} button={interact} hands={hands} door={door} gas={gas} />
+      <FootPrompt foot={state.foot} onAir={state.onAir} button={interact} hands={hands} door={door} gas={gas} />
       {touch ? <PhoneHud {...shell} /> : <DesktopHud {...shell} />}
     </>
   );

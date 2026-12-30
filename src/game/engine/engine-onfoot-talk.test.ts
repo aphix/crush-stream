@@ -431,4 +431,30 @@ describe("given him on foot face to face with somebody in the street", () => {
     for (let blow = 0; blow < 2; blow++) world["noteHarm"](city(), 0, 0, 0);
     expect(news().slice(before).join()).toBe([NEWS.fedStray, NEWS.stoleCar, NEWS.hurtSomebody].join());
   });
+
+  // mutation: sed -i 's/ \&\& (this.onFoot.active || (this.audioOn \&\& this.musicVolume > 0));/;/' src/game/engine/engine.ts
+  it("when the radio is listened for, then he hears it on foot, and at the wheel only with the music up", () => {
+    const heard: boolean[] = [];
+    const listen = vi.spyOn(rig.engine["radioCaption"], "frame").mockImplementation((_crowd, _x, _z, hears) => void heard.push(hears));
+    const volume = rig.engine["musicVolume"];
+    const on = rig.engine["audioOn"];
+    try {
+      const hears = (audioOn: boolean, music: number): boolean | undefined => {
+        rig.engine["audioOn"] = audioOn;
+        rig.engine["musicVolume"] = music;
+        rig.run(FRAME);
+        return heard.at(-1);
+      };
+      rig.getOut();
+      expect(hears(false, 0), "on foot").toBe(true);
+      rig.getIn();
+      expect(hears(true, 0), "at the wheel, music down").toBe(false);
+      expect(hears(false, 0.5), "at the wheel, sound off").toBe(false);
+      expect(hears(true, 0.5), "at the wheel, music up").toBe(true);
+    } finally {
+      listen.mockRestore();
+      rig.engine["musicVolume"] = volume;
+      rig.engine["audioOn"] = on;
+    }
+  });
 });
