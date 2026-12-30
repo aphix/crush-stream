@@ -704,5 +704,21 @@ describe("given the stunt course with three head-on pairs wrecked on purpose a s
       expect(d.clipById(saved!)).toBe(null);
       expect(back).toBe(1);
     });
+
+    // Mike, 2026-12-29: "the first car hitting is missed for some reason, it needs another moment to load in to the replay mode".
+    // mutation: sed -i 's/^      solo.startAt += Math.max(0, now - solo.frameAt - SOLO_FRAME_MAX);//' src/game/engine/engine-highlights.ts
+    it("when a saved clip's first frame takes two seconds to load, then the clip waits for it, and runs on with the wall clock after", () => {
+      const { w: a, reel } = stunts;
+      const d = new ReelDirector(hostOf(a));
+      d.stepBudgetMs = Infinity;
+      d.viewSaved(reel.clips[0]!, 200, () => {});
+      d.frame(200.01);
+      d.frame(202);
+      expect(d["wall"], "seconds into the clip after the load").toBeLessThan(0.2);
+      const loaded = d["wall"];
+      for (let k = 1; k <= 30; k++) d.frame(202 + k / 60);
+      expect(d["wall"] - loaded, "half a second of even frames later").toBeCloseTo(0.5, 6);
+      d.back();
+    });
   });
 });

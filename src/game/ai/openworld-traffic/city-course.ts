@@ -28,7 +28,7 @@ const QUARTER_TURN = Math.PI / 2;
 /** The park's loop is the first, each block's both ways round. */
 const WAYS = 2;
 /** The brain is told the streets are this much (m) narrower at either curb: right behind it stand the trees. */
-const OFF_THE_CURB = 0.5;
+const OFF_THE_CURB = 1;
 
 /** The race courses she drives: round the park and round each of the four blocks beside it, every one the one way and the other. */
 const courses = once((): readonly Track[] => {

@@ -24,13 +24,18 @@ export type DriverLook = {
   outfit?: number;
   shades?: boolean;
   face?: number;
-  tie?: number;
+  /** A suit's tie (sRGB); null for none. */
+  tie?: number | null;
   /** The number her own features are drawn from (`writePerson`: eyes, brows, lips, stubble, freckles, make-up; by default the face's own), her skin (sRGB, by default the face's) and the crowd's marks word (0: a plain sober adult). */
   who?: number;
   skin?: number;
   marks?: number;
   /** Her age in whole years, which her size follows (`statureOf`; by default a grown-up's), and with the marks whether she has the plain body and clothes of whoever is under age (`isUnderAge`). */
   age?: number;
+  /** The second colour (sRGB) of what a grown-up wears: a suit's shirt, the shirt under an open jacket, or a hoodie's cords; by default a suit's white shirt. */
+  accent?: number;
+  /** The front of a tee or a long-sleeved top (one of `FRONT`; by default plain). */
+  front?: number;
   /** Not a person's: a cat's or a dog's (`SPECIES`), whose look word `who` has its coat; the rest says nothing then. */
   species?: number;
 };
@@ -43,6 +48,9 @@ export function statureOf(look: DriverLook): number {
 
 /** What a figure wears: a tee and jeans, a long-sleeved shirt and jeans, a woman's top and cut-offs, a suit, a uniform. */
 export const OUTFIT = { TEE: 0, LONG_SLEEVE: 1, TOP: 2, SUIT: 3, UNIFORM: 4 } as const;
+
+/** The front of a tee or a long-sleeved top: plain, a polo's placket and collar, a zipped hoodie's, a jacket half open over a shirt. */
+export const FRONT = { PLAIN: 0, POLO: 1, HOODIE: 2, OPEN: 3 } as const;
 
 /** Every man's jeans: the reference's mid-blue denim (sRGB, tuned to read as it under the showcase's light). */
 export const JEANS = 0x333840;

@@ -4,8 +4,8 @@ import { LOOK, POLICE_HASH } from "../ai/civilians/civilian-crowd-constants.ts";
 import { DARK_HAIRS, DARK_TONE, hairOf, toneOf } from "../ai/civilians/civilian-descent.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { HOUSE_CLOTHES, WINTER_WEAR } from "../ai/civilians/winter-wear.ts";
-import { ATTIRE_DRAWS, ATTIRE_WEAR, ATTIRE, CAP_COLOURS, LOOK_FIELD, LOOK_SCRAMBLE, MOUSTACHE_DRAWS, SHADES_DRAWS, WINTER_CAPS } from "./civilian-art-constants.ts";
-import { GREY_HAIRS, HAIRS, OUTFIT, type DriverLook } from "./driver-look.ts";
+import { ATTIRE_DRAWS, ATTIRE_WEAR, ATTIRE, CAP_COLOURS, CORD_COLOUR, HOODIE_DRAWS, LOOK_FIELD, LOOK_SCRAMBLE, MOUSTACHE_DRAWS, OPEN_DRAWS, POLO_DRAWS, SHADES_DRAWS, SUIT_SHIRTS, TIE_COLOURS, TIELESS_DRAWS, UNDER_SHIRTS, WINTER_CAPS } from "./civilian-art-constants.ts";
+import { FRONT, GREY_HAIRS, HAIRS, OUTFIT, type DriverLook } from "./driver-look.ts";
 import { COP_LOOK } from "./dummy-dress.ts";
 import { FACE, FACES } from "./dummy-faces.ts";
 import { isUnderAge, mourningDim } from "./dummy-person.ts";
@@ -18,8 +18,9 @@ const SKINS: readonly number[] = [0xcf9f82, 0xc99878, 0xb98867, 0xb48162, 0xb481
 const GREY_FROM = 45;
 const UNGREYED = HAIRS.indexOf(GREY_HAIRS[0]!);
 const DYED_HAIRS = HAIRS.slice(UNGREYED + GREY_HAIRS.length);
-/** Sets a look's skin draw apart from its clothes'. */
+/** Sets a look's skin draw apart from its clothes', and what varies within an attire apart from both: neither moves a draw that was there before it. */
 const SKIN_SALT = 0x5bd1e995;
+const WARDROBE_SALT = 0x3c6ef372;
 const BYTE_RANGE = 256;
 const BYTE_MAX = 255;
 const COLOUR_CHANNELS = 3;
@@ -59,12 +60,13 @@ export function dressOfRow(poses: Pick<CrowdPoses, "look" | "colouring" | "marks
 
 /** `out` as a person of look `look` and `age` years is drawn, with what shows on her: `dressOfLook` in the skin and hair she was born with (`colouring`; 0: those the look draws), but no child has a moustache or dyed hair and only the old are grey. */
 export function dressOfPerson(look: number, colouring: number, marks: number, age: number, out: DriverLook): void {
-  dressOfLook(look, out);
+  const attire = dressOfLook(look, out);
   out.marks = marks;
   out.age = age;
   const young = isUnderAge(out);
   if (young) out.mustache = false;
   if ((marks & (WINTER_WEAR | HOUSE_CLOTHES)) === WINTER_WEAR) wrapUp(look, out);
+  if (!young && mourningDim(marks) === 1) vary(look, attire, out);
   const isGrey = GREY_HAIRS.includes(out.hair);
   if (colouring === 0) {
     if (isGrey && age < GREY_FROM) out.hair = HAIRS[(look & LOOK.hashMask) % UNGREYED]!;
@@ -72,6 +74,30 @@ export function dressOfPerson(look: number, colouring: number, marks: number, ag
   }
   out.skin = SKINS[toneOf(colouring)]!;
   if (isGrey ? age < GREY_FROM : young || !DYED_HAIRS.includes(out.hair)) out.hair = HAIRS[hairOf(colouring)]!;
+}
+
+/** What sets `out`, a grown-up dressed in `attire` by her look, apart from the others in it: a suit's tie and shirt, a top's front. From her look alone, so it is hers near, far, thrown and at the wheel, on every machine. A uniform, scrubs and a rider's jacket stay as they are, and so does a woman's own top. */
+function vary(look: number, attire: number, out: DriverLook): void {
+  const draws = scrambleLook(look ^ WARDROBE_SALT);
+  const first = draws & 15;
+  const second = (draws >>> 4) & 15;
+  const third = (draws >>> 8) & 7;
+  if (out.outfit === OUTFIT.SUIT) {
+    out.accent = SUIT_SHIRTS[first % SUIT_SHIRTS.length]!;
+    out.tie = third < TIELESS_DRAWS ? null : TIE_COLOURS[second % TIE_COLOURS.length]!;
+    return;
+  }
+  if ((attire !== ATTIRE.CASUAL && attire !== ATTIRE.HOODIE) || (out.outfit !== OUTFIT.TEE && out.outfit !== OUTFIT.LONG_SLEEVE)) return;
+  if (out.outfit === OUTFIT.TEE) out.front = first < POLO_DRAWS ? FRONT.POLO : FRONT.PLAIN;
+  else out.front = first < HOODIE_DRAWS ? FRONT.HOODIE : first < HOODIE_DRAWS + OPEN_DRAWS ? FRONT.OPEN : FRONT.PLAIN;
+  if (out.front === FRONT.OPEN) out.accent = otherThan(out.shirt, UNDER_SHIRTS, second);
+  else if (out.front === FRONT.HOODIE) out.accent = CORD_COLOUR;
+}
+
+/** The colour of `colours` that `draw` picks, or the next one that is not `taken`. */
+function otherThan(taken: number, colours: readonly number[], draw: number): number {
+  const picked = colours[draw % colours.length]!;
+  return picked === taken ? colours.find((colour) => colour !== taken)! : picked;
 }
 
 /** Long sleeves and long trousers over whatever bares arms or legs, in its own colours. */
@@ -85,6 +111,9 @@ function wrapUp(look: number, out: DriverLook): void {
 /** `out` dressed as crowd look `look` says: build (the look's own woman bit), today's clothes, hair, cap, face; the same look always dresses the same. Returns the attire the look drew. */
 export function dressOfLook(look: number, out: DriverLook): number {
   out.species = SPECIES.person;
+  out.tie = undefined;
+  out.accent = undefined;
+  out.front = undefined;
   if (isPoliceLook(look)) return dressPolice(look, out);
   const scrambled = scrambleLook(look);
   const attire = ATTIRE_DRAWS[fieldOf(scrambled, LOOK_FIELD.attire)]!;

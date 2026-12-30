@@ -13,10 +13,14 @@ import { massCentroid } from "../vehicle/test-support.ts";
 import { mayRecoverFlipped, recoverInPlace } from "../vehicle/car-drive.ts";
 import { physicsSlice } from "../contact/sat.ts";
 import { stepWorld } from "../engine/world-step.ts";
+import { CarDamage } from "../engine/car-damage.ts";
 import { CAR_STYLE_IDS, CAR_STYLES } from "../vehicle/car-variants.ts";
 import { carFrame } from "../vehicle/car-rig.ts";
 import { armKill, carClass, DEFAULT_REALISM } from "../vehicle/vehicle-classes.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
+
+/** The scratch a flipped car's damage is carried in while it is set upright. */
+const righted = new CarDamage();
 
 /**
  * Full-sanity run, not the per-commit suite (`npm run test:ai-long-run`): AI derby matches watched for anything going wrong. Each check
@@ -179,7 +183,11 @@ function runDerby(cars: DeformableCar[], seconds: number, knobs: Knobs, start?: 
       for (const [i, c] of cars.entries()) snapshotAiCar(snaps[i]!, i, c, c.deform.drivetrainAlive);
       for (const [i, c] of cars.entries()) applyAiDrive(c, match.think(snaps[i]!, snaps, h), h);
       // The AI presses R as the engine's derby does (`recoverDue`), so a flipped car that still runs is back in the match. R is a placement, not a move.
-      for (const [i, c] of cars.entries()) if (match.recoverDue(i, c, h) && recoverInPlace(c, mayRecoverFlipped)) before[i] = markOf(c, true);
+      for (const [i, c] of cars.entries())
+        if (match.recoverDue(i, c, h) && mayRecoverFlipped(c)) {
+          righted.carry(c, () => recoverInPlace(c, mayRecoverFlipped, true));
+          before[i] = markOf(c, true);
+        }
       w.pairHit = (a, b, pair) => {
         const ca = cars[a]!;
         const cb = cars[b]!;

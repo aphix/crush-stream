@@ -605,7 +605,7 @@ export function carRuns(car: Pick<DeformableCar, "driverOut" | "deform">): boole
   return car.driverOut === null && car.deform.drivetrainAlive;
 }
 
-/** What R may right in a derby, for the player and the AI alike: a flipped car (body up·world-up ≤ 0.5) that still runs (`carRuns`), so it is no free heal. */
+/** What R may right in a derby, for the player and the AI alike: a flipped car (body up·world-up ≤ 0.5) that still runs (`carRuns`). Its damage stays (`recoverCar`). */
 export function mayRecoverFlipped(car: Pick<DeformableCar, "group" | "deform" | "driverOut">): boolean {
   return !(car.group.matrixWorld.elements[5]! > 0.5) && carRuns(car);
 }
@@ -616,12 +616,13 @@ const RECOVER_PROBE = 0.5;
 /**
  * R for `car` (the player's or a derby AI's): back on its wheels where it stands, at rest and repaired, when `may` lets it, on the ground layer under
  * it (`layOnGround`). Set down at y 0, a car righted at a derby ramp's lip stood in the slope, and the next slice shoved it out 0.29 m sideways.
+ * `keepTorn`: what tore off it stays where it lies (its damage is laid on it again, `CarDamage.carry`).
  */
-export function recoverInPlace(car: DeformableCar, may: (car: DeformableCar) => boolean): boolean {
+export function recoverInPlace(car: DeformableCar, may: (car: DeformableCar) => boolean, keepTorn = false): boolean {
   car.refreshBasis();
   if (!may(car)) return false;
   const { x, y, z } = car.group.position;
-  car.spawnFacing(x, z, detAtan2(car.fwdFlat.x, car.fwdFlat.z), 0);
+  car.spawnFacing(x, z, detAtan2(car.fwdFlat.x, car.fwdFlat.z), 0, keepTorn);
   const ground = activeGround().heightAt(x, z, y + RECOVER_PROBE);
   if (ground !== NO_FLOOR) car.group.position.y = ground;
   layOnGround(car);

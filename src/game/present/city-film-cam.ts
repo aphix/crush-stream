@@ -236,6 +236,7 @@ class CitySpots extends SpotSearch<AutoPose> {
     const { around } = this;
     around.ground = sight.ground;
     around.rim = sight.rim;
+    around.leaves = sight.leaves;
     PROBE[PROBE_X] = pose.x;
     PROBE[PROBE_Y] = pose.y + pose.aimUp;
     PROBE[PROBE_Z] = pose.z;

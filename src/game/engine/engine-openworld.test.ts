@@ -6,7 +6,8 @@ import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
 import { carAtWalker, FRAME_SECONDS, newCrowd, shownResident, stepUntilShown } from "../ai/civilians/civilian-crowd.test-util.ts";
 import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, FIGHT_PLAYER, FIGHT_TICKS, FLAG, GENDER, HOURS_PER_GAME_DAY, NEED, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY } from "../ai/civilians/civilian-constants.ts";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
-import { CHEST_HEIGHT, LOOK, CROWD_TIER_SCALE, LOOK_HZ, POPULATION, POPULATION_TIER, WALKER_BEARING_STEPS, WRECK_SPEED } from "../ai/civilians/civilian-crowd-constants.ts";
+import { CHEST_HEIGHT, EVENT_LOG_CAPACITY, LOOK, CROWD_TIER_SCALE, LOOK_HZ, POPULATION, POPULATION_TIER, WALKER_BEARING_STEPS, WRECK_SPEED } from "../ai/civilians/civilian-crowd-constants.ts";
+import { SERVICE } from "../ai/civilians/litter-table.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { chestMet, LookRay, placeMet } from "../ai/civilians/civilian-look.ts";
 import { residentNameText } from "../ai/civilians/civilian-mood.ts";
@@ -1306,6 +1307,25 @@ describe("given a client hearing the host's ambulance through its event log", ()
     let subject = -1;
     for (let at = 0; at + EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) if (log[at] === EVENT_KIND.ambulanceStage) subject = log[at + 1]!;
     expect(subject, "the newest stage in the log").toBe(world.harness.director.ambulanceCar() * STATE_STEP + AMBULANCE.coming);
+  });
+
+  // Seen in review, 2026-12-29: whoever joined a long evening saw the ambulance as a plain pickup.
+  // mutation: sed -i 's/^    this.stages.tellAgain(this.crowd);$//' src/game/engine/engine-openworld.ts
+  // mutation: sed -i 's/^    this.serviceCars.tellAgain(this.crowd);$//' src/game/engine/engine-openworld.ts
+  it("when the full log has long dropped which cars are the bus and the ambulance, then the city sent to whoever joins now names both", () => {
+    const world = knocked();
+    heardStage(world, CALLED_CAR, AMBULANCE.loading);
+    world.harness.client = false;
+    world.harness.frame();
+    world.harness.frame();
+    const { director } = world.harness;
+    const crowd = director["crowd"]!;
+    director["serviceCars"].tell(crowd, SERVICE.bus, 3);
+    for (let event = 0; event < EVENT_LOG_CAPACITY; event++) crowd.raiseEvent(EVENT_KIND.footChase, 0);
+    const told = (): boolean[] => [EVENT_KIND.serviceCar, EVENT_KIND.ambulanceStage].map((kind) => director.eventLog().some((entry, at) => at % EVENT_TRIPLE === 0 && entry === kind));
+    expect(told(), "control: the log names neither").toEqual([false, false]);
+    expect(director.packedCity(), "control: this machine has the city").not.toBeNull();
+    expect(told(), "the bus, the ambulance").toEqual([true, true]);
   });
 
   it("when the Auto camera is up while the host's ambulance is loading, then the client follows the ambulance's car", () => {
