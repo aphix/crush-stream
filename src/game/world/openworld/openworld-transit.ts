@@ -53,6 +53,9 @@ const TRUCK_WISHES: readonly (readonly KerbWish[])[] = [
   ],
 ];
 
+/** The ice cream truck's first stop, by the school's door. */
+const SCHOOL_WISH: KerbWish = { heading: HEADING.east, street: 2, along: 36 };
+
 /** The roads, the kerb spaces and the spaces the city's own vehicles stop in: nobody else's car may stand there. */
 type ServiceKerbs = {
   network: RoadNetwork;
@@ -63,11 +66,11 @@ type ServiceKerbs = {
   truck: readonly (readonly number[])[];
   /** Per round of the street sweeper, the truck's stops it goes by: along one street, round the end of the block and back along the next one; then the streets between them; the last goes round the park. */
   sweeper: readonly (readonly number[])[];
-  /** Per round of the ice cream truck, the truck's stops it takes, where the most children live, none of which the truck is at on those afternoons: round the park; and three streets about it. */
+  /** Per round of the ice cream truck, its stops: by the school's door, then one of the truck's that it is at in the mornings: north of the park, or east of it, where many children live. A third would be after their bedtime. */
   iceCream: readonly (readonly number[])[];
   /** Where the sweeper and the ice cream truck go home to: the truck's stop by the bus stop, where the city's sweepers work. */
   depot: number;
-  /** The space ahead of each stop, kept empty as at a real bus stop: with a car in it there is no room to swing out. */
+  /** The space ahead of each stop, kept empty as at a real bus stop: with a car in it there is no room to swing out. The ice cream truck's own stop is among them, kept clear for it. */
   ahead: readonly number[];
 };
 
@@ -106,6 +109,7 @@ export const serviceKerbs = once((): ServiceKerbs => {
   const buses = new Set([...bus, ...aheadOf(bus)]);
   const truck = TRUCK_WISHES.map((round) => round.map((wish) => spaceFor(network, spots, wish, buses)));
   const sweeper = [...truck.slice(0, 3).map((round) => [round[0]!, round[2]!, round.at(-1)!]), [truck[2]![1]!, truck[3]!.at(-1)!, truck[0]![4]!], [0, 3, 6, 7].map((stop) => truck[3]![stop]!)];
-  const iceCream = [[0, 3, 6].map((stop) => truck[3]![stop]!), [truck[1]![0]!, truck[0]![1]!, truck[0]![4]!]];
-  return { network, spots, bus, truck, sweeper, iceCream, depot: truck[2]![0]!, ahead: aheadOf([...bus, ...truck.flat()]) };
+  const school = spaceFor(network, spots, SCHOOL_WISH, new Set([...truck.flat(), ...aheadOf(truck.flat())]));
+  const iceCream = [[school, truck[0]![4]!], [school, truck[1]![1]!]];
+  return { network, spots, bus, truck, sweeper, iceCream, depot: truck[2]![0]!, ahead: [school, ...aheadOf([...bus, ...truck.flat(), school])] };
 });

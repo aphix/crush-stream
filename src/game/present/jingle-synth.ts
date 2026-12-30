@@ -53,7 +53,7 @@ const HORN_LOW_HZ = 420;
 const HORN_HIGH_HZ = 4200;
 const HORN_DRIVE = 1.6;
 /** The tune's level (RMS) before the voice sets how loud it is heard. */
-export const JINGLE_RMS = 0.1;
+const JINGLE_RMS = 0.1;
 
 /** How long the tune is (s). */
 export const JINGLE_SECONDS = TUNE.length * BAR * BEAT_S;

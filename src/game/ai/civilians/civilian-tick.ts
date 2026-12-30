@@ -72,7 +72,7 @@ function stepTick(state: CityState, tick: number): void {
   stepDogs(state, tick);
   tendDoors(state, tick);
   callIn(state, tick);
-  hearJingle(state, tick);
+  hearJingle(state, tick, DUTIES.bringAlong);
   leaveUnserved(state, tick);
   decideDue(state, tick);
   completeEvents(state, tick);

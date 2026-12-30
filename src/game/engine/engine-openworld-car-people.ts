@@ -190,6 +190,14 @@ export class CarPeople {
     return seat === CUSTODY_SEAT && this.inCustody(carIndex) >= 0;
   }
 
+  /** The car whose driver is not at its wheel for now, and where he is (`DRIVER_PLACE`): the ice cream truck's, at the hatch. */
+  sellsIn = NOBODY;
+  sellsAt = 0;
+
+  driverPlace(carIndex: number): number {
+    return carIndex === this.sellsIn ? this.sellsAt : 0;
+  }
+
   /** Bit by bit, the seats of car `carIndex` people of the city sit in: no player gets one of them. */
   takenMask(carIndex: number): number {
     let mask = 0;

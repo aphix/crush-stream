@@ -1,3 +1,4 @@
+import * as THREE from "three";
 import { CrewPose, readCrew, readTruck, TruckClock } from "../ai/civilians/city-transit.ts";
 import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE } from "../ai/civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
@@ -8,7 +9,12 @@ import type { ServiceDesk } from "../ai/openworld-traffic/city-services.ts";
 import { SERVICE_CARS } from "../ai/openworld-traffic/traffic-constants.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import type { CarPeople } from "./engine-openworld-car-people.ts";
-import { hypot2 } from "../kernel/physics-core.js";
+import { detAtan2, hypot2 } from "../kernel/physics-core.js";
+import { readIceCream } from "../ai/civilians/ice-cream.ts";
+import { DRIVER_PLACE } from "../present/seated-drivers.ts";
+import { HATCH, HATCH_STOOL } from "../present/service-shells.ts";
+import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
+import type { DeformableCar } from "../vehicle/car.ts";
 import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
 
 /** The garage's tow truck is told of as the services' cars are, after them in `ServiceCars.carOf`. */
@@ -18,8 +24,18 @@ const CARS_TOLD = SERVICE_COUNT + 1;
 const PLAIN = CARS_TOLD;
 const CODES = CARS_TOLD + 1;
 const NO_CAR = -1;
+const _at = new THREE.Vector3();
+const _side = new THREE.Vector3();
 /** The truck is at its stop within this far (m) of it: its man is off it only then. */
 const AT_STOP = 2.5;
+/** The ice cream truck's driver takes this long (s) from the wheel to the hatch, and back before it pulls off. */
+const CLIMBS_SECONDS = 1.2;
+/** A customer stands this far (m) out from the truck's side at its hatch, and it serves this far (m) along it to either side of its middle. */
+const STANDS_OUT = 0.68;
+const HATCH_HALF = 0.45;
+
+/** A counter in the street: where a customer stands, which way he faces, its top, how far it reaches either way along itself, and who is behind it. */
+export type StreetCounter = { x: number; z: number; yaw: number; top: number; half: number; clerk: number };
 
 /** Which car is the bus, which the rubbish truck, which the street sweeper, which the ice cream truck and which the garage's tow truck, told through the crowd's log so a guest, who has no traffic, dresses the same cars (`EVENT_KIND.serviceCar`). */
 export class ServiceCars {
@@ -117,19 +133,48 @@ export class ServiceCars {
     for (let stop = 0; stop < stops.length; stop++) if (hypot2(x - stops[stop]!.x, z - stops[stop]!.z) < AT_STOP) state.busSeen[stop] = crowdSeconds;
   }
 
+  /** Where the ice cream truck's driver is (`DRIVER_PLACE`): at the hatch while it stands at a stop, but for the moments it takes to get there and back. */
+  iceCreamDriver: number = DRIVER_PLACE.wheel;
+
   /** As `watchBus`, for the ice cream truck and those who queue at it (`CityState.iceSeen`). */
   watchIceCream({ state, crowdSeconds }: CivilianCrowd, cars: readonly { readonly group: { readonly position: { readonly x: number; readonly z: number } } }[]): void {
+    this.iceCreamDriver = DRIVER_PLACE.wheel;
     if (state.transit === null || state.transit.iceCream.length === 0) return;
     const { iceCream } = state.transit;
     state.iceSeen ??= new Float64Array(iceCream.reduce((sum, round) => sum + round.stops.length, 0)).fill(-Infinity);
     const car = cars[this.carOf[SERVICE.iceCream]!];
     if (car === undefined) return;
     const { x, z } = car.group.position;
+    const isOut = crowdSeconds * DECISION_HZ >= state.litter.ints[SERVICE.iceCream]! && readIceCream(state, crowdSeconds, this.truck);
     let index = 0;
     for (let round = 0; round < iceCream.length; round++) {
-      const { stops } = iceCream[round]!;
-      for (let stop = 0; stop < stops.length; stop++, index++) if (hypot2(x - stops[stop]!.x, z - stops[stop]!.z) < AT_STOP) state.iceSeen[index] = crowdSeconds;
+      const { stops, due, leaves } = iceCream[round]!;
+      for (let stop = 0; stop < stops.length; stop++, index++) {
+        if (hypot2(x - stops[stop]!.x, z - stops[stop]!.z) >= AT_STOP) continue;
+        state.iceSeen[index] = crowdSeconds;
+        if (!isOut || this.truck.round !== round) continue;
+        const inside = Math.min(this.truck.since - due[stop]!, leaves[stop]! - this.truck.since);
+        if (inside > 0) this.iceCreamDriver = inside < CLIMBS_SECONDS ? DRIVER_PLACE.between : DRIVER_PLACE.hatch;
+      }
     }
+  }
+
+  private readonly counter: StreetCounter = { x: 0, z: 0, yaw: 0, top: 0, half: HATCH_HALF, clerk: NO_CAR };
+
+  /** The ice cream truck's hatch while somebody sells at it (`people` knows who); null else. */
+  hatch(cars: readonly DeformableCar[], people: CarPeople): StreetCounter | null {
+    const car = cars[this.carOf[SERVICE.iceCream]!];
+    if (car === undefined || this.iceCreamDriver !== DRIVER_PLACE.hatch) return null;
+    const { counter } = this;
+    counter.clerk = people.occupantAt(this.carOf[SERVICE.iceCream]!, SEAT_DRIVER);
+    if (counter.clerk < 0) return null;
+    _at.set(-HATCH.side - STANDS_OUT, HATCH.low, HATCH_STOOL.z).applyMatrix4(car.group.matrixWorld);
+    _side.set(1, 0, 0).transformDirection(car.group.matrixWorld);
+    counter.x = _at.x;
+    counter.top = _at.y;
+    counter.z = _at.z;
+    counter.yaw = detAtan2(_side.x, _side.z);
+    return counter;
   }
 
   /** The rubbish truck's man as `crowd`'s clock has him; null while he rides, and while his truck is not at the stop. */
@@ -144,6 +189,7 @@ export class ServiceCars {
 
   /** The crowd is made anew, and its log with it. */
   reset(): void {
+    this.iceCreamDriver = DRIVER_PLACE.wheel;
     this.carOf.fill(NO_CAR);
     this.wears.fill(NO_CAR);
     for (const bodies of this.bodies) bodies.fill(NO_CAR);

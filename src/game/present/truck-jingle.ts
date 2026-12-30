@@ -9,7 +9,7 @@ import { DISTANCE_MODEL, PANNING_MODEL } from "./motor-sound.ts";
 /** Heard as far as this (m), and as loud as it gets within `NEAR_M`. */
 const HEARD_M = 150;
 const NEAR_M = 9;
-/** Its level (times `JINGLE_RMS`) close to the truck. */
+/** Its level close to the truck (the tune is at an RMS of 0.1). */
 const LEVEL = 1.6;
 /** Under this speed (m/s) the truck stands; it plays on this long (s) at a stop, then is quiet for the neighbors until it drives off. */
 const STANDS_MS = 0.5;
@@ -24,7 +24,7 @@ const LEVEL_STEP = 0.01;
 export type JingleCar = { readonly group: { readonly position: { readonly x: number; readonly y: number; readonly z: number } }; readonly velocity: { readonly x: number; readonly z: number } };
 
 /** How loud (0 to 1) the jingle is `distance` m off. */
-export function jingleGain(distance: number): number {
+function jingleGain(distance: number): number {
   return distance >= HEARD_M ? 0 : (NEAR_M / Math.max(NEAR_M, distance)) ** 0.8 * (1 - distance / HEARD_M);
 }
 
@@ -65,7 +65,7 @@ export class TruckJingle {
       return;
     }
     if (this.tune === null) {
-      this.rendering ??= this.render([{ kind: "jingle" }], (_job, data) => this.receive(data));
+      if (this.rendering === null) this.ask();
       return;
     }
     this.stood = hypot2(car.velocity.x, car.velocity.z) < STANDS_MS ? this.stood + dt : 0;
@@ -96,6 +96,10 @@ export class TruckJingle {
     if (level === this.level || (level > 0 && Math.abs(level - this.level) < LEVEL_STEP * LEVEL)) return;
     this.level = level;
     this.gain.gain.setTargetAtTime(level, this.ctx.currentTime, FADE_TAU_S);
+  }
+
+  private ask(): void {
+    this.rendering = this.render([{ kind: "jingle" }], (_job, data) => this.receive(data));
   }
 
   private receive(data: Float32Array | null): void {

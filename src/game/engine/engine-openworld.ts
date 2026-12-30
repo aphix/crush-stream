@@ -106,7 +106,7 @@ import { CellOfficer, type HeldIn, type StationCells, stationCells } from "./eng
 import { AmbulanceCrew } from "./ambulance-crew.ts";
 import { MEDICS, OpenWorldMedics } from "./engine-openworld-medics.ts";
 import { CityWorks, type RepairPorts } from "./city-works.ts";
-import { ServiceCars, TOW_CAR } from "./engine-openworld-services.ts";
+import { ServiceCars, type StreetCounter, TOW_CAR } from "./engine-openworld-services.ts";
 import { CREW } from "./engine-openworld-takeover.ts";
 import { StreetSweeper, takeAlong } from "./street-sweeper.ts";
 import { CityAwaited } from "./engine-openworld-joining.ts";
@@ -856,6 +856,11 @@ export class OpenWorldDirector {
     return false;
   }
 
+  /** The counter in the street that serves now: the ice cream truck's hatch. */
+  streetCounter(): StreetCounter | null {
+    return this.serviceCars.hatch(this.ports.cars(), this.people);
+  }
+
   /** Whether place `place` is shut now: a wreck, or outside its hours. */
   isClosed(place: number): boolean {
     return this.closedPlaces?.[place] === 1;
@@ -1394,6 +1399,8 @@ export class OpenWorldDirector {
     this.seatsShotAt.hear(crowd.eventLog(), crowd.crowdSeconds);
     this.serviceCars.watchBus(crowd, this.ports.cars());
     this.serviceCars.watchIceCream(crowd, this.ports.cars());
+    this.people.sellsIn = this.serviceCars.carOf[SERVICE.iceCream]!;
+    this.people.sellsAt = this.serviceCars.iceCreamDriver;
     this.serviceArt?.update(this.ports.cars(), this.serviceCars.bodies, this.ray.eyeX, this.ray.eyeZ, this.garageDoor.open, crowd.crowdSeconds, this.traffic?.ambulanceBody() ?? this.stages.body, this.ambulanceState() === AMBULANCE.loading);
     this.sweeper.drawLitter(this.sweeperCar(), crowd.state.litter, crowd.walkers, wallDt, this.isGone, this.slideLitter, this.sweepUp);
     this.ports.garageDoor?.(this.garageDoor.open);

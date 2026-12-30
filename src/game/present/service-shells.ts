@@ -44,11 +44,11 @@ const ICE_CREAM_SHELL = 3;
 const TOW_SHELL = 4;
 const AMBULANCE_SHELL = 5;
 
-/** A body `half` m either side of the car's middle with the side outline `points` (z forward, y up). */
-function hull(points: readonly (readonly [number, number])[], colour: number, material: MaterialId, half = HALF_WIDTH): Piece {
+/** A body `half` m either side of `middle` (m, the car's own if not said) with the side outline `points` (z forward, y up). */
+function hull(points: readonly (readonly [number, number])[], colour: number, material: MaterialId, half = HALF_WIDTH, middle = 0): Piece {
   const outline = new THREE.Shape(points.map(([z, y]) => new THREE.Vector2(z, y)));
   const geometry = new THREE.ExtrudeGeometry(outline, { depth: 2 * half, bevelEnabled: false });
-  return [geometry.rotateY(-Math.PI / 2).translate(half, 0, 0), colour, material];
+  return [geometry.rotateY(-Math.PI / 2).translate(middle + half, 0, 0), colour, material];
 }
 
 /** A plate standing a finger proud of both sides, from z0 to z1 and y0 to y1. */
@@ -116,8 +116,12 @@ function sweeperBody(): Piece[] {
   ];
 }
 
-/** The ice cream truck's hatch, on the kerb side (-x): from `back` to `front` along the car, its counter at `low`, its top at `high` (m). */
-const HATCH = { back: -2.06, front: -0.98, low: 1.14, high: 1.84 } as const;
+/** The ice cream truck's hatch, on the kerb side (-x): from `back` to `front` along the car, its counter at `low`, its top at `high`, in the wall `side` out from the middle (m). */
+export const HATCH = { back: -2.06, front: -0.98, low: 1.14, high: 1.84, side: HALF_WIDTH } as const;
+/** Behind the hatch the box is hollow, this far in (m). */
+const HATCH_DEPTH = 0.6;
+/** Whoever sells sits on a stool behind the counter: her hips are here (m, car frame). */
+export const HATCH_STOOL = { x: -0.62, y: 0.95, z: (HATCH.back + HATCH.front) / 2 } as const;
 const AWNING_STRIPES = 6;
 /** The awning is this much wider (m) than the hatch at each end. */
 const AWNING_EAVES = 0.06;
@@ -130,10 +134,16 @@ function iceCreamBody(): Piece[] {
   const wide = (front - back + 2 * eaves) / AWNING_STRIPES;
   const awning = Array.from({ length: AWNING_STRIPES }, (_, at): Piece => [box(0.5, 0.03, wide, 0, 0, 0).rotateZ(0.42).translate(-HALF_WIDTH - 0.23, high - 0.02, back - eaves + (at + 0.5) * wide), at % 2 === 0 ? AWNING_RED : ICE_CREAM_WHITE, MAT.PLASTIC]);
   const scoop = (radius: number, y: number, colour: number): Piece => [new THREE.SphereGeometry(radius, 12, 8).translate(0, y, -1.5), colour, MAT.PLASTIC];
+  // The kerb side is in four parts round the hatch, as deep as the box is hollow.
+  const kerbSide = (points: readonly (readonly [number, number])[]): Piece => hull(points, ICE_CREAM_WHITE, MAT.CAR_PAINT, HATCH_DEPTH / 2, HATCH_DEPTH / 2 - HALF_WIDTH);
   return [
-    hull([[-0.62, 0.8], [-0.62, 2.1], [-0.74, 2.24], [-2.32, 2.24], [-2.42, 2.12], [-2.42, 0.8]], ICE_CREAM_WHITE, MAT.CAR_PAINT),
+    hull([[-0.62, 0.8], [-0.62, 2.1], [-0.74, 2.24], [-2.32, 2.24], [-2.42, 2.12], [-2.42, 0.8]], ICE_CREAM_WHITE, MAT.CAR_PAINT, HALF_WIDTH - HATCH_DEPTH / 2, HATCH_DEPTH / 2),
+    kerbSide([[-0.62, 0.8], [-0.62, low], [-2.42, low], [-2.42, 0.8]]),
+    kerbSide([[-0.62, high], [-0.62, 2.1], [-0.74, 2.24], [-2.32, 2.24], [-2.42, 2.12], [-2.42, high]]),
+    kerbSide([[-0.62, low], [-0.62, high], [front, high], [front, low]]),
+    kerbSide([[back, low], [back, high], [-2.42, high], [-2.42, low]]),
     bothSides(-2.4, -0.64, 0.82, 1.04, STRAWBERRY, MAT.CAR_PAINT),
-    [box(0.04, high - low, front - back, -HALF_WIDTH, (low + high) / 2, middle), HOPPER, MAT.RUBBER],
+    [box(0.02, high - low, front - back, HATCH_DEPTH - HALF_WIDTH, (low + high) / 2, middle), HOPPER, MAT.RUBBER],
     [box(0.26, 0.04, front - back + 0.08, -HALF_WIDTH - 0.12, low, middle), STEEL, MAT.PAINTED_METAL],
     ...awning,
     [box(0.9, 0.5, 0.03, 0, 1.62, -2.42), GLASS, MAT.GLASS],

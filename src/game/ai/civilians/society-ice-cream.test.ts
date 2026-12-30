@@ -19,6 +19,7 @@ import { SERVICE } from "./litter-table.ts";
 import { WEATHER_CHOICES } from "../../world/openworld/weather.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { rainsAt } from "./society-rain.ts";
+import { VENUE } from "./society-venues.ts";
 import { createCityState } from "./society.ts";
 import { intAt } from "./society.test-util.ts";
 
@@ -62,6 +63,13 @@ function spotAt(state: CityState, resident: number, seconds: number): { x: numbe
   readActivity(state, resident, seconds, reading);
   if (reading.placed) return { x: reading.x, z: reading.z };
   return legPose(state, resident, seconds, walking) ? { x: walking.x, z: walking.z } : null;
+}
+
+/** Whether the way `resident` is on, or about to go, begins at the school's door. */
+function comesFromSchool(state: CityState, resident: number): boolean {
+  const spot = spotAt(state, resident, secondOf(state, resident, RESIDENT_INT.departTick) + 0.5);
+  const door = map.places[state.venues.byVenue[VENUE.school]![0]!]!;
+  return spot !== null && hypot2(spot.x - door.doorX, spot.z - door.doorZ) < 5;
 }
 
 const secondOf = (state: CityState, resident: number, field: number): number => intAt(state, resident, field) / DECISION_HZ;
@@ -142,6 +150,25 @@ describe("given a city on an afternoon the ice cream truck is out", () => {
       const turn = secondOf(state, one, RESIDENT_INT.driveParkTick);
       const [a, b] = [spotAt(state, one, turn - 1)!, spotAt(state, other, turn - 1)!];
       expect(hypot2(a.x - b.x, a.z - b.z), "two of a family (m)").toBeGreaterThan(0.3);
+    }
+  });
+
+  // mutation: sed -i 's/^  const leavesAt = sellsBySchool(state, tick);/  const leavesAt = 0;/' src/game/ai/civilians/society-ice-cream.ts
+  it("when school is out and the truck stands by its door, then a small pupil goes there by the hand of whoever fetches her, older ones by themselves, and each comes home from there", () => {
+    const { state, goers } = cityAtJingle(5, true, (at, all) => all.some((resident) => isSmall(at, resident) && comesFromSchool(at, resident)) && all.some((resident) => !isSmall(at, resident) && comesFromSchool(at, resident) && intAt(at, resident, RESIDENT_INT.charge) === NO_PLACE));
+    const pupils = goers.filter((resident) => comesFromSchool(state, resident));
+    const small = pupils.filter((resident) => isSmall(state, resident));
+    expect(small.length, "small pupils").toBeGreaterThan(0);
+    expect(pupils.length, "with older ones").toBeGreaterThan(small.length);
+    for (const child of small) {
+      const minder = intAt(state, child, RESIDENT_INT.guardian);
+      expect(pupils, `who leads ${child}`).toContain(minder);
+      expect(secondOf(state, child, RESIDENT_INT.driveParkTick), "served with her").toBe(secondOf(state, minder, RESIDENT_INT.driveParkTick));
+    }
+    const homes = pupils.map((resident) => ({ resident, arrives: intAt(state, resident, RESIDENT_INT.arriveTick) })).sort((a, b) => a.arrives - b.arrives);
+    for (const { resident, arrives } of homes) {
+      runTicks(state, Math.max(0, arrives - state.nextTick));
+      expect(intAt(state, resident, RESIDENT_INT.place), `${resident} is home`).toBe(intAt(state, resident, RESIDENT_INT.home));
     }
   });
 

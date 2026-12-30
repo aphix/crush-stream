@@ -6,7 +6,7 @@ import { comeFrom, drawnAt } from "./civilian-aside.ts";
 import { dayOf } from "./civilian-clock.ts";
 import { CAR_OUT_TICKS, DECISION_HZ, EVENT_KIND, LATERAL_MAX, MAX_PATH_NODES, NEED, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
-import { doorTick, onFoot, sendResidentTo, withChild } from "./civilian-plan.ts";
+import { doorTick, type Duties, onFoot, sendResidentTo, withChild } from "./civilian-plan.ts";
 import { ageOf, isNamed, markDirty, type CityState } from "./civilian-state.ts";
 import { HEARD_SECONDS, readIceCream } from "./ice-cream.ts";
 import { goesForIceCream, lineNode, SERVE_SECONDS } from "./ice-cream-line.ts";
@@ -14,11 +14,11 @@ import { SERVICE } from "./litter-table.ts";
 import { isAsleep } from "./society-awake.ts";
 import { HAND_GAP, hasTimeBeforeShift, isInAt, mindsChildren, minderAtHome, NOT_FREE, olderPupilAtHome } from "./society-children.ts";
 import { clearWaits } from "./society-crossing.ts";
-import { DUTIES } from "./society-duties.ts";
 import { moneyOf } from "./society-meals.ts";
 import { walkOnFrom } from "./society-outage.ts";
 import { walksAlone } from "./society-phone.ts";
 import { isOnTowDuty } from "./society-tow.ts";
+import { VENUE } from "./society-venues.ts";
 
 /** The jingle is heard this far (m, along the blocks) from the stop, `HEARD_SECONDS` before the truck is there: a small child gets about as far in that time. */
 const HEARD_METRES = 160;
@@ -38,6 +38,11 @@ const SITS_ABOUT: ReadonlySet<number> = new Set([NEED.social, NEED.solitude, NEE
 const RUNS = 1.7;
 /** Whoever is home again thinks of the next thing after this long. */
 const HOME_TICKS = 10 * TICKS_PER_GAME_MINUTE;
+
+/** The first stop of every round is by the school's door. */
+const SCHOOL_STOP = 0;
+
+type BringAlong = Duties["bringAlong"];
 
 const clock = new TruckClock();
 /** Who wants one at this stop and how far (m) each has to go: the `CUSTOMERS` nearest. */
@@ -162,7 +167,7 @@ function pauseInLine(state: CityState, resident: number, departs: number, joins:
 }
 
 /** `resident` goes for a cone to the stop at walk node `node`, a small one by the hand of whoever is at home for that, and has it at `turn` at the earliest, `latest` at the latest: when; 0 if she cannot. */
-function goOut(state: CityState, resident: number, tick: number, node: number, turn: number, latest: number): number {
+function goOut(state: CityState, resident: number, tick: number, node: number, turn: number, latest: number, bringAlong: BringAlong): number {
   const home = intAt(state, resident, RESIDENT_INT.home);
   const from = hearsFrom(state, resident, tick);
   if (from === NO_PLACE) return 0;
@@ -197,7 +202,7 @@ function goOut(state: CityState, resident: number, tick: number, node: number, t
   // The youngest last: she is the one who has the hand.
   for (let at = count - 1; at >= 0; at--) {
     const small = family[at]!;
-    DUTIES.bringAlong(state, leads, small, tick, PURPOSE.iceCream, intAt(state, leads, RESIDENT_INT.nextDecisionTick));
+    bringAlong(state, leads, small, tick, PURPOSE.iceCream, intAt(state, leads, RESIDENT_INT.nextDecisionTick));
     pauseInLine(state, small, departs, joins, served, back);
     walkBeside(state, small, leads, at);
   }
@@ -221,7 +226,7 @@ function sendsInTime(there: number, latest: number): boolean {
 }
 
 /** The moment the ice cream truck's jingle is first heard from its next stop, children and a few others who are at home or in the park there set out for a cone. By the truck's timetable alone, so it is the same on every machine. */
-export function hearJingle(state: CityState, tick: number): void {
+export function hearJingle(state: CityState, tick: number, bringAlong: BringAlong): void {
   const { transit, litter } = state;
   if (transit === null || transit.iceCream.length === 0 || tick % DECISION_HZ !== 0) return;
   const due = tick / DECISION_HZ + HEARD_SECONDS;
@@ -235,9 +240,54 @@ export function hearJingle(state: CityState, tick: number): void {
   const count = gather(state, x, z, tick);
   let turn = (due + FIRST_SECONDS + SERVE_SECONDS) * DECISION_HZ;
   for (let next = 0; next < count && turn <= latest; next++) {
-    const served = goOut(state, nearest[next]!, tick, node, turn, latest);
+    const served = goOut(state, nearest[next]!, tick, node, turn, latest, bringAlong);
     if (served > 0) turn = served + SERVE_SECONDS * DECISION_HZ;
   }
+}
+
+/** The stop by the school where the truck stands at `tick` and sells: when it leaves (tick), 0 for none; its round and stop are in `clock` and `SCHOOL_STOP`. */
+function sellsBySchool(state: CityState, tick: number): number {
+  const { transit, litter } = state;
+  const seconds = tick / DECISION_HZ;
+  if (transit === null || transit.iceCream.length === 0 || litter.ints[SERVICE.iceCream]! > tick || !readIceCream(state, seconds, clock)) return 0;
+  const { due, leaves } = transit.iceCream[clock.round]!;
+  const leavesAt = seconds - clock.since + leaves[SCHOOL_STOP]!;
+  if (clock.since < due[SCHOOL_STOP]! || seconds >= leavesAt || !isDrivenOut(state, tick)) return 0;
+  return leavesAt * DECISION_HZ;
+}
+
+/** When whoever is last in line at walk node `node` has her cone (tick); 0 with nobody there. */
+function lastServed(state: CityState, node: number, tick: number): number {
+  let last = 0;
+  for (let resident = 0; resident < state.capacity; resident++) if (intAt(state, resident, RESIDENT_INT.alive) !== 0 && intAt(state, resident, RESIDENT_INT.arriveTick) > tick && goesForIceCream(state, resident) && lineNode(state, resident) === node) last = Math.max(last, intAt(state, resident, RESIDENT_INT.driveParkTick));
+  return last;
+}
+
+/** `leads`, out of school at `tick` or there to fetch `child` (`NO_PLACE`: nobody), goes home by the ice cream truck if it stands at the door and there is time for one more: true, her leg is planned, and the child's by her hand. */
+export function goHomeByTruck(state: CityState, leads: number, child: number, tick: number, bringAlong: BringAlong): boolean {
+  const from = intAt(state, leads, RESIDENT_INT.place);
+  if (state.venues.byVenue[VENUE.school]?.[0] !== from || (intAt(state, leads, RESIDENT_INT.flags) & NOT_FREE) !== 0) return false;
+  // Whoever came by car takes it home.
+  if (intAt(state, leads, RESIDENT_INT.carOwner) !== NO_PLACE) return false;
+  const leavesAt = sellsBySchool(state, tick);
+  const eats = child === NO_PLACE ? leads : child;
+  const share = ageOf(state, eats, dayOf(tick, state.startHour)) < TEEN_AGE ? CHILDREN_SHARE : TEEN_SHARE;
+  if (leavesAt === 0 || residentDraws(state.seed, eats, STREAM.iceCream, tick)() >= share) return false;
+  const { node } = state.transit!.iceCream[clock.round]!.stops[SCHOOL_STOP]!;
+  const home = intAt(state, leads, RESIDENT_INT.home);
+  if (home === NO_PLACE || !findWay(state, from, node, home)) return false;
+  const company = { ...(withChild(state, leads, child, tick) ?? { ...onFoot(), start: doorTick(state, leads, tick), pace: state.floats[leads * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]! }), child: false, way };
+  const there = Math.ceil((way.there / company.pace) * DECISION_HZ);
+  const free = lastServed(state, node, tick);
+  const served = Math.max(free, company.start + there + EARLY_SECONDS * DECISION_HZ) + SERVE_SECONDS * DECISION_HZ;
+  if (served > leavesAt - LAST_SECONDS * DECISION_HZ || !sendResidentTo(state, leads, tick, home, PURPOSE.iceCream, HOME_TICKS, company)) return false;
+  const departs = intAt(state, leads, RESIDENT_INT.departTick);
+  const back = Math.ceil((way.back / company.pace) * DECISION_HZ);
+  pauseInLine(state, leads, departs, departs + there, served, back);
+  if (child === NO_PLACE) return true;
+  bringAlong(state, leads, child, tick, PURPOSE.iceCream, intAt(state, leads, RESIDENT_INT.nextDecisionTick));
+  pauseInLine(state, child, departs, departs + there, served, back);
+  return true;
 }
 
 const inLine = { x: 0, z: 0 };

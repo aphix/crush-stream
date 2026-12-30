@@ -99,7 +99,7 @@ const HANDED_S = 2.85;
 const SERVED = "Here you go. On the house.";
 const SHUT_WORDS = { verb: "Closed", text: "Closed" } as const;
 /** What is ordered by another name than the thing in the hand has. */
-const ORDERED: Partial<Record<number, string>> = { [HELD.cup]: "a coffee", [HELD.slice]: "a slice of pizza", [HELD.can]: "a can of soda", [HELD.bottle]: "a bottle of beer", [HELD.fries]: "some fries", [HELD.groceries]: "a bag of groceries" };
+const ORDERED: Partial<Record<number, string>> = { [HELD.cup]: "a coffee", [HELD.slice]: "a slice of pizza", [HELD.can]: "a can of soda", [HELD.bottle]: "a bottle of beer", [HELD.fries]: "some fries", [HELD.groceries]: "a bag of groceries", [HELD.cone]: "an ice cream cone" };
 /** The words for each thing sold over a counter, made once: they are asked for as often as he looks round. */
 const COUNTER_WORDS = Object.fromEntries(
   SOLD.map((id) => {

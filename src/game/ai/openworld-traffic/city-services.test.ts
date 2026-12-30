@@ -280,7 +280,8 @@ function warmDay(startHour: number, startWeekday: number, weather = CLEAR): { se
 describe("given the ice cream truck of a desktop's city on a warm, dry afternoon", () => {
   // mutation: sed -i 's/^    if (service === SERVICE.iceCream) return readIceCream(this.desk.city, seconds, this.truck);/    if (service === SERVICE.iceCream) return false;/' src/game/ai/openworld-traffic/city-services.ts
   // mutation: sed -i 's/^const ICE_CREAM_DWELL_SECONDS = 60;/const ICE_CREAM_DWELL_SECONDS = 20;/' src/game/ai/openworld-traffic/service-timetable.ts
-  it("when its round is over, on a Monday round the park and on a Tuesday in the streets, then it has stood nearly a minute at least at each of its three stops with its driver, went at 25 km/h at most, never met the rubbish truck there, and is in", () => {
+  // mutation: sed -i 's/^const ROUND_OF_WEEKDAY = \[0, 1, 0, 1, 0, 1, 0\] as const;/const ROUND_OF_WEEKDAY = [1, 0, 1, 0, 1, 0, 1] as const;/' src/game/ai/civilians/ice-cream.ts
+  it("when its round is over, on a Monday and on a Tuesday, then it has stood nearly a minute at least at its stop and longer by the school with its driver, went at 25 km/h at most, never met the rubbish truck there, and is in", () => {
     for (const startWeekday of [0, 1]) {
       const world = new ServiceWorld("desktop", 14.25, warmDay(14.25, startWeekday));
       const round = world.transit.iceCream[startWeekday]!;
@@ -296,11 +297,12 @@ describe("given the ice cream truck of a desktop's city on a warm, dry afternoon
         for (const [stop, spot] of round.spots.entries()) if (world.standsIn(SERVICE.iceCream, spot)) stood[stop] = stood[stop]! + passed;
       });
       expect(Math.min(...stood), `day ${startWeekday}: the shortest it stood at a stop (s): ${stood.map(Math.round).join()}`).toBeGreaterThan(55);
+      expect(stood[0], `day ${startWeekday}: how long by the school (s)`).toBeGreaterThan(100);
       expect(fastest, "its fastest (m/s)").toBeLessThan(7.5);
       expect(world.outs, "outages of any service").toEqual([]);
       const car = world.carOf[SERVICE.iceCream];
-      // By then the street sweeper is out for its night, as another car.
-      expect(world.crewTold.filter((told) => told.split(" ").includes(`${car}`)).join(", ")).toBe(`${SWEEPER} has ${car}, ${car} is in`);
+      // After that the street sweeper may take the same car for its night.
+      expect(world.crewTold.filter((told) => told.split(" ").includes(`${car}`)).slice(0, 2).join(", ")).toBe(`${SWEEPER} has ${car}, ${car} is in`);
     }
   });
 
@@ -322,8 +324,7 @@ describe("given the ice cream truck of a desktop's city on a warm, dry afternoon
 describe("given two hundred days of a city's own weather", () => {
   // mutation: sed -i 's/ \&\& seconds < outing.until / /' src/game/ai/civilians/ice-cream.ts
   // mutation: sed -i 's/^const TOO_COLD = 0.5;/const TOO_COLD = 1;/' src/game/ai/civilians/ice-cream.ts
-  // mutation: sed -i 's/^const EARLIEST = 15;/const EARLIEST = 13;/' src/game/ai/civilians/ice-cream.ts
-  // mutation: sed -i 's/^const ROUND_OF_WEEKDAY = \[0, 1, 0, 1, 0, 1, 0\] as const;/const ROUND_OF_WEEKDAY = [1, 0, 1, 0, 1, 0, 1] as const;/' src/game/ai/civilians/ice-cream.ts
+  // mutation: sed -i 's/^const EARLIEST = 15 - /const EARLIEST = 13 - /' src/game/ai/civilians/ice-cream.ts
   it("when the ice cream truck's days are read, then it is out on a third to a half of them, in the afternoon, sets out in the dry, is in before people go in from the rain, never out in the cold, and never due at a stop the rubbish truck stands at", () => {
     const transit = buildCityTransit(map, 150);
     const [ice, truck] = [new TruckClock(), new TruckClock()];
@@ -341,7 +342,7 @@ describe("given two hundred days of a city's own weather", () => {
           weatherAt(seed, seconds, "auto", sky);
           if (!wasOut && sky.rain > 0.05) wrong.push(`day ${day}: set out in rain ${sky.rain.toFixed(2)}`);
           wasOut = true;
-          if (minute < 15 * 60 || minute > 21 * 60) wrong.push(`day ${day}: out at minute ${minute}`);
+          if (minute < 14 * 60 + 55 || minute > 21 * 60) wrong.push(`day ${day}: out at minute ${minute}`);
           if (sky.rain > 0.2 || sky.cold > 0.5) wrong.push(`day ${day}: out in rain ${sky.rain.toFixed(2)}, cold ${sky.cold.toFixed(2)}`);
           const at = stands(transit.iceCream[ice.round]!, ice.since);
           if (at >= 0 && readTruck(transit, 0, 0, seconds, truck) && transit.rounds[truck.round]!.spots.includes(at)) wrong.push(`day ${day}: both at space ${at}`);
