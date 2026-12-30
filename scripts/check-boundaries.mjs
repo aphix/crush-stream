@@ -182,7 +182,7 @@ const HOT = {
   "src/game/vehicle/attribute-writes.ts": ["writtenVersion"],
   "src/game/vehicle/normal-smooth.ts": ["listAround", "smoothNormalsNear"],
   "src/game/deform/fast-normals.ts": ["normalOf", "computeNormalsOf"],
-  "src/game/vehicle/tyre-sag-near.ts": ["readFrame", "within", "frameCorner", "asksNothing", "follow", "list", "put"],
+  "src/game/vehicle/tyre-sag-near.ts": ["readFrame", "within", "frameCorner", "asksNothing", "follow", "skinStands", "list", "put", "place"],
   "src/game/deform/tyre-sag-kernel.ts": ["sagPass"],
   "src/game/vehicle/car-tyre-skin.ts": ["takeNormalsStale", "drawRound", "readHeld", "listChanged", "keepLifted", "indexOver", "liftSaggingSkin", "unheldSerial", "readWheels", "noteWheel"],
   "src/game/vehicle/cover-batch.ts": ["add", "put", "end", "pack", "copyShape", "drawInside"],

@@ -32,6 +32,10 @@ const POSES = 12;
 const RIDES_M = 0.025;
 const TURNS = 0.03;
 const PAST_ROOM_M = 0.08;
+/** How far (m) each point of the skin is written off where it stood, this many times: inside the room its list stands for; then one point this far, past it. */
+const CREEPS_M = 0.0035;
+const WRITES = 6;
+const ONE_POINT_M = 0.006;
 
 type Strewn = { pos: Float32Array; rest: Float32Array; liftable: Uint8Array };
 
@@ -151,6 +155,37 @@ describe(`given ${TRIANGLES} loose skin triangles strewn over and round a camber
       expect(counted.lists, "lists made while it stayed in their room").toBe(0);
       both(HUB.clone().setY(HUB.y + PAST_ROOM_M), AXLE, "lift past the room");
       expect(counted.lists, "lists made once it left it").toBe(1);
+    });
+
+    // mutation: sed -i 's/^const SKIN_ROOM = 0.004;/const SKIN_ROOM = 0;/' src/game/vehicle/tyre-sag-near.ts
+    // mutation: sed -i '/^      for (let n = 0; n < this.corners; n++) this.place(pos, n, this.vertices\[n\]!);$/d' src/game/vehicle/tyre-sag-near.ts
+    it(`when a ${label}'s points are written a few millimetres off where they stood, time and again, then every write is lifted as the JS lifts it bit for bit, its triangles listed again only once a point has left their room`, () => {
+      const js = strewnSkin(frame, strewn, pushSide, false);
+      const kernel = strewnSkin(frame, strewn, pushSide, true);
+      sagLifts(kernel, strewn.pos);
+      const counted = countLists(kernel);
+      const random = mulberry32(37);
+      const both = (pos: Float32Array, what: string): Float32Array => {
+        kernel["writes"]++;
+        for (const skin of [js, kernel]) seatWheel(skin, HUB, AXLE);
+        const lifts = sagLifts(js, pos).slice();
+        assertSameNumbers(sagLifts(kernel, pos), lifts, what);
+        return lifts;
+      };
+      const stood = both(strewn.pos, "lift of the skin as it stood");
+      const pos = strewn.pos.slice();
+      const step = new THREE.Vector3();
+      for (let write = 0; write < WRITES; write++) {
+        for (let v = 0; v < pos.length; v += 3) {
+          step.set(random() - 0.5, random() - 0.5, random() - 0.5).setLength(CREEPS_M);
+          for (let c = 0; c < 3; c++) pos[v + c] = strewn.pos[v + c]! + step.getComponent(c);
+        }
+        expect(firstMismatch(both(pos, `write ${write} lift`), stood), "control: the written skin is lifted otherwise").toBeDefined();
+      }
+      expect(counted.lists, "lists made while every point stayed in their room").toBe(0);
+      pos[pos.length - 1] = strewn.pos[pos.length - 1]! + ONE_POINT_M;
+      both(pos, "lift past the room");
+      expect(counted.lists, "lists made once one point left it").toBe(1);
     });
 
     // mutation: sed -i '/^    this.sagNear\[w\]!.forget();$/d' src/game/vehicle/car-tyre-skin.ts

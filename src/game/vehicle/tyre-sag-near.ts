@@ -10,6 +10,8 @@ export const SAG_EDGE_FADE = 0.1;
 const HUB_ROOM = 0.03;
 /** The same for its axle and the two directions across it (of a unit vector): 3 degrees of steer or camber. */
 const TURN_ROOM = 0.05;
+/** How far (m) a point of its triangles may go from where it stood when they were listed: most of a crush's writes move the skin over a tyre by less. */
+const SKIN_ROOM = 0.004;
 /** How much (m) its radius and tread may grow meanwhile, together: a pose is read to a millimetre, and its scale with it. */
 const RIM_ROOM = 0.002;
 /** Over the rounding (some 1e-15 m) between a bound here and the kernel's own read of a point. */
@@ -82,7 +84,7 @@ function frameCorner(pos: Float32Array, i: number, k: number): void {
   _side[k] = dx * _frame[ROAD + 2]! - dz * _frame[ROAD]!;
   _along[k] = dx * _frame[AXLE]! + dy * _frame[AXLE + 1]! + dz * _frame[AXLE + 2]!;
   _up[k] = dx * _frame[UP]! + dy * _frame[UP + 1]! + dz * _frame[UP + 2]!;
-  _stray[k] = HUB_ROOM + TURN_ROOM * Math.sqrt(dx * dx + dy * dy + dz * dz);
+  _stray[k] = HUB_ROOM + TURN_ROOM * (Math.sqrt(dx * dx + dy * dy + dz * dz) + SKIN_ROOM) + SKIN_ROOM;
 }
 
 /**
@@ -129,8 +131,9 @@ function doubled<T extends Float32Array | Int32Array | Uint8Array>(kind: new (le
 }
 
 /**
- * The triangles over one wheel's tyre that a sag pass can lift anything for, of the skin as last written: a tenth or so of those with a point resting over it. They stand
- * while the wheel keeps within `HUB_ROOM` and `TURN_ROOM` of where they were listed. Each corner is an entry of its own, its place, rest and lift beside its neighbours'.
+ * The triangles over one wheel's tyre that a sag pass can lift anything for: a tenth or so of those with a point resting over it. They stand while the wheel keeps within
+ * `HUB_ROOM` and `TURN_ROOM` and the skin within `SKIN_ROOM` of where they were listed; their places are always the skin's as last written. Each corner is an entry of its own,
+ * its place, rest and lift beside its neighbours'.
  */
 export class SagNear {
   /** How many entries are in use, three a triangle: the arrays are buffers kept, longer than what they hold. */
@@ -140,6 +143,10 @@ export class SagNear {
   liftable = new Uint8Array(LEAST_TRIANGLES * 3);
   /** The welded point each corner's lift is read at and written to. */
   points = new Int32Array(LEAST_TRIANGLES * 3);
+  /** The vertex each corner is. */
+  private vertices = new Int32Array(LEAST_TRIANGLES * 3);
+  /** Where every corner of the wheel's triangles, listed or not, stood when they were listed (x, y, z). */
+  private stood = new Float32Array(0);
   /** Each corner's lift when a sag pass last read it. */
   read = new Float32Array(LEAST_TRIANGLES * 3);
   private readonly from = new Float64Array(FRAME_LENGTH).fill(NaN);
@@ -155,10 +162,29 @@ export class SagNear {
     const { from } = this;
     readFrame(skin.heldAt, w, tyre);
     const grew = Math.abs(_frame[RADIUS]! - from[RADIUS]!) + Math.abs(_frame[EDGE]! - from[EDGE]!);
-    if (writes === this.writes && grew <= RIM_ROOM && within(from, HUB, HUB_ROOM) && within(from, AXLE, TURN_ROOM) && within(from, ROAD, TURN_ROOM) && within(from, UP, TURN_ROOM)) return;
-    from.set(_frame);
+    const wheelStands = this.writes >= 0 && grew <= RIM_ROOM && within(from, HUB, HUB_ROOM) && within(from, AXLE, TURN_ROOM) && within(from, ROAD, TURN_ROOM) && within(from, UP, TURN_ROOM);
+    if (wheelStands && writes === this.writes) return;
     this.writes = writes;
+    if (wheelStands && this.skinStands(skin, pos, w)) {
+      for (let n = 0; n < this.corners; n++) this.place(pos, n, this.vertices[n]!);
+      return;
+    }
+    from.set(_frame);
     this.list(skin, pos, w);
+  }
+
+  /** Whether every corner of the wheel's triangles stands within `SKIN_ROOM` of where it did when they were listed. */
+  private skinStands(skin: SagSkin, pos: Float32Array, w: number): boolean {
+    const { stood } = this;
+    const tris = skin.overTris[w]!;
+    for (let k = 0; k < skin.overTrisN[w]!; k++) {
+      const v = tris[k]! * 3;
+      const x = pos[v]! - stood[k * 3]!;
+      const y = pos[v + 1]! - stood[k * 3 + 1]!;
+      const z = pos[v + 2]! - stood[k * 3 + 2]!;
+      if (!(x * x + y * y + z * z <= SKIN_ROOM * SKIN_ROOM)) return false;
+    }
+    return true;
   }
 
   private list(skin: SagSkin, pos: Float32Array, w: number): void {
@@ -166,6 +192,9 @@ export class SagNear {
     const tris = skin.overTris[w]!;
     const none = skin.sagTop[1]!;
     this.corners = 0;
+    if (this.stood.length < skin.overTrisN[w]! * 3) this.growStood(skin.overTrisN[w]!);
+    const { stood } = this;
+    for (let k = 0; k < skin.overTrisN[w]!; k++) for (let c = 0; c < 3; c++) stood[k * 3 + c] = pos[tris[k]! * 3 + c]!;
     for (let t = 0; t < skin.overTrisN[w]!; t += 3) {
       if (sagFree[tris[t]!]! + sagFree[tris[t + 1]!]! + sagFree[tris[t + 2]!]! > 0) continue;
       for (let k = 0; k < 3; k++) frameCorner(pos, tris[t + k]! * 3, k);
@@ -179,10 +208,18 @@ export class SagNear {
     const n = this.corners++;
     this.points[n] = skin.weld[v]!;
     this.liftable[n] = skin.liftable[v]!;
-    for (let c = 0; c < 3; c++) {
-      this.pos[n * 3 + c] = pos[v * 3 + c]!;
-      this.rest[n * 3 + c] = skin.rest[v * 3 + c]!;
-    }
+    this.vertices[n] = v;
+    for (let c = 0; c < 3; c++) this.rest[n * 3 + c] = skin.rest[v * 3 + c]!;
+    this.place(pos, n, v);
+  }
+
+  private place(pos: Float32Array, n: number, v: number): void {
+    for (let c = 0; c < 3; c++) this.pos[n * 3 + c] = pos[v * 3 + c]!;
+  }
+
+  /** Room for `corners` places and a third more: the next search may find a few more. */
+  private growStood(corners: number): void {
+    this.stood = new Float32Array(corners * 4);
   }
 
   private grow(): void {
@@ -190,6 +227,7 @@ export class SagNear {
     this.rest = doubled(Float32Array, this.rest);
     this.liftable = doubled(Uint8Array, this.liftable);
     this.points = doubled(Int32Array, this.points);
+    this.vertices = doubled(Int32Array, this.vertices);
     this.read = doubled(Float32Array, this.read);
   }
 }
