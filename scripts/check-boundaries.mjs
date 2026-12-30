@@ -166,6 +166,7 @@ const HOT = {
   "src/game/present/street-lift.ts": ["askStreet"],
   "src/game/present/prop-tumble.ts": ["onStreet"],
   "src/game/present/parts-on-curb.ts": ["lend", "takeBack", "measure"],
+  "src/game/present/cars-on-street.ts": ["frame", "stand", "lend", "takeBack", "isPut", "follow", "askWheel", "askBody", "askAt"],
   "src/game/present/engine-fx.ts": ["poof", "hear", "face", "streak", "paint", "split", "place", "drawnUp", "fly", "tipFlat", "spawn"],
   "src/game/vehicle/point-quads.ts": ["showQuads"],
   "src/game/present/facade-nodes.ts": ["copyOpenSlots", "copyPositions"],
