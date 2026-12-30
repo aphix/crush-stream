@@ -666,8 +666,9 @@ milliseconds a frame at 50, 150 and 300 civilians. A look word that is all ones 
 
 **The city past the walls** (`world/openworld/openworld-outskirts.ts`): the 16 outer blocks as plain rows of houses, the streets on between them, a last street round
 them and a row of houses across that, so no street and no view from above ends on a plain. It is `environment.beyond` of the course: streets, painted ground and props
-that are drawn and nothing else (no ground, collider, road or bounds, on no list of the course's own), and only where the far scenery is (`drawsFar`: a desktop at the
-full share; a phone draws none of it). Its rows are `eyeWalls`, so no camera flies into them; concrete blocks close each street where the cars' invisible wall stands.
+that are drawn and nothing else (no ground, collider, road or bounds, on no list of the course's own), and only where the far scenery is (`drawsFar`: a desktop at every
+effects tier, about 15 draws and 80 000 triangles; a phone draws none of it). Its rows are `eyeWalls`, so no camera flies into them. Something drawn stands on every
+metre of the cars' invisible wall: a house, across a street concrete blocks from house to house with arrow boards behind them, across a block's yards a board fence.
 
 ## Signs
 

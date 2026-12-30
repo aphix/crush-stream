@@ -889,7 +889,10 @@ export function prefabParts(id: PrefabId, mats: PrefabMaterials, skin: Skin = nu
     case PREFAB.assetBox:
     case PREFAB.assetBoxSolid:
       return assetParts(id, familyOf(skin), mats);
-    case PREFAB.rowDoors:
+    case PREFAB.stoneStep:
+      // Three treads down toward +x.
+      return [{ geometry: painted([1, 2, 3].map((tread): Piece => [box(tread / 3, (4 - tread) / 3, 1, tread / 6 - 0.5, (4 - tread) / 6, 0), MARBLE_SHADE.trim, MAT.MARBLE_TRIM])), material: mats.plain, shared: false, shadow: false }];
+    case PREFAB.boards:
       return [{ geometry: painted([[box(0.1, 4, 1, 0, 2, 0), C.woodDark, MAT.CRATE_WOOD]]), material: mats.plain, shared: false, shadow: false }];
     case PREFAB.invisibleWall:
     case PREFAB.roofSlab:
