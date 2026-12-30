@@ -1,4 +1,5 @@
-import { fittingBox, type Roof, type RoofBox } from "./openworld-roofs.ts";
+import { detAtan2 } from "../../kernel/physics-core.js";
+import { fittingBox, type Roof, type RoofBox, ROOF_KIT, roofPoint } from "./openworld-roofs.ts";
 import type { Place } from "./walk-graph.ts";
 
 /** The roof golf's houses: the driving range over two homes that share one level, the way up through the first one's hatch, and the mini golf on the shop beside them, a step down. */
@@ -25,15 +26,54 @@ type Spot = { x: number; back: number };
 /** A tee: the ball and the golfer beside it, who faces it with the street at his left hand; the mat under both; the bucket of balls. */
 type Tee = { on: "hatch" | "home"; ball: Spot; golfer: Spot; mat: Patch; bucket: Spot };
 export const TEES: readonly Tee[] = [
+  // The one of whoever runs the range.
+  { on: "home", ball: { x: -2.2, back: 1.1 }, golfer: { x: -1.4, back: 1.1 }, mat: { x0: -2.6, x1: -1, back0: 0.35, back1: 1.85 }, bucket: { x: -2.5, back: 2.15 } },
   { on: "hatch", ball: { x: 1.4, back: 1.1 }, golfer: { x: 2.2, back: 1.1 }, mat: { x0: 1, x1: 2.6, back0: 0.35, back1: 1.85 }, bucket: { x: 1.1, back: 2.15 } },
   { on: "home", ball: { x: -0.4, back: 1.1 }, golfer: { x: 0.4, back: 1.1 }, mat: { x0: -0.8, x1: 0.8, back0: 0.35, back1: 1.85 }, bucket: { x: -0.7, back: 2.15 } },
 ];
+
+/** Who stands where on the range, as `Place.roofSpots` lists them: a golfer on each mat, whoever runs it on the first, and two who watch from behind the nets. `from`: the turn of the way there, behind the nets. */
+type Stand = { on: "hatch" | "home"; at: Spot; from: Spot; facing: "street" | "ball" };
+const STANDS: readonly Stand[] = [
+  ...TEES.map((tee): Stand => ({ on: tee.on, at: tee.golfer, from: { x: tee.golfer.x - 0.5, back: 3.4 }, facing: "ball" })),
+  { on: "hatch", at: { x: 1.1, back: 3.65 }, from: { x: 1.1, back: 4.2 }, facing: "street" },
+  { on: "home", at: { x: -0.9, back: 3.8 }, from: { x: -0.9, back: 4.3 }, facing: "street" },
+];
+/** The spot of whoever runs the range. */
+export const RANGE_HOST = 0;
+/** Whether spot `spot` of the range is on a mat. */
+export const isTee = (spot: number): boolean => spot >= 0 && spot < TEES.length;
+
+/** The world point of a spot on `roof`. */
+const pointOf = (roof: Roof, { x, back }: Spot): { x: number; z: number } => roofPoint(roof, roof.halfDepth - back, -x);
+
+/** Where people stand on the range (`Place.roofSpots`), and their ways there over the roofs from the hatch (`Place.roofWays`). */
+export function rangeStands(roofs: Record<"hatch" | "home", Roof>): { spots: Float32Array; ways: Float32Array } {
+  const { hatch } = ROOF_KIT;
+  const out = pointOf(roofs.hatch, { x: hatch.x, back: hatch.back - hatch.step });
+  const ways = [out.x, out.z, -1, 0];
+  const spots: number[] = [];
+  /** A node of the way, turned to the one before it. */
+  const add = (at: { x: number; z: number }, from: { x: number; z: number }, parent: number): void => void ways.push(at.x, at.z, parent, detAtan2(from.x - at.x, from.z - at.z));
+  const turns = STANDS.map(({ on, from }) => pointOf(roofs[on], from));
+  for (const turn of turns) add(turn, out, 0);
+  for (const [number, { on, at, facing }] of STANDS.entries()) {
+    const roof = roofs[on];
+    const stand = pointOf(roof, at);
+    add(stand, turns[number]!, number + 1);
+    const tee = TEES[number];
+    const ahead = facing === "ball" && tee !== undefined ? pointOf(roof, tee.ball) : pointOf(roof, { x: at.x, back: at.back - 1 });
+    spots.push(stand.x, stand.z, detAtan2(ahead.x - stand.x, ahead.z - stand.z), 0, roof.top);
+  }
+  return { spots: Float32Array.from(spots), ways: Float32Array.from(ways) };
+}
 
 /** The nets (m) between the chairs, the tees and the step down: this high, from the parapet back past a swing. */
 export const NET = { height: 2.25, back0: 0.25, back1: 3, thick: 0.05 } as const;
 export const NETS: readonly { on: "hatch" | "home"; x: number }[] = [
   { on: "hatch", x: 0.3 },
   { on: "hatch", x: 2.75 },
+  { on: "home", x: -0.9 },
   { on: "home", x: 1.9 },
 ];
 

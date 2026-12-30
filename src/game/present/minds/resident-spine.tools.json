@@ -832,6 +832,22 @@
     }
   },
   {
+    "name": "activity_teeOff",
+    "description": "hitting a golf ball off the roof (a 6 s clip). Read by ai/civilians/society-activity.ts#readOnRoof.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_tossLitter",
     "description": "dropping something into a bin (a 1.3 s clip). Read by ai/civilians/society-activity.ts#readActivity.",
     "parameters": {
@@ -2258,6 +2274,22 @@
   {
     "name": "purpose_gamerNight",
     "description": "a night of games: plays games at a friend's half the night (ends at a door, on foot). Launched by ai/civilians/society-outings.ts#setOut.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_golfGuest",
+    "description": "hitting golf balls: a grown-up goes up to the driving range while it is open (ends at a door, on foot). Launched by ai/civilians/society-golf.ts#rangeFor.",
     "parameters": {
       "type": "object",
       "properties": {

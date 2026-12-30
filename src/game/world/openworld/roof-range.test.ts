@@ -48,11 +48,11 @@ function walkFrom(x: number, z: number): Set<string> {
 
 describe("given the golf on the roofs over the park", () => {
   // mutation: sed -i 's/{ on: "home", x: 1.9 }/{ on: "home", x: 1.9 }, { on: "home", x: 0.4 }/' src/game/world/openworld/roof-range.ts
-  it("when somebody comes up through the hatch, then he gets to both tees and to where every hole is teed up and holed on foot", () => {
+  it("when somebody comes up through the hatch, then he gets to every tee and to where every hole is teed up and holed on foot", () => {
     const way = lots.ways.find((each) => each.roof === site.hatch && each.kind === WAY.hatch)!;
     const reached = walkFrom(way.topX, way.topZ - 0.6);
     const spots = [...TEES.map((tee) => spotOn(site[tee.on], tee.golfer.x, tee.golfer.back)), ...HOLES.flatMap((hole) => [hole.tee, hole.cup].map((spot) => spotOn(site.course, spot.x, spot.back)))];
-    expect(spots.length, "two tees, three holes").toBe(8);
+    expect(spots.length, "three tees, three holes").toBe(9);
     expect(spots.filter((spot) => !reached.has(`${Math.round(spot.x / STEP)},${Math.round(spot.z / STEP)}`)), "spots out of reach").toEqual([]);
   });
 

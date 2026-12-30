@@ -153,6 +153,7 @@ export const PURPOSES = {
   // Stories of those who live there anyway
   repoLot: { about: "whoever has the private tow truck waits at her lot for people to pay", label: "her own towing lot", log: "waited for people to pay at", mood: M.busy, outdoor: false, drive: false, crime: C.none, launch: STORY },
   roofGolf: { about: "whoever has the driving range on the roof runs it", label: "the driving range", log: "ran the driving range at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: STORY },
+  golfGuest: { about: "a grown-up goes up to the driving range while it is open", label: "hitting golf balls", log: "hit balls off the roof at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: ["ai/civilians/society-golf.ts#rangeFor"] },
 } as const satisfies Readonly<Record<string, PurposeRow>>;
 
 /** Needs then purposes: every leg purpose by its code. */
@@ -234,6 +235,7 @@ export const ACTIVITIES = {
   vault: { about: "running over a fence, a hand on it", words: "climbing over something", clip: 0.5, launch: HOPS },
   // As long as `bump`: the crowd plays one or the other on one clock.
   brush: { about: "turning a shoulder to get past someone", words: null, clip: 0.7, launch: [CROWD_WRITES] },
+  teeOff: { about: "hitting a golf ball off the roof", words: "hitting a golf ball", clip: 6, launch: [`${READ}readOnRoof`] },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**

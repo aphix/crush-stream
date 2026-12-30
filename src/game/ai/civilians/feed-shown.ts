@@ -236,4 +236,5 @@ export const WALK_SHOWN: Readonly<Record<keyof typeof NEEDS | keyof typeof PURPO
   warnRadio: act("talk"),
   repoLot: act("idle"),
   roofGolf: act("idle"),
+  golfGuest: act("teeOff"),
 };

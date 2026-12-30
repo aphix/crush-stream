@@ -75,7 +75,7 @@ describe("given the map with a last place that only its own story goes to, and t
     const spotsOf = ({ roofSpots }: typeof range): string[] => Array.from({ length: roofSpots!.length / ROOF_SPOT_STRIDE }, (_, spot) => roofSpots!.subarray(spot * ROOF_SPOT_STRIDE, spot * ROOF_SPOT_STRIDE + 2).join());
     expect(range.name).toBe(PLACE_NAMES.range);
     expect(range.doorNode, "its door").toBe(house.doorNode);
-    expect(spotsOf(range).length, "people who have room there").toBe(4);
+    expect(spotsOf(range).length, "people who have room there").toBe(5);
     expect(spotsOf(range).filter((spot) => spotsOf(house).includes(spot)).join("; "), "shared with the household").toBe("");
   });
 });

@@ -93,7 +93,8 @@ const CHAIR_BACK_TOP = 0.9;
 /** What stands on a rowhome's roof (m), in the facade kit's frame: `x` across the front (the lot's `across` negated), `back` behind the drawn front face, heights from the roof. The chimney stands astride the party wall at the kit's +x edge. */
 export const ROOF_KIT = {
   chimney: { back: 9.5, halfWidth: 0.35, halfDepth: 0.7, height: 1.3, capOver: 0.07, cap: 0.12 },
-  hatch: { x: -0.6, back: 5.5, half: HATCH_HALF, curb: 0.35, lidOver: 0.05, lid: 0.05 },
+  /** `step`: whoever comes up steps out this far from its middle. */
+  hatch: { x: -0.6, back: 5.5, half: HATCH_HALF, curb: 0.35, lidOver: 0.05, lid: 0.05, step: 0.9 },
   condenser: { x: 1, back: 11.5, halfWidth: 0.65, halfDepth: 0.5, height: 1 },
   deck: { halfWidth: 1.6, front: 2.5, back: 5.5, platform: 0.3, rail: 1, bar: IRON_BAR },
   /** Two folding chairs side by side that look over the street, on the roof of a house with its hatch open, and the spot at the parapet beside them. The +x half of the front is free of them: a coop or a mast stands there. */

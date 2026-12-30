@@ -146,8 +146,7 @@ export function roofSpotsOf(roof: Roof, guests = false): Float32Array {
   }));
 }
 
-/** The way over a roof from its hatch to its spots: she steps out this far (m) from its middle, and goes round the chairs, this far beside them by the party wall and by the middle, turning this far behind them and again this far before them. */
-const HATCH_STEP = 0.9;
+/** The way over a roof from its hatch to its spots goes round the chairs, this far (m) beside them by the party wall and by the middle, turning this far behind them and again this far before them. */
 const ROUND_CHAIRS = { byWall: 0.32, byMiddle: 0.42, behind: 0.8, before: 0.8 } as const;
 /** Whoever sits stands this far (m) before the chair first. */
 const CHAIR_BEFORE = 0.55;
@@ -163,7 +162,7 @@ export function roofWaysOf(roof: Roof, spots: Float32Array): Float32Array {
     nodes.push(at.x, at.z, parent, parent < 0 ? 0 : detAtan2(nodes[up]! - at.x, nodes[up + 1]! - at.z));
     return nodes.length / AISLE_STRIDE - 1;
   };
-  const out = add(hatch.x, hatch.back - HATCH_STEP, -1);
+  const out = add(hatch.x, hatch.back - hatch.step, -1);
   const lanes = [Math.min(...chairs.x) - chairs.half - ROUND_CHAIRS.byWall, Math.max(...chairs.x) + chairs.half + ROUND_CHAIRS.byMiddle] as const;
   const [left, right] = lanes.map((x) => add(x, chairs.back - ROUND_CHAIRS.before, add(x, chairs.back + ROUND_CHAIRS.behind, out)));
   for (let at = 0; at < spots.length; at += ROOF_SPOT_STRIDE) {
