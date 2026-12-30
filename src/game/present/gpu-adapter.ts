@@ -18,11 +18,15 @@ export function hasWebGpu(): boolean {
   return gpuApi() !== null;
 }
 
+/** What the browser says of the device it runs on, in Chrome and its kin; undefined elsewhere. */
+export function deviceHint(name: "mobile" | "platform"): unknown {
+  const hints: unknown = Reflect.get(navigator, "userAgentData");
+  return typeof hints === "object" && hints !== null ? Reflect.get(hints, name) : undefined;
+}
+
 /** Chrome on Windows ignores `powerPreference` and warns at every adapter request (crbug 369219127): there the GPU is the one Windows' Graphics settings give the browser. */
 function runsOnWindows(): boolean {
-  const hints: unknown = Reflect.get(navigator, "userAgentData");
-  const platform = typeof hints === "object" && hints !== null ? Reflect.get(hints, "platform") : undefined;
-  return String(platform ?? navigator.userAgent).includes("Windows");
+  return String(deviceHint("platform") ?? navigator.userAgent).includes("Windows");
 }
 
 /** A WebKit that hides its version (an app's web view, Chrome on an iPad) counts as this one, which has every fault worked round here. */

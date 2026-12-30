@@ -103,7 +103,7 @@ export type WebGpuBoot = { renderer: WebGPURenderer; frame: GpuFrame; mirror: St
 type Kept = { pipeline: FramePipeline; samples: number; kind: PostKind };
 
 /**
- * The WebGPU frame. A native pipeline for each count of MSAA samples the FX tiers ask for (`samplesOf`) and the upscaled one are built for the scene and camera drawn and kept for the page's life, so a switch
+ * The WebGPU frame. A native pipeline for each count of MSAA samples the FX tiers ask for (`samplesOf`) and the upscaled one (on a phone when first needed: `upscalerAtOnce`) are built for the scene and camera drawn and kept for the page's life, so a switch
  * of Scale or tier only picks which draws: a GPU pipeline is made for one sample count, and changing a pass's would make every material's again in that frame. `compile` makes them all ready.
  */
 export class GpuFrame {
@@ -111,12 +111,18 @@ export class GpuFrame {
   readonly drive = new PostDrive();
   /** The MSAA samples the scene has at native size under each post chain, asked when the pipelines are built. */
   samplesOf: (kind: PostKind) => number = () => 0;
+  /** Whether the upscaled pipeline is made with the native ones, asked when they are built. A phone's is made when a frame is first to be upscaled: its shaders are the scene's over again and its targets a fifth of the memory. */
+  upscalerAtOnce: () => boolean = () => true;
   private readonly makePipeline: PipelineMaker;
   /** Every pipeline writes the scene's motion, not only the upscaled one. */
   private readonly alwaysMoves: boolean;
   /** The native pipeline each post chain draws with: one, shared, where their samples are the same. */
   private native: Record<PostKind, Kept> | null = null;
   private upscaledKept: Kept | null = null;
+  /** The upscaled pipeline may draw: made with the native ones, or compiled since. */
+  private upscalerReady = false;
+  /** How the last whole compile dressed the scene, for the upscaled pipeline made after it. */
+  private staged: Staged | undefined;
   /** Every pipeline built, once each. */
   private kept: readonly Kept[] = [];
   private builtScene: THREE.Scene | null = null;
@@ -153,7 +159,12 @@ export class GpuFrame {
 
   /** The number of the frame being drawn, the same in every render of the scene it makes (the shadow pass's too), for what keeps last frame's data for the motion target; `NO_MOTION` when the pass that draws has none. */
   get motionFrame(): number {
-    return this.upscaled || this.alwaysMoves ? this.drive.drawn : NO_MOTION;
+    return (this.upscaled && this.upscalerReady) || this.alwaysMoves ? this.drive.drawn : NO_MOTION;
+  }
+
+  /** An upscaled frame is asked for and its pipeline is still being compiled: native ones are drawn meanwhile. */
+  get preparing(): boolean {
+    return this.upscaled && this.native !== null && !this.upscalerReady;
   }
 
   /** The drawing pipeline's upscaler: null when drawing native or before the first draw. */
@@ -173,6 +184,7 @@ export class GpuFrame {
 
   /** Compiles what the scene pass of each pipeline draws, one pipeline after another and one call after another. Resolves when all are ready; a failed compile is logged, and the first draw makes what is left. */
   async compile(scene: THREE.Scene, camera: THREE.Camera, staged?: Staged): Promise<void> {
+    this.staged = staged;
     this.build(scene, camera);
     await this.inTurn((pipeline) => pipeline.compile(staged));
   }
@@ -198,6 +210,7 @@ export class GpuFrame {
     this.kept = [];
     this.native = null;
     this.upscaledKept = null;
+    this.upscalerReady = false;
   }
 
   /** `work` on every pipeline once the compiles asked for before it are done. */
@@ -220,11 +233,12 @@ export class GpuFrame {
 
   /** The pipeline the Scale and the post chain asked for pick; null before the first draw. */
   private drawing(): Kept | null {
-    return this.upscaled ? this.upscaledKept : (this.native?.[this.kind] ?? null);
+    return this.upscaled && this.upscalerReady ? this.upscaledKept : (this.native?.[this.kind] ?? null);
   }
 
   private pickFor(scene: THREE.Scene, camera: THREE.Camera): Kept {
     this.build(scene, camera);
+    if (this.upscaled && this.upscaledKept === null) this.addUpscaler(scene, camera);
     const kept = this.drawing()!;
     if (kept.kind !== this.kind) {
       kept.pipeline.setPost(this.kind);
@@ -233,20 +247,45 @@ export class GpuFrame {
     return kept;
   }
 
+  /** Makes the upscaled pipeline beside the native ones that draw, which go on drawing until its shaders are compiled, or have failed to be. */
+  private addUpscaler(scene: THREE.Scene, camera: THREE.Camera): void {
+    const made = this.make(scene, camera, true, UPSCALED_SAMPLES, this.kind);
+    this.upscaledKept = made;
+    this.kept = [...this.kept, made];
+    const compile = async (turn: Promise<void>): Promise<void> => {
+      await turn;
+      if (this.ended || this.upscaledKept !== made) return;
+      try {
+        await made.pipeline.compile(this.staged);
+      } catch (err) {
+        console.error("Crush Stream upscaler compile failed", err);
+      }
+      if (this.upscaledKept === made) this.upscalerReady = true;
+    };
+    this.compiling = compile(this.compiling);
+  }
+
+  private make(scene: THREE.Scene, camera: THREE.Camera, upscaled: boolean, samples: number, kind: PostKind): Kept {
+    return { pipeline: this.makePipeline(scene, camera, upscaled, this.fraction, samples, kind, this.drive), samples, kind };
+  }
+
   private build(scene: THREE.Scene, camera: THREE.Camera): void {
     if (this.native !== null && this.builtScene === scene && this.builtCamera === camera) return;
     this.dispose();
-    const make = (upscaled: boolean, samples: number, kind: PostKind): Kept => ({ pipeline: this.makePipeline(scene, camera, upscaled, this.fraction, samples, kind, this.drive), samples, kind });
     const bySamples = new Map<number, Kept>();
     const nativeFor = (kind: PostKind): Kept => {
       const samples = this.samplesOf(kind);
-      const kept = bySamples.get(samples) ?? make(false, samples, kind);
+      const kept = bySamples.get(samples) ?? this.make(scene, camera, false, samples, kind);
       bySamples.set(samples, kept);
       return kept;
     };
     this.native = { none: nativeFor("none"), low: nativeFor("low"), high: nativeFor("high") };
-    this.upscaledKept = make(true, UPSCALED_SAMPLES, this.kind);
-    this.kept = [...bySamples.values(), this.upscaledKept];
+    this.kept = [...bySamples.values()];
+    if (this.upscaled || this.upscalerAtOnce()) {
+      this.upscaledKept = this.make(scene, camera, true, UPSCALED_SAMPLES, this.kind);
+      this.upscalerReady = true;
+      this.kept = [...this.kept, this.upscaledKept];
+    }
     this.builtScene = scene;
     this.builtCamera = camera;
   }

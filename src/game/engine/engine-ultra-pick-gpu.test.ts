@@ -228,7 +228,7 @@ describe("given a page drawing with WebGPU, and Ultra's images stood in for by t
     expect(frameParts.ms[PART.shadow]! - before[PART.shadow]!, "ms in the shadow map").toBeCloseTo(5, 5);
   });
 
-  it("when the cars move between two upscaled frames, each drawn in a main and a shadow pass, then their lamps and their trim know where the first frame drew them", () => {
+  it("when the cars move between two upscaled frames, each drawn in a main and a shadow pass, then their lamps and their trim know where the first frame drew them", async () => {
     const moved = 2;
     const scene = engine["scene"];
     vi.spyOn(pipeline, "render").mockImplementation(() => {
@@ -236,6 +236,8 @@ describe("given a page drawing with WebGPU, and Ultra's images stood in for by t
       for (let pass = 0; pass < 2; pass++) Reflect.apply(scene.onBeforeRender, scene, []);
     });
     frame.setRender(true, 0.5);
+    frame.draw(scene, engine["camera"]);
+    await vi.waitFor(() => expect(frame.preparing, "this phone's upscaler is still being made").toBe(false));
     frame.draw(scene, engine["camera"]);
     for (const car of engine["live"]()) car.group.position.x += moved;
     frame.draw(scene, engine["camera"]);

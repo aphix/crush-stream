@@ -1,10 +1,11 @@
 import * as THREE from "three";
 import { bool, pass } from "three/tsl";
-import { NodeMaterial, RenderPipeline, WebGPUBackend, WebGPURenderer, type Node } from "three/webgpu";
+import { NodeMaterial, RenderPipeline, ShadowNode, WebGPUBackend, WebGPURenderer, type Node, type RenderTarget } from "three/webgpu";
 import { upscale, type UpscalerNode } from "@pmndrs/upscaler";
 import { notYetOnWebGpu } from "../kernel/renderer-kind.ts";
 import { inTurn, once, type Turn } from "../kernel/scalar.ts";
 import { applyNodePatches, hasUnportedHook } from "../vehicle/material-seam.ts";
+import { pageDeviceClass } from "./auto-fx.ts";
 import { GpuFrame, PostChains, type DeviceLoss, type FramePipeline, type GpuDevice, type PostDrive, type PostKind, type WebGpuBoot } from "./gpu-frame.ts";
 import { effectsAsked, type FrameEffects } from "./frame-effects.ts";
 import { measureGpuCost } from "./gpu-cost.ts";
@@ -202,6 +203,21 @@ export function watchDeviceLoss(renderer: WebGPURenderer): (listener: (loss: Dev
   };
 }
 
+/** The method of three's shadow that makes its targets. */
+const SHADOW_TARGETS = "setupRenderTarget";
+
+/** three keeps a colour picture as large as the sun's depth map, for see-through shadows; the game has none. A phone's takes one byte a texel and not four: 48 MB less beside the 4096 map. */
+const thinShadowColour = once((): true => {
+  const setup: unknown = Reflect.get(ShadowNode.prototype, SHADOW_TARGETS);
+  if (typeof setup !== "function") throw new Error(`three's shadow no longer makes its targets in ${SHADOW_TARGETS}`);
+  Reflect.set(ShadowNode.prototype, SHADOW_TARGETS, function (this: ShadowNode, ...asked: unknown[]) {
+    const made: { shadowMap: RenderTarget } = Reflect.apply(setup, this, asked);
+    made.shadowMap.texture.format = THREE.RedFormat;
+    return made;
+  });
+  return true;
+});
+
 /** Every compile of `renderer` tells `trail` how far it is. */
 function followCompiles(renderer: WebGPURenderer, trail: GpuTrail): void {
   const compile = renderer.compileAsync.bind(renderer);
@@ -257,6 +273,7 @@ const COST_READER = "__crushGpuCost";
  */
 export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Promise<WebGpuBoot> {
   backAttachments(gpu.device);
+  if (pageDeviceClass(gpu.name) !== "desktop") thinShadowColour();
   // `antialias` is the canvas's, which takes one full-screen triangle; the scene's edges are its pass's (`makeFramePipeline`).
   const renderer = new WebGPURenderer({ canvas, antialias: false, alpha: false, trackTimestamp: true, device: gpu.device });
   // Before three is ready: the device was asked for before this code was loaded, and three only logs a loss nobody took over.

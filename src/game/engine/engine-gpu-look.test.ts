@@ -113,7 +113,7 @@ describe("given a page booting with WebGPU into the open world, whose first fram
       expect(veil.style.opacity, "the veil a second after").toBe("");
       expect(atCompile.length, "control: the pools were read at the boot compile").toBe(3);
       expect(atCompile.every(Boolean), "each pool shown to the compile").toBe(true);
-      expect(atPrime.length, "control: the pools were read as both pipelines' post chains drew").toBe(6);
+      expect(atPrime.length, "control: the pools were read as the post chains of the one pipeline this phone starts with drew").toBe(3);
       expect(atPrime.some(Boolean), "an empty pool drawn by them").toBe(false);
       expect(pools(engine).some((o) => o.visible), "hidden again after it").toBe(false);
     } finally {
