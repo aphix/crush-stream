@@ -46,6 +46,7 @@ import type { RaceCommand } from "@/game/match/types";
 import { benchHoldsCommand } from "@/game/hud/submit-rules";
 import { MinigamePanel } from "@/components/minigame-panel";
 import { GameClock } from "@/components/game-clock";
+import { LastTenButton } from "@/components/last-ten";
 import { Crosshair } from "@/components/crosshair";
 import { WeaponWheel } from "@/components/weapon-wheel";
 import { FootPrompt } from "@/components/foot-prompt";
@@ -241,6 +242,7 @@ function DesktopHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
         {/* The one online entry sits at the top left, under the race title when there is one. The solo clip view returned above; the results reel and bench pages have none. */}
         {onlineShown && state.race?.reel == null ? <OnlineEntry engine={engine} state={state} /> : null}
         <GameClock minute={state.gameMinute} />
+        <LastTenButton state={state} engine={engine} className="mt-1" />
       </div>
 
       {state.race ? (
