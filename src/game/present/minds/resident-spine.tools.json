@@ -32,6 +32,22 @@
     }
   },
   {
+    "name": "activity_awaitBall",
+    "description": "ready for the ball. Read by ai/civilians/society-catch.ts#readCatch.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_block",
     "description": "blocking a punch. Read by ai/civilians/society-activity.ts#readFight.",
     "parameters": {
@@ -146,6 +162,22 @@
   {
     "name": "activity_carOutLed",
     "description": "a suspect let out of a patrol car by the cop leading her (a 1.6 s clip). Read by ai/openworld-crime/car-boarding.ts#suspectAtDoor.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "activity_catchBall",
+    "description": "catching a ball (a 0.9 s clip). Read by ai/civilians/society-catch.ts#readCatch.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -818,6 +850,22 @@
   {
     "name": "activity_talk",
     "description": "talking with someone. Read by ai/civilians/society-activity.ts#readOutdoor.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "activity_throwBall",
+    "description": "throwing a ball to somebody (a 0.9 s clip). Read by ai/civilians/society-catch.ts#readCatch.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -2562,6 +2610,22 @@
   {
     "name": "purpose_petition",
     "description": "a petition against the radio: asks for signatures against the pirate radio at its door (ends standing outdoors, on foot). Launched by ai/civilians/society-radio.ts#takeSides.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_playCatch",
+    "description": "a game of catch: throws a ball about with a friend at the park's court (ends at a door, on foot). Launched by ai/civilians/society-outings.ts#playCatch.",
     "parameters": {
       "type": "object",
       "properties": {
