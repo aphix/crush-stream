@@ -185,6 +185,8 @@ export const LINE_UP_NOW = 20;
 export const STEP_OUT_SPEED = 3;
 /** The cop of a police car that stands this near (m) somebody they chase on foot gets out after him, unless he runs faster than this (m/s): then the car is the quicker. */
 export const LET_OUT_NEAR = 15;
+/** A police car no faster than this (m/s, a walk) does not knock a cop on foot down: he gets out right beside one, and others roll up round him. */
+export const ROLLS_UP = 2;
 export const LET_OUT_PACE = 2.5;
 export const STEP_OUT_SECONDS = 12;
 /** A car taken from somebody is looked for this long (s); its owner has told the police of it after so long (s), and then they have so long (s) to get it in sight. */

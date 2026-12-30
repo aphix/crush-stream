@@ -6,7 +6,7 @@ import { COP_MODE } from "../ai/openworld-crime/foot-cops.ts";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { doorSpot } from "./onfoot-doors.ts";
-import { OnFootRig } from "./engine-onfoot.test-util.ts";
+import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 import { freshCity, policeCarFor } from "./openworld-street.test-util.ts";
 
 /** How far (m) beside the player the police car stands. */
@@ -20,7 +20,7 @@ describe("given a wanted player on foot in the open world and a police car that 
   beforeEach(() => freshCity(rig));
   afterAll(() => rig.dispose());
 
-  it("when he lies in the street and its cop gets out, then nobody is left at the wheel, he arrests the player, and no police car knocks him down", () => {
+  it("when he lies in the street and its cop gets out, then nobody is left at the wheel, he stays on his feet and arrests the player", () => {
     const scene = rig.engine["openWorld"]["law"]!["scene"];
     const { cops, ladder, players } = scene.foot;
     rig.place(0, 194, -4);
@@ -43,19 +43,6 @@ describe("given a wanted player on foot in the open world and a police car that 
     expect(players[RUNG.player]!.isArrested, "he is arrested").toBe(true);
     expect(wentDown, "the cop was run down").toBe(false);
     expect(isLeft, "his seat was empty while he was out").toBe(true);
-
-    const { x, z } = scene.foot.walkers;
-    const hit = rig.cars()[car]!;
-    // Too near to brake for him.
-    rig.place(car, x[CAR_COP]!, z[CAR_COP]! - 2.6);
-    hit.velocity.set(0, 0, 8);
-    let nearest = Infinity;
-    for (let step = 0; step < 1; step += 0.1) {
-      rig.run(0.1);
-      nearest = Math.min(nearest, Math.hypot(hit.group.position.x - x[CAR_COP]!, hit.group.position.z - z[CAR_COP]!));
-    }
-    expect(nearest, "control: the car was on him (m)").toBeLessThan(2.5);
-    expect(cops.mode[CAR_COP], "a police car that rolls into him does not knock him down").not.toBe(COP_MODE.down);
   });
 
   it("when he gets in beside the cop and does nothing, then the cop gets out, comes round to his door on his feet and arrests him there", () => {
@@ -87,5 +74,37 @@ describe("given a wanted player on foot in the open world and a police car that 
     expect(Math.hypot(walkers.x[CAR_COP]! - door.x, walkers.z[CAR_COP]! - door.z), "the cop, from his door (m)").toBeLessThan(2);
     rig.run(1);
     expect(rig.engine["desk"].table.carOf(0), "he is out of the car").toBe(-1);
+  });
+
+  /** The cop is out on the street, and a police car that comes at him from 2.6 m, too near to brake, has `speed` (m/s): whether it knocks him down. */
+  function rolledInto(speed: number): boolean {
+    const { cops, walkers, ladder } = rig.engine["openWorld"]["law"]!["scene"].foot;
+    rig.place(0, 194, -4);
+    rig.getOut();
+    ladder.open(RUNG.player, CHASE_STEP.hunt);
+    const him = new THREE.Vector3();
+    rig.engine["ragdolls"].walkerTorso(him);
+    const index = policeCarFor(rig, him.x, him.z);
+    rig.engine["ragdolls"].walkerTorso(him);
+    rig.place(index, him.x + BESIDE_M, him.z);
+    for (let step = 0; step < 10 && cops.mode[CAR_COP] !== COP_MODE.grip; step += 0.1) rig.run(0.1);
+    expect(cops.mode[CAR_COP], "control: he is out and has the player").toBe(COP_MODE.grip);
+    const car = rig.cars()[index]!;
+    rig.place(index, walkers.x[CAR_COP]!, walkers.z[CAR_COP]! - 2.6);
+    let isDown = false;
+    for (let frame = 0; frame < 20; frame++) {
+      car.velocity.set(0, 0, speed);
+      rig.run(FRAME);
+      isDown ||= cops.mode[CAR_COP] === COP_MODE.down;
+    }
+    return isDown;
+  }
+
+  it("when a police car rolls up to the cop at a walk, then he keeps his feet", () => {
+    expect(rolledInto(1.5)).toBe(false);
+  });
+
+  it("when a police car comes at the cop fast, then it does not pass through him: he is knocked down", () => {
+    expect(rolledInto(10)).toBe(true);
   });
 });
