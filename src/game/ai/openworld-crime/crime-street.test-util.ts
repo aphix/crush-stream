@@ -148,10 +148,17 @@ export class FakeStreet {
     return handle;
   }
 
-  doorSpot(handle: number, out: DoorSpot): boolean {
+  /** The cars with no room at their driver's door. */
+  readonly wedged = new Set<number>();
+
+  doorBlocked(handle: number, far: boolean): boolean {
+    return !far && this.wedged.has(handle);
+  }
+
+  doorSpot(handle: number, out: DoorSpot, far = false): boolean {
     const car = this.snaps[handle]!;
     if (!car.alive) return false;
-    out.x = car.x + this.doorBeside;
+    out.x = car.x + (far ? -this.doorBeside : this.doorBeside);
     out.z = car.z;
     out.yaw = -Math.PI / 2;
     out.feetY = 0;

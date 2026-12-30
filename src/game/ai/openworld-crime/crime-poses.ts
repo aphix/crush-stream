@@ -7,7 +7,7 @@ import { colouringOf } from "../civilians/civilian-descent.ts";
 import { officerDescent } from "../civilians/civilian-names.ts";
 import { createCrowdPoses, type CrowdPoses } from "../civilians/crowd-poses.ts";
 import { SUBJECT_MODE } from "./case-table.ts";
-import { BUST_REACH, COP_LOOK, COP_PHONE_SECONDS, CRIME_STEP_SECONDS, FOOT_COP_COUNT, GRIP_SECONDS, HOLD_HEIGHT, SUBJECTS_PER_CASE } from "./crime-constants.ts";
+import { BUST_REACH, CAR_COP, COP_LOOK, COP_PHONE_SECONDS, CRIME_STEP_SECONDS, FOOT_COP_COUNT, GRIP_SECONDS, HOLD_HEIGHT, SUBJECTS_PER_CASE } from "./crime-constants.ts";
 import { climbClock, onLadder } from "../../world/openworld/openworld-ways-up.ts";
 import { COP_MODE } from "./foot-cops.ts";
 import type { FootLaw } from "./foot-law.ts";
@@ -197,6 +197,7 @@ export function fillCopPoses(law: FootLaw, poses: CrowdPoses, share: number, sto
     if (phoneLeft > 0) writeOn(poses, cop, ACTIVITY.phoneCall, COP_PHONE_SECONDS - phoneLeft);
     if (walkers.isOver(cop)) writeHop(law, cop, poses, cop);
   }
+  writeGettingOut(law, poses, law.seconds + share * CRIME_STEP_SECONDS);
   for (let slot = 0; slot < table.mode.length; slot++) {
     const mode = table.mode[slot]!;
     if (mode === SUBJECT_MODE.arguing || mode === SUBJECT_MODE.fighting) {
@@ -215,6 +216,14 @@ export function fillCopPoses(law: FootLaw, poses: CrowdPoses, share: number, sto
   }
   writeHolds(law, poses);
   writeClimbs(law, poses);
+}
+
+/** The car's cop on his way out by its door. */
+function writeGettingOut(law: FootLaw, poses: CrowdPoses, seconds: number): void {
+  const clock = law.cops.gettingOutFor(seconds);
+  if (clock < 0) return;
+  writeOn(poses, CAR_COP, ACTIVITY.carOut, clock);
+  poses.activityLeft[CAR_COP] = ACTIVITY_SECONDS.carOut - clock;
 }
 
 /** The cops on a ladder, hands and feet on its rungs. */

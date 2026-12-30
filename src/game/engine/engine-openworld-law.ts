@@ -90,6 +90,8 @@ export type LawEnginePorts = {
   lineOfSight: LineOfSight;
   /** Turns the light bar of car `carIndex` of the engine's list on or off. */
   sirens(carIndex: number, on: boolean): void;
+  /** Whether there is no room to stand at car `carIndex`'s driver's door, or at the `far` one across from it. */
+  doorBlocked(carIndex: number, far: boolean): boolean;
   /** The human's car was held slow by a patrol car for Survival's bust hold. */
   playerBusted(carIndex: number, seconds: number): void;
   /** Where actor `actor` (a car index) stands on foot into `out`; false while he is in a car (on the host, from the moment he has a seat in one), or is not known on this machine. */
@@ -206,7 +208,7 @@ export class OpenWorldLaw {
         footArrest: ports.footArrest,
         // Every peer builds the signals from the layout (the traffic is the host's only), so every peer's cops see the same jaywalkers.
         signals: new TrafficSignals(buildRoadNetwork(openWorldGeometry(LAYOUT))),
-        playerBusted: ports.playerBusted, cars: traffic === null ? null : new TrafficPatrolPorts(traffic, ports.sirens), rides: this.rides, obstacles: ports.solids(), hurdles: ports.hurdles?.() ?? null, playerBustSeconds: SURVIVAL.bustTime,
+        playerBusted: ports.playerBusted, cars: traffic === null ? null : new TrafficPatrolPorts(traffic, ports.sirens, ports.doorBlocked), rides: this.rides, obstacles: ports.solids(), hurdles: ports.hurdles?.() ?? null, playerBustSeconds: SURVIVAL.bustTime,
         lineOfSight: ports.lineOfSight,
       },
       seed,
@@ -489,6 +491,11 @@ export class OpenWorldLaw {
   /** The arrested resident on the back seat of police car `carIndex`, on her way to the station; -1 for none. She is drawn on foot again in the step it turns -1. */
   riderOf(carIndex: number): number {
     return this.scene.foot.arrests.riderOf(carIndex);
+  }
+
+  /** Whether the cop of police car `carIndex` is out of it, so nobody sits at its wheel. */
+  isLeftByCop(carIndex: number): boolean {
+    return this.scene.isLeftByCop(carIndex);
   }
 
   /** See `PatrolCars.modeOf`. */

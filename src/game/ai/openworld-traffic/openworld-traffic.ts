@@ -503,18 +503,18 @@ export class OpenWorldTraffic {
   }
 
   /** Where a person at the driver's door of car `carIndex` stands as it stands now, into `out`; false for a car that is not in the field. */
-  driverDoorSpotOf(carIndex: number, out: DoorSpot): boolean {
+  driverDoorSpotOf(carIndex: number, out: DoorSpot, far = false): boolean {
     const { ports } = this.context;
     const car = ports.cars()[carIndex];
     if (car === undefined || car.stored) return false;
-    carDoorSpot(car.group.position.x, car.group.position.z, car.yaw, ports.groundAt(car.group.position.x, car.group.position.z), CAR_STYLES[car.style.id], out);
+    carDoorSpot(car.group.position.x, car.group.position.z, car.yaw, ports.groundAt(car.group.position.x, car.group.position.z), CAR_STYLES[car.style.id], out, far);
     out.feetY = ports.groundAt(out.x, out.z);
     return true;
   }
 
   /** Opens the driver's door of car `carIndex` `radians` (0 shuts it). */
-  openDriverDoor(carIndex: number, radians: number): void {
-    this.context.ports.openDoor(carIndex, radians);
+  openDriverDoor(carIndex: number, radians: number, far = false): void {
+    this.context.ports.openDoor(carIndex, radians, far);
   }
 
   /** The nearest kerb space to (x, z) no car holds. -1 when none is. */
