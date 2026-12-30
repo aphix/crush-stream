@@ -52,6 +52,7 @@ import { buyLaneSpot, isStaffIn, StandSpot, standSpotAt } from "./society-seats.
 import { AISLE_WALK, aimWalk, leftSpotAt, planRoom, ROOM, ROOM_END, WALK, walkOutTicks, walkRoom } from "./society-aisle.ts";
 import { goesByBus, readAway, readBusStop } from "./society-bus.ts";
 import { getOutTick, satTick } from "./society-cars.ts";
+import { NO_BALL } from "./society-catch.ts";
 import { readCell } from "./society-cells.ts";
 import { readFidget } from "./society-idle.ts";
 import { getsUp, readOpenAir } from "./society-open-air.ts";
@@ -83,6 +84,8 @@ export class ActivityReading {
   x = 0;
   z = 0;
   yaw = 0;
+  /** The ball she plays catch with: 0 in her hand, up to 1 on its way from it to her partner's, `NO_BALL` when it is not hers to show. */
+  ball = NO_BALL;
   /** World y of the floor under her bed or her chair: `abed` only. */
   floorY = 0;
   /** In her own home, whose floor is at `floorY`, asleep in bed or at table: not one asleep out on a bench. */
@@ -948,6 +951,7 @@ export function readActivity(state: CityState, resident: number, seconds: number
   out.fixed = false;
   out.fromNode = NO_INDEX;
   out.toNode = NO_INDEX;
+  out.ball = NO_BALL;
   out.floorY = 0;
   out.abed = false;
   out.hidden = false;

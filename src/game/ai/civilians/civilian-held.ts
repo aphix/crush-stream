@@ -37,7 +37,8 @@ const CARRIED = Object.entries(LITTER).map(([kind, code]) => (code === LITTER.me
 export function heldOf(state: CityState, resident: number, tick: number): number {
   const { ints } = state;
   const base = resident * RESIDENT_INT_STRIDE;
-  if (ints[base + RESIDENT_INT.alive] === 0) return HELD.none;
+  // Whoever plays catch has both hands free for the ball.
+  if (ints[base + RESIDENT_INT.alive] === 0 || ints[base + RESIDENT_INT.legPurpose] === PURPOSE.playCatch) return HELD.none;
   HAND.left = 1;
   HAND.plate = 0;
   HAND.beside = HELD.none;

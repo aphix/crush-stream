@@ -98,6 +98,7 @@ const HELD_ITEMS = {
   bat: { ...CLUB, name: "Baseball bat", litter: "bat", blow: { reach: 2, speed: 5.5, weight: 2, every: 0.9, land: 0.28 } },
   stick: { ...CLUB, name: "Stickball bat", litter: "stick", blow: { reach: 2.1, speed: 4, weight: 1, every: 0.7, land: 0.28 } },
   golfClub: { ...CLUB, name: "Golf club", blow: { reach: 2.2, speed: 5, weight: 2, every: 1, land: 0.28 } },
+  baseball: { ...DRINK, name: "Baseball", ...against(0.037), use: "none", uses: 0, useSeconds: 0, throwSpeed: 20, litter: null },
 } as const satisfies Readonly<Record<string, HeldItem>>;
 
 type HeldName = keyof typeof HELD_ITEMS;

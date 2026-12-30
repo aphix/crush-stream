@@ -280,6 +280,61 @@ const PUSH_PRAM: ClipSpec = {
   ],
 };
 
+/** Ready for the ball: a little down in the knees, both hands before her, her eyes on whoever has it. */
+const AWAIT_BALL: ClipSpec = {
+  blendIn: 0.3,
+  blendOut: 0.12,
+  side: "left",
+  tracks: [
+    ...bothArms("hand", (channel) => hold(channel, 1)),
+    ...bothArms("handZ", (channel) => hold(channel, 0.3)),
+    ...bothArms("handY", (channel) => hold(channel, 1.05)),
+    ...bothArms("handOut", (channel) => hold(channel, 0.12)),
+    hold(CHANNEL.pelvisDrop, 0.05),
+    hold(CHANNEL.torsoPitch, 0.12),
+    hold(CHANNEL.lookAtPartner, 1),
+    ...breath(),
+  ],
+};
+
+/** The arm is drawn back past the ear, the other foot goes ahead, and the ball leaves the hand at 0.42 s (`society-catch.ts`), the body after it. */
+const THROW_BALL: ClipSpec = {
+  blendIn: 0.12,
+  blendOut: 0.25,
+  side: "left",
+  tracks: [
+    track(armPart(MAIN, "hand"), 0, 1, 0.65, 1, 0.9, 0),
+    track(armPart(MAIN, "handZ"), 0, 0.25, 0.28, -0.25, 0.42, 0.5, 0.6, 0.42, 0.9, 0.2),
+    track(armPart(MAIN, "handY"), 0, 1.05, 0.28, 1.5, 0.42, 1.56, 0.62, 1, 0.9, 0.9),
+    track(armPart(MAIN, "handOut"), 0, 0.12, 0.28, 0.36, 0.42, 0.18, 0.62, 0.02, 0.9, 0.12),
+    track(armPart(OTHER, "swing"), 0, -0.5, 0.28, -1.15, 0.45, -0.2, 0.9, 0),
+    track(armPart(OTHER, "elbow"), 0, -1, 0.28, -0.35, 0.45, -0.9, 0.9, -0.2),
+    track(CHANNEL.torsoTwist, 0, 0, 0.28, 0.45, 0.42, -0.35, 0.9, 0),
+    track(CHANNEL.torsoPitch, 0, 0.1, 0.28, -0.05, 0.45, 0.22, 0.9, 0),
+    track(CHANNEL.pelvisForward, 0, 0, 0.28, -0.05, 0.45, 0.12, 0.9, 0),
+    hold(CHANNEL.plant, PLANTED_THROUGHOUT),
+    track(legPart(OTHER, "footZ"), 0, 0, 0.12, 0, 0.34, 0.24, 0.7, 0.24, 0.9, 0),
+    track(legPart(OTHER, "raise"), 0, 0, 0.12, 0, 0.23, 0.07, 0.34, 0, 0.7, 0, 0.8, 0.03, 0.9, 0),
+    hold(CHANNEL.lookAtPartner, 1),
+  ],
+};
+
+/** Both hands go out to the ball, close on it at 0.4 s and take it to the chest. */
+const CATCH_BALL: ClipSpec = {
+  blendIn: 0.12,
+  blendOut: 0.25,
+  side: "left",
+  tracks: [
+    ...bothArms("hand", (channel) => hold(channel, 1)),
+    ...bothArms("handZ", (channel) => track(channel, 0, 0.3, 0.3, 0.48, 0.4, 0.44, 0.55, 0.26, 0.9, 0.28)),
+    ...bothArms("handY", (channel) => track(channel, 0, 1.05, 0.3, 1.34, 0.4, 1.3, 0.55, 1.14, 0.9, 1.05)),
+    ...bothArms("handOut", (channel) => track(channel, 0, 0.12, 0.3, 0.07, 0.4, 0.045, 0.9, 0.08)),
+    track(CHANNEL.torsoPitch, 0, 0.12, 0.35, 0.02, 0.55, 0.14, 0.9, 0.12),
+    track(CHANNEL.pelvisDrop, 0, 0.05, 0.4, 0.02, 0.55, 0.08, 0.9, 0.05),
+    hold(CHANNEL.lookAtPartner, 1),
+  ],
+};
+
 /** Down to something at her feet and up again, the hand that holds things at the ground from 0.7 to 0.95 s: picking up or setting down. */
 const PICK_UP: ClipSpec = {
   blendIn: 0.12,
@@ -532,6 +587,9 @@ export const DAILY_CLIPS = {
   ledByHand: LED_BY_HAND,
   pushPram: PUSH_PRAM,
   pickUp: PICK_UP,
+  throwBall: THROW_BALL,
+  catchBall: CATCH_BALL,
+  awaitBall: AWAIT_BALL,
   stagger: STAGGER,
   dance: DANCE,
   cheers: CHEERS,

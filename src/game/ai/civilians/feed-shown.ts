@@ -222,6 +222,7 @@ export const WALK_SHOWN: Readonly<Record<keyof typeof NEEDS | keyof typeof PURPO
   keepDoor: act("idle"),
   artShow: act("door"),
   gamerNight: act("door"),
+  playCatch: act("throwBall"),
   sleepRough: { ...act("asleep"), signs: [raise("bedroll", "there")] },
   bottles: act("pickUp"),
   askChange: { ...act("sit"), signs: [raise("crate", "there")] },

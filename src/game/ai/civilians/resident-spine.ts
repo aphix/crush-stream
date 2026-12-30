@@ -150,6 +150,7 @@ export const PURPOSES = {
   petition: { about: "asks for signatures against the pirate radio at its door", label: "a petition against the radio", log: "asked for signatures outside", mood: M.annoyed, outdoor: true, drive: false, crime: C.none, launch: [`${RADIO}takeSides`] },
   pullPlug: { about: "climbs up to turn the pirate radio off", label: "turning that radio off", log: "climbed up to turn the radio off at", mood: M.angry, outdoor: false, drive: false, crime: C.none, launch: [`${RADIO}takeSides`] },
   warnRadio: { about: "runs over to warn the pirate radio of the police", label: "a word of warning", log: "ran to warn them at", mood: M.worried, outdoor: true, drive: false, crime: C.none, launch: [`${RADIO}callPolice`] },
+  playCatch: { about: "throws a ball about with a friend at the park's court", label: "a game of catch", log: "played catch at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: [`${OUTINGS}playCatch`] },
 } as const satisfies Readonly<Record<string, PurposeRow>>;
 
 /** Needs then purposes: every leg purpose by its code. */
@@ -162,6 +163,7 @@ const READ = "ai/civilians/society-activity.ts#";
 const ACTS = "ai/civilians/society-act-reader.ts#";
 const FIDGET = "ai/civilians/society-idle.ts#readFidget";
 const LAW: Launch = ["ai/openworld-crime/crime-poses.ts#fillCopPoses"];
+const CATCH: Launch = ["ai/civilians/society-catch.ts#readCatch"];
 const POLICE_HOLDS: Launch = ["ai/openworld-crime/crime-poses.ts#writeHolds"];
 const HOPS: Launch = ["ai/openworld-crime/hurdles.ts#pose"];
 const LED: Launch = ["ai/openworld-crime/car-boarding.ts#suspectAtDoor"];
@@ -231,6 +233,10 @@ export const ACTIVITIES = {
   vault: { about: "running over a fence, a hand on it", words: "climbing over something", clip: 0.5, launch: HOPS },
   // As long as `bump`: the crowd plays one or the other on one clock.
   brush: { about: "turning a shoulder to get past someone", words: null, clip: 0.7, launch: [CROWD_WRITES] },
+  // Catch
+  throwBall: { about: "throwing a ball to somebody", words: "throwing the ball", clip: 0.9, launch: CATCH },
+  catchBall: { about: "catching a ball", words: "catching the ball", clip: 0.9, launch: CATCH },
+  awaitBall: { about: "ready for the ball", words: "waiting for the ball", clip: 0, launch: CATCH },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**
