@@ -260,7 +260,11 @@ export function felled(guard: number, x: number, groundY: number, z: number, dir
  * the side of its centre line he stood on and a tumble that grow with that speed, his legs swept ahead and his head left behind.
  */
 export function fell(car: DeformableCar, carIndex: number, guard: number, x: number, groundY: number, z: number, faceX: number, faceZ: number, out: FigureStrike): FigureStrike {
-  car.pointVelocity(_at.set(x, groundY, z), _v);
+  // A guest throws whom he hears knocked from the car nearest by his own frames, which may be far off: a spin times that distance is no metal's speed.
+  const dx = x - car.group.position.x;
+  const dz = z - car.group.position.z;
+  if (dx * dx + dz * dz <= CAR_REACH_SQUARED) car.pointVelocity(_at.set(x, groundY, z), _v);
+  else _v.copy(car.velocity);
   const speed = hypot2(_v.x, _v.z);
   const dirX = speed > 0 ? _v.x / speed : 0;
   const dirZ = speed > 0 ? _v.z / speed : 0;

@@ -70,7 +70,7 @@ describe("given a hay bale beside or before a car doing 40 m/s", () => {
   for (const wreck of [false, true]) {
     const name = wreck ? "a wreck" : "a whole car";
     // mutation: in prop-contact.ts `payKnock`, mass * closing -> mass * hypot2(car.velocity.x, car.velocity.z)
-    it(`when ${name} brushes it, drifting at it at 0.1 m/s, then it is knocked away and costs the car under 0.1 m/s`, () => {
+    it(`when ${name} brushes it, drifting at it at 0.1 m/s, then it is knocked away and costs the car under 0.1 m/s${wreck ? " (guard)" : ""}`, () => {
       const { knocked, cost } = baleCost("brushed", wreck);
       expect(knocked, "bales knocked").toBe(1);
       expect(cost, "the speed lost (m/s)").toBeLessThan(0.1);

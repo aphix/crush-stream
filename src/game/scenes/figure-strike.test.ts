@@ -25,6 +25,13 @@ describe("given a man standing beside a car", () => {
     expect(Math.hypot(strike.wx, strike.wz), "his tumble (rad/s)").toBeGreaterThan(1);
   });
 
+  // mutation: in figure-strike.ts `fell`, dx * dx + dz * dz <= CAR_REACH_SQUARED -> true
+  it("when a guest throws him from the nearest car it knows, 15 m off and spinning at 4 rad/s as it drives at 5 m/s, then he leaves at the car's speed, not its spin's times the distance", () => {
+    const { strike } = runDown(5, 4, -15, 0);
+    expect(strike.vz, "along the car's way (m/s)").toBeCloseTo(5, 5);
+    expect(Math.hypot(strike.vx, strike.vz), "his speed over the ground, its kick aside counted (m/s)").toBeLessThan(6);
+  });
+
   // mutation: in figure-strike.ts, const LIFT_PER_MPS = 0.2 -> 0.1
   it("when the car drives straight into him at 12 m/s, then he leaves at its speed along its way, kicked off its centre line and lifted (guard)", () => {
     const { down, strike } = runDown(12, 0, NOSE.x, NOSE.z);
