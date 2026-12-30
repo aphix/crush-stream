@@ -3,7 +3,9 @@ import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, EVENT_TRIPLE } from "../ai/c
 import { EVENT_LOG_CAPACITY, POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { setGround } from "../world/ground.ts";
 import { OFF_MENU } from "../world/tracks/index.ts";
+import { SHOT } from "../ai/openworld-traffic/shot-seats.ts";
 import { CITY_STALE_MS, RACE_GONE_MS } from "../net/net-constants.ts";
+import { SeatsShotAt } from "./engine-openworld-shot-seats.ts";
 import { course, LateRoom, type Machine } from "./late-room.test-util.ts";
 
 const HOST_SEED = 0x1234;
@@ -25,6 +27,13 @@ afterAll(() => void (OFF_MENU as unknown[]).splice((OFF_MENU as unknown[]).index
 /** Whether `guest` has asked the host for his city, and whether it is there and not taken yet. */
 const hasAsked = ({ director }: Machine): boolean => !director["hasHeard"] ? false : director["awaited"]["key"] === director["heardKey"];
 const hasGot = ({ director }: Machine): boolean => director["awaited"]["city"] !== null;
+
+/** Everybody in a car who is not well, as `machine` has it: car/seat:state. */
+function shotIn({ director }: Machine): string {
+  const told: string[] = [];
+  director.seatsShotAt.eachNotWell((car, seat, state) => void told.push(`${car}/${seat}:${state}`));
+  return told.join();
+}
 
 describe("given a guest at home in his host's city, and a link between the two that goes dead", () => {
   let room: LateRoom;
@@ -157,6 +166,20 @@ describe("given a room whose host's city is a game day old, some of its people r
     for (const guest of guests) expect(room.difference(host, guest), "his city and the host's").toBe(null);
     room.step(300);
     for (const guest of guests) expect(room.difference(host, guest), "10 s later").toBe(null);
+  });
+
+  // mutation: sed -i '/^    this.seatsShotAt.eachNotWell(this.tellShot);/d' src/game/engine/engine-openworld.ts
+  it("when somebody sits shot in a car and the log is full of later things, then a guest who joins has him so too", async () => {
+    host.city.raiseEvent(EVENT_KIND.shotInCar, SeatsShotAt.subject(9, 0, SHOT.slumped));
+    room.step(NET_HZ);
+    fillTheLog();
+    const guest = room.add("Zed", 5);
+    guest.net.join("R", "bc");
+    room.step(JOIN_FRAMES);
+    expect(await room.comesThrough(() => hasGot(guest)), "control: the city came").toBe(true);
+    room.step(NET_HZ);
+    expect(shotIn(host), "control: on the host").toBe("9/0:3");
+    expect(shotIn(guest), "on the guest's machine").toBe("9/0:3");
   });
 
   // mutation: sed -i 's/^const CITY_WAIT_SECONDS = 4;/const CITY_WAIT_SECONDS = 1e9;/' src/game/engine/engine-openworld-joining.ts

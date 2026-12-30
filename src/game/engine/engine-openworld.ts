@@ -472,6 +472,7 @@ export class OpenWorldDirector {
   };
   /** Those shot at in cars: as every machine has them, and what becomes of them, at the authority. */
   readonly seatsShotAt = new SeatsShotAt();
+  private readonly tellShot = (car: number, seat: number, state: number): void => void this.crowd?.raiseEvent(EVENT_KIND.shotInCar, SeatsShotAt.subject(car, seat, state));
   private readonly shotSeats = new ShotSeats({
     inSeat: (car, seat) => this.isAboard(car, seat),
     speedOf: (car) => this.streetSpeed(car),
@@ -481,7 +482,7 @@ export class OpenWorldDirector {
       const lies = how === "fell" && seat === SEAT_DRIVER && this.ports.cars()[car]?.driverOut != null && this.ports.thrownFrom?.(car, this.liesAt) === true;
       this.putOut(car, seat, OUT_HOW[how], lies ? this.liesAt : undefined);
     },
-    tell: (car, seat, state) => this.crowd?.raiseEvent(EVENT_KIND.shotInCar, SeatsShotAt.subject(car, seat, state)),
+    tell: this.tellShot,
   });
   /** On a guest: by resident, the car a crash threw her out of, until the host's record of her lying there is heard. */
   private readonly flewFrom = new Map<number, number>();
@@ -885,6 +886,7 @@ export class OpenWorldDirector {
     if (this.crowd === null || !this.crowdHosted) return null;
     this.serviceCars.tellAgain(this.crowd);
     this.stages.tellAgain(this.crowd);
+    this.seatsShotAt.eachNotWell(this.tellShot);
     return this.crowd.packed();
   }
 
