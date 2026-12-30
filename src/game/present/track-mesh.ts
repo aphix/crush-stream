@@ -39,9 +39,9 @@ const DRAW_CELL = 512;
 /** A draw cell's key packs its x index over this many z indices (a course spans far fewer). */
 const CELL_KEY_SPAN = 65536;
 
-/** The draw cell holding (x, z), as one number. */
-export function drawCell(x: number, z: number): number {
-  return Math.floor(x / DRAW_CELL + 0.5) * CELL_KEY_SPAN + Math.floor(z / DRAW_CELL + 0.5);
+/** The draw cell of `side` m holding (x, z), as one number. */
+export function drawCell(x: number, z: number, side = DRAW_CELL): number {
+  return Math.floor(x / side + 0.5) * CELL_KEY_SPAN + Math.floor(z / side + 0.5);
 }
 export const KERB_WIDTH = 1.1;
 /** Start / finish chequer depth (m), centred on s = 0; lines stop short of it. */
