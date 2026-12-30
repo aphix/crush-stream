@@ -5,7 +5,7 @@ import { STATURE_OF_AGE } from "./civilian-ages.ts";
 import { dayOf } from "./civilian-clock.ts";
 import type { DoorSpot } from "./civilian-car-door.ts";
 import { DECISION_HZ, FLAG, NO_PLACE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
-import { OUT_OF_STEP, STRIDE_RADIANS_PER_METRE } from "./civilian-crowd-constants.ts";
+import { STRIDE_RADIANS_PER_METRE } from "./civilian-crowd-constants.ts";
 import { colouringOf } from "./civilian-descent.ts";
 import { LegPose, legPositionAt } from "./civilian-leg.ts";
 import { placeAnimal } from "./animal-spot.ts";
@@ -140,7 +140,7 @@ export class CrowdPlacing {
         velocityZ[resident] = pose.dirZ * pose.speed;
         yaw[resident] = pose.yaw;
         speed[resident] = Math.abs(pose.speed);
-        stride[resident] = resident * OUT_OF_STEP + (walkSpeed * (seconds - ints[intBase + RESIDENT_INT.departTick]! / DECISION_HZ) * STRIDE_RADIANS_PER_METRE) / STATURE_OF_AGE[age]!;
+        stride[resident] = (walkSpeed * (seconds - ints[intBase + RESIDENT_INT.departTick]! / DECISION_HZ) * STRIDE_RADIANS_PER_METRE) / STATURE_OF_AGE[age]!;
       }
       shown[resident] = 1;
       present[resident] = 1;

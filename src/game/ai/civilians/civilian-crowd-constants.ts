@@ -87,7 +87,7 @@ export const SEPARATION_CELLS = 2048;
 export const WALKER_CAPACITY = 24;
 /** A pram's middle is this far (m) ahead of whoever pushes it: her hands on its handle, 0.35 ahead of her. */
 export const PRAM_AHEAD = 0.8;
-/** Whoever sets out together or runs at one pace is this much farther on in the stride (rad) than the one before: a golden turn, so no few of them are near in step. */
+/** Each foot cop is this much farther on in the stride (rad) than the one before: a golden turn, so no two of a chase are near in step. */
 export const OUT_OF_STEP = 2.4;
 /** Bodies closer than this (m) have no direction between them: they part along +x. */
 export const COINCIDENT_DISTANCE = 1e-4;
