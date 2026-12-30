@@ -233,7 +233,8 @@ export abstract class RagdollStepper extends RagdollPool {
         const d = this.dolls[s]!;
         if (!d.live) continue;
         if (!d.driven) this.hits(s, d);
-        else if (this.walkers[s]!.state === "down") this.touchDown(d);
+        // Damped while he slides, not once he has come to rest: he would creep on for seconds.
+        else if (this.walkers[s]!.state === "down" && d.speed >= REST_SPEED) this.touchDown(d);
         else this.leaveGround(d);
         limit(d.bodies);
       }
