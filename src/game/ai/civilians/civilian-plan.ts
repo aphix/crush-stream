@@ -1022,6 +1022,8 @@ const WALK_OUT_MINUTES = 10;
 export type Evenings = {
   /** She does what the people she is out with do; false: she decides for herself. */
   keepCompany(state: CityState, resident: number, tick: number): boolean;
+  /** She and her partner have the evening to themselves, at home. */
+  stayIn(state: CityState, resident: number, current: number, tick: number): boolean;
   /** She calls friends out, or takes the household out to eat. */
   goOut(state: CityState, resident: number, current: number, tick: number): boolean;
   /** She wakes with a hangover. */
@@ -1078,6 +1080,7 @@ export function decideResident(state: CityState, resident: number, tick: number,
   if (!named && !letOut) {
     const mayGoHome = !missesDuty(state, resident, tick, current, state.ints[base + RESIDENT_INT.home]!, false);
     if (mayGoHome && duties?.goHomeToChildren(state, resident, tick, current) === true) return;
+    if (mayGoHome && evenings?.stayIn(state, resident, current, tick) === true) return;
     if (evenings?.goOut(state, resident, current, tick) === true) return;
   }
   const idea = ideaOf(state, resident, tick);

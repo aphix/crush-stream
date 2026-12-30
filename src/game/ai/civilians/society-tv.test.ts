@@ -3,7 +3,7 @@ import { CHANNEL } from "../../world/openworld/screens.ts";
 import { HELD } from "../../world/openworld/held-items.ts";
 import { PLACE_KIND, SEAT_STRIDE, type OpenWorldMap } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
-import { DECISION_HZ, NEED, PURPOSE, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { DECISION_HZ, NEED, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { heldOf } from "./civilian-held.ts";
 import type { CityState } from "./civilian-state.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
@@ -107,6 +107,20 @@ describe("given two people who sit down before the TV of a home", () => {
     const drawn = crowd.map((person) => seen(state, person, tick + 20)).filter(({ reading }) => reading.placed);
     expect(new Set(drawn.map(({ seat }) => seat)).size, "seats taken").toBe(drawn.length);
     expect(drawn.length, "people on the sofa").toBe(2);
+  });
+});
+
+describe("given a child on the sofa when a grown-up comes in who would sit there", () => {
+  it("when both are in, then the grown-up has the seat, though the child came first", () => {
+    const { state, tick, pair } = twoInRooms(16);
+    const [grown, child] = pair;
+    stageResident(state, child, { place: ROOMS, tick, nextDecision: tick + 12 * TICKS_PER_GAME_HOUR, purpose: NEED.rest, home: ROOMS, age: 8 });
+    stageResident(state, grown, { place: ROOMS, tick: tick + 5, nextDecision: tick + 12 * TICKS_PER_GAME_HOUR, purpose: NEED.rest, home: ROOMS, age: 40 });
+    // Beds on the same side of the house: they would have the same side of the sofa.
+    for (const [at, person] of pair.entries()) state.ints[person * RESIDENT_INT_STRIDE + RESIDENT_INT.bed] = 2 * at;
+    expect(seen(state, child, tick + 2).seat, "alone, the child sits").toBeGreaterThanOrEqual(0);
+    expect(seen(state, grown, tick + 10).seat, "the grown-up").toBeGreaterThanOrEqual(0);
+    expect(seen(state, child, tick + 10).reading.placed, "the child on the same seat").toBe(false);
   });
 });
 

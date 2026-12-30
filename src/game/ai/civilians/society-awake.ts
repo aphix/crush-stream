@@ -30,6 +30,16 @@ function bedtimeRankOf(resident: number): number {
   return Math.imul(mixed, 0xc2b2ae35) >>> 8;
 }
 
+/** Whose bedtime `resident` keeps: a couple in one home goes to bed, and gets up, by the one of the two who is up later. */
+function sleeperOf({ ints }: CityState, resident: number): number {
+  const base = resident * RESIDENT_INT_STRIDE;
+  const partner = ints[base + RESIDENT_INT.partner]!;
+  if (partner === NO_PLACE) return resident;
+  const other = partner * RESIDENT_INT_STRIDE;
+  if (ints[other + RESIDENT_INT.partner] !== resident || ints[other + RESIDENT_INT.alive] === 0 || ints[other + RESIDENT_INT.home] !== ints[base + RESIDENT_INT.home]) return resident;
+  return bedtimeRankOf(partner) > bedtimeRankOf(resident) ? partner : resident;
+}
+
 function bedtimeOf(resident: number): number {
   return BEDTIME_FROM + (1 - BEDTIME_FROM) * (bedtimeRankOf(resident) / BEDTIME_RANKS);
 }
@@ -90,17 +100,17 @@ export function tickAtHour(state: CityState, day: number, hour: number): number 
 /** The day whose evening the night `resident` is in at `tick` begins on, else the next one's. */
 function nightOf(state: CityState, resident: number, tick: number): number {
   const day = dayOf(tick, state.startHour);
-  return tick < tickAtHour(state, day, wakeHourOf(resident) + hoursLater(state, resident)) ? day - 1 : day;
+  return tick < tickAtHour(state, day, wakeHourOf(sleeperOf(state, resident)) + hoursLater(state, resident)) ? day - 1 : day;
 }
 
 /** The tick `resident` goes to bed: of the night she is in at `tick`, else of the next one. */
 export function bedTickOf(state: CityState, resident: number, tick: number): number {
-  return tickAtHour(state, nightOf(state, resident, tick), bedHourOf(resident) + hoursLater(state, resident));
+  return tickAtHour(state, nightOf(state, resident, tick), bedHourOf(sleeperOf(state, resident)) + hoursLater(state, resident));
 }
 
 /** The tick she gets up after that night. */
 export function wakeTickOf(state: CityState, resident: number, tick: number): number {
-  return tickAtHour(state, nightOf(state, resident, tick) + 1, wakeHourOf(resident) + hoursLater(state, resident));
+  return tickAtHour(state, nightOf(state, resident, tick) + 1, wakeHourOf(sleeperOf(state, resident)) + hoursLater(state, resident));
 }
 
 /** Grown-ups are in at home by midnight, from a bar or a party (`nightOut`) by two; a child this long before bedtime. */
@@ -172,7 +182,7 @@ export function isAsleep(state: CityState, resident: number, tick: number): bool
   const { ints } = state;
   if (ints[base + RESIDENT_INT.place] !== ints[base + RESIDENT_INT.home] || ints[base + RESIDENT_INT.legPurpose] !== NEED.rest || tick < ints[base + RESIDENT_INT.arriveTick]!) return false;
   const later = hoursLater(state, resident);
-  return sleepsAt(lastRankAsleep(later === 0 ? night : lateNight, tick - later * TICKS_PER_GAME_HOUR, state.startHour), resident);
+  return sleepsAt(lastRankAsleep(later === 0 ? night : lateNight, tick - later * TICKS_PER_GAME_HOUR, state.startHour), sleeperOf(state, resident));
 }
 
 /** The hour a party's music starts to cost the neighbours their sleep, and how far (m) it carries through the walls: four houses. */

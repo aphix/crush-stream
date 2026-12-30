@@ -65,22 +65,29 @@ const sideOf = (state: CityState, resident: number, place: number): number => {
   return bed !== NO_SEAT && intAt(state, resident, RESIDENT_INT.home) === place ? bed : resident;
 };
 
-/** Whether `resident` sits before the TV of the home she is at leisure in at `tick`, into `SOFA`: who came first has the seat. Pure from the rows, as what is on there is. */
+/** Whether `resident` has a seat before `other`, who would sit on the same side: a grown-up before a child, then whoever came first. */
+function sitsBefore(state: CityState, resident: number, other: number, day: number): boolean {
+  const isGrown = ageOf(state, resident, day) >= ADULT_AGE;
+  if (isGrown !== ageOf(state, other, day) >= ADULT_AGE) return isGrown;
+  const later = intAt(state, other, RESIDENT_INT.arriveTick) - intAt(state, resident, RESIDENT_INT.arriveTick);
+  return later > 0 || (later === 0 && resident < other);
+}
+
+/** Whether `resident` sits before the TV of the home she is at leisure in at `tick`, into `SOFA` (`sitsBefore` says who has a seat two would take). Pure from the rows, as what is on there is. */
 export function readSofa(state: CityState, resident: number, tick: number): boolean {
   if (!isAtLeisure(state, resident, tick)) return false;
   const place = intAt(state, resident, RESIDENT_INT.place);
   const { sofa } = state.map.places[place]!;
   if (sofa === undefined) return false;
   const side = sideOf(state, resident, place) % sofa.length;
-  const came = intAt(state, resident, RESIDENT_INT.arriveTick);
+  const day = dayOf(tick, state.startHour);
   let viewer = resident;
   let alone = true;
   for (let other = 0; other < state.capacity; other++) {
     if (other === resident || intAt(state, other, RESIDENT_INT.place) !== place || !isAtLeisure(state, other, tick)) continue;
     alone = false;
     viewer = Math.min(viewer, other);
-    const cameBefore = intAt(state, other, RESIDENT_INT.arriveTick) - came;
-    if (sideOf(state, other, place) % sofa.length === side && (cameBefore < 0 || (cameBefore === 0 && other < resident))) return false;
+    if (sideOf(state, other, place) % sofa.length === side && sitsBefore(state, other, resident, day)) return false;
   }
   SOFA.seat = sofa[side]!;
   SOFA.plays = isPlayed(channelOf(state, viewer, alone, tick));
