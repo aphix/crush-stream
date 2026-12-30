@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { standInDevice } from "./gpu-device.test-util.ts";
 import type { DeviceLoss } from "./gpu-frame.ts";
+import { GpuTrail } from "./gpu-trail.ts";
 import { bootWebGpu, watchDeviceLoss } from "./webgpu-boot.ts";
 import { shaderRenderer } from "./wgsl-build.test-util.ts";
 
@@ -14,7 +15,7 @@ describe("given the game's own boot on a device it asked for", () => {
   it("when the device is lost before the WebGPU code is loaded, then the page, which can only ask once its engine stands, is told as soon as it asks", async () => {
     const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
     const device = Object.assign(standInDevice(), { lost: Promise.resolve({ message: "the tab slept", reason: "unknown" }) });
-    const boot = await bootWebGpu(element(), { name: "stand-in", device });
+    const boot = await bootWebGpu(element(), { name: "stand-in", device, trail: new GpuTrail("stand-in") });
     const heard: DeviceLoss[] = [];
     boot.onLost((loss) => heard.push(loss));
     expect(heard.map((loss) => `${loss.reason}: ${loss.message}`), "heard").toEqual(["unknown: the tab slept"]);
@@ -25,7 +26,7 @@ describe("given the game's own boot on a device it asked for", () => {
   it("when it is disposed, twice, then three's renderer is freed first, the device is destroyed once, and the window holds its cost reader no more", async () => {
     const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
     const device = standInDevice();
-    const boot = await bootWebGpu(element(), { name: "stand-in", device });
+    const boot = await bootWebGpu(element(), { name: "stand-in", device, trail: new GpuTrail("stand-in") });
     expect(Reflect.has(window, "__crushGpuCost"), "control: the reader is up").toBe(true);
     let destroyedAtFree = -1;
     const free = boot.renderer.dispose.bind(boot.renderer);
@@ -45,7 +46,7 @@ describe("given the game's own boot on a device it asked for", () => {
 
   it("when a second boot has put its own cost reader up, then disposing the first leaves it there", async () => {
     const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const [first, second] = [await bootWebGpu(element(), { name: "one", device: standInDevice() }), await bootWebGpu(element(), { name: "two", device: standInDevice() })];
+    const [first, second] = [await bootWebGpu(element(), { name: "one", device: standInDevice(), trail: new GpuTrail("one") }), await bootWebGpu(element(), { name: "two", device: standInDevice(), trail: new GpuTrail("two") })];
     const reader: unknown = Reflect.get(window, "__crushGpuCost");
     await first.dispose();
     expect(Reflect.get(window, "__crushGpuCost") === reader, "the second's reader").toBe(true);

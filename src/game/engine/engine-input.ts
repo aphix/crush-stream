@@ -22,6 +22,7 @@ import type { SkyMode } from "../present/sky-dome.ts";
 import type { DrawDistance, RenderScale, ShadowQuality } from "../present/player-quality.ts";
 import { RENDERER, RENDERER_IN_ROOM, WEBGPU_REFUSED, type RendererKind } from "../kernel/renderer-kind.ts";
 import { requestGpuAdapter } from "../present/gpu-adapter.ts";
+import { gpuTrails } from "../present/gpu-trail.ts";
 import { stationIdOrDefault } from "../present/music-manifest.ts";
 import { KNOBS, type KnobId } from "../hud/knobs.ts";
 import { loadUltra as fetchUltra } from "../present/ultra/load.ts";
@@ -925,6 +926,7 @@ export abstract class EngineInput extends EngineRigs {
     const s = this.traceSetup();
     const glRenderer = glRendererOf(this.renderer);
     if (glRenderer !== null) this.cine.post.glErrors.read(glRenderer.getContext());
+    const [gpuTrail, gpuTrailBefore] = gpuTrails();
     return {
       scene: s.scene,
       settings: {
@@ -936,6 +938,8 @@ export abstract class EngineInput extends EngineRigs {
         fxAuto: this.autoFx.auto,
         glErrors: this.cine.post.glErrors.count, glError: this.cine.post.glErrors.last,
         renderer: this.rendererPick,
+        gpuTrail: gpuTrail ?? null,
+        gpuTrailBefore: gpuTrailBefore ?? null,
         loop: s.loop,
         autoSlomo: s.autoSlomo,
         userTimeScale: s.userTimeScale,

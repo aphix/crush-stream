@@ -5,6 +5,7 @@ import { hasWebGpu, requestGpuAdapter } from "../present/gpu-adapter.ts";
 import type { bootWebGpu } from "../present/webgpu-boot.ts";
 import type { loadHdrEnvGpu } from "../present/look-env-gpu.ts";
 import type { GpuDevice, WebGpuBoot } from "../present/gpu-frame.ts";
+import { followDevice, GpuTrail, noAdapter } from "../present/gpu-trail.ts";
 
 /**
  * Lit shaders skip a point or spot light's BRDF where the light adds nothing: past its range, outside its cone,
@@ -43,13 +44,21 @@ export function makeRenderer(canvas: HTMLCanvasElement, onContext?: (gl: WebGL2R
 /** The adapter's name and a device with every feature it has, as three would ask for one; null where the browser has no WebGPU adapter or device. The adapter's vendor, architecture and description are logged once, so a wrong GPU shows in the console. */
 async function requestGpuDevice(): Promise<GpuDevice | null> {
   const adapter = await requestGpuAdapter();
-  if (adapter === null) return null;
+  if (adapter === null) {
+    noAdapter();
+    return null;
+  }
+  const { description, vendor, architecture } = adapter.info ?? {};
+  console.info(`WebGPU adapter: vendor "${vendor ?? ""}", architecture "${architecture ?? ""}", description "${description ?? ""}"`);
+  const name = description || `${vendor ?? ""} ${architecture ?? ""}`.trim() || "WebGPU adapter";
+  const trail = new GpuTrail(name);
   try {
-    const { description, vendor, architecture } = adapter.info ?? {};
-    console.info(`WebGPU adapter: vendor "${vendor ?? ""}", architecture "${architecture ?? ""}", description "${description ?? ""}"`);
-    const name = description || `${vendor ?? ""} ${architecture ?? ""}`.trim() || "WebGPU adapter";
-    return { name, device: await adapter.requestDevice({ requiredFeatures: [...adapter.features] }) };
+    const device = await adapter.requestDevice({ requiredFeatures: [...adapter.features] });
+    followDevice(device, trail);
+    trail.at("loading three");
+    return { name, device, trail };
   } catch (err) {
+    trail.at("got no device");
     console.warn("WebGPU path: the device request failed", err);
     return null;
   }

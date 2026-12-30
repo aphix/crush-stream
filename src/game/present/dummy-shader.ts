@@ -2,14 +2,14 @@ import type * as THREE from "three";
 import { DECAL_FACE_AT, DECAL_FLAT, DECAL_H, DECAL_HALF_X, DECAL_HALF_Z, DECAL_NO_PAINT, DECAL_RAISE_STEP, DECAL_W, DECAL_Y, decalMap, FABRIC, FABRIC_CONTRAST, FABRIC_ENV, FABRIC_MAP, FABRIC_MATERIAL, FABRIC_RELIEF, FABRIC_ROUGHNESS, FABRIC_TILE } from "./dummy-cloth.ts";
 import { DRESS_DECALS, GLOVED_SHIFT, ROUND_NECK } from "./dummy-dress.ts";
 import { EYE_U, FACE_HALF_WIDTH, hisFace, printV } from "./dummy-head.ts";
-import { HAIR_LIES, LANE_FIRST, LOOSE_FLARE, LOOSE_INWARD } from "./dummy-jiggle.ts";
+import { HAIR_LIES, LANE_FIRST, LIES_INWARD, LOOSE_FLARE, LOOSE_INWARD } from "./dummy-jiggle.ts";
 import { CLOSED_AT, closeHandGlsl, HOLDING, LEAN_OUT_AT, LEAN_UP_AT } from "./hand-close.ts";
 import { UNDER_AGE, YOUNG_GLSL, youngTexture } from "./dummy-young-shape.ts";
 import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FLAGS_AT, HEAD, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ON_BODY_MESH, OPTIONAL, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, PRINT_ATTRIBUTE, ROLE, ROLES, RIGHT_ARM, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SHOULDER_JOINTS, SITE, TORSO } from "./dummy-rig.ts";
 import { FACE_FRAGMENT, FACE_PAINT_COMMON, HAIRLINE_FRAGMENT, WRAP_FRAGMENT } from "./dummy-face-paint.ts";
 import { MARK, PERSON_SHAPE, STRUCK_SIDE_GLSL } from "./dummy-person.ts";
 import { FACE_RELIEF, faceReliefMap, PRINT_CELL, PRINT_CELLS, PRINT_TEXELS, printMap } from "./dummy-texture.ts";
-import { KNIT_FOLD_V, KNIT_PULL } from "./dummy-wear.ts";
+import { KNIT_FOLD_V, KNIT_PULL, UNDER_CAP } from "./dummy-wear.ts";
 import { RIM_FRAGMENT, RIM_LIGHT } from "./rim-light.ts";
 import { MATERIAL_STRENGTH, MATERIAL_STRENGTH_GLSL } from "../vehicle/material-class.ts";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
@@ -57,7 +57,8 @@ vec3 dollSway(int first, float lane, vec3 rest) {
   vec3 lag = dollTexel(${ORBS_AT} + site).xyz;
   if (site == ${SITE.HAIR} || site == ${SITE.HEM}) {
     vec2 outward = rest.xz / max(length(rest.xz), 0.0001);
-    lag.xz += outward * (${glslFloat(LOOSE_FLARE)} * max(lag.y, 0.0) - ${glslFloat(1 - LOOSE_INWARD)} * min(dot(lag.xz, outward), 0.0));
+    float held = ${glslFloat(1 - LOOSE_INWARD)} - (site == ${SITE.HAIR} ? ${glslFloat(LIES_INWARD)} * dollTexel(${ORBS_AT + SITE.HEM}).w : 0.0);
+    lag.xz += outward * (${glslFloat(LOOSE_FLARE)} * max(lag.y, 0.0) - held * min(dot(lag.xz, outward), 0.0));
   }
   return (lane - float(2 * pairs)) * lag;
 }
@@ -69,6 +70,15 @@ vec3 dollHairLies(vec3 p, float lane, vec3 rest) {
   float lift = (${glslFloat(HAIR_LIES.thick)} * exp(over / ${glslFloat(HAIR_LIES.thick)} - 1.0) - over) * min(1.0, (lane - ${glslFloat(2 * (SITE.HAIR - LANE_FIRST[0]))}) / ${glslFloat(HAIR_LIES.loose)});
   vec3 aside = dollTurn(dollTexel(1), vec3(rest.x, 0.0, rest.z) / max(length(rest.xz), 0.0001));
   return p + lift * vec3(${glslFloat(HAIR_LIES.aside)} * aside.x, 1.0, ${glslFloat(HAIR_LIES.aside)} * aside.z);
+}
+// How much of the vertex at rest point p lies under the cap somebody wears (UNDER_CAP), and how much the cap keeps it from swinging; the cap itself does neither.
+vec2 dollTucked(vec3 p, int flags) {
+  int role = int(roleKind.x + 0.5);
+  if ((flags & ${CAPPED}) == 0 || role == ${ROLE.HAIR} || role == ${ROLE.BRIM} || role == ${ROLE.EYES}) return vec2(0.0);
+  float edge = ${glslFloat(KNIT_PULL.rim)} - ((flags & ${PEAKED}) == 0 ? ${glslFloat(KNIT_PULL.drop)} - ${glslFloat(KNIT_PULL.slant)} * p.z : 0.0);
+  float over = p.y - edge;
+  if (role != ${ROLE.LOCKS}) return vec2(smoothstep(${UNDER_CAP.skin.map(glslFloat).join(", ")}, over), 0.0);
+  return vec2(smoothstep(${UNDER_CAP.locks.map(glslFloat).join(", ")}, over), smoothstep(${UNDER_CAP.held.map(glslFloat).join(", ")}, over));
 }
 void dollSkin(out vec3 p, out vec3 n) {
   int a = int(bones.x + 0.5);
@@ -88,11 +98,17 @@ void dollSkin(out vec3 p, out vec3 n) {
   vec3 pull = vec3(0.0);
   if ((int(roleKind.y + 0.5) & ${CAPPED}) != 0 && (flags & ${PEAKED}) == 0) {
     float low = clamp(1.0 - (shaped.y - ${glslFloat(KNIT_PULL.rim)}) / ${glslFloat(KNIT_PULL.high)}, 0.0, 1.0);
-    float wider = ${glslFloat(KNIT_PULL.wide)} * min(1.0, low / ${glslFloat(KNIT_PULL.fold)});
+    float wider = ${glslFloat(KNIT_PULL.stretch)} * min(1.0, low / ${glslFloat(KNIT_PULL.fold)});
     pull = vec3(shaped.x * wider, -low * (${glslFloat(KNIT_PULL.drop)} - ${glslFloat(KNIT_PULL.slant)} * shaped.z), shaped.z * wider);
   }
+  vec2 tucked = dollTucked(shaped, flags);
+  vec3 tuck = ${glslFloat(UNDER_CAP.inward)} * tucked.x * (vec3(0.0, ${glslFloat(UNDER_CAP.y)}, ${glslFloat(UNDER_CAP.z)}) - shaped);
   float age = dollTexel(${PERSON_AT}).z;
-  if (age < ${UNDER_AGE.toFixed(1)}) pull *= dollYoung(shaped, shapedNormal, (flags & ${BUILD.GIRL}) != 0, age, mix(float(a == ${HEAD}), float(b == ${HEAD}), bones.z));
+  if (age < ${UNDER_AGE.toFixed(1)}) {
+    float size = dollYoung(shaped, shapedNormal, (flags & ${BUILD.GIRL}) != 0, age, mix(float(a == ${HEAD}), float(b == ${HEAD}), bones.z));
+    pull *= size;
+    tuck *= size;
+  }
   shaped += pull;
   if ((bones.z < 0.5 ? a : b) == ${HOLDING}) {
     float closed = dollTexel(${CLOSED_AT}).w;
@@ -100,7 +116,7 @@ void dollSkin(out vec3 p, out vec3 n) {
   }
   int role = int(roleKind.x + 0.5);
   dollOwn.xyz = shaped;
-  shaped = personOf(shaped, shapedNormal, role, a, b, bones.z, dollOwn.w, (flags & 2) != 0);
+  shaped = personOf(shaped, shapedNormal, role, a, b, bones.z, dollOwn.w, (flags & 2) != 0) + tuck;
   vec4 cuts = dollTexel(${CUTS_AT});
   vec4 flagged = dollTexel(${FLAGS_AT});
   vec2 hung = (flags & 4) != 0 ? vec2(${SHAPE_PORTLY_ATTRIBUTE}.w, ${NORMAL_PORTLY_ATTRIBUTE}.w) : vec2(${SHAPE_WOMAN_ATTRIBUTE}.w, ${NORMAL_WOMAN_ATTRIBUTE}.w);
@@ -123,7 +139,7 @@ void dollSkin(out vec3 p, out vec3 n) {
       n = normalize(mix(n, dollTurn(qm, shapedNormal), share));
     }
   }
-  if (roleKind.z + roleKind.w > 0.0 && dollShown()) p = dollHairLies(p + dollTurn(dollTexel(1), dollSway(${LANE_FIRST[0]}, roleKind.z, rest) + dollSway(${LANE_FIRST[1]}, roleKind.w, rest)), roleKind.z, rest);
+  if (roleKind.z + roleKind.w > 0.0 && dollShown()) p = mix(dollHairLies(p + dollTurn(dollTexel(1), dollSway(${LANE_FIRST[0]}, roleKind.z, rest) + dollSway(${LANE_FIRST[1]}, roleKind.w, rest)), roleKind.z, rest), p, tucked.y);
 }
 vec3 dollColour() { return dollTexel(${PALETTE_AT} + int(roleKind.x + 0.5)).rgb; }`;
 

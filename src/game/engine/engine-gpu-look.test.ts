@@ -6,6 +6,7 @@ import { HudStore } from "../hud/hud-store.ts";
 import { provideFountainNodes } from "../present/fountain-nodes.ts";
 import { GpuFrame, type Staged } from "../present/gpu-frame.ts";
 import { providePointQuads } from "../present/point-quad-nodes.ts";
+import { GpuTrail } from "../present/gpu-trail.ts";
 import { StreetMirror } from "../present/street-mirror.ts";
 import { shaderRenderer } from "../present/wgsl-build.test-util.ts";
 import { setGround } from "../world/ground.ts";
@@ -39,7 +40,7 @@ describe("given a page drawing the open world with WebGPU, whose first course's 
   beforeAll(async () => {
     globalThis.location.hash = "#scene=openworld&seed=beef";
     const pipeline = { render() {}, setFraction() {}, setPost() {}, reset() {}, dispose() {}, compile: () => Promise.resolve(), prime() {}, compileLooks: () => Promise.resolve() };
-    engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame: new GpuFrame(() => pipeline), mirror: new StreetMirror(), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect, dispose: async () => {} });
+    engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame: new GpuFrame(() => pipeline), mirror: new StreetMirror(), trail: new GpuTrail("stub"), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect, dispose: async () => {} });
     await engine.ready;
     engine.fadeScenes = false;
     await engine.warmsIdle();
@@ -104,7 +105,7 @@ describe("given a page booting with WebGPU into the open world, whose first fram
         return Promise.resolve();
       },
     };
-    engine = new CrashEngine(element(), new HudStore(), veil, { renderer: silentRenderer(), frame: new GpuFrame(() => pipeline), mirror: new StreetMirror(), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect, dispose: async () => {} });
+    engine = new CrashEngine(element(), new HudStore(), veil, { renderer: silentRenderer(), frame: new GpuFrame(() => pipeline), mirror: new StreetMirror(), trail: new GpuTrail("stub"), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect, dispose: async () => {} });
     try {
       await engine.ready;
       expect(JSON.stringify(opening), "the city at the compile").toBe(JSON.stringify({ missing: [], veil: "1", seconds: 0 }));
@@ -112,7 +113,7 @@ describe("given a page booting with WebGPU into the open world, whose first fram
       expect(veil.style.opacity, "the veil a second after").toBe("");
       expect(atCompile.length, "control: the pools were read at the boot compile").toBe(3);
       expect(atCompile.every(Boolean), "each pool shown to the compile").toBe(true);
-      expect(atPrime.length, "control: the pools were read as both pipelines' post chains drew").toBe(6);
+      expect(atPrime.length, "control: the pools were read as the post chains of the one pipeline this phone starts with drew").toBe(3);
       expect(atPrime.some(Boolean), "an empty pool drawn by them").toBe(false);
       expect(pools(engine).some((o) => o.visible), "hidden again after it").toBe(false);
     } finally {

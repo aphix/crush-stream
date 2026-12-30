@@ -5,7 +5,7 @@ import { SURFACE_IDS, type SurfaceId } from "../world/catalog.ts";
 import { activeGround } from "../world/ground.ts";
 import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
 import { BASE_SLOTS, SLOTS } from "./ragdoll-config.ts";
-import { FOOTPRINT, FP, KIND, LEAST_HALF, MARK_TEXEL, SHOE, SNOW_MAP_UNIFORMS, SNOW_TREAD_GLSL, SnowTracks } from "./snow-tracks.ts";
+import { FOOTPRINT, FP, KIND, LEAST_HALF, MARK_TEXEL, SHOE, SNOW_MAP_UNIFORMS, SNOW_TREAD_GLSL, SnowTracks, TREAD } from "./snow-tracks.ts";
 import { SnowPress } from "./snow-press.ts";
 import { SnowScrapes } from "./snow-scrapes.ts";
 import { SnowWrecks } from "./snow-wrecks.ts";
@@ -172,6 +172,7 @@ void main() {
 
 /** Wheel order matches `car.wheels` / `frame.wheels`: FL, FR, RL, RR. */
 const HUBS = ["hubFL", "hubFR", "hubRL", "hubRR"] as const;
+/** The mark (m) of a tyre as wide as `TREAD`'s. */
 const TYRE_W = 0.24;
 const GROOVE_W = 0.07;
 /** In snow a rolling wheel presses its strip a piece this long (m) at a time. */
@@ -507,8 +508,10 @@ export class SkidMarks {
       // The driven axles lay the launch stripes: a FWD car's fronts, a RWD car's rears, a 4WD car's all four.
       const driven = drivenAxles(CLASSES[carClass(car)]);
       const tyreR = car.frame.rig.tyre.r;
+      const halfW = car.frame.rig.tyre.halfW;
       for (let k = 0; k < 4; k++) {
         const s = c * 4 + k;
+        const times = (halfW * car.wheels[k]!.scale.x) / TREAD.half;
         if (!car.group.visible) {
           this.hasPrev[s] = 0;
           w.slip[s] = 0;
@@ -553,9 +556,9 @@ export class SkidMarks {
         const ch = scrape ? 1 : (CHANNEL[SURFACE_IDS[hit[o + C_SURF]!]!] ?? 0);
         w.channel[s] = ch;
         w.surface[s] = grounded && !popped ? hit[o + C_SURF]! : 255;
-        if (slip > MARK_SLIP && this.on) this.queue(s, w.px[s]!, w.pz[s]!, x, z, scrape ? GROOVE_W : TYRE_W, ch, Math.min(1, slip * 0.9) * (1 - snow));
+        if (slip > MARK_SLIP && this.on) this.queue(s, w.px[s]!, w.pz[s]!, x, z, scrape ? GROOVE_W : TYRE_W * times, ch, Math.min(1, slip * 0.9) * (1 - snow));
         else this.joinedWidth[s] = 0;
-        if (snow > 0 && this.on && hadPrev && !jump && grounded && !popped && inWindow(x, z)) this.press(s, x, z, rear === along >= 0);
+        if (snow > 0 && this.on && hadPrev && !jump && grounded && !popped && inWindow(x, z)) this.press(s, x, z, rear === along >= 0, times);
         else {
           this.pressedTo[s * 2] = x;
           this.pressedTo[s * 2 + 1] = z;
@@ -574,12 +577,12 @@ export class SkidMarks {
     }
   }
 
-  /** Wheel slot `s` rolls on through snow to (x, z); `last`: its car's other wheel has gone before it. */
-  private press(s: number, x: number, z: number, last: boolean): void {
+  /** Wheel slot `s`, `times` as wide as `TREAD`, rolls on through snow to (x, z); `last`: its car's other wheel has gone before it. */
+  private press(s: number, x: number, z: number, last: boolean, times: number): void {
     const from = this.pressedTo;
     if (hypot2(x - from[s * 2]!, z - from[s * 2 + 1]!) < PRESS_EVERY) return;
-    this.queue(this.wheels.slip.length + s, from[s * 2]!, from[s * 2 + 1]!, x, z, TYRE_W, PRESSED, 1);
-    if (SNOW_RELIEF.value > 0) this.fine.roll(s, from[s * 2]!, from[s * 2 + 1]!, x, z, last);
+    this.queue(this.wheels.slip.length + s, from[s * 2]!, from[s * 2 + 1]!, x, z, TYRE_W * times, PRESSED, 1);
+    if (SNOW_RELIEF.value > 0) this.fine.roll(s, from[s * 2]!, from[s * 2 + 1]!, x, z, last, times);
     from[s * 2] = x;
     from[s * 2 + 1] = z;
   }

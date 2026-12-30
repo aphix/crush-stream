@@ -4,14 +4,18 @@ import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { nearestNode } from "../ai/civilians/crowd-places.ts";
 import { SERVICE, SERVICE_COUNT } from "../ai/civilians/litter-table.ts";
 import type { ServiceDesk } from "../ai/openworld-traffic/city-services.ts";
+import { SERVICE_CARS } from "../ai/openworld-traffic/traffic-constants.ts";
+import { MAX_CARS } from "../scenes/fleet.ts";
 import type { CarPeople } from "./engine-openworld-car-people.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
 
 /** The garage's tow truck is told of as the services' cars are, after them in `ServiceCars.carOf`. */
 export const TOW_CAR = SERVICE_COUNT;
-/** A log subject is a car's index plus one (0: the service has no car) times this, plus the service. */
 const CARS_TOLD = SERVICE_COUNT + 1;
+/** A log subject is a car's index plus one (0: the service has no car) times `CODES`, plus the service; `PLAIN`: the car was put away, and wears no body from now on. */
+const PLAIN = CARS_TOLD;
+const CODES = CARS_TOLD + 1;
 const NO_CAR = -1;
 /** The truck is at its stop within this far (m) of it: its man is off it only then. */
 const AT_STOP = 2.5;
@@ -20,6 +24,10 @@ const AT_STOP = 2.5;
 export class ServiceCars {
   /** By `SERVICE`: the engine's index of its car, -1 while none was ever out, or while the other service has it. */
   readonly carOf = new Int32Array(CARS_TOLD).fill(NO_CAR);
+  /** By car, the service whose body it wears (`SERVICE`, `TOW_CAR`), -1 for none: from when it was last that service's until it is put away, whoever has it. */
+  readonly wears = new Int8Array(MAX_CARS).fill(NO_CAR);
+  /** The bodies as drawn, a set of all for each car the services have: by service, the car it is on. The second set and the third are worn only while cars wear the same body, one stolen or left, say, and one at work. */
+  readonly bodies: readonly Int32Array[] = Array.from({ length: SERVICE_CARS.desktop }, () => new Int32Array(CARS_TOLD).fill(NO_CAR));
   /** Whether this machine's traffic has just taken over from a host that left. */
   private isHeir = false;
   private readonly truck = new TruckClock();
@@ -42,13 +50,16 @@ export class ServiceCars {
 
   /** Host: car `carIndex` (-1: none) is `service`'s, or the tow truck (`TOW_CAR`). */
   tell(crowd: CivilianCrowd, service: number, carIndex: number): void {
-    crowd.raiseEvent(EVENT_KIND.serviceCar, (carIndex + 1) * CARS_TOLD + service);
+    crowd.raiseEvent(EVENT_KIND.serviceCar, (carIndex + 1) * CODES + service);
     this.hear(crowd.eventLog());
   }
 
   /** Host, before somebody who joins is sent the log: a full one has dropped the cars told long ago. */
   tellAgain(crowd: CivilianCrowd): void {
-    for (let service = 0; service < CARS_TOLD; service++) if (this.carOf[service] !== NO_CAR) this.tell(crowd, service, this.carOf[service]!);
+    // First the cars that only wear a body still: the last one told is the service's.
+    const now = Int32Array.from(this.carOf);
+    for (let car = 0; car < MAX_CARS; car++) if (this.wears[car]! !== NO_CAR && now[this.wears[car]!] !== car) this.tell(crowd, this.wears[car]!, car);
+    for (let service = 0; service < CARS_TOLD; service++) if (now[service] !== NO_CAR || this.carOf[service] !== NO_CAR) this.tell(crowd, service, now[service]!);
   }
 
   /** The host left, and this machine's traffic goes on with the city: the cars the log names were his. */
@@ -56,21 +67,41 @@ export class ServiceCars {
     this.isHeir = true;
   }
 
-  /** The new host's word that no service has a car, before his traffic's first step: until then this machine may not write in the log. */
+  /** The new host's word that no service has a car (what a car wears it keeps until it is put away: `strip`), before his traffic's first step: until then this machine may not write in the log. */
   disown(crowd: CivilianCrowd): void {
     if (!this.isHeir) return;
     this.isHeir = false;
     for (let service = 0; service < CARS_TOLD; service++) crowd.raiseEvent(EVENT_KIND.serviceCar, service);
   }
 
+  /** Host, before each step of the traffic's: a car put away wears no body any more. */
+  strip(crowd: CivilianCrowd, cars: readonly { readonly stored: boolean }[]): void {
+    for (let car = 0; car < MAX_CARS; car++) if (this.wears[car] !== NO_CAR && cars[car]?.stored !== false) this.tell(crowd, PLAIN, car);
+  }
+
   /** Reads the log: each service has the car it was last given, but for one the other was given since. The whole of it each time: a full log drops its oldest entry for each new one, so its length tells nothing. */
   hear(log: Float64Array): void {
     for (let at = 0; at < log.length; at += EVENT_TRIPLE) {
       if (log[at] !== EVENT_KIND.serviceCar) continue;
-      const service = log[at + 1]! % CARS_TOLD;
-      const car = Math.floor(log[at + 1]! / CARS_TOLD) - 1;
+      const service = log[at + 1]! % CODES;
+      const car = Math.floor(log[at + 1]! / CODES) - 1;
+      if (car !== NO_CAR) this.wears[car] = service === PLAIN ? NO_CAR : service;
+      if (service === PLAIN) continue;
       for (let other = 0; other < CARS_TOLD; other++) if (this.carOf[other] === car) this.carOf[other] = NO_CAR;
       this.carOf[service] = car;
+    }
+    for (let service = 0; service < CARS_TOLD; service++) this.dress(service);
+  }
+
+  /** `service`'s bodies: each stays on its car while that wears it, a free one goes to a car without. */
+  private dress(service: number): void {
+    for (let set = 0; set < this.bodies.length; set++) if (this.wears[this.bodies[set]![service]!] !== service) this.bodies[set]![service] = NO_CAR;
+    for (let car = 0; car < MAX_CARS; car++) {
+      if (this.wears[car] !== service) continue;
+      let free = -1;
+      let set = 0;
+      for (; set < this.bodies.length && this.bodies[set]![service] !== car; set++) if (free < 0 && this.bodies[set]![service] === NO_CAR) free = set;
+      if (set === this.bodies.length && free >= 0) this.bodies[free]![service] = car;
     }
   }
 
@@ -98,6 +129,8 @@ export class ServiceCars {
   /** The crowd is made anew, and its log with it. */
   reset(): void {
     this.carOf.fill(NO_CAR);
+    this.wears.fill(NO_CAR);
+    for (const bodies of this.bodies) bodies.fill(NO_CAR);
     this.isHeir = false;
   }
 }
