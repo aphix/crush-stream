@@ -908,6 +908,7 @@ export class CrashEngine extends EngineGarage {
         return true;
       },
       now: () => performance.now() / 1000,
+      stepShare: () => this.pace.alpha,
       eye: (ray) => {
         this.camera.getWorldDirection(_v);
         ray.eyeX = this.camera.position.x;

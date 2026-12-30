@@ -3,6 +3,7 @@ import type { CrowdSight } from "../present/civilian-art.ts";
 import type { Sight } from "../present/spectate-cam.ts";
 import type { SightField } from "../present/openworld-sight.ts";
 import { dressOfLook, dressOfRow } from "../present/civilian-dress.ts";
+import { CrowdBetween } from "../present/crowd-between.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import { blankStrike, stood, type FigureStrike } from "../scenes/figure-strike.ts";
 import type { ChaseHud, FootHud } from "../hud/hud-store.ts";
@@ -303,6 +304,8 @@ export type OpenWorldPorts = {
   placeCarNear(actor: number, x: number, z: number, yaw: number): boolean;
   /** This machine's wall clock (s). */
   now(): number;
+  /** How far the drawn frame stands from the step before last to the last one (0 to 1). */
+  stepShare(): number;
   /** Writes where the eye is and which way it looks. */
   eye(ray: LookRay): void;
   /** A civilian run down is thrown dressed as the crowd draws them (`look`). */
@@ -524,6 +527,9 @@ export class OpenWorldDirector {
   private readonly ownMotion: BodyMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0 };
   /** Where the drawn crowd looks (`CrowdGaze` inside), made with the crowd: presentation only. */
   gaze: OpenWorldGaze | null = null;
+  /** The crowd and the foot cops drawn between their last two steps; null before this machine's first step of them (a guest steps his by the frame). */
+  private crowdBetween: CrowdBetween | null = null;
+  private copsBetween: CrowdBetween | null = null;
   /** What the drawn crowd thinks (`CrowdMinds` inside), made with the crowd: presentation only. */
   minds: OpenWorldMinds | null = null;
   /** The Debug views' look into the society, off until its switches are on. */
@@ -1102,7 +1108,17 @@ export class OpenWorldDirector {
 
   /** The Auto camera frames its subject in `camera`; false where it is off or has none (the regular camera keeps the view). */
   aimAuto(camera: THREE.PerspectiveCamera, sight: Sight, wallDt: number, orbit: AutoOrbit): boolean {
-    return this.autoWanted && this.auto !== null && this.auto.aim(camera, sight, wallDt, orbit);
+    if (!this.autoWanted || this.auto === null) return false;
+    // On whoever it follows as she will be drawn, or a runner judders against the view that follows her.
+    const people = this.crowd?.poses ?? null;
+    const cops = this.law?.copPoses ?? null;
+    const share = this.ports.isClient() ? 1 : this.ports.stepShare();
+    if (people !== null) this.crowdBetween?.show(people, share);
+    if (cops !== null) this.copsBetween?.show(cops, share);
+    const isAimed = this.auto.aim(camera, sight, wallDt, orbit);
+    if (people !== null) this.crowdBetween?.giveBack(people);
+    if (cops !== null) this.copsBetween?.giveBack(cops);
+    return isAimed;
   }
 
   /** The camera goes off to what is most worth a look in town, a room's other players among it; it stays with him when nobody is out. */
@@ -1152,6 +1168,15 @@ export class OpenWorldDirector {
     return this.bust;
   }
 
+  /** Before a step: where everybody and the foot cops stand, for the frames drawn between it and the next. */
+  private keepBetween(crowd: CivilianCrowd): void {
+    this.crowdBetween ??= new CrowdBetween(crowd.poses);
+    this.crowdBetween.keep(crowd.poses);
+    if (this.law === null) return;
+    this.copsBetween ??= new CrowdBetween(this.law.copPoses);
+    this.copsBetween.keep(this.law.copPoses);
+  }
+
   /** A sim step of `dt` s: the host's and the solo player's crowd takes it. */
   step(dt: number): void {
     // The crowd of a scene just left lives until the next `frame` drops it: a step in between would grow its traffic's cars back into the new scene's field.
@@ -1160,6 +1185,7 @@ export class OpenWorldDirector {
     this.seconds += dt;
     this.spendGrace(dt);
     this.feedWalkers(this.crowd);
+    this.keepBetween(this.crowd);
     this.crowd.step(this.seconds, this.ports.cars(), true);
     // The strikes first: a civilian the crowd has just hidden (run down) still has her body, which takes the blow.
     this.throwStruck(this.crowd);
@@ -1270,6 +1296,7 @@ export class OpenWorldDirector {
     this.doings?.frame(wallDt);
     this.ports.eye(this.ray);
     this.frameSigns(this.map);
+    if (!client) this.crowdBetween?.show(crowd.poses, this.ports.stepShare());
     this.gaze?.frame(crowd.poses, this.ray.eyeX, this.ray.eyeZ, wallDt, this.bodies);
     if (!this.mindsAuto && this.mindsSetting === null) this.mindsAuto = this.ports.mindsAuto?.() === true;
     this.minds?.frame(crowd, this.gaze?.gaze ?? null, this.ray, this.mindsSetting ?? this.mindsAuto, !this.ports.isClient(), wallDt);
@@ -1279,8 +1306,13 @@ export class OpenWorldDirector {
     this.playersArt?.update(this.players!.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
     this.animals?.update(crowd.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt, crowd.dogs, this.bodies?.drawn ?? null);
     this.life?.update(crowd.poses, this.bodies?.held ?? null, crowd.state, tickAt(crowd.crowdSeconds), this.ray.eyeX, this.ray.eyeZ, wallDt);
+    this.crowdBetween?.giveBack(crowd.poses);
     this.headstones?.update(crowd.state, tickAt(crowd.crowdSeconds));
-    this.law?.frame(this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
+    if (this.law !== null) {
+      if (!client) this.copsBetween?.show(this.law.copPoses, this.ports.stepShare());
+      this.law.frame(this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
+      this.copsBetween?.giveBack(this.law.copPoses);
+    }
     if (this.traffic?.ambulanceScene(this.sceneScratch) === true) this.medics?.setScene(this.sceneScratch.x, this.sceneScratch.z, this.knockY[this.traffic.ambulanceVictim()] ?? 0);
     this.serviceCars.hear(crowd.eventLog());
     this.seatsShotAt.hear(crowd.eventLog(), crowd.crowdSeconds);
@@ -1345,6 +1377,8 @@ export class OpenWorldDirector {
   private stopCrowd(): void {
     this.dropHomeLights();
     if (this.crowd === null) return;
+    this.crowdBetween = null;
+    this.copsBetween = null;
     this.unhook?.();
     this.bodies?.dispose();
     this.bodies = null;
@@ -2005,6 +2039,8 @@ export class OpenWorldDirector {
 
   /** The city `followed`, stepped by a host's clock until now, is this machine's own: its people, clock and events as they stand. One of another device tier is made again at this one's, at the same seed and second. */
   private takeOver(map: OpenWorldMap, followed: CivilianCrowd): void {
+    this.crowdBetween = null;
+    this.copsBetween = null;
     const { crowdSeconds } = followed;
     const seed = this.crowdKey & CROWD_SEED_MASK;
     const key = (this.ports.tier() * CROWD_TIER_SCALE + seed) >>> 0;

@@ -36,6 +36,7 @@ export function idleOpenWorldPorts(): OpenWorldPorts {
     driverLook: () => ({ woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false }),
     placeCarNear: () => false,
     now: () => 0,
+    stepShare: () => 1,
     eye: () => {},
     throwFigure: () => -1,
     removeFigure: () => false,
