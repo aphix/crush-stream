@@ -50,7 +50,9 @@ type Home = { place: number; x: number; z: number };
 export class HomeLights {
   private readonly homes: Home[];
   private readonly levels: Float32Array;
+  /** The homes' shares, and after them, on a grid as large, what is on their TVs. */
   private readonly texels: Uint8Array;
+  private readonly grid: number;
   private readonly cells: Int32Array;
   private readonly texture: THREE.DataTexture;
   private placed = false;
@@ -65,7 +67,8 @@ export class HomeLights {
     const originZ = f32(minZ - margin * HOME_CELL_METRES);
     const across = homes.length === 0 ? 1 : Math.max(...homes.map((home) => homeCell(home.x, home.z, originX, originZ).column)) + 1 + margin;
     const down = homes.length === 0 ? 1 : Math.max(...homes.map((home) => homeCell(home.x, home.z, originX, originZ).row)) + 1 + margin;
-    this.texels = new Uint8Array(across * down);
+    this.grid = across * down;
+    this.texels = new Uint8Array(2 * this.grid);
     this.levels = new Float32Array(homes.length);
     this.cells = new Int32Array(homes.length);
     for (const [at, home] of this.homes.entries()) {
@@ -73,7 +76,7 @@ export class HomeLights {
       this.cells[at] = cell.row * across + cell.column;
       this.texels[this.cells[at]!] = texelOfShare(0);
     }
-    this.texture = gridTexture(this.texels, across, down);
+    this.texture = gridTexture(this.texels, across, 2 * down);
     FACADE_HOMES.value = this.texture;
     FACADE_HOMES_FRAME.value.set(originX, originZ, across, down);
   }
@@ -99,14 +102,32 @@ export class HomeLights {
     if (changed) this.texture.needsUpdate = true;
   }
 
+  /** What is on at each place (`CHANNEL`): a home with its TV on has the window of its front room in that light. */
+  show(channels: ArrayLike<number>): void {
+    let changed = false;
+    for (let at = 0; at < this.homes.length; at++) {
+      const texel = this.grid + this.cells[at]!;
+      const channel = channels[this.homes[at]!.place]!;
+      if (this.texels[texel] === channel) continue;
+      this.texels[texel] = channel;
+      changed = true;
+    }
+    if (changed) this.texture.needsUpdate = true;
+  }
+
+  /** What the TV of home `at` shows, as the shaders read it. */
+  channelOf(at: number): number {
+    return this.texels[this.grid + this.cells[at]!]!;
+  }
+
   /** The texel of home `at` (the index in the homes this was made with) and the texture's own texels. */
   texelOf(at: number): number {
     return this.texels[this.cells[at]!]!;
   }
 
-  /** Every texel of the grid. */
+  /** The shares' texels, the whole grid of them. */
   get data(): Uint8Array {
-    return this.texels;
+    return this.texels.subarray(0, this.grid);
   }
 
   /** The shaders go back to the style's fixed share. */
@@ -129,5 +150,8 @@ flat varying float vFacadeHome;`;
 export const facadeHomesSeedGlsl = (point: string): string => `
 vec2 facadeHomeCell = floor((${point} - facadeHomesFrame.xy) * ${(1 / HOME_CELL_METRES).toFixed(6)});
 if (facadeHomeCell.x >= 0.0 && facadeHomeCell.y >= 0.0 && facadeHomeCell.x < facadeHomesFrame.z && facadeHomeCell.y < facadeHomesFrame.w) vFacadeHome = texelFetch(facadeHomes, ivec2(facadeHomeCell), 0).r;`;
+/** GLSL after `facadeHomesSeedGlsl`, in its scope: the light (linear r, g, b) of the TV that is on in that building, 0 for none, into `to`. */
+export const facadeHomesTvGlsl = (to: string): string => `
+if (vFacadeHome > 0.0) ${to} = screenGlow[int(texelFetch(facadeHomes, ivec2(facadeHomeCell) + ivec2(0, int(facadeHomesFrame.w)), 0).r * 255.0 + 0.5)];`;
 /** The share of windows lit at full night that the fragment uses: a home's own, or `fixed` where the texel is empty. A home with nobody awake has a share of exactly 0 and no window of it lights. */
 export const facadeShareGlsl = (fixed: string): string => `(vFacadeHome < 0.002 ? ${fixed} : (vFacadeHome * 255.0 - 1.0) / ${SHARE_STEPS.toFixed(1)})`;

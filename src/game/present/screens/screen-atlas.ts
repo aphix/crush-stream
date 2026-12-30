@@ -34,6 +34,12 @@ const GLOWS: Readonly<Record<number, readonly [number, number, number]>> = {
 };
 /** A screen's light wavers by this much of itself, on two slow waves (Hz): under two swells a second, where three flashes can harm. */
 const WAVER = { by: 0.16, slow: 0.37, quick: 0.83 } as const;
+/** The color (sRGB) of the light a TV on `channel` throws, at its full. */
+export function screenColor(channel: number): number {
+  const [red, green, blue] = GLOWS[channel]!;
+  const most = Math.max(red, green, blue);
+  return new THREE.Color(red / most, green / most, blue / most).getHex();
+}
 const PHONES_FROM = LOOPS.length * LOOP;
 /** A phone's picture changes this often (Hz): with the thumb's stroke. */
 const PHONE_RATE = 0.45;

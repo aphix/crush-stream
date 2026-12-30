@@ -1,3 +1,4 @@
+import { TINT_ATTRIBUTE } from "./facade-bay-parts.ts";
 import { beforeAll, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { uniform } from "three/tsl";
@@ -186,6 +187,16 @@ describe("given the rowhomes' kit material and the rooms' materials on the WebGP
     KIT_NODE_PATCH.applyTo(node, new THREE.MeshStandardMaterial());
     expect(wraps(node, "setupDiffuseColor"), "colour").toBe(true);
     expect(node.emissiveNode, "glow").not.toBeNull();
+  });
+
+  it("when a house's kit is drawn on WebGPU, then its windows take the light of the TV that is on in it, looked up once an instance", () => {
+    const node = new MeshStandardNodeMaterial();
+    KIT_NODE_PATCH.applyTo(node, new THREE.MeshStandardMaterial());
+    const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial(), 2);
+    mesh.geometry.setAttribute(TINT_ATTRIBUTE, new THREE.BufferAttribute(new Float32Array(4), 1));
+    const { vertex, fragment } = buildShader(shaderRenderer(element()), mesh, node);
+    expect(vertex.match(/textureLoad\(/g)?.length, "the home's share and its channel").toBe(2);
+    expect(fragment, "not looked up for every pixel").not.toContain("textureLoad(");
   });
 
   it("when the room surface material is built, then its colour is scaled by the baked light", () => {

@@ -233,7 +233,7 @@ type FeedSigns = {
   readonly music: number;
   /** The lamp on the pirate radio's mast: lit while it is on the air and near enough to be drawn. */
   readonly workLamp: WorkLamp;
-  update(state: CityState, tick: number, eyeX: number, eyeZ: number): void;
+  update(state: CityState, tick: number, eyeX: number, eyeZ: number, channels: ArrayLike<number> | null): void;
   dispose(): void;
 };
 
@@ -1282,10 +1282,10 @@ export class OpenWorldDirector {
     if (this.interiors === null && this.ports.makeInteriors !== undefined) this.interiors = this.ports.makeInteriors(this.map);
     this.ports.eye(this.ray);
     if (this.crowd !== null && this.closedPlaces !== null) fillClosedPlaces(this.crowd.state, tickAt(this.crowd.crowdSeconds), this.closedPlaces);
+    if (this.crowd !== null && this.tvs?.update(this.crowd.state, tickAt(this.crowd.crowdSeconds)) === true) this.homeLights?.show(this.tvs.channels);
     if (this.interiors !== null) {
       this.openers.poses = this.crowd?.poses ?? null;
       this.openers.closed = this.crowd === null ? null : this.closedPlaces;
-      if (this.crowd !== null) this.tvs?.update(this.crowd.state, tickAt(this.crowd.crowdSeconds));
       this.openers.channels = this.crowd === null ? null : this.tvs?.channels;
       const afoot = this.ports.foot(this.foot);
       const up = afoot ? (this.foot.y ?? 0) : 0;
@@ -2136,7 +2136,7 @@ export class OpenWorldDirector {
     this.signs ??= this.ports.makeSigns(map.places);
     this.signs.update(this.ray.eyeX, this.ray.eyeZ, this.ports.signsOn(), this.sight, this.crowd === null ? null : this.closedPlaces);
     this.feedSigns ??= this.ports.makeFeedSigns?.(map.places) ?? null;
-    if (this.crowd !== null) this.feedSigns?.update(this.crowd.state, tickAt(this.crowd.crowdSeconds), this.ray.eyeX, this.ray.eyeZ);
+    if (this.crowd !== null) this.feedSigns?.update(this.crowd.state, tickAt(this.crowd.crowdSeconds), this.ray.eyeX, this.ray.eyeZ, this.tvs?.channels ?? null);
   }
 
   /** `city`: the host's as it came over the wire, which a guest's crowd goes on from. */

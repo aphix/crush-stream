@@ -258,6 +258,9 @@ export const TREAD_RUN = 0.26;
 /** The clear height a climber needs over every tread (m): a standing walker (1.8 m) and a margin. */
 export const HEADROOM = 2;
 
+/** Whether `piece` is a home's TV. */
+export const isTv = (piece: Pick<Furnishing, "kind">): boolean => piece.kind === "screen";
+
 /** Underside of the ceiling over `level`: the next floor's slab, or the roof's. */
 export function ceilingOver(floors: readonly number[], topCeiling: number, level: number): number {
   return level + 1 < floors.length ? floors[level + 1]! - SLAB_THICK : topCeiling;

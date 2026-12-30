@@ -1,3 +1,5 @@
+import { CHANNEL_COUNT } from "../world/openworld/screens.ts";
+import { SCREEN_GLOW } from "./screens/screen-atlas.ts";
 import * as THREE from "three";
 import { detCos, detSin } from "../kernel/physics-core.js";
 import { buildingHeight, MAX_STOREYS, MIN_STOREYS } from "../world/openworld/interior-kinds.ts";
@@ -8,7 +10,7 @@ import { hasCondenser, hasDeck, roofTopAt } from "../world/openworld/openworld-r
 import { buildAirconGeometry, buildBayGeometry, buildCondenserGeometry, buildCorniceGeometry, buildDeckGeometry, buildFanlightGeometry, buildRailingGeometry, buildRoofGeometry, buildShutterGeometry, buildStoopGeometry, buildSurroundGeometry, buildWindowBoxGeometry, TINT_ATTRIBUTE } from "./facade-bay-parts.ts";
 import { airconWindowsOf, shuttersOf, visibleWindowsOf } from "./facade-fittings.ts";
 import { windowBoxPlacements, type SillWindow } from "./facade-window-boxes.ts";
-import { FACADE_HOMES, FACADE_HOMES_FRAME, FACADE_HOMES_VERTEX, facadeHomesSeedGlsl, facadeShareGlsl } from "./facade-homes.ts";
+import { FACADE_HOMES, FACADE_HOMES_FRAME, FACADE_HOMES_VERTEX, facadeHomesSeedGlsl, facadeHomesTvGlsl, facadeShareGlsl } from "./facade-homes.ts";
 import { FRAGMENT_HEIGHT_GLSL, WINDOW_ROOM, WINDOW_ROOM_GLSL } from "./window-rooms.ts";
 import { GLASS_ALPHA_BELOW, makeKitTextures, type KitTextures } from "./facade-kit-atlas.ts";
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
@@ -67,7 +69,8 @@ export function tintedColorVertex(): string {
 
 /** How far behind a house's drawn front face its centre lies (m): the position the open-facade list names, found from a kit instance (the front face's point, turned to face out of it). */
 export const KIT_HOUSE_BACK = drawnHalf(LAYOUT.houseDepth);
-export const KIT_LOOK = { litShare: WINDOW_LIT_SHARE, seedHash: [0.0791, 0.1137], houseBack: KIT_HOUSE_BACK } as const;
+/** `tvWindow`: how strong a TV's light is on the glass of the front room it is on in, whose lamps are down. */
+export const KIT_LOOK = { litShare: WINDOW_LIT_SHARE, seedHash: [0.0791, 0.1137], houseBack: KIT_HOUSE_BACK, tvWindow: 2.2 } as const;
 
 /** A house's seed from where it stands, then its windows light once the shared glow passes it, and only a share of its storeys. */
 const KIT_SEED = `fract(dot(instanceMatrix[3].xz, vec2(${KIT_LOOK.seedHash.join(", ")})))`;
@@ -78,10 +81,11 @@ const KIT_HOUSE_POINT = "kitHouse";
 const KIT_HOUSE_VERTEX = /* glsl */ `
 vKitOpen = 0.0;
 vFacadeHome = 0.0;
+vKitTv = vec3(0.0);
 #ifdef USE_INSTANCING
 vKitSeed = ${KIT_SEED};
 vec2 ${KIT_HOUSE_POINT} = instanceMatrix[3].xz - normalize(instanceMatrix[2].xz) * ${KIT_HOUSE_BACK.toFixed(4)};
-${facadeOpenLoop("vKitOpen", KIT_HOUSE_POINT)}${facadeHomesSeedGlsl(KIT_HOUSE_POINT)}
+${facadeOpenLoop("vKitOpen", KIT_HOUSE_POINT)}${facadeHomesSeedGlsl(KIT_HOUSE_POINT)}${facadeHomesTvGlsl("vKitTv")}
 #else
 vKitSeed = 0.0;
 #endif`;
@@ -102,16 +106,17 @@ function makeKitMaterial(textures: KitTextures): THREE.MeshStandardMaterial {
       shader.uniforms.facadeOpenAt = FACADE_OPEN_AT;
       shader.uniforms.facadeHomes = FACADE_HOMES;
       shader.uniforms.facadeHomesFrame = FACADE_HOMES_FRAME;
+      shader.uniforms.screenGlow = SCREEN_GLOW;
       shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", `#include <common>\nattribute float ${TINT_ATTRIBUTE};\nvarying float vKitSeed;\nflat varying float vKitOpen;\n${FACADE_OPEN_UNIFORM}${FACADE_HOMES_VERTEX}`)
+        .replace("#include <common>", `#include <common>\nattribute float ${TINT_ATTRIBUTE};\nvarying float vKitSeed;\nflat varying float vKitOpen;\nflat varying vec3 vKitTv;\nuniform vec3 screenGlow[${CHANNEL_COUNT}];\n${FACADE_OPEN_UNIFORM}${FACADE_HOMES_VERTEX}`)
         .replace("#include <color_vertex>", tintedColorVertex())
         .replace("#include <begin_vertex>", `#include <begin_vertex>\n${KIT_HOUSE_VERTEX}`);
       shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", `#include <common>\nuniform float facadeGlow;\nvarying float vKitSeed;\nflat varying float vKitOpen;\nflat varying float vFacadeHome;${FACADE_CUT_GLSL}${WINDOW_ROOM_GLSL}`)
+        .replace("#include <common>", `#include <common>\nuniform float facadeGlow;\nvarying float vKitSeed;\nflat varying float vKitOpen;\nflat varying vec3 vKitTv;\nflat varying float vFacadeHome;${FACADE_CUT_GLSL}${WINDOW_ROOM_GLSL}`)
         .replace("#include <map_fragment>", `#include <map_fragment>\nif (vKitOpen > 0.0 && diffuseColor.a < ${GLASS_ALPHA_BELOW} && facadeCuts(vKitOpen)) discard;`)
         .replace(
           "#include <emissivemap_fragment>",
-          `#include <emissivemap_fragment>\nfloat kitShare = ${facadeShareGlsl(WINDOW_LIT_SHARE.toFixed(2))};\nfloat kitStorey = windowStorey(${FRAGMENT_HEIGHT_GLSL});\nfloat kitRoom = fract(vKitSeed * 7.3 + floor(kitStorey) * ${WINDOW_ROOM.steps[0]});\ntotalEmissiveRadiance *= windowRoom(kitRoom, fract(kitStorey)) * smoothstep(vKitSeed * 0.7, vKitSeed * 0.7 + 0.2, facadeGlow) * step(kitRoom, kitShare) * step(0.0001, kitShare);`,
+          `#include <emissivemap_fragment>\nvec3 kitGlass = totalEmissiveRadiance;\nfloat kitShare = ${facadeShareGlsl(WINDOW_LIT_SHARE.toFixed(2))};\nfloat kitStorey = windowStorey(${FRAGMENT_HEIGHT_GLSL});\nfloat kitRoom = fract(vKitSeed * 7.3 + floor(kitStorey) * ${WINDOW_ROOM.steps[0]});\ntotalEmissiveRadiance *= windowRoom(kitRoom, fract(kitStorey)) * smoothstep(vKitSeed * 0.7, vKitSeed * 0.7 + 0.2, facadeGlow) * step(kitRoom, kitShare) * step(0.0001, kitShare);\nif (vKitTv.g > 0.0 && floor(kitStorey) == 0.0) totalEmissiveRadiance = kitGlass * vKitTv * ${KIT_LOOK.tvWindow.toFixed(1)} * facadeGlow;`,
         );
       lightByStreetLamps(shader);
     },

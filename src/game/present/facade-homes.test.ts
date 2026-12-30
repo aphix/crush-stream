@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
+import { CHANNEL, type Channel } from "../world/openworld/screens.ts";
 import { PLACE_KIND } from "../world/openworld/walk-graph.ts";
 import { FACADE_HOMES, FACADE_HOMES_FRAME, HOME_CELL_METRES, HOME_FADE_PER_MINUTE, HOME_SHARE_BY_AWAKE, HomeLights, homeCell, texelOfShare } from "./facade-homes.ts";
 import { shareOfTexel } from "./facade-homes.test-util.ts";
@@ -144,5 +145,24 @@ describe("given the people awake in homes changing", () => {
     expect(FACADE_HOMES.value, "the texture was replaced").not.toBe(mine);
     expect(FACADE_HOMES_FRAME.value.z, "an empty one-texel grid").toBe(1);
     expect(FACADE_HOMES.value.image.data![0], "no home in it").toBe(0);
+  });
+});
+
+describe("given a city where the TV of every other home is on", () => {
+  it("when the lights are told, then each home's front window has its own channel, a grid under its share, and no share changes", () => {
+    const lights = new HomeLights(homes);
+    lights.step(awakeEverywhere(2));
+    const before = Array.from(lights.data);
+    const on = new Map(homes.map((home, at): [number, Channel] => [home.place, at % 2 === 0 ? CHANNEL.off : ([CHANNEL.ball, CHANNEL.racer] as const)[(at >> 1) % 2]!]));
+    lights.show(Array.from(map.places, (_, place) => on.get(place) ?? CHANNEL.off));
+    const { x, y, z, w } = FACADE_HOMES_FRAME.value;
+    const texels = FACADE_HOMES.value.image.data as Uint8Array;
+    for (const [at, home] of homes.entries()) {
+      const { column, row } = homeCell(home.x, home.z, x, y);
+      expect(texels[(row + w) * z + column], `home ${at} read as the shader does`).toBe(on.get(home.place));
+      expect(lights.channelOf(at), `home ${at}`).toBe(on.get(home.place));
+    }
+    expect(Array.from(lights.data).join(), "the shares").toBe(before.join());
+    lights.dispose();
   });
 });

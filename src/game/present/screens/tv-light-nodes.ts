@@ -19,6 +19,9 @@ function followed(source: { value: Float32Array }, stride: 3 | 4) {
 
 const shared = once(() => ({ glow: followed(SCREEN_GLOW, 3), at: followed(TV_AT, 4), way: followed(TV_WAY, 4), room: followed(TV_ROOM, 4) }));
 
+/** The light a TV on `channel` throws now. */
+export const screenGlowOf = (channel: Node<"float">): Node<"vec3"> => asNode(shared().glow.element(int(channel.add(0.5))), "vec4").xyz;
+
 /** `TV_LIGHT_GLSL`'s `tvLight` at the vertex: the rooms are packed in the world's frame. */
 export function tvLight(): Node<"vec4"> {
   const uniforms = shared();

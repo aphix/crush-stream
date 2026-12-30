@@ -103,9 +103,9 @@ export class HomeTvs {
     this.company = new Uint8Array(places);
   }
 
-  /** Looks again once a decision tick. */
-  update(state: CityState, tick: number): void {
-    if (tick === this.tick) return;
+  /** Looks again once a decision tick: whether it did. */
+  update(state: CityState, tick: number): boolean {
+    if (tick === this.tick) return false;
     this.tick = tick;
     this.viewer.fill(-1);
     this.company.fill(0);
@@ -119,5 +119,6 @@ export class HomeTvs {
       const viewer = this.viewer[place]!;
       this.channels[place] = viewer === -1 ? CHANNEL.off : channelOf(state, viewer, this.company[place] === 0, tick);
     }
+    return true;
   }
 }

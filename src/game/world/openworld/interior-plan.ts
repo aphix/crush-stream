@@ -8,7 +8,7 @@ import { layoutBarber, layoutGarage, layoutLaundry, layoutPizza } from "./interi
 import { layoutBar, layoutCoffee, layoutLofts, layoutOffice, layoutRoofLadder, layoutRowhome, layoutSchool, layoutStation, layoutStore } from "./interior-layouts.ts";
 import { layoutCards, layoutClub, layoutParlor } from "./interior-night-layouts.ts";
 import { layoutChurch, layoutShelter } from "./interior-church-layouts.ts";
-import { ceilingOver, FURNISHING, hasStairHall, isOwnRoom, MATTRESS_TOP, OPENING, PARTITION, PARTY_WALL, SHELL_WALL, SHOPFRONT, SIDE_DOORWAY, sideDoorAcross, SLEEPERS, STOOP_SEAT_HEIGHT, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD, STREET_SKIN, streetDoorways, TURN, type Box, type Furnishing, type FurnishingKind, type InteriorPlan, type Opening, type Turn, type Wall } from "./interior-kinds.ts";
+import { isTv, ceilingOver, FURNISHING, hasStairHall, isOwnRoom, MATTRESS_TOP, OPENING, PARTITION, PARTY_WALL, SHELL_WALL, SHOPFRONT, SIDE_DOORWAY, sideDoorAcross, SLEEPERS, STOOP_SEAT_HEIGHT, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD, STREET_SKIN, streetDoorways, TURN, type Box, type Furnishing, type FurnishingKind, type InteriorPlan, type Opening, type Turn, type Wall } from "./interior-kinds.ts";
 import { cellsOf, type Cell } from "./openworld-cells.ts";
 import { seatWays, type PlanSeat, type SeatWay } from "./interior-seat-ways.ts";
 import { drawnHalf } from "./openworld-facade-solids.ts";
@@ -276,7 +276,7 @@ function stairEnds(plan: InteriorPlan, frame: Frame, width: number): Float32Arra
 function isBeforeTv(plan: InteriorPlan, piece: Furnishing): boolean {
   if (piece.kind !== "sofa") return false;
   const [stepDeep, stepAcross] = turnStep(piece.facing);
-  return plan.furnishings.some((tv) => tv.kind === "screen" && tv.level === piece.level && (tv.deep - piece.deep) * stepDeep + (tv.across - piece.across) * stepAcross > 0);
+  return plan.furnishings.some((tv) => isTv(tv) && tv.level === piece.level && (tv.deep - piece.deep) * stepDeep + (tv.across - piece.across) * stepAcross > 0);
 }
 
 export function interiorSpots(place: Place, plan: InteriorPlan = planOf(place)): InteriorSpots {

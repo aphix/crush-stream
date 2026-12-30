@@ -1,4 +1,4 @@
-import { ceilingOver, TURN, type Furnishing, type InteriorPlan } from "../../world/openworld/interior-kinds.ts";
+import { ceilingOver, isTv, TURN, type Furnishing, type InteriorPlan } from "../../world/openworld/interior-kinds.ts";
 import { CHANNEL_COUNT } from "../../world/openworld/screens.ts";
 import { SCREEN_GLOW } from "./screen-atlas.ts";
 
@@ -40,7 +40,7 @@ function wallsRound(plan: InteriorPlan, f: Furnishing): { deep0: number; deep1: 
 
 /** The TVs of `plan`, in the order its furnishings have them. */
 export function tvsOf(plan: InteriorPlan): RoomTv[] {
-  return plan.furnishings.filter((f) => f.kind === "screen").map((f) => {
+  return plan.furnishings.filter(isTv).map((f) => {
     const { deep0, deep1, across0, across1 } = wallsRound(plan, f);
     const [wayX, wayZ] = f.facing === TURN.front ? [1, 0] : f.facing === TURN.back ? [-1, 0] : f.facing === TURN.right ? [0, 1] : [0, -1];
     // Past the TV to the side `(-wayZ, wayX)`: x falls as the plan goes deeper.
