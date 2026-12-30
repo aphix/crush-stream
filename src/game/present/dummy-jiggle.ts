@@ -4,7 +4,8 @@ import { GRAVITY } from "../kernel/constants.ts";
 import { store3f } from "../kernel/store.ts";
 import { BUST } from "./dummy-fit.ts";
 import { lockShare } from "./dummy-hair.ts";
-import { BUILD, FLAGS_AT, LEFT_ARM, LEFT_LEG, ORBS_AT, PERSON_AT, ROLE, ROW_TEXELS, SITE, SITES, smooth, SUITED } from "./dummy-rig.ts";
+import { PARTS } from "./ragdoll-body.ts";
+import { BUILD, FLAGS_AT, HEAD, LEFT_ARM, LEFT_LEG, ORBS_AT, PERSON_AT, ROLE, ROW_TEXELS, SITE, SITES, smooth, SUITED } from "./dummy-rig.ts";
 
 /**
  * What of a person trails the body: her bust (two orbs), long hair, a jacket's skirt, the belly and seat of the heavy. Each is one cosmetic particle a slot on a damped spring from where
@@ -53,6 +54,15 @@ const SPIN_FROM = 6;
 const SPIN_FULL = 14;
 const TAUT = 0.6;
 const SPIN_SMOOTH = 0.08;
+/** Somebody lies whose torso's own up is no steeper than the first (its world height), and does not at all past the second. */
+const LIES = [0.35, 0.7] as const;
+/** The ground is this far (m) under the middle of a head that lies on it, whichever way it is turned. */
+const HEAD_LIES = PARTS[HEAD]!.h[2];
+/** A head's ground sinks away by this (m) as whoever it is gets up: past all hair. For who stands there is none (`NO_GROUND`, a height). */
+const GROUND_SINKS = 1;
+const NO_GROUND = -1000;
+/** The float of a slot's row that holds the height (m, world) of the ground its hair lies on: the hair's lag's fourth. */
+const GROUND_LANE = (ORBS_AT + SITE.HAIR) * 4 + 3;
 /** The share of the belly's lag an adult of the usual weight shows, against a heavy one's all. */
 const SLIM_SHARE = 0.12;
 /** All of it shows this near the eye (m, through a lens of `USUAL_LENS`) and nothing past the second: the full bodies end there. */
@@ -99,6 +109,9 @@ const _off = new THREE.Vector3();
 const _swing = new THREE.Vector3();
 const _lag = new THREE.Vector3();
 const _turn = new THREE.Quaternion();
+/** The torso's own up in the world. */
+const _up = new THREE.Vector3();
+const _head = new THREE.Vector3();
 /** What each site of the slot being stepped shows. */
 const _shown = Array.from({ length: SITES }, () => new THREE.Vector3());
 
@@ -148,6 +161,7 @@ export class SoftSprings {
     this.gains[at + SITE.HAIR] = Number((flags & (BUILD.WOMAN | BUILD.GIRL)) !== 0);
     this.gains[at + SITE.HEM] = Number((flags & SUITED) !== 0 && !woman);
     this.gains[at + SITE.BELLY] = adult ? SLIM_SHARE + (1 - SLIM_SHARE) * heavy : 0;
+    rows[row + GROUND_LANE] = NO_GROUND;
   }
 
   /** Slot `s` rides its body rigidly until its next step (hidden, dressed anew, far off): whether it did not already. */
@@ -158,6 +172,7 @@ export class SoftSprings {
       const at = (s * ROW_TEXELS + ORBS_AT + site) * 4;
       rows.fill(0, at, at + 3);
     }
+    rows[s * ROW_TEXELS * 4 + GROUND_LANE] = NO_GROUND;
     return true;
   }
 
@@ -191,6 +206,8 @@ export class SoftSprings {
     const torso = s * ROW_TEXELS * 4;
     _q.fromArray(rows, torso + 4);
     _back.copy(_q).conjugate();
+    _up.set(0, 1, 0).applyQuaternion(_q);
+    const lying = 1 - smooth(LIES[0], LIES[1], Math.abs(_up.y));
     const start = this.started[s]!;
     this.started[s] = Math.min(START.moving, start + 1);
     const loose = 1 - TAUT * smooth(SPIN_FROM, SPIN_FULL, this.spinOf(s, start === START.unplaced));
@@ -207,16 +224,16 @@ export class SoftSprings {
       store3f(this.anchors, o, _anchor);
       if (start === START.unplaced || _speed.lengthSq() > PUT_ELSEWHERE * PUT_ELSEWHERE) {
         this.started[s] = START.placed;
-        this.place(o, kind, outdoors);
+        this.place(o, kind, outdoors, lying);
       } else {
         if (start === START.placed) store3f(this.calms, o, _speed);
-        this.swing(o, kind, outdoors);
+        this.swing(o, kind, outdoors, lying);
       }
       showLag(kind, kind.drag > 0 ? gain * shown : gain * shown * loose);
       _shown[site]!.copy(_lag);
     }
     if (this.gains[s * SITES + SITE.LEFT_BUST]! > 0) pressApart(_shown[SITE.LEFT_BUST]!, _shown[SITE.RIGHT_BUST]!);
-    let changed = false;
+    let changed = this.layHead(rows, torso, lying);
     for (let site = 0; site < SITES; site++) {
       if (this.gains[s * SITES + site] === 0) continue;
       const lag = _shown[site]!;
@@ -225,6 +242,19 @@ export class SoftSprings {
       store3f(rows, at, lag);
     }
     return changed;
+  }
+
+  /** The ground under the head of whoever is in the row at float `row`, for the hair to lie on: whether it changed. */
+  private layHead(rows: Float32Array, row: number, lying: number): boolean {
+    let ground = NO_GROUND;
+    if (lying > 0) {
+      const at = row + 8 * HEAD;
+      const [x, y, z] = PARTS[HEAD]!.c;
+      ground = Math.fround(_head.set(x, y, z).applyQuaternion(_turn.fromArray(rows, at + 4)).y + rows[at + 1]! - HEAD_LIES - GROUND_SINKS * (1 - lying));
+    }
+    if (rows[row + GROUND_LANE] === ground) return false;
+    rows[row + GROUND_LANE] = ground;
+    return true;
   }
 
   /** How fast slot `s`'s torso turns (rad/s, averaged), its turn now in `_q`; `first`: it was not seen before. */
@@ -236,16 +266,16 @@ export class SoftSprings {
   }
 
   /** The particle at float `o` put where it hangs still, its body's speed not known yet: its lag (world), into `_lag`. */
-  private place(o: number, kind: Site, outdoors: boolean): void {
+  private place(o: number, kind: Site, outdoors: boolean, lying: number): void {
     _calm.set(0, 0, 0);
-    restOf(kind, outdoors);
+    restOf(kind, outdoors, lying);
     _lag.copy(_rest);
     store3f(this.lags, o, _lag);
     this.swings.fill(0, o, o + 3);
   }
 
   /** The particle at float `o` over one step while its anchor moves at `_speed`: its lag (world), into `_lag`. */
-  private swing(o: number, kind: Site, outdoors: boolean): void {
+  private swing(o: number, kind: Site, outdoors: boolean, lying: number): void {
     const { spring, reach } = kind;
     _calm.fromArray(this.calms, o);
     // `_off` holds what the body's speed changed by: the particle is left behind by as much.
@@ -254,7 +284,7 @@ export class SoftSprings {
     if (_calm.distanceToSquared(_speed) < REST_SPEED * REST_SPEED) _calm.copy(_speed);
     _swing.fromArray(this.swings, o).add(_off).sub(_calm);
     store3f(this.calms, o, _calm);
-    restOf(kind, outdoors);
+    restOf(kind, outdoors, lying);
     _off.fromArray(this.lags, o).sub(_rest);
     const k = spring * FACTORS;
     _lag.copy(_off).multiplyScalar(this.factors[k]!).addScaledVector(_swing, this.factors[k + 1]!);
@@ -275,12 +305,15 @@ export class SoftSprings {
   }
 }
 
-/** Where a `kind` of particle rests on a torso turned by `_q` that moves at `_calm` (world, off its anchor), into `_rest`: held by gravity, less the gravity its shape was made standing under, and by the air's pull. */
-function restOf({ spring, drag, reach }: Site, outdoors: boolean): void {
-  _rest.set(0, GRAVITY, 0).applyQuaternion(_q);
+/**
+ * Where a `kind` of particle rests on a torso whose own up is `_up` and that moves at `_calm` (world, off its anchor), into `_rest`: held by gravity, less the gravity its shape was made standing under, and by the air's pull.
+ * Hair and cloth are no spring along their length: they fall aside as somebody leans or lies, and turn over only as she goes head down. Who lies (`lying`, 0 to 1) is out of the wind.
+ */
+function restOf({ spring, drag, reach }: Site, outdoors: boolean, lying: number): void {
+  _rest.copy(_up).multiplyScalar(drag > 0 ? GRAVITY * Math.abs(_up.y) : GRAVITY);
   _rest.y -= GRAVITY;
   if (outdoors && drag > 0) {
-    _air.set(FIGURE_TIME.wind.x, 0, FIGURE_TIME.wind.y).multiplyScalar(1 + GUST.swell * Math.sin(GUST.fast * FIGURE_TIME.seconds) * Math.sin(GUST.slow * FIGURE_TIME.seconds));
+    _air.set(FIGURE_TIME.wind.x, 0, FIGURE_TIME.wind.y).multiplyScalar((1 - lying) * (1 + GUST.swell * Math.sin(GUST.fast * FIGURE_TIME.seconds) * Math.sin(GUST.slow * FIGURE_TIME.seconds)));
     _air.sub(_calm);
     _rest.addScaledVector(_air, drag * _air.length());
   }
@@ -381,6 +414,25 @@ export function swayWeights(rests: { readonly man: Float32Array; readonly woman:
 /** Hair and hems pressed into the body keep this share of the way in, and rising ones flare out by this share of the rise: cloth lies on what is under it. */
 export const LOOSE_INWARD = 0.1;
 export const LOOSE_FLARE = 0.18;
+
+/** Hair that would sink into the ground lies on it, no thicker than this (m), and goes aside by this share of what it was lifted. A strand this share loose lies wholly so. */
+export const HAIR_LIES = { thick: 0.02, aside: 0.7, loose: 0.05 } as const;
+
+/** Whether lane `lane` (a vertex's first) names long hair. */
+const isHair = (lane: number): boolean => lane > 0 && Math.floor(lane / 2) === SITE.HAIR - LANE_FIRST[0];
+
+/** `out`, the drawn place of the vertex at rest point `rest` with first lane `lane`, laid on the ground under slot `s`'s head if it is hair that would sink into it. */
+export function layHair(rows: Float32Array, s: number, lane: number, rest: THREE.Vector3, out: THREE.Vector3): void {
+  if (!isHair(lane)) return;
+  const row = s * ROW_TEXELS * 4;
+  const over = out.y - rows[row + GROUND_LANE]!;
+  if (over >= HAIR_LIES.thick) return;
+  const lift = (HAIR_LIES.thick * Math.exp(over / HAIR_LIES.thick - 1) - over) * Math.min(1, (lane % 2) / HAIR_LIES.loose);
+  _off.set(rest.x, 0, rest.z).multiplyScalar(1 / Math.max(1e-4, Math.sqrt(rest.x * rest.x + rest.z * rest.z))).applyQuaternion(_q.fromArray(rows, row + 4));
+  out.x += HAIR_LIES.aside * lift * _off.x;
+  out.y += lift;
+  out.z += HAIR_LIES.aside * lift * _off.z;
+}
 
 /** Adds to `out` what the vertex at rest point `rest` with `lane` (of lanes `which`) moves by, in slot `s`'s torso's frame. */
 export function addSway(rows: Float32Array, s: number, which: 0 | 1, lane: number, rest: THREE.Vector3, out: THREE.Vector3): void {
