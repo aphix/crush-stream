@@ -26,7 +26,7 @@ const CAR_REACH = 6.5;
 /** `CAR_REACH` squared, compared with a squared plan distance: no root per car per figure per step. */
 export const CAR_REACH_SQUARED = CAR_REACH * CAR_REACH;
 /**
- * How his launch takes the car's motion (`fell`): its horizontal velocity, a lift of `LIFT_PER_MPS` per m/s of its speed up to
+ * How his launch takes the motion of the car's metal where he stood (`fell`: its spin counts): its horizontal velocity, a lift of `LIFT_PER_MPS` per m/s of its speed up to
  * `LIFT_MAX` (m/s), a kick away from the car's centre line of `KICK_PER_MPS` per m/s up to `KICK_MAX` (the car goes on at speed
  * whatever it hit, so he is thrown clear of its path), and a turn of `TUMBLE_PER_MPS` rad/s per m/s up to `TUMBLE_MAX`, legs
  * ahead of his head (guessed, set by eye).
@@ -256,14 +256,14 @@ export function felled(guard: number, x: number, groundY: number, z: number, dir
 }
 
 /**
- * `out` as the launch of the figure `car` (slot `carIndex`) just ran down (`runsDown`): at the car's velocity with a lift, a kick to
- * the side of its centre line he stood on and a tumble that grow with its speed, his legs swept ahead and his head left behind.
+ * `out` as the launch of the figure `car` (slot `carIndex`) just ran down (`runsDown`): at the velocity of the car at his feet, the one it was judged by, with a lift, a kick to
+ * the side of its centre line he stood on and a tumble that grow with that speed, his legs swept ahead and his head left behind.
  */
 export function fell(car: DeformableCar, carIndex: number, guard: number, x: number, groundY: number, z: number, faceX: number, faceZ: number, out: FigureStrike): FigureStrike {
-  const speed = hypot2(car.velocity.x, car.velocity.z);
-  // A car spinning on the spot runs a man down by its turn alone.
-  const dirX = speed > 0 ? car.velocity.x / speed : 0;
-  const dirZ = speed > 0 ? car.velocity.z / speed : 0;
+  car.pointVelocity(_at.set(x, groundY, z), _v);
+  const speed = hypot2(_v.x, _v.z);
+  const dirX = speed > 0 ? _v.x / speed : 0;
+  const dirZ = speed > 0 ? _v.z / speed : 0;
   const turn = Math.min(TUMBLE_MAX, TUMBLE_PER_MPS * speed);
   inCarFrame(car, x, z);
   const kick = (_frame.across < 0 ? -1 : 1) * Math.min(KICK_MAX, KICK_PER_MPS * speed);
@@ -274,9 +274,9 @@ export function fell(car: DeformableCar, carIndex: number, guard: number, x: num
   out.z = Math.fround(z);
   out.faceX = Math.fround(faceX);
   out.faceZ = Math.fround(faceZ);
-  out.vx = Math.fround(car.velocity.x + _frame.rightX * kick);
+  out.vx = Math.fround(_v.x + _frame.rightX * kick);
   out.vy = Math.fround(Math.min(LIFT_MAX, LIFT_PER_MPS * speed));
-  out.vz = Math.fround(car.velocity.z + _frame.rightZ * kick);
+  out.vz = Math.fround(_v.z + _frame.rightZ * kick);
   out.wx = Math.fround(-dirZ * turn);
   out.wy = 0;
   out.wz = Math.fround(dirX * turn);
