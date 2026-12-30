@@ -41,13 +41,16 @@ const _end = new THREE.Vector3();
 const _turn = new THREE.Quaternion();
 const _back = new THREE.Quaternion();
 const _partTurn = new THREE.Quaternion();
+const _size = new THREE.Vector3();
 const _origin = new THREE.Vector3();
 const _placed = new THREE.Matrix4();
 const _trunkDown = new THREE.Vector3();
 const ONE = new THREE.Vector3(1, 1, 1);
 /** The instance `write` places next: x, y, z, yaw, stride phase, gait, sit, lie, speed (m/s). Scratch the call reads, so no double is boxed to cross it (eight arguments boxed about 3 KB a frame for 32 animals). */
-const PLACE = new Float64Array(9);
-const AT = { x: 0, y: 1, z: 2, yaw: 3, phase: 4, gait: 5, sit: 6, lie: 7, speed: 8 } as const;
+const PLACE = new Float64Array(10);
+const AT = { x: 0, y: 1, z: 2, yaw: 3, phase: 4, gait: 5, sit: 6, lie: 7, speed: 8, size: 9 } as const;
+/** A kitten or a puppy in its first year, and in its second: this share of a grown one's size. */
+const YOUNG_SIZE = [0.55, 0.8] as const;
 /** The paws' contact heights over the instance's origin (front left, front right, hind left, hind right), and the stoop's lift under a spot: scratch the ground reads write, so no double is boxed to cross a call. */
 const PAWS = new Float64Array(GROUND_FLOATS);
 /** The ground query (the people's and the cameras' own: `heightInto`), and the spot being read: its answer, x, z, and the unit direction the ground is eased along. */
@@ -309,6 +312,7 @@ export class AnimalArt {
       PLACE[AT.phase] = (poses.stride[row]! / STRIDE_RADIANS_PER_METRE) * ((2 * Math.PI) / shape.stride);
       PLACE[AT.gait] = Math.min(1, poses.speed[row]! / SPECIES_SPEED[species]!);
       PLACE[AT.speed] = poses.speed[row]!;
+      PLACE[AT.size] = YOUNG_SIZE[poses.age[row]!] ?? 1;
       PLACE[AT.sit] = this.sit[resident]!;
       PLACE[AT.lie] = this.lie[resident]!;
       this.drawStance(shape, resident);
@@ -405,7 +409,7 @@ export class AnimalArt {
     const { matrices, poses, coats, accents } = kind.figures;
     const m = instance * MATRIX_FLOATS;
     if (tumbled !== null) _placed.compose(_origin, tumbled, ONE);
-    else _placed.makeRotationY(PLACE[AT.yaw]!).setPosition(PLACE[AT.x]!, PLACE[AT.y]!, PLACE[AT.z]!);
+    else _placed.makeRotationY(PLACE[AT.yaw]!).scale(_size.setScalar(PLACE[AT.size]!)).setPosition(PLACE[AT.x]!, PLACE[AT.y]!, PLACE[AT.z]!);
     for (let at = 0; at < MATRIX_FLOATS; at++) matrices[m + at] = _placed.elements[at]!;
     const p = instance * INSTANCE_FLOATS;
     poses[p] = PLACE[AT.phase]!;

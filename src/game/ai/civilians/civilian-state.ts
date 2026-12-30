@@ -299,16 +299,27 @@ export function setMoodEvent(state: CityState, resident: number, code: number, t
   state.ints[base + RESIDENT_INT.moodTick] = tick;
 }
 
-/** A resident's age in years on a game day: a named resident's is fixed, everyone else's grows by `YEARS_PER_DAY`. */
-export function ageOf(state: CityState, resident: number, day: number): number {
+/** The game day `resident` was born on as her age has it: `RESIDENT_INT.birthDay` itself never changes, since her face is drawn from it. */
+export function bornDayOf(state: CityState, resident: number): number {
   const base = resident * RESIDENT_INT_STRIDE;
-  const birthDay = state.ints[base + RESIDENT_INT.birthDay]!;
-  return state.ints[base + RESIDENT_INT.flags]! & FLAG.cast ? -birthDay : Math.floor((day - birthDay) * YEARS_PER_DAY);
+  return state.ints[base + RESIDENT_INT.birthDay]! + state.ints[base + RESIDENT_INT.agelessDays]!;
+}
+
+/** A resident's age in years on a game day: it grows by `YEARS_PER_DAY`. */
+export function ageOf(state: CityState, resident: number, day: number): number {
+  return Math.floor((day - bornDayOf(state, resident)) * YEARS_PER_DAY);
 }
 
 /** Whether `resident` is one of the cast, animals too: they keep to their stories, and the city rolls none of its own for them. */
 export function isNamed(state: CityState, resident: number): boolean {
   return (state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! & FLAG.cast) !== 0;
+}
+
+/** Whether `home` is no newcomer's: one of the cast lives there. Once the last of them is gone it is let like any other. */
+export function isKeptForCast(state: CityState, home: number): boolean {
+  if (!state.castHomes.has(home)) return false;
+  for (let resident = 0; resident < state.capacity; resident++) if (isNamed(state, resident) && state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.home] === home) return true;
+  return false;
 }
 
 /** Whether `resident` has no home but the shelter's roof. */

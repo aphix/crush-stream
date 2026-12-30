@@ -2,7 +2,7 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import { BED_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { ADULT_AGE } from "./civilian-ages.ts";
 import { FLAG, NEED, NO_PLACE, NO_SEAT, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
-import { ageOf, commitResident, isNamed, markDirty, retractResident, type CityState } from "./civilian-state.ts";
+import { ageOf, commitResident, isKeptForCast, isNamed, markDirty, retractResident, type CityState } from "./civilian-state.ts";
 import { SIGN } from "./feed-shown.ts";
 import { raiseSign } from "./feed-signs.ts";
 import { moveCarHome } from "./society-cars.ts";
@@ -163,7 +163,7 @@ export function homeFor(state: CityState, people: number, draw: number): number 
   let best = NO_PLACE;
   for (let turn = 0; turn < homesByRank.length; turn++) {
     const home = homesByRank[turn]!;
-    if (state.occupants[home]! + people > homeRoom[home]! || state.castHomes.has(home)) continue;
+    if (state.occupants[home]! + people > homeRoom[home]! || isKeptForCast(state, home)) continue;
     const empty = state.occupants[home] === 0;
     if (empty && passed-- === 0) return home;
     if (empty || best === NO_PLACE || state.occupants[home]! < state.occupants[best]!) best = home;

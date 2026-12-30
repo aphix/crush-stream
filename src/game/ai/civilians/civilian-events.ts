@@ -1,7 +1,7 @@
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { WEATHER_CHOICES } from "../../world/openworld/weather.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { dayOf, hourOfDay, tickAt } from "./civilian-clock.ts";
+import { dayOf, tickAt } from "./civilian-clock.ts";
 import {
   CENTIMETRES_PER_METRE,
   CLOSED_DAYS,
@@ -25,8 +25,6 @@ import {
   NO_PLACE,
   OFF_STREET_TICKS,
   PURPOSE,
-  RADIO_BLOCKS,
-  RADIO_HOUR,
   RESIDENT_FLOAT,
   RESIDENT_FLOAT_STRIDE,
   RESIDENT_INT,
@@ -41,6 +39,7 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import { legPose, placeNow } from "./civilian-leg.ts";
 import { addStress, bandage, bruise, noteEvent, noteSleep, settleBody } from "./civilian-body.ts";
 import { EVENT_CODE, EVENT_STRESS } from "./civilian-names.ts";
+import { roleOf } from "./civilian-roles.ts";
 import { ageOf, CityState, isDownAt, logHistory, markDirty, residentName, setClosedUntil, setMoodEvent, type PendingEvent } from "./civilian-state.ts";
 import { nearestPlaceTo } from "./civilian-map-index.ts";
 import { applyBust, applyCrime, applyJaywalk, applyKnockWitness, applyPush, raiseFear, reactToCrime, releaseFightPartner, startFight } from "./society-reactions.ts";
@@ -290,8 +289,8 @@ function sendMechanicOut(state: CityState, wreckPlace: number, tick: number): vo
   if (garage === undefined) return;
   const { placeX, placeZ } = state.index;
   if (hypot2(placeX[wreckPlace]! - placeX[garage]!, placeZ[wreckPlace]! - placeZ[garage]!) > MECHANIC_REACH) return;
-  for (let resident = 0; resident < state.cast.length; resident++) {
-    if (state.cast[resident]!.member.trait !== "mechanic") continue;
+  for (let resident = 0; resident < state.capacity; resident++) {
+    if (state.cast[roleOf(state, resident)]?.member.trait !== "mechanic") continue;
     const base = resident * RESIDENT_INT_STRIDE;
     const dwellingAtGarage = state.ints[base + RESIDENT_INT.alive] === 1 && state.ints[base + RESIDENT_INT.place] === garage && tick >= state.ints[base + RESIDENT_INT.arriveTick]! && tick < state.ints[base + RESIDENT_INT.nextDecisionTick]!;
     if (!dwellingAtGarage || (state.ints[base + RESIDENT_INT.flags]! & FLAG.hurt) !== 0) continue;
@@ -429,20 +428,6 @@ export function reopenClosedPlaces(state: CityState, tick: number): void {
       if (intAt(state, resident, RESIDENT_INT.alive) === 0 || intAt(state, resident, RESIDENT_INT.work) !== place || !(intAt(state, resident, RESIDENT_INT.flags) & FLAG.laidOff)) continue;
       state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.flags] &= ~FLAG.laidOff;
       noteEvent(state, resident, EVENT_CODE.workplaceReopened, place, tick);
-    }
-  }
-}
-
-/** The pirate radio comes on at `RADIO_HOUR`: the houses of the blocks it reaches hear the static. */
-export function broadcastStatic(state: CityState, tick: number): void {
-  if (hourOfDay(tick, state.startHour) !== RADIO_HOUR) return;
-  for (let host = 0; host < state.cast.length; host++) {
-    if (state.cast[host]!.member.trait !== "radio" || intAt(state, host, RESIDENT_INT.alive) === 0) continue;
-    const name = residentName(state, host);
-    for (let resident = 0; resident < state.capacity; resident++) {
-      const home = intAt(state, resident, RESIDENT_INT.home);
-      if (resident === host || intAt(state, resident, RESIDENT_INT.alive) === 0 || intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person) continue;
-      if ((RADIO_BLOCKS as readonly number[]).includes(state.index.blockOf[home]!)) noteEvent(state, resident, EVENT_CODE.staticComplaint, name, tick);
     }
   }
 }

@@ -3,7 +3,7 @@
 const CELL_W = 256;
 const CELL_H = 128;
 const COLUMNS = 4;
-const ROWS = 7;
+const ROWS = 8;
 export const SIGN_ATLAS = { width: CELL_W * COLUMNS, height: CELL_H * ROWS } as const;
 /** Cells are drawn this far (px) inside their edge, so a mipmap does not bleed a neighbour in. */
 const GUTTER = 4;
@@ -43,6 +43,11 @@ const PRINTS = {
   shelter: { lines: ["SHELTER", "A BED", "AND SOUP"], paper: "#2f4d63", ink: CREAM },
   openStudio: { lines: [OPEN, "STUDIO", "TONIGHT"], paper: "#26323a", ink: "#ffd76a" },
   rentDue: { lines: ["THE RENT", "IS LATE"], paper: "#fffdf6", ink: RED },
+  newHands: { lines: ["UNDER NEW", "MANAGEMENT"], paper: "#fbf6ea", ink: "#2d6b4f" },
+  petition: { lines: ["SIGN HERE", "TO SLEEP", "AT NIGHT"], paper: "#fff7d6", ink: INK },
+  keepRadio: { lines: ["SAVE OUR", "RADIO"], paper: BEDSHEET, ink: "#8a1f6b" },
+  offAir: { lines: ["OFF AIR"], paper: "#232326", ink: "#77777c" },
+  policeNotice: { lines: ["POLICE", "OFF THE AIR"], paper: POLICE_YELLOW, ink: POLICE_BLUE },
 } as const satisfies Readonly<Record<string, Print>>;
 
 /** The cells drawn by hand rather than lettered; a poster stands upright in the left of its cell. */

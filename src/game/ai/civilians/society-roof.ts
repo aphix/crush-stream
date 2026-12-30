@@ -1,9 +1,12 @@
 import { FURNISHING } from "../../world/openworld/interior-kinds.ts";
+import { PLACE_NAMES } from "./civilian-cast.ts";
 import { dayOf, hourOfDay, ticksIntoHour } from "./civilian-clock.ts";
-import { DECISION_HZ, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { DECISION_HZ, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { residentPick } from "./civilian-draws.ts";
+import { tells } from "./civilian-roles.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
-import { isAsleep, isOnAir } from "./society-awake.ts";
+import { radioRole } from "./feed-signs.ts";
+import { isAsleep } from "./society-awake.ts";
 import { rainsInHour } from "./society-rain.ts";
 
 /** Out of a hundred game hours at a house with its hatch open: those in which its first two sit out in the chairs, and those in which one of them stands at the parapet alone (after them). By day one takes a chair in the sun. */
@@ -84,17 +87,20 @@ export function isOnRoof(state: CityState, resident: number, place: number, tick
   return state.map.places[place]!.roofSpots !== undefined && roofSpotOf(state, resident, place, tick) >= 0 && !isAsleep(state, resident, tick);
 }
 
-/** Which of the roof's spots (`Place.roofSpots`) `resident`, awake and in at `place` at `tick`, is on: -1 for none. Two never share one: a household's first two have beds of their own, and a guest claims his chair. */
+/** Which of the roof's spots (`Place.roofSpots`) `resident`, awake and in at `place` at `tick`, is on: -1 for none. Two never share one: a household's first two have beds of their own, a guest claims his chair, and by the mast the host has the first one and whoever learns it from her the other. */
 function roofSpotOf(state: CityState, resident: number, place: number, tick: number): number {
   const entry = state.map.places[place]!;
   const base = resident * RESIDENT_INT_STRIDE;
   if (entry.onRowhomeRoof === true) return state.ints[base + RESIDENT_INT.seat]!;
+  const purpose = state.ints[base + RESIDENT_INT.legPurpose];
+  if (purpose === PURPOSE.midnightShow) return tells(state, resident, radioRole(state)) ? FIRST_CHAIR : FIRST_CHAIR + 1;
+  if (purpose === PURPOSE.pullPlug) return LOOKOUT;
   const bed = state.ints[base + RESIDENT_INT.bed]!;
   if (state.ints[base + RESIDENT_INT.home] !== place || bed < 0 || bed > 1 || ageOf(state, resident, dayOf(tick, state.startHour)) < GROWN) return -1;
   const hour = hourOfDay(tick, state.startHour);
   const evening = hour >= EVENING.from && hour < EVENING.to;
-  if (isOnAir(state, resident, tick)) return FIRST_CHAIR + bed;
-  if (rainsInHour(state, tick)) return -1;
+  // By the mast the roof is the show's until the morning.
+  if (rainsInHour(state, tick) || (hour < SUNNY.from && entry.name === PLACE_NAMES.deeHome)) return -1;
   const sunny = hour >= SUNNY.from && hour < SUNNY.to;
   const share = evening ? EVENING : sunny ? SUNNY : OTHERWISE;
   const pick = residentPick(state.seed, place, STREAM.roof, tick - ticksIntoHour(tick, state.startHour) + TICKS_PER_GAME_HOUR, HUNDRED);

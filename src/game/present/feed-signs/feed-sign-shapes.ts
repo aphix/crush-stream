@@ -580,6 +580,11 @@ const BUILDERS: Readonly<Record<Exclude<keyof typeof SIGNS, "none">, () => SignP
   pizzaBoxes,
   bedroll,
   rentDue: () => windowCard("rentDue"),
+  newHands: () => banner("newHands", 0x2d6b4f, 0xf2d45c),
+  petition: () => board("petition", DARK_WOOD),
+  keepRadio: () => banner("keepRadio", 0x8a1f6b, 0xf2d45c),
+  darkMast: () => [ball([0.16, 0.18, 0.16], [MAST_X, MAST_TOP + 0.06, MAST_BACK], 0x3a1512), card("offAir", 1.42, 0.55, [MAST_X, 1.2, MAST_BACK + 0.67])],
+  policeNotice: () => windowCard("policeNotice"),
   crate,
 };
 

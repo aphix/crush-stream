@@ -60,7 +60,7 @@ export type CrowdPoses = {
 };
 
 /** What the drawing of an animal reads: the crowd's own rows have it, and the dogs that are no residents. */
-export type AnimalPoses = Pick<CrowdPoses, "count" | "x" | "z" | "yaw" | "speed" | "stride" | "shown" | "look" | "activityClock" | "feetY" | "lying">;
+export type AnimalPoses = Pick<CrowdPoses, "count" | "x" | "z" | "yaw" | "speed" | "stride" | "shown" | "look" | "activityClock" | "feetY" | "lying" | "age">;
 
 /** How big a cat (4.5 kg) or a medium dog (20 kg) is to a grown-up, by `SPECIES` (0 for a person, whose age says): its weight is the cube of it of his. */
 export const SIZE_OF_SPECIES = Float32Array.from([0, 4.5, 20], (kg) => Math.cbrt(kg / FIGURE_KG));

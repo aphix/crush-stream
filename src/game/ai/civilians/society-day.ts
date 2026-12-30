@@ -47,13 +47,15 @@ import {
 import { childDescent, descentDraws, drawDescent, drawFamilyName, drawFirstName } from "./civilian-descent.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { noteEvent, noteMoment, setInPlaster } from "./civilian-body.ts";
-import { EVENT_CODE, jobTitlesOf } from "./civilian-names.ts";
-import { ageOf, CityState, isHomeless, isNamed, markDirty, residentName, retractResident } from "./civilian-state.ts";
+import { ANIMAL_LINE_MOST, EVENT_CODE, jobTitlesOf, NAME_NONE } from "./civilian-names.ts";
+import { roleOf } from "./civilian-roles.ts";
+import { ageOf, bornDayOf, CityState, isHomeless, isNamed, logHistory, markDirty, residentName, retractResident } from "./civilian-state.ts";
 import { rollCrimeDay } from "./society-crime.ts";
 import { goBackHome, isHeld } from "./society-custody.ts";
 import { adopt, claimBed, foster, grownUpAt, homeFor, isExpecting, isNeededAtHome, isOnWayHome, moveFamily, moveHome } from "./society-family.ts";
 import { fadeBonds, forgetFriend, warmTo } from "./society-friends.ts";
 import { holdFuneral, vacatedHome } from "./society-funerals.ts";
+import { givesUpAt, leaveStory, successionOf } from "./society-heirs.ts";
 import { collectRents, findHome, payDay } from "./society-money.ts";
 import { leaveCar } from "./society-outage.ts";
 import { releaseSeat } from "./society-seats.ts";
@@ -70,7 +72,7 @@ function isLivingPerson(state: CityState, resident: number): boolean {
 
 /** Whether someone whose stay in hospital ends at `tick` died there of being run down or beaten: they are dead from now. The same draw at every age. */
 export function diesOfWounds(state: CityState, resident: number, tick: number): boolean {
-  if ((intAt(state, resident, RESIDENT_INT.flags) & FLAG.cast) !== 0) return false;
+  if (intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person) return false;
   if (residentDraws(state.seed, resident, STREAM.wound, intAt(state, resident, RESIDENT_INT.knockTick))() >= WOUND_DEATH_CHANCE) return false;
   die(state, resident, tick);
   return true;
@@ -103,6 +105,7 @@ function die(state: CityState, resident: number, tick: number): void {
   forgetFriend(state, resident);
   releaseSeat(state, resident);
   leaveCar(state, resident, tick);
+  leaveStory(state, resident);
   retractResident(state, resident);
   state.ints[base + RESIDENT_INT.alive] = 0;
   state.ints[base + RESIDENT_INT.pathCount] = 0;
@@ -373,6 +376,38 @@ function rollDay(state: CityState, resident: number, mayConceive: boolean, day: 
   if (isHomeless(state, resident) && !held) findHome(state, resident, rolls.pick, tick);
 }
 
+/** An animal of the cast lives this many years, by its own draw. */
+const ANIMAL_YEARS = { least: 9, span: 6 } as const;
+
+/** A day of one of the cast: a year older, and nothing else happens to her that her story does not tell. Age takes nobody from a story that is handed on before the years for it: there is time to learn it from her, unless she is run down or beaten. An animal that dies of age has a young one after it, with its story and its name. */
+function rollNamedDay(state: CityState, resident: number, day: number, tick: number): void {
+  const draw = residentDraws(state.seed, resident, STREAM.heir, -1 - day);
+  const age = ageOf(state, resident, day);
+  if (intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person) {
+    if (age >= ANIMAL_YEARS.least + ANIMAL_YEARS.span * residentDraws(state.seed, resident, STREAM.heir, bornDayOf(state, resident))()) followAnimal(state, resident, day, tick);
+    return;
+  }
+  const role = roleOf(state, resident);
+  const isHandedOn = successionOf(state, role) !== null;
+  if ((!isHandedOn || age >= givesUpAt(state, role, resident)) && draw() < ageDeathChance(age) * YEARS_PER_DAY) {
+    die(state, resident, tick);
+    return;
+  }
+  growOlder(state, resident, age, day, tick);
+  // A child of the cast with nothing to hand on lives like anybody else once grown up.
+  if (age === ADULT_AGE && !isHandedOn) leaveStory(state, resident);
+}
+
+/** Names of animals go down from `NAME_NONE`: the second Biscuit, the third. */
+function followAnimal(state: CityState, animal: number, day: number, tick: number): void {
+  const base = animal * RESIDENT_INT_STRIDE;
+  logHistory(state, animal, EVENT_CODE.youngOne, residentName(state, animal), tick);
+  state.ints[base + RESIDENT_INT.familyName] = Math.max(NAME_NONE - ANIMAL_LINE_MOST, state.ints[base + RESIDENT_INT.familyName]! - 1);
+  state.ints[base + RESIDENT_INT.birthDay] = day;
+  state.ints[base + RESIDENT_INT.agelessDays] = 0;
+  markDirty(state, animal);
+}
+
 /** Someone new moves into a free slot to keep the city near its target population: into a home a death left empty, else into the emptiest. */
 function welcomeNewcomer(state: CityState, slot: number, day: number, tick: number): void {
   const draw = residentDraws(state.seed, slot, STREAM.arrival, day);
@@ -423,8 +458,8 @@ export function runGameDay(state: CityState, tick: number): void {
   }
   const mayConceive = children < CHILDREN_SHARE_MAX * state.targetPopulation;
   for (let resident = 0; resident < state.capacity; resident++) {
-    if (isNamed(state, resident)) continue;
-    if (isLivingPerson(state, resident) && !(intAt(state, resident, RESIDENT_INT.flags) & FLAG.cast)) rollDay(state, resident, mayConceive, day, tick);
+    if (isNamed(state, resident)) rollNamedDay(state, resident, day, tick);
+    else if (isLivingPerson(state, resident)) rollDay(state, resident, mayConceive, day, tick);
   }
   collectRents(state, day, tick);
   // Some of the room past the target is left to the babies.
