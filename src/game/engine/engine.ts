@@ -205,6 +205,8 @@ const _actorSpot: ActorPlace = { x: 0, y: 0, z: 0, heading: 0, velocityX: 0, vel
 const _actorMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
 const _n = new THREE.Vector3();
 const _p = new THREE.Vector3();
+/** Ahead of a free eye the sun's shadow box stands at most this share of its half width: the rest of it is behind the eye, for what casts into the picture. */
+const SHADE_AHEAD = 0.75;
 const _ownMotion: BodyMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0 };
 /** The seat table of every scene but the open world: nobody sits in it. */
 const NOBODY_SEATED = new SeatTable();
@@ -2357,11 +2359,11 @@ export class CrashEngine extends EngineGarage {
       this.fountains.runUpFrame(this.minigameMode, car.group.position.x, Math.max(0, car.velocity.x));
     }
     const focus = this.highlights.playing ? this.highlights.focus() : null;
-    if (focus) this.race.followSun(focus);
     lapPart(PART.rest);
     const simRate = stepping ? this.clock.timeScale * this.cine.timeWarp : 0;
     this.view.drive.land.rate = simRate;
     this.updateCamera(wallDt);
+    if (focus || this.race.active) this.race.followSun(focus?.group.position ?? this.shadeFocus());
     lapPart(PART.camera);
     this.openWorld.mindsSetting = this.minds;
     this.openWorld.weatherSetting = this.weather;
@@ -2854,6 +2856,18 @@ export class CrashEngine extends EngineGarage {
     if (!this.highlights.playing && (this.view.flying || this.autoCamOn || this.cityCine.on || this.onFoot.active)) return this.cine.groundSeen(this.camera);
     const car = this.watchedCar();
     return car ? car.group.position : this.camera.position;
+  }
+
+  /** What the sun's shadow box stands round on a course: the crash cam's hit, the subject of the Auto camera, the player on foot or the watched car; for a free eye, and where none of them is filmed, the ground it looks at. */
+  private shadeFocus(): THREE.Vector3 {
+    if (this.cine.cutting) return this.cine.crash.hit;
+    if (!this.highlights.playing && !this.view.flying && !this.cityCine.on) {
+      if (this.autoCamOn) return this.view.look;
+      if (this.onFoot.active && this.ragdolls.walkerTorso(_p)) return _p;
+      const car = this.followedCar();
+      if (car) return car.group.position;
+    }
+    return this.cine.groundSeen(this.camera, SHADE_AHEAD * this.sun.shadow.camera.right);
   }
 
   /** The rigs' shot, then the rear-view hold over it (undone before the next frame's rigs, so they never see it). */
