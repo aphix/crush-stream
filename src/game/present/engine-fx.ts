@@ -742,7 +742,7 @@ const VAPOUR: PuffLook = { size: 2, life: 2.7, lifeMore: 1.1, rise: 0.8, lift: 0
 const PANE_DUST: PuffLook = { size: 0.5, life: 0.2, lifeMore: 0.15, rise: 0.32, lift: 0.55, swell: 1.8, thick: 0.3, gray: 0.7, floor: 0.08 };
 /** What a wheel throws up: smoke off a slipping tire, dust off loose ground, powder off snow. Dust hangs, powder falls back. */
 export const WHEEL_PUFF: Record<"tire" | "dust" | "powder", PuffLook> = {
-  tire: { size: 1.1, life: 1.1, lifeMore: 0.7, rise: 0.42, lift: 0.35, swell: 1.7, thick: 0.2, gray: 0.72, floor: -Infinity },
+  tire: { size: 1.1, life: 1.1, lifeMore: 0.7, rise: 0.42, lift: 0.35, swell: 1.7, thick: 0.21, gray: 0.72, floor: -Infinity },
   dust: { size: 1.3, life: 1.1, lifeMore: 0.8, rise: 0.6, lift: 0.05, swell: 2.1, thick: 0.35, gray: 1, floor: -Infinity },
   powder: { size: 1.2, life: 0.7, lifeMore: 0.6, rise: 0.8, lift: -0.9, swell: 1.8, thick: 0.28, gray: 1, floor: -Infinity },
 };

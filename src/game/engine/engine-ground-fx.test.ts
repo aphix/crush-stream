@@ -261,9 +261,11 @@ describe("given a car at 15 m/s over dirt with the camera beside it", () => {
     const stood = camera.position.clone();
     camera.position.set(SPOT.x + 5, 2, SPOT.z);
     try {
-      marks.update([car], FRAME);
+      // One array: another is another set of cars to the marks.
+      const cars = [car];
+      marks.update(cars, FRAME);
       car.group.position.z += SPEED * FRAME;
-      marks.update([car], FRAME);
+      marks.update(cars, FRAME);
       engine["cine"]["emitSlipFx"](1, 1, 1);
     } finally {
       camera.position.copy(stood);
@@ -325,15 +327,21 @@ describe("given a car whose engine still runs after a crash", () => {
     car.crashed = car.deform.massActive = car.deform.drivetrainAlive = true;
     vi.spyOn(car.deform, "partCompression").mockReturnValue(0.2);
     engine["armEngineSmoke"](car);
-    const at = engine["cars"].indexOf(car);
-    atRate(0.05, () => engine.advance(4, { frameDt: FRAME }));
-    expect(engine["smokeLeft"][at], "seconds left to burn after 0.2 s of its own").toBeGreaterThan(1.5);
-    plume.mockClear();
-    // Held at full speed: the sandbox's own crash would slow it again.
-    atRate(1, () => engine.advance(1, { frameDt: FRAME }));
-    expect(plume.mock.calls.length, "puffs in the next second").toBeGreaterThanOrEqual(8);
-    atRate(1, () => engine.advance(2, { frameDt: FRAME }));
-    expect(engine["smokeLeft"][at], "burnt out").toBe(0);
+    // The sandbox's other cars go on crashing, and every crash lights all the wrecks again: this row follows one burn.
+    Object.assign(engine, { armEngineSmoke: () => {} });
+    try {
+      const at = engine["cars"].indexOf(car);
+      atRate(0.05, () => engine.advance(4, { frameDt: FRAME }));
+      expect(engine["smokeLeft"][at], "seconds left to burn after 0.2 s of its own").toBeGreaterThan(1.5);
+      plume.mockClear();
+      // Held at full speed: the sandbox's own crash would slow it again.
+      atRate(1, () => engine.advance(1, { frameDt: FRAME }));
+      expect(plume.mock.calls.length, "puffs in the next second").toBeGreaterThanOrEqual(8);
+      atRate(1, () => engine.advance(2, { frameDt: FRAME }));
+      expect(engine["smokeLeft"][at], "burnt out").toBe(0);
+    } finally {
+      Reflect.deleteProperty(engine, "armEngineSmoke");
+    }
   });
 });
 
