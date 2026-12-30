@@ -4,6 +4,9 @@ import type { CrowdWalkers } from "../ai/civilians/crowd-walkers.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import type { ChaseHud } from "../hud/hud-store.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
+import { SEAT_DRIVER, seatDoorSide } from "../vehicle/car-seats.ts";
+import type { SeatTable } from "../scenes/seat-table.ts";
+import { CHASE_STEP, RUNG } from "../ai/openworld-crime/chase-ladder.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import type { FootLaw } from "../ai/openworld-crime/foot-law.ts";
@@ -90,6 +93,8 @@ export type LawEnginePorts = {
   lineOfSight: LineOfSight;
   /** Turns the light bar of car `carIndex` of the engine's list on or off. */
   sirens(carIndex: number, on: boolean): void;
+  /** Who sits where. */
+  seatTable(): SeatTable;
   /** Whether there is no room to stand at car `carIndex`'s driver's door, or at the `far` one across from it. */
   doorBlocked(carIndex: number, far: boolean): boolean;
   /** The human's car was held slow by a patrol car for Survival's bust hold. */
@@ -313,11 +318,29 @@ export class OpenWorldLaw {
     }
   }
 
+  /** Whether wanted player `actor` sits beside a cop, in a police car the law has: for the law he stands at that seat's door (into `out`), so the cop gets out, comes round and arrests him there. */
+  private sitsByCop(actor: number, out: ActorPlace): boolean {
+    if (this.scene.foot.ladder.step[RUNG.player + actor] === CHASE_STEP.none || this.scene.foot.players[actor]!.isArrested) return false;
+    const table = this.ports.seatTable();
+    const at = table.carOf(actor);
+    const car = this.ports.cars()[at];
+    const seat = table.seatOf(actor);
+    if (car === undefined || seat === SEAT_DRIVER || this.scene.patrol?.holds(at) !== true) return false;
+    doorSpot(car, _door, seatDoorSide(seat), seat);
+    out.x = _door.x;
+    out.y = _door.y + TORSO_ABOVE_FEET;
+    out.z = _door.z;
+    out.heading = car.yaw;
+    out.velocityX = car.velocity.x;
+    out.velocityZ = car.velocity.z;
+    return true;
+  }
+
   /** Before the law's step: where each actor on foot stands and moves (`actorPlace`, his walker's own velocity: a displacement over the crowd's step is cut unevenly by the physics slices), for the law to judge on the host and to follow the host's events elsewhere. */
   private feedFoot(): void {
     const { place, does, facingX, facingZ } = this;
     for (let actor = 0; actor < PLAYER_ACTORS; actor++) {
-      const there = this.ports.actorPlace(actor, place);
+      const there = this.ports.actorPlace(actor, place) || this.sitsByCop(actor, place);
       const speed = hypot2(place.velocityX, place.velocityZ);
       if (there) {
         this.ports.actorDoes(actor, does);
