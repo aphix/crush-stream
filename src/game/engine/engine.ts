@@ -185,7 +185,7 @@ import { EngineGarage } from "./engine-garage.ts";
 import { detTan } from "../kernel/det-tan-core.js";
 import { detAtan2, detSin, detCos } from "../kernel/physics-core.js";
 import { wrapPi } from "../kernel/scalar.ts";
-import { SHOT_SPARK_IMPULSE, SMOKE_PUFF_HZ, SPARK_MIN_IMPULSE } from "./constants.ts";
+import { DEAD_PUFF_S, LIMP_PUFF_S, PHONE_WHEEL_PUFFS, SHOT_SPARK_IMPULSE, SMOKE_PUFF_HZ, SPARK_MIN_IMPULSE } from "./constants.ts";
 import { FRAME_HZ, MAX_TETHERS } from "../kernel/constants.ts";
 import { firstMassContact } from "./car-contact-scan.ts";
 
@@ -407,7 +407,7 @@ export class CrashEngine extends EngineGarage {
     }
     this.sparkAt = this.elapsedWall;
     this.sparks.poof(contact, normal, heard * this.fxDensity, heard);
-    if (impulse > 6) this.debris.burst(contact, normal, Math.min(40, impulse * 1.5) * this.fxDensity);
+    if (impulse > 6) this.debris.burst(contact, normal, Math.min(40, impulse * 1.5) * this.fxDensity, this.paintNear(contact));
   };
   /** The spark shower of a contact closing at `impulse`: two cars grinding (`fixedStep`), and a guard's shot landing on a car (`shotFx`); `seen`: drawn too, else only heard. */
   private sparkShower(contact: THREE.Vector3, normal: THREE.Vector3, impulse: number, seen: boolean): void {
@@ -532,7 +532,7 @@ export class CrashEngine extends EngineGarage {
     this.pistonBank = new PistonBank(this.scene, this.pistons);
     this.doorRam = new DoorRam(this.scene);
 
-    this.glassDots = new GlassDotSystem(this.scene, this.webgpu !== null);
+    this.glassDots = new GlassDotSystem(this.scene);
     this.ensureCars(INITIAL_HUD.carCount);
     this.scene.add(this.wheels.group, ...this.lampBatch.meshes, ...this.partBatch.meshes, this.partBatch.looseWarm, this.seated.mesh, this.coverBatch.group);
     this.scene.add(this.fadeDoors.mesh);
@@ -564,7 +564,7 @@ export class CrashEngine extends EngineGarage {
     };
 
     this.debris = new DebrisSystem(this.scene);
-    this.sparks = new SparkSystem(this.scene, this.webgpu !== null);
+    this.sparks = new SparkSystem(this.scene);
     this.fountains = new Fountains(this.scene, this.webgpu !== null);
     this.smoke = new TireSmokeSystem(this.scene);
     this.ragdolls = new RagdollSystem(this.scene, (i) => this.onThrow(i), (at, frame, inherit) => this.onExit(at, frame, inherit));
@@ -693,10 +693,11 @@ export class CrashEngine extends EngineGarage {
     });
     this.scene.add(this.tether.art.group);
     this.scene.add(this.remoteCables.art.group);
-    this.cine = new Cinematics(this.renderer, this.scene, this.view, { sparks: this.sparks, fountains: this.fountains.jets, glass: this.glassDots, witness: this.witness }, MAX_CARS, this.clock.reduceMotion, () => this.queuePaintWarm(), webgpu);
+    this.cine = new Cinematics(this.renderer, this.scene, this.view, { sparks: this.sparks, fountains: this.fountains.jets, witness: this.witness }, MAX_CARS, this.clock.reduceMotion, () => this.queuePaintWarm(), webgpu);
     this.cine.crash.bodies = this.ragdolls;
     // `?fx=off|minimal|low|high|ultra` picks the tier for the session (bench A/B); the auto tier otherwise. Ultra loads after boot (below).
     const fxParam = FX_TIERS.find((t) => t === new URLSearchParams(window.location.search).get(SETTING_KEY.fx));
+    if (!desktop) this.cine.tyreSmoke.room = PHONE_WHEEL_PUFFS;
     this.cine.marks.phone = !desktop;
     this.cine.post.phone = !desktop;
     this.stage.phone = !desktop;
@@ -2392,6 +2393,7 @@ export class CrashEngine extends EngineGarage {
       this.view.trauma = Math.max(0, this.view.trauma - wallDt * SHAKE_DECAY_PER_S);
       if (this.barrierUp) this.barrier.step(simDt);
       const fxDt = simDt;
+      this.debris.floor = this.glassDots.floor = this.showOpenWorld ? this.drawnFloor : null;
       // The bits land on the ground and the cars' tops of the world this frame stepped, the replay's while a clip plays (`landOn`).
       armTops(this.highlights.surfaces ?? this.world.surfaces);
       lapPart(PART.rest);
@@ -2408,7 +2410,7 @@ export class CrashEngine extends EngineGarage {
       lapPart(PART.scenery);
       this.fountains.setLook(this.cine.tier, this.fxDensity);
       this.fountains.update(fxDt);
-      this.smoke.update(fxDt, this.camera);
+      this.smoke.update(fxDt);
       lapPart(PART.fx);
       const sandbox = !this.race.active && !this.derbyMode;
       // Who the drivers look like: the clip on screen's race, else this race's, this derby round's, or this run's scene seed.
@@ -2429,22 +2431,25 @@ export class CrashEngine extends EngineGarage {
       for (let i = 0; i < cars.length; i++) {
         const car = cars[i]!;
         if (reelDt !== null && !car.group.visible) continue;
+        const burns = this.smokeLeft[i] ?? 0;
+        this.smokeLeft[i] = Math.max(0, burns - fxDt);
         if (!car.deform.drivetrainAlive) {
-          this.deadSmokeAcc[i] = (this.deadSmokeAcc[i] ?? 0) + wallDt;
-          if (this.deadSmokeAcc[i]! > 0.14) {
+          // On the effects' own clock: a slow-mo that held the smoke still while puffs went on being born piled them into a ball.
+          this.deadSmokeAcc[i] = (this.deadSmokeAcc[i] ?? 0) + fxDt;
+          if (this.deadSmokeAcc[i]! > DEAD_PUFF_S) {
             this.deadSmokeAcc[i] = 0;
             this.puffDeadEngine(car);
           }
-        } else if (this.elapsedWall < (this.smokeUntil[i] ?? 0)) {
-          // One puff each 1/SMOKE_PUFF_HZ wall seconds, whatever the refresh rate.
-          this.deadSmokeAcc[i] = (this.deadSmokeAcc[i] ?? 0) + wallDt;
+        } else if (burns > 0) {
+          // One puff each 1/SMOKE_PUFF_HZ seconds, whatever the refresh rate.
+          this.deadSmokeAcc[i] = (this.deadSmokeAcc[i] ?? 0) + fxDt;
           for (; this.deadSmokeAcc[i]! >= 1 / SMOKE_PUFF_HZ; this.deadSmokeAcc[i]! -= 1 / SMOKE_PUFF_HZ) this.puffEngine(car);
         } else if (damageStage(car) === "limping") {
           // A limping engine trails a thin thread, half the dead engine's rate.
-          this.deadSmokeAcc[i] = (this.deadSmokeAcc[i] ?? 0) + wallDt;
-          if (this.deadSmokeAcc[i]! > 0.28) {
+          this.deadSmokeAcc[i] = (this.deadSmokeAcc[i] ?? 0) + fxDt;
+          if (this.deadSmokeAcc[i]! > LIMP_PUFF_S) {
             this.deadSmokeAcc[i] = 0;
-            this.puffDeadEngine(car);
+            this.puffDeadEngine(car, LIMP_PUFF_S);
           }
         }
       }
@@ -2464,7 +2469,7 @@ export class CrashEngine extends EngineGarage {
     this.net.frame(wallDt);
     // The reel's replay presents its own steps through the same blend (`ClipSim.present`, before the skins above): the world's pace has no step to show.
     if (!this.highlights.playing) this.blend.present(this.live(), this.pace.alpha);
-    if (stepping) this.wheelFrame(wallDt, simDt, reelDt);
+    if (stepping) this.wheelFrame(simDt, reelDt);
     if (this.race.active) {
       lapPart(PART.rest);
       this.race.frame(this.playing && !held ? wallDt : 0, this.highlights.people, this.pace.alpha);
@@ -2485,6 +2490,10 @@ export class CrashEngine extends EngineGarage {
     this.view.drive.land.rate = simRate;
     FIGURE_TIME.walk = stepping ? FIGURE_TIME.scale : 0;
     this.updateCamera(wallDt);
+    // Shaped for the camera this frame is drawn with, paused too.
+    this.sparks.face(this.camera);
+    this.smoke.face(this.camera);
+    this.cine.tyreSmoke.face(this.camera);
     if (focus || this.race.active) this.race.followSun(focus?.group.position ?? this.shadeFocus());
     lapPart(PART.camera);
     this.openWorld.mindsSetting = this.minds;
@@ -2566,13 +2575,13 @@ export class CrashEngine extends EngineGarage {
    * The wheel pass, after `blend.present`: a mark laid at the sim's own wheel stands up to a step ahead of the drawn tyre. It reads the cars the audio hears (a reel's in the
    * clip's order while it plays, nothing while it stands still), and what a reel's and a guest's cars moved over is the frame's `simDt`.
    */
-  private wheelFrame(wallDt: number, simDt: number, reelDt: number | null): void {
+  private wheelFrame(simDt: number, reelDt: number | null): void {
     lapPart(PART.rest);
     const replaying = this.highlights.playing;
     const cars = replaying ? this.highlights.cars() : this.live();
     if (reelDt !== null && reelDt <= MIN_SIM_DT) this.cine.marks.forget();
     const paced = reelDt === null && !this.net.client;
-    this.cine.wheelFrame(wallDt, simDt, cars, paced ? this.pace.drawn : simDt, this.net.client && !replaying, !paced || this.pace.steps > 0, this.fxDensity, this.audioOn);
+    this.cine.wheelFrame(simDt, cars, paced ? this.pace.drawn : simDt, this.net.client && !replaying, !paced || this.pace.steps > 0, this.fxDensity, this.audioOn);
     if (!replaying) this.cine.marks.walk(this.ragdolls.walkers, this.ragdolls.pickMesh);
     this.cine.marks.lie(this.ragdolls.pickMesh, this.ragdolls.walkers, cars);
     this.carSnow.frame(cars, simDt);
@@ -2955,7 +2964,7 @@ export class CrashEngine extends EngineGarage {
     }
     if (!contact) return;
     const src = this.nearestCar(contact);
-    this.armEngineSmoke(src, 2.8);
+    this.armEngineSmoke(src);
     if (!this.fxPoofed) {
       this.sparks.poof(contact, normal!, Math.max(24, (48 * this.fxDensity) | 0), 48);
       this.smoke.plume(contact, src.velocity, Math.max(10, (16 * this.fxDensity) | 0));

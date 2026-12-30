@@ -3,6 +3,7 @@ import { provideStreetLampNodes } from "../vehicle/street-lamps-nodes.ts";
 import { provideStandingSnowNodes } from "../vehicle/standing-snow-nodes.ts";
 import { provideCardboardNodes } from "./cardboard-nodes.ts";
 import { provideCarLookNodes } from "./car-look-nodes.ts";
+import { provideDebrisNodes } from "./debris-nodes.ts";
 import { provideFacadeNodes } from "./facade-nodes.ts";
 import { provideFadeNodes } from "./fade-nodes.ts";
 import { provideFigureNodes } from "./figure-nodes.ts";
@@ -30,5 +31,6 @@ export function provideNodePatches(): void {
   provideRainNodes();
   provideSnowLampNodes();
   provideSmokeNodes();
+  provideDebrisNodes();
   providePointQuads();
 }

@@ -40,5 +40,12 @@ export const SPARK_MIN_IMPULSE = 1.2;
 export const SHOT_SPARK_IMPULSE = 10;
 /** A clip's timeline steps the phase clock at this fixed wall rate (Hz): the same curve on every peer, whatever its frame rate. */
 export const TIMELINE_HZ = 120;
-/** A burning engine puffs smoke at this wall rate (Hz) whatever the refresh rate. */
-export const SMOKE_PUFF_HZ = 60;
+/** A phone's wheels keep this many puffs of dust, powder and tire smoke in the air at most: each covers a tenth of the picture at 8 m. */
+export const PHONE_WHEEL_PUFFS = 120;
+/** A live engine burns this long (s of the effects' clock) after a crash. */
+export const CRASH_SMOKE_S = 2;
+/** A burning engine puffs smoke at this rate (Hz of the effects' clock) whatever the refresh rate. */
+export const SMOKE_PUFF_HZ = 10;
+/** A dead engine lets a thread of smoke go this often (s), a limping one half as often. */
+export const DEAD_PUFF_S = 0.14;
+export const LIMP_PUFF_S = 0.28;

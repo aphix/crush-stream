@@ -795,7 +795,7 @@ export abstract class EngineScenes extends EngineMinigames {
     this.view.rim = this.derbyMode ? DERBY_RADIUS : Infinity;
     // The pistons, the doors, the stack, the Lab, the garage and the showcase frame on entering only (`applyScene`): their resets keep the user's view.
     if (!this.showPistons && !this.showDoors && !this.showStack && !this.showLab && !this.showGarage && !this.showShowcase) this.view.frameReset(this.showCompactor, this.live());
-    this.smokeUntil.fill(0);
+    this.smokeLeft.fill(0);
     this.deadSmokeAcc.length = 0;
     this.vaporAt.length = 0;
     this.sparkAt = -10;
@@ -842,7 +842,7 @@ export abstract class EngineScenes extends EngineMinigames {
   private readonly derbyHits: PropHits = {
     knock: () => {},
     fx: (at, n, closing) => {
-      this.debris.burst(at, n, Math.min(48, 10 + closing) * this.fxDensity);
+      this.debris.burst(at, n, Math.min(48, 10 + closing) * this.fxDensity, this.paintNear(at));
       this.sparks.poof(at, n, Math.min(28, 6 + closing * 0.5) * this.fxDensity, Math.min(28, 6 + closing * 0.5));
     },
     wall: (index, i, closing, x, z) => {
@@ -894,7 +894,7 @@ export abstract class EngineScenes extends EngineMinigames {
   private readonly rigHits: PropHits = {
     knock: (index, _car, vx, _vy, vz) => foldPole(this.poles[index - RIG_POLE_FIRST]!, vx, vz),
     fx: (at, n, closing) => {
-      this.debris.burst(at, n, Math.min(48, 10 + closing) * this.fxDensity);
+      this.debris.burst(at, n, Math.min(48, 10 + closing) * this.fxDensity, this.paintNear(at));
       this.sparks.poof(at, n, Math.min(28, 6 + closing * 0.5) * this.fxDensity, Math.min(28, 6 + closing * 0.5));
     },
     wall: (index, carIndex, closing, x, z, nx, nz) => {

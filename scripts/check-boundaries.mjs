@@ -160,7 +160,7 @@ const HOT = {
   "src/game/engine/engine-audio-effects.ts": ["frame", "next", "placed", "hearSparks", "hearBodies", "hearScratches", "hearCrush", "hearParts", "dragPart", "hearSwing", "hearFlap", "emit", "loose", "hearWheels", "hearWheel", "hearHubs", "hearWater"],
   "src/game/present/ragdoll-step.ts": ["noteBodyHit", "logBodyHit", "isBody", "goDown"],
   "src/game/present/ragdoll-fall.ts": ["begin", "drive", "aim"],
-  "src/game/present/engine-fx.ts": ["poof", "hear"],
+  "src/game/present/engine-fx.ts": ["poof", "hear", "face", "streak", "paint", "split", "place", "drawnUp", "fly", "tipFlat", "spawn"],
   "src/game/vehicle/point-quads.ts": ["showQuads"],
   "src/game/present/facade-nodes.ts": ["copyOpenSlots", "copyPositions"],
   "src/game/engine/engine-audio-cues.ts": ["frame", "coursePlace", "hourOfDay", "derbyBoxMat"],
