@@ -283,6 +283,8 @@ export type Sent = {
   give(state: CityState): Numbers;
   /** What is wrong with the numbers heard for it, or null; `rows`: the residents' integer rows heard with them. Nothing is written. */
   fault(state: CityState, heard: Numbers, rows: Numbers): string | null;
+  /** Whether fewer numbers were heard for a table than it has now, as in a city an older version saved. */
+  isShort?(state: CityState, heard: Numbers): boolean;
   /** Takes numbers without a fault; the fields above it in the table are taken already. */
   take(state: CityState, heard: Numbers): void;
 };
@@ -303,6 +305,7 @@ function table(form: Form, of: (state: CityState) => Numbers, rangeOf: (at: numb
     form,
     give: of,
     fault: (state, heard) => (heard.length === of(state).length ? outOfRange(state, heard, rangeOf) : `${heard.length} numbers for ${of(state).length}`),
+    isShort: (state, heard) => heard.length < of(state).length,
     take: (state, heard) => of(state).set(heard),
   };
 }

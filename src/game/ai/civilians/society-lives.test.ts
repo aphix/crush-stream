@@ -411,12 +411,24 @@ describe("given a city at three in the night", () => {
         taken.add(`${house} ${at[0]}`);
       }
       expect(taken.size, "beds slept in").toBe(home - unseen - eating);
-      // Over 40 seeds 5 of 150 on average, 12 at the most.
-      expect(eating, "people at a late meal").toBeLessThan(0.1 * PEOPLE);
       expect(home, "people at home, of those with no work at a night place").toBeGreaterThan(0.7 * (PEOPLE - nightStaff));
       expect(out.join("; "), "still out for no reason").toBe("");
     });
   }
+
+  it("when five cities are read, then on average fewer than one in twenty is at a late meal at home", () => {
+    const seeds = [3, 4, 5, 6, 7];
+    let eating = 0;
+    for (const seed of seeds) {
+      const state = heldClear(createCityState(seed, map, PEOPLE));
+      const three = tickOfHour(state, 2, 3);
+      runTo(state, three + 1);
+      const isEating = (resident: number): boolean => isThere(state, resident, intAt(state, resident, RESIDENT_INT.home), three) && !worksNights(state, resident) && intAt(state, resident, RESIDENT_INT.legPurpose) === NEED.food;
+      eating += peopleOf(state).filter(isEating).length;
+    }
+    expect(eating / seeds.length, "people a city").toBeGreaterThan(0);
+    expect(eating / seeds.length, "people a city").toBeLessThan(0.05 * PEOPLE);
+  });
 });
 
 describe("given two machines that run the same city, and one that only hears of it", () => {
