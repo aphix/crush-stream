@@ -5,7 +5,7 @@ import type { CarCore } from "../vehicle/car-core.ts";
 import { activeGround } from "../world/ground.ts";
 import { FLIGHT } from "../vehicle/car-flight.ts";
 import { LOOSE_BODIES, LOOSE_STATE_MAX, PART_STATE } from "../vehicle/part-state.ts";
-import { CLASSES, carClass } from "../vehicle/vehicle-classes.ts";
+import { CLASSES, carClass, HANDLING } from "../vehicle/vehicle-classes.ts";
 import type { Ejection } from "../vehicle/ejection.ts";
 import type { FigureStrike } from "../scenes/figure-strike.ts";
 import type { WeatherChoice } from "../world/openworld/weather.ts";
@@ -352,6 +352,11 @@ export class CrashRecorder {
     this.throwing = false;
     this.closing = false;
     this.tetherStep = -1;
+  }
+
+  /** Whether a recording of course `trackId` goes on: one made at another realism (the slider moved, every car's engine armed anew) would replay by the old one. */
+  goesOn(trackId: string): boolean {
+    return this.on && this.trackId === trackId && this.realism === HANDLING.realism;
   }
 
   /** The course being recorded. */

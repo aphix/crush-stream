@@ -4,6 +4,7 @@ import { DERBY_CLIP, REHIT_S, type HighlightClip } from "../match/highlights.ts"
 import { carLayout } from "../net/car-pose.ts";
 import { decodeSaved, encodeSaved } from "../net/reel-codec.ts";
 import { POKE } from "../vehicle/car-core.ts";
+import { HANDLING } from "../vehicle/vehicle-classes.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { PAD_BUTTON } from "../vehicle/gamepad.ts";
 import { setGround } from "../world/ground.ts";
@@ -14,9 +15,9 @@ import { LAST_TEN_KEY } from "./engine-keys.ts";
 import { ClipSim } from "./engine-replay.ts";
 
 /** Each car's speed into the staged head-on: twice it is well over what counts as an impact. */
-const HEAD_ON_MPS = 12;
-/** How far (m) each starts from where they meet, too near to brake or steer away, and where that is: beside the mound in the arena's middle. */
-const HEAD_ON_FROM_M = 4.5;
+const HEAD_ON_MPS = 15;
+/** How far (m) each starts from where they meet, a meter between their bumpers: in every field of drivers too near to brake or steer away (from 4.5 m half of them did). And where that is: beside the mound in the arena's middle. */
+const HEAD_ON_FROM_M = 3;
 const HEAD_ON_X = 18;
 const HEAD_ON_APART_M = 14;
 /** A car at a step's start: where it is, how it moves, how often it was put on a spot. */
@@ -170,6 +171,28 @@ describe("given the real engine with the capture tool on", () => {
     expect(strayed, first).toBe(0);
   }, 120_000);
 
+  // mutation: sed -i 's/ \&\& this.realism === HANDLING.realism;/;/' src/game/engine/engine-record.ts
+  it("when the realism slider is moved while the open world or the derby is recorded, then the cut starts there and replays by the new one to the bit", async () => {
+    const before = HANDLING.realism;
+    try {
+      for (const [scene, realism] of [["openworld", 0.9], ["derby", 0.1]] as const) {
+        engine["setScene"](scene);
+        runSeconds(engine, 2);
+        engine.setRealism(realism);
+        runSeconds(engine, 3);
+        const clip = await cutClip(10);
+        expect(clip.realism, `${scene}: the clip's realism`).toBe(realism);
+        expect(lengthOf(clip), `${scene}: seconds since the slider moved`).toBeLessThanOrEqual(3.2);
+        const { compared, strayed, first } = strays(clip);
+        expect(compared, `${scene}: car-steps compared`).toBeGreaterThan(1000);
+        expect(strayed, `${scene}: ${first}`).toBe(0);
+      }
+    } finally {
+      engine.setRealism(before);
+    }
+  }, 120_000);
+
+  // mutation: sed -i 's/^      if (this.keepsLast) this.recordRoam(cars);/      this.recordRoam(cars);/' src/game/engine/engine-race.ts
   // mutation: sed -i 's/^      if (!e.repeat) this.captureLastTen();/      this.captureLastTen();/' src/game/engine/engine-input.ts
   it("when the key goes down and repeats, or the pad's Back is held, then each is one press; a tap of Back is none, and with the tool off nothing is", () => {
     const presses = (act: () => void): number => {
@@ -200,5 +223,8 @@ describe("given the real engine with the capture tool on", () => {
     engine.toggleLastTen();
     expect(presses(() => pressKey(engine, LAST_TEN_KEY)), "the tool off").toBe(0);
     quiet.mockRestore();
+    engine["setScene"]("openworld");
+    runSeconds(engine, 1);
+    expect(recorder().on, "the city's recorder, the tool off").toBe(false);
   });
 });
