@@ -10,7 +10,7 @@ import { LookChains } from "./look-chains.ts";
 import { SceneEnvironment } from "./scene-environment.ts";
 import { ServiceShells } from "./service-shells.ts";
 import { StreetMirror } from "./street-mirror.ts";
-import { endableCompiles, makeFramePipeline } from "./webgpu-boot.ts";
+import { backAttachments, endableCompiles, makeFramePipeline } from "./webgpu-boot.ts";
 
 stubBrowser();
 
@@ -165,6 +165,30 @@ describe("given the WebGPU frame's pipeline once its scene is compiled", () => {
     const { compiles, wall } = await compiledFrame();
     expect(compiles.map(({ culled }) => culled).join(), "culled at the compile").toBe("false");
     expect(wall.frustumCulled, "culled by the frames").toBe(true);
+  });
+});
+
+describe("given a browser that can keep a pass's multisampled textures without memory", () => {
+  const TRANSIENT = 32;
+
+  /** How many of the native pass's textures ask for no memory of their own, in a browser by `vendor`. */
+  async function withoutMemory(vendor: string): Promise<number> {
+    const { renderer, gpu } = await standInRenderer();
+    vi.stubGlobal("GPUTextureUsage", { ...Object(Reflect.get(globalThis, "GPUTextureUsage")), TRANSIENT_ATTACHMENT: TRANSIENT });
+    vi.stubGlobal("navigator", { userAgent: "", vendor });
+    const made = vi.spyOn(gpu, "createTexture");
+    try {
+      backAttachments(gpu);
+      await nativePipeline(renderer, hazyScene(new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial())), 4).compile();
+      return made.mock.calls.filter(([descriptor]) => (Number(Reflect.get(descriptor, "usage")) & TRANSIENT) !== 0).length;
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
+
+  it("when it is Safari, or any browser on an iPad, then every texture has memory, as clearing one without loses the device there; elsewhere the multisampled ones go without", async () => {
+    expect(await withoutMemory("Apple Computer, Inc.")).toBe(0);
+    expect(await withoutMemory("Google Inc.")).toBeGreaterThan(0);
   });
 });
 

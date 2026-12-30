@@ -123,13 +123,14 @@ function OnFootTap({ engine, foot, mirror, className, room, tether = null }: Pic
   const door = foot.out && foot.door?.verb !== "In" ? foot.door : null;
   const label = door !== null ? `${door.text} (tap)` : foot.out ? "Get back in the car (tap)" : "Get out and walk (tap)";
   const { arms, thing } = foot;
-  const fire = thing?.use ?? "Fire";
+  const fire = thing === null ? "Fire" : (thing.use ?? "Throw");
+  const fireLabel = thing === null ? "Fire (hold)" : thing.use === "Throw" ? `Throw the ${thing.name.toLowerCase()} (tap)` : `${thing.use === null ? "" : `${thing.use} (tap), `}throw the ${thing.name.toLowerCase()} (hold)`;
   const beside = cn("pointer-events-none absolute top-0 flex gap-2", mirror ? "left-full ml-2" : "right-full mr-2");
   return (
     <div className={cn("flex flex-col items-center gap-2", room)}>
       {foot.arms !== null ? (
         <div className="relative">
-          <PadButton engine={engine} button={FOOT_TOUCH.fire} name="fire" label={fire === "Fire" ? "Fire (hold)" : `${fire} (tap), throw (hold)`} caption={fire} showCaption className={className}>
+          <PadButton engine={engine} button={FOOT_TOUCH.fire} name="fire" label={fireLabel} caption={fire} showCaption className={className}>
             <Target />
           </PadButton>
           {/* Out of the column's flow: it comes and goes, and no other button may move under a thumb. */}

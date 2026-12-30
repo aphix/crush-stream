@@ -6,7 +6,7 @@ import { asNode, carLookOf, followed, perturbedNormal, type Rgb, type Scalar } f
 import { closedHand, flag, HeldValues, type Int, marked, personShaped, type RowReader, struckSideOf, youngMoved, type Vec2, type Vec4 } from "./dummy-body-nodes.ts";
 import { DECAL_FACE_AT, DECAL_FLAT, DECAL_H, DECAL_HALF_X, DECAL_HALF_Z, DECAL_NO_PAINT, DECAL_RAISE_STEP, DECAL_W, DECAL_Y, FABRIC, FABRIC_CONTRAST, FABRIC_ENV, FABRIC_MAP, FABRIC_RELIEF, FABRIC_ROUGHNESS, FABRIC_TILE } from "./dummy-cloth.ts";
 import { EYE_U } from "./dummy-head.ts";
-import { LANE_FIRST, LOOSE_FLARE, LOOSE_INWARD } from "./dummy-jiggle.ts";
+import { HAIR_LIES, LANE_FIRST, LOOSE_FLARE, LOOSE_INWARD } from "./dummy-jiggle.ts";
 import { PAINT_LOOK } from "./dummy-face-paint.ts";
 import { facedColour, faceNear, hairlineAt, paintedFace, partingAt, splashed, wrapAt, wrapTurnAt } from "./dummy-paint-nodes.ts";
 import { GLOVED_SHIFT } from "./dummy-dress.ts";
@@ -111,6 +111,16 @@ function swayOf(row: RowReader, slot: Int, held: HeldValues, first: number, lane
   return asNode(lag.xyz.add(vec3(outward.x, 0, outward.y).mul(push)).mul(lane.sub(float(pairs.mul(2)))), "vec3");
 }
 
+/** `dollHairLies`. */
+function hairLies(row: RowReader, slot: Int, held: HeldValues, p: Rgb, lane: Scalar, rest: Rgb): Rgb {
+  const { thick, aside, loose } = HAIR_LIES;
+  const over = held.hold(asNode(p.y.sub(row(ORBS_AT + SITE.HAIR, slot).w), "float"));
+  const lift = held.hold(asNode(exp(over.div(thick).sub(1)).mul(thick).sub(over).mul(min(1, lane.sub(2 * (SITE.HAIR - LANE_FIRST[0])).div(loose))), "float"));
+  const way = turnBy(row(1, slot), asNode(vec3(rest.x, 0, rest.z).div(max(length(rest.xz), 0.0001)), "vec3"));
+  const lies = int(lane.mul(0.5)).equal(SITE.HAIR - LANE_FIRST[0]).and(over.lessThan(thick));
+  return asNode(select(lies, p.add(vec3(way.x.mul(aside), 1, way.z.mul(aside)).mul(lift)), p), "vec3");
+}
+
 /** Each vertex rides bones a and b (weight on b), moved by the slot's bone transforms; clothes hang off the body where the slot's cuts put cloth; a vertex the build does not draw collapses to a point. */
 function skinnedFrom(row: RowReader, slot: Int, wrapped: Scalar | null = null): Skinned {
   const bones = attribute(BONES_ATTRIBUTE, "vec4");
@@ -149,7 +159,8 @@ function skinnedFrom(row: RowReader, slot: Int, wrapped: Scalar | null = null): 
   const turned = row(0, slot).xyz.add(turnBy(qt, joint)).add(turnBy(qm, rest.sub(joint)));
   const corrected = held.hold(blends.and(share.greaterThan(0)));
   const sway = turnBy(qt, swayOf(row, slot, held, LANE_FIRST[0], roleKind.z, rest).add(swayOf(row, slot, held, LANE_FIRST[1], roleKind.w, rest)));
-  const position = select(shown, select(corrected, mix(plainPosition, turned, share), plainPosition).add(sway), vec3(0));
+  const swayed = held.hold(asNode(select(corrected, mix(plainPosition, turned, share), plainPosition).add(sway), "vec3"));
+  const position = select(shown, hairLies(row, slot, held, swayed, roleKind.z, rest), vec3(0));
   const normal = select(corrected, normalize(mix(plainNormal, turnBy(qm, shapedNormal), share)), plainNormal);
   return { position: asNode(position, "vec3"), normal: asNode(normal, "vec3"), own, held };
 }
@@ -580,7 +591,9 @@ function dollNodes(node: NodeMaterial, source: THREE.Material): void {
   look.add(look.normals, rank, (normal) => {
     const slope = vec2(dFdx(shading.height), dFdy(shading.height));
     const steepest = vec2(length(dFdx(positionView)), length(dFdy(positionView))).mul(DOLL_LOOK.bumpSlope);
-    return perturbedNormal(normal, clamp(slope, steepest.negate(), steepest));
+    const bumped = perturbedNormal(normal, clamp(slope, steepest.negate(), steepest)).toVar();
+    // Turned to the eye, as the GLSL's: hair and cloth turned over by their sway keep the normals they had.
+    return asNode(bumped.sub(positionViewDirection.mul(min(dot(bumped, positionViewDirection), 0).mul(2))), "vec3");
   });
   look.add(look.lightsEnds, rank, (builder) => {
     builder.context.reflectedLight.directSpecular.addAssign(rimLit());

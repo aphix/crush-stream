@@ -2,7 +2,7 @@ import type * as THREE from "three";
 import { DECAL_FACE_AT, DECAL_FLAT, DECAL_H, DECAL_HALF_X, DECAL_HALF_Z, DECAL_NO_PAINT, DECAL_RAISE_STEP, DECAL_W, DECAL_Y, decalMap, FABRIC, FABRIC_CONTRAST, FABRIC_ENV, FABRIC_MAP, FABRIC_MATERIAL, FABRIC_RELIEF, FABRIC_ROUGHNESS, FABRIC_TILE } from "./dummy-cloth.ts";
 import { DRESS_DECALS, GLOVED_SHIFT, ROUND_NECK } from "./dummy-dress.ts";
 import { EYE_U, FACE_HALF_WIDTH, hisFace, printV } from "./dummy-head.ts";
-import { LANE_FIRST, LOOSE_FLARE, LOOSE_INWARD } from "./dummy-jiggle.ts";
+import { HAIR_LIES, LANE_FIRST, LOOSE_FLARE, LOOSE_INWARD } from "./dummy-jiggle.ts";
 import { CLOSED_AT, closeHandGlsl, HOLDING, LEAN_OUT_AT, LEAN_UP_AT } from "./hand-close.ts";
 import { UNDER_AGE, YOUNG_GLSL, youngTexture } from "./dummy-young-shape.ts";
 import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FLAGS_AT, HEAD, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ON_BODY_MESH, OPTIONAL, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, PRINT_ATTRIBUTE, ROLE, ROLES, RIGHT_ARM, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SHOULDER_JOINTS, SITE, TORSO } from "./dummy-rig.ts";
@@ -61,6 +61,15 @@ vec3 dollSway(int first, float lane, vec3 rest) {
   }
   return (lane - float(2 * pairs)) * lag;
 }
+// Hair that would sink into the ground under a head that lies is laid on it (layHair).
+vec3 dollHairLies(vec3 p, float lane, vec3 rest) {
+  if (int(0.5 * lane) != ${SITE.HAIR - LANE_FIRST[0]}) return p;
+  float over = p.y - dollTexel(${ORBS_AT + SITE.HAIR}).w;
+  if (over >= ${glslFloat(HAIR_LIES.thick)}) return p;
+  float lift = (${glslFloat(HAIR_LIES.thick)} * exp(over / ${glslFloat(HAIR_LIES.thick)} - 1.0) - over) * min(1.0, (lane - ${glslFloat(2 * (SITE.HAIR - LANE_FIRST[0]))}) / ${glslFloat(HAIR_LIES.loose)});
+  vec3 aside = dollTurn(dollTexel(1), vec3(rest.x, 0.0, rest.z) / max(length(rest.xz), 0.0001));
+  return p + lift * vec3(${glslFloat(HAIR_LIES.aside)} * aside.x, 1.0, ${glslFloat(HAIR_LIES.aside)} * aside.z);
+}
 void dollSkin(out vec3 p, out vec3 n) {
   int a = int(bones.x + 0.5);
   int b = int(bones.y + 0.5);
@@ -114,7 +123,7 @@ void dollSkin(out vec3 p, out vec3 n) {
       n = normalize(mix(n, dollTurn(qm, shapedNormal), share));
     }
   }
-  if (roleKind.z + roleKind.w > 0.0 && dollShown()) p += dollTurn(dollTexel(1), dollSway(${LANE_FIRST[0]}, roleKind.z, rest) + dollSway(${LANE_FIRST[1]}, roleKind.w, rest));
+  if (roleKind.z + roleKind.w > 0.0 && dollShown()) p = dollHairLies(p + dollTurn(dollTexel(1), dollSway(${LANE_FIRST[0]}, roleKind.z, rest) + dollSway(${LANE_FIRST[1]}, roleKind.w, rest)), roleKind.z, rest);
 }
 vec3 dollColour() { return dollTexel(${PALETTE_AT} + int(roleKind.x + 0.5)).rgb; }`;
 
@@ -588,7 +597,7 @@ transformed = dollP;`,
         .replace("#include <map_fragment>", `#include <map_fragment>\n${CLOTH_FRAGMENT}\n${PAINT_FRAGMENT}\n${PRINT_FRAGMENT}\n${HAIRLINE_FRAGMENT}\nif (dollPick == ${PICK.BARE}) {${WRAP_FRAGMENT}}\n${SKIN_FRAGMENT}`)
         .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = dollRoughness;")
         .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = dollMetalness;")
-        .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = dollBump(-vViewPosition, normal, vec2(dFdx(dollHeight), dFdy(dollHeight)), faceDirection);")
+        .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = dollBump(-vViewPosition, normal, vec2(dFdx(dollHeight), dFdy(dollHeight)), faceDirection);\n// Hair and cloth turned over by their sway keep the normals they had: one that faces away from the eye is turned to it, or it takes the whole rim.\nnormal -= 2.0 * min(dot(normal, normalize(vViewPosition)), 0.0) * normalize(vViewPosition);")
         .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>\n${RIM_FRAGMENT}\nreflectedLight.indirectSpecular *= materialSpecular(dollEnv);`)
         .replace("#include <opaque_fragment>", `${SKIN_SHADE_FRAGMENT}\n#include <opaque_fragment>`);
       lightByStreetLamps(shader);

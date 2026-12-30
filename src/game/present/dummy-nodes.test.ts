@@ -113,7 +113,7 @@ function slopeOf(value: Lanes, span: number, axis: 0 | 1): Lanes {
 
 /** The patch's two GLSL stages without three's own, run for one vertex and for the point of the skin at it. */
 function glslOf(mesh: DummyMesh, span: () => number) {
-  const shader = { uniforms: {}, vertexShader: "#include <common>\nvoid main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}", fragmentShader: "#include <common>\nvoid main() {\n#include <map_fragment>\n}" };
+  const shader = { uniforms: {}, vertexShader: "#include <common>\nvoid main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}", fragmentShader: "#include <common>\nvoid main() {\n#include <map_fragment>\nvec3 normal = vNormal;\nfloat faceDirection = 1.0;\n#include <normal_fragment_maps>\n}" };
   const material = patchedMaterial(mesh);
   Reflect.apply(material.onBeforeCompile, material, [shader]);
   const read = (sampler: GlslValue, at: GlslValue, level: GlslValue = 0): GlslValue => (sampler === SAMPLER.decals ? NO_DECAL : picture(Number(sampler), lanes(at), lanes(at)[2] ?? 0, Number(level)));
@@ -138,7 +138,7 @@ type Shading = { height: Scalar; roughness: Scalar; env: Scalar };
 type Skin = { position: Rgb; normal: Rgb };
 
 /** The dummies' node graphs as a build of the material leaves them: the skinned vertex, the colour over the map, and the finish. */
-function graphsOf(mesh: DummyMesh): { place: Node; normal: Node; colour: Node; finish: Node } {
+function graphsOf(mesh: DummyMesh): { place: Node; normal: Node; colour: Node; finish: Node; facing: Node } {
   const material = patchedMaterial(mesh);
   const node = new MeshStandardNodeMaterial();
   applyNodePatches(material, node);
@@ -146,21 +146,25 @@ function graphsOf(mesh: DummyMesh): { place: Node; normal: Node; colour: Node; f
   const missing = (): never => {
     throw new Error("the dummies' patch made no graph");
   };
-  let colour: Rgb | null = null;
+  let [colour, facing]: [Rgb | null, Rgb | null] = [null, null];
   // Layers run from the highest rank down: this one is last.
   look.add(look.mapColours, -1, (value) => (colour = value));
+  look.add(look.normals, -1, (value) => (facing = value));
   buildShader(shaderRenderer(element()), new THREE.InstancedMesh(mesh.geometry, material, 1), node);
   const [skin, shading] = [look.once<Skin>("doll-skin", missing), look.once<Shading>("doll-shading", missing)];
-  return { place: skin.position, normal: skin.normal, colour: colour ?? missing(), finish: vec3(shading.roughness, shading.env, shading.height) };
+  return { place: skin.position, normal: skin.normal, colour: colour ?? missing(), finish: vec3(shading.roughness, shading.env, shading.height), facing: facing ?? missing() };
 }
 
 /** Works the graphs out at a vertex whose attributes are `held`, a pixel spanning `span` m. */
-function readAt(graph: Node, mesh: DummyMesh, held: Readonly<Record<string, Lanes>>, span: number): Lanes {
+function readAt(graph: Node, mesh: DummyMesh, held: Readonly<Record<string, Lanes>>, span: number, facing: Lanes = EYE.normal): Lanes {
   const samplers = new Map<unknown, number>([[printMap(), SAMPLER.prints], [faceReliefMap(), SAMPLER.faceRelief], [FABRIC_MAP, SAMPLER.fabrics]]);
-  const given = new Map<Node, NodeValue>([[diffuseColor, [1, 1, 1, 1]], [instanceIndex, 0], [positionView, EYE.view.map((lane) => -lane)], [positionViewDirection, EYE.view], [normalViewGeometry, EYE.normal]]);
+  const given = new Map<Node, NodeValue>([[diffuseColor, [1, 1, 1, 1]], [instanceIndex, 0], [positionView, EYE.view.map((lane) => -lane)], [positionViewDirection, EYE.view], [normalViewGeometry, facing]]);
   const value = valueOf(graph, (node, work) => {
     const known = given.get(node);
     if (known !== undefined) return known;
+    if (node.type === "MaterialNode" && Reflect.get(node, "scope") === "normal") return facing;
+    // Only front faces are drawn.
+    if (node.type === "FrontFacingNode") return true;
     if (node.type === "AttributeNode") return held[String(Reflect.get(node, "_attributeName"))];
     const slope = node.type === "MathNode" ? ["dFdx", "dFdy"].indexOf(String(Reflect.get(node, "method"))) : -1;
     if (slope >= 0) return slopeOf(lanes(work(Reflect.get(node, "aNode") as Node)), span, slope === 0 ? 0 : 1);
@@ -330,15 +334,35 @@ const LAGS: Readonly<Record<keyof typeof SITE, Lanes>> = { LEFT_BUST: [0.01, -0.
 /** One in this many of the vertices that sway is read. */
 const SWAYING_EACH = 23;
 
+describe("given a lock of long hair that lies turned over, its inside to the eye", () => {
+  it("when it is lit, then both shaders light it as a face that looks at the eye, where it was all pale edge", () => {
+    const mesh = standing(person(26, { woman: true }, {}));
+    const span = 0.001;
+    const [glsl, graphs] = [glslOf(mesh, () => span), graphsOf(mesh)];
+    const kinds = mesh.geometry.getAttribute(KINDS_ATTRIBUTE);
+    const vertex = Array.from({ length: kinds.count }, (_, v) => v).find((v) => kinds.getX(v) === ROLE.LOCKS && isDrawn(kinds.getY(v), mesh["rows"][FLAGS_AT * 4]!))!;
+    const held = Object.fromEntries(ATTRIBUTES.map((name) => [name, Array.from({ length: mesh.geometry.getAttribute(name).itemSize }, (_, lane) => mesh.geometry.getAttribute(name).getComponent(vertex, lane))]));
+    const placed = glsl.vertex({ ...held, ...SAMPLER, instanceMatrix: IDENTITY, gl_InstanceID: 0 });
+    const varyings = Object.fromEntries(VARYINGS.map((name) => [name, placed(name)!]));
+    for (const [how, normal] of [["turned away", [0, 0.6, -0.8]], ["facing the eye", [0, 0.6, 0.8]]] as const) {
+      const drawn = lanes(glsl.fragment({ ...HANDED, vNormal: normal, vSprayP: held.position!, vSprayN: held.normal!, ...varyings })("normal")!);
+      // The eye looks along z: 0 is an edge, 1 a face seen flat on.
+      expect(drawn[2], `${how}: how squarely GLSL's normal faces the eye`).toBeGreaterThan(0.6);
+      expect(apart(drawn, readAt(graphs.facing, mesh, held, span, normal)), `${how}: how far the two normals are apart`).toBeLessThan(OFF.shade);
+    }
+  });
+});
+
 describe("given a heavy woman and a man in a suit, everything on them that sways trailing, their dummies' GLSL run beside their node graph", () => {
-  for (const [who, look, sites] of [
-    ["the woman's hair, bust and belly", person(38, { woman: true }, { weight: 15 }), ["LEFT_BUST", "RIGHT_BUST", "HAIR", "BELLY"]],
-    ["the man's skirt and belly", person(23, { outfit: OUTFIT.SUIT }, { weight: 15 }), ["HEM", "BELLY"]],
+  for (const [who, look, sites, ground] of [
+    ["the woman's hair, bust and belly", person(38, { woman: true }, { weight: 15 }), ["LEFT_BUST", "RIGHT_BUST", "HAIR", "BELLY"], -1000],
+    ["the woman's hair, bust and belly over ground that is up to her chin", person(38, { woman: true }, { weight: 15 }), ["HAIR"], 1.6],
+    ["the man's skirt and belly", person(23, { outfit: OUTFIT.SUIT }, { weight: 15 }), ["HEM", "BELLY"], -1000],
   ] as const) {
-    // mutation: sed -i 's/const push = select(site.equal(SITE.HAIR).or(site.equal(SITE.HEM)), /const push = select(site.equal(SITE.BELLY), /' src/game/present/dummy-nodes.ts
     it(`when ${who} trail, then both move each of their points to one place, a centimetre or more from where it stands still`, () => {
       const [mesh, still] = [standing(look), standing(look)];
       for (const [name, lag] of Object.entries(LAGS)) mesh["rows"].set(lag, (ORBS_AT + SITE[name as keyof typeof SITE]) * 4);
+      mesh["rows"][(ORBS_AT + SITE.HAIR) * 4 + 3] = ground;
       const [glsl, graphs, stillGlsl] = [glslOf(mesh, () => 0), graphsOf(mesh), glslOf(still, () => 0)];
       const kinds = mesh.geometry.getAttribute(KINDS_ATTRIBUTE);
       const flags = mesh["rows"][FLAGS_AT * 4]!;

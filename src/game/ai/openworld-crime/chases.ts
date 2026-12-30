@@ -4,7 +4,7 @@ import { SUBJECT_MODE } from "./case-table.ts";
 import { type ChaseLadder, CHASE_STEP, DRIVER_RUNGS, RUNG } from "./chase-ladder.ts";
 import { type ChasePack, QUARRIES, type Quarry } from "./chase-pack.ts";
 import type { LawPorts } from "./offence-source.ts";
-import { CAR_SIGHT, COP_SIGHT, CRIME_HZ, DRIVER_CHASE_SECONDS, FOOT_COP_COUNT, MAX_CASES, PATROL_SLOTS, REDIRECT_SECONDS, STEP_OUT_SECONDS, STOLEN_SEARCH_SECONDS, STOLEN_SECONDS, STOLEN_TOLD_SECONDS } from "./crime-constants.ts";
+import { CAR_SIGHT, COP_SIGHT, CRIME_HZ, DRIVER_CHASE_SECONDS, FOOT_COP_COUNT, LET_OUT_PACE, MAX_CASES, PATROL_SLOTS, REDIRECT_SECONDS, STEP_OUT_SECONDS, STOLEN_SEARCH_SECONDS, STOLEN_SECONDS, STOLEN_TOLD_SECONDS } from "./crime-constants.ts";
 import type { FootLaw } from "./foot-law.ts";
 import type { LineOfSight } from "./offence-source.ts";
 import type { PatrolCars } from "./patrol-cars.ts";
@@ -152,7 +152,7 @@ export class Chases {
     const asks = Math.round(seconds * CRIME_HZ) % ASK_EVERY === 0;
     for (let actor = 0; actor < PLAYER_ACTORS; actor++) this.stepPlayer(actor, seconds, dt, asks);
     for (let driver = 0; driver < DRIVER_RUNGS; driver++) this.stepDriver(driver, seconds, dt, asks);
-    for (let caseIndex = 0; caseIndex < MAX_CASES; caseIndex++) this.addRunner(caseIndex);
+    for (let caseIndex = 0; caseIndex < MAX_CASES; caseIndex++) this.addRunner(caseIndex, seconds);
     this.pack?.step(this.quarries, this.count, Math.min(PATROL_SLOTS, this.most), seconds, dt);
   }
 
@@ -186,6 +186,8 @@ export class Chases {
     const rung = RUNG.player + actor;
     const car = this.carOf[rung]!;
     player.goOn(seconds);
+    const { body, street, openCase } = player;
+    if (openCase >= 0 && (body.lies || body.speed <= LET_OUT_PACE)) this.patrol?.letNearestOut(openCase, street.x, street.z, seconds);
     if (car < 0) return;
     if (this.leftAt[actor]! < 0) this.leftAt[actor] = seconds;
     const isOut = player.chasing && this.patrol !== null && this.patrol.stepOut(car, player.openCase, seconds);
@@ -243,7 +245,7 @@ export class Chases {
   }
 
   /** The suspect of foot case `caseIndex` who runs, once her chase has come that far. */
-  private addRunner(caseIndex: number): void {
+  private addRunner(caseIndex: number, seconds: number): void {
     const { table, walkers } = this.law;
     const slot = table.slotOf(caseIndex, 0);
     const runner = table.mode[slot] === SUBJECT_MODE.fleeing ? slot : slot + 1;
@@ -257,6 +259,7 @@ export class Chases {
     this.at.vx = detSin(this.at.yaw) * speed;
     this.at.vz = detCos(this.at.yaw) * speed;
     this.addQuarry(RUNG.foot + caseIndex);
+    if (this.at.vx * this.at.vx + this.at.vz * this.at.vz <= LET_OUT_PACE * LET_OUT_PACE) this.patrol?.letNearestOut(caseIndex, this.at.x, this.at.z, seconds);
   }
 
   private addQuarry(rung: number): void {

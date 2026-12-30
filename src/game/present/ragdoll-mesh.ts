@@ -5,13 +5,13 @@ import { PARTS, PERSON, type Rig } from "./ragdoll-body.ts";
 import { rigOfLook } from "./ragdoll-rigs.ts";
 import { applySpray, BARE_SPRAY, sprayUniforms, type SprayBitmap } from "./spray.ts";
 import { PERSON_SPRAY } from "../match/look-data.ts";
-import { BODY_REACH_M, BARE, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, HEAD, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, SITES, skinPoint, TIED, WHISKERS } from "./dummy-rig.ts";
+import { BODY_REACH_M, BARE, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, HEAD, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, SITE, SITES, skinPoint, TIED, WHISKERS } from "./dummy-rig.ts";
 import { hash16 } from "./civilian-gaze-constants.ts";
 import type { FadeDoors } from "./fade-doors.ts";
 import { dressRow } from "./dummy-dress.ts";
 import { DummyEyes } from "./dummy-eyes.ts";
 import { writePerson } from "./dummy-person.ts";
-import { addSway, FIGURE_TIME, LANE_FIRST, SoftSprings, swayShown } from "./dummy-jiggle.ts";
+import { addSway, FIGURE_TIME, LANE_FIRST, layHair, SoftSprings, swayShown } from "./dummy-jiggle.ts";
 import { armShort, CLOSED_AT, closeHand, HOLDING, LEAN_OUT_AT, LEAN_UP_AT, palmRest } from "./hand-close.ts";
 import { lipsLow, UNDER_AGE } from "./dummy-young-shape.ts";
 import { heldItem } from "../world/openworld/held-items.ts";
@@ -95,8 +95,10 @@ function seatTablesOf(geometry: THREE.BufferGeometry): Map<number, Float32Array>
   return tables;
 }
 
-/** The farthest a lag moves a vertex of whole share against its own length: rising hair flares out too (`addSway`). */
-const SWAY_MOST = 1.5;
+/** The farthest a lag moves a vertex of whole share against its own length: rising hair flares out too (`addSway`), and hair laid on the ground comes back up and goes aside (`layHair`). */
+const SWAY_MOST = 2.3;
+/** The farthest (m) hair that lags nowhere is moved to lie on the ground: as deep as it sinks in under a head that lies. */
+const LAID_MOST = 0.07;
 /** Room (m) the reach test leaves for the float32 points the triangles are tested on. */
 const PICK_SLACK = 1e-3;
 
@@ -552,6 +554,7 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     addSway(this.rows, s, 1, kinds[i * VEC4 + 3]!, _o, _sway);
     skinPoint(this.rows, s, bones[i * VEC4]!, bones[i * VEC4 + 1]!, bones[i * VEC4 + 2]!, _o, out);
     out.add(_sway.applyQuaternion(_q.fromArray(this.rows, s * ROW_TEXELS * 4 + 4)));
+    layHair(this.rows, s, kinds[i * VEC4 + 2]!, _o, out);
     return true;
   }
 
@@ -657,7 +660,7 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
       skinPoint(this.rows, s, b[g]!, b[g]!, 0, _o, _vb);
       let swayed = 0;
       for (let site = 0; site < SITES; site++) if (sways[g * SITES + site]! > 0) swayed += sways[g * SITES + site]! * _sway.fromArray(this.rows, (s * ROW_TEXELS + ORBS_AT + site) * 4).length();
-      const reach = radius[g]! + SWAY_MOST * swayed + PICK_SLACK;
+      const reach = radius[g]! + SWAY_MOST * swayed + LAID_MOST * sways[g * SITES + SITE.HAIR]! + PICK_SLACK;
       hit[g] = ray.distanceSqToSegment(_va, _vb) <= reach * reach ? 1 : 0;
     }
   }
