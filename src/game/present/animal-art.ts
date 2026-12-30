@@ -13,6 +13,7 @@ import type { DummyMesh } from "./ragdoll-mesh.ts";
 import { FAR_DRAW, FEET_Y, SIGHT_RADIUS } from "./civilian-art-constants.ts";
 import type { CrowdSight } from "./civilian-art.ts";
 import type { DrawnFloor } from "./civilian-pose.ts";
+import { FIGURE_TIME } from "./dummy-jiggle.ts";
 import { LeashArt } from "./leash-art.ts";
 import { HIDE_GRACE } from "./openworld-sight.ts";
 
@@ -154,8 +155,9 @@ export class AnimalArt {
   private eyeZ = 0;
   /** This frame's share of the way a posture eases (`POSTURE_TAU`): a field, so `easePosture` is passed no boxed number. */
   private ease = 0;
-  /** This frame's share of the way the body follows its paws' ground (`GROUND_TAU`). */
+  /** How long this frame is (s) by the wall's clock, and by the game's, which slow motion slows and a pause stops. */
   private frameSeconds = 0;
+  private gameSeconds = 0;
   /** This animal's share of the way the body follows its paws' ground this frame, from the distance it walked (`GROUND_REACH`) and the time (`GROUND_TAU`): set by `standOn`. */
   private groundEase = 0;
   /** Per resident, the body's pitch and lift as last drawn (`LIFT_FLOATS`, less the stride's bob); NaN until it is first drawn, and while it is hidden. */
@@ -223,9 +225,11 @@ export class AnimalArt {
   update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number, dogs: DogPlacing | null = null, drawn: Uint8Array | null = null): void {
     this.eyeX = eyeX;
     this.eyeZ = eyeZ;
-    this.clock += wallDt;
-    this.ease = 1 - Math.exp(-wallDt / POSTURE_TAU);
+    // By the game's time, as the crowd walks: a dog sits down, sniffs and wags as slowly as it goes. Only how long it has been out of sight is the wall's.
     this.frameSeconds = wallDt;
+    this.gameSeconds = wallDt * FIGURE_TIME.walk;
+    this.clock += this.gameSeconds;
+    this.ease = 1 - Math.exp(-this.gameSeconds / POSTURE_TAU);
     if (this.cacheGround !== activeGround() || this.cacheStoops !== this.stoops) {
       this.cacheOn.fill(0);
       this.cacheGround = activeGround();
@@ -240,7 +244,7 @@ export class AnimalArt {
       this.sniffs = dogs.sniffs;
       this.drawRows(dogs.poses, this.residents, Math.min(dogs.poses.count, this.unseenSeconds.length - this.residents), sight);
       this.placeNecks(Math.min(dogs.poses.count, this.unseenSeconds.length - this.residents));
-      this.leashes.update(poses, dogs, wallDt);
+      this.leashes.update(poses, dogs, this.gameSeconds);
     }
     this.drawBodies();
     for (let at = 0; at < this.kinds.length; at++) this.finish(this.kinds[at]!);
@@ -497,7 +501,7 @@ export class AnimalArt {
     this.resident = resident;
     STANCED[STANCE.walk] = 1 - Math.max(PLACE[AT.sit]!, PLACE[AT.lie]!);
     STANCED[STANCE.swing] = PLACE[AT.gait]! * LEG_SWING * Math.sin(PLACE[AT.phase]!) * STANCED[STANCE.walk]!;
-    this.groundEase = 1 - Math.exp(-(PLACE[AT.speed]! / GROUND_REACH + 1 / GROUND_TAU) * this.frameSeconds);
+    this.groundEase = 1 - Math.exp(-(PLACE[AT.speed]! / GROUND_REACH + 1 / GROUND_TAU) * this.gameSeconds);
     const at = resident * LIFT_FLOATS;
     const was = this.bodyState[at]!;
     // First read: the body as it was drawn last (level when new), to find where the paws plant and so what they stand on.
@@ -561,7 +565,7 @@ export class AnimalArt {
     let level = true;
     for (let paw = 1; paw < GROUND_FLOATS; paw++) level &&= Math.abs(PAWS[paw]! - PAWS[0]!) < SAME_GROUND;
     if (level && this.lookLeft[resident]! > 0) {
-      this.lookLeft[resident] = this.lookLeft[resident]! - PLACE[AT.speed]! * this.frameSeconds;
+      this.lookLeft[resident] = this.lookLeft[resident]! - PLACE[AT.speed]! * this.gameSeconds;
       for (let paw = 0; paw < GROUND_FLOATS; paw++) BODY_GROUND[paw] = PAWS[paw]!;
       return true;
     }
