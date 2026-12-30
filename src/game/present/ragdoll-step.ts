@@ -229,6 +229,8 @@ export abstract class RagdollStepper extends RagdollPool {
         const d = this.dolls[s]!;
         if (!d.live) continue;
         if (!d.driven) this.hits(s, d);
+        else if (this.walkers[s]!.state === "down") this.touchDown(d);
+        else this.leaveGround(d);
         limit(d.bodies);
       }
     }
@@ -400,6 +402,11 @@ export abstract class RagdollStepper extends RagdollPool {
       d.braced = false;
     }
     if (gave) for (let k = 0; k < PARTS.length; k++) readLinvel(d.bodies[k]!, this.vel, o + 4 * k);
+    this.touchDown(d);
+  }
+
+  /** The torso of `d`, who falls, touches the ground for the first time: from now on he is damped as one who slides along it (`GROUND_LINEAR`). */
+  private touchDown(d: Doll): void {
     if (d.ground) return;
     readTranslation(d.bodies[0]!, _pos, 0);
     // At his own height: under a bridge the road is his ground, not the deck over him.
