@@ -374,7 +374,7 @@ export class CrashEngine extends EngineGarage {
     }
     this.sparkAt = this.elapsedWall;
     this.sparks.poof(contact, normal, heard * this.fxDensity, heard);
-    if (impulse > 6) this.debris.burst(contact, normal, Math.min(40, impulse * 1.5) * this.fxDensity);
+    if (impulse > 6) this.debris.burst(contact, normal, Math.min(40, impulse * 1.5) * this.fxDensity, this.paintNear(contact));
   };
   /** The spark shower of a contact closing at `impulse`: two cars grinding (`fixedStep`), and a guard's shot landing on a car (`shotFx`); `seen`: drawn too, else only heard. */
   private sparkShower(contact: THREE.Vector3, normal: THREE.Vector3, impulse: number, seen: boolean): void {

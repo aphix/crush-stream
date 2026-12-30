@@ -7,6 +7,7 @@ import { uploadRange } from "../vehicle/buffer-store.ts";
 import { landOn } from "../vehicle/loose-step.ts";
 import { activeGround } from "../world/ground.ts";
 import { mulberry32 } from "../world/placements.ts";
+import { BARE_STEEL, BIT_PAINT, paintedOutside, tornGeometry } from "./debris-shape.ts";
 import { PUFF_FADE, fadePuffs } from "./smoke-fade.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { MAT } from "../kernel/material-ids.ts";
@@ -238,32 +239,36 @@ class TumblingBits {
   }
 }
 
-/** The kinds of debris: how large (m) along its three axes, its shade (linear), and what share of a burst it is. One wedge, stretched: a chunk, a torn plate, a sliver of trim. */
+/** The torn bits, in the order of `tornGeometry`'s shapes: how wide and how long (m) at the middle of their range, and whether they wear the car's paint (a share of them) or are dark trim. */
 const DEBRIS_KINDS = [
-  { share: 0.42, size: [0.04, 0.018, 0.028], shade: [0.145, 0.155, 0.175] },
-  { share: 0.33, size: [0.075, 0.005, 0.05], shade: [0.42, 0.44, 0.47] },
-  { share: 0.25, size: [0.013, 0.008, 0.11], shade: [0.018, 0.019, 0.021] },
+  { wide: 0.03, long: 0.055, painted: false },
+  { wide: 0.075, long: 0.085, painted: true },
+  { wide: 0.014, long: 0.12, painted: true },
+  { wide: 0.03, long: 0.05, painted: false },
 ] as const;
+/** The share of sheet and strip that shows the car's paint; the rest is bare on both sides. */
+const PAINTED_SHARE = 0.6;
+/** Black trim (linear). */
+const TRIM = [0.02, 0.021, 0.024] as const;
 /** A chip of metal stays this long (s) where it came to rest. */
 const DEBRIS_LIES_S = 4;
 
-/** A unit box pinched toward one end and sheared, flat-shaded: no two of its faces are parallel, so a stretched copy reads as something torn off. */
-function wedge(): THREE.BufferGeometry {
-  const geometry = new THREE.BoxGeometry(1, 1, 1).toNonIndexed();
-  const position = geometry.getAttribute("position");
-  for (let k = 0; k < position.count; k++) {
-    const z = position.getZ(k);
-    const pinch = 0.75 - 0.5 * z;
-    position.setXYZ(k, position.getX(k) * pinch + 0.18 * z, position.getY(k) * (0.8 + 0.4 * position.getX(k)), z);
-  }
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
-/** Bits of metal and trim. */
+/** Bits of torn sheet and trim, some with the struck car's paint on their outer side: four shapes in one draw. */
 export class DebrisSystem extends TumblingBits {
+  /** Per bit, how much of each of `tornGeometry`'s shapes it is: all of one. */
+  private readonly shapes: THREE.DataTexture;
+  private readonly weights: Float32Array;
+  private readonly paints: Float32Array;
+  private readonly paintAttr: THREE.InstancedBufferAttribute;
+
   constructor(scene: THREE.Scene, n = 180) {
-    super(scene, n, wedge(), tagMaterial(new THREE.MeshStandardMaterial({ metalness: 0.72, roughness: 0.4 }), MAT.DEBRIS_STEEL), DEBRIS_LIES_S);
+    super(scene, n, tornGeometry(), paintedOutside(tagMaterial(new THREE.MeshStandardMaterial({ metalness: 0.6, roughness: 0.38, flatShading: true, side: THREE.DoubleSide }), MAT.DEBRIS_STEEL)), DEBRIS_LIES_S);
+    this.weights = new Float32Array(n * DEBRIS_KINDS.length);
+    this.shapes = new THREE.DataTexture(this.weights, DEBRIS_KINDS.length, n, THREE.RedFormat, THREE.FloatType);
+    this.mesh.morphTexture = this.shapes;
+    this.paints = new Float32Array(n * 3);
+    this.paintAttr = new THREE.InstancedBufferAttribute(this.paints, 3).setUsage(THREE.DynamicDrawUsage);
+    this.mesh.geometry.setAttribute(BIT_PAINT, this.paintAttr);
     this.mesh.castShadow = true;
     // Its own shadow depth material: on three's shared one, every instanced ↔ plain caster switch reselects the program.
     this.mesh.customDepthMaterial = new THREE.MeshDepthMaterial();
@@ -283,7 +288,8 @@ export class DebrisSystem extends TumblingBits {
     return { count: items.length, items };
   }
 
-  burst(origin: THREE.Vector3, normal: THREE.Vector3, count: number): void {
+  /** `count` bits torn off at `origin`; `paint`: the color of the car they come from. */
+  burst(origin: THREE.Vector3, normal: THREE.Vector3, count: number, paint: THREE.Color): void {
     const n = Math.min(this.n, Math.floor(count));
     for (let k = 0; k < n; k++) {
       const i = this.claim();
@@ -295,13 +301,31 @@ export class DebrisSystem extends TumblingBits {
       this.pos[i * 3] = origin.x;
       this.pos[i * 3 + 1] = origin.y + 0.08;
       this.pos[i * 3 + 2] = origin.z;
-      const pick = Math.random();
-      const kind = DEBRIS_KINDS[pick < DEBRIS_KINDS[0].share ? 0 : pick < DEBRIS_KINDS[0].share + DEBRIS_KINDS[1].share ? 1 : 2]!;
-      const size = 0.5 + Math.random() * 0.75;
-      const shade = 0.75 + Math.random() * 0.5;
-      this.dress(i, kind.size[0] * size, kind.size[1] * size, kind.size[2] * size, kind.shade[0] * shade, kind.shade[1] * shade, kind.shade[2] * shade);
+      this.tear(i, paint);
     }
     this.commit();
+    if (n <= 0) return;
+    this.shapes.needsUpdate = true;
+    uploadFront(this.paintAttr, this.mesh.count * 3);
+  }
+
+  /** Bit `i` becomes one of the shapes, in a size and a paint of its own. */
+  private tear(i: number, paint: THREE.Color): void {
+    const pick = Math.floor(Math.random() * DEBRIS_KINDS.length);
+    const kind = DEBRIS_KINDS[pick]!;
+    this.weights.fill(0, i * DEBRIS_KINDS.length, (i + 1) * DEBRIS_KINDS.length);
+    this.weights[i * DEBRIS_KINDS.length + pick] = 1;
+    if (!kind.painted) this.paints.set(TRIM, i * 3);
+    else if (Math.random() < PAINTED_SHARE) paint.toArray(this.paints, i * 3);
+    else this.paints.set(BARE_STEEL, i * 3);
+    const long = kind.long * (0.55 + Math.random() * 0.8);
+    const shade = 0.8 + Math.random() * 0.4;
+    this.dress(i, kind.wide * (0.6 + Math.random() * 0.7), long, long, shade, shade, shade);
+  }
+
+  override dispose(): void {
+    super.dispose();
+    this.shapes.dispose();
   }
 }
 

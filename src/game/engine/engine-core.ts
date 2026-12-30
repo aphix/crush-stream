@@ -852,7 +852,7 @@ export abstract class EngineCore {
    */
   protected fudgeContact(at: THREE.Vector3, normal: THREE.Vector3, strength: number): void {
     this.sparks.poof(at, normal, 10 * this.fxDensity * strength, 0);
-    this.debris.burst(at, normal, 4 * this.fxDensity * strength);
+    this.debris.burst(at, normal, 4 * this.fxDensity * strength, this.paintNear(at));
   }
   /** While the pre-impact slow-mo eases in, every `FUDGE_GAP` wall s: the fudge on the predicted contact point, once its cars' drawn bodies are near it (`fudgeStrength`). */
   protected fudgePredicted(): void {
@@ -878,9 +878,8 @@ export abstract class EngineCore {
     _fxAt.copy(contact);
     if (source.wall) _fxAt.y += WALL_FX_UP;
     this.sparks.poof(_fxAt, normal, Math.min(90, 36 + impulse * 1.1) * this.fxDensity, Math.min(90, 36 + impulse * 1.1));
-    this.debris.burst(_fxAt, normal, Math.min(90, 28 + impulse * 0.9) * this.fxDensity);
-    const src =
-      this.nearestCar(contact);
+    const src = this.nearestCar(contact);
+    this.debris.burst(_fxAt, normal, Math.min(90, 28 + impulse * 0.9) * this.fxDensity, src.lookMeshes().bodyPaint.color);
     this.smoke.plume(_fxAt, src.velocity, Math.max(8, (14 * this.fxDensity) | 0));
     this.armEngineSmoke(src, 4.5);
     for (const car of this.live()) {
@@ -953,7 +952,7 @@ export abstract class EngineCore {
   protected onExit(at: THREE.Vector3, frame: THREE.Quaternion, inherit: THREE.Vector3): void {
     const k = this.fxDensity;
     this.glassDots.shatter(at, frame, EXIT_COVER, inherit, 260 * k);
-    this.debris.burst(at, _v.set(0, 0, -1).applyQuaternion(frame), 14 * k);
+    this.debris.burst(at, _v.set(0, 0, -1).applyQuaternion(frame), 14 * k, this.paintNear(at));
     this.smoke.glassDust(at, frame, EXIT_COVER, 14 * k);
   }
 
@@ -985,6 +984,11 @@ export abstract class EngineCore {
     return best;
   }
 
+
+  /** The paint of the car nearest `point`: what is torn off there wears it. */
+  protected paintNear(point: THREE.Vector3): THREE.Color {
+    return this.nearestCar(point).lookMeshes().bodyPaint.color;
+  }
 
   protected armEngineSmoke(car: DeformableCar, extra: number): void {
     if (!car.crashed) return;

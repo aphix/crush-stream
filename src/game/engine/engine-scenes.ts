@@ -838,7 +838,7 @@ export abstract class EngineScenes extends EngineMinigames {
   private readonly derbyHits: PropHits = {
     knock: () => {},
     fx: (at, n, closing) => {
-      this.debris.burst(at, n, Math.min(48, 10 + closing) * this.fxDensity);
+      this.debris.burst(at, n, Math.min(48, 10 + closing) * this.fxDensity, this.paintNear(at));
       this.sparks.poof(at, n, Math.min(28, 6 + closing * 0.5) * this.fxDensity, Math.min(28, 6 + closing * 0.5));
     },
     wall: (index, i, closing, x, z) => {
@@ -889,7 +889,7 @@ export abstract class EngineScenes extends EngineMinigames {
   private readonly rigHits: PropHits = {
     knock: (index, _car, vx, _vy, vz) => foldPole(this.poles[index - RIG_POLE_FIRST]!, vx, vz),
     fx: (at, n, closing) => {
-      this.debris.burst(at, n, Math.min(48, 10 + closing) * this.fxDensity);
+      this.debris.burst(at, n, Math.min(48, 10 + closing) * this.fxDensity, this.paintNear(at));
       this.sparks.poof(at, n, Math.min(28, 6 + closing * 0.5) * this.fxDensity, Math.min(28, 6 + closing * 0.5));
     },
     wall: (index, carIndex, closing, x, z, nx, nz) => {

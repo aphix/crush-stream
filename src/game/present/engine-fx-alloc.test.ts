@@ -26,6 +26,7 @@ const ORIGIN = new THREE.Vector3(0, 1, 0);
 const UP = new THREE.Vector3(0, 1, 0);
 const STILL = new THREE.Vector3();
 const CAMERA = new THREE.PerspectiveCamera();
+const PAINT = new THREE.Color();
 
 type Pools = { debris: DebrisSystem; sparks: SparkSystem; glass: GlassDotSystem; fountain: FountainSystem; smoke: TireSmokeSystem };
 type PoolName = keyof Pools;
@@ -46,7 +47,7 @@ function makePools(): Pools {
 
 /** One frame: spawns on their own cadences, then every pool's update in the engine's order. */
 function frame(p: Pools, f: number): void {
-  if (f % 90 === 0) p.debris.burst(ORIGIN, UP, 40);
+  if (f % 90 === 0) p.debris.burst(ORIGIN, UP, 40, PAINT);
   p.debris.update(STEP);
   if (f % 60 === 0) p.sparks.poof(ORIGIN, UP, 48, 48);
   p.sparks.update(STEP, CAMERA);

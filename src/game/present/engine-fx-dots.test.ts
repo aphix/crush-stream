@@ -394,7 +394,7 @@ describe("given a road with a bridge deck 6 m over it", () => {
 describe("given a debris burst in the air", () => {
   it("when it moves, then only the burst's matrices are queued for the GPU", () => {
     const debris = new DebrisSystem(new THREE.Scene());
-    debris.burst(ORIGIN, UP, PUFFS);
+    debris.burst(ORIGIN, UP, PUFFS, new THREE.Color());
     debris.update(STEP);
     expect(debris["mesh"].count, "instances drawn").toBe(PUFFS);
     assertFrontUpload(debris["mesh"].instanceMatrix, PUFFS * MATRIX_FLOATS, "matrix");
@@ -405,7 +405,7 @@ describe("given a debris pool", () => {
   it("when nothing has burst, then it is not drawn, and once it has burst it is, and after a reset it is not", () => {
     const debris = new DebrisSystem(new THREE.Scene());
     expect(debris["mesh"].visible, "before any burst").toBe(false);
-    debris.burst(ORIGIN, UP, PUFFS);
+    debris.burst(ORIGIN, UP, PUFFS, new THREE.Color());
     expect(debris["mesh"].visible, "after a burst").toBe(true);
     debris.reset();
     expect(debris["mesh"].visible, "after a reset").toBe(false);

@@ -827,11 +827,13 @@ describe("given a car with a drive speed of 0 m/s and a real velocity of (24, 0,
   });
 });
 
+const RED = new THREE.Color(1, 0, 0);
+
 describe("given a debris piece sliding along the ground at 6 m/s", () => {
   it("when it slides for 0.5 s at 60 Hz and again at 240 Hz, then it ends within 5 % of the same distance both times, so it loses the same speed per second at either rate", () => {
     const slide = (hz: number) => {
       const debris = new DebrisSystem(new THREE.Scene(), 1);
-      debris.burst(new THREE.Vector3(0, -0.05, 0), new THREE.Vector3(0, 0, -1), 1);
+      debris.burst(new THREE.Vector3(0, -0.05, 0), new THREE.Vector3(0, 0, -1), 1, RED);
       debris["vx"][0] = 6;
       debris["vy"][0] = 0;
       debris["vz"][0] = 0;
@@ -848,9 +850,9 @@ describe("given a debris piece sliding along the ground at 6 m/s", () => {
 describe("given a debris system with room for 16 pieces, after a burst of 10 pieces has flown for 0.1 s", () => {
   it("when a second burst of 3 pieces is fired, then 13 pieces are live and the first burst's 10 pieces stay where they flew instead of being cut or teleported", () => {
     const debris = new DebrisSystem(new THREE.Scene(), 16);
-    debris.burst(new THREE.Vector3(5, 0, 0), new THREE.Vector3(0, 0, -1), 10);
+    debris.burst(new THREE.Vector3(5, 0, 0), new THREE.Vector3(0, 0, -1), 10, RED);
     debris.update(0.1);
-    debris.burst(new THREE.Vector3(-5, 0, 0), new THREE.Vector3(0, 0, -1), 3);
+    debris.burst(new THREE.Vector3(-5, 0, 0), new THREE.Vector3(0, 0, -1), 3, RED);
     const items = debris.snapshot().items;
     expect(items.length, "live pieces after a 10 then a 3 burst").toBe(13);
     expect(items.filter((p) => p.x > 2).length, "the first burst's pieces stay where they flew").toBe(10);
@@ -860,7 +862,7 @@ describe("given a debris system with room for 16 pieces, after a burst of 10 pie
 describe("given a debris system of 8 pieces whose first piece is nearly spent", () => {
   it("when it runs for six 1/60 s steps, then the spent piece is no longer drawn (scale 0), the live pieces have differing scales, and pieces 1 and 2 have different rotations", () => {
     const debris = new DebrisSystem(new THREE.Scene(), 8);
-    debris.burst(new THREE.Vector3(), new THREE.Vector3(0, 0, -1), 8);
+    debris.burst(new THREE.Vector3(), new THREE.Vector3(0, 0, -1), 8, RED);
     debris["life"][0] = 0.05;
     for (let i = 0; i < 6; i++) debris.update(1 / FRAME_HZ);
     const m = new THREE.Matrix4();

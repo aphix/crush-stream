@@ -58,7 +58,7 @@ const DRIVES: Record<DriveName, (scene: THREE.Scene) => (frame: number) => void>
   debris: (scene) => {
     const sys = new DebrisSystem(scene, RING);
     return (f) => {
-      if (f % 5 === 0) sys.burst(ORIGIN, UP, 11 + (f % 40));
+      if (f % 5 === 0) sys.burst(ORIGIN, UP, 11 + (f % 40), new THREE.Color());
       sys.update(STEP);
     };
   },
