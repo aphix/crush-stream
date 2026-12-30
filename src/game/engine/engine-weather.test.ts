@@ -11,6 +11,7 @@ import { newWeather, weatherAt, type WeatherChoice } from "../world/openworld/we
 import { MATERIAL_SNOW, MATERIAL_WET } from "../vehicle/material-class.ts";
 import { stubBrowser } from "./engine-headless.test-util.ts";
 import { EngineWeather } from "./engine-weather.ts";
+import { cityCover } from "../present/rain-cover.ts";
 
 stubBrowser();
 const map = buildOpenWorldMap(layOutLots());
@@ -29,7 +30,7 @@ function city(calm = false) {
   const thunder: number[] = [];
   const posts: ((index: number, broken: boolean) => void)[] = [];
   const weather = new EngineWeather({ scene, stage, camera, view, gpu: false, placed: () => LAMPS, queueWarm: () => {}, thunder: (distance) => void thunder.push(distance), followPosts: (told) => void posts.push(told), reduceMotion: () => calm });
-  return { scene, stage, camera, view, weather, thunder, posts, pick: (choice: WeatherChoice) => weather.draw(weatherAt(1, 0, choice, newWeather()), map), added: () => scene.children.slice(empty) };
+  return { scene, stage, camera, view, weather, thunder, posts, pick: (choice: WeatherChoice) => weather.draw(weatherAt(1, 0, choice, newWeather()), () => cityCover(map.halfX, map.halfZ, map.roofs!.map(({ roof }) => roof), homeFrontages(map.places), LAMPS)), added: () => scene.children.slice(empty) };
 }
 
 describe("given the city's weather as the engine draws it", () => {
@@ -66,7 +67,7 @@ describe("given the city's weather as the engine draws it", () => {
     }
   });
 
-  // mutation: sed -i 's/ homeFrontages(map.places), placed);/ [], placed);/' src/game/engine/engine-weather.ts
+  // mutation: sed -i 's/bayStackOf(storeys).top);/0);/' src/game/present/rain-cover.ts
   it("when it snows, then nothing falls into a house's bay on any floor, and it falls again half a meter before the bay", () => {
     const { weather, camera, pick } = city();
     pick("snow");
@@ -144,7 +145,7 @@ describe("given the city's weather as the engine draws it", () => {
       expect(left(5), `5 m off at reach ${reach}`).toBeGreaterThan(0.95);
     }
     view.setReach(1);
-    weather.draw(null, null);
+    weather.clear();
     expect((scene.fog as THREE.FogExp2).density, "the course's own").toBe(COURSE_FOG);
   });
 
@@ -211,13 +212,13 @@ describe("given the city's weather as the engine draws it", () => {
     const { weather, pick, added } = city();
     pick("storm");
     expect(added().some((object) => object.visible), "it rained").toBe(true);
-    weather.draw(null, null);
+    weather.clear();
     expect(added(), "left in the scene").toHaveLength(0);
     expect(MATERIAL_WET.value, "the ground's wetness").toBe(0);
     pick("snow");
     expect(MATERIAL_SNOW.value, "snow that lies").toBe(1);
     expect(MATERIAL_SNOW.falls, "more of it coming down").toBe(true);
-    weather.draw(null, null);
+    weather.clear();
     expect(MATERIAL_SNOW.value, "snow once the city is left").toBe(0);
     expect(MATERIAL_SNOW.falls, "none falls").toBe(false);
     expect(weather.rain, "rain heard").toBe(0);

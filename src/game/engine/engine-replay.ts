@@ -16,6 +16,8 @@ import type { PoseBlend } from "../present/pose-blend.ts";
 import { newWorld, settleStep, stepWorld, type World } from "./world-step.ts";
 import type { Ejection } from "../vehicle/ejection.ts";
 import type { FigureStrike } from "../scenes/figure-strike.ts";
+import { activeGround } from "../world/ground.ts";
+import { heldWeather } from "../world/openworld/weather.ts";
 import { LawnGuard, NO_TARGET, SQUAD_SHOT, SQUAD_TARGET, squadStateLength, type SquadEvent } from "../scenes/lawn-guard.ts";
 import type { GuardSpec } from "../world/track-schema.ts";
 import { hypot2 } from "../kernel/physics-core.js";
@@ -405,6 +407,10 @@ export class ClipSim {
     const nc = cars.length;
     const saved = HANDLING.realism;
     HANDLING.realism = clip.realism;
+    const ground = activeGround();
+    const { ice, snow } = ground;
+    const lay = heldWeather(clip.weather);
+    ground.setFrost(lay.ice, lay.snow);
     // The recording's activation, not this browser's: put back after the steps.
     const savedEpicenter = epicenterValues();
     if (clip.epicenter) loadEpicenter(clip.epicenter);
@@ -445,7 +451,7 @@ export class ClipSim {
         d.boost = (inp[o + 3]! & 2) !== 0;
         d.neutral = (inp[o + 3]! & 8) !== 0;
         cars[j]!.ghost = (inp[o + 3]! & 16) !== 0;
-        applyDrive(cars[j]!, d, h, inp[o + 3]! & 4 ? DRAFT.top : 1);
+        applyDrive(cars[j]!, d, h, inp[o + 3]! & 4 ? DRAFT.top : 1, (inp[o + 3]! & 32) !== 0);
       }
       // A car standing at its put-away spot is the one the live sim left unstepped (`EPICENTER.storedSkip`: `RaceDirector.putAway` stands it there, nothing else does): a replay skips it too.
       if (this.stored) for (let j = 0; j < nc; j++) cars[j]!.stored = this.stored(clip.cars[j]!.slot, cars[j]!.group.position.x, cars[j]!.group.position.z);
@@ -472,6 +478,7 @@ export class ClipSim {
     }
     loadEpicenter(savedEpicenter);
     HANDLING.realism = saved;
+    ground.setFrost(ice, snow);
   }
 
   /**

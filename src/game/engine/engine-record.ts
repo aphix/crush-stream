@@ -6,6 +6,7 @@ import { LOOSE_BODIES, LOOSE_STATE_MAX, PART_STATE } from "../vehicle/part-state
 import { CLASSES, carClass } from "../vehicle/vehicle-classes.ts";
 import type { Ejection } from "../vehicle/ejection.ts";
 import type { FigureStrike } from "../scenes/figure-strike.ts";
+import type { WeatherChoice } from "../world/openworld/weather.ts";
 import { SQUAD_SHOT, SQUAD_TARGET, squadStateLength, type LawnGuard, type SquadEvent } from "../scenes/lawn-guard.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { CAGES } from "../kernel/rig-spec.ts";
@@ -261,6 +262,9 @@ export class CrashRecorder {
   private closing = false;
   /** The last step a tether was out in (-1: none this race): the sim a clip replays has no cable, so a clip that holds such a step is not filed. */
   private tetherStep = -1;
+  /** The weather the steps run in, and the last step it turned before (-1: not this race): a clip is of one weather, so one that spans a turn is not filed. */
+  private weather: WeatherChoice = "auto";
+  private weatherStep = -1;
 
   constructor(course: CourseMemory | null = null) {
     this.course = course;
@@ -308,6 +312,13 @@ export class CrashRecorder {
     this.throwing = false;
     this.closing = false;
     this.tetherStep = -1;
+    this.weatherStep = -1;
+  }
+
+  /** `weather` lies on the course from the next step on. */
+  weatherTurned(weather: WeatherChoice): void {
+    this.weather = weather;
+    this.weatherStep = this.step;
   }
 
   /** A tether is out in the step about to run (`World.tethers`): clips from before it are kept, one that spans it is not filed. */
@@ -419,7 +430,7 @@ export class CrashRecorder {
       inp[o] = Math.round(tx) & 255;
       inp[o + 1] = Math.round(sx) & 255;
       inp[o + 2] = Math.round(bx);
-      inp[o + 3] = (d.ebrake ? 1 : 0) | (d.boost ? 2 : 0) | (this.draft[i] ? 4 : 0) | (d.neutral ? 8 : 0) | (c.ghost ? 16 : 0);
+      inp[o + 3] = (d.ebrake ? 1 : 0) | (d.boost ? 2 : 0) | (this.draft[i] ? 4 : 0) | (d.neutral ? 8 : 0) | (c.ghost ? 16 : 0) | (d.feathers ? 32 : 0);
       this.draft[i] = 0;
       const alive = c.deform.drivetrainAlive ? 1 : 0;
       // A traffic or police car's death counts only where an impact would join a cluster a racer's hit opened.
@@ -877,7 +888,7 @@ export class CrashRecorder {
     if (slot < 0) return;
     const start = this.keyStep[slot]!;
     const steps = this.step - start;
-    if (steps <= 0 || this.tetherStep >= start) return;
+    if (steps <= 0 || this.tetherStep >= start || this.weatherStep > start) return;
     const deform = this.deformGain(c.hitCars);
     const score = clipScore(c.score, deform);
     if (!this.ledger.ranks(score)) return;
@@ -984,6 +995,7 @@ export class CrashRecorder {
       firstA: Math.max(0, slots.indexOf(c.a0)),
       firstB: c.b0 < 0 ? -1 : slots.indexOf(c.b0),
       realism: this.realism,
+      weather: this.weather,
       bleed: this.bleed,
       squash: this.cars[c.a0]!.deform.squash,
       buckle: this.cars[c.a0]!.deform.buckle,

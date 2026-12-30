@@ -101,6 +101,9 @@ export interface NetGame {
   /** Rebuild car `i` on this body style and class when it differs. */
   matchCar(i: number, style: CarStyleId, cls: VehicleClassId): void;
   setRealism(value: number): void;
+  /** The weather picked, its place in `WEATHER_CHOICES`; a client takes its host's. */
+  weather(): number;
+  setWeather(code: number): void;
   /** Host: the crash phase and time scale clients mirror. */
   phase(): CrashPhase;
   timeScale(): number;

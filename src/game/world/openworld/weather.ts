@@ -62,6 +62,11 @@ const FORCED: Record<Exclude<WeatherChoice, "auto">, Omit<Weather, "cold">> = {
   snow: { rain: 0.8, flakes: 1, storm: 0, fog: 0, cover: COVER.rain, wind: WIND.breeze, wet: 0, ice: 0, snow: 1 },
 };
 
+/** The weather `choice` holds whatever the clock says; auto, on a course with no clock of its own, is clear. */
+export function heldWeather(choice: WeatherChoice): Omit<Weather, "cold"> {
+  return FORCED[choice === "auto" ? "clear" : choice];
+}
+
 function smooth(share: number): number {
   const t = clamp01(share);
   return t * t * (3 - 2 * t);

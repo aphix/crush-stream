@@ -3,6 +3,7 @@ import { useId } from "react";
 import { Button } from "@/components/ui/button";
 import { FOCUS, FOCUS_WITHIN } from "@/components/race-menu-styles";
 import { TIMES_OF_DAY, type TimeOfDay } from "@/game/match/types";
+import { WEATHER_CHOICES, type WeatherChoice } from "@/game/world/openworld/weather";
 import { cn } from "@/lib/utils";
 
 /** A ←/→ adjustable row of the race menus: a number (and with `slider` a range input) stepped by `step`; pad and keyboard drive its `data-step` buttons. */
@@ -125,6 +126,26 @@ export function TimeOfDayRow({ value, onSet }: { value: TimeOfDay; onSet: (value
       shown={TIME_OF_DAY_LABEL[value]}
       hint="The sky and the light: midday sun, a low golden sunset, or moonlight with the street lamps on"
       onSet={(k) => onSet(TIMES_OF_DAY[k]!)}
+    />
+  );
+}
+
+/** A course has no clock to go by: its auto is clear. */
+const COURSE_WEATHERS = WEATHER_CHOICES.filter((choice) => choice !== "auto");
+
+/** The setup menus' Weather row, under the Time of day. */
+export function WeatherRow({ value, onSet }: { value: WeatherChoice; onSet: (value: WeatherChoice) => void }) {
+  const at = Math.max(0, COURSE_WEATHERS.findIndex((choice) => choice === value));
+  return (
+    <Stepper
+      label="Weather"
+      value={at}
+      min={0}
+      max={COURSE_WEATHERS.length - 1}
+      step={1}
+      shown={COURSE_WEATHERS[at]!.replace(/^./, (letter) => letter.toUpperCase())}
+      hint="Rain, storm and fog are for the eyes; sleet, snow and ice take the grip from everybody alike, rivals too"
+      onSet={(k) => onSet(COURSE_WEATHERS[k]!)}
     />
   );
 }

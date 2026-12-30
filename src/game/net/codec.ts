@@ -236,6 +236,8 @@ export interface Snapshot {
   count: number;
   /** The host's arcade (0) ↔ realistic (1) slider, `HANDLING.realism` (1/255 steps). */
   realism: number;
+  /** The host's weather, its place in `WEATHER_CHOICES` (the open world's own goes by its crowd's log). */
+  weather: number;
   /** Index into `PHASES`, and the host's time scale (slow-mo), so the client HUD and FX follow it. */
   phase: number;
   timeScale: number;
@@ -296,7 +298,7 @@ export function makeCarFrame(L: NetLayout): CarFrame {
 }
 
 export function makeSnapshot(): Snapshot {
-  return { seq: 0, time: 0, keyframe: false, clearGen: 0, count: 0, realism: 0, phase: 0, timeScale: 1, cars: [] };
+  return { seq: 0, time: 0, keyframe: false, clearGen: 0, count: 0, realism: 0, weather: 0, phase: 0, timeScale: 1, cars: [] };
 }
 
 export function ensureFrames(s: Snapshot, n: number, L: NetLayout): void {
@@ -433,7 +435,7 @@ export class Reader {
 /** Most bytes `writeSnapshot` writes for `n` cars: each a 31-byte pose with a wreck section, every part (a flag byte and 3 hinge values of 2 bytes: 7) and wheel (20) loose, and a full stroke list. */
 export function snapshotMaxBytes(n: number, L: NetLayout): number {
   const wreck = L.masses * 12 + L.clusters * 18 + L.sensors * 2 + IMPACT * 2 + 13 + FACES * 4 + L.parts * 7 + 4 + L.wheels * 20 + 1 + SCRAPE_MAX * STROKE_BYTES;
-  return 17 + n * (31 + wreck);
+  return 18 + n * (31 + wreck);
 }
 
 /** A car's doubles staged for `f32s`/`q16s` (see `Writer.q16s`). */
@@ -520,6 +522,7 @@ export function writeSnapshot(w: Writer, s: Snapshot, L: NetLayout): void {
   w.f64(s.time);
   w.u8(s.count);
   w.u8(Math.round(Math.max(0, Math.min(1, s.realism)) * 255));
+  w.u8(s.weather);
   w.u8(s.phase);
   w.u16(Math.round(Math.max(0, Math.min(6, s.timeScale)) * 10000));
   for (let i = 0; i < s.count; i++) {
@@ -560,6 +563,7 @@ export function readSnapshot(r: Reader, s: Snapshot, L: NetLayout): void {
   if (!Number.isFinite(s.time)) throw new RangeError("non-finite host time");
   if (s.count < 1 || s.count > MAX_NET_CARS) throw new RangeError(`snapshot of ${s.count} cars`);
   s.realism = r.u8() / 255;
+  s.weather = r.u8();
   s.phase = r.u8();
   s.timeScale = r.u16() / 10000;
   ensureFrames(s, s.count, L);

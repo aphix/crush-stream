@@ -760,6 +760,7 @@ export class NetPlay extends NetPlayClient {
     this.keyframeDue = false;
     s.count = cars.length;
     s.realism = HANDLING.realism;
+    s.weather = this.game.weather();
     s.phase = PHASES.indexOf(this.game.phase());
     s.timeScale = this.game.timeScale();
     ensureFrames(s, cars.length, L);

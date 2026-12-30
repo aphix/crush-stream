@@ -120,6 +120,13 @@ function fakeGame(raceApplied?: number[], playerName = "") {
       matched.push([i, style, cls]);
     },
     setRealism(): void {},
+    weatherCode: 0,
+    weather(): number {
+      return this.weatherCode;
+    },
+    setWeather(code: number): void {
+      this.weatherCode = code;
+    },
     phase: () => "approach" as const,
     timeScale: () => 1,
     mirrorClock(): void {},
@@ -464,6 +471,16 @@ describe("given a guest connected to its host, with other peers in the room", ()
     s.hg.cars()[0]!.group.position.x = 5;
     s.step(20);
     expect(Math.abs(s.cg.cars()[0]!.group.position.x - 5), "the host's snapshots still apply").toBeLessThan(0.01);
+  });
+
+  // mutation: sed -i 's/^    if (latest.weather !== this.game.weather()) .*/    void 0;/' src/game/net/net-play-client.ts
+  // mutation: sed -i 's/^    s.weather = this.game.weather();/    s.weather = 0;/' src/game/net/net-play.ts
+  it("when the host picks snow, then the guest's cars are drawn in it, and its own pick before does not reach the host", () => {
+    const s = session();
+    s.cg.weatherCode = 2;
+    s.hg.weatherCode = 7;
+    s.step(20);
+    expect([s.hg.weatherCode, s.cg.weatherCode], "the host's weather and the guest's").toEqual([7, 7]);
   });
 
   it("when the host sends a snapshot the guest cannot decode, then the guest keeps applying the host's following snapshots", () => {

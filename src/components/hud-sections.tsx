@@ -45,7 +45,7 @@ import { WEATHER_CHOICES } from "@/game/world/openworld/weather";
 import { FX_TIERS } from "@/game/present/engine-post";
 import { SKY_MODES } from "@/game/present/sky-dome";
 import { INITIAL_HUD, KNOB_RANGES, STROKE_RANGE_M, squashForStroke, strokeAt56 } from "@/game/hud/hud-store";
-import { changedSettings, drawnByWebGpu, fleetLaunched, isChanged, SETTINGS, type SectionId, type SettingId } from "@/game/hud/settings-changes";
+import { changedSettings, drawnByWebGpu, fleetLaunched, hasWeather, isChanged, SETTINGS, type SectionId, type SettingId } from "@/game/hud/settings-changes";
 import { audioLevels } from "@/game/hud/audio-levels";
 import { useStoredString } from "@/components/use-stored-string";
 import { VoiceDevicePickers } from "@/components/voice-device-pickers";
@@ -230,8 +230,8 @@ function PlaybackSection({ state, engine }: HudProps) {
           Boost zoom
         </Toggle>
       </div>
-      {state.openworld ? (
-        <div className="flex items-center gap-2" title="Auto is the city's own weather; in a room everybody has the host's">
+      {hasWeather(state) ? (
+        <div className="flex items-center gap-2" title="Auto is the city's own weather, clear on a course; in a room everybody has the host's">
           <span className="hud-label relative w-12 shrink-0">
             Weather
             <ChangedDot on={ch("weather")} />

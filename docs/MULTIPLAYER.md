@@ -81,7 +81,7 @@ host-only.
 
 Body + skin + parts + paint form one **wreck section** (729 bytes + 20 per loose part or wheel + 6 per scratch stroke; 728 before the paint's stroke count, `NET_VERSION` 41; 708 before each face's load crush, `NET_VERSION` 38; 666 before the six body-panel slots, `NET_VERSION` 5; 659 before the ninth slot, `NET_VERSION` 4), sent only for
 `marked` cars (`carriesWreck`: an open door, a cracked pane or a missing mirror is enough; a door a civilian's clip swings is not, since every peer plays the clip, `setClipDoor`). Header: type u8, keyframe u8, seq u16, host time f64 (s), car count u8, realism u8
-(the host's `HANDLING.realism`, which the client adopts), crash phase u8, time scale u16 = 17 bytes. Input (client → host): type,
+(the host's `HANDLING.realism`, which the client adopts), the host's weather u8 (its place in `WEATHER_CHOICES`, adopted too outside the open world), crash phase u8, time scale u16 = 18 bytes. Input (client → host): type,
 throttle i8, steer i8, brake u8, ebrake/boost/respawn bits = 5 bytes. `hello` (client → any host):
 type, `NET_VERSION` u8, the player's name (u8 length + UTF-8; since version 3). The host cleans the
 name as untrusted (`cleanName`: whitespace folded, control / bidi / zero-width characters dropped,

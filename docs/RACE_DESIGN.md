@@ -227,6 +227,19 @@ setup menu shows a change at once on the course behind it.
 - **Leaving a race.** The sandbox's background and fog are kept whole while a race runs (the race installs its own before its art relights the scene) and given back as they were, so a fleet, corkscrew or derby after a race at any time of day, or with Night toggled in the settings, has the sky of a fresh load (`engine-scene-sky.test.ts`).
 - A course's own `backdrop` (the National Mall's secret mushroom cloud, once out) stands in front of every time's sky. A secret one is not built with the course: its 1024 × 640 canvas is painted and its mesh added at the flash's peak (`TrackArt.reveal`, under the white-out) and freed again when a run restarts (`resetSecret`); a course whose backdrop is no secret builds it at load (`track-art-backdrop.test.ts`).
 
+## Weather (`engine/engine-course-weather.ts`)
+
+The setup's **Weather** (the one `weather` setting the open world has, [`OPEN_WORLD.md`](OPEN_WORLD.md) "The weather"; `weather=` in the link) holds clear, rain, storm, fog, sleet, ice or snow over a course
+and the derby; `auto`, with no clock to go by, is clear. Clear, nothing of it is built, drawn or read, and a race runs to the bit as if there were none (`course-weather.test.ts`).
+
+- **Grip.** Only what is frozen changes the driving: `Ground.setFrost` caps every surface at 0.35 under snow, 0.25 under ice. A tunnel's floor stays dry (`TrackGround.roofOver`, `Surface.roofed`), to the wheels and
+  to the eye (its ribbons and markings are meshes of their own that take no wet or snow). Rain and storm are for the eye and the ear, as in the city.
+- **AI drivers** read the same ground (`ai/road-grip.ts`): corner speeds by the grip that is left, braking points by the brake that is left, of which a racer counts on `WARY` (0.7): counting on all of it, a field on snow ran into one
+  another's tails. A field of eight on the stunt course takes about a third longer in snow than in the dry.
+- **Drawn** by the city's code (`EngineWeather`) over a picture of the course from above (`courseCover`: its ground, decks and tunnel roofs, its lamps), so rain and flakes land on hills and stay out of tunnels.
+- **Rooms and clips.** Every snapshot carries the host's pick, so a guest drives and sees the same. A clip carries the weather it was recorded in, and `ClipSim` lays its snow on the ground for the steps it runs and takes it up again;
+  a clip that spans a change of weather is not filed.
+
 ## AI difficulty (`ai/constants.ts`, `ai/plan-clock.ts`)
 
 The setup's **AI difficulty** (`RaceOptions.aiDifficulty`: easy, medium, hard; share link `diff`) sets how often a rival re-plans

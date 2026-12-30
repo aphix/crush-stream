@@ -126,7 +126,7 @@ export class TrackArt {
     const index = new RoadIndex(paths);
     const secs = paths.map((p) => sections(p, 0));
     // Ground materials (one per mesh) also darken under the tyre-mark map.
-    const textured = (sid: number, ribbon: boolean) => {
+    const textured = (sid: number, ribbon: boolean, wetShare: number) => {
       const t = texClass(sid);
       // A mud ribbon's ruts and puddles are drawn in the road's own frame (`addRibbons`); mud terrain reads the plain ground's.
       const mud = ribbon && SURFACE_IDS[sid] === SURFACE.mud;
@@ -140,6 +140,7 @@ export class TrackArt {
           metalness: 0.02,
         }),
         SURFACES[SURFACE_IDS[sid]!].ribbon,
+        wetShare,
       );
       applyMarkMap(mat);
       dressGround(mat, SURFACE_IDS[sid]!, mud ? TILE.mud : TILE[t]);
@@ -150,18 +151,20 @@ export class TrackArt {
     const sharedMarkMat = new Map<string, THREE.MeshStandardMaterial>();
     const layers = buildGroundLayers(track, ground, index, paths, secs);
     for (const layer of layers) {
+      const wetShare = layer.isIndoors ? 0 : 1;
       if (layer.surface == null) {
-        // Markings and kerbs: vertex colour only, one material per level.
-        let mat = sharedMarkMat.get(layer.level);
+        // Markings and kerbs: vertex colour only, one material per level, and one for a tunnel's.
+        const worn = `${layer.level}${wetShare}`;
+        let mat = sharedMarkMat.get(worn);
         if (!mat) {
-          mat = groundMaterial(tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0 }), MAT.PLASTIC), layer.level);
+          mat = groundMaterial(tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0 }), MAT.PLASTIC, wetShare), layer.level);
           applyRoadSnow(mat);
-          sharedMarkMat.set(layer.level, mat);
+          sharedMarkMat.set(worn, mat);
         }
         if (!layer.m.empty) this.add(groundMesh(layer.m.geometry(layer.smooth), mat, layer.level), { kind: layer.kind }, false);
         continue;
       }
-      const mat = textured(SURFACE_IDS.indexOf(layer.surface), !layer.chunks);
+      const mat = textured(SURFACE_IDS.indexOf(layer.surface), !layer.chunks, wetShare);
       if (layer.chunks) applyMottle(mat);
       else applyMacro(mat);
       const mesh = layer.chunks ? new TerrainBatch(layer.m, layer.chunks, groundMaterial(mat, layer.level)) : groundMesh(layer.m.geometry(layer.smooth), mat, layer.level);
