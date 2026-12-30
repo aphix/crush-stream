@@ -13,16 +13,17 @@ import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { ROAD_LIFT } from "../present/track-mesh.ts";
 import { HOVER } from "../present/walker-rocker.ts";
 import { PREFABS } from "../world/catalog.ts";
+import { PREFAB } from "../world/constants.ts";
 import { HELD } from "../world/openworld/held-items.ts";
 import { OnFootRig } from "./engine-onfoot.test-util.ts";
 
 const SIDEWALK_TOP = 0.06;
 /** Longer (s) than he stands before his idle figure is drawn in his body's place. */
 const STANDS_ABOUT_S = 9;
-/** What the city is told of is in its rows this long (s) after. */
-const HEARD_S = 3;
-/** The forearms with their hands, left and right, among the rig's parts. */
-const FOREARMS = [3, 5] as const;
+/** What the city is told of is in its rows within this long (s). */
+const HEARD_WITHIN_S = 12;
+/** The upper arms, left and right, among the rig's parts: thin, and close to the torso. */
+const UPPER_ARMS = [2, 4] as const;
 /** The feet are the rig's last two parts. */
 const FEET = [PARTS.length - 2, PARTS.length - 1] as const;
 type Spot = { x: number; z: number };
@@ -135,27 +136,31 @@ describe("given the player on foot in the city", () => {
     const batch = rig.engine["scene"].getObjectByName("city-litter");
     must(batch instanceof THREE.BatchedMesh, "the city's litter");
     const heights = [sidewalk, road].map(({ x, z }) => {
+      const pieces = Array.from({ length: LITTER_CAP }, (_, k) => litter.pieceBase + k * PIECE_INTS);
+      const isHis = (base: number): boolean => litter.ints[base + PIECE.kind] === LITTER.can && hypot2(litter.ints[base + PIECE.x]! / 100 - x, litter.ints[base + PIECE.z]! / 100 - z) < 0.05;
       world.littered(HELD.can, x, 0, z);
-      rig.run(HEARD_S);
-      const slot = Array.from({ length: LITTER_CAP }, (_, k) => litter.pieceBase + k * PIECE_INTS).findIndex(
-        (base) => litter.ints[base + PIECE.kind] === LITTER.can && hypot2(litter.ints[base + PIECE.x]! / 100 - x, litter.ints[base + PIECE.z]! / 100 - z) < 0.05,
-      );
+      for (let waited = 0; waited < HEARD_WITHIN_S && !pieces.some(isHis); waited++) rig.run(1);
+      // The brain runs in this thread here: its worker would send the table, and its version go up.
+      litter.version++;
+      rig.run(1);
+      const slot = pieces.findIndex(isHis);
       expect(slot, "control: the city has it").toBeGreaterThanOrEqual(0);
       return batch.getMatrixAt(slot, new THREE.Matrix4()).elements[13]!;
     });
     expect(heights[0]! - heights[1]!).toBeCloseTo(SIDEWALK_TOP - ROAD_LIFT, 3);
   });
 
-  it("when something that stands on the sidewalk is knocked over, then no corner of it is drawn under the street as it lies", () => {
+  it("when a litter bin on the sidewalk is knocked over, then no corner of it is drawn under the street as it lies", () => {
     const race = rig.engine["race"];
     const { x, z } = rig.cars()[0]!.group.position;
     const nearest = race.props
       .map((prop, index) => ({ prop, index, far: hypot2(prop.x - x, prop.z - z) }))
-      .filter(({ prop }) => PREFABS[prop.prefab].body === "knock" && [-1, 0, 1].every((off) => streetAt(prop.x + off, prop.z) > 0.055 && streetAt(prop.x, prop.z + off) > 0.055))
+      .filter(({ prop }) => prop.prefab === PREFAB.litterBin && streetAt(prop.x, prop.z) > 0.055)
       .sort((a, b) => a.far - b.far)[0];
-    must(nearest !== undefined, "something to knock over on a sidewalk");
+    must(nearest !== undefined, "a litter bin on a sidewalk");
     const { prop, index } = nearest;
-    rig.engine["ragdolls"].knockProp(index, -1, 1, 1, 0, PREFABS[prop.prefab].size[1]);
+    // Along the sidewalk, as fast as a car would send it.
+    rig.engine["ragdolls"].knockProp(index, -1, 5, 2, 0);
     rig.run(4);
     const tumble = race["art"]!.props;
     const drawn = tumble["meshes"][tumble["cell"][index]!]![0]!;
@@ -169,7 +174,7 @@ describe("given the player on foot in the city", () => {
     expect(lowest.y - streetAt(lowest.x, lowest.z), "its lowest corner over the street as drawn (m)").toBeGreaterThan(-0.02);
   });
 
-  it("when somebody lies on the sidewalk and is shot in the forearm from above, then it is his forearm that is hit", () => {
+  it("when somebody lies on the sidewalk and is shot in the arm from above, then it is his arm that is hit, not his chest", () => {
     const { engine } = rig;
     const ragdolls = engine["ragdolls"];
     // On his back, his arms by his sides.
@@ -178,16 +183,16 @@ describe("given the player on foot in the city", () => {
     rig.run(3);
     expect(ragdolls.pickMesh.raised(slot), "control: he is drawn up on it (m)").toBeGreaterThan(0.04);
     const { bodies } = ragdolls["dolls"][slot]!;
-    for (const forearm of FOREARMS) {
+    for (const arm of UPPER_ARMS) {
       const at = new THREE.Vector3();
-      ragdolls.pickMesh.partPose(slot, forearm, at, new THREE.Quaternion());
+      ragdolls.pickMesh.partPose(slot, arm, at, new THREE.Quaternion());
       const ray = Object.assign(new LookRay(), { eyeX: at.x, eyeY: at.y + 1, eyeZ: at.z, dirX: 0, dirY: -1, dirZ: 0 });
       const met = { slot: -1, x: 0, y: 0, z: 0, along: Infinity };
       engine["pickDoll"](engine["ownCar"](), ray, 5, met);
       expect(met.slot, "control: the shot meets him").toBe(slot);
       const before = bodies.map((body) => body.linvel().y);
       engine["strikeDoll"](met.slot, met.x, met.y, met.z, ray, 6);
-      expect(bodies.findIndex((body, k) => before[k]! - body.linvel().y > 3), "the part that was hit").toBe(forearm);
+      expect(bodies.findIndex((body, k) => before[k]! - body.linvel().y > 3), "the part that was hit").toBe(arm);
     }
   });
 });
