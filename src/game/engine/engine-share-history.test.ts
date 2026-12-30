@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "../kernel/rapier-node.test-util.ts";
 import { HudStore } from "../hud/hud-store.ts";
 import { CAMERA_PRESETS, cameraPresetValues } from "../hud/camera-presets.ts";
@@ -88,5 +88,17 @@ describe("given the real engine writing the page's # into a browser history stac
     expect(hud.get()["epi.on"], "the activation as the fleet left it").toBe(left["epi.on"]);
     expect(hud.get().night).toBe(left.night);
     expect(entries.length, "going Back writes nothing").toBe(2);
+  });
+
+  it("when a setting changes 1800 times on end, as in half a minute under a spray can, then the address is rewritten less often than Safari allows, and soon after the last change it holds it", async () => {
+    const rewrite = vi.spyOn(globalThis.history, "replaceState");
+    try {
+      for (let frame = 0; frame < 1800; frame++) engine.setKnob("cam.shake", 0.5 + (frame % 100) / 1000);
+      expect(rewrite.mock.calls.length).toBeLessThan(100);
+      engine.setKnob("cam.shake", 0.75);
+      await vi.waitFor(() => expect(entries[at]).toMatch(/cam\.shake=0\.75/), { timeout: 3000 });
+    } finally {
+      rewrite.mockRestore();
+    }
   });
 });

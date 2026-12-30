@@ -225,6 +225,19 @@ export function endableCompiles(renderer: WebGPURenderer): () => void {
   };
 }
 
+/**
+ * WebKit 27 (Safari, and every browser on an iPad or iPhone) loses the device when it clears a transient attachment, which has no memory behind it (WebKit bug 323873, cured for Safari 28):
+ * there the multisampled textures three would make transient get memory of their own.
+ * shortcut: all of WebKit, at the cost of that memory; ask for its version once Safari 28 is out.
+ */
+export function backAttachments(device: GpuDevice["device"]): void {
+  const usage: unknown = Reflect.get(globalThis, "GPUTextureUsage");
+  const transient: unknown = typeof usage === "object" && usage !== null ? Reflect.get(usage, "TRANSIENT_ATTACHMENT") : undefined;
+  const make: unknown = Reflect.get(device, "createTexture");
+  if (!String(navigator.vendor).startsWith("Apple") || typeof transient !== "number" || typeof make !== "function") return;
+  Reflect.set(device, "createTexture", (descriptor: { usage: number }) => Reflect.apply(make, device, [{ ...descriptor, usage: descriptor.usage & ~transient }]));
+}
+
 /** Where a page drawn by WebGPU keeps its cost table's reader (`measureGpuCost`). */
 const COST_READER = "__crushGpuCost";
 
@@ -233,6 +246,7 @@ const COST_READER = "__crushGpuCost";
  * three never falls back to a WebGL2 backend on this canvas (it would take the canvas's context); that it did not is asserted.
  */
 export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Promise<WebGpuBoot> {
+  backAttachments(gpu.device);
   // `antialias` is the canvas's, which takes one full-screen triangle; the scene's edges are its pass's (`makeFramePipeline`).
   const renderer = new WebGPURenderer({ canvas, antialias: false, alpha: false, trackTimestamp: true, device: gpu.device });
   // Before three is ready: the device was asked for before this code was loaded, and three only logs a loss nobody took over.
