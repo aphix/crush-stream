@@ -832,6 +832,22 @@
     }
   },
   {
+    "name": "activity_teeOff",
+    "description": "hitting a golf ball off the roof (a 6 s clip). Read by ai/civilians/society-activity.ts#readOnRoof.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_tossLitter",
     "description": "dropping something into a bin (a 1.3 s clip). Read by ai/civilians/society-activity.ts#readActivity.",
     "parameters": {
@@ -1507,6 +1523,69 @@
   {
     "name": "event_litterUp",
     "description": "a player picked something up. Applied by ai/civilians/civilian-events.ts#applyLitter.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_news",
+    "description": "something happened that people will talk about. Applied by ai/civilians/society-rumors.ts#hearNews.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_newsAt",
+    "description": "where the news happened. Applied by ai/civilians/civilian-events.ts#queueEvents.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_newsWho",
+    "description": "who did what the news is about. Applied by ai/civilians/civilian-events.ts#queueEvents.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -2272,6 +2351,22 @@
     }
   },
   {
+    "name": "purpose_golfGuest",
+    "description": "hitting golf balls: a grown-up goes up to the driving range while it is open (ends at a door, on foot). Launched by ai/civilians/society-golf.ts#rangeFor.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "purpose_homeward",
     "description": "the way home: walks home from an evening or a meal out (ends at a door, may take the car). Launched by ai/civilians/society-outings.ts#breakUp.",
     "parameters": {
@@ -2624,6 +2719,22 @@
     }
   },
   {
+    "name": "purpose_repoLot",
+    "description": "her own towing lot: whoever has the private tow truck waits at her lot for people to pay (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "purpose_report",
     "description": "calling the police: calls the police about a crime seen (ends standing outdoors, on foot). Launched by ai/civilians/society-reactions.ts#witnessAll.",
     "parameters": {
@@ -2642,6 +2753,22 @@
   {
     "name": "purpose_rest",
     "description": "rest: go home to rest or sleep (ends at a door, may take the car). Launched by ai/civilians/civilian-plan.ts#chooseByUtility.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_roofGolf",
+    "description": "the driving range: whoever has the driving range on the roof runs it (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
     "parameters": {
       "type": "object",
       "properties": {

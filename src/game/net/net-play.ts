@@ -19,7 +19,7 @@ import {
   Writer,
   writeDerby, packEject, MAX_PLAYLIST, type GameKind, type LobbyGate,
 } from "./codec.ts";
-import { NET_TX, PHASES, type CourseMenu, type CrowdLink, type HostRoom, type NetGame, type NetRace, type NetRole, type NetStatus, type NetTx, type PublicKind } from "./net-ports.ts";
+import { NET_TX, PHASES, type CourseMenu, type CrowdLink, type HostRoom, type MatchStage, type NetGame, type NetRace, type NetRole, type NetStatus, type NetTx, type PublicKind } from "./net-ports.ts";
 import { cleanName } from "../match/types.ts";
 import { packLook, readLook } from "./look-codec.ts";
 import { RtcTransport } from "./rtc-transport.ts";
@@ -131,6 +131,8 @@ export class NetPlay extends NetPlayClient {
   private finishedFor = 0;
   /** Host: the Havana lobby is up (no game running yet). */
   private lobbyOn = false;
+  /** Host: Play online found nobody, so his room is open and his own game goes on till the first guest comes (`letIn`); `weak`: that guest finds the smaller field. */
+  private waits: { weak: boolean } | null = null;
   /** Host: players the Go switch needs (`setMinPlayers`), the game it starts (`hostRoom`, and in a private room `setLobbyKind`; a public room's is its kind) and a campaign's courses in play order (`setPlaylist`). */
   private minPlayers = DEFAULT_MIN_PLAYERS;
   private lobbyKind: GameKind = "race";
@@ -148,6 +150,11 @@ export class NetPlay extends NetPlayClient {
     // Executor form: the tsconfig lib predates `Promise.withResolvers`.
     this.sleep = opts.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.random = opts.random ?? Math.random;
+  }
+
+  /** Whether he plays with others, or could be: false in no room, and while he only waits for the first guest and does as he likes meanwhile. */
+  get inRoom(): boolean {
+    return this.role !== "off" && this.waits === null;
   }
 
   get client(): boolean {
@@ -176,7 +183,7 @@ export class NetPlay extends NetPlayClient {
 
   /**
    * Play online: join the best open public room of `kind`, else host one
-   * (`findMatch` decides, with this device's `hostFit`). Resolves when the search is over; `status().finding`
+   * (`findMatch` decides, with this device's `hostFit`), his own game going on till somebody comes (`waitForGuests`). Resolves when the search is over; `status().finding`
    * is true until it joins or hosts. `leave` cancels it. With the relay out of reach it ends and the player stays
    * where he is (`status().unreachable`). The player starts it, so the session's dead rooms are forgotten.
    * `autoNext`: his Auto next choice, for a campaign it hosts.
@@ -201,6 +208,7 @@ export class NetPlay extends NetPlayClient {
   protected async search(kind: PublicKind, autoNext = true): Promise<void> {
     const id = ++this.finder;
     const pressedIn = this.kindInPlay();
+    const isAlone = this.role === "off";
     const pressedDuring = this.game.race()?.matchOn ?? null;
     // Out of any room, what he began since the press wins over the room: he chose something else.
     const movedOn = (): boolean => {
@@ -232,7 +240,9 @@ export class NetPlay extends NetPlayClient {
         claim();
       },
       host: (weak) => {
-        this.publicHost(kind, weak);
+        // Whoever's room died is out of his game already: he waits in the lobby.
+        if (isAlone && kind !== "openworld") this.waitForGuests(kind, weak);
+        else this.publicHost(kind, weak);
         this.setAutoNext(autoNext);
         claim();
         return this.room;
@@ -258,6 +268,10 @@ export class NetPlay extends NetPlayClient {
   publicHost(kind: PublicKind, weak = !this.game.hostFit()): void {
     this.host(publicRoomName(kind, Math.random().toString(36).slice(2, 8).toUpperCase()), NET_TX.rtc);
     this.publicKind = kind;
+    this.setPublicLobby(kind, weak);
+  }
+
+  private setPublicLobby(kind: PublicKind, weak: boolean): void {
     this.showLobbyFor(kind);
     // The setup menu's pick; `hostRoom` sets the form's over it. An empty playlist never starts.
     if (kind === "campaign") this.setPlaylist(this.game.race()?.options.campaign ?? []);
@@ -265,6 +279,36 @@ export class NetPlay extends NetPlayClient {
     // The weak device's smaller field is the room's own rules; the player's options stay as they were.
     if (weak && (kind === "race" || kind === "campaign")) this.game.race()?.command({ type: "program", options: { aiCount: WEAK_AI } });
     this.lobbyLeft = kind === "openworld" ? null : LOBBY_S;
+  }
+
+  /** Host a fresh public room nobody is in yet: it is listed, and he plays on where he is. */
+  private waitForGuests(kind: PublicKind, weak: boolean): void {
+    this.start("host", publicRoomName(kind, Math.random().toString(36).slice(2, 8).toUpperCase()), NET_TX.rtc);
+    this.car = 0;
+    this.publicKind = kind;
+    this.waits = { weak };
+  }
+
+  /** The first guest is at the door: he comes into the match that runs, if it is the room's game (he watches its end, and the lobby follows it), else both go to the lobby. */
+  private letIn(): void {
+    const kind = this.publicKind;
+    if (this.waits === null || kind === null) return;
+    const { weak } = this.waits;
+    const runs = this.runsGameOf(kind);
+    this.waits = null;
+    if (runs) {
+      // What the lobby after this match needs of the room.
+      this.derbyField = weak ? WEAK_DERBY_FIELD : PUBLIC_DERBY_FIELD;
+      if (kind === "campaign") this.takePlaylist(this.game.race()?.options.campaign ?? []);
+    } else {
+      this.openLobby();
+      this.setPublicLobby(kind, weak);
+    }
+  }
+
+  /** Whether the match he is in now is one of `kind`. */
+  private runsGameOf(kind: PublicKind): boolean {
+    return this.kindInPlay() === (kind === "campaign" ? "race" : kind) && matchStage(this.game, kind) === "running";
   }
 
   /** Host: the Havana lobby opens (a new room, or a public match's results are over): every peer free-drives there until the game starts. */
@@ -278,7 +322,7 @@ export class NetPlay extends NetPlayClient {
   private metaNow(): string {
     const kind = this.publicKind;
     if (this.role !== "host" || !kind) return "";
-    const stage = this.lobbyOn ? "lobby" : matchStage(this.game, kind);
+    const stage: MatchStage | null = this.lobbyOn || (this.waits !== null && !this.runsGameOf(kind)) ? "lobby" : matchStage(this.game, kind);
     return stage ? publicMeta(stage, this.metaCourse(kind)) : "";
   }
 
@@ -343,7 +387,10 @@ export class NetPlay extends NetPlayClient {
 
   /** Host, lobby: the campaign's courses in play order; ids the course menu does not list and repeats drop. */
   setPlaylist(ids: readonly string[]): void {
-    if (this.role !== "host" || !this.lobbyOn) return;
+    if (this.role === "host" && this.lobbyOn) this.takePlaylist(ids);
+  }
+
+  private takePlaylist(ids: readonly string[]): void {
     const known = new Set(this.courseMenu().courses.map((c) => c.id));
     this.playlist = ids.filter((id, i) => known.has(id) && ids.indexOf(id) === i).slice(0, MAX_PLAYLIST);
   }
@@ -473,6 +520,7 @@ export class NetPlay extends NetPlayClient {
     this.lobbyLeft = null;
     this.finishedFor = 0;
     this.lobbyOn = false;
+    this.waits = null;
     this.minPlayers = DEFAULT_MIN_PLAYERS;
     this.lobbyKind = "race";
     this.playlist = [];
@@ -527,6 +575,7 @@ export class NetPlay extends NetPlayClient {
       bytesPerSec: this.bytesPerSec,
       public: this.publicKind,
       finding: this.finding,
+      waits: this.waits !== null,
       problem: !client ? null : this.refused ? "version" : this.missesHost() ? "host-lost" : this.hostHeld ? "host-paused" : this.noHost() ? "no-host" : null,
       relayError: this.transport?.error ?? null,
       cityKept: this.role === "off" && this.now() - this.cityKeptAt < ROOM_NOTICE_MS,
@@ -611,6 +660,7 @@ export class NetPlay extends NetPlayClient {
       this.names.set(from, data.length > 2 ? cleanName(this.r.str()) : "");
       this.vetted.add(from);
       this.heardAt.set(from, this.now());
+      this.letIn();
       this.sendAssign(from, this.assign(from));
       this.syncSeats();
     } else if (type === MSG.input) {
@@ -822,6 +872,7 @@ export class NetPlay extends NetPlayClient {
    * its rounds in between (`runCampaign`) and is over when its last standings are left.
    */
   private runRoom(wallDt: number): void {
+    if (this.waits !== null) return;
     const kind = this.publicKind;
     if (this.lobbyOn) {
       if (!kind || kind === "openworld") return;

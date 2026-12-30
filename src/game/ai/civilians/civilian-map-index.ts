@@ -1,7 +1,7 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { PLACE_KIND, SECTOR, type OpenWorldMap } from "../../world/openworld/walk-graph.ts";
 import { AREA_PER_JOB, BLOCK_COLUMNS, BLOCK_COUNT, BLOCK_ROWS, FLAT_CAPACITY, HOME_CAPACITY, MAX_JOBS, MIN_JOBS, NO_PLACE, NORTH_IS_LOW_Z, WORKPLACE_KINDS } from "./civilian-constants.ts";
-import { PRIVATE_PLACE_NAMES } from "./civilian-cast.ts";
+import { PRIVATE_PLACE_NAMES, STORY_PLACE_NAMES } from "./civilian-cast.ts";
 import { KIND_COUNT } from "./civilian-names.ts";
 
 /** What the map says that never changes, for the places inside the walls (nobody lives, works or goes beyond them): places by kind, their spots, blocks, who each can employ, the way out. */
@@ -14,6 +14,8 @@ export type MapIndex = {
   /** The node a car at a place's kerb is got into and out of: the one beside its door (the end of its spur to the sidewalk), the door itself when it has no spur. */
   carNode: Int32Array;
   kindOf: Uint8Array;
+  /** 1 for a place of `STORY_PLACE_NAMES`. */
+  isStoryOnly: Uint8Array;
   /** The block (0-8, A1 first) of each place, -1 for one beyond the walls. */
   blockOf: Int8Array;
   /** The places in each block (0-8). */
@@ -53,13 +55,13 @@ function listWhere(count: number, keep: (place: number) => boolean): Int32Array 
   return Int32Array.from(found);
 }
 
-/** The place inside the walls nearest (x, z) but `except`, the lower number on a tie; none when there is no other. */
+/** The place inside the walls nearest (x, z) but `except` and those of `STORY_PLACE_NAMES`, the lower number on a tie; none when there is no other. */
 export function nearestPlaceTo(index: MapIndex, x: number, z: number, except: number): number {
   const { placeX, placeZ, doorNode } = index;
   let best = NO_PLACE;
   let bestDistance = Infinity;
   for (let place = 0; place < index.placeCount; place++) {
-    if (doorNode[place]! < 0 || place === except) continue;
+    if (doorNode[place]! < 0 || place === except || index.isStoryOnly[place] === 1) continue;
     const distance = hypot2(placeX[place]! - x, placeZ[place]! - z);
     if (distance >= bestDistance) continue;
     bestDistance = distance;
@@ -90,6 +92,7 @@ export function buildMapIndex(map: OpenWorldMap): MapIndex {
   const blockOf = new Int8Array(placeCount);
   const jobCapacity = new Uint16Array(placeCount);
   const publicPlace = new Uint8Array(placeCount);
+  const isStoryOnly = Uint8Array.from(map.places, ({ name }) => (STORY_PLACE_NAMES.includes(name) ? 1 : 0));
   const placeByName = new Map<string, number>();
   for (let place = 0; place < placeCount; place++) {
     const entry = map.places[place]!;
@@ -121,6 +124,7 @@ export function buildMapIndex(map: OpenWorldMap): MapIndex {
     doorNode,
     carNode,
     kindOf,
+    isStoryOnly,
     blockOf,
     placesOfBlock: Array.from({ length: BLOCK_COUNT }, (_, block) => listWhere(placeCount, (place) => blockOf[place] === block)),
     // A trade in another's building is nobody's pick by its kind: only its own rows of the interaction table send people there.

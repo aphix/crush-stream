@@ -749,6 +749,7 @@ const HOLD_HAND = {
   front: { over: 0.24, ahead: 0.44, out: 0.24, turn: 0 },
   hanging: null,
   read: { over: 0.42, ahead: 0.34, out: 0.06, turn: 0.8 },
+  shouldered: { over: 0.41, ahead: 0.24, out: 0.28, turn: 0 },
   lap: { over: 0.2, ahead: 0.4, out: 0.09, turn: 0.3 },
 } as const satisfies Record<Carry, { over: number; ahead: number; out: number; turn: number } | null>;
 const HELD_SIDE = 1;

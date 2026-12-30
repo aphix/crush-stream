@@ -21,6 +21,8 @@ export type DoorOpeners = {
   channels?: Uint8Array | null;
   /** 1 for each of the police station's cells whose door stands open; absent or null: all are shut. */
   cells?: Uint8Array | null;
+  /** The crowd's clock (s), the same on every machine; absent: 0. */
+  seconds?: number;
   /** Bodies the hook holds, wherever they stand: the interior around each keeps its floor for the physics (`InteriorSet.update`); absent: none. */
   pinned?: PinnedSpots;
 };

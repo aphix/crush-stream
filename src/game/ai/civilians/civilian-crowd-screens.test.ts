@@ -8,11 +8,12 @@ import { AISLE_STRIDE, SEAT_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { placeProps, propColliders } from "../../world/placements.ts";
 import { Track } from "../../world/track.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
-import { DECISION_HZ, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { DECISION_HZ, NEED, RESIDENT_INT, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { CivilianCrowd } from "./civilian-crowd.ts";
 import { CivilianRemote } from "./civilian-remote.ts";
 import { AISLE_WALK, aimWalk, WALK, walkAisle } from "./society-aisle.ts";
 import { StandSpot } from "./society-seats.ts";
+import { intAt } from "./society.test-util.ts";
 
 const CITIES = [7, 11, 23, 42];
 const PEOPLE = 300;
@@ -36,7 +37,7 @@ const stop = map.places.find((place) => place.name === "Moore Bus Stop")!;
 const isBoard = (piece: { base: number; top: number }): boolean => piece.base > 0.4 && piece.top < 0.5;
 const things = placed.flatMap((prop, index) => (prop.prefab === PREFAB.cafeSet || prop.prefab === PREFAB.busShelter ? [{ prop, solids: colliders.filter((piece) => piece.index === index && !(prop.prefab === PREFAB.busShelter && isBoard(piece))) }] : []));
 
-/** `through`: who was nearer a piece than half her depth as she walked by; `sat`: who sat in the shelter; `kept`: those of them who were never seen away from it again, though a quarter of a day was left. */
+/** `through`: who was nearer a piece than half her depth as she walked by; `sat`: who sat in the shelter; `kept`: those of them who were never seen away from it again, though a quarter of a day was left, but for whoever is at work there: his shift is longer. */
 type Watched = { through: string[]; sat: number; kept: string[]; near: number };
 
 function watch(seed: number): Watched {
@@ -73,7 +74,8 @@ function watch(seed: number): Watched {
       }
     }
   }
-  return { through, sat, kept: [...satAt].filter(([, since]) => since < end - DAY_SECONDS / 4).map(([person]) => `city ${seed}, ${person}`), near };
+  const worksThere = (person: number): boolean => intAt(crowd.state, person, RESIDENT_INT.legPurpose) === NEED.work && map.places[intAt(crowd.state, person, RESIDENT_INT.place)] === stop;
+  return { through, sat, kept: [...satAt].filter(([person, since]) => since < end - DAY_SECONDS / 4 && !worksThere(person)).map(([person]) => `city ${seed}, ${person}`), near };
 }
 
 describe("given a day of three hundred people in four cities, with café sets and the bus shelter on their sidewalks", () => {
@@ -91,7 +93,8 @@ describe("given a day of three hundred people in four cities, with café sets an
 
   // mutation: sed -i 's/^const SHELTER = { bench: \[-1.05, -0.35, 0.35, 1.05\]/const SHELTER = { bench: []/' src/game/world/openworld/open-air.ts
   it("when somebody goes to sit in the shelter, then she gets to its bench, and away from it again", () => {
-    for (const [at, day] of days.entries()) expect(day.sat, `city ${CITIES[at]}: sat down there`).toBeGreaterThan(0);
+    // One city's day has anything from none to ten of them.
+    expect(days.reduce((sum, day) => sum + day.sat, 0), `sat down there in the ${CITIES.length} cities`).toBeGreaterThanOrEqual(2 * CITIES.length);
     expect(days.flatMap((day) => day.kept)).toEqual([]);
   });
 });

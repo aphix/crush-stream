@@ -5,6 +5,7 @@ import type { OpenWorldMap, Place } from "../../world/openworld/walk-graph.ts";
 import { LOOK_RADIUS, LOOK_REACH, SEATED_CHEST_HEIGHT, STOREY_HEIGHT } from "./civilian-crowd-constants.ts";
 import { ACTIVITY, ACTIVITY_SECONDS, activityLine } from "./civilian-activity.ts";
 import { buildingLines, civilianLine, historyLines } from "./civilian-mood.ts";
+import { rumorLines } from "./rumor-words.ts";
 import type { CityState } from "./civilian-state.ts";
 import { chestOver, sizeOf, type CrowdPoses } from "./crowd-poses.ts";
 
@@ -222,7 +223,7 @@ export function lookAtOf(state: CityState, poses: CrowdPoses, tick: number, ray:
   if (shown !== null) shown.index = about ? resident.index : -1;
   if (about) {
     const doing = activityLine(poses.activity[resident.index]!);
-    const history = historyLines(state, resident.index);
+    const history = [...rumorLines(state, resident.index, tick), ...historyLines(state, resident.index)];
     return { title: civilianLine(state, resident.index, tick), lines: doing === null ? history : [doing, ...history] };
   }
   return place.index >= 0 ? buildingLines(state, place.index, tick) : null;
