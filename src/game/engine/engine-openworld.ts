@@ -24,7 +24,9 @@ import { TRAIT, traitOf } from "../ai/civilians/civilian-traits.ts";
 import { StreetFights } from "../ai/civilians/street-fights.ts";
 import { ClientCrowdClock } from "../ai/civilians/crowd-clock.ts";
 import { gameHourAtMinute, gameMinuteAt, secondsOfGameMinutes, tickAt } from "../ai/civilians/civilian-clock.ts";
-import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, PLAYER_ACTORS, PLAYER_KO_BLOWS, PLAYER_KO_WINDOW, PLAYER_PUNCH_REACH, PLAYER_PUNCH_SPEED, SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { nearestPlaceTo } from "../ai/civilians/civilian-map-index.ts";
+import { playerOwner } from "../ai/civilians/dog-table.ts";
+import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, NEWS, NO_PLACE, PLAYER_ACTORS, PLAYER_KO_BLOWS, PLAYER_KO_WINDOW, PLAYER_PUNCH_REACH, PLAYER_PUNCH_SPEED, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { fillAwakeAtHomes } from "../ai/civilians/society-awake.ts";
 import { ImaginedHouseholds } from "../ai/civilians/society-households.ts";
 import { HomeLights } from "../present/facade-homes.ts";
@@ -1058,6 +1060,11 @@ export class OpenWorldDirector {
     }
   }
 
+  /** Player `actor` hurt somebody at (x, z): people speak of it, and of a spree as one thing. */
+  private noteHarm(crowd: CivilianCrowd, actor: number, x: number, z: number): void {
+    if (this.players?.harm(actor, crowd.crowdSeconds) === true) crowd.raiseNews(NEWS.hurtSomebody, playerOwner(actor), nearestPlaceTo(crowd.state.index, x, z, NO_PLACE));
+  }
+
   /** Host: the law hears that player `actor` sat down in `seat` of car `car`, which was not his to take: it looks for the car he drives off in, or for him who sat down beside a cop. */
   carCrime(actor: number, car: number, seat: number): void {
     if (seat === SEAT_DRIVER) this.law?.carTaken(car, this.crowdTime(), actor);
@@ -1548,7 +1555,7 @@ export class OpenWorldDirector {
     if (knockedOut) {
       this.punches[c] = 0;
       crowd.knockOut(c, this.seconds, dirX, dirZ);
-      this.players?.harm(actor, this.seconds);
+      this.noteHarm(crowd, actor, x, z);
     }
     this.law?.playerStruck(this.seconds, knockedOut, actor);
   }
@@ -1835,7 +1842,7 @@ export class OpenWorldDirector {
       return seated.along;
     }
     if (nearest >= reach) return reach;
-    if (nearest < this.pickedCar.along) this.players?.harm(actor, this.seconds);
+    if (nearest < this.pickedCar.along) this.noteHarm(crowd, actor, ray.eyeX + ray.dirX * nearest, ray.eyeZ + ray.dirZ * nearest);
     if (this.pickedDoll.along === nearest) {
       const doll = this.pickedDoll;
       this.ports.strikeDoll(doll.slot, doll.x, doll.y, doll.z, ray, gun.speed);
@@ -1861,7 +1868,7 @@ export class OpenWorldDirector {
   private shootSeat(actor: number, ray: LookRay, gun: Gun, barrier: number): void {
     const { car, seat, head } = this.seatsShotAt.met;
     const crowd = this.crowd!;
-    this.players?.harm(actor, this.seconds);
+    this.noteHarm(crowd, actor, ray.eyeX, ray.eyeZ);
     if (!this.shotSeats.hit(car, seat, woundOf(gun.name, head, barrier), this.temperOf(car), ray.eyeX, ray.eyeZ)) return;
     const { x, z } = this.ports.cars()[car]!.group.position;
     crowd.alarm(x, z);
@@ -2403,7 +2410,7 @@ export class OpenWorldDirector {
       this.gaze?.noteKnock(strike.x, strike.z);
       this.art?.cut?.(strike.guard);
       const driver = strike.car < 0 ? -1 : this.ports.driverOf(strike.car);
-      if (driver >= 0) this.players?.harm(driver, crowd.crowdSeconds);
+      if (driver >= 0) this.noteHarm(crowd, driver, strike.x, strike.z);
       this.downUntil[strike.guard] = crowd.crowdSeconds + DOWNED_LIFE_SECONDS;
       this.noteKnockSpot(strike);
       if (this.bodies?.knock(strike) === true) {

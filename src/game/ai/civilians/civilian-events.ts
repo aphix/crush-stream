@@ -60,6 +60,7 @@ import { applyServiceOut, leaveCar } from "./society-outage.ts";
 import { isOutOfCar, OUT_HOW } from "./out-of-car.ts";
 import { applyOutOfCar } from "./society-out-of-car.ts";
 import { applyFall } from "./society-falls.ts";
+import { hearNews, isNewsSubject, packedNews } from "./society-rumors.ts";
 import { releaseSeat } from "./society-seats.ts";
 
 function intAt(state: CityState, resident: number, field: number): number {
@@ -182,6 +183,13 @@ export function queueEvents(state: CityState, postTick: number, events: ArrayLik
       at += 2 * EVENT_TRIPLE;
       subject += WORD * (x + WORD * z);
     }
+    if (kind === EVENT_KIND.news) {
+      const who = partyAt(events, at + EVENT_TRIPLE, EVENT_KIND.newsWho, seconds);
+      const where = partyAt(events, at + 2 * EVENT_TRIPLE, EVENT_KIND.newsAt, seconds);
+      if (who < 0 || where < 0) continue;
+      at += 2 * EVENT_TRIPLE;
+      subject = packedNews(subject, who, where);
+    }
     const happened = tickAt(seconds);
     const reactionTick = Math.max(happened + EVENT_LEAD_TICKS, postTick);
     if (kind === EVENT_KIND.outOfCar) {
@@ -222,6 +230,7 @@ export function subjectInRange(state: CityState, kind: number, subject: number):
   if (kind === EVENT_KIND.handFed) return dogOfSubject(subject) < state.dogs.capacity;
   if (kind === EVENT_KIND.push || kind === EVENT_KIND.fight) return subject < state.capacity * (state.capacity + 1);
   if (kind === EVENT_KIND.idea) return isIdeaSubject(state, subject);
+  if (kind === EVENT_KIND.news) return isNewsSubject(state, subject);
   if (kind === EVENT_KIND.knock || kind === EVENT_KIND.ambulance) return knockedOf(subject) < state.capacity + state.dogs.capacity;
   return NAMES_A_RESIDENT.has(kind) && subject < state.capacity;
 }
@@ -330,6 +339,7 @@ function changeNamed(state: CityState, event: PendingEvent, tick: number): void 
   else if (kind === EVENT_KIND.towOut || kind === EVENT_KIND.sweepOut) applyTowOut(state, kind, subject, seconds, tick);
   else if (kind === EVENT_KIND.towIn) applyTowIn(state, subject, tick);
   else if (kind === EVENT_KIND.handFed) eatFromPlayer(state, subject, tick);
+  else if (kind === EVENT_KIND.news) hearNews(state, subject, tick);
 }
 
 /** The others' side of the event: who saw it, phones or takes it up. */
