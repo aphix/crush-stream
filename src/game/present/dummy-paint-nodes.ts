@@ -215,7 +215,7 @@ function skinPainted(face: FacePoint, shade: Scalar, skin: Rgb, word: Int): Rgb 
 }
 
 /** Beard or stubble (over the lip, round the mouth and along the jaw, thinning out on the cheek and under the jaw), then the brows: an arch, its hairs leaning outward. */
-function hairPainted({ p, q, atBrows, t, made, hair, hers, old }: FacePoint, colour: Rgb): Rgb {
+function hairPainted({ p, q, atBrows, t, made, hair, hers, old, child }: FacePoint, colour: Rgb): Rgb {
   const cheek = band(q.x, 0.029, 0.04, 0.005).mul(-0.0075).add(max(0, q.x.sub(0.038)).mul(0.35)).sub(0.0555);
   const edge = select(q.x.lessThan(0.026), -0.0555, cheek);
   const soft = smoothstep(0.03, 0.05, q.x).mul(1.2).add(1);
@@ -228,20 +228,21 @@ function hairPainted({ p, q, atBrows, t, made, hair, hers, old }: FacePoint, col
   const chin = asNode(select(made.w.greaterThan(0), bearded, colour), "vec3");
   const arch = hers.mul(0.0008).add(0.001).sub(squared(q.x.sub(0.042)).mul(select(q.x.lessThan(0.042), 2.5, 7))).sub(max(0, q.x.sub(0.0505)).mul(0.42)).add(made.y.sub(0.5).mul(0.0012));
   const taper = smoothstep(0.0085, 0.017, q.x).mul(less(0.8, smoothstep(0.04, 0.064, q.x)));
-  const thick = mix(0.0022, 0.0048, made.x).mul(less(0.42, hers)).mul(taper.mul(0.65).add(0.35)).mul(old.mul(float(1).sub(hers)).mul(0.2).add(1));
+  const thick = mix(0.0022, 0.0048, made.x).mul(less(0.42, hers)).mul(taper.mul(0.65).add(0.35)).mul(old.mul(float(1).sub(hers)).mul(0.2).add(1)).mul(less(PAINT_LOOK.youngFace.brows, child));
   const lean = mix(0.9, 0.18, smoothstep(0.012, 0.045, q.x));
   const along = vec2(q.x.mul(lean).sub(q.y), q.x.add(q.y.mul(lean))).div(sqrt(squared(lean).add(1)));
   const strand = strandAt(asNode(along.mul(vec2(1.7, 1.2)), "vec2"), t);
   const brow = rest(smoothstep(0.35, 1.3, abs(atBrows.y.sub(arch)).div(max(thick, t.mul(0.7))).add(float(0.5).sub(strand)))).mul(1.12).mul(band(q.x, 0.0105, 0.063, 0.003));
-  return mix(chin, min(hair, vec3(0.4)).mul(vec3(1.04, 0.84, 0.72)).mul(strand.mul(0.6).add(0.34)), min(brow, 1).mul(made.x.mul(0.16).add(0.76)));
+  return mix(chin, min(hair, vec3(0.4)).mul(vec3(1.04, 0.84, 0.72)).mul(strand.mul(0.6).add(0.34)), min(brow, 1).mul(made.x.mul(0.16).add(0.76)).mul(less(PAINT_LOOK.youngFace.paler, child)));
 }
 
 /** The opening between an eye's two lids at a point `e` from its middle: where the lids are (the upper one also `lifted`, as it is when open), how open it is there, and how far along the eye it reaches. */
 type Eye = { e: Vec2; lifted: Scalar; upper: Scalar; lower: Scalar; reach: Scalar; opening: Scalar };
 
 function eyeOf({ atEyes, t, hers, child, old, drunk, struck, shut }: FacePoint): Eye {
-  const x = atEyes.x.sub(PAINT_LOOK.eyeX);
-  const e = vec2(x, atEyes.y.sub(hers.mul(0.06).add(0.03).mul(x)));
+  const larger = child.mul(PAINT_LOOK.youngFace.eyes).add(1);
+  const x = atEyes.x.sub(PAINT_LOOK.eyeX).div(larger);
+  const e = vec2(x, atEyes.y.div(larger).sub(hers.mul(0.06).add(0.03).mul(x)));
   const open = hers.mul(0.18).add(child.mul(0.24)).sub(old.mul(0.12)).sub(drunk.mul(0.34)).add(0.9).mul(less(0.55, struck));
   const reach = rest(squared(e.x.div(0.0152)));
   const lifted = open.mul(reach).mul(0.006).mul(less(9, e.x));
@@ -281,7 +282,7 @@ function mouthOf({ q, t, made, lips, hers, old, child, spirits }: FacePoint): Mo
   const { mouthY } = PAINT_LOOK;
   const corner = float(0.025).sub(hers.mul(0.002)).sub(child.mul(0.003)).mul(fract(made.z.mul(7)).mul(0.14).add(0.93));
   const aside = squared(clamp(q.x.div(corner), 0, 1));
-  const m = q.y.sub(mouthY).add(spot(q, [0, mouthY], [0.005, 0.1]).mul(0.0009)).sub(spirits.mul(0.0018).add(0.0018).mul(aside));
+  const m = q.y.sub(mouthY).add(spot(q, [0, mouthY], [0.005, 0.1]).mul(0.0009)).sub(spirits.mul(0.0018).add(0.0018).add(child.mul(PAINT_LOOK.youngFace.corners)).mul(aside));
   const full = made.y.mul(0.7).add(0.6).mul(hers.mul(0.26).add(0.9)).mul(less(0.38, old));
   const bow = less(0.26, bell(q.x.div(0.0028))).add(bell(q.x.sub(0.0058).div(0.003)).mul(0.1));
   const fullTop = full.mul(pow(float(1).sub(aside), 0.75)).mul(0.0062);

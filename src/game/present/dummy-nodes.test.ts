@@ -14,9 +14,11 @@ import { PAINT_LOOK } from "./dummy-face-paint.ts";
 import { hairEdges } from "./dummy-hair.ts";
 import { provideDummyNodes } from "./dummy-nodes.ts";
 import { MARK } from "./dummy-person.ts";
-import { ARMPIT_RAISE_TO, BONES_ATTRIBUTE, CAPPED, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ORBS_AT, PRINT_ATTRIBUTE, RIGHT_ARM, ROLE, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SITE, TORSO } from "./dummy-rig.ts";
+import { ARMPIT_RAISE_TO, BONES_ATTRIBUTE, CAPPED, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, LEFT_ARM, LIDS_AT, ORBS_AT, PRINT_ATTRIBUTE, RIGHT_ARM, ROLE, ROW_TEXELS, SHAPE_WOMAN_ATTRIBUTE, SITE, TORSO } from "./dummy-rig.ts";
 import { applyDolls, DOLL_LOOK, SKIN_SSS } from "./dummy-shader.ts";
 import { faceReliefMap, printMap } from "./dummy-texture.ts";
+import { VERTEX_ATTRIBUTES as ATTRIBUTES, youngTexelOf } from "./dummy-vertex.test-util.ts";
+import { youngTexture } from "./dummy-young-shape.ts";
 import { type GlslValue, glslProgram } from "./glsl-run.test-util.ts";
 import { type NodeValue, valueOf } from "./node-graph.test-util.ts";
 import { PARTS } from "./ragdoll-body.ts";
@@ -40,13 +42,11 @@ const SPANS = { near: 0.0011, edge: 0.0033, far: 0.006 } as const;
 /** Every point is a metre from the eye, straight ahead, its normal turned a little away. */
 const EYE = { view: [0, 0, 1], normal: [0, 0.6, 0.8] } as const;
 /** The textures by the numbers the GLSL is handed for its samplers. */
-const SAMPLER = { dolls: 0, prints: 1, faceRelief: 2, fabrics: 3, decals: 4 } as const;
+const SAMPLER = { dolls: 0, prints: 1, faceRelief: 2, fabrics: 3, decals: 4, youngs: 5 } as const;
 /** A decal's flat texel that paints nothing. */
 const NO_DECAL = [DECAL_FLAT / 255, DECAL_FLAT / 255, 1, 0] as const;
 /** How far apart the two may be: the GLSL prints some of its numbers with five decimals. */
 const OFF = { place: 2e-5, shade: 2e-3 } as const;
-
-const ATTRIBUTES = ["position", "normal", BONES_ATTRIBUTE, KINDS_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SHAPE_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, NORMAL_PORTLY_ATTRIBUTE, PRINT_ATTRIBUTE] as const;
 
 type Marks = { weight?: number; strength?: number; drunk?: number; band?: number; spirits?: number; bits?: number };
 
@@ -114,7 +114,7 @@ function glslOf(mesh: DummyMesh, span: () => number) {
   Reflect.apply(material.onBeforeCompile, material, [shader]);
   const read = (sampler: GlslValue, at: GlslValue, level: GlslValue = 0): GlslValue => (sampler === SAMPLER.decals ? NO_DECAL : picture(Number(sampler), lanes(at), lanes(at)[2] ?? 0, Number(level)));
   const builtins = {
-    texelFetch: (sampler: GlslValue, at: GlslValue) => (sampler === SAMPLER.dolls ? texelOf(mesh, lanes(at)[0]!, lanes(at)[1]!) : NO_DECAL),
+    texelFetch: (sampler: GlslValue, at: GlslValue) => (sampler === SAMPLER.dolls ? texelOf(mesh, lanes(at)[0]!, lanes(at)[1]!) : sampler === SAMPLER.youngs ? youngTexelOf(lanes(at)) : NO_DECAL),
     texture: read,
     texture2D: read,
     textureLod: read,
@@ -169,6 +169,7 @@ function readAt(graph: Node, mesh: DummyMesh, held: Readonly<Record<string, Lane
     if (map === DOLL_LOOK.decals) return NO_DECAL;
     const [at, layer, level] = ["uvNode", "depthNode", "levelNode"].map((key) => Reflect.get(node, key) as Node | null).map((input) => (input === null ? [0] : lanes(work(input))));
     if (map === mesh["dolls"]) return texelOf(mesh, at![0]!, at![1]!);
+    if (map === youngTexture()) return youngTexelOf(at!);
     const sampler = samplers.get(map);
     must(sampler !== undefined, "a texture both shaders read");
     return picture(sampler, at!, layer![0]!, level![0]!);
@@ -187,18 +188,18 @@ function isFeature([u, v]: Lanes): boolean {
 }
 
 /** The vertices of `mesh`'s slot that are read: every one of the eyes and the mouth, one in so many of the rest of the face, of the armpits, of the forearms a wrap goes on, of the rest of the body and of what is worn. */
-function sampled(mesh: DummyMesh): { vertex: number; held: Record<string, Lanes> }[] {
+function sampled(mesh: DummyMesh): { held: Record<string, Lanes> }[] {
   const { geometry } = mesh;
   const flags = mesh["rows"][FLAGS_AT * 4]!;
   /** A cap's crown is a small shell: read closer. */
   const everyWorn = (vertex: number): number => ((kinds.getY(vertex) & CAPPED) !== 0 ? 7 : 307);
   const [print, kinds, bones] = [geometry.getAttribute(PRINT_ATTRIBUTE), geometry.getAttribute(KINDS_ATTRIBUTE), geometry.getAttribute(BONES_ATTRIBUTE)];
-  const out: { vertex: number; held: Record<string, Lanes> }[] = [];
+  const out: { held: Record<string, Lanes> }[] = [];
   for (let vertex = 0, seen = 0; vertex < print.count; vertex++) {
     if (!isDrawn(kinds.getY(vertex), flags)) continue;
     const every = print.getW(vertex) > 0 ? (isFeature([print.getX(vertex), print.getY(vertex)]) ? 1 : 11) : print.getW(vertex) < 0 ? 47 : isArmpit([bones.getX(vertex), bones.getY(vertex), bones.getZ(vertex)]) ? 13 : vertex < BODY_VERTICES ? 101 : everyWorn(vertex);
     if (seen++ % every !== 0) continue;
-    out.push({ vertex, held: Object.fromEntries(ATTRIBUTES.map((name) => [name, Array.from({ length: geometry.getAttribute(name).itemSize }, (_, lane) => geometry.getAttribute(name).getComponent(vertex, lane))])) });
+    out.push({ held: Object.fromEntries(ATTRIBUTES.map((name) => [name, Array.from({ length: geometry.getAttribute(name).itemSize }, (_, lane) => geometry.getAttribute(name).getComponent(vertex, lane))])) });
   }
   return out;
 }
@@ -219,10 +220,10 @@ function compared(look: DriverLook, shut = 0) {
   const worst = { place: 0, normal: 0, colour: 0, finish: 0 };
   const seen = { points: 0, armpits: 0, painted: 0, openEyes: 0, wetLips: 0, haired: 0, wrapped: 0, splashed: 0, gloved: 0, knitted: 0 };
   for (const { held } of sampled(mesh)) {
-    const vertex = glsl.vertex({ ...held, dolls: SAMPLER.dolls, instanceMatrix: IDENTITY, gl_InstanceID: 0 });
-    worst.place = Math.max(worst.place, apart(lanes(vertex("transformed")!), readAt(graphs.place, mesh, held, 0)));
-    worst.normal = Math.max(worst.normal, apart(lanes(vertex("objectNormal")!), readAt(graphs.normal, mesh, held, 0)));
-    const handed = { ...HANDED, vSprayP: held.position!, vSprayN: held.normal!, ...Object.fromEntries(VARYINGS.map((name) => [name, vertex(name)!])) };
+    const placed = glsl.vertex({ ...held, ...SAMPLER, instanceMatrix: IDENTITY, gl_InstanceID: 0 });
+    worst.place = Math.max(worst.place, apart(lanes(placed("transformed")!), readAt(graphs.place, mesh, held, 0)));
+    worst.normal = Math.max(worst.normal, apart(lanes(placed("objectNormal")!), readAt(graphs.normal, mesh, held, 0)));
+    const handed = { ...HANDED, vSprayP: held.position!, vSprayN: held.normal!, ...Object.fromEntries(VARYINGS.map((name) => [name, placed(name)!])) };
     seen.points++;
     seen.armpits += Number(isArmpit(held[BONES_ATTRIBUTE]!));
     for (const [where, across] of Object.entries(SPANS)) {
@@ -275,7 +276,7 @@ describe("given a woman's lofted hair, its GLSL run beside its node graph", () =
       const at = [part + off, top + 0.02, 0.02];
       const held = Object.fromEntries(ATTRIBUTES.map((name) => [name, Array.from({ length: geometry.getAttribute(name).itemSize }, (_, lane) => geometry.getAttribute(name).getComponent(vertex, lane))]));
       for (const name of ["position", SHAPE_WOMAN_ATTRIBUTE]) held[name] = held[name]!.map((lane, k) => at[k] ?? lane);
-      const placed = glsl.vertex({ ...held, dolls: SAMPLER.dolls, instanceMatrix: IDENTITY, gl_InstanceID: 0 });
+      const placed = glsl.vertex({ ...held, ...SAMPLER, instanceMatrix: IDENTITY, gl_InstanceID: 0 });
       const drawn = glsl.fragment({ ...HANDED, vSprayP: held.position!, vSprayN: held.normal!, ...Object.fromEntries(VARYINGS.map((name) => [name, placed(name)!])) });
       expect(apart(lanes(drawn("diffuseColor")!).slice(0, 3), readAt(graphs.colour, mesh, held, near)), `${off} m off the parting: how far the colours are apart`).toBeLessThan(OFF.shade);
       return Number(drawn("parted"));
@@ -343,7 +344,7 @@ describe("given a heavy woman and a man in a suit, everything on them that sways
         const [first, second] = [kinds.getZ(vertex), kinds.getW(vertex)];
         if (first + second === 0 || !isDrawn(kinds.getY(vertex), flags) || seen++ % SWAYING_EACH !== 0) continue;
         const held = Object.fromEntries(ATTRIBUTES.map((name) => [name, Array.from({ length: mesh.geometry.getAttribute(name).itemSize }, (_, lane) => mesh.geometry.getAttribute(name).getComponent(vertex, lane))]));
-        const inputs = { ...held, dolls: SAMPLER.dolls, instanceMatrix: IDENTITY, gl_InstanceID: 0 };
+        const inputs = { ...held, ...SAMPLER, instanceMatrix: IDENTITY, gl_InstanceID: 0 };
         const drawn = lanes(glsl.vertex(inputs)("transformed")!);
         worst = Math.max(worst, apart(drawn, readAt(graphs.place, mesh, held, 0)));
         const site = first > 0 ? SITE.LEFT_BUST + Math.floor(first / 2) : SITE.RIGHT_BUST + Math.floor(second / 2);

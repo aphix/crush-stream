@@ -29,7 +29,7 @@ const GREYING = [42, 74] as const;
 const GREY_HAIR = 0xb9b7b2;
 /** The most weight and the strength the plain body of somebody under age is drawn with (0 to 1): no belly, no broad chest or shoulders. */
 const YOUNG_WEIGHT = USUAL_BUILD / BUILD_LEVELS;
-const YOUNG_STRENGTH = 0;
+const YOUNG_STRENGTH = USUAL_BUILD / BUILD_LEVELS;
 
 /** Eyes (sRGB), darkest first: a dark skin draws from the first two alone. */
 const EYES = [0x3a2114, 0x54331b, 0x54331b, 0x75592f, 0x62714d, 0x6488a3, 0x6488a3, 0x7f8b92] as const;
@@ -127,28 +127,18 @@ export const STRUCK_SIDE_GLSL = `((word & ${STRUCK_LEFT}) != 0 ? -1.0 : 1.0)`;
 
 /**
  * Her own nose, moved about its tip's height (`his`, `hers`, m) as a bell `out` by `up` (m): by her nose's draw wider or narrower (this share of its width, either way), and by another
- * of its digits longer or shorter (m, forward and down, either way). A child's is smaller, narrower and turned up, an old one's hangs.
+ * of its digits longer or shorter (m, forward and down, either way). An old one's hangs.
  */
-const NOSE = { his: 1.592, hers: 1.582, out: 0.024, up: 0.017, breadth: 0.21, narrowChild: 0.25, digit: 13, proud: 0.0022, hang: 0.0022, childBack: 0.004, childUp: 0.002, elderDown: 0.0015 } as const;
+const NOSE = { his: 1.592, hers: 1.582, out: 0.024, up: 0.017, breadth: 0.21, digit: 13, proud: 0.0022, hang: 0.0022, elderDown: 0.0015 } as const;
+
+/** The years over which a grown-up's jaw comes to a face. */
+const CHILD_FACED = [8, 18] as const;
 
 /** A plaster cast stands this far (m) off the arm, but for its ends. */
 const CAST_THICK = 0.004;
 
-/**
- * Somebody under age has the man's plain body without his chest: its front (whole from `wholeFromZ` on) goes forward by two bells `aside` and `up` (m, at rest), as `wide` and `tall`: the first sinks his
- * muscles, the second fills the edge under them. Fitted to leave the smoothest surface.
- */
-const YOUNG_CHEST = {
-  until: ADULT_AGE - 0.5,
-  wholeFromZ: 0.05,
-  bells: [
-    { forward: -0.022, aside: 0.083, up: 1.296, wide: 0.068, tall: 0.068 },
-    { forward: 0.0216, aside: 0.12, up: 1.2, wide: 0.045, tall: 0.07 },
-  ],
-} as const;
-
 /** What the node graphs (`dummy-body-nodes.ts`, `dummy-paint-nodes.ts`) read of the marks word's fields and of the cast. */
-export const PERSON_LOOK = { drunkShift: DRUNK_SHIFT, drunkMost: DRUNK_MOST, spiritsShift: SPIRITS_SHIFT, struckLeft: STRUCK_LEFT, castThick: CAST_THICK, nose: NOSE, youngChest: YOUNG_CHEST } as const;
+export const PERSON_LOOK = { drunkShift: DRUNK_SHIFT, drunkMost: DRUNK_MOST, spiritsShift: SPIRITS_SHIFT, struckLeft: STRUCK_LEFT, castThick: CAST_THICK, nose: NOSE, childFaced: CHILD_FACED } as const;
 
 /**
  * Moves a rest vertex for this person (`personOf`): weight and strength 0.5 leave the body where the builds put it. Clothes take the same move as the
@@ -158,23 +148,12 @@ export const PERSON_SHAPE = /* glsl */ `
 float personBell(float d, float r) { return exp(-(d * d) / (r * r)); }
 float personArm(int bone) { return float(bone >= 2 && bone <= 5); }
 float personLeg(int bone) { return float(bone >= 6 && bone <= 11); }
-/** One bell of a child's chest (YOUNG_CHEST) at a rest point: how it slopes in x and y, and how far forward it is. */
-vec3 youngBell(vec3 p, float forward, vec2 middle, vec2 size) {
-  vec2 off = vec2(abs(p.x), p.y) - middle;
-  float z = forward * personBell(off.x, size.x) * personBell(off.y, size.y);
-  return vec3(-2.0 * off / (size * size) * vec2(p.x < 0.0 ? -1.0 : 1.0, 1.0), 1.0) * z;
-}
-/** How far a rest point of somebody under age goes forward, in z; in x and y how that slopes, which its normal turns by. */
-vec3 youngChest(vec3 p) {
-  if (dollTexel(${PERSON_AT}).z > ${YOUNG_CHEST.until.toFixed(1)}) return vec3(0.0);
-  return smoothstep(0.0, ${YOUNG_CHEST.wholeFromZ}, p.z) * (${YOUNG_CHEST.bells.map(({ forward, aside, up, wide, tall }) => `youngBell(p, ${forward}, vec2(${aside}, ${up}), vec2(${wide}, ${tall}))`).join(" + ")});
-}
 vec3 personOf(vec3 p, vec3 n, int role, int a, int b, float w, float wrapped, bool woman) {
   vec4 person = dollTexel(${PERSON_AT});
   int word = int(person.w + 0.5);
   float dw = person.x - 0.5;
   float ds = person.y - 0.5;
-  float child = 1.0 - smoothstep(6.0, 18.0, person.z);
+  float child = 1.0 - smoothstep(${CHILD_FACED[0].toFixed(1)}, ${CHILD_FACED[1].toFixed(1)}, person.z);
   float elder = smoothstep(65.0, 85.0, person.z);
   float armShare = mix(personArm(a), personArm(b), w);
   float legShare = mix(personLeg(a), personLeg(b), w);
@@ -204,22 +183,21 @@ vec3 personOf(vec3 p, vec3 n, int role, int a, int b, float w, float wrapped, bo
   }
   if ((word & ${MARK.plaster}) != 0) o += n * ${CAST_THICK} * wrapped * smoothstep(0.735, 0.765, p.y) * (1.0 - smoothstep(1.0, 1.03, p.y));
   float neck = smoothstep(0.15, 0.6, headShare) * (1.0 - smoothstep(1.49, 1.53, p.y)) * (1.0 - smoothstep(0.07, 0.13, ax));
-  o.xz *= 1.0 + (0.22 * ds + 0.16 * dw - 0.16 * elder + 0.06 * child) * neck;
-  if (headShare > 0.35 && p.y > 1.48) o = vec3(0.0, 1.5, 0.0) + (o - vec3(0.0, 1.5, 0.0)) * (1.0 + 0.16 * child);
+  o.xz *= 1.0 + (0.22 * ds + 0.16 * dw - 0.16 * elder) * neck;
   if (headShare > 0.99 && role == ${ROLE.SKIN}) {
     float eye = personBell(ax - 0.037, 0.02) * personBell(p.y - 1.62, 0.02);
     float brow = personBell(ax - 0.037, 0.03) * personBell(p.y - 1.64, 0.016);
     float cheek = personBell(ax - 0.055, 0.022) * personBell(p.y - 1.58, 0.02);
     float jaw = personBell(ax - 0.055, 0.03) * personBell(p.y - 1.52, 0.018);
-    o.z += (-0.008 * eye + 0.005 * (woman ? 0.55 : 1.0) * (1.0 + 0.45 * elder) * brow) + 0.004 * (1.3 * child - 0.8 * elder + dw) * cheek;
-    o.x += side * (0.003 * child * cheek + (woman ? -0.002 : 0.003) * (1.0 - 0.4 * elder) * jaw);
+    o.z += (-0.008 * eye + 0.005 * (woman ? 0.55 : 1.0) * (1.0 + 0.45 * elder) * brow) + 0.004 * (dw - 0.8 * elder) * cheek;
+    o.x += side * (woman ? -0.002 : 0.003) * (1.0 - 0.4 * elder) * (1.0 - child) * jaw;
     o.y -= 0.004 * elder * personBell(p.x, 0.025) * personBell(p.y - 1.51, 0.012);
     float drawn = dollTexel(${FACE_AT}).z;
     float nose = personBell(p.x, ${NOSE.out}) * personBell(p.y - (woman ? ${NOSE.hers} : ${NOSE.his}), ${NOSE.up});
     float longer = 2.0 * fract(${NOSE.digit}.0 * drawn) - 1.0;
-    o.x += p.x * nose * (${NOSE.breadth} * (2.0 * drawn - 1.0) - ${NOSE.narrowChild} * child);
-    o.y -= nose * (${NOSE.hang} * longer - ${NOSE.childUp} * child + ${NOSE.elderDown} * elder);
-    o.z += nose * (${NOSE.proud} * longer - ${NOSE.childBack} * child);
+    o.x += p.x * nose * (${NOSE.breadth} * (2.0 * drawn - 1.0));
+    o.y -= nose * (${NOSE.hang} * longer + ${NOSE.elderDown} * elder);
+    o.z += nose * ${NOSE.proud} * longer;
   }
   return o;
 }`;
