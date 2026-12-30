@@ -148,6 +148,9 @@ export const TRACK_ID = {
   nationalMall: "national-mall",
 } as const;
 
+/** A tunnel's inner face stands this far (m) outside the wall line. */
+export const TUNNEL_GAP = 0.8;
+
 /** The id of the bench strip's generated course (`stripCourse`), also the `trackId` of its race program. */
 export const BENCH_STRIP_ID = "bench";
 

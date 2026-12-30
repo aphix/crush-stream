@@ -8,8 +8,7 @@ import { MAX_CARS } from "../scenes/fleet.ts";
 import { clamp, hash01, wrapPi } from "../kernel/scalar.ts";
 import { REVERSE_THROTTLE } from "./constants.ts";
 import { TailSwings } from "./tail-swing.ts";
-import { turnRate } from "./race-ai.ts";
-import { easeWheel, roadNow } from "./road-grip.ts";
+import { easeWheel, roadNow, turnRate } from "./road-grip.ts";
 import { SURFACES, type Surface } from "../world/catalog.ts";
 import type { Track } from "../world/track.ts";
 

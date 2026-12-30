@@ -8,9 +8,10 @@ import { blankPoint, pointOn, type TrackGround, type TrackPath } from "../world/
 import { levelAt, runs, sampleStep, surfY, WALL_PERIOD, WALL_PROFILE, wallLateral, wallRuns } from "../world/track-sections.ts";
 import {
   ARCH_STEPS, CONCRETE, CONCRETE_DARK, DECK_COL, DECK_LIP, DECK_THICK, Mesher, PILLAR_EVERY, PILLAR_R, RED,
-  RoadIndex, sampleAt, TUNNEL_GAP, TUNNEL_IN, TUNNEL_LIGHT, TUNNEL_LIGHT_EVERY, TUNNEL_SHELL,
+  RoadIndex, sampleAt, TUNNEL_IN, TUNNEL_LIGHT, TUNNEL_LIGHT_EVERY, TUNNEL_SHELL,
   TUNNEL_SIDE, TUNNEL_TILE, WHITE,
 } from "./track-mesh.ts";
+import { TUNNEL_GAP } from "../world/constants.ts";
 
 /** Track art above the ground: walls, bridge decks with pillars and tunnels. */
 

@@ -52,8 +52,7 @@ export const DECK_THICK = 1.0;
 export const DECK_LIP = 0.75;
 export const PILLAR_EVERY = 12;
 export const PILLAR_R = 0.5;
-/** Tunnel: inner face this far (m) outside the wall line, side height and shell thickness (m). */
-export const TUNNEL_GAP = 0.8;
+/** Tunnel: side height and shell thickness (m). */
 export const TUNNEL_SIDE = 4.4;
 export const TUNNEL_SHELL = 0.7;
 export const TUNNEL_LIGHT_EVERY = 10;

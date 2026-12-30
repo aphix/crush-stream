@@ -8,7 +8,8 @@ import { propColliders, type Placed, type PropCollider } from "../world/placemen
 import { PATH_POINT } from "../world/path-grid.ts";
 import { blankPoint, blankProjection, pointOn, projectPath, type Track, type TrackPath } from "../world/track.ts";
 import { projectGrid, roadGrid, type RoadGrid } from "./road-grid.ts";
-import { GANTRY_BEAM, RoadIndex, sampleAt, TUNNEL_GAP, TUNNEL_SIDE } from "./track-mesh.ts";
+import { GANTRY_BEAM, RoadIndex, sampleAt, TUNNEL_SIDE } from "./track-mesh.ts";
+import { TUNNEL_GAP } from "../world/constants.ts";
 import { levelAt, sections } from "../world/track-sections.ts";
 import { heightInto, PQ_SIZE, PQ_X, PQ_Y, PQ_Z } from "../world/surfaces.ts";
 import { canopyOf, treeOf } from "./street-trees.ts";

@@ -9,6 +9,7 @@ import { checkPlateaus, paintGrid, raisePlateaus } from "./terrain.ts";
 import { cellarLids, sinkCellars } from "./cellars.ts";
 import { capsuleRow, sameRun } from "./ground-stamp.ts";
 import { RoadCrease } from "./road-crease.ts";
+import { TUNNEL_GAP } from "./constants.ts";
 import { longestSegment, nearestOnPath, PATH_POINT } from "./path-grid.ts";
 import { bakeTerrainCells, type TerrainCells, TERRAIN_SPAN } from "./terrain-cells.ts";
 
@@ -37,6 +38,8 @@ const MEET = 8;
 const _row = new Float64Array(2);
 /** Edge (m) of a cell of the baked ground. */
 export const CELL = 1;
+/** A tunnel's floor is marked at every half cell, so no node of it is missed at a slant. */
+const ROOF_STEP = 0.5;
 /**
  * A gate reaches this far (m) past its road and runoff: `WALL_REACH` where a wall stands, `OPEN_REACH` on a side with no wall
  * (a shortcut's road, an opening in the main wall at a mouth). A car fishtailing or knocked 5-10 m off the road where there is no
@@ -722,6 +725,7 @@ export class TrackGround extends Ground {
     raisePlateaus(env.plateaus, this.heights, this.surf, this.minX, this.minZ, this.nx, CELL);
     sinkCellars(env.cellars, this.heights, this.minX, this.minZ, this.nx, CELL);
     this.terrainCells = bakeTerrainCells(this.heights, this.crease.lat, this.nx, this.nz, nodeOnLattice(this.minX), nodeOnLattice(this.minZ), env.fineMiss);
+    for (const p of track.paths()) if (p.tunnel.includes(1)) this.roofOver(p);
     this.register(track);
     this.bakeCounts.patches = this.count;
     this.bakeCounts.cellsBounded = this.cellsBounded;
@@ -763,6 +767,27 @@ export class TrackGround extends Ground {
       this.addDeck(p.x[k]!, p.y[k]!, p.z[k]!, p.x[b]!, p.y[b]!, p.z[b]!, p.half[k]!, p.runL[k]!, p.runR[k]!, p.bank[k]!, p.surface[k]!, p.runSurface[k]!, STEP_UP);
     }
     this.seal();
+  }
+
+  /** Marks the ground in `p`'s tunnels, from one inner face to the other. */
+  private roofOver(p: TrackPath): void {
+    if (this.roofed.length === 0) this.roofed = new Uint8Array(this.nx * this.nz);
+    const segments = p.closed ? p.count : p.count - 1;
+    for (let k = 0; k < segments; k++) {
+      if (p.tunnel[k] !== 1) continue;
+      const next = (k + 1) % p.count;
+      const left = p.half[k]! + p.runL[k]! + TUNNEL_GAP;
+      const right = p.half[k]! + p.runR[k]! + TUNNEL_GAP;
+      for (let along = 0; along <= 1; along += ROOF_STEP) {
+        const x = p.x[k]! + (p.x[next]! - p.x[k]!) * along;
+        const z = p.z[k]! + (p.z[next]! - p.z[k]!) * along;
+        for (let across = -right; across <= left; across += ROOF_STEP * CELL) {
+          const column = Math.round((x + p.tz[k]! * across - this.minX) / CELL);
+          const row = Math.round((z - p.tx[k]! * across - this.minZ) / CELL);
+          this.roofed[row * this.nx + column] = 1;
+        }
+      }
+    }
   }
 
   /** Base terrain: gaussian hills over y = 0, less the pits. */

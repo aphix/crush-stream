@@ -15,7 +15,7 @@ import { idleDrive, type DriveInput } from "../../vehicle/car-drive.ts";
 import { classStats } from "../../vehicle/vehicle-classes.ts";
 import { SURFACES } from "../../world/catalog.ts";
 import type { PropCollider } from "../../world/placements.ts";
-import { turnRate } from "../race-ai.ts";
+import { turnRate } from "../road-grip.ts";
 import { FakeStreet } from "./crime-street.test-util.ts";
 
 const RUNS = 200;
