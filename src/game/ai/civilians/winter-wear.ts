@@ -4,13 +4,17 @@ import { HISTORY_FIELD, HISTORY_FIELDS, LOG_LINES, MINUTES_PER_GAME_HOUR, NEED, 
 import { EVENT_CODE, VISIT_BASE } from "./civilian-names.ts";
 import { MARK, WEAR } from "./civilian-marks.ts";
 import type { CityState } from "./civilian-state.ts";
+import { isMourning } from "./society-family.ts";
+import { isFuneralToday } from "./society-funerals.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
 
 /** The bits of `CrowdPoses.marks` past `marksWord`'s own: winter clothes to go out in, and that she is in bed or at her own table without them (a tow truck's driver is called straight from there). */
 export const WINTER_WEAR = 1 << 22;
 export const HOUSE_CLOTHES = 1 << 23;
+/** What she put on when she last set out from home (`outingWear`) and keeps on for as long as she may be in view: against the cold, in mourning, for a funeral. */
+export const OUTING_WEAR = WINTER_WEAR | MARK.mourning | WEAR.funeral;
 /** Every bit of the marks that says what a person has on: when one of them changes, she is dressed anew. */
-export const CLOTHES_MARKS = WINTER_WEAR | HOUSE_CLOTHES | MARK.mourning | WEAR.funeral | WEAR.crew;
+export const CLOTHES_MARKS = OUTING_WEAR | HOUSE_CLOTHES | WEAR.crew;
 
 /** Whoever sets out dresses for this many game hours: the longest anybody was seen on the go without once being out of sight, where alone she changes, is 47. */
 const OUTING_HOURS = 48;
@@ -50,13 +54,10 @@ type Asked = { seed: number; hour: number; isCold: boolean };
 const HOURS_KEPT = 64;
 const asked: readonly Asked[] = Array.from({ length: HOURS_KEPT }, () => ({ seed: 0, hour: -1, isCold: false }));
 
-/**
- * Whether `resident` is dressed against the cold: it freezes some time in the hours after she last left home, or snow lay then, so she never changes on the way; or the host has picked weather that is frozen.
- * From the city's rows, seed and clock alone, so every machine has her in the same clothes.
- */
-export function isDressedForCold(state: CityState, resident: number, tick: number): boolean {
+/** Whether somebody who sets out at `tick` dresses against the cold: it freezes some time in the hours after it, or snow lies then; or the host has picked weather that is frozen. */
+export function dressesForCold(state: CityState, tick: number): boolean {
   if (fallsFrozen(WEATHER_CHOICES[state.weather] ?? "auto")) return true;
-  const hour = Math.floor(gameTickOf(setOutTick(state, resident, tick), state.startHour) / TICKS_PER_GAME_HOUR);
+  const hour = Math.floor(gameTickOf(tick, state.startHour) / TICKS_PER_GAME_HOUR);
   const kept = asked[hour & (HOURS_KEPT - 1)]!;
   if (kept.hour !== hour || kept.seed !== state.seed) {
     kept.seed = state.seed;
@@ -64,4 +65,13 @@ export function isDressedForCold(state: CityState, resident: number, tick: numbe
     kept.isCold = freezesWithin(state.seed, hour, OUTING_HOURS) || weatherAt(state.seed, hour * MINUTES_PER_GAME_HOUR, "auto", sky).snow > SNOWY_FROM;
   }
   return kept.isCold;
+}
+
+/**
+ * The bits of `OUTING_WEAR` that say what `resident` has on at `tick`: what the weather, her mourning and the day's funeral asked for when she last set out, so she never changes on the way.
+ * From the city's rows, seed and clock alone, so every machine has her in the same clothes.
+ */
+export function outingWear(state: CityState, resident: number, tick: number): number {
+  const setOut = setOutTick(state, resident, tick);
+  return (dressesForCold(state, setOut) ? WINTER_WEAR : 0) | (isMourning(state, resident, setOut) ? MARK.mourning : 0) | (isFuneralToday(state, resident, setOut) ? WEAR.funeral : 0);
 }

@@ -227,6 +227,16 @@ describe("given two thousand crowd looks in the cold, as children and grown up",
     expect(fronts.size, "coats, hoodies and jackets").toBe(3);
   });
 
+  // mutation: sed -i 's/ \&\& !isUnderAge(out);/;/' src/game/present/civilian-dress.ts
+  it("when children are dressed for it, then every one has a coat, a jacket or a hoodie and boots on, whatever her look drew", () => {
+    const suits = looks.filter((look) => dressed(look).attire === ATTIRE.SUIT);
+    expect(suits.length, "control: looks that drew a suit").toBeGreaterThan(LOOKS / 20);
+    for (const age of [4, 12]) {
+      const bare = looks.map((look) => worn(look, age, WINTER_WEAR)).filter((child) => child.outfit !== OUTFIT.LONG_SLEEVE || (child.front !== FRONT.COAT && child.front !== FRONT.HOODIE) || child.boots === undefined);
+      expect(bare, `without a coat at ${age}`).toHaveLength(0);
+    }
+  });
+
   // mutation: sed -i 's/ ? (look.knitted === true ? CAPPED : CAPPED | PEAKED) : BARE)/ ? CAPPED | PEAKED : BARE)/' src/game/present/dummy-dress.ts
   it("when they are dressed for it, then about half have gloves and about half a knitted cap, drawn with no peak, and in the warm nobody has either", () => {
     const share = (marks: number, has: (row: Float32Array) => boolean): number => looks.filter((look) => has(rowOf(worn(look, 30, marks)))).length / LOOKS;
@@ -256,14 +266,15 @@ describe("given two thousand crowd looks in the cold, as children and grown up",
     expect(new Set(looks.map((look) => worn(look, 30, WEAR.funeral).shirt)).size, "charcoal, black and navy").toBe(MOURNING_COLOURS.length);
   });
 
-  // mutation: sed -i 's/(marks \& (WINTER_WEAR | HOUSE_CLOTHES)) === WINTER_WEAR/(marks \& WINTER_WEAR) !== 0/' src/game/present/civilian-dress.ts
-  it("when they are in bed or at their own table, then each wears what she wears in the warm", () => {
+  // mutation: sed -i 's/^  const isOut = (marks \& HOUSE_CLOTHES) === 0;/  const isOut = true;/' src/game/present/civilian-dress.ts
+  it("when they are in bed or at their own table, in the cold or on the day of a funeral, then each wears what she wears on any other day in the warm", () => {
     let others = 0;
     for (const look of looks) {
       const warm = worn(look, 30, 0);
-      const inside = worn(look, 30, WINTER_WEAR | HOUSE_CLOTHES);
-      expect(inside.outfit, "outfit").toBe(warm.outfit);
-      expect(inside.hat, "cap").toBe(warm.hat);
+      for (const wear of [WINTER_WEAR, WEAR.funeral, MARK.mourning]) {
+        const inside = worn(look, 30, wear | HOUSE_CLOTHES);
+        expect([inside.outfit, inside.shirt, inside.hat], `outfit, top and cap, wear ${wear}`).toEqual([warm.outfit, warm.shirt, warm.hat]);
+      }
       others += Number(worn(look, 30, WINTER_WEAR).outfit !== warm.outfit);
     }
     expect(others, "control: people who wear something else outside").toBeGreaterThan(LOOKS / 4);

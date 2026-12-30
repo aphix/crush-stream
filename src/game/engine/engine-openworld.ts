@@ -8,6 +8,7 @@ import { blankStrike, stood, type FigureStrike } from "../scenes/figure-strike.t
 import type { ChaseHud, FootHud } from "../hud/hud-store.ts";
 import { hasMind } from "../hud/mind-readers.ts";
 import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
+import { dressesForCold } from "../ai/civilians/winter-wear.ts";
 import { COMPANY_LINE, companyOf, LIMP, type Nerve, nerveOf } from "../ai/civilians/driver-nerve.ts";
 import { copDriver } from "../vehicle/ejection.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
@@ -1289,6 +1290,7 @@ export class OpenWorldDirector {
     this.sweeper.drawLitter(this.sweeperCar(), crowd.state.litter, crowd.walkers, wallDt, this.isGone, this.slideLitter, this.sweepUp);
     this.ports.garageDoor?.(this.garageDoor.open);
     if (this.medics !== null) {
+      this.medics.isCold = dressesForCold(crowd.state, tickAt(crowd.crowdSeconds));
       this.medics.crew = this.serviceCars.collector(crowd, this.ports.cars());
       this.medics.officer = this.cellOfficer.step(this.station?.cells ?? NO_CELLS, this.station?.attended ?? -1, wallDt);
     }

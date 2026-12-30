@@ -8,6 +8,8 @@ import { CrowdWalkers } from "../ai/civilians/crowd-walkers.ts";
 import { FOOT_COP_COUNT } from "../ai/openworld-crime/crime-constants.ts";
 import { STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
 import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
+import { dressOfRow } from "../present/civilian-dress.ts";
+import { type DriverLook, FRONT } from "../present/driver-look.ts";
 import { FRAME_DT } from "./bench-frame.ts";
 import { MEDICS, OpenWorldMedics, placeMedics } from "./engine-openworld-medics.ts";
 
@@ -55,6 +57,39 @@ describe("given someone run down and an ambulance called for them", () => {
     medics.frame(AMBULANCE.loading, 0, 0, sight, FRAME_DT);
     expect((medics.poses.x[0]! + medics.poses.x[1]!) / 2, "x of the scene they kneel at").toBeCloseTo(DOWN.x, 5);
     expect(medics.poses.z[0], "z of the scene they kneel at").toBeCloseTo(DOWN.z, 5);
+  });
+});
+
+describe("given an ambulance's crew and the rubbish truck's man in mild weather, and then frost", () => {
+  // mutation: sed -i 's/this.crew === null : ambulanceState === AMBULANCE.idle) marks/true : true) marks/' src/game/engine/engine-openworld-medics.ts
+  it("when it freezes while they are out, then nobody changes until he is out of sight; from then on both medics, the driver and the rubbish man have boots on, the crew under a coat in their scrubs' colour", () => {
+    const medics = new OpenWorldMedics({ update() {}, dispose() {} });
+    const sight = {} as Parameters<OpenWorldMedics["frame"]>[3];
+    const crew = new CrewPose();
+    const worn = (medic: number): DriverLook => {
+      const look: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
+      dressOfRow(medics.poses, medic, look);
+      return look;
+    };
+    const everybody = (): DriverLook[] => [worn(0), worn(1), worn(MEDICS.collector), medics.driver];
+    const frame = (state: number, man: CrewPose | null): void => {
+      medics.crew = man;
+      medics.frame(state, 0, 0, sight, FRAME_DT);
+    };
+    frame(AMBULANCE.idle, null);
+    const scrubs = worn(0).shirt;
+    frame(AMBULANCE.loading, crew);
+    medics.isCold = true;
+    for (const state of [AMBULANCE.coming, AMBULANCE.loading, AMBULANCE.leaving]) {
+      frame(state, crew);
+      expect(everybody().filter((look) => look.boots !== undefined), `changed in view, state ${state}`).toHaveLength(0);
+    }
+    frame(AMBULANCE.idle, null);
+    expect(everybody().filter((look) => look.boots === undefined), "without boots in the frost").toHaveLength(0);
+    for (const look of [worn(0), worn(1), medics.driver]) expect([look.shirt, look.front === FRONT.COAT || look.front === FRONT.HOODIE], "scrubs' colour, closed in front").toEqual([scrubs, true]);
+    medics.isCold = false;
+    frame(AMBULANCE.idle, null);
+    expect(everybody().filter((look) => look.boots !== undefined), "in boots once it is mild").toHaveLength(0);
   });
 });
 

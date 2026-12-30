@@ -78,8 +78,8 @@ export const ATTIRE_WEAR: readonly AttireWear[] = [
   { outfitMan: OUTFIT.LONG_SLEEVE, outfitWoman: OUTFIT.LONG_SLEEVE, shirts: RIDER_COLOURS, trousers: RIDER_TROUSERS, capSixteenths: 16 },
 ];
 
-/** Coats, jackets and hoodies against the cold (sRGB): charcoal, black, navy, forest, burgundy, grey, olive, slate, all muted, since the grade makes them stronger. */
-export const WINTER_COLOURS: readonly number[] = [0x2f3238, 0x1b1d22, 0x272e3d, 0x33433a, 0x4e2a32, 0x565b63, 0x4b4f3c, 0x47545f];
+/** Coats, jackets and hoodies against the cold (sRGB): charcoal, black, navy, forest, burgundy, grey, olive, slate, brown, camel, plum, petrol, all muted, since the grade makes them stronger. */
+export const WINTER_COLOURS: readonly number[] = [0x2f3238, 0x1b1d22, 0x272e3d, 0x33433a, 0x4e2a32, 0x565b63, 0x4b4f3c, 0x47545f, 0x4a3a2e, 0x85735a, 0x43384a, 0x2e484c];
 /** Sixteen draws of what a top goes under in the cold: a coat, a hoodie, or (`true`) a hoodie's front with no cords, a zipped jacket. */
 export const WINTER_FRONTS: readonly { front: number; plain: boolean }[] = [
   ...Array.from({ length: 7 }, () => ({ front: FRONT.COAT, plain: false })),

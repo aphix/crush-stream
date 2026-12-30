@@ -4,8 +4,7 @@ import { NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constant
 import { moodOf } from "./civilian-mood.ts";
 import { MOOD } from "./civilian-names.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
-import { isExpecting, isMourning } from "./society-family.ts";
-import { isFuneralToday } from "./society-funerals.ts";
+import { isExpecting } from "./society-family.ts";
 import { VENUE } from "./society-venues.ts";
 
 /**
@@ -50,7 +49,7 @@ function spiritsOf(mood: number): number {
   return ((HIGH_MOODS >> mood) & 1) === 1 ? SPIRITS.high : SPIRITS.plain;
 }
 
-/** The marks word of person `resident` at `tick`. */
+/** The marks word of person `resident` at `tick`, without what she put on to go out (`outingWear`). */
 export function marksWord(state: CityState, resident: number, tick: number): number {
   const { ints } = state;
   const base = resident * RESIDENT_INT_STRIDE;
@@ -63,8 +62,6 @@ export function marksWord(state: CityState, resident: number, tick: number): num
   if (blackEyeLeft > 0 && blackEyeLeft <= BLACK_EYE_TICKS) word |= MARK.blackEye;
   if (tick < ints[base + RESIDENT_INT.bandageUntilTick]!) word |= MARK.bandage;
   if (tick < ints[base + RESIDENT_INT.plasterUntilTick]!) word |= MARK.plaster;
-  if (isMourning(state, resident, tick)) word |= MARK.mourning;
-  if (isFuneralToday(state, resident, tick)) word |= WEAR.funeral;
   if (isExpecting(state, resident)) word |= MARK.expecting;
   const work = ints[base + RESIDENT_INT.work]!;
   if (work !== NO_PLACE && state.venues.venueOf[work] === VENUE.studio) word |= MARK.paint;

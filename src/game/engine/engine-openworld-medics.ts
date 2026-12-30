@@ -1,6 +1,7 @@
 import { ACTIVITY, ACTIVITY_OPEN_ENDED } from "../ai/civilians/civilian-activity.ts";
 import { LOOK, STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
 import { WEAR } from "../ai/civilians/civilian-marks.ts";
+import { WINTER_WEAR } from "../ai/civilians/winter-wear.ts";
 import { COP_LOOK } from "../ai/openworld-crime/crime-constants.ts";
 import { OFF_THE_STREET } from "../present/roof-floors.ts";
 import type { CrewPose } from "../ai/civilians/city-transit.ts";
@@ -85,7 +86,9 @@ export class OpenWorldMedics {
   /** The ambulance's two are where its crew's step has them (`AmbulanceCrew`), not on their knees where `placeMedics` puts them. */
   walk = false;
   /** Who sits at the ambulance's wheel, as he is drawn. */
-  readonly driver: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
+  driver: DriverLook;
+  /** Whoever is called out now dresses for the cold (`dressesForCold`). */
+  isCold = false;
   /** Where the rubbish truck's man is this frame, null while he rides. */
   crew: CrewPose | null = null;
   /** Where the officer who sees to a player in a cell is, null while nobody needs him. */
@@ -97,9 +100,25 @@ export class OpenWorldMedics {
       this.poses.look[medic] = lookIn(ATTIRE.CASUAL, medic === 1);
       this.poses.marks[medic] = WEAR.crew;
     }
-    dressOfRow(this.poses, 0, this.driver);
+    this.driver = this.driverDressed();
     this.poses.look[MEDICS.collector] = lookIn(ATTIRE.DELIVERY, false);
     this.poses.look[MEDICS.officer] = COP_LOOK;
+  }
+
+  /** The first medic as his row has him: a new look, so whoever drew the old one sees that it changed. */
+  private driverDressed(): DriverLook {
+    const look: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
+    dressOfRow(this.poses, 0, look);
+    return look;
+  }
+
+  /** The ambulance's crew dress for the weather while no ambulance is out, the rubbish truck's man while he is in it: nobody sees them change. */
+  private dress(ambulanceState: number): void {
+    const { marks } = this.poses;
+    const wear = this.isCold ? WINTER_WEAR : 0;
+    const wasDriver = marks[0]!;
+    for (let medic = 0; medic < MEDICS.officer; medic++) if (medic === MEDICS.collector ? this.crew === null : ambulanceState === AMBULANCE.idle) marks[medic] = (marks[medic]! & ~WINTER_WEAR) | wear;
+    if (marks[0] !== wasDriver) this.driver = this.driverDressed();
   }
 
   /** A call for someone down at (x, z) on a floor at `y` m: a client's crew go there when the host's log says an ambulance was `sent` (none is while one is already out). */
@@ -136,6 +155,7 @@ export class OpenWorldMedics {
   }
 
   frame(ambulanceState: number, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number): void {
+    this.dress(ambulanceState);
     if (!this.heard) {
       if (!this.walk) placeMedics(this.poses, this.sceneX, this.sceneZ, ambulanceState, wallDt, this.sceneY);
       placeCrew(this.poses, MEDICS.collector, this.crew);

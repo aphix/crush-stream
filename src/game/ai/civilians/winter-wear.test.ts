@@ -9,7 +9,8 @@ import { isPerson } from "./crowd-poses.ts";
 import { CarsAboard } from "./society-aboard.ts";
 import { carSeatOf } from "./society-cars.ts";
 import { isOutOfDoors } from "./society-venues.ts";
-import { HOUSE_CLOTHES, isDressedForCold, WINTER_WEAR } from "./winter-wear.ts";
+import { MARK, WEAR } from "./civilian-marks.ts";
+import { HOUSE_CLOTHES, OUTING_WEAR, outingWear, WINTER_WEAR } from "./winter-wear.ts";
 
 /** A city that is mild for two days and freezes in the nights after them. */
 const SEED = 7;
@@ -25,6 +26,8 @@ const JOINS_EVERY = 400;
 const FORGOTTEN = 0.005;
 
 const isWinterly = (crowd: CivilianCrowd, resident: number): boolean => (crowd.poses.marks[resident]! & WINTER_WEAR) !== 0;
+/** What she put on to go out, as she is drawn. */
+const wearOf = (crowd: CivilianCrowd, resident: number): number => crowd.poses.marks[resident]! & OUTING_WEAR;
 const isShownPerson = ({ poses }: CivilianCrowd, resident: number): boolean => poses.shown[resident] === 1 && isPerson(poses, resident);
 
 function isInTheStreet({ state }: CivilianCrowd, resident: number, tick: number): boolean {
@@ -51,7 +54,7 @@ function isColdFrom(minute: number): boolean {
 describe("given a city of two hundred over five days, of which the last ones freeze", () => {
   const changes = new Misses();
   const dogWalkers = new Misses();
-  const seen = { dogWalks: 0, aboard: 0, abed: 0 };
+  const seen = { dogWalks: 0, aboard: 0, abed: 0, mourning: 0, funeral: 0 };
   const inBed = new Misses();
   const bare = new Misses();
   const apart = new Misses();
@@ -63,7 +66,7 @@ describe("given a city of two hundred over five days, of which the last ones fre
     const crowd = cityOf(PEOPLE, SEED);
     const { state, poses } = crowd;
     const sky = newWeather();
-    const before = new Int8Array(state.capacity).fill(-1);
+    const before = new Int32Array(state.capacity).fill(-1);
     const aboard = new CarsAboard(state);
     for (let seconds = 0; seconds < DAYS * DAY_SECONDS; seconds += STEP_SECONDS) {
       crowd.step(seconds, [], true);
@@ -86,10 +89,13 @@ describe("given a city of two hundred over five days, of which the last ones fre
           seen.dogWalks++;
           if (winterly !== isColdFrom(minute)) dogWalkers.note(`resident ${resident} at ${seconds} s`);
         }
-        if (before[resident] !== -1 && (isDrawn || rides) && before[resident] !== Number(winterly)) changes.note(`resident ${resident} at ${seconds} s${rides ? ", in a car" : ""}`);
-        before[resident] = isDrawn || rides ? Number(winterly) : -1;
+        const wears = wearOf(crowd, resident);
+        if (before[resident] !== -1 && (isDrawn || rides) && before[resident] !== wears) changes.note(`resident ${resident} at ${seconds} s${rides ? ", in a car" : ""}: bits ${(before[resident]! ^ wears).toString(2)}`);
+        before[resident] = isDrawn || rides ? wears : -1;
         seen.aboard += Number(rides);
         if (!isDrawn) continue;
+        seen.mourning += Number((wears & MARK.mourning) !== 0);
+        seen.funeral += Number((wears & WEAR.funeral) !== 0);
         if ((poses.marks[resident]! & HOUSE_CLOTHES) !== 0) inBed.note(`resident ${resident}, on her feet, at ${seconds} s`);
         if (cold < FREEZING) mild[winterly ? "winter" : "summer"]++;
         else if (isInTheStreet(crowd, resident, tickAt(seconds))) {
@@ -99,7 +105,7 @@ describe("given a city of two hundred over five days, of which the last ones fre
         if (guest === null || !isShownPerson(guest, resident)) continue;
         guests.drawn++;
         guests.winterly += Number(winterly);
-        if (isWinterly(guest, resident) !== winterly) apart.note(`resident ${resident} at ${seconds} s`);
+        if (wearOf(guest, resident) !== wears) apart.note(`resident ${resident} at ${seconds} s`);
       }
     }
     expect(poses.count, "people of the city").toBeGreaterThan(PEOPLE / 2);
@@ -113,8 +119,10 @@ describe("given a city of two hundred over five days, of which the last ones fre
   });
 
   // mutation: sed -i 's/^      if (!isAnew \&\& mayBeInView(state, resident, poses, tick)) continue;$//' src/game/ai/civilians/crowd-placing.ts
-  it("when the days go by, then nobody changes clothes while she is drawn or rides in a car", () => {
+  it("when the days go by, then nobody changes clothes while she is drawn or rides in a car: not for the cold, not for a funeral at midnight, not in or out of mourning", () => {
     expect(mild.winter, "control: some wear winter clothes before the frost comes").toBeGreaterThan(1000);
+    expect(seen.funeral, "control: steps somebody dressed for a funeral is drawn").toBeGreaterThan(1000);
+    expect(seen.mourning, "control: steps somebody in mourning is drawn").toBeGreaterThan(1000);
     expect(seen.aboard, "people in cars").toBeGreaterThan(1000);
     expect(changes.count, changes.report("the same clothes for as long as she is in view")).toBe(0);
   });
@@ -131,7 +139,7 @@ describe("given a city of two hundred over five days, of which the last ones fre
     expect(inBed.count, inBed.report("house clothes there and nowhere else")).toBe(0);
   });
 
-  // mutation: sed -i 's/setOutTick(state, resident, tick), state.startHour/tick, state.startHour/' src/game/ai/civilians/winter-wear.ts
+  // mutation: sed -i 's/^  const setOut = setOutTick(state, resident, tick);/  const setOut = tick;/' src/game/ai/civilians/winter-wear.ts
   it("when a guest joins late, then everybody drawn has the same clothes on his machine as on the host's, but for one in two hundred at most", () => {
     expect(guests.drawn, "people drawn on both machines").toBeGreaterThan(500);
     expect(guests.winterly, "control: those of them in winter clothes").toBeGreaterThan(100);
@@ -172,10 +180,11 @@ describe("given somebody at home whose clothes are not those the hour asks for",
         state.ints[base + RESIDENT_INT.arriveTick] = tick + 10;
         state.ints[base + RESIDENT_INT.driveLeaveTick] = NEVER_TICK;
       }
-      const wrong = !isDressedForCold(state, resident, tick);
-      poses.marks[resident] = (poses.marks[resident]! & ~WINTER_WEAR) | (wrong ? WINTER_WEAR : 0);
+      const right = outingWear(state, resident, tick);
+      const wrong = right ^ OUTING_WEAR;
+      poses.marks[resident] = (poses.marks[resident]! & ~OUTING_WEAR) | wrong;
       crowd.step(from + STEP_SECONDS, [], true);
-      expect(isWinterly(crowd, resident) === wrong, "still in those clothes").toBe(testCase.expectedKept);
+      expect(wearOf(crowd, resident), "what she has on").toBe(testCase.expectedKept ? wrong : right);
     });
   }
 });
@@ -214,8 +223,8 @@ describe("given a mild day in a city, its people out in their own clothes", () =
     const { state, poses } = crowd;
     const at = 600;
     for (let seconds = 0; seconds <= at; seconds += STEP_SECONDS) crowd.step(seconds, [], true);
-    for (let resident = 0; resident < poses.count; resident++) poses.marks[resident] = poses.marks[resident]! ^ WINTER_WEAR;
-    const drawnWrong = (tick: number): number[] => Array.from({ length: poses.count }, (_, resident) => resident).filter((resident) => isShownPerson(crowd, resident) && isWinterly(crowd, resident) !== isDressedForCold(state, resident, tick));
+    for (let resident = 0; resident < poses.count; resident++) poses.marks[resident] = poses.marks[resident]! ^ OUTING_WEAR;
+    const drawnWrong = (tick: number): number[] => Array.from({ length: poses.count }, (_, resident) => resident).filter((resident) => isShownPerson(crowd, resident) && wearOf(crowd, resident) !== outingWear(state, resident, tick));
     crowd.step(at + STEP_SECONDS, [], true);
     expect(drawnWrong(tickAt(at + STEP_SECONDS)).length, "control: a moment later they still have the other clothes on").toBeGreaterThan(20);
     // A crowd second is a game minute.

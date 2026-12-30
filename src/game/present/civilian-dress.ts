@@ -72,10 +72,12 @@ export function dressOfPerson(look: number, colouring: number, marks: number, ag
   out.age = age;
   const young = isUnderAge(out);
   if (young) out.mustache = false;
-  const mourns = (marks & (MARK.mourning | WEAR.funeral)) !== 0;
+  // In bed and at her own table she has none of the clothes she goes out in.
+  const isOut = (marks & HOUSE_CLOTHES) === 0;
+  const mourns = isOut && (marks & (MARK.mourning | WEAR.funeral)) !== 0;
   if (mourns) mourn(look, !young && (marks & WEAR.funeral) !== 0, out);
   else if (!young) vary(look, attire, out);
-  if ((marks & (WINTER_WEAR | HOUSE_CLOTHES)) === WINTER_WEAR) wrapUp(look, attire, mourns, out);
+  if (isOut && (marks & WINTER_WEAR) !== 0) wrapUp(look, attire, mourns, out);
   const isGrey = GREY_HAIRS.includes(out.hair);
   if (colouring === 0) {
     if (isGrey && age < GREY_FROM) out.hair = HAIRS[(look & LOOK.hashMask) % UNGREYED]!;
@@ -127,14 +129,15 @@ function mourn(look: number, formal: boolean, out: DriverLook): void {
 
 /**
  * What she has on over everything in the cold: a coat with a scarf in its collar, a hoodie or a zipped jacket, buttoned or zipped to the neck, in a dark colour of winter's (a rider's jacket and the crew's scrubs keep
- * theirs, a mourner's stay dark), over long trousers of another colour; gloves for half the people, a knitted cap for about as many, dark boots. Every other suit is under a coat, the rest go as they are but for the gloves.
+ * theirs, a mourner's stay dark), over long trousers of another colour; gloves for half the people, a knitted cap for about as many, dark boots. Every other grown-up in a suit has a coat over it, the rest go as they are but for the gloves.
  * A uniform stays.
  */
 function wrapUp(look: number, attire: number, mourns: boolean, out: DriverLook): void {
   if (out.outfit === OUTFIT.UNIFORM) return;
   const draws = scrambleLook(look ^ WINTER_SALT);
   out.gloves = (draws & 1) === 0;
-  const suited = out.outfit === OUTFIT.SUIT;
+  // A child whose look drew a suit is drawn in a plain long top: she needs a coat as the other children do.
+  const suited = out.outfit === OUTFIT.SUIT && !isUnderAge(out);
   if (suited && ((draws >>> 4) & 1) === 0) return;
   const over = WINTER_FRONTS[(draws >>> 5) & 15]!;
   const works = attire === ATTIRE.DELIVERY || attire === ATTIRE.SCRUBS;
