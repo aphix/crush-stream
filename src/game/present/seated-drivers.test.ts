@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import * as THREE from "three";
 import "../kernel/rapier-node.test-util.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
 import { DeformableCar } from "../vehicle/car.ts";
 import { roofAt, sampleSlice } from "../vehicle/car-mesh.ts";
 import { seatCount, seatHip } from "../vehicle/car-seats.ts";
@@ -12,7 +13,8 @@ import { paint } from "../vehicle/test-support.ts";
 import { STYLE_CLASS } from "../vehicle/vehicle-classes.ts";
 import { STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
 import { driverLook, type DriverLook } from "./driver-look.ts";
-import { BONES_ATTRIBUTE, BUILD, EVERY_BUILD, LEFT_LEG, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "./dummy-rig.ts";
+import { FIGURE_TIME } from "./dummy-jiggle.ts";
+import { BONES_ATTRIBUTE, BUILD, EVERY_BUILD, LEFT_LEG, ORBS_AT, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SITE } from "./dummy-rig.ts";
 import { seatedGeometry } from "./dummy-skin.ts";
 import { JOINTS, PARTS } from "./ragdoll-body.ts";
 import { RagdollSystem } from "./engine-ragdoll.ts";
@@ -568,6 +570,32 @@ describe("given the seated drivers' batch and two cars", () => {
     drivers.sync(cars, look, uniform);
     expect(drivers.mesh.count, "the thrown driver's slot is still drawn").toBe(1);
     drivers.dispose();
+  });
+});
+
+describe("given a long-haired woman at the wheel in a storm", () => {
+  // mutation: sed -i '/^    this.mesh.outdoors = false;/d' src/game/present/seated-drivers.ts
+  test("when the wind blows at 12 m/s outside, then her hair hangs as it does in still air: the car is round her", () => {
+    const car = new DeformableCar(paint(), new THREE.Scene(), null, "sedan");
+    car.spawn(0, 0, 0);
+    car.group.updateMatrixWorld(true);
+    const her: DriverLook = { woman: true, shirt: 0x7b4fa6, pants: 0x2b3d66, hair: 0xb5532a, hat: null, mustache: false };
+    /** Where her hair hangs (m off its upright shape, torso's frame) after a second of `wind` m/s, in the drivers' own mesh; `open`: as if she sat outdoors. */
+    const hairIn = (wind: number, open = false): THREE.Vector3 => {
+      const drivers = new SeatedDrivers(() => false);
+      drivers.sync([car], () => her, uniform);
+      if (open) drivers.mesh.outdoors = true;
+      FIGURE_TIME.eye.copy(car.group.position);
+      FIGURE_TIME.wind.set(wind, 0);
+      for (let n = 0; n < FRAME_HZ; n++) drivers.mesh.jiggle(1 / FRAME_HZ);
+      FIGURE_TIME.wind.set(0, 0);
+      const lag = new THREE.Vector3().fromArray(drivers.mesh["rows"], (ORBS_AT + SITE.HAIR) * 4);
+      drivers.dispose();
+      return lag;
+    };
+    const still = hairIn(0);
+    expect(hairIn(12, true).distanceTo(still), "control: sat outdoors the wind moves it (m)").toBeGreaterThan(0.02);
+    expect(hairIn(12).distanceTo(still), "in the car (m)").toBe(0);
   });
 });
 

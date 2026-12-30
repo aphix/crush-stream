@@ -12,6 +12,7 @@ import { MATERIAL_SNOW, MATERIAL_WET } from "../vehicle/material-class.ts";
 import { stubBrowser } from "./engine-headless.test-util.ts";
 import { EngineWeather } from "./engine-weather.ts";
 import { cityCover } from "../present/rain-cover.ts";
+import { FIGURE_TIME } from "../present/dummy-jiggle.ts";
 
 stubBrowser();
 const map = buildOpenWorldMap(layOutLots());
@@ -65,6 +66,29 @@ describe("given the city's weather as the engine draws it", () => {
       const z = map.graph.nodeZ[place.doorNode]! - Math.sin(place.yaw);
       expect(shelteredAt(x, 1.6, z), `on the sidewalk before ${place.name}`).toBe(false);
     }
+  });
+
+  // mutation: sed -i '/^    FIGURE_TIME.wind.set(WIND_ALONG/d' src/game/engine/engine-weather.ts
+  // mutation: sed -i 's/multiplyScalar(this.sheltered ? 0 : this.wind);/multiplyScalar(this.wind);/' src/game/engine/engine-weather.ts
+  // mutation: sed -i 's/^    if (this.falls === 0) FIGURE_TIME.wind.set(0, 0);/    void 0;/' src/game/engine/engine-weather.ts
+  it("when a storm blows, then people's hair and coats feel its wind while the eye is out in it, and none in a house, once it is clear or once the city is left", () => {
+    const { weather, camera, pick } = city();
+    const { roof } = map.roofs![0]!;
+    const windAt = (y: number): number => {
+      camera.position.set(roof.x, y, roof.z);
+      weather.frame(...FRAME);
+      return FIGURE_TIME.wind.length();
+    };
+    pick("storm");
+    expect(windAt(roof.top + 1.6), "on the roof (m/s)").toBeGreaterThan(3);
+    expect(windAt(1.6), "in the house (m/s)").toBe(0);
+    expect(windAt(roof.top + 1.6), "out again (m/s)").toBeGreaterThan(3);
+    pick("clear");
+    expect(windAt(roof.top + 1.6), "on the roof in clear weather (m/s)").toBe(0);
+    pick("storm");
+    windAt(roof.top + 1.6);
+    weather.clear();
+    expect(FIGURE_TIME.wind.length(), "the city left (m/s)").toBe(0);
   });
 
   // mutation: sed -i 's/bayStackOf(storeys).top);/0);/' src/game/present/rain-cover.ts

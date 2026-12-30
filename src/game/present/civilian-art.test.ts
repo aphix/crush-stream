@@ -11,7 +11,8 @@ import { DETAIL_KEEP_M, DETAIL_NEAR_M, DETAIL_SLOTS, FAR_DRAW, FIGURE_FLOATS, NE
 import { dressOfLook, dressOfPerson, skinOfLook } from "./civilian-dress.ts";
 import { drawCalls, emptyPoses, FRAME_SECONDS, IN_SIGHT, posesAlongStreet, posesScattered } from "./civilian-art.test-util.ts";
 import { GREY_HAIRS, type DriverLook } from "./driver-look.ts";
-import { KINDS_ATTRIBUTE, ROLE, SUITED } from "./dummy-rig.ts";
+import { FIGURE_TIME } from "./dummy-jiggle.ts";
+import { KINDS_ATTRIBUTE, ORBS_AT, ROLE, ROW_TEXELS, SITES, SUITED } from "./dummy-rig.ts";
 import { box, loft, type Lofted } from "./dummy-loft.ts";
 import { dummyGeometry, streetGeometry } from "./dummy-skin.ts";
 import { blankStance, People, walkStance } from "./people.ts";
@@ -482,6 +483,27 @@ describe("given a crowd of 150 scattered within 30 m of the eye, over the dummy 
     art.update(posesScattered(150, 30, 7), 0, 0, IN_SIGHT, FRAME_SECONDS);
     expect(art.nearDrawn, "dummies drawn").toBe(NEAR_SLOTS.phone);
     expect(drawnTriangles(art), "drawn dummy triangles").toBeLessThanOrEqual(DETAIL_SLOTS.phone * fullTriangles + (NEAR_SLOTS.phone - DETAIL_SLOTS.phone) * STREET_TRIANGLES);
+  });
+});
+
+describe("given twelve civilians in a storm within 6 m of the eye, on a tier with six full bodies", () => {
+  // mutation: sed -i 's/^    mesh.rigid = geometry === streetGeometry;/    mesh.rigid = false;/' src/game/present/civilian-art.ts
+  it("when a second of it is drawn, then the wind moves hair or coats on the full bodies and nothing on the street bodies", () => {
+    const art = new CivilianArt(12, 12, 6);
+    art.update(posesAlongStreet(Array.from({ length: 12 }, (_, civilian) => 1 + civilian * 0.4)), 0, 0, IN_SIGHT, FRAME_SECONDS);
+    FIGURE_TIME.wind.set(12, 0);
+    for (let n = 0; n < 60; n++) for (const mesh of art.dummies) mesh.jiggle(FRAME_SECONDS);
+    FIGURE_TIME.wind.set(0, 0);
+    /** The farthest (m) anything in any of `mesh`'s slots hangs off its upright shape. */
+    const farthest = (mesh: DummyMesh): number => {
+      let most = 0;
+      for (let s = 0; s < mesh.count; s++) for (let site = 0; site < SITES; site++) most = Math.max(most, new THREE.Vector3().fromArray(mesh["rows"], (s * ROW_TEXELS + ORBS_AT + site) * 4).length());
+      return most;
+    };
+    const [full, street] = [art.dummies[0]!, art.dummies[1]!];
+    expect([full.count, street.count], "control: full and street bodies drawn").toEqual([6, 6]);
+    expect(farthest(full), "full bodies (m)").toBeGreaterThan(0.02);
+    expect(farthest(street), "street bodies (m)").toBe(0);
   });
 });
 

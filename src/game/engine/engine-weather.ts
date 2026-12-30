@@ -4,11 +4,12 @@ import { hypot2 } from "../kernel/physics-core.js";
 import type { Placed } from "../world/placements.ts";
 import { STROKE_REACH, type Stroke, type Weather } from "../world/openworld/weather.ts";
 import { Bolt } from "../present/bolt.ts";
+import { FIGURE_TIME } from "../present/dummy-jiggle.ts";
 import type { FxTier } from "../present/engine-post.ts";
 import type { WorldStage } from "../present/engine-world.ts";
 import { LampHaze } from "../present/lamp-haze.ts";
 import type { ViewDistance } from "../present/player-quality.ts";
-import { Rain, type RainLight } from "../present/rain.ts";
+import { Rain, type RainLight, WIND_ALONG, WIND_SPEED } from "../present/rain.ts";
 import type { RainCover } from "../present/rain-cover.ts";
 
 /** What the weather's drawing needs of the engine. */
@@ -59,6 +60,8 @@ export class EngineWeather {
   sheltered = false;
   /** How hard anything falls. */
   private falls = 0;
+  /** How fast (m/s) the wind blows; hair and hems feel it while anything falls and no roof is over the eye. */
+  private wind = 0;
   private readonly host: WeatherHost;
   private art: WeatherArt | null = null;
   /** The lightning's light now (0 to 1), and whether its bolt is seen. */
@@ -84,6 +87,8 @@ export class EngineWeather {
     this.host.view.setHaze(FOG_DENSITY * fog * fog + RAIN_DENSITY * this.falls);
     this.art ??= this.makeArt(cover());
     this.art.rain.set(now.rain, now.wind, now.flakes);
+    this.wind = now.wind * WIND_SPEED;
+    if (this.falls === 0) FIGURE_TIME.wind.set(0, 0);
     this.art.lamps.set(this.haze * this.host.stage.lamps);
   }
 
@@ -94,6 +99,7 @@ export class EngineWeather {
     view.setHaze(0);
     this.falls = this.rain = this.haze = 0;
     this.sheltered = false;
+    FIGURE_TIME.wind.set(0, 0);
     this.light(0);
     this.dropArt();
   }
@@ -127,6 +133,7 @@ export class EngineWeather {
     if (this.falls === 0) return;
     const eye = camera.position;
     this.sheltered = this.art.cover.topAt(eye.x, eye.z) > eye.y;
+    FIGURE_TIME.wind.set(WIND_ALONG[0], WIND_ALONG[1]).multiplyScalar(this.sheltered ? 0 : this.wind);
     const { air, beam } = this;
     air.sky.copy(stage.haze);
     air.lamps = stage.lamps;

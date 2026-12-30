@@ -6,11 +6,12 @@ import { asNode, carLookOf, followed, perturbedNormal, type Rgb, type Scalar } f
 import { closedHand, flag, HeldValues, type Int, marked, personShaped, type RowReader, struckSideOf, type Vec2, type Vec4 } from "./dummy-body-nodes.ts";
 import { DECAL_FACE_AT, DECAL_FLAT, DECAL_H, DECAL_HALF_X, DECAL_HALF_Z, DECAL_NO_PAINT, DECAL_RAISE_STEP, DECAL_W, DECAL_Y, FABRIC, FABRIC_CONTRAST, FABRIC_ENV, FABRIC_MAP, FABRIC_RELIEF, FABRIC_ROUGHNESS, FABRIC_TILE } from "./dummy-cloth.ts";
 import { EYE_U } from "./dummy-head.ts";
+import { LANE_FIRST, LOOSE_FLARE, LOOSE_INWARD } from "./dummy-jiggle.ts";
 import { PAINT_LOOK } from "./dummy-face-paint.ts";
 import { facedColour, faceNear, hairlineAt, paintedFace, partingAt, splashed, wrapAt, wrapTurnAt } from "./dummy-paint-nodes.ts";
 import { GLOVED_SHIFT } from "./dummy-dress.ts";
 import { MARK } from "./dummy-person.ts";
-import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FACE_AT, FLAGS_AT, KINDS_ATTRIBUTE, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, RIGHT_ARM, SHOULDER_JOINTS, TORSO, NORMAL_WOMAN_ATTRIBUTE, OPTIONAL, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, PRINT_ATTRIBUTE, ROLE, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "./dummy-rig.ts";
+import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FACE_AT, FLAGS_AT, KINDS_ATTRIBUTE, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, RIGHT_ARM, SHOULDER_JOINTS, TORSO, NORMAL_WOMAN_ATTRIBUTE, OPTIONAL, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, PRINT_ATTRIBUTE, ROLE, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SITE } from "./dummy-rig.ts";
 import { DOLL_DEPTH_NODE_PATCH, DOLL_LOOK, DOLL_NODE_PATCH, DOLL_SHADOW, dollInputsOf, SKIN_SSS } from "./dummy-shader.ts";
 import { FACE_RELIEF, faceReliefMap, PRINT_CELL, PRINT_CELLS, PRINT_TEXELS, printMap } from "./dummy-texture.ts";
 import { KNIT_PULL } from "./dummy-wear.ts";
@@ -97,6 +98,16 @@ function restOf(row: RowReader, slot: Int, held: HeldValues, { a, b, role, flags
   return { position: held.hold(personShaped(held, { p: own, n: normal, role, a, b, w: bones.z, wrapped }, person, row(FACE_AT, slot).z, word, woman)), normal, own };
 }
 
+/** `dollSway`. A lane of 0 names a site too, and takes none of it. */
+function swayOf(row: RowReader, slot: Int, held: HeldValues, first: number, lane: Scalar, rest: Rgb): Rgb {
+  const pairs = held.hold(asNode(int(lane.mul(0.5)), "int"));
+  const site = pairs.add(first);
+  const lag = held.hold(row(asNode(site.add(ORBS_AT), "int"), slot));
+  const outward = held.hold(asNode(rest.xz.div(max(length(rest.xz), 0.0001)), "vec2"));
+  const push = select(site.equal(SITE.HAIR).or(site.equal(SITE.HEM)), max(lag.y, 0).mul(LOOSE_FLARE).sub(min(dot(lag.xz, outward), 0).mul(1 - LOOSE_INWARD)), 0);
+  return asNode(lag.xyz.add(vec3(outward.x, 0, outward.y).mul(push)).mul(lane.sub(float(pairs.mul(2)))), "vec3");
+}
+
 /** Each vertex rides bones a and b (weight on b), moved by the slot's bone transforms; clothes hang off the body where the slot's cuts put cloth; a vertex the build does not draw collapses to a point. */
 function skinnedFrom(row: RowReader, slot: Int, wrapped: Scalar | null = null): Skinned {
   const bones = attribute(BONES_ATTRIBUTE, "vec4");
@@ -113,7 +124,7 @@ function skinnedFrom(row: RowReader, slot: Int, wrapped: Scalar | null = null): 
   const cuts = row(CUTS_AT, slot);
   const hung = select(marked(flags, BUILD.PORTLY), vec2(shapePortly.w, normalPortly.w), vec2(shapeWoman.w, normalWoman.w));
   const hangs = select(role.equal(ROLE.ARM), flagged.z.mul(step(cuts.x, positionGeometry.y)), select(role.equal(ROLE.LEGS), flagged.w.mul(step(cuts.y, positionGeometry.y)), flagged.z));
-  const rest = held.hold(asNode(shaped.add(hangs.mul(vec3(hung.x, 0, hung.y))).add(roleKind.z.mul(row(ORBS_AT, slot).xyz)).add(roleKind.w.mul(row(ORBS_AT + 1, slot).xyz)), "vec3"));
+  const rest = held.hold(asNode(shaped.add(hangs.mul(vec3(hung.x, 0, hung.y))), "vec3"));
   const qa = held.hold(row(a.mul(2).add(1), slot));
   const qb = held.hold(row(b.mul(2).add(1), slot));
   const pa = row(a.mul(2), slot).xyz.add(turnBy(qa, rest));
@@ -134,7 +145,8 @@ function skinnedFrom(row: RowReader, slot: Int, wrapped: Scalar | null = null): 
   const joint = select(b.equal(LEFT_ARM), vec3(...SHOULDER_JOINTS[0]), vec3(...SHOULDER_JOINTS[1]));
   const turned = row(0, slot).xyz.add(turnBy(qt, joint)).add(turnBy(qm, rest.sub(joint)));
   const corrected = held.hold(blends.and(share.greaterThan(0)));
-  const position = select(shown, select(corrected, mix(plainPosition, turned, share), plainPosition), vec3(0));
+  const sway = turnBy(qt, swayOf(row, slot, held, LANE_FIRST[0], roleKind.z, rest).add(swayOf(row, slot, held, LANE_FIRST[1], roleKind.w, rest)));
+  const position = select(shown, select(corrected, mix(plainPosition, turned, share), plainPosition).add(sway), vec3(0));
   const normal = select(corrected, normalize(mix(plainNormal, turnBy(qm, shapedNormal), share)), plainNormal);
   return { position: asNode(position, "vec3"), normal: asNode(normal, "vec3"), own, held };
 }

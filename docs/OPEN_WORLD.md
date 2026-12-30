@@ -378,6 +378,10 @@ civilian within `FAR_DRAW` of the eye.
   each, about one in seven a double one, each a pure draw of the person's number and the dummies' clock, so slow motion slows them too.
   Asleep the eyes are shut; whoever is down, thrown or slumped in a seat keeps them open and still. How far the lids are shut rides in the
   row's hair colour texel (its w), which the paint reads anyway; it is written with the head's pose, so no row is sent more often.
+- **Hair, jackets and flesh trail the body** (`dummy-jiggle.ts`, every full `DummyMesh` body): long hair, a suit jacket's skirt, a woman's bust, and the belly with the seat are five particles a figure (`SITE`), each on a
+  damped spring from the torso, worked out exactly for the frame's length, so they swing alike at every frame rate and in slow motion. A vertex takes its share of its particle's lag in the vertex shader (`swayWeights`, `dollSway`).
+  Hair and skirts fall toward the ground whichever way up somebody is, trail in the air they move through and stream in a storm's wind; nothing shows of flesh at a calm walk, and a hit or a landing is one short wave, most on
+  the heavy, a hint on the slim. Nobody under 18 has flesh that moves. It is whole within 7 m of the eye, gone past 11.5 m, and never on a phone or on the coarse street body.
 - **Drawn**: a near dummy adds `headYaw`, `headPitch` and `torsoTwist` to the clip's channels before its solves (`applyGaze`) and
   carries the eye turn in its pose row (the orb texels' w, `DummyMesh.eyes`): the fragment warps the face print round each pupil
   (`dollEyes`: a Gaussian 3 by 1.5 texels, the iris moved by a 12 mm eyeball's arc), so the lids stay and the iris moves; the painted
