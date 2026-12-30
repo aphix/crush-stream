@@ -5,7 +5,7 @@ import type { DeformableCar } from "../../vehicle/car.ts";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
 import { packCity } from "./city-snapshot.ts";
 import { tickAt } from "./civilian-clock.ts";
-import { ACTIVITY, ACTIVITY_SECONDS, isHandInHand } from "./civilian-activity.ts";
+import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, NEVER_TICK, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { carGap, punchGap } from "./civilian-contact.ts";
 import {
@@ -379,13 +379,38 @@ export class CivilianCrowd {
     for (let at = 0; at < due; at++) this.log.logHostEvent(EVENT_KIND.crime, this.crimesDue[at]!, tick / DECISION_HZ);
   }
 
-  /** A body ahead of whoever pushes a pram joins those on foot, for people to walk round. */
+  /** A body ahead of whoever pushes a pram, where the front steps let her be drawn, joins those on foot, for people to walk round. */
   private addPrams(): void {
-    const { activity, shown, yaw } = this.poses;
+    const { x, z, activity, shown, yaw } = this.poses;
     const { brainX, brainZ, velocityX, velocityZ } = this.separation;
+    const { laneWalking, wayX, wayZ } = this.placing;
     for (let resident = 0; resident < this.separation.capacity; resident++) {
       if (activity[resident] !== ACTIVITY.pushPram || shown[resident] === 0) continue;
-      this.walkers.addBody(brainX[resident]! + PRAM_AHEAD * detSin(yaw[resident]!), brainZ[resident]! + PRAM_AHEAD * detCos(yaw[resident]!), velocityX[resident]!, velocityZ[resident]!);
+      x[resident] = brainX[resident]!;
+      z[resident] = brainZ[resident]!;
+      if (laneWalking[resident] === 1) this.stoops?.keepOut(x, z, resident, wayX, wayZ);
+      this.walkers.addBody(x[resident]! + PRAM_AHEAD * detSin(yaw[resident]!), z[resident]! + PRAM_AHEAD * detCos(yaw[resident]!), velocityX[resident]!, velocityZ[resident]!);
+    }
+  }
+
+  /** Of every two who go hand in hand, the longer of their moves from (`fromX`, `fromZ`) to (`toX`, `toZ`) goes to both: they stay side by side, and no farther off than one alone may be. */
+  private moveTogether(fromX: Float32Array, fromZ: Float32Array, toX: Float32Array, toZ: Float32Array): void {
+    const { activity, partner, shown } = this.poses;
+    for (let child = 0; child < this.separation.capacity; child++) {
+      if (activity[child] !== ACTIVITY.ledByHand || shown[child] === 0) continue;
+      const lead = partner[child]!;
+      if (lead < 0 || shown[lead] === 0 || activity[lead] !== ACTIVITY.leadChild) continue;
+      const childX = toX[child]! - fromX[child]!;
+      const childZ = toZ[child]! - fromZ[child]!;
+      const leadX = toX[lead]! - fromX[lead]!;
+      const leadZ = toZ[lead]! - fromZ[lead]!;
+      if (childX * childX + childZ * childZ > leadX * leadX + leadZ * leadZ) {
+        toX[lead] = fromX[lead]! + childX;
+        toZ[lead] = fromZ[lead]! + childZ;
+      } else {
+        toX[child] = fromX[child]! + leadX;
+        toZ[child] = fromZ[child]! + leadZ;
+      }
     }
   }
 
@@ -409,7 +434,8 @@ export class CivilianCrowd {
     walkers.count = afoot;
     separation.now[0] = seconds;
     separation.resolve();
-    const { x, z, shown, onSpur, activity, partner } = this.poses;
+    this.moveTogether(separation.brainX, separation.brainZ, separation.drawX, separation.drawZ);
+    const { x, z, shown, onSpur } = this.poses;
     const { laneWalking, doorStanding, wayX, wayZ, spurLeft } = this.placing;
     const stoops = this.stoops;
     const { screens } = this.map;
@@ -417,11 +443,6 @@ export class CivilianCrowd {
       if (shown[resident] === 0) continue;
       x[resident] = separation.drawX[resident]!;
       z[resident] = separation.drawZ[resident]!;
-      const other = isHandInHand(activity[resident]!) ? partner[resident]! : NOT_A_CIVILIAN;
-      if (other >= 0 && shown[other] === 1) {
-        x[resident] = x[resident]! + separation.drawX[other]! - separation.brainX[other]!;
-        z[resident] = z[resident]! + separation.drawZ[other]! - separation.brainZ[other]!;
-      }
       if (screens !== undefined && separation.fixed[resident] === 0) keepOffScreens(screens, x, z, resident, separation.brainX, separation.brainZ);
       if (stoops === null) continue;
       if (laneWalking[resident] === 1) stoops.keepOut(x, z, resident, wayX, wayZ);
@@ -430,6 +451,7 @@ export class CivilianCrowd {
         stoops.keepOn(x, z, resident, pushed ? BODY_GAP : 0);
       } else if (onSpur[resident] === 1 && spurLeft[resident]! >= 0) stoops.leadOut(x, z, resident, spurLeft);
     }
+    this.moveTogether(separation.drawX, separation.drawZ, x, z);
     this.noteContacts(seconds);
     this.writeActivity(seconds);
     this.writeHeld(seconds);
