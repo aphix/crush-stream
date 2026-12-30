@@ -1,10 +1,10 @@
 import { detCos, detSin } from "../../kernel/physics-core.js";
-import { PREFABS } from "../catalog.ts";
+import { PREFABS, type PrefabId } from "../catalog.ts";
 import { PREFAB, SURFACE } from "../constants.ts";
 import type { TrackJson } from "../track-schema.ts";
 import { buildingHeight } from "./interior-kinds.ts";
-import { FACING, LOOP_CORNER_RADIUS, WALL_THICKNESS } from "./openworld-constants.ts";
-import { drawnHalf } from "./openworld-facade-solids.ts";
+import { FACING, LOOP_CORNER_RADIUS } from "./openworld-constants.ts";
+import { DOOR, drawnHalf, STOOP } from "./openworld-facade-solids.ts";
 import { QUARTER_TURN } from "./openworld-fabric-constants.ts";
 import type { Area, BlockPlan, Geometry, LotPlan, Lots, Rect } from "./openworld-layout.ts";
 import { homeStyleOf, yardsOf } from "./openworld-lots.ts";
@@ -19,10 +19,13 @@ type EyeWall = TrackJson["environment"]["eyeWalls"][number];
 const STOREYS = { least: 3, most: 4 } as const;
 /** Paving out here is one slab a block's side, as high as the slabs inside. */
 const SLAB_HEIGHT = 0.06;
-/** Concrete blocks close a street where the cars' invisible wall crosses it: so long (m), and this clear of the wall. */
-const BLOCK_LENGTH = 2;
-const BLOCK_CLEAR = 0.6;
-const BLOCK_SIZE = [0.64, 0.9, BLOCK_LENGTH] as const;
+/** Concrete blocks close a street where the cars' invisible wall crosses it, about this long, this thick and high (m); arrow boards behind them, this far from its middle and behind the wall's face, send a driver round the corner. */
+const BLOCK = { long: 2, thick: 0.64, high: 0.9 } as const;
+const ARROW = { across: 3, behind: 1.2 } as const;
+/** The board fence across a block's yards, where the wall stands (m). */
+const YARD_FENCE = { thick: 0.1, high: 2.2 } as const;
+/** How far (m) the steps under a street door come out from the house. */
+const STEP_RUN = 1.2;
 
 /** The board that is a row's street doors stands this far (m) in from the wall's face. */
 const DOORS_INSET = 0.12;
@@ -36,15 +39,28 @@ const shellOf = ({ x, z, yaw, storeys, style }: House, geometry: Geometry): Beyo
 
 function doorsOf(row: readonly House[], { houseDepth, lotFrontage }: Geometry): BeyondProp {
   const [first, last] = [row[0]!, row[row.length - 1]!];
-  const [depth, height] = PREFABS[PREFAB.rowDoors].size;
+  const [depth, height] = PREFABS[PREFAB.boards].size;
   const out = drawnHalf(houseDepth) - DOORS_INSET;
   return {
-    prefab: PREFAB.rowDoors,
+    prefab: PREFAB.boards,
     x: (first.x + last.x) / 2 + detCos(first.yaw) * out,
     z: (first.z + last.z) / 2 - detSin(first.yaw) * out,
     yaw: first.yaw,
     scale: 1,
     size: [depth, height, row.length * lotFrontage],
+  };
+}
+
+/** The stone steps under a house's street door, from the sidewalk to the sill. */
+function stepOf({ x, z, yaw }: House, { houseDepth }: Geometry): BeyondProp {
+  const out = drawnHalf(houseDepth) + STEP_RUN / 2;
+  return {
+    prefab: PREFAB.stoneStep,
+    x: x + detCos(yaw) * out + detSin(yaw) * DOOR.across,
+    z: z - detSin(yaw) * out + detCos(yaw) * DOOR.across,
+    yaw,
+    scale: 1,
+    size: [STEP_RUN, STOOP.sill, STOOP.width],
   };
 }
 
@@ -96,6 +112,9 @@ function streetsOf(geometry: Geometry): BeyondStreet[] {
   ];
 }
 
+/** Whether somebody in the city can see the doors of `plan`'s `face`: not those of the outer row that look away from it. */
+const looksIn = ({ centreZ }: BlockPlan, face: LotPlan["face"], { halfZ }: Geometry): boolean => Math.abs(centreZ) < halfZ || (face === "south") === centreZ < 0;
+
 /** Whole lots centred on 0, their middles along a row `length` m long. */
 function lotsAlong(length: number, frontage: number): number[] {
   const count = Math.floor(length / frontage);
@@ -134,15 +153,28 @@ function closingRows(geometry: Geometry): { rows: House[][]; grounds: Rect[]; si
   return { rows: closing, grounds, sidewalks };
 }
 
-/** Concrete blocks across every street where the play area's wall stands. */
-function roadblocks(geometry: Geometry): BeyondProp[] {
-  const { streetX, streetZ, halfX, halfZ, carriageway } = geometry;
-  const off = WALL_THICKNESS + BLOCK_CLEAR;
-  const block = (x: number, z: number, yaw: number): BeyondProp => ({ prefab: PREFAB.barrierBlock, x, z, yaw, scale: 1, size: [...BLOCK_SIZE] });
-  const across = lotsAlong(carriageway, BLOCK_LENGTH);
+/** What closes a street `width` m wide between its houses: blocks whose face is the wall's, `at` m along it, and the arrow boards behind them. */
+function roadClosed(width: number, stand: (prefab: PrefabId, at: number, behind: number, yaw: number, size?: BeyondProp["size"]) => BeyondProp): BeyondProp[] {
+  const count = Math.ceil(width / BLOCK.long);
+  const long = width / count;
+  return [
+    ...lotsAlong(count, 1).map((at) => stand(PREFAB.barrierBlock, at * long, BLOCK.thick / 2, 0, [BLOCK.thick, BLOCK.high, long])),
+    // The board's arrow points along its local -z.
+    ...[-1, 1].map((side) => stand(PREFAB.chevron, side * ARROW.across, ARROW.behind, side < 0 ? 0 : Math.PI)),
+  ];
+}
+
+/** What stands on the play area's wall wherever no house does, so nobody runs into thin air: the closed streets, and a fence across the yards of the blocks to the west and east. */
+function edgeOf(geometry: Geometry, outer: readonly BlockPlan[]): BeyondProp[] {
+  const { streetX, streetZ, halfX, halfZ, faceToFace, setback, blockDepth, houseDepth } = geometry;
+  const yards = blockDepth - 2 * (setback + houseDepth);
+  const fence = [YARD_FENCE.thick, YARD_FENCE.high, yards] satisfies BeyondProp["size"];
   return [-1, 1].flatMap((way) => [
-    ...streetX.flatMap((x) => across.map((at) => block(x + at, way * (halfZ + off), QUARTER_TURN))),
-    ...streetZ.flatMap((z) => across.map((at) => block(way * (halfX + off), z + at, 0))),
+    ...streetX.flatMap((x) => roadClosed(faceToFace, (prefab, at, behind, yaw, size) => ({ prefab, x: x + at, z: way * (halfZ + behind), yaw: yaw + QUARTER_TURN, scale: 1, size }))),
+    ...streetZ.flatMap((z) => roadClosed(faceToFace + 2 * setback, (prefab, at, behind, yaw, size) => ({ prefab, x: way * (halfX + behind), z: z + at, yaw, scale: 1, size }))),
+    ...outer
+      .filter(({ centreX, centreZ }) => centreX * way > halfX && Math.abs(centreZ) < halfZ)
+      .map(({ centreZ }): BeyondProp => ({ prefab: PREFAB.boards, x: way * (halfX + YARD_FENCE.thick / 2), z: centreZ, yaw: 0, scale: 1, size: fence })),
   ]);
 }
 
@@ -152,14 +184,16 @@ const paintOf = (areas: readonly Area[]): Beyond["paint"] => areas.map(({ surfac
 export function outskirtsOf({ geometry, outer }: Pick<Lots, "geometry" | "outer">): { beyond: Beyond; eyeWalls: EyeWall[] } | null {
   if (outer.length === 0) return null;
   const closing = closingRows(geometry);
-  const rows = [...outer.flatMap((plan) => [rowOfFace(plan, "north"), rowOfFace(plan, "south")]), ...closing.rows];
+  const near = outer.flatMap((plan) => [rowOfFace(plan, "north"), rowOfFace(plan, "south")]);
+  const seen = outer.flatMap((plan) => (["north", "south"] as const).filter((face) => looksIn(plan, face, geometry)).flatMap((face) => rowOfFace(plan, face)));
+  const rows = [...near, ...closing.rows];
   const sidewalks = [...outer.flatMap((plan) => sidewalkRound(plan, geometry)), ...closing.sidewalks].filter((ground) => isPastWalls(ground, geometry));
   const grounds = [...outer.flatMap((plan) => [faceGround(plan, "north"), faceGround(plan, "south")]), ...closing.grounds];
   return {
     beyond: {
       streets: streetsOf(geometry),
       paint: paintOf(outer.flatMap((plan) => [{ surface: SURFACE.asphalt, ...plan.alley! }, ...yardsOf(plan)])),
-      props: [...rows.flat().map((house) => shellOf(house, geometry)), ...rows.map((row) => doorsOf(row, geometry)), ...sidewalks.map(slabOver), ...roadblocks(geometry)],
+      props: [...rows.flat().map((house) => shellOf(house, geometry)), ...rows.map((row) => doorsOf(row, geometry)), ...seen.map((house) => stepOf(house, geometry)), ...sidewalks.map(slabOver), ...edgeOf(geometry, outer)],
     },
     eyeWalls: grounds.map(eyeWallOver),
   };

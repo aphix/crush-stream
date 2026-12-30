@@ -72,8 +72,8 @@ describe("given a race course's tree", () => {
     expect(courseTreeOf(tree(0, 0, { prefab: PREFAB.rock }), undefined, BIOME.park, false)).toBeNull();
   });
 
-  it("when each course's wood is asked for, then the figure eight and the rally have one and the paved courses none", () => {
-    for (const id of ["figure-8", TRACK_ID.rally]) expect(jsonOf(id).scatter.some((scatter) => scatter.drawn), id).toBe(true);
-    for (const id of [TRACK_ID.city, TRACK_ID.oval, TRACK_ID.nationalMall]) expect(jsonOf(id).scatter.some((scatter) => scatter.drawn), id).toBe(false);
+  it("when each course's wood is asked for, then the figure eight, the rally and the oval have one and the city, the Mall and the desert none", () => {
+    for (const id of ["figure-8", TRACK_ID.rally, TRACK_ID.oval]) expect(jsonOf(id).scatter.some((scatter) => scatter.drawn), id).toBe(true);
+    for (const id of [TRACK_ID.city, TRACK_ID.stunt, TRACK_ID.nationalMall]) expect(jsonOf(id).scatter.some((scatter) => scatter.drawn), id).toBe(false);
   });
 });

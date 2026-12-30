@@ -5,7 +5,7 @@ import { CAT_COAT, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { createCrowdPoses, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { DogPlacing } from "../ai/civilians/dog-spot.ts";
 import { AnimalArt } from "./animal-art.ts";
-import { ANIMAL_RIG, ANIMAL_TURNS, animalGeometry, PART, ROLE } from "./animal-figure.ts";
+import { ANIMAL_RIG, ANIMAL_TURNS, type AnimalFigures, animalGeometry, PART, ROLE } from "./animal-figure.ts";
 import { ANIMAL_SHAPES } from "./animal-shapes.ts";
 import { animalPoint, type AnimalPose, drawnAnimal, drawnSoles, drawnVertices, legGap, strideAt } from "./animal-figure.test-util.ts";
 import { DOOR, STOOP } from "../world/openworld/openworld-facade-solids.ts";
@@ -115,12 +115,13 @@ describe("given the open world's cats and dogs on the street", () => {
 
   // mutation: sed -i 's/^      this.write(kind, (look \& LOOK.hashMask) % kind.coatCount, _turn);/      this.write(kind, (look \& LOOK.hashMask) % kind.coatCount, null);/' src/game/present/animal-art.ts
   it.each([
-    ["cat", SPECIES.cat],
-    ["dog", SPECIES.dog],
-  ])("when a %s is flung and then lies, then it is drawn as its body is: its trunk there and each paw at the end of the body's leg, none of it in the ground", async (_, species) => {
+    ["cat", SPECIES.cat, 5, 1],
+    ["dog", SPECIES.dog, 5, 1],
+    ["kitten", SPECIES.cat, 0, 0.55],
+  ])("when a %s is flung and then lies, then it is drawn as its body is, as big as it is: its trunk there and each paw at the end of the body's leg, none of it in the ground", async (_, species, age, share) => {
     const system = await flatSystem();
     try {
-      const look = { ...driverLook(0, 0), species, who: lookWord(species, 1) };
+      const look = { ...driverLook(0, 0), species, age, who: lookWord(species, 1) };
       system.setCapacity(8);
       const slot = system.startWalker(new THREE.Vector3(7, 0, 8), 0.7, { cop: false, look }, 4);
       const art = new AnimalArt(SPOTS.length);
@@ -137,6 +138,7 @@ describe("given the open world's cats and dogs on the street", () => {
       for (const seconds of [0.25, 3]) {
         run(seconds);
         expect(figures.mesh.count, "one figure").toBe(1);
+        expect(new THREE.Vector3().setFromMatrixScale(new THREE.Matrix4().fromArray(figures.matrices, 0)).x, "its size to a grown one's").toBeCloseTo(share, 5);
         const { bodies, rig, size } = system["dolls"][slot]!;
         const endOf = (part: number): THREE.Vector3 => {
           const at = bodies[part]!.translation();
@@ -265,6 +267,24 @@ describe("given a cat and a dog at a kerb", () => {
     for (const species of SPECIES_BOTH) {
       for (const [x, ground] of [[1, KERB], [-1, 0]] as const) {
         const figures = drawnAnimal(species, x, 0, Math.PI / 2, { share: 0.25, frames: 120 });
+        for (const [paw, sole] of drawnSoles(figures, species).entries()) expect(Math.abs(sole.y - ground), `species ${species} at x ${x}, paw ${paw}: error (m)`).toBeLessThan(2 * MM);
+      }
+    }
+  });
+
+  // mutation: sed -i 's/^      PAWS\[paw\] = (SPOT\[AT_ANSWER\]! - PLACE\[AT.y\]!) \/ PLACE\[AT.size\]!;/      PAWS[paw] = SPOT[AT_ANSWER]! - PLACE[AT.y]!;/' src/game/present/animal-art.ts
+  it("when a kitten and a puppy stand there, then they are 0.55 as tall as a grown one, and their paws too are on the pavement's height and on the road's within two millimetres", () => {
+    setGround(kerbGround());
+    const top = (figures: AnimalFigures, species: number): number => {
+      let highest = -Infinity;
+      drawnVertices(figures, species, (_part, _role, _vertex, point) => void (highest = Math.max(highest, point.y)));
+      return highest;
+    };
+    for (const species of SPECIES_BOTH) {
+      const grown = top(drawnAnimal(species, -1, 0, Math.PI / 2, { speed: 1, frames: 120 }), species);
+      expect(top(drawnAnimal(species, -1, 0, Math.PI / 2, { speed: 1, frames: 120, age: 0 }), species) / grown, `species ${species}: its height to a grown one's`).toBeCloseTo(0.55, 2);
+      for (const [x, ground] of [[1, KERB], [-1, 0]] as const) {
+        const figures = drawnAnimal(species, x, 0, Math.PI / 2, { share: 0.25, frames: 120, age: 0 });
         for (const [paw, sole] of drawnSoles(figures, species).entries()) expect(Math.abs(sole.y - ground), `species ${species} at x ${x}, paw ${paw}: error (m)`).toBeLessThan(2 * MM);
       }
     }

@@ -116,7 +116,7 @@ export function strideAt(shape: AnimalShape, share: number): number {
 }
 
 /** One animal of `species` at (x, z) facing `yaw` walking at `speed` m/s (the species' full walk by default), its stride at `share` of a stride and its feet `feetY` up, drawn for `frames` frames over `stoops`, the way the crowd would pose it: the figures drawn. */
-export function drawnAnimal(species: number, x: number, z: number, yaw: number, options: { share?: number; speed?: number; feetY?: number; stoops?: Stoops | null; frames?: number; art?: AnimalArt } = {}): AnimalFigures {
+export function drawnAnimal(species: number, x: number, z: number, yaw: number, options: { share?: number; speed?: number; feetY?: number; stoops?: Stoops | null; frames?: number; art?: AnimalArt; age?: number } = {}): AnimalFigures {
   const poses = createCrowdPoses(1);
   poses.shown[0] = 1;
   poses.look[0] = ((species << LOOK.speciesShift) | CAT_COAT.orange) >>> 0;
@@ -126,6 +126,7 @@ export function drawnAnimal(species: number, x: number, z: number, yaw: number, 
   poses.speed[0] = options.speed ?? SPECIES_SPEED[species]!;
   poses.stride[0] = strideAt(ANIMAL_SHAPES[species]!, options.share ?? 0);
   poses.feetY[0] = options.feetY ?? 0;
+  if (options.age !== undefined) poses.age[0] = options.age;
   const art = options.art ?? new AnimalArt(1);
   art.stoops = options.stoops ?? null;
   for (let frame = 0; frame < (options.frames ?? 60); frame++) art.update(poses, 0, 0, IN_SIGHT, 1 / FRAME_HZ);

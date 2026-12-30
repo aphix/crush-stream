@@ -150,6 +150,13 @@ export function isFuneralDay(state: CityState, resident: number, tick: number): 
   return begins !== NEVER_TICK && dayOf(begins, state.startHour) === dayOf(tick, state.startHour);
 }
 
+/** Whether the funeral `resident` is asked to is held today, whatever the hour: she is dressed for it from morning till night. */
+export function isFuneralToday(state: CityState, resident: number, tick: number): boolean {
+  const serial = intAt(state, resident, RESIDENT_INT.funeral);
+  if (serial === NO_PLACE || serial < state.graveCount - GRAVE_MAX) return false;
+  return dayOf(state.graves[graveRow(serial) + GRAVE_FIELD.funeralTick]!, state.startHour) === dayOf(tick, state.startHour);
+}
+
 /** The tick `resident` is back at the gate of `graveyard` from the funeral she is asked to at `tick`. */
 export function funeralOverTick(state: CityState, resident: number, graveyard: number, tick: number): number {
   return funeralEnd(funeralOf(state, resident, tick)) + graveWalkTicks(state, resident, graveyard);

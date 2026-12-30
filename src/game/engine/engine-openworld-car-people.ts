@@ -5,7 +5,7 @@ import { colouringOf } from "../ai/civilians/civilian-descent.ts";
 import { residentDraws } from "../ai/civilians/civilian-draws.ts";
 import { lookOf } from "../ai/civilians/civilian-look-word.ts";
 import { marksWord } from "../ai/civilians/civilian-marks.ts";
-import { WINTER_WEAR } from "../ai/civilians/winter-wear.ts";
+import { OUTING_WEAR } from "../ai/civilians/winter-wear.ts";
 import { drawnAgeOf, isNamed } from "../ai/civilians/civilian-state.ts";
 import { isOutOfCar } from "../ai/civilians/out-of-car.ts";
 import { canDriveAbout, CarsAboard, isUnseenInside, stayLeft } from "../ai/civilians/society-aboard.ts";
@@ -201,7 +201,7 @@ export class CarPeople {
     const { state, crowdSeconds, poses } = this.crowd!;
     const look = lookOf(state.seed, state.ints, resident * RESIDENT_INT_STRIDE);
     const tick = tickAt(crowdSeconds);
-    const marks = marksWord(state, resident, tick) | (poses.marks[resident]! & WINTER_WEAR);
+    const marks = marksWord(state, resident, tick) | (poses.marks[resident]! & OUTING_WEAR);
     const age = drawnAgeOf(state, resident, dayOf(tick, state.startHour));
     const kept = this.dresses.get(resident);
     if (kept !== undefined && kept.look === look && kept.marks === marks && kept.dress.age === age) return kept.dress;

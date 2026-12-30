@@ -29,6 +29,12 @@ export abstract class NetTransport {
   /** To one peer, else to all; `reliable` on an ordered reliable channel. `data` may be a view of a reused buffer: send copies it. */
   abstract send(data: Uint8Array<ArrayBuffer>, to?: string, reliable?: boolean): void;
   abstract peers(): readonly NetPeer[];
+
+  /** Whether the room's roster still names peer `id`, whatever the state of the link to him: one who closed the room is off it, one whose link stalls is not. */
+  isListed(id: string): boolean {
+    return this.peers().some((peer) => peer.id === id);
+  }
+
   abstract close(): void;
 }
 

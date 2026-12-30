@@ -38,6 +38,7 @@ import { carSeatOf } from "../ai/civilians/society-cars.ts";
 import { areChildrenAlone } from "../ai/civilians/society-children.ts";
 import { isDogWaiting } from "../ai/civilians/society-dog-walks.ts";
 import { radioRole } from "../ai/civilians/feed-signs.ts";
+import { isMourning } from "../ai/civilians/society-family.ts";
 import { successionOf } from "../ai/civilians/society-heirs.ts";
 import { shiftStartOf } from "../ai/civilians/society-hours.ts";
 import { isOnWhim, optionName, optionText } from "../ai/civilians/society-ideas.ts";
@@ -162,7 +163,8 @@ function homeText({ state, resident }: Subject): string {
 }
 
 function marksText({ state, resident, tick }: Subject): string | null {
-  const word = marksWord(state, resident, tick);
+  // Mourning is told by her clothes only once she has changed out of sight; the panel says it at once.
+  const word = marksWord(state, resident, tick) | (isMourning(state, resident, tick) ? MARK.mourning : 0);
   // The cast holds: Object.keys lists exactly the table's keys.
   const shown = (Object.keys(MARK) as (keyof typeof MARK)[]).filter((mark) => (word & MARK[mark]) !== 0);
   return shown.length === 0 ? null : shown.map((mark) => MARK_WORDS[mark]).join(", ");

@@ -29,7 +29,8 @@ const EXCLUDED: readonly string[] = [
   PREFAB.invisibleWall,
   PREFAB.roofSlab,
   PREFAB.buildingShell,
-  PREFAB.rowDoors,
+  PREFAB.boards,
+  PREFAB.stoneStep,
   // The open world's street kit: its own street's furniture (`prefabs-street.ts`), shown by the street rows' sprites in the gallery.
   PREFAB.bench, PREFAB.bikeRack, PREFAB.litterBin, PREFAB.parkingMeter, PREFAB.hydrant, PREFAB.cafeSet, PREFAB.busShelter, PREFAB.busStopSign, PREFAB.newsBox, PREFAB.streetSign,
   PREFAB.bollard, PREFAB.cellarDoor, PREFAB.hoopFence, PREFAB.pavilion, PREFAB.plaza,
@@ -104,9 +105,9 @@ describe("given the showcase prop gallery", () => {
 });
 
 describe("given the showcase's whole set: the gallery, the props the number keys throw and the far block past them", () => {
-  it("when the catalog's prefabs are looked for, then every one stands somewhere in the set but the wall nothing is drawn for, a building's roof and the board behind a row's doorways, so a kind added to the game and not to the showcase fails here", () => {
+  it("when the catalog's prefabs are looked for, then every one stands somewhere in the set but the wall nothing is drawn for, a building's roof and the boards and steps of the city's outskirts, so a kind added to the game and not to the showcase fails here", () => {
     const standing = new Set([...SHOWCASE_PROPS, ...showcaseFar().placed].map((p) => p.prefab));
-    expect(PREFAB_IDS.filter((id) => !standing.has(id)).join(), "catalog prefabs standing nowhere in the showcase").toBe([PREFAB.invisibleWall, PREFAB.roofSlab, PREFAB.rowDoors].join());
+    expect(PREFAB_IDS.filter((id) => !standing.has(id)).join(), "catalog prefabs standing nowhere in the showcase").toBe([PREFAB.invisibleWall, PREFAB.roofSlab, PREFAB.boards, PREFAB.stoneStep].join());
   });
 });
 

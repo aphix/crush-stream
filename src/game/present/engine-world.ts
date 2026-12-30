@@ -473,7 +473,7 @@ export class WorldStage {
     return mixScalar(this.lit.env, SUNSET.env, this.dark.env, this.warm, this.depth) * this.envGain * this.under("env");
   }
 
-  /** Where a race's moon is drawn (rad from −z toward +x). */
+  /** Where a race's moon stands and shines from (rad from −z toward +x). */
   private moonBearing = SUN_BEARING;
 
   /** The palette night darkens to: a race's moonlit one, else the city's and the sandbox's. */
@@ -534,7 +534,7 @@ export class WorldStage {
   look(light: Daylight | null, sky?: string, moonBearing = SUN_BEARING): void {
     this.day = courseDay(light, sky);
     this.moonBearing = moonBearing;
-    if (light?.sunAt) this.sunOffset.fromArray(light.sunAt);
+    if (light?.sunAt && this.dark !== MOONLIT) this.sunOffset.fromArray(light.sunAt);
     else this.restoreSun();
     this.aimSun();
     this.sun.position.copy(this.sunOffset);
@@ -578,7 +578,7 @@ export class WorldStage {
 
   /** The light's place for the time of day, or for the cycle's hour: where `look` and `setTime` put it back. */
   private restoreSun(): void {
-    if (this.dayHour === null) sunOffset(this.time, this.sunOffset);
+    if (this.dayHour === null) offsetAt(sunElevation(this.time), this.sunOffset, this.dark === MOONLIT ? this.moonBearing : SUN_BEARING);
     else offsetAt(this.cycleElevation, this.sunOffset);
   }
 

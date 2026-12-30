@@ -158,7 +158,9 @@ function callPolice(state: CityState, host: number, fan: number, tick: number): 
     return;
   }
   noteEvent(state, host, EVENT_CODE.radioFined, NO_PLACE, tick);
-  state.ints[host * RESIDENT_INT_STRIDE + RESIDENT_INT.purse]! -= RENT / 2;
+  // What she owes is not the police's: a fine takes only what she has.
+  const row = host * RESIDENT_INT_STRIDE + RESIDENT_INT.purse;
+  if (state.ints[row]! > 0) state.ints[row] = Math.max(0, state.ints[row]! - RENT / 2);
   markDirty(state, host);
 }
 

@@ -157,6 +157,11 @@ class Link extends NetTransport {
     return out;
   }
 
+  override isListed(id: string): boolean {
+    const end = this.hub.ends.get(id);
+    return end !== undefined && !end.closed && !this.hub.unlisted.has(id);
+  }
+
   close(): void {
     this.closed = true;
   }

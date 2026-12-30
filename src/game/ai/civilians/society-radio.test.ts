@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
+import { packCity, takeCity } from "./city-snapshot.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { dayOf } from "./civilian-clock.ts";
 import { NO_PLACE, PURPOSE, RADIO_BLOCKS, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
@@ -136,6 +137,25 @@ describe("given signatures against the radio and more people against it than for
       expect(hostOnAir(state, tick + hours * TICKS_PER_GAME_HOUR), `on the air ${hours} h later`).toBe(NO_PLACE);
     }
     expect(isRadioDark(state, tick + 50 * TICKS_PER_GAME_HOUR), "dark 50 h later").toBe(false);
+  });
+
+  // mutation: sed -i 's/^  if (state.ints\[row\]! > 0) state.ints\[row\] = Math.max(0, state.ints\[row\]! - RENT \/ 2);/  state.ints[row]! -= RENT \/ 2;/' src/game/ai/civilians/society-radio.ts
+  it("when she already owes four coins, then the fine takes nothing, and a guest still takes the city", () => {
+    const state = createCityState(2, map, 150);
+    const host = holderOf(state, radioRole(state));
+    tireOut(state);
+    const purse = host * RESIDENT_INT_STRIDE + RESIDENT_INT.purse;
+    state.ints[purse] = -4;
+    untilPolice(state, () => {
+      for (const resident of neighbours(state)) if (sideOf(state, resident, host, 0) === 1) state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.place] = map.places.findIndex((place) => place.name === "Moore St Police Station");
+    });
+    expect(historyLines(state, host).join("; "), "control: she was fined").toContain("fine");
+    expect(state.ints[purse], "her purse").toBe(-4);
+    // Her purse in a city that has run and whose other rows nobody staged.
+    const run = createCityState(2, map, 150);
+    runTicks(run, 10);
+    run.ints[purse] = state.ints[purse]!;
+    expect(typeof takeCity(createCityState(2, map, 150), packCity(run, new Float64Array(0))), "what the guest answers").not.toBe("string");
   });
 
   // mutation: sed -i 's/^  if (fan !== NO_PLACE \&\& goTo(/  if (fan === -9 \&\& goTo(/' src/game/ai/civilians/society-radio.ts
