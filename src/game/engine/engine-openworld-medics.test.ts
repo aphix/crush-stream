@@ -125,6 +125,15 @@ describe("given somebody down on a roof 9 m up and an ambulance loading for them
 });
 
 describe("given the hook has taken one of the two medics kneeling at a scene", () => {
+  // mutation: sed -i '/^    this.poses.shown\[medic\] = 0;/d' src/game/engine/engine-openworld-medics.ts
+  it("when he is taken, then he is not drawn from that moment on, before any other step", () => {
+    const medics = new OpenWorldMedics({ update() {}, dispose() {} });
+    medics.setScene(DOWN.x, DOWN.z);
+    medics.place(AMBULANCE.loading, FRAME_DT);
+    medics.take(1);
+    expect(Array.from(medics.poses.shown), "medics drawn").toEqual([1, 0, 0, 0]);
+  });
+
   it("when the ambulance goes on loading, then he is not drawn and his partner still is", () => {
     const medics = new OpenWorldMedics({ update() {}, dispose() {} });
     medics.setScene(DOWN.x, DOWN.z);

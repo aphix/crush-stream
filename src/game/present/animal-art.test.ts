@@ -84,7 +84,7 @@ describe("given a dog that has long lain at rest", () => {
     return { art: new AnimalArt(1), poses };
   }
 
-  // mutation: sed -i 's/^      const ease = comesIntoSight ? 1 : this.ease;/      const ease = this.ease;/' src/game/present/animal-art.ts
+  // mutation: sed -i 's/^    const share = comesIntoSight ? 1 : this.ease;/    const share = this.ease;/' src/game/present/animal-art.ts
   it("when it comes into sight while the game is paused, then it lies there in the first frame and in the ones after", () => {
     const { art, poses } = resting();
     FIGURE_TIME.walk = 0;

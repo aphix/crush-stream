@@ -136,6 +136,7 @@ export class OpenWorldMedics {
   /** The hook took medic `medic` off his knees: he is drawn no more while the ambulance loads (the hook holds a dummy in his place), and is back at the next one. */
   take(medic: number): void {
     this.taken[medic] = 1;
+    this.poses.shown[medic] = 0;
   }
 
   /** Whether the hook has him off his knees at this scene. */

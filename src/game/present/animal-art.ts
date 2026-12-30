@@ -244,7 +244,7 @@ export class AnimalArt {
       this.sniffs = dogs.sniffs;
       this.drawRows(dogs.poses, this.residents, Math.min(dogs.poses.count, this.unseenSeconds.length - this.residents), sight);
       this.placeNecks(Math.min(dogs.poses.count, this.unseenSeconds.length - this.residents));
-      this.leashes.update(poses, dogs, this.gameSeconds);
+      this.leashes.update(poses, dogs, wallDt);
     }
     this.drawBodies();
     for (let at = 0; at < this.kinds.length; at++) this.finish(this.kinds[at]!);
@@ -306,10 +306,8 @@ export class AnimalArt {
       const unseen = sight.seenAtProbe() ? 0 : Math.min(HIDE_GRACE, this.unseenSeconds[resident]! + this.frameSeconds);
       this.unseenSeconds[resident] = unseen;
       if (unseen >= HIDE_GRACE) continue;
-      // Nobody saw it lie down: it lies there already, in a pause too.
-      const ease = comesIntoSight ? 1 : this.ease;
-      this.easePosture(poses, row, resident, species, ease);
-      this.easeTurns(poses, row, resident, species, ease);
+      this.easePosture(poses, row, resident, species, comesIntoSight);
+      this.easeTurns(poses, row, resident, species, comesIntoSight);
       const kind = this.kindOf(species);
       if (kind.drawn >= ANIMAL_SLOTS) continue;
       const shape = ANIMAL_SHAPES[species]!;
@@ -343,7 +341,8 @@ export class AnimalArt {
   }
 
   /** `TURNS` for resident `resident`: its head toward whoever pets it (away, when it does not like it) and its tail's swing, and its nose down where it sniffs, eased in and out. */
-  private easeTurns(poses: AnimalPoses, row: number, resident: number, species: number, ease: number): void {
+  private easeTurns(poses: AnimalPoses, row: number, resident: number, species: number, comesIntoSight: boolean): void {
+    const ease = comesIntoSight ? 1 : this.ease;
     const petted = this.clock < this.petUntil[resident]!;
     const liked = this.petLiked[resident] === 1;
     let turn = 0;
@@ -371,8 +370,9 @@ export class AnimalArt {
     return this.clock >= this.petUntil[resident]! && poses.activityClock[row]! >= LIE_AFTER_SECONDS[species]! ? POSTURE.lies : POSTURE.sits;
   }
 
-  /** Its posture eased into by `share` this frame, twice as fast with a hand on it. */
-  private easePosture(poses: AnimalPoses, row: number, resident: number, species: number, share: number): void {
+  /** Its posture eased into, twice as fast with a hand on it. Nobody saw one that comes into sight lie down: it lies there already, in a pause too. */
+  private easePosture(poses: AnimalPoses, row: number, resident: number, species: number, comesIntoSight: boolean): void {
+    const share = comesIntoSight ? 1 : this.ease;
     const petted = this.clock < this.petUntil[resident]!;
     const ease = petted ? share * (2 - share) : share;
     const posture = this.postureOf(poses, row, resident, species);
