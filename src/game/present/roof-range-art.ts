@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { MAT } from "../kernel/material-ids.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { fittingBox, type Roof, type RoofBox, roofPoint } from "../world/openworld/openworld-roofs.ts";
-import { BOARD_HEIGHT, CLUB_BAG, COURSE_RAIL, FELT_HEIGHT, HOLES, NET, NETS, type Patch, RANGE_BOARD, type RangeSite, TEES, WINDMILL, windmillTurn } from "../world/openworld/roof-range.ts";
+import { BOARD_HEIGHT, CLUB_BAG, COURSE_RAIL, FELT_HEIGHT, HOLES, MAT_HEIGHT, NET, NETS, type Patch, RANGE_BOARD, type RangeSite, TEES, WINDMILL, windmillTurn } from "../world/openworld/roof-range.ts";
 
 const TURF = 0x33703c;
 const TURF_EDGE = 0x24302a;
@@ -50,7 +50,7 @@ function netPieces(add: Add, x: number): void {
 
 function teePieces(add: Add, { mat, ball, bucket }: (typeof TEES)[number]): void {
   add(TURF_EDGE, { x0: mat.x0 - 0.04, x1: mat.x1 + 0.04, back0: mat.back0 - 0.04, back1: mat.back1 + 0.04 }, 0, 0.025);
-  add(TURF, mat, 0, 0.035);
+  add(TURF, mat, 0, MAT_HEIGHT);
   // The line of the ball, for whoever tees off next.
   add(WHITE, about(ball.x, mat.back1 - 0.25, 0.02, 0.15), 0, 0.037);
   add(BUCKET, about(bucket.x, bucket.back, 0.14), 0, 0.24);

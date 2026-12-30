@@ -11,6 +11,15 @@ import { rainsAt } from "./society-rain.ts";
 const ROUND_SECONDS = 14;
 const NEXT_MAT_SECONDS = 5;
 
+/** Her club is through the ball this long (s) into a swing. */
+export const STRIKE_SECONDS = 2.95;
+
+/** Which swing on mat `tee` crowd second `clock` falls in, counted from the city's first second. */
+export const swingNumber = (tee: number, clock: number): number => Math.floor((clock - tee * NEXT_MAT_SECONDS) / ROUND_SECONDS);
+
+/** The crowd second at which swing `swing` on mat `tee` strikes its ball. */
+export const struckAt = (tee: number, swing: number): number => swing * ROUND_SECONDS + tee * NEXT_MAT_SECONDS + STRIKE_SECONDS;
+
 /** Out of a hundred grown-ups who want company, those who think of the driving range this hour while it is open. */
 const THINK_OF_GOLF = 40;
 const HUNDRED = 100;

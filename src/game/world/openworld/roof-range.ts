@@ -47,6 +47,19 @@ export const isTee = (spot: number): boolean => spot >= 0 && spot < TEES.length;
 /** The world point of a spot on `roof`. */
 const pointOf = (roof: Roof, { x, back }: Spot): { x: number; z: number } => roofPoint(roof, roof.halfDepth - back, -x);
 
+/** A mat lies this high (m) over its roof, and a ball on it. */
+export const MAT_HEIGHT = 0.035;
+
+/** Where the ball lies on each mat (x, y, z a mat), and the way (rad) straight out over the street from there. */
+export function rangeTees(roofs: Record<"hatch" | "home", Roof>): { tees: Float64Array; ahead: number } {
+  const tees = TEES.flatMap(({ on, ball }) => {
+    const { x, z } = pointOf(roofs[on], ball);
+    return [x, roofs[on].top + MAT_HEIGHT, z];
+  });
+  const [near, out] = [1, 0].map((back) => pointOf(roofs.hatch, { x: 0, back }));
+  return { tees: Float64Array.from(tees), ahead: detAtan2(out!.x - near!.x, out!.z - near!.z) };
+}
+
 /** Where people stand on the range (`Place.roofSpots`), and their ways there over the roofs from the hatch (`Place.roofWays`). */
 export function rangeStands(roofs: Record<"hatch" | "home", Roof>): { spots: Float32Array; ways: Float32Array } {
   const { hatch } = ROOF_KIT;

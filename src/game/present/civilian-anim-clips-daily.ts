@@ -1,4 +1,5 @@
 import type { ActivityName } from "../ai/civilians/civilian-activity.ts";
+import { STRIKE_SECONDS } from "../ai/civilians/society-golf.ts";
 import { CHANNEL, MAIN, OTHER } from "./civilian-anim-channels.ts";
 import { armPart, armHeld, type ArmPose, armThrough, BLEND, bothArms, breath, type ClipSpec, HANGING, hold, IN_LAP, legPart, loop, only, PLANTED_THROUGHOUT, seated, SEATED_PITCH, track, type TrackSpec, weightShift } from "./civilian-anim-tracks.ts";
 
@@ -457,7 +458,7 @@ const PAINT: ClipSpec = {
 };
 
 /** A golf swing (s): the club goes back, stops at the top, is through the ball, and is held high while he looks after it. */
-const SWING = { back: 1.6, top: 2.45, down: 2.7, strike: 2.95, finish: 3.35, held: 4.9, over: 6 } as const;
+const SWING = { back: 1.6, top: 2.45, down: 2.7, strike: STRIKE_SECONDS, finish: 3.35, held: 4.9, over: 6 } as const;
 /** Both hands on the grip over the ball (m). */
 const GRIP = { ahead: 0.4, up: 0.8 } as const;
 /** One of the hands through the swing: `out` says how far aside (m) it is at the top and at the finish, `low` how much lower on the grip it is. */

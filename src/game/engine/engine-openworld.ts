@@ -94,6 +94,7 @@ import { type Bodies, type Holder, leashHandOf, NO_TABLE, poseHeld } from "../pr
 import { HELD, heldItem, itemOfLitter, type LitterName } from "../world/openworld/held-items.ts";
 import { OpenWorldGaze } from "./engine-openworld-gaze.ts";
 import { HeadstoneSolids } from "./engine-openworld-graves.ts";
+import { type GolfBallDrawing, OpenWorldGolf } from "./openworld-golf.ts";
 import { OpenWorldMinds } from "./engine-openworld-minds.ts";
 import { cityMoment, type CityMoment } from "./engine-moments.ts";
 import { OpenWorldWeather } from "./engine-openworld-weather.ts";
@@ -367,6 +368,8 @@ export type OpenWorldPorts = {
   makeServices?(litter: LitterTable, isLifted: (x: number, z: number) => boolean): ServiceArt;
   /** Absent in a director that draws no interiors (the tests'). */
   makeInteriors?(map: OpenWorldMap): InteriorArt;
+  /** The golf balls over the city, in the scene; absent: they fly unseen (a harness without art). */
+  makeGolfBalls?(): GolfBallDrawing;
   /** A civilian who turned on this browser's player on foot lands a swing: he takes the walker's knockdown, pushed along (dirX, dirZ). */
   strikeWalker(dirX: number, dirZ: number): void;
   /** His punch lands where no cop or civilian took it: a knockable prop within reach and arc is knocked. */
@@ -531,6 +534,9 @@ export class OpenWorldDirector {
   private playersArt: CrowdArt | null = null;
   /** The frame of people this machine drew from last: the host's fresh one on a guest (null: none), its own on the host. */
   private seenFrame: BodyFrame | null = null;
+  /** The golf balls hit off the roofs over the park, and their drawing. */
+  private golf: OpenWorldGolf | null = null;
+  private golfArt: GolfBallDrawing | null = null;
   private readonly local = makeBodyFrame();
   private readonly ownMotion: BodyMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0 };
   /** Where the drawn crowd looks (`CrowdGaze` inside), made with the crowd: presentation only. */
@@ -1390,6 +1396,8 @@ export class OpenWorldDirector {
       this.text = this.keepIfSame(this.autoWanted && this.auto !== null ? this.auto.text() : this.lookText(crowd));
     }
     this.thoughts.frame(this.ray.eyeX, this.ray.eyeZ, wallDt);
+    this.golf!.frame(crowd);
+    this.golfArt?.update(this.golf!, this.ray.eyeX, this.ray.eyeY, this.ray.eyeZ);
   }
 
   /** The civilian the Auto camera follows, else the one the look panel is about, else the dog the eye rests on; -1 for none. */
@@ -1468,6 +1476,9 @@ export class OpenWorldDirector {
     this.playersArt = null;
     this.animals?.dispose();
     this.life?.dispose();
+    this.golfArt?.dispose();
+    this.golfArt = null;
+    this.golf = null;
     this.law?.dispose();
     this.medics?.dispose();
     this.serviceArt?.dispose();
@@ -2199,6 +2210,8 @@ export class OpenWorldDirector {
     this.art.fades = true;
     this.animals = this.ports.makeAnimals?.(this.crowd.poses.count, this.crowd.dogs.poses.count) ?? null;
     this.life = this.ports.makeLife?.(this.crowd.poses.count, map.places) ?? null;
+    this.golf = new OpenWorldGolf(map);
+    this.golfArt = this.ports.makeGolfBalls?.() ?? null;
     if (this.art.drawnInto !== undefined) this.life?.follow?.({ drawnInto: this.art.drawnInto.bind(this.art) });
     this.headstones = new HeadstoneSolids((grave, stands) => this.ports.headstone?.(grave, stands));
     this.punches = new Uint8Array(this.crowd.poses.bodies);
