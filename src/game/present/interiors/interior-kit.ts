@@ -2,9 +2,10 @@ import { FURNISHING, ROOM_LOOK, type Furnishing, type FurnishingKind } from "../
 import { CELL_ROW } from "../../world/openworld/openworld-cells.ts";
 import { LADDER } from "../../world/openworld/openworld-roofs.ts";
 import type { InteriorKind } from "../../world/openworld/walk-graph.ts";
-import { BLACK, GLASS, INSET, part, post, STEEL, TRIM, WHITE, type Look, type Maker, type Parts } from "./kit-parts.ts";
+import { BLACK, GLASS, INSET, part, post, PROUD, STEEL, TRIM, WHITE, type Look, type Maker, type Parts } from "./kit-parts.ts";
 import { CHURCH_MAKERS } from "./church-kit.ts";
 import { NIGHT_MAKERS } from "./night-kit.ts";
+import { picture } from "./room-screens.ts";
 import { PARLOR_MAKERS } from "./parlor-kit.ts";
 import { SHOP_MAKERS } from "./shop-kit.ts";
 import { STUDIO_MAKERS } from "./studio-kit.ts";
@@ -13,6 +14,8 @@ const FOLIAGE = 0x2f6b3a;
 const SLATE = 0x24382f;
 const SCREEN_LIGHT = 0x9fd0ff;
 const LAMP_LIGHT = 0xffe0a3;
+/** A TV's black edge round its picture (m). */
+const BEZEL = 0.03;
 /** The depth of a pool table's apron and how far a leg stands below it, a gondola upright's share of its depth, and a panel's setback from a cabinet's top (m). */
 const APRON = 0.3;
 const UPRIGHT_SHARE = 0.4;
@@ -104,7 +107,8 @@ const tvUnit: Maker = (piece, look, _kind, out) => {
 };
 
 const screen: Maker = (piece, _look, _kind, out) => {
-  out.glow.push([part(piece.depth, piece.height, piece.width, 0, 0, 0), SCREEN_LIGHT]);
+  out.solid.push([part(piece.depth, piece.height, piece.width, 0, 0, 0), BLACK]);
+  out.glow.push([picture(piece.width - 2 * BEZEL, piece.height - 2 * BEZEL, piece.depth / 2 + PROUD, piece.height / 2), 0xffffff]);
 };
 
 const poolTable: Maker = (piece, look, _kind, out) => {

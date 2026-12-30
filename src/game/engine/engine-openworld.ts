@@ -31,6 +31,7 @@ import { OFF_THE_STREET } from "../present/roof-floors.ts";
 import { barsMet, type Cell } from "../world/openworld/openworld-cells.ts";
 import { underARoof, type WayUp } from "../world/openworld/openworld-ways-up.ts";
 import { fillClosedPlaces } from "../ai/civilians/society-hours.ts";
+import { HomeTvs } from "../ai/civilians/society-tv.ts";
 import { CROWD_SEED_MASK, CROWD_TIER_SCALE, DOWNED_LIFE_SECONDS, LOOK, LOOK_HZ, LOOK_REACH, POPULATION, POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { chestMet, insidePlace, lookAtOf, LookRay, placeMet, type LookText, type Meeting } from "../ai/civilians/civilian-look.ts";
 import { CivilianRemote } from "../ai/civilians/civilian-remote.ts";
@@ -261,7 +262,7 @@ const REPAIR_SEEN_M = 2;
 const FIST_HEIGHT = 1.3;
 
 /** Who opens the interiors' doors: the drawn crowd and the player's walker, null where there is none. */
-type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; cells?: Uint8Array | null; high?: boolean; pinned?: { count: number; x: Float32Array; z: Float32Array } };
+type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; channels?: Uint8Array | null; cells?: Uint8Array | null; high?: boolean; pinned?: { count: number; x: Float32Array; z: Float32Array } };
 
 /** The streamed interiors of the map's places: `update` once a frame with the eye and the sight field, `dispose` when the course is left. */
 type InteriorArt = {
@@ -604,6 +605,8 @@ export class OpenWorldDirector {
   private readonly openers: DoorOpeners = { poses: null, walker: null, others: [], closed: null, pinned: this.pinned };
   /** The map's places shut now (a wreck, or outside their hours), refilled each frame from the crowd's state for the interiors. */
   private closedPlaces: Uint8Array | null = null;
+  /** What is on in every home. */
+  private tvs: HomeTvs | null = null;
   private readonly walkerStrike = new WalkerStrike();
   /** The fights residents start by themselves, made with the crowd; the host's and the solo player's only. */
   private fights: StreetFights | null = null;
@@ -1282,6 +1285,8 @@ export class OpenWorldDirector {
     if (this.interiors !== null) {
       this.openers.poses = this.crowd?.poses ?? null;
       this.openers.closed = this.crowd === null ? null : this.closedPlaces;
+      if (this.crowd !== null) this.tvs?.update(this.crowd.state, tickAt(this.crowd.crowdSeconds));
+      this.openers.channels = this.crowd === null ? null : this.tvs?.channels;
       const afoot = this.ports.foot(this.foot);
       const up = afoot ? (this.foot.y ?? 0) : 0;
       this.openers.high = up > OFF_THE_STREET || this.players?.anyAbove(OFF_THE_STREET) === true;
@@ -2197,6 +2202,7 @@ export class OpenWorldDirector {
     if (this.art !== null) this.art.stoops = crowd.stoops;
     if (this.animals !== null) this.animals.stoops = crowd.stoops;
     this.closedPlaces = new Uint8Array(crowd.state.index.placeCount);
+    this.tvs = new HomeTvs(crowd.state.index.placeCount);
     this.works = client ? null : this.makeWorks(map, crowd, key & CROWD_SEED_MASK);
     this.law = this.makeLaw(map, crowd, key & CROWD_SEED_MASK, gaze);
     this.medics = new OpenWorldMedics(gaze.follow(this.ports.makeArt(MEDICS.count), MEDICS.count));

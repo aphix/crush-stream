@@ -127,6 +127,8 @@ const HOT = {
   "src/game/present/ragdoll-purse.ts": ["takeGround"],
   "src/game/world/openworld/held-items.ts": ["heldItem", "isWeapon", "isTasted"],
   "src/game/present/hand-grips.ts": ["palmOf", "forearmOf", "leashHandOf", "unseenPalm", "poseHeld", "turnWithHand", "raise", "raisedAt", "throughUse"],
+  "src/game/present/screens/screen-atlas.ts": ["turnScreens", "phoneCell"],
+  "src/game/ai/civilians/society-tv.ts": ["isAtLeisure", "update"],
   "src/game/present/held-art.ts": ["begin", "add", "setTable", "stand", "end"],
   "src/game/present/hand-close.ts": ["closeHand", "closeFinger", "closeThumb", "palmRest", "armShort"],
   "src/game/ai/civilians/civilian-held.ts": ["heldOf", "writeHand", "carriedAlong", "atMeal", "servedTo", "writeTasting"],

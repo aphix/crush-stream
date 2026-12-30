@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { sinCosAt } from "../kernel/physics-core.js";
 import { MAT } from "../kernel/material-ids.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
+import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 import { PREFAB } from "../world/constants.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { HELD, HELD_COUNT } from "../world/openworld/held-items.ts";
@@ -9,6 +10,7 @@ import { STREET_KIT } from "../world/street-kit.ts";
 import { bagel, burger, fork, fries, groceries, hotDog, meal, PAPER, plate, sandwich, slice, wrapper } from "./food-art.ts";
 import { box, cyl, painted, type Piece } from "./prefab-pieces.ts";
 import { streetKitPieces } from "./prefabs-street.ts";
+import { phoneCell, SCREEN_MAP, SCREEN_UV_GLSL } from "./screens/screen-atlas.ts";
 import { gunModel } from "./weapon-models.ts";
 
 const ROUND = 12;
@@ -152,6 +154,41 @@ function phone(screen: number): Piece[] {
   ];
 }
 
+/** A phone that is read: `uv` says where on its picture a point of its face is, laid on its side as the atlas has it (the top at the left), and is under 0 on the case. */
+function readPhone(): THREE.BufferGeometry {
+  const geometry = painted(phone(LIT_SCREEN));
+  const uv = geometry.getAttribute("uv");
+  const normal = geometry.getAttribute("normal");
+  const position = geometry.getAttribute("position");
+  for (let at = 0; at < uv.count; at++) {
+    if (normal.getZ(at) > 0.5 && position.getZ(at) > 0.0055) uv.setXY(at, 1 - uv.getY(at), 1 - uv.getX(at));
+    else uv.setXY(at, -1, -1);
+  }
+  return geometry;
+}
+
+/** The instance attribute with the atlas picture on each read phone, and the WebGPU half of their look (`screens/screen-nodes.ts`). */
+export const PHONE_CELL_ATTRIBUTE = "phoneCell";
+const PHONE_LOOK = "phone-screens";
+export const PHONE_NODE_PATCH = new NodePatch(PHONE_LOOK);
+
+/** A lit screen is as bright at night as by day. */
+function phoneMaterial(): THREE.MeshBasicMaterial {
+  return patchMaterial(new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), {
+    glsl: (shader) => {
+      shader.uniforms.screenMap = SCREEN_MAP;
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", `#include <common>\nattribute float ${PHONE_CELL_ATTRIBUTE};\nvarying vec3 vScreen;\n${SCREEN_UV_GLSL}`)
+        .replace("#include <begin_vertex>", `#include <begin_vertex>\nvScreen = vec3(screenUv(${PHONE_CELL_ATTRIBUTE}, uv), uv.x < 0.0 ? 0.0 : 1.0);`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nuniform sampler2D screenMap;\nvarying vec3 vScreen;")
+        .replace("#include <color_fragment>", "#include <color_fragment>\nvec3 picture = texture2D(screenMap, vScreen.xy).rgb;\nif (vScreen.z > 0.5) diffuseColor.rgb = picture;");
+    },
+    key: () => PHONE_LOOK,
+    node: PHONE_NODE_PATCH,
+  });
+}
+
 /** Held two thirds up its shaft. */
 function broom(): Piece[] {
   return [
@@ -193,7 +230,7 @@ const SHAPES = new Map<number, () => THREE.BufferGeometry>([
   [HELD.glass, () => painted(glass())],
   [HELD.takeaway, () => painted(takeaway())],
   [HELD.phone, () => painted(phone(PHONE_SCREEN))],
-  [HELD.screen, () => painted(phone(LIT_SCREEN))],
+  [HELD.screen, readPhone],
   [HELD.broom, () => painted(broom())],
   [HELD.litterBag, () => painted(litterBag())],
   [HELD.litterBin, () => kit("litterBin")],
@@ -261,8 +298,9 @@ export class HeldArt {
   private readonly meshes: (THREE.InstancedMesh | null)[] = Array.from({ length: SHAPE_COUNT }, () => null);
   private readonly counts = new Uint16Array(SHAPE_COUNT);
   private readonly material = heldMaterial();
-  /** A lit screen is as bright at night as by day. */
-  private readonly lit = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+  private readonly lit = phoneMaterial();
+  /** The picture on each read phone of the frame. */
+  private readonly phoneCells = new THREE.InstancedBufferAttribute(new Float32Array(MOST_OF_A_KIND), 1).setUsage(THREE.DynamicDrawUsage);
 
   constructor() {
     // The first one is made now, so the scene's warm-up compiles their one program before somebody holds anything.
@@ -274,11 +312,12 @@ export class HeldArt {
     this.counts.fill(0);
   }
 
-  /** One more thing `id`, standing as `matrix` says. */
-  add(id: number, matrix: THREE.Matrix4): void {
+  /** One more thing `id`, standing as `matrix` says; `who` (a whole number) has it: what is on a phone is theirs. */
+  add(id: number, matrix: THREE.Matrix4, who = 0): void {
     const at = this.counts[id]!;
     if (at === MOST_OF_A_KIND) return;
     (this.meshes[id] ?? this.make(id)).setMatrixAt(at, matrix);
+    if (id === HELD.screen) this.phoneCells.setX(at, phoneCell(who));
     this.counts[id] = at + 1;
   }
 
@@ -334,6 +373,7 @@ export class HeldArt {
       mesh.count = this.counts[id]!;
       mesh.visible = mesh.count > 0;
       if (mesh.visible) mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.visible && id === HELD.screen) this.phoneCells.needsUpdate = true;
     }
   }
 
@@ -349,7 +389,10 @@ export class HeldArt {
   }
 
   private make(id: number): THREE.InstancedMesh {
-    const mesh = new THREE.InstancedMesh(heldGeometry(id), id === HELD.screen ? this.lit : this.material, MOST_OF_A_KIND);
+    const read = id === HELD.screen;
+    // Its own copy: the shared shape has no instances' pictures.
+    const geometry = read ? heldGeometry(id).clone().setAttribute(PHONE_CELL_ATTRIBUTE, this.phoneCells) : heldGeometry(id);
+    const mesh = new THREE.InstancedMesh(geometry, read ? this.lit : this.material, MOST_OF_A_KIND);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.count = 0;
     mesh.frustumCulled = false;
@@ -363,6 +406,7 @@ export class HeldArt {
   dispose(): void {
     this.group.removeFromParent();
     for (const mesh of this.meshes) mesh?.dispose();
+    this.meshes[HELD.screen]?.geometry.dispose();
     this.material.dispose();
     this.lit.dispose();
   }

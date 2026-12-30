@@ -4,10 +4,12 @@ import { isOwnRoom, SHOP_GROUND_STOREY, type InteriorPlan } from "../../world/op
 import { DOOR_FACE, interiorDoors, interiorSolids, planInterior, planKey, vestibuleSolids, type DoorLeaf, type InteriorSolid } from "../../world/openworld/interior-plan.ts";
 import { NodePatch, patchMaterial } from "../../vehicle/material-seam.ts";
 import { drawnHalf } from "../../world/openworld/openworld-facade-solids.ts";
-import type { OpenWorldMap, Place } from "../../world/openworld/walk-graph.ts";
+import { CHANNEL, type Channel } from "../../world/openworld/screens.ts";
+import { PLACE_KIND, type OpenWorldMap, type Place } from "../../world/openworld/walk-graph.ts";
 import { FACADE_BACK_MAX, FACADE_DARK_MAX, FACADE_GLOW, FACADE_OPEN_MAX, FACADE_OPEN_SLOT_FLOATS, setDarkFacades, setOpenBackDoors, setOpenFacades } from "../facades.ts";
 import { FACE, type SightField } from "../openworld-sight.ts";
 import type { Piece } from "../prefab-pieces.ts";
+import { SCREEN_CELLS, SCREEN_MAP } from "../screens/screen-atlas.ts";
 import { RoofFloors } from "../roof-floors.ts";
 import { ROOF_WORKS_REACH, RoofWorks } from "../roof-works.ts";
 import { RoomBaker } from "./interior-bake.ts";
@@ -17,7 +19,7 @@ import { CellDoors } from "./cell-doors.ts";
 import { DoorSet, type DoorOpeners, type PinnedSpots } from "./interior-doors.ts";
 import { lightingOf, type RoomLight } from "./interior-light.ts";
 import { NO_SLOT, PackedMesh } from "./interior-pack.ts";
-import { beatOf } from "./night-kit.ts";
+import { FIRST_SCREEN, glowStream, ROOM_SCREEN_GLSL, screensOf, type RoomScreen } from "./room-screens.ts";
 
 /** The WebGPU halves of the room surfaces' baked light and of the lamps and screens' glow (`present/interiors/interior-nodes.ts`). */
 export const INTERIOR_SOLID_NODE_PATCH = new NodePatch("room-light");
@@ -71,11 +73,23 @@ type Entry = {
   detailSlot: number;
   glowSlot: number;
   detailGlassSlot: number;
+  /** The TVs of its built rooms, and the home on each of its floors (map index, -1 for none), whose people watch the one there. */
+  screens: RoomScreen[];
+  homes: readonly number[];
   solids: Solids;
 };
 
 /** A part of `entry`'s room under way: its envelope, or (`detail`) its furnishing, whose pieces are `making` until they are all made (null: they are), the next step taking `next` of a frame's work. */
 type Work = { entry: Entry; detail: boolean; making: ReturnType<typeof detailSteps> | null; next: number; solid: Piece[]; glow: Piece[]; glass: Piece[] };
+
+/** The home on each floor of the building at map index `building`: a flat of its own, or the building where it is a home itself; -1 for none. */
+function homesOf(places: readonly Place[], building: number, floors: number): number[] {
+  const whole = places[building]!.kind === PLACE_KIND.home ? building : -1;
+  return Array.from({ length: floors }, (_, level) => {
+    const flat = places.findIndex((place) => place.host === building && place.level === level && place.kind === PLACE_KIND.home);
+    return flat >= 0 ? flat : whole;
+  });
+}
 
 type SolidsListener = (solids: readonly InteriorSolid[]) => void;
 
@@ -198,7 +212,7 @@ export class InteriorSet {
         lights.set(key, lightingOf(plan));
       }
       const doors = interiorDoors(place, plan);
-      this.entries.push({ place, plan, light: lights.get(key)!, placeIndex, business: place.interior !== "rowhome" && !isOwnRoom(place.interior), shopfront: false, closing: false, locked: false, dimmed: false, shellDimmed: false, halfDepth: drawnHalf(place.depth), halfWidth: drawnHalf(place.width), roofTop: roofTops.get(`${place.x},${place.z}`) ?? Infinity, firstDoor: leaves.length, doorCount: doors.length, shellBuilt: false, detailBuilt: false, shellSlot: NO_SLOT, shellGlassSlot: NO_SLOT, detailSlot: NO_SLOT, glowSlot: NO_SLOT, detailGlassSlot: NO_SLOT, solids: SOLIDS.none });
+      this.entries.push({ place, plan, light: lights.get(key)!, placeIndex, business: place.interior !== "rowhome" && !isOwnRoom(place.interior), shopfront: false, closing: false, locked: false, dimmed: false, shellDimmed: false, halfDepth: drawnHalf(place.depth), halfWidth: drawnHalf(place.width), roofTop: roofTops.get(`${place.x},${place.z}`) ?? Infinity, firstDoor: leaves.length, doorCount: doors.length, shellBuilt: false, detailBuilt: false, shellSlot: NO_SLOT, shellGlassSlot: NO_SLOT, detailSlot: NO_SLOT, glowSlot: NO_SLOT, detailGlassSlot: NO_SLOT, screens: [], homes: homesOf(map.places, placeIndex, plan.floors.length), solids: SOLIDS.none });
       leaves.push(...doors);
     }
     this.distance = new Float64Array(this.entries.length);
@@ -224,12 +238,14 @@ export class InteriorSet {
       glsl: (shader) => {
         shader.uniforms.facadeGlow = FACADE_GLOW;
         shader.uniforms.roomBeat = ROOM_BEAT;
+        shader.uniforms.screenCells = SCREEN_CELLS;
+        shader.uniforms.screenMap = SCREEN_MAP;
         shader.vertexShader = shader.vertexShader
-          .replace("#include <common>", "#include <common>\nattribute vec4 light;\nvarying float vPhase;")
-          .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPhase = light.a;");
+          .replace("#include <common>", `#include <common>\nattribute vec4 light;\nvarying float vPhase;\n${ROOM_SCREEN_GLSL.vertexHead}`)
+          .replace("#include <begin_vertex>", `#include <begin_vertex>\nvPhase = light.a;\n${ROOM_SCREEN_GLSL.vertex}`);
         shader.fragmentShader = shader.fragmentShader
-          .replace("#include <common>", "#include <common>\nuniform float facadeGlow;\nuniform float roomBeat;\nvarying float vPhase;")
-          .replace("#include <color_fragment>", `#include <color_fragment>\ndiffuseColor.rgb *= mix(${LAMP_DAY.toFixed(2)}, 1.0, facadeGlow);\nfloat beatSwell = 0.5 + 0.5 * cos(6.2831853 * (roomBeat - vPhase));\ndiffuseColor.rgb *= vPhase > 0.99 ? 1.0 : mix(${BEAT_REST.toFixed(2)}, 1.0, beatSwell * beatSwell);`);
+          .replace("#include <common>", `#include <common>\nuniform float facadeGlow;\nuniform float roomBeat;\nvarying float vPhase;\n${ROOM_SCREEN_GLSL.fragmentHead}`)
+          .replace("#include <color_fragment>", `#include <color_fragment>\n${ROOM_SCREEN_GLSL.fragment}\ndiffuseColor.rgb *= mix(${LAMP_DAY.toFixed(2)}, 1.0, facadeGlow);\nfloat beatSwell = 0.5 + 0.5 * cos(6.2831853 * (roomBeat - vPhase));\ndiffuseColor.rgb *= vPhase > 0.99 ? 1.0 : mix(${BEAT_REST.toFixed(2)}, 1.0, beatSwell * beatSwell);`);
       },
       key: () => "interior-glow",
       node: INTERIOR_GLOW_NODE_PATCH,
@@ -263,6 +279,7 @@ export class InteriorSet {
       if (this.streamShell(entry, at, view)) this.showVestibules(entry, !entry.shellBuilt);
       this.streamDetail(entry, at, view);
       this.keepShut(entry, openers.closed);
+      this.showChannels(entry, openers.channels ?? null);
       const open = entry.shellBuilt && entry.detailBuilt && !entry.closing ? 1 : 0;
       const step = this.seconds[0]! / OPEN_FADE_SECONDS;
       this.openness[at] = open === 1 ? Math.min(1, this.openness[at]! + step) : Math.max(0, this.openness[at]! - step);
@@ -400,6 +417,18 @@ export class InteriorSet {
     }
   }
 
+  /** Each TV of its built rooms shows what the people of the home on its floor watch, and is off while nobody does. */
+  private showChannels(entry: Entry, channels: Uint8Array | null): void {
+    for (let at = 0; at < entry.screens.length; at++) {
+      const screen = entry.screens[at]!;
+      const home = entry.homes[screen.level]!;
+      const on = channels === null || home < 0 ? CHANNEL.off : (channels[home]! as Channel);
+      if (on === screen.shown) continue;
+      screen.shown = on;
+      this.glows.setLight(entry.glowSlot, screen.from, screen.corners, 2, FIRST_SCREEN + on);
+    }
+  }
+
   private showVestibules(entry: Entry, shown: boolean): void {
     for (let door = entry.firstDoor; door < entry.firstDoor + entry.doorCount; door++) this.doors.showVestibule(door, shown);
   }
@@ -505,7 +534,8 @@ export class InteriorSet {
       if (built === null) return false;
       const { place } = entry;
       entry.detailSlot = this.details.add(built.solid, place.yaw, place.x, place.z, this.baker.light);
-      entry.glowSlot = this.glows.add(built.glow, place.yaw, place.x, place.z, beatOf(built.glow));
+      entry.glowSlot = this.glows.add(built.glow, place.yaw, place.x, place.z, glowStream(built.glow));
+      entry.screens = screensOf(built.glow);
       entry.detailGlassSlot = this.glass.add(built.glass, place.yaw, place.x, place.z);
       entry.detailBuilt = true;
       this.detailAway[at] = 0;
@@ -522,6 +552,7 @@ export class InteriorSet {
     this.glass.remove(entry.detailGlassSlot);
     entry.detailSlot = NO_SLOT;
     entry.glowSlot = NO_SLOT;
+    entry.screens = [];
     entry.dimmed = false;
     entry.detailGlassSlot = NO_SLOT;
     entry.detailBuilt = false;

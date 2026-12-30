@@ -13,11 +13,11 @@ const map = buildOpenWorldMap(layOutLots());
 const STEP = 997;
 /** FNV-1a over the bytes of a room's baked light, by plan: its envelope's and its furnishing's, as made when every corner was lit by itself against every wall. Re-pinned when a room changed (last: seats moved off counters and tables, stairs with headroom, the flats' stair hall in the corner store; a cat lies on the corner store's counter; the rowhome lost a back door that led nowhere, the office lists its lamps in another order), each time the same number one corner at a time and all in one step. */
 const DIGESTS = {
-  "bar:bar:11.2:15:4:2": { shell: 1254560685, detail: 1590592686 },
-  "coffee:coffee:5.6:15:4:2": { shell: 2777518174, detail: 1556579522 },
-  "office:office:11.2:15:4:0": { shell: 3632886357, detail: 1349805442 },
-  "store:cornerstore:11.2:15:4:2:side": { shell: 3131380483, detail: 14617218 },
-  "rowhome:rowbrick:5.6:15:5:2": { shell: 3695990888, detail: 659852087 },
+  "bar:bar:11.2:15:4:2": { shell: 1254560685, detail: 75449936 },
+  "coffee:coffee:5.6:15:4:2": { shell: 2777518174, detail: 837386681 },
+  "office:office:11.2:15:4:0": { shell: 3632886357, detail: 903637235 },
+  "store:cornerstore:11.2:15:4:2:side": { shell: 3131380483, detail: 1523139389 },
+  "rowhome:rowbrick:5.6:15:5:2": { shell: 3695990888, detail: 3317156158 },
 } as const;
 
 function fnv(floats: Float32Array): number {

@@ -14,6 +14,10 @@ import { buildingPieces } from "./facade-mesh.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { FACADE_BACK_MAX, FACADE_LAYERS, facadeDepth, makeFacadeMaterials, type FacadeStyle } from "./facades.ts";
 import { INTERIOR_GLOW_NODE_PATCH, INTERIOR_SOLID_NODE_PATCH } from "./interiors/interior-art.ts";
+import { PackedMesh } from "./interiors/interior-pack.ts";
+import { glowStream, picture } from "./interiors/room-screens.ts";
+import { HELD } from "../world/openworld/held-items.ts";
+import { HeldArt, PHONE_NODE_PATCH } from "./held-art.ts";
 import { plainMaterials } from "./prefab-materials.test-util.ts";
 import { painted } from "./prefab-pieces.ts";
 import { ASSET_FIT, ASSET_RECT, assetParts, makeAssetMaterials } from "./scenery-assets-art.ts";
@@ -194,6 +198,32 @@ describe("given the rowhomes' kit material and the rooms' materials on the WebGP
     const node = new MeshBasicNodeMaterial();
     INTERIOR_GLOW_NODE_PATCH.applyTo(node, new THREE.MeshBasicMaterial());
     expect(wraps(node, "setupDiffuseColor")).toBe(true);
+  });
+
+  it("when a room's TV is built for WebGPU, then the shader reads the screens' atlas once, outside every branch", () => {
+    const node = new MeshBasicNodeMaterial();
+    INTERIOR_GLOW_NODE_PATCH.applyTo(node, new THREE.MeshBasicMaterial());
+    const packed = new PackedMesh("tv", new THREE.MeshBasicMaterial({ vertexColors: true }), 6);
+    const tv: [THREE.BufferGeometry, number] = [picture(1, 0.6, 0, 0.3), 0xffffff];
+    packed.add([tv], 0, 0, 0, glowStream([tv]));
+    const { fragment } = buildShader(shaderRenderer(element()), packed.mesh, node);
+    expect(textureReads(fragment).samplers, "the atlas").toBe(1);
+    expect(branchedImplicitReads(fragment), "reads in a branch").toEqual([]);
+  });
+
+  it("when a phone that is read is built for WebGPU, then the shader reads the screens' atlas once, outside every branch", () => {
+    const node = new MeshBasicNodeMaterial();
+    node.vertexColors = true;
+    PHONE_NODE_PATCH.applyTo(node, new THREE.MeshBasicMaterial());
+    const art = new HeldArt();
+    art.begin();
+    art.add(HELD.screen, new THREE.Matrix4(), 3);
+    art.end();
+    const phone = art.group.children.find((mesh) => mesh.visible);
+    must(phone, "a phone is drawn");
+    const { fragment } = buildShader(shaderRenderer(element()), phone, node);
+    expect(textureReads(fragment).samplers, "the atlas").toBe(1);
+    expect(branchedImplicitReads(fragment), "reads in a branch").toEqual([]);
   });
 });
 
