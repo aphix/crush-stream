@@ -77,8 +77,8 @@ describe("given a page booting with WebGPU into the open world, whose first fram
     providePointQuads();
     const veil = element();
     let opening: { missing: string[]; veil: string; seconds: number } | null = null;
-    /** The pools that hide themselves while empty: the sparks, the glass flakes and the debris, and the quads of the fountains. */
-    const pools = (e: CrashEngine): THREE.Mesh[] => [e["sparks"]["mesh"], e["glassDots"]["mesh"], e["debris"]["mesh"], e["fountains"].jets["quads"]!];
+    /** The pools that hide themselves while empty: the sparks, the glass flakes and the quads of the fountains. Not the debris: it casts a shadow, so the warm-up draws it. */
+    const pools = (e: CrashEngine): THREE.Mesh[] => [e["sparks"]["mesh"], e["glassDots"]["mesh"], e["fountains"].jets["quads"]!];
     const drawsSome = (pool: THREE.Mesh): boolean => pool.visible && (pool instanceof THREE.InstancedMesh ? pool.count : pool.geometry instanceof THREE.InstancedBufferGeometry ? pool.geometry.instanceCount : pool.geometry.drawRange.count) > 0;
     let atCompile: boolean[] = [];
     const atPrime: boolean[] = [];
@@ -110,9 +110,9 @@ describe("given a page booting with WebGPU into the open world, whose first fram
       expect(JSON.stringify(opening), "the city at the compile").toBe(JSON.stringify({ missing: [], veil: "1", seconds: 0 }));
       runSeconds(engine, 1);
       expect(veil.style.opacity, "the veil a second after").toBe("");
-      expect(atCompile.length, "control: the pools were read at the boot compile").toBe(4);
+      expect(atCompile.length, "control: the pools were read at the boot compile").toBe(3);
       expect(atCompile.every(Boolean), "each pool shown to the compile").toBe(true);
-      expect(atPrime.length, "control: the pools were read as both pipelines' post chains drew").toBe(8);
+      expect(atPrime.length, "control: the pools were read as both pipelines' post chains drew").toBe(6);
       expect(atPrime.some(Boolean), "an empty pool drawn by them").toBe(false);
       expect(pools(engine).some((o) => o.visible), "hidden again after it").toBe(false);
     } finally {

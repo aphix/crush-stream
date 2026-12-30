@@ -94,7 +94,7 @@ describe("given a pane that bursts a metre over the ground", () => {
     glass.burst(ORIGIN, STILL, 40);
     for (let t = 0; t < 3; t += STEP) glass.update(STEP);
     const lying = Array.from(glass["life"].keys()).filter((slot) => glass["life"][slot]! > 0);
-    expect(lying.length, "flakes left").toBeGreaterThan(20);
+    expect(lying.length, "flakes left").toBeGreaterThan(30);
     expect(Math.max(...lying.map((slot) => glass["pos"][slot * 3 + 1]!)), "the highest of them (m)").toBeLessThan(0.05);
     const { version } = glass["mesh"].instanceMatrix;
     glass.update(STEP);

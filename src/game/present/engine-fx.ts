@@ -53,6 +53,8 @@ const LIE_SINK = 0.032;
 const SETTLE_RATE = 8;
 /** The square of a flat bit's axis' height: within 6 degrees of upright. */
 const FLAT_ENOUGH = 0.99;
+/** A bit has at least this long (s) to come down and settle: what lies by then stays on, the rest shrinks away. */
+const FLIGHT_S = 2.4;
 /** A bit shrinks away over the last of its life (s). */
 const SHRINK_S = 0.3;
 
@@ -241,10 +243,10 @@ class TumblingBits {
 
 /** The torn bits, in the order of `tornGeometry`'s shapes: how wide and how long (m) at the middle of their range, and whether they wear the car's paint (a share of them) or are dark trim. */
 const DEBRIS_KINDS = [
-  { wide: 0.03, long: 0.055, painted: false },
+  { wide: 0.032, long: 0.055, painted: false },
   { wide: 0.075, long: 0.085, painted: true },
   { wide: 0.014, long: 0.12, painted: true },
-  { wide: 0.03, long: 0.05, painted: false },
+  { wide: 0.032, long: 0.05, painted: false },
 ] as const;
 /** The share of sheet and strip that shows the car's paint; the rest is bare on both sides. */
 const PAINTED_SHARE = 0.6;
@@ -293,7 +295,7 @@ export class DebrisSystem extends TumblingBits {
     const n = Math.min(this.n, Math.floor(count));
     for (let k = 0; k < n; k++) {
       const i = this.claim();
-      this.life[i] = 0.9 + Math.random() * 1.5;
+      this.life[i] = FLIGHT_S + Math.random();
       const side = Math.random() - 0.5;
       this.vx[i] = -normal.x * (2 + Math.random() * 6) + (Math.random() - 0.5) * 5 + normal.z * side * 4;
       this.vy[i] = 1.4 + Math.random() * 4.2;
@@ -360,7 +362,7 @@ export class GlassDotSystem extends TumblingBits {
       this.vx[k] = inherit.x * 0.85 + (Math.random() - 0.5) * 5.5;
       this.vy[k] = inherit.y * 0.55 + 1.4 + Math.random() * 3.6;
       this.vz[k] = inherit.z * 0.85 + (Math.random() - 0.5) * 5.5;
-      this.life[k] = 1.1 + Math.random() * 1.1;
+      this.life[k] = FLIGHT_S + Math.random();
       this.flake(k);
     }
     this.commit();
@@ -710,12 +712,12 @@ const VAPOUR: PuffLook = { size: 2, life: 2.7, lifeMore: 1.1, rise: 0.8, lift: 0
 const PANE_DUST: PuffLook = { size: 0.5, life: 0.2, lifeMore: 0.15, rise: 0.32, lift: 0.55, swell: 1.8, thick: 0.3, gray: 0.7, floor: 0.08 };
 /** What a wheel throws up: smoke off a slipping tire, dust off loose ground, powder off snow. Dust hangs, powder falls back. */
 export const WHEEL_PUFF: Record<"tire" | "dust" | "powder", PuffLook> = {
-  tire: { size: 1.1, life: 1.1, lifeMore: 0.7, rise: 0.4, lift: 0.35, swell: 1.7, thick: 0.28, gray: 0.72, floor: -Infinity },
+  tire: { size: 1.1, life: 1.1, lifeMore: 0.7, rise: 0.42, lift: 0.35, swell: 1.7, thick: 0.28, gray: 0.72, floor: -Infinity },
   dust: { size: 1.3, life: 1.1, lifeMore: 0.8, rise: 0.6, lift: 0.05, swell: 2.1, thick: 0.5, gray: 1, floor: -Infinity },
   powder: { size: 1.2, life: 0.7, lifeMore: 0.6, rise: 0.8, lift: -0.9, swell: 1.8, thick: 0.48, gray: 1, floor: -Infinity },
 };
 /** A puff has this much of its thickness when it is born and all of it once it has lived `by` of its life. */
-const PUFF_BIRTH = { share: 0.36, by: 0.08 } as const;
+const PUFF_BIRTH = { share: 0.34, by: 0.08 } as const;
 /** The pool is asked for at most this share of its slots: past it every source is thinned alike, so each puff lives out its life and fades. */
 const FULLEST = 0.7;
 /** How fast (1/s) the pool's reading of what it is asked for follows it. */
