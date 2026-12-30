@@ -164,7 +164,7 @@ describe("given the open world warmed on a renderer that links what it draws", (
     runSeconds(engine, 1);
     await engine.warmsIdle();
     const cars = engine["live"]();
-    engine["openWorld"]["serviceArt"]!.update(cars, Int32Array.of(1, 2, 3, 4), 0, 0, 0, 0, 5, false);
+    engine["openWorld"]["serviceArt"]!.update(cars, [Int32Array.of(1, 2, 3, 4), new Int32Array(4).fill(-1)], 0, 0, 0, 0, 5, false);
     for (const [at, name] of ["service-bus", "service-truck", "service-sweeper", "service-tow", "service-ambulance"].entries()) {
       const car = cars[at + 1]!;
       const panels = car.group.getObjectByName(name) as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;

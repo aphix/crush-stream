@@ -174,7 +174,6 @@ export abstract class RagdollStepper extends RagdollPool {
       this.proxies.follow(i, car ? this.proxies.frames[i]! : null);
       if (car) {
         this.proxies.fitProxy(i, car);
-        this.proxies.cull(i, cars, false, dt);
       }
       // Its lower box where this frame's steps take it: a knocked prop it would squeeze against a wall, or has swallowed, lets it by.
       if (car) this.props.press(i, car.group.position, car.group.quaternion, car.velocity, dt, this.proxies.boxes);
@@ -192,6 +191,10 @@ export abstract class RagdollStepper extends RagdollPool {
     if (steps > 0 && step !== this.step) {
       this.step = step;
       world.timestep = step;
+    }
+    if (steps > 0) {
+      this.proxies.gatherParts();
+      for (let i = 0; i < MAX_CARS; i++) if (this.proxies.on[i]) this.proxies.cull(i, cars, false, dt, steps * step);
     }
     if (steps > 0) for (let s = 0; s < this.dolls.length; s++) if (this.dolls[s]!.live) this.holdDollGround(s, this.dolls[s]!);
     if (steps > 0) this.purses?.takeGround();
@@ -220,6 +223,7 @@ export abstract class RagdollStepper extends RagdollPool {
       this.proxies.glassTouch(cars, authority);
       this.loose.partTouch(step, authority);
       this.props.strikeDolls(this.dolls, step, this.goLimp);
+      this.proxies.recull(cars, dt, (steps - j + 1) * step);
       const stepAt = performance.now();
       this.untangle.step(world);
       this.stepMs[this.steps++ % STEP_LOG] = performance.now() - stepAt;

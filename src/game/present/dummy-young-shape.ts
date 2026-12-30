@@ -1,8 +1,8 @@
 import * as THREE from "three";
 import { ADULT_AGE, STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
-import { BONES_ATTRIBUTE, BUILD, CAPPED, HEAD, KINDS_ATTRIBUTE, ROLE, smooth } from "./dummy-rig.ts";
-import { dummyGeometry } from "./dummy-skin.ts";
+import { BONES_ATTRIBUTE, BUILD, CAPPED, HEAD, KINDS_ATTRIBUTE, ROLE, SHADES, SHAPE_WOMAN_ATTRIBUTE, smooth } from "./dummy-rig.ts";
+import { dummyGeometry, joinNormals, normalsInto, seamsOf } from "./dummy-skin.ts";
 import { KNIT_PULL } from "./dummy-wear.ts";
 import { HALF_VERTICES, YOUNG_APART } from "./dummy-young-bodies.ts";
 import { hypot3 } from "../kernel/physics-core.js";
@@ -108,31 +108,6 @@ function skinUnder(rest: ArrayLike<number>, worn: readonly number[], boneOf: (v:
   return { skins, shares };
 }
 
-/** The vertex normals (not of length 1) of the mesh at `at` over `triangles`, into `out`. */
-function normalsInto(at: Float32Array, triangles: Uint16Array, out: Float32Array): void {
-  out.fill(0);
-  for (let t = 0; t < triangles.length; t += 3) {
-    const a = triangles[t]! * 3;
-    const b = triangles[t + 1]! * 3;
-    const c = triangles[t + 2]! * 3;
-    const ux = at[b]! - at[a]!;
-    const uy = at[b + 1]! - at[a + 1]!;
-    const uz = at[b + 2]! - at[a + 2]!;
-    const wx = at[c]! - at[a]!;
-    const wy = at[c + 1]! - at[a + 1]!;
-    const wz = at[c + 2]! - at[a + 2]!;
-    const x = uy * wz - uz * wy;
-    const y = uz * wx - ux * wz;
-    const z = ux * wy - uy * wx;
-    for (let k = 0; k < 3; k++) {
-      const v = triangles[t + k]! * 3;
-      out[v]! += x;
-      out[v + 1]! += y;
-      out[v + 2]! += z;
-    }
-  }
-}
-
 /** By axis, how much larger a head is than the man's (0: as large): the slope of how far its skin is moved (`apart`) over where that is on him. */
 function headGrowth(rest: ArrayLike<number>, apart: Float32Array, heads: readonly number[]): readonly [number, number, number] {
   const slope = (k: number): number => {
@@ -150,18 +125,30 @@ function headGrowth(rest: ArrayLike<number>, apart: Float32Array, heads: readonl
   return [slope(0), slope(1), slope(2)];
 }
 
+/** The middle of the man's closed eye at rest (m). */
+const EYE = [0.0294, 1.6262, 0.0967] as const;
+
+/** The vertex of the skin at `rest` nearest `to`. */
+function nearestSkin(rest: ArrayLike<number>, [x, y, z]: readonly [number, number, number]): number {
+  const away = (v: number): number => hypot3(rest[v * 3]! - x, rest[v * 3 + 1]! - y, rest[v * 3 + 2]! - z);
+  let nearest = 0;
+  for (let v = 1; v < BODY_VERTICES; v++) if (away(v) < away(nearest)) nearest = v;
+  return nearest;
+}
+
 function buildTexture(): THREE.DataTexture {
   const geometry = dummyGeometry();
   const rest = geometry.getAttribute("position").array;
   const kinds = geometry.getAttribute(KINDS_ATTRIBUTE);
   const bones = geometry.getAttribute(BONES_ATTRIBUTE);
+  const hers = geometry.getAttribute(SHAPE_WOMAN_ATTRIBUTE);
   const count = kinds.count;
   const isWorn = (v: number): boolean => (kinds.getY(v) & (BUILD.MAN | BUILD.GIRL)) !== 0;
   const worn = Array.from({ length: count - BODY_VERTICES }, (_, w) => BODY_VERTICES + w).filter(isWorn);
   const boneOf = (v: number): number => (bones.getZ(v) < 0.5 ? bones.getX(v) : bones.getY(v));
   const { skins, shares } = skinUnder(rest, worn, boneOf);
   const heads = Array.from({ length: BODY_VERTICES }, (_, v) => v).filter((v) => bones.getX(v) === HEAD && bones.getZ(v) === 0);
-  /** How far (m) what is worn on the head stands off the skin under it: it grows as the head does, or a cap would sink into the hair. Beside it what presses a girl's hair onto her head from the cap's rim up, and lifts the cap off it. */
+  /** How far (m) what is worn on the head stands off the skin under it: it grows as the head does, or a cap would sink into the hair. Beside it what brings a girl's hair, cut to the woman's skull, onto the man's, by as much as the skin under it is moved from one to the other; what presses it onto her head from the cap's rim up; and what lifts the cap off it. */
   const [off, fitted] = [new Float32Array(worn.length * 3), new Float32Array(worn.length * 3)];
   for (let w = 0; w < worn.length; w++) {
     if (boneOf(worn[w]!) !== HEAD) continue;
@@ -169,10 +156,23 @@ function buildTexture(): THREE.DataTexture {
       off[w * 3 + k] = rest[worn[w]! * 3 + k]!;
       for (let u = w * UNDER; u < (w + 1) * UNDER; u++) off[w * 3 + k]! -= shares[u]! * rest[skins[u]! * 3 + k]!;
     }
-    if ((kinds.getY(worn[w]!) & CAPPED) === 0) continue;
-    const share = kinds.getX(worn[w]!) === ROLE.LOCKS ? -smooth(KNIT_PULL.rim - PRESS_EASE, KNIT_PULL.rim, rest[worn[w]! * 3 + 1]!) : CAP_ROOM / hypot3(off[w * 3]!, off[w * 3 + 1]!, off[w * 3 + 2]!);
-    for (let k = 0; k < 3; k++) fitted[w * 3 + k] = share * off[w * 3 + k]!;
+    const v = worn[w]!;
+    const isCapped = (kinds.getY(v) & CAPPED) !== 0;
+    if (kinds.getX(v) === ROLE.LOCKS) {
+      const pressed = isCapped ? smooth(KNIT_PULL.rim - PRESS_EASE, KNIT_PULL.rim, rest[v * 3 + 1]!) : 0;
+      const onHead = smooth(0.5, 1, bones.getX(v) === HEAD ? 1 - bones.getZ(v) : bones.getZ(v));
+      for (let k = 0; k < 3; k++) {
+        for (let u = w * UNDER; u < (w + 1) * UNDER; u++) fitted[w * 3 + k]! += (1 - pressed) * onHead * shares[u]! * (rest[skins[u]! * 3 + k]! - hers.getComponent(skins[u]!, k));
+        fitted[w * 3 + k]! -= pressed * off[w * 3 + k]!;
+      }
+    } else if (isCapped) {
+      const share = CAP_ROOM / hypot3(off[w * 3]!, off[w * 3 + 1]!, off[w * 3 + 2]!);
+      for (let k = 0; k < 3; k++) fitted[w * 3 + k] = share * off[w * 3 + k]!;
+    }
   }
+  const isShades = (v: number): boolean => (kinds.getY(v) & SHADES) !== 0;
+  const eye = nearestSkin(rest, EYE);
+  const seams = seamsOf(rest, (v) => isWorn(v) && kinds.getX(v) === ROLE.LOCKS, count);
   const triangles = Uint16Array.from(geometry.index!.array.filter((v, i, all) => isWorn(all[i - (i % 3)]!)));
   const boys = [YOUNG_APART.boy3, YOUNG_APART.boy8, YOUNG_APART.boy14].map((packed) => apartOf(packed, null));
   const girls = [YOUNG_APART.girl3, YOUNG_APART.girl8, YOUNG_APART.girl14].map((packed, k) => apartOf(packed, boys[k]!));
@@ -182,13 +182,17 @@ function buildTexture(): THREE.DataTexture {
     const apart = wholeOf(half, rest, count);
     for (let u = 0; u < skins.length; u++) {
       const v = worn[Math.floor(u / UNDER)]!;
+      if (isShades(v)) continue;
       for (let k = 0; k < 3; k++) apart[v * 3 + k]! += shares[u]! * apart[skins[u]! * 3 + k]!;
     }
     const growth = headGrowth(rest, apart, heads);
-    for (let i = 0; i < off.length; i++) apart[worn[Math.floor(i / 3)]! * 3 + (i % 3)]! += growth[i % 3]! * off[i]! + (1 + growth[i % 3]!) * fitted[i]!;
+    // Glasses keep their form, as much larger as her head is, and lie before her eyes.
+    for (const v of worn) if (isShades(v)) for (let k = 0; k < 3; k++) apart[v * 3 + k] = (k === 0 ? 0 : apart[eye * 3 + k]!) + growth[k]! * (rest[v * 3 + k]! - (k === 0 ? 0 : rest[eye * 3 + k]!));
+    for (let i = 0; i < off.length; i++) if (!isShades(worn[Math.floor(i / 3)]!)) apart[worn[Math.floor(i / 3)]! * 3 + (i % 3)]! += growth[i % 3]! * off[i]! + (1 + growth[i % 3]!) * fitted[i]!;
     const size = 1 + (growth[0] + growth[1] + growth[2]) / 3;
     for (let i = 0; i < at.length; i++) at[i] = rest[i]! + apart[i]!;
     normalsInto(at, triangles, normals);
+    joinNormals(normals, seams);
     for (let v = 0; v < count; v++) {
       const long = hypot3(normals[v * 3]!, normals[v * 3 + 1]!, normals[v * 3 + 2]!);
       if (long === 0) continue;

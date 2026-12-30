@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { driveKeys, footKeys, SHOWCASE_THROW_KEYS, watchKeys, withShowcaseKeys, withWheelExtras } from "./drive-keys.ts";
+import { driveKeys, footKeys, SHOWCASE_THROW_KEYS, watchKeys, withShowcaseKeys, withWheelExtras, thingHints } from "./drive-keys.ts";
 import { boostPadButton } from "../vehicle/drive-input.ts";
 import { padButtonName } from "../vehicle/gamepad.ts";
 import { must } from "../kernel/must.test-util.ts";
@@ -40,14 +40,23 @@ describe("given the walker's key line", () => {
     expect(footKeys(null, null, { slot: 4 }, 2)).toContain("▸0 Hook 2/6");
   });
 
-  it("when he holds a cup, then the line says what fire, aim and let go do with it, and no weapon is marked", () => {
-    const cup = { name: "Cup", use: "Sip" };
+  it("when he holds a cup, then the line says how to drink of it, to throw it and to set it down, each with a control of its own, and no weapon is marked", () => {
+    const cup = { name: "Cup", use: "Drink", aiming: false } as const;
     const keyboard = footKeys(null, null, { slot: 0 }, 0, cup);
-    for (const text of ["left click sip", "right button aim a throw", "G set down the cup"]) expect(keyboard, text).toContain(text);
+    for (const text of ["left click drink", "right button + left click throw the cup", "G set it down"]) expect(keyboard, text).toContain(text);
     expect(keyboard, "a weapon marked").not.toContain("▸");
     const pad = footKeys("xbox", null, { slot: 0 }, 0, cup);
-    for (const text of ["RT sip", "LT aim a throw", "B set down the cup"]) expect(pad, text).toContain(text);
+    for (const text of ["RT drink", "LT + RT throw the cup", "B set it down"]) expect(pad, text).toContain(text);
     expect(footKeys("xbox", null, { slot: 0 }), "B with nothing in hand").toContain("B let go");
+  });
+
+  it("when he looks at the hint over his hands, then drinking and throwing never share a control, an empty cup can only be thrown or set down, and a bin is thrown by fire alone", () => {
+    const keyboard = { fire: "Click", aim: "Right button", letGo: "G" };
+    expect(thingHints({ name: "Cup", use: "Drink", aiming: false }, keyboard)).toEqual([["Click", "drink"], ["Right button + Click", "throw the cup"], ["G", "set it down"]]);
+    expect(thingHints({ name: "Cup", use: "Drink", aiming: true }, keyboard), "while he aims").toEqual([["Click", "throw the cup"], ["G", "set it down"]]);
+    expect(thingHints({ name: "Cup", use: null, aiming: false }, keyboard), "empty").toEqual([["Right button + Click", "throw the cup"], ["G", "set it down"]]);
+    expect(thingHints({ name: "Bin", use: "Throw", aiming: false }, keyboard), "a bin").toEqual([["Click", "throw the bin"], ["G", "set it down"]]);
+    expect(thingHints({ name: "Hot dog", use: "Eat", aiming: false }, null), "on a touch screen").toEqual([["Tap Eat", "eat"], ["Hold Eat", "throw the hot dog"]]);
   });
 
   it("when he walks on a pad, then View (Create) is the camera and B (Circle) is not", () => {

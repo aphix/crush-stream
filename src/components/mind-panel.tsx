@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { Ellipsis, Sparkles } from "lucide-react";
 import { PanelHeader } from "@/components/hud-panels";
 import { Named, PersonSearch } from "@/components/person-links";
-import { FOLDED, UNFOLDED_SCROLL, usePanelFold } from "@/components/use-panel-fold";
+import { FOLDED, UNFOLDED_SCROLL, useKeptOpen, useKeptPanelFold } from "@/components/use-panel-fold";
 import type { CrashEngine } from "@/game/engine/engine";
 import { headHeight, headWidth, isShortLine } from "@/game/hud/head-labels";
 import type { HeadHud, LevelHud, MindHud } from "@/game/hud/mind-readers";
@@ -57,8 +57,11 @@ export function HeadThoughts({ heads, engine }: { heads: HeadHud[] | null; engin
   );
 }
 
-function DebugPanel({ title, about, reading, startOpen, children }: { title: string; about?: number; reading?: string; startOpen: boolean; children: ReactNode }) {
-  const fold = usePanelFold(startOpen);
+/** localStorage keys of what the player folds away here: the two panels and Needle's exchange. */
+const KEPT = { mind: "crush.hud.mind", society: "crush.hud.society", needle: "crush.hud.needle" } as const;
+
+function DebugPanel({ title, about, reading, kept, children }: { title: string; about?: number; reading?: string; kept: string; children: ReactNode }) {
+  const fold = useKeptPanelFold(kept);
   return (
     // Opaque: the labels over people's heads pass behind it.
     <aside className={cn("hud-panel pointer-events-auto mt-1 bg-surface min-h-0 w-64 max-w-full space-y-1.5 overflow-y-auto overscroll-contain p-2 text-xs", UNFOLDED_SCROLL, fold?.open === false && FOLDED)} aria-label={title}>
@@ -138,8 +141,9 @@ function Judgement({ ask }: { ask: NeedleAsk }) {
 
 /** What Needle was asked about one person and what it said, word for word, folded away: a debug reading, not hers. */
 function NeedleExchange({ needle }: { needle: MindNeedleHud }) {
+  const [open, setOpen] = useKeptOpen(KEPT.needle);
   return (
-    <details className="space-y-0.5 break-words">
+    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className="space-y-0.5 break-words">
       {/* The keys stay the game's: a header that kept the focus would take Space and Enter. */}
       <summary onMouseDown={(e) => e.preventDefault()} className="hud-label cursor-pointer select-none hover:text-fg">
         Needle: {needle.status}
@@ -190,11 +194,11 @@ function NeedleFeed({ needle }: { needle: NeedleHud }) {
 /** The facts a folded mind panel still reads (a phone's): how she feels, why, and what she is doing. */
 const READ_FACTS = 3;
 
-/** One person's whole mind: whoever is aimed at, or stands beside the player. */
+/** One person's whole mind, or what is known of a cop or an animal: whoever is aimed at, or stands beside the player. */
 export function MindPanel({ mind }: { mind: MindHud }) {
   const hers = (lines: string[]) => lines.map((text) => ({ resident: mind.id, text }));
   return (
-    <DebugPanel title={mind.title} about={mind.id} reading={mind.facts.slice(0, READ_FACTS).map(({ text }) => text).join(" · ")} startOpen={false}>
+    <DebugPanel title={mind.title} about={mind.id} reading={mind.facts.slice(0, READ_FACTS).map(({ text }) => text).join(" · ")} kept={KEPT.mind}>
       {mind.needle?.thought == null ? null : (
         <p className="text-sm leading-snug">
           <ThoughtMark by={mind.needle.thought.by} />
@@ -213,7 +217,8 @@ export function MindPanel({ mind }: { mind: MindHud }) {
         ))}
       </dl>
       <Lines title="Today" lines={hers(mind.plan)} />
-      <section>
+      {/* A cop and an animal weigh nothing the game could show. */}
+      <section className={cn(mind.verdict === null && mind.options.length === 0 && "hidden")}>
         <p className="hud-label">Weighed at the last decision</p>
         {mind.verdict === null ? null : <p>{mind.verdict}</p>}
         <ul>
@@ -234,8 +239,8 @@ export function MindPanel({ mind }: { mind: MindHud }) {
 /** The society's numbers, live. */
 export function SocietyPanel({ society }: { society: SocietyHud }) {
   return (
-    <DebugPanel title={`Society, day ${society.day}: ${society.alive} people`} reading={society.whereabouts.map(({ label, count }) => `${count} ${label}`).join(" · ")} startOpen={false}>
-      <PersonSearch />
+    <DebugPanel title={`Society, day ${society.day}: ${society.alive} people`} reading={society.whereabouts.map(({ label, count }) => `${count} ${label}`).join(" · ")} kept={KEPT.society}>
+      <PersonSearch ranking={society.ranking} />
       <Counts title="Where they are" counts={society.whereabouts} />
       <Counts title="In trouble" counts={society.law} />
       <section>

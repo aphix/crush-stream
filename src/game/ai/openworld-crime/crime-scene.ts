@@ -8,13 +8,15 @@ import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
 import { COP_KO_BLOWS, PLAYER_ACTORS } from "../civilians/civilian-constants.ts";
 import { punchGap } from "../civilians/civilian-contact.ts";
 import { chestMet, type LookRay, type Meeting } from "../civilians/civilian-look.ts";
+import { ACTIVITY } from "../civilians/civilian-activity.ts";
+import { CAR_DOOR, carDoorOpenness, type DoorSpot } from "../civilians/civilian-car-door.ts";
 import type { CrowdPoses } from "../civilians/crowd-poses.ts";
 import type { Obstacles } from "../obstacles.ts";
 import { CHASE_STEP, DEED, RUNG } from "./chase-ladder.ts";
 import { ChasePack, type MakeHunters } from "./chase-pack.ts";
 import { Chases } from "./chases.ts";
 import { fillCopPoses, liftHeard, newCopPoses, overlaySuspects } from "./crime-poses.ts";
-import { CRIME_HZ, CRIME_STEP_SECONDS, FOOT_COP_COUNT, GRID_EPSILON, HEARD_COP_DOWN_LATE_SECONDS, HEARD_FOOT_LATE_SECONDS, HEAT_CARS, HEAT_KNOCKS, HEAT_SECONDS, MAX_STEPS_PER_CALL, PATROL_SLOTS, RED_LIGHT_SIGHT } from "./crime-constants.ts";
+import { CAR_COP, CRIME_HZ, CRIME_STEP_SECONDS, FOOT_COP_COUNT, GRID_EPSILON, HEARD_COP_DOWN_LATE_SECONDS, HEARD_FOOT_LATE_SECONDS, HEAT_CARS, HEAT_KNOCKS, HEAT_SECONDS, MAX_STEPS_PER_CALL, PATROL_SLOTS, ROLLS_UP, RED_LIGHT_SIGHT } from "./crime-constants.ts";
 import { COP_MODE } from "./foot-cops.ts";
 import { FootLaw } from "./foot-law.ts";
 import type { Hurdles } from "./hurdles.ts";
@@ -65,6 +67,8 @@ export class CrimeScene {
   readonly chases: Chases;
   private readonly ports: CrimePorts;
   private authority = false;
+  /** Whether the door the car's cop got out by is still to be shut. */
+  private isDoorOpen = false;
   /** A guest has the host's cops and suspects in a fresh frame of people: it draws those (`OpenWorldShared.poseRows`) and not its own law's poses. The law itself still steps. */
   heardPoses = false;
   /** Per foot cop: 1 once his row in `copPoses` was written from a host's record (`markHeardCops`) or by this law's own fill; else the row is the zeros `createCrowdPoses` made, not a place. */
@@ -103,9 +107,9 @@ export class CrimeScene {
     this.copPoses = newCopPoses(seed);
     this.sparedAt = new Float64Array(source.residentCount).fill(-1);
     this.sparedDue = new Float64Array(source.residentCount).fill(-1);
-    this.law = new FootLaw(map, source, ports, { opened: (caseIndex, x, z) => this.patrol?.dispatchToScene(caseIndex, x, z, this.law.seconds), closed: (caseIndex) => this.patrol?.finishCase(caseIndex, this.law.seconds), cars: () => this.patrol, rides: () => this.patrol ?? ports.rides, copBeaten: (cop, dirX, dirZ) => this.beatCop(cop, dirX, dirZ), droveOff: (caseIndex, resident, carIndex, alone) => this.chases.takeToCar(caseIndex, resident, carIndex, alone, this.law.seconds) }, seed, { lineOfSight: ports.lineOfSight, signals: ports.signals, otherCopsSee: (x, z, range) => this.patrol?.sees(x, z, range, ports.lineOfSight) ?? false }, ports.playerBustSeconds);
+    this.law = new FootLaw(map, source, ports, { opened: (caseIndex, x, z) => this.patrol?.dispatchToScene(caseIndex, x, z, this.law.seconds) ?? true, closed: (caseIndex) => this.patrol?.finishCase(caseIndex, this.law.seconds), cars: () => this.patrol, rides: () => this.patrol ?? ports.rides, copBeaten: (cop, dirX, dirZ) => this.beatCop(cop, dirX, dirZ), droveOff: (caseIndex, resident, carIndex, alone) => this.chases.takeToCar(caseIndex, resident, carIndex, alone, this.law.seconds) }, seed, { lineOfSight: ports.lineOfSight, signals: ports.signals, otherCopsSee: (x, z, range) => this.patrol?.sees(x, z, range, ports.lineOfSight) ?? false }, ports.playerBustSeconds);
     this.law.walkers.hurdles = ports.hurdles ?? null;
-    this.patrol = ports.cars === null ? null : new PatrolCars(ports.cars, { arrived: (caseIndex, x, z) => this.law.carCopArrived(caseIndex, x, z), busted: (resident, carIndex, seconds) => this.bustDriver(resident, carIndex, seconds), delivered: (slot) => this.law.carDelivered(slot), crashed: (slot, copHurt, seconds) => this.law.arrests.crashed(slot, copHurt, seconds), hunt: (slot, self, cars, dt) => this.pack!.drive(slot, self, cars, dt), yields: (resident) => !this.chases.runsByCar(resident) && this.law.driverYields(resident) }, ports.obstacles, ports.playerBustSeconds, seed);
+    this.patrol = ports.cars === null ? null : new PatrolCars(ports.cars, { wantsCop: (caseIndex) => this.law.wantsCarCop(caseIndex), arrived: (caseIndex, door, seconds) => this.carCopGetsOut(caseIndex, door, seconds), busted: (resident, carIndex, seconds) => this.bustDriver(resident, carIndex, seconds), delivered: (slot) => this.law.carDelivered(slot), crashed: (slot, copHurt, seconds) => this.law.arrests.crashed(slot, copHurt, seconds), hunt: (slot, self, cars, dt) => this.pack!.drive(slot, self, cars, dt), yields: (resident) => !this.chases.runsByCar(resident) && this.law.driverYields(resident) }, ports.obstacles, ports.playerBustSeconds, seed);
     this.pack = this.patrol === null || ports.cars === null || ports.hunters === null ? null : new ChasePack(this.patrol, ports.hunters, ports.cars);
     this.chases = new Chases(this.law, this.patrol, this.pack, ports, ports.lineOfSight);
   }
@@ -144,12 +148,34 @@ export class CrimeScene {
     this.drawShare = Math.min(1, Math.max(0, (crowdSeconds - this.law.seconds) * CRIME_HZ));
     this.law.arrests.swingDoors(this.law.seconds + this.drawShare * CRIME_STEP_SECONDS);
     this.law.getaways.swingDoors(this.law.seconds + this.drawShare * CRIME_STEP_SECONDS);
+    this.swingCopDoor(this.law.seconds + this.drawShare * CRIME_STEP_SECONDS);
     if (!this.heardPoses || authority) {
       overlaySuspects(this.law, crowdPoses, this.drawShare, this.stoops);
       fillCopPoses(this.law, this.copPoses, this.drawShare, this.stoops);
       this.copHeard.fill(1);
     }
     if (authority) this.findCopHits(cars, crowdSeconds);
+  }
+
+  private carCopGetsOut(caseIndex: number, door: Readonly<DoorSpot>, seconds: number): void {
+    this.law.carCopArrived(caseIndex, door.x, door.z);
+    this.law.cops.getOut(door.yaw, seconds);
+    this.copPoses.farDoor[CAR_COP] = this.patrol!.isByFarDoor ? 1 : 0;
+    this.isDoorOpen = true;
+  }
+
+  /** The door the car's cop gets out by stands as his clip has it at crowd second `seconds`, and is shut once he is out. */
+  private swingCopDoor(seconds: number): void {
+    if (!this.isDoorOpen) return;
+    const clock = this.law.cops.gettingOutFor(seconds);
+    this.patrol?.swingOut(clock < 0 ? 0 : CAR_DOOR.openRad * carDoorOpenness(ACTIVITY.carOut, clock));
+    this.isDoorOpen = clock >= 0;
+  }
+
+  /** Whether nobody sits at the wheel of police car `carIndex`: its cop is out of it. */
+  isLeftByCop(carIndex: number): boolean {
+    const mode = this.law.cops.mode[CAR_COP];
+    return mode !== COP_MODE.off && mode !== COP_MODE.riding && this.patrol?.isLeftBehind(carIndex) === true;
   }
 
   /** A guest drew the host's poses over `crowdPoses` and `copPoses` (`heardPoses`): the law's people stand at the height of the stoop under them as on the host. */
@@ -264,6 +290,7 @@ export class CrimeScene {
     const poses = this.copPoses;
     for (let carIndex = 0; carIndex < cars.length; carIndex++) {
       const car = cars[carIndex]!;
+      const isHarmless = this.patrol?.holds(carIndex) === true && hypot2(car.velocity.x, car.velocity.z) <= ROLLS_UP;
       const flying = noteFlying(car, this.flying);
       for (let cop = 0; cop < FOOT_COP_COUNT; cop++) {
         if (poses.shown[cop] === 0) continue;
@@ -275,6 +302,7 @@ export class CrimeScene {
         if (!partNear && apartX * apartX + apartZ * apartZ > CAR_REACH_SQUARED) continue;
         const groundY = this.copGround(cop);
         const by = runDownBy(car, x, z, groundY, partNear ? 0 : LOOSE_BODIES);
+        if (by === RUN_DOWN.byCar && isHarmless) continue;
         if (by !== RUN_DOWN.no) this.downCop(cop, thrownBy(by, car, carIndex, cop, x, groundY, z, detSin(poses.yaw[cop]!), detCos(poses.yaw[cop]!), blankStrike()), seconds);
       }
     }

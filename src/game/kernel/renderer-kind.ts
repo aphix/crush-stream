@@ -25,6 +25,7 @@ export const WEBGPU_REFUSED = {
   failed: "WebGPU did not start",
   died: "WebGPU did not finish starting last time",
   lost: "The WebGPU device was lost twice",
+  lostHere: "The WebGPU device was lost: reload the page to try it again",
 } as const;
 
 /** Why no renderer can be picked in a room, which would end with the engine that is in it. */
@@ -44,9 +45,10 @@ export function buildOn(build: RendererBuild, asked: RendererKind): RendererBuil
   return { ...build, asked, turn: build.turn + 1 };
 }
 
-export function buildAfterLoss(build: RendererBuild): RendererBuild {
+/** `givesAnother`: the browser gives this page another adapter after a loss. */
+export function buildAfterLoss(build: RendererBuild, givesAnother: boolean): RendererBuild {
   const losses = build.losses + 1;
-  return { ...build, losses, refused: losses > DEVICE_LOSSES_REBUILT ? WEBGPU_REFUSED.lost : null, turn: build.turn + 1 };
+  return { ...build, losses, refused: losses > DEVICE_LOSSES_REBUILT ? WEBGPU_REFUSED.lost : givesAnother ? null : WEBGPU_REFUSED.lostHere, turn: build.turn + 1 };
 }
 
 /** The next try after a boot that threw: WebGL, since WebGPU would fail alike. Null when it was WebGL's: there is no other renderer, and the error shows. */

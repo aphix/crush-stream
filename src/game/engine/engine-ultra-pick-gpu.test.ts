@@ -6,6 +6,7 @@ import { HudStore } from "../hud/hud-store.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { endParts, frameParts, PART, startParts } from "../kernel/frame-parts.ts";
 import { GpuFrame, type FramePipeline } from "../present/gpu-frame.ts";
+import { GpuTrail } from "../present/gpu-trail.ts";
 import { StreetMirror } from "../present/street-mirror.ts";
 import { tagSurface } from "../present/ultra/surface-tag.ts";
 import { Ultra } from "../present/ultra/ultra.ts";
@@ -69,7 +70,7 @@ describe("given a page drawing with WebGPU, and Ultra's images stood in for by t
   let engine: CrashEngine;
 
   beforeAll(async () => {
-    engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame, mirror: new StreetMirror(), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => (prefiltered++, equirect), dispose: async () => {} });
+    engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame, mirror: new StreetMirror(), trail: new GpuTrail("stub"), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => (prefiltered++, equirect), dispose: async () => {} });
     await engine.ready;
     await engine.warmsIdle();
     engine["scene"].add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), asphalt));
@@ -192,6 +193,15 @@ describe("given a page drawing with WebGPU, and Ultra's images stood in for by t
     }
   });
 
+  it("when frames were drawn and a submission is sent, then it carries what WebGPU did last, the tier it drew at too", async () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value), removeItem() {} });
+    await engine.setFxTier("low");
+    runSeconds(engine, 1 / FRAME_HZ);
+    expect(engine.submitContext().settings.gpuTrail).toMatch(/stub: drew \d+ s at low/);
+    vi.unstubAllGlobals();
+  });
+
   it("when a frame draws the scene and, inside that, its shadow map, then the cars' batches are synced once, and the time in the shadow map is the shadow's", () => {
     const scene = engine["scene"];
     const syncs = [vi.spyOn(engine["wheels"], "sync"), vi.spyOn(engine["lampBatch"], "sync"), vi.spyOn(engine["partBatch"], "sync"), vi.spyOn(engine["seated"], "sync"), vi.spyOn(engine["coverBatch"], "sync")];
@@ -218,7 +228,7 @@ describe("given a page drawing with WebGPU, and Ultra's images stood in for by t
     expect(frameParts.ms[PART.shadow]! - before[PART.shadow]!, "ms in the shadow map").toBeCloseTo(5, 5);
   });
 
-  it("when the cars move between two upscaled frames, each drawn in a main and a shadow pass, then their lamps and their trim know where the first frame drew them", () => {
+  it("when the cars move between two upscaled frames, each drawn in a main and a shadow pass, then their lamps and their trim know where the first frame drew them", async () => {
     const moved = 2;
     const scene = engine["scene"];
     vi.spyOn(pipeline, "render").mockImplementation(() => {
@@ -226,6 +236,8 @@ describe("given a page drawing with WebGPU, and Ultra's images stood in for by t
       for (let pass = 0; pass < 2; pass++) Reflect.apply(scene.onBeforeRender, scene, []);
     });
     frame.setRender(true, 0.5);
+    frame.draw(scene, engine["camera"]);
+    await vi.waitFor(() => expect(frame.preparing, "this phone's upscaler is still being made").toBe(false));
     frame.draw(scene, engine["camera"]);
     for (const car of engine["live"]()) car.group.position.x += moved;
     frame.draw(scene, engine["camera"]);

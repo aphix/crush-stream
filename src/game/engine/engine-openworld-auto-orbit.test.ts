@@ -299,6 +299,22 @@ describe("given the Auto camera asked for the next and the previous subject on a
     expect(named(fresh), "Q from nowhere").toBe(`${WALK[4]!.kind}:${WALK[4]!.id}`);
   });
 
+  it("when he has lined the people up by a stat, then E starts at whoever has most of it and goes on to whoever has less, the rest after them nearest first; with the stat put away the nearest is next again", () => {
+    const scene = sceneOf({ civilians: [{ x: 10, z: 0 }, { x: 20, z: 0 }, { x: 30, z: 0 }, { x: 40, z: 0 }], cops: [{ x: 5, z: 0, speed: 0 }] });
+    const auto = new OpenWorldAuto(scene.world, scene.sizes, SEED);
+    auto.begin();
+    pressed(1, auto);
+    expect(named(auto), "by distance").toBe(`${SUBJECT.cop}:0`);
+    const drunk = [0.2, 0, 0.9, 0.5];
+    const levelOf = (resident: number): number => drunk[resident]!;
+    const visited = [0, 1, 2, 3].map(() => (auto.cycle(1, 0, 0, levelOf), named(auto)));
+    expect(visited.join(" "), "by the stat").toBe([`${SUBJECT.civilian}:2`, `${SUBJECT.civilian}:3`, `${SUBJECT.civilian}:0`, `${SUBJECT.cop}:0`].join(" "));
+    auto.cycle(-1, 0, 0, levelOf);
+    expect(named(auto), "Q goes back up the line").toBe(`${SUBJECT.civilian}:0`);
+    pressed(1, auto);
+    expect(named(auto), "by distance again").toBe(`${SUBJECT.cop}:0`);
+  });
+
   it("when a subject on the walk has gone, then the press goes past it", () => {
     const scene = sceneOf(STREET);
     const auto = new OpenWorldAuto(scene.world, scene.sizes, SEED);

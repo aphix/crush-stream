@@ -131,7 +131,7 @@ vec3 dollColour() { return dollTexel(${PALETTE_AT} + int(roleKind.x + 0.5)).rgb;
 const PICK = { BARE: 0, TOP: 1, PANTS: 2, SHOES: 3 } as const;
 /** Behind the ridge of her shoulders (rest z, m), a scoop runs no lower than her neck's base (m, her rest): as high as its front comes over the ridge, so the two meet there. */
 const SHOULDER_RIDGE_Z = -0.03;
-const BACK_NECKLINE = 1.458;
+const BACK_NECKLINE = 1.457;
 /** The upright axis (rest z, m) of the cone a crew neck is cut by, opening upward at 45 degrees: a level cut runs out along the nearly level tops of the shoulders. It stands forward of the neck's middle, so the ring rides higher behind and dips in front. */
 const NECK_AXIS_Z = -0.015;
 /** A crew neck's rib ends in a stitched groove this wide (m) each side of its middle, sunk this deep (m) and shaded so. */

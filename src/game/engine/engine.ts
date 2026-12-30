@@ -36,9 +36,10 @@ import { FX_TIERS } from "../present/engine-post.ts";
 import { SKY_MODES } from "../present/sky-dome.ts";
 import { sceneryShare } from "./scenery-share.ts";
 import { CarFades } from "../present/car-fades.ts";
+import { PartsOnCurb } from "../present/parts-on-curb.ts";
 import { CarSnow } from "../present/car-snow.ts";
 import { FadeDoors } from "../present/fade-doors.ts";
-import { AutoFx, deviceClass, gpuRenderer, type DeviceClass } from "../present/auto-fx.ts";
+import { AutoFx, gpuRenderer, pageDeviceClass, type DeviceClass } from "../present/auto-fx.ts";
 import { makeScreens, turnScreens } from "../present/screens/screen-atlas.ts";
 import { PHONE_LEVEL } from "../present/car-detail.ts";
 import { DetailGovernor } from "../present/detail-governor.ts";
@@ -265,6 +266,12 @@ const NO_PROPS: readonly Placed[] = [];
 /** The rain falls this far (m) past the derby's wall. */
 const ROUND_ARENA = 20;
 const NO_SOLIDS: readonly Occluder[] = [];
+
+/** Whether any car wears one of `bodies` (by service, its car; -1: none). */
+function isWorn(bodies: Int32Array): boolean {
+  for (let service = 0; service < bodies.length; service++) if (bodies[service]! >= 0) return true;
+  return false;
+}
 
 export class CrashEngine extends EngineGarage {
   /** Resolves when `warmPrograms` is done (a failure is logged): the loop simulates and draws only after it, so play never links a program. */
@@ -507,7 +514,7 @@ export class CrashEngine extends EngineGarage {
     this.renderer = webgpu !== null ? webgpu.renderer : makeRenderer(canvas, uploadCheckAsked(window.location.search) ? watchUploads : undefined);
     this.glOrNull = glRendererOf(this.renderer);
     const gpuName = webgpu !== null ? webgpu.adapterName : gpuRenderer(this.glRenderer.getContext());
-    const kind = deviceClass(gpuName, window.matchMedia("(pointer: fine)").matches, (navigator as Navigator & { userAgentData?: { mobile: boolean } }).userAgentData?.mobile === true);
+    const kind = pageDeviceClass(gpuName);
     this.deviceClass = kind;
     const desktop = kind === "desktop";
     FIGURE_TIME.sways = desktop;
@@ -1254,25 +1261,38 @@ export class CrashEngine extends EngineGarage {
       },
       makeServices: (litter, isLifted) => {
         const pieces = new LitterArt(litter, isLifted);
-        const shells = new ServiceShells();
+        // A second set of the bodies, and a third, are made when that many cars wear the same (one stolen and one at work).
+        const sets: ServiceShells[] = [];
+        const addSet = (): void => {
+          const shells = new ServiceShells();
+          applyCarFinish(shells.waiting, finishForTier(this.cine.tier));
+          this.scene.add(shells.waiting);
+          sets.push(shells);
+        };
+        addSet();
         const roller = new RollerDoor();
-        this.scene.add(pieces.mesh, shells.waiting, roller.mesh);
-        applyCarFinish(shells.waiting, finishForTier(this.cine.tier));
+        this.scene.add(pieces.mesh, roller.mesh);
         this.queueWarm();
         return {
-          update: (cars, carOf, eyeX, eyeZ, door, seconds, ambulance, loading) => {
-            shells.update(cars, carOf, seconds, ambulance, loading);
+          update: (cars, bodies, eyeX, eyeZ, door, seconds, ambulance, loading) => {
+            for (let set = 0; set < bodies.length; set++) {
+              if (set >= sets.length && isWorn(bodies[set]!)) addSet();
+              sets[set]?.update(cars, bodies[set]!, seconds, set === 0 ? ambulance : -1, loading);
+            }
             roller.update(door);
             pieces.update(eyeX, eyeZ);
           },
           lifted: () => pieces.recheck(),
           slide: (slot, x, z) => pieces.slide(slot, x, z),
           dispose: () => {
-            this.scene.remove(pieces.mesh, shells.waiting);
+            this.scene.remove(pieces.mesh);
             // three reads a batch's textures as a compile comes to it: freed under one, it ended that compile with an error.
             if (this.webgpu === null) pieces.dispose();
             else void this.afterWarm(() => pieces.dispose());
-            shells.dispose();
+            for (const shells of sets) {
+              this.scene.remove(shells.waiting);
+              shells.dispose();
+            }
             roller.dispose();
           },
         };
@@ -1450,6 +1470,12 @@ export class CrashEngine extends EngineGarage {
   /** A name in the thoughts or society panel was clicked: the camera goes to resident `resident` and stays with her (`OpenWorld.watchPerson`). */
   watchPerson(resident: number): void {
     if (this.showOpenWorld && this.openWorld.watchPerson(resident)) this.emitHud();
+  }
+
+  /** The society panel's stat was picked (`PEOPLE_STATS`, -1: none): its list and Q/E go from who has most of it to who has least. */
+  sortPeople(stat: number): void {
+    this.openWorld.thoughts.sortPeople(stat);
+    this.emitHud();
   }
 
   /** Where the thought labels of the people `ids` go on a `width` x `height` (px) page (`OpenWorldThoughts.lay`). */
@@ -1699,6 +1725,7 @@ export class CrashEngine extends EngineGarage {
     ...[this.openWorld.residentsDrawn() ?? []].flat(),
   ]);
   private readonly carFades = new CarFades(this.fadeDoors);
+  private readonly partsOnCurb = new PartsOnCurb();
   private readonly dueIn = (car: number): number => this.race.respawnIn(car);
 
   protected override jumpIn(): number {
@@ -2306,6 +2333,7 @@ export class CrashEngine extends EngineGarage {
       this.moments.fail(err);
       this.renderer.setRenderTarget(null);
       this.renderer.render(this.scene, this.camera);
+      this.partsOnCurb.takeBack();
       this.carFades.takeBack(this.live());
       this.blend.restore();
     }
@@ -2555,14 +2583,17 @@ export class CrashEngine extends EngineGarage {
     this.fadeFrame(wallDt);
     if (!this.skipDraw) {
       this.carFades.lend(this.live());
+      this.partsOnCurb.lend(this.live(), this.showOpenWorld ? this.drawnFloor : null);
       this.scene.sync(this.warmsInFlight === 0);
       lapPart(PART.scenery);
       this.weatherArt.frame(wallDt * simRate, wallDt, this.cine.tier, this.canvas.height, this.cabinEye, this.watchedCar()?.group ?? null);
       PUDDLES.value = this.cine.tier === "ultra" && this.puddles ? 1 : 0;
       this.aimMirror();
       this.cine.render(this.scene, this.camera, wallDt, this.markFocus());
+      this.partsOnCurb.takeBack();
       this.carFades.takeBack(this.live());
       this.frameDrawn();
+      this.webgpu?.trail.frame(wallDt, this.cine.tier);
     }
     this.renderMs = performance.now() - drawAt;
     this.tierWorkMs = takeTierWork();

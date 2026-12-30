@@ -23,7 +23,7 @@ function skyOf(renderer: WebGPURenderer): THREE.Texture {
 }
 
 /** A course of one house under a sky and a sun, its mirror ready to draw. */
-async function street() {
+async function street(recording = true) {
   const { renderer, gpu } = await standInRenderer();
   const scene = new THREE.Scene().add(new THREE.DirectionalLight());
   scene.environment = skyOf(renderer);
@@ -31,7 +31,7 @@ async function street() {
   scene.add(course);
   // As the game's frame has it: three builds one shader without a pause.
   new LookChains(renderer);
-  const mirror = new StreetMirror();
+  const mirror = new StreetMirror(undefined, recording);
   const at = new THREE.Vector3();
   /** One frame's mirror, its car `step` m further on: the faces it drew. */
   const frame = (step: number): number => {
@@ -83,6 +83,33 @@ describe("given a car driving on a course whose street its paint mirrors", () =>
     lens.coordinateSystem = THREE.WebGPUCoordinateSystem;
     lens.updateProjectionMatrix();
     expect(mirror["camera"].projectionMatrix.elements.join(), "the lens of three's cube camera").toBe(lens.projectionMatrix.elements.join());
+  });
+
+  it("when the browser loses its device over an indexed draw in a render bundle, then none is recorded, and the street is mirrored all the same, each side its own way", async () => {
+    const indexedIn = async (recording: boolean): Promise<number> => {
+      const { gpu, frame } = await street(recording);
+      let indexed = 0;
+      const encoder = gpu.createRenderBundleEncoder.bind(gpu);
+      gpu.createRenderBundleEncoder = () => {
+        const bundle = encoder();
+        const draw = bundle.drawIndexed.bind(bundle);
+        bundle.drawIndexed = () => {
+          indexed++;
+          draw();
+        };
+        return bundle;
+      };
+      const views = new Set<string>();
+      for (let k = 0; k < TWO_ROUNDS; k++) {
+        gpu.forget();
+        if (frame(0.5) === 1 && gpu.drawn.length > 0) views.add(gpu.drawn.join());
+      }
+      expect(STREET.amount.value, "mirrored").toBe(1);
+      expect(views.size, "views drawn").toBeGreaterThan(1);
+      return indexed;
+    };
+    expect(await indexedIn(true), "control: recorded elsewhere").toBeGreaterThan(0);
+    expect(await indexedIn(false)).toBe(0);
   });
 
   it("when a street lamp breaks and its dark head joins the course, then the street goes on being mirrored", async () => {

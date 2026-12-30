@@ -10,6 +10,7 @@ import type { PartSeat } from "./part-geometry.ts";
 import { PartSamples, topSamples } from "./part-samples.ts";
 import { admitCarried, capAtRest, carryLift, clearOver, findCaps, FALL, HELD_ELEMENTS, newCarried, onGrid, poseWithin, REACH, type Carried } from "./tyre-carried.ts";
 import { SAG_CLEAR, SAG_EDGE_FADE, SagNear } from "./tyre-sag-near.ts";
+import { hubRise } from "./vehicle-classes.ts";
 
 /** How far (m) a held skin point stands over the tyre: the triangles between held points sag under their chords (edges up to 25 cm over a tyre). */
 const TYRE_GAP = 0.05;
@@ -369,9 +370,8 @@ export class TyreSkin {
    * (`seats`, x and z per wheel, null: none), read to `SEAT_STEP`. True when any was found again.
    */
   private findOver(group: THREE.Object3D, wheels: readonly THREE.Object3D[], lift: number, seats: ArrayLike<number> | null): boolean {
-    const hubs = wheels[0]!.parent!;
-    const hubShift = hubs === group ? 0 : hubs.position.y;
     const scale = wheels[0]!.scale.x;
+    const hubShift = hubRise(this.frame.rig.tyre.r, scale);
     const f = this.overFor;
     const all = f[0] !== lift || f[1] !== hubShift || f[2] !== scale;
     let found = false;

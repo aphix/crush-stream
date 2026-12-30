@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { useQualityPrefs } from "@/components/use-quality";
 import { DRAW_DISTANCES, RENDER_SCALES, SHADOW_QUALITIES, type DrawDistance, type RenderScale, type ShadowQuality } from "@/game/present/player-quality";
 import { RENDERER, RENDERER_IN_ROOM, RENDERER_KINDS, RENDERER_NAME, type RendererKind } from "@/game/kernel/renderer-kind";
+import { gpuTrails } from "@/game/present/gpu-trail";
 import { isChanged } from "@/game/hud/settings-changes";
 import { cn } from "@/lib/utils";
 
@@ -80,6 +81,7 @@ function KnobTrack<T extends string>({ label, name, columns = "grid-cols-3", val
 export function RendererRow({ state, engine }: Pick<HudProps, "state" | "engine">) {
   const quality = useQualityPrefs();
   const why = state.inRoom ? RENDERER_IN_ROOM : state.webgpuRefused;
+  const trail = state.webgpuRefused === null ? undefined : gpuTrails()[0];
   const pick = async (kind: RendererKind): Promise<void> => {
     if (await engine.current?.setRenderer(kind)) quality.setRenderer(kind);
   };
@@ -108,6 +110,7 @@ export function RendererRow({ state, engine }: Pick<HudProps, "state" | "engine"
         </div>
       </div>
       {why !== null ? <p className="hud-label">{why}</p> : null}
+      {trail !== undefined ? <p className="break-words text-xs normal-case text-fg/60">Its last run: {trail}</p> : null}
     </>
   );
 }

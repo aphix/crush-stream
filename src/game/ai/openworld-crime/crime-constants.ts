@@ -16,7 +16,9 @@ export const POLL_EVERY_STEPS = 5;
 export const PATROL_COPS = 3;
 export const CAR_COP = PATROL_COPS;
 export const FOOT_COP_COUNT = PATROL_COPS + 1;
-export const MAX_CASES = 4;
+export const RESIDENT_CASES = 4;
+/** One more is kept for a player on foot: with every case a resident's, nobody could get out of a police car after him. */
+export const MAX_CASES = RESIDENT_CASES + 1;
 export const FOOT_COPS_PER_CASE = 2;
 /** The last of a case's cop slots is the patrol car's cop. */
 export const COPS_PER_CASE = FOOT_COPS_PER_CASE + 1;
@@ -181,6 +183,11 @@ export const LINE_UP_PAST = 12;
 export const LINE_UP_NOW = 20;
 /** A cop gets out of a car slower than this (m/s); one after somebody who has left his car, or was thrown out of it, has so long (s) to come up to it and stop. */
 export const STEP_OUT_SPEED = 3;
+/** The cop of a police car that stands this near (m) somebody they chase on foot gets out after him, unless he runs faster than this (m/s): then the car is the quicker. */
+export const LET_OUT_NEAR = 15;
+/** A police car no faster than this (m/s, a walk) does not knock a cop on foot down: he gets out right beside one, and others roll up round him. */
+export const ROLLS_UP = 2;
+export const LET_OUT_PACE = 2.5;
 export const STEP_OUT_SECONDS = 12;
 /** A car taken from somebody is looked for this long (s); its owner has told the police of it after so long (s), and then they have so long (s) to get it in sight. */
 export const STOLEN_SECONDS = 180;

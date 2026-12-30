@@ -12,7 +12,7 @@ interface Page {
   quality: PlayerQuality;
   camera: THREE.PerspectiveCamera;
   scene: THREE.Scene;
-  sent: { maps: number[]; reaches: number[]; postSizes: number; renders: string[] };
+  sent: { maps: number[]; reaches: number[]; postSizes: number; renders: string[]; preparing: boolean };
 }
 
 /** A page on `deviceRatio` drawn by WebGPU (`upscales`) or WebGL: a real camera (far 180 m), scene and exponential fog (0.008) as the sandbox has them; the renderer, stage, car detail and post chain only record. */
@@ -21,7 +21,7 @@ function boot(deviceRatio: number, upscales = false): Page {
   const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 180);
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(0, 0.008);
-  const sent = { maps: [] as number[], reaches: [] as number[], postSizes: 0, renders: [] as string[] };
+  const sent = { maps: [] as number[], reaches: [] as number[], postSizes: 0, renders: [] as string[], preparing: false };
   const host: Host = {
     renderer: {
       getPixelRatio: () => ratio,
@@ -33,7 +33,7 @@ function boot(deviceRatio: number, upscales = false): Page {
     scene,
     stage: { setShadowLevel: (level) => void sent.maps.push(level.map) },
     detail: { setReach: (reach) => void sent.reaches.push(reach) },
-    post: { setSize: () => void sent.postSizes++, setRender: (upscaled, fraction) => void sent.renders.push(`${upscaled ? "up" : "native"} ${Math.round(fraction * 1000) / 1000} canvas ${ratio}`) },
+    post: { setSize: () => void sent.postSizes++, setRender: (upscaled, fraction) => void sent.renders.push(`${upscaled ? "up" : "native"} ${Math.round(fraction * 1000) / 1000} canvas ${ratio}`), get preparing() { return sent.preparing; } },
     upscales,
   };
   return { quality: new PlayerQuality(host, deviceRatio), camera, scene, sent };
@@ -228,6 +228,21 @@ describe("given Auto in a match on a screen of pixel ratio 2.6 whose GPU takes 6
     expect(sent.renders.every((made) => made.startsWith("native 1")), "never upscaled").toBe(true);
     expect(Math.min(...sent.renders.map((made) => Number(made.split(" ").at(-1)))), "the lowest canvas ratio Auto drew at").toBe(1);
     expect(sent.renders.at(-1), "the canvas is the scale, and it settled on native").toBe("native 1 canvas 1");
+  });
+
+  it("when the upscaler it first asks for takes 20 s to be made and native frames are drawn meanwhile, then Auto waits for it and settles where it would have", () => {
+    const { quality, sent } = boot(2.6, true);
+    const at = boot(2.6, true).quality;
+    runAuto(at, 120, gpuAt, 4);
+    for (let t = 0; t < 60_000 && !sent.renders.at(-1)!.startsWith("up"); t += 63) quality.govern(63, 4, 4, 63, true, true);
+    const asked = quality.pixelRatio;
+    expect(asked, "control: it asked for the upscaler").toBeLessThan(1.5);
+    sent.preparing = true;
+    expect(runAuto(quality, 20, () => 63, 4), "changes while it is made").toBe(0);
+    expect(quality.pixelRatio).toBe(asked);
+    sent.preparing = false;
+    runAuto(quality, 120, gpuAt, 4);
+    expect(quality.pixelRatio).toBe(at.pixelRatio);
   });
 
   it("when the main thread is the limit instead (22 ms of work, a GPU of 3 ms or no timer), then Auto never lowers the scale", () => {

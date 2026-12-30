@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { DeformableCar } from "../vehicle/car.ts";
+import { armedCar } from "../world/solid-parity.test-util.ts";
 import { paint } from "../vehicle/test-support.ts";
 import { makeCar } from "../vehicle/ground-probe.test-util.ts";
 import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
 import { SNOW_RELIEF } from "../vehicle/snow-relief.ts";
-import { FOOTPRINT, KIND, SNOW_MAP_UNIFORMS } from "./snow-tracks.ts";
+import { FOOTPRINT, KIND, SNOW_MAP_UNIFORMS, TREAD } from "./snow-tracks.ts";
 import { applyMarkMap, SkidMarks, type MarkRenderer } from "./engine-marks.ts";
 import { OFF_MENU, TRACKS } from "../world/tracks/index.ts";
 import { Track } from "../world/track.ts";
@@ -381,6 +382,57 @@ function corner(marks: SkidMarks, q: number, v: number): [number, number] {
 const cornerText = (marks: SkidMarks, q: number, v: number): string => corner(marks, q, v).join(",");
 
 const edgeLength = (a: [number, number], b: [number, number]): number => Math.hypot(b[0] - a[0], b[1] - a[1]);
+
+describe("given a sedan and a monster truck, its tyres nearly three times as wide", () => {
+  afterEach(() => {
+    MATERIAL_SNOW.value = 0;
+    SNOW_RELIEF.value = 0;
+  });
+
+  const CLASSES_SEEN = ["sedan", "monster"] as const;
+  /** The narrowest and the widest start edge (m) of the first `count` quads whose corners `cornerOf` gives. */
+  function widths(count: number, cornerOf: (quad: number, corner: number) => [number, number]): [number, number] {
+    const all = Array.from({ length: count }, (_, quad) => edgeLength(cornerOf(quad, 0), cornerOf(quad, 1)));
+    return [Math.min(...all), Math.max(...all)];
+  }
+
+  /** What a car of `cls` that moves 3 m, straight on or `sideways`, leaves under this much `snow`, and how wide (m) its tyres are drawn. */
+  function tracksOf(cls: (typeof CLASSES_SEEN)[number], snow: number, sideways: boolean) {
+    MATERIAL_SNOW.value = snow;
+    SNOW_RELIEF.value = snow > 0 ? 1 : 0;
+    const { marks } = settledMarks();
+    const car = armedCar(cls);
+    car.spawnFacing(0, 0, 0, 0);
+    const way = sideways ? new THREE.Vector3(1, 0, 0) : car.fwdFlat;
+    car.velocity.copy(way).multiplyScalar(0.1 * FRAME_HZ);
+    const cars = [car];
+    for (let frame = 0; frame <= 30; frame++) {
+      marks.update(cars, 1 / FRAME_HZ, true);
+      car.group.position.addScaledVector(way, 0.1);
+    }
+    const fine = marks["fine"];
+    const at = fine.stamp.geometry.getAttribute("position");
+    return {
+      tyre: 2 * car.frame.rig.tyre.halfW * car.wheels[0]!.scale.x,
+      wide: widths(marks["quads"], (quad, v) => corner(marks, quad, v)),
+      // A strip's pressed part is as much of its quad as the tyre is of its tread and rims.
+      pressed: widths(fine.quads, (quad, v) => [at.getX(quad * 4 + v), at.getZ(quad * 4 + v)]).map((width) => (width * TREAD.half) / TREAD.reach),
+    };
+  }
+
+  for (const cls of CLASSES_SEEN) {
+    it(`when a ${cls} rolls through snow, then its track is as wide as its tyre, near the lens and far off`, () => {
+      const { tyre, wide, pressed } = tracksOf(cls, 1, false);
+      for (const width of pressed) expect(width / tyre, "near the lens: the pressed strip, in tyres").toBeCloseTo(1, 2);
+      for (const width of wide) expect(Math.abs(width / tyre - 1), "far off: the strip, in tyres").toBeLessThan(0.1);
+    });
+
+    it(`when a ${cls} slides sideways over a dry road, then its rubber is as wide as its tyre`, () => {
+      const { tyre, wide } = tracksOf(cls, 0, true);
+      for (const width of wide) expect(Math.abs(width / tyre - 1), "the mark, in tyres").toBeLessThan(0.1);
+    });
+  }
+});
 
 describe("given a wheel laying a stamp every frame round a 6 m turn", () => {
   const marks = new SkidMarks(4);

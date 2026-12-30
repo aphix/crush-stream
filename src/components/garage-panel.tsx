@@ -91,7 +91,7 @@ function Segments<T extends string>({ label, value, options, onPick }: { label: 
  */
 export function GaragePanel({ garage, playerCar, engine }: { garage: GarageHud; playerCar: string; engine: RefObject<CrashEngine | null> }) {
   const [target, setTarget] = useState<"car" | "person">("car");
-  // Collapsed, the panel is one row (what to paint, look or spray, the can's size), leaving a phone's view to the paint.
+  // Collapsed, the panel is a row or two (what to paint, look or spray, the can's size), leaving a phone's view to the paint.
   const [collapsed, setCollapsed] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const { spray } = garage;
@@ -117,10 +117,11 @@ export function GaragePanel({ garage, playerCar, engine }: { garage: GarageHud; 
   // Portrait phones dock the panel at the column's bottom (the car keeps the top 60 %); a phone on its side keeps it a <= 13 rem strip under the Menu row.
   if (collapsed) {
     return (
-      <div ref={panel} className="hud-panel pointer-events-auto flex w-full max-w-sm items-center gap-1 p-1 pointer-fine:sm:mt-auto portrait:pointer-coarse:mt-auto phone-landscape:max-w-52">
-        <div className="phone-landscape:hidden">{edit}</div>
-        <div className="phone-landscape:min-w-0 phone-landscape:flex-1">{can}</div>
-        <div className="min-w-0 flex-1 phone-landscape:hidden">
+      // Everything keeps its width: a tablet has it in one row, an upright phone the can's size and the small buttons on a second.
+      <div ref={panel} className="hud-panel pointer-events-auto flex w-full max-w-xl flex-wrap items-center gap-1 p-1 pointer-fine:sm:mt-auto portrait:pointer-coarse:mt-auto phone-landscape:max-w-52 phone-landscape:flex-nowrap">
+        <div className="min-w-28 flex-1 phone-landscape:hidden">{edit}</div>
+        <div className="min-w-28 flex-1 phone-landscape:min-w-0">{can}</div>
+        <div className="min-w-44 flex-2 phone-landscape:hidden">
           <SizeRow radius={spray.radius} engine={engine} />
         </div>
         {spray.on ? (

@@ -49,7 +49,9 @@ export class FootLocks {
     this.size = size;
     const raw = world.impulseJoints.raw;
     for (let f = 0; f < 2; f++) {
-      const anchor = world.createRigidBody(rapier.RigidBodyDesc.kinematicVelocityBased());
+      // By the foot, not at the map's middle: whoever is thrown before he has set a foot down would be drawn there (`MOTOR_FLOOR`).
+      const { x, y, z } = bodies[FOOT_PARTS[f]!]!.translation();
+      const anchor = world.createRigidBody(rapier.RigidBodyDesc.kinematicVelocityBased().setTranslation(x, y, z));
       const joint = world.createImpulseJoint(rapier.JointData.generic(ZERO, this.pivotAt(HEEL), AXIS, NO_LOCKED_AXES), anchor, bodies[FOOT_PARTS[f]!]!, true);
       this.feet.push(bodies[FOOT_PARTS[f]!]!);
       for (const axis of LIN) raw.jointConfigureMotorModel(joint.handle, axis, FORCE_BASED);

@@ -10,13 +10,12 @@ import { droop, FLANK_UP_Y, SPRINGS, UPRIGHT_UP_Y } from "./car-suspension.ts";
 import { carClass } from "./vehicle-classes.ts";
 import { EPICENTER } from "../deform/epicenter.ts";
 import { REST_SPEED } from "../kernel/constants.ts";
-import { G, POINT_X, POINT_Y, POINT_Z, BELLY_ABSENT, SEGS, CONTACTS, TOUCH, RESTITUTION, BOUNCE_V, WALL_CRUSH, CLIMB_NY, centreOfMass, _dq, _eul, UP, _up, _fd, YAW_HOLD, _x, _z, _vp, _tn, R, _lift, _s, S_J, S_JD, S_REACH, S_WEIGHT, S_PEN, S_LIFTING, N, DIR, TYRE, GRIP, SOFT, HUB, SLOT, OWN, FOLLOW, SINK, PRESS, SHARE, ASK, ACC, FIRST, ROOM, DEMAND, SUMF, CLOSING, CUT, GAPV, SPECULATIVE_GAP, CLEAR_ROUND, PASSES, REST_PASSES, pushes, SOLVE_MOVE_G, GROUND_LIFT_V, LEFT, UNDER, HELD, RATIO, FRA, REST, DYN, RIMP, _lv, _lw, _vMove, _dvSolve, BX, BY, BZ, BRISE, BPATCH, UNREAD, MU, NOTED, CLOSE_FIRST, CRUSH_POINT, _crushPoint, _crushNormal, _crushBack, GIVEN, GIVEN_STRIDE, body, bindBody, moveBody, standAtCentre, placeBody, tyreCarrier, carryPressedWrecks, pointVel, give, reach, weightClosing, springPushes } from "./car-air-body.ts";
-import { readBelly, bodyContact, crossedPlanFromSide, readPoints, pointsOf, layPoints, beginContacts, _e, wheelsAt, worldWheels, hardContactNear, hubsUnderBody, landing, onWreckTop, readTyreSides, wreckShares, ROW_WHEEL } from "./car-air-points.ts";
-import { centreLift, centreY, inverseAbout, massCentroid } from "./car-cage-rig.ts";
+import { G, POINT_X, POINT_Y, POINT_Z, BELLY_ABSENT, SEGS, CONTACTS, TOUCH, RESTITUTION, BOUNCE_V, WALL_CRUSH, CLIMB_NY, centreOfMass, _dq, _eul, UP, _up, _fd, YAW_HOLD, _x, _z, _vp, _tn, R, _lift, _s, S_J, S_JD, S_REACH, S_WEIGHT, S_PEN, S_LIFTING, N, DIR, TYRE, GRIP, SOFT, HUB, SLOT, OWN, FOLLOW, SINK, PRESS, SHARE, ASK, ACC, FIRST, ROOM, DEMAND, SUMF, CLOSING, CUT, GAPV, SPECULATIVE_GAP, CLEAR_ROUND, PASSES, REST_PASSES, pushes, SOLVE_MOVE_G, GROUND_LIFT_V, LEFT, UNDER, HELD, RATIO, FRA, REST, DYN, RIMP, _lv, _lw, _vMove, _dvSolve, BX, BY, BZ, BRISE, BPATCH, UNREAD, MU, NOTED, CLOSE_FIRST, CRUSH_POINT, _crushPoint, _crushNormal, _crushBack, GIVEN, GIVEN_STRIDE, body, bindBody, moveBody, standAtCentre, placeBody, carrier, pointVel, give, reach, weightClosing, springPushes } from "./car-air-body.ts";
+import { readBelly, bodyContact, crossedPlanFromSide, readPoints, pointsOf, layPoints, beginContacts, _e, wheelsAt, worldWheels, hardContactNear, landing, onWreckTop, readTyreSides, wreckShares, ROW_WHEEL } from "./car-air-points.ts";
+import { centreLift, centreY, massCentroid } from "./car-cage-rig.ts";
 import { store3d } from "../kernel/store.ts";
 import { rigidPress, SCRATCH_MIN_SLIP } from "./paint-scrapes.ts";
 import { BORNE_STATE, type CarSurfaces } from "./car-surfaces.ts";
-import { climbFace, lockedOnFace, openFaces } from "./wheel-face.ts";
 
 /** Crossings `wreckTop` let a wreck skip since `takeCrossingsSkipped` last read (a field of a const: the bench's work counter reads and zeroes it once a slice). */
 const prune = { skipped: 0 };
@@ -258,10 +257,8 @@ export function solveRows(n: number): void {
           give(c, v, w, q, dir, surf);
         }
       }
-      climbFace(c);
-      const locked = lockedOnFace(c);
       // One owner of the heading: a live car's is the drive model's (its yaw is held at the start of every step), a rolling wreck's the drive does not steer, so its tread's grip holds it against the yaw of the push along a bank's normal at the tread's arm (0.1-0.6 rad/s on the stunt bowl's banks).
-      if (driven && OWN[c]! < 0 && !locked) {
+      if (driven && OWN[c]! < 0) {
         if (body.wreck && TYRE[c] && nrm.y >= CLIMB_NY) w.y = yaw0;
         continue;
       }
@@ -270,13 +267,12 @@ export function solveRows(n: number): void {
       // turning under it, and a free-rolling tyre slid a car down the 8° of a pickup's bed at 0.38 m/s, for good: it grips both ways.
       pointVel(c, v, w, _vp);
       _vp.addScaledVector(nrm, -_vp.dot(nrm));
-      if (TYRE[c] && !parked && !locked && (OWN[c]! < 0 || powered)) {
+      if (TYRE[c] && !parked && (OWN[c]! < 0 || powered)) {
         // Across the tread is square to the way the drive moves the car (its nose, laid in the contact plane). The axle laid in the
         // plane is not, on a face tilted both ways: a monster's rear tyres on a sedan's rear-window corners (n -0.47, 0.38, -0.80)
         // gripped 0.42 of its forward speed and drove off the sedan 16 % slower than off a platform.
         _tn.crossVectors(nrm, _z);
-        // Against a face the nose points into the plane's normal, and what is square to both is the way the tread runs: there the axle itself is across.
-        if (nrm.y < CLIMB_NY || _tn.lengthSq() < 1e-12) _tn.copy(_x).addScaledVector(nrm, -_x.dot(nrm));
+        if (_tn.lengthSq() < 1e-12) _tn.copy(_x).addScaledVector(nrm, -_x.dot(nrm));
         _tn.normalize();
         const across = _vp.dot(_tn);
         _vp.copy(_tn).multiplyScalar(across);
@@ -471,17 +467,11 @@ function storeMotion(out: Float64Array, at: number, car: DeformableCar): void {
 function snapshotRows(car: DeformableCar, n: number): void {
   storeMotion(PRE_A, 0, car);
   for (let c = 0; c < n; c++) {
-    const o = sharer(c);
-    if (o === null) continue;
+    const o = HELD[c];
+    if (o === null || o === undefined) continue;
     storeMotion(PRE_B, c * 6, o);
   }
   GIVEN.fill(0, 0, n * GIVEN_STRIDE);
-}
-
-/** The car whose rigid step shares row `c`'s exchange: a wreck takes a tyre's push (`tyreCarrier`), but its crush is the pair contact's to arm. */
-function sharer(c: number): DeformableCar | null {
-  const held = HELD[c]!;
-  return held !== null && held.rigid ? held : null;
 }
 
 /** Adds to the pending hit at `at` what the rows of `n` that rest on `other` gave this solve (`GIVEN`). */
@@ -507,7 +497,7 @@ function collectCrush(car: DeformableCar, n: number): void {
   for (let c = 0; c < n; c++) {
     const closing = CLOSE_FIRST[c]!;
     if (closing <= CRASH.grazeMps) continue;
-    const other = sharer(c);
+    const other = HELD[c];
     const k = 1 + (other === null ? 0 : RATIO[c]!);
     const plastic = plasticEnergy(closing, 1 / k);
     const ebsA = barrierSpeed(plastic, 1, 1, 1, k);
@@ -734,7 +724,11 @@ export function wreckCentre(car: Pick<DeformableCar, "deform" | "frame" | "group
     wreckInvI.copy(car.frame.invI);
     return _wreckCentre.set(0, centreY(car), 0);
   }
-  inverseAbout(car, m, _wreckCentre, wreckInvI);
+  const { x: cx, z: cz } = _wreckCentre;
+  let inertia = 0;
+  for (const n of car.deform.masses) if (n.dynamic) inertia += n.mass * ((n.local.x - cx) ** 2 + (n.local.z - cz) ** 2);
+  const invI = car.frame.invI;
+  wreckInvI.set(invI.x, inertia > 1e-9 ? m / inertia : invI.y, invI.z);
   _wreckCentre.y += centreLift(car);
   return _wreckCentre;
 }
@@ -835,7 +829,7 @@ function stepFreeBody(car: DeformableCar, dt: number): boolean {
   body.driven = driven;
   body.parked = car.parked || !driving;
   // A driven wheel rolls freely along its tread wherever it stands; an unpowered one on another car's top grips both ways.
-  const powered = car.drive.throttle !== 0 || car.drive.neutral;
+  const powered = car.drive.throttle !== 0;
   body.powered = powered;
   // A tyre within its springs' full travel of the surface, its wheel hanging down to its droop below the rest ride, sits in them: the
   // class's spring and damper (`SPRINGS`, the drawn suspension's: per corner a quarter of the car, k = ω², c = 2ζω, a quarter of its
@@ -861,8 +855,6 @@ function stepFreeBody(car: DeformableCar, dt: number): boolean {
     }
     R[n]!.set(hit[o + C_PX]! - centreOfMass.x, hit[o + C_PY]! - centreOfMass.y, hit[o + C_PZ]! - centreOfMass.z);
     N[n]!.set(hit[o + C_NX]!, hit[o + C_NY]!, hit[o + C_NZ]!);
-    // The edge of another car's cabin has a near level normal, and the springs read how fast a face rises under the wheel over its up part: at 0.01 that threw a truck with 3 MJ. Such an edge carries a monster truck's tyre straight up; any other car's slips off it.
-    if (own >= 0 && N[n]!.y < CLIMB_NY && hubsUnderBody(car)) N[n]!.copy(UP);
     TYRE[n] = true;
     HUB[n] = false;
     MU[n] = MU_TYRE;
@@ -881,7 +873,7 @@ function stepFreeBody(car: DeformableCar, dt: number): boolean {
     SINK[n] = sink;
     PRESS[n] = pen;
     SHARE[n] = 0.25 * (1 + body.centre.x / frame.wx[i]!) * (1 + body.centre.z / frame.wz[i]!);
-    tyreCarrier(surf, n, own, mass);
+    carrier(surf, n, own, mass);
     CLOSING[n] = Math.max(0, -pointVel(n, v, w, _vp).dot(N[n]!));
     if (own >= 0) {
       if (CLOSING[n]! < WALL_CRUSH) surf.touch(own);
@@ -1106,10 +1098,8 @@ function stepFreeBody(car: DeformableCar, dt: number): boolean {
   planPulled.probe?.();
   snapshotRows(car, n);
   noteTyreSides(tyres, tyreSides);
-  openFaces(car, n);
   solveRows(n);
   collectCrush(car, n);
-  carryPressedWrecks();
   surf.commit();
   const hard = hardContactNear(tyres, n, body.nearing);
   standAtCentre();

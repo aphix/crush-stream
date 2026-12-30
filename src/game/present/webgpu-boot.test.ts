@@ -10,7 +10,7 @@ import { LookChains } from "./look-chains.ts";
 import { SceneEnvironment } from "./scene-environment.ts";
 import { ServiceShells } from "./service-shells.ts";
 import { StreetMirror } from "./street-mirror.ts";
-import { endableCompiles, makeFramePipeline } from "./webgpu-boot.ts";
+import { backAttachments, endableCompiles, makeFramePipeline } from "./webgpu-boot.ts";
 
 stubBrowser();
 
@@ -165,6 +165,37 @@ describe("given the WebGPU frame's pipeline once its scene is compiled", () => {
     const { compiles, wall } = await compiledFrame();
     expect(compiles.map(({ culled }) => culled).join(), "culled at the compile").toBe("false");
     expect(wall.frustumCulled, "culled by the frames").toBe(true);
+  });
+});
+
+describe("given a browser that can keep a pass's multisampled textures without memory", () => {
+  const TRANSIENT = 32;
+
+  /** How many of the native pass's textures ask for no memory of their own, in a browser by `vendor` that names itself `userAgent`. */
+  async function withoutMemory(vendor: string, userAgent = ""): Promise<number> {
+    const { renderer, gpu } = await standInRenderer();
+    vi.stubGlobal("GPUTextureUsage", { ...Object(Reflect.get(globalThis, "GPUTextureUsage")), TRANSIENT_ATTACHMENT: TRANSIENT });
+    vi.stubGlobal("navigator", { userAgent, vendor });
+    const made = vi.spyOn(gpu, "createTexture");
+    try {
+      backAttachments(gpu);
+      await nativePipeline(renderer, hazyScene(new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial())), 4).compile();
+      return made.mock.calls.filter(([descriptor]) => (Number(Reflect.get(descriptor, "usage")) & TRANSIENT) !== 0).length;
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
+
+  const APPLE = "Apple Computer, Inc.";
+  const safari = (version: string): string => `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/${version} Safari/605.1.15`;
+
+  it("when it is Safari 27.1 up to 28, or a WebKit that does not say which it is, then every texture has memory, as clearing one without loses the device there", async () => {
+    for (const named of [safari("27.1"), safari("27.2.1"), ""]) expect(await withoutMemory(APPLE, named), named).toBe(0);
+  });
+
+  it("when it is another browser, or a Safari before or after those, then the multisampled ones go without memory", async () => {
+    expect(await withoutMemory("Google Inc."), "Chrome").toBeGreaterThan(0);
+    for (const version of ["26.7.2", "27.0.1", "28.0", "28.1"]) expect(await withoutMemory(APPLE, safari(version)), version).toBeGreaterThan(0);
   });
 });
 
