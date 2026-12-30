@@ -111,6 +111,7 @@ const HOT = {
   "src/game/world/track.ts": ["projectPathAt"],
   "src/game/world/path-grid.ts": ["nearestOnPath", "scanNearest", "scanCell", "trySegment"],
   "src/game/world/surfaces.ts": ["heightInto", "bil", "cellHeight", "staticTopBox", "topsTopNearBox", "patchTop", "patchTopBox"],
+  "src/game/present/garage-art.ts": ["idle", "hold"],
   "src/game/engine/engine-onfoot.ts": ["shoot", "knocked", "dragged", "settle", "aimsAtCentre"],
   "src/game/engine/engine-onfoot-steer.ts": ["faceToward", "walkOver", "wantsToWalk"],
   "src/game/engine/engine-onfoot-rest.ts": ["frame", "end", "begin", "standAt", "goOn"],

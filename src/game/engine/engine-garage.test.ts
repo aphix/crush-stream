@@ -195,6 +195,38 @@ describe("given the real engine in the garage", () => {
     expect(look().distanceTo(new THREE.Vector3(GARAGE.shot.lookX, GARAGE.shot.lookY, GARAGE.shot.lookZ)), "the car's pick centres on the car's shot").toBeLessThan(STILL);
   });
 
+  it("when nobody paints the driver, then he moves as he stands there; with the can on him he is exactly in the still pose half a second later, a press puts him there at once, and with the can on the car he goes on idling", async () => {
+    await enter("fleet");
+    const garage = engine["garage"]!;
+    const { rows } = garage.art.dummy as unknown as { rows: Float32Array };
+    /** How far (m) his most displaced part is from the still pose, in which every part's frame is where he stands (`DummyMesh.pose`). */
+    const offStill = (): number => Math.max(...PARTS.map((_, k) => new THREE.Vector3().fromArray(rows, k * 8).distanceTo(GARAGE.person)));
+    let widest = 0;
+    for (let second = 0; second < 30; second++) {
+      runSeconds(engine, 1);
+      widest = Math.max(widest, offStill());
+    }
+    expect(widest, "the farthest a part went in half a minute of idling (m)").toBeGreaterThan(0.2);
+    try {
+      engine.frameGarage("person");
+      engine.setSprayTool({ on: true });
+      runSeconds(engine, 0.5);
+      expect(offStill(), "the can is on him").toBeLessThan(STILL);
+      engine.setSprayTool({ on: false });
+      runSeconds(engine, 1);
+      expect(offStill(), "control: he idles again").toBeGreaterThan(0.01);
+      engine.setSprayTool({ on: true });
+      garage.down(0, 0);
+      expect(offStill(), "a press before he had come to rest").toBeLessThan(STILL);
+      engine.frameGarage("car");
+      runSeconds(engine, 1);
+      expect(offStill(), "the can is on the car").toBeGreaterThan(0.01);
+    } finally {
+      garage.up();
+      engine.setSprayTool({ on: false });
+    }
+  });
+
   it("when the wheel or a pinch zooms in, then the orbit comes in to its shot's closest, the car's or the driver's, and in a race or the fleet no closer than before", async () => {
     await enter("fleet");
     wheelIn();

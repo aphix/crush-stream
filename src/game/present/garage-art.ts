@@ -7,6 +7,11 @@ import type { DriverLook } from "./driver-look.ts";
 import type { SprayBitmap } from "./spray.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { MAT } from "../kernel/material-ids.ts";
+import { ACTIVITY, ACTIVITY_SECONDS } from "../ai/civilians/civilian-activity.ts";
+import { poseActivity } from "./civilian-anim.ts";
+import type { PoseSink } from "./civilian-anim-rig.ts";
+import { PoseSmoothing } from "./civilian-anim-smoothing.ts";
+import { standingPose } from "./civilian-pose.ts";
 
 /** The garage (m): the room's half width, its back wall, its height; where the driver stands; and what the camera circles. */
 export const GARAGE = {
@@ -38,14 +43,38 @@ const BLOCK_TILE = 0.8;
 const SLAB_TILE = 3;
 const TURNTABLE_STEEL = 0x3d4147;
 
+/** What the driver does beside his car while nobody paints him, one after the other, and for how long (s). */
+const IDLES = [
+  [ACTIVITY.idle, 9],
+  [ACTIVITY.handsInPockets, 8],
+  [ACTIVITY.idle, 6],
+  [ACTIVITY.stretch, ACTIVITY_SECONDS.stretch],
+  [ACTIVITY.idle, 8],
+  [ACTIVITY.checkWatch, ACTIVITY_SECONDS.checkWatch],
+] as const;
+/** He takes the still pose he is painted in, or leaves it, in this long (s). */
+const STILL_SECONDS = 0.25;
+/** Each part of the still pose where he stands (m); every part is upright in it. */
+const STILL_AT = PARTS.map((part) => new THREE.Vector3().fromArray(part.c).add(GARAGE.person));
+const UPRIGHT = new THREE.Quaternion();
+const _at = new THREE.Vector3();
+const _turn = new THREE.Quaternion();
+
 /**
  * The garage's set, drawn only: a concrete floor, painted block on the back and both side walls, a work light under the
- * ceiling, the car's turntable, and the player's driver standing beside it (`stand`).
+ * ceiling, the car's turntable, and the player's driver standing beside it (`stand`, `idle`).
  */
 export class GarageArt {
   readonly group = new THREE.Group();
   readonly dummy = new DummyMesh(1, true);
   private readonly own: THREE.Texture[];
+  /** What he is doing (`IDLES`), how he eases from one to the next, and how much of the still pose is over it: 1 is that pose exactly, which places his paint (`Garage.restPoint`). */
+  private readonly pose = { ...standingPose(), x: GARAGE.person.x, y: GARAGE.person.y, z: GARAGE.person.z };
+  private readonly smoothing = new PoseSmoothing(1);
+  private readonly sink: PoseSink;
+  private doing = 0;
+  private frames = 0;
+  private still = 1;
 
   constructor() {
     this.group.name = "garage";
@@ -78,15 +107,46 @@ export class GarageArt {
     this.dummy.frustumCulled = false;
     this.group.add(walls, floor, turntable, lamp, this.dummy);
     this.own = [blocks, slab];
+    this.sink = {
+      pose: (slot, part, position, rotation) => {
+        const still = this.still * this.still * (3 - 2 * this.still);
+        this.dummy.pose(slot, part, _at.lerpVectors(position, STILL_AT[part]!, still), _turn.copy(rotation).slerp(UPRIGHT, still));
+      },
+      armShort: (slot) => this.dummy.armShort(slot),
+    };
   }
 
   /** The player's driver standing beside the car in `look`, wearing `spray`. */
   stand(look: DriverLook, spray: SprayBitmap): void {
     this.dummy.dress(0, false, look);
     this.dummy.spray(0, spray);
-    const p = new THREE.Vector3();
-    const q = new THREE.Quaternion();
-    for (const [k, part] of PARTS.entries()) this.dummy.pose(0, k, p.fromArray(part.c).add(GARAGE.person), q);
+    if (this.still === 1) this.hold();
+  }
+
+  /** He stands in the still pose from now on, exactly. */
+  hold(): void {
+    this.still = 1;
+    for (let part = 0; part < STILL_AT.length; part++) this.dummy.pose(0, part, STILL_AT[part]!, UPRIGHT);
+  }
+
+  /** Once a frame in the garage: he stands about as a resident does, or, `painted` (the can is on him), eases into the still pose and keeps it. */
+  idle(dt: number, painted: boolean): void {
+    if (painted && this.still === 1) return;
+    this.still = Math.max(0, Math.min(1, this.still + (painted ? dt : -dt) / STILL_SECONDS));
+    if (this.still === 1) {
+      this.hold();
+      return;
+    }
+    const { pose } = this;
+    pose.clock += dt;
+    if (pose.clock >= IDLES[this.doing]![1]) {
+      this.doing = (this.doing + 1) % IDLES.length;
+      pose.clock = 0;
+    }
+    pose.activity = IDLES[this.doing]![0];
+    pose.left = IDLES[this.doing]![1] - pose.clock;
+    this.smoothing.begin(++this.frames, dt);
+    poseActivity(this.sink, 0, pose, this.smoothing);
   }
 
   dispose(): void {
