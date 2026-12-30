@@ -15,8 +15,30 @@ const CAMERA = new THREE.PerspectiveCamera();
 /** A sidewalk slab 24 m by 26 m under the origin: wider than flakes fly. */
 const SLAB: Placed = { prefab: PREFAB.sidewalk, x: 0, y: 0, z: 0, yaw: 0, sx: 10, sy: 1, sz: 8 };
 
+/** The cover (0 to 255) of the puffs' picture at (x, y), both -1 to 1 across it. */
+function coverAt(): (x: number, y: number) => number {
+  const { material } = new TireSmokeSystem(new THREE.Scene())["mesh"];
+  must(material instanceof THREE.MeshBasicMaterial && material.map instanceof THREE.DataTexture, "a painted picture");
+  const { data, width, height } = material.map.image;
+  must(data instanceof Uint8Array, "its texels");
+  const texel = (along: number, across: number): number => Math.min(across - 1, Math.floor(((along + 1) / 2) * across));
+  return (x, y) => data[(texel(y, height) * width + texel(x, width)) * 4 + 3]!;
+}
+
 describe("given the picture every puff of smoke and dust is drawn with", () => {
-  // mutation: sed -i 's/gray: 0.8 + 0.2 \* random()/gray: random()/' src/game/present/engine-fx.ts
+  // mutation: sed -i 's/const body = 1 - THREE.MathUtils.smoothstep(\(.*\), 0, 1);/const body = THREE.MathUtils.smoothstep(\1, 0, 0.5);/' src/game/present/engine-fx.ts
+  it("when its cover is read outward from the middle in 32 directions, then the middle covers more than any place half way out and ring after ring covers less: no hole, no ring", () => {
+    const cover = coverAt();
+    const ring = (radius: number): number[] => Array.from({ length: 32 }, (_, k) => cover(radius * Math.cos((k * Math.PI) / 16), radius * Math.sin((k * Math.PI) / 16)));
+    const mean = (covers: number[]): number => covers.reduce((sum, each) => sum + each, 0) / covers.length;
+    const middle = cover(0, 0);
+    expect(middle, "control: the middle is seen").toBeGreaterThan(180);
+    for (const radius of [0.2, 0.3, 0.4, 0.5]) expect(middle, `the middle against the densest place at ${radius} of the radius`).toBeGreaterThanOrEqual(Math.max(...ring(radius)));
+    const rings = [0.05, 0.2, 0.35, 0.5, 0.65, 0.8, 0.95].map((radius) => mean(ring(radius)));
+    for (const [k, each] of rings.entries()) if (k > 0) expect(each, `ring ${k} against the one inside it`).toBeLessThan(rings[k - 1]!);
+  });
+
+  // mutation: sed -i 's/255 \* (1 - 0.14 \* gap)/255 * (1 - 0.9 * gap)/' src/game/present/engine-fx.ts
   it("when it is read, then its gray hardly changes from middle to rim and its cover alone falls, to nothing at the edge: no bright dot in a dark ring", () => {
     const { material } = new TireSmokeSystem(new THREE.Scene())["mesh"];
     must(material instanceof THREE.MeshBasicMaterial && material.map instanceof THREE.DataTexture, "a painted picture");

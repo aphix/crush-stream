@@ -247,6 +247,33 @@ describe("given a car rolling straight with no wheel slipping", () => {
   }
 });
 
+describe("given a car at 15 m/s over dirt with the camera beside it", () => {
+  // mutation: sed -i 's/perMetre: 1.8 }/perMetre: 0.5 }/' src/game/present/engine-cine.ts
+  it("when a second passes, then each rear wheel leaves its puffs nearer to one another than half a new puff is wide: one cloud, not a row of balls", () => {
+    const SPEED = 15;
+    const car = standCar(0);
+    const { marks, tyreSmoke } = engine["cine"];
+    vi.spyOn(engine["witness"], "sees").mockReturnValue(true);
+    const counts: number[] = [];
+    vi.spyOn(tyreSmoke, "emitAt").mockImplementation((_at, _inherit, count) => void counts.push(count));
+    for (let wheel = 0; wheel < 4; wheel++) car.wheelHit[wheel * HIT_SIZE + C_SURF] = SURFACE_IDS.indexOf("dirt");
+    const { camera } = engine["view"];
+    const stood = camera.position.clone();
+    camera.position.set(SPOT.x + 5, 2, SPOT.z);
+    try {
+      marks.update([car], FRAME);
+      car.group.position.z += SPEED * FRAME;
+      marks.update([car], FRAME);
+      engine["cine"]["emitSlipFx"](1, 1, 1);
+    } finally {
+      camera.position.copy(stood);
+    }
+    expect(counts, "wheels that raise dust").toHaveLength(2);
+    // A new puff of dust is 1.3 m or more by nine tenths.
+    for (const count of counts) expect(SPEED / count, "metres from puff to puff").toBeLessThan((WHEEL_PUFF.dust.size * 0.9) / 2);
+  });
+});
+
 describe("given a wreck whose dead engine smokes", () => {
   const clocks = [
     { it: "when the game runs at full speed for 2 s, then it lets a thread go about every 0.14 s", playing: true, scale: 1, least: 11, most: 15 },

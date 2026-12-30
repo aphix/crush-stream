@@ -742,12 +742,14 @@ const VAPOUR: PuffLook = { size: 2, life: 2.7, lifeMore: 1.1, rise: 0.8, lift: 0
 const PANE_DUST: PuffLook = { size: 0.5, life: 0.2, lifeMore: 0.15, rise: 0.32, lift: 0.55, swell: 1.8, thick: 0.3, gray: 0.7, floor: 0.08 };
 /** What a wheel throws up: smoke off a slipping tire, dust off loose ground, powder off snow. Dust hangs, powder falls back. */
 export const WHEEL_PUFF: Record<"tire" | "dust" | "powder", PuffLook> = {
-  tire: { size: 1.1, life: 1.1, lifeMore: 0.7, rise: 0.42, lift: 0.35, swell: 1.7, thick: 0.28, gray: 0.72, floor: -Infinity },
-  dust: { size: 1.3, life: 1.1, lifeMore: 0.8, rise: 0.6, lift: 0.05, swell: 2.1, thick: 0.5, gray: 1, floor: -Infinity },
-  powder: { size: 1.2, life: 0.7, lifeMore: 0.6, rise: 0.8, lift: -0.9, swell: 1.8, thick: 0.4, gray: 1, floor: -Infinity },
+  tire: { size: 1.1, life: 1.1, lifeMore: 0.7, rise: 0.42, lift: 0.35, swell: 1.7, thick: 0.2, gray: 0.72, floor: -Infinity },
+  dust: { size: 1.3, life: 1.1, lifeMore: 0.8, rise: 0.6, lift: 0.05, swell: 2.1, thick: 0.35, gray: 1, floor: -Infinity },
+  powder: { size: 1.2, life: 0.7, lifeMore: 0.6, rise: 0.8, lift: -0.9, swell: 1.8, thick: 0.28, gray: 1, floor: -Infinity },
 };
 /** A puff has this much of its thickness when it is born and all of it once it has lived `by` of its life. */
 const PUFF_BIRTH = { share: 0.34, by: 0.08 } as const;
+/** ...and this much of its size, before it billows. */
+const BORN_WIDE = 0.9;
 /** The pool is asked for at most this share of its slots: past it every source is thinned alike, so each puff lives out its life and fades. */
 const FULLEST = 0.7;
 /** How fast (1/s) the pool's reading of what it is asked for follows it. */
@@ -764,32 +766,41 @@ const WISPS_MOST = 5;
 
 /** The puffs' picture is this many texels across. */
 const PUFF_TEXELS = 64;
-/** The lumps it is made of. */
-const PUFF_LUMPS = 14;
+/** The lumps in it, and how much of a puff's cover the gaps between them take, out from its middle. */
+const PUFF_LUMPS = 22;
+const LUMP_DEPTH = 0.45;
+/** How much of what is behind it a whole puff's middle covers. */
+const PUFF_COVER = 0.85;
+/** Its outline runs in by up to twice this share of its radius, in a few uneven waves: no puff is a disc. */
+const OUTLINE_WAVE = 0.15;
 
-/** One soft, lumpy cloud: a crowd of round lumps in a disc, each a little lighter or darker than the next. What a puff is thick with is its alpha; its gray hardly changes, so no puff has a bright middle in a dark ring. */
+/**
+ * One soft, lumpy cloud. Its cover is a body that only ever thins from the middle out, less the gaps between its lumps, and those begin outside the middle: so the middle is its densest part
+ * whatever the lumps' draw (lumps alone left a hole there, and every puff was a ring). Its gray hardly changes.
+ */
 function puffTexture(): THREE.DataTexture {
   const random = mulberry32(11);
   const lumps = Array.from({ length: PUFF_LUMPS }, () => {
-    const out = 0.58 * Math.sqrt(random());
+    const out = 0.8 * Math.sqrt(random());
     const round = random() * Math.PI * 2;
-    const radius = 0.1 + 0.14 * random();
-    return { x: out * Math.cos(round), y: out * Math.sin(round), tight: 1 / (2 * radius * radius), gray: 0.8 + 0.2 * random() };
+    const radius = 0.09 + 0.11 * random();
+    return { x: out * Math.cos(round), y: out * Math.sin(round), tight: 1 / (2 * radius * radius) };
   });
+  const waves = [2, 3, 5].map((bends) => ({ bends, from: random() * Math.PI * 2 }));
   const data = new Uint8Array(PUFF_TEXELS * PUFF_TEXELS * 4);
   for (let at = 0; at < PUFF_TEXELS * PUFF_TEXELS; at++) {
     const x = (((at % PUFF_TEXELS) + 0.5) / PUFF_TEXELS) * 2 - 1;
     const y = ((Math.floor(at / PUFF_TEXELS) + 0.5) / PUFF_TEXELS) * 2 - 1;
+    const radius = hypot2(x, y);
+    const round = Math.atan2(y, x);
+    let wave = 0;
+    for (const { bends, from } of waves) wave += Math.sin(bends * round + from) / waves.length;
+    const body = 1 - THREE.MathUtils.smoothstep(radius * (1 + OUTLINE_WAVE * (1 + wave)), 0, 1);
     let mass = 0;
-    let gray = 0;
-    for (const lump of lumps) {
-      const share = Math.exp(-((x - lump.x) ** 2 + (y - lump.y) ** 2) * lump.tight);
-      mass += share;
-      gray += share * lump.gray;
-    }
-    const rim = 1 - THREE.MathUtils.smoothstep(hypot2(x, y), 0.3, 0.98);
-    data.fill(mass > 0 ? (255 * gray) / mass : 255, at * 4, at * 4 + 3);
-    data[at * 4 + 3] = 255 * rim * (1 - Math.exp(-0.55 * mass));
+    for (const lump of lumps) mass += Math.exp(-((x - lump.x) ** 2 + (y - lump.y) ** 2) * lump.tight);
+    const gap = Math.exp(-mass);
+    data.fill(255 * (1 - 0.14 * gap), at * 4, at * 4 + 3);
+    data[at * 4 + 3] = 255 * PUFF_COVER * body * (1 - LUMP_DEPTH * gap * THREE.MathUtils.smoothstep(radius, 0.05, 0.4));
   }
   const texture = new THREE.DataTexture(data, PUFF_TEXELS, PUFF_TEXELS);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -990,7 +1001,7 @@ export class TireSmokeSystem {
       const left = this.life[i]! / this.maxLife[i]!;
       const lived = 1 - left;
       // It billows out fast and then hangs, turning slowly the way it was thrown.
-      const wide = this.size[i]! * (0.7 + lived * (2 - lived) * this.swell[i]!);
+      const wide = this.size[i]! * (BORN_WIDE + lived * (2 - lived) * this.swell[i]!);
       const turned = this.turn[i]! * (1 + 0.12 * lived);
       // Packed in slot order, the order the ring drew them in: the alpha-blended puffs composite as before.
       writeTurnedBillboard(matrices, live * MATRIX_FLOATS, basis, wide, turned, this.px[i]!, this.py[i]!, this.pz[i]!);

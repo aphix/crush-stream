@@ -91,7 +91,7 @@ const POWDER_PACE = { from: 4, full: 15 } as const;
 /** A wheel under this slip leaves no smoke. */
 const SMOKE_SLIP = 0.2;
 /** Puffs a second of a standing wheel that smokes, and more for each m/s it goes: dense enough along its way that they run into one trail. */
-const WHEEL_PUFFS = { standing: 8, perMetre: 1 } as const;
+const WHEEL_PUFFS = { standing: 8, perMetre: 1.8 } as const;
 /** Past this distance (m) from the eye a wheel throws fewer puffs, in step with how small they are drawn: the pool is for what the shot shows. */
 const PUFFS_WHOLE_WITHIN = 16;
 
