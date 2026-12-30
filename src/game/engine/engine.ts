@@ -2051,6 +2051,7 @@ export class CrashEngine extends EngineGarage {
       driven: (car) => world.cityDrives(car) && !(this.net.client && car === this.drivenCar()),
       riders: (car) => world.cityRiders(car),
       nerve: (car, out) => world.driverNerve(car, out),
+      crew: (car, actor) => world.crewSays(car, actor),
       threat: (actor) => this.isThreat(actor),
       putOut: (car, seat, how) => world.putOut(car, seat, how),
       behave: (car, manner, seconds) => world.behaveDriver(car, manner, seconds),
