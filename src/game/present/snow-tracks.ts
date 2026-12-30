@@ -23,6 +23,12 @@ export const PAW = { reach: 1.7, pad: [0, -0.35, 0.52, 0.42], inner: [0.27, 0.62
 /** A plain shape (m): how round a box's corners are and how soft its walls, as shares of its lesser half, neither past `soft`; and the rim beside it, its crest and its foot. */
 export const PLAIN = { corner: 0.35, wall: 0.5, soft: 0.03, crest: 0.02, brow: 0.03, foot: 0.08 } as const;
 
+/**
+ * What a thin part's edge scratches: its outline wanders by these shares of its half width, its floor is pressed between `shallow` and `deep` in grooves this far (m) apart, and the crumbs beside it
+ * stand up in places. By the ground's own place, so one stretch of a trough goes on into the next.
+ */
+export const SCRAPE = { inmost: 0.45, wander: 0.9, coarse: 11, fine: 31, soft: 0.022, groove: 0.052, shallow: 0.3, deep: 0.85, rim: 0.8 } as const;
+
 /** Largest texel (m) of the wide map (`SkidMarks`): a 24 cm tyre is wider than its diagonal (14 cm), so a stamp covers a texel centre in every row it crosses (no dots). */
 export const MARK_TEXEL = 0.1;
 /** The least half width (m) the wide map draws a print at: smaller would miss its texels. A shorter one is as much shallower. */
@@ -83,7 +89,9 @@ uniform vec4 uRect;
 varying vec3 vOn;
 varying vec3 vSize;
 varying vec2 vIn;
+varying vec2 vGround;
 void main() {
+  vGround = position.xz;
   vOn = ${SNOW_ON_ATTRIBUTE};
   vSize = ${SNOW_SIZE_ATTRIBUTE};
   vIn = (position.xz - uRect.xy) * uRect.zw;
@@ -91,7 +99,7 @@ void main() {
   gl_Position = vec4((position.xz * uRect.zw - period) * 2.0 - 1.0, 0.0, 1.0);
 }`;
 
-/** `treadAt`, `shoeAt`, `pawAt`, `plainAt`: pressed (x) and pushed up (y) at a point of a strip (m across it, m along it) and of a print. */
+/** `treadAt`, `shoeAt`, `pawAt`, `plainAt`, `scrapeAt`: pressed (x) and pushed up (y) at a point of a strip (m across it, m along it) and of a print. */
 const STAMP_SHAPES_GLSL = /* glsl */ `
 vec2 treadAt(vec2 on, float lugged) {
   float side = abs(on.x);
@@ -124,16 +132,32 @@ vec2 plainAt(vec2 on, vec2 size, float round_) {
   float off = mix(box, (length(on / max(size, 1e-4)) - 1.0) * least, round_);
   float under = 1.0 - smoothstep(-min(${n(PLAIN.wall)} * least, ${n(PLAIN.soft)}), 0.01, off);
   return vec2(under, smoothstep(0.0, ${n(PLAIN.crest)}, off) * (1.0 - smoothstep(${n(PLAIN.brow)}, ${n(PLAIN.foot)}, off)));
+}
+float scrapeHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float scrapeNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 t = fract(p);
+  t = t * t * (3.0 - 2.0 * t);
+  return mix(mix(scrapeHash(i), scrapeHash(i + vec2(1.0, 0.0)), t.x), mix(scrapeHash(i + vec2(0.0, 1.0)), scrapeHash(i + 1.0), t.x), t.y);
+}
+vec2 scrapeAt(vec2 on, vec2 size, vec2 ground) {
+  float coarse = scrapeNoise(ground * ${n(SCRAPE.coarse)});
+  float ragged = 0.65 * coarse + 0.35 * scrapeNoise(ground * ${n(SCRAPE.fine)});
+  float off = max(abs(on.x) - size.x * (${n(SCRAPE.inmost)} + ${n(SCRAPE.wander)} * ragged), abs(on.y) - size.y);
+  float groove = 0.5 + 0.5 * sin(on.x * ${n((2 * Math.PI) / SCRAPE.groove)} + 4.0 * coarse);
+  float under = (1.0 - smoothstep(-${n(SCRAPE.soft)}, 0.01, off)) * mix(${n(SCRAPE.shallow)}, ${n(SCRAPE.deep)}, groove * (0.4 + 0.6 * ragged));
+  return vec2(under, ${n(SCRAPE.rim)} * ragged * smoothstep(0.0, ${n(PLAIN.crest)}, off) * (1.0 - smoothstep(${n(PLAIN.brow)}, ${n(PLAIN.foot)}, off)));
 }`;
 
 const STAMP_FRAG = /* glsl */ `
 varying vec3 vOn;
 varying vec3 vSize;
 varying vec2 vIn;
+varying vec2 vGround;
 ${STAMP_SHAPES_GLSL}
 void main() {
   if (min(vIn.x, vIn.y) < 0.0 || max(vIn.x, vIn.y) >= 1.0) discard;
-  vec2 print = vOn.z > 3.5 ? plainAt(vOn.xy, vSize.xy, step(4.5, vOn.z)) : vOn.z > 2.5 ? pawAt(vOn.xy) : vOn.z > 1.5 ? shoeAt(vOn.xy) : treadAt(vOn.xy, vOn.z);
+  vec2 print = vOn.z > 5.5 ? scrapeAt(vOn.xy, vSize.xy, vGround) : vOn.z > 3.5 ? plainAt(vOn.xy, vSize.xy, step(4.5, vOn.z)) : vOn.z > 2.5 ? pawAt(vOn.xy) : vOn.z > 1.5 ? shoeAt(vOn.xy) : treadAt(vOn.xy, vOn.z);
   gl_FragColor = vec4(print * vSize.z, 1.0, 0.0);
 }`;
 
@@ -152,8 +176,8 @@ function mapOf(size: number): THREE.WebGLRenderTarget {
   return rt;
 }
 
-/** What a quad of the stamp is: a tyre that another follows in its track, a tyre whose tread stays, a shoe, a paw, and what has no pattern: a box or a round thing. */
-export const KIND = { tyre: 0, tread: 1, shoe: 2, paw: 3, box: 4, round: 5 } as const;
+/** What a quad of the stamp is: a tyre that another follows in its track, a tyre whose tread stays, a shoe, a paw, what has no pattern, a box or a round thing, and what a thin edge scratches. */
+export const KIND = { tyre: 0, tread: 1, shoe: 2, paw: 3, box: 4, round: 5, scrape: 6 } as const;
 /** Floats of a quad's corners: x, z a corner (y unused), and across, along, kind. */
 const CORNER = 3;
 const QUAD = 4 * CORNER;

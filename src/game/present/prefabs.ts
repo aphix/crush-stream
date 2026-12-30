@@ -889,6 +889,8 @@ export function prefabParts(id: PrefabId, mats: PrefabMaterials, skin: Skin = nu
     case PREFAB.assetBox:
     case PREFAB.assetBoxSolid:
       return assetParts(id, familyOf(skin), mats);
+    case PREFAB.rowDoors:
+      return [{ geometry: painted([[box(0.1, 4, 1, 0, 2, 0), C.woodDark, MAT.CRATE_WOOD]]), material: mats.plain, shared: false, shadow: false }];
     case PREFAB.invisibleWall:
     case PREFAB.roofSlab:
       return [];
