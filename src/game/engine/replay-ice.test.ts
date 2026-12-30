@@ -19,6 +19,7 @@ describe("given a race on an iced course, a head-on in it and some of the ice go
   // mutation: sed -i 's/^    if (slick !== this.slick) this.slickLog.push({ step: this.step, slick });//' src/game/engine/engine-record.ts
   it("when its clip is played by a viewer whose ground is dry, then every car drives as it did, to the bit, and his ground is dry again after it", () => {
     const w = makeWorld();
+    w.race.enter();
     const r = w.race;
     r.enter();
     let staged = false;
