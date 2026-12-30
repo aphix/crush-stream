@@ -12,7 +12,7 @@ import { onWreckTop, readContact } from "./car-air-points.ts";
 import { stepFree, wreckCentre, wreckInvI } from "./car-air.ts";
 import { bodyLift, Suspension, UPRIGHT_UP_Y, tyresUnderSkin } from "./car-suspension.ts";
 import { C_GRIP, C_NY, C_OWNER, HIT_SIZE, stirNear } from "../world/surfaces.ts";
-import { carClass, CLASSES } from "./vehicle-classes.ts";
+import { carClass, CLASSES, hubRise } from "./vehicle-classes.ts";
 import { TyreSkin } from "./car-tyre-skin.ts";
 import { clearDents } from "./loose-dent.ts";
 import { clearShape } from "./loose-step.ts";
@@ -1505,13 +1505,13 @@ export class DeformableCar extends CarParts {
     for (let i = 0; i < 2; i++) if (!this.bumperParts[i]!.detached && this.bumperBoxes[i]!.containsPoint(rest)) return this.bumperMaterials[i]!;
     const scale = this.wheels[0]!.scale.x;
     const r = this.frame.rig.tyre.r * scale;
+    const rise = hubRise(this.frame.rig.tyre.r, scale);
     const halfW = this.frame.rig.tyre.halfW * scale;
     const liftY = cageLift(this);
     for (let i = 0; i < 4; i++) {
       if (this.looseWheels[i]!.loose) continue;
-      const hubs = this.wheels[i]!.parent;
       const hub = this.frame.wheels[i]!;
-      const dy = rest.y - hub[1] - (hubs === null || hubs === this.group ? 0 : hubs.position.y) + liftY;
+      const dy = rest.y - hub[1] - rise + liftY;
       const dz = rest.z - hub[2];
       if (dy * dy + dz * dz < r * r && Math.abs(rest.x) > Math.abs(hub[0]) - halfW) return MAT.TYRE;
     }
