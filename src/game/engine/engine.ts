@@ -1254,6 +1254,7 @@ export class CrashEngine extends EngineGarage {
           this.queueWarm();
           return {
             update: (seconds) => lights.update(seconds),
+            darken: (isDark) => lights.darken(isDark),
             dispose: () => {
               this.scene.remove(lights.group);
               lights.dispose();

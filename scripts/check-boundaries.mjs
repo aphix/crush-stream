@@ -352,7 +352,7 @@ const HOT = {
   "src/game/ai/openworld-crime/player-law.ts": ["poll", "step", "canBreakOut", "shoved", "chaseOf"],
   "src/game/ai/openworld-crime/state-offence-source.ts": ["reportDoneTick", "offenceSpot", "offenceTick"],
   "src/game/ai/openworld-crime/traffic-signals.ts": ["againstSignal", "nearestJunction"],
-  "src/game/ai/openworld-traffic/traffic-driver.ts": ["think", "straighten", "turnLimit", "signalLimit", "leadLimit", "gatherAhead", "personNearAhead", "someoneWalksTo", "walkerNear", "cableAcross", "laneAhead", "rollBack", "swingOut", "clearOfPeople"],
+  "src/game/ai/openworld-traffic/traffic-driver.ts": ["think", "straighten", "turnLimit", "signalLimit", "turnAtUnlit", "leadLimit", "gatherAhead", "personNearAhead", "someoneWalksTo", "walkerNear", "cableAcross", "laneAhead", "rollBack", "swingOut", "clearOfPeople"],
   "src/game/ai/openworld-traffic/traffic-cables.ts": ["read", "readOne", "cutHigh", "liesFor", "ties", "holds", "holdsNow", "holdsForGood", "allOn", "lyingNear"],
   "src/game/ai/openworld-traffic/crossing-order.ts": ["ask", "isHeld", "brake", "look", "counts", "crosses", "goesFirst", "canStopNoMore", "stopSpeed", "along", "phaseAt"],
   "src/game/ai/openworld-traffic/pull-out.ts": ["look", "back", "begin", "isSwinging", "keepOff", "swing", "clears", "stroke", "isBoxedAhead", "plan", "swingClears", "advance", "isOut", "widest", "along", "gatherNear", "across"],

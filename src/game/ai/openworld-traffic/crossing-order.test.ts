@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { must } from "../../kernel/must.test-util.ts";
+import { hypot2 } from "../../kernel/physics-core.js";
 import { idleDrive } from "../../vehicle/car-drive.ts";
 import { LAYOUT } from "../../world/openworld/openworld-constants.ts";
 import { openWorldGeometry } from "../../world/openworld/openworld-layout.ts";
@@ -27,19 +28,20 @@ type Way = keyof typeof HEADING;
  * A car sent over the crossing, coming the way `from` and leaving it the way `to`, `after` s into the row; from the `space`th space of its street, with its siren on or not. `drives` (undefined: the traffic's trip driver): the wheel
  * is its own. `stops`: its driver stands on the brake. `sentOn`: half a second later it is sent that way instead. `visits`: the time over the crossing that counts, for one whose way goes over it more than once.
  */
-type Sent = { from: Way; to: Way; after?: number; space?: number; is?: "patrol" | "ambulance"; siren?: boolean; drives?: DrivenCar["driver"]; at?: readonly [x: number, z: number, yaw: number]; stops?: boolean; sentOn?: Way; visits?: number };
+type Sent = { from: Way; to: Way; after?: number; space?: number; is?: "patrol" | "ambulance" | "car"; siren?: boolean; drives?: DrivenCar["driver"]; at?: readonly [x: number, z: number, yaw: number]; stops?: boolean; sentOn?: Way; visits?: number };
 
 const STRAIGHT_YAW: Record<Way, number> = { south: 0, east: Math.PI / 2, north: Math.PI, west: -Math.PI / 2 };
 
-/** `sent` meet at the crossing: how near (m) any two come, when (crowd s) each comes into the box and is over it, how long (s) each waits for another, and how fast (m/s) each ever backs. */
-function meet(sent: readonly Sent[], seconds = 40) {
+/** `sent` meet at the crossing: how near (m) any two come, when (crowd s) each comes into the box and is over it, how long (s) each waits for another, how fast (m/s) each ever backs, and how slow (m/s) each gets just before the box. `isUnlit`: the lights have no power. */
+function meet(sent: readonly Sent[], seconds = 40, isUnlit = false) {
   const field = new FakeField();
   field.cars[0]!.stand(FAR, FAR, 0);
-  const traffic = new OpenWorldTraffic([], field.ports, new ProximitySight(field.ports), { movers: 8, kerb: 0, patrol: 3, ambulance: 1, service: 0 }, null);
+  const traffic = new OpenWorldTraffic([], field.ports, new ProximitySight(field.ports), { movers: Math.max(8, sent.length + 4), kerb: 0, patrol: 3, ambulance: 1, service: 0 }, null);
+  if (isUnlit) traffic.darken(() => true);
   const clock = new Clock();
   const { laneStart } = traffic.parkingSpots;
   const trips: (DrivenCar | null)[] = sent.map(() => null);
-  const seen = { least: Infinity, inBox: sent.map(() => Infinity), over: sent.map(() => Infinity), waited: sent.map(() => 0), backs: sent.map(() => 0) };
+  const seen = { least: Infinity, inBox: sent.map(() => Infinity), over: sent.map(() => Infinity), waited: sent.map(() => 0), backs: sent.map(() => 0), slowest: sent.map(() => Infinity) };
   const visits = sent.map(() => 0);
   const isIn = sent.map(() => false);
   const spaceOn = (way: Way, index: number): number => laneStart[CROSSING * HEADING_COUNT + HEADING[way]]! + 3 + 2 * index;
@@ -54,7 +56,7 @@ function meet(sent: readonly Sent[], seconds = 40) {
       }
       if (running !== null || clock.seconds < after) continue;
       const start = junctionIndex(network, AT[0] - HEADING_DX[HEADING[from]]!, AT[1] - HEADING_DZ[HEADING[from]]!);
-      const trip = traffic.spawnDrivenCar(-1, laneStart[start * HEADING_COUNT + HEADING[from]]! + space, spaceOn(to, index), is === "ambulance" ? { ambulance: true } : { urgent: true });
+      const trip = traffic.spawnDrivenCar(-1, laneStart[start * HEADING_COUNT + HEADING[from]]! + space, spaceOn(to, index), is === "ambulance" ? { ambulance: true } : { urgent: is === "patrol" });
       must(trip, `car ${index} sets off`);
       trip.onCall = siren;
       trips[index] = trip;
@@ -71,6 +73,7 @@ function meet(sent: readonly Sent[], seconds = 40) {
       isIn[index] = off < network.boxHalf;
       if (isIn[index]! && visits[index] === (sent[index]!.visits ?? 1)) seen.inBox[index] = Math.min(seen.inBox[index]!, clock.seconds);
       seen.backs[index] = Math.max(seen.backs[index]!, -(car.vx * Math.sin(car.yaw) + car.vz * Math.cos(car.yaw)));
+      if (off < OVER_M && seen.inBox[index] === Infinity) seen.slowest[index] = Math.min(seen.slowest[index]!, hypot2(car.vx, car.vz));
       if (off > OVER_M && seen.inBox[index]! < Infinity) seen.over[index] = Math.min(seen.over[index]!, clock.seconds);
       if (traffic["movers"]["driver"].order.cap[car.id]! < Infinity) seen.waited[index]! += clock.seconds - before;
       for (const other of cars.slice(0, index)) if (other !== null) seen.least = Math.min(seen.least, cornerGap(car, other), cornerGap(other, car));
@@ -170,6 +173,37 @@ describe("given two cars that no light holds, sent over one crossing from differ
   it("when they come the opposite ways and both go straight on or right, or one is behind the other, then neither waits", () => {
     for (const to of ["west", "north"] as const) expect(meet([{ from: "east", to: "east" }, { from: "west", to }]).waited, `east, and west to ${to}`).toEqual([0, 0]);
     for (const to of ["east", "south"] as const) expect(meet([{ from: "east", to: "east" }, { from: "east", to, after: 2 }]).waited[0], `the one ahead of one that goes ${to}`).toBe(0);
+  });
+});
+
+describe("given ordinary cars before a crossing whose lights have no power", () => {
+  it("when two come there on every pair of ways, at many moments, then each stops at the bar first, they never drive into each other, and both get over it", () => {
+    let waits = 0;
+    for (const from of WAYS.filter((way) => way !== "east"))
+      for (const to of WAYS.filter((way) => way !== "west"))
+        for (const on of WAYS.filter((way) => way !== OPPOSITE[from]))
+          for (let after = 0; after <= 4; after++) {
+            const seen = meet([{ from: "east", to, is: "car" }, { from, to: on, after, is: "car" }], 60, true);
+            const told = `east to ${to}, and ${after} s later ${from} to ${on}`;
+            expect(seen.least, `${told}: metres between them`).toBeGreaterThan(-TOUCH_M);
+            expect(Math.max(...seen.over), `${told}: both over the crossing by (s)`).toBeLessThan(60);
+            expect(Math.max(...seen.slowest), `${told}: the slowest each got before the box (m/s)`).toBeLessThan(0.5);
+            if (Math.max(...seen.waited) > 0) waits++;
+          }
+    expect(waits, "control: meetings in which one waited for the other").toBeGreaterThan(10);
+  });
+
+  it("when two from each of the four sides are there at once, then all eight are over it within a minute and a half and none touches another; an ambulance on call among them goes first and does not stop", () => {
+    const eight = WAYS.flatMap((from, side): Sent[] => [
+      { from, to: WAYS[(side + 1) % 4]!, is: "car", space: 4 },
+      { from, to: from, is: "car", space: 2 },
+    ]);
+    const seen = meet(eight, 90, true);
+    expect(Math.max(...seen.over), "the last over it (s)").toBeLessThan(90);
+    expect(seen.least, "metres between any two").toBeGreaterThan(-TOUCH_M);
+    const called = meet([{ from: "south", to: "south", is: "car", space: 4 }, { from: "east", to: "east", is: "ambulance" }], 60, true);
+    expect(called.slowest[1], "the slowest the ambulance got (m/s)").toBeGreaterThan(3);
+    expect(called.least, "metres between them").toBeGreaterThan(-TOUCH_M);
   });
 });
 

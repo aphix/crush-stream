@@ -243,6 +243,8 @@ type FacadeArt = { dispose(): void };
 /** The traffic lights drawn: `update` once a frame with the crowd's clock. */
 type LightsArt = {
   update(seconds: number): void;
+  /** The junctions where `isDark` have no power: their lamps are out. */
+  darken(isDark: DarkAt): void;
   dispose(): void;
 };
 
@@ -2032,6 +2034,8 @@ export class OpenWorldDirector {
     const { places } = this.map!;
     for (let place = 0; place < places.length; place++) this.darkPlaces[place] = this.isDarkAt(places[place]!.x, places[place]!.z) ? 1 : 0;
     this.ports.darken?.(this.isDarkAt);
+    this.lights?.darken(this.isDarkAt);
+    this.traffic?.darken(this.isDarkAt);
     this.lightHomes(crowd, true);
   }
 
@@ -2368,6 +2372,7 @@ export class OpenWorldDirector {
     };
     const device = phone ? "phone" : "desktop";
     this.traffic = new OpenWorldTraffic(map.places, host, this.sight, { movers: MOVER_CARS[device], kerb: KERB_CARS[device], patrol: PATROL_CARS[device], ambulance: AMBULANCE_CARS[device], service: SERVICE_CARS[device] }, this.feed, this.serviceCars.desk(map, crowd, this.people), this.towDesk(crowd));
+    this.traffic.darken(this.isDarkAt);
     // The dogs' rows come after the people's: one that trots home by itself crosses the road too.
     const { bodies: count, x, z, yaw, speed, shown } = crowd.poses;
     this.traffic.setPeople({ count, x, z, yaw, speed, shown });
@@ -2434,7 +2439,7 @@ export class OpenWorldDirector {
   private makeLaw(map: OpenWorldMap, crowd: CivilianCrowd, seed: number, gaze: OpenWorldGaze): OpenWorldLaw | null {
     const extra = this.ports.law;
     if (extra === undefined) return null;
-    return new OpenWorldLaw(map, crowd, { crew: () => this.works, shared: () => this.shared, now: () => this.ports.now(), threw: (person, slot) => this.shared?.threw(person, slot), makeArt: (capacity) => gaze.follow(this.ports.makeArt(capacity), capacity), throwFigure: (strike, look) => this.ports.throwFigure(strike, look), anyoneNear: (x, z) => this.culling.anyoneNear(x, z, this.ray.eyeX, this.ray.eyeZ), traffic: () => this.traffic, getaway: getawayPorts({ traffic: () => this.traffic, riders: (car) => this.cityRiders(car), putOut: (car, seat, how) => this.putOut(car, seat, how), getawayCarOf: (resident) => this.people.getawayCarOf(resident) }), ownerOf: (carIndex) => this.traffic?.cityOwnerOf(carIndex) ?? -1, solids: () => extra.solids(), hurdles: extra.hurdles, hunters: extra.hunters, driverActor: (carIndex) => this.ports.driverOf(carIndex), driverOut: (carIndex, how) => this.putOut(carIndex, SEAT_DRIVER, how), playerBusted: (carIndex, seconds) => extra.playerBusted(carIndex, seconds), sirens: (carIndex, on) => extra.sirens(carIndex, on), seatTable: () => this.ports.seatTable(), doorBlocked: (carIndex, far) => this.ports.exitSide(carIndex, far ? -DRIVER_SIDE : DRIVER_SIDE, false) === 0, lineOfSight: extra.lineOfSight, actorPlace: (actor, out) => this.ports.seated?.(actor) !== true && this.ports.actorPlace(actor, out), ownActor: () => this.ports.ownActor(), graced: (actor) => this.grace.has(actor), placeCarNear: (actor, x, z, yaw) => this.ports.placeCarNear(actor, x, z, yaw), footArrest: extra.footArrest, actorDoes: (actor, out) => extra.actorDoes(actor, out), fells: (actor, vx, vy, vz) => extra.fells(actor, vx, vy, vz), cars: () => this.ports.cars() }, seed);
+    return new OpenWorldLaw(map, crowd, { isDark: this.isDarkAt, crew: () => this.works, shared: () => this.shared, now: () => this.ports.now(), threw: (person, slot) => this.shared?.threw(person, slot), makeArt: (capacity) => gaze.follow(this.ports.makeArt(capacity), capacity), throwFigure: (strike, look) => this.ports.throwFigure(strike, look), anyoneNear: (x, z) => this.culling.anyoneNear(x, z, this.ray.eyeX, this.ray.eyeZ), traffic: () => this.traffic, getaway: getawayPorts({ traffic: () => this.traffic, riders: (car) => this.cityRiders(car), putOut: (car, seat, how) => this.putOut(car, seat, how), getawayCarOf: (resident) => this.people.getawayCarOf(resident) }), ownerOf: (carIndex) => this.traffic?.cityOwnerOf(carIndex) ?? -1, solids: () => extra.solids(), hurdles: extra.hurdles, hunters: extra.hunters, driverActor: (carIndex) => this.ports.driverOf(carIndex), driverOut: (carIndex, how) => this.putOut(carIndex, SEAT_DRIVER, how), playerBusted: (carIndex, seconds) => extra.playerBusted(carIndex, seconds), sirens: (carIndex, on) => extra.sirens(carIndex, on), seatTable: () => this.ports.seatTable(), doorBlocked: (carIndex, far) => this.ports.exitSide(carIndex, far ? -DRIVER_SIDE : DRIVER_SIDE, false) === 0, lineOfSight: extra.lineOfSight, actorPlace: (actor, out) => this.ports.seated?.(actor) !== true && this.ports.actorPlace(actor, out), ownActor: () => this.ports.ownActor(), graced: (actor) => this.grace.has(actor), placeCarNear: (actor, x, z, yaw) => this.ports.placeCarNear(actor, x, z, yaw), footArrest: extra.footArrest, actorDoes: (actor, out) => extra.actorDoes(actor, out), fells: (actor, vx, vy, vz) => extra.fells(actor, vx, vy, vz), cars: () => this.ports.cars() }, seed);
   }
 
   /** Where civilian (or, `cop`, foot cop) `id` really is into `out` when that is not where the crowd (the law) has them: a body that fell or hangs on a cable, a figure thrown and lying, somebody run down whom nothing lies for here. */

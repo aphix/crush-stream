@@ -57,6 +57,36 @@ describe("given the open world's signal poles", () => {
     art.dispose();
   });
 
+  it("when the blocks to the west have no power, then no lamp and no arrow of their junctions is lit at any time of the cycle, every other junction shows its red, and all do once it is back", () => {
+    const art = new TrafficLightArt(network);
+    const colour = new THREE.Color();
+    /** How many of the junctions west of the middle, and of the rest, show any light. */
+    const litAt = (second: number): { west: number; east: number } => {
+      art.update(second);
+      const lit = { west: new Set<number>(), east: new Set<number>() };
+      for (const [head, { junction }] of art["headList"].entries()) {
+        const side = network.junctionX[junction]! < 0 ? lit.west : lit.east;
+        for (let lamp = 0; lamp < 3; lamp++) {
+          art["lamps"].getColorAt(head * 4 + lamp, colour);
+          if (Math.max(colour.r, colour.g) > 0.4) side.add(junction);
+        }
+        art["arrows"].getColorAt(head, colour);
+        if (Math.max(colour.r, colour.g) > 0.4) side.add(junction);
+      }
+      return { west: lit.west.size, east: lit.east.size };
+    };
+    const all = litAt(0);
+    expect(all.west, "control: lit in the west with power").toBeGreaterThan(0);
+    art.darken((x) => x < 0);
+    for (let second = 0; second < CYCLE_SECONDS; second += 5) {
+      expect(litAt(second).west, `lit in the west at ${second} s`).toBe(0);
+      expect(litAt(second).east, `lit in the east at ${second} s`).toBe(all.east);
+    }
+    art.darken(() => false);
+    expect(litAt(0).west, "lit in the west again").toBe(all.west);
+    art.dispose();
+  });
+
   // mutation: sed -i 's/setHex(turn === LIGHT.green ? LIT.green/setHex(turn === LIGHT.green ? OFF/' src/game/present/traffic-lights.ts
   it("when a left turn has its green, then that approach shows a red lamp and a green arrow, its round green lamp dark, and the arrow points to its traffic's left", () => {
     const art = new TrafficLightArt(network);
