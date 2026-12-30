@@ -53,6 +53,9 @@ export const MATERIAL_TUNE: Record<number, Tune> = {
 export const MATERIAL_WET = { value: 0 };
 /** A wet surface's roughness: a satin sheen, not the mirror whose glare band outshone the cars. */
 const WET_ROUGHNESS = 0.38;
+/** The registry ids that are grass, and the share of its wetness' sheen a lawn shows: blades scatter what a wet pavement mirrors. */
+export const GRASS_IDS: readonly MaterialId[] = [MAT.ROAD_GRASS, MAT.TERRAIN_GRASS, MAT.PATCH_GRASS];
+const GRASS_SHEEN = 0.2;
 /** How much of that water is frozen (0 to 1), shared like `MATERIAL_WET`. Ice is smoother than water on rough ground, and pales it by a share of this colour (linear). */
 export const MATERIAL_ICE = { value: 0 };
 const ICE_ROUGHNESS = 0.2;
@@ -117,6 +120,7 @@ export const hasDetail = (id: MaterialFamily): number => (MATERIAL_TUNE[id].deta
 /** The tuning numbers the node-graph form of the surface patch reads (`material-class-nodes.ts`): the ones the GLSL is built from. */
 export const SURFACE_CONSTANTS = {
   wetRoughness: WET_ROUGHNESS,
+  grassSheen: GRASS_SHEEN,
   iceRoughness: ICE_ROUGHNESS,
   iceColour: ICE_COLOUR,
   icePales: ICE_PALES,
@@ -231,7 +235,8 @@ roughnessFactor = clamp(roughnessFactor * mix(1.0, MATERIAL_SMOOTH[materialClass
  */
 const MATERIAL_NORMAL_FRAGMENT = /* glsl */ `
 float materialWetK = materialWet * materialWetShare * MATERIAL_WET[materialClass] * smoothstep(${glslFloat(WET_UP_FROM)}, ${glslFloat(WET_UP_TO)}, dot(normalize(normal), normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)));
-roughnessFactor = mix(roughnessFactor, min(roughnessFactor, mix(WET_ROUGHNESS, ${glslFloat(ICE_ROUGHNESS)}, materialIce)), materialWetK);
+float materialSheenK = materialWetK * (${GRASS_IDS.map((id) => `materialVertex == ${id}`).join(" || ")} ? ${glslFloat(GRASS_SHEEN)} : 1.0);
+roughnessFactor = mix(roughnessFactor, min(roughnessFactor, mix(WET_ROUGHNESS, ${glslFloat(ICE_ROUGHNESS)}, materialIce)), materialSheenK);
 metalnessFactor *= 1.0 - materialWetK;
 diffuseColor.rgb *= 1.0 - MATERIAL_DARK[materialClass] * materialWetK;
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${ICE_COLOUR.map(glslFloat).join(", ")}), ${glslFloat(ICE_PALES)} * materialIce * materialWetK);
@@ -318,7 +323,7 @@ export function tagMaterial<T extends THREE.MeshStandardMaterial>(material: T, i
         .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>${MATERIAL_ROUGHNESS_FRAGMENT}`)
         .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>${MATERIAL_NORMAL_FRAGMENT}`)
         .replace("#include <aomap_fragment>", SNOW_FILLS_CRACKS)
-        .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.directSpecular *= materialSpecular(MATERIAL_DIRECT[materialClass]);\nreflectedLight.indirectSpecular *= materialSpecular(worldEnvShare(MATERIAL_ENV[materialClass], roughnessFactor, materialWetK));\nreflectedLight.indirectSpecular *= 1.0 - SNOW_DULLS * materialSnowK;");
+        .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.directSpecular *= materialSpecular(MATERIAL_DIRECT[materialClass]);\nreflectedLight.indirectSpecular *= materialSpecular(worldEnvShare(MATERIAL_ENV[materialClass], roughnessFactor, materialSheenK));\nreflectedLight.indirectSpecular *= 1.0 - SNOW_DULLS * materialSnowK;");
     },
     key: (previous) => `${previous()}|surf`,
     node: SURFACE_NODE_PATCH,

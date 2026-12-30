@@ -1,9 +1,12 @@
 import type * as THREE from "three";
-import { cameraViewMatrix, diffuseColor, float, Fn, If, materialRoughness, mix, mx_noise_float, normalize, normalWorldGeometry, positionWorld, smoothstep, vec3 } from "three/tsl";
+import { cameraViewMatrix, diffuseColor, float, Fn, If, int, materialRoughness, mix, mx_noise_float, normalize, normalWorldGeometry, positionWorld, select, smoothstep, vec3 } from "three/tsl";
 import { MeshStandardNodeMaterial, type NodeMaterial } from "three/webgpu";
 import type { MaterialId } from "../kernel/material-ids.ts";
 import { asNode, followed, normalBeforeLayers } from "../vehicle/car-look-stack.ts";
 import { MATERIAL_WET } from "../vehicle/material-class.ts";
+import { vertexClass } from "../vehicle/material-class-nodes.ts";
+import { isOneOf } from "../vehicle/node-parts.ts";
+import { SURFACES } from "../world/catalog.ts";
 import { PUDDLES } from "./puddles.ts";
 import { PAVED_MATERIALS } from "./track-mesh.ts";
 
@@ -19,6 +22,10 @@ const LEVEL = [0.97, 0.995] as const;
 const WATER_ROUGHNESS = 0.03;
 /** What water takes off the colour of the ground under it. */
 const WATER_DARK = 0.45;
+/** The unpaved patches painted into a paved terrain (a lawn, a bed): rain soaks in there. */
+const SOAKS = Object.values(SURFACES).filter((surface) => !surface.paved).map((surface) => surface.patch);
+/** A vertex's registry id is stored as a float: half a unit added before the cast rounds it. */
+const ID_ROUNDING = 0.5;
 
 /**
  * Standing water on wet pavement: smooth, dead flat and dark, so it mirrors what the ground's environment shows (the street, `STREET.onRoad`). Over what the surface's own look has set
@@ -27,7 +34,8 @@ const WATER_DARK = 0.45;
 export function puddleNodes(node: NodeMaterial, source: THREE.Material): void {
   if (!(node instanceof MeshStandardNodeMaterial) || !PAVED_MATERIALS.includes(source.userData.materialClass as MaterialId)) return;
   const wet = followed(MATERIAL_WET);
-  const standing = wet.mul(followed(PUDDLES)).mul(smoothstep(LEVEL[0], LEVEL[1], normalWorldGeometry.y));
+  const holds = select(isOneOf(int(vertexClass.add(ID_ROUNDING)), SOAKS), float(0), float(1));
+  const standing = wet.mul(followed(PUDDLES)).mul(smoothstep(LEVEL[0], LEVEL[1], normalWorldGeometry.y)).mul(holds);
   const pool = Fn(() => {
     const water = float(0).toVar();
     If(standing.greaterThan(0), () => {
