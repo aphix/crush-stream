@@ -3,9 +3,10 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { WEATHER_CHOICES } from "../../world/openworld/weather.ts";
+import { dayGradeAt, makeDayGrade } from "../../present/day-cycle.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
-import { dayOf, tickAt } from "./civilian-clock.ts";
-import { DECISION_HZ, FRIDAY, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { dayOf, hourOfDay, ticksIntoHour, tickAt } from "./civilian-clock.ts";
+import { DECISION_HZ, FRIDAY, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { CivilianCrowd } from "./civilian-crowd.ts";
 import { CivilianRemote } from "./civilian-remote.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
@@ -60,6 +61,18 @@ describe("given a city of three hundred over ten days", () => {
 
   it("when a light rain falls, then they play on in it", () => {
     expect(seen.inLightRain, "ticks they played in the rain").toBeGreaterThan(0);
+  });
+});
+
+describe("given the time children are called home by the street lamps", () => {
+  it("when the light of the day is read then, then the lamps are half lit: dark an hour before, bright an hour after", () => {
+    const state = createCityState(SEED, map, 60);
+    const hour = hourOfDay(0, state.startHour) + (lampsTick(state, 0) - ticksIntoHour(0, state.startHour)) / TICKS_PER_GAME_HOUR;
+    const lampsAt = (at: number): number => dayGradeAt(at, makeDayGrade()).lamps;
+    expect(lampsAt(hour), "half lit").toBeGreaterThan(0.35);
+    expect(lampsAt(hour), "half lit").toBeLessThan(0.65);
+    expect(lampsAt(hour - 1), "an hour before").toBeLessThan(0.05);
+    expect(lampsAt(hour + 1), "an hour after").toBeGreaterThan(0.95);
   });
 });
 
@@ -123,7 +136,7 @@ describe("given two children who begin a game of catch", () => {
     const { crowd, pair, seconds: from } = firstGame();
     let seconds = from;
     while (seconds < from + 15) crowd.step((seconds += 1 / DECISION_HZ), [], true);
-    expect(playersAt(crowd.state, tickAt(seconds)), "still at it before the storm").toEqual(expect.arrayContaining(pair));
+    expect(playersAt(crowd.state, tickAt(seconds)).filter((player) => pair.includes(player)), "still at it before the storm").toHaveLength(2);
     crowd.state.weather = WEATHER_CHOICES.indexOf("storm");
     const struck = seconds;
     while (seconds < struck + 11) crowd.step((seconds += 1 / DECISION_HZ), [], true);

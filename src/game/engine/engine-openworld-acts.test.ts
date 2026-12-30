@@ -283,7 +283,7 @@ describe("given a host that hears a guest's acts while the guest stands on foot 
       r.clock.now += 0.3;
     }
     expect(r.punches.every(({ blow }) => blow === blowOf(HELD.bat)), "every blow the bat's").toBe(true);
-    expect(r.punches.length, "blows of twenty in 6 s, one every 0.9 s and the allowance").toBeLessThanOrEqual(8);
+    expect(r.punches.length, "blows of twenty in 6 s, one every 0.95 s and the allowance").toBeLessThanOrEqual(8);
     r.clock.now += 1;
     r.hand.held = HELD.cup;
     r.acts.hear(GUEST, actAt(ACT.punch, 0, 0));

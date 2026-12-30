@@ -35,7 +35,7 @@ function intAt(state: CityState, resident: number, field: number): number {
 /** Children play from this hour on, on a school day and on a day off. */
 const PLAY_FROM = { schoolDay: 15, dayOff: 10 } as const;
 /** The street lamps are half lit at this hour (`day-cycle.ts`): time to go home. */
-export const LAMPS_HOUR = 18.6;
+const LAMPS_HOUR = 18.6;
 /** Nobody comes for less than this, and nobody plays longer than the most; they stop up to this long before the lamps. */
 export const LEAST_PLAY_TICKS = 30 * TICKS_PER_GAME_MINUTE;
 const MOST_PLAY_TICKS = 2 * TICKS_PER_GAME_HOUR;
