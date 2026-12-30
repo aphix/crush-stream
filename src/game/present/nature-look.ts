@@ -124,7 +124,7 @@ float barkFlakeAt(vec3 world) {
   return 0.5 * natureNoise(vec2(p.x + p.z, p.y)) + 0.5 * natureNoise(vec2(p.x - p.z, 1.9 * p.y + 3.1));
 }`;
 
-/** Leaf fragments: clumps of light and dark leaves; bark fragments, where the tier draws the detail: flakes. */
+/** Leaf fragments: clumps of light and dark leaves; bark fragments, where the tier draws the detail: flakes. Before the normal's chunks, which lay the snow over them. */
 const LEAF_FRAGMENT = /* glsl */ `if (int(vMaterialAttribute + 0.5) == ${MAT.CONIFER_FOLIAGE}) {
   diffuseColor.rgb *= mix(${LEAF_DARK.toFixed(2)}, ${LEAF_BRIGHT.toFixed(2)}, leafClumpAt(vNatureWorld));
 } else if (uNatureLook > 0.5 && int(vMaterialAttribute + 0.5) == ${MAT.TREE_BARK}) {
@@ -154,8 +154,7 @@ export class LeafMaterial extends NatureMaterial {
         shader.fragmentShader = shader.fragmentShader
           .replace("void main() {", `${LEAF_FUNCTIONS}\nvoid main() {`)
           .replace("#include <map_fragment>", LEAF_MAP)
-          .replace("#include <normal_fragment_begin>", LEAF_NORMAL)
-          .replace("#include <lights_physical_fragment>", `${LEAF_FRAGMENT}\n#include <lights_physical_fragment>`);
+          .replace("#include <normal_fragment_begin>", `${LEAF_FRAGMENT}\n${LEAF_NORMAL}`);
       },
       key: () => "leaf-look",
       node: LEAF_NODE_PATCH,

@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { SURFACE } from "../world/constants.ts";
 import { clamp } from "../kernel/scalar.ts";
 import { MAT, MATERIALS } from "../kernel/material-ids.ts";
-import { SURFACE_IDS, type SurfaceId } from "../world/catalog.ts";
+import { SURFACE_IDS, SURFACES, type SurfaceId } from "../world/catalog.ts";
 import { TILE } from "./prefabs.ts";
 import { CELL as NODE, type Track, type TrackGround, type TrackPath } from "../world/track.ts";
 import { TERRAIN_SPAN } from "../world/terrain-cells.ts";
@@ -361,8 +361,11 @@ function oneClassATriangle(m: Mesher, from: number, terrainClass: number): void 
   }
 }
 
+const asphaltOf = (track: Track): number => track.json.environment.asphalt ?? SURFACES.asphalt.color;
+
 function buildTerrain(track: Track, ground: TrackGround, index: RoadIndex): { m: Mesher; chunks: TerrainChunks } {
   const m = new Mesher(0);
+  const asphalt = asphaltOf(track);
   const g = sampleTerrain(track, ground, index);
   const { x0, z0, bx, bz, per, nx, terrain, tile, h, col } = g;
   const terrainClass = cellMaterial(terrain, terrain);
@@ -489,7 +492,7 @@ function buildTerrain(track: Track, ground: TrackGround, index: RoadIndex): { m:
     const z = z0 + j2 * NODE;
     const corner = (i2 & 1) === 0 && (j2 & 1) === 0;
     const surface = colourAt(colours, i2, j2);
-    const id = out.v(x, corner ? pointY(kinds, i2 >> 1, j2 >> 1) : halfY(kinds, fine, i2, j2), z, surfaceHex(surface), x / tile, z / tile, 1, cellMaterial(surface, terrain));
+    const id = out.v(x, corner ? pointY(kinds, i2 >> 1, j2 >> 1) : halfY(kinds, fine, i2, j2), z, surfaceHex(surface, asphalt), x / tile, z / tile, 1, cellMaterial(surface, terrain));
     ground.normalAt(x, z, n, -Infinity);
     out.normal(id, n.x, n.y, n.z);
     return id;
@@ -652,12 +655,12 @@ function buildTerrain(track: Track, ground: TrackGround, index: RoadIndex): { m:
     oneClassATriangle(coarse, coarseAt[c * 2 + 1]!, terrainClass);
   }
   mark(cx * cz);
-  addSkirt(m, ground, x0, z0, bx, bz, terrain, tile);
+  addSkirt(m, ground, x0, z0, bx, bz, terrain, tile, asphalt);
   return { m, chunks: { coarse, box, fineAt, coarseAt } };
 }
 
 /** Far skirt: an annulus under the terrain grid's edge out to the horizon, just below the base terrain. */
-function addSkirt(m: Mesher, ground: TrackGround, x0: number, z0: number, bx: number, bz: number, surface: number, tile: number): void {
+function addSkirt(m: Mesher, ground: TrackGround, x0: number, z0: number, bx: number, bz: number, surface: number, tile: number, asphalt: number): void {
   const cx = x0 + (bx * BLOCK) / 2;
   const cz = z0 + (bz * BLOCK) / 2;
   const inner = (Math.min(bx, bz) * BLOCK) / 2;
@@ -670,7 +673,7 @@ function addSkirt(m: Mesher, ground: TrackGround, x0: number, z0: number, bx: nu
       const a = (s / seg) * Math.PI * 2;
       const x = cx + detSin(a) * rad;
       const z = cz + detCos(a) * rad;
-      m.v(x, ground.base(x, z) - 0.25, z, surfaceHex(surface), x / tile, z / tile, 1, cellMaterial(surface, surface));
+      m.v(x, ground.base(x, z) - 0.25, z, surfaceHex(surface, asphalt), x / tile, z / tile, 1, cellMaterial(surface, surface));
     }
   }
   for (let r = 0; r < rings; r++) {
@@ -687,7 +690,7 @@ function addSkirt(m: Mesher, ground: TrackGround, x0: number, z0: number, bx: nu
 type Ribbons = Map<string, { kind: "road" | "runoff"; surface: number; deck: boolean; m: Mesher }>;
 
 /** Road and runoff strips of `p` (smooth along the path, one mesher per kind + surface); a road strip on the terrain's own surface (`terrain`) is drawn at `ROAD_ON_TERRAIN_SHADE`. */
-function addRibbons(out: Ribbons, p: TrackPath, secs: readonly number[], ground: TrackGround, lift: number, terrain: number): void {
+function addRibbons(out: Ribbons, p: TrackPath, secs: readonly number[], ground: TrackGround, lift: number, terrain: number, asphalt: number): void {
   const n = secs.length;
   const last = p.closed ? n : n - 1;
   const bridge = bridgeSamples(ground, p);
@@ -718,7 +721,7 @@ function addRibbons(out: Ribbons, p: TrackPath, secs: readonly number[], ground:
       const key = `${kind}:${sid}:${deck ? "deck" : ""}`;
       let found = out.get(key);
       if (!found) {
-        found = { kind, surface: sid, deck, m: new Mesher() };
+        found = { kind, surface: sid, deck, m: new Mesher(SURFACES[SURFACE_IDS[sid]!].ribbon) };
         out.set(key, found);
       }
       const r = found;
@@ -732,7 +735,7 @@ function addRibbons(out: Ribbons, p: TrackPath, secs: readonly number[], ground:
           const x = p.x[at]! + p.tz[at]! * lat;
           const z = p.z[at]! - p.tx[at]! * lat;
           const shade = strip === 0 && sid === terrain ? ROAD_ON_TERRAIN_SHADE : 1;
-          ids.push(r.m.v(x, surfY(ground, p, at, lat) + lift, z, surfaceHex(sid), mud ? lat / TILE.mud : x / tile, mud ? s / along : z / tile, shade));
+          ids.push(r.m.v(x, surfY(ground, p, at, lat) + lift, z, surfaceHex(sid, asphalt), mud ? lat / TILE.mud : x / tile, mud ? s / along : z / tile, shade));
         }
         return ids;
       };
@@ -954,7 +957,7 @@ export function buildGroundLayers(track: Track, ground: TrackGround, index: Road
   const out: GroundLayer[] = [{ kind: "terrain", surface: track.json.environment.terrain, level: "terrain", m: terrain.m, smooth: false, chunks: terrain.chunks }];
   const ribbons: Ribbons = new Map();
   const terrainSurface = SURFACE_IDS.indexOf(track.json.environment.terrain);
-  for (const [i, p] of paths.entries()) addRibbons(ribbons, p, secs[i]!, ground, ROAD_LIFT, terrainSurface);
+  for (const [i, p] of paths.entries()) addRibbons(ribbons, p, secs[i]!, ground, ROAD_LIFT, terrainSurface, asphaltOf(track));
   for (const r of ribbons.values()) {
     const surface = SURFACE_IDS[r.surface]!;
     out.push({ kind: r.kind, surface, level: r.deck ? "deck" : r.kind === "road" ? surface : "runoff", m: r.m, smooth: true, chunks: null });

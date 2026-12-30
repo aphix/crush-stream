@@ -100,6 +100,9 @@ function streetRoutes(geometry: Geometry): NonNullable<NonNullable<TrackInput["t
   return [...columns, ...rows];
 }
 
+/** The streets' and alleys' colour: asphalt worn gray by years of tyres and feet. */
+const WORN_ASPHALT = 0x4a4b4d;
+
 function buildingProps(lots: Lots): Prop[] {
   return lots.buildings.map((building): Prop => ({ prefab: building.enterable === true ? PREFAB.buildingShell : PREFAB.building, x: building.x, z: building.z, yaw: building.yaw, size: [building.depth, building.height, building.width], style: building.style }));
 }
@@ -206,6 +209,7 @@ export function openWorldCourse(lots: Lots): TrackInput {
     traffic: { count: 0, lanes: [], routes: streetRoutes(geometry) },
     survival: spawnOf(geometry),
     environment: {
+      asphalt: WORN_ASPHALT,
       sky: COURSE_LOOK.sky,
       fog: COURSE_LOOK.fog,
       terrain: SURFACE.concrete,

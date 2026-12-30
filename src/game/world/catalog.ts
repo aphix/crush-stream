@@ -38,7 +38,7 @@ export type Surface = {
 };
 
 export const SURFACES: Record<SurfaceId, Surface> = {
-  asphalt: { grip: 1, roll: 0.015, paved: true, color: 0x4a4b4d, ribbon: MAT.ROAD_ASPHALT, terrain: MAT.TERRAIN_ASPHALT, patch: MAT.PATCH_ASPHALT }, // ToolBox: ordinary car tyres on concrete / new asphalt 0.01–0.015
+  asphalt: { grip: 1, roll: 0.015, paved: true, color: 0x2b2d33, ribbon: MAT.ROAD_ASPHALT, terrain: MAT.TERRAIN_ASPHALT, patch: MAT.PATCH_ASPHALT }, // ToolBox: ordinary car tyres on concrete / new asphalt 0.01–0.015
   concrete: { grip: 1, roll: 0.015, paved: true, color: 0x8d8a84, ribbon: MAT.ROAD_CONCRETE, terrain: MAT.TERRAIN_CONCRETE, patch: MAT.PATCH_CONCRETE }, // the same row
   cobble: { grip: 0.85, roll: 0.03, paved: true, color: 0x5d5a56, ribbon: MAT.ROAD_COBBLE, terrain: MAT.TERRAIN_COBBLE, patch: MAT.PATCH_COBBLE }, // ToolBox: cobbles, large worn 0.03
   dirt: { grip: 0.72, roll: 0.05, paved: false, color: 0x6e5640, ribbon: MAT.ROAD_DIRT, terrain: MAT.TERRAIN_DIRT, patch: MAT.PATCH_DIRT, spatter: { color: 0x9c8160, opacity: 0.7, density: 8, rate: 0.3 } }, // Bosch: unpaved road 0.05; dusty tan

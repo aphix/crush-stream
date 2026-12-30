@@ -3,7 +3,6 @@ import { LIGHT, lightPhase, lightState, phaseOfApproach } from "../ai/openworld-
 import { HEADING_COUNT, HEADING_DX, HEADING_DZ, HEADING_YAW, rightX, rightZ, type RoadNetwork } from "../world/openworld/openworld-roads.ts";
 import { SIGNAL_POLE } from "../world/openworld/openworld-signal-poles.ts";
 import { detAtan2 } from "../kernel/physics-core.js";
-import { FACADE_GLOW } from "./facades.ts";
 
 /** The pole stands `SIGNAL_POLE.fromCurb` (m) from the curb, in the sidewalk's furniture strip (the solid a car meets stands there too), and the head hangs this far (m) over the lane side of it. */
 const POLE_FROM_CURB = SIGNAL_POLE.fromCurb;
@@ -13,11 +12,9 @@ const POLE_HEIGHT = SIGNAL_POLE.poleHeight;
 const HEAD_SIZE = { width: 0.42, height: 1.4, depth: 0.36 } as const;
 const HEAD_HEIGHT = 3.5;
 /** A lamp's round lens: its radius (m) and sides, and how far (m) it and the turn lamp's arrow stand out of the head's face. */
-const LENS = { radius: 0.145, sides: 20, out: 0.01, arrowOut: 0.03 } as const;
+const LENS = { radius: 0.145, sides: 20, out: 0.04, arrowOut: 0.06 } as const;
 /** The turn lamp's arrow, pointing left as its traffic sees it: tip, head and shaft (m from the lens' middle). */
 const ARROW = { tip: 0.105, head: 0.1, neck: 0.005, shaft: 0.032 } as const;
-/** A lit lamp is this much brighter (times 1 more) in the dark, over what blooms: a small halo at night, none by day. */
-const NIGHT_GLOW = 0.9;
 /** Heights (m) of the four lamps from the head's middle: red, yellow, green, the left turn's. */
 const LAMP_Y = [0.48, 0.16, -0.16, -0.48] as const;
 const LAMPS_PER_HEAD = LAMP_Y.length;
@@ -178,9 +175,8 @@ export class TrafficLightArt {
     this.shown[this.headList[head]!.junction] = NO_PHASE;
   }
 
-  /** Lamps for crowd time `seconds`, as bright as the hour's dark asks. */
+  /** Lamps for crowd time `seconds`. */
   update(seconds: number): void {
-    this.lamps.material.color.setScalar(1 + NIGHT_GLOW * FACADE_GLOW.value);
     let changed = false;
     for (let junction = 0; junction < this.shown.length; junction++) {
       const packed = lightPhase(junction, seconds);
