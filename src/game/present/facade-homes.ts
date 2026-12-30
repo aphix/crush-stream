@@ -43,8 +43,11 @@ export function homeCell(x: number, z: number, originX: number, originZ: number)
   return { column: Math.floor(f32(f32(f32(x) - f32(originX)) * f32(perMetre))), row: Math.floor(f32(f32(f32(z) - f32(originZ)) * f32(perMetre))) };
 }
 
-/** A home: the place it is (the index awake counts come by) and where its building's instance stands. */
-type Home = { place: number; x: number; z: number };
+/** Without power whoever is awake burns a candle or two: this share of a home's windows, whatever the household. */
+const CANDLE_SHARE = 0.12;
+
+/** A home: the place it is (the index awake counts come by) and where its building's instance stands. `isEmpty`: a building nobody lives in, which keeps the style's fixed share but for a power cut. */
+type Home = { place: number; x: number; z: number; isEmpty?: boolean };
 
 /** The homes' windows' shares: made for a map's homes, stepped once a game minute. */
 export class HomeLights {
@@ -71,7 +74,7 @@ export class HomeLights {
     for (const [at, home] of this.homes.entries()) {
       const cell = homeCell(home.x, home.z, originX, originZ);
       this.cells[at] = cell.row * across + cell.column;
-      this.texels[this.cells[at]!] = texelOfShare(0);
+      this.texels[this.cells[at]!] = home.isEmpty === true ? NO_HOME : texelOfShare(0);
     }
     this.texture = gridTexture(this.texels, across, down);
     FACADE_HOMES.value = this.texture;
@@ -80,16 +83,18 @@ export class HomeLights {
 
   /**
    * One game minute: each home's share moves toward what the people awake in it call for (`awake[place]`), by at most `HOME_FADE_PER_MINUTE`; the first call, and one that `settles` (the clock was skipped hours, not a minute), sets them outright. The
-   * texture is written only where a share moved, and sent to the device only if one did.
+   * texture is written only where a share moved, and sent to the device only if one did. `dark`: 1 for a place without power.
    */
-  step(awake: ArrayLike<number>, settles = false): void {
+  step(awake: ArrayLike<number>, settles = false, dark: ArrayLike<number> | null = null): void {
     let changed = !this.placed;
     for (let at = 0; at < this.homes.length; at++) {
-      const people = Math.min(awake[this.homes[at]!.place]!, HOME_SHARE_BY_AWAKE.length - 1);
-      const target = HOME_SHARE_BY_AWAKE[people]!;
+      const { place, isEmpty } = this.homes[at]!;
+      const isDark = dark?.[place] === 1;
+      const people = isEmpty === true ? 0 : Math.min(awake[place]!, HOME_SHARE_BY_AWAKE.length - 1);
+      const target = isDark && people > 0 ? CANDLE_SHARE : HOME_SHARE_BY_AWAKE[people]!;
       const level = this.levels[at]!;
       const next = this.placed && !settles ? level + Math.max(-HOME_FADE_PER_MINUTE, Math.min(HOME_FADE_PER_MINUTE, target - level)) : target;
-      const texel = texelOfShare(next);
+      const texel = isEmpty === true && !isDark ? NO_HOME : texelOfShare(next);
       this.levels[at] = next;
       if (this.texels[this.cells[at]!] === texel) continue;
       this.texels[this.cells[at]!] = texel;

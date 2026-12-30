@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
 import { POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
+import type { DarkAt } from "../vehicle/street-lamps.ts";
 import type { Place } from "../world/openworld/walk-graph.ts";
 import { OpenWorldDirector } from "./engine-openworld.ts";
 import { idleOpenWorldPorts } from "./openworld-cull-ports.test-util.ts";
@@ -22,6 +23,7 @@ class Harness {
   updates: { eyeX: number; namesOn: boolean; closed: Uint8Array | null }[] = [];
   disposed = 0;
   nights: number[] = [];
+  darkAt: DarkAt[] = [];
   readonly director = new OpenWorldDirector({
     ...idleOpenWorldPorts(),
     inOpenWorld: () => this.open,
@@ -34,6 +36,7 @@ class Harness {
       ray.eyeX = EYE_X;
     },
     signsOn: () => this.namesOn,
+    darken: (isDark) => void this.darkAt.push(isDark),
     makeSigns: (places) => {
       this.made.push(places);
       return {
@@ -44,8 +47,8 @@ class Harness {
     },
   });
 
-  constructor() {
-    this.director.startOpenWorld(map);
+  constructor(city = map) {
+    this.director.startOpenWorld(city);
   }
 }
 
@@ -87,6 +90,31 @@ describe("given the open world director in the open world", () => {
     expect(after[open], "the wrecked place").toBe(1);
     for (let place = 0; place < before.length; place++) if (place !== open) expect(after[place], `place ${place} unchanged`).toBe(before[place]);
     harness.director.stop();
+  });
+
+  it("when the west half loses its power, then its signs go out and its lamps are told once; when it is back, or the city is left, they are told again", () => {
+    const harness = new Harness({ ...map, streets: { x: [-map.halfX, 0, map.halfX], z: [-map.halfZ, map.halfZ] } });
+    harness.director.frame(FRAME);
+    harness.director.frame(FRAME);
+    const power = harness.director["crowd"]!.state.power;
+    const signs = (): Uint8Array => harness.updates.at(-1)!.closed!;
+    const before = Uint8Array.from(signs());
+    expect(harness.darkAt.length, "told while all have power").toBe(0);
+    power.ints[0] = WRECKED_FOR_TICKS;
+    harness.director.frame(FRAME);
+    harness.director.frame(FRAME);
+    expect(harness.darkAt.length, "told of the cut").toBe(1);
+    expect([-1, 1].map((x) => harness.darkAt[0]!(x, 0)), "dark west and east of the middle").toEqual([true, false]);
+    for (const [place, { x }] of map.places.entries()) expect(signs()[place], `the sign of place ${place} at x ${x}`).toBe(x < 0 ? 1 : before[place]);
+    power.ints[0] = 0;
+    harness.director.frame(FRAME);
+    expect(harness.darkAt.length, "told of the light").toBe(2);
+    expect(harness.darkAt[1]!(-1, 0), "dark in the west").toBe(false);
+    power.ints[0] = WRECKED_FOR_TICKS;
+    harness.director.frame(FRAME);
+    harness.director.stop();
+    expect(harness.darkAt.length, "told as the city is left").toBe(4);
+    expect(harness.darkAt[3]!(-1, 0), "dark in the west after it").toBe(false);
   });
 
   it("when the course is left, then the signage is disposed, and it is made again on re-entering", () => {

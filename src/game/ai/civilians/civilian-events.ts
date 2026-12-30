@@ -40,6 +40,7 @@ import { legPose, placeNow } from "./civilian-leg.ts";
 import { addStress, bandage, bruise, noteEvent, noteSleep, settleBody } from "./civilian-body.ts";
 import { EVENT_CODE, EVENT_STRESS } from "./civilian-names.ts";
 import { roleOf } from "./civilian-roles.ts";
+import { stepPower } from "./power-table.ts";
 import { ageOf, CityState, isDownAt, logHistory, markDirty, residentName, setClosedUntil, setMoodEvent, type PendingEvent } from "./civilian-state.ts";
 import { nearestPlaceTo } from "./civilian-map-index.ts";
 import { applyBust, applyCrime, applyJaywalk, applyKnockWitness, applyPush, raiseFear, reactToCrime, releaseFightPartner, startFight } from "./society-reactions.ts";
@@ -434,6 +435,7 @@ export function reopenClosedPlaces(state: CityState, tick: number): void {
 
 /** Closes the tick's books: events whose reaction tick has passed are done, those whose society tick has passed are gone. Every peer, with or without the worker's answer, ends a tick with this. */
 export function completeEvents(state: CityState, tick: number): void {
+  stepPower(state, tick);
   let kept = 0;
   for (let at = 0; at < state.events.length; at++) {
     const event = state.events[at]!;

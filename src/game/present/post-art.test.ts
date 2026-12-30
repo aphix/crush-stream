@@ -152,4 +152,27 @@ describe("given the open world's course drawn with its traffic signals", () => {
     expect([lamp!, other!].map((index) => dead.instanceMatrix.array[art.props["slot"][index]! * 16 + 5]), "how tall each dark head is drawn").toEqual([0, 1]);
     art.props.reset();
   });
+
+  it("when the power is cut west of the city's middle, then every lamp there stands with a dark head and no lamp east of it does; one broken and mended meanwhile stays dark; with the power back all of them shine", () => {
+    const lamps = [...placed.entries()].filter(([, p]) => p.prefab === PREFAB.acornLamp).map(([index]) => index);
+    const west = (x: number): boolean => x < 0;
+    /** How tall lamp `index`'s glowing head is drawn, and its dark one. */
+    const headsOf = (index: number): string => {
+      const group = art.props["cell"][index]!;
+      const tall = (mesh: THREE.InstancedMesh | undefined): number => mesh?.instanceMatrix.array[art.props["slot"][index]! * 16 + 5] ?? 0;
+      return `${tall(art.props["meshes"][group]![art.props["lights"][group]!.indexOf("head")])} ${tall(art.props["deadHeads"].get(group))}`;
+    };
+    const wrong = (dark: (x: number) => boolean): number => lamps.filter((index) => headsOf(index) !== (dark(placed[index]!.x) ? "0 1" : "1 0")).length;
+    expect(wrong(() => false), "lamps not shining before").toBe(0);
+    art.darken(west);
+    expect(lamps.filter((index) => west(placed[index]!.x)).length, "control: lamps in the west").toBeGreaterThan(10);
+    expect(wrong(west), "lamps drawn wrong in the dark").toBe(0);
+    const broken = lamps.find((index) => west(placed[index]!.x))!;
+    art.props.place(broken, new THREE.Vector3(placed[broken]!.x, 0.1, placed[broken]!.z), new THREE.Quaternion());
+    art.props.standUp(broken, false);
+    expect(headsOf(broken), "mended in the dark").toBe("0 1");
+    art.darken(() => false);
+    expect(wrong(() => false), "lamps not shining after").toBe(0);
+    art.props.reset();
+  });
 });

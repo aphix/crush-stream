@@ -8,6 +8,7 @@ import { type DrawnPose, painted, type PrefabMaterials, type PrefabPart, type Sk
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { MAT } from "../kernel/material-ids.ts";
 import { postOf } from "../world/posts.ts";
+import type { DarkAt } from "../vehicle/street-lamps.ts";
 import { leanTurn } from "./post-lean.ts";
 import { withAssetAttributes } from "./scenery-assets-art.ts";
 import { prefabParts } from "./prefabs.ts";
@@ -83,6 +84,8 @@ export class PropTumble {
   /** Per group of `meshes`: what each part is of a lamp (`PrefabPart.light`), null for a prefab with no light; and its dark heads, made when the first lamp of it breaks. */
   private readonly lights: (readonly PrefabPart["light"][] | null)[] = [];
   private readonly deadHeads = new Map<number, THREE.InstancedMesh>();
+  /** Per placement: 1 for a lamp with no power, which stands with its dark head. */
+  private readonly unlit: Uint8Array;
   /** Per group: the placement a hook may take by instance slot, -1 for what stays put: a knockable prop, a post once it is broken (`mesh.userData.knockOf`). */
   private readonly knockOf: Int32Array[] = [];
   private readonly sways = new Map<number, Sway>();
@@ -125,6 +128,7 @@ export class PropTumble {
     this.cell = new Int32Array(placed.length);
     this.slot = new Int32Array(placed.length);
     this.moved = new Uint8Array(placed.length);
+    this.unlit = new Uint8Array(placed.length);
     const col = new THREE.Color();
     const parts = new Map<string, PrefabPart[]>();
     for (const list of byCell.values()) {
@@ -235,6 +239,29 @@ export class PropTumble {
     sway.toZ = 0;
     sway.rate = RISE_RATE;
     this.drawSway(index, sway);
+  }
+
+  /** The lamps where `isDark` says so stand with their dark heads, the others with their lit ones, until told again. */
+  darken(isDark: DarkAt): void {
+    for (let index = 0; index < this.placed.length; index++) {
+      if (this.lights[this.cell[index]!] === null) continue;
+      const { x, z } = this.placed[index]!;
+      const dark = isDark(x, z) ? 1 : 0;
+      if (this.unlit[index] === dark) continue;
+      this.unlit[index] = dark;
+      // A broken one is dark as it is, and takes its light from here as it stands again.
+      if (this.moved[index] === FLOWN || this.moved[index] === HIDDEN) continue;
+      this.stand(index);
+      const sway = this.sways.get(index);
+      if (sway !== undefined) this.drawSway(index, sway);
+    }
+  }
+
+  /** Placement `index` is drawn on its spot. */
+  private stand(index: number): readonly THREE.InstancedMesh[] {
+    const meshes = this.write(index, restMatrix(this.placed[index]!, this.poses[index]!, this.m4));
+    if (this.unlit[index] === 0) this.writeDeadHead(index, _rest.makeScale(0, 0, 0));
+    return meshes;
   }
 
   /** Once a drawn frame, `dt` s: the leaning posts that still move. Nothing to do, and nothing written, once they are still. */
@@ -362,9 +389,8 @@ export class PropTumble {
     this.snow?.lift(index);
     this.endSway(index);
     if (PREFABS[this.placed[index]!.prefab].body !== "knock") this.knockOf[this.cell[index]!]![this.slot[index]!] = -1;
-    const meshes = this.write(index, restMatrix(this.placed[index]!, this.poses[index]!, this.m4));
+    const meshes = this.stand(index);
     if (was !== HIDDEN) for (let k = 0; k < meshes.length; k++) meshes[k]!.computeBoundingSphere();
-    this.writeDeadHead(index, _rest.makeScale(0, 0, 0));
     for (let k = 0; k < this.followers.length; k++) this.followers[k]!(index, null, false);
   }
 
@@ -377,17 +403,25 @@ export class PropTumble {
       dead.dispose();
     }
     this.deadHeads.clear();
+    for (let i = 0; i < this.placed.length; i++) if (this.unlit[i] === 1) this.stand(i);
   }
 
   /** Placement `index`'s matrix in every part's mesh; `standing`: its pool of light stays on the ground where it is. */
   private write(index: number, m: THREE.Matrix4, standing = false): readonly THREE.InstancedMesh[] {
     const meshes = this.meshes[this.cell[index]!]!;
     const lights = this.lights[this.cell[index]!]!;
+    const { x, y, z } = this.placed[index]!;
+    const isUnlit = this.unlit[index] === 1;
     countPart(COUNT.propsMoved, 1);
     for (let k = 0; k < meshes.length; k++) {
       if (standing && lights !== null && lights[k] === "pool") continue;
-      meshes[k]!.setMatrixAt(this.slot[index]!, m);
+      meshes[k]!.setMatrixAt(this.slot[index]!, isUnlit && lights?.[k] !== undefined ? _rest.makeScale(0, 0, 0).setPosition(x, y, z) : m);
       meshes[k]!.instanceMatrix.needsUpdate = true;
+    }
+    if (isUnlit) {
+      const group = this.cell[index]!;
+      if (!this.deadHeads.has(group)) this.makeDeadHeads(group, this.placed[index]!.prefab);
+      this.writeDeadHead(index, m);
     }
     return meshes;
   }

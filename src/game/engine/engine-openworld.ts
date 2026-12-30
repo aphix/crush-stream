@@ -16,6 +16,7 @@ import type { DeformableCar } from "../vehicle/car.ts";
 import type { GlassName } from "../vehicle/car-core.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
+import type { DarkAt } from "../vehicle/street-lamps.ts";
 import type { SignSight } from "../present/openworld-signs.ts";
 import { dayGradeAt, makeDayGrade, moonTurnAt } from "../present/day-cycle.ts";
 import { PLACE_KIND, type OpenWorldMap, type Place } from "../world/openworld/walk-graph.ts";
@@ -361,6 +362,8 @@ export type OpenWorldPorts = {
   drawWeather?(now: Weather | null, map: OpenWorldMap | null): void;
   /** A stroke of lightning fell. Absent: none is drawn. */
   strikeLightning?(stroke: Stroke): void;
+  /** The street lamps where `isDark` says so are out, until told again. */
+  darken?(isDark: DarkAt): void;
   /** The cars and lights of the open world; a harness without them has a crowd and no traffic. */
   traffic?: TrafficHostPorts;
   /** The bodies of the bus and the rubbish truck and the litter of `litter`, less what `isLifted` says is in a hand already; absent: none is drawn. */
@@ -610,6 +613,9 @@ export class OpenWorldDirector {
   private readonly openers: DoorOpeners = { poses: null, walker: null, others: [], closed: null, pinned: this.pinned };
   /** The map's places shut now (a wreck, or outside their hours), refilled each frame from the crowd's state for the interiors. */
   private closedPlaces: Uint8Array | null = null;
+  /** 1 by block and by place for those without power (`frameDark`). */
+  private darkBlocks = new Uint8Array(0);
+  private darkPlaces = new Uint8Array(0);
   private readonly walkerStrike = new WalkerStrike();
   /** The fights residents start by themselves, made with the crowd; the host's and the solo player's only. */
   private fights: StreetFights | null = null;
@@ -1284,7 +1290,11 @@ export class OpenWorldDirector {
     this.facades ??= this.ports.makeFacades(this.map);
     if (this.interiors === null && this.ports.makeInteriors !== undefined) this.interiors = this.ports.makeInteriors(this.map);
     this.ports.eye(this.ray);
-    if (this.crowd !== null && this.closedPlaces !== null) fillClosedPlaces(this.crowd.state, tickAt(this.crowd.crowdSeconds), this.closedPlaces);
+    if (this.crowd !== null) this.frameDark(this.crowd);
+    if (this.crowd !== null && this.closedPlaces !== null) {
+      fillClosedPlaces(this.crowd.state, tickAt(this.crowd.crowdSeconds), this.closedPlaces);
+      for (let place = 0; place < this.closedPlaces.length; place++) if (this.darkPlaces[place] === 1) this.closedPlaces[place] = 1;
+    }
     if (this.interiors !== null) {
       this.openers.poses = this.crowd?.poses ?? null;
       this.openers.closed = this.crowd === null ? null : this.closedPlaces;
@@ -1451,6 +1461,10 @@ export class OpenWorldDirector {
   private stopCrowd(): void {
     this.dropHomeLights();
     if (this.crowd === null) return;
+    if (this.darkBlocks.includes(1)) {
+      this.darkBlocks.fill(0);
+      this.ports.darken?.(this.isDarkAt);
+    }
     this.crowdBetween = null;
     this.copsBetween = null;
     this.medicsBetween = null;
@@ -1994,20 +2008,39 @@ export class OpenWorldDirector {
     this.lightHomes(crowd);
   }
 
+  /** The blocks without power, once a frame: where one went dark or has its light back, the lamps, the windows and what is lit in its places follow at once. */
+  private frameDark(crowd: CivilianCrowd): void {
+    const { power } = crowd.state;
+    const tick = tickAt(crowd.crowdSeconds);
+    let changed = false;
+    for (let block = 0; block < power.blocks; block++) {
+      const dark = power.isDark(block, tick) ? 1 : 0;
+      changed ||= this.darkBlocks[block] !== dark;
+      this.darkBlocks[block] = dark;
+    }
+    if (!changed) return;
+    const { places } = this.map!;
+    for (let place = 0; place < places.length; place++) this.darkPlaces[place] = this.isDarkAt(places[place]!.x, places[place]!.z) ? 1 : 0;
+    this.ports.darken?.(this.isDarkAt);
+    this.lightHomes(crowd, true);
+  }
+
+  private readonly isDarkAt: DarkAt = (x, z) => this.crowd !== null && this.darkBlocks[this.crowd.state.power.blockAt(x, z)] === 1;
+
   /** Who is awake at each home now (the residents there, or the imagined household of a home with none) sets how many of its windows light at night (`HomeLights`); a skipped clock settles them at once, as the stage's light jumps. */
   private lightHomes(crowd: CivilianCrowd, settles = false): void {
     if (this.homeLights === null || this.households === null) {
       const { places } = this.map!;
       const lived = new Set(places.flatMap((place, index) => (place.kind === PLACE_KIND.home ? [place.host ?? index] : [])));
-      const homes = Array.from(lived, (index) => ({ place: index, x: places[index]!.x, z: places[index]!.z }));
-      this.homeLights = new HomeLights(homes);
+      const houses = places.flatMap(({ kind, host, doorNode, x, z }, place) => (lived.has(place) || (kind !== PLACE_KIND.home && host === undefined && doorNode >= 0) ? [{ place, x, z, isEmpty: !lived.has(place) }] : []));
+      this.homeLights = new HomeLights(houses);
       this.households = new ImaginedHouseholds(crowd.state);
       this.awake = new Uint8Array(crowd.state.index.placeCount);
     }
     const tick = tickAt(crowd.crowdSeconds);
     fillAwakeAtHomes(crowd.state, tick, this.awake);
     this.households.fill(tick, this.awake);
-    this.homeLights.step(this.awake, settles);
+    this.homeLights.step(this.awake, settles, this.darkPlaces);
   }
 
   private dropHomeLights(): void {
@@ -2223,6 +2256,8 @@ export class OpenWorldDirector {
     if (this.art !== null) this.art.stoops = crowd.stoops;
     if (this.animals !== null) this.animals.stoops = crowd.stoops;
     this.closedPlaces = new Uint8Array(crowd.state.index.placeCount);
+    this.darkPlaces = new Uint8Array(crowd.state.index.placeCount);
+    this.darkBlocks = new Uint8Array(crowd.state.power.blocks);
     this.works = client ? null : this.makeWorks(map, crowd, key & CROWD_SEED_MASK);
     this.law = this.makeLaw(map, crowd, key & CROWD_SEED_MASK, gaze);
     this.medics = new OpenWorldMedics(gaze.follow(this.ports.makeArt(MEDICS.count), MEDICS.count));

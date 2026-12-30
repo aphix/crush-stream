@@ -1042,6 +1042,10 @@ export class CrashEngine extends EngineGarage {
         else this.weatherArt.draw(now, () => cityCover(map.halfX, map.halfZ, (map.roofs ?? []).map(({ roof }) => roof), homeFrontages(map.places), this.race.props));
       },
       strikeLightning: (stroke) => this.weatherArt.strike(stroke),
+      darken: (isDark) => {
+        this.race.darken(isDark);
+        this.weatherArt.darken(isDark);
+      },
       makeFacades: (map) => {
         const places = map.places.filter((place) => place.doorNode >= 0);
         const kit = new FacadeBays(homeFrontages(places), backFrontages(places));

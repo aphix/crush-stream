@@ -28,6 +28,7 @@ import { SURVIVAL, humanSlot, settleRun } from "../match/survival.ts";
 import { loadBest, saveBest } from "./survival-store.ts";
 import { DORMANT, TrafficBrain } from "../ai/traffic.ts";
 import type { TrackArt } from "../present/track-art.ts";
+import type { DarkAt } from "../vehicle/street-lamps.ts";
 import type { CourseHydrants } from "../present/hydrant-water.ts";
 import type { ViewDistance } from "../present/player-quality.ts";
 import type { DriverLook } from "../present/driver-look.ts";
@@ -360,6 +361,7 @@ export abstract class RaceField {
       this.hydrants?.reset();
     },
   };
+  private isDark: DarkAt | null = null;
   private trackDebug = false;
   /** The Konami code has been typed on this course (`RaceDirector.revealSecret`): its secret sky is out, its VIP walks, its guards stand down. */
   protected secretOut = false;
@@ -779,6 +781,12 @@ export abstract class RaceField {
     }
   }
 
+  /** The lamps where `isDark` says so are out, until told again. */
+  darken(isDark: DarkAt): void {
+    this.isDark = isDark;
+    this.art?.darken(isDark);
+  }
+
   /** `told` hears of every post of the course that is broken (its number among the props) or stands again. */
   followPosts(told: (index: number, broken: boolean) => void): void {
     this.art?.props.followers.push((index, _by, broken) => told(index, broken));
@@ -1113,6 +1121,7 @@ export abstract class RaceField {
     if (this.art) {
       this.host.scene.add(this.art.group);
       this.art.setTrackDebug(this.trackDebug);
+      if (this.isDark !== null) this.art.darken(this.isDark);
     }
     this.host.view.author(env.far, env.fog);
     this.host.setTimeOfDay(this.rules.timeOfDay);

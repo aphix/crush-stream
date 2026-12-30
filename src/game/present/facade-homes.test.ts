@@ -122,6 +122,28 @@ describe("given the people awake in homes changing", () => {
     lights.dispose();
   });
 
+  it("when the power is cut at two homes and an office, then the home with people awake keeps a candle's few windows, the sleeping one and the office have none, and with the power back all are as before", () => {
+    const office = map.places.findIndex((place, index) => place.kind !== PLACE_KIND.home && place.doorNode >= 0 && !homes.some((home) => home.place === index));
+    const lights = new HomeLights([...homes, { place: office, x: map.places[office]!.x, z: map.places[office]!.z, isEmpty: true }]);
+    const awake = awakeEverywhere(0);
+    awake[homes[0]!.place] = awake[homes[2]!.place] = 4;
+    const dark = new Uint8Array(map.places.length);
+    lights.step(awake, true, dark);
+    const lit = shareOfTexel(lights.texelOf(0));
+    expect(lights.texelOf(homes.length), "the office takes its style's own share").toBe(0);
+    for (const place of [homes[0]!.place, homes[1]!.place, office]) dark[place] = 1;
+    lights.step(awake, true, dark);
+    expect(shareOfTexel(lights.texelOf(0)), "people awake by candlelight").toBeGreaterThan(0);
+    expect(shareOfTexel(lights.texelOf(0)), "people awake by candlelight").toBeLessThan(lit / 3);
+    expect(lights.texelOf(1), "the sleeping home").toBe(texelOfShare(0));
+    expect(lights.texelOf(homes.length), "the office").toBe(texelOfShare(0));
+    expect(shareOfTexel(lights.texelOf(2)), "a home with power").toBe(lit);
+    lights.step(awake, true, new Uint8Array(map.places.length));
+    expect(shareOfTexel(lights.texelOf(0)), "with power again").toBe(lit);
+    expect(lights.texelOf(homes.length), "the office with power again").toBe(0);
+    lights.dispose();
+  });
+
   it("when a minute changes nothing, then the texture is not sent again, and when it changes a home, it is", () => {
     const lights = new HomeLights(homes);
     const awake = awakeEverywhere(1);

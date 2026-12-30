@@ -29,6 +29,7 @@ import { moodHold, packName } from "./civilian-names.ts";
 import { castHomesOf, newAppointmentSlot, type ResolvedMember } from "./civilian-story.ts";
 import type { PedestrianSignals } from "./civilian-signals.ts";
 import { DOG, DogTable } from "./dog-table.ts";
+import { PowerTable } from "./power-table.ts";
 import { raiseFeedSigns, SIGN_SPOT_COUNT } from "./feed-signs.ts";
 import { LitterTable } from "./litter-table.ts";
 import { OutOfCars } from "./out-of-car.ts";
@@ -126,6 +127,7 @@ export class CityState {
   busSeen: Float64Array | null = null;
   readonly litter: LitterTable;
   readonly dogs: DogTable;
+  readonly power: PowerTable;
   /** The reaction steps one alarm has given out (1: taken), so that no two people react on one. */
   readonly alarmSlots: Uint8Array;
   readonly scratchNeeds: Float32Array;
@@ -149,6 +151,7 @@ export class CityState {
     this.venues = buildVenueIndex(map);
     this.litter = new LitterTable(map.bins ?? new Float32Array(0), map.benches ?? new Float32Array(0));
     this.dogs = new DogTable(people);
+    this.power = new PowerTable(map.streets);
     this.seatOwner = new Int32Array(this.venues.seatTotal).fill(NO_PLACE);
     this.cast = cast;
     this.castHomes = castHomesOf(cast);
