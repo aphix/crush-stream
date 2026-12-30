@@ -327,6 +327,7 @@ export const MATERIALS = [
   ["PATCH_MUD", F.SOIL, "dirt"],
   ["CAMPFIRE_FLAME", F.GENERIC, "none"],
   ["CRANE_COUNTERWEIGHT", F.CONCRETE, "concrete"],
+  ["CAR_HEADLINER", F.PLASTIC, "fabric"],
 ] as const satisfies readonly (readonly [string, Family, Role])[];
 export type MaterialId = number;
 export type MaterialFamily = Family;

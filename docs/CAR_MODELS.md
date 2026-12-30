@@ -220,7 +220,7 @@ see it; each axle's shock shafts slide into the frame's shock bodies, so the pai
   sits in the car: the standing dummy beside it is the driver. The National Mall's VIP rides with his hips on the passenger
   H-point (`seats.front` mirrored).
 - **Headliner:** the drawn roof panel is a thin shell (the cage's stays a closed wedge): its inner face, inset 4 mm from the roof
-  skin's cants and crown, is the headliner, dark primer. It is skinned with the body, so it follows a crushed roof and never stands
+  skin's cants and crown, is the headliner, a pale lining (`HEADLINER`). It is skinned with the body, so it follows a crushed roof and never stands
   outside it (`shellTwins` pairs each headliner vertex with the skin vertex it is inset from). An end cap (bowed in plan with its
   glass) is a strip from the skin's arc to the three headliner points: the skin points between them are pulled in z onto the
   headliner's chord (the rear's all the way, the front's at most 3.8 mm, so the windshield's top row stays within 5 mm of the roof),

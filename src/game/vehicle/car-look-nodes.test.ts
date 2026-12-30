@@ -22,7 +22,7 @@ import { compileHooks } from "./car-detail-map.test-util.ts";
 import { DETAIL_NODE_PATCH } from "./car-detail-map.ts";
 import { applyCarFinish, FINISH_NODE_PATCHES } from "./car-finish.ts";
 import { carLookOf, type Rgb } from "./car-look-stack.ts";
-import { CAP_NODE_PATCH, FITTINGS_NODE_PATCH, GLASS_NODE_PATCH, glassMaterial, makeWheelMaterial, PRIMER_NODE_PATCH, trimMaterial, WHEEL_NODE_PATCH } from "./car-materials.ts";
+import { CAP_NODE_PATCH, FITTINGS_NODE_PATCH, GLASS_INSIDE, GLASS_NODE_PATCH, glassMaterial, makeWheelMaterial, PRIMER_NODE_PATCH, trimMaterial, WHEEL_NODE_PATCH } from "./car-materials.ts";
 import { carTone } from "./car-tones.ts";
 import { DeformableCar } from "./car.ts";
 import { FITTING_TONE } from "./constants.ts";
@@ -69,6 +69,27 @@ function fittingOnWebGpu(material: THREE.Material, tone: number): number[] {
   const { colours, roughnesses, metalnesses } = carLookOf(node);
   const graphs = [colours[0]!.apply(vec3(1)), roughnesses[0]!.apply(float(1)), metalnesses[0]!.apply(float(1))];
   return graphs.flatMap((graph) => atFitting(graph, tone)).map(Number);
+}
+
+/** How solid `material`'s pane is on WebGPU at a vertex of glass tone `tone`, seen from its front or its back. */
+function solidOnWebGpu(material: THREE.MeshStandardMaterial, tone: readonly [number, number], front: boolean): number {
+  const node = new MeshStandardNodeMaterial();
+  GLASS_NODE_PATCH.applyTo(node, material);
+  const [layer] = carLookOf(node).opacities;
+  must(layer, "the glass sets its opacity");
+  return Number(valueOf(layer.apply(float(material.opacity)), (part) => (part.type === "FrontFacingNode" ? front : part.type === "Node" ? tone : undefined)));
+}
+
+/** The same on WebGL, from the lines `material`'s shader works it out in. */
+function solidOnWebGl(material: THREE.MeshStandardMaterial, tone: readonly [number, number], front: boolean): number {
+  const { fragmentShader } = compileHooks(material);
+  const from = fragmentShader.indexOf("float privacy =");
+  const lines = fragmentShader.slice(from, fragmentShader.indexOf("#include <map_fragment>", from)).replaceAll("float ", "let ");
+  const drawn = material.map === null ? lines.replace(/#\w+.*/g, "") : lines.replace(/#ifndef USE_MAP[^#]*#endif/g, "");
+  const solid: unknown = new Function("vGlassTone", "gl_FrontFacing", "diffuseColor", "min", "max", "mix", `${drawn}; return diffuseColor.a;`)(
+    { x: tone[0], y: tone[1] }, front, { a: material.opacity }, Math.min, Math.max, (a: number, b: number, k: number) => a + (b - a) * k,
+  );
+  return Number(solid);
 }
 
 /** The same as `material`'s GLSL draws it on WebGL. */
@@ -249,9 +270,27 @@ describe("given the car's wheel, fittings, glass and seat-drawn materials", () =
     }
   });
 
+  // mutation: sed -i 's/if (!gl_FrontFacing) diffuseColor.a = /if (false) diffuseColor.a = /' src/game/vehicle/car-materials.ts
+  it("when a pane is seen from its back, the inside of the car, then a whole one clears to a sixth and a privacy one to under a half, frit and cracked glass stay, its front is as built, and both renderers agree", () => {
+    const [clear, privacy, frit] = [[0, 0], [0, 1], [1, 0]] as const;
+    const whole = glassMaterial("fresh");
+    const cracked = glassMaterial("cracked");
+    const wanted = [
+      [whole, clear, true, whole.opacity], [whole, clear, false, GLASS_INSIDE.clear], [whole, privacy, false, GLASS_INSIDE.privacy],
+      [whole, frit, false, whole.opacity], [cracked, clear, true, cracked.opacity], [cracked, clear, false, cracked.opacity],
+    ] as const;
+    for (const [material, tone, front, solid] of wanted) {
+      const what = `${material === whole ? "whole" : "cracked"} glass, tone ${tone.join()}, ${front ? "front" : "back"}`;
+      expect(solidOnWebGl(material, tone, front), `${what}, WebGL`).toBeCloseTo(solid, 6);
+      expect(solidOnWebGpu(material, tone, front), `${what}, WebGPU`).toBeCloseTo(solid, 6);
+    }
+    expect(GLASS_INSIDE.clear >= 0.12 && GLASS_INSIDE.clear <= 0.2, "a whole pane from the seat").toBe(true);
+  });
+
   it("when WebGPU builds the glass's node material, then its tones set opacity, colour and roughness", () => {
     const { layers } = layersOf(GLASS_NODE_PATCH, glassMaterial("cracked"));
     expect([layers.opacities, layers.mapColours, layers.roughnesses], "opacity, colour, roughness").toEqual([1, 1, 1]);
+    expect(layersOf(GLASS_NODE_PATCH, glassMaterial("fresh")).layers.lightsEnds, "a whole pane keeps its reflection from inside").toBe(1);
   });
 
   it("when WebGPU builds a seat draw's node material, then each vertex is placed by its seat's matrix and its normal turned with it", () => {

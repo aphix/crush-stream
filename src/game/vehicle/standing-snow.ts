@@ -60,7 +60,8 @@ const STANDS_ON: Record<Stands, { any: string; level: string; point: string; hol
   },
   glass: {
     any: "max(standingSnow, standingRim * materialSnow) > 0.0",
-    level: `max(standingSnow, standingRim * materialSnow * ${f(rim.holds)} * (1.0 - smoothstep(0.0, 1.0, min(min(vStandingUv.x, 1.0 - vStandingUv.x) / ${f(rim.wide)}, vStandingUv.y / ${f(rim.foot)}))))`,
+    // Whoever sits behind the pane looks out through it: from its back the rim alone.
+    level: `max(gl_FrontFacing ? standingSnow : 0.0, standingRim * materialSnow * ${f(rim.holds)} * (1.0 - smoothstep(0.0, 1.0, min(min(vStandingUv.x, 1.0 - vStandingUv.x) / ${f(rim.wide)}, vStandingUv.y / ${f(rim.foot)}))))`,
     point: `vec3(vStandingUv * vec2(${PANE_METRES.map(f).join(", ")}), 0.0).xzy`,
     holds: "1.0",
   },

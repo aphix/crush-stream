@@ -245,12 +245,14 @@ function glslTone(hex: number): string {
 
 /** A `CABIN_TRIM` vertex's tone [sRGB, roughness, metalness]: the drawn cabin's own matte trim. */
 export const CABIN_TONE = carTone(MAT.CAR_CABIN_TRIM);
+/** A `HEADLINER` vertex's colour (sRGB): it takes the cabin trim's finish. */
+export const LINING_COLOR = carTone(MAT.CAR_HEADLINER)[0];
 
 /**
  * A `BLACKOUT` vertex (primer -1) on the paint: the black trim's colour, as smooth as gloss trim, under the paint's own clear coat: the
  * references' blacked-out pillars, cowls and roof rails are piano black with crisp highlights, not bare steel or satin plastic. A
  * `MATTE_BLACKOUT` vertex (-1.25): that black at black plastic's roughness, its clear coat off. A `CABIN_TRIM` vertex (primer -2): the
- * cabin's matte dark trim, its clear coat off.
+ * cabin's matte dark trim, its clear coat off. A `HEADLINER` vertex (-3): the same in the lining's colour.
  */
 const GLOSS_BLACK = {
   color: [
@@ -258,7 +260,7 @@ const GLOSS_BLACK = {
     "float matteW = smoothstep(1.0, 1.25, -vPrimer) * glossW;",
     "float cabinW = smoothstep(1.3, 1.6, -vPrimer);",
     `diffuseColor.rgb = mix(diffuseColor.rgb, ${glslTone(TRIM_BLACK)}, glossW);`,
-    `diffuseColor.rgb = mix(diffuseColor.rgb, ${glslTone(CABIN_TONE[0])}, cabinW);`,
+    `diffuseColor.rgb = mix(diffuseColor.rgb, mix(${glslTone(CABIN_TONE[0])}, ${glslTone(LINING_COLOR)}, smoothstep(2.3, 2.7, -vPrimer)), cabinW);`,
   ].join("\n"),
   roughness: `roughnessFactor = mix(mix(mix(roughnessFactor, ${glslFloat(TRIM_FINISH.gloss.roughness)}, glossW), ${glslFloat(TRIM_FINISH.plastic.roughness)}, matteW), ${glslFloat(CABIN_TONE[1])}, cabinW);`,
   metalness: `metalnessFactor = mix(mix(metalnessFactor, ${glslFloat(TRIM_FINISH.gloss.metalness)}, glossW), ${glslFloat(CABIN_TONE[2])}, cabinW);`,
@@ -469,6 +471,8 @@ const glassByLook = new Map<string, THREE.MeshStandardMaterial>();
 export const PRIVACY_SHADE = 0.3;
 /** A privacy pane's floor opacity: its tint alone still let ~28% of the cabin through, so the reference's black rear glass read clear. */
 export const PRIVACY_OPACITY = 0.93;
+/** How solid a whole pane, and a privacy one, is from inside the car: its dark tint is how a dim cabin looks from the street, not how the street looks from the seat. */
+export const GLASS_INSIDE = { clear: 0.16, privacy: 0.45 } as const;
 /** A matte privacy pane's roughness: the reference SUV's quarter glass reads a dark blur, not the sky's sharp mirror. */
 export const MATTE_GLASS_ROUGHNESS = 0.4;
 
@@ -477,6 +481,12 @@ const GLASS_MATERIAL = { base: MAT.GLASS_CLEAR, frit: MAT.GLASS_FRIT, privacy: M
 
 /** The WebGPU half of `withGlassTone`: a glass vertex's frit, privacy and matte tones (`vehicle/car-nodes.ts`). */
 export const GLASS_NODE_PATCH = new NodePatch("withGlassTone");
+
+/** A pane's back is its inside: there it clears to `GLASS_INSIDE` (its frit stays), its reflection held up by as much. A cracked pane (`map`) is clear already, and its cracks show from both sides. */
+const GLASS_FROM_INSIDE = {
+  opacity: `float glassSolid = diffuseColor.a;\n#ifndef USE_MAP\nif (!gl_FrontFacing) diffuseColor.a = mix(mix(${glslFloat(GLASS_INSIDE.clear)}, ${glslFloat(GLASS_INSIDE.privacy)}, privacy), glassSolid, vGlassTone.x);\n#endif`,
+  gleam: "#ifndef USE_MAP\nfloat glassGleam = max(1.0, glassSolid / diffuseColor.a);\nreflectedLight.directSpecular *= glassGleam;\nreflectedLight.indirectSpecular *= glassGleam;\n#endif",
+};
 
 /** Per-vertex glass tone (`GLASS_ATTRIBUTE`): x 1 black frit, y 1 privacy (darker by `PRIVACY_SHADE`, opacity floored before the crack map multiplies alpha, as `material.opacity` was), y `MATTE_PRIVACY` matte privacy (rougher too); 0 on a mesh without one. */
 function withGlassTone<T extends THREE.MeshStandardMaterial>(m: T): T {
@@ -490,12 +500,13 @@ function withGlassTone<T extends THREE.MeshStandardMaterial>(m: T): T {
         .replace("#include <common>", "#include <common>\nvarying vec2 vGlassTone;")
         .replace(
           "#include <map_fragment>",
-          `float privacy = min(vGlassTone.y, 1.0);\ndiffuseColor.a = max(diffuseColor.a, privacy * ${glslFloat(PRIVACY_OPACITY)});\n#include <map_fragment>\ndiffuseColor.rgb *= 1.0 - max(vGlassTone.x, privacy * (1.0 - ${glslFloat(PRIVACY_SHADE)}));`,
+          `float privacy = min(vGlassTone.y, 1.0);\ndiffuseColor.a = max(diffuseColor.a, privacy * ${glslFloat(PRIVACY_OPACITY)});\n${GLASS_FROM_INSIDE.opacity}\n#include <map_fragment>\ndiffuseColor.rgb *= 1.0 - max(vGlassTone.x, privacy * (1.0 - ${glslFloat(PRIVACY_SHADE)}));`,
         )
         .replace(
           "#include <roughnessmap_fragment>",
           `#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, ${glslFloat(MATTE_GLASS_ROUGHNESS)}, clamp(vGlassTone.y - 1.0, 0.0, 1.0));`,
-        );
+        )
+        .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>\n${GLASS_FROM_INSIDE.gleam}`);
     },
     key: () => "car-glass-tone",
     node: GLASS_NODE_PATCH,
@@ -1092,16 +1103,21 @@ function monsterTyre(): THREE.BufferGeometry[] {
   return parts;
 }
 
+/** The dark disc behind the spokes stands this far (m) either side of the wheel's middle: outside the body's side skin in every arch, inside the spokes' faces. */
+const SPOKE_DISC_X = 0.07;
+/** A spoke across the wheel (m): its faces stand just inside the hub's and the rim's lip, as far off the dark disc as they go. */
+const SPOKE_ACROSS = 0.178;
+
 /** The face of each design: what sits inside the rim barrel. */
 function rimFace(design: WheelDesign): THREE.BufferGeometry[] {
-  const disc = [1, -1].map((side) => smeared(flatPart(new THREE.CircleGeometry(0.19, 16).rotateY((side * Math.PI) / 2), DARK_DISC), 1));
+  const disc = [1, -1].map((side) => smeared(flatPart(new THREE.CircleGeometry(0.19, 16).rotateY((side * Math.PI) / 2).translate(side * SPOKE_DISC_X, 0, 0), DARK_DISC), 1));
   const hub = (r: number, tone: readonly [number, number, number]) => smeared(flatPart(new THREE.CylinderGeometry(r, r, 0.19, 10).rotateZ(Math.PI / 2), tone), 0);
   switch (design) {
     case "five":
-      return [...disc, ...spokes(5, [0.17, 0.15, 0.042], ALLOY), hub(0.062, HUB)];
+      return [...disc, ...spokes(5, [SPOKE_ACROSS, 0.15, 0.042], ALLOY), hub(0.062, HUB)];
     case "split10":
     case "split10l":
-      return [...disc, ...spokes(5, [0.16, 0.15, 0.018], ALLOY, 0.2), hub(0.055, HUB)];
+      return [...disc, ...spokes(5, [SPOKE_ACROSS, 0.15, 0.018], ALLOY, 0.2), hub(0.055, HUB)];
     case "mag5":
       return [...slottedDish(5, 0.19, 0.06, ALLOY, [0.075, 0.175, 0.45, 0.85, 0.15]), ...faceRings(0.18, 0.222, 0.1, CHROME), smeared(latheX(MAG_CAP, 10, null, 1, HUB), 0)];
     case "six":
