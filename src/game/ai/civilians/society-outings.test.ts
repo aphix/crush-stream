@@ -191,7 +191,7 @@ function auditCity(days: number) {
       const seat = intAt(state, resident, RESIDENT_INT.seat);
       if (seat === NO_SEAT) continue;
       const companion = intAt(state, resident, RESIDENT_INT.companion);
-      if (isAt(state, resident, PURPOSE.nightOut, tick) && companion >= 0 && isAt(state, companion, PURPOSE.nightOut, tick) && intAt(state, companion, RESIDENT_INT.groupLead) === intAt(state, resident, RESIDENT_INT.groupLead)) {
+      if (isAt(state, resident, PURPOSE.nightOut, tick) && companion >= 0 && intAt(state, companion, RESIDENT_INT.alive) === 1 && isAt(state, companion, PURPOSE.nightOut, tick) && intAt(state, companion, RESIDENT_INT.groupLead) === intAt(state, resident, RESIDENT_INT.groupLead)) {
         found.talks++;
         if (!isTogether(state, intAt(state, resident, RESIDENT_INT.place), resident, companion)) found.overShoulder++;
       }
