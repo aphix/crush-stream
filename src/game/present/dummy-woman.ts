@@ -37,17 +37,18 @@ export const SLEEVE_END = 1.245;
 const SLEEVE_TOP = 1.275;
 const SLEEVE_FLARE = 1.258;
 const SLEEVE_OUT = 0.003;
-/** The sleeve fits the upper arm down from where it is this much the arm's: above the arm's own triangles, under the deltoid's join to the chest. */
-const SLEEVE_ARM_WEIGHT = 0.75;
+/** The hem is fitted to the arm at this height (m), just under her armpit, all of it that is this much the arm's: higher up the ring round the arm is open to her chest, and a hem fitted there stood out in steps. */
+const SLEEVE_FITS_AT = 1.249;
+const SLEEVE_ARM_WEIGHT = 0.25;
 
 /** Her sleeve's hem on side `side` (-1: x < 0), riding the upper arm. */
 function sleeve(fit: Fit, side: number): Shell {
   const arm: Take = (vertex) => fit.shoulderWeight[vertex]! >= SLEEVE_ARM_WEIGHT && sideOf(fit.rest, vertex) === side;
   return fitted(fit, arm, [
-    { y: SLEEVE_TOP, out: TUCK, role: ROLE.SHIRT },
-    { y: SLEEVE_FLARE, out: SLEEVE_OUT, role: ROLE.SHIRT },
-    { y: SLEEVE_END, out: SLEEVE_OUT, role: ROLE.SHIRT },
-    { y: SLEEVE_END, out: TUCK, role: ROLE.SHIRT },
+    { y: SLEEVE_TOP, at: SLEEVE_FITS_AT, out: BAND_TUCK, role: ROLE.SHIRT },
+    { y: SLEEVE_FLARE, at: SLEEVE_FITS_AT, out: SLEEVE_OUT, role: ROLE.SHIRT },
+    { y: SLEEVE_END, at: SLEEVE_FITS_AT, out: SLEEVE_OUT, role: ROLE.SHIRT },
+    { y: SLEEVE_END, at: SLEEVE_FITS_AT, out: TUCK, role: ROLE.SHIRT },
   ], { bone: side < 0 ? LEFT_ARM : RIGHT_ARM, kinds: BUILD.WOMAN | SHORT_SLEEVES, sides: LIMB_SIDES });
 }
 
