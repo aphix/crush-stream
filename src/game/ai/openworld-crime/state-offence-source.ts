@@ -2,6 +2,7 @@ import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
 import { ADULT_AGE } from "../civilians/civilian-ages.ts";
 import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_LEAD_TICKS, FLAG, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY, WITNESS_RADIUS } from "../civilians/civilian-constants.ts";
+import { playerOwner } from "../civilians/dog-table.ts";
 import { RUMOR, RUMOR_SLOTS } from "../civilians/rumor-table.ts";
 import { placeNow } from "../civilians/civilian-leg.ts";
 import { ageOf, isHomeless, isRunDown, type CityState } from "../civilians/civilian-state.ts";
@@ -45,6 +46,12 @@ export class StateOffenceSource {
 
   askedOf(at: number): number {
     return Math.max(-1, this.crowd.state.rumors.get(at, RUMOR.suspect));
+  }
+
+  askedPlayer(actor: number): boolean {
+    const { rumors } = this.crowd.state;
+    for (let slot = 0; slot < RUMOR_SLOTS; slot++) if (rumors.get(slot, RUMOR.suspect) === playerOwner(actor)) return true;
+    return false;
   }
 
   wanted(resident: number, tick: number): boolean {

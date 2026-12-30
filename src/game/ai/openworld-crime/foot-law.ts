@@ -14,6 +14,7 @@ import { Arrests, stationOf, type ArrestCars } from "./arrests.ts";
 import { FightRules } from "./fight-rules.ts";
 import { CrossingWatch } from "./crossing-watch.ts";
 import { PlayerLaw } from "./player-law.ts";
+import { PlayerWord } from "./player-word.ts";
 import { Flight } from "./flight.ts";
 import { CopClimbs } from "./cop-climbs.ts";
 import { CopSpacing } from "./cop-spacing.ts";
@@ -57,7 +58,7 @@ export class FootLaw {
   /** Whether this peer raises the host's events. */
   authority = false;
   private stepIndex = 0;
-  private readonly source: OffenceSource;
+  readonly source: OffenceSource;
   private readonly ports: LawPorts;
   private readonly hooks: LawHooks;
   private readonly suspects: Suspects;
@@ -78,6 +79,8 @@ export class FootLaw {
   readonly ladder = new ChaseLadder();
   /** The players on foot under the law, one per actor (car index). */
   readonly players: PlayerLaw[];
+  /** A cop's word with each of them over what people say. */
+  readonly words: PlayerWord[];
   /** The cuffed's walk to a patrol car and the station: the player's custody (`PlayerLaw`) takes it too. */
   readonly arrests: Arrests;
   private readonly fights: FightRules;
@@ -103,6 +106,7 @@ export class FootLaw {
     this.crossings = new CrossingWatch(map.graph);
     this.otherCopsSee = senses.otherCopsSee;
     this.players = Array.from({ length: PLAYER_ACTORS }, (_, actor) => new PlayerLaw(this, this.crossings, senses.signals, playerBustSeconds, actor));
+    this.words = this.players.map((player, actor) => new PlayerWord(this, player, actor));
     this.arrests = new Arrests(this.walkers, this.cops, this.table, map.graph, stationOf(map), {
       raise: (caseIndex, slot) => this.raiseArrest(caseIndex, slot),
       cars: () => hooks.rides(),
@@ -238,6 +242,11 @@ export class FootLaw {
     if (this.authority) this.ports.footChased(actor, cop, seconds);
   }
 
+  /** The host's event that cop `cop` has a word with player `actor`. */
+  raisePlayerAsked(actor: number, cop: number, seconds: number): void {
+    if (this.authority) this.ports.playerAsked(actor, cop, seconds);
+  }
+
   /** Player `actor` is brought down by a cop's dive: his body leaves at (vx, vy, vz) m/s. */
   fell(actor: number, vx: number, vy: number, vz: number): void {
     this.ports.footFelled(actor, vx, vy, vz);
@@ -370,7 +379,10 @@ export class FootLaw {
     if (this.signals !== null) this.watchCrossings(this.signals);
     this.watchTalkedOf();
     this.keepHomeCars();
-    for (let actor = 0; actor < PLAYER_ACTORS; actor++) this.players[actor]!.poll(this.seconds);
+    for (let actor = 0; actor < PLAYER_ACTORS; actor++) {
+      this.players[actor]!.poll(this.seconds);
+      this.words[actor]!.poll(this.seconds);
+    }
     for (let caseIndex = 0; caseIndex < table.phase.length; caseIndex++) {
       if (table.phase[caseIndex] !== CASE_PHASE.free) this.callCops(caseIndex);
     }
@@ -574,6 +586,10 @@ export class FootLaw {
     const { table } = this;
     if (table.kind[caseIndex] === CASE_KIND.player) {
       this.players[table.actorOfCase(caseIndex)]!.step(caseIndex, this.seconds);
+      return;
+    }
+    if (table.kind[caseIndex] === CASE_KIND.playerWord) {
+      for (let actor = 0; actor < PLAYER_ACTORS; actor++) if (this.words[actor]!.step(caseIndex, this.seconds)) return;
       return;
     }
     this.spareKnocked(caseIndex);

@@ -540,10 +540,15 @@ export function applyJaywalk(state: CityState, resident: number, seconds: number
   holdForAWord(state, resident, seconds, tick);
 }
 
+/** The police have asked `suspect` (a resident, `playerOwner(actor)`) about every rumor they were told of over: nobody asks again. */
+export function clearSuspect(state: CityState, suspect: number): void {
+  const { rumors } = state;
+  for (let slot = 0; slot < RUMOR_SLOTS; slot++) if (rumors.get(slot, RUMOR.suspect) === suspect) rumors.set(slot, RUMOR.suspect, NOBODY);
+}
+
 /** `resident`, whom somebody told the police of, was stopped by a cop at `seconds` and asked about it: nothing came of it, and nobody asks again. */
 export function applyAsked(state: CityState, resident: number, seconds: number, tick: number): void {
-  const { rumors } = state;
-  for (let slot = 0; slot < RUMOR_SLOTS; slot++) if (rumors.get(slot, RUMOR.suspect) === resident) rumors.set(slot, RUMOR.suspect, NOBODY);
+  clearSuspect(state, resident);
   if (!isFreePerson(state, resident)) return;
   noteEvent(state, resident, EVENT_CODE.questioned, intAt(state, resident, RESIDENT_INT.place), tick);
   holdForAWord(state, resident, seconds, tick);

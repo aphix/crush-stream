@@ -151,18 +151,6 @@ describe("given a city left to itself for four game days", () => {
     const heard = memories.filter(({ from }) => from !== NOBODY).length;
     expect(heard, `of ${memories.length} memories, heard from others`).toBeGreaterThan(20);
   });
-
-  // mutation: sed -i 's/^const TWISTS_LEAST = 0.3;/const TWISTS_LEAST = -9;/' src/game/ai/civilians/society-gossip.ts
-  // mutation: sed -i 's/^const GROWS = 0.7;/const GROWS = 1;/' src/game/ai/civilians/society-gossip.ts
-  // mutation: sed -i 's/^const GROWS = 0.7;/const GROWS = 0;/' src/game/ai/civilians/society-gossip.ts
-  it("when what was heard is set beside what happened, then some stories have grown and some are about somebody else, but most are neither", () => {
-    const heard = memories.filter(({ from }) => from !== NOBODY);
-    const grown = heard.filter((memory) => memory.grown > 0).length;
-    const wrong = heard.filter(({ slot, about }) => about !== state.rumors.get(slot, RUMOR.about)).length;
-    expect(grown, `of ${heard.length}, grown`).toBeGreaterThan(0);
-    expect(wrong, `of ${heard.length}, about somebody else`).toBeGreaterThan(0);
-    expect(Math.max(grown, wrong)).toBeLessThan(heard.length / 2);
-  });
 });
 
 describe("given two people at one place who have fallen out", () => {
@@ -209,8 +197,8 @@ describe("given a city in which everybody but two knows something of one of the 
 
 describe("given a hundred people at work in one shop for a game day", () => {
   /** One in ten knows `news` of the first of them, grown once; the others like her as much as `before` says and hear of it as the day passes. */
-  function talkOf(news: number): { state: CityState; about: number; others: number[]; before: Map<number, number> } {
-    const state = createCityState(SEED, map, 150);
+  function talkOf(news: number, seed = SEED): { state: CityState; about: number; others: number[]; before: Map<number, number> } {
+    const state = createCityState(seed, map, 150);
     const [about, teller, ...others] = people(state, 100) as [number, number, ...number[]];
     for (const one of [about, teller, ...others]) stageResident(state, one, { place: 3, home: state.ints[one * RESIDENT_INT_STRIDE + RESIDENT_INT.home]!, work: 3, tick: 0, nextDecision: TICKS_PER_GAME_DAY });
     for (const other of others) warmTo(state, other, about, 20);
@@ -229,6 +217,28 @@ describe("given a hundred people at work in one shop for a game day", () => {
       const memory = memoryAt(state, other, 0, { slot: -1, grown: 0, about: NOBODY, from: NOBODY });
       return memory.from !== NOBODY && memory.about === about && bondOf(state, other, about) > 0;
     });
+
+  // mutation: sed -i 's/^const TWISTS_LEAST = 0.3;/const TWISTS_LEAST = -9;/' src/game/ai/civilians/society-gossip.ts
+  // mutation: sed -i 's/^const GROWS = 0.7;/const GROWS = 1;/' src/game/ai/civilians/society-gossip.ts
+  // mutation: sed -i 's/^const GROWS = 0.7;/const GROWS = 0;/' src/game/ai/civilians/society-gossip.ts
+  it("when the tellings of those who know it first are set beside what they know, then between a third and a half has changed on the way: most of that has grown, the rest is of somebody else", () => {
+    let all = 0;
+    let grown = 0;
+    let wrong = 0;
+    for (let seed = 1; seed <= 8; seed++) {
+      const { state, about, others } = talkOf(NEWS.climbedCar, seed);
+      const first = new Set(others.filter((other) => known(state, other) === "0 seen"));
+      const told = others.map((other) => memoryAt(state, other, 0, { slot: -1, grown: 0, about: NOBODY, from: NOBODY })).filter(({ from }) => first.has(from));
+      all += told.length;
+      grown += told.filter((memory) => memory.grown > 1).length;
+      wrong += told.filter((memory) => memory.about !== about).length;
+    }
+    expect(all, "control: told by them").toBeGreaterThan(150);
+    expect(wrong, "of somebody else").toBeGreaterThan(0);
+    expect(grown, "grown").toBeGreaterThan(wrong);
+    expect((grown + wrong) / all, `${grown} grown and ${wrong} wrong of ${all}`).toBeGreaterThan(0.3);
+    expect((grown + wrong) / all, `${grown} grown and ${wrong} wrong of ${all}`).toBeLessThan(0.5);
+  });
 
   // mutation: sed -i 's/^const COOLS = 5;/const COOLS = 0;/' src/game/ai/civilians/society-gossip.ts
   // mutation: sed -i 's/^const WARMS = 2;/const WARMS = 0;/' src/game/ai/civilians/society-gossip.ts
@@ -256,7 +266,7 @@ describe("given a hundred people at work in one shop for a game day", () => {
   });
 
   // mutation: sed -i 's/^  else if (kind === EVENT_KIND.asked) applyAsked(state, subject, seconds, tick);//' src/game/ai/civilians/civilian-events.ts
-  // mutation: sed -i 's/^  for (let slot = 0; slot < RUMOR_SLOTS; slot++) if (rumors.get(slot, RUMOR.suspect) === resident) rumors.set(slot, RUMOR.suspect, NOBODY);//' src/game/ai/civilians/society-reactions.ts
+  // mutation: sed -i 's/^  clearSuspect(state, resident);//' src/game/ai/civilians/society-reactions.ts
   it("when a cop has asked the one they called about, then her life log says so and nobody is to ask her again", () => {
     const { state } = talkOf(NEWS.brokeIntoCar);
     const suspect = state.rumors.get(0, RUMOR.suspect);

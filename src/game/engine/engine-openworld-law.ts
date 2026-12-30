@@ -1,5 +1,5 @@
 import type { Obstacles } from "../ai/obstacles.ts";
-import { actorOfCopSubject, CHASE_STEP_STRIDE, copOfCopSubject, EVENT_KIND, EVENT_TRIPLE, PLAYER_ACTORS, playerCopSubject } from "../ai/civilians/civilian-constants.ts";
+import { actorOfAsk, actorOfCopSubject, askSubject, CHASE_STEP_STRIDE, copOfAsk, copOfCopSubject, EVENT_KIND, EVENT_TRIPLE, PLAYER_ACTORS, playerCopSubject } from "../ai/civilians/civilian-constants.ts";
 import type { CrowdWalkers } from "../ai/civilians/crowd-walkers.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import type { ChaseHud } from "../hud/hud-store.ts";
@@ -148,6 +148,9 @@ export class OpenWorldLaw {
   /** The crowd second somebody last saw a player play the fool. */
   private fooledAt = -Infinity;
   private shoveSeconds: number;
+  /** The crowd second of the newest word a cop had with this machine's player, and the cop until it is taken (`takeAsker`), -1. */
+  private askSeconds: number;
+  private asker = -1;
   /** The seconds of the shoves the log had as this law was made and its city has not come to yet: a host's, whose room was left while its city was still being caught up with. */
   private readonly shovesAhead = new Set<number>();
   /** The crowd second of the last overlay: the stride of a drawn cop advances by the time since. */
@@ -157,7 +160,7 @@ export class OpenWorldLaw {
     this.crowd = crowd;
     this.ports = ports;
     // A law made over a city already under way answers no shove its log has.
-    this.shoveSeconds = crowd.crowdSeconds;
+    this.shoveSeconds = this.askSeconds = crowd.crowdSeconds;
     const log = crowd.eventLog();
     for (let at = 0; at + EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) if (log[at] === EVENT_KIND.walker && log[at + 2]! > this.shoveSeconds) this.shovesAhead.add(log[at + 2]!);
     const traffic = ports.traffic();
@@ -170,6 +173,7 @@ export class OpenWorldLaw {
         cuffed: (resident, x, z) => crowd.cuffed(resident, x, z),
         jaywalked: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.jaywalk, resident, seconds),
         asked: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.asked, resident, seconds),
+        playerAsked: (actor, cop, seconds) => crowd.raiseEvent(EVENT_KIND.askedPlayer, askSubject(actor, cop), seconds),
         copDown: (cop, seconds) => crowd.raiseEvent(EVENT_KIND.copDown, cop, seconds),
         ran: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.ran, resident, seconds),
         gotAway: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.gotAway, resident, seconds),
@@ -289,6 +293,13 @@ export class OpenWorldLaw {
     return this.scene.copPoses;
   }
 
+  /** The cop who has just had a word with this machine's player over what people say, once; -1 for none. */
+  takeAsker(): number {
+    const cop = this.asker;
+    this.asker = -1;
+    return cop;
+  }
+
   /** Whom foot cop `cop` deals with (`FootLaw.dealsWith`). */
   suspectOf(cop: number): { subject: number; kind: number } | null {
     return this.scene.foot.dealsWith(cop);
@@ -401,10 +412,14 @@ export class OpenWorldLaw {
     return nearest;
   }
 
-  /** The crowd's log's shoves by players on foot (a `walker` triple follows the push it belongs to) since the last one this law answered: a cop who sees one comes for the one who shoved. */
+  /** The crowd's log's shoves by players on foot (a `walker` triple follows the push it belongs to) since the last one this law answered: a cop who sees one comes for the one who shoved. And what a cop had to say to this machine's player. */
   private hearShoves(authority: boolean): void {
     const log = this.crowd.eventLog();
     for (let at = 0; at + EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) {
+      if (log[at] === EVENT_KIND.askedPlayer && log[at + 2]! > this.askSeconds && actorOfAsk(log[at + 1]!) === this.scene.ownActor()) {
+        this.askSeconds = log[at + 2]!;
+        this.asker = copOfAsk(log[at + 1]!);
+      }
       if (log[at] !== EVENT_KIND.walker || log[at + 2]! <= this.shoveSeconds || this.shovesAhead.has(log[at + 2]!)) continue;
       this.shoveSeconds = log[at + 2]!;
       if (!authority) continue;

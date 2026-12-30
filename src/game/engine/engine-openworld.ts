@@ -26,6 +26,8 @@ import { ClientCrowdClock } from "../ai/civilians/crowd-clock.ts";
 import { gameHourAtMinute, gameMinuteAt, secondsOfGameMinutes, tickAt } from "../ai/civilians/civilian-clock.ts";
 import { nearestPlaceTo } from "../ai/civilians/civilian-map-index.ts";
 import { playerOwner } from "../ai/civilians/dog-table.ts";
+import { copLine } from "../ai/civilians/rumor-words.ts";
+import { officerText } from "../ai/openworld-auto/cop-words.ts";
 import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, NEWS, NO_PLACE, PLAYER_ACTORS, PLAYER_KO_BLOWS, PLAYER_KO_WINDOW, PLAYER_PUNCH_REACH, PLAYER_PUNCH_SPEED, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { fillAwakeAtHomes } from "../ai/civilians/society-awake.ts";
 import { ImaginedHouseholds } from "../ai/civilians/society-households.ts";
@@ -693,6 +695,13 @@ export class OpenWorldDirector {
   /** This machine's own player as the city's people name him. */
   get ownPlayer(): number {
     return playerOwner(this.ports.ownCarIndex());
+  }
+
+  /** What a cop has just come up to this machine's player to say, once; null for nothing. */
+  takeCopWord(): { name: string; line: string } | null {
+    const { law, crowd } = this;
+    const cop = law?.takeAsker() ?? -1;
+    return cop < 0 || law === null || crowd === null ? null : { name: officerText(crowd.state, law.copPoses, cop), line: copLine(crowd.state, this.ownPlayer) };
   }
 
   /** Whether this machine's own player ran down, shot or knocked out somebody lately: a guest's word is the host's. */

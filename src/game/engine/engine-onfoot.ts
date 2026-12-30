@@ -855,6 +855,8 @@ export class OnFootDirector {
     if (this.flow.active ? !this.host.ragdolls.walkerTorso(_torso) : car === undefined) return;
     const at = this.flow.active ? _torso : car!.group.position;
     this.shouts.frame(wallDt, this.host.people().city, at.x, at.z);
+    const word = this.host.people().takeCopWord();
+    if (word !== null) this.shouts.say(word.name, word.line);
   }
 
   /** A car moving fast enough over a man on his feet (`runsDown`, the lawn guards' and the VIP's rule) throws him with the same launch (`fell`): he goes ragdoll. One who already lies is not thrown again (a guest's body is judged the same, `OpenWorldPlayers.step`): a car that reaches him moves him as a solid does. */

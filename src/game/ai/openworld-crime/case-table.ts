@@ -6,10 +6,10 @@ import type { Nerve } from "./offence-source.ts";
 export const blankNerve = (): Nerve => ({ thrill: 0.5, neuroticism: 0.5, aggression: 0.5, discipline: 0.5, sociability: 0.5, strength: 0.5, fitness: 0.5, weight: 0.5, drunk: 0 });
 
 /** A crime or a fight the society holds against someone, a walk across a crossing against the signal a cop saw (the law's own, no society event), or the player on foot chased for one (no suspect slot: `PlayerLaw` keeps it). */
-export const CASE_KIND = { crime: 1, fight: 2, jaywalk: 3, player: 4, asked: 5 } as const;
+export const CASE_KIND = { crime: 1, fight: 2, jaywalk: 3, player: 4, asked: 5, playerWord: 6 } as const;
 /** Whether a case of `kind` is a word in the street and no more: one cop stops her, says his piece or asks his questions, and she goes on. */
 export function isWord(kind: number): boolean {
-  return kind === CASE_KIND.jaywalk || kind === CASE_KIND.asked;
+  return kind === CASE_KIND.jaywalk || kind === CASE_KIND.asked || kind === CASE_KIND.playerWord;
 }
 /** A fight case warns the fighters, then seizes the ones to arrest. */
 export const CASE_PHASE = { free: 0, open: 1, warning: 2, seizing: 3 } as const;

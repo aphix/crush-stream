@@ -314,6 +314,7 @@ export const EVENT_KINDS = {
   newsWho: { about: "who did what the news is about", remark: null, brain: [`${EVENTS}queueEvents`] },
   newsAt: { about: "where the news happened", remark: null, brain: [`${EVENTS}queueEvents`] },
   asked: { about: "the police stopped somebody over what people say", remark: "the police asking questions", brain: [`${REACT}applyAsked`] },
+  askedPlayer: { about: "a cop had a word with a player over what people say", remark: null, brain: [`${REACT}clearSuspect`] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 export type NewsRow = Row & { readonly words: string; readonly fame: 1 | 2 | 3 | 4 | 5; readonly tone: "good" | "funny" | "bad"; readonly share?: number; readonly isCrime?: true };

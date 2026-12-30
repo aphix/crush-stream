@@ -1,4 +1,5 @@
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
+import { playerOwner } from "./dog-table.ts";
 import { WEATHER_CHOICES } from "../../world/openworld/weather.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { dayOf, tickAt } from "./civilian-clock.ts";
@@ -34,6 +35,8 @@ import {
   TICKS_PER_GAME_HOUR,
   TICKS_PER_GAME_MINUTE,
   WRECK_FEAR,
+  actorOfAsk,
+  PLAYER_ACTORS,
 } from "./civilian-constants.ts";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { legPose, placeNow } from "./civilian-leg.ts";
@@ -42,7 +45,7 @@ import { EVENT_CODE, EVENT_STRESS } from "./civilian-names.ts";
 import { roleOf } from "./civilian-roles.ts";
 import { ageOf, CityState, isDownAt, logHistory, markDirty, residentName, setClosedUntil, setMoodEvent, type PendingEvent } from "./civilian-state.ts";
 import { nearestPlaceTo } from "./civilian-map-index.ts";
-import { applyAsked, applyBust, applyCrime, applyJaywalk, applyKnockWitness, applyPush, raiseFear, reactToCrime, releaseFightPartner, startFight } from "./society-reactions.ts";
+import { applyAsked, applyBust, clearSuspect, applyCrime, applyJaywalk, applyKnockWitness, applyPush, raiseFear, reactToCrime, releaseFightPartner, startFight } from "./society-reactions.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { endFight, sendResidentTo } from "./civilian-plan.ts";
 import { applyBrokeOut, applyCarStolen, applyGetaway, applyGotAway, applyRan, applyResisted } from "./society-chase.ts";
@@ -231,6 +234,7 @@ export function subjectInRange(state: CityState, kind: number, subject: number):
   if (kind === EVENT_KIND.push || kind === EVENT_KIND.fight) return subject < state.capacity * (state.capacity + 1);
   if (kind === EVENT_KIND.idea) return isIdeaSubject(state, subject);
   if (kind === EVENT_KIND.news) return isNewsSubject(state, subject);
+  if (kind === EVENT_KIND.askedPlayer) return actorOfAsk(subject) < PLAYER_ACTORS;
   if (kind === EVENT_KIND.knock || kind === EVENT_KIND.ambulance) return knockedOf(subject) < state.capacity + state.dogs.capacity;
   return NAMES_A_RESIDENT.has(kind) && subject < state.capacity;
 }
@@ -323,6 +327,7 @@ function changeNamed(state: CityState, event: PendingEvent, tick: number): void 
     releaseFightPartner(state, subject);
   } else if (kind === EVENT_KIND.jaywalk) applyJaywalk(state, subject, seconds, tick);
   else if (kind === EVENT_KIND.asked) applyAsked(state, subject, seconds, tick);
+  else if (kind === EVENT_KIND.askedPlayer) clearSuspect(state, playerOwner(actorOfAsk(subject)));
   else if (kind === EVENT_KIND.serviceOut) applyServiceOut(state, subject, seconds, tick);
   else if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) applyLitter(state, kind, subject, tick);
   else if (kind === EVENT_KIND.fell) applyFall(state, subject % WORD, metresOf(Math.floor(subject / WORD) % WORD), metresOf(Math.floor(subject / (WORD * WORD))), seconds, tick);

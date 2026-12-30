@@ -3,7 +3,7 @@ import type { CityState } from "./civilian-state.ts";
 import { NOBODY } from "./dog-table.ts";
 import { NEWS_KINDS } from "./resident-spine.ts";
 import { MEMORIES, memoryAt, worthOf, type Memory } from "./rumor-memory.ts";
-import { RUMOR } from "./rumor-table.ts";
+import { RUMOR, RUMOR_SLOTS } from "./rumor-table.ts";
 
 const ROWS = Object.values(NEWS_KINDS);
 /** What is added to a story that has grown once, twice and three times. */
@@ -62,6 +62,14 @@ export function tellPlayer(state: CityState, resident: number, player: number, t
   if (bestStory(state, resident, tick, player) >= 0) return `You're the one who ${storyText(state, best.slot, best.grown, true)}.`;
   if (bestStory(state, resident, tick, null) < 0) return null;
   return `Did you hear? ${capital(whoText(state, best.about))} ${storyText(state, best.slot, best.grown, true)}.`;
+}
+
+/** What a cop says to `player` over what somebody called the police about. */
+export function copLine(state: CityState, player: number): string {
+  const { rumors } = state;
+  let slot = 0;
+  while (slot < RUMOR_SLOTS && (rumors.get(slot, RUMOR.about) !== player || rumors.get(slot, RUMOR.called) !== 1)) slot++;
+  return `${slot === RUMOR_SLOTS ? "People talk about you." : `People tell me you ${storyText(state, slot, 0, true)}.`} I'll be watching you.`;
 }
 
 /** A story told on the pirate radio: by whom, the rumor's slot, how much it has grown and when she told it (tick). */

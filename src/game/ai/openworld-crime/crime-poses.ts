@@ -214,6 +214,10 @@ export function fillCopPoses(law: FootLaw, poses: CrowdPoses, share: number, sto
     else if (mode === SUBJECT_MODE.escorted) writeArrestActivity(law, slot, ACTIVITY.escorting, poses, holder);
     else if (atCarDoor(mode)) law.arrests.poseAtDoor(slot, false, law.seconds + share * CRIME_STEP_SECONDS, poses, holder);
   }
+  for (let actor = 0; actor < law.words.length; actor++) {
+    const { cop } = law.words[actor]!;
+    if (cop >= 0) writeOn(poses, cop, ACTIVITY.talk, law.words[actor]!.saidFor(law.seconds));
+  }
   writeHolds(law, poses);
   writeClimbs(law, poses);
 }

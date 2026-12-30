@@ -274,6 +274,16 @@ export function actorOfCopSubject(subject: number): number {
 export function copOfCopSubject(subject: number): number {
   return ((PLAYER_COP_TOP - subject) % PLAYER_COP_STRIDE) - 1;
 }
+/** The subject of an `askedPlayer`: which cop had a word with which player. From 0 up, as the brain hears it too. */
+export function askSubject(actor: number, cop: number): number {
+  return actor * PLAYER_COP_STRIDE + cop;
+}
+export function actorOfAsk(subject: number): number {
+  return Math.floor(subject / PLAYER_COP_STRIDE);
+}
+export function copOfAsk(subject: number): number {
+  return subject % PLAYER_COP_STRIDE;
+}
 /** A fight's bearing that is none (two civilians face each other; a car is not faced). */
 export const NO_BEARING = -1;
 /** `RESIDENT_INT.fightPartner` when the other fighter is a human player on foot (-1 is none, or a car). */

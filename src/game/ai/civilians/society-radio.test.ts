@@ -240,7 +240,7 @@ describe("given two things people talk about on a night with a show, the second 
       takeSides(state, now);
       told.push(storyOnAir(state, now)?.slot);
     }
-    expect(told).toEqual([1, 0, undefined]);
+    expect(told.join(), "the story of each hour").toBe("1,0,");
     expect(fans.filter((fan) => !heard(state, fan, 1, host)).length, "for it, and has not heard").toBe(0);
     expect(foes.filter((foe) => heard(state, foe, 1, host)).length, "against it, and has heard").toBe(0);
   });

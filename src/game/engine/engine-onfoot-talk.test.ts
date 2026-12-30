@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
-import { EVENT_KIND, EVENT_TRIPLE, NEWS, RESIDENT_INT_STRIDE, SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { askSubject, EVENT_KIND, EVENT_TRIPLE, NEWS, RESIDENT_INT_STRIDE, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
 import { forgetRumor } from "../ai/civilians/rumor-memory.ts";
@@ -456,5 +456,28 @@ describe("given him on foot face to face with somebody in the street", () => {
       rig.engine["musicVolume"] = volume;
       rig.engine["audioOn"] = on;
     }
+  });
+
+  // mutation: sed -i 's/^    if (word !== null) this.shouts.say(word.name, word.line);//' src/game/engine/engine-onfoot.ts
+  // mutation: sed -i 's/ \&\& actorOfAsk(log\[at + 1\]!) === this.scene.ownActor()) {/) {/' src/game/engine/engine-openworld-law.ts
+  it("when a cop has a word with him over a stolen car somebody called about, then he reads the officer's name and what is said of him, once; a word with another player he does not read", () => {
+    rig.getOut();
+    rig.run(LOOK_OVER_S);
+    const crowd = city();
+    const { state } = crowd;
+    const me = rig.engine["openWorld"].ownPlayer;
+    const actor = rig.engine["seat"].carIndex;
+    putNews(state, NEWS.stoleCar, me, 3, state.nextTick, state.cast.length + 1);
+    const slot = Array.from({ length: RUMOR_SLOTS }, (_, at) => at).find((at) => state.rumors.get(at, RUMOR.about) === me && state.rumors.get(at, RUMOR.news) === NEWS.stoleCar)!;
+    state.rumors.set(slot, RUMOR.called, 1);
+    const isOfficers = (): boolean => /^Officer /.test(hud().said?.name ?? "");
+    crowd.raiseEvent(EVENT_KIND.askedPlayer, askSubject(actor + 1, 0), crowd.crowdSeconds);
+    rig.run(3 * FRAME);
+    expect(isOfficers(), "said to another").toBe(false);
+    crowd.raiseEvent(EVENT_KIND.askedPlayer, askSubject(actor, 0), crowd.crowdSeconds + 0.01);
+    rig.run(3 * FRAME);
+    expect(said()).toMatch(/^Officer .+: People tell me you stole a car\. I'll be watching you\.$/);
+    rig.run(6);
+    expect(isOfficers(), "six seconds later").toBe(false);
   });
 });
