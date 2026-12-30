@@ -10,7 +10,7 @@ export const LEAF_NODE_PATCH = new NodePatch("leaf-material");
 export const LEAF_DEPTH_NODE_PATCH = new NodePatch("leaf-shadow-depth");
 
 /**
- * The one material of rocks, trees, palms and bushes: the flat-shaded vertex-colour look of `plain` plus a shader chunk that keeps a few reused meshes from reading as copies. Per pixel, from the world
+ * The one material of rocks and bushes, and what every tree's leaf material is built on: the flat-shaded vertex-colour look of `plain` plus a shader chunk that keeps a few reused meshes from reading as copies. Per pixel, from the world
  * position (no textures): a noise tint (fine grain, and a patch-wide warm or cool shift so a clump agrees with itself), dust or moss on the upward faces, and a darkening toward the foot.
  */
 
@@ -19,7 +19,7 @@ export const GRAIN_CELL = 1.6;
 export const PATCH_CELL = 38;
 export const GRAIN_BRIGHT = 0.18;
 export const PATCH_HUE = 0.16;
-/** Dust (pale, sun-bleached) and moss (green) on a face turned up by `COVER_FROM` to `COVER_TO` of the normal's y, the most of the colour it takes on stone and on leaves, and the noise's share in the edge. */
+/** Dust (pale, sun-bleached) and moss (green) on a face turned up by `COVER_FROM` to `COVER_TO` of the normal's y, the most of the colour it takes on grey stone and on what has a colour of its own, and the noise's share in the edge. Leaves and a bed's bare soil take none, by their class: pale dust doubles a dark green's brightness. */
 export const DUST = [0.66, 0.58, 0.44] as const;
 export const MOSS = [0.3, 0.42, 0.18] as const;
 export const COVER_FROM = 0.55;
@@ -61,6 +61,7 @@ if (uNatureLook > 0.5) {
   diffuseColor.rgb *= (1.0 + ${GRAIN_BRIGHT.toFixed(2)} * (natureGrain - 0.5)) * vec3(1.0 + ${PATCH_HUE.toFixed(2)} * (naturePatch - 0.5), 1.0, 1.0 - ${PATCH_HUE.toFixed(2)} * (naturePatch - 0.5));
   float natureChroma = max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b) - min(min(diffuseColor.r, diffuseColor.g), diffuseColor.b);
   float natureCover = smoothstep(${COVER_FROM.toFixed(2)}, ${COVER_TO.toFixed(2)}, natureUp.y + ${COVER_BREAKUP.toFixed(2)} * (natureGrain - 0.5)) * mix(${COVER_STONE.toFixed(2)}, ${COVER_LEAF.toFixed(2)}, smoothstep(0.04, 0.16, natureChroma));
+  if (int(vMaterialAttribute + 0.5) == ${MAT.CONIFER_FOLIAGE} || int(vMaterialAttribute + 0.5) == ${MAT.HAY}) natureCover = 0.0;
   diffuseColor.rgb = mix(diffuseColor.rgb, mix(${vec3(DUST)}, ${vec3(MOSS)}, smoothstep(0.4, 0.6, naturePatch)) * (0.7 + 0.6 * natureGrain), natureCover);
 }
 diffuseColor.rgb *= natureShade;`;
@@ -84,7 +85,7 @@ float natureNoise(vec2 p) {
   return mix(mix(natureHash(i), natureHash(i + ivec2(1, 0)), f.x), mix(natureHash(i + ivec2(0, 1)), natureHash(i + ivec2(1, 1)), f.x), f.y);
 }`;
 
-/** Rocks, trees, palms and bushes in this one class so a `clone()` (the track art's per-draw-kind copies) keeps the patch: the hook is installed by the constructor, which `copy` does not touch. */
+/** Rocks and bushes in this one class so a `clone()` (the track art's per-draw-kind copies) keeps the patch: the hook is installed by the constructor, which `copy` does not touch. */
 export class NatureMaterial extends THREE.MeshStandardMaterial {
   constructor() {
     super({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0.05 });
@@ -138,7 +139,7 @@ if (int(vMaterialAttribute + 0.5) == ${MAT.CONIFER_FOLIAGE}) diffuseColor *= tex
 const LEAF_NORMAL = THREE.ShaderChunk.normal_fragment_begin.replace("normal *= faceDirection;", `if (int(vMaterialAttribute + 0.5) != ${MAT.CONIFER_FOLIAGE}) normal *= faceDirection;`);
 
 /**
- * The street trees' one material: the nature look, smooth-shaded, two-sided, its leaves in clumps of light and dark and cut by the leaf atlas's alpha, so sky and limbs show through.
+ * The trees' one material, a street's, a course's and the palms': the nature look, smooth-shaded, two-sided, its leaves in clumps of light and dark and cut by the leaf atlas's alpha, so sky and limbs show through.
  * Its shadow is cut the same way (`leafDepth`). Needs the surface tag (`tagMaterial`): the leaf class comes from it.
  */
 export class LeafMaterial extends NatureMaterial {

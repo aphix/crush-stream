@@ -9,6 +9,7 @@ import { MATERIAL_ATTRIBUTE, SURFACE_REGION_ATTRIBUTE } from "../vehicle/materia
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import type { FacadeSkin, FacadeStyle } from "./facades.ts";
 import type { AssetFamily } from "../world/scenery-assets/types.ts";
+import type { CourseTreeSkin } from "../world/course-trees.ts";
 import type { StreetTreeSkin } from "../world/openworld/openworld-tree-style.ts";
 import type { PARK_LAMP } from "../world/openworld/openworld-park.ts";
 
@@ -16,9 +17,9 @@ import type { PARK_LAMP } from "../world/openworld/openworld-park.ts";
 export type PrefabMaterials = {
   /** Flat-shaded vertex colours (most props, gantry). */
   plain: THREE.Material;
-  /** Flat-shaded vertex colours with the world-space tint, dust and foot shade (`nature-look.ts`): rocks, trees, palms, bushes. */
+  /** Flat-shaded vertex colours with the world-space tint, dust and foot shade (`nature-look.ts`): rocks, bushes. */
   nature: THREE.Material;
-  /** The nature look smooth-shaded with leafy crowns (`LeafMaterial`): the street and park trees. */
+  /** The nature look smooth-shaded with leafy crowns (`LeafMaterial`): every tree and palm. */
   leaves: THREE.Material;
   /** Vertex colours × concrete texture (barrier blocks, walls). */
   concrete: THREE.Material;
@@ -33,8 +34,8 @@ export type PrefabMaterials = {
   assets: Readonly<Record<AssetFamily, THREE.Material>>;
 };
 
-/** What a prefab is dressed in: a building's facade style, a scenery asset's family, a street tree's kind or a park's lamp (one draw per prefab, skin and draw cell); none for a prefab with one look. */
-export type Skin = FacadeSkin | AssetFamily | StreetTreeSkin | typeof PARK_LAMP | null;
+/** What a prefab is dressed in: a building's facade style, a scenery asset's family, a street or course tree's kind or a park's lamp (one draw per prefab, skin and draw cell); none for a prefab with one look. */
+export type Skin = FacadeSkin | AssetFamily | StreetTreeSkin | CourseTreeSkin | typeof PARK_LAMP | null;
 
 /** A turn (rad) and a size factor a placement is drawn with on top of its own yaw and scale: drawing's only, the placement's collider never reads it. */
 export type DrawnPose = { yaw: number; scale: number };

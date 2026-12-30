@@ -57,6 +57,7 @@ function natureNoise(p: Node<"vec2">): Node<"float"> {
 
 const isLeafFragment = int(vertexClass.add(CLASS_ROUNDING)).equal(MAT.CONIFER_FOLIAGE);
 const isBarkFragment = int(vertexClass.add(CLASS_ROUNDING)).equal(MAT.TREE_BARK);
+const isSoilFragment = int(vertexClass.add(CLASS_ROUNDING)).equal(MAT.HAY);
 
 /** The nature look's colour: tint noise, dust and moss on upward faces, then the foot's shade; the first two only where the tier draws them. */
 function shadeNature(): void {
@@ -73,7 +74,7 @@ function shadeNature(): void {
     const chroma = max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b).sub(min(min(diffuseColor.r, diffuseColor.g), diffuseColor.b));
     const cover = smoothstep(COVER_FROM, COVER_TO, up.y.add(grain.sub(0.5).mul(COVER_BREAKUP))).mul(mix(float(COVER_STONE), float(COVER_LEAF), smoothstep(CHROMA_FROM, CHROMA_TO, chroma)));
     const covering = mix(vec3(...DUST), vec3(...MOSS), smoothstep(0.4, 0.6, patch)).mul(float(0.7).add(grain.mul(0.6)));
-    diffuseColor.rgb.assign(mix(diffuseColor.rgb, covering, cover));
+    diffuseColor.rgb.assign(mix(diffuseColor.rgb, covering, select(isLeafFragment.or(isSoilFragment), float(0), cover)));
   });
   diffuseColor.rgb.mulAssign(mix(float(AO_FLOOR), float(1), smoothstep(AO_FROM, AO_TO, positionGeometry.y)));
 }

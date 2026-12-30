@@ -10,7 +10,9 @@ import { basin, capitol, capitolPoolParts, flagpole, fountain, lincoln, monument
 import { frontBumper, lyingWheel, parkedCar } from "./prefabs-car.ts";
 import { bushParts, flowerParts } from "./prefabs-foliage.ts";
 import { streetKitParts } from "./prefabs-street.ts";
+import { courseTreePieces, datePalmPieces } from "./course-tree-art.ts";
 import { streetTreePieces } from "./street-trees.ts";
+import { isCourseTreeSkin } from "../world/course-trees.ts";
 import { isStreetTreeSkin } from "../world/openworld/openworld-tree-style.ts";
 import { PARK_LAMP } from "../world/openworld/openworld-park.ts";
 import { LAMP_FROM_CURB, LAYOUT } from "../world/openworld/openworld-constants.ts";
@@ -53,8 +55,6 @@ const C = {
   wood: 0x9a6b3a,
   woodDark: 0x6b4626,
   rock: 0x7a766e,
-  trunk: 0x5a4030,
-  leaf: [0x2f5a2c, 0x3b6d34],
   roof: 0x6a665f,
   seatBlue: 0x2f5d9a,
   seatRed: 0xb3261e,
@@ -406,14 +406,6 @@ function rock(): Piece[] {
   return [[g, C.rock, MAT.ROCK]];
 }
 
-function tree(): Piece[] {
-  return [
-    [cyl(0.15, 0.24, -0.2, 2.0, 5, true), C.trunk, MAT.TREE_BARK],
-    [new THREE.ConeGeometry(1.6, 3.8, 6).translate(0, 3.3, 0), C.leaf[0]!, MAT.CONIFER_FOLIAGE],
-    [new THREE.ConeGeometry(1.05, 3.0, 6).translate(0, 5.5, 0), C.leaf[1]!, MAT.CONIFER_FOLIAGE],
-  ];
-}
-
 /** A five-pointed star prism (outer radius R, one tip towards +z) from y0 to y1. */
 function star(R: number, y0: number, y1: number): THREE.BufferGeometry {
   const s = new THREE.Shape();
@@ -432,18 +424,6 @@ function monument(): Piece[] {
   const steps = [[6.2, -0.8, 1.4], [5.7, 1.4, 4.2], [5.1, 4.2, 9], [4.5, 9, 15], [3.9, 15, 22], [3.3, 22, 30], [2.8, 30, 38], [2.3, 38, 45], [1.8, 45, 50]] as const;
   const out = steps.map(([R, y0, y1], i): Piece => [star(R, y0, y1), i % 2 ? 0xd9d3c3 : 0xc4bdab, MAT.LIMESTONE]);
   out.push([new THREE.ConeGeometry(0.8, 5, 5).translate(0, 52.5, 0), 0xb4ad9b, MAT.LIMESTONE]);
-  return out;
-}
-
-/** A royal palm: a leaning trunk and a crown of eight drooping fronds. */
-function palm(): Piece[] {
-  const lean = -0.08;
-  const out: Piece[] = [[cyl(0.15, 0.27, 0, 8.2, 6).rotateZ(lean), C.trunk, MAT.PALM_TRUNK]];
-  const top = new THREE.Vector3(0, 8.2, 0).applyAxisAngle(new THREE.Vector3(0, 0, 1), lean);
-  for (let k = 0; k < 8; k++) {
-    const frond = new THREE.BoxGeometry(0.5, 0.05, 3.4).translate(0, 0, 1.8).rotateX(0.5).rotateY((k * Math.PI) / 4).translate(top.x, top.y, 0);
-    out.push([frond, C.leaf[k % 2]!, MAT.PALM_FROND]);
-  }
   return out;
 }
 
@@ -797,7 +777,7 @@ function sidewalk(): Piece[] {
 
 /** Prefab `id` at scale 1 as drawable parts (one for most; the lamp adds its head and night pool); a building in the facade style `skin` names (else its prefab's own), a scenery asset in the family it names (else the first). */
 export function prefabParts(id: PrefabId, mats: PrefabMaterials, skin: Skin = null): PrefabPart[] {
-  const style = isAssetFamily(skin) || isStreetTreeSkin(skin) || skin === PARK_LAMP ? null : skin;
+  const style = isAssetFamily(skin) || isStreetTreeSkin(skin) || isCourseTreeSkin(skin) || skin === PARK_LAMP ? null : skin;
   const one = (pieces: Piece[], material: THREE.Material): PrefabPart[] => [{ geometry: painted(pieces), material, shared: false }];
   switch (id) {
     case PREFAB.cone:
@@ -819,7 +799,7 @@ export function prefabParts(id: PrefabId, mats: PrefabMaterials, skin: Skin = nu
     case PREFAB.rock:
       return one(rock(), mats.nature);
     case PREFAB.tree:
-      return isStreetTreeSkin(skin) ? one(streetTreePieces(skin), mats.leaves) : one(tree(), mats.nature);
+      return one(isStreetTreeSkin(skin) ? streetTreePieces(skin) : courseTreePieces(isCourseTreeSkin(skin) ? skin : null), mats.leaves);
     case PREFAB.building:
     case PREFAB.buildingShell:
     case PREFAB.stucco: {
@@ -829,7 +809,7 @@ export function prefabParts(id: PrefabId, mats: PrefabMaterials, skin: Skin = nu
     case PREFAB.monument:
       return one(monument(), mats.plain);
     case PREFAB.palm:
-      return one(palm(), mats.nature);
+      return one(datePalmPieces(), mats.leaves);
     case PREFAB.wall:
       return one(wall(), mats.plain);
     case PREFAB.dumpster:
@@ -910,7 +890,7 @@ export function prefabParts(id: PrefabId, mats: PrefabMaterials, skin: Skin = nu
     case PREFAB.assetBoxSolid:
       return assetParts(id, familyOf(skin), mats);
     case PREFAB.rowDoors:
-      return [{ geometry: painted([[box(0.1, 4, 1, 0, 2, 0), C.trunk, MAT.CRATE_WOOD]]), material: mats.plain, shared: false, shadow: false }];
+      return [{ geometry: painted([[box(0.1, 4, 1, 0, 2, 0), C.woodDark, MAT.CRATE_WOOD]]), material: mats.plain, shared: false, shadow: false }];
     case PREFAB.invisibleWall:
     case PREFAB.roofSlab:
       return [];
