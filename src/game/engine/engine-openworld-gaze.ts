@@ -6,6 +6,7 @@ import type { CrowdSight } from "../present/civilian-art.ts";
 import { CrowdGaze, STIMULUS } from "../present/civilian-gaze.ts";
 import { FACE_HEIGHT_M, KIND_RANGE } from "../present/civilian-gaze-constants.ts";
 import { blankSenses, type GazeCar, type GazeSenses } from "../present/civilian-gaze-table.ts";
+import { FIGURE_TIME } from "../present/dummy-jiggle.ts";
 import { activeGround } from "../world/ground.ts";
 import { PLACE_KIND, type OpenWorldMap } from "../world/openworld/walk-graph.ts";
 import { TORSO_ABOVE_FEET } from "./body-follow.ts";
@@ -48,7 +49,7 @@ class FollowingArt {
   }
 
   update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number): void {
-    this.gaze.update(poses, wallDt, this.senses);
+    this.gaze.update(poses, wallDt * FIGURE_TIME.walk, this.senses);
     this.art.update(poses, eyeX, eyeZ, sight, wallDt);
   }
 
@@ -98,7 +99,8 @@ export class OpenWorldGaze {
       senses.playerY = this.faceY();
       senses.playerZ = this.foot.z;
     }
-    this.gaze.update(poses, wallDt, senses);
+    // By the game's time: heads and eyes turn as slowly as the bodies go, and not at all in a pause.
+    this.gaze.update(poses, wallDt * FIGURE_TIME.walk, senses);
     bodies?.aimNecks(this.gaze);
     this.sinceCrash += wallDt;
   }

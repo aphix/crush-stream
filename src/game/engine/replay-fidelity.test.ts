@@ -211,12 +211,12 @@ describe("given a highlight clip recorded from a crash and replayed from its key
     // Seeds 1 to 64 of `engine-replay.ai-long-run.ts` replayed up to 4.4 m off until the clip carried the world's step schedule: any pair in
     // contact anywhere holds every step's slices up (at the pacer's coarse 1/80 s step), which a replay of the clip's few cars cannot work out.
     // Which gap of the far pair makes a difference moves with the sim (220 and 260 m agree without the schedule, 240 m was 6 cm and 8.6 m/s off).
-    it("when a pair 300 m away wrecks while another head-on's clip runs on a slow device's 1/80 s steps, so the live steps are cut into contact slices the clip's cars alone would not ask for, then the replay matches the live sim at every step, to the bit", () => {
+    it("when a pair 3 km away, too far off to be in the clip, wrecks while another head-on's clip runs on a slow device's 1/80 s steps, so the live steps are cut into contact slices the clip's cars alone would not ask for, then the replay matches the live sim at every step, to the bit", () => {
       const spawns: Spawn[] = [
         { x: 0, z: 0, yaw: HEAD, speed: 30, throttle: 1 },
         { x: 160, z: 0, yaw: -HEAD, speed: 30, throttle: 1 },
-        { x: 0, z: 300, yaw: HEAD, speed: 20, throttle: 1 },
-        { x: 240, z: 300, yaw: -HEAD, speed: 20, throttle: 1 },
+        { x: 0, z: 3000, yaw: HEAD, speed: 20, throttle: 1 },
+        { x: 240, z: 3000, yaw: -HEAD, speed: 20, throttle: 1 },
       ];
       const rec = recordFlat(spawns, 8, true, [], 1 / QUIET_HZ);
       const inClip = rec.clip.cars.map((c) => c.slot);

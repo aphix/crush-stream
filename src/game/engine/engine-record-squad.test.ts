@@ -176,8 +176,8 @@ describe("given the squad running out of the White House when the clip starts, o
   });
 
   // Seen in review, 2026-12-29: in slow motion the guards stood still and then hopped, once a step.
-  // mutation: sed -i 's/^    if (this.squad) this.standSquad(this.squad, u);$//' src/game/engine/engine-replay.ts
-  // mutation: sed -i 's/^    if (this.squad) this.standSquad(this.squad, 1);$//' src/game/engine/engine-replay.ts
+  // mutation: sed -i '/^    this.places?.between.show(this.places.table, u);/d' src/game/engine/engine-replay.ts
+  // mutation: sed -i '/^    this.places?.between.giveBack(this.places.table);/d' src/game/engine/engine-replay.ts
   it("when ten frames are drawn a step, then a guard running out moves a tenth of the step's way on each, and the squad steps on from where the step left it", () => {
     const sim = new ClipSim(run.clip, run.clip.cars.map((c) => run.cars[c.slot]!), { dress: () => {}, collide: () => {}, guards: () => spec, blend: new PoseBlend() });
     sim.restart();
@@ -231,12 +231,12 @@ describe("given the squad running out of the White House when the clip starts, o
   });
 });
 
-describe("given the squad firing on a parked car and a car run down a guard that the clip leaves out, the clip's own pair crashing 300 m away", () => {
+describe("given the squad firing on a parked car and a car run down a guard that the clip leaves out, the clip's own pair crashing 3 km away", () => {
   let run: Run;
   let frames: ReplayFrame[];
   beforeAll(() => {
     const post = guardPost();
-    run = race({ x: post.x + 300, z: post.z + 8 }, 3);
+    run = race({ x: post.x + 3000, z: post.z + 8 }, 3);
     ({ frames } = replay(run));
   });
 

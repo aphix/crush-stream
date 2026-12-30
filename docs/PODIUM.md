@@ -51,7 +51,7 @@ platform, a round every 3 s, in gold, red, blue and white in turn, scaled by the
 ## Campaign reel
 
 `CampaignReel` keeps the clips of each round's results reel (`EngineReel.startReel`, on the host or offline) while a campaign runs. A clip is let go once three others score `1 + WINNER_LEAN` times its score or more: those rank ahead of it
-whoever wins, so the memory is the three best clips and the few within the lean of them, however many rounds (a clip is up to 300 KB). At the finale the reel is the best three by **weighed score**: a clip's score, times
+whoever wins, so the memory is the three best clips and the few within the lean of them, however many rounds (a clip is up to 750 KB). At the finale the reel is the best three by **weighed score**: a clip's score, times
 `1 + WINNER_LEAN` (0.1) if any of the campaign's top three racers is among its cars (owner: the winners being in the highlight is a tie break), so a clip with a winner in it ranks ahead of one without it up to 10 % better, and exactly
 tied clips go to the winner. Ties of weight keep the clip found first.
 

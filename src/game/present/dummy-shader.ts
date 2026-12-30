@@ -134,8 +134,8 @@ const FRAY_THREAD = [0.62, 0.66, 0.72] as const;
 /** The steepest a fabric's relief may tilt the normal (rise over run): woven crests reach 0.24, a jump between two fabrics at a cut would glint. */
 const BUMP_SLOPE = 0.3;
 
-/** A knitted cap over its folded edge (v of the star's print, 6 cm a unit): this dark, from `soft` under the fold to as far over it, and darker still right over the fold, by `shadow` fading out over `reach`. */
-const KNIT = { fold: KNIT_FOLD_V, soft: 0.03, crown: 0.84, shadow: 0.4, reach: 0.14 } as const;
+/** A knitted cap over its folded edge (v of the star's print, 6 cm a unit): this dark, from `blur` under the fold to as far over it, and darker still right over the fold, by `shadow` fading out over `reach`. */
+const KNIT = { fold: KNIT_FOLD_V, blur: 0.03, crown: 0.84, shadow: 0.4, reach: 0.14 } as const;
 
 /** Each role's fabric, or the outfit's (its top's, trousers', shoes'), or a crown's: a cap's twill over the head, else hair. */
 const OUTFIT_TOP = -1;
@@ -342,7 +342,7 @@ vec3 dollCloth = mix(vDollColour, dollCutColour, dollOnBody);
 int dollRoleHere = vDollRole & ${ON_BODY_MESH - 1};
 int dollFlags = int(dollRow(${FLAGS_AT}, vDollSlot).x + 0.5);
 float dollOverFold = vPrint.y - ${glslFloat(KNIT.fold)};
-if (vDollRole == ${ROLE.HAIR} && (dollFlags & ${CAPPED | PEAKED}) == ${CAPPED}) dollCloth *= 1.0 - smoothstep(${glslFloat(-KNIT.soft)}, ${glslFloat(KNIT.soft)}, dollOverFold) * (${glslFloat(1 - KNIT.crown)} + ${glslFloat(KNIT.shadow)} * (1.0 - smoothstep(0.0, ${glslFloat(KNIT.reach)}, dollOverFold)));
+if (vDollRole == ${ROLE.HAIR} && (dollFlags & ${CAPPED | PEAKED}) == ${CAPPED}) dollCloth *= 1.0 - smoothstep(${glslFloat(-KNIT.blur)}, ${glslFloat(KNIT.blur)}, dollOverFold) * (${glslFloat(1 - KNIT.crown)} + ${glslFloat(KNIT.shadow)} * (1.0 - smoothstep(0.0, ${glslFloat(KNIT.reach)}, dollOverFold)));
 // Any region weight takes the pick's fabric: switching to the role's at 0.5 made a wrist's relief jump (an arm's role fabric is the top's) and glint.
 int dollFabric = dollOnBody > 0.0 ? dollPickFabric(dollPick, dollKit) : dollRoleFabric(dollRoleHere, dollKit, dollFlags);
 int dollWeaveAt = min(dollFabric, ${FABRIC.NONE - 1});

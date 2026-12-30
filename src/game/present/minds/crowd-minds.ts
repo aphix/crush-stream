@@ -179,7 +179,6 @@ export class CrowdMinds {
     if (this.ideas.resident === resident) return { text: "Needle has an idea for her", by: "thinking" };
     const ask = this.log.latestOf(resident).find(({ kind }) => kind === "decision");
     if (state === null || ask === undefined || ask.pick === null || state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.decisionCount]! > ask.decision + 1) return null;
-    // Her answer comes before the idea: a label over a head cuts a long line short.
     return { text: `Needle's idea (${ask.became}): ${ask.pick}`, by: "needle" };
   }
 

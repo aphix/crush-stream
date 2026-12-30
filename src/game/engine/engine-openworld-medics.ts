@@ -81,7 +81,7 @@ export class OpenWorldMedics {
   private readonly art: MedicArt;
   /** 1 for a medic the hook has taken at this scene. */
   private readonly taken = new Uint8Array(MEDICS.count);
-  /** A guest has the host's medics in a fresh frame of people (`OpenWorldShared.poseRows` writes them): `frame` only draws. */
+  /** A guest has the host's medics in a fresh frame of people (`OpenWorldShared.poseRows` writes them): `place` leaves them. */
   heard = false;
   /** The ambulance's two are where its crew's step has them (`AmbulanceCrew`), not on their knees where `placeMedics` puts them. */
   walk = false;
@@ -136,6 +136,7 @@ export class OpenWorldMedics {
   /** The hook took medic `medic` off his knees: he is drawn no more while the ambulance loads (the hook holds a dummy in his place), and is back at the next one. */
   take(medic: number): void {
     this.taken[medic] = 1;
+    this.poses.shown[medic] = 0;
   }
 
   /** Whether the hook has him off his knees at this scene. */
@@ -154,17 +155,20 @@ export class OpenWorldMedics {
     writePoseRows(out, BODY_KIND.medic, this.poses, null, 0);
   }
 
-  frame(ambulanceState: number, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number): void {
+  /** Where everybody is after `dt` s more: in the host's step, or once a guest's frame, unless he has the host's (`heard`). */
+  place(ambulanceState: number, dt: number): void {
     this.dress(ambulanceState);
-    if (!this.heard) {
-      if (!this.walk) placeMedics(this.poses, this.sceneX, this.sceneZ, ambulanceState, wallDt, this.sceneY);
-      placeCrew(this.poses, MEDICS.collector, this.crew);
-      placeCrew(this.poses, MEDICS.officer, this.officer);
-      for (let medic = 0; medic < MEDICS.officer; medic++) {
-        if (medic === MEDICS.collector ? this.crew === null : ambulanceState !== AMBULANCE.loading) this.taken[medic] = 0;
-        else if (this.taken[medic] === 1) this.poses.shown[medic] = 0;
-      }
+    if (this.heard) return;
+    if (!this.walk) placeMedics(this.poses, this.sceneX, this.sceneZ, ambulanceState, dt, this.sceneY);
+    placeCrew(this.poses, MEDICS.collector, this.crew);
+    placeCrew(this.poses, MEDICS.officer, this.officer);
+    for (let medic = 0; medic < MEDICS.officer; medic++) {
+      if (medic === MEDICS.collector ? this.crew === null : ambulanceState !== AMBULANCE.loading) this.taken[medic] = 0;
+      else if (this.taken[medic] === 1) this.poses.shown[medic] = 0;
     }
+  }
+
+  frame(eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number): void {
     this.art.update(this.poses, eyeX, eyeZ, sight, wallDt);
   }
 

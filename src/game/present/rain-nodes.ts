@@ -1,7 +1,6 @@
 import * as THREE from "three";
 import { abs, attribute, cameraProjectionMatrix, cameraViewMatrix, clamp, cross, dot, float, floor, Fn, fract, ivec2, length, max, normalize, positionGeometry, reference, select, sin, smoothstep, sqrt, step, texture, varying, vec2, vec3, vec4 } from "three/tsl";
 import { NodeMaterial } from "three/webgpu";
-import { COVER_REACH } from "./rain-cover.ts";
 import { DROP_ATTRIBUTE, RAIN, RAIN_PORT } from "./rain.ts";
 
 /** The rain's WebGPU form (`rain.ts`): the same drops as nodes, reading that material's uniforms. */
@@ -40,18 +39,18 @@ function rainMaterial(source: THREE.ShaderMaterial): NodeMaterial {
     const { width, height } = picture.image;
     const cell = ivec2(clamp(floor(lattice.xz.sub(rect.xy).mul(rect.z)), vec2(0), vec2(width - 1, height - 1)));
     const cover = texture(picture).load(cell).toVar();
-    const roof = cover.x.mul(COVER_REACH).toVar();
+    const roof = cover.x.mul(rect.w).toVar();
     const at = vec3(lattice.x, select(splash, roof.add(RAIN.lift), lattice.y), lattice.z).toVar();
     const off = at.sub(reference("value", "vec3", uEye)).toVar();
     const far = length(off).toVar();
     const wide = select(splash, age.mul(RAIN.splash[1]).add(RAIN.splash[0]), max(select(flake, float(RAIN.flake), float(RAIN.halfWidth)), far.mul(view.z))).toVar();
     const along = select(splash, vec3(0, wide, 0), select(flake, reference("value", "vec3", uTrail).negate(), reference("value", "vec3", uStreak).mul(drop.w.negate()))).toVar();
     const side = normalize(cross(along, off).add(vec3(1e-6, 0, 0)));
-    const isGone = at.y.lessThan(roof).or(at.y.lessThan(0)).or(far.lessThan(view.y));
+    const isGone = at.y.lessThan(roof).or(far.lessThan(view.y));
     const beam = at.sub(beamAt.xyz).toVar();
     const reach = dot(beam, beam).add(0.01).toVar();
     const lit = beamAt.w.mul(smoothstep(RAIN.beam[0], RAIN.beam[1], dot(beam, reference("value", "vec3", uBeamAlong)).div(sqrt(reach)))).div(reach.mul(RAIN.beam[2]).add(1));
-    const lamp = cover.y.mul(smoothstep(RAIN.lampTop[0], RAIN.lampTop[0] + RAIN.lampTop[1], at.y).oneMinus());
+    const lamp = cover.y.mul(smoothstep(RAIN.lampTop[0], RAIN.lampTop[0] + RAIN.lampTop[1], at.y.sub(roof)).oneMinus());
     const share = select(splash, age.oneMinus().mul(RAIN.shine[1]), select(flake, flakes.y, float(RAIN.shine[0] * RAIN.halfWidth)).div(wide)).mul(smoothstep(RAIN.fade[0], RAIN.fade[1], length(at.xz.sub(middle.xz)).div(box.x)).oneMinus());
     light.assign(reference("value", "color", uSky).rgb.add(reference("value", "color", uLamp).rgb.mul(lamp)).add(vec3(lit)).mul(share));
     shape.assign(vec3(positionGeometry.xy, select(splash, age, -1)));

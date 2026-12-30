@@ -14,29 +14,13 @@ import { MAX_CARS } from "../scenes/fleet.ts";
 import { SURFACE_IDS, SURFACES, type Surface } from "../world/catalog.ts";
 import { blankPoint, blankProjection, pointOn, projectPath, sampleAt, type Projection, type Track, type TrackPath, type TrackPoint } from "../world/track.ts";
 import { junctionsOf } from "../world/junctions.ts";
-import { assists, classStats, cornerSpeed, HANDLING, rollingOver, terminalSpeed, tyreGrip, tyreRoll, type Assists, type ClassStats } from "../vehicle/vehicle-classes.ts";
+import { classStats, cornerSpeed, rollingOver, terminalSpeed, tyreGrip, tyreRoll, type ClassStats } from "../vehicle/vehicle-classes.ts";
 import { clamp, hash01, wrapPi } from "../kernel/scalar.ts";
-/** The assists' scratch (`assists` fills it): the guard reads the tyres' share of grip from it. */
-const _assist: Assists = { grip: 1, slipCap: 0, catchRate: 0, scrub: 0, selfRight: 0 };
-
-/** Steering authority on a surface: `applyDrive` scales the yaw rate by this (front-axle grip). */
-function steerGrip(grip: number): number {
-  return 0.45 + 0.55 * grip;
-}
-
-/** A class's full-lock yaw rate (rad/s) at `speed` on `surf` under its tyres, as `applyDrive` turns the car: less below 8 m/s, and scaled by the grip there (`steerGrip`). */
-export function turnRate(cls: ClassStats, speed: number, surf: Surface): number {
-  return cls.turn * (0.35 + 0.65 * Math.min(1, speed / 8)) * steerGrip(tyreGrip(cls.tyre, surf));
-}
+import { brakesLeft, brakesTrusted, roadNow, turnRate, tyreHold } from "./road-grip.ts";
 
 /** The fastest (m/s) a class drives the arc a pure pursuit asks for, aimed `reach` m ahead at `alpha` rad off its nose, on `surf` under its tyres (`cornerSpeed`). */
 export function arcSpeed(cls: ClassStats, reach: number, alpha: number, surf: Surface): number {
   return cornerSpeed(cls, reach / (2 * Math.abs(detSin(alpha))), tyreGrip(cls.tyre, surf));
-}
-
-/** The sideways grip (m/s²) a class's tyres hold on `surf` with the assists on (`GUARD_GRIP_IDX`): what caps its yaw rate at a speed (`GRIP_YAW_CAP`). */
-export function tyreHold(cls: ClassStats, surf: Surface): number {
-  return cls.grip * tyreGrip(cls.tyre, surf) * assists(HANDLING.realism, _assist).grip;
 }
 
 /** The brake for a speed `excess` (m/s) over a target, by car `i`'s latch in `pedals` (on `BRAKE_ON` over, off `BRAKE_HOLD` under): 0 while the latch is off. */
@@ -194,8 +178,10 @@ const ARG_AHEAD_IDX = 9; // arc length (m) of the point `pointAhead` returns
 const ARG_DT_IDX = 10; // the step (s)
 const ARG_COUNT = 11;
 
+/** The road at sample `k` of `path` as it grips now: no ice or snow gets into a tunnel. */
 export function surfaceAt(path: TrackPath, k: number): Surface {
-  return SURFACES[SURFACE_IDS[path.surface[k]!]!];
+  const surf = SURFACES[SURFACE_IDS[path.surface[k]!]!];
+  return path.tunnel[k] === 1 ? surf : roadNow(surf);
 }
 
 /** Gravity (m/s²) and the half-span (m) a crest's vertical curvature is read over. */
@@ -851,8 +837,8 @@ export class RaceBrain {
   private tuneGuard(i: number, dt: number): void {
     const cls = this.cls[i]!;
     const g = this.tunes[i]!;
-    g[GUARD_BRAKE_IDX] = cls.brake * BRAKE_SHARE;
-    g[GUARD_LEAD_IDX] = cls.brake;
+    g[GUARD_BRAKE_IDX] = cls.brake * brakesTrusted() * BRAKE_SHARE;
+    g[GUARD_LEAD_IDX] = cls.brake * brakesLeft();
     g[GUARD_TURN_IDX] = this.turnMax;
     g[GUARD_GRIP_IDX] = tyreHold(cls, this.surf);
     g[GUARD_DT_IDX] = dt;
@@ -1013,7 +999,7 @@ export class RaceBrain {
     const slip = open ? this.slip[i]! : 0;
     const over = slip > SLIP_RECOVER;
     const risk = this.risk[i]!;
-    const decel = cls.brake * BRAKE_SHARE * (1 + RISK_BRAKE * risk) * (open ? this.brakeK[i]! : 1) * (over ? this.slipBrake[i]! : 1);
+    const decel = cls.brake * brakesTrusted() * BRAKE_SHARE * (1 + RISK_BRAKE * risk) * (open ? this.brakeK[i]! : 1) * (over ? this.slipBrake[i]! : 1);
     const push = (1 + RISK_PUSH * risk) * (open ? this.push[i]! : 1) * (over ? this.slipPush[i]! : 1);
     let best = slip > 0 && !over ? top * this.shaken[i]! : top;
     // A shortcut meets the loop at an angle neither path's curvature shows: the turns into its mouth and back onto the loop are corners too.
@@ -1148,7 +1134,7 @@ export class RaceBrain {
 
   /** Both sides of a car are held: follow it (its speed, a car's length behind), and wait for a gap. */
   private followBoxedIn(i: number, blockerAlong: number, blockerAhead: number): void {
-    const decel = this.cls[i]!.brake * BRAKE_SHARE;
+    const decel = this.cls[i]!.brake * brakesTrusted() * BRAKE_SHARE;
     this.follow = blockerAlong + Math.sqrt(2 * decel * Math.max(0, blockerAhead - FOLLOW_STOP_GAP));
   }
 

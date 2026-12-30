@@ -65,6 +65,8 @@ interface ThrowMessage {
   loose: boolean;
   /** He leaves seated (`Throw.seated`). */
   seated: boolean;
+  /** He keeps his slot when others are thrown (`Throw.kept`). */
+  kept: boolean;
   /** How big he is to a grown-up (`Throw.size`). */
   size: number;
   /** Whose body he has (`Throw.species`). */

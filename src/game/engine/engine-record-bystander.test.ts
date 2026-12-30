@@ -4,13 +4,13 @@ import { DeformableCar } from "../vehicle/car.ts";
 import { crownY, keelY } from "../vehicle/car-cage-rig.ts";
 import { applyDrive, type DriveInput } from "../vehicle/car-drive.ts";
 import { assignClass, HANDLING } from "../vehicle/vehicle-classes.ts";
-import { fleetClass, fleetStyle } from "../scenes/fleet.ts";
+import { fleetClass, fleetStyle, MAX_CARS } from "../scenes/fleet.ts";
 import type { ContactHit } from "../scenes/engine-props.ts";
 import { makeSnapshot, Reader, readSnapshot, Writer } from "../net/codec.ts";
 import { carLayout } from "../net/car-pose.ts";
-import { clipBytes, readClip, writeClip } from "../net/reel-codec.ts";
+import { clipBytes, INFLATE_MAX, readClip, writeClip } from "../net/reel-codec.ts";
 import { makeWorld } from "../world/race-world.test-util.ts";
-import type { HighlightClip } from "../match/highlights.ts";
+import { type HighlightClip, TOP } from "../match/highlights.ts";
 import { newWorld, settleStep, stepWorld } from "./world-step.ts";
 import { CrashRecorder } from "./engine-record.ts";
 import { ClipSim } from "./engine-replay.ts";
@@ -32,22 +32,23 @@ const A = 0;
 const B = 1;
 /** 40 m from the hit, steering the whole time (its replay only matches if its recorded inputs are replayed). */
 const NEAR = 2;
-/** 250 m out, never in view of the hit; it touches `NEAR` (a contact the recorder sees) once, so it is dragged in. */
+/** 2.4 km out, never in view of the hit; it touches `NEAR` (a contact the recorder sees) once, so it is dragged in. */
 const TOUCHER = 3;
 /** 50 m from the hit until a respawn 5 s in, after the first impact: the clip puts it there again (a keyframe of that step). */
 const JUMPER = 4;
-/** 300 m out, touching nobody. */
+/** 2.5 km out, touching nobody. */
 const FAR = 5;
 /** 45 m from the hit with a mirror snapped off and no crash: no wreck, yet its net state rides the keyframe and so must its solver state. */
 const MIRROR = 20;
 /** 40 m from the hit with a nose dent under the crash's depth (`SPRING_YIELD`) and nothing else: no wreck and no torn part, yet its load crush is solver state the keyframe must carry. */
 const DENTED = 21;
 const DENT_M = 0.008;
-/** Wrecks (a solver state in the clip's first keyframe: the costly kind of car) 50 to 74 m out, in two columns 6 m apart: the clip has room for some. */
-const WRECKS = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19];
+/** Wrecks (a solver state in the clip's first keyframe: the costly kind of car) 50 to 380 m out, in two columns 6 m apart: the clip has room for most. */
+const WRECKS = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31];
+const wreckZ = (k: number): number => 50 + 30 * (k >> 1);
 /** The pair meets at x = `IMPACT_X` about 3.3 s in, so the clip's pre-roll holds a full 3 s of keyframes. */
 const IMPACT_X = 60;
-const ALL = 22;
+const ALL = MAX_CARS;
 /** 4 s in, inside the clip: `FAR` (outside it) knocks prop `OUTSIDE_PROP` off its spot, and `NEAR` (in it) prop `INSIDE_PROP`. */
 const KNOCK_STEP = 4 * 240;
 const OUTSIDE_PROP = 7;
@@ -74,9 +75,9 @@ function record(): Recorded {
   cars[A]!.spawnFacing(0, 0, Math.PI / 2, 15);
   cars[B]!.spawnFacing(2 * IMPACT_X, 0, -Math.PI / 2, 15);
   cars[NEAR]!.spawnFacing(IMPACT_X, 40, Math.PI / 2, 12);
-  cars[TOUCHER]!.spawnFacing(IMPACT_X, 250, Math.PI / 2, 12);
+  cars[TOUCHER]!.spawnFacing(IMPACT_X, 2400, Math.PI / 2, 12);
   cars[JUMPER]!.spawnFacing(IMPACT_X, -50, Math.PI / 2, 12);
-  cars[FAR]!.spawnFacing(IMPACT_X, -300, Math.PI / 2, 12);
+  cars[FAR]!.spawnFacing(IMPACT_X, -2500, Math.PI / 2, 12);
   cars[MIRROR]!.spawnFacing(IMPACT_X, 45, Math.PI / 2, 12);
   cars[MIRROR]!.breakMirror(-1, new THREE.Vector3(1, 1, 0));
   expect(!cars[MIRROR]!.crashed && cars[MIRROR]!.hasLoosePart(), "the mirror car has a part off and is no wreck").toBeTruthy();
@@ -86,7 +87,7 @@ function record(): Recorded {
   expect(!cars[DENTED]!.crashed && !cars[DENTED]!.hasLoosePart() && cars[DENTED]!.deform.loadCrushed(), "the dented car has a nose dent under the crash's depth, no part off and is no wreck").toBeTruthy();
   for (const [k, i] of WRECKS.entries()) {
     const car = cars[i]!;
-    car.spawnFacing(IMPACT_X + 6 * (k & 1), 50 + 4 * (k >> 1), Math.PI / 2, 12);
+    car.spawnFacing(IMPACT_X + 6 * (k & 1), wreckZ(k), Math.PI / 2, 12);
     car.applyImpact(new THREE.Vector3(car.group.position.x + 2.2, 0.5, car.group.position.z), new THREE.Vector3(-1, 0, 0), 16, 12);
     expect(car.crashed, `car ${i} is a wreck`).toBeTruthy();
   }
@@ -144,13 +145,13 @@ function replayWorst({ clip, cars, trace, dress }: Recorded): Map<number, number
   return worst;
 }
 
-describe("given a flat-field head-on recorded as a highlight with 19 bystander cars around it (near, far, touching, respawned, wrecked, torn-mirror)", () => {
+describe("given a flat-field head-on recorded as a highlight with 30 bystander cars around it (near, far, touching, respawned, wrecked, torn-mirror)", () => {
   let run: Recorded;
   beforeAll(() => {
     run = record();
   });
 
-  it("when the clip is read back and replayed, then cars near the hit (and one a bystander touched, and one respawned after the hit) are in the clip and match the sim at every step, and a car 300 m away is not in it", (t) => {
+  it("when the clip is read back and replayed, then cars near the hit (and one a bystander touched, and one respawned after the hit) are in the clip and match the sim at every step, and a car 2.5 km away is not in it", (t) => {
     const { clip } = run;
     const slots = clip.cars.map((c) => c.slot);
     t.annotate(`clip cars: ${slots.join(",")} (${(clipBytes(clip) / 1024).toFixed(0)} KB)`);
@@ -158,7 +159,7 @@ describe("given a flat-field head-on recorded as a highlight with 19 bystander c
     expect(slots.includes(NEAR), "a car 40 m from the hit is in the clip").toBeTruthy();
     expect(slots.includes(TOUCHER), "a car that touched a bystander since the clip's start is in the clip, wherever it is").toBeTruthy();
     expect(slots.includes(JUMPER), "a car 50 m from the hit is in the clip though it is respawned after the impact: a keyframe puts it there").toBeTruthy();
-    expect(!slots.includes(FAR), "a car 300 m away is not in the clip").toBe(true);
+    expect(!slots.includes(FAR), "a car 2.5 km away is not in the clip").toBe(true);
     // The recorder's clock sums `H` as this loop did, so the clip's first step is the trace step at `t0`.
     const s0 = Math.round(clip.t0 / H);
     expect(Math.abs(s0 * H - clip.t0), "the clip starts on a step of the trace").toBeLessThan(1e-9);
@@ -169,11 +170,13 @@ describe("given a flat-field head-on recorded as a highlight with 19 bystander c
     expect([...worst.values()].filter((d) => d !== 0), "every car of the clip is where the sim had it at every step").toHaveLength(0);
   });
 
-  it("when the clip's byte share is spent on the wrecks 50 to 74 m out, then it takes the nearer wrecks and drops the farther ones", (t) => {
+  // mutation: sed -i 's/^const BYSTANDER_R = 2000;/const BYSTANDER_R = 80;/' src/game/engine/engine-record.ts
+  it("when wrecks stand along 330 m of the course, then the clip takes them nearest first, past 300 m out, until its byte share is spent, and stays within one clip's part of what a peer unpacks", (t) => {
     const taken = WRECKS.filter((i) => run.clip.cars.some((c) => c.slot === i));
     t.annotate(`wrecks taken: ${taken.join(",")} of ${WRECKS.join(",")} (${(clipBytes(run.clip) / 1024).toFixed(0)} KB)`);
-    expect(taken.length, "the nearest wreck (50 m) is in the clip").toBeGreaterThanOrEqual(1);
-    expect(taken.length, "the farthest wreck (74 m) would take the clip past its share").toBeLessThan(WRECKS.length);
+    expect(wreckZ(taken.length - 1), "how far out the last wreck taken stands (m)").toBeGreaterThan(300);
+    expect(taken.length, "the farthest wreck would take the clip past its share").toBeLessThan(WRECKS.length);
+    expect(clipBytes(run.clip), "the clip's bytes").toBeLessThan(INFLATE_MAX / TOP);
     expect(taken.every((slot, k) => slot === WRECKS[k]), "the wrecks taken are the nearest ones").toBeTruthy();
   });
 
@@ -231,11 +234,11 @@ describe("given a flat-field head-on recorded as a highlight with 19 bystander c
   });
 });
 
-/** The stack scene's slots after the head-on pair: a car and, at the higher slot, a car standing on its roof, 300 m from the hit. */
+/** The stack scene's slots after the head-on pair: a car and, at the higher slot, a car standing on its roof, 2.3 km from the hit. */
 const UNDER = 2;
 const ON_TOP = 3;
 
-/** The head-on of `record` with only a two-car stack 300 m out; the head-on's `A` grazes the top car once, inside the clip, so it is dragged in. */
+/** The head-on of `record` with only a two-car stack 2.3 km out; the head-on's `A` grazes the top car once, inside the clip, so it is dragged in. */
 function recordStack(): Recorded {
   const { dress } = makeWorld();
   const scene = new THREE.Scene();
@@ -249,8 +252,8 @@ function recordStack(): Recorded {
   cars[B]!.spawnFacing(2 * IMPACT_X, 0, -Math.PI / 2, 15);
   const under = cars[UNDER]!;
   const top = cars[ON_TOP]!;
-  under.spawnFacing(IMPACT_X, 300, Math.PI / 2, 0);
-  top.spawnFacing(IMPACT_X, 300, Math.PI / 2, 0);
+  under.spawnFacing(IMPACT_X, 2300, Math.PI / 2, 0);
+  top.spawnFacing(IMPACT_X, 2300, Math.PI / 2, 0);
   // Its belly 2 cm over the drawn roof below: it settles onto that roof in its first slices and stands there.
   top.group.position.y = under.group.position.y + crownY(under) - keelY(top) + 0.02;
   // What it touches read off that pose, as a scene that places a car reads it (`layOnGround`), and as a keyframe restore does.
@@ -285,13 +288,13 @@ function recordStack(): Recorded {
   return { clip: readClip(new Reader().reset(w.done()), carLayout(cars[0]!)), cars, trace, dress };
 }
 
-describe("given a flat-field head-on recorded as a highlight while 300 m away a car stands parked on another car's roof, and a car of the head-on grazes the top car", () => {
+describe("given a flat-field head-on recorded as a highlight while 2.3 km away a car stands parked on another car's roof, and a car of the head-on grazes the top car", () => {
   it("when the clip is read back and replayed, then the car under the top car is in it with the top car, and both are where the sim had them at every step", (t) => {
     const run = recordStack();
     const slots = run.clip.cars.map((c) => c.slot);
     t.annotate(`clip cars: ${slots.join(",")}`);
     expect(slots.includes(ON_TOP), "the grazed top car is in the clip").toBeTruthy();
-    expect(slots.includes(UNDER), "the car the top car stands on is in the clip, 300 m from the hit").toBeTruthy();
+    expect(slots.includes(UNDER), "the car the top car stands on is in the clip, 2.3 km from the hit").toBeTruthy();
     const worst = replayWorst(run);
     t.annotate([...worst].map(([slot, d]) => `car ${slot}: ${d} m off`).join("\n"));
     expect([...worst.values()].filter((d) => d !== 0), "every car of the clip is where the sim had it at every step").toHaveLength(0);
@@ -301,14 +304,14 @@ describe("given a flat-field head-on recorded as a highlight while 300 m away a 
 /** The slots of the arrival scene after the head-on pair: three parked cars 30 to 45 m from the hit, then a pile of six wrecks. */
 const PARKED = [2, 3, 4];
 const PILE = [5, 6, 7, 8, 9, 10];
-/** Where `A` meets `B` (about 4.2 s in: `B` from x = 120 under throttle is at x = 43 when `A` is put on the road at x = 0, 3 s in), and the pile `A` stands in until then: 300 m out. */
+/** Where `A` meets `B` (about 4.2 s in: `B` from x = 120 under throttle is at x = 43 when `A` is put on the road at x = 0, 3 s in), and the pile `A` stands in until then: 2.3 km out. */
 const ARRIVE_X = 10;
-const PILE_Z = 300;
+const PILE_Z = 2300;
 const ARRIVE_STEP = 3 * 240;
 /** The pair meets about 4.2 s in; the clip's post-roll (3 s) closes it before this. */
 const ARRIVE_STEPS = 8 * 240;
 
-/** The head-on of `record`, but `A` waits in a wreck pile 300 m out and is put on the road a second before the impact (a respawn into a crash). */
+/** The head-on of `record`, but `A` waits in a wreck pile 2.3 km out and is put on the road a second before the impact (a respawn into a crash). */
 function recordArrival(): Recorded {
   const { dress } = makeWorld();
   const scene = new THREE.Scene();
@@ -374,12 +377,12 @@ describe("given two cars no crash ever touched, one with a door ajar and a pane 
   });
 });
 
-describe("given a head-on whose car A was put on the road a second before the impact, out of a pile of six wrecks 300 m away that it stood in for the clip's first two seconds", () => {
+describe("given a head-on whose car A was put on the road a second before the impact, out of a pile of six wrecks 2.3 km away that it stood in for the clip's first two seconds", () => {
   let arrival: Recorded;
   beforeAll(() => {
     arrival = recordArrival();
   });
-  it("when the clip is read back and replayed, then the cars parked near the hit are in it, the pile 300 m from the hit is not, and every car is where the sim had it at every step", (t) => {
+  it("when the clip is read back and replayed, then the cars parked near the hit are in it, the pile 2.3 km from the hit is not, and every car is where the sim had it at every step", (t) => {
     const run = arrival;
     const slots = run.clip.cars.map((c) => c.slot);
     t.annotate(`clip cars: ${slots.join(",")} (${(clipBytes(run.clip) / 1024).toFixed(0)} KB)`);

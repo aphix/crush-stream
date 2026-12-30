@@ -11,6 +11,7 @@ import { tagMaterial } from "../vehicle/material-class.ts";
 import { NECK_FLOATS, neckTop } from "./animal-figure.ts";
 import { ANIMAL_SHAPES } from "./animal-shapes.ts";
 import { LEASH_HAND } from "./civilian-anim-clips-daily.ts";
+import { FIGURE_TIME } from "./dummy-jiggle.ts";
 
 /** A city leash (m), and the cord's width drawn thick enough to be seen from across the street. */
 const LENGTH = 2.1;
@@ -117,9 +118,9 @@ export class LeashArt {
     this.mesh.dispose();
   }
 
-  /** In how many steps a frame of `wallDt` s is worked out, what holds for each of them into `now`. */
+  /** In how many steps a frame of `wallDt` s, by the game's time, is worked out, what holds for each of them into `now`. */
   private stepsIn(wallDt: number): number {
-    const frame = Math.min(wallDt, LONGEST_FRAME);
+    const frame = Math.min(wallDt * FIGURE_TIME.walk, LONGEST_FRAME);
     const steps = Math.ceil(frame * ROPE_HZ);
     if (steps === 0) return 0;
     const step = frame / steps;
