@@ -417,6 +417,8 @@ export class PatrolCars {
 
   /** Car `slot`'s riders are out at the station, or did not get in: it stands while they walk round it, then a cop's own car goes back to park by his beat and a case's is let go. */
   finishRide(slot: number, seconds: number): void {
+    // A wreck its cop still walks round may be towed and let go by now, and its slot another case's car.
+    if (this.hasPair[slot] === 0) return;
     this.hasPair[slot] = 0;
     this.linger(slot, seconds, CAR_LINGER_SECONDS);
   }
@@ -713,6 +715,7 @@ export class PatrolCars {
     this.leaveTarget(slot);
     this.ports.release(this.handle[slot]!);
     this.handle[slot] = -1;
+    this.hasPair[slot] = 0;
     this.wheel[slot] = 0;
     this.mode[slot] = PATROL_MODE.free;
   }
