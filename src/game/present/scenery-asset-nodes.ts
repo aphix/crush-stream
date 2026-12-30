@@ -42,7 +42,8 @@ function spriteNodes(node: NodeMaterial, source: THREE.Material): void {
   const surface = select(faceDirection.lessThan(0), reflect(normalViewGeometry, quad), normalViewGeometry);
   const relief = followDraw(texture(source.normalMap, cellUv), normalMapOf);
   const scale = followDraw(uniform(source.normalScale.x), normalScaleOf);
-  layMapNormal(node, mapNormal(relief, scale, cellUv, surface));
+  // The picture's tangents turn with the face, as three's do on a two-sided surface.
+  layMapNormal(node, mapNormal(relief, scale.mul(faceDirection), cellUv, surface));
 }
 
 /** A tile patch's graph: the family's layered colour on the patch's repeats, feathered at its edge, and the layered relief normal. */

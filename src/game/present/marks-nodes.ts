@@ -1,7 +1,7 @@
 import * as THREE from "three";
-import { abs, attribute, clamp, Discard, Fn, float, floor, fract, If, instanceIndex, length, max, min, mix, positionGeometry, positionWorld, reference, select, sin, smoothstep, step, texture, uniform, varying, vec2, vec3, vec4 } from "three/tsl";
+import { abs, attribute, clamp, diffuseColor, Discard, Fn, float, floor, fract, If, instanceIndex, length, max, min, mix, positionGeometry, positionWorld, reference, select, sin, smoothstep, step, texture, uniform, varying, vec2, vec3, vec4, vertexColor } from "three/tsl";
 import { NodeMaterial, type Node } from "three/webgpu";
-import { SNOW_TRACKS } from "../vehicle/material-class-nodes.ts";
+import { layMapColour, SNOW_TRACKS } from "../vehicle/material-class-nodes.ts";
 import type { SnowTracks } from "../vehicle/snow-relief-nodes.ts";
 import { carLookOf } from "../vehicle/car-look-stack.ts";
 import { STREET } from "../vehicle/street-node.ts";
@@ -70,9 +70,13 @@ function markMapNodes(node: NodeMaterial, source: THREE.Material): void {
   const read = markReader();
   const marks = read.marks();
   SNOW_TRACKS.set(node, { ...read.tracks, trodden: () => marks.a });
-  look.add(look.mapColours, rank, (colour) => {
-    const rubbered = mix(colour, vec3(...INK.rubber), marks.r.mul(INK.rubberShare));
-    return mix(rubbered.mul(float(1).sub(marks.g.mul(INK.rutShare))), vec3(...INK.turf), marks.b.mul(INK.turfShare));
+  // The vertices' own colour lies over the ink, as in the GLSL.
+  const coloured = node.vertexColors;
+  node.vertexColors = false;
+  layMapColour(node, () => {
+    const rubbered = mix(diffuseColor.rgb, vec3(...INK.rubber), marks.r.mul(INK.rubberShare));
+    const inked = mix(rubbered.mul(float(1).sub(marks.g.mul(INK.rutShare))), vec3(...INK.turf), marks.b.mul(INK.turfShare));
+    diffuseColor.rgb.assign(coloured ? inked.mul(vertexColor().rgb) : inked);
   });
   look.add(look.lightsEnds, rank, (builder) => {
     const dark = clamp(marks.r.mul(DARKEN.rubber).add(marks.g.mul(DARKEN.rut)).add(marks.b.mul(DARKEN.turf)), 0, 1);

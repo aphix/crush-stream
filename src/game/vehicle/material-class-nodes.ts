@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { abs, ambientOcclusion, attribute, cameraViewMatrix, cameraWorldMatrix, clamp, cross, dFdx, dFdy, diffuseColor, dot, Fn, faceDirection, float, If, int, inverseSqrt, length, materialMetalness, materialRoughness, max, min, mix, normalGeometry, normalize, normalViewGeometry, positionGeometry, positionView, property, select, sign, smoothstep, sqrt, step, texture, uniform, uniformArray, varying, vec2, vec3, vec4 } from "three/tsl";
-import { MeshStandardNodeMaterial, type Node, type NodeMaterial } from "three/webgpu";
+import { MeshStandardNodeMaterial, type Node, type NodeBuilder, type NodeMaterial } from "three/webgpu";
 import { once } from "../kernel/scalar.ts";
 import { MAT, MATERIALS, type MaterialFamily } from "../kernel/material-ids.ts";
 import { MATERIAL_ATTRIBUTE, MATERIAL_DETAIL, MATERIAL_DETAIL_READY, MATERIAL_GRAIN, MATERIAL_ICE, MATERIAL_SNOW, MATERIAL_STRENGTH, MATERIAL_TUNE, MATERIAL_WET, SURFACE_CONSTANTS, SURFACE_NODE_PATCH, hasDetail, surfaceTable } from "./material-class.ts";
@@ -233,12 +233,27 @@ function layIceAndSnow(graph: SurfaceGraph, tag: Tag, wet: Node<"float">, relief
 
 /** The normal a patch reads from a map in its own way, by its node material: snow lies over it as over three's own. */
 const MAP_NORMALS = new WeakMap<NodeMaterial, Node<"vec3">>();
-const tagged = new WeakSet<NodeMaterial>();
+/** By tagged node material, what other patches lay over its colour before its class tints and wets that. */
+const LAID_COLOURS = new WeakMap<NodeMaterial, ((builder: NodeBuilder) => void)[]>();
+
+/** `lay` changes `diffuseColor` as the map's colour, under the tint and the wet of the material's class if it is tagged, whichever patch came first. */
+export function layMapColour(node: NodeMaterial, lay: (builder: NodeBuilder) => void): void {
+  const laid = LAID_COLOURS.get(node);
+  if (laid !== undefined) {
+    laid.push(lay);
+    return;
+  }
+  const stock = node.setupDiffuseColor.bind(node);
+  node.setupDiffuseColor = (builder) => {
+    stock(builder);
+    lay(builder);
+  };
+}
 
 /** `node`'s relief is `normal` (view space), under whatever its class and the snow make of it if its material is tagged, whichever patch came first. */
 export function layMapNormal(node: NodeMaterial, normal: Node<"vec3">): void {
   MAP_NORMALS.set(node, normal);
-  if (!tagged.has(node)) node.normalNode = normal;
+  if (!LAID_COLOURS.has(node)) node.normalNode = normal;
 }
 
 /** The grain's perturbed normal plus the detail map's tilt (no normal map of its own), or, with one, the family's share of its relief. */
@@ -299,8 +314,11 @@ function tagMaterialNodes(node: NodeMaterial, source: THREE.Material): void {
   const roughness = mix(bareRoughness, mix(float(snowLook.roughness), float(SNOW_SHADE.packedRoughness), Fn(() => max(snowTone.x, relief().w))()), snowed);
   const colorFactor = graph.tint.mul(float(1).sub(graph.pick("dark").mul(wet)));
   const stockDiffuse = node.setupDiffuseColor.bind(node);
+  const laid: ((builder: NodeBuilder) => void)[] = [];
+  LAID_COLOURS.set(node, laid);
   node.setupDiffuseColor = (builder) => {
     stockDiffuse(builder);
+    for (const lay of laid) lay(builder);
     diffuseColor.rgb.mulAssign(colorFactor);
   };
   // Not with the colour: a patch made later may still replace that (the sidewalk's bricks).
@@ -313,7 +331,6 @@ function tagMaterialNodes(node: NodeMaterial, source: THREE.Material): void {
   };
   node.roughnessNode = roughness;
   node.metalnessNode = materialMetalness.mul(float(1).sub(wet)).mul(float(1).sub(snowed));
-  tagged.add(node);
   // A map's own normal may be laid after this patch too; it is read before anything is chosen by the pixel.
   node.normalNode = Fn(() => snowedNormal(graph, tag, surfaceNormal(graph, tag, (MAP_NORMALS.get(node) ?? normalBeforeGrain()).toVar()), relief()))();
   const stockModel = node.setupLightingModel.bind(node);

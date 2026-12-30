@@ -139,7 +139,7 @@ describe("given snow, a shoe's print and a tyre's strip in it", () => {
     }
   });
 
-  // mutation: sed -i 's/  lane: { wheel: 0.76, wander: 0.34, half: 0.44, worn: 0.96, crown: 0.45, slush: 0.18,/  lane: { wheel: 0.76, wander: 0.34, half: 0.44, worn: 0.96, crown: 0.45, slush: -0.1,/' src/game/vehicle/snow-relief.ts
+  // mutation: sed -i 's/crown: 0.45, slush: 0.18,/crown: 0.45, slush: -0.1,/' src/game/vehicle/snow-relief.ts
   it("when wheels have worn a lane, a crossing and a race course's road, then slush lies in their tracks: the road shows in a thirtieth of the picture at most", () => {
     for (const [half, renderer] of Object.entries(halves)) {
       const shows = (view) => apart(...[0x000000, 0xffffff].map((bare) => drawn(renderer, { id: MAT.ASPHALT, pressed: false, ...view, bare })));
@@ -150,17 +150,18 @@ describe("given snow, a shoe's print and a tyre's strip in it", () => {
 
   // mutation: sed -i 's/lean: 9,/lean: 1,/' src/game/vehicle/snow-relief.ts
   it("when bare of prints it is drawn with relief and without, then with it the drifts lean the light and without it a sidewalk is one colour", () => {
+    // Red from +x against green from +z: a lean tells them apart, a colour does not.
     const spread = (pixels) => {
       let least = 255;
-      let most = 0;
+      let most = -255;
       for (let p = 0; p < pixels.length; p += 4) {
-        least = Math.min(least, pixels[p]);
-        most = Math.max(most, pixels[p]);
+        least = Math.min(least, pixels[p] - pixels[p + 1]);
+        most = Math.max(most, pixels[p] - pixels[p + 1]);
       }
       return most - least;
     };
     for (const [half, renderer] of Object.entries(halves)) {
-      expect(spread(drawn(renderer, { pressed: false })), `${half}: red from side to side, with relief`).toBeGreaterThan(80);
+      expect(spread(drawn(renderer, { pressed: false })), `${half}: red less green from side to side, with relief`).toBeGreaterThan(80);
       expect(spread(drawn(renderer, { pressed: false, relief: 0 })), `${half}: and without`).toBeLessThan(20);
     }
   });
