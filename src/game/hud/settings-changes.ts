@@ -79,6 +79,7 @@ const BASE_SETTINGS = {
   lastTen: { section: "debug", label: "Last 10 s", defaults: { showLastTen: D.showLastTen } },
   thoughts: { section: "debug", label: "Thoughts", defaults: { showThoughts: D.showThoughts } },
   society: { section: "debug", label: "Society", defaults: { showSociety: D.showSociety } },
+  most: { section: "debug", label: "Most", defaults: { peopleStat: D.peopleStat }, shown: (s) => s.openworld && s.showSociety },
 } as const satisfies Record<string, Setting>;
 
 /** One setting per Debug slider (`KNOBS`), under the knob's own id: its HUD field is the one at its default. The cast holds: a row per `KnobId` (pinned by test). */

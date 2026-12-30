@@ -39,6 +39,7 @@ import { drawnHalf, homeDoorPoint } from "./openworld-facade-solids.ts";
 import { storeysOfFace } from "./openworld-storeys.ts";
 import { roofsOf, type Roof } from "./openworld-roofs.ts";
 import { roofSpotsOf, roofWaysOf, waysUp, type WayUp } from "./openworld-ways-up.ts";
+import { rangeSiteOf, rangeStands } from "./roof-range.ts";
 import { PLACE_KIND, ROOF_SPOT_STRIDE, SEAT_STRIDE, SECTOR, WAY, type Place } from "./walk-graph.ts";
 
 /** A dumpster stands this far (m) in from the alley's south edge, at these shares of its length. */
@@ -359,17 +360,18 @@ function layBackdrop(layout: Layout, plan: BlockPlan, geometry: Geometry): void 
 /** The seats of a place whose people have the roof's `spots` (`Place.roofSpots`). */
 const seatsOnRoof = (spots: Float32Array): Float32Array => Float32Array.from(Array.from({ length: spots.length / ROOF_SPOT_STRIDE }, (_, spot) => [...spots.subarray(spot * ROOF_SPOT_STRIDE, spot * ROOF_SPOT_STRIDE + SEAT_STRIDE)]).flat());
 
-/** The driving range, laid after every other place so that each keeps its number (a saved city names them by it). It has its house's door, and the spots along the parapet: the chairs and the lookout stay the household's. */
+/** The driving range, laid after every other place so that each keeps its number (a saved city names them by it). It has its house's door, and spots of its own (`rangeStands`): the chairs and the lookout stay the household's. */
 function layRange(layout: Pick<Layout, "places" | "links">, ways: readonly WayUp[], roofs: readonly Roof[]): void {
   const at = layout.places.findIndex((place) => place.name === RANGE_HOUSE);
   const house = layout.places[at];
   const way = ways.find((other) => other.place === at);
   if (house === undefined || way?.kind !== WAY.hatch) throw new Error(`no hatch in the roof of ${RANGE_HOUSE} for the range`);
-  const roof = roofs[way.roof]!;
-  const roofSpots = roofSpotsOf(roof, true).slice(house.roofSpots!.length);
+  const site = rangeSiteOf(layout.places, roofs);
+  if (site === null) throw new Error("the range's houses are not all there");
+  const { spots: roofSpots, ways: roofWays } = rangeStands({ hatch: roofs[site.hatch]!, home: roofs[site.home]! });
   const { doorX, doorZ, yaw, x, z, width, depth } = house;
   layout.links.push({ place: layout.places.length, block: layout.links.find((link) => link.place === at)!.block, side: null });
-  layout.places.push({ kind: PLACE_KIND.hangout, name: PLACE_NAMES.range, sector: SECTOR.recreation, style: NO_STYLE, storeys: 0, doorNode: -1, doorX, doorZ, yaw, x, z, width, depth, onRowhomeRoof: true, seats: seatsOnRoof(roofSpots), roofSpots, roofWays: roofWaysOf(roof, roofSpots) });
+  layout.places.push({ kind: PLACE_KIND.hangout, name: PLACE_NAMES.range, sector: SECTOR.recreation, style: NO_STYLE, storeys: 0, doorNode: -1, doorX, doorZ, yaw, x, z, width, depth, onRowhomeRoof: true, seats: seatsOnRoof(roofSpots), roofSpots, roofWays });
 }
 
 /** The playable blocks' lots and places (the programme draft), then the backdrop's, then the range. */

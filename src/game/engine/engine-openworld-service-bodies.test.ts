@@ -1,9 +1,11 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import { SERVICE } from "../ai/civilians/litter-table.ts";
+import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { AmbulanceStages } from "./engine-openworld-ambulance.ts";
 import { ServiceCars, TOW_CAR } from "./engine-openworld-services.ts";
+import { CREW } from "./engine-openworld-takeover.ts";
 import { OnFootRig } from "./engine-onfoot.test-util.ts";
 
 /** The city's vehicles and the body each is known by; a police car's is its own (`CarStyle`), light bar and all. */
@@ -117,4 +119,44 @@ describe("given the real engine's city with one of its vehicles standing in the 
       }
     });
   }
+
+  // mutation: sed -i 's/^    if (this.ridesWithCrew(actor, car)) return;/    void 0;/' src/game/engine/engine-openworld-takeover.ts
+  it("when the player sits down beside its driver, then each of the six takes him along for a quarter of a minute, the driver at the wheel all the while (the tow truck's got out and left it to him)", () => {
+    for (const vehicle of VEHICLES) {
+      rig.freshAtWheel();
+      world().restart();
+      rig.run(1);
+      const car = out(vehicle);
+      const desk = rig.engine["desk"];
+      desk.table.leave(0);
+      desk.table.sit(0, car, 1);
+      desk["takeovers"].sitsIn(0, car);
+      rig.run(15);
+      expect(desk.table.carOf(0), `he sits in the ${vehicle.name} still`).toBe(car);
+      expect(world().cityDrives(car), `the ${vehicle.name}'s driver drives it still`).toBe(true);
+      expect(bodyOf(car), `the ${vehicle.name}'s body`).toBe(vehicle.body);
+    }
+  });
+
+  // mutation: sed -i 's/^    return hasPatient || isAfterHim ? CREW.refuses : CREW.takes;/    return CREW.takes;/' src/game/engine/engine-openworld.ts
+  it("when somebody lies in the ambulance, or the police are after him, then that crew will not have him; every other takes him", () => {
+    rig.freshAtWheel();
+    world().restart();
+    rig.run(1);
+    const said = (car: number): number => world().crewSays(car, 0);
+    const [bus, ambulance, cruiser] = [VEHICLES[0], VEHICLES[4], VEHICLES[5]].map(out);
+    expect([bus!, ambulance!, cruiser!].every((car) => said(car) === CREW.takes), "nothing the matter").toBe(true);
+    expect(said(0), "his own car has no crew").toBe(CREW.none);
+    traffic()["ambulance"].state = AMBULANCE.leaving;
+    expect(said(ambulance!), "a patient in the back").toBe(CREW.refuses);
+    const law = world()["law"]!;
+    const asked = law.footChaseOf.bind(law);
+    law.footChaseOf = () => true;
+    try {
+      expect(said(cruiser!), "wanted").toBe(CREW.refuses);
+      expect(said(bus!), "the bus, though he is wanted").toBe(CREW.takes);
+    } finally {
+      law.footChaseOf = asked;
+    }
+  });
 });

@@ -1,4 +1,5 @@
 import type { ActivityName } from "../ai/civilians/civilian-activity.ts";
+import { STRIKE_SECONDS } from "../ai/civilians/society-golf.ts";
 import { CHANNEL, MAIN, OTHER } from "./civilian-anim-channels.ts";
 import { armPart, armHeld, type ArmPose, armThrough, BLEND, bothArms, breath, type ClipSpec, HANGING, hold, IN_LAP, legPart, loop, only, PLANTED_THROUGHOUT, seated, SEATED_PITCH, track, type TrackSpec, weightShift } from "./civilian-anim-tracks.ts";
 
@@ -478,6 +479,37 @@ const PAINT: ClipSpec = {
   ],
 };
 
+/** A golf swing (s): the club goes back, stops at the top, is through the ball, and is held high while he looks after it. */
+const SWING = { back: 1.6, top: 2.45, down: 2.7, strike: STRIKE_SECONDS, finish: 3.35, held: 4.9, over: 6 } as const;
+/** Both hands on the grip over the ball (m). */
+const GRIP = { ahead: 0.4, up: 0.8 } as const;
+/** One of the hands through the swing: `out` says how far aside (m) it is at the top and at the finish, `low` how much lower on the grip it is. */
+const swingHand = (group: number, top: number, finish: number, low: number): TrackSpec[] => {
+  const { back, top: up, down, strike, finish: end, held, over } = SWING;
+  return [
+    hold(armPart(group, "hand"), 1),
+    track(armPart(group, "handOut"), 0, 0, back, 0, up, top, down, top, strike, 0, end, finish, held, finish, over, 0),
+    track(armPart(group, "handZ"), 0, GRIP.ahead, back, GRIP.ahead, up, 0.16, down, 0.18, strike, GRIP.ahead, end, 0.16, held, 0.16, over, GRIP.ahead),
+    track(armPart(group, "handY"), 0, GRIP.up - low, 0.7, GRIP.up - low + 0.05, back, GRIP.up - low, up, 1.42, down, 1.38, strike, GRIP.up - low, end, 1.46, held, 1.46, over, GRIP.up - low),
+  ];
+};
+/** Teeing off, the ball before his feet and the street on his left: a look down the club, back round his right shoulder, through the ball, and the ball followed with his eyes. */
+const TEE_OFF: ClipSpec = {
+  blendIn: BLEND.gentle,
+  blendOut: BLEND.gentle,
+  side: "left",
+  stands: true,
+  tracks: [
+    ...swingHand(MAIN, -0.34, 0.3, 0),
+    ...swingHand(OTHER, 0.3, -0.34, 0.08),
+    track(CHANNEL.torsoTwist, 0, 0, SWING.back, 0, SWING.top, -0.85, SWING.down, -0.8, SWING.strike, 0.15, SWING.finish, 0.95, SWING.held, 0.95, SWING.over, 0),
+    track(CHANNEL.torsoPitch, 0, 0.3, SWING.strike, 0.28, SWING.finish, 0.02, SWING.held, 0, SWING.over, 0.15),
+    track(CHANNEL.headPitch, 0, 0.4, SWING.strike, 0.42, SWING.finish, -0.1, SWING.held, -0.15, SWING.over, 0.1),
+    track(CHANNEL.headYaw, 0, 0, SWING.top, 0.45, SWING.strike, 0, SWING.finish, 0.55, SWING.held, 0.6, SWING.over, 0),
+    track(CHANNEL.pelvisSide, 0, 0, SWING.top, -0.04, SWING.finish, 0.06, SWING.held, 0.06, SWING.over, 0),
+  ],
+};
+
 const ARMS_WIDE: ArmPose = [-0.35, 1.05, 0.35, -0.75];
 const HAND_TO_HEART: ArmPose = [-0.35, 0.15, -0.95, -2.05];
 /** Singing out loud: head back, arms wide, one hand to the heart for a line, swaying. */
@@ -572,4 +604,5 @@ export const DAILY_CLIPS = {
   wipeSweat: WIPE_SWEAT,
   sway: SWAY,
   paint: PAINT,
+  teeOff: TEE_OFF,
 } as const satisfies Readonly<Partial<Record<ActivityName, ClipSpec>>>;

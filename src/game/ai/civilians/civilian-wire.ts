@@ -28,6 +28,8 @@ export type TickAnswer = {
   litter: Int32Array;
   /** The whole dog table (`DogTable.ints`) when it changed, else empty. */
   dogs: Int32Array;
+  /** The whole table of rumors (`RumorTable.ints`) when it changed, else empty. */
+  rumors: Int32Array;
 };
 
 /** Numbers a changed sign takes in an answer: its slot, the sign, the tick it comes down. */
@@ -37,7 +39,7 @@ export type FromCivilianWorker = { kind: "answer"; answer: TickAnswer } | { kind
 
 /** The buffers of an answer, for the transfer list. */
 export function answerBuffers(answer: TickAnswer): ArrayBuffer[] {
-  return [answer.residents.buffer, answer.ints.buffer, answer.floats.buffer, answer.paths.buffer, answer.closures.buffer, answer.signs.buffer, answer.fear.buffer, answer.litter.buffer, answer.dogs.buffer, answer.graves.buffer].filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer);
+  return [answer.residents.buffer, answer.ints.buffer, answer.floats.buffer, answer.paths.buffer, answer.closures.buffer, answer.signs.buffer, answer.fear.buffer, answer.litter.buffer, answer.dogs.buffer, answer.rumors.buffer, answer.graves.buffer].filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer);
 }
 
 function packSigns(state: CityState): Int32Array {
@@ -62,6 +64,7 @@ export function forgetChanges(state: CityState): void {
   state.gravesDirty = false;
   state.litter.dirty = false;
   state.dogs.dirty = false;
+  state.rumors.dirty = false;
 }
 
 /** Packs what the step changed (the dirty rows, closings, signs, fear) into an answer and clears the change marks. */
@@ -81,6 +84,7 @@ export function buildAnswer(state: CityState, tick: number): TickAnswer {
     graves: new Int32Array(state.gravesDirty ? 1 + state.graves.length : 0),
     litter: state.litter.dirty ? state.litter.ints.slice() : new Int32Array(0),
     dogs: state.dogs.dirty ? state.dogs.ints.slice() : new Int32Array(0),
+    rumors: state.rumors.dirty ? state.rumors.ints.slice() : new Int32Array(0),
   };
   if (state.gravesDirty) {
     answer.graves[0] = state.graveCount;
@@ -149,6 +153,7 @@ export function applyAnswer(state: CityState, answer: TickAnswer): void {
     state.litter.version++;
   }
   if (answer.dogs.length > 0) state.dogs.ints.set(answer.dogs);
+  if (answer.rumors.length > 0) state.rumors.ints.set(answer.rumors);
   completeEvents(state, answer.tick);
   state.nextTick = answer.tick + 1;
 }

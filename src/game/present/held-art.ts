@@ -38,6 +38,10 @@ const PHONE_BODY = 0xdfe3e8;
 const PHONE_SCREEN = 0x223a55;
 const LIT_SCREEN = 0xd6e6ff;
 const SHAFT = 0xb98a4e;
+const ASH = 0xd2a868;
+const BAT_LABEL = 0x3a2416;
+const GRIP_TAPE = 0x1d1e21;
+const CLUB_STEEL = 0xb9bec4;
 const BRISTLES = 0xc7a548;
 const BAG = 0x15161a;
 
@@ -161,6 +165,35 @@ function broom(): Piece[] {
   ];
 }
 
+/** A wooden bat of 84 cm, held above its knob. */
+function bat(): Piece[] {
+  return [
+    [cyl(0.0175, 0.025, -0.075, -0.06, ROUND), ASH, MAT.TOOL_WOOD],
+    [cyl(0.0175, 0.0175, -0.06, 0.17, ROUND), GRIP_TAPE, MAT.TOOL_RUBBER],
+    [cyl(0.0325, 0.0165, 0.17, 0.46, ROUND, true), ASH, MAT.TOOL_WOOD],
+    [cyl(0.0345, 0.0325, 0.46, 0.52, ROUND, true), BAT_LABEL, MAT.TOOL_WOOD],
+    [cyl(0.0345, 0.0345, 0.52, 0.74, ROUND, true), ASH, MAT.TOOL_WOOD],
+    [cyl(0.02, 0.0345, 0.74, 0.765, ROUND), ASH, MAT.TOOL_WOOD],
+  ];
+}
+
+/** A broom's handle, sawn off, its end wound with tape. */
+function stick(): Piece[] {
+  return [
+    [cyl(0.0175, 0.0175, -0.09, 0.14, 8), GRIP_TAPE, MAT.TOOL_RUBBER],
+    [cyl(0.0165, 0.0165, 0.14, 0.86, 8), SHAFT, MAT.TOOL_WOOD],
+  ];
+}
+
+/** An iron: a rubber grip, a steel shaft and its blade. */
+function golfClub(): Piece[] {
+  return [
+    [cyl(0.0175, 0.0165, -0.07, 0.19, 8), GRIP_TAPE, MAT.TOOL_RUBBER],
+    [cyl(0.005, 0.007, 0.19, 0.89, 6), CLUB_STEEL, MAT.TOOL_CHROME],
+    [box(0.014, 0.05, 0.085, 0, 0, 0).rotateX(0.35).translate(0, 0.9, 0.035), CLUB_STEEL, MAT.TOOL_CHROME],
+  ];
+}
+
 /** A tied rubbish bag, held by the loop of its ties: a bar through the fist, and what comes down from it on each side of the hand. */
 function litterBag(): Piece[] {
   const sack = new THREE.IcosahedronGeometry(1, 1).scale(0.17, 0.21, 0.17).translate(0, -0.33, 0);
@@ -211,6 +244,9 @@ const SHAPES = new Map<number, () => THREE.BufferGeometry>([
   [HELD.groceries, () => painted(groceries())],
   [HELD.wrapper, () => painted(wrapper())],
   [HELD.fork, () => painted(fork())],
+  [HELD.bat, () => painted(bat())],
+  [HELD.stick, () => painted(stick())],
+  [HELD.golfClub, () => painted(golfClub())],
   [TABLEWARE.plate, () => painted(plate())],
   [TABLEWARE.meal, () => painted(meal())],
 ]);
