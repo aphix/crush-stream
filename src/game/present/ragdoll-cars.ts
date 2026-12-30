@@ -171,9 +171,9 @@ export class CarProxies {
 
   /** Whether `part` is clear of car `i`'s proxy: `CLEAR_MARGIN` from every leaf or standing pane slab of it (one out of the world is farther off). */
   clearOf(i: number, part: Collider): boolean {
+    // Until its boxes are chosen for the fit it has, one of them may appear on him.
+    if (!this.on[i] || this.chosen[i] === CHOSEN.none || this.stale[i] === 1) return false;
     const body = this.carBodies[i]!;
-    // A car not yet stepped here, or never fitted, may appear on him.
-    if (!body.isEnabled() || this.fitted[i] === null) return false;
     for (let k = 0, n = body.numColliders(); k < n; k++) {
       const other = body.collider(k);
       if (!other.isEnabled()) continue;
@@ -228,6 +228,7 @@ export class CarProxies {
         if (i < MAX_CARS) this.drop(i);
         disable(body);
         this.on[i] = 0;
+        if (i < MAX_CARS) this.chosen[i] = CHOSEN.none;
       }
       return;
     }

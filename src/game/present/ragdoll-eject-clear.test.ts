@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { HITS } from "../vehicle/ejection-direction.test-util.ts";
 import type { VehicleClassId } from "../vehicle/vehicle-classes.ts";
-import { apartUnstepped, atWall, clearanceOf, joinTimeOf, lateProxyOf, seatingOf } from "./ragdoll-eject-clear.test-util.ts";
+import { apartAsProxyReturns, apartUnstepped, atWall, clearanceOf, joinTimeOf, lateProxyOf, seatingOf } from "./ragdoll-eject-clear.test-util.ts";
 import { GRACE } from "./ragdoll-pool.ts";
 
 const CLASSES: readonly VehicleClassId[] = ["sedan", "truck"];
@@ -35,6 +35,10 @@ describe("given a driver thrown from a parked car hit hard from each direction",
       }
     });
   }
+
+  it("when his car's proxy is back in the dummies' world on a frame too short for a step, then he still passes through his car: he does not count as clear of boxes not yet put there", async () => {
+    for (const hit of DOORS) expect(await apartAsProxyReturns(hit, "truck"), `${hit.name}: he passes through his car`).toBe(true);
+  });
 
   it("when a truck's driver leaves by a door while his car's proxy is not in the dummies' world for 0.06 s, then he does not collide with his own car before it is, and his speed never jumps by 1 m/s in a step once it is (hit on the front left corner, it ran him down at 7.0 m/s when he joined at once)", async () => {
     const absentS = 0.06;
