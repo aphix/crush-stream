@@ -104,9 +104,9 @@ describe("given the showcase prop gallery", () => {
 });
 
 describe("given the showcase's whole set: the gallery, the props the number keys throw and the far block past them", () => {
-  it("when the catalog's prefabs are looked for, then every one stands somewhere in the set but the wall nothing is drawn for, so a kind added to the game and not to the showcase fails here", () => {
+  it("when the catalog's prefabs are looked for, then every one stands somewhere in the set but the wall nothing is drawn for, a building's roof and the board behind a row's doorways, so a kind added to the game and not to the showcase fails here", () => {
     const standing = new Set([...SHOWCASE_PROPS, ...showcaseFar().placed].map((p) => p.prefab));
-    expect(PREFAB_IDS.filter((id) => !standing.has(id)).join(), "catalog prefabs standing nowhere in the showcase").toBe(`${PREFAB.invisibleWall},${PREFAB.roofSlab}`);
+    expect(PREFAB_IDS.filter((id) => !standing.has(id)).join(), "catalog prefabs standing nowhere in the showcase").toBe([PREFAB.invisibleWall, PREFAB.roofSlab, PREFAB.rowDoors].join());
   });
 });
 
