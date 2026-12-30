@@ -2840,7 +2840,7 @@ export class CrashEngine extends EngineGarage {
   /** The derby as a race's recorder keeps it, nobody in it a racer: it makes no highlights. */
   private recordDerby(cars: readonly DeformableCar[]): void {
     const { recorder } = this.race;
-    if (!recorder.on || recorder.courseId !== DERBY_CLIP) recorder.begin(DERBY_CLIP, HANDLING.realism, this.clock.wallSinceImpact > 0.2, 0, (i) => (i === this.ownCar() ? "You" : `Car ${i}`), this.derbyRound);
+    if (!recorder.goesOn(DERBY_CLIP)) recorder.begin(DERBY_CLIP, HANDLING.realism, this.clock.wallSinceImpact > 0.2, 0, (i) => (i === this.ownCar() ? "You" : `Car ${i}`), this.derbyRound);
     recorder.startStep(cars);
   }
 

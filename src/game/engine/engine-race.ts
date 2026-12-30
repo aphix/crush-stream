@@ -769,7 +769,7 @@ export class RaceDirector extends RaceHudLayer {
     const { recorder } = this;
     const { id } = this.track!;
     if (!this.host.runsCars()) return;
-    if (!recorder.on || recorder.courseId !== id) recorder.begin(id, HANDLING.realism, id !== OPENWORLD_ID && this.host.bleeds(), 0, (i) => (i === this.self ? "You" : `Car ${i}`), this.look);
+    if (!recorder.goesOn(id)) recorder.begin(id, HANDLING.realism, id !== OPENWORLD_ID && this.host.bleeds(), 0, (i) => (i === this.self ? "You" : `Car ${i}`), this.look);
     recorder.startStep(cars);
   }
 
