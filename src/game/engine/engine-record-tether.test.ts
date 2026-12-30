@@ -58,11 +58,11 @@ describe("given a head-on recorded in a flat field", () => {
     expect(clipsOf(STEPS - 1).length >= 1, "a later tether took the clip").toBeTruthy();
   });
 
-  // mutation: sed -i 's/ || this.weatherStep > start) return;/) return;/' src/game/engine/engine-record.ts
   // mutation: sed -i 's/^      weather: this.weather,/      weather: "auto",/' src/game/engine/engine-record.ts
-  it("when it snows from the start, then its clip says so; when the snow comes as they meet, no clip of it is filed", () => {
-    expect(clipsOf(-1, 0).map((clip) => clip.weather), "the filed clips' weather").toContain("snow");
-    const meeting = Math.round(1.6 * FINE_HZ);
-    expect(clipsOf(-1, meeting), "clips of two weathers").toHaveLength(0);
+  it.each([
+    { from: "from the start", second: 0 },
+    { from: "as they meet", second: 1.6 },
+  ])("when it snows $from, then the clip is filed and shows snow", ({ second }) => {
+    expect(clipsOf(-1, Math.round(second * FINE_HZ)).map((clip) => clip.weather), "the filed clips' weather").toEqual(["snow"]);
   });
 });

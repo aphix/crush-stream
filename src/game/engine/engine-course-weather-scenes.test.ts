@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../kernel/rapier-node.test-util.ts";
 import { AI_EVERY_SLICE } from "../ai/constants.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
 import { HudStore } from "../hud/hud-store.ts";
 import { TIME_OF_DAY } from "../match/types.ts";
 import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
@@ -70,12 +71,12 @@ describe("given the real engine", () => {
     try {
       net["game"].setWeather(WEATHER_CHOICES.indexOf("snow"));
       expect(WEATHER_CHOICES[net["game"].weather()], "what the room plays in").toBe("snow");
-      engine["weatherFrame"](1 / 60);
+      engine["weatherFrame"](1 / FRAME_HZ);
       expect([engine["weatherShown"](), activeGround().slick], "shown, and its grip").toEqual(["snow", 0.35]);
     } finally {
       Object.defineProperty(net, "role", { value: role, configurable: true, writable: true });
     }
-    engine["weatherFrame"](1 / 60);
+    engine["weatherFrame"](1 / FRAME_HZ);
     expect([engine["weatherShown"](), activeGround().slick], "alone again").toEqual(["rain", 1]);
     engine["setScene"]("fleet");
     runSeconds(engine, 0.1);
