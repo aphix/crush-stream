@@ -659,8 +659,8 @@ export class SkidMarks {
     }
   }
 
-  /** Once a frame: every foot of `walkers` that came down since the last, or stands where nothing has seen it come down (he got out, got up, or his prints were lost), leaves its print in the snow under the sky. */
-  walk(walkers: readonly TreadingWalker[]): void {
+  /** Once a frame: every foot of `walkers` that came down since the last, or stands where nothing has seen it come down (he got out, got up, or his prints were lost), leaves its print in the snow under the sky. One of the `dummies` that is not drawn leaves none: a figure is drawn in his place, whose feet print. */
+  walk(walkers: readonly TreadingWalker[], dummies: Pick<LyingDummies, "isPosed">): void {
     if (!this.on || MATERIAL_SNOW.value === 0) {
       this.stepsSeen.fill(-1);
       this.afoot = false;
@@ -676,7 +676,7 @@ export class SkidMarks {
     for (let foot = 0, feet = Math.min(walkers.length * 2, seen.length); foot < feet; foot++) {
       const walker = walkers[foot >> 1]!;
       const { plant, planted, pivot, touchdowns } = walker.gait;
-      const count = walker.active && walker.hasGait && walker.state === "stand" ? touchdowns[foot & 1]! : -1;
+      const count = walker.active && walker.hasGait && walker.state === "stand" && dummies.isPosed(foot >> 1) ? touchdowns[foot & 1]! : -1;
       const before = seen[foot]!;
       // One nobody saw come down must be flat on the ground now; up on its toe its point is not its heel's, and its next step prints.
       const isDown = before >= 0 || (planted[foot & 1] === 1 && pivot[foot & 1] === HEEL);

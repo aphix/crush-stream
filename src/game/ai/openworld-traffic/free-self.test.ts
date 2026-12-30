@@ -10,7 +10,8 @@ import { SERVICE, SERVICE_COUNT } from "../civilians/litter-table.ts";
 import { CRIME_STEP_SECONDS } from "../openworld-crime/crime-constants.ts";
 import { PatrolCars } from "../openworld-crime/patrol-cars.ts";
 import { TrafficPatrolPorts } from "../openworld-crime/traffic-patrol-ports.ts";
-import { Clock, FakeField, HOLD, makeTraffic, stepField, type KinematicCar } from "./traffic-world.test-util.ts";
+import { Clock, FakeField, HOLD, KinematicCar, makeTraffic, stepField } from "./traffic-world.test-util.ts";
+import { laneAt } from "./trip-route.ts";
 
 const map = buildOpenWorldMap(layOutLots());
 /** Where a player on foot stood and watched the bus and a police car stand in the crossing of Moore Street, and where the two stood: nine game hours, to the centimeter. */
@@ -118,6 +119,38 @@ describe("given a car of the traffic halfway round as it turns back in a crossin
       if (hypot2(car.group.position.x - BUS_STOOD.x, car.group.position.z - BUS_STOOD.z) > GONE_M) free++;
     }
     expect(free, `of ${TRIES} got away`).toBeGreaterThanOrEqual(50);
+  });
+});
+
+describe("given a car of the traffic turned across Moore Street between two parked cars, with less than a stretch of its turn to go either way", () => {
+  /** Where the tow truck stood so for two game days, and the two cars parked at the curbs before and behind it. */
+  const STOOD = { x: 45.2, z: 35.3, yaw: 0.29 } as const;
+  const PARKED = [{ x: 48, z: 39.7, yaw: 1.51 }, { x: 42, z: 31.2, yaw: -1.59 }] as const;
+  const ID = 2;
+  const TRIES = 40;
+
+  // mutation: sed -i 's/ else this.inch(self, heading, others, out);//' src/game/ai/openworld-traffic/turn-back.ts
+  it("when forty such cars, each stood a little differently, have had a minute, then every one has got out of there", () => {
+    let free = 0;
+    for (let attempt = 0; attempt < TRIES; attempt++) {
+      const field = new FakeField();
+      field.cars.push(new KinematicCar());
+      field.seats.add(1);
+      const traffic = makeTraffic(field, { movers: 1, kerb: 0 });
+      const clock = new Clock();
+      const car = field.cars[ID]!;
+      for (const parked of [0, 1]) field.cars[parked]!.stand(4000, 4000 + 20 * parked, 0);
+      while (Math.abs(car.speed) < 8) stepField(field, traffic, clock, HOLD);
+      const shift = (draw: number, most: number): number => (2 * hash01(attempt, draw) - 1) * most;
+      car.stand(STOOD.x + shift(0, 0.1), STOOD.z + shift(1, 0.1), STOOD.yaw + shift(2, 0.05));
+      for (const [parked, { x, z, yaw }] of PARKED.entries()) field.cars[parked]!.stand(x, z, yaw);
+      const back = traffic["movers"]["driver"].back;
+      back["lane"][ID] = laneAt(traffic.network, STOOD.x, 33.7, -Math.PI / 2, { along: 0, side: 0 });
+      back["beginTurn"](ID, 1, clock.seconds);
+      for (const until = clock.seconds + 60; clock.seconds < until; ) stepField(field, traffic, clock, HOLD);
+      if (hypot2(car.group.position.x - STOOD.x, car.group.position.z - STOOD.z) > GONE_M) free++;
+    }
+    expect(free, `of ${TRIES} got away`).toBe(TRIES);
   });
 });
 

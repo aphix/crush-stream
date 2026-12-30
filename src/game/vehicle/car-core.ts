@@ -531,6 +531,10 @@ export abstract class CarCore {
     this.lookPaints = paints;
   }
 
+  get paintRoughness(): number {
+    return this.bodyMat.roughness;
+  }
+
   /** One roughness for the body's paint and every paint a look gave the car: a scuffed or reset car stays one finish. */
   setPaintRoughness(r: number): void {
     this.bodyMat.roughness = r;

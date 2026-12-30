@@ -4,6 +4,7 @@ import { ParkingScene } from "./parking-scene.ts";
 import { AMBULANCE_BOX, ServiceShells } from "./service-shells.ts";
 import { CAR_STYLES, type CarStyleId } from "../vehicle/car-variants.ts";
 import { DeformableCar } from "../vehicle/car.ts";
+import { makePaintMaterial } from "../vehicle/car-materials.ts";
 
 const NONE = -1;
 const makeStyled = (style: CarStyleId): DeformableCar => new DeformableCar({ name: "t", body: 0xf4f4f2, accent: 0x222222 }, new THREE.Scene(), null, style);
@@ -44,6 +45,56 @@ describe("given the bus's and the rubbish truck's bodies in the game's scene, wh
     }
     expect(cars[0]!.group.getObjectByName("service-tow")?.visible, "on car 0").toBe(true);
     expect([...seen].sort().join(", ")).toBe("dark lit, lit dark");
+    shells.update(cars, Int32Array.of(NONE, NONE, NONE, NONE));
+  });
+
+  /** The colours, by name, of the triangles `mesh` draws. */
+  const coloursOf = ({ geometry }: THREE.Mesh): string => {
+    const colour = geometry.getAttribute("color");
+    const seen = new Set<string>();
+    for (const vertex of geometry.index!.array) seen.add(new THREE.Color(colour.getX(vertex), colour.getY(vertex), colour.getZ(vertex)).getHexString());
+    return [...seen].sort().join(" ");
+  };
+
+  // mutation: sed -i 's/(id.getX(vertex) === MAT.CAR_PAINT ? panels : trim).push/panels.push/' src/game/present/service-shells.ts
+  // mutation: sed -i 's/makePaintMaterial(0xffffff, CAR_STYLES.pickup.paintFinish)/new THREE.MeshPhysicalMaterial()/' src/game/present/service-shells.ts
+  // mutation: sed -i 's/^      shell.castShadow = !rest.castShadow;/      shell.castShadow = true;/' src/game/present/service-shells.ts
+  it("when the five bodies are read, then their painted panels are drawn by the cars' own paint and their glass, rubber, steel, hazard strips and lamps are not, and each casts one shadow", () => {
+    const paint = makePaintMaterial(0xffffff);
+    const painted: string[] = [];
+    for (const shell of shells["shells"]) {
+      const trim = shell.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+      expect(shell.material.customProgramCacheKey(), `${shell.name}: the paint's program`).toBe(paint.customProgramCacheKey());
+      expect(shell.material.clearcoat, `${shell.name}: its clear coat`).toBe(paint.clearcoat);
+      expect(trim.material.customProgramCacheKey(), `${trim.name}: none of it`).not.toContain("car-paint");
+      expect(shell.geometry.index!.count + trim.geometry.index!.count, `${shell.name}: every triangle once`).toBe(shell.geometry.getAttribute("position").count);
+      expect([shell, trim].filter(({ castShadow }) => castShadow).length, `${shell.name}: shadows`).toBe(1);
+      painted.push(coloursOf(shell));
+      expect(coloursOf(trim), `${trim.name}: its glass or rubber`).toMatch(/18212a|15171a/);
+    }
+    // White; two greens; two yellows; the garage's blue; white and red.
+    expect(painted.join(", ")).toBe("e9ecef, 24553a 2f6b46, b98814 e0a81c, 1f4f8f, c4242b f4f4f2");
+  });
+
+  // mutation: sed -i 's/^      if (car.paintRoughness !== undefined) shell.material.roughness = car.paintRoughness;/      void car.paintRoughness;/' src/game/present/service-shells.ts
+  it("when the paint of the car under a body is scuffed dull, then that body's paint is as dull, and no other's", () => {
+    const car = makeStyled("pickup");
+    car.setPaintRoughness(0.8);
+    shells.update([car], Int32Array.of(0, NONE, NONE, NONE));
+    expect(shells["shells"].slice(0, 2).map(({ material }) => material.roughness).join(), "the bus's and the truck's").toBe("0.8,0.42");
+    shells.update(cars, Int32Array.of(NONE, NONE, NONE, NONE));
+  });
+
+  // mutation: sed -i 's/^        shell.traverse(shownToCamera);/        void shownToCamera;/' src/game/present/service-shells.ts
+  it("when the car a body is on drives off so far that its small parts leave the camera, and another car then becomes that service, then the camera sees every part of the body on it", () => {
+    shells.update(cars, Int32Array.of(NONE, NONE, NONE, 0));
+    const tow = cars[0]!.group.getObjectByName("service-tow")!;
+    tow.traverse((part) => part.layers.disable(0));
+    shells.update(cars, Int32Array.of(NONE, NONE, NONE, 1));
+    let unseen = 0;
+    tow.traverse((part) => void (unseen += part.layers.isEnabled(0) ? 0 : 1));
+    expect(tow.parent, "on car 1").toBe(cars[1]!.group);
+    expect(unseen, "parts the camera does not see").toBe(0);
     shells.update(cars, Int32Array.of(NONE, NONE, NONE, NONE));
   });
 

@@ -27,6 +27,9 @@ const LOCKS = [1, 0.5, 0.25, 0] as const;
 const NO_WAY = -1;
 /** A car in the turn looks this far (m) on, forward or back, before it rolls on. */
 const TURN_LOOK = 0.7;
+/** One with less room than that both ways, midway between two parked cars say, inches on as far as this (m) at this speed (m/s): then it has the room the other way. */
+const INCH_LOOK = 0.2;
+const INCH_SPEED = 0.4;
 /** A turn that takes more stretches of `TURN_LOOK` than this, there and back, is not begun. */
 const TURN_STRETCHES = 48;
 /** Room (m) a turning car leaves to other cars, more in a turn it only thinks through (it does not drive it to the inch), to the kerb and to a person. */
@@ -273,7 +276,7 @@ export class TurnBack {
       else if (seconds - this.wedgedFrom[id]! > FREE_SELF_SECONDS && !faces(heading, self.yaw)) {
         this.side[id] = -this.side[id]!;
         this.wedgedFrom[id] = seconds;
-      }
+      } else this.inch(self, heading, others, out);
       return;
     }
     this.wedgedFrom[id] = seconds;
@@ -281,9 +284,21 @@ export class TurnBack {
     this.roll(self, gear, TURN_SPEED, out);
   }
 
-  /** The most of the lock to its side with which car `id` at `from` gets on in gear `gear` with `room` m to every other; `NO_WAY` when it cannot. Where that takes it into `next`. */
-  private lockThatFits(id: number, from: Pose, heading: number, gear: number, others: readonly AiCar[], room: number): number {
-    for (let at = 0; at < LOCKS.length; at++) if (this.fits(id, from, heading, gear, this.side[id]! * LOCKS[at]!, others, room)) return LOCKS[at]!;
+  /** The last of the room there is in the gear it is in, else it changes gear. */
+  private inch(self: AiCar, heading: number, others: readonly AiCar[], out: DriveInput): void {
+    const gear = this.gear[self.id]!;
+    const lock = this.lockThatFits(self.id, self, heading, gear, others, CAR_ROOM, INCH_LOOK);
+    if (lock === NO_WAY) {
+      this.gear[self.id] = -gear;
+      return;
+    }
+    out.steer = this.side[self.id]! * lock;
+    this.roll(self, gear, INCH_SPEED, out);
+  }
+
+  /** The most of the lock to its side with which car `id` at `from` gets `look` m on in gear `gear` with `room` m to every other; `NO_WAY` when it cannot. Where that takes it into `next`. */
+  private lockThatFits(id: number, from: Pose, heading: number, gear: number, others: readonly AiCar[], room: number, look = TURN_LOOK): number {
+    for (let at = 0; at < LOCKS.length; at++) if (this.fits(id, from, heading, gear, this.side[id]! * LOCKS[at]!, others, room, look)) return LOCKS[at]!;
     return NO_WAY;
   }
 
@@ -325,13 +340,13 @@ export class TurnBack {
     out.throttle = gear * clamp(target / (gear > 0 ? DRIVE.maxFwd : DRIVE.maxRev) + (target - along) * 0.15, 0, 1);
   }
 
-  /** Whether car `id` at `from`, `TURN_LOOK` m further on in gear `gear` with the wheel at `steer`, is still on the road, `room` m clear of every car (or on its way clear of one) and of everybody on foot. Where that is into `next`. */
-  private fits(id: number, from: Pose, heading: number, gear: number, steer: number, others: readonly AiCar[], room: number): boolean {
+  /** Whether car `id` at `from`, `look` m further on in gear `gear` with the wheel at `steer`, is still on the road, `room` m clear of every car (or on its way clear of one) and of everybody on foot. Where that is into `next`. */
+  private fits(id: number, from: Pose, heading: number, gear: number, steer: number, others: readonly AiCar[], room: number, look = TURN_LOOK): boolean {
     const { network, next } = this;
-    const bend = LOCK_PER_M * steer * TURN_LOOK;
+    const bend = LOCK_PER_M * steer * look;
     next.yaw = from.yaw + bend;
-    next.x = from.x + gear * TURN_LOOK * detSin(from.yaw + bend / 2);
-    next.z = from.z + gear * TURN_LOOK * detCos(from.yaw + bend / 2);
+    next.x = from.x + gear * look * detSin(from.yaw + bend / 2);
+    next.z = from.z + gear * look * detCos(from.yaw + bend / 2);
     const junction = Math.floor(this.lane[id]! / HEADING_COUNT);
     const right = (next.x - network.junctionX[junction]!) * rightX(heading) + (next.z - network.junctionZ[junction]!) * rightZ(heading);
     const noseAcross = Math.abs(detSin(next.yaw) * rightX(heading) + detCos(next.yaw) * rightZ(heading));

@@ -2,7 +2,7 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import type { WalkGraph } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY_SECONDS } from "../civilians/civilian-activity.ts";
 import type { PathFinder } from "../civilians/walk-path.ts";
-import { CAR_COP, COPS_PER_CASE, CAR_COP_BACK_REACH, COP_PATROL_SPEED, COP_REPLAN_STEPS, COP_RUN_SPEED, CRIME_HZ, CRIME_STEP_SECONDS, ESCORT_SPEED, CRIME_STREAM, FOOT_COP_COUNT, PATROL_COPS, PATROL_LEG_MAX, PATROL_LEG_MIN, PATROL_PAUSE_SECONDS, PATROL_PAUSE_SPAN, PATROL_RECENT, PATROL_TRIES, STRAIGHT_APPROACH } from "./crime-constants.ts";
+import { CAR_COP, COPS_PER_CASE, CAR_COP_BACK_REACH, COP_PATROL_SPEED, COP_PHONE_SECONDS, COP_REPLAN_STEPS, COP_RUN_SPEED, CRIME_HZ, CRIME_STEP_SECONDS, ESCORT_SPEED, CRIME_STREAM, FOOT_COP_COUNT, PATROL_COPS, PATROL_LEG_MAX, PATROL_LEG_MIN, PATROL_PAUSE_SECONDS, PATROL_PAUSE_SPAN, PATROL_RECENT, PATROL_TRIES, STRAIGHT_APPROACH } from "./crime-constants.ts";
 import type { CaseTable } from "./case-table.ts";
 import { crimeDraw } from "./crime-draw.ts";
 import type { FootWalkers } from "./foot-walkers.ts";
@@ -41,6 +41,8 @@ export class FootCops {
   private readonly downUntil = new Float64Array(FOOT_COP_COUNT);
   /** Per cop: the crowd second until which he is still finding his feet after somebody shook him off. */
   private readonly dazedUntil = new Float64Array(FOOT_COP_COUNT);
+  /** Per cop: the crowd second until which he is on the phone for the tow truck. */
+  private readonly phonesUntil = new Float64Array(FOOT_COP_COUNT);
   /** Per cop: how far (m) from his aim he leaves the sidewalk graph and closes in straight. */
   private readonly straightReach = new Float64Array(FOOT_COP_COUNT).fill(STRAIGHT_APPROACH);
 
@@ -76,6 +78,16 @@ export class FootCops {
   /** Whether cop `cop` is on patrol with no case: one a chase may call. */
   isFree(cop: number): boolean {
     return cop >= 0 && cop < FOOT_COP_COUNT && this.mode[cop] === COP_MODE.patrol && this.caseOf[cop] === -1;
+  }
+
+  /** Cop `cop` phones for the tow truck at crowd second `seconds`. */
+  phone(cop: number, seconds: number): void {
+    this.phonesUntil[cop] = seconds + COP_PHONE_SECONDS;
+  }
+
+  /** How long (s) cop `cop`, on his beat, is still on the phone; 0 or less: he is not. */
+  phoneLeft(cop: number, seconds: number): number {
+    return this.isFree(cop) ? this.phonesUntil[cop]! - seconds : 0;
   }
 
   /** Cop `cop` answers case `caseIndex`. */

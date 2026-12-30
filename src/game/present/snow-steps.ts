@@ -11,6 +11,7 @@ import { LEG_SWING, PAW_FORWARD, PAW_HEIGHT, sitPitchOf } from "./animal-figure.
 import { ANIMAL_SHAPES, type AnimalShape } from "./animal-shapes.ts";
 import { LANDS, LANDS_AT, landsAhead, SETTLE_UNDER } from "./civilian-anim-walk.ts";
 import type { DrawnFloor } from "./civilian-pose.ts";
+import { FIGURE_TIME } from "./dummy-jiggle.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import { type SnowPrinter, SnowPress } from "./snow-press.ts";
 import { FOOTPRINT, FP, KIND, SHOE } from "./snow-tracks.ts";
@@ -80,7 +81,7 @@ const ROW = FEET * FOOT_FLOATS + 6;
 const NOBODY = -1;
 const QUERY = new Float64Array(PQ_SIZE);
 /** What the calls below are told and answer, in slots: a double that crosses a call is boxed. */
-const TOLD = new Float64Array(7);
+const TOLD = new Float64Array(8);
 /** How many strides on the foot is that `comesDown` is asked about; how far (m) the owner went this frame; how far from its last print a foot must be for the next; how high her feet are drawn. */
 const STRIDES = 0;
 const WENT = 1;
@@ -90,6 +91,8 @@ const FEET_AT = 3;
 const SIZE = 4;
 const AHEAD = 5;
 const PAVED = 6;
+/** How far (m) over what she lies on the height is that whoever is laid flat is given: a guest is told the middle of her torso. */
+const THICK = 7;
 /** What a far figure stands still as. */
 const STOOD = { stands: 0, sits: 1, lies: 2 } as const;
 
@@ -104,8 +107,9 @@ const STREET = new Float32Array(1);
 export class CrowdSteps {
   /** How high the street is drawn over the ground, set by whoever draws one: posed feet stand on it. */
   floor: DrawnFloor | null = null;
-  /** How long the frame is (s). */
+  /** How long the frame is by the wall's clock (s), set before `begin`; and by the game's, which slow motion slows. */
   frameSeconds = 0;
+  private gameSeconds = 0;
   private readonly printer: SnowPrinter;
   private readonly rows: Float64Array;
   /** Every part of those who are posed low, by dummy slot; whose each slot is, and whether any of her lies in the snow. */
@@ -126,9 +130,11 @@ export class CrowdSteps {
     this.slotLow = new Uint8Array(slots);
   }
 
-  /** Whether snow lies: with none every foot is forgotten. */
+  /** Whether anybody's feet are to be asked: with no snow each is forgotten, and while the game is paused each stays as it is. */
   begin(): boolean {
     if (MATERIAL_SNOW.value > 0) {
+      if (FIGURE_TIME.walk === 0) return false;
+      this.gameSeconds = this.frameSeconds * FIGURE_TIME.walk;
       const agains = this.printer.agains ?? 0;
       this.isAgain = agains !== this.agains;
       this.agains = agains;
@@ -163,7 +169,7 @@ export class CrowdSteps {
     this.goOn(first);
     const speed = DRAWN[DRAWN_AT.speed]!;
     const isLate = rows[first + OWNER.gone]! > Math.max(LATEST, LATEST_SECONDS * speed);
-    const planted = isLate ? Infinity : PLANTED_SPEED * this.frameSeconds + PLANTED_SHARE * TOLD[WENT]!;
+    const planted = isLate ? Infinity : PLANTED_SPEED * this.gameSeconds + PLANTED_SHARE * TOLD[WENT]!;
     TOLD[APART] = isLate ? 0 : SAME_SPOT;
     rows[first + OWNER.yaw] = NaN;
     for (let foot = 0; foot < 2; foot++) {
@@ -172,7 +178,7 @@ export class CrowdSteps {
       const moved = hypot2(_at.x - rows[at + FOOT.wasX]!, _at.z - rows[at + FOOT.wasZ]!);
       rows[at + FOOT.wasX] = _at.x;
       rows[at + FOOT.wasZ] = _at.z;
-      if (moved <= planted) this.plant(first, foot, mesh, index);
+      if (moved < planted) this.plant(first, foot, mesh, index);
     }
     mesh.partPose(index, TORSO, _at, _turn);
     TOLD[FEET_AT] = poses.feetY[row]!;
@@ -280,7 +286,9 @@ export class CrowdSteps {
     FOOTPRINT[FP.wide] = LAID.halfWidth * size;
     FOOTPRINT[FP.long] = LAID.halfLength * size;
     FOOTPRINT[FP.side] = 1;
+    TOLD[THICK] = PARTS[TORSO].h[2] * size;
     this.put(poses.feetY, row, first, KIND.box);
+    TOLD[THICK] = 0;
   }
 
   /** The owner of the row at `first` is where `DRAWN` has her: how far she went is told in `TOLD` and added to her way. */
@@ -294,7 +302,7 @@ export class CrowdSteps {
     const isJoined = went < JUMPED;
     TOLD[WENT] = isJoined ? went : 0;
     rows[first + OWNER.gone] = isJoined ? rows[first + OWNER.gone]! + went : 0;
-    rows[first + OWNER.still] = went === 0 ? rows[first + OWNER.still]! + this.frameSeconds : 0;
+    rows[first + OWNER.still] = went === 0 ? rows[first + OWNER.still]! + this.gameSeconds : 0;
   }
 
   /** Whether whoever stands still, `stood` telling how, is to press anew: she has come here, turned, stood up or sat down, or her prints were lost. */
@@ -423,7 +431,7 @@ export class CrowdSteps {
     QUERY[PQ_Z] = z;
     QUERY[PQ_Y] = feetY + 1;
     heightInto(activeGround(), QUERY);
-    if (feetY - QUERY[PQ_Y]! <= OFF_GROUND) this.lay(foot, kind);
+    if (feetY - QUERY[PQ_Y]! <= OFF_GROUND + TOLD[THICK]!) this.lay(foot, kind);
   }
 
   /** Whether `FOOTPRINT` is another place than the last print of the foot at `foot`, by as much as `TOLD` says, or points another way. */

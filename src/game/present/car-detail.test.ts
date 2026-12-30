@@ -7,6 +7,7 @@ import { BEHIND_GLASS, PART_KIND, type PartSeat } from "../vehicle/part-geometry
 import { PartBatch } from "../vehicle/part-batch.ts";
 import { paint } from "../vehicle/test-support.ts";
 import { CarDetail, DETAIL_LEVELS, PHONE_LEVEL } from "./car-detail.ts";
+import { ServiceShells } from "./service-shells.ts";
 
 /** A 50 degree lens at the origin looking down +z; cars stand on the axis at the given distance. */
 function stage(fov = 50): { camera: THREE.PerspectiveCamera; detail: CarDetail; car(at: number, style?: CarStyleId): DeformableCar } {
@@ -111,6 +112,29 @@ describe("given a car and the farthest rung (small parts beyond 35 m, only the b
     expect(batch.casters.reduce((n, m) => n + m.count, 0), "its shadow caster stays in the batch").toBe(1);
     for (const part of probe.flushCasters) expect(meshes.includes(part), "a flush part left the camera").toBeTruthy();
   });
+});
+
+describe("given a pickup that is the bus and then each other city vehicle", () => {
+  const SERVICES = ["bus", "truck", "sweeper", "tow", "ambulance"];
+  // mutation: sed -i 's/ || o.name === "panel" || o.name.startsWith(SERVICE_BODY)) return;/ || o.name === "panel") return;/' src/game/present/car-detail.ts
+  // mutation: sed -i 's/ || o.name === LIGHT_BAR || o.name.startsWith(SERVICE_BODY) || / || o.name === LIGHT_BAR || /' src/game/present/car-detail.ts
+  for (const at of [40, 100]) {
+    test(`when it stands ${at} m away, then every mesh of its body is still drawn: panels, windows, trim and the lamps that burn`, () => {
+      const { camera, detail, car } = stage();
+      const shells = new ServiceShells();
+      const probe = car(at, "pickup");
+      for (const [service, name] of SERVICES.entries()) {
+        shells.update([probe], Int32Array.from([0, 1, 2, 3], (n) => (n === service ? 0 : -1)), 0, name === "ambulance" ? 0 : -1);
+        const body = (): string => drawn(probe, camera).filter((mesh) => mesh.name.startsWith("service-")).map((mesh) => mesh.name).join(", ");
+        const near = body();
+        expect(near, "the control: panels and trim").toContain(`service-${name}, service-${name}-trim`);
+        detail.update([probe], camera, null, null);
+        expect(detail.isMid(probe) && detail.isFar(probe) === at > 75, "the control: the car is cut").toBe(true);
+        expect(body(), name).toBe(near);
+        detail.update([probe], camera, probe, null);
+      }
+    });
+  }
 });
 
 describe("given a car 100 m away", () => {
