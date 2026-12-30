@@ -122,7 +122,7 @@ describe("given a clip watched alone whose head-on throws both drivers", () => {
     setGround(null);
   });
 
-  // mutation: sed -i 's/^    turn.multiply(FACE_TO_LENS);$//' src/game/present/ragdoll-pool.ts
+  // mutation: sed -i 's/^  turn.multiply(FACE_TO_LENS);$//' src/game/present/ragdoll-body.ts
   it("when his eyes are taken, then from the first moments after the launch on the camera is in his face, turned as his head is while he tumbles, and never under the ground", () => {
     const seen = { faces: 1, off: 0, low: Infinity, up: 1 };
     show.reel.nextEyes();
