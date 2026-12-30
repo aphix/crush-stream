@@ -1542,6 +1542,69 @@
     }
   },
   {
+    "name": "event_news",
+    "description": "something happened that people will talk about. Applied by ai/civilians/society-rumors.ts#hearNews.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_newsAt",
+    "description": "where the news happened. Applied by ai/civilians/civilian-events.ts#queueEvents.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_newsWho",
+    "description": "who did what the news is about. Applied by ai/civilians/civilian-events.ts#queueEvents.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
     "name": "event_outOfCar",
     "description": "someone was put out of a car, or left it in the road. Applied by ai/civilians/society-out-of-car.ts#applyOutOfCar, ai/civilians/society-alarm.ts#alarmAt.",
     "parameters": {

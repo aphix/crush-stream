@@ -314,7 +314,21 @@ export const EVENT_KINDS = {
   sweepOut: { about: "a resident drives the city's street sweeper out", remark: null, brain: [TOW_OUT] },
   // The dog of somebody under arrest
   cuffed: { about: "someone out with a dog has the cuffs on, before she is led away", remark: null, brain: ["ai/civilians/society-dog-walks.ts#slipLeash"] },
+  // Rumors: the three go together
+  news: { about: "something happened that people will talk about", remark: null, brain: ["ai/civilians/society-rumors.ts#hearNews"] },
+  newsWho: { about: "who did what the news is about", remark: null, brain: [`${EVENTS}queueEvents`] },
+  newsAt: { about: "where the news happened", remark: null, brain: [`${EVENTS}queueEvents`] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
+
+type NewsRow = Row & { readonly words: string; readonly fame: 1 | 2 | 3 | 4 | 5; readonly tone: "good" | "funny" | "bad" };
+
+/**
+ * What people talk about (`putNews`, `society-rumors.ts`; `CivilianCrowd.raiseNews` from the engine). `words` follow the name of who did it ("somebody" when nobody knows), `{place}` is where; `fame`: how much there is to tell
+ * (5: the talk of the town for days, 1: gone as soon as anything else happens); `tone`: how people take it, and what they think of whoever did it.
+ */
+export const NEWS_KINDS = {
+  hurtSomebody: { about: "a player ran down, shot or knocked out somebody", words: "hurt somebody near {place}", fame: 5, tone: "bad" },
+} as const satisfies Readonly<Record<string, NewsRow>>;
 
 /**
  * The life log's codes and the mood code each leaves; walks are logged from `VISIT_BASE` on, coded after these. `stress` is what it does to her nerves: the share of the way to the end of her rope (over 0), or back to
