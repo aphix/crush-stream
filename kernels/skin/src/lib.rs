@@ -11,6 +11,9 @@ mod tyre;
 // The cage fit's plan raster and plan field (cage-fields.ts).
 mod cage;
 
+// The leaves of a car's proxy in the dummies' world (ragdoll-proxy.ts).
+mod proxy;
+
 // deform-rig.ts `ARCH_YIELD`: an arch vertex's plan travel (m) off its plant at which the plant has let go.
 const ARCH_YIELD: f64 = 0.15;
 // deform-rig.ts `SKIN_COUNT_BITS`, `SKIN_COUNT_MASK`, `SKIN_LEVER_STEPS`: how `skinN` packs a point's cluster count and lever share.

@@ -47,6 +47,7 @@ const HOT = {
   "src/game/present/feed-signs/feed-sign-art.ts": ["update", "lightLamp"],
   "src/game/engine/engine-input.ts": ["footResetDue"],
   "src/game/vehicle/cage-kernel.ts": ["rasteriseInKernel", "planFieldInKernel"],
+  "src/game/present/proxy-kernel.ts": ["leavesInKernel"],
   "src/game/net/body-codec.ts": ["clearBodyFrame", "addBodyRecord", "addHidden", "writeBodyFrame", "readBodyFrame", "copyBodyFrame", "writeFoot", "readFoot", "recordBytes", "recordIsSound", "packArms", "heldOfArms", "shotsOfArms"],
   "src/game/net/body-wire.ts": ["send", "take", "sendFoot", "takeFoot"],
   "src/game/engine/openworld-players.ts": ["clearRows", "standIn", "hearFoot", "step", "strike", "stagger", "writeRecords", "feed", "away", "obey", "footOut", "sightOf", "refreshLooks", "lookHash", "placeOf", "setOwnWeapon", "noteShot", "noteSip", "harm", "says", "seatFree", "readArms", "holdAt", "seenSpeedOf", "anyAbove"],
