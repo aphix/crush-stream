@@ -210,13 +210,11 @@ export function moveAsOneBody(car: DeformableCar, rows: Float64Array, o: number)
   const w = rows[o + BODY_W]!;
   const cx = rows[o + BODY_X]!;
   const cz = rows[o + BODY_Z]!;
+  car.velocity.x = vx;
+  car.velocity.z = vz;
   car.angular.y = w;
   const wx = car.angular.x;
   const wz = car.angular.z;
-  // The row's speed is the lifted centre's but for its pitch and roll (`carRow` takes them out): left out, a pitching monster gained its spin times its lift every slice it was pressed.
-  const { y: lift } = car.deform.liftOffset;
-  car.velocity.x = vx - wz * lift;
-  car.velocity.z = vz + wx * lift;
   const masses = car.deform.masses;
   let heights = 0;
   let weight = 0;
