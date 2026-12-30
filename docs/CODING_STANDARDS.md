@@ -305,6 +305,9 @@ them (`the standings board lists the winner first`, not `sortStandings returns i
 Every `expect` carries a message naming the thing checked when the matcher's own failure text would not (`expect(car.speed,
 "speed after the crash")`).
 
+A test is tied to behaviour, never to one implementation: it must survive a rewrite of the inside. No mutation recipes (`// mutation: sed ...`)
+in tests: they copy the source, go stale and prove only that one line. See a new test fail once before the fix goes in; that is enough.
+
 ### Parametrize same-shaped cases
 
 When several tests share the same body and differ only by inputs and expected outputs, drive them from an array of
