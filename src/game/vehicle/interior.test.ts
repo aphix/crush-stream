@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import * as THREE from "three";
 import { beltY, floorY } from "./car-lines.ts";
-import { makeRoofGeometry } from "./car-greenhouse-mesh.ts";
+import { makeGreenhouseFrame, makeRoofGeometry } from "./car-greenhouse-mesh.ts";
 import { roofAt } from "./car-mesh.ts";
 import { DeformableCar } from "./car.ts";
 import { CAR_STYLE_IDS, CAR_STYLES, drawnStyle, type BodyStyle, type CarStyleId } from "./car-variants.ts";
@@ -668,6 +668,39 @@ describe("given every style's cabin as its glass shows it", () => {
         expect(inner, `${id} door ${sign}: an inner face`).toBeGreaterThan(0);
       }
     }
+  });
+
+  // mutation: sed -i '/^  if (source === "drawn") trimFrameInside(/d' src/game/vehicle/car-chassis-mesh.ts
+  // mutation: sed -i 's/^const FACES_CABIN = 0.3;/const FACES_CABIN = -2;/' src/game/vehicle/car-chassis-mesh.ts
+  test("when a painted windshield post is met by a look from the driver's eyes, then it is dark cabin trim, both posts; by a look from the street beside it, it is the car's paint", () => {
+    const seen: string[] = [];
+    for (const id of CAR_STYLE_IDS) {
+      const style = drawnStyle(CAR_STYLES[id]);
+      if (style.blackout?.a !== undefined) continue;
+      seen.push(id);
+      const body = new THREE.Mesh(makeChassisGeometry(style), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+      const primer = body.geometry.getAttribute(PRIMER_ATTRIBUTE);
+      const toneFrom = (eye: THREE.Vector3, at: THREE.Vector3): number => {
+        const [hit] = new THREE.Raycaster(eye, at.clone().sub(eye).normalize()).intersectObject(body);
+        must(hit?.face, `${id}: a look at the post meets the body`);
+        return Math.min(...[hit.face.a, hit.face.b, hit.face.c].map((v) => primer.getX(v)));
+      };
+      const { hip, recline } = driverSeat(style);
+      const eye = new THREE.Vector3(hip.x, hip.y + 0.79 * Math.cos(recline), hip.z - 0.79 * Math.sin(recline) + 0.14);
+      const posts = makeGreenhouseFrame(style).filter((part) => part.name === "a");
+      expect(posts.length, `${id}: windshield posts`).toBe(2);
+      for (const post of posts) {
+        // Its middle section's own middle: a bent post passes its box's by.
+        const points = Array.from({ length: post.getAttribute("position").count }, (_, v) => new THREE.Vector3().fromBufferAttribute(post.getAttribute("position"), v));
+        const height = new THREE.Box3().setFromPoints(points).getCenter(new THREE.Vector3()).y;
+        const nearest = Math.min(...points.map((p) => Math.abs(p.y - height)));
+        const section = points.filter((p) => Math.abs(p.y - height) < nearest + 0.04);
+        const middle = new THREE.Box3().setFromPoints(section).getCenter(new THREE.Vector3());
+        expect(toneFrom(eye, middle), `${id}: the post at x ${middle.x.toFixed(2)} from the driver's eyes`).toBe(CABIN_TRIM);
+        expect(toneFrom(new THREE.Vector3(Math.sign(middle.x) * 4, middle.y, middle.z), middle), `${id}: the same post from the street`).toBe(0);
+      }
+    }
+    expect(seen.length, `styles with painted posts: ${seen.join()}`).toBeGreaterThanOrEqual(4);
   });
 
   /** A drawn interior point may stand this far (m) past a pane or the roof line before it shows through: the glass's own thickness. */
