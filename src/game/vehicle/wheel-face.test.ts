@@ -10,7 +10,7 @@ import { bleedAfterSlide, type DeformableCar } from "./car.ts";
 import { ACC, bindBody, GRIP, HELD, N, R, TYRE, _x } from "./car-air-body.ts";
 import { ROW_WHEEL } from "./car-air-points.ts";
 import { applyDrive, COAST, idleDrive, type DriveInput } from "./car-drive.ts";
-import { FINE_HZ, GRAVITY } from "../kernel/constants.ts";
+import { FINE_HZ, FRAME_HZ, GRAVITY, QUIET_HZ } from "../kernel/constants.ts";
 import { DT } from "./test-support.ts";
 import { CLASSES, enginePull, HANDLING, type VehicleClassId } from "./vehicle-classes.ts";
 import { climbFace, openFaces } from "./wheel-face.ts";
@@ -79,8 +79,8 @@ type Crossing = { world: CrashWorld; sedan: DeformableCar; truck: DeformableCar;
 
 /** The game's two step lengths: the fine one, and one a device that cannot keep up takes, cut in up to three slices in a hit. */
 const STEPS = [
-  { it: "1/240 s", stepsAFrame: 4, step: 1 / 240 },
-  { it: "1/80 s", stepsAFrame: 1, step: 1 / 80 },
+  { it: `1/${FINE_HZ} s`, stepsAFrame: FINE_HZ / FRAME_HZ, step: SLICE },
+  { it: `1/${QUIET_HZ} s`, stepsAFrame: 1, step: 1 / QUIET_HZ },
 ];
 /** A truck can hang against the sedan's side for up to 3 s before its tyres have it up. */
 const OVER_S = 4;
