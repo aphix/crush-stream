@@ -3,7 +3,7 @@ import { wrapPi } from "../kernel/scalar.ts";
 import { PREFABS, type PrefabId } from "./catalog.ts";
 import { CHEVRON_GAP, CHEVRON_RUN, CHEVRON_SLOTS, CHEVRON_STANDOFF, CHEVRON_TURN, PREFAB, SCENERY_ARM, type SceneryArm } from "./constants.ts";
 import { junctionsOf } from "./junctions.ts";
-import { ALONG_BOTH } from "./track-schema.ts";
+import { ALONG_BOTH, type TrackJson } from "./track-schema.ts";
 import { SCENERY_ASSETS } from "./scenery-assets/index.ts";
 import { assetScale } from "./scenery-assets/pick.ts";
 import { placeScenery } from "./scenery.ts";
@@ -230,6 +230,56 @@ function placeChevrons(track: Track, out: Placed[]): void {
 /** Index in `SCENERY_ASSETS` of each asset id: what an authored placement's `asset` names. */
 const ASSET_INDEX: ReadonlyMap<string, number> = new Map(SCENERY_ASSETS.map((row, index) => [row.id, index]));
 
+function placeWritten(track: Track, p: TrackJson["props"][number]): Placed {
+  if (p.asset !== undefined) {
+    const asset = ASSET_INDEX.get(p.asset)!;
+    const [sx, sy, sz] = p.size ? p.size : assetScale(SCENERY_ASSETS[asset]!, 1);
+    return { prefab: p.prefab, x: p.x, y: standY(track, p.x, p.z), z: p.z, yaw: p.yaw, sx: sx * p.scale, sy: sy * p.scale, sz: sz * p.scale, asset };
+  }
+  const size = PREFABS[p.prefab].size;
+  const s = p.scale;
+  return {
+    prefab: p.prefab,
+    x: p.x,
+    y: standY(track, p.x, p.z),
+    z: p.z,
+    yaw: p.yaw,
+    sx: (p.size ? p.size[0] / size[0] : 1) * s,
+    sy: (p.size ? p.size[1] / size[1] : 1) * s,
+    sz: (p.size ? p.size[2] / size[2] : 1) * s,
+    style: p.style,
+    stairs: p.stairs,
+  };
+}
+
+/** The props drawn past the course (`environment.beyond`): on no list of its own props, one draw a kind however far apart they stand. */
+export function placeBeyond(track: Track): Placed[] {
+  return (track.json.environment.beyond?.props ?? []).map((prop) => ({ ...placeWritten(track, prop), far: true }));
+}
+
+/** A slab may lie this far (m) onto a road's edge. */
+const PAVING_OVER_ROAD = 0.05;
+const SLAB_POINTS = [-0.5, 0, 0.5].flatMap((across) => [-0.5, 0, 0.5].map((along) => [across, along] as const));
+
+function slabPoints(slab: Placed): { x: number; z: number }[] {
+  const [width, , length] = PREFABS[slab.prefab].size;
+  const cos = detCos(slab.yaw);
+  const sin = detSin(slab.yaw);
+  return SLAB_POINTS.map(([across, along]) => {
+    const u = across * width * slab.sx;
+    const v = along * length * slab.sz;
+    return { x: slab.x + u * cos + v * sin, z: slab.z - u * sin + v * cos };
+  });
+}
+
+/** `drawn` without the paving slabs that lie on a street past the course: a sidewalk is open where one leaves. */
+export function openToBeyond(track: Track, drawn: readonly Placed[]): readonly Placed[] {
+  const streets = track.json.environment.beyond?.streets ?? [];
+  const onStreet = ({ x, z }: { x: number; z: number }): boolean =>
+    streets.some(({ path, width }) => segDist(x, z, path[0]!.x, path[0]!.z, path[path.length - 1]!.x, path[path.length - 1]!.z) < width / 2 - PAVING_OVER_ROAD);
+  return drawn.filter((prop) => prop.prefab !== PREFAB.sidewalk || !slabPoints(prop).some(onStreet));
+}
+
 /**
  * The course's authored props, in order: `props` as written, then `along` repeats (beside the race
  * loop, or a traffic route's centreline with `route`; copies on any other road, beside a bridge
@@ -243,28 +293,7 @@ function placeAuthored(track: Track): Placed[] {
   const pt = blankPoint();
   const corridors = track.paths();
 
-  for (const p of json.props) {
-    if (p.asset !== undefined) {
-      const asset = ASSET_INDEX.get(p.asset)!;
-      const [sx, sy, sz] = p.size ? p.size : assetScale(SCENERY_ASSETS[asset]!, 1);
-      out.push({ prefab: p.prefab, x: p.x, y: standY(track, p.x, p.z), z: p.z, yaw: p.yaw, sx: sx * p.scale, sy: sy * p.scale, sz: sz * p.scale, asset });
-      continue;
-    }
-    const size = PREFABS[p.prefab].size;
-    const s = p.scale;
-    out.push({
-      prefab: p.prefab,
-      x: p.x,
-      y: standY(track, p.x, p.z),
-      z: p.z,
-      yaw: p.yaw,
-      sx: (p.size ? p.size[0] / size[0] : 1) * s,
-      sy: (p.size ? p.size[1] / size[1] : 1) * s,
-      sz: (p.size ? p.size[2] / size[2] : 1) * s,
-      style: p.style,
-      stairs: p.stairs,
-    });
-  }
+  for (const p of json.props) out.push(placeWritten(track, p));
 
   const nodeS = (i: number, field: string): number => {
     const s = track.nodeS[i];

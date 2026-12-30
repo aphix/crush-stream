@@ -109,19 +109,27 @@ export class NatureMaterial extends THREE.MeshStandardMaterial {
 export const LEAF_CELL = 0.42;
 export const LEAF_DARK = 0.7;
 export const LEAF_BRIGHT = 1.15;
+/** Bark flakes: patches this wide and tall (m), their edge over this band of the noise (0 to 1), and what the bark's colour is multiplied by inside one and between them. */
+export const BARK_FLAKE = { across: 0.2, tall: 0.42, from: 0.42, to: 0.58, dark: [0.66, 0.7, 0.62], light: [1.14, 1.12, 1.1] } as const;
 /** A leaf card's atlas cuts it at this alpha. */
 export const LEAF_ALPHA_TEST = 0.45;
 
-/** The leaf clump pattern at a world point (0-1): value noise over two planes. Needs `natureNoise`. */
+/** The leaf clump pattern and the bark's flakes at a world point (0-1), each value noise over two planes; the flakes' two stand upright and cross, so one of them runs round every side of a trunk. Needs `natureNoise`. */
 const LEAF_FUNCTIONS = /* glsl */ `
 float leafClumpAt(vec3 world) {
   vec3 p = world / ${LEAF_CELL.toFixed(2)};
   return 0.5 * natureNoise(p.xz + 0.71 * p.y) + 0.5 * natureNoise(1.9 * p.zy + 3.1);
+}
+float barkFlakeAt(vec3 world) {
+  vec3 p = world / vec3(${BARK_FLAKE.across.toFixed(2)}, ${BARK_FLAKE.tall.toFixed(2)}, ${BARK_FLAKE.across.toFixed(2)});
+  return 0.5 * natureNoise(vec2(p.x + p.z, p.y)) + 0.5 * natureNoise(vec2(p.x - p.z, 1.9 * p.y + 3.1));
 }`;
 
-/** Leaf fragments: clumps of light and dark leaves. */
+/** Leaf fragments: clumps of light and dark leaves; bark fragments, where the tier draws the detail: flakes. Before the normal's chunks, which lay the snow over them. */
 const LEAF_FRAGMENT = /* glsl */ `if (int(vMaterialAttribute + 0.5) == ${MAT.CONIFER_FOLIAGE}) {
   diffuseColor.rgb *= mix(${LEAF_DARK.toFixed(2)}, ${LEAF_BRIGHT.toFixed(2)}, leafClumpAt(vNatureWorld));
+} else if (uNatureLook > 0.5 && int(vMaterialAttribute + 0.5) == ${MAT.TREE_BARK}) {
+  diffuseColor.rgb *= mix(${vec3(BARK_FLAKE.dark)}, ${vec3(BARK_FLAKE.light)}, smoothstep(${BARK_FLAKE.from.toFixed(2)}, ${BARK_FLAKE.to.toFixed(2)}, barkFlakeAt(vNatureWorld)));
 }`;
 /** The leaf atlas cuts leaf fragments only: bark, soil and the pit keep full alpha whatever their uv. */
 const LEAF_MAP = /* glsl */ `#ifdef USE_MAP
@@ -147,8 +155,7 @@ export class LeafMaterial extends NatureMaterial {
         shader.fragmentShader = shader.fragmentShader
           .replace("void main() {", `${LEAF_FUNCTIONS}\nvoid main() {`)
           .replace("#include <map_fragment>", LEAF_MAP)
-          .replace("#include <normal_fragment_begin>", LEAF_NORMAL)
-          .replace("#include <lights_physical_fragment>", `${LEAF_FRAGMENT}\n#include <lights_physical_fragment>`);
+          .replace("#include <normal_fragment_begin>", `${LEAF_FRAGMENT}\n${LEAF_NORMAL}`);
       },
       key: () => "leaf-look",
       node: LEAF_NODE_PATCH,
