@@ -302,9 +302,10 @@ describe("given a car whose engine still runs after a crash", () => {
     atRate(0.05, () => engine.advance(4, { frameDt: FRAME }));
     expect(engine["smokeLeft"][at], "seconds left to burn after 0.2 s of its own").toBeGreaterThan(1.5);
     plume.mockClear();
-    engine.advance(1, { frameDt: FRAME });
+    // Held at full speed: the sandbox's own crash would slow it again.
+    atRate(1, () => engine.advance(1, { frameDt: FRAME }));
     expect(plume.mock.calls.length, "puffs in the next second").toBeGreaterThanOrEqual(8);
-    engine.advance(2, { frameDt: FRAME });
+    atRate(1, () => engine.advance(2, { frameDt: FRAME }));
     expect(engine["smokeLeft"][at], "burnt out").toBe(0);
   });
 });
