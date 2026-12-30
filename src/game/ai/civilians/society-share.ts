@@ -27,6 +27,7 @@ import { residentDraws } from "./civilian-draws.ts";
 import { cutDwellForDuty, cutDwellForShift, doorTick, onFoot, planLeg } from "./civilian-plan.ts";
 import { ageOf, isNamed, markDirty, type CityState } from "./civilian-state.ts";
 import { dwellTicksOf } from "./needs.ts";
+import { isStorySoon } from "./society-appointments.ts";
 import { isAsleep } from "./society-awake.ts";
 import { boardTicks } from "./civilian-leg.ts";
 import { carSeatOf, dropCarLeg, metresBetweenNodes, rideAlong } from "./society-cars.ts";
@@ -120,11 +121,11 @@ function wishes(state: CityState, other: number, driver: number, tick: number): 
   return true;
 }
 
-/** Whether `other` is about with nothing on, near the door `driver` sets out from: she can be asked along. */
+/** Whether `other` is about with nothing on, near the door `driver` sets out from, and has no story to tell soon: she can be asked along. */
 function canCome(state: CityState, other: number, driver: number, tick: number): boolean {
   if (other === driver || !isDwelling(state, other, tick) || intAt(state, other, RESIDENT_INT.legPurpose) === PURPOSE.busAway || (intAt(state, other, RESIDENT_INT.flags) & NOT_FREE) !== 0 || ageOf(state, other, dayOf(tick, state.startHour)) < ALONE_AGE) return false;
   if (intAt(state, other, RESIDENT_INT.groupKind) !== GROUP.none || intAt(state, other, RESIDENT_INT.charge) !== NO_PLACE || intAt(state, other, RESIDENT_INT.guardian) !== NO_PLACE || intAt(state, other, RESIDENT_INT.act) !== 0) return false;
-  return intAt(state, other, RESIDENT_INT.fightTick) === NEVER_TICK && !isSweeping(state, other, tick) && isNear(state, intAt(state, other, RESIDENT_INT.place), intAt(state, driver, RESIDENT_INT.fromPlace));
+  return intAt(state, other, RESIDENT_INT.fightTick) === NEVER_TICK && !isSweeping(state, other, tick) && isNear(state, intAt(state, other, RESIDENT_INT.place), intAt(state, driver, RESIDENT_INT.fromPlace)) && !isStorySoon(state, other, tick);
 }
 
 /** Ticks the driver would have to wait for `other` to be at the car: 0 when she is there in time, more than `DRIVER_WAITS` when she finds no way. */

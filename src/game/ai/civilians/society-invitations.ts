@@ -11,6 +11,7 @@ import { ageOf, isHomeless, isNamed, markDirty, residentName, type CityState } f
 import { weekdayOf } from "./civilian-story.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { walkInTicks } from "./society-aisle.ts";
+import { isStorySoon } from "./society-appointments.ts";
 import { mindsChildren, paceWith } from "./society-children.ts";
 import { isMourning } from "./society-family.ts";
 import { bondAt, FRIEND_BOND, FRIEND_SLOTS, friendAt } from "./society-friends.ts";
@@ -61,12 +62,12 @@ function setInt(state: CityState, resident: number, field: number, value: number
   state.ints[resident * RESIDENT_INT_STRIDE + field] = value;
 }
 
-/** Whether nothing keeps `resident` at `tick`: she is neither in trouble nor out with others, and has no shift, school or funeral within `hours`. */
+/** Whether nothing keeps `resident` at `tick`: she is neither in trouble nor out with others, has no shift, school or funeral within `hours`, and no story to tell soon. */
 function hasTime(state: CityState, resident: number, tick: number, hours: number): boolean {
   if (!isFreePerson(state, resident) || isKeptAway(state, resident) || intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.busAway || intAt(state, resident, RESIDENT_INT.groupLead) !== NO_PLACE) return false;
   if (intAt(state, resident, RESIDENT_INT.nextDecisionTick) < tick) return false;
   const flags = intAt(state, resident, RESIDENT_INT.flags);
-  if ((flags & FLAG.wanted) !== 0 || isSpokenFor(state, resident, tick, hours)) return false;
+  if ((flags & FLAG.wanted) !== 0 || isSpokenFor(state, resident, tick, hours) || isStorySoon(state, resident, tick)) return false;
   if (intAt(state, resident, RESIDENT_INT.work) === NO_PLACE || (flags & FLAG.laidOff) !== 0) return true;
   return (shiftStartOf(state, resident) - hourOfDay(tick, state.startHour) + HOURS_PER_GAME_DAY) % HOURS_PER_GAME_DAY >= hours;
 }

@@ -51,6 +51,16 @@ export function nextAppointment(state: CityState, resident: number, afterTick: n
   return true;
 }
 
+/** The appointment `isStorySoon` looks at. */
+const soon = newAppointmentSlot();
+/** Nobody goes along with others whose story has an appointment within this: an evening out takes six game hours and more, the walks with it. */
+const STORY_CLEAR_TICKS = 8 * TICKS_PER_GAME_HOUR;
+
+/** Whether a story `resident` has or learns has an appointment too soon after `tick` for her to go along with anybody. */
+export function isStorySoon(state: CityState, resident: number, tick: number): boolean {
+  return nextAppointment(state, resident, tick, soon) && soon.arriveTick < tick + STORY_CLEAR_TICKS;
+}
+
 /** A pupil has lessons of the school's in these hours of a weekday: a story waits for the weekend. */
 const SCHOOL_HOURS = [8, 16] as const;
 /** Whoever is late still joins an appointment in the first part of it, this share of its stay. */
