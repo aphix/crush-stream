@@ -7,14 +7,14 @@ import { must } from "../kernel/must.test-util.ts";
 import { carLookOf, type Rgb, type Scalar } from "../vehicle/car-look-stack.ts";
 import { applyNodePatches } from "../vehicle/material-seam.ts";
 import { HELD } from "../world/openworld/held-items.ts";
-import { type DriverLook, driverLook } from "./driver-look.ts";
+import { type DriverLook, driverLook, FRONT, OUTFIT } from "./driver-look.ts";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
-import { DECAL_FLAT, FABRIC_MAP } from "./dummy-cloth.ts";
+import { DECAL_FLAT, FABRIC, FABRIC_MAP } from "./dummy-cloth.ts";
 import { PAINT_LOOK } from "./dummy-face-paint.ts";
 import { hairEdges } from "./dummy-hair.ts";
 import { provideDummyNodes } from "./dummy-nodes.ts";
 import { MARK } from "./dummy-person.ts";
-import { ARMPIT_RAISE_TO, BONES_ATTRIBUTE, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, PRINT_ATTRIBUTE, RIGHT_ARM, ROLE, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, TORSO } from "./dummy-rig.ts";
+import { ARMPIT_RAISE_TO, BONES_ATTRIBUTE, CAPPED, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, PRINT_ATTRIBUTE, RIGHT_ARM, ROLE, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, TORSO } from "./dummy-rig.ts";
 import { applyDolls, DOLL_LOOK, SKIN_SSS } from "./dummy-shader.ts";
 import { faceReliefMap, printMap } from "./dummy-texture.ts";
 import { type GlslValue, glslProgram } from "./glsl-run.test-util.ts";
@@ -181,11 +181,13 @@ function isFeature([u, v]: Lanes): boolean {
 function sampled(mesh: DummyMesh): { vertex: number; held: Record<string, Lanes> }[] {
   const { geometry } = mesh;
   const flags = mesh["rows"][FLAGS_AT * 4]!;
+  /** A cap's crown is a small shell: read closer. */
+  const everyWorn = (vertex: number): number => ((kinds.getY(vertex) & CAPPED) !== 0 ? 7 : 307);
   const [print, kinds, bones] = [geometry.getAttribute(PRINT_ATTRIBUTE), geometry.getAttribute(KINDS_ATTRIBUTE), geometry.getAttribute(BONES_ATTRIBUTE)];
   const out: { vertex: number; held: Record<string, Lanes> }[] = [];
   for (let vertex = 0, seen = 0; vertex < print.count; vertex++) {
     if (!isDrawn(kinds.getY(vertex), flags)) continue;
-    const every = print.getW(vertex) > 0 ? (isFeature([print.getX(vertex), print.getY(vertex)]) ? 1 : 11) : print.getW(vertex) < 0 ? 47 : isArmpit([bones.getX(vertex), bones.getY(vertex), bones.getZ(vertex)]) ? 13 : vertex < BODY_VERTICES ? 101 : 307;
+    const every = print.getW(vertex) > 0 ? (isFeature([print.getX(vertex), print.getY(vertex)]) ? 1 : 11) : print.getW(vertex) < 0 ? 47 : isArmpit([bones.getX(vertex), bones.getY(vertex), bones.getZ(vertex)]) ? 13 : vertex < BODY_VERTICES ? 101 : everyWorn(vertex);
     if (seen++ % every !== 0) continue;
     out.push({ vertex, held: Object.fromEntries(ATTRIBUTES.map((name) => [name, Array.from({ length: geometry.getAttribute(name).itemSize }, (_, lane) => geometry.getAttribute(name).getComponent(vertex, lane))])) });
   }
@@ -206,7 +208,7 @@ function compared(look: DriverLook, shut = 0) {
   let span = 0;
   const [glsl, graphs] = [glslOf(mesh, () => span), graphsOf(mesh)];
   const worst = { place: 0, normal: 0, colour: 0, finish: 0 };
-  const seen = { points: 0, armpits: 0, painted: 0, openEyes: 0, wetLips: 0, haired: 0, wrapped: 0, splashed: 0 };
+  const seen = { points: 0, armpits: 0, painted: 0, openEyes: 0, wetLips: 0, haired: 0, wrapped: 0, splashed: 0, gloved: 0, knitted: 0 };
   for (const { held } of sampled(mesh)) {
     const vertex = glsl.vertex({ ...held, dolls: SAMPLER.dolls, instanceMatrix: IDENTITY, gl_InstanceID: 0 });
     worst.place = Math.max(worst.place, apart(lanes(vertex("transformed")!), readAt(graphs.place, mesh, held, 0)));
@@ -220,6 +222,9 @@ function compared(look: DriverLook, shut = 0) {
       worst.colour = Math.max(worst.colour, apart(lanes(drawn("diffuseColor")!).slice(0, 3), readAt(graphs.colour, mesh, held, across)));
       worst.finish = Math.max(worst.finish, apart(["dollRoughness", "dollEnv", "dollHeight"].map((name) => Number(drawn(name))), readAt(graphs.finish, mesh, held, across)));
       if (where !== "near") continue;
+      const role = Math.round(held[KINDS_ATTRIBUTE]![0]!);
+      seen.gloved += Number(role === ROLE.SKIN && Number(drawn("dollFabric")) === FABRIC.LEATHER);
+      seen.knitted += Number(role === ROLE.HAIR && Number(drawn("dollFabric")) === FABRIC.JERSEY);
       seen.painted += Number(Number(drawn("faceNearness") ?? 0) > 0);
       const wet = wetAt(drawn("face"), held[PRINT_ATTRIBUTE]!);
       seen.openEyes += Number(wet === "eye");
@@ -268,6 +273,21 @@ describe("given a woman's lofted hair, its GLSL run beside its node graph", () =
     });
     expect(shades[0], "scalp on the parting").toBeGreaterThan(0.9);
     expect(shades[1], "scalp beside it").toBe(0);
+  });
+});
+
+describe("given somebody in a coat, gloves, boots and a knitted cap, the dummy's GLSL run beside its node graph", () => {
+  // mutation: sed -i 's/select(isGloved(scoop), int(pick.SHOES), int(pick.BARE))/int(pick.BARE)/' src/game/present/dummy-nodes.ts
+  it("when a hand and the cap are drawn, then both draw the hand in the boots' leather and the cap knitted, in one colour, roughness, sheen and relief, and with no gloves on and a peaked cap neither", () => {
+    const dressed = person(23, { outfit: OUTFIT.LONG_SLEEVE, front: FRONT.COAT, accent: 0xd9cdb0, hat: 0x6e1f36, knitted: true, gloves: true, boots: 0x33241b }, {});
+    const { worst, seen } = compared(dressed);
+    expect(seen.gloved, "points of the hands in leather").toBeGreaterThan(3);
+    expect(seen.knitted, "points of the cap in jersey").toBeGreaterThan(3);
+    expect(worst.place, "the furthest a vertex is off (m)").toBeLessThan(OFF.place);
+    expect(worst.colour, "the furthest a colour is off").toBeLessThan(OFF.shade);
+    expect(worst.finish, "the furthest a roughness, a sheen or a relief is off").toBeLessThan(OFF.shade);
+    const warm = compared({ ...dressed, gloves: false, knitted: false }).seen;
+    expect([warm.gloved, warm.knitted], "without them").toEqual([0, 0]);
   });
 });
 

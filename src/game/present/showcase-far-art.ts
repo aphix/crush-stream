@@ -6,7 +6,7 @@ import type { PrefabId } from "../world/catalog.ts";
 import { DOOR_FACE, interiorDoors } from "../world/openworld/interior-plan.ts";
 import { homeFrontages } from "../world/openworld/openworld-facade-solids.ts";
 import { AnimalArt } from "./animal-art.ts";
-import { ATTIRE } from "./civilian-art-constants.ts";
+import { ATTIRE_DRAWS } from "./civilian-art-constants.ts";
 import { CivilianArt } from "./civilian-art.ts";
 import { dressOfLook } from "./civilian-dress.ts";
 import type { DriverLook } from "./driver-look.ts";
@@ -62,12 +62,12 @@ function hashWearing(attire: number, woman: number, scratch: DriverLook): number
   throw new Error(`no look wears attire ${attire}`);
 }
 
-/** A look word for each thing a civilian wears, a man's and a woman's, then the foot cops': what the crowd's rows stand in. */
+/** A look word for each thing a resident wears, a man's and a woman's, then the foot cops': what the crowd's rows stand in. */
 function crowdLooks(): number[] {
   const scratch: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
   const looks: number[] = [];
   for (const woman of [0, 1]) {
-    for (const attire of Object.values(ATTIRE)) looks.push(((woman << LOOK.womanShift) | hashWearing(attire, woman, scratch)) >>> 0);
+    for (const attire of new Set(ATTIRE_DRAWS)) looks.push(((woman << LOOK.womanShift) | hashWearing(attire, woman, scratch)) >>> 0);
     looks.push(((woman << LOOK.womanShift) | POLICE_HASH) >>> 0);
   }
   return looks;

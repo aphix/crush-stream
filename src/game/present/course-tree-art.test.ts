@@ -44,7 +44,7 @@ function leafPoints(pieces: readonly Piece[]): { y: number; out: number }[] {
 }
 
 describe("given the trees a race course draws, whose colliders are the tree prop's whatever they look like", () => {
-  // mutation: sed -i 's/\[0, 3.1, 0, 1.75, 1.6, 1.75, LINDEN_LEAVES\[4\]\]/[0, 6.1, 0, 1.75, 1.6, 1.75, LINDEN_LEAVES[4]]/' src/game/present/course-tree-art.ts
+  // mutation: sed -i 's/\[0, 3.2, 0, 1.9, 1.7, 1.9, LINDEN_LEAVES\[4\]\]/[0, 6.2, 0, 1.9, 1.7, 1.9, LINDEN_LEAVES[4]]/' src/game/present/course-tree-art.ts
   for (const look of TREE_LOOKS) {
     it(`when a ${look} is read at the height a car meets its crown, then its leaves reach there, and it stands no taller than its box by more than ${TALLEST} times`, () => {
       const points = leafPoints(courseTreePieces(skinOf(look)));
