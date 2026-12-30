@@ -6,6 +6,7 @@ import { PREFABS } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
 import { HOP } from "../ai/openworld-crime/hurdles.ts";
 import type { Geometry } from "../world/openworld/openworld-layout.ts";
+import { STOOP } from "../world/openworld/openworld-facade-solids.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import type { Placed } from "../world/placements.ts";
 import { type ActivityPose, GRIP, gripSide, isAtCarDoor, poseActivity, readCarried } from "./civilian-anim.ts";
@@ -133,15 +134,19 @@ const pose: ActivityPose = {
 /** What her size is taken about: x and z, and how far (0 to 1) it is up on what she sits or lies on. */
 const sizedAbout = new Float64Array(3);
 
+const WHOLE_TREAD = STOOP.tread;
+/** Somebody younger (years) is drawn so much smaller about her root that it stays with the tread her feet are on. */
+const EVEN_CLIMBER = 14;
 const liftX = new Float32Array(1);
 const liftZ = new Float32Array(1);
 const liftY = new Float32Array(1);
 
-/** A spur walker's or sitter's root stands on the tread under where she is DRAWN (`pose.x`, `pose.z`, which the smoothing lags behind her spot), not under her spot: walking down onto her seat and sliding in she stays on the tread she is over, and the hand-over between the two does not step. Off the stoop there she is at the street's height, though her own spot is already on the first tread. */
-function liftAtDrawnSpot(stoops: Stoops): void {
+/** A spur walker's or sitter's root stands on the tread under where she is DRAWN (`pose.x`, `pose.z`, which the smoothing lags behind her spot), not under her spot: walking down onto her seat and sliding in she stays on the tread she is over, and the hand-over between the two does not step. Off the stoop there she is at the street's height, though her own spot is already on the first tread. `evenly`: a grown-up who walks goes up evenly over the whole tread, her feet alone from step to step. */
+function liftAtDrawnSpot(stoops: Stoops, evenly: boolean): void {
   liftX[0] = pose.x;
   liftZ[0] = pose.z;
-  stoops.liftFeet(liftX, liftZ, liftY, 0);
+  if (evenly) stoops.liftFeet(liftX, liftZ, liftY, 0, WHOLE_TREAD);
+  else stoops.liftFeet(liftX, liftZ, liftY, 0);
   pose.y = liftY[0]!;
 }
 
@@ -205,7 +210,7 @@ export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, c
   smoothing.walk(civilian, pose);
   pose.stoops = stoops;
   pose.activity = poses.activity[civilian]!;
-  if (stoops !== null && (pose.onSpur || isSittingOrRising(pose.activity))) liftAtDrawnSpot(stoops);
+  if (stoops !== null && (pose.onSpur || isSittingOrRising(pose.activity))) liftAtDrawnSpot(stoops, !isSittingOrRising(pose.activity) && poses.age[civilian]! >= EVEN_CLIMBER);
   pose.street = 0;
   if (floor !== null) standOnStreet(floor);
   pose.clock = poses.activityClock[civilian]!;

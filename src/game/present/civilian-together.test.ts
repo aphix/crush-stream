@@ -5,6 +5,8 @@ import { STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constan
 import { newCast } from "../ai/civilians/society-scenes.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { hypot2 } from "../kernel/physics-core.js";
+import { DOOR } from "../world/openworld/openworld-facade-solids.ts";
+import { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { emptyPoses } from "./civilian-art.test-util.ts";
 import { type CrowdSight, CivilianArt } from "./civilian-art.ts";
 import { CrowdGaze } from "./civilian-gaze.ts";
@@ -19,6 +21,7 @@ const SETTLED = 1;
 const CORNER = 4;
 const FOREARMS = [3, 5] as const;
 const FEET = [10, 11] as const;
+const CHEST = 0;
 const HEAD = 1;
 /** A heel or a toe this near (m) the ground bears on it: a walker carries his foot only 3 cm over it. */
 const ON_THE_GROUND = 0.003;
@@ -146,6 +149,38 @@ describe("given somebody who pushes a pram", () => {
       }
     }
     expect(farthest, "from a palm to the handle (m)").toBeLessThan(0.06);
+  });
+});
+
+describe("given somebody who goes up or down a house's front steps", () => {
+  // mutation: sed -i 's/^  if (evenly) stoops.liftFeet(/  if (false) stoops.liftFeet(/' src/game/present/civilian-pose.ts
+  it.each([1, -1])("when the way is %i (up, down) at a brisk walk, then the chest goes evenly, not by a jump a step", (up) => {
+    const PACE = 1.6;
+    const street = new Street(1);
+    const { poses, art } = street;
+    art.stoops = new Stoops([{ x: 0, z: 0, yaw: 0, depth: 10, style: "federal", storeys: 3, variant: 0 }]);
+    const way = up * PACE;
+    let before = NaN;
+    let most = 0;
+    let climbed = 0;
+    for (let frame = 0; frame < 120; frame++) {
+      poses.x[0] = (up > 0 ? 3.4 : 0.3) - way * frame * FRAME;
+      poses.z[0] = DOOR.across;
+      poses.yaw[0] = (-up * Math.PI) / 2;
+      poses.speed[0] = PACE;
+      poses.stride[0] = PACE * frame * FRAME * STRIDE_RADIANS_PER_METRE;
+      poses.onSpur[0] = 1;
+      art.stoops.liftFeet(poses.x, poses.z, poses.feetY, 0);
+      street.frame();
+      const height = street.point(0, CHEST, new THREE.Vector3(...PARTS[CHEST].c)).y;
+      if (frame > 0) {
+        most = Math.max(most, Math.abs(height - before));
+        climbed += height - before;
+      }
+      before = height;
+    }
+    expect(climbed * up, "control: the metres climbed").toBeGreaterThan(0.6);
+    expect(most, "the chest's most in a frame (m)").toBeLessThan(0.035);
   });
 });
 
