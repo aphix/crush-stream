@@ -46,9 +46,6 @@ export class Ground extends Surface {
   rimmed = false;
   /** The most anything of it grips with now: 1 in the dry, `ICE_GRIP` under a full glaze, `SNOW_GRIP` under snow. */
   slick = 1;
-  /** The glaze and the snow on it (`setFrost`). */
-  ice = 0;
-  snow = 0;
 
   /** Whether a roof keeps rain and snow off the ground at (x, z). */
   isUnderRoof(_x: number, _z: number): boolean {
