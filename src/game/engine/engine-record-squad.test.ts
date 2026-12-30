@@ -231,12 +231,12 @@ describe("given the squad running out of the White House when the clip starts, o
   });
 });
 
-describe("given the squad firing on a parked car and a car run down a guard that the clip leaves out, the clip's own pair crashing 300 m away", () => {
+describe("given the squad firing on a parked car and a car run down a guard that the clip leaves out, the clip's own pair crashing 3 km away", () => {
   let run: Run;
   let frames: ReplayFrame[];
   beforeAll(() => {
     const post = guardPost();
-    run = race({ x: post.x + 300, z: post.z + 8 }, 3);
+    run = race({ x: post.x + 3000, z: post.z + 8 }, 3);
     ({ frames } = replay(run));
   });
 
