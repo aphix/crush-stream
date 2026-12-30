@@ -1,17 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
-import { ROOF_SPOT_STRIDE, type OpenWorldMap } from "../../world/openworld/walk-graph.ts";
+import { ROOF_SPOT_STRIDE, SECTOR, type OpenWorldMap } from "../../world/openworld/walk-graph.ts";
 import { packCity, takeCity } from "./city-snapshot.ts";
 import { ADULT_AGE, birthDayFor } from "./civilian-ages.ts";
 import { PLACE_NAMES, STORIES } from "./civilian-cast.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
-import { HISTORY_FIELD, HISTORY_FIELDS, LOG_LINES, NO_PLACE, PURPOSE, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { FLAG, HISTORY_FIELD, HISTORY_FIELDS, LOG_LINES, MAX_PATH_NODES, NO_PLACE, PURPOSE, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { nearestPlaceTo } from "./civilian-map-index.ts";
 import { civilianLine, historyLines, residentNameText, whimSubject } from "./civilian-mood.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { holderOf, SUCCESSIONS } from "./civilian-roles.ts";
 import { runTicks } from "./civilian-run.test-util.ts";
-import { ageOf, isHomeless, type CityState } from "./civilian-state.ts";
+import { ageOf, isHomeless, isNamed, type CityState } from "./civilian-state.ts";
 import { intAt } from "./society.test-util.ts";
 import { createCityState } from "./society.ts";
 
@@ -80,6 +81,52 @@ describe("given the map with a last place that only its own story goes to, and t
   });
 });
 
+describe("given a city with one place alone to be outdoors at", () => {
+  /** Every ten game minutes: no walk with a dog is shorter. */
+  const LOOKS_A_DAY = 144;
+  /** How many dogs' walks of three days, of others than those who live there, pass the door of `name`, the only place of the sector of parks. */
+  function walksPast(name: string): number {
+    const only: OpenWorldMap = { ...map, places: map.places.map((place) => (place.sector === SECTOR.recreation && place.name !== name ? { ...place, sector: SECTOR.transit } : place)) };
+    const state = castOnly(5, only);
+    const door = map.places.find((place) => place.name === name)!.doorNode;
+    const walks = new Set<string>();
+    for (let look = 0; look < LOOKS_A_DAY * 3; look++) {
+      runTicks(state, TICKS_PER_GAME_DAY / LOOKS_A_DAY);
+      for (const resident of everybody(state)) {
+        if (intAt(state, resident, RESIDENT_INT.legPurpose) !== PURPOSE.walkDog || map.places[intAt(state, resident, RESIDENT_INT.home)]!.doorNode === door) continue;
+        const from = resident * MAX_PATH_NODES;
+        if (state.pathNodes.subarray(from, from + intAt(state, resident, RESIDENT_INT.pathCount)).includes(door)) walks.add(`${resident} ${intAt(state, resident, RESIDENT_INT.departTick)}`);
+      }
+    }
+    return walks.size;
+  }
+
+  it("when it is the Okafors' deck, then dogs are walked there; when it is the driving range, then none is", () => {
+    expect(walksPast(PLACE_NAMES.okaforDeck), "past the deck's door").toBeGreaterThan(0);
+    expect(walksPast(PLACE_NAMES.range), "past the range's door").toBe(0);
+  });
+});
+
+describe("given somebody at the house the driving range is on", () => {
+  it("when the place nearest her but her own is asked for, then it is another house, not the range on her roof", () => {
+    const { index } = createCityState(5, map, PEOPLE);
+    const range = map.places.at(-1)!;
+    const house = map.places.findIndex(({ x, z }) => x === range.x && z === range.z);
+    const near = nearestPlaceTo(index, range.x, range.z, house);
+    expect(near).not.toBe(map.places.length - 1);
+    expect(near).toBe(nearestPlaceTo(createCityState(5, smaller, PEOPLE).index, range.x, range.z, house));
+  });
+});
+
+describe("given a new city in which one of the cast suits the tow truck best", () => {
+  it("when the stories have found somebody, then it is none of the cast, and all of them have their own yet", () => {
+    const state = createCityState(5, map, PEOPLE);
+    runTicks(state, TICKS_PER_GAME_HOUR + 1);
+    for (const role of vacant(state)) expect(holderOf(state, role), state.stories[role]!.member.key).toBeGreaterThanOrEqual(state.cast.length);
+    for (const [at, { member }] of state.cast.entries()) expect(isNamed(state, at), member.key).toBe(true);
+  });
+});
+
 describe("given a city saved on its fifth day by a game that had neither the last place nor the stories", () => {
   const saved = castOnly(5, smaller);
   runTicks(saved, 5 * TICKS_PER_GAME_DAY);
@@ -131,24 +178,37 @@ describe("given a city saved on its fifth day by a game that had neither the las
 describe("given a city whose stories have somebody each", () => {
   const state = createCityState(5, map, PEOPLE);
   runTicks(state, TICKS_PER_GAME_HOUR + 1);
-  const [rita, gus] = vacant(state) as [number, number];
+  const [rita] = vacant(state) as [number];
 
-  it("when three weeks go by, then whoever has one never takes a job or loses the home for the rent, and is mostly where the story is told in its hours", () => {
-    let [due, there] = [0, 0];
+  it("when three weeks go by, then whoever has one never takes a job or loses the home for the rent, and is never broke", () => {
     for (let hour = 0; hour < 21 * 24; hour++) {
       runTicks(state, TICKS_PER_GAME_HOUR);
-      for (const role of [rita, gus]) {
+      for (const role of vacant(state)) {
         const holder = holderOf(state, role);
         if (holder === NO_PLACE) continue;
         const { key } = state.stories[role]!.member;
         expect(intAt(state, holder, RESIDENT_INT.work), `${key}, hour ${hour}: a job`).toBe(NO_PLACE);
         expect(isHomeless(state, holder), `${key}, hour ${hour}: no home`).toBe(false);
-        if (role !== rita || hourOfDay(state.nextTick - 1, state.startHour) !== IN_HER_HOURS) continue;
-        due++;
-        if (intAt(state, holder, RESIDENT_INT.legPurpose) === PURPOSE.repoLot) there++;
+        expect(intAt(state, holder, RESIDENT_INT.flags) & FLAG.broke, `${key}, hour ${hour}: broke`).toBe(0);
       }
     }
-    expect(there / due, "share of the afternoons Rita is at her lot").toBeGreaterThan(0.6);
+  });
+
+  it("when two weeks of five cities go by, then Rita is at her lot most afternoons, children to fetch from school and all", () => {
+    let [due, there] = [0, 0];
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const lives = createCityState(seed, map, PEOPLE);
+      runTicks(lives, TICKS_PER_GAME_HOUR + 1);
+      const role = lives.cast.length + STORIES.findIndex(({ key }) => key === "rita");
+      for (let hour = 0; hour < 14 * 24; hour++) {
+        runTicks(lives, TICKS_PER_GAME_HOUR);
+        if (hourOfDay(lives.nextTick - 1, lives.startHour) !== IN_HER_HOURS) continue;
+        const holder = holderOf(lives, role);
+        due++;
+        if (holder !== NO_PLACE && intAt(lives, holder, RESIDENT_INT.legPurpose) === PURPOSE.repoLot) there++;
+      }
+    }
+    expect(there / due, "share of the afternoons").toBeGreaterThan(0.6);
   });
 
   it("when whoever has one dies, then somebody else has it by the evening", () => {

@@ -45,6 +45,9 @@ export function packCity(state: CityState, log: Float64Array): Uint8Array<ArrayB
   return out;
 }
 
+/** What a player is told of a city with less in it than cities have now; the fault itself follows for us. */
+const OLDER_CITY = "This city was saved by an older version of the game and cannot be opened";
+
 /** The parts of `buffer` in their order, the log last, or what is wrong with its lengths. */
 function partsOf(state: CityState, buffer: ArrayBuffer): Numbers[] | string {
   if (buffer.byteLength < HEAD * HEAD_BYTES) return "cut short";
@@ -102,7 +105,7 @@ export function takeCity(state: CityState, bytes: Uint8Array): Float64Array | st
   if (typeof parts === "string") return parts;
   for (const [part, { name, field }] of PARTS.entries()) {
     const fault = field.fault(state, parts[part]!, parts[ROWS]!);
-    if (fault !== null) return `${name}: ${fault}`;
+    if (fault !== null) return field.isShort?.(state, parts[part]!) === true ? `${OLDER_CITY} (${name}: ${fault})` : `${name}: ${fault}`;
   }
   const fault = logFault(parts.at(-1)!);
   if (fault !== null) return fault;
