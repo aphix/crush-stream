@@ -43,7 +43,7 @@ const CHASE_SHOT: Shot = { kind: "chase", mount: 0, angle: 0, seed: 0 };
  * The spectator "Auto" cam: the results reel's shot director (`ShotCam`, the same shot kinds and pool order: an
  * opener, then run-in shots) run live on the watched car. A shot is held until its spot is no longer usable
  * (`ShotCam.usable`, re-asked every `RECHECK` s, and not before `MIN_SHOT` s) or `CINE.maxShot` s (the trackside
- * cam's longest hold), seconds the viewer sees. The next shot's spot is searched over the frames after that decision
+ * cam's longest hold), seconds the viewer sees; a car's metal at its lens ends it at once (`ShotCam.dropInMetal`). The next shot's spot is searched over the frames after that decision
  * (`PICK_BUDGET` a frame, into `next`), then swapped in. A cut onto another car keeps the held shot, on the old car,
  * until the new one's opener is found: car and shot change in one cut. In a jam (`JAM_CARS`) the shots are the wide
  * ones, the high one aimed at the jam's middle and kept over a change of car inside it. The crash cam takes each hit
@@ -98,7 +98,8 @@ export class AutoCam {
     if (this.car !== car) this.turnTo(car);
     this.age += dt;
     this.ask -= dt;
-    if (this.pending === null && this.isDue(car, scene)) {
+    const inMetal = this.cam.dropInMetal(this.film!);
+    if (this.pending === null && (inMetal || this.isDue(car, scene))) {
       const to = scene.cut(car);
       if (to !== car) this.turnTo((car = to));
       this.nextJam = jamRound(car, scene.rivals());

@@ -556,6 +556,18 @@ describe("given the Auto spectator camera (the shot director that cuts between s
     expect(auto.shot, "another shot").not.toBe(shot);
   });
 
+  // mutation: sed -i 's/ && (inMetal || this.isDue(car, scene))/ \&\& this.isDue(car, scene)/' src/game/present/auto-cam.ts
+  it("when a car lands on the lens of a fresh shot, then the shot is over on that frame and the next one is found within half a second", () => {
+    const { camera, auto, cars, step } = jamScene(8);
+    while (auto.shot === null || !auto.cam.found) step(camera);
+    const shot = auto.shot;
+    cars[7]!.group.position.copy(camera.position);
+    step(camera);
+    expect(auto.shot === shot && auto.cam.found, "the shot is still posed").toBe(false);
+    for (let n = 0; n < 0.5 / FRAME; n++) step(camera);
+    expect(auto.shot, "the next shot").not.toBe(shot);
+  });
+
   it("when only seven stand there, then other shots are cut too", () => {
     const { camera, auto, step } = jamScene(7);
     const kinds = new Set<string>();
