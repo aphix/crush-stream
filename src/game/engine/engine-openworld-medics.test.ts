@@ -86,7 +86,10 @@ describe("given an ambulance's crew and the rubbish truck's man in mild weather,
     }
     frame(AMBULANCE.idle, null);
     expect(everybody().filter((look) => look.boots === undefined), "without boots in the frost").toHaveLength(0);
-    for (const look of [worn(0), worn(1), medics.driver]) expect([look.shirt, look.front === FRONT.COAT || look.front === FRONT.HOODIE], "scrubs' colour, closed in front").toEqual([scrubs, true]);
+    for (const look of [worn(0), worn(1), medics.driver]) {
+      expect(look.shirt, "the coat in the scrubs' colour").toBe(scrubs);
+      expect(look.front === FRONT.COAT || look.front === FRONT.HOODIE, "closed in front").toBe(true);
+    }
     medics.isCold = false;
     frame(AMBULANCE.idle, null);
     expect(everybody().filter((look) => look.boots !== undefined), "in boots once it is mild").toHaveLength(0);

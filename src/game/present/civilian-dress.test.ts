@@ -273,7 +273,9 @@ describe("given two thousand crowd looks in the cold, as children and grown up",
       const warm = worn(look, 30, 0);
       for (const wear of [WINTER_WEAR, WEAR.funeral, MARK.mourning]) {
         const inside = worn(look, 30, wear | HOUSE_CLOTHES);
-        expect([inside.outfit, inside.shirt, inside.hat], `outfit, top and cap, wear ${wear}`).toEqual([warm.outfit, warm.shirt, warm.hat]);
+        expect(inside.outfit, `outfit, wear ${wear}`).toBe(warm.outfit);
+        expect(inside.shirt, `top, wear ${wear}`).toBe(warm.shirt);
+        expect(inside.hat, `cap, wear ${wear}`).toBe(warm.hat);
       }
       others += Number(worn(look, 30, WINTER_WEAR).outfit !== warm.outfit);
     }
