@@ -69,7 +69,7 @@ const HOT = {
   "src/game/engine/openworld-things.ts": ["frame", "move", "lower", "land", "settleOnSide", "rest", "ride", "near", "halfHeight", "drop", "idOf", "spotOf"],
   "src/game/net/car-pose.ts": ["carriesWreck", "readCarPose"],
   "src/game/net/net-view.ts": ["drawSnapshots", "wasPlaced", "drawSkinTurns"],
-  "src/game/net/drive-wire.ts": ["writeDrive", "readDrive", "showDrive"],
+  "src/game/net/drive-wire.ts": ["writeDrive", "readDrive", "showDrive", "showRest"],
   "src/game/engine/onfoot-shared.ts": ["knockOwnWalker", "dragOwnWalker"],
   "src/game/present/engine-ragdoll.ts": ["dollMotion", "dragDoll", "shiftDoll", "spawnOf", "removeDummy"],
   "src/game/present/civilian-figure.ts": ["writeFigureMatrix"],

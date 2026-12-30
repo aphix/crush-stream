@@ -18,6 +18,7 @@ const SHARE_STEPS = 15;
 
 /** What of a car the four bytes hold. */
 type Driven = Pick<DeformableCar, "drive" | "airborne" | "wheelsDown">;
+type Moving = Pick<DeformableCar, "drive" | "velocity" | "angular">;
 
 /** `share` (0-1) in half a byte. */
 const packShare = (share: number): number => Math.round(Math.max(0, Math.min(1, share)) * SHARE_STEPS);
@@ -36,6 +37,22 @@ export function writeDrive(w: Writer, car: Driven): void {
 /** Car `index`'s driving off the wire into `out`, as it came. */
 export function readDrive(r: Reader, out: Uint8Array, index: number): void {
   for (let at = index * DRIVE_BYTES; at < (index + 1) * DRIVE_BYTES; at++) out[at] = r.u8();
+}
+
+/** `car` with nobody's foot on a pedal and its tires still: the last word of how it was driven is too old to go on by. Its fall stays: a jump of that is heard as a slam. */
+export function showRest({ drive, velocity, angular }: Moving): void {
+  drive.brake = 0;
+  drive.boostK = 0;
+  drive.drift = 0;
+  drive.throttle = 0;
+  drive.slide = 0;
+  drive.lock = 0;
+  drive.spin = 0;
+  drive.spinSpeed = 0;
+  drive.ebrakeK = 0;
+  velocity.x = 0;
+  velocity.z = 0;
+  angular.set(0, 0, 0);
 }
 
 /** `car` driven as car `index` of `from` is: its lamps, sounds, marks and landing, and its player's bottle, read it as they do on the host. */

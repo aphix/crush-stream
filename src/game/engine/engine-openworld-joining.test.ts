@@ -1,10 +1,12 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, EVENT_TRIPLE } from "../ai/civilians/civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, EVENT_TRIPLE, PLAN_LEAD_TICKS } from "../ai/civilians/civilian-constants.ts";
 import { EVENT_LOG_CAPACITY, POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { setGround } from "../world/ground.ts";
 import { OFF_MENU } from "../world/tracks/index.ts";
 import { SHOT } from "../ai/openworld-traffic/shot-seats.ts";
-import { CITY_STALE_MS, RACE_GONE_MS } from "../net/net-constants.ts";
+import { CITY_STALE_MS, HOST_MISSED_MS, KEYFRAME_EVERY, SEND_HZ } from "../net/net-constants.ts";
+import { SERVICE } from "../ai/civilians/litter-table.ts";
+import { TOW_CAR } from "./engine-openworld-services.ts";
 import { SeatsShotAt } from "./engine-openworld-shot-seats.ts";
 import { course, LateRoom, type Machine } from "./late-room.test-util.ts";
 
@@ -20,6 +22,8 @@ const OLD_SECONDS = 6 * 1440;
 const RUN_DOWN = [3, 9, 14, 22] as const;
 /** Net frames a second. */
 const NET_HZ = 30;
+/** What happens to people in the host's city as a link goes. */
+const HAPPENS = [EVENT_KIND.push, EVENT_KIND.crime, EVENT_KIND.antics, EVENT_KIND.sentHome] as const;
 
 beforeAll(() => void (OFF_MENU as unknown[]).push(course));
 afterAll(() => void (OFF_MENU as unknown[]).splice((OFF_MENU as unknown[]).indexOf(course), 1));
@@ -59,7 +63,7 @@ describe("given a guest at home in his host's city, and a link between the two t
     setGround(null);
   });
 
-  /** Nothing gets through for `seconds`, the pair off each other's peers (`isDropped`) or still on them; halfway through somebody is run down in the host's city. Then 20 s with the link back. */
+  /** Nothing gets through for `seconds`, the pair off each other's peers (`isDropped`) or still on them; just as the link goes a good deal happens to forty people in the host's city. Then 20 s with the link back. */
   async function outage(seconds: number, isDropped: boolean): Promise<void> {
     const [a, b] = [...room.hub.ends.keys()] as [string, string];
     if (isDropped) room.hub.setCut(a, b, true);
@@ -67,9 +71,9 @@ describe("given a guest at home in his host's city, and a link between the two t
       room.hub.impair(a, b, { delay: 1 });
       room.hub.silence(a, b, seconds * 1000);
     }
-    room.step((seconds * NET_HZ) / 2);
-    host.city.raiseEvent(EVENT_KIND.knock, 30);
-    room.step((seconds * NET_HZ) / 2);
+    room.step(2);
+    for (let resident = 20; resident < 60; resident++) host.city.raiseEvent(HAPPENS[resident % HAPPENS.length]!, resident);
+    room.step(seconds * NET_HZ - 2);
     if (isDropped) room.hub.setCut(a, b, false);
     room.step(10 * NET_HZ);
     await room.comesThrough(() => true);
@@ -84,6 +88,15 @@ describe("given a guest at home in his host's city, and a link between the two t
       expect(guest.net.role, isDropped ? "dropped: his part in the room" : "silent: his part in the room").toBe("client");
       expect(guest.net.ownCar, "his car").toBe(seat);
       expect(room.difference(host, guest), "his city and the host's").toBe(null);
+    }
+  });
+
+  // Seen in review, 2026-12-30: from 3.2 to 4.5 s he was in another city than the host's for good.
+  // mutation: sed -i 's/^export const CITY_STALE_MS = 2500;/export const CITY_STALE_MS = 5000;/' src/game/net/net-constants.ts
+  it("when it is dead for 2.4, 3.5 and 4.5 s, then he is in the host's city after each", async () => {
+    for (const seconds of [2.4, 3.5, 4.5]) {
+      await outage(seconds, true);
+      expect(room.difference(host, guest), `after ${seconds} s: his city and the host's`).toBe(null);
     }
   });
 
@@ -111,10 +124,11 @@ describe("given a guest at home in his host's city, and a link between the two t
     expect(await room.comesThrough(() => hasGot(guest)), "the host's city came").toBe(true);
   });
 
-  // mutation: sed -i 's/^export const CITY_STALE_MS = 5000;/export const CITY_STALE_MS = 6500;/' src/game/net/net-constants.ts
-  it("when the time after which he asks for the city again is set beside how far ahead things are told, then it is shorter by half a second at least, and longer than a room's course takes to run out", () => {
-    expect(CITY_STALE_MS).toBeLessThanOrEqual((EVENT_LEAD_TICKS / DECISION_HZ) * 1000 - 500);
-    expect(CITY_STALE_MS).toBeGreaterThan(RACE_GONE_MS);
+  // mutation: sed -i 's/^export const CITY_STALE_MS = 2500;/export const CITY_STALE_MS = 3500;/' src/game/net/net-constants.ts
+  it("when the time after which he asks for the city again is set beside how far ahead things are told, then he has heard the host's whole log before his own city is planned past them, and he was told of the outage before his streets are empty", () => {
+    const toldAhead = (EVENT_LEAD_TICKS - PLAN_LEAD_TICKS) / DECISION_HZ;
+    expect(CITY_STALE_MS / 1000 + KEYFRAME_EVERY / SEND_HZ).toBeLessThanOrEqual(toldAhead);
+    expect(CITY_STALE_MS).toBeGreaterThan(HOST_MISSED_MS);
   });
 });
 
@@ -180,6 +194,20 @@ describe("given a room whose host's city is a game day old, some of its people r
     room.step(NET_HZ);
     expect(shotIn(host), "control: on the host").toBe("9/0:3");
     expect(shotIn(guest), "on the guest's machine").toBe("9/0:3");
+  });
+
+  // mutation: sed -i '/^    this.serviceCars.tellAgain(this.crowd);/d' src/game/engine/engine-openworld.ts
+  it("when the log no longer says which cars are the bus, the trash truck, the sweeper and the tow truck, then a guest who joins knows each of them", async () => {
+    const services = host.director["serviceCars"];
+    for (const [service, car] of [[SERVICE.bus, 5], [SERVICE.truck, 6], [SERVICE.sweeper, 7], [TOW_CAR, 8]] as const) services.tell(host.city, service, car);
+    fillTheLog();
+    const guest = room.add("Zed", 5);
+    guest.net.join("R", "bc");
+    room.step(JOIN_FRAMES);
+    expect(await room.comesThrough(() => hasGot(guest)), "control: the city came").toBe(true);
+    room.step(NET_HZ);
+    const known = guest.director["serviceCars"].carOf;
+    expect([known[SERVICE.bus], known[SERVICE.truck], known[SERVICE.sweeper], known[TOW_CAR]]).toEqual([5, 6, 7, 8]);
   });
 
   // mutation: sed -i 's/^const CITY_WAIT_SECONDS = 4;/const CITY_WAIT_SECONDS = 1e9;/' src/game/engine/engine-openworld-joining.ts

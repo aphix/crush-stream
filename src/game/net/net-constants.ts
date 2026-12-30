@@ -40,8 +40,8 @@ export const INPUT_STALE_MS = 500;
 export const HOST_LOST_MS = 3000;
 /** Client: no word from its host this long (ms) and the player is told that the link is waited for: past what a bad link loses in a row, long before he would think the city has stopped. */
 export const HOST_MISSED_MS = 2000;
-/** Client: after no word from its host this long (ms) the city is asked for again. What happens in it is told `EVENT_LEAD_TICKS` (6 s) ahead: of an outage near that long he hears too late for his city to stay the host's. */
-export const CITY_STALE_MS = 5000;
+/** Client: after no word from its host this long (ms) the city is asked for again. What happens in it is told `EVENT_LEAD_TICKS` (6 s) ahead, but his own city is planned `PLAN_LEAD_TICKS` (2 s) ahead, and the log comes up to a second after the link: of an outage over 3 s he hears too late for his city to stay the host's. */
+export const CITY_STALE_MS = 2500;
 /** Client: no word at all from the host this long (ms of its own frames) as the race state runs out (`RACE_GONE_MS`) means the host is gone, not only out of the city: a live one sends 30 snapshots a second in any mode. */
 export const HOST_QUIET_MS = 1000;
 /** Client: a host heard again after `HOST_QUIET_MS` or more has at least this long (ms) to send his race state before his race mode is judged over: past one keyframe (1 s) and a bit. */
