@@ -33,6 +33,11 @@ export class PowerTable {
     return block >= 0 && this.ints[block]! > tick;
   }
 
+  isAnyDark(tick: number): boolean {
+    for (let block = 0; block < this.blocks; block++) if (this.ints[block]! > tick) return true;
+    return false;
+  }
+
   /** The pole of `block` stands again, or is down. */
   poleStands(block: number, stands: boolean): void {
     this.ints[block] = stands ? 0 : NEVER_TICK;

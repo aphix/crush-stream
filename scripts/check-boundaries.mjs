@@ -434,7 +434,8 @@ const HOT = {
   "src/game/present/ragdoll-loose.ts": ["topUnder"],
   "src/game/present/street-mirror.ts": ["aim", "follow", "draw", "look", "begin", "light", "pictures"],
   "src/game/present/gpu-trail.ts": ["frame"],
-  "src/game/ai/civilians/power-table.ts": ["stepPower", "blockAt", "isDark", "isPoleDown"],
+  "src/game/ai/civilians/power-table.ts": ["stepPower", "blockAt", "isDark", "isAnyDark", "isPoleDown"],
+  "src/game/ai/civilians/society-blackout.ts": ["isPlaceDark", "isDarkShut", "stirInTheDark", "hasReason"],
   "src/game/vehicle/street-node.ts": ["show", "setSky"],
   "src/game/contact/tether.ts": ["solveTethers", "spans", "prepare", "holds", "wanted", "pull", "tensionAfter", "wear", "push", "pointVelocity", "inverseMassAt", "placeEnd", "anchor", "setDrawn", "pulled", "pullsCar", "leadOf", "tows"],
 };
