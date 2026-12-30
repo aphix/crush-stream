@@ -73,7 +73,8 @@ failed the rear-first rule and the J-turn share fell to 0.19.
 ## Same rules as the player (R-recover and boost)
 
 - Recover: a flipped car (body up·world-up ≤ 0.5) that still runs may be put back on its wheels (`mayRecoverFlipped`,
-  shared with the player's `mayRecover`: no free heal, a dead drivetrain is never righted). The player's self-right
+  shared with the player's `mayRecover`: a dead drivetrain is never righted), with every dent and lost part it had
+  (`CarDamage.carry`: no free heal). The player's self-right
   (`DriverSeat.selfRight`) and the AI's automatic press of R (`DerbyMatch.recoverDue`, called from `fixedStep` for every
   AI-driven car) run one timer, `FlipClock`: on its roof or side (up·world-up < 0.35), under 2.5 m/s, for the slider's
   self-right delay (1.2 s arcade … 3 s at realism 0.6). The reset prompt has no delay of its own. Where the slider leaves

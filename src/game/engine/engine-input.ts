@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { recoverInPlace } from "../vehicle/car-drive.ts";
+import { CarDamage } from "./car-damage.ts";
 import Stats from "three/addons/libs/stats.module.js";
 import { timeTierWork } from "../kernel/tier-work.ts";
 import { glRendererOf } from "../present/game-renderer.ts";
@@ -1270,11 +1271,21 @@ export abstract class EngineInput extends EngineRigs {
 
   /**
    * Press R for `car`, the player's or a derby AI's: back on its wheels where it stands, at rest and
-   * repaired. In a derby only a flipped car that still runs may, so it is no free heal.
+   * repaired. In a derby only a flipped car that still runs may, and its damage stays: no free heal.
    */
   protected recoverCar(car: DeformableCar): void {
-    if (recoverInPlace(car, (c) => this.mayRecover(c))) this.dressCar(car);
+    car.refreshBasis();
+    if (!this.mayRecover(car)) return;
+    const setUpright = (): void => {
+      recoverInPlace(car, (c) => this.mayRecover(c), this.derbyMode);
+      this.dressCar(car);
+    };
+    if (this.derbyMode) this.righted.carry(car, setUpright);
+    else setUpright();
   }
+
+  /** The scratch a flipped derby car's damage is carried in while it is set upright. */
+  private readonly righted = new CarDamage();
 
   /**
    * The car a press at (`clientX`, `clientY`) lands on, -1 for none: the nearest hull the ray from the eye crosses, else (a small far car
