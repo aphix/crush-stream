@@ -326,6 +326,8 @@ nothing to it, so a guest sees what the host sees; only Needle's part is each ma
 - **Cops and animals** have the same panel with what the game knows of them (`hud/other-minds.ts`): a foot cop's duty, whom he deals with and for
   what, the officers on the same case and whether he has just been hit; a dog's owner or friend, its last walk or meal; of the cast's cats and
   dogs hunger, tiredness and why they go where they go. A guest is not told what the host's cops are on, so his panel leaves their duty out.
+- **Lined up by a stat.** The society panel's Most list (`PEOPLE_STATS`, `hud/people-stats.ts`: every bar of a person's panel, and angry, afraid, sad, wanted and broke) shows the eight people with most
+  of it, wherever they are, and gives Q / E its order (`OpenWorldAuto.cycle`): who has most first, then less; everybody with none of it after them, nearest first.
 - **Names are links.** The full name of anybody alive in either panel is a button (`components/person-links.tsx`, found in the text by `hud/person-names.ts`): it takes the Auto camera to them and keeps it there
   (`OpenWorldAuto.watch`), also where they are not drawn: on the car they drive, or on the front of the place they are in, until Q / E, View, T or their death.
 - **What she weighed** is not kept by the brain. `weighLastDecision` runs the decision's own code again for that one person with its needs,
