@@ -25,6 +25,16 @@ function runsOnWindows(): boolean {
   return String(platform ?? navigator.userAgent).includes("Windows");
 }
 
+/** A WebKit that hides its version (an app's web view, Chrome on an iPad) counts as this one, which has every fault worked round here. */
+const WORST_WEBKIT = 27.02;
+
+/** WebKit's version as Safari counts it, the minor in hundredths (27.2 is 27.02): Safari's, and that of every browser on an iPad or iPhone; null in another engine. */
+export function webkitVersion(): number | null {
+  if (!String(navigator.vendor).startsWith("Apple")) return null;
+  const named = /Version\/(\d+)(?:\.(\d+))?/.exec(navigator.userAgent);
+  return named === null ? WORST_WEBKIT : Number(named[1]) + Number(named[2] ?? 0) / 100;
+}
+
 export async function requestGpuAdapter(): Promise<GpuAdapter | null> {
   try {
     return (await gpuApi()?.requestAdapter(runsOnWindows() ? {} : { powerPreference: GPU_POWER_PREFERENCE })) ?? null;

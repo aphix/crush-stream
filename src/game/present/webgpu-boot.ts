@@ -8,6 +8,7 @@ import { applyNodePatches, hasUnportedHook } from "../vehicle/material-seam.ts";
 import { GpuFrame, PostChains, type DeviceLoss, type FramePipeline, type GpuDevice, type PostDrive, type PostKind, type WebGpuBoot } from "./gpu-frame.ts";
 import { effectsAsked, type FrameEffects } from "./frame-effects.ts";
 import { measureGpuCost } from "./gpu-cost.ts";
+import { webkitVersion } from "./gpu-adapter.ts";
 import { MAKE_TEXTURE, type GpuTrail } from "./gpu-trail.ts";
 import { sendAttributesOnChange, sendUniformsOnChange } from "./gpu-writes.ts";
 import { LookChains } from "./look-chains.ts";
@@ -232,16 +233,18 @@ export function endableCompiles(renderer: WebGPURenderer): () => void {
   };
 }
 
-/**
- * WebKit 27 (Safari, and every browser on an iPad or iPhone) loses the device when it clears a transient attachment, which has no memory behind it (WebKit bug 323873, cured for Safari 28):
- * there the multisampled textures three would make transient get memory of their own.
- * shortcut: all of WebKit, at the cost of that memory; ask for its version once Safari 28 is out.
- */
+/** From this WebKit on, a transient attachment, which has no memory behind it, loses the device when it is cleared (WebKit bug 323873), and from the next it does not. */
+const TRANSIENT_BREAKS = 27.01;
+const TRANSIENT_HOLDS = 28;
+
+/** On a WebKit that breaks on them, the multisampled textures three would make transient get memory of their own: a Mac's, and an iPad's with a trackpad, since a phone's scene has none. */
 export function backAttachments(device: GpuDevice["device"]): void {
+  const version = webkitVersion();
+  if (version === null || version < TRANSIENT_BREAKS || version >= TRANSIENT_HOLDS) return;
   const usage: unknown = Reflect.get(globalThis, "GPUTextureUsage");
   const transient: unknown = typeof usage === "object" && usage !== null ? Reflect.get(usage, "TRANSIENT_ATTACHMENT") : undefined;
   const make: unknown = Reflect.get(device, MAKE_TEXTURE);
-  if (!String(navigator.vendor).startsWith("Apple") || typeof transient !== "number" || typeof make !== "function") return;
+  if (typeof transient !== "number" || typeof make !== "function") return;
   Object.assign(device, { [MAKE_TEXTURE]: (descriptor: { usage: number }) => Reflect.apply(make, device, [{ ...descriptor, usage: descriptor.usage & ~transient }]) });
 }
 
