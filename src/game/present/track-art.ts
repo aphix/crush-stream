@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { detAtan2 } from "../kernel/physics-core.js";
+import { detAtan2, detCos, detSin } from "../kernel/physics-core.js";
 import { PROXY_MIN_INSTANCES, ShadowProxy } from "./shadow-proxy.ts";
 import { applyMarkMap, applyRoadSnow } from "./engine-marks.ts";
 import { layRoadSnow } from "./snow-road.ts";
@@ -36,7 +36,7 @@ import { foliageTint } from "./prefabs-foliage.ts";
 import { PARKED_PAINTS } from "./prefabs-car.ts";
 import { assetTint, disposeAssetMaterials, isAssetFamily } from "./scenery-assets-art.ts";
 import { SCENERY_ASSETS } from "../world/scenery-assets/index.ts";
-import { courseTreeOf, isCourseTreeSkin, type CourseTree } from "../world/course-trees.ts";
+import { BACK_ROWS, courseTreeOf, isCourseTreeSkin, type CourseTree } from "../world/course-trees.ts";
 import { isStreetTreeSkin, type StreetTree } from "../world/openworld/openworld-tree-style.ts";
 import { PARK_LAMP } from "../world/openworld/openworld-park.ts";
 import { treeOf } from "./street-trees.ts";
@@ -62,8 +62,16 @@ const PHONE_NO_SHADOW: ReadonlySet<PrefabId> = new Set<PrefabId>([PREFAB.hydrant
 /** Junked shells' faded paint and rust (rust, oxide red, faded blue, cream, olive): the wreck's per-instance tint over its light grey. */
 const WRECK_PAINTS = [0x8a4a2a, 0x8f2f25, 0x46637f, 0xc9b994, 0x4f6141];
 
-/** A tree this far (m) behind the wall line stands behind others: its few-triangle form is told from the full one no more. */
-const BACK_ROWS = 30;
+/** `BACK_ROWS` on the tiers without the fine finish, which draw only the front row whole. */
+const BACK_ROWS_PLAIN = 12;
+
+/** Whether `p`'s middle lies in the box of `stand`. */
+function standsIn(p: Placed, stand: Placed): boolean {
+  const [dx, dz] = [p.x - stand.x, p.z - stand.z];
+  const [sin, cos] = [detSin(stand.yaw), detCos(stand.yaw)];
+  const [deep, , long] = PREFABS[stand.prefab].size;
+  return 2 * Math.abs(dx * cos - dz * sin) < deep * stand.sx && 2 * Math.abs(dx * sin + dz * cos) < long * stand.sz;
+}
 
 type RaceMeshTag = { kind: RaceMeshKind; surface?: SurfaceId; prefab?: PrefabId };
 
@@ -109,6 +117,8 @@ export class TrackArt {
   /** The Debug views' "Track" overlay (node indices, checkpoint gates), built the first time it is switched on. */
   private debug: TrackDebug | null = null;
   private readonly phone: boolean;
+  private readonly backRows: number;
+  private readonly stands: readonly Placed[];
   private readonly wallGap: (x: number, z: number) => number;
   private readonly trees = new Map<Placed, StreetTree | CourseTree | null>();
   /** The scenery assets' materials (made as read), disposed with the art even where no mesh wears one. */
@@ -121,6 +131,8 @@ export class TrackArt {
    */
   constructor(track: Track, placed: readonly Placed[], stage: Pick<WorldStage, "look">, drawn: readonly Placed[], fullAssetMaps = false, phone = false, drawsBeyond = false) {
     this.phone = phone;
+    this.backRows = fullAssetMaps ? BACK_ROWS : BACK_ROWS_PLAIN;
+    this.stands = placed.filter((p) => p.prefab === PREFAB.grandstand);
     this.group.name = "track-art";
     this.track = track;
     this.stage = stage;
@@ -289,8 +301,10 @@ export class TrackArt {
     if (p.prefab !== PREFAB.tree) return null;
     let tree = this.trees.get(p);
     if (tree === undefined) {
-      const far = this.phone || p.far === true || p.wood === true || this.wallGap(p.x, p.z) > BACK_ROWS;
+      const far = this.phone || p.far === true || p.wood === true || this.wallGap(p.x, p.z) > this.backRows;
       tree = treeOf(p) ?? courseTreeOf(p, this.track.json.scenery?.trees, this.biome(p.x, p.z), far);
+      // The seeded scatter stands a few in a grandstand; they keep their index and collider, so they are drawn at no size.
+      if (tree !== null && this.stands.some((stand) => standsIn(p, stand))) tree = { ...tree, scale: 0 };
       this.trees.set(p, tree);
     }
     return tree;

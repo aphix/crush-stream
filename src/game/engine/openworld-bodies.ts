@@ -5,7 +5,7 @@ import { DOWNED_LIFE_SECONDS, LOOK } from "../ai/civilians/civilian-crowd-consta
 import { punchGap } from "../ai/civilians/civilian-contact.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { HABITS } from "../ai/civilians/society-idle.ts";
-import { WINTER_WEAR } from "../ai/civilians/winter-wear.ts";
+import { CLOTHES_MARKS, HOUSE_CLOTHES } from "../ai/civilians/winter-wear.ts";
 import { dressOfRow } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import { torsoOver } from "../present/ragdoll-rigs.ts";
@@ -156,6 +156,9 @@ export function copyLook(from: DriverLook, to: DriverLook): void {
   to.tie = from.tie;
   to.accent = from.accent;
   to.front = from.front;
+  to.gloves = from.gloves;
+  to.knitted = from.knitted;
+  to.boots = from.boots;
   to.who = from.who;
   to.skin = from.skin;
   to.marks = from.marks;
@@ -418,11 +421,11 @@ export class OpenWorldBodies {
     poses.z[civilian] = _torso.z;
   }
 
-  /** A weather somebody picked has her in other clothes at once, but not where she lies struck, nor while her row is out of sight and only her body, on a cable or lying, is not. */
+  /** A weather somebody picked, or the day of a funeral, has her in other clothes at once, but not where she lies struck, nor while her row is out of sight and only her body, on a cable or lying, is not. */
   private changeClothes(body: number, poses: CrowdPoses): void {
     const person = this.resident[body]!;
     const look = this.looks[body]!;
-    if (person >= this.held.length || poses.shown[person] === 0 || this.struckAt[body]! > -Infinity || ((poses.marks[person]! ^ (look.marks ?? 0)) & WINTER_WEAR) === 0) return;
+    if (person >= this.held.length || poses.shown[person] === 0 || this.struckAt[body]! > -Infinity || ((poses.marks[person]! ^ (look.marks ?? 0)) & CLOTHES_MARKS & ~HOUSE_CLOTHES) === 0) return;
     dressOfRow(poses, person, look);
     this.host.dress(this.slot[body]!, look);
   }

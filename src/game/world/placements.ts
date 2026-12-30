@@ -272,12 +272,12 @@ function slabPoints(slab: Placed): { x: number; z: number }[] {
   });
 }
 
-/** `drawn` without the paving slabs that lie on a street past the course: a sidewalk is open where one leaves. */
+/** `drawn` without what stands on a street past the course and the paving slabs that reach onto one: a sidewalk is open where a street leaves. */
 export function openToBeyond(track: Track, drawn: readonly Placed[]): readonly Placed[] {
   const streets = track.json.environment.beyond?.streets ?? [];
   const onStreet = ({ x, z }: { x: number; z: number }): boolean =>
     streets.some(({ path, width }) => segDist(x, z, path[0]!.x, path[0]!.z, path[path.length - 1]!.x, path[path.length - 1]!.z) < width / 2 - PAVING_OVER_ROAD);
-  return drawn.filter((prop) => prop.prefab !== PREFAB.sidewalk || !slabPoints(prop).some(onStreet));
+  return drawn.filter((prop) => !(prop.prefab === PREFAB.sidewalk ? slabPoints(prop) : [prop]).some(onStreet));
 }
 
 /**
