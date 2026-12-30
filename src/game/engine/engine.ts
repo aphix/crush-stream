@@ -1164,6 +1164,7 @@ export class CrashEngine extends EngineGarage {
           if (carriesWreck(parked)) {
             this.handedOver.read(parked);
             this.handedOver.lay(this.live()[to]!);
+            this.live()[to]!.setPaintRoughness(parked.lookMeshes().bodyPaint.roughness);
           }
           this.desk.carBecomes(from, to);
         },

@@ -4,7 +4,7 @@ import { chargeBoost, clearDrive, idleDrive, type DriveInput } from "../../vehic
 import { SURFACES } from "../../world/catalog.ts";
 import { SURFACE } from "../../world/constants.ts";
 import type { ClassStats } from "../../vehicle/vehicle-classes.ts";
-import type { RoadNetwork } from "../../world/openworld/openworld-roads.ts";
+import { isWithinStreet, nearestLine, type RoadNetwork } from "../../world/openworld/openworld-roads.ts";
 import { pursuitSteer } from "../cop-brain.ts";
 import type { AiCar } from "../derby-ai.ts";
 import { brakeForPeople } from "../openworld-crime/pursuit-driver.ts";
@@ -12,8 +12,9 @@ import { Pedals } from "../pedals.ts";
 import { turnRate } from "../race-ai.ts";
 import { easeNow, easeWheel, roadNow } from "../road-grip.ts";
 import { CourseDriver } from "./city-course.ts";
-import { PERSON_GAP, PERSON_REACH } from "./traffic-constants.ts";
+import { FORESEES_AT, PERSON_GAP, PERSON_REACH } from "./traffic-constants.ts";
 import type { TrafficDriver } from "./traffic-driver.ts";
+import { clearAheadThen, walkersAheadThen } from "./traffic-sight.ts";
 
 /** She revs it up this long (s) before she lets the clutch go: long enough to be heard as one, short of what a cop needs to the door. */
 export const REV_SECONDS = 0.7;
@@ -27,6 +28,8 @@ const DASH_LEAVES = 0.3;
  */
 export const SHOVE = { moved: 0.5, chased: 1, free: 1.5, ahead: 1, rolls: 0.8, speed: 8, off: 0.6, turn: 2, out: 6, lined: 0.2, seconds: 8 } as const;
 const QUARTER_TURN = Math.PI / 2;
+/** Somebody on foot this fast (m/s) is on her way, not standing there. */
+const WALKS = 0.3;
 
 /**
  * Somebody on foot is in her way within `beside` m of her line, as far ahead as she comes in `seconds` s (`least` to `most` m): she steers for the first of `ROUND_TURNS` (rad), to either side, that leads past them with nobody and no car within
@@ -66,6 +69,8 @@ export class GetawayDriver {
   private readonly side: Int8Array;
   private readonly out: DriveInput = idleDrive();
   private readonly pedals = new Pedals();
+  /** How fast (m/s) she comes to whoever is asked about. */
+  private pace: number = FORESEES_AT;
 
   /** The police cars are cars `policeFrom` up to `policeEnd`. */
   constructor(size: number, driver: TrafficDriver, network: RoadNetwork, policeFrom: number, policeEnd: number) {
@@ -166,28 +171,29 @@ export class GetawayDriver {
   passPeople(self: AiCar, cars: readonly AiCar[], cls: ClassStats, out: DriveInput): void {
     const speed = hypot2(self.vx, self.vz);
     const look = clamp(ROUND.seconds * speed, ROUND.least, ROUND.most);
-    const ahead = this.driver.clearOfPeople(self.x, self.z, self.yaw, look, ROUND.beside);
+    this.pace = Math.max(FORESEES_AT, speed);
+    const ahead = this.clearOfPeople(self.x, self.z, self.yaw, look, ROUND.beside);
     if (ahead < look) {
       const past = ahead + ROUND.beside;
       for (let at = 0; at < 2 * ROUND_TURNS.length; at++) {
         const turn = (at % 2 === 0 ? 1 : -1) * ROUND_TURNS[at >> 1]!;
         const yaw = self.yaw + turn;
-        if (this.driver.clearOfPeople(self.x, self.z, yaw, past, ROUND.beside) < past || !hasRoom(self, cars, yaw, past, ROUND.beside) || !this.isRoad(self.x + ahead * detSin(yaw), self.z + ahead * detCos(yaw))) continue;
+        if (this.clearOfPeople(self.x, self.z, yaw, past, ROUND.beside) < past || !hasRoom(self, cars, yaw, past, ROUND.beside) || !isWithinStreet(this.network, self.x + ahead * detSin(yaw), self.z + ahead * detCos(yaw), this.network.boxHalf - ROUND.offCurb)) continue;
         out.steer = pursuitSteer(turn, look / 4, speed, turnRate(cls, speed, roadNow(SURFACES[SURFACE.asphalt])));
         easeWheel(cls, speed, roadNow(SURFACES[SURFACE.asphalt]), out);
         break;
       }
     }
-    brakeForPeople(this.driver, this.pedals, self, self.x + self.vx, self.z + self.vz, out);
+    brakeForPeople(this, this.pedals, self, self.x + self.vx, self.z + self.vz, out);
   }
 
-  private isRoad(x: number, z: number): boolean {
-    const { junctionX, junctionZ, boxHalf } = this.network;
-    const half = boxHalf - ROUND.offCurb;
-    return Math.abs(nearestLine(junctionX, x)) < half || Math.abs(nearestLine(junctionZ, z)) < half;
+  /** `TrafficDriver.clearOfPeople` with everybody where they will be as she comes to them. */
+  clearOfPeople(x: number, z: number, yaw: number, look: number, side: number): number {
+    const { people, walkers } = this.driver;
+    return walkersAheadThen(walkers, x, z, yaw, clearAheadThen(people, x, z, yaw, look, side, this.pace, PERSON_GAP), side, this.pace, PERSON_GAP);
   }
 
-  /** She has not got on for a while; where somebody on foot before her is the reason, for `SHOVE.free` s: whoever crosses is gone by then, and round one who stays she finds a way (`shove` goes over nobody). */
+  /** She has not got on for a while; where somebody on foot stands before her, for `SHOVE.free` s: round one who stays she finds a way (`shove` goes over nobody). Whoever crosses before her is gone sooner than she has shoved her way by. */
   private isBoxedIn(slot: number, self: AiCar, patience: number, dt: number): boolean {
     if (hypot2(self.x - this.atX[slot]!, self.z - this.atZ[slot]!) > SHOVE.moved) {
       this.atX[slot] = self.x;
@@ -195,8 +201,25 @@ export class GetawayDriver {
       this.stood[slot] = 0;
       return false;
     }
+    if (this.isCrossedBefore(self)) return false;
     this.stood[slot] = this.stood[slot]! + dt;
     return this.stood[slot]! > (this.roomToPeople(self, self.yaw) < 2 * PERSON_GAP ? Math.max(patience, SHOVE.free) : patience);
+  }
+
+  /** Whether somebody walks close before car `self`. */
+  private isCrossedBefore(self: AiCar): boolean {
+    const { people } = this.driver;
+    if (people === null) return false;
+    const sin = detSin(self.yaw);
+    const cos = detCos(self.yaw);
+    for (let index = 0; index < people.count; index++) {
+      if (people.shown[index] === 0 || people.speed[index]! < WALKS) continue;
+      const dx = people.x[index]! - self.x;
+      const dz = people.z[index]! - self.z;
+      const ahead = dx * sin + dz * cos;
+      if (ahead > 0 && ahead < 2 * PERSON_GAP && Math.abs(dx * cos - dz * sin) < PERSON_REACH) return true;
+    }
+    return false;
   }
 
   private roomToPeople(self: AiCar, yaw: number): number {
@@ -274,11 +297,4 @@ function hasRoom(self: AiCar, cars: readonly AiCar[], yaw: number, length: numbe
     if (ahead > 0 && ahead < length && Math.abs(dx * cos - dz * sin) < beside) return false;
   }
   return true;
-}
-
-/** From `at` to the nearest of the streets' middles `lines` (m). */
-function nearestLine(lines: Float32Array, at: number): number {
-  let nearest = Infinity;
-  for (let index = 0; index < lines.length; index++) if (Math.abs(lines[index]! - at) < Math.abs(nearest)) nearest = lines[index]! - at;
-  return nearest;
 }
