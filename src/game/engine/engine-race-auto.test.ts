@@ -10,12 +10,14 @@ import { blankPoint } from "../world/track.ts";
 import type { CrashEngine } from "./engine.ts";
 import { bootEngine, runSeconds, stubBrowser } from "./engine-headless.test-util.ts";
 
-const SPECTATE = { trackId: TRACK_ID.oval, laps: 3, aiCount: 7, police: false, aggression: 0.5, aiDifficulty: AI_EVERY_SLICE, spectate: true, noReset: false };
+const SPECTATE = { trackId: TRACK_ID.oval, laps: 12, aiCount: 7, police: false, aggression: 0.5, aiDifficulty: AI_EVERY_SLICE, spectate: true, noReset: false };
 /** Past the lights: the field is racing. */
 const UNDER_WAY_S = 6;
 /** The pile: its cars, how far from its middle (m) they start, how fast they come (m/s), and where along the lap (m). */
 const PILE = { cars: 5, from: 7, speed: 16, at: 60 };
 const LOOK_S = 0.1;
+/** Long enough for the wrecks of the last pile to be put back on the course. */
+const SETTLE_S = 6;
 
 /** `PILE.cars` cars, the watched one among them, run at one point from all sides. */
 function throwTogether(engine: CrashEngine): void {
@@ -33,6 +35,7 @@ function throwTogether(engine: CrashEngine): void {
 
 /** The cars pile up; over the `seconds` that follow, the slowest time ran and the most cars in the pile on screen. */
 function pileUp(engine: CrashEngine, seconds: number): { slowest: number; cars: number } {
+  runSeconds(engine, SETTLE_S);
   Object.assign(engine, { pileSlomo: new PileSlomo() });
   throwTogether(engine);
   let slowest = Infinity;
@@ -45,13 +48,32 @@ function pileUp(engine: CrashEngine, seconds: number): { slowest: number; cars: 
   return { slowest, cars };
 }
 
+/** A race nobody drives, watched on Auto by somebody alone: a pile slows it. */
+const WATCHED_ALONE = { driver: "ai", role: "off", slomo: true, pace: null, seat: "follow", view: "auto" } as const;
+
+/** Puts the race, the viewer's settings and his camera as `given` says. */
+function arrange(engine: CrashEngine, given: { driver: "ai" | "player"; role: "off" | "host"; slomo: boolean; pace: number | null; seat: "follow" | "global"; view: "auto" | "free" }): void {
+  engine["race"]["entrants"].at(-1)!.kind = given.driver;
+  Object.defineProperty(engine["net"], "role", { value: given.role, configurable: true, writable: true });
+  engine.autoSlomo = given.slomo;
+  engine.setTimeScale(given.pace);
+  engine["seat"].mode = given.seat;
+  engine["view"].spec = given.view;
+}
+
 const NEVER_SLOWS = [
   // mutation: sed -i 's/this.entrants.every((e) => e.kind === "ai")/true/' src/game/engine/engine-race.ts
-  { it: "when somebody drives in the race, then time never slows", driver: "player", role: "off", slomo: true },
+  { it: "when somebody drives in the race, then a pile slows nothing", ...WATCHED_ALONE, driver: "player" },
   // mutation: sed -i 's/ \&\& this.net.role === "off" \&\& this.autoSlomo/ \&\& this.autoSlomo/' src/game/engine/engine.ts
-  { it: "when the race is a room's, then time never slows", driver: "ai", role: "host", slomo: true },
+  { it: "when the race is a room's, then a pile slows nothing", ...WATCHED_ALONE, role: "host" },
   // mutation: sed -i 's/this.net.role === "off" \&\& this.autoSlomo \&\& /this.net.role === "off" \&\& /' src/game/engine/engine.ts
-  { it: "when the Slow-mo setting is off, then time never slows", driver: "ai", role: "off", slomo: false },
+  { it: "when the Slow-mo setting is off, then a pile slows nothing", ...WATCHED_ALONE, slomo: false },
+  // mutation: sed -i 's/ \&\& c.userTimeScale === null \&\& this.seat/ \&\& this.seat/' src/game/engine/engine.ts
+  { it: "when the viewer has picked half speed, then a pile leaves it at that", ...WATCHED_ALONE, pace: 0.5 },
+  // mutation: sed -i 's/ \&\& this.seat.mode === "follow" \&\& !this.view.flying;/ \&\& !this.view.flying;/' src/game/engine/engine.ts
+  { it: "when the camera looks at the whole scene and follows no car, then a pile slows nothing", ...WATCHED_ALONE, seat: "global" },
+  // mutation: sed -i 's/ \&\& !this.view.flying;/;/' src/game/engine/engine.ts
+  { it: "when the viewer flies freely, then a pile slows nothing", ...WATCHED_ALONE, view: "free" },
 ] as const;
 
 const IN_TROUBLE = [
@@ -88,6 +110,24 @@ describe("given a spectator race on Auto on the real engine, five of its cars ab
     expect(engine["clock"].timeScale, "back at its own pace").toBe(1);
   });
 
+  // mutation: sed -i 's/rec.place === 1 \&\& s.laps/s.laps/' src/game/engine/engine-race.ts
+  // mutation: sed -i 's/ < hypot2(c.vx, c.vz) \* WATCH.finishS;/ < 0;/' src/game/engine/engine-race.ts
+  it("when the first two are 60 m before the end of the last lap at 30 m/s, then Auto reads the leader alone as about to win, and nobody 200 m before it", () => {
+    const race = engine["race"];
+    const session = race["session"]!;
+    const [first, second] = session.order();
+    const winningAt = (left: number): number[] => {
+      for (const id of [first!, second!]) {
+        session.cars[race["rowOf"][id]!]!.progress = session.laps * race["track"]!.length - left;
+        engine["live"]()[id]!.velocity.set(30, 0, 0);
+      }
+      race.autoStep(-1, true);
+      return race["autoCands"].filter((cand) => cand.winning).map((cand) => cand.id);
+    };
+    expect(winningAt(200), "200 m before the line").toHaveLength(0);
+    expect(winningAt(60), "60 m before it").toEqual([first]);
+  });
+
   for (const testCase of IN_TROUBLE) {
     it(testCase.it, () => {
       const race = engine["race"];
@@ -106,20 +146,13 @@ describe("given a spectator race on Auto on the real engine, five of its cars ab
 
   for (const testCase of NEVER_SLOWS) {
     it(testCase.it, () => {
-      const rival = engine["race"]["entrants"].at(-1)!;
-      const net = engine["net"];
-      const { role } = net;
-      rival.kind = testCase.driver;
-      Object.defineProperty(net, "role", { value: testCase.role, configurable: true, writable: true });
-      engine.autoSlomo = testCase.slomo;
+      arrange(engine, testCase);
       try {
         const { slowest, cars } = pileUp(engine, 1.5);
         expect(cars, "the control: a pile is on screen").toBeGreaterThanOrEqual(WATCH.pile);
-        expect(slowest, "the slowest time runs").toBe(1);
+        expect(slowest, "the slowest time runs").toBe(testCase.pace ?? 1);
       } finally {
-        rival.kind = "ai";
-        Object.defineProperty(net, "role", { value: role, configurable: true, writable: true });
-        engine.autoSlomo = true;
+        arrange(engine, WATCHED_ALONE);
       }
     });
   }

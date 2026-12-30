@@ -529,6 +529,33 @@ describe("given the Auto spectator camera (the shot director that cuts between s
     expect(high, "frames of the high shot").toBeGreaterThan(60);
   });
 
+  // mutation: sed -i 's/^  if (!crawls(car)) return null;/  void crawls;/' src/game/present/auto-cam.ts
+  it("when the watched car drives past eight standing ones, then no jam shot is cut", () => {
+    const { camera, auto, cars, step } = jamScene(9);
+    const kinds = new Set<string>();
+    for (let n = 0; n < 60 / FRAME; n++) {
+      cars[0]!.velocity.set(20, 0, 0);
+      step(camera);
+      kinds.add(auto.shot?.kind ?? "none");
+    }
+    expect(kinds.has("dutch") || kinds.has("chase"), [...kinds].join(", ")).toBe(true);
+  });
+
+  // mutation: sed -i 's/ || (this.showsJam() \&\& !this.inJam(car))) return/) return/' src/game/present/auto-cam.ts
+  it("when the watched car drives out of the jam a high shot shows, then that shot is over within a second and a half", () => {
+    const { camera, auto, cars, step } = jamScene(8);
+    while (auto.shot?.kind !== "high" || !auto.cam.found) step(camera);
+    const shot = auto.shot;
+    const car = cars[0]!;
+    car.velocity.set(-20, 0, 0);
+    while (Math.abs(car.group.position.x) < 25) {
+      car.group.position.x -= 20 * FRAME;
+      step(camera);
+    }
+    for (let n = 0; n < 0.3 / FRAME; n++) step(camera);
+    expect(auto.shot, "another shot").not.toBe(shot);
+  });
+
   it("when only seven stand there, then other shots are cut too", () => {
     const { camera, auto, step } = jamScene(7);
     const kinds = new Set<string>();

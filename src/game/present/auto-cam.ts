@@ -131,7 +131,7 @@ export class AutoCam {
   private turnTo(car: DeformableCar): void {
     this.car = car;
     this.pending = null;
-    if (this.showsJam() && hypot2(car.group.position.x - this.jam!.x, car.group.position.z - this.jam!.z) < WATCH.pileR) {
+    if (this.showsJam() && this.inJam(car)) {
       this.film = car;
       this.last.copy(car.group.position);
       this.isStill = false;
@@ -144,10 +144,14 @@ export class AutoCam {
     return this.jam !== null && this.shot?.kind === "high" && this.cam.found;
   }
 
-  /** Whether the shot in play is over: another car's turn, its longest hold, a spot gone blind, or a jam it does not show whole. */
+  private inJam(car: DeformableCar): boolean {
+    return hypot2(car.group.position.x - this.jam!.x, car.group.position.z - this.jam!.z) < WATCH.pileR;
+  }
+
+  /** Whether the shot in play is over: another car's turn, its longest hold, a jam its car has left, a spot gone blind, or a jam it does not show whole. */
   private isDue(car: DeformableCar, scene: AutoScene): boolean {
     if (this.shot === null || this.isStill || this.age > CINE.maxShot) return true;
-    if (this.opens) return this.age >= MIN_BEFORE_OPENER;
+    if (this.opens || (this.showsJam() && !this.inJam(car))) return this.age >= MIN_BEFORE_OPENER;
     if (this.ask > 0) return false;
     // The scene's solids are read when the ask begins; the next frames go on with those.
     const answer = this.cam.usable(this.cam.asking ? null : scene.sight(), car, PICK_BUDGET);
@@ -172,14 +176,18 @@ export class AutoCam {
   }
 }
 
-/** The middle of the jam round `car` (`JAM_CARS`); null when there is none. */
+/** `car` stands or crawls. */
+const crawls = (car: DeformableCar): boolean => hypot2(car.velocity.x, car.velocity.z) <= 2 * WATCH.stand;
+
+/** The middle of the jam `car` stands in (`JAM_CARS`); null when there is none, or it drives. */
 function jamRound(car: DeformableCar, cars: readonly DeformableCar[]): THREE.Vector3 | null {
+  if (!crawls(car)) return null;
   const at = car.group.position;
   const middle = new THREE.Vector3();
   let count = 0;
   for (const other of cars) {
     const p = other.group.position;
-    if (!other.group.visible || hypot2(other.velocity.x, other.velocity.z) > 2 * WATCH.stand || p.distanceToSquared(at) > WATCH.pileR * WATCH.pileR) continue;
+    if (!other.group.visible || !crawls(other) || p.distanceToSquared(at) > WATCH.pileR * WATCH.pileR) continue;
     middle.add(p);
     count++;
   }

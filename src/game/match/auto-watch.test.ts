@@ -3,7 +3,7 @@ import { AutoWatch, WATCH, type Cand, type Wreck } from "./auto-watch.ts";
 
 /** A car parked far from every other (no contact, no battle: nothing happens to it), place id + 1. */
 function car(id: number, over: Partial<Cand> = {}): Cand {
-  return { id, x: id * 500, z: 0, vx: 0, vz: 0, place: id + 1, split: null, stopped: 0, air: false, racing: true, down: false, limp: false, ...over };
+  return { id, x: id * 500, z: 0, vx: 0, vz: 0, place: id + 1, split: null, stopped: 0, air: false, racing: true, down: false, limp: false, winning: false, ...over };
 }
 
 /** Cars `a` and `b` head on, `gap` m apart on a line at z = 1000, each doing `v` m/s toward the other: contact in gap / 2v s at 2v closing. */
@@ -285,12 +285,13 @@ describe("given the Auto spectator view is on a car in a pile", () => {
   // mutation: sed -i 's/most = Math.max(most, this.pile\[k\]!);/most = this.pile[cur]!;/' src/game/match/auto-watch.ts
   it("when cars go on running into the pile, then the view stays though its own car was never struck, and leaves 3 s after the last blow", () => {
     const w = watching(0, 0);
-    // Cars 0 to 4 stand over 12 m; car 5 stands 24 m from the watched one, in the pile of the others.
+    // Cars 0 to 4 stand over 12 m, 1 to 4 since a crash at 2 s; car 5 stands 24 m from the watched one, in the pile of the others.
     const field = [...standing([0, 1, 2, 3, 4], 0), car(5, { x: 24 }), ...others];
-    for (let t = 0; t < 12; t += 0.25) expect(w.step(t, field, [wreckOf([5], t % 2)], 0, false), `blows go on at ${t}`).toBe(0);
-    for (let t = 12; t < 14.75; t += 0.25) w.step(t, field, [wreckOf([5], t - 12)], 0, false);
+    const blows = (t: number, last: number): Wreck[] => [wreckOf([5], last), ...(t >= 2 ? [wreckOf([1, 2, 3, 4], t - 2)] : [])];
+    for (let t = 0; t < 8; t += 0.25) expect(w.step(t, field, blows(t, t % 2), 0, false), `blows go on at ${t}`).toBe(0);
+    for (let t = 8; t < 10.75; t += 0.25) w.step(t, field, blows(t, t - 8), 0, false);
     expect(w.current, "2.5 s after the last blow").toBe(0);
-    expect(w.step(15, field, NONE, 0, false), "the pile rests").toBe(10);
+    expect(w.step(11, field, NONE, 0, false), "the pile rests").toBe(10);
   });
 
   // mutation: sed -i 's/Math.max(WATCH.pile, 2 \* crash, crash + WATCH.more)/WATCH.pile/' src/game/match/auto-watch.ts
@@ -313,9 +314,9 @@ describe("given the Auto spectator view is on a car in a pile", () => {
   it("when the watched car is put back on the course, then the view does not go along but to another car of the pile", () => {
     const w = watching(0, 0);
     const pile = standing([1, 2, 3, 4], 3);
-    for (let t = 0; t < 2; t += 0.25) w.step(t, [car(0, { racing: false, down: true }), ...pile, ...others], [wreckOf([2, 3], 0.2)], 0, false);
+    for (let t = 0; t < 2; t += 0.25) w.step(t, [car(0, { racing: false, down: true }), ...pile, ...others], [wreckOf([1, 2, 3, 4], 0.2)], 0, false);
     expect(w.current, "it lies in the pile").toBe(0);
-    const to = w.step(2, [car(0, { x: 900 }), ...pile, ...others], [wreckOf([2, 3], 0.2)], 0, false);
+    const to = w.step(2, [car(0, { x: 900 }), ...pile, ...others], [wreckOf([1, 2, 3, 4], 0.2)], 0, false);
     expect(to >= 1 && to <= 4, `went to car ${to}`).toBe(true);
   });
 
@@ -324,7 +325,7 @@ describe("given the Auto spectator view is on a car in a pile", () => {
     const w = watching(0, 0);
     const mine = standing([5, 6, 7, 8], 3);
     const theirs = standing([1, 2, 3, 4], 900);
-    const blows = [wreckOf([5, 6], 0.2), wreckOf([1, 2], 0.2)];
+    const blows = [wreckOf([5, 6, 7, 8], 0.2), wreckOf([1, 2, 3, 4], 0.2)];
     for (let t = 0; t < 2; t += 0.25) w.step(t, [car(0, { racing: false, down: true }), ...theirs, ...mine], blows, 0, false);
     expect(w.step(2, [car(0, { x: 896 }), ...theirs, ...mine], blows, 0, false)).toBeGreaterThanOrEqual(5);
   });
@@ -336,13 +337,27 @@ describe("given the Auto spectator view is on a car in a pile", () => {
       const w = watching(0, 0);
       for (let t = 0; t <= 6; t += 0.25) {
         const gone = Math.max(0, t - start);
-        w.step(t, [car(0, { x: -15 * gone, vx: gone > 0 ? -15 : 0 }), ...pile, ...others], [wreckOf([2, 3], t % 1)], 0, false);
+        w.step(t, [car(0, { x: -15 * gone, vx: gone > 0 ? -15 : 0 }), ...pile, ...others], [wreckOf([1, 2, 3, 4], t % 1)], 0, false);
         if (w.log.length > 0) break;
       }
       return w;
     };
     expectSwitch(drivesOnAt(2).log[0], 2.25, 0, 2, "pile");
     expectSwitch(drivesOnAt(0.25).log[0], 1, 0, 2, "pile");
+  });
+
+  // mutation: sed -i 's/(speed < WATCH.stand ? WATCH.lie : WATCH.rest)/(speed < WATCH.stand ? Infinity : WATCH.rest)/' src/game/match/auto-watch.ts
+  it("when cars were wrecked together, then they count as one pile for 10 s and no more, though another car is struck among them then", () => {
+    const old = standing([1, 2, 3, 4, 5, 6], 3, { racing: false, down: true });
+    const pileAfter = (seconds: number): number => {
+      const w = watching(0, 0);
+      let t = 0;
+      for (; t < seconds; t += 0.25) w.step(t, [car(0), ...old], [wreckOf([1, 2, 3, 4, 5, 6], t)], 0, false);
+      w.step(t, [car(0), ...old], [wreckOf([0], 0)], 0, false);
+      return w.crash;
+    };
+    expect(pileAfter(9), "9 s on").toBe(7);
+    expect(pileAfter(11), "11 s on").toBe(1);
   });
 
   it("when the grid stands before the start, then a pile no blow fell in holds nobody (guard)", () => {
@@ -361,6 +376,36 @@ describe("given the Auto spectator view and a car that drives on in trouble (on 
     expectSwitch(w.log[0], 4, 0, 3, "limp");
     for (let t = 4.25; t <= 16; t += 0.25) expect(w.step(t, field, NONE, 0, false), `kept at ${t}`).toBe(3);
     expect(w.step(16.25, field, NONE, 0, false), "past its 12 s").toBe(1);
+  });
+});
+
+describe("given the Auto spectator view and a leader about to win", () => {
+  const leader = car(3, { vx: 30, winning: true });
+
+  // mutation: sed -i 's/if (cands\[k\]!.winning \&\& cands\[k\]!.racing) return k;/void k;/' src/game/match/auto-watch.ts
+  it("when he is on his last 4 s to the line, then the view goes to him between cuts, 1 s after it came to its car at the earliest, and stays past the line for 1 s", () => {
+    const w = watching(0, 0);
+    expect(w.step(0.75, [car(0), leader], NONE, 0, false), "just come").toBe(0);
+    expect(w.step(1, [car(0), leader], NONE, 0, false)).toBe(3);
+    expectSwitch(w.log[0], 1, 0, 3, "finish");
+    const others = headOn(1, 2, 16, 10);
+    for (let t = 1.25; t <= 5; t += 0.25) expect(w.step(t, [car(0), leader, ...others], NONE, 0, false), `a crash elsewhere at ${t}`).toBe(3);
+    const home = car(3, { vx: 30, racing: false });
+    for (let t = 5.25; t < 6; t += 0.25) expect(w.step(t, [car(0), home, ...others], NONE, 0, false), `past the line at ${t}`).toBe(3);
+    expect(w.step(6, [car(0), home, ...others], NONE, 0, false), "1 s past it").not.toBe(3);
+  });
+
+  // mutation: sed -i 's/ \&\& (crash === 0 || t - this.crashSince >= WATCH.young)) {/) {/' src/game/match/auto-watch.ts
+  it("when the watched car has just crashed, then the view goes to him once the crash is 2 s old", () => {
+    const crashed = watching(0, 0);
+    crashed.step(3, [car(0), car(3)], NONE, 0, false);
+    for (let t = 3.25; t < 5.25; t += 0.25) expect(crashed.step(t, [car(0), leader], [wreckOf([0], t - 3.25)], 0, false), `the crash at ${t}`).toBe(0);
+    expect(crashed.step(5.25, [car(0), leader], [wreckOf([0], 2)], 0, false)).toBe(3);
+  });
+
+  it("when the watched car drives beside him, then the view stays: both are in the picture", () => {
+    const w = watching(0, 0);
+    expect(w.step(3, [car(0, { x: 1490, vx: 30 }), leader], NONE, 0, false)).toBe(0);
   });
 });
 

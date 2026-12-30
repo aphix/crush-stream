@@ -89,16 +89,16 @@ export function phaseClock(): PhaseClock {
 /** A pile the Auto camera films in a race nobody drives runs at `scale` for its first `hold` seconds, the viewer's as every slow-mo's are, and the next one may `rest` s after that. */
 export const PILE_SLOMO = { scale: 0.4, hold: 3, rest: 10 } as const;
 
-/** When a pile on screen slows time (`PILE_SLOMO`). */
+/** When a pile on screen slows time (`PILE_SLOMO`): at the first blow seen in it, never again in the same one. */
 export class PileSlomo {
   private since = Infinity;
-  private wasPile = false;
+  private isSeen = false;
 
-  /** Whether time runs slow now, `wallDt` s after the last call; `isPile`: a pile is on screen. */
-  step(isPile: boolean, wallDt: number): boolean {
+  /** Whether time runs slow now, `wallDt` s after the last call; `isPile`: a pile is on screen; `isStruck`: a car of it was struck just now. */
+  step(isPile: boolean, isStruck: boolean, wallDt: number): boolean {
     this.since += wallDt;
-    if (isPile && !this.wasPile && this.since >= PILE_SLOMO.hold + PILE_SLOMO.rest) this.since = 0;
-    this.wasPile = isPile;
+    if (isPile && isStruck && !this.isSeen && this.since >= PILE_SLOMO.hold + PILE_SLOMO.rest) this.since = 0;
+    this.isSeen = isPile && (this.isSeen || isStruck);
     return this.since < PILE_SLOMO.hold;
   }
 }

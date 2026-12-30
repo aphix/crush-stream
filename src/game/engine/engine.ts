@@ -2570,7 +2570,7 @@ export class CrashEngine extends EngineGarage {
   private slowForPile(wallDt: number): void {
     const c = this.clock;
     const offered = this.race.active && this.net.role === "off" && this.autoSlomo && c.userTimeScale === null && this.seat.mode === "follow" && !this.view.flying;
-    const slow = this.pileSlomo.step(offered && this.race.pileOnScreen, wallDt) && offered;
+    const slow = this.pileSlomo.step(offered && this.race.pileOnScreen, this.race.blowOnScreen, wallDt) && offered;
     if (slow) c.targetScale = PILE_SLOMO.scale;
     else if (this.slowedForPile) c.targetScale = c.userTimeScale ?? 1;
     this.slowedForPile = slow;

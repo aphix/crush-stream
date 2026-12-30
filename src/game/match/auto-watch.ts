@@ -35,9 +35,11 @@ export const WATCH = {
   blow: 3,
   /** A crash goes on for this long (s) after the last blow to any car in it. */
   rest: 3,
-  /** Cars standing (under `stand` m/s) or just struck within this far (m) of each other are one pile... */
-  pileR: 15,
+  /** A struck car counts as one of a crash for `rest` s, for `lie` s while it stands (under `stand` m/s): then it is an old wreck, or waits. */
   stand: 4,
+  lie: 10,
+  /** Such cars within this far (m) of each other are one pile... */
+  pileR: 15,
   /** ...worth leaving a car for off a cut from this many cars on, and a crash on screen for with twice its cars and `more` more. */
   pile: 4,
   more: 3,
@@ -46,6 +48,9 @@ export const WATCH = {
   /** A car on its side, up a wall or short of a wheel that drives on: `hot`, for its first `limpS` seconds on screen. */
   limp: 0.7,
   limpS: 12,
+  /** The leader is filmed from this many seconds before the line on, unless a crash on screen is younger than `young` s. */
+  finishS: 4,
+  young: 2,
   /**
    * The watched car finished, is out, respawning or put away: nothing left to see on it. Leaving it is a necessity, not
    * a taste, so the 4 s floor does not apply; 1 s only keeps a one-frame status blip from flipping the view.
@@ -100,13 +105,15 @@ export type Cand = {
   down: boolean;
   /** Drives on in trouble: tilted, or on three wheels or fewer. */
   limp: boolean;
+  /** Leads, and wins within `WATCH.finishS` s at its speed. */
+  winning: boolean;
 };
 
 /** An open highlight-ledger cluster: its cars (bit i = car i), seconds since its last impact, and its score (`CrashCluster.score`). */
 export type Wreck = { cars: number; age: number; score: number };
 
 /** What a switch was for: the dominant signal of the car it went to, or `rotate` / `crash` / `invalid`. */
-type Why = "contact" | "wreck" | "bust" | "battle" | "air" | "pass" | "jolt" | "pile" | "limp" | "rotate" | "crash" | "invalid";
+type Why = "contact" | "wreck" | "bust" | "battle" | "air" | "pass" | "jolt" | "pile" | "limp" | "finish" | "rotate" | "crash" | "invalid";
 
 type Switch = { t: number; from: number; to: number; why: Why };
 
@@ -129,6 +136,11 @@ function approach(a: Cand, b: Cand, out: Approach): boolean {
   return true;
 }
 
+/** `a` and `b` stand near enough for one pile, and for one picture. */
+function near(a: Cand, b: Cand): boolean {
+  return (b.x - a.x) ** 2 + (b.z - a.z) ** 2 <= WATCH.pileR * WATCH.pileR;
+}
+
 /** Interest of a predicted contact: closing speed, sooner is hotter, a near miss counts half. */
 function contactScore(p: Approach): number {
   const w = p.miss < WATCH.hitR ? 1 : p.miss < WATCH.missR ? 0.5 : 0;
@@ -143,13 +155,18 @@ const PLACES = 64;
 
 /**
  * Picks the car to watch. `step` is called every frame with the race clock; the car it returns changes at most once per
- * `WATCH.floor` s (rules 1 and 2 below aside) and only ever to a `racing` candidate.
+ * `WATCH.floor` s (rules 1 to 3 below aside) and only ever to a `racing` candidate.
  */
 export class AutoWatch {
   /** The car being watched (-1: none). */
   current = -1;
   /** The cars of the crash that goes on round the watched car, 0 for none. */
   crash = 0;
+  /** Seconds since the last blow in it. */
+  blowAge = Infinity;
+  private crashSince = 0;
+  /** When the leader was last on screen on his way to the line. */
+  private winnerAt = -Infinity;
   /** The last 32 switches, oldest first. */
   readonly log: Switch[] = [];
   private since = -Infinity;
@@ -162,6 +179,8 @@ export class AutoWatch {
   /** Per candidate: standing or just struck, and how many such cars its pile has (0: it is in no crash that goes on). */
   private readonly busy: boolean[] = [];
   private readonly pile: number[] = [];
+  /** Per candidate: when its pile was last struck. */
+  private readonly struckAt: number[] = [];
   /** The watched car was put back on the course elsewhere this step. */
   private putBack = false;
   /** When and where the watched car was last in a pile. */
@@ -175,7 +194,9 @@ export class AutoWatch {
     this.since = -Infinity;
     this.cutsAt = -1;
     this.crash = 0;
+    this.blowAge = Infinity;
     this.pileAt = -Infinity;
+    this.winnerAt = -Infinity;
     this.hist.length = 0;
     this.log.length = 0;
   }
@@ -191,12 +212,13 @@ export class AutoWatch {
    * The car to watch at race time `t` (s). `cuts` is the camera director's monotone cut counter, -1 when the camera
    * makes no cuts (chase, far, hood, trackside, wheel, orbit); `atCut` is whether it cuts right now, or never cuts so
    * that a switch is itself the cut. A switch happens when:
-   *  1. the car is gone (neither `racing` nor lying in a crash that goes on), after `invalidFloor` s, or put back
+   *  1. the leader is about to win, after `invalidFloor` s: to him, from a car that does not drive beside him; he is kept to `invalidFloor` s past the line;
+   *  2. the car is gone (neither `racing` nor lying in a crash that goes on), after `invalidFloor` s, or put back
    *     elsewhere: to the best car;
-   *  2. it drove out of a pile, or was put back out of it, that goes on without it: to a car of that pile, after `invalidFloor` s;
-   *  3. after `floor` s on this one, even between cuts: a pile clearly bigger than the crash it is in goes on elsewhere, or
+   *  3. it drove out of a pile, or was put back out of it, that goes on without it: to a car of that pile, after `invalidFloor` s;
+   *  4. after `floor` s on this one, even between cuts: a pile clearly bigger than the crash it is in goes on elsewhere, or
    *     it is in no crash and not hot, and a big one is about to happen between two others;
-   *  4. at a cut, after `floor` s on this one, with no crash going on round it: nothing is happening to it and another car
+   *  5. at a cut, after `floor` s on this one, with no crash going on round it: nothing is happening to it and another car
    *     has something worth it; or it has had `rotate` shots and is not hot: on to the best car, or the next by place when
    *     nothing stands out.
    */
@@ -204,9 +226,20 @@ export class AutoWatch {
     this.score(t, cands, wrecks);
     let cur = -1;
     for (let k = 0; k < cands.length; k++) if (cands[k]!.id === this.current) cur = k;
-    const crash = (this.crash = cur < 0 ? 0 : this.crashRound(cands, cur));
+    const wasCrash = this.crash;
+    const crash = cur < 0 ? this.noCrash() : this.crashRound(t, cands, cur);
+    if (wasCrash === 0) this.crashSince = t;
     if (cur >= 0 && !cands[cur]!.racing && crash === 0) cur = -1;
     const held = t - this.since;
+    const winner = this.winner(cands);
+    if (winner >= 0 && (crash === 0 || t - this.crashSince >= WATCH.young)) {
+      if (cur >= 0 && near(cands[winner]!, cands[cur]!)) {
+        this.winnerAt = t;
+        return this.current;
+      }
+      return held < WATCH.invalidFloor ? this.current : this.go(t, cands[winner]!.id, "finish", cuts);
+    }
+    if (cur < 0 && t - this.winnerAt < WATCH.invalidFloor) return this.current;
     if (crash >= WATCH.pile && !this.putBack) {
       this.pileAt = t;
       this.pileX = cands[cur]!.x;
@@ -278,6 +311,7 @@ export class AutoWatch {
       this.big.push(false);
       this.busy.push(false);
       this.pile.push(0);
+      this.struckAt.push(-Infinity);
     }
     this.putBack = false;
     for (let k = 0; k < n; k++) {
@@ -309,7 +343,7 @@ export class AutoWatch {
         h.place = c.place;
       }
       h.seen = t;
-      this.busy[k] = speed < WATCH.stand || t - h.blowAt < WATCH.rest;
+      this.busy[k] = t - h.blowAt < (speed < WATCH.stand ? WATCH.lie : WATCH.rest);
       if (!c.racing) continue;
       if (c.limp && !(c.id === this.current && t - this.since > WATCH.limpS)) this.add(k, WATCH.limp, "limp");
       if (t - h.placeAt < WATCH.passS) this.add(k, WATCH.pass, "pass");
@@ -358,7 +392,7 @@ export class AutoWatch {
     }
   }
 
-  /** Each car's pile: how many cars stand or were just struck within `pileR` m of it, itself one of them; none for a car that is not one, or once no car of it was struck for `rest` s. */
+  /** Each car's pile: how many cars of a crash (`busy`) are within `pileR` m of it, itself one of them; none for a car that is not one, or once no car of it was struck for `rest` s. */
   private countPiles(t: number, cands: readonly Cand[]): void {
     for (let i = 0; i < cands.length; i++) {
       this.pile[i] = 0;
@@ -368,10 +402,11 @@ export class AutoWatch {
       let blowAt = -Infinity;
       for (let j = 0; j < cands.length; j++) {
         const b = cands[j]!;
-        if (!this.busy[j] || (b.x - a.x) ** 2 + (b.z - a.z) ** 2 > WATCH.pileR * WATCH.pileR) continue;
+        if (!this.busy[j] || !near(a, b)) continue;
         count++;
         blowAt = Math.max(blowAt, this.hist[b.id]!.blowAt);
       }
+      this.struckAt[i] = blowAt;
       if (t - blowAt >= WATCH.rest) continue;
       this.pile[i] = count;
       if (a.racing && count >= WATCH.pile) this.add(i, Math.min(1.2, count / WATCH.pileRef), "pile");
@@ -379,12 +414,28 @@ export class AutoWatch {
   }
 
   /** The cars of the crash that car `cur` is in: the largest pile that has a car within `pileR` m of it. 0: none, or it drives on past them (over twice `stand`, and not just struck). */
-  private crashRound(cands: readonly Cand[], cur: number): number {
+  private crashRound(t: number, cands: readonly Cand[], cur: number): number {
     const a = cands[cur]!;
+    this.noCrash();
     if (!this.busy[cur] && hypot2(a.vx, a.vz) > 2 * WATCH.stand) return 0;
-    let most = 0;
-    for (let k = 0; k < cands.length; k++) if ((cands[k]!.x - a.x) ** 2 + (cands[k]!.z - a.z) ** 2 <= WATCH.pileR * WATCH.pileR) most = Math.max(most, this.pile[k]!);
-    return most;
+    for (let k = 0; k < cands.length; k++) {
+      if (this.pile[k]! <= this.crash || !near(a, cands[k]!)) continue;
+      this.crash = this.pile[k]!;
+      this.blowAge = t - this.struckAt[k]!;
+    }
+    return this.crash;
+  }
+
+  private noCrash(): number {
+    this.crash = 0;
+    this.blowAge = Infinity;
+    return 0;
+  }
+
+  /** The car about to win (index; -1: none). */
+  private winner(cands: readonly Cand[]): number {
+    for (let k = 0; k < cands.length; k++) if (cands[k]!.winning && cands[k]!.racing) return k;
+    return -1;
   }
 
   /** The slowest racing car (index; -1: none), `cur` aside, of a pile that goes on within `pileR` m of where the watched car was last in one. */

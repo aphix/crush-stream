@@ -34,6 +34,8 @@ const _led: DriveInput = { ...COAST };
 const LED_ROLL = 4;
 /** A car tilted past this (its up against the world's: 37°, more than any course banks) or short of a wheel drives on in trouble from this speed (m/s) on. */
 const LIMP = { up: 0.8, speed: 5 };
+/** A blow is news for this long (race s): a few frames, however slow they are. */
+const JUST_STRUCK = 0.1;
 /** Seconds between traffic-bubble passes. */
 const BUBBLE_EVERY = 0.25;
 /** The most m/s a guest runs a car's distance bar on at: a bit above the fastest car's top speed, so a respawn's jump back or a teleport forward is not read as a speed. */
@@ -352,8 +354,9 @@ export class RaceDirector extends RaceHudLayer {
     const cars = this.host.live();
     const n = this.entrants.length;
     const cands = this.autoCands;
-    while (cands.length < n) cands.push({ id: cands.length, x: 0, z: 0, vx: 0, vz: 0, place: 0, split: null, stopped: 0, air: false, racing: false, down: false, limp: false });
+    while (cands.length < n) cands.push({ id: cands.length, x: 0, z: 0, vx: 0, vz: 0, place: 0, split: null, stopped: 0, air: false, racing: false, down: false, limp: false, winning: false });
     cands.length = n;
+    const isUndecided = s.winnerId === null && !this.survival;
     for (let i = 0; i < n; i++) {
       const c = cands[i]!;
       const rec = s.cars[this.rowOf[i]!]!;
@@ -371,6 +374,7 @@ export class RaceDirector extends RaceHudLayer {
       c.racing = rec.status === "racing" && isThere;
       c.down = (rec.status === "respawning" || rec.status === "out") && isThere;
       c.limp = isLimping(car);
+      c.winning = isUndecided && rec.place === 1 && s.laps * this.track!.length - rec.progress < hypot2(c.vx, c.vz) * WATCH.finishS;
     }
     const ledger = this.recorder.ledger.open;
     const now = this.recorder.now;
@@ -394,6 +398,11 @@ export class RaceDirector extends RaceHudLayer {
   /** Auto films a pile that goes on, in a race only the computer drives. */
   get pileOnScreen(): boolean {
     return this.active && this.auto && this.autoWatch.crash >= WATCH.pile && this.entrants.every((e) => e.kind === "ai");
+  }
+
+  /** A car of the crash on screen was struck just now. */
+  get blowOnScreen(): boolean {
+    return this.autoWatch.blowAge < JUST_STRUCK;
   }
 
   /** The next field (start, campaign, or the setup grid) rolls its random picks with `seed`. */
