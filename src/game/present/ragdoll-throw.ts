@@ -92,6 +92,8 @@ export abstract class RagdollThrower extends RagdollStepper {
   launch(e: Ejection, cars: readonly DeformableCar[], rides = true, releaseScale: ReleaseScale = NO_RELEASE_SCALE, kept = false): void {
     const t = this.ejectThrow(e, cars, rides, releaseScale);
     t.kept = kept;
+    // At once, not when the worker answers: until then he is nowhere, not in the one before him.
+    if (kept) this.releaseKept();
     this.pick();
     if (this.mode === "remote") this.launchRemote(t, cars);
     else if (this.world) this.spawn(t);
@@ -779,6 +781,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     const size = statureOf(dressing.look);
     const rig = rigOfLook(dressing.look);
     if (doll !== undefined && (doll.size !== size || doll.rig !== rig)) resize(doll, size, rig);
+    if (dressing.kept) this.releaseKept();
     if (doll !== undefined) doll.kept = dressing.kept;
     this.mesh.dress(slot, dressing.cop, dressing.look);
     this.mesh.spray(slot, dressing.spray);

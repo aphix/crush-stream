@@ -483,6 +483,11 @@ export abstract class RagdollPool {
     return this.dolls[slot]!.still;
   }
 
+  /** The dummy a replay looked through is one like any other: another is looked through from now on. */
+  protected releaseKept(): void {
+    for (const doll of this.dolls) doll.kept = false;
+  }
+
   /** Slot `s`'s dummy leaves from where he is, turned as he is, moving at `v` (world) and spinning at none. */
   leave(s: number, v: THREE.Vector3): void {
     const d = this.dolls[s];
@@ -548,6 +553,7 @@ export abstract class RagdollPool {
 
   /** Throw `t`'s dummy into slot `at` (-1: a free slot, else the oldest one's), to lie about `life` sim s (the throw's own `life`, else the pool's), in `dressed` (none: his car's driver's look); returns the slot. */
   spawn(t: Throw, at = -1, life = t.life ?? this.thrownLife, dressed: DriverLook | null = null): number {
+    if (t.kept) this.releaseKept();
     let slot = at >= 0 ? at : this.freeSlot();
     if (slot < 0) slot = this.oldestSlot();
     if (slot >= this.capacity) throw new RangeError(`dummy slot ${slot} is past the pool's capacity of ${this.capacity}`);

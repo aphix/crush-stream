@@ -209,6 +209,16 @@ describe("given a driver thrown on a race course, whose body a worker moves", ()
     }
   });
 
+  // mutation: sed -i 's/^    if (kept) this.releaseKept();$//' src/game/present/ragdoll-throw.ts
+  it("when the replay goes on to the next driver, then his eyes are nobody's until the worker answers with his body, not those of the one before him", async () => {
+    const world = await thrownInWorker(true);
+    const eyes = (): number => world.keptEyes(new THREE.Vector3(), new THREE.Quaternion());
+    expect(eyes(), "control: the first one's, seconds he has lain still").toBe(0.25);
+    world.launch({ ...blankEjection(), car: 1 }, [makeCar(), makeCar()], true, undefined, true);
+    expect(eyes()).toBe(-1);
+    world.dispose();
+  });
+
   // mutation: sed -i 's/^    if (doll !== undefined) doll.kept = dressing.kept;//' src/game/present/ragdoll-throw.ts
   it("when his eyes are asked for, then they are his in the slot the worker gave him, with how long he has lain still; a driver no replay looks through has none", async () => {
     for (const { kept, still } of [

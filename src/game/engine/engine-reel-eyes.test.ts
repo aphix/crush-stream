@@ -181,7 +181,7 @@ describe("given a clip watched alone whose head-on throws both drivers", () => {
     }
   });
 
-  // mutation: sed -i 's/^    s.eyes = s.eyes + 1 < s.thrownAt.length ? s.eyes + 1 : -1;/    s.eyes = s.eyes < 0 ? 0 : -1;/' src/game/engine/engine-highlights.ts
+  // mutation: sed -i 's/^    for (const doll of this.dolls) doll.kept = false;$//' src/game/present/ragdoll-pool.ts
   it("when it is switched on, then it goes to the next driver's eyes, and then back outside with the lens as it was", () => {
     show.reel.nextEyes();
     show.runTo(show.thrownAt(0) + 0.1);
@@ -230,6 +230,7 @@ describe("given a clip watched alone whose head-on throws both drivers", () => {
   // mutation: sed -i 's/e.index === watched/e.index === 1/' src/game/engine/engine-highlights.ts
   it("when his car throws another driver after him, then the eyes stay his", () => {
     expect(secondOfOneCar(0), "metres from the car").toBeGreaterThan(1.5);
+    expect(show.camera.near, "the lens of his eyes").toBeLessThan(show.near);
   });
 
   // mutation: sed -i 's/e.index === watched/e.index === 0/' src/game/engine/engine-highlights.ts
