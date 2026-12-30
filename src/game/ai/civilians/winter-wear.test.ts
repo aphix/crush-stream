@@ -18,7 +18,7 @@ const DAYS = 5;
 /** The cold the ground begins to freeze at. */
 const FREEZING = 0.55;
 /** Whoever leaves home is dressed for this many game hours. */
-const OUTING_HOURS = 30;
+const OUTING_HOURS = 48;
 /** A late guest joins every this many seconds. */
 const JOINS_EVERY = 400;
 /** Of those a late guest sees, the share out for so long that their log no longer tells when they set out: other clothes on his machine until they are next out of sight. */
@@ -105,7 +105,7 @@ describe("given a city of two hundred over five days, of which the last ones fre
     expect(poses.count, "people of the city").toBeGreaterThan(PEOPLE / 2);
   });
 
-  // mutation: sed -i 's/^const OUTING_HOURS = 30;/const OUTING_HOURS = 0;/' src/game/ai/civilians/winter-wear.ts
+  // mutation: sed -i 's/^const OUTING_HOURS = 48;/const OUTING_HOURS = 0;/' src/game/ai/civilians/winter-wear.ts
   it("when it freezes, then everybody in the street is in winter clothes, and while it is mild many are not", () => {
     expect(inFrost.drawn, "people drawn in the street in frost").toBeGreaterThan(1000);
     expect(bare.count, bare.report("winter clothes in frost")).toBe(0);

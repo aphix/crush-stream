@@ -12,8 +12,8 @@ export const HOUSE_CLOTHES = 1 << 23;
 /** Every bit of the marks that says what a person has on: when one of them changes, she is dressed anew. */
 export const CLOTHES_MARKS = WINTER_WEAR | HOUSE_CLOTHES | MARK.mourning | WEAR.funeral | WEAR.crew;
 
-/** Whoever sets out dresses for this many game hours: next to nobody is on the go for longer without once being out of sight, and only there does she change. */
-const OUTING_HOURS = 30;
+/** Whoever sets out dresses for this many game hours: the longest anybody was seen on the go without once being out of sight, where alone she changes, is 47. */
+const OUTING_HOURS = 48;
 /** Under more snow than this nobody sets out in summer clothes, however mild it has grown. */
 const SNOWY_FROM = 0.1;
 const sky = newWeather();
