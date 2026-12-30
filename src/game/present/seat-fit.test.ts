@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
+import { PLACE_NAMES } from "../ai/civilians/civilian-cast.ts";
 import { SIGN_SPOTS, SIGNS } from "../ai/civilians/resident-spine.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { PREFAB } from "../world/constants.ts";
@@ -10,6 +11,7 @@ import { interiorSolids, interiorSpots, planInterior, planKey, type InteriorSoli
 import { openWorldCourse } from "../world/openworld/openworld-course.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
+import { rangeSiteOf } from "../world/openworld/roof-range.ts";
 import { citySeats, SEAT } from "../world/openworld/street-seats.ts";
 import { AISLE_STRIDE, ROOF_SPOT_STRIDE, SEAT_STRIDE, type Place } from "../world/openworld/walk-graph.ts";
 import { placeProps } from "../world/placements.ts";
@@ -103,6 +105,7 @@ describe("given every room of the city as it is drawn, a grown-up of the widest 
 describe("given every roof with its hatch open, its two chairs and whatever comes up on a roof", () => {
   const works = new RoofWorks(map, 1);
   const hatches = map.ways!.filter((way) => way.foot > 0);
+  const golf = rangeSiteOf(map.places, map.roofs!.map(({ roof }) => roof))!;
 
   /** What is built on roof `roof`, each box a thing with its middle. */
   const builtOn = (roof: number) =>
@@ -140,7 +143,10 @@ describe("given every roof with its hatch open, its two chairs and whatever come
       const place = map.places.find((other) => other.onRowhomeRoof === true && other.x === map.places[way.place]!.x && other.z === map.places[way.place]!.z);
       if (place === undefined) continue;
       const { name, roofSpots: spots, roofWays: ways } = place;
-      const things = [...builtOn(way.roof), ...signsAt(map.places.indexOf(place), (spot) => spot.startsWith("roof")), ...signsAt(way.place, (spot) => spot.startsWith("roof"))];
+      // The mast and its lamps stand on Dee's house alone and the coop on Sal's (`radioHome`, `PLACE_NAMES.salCoop`): neither comes up among the golfers, whose mats are where they would be.
+      const comesUp = (spot: string): boolean => (name === PLACE_NAMES.range ? spot === "roofEdge" : spot.startsWith("roof"));
+      const roofs = name === PLACE_NAMES.range ? [golf.hatch, golf.home] : [way.roof];
+      const things = [...roofs.flatMap(builtOn), ...signsAt(map.places.indexOf(place), comesUp), ...signsAt(way.place, comesUp)];
       const floor = spots![4]!;
       const meets = (what: string, x: number, z: number, yaw: number): void => {
         for (const line of said(`${name}, ${what}`, metAt({ x, z, yaw, top: floor, floor }, things, [], (_, part) => part === "foot", ACTIVITY.idle))) wrong.add(line);

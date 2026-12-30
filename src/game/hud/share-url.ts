@@ -146,6 +146,7 @@ const BASE_FIELDS = {
   buckle: num(R.buckle.min, R.buckle.max, D.buckle),
   loop: flag(D.looping),
   slomo: flag(D.autoSlomo),
+  orbit: flag(D.autoRotate),
   mvol: num(R.musicVolume.min, R.musicVolume.max, D.musicVolume),
   evol: num(R.engineVolume.min, R.engineVolume.max, D.engineVolume),
   tvol: num(R.tyreVolume.min, R.tyreVolume.max, D.tyreVolume),
@@ -194,6 +195,13 @@ const BASE_FIELDS = {
   tdbg: flag(D.showTrackDebug),
   // The capture tool: on by itself on a local server only.
   last10: flag(D.showLastTen),
+  rig: flag(D.showRig),
+  particles: flag(D.showParticles),
+  capture: flag(D.captureTrace),
+  thoughts: flag(D.showThoughts),
+  society: flag(D.showSociety),
+  // The society panel's Most by name (`statId`), so a stat added later moves nobody's link; the engine drops one there is not.
+  most: slug(""),
   // null = the showcase eye is not pinned; else its pose (`showcase-eye.ts`), the `--camera` of `headless-frame.mjs`.
   cam: orNull(list(CAM_RANGES)),
   seed: hex,

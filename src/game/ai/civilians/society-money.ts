@@ -3,6 +3,7 @@ import { noteEvent } from "./civilian-body.ts";
 import { dayOf } from "./civilian-clock.ts";
 import { FLAG, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, RETIRE_AGE, SPECIES, DEPOSIT_RENTS, RENT } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
+import { livesOffStory } from "./civilian-roles.ts";
 import { ageOf, isHomeless, isKeptForCast, isNamed, markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { childrenElsewhere, homeFor, isOnWayHome, moveHome } from "./society-family.ts";
@@ -38,7 +39,8 @@ const isPerson = (state: CityState, resident: number): boolean => intAt(state, r
 /** `resident`'s wage for the day that ended at `tick`, or her pension: into her purse, as far as she is one to put money by. Nothing for a shift she was not at. */
 export function payDay(state: CityState, resident: number, age: number, tick: number): void {
   const works = intAt(state, resident, RESIDENT_INT.work) !== NO_PLACE && (intAt(state, resident, RESIDENT_INT.flags) & FLAG.laidOff) === 0;
-  const coins = age >= RETIRE_AGE ? PENSION : works && !hasMissedShift(state, resident, tick) && !staysAway(state, resident, tick - 1) ? WAGE : 0;
+  const earns = livesOffStory(state, resident) || (works && !hasMissedShift(state, resident, tick) && !staysAway(state, resident, tick - 1));
+  const coins = age >= RETIRE_AGE ? PENSION : earns ? WAGE : 0;
   if (coins === 0) return;
   const purse = intAt(state, resident, RESIDENT_INT.purse);
   const most = Math.round(RENT * (PUT_BY_RENTS + PUT_BY_LEAN * traitOf(state, resident, TRAIT.discipline)));
@@ -55,7 +57,7 @@ export function findHome(state: CityState, resident: number, pick: number, tick:
   if (isOnWayHome(state, resident, tick)) return;
   const purse = intAt(state, resident, RESIDENT_INT.purse);
   const day = dayOf(tick, state.startHour);
-  const earns = intAt(state, resident, RESIDENT_INT.work) !== NO_PLACE || ageOf(state, resident, day) >= RETIRE_AGE;
+  const earns = intAt(state, resident, RESIDENT_INT.work) !== NO_PLACE || livesOffStory(state, resident) || ageOf(state, resident, day) >= RETIRE_AGE;
   const asked = Math.round(RENT * (earns ? JOB_DEPOSIT : DEPOSIT_RENTS));
   if (purse < asked) return;
   let home = NO_PLACE;

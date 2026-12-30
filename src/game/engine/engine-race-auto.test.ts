@@ -63,9 +63,9 @@ function arrange(engine: CrashEngine, given: { driver: "ai" | "player"; role: "o
 const NEVER_SLOWS = [
   // mutation: sed -i 's/this.entrants.every((e) => e.kind === "ai")/true/' src/game/engine/engine-race.ts
   { it: "when somebody drives in the race, then a pile slows nothing", ...WATCHED_ALONE, driver: "player" },
-  // mutation: sed -i 's/ \&\& this.net.role === "off" \&\& this.autoSlomo/ \&\& this.autoSlomo/' src/game/engine/engine.ts
+  // mutation: sed -i 's/ \&\& !this.net.inRoom \&\& this.autoSlomo/ \&\& this.autoSlomo/' src/game/engine/engine.ts
   { it: "when the race is a room's, then a pile slows nothing", ...WATCHED_ALONE, role: "host" },
-  // mutation: sed -i 's/this.net.role === "off" \&\& this.autoSlomo \&\& /this.net.role === "off" \&\& /' src/game/engine/engine.ts
+  // mutation: sed -i 's/!this.net.inRoom \&\& this.autoSlomo \&\& /!this.net.inRoom \&\& /' src/game/engine/engine.ts
   { it: "when the Slow-mo setting is off, then a pile slows nothing", ...WATCHED_ALONE, slomo: false },
   // mutation: sed -i 's/ \&\& c.userTimeScale === null \&\& this.seat/ \&\& this.seat/' src/game/engine/engine.ts
   { it: "when the viewer has picked half speed, then a pile leaves it at that", ...WATCHED_ALONE, pace: 0.5 },

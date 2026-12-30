@@ -7,6 +7,7 @@ import { ACTIVITY } from "./civilian-activity.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { hourOfDay } from "./civilian-clock.ts";
 import { DECISION_HZ, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { placeNow } from "./civilian-leg.ts";
 import { runTicks } from "./civilian-run.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
 import { hasStoop, homeFrontages } from "../../world/openworld/openworld-facade-solids.ts";
@@ -83,7 +84,7 @@ function watch(state: CityState): Sight[] {
     const at = state.nextTick - 1;
     for (let resident = 0; resident < state.capacity; resident++) {
       readActivity(state, resident, at / DECISION_HZ, reading);
-      if (reading.placed && reading.feetY > roofLine(state, resident)) seen.push({ resident, tick: at, hour: hourOfDay(at, state.startHour), place: state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.place]!, x: reading.x, z: reading.z, feetY: reading.feetY, code: reading.code });
+      if (reading.placed && reading.feetY > roofLine(state, resident)) seen.push({ resident, tick: at, hour: hourOfDay(at, state.startHour), place: placeNow(state, resident, at), x: reading.x, z: reading.z, feetY: reading.feetY, code: reading.code });
     }
   }
   return seen;
