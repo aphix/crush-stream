@@ -22,8 +22,8 @@ export type TrafficApi = {
   /** How many pool cars the law may lease. */
   readonly patrolPool: number;
   /** Where a person at the driver's door of car `carIndex` stands, into `out`; false for a car not in the field. */
-  driverDoorSpotOf(carIndex: number, out: DoorSpot): boolean;
-  openDriverDoor(carIndex: number, radians: number): void;
+  driverDoorSpotOf(carIndex: number, out: DoorSpot, far?: boolean): boolean;
+  openDriverDoor(carIndex: number, radians: number, far?: boolean): void;
   nearestSpot(x: number, z: number): number;
   /** Whether no car stands at kerb space `spot` and none holds it. */
   spotIsFree(spot: number): boolean;
@@ -48,8 +48,11 @@ export class TrafficPatrolPorts {
   private readonly sirens: (carIndex: number, on: boolean) => void;
   private readonly leased: (LeasedCar | null)[] = Array.from({ length: PATROL_SLOTS }, () => null);
 
-  /** `sirens` turns car `carIndex` of the engine's list's light bar on or off (a police body's). */
-  constructor(traffic: TrafficApi, sirens: (carIndex: number, on: boolean) => void) {
+  private readonly blocked: (carIndex: number, far: boolean) => boolean;
+
+  /** `sirens` turns car `carIndex` of the engine's list's light bar on or off (a police body's); `blocked`: whether there is no room to get out of it by its driver's door, or the `far` one. */
+  constructor(traffic: TrafficApi, sirens: (carIndex: number, on: boolean) => void, blocked: (carIndex: number, far: boolean) => boolean = () => false) {
+    this.blocked = blocked;
     this.traffic = traffic;
     this.sirens = sirens;
   }
@@ -59,12 +62,16 @@ export class TrafficPatrolPorts {
     return Math.max(0, Math.min(HOME_CARS, this.traffic.patrolPool - MAX_PATROL_CARS));
   }
 
-  doorSpot(handle: number, out: DoorSpot): boolean {
-    return this.traffic.driverDoorSpotOf(this.leased[handle]!.index, out);
+  doorSpot(handle: number, out: DoorSpot, far = false): boolean {
+    return this.traffic.driverDoorSpotOf(this.leased[handle]!.index, out, far);
   }
 
-  openDoor(handle: number, radians: number): void {
-    this.traffic.openDriverDoor(this.leased[handle]!.index, radians);
+  openDoor(handle: number, radians: number, far = false): void {
+    this.traffic.openDriverDoor(this.leased[handle]!.index, radians, far);
+  }
+
+  doorBlocked(handle: number, far: boolean): boolean {
+    return this.blocked(this.leased[handle]!.index, far);
   }
 
   lease(toX: number, toZ: number): number {

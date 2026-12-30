@@ -28,7 +28,8 @@ import type { CrossingSignals, FootArrestPorts, FootBody, LawPorts, LawSenses, L
 
 /** What the patrol cars need of the cases: to hear of them, to be let go when their case no longer needs them, and the cars themselves (null: the law is on foot) for the arrested to be driven to the station in. */
 interface LawHooks {
-  opened(caseIndex: number, x: number, z: number): void;
+  /** A case asks for a patrol car to (x, z); false when none can come now. */
+  opened(caseIndex: number, x: number, z: number): boolean;
   closed(caseIndex: number): void;
   cars(): PatrolCars | null;
   /** The cars an arrest rides in: the patrol cars, or on a client the host's (`ArrestRides`); null: none. */
@@ -340,7 +341,12 @@ export class FootLaw {
     this.cops.knockDown(cop, seconds + COP_DOWN_SECONDS);
   }
 
-  /** The cop slot of case `caseIndex` the patrol car's cop fills, once the car has come. */
+  /** Whether the patrol car's cop can get out for case `caseIndex`: he sits in his car, and none of his kind is on it. */
+  wantsCarCop(caseIndex: number): boolean {
+    return this.cops.isCarCopFree && this.table.phase[caseIndex] !== CASE_PHASE.free && this.table.copAt(caseIndex, COPS_PER_CASE - 1) < 0;
+  }
+
+  /** The cop slot of case `caseIndex` the patrol car's cop fills, once the car has come and he stands at its door at (x, z). */
   carCopArrived(caseIndex: number, x: number, z: number): void {
     if (this.table.phase[caseIndex] === CASE_PHASE.free) return;
     this.cops.emerge(x, z, caseIndex);
@@ -466,7 +472,7 @@ export class FootLaw {
 
   /** A free case of `kind` for the wanted spell `spell`, opened with no suspect or cop: its index, -1 with no room. */
   beginCase(kind: number, spell: number): number {
-    const caseIndex = this.table.freeCase();
+    const caseIndex = this.table.freeCase(kind === CASE_KIND.player);
     if (caseIndex >= 0) this.startCase(caseIndex, kind, spell);
     return caseIndex;
   }
@@ -536,10 +542,8 @@ export class FootLaw {
     if (this.table.kind[caseIndex] === CASE_KIND.jaywalk || this.table.allCaught(caseIndex)) return;
     const focus = this.table.slotOf(caseIndex, 0);
     const backup = this.stepOf(caseIndex) >= CHASE_STEP.backup;
-    if (backup && this.table.carCalled[caseIndex] === 0) {
-      this.table.carCalled[caseIndex] = 1;
-      this.hooks.opened(caseIndex, this.table.spotX[focus]!, this.table.spotZ[focus]!);
-    }
+    // With every car out on something else it is asked for again until one comes.
+    if (backup && this.table.carCalled[caseIndex] === 0 && this.hooks.opened(caseIndex, this.table.spotX[focus]!, this.table.spotZ[focus]!)) this.table.carCalled[caseIndex] = 1;
     for (let index = 0; index < (backup ? FOOT_COPS_PER_CASE : 1); index++) {
       if (this.table.copAt(caseIndex, index) >= 0) continue;
       const cop = this.cops.nearestFree(this.table.spotX[focus]!, this.table.spotZ[focus]!);

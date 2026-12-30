@@ -16,6 +16,9 @@ import { rendererOfAddress, shareHashOf } from "./bench-loop.ts";
 const NO_CAR_TEXT = carPickText(NO_CAR_PICK);
 const NO_PERSON_TEXT = personPickText(NO_PERSON_PICK);
 
+/** Safari throws at an address's hundredth rewrite in ten seconds (an older one in thirty), and a spray or a dragged slider changes it every frame: past a burst of so many, one rewrite each so long (ms). */
+const BAR_BURST = 20;
+const BAR_EVERY_MS = 500;
 /** The key `@tanstack/history` keeps a history entry's place in its stack under (`history.state`); a pushed entry carries the next one. */
 const ROUTER_INDEX = "__TSR_index";
 
@@ -35,6 +38,9 @@ export abstract class EngineShare extends EngineReel {
   private barKnown = "";
   /** The renderer an address named that came while this engine was being made, when nobody listened; null: none did. */
   private askedLate: RendererKind | null = null;
+  /** When (ms) the next rewrite would be due had each waited its turn, and the one that waits. */
+  private barDue = 0;
+  private barWaits: ReturnType<typeof setTimeout> | undefined;
   /** Off on a bench page (`attachShare`): its bench drives the player's setters to measure, and the address bar stays the bench's own. */
   private followUrl = true;
 
@@ -149,8 +155,19 @@ export abstract class EngineShare extends EngineReel {
     const url = pathname + search + (frag ? `#${frag}` : "");
     const state = window.history.state as Record<string, unknown> | null;
     // No reload either way (and the router's history.state stays; a pushed entry takes the next index of its stack, which is how the router tells Back from Forward).
-    if (decodeShare(frag).scene === decodeShare(bar).scene) window.history.replaceState(state, "", url);
-    else window.history.pushState({ ...state, [ROUTER_INDEX]: (typeof state?.[ROUTER_INDEX] === "number" ? state[ROUTER_INDEX] : 0) + 1 }, "", url);
+    if (decodeShare(frag).scene === decodeShare(bar).scene) {
+      const now = performance.now();
+      const due = Math.max(this.barDue, now - BAR_BURST * BAR_EVERY_MS);
+      if (due > now) {
+        this.barWaits ??= setTimeout(() => {
+          this.barWaits = undefined;
+          this.syncShareUrl();
+        }, Math.ceil(due - now));
+        return;
+      }
+      this.barDue = due + BAR_EVERY_MS;
+      window.history.replaceState(state, "", url);
+    } else window.history.pushState({ ...state, [ROUTER_INDEX]: (typeof state?.[ROUTER_INDEX] === "number" ? state[ROUTER_INDEX] : 0) + 1 }, "", url);
     this.barKnown = window.location.hash;
   }
 
@@ -314,6 +331,7 @@ export abstract class EngineShare extends EngineReel {
 
   protected detachShare(): void {
     this.shareOn = false;
+    clearTimeout(this.barWaits);
     window.removeEventListener("hashchange", this.onShareHash);
   }
 

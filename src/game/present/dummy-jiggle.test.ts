@@ -4,7 +4,7 @@ import { FRAME_HZ } from "../kernel/constants.ts";
 import { JEANS, OUTFIT, type DriverLook } from "./driver-look.ts";
 import { BODY_VERTICES, bodyIndex } from "./dummy-bodies.ts";
 import { BUST } from "./dummy-fit.ts";
-import { KINDS_ATTRIBUTE, ORBS_AT, SITE, SITES } from "./dummy-rig.ts";
+import { KINDS_ATTRIBUTE, ORBS_AT, ROLE, SITE, SITES } from "./dummy-rig.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
 import { FIGURE_TIME, figureFrame, presentedRate } from "./dummy-jiggle.ts";
@@ -561,6 +561,28 @@ describe("given people whose hair, jackets and flesh ride their torsos as partic
     expect(steps(), "drawn again").toBe(0);
     figureFrame(FRAME, 1, camera);
     expect(steps(), "the next frame's").toBe(1);
+  });
+
+  it("when a woman, a girl of 17 and a girl of nine lie face down, on their backs and on their sides in a storm, then their hair is still, none of it stands higher than the top of the head and none of it sinks into the ground", () => {
+    const ON_HER_SIDE = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2);
+    const at = new THREE.Vector3();
+    for (const [who, look] of [["a woman", WOMAN], ["17", GIRL], ["nine", { ...GIRL, age: 9 }]] as const)
+      for (const [how, turn] of [["face down", FACE_DOWN], ["on her back", ON_HER_BACK], ["on her side", ON_HER_SIDE]] as const) {
+        FIGURE_TIME.wind.set(6, 0);
+        const lags: THREE.Vector3[] = [];
+        const her = moved(look, () => ({ off: new THREE.Vector3(), turn }), 10, (mesh) => lags.push(lagOf(mesh, SITE.HAIR)));
+        const said = `${who}, ${how}`;
+        expect(Math.max(...lags.map((lag) => lag.distanceTo(lags[0]!))), `${said}: her hair moved in ten seconds (m)`).toBeLessThan(0.001);
+        const kinds = her.geometry.getAttribute(KINDS_ATTRIBUTE);
+        const [head, loose] = [[] as number[], [] as number[]];
+        for (let v = 0; v < kinds.count; v++) if (her.geometry.getAttribute("position").getY(v) > 1.4 && her.posed(0, v, at)) (kinds.getX(v) === ROLE.LOCKS && kinds.getZ(v) > 0 ? loose : head).push(at.y);
+        expect(loose.length, `${said}: control: hair that hangs`).toBeGreaterThan(100);
+        // Her whole hair is 2 cm thick over her head.
+        expect(Math.max(...loose), `${said}: her hair's highest point (m), her head's ${Math.max(...head).toFixed(3)}`).toBeLessThan(Math.max(...head) + 0.02);
+        // The roots right under her skull lie as deep as the scalp beside them.
+        const ground = her.partPoint(0, 1, new THREE.Vector3(...PARTS[1]!.c), at).y - PARTS[1]!.h[2];
+        expect(Math.min(...loose), `${said}: its lowest (m), the ground at ${ground.toFixed(3)}`).toBeGreaterThan(ground - 0.01);
+      }
   });
 
   it("when a storm blows at a woman who stands still, then her hair streams with the wind; in a car it does not", () => {
