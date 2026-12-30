@@ -11,6 +11,8 @@ export type PoseSink = {
   seatAt?(slot: number): number;
   /** How much shorter (m) slot `slot`'s arms are than the rig's (`DummyMesh.armShort`). */
   armShort?(slot: number): number;
+  /** How far (m, at a grown-up's size) slot `slot`'s lips lie under a grown-up's (`DummyMesh.lipsLow`). */
+  lipsLow?(slot: number): number;
 };
 
 const TORSO_PART = 0;
@@ -40,9 +42,12 @@ export const UPPER_ARM_LENGTH = SHOULDER_Y - ELBOW_JOINT[3];
 export const FOREARM_LENGTH = ELBOW_JOINT[3] - (FOREARM_PART.c[1] - FOREARM_PART.h[1]) + HAND_PAST_FOREARM_BOX;
 
 /** The +x arm with a cup's rim at the lips (rad, an arm's channels) and how far the cup is tipped there, worked out from the body's own lengths: the cup against the palm, the hand below and beside the mouth, the fingers under the eyes. */
-export const SIP = { sweep: -0.212, swing: -0.808, twist: -0.484, elbow: -2.069, tilt: 0.6 } as const;
+export const SIP = { sweep: -0.248, swing: -0.979, twist: -0.437, elbow: -2.003, tilt: 0.6 } as const;
 /** What an arm shorter than the rig's turns further for the same rim at the same lips: rad for each metre it is shorter, solved for a woman's and a heavy man's (`DummyMesh.armShort`). */
 export const SIP_SHORT = { sweep: -1.3, swing: -4.1, twist: 0.9, elbow: 2.5 } as const;
+
+/** What the arm turns further for lips that lie lower, a child's: rad for each metre, solved for a child of 3 to 14. */
+export const SIP_LOW = { sweep: 2.11, swing: 3.29, twist: -2.52, elbow: -1.42 } as const;
 
 /** One limb standing: where its joints and its parts' centres are (m, as `People` poses them). */
 type LimbGeometry = {

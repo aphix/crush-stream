@@ -237,13 +237,11 @@ function drawnChest(look: DriverLook): { groove: number; off: number } {
 describe("given the chest under the tee of everybody under 18", () => {
   const YOUNG = [false, true].flatMap((woman) => [6, 9, 12, 15, 17].map((age) => ({ who: `${woman ? "a girl" : "a boy"} of ${age}`, look: { ...PLAIN, woman, age } })));
 
-  // mutation: sed -i 's/^  p += moved.xyz;//' src/game/present/dummy-young-shape.ts
   it("when boys and girls of 6 to 17 are drawn, then a man's chest muscles do not stand out on them, as they do on a man of 18", () => {
     for (const { who, look } of YOUNG) expect(drawnChest(look).groove, `${who}: a side of the chest out of its middle (m)`).toBeLessThan(MOST_GROOVE);
     expect(drawnChest({ ...PLAIN, age: ADULT_AGE }).groove, "control: a man's of 18 (m)").toBeGreaterThan(MOST_GROOVE);
   });
 
-  // mutation: sed -i 's/^  n = normalize(mix(youngTexel(lane + 1), youngTexel(lane + 3), grown).xyz);//' src/game/present/dummy-young-shape.ts
   it("when the light falls on it, then it is shaded as the level chest it is, not as the man's", () => {
     for (const { who, look } of YOUNG) expect(drawnChest(look).off, `${who}: a normal off the drawn skin's own (degrees)`).toBeLessThan(MOST_OFF);
   });
@@ -269,6 +267,14 @@ function sharesOf(look: DriverLook): { head: number; legs: number } {
   return { head: 1 - heightOf(chin) / heightOf(crown), legs: heightOf(crotch) / heightOf(crown) };
 }
 
+/** How tall (m) the head and the whole of whoever wears `look` are, as big as she is drawn. */
+function headAndHeight(look: DriverLook): { head: number; height: number } {
+  const { mesh, read } = standingVertices(look);
+  const { crown, chin } = placesOnHim();
+  const [top, under] = [crown, chin].map((vertex) => (read(vertex)("transformed") as number[])[1]! * mesh.statureIn(0));
+  return { head: top! - under!, height: top! };
+}
+
 /** How far (m) apart the two bodies are drawn at most, at every ninth vertex of the skin under the neck. */
 function bodiesApart(a: DriverLook, b: DriverLook): number {
   const [first, second] = [standingVertices(a), standingVertices(b)];
@@ -283,7 +289,6 @@ function bodiesApart(a: DriverLook, b: DriverLook): number {
 }
 
 describe("given boys and girls of every age standing beside a man of 18", () => {
-  // mutation: sed -i 's/^export const YOUNG_AGES = \[3, 8, 14\] as const;/export const YOUNG_AGES = [1, 2, 3] as const;/' src/game/present/dummy-young-shape.ts
   it("when their heads and legs are measured, then the younger one is the larger her head and the shorter her legs for her height: a head of 19 to 21 % and legs of 39 to 42 % at 3, 16 to 18 and 44 to 46 at 8, 14 to 16 and 46 to 48 at 14, 13 and 49 at 18", () => {
     for (const woman of [false, true]) {
       for (const [age, head, legs] of [[3, 0.2, 0.405], [8, 0.17, 0.45], [14, 0.15, 0.47]] as const) {
@@ -297,12 +302,21 @@ describe("given boys and girls of every age standing beside a man of 18", () => 
     expect(grown.legs, "a man's legs").toBeGreaterThan(0.48);
   });
 
-  // mutation: sed -i 's/^export const UNDER_AGE = ADULT_AGE - 0.5;/export const UNDER_AGE = 16;/' src/game/present/dummy-young-shape.ts
   it("when 17 is set beside 14 and beside 18, then the body is still the teenager's, a girl's and a boy's alike, and only from 18 on the grown-up's", () => {
     const at = (age: number, woman = false): DriverLook => ({ ...PLAIN, woman, age });
     expect(bodiesApart(at(17), at(14)), "17 off 14 (m)").toBeLessThan(1e-6);
     expect(bodiesApart(at(17), at(17, true)), "a boy of 17 off a girl of 17 (m)").toBeLessThan(1e-6);
     expect(bodiesApart(at(17), at(ADULT_AGE)), "17 off 18 (m)").toBeGreaterThan(0.02);
+  });
+
+  it("when a boy and a girl grow from 14 to 18, then their heads stay as large as they are at 14, at 17 within 1 cm of the man's, and at 18 nobody is suddenly taller or shorter by a centimetre", () => {
+    for (const woman of [false, true]) {
+      const [at14, at15, at16, at17] = [14, 15, 16, 17].map((age) => headAndHeight({ ...PLAIN, woman, age }));
+      for (const older of [at15!, at16!, at17!]) expect(Math.abs(older.head - at14!.head), "the head against the one at 14 (m)").toBeLessThan(0.003);
+      const him = headAndHeight({ ...PLAIN, age: ADULT_AGE });
+      expect(Math.abs(at17!.head - him.head), "the head at 17 against the man's (m)").toBeLessThan(0.01);
+      expect(Math.abs(at17!.height - him.height), "her height at 17 against his at 18 (m)").toBeLessThan(0.01);
+    }
   });
 });
 
@@ -338,8 +352,6 @@ function headThroughCap(look: DriverLook): { out: number; read: number } {
 describe("given people of every age and build in a cap with a peak and in a knitted one", () => {
   const WEARERS = [...[3, 6, 8, 11, 14, 17, 30].flatMap((age) => [false, true].map((woman) => ({ woman, age }))), { woman: false, portly: true, age: 30 }];
 
-  // mutation: sed -i 's/ + (1 + growth\[i % 3\]!) \* fitted\[i\]!;/;/' src/game/present/dummy-young-shape.ts
-  // mutation: sed -i 's/! += growth\[i % 3\]! \* off\[i\]! + /! += /' src/game/present/dummy-young-shape.ts
   it("when each is drawn, then the cap is closed over the crown: no hair and no skin over its rim comes out through it", () => {
     for (const knitted of [false, true]) {
       for (const who of WEARERS) {

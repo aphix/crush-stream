@@ -4,7 +4,9 @@ import { FRAME_HZ } from "../kernel/constants.ts";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { HELD, HELD_COUNT, heldItem, isTasted, isWeapon, PALM_OUT, PALM_UP } from "../world/openworld/held-items.ts";
 import type { DriverLook } from "./driver-look.ts";
+import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { figureAs, posedOf } from "./dummy-posed.test-util.ts";
+import { standingVertices } from "./dummy-vertex.test-util.ts";
 import { NO_TABLE, palmOf, poseHeld } from "./hand-grips.ts";
 import { HOLDING } from "./hand-close.ts";
 import { HeldArt, heldGeometry } from "./held-art.ts";
@@ -13,6 +15,7 @@ import { flatSystem } from "./ragdoll-throws.test-util.ts";
 
 const HIM: DriverLook = { woman: false, shirt: 0xc0392b, pants: 0x333840, hair: 0x3a2618, hat: null, mustache: false };
 const PEOPLE = { "a man": HIM, "a woman": { ...HIM, woman: true }, "a portly man": { ...HIM, portly: true } } as const;
+const CHILDREN = [3, 8, 14].flatMap((age) => [false, true].map((woman): DriverLook => ({ ...HIM, woman, age })));
 const NAMES = Object.keys(HELD).filter((name) => name !== "none") as (keyof typeof HELD)[];
 /** What a hand is closed round, and the phone, which lies on its heel and fingertips. */
 const IN_ONE_HAND = NAMES.filter((name) => heldItem(HELD[name]).hands === 1 && !isWeapon(HELD[name]));
@@ -25,7 +28,7 @@ const AT_ITS_GRIP = 0.03;
 
 /** The head's part, the lips on it at rest (m), and the near edge of a cup's lid about its middle. */
 const HEAD = 1;
-const LIPS = new THREE.Vector3(0, 1.51, 0.12);
+const LIPS = new THREE.Vector3(0, 1.556, 0.116);
 const RIM = new THREE.Vector3(0, 0.067, -0.042);
 
 const ALONG = new THREE.Vector3(0.123, 0.456, 0.881).normalize();
@@ -71,6 +74,19 @@ function grip(id: number, look: DriverLook, use: number): { nearest: number; dee
   return found;
 }
 
+/** Where the lips of whoever wears `look` are drawn on her head at rest: the skin there, by the dummies' own vertex GLSL. */
+function drawnLips(look: DriverLook): THREE.Vector3 {
+  const { mesh, read } = standingVertices(look);
+  const rest = mesh.geometry.getAttribute("position");
+  const at = new THREE.Vector3();
+  let [lips, nearest] = [0, Infinity];
+  for (let vertex = 0; vertex < BODY_VERTICES; vertex++) {
+    const away = at.fromBufferAttribute(rest, vertex).distanceTo(LIPS);
+    if (away < nearest) [lips, nearest] = [vertex, away];
+  }
+  return at.fromArray(read(lips)("transformed") as number[]).clone();
+}
+
 /** Everything that is eaten or drunk. */
 const TASTED = NAMES.filter((name) => isTasted(HELD[name]));
 /** At a bite the lips are this near (m) the thing. */
@@ -82,14 +98,18 @@ const PLATE_AHEAD = 0.51;
 
 describe("given somebody with something to eat or drink", () => {
   // mutation: sed -i 's/ \* (SIP.elbow + short \* SIP_SHORT.elbow - channels/ * (0.5 * SIP.elbow - channels/' src/game/present/civilian-anim.ts
-  it.each(TASTED)("when it is a %s and he is half way through a bite or a sip of it, then it is at his lips, and at hers", (name) => {
-    for (const look of Object.values(PEOPLE)) {
+  it.each(TASTED)("when it is a %s and he is half way through a bite or a sip of it, then it is at his lips, at hers, and at a child's of 3, 8 and 14", (name) => {
+    for (const look of [...Object.values(PEOPLE), ...CHILDREN]) {
       const figure = figureAs({ held: HELD[name], use: 0.5 }, false, look);
+      figure.mesh.sizeAbout(figure.slot, 0, 0, 0);
       const thing = new THREE.Matrix4();
       poseHeld(figure.mesh, figure.slot, HELD[name], { yaw: 0, use: 0.5, left: 1, table: NO_TABLE }, thing);
-      const lips = figure.mesh.partPoint(figure.slot, HEAD, LIPS, new THREE.Vector3()).applyMatrix4(thing.invert());
-      expect(against(heldGeometry(HELD[name]), lips).gap, "the lips from it (m)").toBeLessThan(AT_THE_LIPS);
+      const lips = figure.mesh.partPoint(figure.slot, HEAD, drawnLips(look), new THREE.Vector3()).applyMatrix4(thing.invert());
+      expect(against(heldGeometry(HELD[name]), lips).gap, `the lips from it at ${look.age ?? "a grown-up's age"} (m)`).toBeLessThan(AT_THE_LIPS);
     }
+    // Every figure is the same slot: the next row's man has his own size again.
+    const { mesh, slot } = figureAs({}, false, HIM);
+    mesh.sizeAbout(slot, 0, 0, 0);
   });
 
   // mutation: sed -i 's/^  if (carry === "upright" \&\& holder.table !== NO_TABLE) .*//' src/game/present/hand-grips.ts

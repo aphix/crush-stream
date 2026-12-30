@@ -60,7 +60,6 @@ describe("given a street of civilians and a tier of twelve dummies, the eye at o
 });
 
 describe("given one person of 3, 8, 14 or 34 years alone in the street", () => {
-  // mutation: sed -i 's/^      if (dx \* dx + dz \* dz > FAR_DRAW_SQUARED) continue;/      if (poses.age[civilian]! < 18) continue;/' src/game/present/civilian-art.ts
   it("when she stands anywhere from 3 to 118 m off, then she is drawn once: a dummy to 58 m, a figure of her own height from 62 m", () => {
     for (const age of [3, 8, 14, 34]) {
       for (const away of [3, 11, 15, 25, 40, 58, 62, 90, 118]) {

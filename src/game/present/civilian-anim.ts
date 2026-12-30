@@ -8,7 +8,7 @@ import { addManners, MANNER, manner, packManners, readManner } from "./civilian-
 import { HEEL_BEHIND, NEGLIGIBLE_WEIGHT, readFootRise, solve, SOLVE_BEND, SOLVE_DOWN, SOLVE_FORWARD, SOLVE_LINE, SOLVE_LOWER, SOLVE_OFFSET, SOLVE_UPPER, solveLeg, solveTwoBone, TOE_AHEAD } from "./civilian-anim-limbs.ts";
 import type { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import { fillWalk, STRIDE_LEVEL, strideQuery } from "./civilian-anim-walk.ts";
-import { FOREARM_LENGTH, HIP_X, HIP_Y, renderRig, setTorsoRotation, SHIN_LENGTH, SHOULDER_X, SIP, SIP_SHORT, THIGH_LENGTH, UPPER_ARM_LENGTH, type PoseSink } from "./civilian-anim-rig.ts";
+import { FOREARM_LENGTH, HIP_X, HIP_Y, renderRig, setTorsoRotation, SHIN_LENGTH, SHOULDER_X, SIP, SIP_LOW, SIP_SHORT, THIGH_LENGTH, UPPER_ARM_LENGTH, type PoseSink } from "./civilian-anim-rig.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { type Carry, HELD, heldItem, isTasted, isWeapon, PALM_UP } from "../world/openworld/held-items.ts";
 import { STOOP } from "../world/openworld/openworld-facade-solids.ts";
@@ -828,15 +828,16 @@ function takeHold(pose: ActivityPose, sink: PoseSink, slot: number): void {
 }
 
 /** The arm on its way from where a thing is held (`solveHands`) to her lips. */
-function sip(pose: ActivityPose): void {
+function sip(pose: ActivityPose, sink: PoseSink, slot: number): void {
   const raised = armHolds(pose) && isTasted(pose.held) ? raisedAt(pose.use) : 0;
   if (raised <= 0) return;
   const arm = armChannel(HELD_SIDE, 0);
   const short = handShort[HELD_SIDE]!;
-  channels[arm + ARM.sweep] = channels[arm + ARM.sweep]! + raised * (SIP.sweep + short * SIP_SHORT.sweep - channels[arm + ARM.sweep]!);
-  channels[arm + ARM.swing] = channels[arm + ARM.swing]! + raised * (SIP.swing + short * SIP_SHORT.swing - channels[arm + ARM.swing]!);
-  channels[arm + ARM.twist] = channels[arm + ARM.twist]! + raised * (SIP.twist + short * SIP_SHORT.twist - channels[arm + ARM.twist]!);
-  channels[arm + ARM.elbow] = channels[arm + ARM.elbow]! + raised * (SIP.elbow + short * SIP_SHORT.elbow - channels[arm + ARM.elbow]!);
+  const low = sink.lipsLow === undefined ? 0 : sink.lipsLow(slot);
+  channels[arm + ARM.sweep] = channels[arm + ARM.sweep]! + raised * (SIP.sweep + short * SIP_SHORT.sweep + low * SIP_LOW.sweep - channels[arm + ARM.sweep]!);
+  channels[arm + ARM.swing] = channels[arm + ARM.swing]! + raised * (SIP.swing + short * SIP_SHORT.swing + low * SIP_LOW.swing - channels[arm + ARM.swing]!);
+  channels[arm + ARM.twist] = channels[arm + ARM.twist]! + raised * (SIP.twist + short * SIP_SHORT.twist + low * SIP_LOW.twist - channels[arm + ARM.twist]!);
+  channels[arm + ARM.elbow] = channels[arm + ARM.elbow]! + raised * (SIP.elbow + short * SIP_SHORT.elbow + low * SIP_LOW.elbow - channels[arm + ARM.elbow]!);
   channels[arm + ARM.out] = channels[arm + ARM.out]! * (1 - raised);
 }
 
@@ -915,7 +916,7 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
   if (pose.held !== HELD.none && !byClip) holdItem(pose, sink, slot);
   takeHold(pose, sink, slot);
   solveHands();
-  sip(pose);
+  sip(pose, sink, slot);
   if (!pose.gazed) lookAtPartner(pose);
   // Feet a clip plants have stopped walking: a clip begins in the walk's pose and plants them a frame later, which is eased as a stop is.
   smoothing?.keepTreads(civilian, treads);
