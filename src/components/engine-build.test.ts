@@ -11,7 +11,7 @@ const PICK_KEY = "crush.quality.renderer";
 
 /** This browser: its storage, the locks its tabs hold by name, its clock (ms), whether it has WebGPU; and the page's: whether he looks at it, and what it does when that changes. */
 const store = new Map<string, string>();
-const browser = { locks: [] as string[], ms: 0, gpu: { requestAdapter() {} } as object | undefined };
+const browser = { locks: [] as string[], ms: 0, gpu: { requestAdapter() {} } as object | undefined, vendor: "Google Inc." };
 const pageShown = { hidden: false, heard: new Set<() => void>() };
 const locks = {
   request: async (name: string, held: () => Promise<void>): Promise<void> => {
@@ -30,7 +30,7 @@ const document = {
 };
 const localStorage = { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => void store.set(key, value), removeItem: (key: string) => void store.delete(key) };
 Object.assign(globalThis, { window: { localStorage }, document });
-Object.defineProperty(globalThis, "navigator", { configurable: true, value: { locks, get gpu() { return browser.gpu; } } });
+Object.defineProperty(globalThis, "navigator", { configurable: true, value: { locks, userAgent: "", get gpu() { return browser.gpu; }, get vendor() { return browser.vendor; } } });
 performance.now = () => browser.ms;
 
 /** He turns to the page (`hidden` false) or away from it; a reload and a closed tab hide it too. */
@@ -129,6 +129,17 @@ describe("given a page whose engine is built", () => {
     const { told } = onPage(asks(RENDERER.webgpu), new StandInEngine(true));
     await settled();
     expect(told[0]).toBe("rebuild on webgpu, refused null, losses 1, turn 1");
+  });
+
+  it("when its device is lost in WebKit, which gives the page no adapter after that, then WebGL's is built in its place at once and the player reads that a reload tries WebGPU again", async () => {
+    browser.vendor = "Apple Computer, Inc.";
+    try {
+      const { told } = onPage(asks(RENDERER.webgpu), new StandInEngine(true));
+      await settled();
+      expect(told[0]).toBe("rebuild on webgpu, refused The WebGPU device was lost: reload the page to try it again, losses 1, turn 1");
+    } finally {
+      browser.vendor = "Google Inc.";
+    }
   });
 
   it("when it cannot be made on WebGPU, then WebGL's is built in its place, and when that cannot either, the page is told why", async () => {

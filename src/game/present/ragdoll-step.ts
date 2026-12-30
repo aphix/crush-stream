@@ -174,7 +174,6 @@ export abstract class RagdollStepper extends RagdollPool {
       this.proxies.follow(i, car ? this.proxies.frames[i]! : null);
       if (car) {
         this.proxies.fitProxy(i, car);
-        this.proxies.cull(i, cars, false, dt);
       }
       // Its lower box where this frame's steps take it: a knocked prop it would squeeze against a wall, or has swallowed, lets it by.
       if (car) this.props.press(i, car.group.position, car.group.quaternion, car.velocity, dt, this.proxies.boxes);
@@ -192,6 +191,10 @@ export abstract class RagdollStepper extends RagdollPool {
     if (steps > 0 && step !== this.step) {
       this.step = step;
       world.timestep = step;
+    }
+    if (steps > 0) {
+      this.proxies.gatherParts();
+      for (let i = 0; i < MAX_CARS; i++) if (this.proxies.on[i]) this.proxies.cull(i, cars, false, dt, steps * step);
     }
     if (steps > 0) for (let s = 0; s < this.dolls.length; s++) if (this.dolls[s]!.live) this.holdDollGround(s, this.dolls[s]!);
     if (steps > 0) this.purses?.takeGround();
@@ -220,6 +223,7 @@ export abstract class RagdollStepper extends RagdollPool {
       this.proxies.glassTouch(cars, authority);
       this.loose.partTouch(step, authority);
       this.props.strikeDolls(this.dolls, step, this.goLimp);
+      this.proxies.recull(cars, dt, (steps - j + 1) * step);
       const stepAt = performance.now();
       this.untangle.step(world);
       this.stepMs[this.steps++ % STEP_LOG] = performance.now() - stepAt;
@@ -229,6 +233,9 @@ export abstract class RagdollStepper extends RagdollPool {
         const d = this.dolls[s]!;
         if (!d.live) continue;
         if (!d.driven) this.hits(s, d);
+        // Damped while he slides, not once he has come to rest: he would creep on for seconds.
+        else if (this.walkers[s]!.state === "down" && d.speed >= REST_SPEED) this.touchDown(d);
+        else this.leaveGround(d);
         limit(d.bodies);
       }
     }
@@ -400,6 +407,11 @@ export abstract class RagdollStepper extends RagdollPool {
       d.braced = false;
     }
     if (gave) for (let k = 0; k < PARTS.length; k++) readLinvel(d.bodies[k]!, this.vel, o + 4 * k);
+    this.touchDown(d);
+  }
+
+  /** The torso of `d`, who falls, touches the ground for the first time: from now on he is damped as one who slides along it (`GROUND_LINEAR`). */
+  private touchDown(d: Doll): void {
     if (d.ground) return;
     readTranslation(d.bodies[0]!, _pos, 0);
     // At his own height: under a bridge the road is his ground, not the deck over him.

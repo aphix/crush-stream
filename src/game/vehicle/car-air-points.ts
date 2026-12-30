@@ -2,19 +2,19 @@ import * as THREE from "three";
 import type { DeformableCar } from "./car.ts";
 import type { LooseShape } from "./car-core.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
-import { answerPlanVelocity, BAKE, C_AUX, C_DEPTH, C_GRIP, C_H, C_NX, C_NY, C_NZ, C_OWNER, C_SURF, C_TOUCH, HIT_SIZE, holdNearTops, holdTops, MU_TYRE, patchOf, pointContact, pointContactHeld, pointContactNear, pointContactSolids, PQ_BODY, PQ_FLANK, PQ_MOUNT, PQ_SIZE, PQ_TOP_CAP, PQ_VX, PQ_VY, PQ_VZ, PQ_X, PQ_Y, PQ_Z, solidTop, staticTop, SURFACE_CUT, topsTop, topsTopLive, topsTopNear, treadMount, wheelContact, type Surface } from "../world/surfaces.ts";
+import { answerPlanVelocity, BAKE, C_AUX, C_DEPTH, C_GRIP, C_H, C_NX, C_NY, C_NZ, C_OWNER, C_SURF, C_TOUCH, HIT_SIZE, holdNearTops, MU_TYRE, patchOf, pointContact, pointContactHeld, pointContactNear, pointContactSolids, PQ_BODY, PQ_FLANK, PQ_MOUNT, PQ_SIZE, PQ_TOP_CAP, PQ_VX, PQ_VY, PQ_VZ, PQ_X, PQ_Y, PQ_Z, solidTop, staticTop, SURFACE_CUT, topsTop, topsTopLive, topsTopNear, treadMount, wheelContact, type Surface } from "../world/surfaces.ts";
 import { EPICENTER } from "../deform/epicenter.ts";
 import { G, GQ } from "../world/ground-clock.ts";
 import { CRASH, hypot2 } from "../deform/physics-util.ts";
 import { droop } from "./car-suspension.ts";
-import { carClass, CLASSES } from "./vehicle-classes.ts";
+import { carClass } from "./vehicle-classes.ts";
 import type { CarFrame } from "./car-rig.ts";
 import { PLATFORM_TYRE } from "../kernel/rig-spec.ts";
 import { CarSurfaces, REACH } from "./car-surfaces.ts";
 import { SAMPLE, sampleAt, type CageFields } from "./car-cage.ts";
 import { cageLift, centreInto, centreLift } from "./car-cage-rig.ts";
 import { HUB_POP_MPS } from "../deform/deform-solve.ts";
-import { POINT_X, POINT_Y, POINT_Z, BELLY_ABSENT, HUBS, TOUCH, RESTITUTION, BOUNCE_V, WALL_CRUSH, MU_BODY, CONTACT_HZ, HOLDING_NY, SIDE_ENTRY_SLICES, SIDE_ENTRY_SLACK, _r, centreOfMass, _dq, _eul, UP, _vp, R, _s, S_PEN, S_HELD_FROM, S_HELD_TO, SURF_V, N, DIR, TYRE, GRIP, SOFT, SHARE, HUB, SLOT, OWN, FOLLOW, SINK, CLOSING, CUT, GAPV, SPECULATIVE_GAP, CLEAR_ROUND, UNDER, BX, BY, BZ, BRISE, BPATCH, UNREAD, LOCAL, HIT, PQ, MU, TYRE_SAMPLE_GAP, TYRE_ALONG_MAX, GROUND_LIFT_V, CONTACTS, body, carrier, tyreCarrier, pointVel } from "./car-air-body.ts";
+import { POINT_X, POINT_Y, POINT_Z, BELLY_ABSENT, HUBS, TOUCH, RESTITUTION, BOUNCE_V, WALL_CRUSH, MU_BODY, CONTACT_HZ, HOLDING_NY, SIDE_ENTRY_SLICES, SIDE_ENTRY_SLACK, _r, centreOfMass, _dq, _eul, UP, _vp, R, _s, S_PEN, S_HELD_FROM, S_HELD_TO, SURF_V, N, DIR, TYRE, GRIP, SOFT, SHARE, HUB, SLOT, OWN, FOLLOW, SINK, CLOSING, CUT, GAPV, SPECULATIVE_GAP, CLEAR_ROUND, UNDER, BX, BY, BZ, BRISE, BPATCH, UNREAD, LOCAL, HIT, PQ, MU, TYRE_SAMPLE_GAP, TYRE_ALONG_MAX, GROUND_LIFT_V, body, carrier, pointVel } from "./car-air-body.ts";
 
 /** Belly point `i`'s reading at (`BX`, `BY`, `BZ`) for body `slot`: its contact in `HIT`, its rise in `BRISE` and its patch in `BPATCH`. With `travel2` (`pointContact`'s) the far answer is allowed: `C_H`, `C_OWNER` and `C_ARG` are all of `HIT` that is read then, and the return is true. */
 export function readBelly(i: number, slot: number, travel2 = NaN): boolean {
@@ -570,8 +570,8 @@ export function wheelsAt(car: DeformableCar, within: number, moving = false, onT
   return mask;
 }
 
-/** Per tyre row: the wheel it stands for (`CarFrame`'s `wx`, `wz` index). */
-export const ROW_WHEEL = new Int8Array(CONTACTS);
+/** Per tyre row of the spring system: the wheel it stands for (`CarFrame`'s `wx`, `wz` index). */
+export const ROW_WHEEL = new Int8Array(4);
 
 /**
  * The four tyre rows' `SHARE` of a wreck: the weight each spring holds at the rest ride is what the centre of mass's levers over the hubs give,
@@ -626,24 +626,6 @@ function placeTyrePoint(hx: number, hy: number, hz: number, a: number, f: number
   TYRE_PQ[PQ_VZ] = v.z + w.x * ry - w.y * rx;
 }
 
-/** `hit`'s normal laid level: a leaning car's side is met as a side. False where it points at the sky. */
-function levelNormal(hit: Float64Array): boolean {
-  const plan = hypot2(hit[C_NX]!, hit[C_NZ]!);
-  if (plan < HOLDING_NY) return false;
-  hit[C_NX] = hit[C_NX]! / plan;
-  hit[C_NY] = 0;
-  hit[C_NZ] = hit[C_NZ]! / plan;
-  return true;
-}
-
-/** Whether `car`'s hubs hang below its body's underside (a monster truck's): its tyres come to a face before its body does. */
-export function hubsUnderBody(car: DeformableCar): boolean {
-  // Only a lifted class can be: every other car is spared the read of its points, twice a slice.
-  if (CLASSES[carClass(car)].lift === 0) return false;
-  const { box } = pointsOf(car);
-  return box[1]! - box[4]! > car.frame.rig.tyre.r * car.wheels[0]!.scale.x;
-}
-
 /** Per tyre of `readTyreSides`: the deepest shove past the stroke this slice and its face's normal (x, z), what `shoveWheel` is given. */
 const TYRE_OVER = new Float64Array(3);
 
@@ -654,34 +636,20 @@ const TYRE_OVER = new Float64Array(3);
  */
 function tyreSampleRow(n: number, hx: number, hy: number, hz: number, a: number, f: number, stroke: number, spring: number, wreck: boolean): number {
   placeTyrePoint(hx, hy, hz, a, f);
-  // The hub is over the lowest of its body: the tread, not the body, comes to another car's side first (`PQ_FLANK`).
-  if (TYRE_PQ[PQ_FLANK] === 1) pointContactHeld(TYRE_PQ, body.skip, TYRE_HIT);
-  else pointContactSolids(TYRE_PQ, body.skip, TYRE_HIT);
+  pointContactSolids(TYRE_PQ, body.skip, TYRE_HIT);
   if (TYRE_HIT[C_H] !== NO_FLOOR || !(TYRE_HIT[C_DEPTH]! > 0)) return n;
-  const flank = TYRE_HIT[C_OWNER]! >= 0;
-  if (flank && !levelNormal(TYRE_HIT)) return n;
   R[n]!.set(TYRE_PQ[PQ_X]! - centreOfMass.x, TYRE_PQ[PQ_Y]! - centreOfMass.y, TYRE_PQ[PQ_Z]! - centreOfMass.z);
   _s[S_PEN] = TYRE_HIT[C_DEPTH]!;
   bodyContact(n, TYRE_HIT, true);
-  if (flank) tyreCarrier(body.surf, n, OWN[n]!, body.mass);
-  if (flank) CLOSING[n] = Math.max(0, -pointVel(n, body.v, body.w, _vp).dot(N[n]!));
   TYRE[n] = true;
   MU[n] = MU_TYRE;
   GRIP[n] = 1;
   // The tyre is no face of the body: the face it presses takes no load crush (a yielding face let the tyre sink 28 cm into the slab).
-  SLOT[n] = flank ? -1 : body.surf.slot(OWN[n]!, N[n]!, false, body.q, FOLLOW[n]!);
+  SLOT[n] = body.surf.slot(OWN[n]!, N[n]!, false, body.q, FOLLOW[n]!);
   const depth = TYRE_HIT[C_DEPTH]!;
-  // Another car's side stops the tyre at the end of its stroke and moves it by no position: that side gives way itself.
-  if (flank && depth >= stroke) {
-    SINK[n] = 0;
-    GAPV[n] = 0;
-    return n + 1;
-  }
   const shoved = wreck && depth >= stroke;
   SINK[n] = shoved ? 0 : depth - stroke;
-  // Another car's side stops a tyre and never asks it to part: a truck astride a car presses both its sides, both cannot part, and the solver threw the two apart with 973 kJ.
-  const parting = flank ? 0 : GROUND_LIFT_V;
-  GAPV[n] = depth < stroke || shoved ? Math.max(CLOSING[n]! - spring * Math.min(depth, stroke) * body.dt, -parting) : 0;
+  GAPV[n] = depth < stroke || shoved ? Math.max(CLOSING[n]! - spring * Math.min(depth, stroke) * body.dt, -GROUND_LIFT_V) : 0;
   if (shoved && depth - stroke > TYRE_OVER[0]!) {
     TYRE_OVER[0] = depth - stroke;
     TYRE_OVER[1] = N[n]!.x;
@@ -713,11 +681,8 @@ export function readTyreSides(car: DeformableCar, n: number, stroke: number): nu
   const spring = (HUB_POP_MPS / stroke) ** 2;
   const wreck = car.deform.massActive;
   unionTops(statics, travel);
-  // A car whose body hangs lower than its hubs meets another's side with that body, never with its tread.
-  const cars = hubsUnderBody(car) ? holdTops(body.skip, body.pos.x, body.pos.z, car.frame.footHalfL + travel) : 0;
-  TYRE_PQ[PQ_FLANK] = cars > 0 ? 1 : 0;
-  // Only a prism or a car has a side: over ground with none and no solid about the tyres, no sample stands in one.
-  if (statics.prisms === 0 && UNION_TOP[0] === -Infinity && cars === 0) return n;
+  // Only a prism has a side: over ground with none and no solid about the tyres, no sample stands in one.
+  if (statics.prisms === 0 && UNION_TOP[0] === -Infinity) return n;
   for (let i = 0; i < 4; i++) {
     const r = TYRE_DIM[2 * i]!;
     if (r === 0) continue;
@@ -731,8 +696,7 @@ export function readTyreSides(car: DeformableCar, n: number, stroke: number): nu
     // A surface whose bound over all four tyres' boxes (`unionTops`) is under this tyre's mount is under it over its own box too: not asked.
     const solids = UNION_TOP[0]! <= mount ? -Infinity : solidTop(hx - reach, hx + reach, hz - reach, hz + reach);
     const ground = UNION_TOP[1]! <= mount ? -Infinity : staticTop(statics, hx - reach, hx + reach, hz - reach, hz + reach);
-    if (Math.max(solids, ground) <= mount && (cars === 0 || topsTop(body.skip, hx - reach, hx + reach, hz - reach, hz + reach) <= hy)) continue;
-    const from = n;
+    if (Math.max(solids, ground) <= mount) continue;
     TYRE_PQ[PQ_MOUNT] = step;
     TYRE_OVER.fill(0);
     const along = Math.min(TYRE_ALONG_MAX, Math.ceil((2 * r) / TYRE_SAMPLE_GAP) + 1);
@@ -744,7 +708,6 @@ export function readTyreSides(car: DeformableCar, n: number, stroke: number): nu
       if (n > first) continue;
       for (let k = 1; k < along - 1; k++) n = tyreSampleRow(n, hx, hy, hz, a, ((2 * k) / (along - 1) - 1) * r, stroke, spring, wreck);
     }
-    ROW_WHEEL.fill(i, from, n);
     if (TYRE_OVER[0]! > 0) car.deform.shoveWheel(HUBS[i]!, TYRE_OVER[1]! * TYRE_OVER[0]!, TYRE_OVER[2]! * TYRE_OVER[0]!);
   }
   return n;
@@ -780,19 +743,6 @@ function unionTops(statics: Surface, travel: number): void {
   UNION_TOP[1] = staticTop(statics, x0, x1, z0, z1, true);
 }
 
-/** A tyre has come up on a car's top once it is sunk in it by less than this share of its radius: one sunk nearly to its hub is beside the car, or stuck in it. */
-const UP_ON_TOP = 0.75;
-
-/** Whether one of `car`'s tyres has come up on car `under`'s top. */
-export function tyreOn(car: DeformableCar, under: DeformableCar): boolean {
-  if (under.slot < 0) return false;
-  for (let i = 0; i < 4; i++) {
-    const o = i * HIT_SIZE;
-    if (((car.wheelsDown >> i) & 1) !== 0 && car.wheelHit[o + C_OWNER] === under.slot && car.wheelHit[o + C_H]! < UP_ON_TOP * car.frame.rig.tyre.r * car.wheels[i]!.scale.x) return true;
-  }
-  return false;
-}
-
 /** How many of the wheels in `mask` stand on the world rather than on another car's top. */
 export function worldWheels(car: DeformableCar, mask: number): number {
   let n = 0;
@@ -800,11 +750,10 @@ export function worldWheels(car: DeformableCar, mask: number): number {
   return n;
 }
 
-/** Whether tyre `i` of wreck `car` is in the top of another wreck (`wheelHit`, `cars` the surfaces' cars) and stands on nothing: sunk by more than it mounts (`treadMount`) under a body that got there first (not a monster truck's: `hubsUnderBody`), it came in from the side. The rigid step takes no row from it and the drawn ride seats no wheel on it. */
+/** Whether tyre `i` of wreck `car` stands on the top of another wreck (`wheelHit`, `cars` the surfaces' cars): a wreck takes no support from one, so the rigid step takes no row from it and the drawn ride seats no wheel on it. */
 export function onWreckTop(car: DeformableCar, cars: readonly DeformableCar[], i: number): boolean {
   const own = car.wheelHit[i * HIT_SIZE + C_OWNER]!;
-  if (own < 0 || !car.deform.massActive || !cars[own]!.deform.massActive) return false;
-  return !hubsUnderBody(car) && car.wheelHit[i * HIT_SIZE + C_H]! > treadMount(car.wheels[i]!.scale.x * (car.frame.rig.tyre.r / PLATFORM_TYRE.r));
+  return own >= 0 && car.deform.massActive && cars[own]!.deform.massActive;
 }
 
 /**

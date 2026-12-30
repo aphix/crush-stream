@@ -14,7 +14,8 @@ import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { dressRow } from "./dummy-dress.ts";
 import { CREW_NECK } from "./dummy-garments.ts";
 import { writePerson } from "./dummy-person.ts";
-import { standingVertices } from "./dummy-vertex.test-util.ts";
+import { fittedRests } from "./dummy-skin.ts";
+import { drawnUnderSkull, standingVertices } from "./dummy-vertex.test-util.ts";
 import { BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FACE_AT, FLAGS_AT, HEELS, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PERSON_AT, ROLE, ROW_TEXELS, SNEAKERS, SUITED, UNIFORM } from "./dummy-rig.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
@@ -248,30 +249,39 @@ describe("given the chest under the tee of everybody under 18", () => {
 });
 
 /** The man's own vertices that a place on a body is read at, by where they are on him (m, at rest). */
-function placesOnHim(): { crown: number; chin: number; crotch: number } {
-  const rest = new DummyMesh(1).geometry.getAttribute("position");
+function placesOnHim(): { crown: number; brow: number; chin: number; crotch: number } {
+  const rest = new THREE.BufferAttribute(fittedRests().man, 3);
   const middle = Array.from({ length: BODY_VERTICES }, (_, vertex) => vertex).filter((vertex) => Math.abs(rest.getX(vertex)) < 1e-4);
   const lowest = (of: readonly number[]): number => of.reduce((low, vertex) => (rest.getY(vertex) < rest.getY(low) ? vertex : low));
   return {
     crown: middle.reduce((high, vertex) => (rest.getY(vertex) > rest.getY(high) ? vertex : high)),
+    brow: lowest(middle.filter((vertex) => rest.getY(vertex) > 1.655 && rest.getZ(vertex) > 0.08)),
     chin: lowest(middle.filter((vertex) => rest.getY(vertex) > 1.47 && rest.getZ(vertex) > 0.06)),
     crotch: lowest(middle),
   };
 }
 
+/** How high (m) `vertex` stands as `read` draws it, a crown at the skull's own height: under hair the scalp is drawn in (`UNDER_CAP`), which makes nobody shorter. `size`: her head's own beside the shape it is of. */
+function heightOf(vertex: number, { mesh, read }: ReturnType<typeof standingVertices>, size = 1): number {
+  return (read(vertex)("transformed") as number[])[1]! + size * drawnUnderSkull(mesh, vertex);
+}
+
 /** The shares of a standing person's height that the head and the legs take, by the dummies' own vertex GLSL. */
 function sharesOf(look: DriverLook): { head: number; legs: number } {
-  const { read } = standingVertices(look);
+  const standing = standingVertices(look);
   const { crown, chin, crotch } = placesOnHim();
-  const heightOf = (vertex: number): number => (read(vertex)("transformed") as number[])[1]!;
-  return { head: 1 - heightOf(chin) / heightOf(crown), legs: heightOf(crotch) / heightOf(crown) };
+  const height = heightOf(crown, standing);
+  return { head: 1 - heightOf(chin, standing) / height, legs: heightOf(crotch, standing) / height };
 }
 
 /** How tall (m) the head and the whole of whoever wears `look` are, as big as she is drawn. */
 function headAndHeight(look: DriverLook): { head: number; height: number } {
-  const { mesh, read } = standingVertices(look);
-  const { crown, chin } = placesOnHim();
-  const [top, under] = [crown, chin].map((vertex) => (read(vertex)("transformed") as number[])[1]! * mesh.statureIn(0));
+  const standing = standingVertices(look);
+  const { crown, brow, chin } = placesOnHim();
+  const faceOf = (whose: ReturnType<typeof standingVertices>): number => heightOf(brow, whose) - heightOf(chin, whose);
+  // From 14 to 18 she has the shape of 14, her head a little smaller against her growing body.
+  const size = look.age === undefined || look.age >= ADULT_AGE ? 1 : faceOf(standing) / faceOf(standingVertices({ ...look, age: Math.min(look.age, 14) }));
+  const [top, under] = [crown, chin].map((vertex) => heightOf(vertex, standing, size) * standing.mesh.statureIn(0));
   return { head: top! - under!, height: top! };
 }
 

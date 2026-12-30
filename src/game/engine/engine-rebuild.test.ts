@@ -3,6 +3,7 @@ import type * as THREE from "three";
 import "../kernel/rapier-node.test-util.ts";
 import { HudStore } from "../hud/hud-store.ts";
 import { GpuFrame } from "../present/gpu-frame.ts";
+import { GpuTrail } from "../present/gpu-trail.ts";
 import { StreetMirror } from "../present/street-mirror.ts";
 import { shaderRenderer } from "../present/wgsl-build.test-util.ts";
 import { setGround } from "../world/ground.ts";
@@ -16,7 +17,7 @@ function bootStub(veil: HTMLElement, asked: { boots: number; warmed: number }): 
   const pipeline = { render() {}, setFraction() {}, setPost() {}, reset() {}, dispose() {}, compile: () => Promise.resolve(), prime: () => void asked.warmed++, compileLooks: async () => void asked.warmed++ };
   const renderer = Object.assign(shaderRenderer(element()), { setSize() {}, setPixelRatio() {}, getPixelRatio: () => 1, render() {}, setAnimationLoop() {} });
   return new CrashEngine(element(), new HudStore(), veil, {
-    renderer, frame: new GpuFrame(() => pipeline), mirror: new StreetMirror(), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect,
+    renderer, frame: new GpuFrame(() => pipeline), mirror: new StreetMirror(), trail: new GpuTrail("stub"), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect,
     dispose: async () => void asked.boots++,
   });
 }

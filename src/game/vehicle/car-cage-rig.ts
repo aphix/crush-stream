@@ -16,7 +16,7 @@ import { lightBarBox, pushBarBox } from "./car-materials.ts";
 import { makeChassisGeometry } from "./car-chassis-mesh.ts";
 import type { DetachPart } from "./car-core.ts";
 import { bodyLift } from "./car-suspension.ts";
-import { CLASSES, carClass } from "./vehicle-classes.ts";
+import { CLASSES, carClass, hubRise } from "./vehicle-classes.ts";
 import { LID, LIGHT_BAR } from "./constants.ts";
 import { cageInterior } from "./interior-geometry.ts";
 import { rockerAt } from "./car-lines.ts";
@@ -478,8 +478,7 @@ const SPRUNG_SHARE = 0.73;
 export function centreLift(car: Pick<DeformableCar, "group" | "style" | "frame">): number {
   const cls = CLASSES[carClass(car)];
   if (cls.lift === 0) return 0;
-  const hubRise = car.frame.rig.tyre.r * (cls.wheelScale - 1);
-  return cageLift(car) * (SPRUNG_SHARE + ((1 - SPRUNG_SHARE) * hubRise) / cls.lift);
+  return cageLift(car) * (SPRUNG_SHARE + ((1 - SPRUNG_SHARE) * hubRise(car.frame.rig.tyre.r, cls.wheelScale)) / cls.lift);
 }
 
 /** The height (m, car frame) of `car`'s rigid centre: its frame's stock centre (`comY`) carried up by `centreLift`. */
@@ -513,25 +512,6 @@ export function centreInto(car: Pick<DeformableCar, "deform" | "frame" | "group"
   if (car.deform.frozenReady) return out.copy(car.deform.frozenCentre);
   if (massCentroid(car, out) < 1e-8) return out.set(0, centreY(car), 0);
   out.y += centreLift(car);
-  return out;
-}
-
-const _centroid = new THREE.Vector3();
-/** The inverse inertia per unit mass, about its own axes, of the body `centreInto` gives the centre of: a wreck's yaw by where its masses stand now, the rest the frame's. Into `out`, for the same readers. */
-export function inverseInto(car: Pick<DeformableCar, "deform" | "frame">, out: THREE.Vector3): THREE.Vector3 {
-  out.copy(car.frame.invI);
-  if (!car.deform.massActive) return out;
-  if (car.deform.frozenReady) return out.copy(car.deform.frozenInvI);
-  const m = massCentroid(car, _centroid);
-  return m < 1e-8 ? out : inverseAbout(car, m, _centroid, out);
-}
-
-/** The same for a wreck's moving masses, `m` in all, about their centroid `centre`. */
-export function inverseAbout(car: Pick<DeformableCar, "deform" | "frame">, m: number, centre: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
-  out.copy(car.frame.invI);
-  let inertia = 0;
-  for (const n of car.deform.masses) if (n.dynamic) inertia += n.mass * ((n.local.x - centre.x) ** 2 + (n.local.z - centre.z) ** 2);
-  if (inertia > 1e-9) out.y = m / inertia;
   return out;
 }
 
