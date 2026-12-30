@@ -438,7 +438,7 @@ if ((vDollWord & ${MARK.paint}) != 0 && dollSkin < 0.5 && dollP.y < 1.4) {
   diffuseColor.rgb = mix(diffuseColor.rgb, paintColour * paintColour, paintBlot * step(0.45, paintDraw.z));
 }`;
 
-/** 1 on the tiers that draw the skin's subsurface look (high, ultra), 0 elsewhere: the one switch every dummy material shares (a uniform, so no program changes). */
+/** 1 on the tiers that can draw the skin's subsurface look (high, ultra), 0 elsewhere; the rim light's slider is its strength (`RIM_LIGHT`). One switch every dummy material shares (a uniform, so no program changes). */
 export const SKIN_SSS = { value: 0 };
 
 /** After a plain skin shader's fresnel look (three.js forum, "Skin shader WIP"): blood under the edge, deeper albedo at grazing angles, a soft warm rim. */
@@ -456,7 +456,7 @@ const SKIN_DARK_LUMA_TO = 0.3;
 
 /** Skin fragments' albedo: deeper, more saturated and bloodied toward the edge, plus a rim; arithmetic on the view normal, no fetch. The print's varying is extrapolated at a silhouette sample, so its albedo can be negative there: clamped before the colour-to-luma ratio, which blew it up to a bright sparkle. Declares `skinBlood` (the tint with its edge share) for the shade after the lights. */
 const SKIN_FRAGMENT = /* glsl */ `
-float skinSss = uSkinSss * dollSkin;
+float skinSss = uSkinSss * uRim * dollSkin;
 vec3 skinBlood = vec3(0.0);
 if (skinSss > 0.0) {
   float skinFresnel = skinSss * (1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0));

@@ -470,7 +470,7 @@ function coverOf(held: HeldValues, row: RowReader, v: DollVaryings, cut: Cut, po
 /** The skin's subsurface look on a fragment `skinShare` of which is skin: the colour, and the blood tint the lit shade takes. */
 function skinOver(colour: Rgb, skinShare: Scalar): { colour: Rgb; blood: Rgb } {
   const { skin } = DOLL_LOOK;
-  const sss = followed(SKIN_SSS).mul(skinShare);
+  const sss = followed(SKIN_SSS).mul(followed(RIM_LIGHT)).mul(skinShare);
   const fresnel = sss.mul(float(1).sub(clamp(dot(normalize(normalViewGeometry), positionViewDirection), 0, 1)));
   const sublit = fresnel.mul(fresnel);
   const albedo = max(colour, 0);
