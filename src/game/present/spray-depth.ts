@@ -5,7 +5,7 @@ import { carSprayLayout, SPRAY_FACE, sprayPlace, type SprayLayout } from "../veh
 import { BONES_ATTRIBUTE } from "./dummy-rig.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import { bodyIndex } from "./dummy-bodies.ts";
-import { dummyGeometry } from "./dummy-skin.ts";
+import { dummyGeometry, fittedRests } from "./dummy-skin.ts";
 
 /**
  * Which surface of a body a texel of its spray belongs to: the outermost one along the face's axis, the one a ray down that
@@ -47,7 +47,7 @@ export function personSprayMirrorPart(part: number): number {
 
 /** The dummy's body at rest: per texel of `PERSON_SPRAY`, its outermost triangle's depth and part. */
 function buildPersonSpraySurface(): SpraySurface {
-  return spraySurfaceOf(PERSON_SPRAY, dummyGeometry().getAttribute("position").array, bodyIndex(), personSprayPartOf);
+  return spraySurfaceOf(PERSON_SPRAY, fittedRests().man, bodyIndex(), personSprayPartOf);
 }
 
 /**
