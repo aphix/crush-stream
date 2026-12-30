@@ -119,7 +119,7 @@ export class ShotCam {
           const a = shot.angle + (this.turn * Math.PI) / 4;
           e.set(cx + Math.cos(a) * HIGH.dist, pos.y + HIGH.up, cz + Math.sin(a) * HIGH.dist);
           spent += CLEAR_COST;
-          if (!l.begin(sight, e, _a.set(pos.x, pos.y + CINE.aimUp, pos.z), car.velocity, SHOT_AHEAD)) {
+          if (!l.begin(sight, e, _a.set(pos.x, pos.y + CINE.aimUp, pos.z), car.velocity, SHOT_AHEAD, Infinity)) {
             this.turn++;
             continue;
           }

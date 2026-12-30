@@ -88,6 +88,26 @@ describe("given an ambulance that loads for somebody lying past the car before i
   // mutation: sed -i 's/^const LAID = AMBULANCE_BOX.back + 0.9;/const LAID = AMBULANCE_BOX.back - 1.5;/' src/game/engine/ambulance-crew.ts
   // mutation: sed -i 's/^const LITTER = { low: STRETCHER_STANDS,/const LITTER = { low: 0.05,/' src/game/engine/ambulance-crew.ts
   // mutation: sed -i 's/^    poses.lying\[patient\] = 1;/    poses.lying[patient] = 0;/' src/game/engine/ambulance-crew.ts
+  // Seen in review, 2026-12-29: whoever walks backward at her head was sent as walking forward, and slid into the stretcher for a guest.
+  // mutation: sed -i 's/Math.max(0, metres) \/ dt/Math.abs(metres) \/ dt/' src/game/engine/ambulance-crew.ts
+  it("when the two carry her, then neither is told to the guests as going the other way than he goes", () => {
+    const stage = scene(0.4, 9.5);
+    const { poses } = stage.medics;
+    const last = [0, 1].map(() => ({ x: NaN, z: NaN }));
+    let backward = 0;
+    load(stage, () => {
+      for (const [medic, was] of last.entries()) {
+        const [x, z, yaw] = [poses.x[medic]!, poses.z[medic]!, poses.yaw[medic]!];
+        const ahead = ((x - was.x) * detSin(yaw) + (z - was.z) * detCos(yaw)) / FRAME_SECONDS;
+        Object.assign(was, { x, z });
+        if (stage.crew.carried[0] === NOBODY || !(Math.abs(ahead) > 0.5)) continue;
+        if (ahead < 0) backward++;
+        expect(poses.speed[medic]! * Math.sign(ahead), `medic ${medic}, going ${ahead.toFixed(1)} m/s the way he faces`).toBeGreaterThanOrEqual(0);
+      }
+    });
+    expect(backward, "control: frames one of them walks backward").toBeGreaterThan(20);
+  });
+
   it("when she is carried, then she goes from where she lay without a jump, laid flat between the two, and in at the back doors head first until all of her is inside, as one record for the guests", () => {
     const stage = scene(0.4, 9.5);
     const { poses } = stage.crowd;

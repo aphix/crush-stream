@@ -11,7 +11,7 @@ import type { FadeDoors } from "./fade-doors.ts";
 import { dressRow } from "./dummy-dress.ts";
 import { DummyEyes } from "./dummy-eyes.ts";
 import { writePerson } from "./dummy-person.ts";
-import { BustSprings } from "./dummy-jiggle.ts";
+import { BustSprings, FIGURE_TIME } from "./dummy-jiggle.ts";
 import { armShort, CLOSED_AT, closeHand, HOLDING, LEAN_OUT_AT, LEAN_UP_AT, palmRest } from "./hand-close.ts";
 import { heldItem } from "../world/openworld/held-items.ts";
 import { applyDolls } from "./dummy-shader.ts";
@@ -222,8 +222,6 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
   private headsPosed = 0;
   /** The wall clock (s) at the last jiggle. */
   private clock = 0;
-  /** The sim's share of wall time (the engine sets it each frame): in slow-mo the bust moves as slowly as the body. */
-  timeScale = 1;
   private readonly dolls: THREE.DataTexture;
   /** Per slot, its row's span in `rows` (floats), kept to hand three's update ranges without making one a frame. */
   private readonly rowRanges: { start: number; count: number }[];
@@ -298,9 +296,9 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     for (let s = 0; s < this.count; s++) ranges.push(this.rowRanges[s]!);
   }
 
-  /** Everybody out stepped `dt` wall seconds, slowed by `timeScale`. The rows upload only when something moved; the shadow pass has sent them already, so only eyes whose head no pose moved (the garage's) are written here. */
+  /** Everybody out stepped `dt` wall seconds, slowed by `FIGURE_TIME`. The rows upload only when something moved; the shadow pass has sent them already, so only eyes whose head no pose moved (the garage's) are written here. */
   jiggle(dt: number): void {
-    dt *= this.timeScale;
+    dt *= FIGURE_TIME.scale;
     this.watch.advance(this.count, dt);
     let moved = false;
     for (let s = 0; s < this.count; s++) {

@@ -415,7 +415,8 @@ export class AmbulanceCrew {
     poses.x[medic] = x;
     poses.z[medic] = z;
     poses.yaw[medic] = yaw;
-    poses.speed[medic] = dt > 0 ? Math.abs(metres) / dt : 0;
+    // A guest moves him on the way he faces by this: backward he waits for the next record instead.
+    poses.speed[medic] = dt > 0 ? Math.max(0, metres) / dt : 0;
     poses.stride[medic] = poses.stride[medic]! + metres * STRIDE_RADIANS_PER_METRE;
     poses.activityClock[medic] = poses.activity[medic] === activity ? poses.activityClock[medic]! + dt : 0;
     poses.activity[medic] = activity;
