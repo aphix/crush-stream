@@ -3,14 +3,15 @@ import { detAtan2, detCos, detSin } from "../kernel/physics-core.js";
 import { PROXY_MIN_INSTANCES, ShadowProxy } from "./shadow-proxy.ts";
 import { applyMarkMap, applyRoadSnow } from "./engine-marks.ts";
 import { layRoadSnow } from "./snow-road.ts";
-import type { WorldStage } from "./engine-world.ts";
+import { lampPool, type WorldStage } from "./engine-world.ts";
 import { GROUND_PAINT_PREFABS, PARKED_PREFABS, PREFABS, SURFACE_IDS, SURFACES, type PrefabId, type SurfaceId } from "../world/catalog.ts";
 import { openToBeyond, type Placed, placeBeyond } from "../world/placements.ts";
 import { PAVING, PREFAB, SURFACE, type BiomeId } from "../world/constants.ts";
 import { box, painted, type Piece, type PrefabMaterials, type Skin } from "./prefab-pieces.ts";
 import { tagLike, tagMaterial } from "../vehicle/material-class.ts";
+import { type LampHead, StreetLamps } from "../vehicle/street-lamps.ts";
 import { MAT } from "../kernel/material-ids.ts";
-import { makePrefabMaterials, prefabParts, raceTextures, TILE } from "./prefabs.ts";
+import { LAMP_LIGHT_AT, makePrefabMaterials, prefabParts, raceTextures, TILE } from "./prefabs.ts";
 import { dressGround, layBrick } from "./ground-relief.ts";
 import { biomeLookup, wallGapLookup } from "../world/scenery.ts";
 import { OPENWORLD_ID } from "../world/openworld/openworld-constants.ts";
@@ -74,6 +75,18 @@ function standsIn(p: Placed, stand: Placed): boolean {
   return 2 * Math.abs(dx * cos - dz * sin) < deep * stand.sx && 2 * Math.abs(dx * sin + dz * cos) < long * stand.sz;
 }
 
+/** The lamps among the course's props by their number, and among its drawn-only scenery by a number under 0, which no prop has. */
+function lampHeadsOf(placed: readonly Placed[], drawn: readonly Placed[]): Map<number, LampHead> {
+  const heads = new Map<number, LampHead>();
+  for (const [props, numberOf] of [[placed, (at: number) => at], [drawn, (at: number) => -1 - at]] as const) {
+    for (const [at, { prefab, x, y, z, sy }] of props.entries()) {
+      const up = LAMP_LIGHT_AT[prefab];
+      if (up !== undefined) heads.set(numberOf(at), { x, y: y + up * sy, z, size: sy });
+    }
+  }
+  return heads;
+}
+
 type RaceMeshTag = { kind: RaceMeshKind; surface?: SurfaceId; prefab?: PrefabId };
 
 export class TrackArt {
@@ -112,6 +125,8 @@ export class TrackArt {
   private released = false;
   /** A guarded course's guards and VIP (`TrackJson.guards`), none on a course without. */
   readonly grounds: GroundsArt | null;
+  /** The light of the course's street lamps; none on a phone, whose lamps have painted pools, or on a course without. */
+  private readonly streetLamps: StreetLamps | null;
   /** The street names printed on the course's street signs' blades, none on a course without. */
   private readonly streetNames: StreetNameBlades | null;
   private readonly track: Track;
@@ -278,6 +293,10 @@ export class TrackArt {
       for (const mesh of [water.stubs, water.puddles.mesh, water.spray.mesh]) this.add(mesh, { kind: "water" }, false);
       this.props.followers.push((index, _by, broken) => water.follow(index, broken));
     }
+    const heads = lampHeadsOf(placed, drawn);
+    this.streetLamps = phone || heads.size === 0 ? null : new StreetLamps(heads);
+    const lit = this.streetLamps;
+    if (lit !== null) this.props.followers.push((index, _by, broken) => lit.follow(index, broken));
     this.beyond = standingBeyond.length > 0 ? this.tumble(standingBeyond, mats) : null;
     this.sceneryPlaced = drawsBeyond ? openToBeyond(track, drawn) : drawn;
     this.scenery = this.tumble(this.sceneryPlaced, mats);
@@ -291,6 +310,8 @@ export class TrackArt {
       mats,
       (mesh, id, shared, cast) => {
         if (shared) this.shared.push(shared);
+        // Their light falls on everything about them (`StreetLamps`), the ground too.
+        if (shared === lampPool && !this.phone && LAMP_LIGHT_AT[id] !== undefined) return;
         // Lamp heads and light pools neither cast shadows nor need to; nor do the parts that say so (ground cover, paving).
         this.add(mesh, { kind: "prop", prefab: id }, !shared && cast && !(this.phone && PHONE_NO_SHADOW.has(id)));
         // Paint and paving draw at the decal level of the ground stack, after the roads.
@@ -382,6 +403,7 @@ export class TrackArt {
     if (this.released) return;
     this.released = true;
     this.cancelFlash?.();
+    this.streetLamps?.dispose();
     this.stage.look(null);
   }
 

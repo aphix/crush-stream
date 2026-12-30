@@ -12,6 +12,7 @@ import { RIM_FRAGMENT, RIM_LIGHT } from "./rim-light.ts";
 import { MATERIAL_STRENGTH, MATERIAL_STRENGTH_GLSL } from "../vehicle/material-class.ts";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
+import { lightByStreetLamps } from "../vehicle/street-lamps.ts";
 import { ShadowPositionPort } from "./shadow-position.ts";
 
 /**
@@ -574,6 +575,7 @@ transformed = dollP;`,
         .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = dollBump(-vViewPosition, normal, vec2(dFdx(dollHeight), dFdy(dollHeight)), faceDirection);")
         .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>\n${RIM_FRAGMENT}\nreflectedLight.indirectSpecular *= materialSpecular(dollEnv);`)
         .replace("#include <opaque_fragment>", `${SKIN_SHADE_FRAGMENT}\n#include <opaque_fragment>`);
+      lightByStreetLamps(shader);
     },
     key: (previous) => `${previous()}|dolls-${lit}`,
     node: lit ? DOLL_NODE_PATCH : DOLL_DEPTH_NODE_PATCH,

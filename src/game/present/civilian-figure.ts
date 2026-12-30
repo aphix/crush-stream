@@ -3,6 +3,7 @@ import { FIGURE_ATTRIBUTE, FIGURE_DARK, FIGURE_FLOATS, FIGURE_HAIR, FIGURE_HAND,
 import { writeLinearColour } from "./civilian-dress.ts";
 import { blankStance, walkStance } from "./people.ts";
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
+import { lightByStreetLamps } from "../vehicle/street-lamps.ts";
 import { JOINTS, PARTS, SHOULDER_Y } from "./ragdoll-body.ts";
 import { RIM_FRAGMENT, RIM_LIGHT } from "./rim-light.ts";
 
@@ -180,6 +181,7 @@ vFigureColour = ${FIGURE_ATTRIBUTE.RIG}.x < ${FIGURE_ROLE.SKIN + 0.5} ? ${FIGURE
         .replace("#include <common>", "#include <common>\nvarying vec3 vFigureColour;\nuniform float uRim;")
         .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= vFigureColour;")
         .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>\n${RIM_FRAGMENT}`);
+      lightByStreetLamps(shader);
     },
     key: () => CIVILIAN_KEY,
     node: CIVILIAN_FIGURE_NODE_PATCH,
