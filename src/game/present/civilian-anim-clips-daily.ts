@@ -335,6 +335,38 @@ const CATCH_BALL: ClipSpec = {
   ],
 };
 
+/** One hand on the hip, the other up with a finger that wags at whoever stands there, her back bent to him. */
+const SCOLD: ClipSpec = {
+  blendIn: BLEND.usual,
+  blendOut: BLEND.usual,
+  side: "left",
+  tracks: [
+    hold(armPart(MAIN, "hand"), 1),
+    hold(armPart(MAIN, "handZ"), 0.4),
+    loop(armPart(MAIN, "handY"), 2.4, 0, 1.36, 0.3, 1.46, 0.6, 1.36, 0.9, 1.46, 1.2, 1.36, 2.4, 1.36),
+    loop(armPart(MAIN, "handOut"), 2.4, 0, 0.14, 0.3, 0.2, 0.6, 0.12, 0.9, 0.2, 1.2, 0.14, 2.4, 0.14),
+    ...armHeld(OTHER, ON_HIP),
+    loop(CHANNEL.torsoPitch, 4.8, 0, 0.1, 1.2, 0.17, 2.4, 0.1, 3.6, 0.13, 4.8, 0.1),
+    loop(CHANNEL.headPitch, 2.4, 0, 0.05, 0.45, 0.16, 0.9, 0.05, 2.4, 0.05),
+    hold(CHANNEL.lookAtPartner, 1),
+    ...breath(),
+  ],
+};
+
+/** Arms down, the head hung, looking at her own feet, now and then a look up. */
+const HANG_HEAD: ClipSpec = {
+  blendIn: BLEND.settling,
+  blendOut: BLEND.usual,
+  tracks: [
+    ...armHeld(MAIN, HANGING),
+    ...armHeld(OTHER, HANGING),
+    loop(CHANNEL.headPitch, 7.5, 0, 0.6, 4, 0.62, 4.6, 0.25, 5.4, 0.25, 6.1, 0.6, 7.5, 0.6),
+    hold(CHANNEL.torsoPitch, 0.12),
+    loop(CHANNEL.torsoTwist, 5.2, 0, 0, 1.3, 0.09, 2.6, 0, 3.9, -0.09, 5.2, 0),
+    ...breath(),
+  ],
+};
+
 /** Down to something at her feet and up again, the hand that holds things at the ground from 0.7 to 0.95 s: picking up or setting down. */
 const PICK_UP: ClipSpec = {
   blendIn: 0.12,
@@ -590,6 +622,8 @@ export const DAILY_CLIPS = {
   throwBall: THROW_BALL,
   catchBall: CATCH_BALL,
   awaitBall: AWAIT_BALL,
+  scold: SCOLD,
+  hangHead: HANG_HEAD,
   stagger: STAGGER,
   dance: DANCE,
   cheers: CHEERS,

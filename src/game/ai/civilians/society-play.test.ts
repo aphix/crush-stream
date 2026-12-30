@@ -93,6 +93,25 @@ function firstGame(): { crowd: CivilianCrowd; seconds: number; pair: [number, nu
 describe("given two children who begin a game of catch", () => {
   const FRAME = 1 / 20;
 
+  it("when it is over and both set out for home, then neither is moved from where she stands: no step longer than a walk's", () => {
+    const { crowd, pair, seconds: from } = firstGame();
+    const { poses, state } = crowd;
+    const plays = (player: number): boolean => intAt(state, player, RESIDENT_INT.legPurpose) === PURPOSE.playCatch;
+    let seconds = from;
+    while (pair.every(plays)) crowd.step((seconds += FRAME), [], true);
+    const spots = pair.map((player) => ({ x: poses.x[player]!, z: poses.z[player]! }));
+    expect(hypot2(spots[0]!.x - spots[1]!.x, spots[0]!.z - spots[1]!.z), "how far apart they set out (m)").toBeLessThan(1.5);
+    let longest = 0;
+    for (const until = seconds + 4; seconds < until; ) {
+      crowd.step((seconds += FRAME), [], true);
+      for (const [at, player] of pair.entries()) {
+        longest = Math.max(longest, hypot2(poses.x[player]! - spots[at]!.x, poses.z[player]! - spots[at]!.z));
+        spots[at] = { x: poses.x[player]!, z: poses.z[player]! };
+      }
+    }
+    expect(longest, "the farthest either moved in a frame (m)").toBeLessThan(0.2);
+  });
+
   it("when it is watched to its end, then they walk apart, the ball goes to and fro between them, never two of it and never lost, and they walk together again before they go home", () => {
     const { crowd, pair, seconds: from } = firstGame();
     const { poses, state } = crowd;

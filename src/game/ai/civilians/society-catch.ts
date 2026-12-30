@@ -40,6 +40,7 @@ const LAMPS_HOUR = 18.6;
 export const LEAST_PLAY_TICKS = 30 * TICKS_PER_GAME_MINUTE;
 const MOST_PLAY_TICKS = 2 * TICKS_PER_GAME_HOUR;
 const STOPS_EARLY_TICKS = 15 * TICKS_PER_GAME_MINUTE;
+const STAYS_LATE_TICKS = 2 * TICKS_PER_GAME_HOUR;
 
 /** The tick the street lamps come on on the day of `tick`. */
 export function lampsTick(state: CityState, tick: number): number {
@@ -60,9 +61,11 @@ export function canPlayAt(state: CityState, place: number, tick: number): boolea
   return false;
 }
 
-/** How long (ticks) a game begun at `tick` goes on by the unit draw `unit`: till shortly before the lamps come on. */
-export function playTicks(state: CityState, tick: number, unit: number): number {
-  return Math.max(LEAST_PLAY_TICKS, Math.min(MOST_PLAY_TICKS, lampsTick(state, tick) - tick - Math.round(STOPS_EARLY_TICKS * unit)));
+/** How long (ticks) a game begun at `tick` goes on by the unit draw `unit`: till shortly before the lamps come on, or `late`, well after, unless somebody comes for them. */
+export function playTicks(state: CityState, tick: number, unit: number, late: boolean): number {
+  const lamps = lampsTick(state, tick) - tick;
+  if (late && lamps <= MOST_PLAY_TICKS) return lamps + STAYS_LATE_TICKS;
+  return Math.max(LEAST_PLAY_TICKS, Math.min(MOST_PLAY_TICKS, lamps - Math.round(STOPS_EARLY_TICKS * unit)));
 }
 
 /** Whoever plays catch with `resident` from the other spot of the pair `spot` of `place`, `NO_PLACE` for nobody. */

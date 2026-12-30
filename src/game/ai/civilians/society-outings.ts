@@ -59,6 +59,8 @@ const EVENING_BOND = 9;
 const WORTH_FOLLOWING = 45;
 /** A place nobody can be seen in counts this many times as far. */
 const UNSEEN_DISTANCE = 2.5;
+/** How likely two children play on when the street lamps come on, by what each lacks in discipline. */
+const LATE_SHARE = 0.45;
 /** A night of games goes on until some time between these hours, past 24 those of the next morning. */
 const GAMES_END = [24, 27] as const;
 
@@ -302,7 +304,7 @@ function setOut(state: CityState, lead: number, tick: number): boolean {
     noteMoment(state, lead, EVENT_CODE.wentWithout, residentName(state, members[at]!), tick);
     break;
   }
-  if (catches) playCatch(state, there, tick, place, playTicks(state, tick, draw()));
+  if (catches) playCatch(state, there, tick, place, playTicks(state, tick, draw(), draw() < LATE_SHARE * (2 - traitOf(state, present[0]!, TRAIT.discipline) - traitOf(state, present[1]!, TRAIT.discipline))));
   else if (games) playGames(state, there, tick, place, gamesTicks(state, tick, draw()));
   else goTogether(state, there, tick, place, PURPOSE.nightOut, spanTicks(ROUND, draw()));
   return true;
@@ -459,6 +461,8 @@ function leadOn(state: CityState, lead: number, tick: number): boolean {
   const isOver = intAt(state, lead, RESIDENT_INT.legPurpose) === PURPOSE.race || intAt(state, lead, RESIDENT_INT.groupKind) === GROUP.catch;
   if (family || isOver) {
     if (family) settleBill(state, present, count, place, true, tick);
+    // Whoever plays has walked in when the first of them has: her stay is over with his, and she sets out from there.
+    for (let at = 0; at < count && isOver; at++) setInt(state, present[at]!, RESIDENT_INT.nextDecisionTick, tick);
     breakUp(state, count, tick, family);
     return true;
   }
@@ -510,6 +514,7 @@ export function keepCompany(state: CityState, resident: number, tick: number): b
   const place = intAt(state, resident, RESIDENT_INT.place);
   const home = intAt(state, resident, RESIDENT_INT.home);
   if (intAt(state, resident, RESIDENT_INT.groupKind) === GROUP.lift) return driveOn(state, resident, tick);
+  if (intAt(state, resident, RESIDENT_INT.groupKind) === GROUP.fetched) return false;
   const sent = intAt(state, resident, RESIDENT_INT.groupKind) === GROUP.sentHome;
   if (sent && place !== home && planLeg(state, resident, tick, home, PURPOSE.homeward, HOMEWARD.dwell)) return true;
   const sets = intAt(state, resident, RESIDENT_INT.groupTick);

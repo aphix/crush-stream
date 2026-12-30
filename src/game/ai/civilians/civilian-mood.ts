@@ -171,6 +171,8 @@ export function historyText(state: CityState, code: number, subject: number): st
     case EVENT_CODE.warnedRadio: return `warned ${packedNameText(subject)} that the police were coming`;
     case EVENT_CODE.laidLow: return `stayed off the air: ${packedNameText(subject)} brought a warning`;
     case EVENT_CODE.radioFined: return "got fined by the police: two nights off the air";
+    case EVENT_CODE.toldOffChild: return `told ${packedNameText(subject)} off: the street lamps were on`;
+    case EVENT_CODE.gotToldOff: return `got told off by ${packedNameText(subject)} for staying out after dark`;
     case EVENT_CODE.teaches: return `is teaching ${packedNameText(nameOfSubject(subject))} ${storyWords(state, subject)}`;
     case EVENT_CODE.learns: return `is learning ${storyWords(state, subject)} from ${packedNameText(nameOfSubject(subject))}`;
     case EVENT_CODE.toldAlone: return `${successionAt(state, subject)?.alone ?? "did it"} alone for the first time`;

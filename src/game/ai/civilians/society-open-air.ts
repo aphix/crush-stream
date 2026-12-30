@@ -67,6 +67,11 @@ export function readOpenAir(state: CityState, resident: number, place: number, s
   if ((like & OPEN_AIR.steps) !== 0) out.code = ACTIVITY.sitSteps;
   if ((like & OPEN_AIR.pair) !== 0) out.partner = companyOf(state, resident, place, spot, Math.floor(seconds * DECISION_HZ));
   if (out.code !== ACTIVITY.idle) return;
+  const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
+  if (purpose === PURPOSE.toldOff || (purpose === PURPOSE.tellOff && out.partner >= 0)) {
+    out.code = purpose === PURPOSE.toldOff ? ACTIVITY.hangHead : ACTIVITY.scold;
+    return;
+  }
   // Not a double kept across the calls above: V8 would box it.
   const into = (seconds + resident * TEND_APART) % TEND_EVERY;
   if (out.partner >= 0) out.code = ACTIVITY.talk;
