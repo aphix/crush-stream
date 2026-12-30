@@ -124,7 +124,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     const t = this.next;
     // The cover's centre, half a metre out of the pane: over the bonnet, or the door; its frame's z out of the pane.
     const side = e.exit === "windshield" ? 0 : e.exit === "doorL" ? -1 : 1;
-    car.glassWorld(e.exit, _c).addScaledVector(e.dir, 0.5);
+    car.exitWorld(e.exit, _c).addScaledVector(e.dir, 0.5);
     _cq.copy(car.group.quaternion).multiply(_qx.setFromAxisAngle(Y, (side * Math.PI) / 2));
     t.p.copy(e.pos);
     t.q.copy(e.quat);
