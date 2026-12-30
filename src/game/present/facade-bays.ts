@@ -9,6 +9,7 @@ import { buildAirconGeometry, buildBayGeometry, buildCondenserGeometry, buildCor
 import { airconWindowsOf, shuttersOf, visibleWindowsOf } from "./facade-fittings.ts";
 import { windowBoxPlacements, type SillWindow } from "./facade-window-boxes.ts";
 import { FACADE_HOMES, FACADE_HOMES_FRAME, FACADE_HOMES_VERTEX, facadeHomesSeedGlsl, facadeShareGlsl } from "./facade-homes.ts";
+import { FRAGMENT_HEIGHT_GLSL, WINDOW_ROOM, WINDOW_ROOM_GLSL } from "./window-rooms.ts";
 import { GLASS_ALPHA_BELOW, makeKitTextures, type KitTextures } from "./facade-kit-atlas.ts";
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 import { lightByStreetLamps } from "../vehicle/street-lamps.ts";
@@ -67,7 +68,7 @@ export function tintedColorVertex(): string {
 export const KIT_HOUSE_BACK = drawnHalf(LAYOUT.houseDepth);
 export const KIT_LOOK = { litShare: WINDOW_LIT_SHARE, seedHash: [0.0791, 0.1137], houseBack: KIT_HOUSE_BACK } as const;
 
-/** A house's seed from where it stands, then its windows light once the shared glow passes it (and only a share of houses light them). */
+/** A house's seed from where it stands, then its windows light once the shared glow passes it, and only a share of its storeys. */
 const KIT_SEED = `fract(dot(instanceMatrix[3].xz, vec2(${KIT_LOOK.seedHash.join(", ")})))`;
 
 const KIT_HOUSE_POINT = "kitHouse";
@@ -105,11 +106,11 @@ function makeKitMaterial(textures: KitTextures): THREE.MeshStandardMaterial {
         .replace("#include <color_vertex>", tintedColorVertex())
         .replace("#include <begin_vertex>", `#include <begin_vertex>\n${KIT_HOUSE_VERTEX}`);
       shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", `#include <common>\nuniform float facadeGlow;\nvarying float vKitSeed;\nflat varying float vKitOpen;\nflat varying float vFacadeHome;${FACADE_CUT_GLSL}`)
+        .replace("#include <common>", `#include <common>\nuniform float facadeGlow;\nvarying float vKitSeed;\nflat varying float vKitOpen;\nflat varying float vFacadeHome;${FACADE_CUT_GLSL}${WINDOW_ROOM_GLSL}`)
         .replace("#include <map_fragment>", `#include <map_fragment>\nif (vKitOpen > 0.0 && diffuseColor.a < ${GLASS_ALPHA_BELOW} && facadeCuts(vKitOpen)) discard;`)
         .replace(
           "#include <emissivemap_fragment>",
-          `#include <emissivemap_fragment>\nfloat kitShare = ${facadeShareGlsl(WINDOW_LIT_SHARE.toFixed(2))};\ntotalEmissiveRadiance *= smoothstep(vKitSeed * 0.7, vKitSeed * 0.7 + 0.2, facadeGlow) * step(fract(vKitSeed * 7.3), kitShare) * step(0.0001, kitShare);`,
+          `#include <emissivemap_fragment>\nfloat kitShare = ${facadeShareGlsl(WINDOW_LIT_SHARE.toFixed(2))};\nfloat kitStorey = windowStorey(${FRAGMENT_HEIGHT_GLSL});\nfloat kitRoom = fract(vKitSeed * 7.3 + floor(kitStorey) * ${WINDOW_ROOM.steps[0]});\ntotalEmissiveRadiance *= windowRoom(kitRoom, fract(kitStorey)) * smoothstep(vKitSeed * 0.7, vKitSeed * 0.7 + 0.2, facadeGlow) * step(kitRoom, kitShare) * step(0.0001, kitShare);`,
         );
       lightByStreetLamps(shader);
     },

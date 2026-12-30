@@ -3,6 +3,7 @@ import {
   abs,
   attribute,
   Break,
+  cameraWorldMatrix,
   clamp,
   cross,
   dFdx,
@@ -19,6 +20,7 @@ import {
   int,
   ivec2,
   Loop,
+  luminance,
   materialColor,
   materialEmissive,
   materialOpacity,
@@ -61,6 +63,7 @@ import { provideSignNodes } from "./feed-signs/feed-sign-nodes.ts";
 import { FACADE_BACK_AT, FACADE_BACK_MAX, FACADE_DARK_AT, FACADE_DARK_MAX, FACADE_DEPTH_NODE_PATCH, FACADE_LOOK, FACADE_NODE_PATCH, FACADE_OPEN_AT, FACADE_OPEN_MAX, FACADE_OPEN_SLOT_FLOATS, FACADE_SHADOW, FACADE_SOURCES, LAYER, type FacadeSource } from "./facades.ts";
 import { provideInteriorNodes } from "./interiors/interior-nodes.ts";
 import { carryToPrevious } from "./velocity-nodes.ts";
+import { WINDOW_ROOM } from "./window-rooms.ts";
 import { provideSceneryAssetNodes } from "./scenery-asset-nodes.ts";
 
 const FLAT = THREE.InterpolationSamplingType.FLAT;
@@ -361,30 +364,48 @@ function facadeNodes(node: NodeMaterial, source: THREE.Material): void {
       diffuseColor.rgb.assign(roofTexel.rgb.mul(float(ROOF_TINT[0]).add(fract(rows.smooth.x.mul(ROOF_TINT[2])).mul(ROOF_TINT[1]))));
     });
     if (extras.roughness) node.roughnessNode = mix(asNode(node.roughnessNode ?? materialRoughness, "float"), read(strips.roughness).g, numbers.roughnessMix.mul(step(0, rows.flat.x)));
-    node.emissiveNode = windowLight(extras, glow, rows);
+    node.emissiveNode = windowLight(extras, glow, rows, metres.x, albedo.rgb);
   };
 }
 
 /**
- * The windows' glow: the glow strip's red is the window, its green the window's turn-on threshold, lit once the shared glow passes it (shifted by the building's seed); a neon style's blue is a sign lit in its own albedo's colour from dusk.
+ * The windows' glow: the glow strip's red is the window, its green which window of the bay, lit once the shared glow passes its room's threshold (shifted by the building's seed), by what is behind it; a neon style's blue is a sign lit in its own albedo's colour from dusk.
  * Dark shops and open (seen-through) buildings hold their ground-floor windows back.
  */
-function windowLight(extras: FacadeSource["extras"], glow: Node<"vec4">, rows: FaceRows): Node<"vec3"> {
+function windowLight(extras: FacadeSource["extras"], glow: Node<"vec4">, rows: FaceRows, bays: Node<"float">, painted: Node<"vec3">): Node<"vec3"> {
   const layerOfFace = rows.flat.x;
   const ground = float(LAYER.ground);
   const onGround = step(ground, layerOfFace).mul(step(layerOfFace, ground));
   const shop = extras.shopfront ? onGround : float(0);
   const lit = extras.dark ? shareOf(rows.smooth.y, FACADE_LOOK.litShare) : float(FACADE_LOOK.litShare);
   const share = extras.shopfront ? mix(lit, float(1), shop) : lit;
-  const on = step(fract(glow.g.add(rows.smooth.x)), facadeGlow.mul(share)).mul(extras.dark ? step(NO_SHARE, share) : float(1));
+  const storey = windowStorey().toVar();
+  const room = fract(dot(vec3(floor(storey), floor(bays), floor(glow.g.mul(2.99))), vec3(...WINDOW_ROOM.steps)).add(rows.smooth.x)).toVar();
+  const on = step(room, facadeGlow.mul(share)).mul(extras.dark ? step(NO_SHARE, share) : float(1));
   let factor = smoothstep(0.3, 0.7, glow.r).mul(on).mul(step(0, layerOfFace));
   if (extras.shopfront) factor = factor.mul(float(1).add(shop.mul(FACADE_LOOK.shopGain - 1)));
   if (extras.dark) factor = factor.mul(float(1).sub(rows.flat.w.mul(onGround)));
   if (extras.open) factor = factor.mul(float(1).sub(rows.flat.z.mul(extras.roomsAbove ? float(1) : step(ground, layerOfFace))));
-  const lit3 = materialEmissive.mul(factor);
+  const behind = windowRoom(room, fract(storey));
+  const panes = float(1).sub(smoothstep(...WINDOW_ROOM.bars, select(layerOfFace.lessThan(0), float(1), luminance(painted))));
+  const lit3 = materialEmissive.mul(extras.shopfront ? mix(behind, vec3(1), shop) : behind).mul(panes).mul(factor);
   if (!extras.neon) return lit3;
   const sign = diffuseColor.rgb.div(max(max(diffuseColor.r, diffuseColor.g), max(diffuseColor.b, 0.05)));
   return lit3.add(sign.mul(smoothstep(0.1, 0.6, glow.b).mul(smoothstep(0, 0.4, facadeGlow)).mul(FACADE_LOOK.neon).mul(step(0, layerOfFace))));
+}
+
+/** `windowStorey` of the GLSL at this fragment. */
+const windowStorey = (): Node<"float"> => cameraWorldMatrix.mul(vec4(positionView, 1)).y.sub(WINDOW_ROOM.ground).div(WINDOW_ROOM.storey);
+
+/** `windowRoom` of the GLSL. */
+function windowRoom(room: Node<"float">, up: Node<"float">): Node<"vec3"> {
+  const [amber, white, screen] = [vec3(...WINDOW_ROOM.lamps[0]), vec3(...WINDOW_ROOM.lamps[1]), vec3(...WINDOW_ROOM.lamps[2])];
+  const pick = fract(room.mul(57.31));
+  const lamp = select(pick.lessThan(WINDOW_ROOM.lampsTo[0]), amber, select(pick.lessThan(WINDOW_ROOM.lampsTo[1]), white, screen));
+  const edge = mix(float(WINDOW_ROOM.blind[0]), float(WINDOW_ROOM.blind[1]), fract(room.mul(23.17)));
+  const covered = smoothstep(edge, edge.add(WINDOW_ROOM.blindSoft), up);
+  const strength = mix(float(WINDOW_ROOM.strength[0]), float(WINDOW_ROOM.strength[1]), fract(room.mul(91.7)));
+  return lamp.mul(strength).mul(mix(mix(float(WINDOW_ROOM.low), float(1), up), float(WINDOW_ROOM.blindShare), covered));
 }
 
 function depthNodes(node: NodeMaterial): void {
@@ -406,7 +427,9 @@ function kitNodes(node: NodeMaterial, source: THREE.Material): void {
   };
   const share = shareOf(varying(homeOf(house)).setInterpolation(FLAT), KIT_LOOK.litShare);
   const ramp = smoothstep(kitSeed.mul(KIT_RAMP.seed), kitSeed.mul(KIT_RAMP.seed).add(KIT_RAMP.span), facadeGlow);
-  node.emissiveNode = materialEmissive.mul(ramp.mul(step(fract(kitSeed.mul(KIT_RAMP.hash)), share)).mul(step(NO_SHARE, share)));
+  const storey = windowStorey().toVar();
+  const room = fract(kitSeed.mul(KIT_RAMP.hash).add(floor(storey).mul(WINDOW_ROOM.steps[0]))).toVar();
+  node.emissiveNode = materialEmissive.mul(windowRoom(room, fract(storey))).mul(ramp.mul(step(room, share)).mul(step(NO_SHARE, share)));
 }
 
 /** Gives the facade, kit, scenery asset, interior and feed sign patches their node graphs; called when the WebGPU path boots. */
