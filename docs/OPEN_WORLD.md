@@ -664,6 +664,11 @@ is an instance of a 132-triangle figure whose limbs swing in the vertex shader; 
 A dummy's pose reads the activity rows (bump, buy, sit, fight...: `civilian-pose.ts`). `LOD_PRINT=1` on `civilian-art-sight.test.ts` prints the dummies, figures, draws, triangles and
 milliseconds a frame at 50, 150 and 300 civilians. A look word that is all ones (`POLICE_HASH`) is a foot cop: dressed in uniform, on the dummy's police garment.
 
+**The city past the walls** (`world/openworld/openworld-outskirts.ts`): the 16 outer blocks as plain rows of houses, the streets on between them, a last street round
+them and a row of houses across that, so no street and no view from above ends on a plain. It is `environment.beyond` of the course: streets, painted ground and props
+that are drawn and nothing else (no ground, collider, road or bounds, on no list of the course's own), and only where the far scenery is (`drawsFar`: a desktop at the
+full share; a phone draws none of it). Its rows are `eyeWalls`, so no camera flies into them; concrete blocks close each street where the cars' invisible wall stands.
+
 ## Signs
 
 `OpenWorldSigns(places)` (`present/openworld-signs.ts`) is the open world's signage, made by the director on the first frame the course is up and drawn in the scene (`signsOn`, `makeSigns` are its ports).

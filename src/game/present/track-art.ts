@@ -4,7 +4,7 @@ import { PROXY_MIN_INSTANCES, ShadowProxy } from "./shadow-proxy.ts";
 import { applyMarkMap, applyRoadSnow } from "./engine-marks.ts";
 import type { WorldStage } from "./engine-world.ts";
 import { GROUND_PAINT_PREFABS, PARKED_PREFABS, PREFABS, SURFACE_IDS, SURFACES, type PrefabId, type SurfaceId } from "../world/catalog.ts";
-import type { Placed } from "../world/placements.ts";
+import { openToBeyond, type Placed, placeBeyond } from "../world/placements.ts";
 import { PAVING, PREFAB, SURFACE, type BiomeId } from "../world/constants.ts";
 import { box, painted, type Piece, type PrefabMaterials, type Skin } from "./prefab-pieces.ts";
 import { tagLike, tagMaterial } from "../vehicle/material-class.ts";
@@ -74,6 +74,8 @@ export class TrackArt {
   /** The scenery service's drawn-only props (sidewalks, ground cover, trees behind walls): no colliders, never knocked; thinned to the effects tier. */
   readonly scenery: PropTumble;
   readonly sceneryPlaced: readonly Placed[];
+  /** What stands past the course (`placeBeyond`), null where none is drawn. */
+  readonly beyond: PropTumble | null;
   /** The scenery biome at a world point (`biomeLookup`): the building facade styles pick by it. */
   readonly biome: (x: number, z: number) => BiomeId;
   /** The buildings with a neighbour against both sides: their side walls are drawn bare. */
@@ -106,8 +108,9 @@ export class TrackArt {
   /**
    * `stage` takes the course's own daylight while the art stands (its sun, hemisphere and fill; none: the default) and its sky colour. `fullAssetMaps`: the scenery assets wear
    * their full-size atlases (the finish tiers on a desktop, `reliefForTier`), else the half-size ones. `phone`: the street furniture of `PHONE_NO_SHADOW` casts none.
+   * `drawsBeyond`: the streets, ground and props past the course (`environment.beyond`) are drawn.
    */
-  constructor(track: Track, placed: readonly Placed[], stage: Pick<WorldStage, "look">, drawn: readonly Placed[], fullAssetMaps = false, phone = false) {
+  constructor(track: Track, placed: readonly Placed[], stage: Pick<WorldStage, "look">, drawn: readonly Placed[], fullAssetMaps = false, phone = false, drawsBeyond = false) {
     this.phone = phone;
     this.group.name = "track-art";
     this.track = track;
@@ -122,7 +125,8 @@ export class TrackArt {
     this.assetMaterials = mats.assets;
     const paving = track.json.scenery?.paving === PAVING.brick ? mats.paving : null;
     if (paving instanceof THREE.MeshStandardMaterial) layBrick(paving);
-    const paths = track.paths();
+    const streetsBeyond = drawsBeyond ? track.beyond : [];
+    const paths = [...track.paths(), ...streetsBeyond];
     const index = new RoadIndex(paths);
     const secs = paths.map((p) => sections(p, 0));
     // Ground materials (one per mesh) also darken under the tyre-mark map.
@@ -148,7 +152,7 @@ export class TrackArt {
 
     // Every ground mesh is drawn in its level's place in the one stack (`ground-stack.ts`).
     const sharedMarkMat = new Map<string, THREE.MeshStandardMaterial>();
-    const layers = buildGroundLayers(track, ground, index, paths, secs);
+    const layers = buildGroundLayers(track, ground, index, paths, secs, streetsBeyond);
     for (const layer of layers) {
       if (layer.surface == null) {
         // Markings and kerbs: vertex colour only, one material per level.
@@ -231,7 +235,8 @@ export class TrackArt {
 
     // Props: one InstancedMesh per prefab part (the course's lamp heads and pools are the scene's materials).
     this.biome = biomeLookup(track);
-    this.party = partyBuildingsOf(placed);
+    const standingBeyond = drawsBeyond ? placeBeyond(track) : [];
+    this.party = partyBuildingsOf([...placed, ...standingBeyond]);
     this.props = this.tumble(placed, mats);
     this.streetNames = StreetNameBlades.of(placed);
     if (this.streetNames !== null) this.add(this.streetNames.mesh, { kind: "prop", prefab: PREFAB.streetSign }, false);
@@ -243,9 +248,10 @@ export class TrackArt {
       for (const mesh of [water.stubs, water.puddles.mesh, water.spray.mesh]) this.add(mesh, { kind: "water" }, false);
       this.props.followers.push((index, _by, broken) => water.follow(index, broken));
     }
-    this.sceneryPlaced = drawn;
-    this.scenery = this.tumble(drawn, mats);
-    this.foliage = new FoliagePoof(drawn, this.scenery, mats.plain);
+    this.beyond = standingBeyond.length > 0 ? this.tumble(standingBeyond, mats) : null;
+    this.sceneryPlaced = drawsBeyond ? openToBeyond(track, drawn) : drawn;
+    this.scenery = this.tumble(this.sceneryPlaced, mats);
+    this.foliage = new FoliagePoof(this.sceneryPlaced, this.scenery, mats.plain);
     this.add(this.foliage.leaves, { kind: "prop", prefab: PREFAB.bush }, false);
   }
 

@@ -40,6 +40,7 @@ import { lampStations, sidePoint, sidesOf, treeStations, type BlockSide } from "
 import { stoopGreeneryProps, streetTreeStyle } from "./openworld-greenery.ts";
 import { roofSlabProps, roofsOf } from "./openworld-roofs.ts";
 import { parkTreeProps } from "./openworld-park-trees.ts";
+import { outskirtsOf } from "./openworld-outskirts.ts";
 
 export { OPENWORLD_ID };
 
@@ -201,6 +202,7 @@ export function openWorldCourse(lots: Lots): TrackInput {
   const geometry = lots.geometry;
   const fabric = fabricProps(lots, buildOpenWorldMap(lots).graph);
   const parkTrees = parkTreeProps(lots);
+  const outskirts = outskirtsOf(lots);
   return {
     ...openWorldLoop(geometry),
     blurb: OPENWORLD_BLURB,
@@ -216,7 +218,8 @@ export function openWorldCourse(lots: Lots): TrackInput {
       far: COURSE_LOOK.far,
       paint: [...parkPaint(lots), ...paintOf(lots)],
       cellars: lots.places.filter((place) => place.interior === "club").map((place) => cellarUnder(place)),
-      eyeWalls: lots.places.flatMap((place) => (place.host === undefined || place.interior === undefined ? [] : ownRoomShell(place, lots.places[place.host]!))),
+      eyeWalls: [...lots.places.flatMap((place) => (place.host === undefined || place.interior === undefined ? [] : ownRoomShell(place, lots.places[place.host]!))), ...(outskirts?.eyeWalls ?? [])],
+      ...(outskirts === null ? {} : { beyond: outskirts.beyond }),
       light: { sun: COURSE_LOOK.sun, sunIntensity: COURSE_LOOK.sunIntensity, hemi: COURSE_LOOK.hemi, fill: COURSE_LOOK.fill },
     },
   };

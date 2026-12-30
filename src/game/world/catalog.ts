@@ -124,6 +124,7 @@ export const PREFAB_IDS = [
   PREFAB.hoopFence,
   PREFAB.pavilion,
   PREFAB.plaza,
+  PREFAB.rowDoors,
 ] as const;
 export type PrefabId = (typeof PREFAB_IDS)[number];
 
@@ -780,6 +781,7 @@ export const PREFABS: Record<PrefabId, PrefabSpec> = {
   // The unit box of a wall that is not drawn (the open world's edge); a placement's size makes it a piece of wall.
   // The drawn building of an enterable lot: no collider of its own, its walls are placed apart; it keeps a building's clearance from the roads.
   [PREFAB.buildingShell]: { body: "none", collider: [], foot: hypot2(6, 6), size: [12, 14, 12], mass: 0, material: MAT.BUILDING_WALL },
+  [PREFAB.rowDoors]: { body: "none", collider: [], foot: 0.5, size: [0.1, 4, 1], mass: 0, material: MAT.CRATE_WOOD },
   [PREFAB.invisibleWall]: { body: "solid", collider: [{ kind: "box", hx: 0.5, hz: 0.5, y1: 1 }], foot: Math.SQRT1_2, size: [1, 1, 1], mass: 0, material: MAT.JERSEY_CONCRETE },
   // The top 8 % of a building's height: over the ceiling of its topmost room, so nobody inside meets it.
   [PREFAB.roofSlab]: { body: "solid", collider: [{ kind: "box", hx: 0.5, hz: 0.5, y0: 0.92, y1: 1 }], foot: Math.SQRT1_2, size: [1, 1, 1], mass: 0, material: MAT.BUILDING_ROOF },
