@@ -237,10 +237,10 @@ export function MindPanel({ mind }: { mind: MindHud }) {
 }
 
 /** The society's numbers, live. */
-export function SocietyPanel({ society }: { society: SocietyHud }) {
+export function SocietyPanel({ society, stat }: { society: SocietyHud; stat: number }) {
   return (
     <DebugPanel title={`Society, day ${society.day}: ${society.alive} people`} reading={society.whereabouts.map(({ label, count }) => `${count} ${label}`).join(" · ")} kept={KEPT.society}>
-      <PersonSearch ranking={society.ranking} />
+      <PersonSearch stat={stat} ranking={society.ranking} />
       <Counts title="Where they are" counts={society.whereabouts} />
       <Counts title="In trouble" counts={society.law} />
       <section>

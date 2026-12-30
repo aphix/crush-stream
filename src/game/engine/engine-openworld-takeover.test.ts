@@ -12,6 +12,7 @@ import { paint } from "../vehicle/test-support.ts";
 import { setGround } from "../world/ground.ts";
 import type { ActorPlace } from "./engine-openworld-law.ts";
 import { ENTRY, OpenWorldSeats } from "./engine-openworld-seats.ts";
+import { CREW } from "./engine-openworld-takeover.ts";
 import { doorSpot } from "./onfoot-doors.ts";
 import { ANGRY, CALM, DARING, FakeCity, TIMID } from "./openworld-wheel.test-util.ts";
 
@@ -254,6 +255,34 @@ describe("given a player at another door of a car somebody drives", () => {
     expect(s.city.outs.length, "who came out").toBe(0);
   });
 
+  // mutation: sed -i 's/^    if (this.ridesWithCrew(actor, car)) return;/    void 0;/' src/game/engine/engine-openworld-takeover.ts
+  it("when the driver is one of a crew at work, then he rides along whatever the driver's nerves are; with a gun in his hand he is left the car", () => {
+    for (const nerve of [ANGRY, TIMID]) {
+      const s = street(nerve);
+      s.city.crews.set(THEIRS, CREW.takes);
+      s.stand(ME, THEIRS, -DRIVER_SIDE);
+      expect(s.seats.getIn(ME, THEIRS)).toBe(SEATS_NOTICE.none);
+      s.run(20);
+      expect(s.city.outs.length + s.city.manners.length, "nobody out, nobody told to stop").toBe(0);
+    }
+    const armed = street(ANGRY);
+    armed.city.crews.set(THEIRS, CREW.takes);
+    armed.city.threats.add(ME);
+    armed.stand(ME, THEIRS, -DRIVER_SIDE);
+    armed.seats.getIn(ME, THEIRS);
+    armed.run(3);
+    expect(armed.city.outs.join("; ")).toBe("car 2 seat 0 fled");
+  });
+
+  // mutation: sed -i 's/ || this.ports.city.crew(car, actor) === CREW.refuses;/;/' src/game/engine/engine-openworld-takeover.ts
+  it("when a crew will not have him, then their doors are locked to him", () => {
+    const s = street(CALM);
+    s.city.crews.set(THEIRS, CREW.refuses);
+    s.stand(ME, THEIRS, -DRIVER_SIDE);
+    expect(s.seats.getIn(ME, THEIRS)).toBe(SEATS_NOTICE.locked);
+    expect(s.sits(ME)).toBe("nowhere");
+  });
+
   // mutation: sed -i 's/^    if (this.ports.city.driven(car) ? !pressed : now/    if (now/' src/game/engine/engine-openworld-seats.ts
   it("when he presses the throttle beside a driver who holds on, then each press is a grab at the wheel, and he has it after a few", () => {
     const s = street(CALM);
@@ -288,8 +317,9 @@ describe("given a player at another door of a car somebody drives", () => {
 
 describe("given a driver who sees somebody make for his door", () => {
   /** Player 0 walks at the car from 3 m beside it for a moment. */
-  function comesUp(nerve: Nerve, behind = 0) {
+  function comesUp(nerve: Nerve, behind = 0, crew: number = CREW.none) {
     const s = street(nerve);
+    s.city.crews.set(THEIRS, crew);
     s.stand(ME, THEIRS, DRIVER_SIDE);
     const { position } = s.cars[THEIRS]!.group;
     const place = s.places.get(ME)!;
@@ -311,6 +341,13 @@ describe("given a driver who sees somebody make for his door", () => {
     expect(comesUp(TIMID, 4).seats.getIn(ME, THEIRS), "come up on from behind").toBe(SEATS_NOTICE.none);
   });
 
+  // mutation: sed -i 's/ || this.ridesWithCrew(actor, car)) continue;/) continue;/' src/game/engine/engine-openworld-takeover.ts
+  it("when he is a nervous one of a crew at work, then he locks no door to one who does no harm", () => {
+    const s = comesUp(TIMID, 0, CREW.takes);
+    s.stand(ME, THEIRS, -DRIVER_SIDE);
+    expect(s.seats.getIn(ME, THEIRS)).toBe(SEATS_NOTICE.none);
+  });
+
   // mutation: sed -i 's/^      if (wary === WARY.leaves) this.driveOff(car);/      if (wary === WARY.leaves) continue;/' src/game/engine/engine-openworld-takeover.ts
   it("when he is a daring one, then he is off, whatever the light says; a calm one stays as he is", () => {
     expect(comesUp(DARING).city.manners.join("; ")).toBe("car 2 bolts");
@@ -319,9 +356,16 @@ describe("given a driver who sees somebody make for his door", () => {
 });
 
 describe("given a cruiser with a cop at its wheel", () => {
-  // mutation: sed -i '/^    if (copDriver(body) \&\& this.lastDriven\[actor\] !== car) this.ports.city.crime(actor, car, seat);/d' src/game/engine/engine-openworld-seats.ts
-  it("when a player sits down in it unasked, then that is a case", () => {
+  // mutation: sed -i '/^    if (copDriver(body) \&\& this.lastDriven\[actor\] !== car \&\& !isGuest) this.ports.city.crime(actor, car, seat);/d' src/game/engine/engine-openworld-seats.ts
+  // mutation: sed -i 's/ \&\& !isGuest) this.ports.city.crime/) this.ports.city.crime/' src/game/engine/engine-openworld-seats.ts
+  it("when a player sits down beside him, then he takes him along and it is no case; with a gun in his hand it is one", () => {
     const s = street(CALM, CRUISER);
+    s.city.crews.set(CRUISER, CREW.takes);
+    s.stand(ME, CRUISER, -DRIVER_SIDE);
+    expect(s.seats.getIn(ME, CRUISER)).toBe(SEATS_NOTICE.none);
+    expect(s.city.crimes.length, "cases").toBe(0);
+    s.seats.table.leave(ME);
+    s.city.threats.add(ME);
     s.stand(ME, CRUISER, -DRIVER_SIDE);
     expect(s.seats.getIn(ME, CRUISER)).toBe(SEATS_NOTICE.none);
     expect(s.city.crimes.join("; ")).toBe("player 0 car 3 seat 1");

@@ -1,0 +1,117 @@
+import { ADULT_AGE } from "../ai/civilians/civilian-ages.ts";
+import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
+import { chestMet, type LookRay, type Meeting } from "../ai/civilians/civilian-look.ts";
+import { MINUTES_PER_GAME_DAY, NEWS } from "../ai/civilians/civilian-constants.ts";
+import { placeOfDeed } from "../ai/civilians/society-rumors.ts";
+import { hypot2 } from "../kernel/physics-core.js";
+import type { DeformableCar } from "../vehicle/car.ts";
+import type { CarPick } from "./engine-openworld.ts";
+
+/** What the hits need of the engine: the cars, a ray against them, the sparks where a ball lands on one, and whether this machine is a guest. */
+type GolfHitPorts = { cars(): readonly DeformableCar[]; pickCar(ray: LookRay, range: number, out: CarPick): void; shotSparks(x: number, y: number, z: number, ray: LookRay): void; isClient(): boolean };
+
+/** A ball takes a person whose chest it passes within this (m), and is tried against the cars' own shapes this near (m) to the middle of one. */
+const CHEST_RADIUS = 0.3;
+const BY_CAR = 3.4;
+/** Whom and what a bad shot goes for: in the park, whose half sides these are (m), and on the streets round it. */
+const PARK = { x: 54, z: 24 } as const;
+const STREETS = { x: 68, z: 41 } as const;
+/** A chest's and a car window's height (m). */
+const CHEST = 1.2;
+const CAR_WINDOW = 1.1;
+/** Under this speed (m/s) a car stands. */
+const STANDS = 0.2;
+
+/** Whom and what the golf balls over the city hit. Every machine sees a ball come off them; only the host's word counts for what becomes of them. A child is never hit: a ball goes past one. */
+export class GolfHits {
+  private readonly crowd: CivilianCrowd;
+  private readonly ports: GolfHitPorts;
+  private readonly met: Meeting = { index: -1, along: Infinity };
+  private readonly car: CarPick = { car: -1, x: 0, y: 0, z: 0, along: Infinity, pane: null };
+  /** 1 for whoever a ball goes past: the children and the animals. */
+  private readonly spared: Uint8Array;
+  /** The game day somebody last went down by one. */
+  private felledDay = -1;
+
+  constructor(crowd: CivilianCrowd, ports: GolfHitPorts) {
+    this.crowd = crowd;
+    this.ports = ports;
+    this.spared = new Uint8Array(crowd.poses.bodies);
+  }
+
+  /** The place of a grown-up who stands or sits in the park, `share` (0 to 1) of the way through them, into `out`; false where there is none. */
+  person(share: number, out: Float64Array): boolean {
+    const { count, shown, age, speed, x, z, feetY } = this.crowd.poses;
+    const isThere = (who: number): boolean => shown[who] === 1 && age[who]! >= ADULT_AGE && speed[who] === 0 && feetY[who]! < 1 && Math.abs(x[who]!) < PARK.x && Math.abs(z[who]!) < PARK.z;
+    let there = 0;
+    for (let who = 0; who < count; who++) if (isThere(who)) there++;
+    let skip = Math.floor(share * there);
+    for (let who = 0; who < count; who++) {
+      if (!isThere(who) || skip-- > 0) continue;
+      out[0] = x[who]!;
+      out[1] = feetY[who]! + CHEST;
+      out[2] = z[who]!;
+      return true;
+    }
+    return false;
+  }
+
+  /** The place of a car that stands on a street round the park, `share` of the way through them, into `out`; false where there is none. */
+  standingCar(share: number, out: Float64Array): boolean {
+    const cars = this.ports.cars();
+    const isThere = ({ stored, group: { position }, velocity }: DeformableCar): boolean => !stored && Math.abs(position.x) < STREETS.x && Math.abs(position.z) < STREETS.z && hypot2(velocity.x, velocity.z) < STANDS;
+    let there = 0;
+    for (let at = 0; at < cars.length; at++) if (isThere(cars[at]!)) there++;
+    let skip = Math.floor(share * there);
+    for (let at = 0; at < cars.length; at++) {
+      if (!isThere(cars[at]!) || skip-- > 0) continue;
+      const { position } = cars[at]!.group;
+      out[0] = position.x;
+      out[1] = position.y + CAR_WINDOW;
+      out[2] = position.z;
+      return true;
+    }
+    return false;
+  }
+
+  cracked(x: number, z: number, golfer: number): void {
+    this.tell(NEWS.golfPane, golfer, x, z);
+  }
+
+  /** Whoever saw it at (x, z) has something to tell about `golfer` (the host's word: `raiseNews`). */
+  private tell(news: number, golfer: number, x: number, z: number): void {
+    if (golfer >= 0) this.crowd.raiseNews(news, golfer, placeOfDeed(this.crowd.state, x, z));
+  }
+
+  meet(ray: LookRay, reach: number, golfer: number): number {
+    const { poses, crowdSeconds } = this.crowd;
+    for (let who = 0; who < this.spared.length; who++) this.spared[who] = who >= poses.count || poses.age[who]! < ADULT_AGE ? 1 : 0;
+    const { index, along } = chestMet(poses, poses.bodies, this.spared, ray, CHEST_RADIUS, reach, this.met);
+    if (index >= 0) {
+      const day = Math.floor(crowdSeconds / MINUTES_PER_GAME_DAY);
+      const isFelled = day !== this.felledDay;
+      this.felledDay = day;
+      if (isFelled && !this.ports.isClient()) this.crowd.knockOut(index, crowdSeconds, ray.dirX, ray.dirZ);
+      else this.crowd.stung(index, crowdSeconds);
+      this.tell(NEWS.golfHit, golfer, ray.eyeX, ray.eyeZ);
+      return along;
+    }
+    return this.meetCar(ray, reach);
+  }
+
+  private meetCar(ray: LookRay, reach: number): number {
+    const cars = this.ports.cars();
+    let isNear = false;
+    for (let at = 0; at < cars.length && !isNear; at++) {
+      const { position } = cars[at]!.group;
+      isNear = !cars[at]!.stored && hypot2(position.x - ray.eyeX, position.z - ray.eyeZ) < BY_CAR;
+    }
+    if (!isNear) return Infinity;
+    const hit = this.car;
+    this.ports.pickCar(ray, reach, hit);
+    if (hit.car < 0) return Infinity;
+    this.ports.shotSparks(hit.x, hit.y, hit.z, ray);
+    if (hit.pane !== null && !this.ports.isClient()) cars[hit.car]?.shootGlass(hit.pane);
+    return hit.along;
+  }
+}

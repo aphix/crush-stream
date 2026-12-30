@@ -213,6 +213,8 @@ export interface NetStatus {
   public: PublicKind | null;
   /** `publicMatch` is still looking for a room to join or host. */
   finding: boolean;
+  /** Host: nobody has come into his public room yet, and his own game goes on. */
+  waits: boolean;
   room: string;
   tx: NetTx;
   selfId: string;

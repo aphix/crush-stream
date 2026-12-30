@@ -3,6 +3,7 @@ import { eat, noteMoment, workOutNeeds } from "./civilian-body.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
 import { EATS_IN_SHARE, FLAG, JOB_AGE, NEED, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
+import { livesOffStory } from "./civilian-roles.ts";
 import { ageOf, isHomeless, residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { befriend } from "./society-day.ts";
@@ -24,7 +25,7 @@ function intAt(state: CityState, resident: number, field: number): number {
 /** What `resident` has to spend, 0 (broke) to about 1. */
 export function moneyOf(state: CityState, resident: number): number {
   if ((intAt(state, resident, RESIDENT_INT.flags) & FLAG.broke) !== 0) return 0;
-  return intAt(state, resident, RESIDENT_INT.work) === NO_PLACE ? PURSE.jobless : PURSE.employed + PURSE.step * Math.min(TOP_TITLE, intAt(state, resident, RESIDENT_INT.jobTitle));
+  return intAt(state, resident, RESIDENT_INT.work) === NO_PLACE && !livesOffStory(state, resident) ? PURSE.jobless : PURSE.employed + PURSE.step * Math.min(TOP_TITLE, intAt(state, resident, RESIDENT_INT.jobTitle));
 }
 
 /** Whoever of the first `count` of `party` pays when one of them does: the best off of the generous; -1 when no grown-up among them has money. */

@@ -118,6 +118,8 @@ export type CrashHudState = {
   /** The Debug views' two switches of the open world: what people think over their heads (and one person's whole mind), and the society's numbers. */
   showThoughts: boolean;
   showSociety: boolean;
+  /** The stat the society panel lines people up by (`PEOPLE_STATS`), -1 for none. */
+  peopleStat: number;
   showBarrier: boolean;
   showBalls: boolean;
   /** The fleet's jump ramps on the slab's ends. */
@@ -357,6 +359,7 @@ export const INITIAL_HUD: CrashHudState = {
   lastTenPresses: 0,
   showThoughts: false,
   showSociety: false,
+  peopleStat: -1,
   showBarrier: false,
   showBalls: false,
   showRamps: false,

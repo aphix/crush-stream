@@ -88,7 +88,7 @@ beforeEach(() => {
 describe("given the debug view's two switches over a street with somebody on it", () => {
   // mutation: sed -i 's/^    if (this.societyOn) this.readSociety();/    this.readSociety();/' src/game/engine/engine-openworld-thoughts.ts
   it("when both are off, then a second of frames reads nothing of the crowd and has nothing to show", () => {
-    rig.view.show(false, false);
+    rig.view.show(false, false, -1);
     rig.watchASecond();
     expect(rig.reads, "times the crowd was asked for").toBe(0);
     expect([rig.view.heads, rig.view.mind, rig.view.society], "to show").toEqual([null, null, null]);
@@ -96,7 +96,7 @@ describe("given the debug view's two switches over a street with somebody on it"
 
   // mutation: sed -i 's/this.sinceHeads >= 1 \/ LOOK_HZ/this.sinceHeads > 0/' src/game/engine/engine-openworld-thoughts.ts
   it("when the thoughts are on, then the words are made a few times a second, not every frame, for the nearest first and few at once", () => {
-    rig.view.show(true, false);
+    rig.view.show(true, false, -1);
     rig.watchASecond();
     expect(rig.reads, "times read in a second").toBeLessThanOrEqual(LOOK_HZ + 1);
     expect(rig.view.heads![0]!.id, "the nearest").toBe(rig.person);
@@ -105,28 +105,30 @@ describe("given the debug view's two switches over a street with somebody on it"
   });
 
   it("when he lines the people up by hunger, then the society's list is there at once, most hungry first, and it is gone with the stat put away or the panel switched off", () => {
-    rig.view.show(false, true);
+    rig.view.show(false, true, -1);
     rig.watchASecond();
     expect(rig.view.society!.ranking, "before he picks one").toBeNull();
-    rig.view.sortPeople(PEOPLE_STATS.findIndex(({ label }) => label === "Hungry"));
+    rig.view.show(false, true, PEOPLE_STATS.findIndex(({ label }) => label === "Hungry"));
     const levels = rig.view.society!.ranking!.people.map(({ level }) => level);
     expect(levels.length, "people listed").toBeGreaterThan(1);
     for (let at = 1; at < levels.length; at++) expect(levels[at]!, `place ${at + 1} in the list`).toBeLessThanOrEqual(levels[at - 1]!);
     const top = rig.view.society!.ranking!.people[0]!;
     expect(rig.view.levelOf!(top.resident), "what Q/E goes by").toBeCloseTo(top.level, 1);
-    rig.view.sortPeople(-1);
+    rig.view.show(false, true, -1);
     expect([rig.view.society!.ranking, rig.view.levelOf], "put away").toEqual([null, null]);
-    rig.view.sortPeople(0);
-    rig.view.show(false, false);
+    rig.view.show(false, true, 0);
+    rig.view.show(false, false, 0);
     expect(rig.view.levelOf, "the panel off").toBeNull();
+    rig.view.show(false, true, 0);
+    expect(rig.view.society!.ranking, "the panel on again, the pick still his").not.toBeNull();
   });
 
   it("when a switch goes off again, then what it showed is gone", () => {
-    rig.view.show(true, true);
+    rig.view.show(true, true, -1);
     rig.aimed = rig.person;
     rig.watchASecond();
     expect([rig.view.heads, rig.view.mind, rig.view.society].includes(null), "control: all three were shown").toBe(false);
-    rig.view.show(false, false);
+    rig.view.show(false, false, -1);
     expect([rig.view.heads, rig.view.mind, rig.view.society], "to show").toEqual([null, null, null]);
   });
 });
@@ -134,7 +136,7 @@ describe("given the debug view's two switches over a street with somebody on it"
 describe("given the thoughts on and one person out", () => {
   it("when she is aimed at, or the player stands beside her, then the panel is her mind; with neither there is none", () => {
     const name = residentNameText(rig.crowd.state, rig.person);
-    rig.view.show(true, false);
+    rig.view.show(true, false, -1);
     rig.watchASecond();
     expect(rig.view.mind, "nobody aimed at or beside him").toBeNull();
     rig.aimed = rig.person;
@@ -147,7 +149,7 @@ describe("given the thoughts on and one person out", () => {
   });
 
   it("when a cop is watched, then the panel is about the cop, not whoever stands beside the player, and it goes back to her once the cop is not", () => {
-    rig.view.show(true, false);
+    rig.view.show(true, false, -1);
     rig.footAt = { x: rig.crowd.poses.x[rig.person]! + 1, z: rig.crowd.poses.z[rig.person]! };
     rig.aimedCop = 0;
     rig.watchASecond();
@@ -160,7 +162,7 @@ describe("given the thoughts on and one person out", () => {
   // mutation: sed -i 's/ || resident === except) continue;/) continue;/' src/game/engine/engine-openworld-thoughts.ts
   it("when the panel is her mind, then she has no label over her head; with no panel she has one: her first name, then one line of what she does and where", () => {
     const { state } = rig.crowd;
-    rig.view.show(true, false);
+    rig.view.show(true, false, -1);
     rig.watchASecond();
     const hers = rig.view.heads!.find((head) => head.id === rig.person)!;
     expect(hers.name, "the name alone").toBe(residentFirstName(state, rig.person));
@@ -173,7 +175,7 @@ describe("given the thoughts on and one person out", () => {
 
   // mutation: sed -i 's/^    const about = this.personAbout(state, poses);/&\n    minds?.lookAt(about);/' src/game/engine/engine-openworld-thoughts.ts
   it("when her mind is shown, then Needle is asked nothing by it; once a look has asked, the panel says Needle is thinking, and then that the thought is its own, and her label says that thought in one line", () => {
-    rig.view.show(true, true);
+    rig.view.show(true, true, -1);
     rig.aimed = rig.person;
     rig.watchASecond();
     expect([rig.workers.length, rig.view.mind!.needle!.thought], "workers made and her thought before a look").toEqual([0, null]);
@@ -189,8 +191,8 @@ describe("given the thoughts on and one person out", () => {
     rig.watchASecond();
     expect(rig.view.heads!.find((head) => head.id === rig.person)!.line, "her label").toBe(text);
     // The city's numbers are read once a tick and this crowd stands still: switched on anew, they are read again.
-    rig.view.show(false, false);
-    rig.view.show(false, true);
+    rig.view.show(false, false, -1);
+    rig.view.show(false, true, -1);
     rig.watchASecond();
     expect(rig.view.society!.needle!.totals, "the totals").toMatch(/^thoughts: 1 asked · 1 taken, [01] unlike the rules · ideas: 0 asked, 0 agreed, 0 taken · median /);
   });

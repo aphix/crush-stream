@@ -31,6 +31,7 @@ import {
   TIRED_REST_LEVEL,
 } from "./civilian-constants.ts";
 import { moodOf } from "./civilian-mood.ts";
+import { hasLiving } from "./civilian-roles.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { MOOD } from "./civilian-names.ts";
 import { admits, ageOf, isHomeless, type CityState } from "./civilian-state.ts";
@@ -137,7 +138,7 @@ function jobsOf(state: CityState, resident: number, day: number): number {
   if (age < JOB_AGE) return JOB.child;
   let jobs: number = JOB.adult;
   if (age >= RETIRE_AGE) jobs |= JOB.retired;
-  else if (intAt(state, resident, RESIDENT_INT.work) !== NO_PLACE && (flags & FLAG.laidOff) === 0) jobs |= JOB.employed;
+  else if (hasLiving(state, resident)) jobs |= JOB.employed;
   else jobs |= JOB.jobless;
   if ((flags & FLAG.broke) !== 0) jobs |= JOB.broke;
   if (isHomeless(state, resident)) jobs |= JOB.homeless;

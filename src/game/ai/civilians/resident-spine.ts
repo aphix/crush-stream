@@ -150,6 +150,10 @@ export const PURPOSES = {
   petition: { about: "asks for signatures against the pirate radio at its door", label: "a petition against the radio", log: "asked for signatures outside", mood: M.annoyed, outdoor: true, drive: false, crime: C.none, launch: [`${RADIO}takeSides`] },
   pullPlug: { about: "climbs up to turn the pirate radio off", label: "turning that radio off", log: "climbed up to turn the radio off at", mood: M.angry, outdoor: false, drive: false, crime: C.none, launch: [`${RADIO}takeSides`] },
   warnRadio: { about: "runs over to warn the pirate radio of the police", label: "a word of warning", log: "ran to warn them at", mood: M.worried, outdoor: true, drive: false, crime: C.none, launch: [`${RADIO}callPolice`] },
+  // Stories of those who live there anyway
+  repoLot: { about: "whoever has the private tow truck waits at her lot for people to pay", label: "her own towing lot", log: "waited for people to pay at", mood: M.busy, outdoor: false, drive: false, crime: C.none, launch: STORY },
+  roofGolf: { about: "whoever has the driving range on the roof runs it", label: "the driving range", log: "ran the driving range at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: STORY },
+  golfGuest: { about: "a grown-up goes up to the driving range while it is open", label: "hitting golf balls", log: "hit balls off the roof at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: ["ai/civilians/society-golf.ts#rangeFor"] },
 } as const satisfies Readonly<Record<string, PurposeRow>>;
 
 /** Needs then purposes: every leg purpose by its code. */
@@ -231,6 +235,7 @@ export const ACTIVITIES = {
   vault: { about: "running over a fence, a hand on it", words: "climbing over something", clip: 0.5, launch: HOPS },
   // As long as `bump`: the crowd plays one or the other on one clock.
   brush: { about: "turning a shoulder to get past someone", words: null, clip: 0.7, launch: [CROWD_WRITES] },
+  teeOff: { about: "hitting a golf ball off the roof", words: "hitting a golf ball", clip: 6, launch: [`${READ}readOnRoof`] },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**
@@ -331,6 +336,8 @@ export const NEWS_KINDS = {
   hurtSomebody: { about: "a player ran down, shot or knocked out somebody", words: "hurt somebody near {place}", fame: 5, tone: "bad", isCrime: true },
   stoleCar: { about: "a player drove off in somebody's car", words: "stole a car near {place}", fame: 4, tone: "bad", isCrime: true },
   fedStray: { about: "a player fed a stray", words: "fed a stray near {place}", fame: 2, tone: "good" },
+  golfPane: { about: "a golf ball off the roofs cracked a window", words: "cracked a window at {place} with a golf ball, and blames the wind", fame: 2, tone: "funny" },
+  golfHit: { about: "a golf ball off the roofs hit somebody", words: "hit somebody near {place} with a golf ball, and blames the wind", fame: 3, tone: "bad" },
   // Made up about somebody after a quarrel (`society-gossip.ts`)
   cheats: { about: "said to cheat at cards", words: "cheats at cards", fame: 4, tone: "bad" },
   owesMoney: { about: "said to owe money", words: "owes money all over town", fame: 4, tone: "bad" },

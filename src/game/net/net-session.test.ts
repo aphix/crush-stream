@@ -16,7 +16,8 @@ import { Hub, FRAME_MS, RELAY_MSG_MAX } from "./net-hub.test-util.ts";
 import { packReel } from "./reel-codec.ts";
 import { messageParts } from "./message-parts.ts";
 import { makeClip, sameClip } from "./reel-clip.test-util.ts";
-import { HOST_WAIT_MS, SLOT_GRACE_MS } from "./net-constants.ts";
+import { HOST_WAIT_MS, RESULTS_HOLD, SLOT_GRACE_MS } from "./net-constants.ts";
+import { sessionText } from "./session-text.ts";
 import type { LookData } from "./look-codec.ts";
 import { NO_CAR_PICK, NO_PERSON_PICK, PERSON_SPRAY, SPRAY_PALETTE, carPickText, personPickText } from "../match/look-data.ts";
 import { CAR_SPRAY } from "../vehicle/spray-box.ts";
@@ -1031,6 +1032,14 @@ describe("given public matches played over a stubbed relay on a virtual clock", 
     const t = { now: start };
     return { t, opts: { now: () => t.now, sleep: async (ms: number) => void (t.now += ms), random: () => 0 } };
   };
+  /** A guest finds the public room `host` waits in, and is seated. */
+  const guestIn = (hub: Hub, v: ReturnType<typeof virtual>, host: NetPlay): NetPlay => {
+    const guest = new NetPlay(fakeGame([]), { connect: hub.connect, now: v.opts.now });
+    open.push(guest);
+    guest.publicJoin(host.status().room, host.status().public!);
+    run(hub, v.t, 700, [host, guest]);
+    return guest;
+  };
   /** The searches `np`'s frame loop starts without awaiting them (`void this.search`), recorded as they begin. */
   const recordSearches = (np: NetPlay): Promise<void>[] => {
     const searches: Promise<void>[] = [];
@@ -1138,7 +1147,8 @@ describe("given public matches played over a stubbed relay on a virtual clock", 
     const v = virtual();
     const g = fakeGame([]);
     g.fit = false;
-    const np = new NetPlay(g, { connect: new Hub().connect, ...v.opts });
+    const hub = new Hub();
+    const np = new NetPlay(g, { connect: hub.connect, ...v.opts });
     open.push(np);
     vi.spyOn(globalThis, "fetch").mockImplementation(listing([]));
     const searching = np.publicMatch("race");
@@ -1146,6 +1156,8 @@ describe("given public matches played over a stubbed relay on a virtual clock", 
     await searching;
     expect(firstMismatch([np.status().role, np.status().public, np.status().finding], ["host", "race", false])).toBeUndefined();
     const race = g.race()!;
+    expect(race.program, "alone, his own game keeps its field").toBe(null);
+    guestIn(hub, v, np);
     expect(race.program?.aiCount, "a weak host's field is the player plus 3").toBe(3);
     expect(race.options.aiCount, "the player's own field size stays").toBe(DEFAULT_RACE_OPTIONS.aiCount);
     np.leave();
@@ -1195,13 +1207,50 @@ describe("given public matches played over a stubbed relay on a virtual clock", 
 
   it("when Play online finds no campaign to join, then it hosts one over the courses ticked in the setup menu", async () => {
     const g = fakeGame([]);
-    const np = new NetPlay(g, { connect: new Hub().connect, ...virtual().opts });
+    const [hub, v] = [new Hub(), virtual()];
+    const np = new NetPlay(g, { connect: hub.connect, ...v.opts });
     open.push(np);
     g.race()!.options.campaign = ["city", "oval"];
     vi.spyOn(globalThis, "fetch").mockImplementation(listing([]));
     await np.publicMatch("campaign");
+    guestIn(hub, v, np);
     expect(np.status().gate?.kind, "the game Go starts").toBe("campaign");
     expect(firstMismatch(np.status().gate?.playlist, ["city", "oval"]), "the playlist").toBeUndefined();
+  });
+
+  it("when he presses Play online in the middle of his race with nobody online, then the race goes on and others see it as running; the first guest comes into it, and both are in the lobby only once it is over", async () => {
+    const [hub, v, g] = [new Hub(), virtual(), fakeGame([])];
+    const np = new NetPlay(g, { connect: hub.connect, ...v.opts });
+    open.push(np);
+    g.race()!.phase = "racing";
+    vi.spyOn(globalThis, "fetch").mockImplementation(listing([]));
+    await np.publicMatch("race");
+    run(hub, v.t, 60_000, [np]);
+    expect(np.status().role, "his room is open").toBe("host");
+    expect(np.inRoom, "alone in it he does as he likes").toBe(false);
+    expect(sessionText(np.status()), "what he is told").toBe("Waiting for players: play on");
+    expect(hub.metas.get(np.status().selfId)!(), "what the list says").toBe("running.oval");
+    const guest = guestIn(hub, v, np);
+    expect(guest.status().car, "the guest's car").toBe(1);
+    expect(np.inRoom, "with a guest it is a room").toBe(true);
+    expect(g.lobbyEntered, "lobbies entered during the race").toHaveLength(0);
+    g.race()!.phase = "finished";
+    run(hub, v.t, (RESULTS_HOLD + 1) * 1000, [np, guest]);
+    expect(g.lobbyEntered, "lobbies entered after its results").toHaveLength(1);
+  });
+
+  it("when he presses it in a scene that is no game, then he stays there, listed as a lobby, and the lobby opens with the first guest", async () => {
+    const [hub, v, g] = [new Hub(), virtual(), fakeGame([])];
+    g.raceOn = false;
+    const np = new NetPlay(g, { connect: hub.connect, ...v.opts });
+    open.push(np);
+    vi.spyOn(globalThis, "fetch").mockImplementation(listing([]));
+    await np.publicMatch("race");
+    run(hub, v.t, 60_000, [np]);
+    expect(g.lobbyEntered, "lobbies entered while he is alone").toHaveLength(0);
+    expect(hub.metas.get(np.status().selfId)!(), "what the list says").toMatch(/^lobby/);
+    guestIn(hub, v, np);
+    expect(g.lobbyEntered, "lobbies entered with the first guest").toHaveLength(1);
   });
 
   it("when Auto next is off in this browser and Play online hosts a campaign, then the room waits for the host's Next", async () => {

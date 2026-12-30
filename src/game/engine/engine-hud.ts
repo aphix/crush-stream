@@ -76,6 +76,7 @@ export abstract class EngineHud extends EngineWarm {
       lastTenPresses: this.lastTenPresses,
       showThoughts: this.showThoughts,
       showSociety: this.showSociety,
+      peopleStat: this.peopleStat,
       heads,
       mind,
       society,
@@ -105,7 +106,7 @@ export abstract class EngineHud extends EngineWarm {
       showcase: this.showShowcase,
       openworld: this.showOpenWorld,
       pendingScene: this.sceneFade.pending,
-      inRoom: this.net.role !== "off",
+      inRoom: this.net.inRoom,
       doors: {
         side: this.doorRig.side,
         kph: this.doorRig.kph,
