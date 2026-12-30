@@ -76,6 +76,7 @@ export abstract class EngineHud extends EngineWarm {
       lastTenPresses: this.lastTenPresses,
       showThoughts: this.showThoughts,
       showSociety: this.showSociety,
+      peopleStat: this.peopleStat,
       heads,
       mind,
       society,

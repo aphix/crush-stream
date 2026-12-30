@@ -1451,12 +1451,6 @@ export class CrashEngine extends EngineGarage {
     if (this.showOpenWorld && this.openWorld.watchPerson(resident)) this.emitHud();
   }
 
-  /** The society panel's stat was picked (`PEOPLE_STATS`, -1: none): its list and Q/E go from who has most of it to who has least. */
-  sortPeople(stat: number): void {
-    this.openWorld.thoughts.sortPeople(stat);
-    this.emitHud();
-  }
-
   /** Where the thought labels of the people `ids` go on a `width` x `height` (px) page (`OpenWorldThoughts.lay`). */
   layHeads(ids: readonly number[], width: number, height: number): Float32Array {
     return this.openWorld.thoughts.lay(ids, this.camera, width, height);
@@ -2510,7 +2504,7 @@ export class CrashEngine extends EngineGarage {
     lapPart(PART.camera);
     this.openWorld.mindsSetting = this.minds;
     this.openWorld.weatherSetting = this.weather;
-    this.openWorld.thoughts.show(this.showThoughts, this.showSociety);
+    this.openWorld.thoughts.show(this.showThoughts, this.showSociety, this.peopleStat);
     this.openWorld.frame(wallDt);
     if (this.showGarage) this.garage?.frame(wallDt);
     if (this.showLastTen) this.moments.note(this.elapsedWall, this.readMoment);

@@ -169,6 +169,12 @@ export abstract class EngineInput extends EngineRigs {
     this.emitHud();
   }
 
+  /** The society panel's stat was picked (`PEOPLE_STATS`, -1: none): its list and Q/E go from who has most of it to who has least. */
+  sortPeople(stat: number): void {
+    this.peopleStat = stat;
+    this.emitHud();
+  }
+
   toggleOrbit(): void {
     this.autoRotate = !this.autoRotate;
     this.emitHud();
@@ -872,6 +878,9 @@ export abstract class EngineInput extends EngineRigs {
         break;
       case "society":
         if (this.showSociety !== D.showSociety) this.toggleSociety();
+        break;
+      case "most":
+        this.sortPeople(D.peopleStat);
         break;
       default:
         this.setKnob(id, D[id]);
