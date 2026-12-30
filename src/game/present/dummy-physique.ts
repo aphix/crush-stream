@@ -7,10 +7,11 @@ type Profile = readonly (readonly [y: number, x: number, z: number])[];
 /**
  * A build's physique over its fitted rest pose: the trunk, neck and head scaled about the body's middle, each leg about the
  * rig's hip axis, each arm about the rig's arm axis, moved `armIn` (m) toward the middle and swung `armOut` (rad) about its
- * shoulder; the trapezius lowered `slope` (m) beside the neck, so the shoulder line falls from a neck that shows. The weights
+ * shoulder; the trapezius lowered `slope` (m) beside the neck, so the shoulder line falls from a neck that shows, and the
+ * shoulder's cap lowered up to `cap` (m) toward its tip, so that line goes on falling into the arm. The weights
  * stay, so the ragdoll pins the body as before.
  */
-type Physique = { core: Profile; leg: Profile; arm: Profile; armIn: number; armOut: number; slope: number };
+type Physique = { core: Profile; leg: Profile; arm: Profile; armIn: number; armOut: number; slope: number; cap: number };
 
 const [ARM_X, ARM_Z] = [JOINTS[3][2], JOINTS[3][4]];
 const [LEG_X, LEG_Z] = [JOINTS[7][2], JOINTS[7][4]];
@@ -22,6 +23,13 @@ const SLOPE_TIP = 0.25;
 /** ...and between these heights (m): the top of the chest, and the jaw. */
 const SLOPE_RISE = [1.36, 1.42] as const;
 const SLOPE_FADE = [1.5, 1.56] as const;
+
+/** The cap's drop grows over these distances from the middle (|x|, m) and these heights (m): none on the chest, all of it on the shoulder's top at the joint. */
+const CAP_OUT = [0.1, 0.24] as const;
+const CAP_RISE = [1.32, 1.44] as const;
+
+/** How much of a build's `cap` a vertex at (|x|, y) drops. */
+const capShare = (across: number, y: number): number => smooth(CAP_OUT[0], CAP_OUT[1], across) * smooth(CAP_RISE[0], CAP_RISE[1], y);
 
 /** How much of a build's `slope` the trunk vertex at (|x|, y) drops. */
 function slopeShare(across: number, y: number): number {
@@ -58,6 +66,7 @@ export function shape(fit: Fit, physique: Physique): Fit {
     rest[i * 3] = core * x * scaleAt(physique.core, y, 1) + arm * armX + leg * legX;
     rest[i * 3 + 1] = (1 - arm) * y + arm * armY - core * physique.slope * slopeShare(side * x, y);
     rest[i * 3 + 2] = core * z * scaleAt(physique.core, y, 2) + arm * (ARM_Z + (z - ARM_Z) * scaleAt(physique.arm, y, 2)) + leg * legZ;
+    rest[i * 3 + 1] = rest[i * 3 + 1]! - physique.cap * capShare(Math.abs(rest[i * 3]!), rest[i * 3 + 1]!);
     if (arm >= 1) fingertipY = Math.min(fingertipY, rest[i * 3 + 1]!);
   }
   fit.fingertipY = fingertipY;
@@ -95,9 +104,10 @@ export const MAN: Physique = {
     [1.28, 0.85, 0.94],
     [1.36, 0.78, 0.92],
   ],
-  armIn: 0,
-  armOut: 0.015,
+  armIn: 0.0286,
+  armOut: 0.075,
   slope: 0.025,
+  cap: 0.025,
 };
 
 /** The reference's woman: narrower shoulders, her arms set in from the man's and hanging out past her hips, a slightly broader head. */
@@ -118,6 +128,7 @@ export const WOMAN: Physique = {
   armIn: 0.015,
   armOut: 0.04,
   slope: 0,
+  cap: 0,
 };
 
 /** The reference's president: square shoulders, a thick neck and big head, heavy arms set out from his belly, thicker legs. */
@@ -143,4 +154,5 @@ export const PORTLY: Physique = {
   armIn: 0,
   armOut: 0.03,
   slope: 0,
+  cap: 0,
 };

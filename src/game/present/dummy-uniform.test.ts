@@ -121,7 +121,7 @@ describe("given the president with his head turned as far as it goes", () => {
 
 describe("given a woman in the suit", () => {
   it("when the suit's decal layers are read, then none paints collar-white: her shirt V is the shell the man's is, and a painted one over it is the sawtooth edge", () => {
-    for (const layer of [1, 4]) expect(DRESS_DECALS[layer]!.filter((decal) => decal.paint === ROLE.COLLAR).length, `decal layer ${layer}: marks painted collar-white`).toBe(0);
+    for (const layer of [1, 4, 5]) expect(DRESS_DECALS[layer]!.filter((decal) => decal.paint === ROLE.COLLAR).length, `decal layer ${layer}: marks painted collar-white`).toBe(0);
   });
 
   it("when she stands in the suit, then a white shirt V rests on her chest and a woman not in the suit has none", () => {

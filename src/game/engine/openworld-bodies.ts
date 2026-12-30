@@ -154,6 +154,8 @@ export function copyLook(from: DriverLook, to: DriverLook): void {
   to.shades = from.shades;
   to.face = from.face;
   to.tie = from.tie;
+  to.accent = from.accent;
+  to.front = from.front;
   to.who = from.who;
   to.skin = from.skin;
   to.marks = from.marks;
