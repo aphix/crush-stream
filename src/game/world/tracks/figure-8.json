@@ -1,7 +1,7 @@
 {
   "id": "figure-8",
   "name": "Figure Eight",
-  "blurb": "Concave figure-8 in a pine clearing, mud at the crossing, dirt then asphalt round each loop: two tight walled loops running straight into one crossing, a road six cars wide that dips to its middle. Everyone meets at the X.",
+  "blurb": "Concave figure-8 in a clearing in dense woods, mud at the crossing, dirt then asphalt round each loop: two tight walled loops running straight into one crossing, a road six cars wide that dips to its middle. Everyone meets at the X.",
   "laps": 5,
   "road": { "width": 24, "surface": "dirt", "dish": 1, "runoff": [1,1], "runoffSurface": "grass", "wall": [true,true], "wallHeight": 1.5 },
   "nodes": [
@@ -141,8 +141,9 @@
   ],
   "scatter": [
     { "prefab": "tree", "count": 520, "near": 24, "far": 60, "seed": 8, "scaleMin": 0.9, "scaleMax": 1.5 },
-    { "prefab": "tree", "count": 200, "near": 60, "far": 130, "seed": 9, "scaleMin": 1.0, "scaleMax": 1.6 }
+    { "prefab": "tree", "count": 200, "near": 60, "far": 130, "seed": 9, "scaleMin": 1.0, "scaleMax": 1.6 },
+    { "prefab": "tree", "drawn": true, "count": 700, "near": 34, "far": 78, "apart": 3.4, "seed": 10, "scaleMin": 1.0, "scaleMax": 1.6 }
   ],
-  "scenery": { "off": ["islands"] },
+  "scenery": { "off": ["islands"], "trees": ["plane", "linden", "linden", "plane", "linden", "birch", "plane", "linden", "pine", "linden", "plane", "cherry"] },
   "environment": { "sky": "#9db3c7", "fog": 0.0035, "terrain": "grass", "hills": [], "pits": [{ "x": 0, "z": 0, "radius": 22, "depth": 0.4 }] }
 }

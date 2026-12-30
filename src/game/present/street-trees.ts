@@ -9,19 +9,19 @@ import { cyl, type Piece } from "./prefab-pieces.ts";
 import { detCos, detSin } from "../kernel/physics-core.js";
 
 /** A canopy lump: an ellipsoid's middle and radii (m, in the tree's frame: +x toward its street, y up from the sidewalk) and its leaf colour. */
-type Lump = readonly [x: number, y: number, z: number, rx: number, ry: number, rz: number, colour: number];
+export type Lump = readonly [x: number, y: number, z: number, rx: number, ry: number, rz: number, colour: number];
 /** A limb from the trunk's top to a point in the canopy, and its radius at each end (m). */
-type Limb = readonly [x: number, y: number, z: number, rootRadius: number, tipRadius: number];
-/** A broadleaf street tree: a trunk leaning `trunkLean` m toward the street at its top, in bands of bark colour (a plane's mottling), limbs into the canopy, and the canopy's lumps. */
-type TreeForm = { trunkHeight: number; trunkLean: number; rootRadius: number; topRadius: number; bark: readonly number[]; limbs: readonly Limb[]; canopy: readonly Lump[]; pit: Pit; ivy: readonly Lump[] };
+export type Limb = readonly [x: number, y: number, z: number, rootRadius: number, tipRadius: number];
+/** A broadleaf street tree: a trunk leaning `trunkLean` m toward the street at its top, its bark's colour (the leaf material mottles it), limbs into the canopy, and the canopy's lumps. */
+type TreeForm = { trunkHeight: number; trunkLean: number; rootRadius: number; topRadius: number; bark: number; limbs: readonly Limb[]; canopy: readonly Lump[]; pit: Pit; ivy: readonly Lump[] };
 /** The bare soil at a tree's foot: an octagon or a circle of these half extents across the strip (the tree frame's x) and along it (z), `sides` sides. */
 type Pit = { halfAcross: number; halfAlong: number; sides: number };
 type BareForm = Omit<TreeForm, "pit" | "ivy">;
 
-const PLANE_LEAVES = [0x5b8a3c, 0x4e7e35, 0x6a9646, 0x46733a, 0x5f8f40, 0x527f38, 0x679343, 0x4a7836] as const;
-const LINDEN_LEAVES = [0x3f6e2f, 0x4a7a36, 0x376428, 0x45722f, 0x3c6a2d] as const;
-const YOUNG_LEAVES = [0x7ea24c, 0x8aac55, 0x74994a] as const;
-const BLOSSOMS = [0xeaa6bf, 0xf3c3d3, 0xdf91ad, 0xd8869f] as const;
+export const PLANE_LEAVES = [0x5b8a3c, 0x4e7e35, 0x6a9646, 0x46733a, 0x5f8f40, 0x527f38, 0x679343, 0x4a7836] as const;
+export const LINDEN_LEAVES = [0x3f6e2f, 0x4a7a36, 0x376428, 0x45722f, 0x3c6a2d] as const;
+export const YOUNG_LEAVES = [0x7ea24c, 0x8aac55, 0x74994a] as const;
+export const BLOSSOMS = [0xeaa6bf, 0xf3c3d3, 0xdf91ad, 0xd8869f] as const;
 const CHERRY_LEAF = 0x6f9a48;
 
 /** Street trees' shapes: no lump reaches over 2.32 m behind the trunk toward the houses (2.6 m turned and at the largest size: 0.4 m street-side of the property line, clear of the bays); */
@@ -32,7 +32,7 @@ const STREET_FORMS: Readonly<Record<StreetKind, BareForm>> = {
     trunkLean: 0.23,
     rootRadius: 0.26,
     topRadius: 0.18,
-    bark: [0xd9d1b5, 0x9e9b7a, 0xc8bc98, 0xb3ad8c],
+    bark: 0xb0a98a,
     limbs: [
       [1.8, 7.4, 0.5, 0.15, 0.09],
       [-0.2, 7.8, -0.5, 0.13, 0.08],
@@ -55,7 +55,7 @@ const STREET_FORMS: Readonly<Record<StreetKind, BareForm>> = {
     trunkLean: 0.11,
     rootRadius: 0.2,
     topRadius: 0.14,
-    bark: [0x5c4e40, 0x4b4034, 0x66584b],
+    bark: 0x594d40,
     limbs: [
       [1.2, 5.8, 0.4, 0.12, 0.07],
       [0, 6.2, -0.4, 0.11, 0.06],
@@ -74,7 +74,7 @@ const STREET_FORMS: Readonly<Record<StreetKind, BareForm>> = {
     trunkLean: 0.06,
     rootRadius: 0.1,
     topRadius: 0.07,
-    bark: [0x6e5c4a, 0x7a6754],
+    bark: 0x74614f,
     limbs: [
       [0.35, 5.3, 0.1, 0.07, 0.025],
       [0.9, 4.3, -0.35, 0.045, 0.02],
@@ -91,7 +91,7 @@ const STREET_FORMS: Readonly<Record<StreetKind, BareForm>> = {
     trunkLean: 0.19,
     rootRadius: 0.15,
     topRadius: 0.11,
-    bark: [0x4d3832, 0x5c4239],
+    bark: 0x543d35,
     limbs: [
       [1.5, 3.8, 0.5, 0.09, 0.05],
       [-0.3, 4.0, -0.5, 0.08, 0.05],
@@ -166,7 +166,7 @@ const LIMB_SIDES = 6;
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** A tapered rod from `from` to `to` with radius `rootRadius` at `from` and `tipRadius` at `to`, open-ended. */
-function rod(from: THREE.Vector3, to: THREE.Vector3, rootRadius: number, tipRadius: number, sides: number): THREE.BufferGeometry {
+export function rod(from: THREE.Vector3, to: THREE.Vector3, rootRadius: number, tipRadius: number, sides: number): THREE.BufferGeometry {
   const along = to.clone().sub(from);
   const length = along.length();
   return cyl(tipRadius, rootRadius, 0, length, sides, true)
@@ -212,7 +212,7 @@ export function cardPieces(lump: Lump, seed: number, cards: number, edge: number
   return pieces;
 }
 
-/** The pieces of the street tree `skin` names, at the scale its prop stands at (`TREE_SCALE`): pit, ivy, trunk in its bark bands, limbs, canopy. */
+/** The pieces of the street tree `skin` names, at the scale its prop stands at (`TREE_SCALE`): pit, ivy, trunk, limbs, canopy. */
 export function streetTreePieces(skin: StreetTreeSkin): Piece[] {
   const kind = streetTreeKindOf(skin);
   const form = STREET_TREE_FORMS[kind];
@@ -221,14 +221,8 @@ export function streetTreePieces(skin: StreetTreeSkin): Piece[] {
   const pieces: Piece[] = [[cyl(pit.halfAlong, pit.halfAlong, 0, PIT_TOP, pit.sides).scale(pit.halfAcross / pit.halfAlong, 1, 1), SOIL, MAT.HAY]];
   for (const [index, ivy] of form.ivy.entries()) pieces.push(...cardPieces(ivy, 1000 + index, IVY_CARDS, IVY_EDGE, CARDS[kind].species, true));
   const top = new THREE.Vector3(form.trunkLean, form.trunkHeight, 0);
-  const bands = form.bark.length;
-  for (let band = 0; band < bands; band++) {
-    const from = top.clone().multiplyScalar(band / bands);
-    const to = top.clone().multiplyScalar((band + 1) / bands);
-    const radius = (share: number): number => form.rootRadius + (form.topRadius - form.rootRadius) * share;
-    pieces.push([rod(from, to, radius(band / bands), radius((band + 1) / bands), TRUNK_SIDES), form.bark[band]!, MAT.TREE_BARK]);
-  }
-  for (const [x, y, z, rootRadius, tipRadius] of form.limbs) pieces.push([rod(top, new THREE.Vector3(x, y, z), rootRadius, tipRadius, LIMB_SIDES), form.bark[bands - 1]!, MAT.TREE_BARK]);
+  pieces.push([rod(new THREE.Vector3(), top, form.rootRadius, form.topRadius, TRUNK_SIDES), form.bark, MAT.TREE_BARK]);
+  for (const [x, y, z, rootRadius, tipRadius] of form.limbs) pieces.push([rod(top, new THREE.Vector3(x, y, z), rootRadius, tipRadius, LIMB_SIDES), form.bark, MAT.TREE_BARK]);
   const volume = (lump: Lump): number => lump[3] * lump[4] * lump[5];
   const whole = form.canopy.reduce((sum, lump) => sum + volume(lump), 0);
   for (const [index, leaves] of form.canopy.entries()) pieces.push(...cardPieces(leaves, kindIndex * 97 + index + 1, Math.max(1, Math.round((CARDS[kind].count * volume(leaves)) / whole)), CARDS[kind].edge, CARDS[kind].species));
@@ -241,7 +235,7 @@ export function canopyOf(kind: StreetTreeKind): readonly Lump[] {
   return STREET_TREE_FORMS[kind].canopy;
 }
 
-/** The street tree a placement's `style` names (its kind, its drawn turn and size), null for any other: a tree of every other course has no style and draws as ever. */
+/** The street tree a placement's `style` names (its kind, its drawn turn and size), null for any other: a tree of every other course has no style (`courseTreeOf`). */
 export function treeOf(p: Pick<Placed, "prefab" | "style">): StreetTree | null {
   return p.prefab === PREFAB.tree ? streetTreeOf(p.style) : null;
 }

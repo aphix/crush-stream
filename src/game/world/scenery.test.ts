@@ -82,7 +82,8 @@ describe("given the scenery on every course", () => {
       const d = dress(j);
       const made = [...d.solid, ...d.drawn].filter((p) => !FLAT.has(p.prefab));
       for (const [i, p] of made.entries()) {
-        const other = [...d.authored, ...made.slice(i + 1)].find((q) => overlap(p, q));
+        // A wood's crowns close over each other: its trees keep their distance trunk to trunk (`course-trees.test.ts`), and clear of everything else.
+        const other = [...d.authored, ...made.slice(i + 1)].find((q) => !((p.wood || q.wood) && p.prefab === q.prefab) && overlap(p, q));
         if (other) bad.push(`${d.track.id} ${p.prefab} at (${p.x.toFixed(1)}, ${p.z.toFixed(1)}) overlaps a ${other.prefab}`);
       }
     }

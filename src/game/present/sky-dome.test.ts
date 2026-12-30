@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { TIME_OF_DAY, TIMES_OF_DAY } from "../match/types.ts";
 import { courseDay, sunElevation, sunOffset } from "./engine-world.ts";
 import { rowElevation, SKY_DRAWN, SKY_LOOKS, SkyDome, skyDetailFor, uAtNorth, type SkyDetail, type SkyMode } from "./sky-dome.ts";
-import { SANDBOX_SKY } from "./sky-procedural.ts";
+import { MOON_RADIUS, RACE_MOON_RADIUS, SANDBOX_SKY } from "./sky-procedural.ts";
 import type { FxTier } from "./engine-post.ts";
 
 /** The sun's place before times of day: every course's daylight was lit from here. */
@@ -176,6 +176,19 @@ describe("given a procedural dome with the moon's map in", () => {
     expect(waxing.x > 0.5 && waxing.y < 0, `waxing half (${waxing.x}, ${waxing.y})`).toBe(true);
     expect(waning.x < -0.5 && waning.y < 0, `waning half (${waning.x}, ${waning.y})`).toBe(true);
     expect(waxing.length(), "a direction").toBeCloseTo(1, 9);
+  });
+
+  // mutation: sed -i 's/ && this.cycle === null;/;/' src/game/present/sky-dome.ts
+  it("when a race's night is shown, then its moon is the big one, all but full, whatever the city's calendar said; at the city's midnight it is the calendar's own size and turn again", () => {
+    const { dome, read } = nightDome();
+    dome.setMoon(0.25);
+    const half = (read("uMoonLight") as THREE.Vector3).clone();
+    dome.show(TIME_OF_DAY.night, 0);
+    expect(read("uMoonRadius"), "a race night's moon (rad)").toBe(RACE_MOON_RADIUS);
+    expect((read("uMoonLight") as THREE.Vector3).z, "lit from the eye's side: all but full").toBeGreaterThan(0.98);
+    dome.setCycle(0, 1);
+    expect(read("uMoonRadius"), "the city's moon (rad)").toBe(MOON_RADIUS);
+    expect((read("uMoonLight") as THREE.Vector3).distanceTo(half), "the calendar's half moon").toBeLessThan(1e-12);
   });
 
   // mutation: sed -i 's/    u.uOvercast!.value = this.overcast;/    u.uOvercast!.value = 0;/' src/game/present/sky-dome.ts

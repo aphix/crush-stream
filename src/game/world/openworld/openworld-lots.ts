@@ -74,7 +74,7 @@ function addressOf(plan: BlockPlan, lot: LotPlan): string {
   return `${number} ${streetOf(plan, lot.face)}`;
 }
 
-function homeStyleOf(plan: BlockPlan, lot: LotPlan): string {
+export function homeStyleOf(plan: Pick<BlockPlan, "row" | "column">, lot: Pick<LotPlan, "index" | "face">): string {
   const mix = (plan.column * STYLE_MIX.column + plan.row * STYLE_MIX.row + lot.index * STYLE_MIX.lot + (lot.face === "south" ? STYLE_MIX.south : 0)) % 10;
   return HOME_STYLES[mix < BRICK_SHARE_OF_TEN ? 0 : 1]!;
 }
@@ -260,11 +260,11 @@ function layAlley(layout: Layout, plan: BlockPlan, blockIndex: number): void {
 }
 
 /** The yards behind a block's houses are grass. The ground keeps the first surface painted on a cell (`paintGrid` takes bare ground only), so they are laid after the alley and the lane, which cross them. */
-function layYards(layout: Layout, plan: BlockPlan): void {
-  for (const face of ["north", "south"] as const) {
+export function yardsOf(plan: BlockPlan): Area[] {
+  return (["north", "south"] as const).map((face) => {
     const lots = plan.lots.filter((lot) => lot.face === face);
-    layout.areas.push({ surface: SURFACE.grass, x0: lots[0]!.yard.x0, z0: lots[0]!.yard.z0, x1: lots[lots.length - 1]!.yard.x1, z1: lots[0]!.yard.z1 });
-  }
+    return { surface: SURFACE.grass, x0: lots[0]!.yard.x0, z0: lots[0]!.yard.z0, x1: lots[lots.length - 1]!.yard.x1, z1: lots[0]!.yard.z1 };
+  });
 }
 
 /** The lane of a block: its lot paved, and a path from the alley to the sidewalk along it. Laid before the yards, whose grass would otherwise keep the part of the lane that crosses them. */
@@ -370,7 +370,7 @@ export function layOutLots(): Lots {
     laySidePlaces(layout, plan, blockIndex);
     layAlley(layout, plan, blockIndex);
     layLane(layout, plan, blockIndex);
-    layYards(layout, plan);
+    layout.areas.push(...yardsOf(plan));
   }
   layBusStop(layout, plans.playable, geometry);
   layUnits(layout, plans.playable);
@@ -390,7 +390,7 @@ export function layOutLots(): Lots {
     (above ?? place).roofWays = roofWaysOf(roofs[way.roof]!, spots);
     if (above !== undefined) above.seats = Float32Array.from(Array.from({ length: spots.length / ROOF_SPOT_STRIDE }, (_, spot) => [...spots.subarray(spot * ROOF_SPOT_STRIDE, spot * ROOF_SPOT_STRIDE + SEAT_STRIDE)]).flat());
   }
-  const lots: Lots = { geometry, blocks: plans.playable, backdropStart, ways, ...laid };
+  const lots: Lots = { geometry, blocks: plans.playable, outer: plans.backdrop, backdropStart, ways, ...laid };
   layOpenAir(lots);
   return lots;
 }

@@ -62,6 +62,38 @@ describe("given the stage's time of day and night setting (no cycle)", () => {
   });
 });
 
+describe("given a race's night, which hangs the big moon", () => {
+  // mutation: sed -i 's/ ? MOONLIT : NIGHT;/ ? NIGHT : NIGHT;/' src/game/present/engine-world.ts
+  it("when it is lit, then its sky light, moonlight, fill and reflections are brighter than the city's and the sandbox's night, and those keep theirs", () => {
+    const { stage } = newStage();
+    const levels = (): number[] => [stage["hemi"].intensity, stage.sun.intensity, stage["fill"].intensity, stage.envIntensity];
+    stage.setNight(true);
+    const sandbox = levels();
+    stage.setTime(TIME_OF_DAY.night);
+    for (const [at, level] of levels().entries()) expect(level, `light ${at} of a race's night`).toBeGreaterThan(sandbox[at]!);
+    expect(stage.sun.intensity, "moonlight").toBeCloseTo(THREE.MathUtils.lerp(2.6, 1.15, NIGHT_DEPTH), 9);
+    const city = newStage().stage;
+    city.setDayHour(0);
+    expect(city.sun.intensity, "the city's moonlight").toBeCloseTo(sandbox[1]!, 6);
+  });
+
+  // mutation: sed -i 's/this.dark === MOONLIT ? offsetAt(RACE_MOON_ELEVATION, _moonAt, this.moonBearing) : this.sunOffset/this.sunOffset/' src/game/present/engine-world.ts
+  it("when it is lit, then the moon is drawn inside the chase camera's picture, under 19 degrees up, on the course's own bearing, while the light and its shadows keep the night's place; the city's moon stands where its light does", () => {
+    const BEARING = 1.2;
+    const CHASE_TOP = THREE.MathUtils.degToRad(19);
+    const { stage } = newStage();
+    stage.look(null, undefined, BEARING);
+    stage.setTime(TIME_OF_DAY.night);
+    const drawn = stage.sky["sunDir"];
+    expect(Math.asin(drawn.y), "the moon's middle, over the horizon (rad)").toBeLessThan(CHASE_TOP);
+    expect(Math.asin(drawn.y), "the moon's middle, over the trees (rad)").toBeGreaterThan(CHASE_TOP / 2);
+    expect(detAtan2(drawn.x, -drawn.z), "its bearing").toBeCloseTo(BEARING, 6);
+    expect(stage.sunOffset.distanceTo(sunOffset(TIME_OF_DAY.night, new THREE.Vector3())), "how far the light moved (m)").toBeLessThan(SAME);
+    stage.setDayHour(0);
+    expect(drawn.distanceTo(stage.sunOffset.clone().normalize()), "the city's moon, off its light").toBeLessThan(1e-6);
+  });
+});
+
 describe("given the open world's cycle set by the game hour", () => {
   it("when the hour is the dead of night, then the light is exactly the night setting's, and at noon exactly the day's", () => {
     const night = newStage();

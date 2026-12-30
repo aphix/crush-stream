@@ -188,7 +188,7 @@ describe("given the sliders' two shared strength uniforms", () => {
     const shader = compile(tagMaterial(new THREE.MeshStandardMaterial(), MAT.CONCRETE));
     expect(shader.uniforms.materialStrength, "the shared uniform object").toBe(MATERIAL_STRENGTH);
     expect(countOf(shader.fragmentShader, "uniform float materialStrength;"), "declaration").toBe(1);
-    expect(shader.fragmentShader.includes("*= materialSpecular(worldEnvShare(MATERIAL_ENV[materialClass], roughnessFactor, materialWetK));"), "the scaled env line").toBeTruthy();
+    expect(shader.fragmentShader.includes("*= materialSpecular(worldEnvShare(MATERIAL_ENV[materialClass], roughnessFactor, materialSheenK));"), "the scaled env line").toBeTruthy();
     expect(shader.fragmentShader.includes("MATERIAL_SLOPE[materialClass] * materialStrength"), "the scaled grain").toBeTruthy();
   });
 });
@@ -303,6 +303,13 @@ describe("given the share of a light's specular each class keeps", () => {
       expect(relief[MAT[testCase.materialClass]]!, "a photograph's relief is cut where the class is not the material's own").toBeLessThan(1);
     });
   }
+
+  // mutation: sed -i 's/^const GRASS_SHEEN = 0.2;/const GRASS_SHEEN = 1;/' src/game/vehicle/material-class.ts
+  it("when it rains, then grass on a road, in the terrain and in a patch takes a smaller share of the wet sheen, and every other surface all of it", () => {
+    const share = /materialSheenK = materialWetK \* \((.*) \? ([\d.]+) : 1\.0\);/.exec(fragment);
+    expect(share?.[1], "the ids asked for").toBe([MAT.ROAD_GRASS, MAT.TERRAIN_GRASS, MAT.PATCH_GRASS].map((id) => `materialVertex == ${id}`).join(" || "));
+    expect(Number(share?.[2]), "their share").toBeLessThan(0.5);
+  });
 
   it("when a low sun lights roads, walls, glass, metal or paint, then their specular and photographs' relief are whole", () => {
     for (const name of hardSurfaces) {

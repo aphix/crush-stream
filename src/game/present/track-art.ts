@@ -2,9 +2,10 @@ import * as THREE from "three";
 import { detAtan2 } from "../kernel/physics-core.js";
 import { PROXY_MIN_INSTANCES, ShadowProxy } from "./shadow-proxy.ts";
 import { applyMarkMap, applyRoadSnow } from "./engine-marks.ts";
+import { layRoadSnow } from "./snow-road.ts";
 import { lampPool, type WorldStage } from "./engine-world.ts";
 import { GROUND_PAINT_PREFABS, PARKED_PREFABS, PREFABS, SURFACE_IDS, SURFACES, type PrefabId, type SurfaceId } from "../world/catalog.ts";
-import type { Placed } from "../world/placements.ts";
+import { openToBeyond, type Placed, placeBeyond } from "../world/placements.ts";
 import { PAVING, PREFAB, SURFACE, type BiomeId } from "../world/constants.ts";
 import { box, painted, type Piece, type PrefabMaterials, type Skin } from "./prefab-pieces.ts";
 import { tagLike, tagMaterial } from "../vehicle/material-class.ts";
@@ -12,7 +13,7 @@ import { type LampHead, StreetLamps } from "../vehicle/street-lamps.ts";
 import { MAT } from "../kernel/material-ids.ts";
 import { LAMP_LIGHT_AT, makePrefabMaterials, prefabParts, raceTextures, TILE } from "./prefabs.ts";
 import { dressGround, layBrick } from "./ground-relief.ts";
-import { biomeLookup } from "../world/scenery.ts";
+import { biomeLookup, wallGapLookup } from "../world/scenery.ts";
 import { isOpenStyle, shopGroundOf } from "../world/openworld/facade-windows.ts";
 import { storeysOfHeight } from "../world/openworld/interior-kinds.ts";
 import { partyBuildingsOf } from "./building-sides.ts";
@@ -20,6 +21,7 @@ import { facadeDepth, facadeSkin, facadeTint, PASTELS, placedFacadeStyle, splitS
 import { leafDepth } from "./nature-look.ts";
 import { blankPoint, type Track } from "../world/track.ts";
 import { sections } from "../world/track-sections.ts";
+import { longestStraightBearing } from "../world/track-straight.ts";
 import {
   applyMacro, applyMottle, BLACK, DEPTH_INSTANCED, DEPTH_INSTANCED_COLOR, type DrawKind, drawCell, GANTRY_BEAM, hash01, LIGHT_OFF, LIGHT_ON,
   LIGHT_RGB, Mesher, RED, RoadIndex, texClass,
@@ -35,9 +37,11 @@ import { foliageTint } from "./prefabs-foliage.ts";
 import { PARKED_PAINTS } from "./prefabs-car.ts";
 import { assetTint, disposeAssetMaterials, isAssetFamily } from "./scenery-assets-art.ts";
 import { SCENERY_ASSETS } from "../world/scenery-assets/index.ts";
-import { isStreetTreeSkin } from "../world/openworld/openworld-tree-style.ts";
+import { courseTreeOf, isCourseTreeSkin, type CourseTree } from "../world/course-trees.ts";
+import { isStreetTreeSkin, type StreetTree } from "../world/openworld/openworld-tree-style.ts";
 import { PARK_LAMP } from "../world/openworld/openworld-park.ts";
 import { treeOf } from "./street-trees.ts";
+import { standCrowds } from "./stand-crowd.ts";
 import { backdropMesh, disposeBackdrop, type Backdrop } from "./sky-backdrop.ts";
 import { nukeFlash } from "./people.ts";
 import { GroundsArt } from "./grounds-art.ts";
@@ -58,6 +62,9 @@ const PHONE_NO_SHADOW: ReadonlySet<PrefabId> = new Set<PrefabId>([PREFAB.hydrant
 
 /** Junked shells' faded paint and rust (rust, oxide red, faded blue, cream, olive): the wreck's per-instance tint over its light grey. */
 const WRECK_PAINTS = [0x8a4a2a, 0x8f2f25, 0x46637f, 0xc9b994, 0x4f6141];
+
+/** A tree this far (m) behind the wall line stands behind others: its few-triangle form is told from the full one no more. */
+const BACK_ROWS = 30;
 
 /** The lamps among the course's props by their number, and among its drawn-only scenery by a number under 0, which no prop has. */
 function lampHeadsOf(placed: readonly Placed[], drawn: readonly Placed[]): Map<number, LampHead> {
@@ -87,6 +94,8 @@ export class TrackArt {
   /** The scenery service's drawn-only props (sidewalks, ground cover, trees behind walls): no colliders, never knocked; thinned to the effects tier. */
   readonly scenery: PropTumble;
   readonly sceneryPlaced: readonly Placed[];
+  /** What stands past the course (`placeBeyond`), null where none is drawn. */
+  readonly beyond: PropTumble | null;
   /** The scenery biome at a world point (`biomeLookup`): the building facade styles pick by it. */
   readonly biome: (x: number, z: number) => BiomeId;
   /** The buildings with a neighbour against both sides: their side walls are drawn bare. */
@@ -115,19 +124,23 @@ export class TrackArt {
   /** The Debug views' "Track" overlay (node indices, checkpoint gates), built the first time it is switched on. */
   private debug: TrackDebug | null = null;
   private readonly phone: boolean;
+  private readonly wallGap: (x: number, z: number) => number;
+  private readonly trees = new Map<Placed, StreetTree | CourseTree | null>();
   /** The scenery assets' materials (made as read), disposed with the art even where no mesh wears one. */
   private readonly assetMaterials: PrefabMaterials["assets"];
 
   /**
    * `stage` takes the course's own daylight while the art stands (its sun, hemisphere and fill; none: the default) and its sky colour. `fullAssetMaps`: the scenery assets wear
    * their full-size atlases (the finish tiers on a desktop, `reliefForTier`), else the half-size ones. `phone`: the street furniture of `PHONE_NO_SHADOW` casts none.
+   * `drawsBeyond`: the streets, ground and props past the course (`environment.beyond`) are drawn.
    */
-  constructor(track: Track, placed: readonly Placed[], stage: Pick<WorldStage, "look">, drawn: readonly Placed[], fullAssetMaps = false, phone = false) {
+  constructor(track: Track, placed: readonly Placed[], stage: Pick<WorldStage, "look">, drawn: readonly Placed[], fullAssetMaps = false, phone = false, drawsBeyond = false) {
     this.phone = phone;
     this.group.name = "track-art";
     this.track = track;
     this.stage = stage;
-    stage.look(track.json.environment.light ?? null, track.json.environment.sky);
+    stage.look(track.json.environment.light ?? null, track.json.environment.sky, longestStraightBearing(track.path));
+    layRoadSnow(track.json.id);
     this.backdropSpec = track.json.environment.backdrop ?? null;
     if (this.backdropSpec && !this.backdropSpec.secret) this.standBackdrop(this.backdropSpec);
     const ground = track.ground();
@@ -137,7 +150,8 @@ export class TrackArt {
     this.assetMaterials = mats.assets;
     const paving = track.json.scenery?.paving === PAVING.brick ? mats.paving : null;
     if (paving instanceof THREE.MeshStandardMaterial) layBrick(paving);
-    const paths = track.paths();
+    const streetsBeyond = drawsBeyond ? track.beyond : [];
+    const paths = [...track.paths(), ...streetsBeyond];
     const index = new RoadIndex(paths);
     const secs = paths.map((p) => sections(p, 0));
     // Ground materials (one per mesh) also darken under the tyre-mark map.
@@ -163,7 +177,7 @@ export class TrackArt {
 
     // Every ground mesh is drawn in its level's place in the one stack (`ground-stack.ts`).
     const sharedMarkMat = new Map<string, THREE.MeshStandardMaterial>();
-    const layers = buildGroundLayers(track, ground, index, paths, secs);
+    const layers = buildGroundLayers(track, ground, index, paths, secs, streetsBeyond);
     for (const layer of layers) {
       if (layer.surface == null) {
         // Markings and kerbs: vertex colour only, one material per level.
@@ -246,8 +260,11 @@ export class TrackArt {
 
     // Props: one InstancedMesh per prefab part (the course's lamp heads and pools are the scene's materials).
     this.biome = biomeLookup(track);
-    this.party = partyBuildingsOf(placed);
+    this.wallGap = wallGapLookup(track);
+    const standingBeyond = drawsBeyond ? placeBeyond(track) : [];
+    this.party = partyBuildingsOf([...placed, ...standingBeyond]);
     this.props = this.tumble(placed, mats);
+    if (!phone) for (const crowd of standCrowds(placed, mats.plain)) this.add(crowd, { kind: "prop", prefab: PREFAB.grandstand }, false);
     this.streetNames = StreetNameBlades.of(placed);
     if (this.streetNames !== null) this.add(this.streetNames.mesh, { kind: "prop", prefab: PREFAB.streetSign }, false);
     const names = this.streetNames;
@@ -262,9 +279,10 @@ export class TrackArt {
     this.streetLamps = phone || heads.size === 0 ? null : new StreetLamps(heads);
     const lit = this.streetLamps;
     if (lit !== null) this.props.followers.push((index, _by, broken) => lit.follow(index, broken));
-    this.sceneryPlaced = drawn;
-    this.scenery = this.tumble(drawn, mats);
-    this.foliage = new FoliagePoof(drawn, this.scenery, mats.plain);
+    this.beyond = standingBeyond.length > 0 ? this.tumble(standingBeyond, mats) : null;
+    this.sceneryPlaced = drawsBeyond ? openToBeyond(track, drawn) : drawn;
+    this.scenery = this.tumble(this.sceneryPlaced, mats);
+    this.foliage = new FoliagePoof(this.sceneryPlaced, this.scenery, mats.plain);
     this.add(this.foliage.leaves, { kind: "prop", prefab: PREFAB.bush }, false);
   }
 
@@ -283,14 +301,26 @@ export class TrackArt {
       },
       (id, i, out, skin) => this.tint(id, i, out, skin),
       (p) => this.skinOf(p),
-      treeOf,
+      (p) => this.treeAt(p),
     );
   }
 
-  /** A placement's skin: a scenery asset's family, a street tree's kind (a tree whose `style` names one), a park's lamp, else a building's facade style. */
+  /** The tree `p` is drawn as: the street tree its `style` names, else the course's own (`scenery.trees`, or its ground's), the back rows' and every one on a phone in its few-triangle form; null for any other prop. */
+  private treeAt(p: Placed): StreetTree | CourseTree | null {
+    if (p.prefab !== PREFAB.tree) return null;
+    let tree = this.trees.get(p);
+    if (tree === undefined) {
+      const far = this.phone || p.far === true || p.wood === true || this.wallGap(p.x, p.z) > BACK_ROWS;
+      tree = treeOf(p) ?? courseTreeOf(p, this.track.json.scenery?.trees, this.biome(p.x, p.z), far);
+      this.trees.set(p, tree);
+    }
+    return tree;
+  }
+
+  /** A placement's skin: a scenery asset's family, a tree's kind (`treeAt`), a park's lamp, else a building's facade style. */
   private skinOf(p: Placed): Skin {
     if (p.asset !== undefined) return SCENERY_ASSETS[p.asset]!.family;
-    if (p.prefab === PREFAB.tree) return treeOf(p)?.skin ?? null;
+    if (p.prefab === PREFAB.tree) return this.treeAt(p)?.skin ?? null;
     if (p.prefab === PREFAB.acornLamp) return p.style === PARK_LAMP ? PARK_LAMP : null;
     const height = p.sy * PREFABS[p.prefab].size[1];
     const named = p.style === undefined ? null : splitSideDoor(p.style);
@@ -427,7 +457,7 @@ export class TrackArt {
       out.setRGB(k * (1 + 0.14 * (h2 - 0.5)), k, k * (1 - 0.12 * (h2 - 0.5)), THREE.LinearSRGBColorSpace);
       return true;
     }
-    if (style && !isStreetTreeSkin(style) && style !== PARK_LAMP) {
+    if (style && !isStreetTreeSkin(style) && !isCourseTreeSkin(style) && style !== PARK_LAMP) {
       facadeTint(style, h, out);
       return true;
     }

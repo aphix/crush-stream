@@ -30,6 +30,11 @@ describe("given the material of rocks, trees, palms and bushes", () => {
     expect(fragmentShader, "a darker foot").toContain("diffuseColor.rgb *= natureShade;");
   });
 
+  // mutation: sed -i '/natureCover = 0.0;$/d' src/game/present/nature-look.ts
+  it("when dust is laid, then a leaf and a bed's bare soil take none, by their class and not their colour: a dark green is as near grey as stone and went cream, the soil went concrete", () => {
+    expect(compile(new NatureMaterial()).fragmentShader).toContain(`if (int(vMaterialAttribute + 0.5) == ${MAT.CONIFER_FOLIAGE} || int(vMaterialAttribute + 0.5) == ${MAT.HAY}) natureCover = 0.0;`);
+  });
+
   it("when the track art copies it for another draw kind (a clone), then the copy is patched the same", () => {
     const copy = new NatureMaterial().clone();
     expect(compile(copy).fragmentShader).toContain("natureShade");
@@ -48,10 +53,11 @@ describe("given the material of rocks, trees, palms and bushes", () => {
     }
   });
 
-  it("when a rock, a tree, a palm, a bush and a cone are built, then the first four are drawn on the nature material and the cone on the plain one", () => {
-    const [plain, nature] = [new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial()];
-    const mats = { ...plainMaterials(plain), nature };
-    for (const id of [PREFAB.rock, PREFAB.tree, PREFAB.palm, PREFAB.bush]) expect(prefabParts(id, mats)[0]!.material, id).toBe(nature);
+  it("when a rock, a bush, a tree, a palm and a cone are built, then the first two are drawn on the nature material, the trees on the leaf one and the cone on the plain one", () => {
+    const [plain, nature, leaves] = [new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial()];
+    const mats = { ...plainMaterials(plain), nature, leaves };
+    for (const id of [PREFAB.rock, PREFAB.bush]) expect(prefabParts(id, mats)[0]!.material, id).toBe(nature);
+    for (const id of [PREFAB.tree, PREFAB.palm]) expect(prefabParts(id, mats)[0]!.material, id).toBe(leaves);
     expect(prefabParts(PREFAB.cone, mats)[0]!.material).toBe(plain);
   });
 });
@@ -123,10 +129,11 @@ describe("given a far cluster rock and a near one of the same prefab in the same
 
 describe("given the kinds a far cluster is made of", () => {
   it("when each kind's drawn prefab is counted, then its triangles are the number the clump budget spends on it", () => {
-    const [plain, nature] = [new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial()];
-    const mats = { ...plainMaterials(plain), nature };
+    const mats = plainMaterials(new THREE.MeshBasicMaterial());
     const triangles = (geometry: THREE.BufferGeometry): number => (geometry.index ? geometry.index.count : geometry.getAttribute("position").count) / 3;
     for (const [id, look] of Object.entries(CLUSTER_LOOK)) {
+      // A course's tree is drawn in one of several looks, none over what is spent on it (`course-tree-art.test.ts`).
+      if (id === PREFAB.tree) continue;
       const counted = prefabParts(id as PrefabId, mats).reduce((sum, part) => sum + triangles(part.geometry), 0);
       expect(counted, id).toBe(look.triangles);
     }
