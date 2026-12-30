@@ -6,8 +6,8 @@ import { IDEA_ANSWER } from "../ai/civilians/society-ideas.ts";
 /** Needle's part in the society panel: whether it can answer and why not, its totals, and its latest asks. */
 export type NeedleHud = { status: string; totals: string; asks: NeedleAsk[] };
 
-/** Needle's part in one person's mind: her thought and whose it is, and the newest ask of each kind about her. */
-export type MindNeedleHud = { status: string; thought: ThoughtNow | null; asks: NeedleAsk[] };
+/** Needle's part in one person's mind: her thought and whose it is, its idea for her next step, and the newest ask of each kind about her. */
+export type MindNeedleHud = { status: string; thought: ThoughtNow | null; idea: ThoughtNow | null; asks: NeedleAsk[] };
 
 const ASKS_SHOWN = 5;
 
@@ -32,5 +32,5 @@ export function needleReport(minds: CrowdMinds, status: string): NeedleHud {
 }
 
 export function needleOn(minds: CrowdMinds, status: string, resident: number): MindNeedleHud {
-  return { status, thought: minds.thoughtNow(resident), asks: minds.log.latestOf(resident) };
+  return { status, thought: minds.thoughtNow(resident), idea: minds.ideaNow(resident), asks: minds.log.latestOf(resident) };
 }

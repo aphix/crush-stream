@@ -60,6 +60,7 @@ import { headstoneStyle } from "../world/openworld/graveyard.ts";
 import { HELD } from "../world/openworld/held-items.ts";
 import type { HeldPose } from "../present/ragdoll-props.ts";
 import { ShotFx } from "../present/shot-fx.ts";
+import { wheelEyes } from "../present/seated-drivers.ts";
 import { gunModel } from "../present/weapon-models.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { MAT, MATERIALS } from "../kernel/material-ids.ts";
@@ -165,8 +166,13 @@ import { ReelDirector } from "./engine-highlights.ts";
 import { PodiumDirector } from "./engine-podium.ts";
 import { takeApart } from "../present/let-go.ts";
 import { EngineWeather } from "./engine-weather.ts";
+import { CourseWeather } from "./engine-course-weather.ts";
+import { DERBY_RADIUS } from "../scenes/derby-arena.ts";
+import type { Placed } from "../world/placements.ts";
+import type { Track } from "../world/track.ts";
+import { cityCover, courseCover, openCover, type RainCover } from "../present/rain-cover.ts";
 import { PUDDLES } from "../present/puddles.ts";
-import type { WeatherChoice } from "../world/openworld/weather.ts";
+import { WEATHER_CHOICES, type WeatherChoice } from "../world/openworld/weather.ts";
 import { TrackArt } from "../present/track-art.ts";
 import { FOUNTAIN_TIER } from "../present/fountain-plan.ts";
 import { reliefForTier } from "../present/surface-relief.ts";
@@ -186,6 +192,8 @@ const REPORT_PICTURE_QUALITY = 0.8;
 /** Deform LoD: sphere around a car — rest half-diagonal 2.5 m plus crumple slack and the
  *  ≈0.9 m the sun throws the roof's shadow, so an off-screen car's shadow is never stale either. */
 const LOD_RADIUS = 3.5;
+/** The boost's blur only runs while the game does at more than this share of real time: a second of boost would smear a whole slow-motion shot. */
+const BOOST_ZOOM_RATE = 0.5;
 /** The garage's roller door is in nobody's way from this far up (0 to 1): a truck's cab clears it. */
 const GARAGE_DOOR_PASSES = 0.85;
 /** The hook of the tow truck's arm and the towing eye of any car, in the car's own frame (m): just past the truck's tail, or the two bodies touch before the cable is wound in, and no farther, or the car swings and turns over. */
@@ -241,6 +249,9 @@ const _carHit = new RayNearest();
 const WORK_LAMP = { reach: 10, intensity: 7 } as const;
 /** No cars: the showcase's set outside its scene. */
 const NO_CARS: readonly DeformableCar[] = [];
+const NO_PROPS: readonly Placed[] = [];
+/** The rain falls this far (m) past the derby's wall. */
+const ROUND_ARENA = 20;
 const NO_SOLIDS: readonly Occluder[] = [];
 
 export class CrashEngine extends EngineGarage {
@@ -254,6 +265,13 @@ export class CrashEngine extends EngineGarage {
     setCarCount: (n) => (this.race.active || this.derbyMode || this.net.client ? this.ensureCars(n) : this.setCarCount(n)),
     matchCar: (i, style, cls) => this.matchCar(i, style, cls),
     setRealism: (v) => this.setRealism(v),
+    weather: () => WEATHER_CHOICES.indexOf(this.courseWeatherNow()),
+    setWeather: (code) => {
+      const choice = WEATHER_CHOICES[code];
+      if (choice === undefined) return;
+      this.hostWeather = choice;
+      this.emitHud();
+    },
     phase: () => this.clock.phase,
     timeScale: () => this.clock.timeScale,
     mirrorClock: (phase, timeScale) => {
@@ -665,6 +683,7 @@ export class CrashEngine extends EngineGarage {
     this.scene.add(this.tether.art.group);
     this.scene.add(this.remoteCables.art.group);
     this.cine = new Cinematics(this.renderer, this.scene, this.view, { sparks: this.sparks, fountains: this.fountains.jets, glass: this.glassDots, witness: this.witness }, MAX_CARS, this.clock.reduceMotion, () => this.queuePaintWarm(), webgpu);
+    this.cine.crash.bodies = this.ragdolls;
     // `?fx=off|minimal|low|high|ultra` picks the tier for the session (bench A/B); the auto tier otherwise. Ultra loads after boot (below).
     const fxParam = FX_TIERS.find((t) => t === new URLSearchParams(window.location.search).get(SETTING_KEY.fx));
     this.cine.marks.phone = !desktop;
@@ -724,7 +743,7 @@ export class CrashEngine extends EngineGarage {
     this.race.drivers = (car) => this.driverActor(car);
     this.highlights = this.makeHighlights();
     this.podium = this.makePodium();
-    this.weatherArt = new EngineWeather({ scene: this.scene, stage: this.stage, camera: this.camera, view: this.quality.view, gpu: this.webgpu !== null, placed: () => this.race.props, queueWarm: () => this.queueWarm(), thunder: (distance) => void (this.audioOn && this.audio.thunder(distance)), followPosts: (told) => this.race.followPosts(told), reduceMotion: () => this.clock.reduceMotion });
+    this.weatherArt = new EngineWeather({ scene: this.scene, stage: this.stage, camera: this.camera, view: this.quality.view, gpu: this.webgpu !== null, placed: () => (this.race.active ? this.race.props : NO_PROPS), queueWarm: () => this.queueWarm(), thunder: (distance) => void (this.audioOn && this.audio.thunder(distance)), followPosts: (told) => this.race.followPosts(told), reduceMotion: () => this.clock.reduceMotion });
     this.openWorld = this.makeOpenWorld();
     this.cityCine = this.makeCityCine();
     this.desk = new OpenWorldSeats({
@@ -866,8 +885,16 @@ export class CrashEngine extends EngineGarage {
   /** A car of the open world that nobody has, or whose player is on foot, has nobody in it (`SeatedDrivers.sync`). */
   private readonly parkedEmpty = (id: number): boolean => this.openWorld.carIsEmpty(id) || this.openWorld.playerAway(id);
 
-  /** The open world's weather, drawn and heard. */
+  /** The weather, drawn and heard. */
   private readonly weatherArt: EngineWeather;
+  /** The host's pick as this guest was last told it, kept beside his own (`weather`). */
+  private hostWeather: WeatherChoice = "auto";
+  private readonly courseWeather = new CourseWeather({
+    draw: (now) => this.weatherArt.draw(now, () => this.coverOf(this.derbyMode ? null : this.race.course)),
+    clear: () => this.weatherArt.clear(),
+    strike: (stroke) => this.weatherArt.strike(stroke),
+    turned: (choice) => this.race.recorder.weatherTurned(choice),
+  });
 
   private makeOpenWorld(): OpenWorldDirector {
     const eyes = [this.camera];
@@ -912,6 +939,7 @@ export class CrashEngine extends EngineGarage {
         return true;
       },
       now: () => performance.now() / 1000,
+      stepShare: () => this.pace.alpha,
       eye: (ray) => {
         this.camera.getWorldDirection(_v);
         ray.eyeX = this.camera.position.x;
@@ -988,7 +1016,10 @@ export class CrashEngine extends EngineGarage {
         this.stage.setDayHour(hour);
         this.smoke.shade = this.cine.tyreSmoke.shade = this.stage.smokeShade;
       },
-      drawWeather: (now, map) => this.weatherArt.draw(now, map),
+      drawWeather: (now, map) => {
+        if (now === null || map === null) this.weatherArt.clear();
+        else this.weatherArt.draw(now, () => cityCover(map.halfX, map.halfZ, (map.roofs ?? []).map(({ roof }) => roof), homeFrontages(map.places), this.race.props));
+      },
       strikeLightning: (stroke) => this.weatherArt.strike(stroke),
       makeFacades: (map) => {
         const places = map.places.filter((place) => place.doorNode >= 0);
@@ -1365,7 +1396,24 @@ export class CrashEngine extends EngineGarage {
   }
 
   protected override weatherShown(): WeatherChoice {
-    return this.showOpenWorld && this.net.client ? this.openWorld.roomWeather() : this.weather;
+    return this.showOpenWorld && this.net.client ? this.openWorld.roomWeather() : this.courseWeatherNow();
+  }
+
+  /** The weather over a course or the derby: his own pick, or as a guest his host's. */
+  private courseWeatherNow(): WeatherChoice {
+    return this.net.client ? this.hostWeather : this.weather;
+  }
+
+  /** What the rain falls on: a course's ground and roofs, or (null) the derby's arena. */
+  private coverOf(course: Track | null): RainCover {
+    return course === null ? openCover(this.derbyGround, DERBY_RADIUS + ROUND_ARENA) : courseCover(course, this.race.props);
+  }
+
+  /** Before the cars are stepped: the weather over the race course or the derby in play; the city has its own (`OpenWorldWeather`), the other scenes none. Whichever is left clears the sky first: both draw with `weatherArt`. */
+  private weatherFrame(wallDt: number): void {
+    if (!this.showOpenWorld) this.openWorld.stopWeather();
+    if (this.derbyMode || (this.race.active && !this.showOpenWorld)) this.courseWeather.frame(this.courseWeatherNow(), this.highlights.weather, wallDt);
+    else this.courseWeather.stop();
   }
 
   protected override isBlind(): boolean {
@@ -1557,12 +1605,14 @@ export class CrashEngine extends EngineGarage {
         if (this.audioOn) this.audioFeed.wall(this.nearestCar(contact), impulse, contact.x, contact.y, contact.z, FIBREGLASS);
       },
       fudge: (at, normal, strength) => this.fudgeContact(at, normal, strength),
-      eject: (e, ride) => {
-        this.ragdolls.launch(e, this.live(), ride);
+      eject: (e, ride, kept) => {
+        this.ragdolls.launch(e, this.live(), ride, undefined, kept);
         if (ride) this.ragdolls.follow();
       },
       passenger: (car) => this.ragdolls.throwPassenger(car, VIP_LOOK),
       strike: (s) => this.ragdolls.throwFigure(s, this.live()),
+      eyes: (car, at, turn) => this.ragdolls.eyesOf(car, at, turn),
+      wheelEyes: (car, at, turn) => wheelEyes(this.cars[car]!, this.ragdolls.carDriverLook(car), at, turn),
       ride: (camera, wallDt, subject) => this.ragdolls.rideAlong && this.ragdolls.frameCamera(camera, wallDt, false, this.cars.indexOf(subject), false, this.view.lens, () => this.sceneSight(subject, true), 0, this.rideSolids) !== "none",
     });
   }
@@ -2208,6 +2258,7 @@ export class CrashEngine extends EngineGarage {
     if (this.warming && !this.layingOut) return;
     this.stepSceneFade(wallDt);
     this.fxFrame(wallDt, this.pace.lost);
+    this.weatherFrame(wallDt);
     // The rivals' sprays are drawn as fine as the FX tier allows (`RIVAL_SPRAY_SCALE`): a tier change, the player's pick or the auto tier's, dresses the cars again.
     if (this.rivals.useTier(this.cine.tier, this.deviceClass)) for (let i = 0; i < this.cars.length; i++) this.dressCar(this.cars[i]!);
     // The new scene's sim waits behind the transition's black (a slow first-use warm-up would play its opening unseen).
@@ -2336,7 +2387,7 @@ export class CrashEngine extends EngineGarage {
       this.stepDerby(simDt);
       this.seat.step(simDt);
       const watched = this.watchedCar();
-      this.cine.update(wallDt, simDt, cars, this.followedCar(), this.seat.mode === "drive", this.net.client, this.boostZoom ? watched : null, watched);
+      this.cine.update(wallDt, simDt, cars, this.followedCar(), this.seat.mode === "drive", this.net.client, this.boostZoom && this.clock.timeScale > BOOST_ZOOM_RATE ? watched : null, watched);
       lapPart(PART.fx);
       if (this.derbyMode) {
         const boosts = this.derby.consumeBoosts();
@@ -2351,7 +2402,7 @@ export class CrashEngine extends EngineGarage {
     if (stepping) this.wheelFrame(wallDt, simDt, reelDt);
     if (this.race.active) {
       lapPart(PART.rest);
-      this.race.frame(this.playing && !held ? wallDt : 0, this.highlights.people);
+      this.race.frame(this.playing && !held ? wallDt : 0, this.highlights.people, this.pace.alpha);
       lapPart(PART.scenery);
       // A reel plays a clip, not the race: its finish is not this race's last lap.
       if (!this.highlights.playing) {

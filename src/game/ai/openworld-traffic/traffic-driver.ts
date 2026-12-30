@@ -10,8 +10,8 @@ import { MAX_CARS } from "../../scenes/fleet.ts";
 import { Backoff } from "../cop-brain.ts";
 import type { AiCar } from "../derby-ai.ts";
 import { Pedals } from "../pedals.ts";
-import { arcSpeed, LINE_W, turnRate } from "../race-ai.ts";
-import { easeNow, easeWheel, roadNow } from "../road-grip.ts";
+import { arcSpeed, LINE_W } from "../race-ai.ts";
+import { easeNow, easeWheel, roadNow, turnRate } from "../road-grip.ts";
 import {
   ARRIVED_DISTANCE,
   ARRIVED_SPEED,

@@ -170,6 +170,7 @@ export class RagdollRemote {
       armsDown: t.armsDown ?? false,
       loose: t.loose ?? false,
       seated: t.seated ?? false,
+      kept: t.kept ?? false,
       size,
       species,
       lookSeed,

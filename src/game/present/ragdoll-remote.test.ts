@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import * as THREE from "three";
 import "../kernel/rapier-node.test-util.ts";
 import { makeCar } from "../contact/crash-scenarios.test-util.ts";
@@ -9,8 +9,10 @@ import { SCENERY_ARM } from "../world/constants.ts";
 import { square } from "../world/track.test-util.ts";
 import { parseTrack } from "../world/track-schema.ts";
 import { Track } from "../world/track.ts";
-import { CAR_FLAGS, CAR_FLOATS, FLAG_VAPORIZED, LAG, type FromWorker, type ResultMessage, type ToWorker } from "./ragdoll-wire.ts";
+import { CAR_FLAGS, CAR_FLOATS, DOLL_CAR, DOLL_FLOATS, DOLL_LIVE, DOLL_STILL, DOLL_VELOCITY, FLAG_VAPORIZED, LAG, type FromWorker, type ResultMessage, type ToWorker } from "./ragdoll-wire.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
+import { blankEjection } from "../vehicle/ejection.ts";
+import { setGround } from "../world/ground.ts";
 
 const FRAME = 1 / FRAME_HZ;
 const WINDSHIELD = 0;
@@ -159,6 +161,60 @@ describe("given a course set before the dummies' world is loaded, as the page's 
       world.dispose();
       Reflect.deleteProperty(globalThis, "Worker");
     }
+  });
+});
+
+describe("given a driver thrown on a race course, whose body a worker moves", () => {
+  const SLOT = 2;
+  const FLIES = [4, 6, 9] as const;
+
+  /** The dummies' world on a course, car 0's driver thrown in its first frame, and the worker's answer to it: he flies in `SLOT` at `FLIES`. */
+  async function thrownInWorker(kept = false): Promise<RagdollSystem> {
+    Object.assign(globalThis, { Worker: ScriptedWorker });
+    const world = new RagdollSystem(new THREE.Scene(), () => {}, () => {});
+    const track = new Track(parseTrack(square({})));
+    setGround(track.ground());
+    onTestFinished(() => setGround(null));
+    world.setCourse(track, [], null, SCENERY_ARM.off);
+    await world.preload();
+    const worker = ScriptedWorker.last;
+    worker.say({ type: "ready" });
+    world.launch(blankEjection(), [makeCar()], true, undefined, kept);
+    const { id } = worker.posted.find((message) => message.type === "throw")!;
+    const dolls = new Float32Array((SLOT + 1) * DOLL_FLOATS);
+    const row = SLOT * DOLL_FLOATS;
+    dolls[row + DOLL_LIVE] = 1;
+    dolls[row + DOLL_CAR] = 0;
+    dolls[row + DOLL_STILL] = 0.25;
+    dolls.set(FLIES, row + DOLL_VELOCITY);
+    world["adopt"]({ ...answer(1, []), dolls, spawned: [{ id, slot: SLOT }] });
+    return world;
+  }
+
+  // mutation: sed -i 's/^      if (this.mode === "remote") v.fromArray(d.vel);/      if (false) v.fromArray(d.vel);/' src/game/present/ragdoll-pool.ts
+  it("when his torso is asked for, then it moves as the worker's body does, not as this thread's unused one", async () => {
+    const world = await thrownInWorker();
+    const velocity = new THREE.Vector3();
+    expect(world.torso(SLOT, new THREE.Vector3(), velocity), "he is out").toBe(true);
+    expect(velocity.toArray()).toEqual([4, 6, 9]);
+    world.dispose();
+  });
+
+  // mutation: sed -i 's/^      kept: t.kept ?? false,/      kept: false,/' src/game/present/ragdoll-remote.ts
+  it("when a replay is seen through his eyes, then the worker is told to keep his body, and is not told so of any other driver's", async () => {
+    for (const kept of [true, false]) {
+      const world = await thrownInWorker(kept);
+      expect(ScriptedWorker.last.posted.find((message) => message.type === "throw")!.kept).toBe(kept);
+      world.dispose();
+    }
+  });
+
+  // mutation: sed -i 's/^    this.driverOf\[slot\] = dressing.drove ? dressing.car : -1;//' src/game/present/ragdoll-throw.ts
+  it("when his eyes are asked for, then they are his in the slot the worker gave him, with how long he has lain still; another car's driver has none", async () => {
+    const world = await thrownInWorker();
+    expect(world.eyesOf(0, new THREE.Vector3(), new THREE.Quaternion()), "seconds he has lain still").toBe(0.25);
+    expect(world.eyesOf(1, new THREE.Vector3(), new THREE.Quaternion()), "nobody thrown").toBe(-1);
+    world.dispose();
   });
 });
 

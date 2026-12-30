@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { BODY_KIND, makeBodyFrame } from "../net/body-codec.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
+import { FRAME_HZ, QUIET_HZ } from "../kernel/constants.ts";
 import { describe, expect, it, vi } from "vitest";
 import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
 import { carAtWalker, FRAME_SECONDS, newCrowd, shownResident, stepUntilShown } from "../ai/civilians/civilian-crowd.test-util.ts";
@@ -11,6 +12,7 @@ import { SERVICE } from "../ai/civilians/litter-table.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { chestMet, LookRay, placeMet } from "../ai/civilians/civilian-look.ts";
 import { residentNameText } from "../ai/civilians/civilian-mood.ts";
+import { CrewPose } from "../ai/civilians/city-transit.ts";
 import { chestOver, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { SUBJECT } from "../ai/openworld-auto/auto-director.ts";
 import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
@@ -62,6 +64,10 @@ const ARTS_PER_CROWD = 3;
 const BODY_WAIT_FRAMES = 1800;
 
 type WallListener = (closing: number, x: number, z: number) => void;
+
+const camera = new THREE.PerspectiveCamera();
+const NO_ORBIT: AutoOrbit = { held: () => false, aim() {}, orbit() {}, release() {}, lens: () => camera.fov };
+const NO_SOLIDS: Sight = { ground: FLAT_GROUND, path: null, wallTop: 0, rim: Infinity, occ: [] };
 
 /** The director with its ports as fields a test sets, and what it was asked to do kept. */
 class Harness {
@@ -343,6 +349,133 @@ function punchAt(harness: Harness, resident: number): void {
   const poses = harness.crowd().poses;
   harness.director.punch(PLAYER, poses.x[resident]! - 1, poses.feetY[resident]!, poses.z[resident]!, 1, 0);
 }
+
+describe("given a host's screen of 60 frames a second over a sim of 80 steps", () => {
+  /** Runs `frames` frames; every table's x and z as it is drawn, frame by frame, as the Auto camera aims by it, and as the last step left it and the frame leaves it. */
+  function drawnFrames(frames: number) {
+    const harness = hostWithMap(null, true);
+    const { director } = harness;
+    harness.frame();
+    let [simmed, share] = [0, 1];
+    director["ports"].stepShare = () => share;
+    const read = (poses: CrowdPoses) => ({ x: poses.x.slice(), z: poses.z.slice(), yaw: poses.yaw.slice(), stride: poses.stride.slice(), feetY: poses.feetY.slice(), shown: poses.shown.slice() });
+    type Read = ReturnType<typeof read>;
+    const tables = { people: { drawn: [] as Read[], poses: director["crowd"]!.poses }, cops: { drawn: [] as Read[], poses: director["law"]!.copPoses }, medics: { drawn: [] as Read[], poses: director["medics"]!.poses } };
+    // The rubbish truck's man walks by the crowd's clock, as he does at a stop.
+    const collector = new CrewPose();
+    vi.spyOn(director["serviceCars"], "collector").mockImplementation((crowd) => Object.assign(collector, { x: 1.8 * crowd.crowdSeconds, walked: 1.8 * crowd.crowdSeconds }));
+    vi.spyOn(director["medics"]!["art"], "update").mockImplementation((poses) => void tables.medics.drawn.push(read(poses)));
+    vi.spyOn(director["art"]!, "update").mockImplementation((poses) => void tables.people.drawn.push(read(poses)));
+    vi.spyOn(director["law"]!["art"], "update").mockImplementation((poses) => void tables.cops.drawn.push(read(poses)));
+    const aimed: Read[] = [];
+    director.setAuto(true);
+    vi.spyOn(director["auto"]!, "aim").mockImplementation(() => (aimed.push(read(tables.people.poses), read(tables.cops.poses)), true));
+    const left: Read[][] = [];
+    for (let frame = 1; frame <= frames; frame++) {
+      while (simmed < frame / FRAME_HZ - 1e-9) {
+        director.step(1 / QUIET_HZ);
+        simmed += 1 / QUIET_HZ;
+      }
+      share = 1 - (simmed - frame / FRAME_HZ) * QUIET_HZ;
+      const all = () => Object.values(tables).map(({ poses }) => read(poses));
+      const stepped = all();
+      director.aimAuto(camera, NO_SOLIDS, 1 / FRAME_HZ, NO_ORBIT);
+      director.frame(1 / FRAME_HZ);
+      left.push([...stepped, ...all()]);
+    }
+    director.stop();
+    return { tables, aimed, left };
+  }
+
+  /** How far (m) each move of everybody who walks is off the mean of her moves before and after it, sorted. */
+  function unevenness(drawn: { x: Float32Array; z: Float32Array; shown: Uint8Array }[]): number[] {
+    const off: number[] = [];
+    const move = (row: number, frame: number) => Math.hypot(drawn[frame]!.x[row]! - drawn[frame - 1]!.x[row]!, drawn[frame]!.z[row]! - drawn[frame - 1]!.z[row]!);
+    for (let row = 0; row < drawn[0]!.x.length; row++) {
+      for (let frame = 2; frame < drawn.length - 1; frame++) {
+        const [before, now, after] = [move(row, frame - 1), move(row, frame), move(row, frame + 1)];
+        if (drawn[frame]!.shown[row] === 1 && Math.min(before, now, after) > 0.005) off.push(Math.abs(now - (before + after) / 2));
+      }
+    }
+    return off.sort((a, b) => a - b);
+  }
+
+  // mutation: sed -i 's/^    if (!client) this.showPeople(crowd.poses, this.ports.stepShare());//' src/game/engine/engine-openworld.ts
+  // mutation: sed -i 's/^      if (!client) this.copsBetween?.show(this.law.copPoses, this.ports.stepShare());//' src/game/engine/engine-openworld.ts
+  // mutation: sed -i '/^      if (!client) this.medicsBetween?.show(this.medics.poses, this.ports.stepShare());/d' src/game/engine/engine-openworld.ts
+  // mutation: sed -i 's/^    if (people !== null) this.showPeople(people, share);//' src/game/engine/engine-openworld.ts
+  // mutation: sed -i 's/^    if (cops !== null) this.copsBetween?.show(cops, share);//' src/game/engine/engine-openworld.ts
+  it("when people, foot cops and the rubbish truck's man walk, then nine moves in ten of theirs are within 1 mm of the moves beside them, and the Auto camera aims by where they are drawn", () => {
+    const { tables, aimed } = drawnFrames(90);
+    for (const [who, { drawn }] of Object.entries(tables)) {
+      const off = unevenness(drawn);
+      expect(off.length, `${who}: moves of walkers`).toBeGreaterThan(60);
+      expect(off[Math.floor(off.length * 0.9)]!, `${who}: how uneven the moves are (m)`).toBeLessThan(0.001);
+    }
+    for (let frame = 0; frame < 90; frame++) {
+      expect(firstMismatch(aimed[2 * frame]!.x, tables.people.drawn[frame]!.x), `frame ${frame}: the people the camera aims by`).toBeUndefined();
+      expect(firstMismatch(aimed[2 * frame + 1]!.x, tables.cops.drawn[frame]!.x), `frame ${frame}: the cops`).toBeUndefined();
+    }
+  });
+
+  // mutation: sed -i '/^    this.crowdBetween?.giveBack(crowd.poses);/d' src/game/engine/engine-openworld.ts
+  // mutation: sed -i '/^      this.copsBetween?.giveBack(this.law.copPoses);/d' src/game/engine/engine-openworld.ts
+  // mutation: sed -i '/^      this.medicsBetween?.giveBack(this.medics.poses);/d' src/game/engine/engine-openworld.ts
+  it("when a frame has been drawn, then the people, the cops and the medics' table stand as the last step left them, bit for bit", () => {
+    const { left, tables } = drawnFrames(30);
+    let changed = 0;
+    for (const [frame, [people, cops, medics, peopleAfter, copsAfter, medicsAfter]] of left.entries()) {
+      for (const key of ["x", "z", "yaw", "stride", "feetY"] as const) {
+        expect(firstMismatch(peopleAfter![key], people![key]), `frame ${frame}: the people's ${key}`).toBeUndefined();
+        expect(firstMismatch(copsAfter![key], cops![key]), `frame ${frame}: the cops' ${key}`).toBeUndefined();
+        expect(firstMismatch(medicsAfter![key], medics![key]), `frame ${frame}: the medics' ${key}`).toBeUndefined();
+      }
+      if (firstMismatch(tables.people.drawn[frame]!.x, people!.x) !== undefined) changed++;
+    }
+    expect(changed, "control: frames drawn between two steps").toBeGreaterThan(15);
+  });
+});
+
+describe("given somebody who from this step on is drawn for her body, which stands 0.3 m beside her spot", () => {
+  // mutation: sed -i '/^    this.bodies?.standOnBodies(people);/d' src/game/engine/engine-openworld.ts
+  // mutation: sed -i 's/^    this.isShown = true;/    this.isShown = share < 1;/' src/game/present/crowd-between.ts
+  it("when the very next frame is drawn, half a step on or a whole one, then she stands on her body, for the Auto camera too, and her row is given back as the step left it", () => {
+    const host = new FakeBodyHost();
+    const harness = hostWithMap(host);
+    const { director } = harness;
+    harness.frame();
+    stepUntilShown(harness.crowd());
+    const { poses } = harness.crowd();
+    let resident = shownResident(harness.crowd());
+    for (let frames = 0; frames < BODY_WAIT_FRAMES && director["bodies"]!.slotOf(resident) < 0; frames++) {
+      harness.eye.eyeX = poses.x[resident]!;
+      harness.eye.eyeZ = poses.z[resident]!;
+      harness.frame();
+      host.advance(FRAME);
+      if (poses.shown[resident] === 0) resident = shownResident(harness.crowd());
+    }
+    const body = host.bodies.get(director["bodies"]!.slotOf(resident))!;
+    expect(body, "she has a body").toBeDefined();
+    const seen: Record<string, number> = {};
+    director.setAuto(true);
+    vi.spyOn(director["auto"]!, "aim").mockImplementation(() => ((seen.aimed = poses.x[resident]!), true));
+    vi.spyOn(director["art"]!, "update").mockImplementation((drawn) => void (seen.drawn = drawn.x[resident]!));
+    for (const share of [0.5, 1]) {
+      director["ports"].stepShare = () => share;
+      director.step(FRAME);
+      const stepped = poses.x[resident]!;
+      director["bodies"]!.drawn[resident] = 0;
+      body.x = stepped + 0.3;
+      director.aimAuto(camera, NO_SOLIDS, FRAME, NO_ORBIT);
+      expect(poses.x[resident], `share ${share}: her row after the camera's look`).toBe(stepped);
+      director.frame(FRAME);
+      expect(seen.aimed, `share ${share}: where the camera has her`).toBeCloseTo(body.x, 4);
+      expect(seen.drawn, `share ${share}: where she is drawn`).toBeCloseTo(body.x, 4);
+      expect(poses.x[resident], `share ${share}: her row after the frame`).toBe(stepped);
+    }
+    director.stop();
+  });
+});
 
 describe("given the player on foot in the open world", () => {
   it("when the host steps, then the crowd has him as a body at the spot and with the velocity the ragdoll world gives, and when he is in a car again, then it has none", () => {
@@ -1181,10 +1314,6 @@ describe("given a look-at panel kept up four times a second", () => {
 });
 
 describe("given the Auto camera asked for in the open world", () => {
-  const camera = new THREE.PerspectiveCamera();
-  const NO_ORBIT: AutoOrbit = { held: () => false, aim() {}, orbit() {}, release() {}, lens: () => camera.fov };
-  const NO_SOLIDS: Sight = { ground: FLAT_GROUND, path: null, wallTop: 0, rim: Infinity, occ: [] };
-
   it("when Auto is switched on, then it is on across the first frame and has no subject to frame yet, and when it is switched off the regular camera keeps the view", () => {
     const harness = hostWithMap();
     harness.director.setAuto(true);

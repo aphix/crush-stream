@@ -144,8 +144,8 @@ describe("given a party in a house on the street at nine in the evening", () => 
     const music = layerLoop("party", 0);
     expect(measure(music, 8000).bands[0]! + measure(music, 8000).bands[1]!, "share of the music in the two low bands").toBeGreaterThan(0.8);
     expect(levelsAt("openworld", 21)[LAYER.party], "no party").toBe(0);
-    expect(placeLayers("openworld"), "loaded where parties are").toContain(LAYER.party);
-    expect(placeLayers("track"), "and nowhere else").not.toContain(LAYER.party);
+    expect(placeLayers("openworld", false), "loaded where parties are").toContain(LAYER.party);
+    expect(placeLayers("track", true), "and nowhere else").not.toContain(LAYER.party);
   });
 });
 
@@ -167,10 +167,10 @@ describe("given rain over the open world", () => {
   });
 
   // mutation: sed -i 's/^  out\[LAYER.rain\] = (RAIN_RMS \* rain \*/  out[LAYER.rain] = (RAIN_RMS */' src/game/present/ambient-levels.ts
-  it("when it is dry, then its layer is silent; the harder it rains the louder it is, and only the open world loads it", () => {
+  it("when it is dry, then its layer is silent; the harder it rains the louder it is, and only the open world loads it before it rains", () => {
     expect(rained(0, false)[LAYER.rain], "dry").toBe(0);
     expect(rained(1, false)[LAYER.rain]!, "a storm's").toBeGreaterThan(1.5 * rained(0.5, false)[LAYER.rain]!);
-    expect(PLACES.filter((place) => placeLayers(place).includes(LAYER.rain)), "places that load it").toEqual(["openworld"]);
+    expect(PLACES.filter((place) => placeLayers(place, false).includes(LAYER.rain)), "places that load it").toEqual(["openworld"]);
   });
 });
 
@@ -178,12 +178,12 @@ describe("given the places without a crowd or water", () => {
   const CROWD_LAYERS = [LAYER.murmur, LAYER.roar, LAYER.cheer];
 
   it("when the race track, the oval's place, is entered, then no crowd or water-like layer is loaded, and none is open at any hour", () => {
-    for (const layer of CROWD_LAYERS) expect(placeLayers("track"), `layer ${LAYERS[layer]} loaded on a track`).not.toContain(layer);
+    for (const layer of CROWD_LAYERS) expect(placeLayers("track", true), `layer ${LAYERS[layer]} loaded on a track`).not.toContain(layer);
     for (const hour of HOURS) for (const layer of CROWD_LAYERS) expect(levelsAt("track", hour)[layer], `${LAYERS[layer]} at ${hour}h`).toBe(0);
   });
 
   it("when the arena is entered, then its crowd is still there", () => {
-    expect(placeLayers("arena")).toContain(LAYER.murmur);
+    expect(placeLayers("arena", false)).toContain(LAYER.murmur);
   });
 
   it("when the wind is read at 0, 15, 30 and 60 m/s of the listener's own speed, then its level and its low-pass rise at every step, and a standing listener has only the place's own", () => {
@@ -313,6 +313,20 @@ describe("given an AmbientBed on a recording context", () => {
     bed.set("openworld", 12, 0, false);
     bed.frame(1 / FRAME_HZ);
     expect(claps.gain.value, "in the city again").toBe(1);
+  });
+
+  // mutation: sed -i 's/ || (this.rain > 0 \&\& !this.hasRained)) this.loadPlace();/) this.loadPlace();/' src/game/present/ambient-bed.ts
+  it("when it starts to rain over a dirt course, then the rain's loops are asked for once, it is heard, and lightning has its thunder; dry, the course held none of them", async () => {
+    const { bed } = await loadedBed("dirt", 12);
+    expect([bed["ears"][LAYER.rain * 2], bed["ears"][LAYER.rumble * 2]], "held while it is dry").toEqual([null, null]);
+    bed.setRain(1, false);
+    bed.frame(1 / FRAME_HZ);
+    expect(bed.pending, "two ears of the rain and of the thunder's rumble").toBe(4);
+    await framesUntil(bed, () => bed.pending === 0);
+    for (let f = 0; f < 600; f++) bed.frame(1 / FRAME_HZ);
+    expect(bed.pending, "asked for again").toBe(0);
+    expect(bed["layers"][LAYER.rain]!.gain.value, "the rain's gain").toBeGreaterThan(0.1);
+    expect(bed["claps"].gain.value, "what thunder is heard through").toBe(1);
   });
 
   it("when a layer's target falls to nothing, then its sources stop, and when it comes back they start again from the kept buffers without a render", async () => {

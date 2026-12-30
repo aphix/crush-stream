@@ -194,7 +194,7 @@ export abstract class EngineHud extends EngineWarm {
         clock: r.clock,
         watched: this.seat.mode !== "global" && this.seat.carIndex === r.id,
       })),
-      race: this.race.active ? { ...this.race.hud(), ...this.reelHud(), ...(this.autoCamOn ? NO_DRIVE_VIEW : {}) } : null,
+      race: this.race.active ? { ...this.race.hud(), weather: this.weatherShown(), ...this.reelHud(), ...(this.autoCamOn ? NO_DRIVE_VIEW : {}) } : null,
       seat: this.seat.mode,
       foot: this.onFoot?.hud() ?? null,
       lookAt: this.lookAtText(),
@@ -246,5 +246,5 @@ export abstract class EngineHud extends EngineWarm {
   }
 
   /** The results reel's and the podium's part of the race HUD (docs/HIGHLIGHTS.md, docs/PODIUM.md). */
-  protected abstract reelHud(): Pick<RaceHud, "reel" | "solo" | "shown" | "saved" | "outdated" | "autoPurge" | "podium" | "campaignReel">;
+  protected abstract reelHud(): Pick<RaceHud, "reel" | "solo" | "eyes" | "shown" | "saved" | "outdated" | "autoPurge" | "podium" | "campaignReel">;
 }

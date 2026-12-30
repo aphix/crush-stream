@@ -4,7 +4,7 @@ import type { AiCar } from "./derby-ai.ts";
 import { clamp } from "../kernel/scalar.ts";
 import { classStats } from "../vehicle/vehicle-classes.ts";
 import { SURFACES, type Surface } from "../world/catalog.ts";
-import { turnRate, tyreHold } from "./race-ai.ts";
+import { turnRate, tyreHold } from "./road-grip.ts";
 import { GRIP_YAW_CAP } from "../vehicle/constants.ts";
 
 /** Seconds ahead a police car looks for a pack-mate on its path; the guard has the wheel from half of it on. */

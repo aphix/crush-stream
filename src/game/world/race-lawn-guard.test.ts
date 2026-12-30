@@ -88,6 +88,43 @@ describe("given a National Mall race in which the Konami code was typed and the 
   });
 });
 
+describe("given a National Mall race whose squad runs out at the player's car on the North Lawn", () => {
+  // mutation: sed -i '/^      if (!replay) this.squad?.between.show(this.squad.table, share);/d' src/game/engine/engine-race.ts
+  // mutation: sed -i '/^      this.squad?.between.giveBack(this.squad.table);/d' src/game/engine/engine-race.ts
+  // mutation: sed -i '/^    this.squad?.between.keep(this.squad.table);/d' src/game/engine/engine-race.ts
+  it("when a frame stands halfway through a step, then every guard is drawn halfway through it, and the squad is left where the step put it", () => {
+    const r = w.race;
+    r.command({ type: "options", options: { trackId: TRACK_ID.nationalMall, laps: 3, aiCount: 1, noReset: false } });
+    r.reseed(3);
+    r.command({ type: "start" });
+    const state = { acc: 0 };
+    for (let n = 0; n < 60 * 12 && r.phase !== "racing"; n++) tick(state);
+    w.cars[PLAYER]!.spawnFacing(NORTH_LAWN.x, NORTH_LAWN.z, 0, 0);
+    const guard = r["guard"]!;
+    const places = (): number[] => [...guard.guardX, ...guard.guardZ];
+    /** Every guard's x, then every guard's z, as a frame `share` of the way through the last step draws them. */
+    const drawnAt = (share: number): number[] => {
+      let drawn: number[] = [];
+      Object.assign(r, { art: { setLights() {}, grounds: { vipRide: -1, frame: () => void (drawn = places()) } } });
+      r.frame(0, undefined, share);
+      Object.assign(r, { art: null });
+      return drawn;
+    };
+    let ran = 0;
+    for (let n = 0; n < 60 * 3; n++) {
+      tick(state);
+      const stepped = places();
+      const [began, half] = [drawnAt(0), drawnAt(0.5)];
+      expect(places().join(), `frame ${n}: where the squad is left`).toBe(stepped.join());
+      for (const [i, at] of half.entries()) expect(at, `frame ${n}, place ${i}: halfway`).toBeCloseTo((began[i]! + stepped[i]!) / 2, 6);
+      const way = Math.max(...stepped.map((at, i) => Math.abs(at - began[i]!)));
+      expect(way, `frame ${n}: the longest way in one step (m)`).toBeLessThan(0.1);
+      if (way > 0.005) ran++;
+    }
+    expect(ran, "control: frames with somebody running").toBeGreaterThan(30);
+  });
+});
+
 describe("given a National Mall race with the squad out at its posts round the player's car parked on the North Lawn", () => {
   it("when the car is driven at 15 m/s through guard 0's post, then the race throws him as a dummy once and the squad has him down, and when the race restarts he is back inside", () => {
     const r = w.race;

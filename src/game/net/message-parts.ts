@@ -8,7 +8,7 @@ const FIRST = 1;
 const LAST = 2;
 export const PART_BYTES = 32 * 1024;
 /** A receiver never gathers more than this: no message deflates to near it. */
-const GATHERED_MOST = 4 << 20;
+const GATHERED_MOST = 6 << 20;
 
 /** `msg` as the frames of type `type` to send, in order. */
 export function messageParts(type: number, msg: Uint8Array): Uint8Array<ArrayBuffer>[] {

@@ -3,7 +3,7 @@ import type { HighlightClip } from "../match/highlights.ts";
 import { blankStrike } from "../scenes/figure-strike.ts";
 import { NET_VERSION, Reader, Writer } from "./codec.ts";
 import { carLayout } from "./car-pose.ts";
-import { clipBytes, decodeSaved, encodeSaved, packReel, readClip, savedPlayable, unpackReel, writeClip } from "./reel-codec.ts";
+import { clipBytes, decodeSaved, encodeSaved, fitClips, INFLATE_MAX, packReel, readClip, savedPlayable, unpackReel, writeClip } from "./reel-codec.ts";
 import { EPICENTER, epicenterValues, loadEpicenter } from "../deform/epicenter.ts";
 import { makeClip, sameClip } from "./reel-clip.test-util.ts";
 import type { ClipVip } from "../match/highlights.ts";
@@ -17,6 +17,19 @@ describe("given a recorded highlight clip and the codec that sends and saves it"
     expect(got.startAt).toBe(1234.5);
     expect(got.reel.clips.length).toBe(2);
     sameClip(got.reel.clips[1]!, clip);
+  });
+
+  // mutation: sed -i 's/^    if (bytes + size > INFLATE_MAX) continue;//' src/game/net/reel-codec.ts
+  it("when a race's clips are more than one reel holds, then the lowest scored are left out, the rest keep their order, and every peer can unpack it", async () => {
+    const { clip, car } = makeClip();
+    const holds = Math.floor((INFLATE_MAX - 1) / clipBytes(clip));
+    const clips = Array.from({ length: holds + 2 }, (_, i) => ({ ...clip, score: (i * 7) % (holds + 2) }));
+    const fits = fitClips(clips);
+    expect(fits.length, "clips in the reel").toBe(holds);
+    expect(Math.min(...fits.map((c) => c.score)), "the lowest score in it").toBeGreaterThan(Math.max(...clips.filter((c) => !fits.includes(c)).map((c) => c.score)));
+    expect(fits.every((c, i) => i === 0 || clips.indexOf(c) > clips.indexOf(fits[i - 1]!)), "in the order they had").toBe(true);
+    const few = fits.slice(0, 200);
+    expect((await unpackReel(await packReel({ seed: 1, clips: few }, 0), carLayout(car))).reel.clips.length).toBe(few.length);
   });
 
   it("when a saved clip is encoded and decoded, then it decodes to the same clip", async () => {
