@@ -1,5 +1,5 @@
 import type { ImpulseJoint, RigidBody, World } from "@dimforge/rapier3d-simd";
-import { type Rapier, readLinvel, readTranslation } from "../kernel/rapier.ts";
+import type { Rapier } from "../kernel/rapier.ts";
 import { weightShare } from "../scenes/figure-strike.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import type { Gait } from "./walker-gait.ts";
@@ -15,7 +15,6 @@ const NO_LOCKED_AXES: number = 0;
 const _spot = { x: 0, y: 0, z: 0 };
 const _drift = { x: 0, y: 0, z: 0 };
 const _pivot = { x: 0, y: 0, z: 0 };
-const _foot = new Float64Array(3);
 
 /** The foot's two pivots on its box (the sole's back and front edges, in the part's own frame): heel, then toe. */
 const FOOT_HALF = PARTS[10].h;
@@ -50,8 +49,9 @@ export class FootLocks {
     this.size = size;
     const raw = world.impulseJoints.raw;
     for (let f = 0; f < 2; f++) {
-      const anchor = world.createRigidBody(rapier.RigidBodyDesc.kinematicVelocityBased());
-      this.rideAlong(anchor, bodies[FOOT_PARTS[f]!]!);
+      // By the foot, not at the map's middle: whoever is thrown before he has set a foot down would be drawn there (`MOTOR_FLOOR`).
+      const { x, y, z } = bodies[FOOT_PARTS[f]!]!.translation();
+      const anchor = world.createRigidBody(rapier.RigidBodyDesc.kinematicVelocityBased().setTranslation(x, y, z));
       const joint = world.createImpulseJoint(rapier.JointData.generic(ZERO, this.pivotAt(HEEL), AXIS, NO_LOCKED_AXES), anchor, bodies[FOOT_PARTS[f]!]!, true);
       this.feet.push(bodies[FOOT_PARTS[f]!]!);
       for (const axis of LIN) raw.jointConfigureMotorModel(joint.handle, axis, FORCE_BASED);
@@ -97,31 +97,15 @@ export class FootLocks {
         _spot.z = this.held[f * 2 + 1]! - this.drift[2]! * dt;
         this.anchors[f]!.setTranslation(_spot, false);
       }
-      if (holding) {
-        _drift.x = this.drift[0]!;
-        _drift.y = this.drift[1]!;
-        _drift.z = this.drift[2]!;
-        this.anchors[f]!.setLinvel(_drift, false);
-      } else this.rideAlong(this.anchors[f]!, this.feet[f]!);
+      _drift.x = this.drift[0]!;
+      _drift.y = this.drift[1]!;
+      _drift.z = this.drift[2]!;
+      this.anchors[f]!.setLinvel(_drift, false);
       const share = this.grip[f]! * strength;
       const handle = this.joints[f]!.handle;
       for (const axis of LIN) raw.jointConfigureMotorPosition(handle, axis, 0, Math.max(MOTOR_FLOOR, FOOT_LOCK.stiffness * share) * weight, Math.max(MOTOR_FLOOR, FOOT_LOCK.damping * share) * weight);
     }
     this.drift.fill(0);
-  }
-
-  /** `anchor` goes where `foot` is and as fast: a motor's floor (`MOTOR_FLOOR`) pulls the harder the farther off its anchor stands, and one left behind would drag somebody who flies back to it. */
-  private rideAlong(anchor: RigidBody, foot: RigidBody): void {
-    readTranslation(foot, _foot, 0);
-    _spot.x = _foot[0]!;
-    _spot.y = _foot[1]!;
-    _spot.z = _foot[2]!;
-    anchor.setTranslation(_spot, false);
-    readLinvel(foot, _foot, 0);
-    _drift.x = _foot[0]!;
-    _drift.y = _foot[1]!;
-    _drift.z = _foot[2]!;
-    anchor.setLinvel(_drift, false);
   }
 
   /** The feet's spots move by (`dx`, `dy`, `dz`) m over the next `dt` s (`dy`: the gait's `hop`): each lock's anchor travels there through the steps, carrying its foot. */

@@ -6,7 +6,7 @@ import { asNode, carLookOf, followed, perturbedNormal, type Rgb, type Scalar } f
 import { closedHand, flag, HeldValues, type Int, marked, personShaped, type RowReader, struckSideOf, youngMoved, type Vec2, type Vec4 } from "./dummy-body-nodes.ts";
 import { DECAL_FACE_AT, DECAL_FLAT, DECAL_H, DECAL_HALF_X, DECAL_HALF_Z, DECAL_NO_PAINT, DECAL_RAISE_STEP, DECAL_W, DECAL_Y, FABRIC, FABRIC_CONTRAST, FABRIC_ENV, FABRIC_MAP, FABRIC_RELIEF, FABRIC_ROUGHNESS, FABRIC_TILE } from "./dummy-cloth.ts";
 import { EYE_U } from "./dummy-head.ts";
-import { HAIR_LIES, LANE_FIRST, LOOSE_FLARE, LOOSE_INWARD } from "./dummy-jiggle.ts";
+import { HAIR_LIES, LANE_FIRST, LIES_INWARD, LOOSE_FLARE, LOOSE_INWARD } from "./dummy-jiggle.ts";
 import { PAINT_LOOK } from "./dummy-face-paint.ts";
 import { facedColour, faceNear, hairlineAt, paintedFace, partingAt, splashed, wrapAt, wrapTurnAt } from "./dummy-paint-nodes.ts";
 import { GLOVED_SHIFT } from "./dummy-dress.ts";
@@ -119,7 +119,8 @@ function swayOf(row: RowReader, slot: Int, held: HeldValues, first: number, lane
   const site = pairs.add(first);
   const lag = held.hold(row(asNode(site.add(ORBS_AT), "int"), slot));
   const outward = held.hold(asNode(rest.xz.div(max(length(rest.xz), 0.0001)), "vec2"));
-  const push = select(site.equal(SITE.HAIR).or(site.equal(SITE.HEM)), max(lag.y, 0).mul(LOOSE_FLARE).sub(min(dot(lag.xz, outward), 0).mul(1 - LOOSE_INWARD)), 0);
+  const kept = float(1 - LOOSE_INWARD).sub(select(site.equal(SITE.HAIR), row(ORBS_AT + SITE.HEM, slot).w.mul(LIES_INWARD), 0));
+  const push = select(site.equal(SITE.HAIR).or(site.equal(SITE.HEM)), max(lag.y, 0).mul(LOOSE_FLARE).sub(min(dot(lag.xz, outward), 0).mul(kept)), 0);
   return asNode(lag.xyz.add(vec3(outward.x, 0, outward.y).mul(push)).mul(lane.sub(float(pairs.mul(2)))), "vec3");
 }
 

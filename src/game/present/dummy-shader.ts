@@ -2,7 +2,7 @@ import type * as THREE from "three";
 import { DECAL_FACE_AT, DECAL_FLAT, DECAL_H, DECAL_HALF_X, DECAL_HALF_Z, DECAL_NO_PAINT, DECAL_RAISE_STEP, DECAL_W, DECAL_Y, decalMap, FABRIC, FABRIC_CONTRAST, FABRIC_ENV, FABRIC_MAP, FABRIC_MATERIAL, FABRIC_RELIEF, FABRIC_ROUGHNESS, FABRIC_TILE } from "./dummy-cloth.ts";
 import { DRESS_DECALS, GLOVED_SHIFT, ROUND_NECK } from "./dummy-dress.ts";
 import { EYE_U, FACE_HALF_WIDTH, hisFace, printV } from "./dummy-head.ts";
-import { HAIR_LIES, LANE_FIRST, LOOSE_FLARE, LOOSE_INWARD } from "./dummy-jiggle.ts";
+import { HAIR_LIES, LANE_FIRST, LIES_INWARD, LOOSE_FLARE, LOOSE_INWARD } from "./dummy-jiggle.ts";
 import { CLOSED_AT, closeHandGlsl, HOLDING, LEAN_OUT_AT, LEAN_UP_AT } from "./hand-close.ts";
 import { UNDER_AGE, YOUNG_GLSL, youngTexture } from "./dummy-young-shape.ts";
 import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FLAGS_AT, HEAD, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ON_BODY_MESH, OPTIONAL, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, PRINT_ATTRIBUTE, ROLE, ROLES, RIGHT_ARM, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SHOULDER_JOINTS, SITE, TORSO } from "./dummy-rig.ts";
@@ -57,7 +57,8 @@ vec3 dollSway(int first, float lane, vec3 rest) {
   vec3 lag = dollTexel(${ORBS_AT} + site).xyz;
   if (site == ${SITE.HAIR} || site == ${SITE.HEM}) {
     vec2 outward = rest.xz / max(length(rest.xz), 0.0001);
-    lag.xz += outward * (${glslFloat(LOOSE_FLARE)} * max(lag.y, 0.0) - ${glslFloat(1 - LOOSE_INWARD)} * min(dot(lag.xz, outward), 0.0));
+    float held = ${glslFloat(1 - LOOSE_INWARD)} - (site == ${SITE.HAIR} ? ${glslFloat(LIES_INWARD)} * dollTexel(${ORBS_AT + SITE.HEM}).w : 0.0);
+    lag.xz += outward * (${glslFloat(LOOSE_FLARE)} * max(lag.y, 0.0) - held * min(dot(lag.xz, outward), 0.0));
   }
   return (lane - float(2 * pairs)) * lag;
 }

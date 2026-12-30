@@ -266,6 +266,12 @@ const NO_PROPS: readonly Placed[] = [];
 const ROUND_ARENA = 20;
 const NO_SOLIDS: readonly Occluder[] = [];
 
+/** Whether any car wears one of `bodies` (by service, its car; -1: none). */
+function isWorn(bodies: Int32Array): boolean {
+  for (let service = 0; service < bodies.length; service++) if (bodies[service]! >= 0) return true;
+  return false;
+}
+
 export class CrashEngine extends EngineGarage {
   /** Resolves when `warmPrograms` is done (a failure is logged): the loop simulates and draws only after it, so play never links a program. */
   readonly ready: Promise<void>;
@@ -1254,25 +1260,38 @@ export class CrashEngine extends EngineGarage {
       },
       makeServices: (litter, isLifted) => {
         const pieces = new LitterArt(litter, isLifted);
-        const shells = new ServiceShells();
+        // A second set of the bodies, and a third, are made when that many cars wear the same (one stolen and one at work).
+        const sets: ServiceShells[] = [];
+        const addSet = (): void => {
+          const shells = new ServiceShells();
+          applyCarFinish(shells.waiting, finishForTier(this.cine.tier));
+          this.scene.add(shells.waiting);
+          sets.push(shells);
+        };
+        addSet();
         const roller = new RollerDoor();
-        this.scene.add(pieces.mesh, shells.waiting, roller.mesh);
-        applyCarFinish(shells.waiting, finishForTier(this.cine.tier));
+        this.scene.add(pieces.mesh, roller.mesh);
         this.queueWarm();
         return {
-          update: (cars, carOf, eyeX, eyeZ, door, seconds, ambulance, loading) => {
-            shells.update(cars, carOf, seconds, ambulance, loading);
+          update: (cars, bodies, eyeX, eyeZ, door, seconds, ambulance, loading) => {
+            for (let set = 0; set < bodies.length; set++) {
+              if (set >= sets.length && isWorn(bodies[set]!)) addSet();
+              sets[set]?.update(cars, bodies[set]!, seconds, set === 0 ? ambulance : -1, loading);
+            }
             roller.update(door);
             pieces.update(eyeX, eyeZ);
           },
           lifted: () => pieces.recheck(),
           slide: (slot, x, z) => pieces.slide(slot, x, z),
           dispose: () => {
-            this.scene.remove(pieces.mesh, shells.waiting);
+            this.scene.remove(pieces.mesh);
             // three reads a batch's textures as a compile comes to it: freed under one, it ended that compile with an error.
             if (this.webgpu === null) pieces.dispose();
             else void this.afterWarm(() => pieces.dispose());
-            shells.dispose();
+            for (const shells of sets) {
+              this.scene.remove(shells.waiting);
+              shells.dispose();
+            }
             roller.dispose();
           },
         };
