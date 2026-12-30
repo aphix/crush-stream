@@ -497,8 +497,8 @@ may round `Math` functions differently, and the replays can then drift apart.
 - **Watch** (`reelView`) plays one reel clip alone, full screen, looping with a 1.5 s hold. The HUD is only a
   full-screen transparent exit (tap, Esc or B). Leaving rejoins the reel at its next flight.
 - **Save** (`reelSave`, `saveClip`) stores the clip as base64 text: a magic number, `REPLAY_VERSION`, `NET_VERSION`
-  and the sim fingerprint, then the deflated clip. One clip may take up to `CLIP_MAX_CHARS` (300 K), and all clips
-  together up to `TOTAL_MAX_CHARS` (2 M). Nothing is evicted, because a saved clip is the player's. A save past either
+  and the sim fingerprint, then the deflated clip. One clip may take up to `CLIP_MAX_CHARS` (650 K), and all clips
+  together up to `TOTAL_MAX_CHARS` (4 M). Nothing is evicted, because a saved clip is the player's. A save past either
   cap, or past the browser's quota, is refused, and the clip's row says why ("too big", "full", or the browser refused).
   On the seed-5 race the 5 clips encode to 20–266 K characters, all under the per-clip cap.
 - **Saved clips** are listed in the race setup menu with Play and Delete. Play restyles the clip's slot cars with the

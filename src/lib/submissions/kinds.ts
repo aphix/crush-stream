@@ -10,13 +10,13 @@ const MB = 1024 * 1024;
  *  - bench: 8 MB, so that it never constrains a card. A card was 19 kB on 2026-10-07 and is now a short-bucket frame series with the sim's activity in each bucket and its spike list, all as columns of numbers with the names once (`game/engine/bench-card.ts`, `bench-frames.ts`): measured sizes are in `docs/PERF_BENCH.md`, and a card that large gzips to well under `MAX_WIRE_BYTES`;
  *  - capture: 46 samples of 8 cars are 5.9 MB, 41 samples of 11 cars 6.8 MB (about 166 kB a sample), so a full capture of 96 samples
  *    (`MAX_SAMPLES`) is 16 MB, and the cap 32 MB;
- *  - flag: a clip is 95k characters in practice (measured) and the game's own limit is 300k (`CLIP_MAX_CHARS`), so 400 kB with the envelope.
+ *  - flag: a clip with all 30 cars of a race is up to 540k characters (measured) and the game's own limit is 650k (`CLIP_MAX_CHARS`), so 700 kB with the envelope.
  *  - report: a picture, 90 rows of state and the packed city of 150 people, so 6 MB.
  */
 export const MAX_JSON_BYTES: Readonly<Record<Kind, number>> = {
   bench: 8 * MB,
   capture: 32 * MB,
-  flag: 400 * 1024,
+  flag: 700 * 1024,
   report: 6 * MB,
 };
 

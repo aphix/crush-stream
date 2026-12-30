@@ -17,7 +17,7 @@ export function reelWeight(clip: HighlightClip, winners: ReadonlySet<number>): n
 /**
  * The highlights of a whole campaign, kept as the rounds go so the finale can show its best (docs/HIGHLIGHTS.md "Campaign reel"). Every round's reel adds its clips; a clip is let go once
  * `CAMPAIGN_REEL_CLIPS` others score at least `1 + WINNER_LEAN` times its score, since those rank ahead of it whoever the winners turn out to be. So the memory is the three best clips plus the few
- * within `WINNER_LEAN` of them, however many rounds run (a clip is up to 300 KB).
+ * within `WINNER_LEAN` of them, however many rounds run (a clip is up to 750 KB).
  */
 export class CampaignReel {
   private kept: HighlightClip[] = [];

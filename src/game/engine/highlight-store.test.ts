@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { encodeSaved } from "../net/reel-codec.ts";
 import { makeClip } from "../net/reel-clip.test-util.ts";
-import { autoPurge, deleteSaved, listSaved, loadSaved, purgeOutdated, setAutoPurge } from "./highlight-store.ts";
+import { autoPurge, deleteSaved, listSaved, loadSaved, purgeOutdated, saveClip, setAutoPurge } from "./highlight-store.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
+import { mulberry32 } from "../world/placements.ts";
 
 /** A `localStorage` in a Map: the store reads and writes nothing else of the browser. */
 function stubStorage(): Map<string, string> {
@@ -42,6 +43,18 @@ describe("given saved highlights of this build and of others in a browser's stor
   beforeEach(async () => {
     store = stubStorage();
     await seed(store);
+  });
+
+  /** What saving a clip with a keyframe of `bytes` bytes nothing can pack came to. */
+  function saveNoise(bytes: number): ReturnType<typeof saveClip> {
+    const rand = mulberry32(5);
+    return saveClip({ ...makeClip().clip, keys: [Uint8Array.from({ length: bytes }, () => rand() * 256)] }, "Oval");
+  }
+
+  // mutation: sed -i 's/^const CLIP_MAX_CHARS = 650_000;/const CLIP_MAX_CHARS = 300_000;/' src/game/engine/highlight-store.ts
+  it("when a clip as big as a crash among 30 cars is saved (540 K characters), then it is kept; one half as big again is refused as too big", async () => {
+    expect(await saveNoise(405_000)).toBe("saved");
+    expect(await saveNoise(600_000)).toBe("too big");
   });
 
   it("when the saved clips are listed, then only the playable one is listed, the other two are counted as outdated, and nothing is deleted", () => {
