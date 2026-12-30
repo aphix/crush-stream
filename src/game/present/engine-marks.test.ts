@@ -595,6 +595,21 @@ describe("given snow on the street", () => {
     SNOW_RELIEF.value = 0;
   });
 
+  // mutation: sed -i 's/^        if (shape.shell) {/        if (false) {/' src/game/present/engine-marks.ts
+  it("when a torn panel that is a thin sheet lies in it, then only the points it stands on scratch it, not the box round it", () => {
+    MATERIAL_SNOW.value = 1;
+    const { marks } = settledMarks();
+    const object = new THREE.Object3D();
+    object.position.set(2, 0.04, 1);
+    const points = Float64Array.from([-0.5, -0.04, 0, 0, -0.04, 0, 0.5, -0.04, 0]);
+    const panel = { object, shape: { centre: new THREE.Vector3(), half: new THREE.Vector3(0.5, 0.04, 0.4), box: true, shell: true, points, count: 3 } };
+    const car = Object.assign(Object.create(null) as DeformableCar, { stored: true, looseBody: (b: number) => (b === 3 ? panel : null) });
+    marks.lie({ ...dummies, count: 0 }, [], [car]);
+    expect(marks["quads"], "a scratch a point").toBe(3);
+    const zs = Array.from({ length: 12 }, (_, corner) => marks["pos"][corner * 3 + 1]!);
+    expect(Math.max(...zs) - Math.min(...zs), "metres of snow across it").toBeLessThan(0.5);
+  });
+
   // mutation: sed -i 's/^      this.bodies.again();/      void 0;/' src/game/present/engine-marks.ts
   it("when the window moves away and back, then who still lies there has his print again", () => {
     MATERIAL_SNOW.value = 1;

@@ -5,6 +5,8 @@ import type { DeformableCar } from "../vehicle/car.ts";
 import { CarSnow } from "./car-snow.ts";
 
 const DT = 1 / 20;
+/** Frames a second of the fastest screens it is played on. */
+const FAST_SCREEN = 240;
 
 beforeEach(() => {
   MATERIAL_SNOW.value = 1;
@@ -27,14 +29,15 @@ function oneCar(speed: number) {
     },
   });
   const snow = new CarSnow(1);
+  const step = (dt: number): void => {
+    car.group.position.addScaledVector(car.velocity, dt);
+    snow.frame([car], dt);
+  };
   const run = (seconds: number): number => {
-    for (let frame = 0; frame < Math.round(seconds / DT); frame++) {
-      car.group.position.addScaledVector(car.velocity, DT);
-      snow.frame([car], DT);
-    }
+    for (let frame = 0; frame < Math.round(seconds / DT); frame++) step(DT);
     return car.standingSnow.value;
   };
-  return { car, run };
+  return { car, run, step };
 }
 
 describe("given a city that lies in snow", () => {
@@ -61,12 +64,43 @@ describe("given a city that lies in snow", () => {
     expect(run(40)).toBeCloseTo(0.24, 1);
   });
 
-  // mutation: sed -i 's/if (jolt > JOLT) snow -= jolt \* SHAKEN;/void jolt;/' src/game/present/car-snow.ts
+  // mutation: sed -i 's/if (jolt > JOLT \* dt) snow -= jolt \* SHAKEN;/void jolt;/' src/game/present/car-snow.ts
   it("when a standing car is hit at 12 m/s, then its cap is gone at once", () => {
     const { car, run } = oneCar(0);
     run(1);
     car.velocity.x = 12;
     expect(run(DT)).toBeLessThan(0.05);
+  });
+
+  // mutation: sed -i 's/if (jolt > JOLT \* dt)/if (jolt > 2.5)/' src/game/present/car-snow.ts
+  it("when it is hit so at 240 frames a second and in the slowest of slow motion, then as much is shaken off", () => {
+    /** A blow of 5 m/s over 0.03 s of play, in frames of `dt` s of it: what is left of the cap. */
+    const left = (dt: number): number => {
+      const { car, run, step } = oneCar(0);
+      run(1);
+      const frames = Math.round(0.03 / dt);
+      for (let frame = 0; frame < frames; frame++) {
+        car.velocity.x += 5 / frames;
+        step(dt);
+      }
+      return car.standingSnow.value;
+    };
+    const atOnce = left(0.03);
+    expect(atOnce, "half a cap").toBeLessThan(0.5);
+    expect(left(1 / FAST_SCREEN), "at 240 a second").toBeCloseTo(atOnce, 1);
+    expect(left(0.032 / 60), "at 0.032 of the time").toBeCloseTo(atOnce, 1);
+  });
+
+  // mutation: sed -i 's/^        if (car !== undefined \&\& car.standingSnow.value !== 0) car.setStandingSnow(0);/        void 0;/' src/game/present/car-snow.ts
+  it("when a capped car is in the store while the snow melts, then it comes out bare", () => {
+    const { car, run } = oneCar(0);
+    expect(run(1), "control: capped").toBeGreaterThan(0.7);
+    car.stored = true;
+    run(1);
+    MATERIAL_SNOW.value = 0;
+    run(1);
+    car.stored = false;
+    expect(run(1)).toBe(0);
   });
 
   // mutation: sed -i 's/ < TIPPED) snow -= dt \/ SLIDES;/ < TIPPED) void 0;/' src/game/present/car-snow.ts

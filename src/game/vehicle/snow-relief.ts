@@ -31,6 +31,8 @@ export const SNOW_HEIGHT = {
     { way: [0.5, 0.866], rate: [0.31, 0.42], share: 0.36 },
     { way: [-0.71, 0.704], rate: [0.95, 1.2], share: 0.23 },
   ],
+  /** The two shorter waves are pushed aside by the swell, up to half as far (m) as this either way along x and z: a lattice they lay straight on would show in rings and corners. */
+  bend: [[2.4, -3.1], [-1.9, 1.5]],
   /** Wind ripples: how high (m), and how many a metre along the wind and across it; only where a swell stands into the wind. */
   ripple: { height: 0.009, along: 2.6, across: 0.7, wind: [0.8, 0.6], swells: [0.45, 0.75] },
   /** Grains: how high (m) and how many a metre, coarse and fine, each on its own slant so that no lattice shows, and their share of the colour between hollow and crest: a soft sky shows no slope as small. */
@@ -44,7 +46,7 @@ export const SNOW_HEIGHT = {
    * The road: how far wheels lie from their lane's middle (m), how far a track wanders off that, how wide it is, and how much of what lies there is packed to slush in it and on the crown.
    * The slush is `slush` of a full fall high, give or take half of `streaks.rise`, in streaks so many a metre across the lane and along it: at their lowest the road shows. `patches`: those of a road worn all over, their share of that rise, and the least of it that is slush.
    */
-  lane: { wheel: 0.76, wander: 0.5, half: 0.44, worn: 0.96, crown: 0.45, slush: 0.18, streaks: { rise: 0.4, across: 7, along: 0.42 }, patches: { way: [0.6, 0.8], rate: [2.1, 2.9], share: 0.22, least: 0.82 } },
+  lane: { wheel: 0.76, wander: 0.36, half: 0.44, worn: 0.96, crown: 0.45, slush: 0.18, streaks: { rise: 0.4, across: 7, along: 0.42 }, patches: { way: [0.6, 0.8], rate: [2.1, 2.9], share: 0.22, least: 0.82 } },
 } as const;
 
 /** Snow's colour (linear) and roughness; how much of the grain and relief under it it fills; the share of the sky's reflection it takes away. */
@@ -62,7 +64,7 @@ export const SNOW_SHADE = { pit: 0.11, pitDark: 0.5, slopeDark: 0.5, packed: [0.
 /** The nearer the eye than `near` (m) the more a print is as deep as it is; past `far` its walls hide nothing. `steps` down from the top of the snow to the ground. */
 export const SNOW_PARALLAX = { near: 5, far: 9, steps: 12, lowest: 0.12 } as const;
 
-const { deep, thin, floor, rim, drifts, ripple, grain, fade, lane } = SNOW_HEIGHT;
+const { deep, thin, floor, rim, drifts, bend, ripple, grain, fade, lane } = SNOW_HEIGHT;
 const f = glslFloat;
 const pair = ([x, y]: readonly [number, number]): string => `vec2(${f(x)}, ${f(y)})`;
 const linear = (colour: readonly number[]): string => `vec3(${colour.map(f).join(", ")})`;
@@ -107,8 +109,8 @@ vec2 snowWorn(float off, float middle) {
 /** The snow nothing has pressed: its height (m) and its slope along x and z. \`level\`: how much of it lies (0 to 1); \`pixel\`: what a pixel spans of the ground (m). */
 vec3 snowLying(vec3 world, float level, float onRoad, float pixel) {
   vec3 swell = snowBlown(world.xz, ${pair(drifts[0].way)}, ${pair(drifts[0].rate)});
-  vec3 broad = snowBlown(world.xz, ${pair(drifts[1].way)}, ${pair(drifts[1].rate)});
-  vec3 drift = ${f(drifts[0].share)} * swell + ${f(drifts[1].share)} * broad + ${f(drifts[2].share)} * snowBlown(world.xz, ${pair(drifts[2].way)}, ${pair(drifts[2].rate)});
+  vec3 broad = snowBlown(world.xz + (swell.x - 0.5) * ${pair(bend[0])}, ${pair(drifts[1].way)}, ${pair(drifts[1].rate)});
+  vec3 drift = ${f(drifts[0].share)} * swell + ${f(drifts[1].share)} * broad + ${f(drifts[2].share)} * snowBlown(world.xz + (swell.x - 0.5) * ${pair(bend[0])} + (broad.x - 0.5) * ${pair(bend[1])}, ${pair(drifts[2].way)}, ${pair(drifts[2].rate)});
   vec3 lie = vec3(level, 0.0, 0.0) - ${f(1 - SNOW_DRIFTS.edge)} * drift;
   snowTone = vec2(0.0, smoothstep(${f(SNOW_TINT.span[0])}, ${f(SNOW_TINT.span[1])}, 1.0 - drift.x));
   if (onRoad > 0.0) {

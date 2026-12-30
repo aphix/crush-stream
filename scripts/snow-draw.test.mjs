@@ -4,7 +4,8 @@ import { MAT } from "../src/game/kernel/material-ids.ts";
 import { applyMarkMap, applySnowTracks, SkidMarks } from "../src/game/present/engine-marks.ts";
 import { MATERIAL_SNOW, tagMaterial } from "../src/game/vehicle/material-class.ts";
 import { SNOW_RELIEF } from "../src/game/vehicle/snow-relief.ts";
-import { standSnowOn } from "../src/game/vehicle/standing-snow.ts";
+import { makeGlassMaterial, makePaintMaterial } from "../src/game/vehicle/car-materials.ts";
+import { CARRIED_SNOW_ATTRIBUTE, carrySnow, standSnowOn } from "../src/game/vehicle/standing-snow.ts";
 import { layRoadSnow } from "../src/game/present/snow-road.ts";
 import { OPENWORLD_ID } from "../src/game/world/openworld/openworld-constants.ts";
 import { lampOnSnow, lampsOnSnow } from "../src/game/present/snow-lamp.ts";
@@ -32,15 +33,18 @@ afterEach(() => {
 /**
  * A ground of `id` round (x, z) under `snow` of snow, seen from straight above or (`eye`) from beside, a shoe's print and a tyre's strip pressed in it when `pressed`: its pixels.
  * `pool`: the ground is black and in the dark, and a lamp's pool of this material lies on it, its middle 1.5 m toward -x.
- * `course`: whose roads they are; `bare`: the ground's own colour; `house`: the ground is a stoop's stone, and the snow what stands on it. `cracks`: the ground's own occlusion map, under a sky alone.
+ * `course`: whose roads they are; `bare`: the ground's own colour; `stands`: the ground is a car's paint, its glass or a stoop's stone, and the snow what stands on it, in `carried` by its vertices. `cracks`: the ground's own occlusion map, under a sky alone.
  * Red light comes from +x, green from +z, blue from above: a pixel's colour is the snow's normal there, and its brightness what the height does to the light.
  */
-function drawn({ renderer, gl, frame }, { id = MAT.CONCRETE, x = 5, z = 5, snow = 1, relief = 1, pressed = true, eye = [0, 6, 0], pool = null, cracks = null, prints = [SHOE_PRINT], course = OPENWORLD_ID, bare = 0x223322, house = false }) {
+function drawn({ renderer, gl, frame }, { id = MAT.CONCRETE, x = 5, z = 5, snow = 1, relief = 1, pressed = true, eye = [0, 6, 0], pool = null, cracks = null, prints = [SHOE_PRINT], course = OPENWORLD_ID, bare = 0x223322, stands = null, carried = false }) {
   layRoadSnow(course);
   MATERIAL_SNOW.value = snow;
   SNOW_RELIEF.value = relief;
-  const material = house ? standSnowOn(new THREE.MeshStandardMaterial({ color: bare }), "house") : tagMaterial(new THREE.MeshStandardMaterial({ color: bare }), id);
-  if (house) void 0;
+  const thing = stands === null ? null : STANDS[stands](bare);
+  if (thing !== null) thing.userData.standing.value = carried ? 0 : snow;
+  if (carried) carrySnow(thing);
+  const material = thing ?? tagMaterial(new THREE.MeshStandardMaterial({ color: bare }), id);
+  if (thing !== null) void 0;
   else if (id === MAT.ASPHALT) applyMarkMap(material);
   else applySnowTracks(material);
   const light = (colour, from) => {
@@ -48,7 +52,9 @@ function drawn({ renderer, gl, frame }, { id = MAT.CONCRETE, x = 5, z = 5, snow 
     lamp.position.set(...from);
     return lamp;
   };
-  const scene = new THREE.Scene().add(new THREE.Mesh(new THREE.PlaneGeometry(12, 12).rotateX(-Math.PI / 2).translate(x, 0, z), material));
+  const plane = new THREE.PlaneGeometry(12, 12).rotateX(-Math.PI / 2).translate(x, 0, z);
+  if (carried) plane.setAttribute(CARRIED_SNOW_ATTRIBUTE, new THREE.BufferAttribute(new Float32Array(4).fill(snow), 1));
+  const scene = new THREE.Scene().add(new THREE.Mesh(plane, material));
   if (cracks !== null) {
     Object.assign(material, { aoMap: cracks, aoMapIntensity: 1 });
     scene.add(new THREE.HemisphereLight(0xffffff, 0xffffff, 2));
@@ -86,6 +92,9 @@ function drawn({ renderer, gl, frame }, { id = MAT.CONCRETE, x = 5, z = 5, snow 
   return pixels;
 }
 
+/** What snow stands on, by its colour. */
+const STANDS = { house: (color) => standSnowOn(new THREE.MeshStandardMaterial({ color }), "house"), paint: (color) => makePaintMaterial(color), glass: () => makeGlassMaterial() };
+
 /** A right shoe, a dog's paw, a limb half sunk and a wheel on its face: kind, middle (m from the picture's), half width and length, how deep. */
 const SHOE_PRINT = [KIND.shoe, -0.422, -0.096, SHOE.wide, SHOE.long, 1];
 const PRINTS = [SHOE_PRINT, [KIND.paw, -0.3, 0.5, 0.045, 0.045, 1], [KIND.box, -0.7, 0.4, 0.05, 0.14, 0.5], [KIND.round, -0.4, -0.7, 0.33, 0.33, 1]];
@@ -106,7 +115,12 @@ const VIEWS = {
   "a road's lane": { id: MAT.ASPHALT, x: 0, z: 2.6 },
   "a road's lane on Ultra, from beside": { id: MAT.ASPHALT, x: 0, z: 2.6, relief: 2, eye: FROM_BESIDE },
   "a crossing": { id: MAT.ASPHALT, x: 0, z: 0, pressed: false },
-  "a stoop's landing": { house: true, pressed: false },
+  "a stoop's landing": { stands: "house", pressed: false },
+  "a car's roof": { stands: "paint", pressed: false, snow: 0.8 },
+  "a driven car's": { stands: "paint", pressed: false, snow: 0.24 },
+  "its glass": { stands: "glass", pressed: false, snow: 0.8 },
+  "a far car's hood": { stands: "paint", pressed: false, snow: 0.8, carried: true },
+  "a far car's glass": { stands: "glass", pressed: false, snow: 0.8, carried: true },
   "a race course's road": { id: MAT.ASPHALT, course: "oval" },
   "thin snow": { snow: 0.45 },
   "a sidewalk with no relief (Low)": { relief: 0 },
@@ -127,6 +141,16 @@ describe("given snow, a shoe's print and a tyre's strip in it", () => {
     for (const [name, view] of Object.entries(VIEWS)) {
       const [glsl, nodes] = Object.values(halves).map((half) => drawn(half, view));
       expect(apart(glsl, nodes), `${name}: the share that differs`).toBeLessThan(ROUNDED);
+    }
+  });
+
+  // mutation: sed -i 's/vCarriedSnow = \${CARRIED_SNOW_ATTRIBUTE};/vCarriedSnow = 0.0;/' src/game/vehicle/standing-snow.ts
+  // mutation: sed -i 's/(byVertex ? geometryFloat(CARRIED_SNOW_ATTRIBUTE) : /(byVertex ? float(0) : /' src/game/vehicle/standing-snow-nodes.ts
+  it("when a car's paint and glass are capped, near by its material or far by its vertices, then half of them at least is another picture than bare", () => {
+    for (const [half, renderer] of Object.entries(halves)) {
+      for (const stands of ["paint", "glass"]) {
+        for (const carried of [false, true]) expect(apart(drawn(renderer, { stands, carried, pressed: false, snow: 0.9 }), drawn(renderer, { stands, carried, pressed: false, snow: 0 })), `${half}, ${stands}, carried ${carried}`).toBeGreaterThan(0.5);
+      }
     }
   });
 

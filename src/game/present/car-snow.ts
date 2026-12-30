@@ -10,8 +10,8 @@ const GATHERS = 180;
 const DUSTING = 0.24;
 const WIND = 12;
 const BLOWN = 9;
-/** A blow that changes its speed by more than `JOLT` m/s shakes this share of a cap off for each m/s. */
-const JOLT = 2.5;
+/** A blow, which changes its velocity faster than `JOLT` (m/s²), shakes this share of a cap off for each m/s it does. */
+const JOLT = 150;
 const SHAKEN = 0.09;
 /** Leaned further than this (its up axis' height) the snow slides off it, in this many seconds. */
 const TIPPED = 0.8;
@@ -52,6 +52,8 @@ export class CarSnow {
       const car = cars[c];
       if (car === undefined || car.stored) {
         rows[row] = NaN;
+        // Under a roof it holds none: what it carries when it comes out is what lies then.
+        if (car !== undefined && car.standingSnow.value !== 0) car.setStandingSnow(0);
         continue;
       }
       const { position: p, quaternion: q } = car.group;
@@ -64,7 +66,7 @@ export class CarSnow {
       if (Number.isNaN(snow) || isPut) snow = speed < STANDS ? full : dusting;
       else {
         const jolt = hypot3(v.x - rows[row + VX]!, v.y - rows[row + VY]!, v.z - rows[row + VZ]!);
-        if (jolt > JOLT) snow -= jolt * SHAKEN;
+        if (jolt > JOLT * dt) snow -= jolt * SHAKEN;
         if (1 - 2 * (q.x * q.x + q.z * q.z) < TIPPED) snow -= dt / SLIDES;
         else if (speed < STANDS || snow < dusting) snow += fell + (MATERIAL_SNOW.falls ? dt / GATHERS : 0);
         else snow -= (snow - dusting) * Math.min(1, (dt * speed) / (WIND * BLOWN));

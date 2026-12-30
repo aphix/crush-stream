@@ -6,7 +6,7 @@ import { SNOW_DRIFTS, SNOW_GLINT, SNOW_HEIGHT, SNOW_PARALLAX, SNOW_ROAD, SNOW_SH
 
 /** The snow's height in node form, function for function that of `snow-relief.ts`: `scripts/snow-draw.test.mjs` draws both and holds them to one picture. */
 
-const { deep, thin, floor: pressedFloor, rim, drifts, ripple, grain, fade, lane } = SNOW_HEIGHT;
+const { deep, thin, floor: pressedFloor, rim, drifts, bend, ripple, grain, fade, lane } = SNOW_HEIGHT;
 const within = lane.half * lane.half;
 
 /** What the course says of its roads (`SNOW_ROAD`). */
@@ -71,11 +71,12 @@ const snowWorn = Fn(([off, middle]: [Node<"float">, Node<"float">]) => {
 
 /** `snowLying` of the GLSL: the height (m) of snow nothing has pressed, and its slope along x and z. */
 const snowLying = Fn(([world, level, onRoad, pixel]: [Node<"vec3">, Node<"float">, Node<"bool">, Node<"float">]) => {
-  const blown = ({ way, rate }: { way: readonly [number, number]; rate: readonly [number, number] }) => snowBlown(world.xz, vec2(...way), vec2(...rate));
+  const blown = ({ way, rate }: { way: readonly [number, number]; rate: readonly [number, number] }, at: Node<"vec2"> = world.xz) => snowBlown(at, vec2(...way), vec2(...rate));
   const kept = (each: number) => float(1).sub(smoothstep(fade[0], fade[1], pixel.mul(each)));
   const swell = blown(drifts[0]).toVar();
-  const broad = blown(drifts[1]).toVar();
-  const drift = swell.mul(drifts[0].share).add(broad.mul(drifts[1].share)).add(blown(drifts[2]).mul(drifts[2].share)).toVar();
+  const bent = world.xz.add(vec2(...bend[0]).mul(swell.x.sub(0.5))).toVar();
+  const broad = blown(drifts[1], bent).toVar();
+  const drift = swell.mul(drifts[0].share).add(broad.mul(drifts[1].share)).add(blown(drifts[2], bent.add(vec2(...bend[1]).mul(broad.x.sub(0.5)))).mul(drifts[2].share)).toVar();
   const lie = vec3(level, 0, 0).sub(drift.mul(1 - SNOW_DRIFTS.edge)).toVar();
   snowTone.assign(vec2(0, smoothstep(SNOW_TINT.span[0], SNOW_TINT.span[1], float(1).sub(drift.x))));
   If(onRoad, () => {
