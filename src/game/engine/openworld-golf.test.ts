@@ -4,13 +4,13 @@ import { PLACE_NAMES } from "../ai/civilians/civilian-cast.ts";
 import { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { LookRay, placeMet } from "../ai/civilians/civilian-look.ts";
 import { CivilianRemote } from "../ai/civilians/civilian-remote.ts";
-import { struckAt } from "../ai/civilians/society-golf.ts";
+import { struckAt, swingNumber } from "../ai/civilians/society-golf.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
 import { TEES } from "../world/openworld/roof-range.ts";
-import { BALL, GOLF_BALLS, OpenWorldGolf } from "./openworld-golf.ts";
+import { BALL, GOLF_BALLS, type GolfTargets, OpenWorldGolf } from "./openworld-golf.ts";
 
 const map = buildOpenWorldMap(layOutLots());
 const school = map.places.find((place) => place.name === PLACE_NAMES.school)!;
@@ -32,11 +32,15 @@ function flown(tee: number, swing: number, schoolDay: boolean, after: number, ev
   return { golf, ball };
 }
 
-/** The swings out of 300 whose ball flies or rolls low past the school's door. */
-function pastTheDoor(schoolDay: boolean): number[] {
-  return Array.from({ length: 300 }, (_, swing) => swing).filter((swing) => {
+/** Somebody and a car on the sidewalk by the school's door, as the only ones a bad shot can find. */
+const BY_THE_DOOR: GolfTargets = { person: (_, out) => atDoor(out), standingCar: (_, out) => atDoor(out), meet: () => Infinity, cracked: () => {} };
+const atDoor = (out: Float64Array): boolean => (out.set([school.doorX, 1.1, school.doorZ - 3]), true);
+
+/** The swings out of `swings` whose ball flies or rolls low past the school's door, with `targets` to find. */
+function pastTheDoor(schoolDay: boolean, swings = 300, targets: GolfTargets | null = null): number[] {
+  return Array.from({ length: swings }, (_, swing) => swing).filter((swing) => {
     const tee = swing % TEES.length;
-    const golf = new OpenWorldGolf(map);
+    const golf = new OpenWorldGolf(map, targets);
     const ball = golf.strike(SEED, tee, swing, schoolDay);
     for (let seconds = 0; seconds < DOWN_AFTER; seconds += 0.1) {
       golf.advance(struckAt(tee, swing) + seconds);
@@ -54,7 +58,6 @@ function roofOver(x: number, z: number): number {
 }
 
 describe("given golf balls on their way over the city", () => {
-  // mutation: sed -i 's/      while (this.flown\[ball\]! < steps/      if (this.flown[ball]! < steps/' src/game/engine/openworld-golf.ts
   it("when one machine draws sixty times a second and another four, then a ball is at the same place on both", () => {
     for (let swing = 0; swing < 20; swing++) {
       const often = flown(1, swing, false, 3, 1 / FRAME_HZ);
@@ -63,8 +66,6 @@ describe("given golf balls on their way over the city", () => {
     }
   });
 
-  // mutation: sed -i 's/    if (wall.index >= 0) {/    if (wall.index >= 9999) {/' src/game/engine/openworld-golf.ts
-  // mutation: sed -i 's/ - this.y\[ball\]!) : 0;$/ - this.y[ball]!) * 0 : 0;/' src/game/engine/openworld-golf.ts
   it("when they have come down, then each lies on the ground under the open sky or on a roof, and none inside a building", () => {
     const wrong: string[] = [];
     let onRoofs = 0;
@@ -81,15 +82,18 @@ describe("given golf balls on their way over the city", () => {
 });
 
 describe("given the school over the park from the driving range", () => {
-  // mutation: sed -i 's/^const CLEAR_OF_SCHOOL = 0.24;/const CLEAR_OF_SCHOOL = 0;/' src/game/engine/openworld-golf.ts
   it("when children are about, then no ball comes low past its door, and when they are not, some do", () => {
     expect(pastTheDoor(true), "on a school day").toEqual([]);
     expect(pastTheDoor(false).length, "control: with nobody there").toBeGreaterThan(3);
   });
+
+  it("when somebody or a car is by its door while children are about, then no bad shot goes for them", () => {
+    expect(pastTheDoor(true, 600, BY_THE_DOOR), "on a school day").toEqual([]);
+    expect(pastTheDoor(false, 600, BY_THE_DOOR).length, "control: with no children there").toBeGreaterThan(15);
+  });
 });
 
 describe("given a crowd whose golfers swing on the roofs", () => {
-  // mutation: sed -i 's/      if (swing === this.lastSwing\[tee\]) continue;//' src/game/engine/openworld-golf.ts
   it("when it is watched for a day, then every whole swing sends off one ball, and there are never more than there is room for", () => {
     const crowd = new CivilianCrowd(map, SEED, 150, CivilianRemote.open((error) => { throw error; }), true);
     const golf = new OpenWorldGolf(map);
@@ -111,5 +115,28 @@ describe("given a crowd whose golfers swing on the roofs", () => {
     }
     expect(swings, "swings of the day").toBeGreaterThan(20);
     expect(struck).toBe(swings);
+  });
+
+  it("when the clock goes on by sixtieths of a second, as the host's does, then every ball struck is on its way a frame later", () => {
+    const crowd = new CivilianCrowd(map, SEED, 150, CivilianRemote.open((error) => { throw error; }), true);
+    const golf = new OpenWorldGolf(map);
+    const fresh: number[] = [];
+    let struck = 0;
+    let flying = 0;
+    const strike = golf.strike.bind(golf);
+    golf.strike = (...drive) => (struck++, fresh.push(strike(...drive)), fresh.at(-1)!);
+    let seconds = 0;
+    for (let step = 1; step < 1440 * FRAME_HZ; step++) {
+      seconds += 1 / FRAME_HZ;
+      // The city need not be stepped as finely, except about the moment a ball is struck.
+      const nearStrike = Array.from(TEES, (_, tee) => Math.abs(seconds - struckAt(tee, swingNumber(tee, seconds)))).some((away) => away < 3 / FRAME_HZ);
+      if (!nearStrike && step % 30 !== 0) continue;
+      const before = fresh.splice(0);
+      crowd.step(seconds, [], true);
+      golf.frame(crowd);
+      flying += before.filter((ball) => golf.state[ball] === BALL.flies).length;
+    }
+    expect(struck, "balls of the day").toBeGreaterThan(20);
+    expect(flying, "on their way a frame later").toBe(struck);
   });
 });

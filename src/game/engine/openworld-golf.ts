@@ -59,8 +59,9 @@ export const CRACKS = 8;
 const MENDED_AFTER = MINUTES_PER_GAME_DAY;
 /** A crack is drawn this far (m) before its pane. */
 const PROUD = 0.04;
-/** Under this height (m) a ball can meet somebody or a car. */
+/** Under this height (m) a ball can meet somebody or a car, and it goes up from there this fast (m/s). */
 const LOW = 2.4;
+const UP_OFF = 1.6;
 
 /** What the balls find over the city (`GolfHits`). */
 export type GolfTargets = {
@@ -125,6 +126,8 @@ export class OpenWorldGolf {
   private readonly golfer = new Int32Array(GOLF_BALLS).fill(-1);
   /** By ball, the window (`windows`) it is on its way to; -1 for none. */
   private readonly window = new Int16Array(GOLF_BALLS).fill(-1);
+  /** By ball, 1 once it has met somebody or a car: it meets nobody and no other after that. */
+  private readonly spent = new Uint8Array(GOLF_BALLS);
   /** The windows a bad shot may find: x, y, z, the way out, a window. */
   private readonly windows: Float64Array;
   private readonly aim = new Float64Array(3);
@@ -191,7 +194,8 @@ export class OpenWorldGolf {
     this.flown[ball] = 0;
     this.state[ball] = BALL.flies;
     this.window[ball] = -1;
-    if (draw(4) * BAD_SHOT < 1 && this.find(ball, draw(5), draw(6))) this.slice(ball, draw(7) < 0.5 ? -SLICE : SLICE);
+    this.spent[ball] = 0;
+    if (draw(4) * BAD_SHOT < 1 && this.find(ball, draw(5), draw(6), schoolDay ? this.toSchool[tee]! : NaN)) this.slice(ball, draw(7) < 0.5 ? -SLICE : SLICE);
     else this.drive(ball, tee, schoolDay, draw);
     return ball;
   }
@@ -203,10 +207,10 @@ export class OpenWorldGolf {
     return ball;
   }
 
-  /** What a bad shot finds, into `aim`: `what` says of which kind, `share` which one. */
-  private find(ball: number, what: number, share: number): boolean {
+  /** What a bad shot finds, into `aim`: `what` says of which kind, `share` which one. False for nothing, and for a car or somebody on the way `toSchool` (rad; NaN while no children are about). */
+  private find(ball: number, what: number, share: number, toSchool: number): boolean {
     if (what >= FINDS.window && this.targets !== null) {
-      if (what < FINDS.car ? this.targets.standingCar(share, this.aim) : this.targets.person(share, this.aim)) return true;
+      if (what < FINDS.car ? this.targets.standingCar(share, this.aim) : this.targets.person(share, this.aim)) return !(Math.abs(detAtan2(this.aim[0]! - this.x[ball]!, this.aim[2]! - this.z[ball]!) - toSchool) < CLEAR_OF_SCHOOL);
     }
     const count = this.windows.length / WINDOW;
     if (count === 0) return false;
@@ -279,8 +283,8 @@ export class OpenWorldGolf {
     for (let ball = 0; ball < GOLF_BALLS; ball++) {
       if (this.state[ball] === BALL.none) continue;
       const age = seconds - this.struck[ball]!;
-      // Before it was struck: the clock was set back.
-      if (age < 0 || age > GONE_SECONDS) {
+      // A step before it was struck and more: the clock was set back. Less is the rounding of a clock that goes on by whole steps.
+      if (age < -STEP || age > GONE_SECONDS) {
         this.state[ball] = BALL.none;
         continue;
       }
@@ -306,16 +310,18 @@ export class OpenWorldGolf {
     _ray.dirZ = this.vz[ball]! / speed;
     const wall = placeMet(this.map, _ray, speed * STEP, _wall);
     const free = Math.min(speed * STEP, wall.along);
-    const met = _ray.eyeY < LOW && this.targets !== null ? this.targets.meet(_ray, free, this.golfer[ball]!) : Infinity;
+    const met = _ray.eyeY < LOW && this.spent[ball] === 0 && this.targets !== null ? this.targets.meet(_ray, free, this.golfer[ball]!) : Infinity;
     const on = Math.min(free, met);
     this.x[ball] = _ray.eyeX + _ray.dirX * on;
     this.y[ball] = _ray.eyeY + _ray.dirY * on;
     this.z[ball] = _ray.eyeZ + _ray.dirZ * on;
     if (met < free) {
-      // Off somebody or a car: back the way it came, and down.
+      // Off somebody or a car: back the way it came, and a little up.
       this.vx[ball] = -this.vx[ball]! * GRIP * BOUNCE;
       this.vz[ball] = -this.vz[ball]! * GRIP * BOUNCE;
-      this.vy[ball] = 0;
+      this.vy[ball] = UP_OFF;
+      this.spent[ball] = 1;
+      this.window[ball] = -1;
       this.straighten(ball);
       return;
     }

@@ -47,7 +47,6 @@ function walkFrom(x: number, z: number): Set<string> {
 }
 
 describe("given the golf on the roofs over the park", () => {
-  // mutation: sed -i 's/{ on: "home", x: 1.9 }/{ on: "home", x: 1.9 }, { on: "home", x: 0.4 }/' src/game/world/openworld/roof-range.ts
   it("when somebody comes up through the hatch, then he gets to every tee and to where every hole is teed up and holed on foot", () => {
     const way = lots.ways.find((each) => each.roof === site.hatch && each.kind === WAY.hatch)!;
     const reached = walkFrom(way.topX, way.topZ - 0.6);
@@ -56,7 +55,6 @@ describe("given the golf on the roofs over the park", () => {
     expect(spots.filter((spot) => !reached.has(`${Math.round(spot.x / STEP)},${Math.round(spot.z / STEP)}`)), "spots out of reach").toEqual([]);
   });
 
-  // mutation: sed -i 's/^export const COURSE_RAIL = { x: 5.45/export const COURSE_RAIL = { x: 4.45/' src/game/world/openworld/roof-range.ts
   it("when the mini golf is laid out, then every hole's felt lies on its roof with its rail outside them all", () => {
     const rail = solids[site.course]!.boxes.at(-1)!;
     for (const felt of HOLES.flatMap((hole) => hole.felt)) {
@@ -66,7 +64,6 @@ describe("given the golf on the roofs over the park", () => {
     }
   });
 
-  // mutation: sed -i 's/hub: 1.3, blade: 1.24/hub: 1.7, blade: 1.24/' src/game/world/openworld/roof-range.ts
   it("when the windmill turns, then a blade hangs down across the gate once a quarter turn and leaves it open between", () => {
     /** How low (m over the roof) the lowest blade's tip hangs at `seconds`. */
     const tip = (seconds: number): number => WINDMILL.hub - WINDMILL.blade * Math.max(Math.cos(windmillTurn(seconds)), Math.sin(windmillTurn(seconds)));

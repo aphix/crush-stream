@@ -1,3 +1,4 @@
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { ADULT_AGE } from "../ai/civilians/civilian-ages.ts";
@@ -14,6 +15,8 @@ import { hypot3 } from "../kernel/physics-core.js";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
 import { TEES } from "../world/openworld/roof-range.ts";
+import { DeformableCar } from "../vehicle/car.ts";
+import type { CarPick } from "./engine-openworld.ts";
 import { GolfHits } from "./openworld-golf-hits.ts";
 import { type GolfTargets, OpenWorldGolf } from "./openworld-golf.ts";
 
@@ -62,7 +65,6 @@ function crackedPanes(): { cracks: number; golf: OpenWorldGolf } {
 }
 
 describe("given a golfer whose swing goes badly wrong", () => {
-  // mutation: sed -i 's/    const pulled = (STEP \* STEP \* steps \* (steps + 1)) \/ 2;/    const pulled = (STEP * STEP * steps * steps) \/ 3;/' src/game/engine/openworld-golf.ts
   it("when the ball goes for somebody in the park or a standing car, then it bends back onto it, about one swing in thirteen", () => {
     const shots = badShots();
     expect(shots.length, "of 1200").toBeGreaterThan(60);
@@ -70,7 +72,6 @@ describe("given a golfer whose swing goes badly wrong", () => {
     expect(shots.filter(({ nearest }) => nearest > 0.35).slice(0, 5)).toEqual([]);
   });
 
-  // mutation: sed -i 's/      if (this.window\[ball\]! >= 0) this.crack(ball);//' src/game/engine/openworld-golf.ts
   it("when it goes for a window, then a pane beyond the park is cracked, and it is whole again a game day later", () => {
     const { cracks, golf } = crackedPanes();
     expect(cracks, "of 1200 swings").toBeGreaterThan(80);
@@ -99,15 +100,52 @@ function inTheWay(age: number): { hits: GolfHits; crowd: CivilianCrowd; ray: Loo
   return { hits: new GolfHits(crowd, { cars: () => [], pickCar: () => {}, shotSparks: () => {}, isClient: () => false }), crowd, ray };
 }
 
+/** What balls that come down all over a car standing on the street do to it: the showers of sparks and the blows on its glass of each. */
+function onACar(balls: number): { sparks: number; glass: number }[] {
+  const car = new DeformableCar({ body: 0x808080, accent: 0x404040, name: "car" }, new THREE.Scene());
+  car.group.position.x = CAR[0];
+  car.group.position.z = CAR[2];
+  car.group.updateMatrixWorld(true);
+  const told = { sparks: 0, glass: 0 };
+  car.shootGlass = () => (told.glass++, true);
+  const raycaster = new THREE.Raycaster();
+  const pickCar = (ray: LookRay, range: number, out: CarPick): void => {
+    raycaster.set(new THREE.Vector3(ray.eyeX, ray.eyeY, ray.eyeZ), new THREE.Vector3(ray.dirX, ray.dirY, ray.dirZ));
+    raycaster.far = range;
+    const hit = raycaster.intersectObject(car.group, true)[0];
+    out.car = hit === undefined ? -1 : 0;
+    if (hit === undefined) return;
+    Object.assign(out, hit.point, { along: hit.distance, pane: car.glassPanes.find(({ mesh }) => mesh === hit.object)?.name ?? null });
+  };
+  const crowd = new CivilianCrowd(map, SEED, 60, CivilianRemote.open((error) => { throw error; }), true);
+  crowd.poses.shown.fill(0);
+  const golf = new OpenWorldGolf(map, new GolfHits(crowd, { cars: () => [car], pickCar, shotSparks: () => void told.sparks++, isClient: () => false }));
+  return Array.from({ length: balls }, (_, at) => {
+    told.sparks = told.glass = 0;
+    const ball = golf.strike(SEED, 0, at, true);
+    golf["window"][ball] = -1;
+    for (const [axis, value] of [[golf.x, CAR[0] - 1.6 + 0.4 * (at % 9)], [golf.y, 6], [golf.z, CAR[2] - 2 + 0.4 * Math.floor(at / 9)], [golf.vx, 1], [golf.vy, 0], [golf.vz, 2]] as const) axis[ball] = value;
+    golf.advance(struckAt(0, at) + 13);
+    return { ...told };
+  });
+}
+
+describe("given a car that stands where golf balls come down", () => {
+  it("when one lands on it, then it strikes once and is off it again", () => {
+    const blows = onACar(99);
+    expect(blows.filter(({ sparks }) => sparks > 0).length, "control: balls on the car").toBeGreaterThan(20);
+    expect(blows.filter(({ glass }) => glass > 0).length, "control: balls on its glass").toBeGreaterThan(3);
+    expect(blows.filter(({ sparks, glass }) => sparks > 1 || glass > 1)).toEqual([]);
+  });
+});
+
 describe("given somebody in the way of a golf ball in the park", () => {
-  // mutation: sed -i 's/poses.age\[who\]! < ADULT_AGE ? 1 : 0;/false ? 1 : 0;/' src/game/engine/openworld-golf-hits.ts
   it("when it is a child, then the ball goes past, and nobody aims at one", () => {
     const { hits, ray } = inTheWay(ADULT_AGE - 1);
     expect(hits.meet(ray, 2, GOLFER)).toBe(Infinity);
     expect(hits.person(0, new Float64Array(3))).toBe(false);
   });
 
-  // mutation: sed -i 's/      const isFelled = day !== this.felledDay;/      const isFelled = true;/' src/game/engine/openworld-golf-hits.ts
   it("when it is a grown-up, then the first of the day goes down and the next only feels it", () => {
     const { hits, crowd, ray } = inTheWay(40);
     expect(hits.person(0, new Float64Array(3)), "somebody to aim at").toBe(true);
@@ -118,7 +156,6 @@ describe("given somebody in the way of a golf ball in the park", () => {
     expect(crowd.poses.shown[0], "the next one stays on his feet").toBe(1);
   });
 
-  // mutation: sed -i 's/^    this.tell(NEWS.golfPane, golfer, x, z);//' src/game/engine/openworld-golf-hits.ts
   it("when a ball cracks a pane by day, then those who saw it know whose it was and that he blames the wind", () => {
     const crowd = new CivilianCrowd(map, SEED, 60, CivilianRemote.open((error) => { throw error; }), true);
     let seconds = 0;

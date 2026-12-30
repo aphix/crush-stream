@@ -58,7 +58,6 @@ describe("given a day on the driving range over the park", () => {
     seen = dayOnTheRange();
   });
 
-  // mutation: sed -i 's/    const range = age >= ADULT_AGE ? rangeFor/    const range = age < ADULT_AGE ? rangeFor/' src/game/ai/civilians/civilian-plan.ts
   it("when people are up there, then guests came, all grown up, and whoever runs it is on the first mat", () => {
     const guests = seen.filter(({ host }) => !host);
     expect(new Set(guests.map(({ resident }) => resident)).size, "guests").toBeGreaterThan(2);
@@ -66,7 +65,6 @@ describe("given a day on the driving range over the park", () => {
     expect(seen.filter(({ host, seat }) => host && seat !== RANGE_HOST), "him elsewhere").toHaveLength(0);
   });
 
-  // mutation: sed -i 's/if (purpose === PURPOSE.golfGuest) return spot === RANGE_HOST ? -1/if (purpose === PURPOSE.golfGuest) return spot === RANGE_HOST ? 9/' src/game/ai/civilians/society-seats.ts
   it("when five guests come while whoever runs it is away, then two get the free mats, the next two watch, his mat stays empty and there is no room for the fifth", () => {
     const state = createCityState(5, map, 150);
     const range = map.places.length - 1;
@@ -77,14 +75,12 @@ describe("given a day on the driving range over the park", () => {
     expect(got[4]).toBe(NO_SEAT);
   });
 
-  // mutation: sed -i 's/  if (!isTee(spot)) return -1;//' src/game/ai/civilians/society-golf.ts
   it("when somebody swings, then she stands on her mat with a club in her hands, and who watches never swings", () => {
     const swinging = seen.filter(({ swings }) => swings);
     expect(new Set(swinging.map(({ resident }) => resident)).size, "people who swing").toBeGreaterThan(1);
     expect(swinging.filter(({ seat, club, off }) => !isTee(seat) || !club || off > 0.15), "swings elsewhere or with nothing").toHaveLength(0);
   });
 
-  // mutation: sed -i 's/ && into <= stood && ACTIVITY_SECONDS.teeOff - into <= left ? into : -1;/ ? into : -1;/' src/game/ai/civilians/society-golf.ts
   it("when a golfer comes in the middle of a round or has to go, then she begins no swing she cannot see through", () => {
     /** The swings of somebody on the second mat from second `from` to `until`: how far in she was at the first and the last look at each. */
     const swings: { first: number; last: number }[] = [];
