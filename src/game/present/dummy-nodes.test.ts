@@ -363,6 +363,7 @@ describe("given a heavy woman and a man in a suit, everything on them that sways
       const [mesh, still] = [standing(look), standing(look)];
       for (const [name, lag] of Object.entries(LAGS)) mesh["rows"].set(lag, (ORBS_AT + SITE[name as keyof typeof SITE]) * 4);
       mesh["rows"][(ORBS_AT + SITE.HAIR) * 4 + 3] = ground;
+      mesh["rows"][(ORBS_AT + SITE.HEM) * 4 + 3] = Number(ground > 0);
       const [glsl, graphs, stillGlsl] = [glslOf(mesh, () => 0), graphsOf(mesh), glslOf(still, () => 0)];
       const kinds = mesh.geometry.getAttribute(KINDS_ATTRIBUTE);
       const flags = mesh["rows"][FLAGS_AT * 4]!;

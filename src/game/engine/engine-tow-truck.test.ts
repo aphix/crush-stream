@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { residentNameText } from "../ai/civilians/civilian-mood.ts";
+import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import { SERVICE } from "../ai/civilians/litter-table.ts";
 import { MAX_TETHERS } from "../kernel/constants.ts";
 import { hypot2 } from "../kernel/physics-core.js";
@@ -73,9 +74,10 @@ describe("given the real engine's city with its tow truck out", () => {
     const slot = patrol!["begin"](1, 60, 37, world["seconds"]);
     expect(slot, "control: a police car is sent").toBeGreaterThanOrEqual(0);
     expect(said(patrol!.carIndexOf(slot))).toBe("null patrol toScene");
-    const { carOf } = world["serviceCars"];
-    carOf[SERVICE.bus] = traffic()["serviceFrom"];
-    expect(said(carOf[SERVICE.bus]!)).toBe("bus service null");
+    const bus = traffic()["serviceFrom"];
+    world["serviceCars"].wears[bus] = SERVICE.bus;
+    expect(said(bus)).toBe("bus service null");
+    world["serviceCars"].wears[bus] = -1;
     expect(said(0)).toBe("null undefined null");
   });
 
@@ -171,5 +173,24 @@ describe("given the real engine's city with its tow truck out", () => {
     expect(desk.tie(truck, wreck, true), "none for the truck").toBe(-1);
     for (let slot = 0; slot < MAX_TETHERS; slot++) tethers.release(slot);
     for (const id of [truck, wreck]) rig.engine["storeTrafficCar"](rig.cars()[id]!, id, true);
+  });
+
+  // mutation: sed -i 's/^      if (car !== NO_CAR) this.wears\[car\] = service === PLAIN ? NO_CAR : service;/      if (service < CARS_TOLD \&\& this.carOf[service]! >= 0) this.wears[this.carOf[service]!] = NO_CAR;\n      if (car !== NO_CAR) this.wears[car] = service === PLAIN ? NO_CAR : service;/' src/game/engine/engine-openworld-services.ts
+  it("when its driver gets out on an errand, then the garage has that truck no more, and the one she left is a tow truck still, by its body and by its name (it turned into a plain pickup at once)", () => {
+    const wreck = traffic().ambulanceBody() + 1;
+    stand(wreck, CAR_IN_LANE.x, CAR_IN_LANE.z, 0);
+    rig.cars()[wreck]!.disable();
+    hook(wreck, TRUCK_IN_LANE);
+    const truck = tow().carIndex;
+    const world = rig.engine["openWorld"];
+    rig.run(0.1);
+    const body = () => rig.cars()[truck]!.group.getObjectByName("service-tow")?.visible;
+    expect(body(), "control: at work").toBe(true);
+    world.putOut(truck, SEAT_DRIVER, OUT_HOW.fled);
+    rig.run(1);
+    expect(tow().carIndex, "control: the garage's errand with it is over").not.toBe(truck);
+    expect(rig.cars()[truck]!.stored, "control: it stands there").toBe(false);
+    expect(body(), "its body").toBe(true);
+    expect(world["carLook"].text(truck, null, 0).title).toBe("Tow truck");
   });
 });

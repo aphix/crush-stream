@@ -5,7 +5,7 @@ import { PERSON_SPRAY, SPRAY_DEPTH_BAND, type SpraySurface } from "../match/look
 import { SPRAY_FACE, sprayFace, sprayPlace } from "../vehicle/spray-box.ts";
 import { BODY_VERTICES, bodyIndex } from "./dummy-bodies.ts";
 import { BARE, BELTED, BONES_ATTRIBUTE, BUILD, isDrawn, KINDS_ATTRIBUTE, SHORT_SLEEVES, SNEAKERS } from "./dummy-rig.ts";
-import { dummyGeometry } from "./dummy-skin.ts";
+import { dummyGeometry, fittedRests } from "./dummy-skin.ts";
 import { SprayBitmap } from "./spray.ts";
 import { personSprayMirrorPart, personSpraySurface } from "./spray-depth.ts";
 
@@ -159,6 +159,8 @@ describe("given a driver's spray, a box projection every surface facing the same
     const tally = { visible: 0, visibleRefused: 0, hidden: 0, hiddenDrawn: 0, betweenFingers: 0 };
     for (let v = 0; v < BODY_VERTICES; v += EVERY_NTH_VERTEX) {
       const p = new THREE.Vector3().fromBufferAttribute(rest, v);
+      // The scalp under the hair is drawn in from the head the hair is laid on: nobody sees it.
+      if (p.y !== fittedRests().man[v * 3 + 1]) continue;
       const n = new THREE.Vector3().fromBufferAttribute(normal, v);
       const face = sprayFace(PERSON_SPRAY, p, n, _uv);
       if (face < 0) continue;
