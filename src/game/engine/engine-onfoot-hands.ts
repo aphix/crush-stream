@@ -74,9 +74,8 @@ export class OnFootHands {
   /** How often it can still be used, and the seconds since he last began to. */
   private left = 0;
   private usedFor = Infinity;
-  /** The seconds until what he is swinging leaves his hand (under 0: he swings nothing), and whether he aimed. */
+  /** The seconds until what he is swinging leaves his hand (under 0: he swings nothing). */
   private throwIn = -1;
-  private aimed = false;
   /** What he last put down, how much was left of it and where. */
   private putId: number = HELD.none;
   private putLeft = 0;
@@ -151,7 +150,7 @@ export class OnFootHands {
     this.host.changed();
   }
 
-  /** Fire goes down: a load is thrown; so is anything else while he aims, or once there is nothing to be had of it; else he takes a sip or a bite. False: his hands hold a weapon, whose fire it is. */
+  /** Fire goes down: a load is thrown; anything else only while he aims, else he takes a sip or a bite if there is one left: no click both drinks a cup and throws it away. False: his hands hold a weapon, whose fire it is. */
   fire(aiming: boolean): boolean {
     if (this.load.index >= 0) {
       if (!this.load.lowering) this.load.throwIt();
@@ -159,11 +158,10 @@ export class OnFootHands {
     }
     if (!this.full) return false;
     if (this.throwIn >= 0) return true;
-    if (aiming || !isTasted(this.thing) || (this.left === 0 && this.use === 0)) {
+    if (aiming) {
       this.host.ragdolls.walker.punch();
       this.throwIn = PLAYER_PUNCH_LAND;
-      this.aimed = aiming;
-    } else if (this.use === 0) {
+    } else if (isTasted(this.thing) && this.left > 0 && this.use === 0) {
       this.left--;
       this.usedFor = 0;
       this.host.sipped();
@@ -181,18 +179,13 @@ export class OnFootHands {
     return true;
   }
 
-  /** It leaves his hand: at what he aims at, else straight ahead of him. */
+  /** It leaves his hand, at what he aims at. */
   private throwIt(): void {
     const { thing } = this;
     const { throwSpeed } = heldItem(thing);
     this.host.palm(thing, _from);
-    if (this.aimed) {
-      this.host.aimRay(true, _aim);
-      _v.set(_aim.eyeX + AIM_M * _aim.dirX, _aim.eyeY + AIM_M * _aim.dirY, _aim.eyeZ + AIM_M * _aim.dirZ).sub(_from).setLength(throwSpeed);
-    } else {
-      const { facing } = this.host.ragdolls.walker;
-      _v.set(throwSpeed * detSin(facing), 0, throwSpeed * detCos(facing));
-    }
+    this.host.aimRay(true, _aim);
+    _v.set(_aim.eyeX + AIM_M * _aim.dirX, _aim.eyeY + AIM_M * _aim.dirY, _aim.eyeZ + AIM_M * _aim.dirZ).sub(_from).setLength(throwSpeed);
     _v.y += THROW_UP;
     this.leave();
     this.host.thingThrown(thing, _from, _v);
@@ -304,11 +297,11 @@ export class OnFootHands {
     return uses > 0 && (this.left > 0 || this.usedFor < Infinity) ? this.left / uses : 1;
   }
 
-  /** What the HUD shows of something that is no weapon in his hands: its name, what fire does with it, and whether he aims a throw. */
+  /** What the HUD shows of something that is no weapon in his hands (`FootHud.thing`). */
   hud(aiming: boolean): FootHud["thing"] {
     if (!this.holdsThing) return null;
     const { name, use } = heldItem(this.held);
-    const tasted = this.load.index < 0 && isTasted(this.thing) && this.left > 0;
-    return { name, use: tasted ? (use === "eat" ? "Eat" : "Sip") : "Throw", aiming };
+    if (this.load.index >= 0) return { name, use: "Throw", aiming };
+    return { name, use: this.left === 0 || !isTasted(this.thing) ? null : use === "eat" ? "Eat" : "Drink", aiming };
   }
 }
