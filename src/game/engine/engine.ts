@@ -74,7 +74,7 @@ import { IMPACT_LIGHT_REACH } from "./engine-core.ts";
 import { HandGuns } from "./engine-hand-gun.ts";
 import type { RacePhase } from "../match/types.ts";
 import { COUNTDOWN } from "../match/session.ts";
-import { GOLF_BALLS } from "./openworld-golf.ts";
+import { CRACKS, GOLF_BALLS } from "./openworld-golf.ts";
 import { OpenWorldLoads } from "./openworld-loads.ts";
 import { HAND } from "../net/act-codec.ts";
 import { DROPPED_OVER, RemoteHands } from "./engine-remote-hands.ts";
@@ -1307,8 +1307,8 @@ export class CrashEngine extends EngineGarage {
         return interiors;
       },
       makeGolfBalls: () => {
-        const art = new GolfBallArt(GOLF_BALLS, TEES.length);
-        this.scene.add(art.mesh);
+        const art = new GolfBallArt(GOLF_BALLS, TEES.length, CRACKS);
+        this.scene.add(art.mesh, art.panes);
         this.queueWarm();
         return art;
       },

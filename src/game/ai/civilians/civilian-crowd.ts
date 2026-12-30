@@ -603,6 +603,11 @@ export class CivilianCrowd {
     this.log.postBatch();
   }
 
+  /** Something small has hit `resident`: she plays the hit clip, with nobody to turn on. Drawing only, so every machine says it for itself. */
+  stung(resident: number, seconds: number): void {
+    this.hitSince[resident] = seconds;
+  }
+
   /** Host: `resident` has a score to settle with the player at (x, z): she may turn on him, as after a shove. */
   goFor(resident: number, x: number, z: number, seconds: number): void {
     if (!this.authority) return;

@@ -1,7 +1,7 @@
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { PLACE_NAMES } from "../ai/civilians/civilian-cast.ts";
 import { hourOfDay, tickAt } from "../ai/civilians/civilian-clock.ts";
-import { STREAM } from "../ai/civilians/civilian-constants.ts";
+import { MINUTES_PER_GAME_DAY, STREAM } from "../ai/civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { residentPick } from "../ai/civilians/civilian-draws.ts";
 import { LookRay, type Meeting, placeMet } from "../ai/civilians/civilian-look.ts";
@@ -10,7 +10,8 @@ import { FRAME_HZ, GRAVITY } from "../kernel/constants.ts";
 import { detAtan2, detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
 import { activeGround } from "../world/ground.ts";
 import { rangeSiteOf, rangeTees, TEES } from "../world/openworld/roof-range.ts";
-import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
+import { FACADE_FACE, roomPlaceOf, roomWindows } from "../world/openworld/facade-windows.ts";
+import type { OpenWorldMap, Place } from "../world/openworld/walk-graph.ts";
 
 /** Golf balls in the air or lying where they came to rest, at once: the oldest goes for one more. */
 export const GOLF_BALLS = 24;
@@ -41,7 +42,57 @@ const GONE_SECONDS = 40;
 /** The draws of a drive are this fine. */
 const FINE = 4096;
 /** Draws a drive takes from its stream. */
-const DRAWS = 4;
+const DRAWS = 8;
+
+/** One swing in so many goes badly wrong: it leaves well to one side and bends back (m/s²), onto something. */
+const BAD_SHOT = 8;
+const SLICE = 3.4;
+/** What a bad shot finds, by a draw: up to the first share a window, up to the second a standing car, else a grown-up in the park; a window where there is no such car or nobody. */
+const FINDS = { window: 0.4, car: 0.75 } as const;
+/** It flies so fast (m/s) over the ground, and leaves the roof at least this steeply (m/s up), to clear the parapet. */
+const BAD_PACE = 25;
+const BAD_RISE = 5;
+/** Windows over the park are those of the houses beyond it, this far (m) out and no farther to a side than this. */
+const BEYOND_PARK = { z: 40, x: 60 } as const;
+/** Cracked panes to be seen at once, and how long (s) before a glazier has been: a game day. */
+export const CRACKS = 8;
+const MENDED_AFTER = MINUTES_PER_GAME_DAY;
+/** A crack is drawn this far (m) before its pane. */
+const PROUD = 0.04;
+/** Under this height (m) a ball can meet somebody or a car. */
+const LOW = 2.4;
+
+/** What the balls find over the city (`GolfHits`). */
+export type GolfTargets = {
+  person(share: number, out: Float64Array): boolean;
+  standingCar(share: number, out: Float64Array): boolean;
+  /** How far (m) along `ray` a ball `golfer` hit meets somebody or a car within `reach`; Infinity for neither. */
+  meet(ray: LookRay, reach: number, golfer: number): number;
+  /** A pane at (x, z) was cracked by a ball `golfer` hit. */
+  cracked(x: number, z: number, golfer: number): void;
+};
+
+/** Floats a window: x, y, z and the way (rad) it looks out. */
+const WINDOW = 4;
+
+/** The windows on the street fronts beyond the park, none within the school's reach. */
+function windowsBeyond(places: readonly Place[], school: number): Float64Array {
+  const out: number[] = [];
+  const { x: schoolX, width: schoolWidth } = places[school] ?? { x: Infinity, width: 0 };
+  for (const place of places) {
+    const cos = detCos(place.yaw);
+    const sin = detSin(place.yaw);
+    const room = place.doorNode < 0 || place.host !== undefined ? null : roomPlaceOf(place);
+    // Their fronts look back over the park: out of the front is (cos, -sin).
+    if (room === null || place.z < BEYOND_PARK.z || Math.abs(place.x) > BEYOND_PARK.x || sin < 0.9 || Math.abs(place.x - schoolX) < schoolWidth) continue;
+    for (const { face, along0, along1, y0, y1 } of roomWindows(room)) {
+      if (face !== FACADE_FACE.street) continue;
+      const along = (along0 + along1) / 2;
+      out.push(place.x + (place.depth / 2) * cos + along * sin, (y0 + y1) / 2, place.z - (place.depth / 2) * sin + along * cos, detAtan2(cos, -sin));
+    }
+  }
+  return Float64Array.from(out);
+}
 
 const STEP = 1 / FRAME_HZ;
 const _ray = new LookRay();
@@ -64,6 +115,20 @@ export class OpenWorldGolf {
   readonly tees: Float64Array;
   /** How many balls there are to draw, those on the mats among them. */
   shown = 0;
+  /** The cracked panes: where (x, y, z), the way (rad) each looks out, and the crowd second it was cracked at (-Infinity: none). */
+  readonly crackAt = new Float64Array(3 * CRACKS);
+  readonly crackYaw = new Float64Array(CRACKS);
+  readonly crackedAt = new Float64Array(CRACKS).fill(-Infinity);
+  /** How many panes are cracked now. */
+  cracked = 0;
+  /** By ball, the resident who hit it. */
+  private readonly golfer = new Int32Array(GOLF_BALLS).fill(-1);
+  /** By ball, the window (`windows`) it is on its way to; -1 for none. */
+  private readonly window = new Int16Array(GOLF_BALLS).fill(-1);
+  /** The windows a bad shot may find: x, y, z, the way out, a window. */
+  private readonly windows: Float64Array;
+  private readonly aim = new Float64Array(3);
+  private readonly targets: GolfTargets | null;
   /** The bend of each one's way, along x and z (m/s²). */
   private readonly bendX = new Float64Array(GOLF_BALLS);
   private readonly bendZ = new Float64Array(GOLF_BALLS);
@@ -79,8 +144,9 @@ export class OpenWorldGolf {
   private readonly school: number;
   private readonly map: OpenWorldMap;
 
-  constructor(map: OpenWorldMap) {
+  constructor(map: OpenWorldMap, targets: GolfTargets | null = null) {
     this.map = map;
+    this.targets = targets;
     const roofs = map.roofs?.map(({ roof }) => roof) ?? [];
     const site = rangeSiteOf(map.places, roofs);
     this.range = site === null ? -1 : map.places.findIndex((place) => place.name === PLACE_NAMES.range);
@@ -89,6 +155,7 @@ export class OpenWorldGolf {
     this.tees = tees;
     this.ahead = ahead;
     const school = map.places[this.school];
+    this.windows = windowsBeyond(map.places, this.school);
     this.toSchool = Float64Array.from(TEES, (_, tee) => (school === undefined ? Infinity : detAtan2(school.x - tees[3 * tee]!, school.z - tees[3 * tee + 2]!)));
   }
 
@@ -108,16 +175,67 @@ export class OpenWorldGolf {
       const { opensAt, openHours } = state.venues;
       const hour = hourOfDay(tickAt(struckAt(tee, swing)), state.startHour);
       const schoolDay = this.school >= 0 && hour >= opensAt[this.school]! - SCHOOL_MARGIN_HOURS && hour < opensAt[this.school]! + openHours[this.school]! + SCHOOL_MARGIN_HOURS;
-      this.strike(state.seed, tee, swing, schoolDay);
+      this.golfer[this.strike(state.seed, tee, swing, schoolDay)] = golfer;
     }
     this.advance(crowdSeconds);
   }
 
   /** The ball of swing `swing` on mat `tee` leaves it, `schoolDay` wide of the school; its number. */
   strike(seed: number, tee: number, swing: number, schoolDay: boolean): number {
+    const ball = this.freeBall();
+    const draw = (which: number): number => residentPick(seed, tee, STREAM.golf, -(swing * DRAWS + which) - 2, FINE) / FINE;
+    this.x[ball] = this.tees[3 * tee]!;
+    this.y[ball] = this.tees[3 * tee + 1]!;
+    this.z[ball] = this.tees[3 * tee + 2]!;
+    this.struck[ball] = struckAt(tee, swing);
+    this.flown[ball] = 0;
+    this.state[ball] = BALL.flies;
+    this.window[ball] = -1;
+    if (draw(4) * BAD_SHOT < 1 && this.find(ball, draw(5), draw(6))) this.slice(ball, draw(7) < 0.5 ? -SLICE : SLICE);
+    else this.drive(ball, tee, schoolDay, draw);
+    return ball;
+  }
+
+  /** A ball there is none of yet, or the oldest. */
+  private freeBall(): number {
     let ball = 0;
     for (let at = 0; at < GOLF_BALLS && this.state[ball] !== BALL.none; at++) if (this.state[at] === BALL.none || this.struck[at]! < this.struck[ball]!) ball = at;
-    const draw = (which: number): number => residentPick(seed, tee, STREAM.golf, -(swing * DRAWS + which) - 2, FINE) / FINE;
+    return ball;
+  }
+
+  /** What a bad shot finds, into `aim`: `what` says of which kind, `share` which one. */
+  private find(ball: number, what: number, share: number): boolean {
+    if (what >= FINDS.window && this.targets !== null) {
+      if (what < FINDS.car ? this.targets.standingCar(share, this.aim) : this.targets.person(share, this.aim)) return true;
+    }
+    const count = this.windows.length / WINDOW;
+    if (count === 0) return false;
+    const window = Math.floor(share * count);
+    this.window[ball] = window;
+    for (let axis = 0; axis < 3; axis++) this.aim[axis] = this.windows[window * WINDOW + axis]!;
+    return true;
+  }
+
+  /** Ball `ball` leaves so that a steady bend of `bend` m/s² brings it to `aim`. */
+  private slice(ball: number, bend: number): void {
+    const dx = this.aim[0]! - this.x[ball]!;
+    const dy = this.aim[1]! - this.y[ball]!;
+    const dz = this.aim[2]! - this.z[ball]!;
+    const far = hypot2(dx, dz);
+    const steepest = (BAD_RISE + Math.sqrt(BAD_RISE * BAD_RISE - 2 * GRAVITY * Math.min(0, dy))) / GRAVITY;
+    const steps = Math.ceil(Math.max(far / BAD_PACE, steepest) * FRAME_HZ);
+    const seconds = steps * STEP;
+    // What a steady pull adds to its way over that many whole steps (`fly`).
+    const pulled = (STEP * STEP * steps * (steps + 1)) / 2;
+    this.bendX[ball] = (bend * dz) / far;
+    this.bendZ[ball] = (-bend * dx) / far;
+    this.vx[ball] = (dx - this.bendX[ball]! * pulled) / seconds;
+    this.vy[ball] = (dy + GRAVITY * pulled) / seconds;
+    this.vz[ball] = (dz - this.bendZ[ball]! * pulled) / seconds;
+  }
+
+  /** Ball `ball` is driven out over the park from mat `tee`. */
+  private drive(ball: number, tee: number, schoolDay: boolean, draw: (which: number) => number): void {
     let way = this.ahead + (2 * draw(0) - 1) * ASIDE;
     const off = way - this.toSchool[tee]!;
     if (schoolDay && Math.abs(off) < CLEAR_OF_SCHOOL) way += off < 0 ? -CLEAR_OF_SCHOOL : CLEAR_OF_SCHOOL;
@@ -127,23 +245,36 @@ export class OpenWorldGolf {
     const bend = (schoolDay ? (off < 0 ? -1 : 1) * draw(3) : 2 * draw(3) - 1) * BEND;
     const sin = detSin(way);
     const cos = detCos(way);
-    this.x[ball] = this.tees[3 * tee]!;
-    this.y[ball] = this.tees[3 * tee + 1]!;
-    this.z[ball] = this.tees[3 * tee + 2]!;
     this.vx[ball] = speed * detCos(loft) * sin;
     this.vy[ball] = speed * detSin(loft);
     this.vz[ball] = speed * detCos(loft) * cos;
     this.bendX[ball] = bend * cos;
     this.bendZ[ball] = -bend * sin;
-    this.struck[ball] = struckAt(tee, swing);
-    this.flown[ball] = 0;
-    this.state[ball] = BALL.flies;
-    return ball;
+  }
+
+  /** The pane ball `ball` was on its way to cracks; the oldest crack is mended for it if there is no room. */
+  private crack(ball: number): void {
+    const window = this.window[ball]!;
+    let slot = 0;
+    for (let at = 1; at < CRACKS; at++) if (this.crackedAt[at]! < this.crackedAt[slot]!) slot = at;
+    const yaw = this.windows[window * WINDOW + 3]!;
+    this.crackAt[3 * slot] = this.windows[window * WINDOW]! + PROUD * detSin(yaw);
+    this.crackAt[3 * slot + 1] = this.windows[window * WINDOW + 1]!;
+    this.crackAt[3 * slot + 2] = this.windows[window * WINDOW + 2]! + PROUD * detCos(yaw);
+    this.crackYaw[slot] = yaw;
+    this.crackedAt[slot] = this.struck[ball]! + this.flown[ball]! * STEP;
+    this.targets?.cracked(this.crackAt[3 * slot]!, this.crackAt[3 * slot + 2]!, this.golfer[ball]!);
+    this.window[ball] = -1;
   }
 
   /** Flies every ball on to crowd second `seconds`, and takes away those that have lain long enough. */
   advance(seconds: number): void {
     this.shown = 0;
+    this.cracked = 0;
+    for (let at = 0; at < CRACKS; at++) {
+      if (seconds - this.crackedAt[at]! > MENDED_AFTER || seconds < this.crackedAt[at]!) this.crackedAt[at] = -Infinity;
+      else this.cracked++;
+    }
     for (let tee = 0; tee < TEES.length; tee++) this.shown += this.teed[tee]!;
     for (let ball = 0; ball < GOLF_BALLS; ball++) {
       if (this.state[ball] === BALL.none) continue;
@@ -174,11 +305,22 @@ export class OpenWorldGolf {
     _ray.dirY = this.vy[ball]! / speed;
     _ray.dirZ = this.vz[ball]! / speed;
     const wall = placeMet(this.map, _ray, speed * STEP, _wall);
-    const on = Math.min(speed * STEP, wall.along);
+    const free = Math.min(speed * STEP, wall.along);
+    const met = _ray.eyeY < LOW && this.targets !== null ? this.targets.meet(_ray, free, this.golfer[ball]!) : Infinity;
+    const on = Math.min(free, met);
     this.x[ball] = _ray.eyeX + _ray.dirX * on;
     this.y[ball] = _ray.eyeY + _ray.dirY * on;
     this.z[ball] = _ray.eyeZ + _ray.dirZ * on;
+    if (met < free) {
+      // Off somebody or a car: back the way it came, and down.
+      this.vx[ball] = -this.vx[ball]! * GRIP * BOUNCE;
+      this.vz[ball] = -this.vz[ball]! * GRIP * BOUNCE;
+      this.vy[ball] = 0;
+      this.straighten(ball);
+      return;
+    }
     if (wall.index >= 0) {
+      if (this.window[ball]! >= 0) this.crack(ball);
       this.offWall(ball, wall.index);
       return;
     }

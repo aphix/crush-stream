@@ -328,6 +328,8 @@ type NewsRow = Row & { readonly words: string; readonly fame: 1 | 2 | 3 | 4 | 5;
  */
 export const NEWS_KINDS = {
   hurtSomebody: { about: "a player ran down, shot or knocked out somebody", words: "hurt somebody near {place}", fame: 5, tone: "bad" },
+  golfPane: { about: "a golf ball off the roofs cracked a window", words: "cracked a window at {place} with a golf ball, and blames the wind", fame: 2, tone: "funny" },
+  golfHit: { about: "a golf ball off the roofs hit somebody", words: "hit somebody near {place} with a golf ball, and blames the wind", fame: 3, tone: "bad" },
 } as const satisfies Readonly<Record<string, NewsRow>>;
 
 /**
