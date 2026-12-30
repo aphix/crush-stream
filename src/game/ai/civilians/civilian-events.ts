@@ -54,8 +54,9 @@ import { slipLeash } from "./society-dog-walks.ts";
 import { clearCues } from "./society-cues.ts";
 import { isIdeaSubject } from "./society-ideas.ts";
 import { alarmAt, alarmAtKnock, callAmbulanceFor } from "./society-alarm.ts";
-import { LITTER, LITTER_COUNT, SERVICE_COUNT } from "./litter-table.ts";
+import { LITTER, LITTER_COUNT, SERVICE, SERVICE_COUNT } from "./litter-table.ts";
 import { dropLitter, litterNear, takeLitter } from "./society-litter.ts";
+import { breakUpLine } from "./society-ice-cream.ts";
 import { applyServiceOut, leaveCar } from "./society-outage.ts";
 import { isOutOfCar, OUT_HOW } from "./out-of-car.ts";
 import { applyOutOfCar } from "./society-out-of-car.ts";
@@ -313,7 +314,10 @@ function changeNamed(state: CityState, event: PendingEvent, tick: number): void 
     applyBust(state, subject, seconds);
     releaseFightPartner(state, subject);
   } else if (kind === EVENT_KIND.jaywalk) applyJaywalk(state, subject, seconds, tick);
-  else if (kind === EVENT_KIND.serviceOut) applyServiceOut(state, subject, seconds, tick);
+  else if (kind === EVENT_KIND.serviceOut) {
+    applyServiceOut(state, subject, seconds, tick);
+    if (subject % SERVICE_COUNT === SERVICE.iceCream) breakUpLine(state, tick);
+  }
   else if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) applyLitter(state, kind, subject, tick);
   else if (kind === EVENT_KIND.fell) applyFall(state, subject % WORD, metresOf(Math.floor(subject / WORD) % WORD), metresOf(Math.floor(subject / (WORD * WORD))), seconds, tick);
   else if (kind === EVENT_KIND.cuffed) slipLeash(state, subject % WORD, seconds, { x: spotXOf(subject), z: spotZOf(subject) });

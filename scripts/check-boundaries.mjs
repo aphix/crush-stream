@@ -378,6 +378,7 @@ const HOT = {
   "src/game/ai/openworld-traffic/ambulance.ts": ["step"],
   "src/game/ai/openworld-traffic/city-services.ts": ["step", "tend", "isDue", "reads", "aim", "advance", "goOn", "truckRound", "bringOut", "comeOut", "standUp", "retire", "putAway", "letGo", "table", "spot", "leavesAt", "unseen", "hasDriver"],
   "src/game/ai/civilians/city-transit.ts": ["readTruck", "readSweeper", "readRound", "sweptWay", "isBesideWay", "busRuns", "readCrew", "crewWalks", "truckTail"],
+  "src/game/ai/civilians/ice-cream-line.ts": ["goesForIceCream", "lineNode", "stopIndex", "stopAt", "wasThere", "readLine", "coneLeft"],
   "src/game/ai/civilians/society-bus.ts": ["goesByBus", "readBusStop", "stroll", "readAway", "timeAway", "setBusDoor", "setPlacePoint", "wayMetres", "walkAtStop", "isStillToCome"],
   "src/game/ai/civilians/society-litter.ts": ["tipBins", "sweepStreets", "litterNear", "takeAllNear"],
   "src/game/engine/engine-openworld-services.ts": ["hear", "dress", "strip", "collector"],

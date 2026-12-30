@@ -117,6 +117,21 @@ export class ServiceCars {
     for (let stop = 0; stop < stops.length; stop++) if (hypot2(x - stops[stop]!.x, z - stops[stop]!.z) < AT_STOP) state.busSeen[stop] = crowdSeconds;
   }
 
+  /** As `watchBus`, for the ice cream truck and those who queue at it (`CityState.iceSeen`). */
+  watchIceCream({ state, crowdSeconds }: CivilianCrowd, cars: readonly { readonly group: { readonly position: { readonly x: number; readonly z: number } } }[]): void {
+    if (state.transit === null || state.transit.iceCream.length === 0) return;
+    const { iceCream } = state.transit;
+    state.iceSeen ??= new Float64Array(iceCream.reduce((sum, round) => sum + round.stops.length, 0)).fill(-Infinity);
+    const car = cars[this.carOf[SERVICE.iceCream]!];
+    if (car === undefined) return;
+    const { x, z } = car.group.position;
+    let index = 0;
+    for (let round = 0; round < iceCream.length; round++) {
+      const { stops } = iceCream[round]!;
+      for (let stop = 0; stop < stops.length; stop++, index++) if (hypot2(x - stops[stop]!.x, z - stops[stop]!.z) < AT_STOP) state.iceSeen[index] = crowdSeconds;
+    }
+  }
+
   /** The rubbish truck's man as `crowd`'s clock has him; null while he rides, and while his truck is not at the stop. */
   collector(crowd: CivilianCrowd, cars: readonly { readonly group: { readonly position: { readonly x: number; readonly z: number } } }[]): CrewPose | null {
     const { transit, litter, startHour, startWeekday } = crowd.state;

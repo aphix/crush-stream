@@ -1393,6 +1393,7 @@ export class OpenWorldDirector {
     this.serviceCars.hear(crowd.eventLog());
     this.seatsShotAt.hear(crowd.eventLog(), crowd.crowdSeconds);
     this.serviceCars.watchBus(crowd, this.ports.cars());
+    this.serviceCars.watchIceCream(crowd, this.ports.cars());
     this.serviceArt?.update(this.ports.cars(), this.serviceCars.bodies, this.ray.eyeX, this.ray.eyeZ, this.garageDoor.open, crowd.crowdSeconds, this.traffic?.ambulanceBody() ?? this.stages.body, this.ambulanceState() === AMBULANCE.loading);
     this.sweeper.drawLitter(this.sweeperCar(), crowd.state.litter, crowd.walkers, wallDt, this.isGone, this.slideLitter, this.sweepUp);
     this.ports.garageDoor?.(this.garageDoor.open);

@@ -9,6 +9,7 @@ import type { SirenLamps } from "../vehicle/car-core.ts";
 import { GARAGE_DOOR } from "../world/openworld/garage-bay.ts";
 import { CANVAS_WHITE, canvasTexture } from "./lab-art.ts";
 import { CAR_STYLES } from "../vehicle/car-variants.ts";
+import { MINT, STRAWBERRY } from "./food-art.ts";
 import { box, cyl, painted, type Piece } from "./prefab-pieces.ts";
 
 /** Half the width (m) of the bodies put on the pickup's bed: a little over its walls'. */
@@ -26,11 +27,9 @@ const LENS_AMBER = 0x7a3a0c;
 const SWEEPER_YELLOW = 0xe0a81c;
 const SWEEPER_RIB = 0xb98814;
 const BRISTLE = 0x3a3d40;
-const ICE_CREAM_PINK = 0xf2b6c1;
 const ICE_CREAM_WHITE = 0xfbf3e4;
 const AWNING_RED = 0xd9506a;
 const WAFFLE = 0xc98a45;
-const MINT = 0xa9dcc3;
 const TOW_BLUE = 0x1f4f8f;
 const STEEL = 0x8b9299;
 const DOOR_STEEL = 0x9aa3a8;
@@ -133,14 +132,14 @@ function iceCreamBody(): Piece[] {
   const scoop = (radius: number, y: number, colour: number): Piece => [new THREE.SphereGeometry(radius, 12, 8).translate(0, y, -1.5), colour, MAT.PLASTIC];
   return [
     hull([[-0.62, 0.8], [-0.62, 2.1], [-0.74, 2.24], [-2.32, 2.24], [-2.42, 2.12], [-2.42, 0.8]], ICE_CREAM_WHITE, MAT.CAR_PAINT),
-    bothSides(-2.4, -0.64, 0.82, 1.04, ICE_CREAM_PINK, MAT.CAR_PAINT),
+    bothSides(-2.4, -0.64, 0.82, 1.04, STRAWBERRY, MAT.CAR_PAINT),
     [box(0.04, high - low, front - back, -HALF_WIDTH, (low + high) / 2, middle), HOPPER, MAT.RUBBER],
     [box(0.26, 0.04, front - back + 0.08, -HALF_WIDTH - 0.12, low, middle), STEEL, MAT.PAINTED_METAL],
     ...awning,
     [box(0.9, 0.5, 0.03, 0, 1.62, -2.42), GLASS, MAT.GLASS],
     [box(1.5, 0.12, 0.05, 0, 0.62, -2.38), STEEL, MAT.PAINTED_METAL],
     [cyl(0.17, 0.03, 2.2, 2.66, 10).translate(0, 0, -1.5), WAFFLE, MAT.PLASTIC],
-    scoop(0.21, 2.74, ICE_CREAM_PINK),
+    scoop(0.21, 2.74, STRAWBERRY),
     scoop(0.17, 2.97, MINT),
   ];
 }

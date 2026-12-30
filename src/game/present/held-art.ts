@@ -6,7 +6,7 @@ import { PREFAB } from "../world/constants.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { HELD, HELD_COUNT } from "../world/openworld/held-items.ts";
 import { STREET_KIT } from "../world/street-kit.ts";
-import { bagel, burger, fork, fries, groceries, hotDog, meal, PAPER, plate, sandwich, slice, wrapper } from "./food-art.ts";
+import { bagel, burger, cone, fork, fries, groceries, hotDog, meal, PAPER, plate, sandwich, slice, wrapper } from "./food-art.ts";
 import { box, cyl, painted, type Piece } from "./prefab-pieces.ts";
 import { streetKitPieces } from "./prefabs-street.ts";
 import { gunModel } from "./weapon-models.ts";
@@ -211,6 +211,7 @@ const SHAPES = new Map<number, () => THREE.BufferGeometry>([
   [HELD.groceries, () => painted(groceries())],
   [HELD.wrapper, () => painted(wrapper())],
   [HELD.fork, () => painted(fork())],
+  [HELD.cone, () => painted(cone())],
   [TABLEWARE.plate, () => painted(plate())],
   [TABLEWARE.meal, () => painted(meal())],
 ]);

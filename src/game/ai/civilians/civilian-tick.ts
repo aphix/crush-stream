@@ -4,6 +4,7 @@ import { DECISION_HZ, NEVER_TICK, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./ci
 import { applyReactionEvents, applySocietyEvents, completeEvents, reopenClosedPlaces } from "./civilian-events.ts";
 import { legPose } from "./civilian-leg.ts";
 import { decideResident } from "./civilian-plan.ts";
+import { hearJingle, leaveUnserved } from "./society-ice-cream.ts";
 import type { CityState } from "./civilian-state.ts";
 import { buildAnswer, type TickAnswer } from "./civilian-wire.ts";
 import { runAntic } from "./society-antics.ts";
@@ -71,6 +72,8 @@ function stepTick(state: CityState, tick: number): void {
   stepDogs(state, tick);
   tendDoors(state, tick);
   callIn(state, tick);
+  hearJingle(state, tick);
+  leaveUnserved(state, tick);
   decideDue(state, tick);
   completeEvents(state, tick);
   state.nextTick = tick + 1;

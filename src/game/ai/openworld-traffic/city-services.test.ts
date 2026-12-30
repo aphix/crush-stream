@@ -324,7 +324,7 @@ describe("given two hundred days of a city's own weather", () => {
   // mutation: sed -i 's/^const TOO_COLD = 0.5;/const TOO_COLD = 1;/' src/game/ai/civilians/ice-cream.ts
   // mutation: sed -i 's/^const EARLIEST = 15;/const EARLIEST = 13;/' src/game/ai/civilians/ice-cream.ts
   // mutation: sed -i 's/^const ROUND_OF_WEEKDAY = \[0, 1, 0, 1, 0, 1, 0\] as const;/const ROUND_OF_WEEKDAY = [1, 0, 1, 0, 1, 0, 1] as const;/' src/game/ai/civilians/ice-cream.ts
-  it("when the ice cream truck's days are read, then it is out on a third to a half of them, in the afternoon, never in the rain or the cold, and never due at a stop the rubbish truck stands at", () => {
+  it("when the ice cream truck's days are read, then it is out on a third to a half of them, in the afternoon, sets out in the dry, is in before people go in from the rain, never out in the cold, and never due at a stop the rubbish truck stands at", () => {
     const transit = buildCityTransit(map, 150);
     const [ice, truck] = [new TruckClock(), new TruckClock()];
     const sky = newWeather();
@@ -338,10 +338,11 @@ describe("given two hundred days of a city's own weather", () => {
         for (let minute = 0; minute < 24 * 60; minute += 5) {
           const seconds = day * 24 * 60 + minute;
           if (!readIceCream(city, seconds, ice)) continue;
-          wasOut = true;
           weatherAt(seed, seconds, "auto", sky);
+          if (!wasOut && sky.rain > 0.05) wrong.push(`day ${day}: set out in rain ${sky.rain.toFixed(2)}`);
+          wasOut = true;
           if (minute < 15 * 60 || minute > 21 * 60) wrong.push(`day ${day}: out at minute ${minute}`);
-          if (sky.rain > 0.05 || sky.cold > 0.5) wrong.push(`day ${day}: out in rain ${sky.rain.toFixed(2)}, cold ${sky.cold.toFixed(2)}`);
+          if (sky.rain > 0.2 || sky.cold > 0.5) wrong.push(`day ${day}: out in rain ${sky.rain.toFixed(2)}, cold ${sky.cold.toFixed(2)}`);
           const at = stands(transit.iceCream[ice.round]!, ice.since);
           if (at >= 0 && readTruck(transit, 0, 0, seconds, truck) && transit.rounds[truck.round]!.spots.includes(at)) wrong.push(`day ${day}: both at space ${at}`);
         }

@@ -86,6 +86,8 @@ const HELD_ITEMS = {
   wrapper: { ...DRINK, name: "Wrapper", ...against(0.028), use: "none", uses: 0, throwSpeed: 7, litter: "wrapper" },
   // The house's, with a bite on it; a player never has one, since he sits at no table.
   fork: { ...DRINK, name: "Fork", ...against(0.0175), use: "eat", uses: 8, throwSpeed: 9, litter: null },
+  // Eaten to the last bite: it leaves nothing.
+  cone: { ...DRINK, name: "Ice cream", ...against(0.022), use: "eat", uses: 5, throwSpeed: 9, litter: null },
 } as const satisfies Readonly<Record<string, HeldItem>>;
 
 type HeldName = keyof typeof HELD_ITEMS;
