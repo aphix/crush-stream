@@ -31,7 +31,7 @@ describe("given somebody drawn a quarter of the way through a step", () => {
     expect(drawn.yaw).toBeCloseTo(1.1, 5);
     expect(drawn.stride).toBeCloseTo(5.05, 5);
     expect(drawn.feetY).toBeCloseTo(0.15, 5);
-    expect([given.x, given.z, given.yaw, given.stride, given.feetY]).toEqual([10.04, 20.08, 1.4, 5.2, 0.3].map(Math.fround));
+    for (const [key, left] of [["x", 10.04], ["z", 20.08], ["yaw", 1.4], ["stride", 5.2], ["feetY", 0.3]] as const) expect(given[key], key).toBe(Math.fround(left));
   });
 
   // mutation: sed -i 's/ - wrapPi(now.yaw\[row\]! - was.yaw\[row\]!) \* left;/ - (now.yaw[row]! - was.yaw[row]!) * left;/' src/game/present/crowd-between.ts

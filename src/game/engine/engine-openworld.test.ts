@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { BODY_KIND, makeBodyFrame } from "../net/body-codec.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
+import { FRAME_HZ, QUIET_HZ } from "../kernel/constants.ts";
 import { describe, expect, it, vi } from "vitest";
 import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
 import { carAtWalker, FRAME_SECONDS, newCrowd, shownResident, stepUntilShown } from "../ai/civilians/civilian-crowd.test-util.ts";
@@ -366,14 +367,14 @@ describe("given a host's screen of 60 frames a second over a sim of 80 steps", (
     vi.spyOn(director["auto"]!, "aim").mockImplementation(() => (aimed.push(read(tables.people.poses), read(tables.cops.poses)), true));
     const left: Read[][] = [];
     for (let frame = 1; frame <= frames; frame++) {
-      while (simmed < frame / 60 - 1e-9) {
-        director.step(1 / 80);
-        simmed += 1 / 80;
+      while (simmed < frame / FRAME_HZ - 1e-9) {
+        director.step(1 / QUIET_HZ);
+        simmed += 1 / QUIET_HZ;
       }
-      share = 1 - (simmed - frame / 60) * 80;
+      share = 1 - (simmed - frame / FRAME_HZ) * QUIET_HZ;
       const stepped = [read(tables.people.poses), read(tables.cops.poses)];
-      director.aimAuto(camera, NO_SOLIDS, 1 / 60, NO_ORBIT);
-      director.frame(1 / 60);
+      director.aimAuto(camera, NO_SOLIDS, 1 / FRAME_HZ, NO_ORBIT);
+      director.frame(1 / FRAME_HZ);
       left.push([...stepped, read(tables.people.poses), read(tables.cops.poses)]);
     }
     director.stop();
