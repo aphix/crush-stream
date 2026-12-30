@@ -1,6 +1,7 @@
 import { hypot3 } from "../kernel/physics-core.js";
 import { epicenterOn, epicenterValues } from "../deform/epicenter.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
+import { activeGround } from "../world/ground.ts";
 import { FLIGHT } from "../vehicle/car-flight.ts";
 import { LOOSE_BODIES, LOOSE_STATE_MAX, PART_STATE } from "../vehicle/part-state.ts";
 import { CLASSES, carClass } from "../vehicle/vehicle-classes.ts";
@@ -29,6 +30,8 @@ import {
   type ClipKnock,
   type ClipPartStir,
   type ClipPartHit,
+  MAX_SLICKS,
+  type ClipSlick,
   type ClipStrike,
   type ClipStir,
   type HighlightClip,
@@ -250,6 +253,10 @@ export class CrashRecorder {
   /** The open run of each body (car × `LOOSE_BODIES` + body): the one `endStep` extends if the body is stirred in the slice after its end. */
   private readonly bodyRuns: (BodyStir | null)[] = Array.from({ length: MAX_CARS * LOOSE_BODIES }, () => null);
   /** The race's slices so far (each step runs `shape + 1`), and the count at each ring step's start. */
+  /** The ground's grip as of the last step begun, at each keyframe, and every change of it. */
+  private slick = 1;
+  private readonly keySlick = new Float64Array(KEY_SLOTS);
+  private readonly slickLog: ClipSlick[] = [];
   private sliceCount = 0;
   private readonly sliceAt = new Uint32Array(RING);
   /**
@@ -294,6 +301,8 @@ export class CrashRecorder {
     this.partHitLog.length = 0;
     this.bodyStirs.length = 0;
     this.bodyRuns.fill(null);
+    this.slick = activeGround().slick;
+    this.slickLog.length = 0;
     this.sliceCount = 0;
     this.alive.fill(1);
     this.tracked = 0;
@@ -358,6 +367,9 @@ export class CrashRecorder {
     const prev = s.count;
     s.count = n;
     s.time = this.time;
+    const { slick } = activeGround();
+    if (slick !== this.slick) this.slickLog.push({ step: this.step, slick });
+    this.slick = slick;
     let placed = 0;
     let shot = 0;
     for (let i = 0; i < n; i++) {
@@ -387,6 +399,7 @@ export class CrashRecorder {
       this.keySquad.set(this.squadNow, slot * this.squadNow.length);
     }
     this.keyVip[slot] = this.vipCar;
+    this.keySlick[slot] = slick;
     let wrecks = 0;
     for (let i = 0; i < n; i++) if (keyframeSolver(cars[i]!)) wrecks |= 1 << i;
     this.keyWreck[slot] = wrecks >>> 0;
@@ -419,7 +432,7 @@ export class CrashRecorder {
       inp[o] = Math.round(tx) & 255;
       inp[o + 1] = Math.round(sx) & 255;
       inp[o + 2] = Math.round(bx);
-      inp[o + 3] = (d.ebrake ? 1 : 0) | (d.boost ? 2 : 0) | (this.draft[i] ? 4 : 0) | (d.neutral ? 8 : 0) | (c.ghost ? 16 : 0);
+      inp[o + 3] = (d.ebrake ? 1 : 0) | (d.boost ? 2 : 0) | (this.draft[i] ? 4 : 0) | (d.neutral ? 8 : 0) | (c.ghost ? 16 : 0) | (d.feathers ? 32 : 0);
       this.draft[i] = 0;
       const alive = c.deform.drivetrainAlive ? 1 : 0;
       // A traffic or police car's death counts only where an impact would join a cluster a racer's hit opened.
@@ -440,6 +453,7 @@ export class CrashRecorder {
     this.step++;
     this.sliceCount += shape + 1;
     while (this.stirred.length > 0 && this.stirred[0]!.step <= this.step - RING) this.stirred.shift();
+    while (this.slickLog.length > 0 && this.slickLog[0]!.step <= this.step - RING) this.slickLog.shift();
     while (this.squadLog.length > 0 && this.squadLog[0]!.step <= this.step - RING) this.squadLog.shift();
     while (this.vipLog.length > 0 && this.vipLog[0]!.step <= this.step - RING) this.vipLog.shift();
     if (this.step % RING === 0) this.dropOldBodyStirs();
@@ -967,6 +981,8 @@ export class CrashRecorder {
       stirs,
       partStirs,
       partHits,
+      slick: this.keySlick[slot]!,
+      slicks: this.slickLog.filter((x) => x.step > start && x.step < this.step).slice(0, MAX_SLICKS).map((x) => ({ step: x.step - start, slick: x.slick })),
       strikes,
       squad,
       vip,

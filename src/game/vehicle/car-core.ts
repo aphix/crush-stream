@@ -33,6 +33,7 @@ import {
   bumperMaterialId,
   glassMaterial,
   type GlassLook,
+  GLASS_SNOW_STEPS,
   makePaintMaterial,
   makeSirenMaterial,
   type LampKind,
@@ -103,7 +104,7 @@ const AIR_SPIN_TAU = 1.5;
 /** A driven wheel in the air winds up under full throttle at this rate (rad/s²): unloaded, a little. */
 const AIR_SPIN_UP = 8;
 /** The drive a built car has (`CarCore.drive`). `-0`: doubles from construction; each field's first fractional write mid-race deoptimised applyDrive for seconds. */
-const DRIVE_AT_REST = { throttle: -0, steer: -0, brake: -0, ebrake: false, boost: false, neutral: false, spin: -0, spinSpeed: -0, lock: -0, slide: -0, drift: -0, hold: -0, ebrakeK: -0, boostK: -0 };
+const DRIVE_AT_REST = { throttle: -0, steer: -0, brake: -0, ebrake: false, boost: false, neutral: false, feathers: false, spin: -0, spinSpeed: -0, lock: -0, slide: -0, drift: -0, hold: -0, ebrakeK: -0, boostK: -0 };
 
 export interface CarPaint {
   body: number;
@@ -662,6 +663,10 @@ export abstract class CarCore {
   sirenLamps: SirenLamps | null = null;
   private sirensOn = false;
   private sirenLit = 0;
+  /** How much snow stands on it (0 to 1), read by all its paints; drawing only (`setStandingSnow`). */
+  readonly standingSnow = { value: 0 };
+  /** The same of its panes, in steps (`glassMaterial`). */
+  private paneSnow = 0;
 
   constructor(paint: CarPaint, world: THREE.Scene, onGlass: GlassBurst | null = null, style: CarStyleId = "sedan") {
     this.paint = paint;
@@ -672,8 +677,8 @@ export abstract class CarCore {
     this.group.name = paint.name;
 
     const livery = this.style.livery;
-    this.bodyMat = makePaintMaterial(livery?.body ?? paint.body, this.style.paintFinish);
-    const doorMat = livery ? makePaintMaterial(livery.doors, this.style.paintFinish) : this.bodyMat;
+    this.bodyMat = makePaintMaterial(livery?.body ?? paint.body, this.style.paintFinish, this.standingSnow);
+    const doorMat = livery ? makePaintMaterial(livery.doors, this.style.paintFinish, this.standingSnow) : this.bodyMat;
     const bodyGeo = ownGeometry(this.style, "body");
     this.regions = panelRegions(this.style, bodyGeo);
     this.body = new THREE.Mesh(bodyGeo, this.bodyMat);
@@ -1280,7 +1285,16 @@ export abstract class CarCore {
 
   protected wearGlass(g: GlassPane, look: GlassLook): void {
     g.look = look;
-    g.mesh.material = glassMaterial(look, g.tint);
+    g.mesh.material = glassMaterial(look, g.tint, this.paneSnow);
+  }
+
+  /** `share` (0 to 1) of a full cap of snow stands on it. */
+  setStandingSnow(share: number): void {
+    this.standingSnow.value = share;
+    const step = Math.round(share * GLASS_SNOW_STEPS);
+    if (step === this.paneSnow) return;
+    this.paneSnow = step;
+    for (let at = 0; at < this.glassPanes.length; at++) this.wearGlass(this.glassPanes[at]!, this.glassPanes[at]!.look);
   }
 
   /** The paints (sRGB) a style's body-colour parts take (`finish` "body"): the grille the body's, the mirror caps the doors'. */

@@ -13,6 +13,7 @@ import { CAR_MATERIAL_ENV_GLSL, MATERIAL_STRENGTH, MATERIAL_STRENGTH_GLSL } from
 import type { BodyStyle } from "./car-variants.ts";
 import { carTone, type Tone } from "./car-tones.ts";
 import { NodePatch, patchMaterial } from "./material-seam.ts";
+import { standSnowOn } from "./standing-snow.ts";
 
 /** The shared car textures and materials (paint, tone grid, glass, crack map, lamp mask) and the multi-tone part helpers; the small parts built on them are in `part-geometry.ts`. */
 
@@ -184,19 +185,24 @@ export function drawClassOf(m: THREE.Material): number {
 /** The platform paint's finish: a glossy base under a sharp clear coat. A style's `paintFinish` replaces it. */
 const PAINT_FINISH = { roughness: 0.42, clearcoat: 0.72, clearcoatRoughness: 0.24 } as const;
 
-export function makePaintMaterial(color: number, finish: NonNullable<BodyStyle["paintFinish"]> = PAINT_FINISH): THREE.MeshPhysicalMaterial {
+/** A car's paint; `snow`: how much stands on that car, shared by all its paints. */
+export function makePaintMaterial(color: number, finish: NonNullable<BodyStyle["paintFinish"]> = PAINT_FINISH, snow: { value: number } = { value: 0 }): THREE.MeshPhysicalMaterial {
   return classed(
     applyFinish(
       withPrimer(
         capHighlights(
-          new THREE.MeshPhysicalMaterial({
-            color,
-            metalness: 0.2,
-            roughness: finish.roughness,
-            clearcoat: finish.clearcoat,
-            clearcoatRoughness: finish.clearcoatRoughness,
-            side: THREE.FrontSide,
-          }),
+          standSnowOn(
+            new THREE.MeshPhysicalMaterial({
+              color,
+              metalness: 0.2,
+              roughness: finish.roughness,
+              clearcoat: finish.clearcoat,
+              clearcoatRoughness: finish.clearcoatRoughness,
+              side: THREE.FrontSide,
+            }),
+            "paint",
+            snow,
+          ),
         ),
       ),
       "paint",
@@ -432,7 +438,7 @@ export const GLASS_COLOR = 0x1a2832;
 
 export function makeGlassMaterial(): THREE.MeshStandardMaterial {
   return withGlassTone(
-    new THREE.MeshStandardMaterial({
+    standSnowOn(new THREE.MeshStandardMaterial({
       color: GLASS_COLOR,
       metalness: 0.18,
       roughness: 0.08,
@@ -443,7 +449,7 @@ export function makeGlassMaterial(): THREE.MeshStandardMaterial {
       // only doubled the draws and re-resolved the program twice per pane per frame.
       forceSinglePass: true,
       depthWrite: true,
-    }),
+    }), "glass"),
   );
 }
 
@@ -454,6 +460,8 @@ const GLASS_LOOKS = {
   clear: { opacity: 0.78, roughness: 0.06 },
   cracked: { opacity: 0.55, roughness: 0.32 },
 } as const satisfies Record<GlassLook, { opacity: number; roughness: number }>;
+/** A pane carries snow in so many steps from none to a full cap. */
+export const GLASS_SNOW_STEPS = 4;
 const glassByLook = new Map<string, THREE.MeshStandardMaterial>();
 /** A privacy pane's colour this much darker (linear): the cargo behind dark-tinted rear glass reads dim, as in the references. */
 export const PRIVACY_SHADE = 0.3;
@@ -496,10 +504,10 @@ function withGlassTone<T extends THREE.MeshStandardMaterial>(m: T): T {
  * The one material every pane in `look` and `color` wears: a pane changes look by changing material, never by editing its own,
  * so a car's six panes and every other car's share it (the renderer re-sends a material's uniforms each time the draw
  * changes material, and a car's panes were six copies of one). Privacy panes and the black frit band are per-vertex
- * (`GLASS_ATTRIBUTE`), so they wear it too. Never edit what this returns.
+ * (`GLASS_ATTRIBUTE`), so they wear it too. Never edit what this returns. `snow`: how much stands on it, of `GLASS_SNOW_STEPS`.
  */
-export function glassMaterial(look: GlassLook, color: number = GLASS_COLOR): THREE.MeshStandardMaterial {
-  const key = `${look}:${color}`;
+export function glassMaterial(look: GlassLook, color: number = GLASS_COLOR, snow = 0): THREE.MeshStandardMaterial {
+  const key = `${look}:${color}:${snow}`;
   let m = glassByLook.get(key);
   if (m === undefined) {
     m = makeGlassMaterial();
@@ -507,6 +515,8 @@ export function glassMaterial(look: GlassLook, color: number = GLASS_COLOR): THR
     m.opacity = GLASS_LOOKS[look].opacity;
     m.roughness = GLASS_LOOKS[look].roughness;
     if (look === "cracked") m.map = getCrackMap();
+    m.userData.standing.value = snow / GLASS_SNOW_STEPS;
+    m.userData.standingRim.value = 1;
     m.userData.shared = true;
     glassByLook.set(key, m);
   }
