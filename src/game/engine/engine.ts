@@ -895,11 +895,19 @@ export class CrashEngine extends EngineGarage {
     this.aimMirror();
   }
 
-  /** WebGPU: the street for the watched car's paint, chrome and glass, where the tier mirrors it. A phone's High keeps the sky alone: the mirror's quarter of a millisecond is a desktop's. */
+  /** WebGPU: the street for paint, chrome, glass and wet ground, where the tier mirrors it. A phone's High keeps the sky alone: the mirror's quarter of a millisecond is a desktop's. */
   private aimMirror(): void {
     const { tier } = this.cine;
     const shown = tier === "ultra" || (tier === "high" && !this.stage.phone);
-    this.webgpu?.mirror.aim(this.reflections ? this.race.courseGroup : null, this.watchedCar()?.group.position ?? null, shown);
+    this.webgpu?.mirror.aim(this.reflections ? this.race.courseGroup : null, this.mirrorFocus(), shown);
+  }
+
+  /** The ground under what the shot shows: a street mirrored from anywhere else, as from the parked car of a player on foot, shows houses that do not stand there. Null: a reel between two clips. */
+  private mirrorFocus(): THREE.Vector3 | null {
+    if (this.highlights.playing) return this.watchedCar()?.group.position ?? null;
+    const { x, y, z } = this.shadeFocus();
+    const floor = activeGround().heightAt(x, z, y);
+    return _p.set(x, floor === NO_FLOOR ? y : floor, z);
   }
 
   /** The open world's dummies' world as the bodies see it, shared by the bodies and the walker's host drag. */
@@ -1355,7 +1363,7 @@ export class CrashEngine extends EngineGarage {
 
   /** The open world's traffic car put away far off the course: hidden, still, and not simulated (`EPICENTER.storedSkip`). */
   private storeTrafficCar(car: DeformableCar, id: number, atOnce = false): void {
-    // A wreck towed away goes first, as the wreck it is; `fadeFrame` stores it once it has gone.
+    // A wreck towed away goes first, as the wreck it is; `storeCleared` stores it once it has gone.
     if (!atOnce && car.crashed && car.group.visible && this.carFades.clear(id, car)) return;
     car.stored = true;
     car.group.visible = false;
@@ -1748,11 +1756,15 @@ export class CrashEngine extends EngineGarage {
     this.fadeDoors.begin();
     if (!this.race.active || this.highlights.playing) this.carFades.forget();
     else if (this.carFades.frame(this.live(), wallDt, this.camera.position, this.seat.mode === "drive" && !this.autoCamOn ? this.seat.carIndex : -1, this.dueIn)) this.blink();
-    const cars = this.live();
-    for (let id = 0; id < cars.length; id++) if (this.carFades.isCleared(id)) this.storeTrafficCar(cars[id]!, id, true);
     this.ragdolls.fadeFrame(wallDt, this.fadeDoors);
     if (this.showOpenWorld) this.openWorld.fadeFrame(wallDt, this.fadeDoors);
     this.fadeDoors.end();
+  }
+
+  /** The wrecks that have gone are put away: once the frame has given every car its own pose back, or that would stand them, whole again, where they were towed from. */
+  private storeCleared(): void {
+    const cars = this.live();
+    for (let id = 0; id < cars.length; id++) if (this.carFades.isCleared(id)) this.storeTrafficCar(cars[id]!, id, true);
   }
 
   /** The cars the wheel, lamp and part batches draw (instanced, not meshes of the car): the field's, the podium's own while it stands (it hides the field), and the showcase's set in its scene. */
@@ -2609,6 +2621,7 @@ export class CrashEngine extends EngineGarage {
     this.renderMs = performance.now() - drawAt;
     this.tierWorkMs = takeTierWork();
     this.blend.restore();
+    this.storeCleared();
     this.race.readFinish(); // after the restore: the blend draws skins between two steps, and the finish keeps the sim's
     this.hudAcc += wallDt;
     if (this.hudAcc > (this.clock.timeScale < 0.5 ? 0.05 : 0.12)) {
