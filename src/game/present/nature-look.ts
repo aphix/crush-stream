@@ -10,7 +10,7 @@ export const LEAF_NODE_PATCH = new NodePatch("leaf-material");
 export const LEAF_DEPTH_NODE_PATCH = new NodePatch("leaf-shadow-depth");
 
 /**
- * The one material of rocks, trees, palms and bushes: the flat-shaded vertex-colour look of `plain` plus a shader chunk that keeps a few reused meshes from reading as copies. Per pixel, from the world
+ * The one material of rocks and bushes, and what every tree's leaf material is built on: the flat-shaded vertex-colour look of `plain` plus a shader chunk that keeps a few reused meshes from reading as copies. Per pixel, from the world
  * position (no textures): a noise tint (fine grain, and a patch-wide warm or cool shift so a clump agrees with itself), dust or moss on the upward faces, and a darkening toward the foot.
  */
 
@@ -19,7 +19,7 @@ export const GRAIN_CELL = 1.6;
 export const PATCH_CELL = 38;
 export const GRAIN_BRIGHT = 0.18;
 export const PATCH_HUE = 0.16;
-/** Dust (pale, sun-bleached) and moss (green) on a face turned up by `COVER_FROM` to `COVER_TO` of the normal's y, the most of the colour it takes on stone and on leaves, and the noise's share in the edge. */
+/** Dust (pale, sun-bleached) and moss (green) on a face turned up by `COVER_FROM` to `COVER_TO` of the normal's y, the most of the colour it takes on grey stone and on what has a colour of its own, and the noise's share in the edge. Leaves and a bed's bare soil take none, by their class: pale dust doubles a dark green's brightness. */
 export const DUST = [0.66, 0.58, 0.44] as const;
 export const MOSS = [0.3, 0.42, 0.18] as const;
 export const COVER_FROM = 0.55;
@@ -61,6 +61,7 @@ if (uNatureLook > 0.5) {
   diffuseColor.rgb *= (1.0 + ${GRAIN_BRIGHT.toFixed(2)} * (natureGrain - 0.5)) * vec3(1.0 + ${PATCH_HUE.toFixed(2)} * (naturePatch - 0.5), 1.0, 1.0 - ${PATCH_HUE.toFixed(2)} * (naturePatch - 0.5));
   float natureChroma = max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b) - min(min(diffuseColor.r, diffuseColor.g), diffuseColor.b);
   float natureCover = smoothstep(${COVER_FROM.toFixed(2)}, ${COVER_TO.toFixed(2)}, natureUp.y + ${COVER_BREAKUP.toFixed(2)} * (natureGrain - 0.5)) * mix(${COVER_STONE.toFixed(2)}, ${COVER_LEAF.toFixed(2)}, smoothstep(0.04, 0.16, natureChroma));
+  if (int(vMaterialAttribute + 0.5) == ${MAT.CONIFER_FOLIAGE} || int(vMaterialAttribute + 0.5) == ${MAT.HAY}) natureCover = 0.0;
   diffuseColor.rgb = mix(diffuseColor.rgb, mix(${vec3(DUST)}, ${vec3(MOSS)}, smoothstep(0.4, 0.6, naturePatch)) * (0.7 + 0.6 * natureGrain), natureCover);
 }
 diffuseColor.rgb *= natureShade;`;
@@ -84,7 +85,7 @@ float natureNoise(vec2 p) {
   return mix(mix(natureHash(i), natureHash(i + ivec2(1, 0)), f.x), mix(natureHash(i + ivec2(0, 1)), natureHash(i + ivec2(1, 1)), f.x), f.y);
 }`;
 
-/** Rocks, trees, palms and bushes in this one class so a `clone()` (the track art's per-draw-kind copies) keeps the patch: the hook is installed by the constructor, which `copy` does not touch. */
+/** Rocks and bushes in this one class so a `clone()` (the track art's per-draw-kind copies) keeps the patch: the hook is installed by the constructor, which `copy` does not touch. */
 export class NatureMaterial extends THREE.MeshStandardMaterial {
   constructor() {
     super({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0.05 });
@@ -108,19 +109,27 @@ export class NatureMaterial extends THREE.MeshStandardMaterial {
 export const LEAF_CELL = 0.42;
 export const LEAF_DARK = 0.7;
 export const LEAF_BRIGHT = 1.15;
+/** Bark flakes: patches this wide and tall (m), their edge over this band of the noise (0 to 1), and what the bark's colour is multiplied by inside one and between them. */
+export const BARK_FLAKE = { across: 0.2, tall: 0.42, from: 0.42, to: 0.58, dark: [0.66, 0.7, 0.62], light: [1.14, 1.12, 1.1] } as const;
 /** A leaf card's atlas cuts it at this alpha. */
 export const LEAF_ALPHA_TEST = 0.45;
 
-/** The leaf clump pattern at a world point (0-1): value noise over two planes. Needs `natureNoise`. */
+/** The leaf clump pattern and the bark's flakes at a world point (0-1), each value noise over two planes; the flakes' two stand upright and cross, so one of them runs round every side of a trunk. Needs `natureNoise`. */
 const LEAF_FUNCTIONS = /* glsl */ `
 float leafClumpAt(vec3 world) {
   vec3 p = world / ${LEAF_CELL.toFixed(2)};
   return 0.5 * natureNoise(p.xz + 0.71 * p.y) + 0.5 * natureNoise(1.9 * p.zy + 3.1);
+}
+float barkFlakeAt(vec3 world) {
+  vec3 p = world / vec3(${BARK_FLAKE.across.toFixed(2)}, ${BARK_FLAKE.tall.toFixed(2)}, ${BARK_FLAKE.across.toFixed(2)});
+  return 0.5 * natureNoise(vec2(p.x + p.z, p.y)) + 0.5 * natureNoise(vec2(p.x - p.z, 1.9 * p.y + 3.1));
 }`;
 
-/** Leaf fragments: clumps of light and dark leaves. */
+/** Leaf fragments: clumps of light and dark leaves; bark fragments, where the tier draws the detail: flakes. Before the normal's chunks, which lay the snow over them. */
 const LEAF_FRAGMENT = /* glsl */ `if (int(vMaterialAttribute + 0.5) == ${MAT.CONIFER_FOLIAGE}) {
   diffuseColor.rgb *= mix(${LEAF_DARK.toFixed(2)}, ${LEAF_BRIGHT.toFixed(2)}, leafClumpAt(vNatureWorld));
+} else if (uNatureLook > 0.5 && int(vMaterialAttribute + 0.5) == ${MAT.TREE_BARK}) {
+  diffuseColor.rgb *= mix(${vec3(BARK_FLAKE.dark)}, ${vec3(BARK_FLAKE.light)}, smoothstep(${BARK_FLAKE.from.toFixed(2)}, ${BARK_FLAKE.to.toFixed(2)}, barkFlakeAt(vNatureWorld)));
 }`;
 /** The leaf atlas cuts leaf fragments only: bark, soil and the pit keep full alpha whatever their uv. */
 const LEAF_MAP = /* glsl */ `#ifdef USE_MAP
@@ -130,7 +139,7 @@ if (int(vMaterialAttribute + 0.5) == ${MAT.CONIFER_FOLIAGE}) diffuseColor *= tex
 const LEAF_NORMAL = THREE.ShaderChunk.normal_fragment_begin.replace("normal *= faceDirection;", `if (int(vMaterialAttribute + 0.5) != ${MAT.CONIFER_FOLIAGE}) normal *= faceDirection;`);
 
 /**
- * The street trees' one material: the nature look, smooth-shaded, two-sided, its leaves in clumps of light and dark and cut by the leaf atlas's alpha, so sky and limbs show through.
+ * The trees' one material, a street's, a course's and the palms': the nature look, smooth-shaded, two-sided, its leaves in clumps of light and dark and cut by the leaf atlas's alpha, so sky and limbs show through.
  * Its shadow is cut the same way (`leafDepth`). Needs the surface tag (`tagMaterial`): the leaf class comes from it.
  */
 export class LeafMaterial extends NatureMaterial {
@@ -146,8 +155,7 @@ export class LeafMaterial extends NatureMaterial {
         shader.fragmentShader = shader.fragmentShader
           .replace("void main() {", `${LEAF_FUNCTIONS}\nvoid main() {`)
           .replace("#include <map_fragment>", LEAF_MAP)
-          .replace("#include <normal_fragment_begin>", LEAF_NORMAL)
-          .replace("#include <lights_physical_fragment>", `${LEAF_FRAGMENT}\n#include <lights_physical_fragment>`);
+          .replace("#include <normal_fragment_begin>", `${LEAF_FRAGMENT}\n${LEAF_NORMAL}`);
       },
       key: () => "leaf-look",
       node: LEAF_NODE_PATCH,

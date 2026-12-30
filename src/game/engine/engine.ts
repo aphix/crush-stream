@@ -33,6 +33,7 @@ import { FX_TIERS } from "../present/engine-post.ts";
 import { SKY_MODES } from "../present/sky-dome.ts";
 import { sceneryShare } from "./scenery-share.ts";
 import { CarFades } from "../present/car-fades.ts";
+import { CarSnow } from "../present/car-snow.ts";
 import { FadeDoors } from "../present/fade-doors.ts";
 import { AutoFx, deviceClass, gpuRenderer, type DeviceClass } from "../present/auto-fx.ts";
 import { PHONE_LEVEL } from "../present/car-detail.ts";
@@ -153,7 +154,7 @@ import { FleetRamps } from "../scenes/fleet-ramps.ts";
 import { Corkscrew } from "../scenes/corkscrew.ts";
 import { TraceRecorder } from "./engine-trace.ts";
 import { snapshotAiCar } from "../match/derby.ts";
-import { LampLights, lampPoolFor } from "../vehicle/lamp-lights.ts";
+import { HEAD, LampLights, lampPoolFor, STREET_REACH } from "../vehicle/lamp-lights.ts";
 import { applyDrive, carRuns, COAST, idleDrive, type DriveInput } from "../vehicle/car-drive.ts";
 import { applyAiDrive } from "../ai/input-fade.ts";
 import { makeDerbyArena, WinnerSpot } from "../scenes/derby-arena.ts";
@@ -205,6 +206,8 @@ const _actorSpot: ActorPlace = { x: 0, y: 0, z: 0, heading: 0, velocityX: 0, vel
 const _actorMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
 const _n = new THREE.Vector3();
 const _p = new THREE.Vector3();
+/** Ahead of a free eye the sun's shadow box stands at most this share of its half width: the rest of it is behind the eye, for what casts into the picture. */
+const SHADE_AHEAD = 0.75;
 const _ownMotion: BodyMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0 };
 /** The seat table of every scene but the open world: nobody sits in it. */
 const NOBODY_SEATED = new SeatTable();
@@ -348,6 +351,7 @@ export class CrashEngine extends EngineGarage {
   private readonly riders: SeatRiders;
   readonly pace = new SimPacer(true);
   private readonly blend = new PoseBlend();
+  private readonly carSnow = new CarSnow(MAX_CARS);
   /** What a crashed car nobody drives rolls on: its drive's idle pedals (engine braking, the test world's IDLE). */
   private readonly wreckCoast = idleDrive();
   /** The car its player left on foot stands on its brakes, as a driver with his foot on the pedal does: no rule sees an empty seat. */
@@ -1163,6 +1167,7 @@ export class CrashEngine extends EngineGarage {
           if (carriesWreck(parked)) {
             this.handedOver.read(parked);
             this.handedOver.lay(this.live()[to]!);
+            this.live()[to]!.setPaintRoughness(parked.lookMeshes().bodyPaint.roughness);
           }
           this.desk.carBecomes(from, to);
         },
@@ -1201,6 +1206,7 @@ export class CrashEngine extends EngineGarage {
         const shells = new ServiceShells();
         const roller = new RollerDoor();
         this.scene.add(pieces.mesh, shells.waiting, roller.mesh);
+        applyCarFinish(shells.waiting, finishForTier(this.cine.tier));
         this.queueWarm();
         return {
           update: (cars, carOf, eyeX, eyeZ, door, seconds, ambulance, loading) => {
@@ -1245,7 +1251,7 @@ export class CrashEngine extends EngineGarage {
     },
   );
 
-  /** Whether course `trackId`'s art draws the far scenery clumps: a desktop at the full scenery share. A phone, and the course's load for the ragdoll worker, leave them out. */
+  /** Whether course `trackId`'s art draws the far scenery clumps and what stands past it (`environment.beyond`): a desktop at the full scenery share. A phone, and the course's load for the ragdoll worker, leave them out. */
   private drawsFar(trackId: string): boolean {
     const desktop = this.deviceClass === "desktop";
     return desktop && sceneryShare(trackId, this.cine.tier, desktop) >= 1;
@@ -1474,7 +1480,7 @@ export class CrashEngine extends EngineGarage {
       hooked: (index) => this.tether.ties(index),
       buildArt: (track, placed, drawn, arm) => {
         this.queueWarm();
-        const art = new TrackArt(track, placed, this.stage, thinScenery(drawn, sceneryShare(track.id, this.cine.tier, this.deviceClass === "desktop"), this.drawsFar(track.id)), reliefForTier(this.cine.tier, this.cine.marks.phone), this.deviceClass !== "desktop");
+        const art = new TrackArt(track, placed, this.stage, thinScenery(drawn, sceneryShare(track.id, this.cine.tier, this.deviceClass === "desktop"), this.drawsFar(track.id)), reliefForTier(this.cine.tier, this.cine.marks.phone), this.deviceClass !== "desktop", this.drawsFar(track.id));
         this.ragdolls.setCourse(track, placed, art.props, arm);
         art.props?.pressInto(this.cine.marks.props);
         this.drawnFloor = track.id === OPENWORLD_ID ? new DrawnFloor(art.sceneryPlaced, openWorldGeometry(LAYOUT)) : null;
@@ -2359,12 +2365,12 @@ export class CrashEngine extends EngineGarage {
       this.fountains.runUpFrame(this.minigameMode, car.group.position.x, Math.max(0, car.velocity.x));
     }
     const focus = this.highlights.playing ? this.highlights.focus() : null;
-    if (focus) this.race.followSun(focus);
     lapPart(PART.rest);
     const simRate = stepping ? this.clock.timeScale * this.cine.timeWarp : 0;
     this.view.drive.land.rate = simRate;
     FIGURE_TIME.walk = stepping ? FIGURE_TIME.scale : 0;
     this.updateCamera(wallDt);
+    if (focus || this.race.active) this.race.followSun(focus?.group.position ?? this.shadeFocus());
     lapPart(PART.camera);
     this.openWorld.mindsSetting = this.minds;
     this.openWorld.weatherSetting = this.weather;
@@ -2389,6 +2395,7 @@ export class CrashEngine extends EngineGarage {
     lapPart(PART.paint);
     this.detail.update(this.cars, this.camera, this.followedCar(), this.highlights.playing ? this.highlights.focus() : null);
     this.lampLights.night = this.stage.night;
+    this.lampLights.reach = this.showOpenWorld ? STREET_REACH : HEAD.distance;
     this.showcase?.art.setNight(this.stage.night);
     lapPart(PART.rest);
     this.lampLights.update(this.showShowcase ? this.drawnCars() : this.live(), this.camera, this.followedCar(), performance.now() / 1000, this.highlights.playing ? this.highlights.cars() : undefined, wallDt);
@@ -2452,6 +2459,7 @@ export class CrashEngine extends EngineGarage {
     this.cine.wheelFrame(wallDt, simDt, cars, paced ? this.pace.drawn : simDt, this.net.client && !replaying, !paced || this.pace.steps > 0, this.fxDensity, this.audioOn);
     if (!replaying) this.cine.marks.walk(this.ragdolls.walkers, this.ragdolls.pickMesh);
     this.cine.marks.lie(this.ragdolls.pickMesh, this.ragdolls.walkers, cars);
+    this.carSnow.frame(cars, simDt);
     lapPart(PART.fx);
     // A reel's cars keep the spatter they had: replays don't record it.
     if (!replaying) this.paintScratches.spatter(cars, this.cine.marks.wheels, simDt);
@@ -2857,6 +2865,18 @@ export class CrashEngine extends EngineGarage {
     if (!this.highlights.playing && (this.view.flying || this.autoCamOn || this.cityCine.on || this.onFoot.active)) return this.cine.groundSeen(this.camera);
     const car = this.watchedCar();
     return car ? car.group.position : this.camera.position;
+  }
+
+  /** What the sun's shadow box stands round on a course: the crash cam's hit, the subject of the Auto camera, the player on foot or the watched car; for a free eye, and where none of them is filmed, the ground it looks at. */
+  private shadeFocus(): THREE.Vector3 {
+    if (this.cine.cutting) return this.cine.crash.hit;
+    if (!this.highlights.playing && !this.view.flying && !this.cityCine.on) {
+      if (this.autoCamOn) return this.view.look;
+      if (this.onFoot.active && this.ragdolls.walkerTorso(_p)) return _p;
+      const car = this.followedCar();
+      if (car) return car.group.position;
+    }
+    return this.cine.groundSeen(this.camera, SHADE_AHEAD * this.sun.shadow.camera.right);
   }
 
   /** The rigs' shot, then the rear-view hold over it (undone before the next frame's rigs, so they never see it). */

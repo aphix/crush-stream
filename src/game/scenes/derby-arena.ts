@@ -14,6 +14,7 @@ import {
   makeTyreStackTexture,
   WALL_HEIGHT_METRES,
 } from "./derby-textures.ts";
+import { tyreWall } from "./derby-tyre-wall.ts";
 import { MATERIAL_ATTRIBUTE, tagMaterial } from "../vehicle/material-class.ts";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { groundMesh } from "./ground-stack.ts";
@@ -325,19 +326,24 @@ function setMetricUv(geometry: THREE.BoxGeometry, tile: TileMetres): void {
   uv.needsUpdate = true;
 }
 
+function texturedBox(hx: number, height: number, hz: number, tile: TileMetres): THREE.BufferGeometry {
+  const geometry = new THREE.BoxGeometry(2 * hx, height, 2 * hz);
+  setMetricUv(geometry, tile);
+  return geometry;
+}
+
 type PlacedBox = { x: number; z: number; yaw: number; hx: number; hz: number; height: number };
-type PropLook = { material: THREE.MeshStandardMaterial; colours: readonly number[]; tile: TileMetres };
+type PropLook = { material: THREE.MeshStandardMaterial; colours: readonly number[]; tile: TileMetres; shape?: (hx: number, height: number, hz: number) => THREE.BufferGeometry };
 
 /**
  * One instanced draw of `boxes` standing `base` m up: the instance's box IS the placed box (centre, yaw, size), its colour cycling
- * through the look's colours. The shared geometry is as tall as the boxes' mean, so a box's stretch is at most half their spread.
+ * through the look's colours; a look with a `shape` of its own draws that in the box. The shared geometry is as tall as the boxes' mean, so a box's stretch is at most half their spread.
  */
 function makeInstancedBoxes(name: string, boxes: readonly PlacedBox[], base: number, look: PropLook): THREE.InstancedMesh {
   const first = boxes[0];
   if (!first) throw new Error(`no boxes to draw as ${name}`);
   const meanHeight = boxes.reduce((sum, box) => sum + box.height, 0) / boxes.length;
-  const geometry = new THREE.BoxGeometry(2 * first.hx, meanHeight, 2 * first.hz);
-  setMetricUv(geometry, look.tile);
+  const geometry = look.shape === undefined ? texturedBox(first.hx, meanHeight, first.hz, look.tile) : look.shape(first.hx, meanHeight, first.hz);
   const mesh = new THREE.InstancedMesh(geometry, look.material, boxes.length);
   mesh.name = name;
   const placement = new THREE.Object3D();
@@ -363,7 +369,7 @@ function makeProps(): THREE.InstancedMesh[] {
     [DERBY_PROP.container]: { material: solid(makeCorrugatedTexture(), MAT.CONTAINER_STEEL, CONTAINER_METALNESS), colours: CONTAINER_COLOURS, tile: CONTAINER_TILE },
     [DERBY_PROP.rail]: { material: solid(makeBarrierTexture(), MAT.K_RAIL), colours: RAIL_COLOURS, tile: RAIL_TILE },
     [DERBY_PROP.pad]: { material: solid(makeRubberTexture(), MAT.CRASH_PAD), colours: PAD_COLOURS, tile: PAD_TILE },
-    [DERBY_PROP.tyres]: { material: solid(makeTyreStackTexture(), MAT.TYRE_BERM), colours: TYRE_COLOURS, tile: TYRE_TILE },
+    [DERBY_PROP.tyres]: { material: solid(makeTyreStackTexture(), MAT.TYRE_BERM), colours: TYRE_COLOURS, tile: TYRE_TILE, shape: tyreWall },
   };
   return Object.values(DERBY_PROP).flatMap((kind) => {
     // The wall's collider in `DERBY_BOXES` is thicker and taller than what is drawn: the drawn wall is its concrete foot, the glass above it is its own draw.

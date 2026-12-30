@@ -3,6 +3,7 @@ import { attribute, cross, dFdx, dFdy, diffuseColor, faceDirection, Fn, float, n
 import { MeshStandardNodeMaterial, type Node, type NodeBuilder, type NodeMaterial } from "three/webgpu";
 import { followDraw, layered, mapNormal } from "./draw-nodes.ts";
 import { ASSET_FIT, ASSET_LAYER, ASSET_RECT, ASSET_REPEAT, SPRITE_NODE_PATCH, TILE_FEATHER, TILE_NODE_PATCH, TILE_SOURCES } from "./scenery-assets-art.ts";
+import { layMapNormal } from "../vehicle/material-class-nodes.ts";
 import { instanceMatrix, materialProperty } from "../vehicle/node-parts.ts";
 import { carryToPrevious } from "./velocity-nodes.ts";
 
@@ -41,7 +42,8 @@ function spriteNodes(node: NodeMaterial, source: THREE.Material): void {
   const surface = select(faceDirection.lessThan(0), reflect(normalViewGeometry, quad), normalViewGeometry);
   const relief = followDraw(texture(source.normalMap, cellUv), normalMapOf);
   const scale = followDraw(uniform(source.normalScale.x), normalScaleOf);
-  node.normalNode = mapNormal(relief, scale, cellUv, surface);
+  // The picture's tangents turn with the face, as three's do on a two-sided surface.
+  layMapNormal(node, mapNormal(relief, scale.mul(faceDirection), cellUv, surface));
 }
 
 /** A tile patch's graph: the family's layered colour on the patch's repeats, feathered at its edge, and the layered relief normal. */
@@ -64,7 +66,7 @@ function tileNodes(node: NodeMaterial, source: THREE.Material): void {
   if (!(source instanceof THREE.MeshStandardMaterial) || source.normalMap === null) return;
   node.normalMap = null;
   const scale = followDraw(uniform(info.normalScale.x), (material) => TILE_SOURCES.get(material)?.normalScale.x);
-  node.normalNode = mapNormal(relief(repeatUv, layerIndex), scale, repeatUv, normalView);
+  layMapNormal(node, mapNormal(relief(repeatUv, layerIndex), scale, repeatUv, normalView));
 }
 
 /** Gives the scenery sprite and tile patches their node graphs; called with the facades'. */

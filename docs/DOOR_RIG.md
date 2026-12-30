@@ -328,12 +328,12 @@ additive, no depth write, one draw for all lamps, no per-frame allocation; an in
 its pool colour times `1 - w`, left out at `w` = 1). Each instance is a flat quad whose near edge is at
 the lamp's foot (the ground height under it, `activeGround().heightAt`), running along the lamp's axis.
 A headlamp's reaches 0.75 times as far as its spot's aim (`AIM` ahead, dipped `DIP`) meets the ground,
-to at most 6 m; a tail lamp's is a 1.6 m red square straight back. Its sprite is shaped like the spot's
+to at most 10 m and at the height of the ground under its own far end; a tail lamp's is a 1.6 m red square straight back. Its sprite is shaped like the spot's
 pool on the road (dark at the lamp, brightest a fifth along, then a fading fan) and `POOL_HEAD` /
-`POOL_TAIL` are set so its summed ground luminance matches the real light's: top-down at night, the same
-car, painted only versus real only, summed over the pool (a spot of 40 on a dark road is a dim, short
-pool, so the painted one is too; the old 12 m decal was about ten times brighter than the light it
-stood for). Fake pools need no lights, so they work on every FX tier and on a phone. Lamp posts have
+`POOL_TAIL` were set so its summed ground luminance matched a short spot's (40 falling off with the square,
+22 m); the spot since reaches 60 m on a course and 22 m in the city (`HEAD`, `LampLights.reach`: no lamp
+casts a shadow, so a long beam would light the streets behind the houses), so it lights more road than
+its decal shows. Fake pools need no lights, so they work on every FX tier and on a phone. Lamp posts have
 always used the same kind of decal (`makeLamp`'s `LAMP_POOL`, night only), not a real light. Every
 intact lamp also gets an additive glow sprite in a single `THREE.Points` draw, and the lens emissive
 tracks its on/broken state.

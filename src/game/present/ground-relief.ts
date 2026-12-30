@@ -95,9 +95,9 @@ if ( vPavingTop > 0.5 ) {
 }
 #endif`;
 
-/** `fragmentShader` (three's standard one, as the slab's material has it) with the paving's varyings and, under `PAVING_BRICK`, the brick bond after the colour is made. */
+/** `fragmentShader` (three's standard one, as the slab's material has it) with the paving's varyings, its curb buried by the snow over it (`SNOW_BURIES`: a slab stands a hand's breadth less proud than snow lies) and, under `PAVING_BRICK`, the brick bond after the colour is made. */
 function pavingFragment(fragmentShader: string): string {
-  return fragmentShader.replace("#include <common>", `#include <common>${PAVING_VARYINGS}`).replace("#include <color_fragment>", `#include <color_fragment>${PAVING_BRICK_FRAGMENT}`);
+  return fragmentShader.replace("#include <common>", `#include <common>${PAVING_VARYINGS}\n#define SNOW_BURIES`).replace("#include <color_fragment>", `#include <color_fragment>${PAVING_BRICK_FRAGMENT}`);
 }
 
 /** The slabs' material lays brick instead of the concrete (one course's choice): its programs are keyed apart. The node graph reads `userData.pavingBrick`, as the GLSL reads the define. */
@@ -113,6 +113,7 @@ export function layBrick(material: THREE.MeshStandardMaterial): void {
  */
 export function dressPaving(material: THREE.MeshStandardMaterial): void {
   material.userData.pavingBrick ??= 0;
+  material.userData.snowBuries = true;
   patchMaterial(material, {
     glsl: (shader) => {
       shader.vertexShader = pavingVertex(shader.vertexShader);
