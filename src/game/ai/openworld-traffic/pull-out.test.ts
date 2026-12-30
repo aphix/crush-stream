@@ -6,7 +6,7 @@ import { HALF_LONG, HALF_WIDE } from "../contact-guard.ts";
 import { WHEEL } from "./shot-wheel.ts";
 import { STUCK_SECONDS } from "./traffic-constants.ts";
 import { spotBlocked } from "./traffic-ports.ts";
-import { Clock, cornerGap, FakeField, KinematicCar, makeTraffic, runSeconds, STEP_SECONDS } from "./traffic-world.test-util.ts";
+import { Clock, cornerGap, FakeField, KinematicCar, makeTraffic, peopleAt, runSeconds, STEP_SECONDS } from "./traffic-world.test-util.ts";
 
 const FAR = 1500;
 /** A car this far (m) from its space is out of it and on its way. */
@@ -179,7 +179,7 @@ describe("given a car told to leave its kerb space with another standing right a
       const [space] = spaces();
       const staged = told(space!, [{ along: APART_M }]);
       const at = staged.put({ along: -3.2 });
-      const field = { count: 1, x: Float32Array.of(at.x), z: Float32Array.of(at.z), shown: Uint8Array.of(1) };
+      const field = peopleAt(Float32Array.of(at.x), Float32Array.of(at.z));
       if (who === "a player on foot") staged.traffic.setWalkers(field);
       else staged.traffic["driver"].people = field;
       staged.run(12);

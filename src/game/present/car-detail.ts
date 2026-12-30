@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
-import { INTERIOR_MESH, LIGHT_BAR, SMALL_PART_SEAT } from "../vehicle/constants.ts";
+import { INTERIOR_MESH, LIGHT_BAR, SERVICE_BODY, SMALL_PART_SEAT } from "../vehicle/constants.ts";
 import { BEHIND_GLASS, PartSeat } from "../vehicle/part-geometry.ts";
 
 /**
@@ -13,7 +13,8 @@ import { BEHIND_GLASS, PartSeat } from "../vehicle/part-geometry.ts";
  *   right now; an undamaged car's batched shadow (`restCaster`) stays.
  * - beyond `far` it draws its body alone: the interior, the panels, the wheels and every flush part (bumpers, hood, trunk, doors)
  *   leave the camera too, a wreck's as well as a whole car's (at 50 m a car is ~20 px on the phone and the body carries the paint
- *   and the dents). Only the police light bar stays: it is how a cop reads from afar. Loose bodies (a torn door, a dropped wheel)
+ *   and the dents). Only the police light bar stays: it is how a cop reads from afar; and a city vehicle's body, which neither cut
+ *   touches: without it the bus is a pickup. Loose bodies (a torn door, a dropped wheel)
  *   are not the car's meshes and keep drawing. The doors, hood, boot lid and panes a cut takes still on the car draw through
  *   `CoverBatch`, one draw each for the field, so a far car stays closed.
  *
@@ -64,19 +65,19 @@ function takeMid(car: DeformableCar): THREE.Object3D[] {
       parts.push(o);
       return;
     }
-    if (!(o instanceof THREE.Mesh) || o instanceof THREE.InstancedMesh || o.castShadow || o === car.body || car.flushCasters.includes(o) || o.name === INTERIOR_MESH || o.name === "panel") return;
+    if (!(o instanceof THREE.Mesh) || o instanceof THREE.InstancedMesh || o.castShadow || o === car.body || car.flushCasters.includes(o) || o.name === INTERIOR_MESH || o.name === "panel" || o.name.startsWith(SERVICE_BODY)) return;
     o.layers.disable(0);
     parts.push(o);
   });
   return parts;
 }
 
-/** What a far cut takes beyond the mid cut: every other mesh of the car but its body and light bar. */
+/** What a far cut takes beyond the mid cut: every other mesh of the car but its body, its light bar and a city vehicle's body. */
 function takeFar(car: DeformableCar): THREE.Object3D[] {
   const parts: THREE.Object3D[] = [];
   car.group.traverse((o) => {
     const interior = o.name === INTERIOR_MESH;
-    if ((!interior && !(o instanceof THREE.Mesh)) || o instanceof THREE.InstancedMesh || o === car.body || o.name === LIGHT_BAR || !o.layers.isEnabled(0)) return;
+    if ((!interior && !(o instanceof THREE.Mesh)) || o instanceof THREE.InstancedMesh || o === car.body || o.name === LIGHT_BAR || o.name.startsWith(SERVICE_BODY) || !o.layers.isEnabled(0)) return;
     o.layers.disable(0);
     parts.push(o);
   });

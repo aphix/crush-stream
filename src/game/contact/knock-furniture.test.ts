@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { FRAME_HZ } from "../kernel/constants.ts";
-import type { PrefabId } from "../world/catalog.ts";
+import { FINE_HZ, FRAME_HZ } from "../kernel/constants.ts";
+import { PREFABS, type PrefabId } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
 import { propColliders, solidsOf, type Placed } from "../world/placements.ts";
 import { HOOP_FENCE, KNOCKABLE } from "../world/street-kit.ts";
@@ -13,6 +13,10 @@ const TARGET_Z = 14;
 const RUN_S = 8;
 /** How far (m/s) either side of the knock speed a car closes. */
 const MARGIN = 0.5;
+/** A car's speed (m/s) past the bale, its drift toward it (m/s) when it only brushes it, and how far (m) in it they meet. */
+const FAST = 40;
+const DRIFT = 0.1;
+const BITE = 0.01;
 /** The furniture a car knocks over, with the closing speed (m/s) at or under which it holds. */
 const KNOCKABLES: readonly { prefab: PrefabId; knockSpeed: number }[] = [
   { prefab: PREFAB.hoopFence, knockSpeed: HOOP_FENCE.knockSpeed },
@@ -40,6 +44,47 @@ function drive(prefab: PrefabId, speed: number): { knocks: number[]; z: number; 
   for (let i = 0; i < RUN_S * FRAME_HZ; i++) tickWorld(world);
   return { knocks, z: car.group.position.z, met };
 }
+
+/** What (m/s) knocking a 180 kg hay bale over costs a car doing 40 m/s, whole or a wreck: met square on its nose, or brushed by its flank as it drifts at 0.1 m/s toward it. */
+function baleCost(how: "square" | "brushed", wreck: boolean): { knocked: number; cost: number } {
+  const car = makeCar("shape");
+  launch(car, 0, 0, 0, how === "brushed" ? DRIFT : 0, FAST);
+  if (wreck) {
+    car.deform.armMasses(car.group, car.velocity, car.angular);
+    car.crashed = true;
+  }
+  const { hx, hz } = PREFABS["hay-bale"].collider[0]! as { hx: number; hz: number };
+  const [, right, , nose] = car.cage.fields.planBox;
+  const at = how === "square" ? { x: 0, z: nose! + hz - BITE } : { x: right! + hx - BITE, z: 0 };
+  const solids = solidsOf([], propColliders([{ prefab: "hay-bale", ...at, y: 0, yaw: 0, sx: 1, sy: 1, sz: 1 }]));
+  armSolids(solids);
+  let knocked = 0;
+  const before = car.velocity.length();
+  propContact(car, 0, solids, new Uint8Array(1), { knock: () => void knocked++, fx: () => {}, wall: () => {} }, 1 / FINE_HZ);
+  return { knocked, cost: before - car.velocity.length() };
+}
+
+describe("given a hay bale beside or before a car doing 40 m/s", () => {
+  afterEach(() => armSolids(null));
+
+  for (const wreck of [false, true]) {
+    const name = wreck ? "a wreck" : "a whole car";
+    // mutation: in prop-contact.ts `payKnock`, mass * closing -> mass * hypot2(car.velocity.x, car.velocity.z)
+    it(`when ${name} brushes it, drifting at it at 0.1 m/s, then it is knocked away and costs the car under 0.1 m/s${wreck ? " (guard)" : ""}`, () => {
+      const { knocked, cost } = baleCost("brushed", wreck);
+      expect(knocked, "bales knocked").toBe(1);
+      expect(cost, "the speed lost (m/s)").toBeLessThan(0.1);
+      expect(cost, "the speed lost (m/s): a brush gives none").toBeGreaterThan(-0.01);
+    });
+
+    // mutation: in prop-contact.ts, const KNOCK_CAR_MASS = 1400 -> 2800
+    it(`when ${name} hits it square on its nose, then the bale's share of the momentum is lost: 4.56 m/s`, () => {
+      const { knocked, cost } = baleCost("square", wreck);
+      expect(knocked, "bales knocked").toBe(1);
+      expect(Math.abs(cost - 4.56), `the speed lost, ${cost.toFixed(2)} m/s, off 4.56 m/s`).toBeLessThan(0.05);
+    });
+  }
+});
 
 describe("given street furniture a car knocks over, lying across its way", () => {
   afterEach(() => armSolids(null));

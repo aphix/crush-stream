@@ -22,7 +22,7 @@ const AUTO_STEP = 1.08;
 /** Auto's rungs on WebGL, which has no upscaler and never goes under native; fill cost goes with the ratio squared, so 1.5 → 1 shades 0.44 of the pixels. */
 const WEBGL_RUNGS = [AUTO_TOP, 1.25, NATIVE_SCALE] as const;
 
-/** The player's Shadows: the sun's map and the box it covers round the followed car. */
+/** The player's Shadows: the sun's map and the box it covers round what the picture is about. */
 export const SHADOW_QUALITIES = ["auto", "high", "max"] as const;
 export type ShadowQuality = (typeof SHADOW_QUALITIES)[number];
 

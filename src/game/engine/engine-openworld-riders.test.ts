@@ -5,7 +5,9 @@ import { outSubject } from "../ai/civilians/civilian-events.ts";
 import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import { blankStrike, stood } from "../scenes/figure-strike.ts";
 import { blankEjection, type Ejection } from "../vehicle/ejection.ts";
+import { residentColour } from "../ai/openworld-traffic/traffic-look.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
+import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 import { freshCity, somebodies, tripCar } from "./openworld-street.test-util.ts";
 
@@ -49,6 +51,10 @@ function crash(id: number): void {
   e.carVel.copy(car.velocity);
   car.driverOut = "windshield";
   rig.engine["throwDriver"](e, rig.cars());
+}
+
+function wayOff(a: { x: number; z: number }, b: { x: number; z: number }): number {
+  return Math.hypot(a.x - b.x, a.z - b.z);
 }
 
 /** Runs `act` with this machine a guest. */
@@ -147,6 +153,48 @@ describe("given a guest in the city", () => {
       rig.run(2);
       expect(car.gridRev, "the revs two seconds later").toBeLessThan(0.05);
     });
+  });
+});
+
+describe("given a scuffed car at the curb whose door somebody has just opened", () => {
+  // mutation: sed -i 's/^            this.handedOver.lay(this.live()\[to\]!);$//' src/game/engine/engine.ts
+  // mutation: sed -i 's/^            this.live()\[to\]!.setPaintRoughness(.*$//' src/game/engine/engine.ts
+  // mutation: sed -i 's/, this.context.snaps\[id\]!);$/);/' src/game/ai/openworld-traffic/mover-fleet.ts
+  // mutation: sed -i 's/^      if (comes \&\& this.standsIn(.*$/      if (false) void 0;/' src/game/present/car-fades.ts
+  it("when she has its wheel and is about to drive off in it, then it stands where and as it stood, in its paint, as scuffed and with its door as far open, and nothing fades", () => {
+    const [thief, owner] = somebodies(rig, 2);
+    // A car of the pool goes on for the parked one only once it has been out of sight a while.
+    rig.run(5);
+    const { kerb, movers, context } = { kerb: traffic()["kerb"], movers: traffic()["movers"], context: traffic()["context"] };
+    const id = rig.cars().findIndex((car, at) => at >= kerb.first && kerb.spotOf(at) >= 0 && !car.stored && movers.standIn(car.style.id) >= 0);
+    expect(id, "control: a car at the curb, and one of its body in the pool").toBeGreaterThanOrEqual(kerb.first);
+    const parked = rig.cars()[id]!;
+    // It is a resident's, in his paint: nobody's own is not to be had.
+    context.residentSpot[owner!] = kerb.spotOf(id);
+    context.taken[kerb.spotOf(id)] = 1;
+    rig.engine["trafficDress"].stand(parked, residentColour(owner!));
+    expect(traffic().canTake(id, false), "control: it is to be had").toBe(true);
+    parked.setPaintRoughness(0.7);
+    parked.setDoorOpen(DRIVER_SIDE, 0.8);
+    const looks = (car: (typeof parked)) => ({ x: car.group.position.x, z: car.group.position.z, colour: car.lookMeshes().bodyPaint.color.getHex(), roughness: car.lookMeshes().bodyPaint.roughness, door: Math.abs(car.doorAngle(DRIVER_SIDE)) });
+    const before = looks(parked);
+    expect(before.door, "control: its door is open (rad)").toBeGreaterThan(0.7);
+    const taken = traffic().stealCar(id, thief!);
+    expect(taken, "control: a car drives on").toBeGreaterThan(0);
+    expect(taken, "control: it is another").not.toBe(id);
+    const phase = rig.engine["carFades"]["phase"];
+    const after = looks(rig.cars()[taken]!);
+    expect(wayOff(before, after), "how far off it stands (m)").toBeLessThan(0.05);
+    expect(after.colour, "its paint").toBe(before.colour);
+    expect(after.roughness, "how scuffed it is").toBe(before.roughness);
+    expect(after.door, "its door (rad)").toBeCloseTo(before.door, 2);
+    for (let frame = 0; frame < 30; frame++) {
+      rig.run(FRAME);
+      expect(phase[taken]!, `a fade of the car that drives on in frame ${frame}`).toBe(0);
+      // Its number is free again, and another car may come to another space under it.
+      if (parked.stored) expect(phase[id]!, `a fade of the parked one in frame ${frame}`).toBe(0);
+      else expect(wayOff(parked.group.position, before), "the car of its number stands somewhere else (m)").toBeGreaterThan(3);
+    }
   });
 });
 

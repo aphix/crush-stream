@@ -248,6 +248,8 @@ export const CHASER_MARGIN = 0.9;
 /** A person on the route ahead stops a car: she is in its way within this far (m) of a route point (the car's half width, hers and a margin), and it stops this far (m) short of her, its centre to her. */
 export const PERSON_REACH = 2;
 export const PERSON_GAP = 4.5;
+/** On a call a driver slows for whoever walks across the road and will be in its way as it gets there, at the pace it has or at this one (m/s) if it is slower. */
+export const FORESEES_AT = 4;
 
 /** Out of a car they can stay in no longer, its people get out one after the other, this far apart (s). */
 export const NEXT_OUT_SECONDS = 0.7;

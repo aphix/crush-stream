@@ -4,6 +4,7 @@ import { SPRAY_DEPTH_BAND, SPRAY_FINE_STEPS, SPRAY_PALETTE, SPRAY_PART_RANGE, ty
 import { SPRAY_FACE, sprayFace, type SprayLayout } from "../vehicle/spray-box.ts";
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 import { REST_POSITION } from "../vehicle/car-detail-map.ts";
+import { LATTICE_HASH_GLSL } from "../vehicle/snow-relief.ts";
 
 /**
  * Spray paint drawn: a bitmap's texels as the premultiplied texture the paint shader samples (`SprayBitmap`), the can's
@@ -191,6 +192,28 @@ vec4 sprayFaceAt() {
   return vec4(f.xy + uv * f.zw, depth, axis);
 }`;
 
+/**
+ * Up close a texel is a droplet, not a square: the place read is shifted by up to `reach` texels, by a noise of `cells` cells a texel, and the edge between two texels is drawn over the middle
+ * `soft` .. 1 - `soft` of the way. It is whole where a pixel spans `whole` metres of the paint or less and gone at `gone`, where a noise cell is still over two pixels wide, so it never shimmers.
+ */
+export const SPRAY_DROPS = { reach: 0.7, cells: 1.5, soft: 0.35, whole: 0.0012, gone: 0.0025 } as const;
+
+/** The spray read as droplets (`SPRAY_DROPS`) at the bitmap's `uv`. The level is named: this is read in a branch. */
+const SPRAY_DROPS_GLSL = /* glsl */ `${LATTICE_HASH_GLSL.replace("materialHash", "sprayHash")}
+float sprayNoise(vec2 p, float layer) {
+  vec2 cell = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(sprayHash(vec3(cell, layer)), sprayHash(vec3(cell + vec2(1.0, 0.0), layer)), f.x), mix(sprayHash(vec3(cell + vec2(0.0, 1.0), layer)), sprayHash(vec3(cell + 1.0, layer)), f.x), f.y);
+}
+vec4 sprayDrops(vec2 uv) {
+  vec2 size = vec2(textureSize(sprayMap, 0));
+  vec2 cells = uv * size * ${SPRAY_DROPS.cells.toFixed(1)};
+  vec2 at = uv * size - 0.5 + (vec2(sprayNoise(cells, 1.0), sprayNoise(cells, 2.0)) - 0.5) * ${(2 * SPRAY_DROPS.reach).toFixed(1)};
+  vec2 texel = floor(at);
+  return textureLod(sprayMap, (texel + 0.5 + smoothstep(${SPRAY_DROPS.soft.toFixed(2)}, ${(1 - SPRAY_DROPS.soft).toFixed(2)}, at - texel)) / size, 0.0);
+}`;
+
 /** `sprayDraws` on the GPU: the premultiplied spray over this fragment (none off the box's painted faces, with no rest normal, or on an instance past the atlas's rows: the dummy pool's slots past the ones it holds sprays of). */
 const SPRAY_FRAGMENT = /* glsl */ `
 uniform sampler2D sprayMap;
@@ -203,7 +226,9 @@ uniform float sprayBand;
 uniform vec4 sprayTorn;
 #endif
 varying float vSprayRow;
+${SPRAY_DROPS_GLSL}
 vec4 sprayTexel() {
+  float pixel = max(length(dFdx(vSprayP)), length(dFdy(vSprayP)));
   if (vSprayRow > sprayRows - 0.5) return vec4(0.0);
   vec4 face = sprayFaceAt();
   if (face.x < 0.0) return vec4(0.0);
@@ -225,7 +250,10 @@ vec4 sprayTexel() {
 #endif
   if (hidden) return vec4(0.0);
 #endif
-  return texture2D(sprayMap, vec2(st.x, (vSprayRow + st.y) / sprayRows));
+  vec2 uv = vec2(st.x, (vSprayRow + st.y) / sprayRows);
+  vec4 spray = texture2D(sprayMap, uv);
+  float near = 1.0 - smoothstep(${SPRAY_DROPS.whole}, ${SPRAY_DROPS.gone}, pixel);
+  return near > 0.0 ? mix(spray, sprayDrops(uv), near) : spray;
 }`;
 
 /** The face mapping declared in `shader` (and its rest-frame `attributes` in the vertex) unless an earlier patch did; a patch's own functions go in before `main`, after it. */
