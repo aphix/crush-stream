@@ -40,7 +40,7 @@ const METAL_LEAF = 0xc8d8dc;
 /** A leaf's shades of its paint: its boards, its two sunk panels (a metal door's panes) and its handle, which is bright whatever the paint. */
 const LEAF_SHADE = { board: 0x9a9a9a, panel: 0x5c5c5c, handle: 0xffffff } as const;
 /** The panels and the handle as shares of the leaf, from its middle: +x toward the latch, z in the leaf's thickness. */
-const PANEL = { wide: 0.68, lower: { height: 0.31, y: -0.25 }, upper: { height: 0.43, y: 0.2 }, proud: 0.54 } as const;
+const PANEL = { wide: 0.68, lower: { height: 0.31, y: -0.25 }, upper: { height: 0.43, y: 0.2 }, proud: 0.8 } as const;
 const HANDLE = { wide: 0.035, height: 0.09, x: 0.43, y: -0.04, through: 3 } as const;
 const VESTIBULE_WALL = 0xd8cfbf;
 /** The painted frame round a back door and a shopfront's metal one, proud of the wall: a jamb either side and a lintel this wide and through (m). A home's street door has the facade kit's stone. */

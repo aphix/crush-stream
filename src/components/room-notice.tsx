@@ -7,14 +7,16 @@ import { cn } from "@/lib/utils";
 
 /**
  * One line under the top of the screen for a player in no room: why he has none, or that his search still runs, with Leave, wherever the
- * online entry's chip is not on the screen (a phone at the wheel or in a race). Over the race menus (`MenuShell` is z-30), where Play online is tapped.
+ * online entry's chip is not on the screen (a phone at the wheel or in a race); and there, for a guest, that there is no word from his host. Over the race menus (`MenuShell` is z-30), where Play online is tapped.
  */
 export function RoomNotice({ engine }: { engine: RefObject<CrashEngine | null> }) {
   const status = useNetStatus(engine);
   const searching = status !== null && status.finding && status.role === "off";
-  const chipShown = searching && (document.querySelector("[data-online-entry]")?.getClientRects().length ?? 0) > 0;
+  const waiting = status !== null && status.role === "client" && status.problem === "host-lost";
+  const chipShown = (searching || waiting) && (document.querySelector("[data-online-entry]")?.getClientRects().length ?? 0) > 0;
   const showsSearch = searching && !chipShown;
-  const text = status === null ? null : searching ? sessionText(status) : roomNoticeText(status);
+  // The chip of a session is spoken itself, that of a search is not.
+  const text = status === null || (waiting && chipShown) ? null : searching || waiting ? sessionText(status) : roomNoticeText(status);
   return (
     <div
       className={cn(
