@@ -20,7 +20,7 @@ import { buildShell, detailSteps } from "./interiors/interior-build.ts";
 import { furnishingParts } from "./interiors/interior-kit.ts";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { restFits } from "./dummy-fit.ts";
-import { figureAs, posedOf } from "./dummy-posed.test-util.ts";
+import { figureAs, posedOf, STOOP_SEAT_ROOT, stoopUnderSitter } from "./dummy-posed.test-util.ts";
 import { plainMaterials } from "./prefab-materials.test-util.ts";
 import type { Skin } from "./prefab-pieces.ts";
 import { prefabParts } from "./prefabs.ts";
@@ -211,33 +211,51 @@ describe("given the seats of the street and the park", () => {
 const CHAIR_SEAT = 0.44;
 const PRESSED = 0.002;
 
+const PLAIN = { woman: false, shirt: 0x808080, pants: 0x808080, hair: 0x808080, hat: null, mustache: false } as const;
+const SITTERS = { man: PLAIN, woman: { ...PLAIN, woman: true }, portly: { ...PLAIN, portly: true } } as const;
+
+/** How deep (m) a drawn finger of `who`, posed as `pose`, goes into the skin `isSkin` says yes to; the fingers' points counted. */
+function deepestFinger(who: keyof typeof SITTERS, pose: Parameters<typeof figureAs>[0], isSkin: (fit: ReturnType<typeof restFits>["man"], vertex: number) => boolean): { deepest: number; fingers: number } {
+  const fit = restFits()[who];
+  const { position, drawn, index } = posedOf(figureAs(pose, false, SITTERS[who]));
+  const at = (v: number) => new THREE.Vector3().fromArray(position, v * 3);
+  const isOn = (v: number) => drawn[v] === 1 && v < BODY_VERTICES && isSkin(fit, v);
+  const skins: THREE.Triangle[] = [];
+  for (let t = 0; t < index.length; t += 3) if ([0, 1, 2].every((k) => isOn(index[t + k]!))) skins.push(new THREE.Triangle(at(index[t]!), at(index[t + 1]!), at(index[t + 2]!)));
+  const [near, normal] = [new THREE.Vector3(), new THREE.Vector3()];
+  let [deepest, fingers] = [0, 0];
+  for (let v = 0; v < BODY_VERTICES; v++) {
+    if (drawn[v] !== 1 || fit.elbowWeight[v]! < 1 || fit.rest[v * 3 + 1]! > fit.knuckle[1]) continue;
+    fingers++;
+    const skin = at(v);
+    let [gap, isIn] = [Infinity, false];
+    for (const triangle of skins) {
+      const away = triangle.closestPointToPoint(skin, near).distanceTo(skin);
+      if (away < gap) [gap, isIn] = [away, skin.clone().sub(near).dot(triangle.getNormal(normal)) < 0];
+    }
+    if (isIn) deepest = Math.max(deepest, gap);
+  }
+  return { deepest, fingers };
+}
+
 describe("given a man, a woman and a portly man who sit with their hands in their laps", () => {
   // mutation: sed -i 's/^const LAP_OVER = 0.143;/const LAP_OVER = 0.1;/' src/game/present/civilian-anim.ts
   it("when their drawn fingers are held against their own thighs, then they lie on them: they went up to 33 mm in", () => {
-    const plain = { woman: false, shirt: 0x808080, pants: 0x808080, hair: 0x808080, hat: null, mustache: false } as const;
-    for (const [who, look] of Object.entries({ man: plain, woman: { ...plain, woman: true }, portly: { ...plain, portly: true } })) {
-      const fit = restFits()[who as "man" | "woman" | "portly"];
-      const figure = figureAs({ activity: ACTIVITY.sit, clock: 5, surface: CHAIR_SEAT }, false, look);
-      const { position, drawn, index } = posedOf(figure);
-      const at = (v: number) => new THREE.Vector3().fromArray(position, v * 3);
-      const isThigh = (v: number) => drawn[v] === 1 && v < BODY_VERTICES && fit.hipWeight[v]! > 0.5 && fit.rest[v * 3 + 1]! > 0.5;
-      const thighs: THREE.Triangle[] = [];
-      for (let t = 0; t < index.length; t += 3) if ([0, 1, 2].every((k) => isThigh(index[t + k]!))) thighs.push(new THREE.Triangle(at(index[t]!), at(index[t + 1]!), at(index[t + 2]!)));
-      const [near, normal] = [new THREE.Vector3(), new THREE.Vector3()];
-      let [deepest, fingers] = [0, 0];
-      for (let v = 0; v < BODY_VERTICES; v++) {
-        if (drawn[v] !== 1 || fit.elbowWeight[v]! < 1 || fit.rest[v * 3 + 1]! > fit.knuckle[1]) continue;
-        fingers++;
-        const skin = at(v);
-        let [gap, isIn] = [Infinity, false];
-        for (const thigh of thighs) {
-          const away = thigh.closestPointToPoint(skin, near).distanceTo(skin);
-          if (away < gap) [gap, isIn] = [away, skin.clone().sub(near).dot(thigh.getNormal(normal)) < 0];
-        }
-        if (isIn) deepest = Math.max(deepest, gap);
-      }
+    for (const who of ["man", "woman", "portly"] as const) {
+      const { deepest, fingers } = deepestFinger(who, { activity: ACTIVITY.sit, clock: 5, surface: CHAIR_SEAT }, (fit, v) => fit.hipWeight[v]! > 0.5 && fit.rest[v * 3 + 1]! > 0.5);
       expect(fingers, `${who}, control: points of the fingers`).toBeGreaterThan(100);
       expect(deepest, `${who}: the deepest a finger goes into the thigh (m)`).toBeLessThan(PRESSED);
+    }
+  });
+
+  // mutation: sed -i 's/^const LAP_UP_ALONG = 0.25;/const LAP_UP_ALONG = 0;/' src/game/present/civilian-anim.ts
+  it("when they sit on front steps, their thighs rising past level, then no finger is in the belly at any moment: the portly man's went 55 mm in", () => {
+    for (const who of ["man", "woman", "portly"] as const) {
+      for (let clock = 2; clock < 14; clock++) {
+        const { deepest, fingers } = deepestFinger(who, { activity: ACTIVITY.sitSteps, clock, ...STOOP_SEAT_ROOT, stoops: stoopUnderSitter() }, (fit, v) => fit.shoulderWeight[v]! < 0.5 && fit.elbowWeight[v] === 0 && fit.hipWeight[v]! <= 0.5);
+        expect(fingers, `${who}, control: points of the fingers`).toBeGreaterThan(100);
+        expect(deepest, `${who} at ${clock} s: the deepest a finger goes into the trunk (m)`).toBeLessThan(PRESSED);
+      }
     }
   });
 });
