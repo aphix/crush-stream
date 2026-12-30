@@ -261,6 +261,8 @@ const NIGHT = {
   smoke: 0.4,
 } as const;
 
+const NIGHT_HORIZON = hex(SKY_LOOKS[TIME_OF_DAY.night].horizon);
+
 /**
  * Sunset (`TIME_OF_DAY.sunset`): a low orange sun, a rose-violet sky light, a cool blue fill from the far side of the sky, the
  * street lamps lit early and the studio reflections dimmed; its sky (and fog) colour is the sunset strip's horizon. A course's own
@@ -713,6 +715,8 @@ export class WorldStage {
     // A race's night is its night sky's horizon, not the day's haze darkened; the sandbox's procedural sky is its own horizon.
     if (!cycling && this.time === TIME_OF_DAY.night) sky.set(SKY_LOOKS[TIME_OF_DAY.night].horizon);
     else if (!cycling && this.time === null && this.skyDetail === "procedural") sky.set(SANDBOX_SKY[this.night ? "night" : "day"].horizon);
+    // The open world's air goes all the way to the night sky's horizon, as the dome over it does: a share of the day's left in it rings the town with a glowing band.
+    else if (cycling) mixHex(sky, day.sky, NIGHT_HORIZON, this.grade.night, SUNSET.sky, warm);
     else mixHex(sky, day.sky, NIGHT.sky, k, SUNSET.sky, warm);
     this.clouded(sky);
     sky.multiplyScalar(this.under("sky"));

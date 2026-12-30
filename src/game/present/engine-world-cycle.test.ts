@@ -251,6 +251,21 @@ describe("given the sky in the cycle", () => {
     expect(dead.horizon.r + dead.horizon.g + dead.horizon.b, "midnight's horizon is dark").toBeLessThan((day.horizon.r + day.horizon.g + day.horizon.b) / 4);
   });
 
+  // mutation: sed -i 's/^    else if (cycling) mixHex(sky, day.sky, NIGHT_HORIZON, .*$//' src/game/present/engine-world.ts
+  it("when a clear midnight comes, then the air far off has the colour of the sky's own horizon, and the haze over it is no narrower than at noon: no band round the town", () => {
+    const { stage, scene } = newStage();
+    stage.setSkyTier("high");
+    const hazeOf = (): number => (stage.sky.mesh.material as THREE.ShaderMaterial).uniforms.hazeTop!.value as number;
+    stage.setDayHour(12);
+    const noon = hazeOf();
+    for (const hour of [5.3, 18.5, 21.5, 0]) {
+      stage.setDayHour(hour);
+      expect(hazeOf(), `the haze's top at ${hour} h`).toBeGreaterThanOrEqual(noon);
+    }
+    const [air, { horizon }] = [scene.background as THREE.Color, skyOf(stage)];
+    expect(Math.max(Math.abs(air.r - horizon.r), Math.abs(air.g - horizon.g), Math.abs(air.b - horizon.b)), "the air off the horizon's colour").toBeLessThan(0.01);
+  });
+
   it("when the stars' shader is read, then their brightness scales with the stars uniform rather than switching at one half", () => {
     const stage = newStage().stage;
     const fragment = (stage.sky.mesh.material as THREE.ShaderMaterial).fragmentShader;

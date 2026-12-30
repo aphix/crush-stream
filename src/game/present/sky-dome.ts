@@ -48,7 +48,7 @@ export const SKY_LOOKS: Record<TimeOfDay, SkyLook> = {
 };
 
 /** A time of day's sky as colours, parsed once: the strip's gradient stops and the procedural sky's clouds, the disc's tint (linear RGB) over them. */
-type CycleLook = { horizon: THREE.Color; mid: THREE.Color; zenith: THREE.Color; cloudLit: THREE.Color; cloudShade: THREE.Color; disc: readonly [number, number, number]; zenithElevation: number; hazeTop: number };
+type CycleLook = { horizon: THREE.Color; mid: THREE.Color; zenith: THREE.Color; cloudLit: THREE.Color; cloudShade: THREE.Color; disc: readonly [number, number, number]; zenithElevation: number };
 
 const CYCLE_LOOKS = Object.fromEntries(
   TIMES_OF_DAY.map((time): [TimeOfDay, CycleLook] => {
@@ -64,7 +64,6 @@ const CYCLE_LOOKS = Object.fromEntries(
         cloudShade: new THREE.Color(look.cloudShade),
         disc: look.discTint,
         zenithElevation: strip.zenithElevation,
-        hazeTop: strip.hazeTop,
       },
     ];
   }),
@@ -431,7 +430,8 @@ export class SkyDome {
     const dark = CYCLE_LOOKS[TIME_OF_DAY.night];
     const lerp = THREE.MathUtils.lerp;
     u.zenithEl!.value = lerp(lerp(day.zenithElevation, sunset.zenithElevation, warm), dark.zenithElevation, night);
-    u.hazeTop!.value = lerp(lerp(day.hazeTop, sunset.hazeTop, warm), dark.hazeTop, night);
+    // As wide at dusk and by night as by day: over a strip's own few degrees the haze stood as a stripe on the horizon.
+    u.hazeTop!.value = SKY_LOOKS[TIME_OF_DAY.day].hazeTop;
     cycleColour(u.horizonColor!.value as THREE.Color, day.horizon, sunset.horizon, dark.horizon, warm, night);
     cycleColour(u.midColor!.value as THREE.Color, day.mid, sunset.mid, dark.mid, warm, night);
     cycleColour(u.zenith!.value as THREE.Color, day.zenith, sunset.zenith, dark.zenith, warm, night);
