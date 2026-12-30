@@ -526,7 +526,7 @@ export class NetPlay extends NetPlayClient {
       bytesPerSec: this.bytesPerSec,
       public: this.publicKind,
       finding: this.finding,
-      problem: !client ? null : this.refused ? "version" : this.hostLost ? "host-lost" : this.hostHeld ? "host-paused" : this.noHost() ? "no-host" : null,
+      problem: !client ? null : this.refused ? "version" : this.missesHost() ? "host-lost" : this.hostHeld ? "host-paused" : this.noHost() ? "no-host" : null,
       relayError: this.transport?.error ?? null,
       cityKept: this.role === "off" && this.now() - this.cityKeptAt < ROOM_NOTICE_MS,
       unreachable: this.role === "off" && this.now() - this.unreachableAt < ROOM_NOTICE_MS,

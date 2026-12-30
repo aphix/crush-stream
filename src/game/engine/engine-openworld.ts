@@ -892,6 +892,13 @@ export class OpenWorldDirector {
     return this.ports.isClient() && this.hasHeard && !this.isUp(this.heardKey, true) && this.awaited.ask(this.heardKey);
   }
 
+  forgetCity(): void {
+    this.stopCrowd();
+    this.awaited.forget();
+    // Until he hears of it: a frame before that would start a city from the event log alone, and with one up he asks for none.
+    this.hasHeard = false;
+  }
+
   hearCity(city: Uint8Array): void {
     this.awaited.hear(city);
   }

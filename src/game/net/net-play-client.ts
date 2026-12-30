@@ -39,7 +39,7 @@ import { ActOutbox } from "./act-link.ts";
 import { answeredAct, readSeats, SEATS_NOTICE } from "./seats-codec.ts";
 import { OPENWORLD_ID } from "../world/openworld/openworld-course.ts";
 import { Voice } from "./voice.ts";
-import { HELLO_EVERY, HOST_BACK_MS, HOST_LOST_MS, HOST_QUIET_MS, HOST_WAIT_MS, INTERP_DELAY, MAX_DEAD_ROOMS, RACE_GONE_MS, REFUSED, RING, SEND_HZ } from "./net-constants.ts";
+import { CITY_STALE_MS, HELLO_EVERY, HOST_BACK_MS, HOST_LOST_MS, HOST_MISSED_MS, HOST_QUIET_MS, HOST_WAIT_MS, INTERP_DELAY, MAX_DEAD_ROOMS, RACE_GONE_MS, REFUSED, RING, SEND_HZ, SLOT_GRACE_MS } from "./net-constants.ts";
 
 /**
  * The client half of `NetPlay` and the state both halves share: a client draws every car from the host's
@@ -105,6 +105,8 @@ export abstract class NetPlayClient {
   protected heardHost = false;
   /** The host this client follows: the sender of the first assign; every host message from anyone else is dropped. */
   protected hostId: string | null = null;
+  /** The host it followed last, whom it may be waiting for (`awaitsHost`). */
+  private lastHost = "";
   /** `now()` of the followed host's last message, and whether that was a hidden tab's heartbeat. */
   private hostAt = 0;
   protected hostHeld = false;
@@ -169,6 +171,16 @@ export abstract class NetPlayClient {
     return !this.heardHost && !this.publicKind && this.silentFor * 1000 > HOST_WAIT_MS;
   }
 
+  /** Whether the player is to be told that there is no word from the host, who has not said that his tab is hidden. */
+  protected missesHost(): boolean {
+    return this.hostLost || (this.hostId !== null && !this.hostHeld && this.now() - this.hostAt > HOST_MISSED_MS);
+  }
+
+  /** Whether a guest in the host's city stays in the room though he hears nothing: as long as the host keeps his seat, unless the host has left the room himself. */
+  private awaitsHost(t: NetTransport): boolean {
+    return this.heardHost && this.now() - this.hostAt < SLOT_GRACE_MS && this.game.crowdLink() !== null && t.isListed(this.lastHost);
+  }
+
   protected clientReceive(from: string, data: Uint8Array): void {
     const type = data[0];
     if (type === MSG.assign) {
@@ -212,6 +224,7 @@ export abstract class NetPlayClient {
   /** The followed host was heard just now. After an outage its snapshots are back before its race state, which comes once a second: the mode waits for that. */
   private hearHost(): void {
     if (this.silentFor * 1000 > HOST_QUIET_MS) this.raceSilentFor = Math.min(this.raceSilentFor, (RACE_GONE_MS - HOST_BACK_MS) / 1000);
+    if (this.heardHost && this.now() - this.hostAt > CITY_STALE_MS) this.game.crowdLink()?.forgetCity();
     this.hostAt = this.now();
     this.silentFor = 0;
   }
@@ -250,14 +263,15 @@ export abstract class NetPlayClient {
     }
     const car = data[1]!;
     this.hostId = from;
+    this.lastHost = from;
     this.hearHost();
     this.heardHost = true;
     this.hostLost = false;
+    // This player's look goes to the host, which shows it and hands it to everyone else: with the seat he had, too, for a host who had given that up has dropped the look with it.
+    this.transport?.send(packLook(car, this.game.playerLook()), from, true);
     if (car === this.car) return;
     this.car = car;
-    // Once seated, this player's look goes to the host, which shows it and hands it to everyone else; here the seat drops any
-    // other player's look it wore and wears this player's own.
-    this.transport?.send(packLook(car, this.game.playerLook()), from, true);
+    // Here the seat drops any other player's look it wore and wears this player's own.
     this.game.wearLook(car, null);
     if (!this.game.race() && !this.game.derbyPhase()) this.game.seat.focus(car);
     else this.game.race()?.seatLobby(car);
@@ -343,7 +357,7 @@ export abstract class NetPlayClient {
     this.silentFor += wallDt;
     const quiet = this.now() - this.hostAt;
     const paused = this.hostHeld && t.peers().some((p) => p.id === this.hostId);
-    if (this.publicKind && !paused && !this.finding && this.silentFor * 1000 > HOST_WAIT_MS) {
+    if (this.publicKind && !paused && !this.finding && this.silentFor * 1000 > HOST_WAIT_MS && !this.awaitsHost(t)) {
       // A dead public room (its relay row outlives the host by up to 30 s) is no use to anyone: look for another, else host one.
       // A room that answered before and then went quiet (its host left) is a normal end, not a streak of dead ones.
       this.dead = { rooms: [...this.dead.rooms, this.room], unanswered: this.heardHost ? 0 : this.dead.unanswered + 1 };
@@ -365,16 +379,19 @@ export abstract class NetPlayClient {
       this.game.race()?.advanceClock(wallDt);
     }
     if (this.game.race() && this.heardHost && this.raceSilentFor * 1000 > RACE_GONE_MS) {
-      // No host is left to run the city he is in: he leaves the room, and it goes on as his.
       if (this.silentFor * 1000 > HOST_QUIET_MS && this.game.crowdLink() !== null) {
-        this.leave();
-        this.cityKeptAt = this.now();
-        return;
+        if (!this.awaitsHost(t)) {
+          // No host is left to run the city he is in: he leaves the room, and it goes on as his.
+          this.leave();
+          this.cityKeptAt = this.now();
+          return;
+        }
+      } else {
+        this.game.exitRace();
+        this.lobbyLeft = null;
+        this.heardGate = null;
+        this.nextLeft = null;
       }
-      this.game.exitRace();
-      this.lobbyLeft = null;
-      this.heardGate = null;
-      this.nextLeft = null;
     }
     if (this.derbySilentFor !== null && this.derbySilentFor * 1000 > RACE_GONE_MS) {
       this.game.applyDerby(null, this.car);

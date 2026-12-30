@@ -1,8 +1,9 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { EVENT_KIND, EVENT_TRIPLE } from "../ai/civilians/civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, EVENT_TRIPLE } from "../ai/civilians/civilian-constants.ts";
 import { EVENT_LOG_CAPACITY, POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { setGround } from "../world/ground.ts";
 import { OFF_MENU } from "../world/tracks/index.ts";
+import { CITY_STALE_MS, RACE_GONE_MS } from "../net/net-constants.ts";
 import { course, LateRoom, type Machine } from "./late-room.test-util.ts";
 
 const HOST_SEED = 0x1234;
@@ -15,6 +16,8 @@ const FAR_SECONDS = 86_400;
 const OLD_SECONDS = 6 * 1440;
 /** People the players run down in the host's city before anybody joins. */
 const RUN_DOWN = [3, 9, 14, 22] as const;
+/** Net frames a second. */
+const NET_HZ = 30;
 
 beforeAll(() => void (OFF_MENU as unknown[]).push(course));
 afterAll(() => void (OFF_MENU as unknown[]).splice((OFF_MENU as unknown[]).indexOf(course), 1));
@@ -22,6 +25,89 @@ afterAll(() => void (OFF_MENU as unknown[]).splice((OFF_MENU as unknown[]).index
 /** Whether `guest` has asked the host for his city, and whether it is there and not taken yet. */
 const hasAsked = ({ director }: Machine): boolean => !director["hasHeard"] ? false : director["awaited"]["key"] === director["heardKey"];
 const hasGot = ({ director }: Machine): boolean => director["awaited"]["city"] !== null;
+
+describe("given a guest at home in his host's city, and a link between the two that goes dead", () => {
+  let room: LateRoom;
+  let host: Machine;
+  let guest: Machine;
+
+  beforeEach(async () => {
+    room = new LateRoom();
+    room.hub.now = () => room.now;
+    host = room.add("Ann", HOST_SEED);
+    host.host("R");
+    room.step(NET_HZ);
+    guest = room.add("Zed", 5);
+    guest.net.join("R", "bc");
+    room.step(JOIN_FRAMES);
+    expect(await room.comesThrough(() => hasGot(guest)), "control: the city came").toBe(true);
+    room.step(WAIT_FRAMES);
+    expect(room.difference(host, guest), "control: he is in the host's city").toBe(null);
+  });
+
+  afterEach(() => {
+    room.close();
+    setGround(null);
+  });
+
+  /** Nothing gets through for `seconds`, the pair off each other's peers (`isDropped`) or still on them; halfway through somebody is run down in the host's city. Then 20 s with the link back. */
+  async function outage(seconds: number, isDropped: boolean): Promise<void> {
+    const [a, b] = [...room.hub.ends.keys()] as [string, string];
+    if (isDropped) room.hub.setCut(a, b, true);
+    else {
+      room.hub.impair(a, b, { delay: 1 });
+      room.hub.silence(a, b, seconds * 1000);
+    }
+    room.step((seconds * NET_HZ) / 2);
+    host.city.raiseEvent(EVENT_KIND.knock, 30);
+    room.step((seconds * NET_HZ) / 2);
+    if (isDropped) room.hub.setCut(a, b, false);
+    room.step(10 * NET_HZ);
+    await room.comesThrough(() => true);
+    room.step(10 * NET_HZ);
+  }
+
+  // mutation: sed -i 's/^        if (!this.awaitsHost(t)) {/        if (true) {/' src/game/net/net-play-client.ts
+  it("when it is dead for 5 s, then he is in the room, in his car, in the host's city", async () => {
+    const seat = guest.net.ownCar;
+    for (const isDropped of [false, true]) {
+      await outage(5, isDropped);
+      expect(guest.net.role, isDropped ? "dropped: his part in the room" : "silent: his part in the room").toBe("client");
+      expect(guest.net.ownCar, "his car").toBe(seat);
+      expect(room.difference(host, guest), "his city and the host's").toBe(null);
+    }
+  });
+
+  // mutation: sed -i '/^    if (this.heardHost \&\& this.now() - this.hostAt > CITY_STALE_MS) this.game.crowdLink()?.forgetCity();/d' src/game/net/net-play-client.ts
+  it("when it is dead for longer than what happens is told ahead, then he has the host's city all the same: it is sent to him again", async () => {
+    await outage(8, false);
+    expect(guest.net.role, "his part in the room").toBe("client");
+    expect(room.difference(host, guest), "his city and the host's").toBe(null);
+  });
+
+  // mutation: sed -i '/^    this.hasHeard = false;$/d' src/game/engine/engine-openworld.ts
+  it("when he hears of it again after 8 s, then not a frame goes by in which he is in another city", async () => {
+    const [a, b] = [...room.hub.ends.keys()] as [string, string];
+    room.hub.setCut(a, b, true);
+    room.step(8 * NET_HZ);
+    room.hub.setCut(a, b, false);
+    const before = guest.city;
+    let elsewhere = 0;
+    room.step(3 * NET_HZ, () => {
+      const { city } = guest.director;
+      if (city !== null && city !== before) elsewhere++;
+    });
+    expect(guest.director.city, "control: the city he was in is dropped").not.toBe(before);
+    expect(elsewhere, "frames in a city worked out from the event log alone").toBe(0);
+    expect(await room.comesThrough(() => hasGot(guest)), "the host's city came").toBe(true);
+  });
+
+  // mutation: sed -i 's/^export const CITY_STALE_MS = 5000;/export const CITY_STALE_MS = 6500;/' src/game/net/net-constants.ts
+  it("when the time after which he asks for the city again is set beside how far ahead things are told, then it is shorter by half a second at least, and longer than a room's course takes to run out", () => {
+    expect(CITY_STALE_MS).toBeLessThanOrEqual((EVENT_LEAD_TICKS / DECISION_HZ) * 1000 - 500);
+    expect(CITY_STALE_MS).toBeGreaterThan(RACE_GONE_MS);
+  });
+});
 
 describe("given a room whose host's city is a game day old, some of its people run down since", () => {
   let room: LateRoom;

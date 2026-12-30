@@ -4,7 +4,7 @@ import type { NetStatus } from "./net-ports.ts";
 /** A client's session problem as the online entry words it (net-play.ts `NetStatus.problem`). */
 const PROBLEM = {
   version: "Different game version: reload",
-  "host-lost": "Host left: waiting for a new host…",
+  "host-lost": "No word from the host: waiting…",
   "host-paused": "Host paused",
   "no-host": "Nobody is hosting this room: it may be closed",
 } as const;

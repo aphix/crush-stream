@@ -43,6 +43,11 @@ export class RtcTransport extends NetTransport {
     return out;
   }
 
+  /** `peers` leaves out every pair that is not connected; the relay's roster does not. */
+  override isListed(id: string): boolean {
+    return this.room.peerList().some((peer) => peer.id === id);
+  }
+
   close(): void {
     this.room.close();
   }
