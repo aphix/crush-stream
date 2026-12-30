@@ -85,6 +85,8 @@ export const PALETTE_AT = BONES * 2;
 export const FLAGS_AT = PALETTE_AT + ROLES;
 export const ORBS_AT = FLAGS_AT + 1;
 export const CUTS_AT = ORBS_AT + 2;
+/** The colour of the locks and, its w, how far shut the lids are (0 to 1, `DummyEyes`): the face's paint reads the texel already. */
+export const LIDS_AT = PALETTE_AT + ROLE.LOCKS;
 /** Weight, strength, years and the marks word (`writePerson`). */
 export const PERSON_AT = CUTS_AT + 2;
 /** Brows, lips, nose (0 to 1 each) and beard; the eyes' colour and the freckles; the lips' colour and the make-up. */

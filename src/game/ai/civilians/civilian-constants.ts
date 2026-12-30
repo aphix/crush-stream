@@ -266,6 +266,8 @@ export const NO_BEARING = -1;
 /** `RESIDENT_INT.fightPartner` when the other fighter is a human player on foot (-1 is none, or a car). */
 export const FIGHT_PLAYER = -2;
 export const EVENT_TRIPLE = 3;
+/** An event with a spot waits in the queue with the spot over its subject, from this unit on (`queueEvents`). */
+export const EVENT_WORD = 65536;
 /** Society effects of a wreck or knock: what the corner is feared at, within FEAR_RADIUS metres of the spot (falling off linearly to 0 at the edge). */
 export const WRECK_FEAR = 1;
 export const KNOCK_FEAR = 0.8;

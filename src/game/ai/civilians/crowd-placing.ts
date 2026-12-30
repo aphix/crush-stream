@@ -68,6 +68,7 @@ export class CrowdPlacing {
       const intBase = resident * RESIDENT_INT_STRIDE;
       shown[resident] = 0;
       poses.abed[resident] = 0;
+      poses.lying[resident] = 0;
       present[resident] = 0;
       poses.onSpur[resident] = 0;
       this.laneWalking[resident] = 0;

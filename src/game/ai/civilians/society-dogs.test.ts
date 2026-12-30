@@ -11,7 +11,7 @@ import { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { PlaceFootprints } from "../../world/openworld/place-footprints.ts";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { ADULT_AGE } from "./civilian-ages.ts";
-import { CENTIMETRES_PER_METRE, DECISION_HZ, HISTORY_FIELD, HISTORY_FIELDS, HOSPITAL_TICKS, HOURS_PER_GAME_DAY, LOG_LINES, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SHIFT_FIT_HOURS, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_KIND, HISTORY_FIELD, HISTORY_FIELDS, HOSPITAL_TICKS, HOURS_PER_GAME_DAY, LOG_LINES, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SHIFT_FIT_HOURS, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { packCity, takeCity } from "./city-snapshot.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
@@ -572,12 +572,18 @@ describe("given a host and a guest who steps four times less often", () => {
 });
 
 describe("given a pet out on the leash", () => {
-  /** A host's crowd at the first moment somebody holds a leash in the open, and that dog. */
-  function onTheLeash(seed: number): { crowd: CivilianCrowd; seconds: number; dog: number; walker: number } {
+  /** A host's crowd at the first moment somebody holds a leash in the open at least `far` m from the dog's home, and that dog. */
+  function onTheLeash(seed: number, far = 0): { crowd: CivilianCrowd; seconds: number; dog: number; walker: number } {
     const crowd = crowdOf(seed);
     for (let seconds = 1; seconds < TICKS_PER_GAME_DAY; seconds++) {
       crowd.step(seconds, [], true);
-      const dog = crowd.dogs.holder.findIndex((holder) => holder >= 0);
+      const { places } = crowd.state.map;
+      const { x, z, count } = crowd.poses;
+      const dog = crowd.dogs.holder.findIndex((holder, at) => {
+        if (holder < 0) return false;
+        const { doorX, doorZ } = places[crowd.state.dogs.get(at, DOG.home)]!;
+        return hypot2(doorX - x[count + at]!, doorZ - z[count + at]!) >= far;
+      });
       if (dog >= 0) return { crowd, seconds, dog, walker: crowd.dogs.holder[dog]! };
     }
     throw new Error("nobody walked a dog on a leash");
@@ -593,6 +599,128 @@ describe("given a pet out on the leash", () => {
     crowd.step(seconds, [], true);
     expect(crowd.dogs.holder[dog], "she holds it").toBe(walker);
   });
+
+  const LETS_GO: Record<string, readonly number[]> = { "runs from the police": [EVENT_KIND.ran], "is thrown down and arrested": [EVENT_KIND.crime, EVENT_KIND.bust], "is knocked down": [EVENT_KIND.knock], "drives off in a car": [EVENT_KIND.getaway] };
+  /** Her crowd and a guest's go on for `seconds` from `from`; `each` after every step with the dog's rows. */
+  function goOn(crowds: readonly CivilianCrowd[], from: number, seconds: number, each: (poses: CivilianCrowd["poses"]) => void): number {
+    let at = from;
+    while (at < from + seconds) {
+      at += 1 / 16;
+      for (const [number, crowd] of crowds.entries()) {
+        if (number > 0) crowd.hear(crowds[0]!.eventLog());
+        crowd.step(at, [], number === 0);
+      }
+      each(crowds[0]!.poses);
+    }
+    return at;
+  }
+
+  for (const [how, kinds] of Object.entries(LETS_GO)) {
+    // mutation: sed -i 's/^  slipLeash(state, resident, seconds);$//' src/game/ai/civilians/society-chase.ts
+    // mutation: sed -i 's/^ *slipLeash(state, [a-z]*, seconds);$//' src/game/ai/civilians/civilian-events.ts
+    // mutation: sed -i 's/^    if (event.kind === EVENT_KIND.ran || event.kind === EVENT_KIND.bust || .*$//' src/game/ai/civilians/dog-spot.ts
+    it(`when she ${how}, then the leash is out of her hand at once, and the dog stays about and trots home by itself, there for the next walk; a guest sees the same`, () => {
+      const { crowd, seconds, dog, walker } = onTheLeash(CAT_SEED, 40);
+      const guest = crowdOf(CAT_SEED);
+      const { state } = crowd;
+      const who = crowd.poses.count + dog;
+      const start = { x: crowd.poses.x[who]!, z: crowd.poses.z[who]! };
+      guest.hear(crowd.eventLog());
+      guest.step(seconds, [], false);
+      if (kinds.includes(EVENT_KIND.knock)) crowd.knockOut(walker, seconds, 1, 0);
+      else for (const kind of kinds) crowd.raiseEvent(kind, walker, seconds);
+      let far = 0;
+      let slides = 0;
+      let unseen = 0;
+      let held = 0;
+      let last = { ...start };
+      const at = goOn([crowd, guest], seconds, 12, ({ x, z, speed, shown }) => {
+        const step = hypot2(x[who]! - last.x, z[who]! - last.z) * 16;
+        far = Math.max(far, step);
+        if (step > 0.5 && speed[who]! < step / 2) slides++;
+        if (shown[who] === 0) unseen++;
+        if (crowd.dogs.holder[dog] !== NOBODY || guest.dogs.holder[dog] !== NOBODY) held++;
+        last = { x: x[who]!, z: z[who]! };
+      });
+      expect(held, "steps somebody held it in").toBe(0);
+      expect(unseen, "steps it was not seen in").toBe(0);
+      expect(far, "its fastest (m/s)").toBeLessThan(2.7);
+      expect(slides, "steps it slid in").toBe(0);
+      expect(state.dogs.get(dog, DOG.loose), "on its way home").toBe(1);
+      expect(firstMismatch(guest.state.dogs.ints, state.dogs.ints), "the guest's dogs").toBeUndefined();
+      const door = state.map.places[state.dogs.get(dog, DOG.home)]!;
+      goOn([crowd], at, 240, ({ x, z, shown }) => {
+        if (shown[who] === 1 && state.dogs.get(dog, DOG.loose) === 1) last = { x: x[who]!, z: z[who]! };
+      });
+      expect(state.dogs.get(dog, DOG.loose), "in again").toBe(0);
+      expect(hypot2(last.x - door.doorX, last.z - door.doorZ), "where it was seen last, from its door (m)").toBeLessThan(3);
+      expect(tookOutAgain(crowd, dog), "taken out again within three days").toBe(true);
+    });
+  }
+
+  // mutation: sed -i 's/^  else if (kind === EVENT_KIND.cuffed) slipLeash(.*$//' src/game/ai/civilians/civilian-events.ts
+  // mutation: sed -i 's/^    if (event.kind === EVENT_KIND.cuffed .*$//' src/game/ai/civilians/dog-spot.ts
+  // mutation: sed -i 's/, seconds, { x: spotXOf(subject), z: spotZOf(subject) });/, seconds);/' src/game/ai/civilians/civilian-events.ts
+  it("when she gives up, is cuffed where she stopped, driven away and booked at the station 40 s later, then the dog is off the leash at the cuffs and goes home from there, never gone from the street before; a guest sees the same", () => {
+    const { crowd, seconds, dog, walker } = onTheLeash(CAT_SEED, 40);
+    const guest = crowdOf(CAT_SEED);
+    const who = crowd.poses.count + dog;
+    const stopped = { x: crowd.poses.x[walker]!, z: crowd.poses.z[walker]! };
+    // The police have her: she stands where she stopped for 10 s, is cuffed, and rides away 15 s later. Her row knows nothing of it.
+    for (const each of [crowd, guest]) {
+      each.overlay = ({ x, z, shown }, now) => {
+        x[walker] = stopped.x;
+        z[walker] = stopped.z;
+        if (now > seconds + 25) shown[walker] = 0;
+      };
+    }
+    const cuffedAt = goOn([crowd, guest], seconds, 10, () => {});
+    crowd.cuffed(walker, stopped.x, stopped.z);
+    let held = 0;
+    let unseen = 0;
+    let far = 0;
+    let last = { x: crowd.poses.x[who]!, z: crowd.poses.z[who]! };
+    const watch = ({ x, z, shown }: CivilianCrowd["poses"]): void => {
+      if (crowd.crowdSeconds > cuffedAt + 0.5 && (crowd.dogs.holder[dog] !== NOBODY || guest.dogs.holder[dog] !== NOBODY)) held++;
+      const isHome = crowd.crowdSeconds > cuffedAt + 10 && crowd.state.dogs.get(dog, DOG.loose) === 0;
+      if (shown[who] === 0 && !isHome) unseen++;
+      if (shown[who] === 1) {
+        far = Math.max(far, hypot2(x[who]! - last.x, z[who]! - last.z) * 16);
+        last = { x: x[who]!, z: z[who]! };
+      }
+    };
+    const booked = goOn([crowd, guest], cuffedAt, 40, watch);
+    crowd.raiseEvent(EVENT_KIND.bust, walker, booked);
+    const after = goOn([crowd, guest], booked, 10, watch);
+    expect(held, "steps somebody held it in").toBe(0);
+    expect(unseen, "steps it was gone in, before it was home").toBe(0);
+    expect(far, "its fastest (m/s)").toBeLessThan(2.7);
+    expect(firstMismatch(guest.state.dogs.ints, crowd.state.dogs.ints), "the guest's dogs").toBeUndefined();
+    goOn([crowd], after, 120, watch);
+    const door = crowd.state.map.places[crowd.state.dogs.get(dog, DOG.home)]!;
+    expect(hypot2(last.x - door.doorX, last.z - door.doorZ), "where it went in, from its door (m)").toBeLessThan(3);
+  });
+
+  // mutation: sed -i 's/^    if (dogOutWith(this.state, resident) >= 0) this/    this/' src/game/ai/civilians/civilian-crowd.ts
+  it("when somebody with no dog is cuffed, then the host has nothing to say of it", () => {
+    const { crowd, walker } = onTheLeash(CAT_SEED);
+    const said = crowd.eventLog().length;
+    crowd.cuffed(walker === 0 ? 1 : 0, 0, 0);
+    expect(crowd.eventLog().length, "the log").toBe(said);
+    crowd.cuffed(walker, 0, 0);
+    expect(crowd.eventLog().length, "with one: the event and its spot").toBe(said + 9);
+  });
+
+  /** Whether somebody has dog `dog` out within three game days. */
+  function tookOutAgain(crowd: CivilianCrowd, dog: number): boolean {
+    const { state } = crowd;
+    const from = state.nextTick;
+    for (let tick = from; tick < from + 3 * TICKS_PER_GAME_DAY; tick++) {
+      computeTick(state, tick);
+      if (state.dogs.get(dog, DOG.out) !== NOBODY) return true;
+    }
+    return false;
+  }
 
   // mutation: sed -i 's/^  tellOwner(state, dog, isLost ? EVENT_CODE.dogLost : EVENT_CODE.dogBack, tick);/  void tellOwner;/' src/game/ai/civilians/society-dogs.ts
   it.each(LEASH_CITIES)("when it is run down in city %i, then its walk is over, its owner's log says so, a guest and one who comes in later have it lying where the host has, and after its stay the log says it is back or that it died", (seed) => {

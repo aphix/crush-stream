@@ -23,6 +23,13 @@ export const PAW = { reach: 1.7, pad: [0, -0.35, 0.52, 0.42], inner: [0.27, 0.62
 /** A plain shape (m): how round a box's corners are and how soft its walls, as shares of its lesser half, neither past `soft`; and the rim beside it, its crest and its foot. */
 export const PLAIN = { corner: 0.35, wall: 0.5, soft: 0.03, crest: 0.02, brow: 0.03, foot: 0.08 } as const;
 
+/** Largest texel (m) of the wide map (`SkidMarks`): a 24 cm tyre is wider than its diagonal (14 cm), so a stamp covers a texel centre in every row it crosses (no dots). */
+export const MARK_TEXEL = 0.1;
+/** The least half width (m) the wide map draws a print at: smaller would miss its texels. A shorter one is as much shallower. */
+export const LEAST_HALF = 0.125;
+/** How far (m) from its middle a print of half size `half` is drawn here: over all the wide map draws of it and a texel round that, so nothing of the wide print shows beside the fine one. */
+const covering = (half: number): number => Math.max(LEAST_HALF, half) + MARK_TEXEL;
+
 /** What presses: its middle, the way it points, its half width and length (m), how much of the snow it presses away (0 to 1) and, of a shoe, which (1 right, -1 left). Slots, so no double is boxed to cross a call. */
 export const FP = { x: 0, z: 1, dirX: 2, dirZ: 3, wide: 4, long: 5, deep: 6, side: 7 } as const;
 export const FP_FLOATS = 8;
@@ -253,8 +260,9 @@ export class SnowTracks {
     const isShoe = kind === KIND.shoe;
     const unit = isShoe ? f[FP.long]! / SHOE.long : kind === KIND.paw ? f[FP.long]! : 1;
     const middle = isShoe ? SHOE.middle : 0;
-    const wide = isShoe ? SHOE.reach : kind === KIND.paw ? PAW.reach : f[FP.wide]! + PLAIN.foot;
-    const behind = isShoe ? SHOE.behind : kind === KIND.paw ? PAW.reach : f[FP.long]! + PLAIN.foot;
+    const pawReach = Math.max(PAW.reach, covering(f[FP.long]!) / unit);
+    const wide = isShoe ? SHOE.reach : kind === KIND.paw ? pawReach : covering(f[FP.wide]!);
+    const behind = isShoe ? SHOE.behind : kind === KIND.paw ? pawReach : covering(f[FP.long]!);
     const ahead = isShoe ? SHOE.ahead : behind;
     for (let corner = 0; corner < 4; corner++) {
       const across = corner === 0 || corner === 3 ? -wide : wide;
@@ -299,7 +307,8 @@ export class SnowTracks {
       this.wipe();
     }
     SNOW_MAP_UNIFORMS.uSnowMap.value = this.rt.texture;
-    SNOW_MAP_UNIFORMS.snowTexel.value = texel;
+    // Written on a change alone: each write boxes the number.
+    if (SNOW_MAP_UNIFORMS.snowTexel.value !== texel) SNOW_MAP_UNIFORMS.snowTexel.value = texel;
     const reach = size * texel;
     const step = reach / SNOW_WINDOW_STEPS;
     const fromX = (Math.floor(x / step) - SNOW_WINDOW_STEPS / 2 + 0.5) * step;

@@ -10,6 +10,7 @@ import { dressOfRow } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import { torsoOver } from "../present/ragdoll-rigs.ts";
 import type { CrowdSight } from "../present/civilian-art.ts";
+import type { CrowdGaze } from "../present/civilian-gaze.ts";
 import { blankStrike, type FigureStrike } from "../scenes/figure-strike.ts";
 import { PlaceFootprints } from "../world/openworld/place-footprints.ts";
 import type { Place } from "../world/openworld/walk-graph.ts";
@@ -95,8 +96,8 @@ export type BodyHost = {
   path(slot: number, out: { x: number; z: number }): void;
   /** Where the body in `slot` faces (rad) and how fast (m/s) it is asked to go. */
   steer(slot: number, heading: number, speed: number): void;
-  /** The body in `slot` turns its neck `turn` toward its +x and nods it `nod` down (rad) on top of its gait, and turns its eyes in its head by `eyeYaw` and `eyePitch`: where its civilian looks. */
-  look(slot: number, turn: number, nod: number, eyeYaw: number, eyePitch: number): void;
+  /** The body in `slot` turns its neck `turn` toward its +x and nods it `nod` down (rad) on top of its gait, and turns its eyes in its head by `eyeYaw` and `eyePitch`: where its civilian looks, `isIdle` at nothing. */
+  look(slot: number, turn: number, nod: number, eyeYaw: number, eyePitch: number, isIdle: boolean): void;
   /** Whether the body in `slot` walks by itself: a cat's or dog's is only moved along, and the crowd's drawing of it walks. */
   strides(slot: number): boolean;
   /** The body in `slot` is on its feet. */
@@ -286,11 +287,11 @@ export class OpenWorldBodies {
     return NOBODY;
   }
 
-  /** Each body's neck turned where its civilian looks: per civilian, the head's turn from the torso, the torso's (the body's neck takes both), the nod, and the eyes' turn in the head (`CrowdGaze`). */
-  aimNecks(headYaw: Float32Array, torsoTwist: Float32Array, headPitch: Float32Array, eyeYaw: Float32Array, eyePitch: Float32Array): void {
+  /** Each body's neck turned where its civilian looks: per civilian, the head's turn from the torso, the torso's (the body's neck takes both), the nod, the eyes' turn in the head and whether they are on nothing (`CrowdGaze`). */
+  aimNecks({ headYaw, torsoTwist, headPitch, eyeYaw, eyePitch, aimless }: Pick<CrowdGaze, "headYaw" | "torsoTwist" | "headPitch" | "eyeYaw" | "eyePitch" | "aimless">): void {
     for (let body = 0; body < this.size; body++) {
       const civilian = this.resident[body]!;
-      if (civilian !== NOBODY && civilian < headYaw.length) this.host.look(this.slot[body]!, headYaw[civilian]! + torsoTwist[civilian]!, headPitch[civilian]!, eyeYaw[civilian]!, eyePitch[civilian]!);
+      if (civilian !== NOBODY && civilian < headYaw.length) this.host.look(this.slot[body]!, headYaw[civilian]! + torsoTwist[civilian]!, headPitch[civilian]!, eyeYaw[civilian]!, eyePitch[civilian]!, aimless[civilian] === 1);
     }
   }
 

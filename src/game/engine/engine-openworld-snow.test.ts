@@ -72,6 +72,21 @@ function printsOver(art: Drawn, poses: CrowdPoses, row: number, onSpur: boolean)
 }
 
 describe("given the city's own arts and lying snow", () => {
+  // mutation: sed -i '/^        life.prams.pressInto(this.cine.marks.prams);/d' src/game/engine/engine.ts
+  it("when a resident pushes a pram 5 m, then its wheels' lines reach the mark map", () => {
+    MATERIAL_SNOW.value = 1;
+    const { crowd, life } = { crowd: rig.engine["openWorld"]["crowd"], life: rig.engine["openWorld"]["life"] };
+    must(crowd && life, "the crowd and its prams");
+    const pram: Drawn = {
+      update: (poses, eyeX, eyeZ, _sight, dt) => {
+        poses.activity[0] = ACTIVITY.pushPram;
+        life.update(poses, null, crowd.state, 0, eyeX, eyeZ, dt ?? FRAME_SECONDS);
+      },
+    };
+    expect(printsOver(pram, crowd.poses, 0, false), "prints").toBeGreaterThan(20);
+    crowd.poses.activity[0] = ACTIVITY.none;
+  });
+
   // mutation: sed -i 's/^        art.steps = new CrowdSteps(capacity, this.cine.marks);/        void capacity;/' src/game/engine/engine.ts
   // mutation: sed -i 's/^    if (poses.lying\[row\] === 1 ||/    if (poses.onSpur[row] === 1 || poses.lying[row] === 1 ||/' src/game/present/snow-steps.ts
   it("when anybody of any table walks 5 m, then she leaves a print a step", () => {
@@ -119,6 +134,38 @@ describe("given the city's own arts and lying snow", () => {
       takeDown();
       expect(engine["markFocus"](), `${name} taken down: the car again`).toBe(car);
     }
+  });
+
+  // Seen in review, 2026-12-29: a phone's window reaches 26 m past its middle, so a car 40 m off left no tracks in Auto's long shots.
+  // mutation: sed -i 's/this.autoCamOn \&\& this.openWorld.autoCar >= 0) return/false) return/' src/game/engine/engine.ts
+  it("when the Auto camera films a car 40 m off from 3 m up, then the windows go by that car", () => {
+    const { engine } = rig;
+    const world = engine["openWorld"];
+    const filmed = rig.cars().findIndex((car, index) => index !== engine["seat"].carIndex && !car.stored);
+    expect(filmed, "control: another car is out").toBeGreaterThan(0);
+    const { x, z } = rig.cars()[filmed]!.group.position;
+    world.setAuto(true);
+    Object.defineProperty(world, "autoCar", { value: filmed, configurable: true });
+    engine["camera"].position.set(x - 40, 3, z);
+    engine["camera"].lookAt(x, 0.7, z);
+    engine["camera"].updateMatrixWorld(true);
+    expect(engine["markFocus"]().distanceTo(rig.cars()[filmed]!.group.position), "metres off the car").toBe(0);
+    Reflect.deleteProperty(world, "autoCar");
+    world.setAuto(false);
+  });
+
+  // Seen in review, 2026-12-29: from 60 m up the windows stayed under the eye, and the cars in the picture left no tracks.
+  // mutation: sed -i 's/Math.max(SEEN_AHEAD, SEEN_FROM_ABOVE . over)/SEEN_AHEAD/' src/game/present/engine-cine.ts
+  it("when the lens looks down from 40 m up at a street 50 m off, then the windows go by that street", () => {
+    const { engine } = rig;
+    engine["view"].enterFree();
+    const { x, z } = rig.cars()[engine["seat"].carIndex]!.group.position;
+    const camera = engine["camera"];
+    camera.position.set(x, 40, z);
+    camera.lookAt(x > 0 ? x - 50 : x + 50, 0, z);
+    camera.updateMatrixWorld(true);
+    expect(Math.abs(engine["markFocus"]().x - x), "metres off, level").toBeCloseTo(50, 0);
+    engine["view"].leaveFree();
   });
 
   // mutation: sed -i 's/^const SEEN_AHEAD = 10;/const SEEN_AHEAD = 30;/' src/game/present/engine-cine.ts

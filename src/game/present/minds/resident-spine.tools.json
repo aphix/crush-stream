@@ -1195,6 +1195,27 @@
     }
   },
   {
+    "name": "event_cuffed",
+    "description": "someone out with a dog has the cuffs on, before she is led away. Applied by ai/civilians/society-dog-walks.ts#slipLeash.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
     "name": "event_danger",
     "description": "a crash or a car heading at someone. Applied by ai/civilians/society-alarm.ts#alarmAt.",
     "parameters": {

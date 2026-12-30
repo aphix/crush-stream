@@ -5,11 +5,13 @@ import { PARTS, PERSON, type Rig } from "./ragdoll-body.ts";
 import { rigOfLook } from "./ragdoll-rigs.ts";
 import { applySpray, BARE_SPRAY, sprayUniforms, type SprayBitmap } from "./spray.ts";
 import { PERSON_SPRAY } from "../match/look-data.ts";
-import { BODY_REACH_M, BARE, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, skinPoint, TIED, WHISKERS } from "./dummy-rig.ts";
+import { BODY_REACH_M, BARE, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, HEAD, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, skinPoint, TIED, WHISKERS } from "./dummy-rig.ts";
+import { hash16 } from "./civilian-gaze-constants.ts";
 import type { FadeDoors } from "./fade-doors.ts";
 import { dressRow } from "./dummy-dress.ts";
+import { DummyEyes } from "./dummy-eyes.ts";
 import { writePerson } from "./dummy-person.ts";
-import { BustSprings } from "./dummy-jiggle.ts";
+import { BustSprings, FIGURE_TIME } from "./dummy-jiggle.ts";
 import { armShort, CLOSED_AT, closeHand, HOLDING, LEAN_OUT_AT, LEAN_UP_AT, palmRest } from "./hand-close.ts";
 import { heldItem } from "../world/openworld/held-items.ts";
 import { applyDolls } from "./dummy-shader.ts";
@@ -215,10 +217,11 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
   /** Every slot's row of bone transforms (translation, rotation: `PARTS` rest to pose), role colours, flags and bust lag. */
   private readonly rows: Float32Array;
   private readonly bust: BustSprings;
+  private readonly watch: DummyEyes;
+  /** A bit a slot: its head was posed, and its eyes with it, since the last draw. */
+  private headsPosed = 0;
   /** The wall clock (s) at the last jiggle. */
   private clock = 0;
-  /** The sim's share of wall time (the engine sets it each frame): in slow-mo the bust moves as slowly as the body. */
-  timeScale = 1;
   private readonly dolls: THREE.DataTexture;
   /** Per slot, its row's span in `rows` (floats), kept to hand three's update ranges without making one a frame. */
   private readonly rowRanges: { start: number; count: number }[];
@@ -255,6 +258,7 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     this.words = new Uint32Array(slots);
     this.sized = Float32Array.from({ length: slots * SIZED }, (_, at) => (at % SIZED === 0 ? 1 : 0));
     this.bust = new BustSprings(slots);
+    this.watch = new DummyEyes(slots);
     this.dolls = new THREE.DataTexture(this.rows, ROW_TEXELS, slots, THREE.RGBAFormat, THREE.FloatType);
     this.rowRanges = Array.from({ length: slots }, (_, s) => ({ start: s * ROW_TEXELS * 4, count: ROW_TEXELS * 4 }));
     this.sprayRgba = sprayed ? new Uint8Array(PERSON_SPRAY.w * PERSON_SPRAY.h * 4 * sprayedSlots) : null;
@@ -292,14 +296,17 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     for (let s = 0; s < this.count; s++) ranges.push(this.rowRanges[s]!);
   }
 
-  /** Every woman out stepped `dt` wall seconds, slowed by `timeScale`: her bust's two particles chase her torso's pose; the rows upload only when a lag moved. */
+  /** Everybody out stepped `dt` wall seconds, slowed by `FIGURE_TIME`. The rows upload only when something moved; the shadow pass has sent them already, so only eyes whose head no pose moved (the garage's) are written here. */
   jiggle(dt: number): void {
-    dt *= this.timeScale;
+    dt *= FIGURE_TIME.scale;
+    this.watch.advance(this.count, dt);
     let moved = false;
     for (let s = 0; s < this.count; s++) {
-      if (((this.shown >> s) & 1) === 0 || (this.flagsOf(s) & BUILD.WOMAN) === 0) continue;
-      moved = this.bust.step(this.rows, s, dt) || moved;
+      if (((this.shown >> s) & 1) === 0) continue;
+      if (((this.headsPosed >> s) & 1) === 0) moved = this.watch.step(this.rows, s) || moved;
+      if ((this.flagsOf(s) & BUILD.WOMAN) !== 0) moved = this.bust.step(this.rows, s, dt) || moved;
     }
+    this.headsPosed = 0;
     if (moved) this.dolls.needsUpdate = true;
   }
 
@@ -319,6 +326,9 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     this.words[s] = look.who ?? 0;
     this.seatMade[s] = 0;
     this.settleBust(s);
+    // Figures with no number of their own (the guards) share one: the slot sets their blinks apart.
+    this.watch.settle(s, hash16(look.who ?? look.face ?? 0, s));
+    this.watch.step(this.rows, s);
     this.dolls.needsUpdate = true;
   }
 
@@ -352,6 +362,10 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     this.rows[at + 5] = q.y;
     this.rows[at + 6] = q.z;
     this.rows[at + 7] = q.w;
+    if (k === HEAD) {
+      this.headsPosed |= 1 << s;
+      this.watch.step(this.rows, s);
+    }
     this.dolls.needsUpdate = true;
   }
 
@@ -430,13 +444,14 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     return p;
   }
 
-  /** Slot `s`'s eyes turned in its head by `yaw` (toward its +x) and `pitch` (down) rad: the face print's irises shift by them. Hiding or dressing the slot centres them. */
-  eyes(s: number, yaw: number, pitch: number): void {
-    const at = (s * ROW_TEXELS + ORBS_AT) * 4 + 3;
-    if (this.rows[at] === Math.fround(yaw) && this.rows[at + 4] === Math.fround(pitch)) return;
-    this.rows[at] = yaw;
-    this.rows[at + 4] = pitch;
-    this.dolls.needsUpdate = true;
+  /** Slot `s`'s eyes turned in its head by `yaw` (toward its +x) and `pitch` (down) rad: the face print's irises shift by them, and wander about there when they are `isIdle` (on nothing). Its row has them from the head's next pose, or the next draw without one: stepped here too, posing a crowd boxed 2.7 KB a frame. Hiding or dressing the slot centres them. */
+  eyes(s: number, yaw: number, pitch: number, isIdle = false): void {
+    this.watch.turn(s, yaw, pitch, isIdle);
+  }
+
+  /** How whoever is in slot `s` keeps his eyes (`EYES_KEPT`), until he is dressed again. */
+  keepEyes(s: number, kept: number): void {
+    this.watch.keep(s, kept);
   }
 
   hide(s: number): void {
@@ -448,6 +463,7 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     this.setMatrixAt(s, HIDDEN);
     this.instanceMatrix.needsUpdate = true;
     this.settleBust(s);
+    this.watch.turn(s, 0, 0, true);
   }
 
   /** Slot `s` casts no shadow and is not drawn while `veiled`, though it is still posed and picked. The slot's next dummy is drawn. */

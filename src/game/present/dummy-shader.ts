@@ -3,7 +3,7 @@ import { DECAL_FACE_AT, DECAL_FLAT, DECAL_H, DECAL_HALF_X, DECAL_HALF_Z, DECAL_N
 import { DRESS_DECALS, ROUND_NECK } from "./dummy-dress.ts";
 import { EYE_U, FACE_HALF_WIDTH, hisFace, printV } from "./dummy-head.ts";
 import { CLOSED_AT, closeHandGlsl, HOLDING, LEAN_OUT_AT, LEAN_UP_AT } from "./hand-close.ts";
-import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FLAGS_AT, LEFT_ARM, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ON_BODY_MESH, OPTIONAL, ORBS_AT, PALETTE_AT, PERSON_AT, PRINT_ATTRIBUTE, ROLE, ROLES, RIGHT_ARM, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SHOULDER_JOINTS, TORSO } from "./dummy-rig.ts";
+import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FLAGS_AT, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ON_BODY_MESH, OPTIONAL, ORBS_AT, PALETTE_AT, PERSON_AT, PRINT_ATTRIBUTE, ROLE, ROLES, RIGHT_ARM, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SHOULDER_JOINTS, TORSO } from "./dummy-rig.ts";
 import { FACE_FRAGMENT, FACE_PAINT_COMMON, HAIRLINE_FRAGMENT, WRAP_FRAGMENT } from "./dummy-face-paint.ts";
 import { MARK, PERSON_SHAPE, STRUCK_SIDE_GLSL } from "./dummy-person.ts";
 import { FACE_RELIEF, faceReliefMap, PRINT_CELL, PRINT_CELLS, PRINT_TEXELS, printMap } from "./dummy-texture.ts";
@@ -232,13 +232,16 @@ varying float vDollHidden;
 varying float vDollNeckHeight;
 uniform int uViewHidden;
 ${DOLL_CUTS}
-// A face print's (u, v) warped so each iris moves by the slot's eye turn (its orb texels' w), fading out toward the lids, which stay put.
-vec2 dollEyes(vec2 uv, int slot) {
+// How much of a face print's point (u, v) is an eye: 1 at its middle, 0 from the lids out.
+float dollEyeShare(vec2 uv) {
   vec2 off = vec2((abs(uv.x - 0.5) - ${glslFloat(EYE_U)}) / ${glslFloat(EYE_SPREAD_U)}, (uv.y - ${glslFloat(EYE_V)}) / ${glslFloat(EYE_SPREAD_V)});
   float spread = dot(off, off);
-  if (spread > ${glslFloat(EYE_WARP_END)}) return uv;
+  return spread > ${glslFloat(EYE_WARP_END)} ? 0.0 : exp(-0.5 * spread);
+}
+// A face print's (u, v) warped so each iris moves by the slot's eye turn (its orb texels' w), fading out toward the lids, which stay put.
+vec2 dollEyes(vec2 uv, float share, int slot) {
   vec2 turn = vec2(dollRow(${ORBS_AT}, slot).w, dollRow(${ORBS_AT + 1}, slot).w);
-  return uv - exp(-0.5 * spread) * ${glslFloat(EYE_SHIFT_PER_RAD)} * vec2(turn.x, -turn.y);
+  return uv - share * ${glslFloat(EYE_SHIFT_PER_RAD)} * vec2(turn.x, -turn.y);
 }
 const float DOLL_RELIEF[${FABRIC.NONE}] = float[${FABRIC.NONE}](${FABRIC_RELIEF.map(glslFloat).join(", ")});
 const float DOLL_CONTRAST[${FABRIC.NONE}] = float[${FABRIC.NONE}](${FABRIC_CONTRAST.map(glslFloat).join(", ")});
@@ -383,8 +386,11 @@ if (vPrint.w > 0.0) {
   vec2 printUv = clamp(vPrint.xy, ${(0.5 / PRINT_TEXELS).toFixed(5)}, ${(1 - 0.5 / PRINT_TEXELS).toFixed(5)});
   float printCell = floor(vPrint.z + 0.5);
   // The capped man's picture wears dark glasses: nothing of his eyes shows to move.
-  vec2 inkUv = printCell < ${glslFloat(PRINT_CELL.BADGE - 0.5)} && printCell != ${glslFloat(PRINT_CELL.CAP_MAN)} ? dollEyes(printUv, vDollSlot) : printUv;
+  float eyeShare = printCell < ${glslFloat(PRINT_CELL.BADGE - 0.5)} && printCell != ${glslFloat(PRINT_CELL.CAP_MAN)} ? dollEyeShare(printUv) : 0.0;
+  vec2 inkUv = eyeShare > 0.0 ? dollEyes(printUv, eyeShare, vDollSlot) : printUv;
   vec4 ink = texture2D(prints, vec2(inkUv.x, (printCell + inkUv.y) / ${PRINT_CELLS}.0));
+  // Over a shut eye the picture shows bare skin.
+  if (eyeShare > 0.0) ink.a *= 1.0 - eyeShare * dollRow(${LIDS_AT}, vDollSlot).w;
   if (vPrint.z < ${glslFloat(PRINT_CELL.BADGE - 0.5)}) {
     ${FACE_FRAGMENT}
     dollHeight += ${glslFloat(FACE_RELIEF)} * (texture2D(faceRelief, printUv).r * 2.0 - 1.0) * ink.a * vPrint.w * (1.0 - faceNearness);

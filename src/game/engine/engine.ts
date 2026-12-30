@@ -77,7 +77,7 @@ import { FX_REACH } from "../present/witness.ts";
 import { RagdollSystem } from "../present/engine-ragdoll.ts";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { VIP_LOOK } from "../present/dummy-dress.ts";
-import { presentedRate } from "../present/dummy-jiggle.ts";
+import { FIGURE_TIME, presentedRate } from "../present/dummy-jiggle.ts";
 import { OnFootDirector } from "./engine-onfoot.ts";
 import { OpenWorldDirector } from "./engine-openworld.ts";
 import { OpenWorldActs } from "./engine-openworld-acts.ts";
@@ -94,6 +94,8 @@ import { type AutoOrbit, autoOrbitOf } from "./engine-openworld-auto.ts";
 import { CityCine } from "./engine-city-cine.ts";
 import { ChaseSolids } from "../present/chase-solids.ts";
 import { KERB_BESIDE, SIGHT_RADIUS, STORE_AT } from "../ai/openworld-traffic/traffic-constants.ts";
+import { carriesWreck } from "../net/car-pose.ts";
+import { CarDamage } from "./car-damage.ts";
 import { trafficPaintCode, trafficPaintOf } from "../ai/openworld-traffic/traffic-look.ts";
 import { TrafficLightArt } from "../present/traffic-lights.ts";
 import { wearCarLook } from "../present/car-look.ts";
@@ -535,7 +537,7 @@ export class CrashEngine extends EngineGarage {
     this.ragdolls = new RagdollSystem(this.scene, (i) => this.onThrow(i), (at, frame, inherit) => this.onExit(at, frame, inherit));
     this.ragdolls.poles = this.poles;
     this.ragdolls.lookOf = (car) => this.looks.of(this.driverActor(car), this.ownCar());
-    this.ragdolls.cityLook = (car) => (this.showOpenWorld ? this.openWorld.people.driverLook(car) : null);
+    this.ragdolls.cityLook = (car) => (this.showOpenWorld ? this.openWorld.driverLook(car) : null);
     this.ragdolls.actorLookOf = (actor) => this.looks.of(actor, this.ownCar());
     this.riders = new SeatRiders((actor) => this.ragdolls.riderLook(actor));
     this.lab.dolls = this.ragdolls;
@@ -708,9 +710,9 @@ export class CrashEngine extends EngineGarage {
     this.scene.add(this.playerShots.group, this.handGun, this.heldArt.group);
     this.scene.add(this.remoteGuns.group);
     this.handGun.visible = false;
-    // Four body lamps per car plus at most one lit siren; a phone links the lean pool (`lampPoolFor`). Fixed here, before the programs
+    // Four body lamps per car plus at most one lit siren (the ambulance two); a phone links the lean pool (`lampPoolFor`). Fixed here, before the programs
     // link: a light-count change relinks every lit shader.
-    this.lampLights = new LampLights(this.scene, MAX_CARS * 5, lampPoolFor(desktop, new URLSearchParams(window.location.search).get("lamps")), this.webgpu !== null);
+    this.lampLights = new LampLights(this.scene, MAX_CARS * 5 + 1, lampPoolFor(desktop, new URLSearchParams(window.location.search).get("lamps")), this.webgpu !== null);
     this.lampLights.middleTile = desktop;
     groundMaterial(this.lampLights.pools.material as THREE.Material, GROUND_LEVEL.decal);
     this.lampLights.pools.renderOrder = levelOrder(GROUND_LEVEL.decal);
@@ -1016,6 +1018,7 @@ export class CrashEngine extends EngineGarage {
       makeLife: (capacity, places) => {
         const life = new LifeArt(capacity, places);
         life.prams.floor = this.drawnFloor;
+        life.prams.pressInto(this.cine.marks.prams);
         this.scene.add(life.group);
         this.queueWarm();
         return life;
@@ -1152,7 +1155,15 @@ export class CrashEngine extends EngineGarage {
         cables: (out) => this.world.tethers.spans(this.live(), out),
         place: (id, x, z, yaw, colour) => this.standTrafficCar(this.live()[id]!, x, z, yaw, colour),
         putAway: (id) => this.storeTrafficCar(this.live()[id]!, id),
-        carBecomes: (from, to) => this.desk.carBecomes(from, to),
+        carBecomes: (from, to) => {
+          // The car that drives on stands there already, whole: the parked one's dents and scratches go along with whoever sits in it.
+          const parked = this.live()[from]!;
+          if (carriesWreck(parked)) {
+            this.handedOver.read(parked);
+            this.handedOver.lay(this.live()[to]!);
+          }
+          this.desk.carBecomes(from, to);
+        },
         markPolice: (from, count) => this.setPolice(from, count),
         sirens: (id, on) => {
           const car = this.cars[id];
@@ -1190,8 +1201,8 @@ export class CrashEngine extends EngineGarage {
         this.scene.add(pieces.mesh, shells.waiting, roller.mesh);
         this.queueWarm();
         return {
-          update: (cars, carOf, eyeX, eyeZ, door, seconds) => {
-            shells.update(cars, carOf, seconds);
+          update: (cars, carOf, eyeX, eyeZ, door, seconds, ambulance, loading) => {
+            shells.update(cars, carOf, seconds, ambulance, loading);
             roller.update(door);
             pieces.update(eyeX, eyeZ);
           },
@@ -1221,6 +1232,8 @@ export class CrashEngine extends EngineGarage {
   private drawnFloor: DrawnFloor | null = null;
 
   /** The open world's traffic car stood on its street space: repaired, at rest, on the ground there, drawn and simulated. */
+  /** The damage of a parked car that drives on as another (`carBecomes`). */
+  private readonly handedOver = new CarDamage();
   /** What a traffic car needs each time it is stood on a space (`TrafficDress`). */
   private readonly trafficDress = new TrafficDress<DeformableCar>(
     (car) => this.dressCar(car),
@@ -2282,9 +2295,7 @@ export class CrashEngine extends EngineGarage {
       this.riders.refresh(this.showOpenWorld ? this.desk.table : NOBODY_SEATED, wallDt, this.onFoot.active ? this.ownCar() : -1);
       if (this.showShowcase) this.showcase!.step(wallDt);
       // The busts jiggle at the presented rate: the eased slow-mo and warp (smooth), or the reel's own step against the wall (a clip's speed).
-      const rate = presentedRate(reelDt, wallDt, this.clock.timeScale, this.cine.timeWarp);
-      this.ragdolls.pickMesh.timeScale = rate;
-      this.seated.mesh.timeScale = rate;
+      FIGURE_TIME.scale = presentedRate(reelDt, wallDt, this.clock.timeScale, this.cine.timeWarp);
       // A clip's own hits ride its record (`ClipPartHit`): its replayed dummies' world strikes nothing.
       lapPart(PART.rest);
       // A reel hides the cars of its other clips where those left them: they are no bodies to the clip on screen.
@@ -2837,6 +2848,8 @@ export class CrashEngine extends EngineGarage {
   /** What the shot watches, for the tyre-mark window: the crash cam's hit while it cuts, else the watched car, else the eye. */
   private markFocus(): THREE.Vector3 {
     if (this.cine.cutting) return this.cine.crash.hit;
+    // Auto films a car from low down and far off: the ground its view meets is far short of it.
+    if (!this.highlights.playing && this.autoCamOn && this.openWorld.autoCar >= 0) return this.cars[this.openWorld.autoCar]!.group.position;
     // The free view, the Auto camera, the city's crash cinematic and a player on foot are out in the street, wherever the car stands.
     if (!this.highlights.playing && (this.view.flying || this.autoCamOn || this.cityCine.on || this.onFoot.active)) return this.cine.groundSeen(this.camera);
     const car = this.watchedCar();

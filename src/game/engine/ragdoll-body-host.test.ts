@@ -37,7 +37,8 @@ describe("given a civilian's body standing on the ragdoll pool", () => {
     const host = new RagdollBodyHost(() => sys);
     const slot = host.start(0, 0, 0, 0, driverLook(1, 0), host.freeSlot(0), 0, 0);
     expect(slot, "a body stood").toBeGreaterThanOrEqual(0);
-    host.look(slot, 0, 0, 0.3, 0.1);
+    host.look(slot, 0, 0, 0.3, 0.1, false);
+    sys.update(1 / FRAME_HZ, [], true, true, null);
     const rows = sys.pickMesh["rows"];
     const at = (slot * ROW_TEXELS + ORBS_AT) * 4 + 3;
     expect(rows[at], "across (rad)").toBeCloseTo(0.3, 6);

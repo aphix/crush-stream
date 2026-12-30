@@ -20,14 +20,22 @@ export class AmbulanceStages {
   /** What the host last noted, or the newest stage a client heard: the state (`AMBULANCE`) and the ambulance's car index (-1 for none). */
   state: number = AMBULANCE.idle;
   car = NO_CAR;
+  /** The car that is the ambulance, out or not, as last noted or heard: it looks like one when it is empty or somebody has taken it. */
+  body = NO_CAR;
 
-  /** Host and solo, once a sim step: the traffic's ambulance is noted in the log when its state or car is not what was last noted. */
-  note(crowd: CivilianCrowd, state: number, car: number): void {
+  /** Host and solo, once a sim step: the traffic's ambulance is noted in the log when its state or car is not what was last noted; `body`, the pool car that is it, too, once a peer has heard of another. */
+  note(crowd: CivilianCrowd, state: number, car: number, body: number): void {
     const carNow = state === AMBULANCE.idle ? NO_CAR : car;
-    if (state === this.state && carNow === this.car) return;
+    if (state === this.state && carNow === this.car && (this.body === NO_CAR || this.body === body)) return;
+    this.body = body;
     this.state = state;
     this.car = carNow;
-    crowd.raiseEvent(EVENT_KIND.ambulanceStage, stageSubject(Math.max(carNow, 0), state));
+    crowd.raiseEvent(EVENT_KIND.ambulanceStage, stageSubject(Math.max(body, 0), state));
+  }
+
+  /** Host, before somebody who joins is sent the log: a full one has dropped a stage told long ago. */
+  tellAgain(crowd: CivilianCrowd): void {
+    if (this.body !== NO_CAR) crowd.raiseEvent(EVENT_KIND.ambulanceStage, stageSubject(this.body, this.state));
   }
 
   /** A client, once a frame: the newest stage in the host's log (none heard: no ambulance out). */
@@ -38,7 +46,8 @@ export class AmbulanceStages {
       if (log[at] !== EVENT_KIND.ambulanceStage) continue;
       const subject = log[at + 1]!;
       this.state = subject % STATES;
-      this.car = this.state === AMBULANCE.idle ? NO_CAR : Math.floor(subject / STATES);
+      this.body = Math.floor(subject / STATES);
+      this.car = this.state === AMBULANCE.idle ? NO_CAR : this.body;
       return;
     }
   }
@@ -47,6 +56,7 @@ export class AmbulanceStages {
   reset(): void {
     this.state = AMBULANCE.idle;
     this.car = NO_CAR;
+    this.body = NO_CAR;
   }
 }
 

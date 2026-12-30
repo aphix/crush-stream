@@ -7,7 +7,7 @@ export const EVERYDAY_BODIES: readonly CarStyleId[] = ["sedan", "hatchback", "wa
 export const MOVER_CARS = { desktop: 15, phone: 6 } as const;
 /** Of the mover cars, the last of these are police cruisers (a light bar), leased only to patrols. */
 export const PATROL_CARS = { desktop: 5, phone: 1 } as const;
-/** Of the mover cars, just before the patrol cruisers: ambulances (a police body in white with its light bar), leased only to a call. */
+/** Of the mover cars, just before the patrol cruisers: ambulances (a white pickup under an ambulance's body, `ServiceShells`), leased only to a call. */
 export const AMBULANCE_CARS = { desktop: 1, phone: 1 } as const;
 /** Of the mover cars, just before the ambulances: the city's own (pickups with another body on), leased only as the bus, the rubbish truck (by night the street sweeper) and the garage's tow truck; a phone's one is each in turn, but no sweeper. */
 export const SERVICE_CARS = { desktop: 3, phone: 1 } as const;
@@ -222,6 +222,8 @@ export const TOW_TRUCK_COLOUR = 0x1f4f8f;
 export const SERVICE_COLOURS = [0xe9ecef, 0x2f6b46, 0xe0a81c] as const;
 /** Crowd seconds an ambulance stays at the scene with its lights on before it drives off. */
 export const AMBULANCE_LOAD_SECONDS = 18;
+/** It waits for its crew, out on a long way with somebody, for this long (crowd seconds) at most. */
+export const AMBULANCE_LOAD_MOST = 75;
 /** An ambulance sets out from, and drives off to, a space at least this far (m) from the scene: it arrives along the streets, from the edge of the district. */
 export const AMBULANCE_DEPOT_METRES = 120;
 

@@ -298,6 +298,8 @@ export const EVENT_KINDS = {
   towIn: { about: "the garage's tow truck or the street sweeper is in, and its driver has the rest of her day", remark: null, brain: ["ai/civilians/society-tow.ts#applyTowIn"] },
   // StreetSweeper
   sweepOut: { about: "a resident drives the city's street sweeper out", remark: null, brain: [TOW_OUT] },
+  // The dog of somebody under arrest
+  cuffed: { about: "someone out with a dog has the cuffs on, before she is led away", remark: null, brain: ["ai/civilians/society-dog-walks.ts#slipLeash"] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 /**

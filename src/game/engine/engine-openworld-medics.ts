@@ -14,7 +14,7 @@ import { BODY_KIND, type BodyFrame } from "../net/body-codec.ts";
 import { writePoseRows } from "./openworld-shared.ts";
 import { MEDICS_COUNT } from "./people-index.ts";
 
-/** Paramedics who kneel by the one run down while the ambulance loads: one each side of them, this far off (m). `collector`: the rubbish truck's man; `officer`: the one who sees to a player in a cell, the last of the `count` figures. */
+/** Paramedics who kneel by the one run down before they carry her off (`AmbulanceCrew`): one each side of them, this far off (m). `collector`: the rubbish truck's man; `officer`: the one who sees to a player in a cell, the last of the `count` figures. */
 export const MEDICS = { count: MEDICS_COUNT, beside: 0.7, collector: 2, officer: 3 } as const;
 /** How far the look search runs for an attire on a man or a woman before it gives up (every look word dresses the same way each time). */
 const LOOK_SEARCH = 1 << 14;
@@ -35,7 +35,7 @@ function lookIn(attire: number, woman: boolean): number {
   return womanBit + 1;
 }
 
-/** The medics' poses for a frame: while the ambulance is loading (`AMBULANCE.loading`, the traffic's), both kneel by the spot it was called to, one on each side along x, facing it; otherwise none is drawn. */
+/** The medics' poses for a frame where nobody steps them (up on a roof; a guest without the host's): while the ambulance is loading (`AMBULANCE.loading`, the traffic's), both kneel by the spot it was called to, one on each side along x, facing it; otherwise none is drawn. */
 export function placeMedics(poses: CrowdPoses, atX: number, atZ: number, ambulanceState: number, wallDt: number, floor = 0): void {
   const atScene = ambulanceState === AMBULANCE.loading;
   for (let medic = 0; medic < MEDICS.collector; medic++) {
@@ -81,6 +81,10 @@ export class OpenWorldMedics {
   private readonly taken = new Uint8Array(MEDICS.count);
   /** A guest has the host's medics in a fresh frame of people (`OpenWorldShared.poseRows` writes them): `frame` only draws. */
   heard = false;
+  /** The ambulance's two are where its crew's step has them (`AmbulanceCrew`), not on their knees where `placeMedics` puts them. */
+  walk = false;
+  /** Who sits at the ambulance's wheel, as he is drawn. */
+  readonly driver: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
   /** Where the rubbish truck's man is this frame, null while he rides. */
   crew: CrewPose | null = null;
   /** Where the officer who sees to a player in a cell is, null while nobody needs him. */
@@ -90,6 +94,7 @@ export class OpenWorldMedics {
     this.art = art;
     this.poses.look[0] = lookIn(ATTIRE.SCRUBS, false);
     this.poses.look[1] = lookIn(ATTIRE.SCRUBS, true);
+    dressOfLook(this.poses.look[0]!, this.driver);
     this.poses.look[MEDICS.collector] = lookIn(ATTIRE.DELIVERY, false);
     this.poses.look[MEDICS.officer] = COP_LOOK;
   }
@@ -129,7 +134,7 @@ export class OpenWorldMedics {
 
   frame(ambulanceState: number, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number): void {
     if (!this.heard) {
-      placeMedics(this.poses, this.sceneX, this.sceneZ, ambulanceState, wallDt, this.sceneY);
+      if (!this.walk) placeMedics(this.poses, this.sceneX, this.sceneZ, ambulanceState, wallDt, this.sceneY);
       placeCrew(this.poses, MEDICS.collector, this.crew);
       placeCrew(this.poses, MEDICS.officer, this.officer);
       for (let medic = 0; medic < MEDICS.officer; medic++) {

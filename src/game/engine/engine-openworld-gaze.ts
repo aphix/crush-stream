@@ -99,7 +99,7 @@ export class OpenWorldGaze {
       senses.playerZ = this.foot.z;
     }
     this.gaze.update(poses, wallDt, senses);
-    bodies?.aimNecks(this.gaze.headYaw, this.gaze.torsoTwist, this.gaze.headPitch, this.gaze.eyeYaw, this.gaze.eyePitch);
+    bodies?.aimNecks(this.gaze);
     this.sinceCrash += wallDt;
   }
 

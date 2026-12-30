@@ -249,6 +249,7 @@ export type Harness = {
   rans: Bust[];
   gotAways: Bust[];
   resisteds: Bust[];
+  cuffeds: { resident: number; x: number; z: number }[];
   /** The rides and alightings the host told the engine of. */
   /** The cars that came for an arrest, or `NO_CAR_COMES`, by the host's word. */
   carsCame: Ride[];
@@ -306,6 +307,7 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
   const offences = new FixtureOffences();
   const busts: Bust[] = [];
   const jaywalks: Bust[] = [];
+  const cuffeds: Harness["cuffeds"] = [];
   const copDowns: Bust[] = [];
   const rans: Bust[] = [];
   const gotAways: Bust[] = [];
@@ -338,6 +340,7 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
       busts.push({ resident, seconds });
       offences.applyBust(resident);
     },
+    cuffed: (resident, x, z) => void cuffeds.push({ resident, x, z }),
     jaywalked: (resident, seconds) => void jaywalks.push({ resident, seconds }),
     copDown: (cop, seconds) => void copDowns.push({ resident: cop, seconds }),
     ran: (resident, seconds) => {
@@ -408,7 +411,7 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
   };
   const scene = new CrimeScene(options.map ?? lineCity(options.station ?? false), offences, ports, options.seed ?? 7);
   for (let cop = 0; cop < FOOT_COP_COUNT - 1; cop++) scene.foot.walkers.place(cop, copX[cop] ?? 0, 0);
-  return { scene, offences, poses: createCrowdPoses(RESIDENTS), busts, jaywalks, copDowns, rans, gotAways, resisteds, carsCame, rodes, alighteds, wreckeds, brokeOuts, droveOffs, footFreed, chased, arrested, placed, grips, footHeld, footClimbs, felled, footBusts, footLed, footTaken, footDelivered, cars: [], signals, playerBusts, chaseSteps, driversOut, street, now: 0, authority: options.authority ?? true };
+  return { scene, offences, poses: createCrowdPoses(RESIDENTS), busts, cuffeds, jaywalks, copDowns, rans, gotAways, resisteds, carsCame, rodes, alighteds, wreckeds, brokeOuts, droveOffs, footFreed, chased, arrested, placed, grips, footHeld, footClimbs, felled, footBusts, footLed, footTaken, footDelivered, cars: [], signals, playerBusts, chaseSteps, driversOut, street, now: 0, authority: options.authority ?? true };
 }
 
 export const GOES_IN = -1;

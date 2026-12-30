@@ -202,6 +202,33 @@ describe("given a walker and a man standing still 2 m ahead of him", () => {
     expect(system.walkers[STANDER]!.state, "the man pushed").toBe("stand");
   });
 
+  // mutation: sed -i 's/if (Math.min(closing, Math.max(towardA, towardB)) < MEET_LEAST/if (closing < MEET_LEAST/' src/game/present/ragdoll-throw.ts
+  it.each([
+    ["head on", new THREE.Vector3(3, 0, 0), -Math.PI / 2],
+    ["across his way", new THREE.Vector3(1.5, 0, -1.4), 0],
+  ])("when he walks at 1.8 m/s and the other at 1.4 m/s %s, then they touch and neither is felled: nobody ran", (_, from, yaw) => {
+    system.startWalker(from, yaw, { cop: false, look: driverLook(1, 0) }, STANDER);
+    frames(system, 1);
+    const other = system.walkers[STANDER]!;
+    let touched = false;
+    let felled = 0;
+    const strike = system.strikeWalker.bind(system);
+    system.strikeWalker = (...blow) => {
+      felled++;
+      strike(...blow);
+    };
+    frames(system, 2.5, () => {
+      for (const [walker, heading, pace] of [[system.walker, Math.PI / 2, 1.8], [other, yaw, 1.4]] as const) {
+        walker.heading = heading;
+        walker.command = pace;
+        walker.ask();
+      }
+      touched ||= other.beside;
+    });
+    expect(touched, "control: they met").toBe(true);
+    expect(felled, "knocked down").toBe(0);
+  });
+
   /** How often whoever `is` stands there is felled by him. */
   function felledAt(command: number, seconds: number, is: { age?: number; species?: number }): number {
     let felled = 0;

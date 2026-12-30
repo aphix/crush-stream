@@ -13,7 +13,8 @@ import { KERB_CANDIDATES } from "../../world/openworld/openworld-parking.ts";
 import { AMBULANCE } from "./ambulance.ts";
 import { HALF_LONG, HALF_WIDE } from "../contact-guard.ts";
 import { DWELL_SECONDS, NOSE_OVERHANG, OFF_SPACE_M, PERSON_GAP, STUCK_SECONDS, TOW_SECONDS } from "./traffic-constants.ts";
-import { AMBULANCE_COLOUR, AMBULANCE_DEPOT_METRES, AMBULANCE_LOAD_SECONDS, AMBULANCE_QUEUE, EVERYDAY_BODIES, KERB_JITTER_SIDE, KERB_KEEP, KERB_REACH } from "./traffic-constants.ts";
+import { AMBULANCE_COLOUR, AMBULANCE_DEPOT_METRES, AMBULANCE_LOAD_MOST,
+  AMBULANCE_LOAD_SECONDS, AMBULANCE_QUEUE, EVERYDAY_BODIES, KERB_JITTER_SIDE, KERB_KEEP, KERB_REACH } from "./traffic-constants.ts";
 import { LIGHT, lightState, SIGNAL_PHASE } from "./traffic-lights.ts";
 import { kerbSpotsNear, residentSpotAt } from "../../world/openworld/openworld-parking.ts";
 import { residentBody, residentColour, type ResidentCarPose } from "./traffic-look.ts";
@@ -288,7 +289,8 @@ describe("given a resident whose car stands at the kerb near a player and then d
     return -1;
   }
 
-  it("when the kerb car that stood there is replaced by the car that drives off, then both wear his body and his paint", () => {
+  // mutation: sed -i 's/, kerbCar >= 0 ? this.context.snaps\[kerbCar\]! : null);/, null);/' src/game/ai/openworld-traffic/mover-fleet.ts
+  it("when the kerb car that stood there is replaced by the car that drives off, then both wear his body and his paint and stand on the same spot, turned alike", () => {
     const field = new FakeField();
     const feed = emptyFeed(8);
     const traffic = makeTraffic(field, { movers: 4, kerb: 4 }, feed, [homeAt(HOME.x, HOME.z)]);
@@ -304,11 +306,18 @@ describe("given a resident whose car stands at the kerb near a player and then d
     expect(kerbId, "a car stands at his space").toBeGreaterThan(0);
     expect(field.cars[kerbId]!.style.id, "the kerb car's body").toBe(residentBody(RESIDENT));
     expect(field.colours[kerbId], "the kerb car's paint").toBe(residentColour(RESIDENT));
+    const { position } = field.cars[kerbId]!.group;
+    const stood = { x: position.x, z: position.z, yaw: field.cars[kerbId]!.yaw };
+    expect(hypot2(position.x - traffic.parkingSpots.x[spot]!, position.z - traffic.parkingSpots.z[spot]!), "control: it stands a little off the middle (m)").toBeGreaterThan(0.01);
     const to = traffic.nearestSpot(WORK.x, WORK.z);
     const car = traffic.spawnDrivenCar(RESIDENT, spot, to);
     expect(car, "he drives off").not.toBeNull();
     expect(field.cars[car!.index]!.style.id, "the driven car's body").toBe(residentBody(RESIDENT));
     expect(field.colours[car!.index], "the driven car's paint").toBe(residentColour(RESIDENT));
+    const driven = field.cars[car!.index]!;
+    expect(driven.group.position.x, "where it stands (x)").toBe(stood.x);
+    expect(driven.group.position.z, "where it stands (z)").toBe(stood.z);
+    expect(driven.yaw, "how it is turned (rad)").toBe(stood.yaw);
   });
 
   // mutation: in openworld-traffic.ts `clockJumped`, leave out `residentSpot[resident] = -1;`
@@ -590,6 +599,32 @@ describe("given the open world's ambulance", () => {
     expect(field.cars[id]!.stored, "put away").toBe(true);
     expect(field.sirens.has(id), "lights off").toBe(false);
     expect(traffic.callAmbulance(SCENE.x, SCENE.z, clock.seconds), "a new call is taken again").toBe(true);
+  });
+
+  // mutation: sed -i 's/this.crewIsOut?.() === true ? AMBULANCE_LOAD_MOST : AMBULANCE_LOAD_SECONDS/AMBULANCE_LOAD_SECONDS/' src/game/ai/openworld-traffic/ambulance.ts
+  it("when its crew are still out past its loading time, then it waits for them and leaves once they are in, and not for ever", () => {
+    for (const isBack of [true, false]) {
+      const { field, traffic, clock } = ambulanceWorld();
+      let isOut = true;
+      traffic.setAmbulanceCrew(() => isOut);
+      traffic.callAmbulance(SCENE.x, SCENE.z, clock.seconds);
+      runUntil({ field, traffic, clock }, () => traffic.ambulanceState() === AMBULANCE.loading);
+      runSeconds(field, traffic, clock, AMBULANCE_LOAD_SECONDS + 10);
+      expect(traffic.ambulanceState(), "it waits").toBe(AMBULANCE.loading);
+      if (isBack) isOut = false;
+      runSeconds(field, traffic, clock, isBack ? 1 : AMBULANCE_LOAD_MOST - AMBULANCE_LOAD_SECONDS);
+      expect(traffic.ambulanceState(), "off it goes").not.toBe(AMBULANCE.loading);
+    }
+  });
+
+  // mutation: sed -i 's/    return id >= this.serviceFrom \&\& id < this.patrolEnd ?/    return id >= this.serviceFrom \&\& id < this.patrolFrom ?/' src/game/ai/openworld-traffic/openworld-traffic.ts
+  it("when the pool is made, then the ambulance is the pickup its body is hung on, and only the cruisers are the law's", () => {
+    const field = quietField();
+    const marked: number[][] = [];
+    field.ports.markPolice = (from, count) => void marked.push([from, count]);
+    const traffic = makeTraffic(field, FLEET);
+    expect(field.cars[traffic.ambulanceBody()]!.style.id).toBe("pickup");
+    expect(marked.map((from) => from.join(" and ")).join(), "the first of them and how many").toBe(`${field.cars.length - FLEET.patrol} and ${FLEET.patrol}`);
   });
 
   it("when the pool has no ambulance, then a call is refused", () => {

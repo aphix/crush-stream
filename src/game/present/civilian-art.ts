@@ -25,6 +25,8 @@ import { dummyGeometry, streetGeometry } from "./dummy-skin.ts";
 
 const NO_SLOT = -1;
 const NEAR_DRAW_SQUARED = NEAR_DRAW * NEAR_DRAW;
+/** From the hips of somebody on her back to her soles (m). */
+const HIPS_TO_FEET = 0.9;
 const FAR_DRAW_SQUARED = FAR_DRAW * FAR_DRAW;
 const BED_DRAW_SQUARED = BED_DRAW * BED_DRAW;
 const KEEP_SLOT_SQUARED = SLOT_KEEP_DISTANCE_SCALE * SLOT_KEEP_DISTANCE_SCALE;
@@ -232,7 +234,7 @@ export class CivilianArt {
     if (slots === 0) return 0;
     let selected = 0;
     for (let civilian = 0; civilian < count; civilian++) {
-      if (this.visibleStamp[civilian] !== this.stamp || poses.lying[civilian] === 1) continue;
+      if (this.visibleStamp[civilian] !== this.stamp || (poses.lying[civilian] === 1 && poses.activity[civilian] !== ACTIVITY.asleep)) continue;
       const dx = poses.x[civilian]! - this.eyeX;
       const dz = poses.z[civilian]! - this.eyeZ;
       let key = dx * dx + dz * dz;
@@ -398,7 +400,12 @@ export class CivilianArt {
     const cacheAt = civilian * FIGURE_COLOUR_CACHE_FLOATS;
     this.feet[0] = poses.feetY[civilian]!;
     this.floor?.raise(poses.x, poses.z, civilian, this.feet, 0);
-    writeFigureMatrix(matrices, matrixAt, poses.x[civilian]!, FEET_Y + this.feet[0]!, poses.z[civilian]!, poses.yaw[civilian]!, poses.lying[civilian] === 1, STATURE_OF_AGE[poses.age[civilian]!]!);
+    const yaw = poses.yaw[civilian]!;
+    // Somebody carried is where her hips are, her feet the way she faces; one laid flat is where her feet are, her head that way.
+    const carried = poses.lying[civilian] === 1 && poses.activity[civilian] === ACTIVITY.asleep;
+    const feetX = poses.x[civilian]! + (carried ? Math.sin(yaw) * HIPS_TO_FEET : 0);
+    const feetZ = poses.z[civilian]! + (carried ? Math.cos(yaw) * HIPS_TO_FEET : 0);
+    writeFigureMatrix(matrices, matrixAt, feetX, FEET_Y + this.feet[0]!, feetZ, carried ? yaw + Math.PI : yaw, poses.lying[civilian] === 1, STATURE_OF_AGE[poses.age[civilian]!]!);
     const word = poses.marks[civilian]!;
     const mourn = mourningDim(word);
     for (let channel = 0; channel < FIGURE_FLOATS.COLOUR; channel++) {

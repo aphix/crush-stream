@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ACTIVITY, ARREST } from "../civilians/civilian-activity.ts";
-import { CASE_PHASE, isHeldMode } from "./case-table.ts";
+import { CASE_PHASE, isHeldMode, SUBJECT_MODE } from "./case-table.ts";
 import { GRIP_SECONDS } from "./crime-constants.ts";
 import { harness, runFor, type HarnessOptions } from "./crime-fixture.test-util.ts";
 import { detAtan2, detCos, detSin } from "../../kernel/physics-core.js";
@@ -53,6 +53,16 @@ describe("an arrest is acted", () => {
     expect(run.poses.shown[CRIMINAL], "gone from the street").toBe(0);
     expect(run.scene.foot.table.phase[0], "the case is closed").toBe(CASE_PHASE.free);
     expect(cops.activity[cop], "the cop is back to walking").toBe(ACTIVITY.none);
+  });
+
+  // mutation: sed -i 's/ this.ports.cuffed(resident, this.walkers.x\[walker\]!, this.walkers.z\[walker\]!);/;/' src/game/ai/openworld-crime/foot-law.ts
+  it("when the cuffs are on in a city with a police station, then the host says so at once with where she stands, and nothing of her arrest yet", () => {
+    const run = arrestRun({ station: true });
+    runFor(run, 3);
+    expect(run.scene.foot.table.mode[0], "control: she is led away").not.toBe(SUBJECT_MODE.gripped);
+    expect(run.cuffeds.map((word) => word.resident).join(), "who").toBe(String(CRIMINAL));
+    expect(Math.abs(run.cuffeds[0]!.x - 60), "from where she was caught (m)").toBeLessThan(1.5);
+    expect(run.busts, "the arrest").toHaveLength(0);
   });
 });
 

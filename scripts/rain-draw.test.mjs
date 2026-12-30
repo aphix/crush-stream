@@ -35,7 +35,7 @@ function drawn({ x, y = EYE, amount = 1, light = DAY, placed = [], stops = false
   camera.position.set(x, y, 0);
   camera.updateMatrixWorld();
   rain.set(amount, 0, 0);
-  for (let frame = 0; frame < 2; frame++) rain.frame(camera, FRAME, "high", false, 0.007, false, light);
+  for (let frame = 0; frame < 2; frame++) rain.frame(camera, FRAME, FRAME, "high", false, 0.007, false, light);
   if (stops) rain.set(0, 0, 0);
   renderer.render(scene, camera);
   const draws = renderer.info.render.calls;

@@ -360,6 +360,28 @@ describe("given a guest with medics kneeling at its own scene and a frame whose 
   });
 });
 
+describe("given a host whose ambulance's crew carry a civilian, laid flat between them", () => {
+  // mutation: sed -i 's/      table.lying\[id\] = isCarried ? 1 : 0;/      table.lying[id] = 0;/' src/game/engine/openworld-shared.ts
+  // mutation: sed -i 's/ | (table.lying\[row\] === 1 ? BODY_POSTURE.down : BODY_POSTURE.stand));/);/' src/game/engine/openworld-shared.ts
+  it("when a guest hears of her, then she is drawn flat where the host has her, and the one who walks beside her is not", () => {
+    const hostCrowd = createCrowdPoses(CAPACITY);
+    showRow(hostCrowd, 2, 11, 20.5, 0.7, 0, ACTIVITY.none);
+    showRow(hostCrowd, 3, 12, 20.5, 0.7, 0, ACTIVITY.none);
+    hostCrowd.lying[2] = 1;
+    hostCrowd.activity[2] = ACTIVITY.asleep;
+    hostCrowd.feetY[2] = 0.92;
+    hostCrowd.surfaceY[2] = 0.92;
+    const frame = makeBodyFrame();
+    writePoseRows(frame, BODY_KIND.civilian, hostCrowd, null, 0);
+    const guestCrowd = createCrowdPoses(CAPACITY);
+    const shared = new OpenWorldShared(CAPACITY, { bodies: null, host: null, tables: [guestCrowd, null, null, null], sight: { seen: () => true }, floors: null, ports: NO_DUMMIES });
+    shared.poseRows(throughWire(frame), BODY_KIND.civilian, guestCrowd, false, 0, STEP);
+    expect([guestCrowd.shown[2], guestCrowd.lying[2], guestCrowd.shown[3], guestCrowd.lying[3]]).toEqual([1, 1, 1, 0]);
+    expect(guestCrowd.surfaceY[2], "how high she is (m)").toBeCloseTo(0.92, 1);
+    expect(guestCrowd.activity[2], "on her back").toBe(ACTIVITY.asleep);
+  });
+});
+
 /** The pool slots a guest's fake world has free for dummies, the metres a thrown civilian and a thrown cop stand from the guest's eye, and how far the host drags its dummy and how fast (m, m/s). */
 const DUMMY_SLOTS = 12;
 const THROWN_NEAR_M = 10;

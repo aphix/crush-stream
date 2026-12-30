@@ -109,6 +109,8 @@ export interface GetawayPorts {
 /** What the law does to the world: the host's events, called only with authority. */
 export interface LawPorts {
   bust(resident: number, seconds: number): void;
+  /** The cuffs are on `resident` at (x, z); her `bust` comes only at the station. */
+  cuffed(resident: number, x: number, z: number): void;
   /** A walker stopped for crossing against the signal: told off or fined where she stands. */
   jaywalked(resident: number, seconds: number): void;
   /** The suspect `resident` took to her heels with a cop in sight; got away from the cops who were after her; fought the cop who laid hands on her. */

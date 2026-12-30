@@ -4,7 +4,7 @@ import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { PlaceFootprints } from "../../world/openworld/place-footprints.ts";
 import type { Place } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
-import { CENTIMETRES_PER_METRE, DECISION_HZ, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_KIND, EVENT_WORD, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
 import { ANIMAL_STILL_SPEED, LOOK, STRIDE_RADIANS_PER_METRE } from "./civilian-crowd-constants.ts";
 import { LegPose, legPoseAtClock } from "./civilian-leg.ts";
 import { type CityState, isOffStreet } from "./civilian-state.ts";
@@ -65,6 +65,18 @@ export function animalPoses(city: City, civilian: number): AnimalPoses {
 }
 export function animalRow(city: City, civilian: number): number {
   return civilian < city.poses.count ? civilian : civilian - city.poses.count;
+}
+
+/** Whether `walker` has let go of her leash by `seconds`: word of it is out, though the brain does not act on it yet (`slipLeash`). */
+function hasLetGo(state: CityState, walker: number, seconds: number): boolean {
+  for (let at = 0; at < state.events.length; at++) {
+    const event = state.events[at]!;
+    if (event.seconds > seconds) continue;
+    if (event.kind === EVENT_KIND.cuffed && event.subject % EVENT_WORD === walker) return true;
+    if (event.subject !== walker) continue;
+    if (event.kind === EVENT_KIND.ran || event.kind === EVENT_KIND.bust || event.kind === EVENT_KIND.knock || event.kind === EVENT_KIND.getaway) return true;
+  }
+  return false;
 }
 
 const pose = new LegPose();
@@ -150,12 +162,14 @@ export class DogPlacing {
     for (let dog = 0; dog < dogs.capacity; dog++) {
       const walker = dogs.isDog(dog) ? dogs.get(dog, DOG.out) : NOBODY;
       const owner = dogs.isDog(dog) ? dogs.get(dog, DOG.owner) : NOBODY;
-      const isStray = dogs.isDog(dog) && walker === NOBODY && owner === STREET;
+      // By itself: a stray, or one that was let go and trots home.
+      const isStray = dogs.isDog(dog) && walker === NOBODY && (owner === STREET || dogs.get(dog, DOG.loose) === 1);
       // A player's dog rides along when he drives.
       const player = ownerPlayer(owner) < 0 ? -1 : walkers.rowOf(ownerPlayer(owner));
       this.holder[dog] = NOBODY;
       this.sniffs[dog] = 0;
-      if ((!isStray && player < 0 && (walker === NOBODY || people.shown[walker] === 0)) || isOffStreet(state, people.count + dog, tick)) {
+      const isLetGo = walker !== NOBODY && this.placed[dog] === 1 && hasLetGo(state, walker, seconds);
+      if ((!isStray && player < 0 && (walker === NOBODY || (people.shown[walker] === 0 && !isLetGo))) || isOffStreet(state, people.count + dog, tick)) {
         shown[dog] = 0;
         this.placed[dog] = 0;
         continue;
@@ -165,13 +179,17 @@ export class DogPlacing {
       let isOnWay = false;
       if (isStray) this.aimStray(state, dog, seconds);
       else if (player >= 0) this.aimAtHeel(dog, walkers.x[player]!, walkers.z[player]!);
+      else if (isLetGo) {
+        goalX[0] = this.x[dog]!;
+        goalZ[0] = this.z[dog]!;
+      }
       else {
         if (dogs.get(dog, DOG.leashed) === 1 && this.loose[dog] === 0) this.holder[dog] = walker;
         if (looksRound) this.lookRound(state, dog, walker, people);
         isOnWay = this.aimBeside(state, dog, walker, seconds, people, people.onSpur[walker] === 1 ? null : stoops);
       }
       // The spot, not the dog: thrown back from one it ran for, it would run on the spot.
-      if (stoops !== null && (isStray || (player < 0 && people.onSpur[walker] === 0))) stoops.keepOut(goalX, goalZ, 0, isOnWay ? wayX : null, isOnWay ? wayZ : null, STOOP_CLEAR);
+      if (stoops !== null && (isStray || (player < 0 && !isLetGo && people.onSpur[walker] === 0))) stoops.keepOut(goalX, goalZ, 0, isOnWay ? wayX : null, isOnWay ? wayZ : null, STOOP_CLEAR);
       this.runTo(dog, player >= 0);
       if (this.holder[dog] !== NOBODY) this.holdBack(dog, people);
       x[dog] = this.x[dog]!;

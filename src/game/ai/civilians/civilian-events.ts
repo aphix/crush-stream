@@ -8,6 +8,7 @@ import {
   EVENT_KIND,
   EVENT_LEAD_TICKS,
   EVENT_TRIPLE,
+  EVENT_WORD,
   FLAG,
   HOSPITAL_NEEDS,
   HOSPITAL_TICKS,
@@ -50,6 +51,7 @@ import { applyTowIn, applyTowOut } from "./society-tow.ts";
 import { applySentHome, catchOn } from "./society-antics.ts";
 import { dogOfSubject, eatFromPlayer, knockDog } from "./society-dogs.ts";
 import { letGoOfChild } from "./society-children.ts";
+import { slipLeash } from "./society-dog-walks.ts";
 import { clearCues } from "./society-cues.ts";
 import { isIdeaSubject } from "./society-ideas.ts";
 import { alarmAt, alarmAtKnock, callAmbulanceFor } from "./society-alarm.ts";
@@ -66,7 +68,7 @@ function intAt(state: CityState, resident: number, field: number): number {
 }
 
 /** An event's subject is a u16 on the wire: a spot's axis goes in centimetres from the map's middle, and a piece's kind and height (cm) share one. */
-const WORD = 65536;
+const WORD = EVENT_WORD;
 const LITTER_KINDS = 32;
 /** The host's piece and a peer's lie within this far (m) of each other. */
 const PICKED_WITHIN = 0.3;
@@ -173,8 +175,8 @@ export function queueEvents(state: CityState, postTick: number, events: ArrayLik
       if (!isResident(state, subject)) continue;
       if (party === EVENT_KIND.alongside && isResident(state, named)) subject += state.capacity * (named + 1);
     }
-    // Its row does not say where a dog is: the event does.
-    if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp || kind === EVENT_KIND.fell || (kind === EVENT_KIND.knock && subject >= state.capacity)) {
+    // Its row does not say where a dog is, nor hers where somebody under arrest is: the event does.
+    if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp || kind === EVENT_KIND.fell || kind === EVENT_KIND.cuffed || (kind === EVENT_KIND.knock && subject >= state.capacity)) {
       const x = partyAt(events, at + EVENT_TRIPLE, EVENT_KIND.spotX, seconds);
       const z = partyAt(events, at + 2 * EVENT_TRIPLE, EVENT_KIND.spotZ, seconds);
       if (x < 0 || z < 0 || !(subject >= 0 && subject < WORD)) continue;
@@ -214,7 +216,7 @@ export function subjectInRange(state: CityState, kind: number, subject: number):
   if (kind === EVENT_KIND.wreck) return subject < state.index.placeCount && state.index.doorNode[subject]! >= 0;
   if (kind === EVENT_KIND.danger) return subject < state.index.nodeCount;
   if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) return subject % LITTER_KINDS < LITTER_COUNT && subject % LITTER_KINDS !== LITTER.mess;
-  if (kind === EVENT_KIND.fell) return subject % WORD < state.capacity;
+  if (kind === EVENT_KIND.fell || kind === EVENT_KIND.cuffed) return subject % WORD < state.capacity;
   if (kind === EVENT_KIND.serviceOut) return subject < SERVICE_COUNT * state.index.nodeCount;
   if (kind === EVENT_KIND.weather) return subject < WEATHER_CHOICES.length;
   // Whether there is a dog in that slot is asked when it eats (`eatFromPlayer`), at the same tick on every machine.
@@ -241,6 +243,7 @@ function knockResident(state: CityState, resident: number, seconds: number, tick
   const grownUp = ints[base + RESIDENT_INT.guardian]!;
   if (grownUp !== NO_PLACE && intAt(state, grownUp, RESIDENT_INT.charge) === resident) letGoOfChild(state, grownUp);
   letGoOfChild(state, resident);
+  slipLeash(state, resident, seconds);
   const byCar = isOutOfCar(state, resident, seconds);
   const onLeg = legPose(state, resident, seconds, state.pose);
   leaveCar(state, resident, struck);
@@ -307,12 +310,14 @@ function changeNamed(state: CityState, event: PendingEvent, tick: number): void 
   } else if (kind === EVENT_KIND.wreck) sendMechanicOut(state, subject, tick);
   else if (kind === EVENT_KIND.crime) applyCrime(state, subject, seconds, tick);
   else if (kind === EVENT_KIND.bust) {
+    slipLeash(state, subject, seconds);
     applyBust(state, subject, seconds);
     releaseFightPartner(state, subject);
   } else if (kind === EVENT_KIND.jaywalk) applyJaywalk(state, subject, seconds, tick);
   else if (kind === EVENT_KIND.serviceOut) applyServiceOut(state, subject, seconds, tick);
   else if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) applyLitter(state, kind, subject, tick);
   else if (kind === EVENT_KIND.fell) applyFall(state, subject % WORD, metresOf(Math.floor(subject / WORD) % WORD), metresOf(Math.floor(subject / (WORD * WORD))), seconds, tick);
+  else if (kind === EVENT_KIND.cuffed) slipLeash(state, subject % WORD, seconds, { x: spotXOf(subject), z: spotZOf(subject) });
   else if (kind === EVENT_KIND.sentHome) applySentHome(state, subject, tick);
   else if (kind === EVENT_KIND.outOfCar) applyOutOfCar(state, subject, tick);
   else if (kind === EVENT_KIND.ran) {

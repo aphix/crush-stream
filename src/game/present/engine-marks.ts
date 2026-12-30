@@ -5,7 +5,7 @@ import { SURFACE_IDS, type SurfaceId } from "../world/catalog.ts";
 import { activeGround } from "../world/ground.ts";
 import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
 import { BASE_SLOTS, SLOTS } from "./ragdoll-config.ts";
-import { FOOTPRINT, FP, KIND, SHOE, SNOW_MAP_UNIFORMS, SNOW_TREAD_GLSL, SnowTracks } from "./snow-tracks.ts";
+import { FOOTPRINT, FP, KIND, LEAST_HALF, MARK_TEXEL, SHOE, SNOW_MAP_UNIFORMS, SNOW_TREAD_GLSL, SnowTracks } from "./snow-tracks.ts";
 import { SnowPress } from "./snow-press.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
@@ -172,8 +172,6 @@ const TYRE_W = 0.24;
 const GROOVE_W = 0.07;
 /** In snow a rolling wheel presses its strip a piece this long (m) at a time. */
 const PRESS_EVERY = 0.3;
-/** The least half width (m) the wide map draws a print at: smaller would miss its texels. A shorter one is as much shallower. */
-const LEAST_HALF = 0.125;
 /** Prints a frame there is room for beside the wheels: three bodies dragged, each part's print and its trough, and a crowd's feet. */
 const PRINTS_A_FRAME = 128;
 /** What lies in the snow is pressed in again after this many fades (10 s): it is snowed on, and the print fills up under it. */
@@ -204,8 +202,6 @@ const FINE_AHEAD = 9;
 const SNOW_DRAW_EVERY_FRAMES = 4;
 /** Frames of every wheel's stamp the buffers hold: a 240 Hz screen can wait two frames for a step and draws on the one after it, with one to spare. */
 const HELD_FRAMES = 4;
-/** Largest map texel (m): a 24 cm tyre is wider than its diagonal (14 cm), so a stamp covers a texel centre in every row it crosses (no dots). */
-const MARK_TEXEL = 0.1;
 /** The window moves in steps of this fraction of its size (a whole number of texels), wiping the band each step enters. */
 const WINDOW_STEPS = 16;
 /** Where both windows began before this `flush`: slots, since a double that crosses a call is boxed. */
@@ -303,6 +299,8 @@ export class SkidMarks {
   private readonly bodies = new SnowPress(SLOTS * PARTS.length, this);
   private readonly debris = new SnowPress(MAX_CARS * LOOSE_BODIES, this);
   readonly props = new SnowPress(0, this);
+  /** The prams' wheels (`LifeArt`). */
+  readonly prams = new SnowPress(0, this);
   private snowed = false;
   /** The player is on his own feet, there: the fine window is round him, wherever his car stands. */
   private afoot = false;
@@ -729,6 +727,7 @@ export class SkidMarks {
       this.bodies.again();
       this.debris.again();
       this.props.again();
+      this.prams.again();
     }
     if (!wiped && !fade && !fineMoved && this.quads === 0) return;
     const full = this.quads + this.wheels.slip.length * (MATERIAL_SNOW.value > 0 ? 2 : 1) + (MATERIAL_SNOW.value > 0 ? PRINTS_A_FRAME : 0) > this.cap;

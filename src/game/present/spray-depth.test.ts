@@ -183,14 +183,14 @@ describe("given a driver's spray, a box projection every surface facing the same
 });
 
 describe("given the dummy's spray depth surface", () => {
-  /** Re-pinned when the body at rest changed, which the surface is built from: the men's shoe soles were lifted 16 to 18 mm onto the floor, then the fingers laid side by side, then the men's shoulders drawn in and lowered and her bust rounded. */
-  it("when it is made, then its bytes are the ones pinned for the body at rest with the men's soles on the floor and the fingers side by side", () => {
+  /** Re-pinned when the body at rest changed, which the surface is built from: the men's shoe soles were lifted 16 to 18 mm onto the floor, then the fingers laid side by side, then the noses and the faces sculpted, then the neck bent higher at its sides and nape (423 texels from the head's part to the torso's), then the men's shoulders drawn in and lowered and her bust rounded. */
+  it("when it is made, then its bytes are the ones pinned for the body at rest with the men's soles on the floor, the fingers side by side, the faces sculpted, the neck's bend raised and the shoulders sloped", () => {
     const fnv = (bytes: ArrayLike<number>): number => {
       let h = 2166136261;
       for (let i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i]!, 16777619) >>> 0;
       return h;
     };
     const surface = personSpraySurface();
-    expect([fnv(surface.depth), fnv(surface.part)]).toEqual([765685094, 2031913471]);
+    expect([fnv(surface.depth), fnv(surface.part)]).toEqual([2941772486, 1816282703]);
   });
 });

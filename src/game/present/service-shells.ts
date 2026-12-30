@@ -1,9 +1,12 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
+import type { SirenLamps } from "../vehicle/car-core.ts";
 import { GARAGE_DOOR } from "../world/openworld/garage-bay.ts";
 import { CANVAS_WHITE, canvasTexture } from "./lab-art.ts";
+import { CAR_STYLES } from "../vehicle/car-variants.ts";
 import { box, cyl, painted, type Piece } from "./prefab-pieces.ts";
 
 /** Half the width (m) of the bodies put on the pickup's bed: a little over its walls'. */
@@ -27,20 +30,21 @@ const DOOR_STEEL = 0x9aa3a8;
 const DOOR_IN = 0.12;
 const SLAT_TALL = 0.155;
 const ORIGIN = new THREE.Vector3();
-const SHELL_NAMES = ["service-bus", "service-truck", "service-sweeper", "service-tow"] as const;
+const SHELL_NAMES = ["service-bus", "service-truck", "service-sweeper", "service-tow", "service-ambulance"] as const;
 const SWEEPER_SHELL = 2;
 const TOW_SHELL = 3;
+const AMBULANCE_SHELL = 4;
 
-/** A body `HALF_WIDTH` either side of the car's middle with the side outline `points` (z forward, y up). */
-function hull(points: readonly (readonly [number, number])[], colour: number, material: MaterialId): Piece {
+/** A body `half` m either side of the car's middle with the side outline `points` (z forward, y up). */
+function hull(points: readonly (readonly [number, number])[], colour: number, material: MaterialId, half = HALF_WIDTH): Piece {
   const outline = new THREE.Shape(points.map(([z, y]) => new THREE.Vector2(z, y)));
-  const geometry = new THREE.ExtrudeGeometry(outline, { depth: 2 * HALF_WIDTH, bevelEnabled: false });
-  return [geometry.rotateY(-Math.PI / 2).translate(HALF_WIDTH, 0, 0), colour, material];
+  const geometry = new THREE.ExtrudeGeometry(outline, { depth: 2 * half, bevelEnabled: false });
+  return [geometry.rotateY(-Math.PI / 2).translate(half, 0, 0), colour, material];
 }
 
 /** A plate standing a finger proud of both sides, from z0 to z1 and y0 to y1. */
-function bothSides(z0: number, z1: number, y0: number, y1: number, colour: number, material: MaterialId): Piece {
-  return [box(2 * HALF_WIDTH + 0.03, y1 - y0, z1 - z0, 0, (y0 + y1) / 2, (z0 + z1) / 2), colour, material];
+function bothSides(z0: number, z1: number, y0: number, y1: number, colour: number, material: MaterialId, half = HALF_WIDTH): Piece {
+  return [box(2 * half + 0.03, y1 - y0, z1 - z0, 0, (y0 + y1) / 2, (z0 + z1) / 2), colour, material];
 }
 
 /** A city shuttle: a passenger body over the bed that reaches out over the cab, its door on the kerb side (-x), a lit board at its brow. */
@@ -120,6 +124,215 @@ function towBody(): Piece[] {
   ];
 }
 
+/**
+ * The ambulance's box (m, car frame): half its width, its back face, its face over the cab, its roof and how low its sides come; its two back doors, each a leaf hinged `hinge` out from the middle, from `low` to `high`; and the red `band` round it.
+ * The proportions are a Type III's: a square box a little wider than the van's cab before it and a third higher, down to the rocker with the wheel cut out of it. It is as long as the pickup lets it be.
+ */
+export const AMBULANCE_BOX = { half: 0.95, back: -2.55, front: -0.57, top: 2.28, sill: 0.42, hinge: 0.68, low: 0.6, high: 2, band: [0.93, 1.1] } as const;
+/** The rear wheel's cut-out: its middle along the car and up, and its radius (m). */
+const ARCH = { z: -CAR_STYLES.pickup.dims.wheelbase / 2, y: CAR_STYLES.pickup.dims.wheel.radius, radius: 0.49, lip: 0.09, sides: 8 } as const;
+/** What lies on a face of the box stands this proud of it (m). */
+const PROUD = 0.014;
+/** The box's roof edge is cut off this far (m), front and back. */
+const ROOF_CUT = 0.055;
+const RESCUE_RED = 0xc4242b;
+const LENS_RED = 0x7a1418;
+const LENS_BLUE = 0x1c2f7a;
+const RED_FLASH = 0xff1810;
+const BLUE_FLASH = 0x2848ff;
+const LAMP_WHITE = 0xd9dde0;
+const AMBER = 0xc9851f;
+const KICK_PLATE = 0x9da2a6;
+/** The box's flashing lamps on one side of it, red on the left and blue on the right: [out from the middle, up, along], and whether each is on the side's face or on the front's or the back's; the last two light the street. */
+const FLASHERS = [
+  { x: AMBULANCE_BOX.half, y: 2.12, z: -0.76, onSide: true },
+  { x: AMBULANCE_BOX.half, y: 2.12, z: -2.36, onSide: true },
+  { x: 0.74, y: 2.13, z: AMBULANCE_BOX.front, onSide: false },
+  { x: 0.74, y: 2.13, z: AMBULANCE_BOX.back, onSide: false },
+] as const;
+const STREET_LAMPS = 2;
+
+/** A lens of each of `FLASHERS` on side `side`, `more` m larger all round than the dark one. */
+function flasherLenses(side: number, more = 0): THREE.BufferGeometry[] {
+  return FLASHERS.map(({ x, y, z, onSide }) => box((onSide ? 0.05 : 0.27) + more, 0.17 + more, (onSide ? 0.27 : 0.05) + more, side * x, y, z));
+}
+
+/** A flat piece on the box: on its side `side` (1 the left), or, with `side` 0, on its back; `at` along it (on the back: across), from y0 to y1. */
+function flat(side: number, at: number, wide: number, y0: number, y1: number, colour: number, material: MaterialId, proud = PROUD): Piece {
+  const { half, back } = AMBULANCE_BOX;
+  const plane = new THREE.PlaneGeometry(wide, y1 - y0);
+  const placed = side === 0 ? plane.rotateY(Math.PI).translate(at, (y0 + y1) / 2, back - proud) : plane.rotateY((side * Math.PI) / 2).translate(side * (half + proud), (y0 + y1) / 2, at);
+  return [placed, colour, material];
+}
+
+/** A box ambulance: a square patient box over the bed and down its sides to the rocker, its side door on the kerb side (-x), a dark way in at the back behind the two doors, lamps along its brow all round. */
+function ambulanceBody(): Piece[] {
+  const { half, back, front, top, sill, hinge, low, high, band } = AMBULANCE_BOX;
+  const foot = Math.asin((sill - ARCH.y) / ARCH.radius);
+  const arch = Array.from({ length: ARCH.sides + 1 }, (_, at): readonly [number, number] => {
+    const turn = Math.PI - foot - (at * (Math.PI - 2 * foot)) / ARCH.sides;
+    return [ARCH.z + Math.cos(turn) * ARCH.radius, ARCH.y + Math.sin(turn) * ARCH.radius];
+  });
+  const long = -0.62 - back;
+  const middle = back + long / 2;
+  const lengths = [1, -1].flatMap((side): Piece[] => {
+    const lip = new THREE.RingGeometry(ARCH.radius, ARCH.radius + ARCH.lip, ARCH.sides, 1, foot, Math.PI - 2 * foot).rotateY((side * Math.PI) / 2);
+    return [
+      flat(side, middle, long, band[0], band[1], RESCUE_RED, MAT.PAINTED_METAL),
+      flat(side, (front + back) / 2, front - back - 0.06, top - ROOF_CUT, top - ROOF_CUT / 2, STEEL, MAT.PAINTED_METAL),
+      [lip.translate(side * (half + 4 * PROUD), ARCH.y, ARCH.z), KICK_PLATE, MAT.PAINTED_METAL],
+      // The compartment behind the wheel, and the white scene lights beside the flashing ones.
+      flat(side, -2.16, 0.6, 0.82, 0.845, STEEL, MAT.PAINTED_METAL),
+      flat(side, -2.16, 0.6, 0.5, 0.525, STEEL, MAT.PAINTED_METAL),
+      flat(side, -2.4, 0.1, 0.63, 0.72, HOPPER, MAT.PLASTIC),
+      flat(side, -1.07, 0.25, 2.04, 2.2, LAMP_WHITE, MAT.GLASS),
+      flat(side, -2.05, 0.25, 2.04, 2.2, LAMP_WHITE, MAT.GLASS),
+    ];
+  });
+  const kerb = -1;
+  return [
+    hull([[-0.62, sill], [-0.62, 1.16], [front, 1.16], [front, top - ROOF_CUT], [front - ROOF_CUT, top], [back + ROOF_CUT, top], [back, top - ROOF_CUT], [back, sill], ...arch], BUS_WHITE, MAT.PAINTED_METAL, half),
+    // The way in, the plate and the step under it, and what is on the back beside and over the doors.
+    [box(2 * hinge, high - low, 0.02, 0, (low + high) / 2, back - 0.004), HOPPER, MAT.RUBBER],
+    flat(0, 0, 2 * half - 0.02, sill + 0.01, low - 0.01, KICK_PLATE, MAT.PAINTED_METAL),
+    [box(1.5, 0.05, 0.22, 0, sill, back - 0.1), STEEL, MAT.PAINTED_METAL],
+    ...[1, -1].flatMap((side): Piece[] => [
+      flat(0, side * (half + hinge) / 2, half - hinge, band[0], band[1], RESCUE_RED, MAT.PAINTED_METAL),
+      flat(0, side * 0.82, 0.18, 1.7, 1.84, AMBER, MAT.PLASTIC),
+      flat(0, side * 0.82, 0.16, 0.68, 0.84, RESCUE_RED, MAT.PLASTIC),
+      flat(0, side * 0.36, 0.24, 2.05, 2.21, LAMP_WHITE, MAT.GLASS),
+      [box(0.03, 0.5, 0.03, side * 0.76, 1.4, back - ROOF_CUT), STEEL, MAT.PAINTED_METAL],
+      [new THREE.PlaneGeometry(0.24, 0.1).translate(side * 0.36, 2.13, front + PROUD), LAMP_WHITE, MAT.GLASS],
+    ]),
+    // The side door: its frame, its window, its handle and the rail beside it.
+    flat(kerb, -1.0, 0.56, 0.9, 1.97, STEEL, MAT.PAINTED_METAL),
+    flat(kerb, -1.0, 0.52, 0.92, 1.95, BUS_WHITE, MAT.PAINTED_METAL, 2 * PROUD),
+    flat(kerb, -1.0, 0.52, band[0], band[1], RESCUE_RED, MAT.PAINTED_METAL, 3 * PROUD),
+    flat(kerb, -1.0, 0.36, 1.42, 1.84, GLASS, MAT.GLASS, 3 * PROUD),
+    flat(kerb, -1.19, 0.09, 1.22, 1.3, HOPPER, MAT.PLASTIC, 3 * PROUD),
+    [box(0.03, 0.55, 0.03, -half - 0.04, 1.45, -0.68), STEEL, MAT.PAINTED_METAL],
+    ...lengths,
+    // Last: a siren's light comes from their vertices (`sirenLamps`).
+    ...[1, -1].flatMap((side) => flasherLenses(side).map((lens): Piece => [lens, side > 0 ? LENS_RED : LENS_BLUE, MAT.PLASTIC])),
+  ];
+}
+
+/** Back door `side` (1: the left one, by the car), shut: a leaf with the band on it, a window and a handle. */
+function ambulanceDoor(side: number): Piece[] {
+  const { back, hinge, low, high, band } = AMBULANCE_BOX;
+  const at = back - 0.035;
+  const middle = (side * hinge) / 2;
+  const wide = hinge - 0.008;
+  return [
+    [box(wide, high - low, 0.035, middle, (low + high) / 2, at), BUS_WHITE, MAT.PAINTED_METAL],
+    [box(wide, band[1] - band[0], 0.053, middle, (band[0] + band[1]) / 2, at), RESCUE_RED, MAT.PAINTED_METAL],
+    [box(0.4, 0.4, 0.053, middle, 1.69, at), GLASS, MAT.GLASS],
+    [box(0.05, 0.16, 0.07, side * 0.075, 0.78, at), HOPPER, MAT.PLASTIC],
+  ];
+}
+
+/** Where the lettering's sheet has the word and the star, as uv rects [left, low, right, high]. */
+const WORD = [0, 0.02, 0.8, 0.98] as const;
+const STAR = [0.8, 0, 1, 1] as const;
+
+/** The lettering's sheet: AMBULANCE in red beside a blue star of life, on the box's white. */
+function ambulanceLettering(): THREE.MeshStandardMaterial {
+  const map = canvasTexture(1280, 256, (ctx) => {
+    ctx.fillStyle = "#e9ecef";
+    ctx.fillRect(0, 0, 1280, 256);
+    ctx.fillStyle = "#c4242b";
+    ctx.textAlign = "center";
+    ctx.font = "bold 190px sans-serif";
+    ctx.fillText("AMBULANCE", 512, 196, 990);
+    ctx.fillStyle = "#1f4fa3";
+    ctx.translate(1152, 128);
+    // Three bars across each other, and the staff down the middle.
+    for (let bar = 0; bar < 3; bar++) {
+      ctx.rotate(Math.PI / 3);
+      ctx.fillRect(-32, -118, 64, 236);
+    }
+    ctx.fillStyle = CANVAS_WHITE;
+    ctx.fillRect(-5, -92, 10, 184);
+    ctx.strokeStyle = CANVAS_WHITE;
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    for (let y = -70; y <= 74; y += 4) ctx.lineTo(Math.sin((y + 70) / 23) * (24 - (y + 70) / 9), y);
+    ctx.stroke();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  });
+  return tagMaterial(new THREE.MeshStandardMaterial({ map, roughness: 0.55, metalness: 0.1 }), MAT.PAINTED_METAL);
+}
+
+/** A piece of the lettering, `wide` by `high` m, facing +z at the middle; `mirrored`: as it reads right in a mirror. */
+function decal([left, low, right, top]: readonly [number, number, number, number], wide: number, high: number, mirrored = false): THREE.BufferGeometry {
+  const plane = new THREE.PlaneGeometry(wide, high).toNonIndexed();
+  const uv = plane.getAttribute("uv");
+  for (let vertex = 0; vertex < uv.count; vertex++) {
+    const across = mirrored ? 1 - uv.getX(vertex) : uv.getX(vertex);
+    uv.setXY(vertex, left + across * (right - left), low + uv.getY(vertex) * (top - low));
+  }
+  return plane;
+}
+
+/** The lettering on the box: the star with the word under it on both sides (behind the side door, or in the middle), and the word mirrored over the cab, for who has it behind him. */
+function boxLettering(): THREE.BufferGeometry[] {
+  const { half, back, front } = AMBULANCE_BOX;
+  const sides = [1, -1].flatMap((side) => {
+    const turn = (side * Math.PI) / 2;
+    const out = side * (half + PROUD);
+    const [middle, wide] = side > 0 ? [(back + front) / 2, 1.5] : [-1.9, 1.16];
+    return [decal(WORD, wide, wide / 5.4).rotateY(turn).translate(out, 1.27, middle), decal(STAR, 0.58, 0.58).rotateY(turn).translate(out, 1.71, middle)];
+  });
+  return [...sides, decal(WORD, 1.5, 0.27, true).translate(0, 1.87, front + PROUD)];
+}
+
+/** Its half of the word on back door `side`, under its window. */
+function doorLettering(side: number): THREE.BufferGeometry {
+  const [left, low, right, top] = WORD;
+  const half = (left + right) / 2;
+  const { back } = AMBULANCE_BOX;
+  return decal(side > 0 ? [left, low, half, top] : [half, low, right, top], 0.56, 0.21).rotateY(Math.PI).translate(side * 0.284, 1.3, back - 0.062);
+}
+
+/** The back doors swing this far (rad) at this rate (rad/s). */
+const DOORS_OPEN = 1.95;
+const DOORS_RATE = 2.6;
+
+/** Something that moves on a body: the vertices `from` up to `to` of its mesh turn about the hinge of the back door on side `side`. */
+type Leaf = { side: number; from: number; to: number };
+
+/** A mesh that bends with the bed's cage: its own shape, and the shape the cage bends, which its doors move in. */
+type Bends = { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>; shut: Float32Array; rest: Float32Array; leaves: readonly Leaf[] };
+
+const bendsOf = (mesh: Bends["mesh"], leaves: readonly Leaf[]): Bends => {
+  const shut = Float32Array.from(mesh.geometry.getAttribute("position").array);
+  return { mesh, shut, rest: Float32Array.from(shut), leaves };
+};
+
+/** Stands the doors of `part` `angle` rad open in the shape that is bent. */
+function turnLeaves({ shut, rest, leaves }: Bends, angle: number): void {
+  const cos = Math.cos(angle);
+  for (let at = 0; at < leaves.length; at++) {
+    const { side, from, to } = leaves[at]!;
+    const sin = side * Math.sin(angle);
+    const hingeX = side * AMBULANCE_BOX.hinge;
+    for (let vertex = 3 * from; vertex < 3 * to; vertex += 3) {
+      const x = shut[vertex]! - hingeX;
+      const z = shut[vertex + 2]! - AMBULANCE_BOX.back;
+      rest[vertex] = hingeX + x * cos - z * sin;
+      rest[vertex + 2] = AMBULANCE_BOX.back + x * sin + z * cos;
+    }
+  }
+}
+
+/** The box and then its two doors as one geometry, and which vertices each door has. */
+function withDoors(body: THREE.BufferGeometry, left: THREE.BufferGeometry, right: THREE.BufferGeometry): { geometry: THREE.BufferGeometry; leaves: Leaf[] } {
+  const first = body.getAttribute("position").count;
+  const second = first + left.getAttribute("position").count;
+  const geometry = mergeGeometries([body, left, right])!;
+  return { geometry, leaves: [{ side: 1, from: first, to: second }, { side: -1, from: second, to: geometry.getAttribute("position").count }] };
+}
+
 /** The name on the doors of the tow truck and of the street sweeper: a plate this big (m), this far out from the car's middle, before the door's curve. */
 const NAME_PLATE = { wide: 0.78, high: 0.26, out: 0.775, y: 0.8, z: 0.1 } as const;
 
@@ -168,25 +381,43 @@ export class RollerDoor {
   }
 }
 
-type Shelled = Pick<DeformableCar, "group" | "crashed" | "deform">;
+type Shelled = Pick<DeformableCar, "group" | "crashed" | "deform"> & Partial<Pick<DeformableCar, "sirenLamps" | "litSiren">>;
 
-/** The bodies that make a pickup the bus, another the rubbish truck, the street sweeper or the tow truck, by their place in `ServiceCars.carOf`: a mesh each, hung on the car it is now, bent with the bed's cage once the car is crashed. */
+const NO_CAR = -1;
+/** A flashing light's glow: this many times its color. */
+const FLASH_GAIN = 3;
+/** The vertices of a lens, which is a box. */
+const LENS_VERTICES = 36;
+/** The doors swing on by no more than this (s) in a frame, however far the clock went. */
+const SWING_STEP = 0.1;
+
+/** The bodies that make a pickup the bus, another the rubbish truck, the street sweeper or the tow truck, by their place in `ServiceCars.carOf`, and last the ambulance: a mesh each, hung on the car it is now, bent with the bed's cage once the car is crashed. */
 export class ServiceShells {
   /** The bodies on no car wait here, hidden. In the scene from the start, so its warm-up builds their shaders: WebGPU built them in the frame of the first bus, 160 ms. */
   readonly waiting = new THREE.Group();
   private readonly material = tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.1 }), MAT.PAINTED_METAL);
   private readonly shells: readonly THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[];
-  private readonly rests: readonly Float32Array[];
+  /** By service, what bends with its car: the body, and the ambulance's lettering and lit lamps. */
+  private readonly bends: readonly Bends[][];
   private readonly bent: boolean[] = [];
   private readonly lampGlow = tagMaterial(new THREE.MeshStandardMaterial({ color: BEACON, emissive: BEACON, emissiveIntensity: 2 }), MAT.PLASTIC);
   private readonly lamps: readonly THREE.Mesh[];
   private readonly beacon: THREE.Mesh;
+  /** The ambulance's lamps while they burn, over the dark ones of its body: the red ones and the blue ones, a mesh each, one drawn at a time. */
+  private readonly flashes: readonly THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[];
+  /** The car the ambulance's body is on, whose sirens flash its lamps. */
+  private flashesOf: Shelled | null = null;
+  private readonly sirenLamps: SirenLamps;
+  /** How far (rad) the ambulance's back doors stand open, and the clock when they last moved. */
+  private doors = 0;
+  private swungAt = 0;
   /** The left doors'; none where there is no page to draw a name on. */
   private readonly plates: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>[] = [];
 
   constructor() {
-    this.shells = [busBody(), truckBody(), sweeperBody(), towBody()].map((pieces, service) => {
-      const shell = new THREE.Mesh(painted(pieces), this.material);
+    const ambulance = withDoors(painted(ambulanceBody()), painted(ambulanceDoor(1)), painted(ambulanceDoor(-1)));
+    this.shells = [painted(busBody()), painted(truckBody()), painted(sweeperBody()), painted(towBody()), ambulance.geometry].map((geometry, service) => {
+      const shell = new THREE.Mesh(geometry, this.material);
       shell.name = SHELL_NAMES[service]!;
       shell.castShadow = true;
       shell.receiveShadow = true;
@@ -194,7 +425,19 @@ export class ServiceShells {
       this.wait(shell);
       return shell;
     });
-    this.rests = this.shells.map(({ geometry }) => Float32Array.from(geometry.getAttribute("position").array));
+    this.bends = this.shells.map((mesh, service) => [bendsOf(mesh, service === AMBULANCE_SHELL ? ambulance.leaves : [])]);
+    const ambulanceShell = this.shells[AMBULANCE_SHELL]!;
+    const lenses = ambulance.leaves[0]!.from - 2 * FLASHERS.length * LENS_VERTICES;
+    const lensOf = (lamp: number, blue: number) => [lenses + (blue * FLASHERS.length + FLASHERS.length - STREET_LAMPS + lamp) * LENS_VERTICES, LENS_VERTICES] as const;
+    this.sirenLamps = { mesh: ambulanceShell, lenses: Array.from({ length: 2 * STREET_LAMPS }, (_, lens) => lensOf(lens >> 1, lens % 2)) };
+    this.flashes = [RED_FLASH, BLUE_FLASH].map((colour, blue) => {
+      const lit = mergeGeometries(flasherLenses(blue === 0 ? 1 : -1, 0.02).map((lens) => lens.toNonIndexed()))!;
+      const mesh = new THREE.Mesh(lit, tagMaterial(new THREE.MeshStandardMaterial({ color: colour, emissive: colour, emissiveIntensity: FLASH_GAIN }), MAT.PLASTIC));
+      mesh.visible = false;
+      ambulanceShell.add(mesh);
+      this.bends[AMBULANCE_SHELL]!.push(bendsOf(mesh, []));
+      return mesh;
+    });
     const lamp = cyl(0.065, 0.075, 2.01, 2.13, 10);
     this.lamps = [-0.4, 0.4].map((x) => {
       const mesh = new THREE.Mesh(lamp, this.lampGlow);
@@ -206,6 +449,11 @@ export class ServiceShells {
     this.beacon.position.set(0, 0.18, -0.86);
     this.shells[SWEEPER_SHELL]!.add(this.beacon);
     if (typeof document === "undefined") return;
+    const lettering = withDoors(mergeGeometries(boxLettering())!, doorLettering(1), doorLettering(-1));
+    const words = new THREE.Mesh(lettering.geometry, ambulanceLettering());
+    words.name = "service-ambulance-lettering";
+    ambulanceShell.add(words);
+    this.bends[AMBULANCE_SHELL]!.push(bendsOf(words, lettering.leaves));
     this.nameOn(TOW_SHELL, namePlate("#1f4f8f", "MOORE", "AUTO BODY · TOWING"));
     this.nameOn(SWEEPER_SHELL, namePlate("#2b2f33", "CITY STREETS", "SWEEPER · KEEP BACK"));
   }
@@ -221,14 +469,16 @@ export class ServiceShells {
     }
   }
 
-  /** Once a frame: each body on its car (`carOf`, by service), or on none; `seconds` on any clock flash the tow truck's lamps and the sweeper's beacon. */
-  update(cars: readonly Shelled[], carOf: Int32Array, seconds = 0): void {
+  /** Once a frame: each body on its car (`carOf`, by service), or on none; `seconds` on any clock flash the tow truck's lamps and the sweeper's beacon. `ambulance`: the car that is one, its back doors open while it is `loading`. */
+  update(cars: readonly Shelled[], carOf: Int32Array, seconds = 0, ambulance = NO_CAR, loading = false): void {
     const lit = Math.floor(seconds * FLASHES_PER_S * 2) % 2;
     for (let lamp = 0; lamp < this.lamps.length; lamp++) this.lamps[lamp]!.visible = lamp === lit;
     this.beacon.visible = lit === 0;
+    this.swing(seconds, loading);
+    this.flash(cars[ambulance] ?? null);
     for (let service = 0; service < this.shells.length; service++) {
       const shell = this.shells[service]!;
-      const car = cars[carOf[service]!];
+      const car = cars[service === AMBULANCE_SHELL ? ambulance : carOf[service]!];
       if (car === undefined) {
         if (shell.parent !== this.waiting) this.wait(shell);
         continue;
@@ -238,10 +488,35 @@ export class ServiceShells {
         shell.visible = true;
       }
       if (car.crashed) {
-        car.deform.skinPanel(shell.geometry, this.rests[service]!, "boot", ORIGIN, 0, undefined, true, true);
+        const bends = this.bends[service]!;
+        for (let part = 0; part < bends.length; part++) car.deform.skinPanel(bends[part]!.mesh.geometry, bends[part]!.rest, "boot", ORIGIN, 0, undefined, true, true);
         this.bent[service] = true;
       } else if (this.bent[service]) this.straighten(service);
     }
+  }
+
+  /** The ambulance's lamps burn as its car's siren has them, and are the lamps that siren's light comes from. */
+  private flash(car: Shelled | null): void {
+    if (car !== this.flashesOf) {
+      if (this.flashesOf !== null) this.flashesOf.sirenLamps = null;
+      if (car !== null) car.sirenLamps = this.sirenLamps;
+      this.flashesOf = car;
+    }
+    const lit = car?.litSiren ?? 0;
+    this.flashes[0]!.visible = lit === 1;
+    this.flashes[1]!.visible = lit === 2;
+  }
+
+  /** The ambulance's back doors go on to where they are to stand; nothing is done while they do. */
+  private swing(seconds: number, open: boolean): void {
+    const step = DOORS_RATE * Math.min(SWING_STEP, Math.max(0, seconds - this.swungAt));
+    this.swungAt = seconds;
+    const to = open ? DOORS_OPEN : 0;
+    if (this.doors === to) return;
+    this.doors = to > this.doors ? Math.min(to, this.doors + step) : Math.max(to, this.doors - step);
+    const bends = this.bends[AMBULANCE_SHELL]!;
+    for (let part = 0; part < bends.length; part++) turnLeaves(bends[part]!, this.doors);
+    if (!this.bent[AMBULANCE_SHELL]) this.straighten(AMBULANCE_SHELL);
   }
 
   private wait(shell: THREE.Mesh): void {
@@ -250,19 +525,26 @@ export class ServiceShells {
   }
 
   private straighten(service: number): void {
-    const { geometry } = this.shells[service]!;
-    const position = geometry.getAttribute("position");
-    (position.array as Float32Array).set(this.rests[service]!);
-    position.needsUpdate = true;
-    geometry.computeVertexNormals();
-    geometry.computeBoundingSphere();
+    for (const { mesh, rest } of this.bends[service]!) {
+      const position = mesh.geometry.getAttribute("position");
+      (position.array as Float32Array).set(rest);
+      position.needsUpdate = true;
+      mesh.geometry.computeVertexNormals();
+      mesh.geometry.computeBoundingSphere();
+    }
     this.bent[service] = false;
   }
 
   dispose(): void {
-    for (const shell of this.shells) {
+    if (this.flashesOf !== null) this.flashesOf.sirenLamps = null;
+    for (const [service, shell] of this.shells.entries()) {
       shell.removeFromParent();
-      shell.geometry.dispose();
+      for (const { mesh } of this.bends[service]!) {
+        mesh.geometry.dispose();
+        if (mesh === shell) continue;
+        mesh.material.map?.dispose();
+        mesh.material.dispose();
+      }
     }
     this.lamps[0]!.geometry.dispose();
     this.lampGlow.dispose();

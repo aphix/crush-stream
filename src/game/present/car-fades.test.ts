@@ -88,7 +88,7 @@ describe("given a car somebody looks at", () => {
     expect(Number.isNaN(drawnX(car)), "hidden").toBe(true);
   });
 
-  // mutation: sed -i 's/this.standsIn(i, x, z, count)/false/' src/game/present/car-fades.ts
+  // mutation: sed -i 's/this.standsIn(i, x, z, cars, count, wallDt)/false/' src/game/present/car-fades.ts
   it("when another is stood on its spot as it is put away, then neither fades: it stands in for it", () => {
     const { cars, doors, step } = world([[0, 0], [400, 0]]);
     cars[1]!.group.visible = false;
@@ -99,6 +99,24 @@ describe("given a car somebody looks at", () => {
     cars[1]!.spawnFacing(0.2, 0, 0, 0);
     step();
     expect(doors.mesh.visible).toBe(false);
+  });
+
+  // mutation: sed -i 's/^      this.replaced\[j\] = 1;$//' src/game/present/car-fades.ts
+  // mutation: sed -i 's/^      if (j < i || this.wasShown/      if (j > -1 || this.wasShown/' src/game/present/car-fades.ts
+  it.each([["hidden till then", false], ["drawn somewhere else till then", true]])("when one of a lower number, %s, is stood on its spot in the frame it goes, put away or far off, then neither fades: it is one car to the eye", (_how, wasDrawn) => {
+    for (const isPutFarOff of [false, true]) {
+      const { cars, doors, step } = world([[30, 0], [0, 0]]);
+      cars[0]!.group.visible = wasDrawn;
+      step();
+      cars[0]!.group.visible = true;
+      cars[0]!.spawnFacing(0.2, 0, 0, 0);
+      if (isPutFarOff) cars[1]!.spawnFacing(2000, 0, 0, 0);
+      else cars[1]!.group.visible = false;
+      for (let f = 0; f < FADE_FRAMES; f++) {
+        step();
+        expect(doors.mesh.visible, `a door in frame ${f}`).toBe(false);
+      }
+    }
   });
 
   // mutation: sed -i 's/if (this.due\[i\]! > 0.5 || /if (/' src/game/present/car-fades.ts
