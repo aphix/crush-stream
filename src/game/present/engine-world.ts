@@ -383,7 +383,7 @@ export class WorldStage {
   readonly ground: THREE.Mesh;
   private readonly groundMat: THREE.MeshStandardMaterial;
   private readonly hemi: THREE.HemisphereLight;
-  /** The shadow-casting sun (the race director moves its shadow box with the followed car). */
+  /** The shadow-casting sun (the race director moves its shadow box with what is filmed). */
   readonly sun: THREE.DirectionalLight;
   /** The player's Shadows level, and Ultra's map edge while it is on (0: off): the sun's map is the larger, its box the level's. */
   private shadowLevel: ShadowLevel = SHADOW_LEVELS.auto;
@@ -416,7 +416,7 @@ export class WorldStage {
   private readonly grade = makeDayGrade();
   /** The elevation (rad) the cycle's light stands at now: it moves only when the hour has carried it past `sunNeedsHop`. */
   private cycleElevation = 0;
-  /** The offset (m) from the shadow box's centre to the sun for the time of day (the race director keeps the box on the followed car). */
+  /** The offset (m) from the shadow box's centre to the sun for the time of day (the race director keeps the box on what is filmed). */
   readonly sunOffset = DEFAULT_SUN_OFFSET.clone();
   /** The sun's shadow-camera axes (unit; three's lookAt with world up): right = up x offset, up = offset x right. They change with the sun's direction (`setTime`), never per frame. */
   readonly sunRight = new THREE.Vector3();
