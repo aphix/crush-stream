@@ -1,5 +1,6 @@
 import type { CrashEngine } from "@/game/engine/engine";
 import { buildAfterFailure, buildAfterLoss, buildOn, RENDERER, type RendererAsked, type RendererBuild } from "../game/kernel/renderer-kind.ts";
+import { webkitVersion } from "../game/present/gpu-adapter.ts";
 import { markWebGpuStart } from "./webgpu-start.ts";
 
 /** What a build asks of its engine. */
@@ -44,7 +45,8 @@ export function buildEngine<E extends BuiltEngine>(asked: Promise<RendererAsked>
         return;
       }
       engine = opened;
-      opened.onDeviceLost(() => rebuild(buildAfterLoss(build)));
+      // WebKit's GPU process went with the device, and it gives this page no adapter again (WebKit bug 331190).
+      opened.onDeviceLost(() => rebuild(buildAfterLoss(build, webkitVersion() === null)));
       opened.onRendererPick({ build: (kind) => rebuild(buildOn(build, kind)), refuse: page.refuse });
       opened.start();
       page.runs(opened, build);

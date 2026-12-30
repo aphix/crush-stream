@@ -36,9 +36,10 @@ import { FX_TIERS } from "../present/engine-post.ts";
 import { SKY_MODES } from "../present/sky-dome.ts";
 import { sceneryShare } from "./scenery-share.ts";
 import { CarFades } from "../present/car-fades.ts";
+import { PartsOnCurb } from "../present/parts-on-curb.ts";
 import { CarSnow } from "../present/car-snow.ts";
 import { FadeDoors } from "../present/fade-doors.ts";
-import { AutoFx, deviceClass, gpuRenderer, type DeviceClass } from "../present/auto-fx.ts";
+import { AutoFx, gpuRenderer, pageDeviceClass, type DeviceClass } from "../present/auto-fx.ts";
 import { PHONE_LEVEL } from "../present/car-detail.ts";
 import { DetailGovernor } from "../present/detail-governor.ts";
 import { DRAW_DISTANCES, knobValue, PlayerQuality, RENDER_SCALES, SHADOW_QUALITIES } from "../present/player-quality.ts";
@@ -506,7 +507,7 @@ export class CrashEngine extends EngineGarage {
     this.renderer = webgpu !== null ? webgpu.renderer : makeRenderer(canvas, uploadCheckAsked(window.location.search) ? watchUploads : undefined);
     this.glOrNull = glRendererOf(this.renderer);
     const gpuName = webgpu !== null ? webgpu.adapterName : gpuRenderer(this.glRenderer.getContext());
-    const kind = deviceClass(gpuName, window.matchMedia("(pointer: fine)").matches, (navigator as Navigator & { userAgentData?: { mobile: boolean } }).userAgentData?.mobile === true);
+    const kind = pageDeviceClass(gpuName);
     this.deviceClass = kind;
     const desktop = kind === "desktop";
     FIGURE_TIME.sways = desktop;
@@ -1703,6 +1704,7 @@ export class CrashEngine extends EngineGarage {
     ...[this.openWorld.residentsDrawn() ?? []].flat(),
   ]);
   private readonly carFades = new CarFades(this.fadeDoors);
+  private readonly partsOnCurb = new PartsOnCurb();
   private readonly dueIn = (car: number): number => this.race.respawnIn(car);
 
   protected override jumpIn(): number {
@@ -2309,6 +2311,7 @@ export class CrashEngine extends EngineGarage {
       this.moments.fail(err);
       this.renderer.setRenderTarget(null);
       this.renderer.render(this.scene, this.camera);
+      this.partsOnCurb.takeBack();
       this.carFades.takeBack(this.live());
       this.blend.restore();
     }
@@ -2558,14 +2561,17 @@ export class CrashEngine extends EngineGarage {
     this.fadeFrame(wallDt);
     if (!this.skipDraw) {
       this.carFades.lend(this.live());
+      this.partsOnCurb.lend(this.live(), this.showOpenWorld ? this.drawnFloor : null);
       this.scene.sync(this.warmsInFlight === 0);
       lapPart(PART.scenery);
       this.weatherArt.frame(wallDt * simRate, wallDt, this.cine.tier, this.canvas.height, this.cabinEye, this.watchedCar()?.group ?? null);
       PUDDLES.value = this.cine.tier === "ultra" && this.puddles ? 1 : 0;
       this.aimMirror();
       this.cine.render(this.scene, this.camera, wallDt, this.markFocus());
+      this.partsOnCurb.takeBack();
       this.carFades.takeBack(this.live());
       this.frameDrawn();
+      this.webgpu?.trail.frame(wallDt, this.cine.tier);
     }
     this.renderMs = performance.now() - drawAt;
     this.tierWorkMs = takeTierWork();
