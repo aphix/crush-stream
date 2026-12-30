@@ -10,7 +10,7 @@ import { glslFloat } from "./car-finish.ts";
 export type LampHead = Readonly<{ x: number; y: number; z: number; size: number }>;
 
 /** A lamp's light: warm (linear), its strength (cd), the globe's size as it softens the light close by (m²), how far it reaches (m) and the share of it the street throws back on what faces away. */
-export const STREET_LAMP = { colour: [1, 0.72, 0.4], candela: 110, soft: 20, reach: 12, bounce: 0.12 } as const;
+export const STREET_LAMP = { colour: [1, 0.72, 0.4], candela: 75, soft: 20, reach: 12, bounce: 0.12 } as const;
 
 /** Side (m) of a grid square, and the most squares along a side: a wider course has wider ones. */
 const SQUARE = 2;
