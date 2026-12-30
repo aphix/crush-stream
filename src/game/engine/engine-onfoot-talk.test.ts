@@ -418,6 +418,32 @@ describe("given him on foot face to face with somebody in the street", () => {
     expect(hud().said, "a few seconds later").toBe(null);
   });
 
+  // mutation: sed -i 's/ || !wouldTalk(crowd, resident)) continue;/) continue;/' src/game/engine/engine-onfoot-talk.ts
+  // mutation: sed -i 's/if (metres >= least || people.wallBetween(.*$/if (metres >= least) continue;/' src/game/engine/engine-onfoot-talk.ts
+  it("when somebody near him who has heard of him is asleep, in handcuffs or behind a wall, then she says nothing to him; awake and in the open she does", () => {
+    const { she } = standBeside();
+    letHerKnow(she, NEWS.fedStray);
+    const still = vi.spyOn(city(), "step").mockImplementation(() => {});
+    const wall = vi.spyOn(rig.engine["openWorld"], "wallBetween").mockReturnValue(false);
+    const { interact } = rig.engine["onFoot"];
+    const { poses } = city();
+    const saysWhile = (activity: number, isWalled: boolean): boolean => {
+      poses.activity[she] = activity;
+      wall.mockReturnValue(isWalled);
+      interact.talk.hush();
+      interact.talk["sinceRemark"] = Infinity;
+      interact.talk["sinceStare"] = Infinity;
+      rig.run(FRAME);
+      return hud().said !== null;
+    };
+    try {
+      expect([saysWhile(ACTIVITY.asleep, false), saysWhile(ACTIVITY.cuffed, false), saysWhile(ACTIVITY.idle, true), saysWhile(ACTIVITY.idle, false)], "asleep, cuffed, walled off, there").toEqual([false, false, false, true]);
+    } finally {
+      still.mockRestore();
+      wall.mockRestore();
+    }
+  });
+
   // mutation: sed -i 's/ this.raiseDeed(crowd, NEWS.fedStray, .*$/;/' src/game/engine/engine-openworld.ts
   // mutation: sed -i '/^      if (this.crowd !== null \&\& body !== undefined) this.raiseDeed(this.crowd, NEWS.stoleCar/d' src/game/engine/engine-openworld.ts
   // mutation: sed -i 's/^    if (this.players?.harm(actor, crowd.crowdSeconds) === true) /    /' src/game/engine/engine-openworld.ts

@@ -126,14 +126,15 @@ function knows(state: CityState, resident: number, slot: number): boolean {
   return false;
 }
 
-/** What becomes of `best` as `teller` tells it: mostly nothing; it may grow, or be about somebody else (not `hearer`, nor herself), sooner with the nervous. */
-function twist(state: CityState, teller: number, hearer: number, draw: () => number): void {
+/** What becomes of `best` as `teller` tells it: mostly nothing; it may grow, or be about somebody else (a grown-up, not `hearer`, nor herself), sooner with the nervous. */
+function twist(state: CityState, teller: number, hearer: number, tick: number, draw: () => number): void {
   const unit = draw();
   const lean = TWISTS_LEAST + TWISTS_MORE * traitOf(state, teller, TRAIT.neuroticism);
   if (unit < lean * GROWS) best.grown = Math.min(GROWN_MOST, best.grown + 1);
   else if (unit < lean) {
     const other = Math.floor(draw() * state.capacity);
-    if (other !== hearer && other !== teller && intAt(state, other, RESIDENT_INT.alive) === 1 && intAt(state, other, RESIDENT_INT.species) === SPECIES.person) best.about = other;
+    if (other === hearer || other === teller || intAt(state, other, RESIDENT_INT.alive) === 0 || intAt(state, other, RESIDENT_INT.species) !== SPECIES.person) return;
+    if (ageOf(state, other, dayOf(tick, state.startHour)) >= ADULT_AGE) best.about = other;
   }
 }
 
@@ -148,7 +149,7 @@ function takeIn(state: CityState, hearer: number, tick: number, draw: () => numb
   if (ageOf(state, hearer, dayOf(tick, state.startHour)) < ADULT_AGE || about === hearer) return;
   rumors.set(slot, RUMOR.called, 1);
   rumors.set(slot, RUMOR.suspect, about);
-  noteEvent(state, hearer, EVENT_CODE.toldPolice, about < 0 ? 0 : residentName(state, about), tick);
+  noteEvent(state, hearer, EVENT_CODE.toldPolice, about < 0 ? NO_PLACE : residentName(state, about), tick);
 }
 
 /** `teller` passes on to `hearer` the best she knows that is not about the hearer and new to him, as she tells it. */
@@ -166,7 +167,7 @@ function passOn(state: CityState, teller: number, hearer: number, tick: number, 
   }
   if (best.slot < 0) return;
   best.from = teller;
-  twist(state, teller, hearer, draw);
+  twist(state, teller, hearer, tick, draw);
   if (learn(state, hearer, best, tick)) takeIn(state, hearer, tick, draw);
 }
 

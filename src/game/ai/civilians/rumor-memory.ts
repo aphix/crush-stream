@@ -51,13 +51,16 @@ export function worthOf(state: CityState, slot: number, grown: number, tick: num
 
 const mine: Memory = { slot: -1, grown: 0, about: NOBODY, from: NOBODY };
 
-/** `resident` hears `heard`: into a free memory, or over the one least worth telling. False when she knows of it already, or everything she knows is better. */
+/** `resident` hears `heard`: into a free memory, or over the one least worth telling. What she sees herself is what she knows from then on, whatever she had heard. False when she knows of it already, or everything she knows is better. */
 export function learn(state: CityState, resident: number, heard: Memory, tick: number): boolean {
   let least = worthOf(state, heard.slot, heard.grown, tick);
   let into = -1;
   for (let at = 0; at < MEMORIES; at++) {
     const { slot, grown } = memoryAt(state, resident, at, mine);
-    if (slot === heard.slot) return false;
+    if (slot === heard.slot) {
+      if (heard.from === NOBODY) keep(state, resident, at, heard);
+      return heard.from === NOBODY;
+    }
     const worth = worthOf(state, slot, grown, tick);
     if (worth >= least) continue;
     least = worth;
@@ -68,10 +71,10 @@ export function learn(state: CityState, resident: number, heard: Memory, tick: n
   return true;
 }
 
-/** Nobody has the rumor in `slot` in mind any more: another comes into it. */
-export function forgetRumor(state: CityState, slot: number): void {
+/** Nobody has the rumor in `slot` in mind any more, but whoever has it of `culprit` (null: nobody at all, since another comes into it). */
+export function forgetRumor(state: CityState, slot: number, culprit: number | null = null): void {
   for (let resident = 0; resident < state.capacity; resident++) {
-    for (let at = 0; at < MEMORIES; at++) if (memoryAt(state, resident, at, mine).slot === slot) keep(state, resident, at, null);
+    for (let at = 0; at < MEMORIES; at++) if (memoryAt(state, resident, at, mine).slot === slot && mine.about !== culprit) keep(state, resident, at, null);
   }
 }
 

@@ -1,8 +1,12 @@
+import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { tickAt } from "../ai/civilians/civilian-clock.ts";
+import { PURPOSE } from "../ai/civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
+import { purposeNow } from "../ai/civilians/civilian-leg.ts";
 import { moodOf, residentFirstName } from "../ai/civilians/civilian-mood.ts";
 import { opinionOf } from "../ai/civilians/rumor-memory.ts";
 import { tellPlayer } from "../ai/civilians/rumor-words.ts";
+import { HABITS } from "../ai/civilians/society-idle.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import type { FootHud } from "../hud/hud-store.ts";
 import { FACE_HEIGHT_M, STIMULUS } from "../present/civilian-gaze-constants.ts";
@@ -26,6 +30,16 @@ const REMARK_EVERY_S = 30;
 const STARES_EVERY_S = 1;
 /** Speaking to her again within this long (s) is the same chat: her next line. Tuned by feel. */
 const CHAT_S = 20;
+
+/** Standing about or walking she can be spoken to, or seated; in a fight, a car's door, cuffs or a call she cannot. */
+const TALKS_WHILE = new Set<number>([ACTIVITY.none, ACTIVITY.idle, ACTIVITY.talk, ACTIVITY.sit, ACTIVITY.sitSteps, ACTIVITY.leadDog, ...HABITS]);
+
+/** Whether `resident` has an ear for him, and a word: awake, and neither running nor fighting nor in the middle of something. */
+export function wouldTalk({ poses, state }: CivilianCrowd, resident: number): boolean {
+  if (!TALKS_WHILE.has(poses.activity[resident]!)) return false;
+  const purpose = purposeNow(state, resident);
+  return purpose !== PURPOSE.flee && purpose !== PURPOSE.fight;
+}
 
 /** What residents say to the player: which line comes next, the head that turns to him, and the words on the screen. Drawing only: the city's rows are read, never written. */
 export class OnFootTalk {
@@ -54,7 +68,7 @@ export class OnFootTalk {
     this.resident = -1;
   }
 
-  /** Whoever near him at (x, `feet`, z) has heard of him looks at him; once in a while the nearest says it to his face. Looked for `STARES_EVERY_S` apart. */
+  /** Whoever near him at (x, `feet`, z) has heard of him and would talk to him looks at him; once in a while the nearest with no wall between says it to his face. Looked for `STARES_EVERY_S` apart. */
   notice(people: PeopleHere, x: number, feet: number, z: number, dt: number): void {
     this.sinceStare += dt;
     this.sinceRemark += dt;
@@ -66,11 +80,11 @@ export class OnFootTalk {
     let nearest = -1;
     let least = REMARK_M;
     for (let resident = 0; resident < poses.count; resident++) {
-      if (poses.shown[resident] === 0) continue;
+      if (poses.shown[resident] === 0 || !wouldTalk(crowd, resident)) continue;
       const metres = hypot2(poses.x[resident]! - x, poses.z[resident]! - z);
       if (metres > STARE_M || Math.abs(poses.feetY[resident]! - feet) > SAME_FLOOR_M || opinionOf(state, resident, people.ownPlayer, tick) === null) continue;
       this.face(people, crowd, resident, x, z);
-      if (metres >= least) continue;
+      if (metres >= least || people.wallBetween(x, feet + FACE_HEIGHT_M, z, poses.x[resident]!, poses.feetY[resident]! + FACE_HEIGHT_M, poses.z[resident]!)) continue;
       least = metres;
       nearest = resident;
     }

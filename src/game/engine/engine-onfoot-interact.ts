@@ -1,14 +1,10 @@
 import * as THREE from "three";
-import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
-import { PURPOSE, SPECIES } from "../ai/civilians/civilian-constants.ts";
-import { purposeNow } from "../ai/civilians/civilian-leg.ts";
+import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { CHEST_HEIGHT, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { sizeOf } from "../ai/civilians/crowd-poses.ts";
-import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
 import { animalPoses, animalRow } from "../ai/civilians/dog-spot.ts";
 import { DOG, dogName } from "../ai/civilians/dog-table.ts";
-import { HABITS } from "../ai/civilians/society-idle.ts";
 import type { FootHud } from "../hud/hud-store.ts";
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { DOING, GRASP } from "../net/body-codec.ts";
@@ -28,7 +24,7 @@ import { feetUnder, type HandsHost, LOAD_FLOOR, type OnFootHands } from "./engin
 import { OnFootRest } from "./engine-onfoot-rest.ts";
 import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import type { OnFootSteer } from "./engine-onfoot-steer.ts";
-import { OnFootTalk } from "./engine-onfoot-talk.ts";
+import { OnFootTalk, wouldTalk } from "./engine-onfoot-talk.ts";
 import type { LyingThing } from "./engine-openworld.ts";
 import { ActFigure, FACED, SHUFFLE_M } from "./onfoot-figure.ts";
 import { likesHand, PET_S } from "./openworld-doings.ts";
@@ -71,8 +67,6 @@ const PERSON_ARC = 0.5;
 const KEPT_ARC = 0.25;
 /** A person's body walks up to this far (m) from her spot in the crowd's rows (`openworld-bodies.ts`, `LEASH`). */
 const BODY_STRAY = 3;
-/** Standing about or walking she can be spoken to, or seated; in a fight, a car's door, cuffs or a call she cannot. */
-const TALKS_WHILE = new Set<number>([ACTIVITY.none, ACTIVITY.idle, ACTIVITY.talk, ACTIVITY.sit, ACTIVITY.sitSteps, ACTIVITY.leadDog, ...HABITS]);
 /** He faces her this long (s), and walks on beside her this far (m) off if she does not stop, this much faster (m/s) a metre he falls behind. Tuned by feel. */
 const TALK_S = 3;
 const TALK_GAP = 1;
@@ -696,7 +690,7 @@ export class OnFootInteract {
     for (let civilian = 0; civilian < poses.count; civilian++) {
       if (Math.abs(poses.x[civilian]! - _torso.x) > far + BODY_STRAY || Math.abs(poses.z[civilian]! - _torso.z) > far + BODY_STRAY) continue;
       const animal = poses.look[civilian]! >>> LOOK.speciesShift !== SPECIES.person;
-      if (!(animal ? this.atRest(civilian) : this.wouldTalk(crowd, civilian)) || !people.personSpot(civilian, _spot)) continue;
+      if (!(animal ? this.atRest(civilian) : wouldTalk(crowd, civilian)) || !people.personSpot(civilian, _spot)) continue;
       const dx = _spot.x - _torso.x;
       const dz = _spot.z - _torso.z;
       const gap = hypot2(dx, dz);
@@ -759,13 +753,6 @@ export class OnFootInteract {
       if (detCos(off) < (kept ? KEPT_PROP_ARC : PROP_ARC) || this.host.people().wallBetween(_torso.x, _torso.y, _torso.z, _prop.x, _torso.y, _prop.z)) continue;
       this.offer("prop", index, gap, PROP_REACH, off);
     }
-  }
-
-  private wouldTalk(crowd: CivilianCrowd, civilian: number): boolean {
-    const { poses, state } = crowd;
-    if (!TALKS_WHILE.has(poses.activity[civilian]!)) return false;
-    const purpose = purposeNow(state, civilian);
-    return purpose !== PURPOSE.flee && purpose !== PURPOSE.fight;
   }
 
   /** The seats' rows, read from the course's placements and the city's places once. */

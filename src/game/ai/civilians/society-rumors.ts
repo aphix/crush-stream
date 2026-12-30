@@ -1,4 +1,5 @@
-import { hypot2 } from "../../kernel/physics-core.js";
+import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
+import { ADULT_AGE } from "./civilian-ages.ts";
 import { drawnAt } from "./civilian-aside.ts";
 import { dayOf } from "./civilian-clock.ts";
 import { DECISION_HZ, EVENT_WORD, FLAG, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
@@ -12,8 +13,8 @@ import { isOutOfDoors } from "./society-venues.ts";
 
 /** From this age on somebody understands what she sees and tells it. */
 export const TELLING_AGE = 6;
-/** Who is out of doors within this many metres of a place sees what happens there. */
-const SEEN_WITHIN = 30;
+/** Who is out of doors within this many metres of a place's edge sees what happens there: about 30 m from the middle of a house. */
+const SEEN_WITHIN = 24;
 /** A `news` event's subject is the `NEWS` and, over this, whether it is true. */
 const TRUE_UNIT = 256;
 const FAMES = Object.values(NEWS_KINDS).map((row) => row.fame);
@@ -69,21 +70,34 @@ const seen: Memory = { slot: -1, grown: 0, about: NOBODY, from: NOBODY };
 /** Who knows of the news in hand first. */
 const seers: number[] = [];
 
+/** Metres from (x, z) to the edge of `place`'s ground, 0 on it. A building's depth is the way it faces; the park, its court and the alleys face nowhere, and their width lies along x. */
+function metresOff(state: CityState, place: number, x: number, z: number): number {
+  const ground = state.map.places[place]!;
+  const facesNowhere = ground.storeys === 0 && ground.yaw === 0;
+  const cos = detCos(ground.yaw);
+  const sin = detSin(ground.yaw);
+  const ahead = Math.abs((x - ground.x) * cos - (z - ground.z) * sin) - (facesNowhere ? ground.width : ground.depth) / 2;
+  const aside = Math.abs((x - ground.x) * sin + (z - ground.z) * cos) - (facesNowhere ? ground.depth : ground.width) / 2;
+  return hypot2(Math.max(0, ahead), Math.max(0, aside));
+}
+
 /** Whether `resident` sees what happens at `place`: she is in it, or out of doors near it. */
 function canSee(state: CityState, resident: number, place: number, tick: number): boolean {
   const base = resident * RESIDENT_INT_STRIDE;
   if (state.ints[base + RESIDENT_INT.alive] === 0 || state.ints[base + RESIDENT_INT.species] !== SPECIES.person || (state.ints[base + RESIDENT_INT.flags]! & (FLAG.hurt | FLAG.custody)) !== 0) return false;
   if (ageOf(state, resident, dayOf(tick, state.startHour)) < TELLING_AGE) return false;
   if (isDwelling(state, resident, tick) && !isOutOfDoors(state, resident)) return state.ints[base + RESIDENT_INT.place] === place;
-  return drawnAt(state, resident, tick / DECISION_HZ, spot) && hypot2(spot.x - state.index.placeX[place]!, spot.z - state.index.placeZ[place]!) < SEEN_WITHIN;
+  return drawnAt(state, resident, tick / DECISION_HZ, spot) && metresOff(state, place, spot.x, spot.z) < SEEN_WITHIN;
 }
 
 /**
  * Something happened that people will talk about (`news`: a `NEWS`), done by `about` (a resident, `playerOwner(actor)` for a player, `NOBODY` when nobody knows who) at `place` (or `NO_PLACE`). `teller` knows of it first; `NOBODY`:
- * whoever sees the place, but not the one it is about. `isTrue` false: a lie. The same thing done again by the same person is one story, the newest. It is dropped when the city has better things to talk about, or nobody saw it.
+ * whoever sees the place, but not the one it is about. `isTrue` false: a lie. The same thing done again by the same person is one story, the newest, and whoever had it of somebody else has it no more. It is dropped when the city has
+ * better things to talk about, or nobody saw it. Nobody talks about a child.
  * Once a deed, in the society's own step: from the engine it is `CivilianCrowd.raiseNews`.
  */
 export function putNews(state: CityState, news: number, about: number, place: number, tick: number, teller = NOBODY, isTrue = true): void {
+  if (about >= 0 && ageOf(state, about, dayOf(tick, state.startHour)) < ADULT_AGE) return;
   seers.length = 0;
   if (teller !== NOBODY) seers.push(teller);
   else if (place !== NO_PLACE) for (let resident = 0; resident < state.capacity; resident++) if (resident !== about && canSee(state, resident, place, tick)) seers.push(resident);
@@ -91,6 +105,7 @@ export function putNews(state: CityState, news: number, about: number, place: nu
   const before = sameBefore(state, news, about, place);
   const slot = before >= 0 ? before : slotFor(state, FAMES[news]!, tick);
   if (slot < 0) return;
+  if (before >= 0) forgetRumor(state, slot, about);
   const { rumors } = state;
   rumors.set(slot, RUMOR.news, news);
   rumors.set(slot, RUMOR.about, about);
