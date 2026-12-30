@@ -337,6 +337,8 @@ export class PlayerLaw {
       if (cop >= 0 && !this.isOut) this.goUnder(seconds);
       return;
     }
+    // On a peer without the host's cars nobody saw the car's cop get out.
+    if (cop === CAR_COP && this.law.wantsCarCop(this.caseIndex)) this.law.carCopArrived(this.caseIndex, this.body.x - this.body.dirX * FACE_GAP, this.body.z - this.body.dirZ * FACE_GAP);
     if (cop < 0) this.hold.breakLoose(seconds);
     else if (this.enlist(cop)) this.hold.take(cop, seconds);
   }

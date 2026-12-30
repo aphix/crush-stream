@@ -41,7 +41,7 @@ class PoliceStreet {
       out: (service) => void (city.litter.ints[service] = Math.ceil((this.clock.seconds + 180) * DECISION_HZ)),
     });
     this.field.cars[0]!.stand(WATCHER.x, WATCHER.z, 0);
-    const hooks = { arrived: () => {}, busted: () => {}, delivered: () => {}, crashed: () => {}, hunt: () => ({ ...idleDrive(), brake: 1 }), yields: () => true };
+    const hooks = { wantsCop: () => true, arrived: () => {}, busted: () => {}, delivered: () => {}, crashed: () => {}, hunt: () => ({ ...idleDrive(), brake: 1 }), yields: () => true };
     this.ports = new TrafficPatrolPorts(this.traffic, () => {});
     this.patrol = new PatrolCars(this.ports, hooks, null, 12, 5);
   }
