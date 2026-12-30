@@ -10,7 +10,8 @@ import { PASS_TAIL } from "../wreck-pass.ts";
 import { CRUISE_SPEED, GIVE_UP, LOOK_MINIMUM, NOSE_OVERHANG, PARK_SWING, PASS_GREEN_STOOD, PASS_WAIT, PERSON_GAP, PERSON_REACH, THROUGH_GREEN_SECONDS } from "./traffic-constants.ts";
 import { TrafficDriver } from "./traffic-driver.ts";
 import { LIGHT, lightState, SIGNAL_PHASE } from "./traffic-lights.ts";
-import { cornerGap, CYCLE_SECONDS, KinematicCar, STEP_SECONDS } from "./traffic-world.test-util.ts";
+import type { PeopleField } from "./traffic-sight.ts";
+import { cornerGap, CYCLE_SECONDS, KinematicCar, peopleAt, STEP_SECONDS } from "./traffic-world.test-util.ts";
 import { pointAtArc, RoutePlanner, TripRoute } from "./trip-route.ts";
 
 const network = buildRoadNetwork(openWorldGeometry(LAYOUT));
@@ -268,7 +269,7 @@ describe("given a car on its trip held up by a car that stands in its lane and w
 
   it("when someone stands on the other side, then it stays in its lane; when she steps out after it has pulled out, then it stops short of her and goes on once she has gone", () => {
     const { route, car, stander } = heldUp(MID_STREET_X);
-    const person = { count: 1, x: Float32Array.of(MID_STREET_X + 8), z: Float32Array.of(LANE_Z - 2 * network.laneOffset), shown: Uint8Array.of(1) };
+    const person = peopleAt(Float32Array.of(MID_STREET_X + 8), Float32Array.of(LANE_Z - 2 * network.laneOffset));
     driver.people = person;
     expect(driveAmong(route, car, [stander], PATIENCE_S, timeShowing(LIGHT.green)).out, "metres it pulled out while she stood there").toBeLessThan(OUT_OF_LANE_M);
     person.shown[0] = 0;
@@ -412,7 +413,7 @@ describe("given a car on its trip held up by a car that stands in its lane and w
     const { route, car, stander } = heldUp(MID_STREET_X);
     const westRoute = westTrip();
     driver.forget(ONCOMING_ID);
-    const person = { count: 1, x: new Float32Array(1), z: new Float32Array(1), shown: new Uint8Array(1) };
+    const person = peopleAt(new Float32Array(1), new Float32Array(1), 0);
     driver.people = person;
     for (let waited = 0; waited < PATIENCE_S && LANE_Z - car.group.position.z < 2.5; waited += STEP_SECONDS) driveAmong(route, car, [stander], STEP_SECONDS, timeShowing(LIGHT.green));
     expect(driver.pass.passes(CAR_ID), "control: it is out in the oncoming lane, on its way round").toBe(true);
@@ -554,10 +555,10 @@ describe("given a person standing on the car's way (a crossing, a lane)", () => 
   const WAIT_S = 20;
   const STOPPED_MPS = 0.3;
 
-  function personAhead(route: TripRoute): { count: number; x: Float32Array; z: Float32Array; shown: Uint8Array } {
+  function personAhead(route: TripRoute): PeopleField {
     const spot = { x: 0, z: 0, tx: 0, tz: 0 };
     pointAtArc(route, PERSON_AT_ARC_M, 0, spot);
-    return { count: 1, x: Float32Array.of(spot.x), z: Float32Array.of(spot.z), shown: Uint8Array.of(1) };
+    return peopleAt(Float32Array.of(spot.x), Float32Array.of(spot.z));
   }
 
   function driveFor(route: TripRoute, car: KinematicCar, seconds: number): void {
@@ -590,14 +591,14 @@ describe("given a person standing on the car's way (a crossing, a lane)", () => 
     snap.z = 0;
     const lead = (): number => {
       driver.forget(CAR_ID);
-      return driver["leadLimit"](snap, route, 0, 0, [snap]);
+      return driver["leadLimit"](snap, route, 0, 0, [snap], false);
     };
     const spot = { x: 0, z: 0, tx: 0, tz: 0 };
     pointAtArc(route, LOOK_MINIMUM - 1, 0, spot);
-    driver.people = { count: 1, x: Float32Array.of(spot.x), z: Float32Array.of(spot.z), shown: Uint8Array.of(1) };
+    driver.people = peopleAt(Float32Array.of(spot.x), Float32Array.of(spot.z));
     expect(lead(), "she stands within the look: it holds").toBeLessThan(Infinity);
     pointAtArc(route, 3 * LOOK_MINIMUM, 0, spot);
-    driver.people = { count: 1, x: Float32Array.of(spot.x), z: Float32Array.of(spot.z), shown: Uint8Array.of(1) };
+    driver.people = peopleAt(Float32Array.of(spot.x), Float32Array.of(spot.z));
     expect(lead(), "she stands past it: it does not").toBe(Infinity);
     const other = blankAiCar(CAR_ID + 1);
     pointAtArc(route, LOOK_MINIMUM - 1, 0, spot);
@@ -605,7 +606,7 @@ describe("given a person standing on the car's way (a crossing, a lane)", () => 
     other.z = spot.z;
     driver.people = null;
     driver.forget(CAR_ID);
-    expect(driver["leadLimit"](snap, route, 0, 0, [snap, other]), "a car there holds it").toBeLessThan(Infinity);
+    expect(driver["leadLimit"](snap, route, 0, 0, [snap, other], false), "a car there holds it").toBeLessThan(Infinity);
   });
 
   it("when she stands on the pavement beside the lane, then the car does not stop for her", () => {

@@ -481,7 +481,7 @@ export class HighlightLedger<C extends { score: number }> {
 
 /**
  * Per car per step: throttle i8, steer i8 (1/127 steps, as a netplay peer's input), brake u8 (0–255), flags u8 (1 ebrake, 2 boost,
- * 4 drafting, 8 neutral: a thrown-out driver's freewheel, 16 it passed through the other cars, just put back: `DeformableCar.ghost`). Exactly the pedals the sim ran: `applyDrive` puts them on this grid.
+ * 4 drafting, 8 neutral: a thrown-out driver's freewheel, 16 it passed through the other cars, just put back: `DeformableCar.ghost`, 32 a light foot on ice: `drive.feathers`). Exactly the pedals the sim ran: `applyDrive` puts them on this grid.
  */
 export const INPUT_BYTES = 4;
 /** Doubles of course memory per car in a keyframe: the road segment its projection hint is on (-1: none), as `RaceField` keeps it. */
@@ -556,6 +556,12 @@ export type ClipSquad = { state: Float32Array; events: ClipSquadEvent[] };
 /** Most changes a clip lists of the car the VIP rides in (he gets in once and is thrown out once: a clip is under 18 s); a decoder takes no more. */
 export const MAX_VIP_EVENTS = 8;
 
+/** Most changes of the ground's grip a clip lists (its weather turns by the game minute); a decoder takes no more. */
+export const MAX_SLICKS = 256;
+
+/** The ground's grip (`Ground.slick`) became `slick` before the step `step` ran (counted from the clip's first step). */
+export type ClipSlick = { step: number; slick: number };
+
 /** The car the VIP rides in changed in the step `step` (counted from the clip's first step): `car` a clip car index, `CLIP_NO_CAR` for none. */
 type ClipVipEvent = { step: number; car: number };
 
@@ -594,6 +600,9 @@ export type HighlightClip = {
   partStirs: ClipPartStir[];
   /** Every hit from the dummies' world the live sim applied to the clip's cars (a torso on a pane, a prop on a mirror), at most `MAX_PART_HITS`, in step order: the replay applies each at its step without Rapier. */
   partHits: ClipPartHit[];
+  /** The most the ground grips with at the clip's start (`Ground.slick`: 1 but on ice or snow), and each change of it, in step order. What stays dry in any weather is the ground's own to know. */
+  slick: number;
+  slicks: ClipSlick[];
   /** Every figure (a lawn guard, the VIP) the clip's cars ran down, in step order, at most `MAX_STRIKES` (one a car the clip leaves out ran down is not listed): the replay throws him again at that step. */
   strikes: ClipStrike[];
   /** The course's guard squad (the National Mall's White House lawn) at the clip's start and every decision it made in the clip's steps (shots at a car the clip leaves out are not listed), null on a course without; the replay steps a squad from them, so the standing guards are drawn as they were. */

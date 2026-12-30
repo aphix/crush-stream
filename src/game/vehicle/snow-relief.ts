@@ -14,10 +14,11 @@ const { pitchX, pitchZ, travelLane, carriageway } = openWorldGeometry(LAYOUT);
 
 /**
  * The one height (m) all of the lying snow's look is read from, over the ground it lies on.
- * It falls to `deep` where the drifts are highest; under `thin` the ground shows. Pressed, `floor` of it is left between the lugs of a sole or a tyre and none more than `rim` stands up beside.
+ * It falls to `deep` where the drifts are highest, `usual` between them all; under `thin` the ground shows. Pressed, `floor` of it is left between the lugs of a sole or a tyre and none more than `rim` stands up beside.
  */
 export const SNOW_HEIGHT = {
   deep: DEEP,
+  usual: DEEP * (1 - (1 - SNOW_DRIFTS.edge) / 2),
   thin: 0.012,
   floor: 0.012,
   rim: 0.05,

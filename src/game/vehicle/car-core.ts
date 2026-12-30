@@ -103,7 +103,7 @@ const AIR_SPIN_TAU = 1.5;
 /** A driven wheel in the air winds up under full throttle at this rate (rad/s²): unloaded, a little. */
 const AIR_SPIN_UP = 8;
 /** The drive a built car has (`CarCore.drive`). `-0`: doubles from construction; each field's first fractional write mid-race deoptimised applyDrive for seconds. */
-const DRIVE_AT_REST = { throttle: -0, steer: -0, brake: -0, ebrake: false, boost: false, neutral: false, spin: -0, spinSpeed: -0, lock: -0, slide: -0, drift: -0, hold: -0, ebrakeK: -0, boostK: -0 };
+const DRIVE_AT_REST = { throttle: -0, steer: -0, brake: -0, ebrake: false, boost: false, neutral: false, feathers: false, spin: -0, spinSpeed: -0, lock: -0, slide: -0, drift: -0, hold: -0, ebrakeK: -0, boostK: -0 };
 
 export interface CarPaint {
   body: number;
@@ -528,6 +528,10 @@ export abstract class CarCore {
   /** A look's own paints, from now on kept at the body paint's roughness. */
   adoptPaints(paints: readonly THREE.MeshPhysicalMaterial[]): void {
     this.lookPaints = paints;
+  }
+
+  get paintRoughness(): number {
+    return this.bodyMat.roughness;
   }
 
   /** One roughness for the body's paint and every paint a look gave the car: a scuffed or reset car stays one finish. */

@@ -1,12 +1,12 @@
 import * as THREE from "three";
-import { CarCore, type GlassName, type GlassPane, REST_BOX } from "./car-core.ts";
+import { CarCore, type ExitPane, type GlassName, type GlassPane, REST_BOX } from "./car-core.ts";
 
 /**
  * A car's panes as events and queries: a pane cracks or shatters (its frame's distortion in `CarParts.evaluateBreakage`, a thrown
  * torso, a net state), and reports its state and world centre.
  */
 export abstract class CarGlass extends CarCore {
-  /** Pane `g` bursts: hidden, its shards thrown from where it stood at the car's velocity there (`onGlass`). */
+  /** Pane `g` bursts: hidden, its shards thrown from where it stood at the car's velocity there, or at its door's or lid's own once that has torn off (`onGlass`). */
   protected shatterGlass(g: GlassPane): void {
     g.state = "shattered";
     g.mesh.visible = false;
@@ -14,7 +14,8 @@ export abstract class CarGlass extends CarCore {
     const origin = new THREE.Vector3();
     g.mesh.getWorldPosition(origin);
     origin.y += 0.12;
-    const vel = this.pointVelocity(origin, new THREE.Vector3());
+    const torn = this.parts.find((p) => p.detached && p.object === g.mesh.parent);
+    const vel = torn ? torn.velocity.clone() : this.pointVelocity(origin, new THREE.Vector3());
     vel.y += 1.5 + Math.abs(this.angular.x) * 2;
     this.onGlass?.(origin, vel, 56);
   }
@@ -67,5 +68,13 @@ export abstract class CarGlass extends CarCore {
     const centre = geo.userData.centre as readonly [number, number, number] | undefined;
     if (centre) return out.fromArray(centre).applyMatrix4(g.mesh.matrixWorld);
     return REST_BOX.get(geo)!.getCenter(out).applyMatrix4(g.mesh.matrixWorld);
+  }
+
+  /** World centre of the opening pane `name` fills: `glassWorld` while its door is on the car, the empty doorway once the door is torn off (its glass lies wherever the door does). */
+  exitWorld(name: ExitPane, out: THREE.Vector3): THREE.Vector3 {
+    const { mesh, paint } = this.glassPanes.find((p) => p.name === name)!;
+    if (paint === null || !this.doorParts[paint.door]!.detached) return this.glassWorld(name, out);
+    this.body.updateWorldMatrix(true, false);
+    return REST_BOX.get(mesh.geometry)!.getCenter(out).add(paint.origin).applyMatrix4(this.body.matrixWorld);
   }
 }
