@@ -45,6 +45,9 @@ export const FLASH = { light: [0.45, 0.5, 0.62], clearAir: 0.35 } as const;
 
 /** The moon's angular radius (rad): 7.5x the real one's, a little over the sun's here. */
 export const MOON_RADIUS = 0.034;
+/** A race's night hangs a big moon, all but full (its angular radius, rad, and its place in the month): one a driver sees over the trees. */
+export const RACE_MOON_RADIUS = 0.13;
+export const RACE_MOON_TURN = 0.48;
 /** Its map's linear reflectance (about 0.08 in the maria, 0.4 on the highlands) times this: the highlands just under white, a crescent's limb under the 1.6 bloom threshold. */
 export const MOON_GAIN = 2;
 /** Softens the reflection law at the limb, where a thin crescent would else be a hard ring a pixel wide: tuned from shots. */
@@ -55,8 +58,8 @@ export const MOON_TINTS = { low: [1.0, 0.62, 0.38], high: [1.0, 0.96, 0.9], from
 export const EARTHSHINE = [0.08, 0.095, 0.14] as const;
 /** The halo hugging a full moon (linear RGB at its middle) and how far it reaches (moon radii); the disc tint's glow lobes are the wide one. */
 export const MOON_HALO = { light: [0.12, 0.13, 0.16], reach: 1.1 } as const;
-/** The stars a full moon drowns: 1 / e of its effect left this far out (moon radii). */
-export const MOON_DROWNS = 10;
+/** The stars a full moon drowns: 1 / e of its effect left this far out (rad), whatever its size. */
+export const MOON_DROWNS = 0.34;
 
 const glslVec3 = (channels: readonly [number, number, number]): string => `vec3(${channels.join(", ")})`;
 
@@ -74,6 +77,7 @@ uniform float uOvercast;
 uniform float uFlash;
 uniform float uMoon;
 uniform vec3 uMoonLight;
+uniform float uMoonRadius;
 uniform sampler2D uMoonMap;
 const float SUN_RADIUS = ${SUN_RADIUS};
 const float SUN_DISC = ${SUN_DISC};
@@ -110,7 +114,7 @@ vec3 moonSurface(vec2 p, vec2 across, vec2 down) {
 // The moon added to c (the air before it still glows); returns the share of the stars left beside it.
 float moonOver(vec3 d, float seen, inout vec3 c) {
   vec3 right = vec3(-uSunDir.z, 0.0, uSunDir.x) / max(length(uSunDir.xz), 0.001);
-  vec2 p = vec2(dot(d, right), dot(d, cross(right, uSunDir))) / ${MOON_RADIUS};
+  vec2 p = vec2(dot(d, right), dot(d, cross(right, uSunDir))) / uMoonRadius;
   float rim = length(p);
   float px = max(fwidth(rim), 0.0001);
   vec2 across = dFdx(p) * 0.5, down = dFdy(p) * 0.5;
@@ -119,7 +123,7 @@ float moonOver(vec3 d, float seen, inout vec3 c) {
   float full = 0.5 + 0.5 * uMoonLight.z;
   if (disc > 0.0) c += moonSurface(p, across, down) * disc * seen;
   c += ${glslVec3(MOON_HALO.light)} * full * ahead * exp(-rim / ${MOON_HALO.reach}) * (1.0 - disc) * seen;
-  return 1.0 - uMoon * max(disc, ahead * full * exp(-rim / ${MOON_DROWNS.toFixed(1)}));
+  return 1.0 - uMoon * max(disc, ahead * full * exp(-rim * uMoonRadius / ${MOON_DROWNS.toFixed(2)}));
 }
 // Gradient, glow lobes and clouds after shader-skills simpleSky and coastSky (MIT); stars after its per-cell hash star field.
 vec3 proceduralSky(vec3 d, float el) {
