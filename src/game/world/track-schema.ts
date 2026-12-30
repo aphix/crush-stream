@@ -276,6 +276,10 @@ export const TrackSchema = z
         fineMiss: z.number().positive().default(0.1),
         plateaus: z.array(plateau).default([]),
         paint: z.array(paint).default([]),
+        /** The colour of this course's asphalt where it is not the catalog's near black: an old city's worn gray. */
+        asphalt: z.number().int().min(0).max(0xffffff).optional(),
+        /** What is drawn past where anyone gets to and is nothing else (no ground, no collider, no bounds): asphalt streets, painted ground, props. A desktop at the full scenery share draws it. */
+        beyond: z.object({ streets: z.array(z.object({ path: z.array(pathPoint).min(2), width: z.number().min(4).max(30) })), paint: z.array(paint), props: z.array(placement) }).optional(),
         /** The race camera's far plane (m): a course whose landmarks stand further off than the default sees them. */
         far: z.number().min(300).max(3000).default(900),
         /** A picture painted on the sky past everything, centred on `bearing` (degrees from −z, the map's north, toward +x): none when absent. */
