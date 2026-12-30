@@ -44,7 +44,10 @@ export function clearAheadThen(field: PeopleField | null, x: number, z: number, 
     const dz = field.z[index]! - z;
     // Nobody walks farther meanwhile than somebody runs in the time to the end of the look.
     if (Math.abs(dx) > 2 * look || Math.abs(dz) > 2 * look) continue;
-    const walks = field.speed[index]! * (Math.max(0, dx * forwardX + dz * forwardZ - near) / pace);
+    const now = dx * forwardX + dz * forwardZ;
+    const walks = field.speed[index]! * (Math.max(0, now - near) / pace);
+    // Too far aside or ahead to come before it whichever way they walk, which costs no sine to see.
+    if (Math.abs(dx * forwardZ - dz * forwardX) > side + walks || now > clear + walks || now + walks < 0) continue;
     const thenX = dx + walks * detSin(field.yaw[index]!);
     const thenZ = dz + walks * detCos(field.yaw[index]!);
     const ahead = thenX * forwardX + thenZ * forwardZ;

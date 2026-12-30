@@ -490,6 +490,8 @@ export class TrafficDriver {
     for (let at = 0; at < this.nearPeopleCount; at++) {
       const index = this.nearPeople[at]!;
       const way = people.speed[index]! * later;
+      // Nearly everybody is too far off to get there, which costs no sine to see.
+      if (Math.abs(people.x[index]! - x) > way + PERSON_REACH || Math.abs(people.z[index]! - z) > way + PERSON_REACH) continue;
       const yaw = people.yaw[index]!;
       if (hypot2(people.x[index]! + way * detSin(yaw) - x, people.z[index]! + way * detCos(yaw) - z) > PERSON_REACH) continue;
       if (isWithinStreet(this.network, people.x[index]!, people.z[index]!, this.network.boxHalf)) return true;
