@@ -86,7 +86,7 @@ const BONES = PARTS.length;
 export const PALETTE_AT = BONES * 2;
 export const FLAGS_AT = PALETTE_AT + ROLES;
 export const ORBS_AT = FLAGS_AT + 1;
-/** What trails the body (`dummy-jiggle.ts`), a texel each from `ORBS_AT` on: her two orbs, long hair, a jacket's skirt, and the belly with the seat. The first two's w turns the eyes, the hair's is the height of the ground it lies on. */
+/** What trails the body (`dummy-jiggle.ts`), a texel each from `ORBS_AT` on: her two orbs, long hair, a jacket's skirt, and the belly with the seat. The first two's w turns the eyes, the hair's is the height of the ground it lies on, the skirt's how far whoever it is lies. */
 export const SITE = { LEFT_BUST: 0, RIGHT_BUST: 1, HAIR: 2, HEM: 3, BELLY: 4 } as const;
 export const SITES = 5;
 export const CUTS_AT = ORBS_AT + SITES;
