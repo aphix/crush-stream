@@ -13,6 +13,7 @@ import { MAT } from "../kernel/material-ids.ts";
 import { makePrefabMaterials, prefabParts, raceTextures, TILE } from "./prefabs.ts";
 import { dressGround, layBrick } from "./ground-relief.ts";
 import { biomeLookup, wallGapLookup } from "../world/scenery.ts";
+import { OPENWORLD_ID } from "../world/openworld/openworld-constants.ts";
 import { isOpenStyle, shopGroundOf } from "../world/openworld/facade-windows.ts";
 import { storeysOfHeight } from "../world/openworld/interior-kinds.ts";
 import { partyBuildingsOf } from "./building-sides.ts";
@@ -136,7 +137,7 @@ export class TrackArt {
     const index = new RoadIndex(paths);
     const secs = paths.map((p) => sections(p, 0));
     // Ground materials (one per mesh) also darken under the tyre-mark map.
-    const textured = (sid: number, ribbon: boolean, wetShare: number) => {
+    const textured = (sid: number, ribbon: boolean, wetShare: number, roadSnow: boolean) => {
       const t = texClass(sid);
       // A mud ribbon's ruts and puddles are drawn in the road's own frame (`addRibbons`); mud terrain reads the plain ground's.
       const mud = ribbon && SURFACE_IDS[sid] === SURFACE.mud;
@@ -152,7 +153,7 @@ export class TrackArt {
         SURFACES[SURFACE_IDS[sid]!].ribbon,
         wetShare,
       );
-      applyMarkMap(mat);
+      applyMarkMap(mat, roadSnow);
       dressGround(mat, SURFACE_IDS[sid]!, mud ? TILE.mud : TILE[t]);
       return mat;
     };
@@ -174,7 +175,9 @@ export class TrackArt {
         if (!layer.m.empty) this.add(groundMesh(layer.m.geometry(layer.smooth), mat, layer.level), { kind: layer.kind }, false);
         continue;
       }
-      const mat = textured(SURFACE_IDS.indexOf(layer.surface), !layer.chunks, wetShare);
+      // On a race course the cars pack the snow on a road of dirt or stone as on asphalt: untouched, nobody could tell it from the land beside it.
+      const roadSnow = layer.kind === "road" && layer.surface !== SURFACE.asphalt && track.json.id !== OPENWORLD_ID;
+      const mat = textured(SURFACE_IDS.indexOf(layer.surface), !layer.chunks, wetShare, roadSnow);
       if (layer.chunks) applyMottle(mat);
       else applyMacro(mat);
       const mesh = layer.chunks ? new TerrainBatch(layer.m, layer.chunks, groundMaterial(mat, layer.level)) : groundMesh(layer.m.geometry(layer.smooth), mat, layer.level);

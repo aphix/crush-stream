@@ -33,3 +33,26 @@ describe("given the stunt course as drawn, its road running through a tunnel", (
     art.dispose();
   });
 });
+
+describe("given a course whose roads are dirt and gravel", () => {
+  // mutation: sed -i 's/const roadSnow = layer.kind === "road" \&\& /const roadSnow = /' src/game/present/track-art.ts
+  it("when its ground is drawn, then snow on every road is snow that wheels have packed, and on the land and the runoff beside it untouched", () => {
+    stubBrowser();
+    const art = new TrackArt(course("razor-shelf"), [], new WorldStage(new THREE.Scene()), []);
+    const packed = { road: 0, beside: 0 };
+    const all = { road: 0, beside: 0 };
+    art.group.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || !(o.material instanceof THREE.MeshStandardMaterial)) return;
+      const { kind, surface } = (o.userData.race ?? {}) as { kind?: string; surface?: string };
+      if (kind !== "road" && kind !== "runoff" && kind !== "terrain") return;
+      const where = kind === "road" ? "road" : "beside";
+      all[where]++;
+      if (surface === "asphalt" || o.material.customProgramCacheKey().includes("|road snow")) packed[where]++;
+    });
+    expect(all.road, "roads").toBeGreaterThan(2);
+    expect(packed.road, "roads of packed snow").toBe(all.road);
+    expect(all.beside, "lands and runoffs").toBeGreaterThan(1);
+    expect(packed.beside, "of those, packed").toBe(0);
+    art.dispose();
+  });
+});
