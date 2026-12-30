@@ -165,7 +165,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     const { look, spray } = this.dressingOf(t, dressed);
     const purse = look.woman && !t.cop && !isUnderAge(look);
     const id = this.remote!.throwDummy(t, statureOf(look), purse, this.lookSeed, cars, look.species);
-    this.dressing.set(id, { cop: t.cop, look, spray, purse, car: t.car, seed: this.lookSeed });
+    this.dressing.set(id, { cop: t.cop, look, spray, purse, car: t.car, seed: this.lookSeed, drove: t.loose === true && dressed === null });
     this.ride.exit(t.car, hypot2(t.v.x, t.v.z), t.p);
     if (this.sandbox && t.car >= 0) this.onThrow(t.car);
   }
@@ -777,6 +777,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     const size = statureOf(dressing.look);
     const rig = rigOfLook(dressing.look);
     if (doll !== undefined && (doll.size !== size || doll.rig !== rig)) resize(doll, size, rig);
+    this.driverOf[slot] = dressing.drove ? dressing.car : -1;
     this.mesh.dress(slot, dressing.cop, dressing.look);
     this.mesh.spray(slot, dressing.spray);
     if (dressing.purse) this.purses?.paint(slot, dressing.car, dressing.seed);

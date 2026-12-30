@@ -27,7 +27,7 @@ import { RagdollRemote, type PostTraffic } from "./ragdoll-remote.ts";
 import { Ropes } from "./ragdoll-ropes.ts";
 import { ROPE_FLOATS } from "./ragdoll-wire.ts";
 import { RideAlong } from "./ragdoll-ride.ts";
-import { AIR_ANGULAR, AIR_LINEAR, ARM, MASS, blendPose, type Doll, JOINTS, limp, PARTS, partDensity, PERSON, readPose, resize, SHOULDER_Y } from "./ragdoll-body.ts";
+import { AIR_ANGULAR, AIR_LINEAR, ARM, MASS, blendPose, type Doll, headToEyes, JOINTS, limp, PARTS, partDensity, PERSON, readPose, resize, SHOULDER_Y } from "./ragdoll-body.ts";
 import { RIGS } from "./ragdoll-rigs.ts";
 import { brace, joinUp, loosen } from "./ragdoll-joints.ts";
 import { Fall } from "./ragdoll-fall.ts";
@@ -112,7 +112,7 @@ export const INTERNAL_PASSES = 2;
 export type Throw = { car: number; p: THREE.Vector3; q: THREE.Quaternion; v: THREE.Vector3; w: THREE.Vector3; age: number; cop: boolean; rides: boolean; purse?: boolean; armsDown?: boolean; look?: DriverLook; loose?: boolean; seated?: boolean; life?: number; /** Whose body he has (`SPECIES`), said with `size`. */ species?: number; /** How big he is to a grown-up, said by who sent him to the worker (unset: his look's `statureOf`). */ size?: number };
 
 /** What a dummy sent to the worker looks like, applied (`mesh.dress`, `spray`, `Purses.paint`) once the worker says which slot he took. */
-type Dressing = { cop: boolean; look: DriverLook; spray: SprayBitmap | null; purse: boolean; car: number; seed: number };
+type Dressing = { cop: boolean; look: DriverLook; spray: SprayBitmap | null; purse: boolean; car: number; seed: number; drove: boolean };
 
 /** `world.step()` timings kept (the newest): a 30 s window steps the world at most a few thousand times. */
 export const STEP_LOG = 8192;
@@ -228,6 +228,8 @@ export abstract class RagdollPool {
   protected tumble: PropDraw | null = null;
   /** How each throw sent to the worker is dressed, until the worker says which slot it took (`adopt`). */
   protected readonly dressing = new Map<number, Dressing>();
+  /** Per slot, the car whose driver was last thrown into it, in this thread's world or the worker's; -1 for anybody else. */
+  protected readonly driverOf = new Int16Array(SLOTS).fill(-1);
   /** This system is the world's worker's (`host`): it draws nothing and reports the cars it `wanted` cages of. */
   protected hosted = false;
   /** Per car, nonzero when a dummy, purse thing or knocked prop may reach it within `FIT_AHEAD` frames (set by `stepWorld`; hosted, the cars the main thread sends cages of), `WANT_PARTS` when a knocked prop or awake carton may: the cars whose parts that stand out are recorded (`recordLoose`). */
@@ -464,10 +466,23 @@ export abstract class RagdollPool {
     if (!d?.live) return false;
     p.set(d.cur[0]!, d.cur[1]!, d.cur[2]!);
     if (v) {
-      const u = d.bodies[0]!.linvel();
-      v.set(u.x, u.y, u.z);
+      // The worker moves its own bodies: this thread's lie unused.
+      if (this.mode === "remote") v.fromArray(d.vel);
+      else {
+        const u = d.bodies[0]!.linvel();
+        v.set(u.x, u.y, u.z);
+      }
     }
     return true;
+  }
+
+  /** The eyes of the driver a crash threw out of car `car`, just before his face as his head is drawn now, into `at` and (a camera's) `turn`: how long (s) he has lain still, -1 while none is about. */
+  eyesOf(car: number, at: THREE.Vector3, turn: THREE.Quaternion): number {
+    const slot = this.dolls.findIndex((doll, s) => doll.live && this.driverOf[s] === car);
+    if (slot < 0) return -1;
+    this.mesh.partPose(slot, 1, at, turn);
+    headToEyes(at, turn);
+    return this.dolls[slot]!.still;
   }
 
   /** Slot `s`'s dummy leaves from where he is, turned as he is, moving at `v` (world) and spinning at none. */
@@ -596,6 +611,7 @@ export abstract class RagdollPool {
     d.early = t.seated === true;
     d.stepped = false;
     d.braced = t.loose === true;
+    this.driverOf[slot] = t.loose === true && dressed === null ? t.car : -1;
     d.loose = t.loose === true || onFeet;
     this.buildGround();
     this.holdGround(d.under, t.p.x, t.p.z);

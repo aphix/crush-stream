@@ -12,6 +12,7 @@ import { VIP_LOOK } from "../present/dummy-dress.ts";
 import { addCars, sightLine, withCars, type Sight } from "../present/spectate-cam.ts";
 import { coverLens, FLIGHT_S, ReelDirector, type ReelHost } from "./engine-highlights.ts";
 import { PoseBlend } from "../present/pose-blend.ts";
+import { wheelEyes } from "../present/seated-drivers.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 
 /**
@@ -207,6 +208,8 @@ export async function reelViews(w: World, clips: readonly HighlightClip[], scene
     passenger: (car) => ragdolls.throwPassenger(car, VIP_LOOK),
     strike: (s) => ragdolls.throwFigure(s, w.live()),
     ride: (camera, dt, subject) => (rode = ragdolls.rideAlong && ragdolls.frameCamera(camera, dt, false, w.cars.indexOf(subject), false, LENS, () => sight(subject)) !== "none"),
+    eyes: (car, at, turn) => ragdolls.eyesOf(car, at, turn),
+    wheelEyes: (car, at, turn) => wheelEyes(w.cars[car]!, ragdolls.carDriverLook(car), at, turn),
   };
   const reel = new ReelDirector(host);
   reel.stepBudgetMs = Infinity;

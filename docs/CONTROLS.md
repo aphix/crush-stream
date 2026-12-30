@@ -126,6 +126,7 @@ Dummies, knockable props and the High jump's boxes are hooked too: a cable with 
 | Open world: skip the light to the next / the previous game hour (whole hours, at once; the light only, on this machine: the crowd and its shops keep their own hour) | Num + / Num − | | |
 | Menus: move, choose, back, resume | arrows, Enter / Space, Esc, Tab | D-pad / left stick, A, B, Start | tap |
 | Hide / show the results or standings sheet over the highlights reel (hidden: the reel takes the whole view and any menu key or pad button brings the sheet back) | Backspace | Y / Triangle | the tab on the sheet's edge |
+| A replay watched alone that throws a driver: see it through his eyes, through the next one's, then from outside again | V | Y / Triangle | the eye button at the top right |
 
 **Reset prompt**: once the car you drive has lost 2 or more wheels, a pulsing "R to reset" pill (pad: "D-pad ↓", touch: the **Respawn** / **Recover** button at the left end of the top strip glows and appears; in a derby a "Tap to respawn" pill under the start lights does the same) comes up, in a race and in a derby. It shows only where the reset works: not in a no-reset race, while spectating, or in a derby while the car is upright.
 

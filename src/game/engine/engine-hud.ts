@@ -246,5 +246,5 @@ export abstract class EngineHud extends EngineWarm {
   }
 
   /** The results reel's and the podium's part of the race HUD (docs/HIGHLIGHTS.md, docs/PODIUM.md). */
-  protected abstract reelHud(): Pick<RaceHud, "reel" | "solo" | "shown" | "saved" | "outdated" | "autoPurge" | "podium" | "campaignReel">;
+  protected abstract reelHud(): Pick<RaceHud, "reel" | "solo" | "eyes" | "shown" | "saved" | "outdated" | "autoPurge" | "podium" | "campaignReel">;
 }

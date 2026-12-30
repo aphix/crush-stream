@@ -500,11 +500,16 @@ may round `Math` functions differently, and the replays can then drift apart.
 
 - **Watch** (`reelView`) plays one reel clip alone, full screen, looping with a 1.5 s hold. The HUD is only a
   full-screen transparent exit (tap, Esc or B). Leaving rejoins the reel at its next flight.
+- **His eyes** (`reelEyes`, `ReelDirector.nextEyes`): in a clip watched alone that throws a driver, V, pad Y or the button beside the flag goes to
+  the eyes of the first one thrown, the next one, then back outside; the eye button on a clip's row starts there. From his launch until he has lain still
+  0.4 s the camera is his head's (`RagdollPool.eyesOf`), held 6 cm over the ground, and the clip runs at `eyesRate`: 0.045 at the launch, 0.12 in the
+  air, 0.25 once he tumbles. Before that and after it the clip's own shots show, without the crash cam. The timeline is this browser's alone.
 - **Save** (`reelSave`, `saveClip`) stores the clip as base64 text: a magic number, `REPLAY_VERSION`, `NET_VERSION`
   and the sim fingerprint, then the deflated clip. One clip may take up to `CLIP_MAX_CHARS` (650 K), and all clips
   together up to `TOTAL_MAX_CHARS` (4 M). Nothing is evicted, because a saved clip is the player's. A save past either
   cap, or past the browser's quota, is refused, and the clip's row says why ("too big", "full", or the browser refused).
-  On the seed-5 race the 5 clips encode to 20–266 K characters, all under the per-clip cap.
+  The five clips of a figure-eight race with 30 cars encode to 496-541 K characters (28-30 cars each; 121-328 K when a clip held only the cars
+  within 80 m), their reel packs to 1.9 MB (0.9), and a replayed step costs 1.7-2.0 ms (0.4-1.4).
 - **Saved clips** are listed in the race setup menu with Play and Delete. Play restyles the clip's slot cars with the
   recorded paint and class, plays the clip solo, and restores the field when it ends. A clip saved by another clip or
   keyframe layout, or by another sim build (fingerprint), is refused as "version" rather than replayed wrong.

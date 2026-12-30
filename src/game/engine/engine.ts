@@ -59,6 +59,7 @@ import { headstoneStyle } from "../world/openworld/graveyard.ts";
 import { HELD } from "../world/openworld/held-items.ts";
 import type { HeldPose } from "../present/ragdoll-props.ts";
 import { ShotFx } from "../present/shot-fx.ts";
+import { wheelEyes } from "../present/seated-drivers.ts";
 import { gunModel } from "../present/weapon-models.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { MAT, MATERIALS } from "../kernel/material-ids.ts";
@@ -185,9 +186,9 @@ const REPORT_PICTURE_QUALITY = 0.8;
 /** Deform LoD: sphere around a car — rest half-diagonal 2.5 m plus crumple slack and the
  *  ≈0.9 m the sun throws the roof's shadow, so an off-screen car's shadow is never stale either. */
 const LOD_RADIUS = 3.5;
-/** The garage's roller door is in nobody's way from this far up (0 to 1): a truck's cab clears it. */
 /** The boost's blur only runs while the game does at more than this share of real time: a second of boost would smear a whole slow-motion shot. */
 const BOOST_ZOOM_RATE = 0.5;
+/** The garage's roller door is in nobody's way from this far up (0 to 1): a truck's cab clears it. */
 const GARAGE_DOOR_PASSES = 0.85;
 /** The hook of the tow truck's arm and the towing eye of any car, in the car's own frame (m): just past the truck's tail, or the two bodies touch before the cable is wound in, and no farther, or the car swings and turns over. */
 const TOW_ARM = { y: 1.75, z: -2.75 } as const;
@@ -663,8 +664,8 @@ export class CrashEngine extends EngineGarage {
     this.scene.add(this.tether.art.group);
     this.scene.add(this.remoteCables.art.group);
     this.cine = new Cinematics(this.renderer, this.scene, this.view, { sparks: this.sparks, fountains: this.fountains.jets, glass: this.glassDots, witness: this.witness }, MAX_CARS, this.clock.reduceMotion, () => this.queuePaintWarm(), webgpu);
-    // `?fx=off|minimal|low|high|ultra` picks the tier for the session (bench A/B); the auto tier otherwise. Ultra loads after boot (below).
     this.cine.crash.bodies = this.ragdolls;
+    // `?fx=off|minimal|low|high|ultra` picks the tier for the session (bench A/B); the auto tier otherwise. Ultra loads after boot (below).
     const fxParam = FX_TIERS.find((t) => t === new URLSearchParams(window.location.search).get(SETTING_KEY.fx));
     this.cine.marks.phone = !desktop;
     this.cine.post.phone = !desktop;
@@ -1559,6 +1560,8 @@ export class CrashEngine extends EngineGarage {
       },
       passenger: (car) => this.ragdolls.throwPassenger(car, VIP_LOOK),
       strike: (s) => this.ragdolls.throwFigure(s, this.live()),
+      eyes: (car, at, turn) => this.ragdolls.eyesOf(car, at, turn),
+      wheelEyes: (car, at, turn) => wheelEyes(this.cars[car]!, this.ragdolls.carDriverLook(car), at, turn),
       ride: (camera, wallDt, subject) => this.ragdolls.rideAlong && this.ragdolls.frameCamera(camera, wallDt, false, this.cars.indexOf(subject), false, this.view.lens, () => this.sceneSight(subject, true), 0, this.rideSolids) !== "none",
     });
   }

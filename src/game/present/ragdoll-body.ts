@@ -30,6 +30,17 @@ export const PARTS = [
   { c: [-0.09, 0.04, 0.095], h: [0.05, 0.04, 0.125] },
   { c: [0.09, 0.04, 0.095], h: [0.05, 0.04, 0.125] },
 ] as const;
+/** The eyes (m) from the head's middle (part 1), up and out before the face; and the turn from the face's way (+z) to a camera's (-z). */
+const EYES_FROM_HEAD = new THREE.Vector3(0, 0.05, 0.13);
+const FACE_TO_LENS = new THREE.Quaternion(0, 1, 0, 0);
+const _toEyes = new THREE.Vector3();
+
+/** A head's middle and turn become the place and turn of a camera that sees what its eyes do. */
+export function headToEyes(at: THREE.Vector3, turn: THREE.Quaternion): void {
+  at.add(_toEyes.copy(EYES_FROM_HEAD).applyQuaternion(turn));
+  turn.multiply(FACE_TO_LENS);
+}
+
 /** Water's density (kg/m³): every part's but the lower legs'. */
 const DENSITY = 1000;
 /** A foot's (parts 10 and 11, 5 kg): one of water under a shin four times its mass is pressed into the ground by the solver's few passes (5-6 cm at the Range's landings), and lighter ones than this left a throw at the high jump's net sitting up against it. */

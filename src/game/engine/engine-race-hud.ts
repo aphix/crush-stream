@@ -50,7 +50,7 @@ export abstract class RaceHudLayer extends RaceWatch {
   }
 
   /** The race's part of the HUD read model; the engine adds the reel's (`reel`, `solo`, `shown`, `saved`, `outdated`, `autoPurge`). */
-  hud(): Omit<RaceHud, "reel" | "solo" | "shown" | "saved" | "outdated" | "autoPurge" | "podium" | "campaignReel"> {
+  hud(): Omit<RaceHud, "reel" | "solo" | "eyes" | "shown" | "saved" | "outdated" | "autoPurge" | "podium" | "campaignReel"> {
     const s = this.session;
     const tr = this.track;
     const cars = this.host.live();

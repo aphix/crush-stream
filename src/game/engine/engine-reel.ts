@@ -64,6 +64,12 @@ export abstract class EngineReel extends EngineInput {
         this.cine.direct(this.camera, 0, false);
         r.view(cmd.clip, performance.now() / 1000);
         return true;
+      case "reelEyes":
+        this.cine.direct(this.camera, 0, false);
+        if (cmd.clip !== undefined) r.view(cmd.clip, performance.now() / 1000);
+        r.nextEyes();
+        this.emitHud();
+        return true;
       case "reelBack":
         this.cine.direct(this.camera, 0, false);
         r.back();
@@ -245,6 +251,7 @@ export abstract class EngineReel extends EngineInput {
       if (on) this.view.leaveFree();
       this.fitLens();
     }
+    if (!on) this.highlights.giveLens(this.camera);
     if (on || this.reelFov === null) return;
     this.camera.fov = this.reelFov;
     this.camera.updateProjectionMatrix();
@@ -256,7 +263,7 @@ export abstract class EngineReel extends EngineInput {
     coverLens(this.camera, this.canvas.getBoundingClientRect(), open);
   }
 
-  protected reelHud(): Pick<RaceHud, "reel" | "solo" | "shown" | "saved" | "outdated" | "autoPurge" | "podium" | "campaignReel"> {
+  protected reelHud(): Pick<RaceHud, "reel" | "solo" | "eyes" | "shown" | "saved" | "outdated" | "autoPurge" | "podium" | "campaignReel"> {
     this.savedList ??= { ...listSaved(), autoPurge: autoPurge() };
     const reel = this.race.campaignFinale && this.net.role === "off" ? Math.min(CAMPAIGN_REEL_CLIPS, this.campaignClips.clips.length) : 0;
     return { ...this.highlights.hud(), ...this.savedList, podium: this.podium.hud(reel), campaignReel: reel };
