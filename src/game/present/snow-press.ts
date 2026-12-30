@@ -9,12 +9,12 @@ import { FOOTPRINT, FP, FP_FLOATS, KIND } from "./snow-tracks.ts";
 /** What takes the footprint in `FOOTPRINT` into the snow: `SkidMarks`. `agains` counts how often it has lost prints or they have been snowed on: whatever still stands in one presses it again. */
 export type SnowPrinter = { print(kind: number): void; readonly agains?: number };
 
-/** A thing that has moved this far (m), sunk this much further (a share) or turned past this cosine presses anew. */
+/** A thing that has moved this far (m), grown as much, sunk this much further (a share) or turned past this cosine presses anew. */
 const STIRRED = { moved: 0.05, sunk: 0.06, turned: 0.985 } as const;
 /** Further than this (m) between two frames it was put there, not dragged. */
 const JUMPED = 3;
 /** The ground is asked from this far (m) over a thing's middle: a car's roof or a deck above it is not what it lies on. */
-const ASK_OVER = 0.3;
+export const ASK_OVER = 0.3;
 /** A wheel whose axle is steeper than this lies on its face. */
 const ON_ITS_FACE = 0.7;
 
@@ -78,8 +78,14 @@ export class SnowPress {
     rows[row + 4] = turn.y;
     rows[row + 5] = turn.z;
     rows[row + 6] = turn.w;
+    this.leave(key, shadowOf(at, turn, half, disk));
+  }
+
+  /** `FOOTPRINT` is thing `key`'s now, of `kind`, `deep` 0 for none: printed if it is another than its last, with the trough it was dragged in from there. */
+  leave(key: number, kind: number): void {
+    const { rows } = this;
+    const row = key * ROW;
     const last = row + POSE;
-    const kind = shadowOf(at, turn, half, disk);
     if (FOOTPRINT[FP.deep]! <= 0) {
       rows[last + FP.deep] = 0;
       return;
@@ -89,7 +95,8 @@ export class SnowPress {
     const dz = FOOTPRINT[FP.z]! - rows[last + FP.z]!;
     const moved = wasDown ? hypot2(dx, dz) : 0;
     const alike = Math.abs(FOOTPRINT[FP.dirX]! * rows[last + FP.dirX]! + FOOTPRINT[FP.dirZ]! * rows[last + FP.dirZ]!);
-    if (wasDown && moved < STIRRED.moved && FOOTPRINT[FP.deep]! < rows[last + FP.deep]! + STIRRED.sunk && alike > STIRRED.turned) return;
+    const grown = Math.max(FOOTPRINT[FP.long]! - rows[last + FP.long]!, FOOTPRINT[FP.wide]! - rows[last + FP.wide]!);
+    if (wasDown && moved < STIRRED.moved && grown < STIRRED.moved && FOOTPRINT[FP.deep]! < rows[last + FP.deep]! + STIRRED.sunk && alike > STIRRED.turned) return;
     const wasDeep = rows[last + FP.deep]!;
     for (let k = 0; k < FP_FLOATS; k++) rows[last + k] = FOOTPRINT[k]!;
     rows[row + KIND_AT] = kind;

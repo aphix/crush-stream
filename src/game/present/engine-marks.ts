@@ -7,6 +7,7 @@ import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
 import { BASE_SLOTS, SLOTS } from "./ragdoll-config.ts";
 import { FOOTPRINT, FP, KIND, LEAST_HALF, MARK_TEXEL, SHOE, SNOW_MAP_UNIFORMS, SNOW_TREAD_GLSL, SnowTracks } from "./snow-tracks.ts";
 import { SnowPress } from "./snow-press.ts";
+import { SnowWrecks } from "./snow-wrecks.ts";
 import { HEEL } from "./walker-rocker.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
@@ -299,6 +300,8 @@ export class SkidMarks {
   /** What lies in the snow or is dragged through it: the dummies' parts, the cars' loose parts and wheels, the knocked props (`PropTumble`, which says when one moves). */
   private readonly bodies = new SnowPress(SLOTS * PARTS.length, this);
   private readonly debris = new SnowPress(MAX_CARS * LOOSE_BODIES, this);
+  /** The cars' own bodies, where they are off their wheels. */
+  private readonly wrecks = new SnowWrecks(MAX_CARS, this);
   readonly props = new SnowPress(0, this);
   /** The prams' wheels (`LifeArt`). */
   readonly prams = new SnowPress(0, this);
@@ -611,6 +614,7 @@ export class SkidMarks {
       if (this.snowed) {
         this.bodies.reset();
         this.debris.reset();
+        this.wrecks.reset();
       }
       this.snowed = false;
       return;
@@ -632,6 +636,7 @@ export class SkidMarks {
     }
     for (let c = 0; c < MAX_CARS; c++) {
       const car = cars[c];
+      this.wrecks.lie(c, car);
       for (let b = 0; b < LOOSE_BODIES; b++) {
         const loose = car?.looseBody(b) ?? null;
         if (loose === null) {
@@ -731,6 +736,7 @@ export class SkidMarks {
       this.fadesSince = 0;
       this.bodies.again();
       this.debris.again();
+      this.wrecks.again();
       this.props.again();
       this.prams.again();
       this.agains++;

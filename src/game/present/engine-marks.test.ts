@@ -544,7 +544,7 @@ describe("given snow on the street", () => {
     const object = new THREE.Object3D();
     object.position.set(2, 0.04, 1);
     const door = { object, shape: { centre: new THREE.Vector3(), half: new THREE.Vector3(0.5, 0.04, 0.4), box: true, shell: false } };
-    const car = Object.assign(Object.create(null) as DeformableCar, { looseBody: (b: number) => (b === 3 ? door : null) });
+    const car = Object.assign(Object.create(null) as DeformableCar, { stored: true, looseBody: (b: number) => (b === 3 ? door : null) });
     marks.lie({ ...dummies, count: 0 }, [], [car]);
     expect(marks["quads"], "one print").toBe(1);
     const xs = [0, 3, 6, 9].map((o) => marks["pos"][o]!);
