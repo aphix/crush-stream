@@ -187,7 +187,7 @@ export const ACTIVITIES = {
   escorting: { about: "a cop leading a suspect away", words: "leading a suspect away", clip: 0, launch: LAW },
   carIn: { about: "getting into a car", words: "getting into a car", clip: 2.6, launch: [`${READ}readWalk`] },
   carOut: { about: "getting out of a car", words: "getting out of a car", clip: 2.4, launch: [`${READ}readWalk`] },
-  phoneCall: { about: "phoning for an ambulance", words: "calling an ambulance", clip: 0, launch: [`${READ}readWatcher`, `${ACTS}readStreetAct`] },
+  phoneCall: { about: "phoning for an ambulance, or a cop for the tow truck", words: "calling an ambulance", clip: 0, launch: [`${READ}readWatcher`, `${ACTS}readStreetAct`, ...LAW] },
   kneel: { about: "a medic kneeling by someone hurt", words: "kneeling by someone hurt", clip: 0, launch: ["engine/engine-openworld-medics.ts#placeMedics"] },
   recoil: { about: "flinching back from danger", words: "flinching back", clip: 0.9, launch: [`${READ}readFlinch`, `${READ}readWatcher`] },
   carInLed: { about: "a suspect put into a patrol car by the cop leading her", words: "getting into a patrol car", clip: 1.8, launch: LED },

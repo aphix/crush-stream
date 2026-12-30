@@ -7,6 +7,7 @@ import { HudStore } from "../hud/hud-store.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { DRIVER_CARS } from "../match/types.ts";
 import { RagdollSystem } from "../present/engine-ragdoll.ts";
+import { finishOn } from "../vehicle/car-finish.ts";
 import { setGround } from "../world/ground.ts";
 import { CrashEngine } from "./engine.ts";
 import { cityMissing, element, glRendererOfEngine, runSeconds, stubBrowser } from "./engine-headless.test-util.ts";
@@ -154,5 +155,21 @@ describe("given the open world warmed on a renderer that links what it draws", (
     engine.setWeather("clear");
     expect([art.rain.mesh.visible, art.lamps.points.visible, art.bolt.mesh.visible], "control: rain, lamps and bolt were in the picture").toEqual([true, true, true]);
     expect(programs() - before, "programs linked as it broke").toBe(0);
+  });
+
+  // mutation: sed -i 's/^        applyCarFinish(shells.waiting, finishForTier(this.cine.tier));/        void 0;/' src/game/engine/engine.ts
+  it("when it is made anew on the high tier, then the panels of the bus, the trucks, the sweeper and the ambulance wear the paint finish their cabs do", async () => {
+    await engine.setFxTier("high");
+    engine["openWorld"].restart();
+    runSeconds(engine, 1);
+    await engine.warmsIdle();
+    const cars = engine["live"]();
+    engine["openWorld"]["serviceArt"]!.update(cars, Int32Array.of(1, 2, 3, 4), 0, 0, 0, 0, 5, false);
+    for (const [at, name] of ["service-bus", "service-truck", "service-sweeper", "service-tow", "service-ambulance"].entries()) {
+      const car = cars[at + 1]!;
+      const panels = car.group.getObjectByName(name) as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+      expect(finishOn(car.lookMeshes().bodyPaint), "control: the cab's finish").toBe(true);
+      expect(finishOn(panels.material), `${name}'s`).toBe(true);
+    }
   });
 });

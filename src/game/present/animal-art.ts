@@ -4,7 +4,7 @@ import { ANIMAL_STILL_SPEED, CAT_COAT, DOG_COAT, LOOK, STRIDE_RADIANS_PER_METRE 
 import type { AnimalPoses, CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import type { DogPlacing } from "../ai/civilians/dog-spot.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
-import { type CrowdSteps, DRAWN, DRAWN_AT } from "./snow-steps.ts";
+import { type CrowdSteps, DRAWN, DRAWN_AT, POSTURE } from "./snow-steps.ts";
 import { heightInto, PQ_SIZE, PQ_X, PQ_Y, PQ_Z } from "../world/surfaces.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { animalFigures, animalBody, animalLegs, animalPlant, type AnimalFigures, COLOUR_FLOATS, GROUND_FLOATS, INSTANCE_FLOATS, LEG_SWING, LIE_FRONT_FOLD, LIE_HIND_FOLD, LIFT_FLOATS, MATRIX_FLOATS, NECK_FLOATS, neckTop, PAW_HEIGHT, STRETCH_LEAST, STRETCH_MOST, STANCE, STANCE_FLOATS, TURN_FLOATS } from "./animal-figure.ts";
@@ -248,8 +248,11 @@ export class AnimalArt {
     this.drawBodies();
     for (let at = 0; at < this.kinds.length; at++) this.finish(this.kinds[at]!);
     if (this.steps === null || !this.steps.begin()) return;
+    this.sniffs = null;
     this.treadSnow(this.steps, poses, 0, Math.min(poses.count, this.residents), drawn);
-    if (dogs !== null) this.treadSnow(this.steps, dogs.poses, this.residents, Math.min(dogs.poses.count, this.unseenSeconds.length - this.residents), drawn);
+    if (dogs === null) return;
+    this.sniffs = dogs.sniffs;
+    this.treadSnow(this.steps, dogs.poses, this.residents, Math.min(dogs.poses.count, this.unseenSeconds.length - this.residents), drawn);
   }
 
   /** The paws of the first `count` rows of `poses`, whose state starts at `first`, seen or not. */
@@ -264,7 +267,7 @@ export class AnimalArt {
       DRAWN[DRAWN_AT.yaw] = poses.yaw[row]!;
       DRAWN[DRAWN_AT.stride] = poses.stride[row]!;
       DRAWN[DRAWN_AT.speed] = poses.speed[row]!;
-      steps.animal(poses, row, first);
+      steps.animal(poses, row, first, this.postureOf(poses, row, first + row, poses.look[row]! >>> LOOK.speciesShift));
     }
   }
 
@@ -356,14 +359,20 @@ export class AnimalArt {
     TURNS[2] = this.noseDown[resident]! * (NOD + SNIFF_NOD * Math.sin(2 * Math.PI * SNIFF_HZ * this.clock));
   }
 
-  /** Still: sitting, then after `LIE_AFTER_SECONDS` of rest (the crowd's `activityClock`) lying, unless a hand is on it, which it sits up for twice as fast; moving: standing. Eased toward it. */
+  /** How animal `resident`, row `row` of `poses`, holds itself (`POSTURE`). Still: sitting, then after `LIE_AFTER_SECONDS` of rest (the crowd's `activityClock`) lying, unless a hand is on it, which it sits up for; moving, or sniffing at something: standing. */
+  private postureOf(poses: AnimalPoses, row: number, resident: number, species: number): number {
+    if (poses.lying[row] === 1) return POSTURE.lies;
+    if (poses.speed[row]! >= ANIMAL_STILL_SPEED || (this.sniffs !== null && this.sniffs[row] === 1)) return POSTURE.stands;
+    return this.clock >= this.petUntil[resident]! && poses.activityClock[row]! >= LIE_AFTER_SECONDS[species]! ? POSTURE.lies : POSTURE.sits;
+  }
+
+  /** Its posture eased into, twice as fast with a hand on it. */
   private easePosture(poses: AnimalPoses, row: number, resident: number, species: number): void {
     const petted = this.clock < this.petUntil[resident]!;
     const ease = petted ? this.ease * (2 - this.ease) : this.ease;
-    const still = poses.speed[row]! < ANIMAL_STILL_SPEED && (this.sniffs === null || this.sniffs[row] === 0);
-    const lying = poses.lying[row] === 1 || (still && !petted && poses.activityClock[row]! >= LIE_AFTER_SECONDS[species]!);
-    this.sit[resident] = this.sit[resident]! + ((still && !lying ? 1 : 0) - this.sit[resident]!) * ease;
-    this.lie[resident] = this.lie[resident]! + ((lying ? 1 : 0) - this.lie[resident]!) * ease;
+    const posture = this.postureOf(poses, row, resident, species);
+    this.sit[resident] = this.sit[resident]! + ((posture === POSTURE.sits ? 1 : 0) - this.sit[resident]!) * ease;
+    this.lie[resident] = this.lie[resident]! + ((posture === POSTURE.lies ? 1 : 0) - this.lie[resident]!) * ease;
   }
 
   /** The animals whose bodies are down or in the air, after this frame's others: the figure is held by its trunk, each leg points from its hip to where the body's ends, and the head is turned as the body's is. */
