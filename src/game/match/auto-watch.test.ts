@@ -282,7 +282,7 @@ describe("given the Auto spectator view is on a car that has just been struck, w
 describe("given the Auto spectator view is on a car in a pile", () => {
   const others = headOn(10, 11, 16, 10);
 
-  // mutation: sed -i 's/most = Math.max(most, this.pile\[k\]!);/most = this.pile[cur]!;/' src/game/match/auto-watch.ts
+  // mutation: sed -i 's/if (this.pile\[k\]! <= this.crash || !near(a, cands\[k\]!)) continue;/if (k !== cur || this.pile[k] === 0) continue;/' src/game/match/auto-watch.ts
   it("when cars go on running into the pile, then the view stays though its own car was never struck, and leaves 3 s after the last blow", () => {
     const w = watching(0, 0);
     // Cars 0 to 4 stand over 12 m, 1 to 4 since a crash at 2 s; car 5 stands 24 m from the watched one, in the pile of the others.
@@ -310,7 +310,7 @@ describe("given the Auto spectator view is on a car in a pile", () => {
     expect(switched(2, 5), "5 against 2").toBeGreaterThanOrEqual(12);
   });
 
-  // mutation: sed -i 's/      if (isPutBack \&\& c.id === this.current) this.putBack = true;/      void isPutBack;/' src/game/match/auto-watch.ts
+  // mutation: sed -i 's/^    } else if (held >= WATCH.invalidFloor \&\& t - this.pileAt < WATCH.rest) {/    } else if (false) {/; s/if (cur < 0 || this.putBack) {/if (cur < 0) {/' src/game/match/auto-watch.ts
   it("when the watched car is put back on the course, then the view does not go along but to another car of the pile", () => {
     const w = watching(0, 0);
     const pile = standing([1, 2, 3, 4], 3);
@@ -321,6 +321,7 @@ describe("given the Auto spectator view is on a car in a pile", () => {
   });
 
   // mutation: sed -i 's/ \&\& !this.putBack) {/) {/' src/game/match/auto-watch.ts
+  // mutation: sed -i 's/      if (isPutBack \&\& c.id === this.current) this.putBack = true;/      void isPutBack;/' src/game/match/auto-watch.ts
   it("when the watched car is put back beside another pile, then the view stays with the one it was in", () => {
     const w = watching(0, 0);
     const mine = standing([5, 6, 7, 8], 3);
