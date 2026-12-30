@@ -127,6 +127,8 @@ const FRAME_BUDGET = 150;
 const CUT_BUDGET = 900;
 /** The held shot is asked again this often (s) whether it still sees its subject. */
 const RECHECK = 0.5;
+/** A car between the eye and the subject this many asks in a row ends the shot: one that only passes does not. */
+const ASKS_BEHIND_CAR = 2;
 /** A follow shot between film shots lasts this long (s); with no film spot found, the next search waits this long. */
 const FOLLOW_HOLD = 4.5;
 const RETRY = 1.5;
@@ -328,6 +330,17 @@ class CitySpots extends SpotSearch<AutoPose> {
     return !this.isHidden(e, pose) && sightLine(this.around, e.x, e.y, e.z, _aim.x, _aim.y, _aim.z) >= 0;
   }
 
+  /** A car stands between `e` and the subject last looked at (`sees`), who is `pose`. */
+  isBehindCar(e: THREE.Vector3, pose: AutoPose): boolean {
+    return carsBlock(this.around, e, _aim.set(pose.x, pose.y + pose.aimUp, pose.z));
+  }
+
+  /** `e`, on a wheel of `pose`'s car, is in the metal of another one. */
+  isInTraffic(e: THREE.Vector3, pose: AutoPose, sight: Sight): boolean {
+    this.look(pose, sight);
+    return isInBox(e, this.around.cars ?? NO_BOXES, 0);
+  }
+
   /** The side of `pose`'s line the eye stands on: 1 left, -1 right, 0 on the line or too far off to say. */
   sideOf(pose: AutoPose): number {
     const ex = this.eye.x - pose.x;
@@ -372,8 +385,9 @@ export class CityFilmCam {
   private passes = false;
   private asked = 0;
   private doing: FilmDoing = FILM.still;
-  /** Times in a row the shot on screen was asked and did not see its subject. */
+  /** Times in a row the shot on screen was asked and did not see its subject, and had a car before him. */
   private unseen = 0;
+  private covered = 0;
   /** Shots of this subject so far. */
   private taken = 0;
   private aimUp = 0;
@@ -445,13 +459,25 @@ export class CityFilmCam {
     if (ask && this.rig !== "wheel") this.unseen = this.spots.sees(camera.position, pose, sight) ? 0 : this.unseen + 1;
     // Somebody about a shop is behind a shelf for a moment now and then.
     const hidden = this.unseen >= (this.spots.indoors ? 2 : 1);
-    if (this.rig === "follow") return hidden && this.spots.indoors;
-    if (this.rig === "wheel") return pose.car === null || (ask && this.shots.usable(null, pose.car) === "blocked");
+    if (this.rig === "follow") return (hidden && this.spots.indoors) || this.isInHisFace(camera.position, pose);
+    if (this.rig === "wheel") return pose.car === null || (ask && (this.shots.usable(null, pose.car) === "blocked" || this.spots.isInTraffic(camera.position, pose, sight)));
+    if (ask) this.covered = this.spots.isBehindCar(camera.position, pose) ? this.covered + 1 : 0;
+    if (this.covered >= ASKS_BEHIND_CAR) return true;
     const { eye } = this.spots;
     const close = pose.car === null ? CLOSE_ON_FOOT : CLOSE_IN_CAR;
     if ((eye.x - pose.x) ** 2 + (eye.z - pose.z) ** 2 < close * close) return true;
     this.past = this.passes && this.spots.passed(pose) > 0 ? this.past + dt : 0;
     return this.past > CINE.after || isInBox(eye, sight.cars ?? NO_BOXES, LENS_CLEAR) || (ask && this.isNear(eye.x, eye.z, IN_LENS)) || hidden;
+  }
+
+  /** He has turned about and the shot from behind is on its way round through him: it is over, and begins behind him again if there is no other. */
+  private isInHisFace(eye: THREE.Vector3, pose: AutoPose): boolean {
+    if (pose.car !== null || this.spots.indoors || this.age < RECHECK) return false;
+    const x = eye.x - pose.x;
+    const z = eye.z - pose.z;
+    if (x * x + z * z >= CLOSE_ON_FOOT * CLOSE_ON_FOOT || x * Math.sin(pose.yaw) + z * Math.cos(pose.yaw) <= 0) return false;
+    this.behind.cut(this.swing);
+    return true;
   }
 
   /** The shot after this one: searched for over the frames while this one holds, or, `lost`, in this frame alone. */
@@ -509,6 +535,7 @@ export class CityFilmCam {
     this.past = 0;
     this.asked = 0;
     this.unseen = 0;
+    this.covered = 0;
     this.hold = hold;
     this.taken++;
   }

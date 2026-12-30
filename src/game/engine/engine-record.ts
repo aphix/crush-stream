@@ -54,7 +54,6 @@ import {
 import { THROW_HOLD_SIM } from "../match/phase.ts";
 import { ensureFrames, makeSnapshot, readSnapshot, Reader, snapshotMaxBytes, writeSnapshot, Writer, type NetLayout, type Snapshot } from "../net/codec.ts";
 import { carLayout, carriesWreck, readCarPose } from "../net/car-pose.ts";
-import { REEL_BUDGET } from "../net/reel-codec.ts";
 
 /**
  * Ring depth in steps. A race steps at 240–300 Hz (`physicsSlice` caps a step at 7 cm of travel, and a frame's
@@ -81,17 +80,16 @@ const CAGE_PANEL_SLACK = 8;
 const MAX_RUN_SLICES = 0xffff;
 
 /**
- * A clip also takes cars within this many metres of its hit (`bystanders`): a camera sees them, and a car left out of
- * a clip is hidden for the whole replay. The longest sight line of a replay camera (the dutch cams' `DUTCH.range`) is
- * 90 m.
+ * A clip also takes cars within this many metres of its hit (`bystanders`): a car left out of a clip is hidden for the whole
+ * replay, and a camera sees across the whole course. Past any course's far side, short of where the cars put away stand
+ * (4 km out: `RaceField.putAway`).
  */
-const BYSTANDER_R = 80;
+const BYSTANDER_R = 2000;
 /**
- * The size (estimated bytes, `bystanders`) a clip may grow to by bystanders: its share of a reel's budget, `REEL_BUDGET`
- * over the `TOP` clips of a reel, at 3.3 estimated bytes per deflated byte (measured over 23 recorded clips). A clip
- * that a pile-up already fills takes none.
+ * The size (estimated bytes, `bystanders`) a clip may grow to by bystanders: its share of a reel
+ * of `TOP` clips filled to 4 MiB (a decoder inflates `INFLATE_MAX`: the rest is for pile-ups, whose own cars may take more), less a seventh for what the estimate leaves out (the net state of the dents, later keyframes, stirs). A clip that a pile-up already fills takes none.
  */
-const CLIP_SHARE = (REEL_BUDGET / TOP) * 3.3;
+const CLIP_SHARE = (((4 << 20) / TOP) * 6) / 7;
 
 /**
  * What the course (the race's walls and props) remembers between steps, which a keyframe carries so a replay starts
@@ -737,7 +735,7 @@ export class CrashRecorder {
    * (`c`'s first impact, mean point, or its cars from the step each arrived there: `arrivedAt`) at any keyframe from the clip's
    * keyframe `slot` to its end, nearest first, each with the cars that touched it, while the clip's estimated size stays
    * within `CLIP_SHARE`. A bystander too big for what is left is skipped; a smaller one further out may still fit. A car's
-   * estimate is its inputs plus its solver state if it is a wreck in the clip's first keyframe. Never taken: a car that did
+   * estimate is its inputs, its flight block and parts, and its solver state if it is a wreck in the clip's first keyframe. Never taken: a car that did
    * not exist for the whole clip (it has no state in the clip's first keyframe).
    */
   private bystanders(c: CrashCluster, mask: number, slot: number, n: number, t0: number): number {
@@ -766,7 +764,7 @@ export class CrashRecorder {
     const wrecks = this.keyWreck[slot]!;
     const bytes = (cars: number): number => {
       let sum = 0;
-      for (let j = 0; j < n; j++) if ((cars >>> j) & 1) sum += (this.step - start) * INPUT_BYTES + ((wrecks >>> j) & 1) * (this.sim.length + PART_STATE) * 8;
+      for (let j = 0; j < n; j++) if ((cars >>> j) & 1) sum += (this.step - start) * INPUT_BYTES + (FLIGHT + MEMORY + PART_STATE + ((wrecks >>> j) & 1) * this.sim.length) * 8;
       return sum;
     };
     const order: number[] = [];

@@ -316,11 +316,10 @@ brain (below).
 Two switches in the Debug views, in the open world only and off by default. It reads this machine's own copy of the society and writes
 nothing to it, so a guest sees what the host sees; only Needle's part is each machine's own.
 
-- **Thoughts** puts a label over the 5 nearest people in view within 25 m: name and mood, the need or table row that has her where she
-  is and the place (`Hungry 80 % -> Slice Brothers Pizza`), what she is doing, and her thought of the hour if she has had one, with a
-  spark when it is Needle's own and dots while Needle still thinks; until she has decided, and on what she does then, Needle's idea and her
-  answer stand there instead (`Needle's idea (took it): a drink -> Mifflin Bar`). A label never asks Needle anything. `layHeads` gives each a fixed
-  box, the nearest over its head and any that would cover it above, so nothing on the page is measured.
+- **Thoughts** puts a label over the 5 nearest people in view within 25 m: the first name, and one plain line, her thought of the hour if
+  she has had one, else what she does and where (`walking, on the way to Slice Brothers Pizza`); none over whoever has the panel. A label
+  never asks Needle anything. `layHeads` gives each a fixed box (172 px wide on a phone, up to 280 on a wide page), the nearest over its
+  head and any that would cover it above, so nothing on the page is measured.
 - **The whole mind** takes the look panel's place for whoever is aimed at, the Auto camera follows, or stands within 2.5 m of the player on
   foot: needs, body and traits as bars, job, money, home, friends and enemies near, the plan, the feed, and what she weighed. Each is
   one line in a list of readers (`LEVELS`, `FACTS`, `PLANS`, `FRIENDS`, `ENEMIES`): a new thing to know is one more line.
@@ -331,8 +330,8 @@ nothing to it, so a guest sees what the host sees; only Needle's part is each ma
   first. The town around her is as it is now, so a replay long after may rank them otherwise. `verdictOf` says why the first line is
   not what she did: a whim, a shift that was due, an appointment, a place that shut or filled up and sent her home, a duty at home, or a town
   that has moved on.
-- **Needle beside the rules**: its status, her thought and whose it is, and the last ask of each kind about her as the log above has it,
-  marked where it differs from the rules.
+- **Her thought** stands first in the panel, with a spark when it is Needle's own and dots while Needle still thinks. What Needle was asked
+  and said, word for word, its idea for her and where it differs from the rules are folded away at the panel's foot (**Needle**, a click opens it).
 - **Society** counts everybody alive once by where they are (hospital, custody, asleep, at home, at work, on the way, out), with average needs,
   moods, what people set out for this hour, the day's births, deaths and jobs, the latest events with names, and Needle's status,
   totals and last asks.

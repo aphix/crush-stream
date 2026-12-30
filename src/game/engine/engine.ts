@@ -60,6 +60,7 @@ import { headstoneStyle } from "../world/openworld/graveyard.ts";
 import { HELD } from "../world/openworld/held-items.ts";
 import type { HeldPose } from "../present/ragdoll-props.ts";
 import { ShotFx } from "../present/shot-fx.ts";
+import { wheelEyes } from "../present/seated-drivers.ts";
 import { gunModel } from "../present/weapon-models.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { MAT, MATERIALS } from "../kernel/material-ids.ts";
@@ -191,6 +192,8 @@ const REPORT_PICTURE_QUALITY = 0.8;
 /** Deform LoD: sphere around a car — rest half-diagonal 2.5 m plus crumple slack and the
  *  ≈0.9 m the sun throws the roof's shadow, so an off-screen car's shadow is never stale either. */
 const LOD_RADIUS = 3.5;
+/** The boost's blur only runs while the game does at more than this share of real time: a second of boost would smear a whole slow-motion shot. */
+const BOOST_ZOOM_RATE = 0.5;
 /** The garage's roller door is in nobody's way from this far up (0 to 1): a truck's cab clears it. */
 const GARAGE_DOOR_PASSES = 0.85;
 /** The hook of the tow truck's arm and the towing eye of any car, in the car's own frame (m): just past the truck's tail, or the two bodies touch before the cable is wound in, and no farther, or the car swings and turns over. */
@@ -680,6 +683,7 @@ export class CrashEngine extends EngineGarage {
     this.scene.add(this.tether.art.group);
     this.scene.add(this.remoteCables.art.group);
     this.cine = new Cinematics(this.renderer, this.scene, this.view, { sparks: this.sparks, fountains: this.fountains.jets, glass: this.glassDots, witness: this.witness }, MAX_CARS, this.clock.reduceMotion, () => this.queuePaintWarm(), webgpu);
+    this.cine.crash.bodies = this.ragdolls;
     // `?fx=off|minimal|low|high|ultra` picks the tier for the session (bench A/B); the auto tier otherwise. Ultra loads after boot (below).
     const fxParam = FX_TIERS.find((t) => t === new URLSearchParams(window.location.search).get(SETTING_KEY.fx));
     this.cine.marks.phone = !desktop;
@@ -1601,12 +1605,14 @@ export class CrashEngine extends EngineGarage {
         if (this.audioOn) this.audioFeed.wall(this.nearestCar(contact), impulse, contact.x, contact.y, contact.z, FIBREGLASS);
       },
       fudge: (at, normal, strength) => this.fudgeContact(at, normal, strength),
-      eject: (e, ride) => {
-        this.ragdolls.launch(e, this.live(), ride);
+      eject: (e, ride, kept) => {
+        this.ragdolls.launch(e, this.live(), ride, undefined, kept);
         if (ride) this.ragdolls.follow();
       },
       passenger: (car) => this.ragdolls.throwPassenger(car, VIP_LOOK),
       strike: (s) => this.ragdolls.throwFigure(s, this.live()),
+      eyes: (car, at, turn) => this.ragdolls.eyesOf(car, at, turn),
+      wheelEyes: (car, at, turn) => wheelEyes(this.cars[car]!, this.ragdolls.carDriverLook(car), at, turn),
       ride: (camera, wallDt, subject) => this.ragdolls.rideAlong && this.ragdolls.frameCamera(camera, wallDt, false, this.cars.indexOf(subject), false, this.view.lens, () => this.sceneSight(subject, true), 0, this.rideSolids) !== "none",
     });
   }
@@ -2381,7 +2387,7 @@ export class CrashEngine extends EngineGarage {
       this.stepDerby(simDt);
       this.seat.step(simDt);
       const watched = this.watchedCar();
-      this.cine.update(wallDt, simDt, cars, this.followedCar(), this.seat.mode === "drive", this.net.client, this.boostZoom ? watched : null, watched);
+      this.cine.update(wallDt, simDt, cars, this.followedCar(), this.seat.mode === "drive", this.net.client, this.boostZoom && this.clock.timeScale > BOOST_ZOOM_RATE ? watched : null, watched);
       lapPart(PART.fx);
       if (this.derbyMode) {
         const boosts = this.derby.consumeBoosts();

@@ -293,6 +293,8 @@ export type RaceCommand =
   | { type: "fullUi"; on: boolean }
   /** Results reel (docs/HIGHLIGHTS.md): show reel clip `clip` alone, full screen, no HUD (this browser only). */
   | { type: "reelView"; clip: number }
+  /** The clip watched alone through the eyes of its next thrown driver (`ReelDirector.nextEyes`); `clip`: reel clip `clip` alone, through its first one's. */
+  | { type: "reelEyes"; clip?: number }
   /** Leave the solo view (a reel clip or a saved one) back to the reel or the setup menu. */
   | { type: "reelBack" }
   /** Keep reel clip `clip` in this browser's saved highlights (`localStorage`). */
@@ -325,7 +327,7 @@ export type ViewBox = { left: number; top: number; right: number; bottom: number
 export type SaveResult = "saved" | "too big" | "full" | "failed";
 
 /** One clip of the results reel, as the HUD lists it; `saved` is its last Save's result (null: none tried). */
-type ReelHudClip = { title: string; score: number; cars: number; saved: SaveResult | null };
+type ReelHudClip = { title: string; score: number; cars: number; thrown: number; saved: SaveResult | null };
 
 /** The results reel while it runs (docs/HIGHLIGHTS.md). */
 export type ReelHud = {
@@ -501,6 +503,8 @@ export type RaceHud = {
   reel: ReelHud | null;
   /** Solo view: the title of the clip shown alone; the HUD draws nothing but its exit (tap anywhere, Esc). Null otherwise. */
   solo: string | null;
+  /** The thrown drivers of the clip shown alone: how many, and which one's eyes it is seen through (from 1; 0: from outside). Null with nobody thrown or no such clip. */
+  eyes: { at: number; of: number } | null;
   /** The clip on screen now, reel or solo (`ReelDirector`'s clip id, stable through every loop of the reel): what the [!] flag is bound to. Null during the flight between clips and outside the reel. */
   shown: number | null;
   /** This browser's saved highlights, newest first (the setup menu lists them). */

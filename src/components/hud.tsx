@@ -172,7 +172,7 @@ export function Hud({ store, engine, onlineShown }: Omit<HudProps, "state"> & { 
   // The podium over the course: the HUD is a title and its pills, the view between them the stand's.
   if (state.race?.podium) return <PodiumView podium={state.race.podium} onCommand={raceCommand} />;
   // Solo view: one clip alone, full screen; the HUD is nothing but its exit.
-  if (state.race?.solo != null) return <SoloExit title={state.race.solo} shown={state.race.shown} onCommand={raceCommand} />;
+  if (state.race?.solo != null) return <SoloExit title={state.race.solo} eyes={state.race.eyes} shown={state.race.shown} onCommand={raceCommand} />;
   const shell: HudShell = { hud: { state, engine, onlineShown }, reset, raceCommand, tapReset, focus };
   const pad = state.pad !== null && state.padMapped;
   const nameOf = (button: number) => padButtonName(state.padFamily ?? "generic", button);
