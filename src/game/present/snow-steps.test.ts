@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS, type ActivityName } from "../ai/civilians/civilian-activity.ts";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { LOOK, STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
-import { createCrowdPoses, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { createCrowdPoses, type CrowdPoses, sizeOf } from "../ai/civilians/crowd-poses.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
 import { FLAT_GROUND, setGround } from "../world/ground.ts";
@@ -19,6 +19,8 @@ type Print = { kind: number; x: number; z: number; long: number; side: number; w
 type Art = { update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: typeof IN_SIGHT, dt: number): void; steps: CrowdSteps | null; dispose(): void };
 
 const PACE = 1.4;
+/** The ball of a foot this near (m) to the ground is down. */
+const FLAT = 0.01;
 const NOBODY_SEEN = sightWhere(() => false);
 const made: Art[] = [];
 
@@ -53,6 +55,55 @@ function walk(art: Art, metres: number, { species = SPECIES.person as number, si
 const TURN = new THREE.Vector3();
 /** Where the sole of the dummy's foot `part` is, seen from above. */
 const soleOf = (art: CivilianArt, part: number, rest: THREE.Vector3): number => (art.partPoint(0, part, rest, TURN) ? TURN.z : NaN);
+
+/** Somebody `age` years old walks `metres` near the lens: how far (m) each foot went over the ground each time it was down flat, and how far apart (m) the prints of one foot lie. */
+function feetOf(age: number, metres: number, { pace = PACE, activity = ACTIVITY.none as number } = {}): { slid: number[]; apart: number[]; stride: number } {
+  const art = new CivilianArt(1, 1);
+  made.push(art);
+  const poses = createCrowdPoses(1);
+  poses.shown[0] = 1;
+  poses.age[0] = age;
+  poses.speed[0] = pace;
+  poses.activity[0] = activity;
+  poses.activityLeft[0] = ACTIVITY_OPEN_ENDED;
+  const prints: { side: number; z: number }[] = [];
+  art.steps = new CrowdSteps(1, { agains: 0, print: () => void prints.push({ side: FOOTPRINT[FP.side]!, z: FOOTPRINT[FP.z]! }) }, 1);
+  const slid: number[] = [];
+  const down = [NaN, NaN];
+  const stride = sizeOf(poses, 0) / STRIDE_RADIANS_PER_METRE;
+  for (let z = 0; z < metres; z += pace / FRAME_HZ) {
+    poses.z[0] = z;
+    poses.stride[0] = z / stride;
+    art.update(poses, 0, 0, IN_SIGHT, 1 / FRAME_HZ);
+    for (let foot = 0; foot < 2; foot++) {
+      const at = soleOf(art, 10 + foot, new THREE.Vector3(foot === 0 ? -0.09 : 0.09, 0, 0.1));
+      // From a stand her stride only grows in over the first metre.
+      const isFlat = TURN.y < FLAT && z > 1;
+      if (!isFlat) down[foot] = NaN;
+      else if (Number.isNaN(down[foot]!)) slid.push(0);
+      if (isFlat && Number.isNaN(down[foot]!)) down[foot] = at;
+      else if (isFlat) slid.push(Math.max(slid.pop()!, Math.abs(at - down[foot]!)));
+    }
+  }
+  const apart = [-1, 1].flatMap((side) => {
+    const own = prints.filter((print) => print.side === side && print.z > 1);
+    return own.slice(1).map((print, at) => print.z - own[at]!.z);
+  });
+  return { slid, apart, stride: stride * 2 * Math.PI };
+}
+
+describe("given people of every size who walk past the lens", () => {
+  // mutation: sed -i 's/ \/ (strideQuery\[STRIDE_LENGTH\]! \* pose.size);/ \/ strideQuery[STRIDE_LENGTH]!;/' src/game/present/civilian-anim-smoothing.ts
+  it("when a child of 6 walks 3 m, or a toddler, a teenager, a grown-up or an old man does, then a foot that is down moves less than 3 cm over the ground, and each step prints once", () => {
+    for (const age of [6, 3, 13, 30, 90]) {
+      const { slid, apart, stride } = feetOf(age, 4);
+      expect(slid.length, `${age} years: times a foot was down`).toBeGreaterThan(3);
+      expect(Math.max(...slid), `${age} years: the furthest a foot slid (m)`).toBeLessThan(0.03);
+      expect(apart.length, `${age} years: prints of a foot after its first`).toBeGreaterThan(1);
+      for (const metres of apart) expect(metres, `${age} years: from a foot's print to its next (m)`).toBeGreaterThan(stride / 2);
+    }
+  });
+});
 
 describe("given a resident without a body who walks 6 m through snow", () => {
   // mutation: sed -i 's/^    this.treadSnow(this.steps, poses, count, held);/    void held;/' src/game/present/civilian-art.ts
