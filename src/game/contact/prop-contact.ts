@@ -247,14 +247,9 @@ function standOnTop(car: DeformableCar, under: number, dt: number): void {
   _span.high += rise;
 }
 
-/** What knocking a loose thing of `mass` kg costs the car, met at `closing` along `_n`: its share of the momentum, and a puff where they met (`_c`). */
+/** What knocking a loose thing of `mass` kg costs the car, whole or a wreck, met at `closing` along `_n`: its share of the closing momentum, away from the thing, and a puff where they met (`_c`). */
 function payKnock(car: DeformableCar, mass: number, closing: number, hits: PropHits): void {
-  if (car.deform.massActive) impulseCar(car, _n.x, 0, _n.z, mass * closing * 0.5);
-  else {
-    const keep = 1 - mass / (mass + KNOCK_CAR_MASS);
-    car.velocity.x *= keep;
-    car.velocity.z *= keep;
-  }
+  impulseCar(car, _n.x, 0, _n.z, ((mass * closing) / (mass + KNOCK_CAR_MASS)) * car.deform.totalMass);
   if (closing > 2) hits.fx(_c, _n, closing * 0.4);
 }
 
