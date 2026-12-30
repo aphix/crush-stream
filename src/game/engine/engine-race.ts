@@ -20,7 +20,7 @@ import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { AI_DIFFICULTIES, COOL_DOWN_THROTTLE } from "../ai/constants.ts";
 import { DRAFT, RaceSession } from "../match/session.ts";
 import { cleanName, courseLaps, MAX_LAPS, RACE_MODES, TIMES_OF_DAY, type Entrant, type RaceCommand, type RacePhase, type RaceSnapshot } from "../match/types.ts";
-import type { Cand, Wreck } from "../match/auto-watch.ts";
+import { WATCH, type Cand, type Wreck } from "../match/auto-watch.ts";
 import { RaceHudLayer } from "./engine-race-hud.ts";
 import { LawnGuard } from "../scenes/lawn-guard.ts";
 import type { GroundsHost, ReelPeople } from "../present/grounds-art.ts";
@@ -389,6 +389,11 @@ export class RaceDirector extends RaceHudLayer {
     if (this.autoWatch.current !== seat.carIndex) this.autoWatch.follow(seat.carIndex, s.time, cuts);
     const id = this.autoWatch.step(s.time, cands, wrecks, cuts, atCut);
     if (id !== seat.carIndex) seat.focus(id);
+  }
+
+  /** Auto films a pile that goes on, in a race only the computer drives. */
+  get pileOnScreen(): boolean {
+    return this.active && this.auto && this.autoWatch.crash >= WATCH.pile && this.entrants.every((e) => e.kind === "ai");
   }
 
   /** The next field (start, campaign, or the setup grid) rolls its random picks with `seed`. */

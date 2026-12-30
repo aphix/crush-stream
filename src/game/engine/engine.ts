@@ -17,7 +17,7 @@ import { QUALITY_QUERY, SETTING_KEY, SUN_EDGE_QUERY } from "./constants.ts";
 import { PoseBlend } from "../present/pose-blend.ts";
 import { INITIAL_HUD, type HudStore } from "../hud/hud-store.ts";
 import { withoutRoom } from "../hud/share-url.ts";
-import { easeTimeScale, PRE_IMPACT_LEAD, preImpact, stepPhase, struck } from "../match/phase.ts";
+import { easeTimeScale, PILE_SLOMO, PileSlomo, PRE_IMPACT_LEAD, preImpact, stepPhase, struck } from "../match/phase.ts";
 import { settleStep, stepWorld } from "./world-step.ts";
 import { lap, PHASE, startLaps } from "./sim-phases.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
@@ -2227,6 +2227,7 @@ export class CrashEngine extends EngineGarage {
       else {
         // A netplay client mirrors the host's phase and slow-mo (`net.frame`) instead of running its own.
         if (!this.net.client) this.maybePreSlowmo(wallDt);
+        this.slowForPile(wallDt);
         easeTimeScale(this.clock, wallDt);
         simDt = wallDt * this.clock.timeScale * this.cine.timeWarp;
         if (this.net.client) this.easeGridRevs(simDt);
@@ -2553,6 +2554,19 @@ export class CrashEngine extends EngineGarage {
       else if (this.showOpenWorld && this.openWorld.people.revsUp(i, car, dt)) pedal = 1;
       car.gridRev = stepGridRev(car.gridRev, pedal, dt);
     }
+  }
+
+  private readonly pileSlomo = new PileSlomo();
+  private slowedForPile = false;
+
+  /** A pile Auto films in a race nobody drives, watched alone, slows time under the Slow-mo setting; time is back at its pace as soon as any of that ends. */
+  private slowForPile(wallDt: number): void {
+    const c = this.clock;
+    const offered = this.race.active && this.net.role === "off" && this.autoSlomo && c.userTimeScale === null && this.seat.mode === "follow" && !this.view.flying;
+    const slow = this.pileSlomo.step(offered && this.race.pileOnScreen, wallDt) && offered;
+    if (slow) c.targetScale = PILE_SLOMO.scale;
+    else if (this.slowedForPile) c.targetScale = c.userTimeScale ?? 1;
+    this.slowedForPile = slow;
   }
 
   private maybePreSlowmo(wallDt: number): void {

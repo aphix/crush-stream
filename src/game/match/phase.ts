@@ -86,6 +86,23 @@ export function phaseClock(): PhaseClock {
   return { phase: "approach", timeScale: 1, targetScale: 1, wallSinceImpact: 0, userTimeScale: null, reduceMotion: false, slomoAt: 0, hold: SLOMO_HOLD, preImpactBy: NaN };
 }
 
+/** A pile the Auto camera films in a race nobody drives runs at `scale` for its first `hold` seconds, the viewer's as every slow-mo's are, and the next one may `rest` s after that. */
+export const PILE_SLOMO = { scale: 0.4, hold: 3, rest: 10 } as const;
+
+/** When a pile on screen slows time (`PILE_SLOMO`). */
+export class PileSlomo {
+  private since = Infinity;
+  private wasPile = false;
+
+  /** Whether time runs slow now, `wallDt` s after the last call; `isPile`: a pile is on screen. */
+  step(isPile: boolean, wallDt: number): boolean {
+    this.since += wallDt;
+    if (isPile && !this.wasPile && this.since >= PILE_SLOMO.hold + PILE_SLOMO.rest) this.since = 0;
+    this.wasPile = isPile;
+    return this.since < PILE_SLOMO.hold;
+  }
+}
+
 /** Auto slow-mo's scale for this clock. */
 export function impactScale(c: PhaseClock): number {
   return c.reduceMotion ? CALM_SCALE : IMPACT_SCALE;

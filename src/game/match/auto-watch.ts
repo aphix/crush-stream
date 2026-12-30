@@ -148,6 +148,8 @@ const PLACES = 64;
 export class AutoWatch {
   /** The car being watched (-1: none). */
   current = -1;
+  /** The cars of the crash that goes on round the watched car, 0 for none. */
+  crash = 0;
   /** The last 32 switches, oldest first. */
   readonly log: Switch[] = [];
   private since = -Infinity;
@@ -172,6 +174,7 @@ export class AutoWatch {
     this.current = -1;
     this.since = -Infinity;
     this.cutsAt = -1;
+    this.crash = 0;
     this.pileAt = -Infinity;
     this.hist.length = 0;
     this.log.length = 0;
@@ -201,7 +204,7 @@ export class AutoWatch {
     this.score(t, cands, wrecks);
     let cur = -1;
     for (let k = 0; k < cands.length; k++) if (cands[k]!.id === this.current) cur = k;
-    const crash = cur < 0 ? 0 : this.crashRound(cands, cur);
+    const crash = (this.crash = cur < 0 ? 0 : this.crashRound(cands, cur));
     if (cur >= 0 && !cands[cur]!.racing && crash === 0) cur = -1;
     const held = t - this.since;
     if (crash >= WATCH.pile && !this.putBack) {
