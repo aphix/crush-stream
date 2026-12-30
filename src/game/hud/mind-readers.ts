@@ -256,12 +256,15 @@ function appointmentText({ state, resident, tick }: Subject): string | null {
   return `${PURPOSE_LABELS[slot.purpose]!} at ${clockAt(state, slot.arriveTick)}, ${state.map.places[slot.place]!.name}`;
 }
 
+/** One bar: its name and how full it is, 0..1. */
+export type LevelReader = { label: string; read(subject: Subject): number };
+
 /** What an animal of the cast has a word for among them: it has no job, no money and no stories. */
 const ANIMAL_LEVELS: ReadonlySet<string> = new Set([NEED_LABELS[NEED.rest]!, NEED_LABELS[NEED.food]!]);
 const ANIMAL_FACTS: ReadonlySet<string> = new Set(["Feels", "Why", "Doing", "Shows"]);
 
 /** The panel's bars, facts and plan lines: a new thing to know about a person is one line in one of these. */
-const LEVELS: readonly { label: string; read(subject: Subject): number }[] = [
+export const LEVELS: readonly LevelReader[] = [
   ...NEED_LABELS.map((label, need) => ({ label, read: ({ needs }: Subject) => needs[need]! })),
   { label: "Stress", read: ({ state, resident, tick }) => stressOf(state, resident, tick) },
   { label: "Drunk", read: ({ state, resident, tick }) => drunkOf(state, resident, tick) },

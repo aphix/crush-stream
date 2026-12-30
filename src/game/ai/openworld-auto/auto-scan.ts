@@ -2,7 +2,7 @@ import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import type { DeformableCar } from "../../vehicle/car.ts";
 import { PLATFORM_CAMERA } from "../../vehicle/car-styles/platform.ts";
 import { tickAt } from "../civilians/civilian-clock.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../civilians/civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "../civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../civilians/civilian-crowd.ts";
 import { chestY, type LookText } from "../civilians/civilian-look.ts";
 import { buildingLines, civilianLine, historyLines, moodOf } from "../civilians/civilian-mood.ts";
@@ -278,6 +278,13 @@ export class OpenWorldScan {
   /** Who drives car `car`, -1 for nobody the city knows. */
   driverOf(car: number): number {
     return this.world.residentAt(car);
+  }
+
+  /** The person subject (kind, id) is, on foot or at the wheel, -1 for a cop, an animal or nobody the city knows. */
+  personOf(kind: SubjectKind, id: number): number {
+    const state = this.world.crowd()?.state;
+    const resident = kind === SUBJECT.civilian ? id : kind === SUBJECT.driver ? this.world.residentAt(id) : -1;
+    return state === undefined || resident < 0 || resident >= state.capacity || state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.species] !== SPECIES.person ? -1 : resident;
   }
 
   /** Somebody who is not drawn: the ambulance that took her, the car she drives, else the front of the place she is in or bound for. */

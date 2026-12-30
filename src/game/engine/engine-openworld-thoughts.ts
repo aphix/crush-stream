@@ -11,6 +11,7 @@ import { animalMind, hasMind, headOf, isAnimal, mindOf, subjectOf, type HeadHud,
 import { needleOn, needleReport } from "../hud/needle-report.ts";
 import { copMind, dogMind, type CopFile } from "../hud/other-minds.ts";
 import { societyReport, type SocietyHud } from "../hud/society-report.ts";
+import { PEOPLE_STATS, rankPeople } from "../hud/people-stats.ts";
 import { peopleByName, type PeopleByName } from "../hud/person-names.ts";
 import type { CrowdMinds } from "../present/minds/crowd-minds.ts";
 
@@ -18,6 +19,8 @@ import type { CrowdMinds } from "../present/minds/crowd-minds.ts";
 const HEADS_RANGE_M = 25;
 /** Somebody this near (m) the player on foot is beside him: an arm's length and a step. */
 const BESIDE_M = 2.5;
+/** The panel lists this many of the people lined up by a stat. */
+const RANKED_SHOWN = 8;
 /** A label's foot is this high (m) over her feet: clear of a hat. */
 const HEAD_TOP_M = 1.95;
 
@@ -53,6 +56,9 @@ export class OpenWorldThoughts {
   private societyOn = false;
   private sinceHeads = Infinity;
   private societyTick = -1;
+  /** The stat the player lines the people up by (`PEOPLE_STATS`), -1 for none, and how much of it a resident has now: Q/E's order. */
+  private stat = -1;
+  levelOf: ((resident: number) => number) | null = null;
   private readonly near = new Int32Array(HEADS_SHOWN);
   private readonly nearGap = new Float64Array(HEADS_SHOWN);
   private readonly points = new Float32Array(HEADS_SHOWN * 3);
@@ -74,6 +80,17 @@ export class OpenWorldThoughts {
     this.societyOn = society;
     if (!heads) this.dropHeads();
     if (!society) this.dropSociety();
+  }
+
+  /** He lines the people up by stat `stat` of `PEOPLE_STATS` (-1: not any more): the panel's list and Q/E go from most to least, while the society is shown. */
+  sortPeople(stat: number): void {
+    this.stat = stat;
+    this.levelOf = stat < 0 ? null : (resident) => {
+      const crowd = this.ports.crowd();
+      return crowd === null ? 0 : PEOPLE_STATS[stat]!.read(subjectOf(crowd.state, crowd.poses, resident, tickAt(crowd.crowdSeconds)));
+    };
+    this.societyTick = -1;
+    this.readSociety();
   }
 
   /** The crowd is gone. */
@@ -104,6 +121,8 @@ export class OpenWorldThoughts {
   private dropSociety(): void {
     this.society = null;
     this.societyTick = -1;
+    this.stat = -1;
+    this.levelOf = null;
   }
 
   /** A frame of `wallDt` s with the eye at (x, z): words are made `LOOK_HZ` times a second, the city's numbers once a brain tick. */
@@ -148,7 +167,8 @@ export class OpenWorldThoughts {
     this.societyTick = tick;
     this.readPeople(crowd.state, tick);
     const minds = this.ports.minds();
-    this.society = societyReport(crowd.state, tick, minds === null ? null : needleReport(minds, this.ports.needleStatus()));
+    const ranking = this.stat < 0 ? null : rankPeople(crowd.state, crowd.poses, tick, this.stat, RANKED_SHOWN);
+    this.society = { ...societyReport(crowd.state, tick, minds === null ? null : needleReport(minds, this.ports.needleStatus())), ranking };
   }
 
   /** The people in view within `range` m of (x, z), but for `except`, nearest first, into `near`; how many. */

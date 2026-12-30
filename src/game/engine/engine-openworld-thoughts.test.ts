@@ -13,6 +13,7 @@ import { CrowdMinds } from "../present/minds/crowd-minds.ts";
 import { MindsWorld } from "../present/minds/minds-read.ts";
 import { StandInWorker } from "../present/minds/minds.test-util.ts";
 import { mindOf, subjectOf } from "../hud/mind-readers.ts";
+import { PEOPLE_STATS } from "../hud/people-stats.ts";
 import { societyReport } from "../hud/society-report.ts";
 import { OpenWorldThoughts } from "./engine-openworld-thoughts.ts";
 
@@ -100,6 +101,23 @@ describe("given the debug view's two switches over a street with somebody on it"
     expect(rig.view.heads![0]!.id, "the nearest").toBe(rig.person);
     expect(rig.view.heads!.length, "labels").toBeLessThanOrEqual(HEADS_SHOWN);
     expect(rig.view.society, "the other switch is off").toBeNull();
+  });
+
+  it("when he lines the people up by hunger, then the society's list is there at once, most hungry first, and it is gone with the stat put away or the panel switched off", () => {
+    rig.view.show(false, true);
+    rig.watchASecond();
+    expect(rig.view.society!.ranking, "before he picks one").toBeNull();
+    rig.view.sortPeople(PEOPLE_STATS.findIndex(({ label }) => label === "Hungry"));
+    const levels = rig.view.society!.ranking!.people.map(({ level }) => level);
+    expect(levels.length, "people listed").toBeGreaterThan(1);
+    for (let at = 1; at < levels.length; at++) expect(levels[at]!, `place ${at + 1} in the list`).toBeLessThanOrEqual(levels[at - 1]!);
+    const top = rig.view.society!.ranking!.people[0]!;
+    expect(rig.view.levelOf!(top.resident), "what Q/E goes by").toBeCloseTo(top.level, 1);
+    rig.view.sortPeople(-1);
+    expect([rig.view.society!.ranking, rig.view.levelOf], "put away").toEqual([null, null]);
+    rig.view.sortPeople(0);
+    rig.view.show(false, false);
+    expect(rig.view.levelOf, "the panel off").toBeNull();
   });
 
   it("when a switch goes off again, then what it showed is gone", () => {

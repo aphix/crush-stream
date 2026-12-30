@@ -78,7 +78,7 @@ function drawn({ renderer, gl, frame }, { id = MAT.CONCRETE, x = 5, z = 5, snow 
       FOOTPRINT.set([x + px, z + pz, 0.6, 0.8, wide, long, deep, 1]);
       marks["fine"].print(kind);
     }
-    marks["fine"].roll(0, x + 0.2, z - 1, x + 0.6, z + 1, true);
+    marks["fine"].roll(0, x + 0.2, z - 1, x + 0.6, z + 1, true, 1);
     marks["queue"](1, x - 0.5, z - 0.2, x - 0.35, z, 0.2, 3, 1);
   }
   for (let f = 0; f < 5; f++) {

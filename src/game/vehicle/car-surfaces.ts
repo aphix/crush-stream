@@ -414,8 +414,8 @@ export class CarSurfaces extends Surface {
   sync(i: number, car: DeformableCar): void {
     this.nearOf = -1;
     this.growBorne(this.cars.length);
-    // A sleeping wreck takes no step, so no weight either.
-    if (!car.rigid && car.asleep) this.dropBorne(i);
+    // Only the rigid step takes the weight borne on it: a car its wheels or its masses carry drops it.
+    if (!car.rigid) this.dropBorne(i);
     for (let k = this.count; k <= i; k++) {
       this.addGrid({ nu: 2, nv: 2, step: 1, stepV: 1, u0: 0, v0: 0, heights: NO_TOP, ox: 0, oy: 0, oz: 0, reach: SKIN, hmax: 0 });
       this.own(k, k);
