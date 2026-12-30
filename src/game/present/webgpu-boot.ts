@@ -235,7 +235,7 @@ export function backAttachments(device: GpuDevice["device"]): void {
   const transient: unknown = typeof usage === "object" && usage !== null ? Reflect.get(usage, "TRANSIENT_ATTACHMENT") : undefined;
   const make: unknown = Reflect.get(device, "createTexture");
   if (!String(navigator.vendor).startsWith("Apple") || typeof transient !== "number" || typeof make !== "function") return;
-  Reflect.set(device, "createTexture", (descriptor: { usage: number }) => Reflect.apply(make, device, [{ ...descriptor, usage: descriptor.usage & ~transient }]));
+  Object.assign(device, { createTexture: (descriptor: { usage: number }) => Reflect.apply(make, device, [{ ...descriptor, usage: descriptor.usage & ~transient }]) });
 }
 
 /** Where a page drawn by WebGPU keeps its cost table's reader (`measureGpuCost`). */
