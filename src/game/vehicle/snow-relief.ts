@@ -232,7 +232,7 @@ export const SNOW_RELIEF_FRAGMENT = /* glsl */ `
     normal = normalize(mix(normal, snowNormal, materialSnowK));`;
 
 /** `materialHash`: the hash of a lattice point, 0 to 1. */
-const LATTICE_HASH_GLSL = /* glsl */ `
+export const LATTICE_HASH_GLSL = /* glsl */ `
 float materialHash(vec3 p) {
   p = fract(p * 0.3183099 + 0.1);
   p *= 17.0;

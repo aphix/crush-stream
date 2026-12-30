@@ -48,7 +48,7 @@ const NOISE_HASH_OFFSET = 0.1;
 const NOISE_HASH_SPREAD = 17;
 
 /** Hash of a lattice point, `materialHash` of the GLSL. */
-function latticeHash(p: Node<"vec3">): Node<"float"> {
+export function latticeHash(p: Node<"vec3">): Node<"float"> {
   const q = fract(p.mul(NOISE_HASH_SCALE).add(NOISE_HASH_OFFSET)).mul(NOISE_HASH_SPREAD);
   return fract(q.x.mul(q.y).mul(q.z).mul(q.x.add(q.y).add(q.z)));
 }
