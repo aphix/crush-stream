@@ -4,8 +4,9 @@ import { MAX_CARS } from "../scenes/fleet.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { FADE_SECONDS, type FadeDoors } from "./fade-doors.ts";
 import { BODY_FLOATS, readBody, writeBody } from "./pose-blend.ts";
-import { MAX_FRAME } from "./ragdoll-mesh.ts";
 
+/** A stalled frame takes a fade on by at most this long (s). */
+const MAX_FRAME = 0.05;
 /** A car that is farther than this (m) from where it was, and than twice its way since, was put there. */
 const PUT_M = 4;
 /** Past this far (m) from the eye nobody sees a fade: none is drawn. */

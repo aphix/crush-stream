@@ -19,8 +19,6 @@ import { dummyGeometry } from "./dummy-skin.ts";
 import { SEAT_TABLE_SIZE, seatTableOf } from "./dummy-seat.ts";
 import { personSprayDepthTexture } from "./spray-depth.ts";
 
-/** A stalled frame steps what is only drawn (hair, a fade) at most this long (s). */
-export const MAX_FRAME = 0.05;
 const _o = new THREE.Vector3();
 /** A fading figure's door: a box (m) round it in its torso's frame, its floor this far under the torso's middle. */
 const DOOR_BOX = new THREE.Vector3(1.4, 2.2, 1.1);
@@ -303,7 +301,8 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
   private jiggleOnce(): void {
     if (this.jiggled === FIGURE_TIME.frame) return;
     this.jiggled = FIGURE_TIME.frame;
-    this.jiggle(Math.min(MAX_FRAME, FIGURE_TIME.dt));
+    // The whole frame, however slow: the bodies moved on for all of it, and a shorter step would see them go faster than they do.
+    this.jiggle(FIGURE_TIME.dt);
   }
 
   /** Everybody out stepped `dt` wall seconds, slowed by `FIGURE_TIME`. The rows upload only when something moved. */
@@ -317,7 +316,7 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
       if (((this.headsPosed >> s) & 1) === 0) moved = this.watch.step(this.rows, s) || moved;
       const share = this.rigid ? 0 : swayShown(this.rows, s * ROW_TEXELS * 4);
       if (share === 0) moved = this.soft.settle(this.rows, s) || moved;
-      else if (dt > 0) moved = this.soft.step(this.rows, s, share, this.outdoors) || moved;
+      else if (dt > 0 || this.soft.unplaced(s)) moved = this.soft.step(this.rows, s, share, this.outdoors) || moved;
     }
     this.headsPosed = 0;
     if (moved) this.dolls.needsUpdate = true;

@@ -3,6 +3,7 @@ import { ADULT_AGE } from "../ai/civilians/civilian-ages.ts";
 import { GRAVITY } from "../kernel/constants.ts";
 import { store3f } from "../kernel/store.ts";
 import { BUST } from "./dummy-fit.ts";
+import { lockShare } from "./dummy-hair.ts";
 import { BUILD, FLAGS_AT, LEFT_ARM, LEFT_LEG, ORBS_AT, PERSON_AT, ROLE, ROW_TEXELS, SITE, SITES, smooth, SUITED } from "./dummy-rig.ts";
 
 /**
@@ -31,7 +32,7 @@ const BUTTONED = 0.75;
 const SITE_TABLE: readonly Site[] = [
   { ...ORB, at: [-BUST.x, BUST.y, ORB_Z] },
   { ...ORB, at: [BUST.x, BUST.y, ORB_Z] },
-  { ...LOOSE, at: [0, 1.45, -0.08], reach: 0.15, dead: 0.006, drag: 0.2, over: 2.2 },
+  { ...LOOSE, at: [0, 1.45, -0.08], reach: 0.15, dead: 0.006, drag: 0.2, over: 3.2 },
   { ...LOOSE, at: [0, 0.8, -0.05], ahead: BUTTONED, reach: 0.085, dead: 0.008, drag: 0.15, over: 0.4 },
   { ...SOFT, at: [0, 0.98, 0], spring: SPRINGS.indexOf(FLESH), reach: 0.035, dead: 0.006 },
 ];
@@ -91,7 +92,7 @@ const _off = new THREE.Vector3();
 const _swing = new THREE.Vector3();
 const _lag = new THREE.Vector3();
 
-/** A slot's particles are placed at its first step and learn the body's speed at its second: nobody comes into view with a jerk. */
+/** A slot's particles are placed where they rest at its first step and learn the body's speed at its second: nobody comes into view with a jerk, or with hair that has yet to fall. */
 const START = { unplaced: 0, placed: 1, moving: 2 } as const;
 /** The four factors of a spring's exact motion over a step: lag from lag, lag from swing, swing from lag, swing from swing. */
 const FACTORS = 4;
@@ -163,6 +164,11 @@ export class SoftSprings {
     }
   }
 
+  /** Whether slot `s` has yet to be placed: its next step needs no time to pass. */
+  unplaced(s: number): boolean {
+    return this.started[s] === START.unplaced;
+  }
+
   /** Slot `s` stepped (`begin`) against its torso's pose in `rows`, `shown` (0 to 1) of each lag written into its row; `outdoors`: the air pulls at hair and hems. Whether its row changed. */
   step(rows: Float32Array, s: number, shown: number, outdoors: boolean): boolean {
     const torso = s * ROW_TEXELS * 4;
@@ -180,16 +186,15 @@ export class SoftSprings {
       _anchor.x += rows[torso]!;
       _anchor.y += rows[torso + 1]!;
       _anchor.z += rows[torso + 2]!;
-      _speed.fromArray(this.anchors, o).sub(_anchor).multiplyScalar(-1 / this.dt);
+      if (start !== START.unplaced) _speed.fromArray(this.anchors, o).sub(_anchor).multiplyScalar(-1 / this.dt);
       store3f(this.anchors, o, _anchor);
       if (start === START.unplaced || _speed.lengthSq() > PUT_ELSEWHERE * PUT_ELSEWHERE) {
         this.started[s] = START.placed;
-        this.lags.fill(0, o, o + 3);
-        this.swings.fill(0, o, o + 3);
-        continue;
+        this.place(o, kind, outdoors);
+      } else {
+        if (start === START.placed) store3f(this.calms, o, _speed);
+        this.swing(o, kind, outdoors);
       }
-      if (start === START.placed) store3f(this.calms, o, _speed);
-      this.swing(o, kind, outdoors);
       showLag(kind, gain * shown);
       const at = (s * ROW_TEXELS + ORBS_AT + site) * 4;
       changed ||= rows[at] !== Math.fround(_lag.x) || rows[at + 1] !== Math.fround(_lag.y) || rows[at + 2] !== Math.fround(_lag.z);
@@ -198,8 +203,18 @@ export class SoftSprings {
     return changed;
   }
 
+  /** The particle at float `o` put where it hangs still, its body's speed not known yet: its lag (world), into `_lag`. */
+  private place(o: number, kind: Site, outdoors: boolean): void {
+    _calm.set(0, 0, 0);
+    restOf(kind, outdoors);
+    _lag.copy(_rest);
+    store3f(this.lags, o, _lag);
+    this.swings.fill(0, o, o + 3);
+  }
+
   /** The particle at float `o` over one step while its anchor moves at `_speed`: its lag (world), into `_lag`. */
-  private swing(o: number, { spring, drag, reach }: Site, outdoors: boolean): void {
+  private swing(o: number, kind: Site, outdoors: boolean): void {
+    const { spring, reach } = kind;
     _calm.fromArray(this.calms, o);
     // `_off` holds what the body's speed changed by: the particle is left behind by as much.
     _off.copy(_calm);
@@ -207,15 +222,7 @@ export class SoftSprings {
     if (_calm.distanceToSquared(_speed) < REST_SPEED * REST_SPEED) _calm.copy(_speed);
     _swing.fromArray(this.swings, o).add(_off).sub(_calm);
     store3f(this.calms, o, _calm);
-    // It rests where gravity, less the gravity its shape was made standing under, and the air's pull hold it.
-    _rest.set(0, GRAVITY, 0).applyQuaternion(_q);
-    _rest.y -= GRAVITY;
-    if (outdoors && drag > 0) {
-      _air.set(FIGURE_TIME.wind.x, 0, FIGURE_TIME.wind.y).multiplyScalar(1 + GUST.swell * Math.sin(GUST.fast * FIGURE_TIME.seconds) * Math.sin(GUST.slow * FIGURE_TIME.seconds));
-      _air.sub(_calm);
-      _rest.addScaledVector(_air, drag * _air.length());
-    }
-    _rest.multiplyScalar(1 / (2 * Math.PI * SPRINGS[spring]!.hz) ** 2);
+    restOf(kind, outdoors);
     _off.fromArray(this.lags, o).sub(_rest);
     const k = spring * FACTORS;
     _lag.copy(_off).multiplyScalar(this.factors[k]!).addScaledVector(_swing, this.factors[k + 1]!);
@@ -234,6 +241,18 @@ export class SoftSprings {
     store3f(this.lags, o, _lag);
     store3f(this.swings, o, _swing);
   }
+}
+
+/** Where a `kind` of particle rests on a torso turned by `_q` that moves at `_calm` (world, off its anchor), into `_rest`: held by gravity, less the gravity its shape was made standing under, and by the air's pull. */
+function restOf({ spring, drag, reach }: Site, outdoors: boolean): void {
+  _rest.set(0, GRAVITY, 0).applyQuaternion(_q);
+  _rest.y -= GRAVITY;
+  if (outdoors && drag > 0) {
+    _air.set(FIGURE_TIME.wind.x, 0, FIGURE_TIME.wind.y).multiplyScalar(1 + GUST.swell * Math.sin(GUST.fast * FIGURE_TIME.seconds) * Math.sin(GUST.slow * FIGURE_TIME.seconds));
+    _air.sub(_calm);
+    _rest.addScaledVector(_air, drag * _air.length());
+  }
+  _rest.multiplyScalar(1 / (2 * Math.PI * SPRINGS[spring]!.hz) ** 2).clampLength(0, HELD_REACHES * reach);
 }
 
 /** `_lag` (world) made what a vertex of whole share moves by, in the torso's frame (`_back`): nothing within the site's dead band, then eased toward its reach, `share` of it. */
@@ -299,12 +318,11 @@ export function swayWeights(rests: { readonly man: Float32Array; readonly woman:
   const { man, woman } = rests;
   for (let v = 0; v < count; v++) {
     const loose = sways.get(v);
+    const [x, y, z] = [man[v * 3]!, man[v * 3 + 1]!, man[v * 3 + 2]!];
     if (loose !== undefined) {
-      const [site, [still, whole]] = loose === "hair" ? [SITE.HAIR, HAIR_FALLS] : [SITE.HEM, HEM_FALLS];
-      lanes[v * 2] = laneOf(0, site, smooth(still, whole, man[v * 3 + 1]!));
+      lanes[v * 2] = loose === "hair" ? laneOf(0, SITE.HAIR, smooth(...HAIR_FALLS, y) * lockShare(x, y, z)) : laneOf(0, SITE.HEM, smooth(...HEM_FALLS, y));
       continue;
     }
-    const [x, y, z] = [man[v * 3]!, man[v * 3 + 1]!, man[v * 3 + 2]!];
     const second = bones[v * 3 + 2]! > 0 ? bones[v * 3 + 1]! : bones[v * 3]!;
     const onLimb = second >= LEFT_ARM && second < LEFT_LEG;
     const belly = laneOf(1, SITE.BELLY, onLimb ? 0 : bellyShare(x, y, z));
@@ -321,7 +339,7 @@ export function swayWeights(rests: { readonly man: Float32Array; readonly woman:
 
 /** Hair and hems pressed into the body keep this share of the way in, and rising ones flare out by this share of the rise: cloth lies on what is under it. */
 export const LOOSE_INWARD = 0.1;
-export const LOOSE_FLARE = 0.25;
+export const LOOSE_FLARE = 0.18;
 
 /** Adds to `out` what the vertex at rest point `rest` with `lane` (of lanes `which`) moves by, in slot `s`'s torso's frame. */
 export function addSway(rows: Float32Array, s: number, which: 0 | 1, lane: number, rest: THREE.Vector3, out: THREE.Vector3): void {
