@@ -10,6 +10,7 @@ import { parseTrack } from "../world/track-schema.ts";
 import city from "../world/tracks/city.json" with { type: "json" };
 import type { CrashEngine } from "./engine.ts";
 import { runSeconds, bootEngine, stubBrowser } from "./engine-headless.test-util.ts";
+import { FIGURE_TIME } from "../present/dummy-jiggle.ts";
 
 
 /** The sandbox's far plane (m) and fog density as a fresh page builds them (`CrashEngine`'s constructor). */
@@ -46,6 +47,11 @@ describe("given the real engine on a page whose URL says ?draw=max&scale=1.5&sha
 
   it("when it is up, then those knobs are in force and the FX tier is still Auto", () => {
     expect(inForce()).toBe("360 1.5 2048 true");
+  });
+
+  // mutation: sed -i 's/^    FIGURE_TIME.sways = desktop;/    FIGURE_TIME.sways = true;/' src/game/engine/engine.ts
+  it("when the page's device is no desktop (the stand-in GL is a software one, built as a phone is), then nobody's hair, clothes or flesh sway on it", () => {
+    expect(FIGURE_TIME.sways).toBe(false);
   });
 
   it("when the bench starts a step over and the automatic quality is reset, then the URL's draw, scale and shadow settings stay in force", () => {

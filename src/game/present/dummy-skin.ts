@@ -9,7 +9,7 @@ import { dressRow } from "./dummy-dress.ts";
 import { BELT_BOTTOM, hangAttribute } from "./dummy-garments.ts";
 import { wearFor } from "./dummy-wear.ts";
 import { seamTwins, skinWeights } from "./dummy-weights.ts";
-import { bustWeights } from "./dummy-jiggle.ts";
+import { swayWeights, type Sways } from "./dummy-jiggle.ts";
 import { once } from "../kernel/scalar.ts";
 import { decimate } from "../vehicle/cage-mesh.ts";
 import { interleaveAttributes } from "../vehicle/vertex-buffers.ts";
@@ -146,10 +146,12 @@ function buildDummy(): { geometry: THREE.BufferGeometry; coarseWear: number[] } 
   const index = Array.from(bodyIndex());
   const { bones, roleKind, print } = paintBody(man);
   const wear: Lofted = { position: [], bones: [], roleKind: [], print: [], index: [], coarse: [] };
+  const sways = new Map<number, Sways>();
   for (const [build, fit] of [[BUILD.MAN | BUILD.GIRL, man], [BUILD.WOMAN, woman], [BUILD.PORTLY, portly]] as const) {
     for (const shell of wearFor(build, fit)) {
       const first = wear.position.length / 3;
       loft(shell, wear);
+      if (shell.sways !== undefined) for (let v = first; v < wear.position.length / 3; v++) sways.set(BODY_VERTICES + v, shell.sways);
       if (shell.skinned === "hips") followHips(wear, first, hipSettle(man, fit));
       else if (shell.skinned === "neck") followNeck(wear, first, neckShare);
       else if (shell.skinned === "hair") followNeck(wear, first, hairShare);
@@ -166,21 +168,22 @@ function buildDummy(): { geometry: THREE.BufferGeometry; coarseWear: number[] } 
   };
   for (const vertex of wear.index) index.push(vertex + BODY_VERTICES);
   const twin = seamTwins(man.rest);
-  const [womanRest, portlyRest] = [withWear(woman.rest), withWear(portly.rest)];
+  const [manRest, womanRest, portlyRest] = [withWear(man.rest), withWear(woman.rest), withWear(portly.rest)];
   const kinds = roleKind.concat(wear.roleKind);
-  const bust = bustWeights(new THREE.Float32BufferAttribute(womanRest, 3), new THREE.Float32BufferAttribute(kinds, 2));
+  const allBones = bones.concat(wear.bones);
+  const lanes = swayWeights({ man: manRest, woman: womanRest }, kinds, allBones, sways);
   const onBody = Float32Array.from({ length: count }, (_, i) => Number(i < BODY_VERTICES));
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(withWear(man.rest), 3));
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(manRest, 3));
   geometry.setAttribute(SHAPE_WOMAN_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(womanRest, 3, push(0), 1), 4));
   geometry.setAttribute(SHAPE_PORTLY_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(portlyRest, 3, push(2), 1), 4));
   geometry.setAttribute(NORMAL_WOMAN_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(weldedNormals(womanRest, index, twin), 3, push(1), 1), 4));
   geometry.setAttribute(NORMAL_PORTLY_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(weldedNormals(portlyRest, index, twin), 3, push(3), 1), 4));
   geometry.setAttribute(PRINT_ATTRIBUTE, new THREE.Float32BufferAttribute(print.concat(wear.print), 4));
-  geometry.setAttribute(BONES_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(bones.concat(wear.bones), 3, onBody, 1), 4));
-  geometry.setAttribute(KINDS_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(kinds, 2, bust, 2), 4));
+  geometry.setAttribute(BONES_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(allBones, 3, onBody, 1), 4));
+  geometry.setAttribute(KINDS_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(kinds, 2, lanes, 2), 4));
   geometry.setIndex(index);
-  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(weldedNormals(withWear(man.rest), index, twin), 3));
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(weldedNormals(manRest, index, twin), 3));
   // Nine attributes are nine WebGPU vertex buffers, one over its eight: the three nothing reads by array share one.
   interleaveAttributes(geometry, [NORMAL_WOMAN_ATTRIBUTE, NORMAL_PORTLY_ATTRIBUTE, PRINT_ATTRIBUTE]);
   return { geometry, coarseWear: wear.coarse.map((vertex) => vertex + BODY_VERTICES) };

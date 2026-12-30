@@ -82,7 +82,7 @@ import { FX_REACH } from "../present/witness.ts";
 import { RagdollSystem } from "../present/engine-ragdoll.ts";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { VIP_LOOK } from "../present/dummy-dress.ts";
-import { FIGURE_TIME, presentedRate } from "../present/dummy-jiggle.ts";
+import { FIGURE_TIME, figureFrame, presentedRate } from "../present/dummy-jiggle.ts";
 import { OnFootDirector } from "./engine-onfoot.ts";
 import { OpenWorldDirector } from "./engine-openworld.ts";
 import { OpenWorldActs } from "./engine-openworld-acts.ts";
@@ -509,6 +509,7 @@ export class CrashEngine extends EngineGarage {
     const kind = deviceClass(gpuName, window.matchMedia("(pointer: fine)").matches, (navigator as Navigator & { userAgentData?: { mobile: boolean } }).userAgentData?.mobile === true);
     this.deviceClass = kind;
     const desktop = kind === "desktop";
+    FIGURE_TIME.sways = desktop;
 
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.1, 180);
     this.view = new ChaseCamera(this.camera, canvas, this.seat, this.pad.state, this.clock.reduceMotion, {
@@ -2419,8 +2420,8 @@ export class CrashEngine extends EngineGarage {
       this.onFoot.frame(wallDt);
       this.riders.refresh(this.showOpenWorld ? this.desk.table : NOBODY_SEATED, wallDt, this.onFoot.active ? this.ownCar() : -1);
       if (this.showShowcase) this.showcase!.step(wallDt);
-      // The busts jiggle at the presented rate: the eased slow-mo and warp (smooth), or the reel's own step against the wall (a clip's speed).
-      FIGURE_TIME.scale = presentedRate(reelDt, wallDt, this.clock.timeScale, this.cine.timeWarp);
+      // Hair, cloth and flesh go at the presented rate: the eased slow-mo and warp (smooth), or the reel's own step against the wall (a clip's speed).
+      figureFrame(wallDt, presentedRate(reelDt, wallDt, this.clock.timeScale, this.cine.timeWarp), this.camera);
       // A clip's own hits ride its record (`ClipPartHit`): its replayed dummies' world strikes nothing.
       lapPart(PART.rest);
       // A reel hides the cars of its other clips where those left them: they are no bodies to the clip on screen.

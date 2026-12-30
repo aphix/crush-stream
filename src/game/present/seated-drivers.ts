@@ -267,6 +267,7 @@ export class SeatedDrivers {
     // The hook's sight line passes a seated figure, so no ray skins him for a hit nobody reads.
     this.mesh.raycast = () => {};
     this.mesh.castShadow = false;
+    this.mesh.outdoors = false;
     this.mesh.receiveShadow = true;
   }
 

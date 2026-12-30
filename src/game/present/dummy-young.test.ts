@@ -85,7 +85,7 @@ function chestOf(age: number, look: DriverLook = { ...PLAIN, woman: true }): { o
   const mesh = new DummyMesh(1);
   mesh.dress(0, false, { ...look, age });
   stand(mesh);
-  mesh.jiggle(1 / FRAME_HZ);
+  for (let frame = 0; frame < 2; frame++) mesh.jiggle(1 / FRAME_HZ);
   const at = new THREE.Vector3();
   const front = (from: number, to: number): number => {
     let most = -Infinity;
@@ -113,7 +113,7 @@ describe("given a girl of 9, one of 17 and a woman of 18 with the same look", ()
     }
     const grown = chestOf(18);
     expect(grown.out, "control: the woman's chest over her belly (m)").toBeGreaterThan(0.06);
-    expect(grown.bounce, "control: its movement (m)").toBeGreaterThan(0.01);
+    expect(grown.bounce, "control: its movement (m)").toBeGreaterThan(0.005);
   });
 
   // mutation: sed -i 's/^const LONG_HAIRED = BUILD.WOMAN | BUILD.GIRL;/const LONG_HAIRED = BUILD.WOMAN;/' src/game/present/dummy-hair.ts

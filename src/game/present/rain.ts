@@ -11,12 +11,12 @@ const PHONE_SHARE = 0.5;
 const SPLASH_EACH = 5;
 /** Metres a second: rain falls, and a full wind carries it. */
 const FALL_SPEED = 9;
-const WIND_SPEED = 7;
+export const WIND_SPEED = 7;
 /** A snowflake falls this fast and goes this much slower with the wind. */
 const FLAKE_FALL = 1.4;
 const FLAKE_WIND = 0.6;
 /** The way the wind blows (x, z). */
-const WIND_ALONG = [0.8, 0.6] as const;
+export const WIND_ALONG = [0.8, 0.6] as const;
 /** A streak is what a drop crosses of the view in this long (s), and never longer than this (m). */
 const EXPOSURE_S = 1 / 40;
 const STREAK_MAX = 1.2;
