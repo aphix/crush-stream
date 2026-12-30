@@ -52,7 +52,8 @@ export class StreetLamps {
       highZ = Math.max(highZ, z);
     }
     const reach = largest * STREET_LAMP.reach;
-    this.square = Math.max(SQUARE, (Math.max(highX - lowX, highZ - lowZ) + 2 * reach) / (MOST_SQUARES - 2));
+    // A square of dark on either side, and two that rounding up may add.
+    this.square = Math.max(SQUARE, (Math.max(highX - lowX, highZ - lowZ) + 2 * reach) / (MOST_SQUARES - 4));
     // A square of night all round: a fragment off the grid reads its edge.
     const margin = reach + this.square;
     this.lowX = Math.fround(lowX - margin);

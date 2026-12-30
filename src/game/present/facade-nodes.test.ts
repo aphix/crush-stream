@@ -132,9 +132,10 @@ describe("given each building style's material on the WebGPU path", () => {
       const mesh = new THREE.InstancedMesh(painted(buildingPieces(style, MAT.BUILDING_WALL, false, 3, false)), materials[style], 2);
       const node = renderer.library.fromMaterial(mesh.material as THREE.Material);
       must(node instanceof NodeMaterial, "a node material");
-      return / - 0\.6 \) \/ 3\.0 \)/.test(buildShader(renderer, mesh, node, scene).fragment);
+      return / - 0\.6\d* \) \/ 3\.0 \)/.test(buildShader(renderer, mesh, node, scene).fragment);
     });
-    expect(inMetres.sort()).toEqual(styles.filter((style) => FACADE_LAYERS[style].open === true).sort());
+    expect(inMetres.length, "open styles").toBeGreaterThan(0);
+    expect(inMetres.join()).toBe(styles.filter((style) => FACADE_LAYERS[style].open === true).join());
   });
 
   it("when each style's fragment stage is written, then every layered strip is read at the implicit or gradient level, none at a fixed one, and none inside a branch where a quad's lanes could diverge", () => {

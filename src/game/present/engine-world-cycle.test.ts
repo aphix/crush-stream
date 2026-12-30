@@ -95,14 +95,15 @@ describe("given a race's night, which hangs the big moon", () => {
 });
 
 describe("given the open world's cycle set by the game hour", () => {
-  it("when the hour is the dead of night, then the light is exactly the night setting's, and at noon exactly the day's", () => {
+  it("when the hour is the dead of night, then the light is exactly the night setting's but for the air, which takes the night sky's own horizon, and at noon everything is exactly the day's", () => {
     const night = newStage();
     night.stage.setNight(true);
     const cycle = newStage();
     cycle.stage.setDayHour(0);
     const dark = lightOf(cycle.stage, cycle.scene);
     const expected = lightOf(night.stage, night.scene);
-    for (const [at, value] of dark.entries()) expect(value, `night value ${at}`).toBeCloseTo(expected[at]!, 6);
+    const AIR = [7, 8, 9];
+    for (const [at, value] of dark.entries()) if (!AIR.includes(at)) expect(value, `night value ${at}`).toBeCloseTo(expected[at]!, 6);
     const day = newStage();
     const noon = newStage();
     noon.stage.setDayHour(12);

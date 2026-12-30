@@ -1,4 +1,5 @@
 import { glslFloat } from "../vehicle/car-finish.ts";
+import { GROUND_STOREY, STOREY } from "../world/openworld/interior-kinds.ts";
 
 /**
  * What a lit window shows of the room behind it, from one number a room: its lamp's colour (over the windows' own amber) and strength, brighter toward the ceiling, and on about half of them a blind drawn part of the way down.
@@ -7,8 +8,8 @@ import { glslFloat } from "../vehicle/car-finish.ts";
  */
 export const WINDOW_ROOM = {
   /** A storey's height (m) and where the first begins: the blinds and the rooms of a building go by the metres over the street. */
-  storey: 3,
-  ground: 0.6,
+  storey: STOREY,
+  ground: GROUND_STOREY - STOREY,
   /** A room's number moves this far (of 1) with each storey, each bay along the wall and each window of a bay. */
   steps: [0.618, 0.382, 0.271],
   /** A lamp's amber, a white ceiling light and a television, and the share of rooms with less than each. */
