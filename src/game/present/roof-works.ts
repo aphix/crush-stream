@@ -4,7 +4,9 @@ import { tagMaterial } from "../vehicle/material-class.ts";
 import { drawnHalf } from "../world/openworld/openworld-facade-solids.ts";
 import { LADDER, PARAPET, parapetsOf, ROOF_KIT, roofPoint, type Roof, type RoofBox } from "../world/openworld/openworld-roofs.ts";
 import { ladderAcross, LANDING, rungBaseOf, wayPoint, type RoofSolids, type WayUp } from "../world/openworld/openworld-ways-up.ts";
+import { rangeSiteOf } from "../world/openworld/roof-range.ts";
 import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
+import { rangePiecesOf, WindmillBlades } from "./roof-range-art.ts";
 
 /** How far (m) from the eye the roofs' parapets, ladders and fire escapes are drawn, and how far it moves before they are picked again. */
 export const ROOF_WORKS_REACH = { desktop: 110, phone: 55 } as const;
@@ -124,9 +126,11 @@ function piecesOf({ roof }: RoofSolids, way: WayUp | undefined): Piece[] {
 
 const BOX_FLOATS = 6;
 
-/** The roofs' parapets and the ways up onto them, all one instanced box, one draw: the ones near the eye. */
+/** The roofs' parapets, the ways up onto them and the golf on three of them, all one instanced box, one draw: the ones near the eye. */
 export class RoofWorks {
   readonly mesh: THREE.InstancedMesh;
+  /** The mini golf's turning blades; null on a map without its roof. */
+  readonly blades: WindmillBlades | null;
   private readonly roofs: readonly RoofSolids[];
   /** Every box as its middle and its size, and its colour (linear), roof by roof; `first[at]` is roof `at`'s first. */
   private readonly boxes: Float32Array;
@@ -136,11 +140,13 @@ export class RoofWorks {
   private pickedX = Infinity;
   private pickedZ = Infinity;
 
-  constructor(map: Pick<OpenWorldMap, "roofs" | "ways">, reach: number) {
+  constructor(map: Pick<OpenWorldMap, "places" | "roofs" | "ways">, reach: number) {
     this.roofs = map.roofs ?? [];
     this.reach = reach;
     const wayOn = new Map((map.ways ?? []).map((way) => [way.roof, way]));
-    const perRoof = this.roofs.map((each, at) => piecesOf(each, wayOn.get(at)));
+    const range = rangeSiteOf(map.places, this.roofs.map(({ roof }) => roof));
+    this.blades = range === null ? null : new WindmillBlades(this.roofs[range.course]!.roof, reach);
+    const perRoof = this.roofs.map((each, at) => [...piecesOf(each, wayOn.get(at)), ...rangePiecesOf(range, at, each.roof)]);
     const pieces = perRoof.flat();
     this.first = new Int32Array(this.roofs.length + 1);
     for (let at = 0; at < perRoof.length; at++) this.first[at + 1] = this.first[at]! + perRoof[at]!.length;
@@ -156,8 +162,9 @@ export class RoofWorks {
     this.mesh.visible = false;
   }
 
-  /** Once a frame. */
-  update(eyeX: number, eyeZ: number): void {
+  /** Once a frame, at crowd second `seconds`. */
+  update(eyeX: number, eyeZ: number, seconds: number): void {
+    this.blades?.update(eyeX, eyeZ, seconds);
     const dx = eyeX - this.pickedX;
     const dz = eyeZ - this.pickedZ;
     if (dx * dx + dz * dz < PICK_AGAIN * PICK_AGAIN) return;
@@ -194,5 +201,6 @@ export class RoofWorks {
     this.mesh.geometry.dispose();
     (this.mesh.material as THREE.Material).dispose();
     this.mesh.dispose();
+    this.blades?.dispose();
   }
 }

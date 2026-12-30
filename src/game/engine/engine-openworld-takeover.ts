@@ -9,6 +9,9 @@ import type { DeformableCar } from "../vehicle/car.ts";
 import { frontNeighbour, MAX_SEATS, SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import type { ActorPlace } from "./engine-openworld-law.ts";
 
+/** What the crew of one of the city's vehicles at work says to a player who wants to ride along: `none` when its driver is nobody's crew and goes by his own nerve. */
+export const CREW = { none: 0, takes: 1, refuses: 2 } as const;
+
 /** What getting into a car the city drives asks of the city, on the machine that runs it; a guest's machine answers `driven` and `riders` only. */
 export type CityWheel = {
   /** Whether one of the city's sits at the wheel of car `car`, and no player. */
@@ -17,6 +20,8 @@ export type CityWheel = {
   riders(car: number): number;
   /** The nerve of the one at the wheel of `car`, into `out`. */
   nerve(car: number, out: Nerve): void;
+  /** What the crew of `car` says to player `actor` (`CREW`). */
+  crew(car: number, actor: number): number;
   /** Player `actor` has a gun in his hand, or did harm just now. */
   threat(actor: number): boolean;
   /** Whoever sits in `seat` of `car` comes out (`OpenWorldDirector.putOut`): the resident, -1 for none of the city's rows. */
@@ -110,7 +115,18 @@ export class Takeovers {
     return this.fight[actor]! === NONE ? 0 : this.grip[actor]!;
   }
 
-  isLocked(car: number): boolean {
+  /** Whether the passengers' doors of `car` are locked to player `actor`. */
+  isShut(actor: number, car: number): boolean {
+    return this.isLocked(car) || this.ports.city.crew(car, actor) === CREW.refuses;
+  }
+
+  /** Whether player `actor` may ride with a crew at work in `car`: they mind only one who is a threat. */
+  ridesWithCrew(actor: number, car: number): boolean {
+    const { city } = this.ports;
+    return city.crew(car, actor) === CREW.takes && !city.threat(actor);
+  }
+
+  private isLocked(car: number): boolean {
     return this.clock < this.lockedUntil[car]!;
   }
 
@@ -188,6 +204,7 @@ export class Takeovers {
   sitsIn(actor: number, car: number): void {
     const { city } = this.ports;
     this.riding[car] = 1;
+    if (this.ridesWithCrew(actor, car)) return;
     city.nerve(car, _nerve);
     const company = companyOf(_nerve, city.threat(actor));
     if (company === COMPANY.sendsOut) this.sendsOut(car);
@@ -309,7 +326,7 @@ export class Takeovers {
       const body = cars[car]!;
       const { position } = body.group;
       if (now < this.mindedUntil[car]! || body.stored || hypot2(position.x - _place.x, position.z - _place.z) > reach || body.velocity.length() > DRIVEN_MAX_SPEED || !city.driven(car)) continue;
-      if (this.riding[car] === 1 || !seesComing(body, threat)) continue;
+      if (this.riding[car] === 1 || !seesComing(body, threat) || this.ridesWithCrew(actor, car)) continue;
       this.mindedUntil[car] = now + MINDED_S;
       city.nerve(car, _nerve);
       const wary = waryOf(_nerve, threat);

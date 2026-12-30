@@ -87,6 +87,7 @@ import { eatsAtHome, eatsFirst, finishMeal, servesMeals } from "./society-meals.
 import { claimFloor, claimSeat, claimSpot, claimSpotNear, claimStand, claimTable, hasSpots, isFull, isStaffIn, joinBeside, releaseSeat, spotNear, STRANGERS_TALK } from "./society-seats.ts";
 import { AISLE_WALK, LEFT_DOOR, LEFT_LANE, longestWalkOutTicks, planRoom, ROOM, ROOM_END, WALK, walkInTicks, walkOutTicks } from "./society-aisle.ts";
 import { isAtEasel } from "./society-easel.ts";
+import { rangeFor } from "./society-golf.ts";
 import { isOnRoof, LEFT_EASEL, roofSpotLeft } from "./society-roof.ts";
 import { ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { boardTicks, placeNow } from "./civilian-leg.ts";
@@ -206,6 +207,12 @@ function candidateFor(state: CityState, resident: number, need: number, current:
   else if (need === NEED.food && !isHomeless(state, resident) && eatsAtHome(state, resident, draw())) state.chosenPlace = intAt(state, resident, RESIDENT_INT.home);
   else if (need === NEED.food) state.chosenPlace = nearerKitchen(state, resident, current, favouriteOrNearest(state, RESIDENT_INT.favouriteFood, PLACE_KIND.food, resident, current, tick, hour, draw), tick);
   else if (need === NEED.social) {
+    const range = age >= ADULT_AGE ? rangeFor(state, resident, tick) : NO_PLACE;
+    if (range !== NO_PLACE && !isFull(state, range)) {
+      state.chosenPlace = range;
+      state.chosenPurpose = PURPOSE.golfGuest;
+      return;
+    }
     const deck = state.index.placeByName.get(PLACE_NAMES.okaforDeck);
     const partyHour = hour >= PARTY_FIRST_HOUR && hour <= PARTY_LAST_HOUR;
     if (deck !== undefined && partyHour && weekdayOf(state, day) === FRIDAY && draw() < PARTY_INVITE_SHARE && isOpen(state, deck, tick)) {

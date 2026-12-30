@@ -114,6 +114,7 @@ describe("given the settings menu, where each setting is a group of HUD fields w
       showLastTen: !INITIAL_HUD.showLastTen,
       showThoughts: true,
       showSociety: true,
+      peopleStat: 0,
       captureTrace: true,
       ...camera,
     };

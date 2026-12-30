@@ -241,11 +241,12 @@ export class OpenWorldSeats {
       const answer = this.takeovers.pull(actor, car);
       if (noticeOf(answer) === SEATS_NOTICE.holdsOn) this.swings.open(actor, car, side, false);
       if (answer !== SEATS_NOTICE.none) return answer;
-    } else if (driven && this.takeovers.isLocked(car)) return SEATS_NOTICE.locked;
+    } else if (driven && this.takeovers.isShut(actor, car)) return SEATS_NOTICE.locked;
     const seat = pulls ? SEAT_DRIVER : driven ? this.rideSeat(car, body, side, _torso) : fillSeat(seatRows(body.style), this.taken(car), side);
     if (seat < 0 || !this.table.sit(actor, car, seat)) return SEATS_NOTICE.noCar;
     this.byReset[actor] = 0;
-    if (copDriver(body) && this.lastDriven[actor] !== car) this.ports.city.crime(actor, car, seat);
+    const isGuest = driven && !pulls && this.takeovers.ridesWithCrew(actor, car);
+    if (copDriver(body) && this.lastDriven[actor] !== car && !isGuest) this.ports.city.crime(actor, car, seat);
     if (seat === SEAT_DRIVER) this.drives(actor, car, body);
     else if (driven) this.takeovers.sitsIn(actor, car);
     this.swings.open(actor, car, side, false);

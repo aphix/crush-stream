@@ -155,6 +155,8 @@ export abstract class EngineCore {
   protected lastTenPresses = 0;
   showThoughts = false;
   showSociety = false;
+  /** Who the society panel and Q/E put first (`PEOPLE_STATS`), -1 for nobody. */
+  peopleStat = INITIAL_HUD.peopleStat;
   /** The user's fleet props (HUD, hash). A scene never writes them; read the `…Up` getters for what is on screen. */
   showBarrier = false;
   showBalls = false;

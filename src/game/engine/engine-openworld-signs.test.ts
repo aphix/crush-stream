@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, EVENT_TRIPLE } from "../ai/civilians/civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, EVENT_TRIPLE, NEWS } from "../ai/civilians/civilian-constants.ts";
 import { POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
+import { NOBODY, playerOwner } from "../ai/civilians/dog-table.ts";
+import { RUMOR, RUMOR_SLOTS } from "../ai/civilians/rumor-table.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import type { DarkAt } from "../vehicle/street-lamps.ts";
 import type { Place } from "../world/openworld/walk-graph.ts";
@@ -27,6 +29,8 @@ class Harness {
   darkAt: DarkAt[] = [];
   /** The pole west of the middle. */
   poleDown = false;
+  /** The player at the wheel of any car, -1 for none. */
+  driver = -1;
   readonly director = new OpenWorldDirector({
     ...idleOpenWorldPorts(),
     inOpenWorld: () => this.open,
@@ -34,6 +38,7 @@ class Harness {
     seed: () => 5,
     tier: () => POPULATION_TIER.phone,
     cars: () => [],
+    driverOf: () => this.driver,
     now: () => 100,
     eye: (ray) => {
       ray.eyeX = EYE_X;
@@ -122,6 +127,21 @@ describe("given the open world director in the open world", () => {
     expect(crowd.state.power.isPoleDown(0), "the city knows").toBe(false);
     expect(harness.darkAt.length, "changes of light").toBe(2);
     harness.director.stop();
+  });
+
+  it("when a player's car knocks the pole over, then the city talks about him; when nobody's does, about somebody", () => {
+    for (const [driver, about] of [[2, playerOwner(2)], [-1, NOBODY]] as const) {
+      const harness = new Harness();
+      harness.driver = driver;
+      harness.director.step(FRAME);
+      harness.director.poleFell(7, -1, 0);
+      for (let at = 0; at < (EVENT_LEAD_TICKS / DECISION_HZ + 1) * FRAME_HZ; at++) harness.director.step(FRAME);
+      const { rumors } = harness.director["crowd"]!.state;
+      const slot = Array.from({ length: RUMOR_SLOTS }, (_, at) => at).find((at) => rumors.get(at, RUMOR.news) === NEWS.cutPower);
+      expect(slot, `with player ${driver} at the wheel, the story is told`).toBeDefined();
+      expect(rumors.get(slot!, RUMOR.about), "about").toBe(about);
+      harness.director.stop();
+    }
   });
 
   it("when the west half loses its power, then its signs go out and its lamps are told once; when it is back, or the city is left, they are told again", () => {

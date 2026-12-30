@@ -2,7 +2,7 @@ import type { Nerve } from "../ai/civilians/driver-nerve.ts";
 import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import { MANNER } from "../ai/openworld-traffic/traffic-constants.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
-import type { CityWheel } from "./engine-openworld-takeover.ts";
+import { type CityWheel, CREW } from "./engine-openworld-takeover.ts";
 
 /** Drivers whose one trait decides. */
 export const TIMID: Nerve = { aggression: 0.3, neuroticism: 0.9, thrill: 0.4, strength: 0.3 };
@@ -15,6 +15,8 @@ const wordFor = (table: Readonly<Record<string, number>>, code: number): string 
 /** The city as the seats see it: the cars its people drive, set by the row, and everything the seats had it do, in words. The resident at the wheel of car n is n + 100. */
 export class FakeCity {
   readonly drivers = new Map<number, Nerve>();
+  /** By car, what its crew says (`CREW`); a private driver's has no entry. */
+  readonly crews = new Map<number, number>();
   readonly threats = new Set<number>();
   readonly outs: string[] = [];
   readonly manners: string[] = [];
@@ -26,6 +28,7 @@ export class FakeCity {
     driven: (car) => this.drivers.has(car),
     riders: () => 0,
     nerve: (car, out) => void Object.assign(out, this.drivers.get(car)),
+    crew: (car) => this.crews.get(car) ?? CREW.none,
     threat: (actor) => this.threats.has(actor),
     putOut: (car, seat, how) => {
       this.outs.push(`car ${car} seat ${seat} ${wordFor(OUT_HOW, how)}`);

@@ -52,6 +52,7 @@ import { checkUploads, uploadCheckAsked } from "./upload-check.ts";
 import { DebrisSystem, SparkSystem, GlassDotSystem, TireSmokeSystem } from "../present/engine-fx.ts";
 import { Fountains } from "./engine-fountains.ts";
 import { GameAudio, type AmbientScene } from "../present/game-audio.ts";
+import { GolfBallArt } from "../present/golf-ball-art.ts";
 import { propSoundMat } from "../present/hit-sound.ts";
 import { AudioFeed, FIBREGLASS } from "./engine-audio-feed.ts";
 import { AudioEffects } from "./engine-audio-effects.ts";
@@ -73,6 +74,7 @@ import { IMPACT_LIGHT_REACH, IMPACT_LIGHT_S } from "./engine-core.ts";
 import { HandGuns } from "./engine-hand-gun.ts";
 import type { RacePhase } from "../match/types.ts";
 import { COUNTDOWN } from "../match/session.ts";
+import { CRACKS, GOLF_BALLS } from "./openworld-golf.ts";
 import { OpenWorldLoads } from "./openworld-loads.ts";
 import { HAND } from "../net/act-codec.ts";
 import { DROPPED_OVER, RemoteHands } from "./engine-remote-hands.ts";
@@ -118,6 +120,7 @@ import { layOnGround } from "../vehicle/car-air-points.ts";
 import { LAYOUT, OPENWORLD_ID } from "../world/openworld/openworld-constants.ts";
 import { openWorldGeometry } from "../world/openworld/openworld-layout.ts";
 import { buildRoadNetwork } from "../world/openworld/openworld-roads.ts";
+import { TEES } from "../world/openworld/roof-range.ts";
 import { CivilianArt } from "../present/civilian-art.ts";
 import { CrowdSteps } from "../present/snow-steps.ts";
 import { DrawnFloor } from "../present/civilian-pose.ts";
@@ -937,7 +940,7 @@ export class CrashEngine extends EngineGarage {
     return new OpenWorldDirector({
       inOpenWorld: () => this.showOpenWorld,
       isClient: () => this.net.client,
-      inRoom: () => this.net.role !== "off",
+      inRoom: () => this.net.inRoom,
       seed: () => this.sceneSeed,
       mindsAuto: () => this.mindsAuto(),
       tier: () => (this.deviceClass !== "desktop" ? POPULATION_TIER.phone : this.cine.tier === "ultra" || this.ultraWanted ? POPULATION_TIER.ultra : POPULATION_TIER.desktop),
@@ -1321,6 +1324,12 @@ export class CrashEngine extends EngineGarage {
         interiors.onSolids((boxes) => this.ragdolls.setFixedBoxes(boxes));
         return interiors;
       },
+      makeGolfBalls: () => {
+        const art = new GolfBallArt(GOLF_BALLS, TEES.length, CRACKS);
+        this.scene.add(art.mesh, art.panes);
+        this.queueWarm();
+        return art;
+      },
     });
   }
 
@@ -1488,12 +1497,6 @@ export class CrashEngine extends EngineGarage {
     if (this.showOpenWorld && this.openWorld.watchPerson(resident)) this.emitHud();
   }
 
-  /** The society panel's stat was picked (`PEOPLE_STATS`, -1: none): its list and Q/E go from who has most of it to who has least. */
-  sortPeople(stat: number): void {
-    this.openWorld.thoughts.sortPeople(stat);
-    this.emitHud();
-  }
-
   /** Where the thought labels of the people `ids` go on a `width` x `height` (px) page (`OpenWorldThoughts.lay`). */
   layHeads(ids: readonly number[], width: number, height: number): Float32Array {
     return this.openWorld.thoughts.lay(ids, this.camera, width, height);
@@ -1629,7 +1632,11 @@ export class CrashEngine extends EngineGarage {
         const post = this.race.postAt(index);
         if (post !== null) this.tether.postBroke(post.x, post.z, post.top);
         // One that lay there before this machine came is drawn falling with no car near.
-        if (car >= 0 && this.race.isPole(index)) this.transformerBlows(this.race.props[index]!);
+        if (car >= 0 && this.race.isPole(index)) {
+          const pole = this.race.props[index]!;
+          this.transformerBlows(pole);
+          this.openWorld.poleFell(car, pole.x, pole.z);
+        }
       },
       mendProp: (index, swing) => this.ragdolls.mendProp(index, swing),
       takePropAway: (index) => this.ragdolls.takePropAway(index),
@@ -2073,6 +2080,7 @@ export class CrashEngine extends EngineGarage {
       driven: (car) => world.cityDrives(car) && !(this.net.client && car === this.drivenCar()),
       riders: (car) => world.cityRiders(car),
       nerve: (car, out) => world.driverNerve(car, out),
+      crew: (car, actor) => world.crewSays(car, actor),
       threat: (actor) => this.isThreat(actor),
       putOut: (car, seat, how) => world.putOut(car, seat, how),
       behave: (car, manner, seconds) => world.behaveDriver(car, manner, seconds),
@@ -2391,7 +2399,7 @@ export class CrashEngine extends EngineGarage {
     if (this.rivals.useTier(this.cine.tier, this.deviceClass)) for (let i = 0; i < this.cars.length; i++) this.dressCar(this.cars[i]!);
     // The new scene's sim waits behind the transition's black (a slow first-use warm-up would play its opening unseen).
     // Local presentation only: a netplay session or the results replay owns time, so they never wait.
-    const held = this.layingOut || (this.sceneFade.holding && this.net.role === "off" && !this.highlights.playing);
+    const held = this.layingOut || (this.sceneFade.holding && !this.net.inRoom && !this.highlights.playing);
 
     // The results reel lives until its race is left or the next one sets up (a client's host may start it). Not "until
     // the phase leaves finished": a client's race state comes 5 times a second, unreliably, so the host's reel (reliable,
@@ -2563,7 +2571,7 @@ export class CrashEngine extends EngineGarage {
     lapPart(PART.camera);
     this.openWorld.mindsSetting = this.minds;
     this.openWorld.weatherSetting = this.weather;
-    this.openWorld.thoughts.show(this.showThoughts, this.showSociety);
+    this.openWorld.thoughts.show(this.showThoughts, this.showSociety, this.peopleStat);
     this.openWorld.frame(wallDt);
     if (this.showGarage) this.garage?.frame(wallDt);
     if (this.showLastTen) this.moments.note(this.elapsedWall, this.readMoment);
@@ -2767,7 +2775,7 @@ export class CrashEngine extends EngineGarage {
   /** A pile Auto films in a race nobody drives, watched alone, slows time under the Slow-mo setting; time is back at its pace as soon as any of that ends. */
   private slowForPile(wallDt: number): void {
     const c = this.clock;
-    const offered = this.race.active && this.net.role === "off" && this.autoSlomo && c.userTimeScale === null && this.seat.mode === "follow" && !this.view.flying;
+    const offered = this.race.active && !this.net.inRoom && this.autoSlomo && c.userTimeScale === null && this.seat.mode === "follow" && !this.view.flying;
     const slow = this.pileSlomo.step(offered && this.race.pileOnScreen, this.race.blowOnScreen, wallDt) && offered;
     if (slow) c.targetScale = PILE_SLOMO.scale;
     else if (this.slowedForPile) c.targetScale = c.userTimeScale ?? 1;

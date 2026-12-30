@@ -13,7 +13,7 @@ export function PersonLinks({ people, engine, children }: { people: PeopleByName
 const MOST_FOUND = 6;
 
 /** Finds somebody by name: whoever matches as links under the field; Enter takes the camera to the first. Beside it a stat to line everybody up by: who has most of it as links, and Q / E go in that order. */
-export function PersonSearch({ ranking }: { ranking: RankingHud | null }) {
+export function PersonSearch({ stat, ranking }: { stat: number; ranking: RankingHud | null }) {
   const links = useContext(Links);
   const [wanted, setWanted] = useState("");
   if (links === null) return null;
@@ -42,7 +42,7 @@ export function PersonSearch({ ranking }: { ranking: RankingHud | null }) {
       <label className="flex items-center gap-2 pt-1">
         <span className="shrink-0 text-muted">Most</span>
         <select
-          value={ranking?.stat ?? -1}
+          value={stat}
           onChange={(e) => {
             links.engine.current?.sortPeople(Number(e.target.value));
             // The next Q or E is the game's.
@@ -52,8 +52,8 @@ export function PersonSearch({ ranking }: { ranking: RankingHud | null }) {
           className="h-11 min-w-0 flex-1 rounded-md bg-surface-2 px-2 text-sm text-fg shadow-[var(--shadow-border)] first-letter:uppercase pointer-coarse:text-base pointer-fine:h-8 pointer-fine:text-xs"
         >
           <option value={-1}>Any: nearest first</option>
-          {PEOPLE_STATS.map(({ label }, stat) => (
-            <option key={label} value={stat}>
+          {PEOPLE_STATS.map(({ label }, at) => (
+            <option key={label} value={at}>
               {label[0]!.toUpperCase() + label.slice(1)}
             </option>
           ))}

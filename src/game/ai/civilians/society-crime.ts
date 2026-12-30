@@ -19,6 +19,7 @@ import {
 } from "./civilian-constants.ts";
 import { EVENT_CODE, MOOD, moodHold, moodOfCode } from "./civilian-names.ts";
 import { placeNow } from "./civilian-leg.ts";
+import { hasLiving } from "./civilian-roles.ts";
 import { isOffStreet, isPending, markDirty, type CityState } from "./civilian-state.ts";
 import { carStandsAt } from "./society-cars.ts";
 import { isOutOfDoors } from "./society-venues.ts";
@@ -68,7 +69,7 @@ export function rollCrimeDay(state: CityState, resident: number, age: number, ro
   const base = resident * RESIDENT_INT_STRIDE;
   const { ints } = state;
   const flagsBefore = ints[base + RESIDENT_INT.flags]!;
-  const employed = ints[base + RESIDENT_INT.work] !== NO_PLACE && (flagsBefore & FLAG.laidOff) === 0;
+  const employed = hasLiving(state, resident);
   const daysBefore = ints[base + RESIDENT_INT.joblessDays]!;
   const days = employed ? 0 : daysBefore + 1;
   let flags = days >= BROKE_AFTER_DAYS ? flagsBefore | FLAG.broke : flagsBefore & ~FLAG.broke;
