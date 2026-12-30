@@ -545,7 +545,7 @@
   },
   {
     "name": "activity_phoneCall",
-    "description": "phoning for an ambulance. Read by ai/civilians/society-activity.ts#readWatcher, ai/civilians/society-act-reader.ts#readStreetAct.",
+    "description": "phoning for an ambulance, or a cop for the tow truck. Read by ai/civilians/society-activity.ts#readWatcher, ai/civilians/society-act-reader.ts#readStreetAct, ai/openworld-crime/crime-poses.ts#fillCopPoses.",
     "parameters": {
       "type": "object",
       "properties": {
