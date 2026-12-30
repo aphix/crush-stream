@@ -77,6 +77,8 @@ export const PREFAB = {
   invisibleWall: "invisible-wall",
   // A building drawn exactly like `building` with nothing solid: the open world's enterable lots, whose walls are invisible-wall pieces with the doorways left open.
   buildingShell: "building-shell",
+  // The street doors of a whole row of drawn-only houses: one painted board behind the doorways cut in their fronts.
+  rowDoors: "row-doors",
   // The roof of a building inside the open world's walls, as the solid under the drawn one: only what stands on a roof meets it.
   roofSlab: "roof-slab",
   // The open world's street kit (`STREET_KIT` in street-kit.ts): drawn only, each in a few boxes and cylinders.
@@ -112,6 +114,11 @@ const CITY = "city";
 export const BIOME = { city: CITY, park: "park", desert: "desert", dirt: "dirt", circuit: "circuit", none: "none" } as const;
 export const BIOME_IDS = [BIOME.city, BIOME.park, BIOME.desert, BIOME.dirt, BIOME.circuit, BIOME.none] as const;
 export type BiomeId = (typeof BIOME_IDS)[number];
+export const PINE_LOOK = "pine";
+export const FAN_PALM_LOOK = "fan-palm";
+/** What a race course's `tree` props are drawn as (`scenery.trees`, `world/course-trees.ts`). */
+export const TREE_LOOKS = ["linden", "plane", "birch", "cherry", PINE_LOOK, FAN_PALM_LOOK] as const;
+export type TreeLook = (typeof TREE_LOOKS)[number];
 /** The rules `scenery.density` scales (a lattice's chance, a row's spacing); the other rules follow the road's own geometry and are only switched off. */
 export const SCENERY_DENSITY_RULES = ["frontage", "verge", "islands"] as const;
 /** The scenery rules a course's `scenery.off` names: paving (sidewalks, aprons, car parks' ground), frontage (lamps, street trees), verge, islands (beds, hedges), trackside (tyre runs, cones, parked cars). The rule indices (`scenery.ts`'s `RULE_*`) follow this order. */

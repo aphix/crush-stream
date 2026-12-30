@@ -55,6 +55,15 @@ export class SnowPress {
     this.rows[key * ROW + POSE + FP.deep] = 0;
   }
 
+  /** Whether thing `key` is down in the snow; where its print is (x, how deep, z) goes into `out` from `from`. */
+  at(key: number, out: Float64Array, from: number): boolean {
+    const print = key * ROW + POSE;
+    out[from] = this.rows[print + FP.x]!;
+    out[from + 1] = this.rows[print + FP.deep]!;
+    out[from + 2] = this.rows[print + FP.z]!;
+    return out[from + 1]! > 0;
+  }
+
   /** Every print whose thing still lies in it is laid again: the map lost it, or it has been snowed on. */
   again(): void {
     const { rows } = this;
@@ -106,11 +115,11 @@ export class SnowPress {
     TOLD[WAY_Z] = dz / moved;
     TOLD[MOVED] = moved;
     FOOTPRINT[FP.deep] = Math.min(FOOTPRINT[FP.deep]!, wasDeep);
-    this.drag();
+    this.drag(kind === KIND.scrape ? KIND.scrape : KIND.box);
   }
 
-  /** The trough from the last print to the one in `FOOTPRINT`, `TOLD`'s way and length back, where the two do not cover it. */
-  private drag(): void {
+  /** The trough, a `kind`, from the last print to the one in `FOOTPRINT`, `TOLD`'s way and length back, where the two do not cover it. */
+  private drag(kind: number): void {
     const f = FOOTPRINT;
     const wayX = TOLD[WAY_X]!;
     const wayZ = TOLD[WAY_Z]!;
@@ -125,7 +134,7 @@ export class SnowPress {
     f[FP.dirZ] = wayZ;
     f[FP.long] = moved / 2;
     f[FP.wide] = wide;
-    this.printer.print(KIND.box);
+    this.printer.print(kind);
   }
 }
 

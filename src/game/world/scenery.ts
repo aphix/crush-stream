@@ -1064,22 +1064,36 @@ export function placeScenery(track: Track, base: readonly Placed[], far = false)
   return { solid: kept(c, c.solid, c.solidMeta), drawn: kept(c, c.drawn, c.drawnMeta) };
 }
 
+/** What a device that leaves the far clusters out draws of a course's far wood, against its share of the other scenery. */
+const WOOD_SHARE = 0.6;
+
 /**
  * The share `keep` (0 to 1) of `drawn` a lower effects tier draws, by a hash of each prop's spot: every lower share is a subset of the
  * higher. The sidewalk slabs always stay: they abut to make one apron, and thinned they read as dotted tiles (the owner saw it at Auto).
- * The far clusters are for a device that draws the full share and has room for them (`far`: a phone's frame has none).
+ * The far clusters are for a device that draws the full share and has room for them (`far`: a phone's frame has none); a course's far wood (`wood`) is whole there, and every other device draws `WOOD_SHARE` of its own share of it.
  */
 export function thinScenery(drawn: readonly Placed[], keep: number, far = keep >= 1): Placed[] {
-  return drawn.filter((p) => p.prefab === PREFAB.sidewalk || (p.far ? far : unit(mix(Math.round(p.x * 16), Math.round(p.z * 16))) < keep));
+  return drawn.filter((p) => {
+    if (p.prefab === PREFAB.sidewalk) return true;
+    if (p.far || (p.wood && far)) return far;
+    return unit(mix(Math.round(p.x * 16), Math.round(p.z * 16))) < (p.wood ? WOOD_SHARE * keep : keep);
+  });
 }
 
-/** A prop's draw group, which `TrackArt` draws as one instanced mesh: its prefab in a 512 m cell, an asset's `assetDrawGroupOf`; a far cluster member's is its prefab for the whole course (it casts no shadow, so it cannot share a mesh that does, and the budget keeps its triangles few). */
-export const drawGroupOf = (p: Placed): string => (p.far ? `${p.prefab}:far` : p.asset === undefined ? `${p.prefab}@${Math.floor(p.x / 512 + 0.5)},${Math.floor(p.z / 512 + 0.5)}` : assetDrawGroupOf(p.asset, p.x, p.z));
+/** A prop's draw group, which `TrackArt` draws as one instanced mesh: its prefab in a 512 m cell, an asset's `assetDrawGroupOf`; a far cluster member's or a wood's tree's is its prefab for the whole course (it casts no shadow, so it cannot share a mesh that does, and its triangles are few). */
+export const drawGroupOf = (p: Placed): string => (p.far ? `${p.prefab}:far` : p.wood ? `${p.prefab}:wood` : p.asset === undefined ? `${p.prefab}@${Math.floor(p.x / 512 + 0.5)},${Math.floor(p.z / 512 + 0.5)}` : assetDrawGroupOf(p.asset, p.x, p.z));
 
 /** The draw groups the service adds to the authored props' (`authored`): the solid props' groups none of them stands in (they join its meshes), plus the drawn-only ones' (each group its own draw). */
 export function addedDrawGroups(authored: readonly Placed[], solid: readonly Placed[], drawn: readonly Placed[]): number {
   const standing = new Set(authored.map(drawGroupOf));
   return new Set(solid.map(drawGroupOf).filter((k) => !standing.has(k))).size + new Set(drawn.map(drawGroupOf)).size;
+}
+
+/** How far (m) a world point lies beyond the nearest road's wall line; Infinity with no road near. */
+export function wallGapLookup(track: Track): (x: number, z: number) => number {
+  const field = buildField(track);
+  const near = blankNear();
+  return (x, z) => nearest(field, x, z, near).gap;
 }
 
 /** The biome at any world point, as the rules read it: a zone's, else the course's `scenery.biome`, else the nearest road stretch's (a point past every road takes the course's own road and terrain). */

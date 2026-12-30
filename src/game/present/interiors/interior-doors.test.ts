@@ -22,12 +22,12 @@ describe("given the doors of a house with a back door", () => {
     const leaves = interiorDoors(home);
     const back = leaves.find((leaf) => leaf.face === DOOR_FACE.back)!;
     const doors = new DoorSet(leaves);
-    const mesh = doors.group.getObjectByName("door-leaves");
-    if (!(mesh instanceof THREE.InstancedMesh)) throw new Error("no leaves drawn");
-    expect(mesh.count, "a street leaf, a back leaf and the frame's three boxes").toBe(5);
+    const [mesh, frame] = ["door-leaves", "door-frames"].map((name) => doors.group.getObjectByName(name));
+    if (!(mesh instanceof THREE.InstancedMesh) || !(frame instanceof THREE.InstancedMesh)) throw new Error("no leaves or no frames drawn");
+    expect([mesh.count, frame.count], "a street leaf and a back leaf, and the frame's three boxes").toEqual([2, 3]);
     const matrix = new THREE.Matrix4();
-    /** The box `at`'s bounds: across the back door from its middle, up from its floor and out of its wall (m). */
-    const boundsOf = (at: number): THREE.Box3 => {
+    /** Box `at` of `mesh`'s bounds: across the back door from its middle, up from its floor and out of its wall (m). */
+    const boundsOf = (mesh: THREE.InstancedMesh, at: number): THREE.Box3 => {
       mesh.getMatrixAt(at, matrix);
       const bounds = new THREE.Box3();
       for (const corner of [0, 1, 2, 3, 4, 5, 6, 7]) {
@@ -36,8 +36,8 @@ describe("given the doors of a house with a back door", () => {
       }
       return bounds;
     };
-    const leaf = boundsOf(leaves.indexOf(back));
-    const [left, right, over] = [2, 3, 4].map(boundsOf) as [THREE.Box3, THREE.Box3, THREE.Box3];
+    const leaf = boundsOf(mesh, leaves.indexOf(back));
+    const [left, right, over] = [0, 1, 2].map((at) => boundsOf(frame, at)) as [THREE.Box3, THREE.Box3, THREE.Box3];
     expect(leaf.min.z, "the leaf stands clear of the wall (m)").toBeGreaterThan(0);
     expect(left.max.x, "the left jamb meets the leaf (m)").toBeCloseTo(leaf.min.x, 5);
     expect(left.min.x, "and reaches past the doorway (m)").toBeLessThan(-BACK_DOOR.width / 2);
@@ -45,6 +45,20 @@ describe("given the doors of a house with a back door", () => {
     expect(right.max.x, "and reaches past the doorway (m)").toBeGreaterThan(BACK_DOOR.width / 2);
     expect(over.min.y, "the lintel meets its top (m)").toBeCloseTo(leaf.max.y, 5);
     expect(over.max.y, "and reaches over the doorway (m)").toBeGreaterThan(BACK_DOOR.top);
+    doors.dispose();
+  });
+});
+
+describe("given the doors of a school", () => {
+  // mutation: sed -i 's/^      metal: face === DOOR_FACE.street \&\& METAL_DOORS.includes(plan.kind),/      metal: false,/' src/game/world/openworld/interior-plan.ts
+  it("when they are drawn, then each street door has a frame of three boxes on its glass front", () => {
+    const leaves = interiorDoors(layOutLots().places.find((place) => place.interior === "school")!);
+    const street = leaves.filter((leaf) => leaf.face === DOOR_FACE.street);
+    const doors = new DoorSet(leaves);
+    const frame = doors.group.getObjectByName("door-frames");
+    if (!(frame instanceof THREE.InstancedMesh)) throw new Error("no frames drawn");
+    expect(street.length, "street doors").toBeGreaterThan(0);
+    expect(frame.count).toBe(3 * leaves.length);
     doors.dispose();
   });
 });

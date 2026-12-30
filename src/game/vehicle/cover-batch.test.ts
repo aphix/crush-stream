@@ -6,6 +6,7 @@ import type { DeformableCar } from "./car.ts";
 import { CAR_STYLE_IDS } from "./car-variants.ts";
 import { CoverBatch } from "./cover-batch.ts";
 import { type FlatBacking, PART_KIND } from "./part-geometry.ts";
+import { CARRIED_SNOW_ATTRIBUTE } from "./standing-snow.ts";
 import { drawnPart } from "./part-variants.ts";
 import { assertSameNumbers, stageBatch } from "./test-support.ts";
 
@@ -86,6 +87,34 @@ describe("given an intact car broadside to the camera, whose far-cut parts are d
     const collapsed = new THREE.Matrix4().makeScale(0, 0, 0);
     for (const c of batch["paint"]["covers"]) expect(c.bone.matrixWorld.equals(collapsed), "a part no car draws there collapses to a point").toBeTruthy();
     for (const door of probe.apertureParts) expect(drawnSomehow(door, []), "its doors and lids draw themselves").toBeTruthy();
+  });
+});
+
+describe("given two far-cut cars in the snow, one capped and one swept bare, drawn by a shared batch", () => {
+  // mutation: sed -i 's/^    if (cover.snow !== snow) this.cap(cover, snow);/    if (cover.snow < 0) this.cap(cover, 0);/' src/game/vehicle/cover-batch.ts
+  // mutation: sed -i '/^      this.cap(moved, c.snow);/d' src/game/vehicle/cover-batch.ts
+  test("when they are drawn, then each car's doors, lids and panes carry that car's snow, also after it changed and after the lane was laid out anew", () => {
+    const { batch, car, draw } = stage(1);
+    const [capped, bare] = [car(FAR), car(FAR)];
+    capped.setStandingSnow(0.75);
+    /** What the vertices of `probe`'s parts carry in `lane`. */
+    const carried = (probe: DeformableCar, lane: "paint" | "glass"): number[] => {
+      const own = new Set(lane === "paint" ? probe.apertureParts.map((part) => part.geometry) : probe.glassPanes.map((pane) => pane.mesh.geometry));
+      const snow = batch[lane].mesh.geometry.getAttribute(CARRIED_SNOW_ATTRIBUTE);
+      const covers = batch[lane]["covers"].filter((cover) => own.has(cover.source));
+      expect(covers.length, "control: its parts in the lane").toBe(own.size);
+      return [...new Set(covers.flatMap((cover) => Array.from({ length: cover.vertices }, (_, v) => snow.getX(cover.vertexStart + v))))];
+    };
+    draw([capped]);
+    // The second car outgrows a lane made for one.
+    draw([capped, bare]);
+    for (const lane of ["paint", "glass"] as const) {
+      expect(carried(capped, lane), `${lane} of the capped`).toEqual([0.75]);
+      expect(carried(bare, lane), `${lane} of the bare`).toEqual([0]);
+    }
+    capped.setStandingSnow(0.25);
+    draw([capped, bare]);
+    expect(carried(capped, "paint"), "blown down").toEqual([0.25]);
   });
 });
 

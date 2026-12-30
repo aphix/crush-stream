@@ -11,6 +11,7 @@ import { windowBoxPlacements, type SillWindow } from "./facade-window-boxes.ts";
 import { FACADE_HOMES, FACADE_HOMES_FRAME, FACADE_HOMES_VERTEX, facadeHomesSeedGlsl, facadeShareGlsl } from "./facade-homes.ts";
 import { GLASS_ALPHA_BELOW, makeKitTextures, type KitTextures } from "./facade-kit-atlas.ts";
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
+import { standSnowOn } from "../vehicle/standing-snow.ts";
 import { FACADE_CUT_GLSL, FACADE_GLOW, FACADE_OPEN_AT, FACADE_OPEN_UNIFORM, facadeOpenLoop } from "./facades.ts";
 
 /**
@@ -93,7 +94,7 @@ function makeKitMaterial(textures: KitTextures): THREE.MeshStandardMaterial {
     roughness: KIT_ROUGHNESS,
     metalness: KIT_METALNESS,
   });
-  return patchMaterial(material, {
+  patchMaterial(material, {
     glsl: (shader) => {
       shader.uniforms.facadeGlow = FACADE_GLOW;
       shader.uniforms.facadeOpenAt = FACADE_OPEN_AT;
@@ -114,6 +115,7 @@ function makeKitMaterial(textures: KitTextures): THREE.MeshStandardMaterial {
     key: () => "facade-kit",
     node: KIT_NODE_PATCH,
   });
+  return standSnowOn(material, "house");
 }
 
 function makeRailMaterial(textures: KitTextures): THREE.MeshStandardMaterial {

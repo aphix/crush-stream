@@ -85,8 +85,10 @@
   ],
   "scatter": [
     { "prefab": "tree", "count": 140, "near": 6, "far": 70, "seed": 23 },
-    { "prefab": "rock", "count": 24, "near": 4, "far": 50, "seed": 5 }
+    { "prefab": "rock", "count": 24, "near": 4, "far": 50, "seed": 5 },
+    { "prefab": "tree", "drawn": true, "count": 600, "near": 30, "far": 70, "apart": 4, "seed": 24, "scaleMin": 0.9, "scaleMax": 1.6 }
   ],
+  "scenery": { "trees": ["pine", "pine", "pine", "birch", "pine", "pine", "linden"] },
   "environment": {
     "sky": "#b9c7d3",
     "fog": 0.0032,

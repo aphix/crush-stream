@@ -24,8 +24,8 @@ export const PHONE_POOL: LampPool = { spots: 2, tails: 2 };
 /** The pool a device links its programs with: the full one on a desktop or with `?lamps=full` (the A/B arm), else the phone's (every lit fragment loops over every light). */
 export const lampPoolFor = (desktop: boolean, lampsParam: string | null): LampPool => (desktop || lampsParam === "full" ? FULL_POOL : PHONE_POOL);
 
-/** Headlamp spot (exported for the fade tests: a lamp at weight 1 shows `intensity`). */
-export const HEAD = { color: 0xfff1d8, intensity: 40, distance: 22, angle: 0.5, penumbra: 0.55, decay: 2 };
+/** Headlamp spot (exported for the fade tests: a lamp at weight 1 shows `intensity`). Its light falls off with the distance, not its square: a real beam is aimed, most of it far down the road, and this one is as bright as a square law's 40 at 3 m and four times that at 10. */
+export const HEAD = { color: 0xfff1d8, intensity: 14, distance: 60, angle: 0.5, penumbra: 0.55, decay: 1 };
 /** A tail lamp lights only the half-space behind its lens (a 90° cone): as a point light it reached forward through the glass into the
  *  cabin and over the bed floor, a red glow the references never show. */
 const TAIL = { color: 0xff2414, intensity: 0.5, distance: 2.5, decay: 2, angle: Math.PI / 2, penumbra: 0.3 };
@@ -34,9 +34,11 @@ const TAIL = { color: 0xff2414, intensity: 0.5, distance: 2.5, decay: 2, angle: 
  *  bar's side, dipped `dip` rad, its cone `angle` rad: down to `dip + angle` (about 70°) below the level, short of the roof's footprint,
  *  so it never reaches the cabin under the roof (no lamp casts a shadow). Pointed straight down, it washed the seats blue and red. */
 const SIREN = { red: 0xff1810, blue: 0x2848ff, intensity: 3, distance: 8, out: 0.8, dip: 0.6, angle: 0.6 };
-/** Headlamp aim: a point AIM m ahead dipped DIP m (≈5°), so the beam pools on the road. */
+/** How far (m) a headlamp reaches in the city: no lamp casts a shadow, so a longer beam lights the streets behind the houses. */
+export const STREET_REACH = 22;
+/** Headlamp aim: a point AIM m ahead dipped DIP m (≈3°), so the beam meets the road some 13 m ahead. */
 const AIM = 10;
-const DIP = 0.9;
+const DIP = 0.55;
 /** The tail cone's apex sits this far (m) behind the lamp's seat on the skin, so the lens and the skin round it face away from it. */
 const TAIL_SINK = 0.02;
 /** Glow sprite world size (m). */
@@ -62,13 +64,13 @@ const GLOW_FACE = [-0.1, 0.35] as const;
  *  long; a tail lamp's is a TAIL_POOL m square straight back. Colours are the additive peak at full opacity (the sprite's alpha shapes it);
  *  none is drawn beyond POOL_FAR_SQ (m², from the camera). */
 const POOL_LEN = 0.75;
-const POOL_MAX = 6;
+const POOL_MAX = 10;
 const POOL_WIDTH = 0.65;
 const TAIL_POOL = 1.6;
 const POOL_LIFT = 0.02;
 const POOL_FAR_SQ = 80 * 80;
 /** Exported for the fade tests: a lamp at weight 1 shows a spot of `HEAD.intensity`; at weight 0 a decal of this colour. Tuned so a
- *  decal's ground luminance (summed over the pool, top-down at night) matches the real light's: spot 40 on a dark road is a dim, short pool. */
+ *  decal's ground luminance (summed over the pool, top-down at night) matched the short beam a headlamp had: the longer one lights more road than its decal shows. */
 export const POOL_HEAD = [0.033, 0.028, 0.02] as const;
 const POOL_TAIL = [0.019, 0.0015, 0.0008] as const;
 /**
@@ -259,6 +261,8 @@ export class LampLights {
    * Drawn only. Night until set: the pool's lit behaviour is night's.
    */
   night = true;
+  /** How far (m) the headlamps reach. */
+  reach = HEAD.distance;
   /** Fake pools: one instanced ground decal for every head and tail lamp, at (1 − weight) of its colour. */
   readonly pools: THREE.InstancedMesh;
   /** This frame's head and tail lamps: world seat and axis (6 floats each), kind (1 head), fade state and lamp index, target weight, rank score and brightness (`TAIL_RUNNING` for a tail off the brakes). */
@@ -534,6 +538,7 @@ export class LampLights {
       s.target.position.copy(_pos).addScaledVector(_dir, AIM);
       s.target.position.y -= DIP;
       s.intensity = HEAD.intensity * w;
+      s.distance = this.reach;
       return;
     }
     const l = this.tailSpots[j]!;
@@ -556,7 +561,7 @@ export class LampLights {
    * Pool instance `k` for stashed lamp `s` at opacity `a` (its colour scaled by it): a flat quad on the ground, its near edge at the lamp's foot and its far edge where the
    * beam has faded. A headlamp's runs along the spot's own aim (`AIM`, `DIP`) to where the beam meets the ground, a tail lamp's
    * straight back. Returns the next free instance (`k` when the lamp has no ground to light).
-   * ponytail: one flat quad at the ground height under the beam's end; on a steep slope its near end floats or sinks.
+   * ponytail: one flat quad at the ground height under its own far end; on a steep slope its near end floats or sinks.
    */
   private addPool(k: number, s: number, a: number): number {
     const st = this.stash;
@@ -585,11 +590,11 @@ export class LampLights {
       const ry = dy * AIM - DIP;
       if (ry > -0.01) return k;
       const t = (h0 - py) / ry;
-      const reach = flat * AIM * t;
-      if (reach < 0.5 || reach > HEAD.distance) return k;
-      const g = ground.heightAt(px + dx * AIM * t, pz + dz * AIM * t, h0 + 0.5);
+      const met = flat * AIM * t;
+      if (met < 0.5 || met > this.reach) return k;
+      len = Math.min(POOL_MAX, POOL_LEN * met);
+      const g = ground.heightAt(px + fx * len, pz + fz * len, h0 + 0.5);
       if (g !== NO_FLOOR) y = g;
-      len = Math.min(POOL_MAX, POOL_LEN * reach);
       wid = POOL_WIDTH * len;
     } else if (flat < 0.3) return k;
     const m = this.pools.instanceMatrix.array as Float32Array;

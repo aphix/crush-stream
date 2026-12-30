@@ -1,7 +1,6 @@
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { MAT } from "../kernel/material-ids.ts";
 import { PARK, PARK_BLOCK } from "../world/openworld/openworld-constants.ts";
 import { openWorldCourse } from "../world/openworld/openworld-course.ts";
@@ -16,7 +15,7 @@ import { PREFAB } from "../world/constants.ts";
 import { propColliders, type Placed } from "../world/placements.ts";
 import { TREE_SCALE } from "../world/scenery.ts";
 import { plainMaterials } from "./prefab-materials.test-util.ts";
-import { cyl, painted, type Piece } from "./prefab-pieces.ts";
+import type { Piece } from "./prefab-pieces.ts";
 import { LEAF_CELLS } from "./leaf-atlas.ts";
 import { prefabParts } from "./prefabs.ts";
 import { PropTumble } from "./prop-tumble.ts";
@@ -57,26 +56,11 @@ const placed = allPlaced.filter((tree) => !treeOf(tree)!.kind.startsWith("park")
 const parkPlaced = allPlaced.filter((tree) => treeOf(tree)!.kind.startsWith("park"));
 const skins = [...new Set(allPlaced.map((tree) => treeOf(tree)!.skin))];
 
-/** What the street trees were before kinds: a trunk and two cones of conifer leaves. */
-function conifer(): Float32Array {
-  const pieces: Piece[] = [
-    [cyl(0.15, 0.24, -0.2, 2.0, 5, true), 0, MAT.TREE_BARK],
-    [new THREE.ConeGeometry(1.6, 3.8, 6).translate(0, 3.3, 0), 0, MAT.CONIFER_FOLIAGE],
-    [new THREE.ConeGeometry(1.05, 3.0, 6).translate(0, 5.5, 0), 0, MAT.CONIFER_FOLIAGE],
-  ];
-  return painted(pieces).getAttribute("position").array as Float32Array;
-}
-
 describe("given a tree with no street style", () => {
-  it("when it is drawn, then its parts are the trunk and two cones it always had, whatever skin or none asks, and no placement of another course names a street tree", () => {
-    const today = conifer();
-    const material = new THREE.MeshBasicMaterial();
-    for (const parts of [prefabParts(PREFAB.tree, plainMaterials(material)), prefabParts(PREFAB.tree, plainMaterials(material), null)]) {
-      expect(parts.length).toBe(1);
-      expect(firstMismatch(parts[0]!.geometry.getAttribute("position").array, today)).toBeUndefined();
-    }
+  it("when it is asked for as a street tree, then it is none (a course's own look draws it), nor is a building that carries a street tree's style", () => {
     for (const style of [undefined, "rowbrick", "street-tree"]) expect(treeOf({ prefab: PREFAB.tree, style })).toBeNull();
     expect(treeOf({ prefab: PREFAB.building, style: placed[0]!.style })).toBeNull();
+    expect(treeOf(placed[0]!), "control: a street tree is one").not.toBeNull();
   });
 });
 
