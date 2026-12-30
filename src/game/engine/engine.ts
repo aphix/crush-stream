@@ -154,6 +154,7 @@ import { Corkscrew } from "../scenes/corkscrew.ts";
 import { TraceRecorder } from "./engine-trace.ts";
 import { snapshotAiCar } from "../match/derby.ts";
 import { LampLights, lampPoolFor } from "../vehicle/lamp-lights.ts";
+import { StreetLampLight } from "../vehicle/street-lamps.ts";
 import { applyDrive, carRuns, COAST, idleDrive, type DriveInput } from "../vehicle/car-drive.ts";
 import { applyAiDrive } from "../ai/input-fade.ts";
 import { makeDerbyArena, WinnerSpot } from "../scenes/derby-arena.ts";
@@ -712,6 +713,7 @@ export class CrashEngine extends EngineGarage {
     this.scene.add(this.playerShots.group, this.handGun, this.heldArt.group);
     this.scene.add(this.remoteGuns.group);
     this.handGun.visible = false;
+    if (this.webgpu !== null) this.scene.add(new StreetLampLight());
     // Four body lamps per car plus at most one lit siren (the ambulance two); a phone links the lean pool (`lampPoolFor`). Fixed here, before the programs
     // link: a light-count change relinks every lit shader.
     this.lampLights = new LampLights(this.scene, MAX_CARS * 5 + 1, lampPoolFor(desktop, new URLSearchParams(window.location.search).get("lamps")), this.webgpu !== null);

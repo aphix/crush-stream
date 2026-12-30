@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { glslFloat, perturbedNormalGlsl } from "./car-finish.ts";
 import { MAT, MATERIALS, type MaterialFamily, type MaterialId } from "../kernel/material-ids.ts";
 import { NodePatch, patchMaterial } from "./material-seam.ts";
+import { lightByStreetLamps } from "./street-lamps.ts";
 import { LATTICE_HASH_GLSL, SNOW_DRIFTS, SNOW_HEIGHT_GLSL, SNOW_LOOK, SNOW_RELIEF, SNOW_RELIEF_FRAGMENT, SNOW_SURFACE_GLSL } from "./snow-relief.ts";
 
 /** The WebGPU half of `tagMaterial` (`vehicle/material-class-nodes.ts`). */
@@ -317,6 +318,7 @@ export function tagMaterial<T extends THREE.MeshStandardMaterial>(material: T, i
         .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>${MATERIAL_NORMAL_FRAGMENT}`)
         .replace("#include <aomap_fragment>", SNOW_FILLS_CRACKS)
         .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.directSpecular *= materialSpecular(MATERIAL_DIRECT[materialClass]);\nreflectedLight.indirectSpecular *= materialSpecular(worldEnvShare(MATERIAL_ENV[materialClass], roughnessFactor, materialWetK));\nreflectedLight.indirectSpecular *= 1.0 - SNOW_DULLS * materialSnowK;");
+      lightByStreetLamps(shader);
     },
     key: (previous) => `${previous()}|surf`,
     node: SURFACE_NODE_PATCH,

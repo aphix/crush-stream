@@ -11,6 +11,7 @@ import { windowBoxPlacements, type SillWindow } from "./facade-window-boxes.ts";
 import { FACADE_HOMES, FACADE_HOMES_FRAME, FACADE_HOMES_VERTEX, facadeHomesSeedGlsl, facadeShareGlsl } from "./facade-homes.ts";
 import { GLASS_ALPHA_BELOW, makeKitTextures, type KitTextures } from "./facade-kit-atlas.ts";
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
+import { lightByStreetLamps } from "../vehicle/street-lamps.ts";
 import { FACADE_CUT_GLSL, FACADE_GLOW, FACADE_OPEN_AT, FACADE_OPEN_UNIFORM, facadeOpenLoop } from "./facades.ts";
 
 /**
@@ -110,6 +111,7 @@ function makeKitMaterial(textures: KitTextures): THREE.MeshStandardMaterial {
           "#include <emissivemap_fragment>",
           `#include <emissivemap_fragment>\nfloat kitShare = ${facadeShareGlsl(WINDOW_LIT_SHARE.toFixed(2))};\ntotalEmissiveRadiance *= smoothstep(vKitSeed * 0.7, vKitSeed * 0.7 + 0.2, facadeGlow) * step(fract(vKitSeed * 7.3), kitShare) * step(0.0001, kitShare);`,
         );
+      lightByStreetLamps(shader);
     },
     key: () => "facade-kit",
     node: KIT_NODE_PATCH,
