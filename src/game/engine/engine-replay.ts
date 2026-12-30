@@ -11,6 +11,7 @@ import { DRAFT } from "../match/session.ts";
 import { makeSnapshot, readSnapshot, Reader, type Snapshot } from "../net/codec.ts";
 import { carLayout } from "../net/car-pose.ts";
 import { type CourseKey, readCourseKey } from "../net/course-key.ts";
+import { CrowdBetween, squadTable } from "../present/crowd-between.ts";
 import { foldHeading } from "../present/shot-cam.ts";
 import type { PoseBlend } from "../present/pose-blend.ts";
 import { newWorld, settleStep, stepWorld, type World } from "./world-step.ts";
@@ -58,9 +59,6 @@ const _push = new THREE.Vector3();
  * (1/240–1/114 s of clip time each; the reel plays the hit at about 1/30 of that), so a frame mostly lands inside a
  * step: `present` draws the cars between the last step's before and after.
  */
-/** A guard further than this (m) from where he was a step before did not run there. */
-const SQUAD_PUT = 0.5;
-
 export class ClipSim {
   readonly clip: HighlightClip;
   readonly cars: readonly DeformableCar[];
@@ -128,9 +126,8 @@ export class ClipSim {
   readonly squad: LawnGuard | null = null;
   private squadAt = 0;
   private readonly squadState = new Float32Array(0);
-  /** Every guard's x, then every guard's z, at the last run step's two ends: `present` draws them between, and the squad has the later back before it steps on. */
-  private squadFrom = new Float64Array(0);
-  private squadTo = new Float64Array(0);
+  /** The squad's places as a table, and what draws it between the last run step's two ends: it has its own back before it steps on. */
+  private readonly places: { readonly table: ReturnType<typeof squadTable>; readonly between: CrowdBetween } | null = null;
   private readonly squadEvent: SquadEvent = { kind: 0, a: 0, b: 0, c: 0 };
   /** The clip's cars by engine slot (a hole for every other car): what the squad aims at. */
   private readonly squadCars: DeformableCar[] = [];
@@ -213,8 +210,8 @@ export class ClipSim {
     if (clip.squad && spec && clip.squad.state.length === squadStateLength(spec.count)) {
       this.squad = new LawnGuard(spec, 0);
       this.squadState = new Float32Array(clip.squad.state.length);
-      this.squadFrom = new Float64Array(2 * spec.count);
-      this.squadTo = new Float64Array(2 * spec.count);
+      const table = squadTable(this.squad);
+      this.places = { table, between: new CrowdBetween(table) };
       for (const [j, c] of clip.cars.entries()) this.squadCars[c.slot] = cars[j]!;
     }
   }
@@ -321,24 +318,6 @@ export class ClipSim {
     this.squad!.follow(this.squadCars, h);
   }
 
-  private keepSquad({ guardX, guardZ }: LawnGuard): void {
-    this.squadTo.set(guardX);
-    this.squadTo.set(guardZ, guardX.length);
-  }
-
-  /** Every guard stands `u` of the way through the last run step (1: just where it left him); one it put somewhere else, coming out or back in, stands there. */
-  private standSquad({ guardX, guardZ }: LawnGuard, u: number): void {
-    const { squadFrom: from, squadTo: to } = this;
-    const count = guardX.length;
-    for (let i = 0; i < count; i++) {
-      const x = to[i]!;
-      const z = to[count + i]!;
-      const left = hypot2(x - from[i]!, z - from[count + i]!) > SQUAD_PUT ? 0 : 1 - u;
-      guardX[i] = x - (x - from[i]!) * left;
-      guardZ[i] = z - (z - from[count + i]!) * left;
-    }
-  }
-
   /** Prop `prop` is knocked off its spot, as `RaceField.knockTo` does for a keyframe's bits (a prop the course does not have is ignored). */
   private knockProp(prop: number): void {
     const bits = this.knockBits;
@@ -367,11 +346,11 @@ export class ClipSim {
     this.vipAt = 0;
     this.vipRide = this.vipSlot(this.clip.vip.start);
     if (this.squad) {
+      this.places!.between.giveBack(this.places!.table);
       this.squadState.set(this.clip.squad!.state);
       this.squadState[1] = this.squadSlot(this.squadState[1]!);
       this.squad.restore(this.squadState);
-      this.keepSquad(this.squad);
-      this.squadFrom.set(this.squadTo);
+      this.places!.between.keep(this.places!.table);
     }
     // The cars go back on the sim's own poses before they are respawned (a drawn pose written back after it would undo the respawn).
     this.blend.restore();
@@ -400,7 +379,7 @@ export class ClipSim {
    */
   advanceTo(until: number, deadline = Infinity): void {
     this.blend.restore();
-    if (this.squad) this.standSquad(this.squad, 1);
+    this.places?.between.giveBack(this.places.table);
     const { clip, cars } = this;
     const nc = cars.length;
     const saved = HANDLING.realism;
@@ -456,9 +435,8 @@ export class ClipSim {
       settleStep(cars, h, clip.bleed);
       this.fire(s);
       if (this.squad) {
-        this.squadFrom.set(this.squadTo);
+        this.places!.between.keep(this.places!.table);
         this.followSquad(s, h);
-        this.keepSquad(this.squad);
       }
       // A cluster opened by a kill: the struck car's drivetrain dying is the impact.
       const a = cars[clip.firstA]!;
@@ -486,7 +464,8 @@ export class ClipSim {
     const span = this.time - this.stepAt;
     const u = span > 1e-9 ? Math.min(1, Math.max(0, (until - this.stepAt) / span)) : 1;
     this.blend.present(this.cars, u);
-    if (this.squad) this.standSquad(this.squad, u);
+    this.places?.between.giveBack(this.places.table);
+    this.places?.between.show(this.places.table, u);
     this.heading.lerpVectors(this.headingFrom, this.headingTo, u).normalize();
   }
 

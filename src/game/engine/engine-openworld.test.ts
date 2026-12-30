@@ -12,6 +12,7 @@ import { SERVICE } from "../ai/civilians/litter-table.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { chestMet, LookRay, placeMet } from "../ai/civilians/civilian-look.ts";
 import { residentNameText } from "../ai/civilians/civilian-mood.ts";
+import { CrewPose } from "../ai/civilians/city-transit.ts";
 import { chestOver, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { SUBJECT } from "../ai/openworld-auto/auto-director.ts";
 import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
@@ -359,7 +360,11 @@ describe("given a host's screen of 60 frames a second over a sim of 80 steps", (
     director["ports"].stepShare = () => share;
     const read = (poses: CrowdPoses) => ({ x: poses.x.slice(), z: poses.z.slice(), yaw: poses.yaw.slice(), stride: poses.stride.slice(), feetY: poses.feetY.slice(), shown: poses.shown.slice() });
     type Read = ReturnType<typeof read>;
-    const tables = { people: { drawn: [] as Read[], poses: director["crowd"]!.poses }, cops: { drawn: [] as Read[], poses: director["law"]!.copPoses } };
+    const tables = { people: { drawn: [] as Read[], poses: director["crowd"]!.poses }, cops: { drawn: [] as Read[], poses: director["law"]!.copPoses }, medics: { drawn: [] as Read[], poses: director["medics"]!.poses } };
+    // The rubbish truck's man walks by the crowd's clock, as he does at a stop.
+    const collector = new CrewPose();
+    vi.spyOn(director["serviceCars"], "collector").mockImplementation((crowd) => Object.assign(collector, { x: 1.8 * crowd.crowdSeconds, walked: 1.8 * crowd.crowdSeconds }));
+    vi.spyOn(director["medics"]!["art"], "update").mockImplementation((poses) => void tables.medics.drawn.push(read(poses)));
     vi.spyOn(director["art"]!, "update").mockImplementation((poses) => void tables.people.drawn.push(read(poses)));
     vi.spyOn(director["law"]!["art"], "update").mockImplementation((poses) => void tables.cops.drawn.push(read(poses)));
     const aimed: Read[] = [];
@@ -372,10 +377,11 @@ describe("given a host's screen of 60 frames a second over a sim of 80 steps", (
         simmed += 1 / QUIET_HZ;
       }
       share = 1 - (simmed - frame / FRAME_HZ) * QUIET_HZ;
-      const stepped = [read(tables.people.poses), read(tables.cops.poses)];
+      const all = () => Object.values(tables).map(({ poses }) => read(poses));
+      const stepped = all();
       director.aimAuto(camera, NO_SOLIDS, 1 / FRAME_HZ, NO_ORBIT);
       director.frame(1 / FRAME_HZ);
-      left.push([...stepped, read(tables.people.poses), read(tables.cops.poses)]);
+      left.push([...stepped, ...all()]);
     }
     director.stop();
     return { tables, aimed, left };
@@ -396,9 +402,10 @@ describe("given a host's screen of 60 frames a second over a sim of 80 steps", (
 
   // mutation: sed -i 's/^    if (!client) this.crowdBetween?.show(crowd.poses, this.ports.stepShare());//' src/game/engine/engine-openworld.ts
   // mutation: sed -i 's/^      if (!client) this.copsBetween?.show(this.law.copPoses, this.ports.stepShare());//' src/game/engine/engine-openworld.ts
+  // mutation: sed -i '/^      if (!client) this.medicsBetween?.show(this.medics.poses, this.ports.stepShare());/d' src/game/engine/engine-openworld.ts
   // mutation: sed -i 's/^    if (people !== null) this.crowdBetween?.show(people, share);//' src/game/engine/engine-openworld.ts
   // mutation: sed -i 's/^    if (cops !== null) this.copsBetween?.show(cops, share);//' src/game/engine/engine-openworld.ts
-  it("when people and foot cops walk, then nine moves in ten of theirs are within 1 mm of the moves beside them, and the Auto camera aims by where they are drawn", () => {
+  it("when people, foot cops and the rubbish truck's man walk, then nine moves in ten of theirs are within 1 mm of the moves beside them, and the Auto camera aims by where they are drawn", () => {
     const { tables, aimed } = drawnFrames(90);
     for (const [who, { drawn }] of Object.entries(tables)) {
       const off = unevenness(drawn);
@@ -413,13 +420,15 @@ describe("given a host's screen of 60 frames a second over a sim of 80 steps", (
 
   // mutation: sed -i '/^    this.crowdBetween?.giveBack(crowd.poses);/d' src/game/engine/engine-openworld.ts
   // mutation: sed -i '/^      this.copsBetween?.giveBack(this.law.copPoses);/d' src/game/engine/engine-openworld.ts
-  it("when a frame has been drawn, then the people and the cops stand as the last step left them, bit for bit", () => {
+  // mutation: sed -i '/^      this.medicsBetween?.giveBack(this.medics.poses);/d' src/game/engine/engine-openworld.ts
+  it("when a frame has been drawn, then the people, the cops and the medics' table stand as the last step left them, bit for bit", () => {
     const { left, tables } = drawnFrames(30);
     let changed = 0;
-    for (const [frame, [people, cops, peopleAfter, copsAfter]] of left.entries()) {
+    for (const [frame, [people, cops, medics, peopleAfter, copsAfter, medicsAfter]] of left.entries()) {
       for (const key of ["x", "z", "yaw", "stride", "feetY"] as const) {
         expect(firstMismatch(peopleAfter![key], people![key]), `frame ${frame}: the people's ${key}`).toBeUndefined();
         expect(firstMismatch(copsAfter![key], cops![key]), `frame ${frame}: the cops' ${key}`).toBeUndefined();
+        expect(firstMismatch(medicsAfter![key], medics![key]), `frame ${frame}: the medics' ${key}`).toBeUndefined();
       }
       if (firstMismatch(tables.people.drawn[frame]!.x, people!.x) !== undefined) changed++;
     }

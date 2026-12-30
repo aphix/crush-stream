@@ -1,5 +1,5 @@
-import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { wrapPi } from "../kernel/scalar.ts";
+import type { LawnGuard } from "../scenes/lawn-guard.ts";
 
 /** Whoever goes further than this (m) in a step was put there: she stays where she stands, or she would slide across the street. */
 const PUT_M = 1;
@@ -7,31 +7,30 @@ const PUT_M = 1;
 const STRIDE_STEP = 1;
 
 /**
- * A table of people drawn between its last two sim steps, as the cars are (`PoseBlend`): the sim steps 80 times a second and a screen does not, so drawn where the last step left them runners go by fits
+ * A table of people (the crowd's, the foot cops', the medics', a lawn squad's) drawn between its last two sim steps, as the cars are (`PoseBlend`): the sim steps 80 times a second and a screen does not, so drawn where the last step left them runners go by fits
  * and starts. `keep` before each step, `show` before they are drawn, `giveBack` after: the next step starts from its own numbers, bit for bit.
  */
 export class CrowdBetween {
-  private readonly was: Record<Between, Float32Array>;
-  private readonly now: Record<Between, Float32Array>;
+  private readonly was: Columns;
+  private readonly now: Columns;
   private readonly wasShown: Uint8Array;
   private isShown = false;
 
   /** For the table `poses`, whose buffers hold the dogs' rows behind the people's. */
-  constructor(poses: CrowdPoses) {
-    const rows = poses.x.length;
-    this.was = blank(rows);
-    this.now = blank(rows);
-    this.wasShown = new Uint8Array(rows);
+  constructor(poses: PeopleTable) {
+    this.was = twin(poses);
+    this.now = twin(poses);
+    this.wasShown = new Uint8Array(poses.x.length);
   }
 
   /** `poses` as they stand before a step. */
-  keep(poses: CrowdPoses): void {
+  keep(poses: PeopleTable): void {
     copy(poses, this.was);
     this.wasShown.set(poses.shown);
   }
 
   /** Writes into `poses` where everybody is `share` (0 to 1) of the way through the last step. Who was hidden before it, or put somewhere by it, stays. */
-  show(poses: CrowdPoses, share: number): void {
+  show(poses: PeopleTable, share: number): void {
     if (!(share < 1)) return;
     copy(poses, this.now);
     this.isShown = true;
@@ -53,7 +52,7 @@ export class CrowdBetween {
   }
 
   /** `poses` as the last step left them again. */
-  giveBack(poses: CrowdPoses): void {
+  giveBack(poses: PeopleTable): void {
     if (!this.isShown) return;
     this.isShown = false;
     copy(this.now, poses);
@@ -62,11 +61,22 @@ export class CrowdBetween {
 
 type Between = "x" | "z" | "yaw" | "stride" | "feetY";
 
-function blank(rows: number): Record<Between, Float32Array> {
-  return { x: new Float32Array(rows), z: new Float32Array(rows), yaw: new Float32Array(rows), stride: new Float32Array(rows), feetY: new Float32Array(rows) };
+type Columns = Readonly<Record<Between, Float32Array | Float64Array>>;
+
+/** What `CrowdBetween` reads and writes of a table: `shown` is 0 for whoever is not drawn. */
+type PeopleTable = Columns & { readonly shown: Uint8Array };
+
+/** The lawn squad `guard` as such a table, over its own places. Its guards face where they run and stand on the ground: they have no turn, stride or height of their own. */
+export function squadTable(guard: LawnGuard): PeopleTable {
+  const none = new Float32Array(guard.mode.length);
+  return { x: guard.guardX, z: guard.guardZ, yaw: none, stride: none, feetY: none, shown: guard.mode };
 }
 
-function copy(from: Record<Between, Float32Array>, to: Record<Between, Float32Array>): void {
+function twin(table: Columns): Columns {
+  return { x: table.x.slice(), z: table.z.slice(), yaw: table.yaw.slice(), stride: table.stride.slice(), feetY: table.feetY.slice() };
+}
+
+function copy(from: Columns, to: Columns): void {
   to.x.set(from.x);
   to.z.set(from.z);
   to.yaw.set(from.yaw);

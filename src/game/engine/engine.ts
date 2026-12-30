@@ -2346,7 +2346,7 @@ export class CrashEngine extends EngineGarage {
     if (stepping) this.wheelFrame(wallDt, simDt, reelDt);
     if (this.race.active) {
       lapPart(PART.rest);
-      this.race.frame(this.playing && !held ? wallDt : 0, this.highlights.people);
+      this.race.frame(this.playing && !held ? wallDt : 0, this.highlights.people, this.pace.alpha);
       lapPart(PART.scenery);
       // A reel plays a clip, not the race: its finish is not this race's last lap.
       if (!this.highlights.playing) {

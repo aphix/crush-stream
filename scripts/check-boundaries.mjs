@@ -327,7 +327,7 @@ const HOT = {
   "src/game/ai/openworld-crime/flight.ts": ["plan", "fillDanger", "fearCopsInSight", "homeAhead", "hideAhead", "farCorner", "corner", "copGap", "backStepsOf", "isBackClear", "isCopWithin"],
   "src/game/ai/openworld-crime/crime-scene.ts": ["step", "findCopHits", "applyDueCopDowns", "applyDueSpared", "applyDueFootEvents", "liftHeard", "markHeardCops"],
   "src/game/engine/engine-openworld-law.ts": ["feedCops", "hearCopDowns", "hearSpared", "hearFootEvents", "feedFoot", "noteFooling", "nearestWalker", "hearShoves", "shoverOf", "hearRides", "writePoses", "dressHeard", "reportsStray"],
-  "src/game/engine/engine-openworld-medics.ts": ["feed", "writePoses", "placeCrew"],
+  "src/game/engine/engine-openworld-medics.ts": ["feed", "writePoses", "placeCrew", "place"],
   "src/game/engine/ambulance-crew.ts": ["step", "begin", "comeOut", "goThere", "passDoors", "keepOff", "seeToHer", "carry", "poseLitter", "getIn", "pose", "floorAt", "cameInAt"],
   "src/game/engine/city-works.ts": ["step", "work", "walk", "fetch", "standItUp", "writePose", "isFrightened", "isOnShift", "feed", "writePoses", "read", "mendUnseen", "sendOut", "hasDue", "nextJob", "goTo", "takeNext", "goBack", "mustFetch", "isStillSo"],
   "src/game/engine/engine-openworld-arrest-rides.ts": ["hear"],

@@ -39,7 +39,7 @@ function scene(across: number, along: number, up = 0, isThere = true) {
     crowd.step(seconds, [], true);
     crowd.poses.shown[victim] = 0;
     crew.step(state, cars, 0, victim, lies.x, lies.z, up, FRAME_SECONDS);
-    medics.frame(state, 0, 0, null as never, FRAME_SECONDS);
+    medics.place(state, FRAME_SECONDS);
   };
   return { crowd, medics, crew, victim, lies, lifts, step };
 }
