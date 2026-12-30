@@ -2,7 +2,7 @@ import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { HAND_LENGTH, restFits } from "./dummy-fit.ts";
 import { armOf, BELT_BOTTOM, BELT_OUT, BELT_TOP, fitted, FOOTPRINT_AT, hangingFit, legOf, LIMB_SIDES, seam, SUIT_HANG, TORSO_SIDES, torsoOf, trouserHem, TUCK, UNIFORM_HANG, type Take } from "./dummy-garments.ts";
 import { box, BOX_SIDES, surfaceY, surfaceZ, TUBE_SIDES } from "./dummy-loft.ts";
-import { BACK_FADE_WIDTH, BUILD, smooth, DRESS_SHOES, LEFT_ARM, LEFT_FOOT, LEFT_LEG, POLICE, RIGHT_ARM, RIGHT_FOOT, RIGHT_LEG, ROLE, SUITED, TORSO, UNIFORM, type Decal, type Fit, type Ring, type Shell } from "./dummy-rig.ts";
+import { BACK_FADE_WIDTH, BUILD, smooth, DRESS_SHOES, LEFT_ARM, LEFT_FOOT, LEFT_LEG, POLICE, RIGHT_ARM, RIGHT_FOOT, RIGHT_LEG, ROLE, SUITED, TIED, TORSO, UNIFORM, type Decal, type Fit, type Ring, type Shell } from "./dummy-rig.ts";
 import { lapelOutline, suitNeck } from "./dummy-lapel.ts";
 import { PRINT_CELL } from "./dummy-texture.ts";
 
@@ -335,20 +335,20 @@ export function uniformWear(build: number, fit: Fit): Shell[] {
   else {
     const hung = hangingFit(fit, SUIT_HANG);
     const kinds = build | SUITED;
-    shells.push(...suitNeck(build, hung), tie(hung, kinds), ...jacketSkirt(hung, kinds, build === BUILD.PORTLY ? 0 : 1), openingPanel(hung, kinds), ...shirtCuffs(hung, kinds), ...dressShoes(fit, hung, build | DRESS_SHOES));
+    shells.push(...suitNeck(build, hung), tie(hung, kinds | TIED), ...jacketSkirt(hung, kinds, build === BUILD.PORTLY ? 0 : 1), openingPanel(hung, kinds), ...shirtCuffs(hung, kinds), ...dressShoes(fit, hung, build | DRESS_SHOES));
   }
   return shells;
 }
 
 /** How a garment mark is finished: bump height (m, - a groove), colour multiplier, roundness (0 rect to 1 ellipse), border band (0 filled), a palette role painted over it (-1 none), the width at its bottom as a share of its top. */
-type Finish = { raise: number; shade: number; round?: number; edge?: number; paint?: number; taper?: number };
-const SEAM: Finish = { edge: 0.003, raise: -0.0006, shade: 0.6 };
-const STITCH: Finish = { raise: -0.0008, shade: 0.6 };
-const FLAP: Finish = { raise: 0.003, shade: 0.78 };
-const BUTTON: Finish = { round: 1, raise: 0.0015, shade: 0.55 };
+export type Finish = { raise: number; shade: number; round?: number; edge?: number; paint?: number; taper?: number };
+export const SEAM: Finish = { edge: 0.003, raise: -0.0006, shade: 0.6 };
+export const STITCH: Finish = { raise: -0.0008, shade: 0.6 };
+export const FLAP: Finish = { raise: 0.003, shade: 0.78 };
+export const BUTTON: Finish = { round: 1, raise: 0.0015, shade: 0.55 };
 
 /** A mark on the front (m, the man's rest frame: x across, y up). */
-const front = (x0: number, x1: number, y0: number, y1: number, finish: Finish): Decal => ({ face: "+z", x0, x1, y0, y1, round: 0, edge: 0, paint: -1, taper: 1, ...finish });
+export const front = (x0: number, x1: number, y0: number, y1: number, finish: Finish): Decal => ({ face: "+z", x0, x1, y0, y1, round: 0, edge: 0, paint: -1, taper: 1, ...finish });
 
 /** A uniform shirt's breast pocket on side `side` (+1 his left): its seam, a box pleat down its middle, a pointed flap and the flap's button, the badge resting just above the left one. */
 const POCKET_X = 0.09;
@@ -371,7 +371,7 @@ const PLACKET_BUTTONS = [1.38, 1.3, 1.22, 1.14];
 
 /** A uniform collar's point (m, his left; the right mirrored): a raised flap from the collar's foot down to its tip over the collarbone, edged by a seam, as the reference cop's spread collar. */
 const COLLAR_POINT = [0.014, 0.09, 1.36, 1.445] as const;
-function collarPoint(side: number): Decal[] {
+export function collarPoint(side: number): Decal[] {
   const [inner, outer, tip, foot] = COLLAR_POINT;
   const [x0, x1] = side > 0 ? [inner, outer] : [-outer, -inner];
   return [front(x0, x1, tip, foot, { ...FLAP, taper: 0 }), front(x0, x1, tip, foot, { ...SEAM, taper: 0 })];

@@ -47,7 +47,9 @@ export const SUITED = 8192;
 export const DRESS_SHOES = 16384;
 /** The police's own: the shoulder patch (a guard wears the cop's kit without it). */
 export const POLICE = 32768;
-export const OPTIONAL = WHISKERS | CAPPED | UNIFORM | BARE | SHADES | SHORT_SLEEVES | LONG_SLEEVES | BELTED | SNEAKERS | HEELS | SUITED | DRESS_SHOES | POLICE;
+/** A man's tie under his suit's collar. */
+export const TIED = 131072;
+export const OPTIONAL = WHISKERS | CAPPED | TIED | UNIFORM | BARE | SHADES | SHORT_SLEEVES | LONG_SLEEVES | BELTED | SNEAKERS | HEELS | SUITED | DRESS_SHOES | POLICE;
 export const EVERY_BUILD = BUILD.MAN | BUILD.WOMAN | BUILD.PORTLY | BUILD.GIRL;
 
 /** Whether a vertex of `kinds` is drawn on a slot with `flags`: `dollShown` in the shader, line for line. */

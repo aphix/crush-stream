@@ -10,7 +10,11 @@ import type { FigureStrike } from "../scenes/figure-strike.ts";
 import { sightWhere } from "../present/civilian-art.test-util.ts";
 import type { CrowdSight } from "../present/civilian-art.ts";
 import type { Place } from "../world/openworld/walk-graph.ts";
-import { BODY_COUNT, OpenWorldBodies, PLAYER_CLASS } from "./openworld-bodies.ts";
+import { dressOfPerson } from "../present/civilian-dress.ts";
+import type { DriverLook } from "../present/driver-look.ts";
+import { dressRow } from "../present/dummy-dress.ts";
+import { ROW_TEXELS } from "../present/dummy-rig.ts";
+import { BODY_COUNT, copyLook, OpenWorldBodies, PLAYER_CLASS } from "./openworld-bodies.ts";
 import { FakeBodyHost } from "./openworld-bodies.test-util.ts";
 
 const STEP = 1 / 30;
@@ -63,6 +67,29 @@ function world(places: readonly Place[] = [], sight: CrowdSight | null = null) {
 const strikeOn = (guard: number): FigureStrike => ({ guard, car: 0, x: 0, y: 0, z: 0, faceX: 0, faceZ: 1, vx: 0, vy: 0, vz: 8, wx: 0, wy: 0, wz: 0, loose: false });
 /** A building at the origin, 10 m deep along x and 6 m wide along z, with a door. */
 const HOUSE: Place = { kind: 0, name: "House", doorNode: 1, doorX: 0, doorZ: 3, yaw: 0, x: 0, z: 0, width: 6, depth: 10, storeys: 2, style: "rowbrick", sector: "" };
+
+/** The pose row `look` is drawn from, as text. */
+function drawnFrom(look: DriverLook): string {
+  const row = new Float32Array(ROW_TEXELS * 4);
+  dressRow(row, 0, false, look);
+  return row.join();
+}
+
+describe("given people dressed for the street, warm and in the cold", () => {
+  // mutation: sed -i '/^  to.accent = from.accent;/d' src/game/engine/openworld-bodies.ts
+  it("when each one's look is copied to the body or the player's row that stands for her, over whoever had it before, then she is drawn in the same clothes", () => {
+    const blank = (): DriverLook => ({ woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false });
+    const [own, copy] = [blank(), blank()];
+    const drawn = new Set<string>();
+    for (let i = 1; i <= 400; i++) {
+      dressOfPerson((Math.imul(i, 0x9e3779b1) >>> 0) & (2 ** 30 - 1), 0, i % 2 === 0 ? WINTER_WEAR : 0, 30, own);
+      copyLook(own, copy);
+      drawn.add(drawnFrom(own));
+      expect(drawnFrom(copy) === drawnFrom(own), `person ${i} in the same clothes`).toBe(true);
+    }
+    expect(drawn.size, "control: different clothes seen").toBeGreaterThan(300);
+  });
+});
 
 describe("given a 14-year-old walking by an eye", () => {
   // mutation: sed -i 's/poses.marks\[row\]!, poses.age\[row\]!, out);/poses.marks[row]!, 30, out);/' src/game/present/civilian-dress.ts
