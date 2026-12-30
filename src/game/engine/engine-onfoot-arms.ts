@@ -1,7 +1,6 @@
-import { PLAYER_PUNCH_COOLDOWN, PLAYER_PUNCH_LAND } from "../ai/civilians/civilian-constants.ts";
 import { detAtan2, hypot2 } from "../kernel/physics-core.js";
 import { PAD_BUTTON, type PadState, type TouchPad } from "../vehicle/gamepad.ts";
-import { isTasted } from "../world/openworld/held-items.ts";
+import { blowOf, isSwung, isTasted } from "../world/openworld/held-items.ts";
 
 export type WeaponId = "fists" | "pistol" | "shotgun" | "rifle" | "hook";
 /** A gun: its name, the speed (m/s) a hit adds to the part it lands on (a showcase click is 6), its range (m), rays a shot, the half-angle (rad) they scatter in, seconds between shots, whether a held fire repeats, the push (N·s) a ray gives a car and the speed (m/s) it knocks a prop at. */
@@ -44,7 +43,7 @@ type ArmsHost = {
 
 /** A trigger past this is pulled. */
 const TRIGGER_PULLED = 0.5;
-/** With no aim on a touch screen, Fire held this long (s) throws what a tap would sip from. */
+/** With no aim on a touch screen, Fire held this long (s) throws what a tap would sip from or swing. */
 const TOUCH_THROW_S = 0.4;
 /** The wheel control (LB, Tab) held this long (s) opens the weapon wheel; a shorter press is a tap. */
 const WHEEL_HOLD_S = 0.2;
@@ -74,7 +73,7 @@ export class OnFootArms {
   private tookCapture = false;
   private cooldown = 0;
   private landIn = -1;
-  /** How long (s) a finger has been on Fire with something to sip from in hand, -1 for none. */
+  /** How long (s) a finger has been on Fire with something to sip from or to swing in hand, -1 for none. */
   private touchFor = -1;
   private padFire = false;
   private padAim = false;
@@ -119,7 +118,7 @@ export class OnFootArms {
     const touched = (touch.held & (1 << PAD_BUTTON.rt)) !== 0;
     const fire = live && (pad.rt > Math.max(TRIGGER_PULLED, touch.gas, -touch.y) || touched);
     if (fire && !this.padFire) {
-      if (touched && isTasted(this.host.held())) this.touchFor = 0;
+      if (touched && (isTasted(this.host.held()) || isSwung(this.host.held()))) this.touchFor = 0;
       else this.press();
     }
     if (!fire && this.padFire) {
@@ -274,13 +273,14 @@ export class OnFootArms {
     return this.weapon !== "fists";
   }
 
-  /** One shot of the weapon in hand. Fists: a punch, when the last one is done. */
+  /** One shot of the weapon in hand. Fists, or something to swing: a blow, when the last one is done. */
   private fire(): void {
     if (this.cooldown > 0 || this.host.use(this.aiming)) return;
     if (this.weapon === "fists") {
       if (!this.host.punch()) return;
-      this.cooldown = PLAYER_PUNCH_COOLDOWN;
-      this.landIn = PLAYER_PUNCH_LAND;
+      const { every, land } = blowOf(this.host.held());
+      this.cooldown = every;
+      this.landIn = land;
       return;
     }
     if (this.weapon === "hook") {

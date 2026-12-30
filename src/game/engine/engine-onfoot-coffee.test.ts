@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { tickAt } from "../ai/civilians/civilian-clock.ts";
-import { DECISION_HZ, NEED, PLAYER_PUNCH_LAND, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
+import { DECISION_HZ, NEED, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
 import { claimStand } from "../ai/civilians/society-seats.ts";
 import { stageResident } from "../ai/civilians/society.test-util.ts";
 import { detCos, detSin } from "../kernel/physics-core.js";
 import { activeGround } from "../world/ground.ts";
-import { HELD } from "../world/openworld/held-items.ts";
+import { FIST, HELD } from "../world/openworld/held-items.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 
 const LINK = "#scene=openworld&seed=beef";
@@ -108,7 +108,7 @@ describe("given him on foot at the counter of a coffee shop", () => {
     expect(swung, "swings of his arm meanwhile").not.toHaveBeenCalled();
     expect(hud().thing?.use, "what fire does with an empty one").toBe("Throw");
     fire();
-    rig.run(PLAYER_PUNCH_LAND + 2 * FRAME);
+    rig.run(FIST.land + 2 * FRAME);
     expect(hands().held, "the empty cup, fire pressed once more").toBe(HELD.none);
     expect(swung, "swings of his arm").toHaveBeenCalledTimes(1);
     swung.mockRestore();
