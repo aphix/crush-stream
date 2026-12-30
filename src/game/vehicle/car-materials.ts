@@ -459,6 +459,8 @@ const glassByLook = new Map<string, THREE.MeshStandardMaterial>();
 export const PRIVACY_SHADE = 0.3;
 /** A privacy pane's floor opacity: its tint alone still let ~28% of the cabin through, so the reference's black rear glass read clear. */
 export const PRIVACY_OPACITY = 0.93;
+/** How solid a whole pane, and a privacy one, is from inside the car: its dark tint is how a dim cabin looks from the street, not how the street looks from the seat. */
+export const GLASS_INSIDE = { clear: 0.16, privacy: 0.45 } as const;
 /** A matte privacy pane's roughness: the reference SUV's quarter glass reads a dark blur, not the sky's sharp mirror. */
 export const MATTE_GLASS_ROUGHNESS = 0.4;
 
@@ -467,6 +469,12 @@ const GLASS_MATERIAL = { base: MAT.GLASS_CLEAR, frit: MAT.GLASS_FRIT, privacy: M
 
 /** The WebGPU half of `withGlassTone`: a glass vertex's frit, privacy and matte tones (`vehicle/car-nodes.ts`). */
 export const GLASS_NODE_PATCH = new NodePatch("withGlassTone");
+
+/** A pane's back is its inside: there it clears to `GLASS_INSIDE` (its frit stays), its reflection held up by as much. A cracked pane (`map`) is clear already, and its cracks show from both sides. */
+const GLASS_FROM_INSIDE = {
+  opacity: `float glassSolid = diffuseColor.a;\n#ifndef USE_MAP\nif (!gl_FrontFacing) diffuseColor.a = mix(mix(${glslFloat(GLASS_INSIDE.clear)}, ${glslFloat(GLASS_INSIDE.privacy)}, privacy), glassSolid, vGlassTone.x);\n#endif`,
+  gleam: "#ifndef USE_MAP\nfloat glassGleam = max(1.0, glassSolid / diffuseColor.a);\nreflectedLight.directSpecular *= glassGleam;\nreflectedLight.indirectSpecular *= glassGleam;\n#endif",
+};
 
 /** Per-vertex glass tone (`GLASS_ATTRIBUTE`): x 1 black frit, y 1 privacy (darker by `PRIVACY_SHADE`, opacity floored before the crack map multiplies alpha, as `material.opacity` was), y `MATTE_PRIVACY` matte privacy (rougher too); 0 on a mesh without one. */
 function withGlassTone<T extends THREE.MeshStandardMaterial>(m: T): T {
@@ -480,12 +488,13 @@ function withGlassTone<T extends THREE.MeshStandardMaterial>(m: T): T {
         .replace("#include <common>", "#include <common>\nvarying vec2 vGlassTone;")
         .replace(
           "#include <map_fragment>",
-          `float privacy = min(vGlassTone.y, 1.0);\ndiffuseColor.a = max(diffuseColor.a, privacy * ${glslFloat(PRIVACY_OPACITY)});\n#include <map_fragment>\ndiffuseColor.rgb *= 1.0 - max(vGlassTone.x, privacy * (1.0 - ${glslFloat(PRIVACY_SHADE)}));`,
+          `float privacy = min(vGlassTone.y, 1.0);\ndiffuseColor.a = max(diffuseColor.a, privacy * ${glslFloat(PRIVACY_OPACITY)});\n${GLASS_FROM_INSIDE.opacity}\n#include <map_fragment>\ndiffuseColor.rgb *= 1.0 - max(vGlassTone.x, privacy * (1.0 - ${glslFloat(PRIVACY_SHADE)}));`,
         )
         .replace(
           "#include <roughnessmap_fragment>",
           `#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, ${glslFloat(MATTE_GLASS_ROUGHNESS)}, clamp(vGlassTone.y - 1.0, 0.0, 1.0));`,
-        );
+        )
+        .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>\n${GLASS_FROM_INSIDE.gleam}`);
     },
     key: () => "car-glass-tone",
     node: GLASS_NODE_PATCH,
