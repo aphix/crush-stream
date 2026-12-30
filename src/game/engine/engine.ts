@@ -186,6 +186,8 @@ const REPORT_PICTURE_QUALITY = 0.8;
  *  ≈0.9 m the sun throws the roof's shadow, so an off-screen car's shadow is never stale either. */
 const LOD_RADIUS = 3.5;
 /** The garage's roller door is in nobody's way from this far up (0 to 1): a truck's cab clears it. */
+/** The boost's blur only runs while the game does at more than this share of real time: a second of boost would smear a whole slow-motion shot. */
+const BOOST_ZOOM_RATE = 0.5;
 const GARAGE_DOOR_PASSES = 0.85;
 /** The hook of the tow truck's arm and the towing eye of any car, in the car's own frame (m): just past the truck's tail, or the two bodies touch before the cable is wound in, and no farther, or the car swings and turns over. */
 const TOW_ARM = { y: 1.75, z: -2.75 } as const;
@@ -2329,7 +2331,7 @@ export class CrashEngine extends EngineGarage {
       this.stepDerby(simDt);
       this.seat.step(simDt);
       const watched = this.watchedCar();
-      this.cine.update(wallDt, simDt, cars, this.followedCar(), this.seat.mode === "drive", this.net.client, this.boostZoom ? watched : null, watched);
+      this.cine.update(wallDt, simDt, cars, this.followedCar(), this.seat.mode === "drive", this.net.client, this.boostZoom && this.clock.timeScale > BOOST_ZOOM_RATE ? watched : null, watched);
       lapPart(PART.fx);
       if (this.derbyMode) {
         const boosts = this.derby.consumeBoosts();
