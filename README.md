@@ -126,6 +126,10 @@ On WSL2, open `http://localhost:8080/` in the Windows browser. Start Vite throug
 run it through `scripts/with-app-env.mjs`. `npm run build` then `npm run preview:restart` serves the built output on
 `127.0.0.1:8081`; `npm run preview:stop` stops it.
 
+**Save a moment.** On a local server press **F8**, hold **Back** on the pad, or tap **Last 10 s**: the last ten seconds go to
+`.bench/captures/<time>-<mode>-<id>.json` (git ignores it; the server prints the name). `node scripts/last-ten.mjs <file>` says what is in it and
+replays it without a screen; `node scripts/headless-frame.mjs --clip <file> --at 4 --out shot.png` draws second 4 of it.
+
 ## Checks
 
 | Command | What it does |

@@ -23,8 +23,10 @@ import { purposeNow } from "../ai/civilians/civilian-leg.ts";
 import { MARK, marksWord } from "../ai/civilians/civilian-marks.ts";
 import { historyLines, moodOf, residentFirstName, residentNameText } from "../ai/civilians/civilian-mood.ts";
 import { EVENT_CODE, MOOD_WORDS, PURPOSE_LABELS, jobTitleText } from "../ai/civilians/civilian-names.ts";
+import { holderOf, learnerOf, learnsOf, roleOf, tells } from "../ai/civilians/civilian-roles.ts";
 import { ageOf, residentName, type CityState, type WeighedOption } from "../ai/civilians/civilian-state.ts";
-import { newAppointmentSlot, nextAppointment } from "../ai/civilians/civilian-story.ts";
+import { newAppointmentSlot } from "../ai/civilians/civilian-story.ts";
+import { nextAppointment } from "../ai/civilians/society-appointments.ts";
 import { TRAIT, traitOf } from "../ai/civilians/civilian-traits.ts";
 import { homeLeaveTick, isTooLateFor } from "../ai/civilians/civilian-plan.ts";
 import { lastDecisionTick, weighLastDecision } from "../ai/civilians/civilian-weighed.ts";
@@ -35,15 +37,19 @@ import { PLACE_KIND } from "../world/openworld/walk-graph.ts";
 import { carSeatOf } from "../ai/civilians/society-cars.ts";
 import { areChildrenAlone } from "../ai/civilians/society-children.ts";
 import { isDogWaiting } from "../ai/civilians/society-dog-walks.ts";
+import { radioRole } from "../ai/civilians/feed-signs.ts";
+import { isMourning } from "../ai/civilians/society-family.ts";
+import { successionOf } from "../ai/civilians/society-heirs.ts";
 import { shiftStartOf } from "../ai/civilians/society-hours.ts";
 import { isOnWhim, optionName, optionText } from "../ai/civilians/society-ideas.ts";
+import { showWords, sideOf } from "../ai/civilians/society-radio.ts";
 import { INTERACTIONS } from "../ai/civilians/society-table.ts";
 import type { ThoughtNow } from "../present/minds/ask-log.ts";
 import type { MindNeedleHud } from "./needle-report.ts";
 import { fmtClock12 } from "./race-clock.ts";
 
-/** The label over one person's head: who and how she feels, why and where, what she does; and her thought, when she has had one this hour. */
-export type HeadHud = { id: number; lines: string[]; thought: ThoughtNow | null };
+/** The label over one person's head: who she is, and one plain line: her thought, when she has had one this hour, else what she does and where. */
+export type HeadHud = { id: number; name: string; line: string };
 
 /** A bar of the debug panels, 0..1. */
 export type LevelHud = { label: string; level: number };
@@ -129,8 +135,9 @@ function doingText(subject: Subject): string {
 }
 
 export function headOf(subject: Subject, thought: ThoughtNow | null): HeadHud {
-  const { state, resident, tick } = subject;
-  return { id: resident, lines: [`${residentFirstName(state, resident)}, ${MOOD_WORDS[moodOf(state, resident, tick)]!}`, whyText(subject), doingText(subject)], thought };
+  const { state, resident } = subject;
+  const place = state.map.places[intAt(state, resident, RESIDENT_INT.place)]!.name;
+  return { id: resident, name: residentFirstName(state, resident), line: thought?.text ?? `${doingText(subject)}, ${isUnderWay(subject) ? "on the way to" : "at"} ${place}` };
 }
 
 function jobText({ state, resident, tick }: Subject): string {
@@ -157,7 +164,8 @@ function homeText({ state, resident }: Subject): string {
 }
 
 function marksText({ state, resident, tick }: Subject): string | null {
-  const word = marksWord(state, resident, tick);
+  // Mourning is told by her clothes only once she has changed out of sight; the panel says it at once.
+  const word = marksWord(state, resident, tick) | (isMourning(state, resident, tick) ? MARK.mourning : 0);
   // The cast holds: Object.keys lists exactly the table's keys.
   const shown = (Object.keys(MARK) as (keyof typeof MARK)[]).filter((mark) => (word & MARK[mark]) !== 0);
   return shown.length === 0 ? null : shown.map((mark) => MARK_WORDS[mark]).join(", ");
@@ -215,6 +223,30 @@ function shiftText({ state, resident }: Subject): string | null {
   return `shift from ${fmtClock12(shiftStartOf(state, resident) * MINUTES_PER_GAME_HOUR)} at ${state.map.places[work]!.name}`;
 }
 
+/** The story she has or learns, and with whom. */
+function storyText({ state, resident }: Subject): string | null {
+  const role = roleOf(state, resident);
+  const learns = learnsOf(state, resident);
+  const what = (story: number): string => successionOf(state, story)?.what ?? "a story";
+  if (learns !== NO_PLACE) return `learning ${what(learns)}${withWhom(state, holderOf(state, learns), "from")}`;
+  if (role === NO_PLACE || successionOf(state, role) === null) return null;
+  return `has ${what(role)}${withWhom(state, learnerOf(state, role), "and is teaching")}`;
+}
+
+function withWhom(state: CityState, other: number, how: string): string {
+  return other === NO_PLACE ? "" : ` ${how} ${residentNameText(state, other)}`;
+}
+
+/** Where she stands on the pirate radio; whoever does the show, what it is. */
+function radioText({ state, resident, tick }: Subject): string | null {
+  const role = radioRole(state);
+  if (role === NO_PLACE) return null;
+  if (tells(state, resident, role)) return `plays ${showWords(state, resident)}`;
+  const host = holderOf(state, role);
+  const side = host === NO_PLACE ? 0 : sideOf(state, resident, host, dayOf(tick, state.startHour));
+  return side === 0 ? null : side > 0 ? "for it" : "against it: it costs sleep";
+}
+
 function appointmentText({ state, resident, tick }: Subject): string | null {
   const slot = newAppointmentSlot();
   if (!nextAppointment(state, resident, tick, slot) || dayOf(slot.arriveTick, state.startHour) !== dayOf(tick, state.startHour)) return null;
@@ -238,6 +270,8 @@ const FACTS: readonly { label: string; read(subject: Subject): string | null }[]
   { label: "Doing", read: doingText },
   { label: "Shows", read: marksText },
   { label: "Job", read: jobText },
+  { label: "Story", read: storyText },
+  { label: "Midnight radio", read: radioText },
   { label: "Money", read: moneyText },
   { label: "Home", read: homeText },
   { label: "Friends near", read: (subject) => tiesNear(subject, FRIENDS) },
@@ -272,7 +306,7 @@ function verdictOf({ state, resident, tick: now }: Subject, options: readonly We
   // A shift that is due is not weighed against anything, though work may be among the options.
   if (purpose === NEED.work) return "The shift was due";
   if (taken > 0) return "Weighed again now the first line wins: things have moved on, or there was no way there";
-  if (purpose >= NEED_COUNT) return (intAt(state, resident, RESIDENT_INT.flags) & FLAG.cast) !== 0 ? "An appointment was due" : "Something happened";
+  if (purpose >= NEED_COUNT) return roleOf(state, resident) !== NO_PLACE || learnsOf(state, resident) !== NO_PLACE ? "An appointment was due" : "Something happened";
   return "Nothing was worth leaving for";
 }
 

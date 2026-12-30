@@ -46,6 +46,7 @@ import type { RaceCommand } from "@/game/match/types";
 import { benchHoldsCommand } from "@/game/hud/submit-rules";
 import { MinigamePanel } from "@/components/minigame-panel";
 import { GameClock } from "@/components/game-clock";
+import { LastTenButton } from "@/components/last-ten";
 import { Crosshair } from "@/components/crosshair";
 import { WeaponWheel } from "@/components/weapon-wheel";
 import { FootPrompt } from "@/components/foot-prompt";
@@ -172,7 +173,7 @@ export function Hud({ store, engine, onlineShown }: Omit<HudProps, "state"> & { 
   // The podium over the course: the HUD is a title and its pills, the view between them the stand's.
   if (state.race?.podium) return <PodiumView podium={state.race.podium} onCommand={raceCommand} />;
   // Solo view: one clip alone, full screen; the HUD is nothing but its exit.
-  if (state.race?.solo != null) return <SoloExit title={state.race.solo} shown={state.race.shown} onCommand={raceCommand} />;
+  if (state.race?.solo != null) return <SoloExit title={state.race.solo} eyes={state.race.eyes} shown={state.race.shown} onCommand={raceCommand} />;
   const shell: HudShell = { hud: { state, engine, onlineShown }, reset, raceCommand, tapReset, focus };
   const pad = state.pad !== null && state.padMapped;
   const nameOf = (button: number) => padButtonName(state.padFamily ?? "generic", button);
@@ -241,6 +242,7 @@ function DesktopHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
         {/* The one online entry sits at the top left, under the race title when there is one. The solo clip view returned above; the results reel and bench pages have none. */}
         {onlineShown && state.race?.reel == null ? <OnlineEntry engine={engine} state={state} /> : null}
         <GameClock minute={state.gameMinute} />
+        <LastTenButton state={state} engine={engine} className="mt-1" />
       </div>
 
       {state.race ? (

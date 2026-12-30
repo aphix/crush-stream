@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { PartSeat } from "../vehicle/part-geometry.ts";
+import { nearMetal } from "./lens-metal.ts";
 import { CINE } from "./spectate-cam.ts";
 
 export const DUTCH = {
@@ -55,7 +56,7 @@ function rayHitsDrawn(o: THREE.Object3D, ray: THREE.Ray, far: number): boolean {
  * Dutch-angle cam on a wheel well. About every `DUTCH.every` s it cuts to another of the eight mounts (four wells ×
  * forward / back): the one with the most rivals in its frustum, the first after the current one among ties, as long
  * as it sees as many as this one. Sooner (after `DUTCH.min` s) when another mount sees more, and at once when its own
- * car's open door or hanging panel stands in front of the lens (`clear`).
+ * car's open door or hanging panel stands in front of the lens or another car is at it (`clear`).
  */
 export class DutchCam {
   mount = 0;
@@ -109,14 +110,15 @@ export class DutchCam {
   }
 
   /**
-   * Mount `j`'s view is not covered by its own car's displaced parts (an open or torn door, a hanging panel, a lid): its lines to
-   * the frame's centre and to the car's flank at the end it looks toward (the subject) are clear of them.
+   * Mount `j` is out of the metal of every other car of `rivals`, and its view is not covered by its own car's displaced parts (an open or torn door,
+   * a hanging panel, a lid): its lines to the frame's centre and to the car's flank at the end it looks toward (the subject) are clear of them.
    */
-  clear(car: DeformableCar, j: number): boolean {
-    this.gather(car);
-    if (this.owned === 0) return true;
+  clear(car: DeformableCar, j: number, rivals: readonly DeformableCar[]): boolean {
     const c = this.probe;
     this.place(c, car, j);
+    if (nearMetal(rivals, c.position, car)) return false;
+    this.gather(car);
+    if (this.owned === 0) return true;
     c.getWorldDirection(_a);
     const e = c.position;
     if (this.blocked(e, e.x + _a.x * 10, e.y + _a.y * 10, e.z + _a.z * 10)) return false;
@@ -163,7 +165,8 @@ export class DutchCam {
     }
     if (this.peek <= 0) {
       this.peek = DUTCH.check;
-      if (!this.clear(car, this.mount)) this.choose(car, rivals(), camera);
+      const all = rivals();
+      if (!this.clear(car, this.mount, all)) this.choose(car, all, camera);
     }
     this.place(camera, car, this.mount);
     if (camera.fov !== DUTCH.fov) {
@@ -181,7 +184,7 @@ export class DutchCam {
     let pick = this.mount;
     for (let d = 1; d < MOUNTS; d++) {
       const j = (this.mount + d) % MOUNTS;
-      if (!this.clear(car, j)) continue;
+      if (!this.clear(car, j, rivals)) continue;
       const n = this.seen(car, rivals, j, lens);
       if (n > best) {
         best = n;

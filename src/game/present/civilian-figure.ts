@@ -3,6 +3,7 @@ import { FIGURE_ATTRIBUTE, FIGURE_DARK, FIGURE_FLOATS, FIGURE_HAIR, FIGURE_HAND,
 import { writeLinearColour } from "./civilian-dress.ts";
 import { blankStance, walkStance } from "./people.ts";
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
+import { lightByStreetLamps } from "../vehicle/street-lamps.ts";
 import { JOINTS, PARTS, SHOULDER_Y } from "./ragdoll-body.ts";
 import { RIM_FRAGMENT, RIM_LIGHT } from "./rim-light.ts";
 
@@ -143,7 +144,7 @@ vec3 turnFigureHead(vec3 v, vec4 turn) {
   return vec3(nodded.x * turn.x + nodded.z * turn.y, nodded.y, nodded.z * turn.x - nodded.x * turn.y);
 }`;
 
-/** Standard lighting and the people's rim, coloured per vertex role from the instance's shirt (`instanceColor`), trousers and skin, each limb swung about its pivot by the instance's walk phase. */
+/** Standard lighting and the people's rim, coloured per vertex role from the instance's shirt, trousers and skin (none is three's `instanceColor`, which it multiplies into every part), each limb swung about its pivot by the instance's walk phase. */
 function civilianFigureMaterial(): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
   patchMaterial(material, {
@@ -154,6 +155,7 @@ function civilianFigureMaterial(): THREE.MeshStandardMaterial {
           "#include <common>",
           `#include <common>
 attribute vec3 ${FIGURE_ATTRIBUTE.RIG};
+attribute vec3 ${FIGURE_ATTRIBUTE.SHIRT};
 attribute vec3 ${FIGURE_ATTRIBUTE.TROUSERS};
 attribute vec3 ${FIGURE_ATTRIBUTE.SKIN};
 attribute vec4 ${FIGURE_ATTRIBUTE.GAIT};
@@ -173,12 +175,13 @@ float fromPivot = transformed.y - ${FIGURE_ATTRIBUTE.RIG}.z;
 transformed = vec3(transformed.x, ${FIGURE_ATTRIBUTE.RIG}.z + fromPivot * swingCos - transformed.z * swingSin, transformed.z * swingCos + fromPivot * swingSin);
 vec3 figureNeck = vec3(0.0, ${FIGURE_ATTRIBUTE.RIG}.z * figureHead, 0.0);
 transformed = turnFigureHead(transformed - figureNeck, headTurn) + figureNeck;
-vFigureColour = ${FIGURE_ATTRIBUTE.RIG}.x < ${FIGURE_ROLE.SKIN + 0.5} ? ${FIGURE_ATTRIBUTE.SKIN} : ${FIGURE_ATTRIBUTE.RIG}.x < ${FIGURE_ROLE.SHIRT + 0.5} ? instanceColor : ${FIGURE_ATTRIBUTE.RIG}.x < ${FIGURE_ROLE.TROUSERS + 0.5} ? ${FIGURE_ATTRIBUTE.TROUSERS} : ${darkColourLiteral()};`,
+vFigureColour = ${FIGURE_ATTRIBUTE.RIG}.x < ${FIGURE_ROLE.SKIN + 0.5} ? ${FIGURE_ATTRIBUTE.SKIN} : ${FIGURE_ATTRIBUTE.RIG}.x < ${FIGURE_ROLE.SHIRT + 0.5} ? ${FIGURE_ATTRIBUTE.SHIRT} : ${FIGURE_ATTRIBUTE.RIG}.x < ${FIGURE_ROLE.TROUSERS + 0.5} ? ${FIGURE_ATTRIBUTE.TROUSERS} : ${darkColourLiteral()};`,
         );
       shader.fragmentShader = shader.fragmentShader
         .replace("#include <common>", "#include <common>\nvarying vec3 vFigureColour;\nuniform float uRim;")
         .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= vFigureColour;")
         .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>\n${RIM_FRAGMENT}`);
+      lightByStreetLamps(shader);
     },
     key: () => CIVILIAN_KEY,
     node: CIVILIAN_FIGURE_NODE_PATCH,
@@ -216,8 +219,7 @@ export function civilianFigures(capacity: number): CivilianFigures {
   const skins = instanceBuffer(capacity, FIGURE_FLOATS.COLOUR);
   const gaits = instanceBuffer(capacity, FIGURE_FLOATS.GAIT);
   mesh.instanceMatrix = matrices.attribute;
-  mesh.instanceColor = shirts.attribute;
-  geometry.setAttribute(FIGURE_ATTRIBUTE.TROUSERS, trousers.attribute).setAttribute(FIGURE_ATTRIBUTE.SKIN, skins.attribute).setAttribute(FIGURE_ATTRIBUTE.GAIT, gaits.attribute);
+  geometry.setAttribute(FIGURE_ATTRIBUTE.SHIRT, shirts.attribute).setAttribute(FIGURE_ATTRIBUTE.TROUSERS, trousers.attribute).setAttribute(FIGURE_ATTRIBUTE.SKIN, skins.attribute).setAttribute(FIGURE_ATTRIBUTE.GAIT, gaits.attribute);
   mesh.name = CIVILIAN_FIGURES_NAME;
   mesh.frustumCulled = false;
   mesh.receiveShadow = true;

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { SPECIES, SPECIES_SPEED } from "../ai/civilians/civilian-constants.ts";
 import { ANIMAL_STILL_SPEED, CAT_COAT, DOG_COAT, LOOK, STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
-import type { AnimalPoses, CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { type AnimalPoses, type CrowdPoses, growthOf, SIZE_OF_SPECIES } from "../ai/civilians/crowd-poses.ts";
 import type { DogPlacing } from "../ai/civilians/dog-spot.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { type CrowdSteps, DRAWN, DRAWN_AT, POSTURE } from "./snow-steps.ts";
@@ -13,6 +13,7 @@ import type { DummyMesh } from "./ragdoll-mesh.ts";
 import { FAR_DRAW, FEET_Y, SIGHT_RADIUS } from "./civilian-art-constants.ts";
 import type { CrowdSight } from "./civilian-art.ts";
 import type { DrawnFloor } from "./civilian-pose.ts";
+import { FIGURE_TIME } from "./dummy-jiggle.ts";
 import { LeashArt } from "./leash-art.ts";
 import { HIDE_GRACE } from "./openworld-sight.ts";
 
@@ -41,13 +42,13 @@ const _end = new THREE.Vector3();
 const _turn = new THREE.Quaternion();
 const _back = new THREE.Quaternion();
 const _partTurn = new THREE.Quaternion();
+const _size = new THREE.Vector3();
 const _origin = new THREE.Vector3();
 const _placed = new THREE.Matrix4();
 const _trunkDown = new THREE.Vector3();
-const ONE = new THREE.Vector3(1, 1, 1);
-/** The instance `write` places next: x, y, z, yaw, stride phase, gait, sit, lie, speed (m/s). Scratch the call reads, so no double is boxed to cross it (eight arguments boxed about 3 KB a frame for 32 animals). */
-const PLACE = new Float64Array(9);
-const AT = { x: 0, y: 1, z: 2, yaw: 3, phase: 4, gait: 5, sit: 6, lie: 7, speed: 8 } as const;
+/** The instance `write` places next: x, y, z, yaw, stride phase, gait, sit, lie, speed (m/s), size to a grown one (its shape's own numbers, and the heights its paws and body are given, are a grown one's). Scratch the call reads, so no double is boxed to cross it (eight arguments boxed about 3 KB a frame for 32 animals). */
+const PLACE = new Float64Array(10);
+const AT = { x: 0, y: 1, z: 2, yaw: 3, phase: 4, gait: 5, sit: 6, lie: 7, speed: 8, size: 9 } as const;
 /** The paws' contact heights over the instance's origin (front left, front right, hind left, hind right), and the stoop's lift under a spot: scratch the ground reads write, so no double is boxed to cross a call. */
 const PAWS = new Float64Array(GROUND_FLOATS);
 /** The ground query (the people's and the cameras' own: `heightInto`), and the spot being read: its answer, x, z, and the unit direction the ground is eased along. */
@@ -82,8 +83,8 @@ const BODY_LOOK_STEPS = 5;
 const LOOK_RECHECK = 0.15;
 /** Two grounds closer than this (m) are the same ground. */
 const SAME_GROUND = 1e-6;
-/** What an animal's drawing reads, to know whether it would come out as last frame: x, z, yaw, phase, gait, sit, lie, speed. And what it comes out as: the paws' ground, the body's pitch and lift, each leg's angle and stretch. */
-const KEY_FLOATS = 8;
+/** What an animal's drawing reads, to know whether it would come out as last frame: x, z, yaw, phase, gait, sit, lie, speed, size. And what it comes out as: the paws' ground, the body's pitch and lift, each leg's angle and stretch. */
+const KEY_FLOATS = 9;
 const OUT_FLOATS = 14;
 const KEY = new Float64Array(KEY_FLOATS);
 /** The ground the body aims at under each paw (over the origin), beside `PAWS`, the ground exactly under them. */
@@ -154,8 +155,9 @@ export class AnimalArt {
   private eyeZ = 0;
   /** This frame's share of the way a posture eases (`POSTURE_TAU`): a field, so `easePosture` is passed no boxed number. */
   private ease = 0;
-  /** This frame's share of the way the body follows its paws' ground (`GROUND_TAU`). */
+  /** How long this frame is (s) by the wall's clock, and by the game's, which slow motion slows and a pause stops. */
   private frameSeconds = 0;
+  private gameSeconds = 0;
   /** This animal's share of the way the body follows its paws' ground this frame, from the distance it walked (`GROUND_REACH`) and the time (`GROUND_TAU`): set by `standOn`. */
   private groundEase = 0;
   /** Per resident, the body's pitch and lift as last drawn (`LIFT_FLOATS`, less the stride's bob); NaN until it is first drawn, and while it is hidden. */
@@ -223,9 +225,11 @@ export class AnimalArt {
   update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number, dogs: DogPlacing | null = null, drawn: Uint8Array | null = null): void {
     this.eyeX = eyeX;
     this.eyeZ = eyeZ;
-    this.clock += wallDt;
-    this.ease = 1 - Math.exp(-wallDt / POSTURE_TAU);
+    // By the game's time, as the crowd walks: a dog sits down, sniffs and wags as slowly as it goes. Only how long it has been out of sight is the wall's.
     this.frameSeconds = wallDt;
+    this.gameSeconds = wallDt * FIGURE_TIME.walk;
+    this.clock += this.gameSeconds;
+    this.ease = 1 - Math.exp(-this.gameSeconds / POSTURE_TAU);
     if (this.cacheGround !== activeGround() || this.cacheStoops !== this.stoops) {
       this.cacheOn.fill(0);
       this.cacheGround = activeGround();
@@ -287,8 +291,10 @@ export class AnimalArt {
       const species = poses.look[row]! >>> LOOK.speciesShift;
       const dx = poses.x[row]! - this.eyeX;
       const dz = poses.z[row]! - this.eyeZ;
-      if (poses.shown[row] === 0 || (this.drawnByBody !== null && this.drawnByBody[resident] === 1) || (species !== SPECIES.cat && species !== SPECIES.dog) || dx * dx + dz * dz > FAR_DRAW_SQUARED) {
-        this.unseenSeconds[resident] = HIDE_GRACE;
+      const isBody = this.drawnByBody !== null && this.drawnByBody[resident] === 1;
+      if (poses.shown[row] === 0 || isBody || (species !== SPECIES.cat && species !== SPECIES.dog) || dx * dx + dz * dz > FAR_DRAW_SQUARED) {
+        // One its body was drawn for was in sight all along.
+        this.unseenSeconds[resident] = isBody && poses.shown[row] === 1 ? 0 : HIDE_GRACE;
         this.bodyState.fill(NaN, resident * LIFT_FLOATS, (resident + 1) * LIFT_FLOATS);
         this.lookLeft[resident] = 0;
         this.cacheOn[resident] = 0;
@@ -296,11 +302,12 @@ export class AnimalArt {
       }
       probe.x = poses.x[row]!;
       probe.z = poses.z[row]!;
+      const comesIntoSight = this.unseenSeconds[resident]! >= HIDE_GRACE;
       const unseen = sight.seenAtProbe() ? 0 : Math.min(HIDE_GRACE, this.unseenSeconds[resident]! + this.frameSeconds);
       this.unseenSeconds[resident] = unseen;
       if (unseen >= HIDE_GRACE) continue;
-      this.easePosture(poses, row, resident, species);
-      this.easeTurns(poses, row, resident, species);
+      this.easePosture(poses, row, resident, species, comesIntoSight);
+      this.easeTurns(poses, row, resident, species, comesIntoSight);
       const kind = this.kindOf(species);
       if (kind.drawn >= ANIMAL_SLOTS) continue;
       const shape = ANIMAL_SHAPES[species]!;
@@ -309,7 +316,8 @@ export class AnimalArt {
       PLACE[AT.y] = FEET_Y;
       PLACE[AT.z] = poses.z[row]!;
       PLACE[AT.yaw] = poses.yaw[row]!;
-      PLACE[AT.phase] = (poses.stride[row]! / STRIDE_RADIANS_PER_METRE) * ((2 * Math.PI) / shape.stride);
+      PLACE[AT.size] = growthOf(poses.age[row]!);
+      PLACE[AT.phase] = (poses.stride[row]! / STRIDE_RADIANS_PER_METRE) * ((2 * Math.PI) / (shape.stride * PLACE[AT.size]!));
       PLACE[AT.gait] = Math.min(1, poses.speed[row]! / SPECIES_SPEED[species]!);
       PLACE[AT.speed] = poses.speed[row]!;
       PLACE[AT.sit] = this.sit[resident]!;
@@ -334,7 +342,8 @@ export class AnimalArt {
   }
 
   /** `TURNS` for resident `resident`: its head toward whoever pets it (away, when it does not like it) and its tail's swing, and its nose down where it sniffs, eased in and out. */
-  private easeTurns(poses: AnimalPoses, row: number, resident: number, species: number): void {
+  private easeTurns(poses: AnimalPoses, row: number, resident: number, species: number, comesIntoSight: boolean): void {
+    const ease = comesIntoSight ? 1 : this.ease;
     const petted = this.clock < this.petUntil[resident]!;
     const liked = this.petLiked[resident] === 1;
     let turn = 0;
@@ -346,12 +355,12 @@ export class AnimalArt {
       const across = dx * cos - dz * sin;
       turn = liked ? Math.max(-HEAD_TURN, Math.min(HEAD_TURN, Math.atan2(across, dx * sin + dz * cos))) : across > 0 ? -HEAD_TURN : HEAD_TURN;
     }
-    this.headTurn[resident] = this.headTurn[resident]! + (turn - this.headTurn[resident]!) * this.ease;
-    this.tailShare[resident] = this.tailShare[resident]! + ((petted && liked ? 1 : 0) - this.tailShare[resident]!) * this.ease;
+    this.headTurn[resident] = this.headTurn[resident]! + (turn - this.headTurn[resident]!) * ease;
+    this.tailShare[resident] = this.tailShare[resident]! + ((petted && liked ? 1 : 0) - this.tailShare[resident]!) * ease;
     TURNS[0] = this.headTurn[resident]!;
     TURNS[1] = this.tailShare[resident]! * TAIL_SWING[species]! * Math.sin(2 * Math.PI * TAIL_HZ[species]! * this.clock);
     const isSniffing = this.sniffs !== null && this.sniffs[row] === 1;
-    this.noseDown[resident] = this.noseDown[resident]! + ((isSniffing ? 1 : 0) - this.noseDown[resident]!) * this.ease;
+    this.noseDown[resident] = this.noseDown[resident]! + ((isSniffing ? 1 : 0) - this.noseDown[resident]!) * ease;
     TURNS[2] = this.noseDown[resident]! * (NOD + SNIFF_NOD * Math.sin(2 * Math.PI * SNIFF_HZ * this.clock));
   }
 
@@ -362,10 +371,11 @@ export class AnimalArt {
     return this.clock >= this.petUntil[resident]! && poses.activityClock[row]! >= LIE_AFTER_SECONDS[species]! ? POSTURE.lies : POSTURE.sits;
   }
 
-  /** Its posture eased into, twice as fast with a hand on it. */
-  private easePosture(poses: AnimalPoses, row: number, resident: number, species: number): void {
+  /** Its posture eased into, twice as fast with a hand on it. Nobody saw one that comes into sight lie down: it lies there already, in a pause too. */
+  private easePosture(poses: AnimalPoses, row: number, resident: number, species: number, comesIntoSight: boolean): void {
+    const share = comesIntoSight ? 1 : this.ease;
     const petted = this.clock < this.petUntil[resident]!;
-    const ease = petted ? this.ease * (2 - this.ease) : this.ease;
+    const ease = petted ? share * (2 - share) : share;
     const posture = this.postureOf(poses, row, resident, species);
     this.sit[resident] = this.sit[resident]! + ((posture === POSTURE.sits ? 1 : 0) - this.sit[resident]!) * ease;
     this.lie[resident] = this.lie[resident]! + ((posture === POSTURE.lies ? 1 : 0) - this.lie[resident]!) * ease;
@@ -386,14 +396,16 @@ export class AnimalArt {
       if (look === 0 || kind.drawn >= ANIMAL_SLOTS + DOWNED_SLOTS) continue;
       const shape = ANIMAL_SHAPES[kind.species]!;
       LIFT[1] = shape.leg - shape.legHalf;
+      const size = bodies.statureIn(slot) / SIZE_OF_SPECIES[kind.species]!;
+      PLACE[AT.size] = size;
       bodies.partPose(slot, 0, _trunk, _turn);
       _back.copy(_turn).conjugate();
-      _origin.set(0, -shape.leg - shape.bodyHalfHeight, 0).applyQuaternion(_turn).add(_trunk);
+      _origin.set(0, (-shape.leg - shape.bodyHalfHeight) * size, 0).applyQuaternion(_turn).add(_trunk);
       for (let leg = 0; leg < GROUND_FLOATS; leg++) {
         const isFront = leg < 2;
         bodies.partPose(slot, LEG_ENDS[leg]!, _end, _partTurn);
-        if (isFront) _end.add(_trunkDown.set(0, -shape.leg / 4, 0).applyQuaternion(_partTurn));
-        _end.sub(_trunk).applyQuaternion(_back);
+        if (isFront) _end.add(_trunkDown.set(0, (-shape.leg / 4) * size, 0).applyQuaternion(_partTurn));
+        _end.sub(_trunk).applyQuaternion(_back).divideScalar(size);
         const down = _end.y + shape.bodyHalfHeight;
         const ahead = _end.z - (isFront ? shape.legZ : -shape.legZ);
         STANCED[STANCE.angle + leg] = Math.atan2(-ahead, -down) - (isFront ? LIE_FRONT_FOLD : LIE_HIND_FOLD);
@@ -413,8 +425,9 @@ export class AnimalArt {
     const instance = kind.drawn++;
     const { matrices, poses, coats, accents } = kind.figures;
     const m = instance * MATRIX_FLOATS;
-    if (tumbled !== null) _placed.compose(_origin, tumbled, ONE);
-    else _placed.makeRotationY(PLACE[AT.yaw]!).setPosition(PLACE[AT.x]!, PLACE[AT.y]!, PLACE[AT.z]!);
+    _size.setScalar(PLACE[AT.size]!);
+    if (tumbled !== null) _placed.compose(_origin, tumbled, _size);
+    else _placed.makeRotationY(PLACE[AT.yaw]!).scale(_size).setPosition(PLACE[AT.x]!, PLACE[AT.y]!, PLACE[AT.z]!);
     for (let at = 0; at < MATRIX_FLOATS; at++) matrices[m + at] = _placed.elements[at]!;
     const p = instance * INSTANCE_FLOATS;
     poses[p] = PLACE[AT.phase]!;
@@ -465,6 +478,7 @@ export class AnimalArt {
     KEY[5] = PLACE[AT.sit]!;
     KEY[6] = PLACE[AT.lie]!;
     KEY[7] = PLACE[AT.speed]!;
+    KEY[8] = PLACE[AT.size]!;
     const key = resident * KEY_FLOATS;
     const out = resident * OUT_FLOATS;
     let same = this.cacheOn[resident] === 1;
@@ -497,7 +511,7 @@ export class AnimalArt {
     this.resident = resident;
     STANCED[STANCE.walk] = 1 - Math.max(PLACE[AT.sit]!, PLACE[AT.lie]!);
     STANCED[STANCE.swing] = PLACE[AT.gait]! * LEG_SWING * Math.sin(PLACE[AT.phase]!) * STANCED[STANCE.walk]!;
-    this.groundEase = 1 - Math.exp(-(PLACE[AT.speed]! / GROUND_REACH + 1 / GROUND_TAU) * this.frameSeconds);
+    this.groundEase = 1 - Math.exp(-(PLACE[AT.speed]! / GROUND_REACH + 1 / GROUND_TAU) * this.gameSeconds);
     const at = resident * LIFT_FLOATS;
     const was = this.bodyState[at]!;
     // First read: the body as it was drawn last (level when new), to find where the paws plant and so what they stand on.
@@ -543,12 +557,12 @@ export class AnimalArt {
     const sin = Math.sin(PLACE[AT.yaw]!);
     const cos = Math.cos(PLACE[AT.yaw]!);
     for (let paw = 0; paw < GROUND_FLOATS; paw++) {
-      const across = (paw & 1) === 0 ? -shape.legX : shape.legX;
-      const along = STANCED[from + paw]!;
+      const across = ((paw & 1) === 0 ? -shape.legX : shape.legX) * PLACE[AT.size]!;
+      const along = STANCED[from + paw]! * PLACE[AT.size]!;
       SPOT[AT_X] = PLACE[AT.x]! + cos * across + sin * along;
       SPOT[AT_Z] = PLACE[AT.z]! - sin * across + cos * along;
       this.groundUnder(PAW_RISER_EASE);
-      PAWS[paw] = SPOT[AT_ANSWER]! - PLACE[AT.y]!;
+      PAWS[paw] = (SPOT[AT_ANSWER]! - PLACE[AT.y]!) / PLACE[AT.size]!;
     }
   }
 
@@ -561,7 +575,7 @@ export class AnimalArt {
     let level = true;
     for (let paw = 1; paw < GROUND_FLOATS; paw++) level &&= Math.abs(PAWS[paw]! - PAWS[0]!) < SAME_GROUND;
     if (level && this.lookLeft[resident]! > 0) {
-      this.lookLeft[resident] = this.lookLeft[resident]! - PLACE[AT.speed]! * this.frameSeconds;
+      this.lookLeft[resident] = this.lookLeft[resident]! - PLACE[AT.speed]! * this.gameSeconds;
       for (let paw = 0; paw < GROUND_FLOATS; paw++) BODY_GROUND[paw] = PAWS[paw]!;
       return true;
     }
@@ -571,14 +585,14 @@ export class AnimalArt {
       const middle = (STANCED[STANCE.reach + 2 * pair]! + STANCED[STANCE.reach + 2 * pair + 1]!) / 2;
       let sum = 0;
       for (let step = 0; step < BODY_LOOK_STEPS; step++) {
-        const along = middle + ((step / (BODY_LOOK_STEPS - 1)) * 2 - 1) * BODY_LOOK;
+        const along = (middle + ((step / (BODY_LOOK_STEPS - 1)) * 2 - 1) * BODY_LOOK) * PLACE[AT.size]!;
         SPOT[AT_X] = PLACE[AT.x]! + sin * along;
         SPOT[AT_Z] = PLACE[AT.z]! + cos * along;
         this.groundUnder(PAW_RISER_EASE);
-        level &&= Math.abs(SPOT[AT_ANSWER]! - PLACE[AT.y]! - PAWS[0]!) < SAME_GROUND;
+        level &&= Math.abs((SPOT[AT_ANSWER]! - PLACE[AT.y]!) / PLACE[AT.size]! - PAWS[0]!) < SAME_GROUND;
         sum += SPOT[AT_ANSWER]!;
       }
-      BODY_GROUND[2 * pair] = sum / BODY_LOOK_STEPS - PLACE[AT.y]!;
+      BODY_GROUND[2 * pair] = (sum / BODY_LOOK_STEPS - PLACE[AT.y]!) / PLACE[AT.size]!;
       BODY_GROUND[2 * pair + 1] = BODY_GROUND[2 * pair]!;
     }
     this.lookLeft[resident] = level ? LOOK_RECHECK : 0;

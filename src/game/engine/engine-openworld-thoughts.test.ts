@@ -4,7 +4,7 @@ import { LOOK_HZ } from "../ai/civilians/civilian-crowd-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { FRAME_SECONDS, newCrowd, shownResident, stepUntilShown } from "../ai/civilians/civilian-crowd.test-util.ts";
 import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
-import { residentNameText } from "../ai/civilians/civilian-mood.ts";
+import { residentFirstName, residentNameText } from "../ai/civilians/civilian-mood.ts";
 import { weighLastDecision } from "../ai/civilians/civilian-weighed.ts";
 import { HEADS_SHOWN } from "../hud/head-labels.ts";
 import { CrowdMinds } from "../present/minds/crowd-minds.ts";
@@ -119,19 +119,37 @@ describe("given the thoughts on and one person out", () => {
     expect(rig.view.mind!.title, "beside him").toContain(name);
   });
 
-  // mutation: sed -i 's/minds?\.thoughtNow(resident) ?? null));/(minds?.lookAt(resident), minds?.thoughtNow(resident)) ?? null));/' src/game/engine/engine-openworld-thoughts.ts
-  it("when her label and her mind are shown, then Needle is asked nothing by it; once a look has asked, both say Needle is thinking, and then that the thought is its own", () => {
+  // mutation: sed -i 's/ || resident === except) continue;/) continue;/' src/game/engine/engine-openworld-thoughts.ts
+  it("when the panel is her mind, then she has no label over her head; with no panel she has one: her first name, then one line of what she does and where", () => {
+    const { state } = rig.crowd;
+    rig.view.show(true, false);
+    rig.watchASecond();
+    const hers = rig.view.heads!.find((head) => head.id === rig.person)!;
+    expect(hers.name, "the name alone").toBe(residentFirstName(state, rig.person));
+    expect(state.map.places.some((place) => hers.line.endsWith(place.name)), `one line, down to the place: "${hers.line}"`).toBe(true);
+    rig.aimed = rig.person;
+    rig.watchASecond();
+    expect(rig.view.mind!.id, "control: the panel is hers").toBe(rig.person);
+    expect(rig.view.heads!.some((head) => head.id === rig.person), "a label of hers beside the panel").toBe(false);
+  });
+
+  // mutation: sed -i 's/^    const about = this.personAbout(state, poses);/&\n    minds?.lookAt(about);/' src/game/engine/engine-openworld-thoughts.ts
+  it("when her mind is shown, then Needle is asked nothing by it; once a look has asked, the panel says Needle is thinking, and then that the thought is its own, and her label says that thought in one line", () => {
     rig.view.show(true, true);
     rig.aimed = rig.person;
     rig.watchASecond();
-    expect([rig.workers.length, rig.view.heads![0]!.thought], "workers made and her thought before a look").toEqual([0, null]);
+    expect([rig.workers.length, rig.view.mind!.needle!.thought], "workers made and her thought before a look").toEqual([0, null]);
     rig.minds.lookAt(rig.person);
     rig.workers[0]!.reply({ kind: "ready" });
     rig.watchASecond();
-    expect([rig.view.heads![0]!.thought!.by, rig.view.mind!.needle!.thought!.by], "while it is asked").toEqual(["thinking", "thinking"]);
+    expect(rig.view.mind!.needle!.thought!.by, "while it is asked").toBe("thinking");
     rig.workers[0]!.answer('<tool_call>[{"name":"ignore","arguments":{}}]');
     rig.watchASecond();
-    expect([rig.view.heads![0]!.thought!.by, rig.view.mind!.needle!.asks[0]!.became], "once it has answered").toEqual(["needle", "taken"]);
+    expect([rig.view.mind!.needle!.thought!.by, rig.view.mind!.needle!.asks[0]!.became], "once it has answered").toEqual(["needle", "taken"]);
+    const { text } = rig.view.mind!.needle!.thought!;
+    rig.aimed = -1;
+    rig.watchASecond();
+    expect(rig.view.heads!.find((head) => head.id === rig.person)!.line, "her label").toBe(text);
     // The city's numbers are read once a tick and this crowd stands still: switched on anew, they are read again.
     rig.view.show(false, false);
     rig.view.show(false, true);

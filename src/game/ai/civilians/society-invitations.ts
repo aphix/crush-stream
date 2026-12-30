@@ -7,7 +7,7 @@ import { residentDraws } from "./civilian-draws.ts";
 import { moodOf } from "./civilian-mood.ts";
 import { EVENT_CODE, MOOD } from "./civilian-names.ts";
 import { eatsMeanwhile, stayPut, walkTicks } from "./civilian-plan.ts";
-import { ageOf, isHomeless, markDirty, residentName, type CityState } from "./civilian-state.ts";
+import { ageOf, isHomeless, isNamed, markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { weekdayOf } from "./civilian-story.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { walkInTicks } from "./society-aisle.ts";
@@ -231,7 +231,8 @@ function gatherHousehold(state: CityState, resident: number, home: number, here:
     if (ageOf(state, other, day) < ADULT_AGE) gathered.homeBy = childrenHomeBy(state, tick);
   }
   const hands = gathered.withHer;
-  for (let child = state.cast.length; child < state.capacity; child++) {
+  for (let child = 0; child < state.capacity; child++) {
+    if (isNamed(state, child)) continue;
     if (intAt(state, child, RESIDENT_INT.home) !== home || intAt(state, child, RESIDENT_INT.alive) === 0 || intAt(state, child, RESIDENT_INT.place) !== here || !isSmallChild(state, child, day)) continue;
     if (gathered.small === hands || gathered.withHer + gathered.elsewhere >= GROUP_MOST || !hasTime(state, child, tick, MEAL_CLEAR_HOURS)) return false;
     gathered.childPace = paceWith(state, child, tick, gathered.small === 0 ? paceOf(state, resident) : gathered.childPace);

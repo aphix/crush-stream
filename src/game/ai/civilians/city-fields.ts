@@ -34,6 +34,7 @@ import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { DESCENT_MOST } from "./civilian-descent.ts";
 import { pendingEvent, subjectInRange } from "./civilian-events.ts";
 import { PURPOSE_LABELS, VISIT_BASE } from "./civilian-names.ts";
+import { STAGE } from "./civilian-roles.ts";
 import type { CityState } from "./civilian-state.ts";
 import { DOG, DOG_INTS, playerOwner } from "./dog-table.ts";
 import { SIGN } from "./feed-shown.ts";
@@ -190,6 +191,11 @@ const INT_COLUMNS: Readonly<Record<keyof typeof RESIDENT_INT, Range>> = {
   descent: upTo(DESCENT_MOST),
   fatherDescent: upTo(DESCENT_MOST),
   history: LOG_CODE,
+  role: { least: -1, most: (state) => state.cast.length },
+  learns: { least: 0, most: (state) => state.cast.length },
+  stage: upTo(highest(STAGE)),
+  lessons: COUNT,
+  agelessDays: COUNT,
 };
 
 /** The same for the float row. */

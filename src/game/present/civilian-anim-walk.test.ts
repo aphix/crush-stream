@@ -476,10 +476,17 @@ describe("given a civilian drawn standing whose brain puts her five metres away 
 describe("given the walk at different paces", () => {
   const reach = (speed: number): number => ankle(posed({ stride: QUARTER_TURN, speed }), MINUS_X).z - ankle(posed({ stride: QUARTER_TURN, speed }), PLUS_X).z;
 
+  /** The farthest her feet are apart, fore and aft, in a whole stride. */
+  const widest = (speed: number): number =>
+    Math.max(...Array.from({ length: 48 }, (_, at) => {
+      const body = posed({ stride: (at / 48) * 2 * Math.PI, speed });
+      return Math.abs(ankle(body, MINUS_X).z - ankle(body, PLUS_X).z);
+    }));
+
   it("when she goes at half a walk, a walk or two walks, then her legs swing less, the same, more (the full swing at FULL_WALK_SPEED, the limits 0.3 and 1.6 of it)", () => {
     expect(reach(FULL_WALK_SPEED / 2), "half a walk").toBeLessThan(reach(FULL_WALK_SPEED) * 0.75);
     expect(reach(FULL_WALK_SPEED * 2), "twice a walk").toBeGreaterThan(reach(FULL_WALK_SPEED) * 1.3);
-    expect(reach(FULL_WALK_SPEED * 6), "a sprint: the limit").toBeCloseTo(reach(FULL_WALK_SPEED * 2), 6);
+    expect(widest(FULL_WALK_SPEED * 6) / widest(FULL_WALK_SPEED * 2), "a sprint: her legs open no wider than a run's, she flies farther").toBeCloseTo(1, 1);
   });
 
   it("when a civilian's drawn speed is 0.1 m/s, then her ankles swing apart under a tenth of what they do at a walk", () => {

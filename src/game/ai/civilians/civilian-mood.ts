@@ -40,6 +40,7 @@ import {
   packedNameText,
 } from "./civilian-names.ts";
 import { purposeNow } from "./civilian-leg.ts";
+import { nameOfSubject, roleOfSubject, SUCCESSIONS, type Succession } from "./civilian-roles.ts";
 import { ageOf, isRunDown, type CityState } from "./civilian-state.ts";
 import { dogName } from "./dog-table.ts";
 import { findLogLine, signCause, signsSeen, signWords } from "./feed-signs.ts";
@@ -125,6 +126,15 @@ export function whimSubject(state: CityState, place: number, purpose: number): n
   return place + state.index.placeCount * purpose;
 }
 
+/** How the story a line's subject names is handed on; a peer's log may name none. */
+function successionAt(state: CityState, subject: number): Succession | undefined {
+  return SUCCESSIONS[state.cast[roleOfSubject(subject)]?.member.key ?? ""];
+}
+
+function storyWords(state: CityState, subject: number): string {
+  return successionAt(state, subject)?.what ?? "a story";
+}
+
 export function historyText(state: CityState, code: number, subject: number): string {
   const place = () => placeName(state, subject);
   if (code >= VISIT_BASE) return `${PURPOSE_LOG_TEXT[code - VISIT_BASE]!} ${place()}`;
@@ -150,6 +160,21 @@ export function historyText(state: CityState, code: number, subject: number): st
     case EVENT_CODE.familyKnocked: return `${packedNameText(subject)} was knocked down`;
     case EVENT_CODE.stoopWrecked: return `a car was wrecked into the stoop at ${place()}`;
     case EVENT_CODE.staticComplaint: return `the TV went to static again: ${packedNameText(subject)}'s radio`;
+    case EVENT_CODE.heardShow: return `stayed up for ${packedNameText(subject)}'s radio show`;
+    case EVENT_CODE.hungBanner: return `hung out a banner for ${packedNameText(subject)}'s radio`;
+    case EVENT_CODE.pulledPlug: return `climbed up and pulled the plug on ${packedNameText(subject)}'s radio`;
+    case EVENT_CODE.wasCutOff: return `was cut off mid-show by ${packedNameText(subject)}`;
+    case EVENT_CODE.warnedRadio: return `warned ${packedNameText(subject)} that the police were coming`;
+    case EVENT_CODE.laidLow: return `stayed off the air: ${packedNameText(subject)} brought a warning`;
+    case EVENT_CODE.radioFined: return "got fined by the police: two nights off the air";
+    case EVENT_CODE.teaches: return `is teaching ${packedNameText(nameOfSubject(subject))} ${storyWords(state, subject)}`;
+    case EVENT_CODE.learns: return `is learning ${storyWords(state, subject)} from ${packedNameText(nameOfSubject(subject))}`;
+    case EVENT_CODE.toldAlone: return `${successionAt(state, subject)?.alone ?? "did it"} alone for the first time`;
+    case EVENT_CODE.handedOn: return `handed ${storyWords(state, subject)} on to ${packedNameText(nameOfSubject(subject))}`;
+    case EVENT_CODE.tookOver: return `took over ${storyWords(state, subject)} from ${packedNameText(nameOfSubject(subject))}`;
+    case EVENT_CODE.tookUp: return `took up ${storyWords(state, subject)}: nobody else would`;
+    case EVENT_CODE.carriedOn: return `carries on alone with ${storyWords(state, subject)}: nobody is left to teach it`;
+    case EVENT_CODE.youngOne: return `took the place of ${packedNameText(subject)}, who died of old age`;
     case EVENT_CODE.backOnBus: return `got off the bus at ${place()}`;
     case EVENT_CODE.shoplifted: return `lifted something from ${place()}`;
     case EVENT_CODE.muggedSomeone: return subject < 0 ? "mugged someone" : `mugged ${packedNameText(subject)}`;

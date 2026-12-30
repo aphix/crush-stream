@@ -121,6 +121,7 @@ export abstract class EngineShare extends EngineReel {
       spectate: o.spectate,
       stats: this.statsPanel(),
       tdbg: this.showTrackDebug,
+      last10: this.showLastTen,
       mg: this.minigameMode,
       mgset: this.minigameMode === MINIGAME_MODE.ringFling ? this.minigames.setLength : THROWS_PER_SET.default,
       cam: sc === "showcase" ? this.showcaseCam : null,
@@ -206,6 +207,7 @@ export abstract class EngineShare extends EngineReel {
       if (differs("loop")) this.toggleLoop();
       if (differs("stats")) this.setStats(t.stats);
       if (differs("tdbg")) this.toggleTrackDebug();
+      if (differs("last10")) this.toggleLastTen();
       if (differs("slomo")) this.toggleSlomo();
       if (differs("mvol")) this.setMusicVolume(t.mvol);
       if (differs("evol")) this.setEngineVolume(t.evol);

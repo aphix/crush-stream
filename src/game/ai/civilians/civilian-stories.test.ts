@@ -6,7 +6,8 @@ import { historyLines, moodOf } from "./civilian-mood.ts";
 import { MOOD } from "./civilian-names.ts";
 import { runTicks, tickOfHour } from "./civilian-run.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
-import { blockOfDay, newAppointmentSlot, nextAppointment, weekdayOf } from "./civilian-story.ts";
+import { blockOfDay, newAppointmentSlot, weekdayOf } from "./civilian-story.ts";
+import { nextAppointment } from "./society-appointments.ts";
 import { createCityState } from "./society.ts";
 
 const map = buildFixtureMap();

@@ -4,6 +4,8 @@ import { stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { PREFAB } from "../world/constants.ts";
 import type { Placed } from "../world/placements.ts";
 import { LampHaze } from "./lamp-haze.ts";
+import { plainMaterials } from "./prefab-materials.test-util.ts";
+import { prefabParts } from "./prefabs.ts";
 import { providePointQuads } from "./point-quad-nodes.ts";
 
 stubBrowser();
@@ -38,5 +40,15 @@ describe("given two street lamps in thick fog", () => {
     expect(globes.getY(0), "the other's").toBe(height);
     haze.follow(2, false);
     expect(globes.getY(1), "standing again").toBeCloseTo(height, 3);
+  });
+});
+
+describe("given a race course's lamp set down at twice its size", () => {
+  // mutation: sed -i 's/      return \[x, y + sy \* (prefab/      return [x, y + (prefab/' src/game/present/lamp-haze.ts
+  it("when the air is thick, then its light hangs at its head, as the prefab draws it", () => {
+    const haze = new LampHaze(new THREE.Scene(), [{ ...at(PREFAB.lamp, 0), sx: 2, sy: 2, sz: 2 }], false);
+    const head = prefabParts(PREFAB.lamp, plainMaterials(new THREE.MeshBasicMaterial())).find((part) => part.light === "head")!;
+    head.geometry.computeBoundingBox();
+    expect(haze.points.geometry.getAttribute("position").getY(0)).toBeCloseTo(head.geometry.boundingBox!.getCenter(new THREE.Vector3()).y * 2, 1);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { beginImpact, easeTimeScale, holdForThrow, impactScale, pairEta, phaseClock, PRE_IMPACT_LEAD, preImpact, SLOMO_HELD, stepPhase, THROW_ONSET, type PhaseClock } from "./phase.ts";
+import { beginImpact, easeTimeScale, holdForThrow, impactScale, pairEta, phaseClock, PILE_SLOMO, PileSlomo, PRE_IMPACT_LEAD, preImpact, SLOMO_HELD, stepPhase, THROW_ONSET, type PhaseClock } from "./phase.ts";
 import { DeformableCar } from "../vehicle/car.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 
@@ -223,5 +223,37 @@ describe("given a slow-mo held back until the driver is thrown", () => {
     holdForThrow(c);
     expect(c.slomoAt, "nothing pending").toBe(0);
     expect(c.targetScale, "the user's scale").toBe(0.5);
+  });
+});
+
+describe("given a race nobody drives, a pile coming on screen, going and coming again", () => {
+  // mutation: sed -i 's/isPile \&\& isStruck \&\& /isPile \&\& /' src/game/match/phase.ts
+  // mutation: sed -i 's/ \&\& !this.isSeen \&\& / \&\& /' src/game/match/phase.ts
+  it("when a pile comes on screen long after its last blow, then time slows only at the next one, and at no later one", () => {
+    const slomo = new PileSlomo();
+    const slowIn = (isStruck: boolean, seconds: number): number => {
+      let slow = 0;
+      for (let f = 0; f < Math.round(seconds / FRAME); f++) if (slomo.step(true, isStruck, FRAME)) slow += FRAME;
+      return slow;
+    };
+    expect(slowIn(false, 5), "an old pile").toBe(0);
+    expect(slowIn(true, FRAME) + slowIn(false, 20), "struck").toBeCloseTo(PILE_SLOMO.hold, 1);
+    expect(slowIn(true, 5), "struck again").toBe(0);
+  });
+
+  // mutation: sed -i 's/this.since >= PILE_SLOMO.hold + PILE_SLOMO.rest/true/' src/game/match/phase.ts
+  it("when its first 3 s are up, then time runs on at its own pace, and only a pile that comes 10 s or more after that slows it again", () => {
+    const slomo = new PileSlomo();
+    const slowSeconds = (isPile: boolean, seconds: number): number => {
+      let slow = 0;
+      for (let f = 0; f < Math.round(seconds / FRAME); f++) if (slomo.step(isPile, isPile, FRAME)) slow += FRAME;
+      return slow;
+    };
+    expect(slowSeconds(false, 5), "no pile yet").toBe(0);
+    expect(slowSeconds(true, 8), "the first pile").toBeCloseTo(PILE_SLOMO.hold, 1);
+    expect(slowSeconds(false, 1), "gone").toBe(0);
+    expect(slowSeconds(true, 3), "a second one too soon").toBe(0);
+    expect(slowSeconds(false, 2), "gone again").toBe(0);
+    expect(slowSeconds(true, 5), "a third").toBeCloseTo(PILE_SLOMO.hold, 1);
   });
 });

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { MAT } from "../kernel/material-ids.ts";
 import { once } from "../kernel/scalar.ts";
 import { SURFACE_REGION_ATTRIBUTE, tagMaterial } from "../vehicle/material-class.ts";
+import { FRAGMENT_HEIGHT_GLSL, WINDOW_ROOM, WINDOW_ROOM_GLSL } from "./window-rooms.ts";
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 import type { PrefabId } from "../world/catalog.ts";
 import { type BiomeId, PREFAB } from "../world/constants.ts";
@@ -316,7 +317,7 @@ const roofTextures = once((): RoofTextures => {
 });
 
 /**
- * The glow layer's R is the window, its G the window's turn-on threshold: a window lights once `FACADE_GLOW` passes its threshold, shifted by a seed per building face.
+ * The glow layer's R is the window, its G which of a bay's windows it is: a window lights once `FACADE_GLOW` passes its room's own threshold (`WINDOW_ROOM.steps`), shifted by a seed per building face.
  * A roof top (`ROOF_LAYER`) takes its colour and normal from the roof strips, one covering per building by the same seed; the top of the slab is raised by a per-building lift.
  */
 const FACADE_VERTEX = /* glsl */ `
@@ -406,7 +407,7 @@ vFacadeSeed = fract(facadeBuilding + dot(objectNormal.xz, vec2(0.37, 0.61)));
 #else
 vFacadeSeed = 0.0;
 #endif`;
-const FACADE_FRAGMENT = /* glsl */ `
+const FACADE_FRAGMENT = /* glsl */ `${WINDOW_ROOM_GLSL}
 uniform float facadeGlow;
 uniform float facadeRoofMix[4];
 uniform highp sampler2DArray facadeAlbedo;
@@ -530,19 +531,23 @@ vec4 facadeNormalTexel() {
 #endif`;
 const facadeMap = (extras: Extras): string => /* glsl */ `
 #ifdef USE_MAP
-${extras.height ? "facadeParallax(vFacadeRegion.x);\n" : ""}diffuseColor *= vFacadeRegion.x < 0.0 ? vec4(1.0) : ${facadeRead(extras, "albedo")};${extras.open ? `\nif (diffuseColor.a < ${DOORWAY_BELOW}) discard;\nif (diffuseColor.a < ${WINDOW_BELOW} && vFacadeOpen > 0.0 ${extras.roomsAbove ? "" : `&& vFacadeRegion.x >= ${LAYER.ground}.0 `}&& ${facadeRead(extras, "glow")}.r > ${WINDOW_PANE_ABOVE} && facadeCuts(vFacadeOpen)) discard;` : ""}
+${extras.height ? "facadeParallax(vFacadeRegion.x);\n" : ""}vec4 facadeTexel = vFacadeRegion.x < 0.0 ? vec4(1.0) : ${facadeRead(extras, "albedo")};
+diffuseColor *= facadeTexel;${extras.open ? `\nif (diffuseColor.a < ${DOORWAY_BELOW}) discard;\nif (diffuseColor.a < ${WINDOW_BELOW} && vFacadeOpen > 0.0 ${extras.roomsAbove ? "" : `&& vFacadeRegion.x >= ${LAYER.ground}.0 `}&& ${facadeRead(extras, "glow")}.r > ${WINDOW_PANE_ABOVE} && facadeCuts(vFacadeOpen)) discard;` : ""}
 #endif`;
 /** The roughness strip's green sets the surface's roughness where its share is on (the relief tier), in place of the material's one number. */
 const facadeRoughness = (extras: Extras): string => `#include <roughnessmap_fragment>
 roughnessFactor = mix(roughnessFactor, ${facadeRead(extras, "roughness")}.g, facadeRoughnessMix * step(0.0, vFacadeRegion.x));`;
 const FACADE_ROOF_COLOR = /* glsl */ `
 if (vFacadeRegion.x < 0.0) diffuseColor.rgb = texture(facadeRoofAlbedo, vec3(vMapUv, facadeRoofKind())).rgb * (0.88 + 0.24 * fract(vFacadeSeed * 3.1));`;
-/** The glow strip's red is the window, its green the window's threshold; of a neon style its blue is a sign, lit in its own albedo's colour from dusk. */
+/** The glow strip's red is the window, its green which window of the bay; of a neon style its blue is a sign, lit in its own albedo's colour from dusk. */
 const facadeEmissive = (extras: Extras): string => /* glsl */ `
 #ifdef USE_EMISSIVEMAP
 ${extras.neon ? `vec3 facadeSign = ${facadeRead(extras, "glow")}.rgb;
 vec2 facadeWindow = facadeSign.rg;` : `vec2 facadeWindow = ${facadeRead(extras, "glow")}.rg;`}
-${extras.dark ? `float facadeShare = ${facadeShareGlsl(LIT_SHARE_GLSL)};\n` : ""}${extras.shopfront ? `float facadeShop = step(${LAYER.ground}.0, vFacadeRegion.x) * step(vFacadeRegion.x, ${LAYER.ground}.0);\nfacadeShare = mix(facadeShare, 1.0, facadeShop);\n` : ""}float facadeOn = step(fract(facadeWindow.g + vFacadeSeed), facadeGlow * ${extras.dark ? "facadeShare" : LIT_SHARE_GLSL})${extras.dark ? " * step(0.0001, facadeShare)" : ""};
+${extras.dark ? `float facadeShare = ${facadeShareGlsl(LIT_SHARE_GLSL)};\n` : ""}${extras.shopfront ? `float facadeShop = step(${LAYER.ground}.0, vFacadeRegion.x) * step(vFacadeRegion.x, ${LAYER.ground}.0);\nfacadeShare = mix(facadeShare, 1.0, facadeShop);\n` : ""}float facadeStorey = ${extras.open ? `windowStorey(${FRAGMENT_HEIGHT_GLSL})` : "vMapUv.y - vFacadeRegion.x"};
+float facadeRoom = dot(vec3(floor(facadeStorey), floor(vMapUv.x), floor(facadeWindow.g * 2.99)), vec3(${WINDOW_ROOM.steps.join(", ")})) + vFacadeSeed;
+float facadeOn = step(fract(facadeRoom), facadeGlow * ${extras.dark ? "facadeShare" : LIT_SHARE_GLSL})${extras.dark ? " * step(0.0001, facadeShare)" : ""};
+totalEmissiveRadiance *= ${extras.shopfront ? "mix(windowRoom(fract(facadeRoom), fract(facadeStorey)), vec3(1.0), facadeShop)" : "windowRoom(fract(facadeRoom), fract(facadeStorey))"} * (1.0 - smoothstep(${WINDOW_ROOM.bars.join(", ")}, dot(facadeTexel.rgb, vec3(0.2126, 0.7152, 0.0722))));
 totalEmissiveRadiance *= smoothstep(0.3, 0.7, facadeWindow.r) * facadeOn * step(0.0, vFacadeRegion.x)${extras.shopfront ? ` * (1.0 + facadeShop * ${(SHOP_WINDOW_GAIN - 1).toFixed(2)})` : ""}${extras.dark ? ` * (1.0 - vFacadeDark * step(${LAYER.ground}.0, vFacadeRegion.x) * step(vFacadeRegion.x, ${LAYER.ground}.0))` : ""}${extras.open ? ` * (1.0 - vFacadeOpen${extras.roomsAbove ? "" : ` * step(${LAYER.ground}.0, vFacadeRegion.x)`})` : ""};${
     extras.neon
       ? `

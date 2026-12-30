@@ -222,13 +222,27 @@ setup menu shows a change at once on the course behind it.
   the sun. Daytime is each course's own `environment.light`; sunset has its own palette (an orange sun, a rose-violet sky light, a
   cool fill, the lamps lit early, dimmer reflections); nighttime is the sandbox's night depth (`nightDepth`) in a brighter, moonlit
   palette (`MOONLIT`), lamps and pools on. A race's moon is big and all but full (`RACE_MOON_RADIUS`, `RACE_MOON_TURN`) and drawn 15° up,
-  inside the chase camera's picture, at the end of the course's longest straight (`longestStraightBearing`); its light and shadows stay
-  where every night has them.
+  inside the chase camera's picture, at the end of the course's longest straight (`longestStraightBearing`); its light comes
+  from the same side, at every night's height, so the road is as bright and the shadows are as long as on any other night.
   The settings' night toggle during a race switches between nighttime and daytime; leaving the race restores the sandbox's own
   night setting.
 - **Once, never per frame.** A time of day (or the night toggle) is applied when it is chosen: `WorldStage.setTime` / `apply` write the sky and fog colours, the lights, the dome's haze and the sun's shadow-camera axes (`sunRight`, `sunUp`) then, and a race's frames write none of them (`engine-time-of-day.test.ts` counts the writes over 120 frames on the Mall and the city at each time). The frame only moves the sun's shadow box onto the followed car (`RaceDirector.followSun`). A see-through double-sided material takes three's two-pass draw, which bumps its version twice a frame and re-resolves its program: such materials set `forceSinglePass` (the same test scans the scene).
 - **Leaving a race.** The sandbox's background and fog are kept whole while a race runs (the race installs its own before its art relights the scene) and given back as they were, so a fleet, corkscrew or derby after a race at any time of day, or with Night toggled in the settings, has the sky of a fresh load (`engine-scene-sky.test.ts`).
 - A course's own `backdrop` (the National Mall's secret mushroom cloud, once out) stands in front of every time's sky. A secret one is not built with the course: its 1024 × 640 canvas is painted and its mesh added at the flash's peak (`TrackArt.reveal`, under the white-out) and freed again when a run restarts (`resetSecret`); a course whose backdrop is no secret builds it at load (`track-art-backdrop.test.ts`).
+
+## Weather (`engine/engine-course-weather.ts`)
+
+The setup's **Weather** (the one `weather` setting the open world has, [`OPEN_WORLD.md`](OPEN_WORLD.md) "The weather"; `weather=` in the link) holds clear, rain, storm, fog, sleet, ice or snow over a course
+and the derby; `auto`, with no clock to go by, is clear. Clear, nothing of it is built, drawn or read, and a race runs to the bit as if there were none (`course-weather.test.ts`).
+
+- **Grip.** Only what is frozen changes the driving: `Ground.setFrost` caps every surface at 0.35 under snow, 0.25 under ice. A tunnel's floor stays dry (`TrackGround.roofOver`, `Surface.roofed`), to the wheels and
+  to the eye (its ribbons and markings are meshes of their own that take no wet or snow). Rain and storm are for the eye and the ear, as in the city.
+- **AI racers, traffic and police** read the same ground (`ai/road-grip.ts`): corner speeds by the grip that is left, braking points by the brake that is left, of which a racer counts on `WARY` (0.7): counting on all of it, a field on snow ran into one
+  another's tails. A field of eight on the stunt course takes about a third longer in snow than in the dry.
+  A derby's drivers plan nothing for it and need not: in three heats of eight they met 21 times a minute in the dry, 26 in snow and 33 on ice, and stood still for less of it (44, 33 and 29 %).
+- **Drawn** by the city's code (`EngineWeather`) over a picture of the course from above (`courseCover`: its ground, decks and tunnel roofs, its lamps), so rain and flakes land on hills and stay out of tunnels.
+- **Rooms and clips.** Every snapshot carries the host's pick, so a guest drives and sees the same; his own pick waits for when he plays alone. A clip carries its weather for the look and the ground's grip step by step
+  (`HighlightClip.slick`, `slicks`), which `ClipSim` lays on the ground for the steps it runs and takes up again.
 
 ## AI difficulty (`ai/constants.ts`, `ai/plan-clock.ts`)
 

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { COUNT, countPart } from "../kernel/frame-parts.ts";
 import { PREFABS, type PrefabId } from "../world/catalog.ts";
+import { isFarTreeSkin, propCell } from "../world/course-trees.ts";
 import type { Placed } from "../world/placements.ts";
 import { assetDrawGroupOf } from "../world/scenery-assets/draw-group.ts";
 import { type DrawnPose, painted, type PrefabMaterials, type PrefabPart, type Skin } from "./prefab-pieces.ts";
@@ -116,7 +117,7 @@ export class PropTumble {
     this.poses = placed.map(drawnPose);
     const byCell = new Map<string, number[]>();
     for (const [idx, pl] of placed.entries()) {
-      const key = pl.far || pl.wood ? `${pl.prefab}:${styleOf(pl) ?? ""}!far` : pl.asset === undefined ? `${pl.prefab}:${styleOf(pl) ?? ""}@${drawCell(pl.x, pl.z)}` : assetDrawGroupOf(pl.asset, pl.x, pl.z);
+      const key = pl.far || pl.wood ? `${pl.prefab}:${styleOf(pl) ?? ""}!far` : pl.asset === undefined ? `${pl.prefab}:${styleOf(pl) ?? ""}@${drawCell(pl.x, pl.z, propCell(styleOf(pl)))}` : assetDrawGroupOf(pl.asset, pl.x, pl.z);
       let list = byCell.get(key);
       if (!list) byCell.set(key, (list = []));
       list.push(idx);
@@ -158,7 +159,7 @@ export class PropTumble {
           mesh.computeBoundingSphere();
           mesh.userData.knockOf = knockOf;
           mesh.userData.leans = leans;
-          add(mesh, id, part.shared ? part.material : null, part.shadow !== false && !first.far && !first.wood);
+          add(mesh, id, part.shared ? part.material : null, part.shadow !== false && !first.far && !first.wood && !isFarTreeSkin(style));
           return mesh;
         }),
       );

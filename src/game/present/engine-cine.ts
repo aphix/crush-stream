@@ -25,12 +25,14 @@ import { GpuTimer, WebGpuTimer } from "./gpu-timer.ts";
 import { glRendererOf, type GameRenderer } from "./game-renderer.ts";
 import type { WebGpuBoot } from "./gpu-frame.ts";
 import { SKIN_SSS } from "./dummy-shader.ts";
+import type { RagdollSystem } from "./engine-ragdoll.ts";
+import { SLOTS } from "./ragdoll-config.ts";
 import { fovFor, inFrame } from "./highlight-cam.ts";
 import { camUsable, sightLine, type Sight } from "./spectate-cam.ts";
 import { leadTarget } from "./crash-cam-lead.ts";
 import { AIM_UP, aimSink, CAR_HIT, hitFoot, type HitSource } from "./hit-foot.ts";
 import type { Ultra } from "./ultra/ultra.ts";
-import { nearMetal } from "./lens-metal.ts";
+import { fillsPicture, nearMetal } from "./lens-metal.ts";
 import { FX_REACH, type Witness } from "./witness.ts";
 import { NO_FLOOR } from "../world/ground.ts";
 import { SLOMO_HOLD } from "../match/phase.ts";
@@ -379,6 +381,8 @@ export class CrashCam {
   camT = -1;
   /** The cars as they stand this frame: a cut ends once its eye is in the metal of one (`nearMetal`). */
   cars: readonly DeformableCar[] = [];
+  /** The bodies flung about, null for none: a cut ends once one fills its picture (`fillsPicture`), whatever goes on behind him. */
+  bodies: Pick<RagdollSystem, "torso"> | null = null;
   /** The letterbox's share this frame (0 to 1), set by `direct`. */
   letterbox = 0;
   private readonly reduceMotion: boolean;
@@ -463,13 +467,20 @@ export class CrashCam {
     this.retargeting = true;
   }
 
-  /** Whether cut `cut`'s eye at `eyeT` is in a car's metal; the cut has no eye from then on. */
-  private loseToMetal(cut: number, eyeT: number): boolean {
+  /** Whether cut `cut`'s eye at `eyeT` is in a car's metal or a flying body fills its picture; the cut has no eye from then on. */
+  private loseEye(cut: number, eyeT: number): boolean {
     if (this.camReach[cut] === 0) return false;
-    crashEye(_eye, eyeT, this.camAt, this.camN, this.reduceMotion ? 0 : 1, this.camReach[cut]!);
-    if (!nearMetal(this.cars, _eye)) return false;
+    const fov = crashEye(_eye, eyeT, this.camAt, this.camN, this.reduceMotion ? 0 : 1, this.camReach[cut]!);
+    if (!nearMetal(this.cars, _eye) && !this.isBehindBody(_eye, fov)) return false;
     this.camReach[cut] = 0;
     return true;
+  }
+
+  private isBehindBody(eye: THREE.Vector3, fov: number): boolean {
+    const { bodies } = this;
+    if (bodies === null) return false;
+    for (let slot = 0; slot < SLOTS; slot++) if (bodies.torso(slot, _v, null) && fillsPicture(_v, eye, this.aimSet ? this.aim : this.camAt, fov)) return true;
+    return false;
   }
 
   /** On to the start of the next cut that has an eye; false when none is left, or the pick is not done. */
@@ -564,7 +575,7 @@ export class CrashCam {
         }
         this.held = heldCut(s, this.camAt, this.camN, this.camReach, hold.target, this.held, l, ahead, this.firstAt);
       }
-      while (this.held >= 0 && this.loseToMetal(this.held, CUTS[this.held]!)) this.held = heldCut(hold.sight(), this.camAt, this.camN, this.camReach, hold.target, this.held);
+      while (this.held >= 0 && this.loseEye(this.held, CUTS[this.held]!)) this.held = heldCut(hold.sight(), this.camAt, this.camN, this.camReach, hold.target, this.held);
       cut = this.held;
       // A cut is a new shot: it begins on its subject, not gliding there from where the last shot aimed.
       if (cut !== this.widenCut) {
@@ -574,8 +585,8 @@ export class CrashCam {
       }
       if (cut >= 0) eyeT = CUTS[cut]!;
     }
-    // No usable eye on this cut (a wall or a building in the way all round, a car's metal at it): the chase / reel camera keeps the shot.
-    if (cut < 0 || this.loseToMetal(cut, eyeT) || this.camReach[cut] === 0) return false;
+    // No usable eye on this cut (a wall or a building in the way all round, a car's metal or a body at it): the chase / reel camera keeps the shot.
+    if (cut < 0 || this.loseEye(cut, eyeT) || this.camReach[cut] === 0) return false;
     let fov = crashEye(camera.position, eyeT, this.camAt, this.camN, this.reduceMotion ? 0 : 1, this.camReach[cut]!);
     if (hold) {
       // The hit itself until it has landed (the reel's moment, framed at the lens's centre), each later impact of the window as it comes, else the car, aimed a little ahead of where it is going.

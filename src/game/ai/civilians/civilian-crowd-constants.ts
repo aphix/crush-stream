@@ -83,18 +83,24 @@ export const MOVING_SPEED = 0.1;
 /** Pairs each body lists as the lower of the two: a ninth neighbour inside reach is a mob, not a street. The grid's cells hash by position (a power of two). */
 export const PAIRS_PER_BODY = 8;
 export const SEPARATION_CELLS = 2048;
-/** Bodies on foot the crowd makes room for: a room's eight players, the law's four foot cops, the ambulance's two medics, the rubbish collector and the worker on street repairs. */
-export const WALKER_CAPACITY = 16;
+/** Bodies on foot the crowd makes room for: a room's eight players, the law's four foot cops, the ambulance's two medics, the rubbish collector and the worker on street repairs, and eight prams. */
+export const WALKER_CAPACITY = 24;
+/** A pram's middle is this far (m) ahead of whoever pushes it: her hands on its handle, 0.35 ahead of her. */
+export const PRAM_AHEAD = 0.8;
+/** Each foot cop is this much farther on in the stride (rad) than the one before: a golden turn, so no two of a chase are near in step. */
+export const OUT_OF_STEP = 2.4;
 /** Bodies closer than this (m) have no direction between them: they part along +x. */
 export const COINCIDENT_DISTANCE = 1e-4;
 
-/** Brain positions this close (m) closing at least this fast (m/s) bump: the bump clip plays, at most once in the cooldown (s) for each. */
+/** Brain positions this close (m) closing at least this fast (m/s) meet: each turns a shoulder to get by, at most once in the cooldown (s). */
 export const BUMP_DISTANCE = 0.55;
 export const BUMP_CLOSING_SPEED = 0.4;
 export const BUMP_COOLDOWN_SECONDS = 1.5;
 /** A collision is hard when bodies are this close (m) closing this fast (m/s): head-on walkers close at 2.8, a crossing at 2. */
 export const HARD_DISTANCE = 0.3;
 export const HARD_CLOSING_SPEED = 2;
+/** In a hard collision bodies still drawn this close (m), though the crowd draws them `BODY_GAP` apart where it can, run into each other and stagger. */
+export const STAGGER_DISTANCE = 0.45;
 /** A walker on foot or a car reaches a civilian when within this of them (m) closing at least this fast (m/s). */
 export const WALKER_PUSH_DISTANCE = 0.5;
 export const WALKER_PUSH_CLOSING_SPEED = 0.5;

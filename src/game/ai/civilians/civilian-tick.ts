@@ -1,7 +1,7 @@
 import { drawnAt } from "./civilian-aside.ts";
 import { isDayTick, isHourTick } from "./civilian-clock.ts";
 import { DECISION_HZ, NEVER_TICK, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
-import { applyReactionEvents, applySocietyEvents, broadcastStatic, completeEvents, reopenClosedPlaces } from "./civilian-events.ts";
+import { applyReactionEvents, applySocietyEvents, completeEvents, reopenClosedPlaces } from "./civilian-events.ts";
 import { legPose } from "./civilian-leg.ts";
 import { decideResident } from "./civilian-plan.ts";
 import type { CityState } from "./civilian-state.ts";
@@ -13,9 +13,11 @@ import { runGameDay } from "./society-day.ts";
 import { stepDogs } from "./society-dogs.ts";
 import { DUTIES } from "./society-duties.ts";
 import { EVENINGS } from "./society-evenings.ts";
+import { tendStories } from "./society-heirs.ts";
 import { offerSeats, shareTheWay } from "./society-share.ts";
 import { sweepStreets, tipBins, handsDue, isOnSpot } from "./society-litter.ts";
 import { runBarCue } from "./society-nightlife.ts";
+import { takeSides } from "./society-radio.ts";
 import { callIn } from "./society-rain.ts";
 import { expireWanted, walkOn } from "./society-reactions.ts";
 import { tendDoors } from "./society-tenants.ts";
@@ -59,7 +61,8 @@ function stepTick(state: CityState, tick: number): void {
     applySocietyEvents(state, tick);
     reopenClosedPlaces(state, tick);
     expireWanted(state, tick);
-    broadcastStatic(state, tick);
+    takeSides(state, tick);
+    tendStories(state, tick);
     keepNeighboursUp(state, tick);
     if (tick > 0 && isDayTick(tick, state.startHour)) runGameDay(state, tick);
   }

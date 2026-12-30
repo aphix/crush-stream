@@ -310,7 +310,7 @@ describe("given the cinematic on screen and a car sliding into its lens", () => 
     if (way.length() > 0.1) car.group.position.addScaledVector(way.normalize(), 6 * DT);
   };
 
-  // mutation: sed -i 's/^    if (!nearMetal(this.cars, _eye)) return false;/    return false;/' src/game/present/engine-cine.ts
+  // mutation: sed -i 's/^    if (!nearMetal(this.cars, _eye) .*return false;/    return false;/' src/game/present/engine-cine.ts
   it("when it is a crash cut, then no frame has the eye within half a meter of the car", () => {
     stage.meet(0, 2.5);
     stage.run(0.5);
@@ -318,6 +318,22 @@ describe("given the cinematic on screen and a car sliding into its lens", () => 
     const { placed, inMetal } = lensOver(4, chaseEye);
     expect(placed, "frames on the crash").toBeGreaterThan(60);
     expect(inMetal, "frames in the metal").toBe(0);
+  });
+
+  // mutation: sed -i 's/ \&\& !this.isBehindBody(_eye, fov)) return false;/) return false;/' src/game/present/engine-cine.ts
+  it("when somebody flung about comes a meter before the lens of a crash cut, then that cut is over at once", () => {
+    stage.meet(0, 2.5);
+    stage.run(0.5);
+    const first = stage.camera.position.clone();
+    const him = stage.camera.getWorldDirection(new THREE.Vector3()).add(first);
+    stage.crash.bodies = {
+      torso: (slot, at) => {
+        at.copy(him);
+        return slot === 3;
+      },
+    };
+    stage.run(DT);
+    expect(stage.camera.position.distanceTo(first), "metres to the next eye").toBeGreaterThan(2);
   });
 
   // mutation: sed -i 's/^      this.camT = at;/      void at;/; s/^      return true;$/      return false;/' src/game/present/engine-cine.ts

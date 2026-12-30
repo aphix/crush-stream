@@ -2,10 +2,11 @@ import { carClass } from "../vehicle/vehicle-classes.ts";
 import { applyCarFinish, finishForTier } from "../vehicle/car-finish.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { carLayout } from "../net/car-pose.ts";
-import { decodeSaved, encodeSaved, packReel, unpackReel } from "../net/reel-codec.ts";
+import { decodeSaved, encodeSaved, fitClips, packReel, unpackReel } from "../net/reel-codec.ts";
 import { MSG } from "../net/codec.ts";
 import { messageParts } from "../net/message-parts.ts";
-import { clipTitle, type HighlightClip } from "../match/highlights.ts";
+import { clipTitle, DERBY_CLIP, type HighlightClip } from "../match/highlights.ts";
+import { OPENWORLD_ID } from "../world/openworld/openworld-constants.ts";
 import type { FlagClip, RaceCommand, RaceHud, ReelCoverId, ViewBox } from "../match/types.ts";
 import { RESULTS_DELAY } from "./engine-race.ts";
 import { TRAFFIC_NAME } from "./engine-race-field.ts";
@@ -44,7 +45,8 @@ export abstract class EngineReel extends EngineInput {
     if (clips.length === 0 || this.net.client) return;
     if (this.race.inCampaign) this.campaignClips.note(clips);
     const lay = carLayout(this.cars[0]!);
-    const reel = { seed: (Math.random() * 2 ** 32) >>> 0, clips: [...clips] };
+    const reel = { seed: (Math.random() * 2 ** 32) >>> 0, clips: fitClips(clips) };
+    if (reel.clips.length < clips.length) console.warn(`Crush Stream: ${clips.length - reel.clips.length} clips left out of a reel that is too big`);
     const startAt = performance.now() / 1000 + RESULTS_DELAY - since;
     try {
       const msg = await packReel(reel, startAt);
@@ -63,6 +65,12 @@ export abstract class EngineReel extends EngineInput {
       case "reelView":
         this.cine.direct(this.camera, 0, false);
         r.view(cmd.clip, performance.now() / 1000);
+        return true;
+      case "reelEyes":
+        this.cine.direct(this.camera, 0, false);
+        if (cmd.clip !== undefined) r.view(cmd.clip, performance.now() / 1000);
+        r.nextEyes();
+        this.emitHud();
         return true;
       case "reelBack":
         this.cine.direct(this.camera, 0, false);
@@ -173,18 +181,24 @@ export abstract class EngineReel extends EngineInput {
   /** Setup menu: a saved highlight alone, on its course and its cars' looks; the setup field comes back after. */
   private async playSaved(key: string): Promise<void> {
     const text = loadSaved(key);
-    const clip = text === null ? "corrupt" : await decodeSaved(text, carLayout(this.cars[0]!));
-    if (typeof clip === "string") {
-      console.warn(`Saved highlight cannot replay here: ${clip}`);
-      return;
-    }
-    if (!this.race.active || this.race.menu !== "setup") return;
-    const undo = this.dressForClip(clip);
+    const refused = text === null ? "corrupt" : await this.playClip(text);
+    if (refused !== null) console.warn(`Saved highlight cannot replay here: ${refused}`);
+  }
+
+  /** Saved clip `text` alone, in the scene it was cut in (the race's setup menu, for a course's). Why it cannot play, else null. */
+  async playClip(text: string): Promise<string | null> {
+    const clip = await decodeSaved(text, carLayout(this.cars[0]!));
+    if (typeof clip === "string") return clip;
+    const isCourse = clip.trackId !== OPENWORLD_ID && clip.trackId !== DERBY_CLIP;
+    const isThere = isCourse ? this.race.active && this.race.menu === "setup" : clip.trackId === DERBY_CLIP ? this.derbyMode : this.showOpenWorld;
+    if (!isThere) return "scene";
+    const undo = isCourse ? this.dressForClip(clip) : this.dressCars(clip);
     this.highlights.viewSaved(clip, performance.now() / 1000, () => {
       undo();
-      this.leaveClipCourse();
+      if (isCourse) this.leaveClipCourse();
     });
     this.emitHud();
+    return null;
   }
 
   /**
@@ -213,6 +227,10 @@ export abstract class EngineReel extends EngineInput {
   private dressForClip(clip: HighlightClip): () => void {
     this.race.command({ type: "program", options: { trackId: clip.trackId } });
     this.race.reset();
+    return this.dressCars(clip);
+  }
+
+  private dressCars(clip: HighlightClip): () => void {
     this.ensureCars(Math.max(this.carCount, ...clip.cars.map((c) => c.slot + 1)));
     const looks = clip.cars.map((c) => ({ slot: c.slot, style: this.cars[c.slot]!.style.id, cls: carClass(this.cars[c.slot]!) }));
     for (const c of clip.cars) this.matchCar(c.slot, c.style, c.cls);
@@ -245,6 +263,7 @@ export abstract class EngineReel extends EngineInput {
       if (on) this.view.leaveFree();
       this.fitLens();
     }
+    if (!on) this.highlights.giveLens(this.camera);
     if (on || this.reelFov === null) return;
     this.camera.fov = this.reelFov;
     this.camera.updateProjectionMatrix();
@@ -256,7 +275,7 @@ export abstract class EngineReel extends EngineInput {
     coverLens(this.camera, this.canvas.getBoundingClientRect(), open);
   }
 
-  protected reelHud(): Pick<RaceHud, "reel" | "solo" | "shown" | "saved" | "outdated" | "autoPurge" | "podium" | "campaignReel"> {
+  protected reelHud(): Pick<RaceHud, "reel" | "solo" | "eyes" | "shown" | "saved" | "outdated" | "autoPurge" | "podium" | "campaignReel"> {
     this.savedList ??= { ...listSaved(), autoPurge: autoPurge() };
     const reel = this.race.campaignFinale && this.net.role === "off" ? Math.min(CAMPAIGN_REEL_CLIPS, this.campaignClips.clips.length) : 0;
     return { ...this.highlights.hud(), ...this.savedList, podium: this.podium.hud(reel), campaignReel: reel };

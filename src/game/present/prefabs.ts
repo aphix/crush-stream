@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { once } from "../kernel/scalar.ts";
-import { makeAsphalt, makeJerseyBarrier, makeLamp } from "./engine-world.ts";
+import { LAMP_HEAD_HEIGHT, makeAsphalt, makeJerseyBarrier, makeLamp } from "./engine-world.ts";
+import { ACORN_LAMP } from "../world/street-kit.ts";
 import { tagSurface } from "./ultra/surface-tag.ts";
 import { CARHENGE, CHEVRON, COOLING_TOWER, coolingTowerRadius, FENCE, JUNK_CRANE, MARBLE, OBELISK, obeliskHalf, PREFABS, SMOKESTACK, smokestackRadius, STAR_INNER, WRECK, type PrefabId } from "../world/catalog.ts";
 import { box, cyl, MARBLE_SHADE, painted, type Piece, type PrefabMaterials, type PrefabPart, type Skin, squareFrustum } from "./prefab-pieces.ts";
@@ -561,6 +562,10 @@ function disposeGroup(g: THREE.Group, keep: readonly THREE.Material[] = []): voi
 
 /** A race course lamp's night pool over the ground (m, before the lamp's fit): where `makeLamp` drew it before its pool was lowered for a body lying on the open world's lots. At the fit it is 21 mm, over the road ribbons' 15 mm `ROAD_LIFT`. */
 const COURSE_POOL_HEIGHT = 0.025;
+/** What a race course's lamp is of `makeLamp`'s. */
+const COURSE_LAMP_FIT = 4.4 / 5.2;
+/** How high (m) the light of each lamp a course stands hangs. */
+export const LAMP_LIGHT_AT: Readonly<Partial<Record<PrefabId, number>>> = { [PREFAB.lamp]: LAMP_HEAD_HEIGHT * COURSE_LAMP_FIT, [PREFAB.acornLamp]: ACORN_LAMP.globeCentre };
 
 /**
  * makeLamp fitted to 4.4 m with its arm towards the road (+X) (`acorn`: the acorn lamp at its own size, no arm): the pole in vertex colours, then the
@@ -571,7 +576,7 @@ const COURSE_POOL_HEIGHT = 0.025;
 function lamp(plain: THREE.Material, acorn = false, onSlab = acorn): PrefabPart[] {
   const g = makeLamp(true, acorn);
   g.updateMatrixWorld(true);
-  const k = acorn ? 1 : 4.4 / 5.2;
+  const k = acorn ? 1 : COURSE_LAMP_FIT;
   const fit = new THREE.Matrix4().makeRotationY(Math.PI / 2).scale(new THREE.Vector3(k, k, k));
   const pole: Piece[] = [];
   const shared: PrefabPart[] = [];

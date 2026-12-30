@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { applyDrive, COAST, type DriveInput } from "../vehicle/car-drive.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
-import { carClass, classStats, stepGridRev } from "../vehicle/vehicle-classes.ts";
+import { carClass, classStats, HANDLING, stepGridRev } from "../vehicle/vehicle-classes.ts";
+import { OPENWORLD_ID } from "../world/openworld/openworld-constants.ts";
 import type { ContactHit } from "../scenes/engine-props.ts";
 import { propContact } from "../contact/prop-contact.ts";
 import { snapshotAiCar } from "../match/derby.ts";
@@ -12,7 +13,8 @@ import { PoliceBrain } from "../ai/police.ts";
 import { HunterBrain } from "../ai/hunter.ts";
 import type { AiCar } from "../ai/derby-ai.ts";
 import { applyAiDrive, InputFade } from "../ai/input-fade.ts";
-import { copyDrive, turnRate } from "../ai/race-ai.ts";
+import { copyDrive } from "../ai/race-ai.ts";
+import { turnRate } from "../ai/road-grip.ts";
 import { pursuitSteer } from "../ai/cop-brain.ts";
 import { SURFACES } from "../world/catalog.ts";
 import { SURFACE } from "../world/constants.ts";
@@ -20,9 +22,10 @@ import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { AI_DIFFICULTIES, COOL_DOWN_THROTTLE } from "../ai/constants.ts";
 import { DRAFT, RaceSession } from "../match/session.ts";
 import { cleanName, courseLaps, MAX_LAPS, RACE_MODES, TIMES_OF_DAY, type Entrant, type RaceCommand, type RacePhase, type RaceSnapshot } from "../match/types.ts";
-import type { Cand, Wreck } from "../match/auto-watch.ts";
+import { WATCH, type Cand, type Wreck } from "../match/auto-watch.ts";
 import { RaceHudLayer } from "./engine-race-hud.ts";
 import { LawnGuard } from "../scenes/lawn-guard.ts";
+import { CrowdBetween, squadTable } from "../present/crowd-between.ts";
 import type { GroundsHost, ReelPeople } from "../present/grounds-art.ts";
 import type { Track } from "../world/track.ts";
 import type { GuardSpec } from "../world/track-schema.ts";
@@ -32,12 +35,23 @@ const _lead = new THREE.Vector3();
 const _led: DriveInput = { ...COAST };
 /** A led car's wheels steer in full from this speed (m/s) ahead on, `pursuitSteer`'s own floor; under it by its share. */
 const LED_ROLL = 4;
+/** A car tilted past this (its up against the world's: 37°, more than any course banks) or short of a wheel drives on in trouble from this speed (m/s) on. */
+const LIMP = { up: 0.8, speed: 5 };
+/** A blow is news for this long (race s): a few frames, however slow they are. */
+const JUST_STRUCK = 0.1;
 /** Seconds between traffic-bubble passes. */
 const BUBBLE_EVERY = 0.25;
 /** The most m/s a guest runs a car's distance bar on at: a bit above the fastest car's top speed, so a respawn's jump back or a teleport forward is not read as a speed. */
 const MAX_PROGRESS_RATE = 100;
 /** Seconds the finish card shows before the results menu (and the results reel), and the BUSTED banner before the camera moves on. */
 export const RESULTS_DELAY = 2.5;
+
+/** `car` drives on in trouble (`Cand.limp`). */
+function isLimping(car: DeformableCar): boolean {
+  if (hypot2(car.velocity.x, car.velocity.z) < LIMP.speed) return false;
+  const { x, z } = car.group.quaternion;
+  return car.deform.wheelsOn < 4 || 1 - 2 * (x * x + z * z) < LIMP.up;
+}
 
 /**
  * Race scene glue: owns the course (track, art, ground), the field's controller slots, the rules
@@ -61,6 +75,8 @@ export class RaceDirector extends RaceHudLayer {
   /** The course's guarded grounds (`TrackJson.guards`): its squad's sim, made once per course (`armGuard`); none on a course without. */
   private guard: LawnGuard | null = null;
   private guardOn: Track | null = null;
+  /** The squad's places as a table, and what draws it between its last two steps. */
+  private squad: { readonly table: ReturnType<typeof squadTable>; readonly between: CrowdBetween } | null = null;
   /** What the grounds' people draw with: sparks at a hit, the VIP's throw out of his car and where a car runs him down. */
   private readonly grounds: GroundsHost = {
     sparks: (at, normal) => this.host.shotFx(at, normal),
@@ -93,6 +109,8 @@ export class RaceDirector extends RaceHudLayer {
     if (tr !== this.guardOn) {
       this.guardOn = tr;
       this.guard = tr?.json.guards ? new LawnGuard(tr.json.guards, MAX_CARS) : null;
+      const table = this.guard && squadTable(this.guard);
+      this.squad = table && { table, between: new CrowdBetween(table) };
     }
     this.guard?.reset(this.seed);
     this.recorder.watchSquad(this.guard);
@@ -343,8 +361,9 @@ export class RaceDirector extends RaceHudLayer {
     const cars = this.host.live();
     const n = this.entrants.length;
     const cands = this.autoCands;
-    while (cands.length < n) cands.push({ id: cands.length, x: 0, z: 0, vx: 0, vz: 0, place: 0, split: null, stopped: 0, air: false, racing: false });
+    while (cands.length < n) cands.push({ id: cands.length, x: 0, z: 0, vx: 0, vz: 0, place: 0, split: null, stopped: 0, air: false, racing: false, down: false, limp: false, winning: false });
     cands.length = n;
+    const isUndecided = s.winnerId === null && !this.survival;
     for (let i = 0; i < n; i++) {
       const c = cands[i]!;
       const rec = s.cars[this.rowOf[i]!]!;
@@ -358,7 +377,11 @@ export class RaceDirector extends RaceHudLayer {
       c.split = rec.split;
       c.stopped = rec.stopped;
       c.air = car.airborne;
-      c.racing = rec.status === "racing" && !this.dormant[i] && !this.mine(i);
+      const isThere = !this.dormant[i] && !this.mine(i);
+      c.racing = rec.status === "racing" && isThere;
+      c.down = (rec.status === "respawning" || rec.status === "out") && isThere;
+      c.limp = isLimping(car);
+      c.winning = isUndecided && rec.place === 1 && s.laps * this.track!.length - rec.progress < hypot2(c.vx, c.vz) * WATCH.finishS;
     }
     const ledger = this.recorder.ledger.open;
     const now = this.recorder.now;
@@ -377,6 +400,16 @@ export class RaceDirector extends RaceHudLayer {
     if (this.autoWatch.current !== seat.carIndex) this.autoWatch.follow(seat.carIndex, s.time, cuts);
     const id = this.autoWatch.step(s.time, cands, wrecks, cuts, atCut);
     if (id !== seat.carIndex) seat.focus(id);
+  }
+
+  /** Auto films a pile that goes on, in a race only the computer drives. */
+  get pileOnScreen(): boolean {
+    return this.active && this.auto && this.autoWatch.crash >= WATCH.pile && this.entrants.every((e) => e.kind === "ai");
+  }
+
+  /** A car of the crash on screen was struck just now. */
+  get blowOnScreen(): boolean {
+    return this.autoWatch.blowAge < JUST_STRUCK;
   }
 
   /** The next field (start, campaign, or the setup grid) rolls its random picks with `seed`. */
@@ -645,6 +678,7 @@ export class RaceDirector extends RaceHudLayer {
     const ground = this.track?.ground();
     if (this.free && ground) {
       this.freeDrivers?.drive(cars);
+      if (this.keepsLast) this.recordRoam(cars);
       for (let i = 0; i < cars.length; i++) {
         const car = cars[i]!;
         const own = i === this.self && this.host.seat.mode === "drive" && this.host.seat.carIndex === i;
@@ -730,6 +764,15 @@ export class RaceDirector extends RaceHudLayer {
     }
   }
 
+  /** Free roam as the recorder keeps it: with nobody a racer no moment makes a highlight, and the city's wrecks slide with no bleed (`settleStep`). */
+  private recordRoam(cars: readonly DeformableCar[]): void {
+    const { recorder } = this;
+    const { id } = this.track!;
+    if (!this.host.runsCars()) return;
+    if (!recorder.on || recorder.courseId !== id) recorder.begin(id, HANDLING.realism, id !== OPENWORLD_ID && this.host.bleeds(), 0, (i) => (i === this.self ? "You" : `Car ${i}`), this.look);
+    recorder.startStep(cars);
+  }
+
   /** The pedal (0–1) a human holds on car `i` before the green, which the sim answers with the brakes: this browser's driver's gas, or a peer's throttle the host was sent. Only the revs read it (`DeformableCar.gridRev`). */
   private gridPedal(i: number): number {
     if (this.entrants[i]!.kind === "remote") return Math.max(0, this.remote[i]!.throttle);
@@ -757,8 +800,13 @@ export class RaceDirector extends RaceHudLayer {
   /** End of a physics step of `dt` s, which the world ran on the schedule `shape` with the lone cars `lone` (`World.shape`, `World.loners`): rules step, deaths, respawns. */
   step(dt: number, shape: number, lone: number): void {
     const s = this.session;
-    if (!s) return;
     const cars = this.host.live();
+    if (!s) {
+      if (this.keepsLast && this.free && this.host.runsCars()) this.recorder.endStep(cars, dt, shape, lone);
+      return;
+    }
+    // Before any return: a squad that stands still is drawn still.
+    this.squad?.between.keep(this.squad.table);
     if (s.phase === "finished") {
       this.markGhosts(s);
       // Over: a race's patrol goes on (a cop no racer is left to chase goes once unseen), and the recorder for the last thrown driver's hold (`CrashRecorder.over`): the reel goes out when it ends.
@@ -826,8 +874,8 @@ export class RaceDirector extends RaceHudLayer {
     }
   }
 
-  /** Once per rendered frame. `replay`: what a reel plays over the grounds (`ReelDirector.people`: its clip's squad and the car its clip's VIP rides in), else the race's own (the squad, none on a netplay client). */
-  frame(wallDt: number, replay?: ReelPeople): void {
+  /** Once per rendered frame. `replay`: what a reel plays over the grounds (`ReelDirector.people`: its clip's squad and the car its clip's VIP rides in), else the race's own (the squad, none on a netplay client). `share`: how far the frame stands from the step before last to the last one (0 to 1). */
+  frame(wallDt: number, replay?: ReelPeople, share = 1): void {
     if (!this.active) return;
     const s = this.session;
     if (s !== null && this.mirrored) this.markGhosts(s);
@@ -835,7 +883,9 @@ export class RaceDirector extends RaceHudLayer {
     const grounds = this.art?.grounds;
     if (grounds) {
       const player = s && this.entrants[this.self]?.kind === "player" ? this.self : -1;
+      if (!replay) this.squad?.between.show(this.squad.table, share);
       grounds.frame(wallDt, replay ? replay.squad : this.mirrored ? null : this.guard, this.secretOut, this.host.live(), player, this.grounds, replay);
+      this.squad?.between.giveBack(this.squad.table);
       if (!replay) this.recorder.vipRides(grounds.vipRide);
     }
     if (s && s.phase === "finished" && (this.menu == null || this.menu === "dead")) {

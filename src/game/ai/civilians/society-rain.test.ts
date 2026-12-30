@@ -60,7 +60,7 @@ describe("given a neighborhood on an afternoon and evening", () => {
 });
 
 describe("given the houses of the city whose roofs people go up on", () => {
-  // mutation: sed -i '/^  if (rainsInHour(state, tick)) return -1;/d' src/game/ai/civilians/society-roof.ts
+  // mutation: sed -i 's/^  if (rainsInHour(state, tick) || (hour/  if ((hour/' src/game/ai/civilians/society-roof.ts
   it("when it is clear from noon to eleven at night, then somebody is up on a roof; when it rains, then nobody goes up", () => {
     const map = buildOpenWorldMap(layOutLots());
     /** People up on a roof, summed over looks a quarter hour apart. */

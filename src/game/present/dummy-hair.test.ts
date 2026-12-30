@@ -8,7 +8,7 @@ import { headAt, measureFace, measureHead, RIM_AT } from "./dummy-head.ts";
 import { loft, surfaceZ, type Lofted } from "./dummy-loft.ts";
 import { drawnRows, type Drawn } from "./dummy-pose.test-util.ts";
 import { BUILD, CAPPED, HEAD, ROLE, type Shell } from "./dummy-rig.ts";
-import { wearFor } from "./dummy-wear.ts";
+import { KNIT_PULL, wearFor } from "./dummy-wear.ts";
 
 /** Within this half width (m) of the face's middle and `FACE_CLEAR` inside the head's, from `FACE_FROM` of the head's height over the chin up to `FACE_TOP` (over the brows), no hair stands closer than `FACE_CLEAR` m behind the face's surface. */
 const FACE_OPEN = 0.05;
@@ -232,6 +232,27 @@ describe("given her hair on the street body", () => {
       wrong += hairOnSkin + skinInHair;
     }
     expect(wrong, "hair on her skin and skin in her hair, over six views (cm²)").toBeLessThanOrEqual(STREET_WRONG_CM2);
+  });
+});
+
+describe("given a knitted cap", () => {
+  // mutation: sed -i 's/drop: 0.034, slant: 0.08, wide: 0.07/drop: 0.034, slant: 0.08, wide: 0/' src/game/present/dummy-wear.ts
+  it("when it is pulled on over each build's head, then its edge starts at the cap's rim, ends over the forehead clear of the eyes, and lies outside the skull there", () => {
+    for (const { name, fit, kinds } of HEADS) {
+      const [head, face] = [measureHead(fit), measureFace(fit)];
+      const rim = head.chin + RIM_AT * (head.top - head.chin);
+      expect(Math.abs(rim - KNIT_PULL.rim), `${name}: the rim's height (m)`).toBeLessThan(0.005);
+      const crown = wearFor(kinds, fit).find((shell) => (shell.kinds & CAPPED) !== 0 && shell.print !== undefined)!;
+      const edge = crown.rings[crown.rings.length - 1]!;
+      const radii = edge[6]!;
+      const [side, front] = [Math.max(...radii.filter((_, at) => at % (radii.length / 2) === 0)), Math.max(...radii)];
+      const front0 = edge[3]! + front;
+      const lowest = rim - (KNIT_PULL.drop - KNIT_PULL.slant * front0);
+      const [halfWidth, halfDepth, middle] = headAt(head, rim - KNIT_PULL.drop);
+      expect(lowest, `${name}: its front edge over the eyes`).toBeGreaterThan(face.eyes.own + 0.02);
+      expect(side * (1 + KNIT_PULL.wide), `${name}: half its width against the skull's`).toBeGreaterThan(halfWidth + 0.003);
+      expect(front0 * (1 + KNIT_PULL.wide), `${name}: its front against the skull's`).toBeGreaterThan(middle + halfDepth + 0.003);
+    }
   });
 });
 

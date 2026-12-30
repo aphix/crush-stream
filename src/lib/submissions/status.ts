@@ -8,11 +8,14 @@ import type { Kind } from "./kinds.ts";
 
 export type Status =
   | { phase: "sending"; kind: Kind }
-  | { phase: "sent"; kind: Kind; id: string }
-  | { phase: "failed"; kind: Kind; message: string };
+  | ({ phase: "sent"; kind: Kind; id: string; file?: string } & Copy)
+  | ({ phase: "failed"; kind: Kind; message: string } & Copy);
+
+/** A submission the player can also paste: its text, and what he is told in place of "sent". */
+type Copy = { text?: string; said?: string };
 
 /** What one submission is made of; a string says why there is nothing to send now (the clip is no longer on screen). */
-export type Parcel = { context: SubmitContext; payload: unknown } | string;
+export type Parcel = ({ context: SubmitContext; payload: unknown } & Copy) | string;
 
 let current: Status | null = null;
 const listeners = new Set<() => void>();
@@ -42,6 +45,7 @@ export async function sendSubmission(kind: Kind, make: () => Promise<Parcel>, po
   setStatus({ phase: "sending", kind });
   const parcel = await make();
   const result: SubmitResult = typeof parcel === "string" ? { error: parcel } : await post(kind, parcel.context, parcel.payload);
-  setStatus("id" in result ? { phase: "sent", kind, id: result.id } : { phase: "failed", kind, message: result.error });
+  const copy: Copy = typeof parcel === "string" || parcel.text === undefined ? {} : { text: parcel.text, said: parcel.said };
+  setStatus("id" in result ? { phase: "sent", kind, ...result, ...copy } : { phase: "failed", kind, message: result.error, ...copy });
   return result;
 }

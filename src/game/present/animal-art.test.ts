@@ -5,7 +5,7 @@ import { CAT_COAT, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { createCrowdPoses, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { DogPlacing } from "../ai/civilians/dog-spot.ts";
 import { AnimalArt } from "./animal-art.ts";
-import { ANIMAL_RIG, ANIMAL_TURNS, animalGeometry, PART, ROLE } from "./animal-figure.ts";
+import { ANIMAL_RIG, ANIMAL_TURNS, type AnimalFigures, animalGeometry, PART, ROLE } from "./animal-figure.ts";
 import { ANIMAL_SHAPES } from "./animal-shapes.ts";
 import { animalPoint, type AnimalPose, drawnAnimal, drawnSoles, drawnVertices, legGap, strideAt } from "./animal-figure.test-util.ts";
 import { DOOR, STOOP } from "../world/openworld/openworld-facade-solids.ts";
@@ -14,6 +14,8 @@ import { Ground, setGround } from "../world/ground.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { blankStrike, felled } from "../scenes/figure-strike.ts";
 import { FEET_Y } from "./civilian-art-constants.ts";
+import { FIGURE_TIME } from "./dummy-jiggle.ts";
+import { HIDE_GRACE } from "./openworld-sight.ts";
 import { driverLook } from "./driver-look.ts";
 import { flatSystem } from "./ragdoll-throws.test-util.ts";
 import { FRAME_SECONDS, IN_SIGHT, sightWhere } from "./civilian-art.test-util.ts";
@@ -72,6 +74,69 @@ describe("given two cats, one behind a wall", () => {
   });
 });
 
+describe("given a dog that has long lain at rest", () => {
+  function resting() {
+    const poses = createCrowdPoses(1);
+    poses.shown[0] = 1;
+    poses.look[0] = lookWord(SPECIES.dog, 0);
+    poses.x[0] = 4;
+    poses.activityClock[0] = 1e3;
+    return { art: new AnimalArt(1), poses };
+  }
+
+  // mutation: sed -i 's/^    const share = comesIntoSight ? 1 : this.ease;/    const share = this.ease;/' src/game/present/animal-art.ts
+  it("when it comes into sight while the game is paused, then it lies there in the first frame and in the ones after", () => {
+    const { art, poses } = resting();
+    FIGURE_TIME.walk = 0;
+    for (let frame = 0; frame < 3; frame++) {
+      art.update(poses, 0, 0, IN_SIGHT, FRAME_SECONDS);
+      expect(poseOf(art, SPECIES.dog).lie, `frame ${frame}: how far it lies`).toBeCloseTo(1, 5);
+    }
+    FIGURE_TIME.walk = 1;
+  });
+
+  // mutation: sed -i 's/isBody \&\& poses.shown\[row\] === 1 ? 0 : HIDE_GRACE;/HIDE_GRACE;/' src/game/present/animal-art.ts
+  it("when its body, drawn for it till now, is up again, then it goes down from its feet, not at once", () => {
+    const { art, poses } = resting();
+    for (let frame = 0; frame < 3; frame++) art.update(poses, 0, 0, IN_SIGHT, FRAME_SECONDS, null, Uint8Array.of(1));
+    art.update(poses, 0, 0, IN_SIGHT, FRAME_SECONDS, null, Uint8Array.of(0));
+    expect(poseOf(art, SPECIES.dog).lie, "how far it lies in its first frame").toBeLessThan(0.2);
+  });
+});
+
+describe("given a dog that has just sat down while the game goes slowly", () => {
+  // mutation: sed -i 's/^    this.gameSeconds = wallDt \* FIGURE_TIME.walk;/    this.gameSeconds = wallDt;/' src/game/present/animal-art.ts
+  // mutation: sed -i 's/^    this.frameSeconds = wallDt;/    this.frameSeconds = wallDt * FIGURE_TIME.walk;/' src/game/present/animal-art.ts
+  it("when it goes at a tenth, then the dog is as far down after a second as after a tenth at full pace; paused it stays as it is, and one behind a wall is still put away", () => {
+    /** One dog walks, then stands still for `count` frames of `dt` s at `rate`. */
+    const sitting = (count: number, dt: number, rate: number) => {
+      const poses = createCrowdPoses(1);
+      poses.shown[0] = 1;
+      poses.look[0] = lookWord(SPECIES.dog, 0);
+      poses.x[0] = 4;
+      poses.speed[0] = 1.4;
+      const art = new AnimalArt(1);
+      FIGURE_TIME.walk = rate;
+      art.update(poses, 0, 0, IN_SIGHT, dt);
+      poses.speed[0] = 0;
+      poses.activityClock[0] = 1e3;
+      for (let frame = 0; frame < count; frame++) art.update(poses, 0, 0, IN_SIGHT, dt);
+      return { art, poses };
+    };
+    const slowed = sitting(120, FRAME_SECONDS, 0.1);
+    const full = sitting(120, FRAME_SECONDS * 0.1, 1);
+    const then = JSON.stringify(poseOf(slowed.art, SPECIES.dog));
+    expect(poseOf(slowed.art, SPECIES.dog).sit + poseOf(slowed.art, SPECIES.dog).lie, "control: it is on its way down").toBeGreaterThan(0.01);
+    expect(then, "slowed").toBe(JSON.stringify(poseOf(full.art, SPECIES.dog)));
+    FIGURE_TIME.walk = 0;
+    for (let frame = 0; frame < 120; frame++) slowed.art.update(slowed.poses, 0, 0, IN_SIGHT, FRAME_SECONDS);
+    expect(JSON.stringify(poseOf(slowed.art, SPECIES.dog)), "paused").toBe(then);
+    for (let seconds = 0; seconds <= HIDE_GRACE + 0.1; seconds += FRAME_SECONDS) slowed.art.update(slowed.poses, 0, 0, sightWhere(() => false), FRAME_SECONDS);
+    expect(slowed.art.figuresOf(SPECIES.dog).mesh.count, "drawn once it has been out of sight for the grace").toBe(0);
+    FIGURE_TIME.walk = 1;
+  });
+});
+
 /** The first instance's pose of species `species` as the shader reads it. */
 function poseOf(art: AnimalArt, species: number): AnimalPose {
   const poses = art.figuresOf(species).poses;
@@ -115,12 +180,13 @@ describe("given the open world's cats and dogs on the street", () => {
 
   // mutation: sed -i 's/^      this.write(kind, (look \& LOOK.hashMask) % kind.coatCount, _turn);/      this.write(kind, (look \& LOOK.hashMask) % kind.coatCount, null);/' src/game/present/animal-art.ts
   it.each([
-    ["cat", SPECIES.cat],
-    ["dog", SPECIES.dog],
-  ])("when a %s is flung and then lies, then it is drawn as its body is: its trunk there and each paw at the end of the body's leg, none of it in the ground", async (_, species) => {
+    ["cat", SPECIES.cat, 5, 1],
+    ["dog", SPECIES.dog, 5, 1],
+    ["kitten", SPECIES.cat, 0, 0.55],
+  ])("when a %s is flung and then lies, then it is drawn as its body is, as big as it is: its trunk there and each paw at the end of the body's leg, none of it in the ground", async (_, species, age, share) => {
     const system = await flatSystem();
     try {
-      const look = { ...driverLook(0, 0), species, who: lookWord(species, 1) };
+      const look = { ...driverLook(0, 0), species, age, who: lookWord(species, 1) };
       system.setCapacity(8);
       const slot = system.startWalker(new THREE.Vector3(7, 0, 8), 0.7, { cop: false, look }, 4);
       const art = new AnimalArt(SPOTS.length);
@@ -137,6 +203,7 @@ describe("given the open world's cats and dogs on the street", () => {
       for (const seconds of [0.25, 3]) {
         run(seconds);
         expect(figures.mesh.count, "one figure").toBe(1);
+        expect(new THREE.Vector3().setFromMatrixScale(new THREE.Matrix4().fromArray(figures.matrices, 0)).x, "its size to a grown one's").toBeCloseTo(share, 5);
         const { bodies, rig, size } = system["dolls"][slot]!;
         const endOf = (part: number): THREE.Vector3 => {
           const at = bodies[part]!.translation();
@@ -265,6 +332,24 @@ describe("given a cat and a dog at a kerb", () => {
     for (const species of SPECIES_BOTH) {
       for (const [x, ground] of [[1, KERB], [-1, 0]] as const) {
         const figures = drawnAnimal(species, x, 0, Math.PI / 2, { share: 0.25, frames: 120 });
+        for (const [paw, sole] of drawnSoles(figures, species).entries()) expect(Math.abs(sole.y - ground), `species ${species} at x ${x}, paw ${paw}: error (m)`).toBeLessThan(2 * MM);
+      }
+    }
+  });
+
+  // mutation: sed -i 's/^      PAWS\[paw\] = (SPOT\[AT_ANSWER\]! - PLACE\[AT.y\]!) \/ PLACE\[AT.size\]!;/      PAWS[paw] = SPOT[AT_ANSWER]! - PLACE[AT.y]!;/' src/game/present/animal-art.ts
+  it("when a kitten and a puppy stand there, then they are 0.55 as tall as a grown one, and their paws too are on the pavement's height and on the road's within two millimetres", () => {
+    setGround(kerbGround());
+    const top = (figures: AnimalFigures, species: number): number => {
+      let highest = -Infinity;
+      drawnVertices(figures, species, (_part, _role, _vertex, point) => void (highest = Math.max(highest, point.y)));
+      return highest;
+    };
+    for (const species of SPECIES_BOTH) {
+      const grown = top(drawnAnimal(species, -1, 0, Math.PI / 2, { speed: 1, frames: 120 }), species);
+      expect(top(drawnAnimal(species, -1, 0, Math.PI / 2, { speed: 1, frames: 120, age: 0 }), species) / grown, `species ${species}: its height to a grown one's`).toBeCloseTo(0.55, 2);
+      for (const [x, ground] of [[1, KERB], [-1, 0]] as const) {
+        const figures = drawnAnimal(species, x, 0, Math.PI / 2, { share: 0.25, frames: 120, age: 0 });
         for (const [paw, sole] of drawnSoles(figures, species).entries()) expect(Math.abs(sole.y - ground), `species ${species} at x ${x}, paw ${paw}: error (m)`).toBeLessThan(2 * MM);
       }
     }
