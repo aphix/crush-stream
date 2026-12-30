@@ -257,9 +257,11 @@ describe("given a wreck whose dead engine smokes", () => {
     // mutation: sed -i 's/(this.deadSmokeAcc\[i\] ?? 0) + fxDt/(this.deadSmokeAcc[i] ?? 0) + wallDt/' src/game/engine/engine.ts
     it(clock.it, () => {
       vi.spyOn(engine["witness"], "sees").mockReturnValue(true);
-      const wisp = vi.spyOn(engine["smoke"], "wisp");
-      standCar(0).disable();
-      const smokers = engine["live"]().filter((car) => !car.deform.drivetrainAlive).length;
+      // The other cars go on driving, and one that gets hurt lets a thread go too: only the wreck's own count.
+      let threads = 0;
+      vi.spyOn(engine["smoke"], "wisp").mockImplementation((at) => void (threads += Number(Math.hypot(at.x - SPOT.x, at.z - SPOT.z) < 5)));
+      const wreck = standCar(0);
+      wreck.disable();
       Object.assign(engine["clock"], { timeScale: clock.scale, targetScale: clock.scale, userTimeScale: clock.scale });
       engine["deadSmokeAcc"].length = 0;
       engine.playing = clock.playing;
@@ -269,9 +271,9 @@ describe("given a wreck whose dead engine smokes", () => {
         engine.playing = true;
         Object.assign(engine["clock"], { timeScale: 1, targetScale: 1, userTimeScale: null });
       }
-      expect(smokers, "control: dead engines").toBeGreaterThan(0);
-      expect(wisp.mock.calls.length / smokers, "threads an engine").toBeGreaterThanOrEqual(clock.least);
-      expect(wisp.mock.calls.length / smokers, "threads an engine").toBeLessThanOrEqual(clock.most);
+      expect(wreck.deform.drivetrainAlive, "control: its engine is dead").toBe(false);
+      expect(threads).toBeGreaterThanOrEqual(clock.least);
+      expect(threads).toBeLessThanOrEqual(clock.most);
     });
   }
 });
