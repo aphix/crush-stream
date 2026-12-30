@@ -5,7 +5,7 @@ import type { NetStatus } from "./net-ports.ts";
 const guestInPrivateRoom: NetStatus = {
   role: "client",
   public: null,
-  finding: false,
+  finding: false, waits: false,
   room: "K7M2QX9P",
   tx: "rtc",
   selfId: "self",
