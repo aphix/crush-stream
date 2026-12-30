@@ -7,7 +7,9 @@ import { packCity, takeCity } from "./city-snapshot.ts";
 import { EVENT_LEAD_TICKS, NEWS, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { newCrowd } from "./civilian-crowd.test-util.ts";
 import { TEEN_AGE } from "./civilian-ages.ts";
-import { ageOf, type CityState } from "./civilian-state.ts";
+import { EVENT_CODE } from "./civilian-names.ts";
+import { ageOf, logHistory, residentName, type CityState } from "./civilian-state.ts";
+import { stepGossip } from "./society-gossip.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { applyAnswer } from "./civilian-wire.ts";
 import { NOBODY, playerOwner } from "./dog-table.ts";
@@ -144,6 +146,40 @@ describe("given a city left to itself for four game days", () => {
     expect(told(state), "news").toBeGreaterThan(10);
     const heard = memories.filter(({ from }) => from !== NOBODY).length;
     expect(heard, `of ${memories.length} memories, heard from others`).toBeGreaterThan(20);
+  });
+
+  // mutation: sed -i 's/^const TWISTS_LEAST = 0.3;/const TWISTS_LEAST = -9;/' src/game/ai/civilians/society-gossip.ts
+  // mutation: sed -i 's/^const GROWS = 0.7;/const GROWS = 1;/' src/game/ai/civilians/society-gossip.ts
+  // mutation: sed -i 's/^const GROWS = 0.7;/const GROWS = 0;/' src/game/ai/civilians/society-gossip.ts
+  it("when what was heard is set beside what happened, then some stories have grown and some are about somebody else, but most are neither", () => {
+    const heard = memories.filter(({ from }) => from !== NOBODY);
+    const grown = heard.filter((memory) => memory.grown > 0).length;
+    const wrong = heard.filter(({ slot, about }) => about !== state.rumors.get(slot, RUMOR.about)).length;
+    expect(grown, `of ${heard.length}, grown`).toBeGreaterThan(0);
+    expect(wrong, `of ${heard.length}, about somebody else`).toBeGreaterThan(0);
+    expect(Math.max(grown, wrong)).toBeLessThan(heard.length / 2);
+  });
+});
+
+describe("given two people at one place who have fallen out", () => {
+  // mutation: sed -i '/^    if (code === EVENT_CODE.quarrelled) slander/d' src/game/ai/civilians/society-gossip.ts
+  // mutation: sed -i 's/|| residentName(state, other) !== name) continue;/) continue;/' src/game/ai/civilians/society-gossip.ts
+  it("when one of them makes something up, then it is a lie about the other, and she knows it for one", () => {
+    const state = createCityState(SEED, map, 150);
+    const all = people(state, 100);
+    const place = (resident: number): number => state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.place]!;
+    // With somebody else at the place too, who comes before the one it is about.
+    const three = all.map((one) => all.filter((other) => place(other) === place(one))).find((there) => there.length > 2)!;
+    const [liar, foe] = [three[0]!, three.at(-1)!];
+    for (let tick = 0; tick < 6; tick++) {
+      state.linesLogged.length = 0;
+      logHistory(state, liar, EVENT_CODE.quarrelled, residentName(state, foe), tick);
+      stepGossip(state, tick);
+    }
+    const lies = Array.from({ length: RUMOR_SLOTS }, (_, slot) => slot).filter((slot) => state.rumors.get(slot, RUMOR.isTrue) === 0);
+    expect(lies.length, "lies").toBeGreaterThan(0);
+    expect(lies.filter((slot) => state.rumors.get(slot, RUMOR.about) !== foe).length, "about anybody else").toBe(0);
+    expect(rumorLines(state, liar, 6).join(), "what she says").toMatch(/^made up that .+ (cheats at cards|owes money all over town|steals from work)/);
   });
 });
 

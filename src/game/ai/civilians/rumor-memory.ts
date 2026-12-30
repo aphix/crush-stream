@@ -7,7 +7,7 @@ import { NO_NEWS, RUMOR, RUMOR_SLOTS } from "./rumor-table.ts";
 /** How many rumors somebody keeps in mind (`RESIDENT_INT.rumor0` on). */
 export const MEMORIES = 3;
 /** A rumor is worth as much as its deed, and a point more each time it has grown; it is worth nothing any more after three game days. Tuned by feel. */
-const GROWN_MOST = 3;
+export const GROWN_MOST = 3;
 const FADE_TICKS = 3 * TICKS_PER_GAME_DAY;
 /** People are counted from the last player on: `playerOwner(actor)`, `NOBODY`, then the residents. */
 export const FIRST_WHO = PLAYER_ACTORS + 1;

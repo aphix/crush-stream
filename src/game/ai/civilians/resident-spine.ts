@@ -327,6 +327,10 @@ const TALKED_OF = { seldom: 0.15, sometimes: 0.25, often: 0.4, always: 1 } as co
  */
 export const NEWS_KINDS = {
   hurtSomebody: { about: "a player ran down, shot or knocked out somebody", words: "hurt somebody near {place}", fame: 5, tone: "bad" },
+  // Made up about somebody after a quarrel (`society-gossip.ts`)
+  cheats: { about: "said to cheat at cards", words: "cheats at cards", fame: 4, tone: "bad" },
+  owesMoney: { about: "said to owe money", words: "owes money all over town", fame: 4, tone: "bad" },
+  stealsAtWork: { about: "said to steal at work", words: "steals from work", fame: 4, tone: "bad" },
   // Out of the residents' own lives
   muggedSomeone: { about: "robbed somebody in the street", words: "robbed somebody near {place}", fame: 5, tone: "bad", share: TALKED_OF.always },
   wasMugged: { about: "was robbed in the street", words: "was robbed", fame: 4, tone: "good", share: TALKED_OF.always },

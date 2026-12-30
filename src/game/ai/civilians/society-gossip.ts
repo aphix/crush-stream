@@ -1,12 +1,12 @@
 import { dayOf } from "./civilian-clock.ts";
-import { FLAG, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM } from "./civilian-constants.ts";
+import { FLAG, NEWS, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { ageOf, type CityState } from "./civilian-state.ts";
+import { ageOf, residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { NOBODY } from "./dog-table.ts";
 import { NEWS_KINDS, type NewsRow } from "./resident-spine.ts";
-import { learn, MEMORIES, memoryAt, worthOf, type Memory } from "./rumor-memory.ts";
+import { GROWN_MOST, learn, MEMORIES, memoryAt, worthOf, type Memory } from "./rumor-memory.ts";
 import { isAsleep } from "./society-awake.ts";
 import { FRIEND_SLOTS, friendAt } from "./society-friends.ts";
 import { PASTIME, pastimeOf } from "./society-idle.ts";
@@ -20,6 +20,15 @@ const WORD_CHANCE = 0.25;
 /** The chance that somebody passes on the best she knows: this for the most withdrawn, and as much more for the most sociable. */
 const TELLS_LEAST = 0.3;
 const TELLS_MORE = 0.7;
+/** The chance that a telling changes the story: this with the calmest teller, and as much more with the most nervous; so much of it is growing, the rest is a wrong name. */
+const TWISTS_LEAST = 0.3;
+const TWISTS_MORE = 0.2;
+const GROWS = 0.7;
+/** The share of quarrels after which somebody makes something up about the other, and what. */
+const LIES_SHARE = 0.5;
+const LIES = [NEWS.cheats, NEWS.owesMoney, NEWS.stealsAtWork];
+/** The draw streams a resident has in a tick: for telling, for a line of her log, for a lie. */
+const DRAWS_A_TICK = 3;
 /** How many people a kind's `share` is for: a smaller city has less to say, so more of it is talked about. */
 const SHARE_OF = 300;
 
@@ -36,15 +45,29 @@ function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
 }
 
+/** `resident` fell out with whoever is called `name` and is there with her: she may make something up about them, which she tells from now on. */
+function slander(state: CityState, resident: number, name: number, tick: number): void {
+  const draw = residentDraws(state.seed, resident, STREAM.rumor, tick * DRAWS_A_TICK + 2);
+  if (draw() >= LIES_SHARE) return;
+  const place = intAt(state, resident, RESIDENT_INT.place);
+  for (let other = 0; other < state.capacity; other++) {
+    if (other === resident || intAt(state, other, RESIDENT_INT.alive) === 0 || intAt(state, other, RESIDENT_INT.place) !== place || residentName(state, other) !== name) continue;
+    putNews(state, LIES[Math.floor(draw() * LIES.length)]!, other, NO_PLACE, tick, resident, false);
+    return;
+  }
+}
+
 /** The lines the life logs got in this tick that people talk about: a bad deed is known to who saw it, anything else she tells of herself. */
 function noteLines(state: CityState, tick: number): void {
   const { linesLogged } = state;
-  for (let at = 0; at < linesLogged.length; at += 2) {
+  for (let at = 0; at < linesLogged.length; at += 3) {
     const resident = linesLogged[at]!;
-    const kind = FROM_LOG.get(linesLogged[at + 1]!);
+    const code = linesLogged[at + 1]!;
+    if (code === EVENT_CODE.quarrelled) slander(state, resident, linesLogged[at + 2]!, tick);
+    const kind = FROM_LOG.get(code);
     if (kind === undefined || intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person) continue;
     const { news, row } = kind;
-    if (residentDraws(state.seed, resident, STREAM.rumor, tick * 2 + 1)() >= (row.share! * SHARE_OF) / state.alive) continue;
+    if (residentDraws(state.seed, resident, STREAM.rumor, tick * DRAWS_A_TICK + 1)() >= (row.share! * SHARE_OF) / state.alive) continue;
     putNews(state, news, resident, intAt(state, resident, RESIDENT_INT.place), tick, row.tone === "bad" ? NOBODY : resident);
   }
 }
@@ -91,8 +114,19 @@ function knows(state: CityState, resident: number, slot: number): boolean {
   return false;
 }
 
-/** `teller` passes on to `hearer` the best she knows that is not about the hearer and new to him. */
-function passOn(state: CityState, teller: number, hearer: number, tick: number): void {
+/** What becomes of `best` as `teller` tells it: mostly nothing; it may grow, or be about somebody else (not `hearer`, nor herself), sooner with the nervous. */
+function twist(state: CityState, teller: number, hearer: number, draw: () => number): void {
+  const unit = draw();
+  const lean = TWISTS_LEAST + TWISTS_MORE * traitOf(state, teller, TRAIT.neuroticism);
+  if (unit < lean * GROWS) best.grown = Math.min(GROWN_MOST, best.grown + 1);
+  else if (unit < lean) {
+    const other = Math.floor(draw() * state.capacity);
+    if (other !== hearer && other !== teller && intAt(state, other, RESIDENT_INT.alive) === 1 && intAt(state, other, RESIDENT_INT.species) === SPECIES.person) best.about = other;
+  }
+}
+
+/** `teller` passes on to `hearer` the best she knows that is not about the hearer and new to him, as she tells it. */
+function passOn(state: CityState, teller: number, hearer: number, tick: number, draw: () => number): void {
   let most = 0;
   best.slot = -1;
   for (let at = 0; at < MEMORIES; at++) {
@@ -106,6 +140,7 @@ function passOn(state: CityState, teller: number, hearer: number, tick: number):
   }
   if (best.slot < 0) return;
   best.from = teller;
+  twist(state, teller, hearer, draw);
   learn(state, hearer, best, tick);
 }
 
@@ -115,9 +150,9 @@ export function stepGossip(state: CityState, tick: number): void {
   const today = dayOf(tick, state.startHour);
   for (let resident = tick % ASKED_EVERY; resident < state.capacity; resident += ASKED_EVERY) {
     if (state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.rumor0]! === 0 || !isUp(state, resident, tick) || ageOf(state, resident, today) < TELLING_AGE) continue;
-    const draw = residentDraws(state.seed, resident, STREAM.rumor, tick * 2);
+    const draw = residentDraws(state.seed, resident, STREAM.rumor, tick * DRAWS_A_TICK);
     if (draw() >= TELLS_LEAST + TELLS_MORE * traitOf(state, resident, TRAIT.sociability)) continue;
     const other = talksTo(state, resident, tick, draw);
-    if (other >= 0 && ageOf(state, other, today) >= TELLING_AGE) passOn(state, resident, other, tick);
+    if (other >= 0 && ageOf(state, other, today) >= TELLING_AGE) passOn(state, resident, other, tick, draw);
   }
 }
