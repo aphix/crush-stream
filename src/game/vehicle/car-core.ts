@@ -558,6 +558,11 @@ export abstract class CarCore {
   protected readonly wheelSpin = new Float64Array(4);
   /** Each drawn wheel's rate about its axle (rad/s, forward positive): what turns `wheelSpin`. */
   readonly wheelRate = new Float64Array(4);
+  /** The speed (m/s) along the nose of what each wheel stands on, 0 for the world's ground: its tread turns against that (`applyDrive` writes it). */
+  readonly wheelGround = new Float64Array(4);
+  /** The engine's pull at the treads this step (m/s², forward positive), and how much of it the ground's grip did not take: what is there for a face its tyres press (`applyDrive` writes them). */
+  treadPull = -0;
+  treadSpare = -0;
   /** Throttle (−1..1) of a driven body in the air, which winds its wheels up (`applyDrive` writes it; drive state idles there). */
   airThrottle = -0;
   /** Every pane (`addGlass`); a car the distance detail has cut draws the shown ones through `CoverBatch`. */
@@ -1458,13 +1463,24 @@ export abstract class CarCore {
     this.gridRev = 0;
   }
 
+  /** The speed (m/s) wheel `i`'s tread runs at under a body going `along` its nose, unlocked: the driven ones' (`drivenAxles`) ahead of it by the drive's spin (`spinSpeed`). */
+  treadTravel(i: number, along: number, driven: number): number {
+    const over = along - this.wheelGround[i]!;
+    return over + ((driven & (i < 2 ? 1 : 2)) !== 0 ? Math.sign(over) * this.drive.spinSpeed : 0);
+  }
+
+  /** How far wheel `i` is locked, 0 to 1: the brakes', and the handbrake's on the rear pair. */
+  wheelLock(i: number): number {
+    const d = this.drive;
+    return i >= 2 ? Math.max(d.ebrakeK, d.lock) : d.lock;
+  }
+
   /**
    * Drawn, and the turn a popped wheel leaves at (`dropWheel`). Rolling, each tyre turns with its contact point's travel along the heading over the drawn radius
    * (tyre radius × wheel scale): body speed less yaw rate × sideways offset, so inner wheels turn slower; a locked wheel (handbrake on the
    * rear pair, hard-brake `lock`) turns less. In the air the wheels keep their rate and lose it to bearing drag, throttle winding a driven body's up.
    */
   protected spinWheels(dt: number, rolling: boolean): void {
-    const d = this.drive;
     const inv = 1 / (this.frame.rig.tyre.r * this.wheels[0]!.scale.x);
     const along = this.velocity.dot(this.forward);
     const decay = Math.exp(-dt / AIR_SPIN_TAU);
@@ -1472,8 +1488,7 @@ export abstract class CarCore {
     // The driven wheels' tread runs ahead of the body by the drive's spin (`spinSpeed`); the others roll at the body's speed.
     const driven = drivenAxles(CLASSES[carClass(this)]);
     for (let i = 0; i < this.wheels.length; i++) {
-      const tread = along + ((driven & (i < 2 ? 1 : 2)) !== 0 ? Math.sign(along) * d.spinSpeed : 0);
-      if (rolling) this.wheelRate[i] = (tread - this.angular.y * this.frame.wx[i]!) * inv * (1 - (i >= 2 ? Math.max(d.ebrakeK, d.lock) : d.lock));
+      if (rolling) this.wheelRate[i] = (this.treadTravel(i, along, driven) - this.angular.y * this.frame.wx[i]!) * inv * (1 - this.wheelLock(i));
       else this.wheelRate[i] = this.wheelRate[i]! * decay + wind;
       this.wheelSpin[i]! += this.wheelRate[i]! * dt;
       if (!this.looseWheels[i]!.loose) this.wheels[i]!.rotation.x = this.wheelSpin[i]!;

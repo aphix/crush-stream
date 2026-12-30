@@ -148,6 +148,7 @@ describe("given two cars hooked together (the front car's rear corner inside the
     for (const front of VEHICLE_CLASS_IDS) {
       for (const back of VEHICLE_CLASS_IDS) {
         if (front === "suv" && back === "monster") continue;
+        // mutation: sed -i 's/^const UP_ON_TOP = 0.75;/const UP_ON_TOP = 9;/' src/game/vehicle/car-air-points.ts
         it(`then a ${front} ahead of a ${back} is not hooked: in contact for under 1 s of the first 3 s, none of the last second, and its centre ends farther from the other's than it started`, (t) => {
           const a = build(front);
           const b = build(back);
