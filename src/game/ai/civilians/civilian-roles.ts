@@ -1,5 +1,5 @@
 import { ALONE_AGE } from "./civilian-ages.ts";
-import { GENDER, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { FLAG, GENDER, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
 import { ANIMAL_LOVE, FRAME, TRAIT } from "./civilian-traits.ts";
 
@@ -45,6 +45,12 @@ export function successionOf(state: CityState, role: number): Succession | null 
 /** Whether the story `resident` has is her living. */
 export function livesOffStory(state: CityState, resident: number): boolean {
   return successionOf(state, roleOf(state, resident))?.fullTime === true;
+}
+
+/** Whether `resident` earns her keep: by a job she is not laid off from, or by her story. */
+export function hasLiving(state: CityState, resident: number): boolean {
+  const base = resident * RESIDENT_INT_STRIDE;
+  return (state.ints[base + RESIDENT_INT.work] !== NO_PLACE && (state.ints[base + RESIDENT_INT.flags]! & FLAG.laidOff) === 0) || livesOffStory(state, resident);
 }
 
 export function holderOf(state: CityState, role: number): number {

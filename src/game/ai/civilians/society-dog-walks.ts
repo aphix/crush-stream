@@ -5,7 +5,7 @@ import { SECTOR } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { ALONE_AGE } from "./civilian-ages.ts";
 import { fitnessOf } from "./civilian-body.ts";
-import { PRIVATE_PLACE_NAMES } from "./civilian-cast.ts";
+import { STORY_PLACE_NAMES } from "./civilian-cast.ts";
 import { hourOfDay, tickAt } from "./civilian-clock.ts";
 import { CENTIMETRES_PER_METRE, DECISION_HZ, FLAG, MAX_PATH_NODES, MAX_WAITS, NEED, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
@@ -171,7 +171,7 @@ function turnsOf(state: CityState): Turns {
   const doors = new Set(state.index.doorNode);
   const paths = Array.from(graph.nodeX, (_, node) => node).filter((node) => !doors.has(node));
   const corners = paths.filter((node) => graph.edgeCrossing.subarray(graph.edgeStart[node]!, graph.edgeStart[node + 1]!).includes(1));
-  const parks = places.flatMap((place) => (place.sector === SECTOR.recreation && place.doorNode >= 0 && !PRIVATE_PLACE_NAMES.includes(place.name) ? [place.doorNode] : []));
+  const parks = places.flatMap((place) => (place.sector === SECTOR.recreation && place.doorNode >= 0 && !STORY_PLACE_NAMES.includes(place.name) ? [place.doorNode] : []));
   const park = places.find((place) => place.name === PARK_NAME);
   const meadow = park === undefined ? NO_PLACE : nearestNode(state.map, park.x + PARK.crossPaths[0], park.z);
   const turns = { corners, paths, parks, meadow };

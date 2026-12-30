@@ -23,7 +23,7 @@ import {
 import { residentDraws } from "./civilian-draws.ts";
 import { castTitleIndex, EVENT_CODE, VISIT_BASE } from "./civilian-names.ts";
 import { holderOf, learnerOf, learnsOf, livesOffStory, roleOf, roleSubject, STAGE, successionOf, type Succession } from "./civilian-roles.ts";
-import { ageOf, markDirty, residentName, type CityState } from "./civilian-state.ts";
+import { ageOf, isNamed, markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { traitOf } from "./civilian-traits.ts";
 import { SIGN } from "./feed-shown.ts";
 import { isSignUp, raiseSign } from "./feed-signs.ts";
@@ -33,7 +33,7 @@ import { shiftStartOf } from "./society-hours.ts";
 import { isForAdults } from "./society-venues.ts";
 import { setWork } from "./society.ts";
 
-/** No story is told at this hour, so a step taken at it never changes one that somebody is on her way to. */
+/** None of the cast's stories is told at this hour, so a step taken at it never changes one that somebody is on her way to. */
 const TENDED_HOUR = 12;
 /** A holder looks for an heir this many years before it is time, for a story of every day, a weekly one and a child's, but over no more than half of the story's years. */
 const LEAD_YEARS = { daily: 17, weekly: 24, young: 4 } as const;
@@ -149,6 +149,8 @@ function isKeptFrom(state: CityState, role: number, resident: number, day: numbe
 function mayBegin(state: CityState, role: number, resident: number, day: number, oldest: number, quits: boolean): boolean {
   if (intAt(state, resident, RESIDENT_INT.alive) === 0 || intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person || learnsOf(state, resident) !== NO_PLACE) return false;
   if ((intAt(state, resident, RESIDENT_INT.flags) & (FLAG.custody | FLAG.hurt)) !== 0) return false;
+  // Whoever is of the cast has a part already, and would lose it for one of `STORIES`.
+  if (role >= state.cast.length && isNamed(state, resident)) return false;
   const own = roleOf(state, resident);
   if (own === role || (own !== NO_PLACE && successionOf(state, own) !== null)) return false;
   const { from, gender } = successionOf(state, role)!;
