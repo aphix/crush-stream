@@ -17,11 +17,13 @@ import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { isPersonOf, WALK_EVERY_TICKS } from "./dog-homes.ts";
 import { nearestNode } from "./crowd-places.ts";
 import { DOG, NOBODY, STREET } from "./dog-table.ts";
+import { DEED, TEMPER } from "./dog-temper.ts";
 import { LITTER } from "./litter-table.ts";
 import { isAsleep } from "./society-awake.ts";
 import { isInAt, mindsChildren } from "./society-children.ts";
 import { isCrossingBetween } from "./society-crossing.ts";
 import { ANTIC_PACE, isActing, startAct } from "./society-cues.ts";
+import { noticeOthers, temperIn } from "./society-dog-moods.ts";
 import { dropLitter } from "./society-litter.ts";
 import { holdWalk, isFreePerson } from "./society-reactions.ts";
 import { isOpenAt } from "./society-table.ts";
@@ -60,7 +62,7 @@ const TO_THE_OTHERS = [[4, 8.5], [15, 19]] as const;
 /** Between these hours whoever comes by there with a dog stops; at night it is walked on. */
 const OTHERS_THERE = [[5, 21]] as const;
 /** There she stands in a ring this wide (m) with whoever else has come, for as much of so long (ticks) as she has the time, once she is this near (m). */
-const RING_M = 2.2;
+const RING_M = 1.8;
 const RING_TICKS = { least: 30, most: 160 } as const;
 const RING_NEAR = 4;
 /** So many have room on the ring. */
@@ -313,6 +315,7 @@ export function letGo(state: CityState, dog: number, tick: number): void {
   const { dogs, ints } = state;
   const walker = dogs.get(dog, DOG.out);
   dogs.set(dog, DOG.out, NOBODY);
+  dogs.set(dog, DOG.deed, DEED.none);
   dogs.set(dog, DOG.walkedTick, tick);
   if (intAt(state, walker, RESIDENT_INT.legPurpose) !== PURPOSE.walkDog) return;
   ints[walker * RESIDENT_INT_STRIDE + RESIDENT_INT.legPurpose] = NEED.rest;
@@ -473,11 +476,12 @@ function sniffsAt(state: CityState, dog: number, tick: number, until: number, wa
   dogs.set(dog, DOG.nextTick, until + walksOn);
 }
 
-/** The dog on a leash whose person is where hers and that of `dog`, at (x, z), can meet, -1 for none; she is in `state.pose`. */
+/** The dog on a leash whose person is where hers and that of `dog`, at (x, z), can meet, -1 for none; she is in `state.pose`. Nobody stops with one that barks at every dog. */
 function dogToMeet(state: CityState, dog: number, x: number, z: number, tick: number): number {
   const { dogs, pose } = state;
+  if (temperIn(state, dog) === TEMPER.barker) return -1;
   for (let other = 0; other < dogs.capacity; other++) {
-    if (other === dog || !dogs.isDog(other) || dogs.get(other, DOG.out) === NOBODY || !isStrolling(state, dogs.get(other, DOG.out), tick)) continue;
+    if (other === dog || temperIn(state, other) === TEMPER.barker || !dogs.isDog(other) || dogs.get(other, DOG.out) === NOBODY || !isStrolling(state, dogs.get(other, DOG.out), tick)) continue;
     const apart = hypot2(pose.x - x, pose.z - z);
     if (apart >= MEETS_M.least && apart <= MEETS_M.most) return other;
   }
@@ -547,7 +551,10 @@ function stopOnTheWay(state: CityState, dog: number, tick: number): void {
 function stepWalk(state: CityState, dog: number, tick: number): void {
   const { dogs } = state;
   if (tick === dogs.get(dog, DOG.messTick)) relieve(state, dog, tick);
-  if (dogs.get(dog, DOG.leashed) === 1) stopOnTheWay(state, dog, tick);
+  if (dogs.get(dog, DOG.leashed) === 1) {
+    stopOnTheWay(state, dog, tick);
+    noticeOthers(state, dog, tick);
+  }
   bringIn(state, dog, tick);
 }
 

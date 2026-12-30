@@ -27,6 +27,7 @@ import { createCrowdPoses } from "./crowd-poses.ts";
 import { CrowdWalkers } from "./crowd-walkers.ts";
 import { DogPlacing } from "./dog-spot.ts";
 import { DOG, NOBODY, playerOwner, STREET } from "./dog-table.ts";
+import { DOING } from "./dog-temper.ts";
 import { LITTER, LITTER_CAP, PIECE, PIECE_INTS } from "./litter-table.ts";
 import { dueTick, walkTicks } from "./civilian-plan.ts";
 import { tickOfHour } from "./civilian-run.test-util.ts";
@@ -435,10 +436,10 @@ describe("given a hungry stray and a friend of its who lives near by and is at h
 });
 
 describe("given a game day of the city as it is drawn", () => {
-  // mutation: sed -i 's/^      if (this.sniffs\[dog\] === 1) {/      if (false) {/' src/game/ai/civilians/dog-spot.ts
+  // mutation: sed -i 's/^      if (this.doing\[dog\] !== DOING.nothing) {/      if (false) {/' src/game/ai/civilians/dog-spot.ts
   it("when dogs stop on the leash for a post, a tree, a hydrant or another dog, then they stand still while they sniff, in reach of it and turned to it", () => {
     const crowd = newCrowd(map, PEOPLE, 1);
-    const { poses, sniffs } = crowd.dogs;
+    const { poses, doing } = crowd.dogs;
     const { dogs } = crowd.state;
     const since = new Float32Array(poses.count);
     let settled = 0;
@@ -446,7 +447,7 @@ describe("given a game day of the city as it is drawn", () => {
     for (let step = 1; step <= 12 * 60 * 20; step++) {
       crowd.step(step / 20, [], true);
       for (let dog = 0; dog < poses.count; dog++) {
-        since[dog] = sniffs[dog] === 1 ? since[dog]! + 0.05 : 0;
+        since[dog] = doing[dog] === DOING.sniffs ? since[dog]! + 0.05 : 0;
         if (since[dog] === 0) continue;
         expect(poses.speed[dog], `dog ${dog} sniffs on the move (m/s)`).toBe(0);
         if (since[dog]! < 0.6) continue;

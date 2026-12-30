@@ -37,6 +37,7 @@ import { PURPOSE_LABELS, VISIT_BASE } from "./civilian-names.ts";
 import { STAGE } from "./civilian-roles.ts";
 import type { CityState } from "./civilian-state.ts";
 import { DOG, DOG_INTS, playerOwner } from "./dog-table.ts";
+import { DEED } from "./dog-temper.ts";
 import { SIGN } from "./feed-shown.ts";
 import { SIGN_SPOT_COUNT } from "./feed-signs.ts";
 import { BIN_ROOM, LITTER, LITTER_CAP, NO_PIECE, PIECE, PIECE_INTS } from "./litter-table.ts";
@@ -265,6 +266,9 @@ const DOG_COLUMNS: Readonly<Record<keyof typeof DOG, Range>> = {
   knockX: EITHER_WAY,
   knockZ: EITHER_WAY,
   loose: BIT,
+  deed: upTo(highest(DEED)),
+  deedWith: { least: 0, most: (state) => state.capacity + state.dogs.capacity - 1 },
+  deedUntil: TICK,
 };
 const DOG_RANGES = rangesOf(DOG_INTS, DOG, DOG_COLUMNS);
 

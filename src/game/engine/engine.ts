@@ -54,6 +54,7 @@ import { GameAudio, type AmbientScene } from "../present/game-audio.ts";
 import { propSoundMat } from "../present/hit-sound.ts";
 import { AudioFeed, FIBREGLASS } from "./engine-audio-feed.ts";
 import { AudioEffects } from "./engine-audio-effects.ts";
+import { BarkFeed } from "./engine-audio-barks.ts";
 import { FootstepFeed } from "./engine-audio-steps.ts";
 import { coursePlace, DEFAULT_PLACE, hourOfDay, UiCues } from "./engine-audio-cues.ts";
 import { type Bodies, forearmOf, type Holder, NO_TABLE, palmOf, poseHeld } from "../present/hand-grips.ts";
@@ -2540,6 +2541,7 @@ export class CrashEngine extends EngineGarage {
       const eye = this.camera.matrixWorld.elements;
       this.audioFeed.frame(wallDt, simRate, heard, eye[12]!, eye[13]!, eye[14]!);
       this.footsteps.frame(this.ragdolls.walkers, this.audio, eye);
+      if (simRate > 0) this.barks.frame(this.showOpenWorld ? this.openWorld.city : null, this.audio);
       this.uiCues.frame(this.cuePhase(), this.cueTime(), this.cueWrecked(), this.onFoot.armed() ? this.onFoot.arms.weapon : null);
       const heardCars = this.highlights.playing ? this.highlights.cars() : this.live();
       this.audioEffects.moved[0] = this.highlights.playing || this.net.client ? -1 : this.pace.stepped;
@@ -2749,6 +2751,7 @@ export class CrashEngine extends EngineGarage {
   private readonly ambientNow: AmbientScene = { place: DEFAULT_PLACE, hour: 13, indoors: false, party: 0, rain: 0, sheltered: false };
   /** Footsteps from the walkers' gaits: read each frame with audio on. */
   private readonly footsteps = new FootstepFeed(SLOTS);
+  private readonly barks = new BarkFeed();
   private uiCues!: UiCues;
 
   /** What the ambient bed is told each frame: where the player is, the hour, and whether he is under a roof (the wind comes from the camera's own motion, `GameAudio.frame`). */

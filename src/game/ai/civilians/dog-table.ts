@@ -40,6 +40,10 @@ export const DOG = {
   knockZ: 25,
   /** 1 for a dog with a home whose person let go of the leash in the street: it goes home by itself. */
   loose: 26,
+  /** What it is at on the leash (`DEED`), whom it is about (a row of the crowd's bodies: a resident, or after them a dog), and until when. */
+  deed: 27,
+  deedWith: 28,
+  deedUntil: 29,
 } as const;
 export const DOG_INTS = Object.keys(DOG).length;
 
