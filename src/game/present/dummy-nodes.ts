@@ -8,10 +8,12 @@ import { DECAL_FACE_AT, DECAL_FLAT, DECAL_H, DECAL_HALF_X, DECAL_HALF_Z, DECAL_N
 import { EYE_U } from "./dummy-head.ts";
 import { PAINT_LOOK } from "./dummy-face-paint.ts";
 import { facedColour, faceNear, hairlineAt, paintedFace, partingAt, splashed, wrapAt, wrapTurnAt } from "./dummy-paint-nodes.ts";
+import { GLOVED_SHIFT } from "./dummy-dress.ts";
 import { MARK } from "./dummy-person.ts";
-import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FACE_AT, FLAGS_AT, KINDS_ATTRIBUTE, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, RIGHT_ARM, SHOULDER_JOINTS, TORSO, NORMAL_WOMAN_ATTRIBUTE, OPTIONAL, ORBS_AT, PALETTE_AT, PERSON_AT, PRINT_ATTRIBUTE, ROLE, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "./dummy-rig.ts";
+import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FACE_AT, FLAGS_AT, KINDS_ATTRIBUTE, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, RIGHT_ARM, SHOULDER_JOINTS, TORSO, NORMAL_WOMAN_ATTRIBUTE, OPTIONAL, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, PRINT_ATTRIBUTE, ROLE, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "./dummy-rig.ts";
 import { DOLL_DEPTH_NODE_PATCH, DOLL_LOOK, DOLL_NODE_PATCH, DOLL_SHADOW, dollInputsOf, SKIN_SSS } from "./dummy-shader.ts";
 import { FACE_RELIEF, faceReliefMap, PRINT_CELL, PRINT_CELLS, PRINT_TEXELS, printMap } from "./dummy-texture.ts";
+import { KNIT_PULL } from "./dummy-wear.ts";
 import { RIM_LIGHT } from "./rim-light.ts";
 import { CLOSED_AT, HOLDING, LEAN_OUT_AT, LEAN_UP_AT } from "./hand-close.ts";
 
@@ -69,11 +71,21 @@ function wrappedShare(row: RowReader, slot: Int): Scalar {
 /** `own`: the vertex at rest in her own build, before what makes her this person. `held`: what its branches share, run before them. */
 type Skinned = { position: Rgb; normal: Rgb; own: Rgb; held: HeldValues };
 
+/** A knitted cap's crown pulled down over the head (`KNIT_PULL`, the GLSL of `dollSkin`); any other vertex where it is. */
+function knitPulled(shaped: Rgb, flags: Int): Rgb {
+  const { rim, high, drop, slant, wide, fold } = KNIT_PULL;
+  const isKnit = int(attribute(KINDS_ATTRIBUTE, "vec4").y.add(0.5)).bitAnd(CAPPED).notEqual(0).and(flags.bitAnd(PEAKED).equal(0));
+  const low = clamp(float(1).sub(shaped.y.sub(rim).div(high)), 0, 1);
+  const wider = clamp(low.div(fold), 0, 1).mul(wide).add(1);
+  return asNode(select(isKnit, vec3(shaped.x.mul(wider), shaped.y.sub(low.mul(float(drop).sub(shaped.z.mul(slant)))), shaped.z.mul(wider)), shaped), "vec3");
+}
+
 /** The rest point of the slot's build at the vertex, the hand that holds something closed round it, then moved as the slot's person is made. */
 function restOf(row: RowReader, slot: Int, held: HeldValues, { a, b, role, flags }: { a: Int; b: Int; role: Int; flags: Int }, wrapped: Scalar | null): Omit<Skinned, "held"> {
   const bones = attribute(BONES_ATTRIBUTE, "vec4");
   const [woman, portly] = [held.hold(marked(flags, BUILD.WOMAN)), held.hold(marked(flags, BUILD.PORTLY))];
-  const shaped = held.hold(asNode(select(woman, attribute(SHAPE_WOMAN_ATTRIBUTE, "vec4").xyz, select(portly, attribute(SHAPE_PORTLY_ATTRIBUTE, "vec4").xyz, positionGeometry)), "vec3"));
+  const built = held.hold(asNode(select(woman, attribute(SHAPE_WOMAN_ATTRIBUTE, "vec4").xyz, select(portly, attribute(SHAPE_PORTLY_ATTRIBUTE, "vec4").xyz, positionGeometry)), "vec3"));
+  const shaped = held.hold(knitPulled(built, flags));
   const shapedNormal = held.hold(asNode(select(woman, attribute(NORMAL_WOMAN_ATTRIBUTE, "vec4").xyz, select(portly, attribute(NORMAL_PORTLY_ATTRIBUTE, "vec4").xyz, normalGeometry)), "vec3"));
   const radius = held.hold(row(CLOSED_AT, slot).w);
   const holds = held.hold(asNode(select(bones.z.lessThan(0.5), a, b), "int").equal(HOLDING).and(radius.greaterThan(0)));
@@ -149,6 +161,11 @@ function scoopHeight(scoop: Vec4, aside: Scalar): Scalar {
   return asNode(mix(scoop.x, scoop.y, pow(aside.div(max(scoop.z, 0.001)), float(neckPowerOf(scoop)))).sub(dip.mul(dip).mul(DOLL_LOOK.scoopNeck.dip)), "float");
 }
 
+/** `dollGloved`. */
+function isGloved(scoop: Vec4) {
+  return asNode(int(scoop.w.add(0.5)).shiftRight(GLOVED_SHIFT).bitAnd(1), "int").notEqual(0);
+}
+
 /** `dollScoopSlope`. */
 function scoopSlope(scoop: Vec4, aside: Scalar): Scalar {
   const { dip, dipHalf } = DOLL_LOOK.scoopNeck;
@@ -196,9 +213,10 @@ type Cut = { colour: Rgb; pick: Int };
 function cutOf(row: RowReader, slot: Int, p: Rgb, neckHeight: Scalar, region: Vec4): Cut {
   const { pick } = DOLL_LOOK;
   const cuts = row(CUTS_AT, slot);
-  const scooped = neckHeight.greaterThan(necklineOver(row(CUTS_AT + 1, slot), p));
+  const scoop = row(CUTS_AT + 1, slot);
+  const scooped = neckHeight.greaterThan(necklineOver(scoop, p));
   const torso = asNode(select(p.y.lessThan(cuts.z), int(pick.PANTS), select(scooped, int(pick.BARE), int(pick.TOP))), "int");
-  const arm = asNode(select(p.y.lessThan(cuts.x), int(pick.BARE), int(pick.TOP)), "int");
+  const arm = asNode(select(p.y.lessThan(cuts.x), select(isGloved(scoop), int(pick.SHOES), int(pick.BARE)), int(pick.TOP)), "int");
   const leg = asNode(select(p.y.lessThan(cuts.y), int(pick.BARE), int(pick.PANTS)), "int");
   const foot = asNode(select(p.y.lessThan(cuts.w), int(pick.SHOES), int(pick.BARE)), "int");
   const total = region.x.add(region.y).add(region.z).add(region.w);
@@ -223,9 +241,11 @@ function vertexVaryings(row: RowReader, slot: Int, { own, wrapped }: { own: Rgb;
   const print = attribute(PRINT_ATTRIBUTE, "vec4");
   const role = int(roleKind.x.add(0.5));
   const bodyMesh = bones.w;
-  const region = bodyMesh.mul(vec4(flag(role.equal(ROLE.SHIRT).or(role.equal(ROLE.SKIN).and(positionGeometry.y.greaterThan(neckSkinFrom)))), flag(role.equal(ROLE.ARM)), flag(role.equal(ROLE.LEGS)), flag(role.equal(ROLE.SHOE))));
+  const scoop = row(CUTS_AT + 1, slot);
+  const isGlove = role.equal(ROLE.SKIN).and(positionGeometry.y.lessThanEqual(neckSkinFrom)).and(isGloved(scoop));
+  const region = bodyMesh.mul(vec4(flag(role.equal(ROLE.SHIRT).or(role.equal(ROLE.SKIN).and(positionGeometry.y.greaterThan(neckSkinFrom)))), flag(role.equal(ROLE.ARM).or(isGlove)), flag(role.equal(ROLE.LEGS)), flag(role.equal(ROLE.SHOE))));
   const total = region.x.add(region.y).add(region.z).add(region.w);
-  const neckHeight = neckHeightOf(row(CUTS_AT + 1, slot), positionGeometry, attribute(SHAPE_WOMAN_ATTRIBUTE, "vec4").y);
+  const neckHeight = neckHeightOf(scoop, positionGeometry, attribute(SHAPE_WOMAN_ATTRIBUTE, "vec4").y);
   const cut = cutOf(row, slot, positionGeometry, neckHeight, asNode(region, "vec4"));
   const bareColour = row(role.add(PALETTE_AT), slot).rgb;
   const hiddenA = select(int(bones.x.add(0.5)).lessThanEqual(viewHiddenLastPart), float(1).sub(bones.z), float(0));
@@ -237,8 +257,10 @@ function vertexVaryings(row: RowReader, slot: Int, { own, wrapped }: { own: Rgb;
   const body = asNode(varying(vec4(own, wrapped)), "vec4");
   const flags = row(FLAGS_AT, slot);
   const isFace = print.z.lessThan(-0.5);
+  const isStarless = abs(print.z.sub(PRINT_CELL.EMBLEM)).lessThan(0.5).and(int(flags.x.add(0.5)).bitAnd(PEAKED).equal(0));
+  const isBoot = abs(print.z.sub(PRINT_CELL.TOE_CAP)).lessThan(0.5).and(int(scoop.w.add(0.5)).shiftRight(8).bitAnd(15).equal(FABRIC.LEATHER));
   return {
-    print: asNode(varying(vec4(print.x, select(isFace.and(marked(int(flags.x.add(0.5)), BUILD.WOMAN)), float(-1).sub(print.z), print.y), select(isFace, flags.y, print.z), print.w)), "vec4"),
+    print: asNode(varying(vec4(print.x, select(isFace.and(marked(int(flags.x.add(0.5)), BUILD.WOMAN)), float(-1).sub(print.z), print.y), select(isFace, flags.y, print.z), select(isStarless.or(isBoot), float(0), print.w))), "vec4"),
     role: asNode(flat.x.bitAnd(2 ** ROLE_BITS - 1), "int"),
     region: asNode(varying(region).setInterpolation(THREE.InterpolationSamplingType.PERSPECTIVE, THREE.InterpolationSamplingMode.CENTROID), "vec4"),
     colour: asNode(varying(select(total.greaterThan(0), cut.colour, bareColour)), "vec3"),
@@ -251,7 +273,17 @@ function vertexVaryings(row: RowReader, slot: Int, { own, wrapped }: { own: Rgb;
   };
 }
 
-/** The fabric of a body region's pick, or of a role: the outfit's top, trousers and shoes are the slot's kit nibbles, a crown is a cap's twill or hair. */
+/** The share of its colour a knitted cap keeps over its folded edge (`KNIT`); 1 on anything else. */
+function knitGain(v: DollVaryings, row: RowReader): Scalar {
+  const { knit } = DOLL_LOOK;
+  const flags = asNode(int(row(FLAGS_AT, v.slot).x.add(0.5)), "int");
+  const over = v.print.y.sub(knit.fold);
+  const span = max(fwidth(v.print.y), 0.0001);
+  const dark = smoothstep(span.negate(), span, over).mul(float(1).sub(smoothstep(0, knit.reach, over)).mul(knit.shadow).add(1 - knit.crown));
+  return asNode(select(v.role.equal(ROLE.HAIR).and(flags.bitAnd(CAPPED | PEAKED).equal(CAPPED)), float(1).sub(dark), float(1)), "float");
+}
+
+/** The fabric of a body region's pick, or of a role: the outfit's top, trousers and shoes are the slot's kit nibbles, a crown is a cap's twill, a knitted one's jersey or hair. */
 function fabricOf(v: DollVaryings, row: RowReader, cut: Cut): { fabric: Int; roleHere: Int; kit: Int } {
   const { onBodyMesh, crown, roleFabric } = DOLL_LOOK;
   const kit = asNode(int(row(CUTS_AT + 1, v.slot).w.add(0.5)), "int");
@@ -260,7 +292,7 @@ function fabricOf(v: DollVaryings, row: RowReader, cut: Cut): { fabric: Int; rol
   const nibble = (from: Int): Int => asNode(kit.shiftRight(asNode(select(from.lessThan(0), int(0), from).mul(4), "int")).bitAnd(15), "int");
   const pickFabric = select(cut.pick.equal(DOLL_LOOK.pick.BARE), int(FABRIC.SKIN), nibble(cut.pick.sub(1)));
   const own = intTable(roleFabric, roleHere);
-  const roleKit = select(own.equal(crown), select(flags.bitAnd(CAPPED).notEqual(0), int(FABRIC.TWILL), int(FABRIC.HAIR)), select(own.lessThan(0), nibble(own.negate().sub(1)), own));
+  const roleKit = select(own.equal(crown), select(flags.bitAnd(CAPPED).equal(0), int(FABRIC.HAIR), select(flags.bitAnd(PEAKED).notEqual(0), int(FABRIC.TWILL), int(FABRIC.JERSEY))), select(own.lessThan(0), nibble(own.negate().sub(1)), own));
   const onBody = min(v.region.x.add(v.region.y).add(v.region.z).add(v.region.w), 1);
   return { fabric: asNode(select(onBody.greaterThan(0), pickFabric, roleKit), "int"), roleHere, kit };
 }
@@ -469,7 +501,7 @@ function dollShading(dolls: THREE.Texture, viewHidden: { value: number }, vertex
   /** A finish of the fragment's own fabric (`own`), mixed over a scoop's edge with the far side's, from the fabrics' `table`. */
   const acrossEdge = (own: Scalar, table: readonly number[]): Scalar => asNode(mix(own, floatTable(table, farFabric), rib.over), "float");
   const fray = frayOf(row, v, cut, roleHere, point.y).mul(smoothstep(0.45, 0.7, weave.thread));
-  const body = mix(v.colour, cut.colour.add(bleed), onBody).mul(weave.colourGain);
+  const body = mix(v.colour, cut.colour.add(bleed), onBody).mul(knitGain(v, row)).mul(weave.colourGain);
   const frayed = mix(body, vec3(...DOLL_LOOK.fray.thread), fray).mul(rib.gain).mul(decal.gain);
   const painted = select(decal.paint.lessThan(DECAL_NO_PAINT - 0.5), mix(frayed, decal.colour, decal.alpha.mul(decal.on)), frayed);
   const cloth = held.hold(asNode(painted, "vec3"));

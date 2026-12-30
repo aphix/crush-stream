@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { BACKGROUND } from "../ai/civilians/civilian-backgrounds.ts";
 import { POLICE_HASH } from "../ai/civilians/civilian-crowd-constants.ts";
+import { WEAR } from "../ai/civilians/civilian-marks.ts";
+import { WINTER_WEAR } from "../ai/civilians/winter-wear.ts";
 import { colouringOf, descentOf } from "../ai/civilians/civilian-descent.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { CivilianArt } from "./civilian-art.ts";
@@ -148,6 +150,31 @@ describe("given a boy whose look has a moustache and somebody of twenty whose lo
     expect(drawnAs(whiskered, 10).mustache, "a moustache at ten").toBe(false);
     expect(GREY_HAIRS.includes(drawnAs(grey, 70).hair), "control: grey at seventy").toBe(true);
     expect(GREY_HAIRS.includes(drawnAs(grey, 20).hair), "grey at twenty").toBe(false);
+  });
+});
+
+describe("given somebody too far off for a dummy", () => {
+  const art = new CivilianArt(1, 1);
+  const poses = posesAlongStreet([NEAR_DRAW + 5]);
+  const linear = (channels: ArrayLike<number>): string => Array.from({ length: FIGURE_FLOATS.COLOUR }, (_, channel) => channels[channel]!.toFixed(3)).join(" ");
+  /** Her figure's shirt and the one `dressOfPerson` puts on her, with `marks` on her (linear). */
+  const shirts = (marks: number): { drawn: string; worn: string } => {
+    poses.marks[0] = marks;
+    art.update(poses, 0, 0, IN_SIGHT, FRAME_SECONDS);
+    expect(art.farDrawn, "drawn as a figure").toBe(1);
+    dressOfPerson(poses.look[0]!, poses.colouring[0]!, marks, poses.age[0]!, SCRATCH_LOOK);
+    return { drawn: linear(art["instances"].shirts), worn: linear(new THREE.Color().setHex(SCRATCH_LOOK.shirt).toArray()) };
+  };
+
+  // mutation: sed -i 's/ || this.figureClothes\[civilian\] !== (word \& CLOTHES_MARKS)) this.cacheFigureColours/) this.cacheFigureColours/' src/game/present/civilian-art.ts
+  it("when she dresses for a funeral, for the cold and back, then her figure has the shirt she would be near in each time", () => {
+    const seen = new Set<string>();
+    for (const marks of [0, WEAR.funeral, WINTER_WEAR, 0]) {
+      const { drawn, worn } = shirts(marks);
+      expect(drawn, `marks ${marks}`).toBe(worn);
+      seen.add(worn);
+    }
+    expect(seen.size, "control: other clothes for each").toBe(3);
   });
 });
 
