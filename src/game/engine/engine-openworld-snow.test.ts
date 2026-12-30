@@ -73,6 +73,29 @@ function printsOver(art: Drawn, poses: CrowdPoses, row: number, onSpur: boolean)
 }
 
 describe("given the city's own arts and lying snow", () => {
+  // mutation: sed -i '/^    this.carSnow.frame(cars, simDt);/d' src/game/engine/engine.ts
+  it("when snow lies, then every car that is out carries some; when it has melted, none does", () => {
+    const city = rig.engine["openWorld"];
+    const advance = city.frame.bind(city);
+    let lies = 1;
+    // Over the city's own weather, which is dry.
+    city.frame = (dt) => {
+      advance(dt);
+      MATERIAL_SNOW.value = lies;
+    };
+    try {
+      rig.run(2 * FRAME_SECONDS);
+      const out = rig.cars().filter((car) => !car.stored);
+      expect(out.length, "control: cars that are out").toBeGreaterThan(1);
+      expect(Math.min(...out.map((car) => car.standingSnow.value)), "the barest").toBeGreaterThan(0.1);
+      lies = 0;
+      rig.run(2 * FRAME_SECONDS);
+      expect(Math.max(...rig.cars().map((car) => car.standingSnow.value)), "the whitest").toBe(0);
+    } finally {
+      Reflect.deleteProperty(city, "frame");
+    }
+  });
+
   // mutation: sed -i '/^        life.prams.pressInto(this.cine.marks.prams);/d' src/game/engine/engine.ts
   it("when a resident pushes a pram 5 m, then its wheels' lines reach the mark map", () => {
     MATERIAL_SNOW.value = 1;

@@ -474,11 +474,14 @@ const WALL_DT = 0.001;
 const FOCUS = [0, 0] as const;
 
 describe("given the skid-mark map on the WebGPU path", () => {
+  // What the ink does to the picture, and under which tints, is drawn in `scripts/marks-draw.test.mjs`.
+  // mutation: sed -i 's/^    diffuseColor.rgb.assign(coloured ? .*/    void coloured;/' src/game/present/marks-nodes.ts
   it("when the ground's node material is built, then the marks darken its colour and kill its specular and diffuse by the same weights", () => {
     const material = new THREE.MeshStandardMaterial();
     applyMarkMap(material);
-    const layers = layersOf(patched(material));
-    expect([layers.mapColours, layers.lightsEnds]).toEqual([1, 1]);
+    const node = patched(material);
+    expect(layersOf(node).lightsEnds, "the lights").toBe(1);
+    expect(buildShader(shaderRenderer(element()), new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material), node).fragment, "torn turf's brown in the colour").toContain("vec3<f32>( 0.075, 0.05, 0.028 )");
   });
 
   it("when the ground is built before the mark map's target is made, then the map is read through a sampler, as its target will be: a stand-in with none would shift the shader's bindings under the target", () => {

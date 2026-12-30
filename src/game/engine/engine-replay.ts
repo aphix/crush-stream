@@ -3,10 +3,10 @@ import { EPICENTER, epicenterValues, loadEpicenter } from "../deform/epicenter.t
 import { beginFakeFall, type DeformableCar } from "../vehicle/car.ts";
 import { FLIGHT, FLIGHT_EULER, FLIGHT_POSITION, FLIGHT_VELOCITY } from "../vehicle/car-flight.ts";
 import { looseStateLength, PART_STATE } from "../vehicle/part-state.ts";
-import { EXIT_PANES } from "../vehicle/car-core.ts";
+import { EXIT_PANES, POKE } from "../vehicle/car-core.ts";
 import { applyDrive, BRAKE_STEPS, idleDrive, THROTTLE_STEPS, type DriveInput } from "../vehicle/car-drive.ts";
 import { HANDLING } from "../vehicle/vehicle-classes.ts";
-import { CLIP_NO_CAR, countsAsImpact, INPUT_BYTES, MEMORY, type HighlightClip } from "../match/highlights.ts";
+import { CLIP_NO_CAR, type ClipPoke, countsAsImpact, INPUT_BYTES, MEMORY, type HighlightClip } from "../match/highlights.ts";
 import { DRAFT } from "../match/session.ts";
 import { makeSnapshot, readSnapshot, Reader, type Snapshot } from "../net/codec.ts";
 import { carLayout } from "../net/car-pose.ts";
@@ -19,6 +19,7 @@ import type { FigureStrike } from "../scenes/figure-strike.ts";
 import { LawnGuard, NO_TARGET, SQUAD_SHOT, SQUAD_TARGET, squadStateLength, type SquadEvent } from "../scenes/lawn-guard.ts";
 import type { GuardSpec } from "../world/track-schema.ts";
 import { hypot2 } from "../kernel/physics-core.js";
+import { activeGround } from "../world/ground.ts";
 
 /**
  * What a replay needs from its scene: dress a respawned car, the course's walls and props for car `slot`, and (a scene
@@ -101,6 +102,11 @@ export class ClipSim {
   private partStirAt = 0;
   private readonly partStirRuns: { car: number; body: number; from: number; end: number }[] = [];
   private sliceNow = 0;
+  /** Next of `clip.slicks` to apply, and the grip the ground has in the step about to run. */
+  private slickAt = 0;
+  /** Next of `clip.pokes` to apply. */
+  private pokeAt = 0;
+  private slick = 1;
   private readonly knockBits: Uint8Array;
   private readonly sim: (Float64Array | null)[][] = [];
   /** Per keyframe, per car: where its torn parts and popped wheels lie (`CarParts.looseState`). */
@@ -356,6 +362,9 @@ export class ClipSim {
     this.strikeAt = 0;
     this.knockAt = 0;
     this.partHitAt = 0;
+    this.slickAt = 0;
+    this.pokeAt = 0;
+    this.slick = this.clip.slick;
     this.stirAt = 0;
     this.partStirAt = 0;
     this.partStirRuns.length = 0;
@@ -409,12 +418,17 @@ export class ClipSim {
     const savedEpicenter = epicenterValues();
     if (clip.epicenter) loadEpicenter(clip.epicenter);
     else EPICENTER.on = 0;
+    const ground = activeGround();
+    const savedSlick = ground.slick;
+    ground.setSlick(this.slick);
     const s0 = this.step;
     while (this.step < clip.h.length && this.time < until - 1e-9 && (this.step === s0 || performance.now() < deadline)) {
       const s = this.step;
       this.stepAt = this.time;
       this.rideVip(s);
       this.blend.begin(cars);
+      for (const gs = clip.slicks; this.slickAt < gs.length && gs[this.slickAt]!.step <= s; this.slickAt++) ground.setSlick((this.slick = gs[this.slickAt]!.slick));
+      for (const ps = clip.pokes; this.pokeAt < ps.length && ps[this.pokeAt]!.step <= s; this.pokeAt++) this.poke(ps[this.pokeAt]!);
       // The cars the record put on a spot in this step (a respawn, a wake, a put-away) go there respawned, as live placement resets even an intact car (a folded mirror): the one thing the replay cannot drive.
       while (this.key < clip.keyStep.length && clip.keyStep[this.key]! <= s) {
         if (clip.keyStep[this.key] === s) for (let j = 0; j < nc; j++) if ((clip.keyCars[this.key]! >>> j) & 1) this.spawn(j, this.key);
@@ -445,7 +459,7 @@ export class ClipSim {
         d.boost = (inp[o + 3]! & 2) !== 0;
         d.neutral = (inp[o + 3]! & 8) !== 0;
         cars[j]!.ghost = (inp[o + 3]! & 16) !== 0;
-        applyDrive(cars[j]!, d, h, inp[o + 3]! & 4 ? DRAFT.top : 1);
+        applyDrive(cars[j]!, d, h, inp[o + 3]! & 4 ? DRAFT.top : 1, (inp[o + 3]! & 32) !== 0);
       }
       // A car standing at its put-away spot is the one the live sim left unstepped (`EPICENTER.storedSkip`: `RaceDirector.putAway` stands it there, nothing else does): a replay skips it too.
       if (this.stored) for (let j = 0; j < nc; j++) cars[j]!.stored = this.stored(clip.cars[j]!.slot, cars[j]!.group.position.x, cars[j]!.group.position.z);
@@ -470,8 +484,16 @@ export class ClipSim {
       this.headingFrom.copy(this.headingTo);
       foldHeading(this.headingTo, this.cars[this.subject]!, h);
     }
+    ground.setSlick(savedSlick);
     loadEpicenter(savedEpicenter);
     HANDLING.realism = saved;
+  }
+
+  private poke({ car, kind, a, b, c }: ClipPoke): void {
+    const body = this.cars[car]!;
+    if (kind === POKE.door) body.setDoorOpen(a, b);
+    else if (kind === POKE.shove) body.shove(a, b, c);
+    else if (body.glassPanes[a]) body.hitGlass(body.glassPanes[a].name);
   }
 
   /**

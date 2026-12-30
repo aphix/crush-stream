@@ -147,6 +147,8 @@ export type Dressing = { prefab: PrefabId; x: number; z: number; yaw?: number; s
 export type Lots = {
   geometry: Geometry;
   blocks: readonly BlockRef[];
+  /** The blocks beyond the walls, drawn and nothing else (`outskirtsOf`). */
+  outer: readonly BlockPlan[];
   buildings: readonly Building[];
   places: readonly Place[];
   links: readonly Link[];

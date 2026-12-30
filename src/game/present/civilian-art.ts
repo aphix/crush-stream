@@ -79,6 +79,9 @@ export class CivilianArt {
   private readonly slotFade: Float32Array;
   private readonly slotWas: Int32Array;
   private readonly slotDoing: Uint8Array;
+  /** Per slot: the way (m/s) whoever comes or goes was walking when she did. */
+  private readonly slotWayX: Float32Array;
+  private readonly slotWayZ: Float32Array;
   /** Per civilian: she was in the street at the last frame. */
   private readonly wasOut: Uint8Array;
   private readonly slotLook: Uint32Array;
@@ -113,6 +116,8 @@ export class CivilianArt {
     this.slotFade = new Float32Array(nearSlots);
     this.slotWas = new Int32Array(nearSlots).fill(NO_SLOT);
     this.slotDoing = new Uint8Array(nearSlots);
+    this.slotWayX = new Float32Array(nearSlots);
+    this.slotWayZ = new Float32Array(nearSlots);
     this.wasOut = new Uint8Array(capacity);
     this.slotLook = new Uint32Array(nearSlots);
     this.slotColouring = new Uint8Array(nearSlots);
@@ -272,6 +277,7 @@ export class CivilianArt {
       // She has gone in, out of the street: she fades where she was. One who took a seat in a car is drawn in it, one with a body by that.
       const isGone = this.fades && poses.shown[owner] === 0 && this.wasOut[owner] === 1 && this.slotDoing[slot] !== ACTIVITY.carIn && (held === null || held[owner] === 0);
       this.slotFade[slot] = isGone ? FADE_SECONDS : 0;
+      this.keepWay(slot, poses, owner);
       this.slotWas[slot] = owner;
       if (!isGone) this.meshOf(slot).hide(this.indexIn(slot));
     }
@@ -293,10 +299,16 @@ export class CivilianArt {
       }
       if (this.slotFade[slot]! > 0) this.meshOf(slot).hide(this.indexIn(slot));
       this.slotFade[slot] = this.fades && own === NO_SLOT && this.wasOut[civilian] === 0 && poses.shown[civilian] === 1 && poses.activity[civilian] !== ACTIVITY.carOut ? -FADE_SECONDS : 0;
+      this.keepWay(slot, poses, civilian);
       this.slotOwner[slot] = civilian;
       this.slotOf[civilian] = slot;
       this.dressSlot(slot, poses, civilian);
     }
+  }
+
+  private keepWay(slot: number, poses: CrowdPoses, civilian: number): void {
+    this.slotWayX[slot] = Math.sin(poses.yaw[civilian]!) * poses.speed[civilian]!;
+    this.slotWayZ[slot] = Math.cos(poses.yaw[civilian]!) * poses.speed[civilian]!;
   }
 
   /** The lowest slot no civilian holds in the detail pool (`detail`) or the street pool, or `NO_SLOT`. */
@@ -322,15 +334,18 @@ export class CivilianArt {
     }
   }
 
-  /** One drawn frame, after `update`, of those who come and go, each behind her door. */
+  /** One drawn frame, after `update`, of those who come and go, each behind her door. They walk as they fade: who goes in goes on through her doorway, who comes out starts as far inside. */
   fadeFrame(dt: number, doors: FadeDoors): void {
     for (let slot = 0; slot < this.slotCount; slot++) {
       const fade = this.slotFade[slot]!;
       if (fade === 0) continue;
       const left = Math.max(0, Math.abs(fade) - dt);
       this.slotFade[slot] = fade > 0 ? left : -left;
-      if (left > 0) this.meshOf(slot).door(this.indexIn(slot), doors, fade > 0 ? 1 - left / FADE_SECONDS : left / FADE_SECONDS);
-      else if (fade > 0) this.meshOf(slot).hide(this.indexIn(slot));
+      const walked = fade > 0 ? fade - left : -left;
+      if (left > 0) {
+        this.meshOf(slot).slide(this.indexIn(slot), this.slotWayX[slot]! * walked, this.slotWayZ[slot]! * walked);
+        this.meshOf(slot).door(this.indexIn(slot), doors, fade > 0 ? 1 - left / FADE_SECONDS : left / FADE_SECONDS);
+      } else if (fade > 0) this.meshOf(slot).hide(this.indexIn(slot));
     }
   }
 
