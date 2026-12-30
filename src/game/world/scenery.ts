@@ -1,6 +1,7 @@
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { PARKED_CARS, PREFABS, type PrefabId } from "./catalog.ts";
 import { BIOME, BIOME_IDS, PREFAB, SCENERY_RULES, type BiomeId } from "./constants.ts";
+import { propCell } from "./course-trees.ts";
 import type { Placed } from "./placements.ts";
 import { SCENERY_ASSETS } from "./scenery-assets/index.ts";
 import { assetDrawGroupOf } from "./scenery-assets/draw-group.ts";
@@ -1080,13 +1081,25 @@ export function thinScenery(drawn: readonly Placed[], keep: number, far = keep >
   });
 }
 
-/** A prop's draw group, which `TrackArt` draws as one instanced mesh: its prefab in a 512 m cell, an asset's `assetDrawGroupOf`; a far cluster member's or a wood's tree's is its prefab for the whole course (it casts no shadow, so it cannot share a mesh that does, and its triangles are few). */
-export const drawGroupOf = (p: Placed): string => (p.far ? `${p.prefab}:far` : p.wood ? `${p.prefab}:wood` : p.asset === undefined ? `${p.prefab}@${Math.floor(p.x / 512 + 0.5)},${Math.floor(p.z / 512 + 0.5)}` : assetDrawGroupOf(p.asset, p.x, p.z));
+/** What a prop is drawn as apart from its prefab: a tree's look (`courseTreeOf`), null for none. */
+type SkinOf = (p: Placed) => string | null;
+const NO_SKIN: SkinOf = () => null;
 
-/** The draw groups the service adds to the authored props' (`authored`): the solid props' groups none of them stands in (they join its meshes), plus the drawn-only ones' (each group its own draw). */
-export function addedDrawGroups(authored: readonly Placed[], solid: readonly Placed[], drawn: readonly Placed[]): number {
-  const standing = new Set(authored.map(drawGroupOf));
-  return new Set(solid.map(drawGroupOf).filter((k) => !standing.has(k))).size + new Set(drawn.map(drawGroupOf)).size;
+/** A prop's draw group, which `TrackArt` draws as one instanced mesh: its prefab and `skin` in a cell (`propCell`), an asset's `assetDrawGroupOf`; a far cluster member's or a wood's tree's is its prefab and skin for the whole course (it casts no shadow, so it cannot share a mesh that does, and its triangles are few). */
+export function drawGroupOf(p: Placed, skin: string | null = null): string {
+  const kind = skin === null ? p.prefab : `${p.prefab}:${skin}`;
+  if (p.far) return `${kind}:far`;
+  if (p.wood) return `${kind}:wood`;
+  if (p.asset !== undefined) return assetDrawGroupOf(p.asset, p.x, p.z);
+  const cell = propCell(skin);
+  return `${kind}@${Math.floor(p.x / cell + 0.5)},${Math.floor(p.z / cell + 0.5)}`;
+}
+
+/** The draw groups the service adds to the authored props' (`authored`): the solid props' groups none of them stands in (they join its meshes), plus the drawn-only ones' (each group its own draw). `skinOf`: the looks trees are drawn in; without it a tree counts by its prefab alone. */
+export function addedDrawGroups(authored: readonly Placed[], solid: readonly Placed[], drawn: readonly Placed[], skinOf = NO_SKIN): number {
+  const groupOf = (p: Placed): string => drawGroupOf(p, skinOf(p));
+  const standing = new Set(authored.map(groupOf));
+  return new Set(solid.map(groupOf).filter((k) => !standing.has(k))).size + new Set(drawn.map(groupOf)).size;
 }
 
 /** How far (m) a world point lies beyond the nearest road's wall line; Infinity with no road near. */

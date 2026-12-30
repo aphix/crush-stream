@@ -9,6 +9,7 @@ export function idleCrowdLink(given: Partial<CrowdLink> = {}): CrowdLink {
     hear: () => {},
     packedCity: () => null,
     wantsCity: () => false,
+    forgetCity: () => {},
     hearCity: () => {},
     writeBodies: () => {},
     hearBodies: () => {},

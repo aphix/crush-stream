@@ -2,13 +2,14 @@ import type * as THREE from "three";
 import type { CrowdSight } from "../present/civilian-art.ts";
 import type { Sight } from "../present/spectate-cam.ts";
 import type { SightField } from "../present/openworld-sight.ts";
-import { dressOfLook, dressOfRow } from "../present/civilian-dress.ts";
+import { dressOfRow } from "../present/civilian-dress.ts";
 import { CrowdBetween } from "../present/crowd-between.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import { blankStrike, stood, type FigureStrike } from "../scenes/figure-strike.ts";
 import type { ChaseHud, FootHud } from "../hud/hud-store.ts";
 import { hasMind } from "../hud/mind-readers.ts";
 import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
+import { dressesForCold } from "../ai/civilians/winter-wear.ts";
 import { COMPANY_LINE, companyOf, LIMP, type Nerve, nerveOf } from "../ai/civilians/driver-nerve.ts";
 import { copDriver } from "../vehicle/ejection.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
@@ -475,6 +476,7 @@ export class OpenWorldDirector {
   };
   /** Those shot at in cars: as every machine has them, and what becomes of them, at the authority. */
   readonly seatsShotAt = new SeatsShotAt();
+  private readonly tellShot = (car: number, seat: number, state: number): void => void this.crowd?.raiseEvent(EVENT_KIND.shotInCar, SeatsShotAt.subject(car, seat, state));
   private readonly shotSeats = new ShotSeats({
     inSeat: (car, seat) => this.isAboard(car, seat),
     speedOf: (car) => this.streetSpeed(car),
@@ -484,7 +486,7 @@ export class OpenWorldDirector {
       const lies = how === "fell" && seat === SEAT_DRIVER && this.ports.cars()[car]?.driverOut != null && this.ports.thrownFrom?.(car, this.liesAt) === true;
       this.putOut(car, seat, OUT_HOW[how], lies ? this.liesAt : undefined);
     },
-    tell: (car, seat, state) => this.crowd?.raiseEvent(EVENT_KIND.shotInCar, SeatsShotAt.subject(car, seat, state)),
+    tell: this.tellShot,
   });
   /** On a guest: by resident, the car a crash threw her out of, until the host's record of her lying there is heard. */
   private readonly flewFrom = new Map<number, number>();
@@ -892,11 +894,19 @@ export class OpenWorldDirector {
     if (this.crowd === null || !this.crowdHosted) return null;
     this.serviceCars.tellAgain(this.crowd);
     this.stages.tellAgain(this.crowd);
+    this.seatsShotAt.eachNotWell(this.tellShot);
     return this.crowd.packed();
   }
 
   wantsCity(): boolean {
     return this.ports.isClient() && this.hasHeard && !this.isUp(this.heardKey, true) && this.awaited.ask(this.heardKey);
+  }
+
+  forgetCity(): void {
+    this.stopCrowd();
+    this.awaited.forget();
+    // Until he hears of it: a frame before that would start a city from the event log alone, and with one up he asks for none.
+    this.hasHeard = false;
   }
 
   hearCity(city: Uint8Array): void {
@@ -1230,6 +1240,7 @@ export class OpenWorldDirector {
     const { medics } = this;
     if (medics === null) return;
     if (this.traffic?.ambulanceScene(this.sceneScratch) === true) medics.setScene(this.sceneScratch.x, this.sceneScratch.z, this.knockY[this.traffic.ambulanceVictim()] ?? 0);
+    medics.isCold = dressesForCold(crowd.state, tickAt(crowd.crowdSeconds));
     medics.crew = this.serviceCars.collector(crowd, this.ports.cars());
     medics.officer = this.cellOfficer.step(this.station?.cells ?? NO_CELLS, this.station?.attended ?? -1, dt);
     medics.place(this.ambulanceState(), dt);
@@ -1631,7 +1642,7 @@ export class OpenWorldDirector {
     if (medics === null || this.shared === null || this.crowd === null || medics.poses.shown[medic] === 0) return -1;
     const { poses } = medics;
     const look: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
-    dressOfLook(poses.look[medic]!, look);
+    dressOfRow(poses, medic, look);
     const x = poses.x[medic]!;
     const z = poses.z[medic]!;
     const slot = this.ports.throwFigure(stood(-1, -1, x, activeGround().heightAt(x, z), z, detSin(poses.yaw[medic]!), detCos(poses.yaw[medic]!), blankStrike()), look);

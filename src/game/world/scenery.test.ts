@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { PARKED_PREFABS, PREFABS } from "./catalog.ts";
 import { BIOME, PREFAB, TRACK_ID } from "./constants.ts";
 import { placeProps, type Placed } from "./placements.ts";
-import { addedDrawGroups, biomeLookup, drawGroupOf, thinScenery } from "./scenery.ts";
+import { BACK_ROWS, courseTreeOf } from "./course-trees.ts";
+import { addedDrawGroups, biomeLookup, drawGroupOf, thinScenery, wallGapLookup } from "./scenery.ts";
 import { buildFarField, buildField, farCell } from "./scenery-field.ts";
 import { COURSE_JSON, FLAT, REACH, REACH_SLACK, centreDistance, dress, dressCopy, intrusion, keyOf, nearOpening, overlap, seamGap } from "./scenery.test-util.ts";
 import { parseTrack } from "./track-schema.ts";
@@ -245,19 +246,27 @@ function stretchDistance(track: Track, p: Placed): number {
   return best;
 }
 
+/** The look each tree of `track` is drawn in on the fine tiers, as `TrackArt` picks it. */
+function treeSkins(track: Track): (p: Placed) => string | null {
+  const biome = biomeLookup(track);
+  const gap = wallGapLookup(track);
+  return (p) => courseTreeOf(p, track.json.scenery?.trees, biome(p.x, p.z), p.far === true || p.wood === true || gap(p.x, p.z) > BACK_ROWS)?.skin ?? null;
+}
+
 describe("given the scenery's cost on every course", () => {
   it("when the draw cells of the generated props are counted, then each course adds few draws and no cell holds too many of one kind", () => {
     // Before assets four-count added 45 (a long course over many 512 m draw cells, six kinds in each). An asset's group is its kind and
     // family in an 8192 m cell (a solid card, cross or box draws with its plain kind's mesh: a course holds a few hundred sprites of a
     // kind), so the assets are one draw a kind and family. Groups added, with a 512 m cell for every prefab and family -> now: four-count
     // 121 -> 66 (the most), dam-spine 131 -> 54, the Mall 53 -> 25. Headless whole-course draw calls, high tier: four-count 347 -> 292,
-    // dam-spine 394 -> 317, the Mall 638 -> 610, the same pixels.
+    // dam-spine 394 -> 317, the Mall 638 -> 610, the same pixels. A tree counts by its look, too, in cells of 2048 m.
+    // mutation: sed -i 's/^const TREE_CELL = 2048;/const TREE_CELL = 256;/' src/game/world/course-trees.ts
     const DRAWS_MAX = 70;
     const PER_CELL_MAX = 2000;
     for (const j of TRACKS) {
       const d = dress(j);
       // The solid props join the authored props' groups; the drawn-only ones are drawn apart (`TrackArt.scenery`), each group its own draw.
-      const added = addedDrawGroups(d.authored, d.solid, d.drawn);
+      const added = addedDrawGroups(d.authored, d.solid, d.drawn, treeSkins(d.track));
       expect(added, `${d.track.id} adds ${added} prefab-cell groups`).toBeLessThanOrEqual(DRAWS_MAX);
       const cells = new Map<string, number>();
       for (const p of [...d.solid, ...d.drawn]) cells.set(drawGroupOf(p), (cells.get(drawGroupOf(p)) ?? 0) + 1);

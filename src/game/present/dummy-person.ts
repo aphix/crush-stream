@@ -49,8 +49,6 @@ const FRECKLED = 0.25;
 /** What a person's look number is drawn for, one stream each. */
 const DRAW = { brow: 0, lips: 1, nose: 2, stubble: 3, eyes: 4, freckles: 5, makeup: 6, lipstick: 7, years: 8, grey: 9, side: 10 } as const;
 
-const MOURNING_ROLES = [ROLE.SHIRT, ROLE.ARM, ROLE.LEGS, ROLE.COLLAR, ROLE.TIE] as const;
-const MOURNING_DIM = 0.35;
 const HAIR_ROLES = [ROLE.HAIR, ROLE.LOCKS, ROLE.MUSTACHE] as const;
 
 const _colour = new THREE.Color();
@@ -65,8 +63,6 @@ function drawOf(who: number, stream: number): number {
 
 /** How drunk a marks word says she is (0 to 1). */
 export const drunkOf = (word: number): number => ((word >>> DRUNK_SHIFT) & DRUNK_MOST) / DRUNK_MOST;
-/** The share of their colour the clothes of whoever wears marks word `word` keep. */
-export const mourningDim = (word: number): number => ((word & MARK.mourning) !== 0 ? MOURNING_DIM : 1);
 
 function stubbleOf(who: number): number {
   const draw = drawOf(who, DRAW.stubble);
@@ -120,11 +116,6 @@ export function writePerson(rows: Float32Array, at: number, look: DriverLook): v
   rows[face + 11] = makeup;
 
   greyHair(rows, at, smooth(GREYING[0], GREYING[1], years) * (0.4 + 0.6 * drawOf(who, DRAW.grey)));
-  if (mourningDim(word) === 1) return;
-  for (let k = 0; k < MOURNING_ROLES.length; k++) {
-    const colour = at + (PALETTE_AT + MOURNING_ROLES[k]!) * 4;
-    _colour.fromArray(rows, colour).multiplyScalar(MOURNING_DIM).toArray(rows, colour);
-  }
 }
 
 /** The marks word's fields where `word` (int) is in scope, in GLSL. */

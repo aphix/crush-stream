@@ -27,8 +27,8 @@ const FRAME = 1 / FRAME_HZ;
 const SHARED_WALL = 1e-6;
 /** A drawn thing may reach this far (m) past the ground its row gave it: a rounding of its plan. */
 const DRAWN_SLACK = 0.02;
-/** The looks the crowd's rows stand in: five attires and the foot cop, a man's and a woman's. */
-const CROWD_LOOKS = 12;
+/** The looks the crowd's rows stand in: a resident's four attires and the foot cop, a man's and a woman's. */
+const CROWD_LOOKS = 10;
 /** An animal's posture share past this is sat, or lain. */
 const SETTLED = 0.9;
 /** The index of the sit and the lie share among an animal instance's pose floats. */

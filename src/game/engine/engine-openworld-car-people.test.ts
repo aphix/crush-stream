@@ -8,7 +8,8 @@ import { newCrowd } from "../ai/civilians/civilian-crowd.test-util.ts";
 import { ageOf } from "../ai/civilians/civilian-state.ts";
 import { isPerson } from "../ai/civilians/crowd-poses.ts";
 import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
-import { HOUSE_CLOTHES, WINTER_WEAR } from "../ai/civilians/winter-wear.ts";
+import { WEAR } from "../ai/civilians/civilian-marks.ts";
+import { HOUSE_CLOTHES, OUTING_WEAR, WINTER_WEAR } from "../ai/civilians/winter-wear.ts";
 import { fillCommuterFeed } from "../ai/civilians/society-commuters.ts";
 import { isOnTowDuty } from "../ai/civilians/society-tow.ts";
 import { REV_SECONDS } from "../ai/openworld-traffic/getaway-driver.ts";
@@ -604,8 +605,8 @@ describe("given the people of a city and how they are dressed in a car", () => {
     for (const resident of [child, grownUp]) expect(people.lookOf(resident).age, `resident ${resident}`).toBe(ageOf(state, resident, day));
   });
 
-  // mutation: sed -i 's/ | (poses.marks\[resident\]! \& WINTER_WEAR);/;/' src/game/engine/engine-openworld-car-people.ts
-  it("when her row has her in winter clothes and when it has not, then in a car she wears what she wears in the street, called to it from her bed or not", () => {
+  // mutation: sed -i 's/ | (poses.marks\[resident\]! \& OUTING_WEAR);/;/' src/game/engine/engine-openworld-car-people.ts
+  it("when her row has her in winter clothes, in a funeral's or in her own, then in a car she wears what she wears in the street, called to it from her bed or not", () => {
     const { crowd, people } = machine();
     const { poses } = crowd;
     const street: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
@@ -613,8 +614,8 @@ describe("given the people of a city and how they are dressed in a car", () => {
     for (let resident = 0; resident < poses.count; resident++) {
       if (!isPerson(poses, resident)) continue;
       crowd.dress(resident);
-      for (const wear of [0, WINTER_WEAR]) {
-        poses.marks[resident] = (poses.marks[resident]! & ~(WINTER_WEAR | HOUSE_CLOTHES)) | wear;
+      for (const wear of [0, WINTER_WEAR, WEAR.funeral]) {
+        poses.marks[resident] = (poses.marks[resident]! & ~(OUTING_WEAR | HOUSE_CLOTHES)) | wear;
         dressOfRow(poses, resident, street);
         poses.marks[resident] = poses.marks[resident]! | HOUSE_CLOTHES;
         const inCar = people.lookOf(resident);

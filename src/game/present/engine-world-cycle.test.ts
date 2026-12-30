@@ -77,8 +77,9 @@ describe("given a race's night, which hangs the big moon", () => {
     expect(city.sun.intensity, "the city's moonlight").toBeCloseTo(sandbox[1]!, 6);
   });
 
+  // mutation: sed -i 's/this.dark === MOONLIT ? this.moonBearing : SUN_BEARING/SUN_BEARING/' src/game/present/engine-world.ts
   // mutation: sed -i 's/this.dark === MOONLIT ? offsetAt(RACE_MOON_ELEVATION, _moonAt, this.moonBearing) : this.sunOffset/this.sunOffset/' src/game/present/engine-world.ts
-  it("when it is lit, then the moon is drawn inside the chase camera's picture, under 19 degrees up, on the course's own bearing, while the light and its shadows keep the night's place; the city's moon stands where its light does", () => {
+  it("when it is lit, then the moon is drawn inside the chase camera's picture, under 19 degrees up, on the course's own bearing, and its light comes from that side at the night's own height; the city's moon stands where its light does", () => {
     const BEARING = 1.2;
     const CHASE_TOP = THREE.MathUtils.degToRad(19);
     const { stage } = newStage();
@@ -88,7 +89,10 @@ describe("given a race's night, which hangs the big moon", () => {
     expect(Math.asin(drawn.y), "the moon's middle, over the horizon (rad)").toBeLessThan(CHASE_TOP);
     expect(Math.asin(drawn.y), "the moon's middle, over the trees (rad)").toBeGreaterThan(CHASE_TOP / 2);
     expect(detAtan2(drawn.x, -drawn.z), "its bearing").toBeCloseTo(BEARING, 6);
-    expect(stage.sunOffset.distanceTo(sunOffset(TIME_OF_DAY.night, new THREE.Vector3())), "how far the light moved (m)").toBeLessThan(SAME);
+    expect(detAtan2(stage.sunOffset.x, -stage.sunOffset.z), "the light's bearing").toBeCloseTo(BEARING, 6);
+    const night = sunOffset(TIME_OF_DAY.night, new THREE.Vector3());
+    expect(stage.sunOffset.y, "the light's height (m)").toBeCloseTo(night.y, 9);
+    expect(stage.sunOffset.length(), "how far off it stands (m)").toBeCloseTo(night.length(), 9);
     stage.setDayHour(0);
     expect(drawn.distanceTo(stage.sunOffset.clone().normalize()), "the city's moon, off its light").toBeLessThan(1e-6);
   });

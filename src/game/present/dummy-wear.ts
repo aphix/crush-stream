@@ -2,7 +2,7 @@ import { headAt, measureFace, measureHead, RIM_AT, type Head } from "./dummy-hea
 import { hairFor } from "./dummy-hair.ts";
 import { box, DOME, surfaceZ, TUBE_SIDES } from "./dummy-loft.ts";
 import { casualWear, fitted } from "./dummy-garments.ts";
-import { BUILD, CAPPED, HEAD, ROLE, SHADES, WHISKERS, type Fit, type Ring, type Shell } from "./dummy-rig.ts";
+import { BUILD, CAPPED, HEAD, PEAKED, ROLE, SHADES, WHISKERS, type Fit, type Ring, type Shell } from "./dummy-rig.ts";
 import { PRINT_CELL } from "./dummy-texture.ts";
 import { uniformWear } from "./dummy-uniform.ts";
 import { womanWear } from "./dummy-woman.ts";
@@ -27,6 +27,14 @@ const CROWN_OUT = 0.008;
 /** The cap's star (m): its middle this far above the rim on the crown's front, and its print cell's size (the star fills 0.7 of it). */
 const EMBLEM_RISE = 0.034;
 const EMBLEM_SIZE = [0.0605, 0.0605] as const;
+/** A knitted cap's edge is folded up this high (m) over the rim: here in the v of the star's print, which every crown vertex carries. */
+const FOLD_HEIGHT = 0.032;
+export const KNIT_FOLD_V = (FOLD_HEIGHT - EMBLEM_RISE) / EMBLEM_SIZE[1] + 0.5;
+/**
+ * A knitted cap is a peaked one's crown pulled on in the vertex shader: from `high` m over the rim (`rim`, the same on every build to a few mm) down to it, its rings go up to
+ * `drop` m lower, `slant` of their z less in front and more behind, and up to `wide` of their width wider, to clear the skull there; the full width from `fold` of the way down, so the folded edge stands upright.
+ */
+export const KNIT_PULL = { rim: 1.679, high: 0.06, drop: 0.034, slant: 0.08, wide: 0.07, fold: 0.5 } as const;
 /** A print on the crown's front shows only on its front, past this z (m) of the head's middle at the rim. */
 const EMBLEM_FROM = 0.03;
 /**
@@ -139,7 +147,7 @@ export function wearFor(build: number, fit: Fit): Shell[] {
   const reach = 1 + PEAK_REACH / Math.max(edge[6]![2]!, edge[6]![3]!);
   const peakRing = (drop: number, frontShare?: number): Ring => [edge[0] - drop, 1, 1, edge[3], BRIM, frontShare, edge[6], edge[7]];
   const onHead = (kinds: number, rings: readonly Ring[], poleTop?: number, poleBottom?: number): Shell => ({ x: 0, sides: TUBE_SIDES, kinds, bone: HEAD, rings, top: poleTop, bottom: poleBottom });
-  const peak = { ...onHead(build | CAPPED, [peakRing(0), peakRing(PEAK_TOP_DROP, reach), peakRing(PEAK_DROP, reach), peakRing(PEAK_DROP)]), frontPower: PEAK_POWER };
+  const peak = { ...onHead(build | CAPPED | PEAKED, [peakRing(0), peakRing(PEAK_TOP_DROP, reach), peakRing(PEAK_DROP, reach), peakRing(PEAK_DROP)]), frontPower: PEAK_POWER };
   const emblem = { cell: PRINT_CELL.EMBLEM, centre: [0, rim + EMBLEM_RISE], size: EMBLEM_SIZE, along: "z", from: edge[3] + EMBLEM_FROM } as const;
   const shells: Shell[] = [{ ...onHead(build | CAPPED, [...roundTop, ...crown], (1 - DOME[0][0]) * crownRise), print: emblem }, peak];
   shells.push(...hairFor(build, fit, head));
