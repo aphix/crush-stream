@@ -6,7 +6,7 @@ import { FRAME_HZ } from "../kernel/constants.ts";
 import { allocatedBytes, COMPILE_WAIT_S, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
 import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
 import { FLAT_GROUND, setGround } from "../world/ground.ts";
-import { CrowdSteps, DRAWN, DRAWN_AT } from "./snow-steps.ts";
+import { CrowdSteps, DRAWN, DRAWN_AT, POSTURE } from "./snow-steps.ts";
 
 const PEOPLE = 60;
 const DOGS = 20;
@@ -33,8 +33,8 @@ function frame(): void {
     DRAWN[DRAWN_AT.yaw] = 0;
     DRAWN[DRAWN_AT.stride] = z * STRIDE_RADIANS_PER_METRE;
     DRAWN[DRAWN_AT.speed] = PACE;
-    if (row < DOGS) steps.animal(poses, row, 0);
-    else steps.person(poses, row, false);
+    if (row < DOGS) steps.animal(poses, row, 0, POSTURE.stands);
+    else steps.person(poses, row);
   }
 }
 
@@ -47,7 +47,7 @@ function windowPerFrame(): number {
 }
 
 describe("given sixty people and twenty dogs without bodies walking through snow", () => {
-  // mutation: replace `STRIDES[0]!` by an argument of `comesDown` in src/game/present/snow-steps.ts (its three lines): about 100 bytes a frame
+  // mutation: replace `TOLD[STRIDES]!` by an argument of `comesDown` in src/game/present/snow-steps.ts (its three lines): about 100 bytes a frame
   it(`when a window of frames is trodden, then their feet allocate no more than ${BOUND_B} bytes a frame`, () => {
     setGround(FLAT_GROUND);
     MATERIAL_SNOW.value = 1;
