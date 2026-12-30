@@ -116,7 +116,7 @@ const HOT = {
   "src/game/engine/engine-onfoot-steer.ts": ["faceToward", "walkOver", "wantsToWalk"],
   "src/game/engine/engine-onfoot-rest.ts": ["frame", "end", "begin", "standAt", "goOn"],
   "src/game/engine/engine-onfoot-interact.ts": ["hold", "isIdle", "lookAtDogs", "seatGone", "walkAsked", "carryOn", "approach", "figure", "followHost", "does", "eyeDrop", "look", "settle", "offer", "offFacing", "buying", "converse", "lookAtSeats", "lookAtPeople", "lookAtProps", "lookAtThings", "wouldTalk", "atRest", "hangOn", "carryClimbOn"],
-  "src/game/engine/engine-onfoot-talk.ts": ["frame"],
+  "src/game/engine/engine-onfoot-talk.ts": ["frame", "notice"],
   "src/game/engine/engine-onfoot-coffee.ts": ["look", "clerkOf"],
   "src/game/engine/engine-onfoot-carry.ts": ["liftable", "pose", "spot", "drop", "letGo", "lose"],
   "src/game/engine/openworld-loads.ts": ["frame", "fit", "inHands", "loose", "slide", "astray", "tend", "rests", "fall", "release", "given", "giveBack", "taken"],

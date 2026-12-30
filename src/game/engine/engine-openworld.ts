@@ -690,6 +690,11 @@ export class OpenWorldDirector {
     return this.crowd;
   }
 
+  /** This machine's own player as the city's people name him. */
+  get ownPlayer(): number {
+    return playerOwner(this.ports.ownCarIndex());
+  }
+
   /** Whether this machine's own player ran down, shot or knocked out somebody lately: a guest's word is the host's. */
   get didHarm(): boolean {
     return this.players?.didHarm(this.ports.ownCarIndex(), this.crowdTime(), this.ports.isClient(), this.seenFrame) === true;
@@ -866,7 +871,7 @@ export class OpenWorldDirector {
   feedAnimal(civilian: number, held: number, player = this.ports.ownCarIndex()): void {
     const { crowd } = this;
     if (crowd === null || civilian < crowd.poses.count || heldItem(held).use !== "eat") return;
-    crowd.raiseEvent(EVENT_KIND.handFed, handFedSubject(civilian - crowd.poses.count, player));
+    if (crowd.raiseEvent(EVENT_KIND.handFed, handFedSubject(civilian - crowd.poses.count, player))) this.raiseDeed(crowd, NEWS.fedStray, player, crowd.poses.x[civilian]!, crowd.poses.z[civilian]!);
   }
 
   /** Animal `civilian` (a resident, or a dog numbered after them), if it is one and is at rest: where, and whether it is a dog. */
@@ -1065,15 +1070,23 @@ export class OpenWorldDirector {
     }
   }
 
+  /** Player `actor` did something at (x, z) that people will talk about (`NEWS`). */
+  private raiseDeed(crowd: CivilianCrowd, news: number, actor: number, x: number, z: number): void {
+    crowd.raiseNews(news, playerOwner(actor), nearestPlaceTo(crowd.state.index, x, z, NO_PLACE));
+  }
+
   /** Player `actor` hurt somebody at (x, z): people speak of it, and of a spree as one thing. */
   private noteHarm(crowd: CivilianCrowd, actor: number, x: number, z: number): void {
-    if (this.players?.harm(actor, crowd.crowdSeconds) === true) crowd.raiseNews(NEWS.hurtSomebody, playerOwner(actor), nearestPlaceTo(crowd.state.index, x, z, NO_PLACE));
+    if (this.players?.harm(actor, crowd.crowdSeconds) === true) this.raiseDeed(crowd, NEWS.hurtSomebody, actor, x, z);
   }
 
   /** Host: the law hears that player `actor` sat down in `seat` of car `car`, which was not his to take: it looks for the car he drives off in, or for him who sat down beside a cop. */
   carCrime(actor: number, car: number, seat: number): void {
-    if (seat === SEAT_DRIVER) this.law?.carTaken(car, this.crowdTime(), actor);
-    else this.law?.playerStruck(this.crowdTime(), true, actor);
+    const body = this.ports.cars()[car];
+    if (seat === SEAT_DRIVER) {
+      this.law?.carTaken(car, this.crowdTime(), actor);
+      if (this.crowd !== null && body !== undefined) this.raiseDeed(this.crowd, NEWS.stoleCar, actor, body.group.position.x, body.group.position.z);
+    } else this.law?.playerStruck(this.crowdTime(), true, actor);
   }
 
   copSees(x: number, z: number): boolean {

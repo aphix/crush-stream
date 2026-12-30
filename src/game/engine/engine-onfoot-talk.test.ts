@@ -1,13 +1,18 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
-import { EVENT_KIND, EVENT_TRIPLE, RESIDENT_INT_STRIDE, SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { EVENT_KIND, EVENT_TRIPLE, NEWS, RESIDENT_INT_STRIDE, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
+import { forgetRumor } from "../ai/civilians/rumor-memory.ts";
+import { NO_NEWS, RUMOR, RUMOR_SLOTS } from "../ai/civilians/rumor-table.ts";
+import { putNews } from "../ai/civilians/society-rumors.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import type { AnimalArt } from "../present/animal-art.ts";
 import { wrapAngle } from "../present/walker-math.ts";
+import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { activeGround } from "../world/ground.ts";
+import { HELD } from "../world/openworld/held-items.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 
 const LINK = "#scene=openworld&seed=beef";
@@ -36,6 +41,7 @@ let rig: OnFootRig;
 
 const city = () => rig.engine["openWorld"].city!;
 const hud = () => rig.engine["onFoot"].hud()!;
+const said = () => `${hud().said?.name}: ${hud().said?.line}`;
 
 /** The people out in the street, on their feet: standing about or walking. */
 function peopleOut(): number[] {
@@ -69,6 +75,12 @@ function standBySomebody(): number {
     rig.run(TRY_S);
   }
   throw new Error("nobody in the street could be spoken to");
+}
+
+/** He stands ahead of `she`, wherever she is by now. */
+function standBySomebodyAt(she: number): void {
+  const { x, z, yaw } = city().poses;
+  rig.standAt(x[she]! + AHEAD_M * detSin(yaw[she]!), z[she]! + AHEAD_M * detCos(yaw[she]!), yaw[she]! + Math.PI);
 }
 
 /** With the city held still (its `step` does nothing), he stands to the side of somebody who stands alone in it, facing her, and is offered to talk to her: her row in the crowd, and which side of her he is on (1: her +x). */
@@ -365,5 +377,58 @@ describe("given him on foot face to face with somebody in the street", () => {
     } finally {
       driver.mockRestore();
     }
+  });
+
+  /** She has seen him do `news`, and nobody else knows of anything. */
+  function letHerKnow(she: number, news: number): void {
+    const { state } = city();
+    const tick = state.nextTick;
+    for (let slot = 0; slot < RUMOR_SLOTS; slot++) {
+      forgetRumor(state, slot);
+      state.rumors.set(slot, RUMOR.news, NO_NEWS);
+    }
+    putNews(state, news, rig.engine["openWorld"].ownPlayer, 0, tick, she);
+    rig.engine["openWorld"]["players"]!["harmUntil"].fill(-Infinity);
+  }
+
+  // mutation: sed -i 's/^      this.rumor = tellPlayer(.*$//' src/game/engine/engine-onfoot-talk.ts
+  // mutation: sed -i 's/^      this.shuns = .*$//' src/game/engine/engine-onfoot-talk.ts
+  it("when he speaks to somebody who has heard what he did, then she says so and wants no more of him", () => {
+    const she = standBySomebody();
+    letHerKnow(she, NEWS.stoleCar);
+    rig.press("KeyE");
+    expect(said()).toBe(`${residentFirstName(city().state, she)}: You're the one who stole a car.`);
+    rig.press("KeyE");
+    expect(["I don't want any trouble.", "Just leave me alone."]).toContain(hud().said?.line);
+  });
+
+  // mutation: sed -i 's/this.talk.notice(this.host.people(), /void (this.host.people(), /' src/game/engine/engine-onfoot-interact.ts
+  // mutation: sed -i 's/ || this.sinceRemark < REMARK_EVERY_S) return;/) return;/' src/game/engine/engine-onfoot-talk.ts
+  it("when somebody near him has heard of a good deed of his, then she says so of herself, once", () => {
+    const she = standBySomebody();
+    rig.run(LOOK_OVER_S);
+    letHerKnow(she, NEWS.fedStray);
+    rig.engine["onFoot"].interact.talk["sinceRemark"] = Infinity;
+    standBySomebodyAt(she);
+    rig.run(1.1);
+    expect(said()).toBe(`${residentFirstName(city().state, she)}: You're the one who fed a stray.`);
+    rig.run(LOOK_OVER_S);
+    standBySomebodyAt(she);
+    rig.run(1.1);
+    expect(hud().said, "a few seconds later").toBe(null);
+  });
+
+  // mutation: sed -i 's/ this.raiseDeed(crowd, NEWS.fedStray, .*$/;/' src/game/engine/engine-openworld.ts
+  // mutation: sed -i '/^      if (this.crowd !== null \&\& body !== undefined) this.raiseDeed(this.crowd, NEWS.stoleCar/d' src/game/engine/engine-openworld.ts
+  // mutation: sed -i 's/^    if (this.players?.harm(actor, crowd.crowdSeconds) === true) /    /' src/game/engine/engine-openworld.ts
+  it("when he feeds a dog, takes a car and runs two people down one after the other, then each is news once", () => {
+    const world = rig.engine["openWorld"];
+    const news = () => Array.from(city().eventLog()).filter((_, at, log) => at % EVENT_TRIPLE === 1 && log[at - 1] === EVENT_KIND.news).map((subject) => subject % 256);
+    const before = news().length;
+    world["players"]!["harmUntil"].fill(-Infinity);
+    world.feedAnimal(city().poses.count, HELD.sandwich);
+    world.carCrime(0, 1, SEAT_DRIVER);
+    for (let blow = 0; blow < 2; blow++) world["noteHarm"](city(), 0, 0, 0);
+    expect(news().slice(before).join()).toBe([NEWS.fedStray, NEWS.stoleCar, NEWS.hurtSomebody].join());
   });
 });

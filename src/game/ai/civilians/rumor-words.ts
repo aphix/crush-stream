@@ -1,7 +1,7 @@
 import { placeName, residentFirstName, residentNameText } from "./civilian-mood.ts";
 import type { CityState } from "./civilian-state.ts";
 import { NOBODY } from "./dog-table.ts";
-import { NEWS_KINDS } from "./resident-spine.ts";
+import { NEWS_KINDS, type NewsRow } from "./resident-spine.ts";
 import { MEMORIES, memoryAt, worthOf, type Memory } from "./rumor-memory.ts";
 import { RUMOR } from "./rumor-table.ts";
 
@@ -19,6 +19,12 @@ function whoText(state: CityState, about: number): string {
   return about < 0 ? "a stranger" : residentNameText(state, about);
 }
 
+/** The story of the rumor in `slot` as somebody tells it who has it `grown` times over: what follows the name of who did it; `short`: "near" where it was is left out. */
+function storyText(state: CityState, slot: number, grown: number, short: boolean): string {
+  const { words, tone } = ROWS[state.rumors.get(slot, RUMOR.news)]!;
+  return (short ? words.replace(" near {place}", "") : words).replace("{place}", placeName(state, state.rumors.get(slot, RUMOR.place))) + GROWN_WORDS[tone][grown];
+}
+
 const memory: Memory = { slot: -1, grown: 0, about: NOBODY, from: NOBODY };
 
 /** What `resident` has heard or seen of others that is still worth telling at `tick`, for the look-at panel. */
@@ -27,9 +33,43 @@ export function rumorLines(state: CityState, resident: number, tick: number): st
   for (let at = 0; at < MEMORIES; at++) {
     const { slot, grown, about, from } = memoryAt(state, resident, at, memory);
     if (about === resident || worthOf(state, slot, grown, tick) === 0) continue;
-    const { words, tone } = ROWS[state.rumors.get(slot, RUMOR.news)]!;
-    const told = `${whoText(state, about)} ${words.replace("{place}", placeName(state, state.rumors.get(slot, RUMOR.place)))}${GROWN_WORDS[tone][grown]}`;
+    const told = `${whoText(state, about)} ${storyText(state, slot, grown, false)}`;
     lines.push(from === NOBODY ? `${state.rumors.get(slot, RUMOR.isTrue) === 1 ? "saw" : "made up"} that ${told}` : from === about ? `heard that ${told}` : `heard from ${residentFirstName(state, from)} that ${told}`);
   }
   return lines;
+}
+
+/** What `resident` thinks of `player` (`playerOwner`) by what she has heard or seen of him: the `tone` of the best story of him she knows, null for none. */
+export function opinionOf(state: CityState, resident: number, player: number, tick: number): NewsRow["tone"] | null {
+  const slot = bestStory(state, resident, tick, player);
+  return slot < 0 ? null : ROWS[state.rumors.get(slot, RUMOR.news)]!.tone;
+}
+
+const best: Memory = { slot: -1, grown: 0, about: NOBODY, from: NOBODY };
+
+/** The slot of the story most worth telling that `resident` knows of `about` (null: of anybody but herself), and the whole memory in `best`; -1 for none. */
+function bestStory(state: CityState, resident: number, tick: number, about: number | null): number {
+  let most = 0;
+  best.slot = -1;
+  for (let at = 0; at < MEMORIES; at++) {
+    memoryAt(state, resident, at, memory);
+    const worth = worthOf(state, memory.slot, memory.grown, tick);
+    if (worth <= most || (about === null ? memory.about === resident : memory.about !== about)) continue;
+    most = worth;
+    best.slot = memory.slot;
+    best.grown = memory.grown;
+    best.about = memory.about;
+  }
+  return best.slot;
+}
+
+/** What `resident` has to tell `player` at `tick`: what she knows of him before anything else; null for nothing. */
+export function tellPlayer(state: CityState, resident: number, player: number, tick: number): string | null {
+  if (bestStory(state, resident, tick, player) >= 0) return `You're the one who ${storyText(state, best.slot, best.grown, true)}.`;
+  if (bestStory(state, resident, tick, null) < 0) return null;
+  return `Did you hear? ${capital(whoText(state, best.about))} ${storyText(state, best.slot, best.grown, true)}.`;
+}
+
+function capital(words: string): string {
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }

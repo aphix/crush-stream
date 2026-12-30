@@ -364,6 +364,7 @@ export class OnFootInteract {
   /** One frame on foot: looks round while he is free, else carries the action on. True while his walk controls are not his. */
   hold(dt: number): boolean {
     this.talk.frame(dt);
+    if (this.host.ragdolls.walkerTorso(_torso)) this.talk.notice(this.host.people(), _torso.x, feetUnder(_torso), _torso.z, dt);
     this.hands.frame(dt);
     if (this.host.guest()) this.followHost();
     this.rest.frame(dt, this.isIdle(), this.host.ragdolls);
