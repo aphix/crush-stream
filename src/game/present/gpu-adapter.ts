@@ -39,6 +39,15 @@ export function webkitVersion(): number | null {
   return named === null ? WORST_WEBKIT : Number(named[1]) + Number(named[2] ?? 0) / 100;
 }
 
+/** The first WebKit whose A12 iPads and iPhones survive an indexed draw in a render bundle (WebKit bug 323684): before it that draw takes the device, and no page can tell such a chip. */
+const BUNDLES_HOLD = 28;
+
+/** Whether this browser may be handed recorded draws. */
+export function replaysDraws(): boolean {
+  const version = webkitVersion();
+  return version === null || version >= BUNDLES_HOLD;
+}
+
 export async function requestGpuAdapter(): Promise<GpuAdapter | null> {
   try {
     return (await gpuApi()?.requestAdapter(runsOnWindows() ? {} : { powerPreference: GPU_POWER_PREFERENCE })) ?? null;

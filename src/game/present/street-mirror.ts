@@ -47,7 +47,8 @@ export class StreetMirror {
    * record was made with last, so six cameras would soon draw six times the same side.
    */
   private readonly camera = new THREE.PerspectiveCamera(FACE_FOV, 1, NEAR, FAR);
-  private bundle = new BundleGroup();
+  /** The copies as they are drawn once their shaders stand: recorded, or a plain group. */
+  private bundle: THREE.Group = new THREE.Group();
   private copies: THREE.Mesh[] = [];
   /** The course's materials, and by the same index what each is drawn in here: itself, or a ground's plain look. */
   private readonly sources: THREE.Material[] = [];
@@ -56,6 +57,7 @@ export class StreetMirror {
   private readonly lamps: Lamp[] = [];
   private readonly ownLamps: Lamp[] = [];
   private readonly turn: Turn;
+  private readonly recording: boolean;
   private wanted: THREE.Object3D | null = null;
   /** The FX tier now drawn mirrors the street. */
   private shown = true;
@@ -72,9 +74,10 @@ export class StreetMirror {
   private recorded = -1;
   private readonly clear = new THREE.Color();
 
-  /** `turn` runs this renderer's compiles one at a time: two at once share three's one record of the compile under way. */
-  constructor(turn: Turn = inTurn()) {
+  /** `turn` runs this renderer's compiles one at a time: two at once share three's one record of the compile under way. `recording`: the street's draws are recorded once and replayed (`replaysDraws`). */
+  constructor(turn: Turn = inTurn(), recording = true) {
     this.turn = turn;
+    this.recording = recording;
     this.camera.matrixAutoUpdate = false;
     this.camera.matrixWorldAutoUpdate = false;
   }
@@ -112,7 +115,7 @@ export class StreetMirror {
     if (!this.built || ++this.frame % EVERY !== 0) return;
     if (this.face === 0 && !this.begin(scene)) return;
     const pictures = this.pictures(renderer);
-    if (pictures !== this.recorded) {
+    if (this.bundle instanceof BundleGroup && pictures !== this.recorded) {
       this.recorded = pictures;
       this.bundle.needsUpdate = true;
     }
@@ -195,7 +198,7 @@ export class StreetMirror {
     const copies: THREE.Mesh[] = [];
     this.copies = copies;
     // Before the way out for no course: a build still under way must not find its own bundle here and switch the mirror on again.
-    const bundle = new BundleGroup();
+    const bundle = this.recording ? new BundleGroup() : new THREE.Group();
     this.bundle = bundle;
     if (course === null) return;
     course.updateMatrixWorld(true);
@@ -229,6 +232,8 @@ export class StreetMirror {
       () => {
         // Another course came meanwhile, and the build made new records of these copies.
         if (this.bundle !== bundle) return letGo(copies);
+        // A recording holds every copy, whichever side it is made for; only then must none be left out.
+        for (const copy of copies) copy.frustumCulled = !this.recording;
         bundle.add(...copies);
         this.stage.add(bundle);
         this.built = true;

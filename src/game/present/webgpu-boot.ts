@@ -9,7 +9,7 @@ import { pageDeviceClass } from "./auto-fx.ts";
 import { GpuFrame, PostChains, type DeviceLoss, type FramePipeline, type GpuDevice, type PostDrive, type PostKind, type WebGpuBoot } from "./gpu-frame.ts";
 import { effectsAsked, type FrameEffects } from "./frame-effects.ts";
 import { measureGpuCost } from "./gpu-cost.ts";
-import { webkitVersion } from "./gpu-adapter.ts";
+import { replaysDraws, webkitVersion } from "./gpu-adapter.ts";
 import { MAKE_TEXTURE, type GpuTrail } from "./gpu-trail.ts";
 import { sendAttributesOnChange, sendUniformsOnChange } from "./gpu-writes.ts";
 import { LookChains } from "./look-chains.ts";
@@ -298,7 +298,7 @@ export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Pro
   const endCompiles = endableCompiles(renderer);
   const turn = inTurn();
   const effects = effectsAsked(window.location.search);
-  const drawing = { renderer, looks: new LookChains(renderer), environment: new SceneEnvironment(), mirror: new StreetMirror(turn), turn, effects };
+  const drawing = { renderer, looks: new LookChains(renderer), environment: new SceneEnvironment(), mirror: new StreetMirror(turn, replaysDraws()), turn, effects };
   const frame = new GpuFrame((scene, camera, upscaled, fraction, samples, kind, drive) => makeFramePipeline(drawing, scene, camera, upscaled, fraction, samples, kind, drive), effects.blur);
   // `await window.__crushGpuCost(240)` reads the per-pass GPU and CPU table at the page's current Scale.
   const readCost = (frames = 120): ReturnType<typeof measureGpuCost> => measureGpuCost(renderer, frame, frames);
