@@ -23,7 +23,7 @@ import { purposeNow } from "../ai/civilians/civilian-leg.ts";
 import { MARK, marksWord } from "../ai/civilians/civilian-marks.ts";
 import { castDescription, historyLines, knownAs, moodOf, residentFirstName, residentNameText } from "../ai/civilians/civilian-mood.ts";
 import { EVENT_CODE, MOOD_WORDS, PURPOSE_LABELS, jobTitleText } from "../ai/civilians/civilian-names.ts";
-import { holderOf, learnerOf, learnsOf, roleOf, successionOf, tells } from "../ai/civilians/civilian-roles.ts";
+import { holderOf, learnerOf, learnsOf, livesOffStory, roleOf, successionOf, tells } from "../ai/civilians/civilian-roles.ts";
 import { ageOf, residentName, type CityState, type WeighedOption } from "../ai/civilians/civilian-state.ts";
 import { newAppointmentSlot } from "../ai/civilians/civilian-story.ts";
 import { nextAppointment } from "../ai/civilians/society-appointments.ts";
@@ -149,6 +149,7 @@ function jobText({ state, resident, tick }: Subject): string {
     const laidOff = (intAt(state, resident, RESIDENT_INT.flags) & FLAG.laidOff) !== 0;
     return `${jobTitleText(kind, sector, intAt(state, resident, RESIDENT_INT.jobTitle))} at ${name}${laidOff ? ", laid off while it is shut" : ""}`;
   }
+  if (livesOffStory(state, resident)) return `self-employed: ${successionOf(state, roleOf(state, resident))!.what}`;
   const age = ageOf(state, resident, dayOf(tick, state.startHour));
   return age < JOB_AGE ? "too young to work" : age >= RETIRE_AGE ? "retired, on a pension" : "out of work";
 }
