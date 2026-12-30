@@ -38,6 +38,7 @@ import { SCENERY_ASSETS } from "../world/scenery-assets/index.ts";
 import { isStreetTreeSkin } from "../world/openworld/openworld-tree-style.ts";
 import { PARK_LAMP } from "../world/openworld/openworld-park.ts";
 import { treeOf } from "./street-trees.ts";
+import { standCrowds } from "./stand-crowd.ts";
 import { backdropMesh, disposeBackdrop, type Backdrop } from "./sky-backdrop.ts";
 import { nukeFlash } from "./people.ts";
 import { GroundsArt } from "./grounds-art.ts";
@@ -234,6 +235,7 @@ export class TrackArt {
     this.biome = biomeLookup(track);
     this.party = partyBuildingsOf(placed);
     this.props = this.tumble(placed, mats);
+    if (!phone) for (const crowd of standCrowds(placed, mats.plain)) this.add(crowd, { kind: "prop", prefab: PREFAB.grandstand }, false);
     this.streetNames = StreetNameBlades.of(placed);
     if (this.streetNames !== null) this.add(this.streetNames.mesh, { kind: "prop", prefab: PREFAB.streetSign }, false);
     const names = this.streetNames;
