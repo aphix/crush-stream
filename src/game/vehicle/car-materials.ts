@@ -1080,16 +1080,21 @@ function monsterTyre(): THREE.BufferGeometry[] {
   return parts;
 }
 
+/** The dark disc behind the spokes stands this far (m) either side of the wheel's middle: outside the body's side skin in every arch, inside the spokes' faces. */
+const SPOKE_DISC_X = 0.07;
+/** A spoke across the wheel (m): its faces stand just inside the hub's and the rim's lip, as far off the dark disc as they go. */
+const SPOKE_ACROSS = 0.178;
+
 /** The face of each design: what sits inside the rim barrel. */
 function rimFace(design: WheelDesign): THREE.BufferGeometry[] {
-  const disc = [1, -1].map((side) => smeared(flatPart(new THREE.CircleGeometry(0.19, 16).rotateY((side * Math.PI) / 2), DARK_DISC), 1));
+  const disc = [1, -1].map((side) => smeared(flatPart(new THREE.CircleGeometry(0.19, 16).rotateY((side * Math.PI) / 2).translate(side * SPOKE_DISC_X, 0, 0), DARK_DISC), 1));
   const hub = (r: number, tone: readonly [number, number, number]) => smeared(flatPart(new THREE.CylinderGeometry(r, r, 0.19, 10).rotateZ(Math.PI / 2), tone), 0);
   switch (design) {
     case "five":
-      return [...disc, ...spokes(5, [0.17, 0.15, 0.042], ALLOY), hub(0.062, HUB)];
+      return [...disc, ...spokes(5, [SPOKE_ACROSS, 0.15, 0.042], ALLOY), hub(0.062, HUB)];
     case "split10":
     case "split10l":
-      return [...disc, ...spokes(5, [0.16, 0.15, 0.018], ALLOY, 0.2), hub(0.055, HUB)];
+      return [...disc, ...spokes(5, [SPOKE_ACROSS, 0.15, 0.018], ALLOY, 0.2), hub(0.055, HUB)];
     case "mag5":
       return [...slottedDish(5, 0.19, 0.06, ALLOY, [0.075, 0.175, 0.45, 0.85, 0.15]), ...faceRings(0.18, 0.222, 0.1, CHROME), smeared(latheX(MAG_CAP, 10, null, 1, HUB), 0)];
     case "six":
