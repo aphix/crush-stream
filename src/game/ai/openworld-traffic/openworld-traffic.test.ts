@@ -19,7 +19,7 @@ import { LIGHT, lightState, SIGNAL_PHASE } from "./traffic-lights.ts";
 import { kerbSpotsNear, residentSpotAt } from "../../world/openworld/openworld-parking.ts";
 import { residentBody, residentColour, type ResidentCarPose } from "./traffic-look.ts";
 import { spotUnseen } from "./traffic-ports.ts";
-import type { PeopleField } from "./traffic-sight.ts";
+import type { PeopleField, WalkerField } from "./traffic-sight.ts";
 import { spawnSeats } from "../../world/openworld/openworld-spawn.ts";
 import { maskSeatSpaces } from "./spawn-mask.ts";
 import { Clock, cornerGap, CYCLE_SECONDS, emptyFeed, FakeField, HOLD, homeAt, KinematicCar, makeTraffic, peopleAt, ProximitySight, runSeconds, STEP_SECONDS, stepField } from "./traffic-world.test-util.ts";
@@ -609,8 +609,8 @@ describe("given the open world's ambulance", () => {
   /** One who only comes up to the curb is at it this long (s) after she sets out. */
   const TO_CURB_S = 1.5;
 
-  /** Somebody at a curb of the street it comes down sets out to the other one `early` s before it is there: `north` of its lane or south of it, and across, or only up to the curb. Whether it ran her down, and when (s) it passed. */
-  function walksAcross(early: number, from: "north" | "south", isCrossing: boolean): { isRunDown: boolean; passed: number } {
+  /** Somebody at a curb of the street it comes down sets out to the other one `early` s before it is there: `north` of its lane or south of it, and across, or only up to the curb; one of the city's or a body on foot (`asPlayer`). Whether it ran her down, and when (s) it passed. */
+  function walksAcross(early: number, from: "north" | "south", isCrossing: boolean, asPlayer = false): { isRunDown: boolean; passed: number } {
     const drive = ambulanceWorld();
     drive.traffic.callAmbulance(SCENE.x, SCENE.z, 0);
     const id = ambulanceId(drive.field);
@@ -625,7 +625,8 @@ describe("given the open world's ambulance", () => {
     const ends = way * (isCrossing ? 1 : -1) * network.boxHalf;
     const her = peopleAt(Float32Array.of(x), Float32Array.of(middle + starts));
     her.yaw[0] = way === 1 ? 0 : Math.PI;
-    traffic.setPeople(her);
+    if (asPlayer) traffic.setWalkers(her);
+    else traffic.setPeople(her);
     const car = field.cars[id]!;
     let isRunDown = false;
     let passed = Infinity;
@@ -633,6 +634,7 @@ describe("given the open world's ambulance", () => {
       const walked = Math.max(0, clock.seconds - (MID_STREET_S - early)) * WALKS_MPS;
       const isThere = walked >= Math.abs(ends - starts);
       her.speed[0] = walked > 0 && !isThere ? WALKS_MPS : 0;
+      her.velocityZ[0] = way * her.speed[0]!;
       her.z[0] = middle + (isThere ? ends : starts + way * walked);
       const ahead = x - car.group.position.x;
       if (ahead < -5) passed = Math.min(passed, clock.seconds);
@@ -646,6 +648,15 @@ describe("given the open world's ambulance", () => {
     const runDown: string[] = [];
     for (const from of ["north", "south"] as const) {
       for (let early = 1.5; early <= 9; early += 0.25) if (walksAcross(early, from, true).isRunDown) runDown.push(`${from} ${early} s before`);
+    }
+    expect(runDown.join(), "run down").toBe("");
+  });
+
+  // mutation: sed -i 's/walkers.velocityZ\[index\]! \* later - z/0 - z/' src/game/ai/openworld-traffic/traffic-driver.ts
+  it("when it is a player on foot who walks across before it, from either curb and whenever he sets out, then it does not run him over either", () => {
+    const runDown: string[] = [];
+    for (const from of ["north", "south"] as const) {
+      for (let early = 1.5; early <= 9; early += 0.25) if (walksAcross(early, from, true, true).isRunDown) runDown.push(`${from} ${early} s before`);
     }
     expect(runDown.join(), "run down").toBe("");
   });
@@ -1009,7 +1020,7 @@ describe("given a car that comes to its space with a car parked in the one behin
     if (person) {
       const dirX = detSin(spots.yaw[spot]!);
       const dirZ = detCos(spots.yaw[spot]!);
-      traffic.setWalkers({ count: 1, x: Float32Array.of(spots.x[spot]! + 2.5 * dirX - 2.2 * dirZ), z: Float32Array.of(spots.z[spot]! + 2.5 * dirZ + 2.2 * dirX) });
+      traffic.setWalkers(peopleAt(Float32Array.of(spots.x[spot]! + 2.5 * dirX - 2.2 * dirZ), Float32Array.of(spots.z[spot]! + 2.5 * dirZ + 2.2 * dirX)));
     }
     const handle = traffic.spawnDrivenCar(5, traffic.nearestSpot(HOME.x, HOME.z), spot)!;
     const car = field.cars[handle.index]!;
@@ -1396,7 +1407,7 @@ describe("given traffic that starts with a player already parked or on foot in a
     park(field, traffic, own);
     const { x, z } = traffic.parkingSpots;
     const other = stayingSpace(traffic, x[own]!, z[own]!, 12);
-    traffic.setWalkers({ count: onFoot ? 1 : 0, x: Float32Array.of(x[other]!), z: Float32Array.of(z[other]!) });
+    if (onFoot) traffic.setWalkers(peopleAt(Float32Array.of(x[other]!), Float32Array.of(z[other]!)));
     runSeconds(field, traffic, new Clock(), 2);
     return poolCarIn(field, traffic, other);
   }
@@ -2039,13 +2050,13 @@ describe("given a car of the traffic held still in its lane by a walker for long
   /** By this many seconds the car has braked to a stop short of the walker. */
   const SETTLED_S = 20;
 
-  function held(watched: boolean): { field: FakeField; traffic: OpenWorldTraffic; clock: Clock; id: number; walkers: { count: number; x: Float32Array; z: Float32Array } } {
+  function held(watched: boolean): { field: FakeField; traffic: OpenWorldTraffic; clock: Clock; id: number; walkers: WalkerField & { count: number } } {
     const field = quietField();
     const sight = new WatchedSight(field.ports);
     sight.watched = watched;
     const traffic = new OpenWorldTraffic([], field.ports, sight, { movers: 3, kerb: 0, patrol: 0, ambulance: 0, service: 0 }, null);
     const car = traffic.spawnDrivenCar(3, traffic.nearestSpot(HOME.x, HOME.z), traffic.nearestSpot(WORK.x, WORK.z))!;
-    const walkers = { count: 0, x: new Float32Array(1), z: new Float32Array(1) };
+    const walkers = { ...peopleAt(new Float32Array(1), new Float32Array(1)), count: 0 };
     traffic.setWalkers(walkers);
     const clock = new Clock();
     runSeconds(field, traffic, clock, 6);
@@ -2094,11 +2105,11 @@ describe("given cars of the traffic held still in view for longer than they are 
   /** Nobody stands longer than this at one spot: two game hours. */
   const LONGEST_WAIT_S = 120;
 
-  function lane(): { field: FakeField; sight: WatchedSight; traffic: OpenWorldTraffic; clock: Clock; first: number; walkers: { count: number; x: Float32Array; z: Float32Array } } {
+  function lane(): { field: FakeField; sight: WatchedSight; traffic: OpenWorldTraffic; clock: Clock; first: number; walkers: WalkerField & { count: number } } {
     const field = quietField();
     const sight = new WatchedSight(field.ports);
     const traffic = new OpenWorldTraffic([], field.ports, sight, { movers: 4, kerb: 0, patrol: 0, ambulance: 0, service: 0 }, null);
-    const walkers = { count: 0, x: new Float32Array(1), z: new Float32Array(1) };
+    const walkers = { ...peopleAt(new Float32Array(1), new Float32Array(1)), count: 0 };
     traffic.setWalkers(walkers);
     const clock = new Clock();
     const first = traffic.spawnDrivenCar(3, traffic.nearestSpot(HOME.x, HOME.z), traffic.nearestSpot(WORK.x, WORK.z))!;

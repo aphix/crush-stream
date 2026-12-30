@@ -29,8 +29,8 @@ export type CommuterFeed = { legs: DriveLegs; parked: ParkedResidentCars; aboard
 /** The people on the streets, as the crowd draws them (`CrowdPoses` is one), each walking the way of its `yaw` at `speed` m/s: a car stops for any shown one on its way. */
 export type PeopleField = { readonly count: number; readonly x: Float32Array; readonly z: Float32Array; readonly yaw: Float32Array; readonly speed: Float32Array; readonly shown: Uint8Array };
 
-/** The bodies on foot the crowd makes room for (`CrowdWalkers` is one: the players, standing or lying, the foot cops and the medics), each of the first `count` there: a car stops for one on its way as for a person. */
-export type WalkerField = { readonly count: number; readonly x: Float32Array; readonly z: Float32Array };
+/** The bodies on foot the crowd makes room for (`CrowdWalkers` is one: the players, standing or lying, the foot cops and the medics), each of the first `count` there and on the move at `velocityX`, `velocityZ` (m/s): a car stops for one on its way as for a person. */
+export type WalkerField = { readonly count: number; readonly x: Float32Array; readonly z: Float32Array; readonly velocityX: Float32Array; readonly velocityZ: Float32Array };
 
 /** `clearAhead` for the shown people of `field` as they will be when somebody going `pace` m/s is `near` m short of them, at the pace and the way each walks now. */
 export function clearAheadThen(field: PeopleField | null, x: number, z: number, yaw: number, look: number, side: number, pace: number, near: number): number {
@@ -56,8 +56,26 @@ export function clearAheadThen(field: PeopleField | null, x: number, z: number, 
   return clear;
 }
 
+/** `clearAheadThen` for the bodies on foot of `field`. */
+export function walkersAheadThen(field: WalkerField | null, x: number, z: number, yaw: number, look: number, side: number, pace: number, near: number): number {
+  if (field === null) return look;
+  const forwardX = detSin(yaw);
+  const forwardZ = detCos(yaw);
+  let clear = look;
+  for (let index = 0; index < field.count; index++) {
+    const dx = field.x[index]! - x;
+    const dz = field.z[index]! - z;
+    const later = Math.max(0, dx * forwardX + dz * forwardZ - near) / pace;
+    const thenX = dx + field.velocityX[index]! * later;
+    const thenZ = dz + field.velocityZ[index]! * later;
+    const ahead = thenX * forwardX + thenZ * forwardZ;
+    if (ahead > 0 && ahead < clear && Math.abs(thenX * forwardZ - thenZ * forwardX) < side) clear = ahead;
+  }
+  return clear;
+}
+
 /** How far (m) ahead of (x, z) along `yaw` the nearest of `field` is (those not `shown` left out) that stands within `side` m of that line; `look` with none nearer. */
-export function clearAhead(field: WalkerField | null, shown: Uint8Array | null, x: number, z: number, yaw: number, look: number, side: number): number {
+export function clearAhead(field: Pick<WalkerField, "count" | "x" | "z"> | null, shown: Uint8Array | null, x: number, z: number, yaw: number, look: number, side: number): number {
   if (field === null) return look;
   const forwardX = detSin(yaw);
   const forwardZ = detCos(yaw);

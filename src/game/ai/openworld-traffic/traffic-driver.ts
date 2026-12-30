@@ -483,9 +483,16 @@ export class TrafficDriver {
     return this.walkerNear(x, z);
   }
 
-  /** Whether one of the people `gatherAhead` found walks across the road now and will be within `PERSON_REACH` of (x, z) in `later` s. */
+  /** Whether one of the people `gatherAhead` found, or a body on foot, walks across the road now and will be within `PERSON_REACH` of (x, z) in `later` s. */
   private someoneWalksTo(x: number, z: number, later: number): boolean {
-    const people = this.people;
+    const { people, walkers } = this;
+    if (walkers !== null) {
+      for (let index = 0; index < walkers.count; index++) {
+        const nowX = walkers.x[index]!;
+        const nowZ = walkers.z[index]!;
+        if (hypot2(nowX + walkers.velocityX[index]! * later - x, nowZ + walkers.velocityZ[index]! * later - z) <= PERSON_REACH && isWithinStreet(this.network, nowX, nowZ, this.network.boxHalf)) return true;
+      }
+    }
     if (people === null) return false;
     for (let at = 0; at < this.nearPeopleCount; at++) {
       const index = this.nearPeople[at]!;

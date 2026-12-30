@@ -9,7 +9,7 @@ import { ALL_RED_SECONDS, LEFT_GREEN_SECONDS, STORE_AT, THROUGH_GREEN_SECONDS, Y
 import type { ServiceDesk } from "./city-services.ts";
 import type { TrafficPorts } from "./traffic-ports.ts";
 import { PLACE_KIND, type Place } from "../../world/openworld/walk-graph.ts";
-import type { CommuterFeed, PeopleField } from "./traffic-sight.ts";
+import type { CommuterFeed, PeopleField, WalkerField } from "./traffic-sight.ts";
 
 /** A home whose door is at (x, z): all a test needs of a place. */
 export function homeAt(x: number, z: number): Place {
@@ -262,9 +262,9 @@ export function makeTraffic(field: FakeField, size: TestSize = SMALL_FLEET, feed
   return new OpenWorldTraffic(places, field.ports, new ProximitySight(field.ports), { ...size, patrol: size.patrol ?? 0, ambulance: size.ambulance ?? 0, service: size.service ?? 0 }, feed, desk);
 }
 
-/** People on the street at `x` and `z`, standing still; `shown` 0: none of them there yet. */
-export function peopleAt(x: Float32Array, z: Float32Array, shown: 0 | 1 = 1): PeopleField {
-  return { count: x.length, x, z, yaw: new Float32Array(x.length), speed: new Float32Array(x.length), shown: new Uint8Array(x.length).fill(shown) };
+/** People on the street at `x` and `z`, or bodies on foot, standing still; `shown` 0: none of the people there yet. */
+export function peopleAt(x: Float32Array, z: Float32Array, shown: 0 | 1 = 1): PeopleField & WalkerField {
+  return { count: x.length, x, z, velocityX: new Float32Array(x.length), velocityZ: new Float32Array(x.length), yaw: new Float32Array(x.length), speed: new Float32Array(x.length), shown: new Uint8Array(x.length).fill(shown) };
 }
 
 /** Half a car's length and width (m). */

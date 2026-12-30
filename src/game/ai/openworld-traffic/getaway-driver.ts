@@ -14,7 +14,7 @@ import { easeNow, easeWheel, roadNow } from "../road-grip.ts";
 import { CourseDriver } from "./city-course.ts";
 import { FORESEES_AT, PERSON_GAP, PERSON_REACH } from "./traffic-constants.ts";
 import type { TrafficDriver } from "./traffic-driver.ts";
-import { clearAhead, clearAheadThen } from "./traffic-sight.ts";
+import { clearAheadThen, walkersAheadThen } from "./traffic-sight.ts";
 
 /** She revs it up this long (s) before she lets the clutch go: long enough to be heard as one, short of what a cop needs to the door. */
 export const REV_SECONDS = 0.7;
@@ -190,7 +190,7 @@ export class GetawayDriver {
   /** `TrafficDriver.clearOfPeople` with everybody where they will be as she comes to them. */
   clearOfPeople(x: number, z: number, yaw: number, look: number, side: number): number {
     const { people, walkers } = this.driver;
-    return clearAhead(walkers, null, x, z, yaw, clearAheadThen(people, x, z, yaw, look, side, this.pace, PERSON_GAP), side);
+    return walkersAheadThen(walkers, x, z, yaw, clearAheadThen(people, x, z, yaw, look, side, this.pace, PERSON_GAP), side, this.pace, PERSON_GAP);
   }
 
   /** She has not got on for a while; where somebody on foot stands before her, for `SHOVE.free` s: round one who stays she finds a way (`shove` goes over nobody). Whoever crosses before her is gone sooner than she has shoved her way by. */

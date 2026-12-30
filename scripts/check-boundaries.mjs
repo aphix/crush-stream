@@ -336,7 +336,7 @@ const HOT = {
   "src/game/ai/openworld-crime/patrol-cars.ts": ["isNearestAfter", "step", "hasCrashed", "wouldBlockCrossing", "stepToScene", "stepToStation", "stepPursuit", "stepHunt", "lineUp", "stepLineUp", "laneBefore", "toTraffic", "isAfter", "placeOf", "pursue", "stepOut", "enlist", "holdSlow", "driveSlot", "followStreets", "convey", "keepHome", "carForArrest", "isStill", "finishRide", "driveHome"],
   "src/game/ai/openworld-crime/pursuit-driver.ts": ["drive", "openHeading", "clearRun", "carLimit", "solidLimit", "peopleLimit", "brakeForPeople"],
   "src/game/ai/openworld-crime/traffic-patrol-ports.ts": ["kerbAhead", "inCrossing"],
-  "src/game/ai/openworld-traffic/traffic-sight.ts": ["clearAhead", "clearAheadThen"],
+  "src/game/ai/openworld-traffic/traffic-sight.ts": ["clearAhead", "clearAheadThen", "walkersAheadThen"],
   "src/game/ai/openworld-crime/crossing-watch.ts": ["crossingOf"],
   "src/game/ai/openworld-crime/player-law.ts": ["poll", "step", "canBreakOut", "shoved", "chaseOf"],
   "src/game/ai/openworld-crime/state-offence-source.ts": ["reportDoneTick", "offenceSpot", "offenceTick"],
