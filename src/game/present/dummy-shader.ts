@@ -5,7 +5,7 @@ import { EYE_U, FACE_HALF_WIDTH, hisFace, printV } from "./dummy-head.ts";
 import { LANE_FIRST, LOOSE_FLARE, LOOSE_INWARD } from "./dummy-jiggle.ts";
 import { CLOSED_AT, closeHandGlsl, HOLDING, LEAN_OUT_AT, LEAN_UP_AT } from "./hand-close.ts";
 import { UNDER_AGE, YOUNG_GLSL, youngTexture } from "./dummy-young-shape.ts";
-import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FLAGS_AT, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ON_BODY_MESH, OPTIONAL, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, PRINT_ATTRIBUTE, ROLE, ROLES, RIGHT_ARM, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SHOULDER_JOINTS, SITE, TORSO } from "./dummy-rig.ts";
+import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FLAGS_AT, HEAD, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ON_BODY_MESH, OPTIONAL, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, PRINT_ATTRIBUTE, ROLE, ROLES, RIGHT_ARM, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SHOULDER_JOINTS, SITE, TORSO } from "./dummy-rig.ts";
 import { FACE_FRAGMENT, FACE_PAINT_COMMON, HAIRLINE_FRAGMENT, WRAP_FRAGMENT } from "./dummy-face-paint.ts";
 import { MARK, PERSON_SHAPE, STRUCK_SIDE_GLSL } from "./dummy-person.ts";
 import { FACE_RELIEF, faceReliefMap, PRINT_CELL, PRINT_CELLS, PRINT_TEXELS, printMap } from "./dummy-texture.ts";
@@ -83,7 +83,7 @@ void dollSkin(out vec3 p, out vec3 n) {
     pull = vec3(shaped.x * wider, -low * (${glslFloat(KNIT_PULL.drop)} - ${glslFloat(KNIT_PULL.slant)} * shaped.z), shaped.z * wider);
   }
   float age = dollTexel(${PERSON_AT}).z;
-  if (age < ${UNDER_AGE.toFixed(1)}) pull *= dollYoung(shaped, shapedNormal, (flags & ${BUILD.GIRL}) != 0, age);
+  if (age < ${UNDER_AGE.toFixed(1)}) pull *= dollYoung(shaped, shapedNormal, (flags & ${BUILD.GIRL}) != 0, age, mix(float(a == ${HEAD}), float(b == ${HEAD}), bones.z));
   shaped += pull;
   if ((bones.z < 0.5 ? a : b) == ${HOLDING}) {
     float closed = dollTexel(${CLOSED_AT}).w;
@@ -438,7 +438,7 @@ if ((vDollWord & ${MARK.paint}) != 0 && dollSkin < 0.5 && dollP.y < 1.4) {
   diffuseColor.rgb = mix(diffuseColor.rgb, paintColour * paintColour, paintBlot * step(0.45, paintDraw.z));
 }`;
 
-/** 1 on the tiers that draw the skin's subsurface look (high, ultra), 0 elsewhere: the one switch every dummy material shares (a uniform, so no program changes). */
+/** 1 on the tiers that can draw the skin's subsurface look (high, ultra), 0 elsewhere; the rim light's slider is its strength (`RIM_LIGHT`). One switch every dummy material shares (a uniform, so no program changes). */
 export const SKIN_SSS = { value: 0 };
 
 /** After a plain skin shader's fresnel look (three.js forum, "Skin shader WIP"): blood under the edge, deeper albedo at grazing angles, a soft warm rim. */
@@ -456,7 +456,7 @@ const SKIN_DARK_LUMA_TO = 0.3;
 
 /** Skin fragments' albedo: deeper, more saturated and bloodied toward the edge, plus a rim; arithmetic on the view normal, no fetch. The print's varying is extrapolated at a silhouette sample, so its albedo can be negative there: clamped before the colour-to-luma ratio, which blew it up to a bright sparkle. Declares `skinBlood` (the tint with its edge share) for the shade after the lights. */
 const SKIN_FRAGMENT = /* glsl */ `
-float skinSss = uSkinSss * dollSkin;
+float skinSss = uSkinSss * uRim * dollSkin;
 vec3 skinBlood = vec3(0.0);
 if (skinSss > 0.0) {
   float skinFresnel = skinSss * (1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0));

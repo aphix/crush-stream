@@ -602,7 +602,10 @@ describe("given the people of a city and how they are dressed in a car", () => {
     const child = everybody.find((resident) => ageOf(state, resident, day) >= 3 && ageOf(state, resident, day) < 10)!;
     const grownUp = everybody.find((resident) => ageOf(state, resident, day) >= ADULT_AGE)!;
     expect([child, grownUp].every((resident) => resident !== undefined), "control: the city has both").toBe(true);
-    for (const resident of [child, grownUp]) expect(people.lookOf(resident).age, `resident ${resident}`).toBe(ageOf(state, resident, day));
+    for (const resident of [child, grownUp]) {
+      crowd.dress(resident);
+      expect(people.lookOf(resident).age, `resident ${resident}`).toBe(ageOf(state, resident, day));
+    }
   });
 
   // mutation: sed -i 's/ | (poses.marks\[resident\]! \& OUTING_WEAR);/;/' src/game/engine/engine-openworld-car-people.ts

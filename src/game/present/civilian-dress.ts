@@ -78,12 +78,14 @@ export function dressOfPerson(look: number, colouring: number, marks: number, ag
   if (mourns) mourn(look, !young && (marks & WEAR.funeral) !== 0, out);
   else if (!young) vary(look, attire, out);
   if (isOut && (marks & WINTER_WEAR) !== 0) wrapUp(look, attire, mourns, out);
+  if (colouring !== 0) out.skin = SKINS[toneOf(colouring)]!;
+  // A scarf in a coat's collar of nearly her skin's colour looks like a bare chest.
+  if (!mourns && out.front === FRONT.COAT && out.accent !== undefined) out.accent = apartFrom(skinOfLook(out), SCARF_COLOURS, SCARF_COLOURS.indexOf(out.accent) + 1, out.accent);
   const isGrey = GREY_HAIRS.includes(out.hair);
   if (colouring === 0) {
     if (isGrey && age < GREY_FROM) out.hair = HAIRS[(look & LOOK.hashMask) % UNGREYED]!;
     return;
   }
-  out.skin = SKINS[toneOf(colouring)]!;
   if (isGrey ? age < GREY_FROM : young || !DYED_HAIRS.includes(out.hair)) out.hair = HAIRS[hairOf(colouring)]!;
 }
 

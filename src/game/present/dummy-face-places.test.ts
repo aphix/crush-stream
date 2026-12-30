@@ -186,7 +186,6 @@ describe("given the nose on a head", () => {
     }
   });
 
-  // mutation: sed -i 's/deep: 1.1, wide: 1.33, snub: 0.0014/deep: 1.4, wide: 1.33, snub: 0/' scripts/lib/human-shapes.mjs && node scripts/bake-dummy-bodies.mjs
   it("when a boy's is measured beside that of a man with the same draws, then for the size of his face it is narrower and stands out less", () => {
     const [man, boy] = [noseOf(PEOPLE.man!), noseOf({ ...PEOPLE.boy!, who: PEOPLE.man!.who })];
     expect(boy.half / boy.eyes, "a boy's width against his eyes'").toBeLessThan((0.93 * man.half) / man.eyes);
@@ -253,7 +252,6 @@ describe("given the face painted on a head", () => {
     });
 
     if (look.age === undefined) {
-      // mutation: sed -i 's/^const BROW_Y = face.brows.print - ORIGIN;/const BROW_Y = 0.0128;/' src/game/present/dummy-face-paint.ts
       it(`when a ${who}'s head is measured, then the brows are painted along the ridge over the sockets`, () => {
         const column = profile(eyeX, eyeY, FOREHEAD_Y);
         const reach = Math.round((EDGE_REACH * (at(eyeX, browY).y - at(eyeX, eyeY).y)) / STEP);
@@ -264,7 +262,6 @@ describe("given the face painted on a head", () => {
         expect(level(at(eyeX, browY), ridge), "the brow's height off the ridge's (m)").toBeLessThan(BROW_OFF);
       });
     } else {
-      // mutation: sed -i 's/^const BROW_Y = face.brows.print - ORIGIN;/const BROW_Y = 0.0128;/' src/game/present/dummy-face-paint.ts
       it(`when a ${who}'s head is measured, then the brows are painted as high over the eyes, for the size of the face, as a man's, on a smooth forehead with no ridge`, () => {
         const [eye, brow] = [at(eyeX, eyeY), at(eyeX, browY)];
         const [hisEye, hisBrow] = [his.at(eyeX, eyeY), his.at(eyeX, browY)];

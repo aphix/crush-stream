@@ -23,18 +23,22 @@ import { type GlslValue, glslProgram } from "./glsl-run.test-util.ts";
 import { type NodeValue, valueOf } from "./node-graph.test-util.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
+import { RIM_LIGHT } from "./rim-light.ts";
 import { buildShader, shaderRenderer } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
 
-/** The skin's look is on, as on the high tiers: its share of a point is read through it. */
+/** The skin's look is on, as on the high tiers with the rim light's slider up: its share of a point is read through it. */
 const sssBefore = SKIN_SSS.value;
+const rimBefore = RIM_LIGHT.value;
 beforeAll(() => {
   provideDummyNodes();
   SKIN_SSS.value = 1;
+  RIM_LIGHT.value = 1;
 });
 afterAll(() => {
   SKIN_SSS.value = sssBefore;
+  RIM_LIGHT.value = rimBefore;
 });
 
 /** What a pixel spans (m): where the paint is whole, where it goes over into the picture, and down the street. */
@@ -126,7 +130,7 @@ function glslOf(mesh: DummyMesh, span: () => number) {
 }
 
 /** What the fragment is handed that is the same at every point. */
-const HANDED = { ...SAMPLER, vViewPosition: EYE.view, vNormal: EYE.normal, diffuseColor: [1, 1, 1, 1], uSkinSss: 1, uViewHidden: -1 };
+const HANDED = { ...SAMPLER, vViewPosition: EYE.view, vNormal: EYE.normal, diffuseColor: [1, 1, 1, 1], uSkinSss: 1, uRim: 1, uViewHidden: -1 };
 const VARYINGS = ["vPrint", "vDollRole", "vDollRegion", "vDollOwn", "vDollColour", "vDollSlot", "vDollWord", "vDollNeckP"] as const;
 const IDENTITY = [0, 1, 2, 3].map((column) => [0, 1, 2, 3].map((row) => Number(row === column)));
 

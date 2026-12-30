@@ -63,9 +63,11 @@ export class CrowdPlacing {
     const { nodeX, nodeZ } = state.map.graph;
     const tick = Math.floor(seconds * DECISION_HZ);
     const day = dayOf(tick, state.startHour);
-    if (tick !== this.dressedTick) this.dressToGoOut(state, poses, tick);
+    const isAnew = this.isAnew(state, tick);
+    if (tick !== this.dressedTick) this.dressToGoOut(state, poses, tick, isAnew);
     for (let resident = 0; resident < state.capacity; resident++) {
       const intBase = resident * RESIDENT_INT_STRIDE;
+      const isSeen = mayBeInView(state, resident, poses, tick);
       shown[resident] = 0;
       poses.abed[resident] = 0;
       poses.lying[resident] = 0;
@@ -74,8 +76,9 @@ export class CrowdPlacing {
       this.laneWalking[resident] = 0;
       this.doorStanding[resident] = 0;
       // Told before anyone is found to be hidden: whoever is thrown or stood from where nobody saw her is drawn at her own age.
-      const age = drawnAgeOf(state, resident, day);
-      poses.age[resident] = age;
+      // A year older only where nobody sees her grow: at midnight she would gain 6 cm in one frame. A clock somebody moved is another day.
+      if (!isSeen || isAnew) poses.age[resident] = drawnAgeOf(state, resident, day);
+      const age = poses.age[resident]!;
       if (ints[intBase + RESIDENT_INT.species] !== SPECIES.person) {
         this.laneWalking[resident] = placeAnimal(state, resident, seconds, pose, poses, separation, stoops) ? 1 : 0;
         this.wayX[resident] = pose.dirX;
@@ -153,10 +156,14 @@ export class CrowdPlacing {
     }
   }
 
+  /** Whether somebody moved the clock or picked the weather since the last step. */
+  private isAnew(state: CityState, tick: number): boolean {
+    return this.dressedTick < 0 || Math.abs(tick - this.dressedTick) > DECISION_HZ || state.weather !== this.dressedWeather;
+  }
+
   /** Whoever may be in view keeps on what she has, unless somebody moved the clock or picked the weather. */
-  private dressToGoOut(state: CityState, poses: CrowdPoses, tick: number): void {
+  private dressToGoOut(state: CityState, poses: CrowdPoses, tick: number, isAnew: boolean): void {
     const { marks } = poses;
-    const isAnew = this.dressedTick < 0 || Math.abs(tick - this.dressedTick) > DECISION_HZ || state.weather !== this.dressedWeather;
     this.dressedTick = tick;
     this.dressedWeather = state.weather;
     for (let resident = 0; resident < state.capacity; resident++) {
@@ -185,7 +192,7 @@ export class CrowdPlacing {
   /** What `resident` looks like at crowd time `seconds`, for one drawn where her row does not have her. */
   dress(resident: number, seconds: number, state: CityState, poses: CrowdPoses): void {
     const tick = Math.floor(seconds * DECISION_HZ);
-    poses.age[resident] = drawnAgeOf(state, resident, dayOf(tick, state.startHour));
+    if (!mayBeInView(state, resident, poses, tick)) poses.age[resident] = drawnAgeOf(state, resident, dayOf(tick, state.startHour));
     poses.look[resident] = lookOf(state.seed, state.ints, resident * RESIDENT_INT_STRIDE);
     poses.colouring[resident] = colouringOf(state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.descent]!);
     poses.marks[resident] = marksWord(state, resident, tick) | (poses.marks[resident]! & OUTING_WEAR);

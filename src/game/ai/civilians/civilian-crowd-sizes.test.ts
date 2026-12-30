@@ -37,6 +37,8 @@ function outAt(age: number): { crowd: CivilianCrowd; resident: number; seconds: 
   let seconds = stepUntilShown(crowd);
   const resident = shownResident(crowd);
   crowd.state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.birthDay] = birthDayFor(age, dayOf(tickAt(seconds), crowd.state.startHour));
+  // She is in view, where nobody grows: her row is told.
+  crowd.poses.age[resident] = age;
   seconds += FRAME_SECONDS;
   crowd.step(seconds, [], true);
   expect(crowd.poses.age[resident], "control: her age as she is drawn").toBe(age);
