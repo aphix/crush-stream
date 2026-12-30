@@ -123,8 +123,8 @@ interface QualityHost {
   scene: THREE.Scene;
   stage: Pick<WorldStage, "setShadowLevel">;
   detail: Pick<CarDetail, "setReach">;
-  /** The post chain's targets follow the drawing buffer; on WebGPU `setRender` says how much of it the scene is drawn at and upscaled from. */
-  post: { setSize(): void; setRender(upscaled: boolean, fraction: number): void };
+  /** The post chain's targets follow the drawing buffer; on WebGPU `setRender` says how much of it the scene is drawn at and upscaled from, and `preparing` that the frames are not yet drawn so. */
+  post: { setSize(): void; setRender(upscaled: boolean, fraction: number): void; readonly preparing: boolean };
   /** The frame is drawn by WebGPU: a Scale under 1 (and Auto) goes through the upscaler; on WebGL it is the drawing buffer's own ratio. */
   upscales: boolean;
 }
@@ -224,6 +224,11 @@ export class PlayerQuality {
   govern(ms: number, workMs: number, renderMs: number, gpuMs: number, matching: boolean, tierAuto: boolean): boolean {
     if (this.scale !== "auto" || !(tierAuto || this.host.upscales)) return false;
     const { scaleGov } = this;
+    // These frames are not drawn at the rung in force: they say nothing of what it costs.
+    if (this.host.post.preparing) {
+      scaleGov.restart();
+      return false;
+    }
     // The sim's lost time is not the render scale's to fix: the pacer's share is left out.
     const rung = scaleGov instanceof ScaleGovernor ? scaleGov.frame(ms, workMs, renderMs, gpuMs, matching) : scaleGov.frame(ms, 0, workMs, renderMs, gpuMs, matching);
     if (rung === null) return false;

@@ -6,6 +6,7 @@ import type { WebGPURenderer } from "three/webgpu";
 import "../kernel/rapier-node.test-util.ts";
 import { HudStore } from "../hud/hud-store.ts";
 import { GpuFrame, type Staged } from "../present/gpu-frame.ts";
+import { GpuTrail } from "../present/gpu-trail.ts";
 import { StreetMirror } from "../present/street-mirror.ts";
 import { shaderRenderer } from "../present/wgsl-build.test-util.ts";
 import { FITTING_ATTRIBUTE } from "../vehicle/constants.ts";
@@ -48,7 +49,7 @@ function heldEngine(): HeldEngine {
     boot: () => {
       const frame = new GpuFrame(() => pipeline);
       // Left, it compiles nothing more, as the real one (`openWebGpu`'s dispose).
-      return new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame, mirror: new StreetMirror(), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect, dispose: () => frame.end() });
+      return new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame, mirror: new StreetMirror(), trail: new GpuTrail("stub"), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect, dispose: () => frame.end() });
     },
     begun: () => once(gate, "begun"),
     hold: () => void (holding = true),
