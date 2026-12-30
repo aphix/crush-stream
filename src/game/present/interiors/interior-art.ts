@@ -10,6 +10,7 @@ import { FACADE_BACK_MAX, FACADE_DARK_MAX, FACADE_GLOW, FACADE_OPEN_MAX, FACADE_
 import { FACE, type SightField } from "../openworld-sight.ts";
 import type { Piece } from "../prefab-pieces.ts";
 import { SCREEN_CELLS, SCREEN_MAP } from "../screens/screen-atlas.ts";
+import { darkenRooms, lightRoom, TV_LAMPS_GLSL, TV_LIGHT_GLSL, TV_LIGHT_UNIFORMS, TV_LIGHTS, tvsOf, type RoomTv } from "../screens/tv-light.ts";
 import { RoofFloors } from "../roof-floors.ts";
 import { ROOF_WORKS_REACH, RoofWorks } from "../roof-works.ts";
 import { RoomBaker } from "./interior-bake.ts";
@@ -75,6 +76,7 @@ type Entry = {
   detailGlassSlot: number;
   /** The TVs of its built rooms, and the home on each of its floors (map index, -1 for none), whose people watch the one there. */
   screens: RoomScreen[];
+  tvs: readonly RoomTv[];
   homes: readonly number[];
   solids: Solids;
 };
@@ -89,6 +91,11 @@ function homesOf(places: readonly Place[], building: number, floors: number): nu
     const flat = places.findIndex((place) => place.host === building && place.level === level && place.kind === PLACE_KIND.home);
     return flat >= 0 ? flat : whole;
   });
+}
+
+function hasTvOn(screens: readonly RoomScreen[]): boolean {
+  for (let at = 0; at < screens.length; at++) if (screens[at]!.shown !== CHANNEL.off) return true;
+  return false;
 }
 
 type SolidsListener = (solids: readonly InteriorSolid[]) => void;
@@ -200,6 +207,7 @@ export class InteriorSet {
     this.builtAt = new Float32Array(FACADE_OPEN_SLOT_FLOATS * FACADE_OPEN_MAX);
     const plans = new Map<string, InteriorPlan>();
     const lights = new Map<string, RoomLight>();
+    const tvs = new Map<string, readonly RoomTv[]>();
     const leaves: DoorLeaf[] = [];
     for (let placeIndex = 0; placeIndex < map.places.length; placeIndex++) {
       const place = map.places[placeIndex]!;
@@ -210,9 +218,10 @@ export class InteriorSet {
         plan = planInterior(place);
         plans.set(key, plan);
         lights.set(key, lightingOf(plan));
+        tvs.set(key, tvsOf(plan));
       }
       const doors = interiorDoors(place, plan);
-      this.entries.push({ place, plan, light: lights.get(key)!, placeIndex, business: place.interior !== "rowhome" && !isOwnRoom(place.interior), shopfront: false, closing: false, locked: false, dimmed: false, shellDimmed: false, halfDepth: drawnHalf(place.depth), halfWidth: drawnHalf(place.width), roofTop: roofTops.get(`${place.x},${place.z}`) ?? Infinity, firstDoor: leaves.length, doorCount: doors.length, shellBuilt: false, detailBuilt: false, shellSlot: NO_SLOT, shellGlassSlot: NO_SLOT, detailSlot: NO_SLOT, glowSlot: NO_SLOT, detailGlassSlot: NO_SLOT, screens: [], homes: homesOf(map.places, placeIndex, plan.floors.length), solids: SOLIDS.none });
+      this.entries.push({ place, plan, light: lights.get(key)!, placeIndex, business: place.interior !== "rowhome" && !isOwnRoom(place.interior), shopfront: false, closing: false, locked: false, dimmed: false, shellDimmed: false, halfDepth: drawnHalf(place.depth), halfWidth: drawnHalf(place.width), roofTop: roofTops.get(`${place.x},${place.z}`) ?? Infinity, firstDoor: leaves.length, doorCount: doors.length, shellBuilt: false, detailBuilt: false, shellSlot: NO_SLOT, shellGlassSlot: NO_SLOT, detailSlot: NO_SLOT, glowSlot: NO_SLOT, detailGlassSlot: NO_SLOT, screens: [], tvs: tvs.get(key)!, homes: homesOf(map.places, placeIndex, plan.floors.length), solids: SOLIDS.none });
       leaves.push(...doors);
     }
     this.distance = new Float64Array(this.entries.length);
@@ -224,12 +233,14 @@ export class InteriorSet {
     patchMaterial(this.solidMaterial, {
       glsl: (shader) => {
         shader.uniforms.facadeGlow = FACADE_GLOW;
+        Object.assign(shader.uniforms, TV_LIGHT_UNIFORMS);
+        // The rooms are packed in the world's frame: `position` and `normal` are the world's.
         shader.vertexShader = shader.vertexShader
-          .replace("#include <common>", "#include <common>\nattribute vec4 light;\nvarying vec4 vLight;")
-          .replace("#include <begin_vertex>", "#include <begin_vertex>\nvLight = light;");
+          .replace("#include <common>", `#include <common>\nattribute vec4 light;\nvarying vec4 vLight;\nvarying vec4 vTv;${TV_LIGHT_GLSL}`)
+          .replace("#include <begin_vertex>", "#include <begin_vertex>\nvLight = light;\nvTv = tvLight(position, normal);");
         shader.fragmentShader = shader.fragmentShader
-          .replace("#include <common>", "#include <common>\nuniform float facadeGlow;\nvarying vec4 vLight;")
-          .replace("#include <color_fragment>", `#include <color_fragment>\ndiffuseColor.rgb *= vLight.rgb * mix(${LAMP_ROOM_DAY.toFixed(2)}, 1.0, facadeGlow) + vLight.a * ${DAY_SKY_GAIN.toFixed(2)} * (1.0 - 0.92 * facadeGlow);`);
+          .replace("#include <common>", "#include <common>\nuniform float facadeGlow;\nvarying vec4 vLight;\nvarying vec4 vTv;")
+          .replace("#include <color_fragment>", `#include <color_fragment>\ndiffuseColor.rgb *= vLight.rgb * mix(${LAMP_ROOM_DAY.toFixed(2)}, 1.0, facadeGlow) * ${TV_LAMPS_GLSL("vTv.a")} + vLight.a * ${DAY_SKY_GAIN.toFixed(2)} * (1.0 - 0.92 * facadeGlow) + vTv.rgb;`);
       },
       key: () => "interior-solid",
       node: INTERIOR_SOLID_NODE_PATCH,
@@ -240,12 +251,13 @@ export class InteriorSet {
         shader.uniforms.roomBeat = ROOM_BEAT;
         shader.uniforms.screenCells = SCREEN_CELLS;
         shader.uniforms.screenMap = SCREEN_MAP;
+        Object.assign(shader.uniforms, TV_LIGHT_UNIFORMS);
         shader.vertexShader = shader.vertexShader
-          .replace("#include <common>", `#include <common>\nattribute vec4 light;\nvarying float vPhase;\n${ROOM_SCREEN_GLSL.vertexHead}`)
-          .replace("#include <begin_vertex>", `#include <begin_vertex>\nvPhase = light.a;\n${ROOM_SCREEN_GLSL.vertex}`);
+          .replace("#include <common>", `#include <common>\nattribute vec4 light;\nvarying float vPhase;\nvarying float vTvRoom;\n${ROOM_SCREEN_GLSL.vertexHead}${TV_LIGHT_GLSL}`)
+          .replace("#include <begin_vertex>", `#include <begin_vertex>\nvPhase = light.a;\n${ROOM_SCREEN_GLSL.vertex}\nvTvRoom = channel < 0 ? tvLight(position, normal).a : 0.0;`);
         shader.fragmentShader = shader.fragmentShader
-          .replace("#include <common>", `#include <common>\nuniform float facadeGlow;\nuniform float roomBeat;\nvarying float vPhase;\n${ROOM_SCREEN_GLSL.fragmentHead}`)
-          .replace("#include <color_fragment>", `#include <color_fragment>\n${ROOM_SCREEN_GLSL.fragment}\ndiffuseColor.rgb *= mix(${LAMP_DAY.toFixed(2)}, 1.0, facadeGlow);\nfloat beatSwell = 0.5 + 0.5 * cos(6.2831853 * (roomBeat - vPhase));\ndiffuseColor.rgb *= vPhase > 0.99 ? 1.0 : mix(${BEAT_REST.toFixed(2)}, 1.0, beatSwell * beatSwell);`);
+          .replace("#include <common>", `#include <common>\nuniform float facadeGlow;\nuniform float roomBeat;\nvarying float vPhase;\nvarying float vTvRoom;\n${ROOM_SCREEN_GLSL.fragmentHead}`)
+          .replace("#include <color_fragment>", `#include <color_fragment>\n${ROOM_SCREEN_GLSL.fragment}\ndiffuseColor.rgb *= mix(${LAMP_DAY.toFixed(2)}, 1.0, facadeGlow) * ${TV_LAMPS_GLSL("vTvRoom")};\nfloat beatSwell = 0.5 + 0.5 * cos(6.2831853 * (roomBeat - vPhase));\ndiffuseColor.rgb *= vPhase > 0.99 ? 1.0 : mix(${BEAT_REST.toFixed(2)}, 1.0, beatSwell * beatSwell);`);
       },
       key: () => "interior-glow",
       node: INTERIOR_GLOW_NODE_PATCH,
@@ -296,6 +308,7 @@ export class InteriorSet {
     this.showBuiltThrough();
     this.showOpenBacks();
     this.showShutDark();
+    this.lightByTv();
     if (solidsChanged) this.solidsListener?.(this.heldSolids());
   }
 
@@ -427,6 +440,25 @@ export class InteriorSet {
       screen.shown = on;
       this.glows.setLight(entry.glowSlot, screen.from, screen.corners, 2, FIRST_SCREEN + on);
     }
+  }
+
+  /** The built rooms nearest the eye whose TV is on are lit by it, `TV_LIGHTS` of them. */
+  private lightByTv(): void {
+    let lit = 0;
+    let after = -1;
+    // The nearest, then the nearest of those past it: two rounds of a short list, and nothing kept between frames.
+    for (let round = 0; round < TV_LIGHTS; round++) {
+      let nearest = -1;
+      for (let at = 0; at < this.entries.length; at++) {
+        if (!this.entries[at]!.detailBuilt || at === after || !hasTvOn(this.entries[at]!.screens)) continue;
+        if (nearest < 0 || this.distance[at]! < this.distance[nearest]!) nearest = at;
+      }
+      if (nearest < 0) break;
+      after = nearest;
+      const { place, screens, tvs } = this.entries[nearest]!;
+      for (let tv = 0; tv < screens.length && lit < TV_LIGHTS; tv++) if (screens[tv]!.shown !== CHANNEL.off) lightRoom(lit++, tvs[tv]!, place.x, place.z, detCos(place.yaw), detSin(place.yaw), screens[tv]!.shown);
+    }
+    darkenRooms(lit);
   }
 
   private showVestibules(entry: Entry, shown: boolean): void {
@@ -617,6 +649,7 @@ export class InteriorSet {
   }
 
   dispose(): void {
+    darkenRooms(0);
     if (this.entries.some((entry) => entry.solids !== SOLIDS.none)) this.solidsListener?.([]);
     for (const packed of [this.shells, this.details, this.glows, this.glass]) packed.dispose();
     this.roofWorks.dispose();

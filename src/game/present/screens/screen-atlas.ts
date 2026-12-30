@@ -22,6 +22,18 @@ const PLAYS: Readonly<Record<number, { readonly first: number; readonly rate: nu
   [CHANNEL.racer]: { first: 4 * LOOP, rate: 8 },
   [CHANNEL.jumper]: { first: 5 * LOOP, rate: 8 },
 };
+/** The light (linear) each channel throws into its room: its pictures' mean, and the old movie's in its gray. */
+const GLOWS: Readonly<Record<number, readonly [number, number, number]>> = {
+  [CHANNEL.ball]: [0.143, 0.221, 0.079],
+  [CHANNEL.cartoon]: [0.299, 0.549, 0.482],
+  [CHANNEL.weather]: [0.28, 0.218, 0.232],
+  [CHANNEL.news]: [0.231, 0.13, 0.176],
+  [CHANNEL.movie]: [0.09, 0.085, 0.075],
+  [CHANNEL.racer]: [0.105, 0.041, 0.117],
+  [CHANNEL.jumper]: [0.306, 0.559, 0.406],
+};
+/** A screen's light wavers by this much of itself, on two slow waves (Hz): under two swells a second, where three flashes can harm. */
+const WAVER = { by: 0.16, slow: 0.37, quick: 0.83 } as const;
 const PHONES_FROM = LOOPS.length * LOOP;
 /** A phone's picture changes this often (Hz): with the thumb's stroke. */
 const PHONE_RATE = 0.45;
@@ -29,6 +41,8 @@ const PHONE_RATE = 0.45;
 /** What the screens' shaders read, in both renderers: the atlas (one dark texel until `makeScreens`), and by `CHANNEL` the picture each shows now. */
 export const SCREEN_MAP: { value: THREE.Texture } = { value: darkTexel() };
 export const SCREEN_CELLS = { value: new Float32Array(CHANNEL_COUNT) };
+/** By `CHANNEL`, the light its TVs throw now (linear r, g, b). */
+export const SCREEN_GLOW = { value: new Float32Array(3 * CHANNEL_COUNT) };
 
 const clock = { seconds: 0 };
 
@@ -80,6 +94,10 @@ export function turnScreens(dt: number): void {
   for (let channel = 1; channel < CHANNEL_COUNT; channel++) {
     const { first, rate } = PLAYS[channel]!;
     SCREEN_CELLS.value[channel] = first + (Math.floor(clock.seconds * rate) % LOOP);
+    const turn = 2 * Math.PI * (clock.seconds % 100);
+    const waver = 1 - WAVER.by * (1 + 0.5 * Math.sin(WAVER.slow * turn + channel) + 0.5 * Math.sin(WAVER.quick * turn + 2 * channel));
+    const glow = GLOWS[channel]!;
+    for (let part = 0; part < 3; part++) SCREEN_GLOW.value[3 * channel + part] = glow[part]! * waver;
   }
 }
 

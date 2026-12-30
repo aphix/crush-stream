@@ -18,6 +18,7 @@ import { InteriorSet } from "./interior-art.ts";
 import type { DoorOpeners } from "./interior-doors.ts";
 import { CHANNEL } from "../../world/openworld/screens.ts";
 import { screensOf } from "./room-screens.ts";
+import { TV_AT, TV_LIGHTS } from "../screens/tv-light.ts";
 import { detailSteps } from "./interior-build.ts";
 
 const map = buildOpenWorldMap(layOutLots());
@@ -694,11 +695,15 @@ describe("given a home whose door stands open, with a TV in its living room", ()
     who.channels = channels;
     const at = fromDoor(3, house);
     settle(set, at.x, at.z, who);
+    /** The channels whose light falls into a room now. */
+    const lights = (): number[] => Array.from({ length: TV_LIGHTS }, (_, slot) => TV_AT.value[4 * slot + 3]!).filter((channel) => channel > 0);
+    expect(lights(), "a dark TV throws no light").toEqual([]);
     const seen = [onScreen(set)];
     for (const channel of [CHANNEL.ball, CHANNEL.movie, CHANNEL.off]) {
       channels[0] = channel;
       settle(set, at.x, at.z, who, 1);
       seen.push(onScreen(set));
+      expect(lights().join(), `on channel ${channel}`).toBe(channel === CHANNEL.off ? "" : String(channel));
     }
     expect(seen.map((codes) => codes.size), "one channel all over the screen each time").toEqual([1, 1, 1, 1]);
     expect(new Set(seen.map((codes) => [...codes][0])).size, "off, one channel, the other").toBe(3);

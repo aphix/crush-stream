@@ -31,7 +31,6 @@ const BOX = 6;
 /** The order a wall is tried in, by axis: a wall stands the storey's whole height, so its height rules out least. */
 const TRIED = Uint8Array.of(0, 2, 1);
 const SCREEN_COLOUR = [0.55, 0.8, 1.0] as const;
-const SCREEN_POWER = 1.5;
 const DESK_SCREEN_POWER = 0.8;
 const DESK_SCREEN_HEIGHT = 0.9;
 /** A corner this far (m) or less under a floor's top belongs to that floor's level. */
@@ -171,7 +170,7 @@ const TINTED_LIGHT: Partial<Record<FurnishingKind, { power: number; up: number }
 const channel = (hex: number, shift: number): number => (((hex >> shift) & 255) / 255) ** 2.2;
 const lightOf = (hex: number): readonly [number, number, number] => [channel(hex, 16), channel(hex, 8), channel(hex, 0)];
 
-/** The light sources and bounds of `plan`: every `lamp` and `screen` furnishing, a screen for each `desk`, every window pane, every wall above the ground floor's envelope. Built once per plan. */
+/** The light sources and bounds of `plan`: every `lamp` (a TV lights its room only while it is on: `screens/tv-light.ts`), a screen for each `desk`, every window pane, every wall above the ground floor's envelope. Built once per plan. */
 export function lightingOf(plan: InteriorPlan): RoomLight {
   const fixtures: number[] = [];
   const panes: number[] = [];
@@ -187,7 +186,6 @@ export function lightingOf(plan: InteriorPlan): RoomLight {
     const tinted = TINTED_LIGHT[f.kind];
     if (tinted !== undefined) source(x, floor + f.lift + f.height * tinted.up, f.across, lightOf(f.tint), tinted.power, f.level);
     else if (f.kind === "lamp") source(x, floor + f.lift, f.across, f.tint === 0 ? room.color : lightOf(f.tint), room.power, f.level);
-    else if (f.kind === "screen") source(x, floor + f.lift + f.height / 2, f.across, SCREEN_COLOUR, SCREEN_POWER, f.level);
     else if (f.kind === "desk") source(x, floor + DESK_SCREEN_HEIGHT, f.across, SCREEN_COLOUR, DESK_SCREEN_POWER, f.level);
   }
   for (const p of plan.panes) {

@@ -211,6 +211,16 @@ describe("given the rowhomes' kit material and the rooms' materials on the WebGP
     expect(branchedImplicitReads(fragment), "reads in a branch").toEqual([]);
   });
 
+  it("when a room's walls are built for WebGPU, then the shader has the light of the TVs that are on, worked out at the vertex", () => {
+    const node = new MeshBasicNodeMaterial();
+    INTERIOR_SOLID_NODE_PATCH.applyTo(node, new THREE.MeshBasicMaterial());
+    const packed = new PackedMesh("wall", new THREE.MeshBasicMaterial({ vertexColors: true }), 6);
+    packed.add([[picture(1, 0.6, 0, 0.3), 0xffffff]], 0, 0, 0);
+    const { vertex, fragment } = buildShader(shaderRenderer(element()), packed.mesh, node);
+    expect(vertex, "falls off with the distance").toContain("exp(");
+    expect(fragment, "not worked out again for every pixel").not.toContain("exp(");
+  });
+
   it("when a phone that is read is built for WebGPU, then the shader reads the screens' atlas once, outside every branch", () => {
     const node = new MeshBasicNodeMaterial();
     node.vertexColors = true;
