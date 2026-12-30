@@ -153,6 +153,28 @@ export async function apartUnstepped(hit: HitFrom, cls: VehicleClassId): Promise
   return sys["steps"] === 0 ? doll.apart === held.e.car : null;
 }
 
+/**
+ * Whether the driver of a parked car of class `cls` hit as `hit` says still passes through his own car after a frame too short for a step in which its proxy is back in the dummies' world, kept
+ * out of it for the frame before: no box of it has been put against him yet. Null when nobody is thrown.
+ */
+export async function apartAsProxyReturns(hit: HitFrom, cls: VehicleClassId): Promise<boolean | null> {
+  const held = parkedThrow(hit, cls);
+  if (held === null) return null;
+  const sys = await loadedRagdolls();
+  const proxies = sys["proxies"];
+  const follow = proxies.follow.bind(proxies);
+  let back = false;
+  proxies.follow = (i, obj) => follow(i, i === 0 && !back ? null : obj);
+  sys.launch(held.e, [held.car]);
+  sys.update(1 / FRAME_HZ, [held.car], true, true, BARRIER);
+  const stepped = sys["steps"];
+  back = true;
+  sys.update(STEP / 4, [held.car], true, true, BARRIER);
+  const doll: Doll = sys["dolls"].find((d: Doll) => d.live)!;
+  if (sys["steps"] !== stepped || proxies.on[0] !== 1) throw new Error("the proxy is not back on a frame with no step");
+  return doll.apart === held.e.car;
+}
+
 /** What a driver thrown out of a door at a wall beside the car did in his first second: the farthest (m) any part's middle got past the wall's face, his torso's distance (m) from the face at the end (negative: the car's side), and its top speed over the speed he left at. */
 export type AtWall = { past: number; ends: number; faster: number };
 

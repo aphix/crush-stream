@@ -372,6 +372,7 @@ export abstract class RagdollThrower extends RagdollStepper {
   knockWalker(s: FigureStrike, slot = WALKER_SLOT): void {
     const d = this.dolls[slot];
     if (!d?.live) return;
+    this.leaveGround(d);
     const centre = d.bodies[0]!.translation();
     _s.set(s.wx, s.wy, s.wz);
     const groups = thrownGroups(slot, s.car);

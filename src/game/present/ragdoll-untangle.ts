@@ -67,7 +67,8 @@ function rotate(v: { x: number; y: number; z: number }, q: { x: number; y: numbe
  * own contact set aside (`filterContactPair`) meanwhile. One rule for every collider the part may hit; his own parts are left to his joints.
  */
 export class Untangle {
-  private readonly held = new Float32Array(SLOTS * PARTS.length);
+  /** Per part (slot × `PARTS.length` + part), the seconds it has been stuck in something. */
+  readonly held = new Float32Array(SLOTS * PARTS.length);
   /** Seconds since each part was last looked at, and whose turn it is (`SCAN_EVERY`). */
   private readonly since = new Float32Array(SLOTS * PARTS.length);
   private turn = 0;
