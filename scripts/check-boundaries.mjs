@@ -377,7 +377,7 @@ const HOT = {
   "src/game/ai/civilians/city-transit.ts": ["readTruck", "readSweeper", "readRound", "sweptWay", "isBesideWay", "busRuns", "readCrew", "crewWalks", "truckTail"],
   "src/game/ai/civilians/society-bus.ts": ["goesByBus", "readBusStop", "stroll", "readAway", "timeAway", "setBusDoor", "setPlacePoint", "wayMetres", "walkAtStop", "isStillToCome"],
   "src/game/ai/civilians/society-litter.ts": ["tipBins", "sweepStreets", "litterNear", "takeAllNear"],
-  "src/game/engine/engine-openworld-services.ts": ["hear", "collector"],
+  "src/game/engine/engine-openworld-services.ts": ["hear", "dress", "strip", "collector"],
   "src/game/engine/engine-openworld-car-people.ts": ["read", "note", "at", "occupantAt", "takenMask", "namedAbout", "getawayDriverOf", "revsUp", "getawayCarOf", "driverLook", "letOut"],
   "src/game/present/litter-art.ts": ["update", "lay", "slide"],
   "src/game/engine/street-sweeper.ts": ["isUnderfoot", "middleOf", "step", "draw", "drawLitter"],
