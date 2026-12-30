@@ -289,7 +289,8 @@ describe("given a resident whose car stands at the kerb near a player and then d
     return -1;
   }
 
-  it("when the kerb car that stood there is replaced by the car that drives off, then both wear his body and his paint", () => {
+  // mutation: sed -i 's/, kerbCar >= 0 ? this.context.snaps\[kerbCar\]! : null);/, null);/' src/game/ai/openworld-traffic/mover-fleet.ts
+  it("when the kerb car that stood there is replaced by the car that drives off, then both wear his body and his paint and stand on the same spot, turned alike", () => {
     const field = new FakeField();
     const feed = emptyFeed(8);
     const traffic = makeTraffic(field, { movers: 4, kerb: 4 }, feed, [homeAt(HOME.x, HOME.z)]);
@@ -305,11 +306,18 @@ describe("given a resident whose car stands at the kerb near a player and then d
     expect(kerbId, "a car stands at his space").toBeGreaterThan(0);
     expect(field.cars[kerbId]!.style.id, "the kerb car's body").toBe(residentBody(RESIDENT));
     expect(field.colours[kerbId], "the kerb car's paint").toBe(residentColour(RESIDENT));
+    const { position } = field.cars[kerbId]!.group;
+    const stood = { x: position.x, z: position.z, yaw: field.cars[kerbId]!.yaw };
+    expect(hypot2(position.x - traffic.parkingSpots.x[spot]!, position.z - traffic.parkingSpots.z[spot]!), "control: it stands a little off the middle (m)").toBeGreaterThan(0.01);
     const to = traffic.nearestSpot(WORK.x, WORK.z);
     const car = traffic.spawnDrivenCar(RESIDENT, spot, to);
     expect(car, "he drives off").not.toBeNull();
     expect(field.cars[car!.index]!.style.id, "the driven car's body").toBe(residentBody(RESIDENT));
     expect(field.colours[car!.index], "the driven car's paint").toBe(residentColour(RESIDENT));
+    const driven = field.cars[car!.index]!;
+    expect(driven.group.position.x, "where it stands (x)").toBe(stood.x);
+    expect(driven.group.position.z, "where it stands (z)").toBe(stood.z);
+    expect(driven.yaw, "how it is turned (rad)").toBe(stood.yaw);
   });
 
   // mutation: in openworld-traffic.ts `clockJumped`, leave out `residentSpot[resident] = -1;`

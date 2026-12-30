@@ -94,6 +94,8 @@ import { type AutoOrbit, autoOrbitOf } from "./engine-openworld-auto.ts";
 import { CityCine } from "./engine-city-cine.ts";
 import { ChaseSolids } from "../present/chase-solids.ts";
 import { KERB_BESIDE, SIGHT_RADIUS, STORE_AT } from "../ai/openworld-traffic/traffic-constants.ts";
+import { carriesWreck } from "../net/car-pose.ts";
+import { CarDamage } from "./car-damage.ts";
 import { trafficPaintCode, trafficPaintOf } from "../ai/openworld-traffic/traffic-look.ts";
 import { TrafficLightArt } from "../present/traffic-lights.ts";
 import { wearCarLook } from "../present/car-look.ts";
@@ -1153,7 +1155,15 @@ export class CrashEngine extends EngineGarage {
         cables: (out) => this.world.tethers.spans(this.live(), out),
         place: (id, x, z, yaw, colour) => this.standTrafficCar(this.live()[id]!, x, z, yaw, colour),
         putAway: (id) => this.storeTrafficCar(this.live()[id]!, id),
-        carBecomes: (from, to) => this.desk.carBecomes(from, to),
+        carBecomes: (from, to) => {
+          // The car that drives on stands there already, whole: the parked one's dents and scratches go along with whoever sits in it.
+          const parked = this.live()[from]!;
+          if (carriesWreck(parked)) {
+            this.handedOver.read(parked);
+            this.handedOver.lay(this.live()[to]!);
+          }
+          this.desk.carBecomes(from, to);
+        },
         markPolice: (from, count) => this.setPolice(from, count),
         sirens: (id, on) => {
           const car = this.cars[id];
@@ -1222,6 +1232,8 @@ export class CrashEngine extends EngineGarage {
   private drawnFloor: DrawnFloor | null = null;
 
   /** The open world's traffic car stood on its street space: repaired, at rest, on the ground there, drawn and simulated. */
+  /** The damage of a parked car that drives on as another (`carBecomes`). */
+  private readonly handedOver = new CarDamage();
   /** What a traffic car needs each time it is stood on a space (`TrafficDress`). */
   private readonly trafficDress = new TrafficDress<DeformableCar>(
     (car) => this.dressCar(car),
