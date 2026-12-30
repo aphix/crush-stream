@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { PREFAB_IDS, SURFACE_IDS } from "./catalog.ts";
-import { BIOME_IDS, PAVING_IDS, SCENERY_DENSITY_RULES, SCENERY_RULES, SURFACE } from "./constants.ts";
+import { BIOME_IDS, PAVING_IDS, SCENERY_DENSITY_RULES, SCENERY_RULES, SURFACE, TREE_LOOKS } from "./constants.ts";
 import { SCENERY_ASSETS } from "./scenery-assets/index.ts";
 import { assetPrefab } from "./scenery-assets/pick.ts";
 import { ROAD_DECAL_NAMES } from "./scenery-assets/types.ts";
@@ -130,6 +130,10 @@ const scatter = z.object({
   seed: z.number().int().default(1),
   scaleMin: z.number().positive().default(0.8),
   scaleMax: z.number().positive().default(1.25),
+  /** Drawn only, with no collider: a wood no car reaches. Laid after everything that has one, so no other placement moves, and thinned on a phone and the lower effects tiers. */
+  drawn: z.literal(true).optional(),
+  /** Metres a `drawn` prop keeps from every other prop of its kind. */
+  apart: z.number().min(0).default(0),
 });
 
 const biome = z.enum(BIOME_IDS);
@@ -145,6 +149,8 @@ const scenery = z.object({
   biome: biome.optional(),
   /** Biome boxes: inside one, this biome applies whatever the course's (`none` course, `city` corner). */
   zones: z.array(sceneryBox.extend({ biome })).default([]),
+  /** What the course's trees are drawn as, picked by a hash of each one's spot (listed twice: twice as often); omitted: by the biome each stands in (`courseTreeOf`). Drawing's only. */
+  trees: z.array(z.enum(TREE_LOOKS)).min(1).optional(),
   /** Rules switched off. */
   off: z.array(z.enum(SCENERY_RULES)).default([]),
   /** Per-rule density multiplier (1: the biome's own) for the rules that scale by one (`SCENERY_DENSITY_RULES`); a key for another is rejected. */
