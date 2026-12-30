@@ -67,6 +67,13 @@ export function viewOf(skin: Surface, hair: Surface, bearing: number): Uint8Arra
   return picture.shows;
 }
 
+/** The heights (m) of the cells of a view of her at `x` (m, toward her left seen from in front) that show hair, from the lowest up. */
+export function hairAt(shows: Uint8Array, x: number): number[] {
+  const columns = columnsOf(HAIR_WINDOW);
+  const column = Math.floor((x + HAIR_WINDOW.half) / CELL_M);
+  return Array.from({ length: rowsOf(HAIR_WINDOW) }, (_, row) => row).filter((row) => shows[row * columns + column] === HAIR).map((row) => HAIR_WINDOW.low + (row + 0.5) * CELL_M);
+}
+
 /** Where the street body's view differs from the near body's (cm²): hair where the near one shows skin, skin where it shows hair, and an outline that is not the same. */
 export function viewsApart(near: Uint8Array, street: Uint8Array): { hairOnSkin: number; skinInHair: number; outline: number } {
   const apart = { hairOnSkin: 0, skinInHair: 0, outline: 0 };

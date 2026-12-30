@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { JEANS, type DriverLook } from "./driver-look.ts";
@@ -7,7 +7,7 @@ import { BUST } from "./dummy-fit.ts";
 import { KINDS_ATTRIBUTE, ORBS_AT } from "./dummy-rig.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
-import { presentedRate } from "./dummy-jiggle.ts";
+import { FIGURE_TIME, presentedRate } from "./dummy-jiggle.ts";
 
 const WOMAN: DriverLook = { woman: true, shirt: 0x7b4fa6, pants: JEANS, hair: 0xb5532a, hat: null, mustache: false };
 const MAN: DriverLook = { ...WOMAN, woman: false };
@@ -74,7 +74,7 @@ function slowmoPeakSpeed(rateOf: (frame: number) => number, every = SIM_EVERY): 
     if (n % every === 0) simTime += FRAME * every * SLOWMO;
     const bob = 0.02 * Math.sin(2 * Math.PI * 0.5 * simTime);
     stand(mesh, new THREE.Quaternion(), bob);
-    mesh.timeScale = rateOf(n);
+    FIGURE_TIME.scale = rateOf(n);
     mesh.jiggle(FRAME);
     const orb = rows[ORBS_AT * 4 + 1]! - bob;
     if (n > FRAME_HZ && Number.isFinite(last)) peak = Math.max(peak, Math.abs(orb - last) / FRAME);
@@ -133,10 +133,15 @@ function landmarks(mesh: DummyMesh): { tip: number; back: number } {
   return { tip, back };
 }
 
+/** The clock is every figure's: a row that slowed it leaves it running for the next. */
+afterEach(() => {
+  FIGURE_TIME.scale = 1;
+});
+
 /** Slot 0 dressed as `look`, at rest under `turn`, then jolted down `drop` m (up if negative) at presented-time `rate`: vertex `i`'s offset (m, world) from where its bones alone put it, a frame at a time for `seconds`. */
 function jolted(look: DriverLook, turn: THREE.Quaternion, i: number, seconds: number, drop = DROP, rate = 1): THREE.Vector3[] {
   const mesh = new DummyMesh(1);
-  mesh.timeScale = rate;
+  FIGURE_TIME.scale = rate;
   mesh.dress(0, false, look);
   stand(mesh, turn, 0);
   mesh.jiggle(FRAME);

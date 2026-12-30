@@ -126,6 +126,8 @@ export class TrafficDriver {
   private readonly shaken = new Float64Array(MAX_CARS);
   /** 1 for a car whose driver is on the run: a dent neither shakes nor slows whoever is at its wheel. */
   readonly onTheRun = new Uint8Array(MAX_CARS);
+  /** 1 for a car whose driver finds her own way round people (`GetawayDriver.passPeople`): here nobody on foot stops it. */
+  readonly goesRound = new Uint8Array(MAX_CARS);
   /** `leadLimit`'s scratch: the cars and people near one car's look, as indexes. */
   private readonly nearCars = new Int32Array(MAX_CARS);
   private nearPeople = new Int32Array(0);
@@ -257,7 +259,8 @@ export class TrafficDriver {
     const id = self.id;
     if (!self.alive) return out;
     const minds = self.crashed && this.onTheRun[id] === 0;
-    if (!minds) this.shaken[id] = 0;
+    // Dented while on the run, she is over it by the time she drives like anyone.
+    if (!minds) this.shaken[id] = self.crashed ? SHAKEN_SECONDS : 0;
     else if (this.shaken[id]! < SHAKEN_SECONDS) {
       this.shaken[id] = this.shaken[id]! + dt;
       // Hit while it straightened up, it stays as it stands and counts as parked.
@@ -416,7 +419,7 @@ export class TrafficDriver {
         this.cableAhead = ahead;
         return Math.sqrt(2 * FOLLOW_BRAKE * this.ease * Math.max(0, ahead - FOLLOW_GAP));
       }
-      if (this.personNearAhead(sample.x, sample.z)) {
+      if (this.goesRound[id] === 0 && this.personNearAhead(sample.x, sample.z)) {
         this.person = true;
         return Math.sqrt(2 * FOLLOW_BRAKE * this.ease * Math.max(0, ahead - PERSON_GAP));
       }

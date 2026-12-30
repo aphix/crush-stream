@@ -12,7 +12,7 @@ const [LEFT_FOREARM, RIGHT_FOREARM] = [LEFT_ARM + 1, RIGHT_ARM + 1];
 const ELBOW_TOP = 1.13;
 
 describe("given the body every person is drawn on", () => {
-  // mutation: sed -i 's/NO_PRINT\[2\], -fit.elbowWeight\[i\]!\];/NO_PRINT[2], y < 1.16 ? -1 : 0];/' src/game/present/dummy-skin.ts
+  // mutation: sed -i 's/NO_PRINT\[2\], -elbow\[i\]!\];/NO_PRINT[2], y < 1.16 ? -1 : 0];/' src/game/present/dummy-skin.ts
   it("when a cast or a bandage goes on, then it is on the two forearms under the elbow, by as much as each point rides the forearm, and on no trousers, shirt or hip beside them", () => {
     const geometry = dummyGeometry();
     const [print, bones, kinds, rest] = [PRINT_ATTRIBUTE, BONES_ATTRIBUTE, KINDS_ATTRIBUTE, "position"].map((name) => geometry.getAttribute(name));

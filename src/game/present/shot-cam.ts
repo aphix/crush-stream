@@ -45,7 +45,7 @@ const _d = new THREE.Vector3();
  * Fold `car`'s travel direction (flat, unit: its velocity, its body's heading when nearly still) into `heading`, low-passed over
  * `HEADING_TAU` for a step of `h` s (an empty `heading` takes it whole): a wreck's own velocity swings 4° and more between
  * frames, and a car sliding to a stop flips its velocity's direction, which a camera behind it must not copy. The one
- * heading of both chase rigs: the reel's (`ClipSim.heading`, per sim step) and the Auto cam's (`AutoCam`, per frame).
+ * heading of both chase rigs: the reel's (`ClipSim.heading`, per sim step, drawn between two) and the Auto cam's (`AutoCam`, per frame).
  */
 export function foldHeading(heading: THREE.Vector2, car: Pick<DeformableCar, "velocity" | "fwdFlat">, h: number): void {
   const speed = hypot2(car.velocity.x, car.velocity.z);
@@ -119,7 +119,7 @@ export class ShotCam {
           const a = shot.angle + (this.turn * Math.PI) / 4;
           e.set(cx + Math.cos(a) * HIGH.dist, pos.y + HIGH.up, cz + Math.sin(a) * HIGH.dist);
           spent += CLEAR_COST;
-          if (!l.begin(sight, e, _a.set(pos.x, pos.y + CINE.aimUp, pos.z), car.velocity, SHOT_AHEAD)) {
+          if (!l.begin(sight, e, _a.set(pos.x, pos.y + CINE.aimUp, pos.z), car.velocity, SHOT_AHEAD, Infinity)) {
             this.turn++;
             continue;
           }

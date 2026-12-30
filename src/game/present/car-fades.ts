@@ -45,6 +45,8 @@ export class CarFades {
   private readonly own = new Float64Array(MAX_CARS * BODY_FLOATS);
   private readonly ownShown = new Uint8Array(MAX_CARS);
   private readonly lent = new Uint8Array(MAX_CARS);
+  /** 1 for a car whose place another has taken this frame, before its own turn came. */
+  private readonly replaced = new Uint8Array(MAX_CARS);
 
   constructor(doors: FadeDoors) {
     this.doors = doors;
@@ -54,6 +56,7 @@ export class CarFades {
   forget(): void {
     this.phase.fill(0);
     this.due.fill(0);
+    this.replaced.fill(0);
     this.was.fill(null);
   }
 
@@ -72,14 +75,18 @@ export class CarFades {
       const isGone = !isNew && wasThere && !isShown;
       if (isPut && i === mine) isMinePut = true;
       if (this.phase[i] !== PHASE.none) this.step(i, dt, car);
-      if (isPut || isGone) {
+      const comes = isPut || (!isNew && isShown && !wasThere);
+      if (comes && this.standsIn(i, x, z, cars, count, wallDt)) this.start(i, PHASE.none);
+      else if (this.replaced[i] === 1) this.start(i, isShown ? PHASE.coming : PHASE.none);
+      else if (isPut || isGone) {
         // Gone already at its old spot (`dueIn`, `clear`): straight on to the new one.
         if (this.due[i]! > 0.5 || this.phase[i] === PHASE.cleared || i === mine) this.start(i, isShown ? PHASE.coming : PHASE.none);
         else if (hypot2(this.seen[i * BODY_FLOATS]! - eye.x, this.seen[i * BODY_FLOATS + 2]! - eye.z) < SEEN_M) {
           for (let k = 0; k < BODY_FLOATS; k++) this.held[i * BODY_FLOATS + k] = this.seen[i * BODY_FLOATS + k]!;
           this.start(i, PHASE.going);
         } else this.start(i, isShown ? PHASE.coming : PHASE.none);
-      } else if (!isNew && isShown && !wasThere && !this.standsIn(i, x, z, count)) this.start(i, PHASE.coming);
+      } else if (comes) this.start(i, PHASE.coming);
+      this.replaced[i] = 0;
       this.due[i] = isShown ? Math.max(0, 1 - dueIn(i) / FADE_SECONDS) : 0;
       this.wasShown[i] = isShown ? 1 : 0;
       this.placed[i] = car.placements;
@@ -158,11 +165,18 @@ export class CarFades {
     this.left[i] = FADE_SECONDS;
   }
 
-  /** Whether another car is going from (x, z): the one that comes there stands in for it, so that one is gone at once. */
-  private standsIn(i: number, x: number, z: number, count: number): boolean {
+  /** Whether another car is going from (x, z), or leaves it this very frame: the one that comes there stands in for it, so that one is gone at once. */
+  private standsIn(i: number, x: number, z: number, cars: readonly DeformableCar[], count: number, wallDt: number): boolean {
     for (let j = 0; j < count; j++) {
-      if (j === i || this.phase[j] !== PHASE.going || hypot2(this.held[j * BODY_FLOATS]! - x, this.held[j * BODY_FLOATS + 2]! - z) > SAME_SPOT_M) continue;
-      this.start(j, PHASE.none);
+      if (j === i) continue;
+      if (this.phase[j] === PHASE.going && hypot2(this.held[j * BODY_FLOATS]! - x, this.held[j * BODY_FLOATS + 2]! - z) <= SAME_SPOT_M) {
+        this.start(j, cars[j]!.group.visible ? PHASE.coming : PHASE.none);
+        return true;
+      }
+      // Its turn is still to come: what was seen of it is the last frame's.
+      if (j < i || this.wasShown[j] === 0 || this.was[j] === null || hypot2(this.seen[j * BODY_FLOATS]! - x, this.seen[j * BODY_FLOATS + 2]! - z) > SAME_SPOT_M) continue;
+      if (cars[j]!.group.visible && !this.isPut(j, cars[j]!, wallDt)) continue;
+      this.replaced[j] = 1;
       return true;
     }
     return false;

@@ -207,6 +207,36 @@ describe("given a crash replayed in slow motion from its clip", () => {
     assertSameNumbers(poses(), before, "the sim's own pose handed back");
   });
 
+  // Mike, 2026-12-29: the chase shot of a snowy pursuit "slightly bouncing". The way it follows was the step's own, so in slow motion the eye stood still in it and then stepped aside, once a step.
+  // mutation: sed -i 's/^    this.heading.lerpVectors(this.headingFrom, this.headingTo, u).normalize();/    this.heading.copy(this.headingTo);/' src/game/engine/engine-replay.ts
+  it("when ten frames are drawn a step, then the way the chase shot follows turns a tenth of the step's turn on each, never the step's at once", () => {
+    const rec = recorded();
+    const sim = new ClipSim(rec.clip, rec.clip.cars.map((c) => rec.cars[c.slot]!), rec.scene);
+    sim.restart();
+    const turnFrom = (was: THREE.Vector2): number => Math.abs(was.cross(sim.heading));
+    let stepTurn = 0;
+    let frameTurn = 0;
+    let frames = 0;
+    while (sim.time < 3) {
+      const from = sim.time;
+      const opened = sim.heading.clone();
+      const last = opened.clone();
+      const h = rec.clip.h[sim.step]!;
+      for (let k = 1; k <= 10; k++) {
+        sim.advanceTo(from + (h * k) / 10);
+        sim.present(from + (h * k) / 10);
+        frameTurn = Math.max(frameTurn, turnFrom(last));
+        last.copy(sim.heading);
+        frames++;
+      }
+      stepTurn = Math.max(stepTurn, turnFrom(opened));
+    }
+    rec.scene.blend.restore();
+    expect(frames, "frames drawn").toBeGreaterThan(1000);
+    expect(stepTurn, "control: the greatest turn over one step (rad)").toBeGreaterThan(0.005);
+    expect(frameTurn, "the greatest turn on one frame (rad)").toBeLessThan(0.15 * stepTurn);
+  });
+
   it("when the shared recording is replayed a second time and a fresh recording once, then every entity's drawn pose on every frame is the same, bit for bit", () => {
     const shared = recorded();
     shares(FIRST_PLAY_S, 0, shared);

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { BODY_VERTICES, bodyIndex } from "./dummy-bodies.ts";
-import { ankleShare, hairShare, HAND_LENGTH, hipShare, KNEE_HALF_BAND, neckShare, restFits, RIG_KNEE_Y } from "./dummy-fit.ts";
+import { ankleShare, hairShare, HAND_LENGTH, hipShare, neckShare, restFits } from "./dummy-fit.ts";
 import { FACE_FRONT_FROM, FACE_FRONT_TO, FACE_HALF_WIDTH, headAt, measureFace, measureHead, printedAs, printV, RIM_AT } from "./dummy-head.ts";
 import { scalpHairline } from "./dummy-hair.ts";
 import { loft, type Lofted } from "./dummy-loft.ts";
@@ -8,6 +8,7 @@ import { BACK_FADE_WIDTH, BONES_ATTRIBUTE, BUILD, EVERY_BUILD, FLAGS_AT, HEAD, i
 import { dressRow } from "./dummy-dress.ts";
 import { BELT_BOTTOM, hangAttribute } from "./dummy-garments.ts";
 import { wearFor } from "./dummy-wear.ts";
+import { seamTwins, skinWeights } from "./dummy-weights.ts";
 import { bustWeights } from "./dummy-jiggle.ts";
 import { once } from "../kernel/scalar.ts";
 import { decimate } from "../vehicle/cage-mesh.ts";
@@ -43,6 +44,7 @@ function paintBody(fit: Fit): { bones: number[]; roleKind: number[]; print: numb
   const herFace = measureFace(restFits().woman);
   const height = head.top - head.chin;
   const wrist = fit.fingertipY + HAND_LENGTH;
+  const { arm, elbow, knee } = skinWeights();
   const bones: number[] = [];
   const roleKind: number[] = [];
   const print: number[] = [];
@@ -52,10 +54,10 @@ function paintBody(fit: Fit): { bones: number[]; roleKind: number[]; print: numb
     const upperArm = isLeft ? LEFT_ARM : RIGHT_ARM;
     const thigh = isLeft ? LEFT_LEG : RIGHT_LEG;
     const foot = isLeft ? LEFT_FOOT : RIGHT_FOOT;
-    const kneeWeight = smooth(RIG_KNEE_Y + KNEE_HALF_BAND, RIG_KNEE_Y - KNEE_HALF_BAND, y);
     const ankleWeight = ankleShare(y);
-    if (fit.shoulderWeight[i]! > 0) bones.push(...(fit.shoulderWeight[i]! < 1 ? blendOf(TORSO, upperArm, fit.shoulderWeight[i]!) : blendOf(upperArm, upperArm + 1, fit.elbowWeight[i]!)));
-    else if (fit.hipWeight[i]! > 0) bones.push(...(fit.hipWeight[i]! < 1 ? blendOf(TORSO, thigh, fit.hipWeight[i]!) : kneeWeight < 1 ? blendOf(thigh, thigh + 1, kneeWeight) : blendOf(thigh + 1, foot, ankleWeight)));
+    if (elbow[i]! > 0) bones.push(...blendOf(upperArm, upperArm + 1, elbow[i]!));
+    else if (arm[i]! > 0) bones.push(...blendOf(TORSO, upperArm, arm[i]!));
+    else if (fit.hipWeight[i]! > 0) bones.push(...(fit.hipWeight[i]! < 1 ? blendOf(TORSO, thigh, fit.hipWeight[i]!) : knee[i]! < 1 ? blendOf(thigh, thigh + 1, knee[i]!) : blendOf(thigh + 1, foot, ankleWeight)));
     else bones.push(...blendOf(TORSO, HEAD, fit.neckWeight[i]!));
     const isHand = fit.shoulderWeight[i]! >= 1 && y < wrist;
     const isSkin = isHand || fit.neckWeight[i]! >= 1;
@@ -67,7 +69,7 @@ function paintBody(fit: Fit): { bones: number[]; roleKind: number[]; print: numb
       const frontness = (z - middleZ) / halfDepth;
       if (y > head.chin + height * scalpHairline(detAtan2(Math.abs(x), z))) kind = y > head.chin + RIM_AT * height ? HAIR : LOCKS;
       printed = [0.5 + x / (2 * FACE_HALF_WIDTH), printV(y), NO_PRINT[2] - printV(printedAs(herFace, y)), kind === SKIN ? smooth(FACE_FRONT_FROM, FACE_FRONT_TO, frontness) : 0];
-    } else if (fit.shoulderWeight[i]! >= 1) printed = [0, 0, NO_PRINT[2], -fit.elbowWeight[i]!];
+    } else if (fit.shoulderWeight[i]! >= 1) printed = [0, 0, NO_PRINT[2], -elbow[i]!];
     roleKind.push(kind, EVERY_BUILD);
     print.push(...printed);
   }
@@ -83,19 +85,6 @@ function interleave(a: ArrayLike<number>, aSize: number, b: ArrayLike<number>, b
     for (let k = 0; k < bSize; k++) out[i * size + aSize + k] = b[i * bSize + k]!;
   }
   return out;
-}
-
-/** Each baked body vertex's lowest-numbered vertex at the same point: the bake splits vertices along seams, and split vertices shade apart. */
-export function seamTwins(rest: Float32Array): Int32Array {
-  const first = new Map<string, number>();
-  const twin = new Int32Array(BODY_VERTICES);
-  for (let v = 0; v < BODY_VERTICES; v++) {
-    const key = `${rest[v * 3]},${rest[v * 3 + 1]},${rest[v * 3 + 2]}`;
-    const seen = first.get(key);
-    if (seen === undefined) first.set(key, v);
-    twin[v] = seen ?? v;
-  }
-  return twin;
 }
 
 /** `positions`' vertex normals over `index`, each seam twin taking its whole neighbourhood's normal, so smooth skin shades across a baked seam. */
