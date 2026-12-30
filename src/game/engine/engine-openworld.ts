@@ -100,7 +100,7 @@ import { OpenWorldWeather } from "./engine-openworld-weather.ts";
 import type { Stroke, Weather, WeatherChoice } from "../world/openworld/weather.ts";
 import { OpenWorldThoughts } from "./engine-openworld-thoughts.ts";
 import { SUBJECT } from "../ai/openworld-auto/auto-director.ts";
-import type { CrowdGaze } from "../present/civilian-gaze.ts";
+import type { HeadTurns } from "../present/civilian-gaze.ts";
 import type { DrawnFloor } from "../present/civilian-pose.ts";
 import { CellOfficer, type HeldIn, type StationCells, stationCells } from "./engine-openworld-cells.ts";
 import { AmbulanceCrew } from "./ambulance-crew.ts";
@@ -179,7 +179,7 @@ type CrowdArt = {
   /** How high the street is drawn under its figures; art that draws no feet leaves it. */
   floor?: DrawnFloor | null;
   /** Where the crowd looks: set once the crowd has it; art that draws no heads leaves it. */
-  gaze?: CrowdGaze | null;
+  gaze?: HeadTurns | null;
   /** The row drawn exactly where it is put (-1: none): this machine's own player's, set by the players' art. */
   steady?: number;
   /** Dresses a row in place of its look word: set by the players' art; art that dresses by look word leaves it. */
@@ -2245,6 +2245,7 @@ export class OpenWorldDirector {
     this.playersArt = this.ports.makeArt(MAX_CARS);
     // A player's figure stands as high as his walking body, whose soles hover over the ground: lifted too, he would hop as the one takes the other's place.
     this.playersArt.floor = null;
+    this.playersArt.gaze = this.players.turns;
     this.playersArt.dressOf = (row, out) => copyLook(this.ports.playerLook(row), out);
     const tables = [crowd.poses, this.players.poses, this.law?.copPoses ?? null, this.medics.poses];
     this.tables = tables;

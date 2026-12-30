@@ -30,6 +30,9 @@ export const SOLD: readonly number[] = [...new Set(Object.values(MENUS).flat())]
 export const COUNTER_REACH = 1.2;
 const COUNTER_ARC = 0.26;
 const COUNTER_ALONG = 1.2;
+/** On a stool at it he sits on its customers' line, within this far (m) of it, facing it, up to this far (m) along it: every stool of the city and no other seat (`engine-onfoot-counters.test.ts`). */
+const STOOL_OFF_LINE = 0.3;
+const STOOL_ALONG = 8;
 /** A counter's or a seat's top this far (m) from his chest's height is on another floor. */
 export const SAME_FLOOR = 1.2;
 /** Somebody this near (m) a clerk's spot is serving: the crowd steps people that far apart. */
@@ -51,8 +54,11 @@ export class OnFootCoffee {
   private shopsOf: OpenWorldMap | null = null;
   private readonly shops: number[] = [];
 
-  /** The counter in reach of `torso` as he faces `facing`, into the fields: how far (m) he is from its customers' line; Infinity: none. */
-  look(people: PeopleHere, torso: THREE.Vector3, facing: number): number {
+  /**
+   * The counter in reach of `torso` as he faces `facing`, into the fields: how far (m) he is from its customers' line; Infinity: none. `round`: -1 on his feet, else he sits, and it is how often he has been
+   * served there: he cannot step along the counter for something else, so it has the next thing for him each time.
+   */
+  look(people: PeopleHere, torso: THREE.Vector3, facing: number, round = -1): number {
     const crowd = people.city;
     if (crowd === null) return Infinity;
     const { map } = crowd.state;
@@ -66,11 +72,12 @@ export class OnFootCoffee {
       const dz = torso.z - counter[1]!;
       const along = dx * cos - dz * sin;
       const kept = Math.max(-COUNTER_ALONG, Math.min(COUNTER_ALONG, along));
-      const gap = hypot2(along - kept, dx * sin + dz * cos);
-      if (gap > 2 * COUNTER_REACH || Math.abs(counter[3]! - torso.y) > SAME_FLOOR || detCos(facing - counter[2]!) < COUNTER_ARC) continue;
+      const back = dx * sin + dz * cos;
+      const gap = round < 0 ? hypot2(along - kept, back) : Math.abs(back);
+      if ((round < 0 ? gap > 2 * COUNTER_REACH : gap > STOOL_OFF_LINE || Math.abs(along) > STOOL_ALONG) || Math.abs(counter[3]! - torso.y) > SAME_FLOOR || detCos(facing - counter[2]!) < COUNTER_ARC) continue;
       const menu = MENUS[map.places[shop]!.interior!]!;
       this.shop = shop;
-      this.thing = menu.at(Math.round(kept / COUNTER_STEP) % menu.length)!;
+      this.thing = menu.at((round < 0 ? Math.round(kept / COUNTER_STEP) : Math.round(along / COUNTER_STEP) + round) % menu.length)!;
       this.x = counter[0]! + kept * cos;
       this.z = counter[1]! - kept * sin;
       this.yaw = counter[2]!;

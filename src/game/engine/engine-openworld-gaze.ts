@@ -3,7 +3,7 @@ import { LOOK_REACH } from "../ai/civilians/civilian-crowd-constants.ts";
 import { placeMet, residentMet, type LookRay, type LookText, type Meeting } from "../ai/civilians/civilian-look.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import type { CrowdSight } from "../present/civilian-art.ts";
-import { CrowdGaze, STIMULUS } from "../present/civilian-gaze.ts";
+import { CrowdGaze, type HeadTurns, STIMULUS } from "../present/civilian-gaze.ts";
 import { FACE_HEIGHT_M, KIND_RANGE } from "../present/civilian-gaze-constants.ts";
 import { blankSenses, type GazeCar, type GazeSenses } from "../present/civilian-gaze-table.ts";
 import { FIGURE_TIME } from "../present/dummy-jiggle.ts";
@@ -31,7 +31,7 @@ type GazePorts = {
 
 /** A crowd art of its own (the foot cops', the medics'): it turns heads where its `gaze` says. */
 type FollowedArt = {
-  gaze?: CrowdGaze | null;
+  gaze?: HeadTurns | null;
   update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number): void;
   dispose(): void;
 };

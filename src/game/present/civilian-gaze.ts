@@ -77,6 +77,9 @@ const SALT = { react: 11, jitter: 12, hold: 13, glance: 14 } as const;
 const DOWN_SALIENCE = 1;
 const NO_PENDING = -1;
 
+/** What a drawing reads of where each of its rows looks, the turns from the way she faces (`CrowdGaze`'s own fields). */
+export type HeadTurns = Pick<CrowdGaze, "headYaw" | "headPitch" | "torsoTwist" | "eyeYaw" | "eyePitch" | "aimless">;
+
 /**
  * Where the drawn civilians look, each frame, on the main thread: local presentation, never the brain's or the wire's. Each person re-chooses every 8 frames
  * (`chooseLook`: cars by speed and closing, the player, sirens, crashes, someone down, a passer-by, idle glances), holds a look 0.5-4 s and then refuses ambient
