@@ -4,6 +4,7 @@ import type { DeformableCar } from "../vehicle/car.ts";
 import { EXIT_PANES } from "../vehicle/car-core.ts";
 import { carriesWreck } from "./car-pose.ts";
 import { MAX_NET_CARS, type CarFrame, type Snapshot } from "./codec.ts";
+import { showDrive } from "./drive-wire.ts";
 import type { NetGame } from "./net-ports.ts";
 
 const _angles = new THREE.Euler();
@@ -42,7 +43,8 @@ function wasPlaced(from: CarFrame, to: CarFrame, gap: number): boolean {
  * order (0 = empty); `applied[i]` the receive order of the wreck section car i last took.
  * `drawnGen` is the clear count of the snapshot drawn last (-1: none yet); when the one drawn now differs, the host
  * cleared its scene in between and this one is cleared first (before any pose or wreck, so the new scene's own wreck
- * lands on clean cars). `followed`: the car the camera follows, skinned first. Returns the count drawn.
+ * lands on clean cars). `followed`: the car the camera follows, skinned first. `drives[k]`: how slot k's cars are driven (`readDrive`), shown as of the
+ * older of the two snapshots: a lamp is lit or not. Returns the count drawn.
  */
 export function drawSnapshots(
   ring: readonly Snapshot[],
@@ -54,6 +56,7 @@ export function drawSnapshots(
   game: Pick<NetGame, "setVaporized" | "clearScene">,
   drawnGen: number,
   followed = -1,
+  drives: readonly Uint8Array[] | null = null,
 ): number {
   let a = -1;
   let b = -1;
@@ -66,6 +69,7 @@ export function drawSnapshots(
   }
   const sa = ring[a >= 0 ? a : b]!;
   const orderA = ringOrder[a >= 0 ? a : b]!;
+  const driven = drives === null ? null : drives[a >= 0 ? a : b]!;
   const sb = ring[b >= 0 ? b : a]!;
   const u = sa === sb ? 0 : Math.min(1, Math.max(0, (rt - sa.time) / (sb.time - sa.time)));
 
@@ -99,6 +103,7 @@ export function drawSnapshots(
     );
     car.angular.set(0, fa.wy + (fb.wy - fa.wy) * u, 0);
     car.drive.spinSpeed = fa.spin + (fb.spin - fa.spin) * u;
+    if (driven !== null) showDrive(driven, i, car);
     car.speed = car.velocity.length();
     car.crashed = fa.crashed;
     car.refreshBasis();

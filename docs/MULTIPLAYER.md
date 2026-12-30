@@ -128,17 +128,18 @@ exactly on the host's last state, which is what the consistency target needs.
 
 ### Bandwidth (estimate, per client, host → client)
 
-Payload per snapshot = 17 + 28 × cars while nobody is crushing; a car inside a crush window adds
+Payload per snapshot = 17 + 35 × cars while nobody is crushing, 4 of them how the car is driven (`drive-wire.ts`: brake, boost, slide, wheel lock and spin,
+handbrake, throttle, the wheels on the ground; a guest's lamps, sounds, marks and boost bottle read them as the host's do); a car inside a crush window adds
 659 bytes (+20 per loose part or wheel). WebRTC adds ~60 bytes per packet (IP/UDP/DTLS/SCTP).
 
 | Cars | Steady payload | Steady @ 30 Hz incl. overhead | Steady @ 20 Hz | One car crushing @ 30 Hz | Keyframe, all crashed |
 |---|---|---|---|---|---|
-| 2 | 73 B | 4.0 KB/s | 2.7 KB/s | +19.8 KB/s | 1.4 KB |
-| 8 | 241 B | 9.0 KB/s | 6.0 KB/s | +19.8 KB/s | 5.5 KB |
-| 16 | 465 B | 15.8 KB/s | 10.5 KB/s | +19.8 KB/s | 11.0 KB |
-| 32 | 913 B | 29.2 KB/s | 19.5 KB/s | +19.8 KB/s | 22.0 KB |
+| 2 | 87 B | 4.4 KB/s | 2.9 KB/s | +19.8 KB/s | 1.4 KB |
+| 8 | 297 B | 10.7 KB/s | 7.1 KB/s | +19.8 KB/s | 5.5 KB |
+| 16 | 577 B | 19.1 KB/s | 12.7 KB/s | +19.8 KB/s | 11.0 KB |
+| 32 | 1137 B | 35.9 KB/s | 23.9 KB/s | +19.8 KB/s | 22.0 KB |
 
-The host uploads that once per client: 16 players at 30 Hz is ~235 KB/s (≈ 1.9 Mbit/s) steady and
+The host uploads that once per client: 16 players at 30 Hz is ~285 KB/s (≈ 2.3 Mbit/s) steady and
 spikes past 1 MB/s when several cars crush at once. So P2P hosting is for ≤ 8 players (the
 template's own guidance); 16 needs 20 Hz plus a relay that fans out one upload (PartyKit room).
 A keyframe is one message on the unreliable `state` channel (`hostFrame` writes every crashed car's

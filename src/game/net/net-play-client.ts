@@ -25,6 +25,7 @@ import {
 } from "./codec.ts";
 import { PHASES, type NetGame, type PublicKind } from "./net-ports.ts";
 import { drawSnapshots } from "./net-view.ts";
+import { DRIVE_BYTES, readDrive } from "./drive-wire.ts";
 import { packLook, readLook } from "./look-codec.ts";
 import type { NetTransport } from "./transport.ts";
 import { playHostReel } from "./reel-codec.ts";
@@ -80,6 +81,8 @@ export abstract class NetPlayClient {
   protected readonly ring: Snapshot[] = [];
   /** Receive order of each ring slot (0 = empty). */
   protected readonly ringOrder = new Array<number>(RING).fill(0);
+  /** Per ring slot: how its cars are driven (`drive-wire.ts`). */
+  private readonly ringDrives = Array.from({ length: RING }, () => new Uint8Array(MAX_NET_CARS * DRIVE_BYTES));
   private order = 0;
   private lastSeq = -1;
   private readonly ejects = new EjectQueue();
@@ -343,6 +346,7 @@ export abstract class NetPlayClient {
     // Decode into a slot marked empty: one that fails (throws, or names a body this build lacks) leaves no half-written frame and `lastSeq` as it was.
     this.ringOrder[slot] = 0;
     readSnapshot(this.r, s, this.layoutOf(cars[0]!));
+    for (let i = 0; i < s.count; i++) readDrive(this.r, this.ringDrives[slot]!, i);
     for (let i = 0; i < s.count; i++) if (s.cars[i]!.style >= CAR_STYLE_IDS.length || s.cars[i]!.cls >= VEHICLE_CLASS_IDS.length) return;
     for (let i = 0; i < s.count; i++) this.meters[i] = s.cars[i]!.meter;
     this.lastSeq = seq;
@@ -434,7 +438,7 @@ export abstract class NetPlayClient {
     // A playing reel owns the cars; snapshots keep arriving for when it ends.
     // The host's world `INTERP_DELAY` behind this client's estimate of the host clock.
     const rt = this.now() / 1000 - this.offset - INTERP_DELAY;
-    if (!this.game.reelPlaying()) this.drawnGen = drawSnapshots(this.ring, this.ringOrder, this.applied, cars, rt, wallDt, this.game, this.drawnGen, this.game.seat.mode === "global" ? -1 : this.game.seat.carIndex);
+    if (!this.game.reelPlaying()) this.drawnGen = drawSnapshots(this.ring, this.ringOrder, this.applied, cars, rt, wallDt, this.game, this.drawnGen, this.game.seat.mode === "global" ? -1 : this.game.seat.carIndex, this.ringDrives);
     this.ejects.due(rt, this.game);
     this.propsIn.due(rt, this.game);
 

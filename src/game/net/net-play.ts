@@ -41,6 +41,7 @@ import {
   HELLO_EVERY, HOLD_EVERY_MS, INPUT_STALE_MS, KEYFRAME_EVERY, LOBBY_S,
   PUBLIC_DERBY_FIELD, RACE_EVERY, REDUNDANT, REFUSED, RESULTS_HOLD, ROOM_NOTICE_MS, SEND_HZ, SLOT_GRACE_MS,
 } from "./net-constants.ts";
+import { writeDrive } from "./drive-wire.ts";
 
 /** The name a player who typed none carries (`RaceDirector.playerName`): the roster shows such a player as "Host" or "Player N" instead. */
 const DEFAULT_NAME = "You";
@@ -792,6 +793,7 @@ export class NetPlay extends NetPlayClient {
     }
     this.w.off = 0;
     writeSnapshot(this.w, s, L);
+    for (let i = 0; i < cars.length; i++) writeDrive(this.w, cars[i]!);
     t.send(this.w.done());
     this.statSnaps++;
     this.statBytes += this.w.off;
