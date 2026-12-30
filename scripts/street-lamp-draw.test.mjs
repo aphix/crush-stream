@@ -6,7 +6,7 @@ import { STREET_LAMP, STREET_LAMP_GROUND, StreetLamps } from "../src/game/vehicl
 import { loadHeadlessGl, NO_CONTEXT } from "./headless-gl.mjs";
 
 const SIDE = 16;
-const HEAD = { x: 20, y: 3.8, z: 30 };
+const HEAD = { x: 20, y: 3.8, z: 30, size: 1 };
 const LAMP = 7;
 
 /** Referenced for the file's life: @kmamal/gl aborts the process when the garbage collector frees a context. */
@@ -23,8 +23,8 @@ beforeAll(async () => {
 });
 
 /** The colour (0 to 255) of a grey board at `at` that faces the way `facing`, in a night lit by nothing but one street lamp, `lit` as strongly as given. */
-function board(at, facing, { lit = 1, broken = false } = {}) {
-  const lamps = new StreetLamps(new Map([[LAMP, HEAD]]));
+function board(at, facing, { lit = 1, broken = false, head = HEAD } = {}) {
+  const lamps = new StreetLamps(new Map([[LAMP, head]]));
   lamps.follow(LAMP, broken);
   STREET_LAMP_GROUND.value.w = lit;
   const material = tagMaterial(new THREE.MeshStandardMaterial({ color: 0x808080, roughness: 1 }), MAT.GENERIC);
@@ -63,6 +63,15 @@ describe("given one street lamp in a black night, drawn by the lit materials' ow
     expect(ground(4), "4 m off").toBeGreaterThan(ground(8));
     expect(ground(8), "8 m off").toBeGreaterThan(0);
     expect(ground(STREET_LAMP.reach), "at the end of its reach").toBe(0);
+  });
+
+  // mutation: sed -i 's/ + lampHead.xyz - lampSpot) \/ lampHead.w;/ + lampHead.xyz - lampSpot);/' src/game/vehicle/street-lamps.ts
+  it("when a lamp twice the size stands there, as a race course's do, then the ground under it is as bright as under the common one, and lit twice as far off", () => {
+    const head = { ...HEAD, y: 2 * HEAD.y, size: 2 };
+    const ground = (far, options) => board([HEAD.x, 0, HEAD.z + far], [0, 1, 0], options)[0];
+    expect(Math.abs(ground(0, { head }) - ground(0)), "under them").toBeLessThanOrEqual(1);
+    expect(Math.abs(ground(12, { head }) - ground(6)), "6 m off, and 12 m off the large one").toBeLessThanOrEqual(1);
+    expect(ground(12), "control: the common one does not reach 12 m").toBe(0);
   });
 
   it("when it is day, or the lamp is broken, then it lights nothing", () => {

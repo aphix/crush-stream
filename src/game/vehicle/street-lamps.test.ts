@@ -3,9 +3,9 @@ import * as THREE from "three";
 import { STREET_LAMP, STREET_LAMP_GRID, STREET_LAMP_GROUND, StreetLamps, type LampHead } from "./street-lamps.ts";
 
 const HEADS: readonly LampHead[] = [
-  { x: 0, y: 3.8, z: 0 },
-  { x: 14, y: 4.4, z: 0 },
-  { x: 300, y: 3.8, z: -90 },
+  { x: 0, y: 3.8, z: 0, size: 1 },
+  { x: 14, y: 4.4, z: 0, size: 1 },
+  { x: 300, y: 3.8, z: -90, size: 1 },
 ];
 let lamps: StreetLamps | null = null;
 
@@ -16,8 +16,9 @@ function headAt(x: number, z: number): LampHead | null {
   const column = Math.min(image.width - 1, Math.max(0, Math.floor((x - lowX) * perMetre)));
   const row = Math.min(image.height - 1, Math.max(0, Math.floor((z - lowZ) * perMetre)));
   const read = (lane: number): number => THREE.DataUtils.fromHalfFloat((image.data as Uint16Array)[4 * (row * image.width + column) + lane]!);
-  if (read(3) === 0) return null;
-  return { x: lowX + (column + 0.5) / perMetre + read(0), y: read(1), z: lowZ + (row + 0.5) / perMetre + read(2) };
+  const size = read(3);
+  if (size === 0) return null;
+  return { x: lowX + (column + 0.5) / perMetre + read(0), y: read(1), z: lowZ + (row + 0.5) / perMetre + read(2), size };
 }
 const placed = (heads = HEADS): StreetLamps => (lamps = new StreetLamps(new Map(heads.map((head, at) => [at, head]))));
 
@@ -61,7 +62,7 @@ describe("given a course's street lamps laid in the grid the shaders read", () =
   });
 
   it("when a course is kilometres wide, then the grid stays within 256 squares a side and still holds every lamp", () => {
-    placed([{ x: -1500, y: 4, z: 0 }, { x: 1500, y: 4, z: 900 }]);
+    placed([{ x: -1500, y: 4, z: 0, size: 1 }, { x: 1500, y: 4, z: 900, size: 1 }]);
     expect(Math.max(STREET_LAMP_GRID.value.image.width, STREET_LAMP_GRID.value.image.height)).toBeLessThanOrEqual(256);
     expect(headAt(1500 + STREET_LAMP.reach / 2, 900)!.x, "the far lamp").toBeCloseTo(1500, 0);
   });

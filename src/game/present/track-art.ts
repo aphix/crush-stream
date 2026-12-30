@@ -72,7 +72,7 @@ function lampHeadsOf(placed: readonly Placed[], drawn: readonly Placed[]): Map<n
   for (const [props, numberOf] of [[placed, (at: number) => at], [drawn, (at: number) => -1 - at]] as const) {
     for (const [at, { prefab, x, y, z, sy }] of props.entries()) {
       const up = LAMP_LIGHT_AT[prefab];
-      if (up !== undefined) heads.set(numberOf(at), { x, y: y + up * sy, z });
+      if (up !== undefined) heads.set(numberOf(at), { x, y: y + up * sy, z, size: sy });
     }
   }
   return heads;

@@ -6,8 +6,8 @@ import { glslFloat } from "./car-finish.ts";
  * holds that one's globe for every square, so each lit fragment reads one texel and takes one light from it, on every material that calls `lightByStreetLamps` (WebGPU: `StreetLampLight`).
  */
 
-/** Where a lamp's globe hangs (m). */
-export type LampHead = Readonly<{ x: number; y: number; z: number }>;
+/** Where a lamp's globe hangs (m), and how many times the size of a common lamp it is: it lights that much farther, as brightly. */
+export type LampHead = Readonly<{ x: number; y: number; z: number; size: number }>;
 
 /** A lamp's light: warm (linear), its strength (cd), the globe's size as it softens the light close by (m²), how far it reaches (m) and the share of it the street throws back on what faces away. */
 export const STREET_LAMP = { colour: [1, 0.72, 0.4], candela: 110, soft: 20, reach: 12, bounce: 0.12 } as const;
@@ -15,7 +15,7 @@ export const STREET_LAMP = { colour: [1, 0.72, 0.4], candela: 110, soft: 20, rea
 /** Side (m) of a grid square, and the most squares along a side: a wider course has wider ones. */
 const SQUARE = 2;
 const MOST_SQUARES = 256;
-/** Numbers a square: from its middle to its lamp's globe along x and z, the globe's height, and 1 where a lamp reaches it. */
+/** Numbers a square: from its middle to its lamp's globe along x and z, the globe's height, and the lamp's size, 0 where none reaches it. */
 const NUMBERS = 4;
 
 /** What every shader reads: the grid (an empty square until a course has lamps), and its low corner (x, z), its squares a metre and how strongly the lamps shine (0 by day and on a phone, whose lamps keep their painted pools). */
@@ -43,16 +43,18 @@ export class StreetLamps {
   constructor(heads: ReadonlyMap<number, LampHead>) {
     this.heads = heads;
     let [lowX, highX, lowZ, highZ] = [Infinity, -Infinity, Infinity, -Infinity];
-    for (const { x, z } of heads.values()) {
+    let largest = 0;
+    for (const { x, z, size } of heads.values()) {
+      largest = Math.max(largest, size);
       lowX = Math.min(lowX, x);
       highX = Math.max(highX, x);
       lowZ = Math.min(lowZ, z);
       highZ = Math.max(highZ, z);
     }
-    const reach = 2 * STREET_LAMP.reach;
-    this.square = Math.max(SQUARE, (Math.max(highX - lowX, highZ - lowZ) + reach) / (MOST_SQUARES - 2));
+    const reach = largest * STREET_LAMP.reach;
+    this.square = Math.max(SQUARE, (Math.max(highX - lowX, highZ - lowZ) + 2 * reach) / (MOST_SQUARES - 2));
     // A square of night all round: a fragment off the grid reads its edge.
-    const margin = STREET_LAMP.reach + this.square;
+    const margin = reach + this.square;
     this.lowX = Math.fround(lowX - margin);
     this.lowZ = Math.fround(lowZ - margin);
     this.columns = Math.ceil((highX + margin - this.lowX) / this.square) + 1;
@@ -82,28 +84,28 @@ export class StreetLamps {
     return low + (square + 0.5) * this.square;
   }
 
-  /** Every square takes the nearest unbroken lamp that reaches any of it. */
+  /** Every square takes the unbroken lamp that reaches any of it and is nearest, for its size. */
   private relight(): void {
     const { data, square, columns, rows } = this;
     data.fill(0);
     const nearest = new Float32Array(columns * rows).fill(Infinity);
-    const lit = STREET_LAMP.reach + square;
-    for (const [index, { x, y, z }] of this.heads) {
+    for (const [index, { x, y, z, size }] of this.heads) {
       if (this.broken.has(index)) continue;
+      const lit = size * STREET_LAMP.reach + square;
       const lastRow = Math.floor((z + lit - this.lowZ) / square);
       const lastColumn = Math.floor((x + lit - this.lowX) / square);
       for (let row = Math.max(0, Math.floor((z - lit - this.lowZ) / square)); row <= Math.min(rows - 1, lastRow); row++) {
         for (let column = Math.max(0, Math.floor((x - lit - this.lowX) / square)); column <= Math.min(columns - 1, lastColumn); column++) {
           const dx = x - this.middle(this.lowX, column);
           const dz = z - this.middle(this.lowZ, row);
-          const far = dx * dx + dz * dz;
+          const far = (dx * dx + dz * dz) / (size * size);
           const at = row * columns + column;
-          if (far > lit * lit || far >= nearest[at]!) continue;
+          if (far * size * size > lit * lit || far >= nearest[at]!) continue;
           nearest[at] = far;
           data[NUMBERS * at] = THREE.DataUtils.toHalfFloat(dx);
           data[NUMBERS * at + 1] = THREE.DataUtils.toHalfFloat(y);
           data[NUMBERS * at + 2] = THREE.DataUtils.toHalfFloat(dz);
-          data[NUMBERS * at + 3] = THREE.DataUtils.toHalfFloat(1);
+          data[NUMBERS * at + 3] = THREE.DataUtils.toHalfFloat(size);
         }
       }
     }
@@ -131,7 +133,7 @@ if (streetLampGround.w > 0.0) {
   vec4 lampHead = texelFetch(streetLampGrid, clamp(ivec2(lampSquare), ivec2(0), textureSize(streetLampGrid, 0) - 1), 0);
   if (lampHead.w > 0.0) {
     vec2 lampMiddle = streetLampGround.xy + (lampSquare + 0.5) / streetLampGround.z;
-    vec3 lampAway = vec3(lampMiddle.x, 0.0, lampMiddle.y) + lampHead.xyz - lampSpot;
+    vec3 lampAway = (vec3(lampMiddle.x, 0.0, lampMiddle.y) + lampHead.xyz - lampSpot) / lampHead.w;
     float lampFar = dot(lampAway, lampAway);
     float lampFades = max(0.0, 1.0 - lampFar / ${glslFloat(STREET_LAMP.reach ** 2)});
     IncidentLight lampLight;

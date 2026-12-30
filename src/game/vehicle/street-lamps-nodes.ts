@@ -29,7 +29,7 @@ class StreetLampLightNode extends AnalyticLightNode<StreetLampLight> {
       const head = grid.load(ivec2(clamp(square, vec2(0), last))).toVar();
       If(head.w.greaterThan(0), () => {
         const middle = ground.xy.add(square.add(0.5).div(ground.z));
-        const away = vec3(middle.x, 0, middle.y).add(head.xyz).sub(spot).toVar();
+        const away = vec3(middle.x, 0, middle.y).add(head.xyz).sub(spot).div(head.w).toVar();
         const far = dot(away, away).toVar();
         const fades = max(0, float(1).sub(far.div(STREET_LAMP.reach ** 2)));
         const lightColor = vec3(...STREET_LAMP.colour).mul(ground.w.mul(STREET_LAMP.candela).mul(fades).mul(fades).div(far.add(STREET_LAMP.soft))).toVar();
