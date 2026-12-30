@@ -3,6 +3,9 @@ import { QUIET_HZ } from "../kernel/constants.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { applyDrive, idleDrive } from "../vehicle/car-drive.ts";
 import { makeCar } from "../vehicle/ground-probe.test-util.ts";
+import { blankAiCar } from "../ai/derby-ai.ts";
+import { PoliceBrain } from "../ai/police.ts";
+import { RaceBrain } from "../ai/race-ai.ts";
 import { setGround } from "./ground.ts";
 import { course, makeWorld, raceOnce } from "./race-world.test-util.ts";
 
@@ -67,6 +70,21 @@ describe("given the stunt course, whose road runs through a tunnel", () => {
     stunt.ground().setFrost(0, 1);
     expect(stopsFrom(middle), "in the tunnel (m)").toBeCloseTo(dry.inside, 6);
     expect(stopsFrom(start), "outside (m)").toBeGreaterThan(1.5 * dry.outside);
+  });
+
+  // mutation: sed -i 's/ground.isUnderRoof(self.x, self.z) ? surf : roadNow(surf);/roadNow(surf);/' src/game/ai/cop-brain.ts
+  it("when snow lies on it, then a patrol car's driver turns the wheel in the tunnel as in the dry and outside counts on less", () => {
+    setGround(stunt.ground());
+    const police = new PoliceBrain(stunt, new RaceBrain(stunt, 1), 1, 1, 7);
+    const turnsAt = (k: number): number => {
+      const self = { ...blankAiCar(1), x: path.x[k]!, y: path.y[k]!, z: path.z[k]!, vx: path.tx[k]! * 20, vz: path.tz[k]! * 20 };
+      police.think(self, [blankAiCar(0), self], SLICE);
+      return police["turnMax"];
+    };
+    const dry = { inside: turnsAt(middle), outside: turnsAt(40) };
+    stunt.ground().setFrost(0, 1);
+    expect(turnsAt(middle), "in the tunnel (rad/s)").toBe(dry.inside);
+    expect(turnsAt(40), "outside (rad/s)").toBeLessThan(0.8 * dry.outside);
   });
 
   // mutation: sed -i 's/  return path.tunnel\[k\] === 1 ? surf : roadNow(surf);/  return surf;/' src/game/ai/race-ai.ts

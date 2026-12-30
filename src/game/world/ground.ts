@@ -50,6 +50,11 @@ export class Ground extends Surface {
   ice = 0;
   snow = 0;
 
+  /** Whether a roof keeps rain and snow off the ground at (x, z). */
+  isUnderRoof(_x: number, _z: number): boolean {
+    return false;
+  }
+
   /** It is glazed and snowed over by this much (0 to 1; both 0: dry again, to the bit), the worse of the two: the best grip goes first, and mud under ice is no worse than ice. */
   setFrost(ice: number, snow: number): void {
     this.ice = ice;

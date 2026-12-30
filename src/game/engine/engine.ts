@@ -262,12 +262,11 @@ export class CrashEngine extends EngineGarage {
     setCarCount: (n) => (this.race.active || this.derbyMode || this.net.client ? this.ensureCars(n) : this.setCarCount(n)),
     matchCar: (i, style, cls) => this.matchCar(i, style, cls),
     setRealism: (v) => this.setRealism(v),
-    weather: () => WEATHER_CHOICES.indexOf(this.weather),
+    weather: () => WEATHER_CHOICES.indexOf(this.courseWeatherNow()),
     setWeather: (code) => {
       const choice = WEATHER_CHOICES[code];
-      // The city's guest reads his host's pick in its log and keeps his own for when he plays alone.
-      if (choice === undefined || this.showOpenWorld) return;
-      this.weather = choice;
+      if (choice === undefined) return;
+      this.hostWeather = choice;
       this.emitHud();
     },
     phase: () => this.clock.phase,
@@ -884,6 +883,8 @@ export class CrashEngine extends EngineGarage {
 
   /** The weather, drawn and heard. */
   private readonly weatherArt: EngineWeather;
+  /** The host's pick as this guest was last told it, kept beside his own (`weather`). */
+  private hostWeather: WeatherChoice = "auto";
   private readonly courseWeather = new CourseWeather({
     draw: (now) => this.weatherArt.draw(now, () => this.coverOf(this.derbyMode ? null : this.race.course)),
     clear: () => this.weatherArt.clear(),
@@ -1389,7 +1390,12 @@ export class CrashEngine extends EngineGarage {
   }
 
   protected override weatherShown(): WeatherChoice {
-    return this.showOpenWorld && this.net.client ? this.openWorld.roomWeather() : this.weather;
+    return this.showOpenWorld && this.net.client ? this.openWorld.roomWeather() : this.courseWeatherNow();
+  }
+
+  /** The weather over a course or the derby: his own pick, or as a guest his host's. */
+  private courseWeatherNow(): WeatherChoice {
+    return this.net.client ? this.hostWeather : this.weather;
   }
 
   /** What the rain falls on: a course's ground and roofs, or (null) the derby's arena. */
@@ -1397,9 +1403,10 @@ export class CrashEngine extends EngineGarage {
     return course === null ? openCover(this.derbyGround, DERBY_RADIUS + ROUND_ARENA) : courseCover(course, this.race.props);
   }
 
-  /** Before the cars are stepped: the weather over the race course or the derby in play; the city has its own (`OpenWorldWeather`), the other scenes none. */
+  /** Before the cars are stepped: the weather over the race course or the derby in play; the city has its own (`OpenWorldWeather`), the other scenes none. Whichever is left clears the sky first: both draw with `weatherArt`. */
   private weatherFrame(wallDt: number): void {
-    if (this.derbyMode || (this.race.active && !this.showOpenWorld)) this.courseWeather.frame(this.weather, this.highlights.weather, wallDt);
+    if (!this.showOpenWorld) this.openWorld.stopWeather();
+    if (this.derbyMode || (this.race.active && !this.showOpenWorld)) this.courseWeather.frame(this.courseWeatherNow(), this.highlights.weather, wallDt);
     else this.courseWeather.stop();
   }
 

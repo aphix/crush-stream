@@ -5,6 +5,8 @@ import { mix, unit } from "../scenery-field.ts";
 /** What the player may pick; a choice's place in the list is its code on the wire, so new ones go at the end. */
 export const WEATHER_CHOICES = ["auto", "clear", "rain", "storm", "fog", "sleet", "ice", "snow"] as const;
 export type WeatherChoice = (typeof WEATHER_CHOICES)[number];
+/** What a course's setup offers: its clear sky is `auto`, which leaves the city its own weather. */
+export const COURSE_WEATHERS = WEATHER_CHOICES.filter((choice) => choice !== "clear");
 
 /** Shares, 0 to 1. `rain`: how hard anything falls, `flakes` how much of it is snow; `cover`: clouds, overcast at 1; `wet`: the water on the ground, frozen or not, `ice` what of it is a glaze; `snow`: what lies; `cold`: 1 the coldest night of the coldest day. */
 export type Weather = { rain: number; flakes: number; storm: number; fog: number; cover: number; wind: number; wet: number; ice: number; snow: number; cold: number };

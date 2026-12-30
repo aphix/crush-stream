@@ -6,6 +6,7 @@ import { TIME_OF_DAY } from "../match/types.ts";
 import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
 import { TRACK_ID } from "../world/constants.ts";
 import { activeGround, setGround } from "../world/ground.ts";
+import { WEATHER_CHOICES } from "../world/openworld/weather.ts";
 import type { CrashEngine } from "./engine.ts";
 import { bootEngine, runSeconds, stubBrowser } from "./engine-headless.test-util.ts";
 
@@ -43,6 +44,41 @@ describe("given the real engine", () => {
     expect([course.slick, activeGround().slick], "the course's grip and the fleet's").toEqual([1, 1]);
     expect(isFalling(), "snow over the fleet").toBe(false);
     expect(MATERIAL_SNOW.value, "snow on the fleet's floor").toBe(0);
+  });
+
+  // mutation: sed -i '/^    if (!this.showOpenWorld) this.openWorld.stopWeather();/d' src/game/engine/engine.ts
+  it("when the city lies in snow and he goes straight to a course that the pick follows him to, then it snows there too, on the ground and in the air, twenty seconds on", () => {
+    engine.setWeather("snow");
+    engine["setScene"]("openworld");
+    runSeconds(engine, 1);
+    expect([isFalling(), MATERIAL_SNOW.value], "control: snow over the city").toEqual([true, 1]);
+    engine["setScene"]("race");
+    runSeconds(engine, 20);
+    expect([engine["race"].active, engine.showOpenWorld], "control: on a course").toEqual([true, false]);
+    expect([isFalling(), MATERIAL_SNOW.value], "snow over the course").toEqual([true, 1]);
+    engine["setScene"]("fleet");
+    runSeconds(engine, 0.1);
+  });
+
+  // mutation: sed -i 's/      this.hostWeather = choice;/      this.weather = choice;/' src/game/engine/engine.ts
+  it("when a guest is told his host's snow on a course, then the menu shows it and the course grips by it; alone again he has his own pick back", () => {
+    engine.setWeather("rain");
+    engine["setScene"]("race");
+    const { net } = engine;
+    const { role } = net;
+    Object.defineProperty(net, "role", { value: "client", configurable: true, writable: true });
+    try {
+      net["game"].setWeather(WEATHER_CHOICES.indexOf("snow"));
+      expect(WEATHER_CHOICES[net["game"].weather()], "what the room plays in").toBe("snow");
+      engine["weatherFrame"](1 / 60);
+      expect([engine["weatherShown"](), activeGround().slick], "shown, and its grip").toEqual(["snow", 0.35]);
+    } finally {
+      Object.defineProperty(net, "role", { value: role, configurable: true, writable: true });
+    }
+    engine["weatherFrame"](1 / 60);
+    expect([engine["weatherShown"](), activeGround().slick], "alone again").toEqual(["rain", 1]);
+    engine["setScene"]("fleet");
+    runSeconds(engine, 0.1);
   });
 
   // mutation: sed -i 's/    if (this.derbyMode || (this.race.active/    if ((this.race.active/' src/game/engine/engine.ts

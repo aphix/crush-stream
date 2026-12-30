@@ -234,10 +234,11 @@ and the derby; `auto`, with no clock to go by, is clear. Clear, nothing of it is
 
 - **Grip.** Only what is frozen changes the driving: `Ground.setFrost` caps every surface at 0.35 under snow, 0.25 under ice. A tunnel's floor stays dry (`TrackGround.roofOver`, `Surface.roofed`), to the wheels and
   to the eye (its ribbons and markings are meshes of their own that take no wet or snow). Rain and storm are for the eye and the ear, as in the city.
-- **AI drivers** read the same ground (`ai/road-grip.ts`): corner speeds by the grip that is left, braking points by the brake that is left, of which a racer counts on `WARY` (0.7): counting on all of it, a field on snow ran into one
+- **AI racers, traffic and police** read the same ground (`ai/road-grip.ts`): corner speeds by the grip that is left, braking points by the brake that is left, of which a racer counts on `WARY` (0.7): counting on all of it, a field on snow ran into one
   another's tails. A field of eight on the stunt course takes about a third longer in snow than in the dry.
+  A derby's drivers plan nothing for it and need not: in three heats of eight they met 21 times a minute in the dry, 26 in snow and 33 on ice, and stood still for less of it (44, 33 and 29 %).
 - **Drawn** by the city's code (`EngineWeather`) over a picture of the course from above (`courseCover`: its ground, decks and tunnel roofs, its lamps), so rain and flakes land on hills and stay out of tunnels.
-- **Rooms and clips.** Every snapshot carries the host's pick, so a guest drives and sees the same. A clip carries the weather it was recorded in, and `ClipSim` lays its snow on the ground for the steps it runs and takes it up again;
+- **Rooms and clips.** Every snapshot carries the host's pick, so a guest drives and sees the same; his own pick waits for when he plays alone. A clip carries the weather it was recorded in, and `ClipSim` lays its snow on the ground for the steps it runs and takes it up again;
   a clip that spans a change of weather is not filed.
 
 ## AI difficulty (`ai/constants.ts`, `ai/plan-clock.ts`)

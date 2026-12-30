@@ -333,7 +333,9 @@ export abstract class CopBrain {
     this.driven = false;
     const cls = this.cls[self.id]!;
     const speed = hypot2(self.vx, self.vz);
-    this.surf = roadNow(SURFACES[this.track.ground().surfaceAtPoint(self)]);
+    const ground = this.track.ground();
+    const surf = SURFACES[ground.surfaceAtPoint(self)];
+    this.surf = ground.isUnderRoof(self.x, self.z) ? surf : roadNow(surf);
     this.turnMax = turnRate(cls, speed, this.surf);
     const out = this.drive(self, cars, dt);
     if (this.driven) {

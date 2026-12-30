@@ -790,6 +790,10 @@ export class TrackGround extends Ground {
     }
   }
 
+  override isUnderRoof(x: number, z: number): boolean {
+    return this.roofed.length > 0 && this.roofed[Math.round((z - this.minZ) / CELL) * this.nx + Math.round((x - this.minX) / CELL)] === 1;
+  }
+
   /** Base terrain: gaussian hills over y = 0, less the pits. */
   base(x: number, z: number): number {
     let h = 0;
