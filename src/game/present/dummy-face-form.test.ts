@@ -4,14 +4,14 @@ import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { restFits } from "./dummy-fit.ts";
 import { ringCorner } from "./dummy-loft.ts";
 import { BUILD, KINDS_ATTRIBUTE, ROLE, SHORT_SLEEVES } from "./dummy-rig.ts";
-import { standingVertices } from "./dummy-vertex.test-util.ts";
+import { drawnUnderSkull, standingVertices } from "./dummy-vertex.test-util.ts";
 import { wearFor } from "./dummy-wear.ts";
 
 const PLAIN: DriverLook = { woman: false, shirt: 1, pants: 1, hair: 1, hat: null, mustache: false, who: 77 };
 /** The heaviest of the crowd's builds as a look's marks have it. */
 const HEAVY = 7;
 
-/** The face of whoever wears `look` as drawn (m): its half width at the cheekbones and at the jaw, and the head from chin to crown. */
+/** The face of whoever wears `look` as drawn (m): its half width at the cheekbones and at the jaw, and the head from chin to the skull's crown. */
 function faceOf(look: DriverLook): { cheekbones: number; jaw: number; tall: number } {
   const { mesh, read } = standingVertices(look);
   const rest = mesh.geometry.getAttribute("position");
@@ -20,7 +20,7 @@ function faceOf(look: DriverLook): { cheekbones: number; jaw: number; tall: numb
     const [x, y, z] = [rest.getX(vertex), rest.getY(vertex), rest.getZ(vertex)];
     if (y < 1.5) continue;
     const [across, up] = read(vertex)("transformed") as number[];
-    crown = Math.max(crown, up!);
+    crown = Math.max(crown, up! + drawnUnderSkull(mesh, vertex));
     if (x === 0 && y < 1.53 && z > 0.09) chin = Math.min(chin, up!);
     if (z > 0.02 && y > 1.6 && y < 1.64) cheekbones = Math.max(cheekbones, across!);
     if (z > 0.02 && y > 1.535 && y < 1.565) jaw = Math.max(jaw, across!);

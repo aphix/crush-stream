@@ -895,11 +895,19 @@ export class CrashEngine extends EngineGarage {
     this.aimMirror();
   }
 
-  /** WebGPU: the street for the watched car's paint, chrome and glass, where the tier mirrors it. A phone's High keeps the sky alone: the mirror's quarter of a millisecond is a desktop's. */
+  /** WebGPU: the street for paint, chrome, glass and wet ground, where the tier mirrors it. A phone's High keeps the sky alone: the mirror's quarter of a millisecond is a desktop's. */
   private aimMirror(): void {
     const { tier } = this.cine;
     const shown = tier === "ultra" || (tier === "high" && !this.stage.phone);
-    this.webgpu?.mirror.aim(this.reflections ? this.race.courseGroup : null, this.watchedCar()?.group.position ?? null, shown);
+    this.webgpu?.mirror.aim(this.reflections ? this.race.courseGroup : null, this.mirrorFocus(), shown);
+  }
+
+  /** The ground under what the shot shows: a street mirrored from anywhere else, as from the parked car of a player on foot, shows houses that do not stand there. Null: a reel between two clips. */
+  private mirrorFocus(): THREE.Vector3 | null {
+    if (this.highlights.playing) return this.watchedCar()?.group.position ?? null;
+    const { x, y, z } = this.shadeFocus();
+    const floor = activeGround().heightAt(x, z, y);
+    return _p.set(x, floor === NO_FLOOR ? y : floor, z);
   }
 
   /** The open world's dummies' world as the bodies see it, shared by the bodies and the walker's host drag. */
