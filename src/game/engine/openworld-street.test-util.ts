@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { CAR_COP } from "../ai/openworld-crime/crime-constants.ts";
 import { ageOf } from "../ai/civilians/civilian-state.ts";
 import { isFreePerson } from "../ai/civilians/society-reactions.ts";
 import type { DrivenCar } from "../ai/openworld-traffic/mover-fleet.ts";
@@ -14,6 +15,23 @@ const LEASE_WAIT_S = 8;
 const GROWN_UP = 18;
 /** The hour a car sets out about town at: before six nobody has time for the round, and its driver would have no name. */
 const ABOUT_HOUR = 7;
+
+/** Sends a police car after the player, who is at (x, z), and nobody else: every foot cop is in the hospital. Its number, once it is out in the lane: one that still swings out of its space listens to nobody. */
+export function policeCarFor(rig: OnFootRig, x: number, z: number): number {
+  const scene = rig.engine["openWorld"]["law"]!["scene"];
+  const { cops, seconds } = scene.foot;
+  for (let cop = 0; cop < CAR_COP; cop++) cops.knockDown(cop, seconds + 1000);
+  const patrol = scene["patrol"]!;
+  const slot = patrol.enlist(x, z, seconds);
+  if (slot < 0) throw new Error("no police car to send");
+  const car = patrol.carIndexOf(slot);
+  const { exit } = rig.engine["openWorld"]["traffic"]!["driver"];
+  for (let waited = 0; waited < 2 || exit.isSwinging(car); waited += 0.5) {
+    if (waited > 20) throw new Error("the police car never came out of its space");
+    rig.run(0.5);
+  }
+  return car;
+}
 
 /**
  * A row's start: the player at the wheel of his own car, in a city made again from its seed. The rows of a file share one engine, and what one leaves behind is in the next one's way: a car whose driver got out stands there, out of the traffic's
