@@ -4,6 +4,7 @@
 // one is the user's pick, on every device class); a match keeps the tier and is not judged until 3 s after green. A
 // manual pick turns it off. Whether the device may host a public match is judged on the main thread's total, sim included.
 import type { FxTier } from "./engine-post.ts";
+import { deviceHint } from "./gpu-adapter.ts";
 import { CLIMB_OVERHEAD, climbFits, FRAME_BUDGET_MS, FrameWork, type Judge } from "./frame-work.ts";
 
 const SOFTWARE_GPU = /swiftshader|llvmpipe|softpipe|basic render/i;
@@ -18,6 +19,11 @@ export type DeviceClass = "desktop" | "mobile" | "software";
 export function deviceClass(renderer: string | null, pointerFine: boolean, uaMobile: boolean): DeviceClass {
   if (renderer === null || SOFTWARE_GPU.test(renderer)) return "software";
   return pointerFine && !uaMobile ? "desktop" : "mobile";
+}
+
+/** This page's class, drawn by the GPU `renderer`. */
+export function pageDeviceClass(renderer: string | null): DeviceClass {
+  return deviceClass(renderer, window.matchMedia("(pointer: fine)").matches, deviceHint("mobile") === true);
 }
 
 /** What `gl.RENDERER` says when the browser withholds the GPU (Chrome, a fingerprint-resistant Firefox). */

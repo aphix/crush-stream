@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { element } from "./engine-headless.test-util.ts";
+import { element, stubBrowser } from "./engine-headless.test-util.ts";
 import { WEBGPU_REFUSED } from "../kernel/renderer-kind.ts";
 import { openWebGpu } from "./engine-renderer.ts";
+
+stubBrowser();
 
 /** A browser whose adapter answers and whose device request does as `device` says. */
 function stubGpu(device: () => Promise<object>): void {

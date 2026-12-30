@@ -346,7 +346,10 @@ export class PostFX {
     this.glRenderer = glRendererOf(renderer);
     this.frame = frame;
     this.deviceRatio = deviceRatio;
-    if (frame !== null) frame.samplesOf = (kind) => nativeSamples(kind, deviceRatio, this.phone);
+    if (frame !== null) {
+      frame.samplesOf = (kind) => nativeSamples(kind, deviceRatio, this.phone);
+      frame.upscalerAtOnce = () => !this.phone;
+    }
     const blit = (frag: string, extra: Record<string, THREE.IUniform>, defines: Record<string, string> = {}) =>
       new THREE.ShaderMaterial({
         vertexShader: VERT,
@@ -432,6 +435,11 @@ export class PostFX {
   /** On the WebGPU frame: whether the scene is drawn at `fraction` of the canvas per side and upscaled to it; the WebGL path has no upscaler and ignores it. A switch only picks the pipeline that draws. */
   setRender(upscaled: boolean, fraction: number): void {
     this.frame?.setRender(upscaled, fraction);
+  }
+
+  /** On the WebGPU frame: the scale asked for is not the one drawn yet (`GpuFrame.preparing`). */
+  get preparing(): boolean {
+    return this.frame?.preparing ?? false;
   }
 
   /** The number of the upscaled WebGPU frame being drawn (`GpuFrame.motionFrame`); `NO_MOTION` on WebGL. */

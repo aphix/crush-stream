@@ -6,7 +6,7 @@ import { asNode, carLookOf, followed, perturbedNormal, type Rgb, type Scalar } f
 import { closedHand, flag, HeldValues, type Int, marked, personShaped, type RowReader, struckSideOf, youngMoved, type Vec2, type Vec4 } from "./dummy-body-nodes.ts";
 import { DECAL_FACE_AT, DECAL_FLAT, DECAL_H, DECAL_HALF_X, DECAL_HALF_Z, DECAL_NO_PAINT, DECAL_RAISE_STEP, DECAL_W, DECAL_Y, FABRIC, FABRIC_CONTRAST, FABRIC_ENV, FABRIC_MAP, FABRIC_RELIEF, FABRIC_ROUGHNESS, FABRIC_TILE } from "./dummy-cloth.ts";
 import { EYE_U } from "./dummy-head.ts";
-import { HAIR_LIES, LANE_FIRST, LOOSE_FLARE, LOOSE_INWARD } from "./dummy-jiggle.ts";
+import { HAIR_LIES, LANE_FIRST, LIES_INWARD, LOOSE_FLARE, LOOSE_INWARD } from "./dummy-jiggle.ts";
 import { PAINT_LOOK } from "./dummy-face-paint.ts";
 import { facedColour, faceNear, hairlineAt, paintedFace, partingAt, splashed, wrapAt, wrapTurnAt } from "./dummy-paint-nodes.ts";
 import { GLOVED_SHIFT } from "./dummy-dress.ts";
@@ -14,7 +14,7 @@ import { MARK } from "./dummy-person.ts";
 import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FACE_AT, FLAGS_AT, HEAD, KINDS_ATTRIBUTE, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, RIGHT_ARM, SHOULDER_JOINTS, TORSO, NORMAL_WOMAN_ATTRIBUTE, OPTIONAL, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, PRINT_ATTRIBUTE, ROLE, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SITE } from "./dummy-rig.ts";
 import { DOLL_DEPTH_NODE_PATCH, DOLL_LOOK, DOLL_NODE_PATCH, DOLL_SHADOW, dollInputsOf, SKIN_SSS } from "./dummy-shader.ts";
 import { FACE_RELIEF, faceReliefMap, PRINT_CELL, PRINT_CELLS, PRINT_TEXELS, printMap } from "./dummy-texture.ts";
-import { KNIT_PULL } from "./dummy-wear.ts";
+import { KNIT_PULL, UNDER_CAP } from "./dummy-wear.ts";
 import { RIM_LIGHT } from "./rim-light.ts";
 import { CLOSED_AT, HOLDING, LEAN_OUT_AT, LEAN_UP_AT } from "./hand-close.ts";
 
@@ -74,15 +74,25 @@ type Skinned = { position: Rgb; normal: Rgb; own: Rgb; held: HeldValues };
 
 /** How far a knitted cap's crown is pulled down over the head (`KNIT_PULL`, the GLSL of `dollSkin`); nothing at any other vertex. */
 function knitPull(shaped: Rgb, flags: Int): Rgb {
-  const { rim, high, drop, slant, wide, fold } = KNIT_PULL;
+  const { rim, high, drop, slant, stretch, fold } = KNIT_PULL;
   const isKnit = int(attribute(KINDS_ATTRIBUTE, "vec4").y.add(0.5)).bitAnd(CAPPED).notEqual(0).and(flags.bitAnd(PEAKED).equal(0));
   const low = clamp(float(1).sub(shaped.y.sub(rim).div(high)), 0, 1);
-  const wider = clamp(low.div(fold), 0, 1).mul(wide);
+  const wider = clamp(low.div(fold), 0, 1).mul(stretch);
   return asNode(select(isKnit, vec3(shaped.x.mul(wider), low.mul(shaped.z.mul(slant).sub(drop)), shaped.z.mul(wider)), vec3(0)), "vec3");
 }
 
+/** `dollTucked`: how much of the vertex at rest point `p` lies under the cap somebody wears, and how much the cap keeps it from swinging; the cap itself does neither. */
+function tuckedAt(p: Rgb, role: Int, flags: Int): Vec2 {
+  const { rim, drop, slant } = KNIT_PULL;
+  const isUnder = flags.bitAnd(CAPPED).notEqual(0).and(role.notEqual(ROLE.HAIR)).and(role.notEqual(ROLE.BRIM)).and(role.notEqual(ROLE.EYES));
+  const edge = select(flags.bitAnd(PEAKED).equal(0), p.z.mul(slant).add(rim - drop), float(rim));
+  const over = p.y.sub(edge);
+  const under = select(role.equal(ROLE.LOCKS), vec2(smoothstep(...UNDER_CAP.locks, over), smoothstep(...UNDER_CAP.held, over)), vec2(smoothstep(...UNDER_CAP.skin, over), 0));
+  return asNode(select(isUnder, under, vec2(0)), "vec2");
+}
+
 /** The rest point of the slot's build at the vertex, the hand that holds something closed round it, then moved as the slot's person is made. */
-function restOf(row: RowReader, slot: Int, held: HeldValues, { a, b, role, flags }: { a: Int; b: Int; role: Int; flags: Int }, wrapped: Scalar | null): Omit<Skinned, "held"> {
+function restOf(row: RowReader, slot: Int, held: HeldValues, { a, b, role, flags }: { a: Int; b: Int; role: Int; flags: Int }, wrapped: Scalar | null): Omit<Skinned, "held"> & { tucked: Vec2 } {
   const bones = attribute(BONES_ATTRIBUTE, "vec4");
   const [woman, portly] = [held.hold(marked(flags, BUILD.WOMAN)), held.hold(marked(flags, BUILD.PORTLY))];
   const built = held.hold(asNode(select(woman, attribute(SHAPE_WOMAN_ATTRIBUTE, "vec4").xyz, select(portly, attribute(SHAPE_PORTLY_ATTRIBUTE, "vec4").xyz, positionGeometry)), "vec3"));
@@ -97,8 +107,10 @@ function restOf(row: RowReader, slot: Int, held: HeldValues, { a, b, role, flags
   const own = held.hold(asNode(select(holds, closed.position, shaped), "vec3"));
   const normal = held.hold(asNode(select(holds, closed.normal, shapedNormal), "vec3"));
   const word = held.hold(asNode(int(person.w.add(0.5)), "int"));
-  const position = held.hold(personShaped(held, { p: own, n: normal, role, a, b, w: bones.z, wrapped }, person, row(FACE_AT, slot).z, word, woman));
-  return { position, normal, own };
+  const tucked = held.hold(tuckedAt(built, role, flags));
+  const tuck = vec3(0, UNDER_CAP.y, UNDER_CAP.z).sub(built).mul(tucked.x).mul(UNDER_CAP.inward).mul(moved.size);
+  const position = held.hold(asNode(personShaped(held, { p: own, n: normal, role, a, b, w: bones.z, wrapped }, person, row(FACE_AT, slot).z, word, woman).add(tuck), "vec3"));
+  return { position, normal, own, tucked };
 }
 
 /** `dollSway`. A lane of 0 names a site too, and takes none of it. */
@@ -107,7 +119,8 @@ function swayOf(row: RowReader, slot: Int, held: HeldValues, first: number, lane
   const site = pairs.add(first);
   const lag = held.hold(row(asNode(site.add(ORBS_AT), "int"), slot));
   const outward = held.hold(asNode(rest.xz.div(max(length(rest.xz), 0.0001)), "vec2"));
-  const push = select(site.equal(SITE.HAIR).or(site.equal(SITE.HEM)), max(lag.y, 0).mul(LOOSE_FLARE).sub(min(dot(lag.xz, outward), 0).mul(1 - LOOSE_INWARD)), 0);
+  const kept = float(1 - LOOSE_INWARD).sub(select(site.equal(SITE.HAIR), row(ORBS_AT + SITE.HEM, slot).w.mul(LIES_INWARD), 0));
+  const push = select(site.equal(SITE.HAIR).or(site.equal(SITE.HEM)), max(lag.y, 0).mul(LOOSE_FLARE).sub(min(dot(lag.xz, outward), 0).mul(kept)), 0);
   return asNode(lag.xyz.add(vec3(outward.x, 0, outward.y).mul(push)).mul(lane.sub(float(pairs.mul(2)))), "vec3");
 }
 
@@ -133,7 +146,7 @@ function skinnedFrom(row: RowReader, slot: Int, wrapped: Scalar | null = null): 
   const rounded = (value: Scalar): Int => held.hold(asNode(int(value.add(0.5)), "int"));
   const flagged = held.hold(row(FLAGS_AT, slot));
   const [a, b, flags, role] = [rounded(bones.x), rounded(bones.y), rounded(flagged.x), rounded(roleKind.x)];
-  const { position: shaped, normal: shapedNormal, own } = restOf(row, slot, held, { a, b, role, flags }, wrapped);
+  const { position: shaped, normal: shapedNormal, own, tucked } = restOf(row, slot, held, { a, b, role, flags }, wrapped);
   const cuts = row(CUTS_AT, slot);
   const hung = select(marked(flags, BUILD.PORTLY), vec2(shapePortly.w, normalPortly.w), vec2(shapeWoman.w, normalWoman.w));
   const hangs = select(role.equal(ROLE.ARM), flagged.z.mul(step(cuts.x, positionGeometry.y)), select(role.equal(ROLE.LEGS), flagged.w.mul(step(cuts.y, positionGeometry.y)), flagged.z));
@@ -159,8 +172,9 @@ function skinnedFrom(row: RowReader, slot: Int, wrapped: Scalar | null = null): 
   const turned = row(0, slot).xyz.add(turnBy(qt, joint)).add(turnBy(qm, rest.sub(joint)));
   const corrected = held.hold(blends.and(share.greaterThan(0)));
   const sway = turnBy(qt, swayOf(row, slot, held, LANE_FIRST[0], roleKind.z, rest).add(swayOf(row, slot, held, LANE_FIRST[1], roleKind.w, rest)));
-  const swayed = held.hold(asNode(select(corrected, mix(plainPosition, turned, share), plainPosition).add(sway), "vec3"));
-  const position = select(shown, hairLies(row, slot, held, swayed, roleKind.z, rest), vec3(0));
+  const still = held.hold(asNode(select(corrected, mix(plainPosition, turned, share), plainPosition), "vec3"));
+  const swayed = held.hold(asNode(still.add(sway), "vec3"));
+  const position = select(shown, mix(hairLies(row, slot, held, swayed, roleKind.z, rest), still, tucked.y), vec3(0));
   const normal = select(corrected, normalize(mix(plainNormal, turnBy(qm, shapedNormal), share)), plainNormal);
   return { position: asNode(position, "vec3"), normal: asNode(normal, "vec3"), own, held };
 }
