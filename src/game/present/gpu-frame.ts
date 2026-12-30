@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { Upscaler } from "@pmndrs/upscaler";
 import type { WebGPURenderer } from "three/webgpu";
 import { NO_MOTION } from "../vehicle/seat-motion.ts";
+import type { GpuTrail } from "./gpu-trail.ts";
 import type { OtherLook } from "./look-chains.ts";
 import type { StreetMirror } from "./street-mirror.ts";
 
@@ -89,14 +90,14 @@ export class PostDrive {
 
 /** Builds the pipeline for `scene` seen by `camera`, its scene pass with `samples` of MSAA, upscaling from `fraction` of the canvas per side when `upscaled`, with the post chain `kind`, whose strengths it reads from `drive`. */
 type PipelineMaker = (scene: THREE.Scene, camera: THREE.Camera, upscaled: boolean, fraction: number, samples: number, kind: PostKind, drive: PostDrive) => FramePipeline;
-/** The adapter's name (what `deviceClass` reads in place of a GL renderer string) and the device already requested from it, so the renderer never takes a canvas context of its own to fall back on. */
-export type GpuDevice = { name: string; device: { destroy(): void } };
+/** The adapter's name (what `deviceClass` reads in place of a GL renderer string) and the device already requested from it, so the renderer never takes a canvas context of its own to fall back on. `trail`: what this run has done so far. */
+export type GpuDevice = { name: string; device: { destroy(): void }; trail: GpuTrail };
 
 /** What the browser said of a lost device: its message and its reason (null when it gave none). */
 export type DeviceLoss = { message: string; reason: string | null };
 
 /** A booted WebGPU renderer, its frame, the adapter's name (what `deviceClass` reads in place of a GL renderer string), whether its render passes are timed (the device has `timestamp-query`), how to hear that its device was lost, its PMREM prefilter for the outdoor environments, and how to free it all, the device too. */
-export type WebGpuBoot = { renderer: WebGPURenderer; frame: GpuFrame; mirror: StreetMirror; adapterName: string; timed: boolean; onLost(listener: (loss: DeviceLoss) => void): void; prefilter(equirect: THREE.Texture): THREE.Texture; dispose(): Promise<void> };
+export type WebGpuBoot = { renderer: WebGPURenderer; frame: GpuFrame; mirror: StreetMirror; trail: GpuTrail; adapterName: string; timed: boolean; onLost(listener: (loss: DeviceLoss) => void): void; prefilter(equirect: THREE.Texture): THREE.Texture; dispose(): Promise<void> };
 
 /** A pipeline, the MSAA samples of its scene pass and the post chain it last ran. */
 type Kept = { pipeline: FramePipeline; samples: number; kind: PostKind };

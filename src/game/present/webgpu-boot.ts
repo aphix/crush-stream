@@ -8,6 +8,7 @@ import { applyNodePatches, hasUnportedHook } from "../vehicle/material-seam.ts";
 import { GpuFrame, PostChains, type DeviceLoss, type FramePipeline, type GpuDevice, type PostDrive, type PostKind, type WebGpuBoot } from "./gpu-frame.ts";
 import { effectsAsked, type FrameEffects } from "./frame-effects.ts";
 import { measureGpuCost } from "./gpu-cost.ts";
+import { MAKE_TEXTURE, type GpuTrail } from "./gpu-trail.ts";
 import { sendAttributesOnChange, sendUniformsOnChange } from "./gpu-writes.ts";
 import { LookChains } from "./look-chains.ts";
 import { environmentPrefilter } from "./look-env-gpu.ts";
@@ -200,6 +201,12 @@ export function watchDeviceLoss(renderer: WebGPURenderer): (listener: (loss: Dev
   };
 }
 
+/** Every compile of `renderer` tells `trail` how far it is. */
+function followCompiles(renderer: WebGPURenderer, trail: GpuTrail): void {
+  const compile = renderer.compileAsync.bind(renderer);
+  renderer.compileAsync = (scene, camera, targetScene) => compile(scene, camera, targetScene, ({ loaded, total }) => trail.compiled(loaded, total));
+}
+
 /** The method of three's renderer that lists one draw for the compile under way. */
 const LIST_DRAW = "_createObjectPipeline";
 
@@ -233,9 +240,9 @@ export function endableCompiles(renderer: WebGPURenderer): () => void {
 export function backAttachments(device: GpuDevice["device"]): void {
   const usage: unknown = Reflect.get(globalThis, "GPUTextureUsage");
   const transient: unknown = typeof usage === "object" && usage !== null ? Reflect.get(usage, "TRANSIENT_ATTACHMENT") : undefined;
-  const make: unknown = Reflect.get(device, "createTexture");
+  const make: unknown = Reflect.get(device, MAKE_TEXTURE);
   if (!String(navigator.vendor).startsWith("Apple") || typeof transient !== "number" || typeof make !== "function") return;
-  Object.assign(device, { createTexture: (descriptor: { usage: number }) => Reflect.apply(make, device, [{ ...descriptor, usage: descriptor.usage & ~transient }]) });
+  Object.assign(device, { [MAKE_TEXTURE]: (descriptor: { usage: number }) => Reflect.apply(make, device, [{ ...descriptor, usage: descriptor.usage & ~transient }]) });
 }
 
 /** Where a page drawn by WebGPU keeps its cost table's reader (`measureGpuCost`). */
@@ -251,6 +258,10 @@ export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Pro
   const renderer = new WebGPURenderer({ canvas, antialias: false, alpha: false, trackTimestamp: true, device: gpu.device });
   // Before three is ready: the device was asked for before this code was loaded, and three only logs a loss nobody took over.
   const onLost = watchDeviceLoss(renderer);
+  const { trail } = gpu;
+  onLost((loss) => trail.lost(loss));
+  followCompiles(renderer, trail);
+  trail.at("starting three");
   await renderer.init();
   if (!(renderer.backend instanceof WebGPUBackend)) throw new Error("three chose a backend other than WebGPU's on a WebGPU device");
   renderer.setClearColor(CLEAR_COLOR, 1);
@@ -273,6 +284,7 @@ export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Pro
   const readCost = (frames = 120): ReturnType<typeof measureGpuCost> => measureGpuCost(renderer, frame, frames);
   Reflect.set(window, COST_READER, readCost);
   const dispose = once(async () => {
+    trail.freed();
     if (Reflect.get(window, COST_READER) === readCost) Reflect.deleteProperty(window, COST_READER);
     endCompiles();
     await frame.end();
@@ -287,5 +299,5 @@ export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Pro
   // three drops its timestamp queries when the device lacks `timestamp-query`, and every resolve then answers nothing.
   const timed = Reflect.get(renderer.backend, "trackTimestamp") === true;
   if (!timed) console.warn(`WebGPU: ${gpu.name} has no timestamp-query, so a frame's GPU time is not measured and Auto Scale judges the GPU from the frame interval`);
-  return { renderer, frame, mirror: drawing.mirror, adapterName: gpu.name, timed, onLost, prefilter: environmentPrefilter(renderer), dispose };
+  return { renderer, frame, mirror: drawing.mirror, trail, adapterName: gpu.name, timed, onLost, prefilter: environmentPrefilter(renderer), dispose };
 }

@@ -2560,6 +2560,7 @@ export class CrashEngine extends EngineGarage {
       this.cine.render(this.scene, this.camera, wallDt, this.markFocus());
       this.carFades.takeBack(this.live());
       this.frameDrawn();
+      this.webgpu?.trail.frame(wallDt, this.cine.tier);
     }
     this.renderMs = performance.now() - drawAt;
     this.tierWorkMs = takeTierWork();
