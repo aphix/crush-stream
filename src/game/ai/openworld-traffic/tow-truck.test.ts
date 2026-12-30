@@ -17,8 +17,12 @@ const APART = 4.6;
 /** A game hour is a minute: what a car in a lane may stand, and the longest way there and home. */
 const IN_LANE_S = 60;
 const TRIP_S = 420;
-/** The truck's phase on the road home. */
+/** The truck's phases on the way to a car and on the road home. */
+const COMING = 2;
+const HOOKS = 3;
 const HOMING = 4;
+/** A car that has turned back is no farther (rad) than this off the line of the street (`TurnBack`). */
+const ROUND = 0.5;
 const LANE_SPOT = { x: -52, z: 37.15, yaw: 1.2 } as const;
 const PARK_SPOT = { x: 24, z: 12, yaw: 0.6 } as const;
 const PARK_SPOT_2 = { x: 40, z: -8, yaw: 0.6 } as const;
@@ -293,6 +297,41 @@ describe("given a wreck in a lane, and a car parked in the space the tow truck w
     expect(standing[goal], "what stands there").toBe(STANDING.none);
     standing.fill(STANDING.kerb);
     expect(city.tow["spotPast"](id), "with every space full").toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe("given a wreck in a crossing that shuts the street the tow truck comes along", () => {
+  /** How long (s) until the truck stops to let its hook down for it, how many spaces it made for till then, and how far (rad) it is off the line of a street as it does. */
+  function hooking() {
+    const { city, id } = cityWith("traffic");
+    city.wreck(id, { x: 66, z: 35, yaw: 0.2 });
+    city.field.cars[0]!.stand(66, 75, 0);
+    city.tow["watch"]();
+    city.tow["from"][id] = city.clock.seconds - 2 * IN_LANE_S;
+    const movers = city.traffic["movers"];
+    const { back } = movers["driver"];
+    const spaces = new Set<number>();
+    let hasTurned = false;
+    const seconds = city.run(TRIP_S, () => {
+      if (city.tow.phase === COMING) spaces.add(movers.spotOf(city.tow.carIndex));
+      hasTurned ||= city.tow.carIndex >= 0 && back.isBusy(city.tow.carIndex);
+      return city.tow.phase === HOOKS;
+    });
+    expect(hasTurned, "control: the truck turned back before it").toBe(true);
+    const { yaw } = city.field.cars[city.tow.carIndex]!;
+    return { seconds, spaces: spaces.size, askew: Math.asin(Math.min(Math.abs(detSin(yaw)), Math.abs(detCos(yaw)))) };
+  }
+
+  // mutation: sed -i 's/handle.arrived || this.hasTurnedBack || /handle.arrived || /' src/game/ai/openworld-traffic/tow-truck.ts
+  it("when the way round leads to the same space as before, then the truck takes it on the hook where it has turned back, and does not drive round the block first", () => {
+    const { seconds, spaces } = hooking();
+    expect(spaces, "control: spaces it made for").toBe(1);
+    expect(seconds, "seconds until it hooks it").toBeLessThan(IN_LANE_S);
+  });
+
+  // mutation: sed -i 's/isItsWay \&\& !isTurning \&\& /isItsWay \&\& /' src/game/ai/openworld-traffic/tow-truck.ts
+  it("when the truck turns back before it, then it lets the hook down only once it is round, as near to the line of the street as any car that has turned", () => {
+    expect(hooking().askew, "off the line of the street (rad)").toBeLessThan(ROUND);
   });
 });
 
