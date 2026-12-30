@@ -110,7 +110,7 @@ import { SeatsShotAt } from "./engine-openworld-shot-seats.ts";
 import { ShotSeats, TEMPER, woundOf } from "../ai/openworld-traffic/shot-seats.ts";
 import { BARRIER } from "../vehicle/seat-body.ts";
 import type { LitterTable } from "../ai/civilians/litter-table.ts";
-import { FOOT_COP_COUNT } from "../ai/openworld-crime/crime-constants.ts";
+import { COP_SIGHT, FOOT_COP_COUNT } from "../ai/openworld-crime/crime-constants.ts";
 import { EVENT_LOG_CAPACITY } from "../ai/civilians/civilian-crowd-constants.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { KILL_HITS_MIN, KILL_HITS_SPREAD } from "../scenes/lawn-guard.ts";
@@ -1858,11 +1858,9 @@ export class OpenWorldDirector {
     const car = this.ports.cars()[pick.car];
     if (car === undefined) return;
     const push = gun.kick / car.deform.totalMass;
-    car.velocity.x += ray.dirX * push;
-    car.velocity.y += ray.dirY * push;
-    car.velocity.z += ray.dirZ * push;
+    car.shove(ray.dirX * push, ray.dirY * push, ray.dirZ * push);
     if (pick.pane !== null) {
-      car.hitGlass(pick.pane);
+      car.shootGlass(pick.pane);
       return;
     }
     this.ports.shotSparks(pick.x, pick.y, pick.z, ray);
@@ -2191,8 +2189,8 @@ export class OpenWorldDirector {
     const device = phone ? "phone" : "desktop";
     this.traffic = new OpenWorldTraffic(map.places, host, this.sight, { movers: MOVER_CARS[device], kerb: KERB_CARS[device], patrol: PATROL_CARS[device], ambulance: AMBULANCE_CARS[device], service: SERVICE_CARS[device] }, this.feed, this.serviceCars.desk(map, crowd, this.people), this.towDesk(crowd));
     // The dogs' rows come after the people's: one that trots home by itself crosses the road too.
-    const { bodies: count, x, z, shown } = crowd.poses;
-    this.traffic.setPeople({ count, x, z, shown });
+    const { bodies: count, x, z, yaw, speed, shown } = crowd.poses;
+    this.traffic.setPeople({ count, x, z, yaw, speed, shown });
     this.traffic.setWalkers(crowd.walkers);
     this.traffic.setTempers((resident) => traitOf(crowd.state, resident, TRAIT.aggression));
     this.traffic.setSpareTime(() => this.people.spareTime());
@@ -2211,6 +2209,7 @@ export class OpenWorldDirector {
     return {
       ...cable,
       door: () => this.garageDoor.open,
+      isReported: (x, z) => this.law?.reportsStray(x, z) === true || this.ambulancePasses(x, z),
       driver: () => this.people.towDriver(),
       takeOut: (index, driver) => {
         this.serviceCars.tell(crowd, TOW_CAR, index);
@@ -2219,6 +2218,14 @@ export class OpenWorldDirector {
       comeIn: (index) => this.people.leaveTowTruck(index),
       gone: () => this.serviceCars.tell(crowd, TOW_CAR, -1),
     };
+  }
+
+  /** Whether the ambulance, on its way with its crew in it, has (x, z) in plain sight as a cop would. */
+  private ambulancePasses(x: number, z: number): boolean {
+    const { traffic } = this;
+    if (traffic === null || traffic.ambulanceState() === AMBULANCE.loading) return false;
+    const car = traffic.snaps[traffic.ambulanceCar()];
+    return car !== undefined && car.alive && hypot2(car.x - x, car.z - z) <= COP_SIGHT && this.ports.law?.lineOfSight(car.x, car.z, x, z) !== false;
   }
 
   private stopTraffic(): void {

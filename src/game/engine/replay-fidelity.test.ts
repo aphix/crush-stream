@@ -8,6 +8,7 @@ import { agreement, atClipStart, recordFlat, recordRace, type Agreement, type Re
 import { ClipSim } from "./engine-replay.ts";
 import { MEMORY } from "../match/highlights.ts";
 import { FINE_HZ, QUIET_HZ } from "../kernel/constants.ts";
+import { DEFAULT_REALISM, HANDLING } from "../vehicle/vehicle-classes.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 
 /**
@@ -265,6 +266,21 @@ describe("given a highlight clip recorded from a crash and replayed from its key
       }
     });
   }
+
+  // mutation: sed -i 's/^    HANDLING.realism = this.clip.realism;//' src/game/engine/engine-replay.ts
+  it("when a head-on recorded at the default realism is played by a viewer whose slider stands at 1, then no pose is off and his slider stands where it stood", () => {
+    const rec = recordFlat([{ x: 0, z: -20, yaw: 0, speed: 14 }, { x: 0.4, z: 20, yaw: Math.PI, speed: 14 }], 4, false);
+    expect(rec.clip.realism, "control: recorded elsewhere on the slider").toBe(DEFAULT_REALISM);
+    try {
+      HANDLING.realism = 1;
+      const a = agreement(rec);
+      expect(a.steps, "steps compared").toBeGreaterThan(100);
+      expect(a.pose.max, "worst pose (m)").toBe(0);
+      expect(HANDLING.realism, "his slider").toBe(1);
+    } finally {
+      HANDLING.realism = DEFAULT_REALISM;
+    }
+  });
 
   it("when every crash above has been replayed, then the worst pose, velocity and crush errors of each are reported as a diagnostic table", (t) => t.annotate(rows.join("\n")));
 });

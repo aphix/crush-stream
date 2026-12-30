@@ -53,8 +53,8 @@ type Shared = {
   detail: (() => { bend: Rgb; coatBend: Rgb; variance: Scalar; cavity: Scalar }) | null;
   /** The scratches' and dents' terms a paint's primer weighs, and a trim shows. Set by the scratch patch. */
   wear: (() => { lines: Rgb; spatter: Node<"vec4">; dent: Scalar; crease: Scalar }) | null;
-  /** The primer patch's weights: what the finish and the scratches read of it. Set by the primer patch. */
-  primer: (() => { candyW: Scalar; creaseW: Scalar }) | null;
+  /** The primer patch's weights: what the finish, the scratches and the snow read of it (`holds`: the share that is whole paint, no bare or freshly bent metal, no well and no cabin). Set by the primer patch. */
+  primer: (() => { candyW: Scalar; creaseW: Scalar; holds: Scalar }) | null;
 };
 
 export class CarLook {

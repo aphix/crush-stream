@@ -506,6 +506,15 @@ export class OpenWorldLaw {
     if (!strike.loose) this.scene.noteKnock(strike.car, strike.x, strike.z);
   }
 
+  /** Host: whether a cop on his beat or in a patrol car, with nobody to see to, sees the car that stands at (x, z): he sends for the tow truck. */
+  reportsStray(x: number, z: number): boolean {
+    const { foot, patrol } = this.scene;
+    const cop = foot.copWhoSees(x, z);
+    if (cop < 0) return patrol?.sees(x, z, COP_SIGHT, this.ports.lineOfSight, true) === true;
+    foot.cops.phone(cop, foot.seconds);
+    return true;
+  }
+
   /** Whether a foot cop sees what happens at (x, z). */
   sees(x: number, z: number): boolean {
     return this.scene.foot.copSees(x, z, COP_SIGHT);

@@ -853,7 +853,6 @@ export class RaceDirector extends RaceHudLayer {
       this.spectating = true;
       this.watchLeader();
     }
-    this.followSun();
   }
 
   /** The cars just put back pass through the others, on the host that steps them and in a guest's picture. */
@@ -873,10 +872,8 @@ export class RaceDirector extends RaceHudLayer {
     if (s.phase === "finished") this.ended.take(live, this.entrants.length);
   }
 
-  /** Keep the sun's shadow box on `car`: the followed car (or the grid), a highlight's subject while the reel plays. */
-  followSun(car: DeformableCar | undefined = this.followed()): void {
-    if (!car) return;
-    const p = car.group.position;
+  /** Stands the sun's shadow box round `p`: what the frame's picture is about (`CrashEngine.shadeFocus`). */
+  followSun(p: Readonly<{ x: number; z: number }>): void {
     const sun = this.host.sun;
     const cam = sun.shadow.camera;
     const texX = (cam.right - cam.left) / sun.shadow.mapSize.x;
@@ -895,11 +892,5 @@ export class RaceDirector extends RaceHudLayer {
     sun.target.position.set(tx, ty, tz);
     sun.position.set(tx + off.x, ty + off.y, tz + off.z);
     sun.target.updateMatrixWorld();
-  }
-
-  private followed(): DeformableCar | undefined {
-    const seat = this.host.seat;
-    const cars = this.host.live();
-    return seat.carIndex >= 0 && seat.carIndex < cars.length ? cars[seat.carIndex]! : cars[0];
   }
 }

@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { HEADING_DX, HEADING_DZ, buildRoadNetwork } from "../world/openworld/openworld-roads.ts";
 import { openWorldGeometry } from "../world/openworld/openworld-layout.ts";
 import { LAYOUT } from "../world/openworld/openworld-constants.ts";
+import { CYCLE_SECONDS, LIGHT, lightState, phaseOfApproach, SIGNAL_PHASE } from "../ai/openworld-traffic/traffic-lights.ts";
 import { REG_SIGN, SPEED_LIMIT_MPH, TrafficLightArt, paintRegulatorySigns } from "./traffic-lights.ts";
 
 /** A walker's head clears a plate whose bottom is at least this high (m). */
@@ -53,6 +54,28 @@ describe("given the open world's signal poles", () => {
         expect(position.y - REG_SIGN.height / 2, `head ${index} plate bottom`).toBeGreaterThanOrEqual(WALKER_CLEAR);
       }
     }
+    art.dispose();
+  });
+
+  // mutation: sed -i 's/setHex(turn === LIGHT.green ? LIT.green/setHex(turn === LIGHT.green ? OFF/' src/game/present/traffic-lights.ts
+  it("when a left turn has its green, then that approach shows a red lamp and a green arrow, its round green lamp dark, and the arrow points to its traffic's left", () => {
+    const art = new TrafficLightArt(network);
+    const seconds = Array.from({ length: CYCLE_SECONDS }, (_, second) => second).find((second) => lightState(0, SIGNAL_PHASE.northSouthLeft, second) === LIGHT.green)!;
+    art.update(seconds);
+    const head = art["headList"].findIndex(({ junction, heading }) => junction === 0 && phaseOfApproach(heading, false) === SIGNAL_PHASE.northSouthThrough);
+    const shown = (mesh: THREE.InstancedMesh, index: number): THREE.Color => {
+      const colour = new THREE.Color();
+      mesh.getColorAt(index, colour);
+      return colour;
+    };
+    const [red, green, arrow] = [shown(art["lamps"], head * 4), shown(art["lamps"], head * 4 + 2), shown(art["arrows"], head)];
+    expect(red.r, "the red lamp is lit").toBeGreaterThan(0.9);
+    expect(green.g, "the round green one is dark").toBeLessThan(0.1);
+    expect(arrow.g > 0.5 && arrow.r < 0.1, `the arrow is green: ${arrow.getHexString()}`).toBe(true);
+    // A plane that faces its traffic has that traffic's left at its own -x, and its tip is its one corner on the middle line.
+    const corners = art["arrows"].geometry.getAttribute("position");
+    const tip = Array.from({ length: corners.count }, (_, at) => at).find((at) => corners.getY(at) === 0)!;
+    expect(corners.getX(tip), "the arrow's tip").toBeLessThan(0);
     art.dispose();
   });
 

@@ -14,6 +14,7 @@ import { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import { type CrowdSteps, DRAWN, DRAWN_AT } from "./snow-steps.ts";
 import { type DrawnFloor, poseCivilian } from "./civilian-pose.ts";
 import type { DriverLook } from "./driver-look.ts";
+import { FIGURE_TIME } from "./dummy-jiggle.ts";
 import { drunkOf, mourningDim } from "./dummy-person.ts";
 import { HIDE_GRACE, type SightField } from "./openworld-sight.ts";
 
@@ -78,6 +79,9 @@ export class CivilianArt {
   private readonly slotFade: Float32Array;
   private readonly slotWas: Int32Array;
   private readonly slotDoing: Uint8Array;
+  /** Per slot: the way (m/s) whoever comes or goes was walking when she did. */
+  private readonly slotWayX: Float32Array;
+  private readonly slotWayZ: Float32Array;
   /** Per civilian: she was in the street at the last frame. */
   private readonly wasOut: Uint8Array;
   private readonly slotLook: Uint32Array;
@@ -112,6 +116,8 @@ export class CivilianArt {
     this.slotFade = new Float32Array(nearSlots);
     this.slotWas = new Int32Array(nearSlots).fill(NO_SLOT);
     this.slotDoing = new Uint8Array(nearSlots);
+    this.slotWayX = new Float32Array(nearSlots);
+    this.slotWayZ = new Float32Array(nearSlots);
     this.wasOut = new Uint8Array(capacity);
     this.slotLook = new Uint32Array(nearSlots);
     this.slotColouring = new Uint8Array(nearSlots);
@@ -172,18 +178,23 @@ export class CivilianArt {
     for (let chunk = 0; chunk < this.dummies.length; chunk++) this.dummies[chunk]!.visible = this.dummies[chunk]!.count > 0;
     this.drawFigures(poses, count);
     this.nearDrawn = selected;
-    if (this.steps !== null && this.steps.begin()) this.treadSnow(this.steps, poses, count, held);
+    if (this.steps === null) return;
+    this.steps.frameSeconds = wallDt;
+    if (!this.steps.begin()) return;
+    this.steps.floor = this.floor;
+    this.treadSnow(this.steps, poses, count, held);
   }
 
   /** Everybody out in the street treads the snow, seen or not: who looks away and back finds her trail. */
   private treadSnow(steps: CrowdSteps, poses: CrowdPoses, count: number, held: Uint8Array | null): void {
+    for (let slot = 0; slot < this.slotCount; slot++) steps.holds(slot, this.slotOwner[slot]!);
     for (let civilian = 0; civilian < count; civilian++) {
       if (poses.shown[civilian] === 0 || poses.look[civilian]! >>> LOOK.speciesShift !== SPECIES.person || (held !== null && held[civilian] === 1)) {
         steps.stop(civilian);
         continue;
       }
-      const near = this.slotOf[civilian]! !== NO_SLOT && civilian !== this.steady;
-      if (near) this.smoothing.drawnInto(civilian, DRAWN);
+      const slot = this.slotOf[civilian]!;
+      if (slot !== NO_SLOT && civilian !== this.steady) this.smoothing.drawnInto(civilian, DRAWN);
       else {
         DRAWN[DRAWN_AT.x] = poses.x[civilian]!;
         DRAWN[DRAWN_AT.z] = poses.z[civilian]!;
@@ -191,7 +202,8 @@ export class CivilianArt {
         DRAWN[DRAWN_AT.stride] = poses.stride[civilian]!;
         DRAWN[DRAWN_AT.speed] = poses.speed[civilian]!;
       }
-      steps.person(poses, civilian, near);
+      if (slot === NO_SLOT) steps.person(poses, civilian);
+      else steps.posed(poses, civilian, slot, this.meshOf(slot), this.indexIn(slot));
     }
   }
 
@@ -265,6 +277,7 @@ export class CivilianArt {
       // She has gone in, out of the street: she fades where she was. One who took a seat in a car is drawn in it, one with a body by that.
       const isGone = this.fades && poses.shown[owner] === 0 && this.wasOut[owner] === 1 && this.slotDoing[slot] !== ACTIVITY.carIn && (held === null || held[owner] === 0);
       this.slotFade[slot] = isGone ? FADE_SECONDS : 0;
+      this.keepWay(slot, poses, owner);
       this.slotWas[slot] = owner;
       if (!isGone) this.meshOf(slot).hide(this.indexIn(slot));
     }
@@ -286,10 +299,16 @@ export class CivilianArt {
       }
       if (this.slotFade[slot]! > 0) this.meshOf(slot).hide(this.indexIn(slot));
       this.slotFade[slot] = this.fades && own === NO_SLOT && this.wasOut[civilian] === 0 && poses.shown[civilian] === 1 && poses.activity[civilian] !== ACTIVITY.carOut ? -FADE_SECONDS : 0;
+      this.keepWay(slot, poses, civilian);
       this.slotOwner[slot] = civilian;
       this.slotOf[civilian] = slot;
       this.dressSlot(slot, poses, civilian);
     }
+  }
+
+  private keepWay(slot: number, poses: CrowdPoses, civilian: number): void {
+    this.slotWayX[slot] = Math.sin(poses.yaw[civilian]!) * poses.speed[civilian]!;
+    this.slotWayZ[slot] = Math.cos(poses.yaw[civilian]!) * poses.speed[civilian]!;
   }
 
   /** The lowest slot no civilian holds in the detail pool (`detail`) or the street pool, or `NO_SLOT`. */
@@ -315,15 +334,18 @@ export class CivilianArt {
     }
   }
 
-  /** One drawn frame, after `update`, of those who come and go, each behind her door. */
+  /** One drawn frame, after `update`, of those who come and go, each behind her door. They walk as they fade: who goes in goes on through her doorway, who comes out starts as far inside. */
   fadeFrame(dt: number, doors: FadeDoors): void {
     for (let slot = 0; slot < this.slotCount; slot++) {
       const fade = this.slotFade[slot]!;
       if (fade === 0) continue;
       const left = Math.max(0, Math.abs(fade) - dt);
       this.slotFade[slot] = fade > 0 ? left : -left;
-      if (left > 0) this.meshOf(slot).door(this.indexIn(slot), doors, fade > 0 ? 1 - left / FADE_SECONDS : left / FADE_SECONDS);
-      else if (fade > 0) this.meshOf(slot).hide(this.indexIn(slot));
+      const walked = fade > 0 ? fade - left : -left;
+      if (left > 0) {
+        this.meshOf(slot).slide(this.indexIn(slot), this.slotWayX[slot]! * walked, this.slotWayZ[slot]! * walked);
+        this.meshOf(slot).door(this.indexIn(slot), doors, fade > 0 ? 1 - left / FADE_SECONDS : left / FADE_SECONDS);
+      } else if (fade > 0) this.meshOf(slot).hide(this.indexIn(slot));
     }
   }
 
@@ -350,7 +372,8 @@ export class CivilianArt {
 
   /** Each near civilian posed in her slot, dressed again first when her look or what shows on her changed. */
   private poseDummies(poses: CrowdPoses, selected: number, wallDt: number): void {
-    this.smoothing.begin(this.stamp, wallDt);
+    // By the game's time: by the wall's, whoever walks in slow motion is drawn too slow to take a step, and glides.
+    this.smoothing.begin(this.stamp, wallDt * FIGURE_TIME.walk);
     this.smoothing.steady = this.steady;
     for (let k = 0; k < selected; k++) {
       const civilian = this.nearList[k]!;
