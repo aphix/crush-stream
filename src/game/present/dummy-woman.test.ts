@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { OUTFIT, type DriverLook } from "./driver-look.ts";
+import { bodyIndex } from "./dummy-bodies.ts";
 import { BUST, restFits } from "./dummy-fit.ts";
 import { surfaceZ } from "./dummy-loft.ts";
 import { drawnRows, posture, turn, type Drawn } from "./dummy-pose.test-util.ts";
-import { BUILD, LEFT_ARM, LEFT_LEG, RIGHT_LEG, ROLE, SHORT_SLEEVES } from "./dummy-rig.ts";
+import { BUILD, HEELS, LEFT_ARM, LEFT_LEG, RIGHT_LEG, ROLE, SHORT_SLEEVES } from "./dummy-rig.ts";
+import { HER_WAIST } from "./dummy-woman.ts";
 
 /** Her foot: what of her body lies under this height (m); its heel the back `HEEL_LENGTH` m of it. */
 const FOOT_TOP = 0.12;
@@ -105,5 +107,27 @@ describe("given the woman in her top, cut-offs and heels", () => {
   it("when she stands, then under her top's scoop the fabric spans her cleavage at her bust's own height", () => {
     const [middle, dome] = [surfaceZ(fit, 0, BUST.y), surfaceZ(fit, BUST.x, BUST.y)];
     expect(dome - middle, `her middle lies ${(dome - middle).toFixed(3)} m behind her bust's front`).toBeLessThanOrEqual(BRIDGED);
+  });
+});
+
+describe("given the height her top's cloth is cut at on the man's rest pose", () => {
+  // mutation: sed -i 's/^export const HER_WAIST = 0.9745;/export const HER_WAIST = 0.966;/' src/game/present/dummy-woman.ts
+  it("when it is followed round her own hips, then it runs under her waistband and its hem all the way: a line of shirt showed below the band", () => {
+    const { man, woman } = restFits();
+    const index = bodyIndex();
+    const heights: number[] = [];
+    for (let t = 0; t < index.length; t += 3) {
+      for (let k = 0; k < 3; k++) {
+        const [a, b] = [index[t + k]!, index[t + ((k + 1) % 3)]!];
+        const [ya, yb] = [man.rest[a * 3 + 1]!, man.rest[b * 3 + 1]!];
+        if (woman.shoulderWeight[a]! + woman.shoulderWeight[b]! > 0 || ya < HER_WAIST === yb < HER_WAIST) continue;
+        heights.push(woman.rest[a * 3 + 1]! + ((HER_WAIST - ya) / (yb - ya)) * (woman.rest[b * 3 + 1]! - woman.rest[a * 3 + 1]!));
+      }
+    }
+    const band = ofWear(drawnRows(false, WOMAN).rows, ROLE.LEGS, BUILD.WOMAN | HEELS).map((row) => row.at.y).filter((y) => y > 0.9);
+    const hem = ofWear(drawnRows(false, WOMAN).rows, ROLE.SHIRT, BUILD.WOMAN | HEELS).map((row) => row.at.y);
+    expect(heights.length, "control: the cut goes round her").toBeGreaterThan(40);
+    expect(Math.min(...heights), "the cut's lowest on her (m) against the band's bottom").toBeGreaterThan(Math.min(...band));
+    expect(Math.max(...heights), "its highest against her hem's top").toBeLessThan(Math.max(...hem));
   });
 });

@@ -2,8 +2,8 @@ import * as THREE from "three";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { restFits } from "./dummy-fit.ts";
 import { placeOver, type Seat } from "./dummy-lay.ts";
+import { BODY_INDEX } from "./dummy-loft.ts";
 import { HEAD, LEFT_ARM, RIGHT_ARM, TORSO, type Fit, type Place } from "./dummy-rig.ts";
-import { skinWeights } from "./dummy-weights.ts";
 import { JOINTS } from "./ragdoll-body.ts";
 
 /** Keeps layers of laid cloth in their order between their corners too: flat triangles over round skin would let it through, most where a neck turns under them. */
@@ -13,7 +13,11 @@ const [HEAD_TURN, HEAD_TIP, ARM_UP] = [1, 0.5, 1.9];
 /** A point farther (m) out of a triangle than this is no part of what the cloth covers. */
 const COVERED = 0.013;
 /** Raising one corner tilts its neighbours' triangles: the layer is gone over this many times. */
-const PASSES = 2;
+const PASSES = 4;
+/** A corner is raised at most twice what its face lacks. */
+const LEAST_FACING = 0.5;
+/** What lies farther (m) than this from a piece of cloth at rest never comes under it. */
+const NEARBY = 0.05;
 
 /** A posture: each bone that turns in it, about its joint. */
 type Turned = ReadonlyMap<number, { by: THREE.Quaternion; joint: THREE.Vector3 }>;
@@ -51,6 +55,7 @@ function carried(places: readonly Place[], posture: Turned): Float32Array {
 }
 
 const _box = new THREE.Box3();
+const _around = new THREE.Box3();
 const _face = new THREE.Triangle();
 const _out = new THREE.Vector3();
 const _point = new THREE.Vector3();
@@ -83,40 +88,57 @@ export class Layers {
   /** `fit`: the body everything is laid on; of its head only the neck counts, for a chin may rest on a collar. */
   constructor(fit: Fit) {
     // Every build's body is skinned by the man's weights (`paintBody`).
-    const { neckWeight, hipWeight } = restFits().man;
-    const armWeight = skinWeights().arm;
+    const { neckWeight, hipWeight, shoulderWeight: armWeight } = restFits().man;
+    const places: (Place | undefined)[] = [];
     for (let v = 0; v < BODY_VERTICES; v++) {
       const [x, y, z] = [fit.rest[v * 3]!, fit.rest[v * 3 + 1]!, fit.rest[v * 3 + 2]!];
       const [neck, arm] = [neckWeight[v]!, armWeight[v]!];
       if (neck >= 1 || arm >= 1 || hipWeight[v]! > 0) continue;
-      this.under.push(arm > 0 ? [x, y, z, x < 0 ? LEFT_ARM : RIGHT_ARM, arm] : [x, y, z, neck > 0 ? HEAD : TORSO, neck]);
+      const place: Place = arm > 0 ? [x, y, z, x < 0 ? LEFT_ARM : RIGHT_ARM, arm] : [x, y, z, neck > 0 ? HEAD : TORSO, neck];
+      places[v] = place;
+      this.under.push(place);
+    }
+    // A triangle's middle stands out between cloth's corners as a vertex does.
+    for (let t = 0; t < BODY_INDEX.length; t += 3) {
+      const [a, b, c] = [places[BODY_INDEX[t]!], places[BODY_INDEX[t + 1]!], places[BODY_INDEX[t + 2]!]];
+      if (a !== undefined && b !== undefined && c !== undefined) this.under.push(middleOf(a, b, c));
     }
   }
 
-  /** Lays `rows` of seats, top row first, `off` m out each, raised where they must be to stand `margin` m over all that was laid before in every posture; from now on they are under what follows. */
-  lay(rows: readonly (readonly Seat[])[], off: readonly (readonly number[])[], margin: number): Place[][] {
+  /** Lays `rows` of seats, top row first, `off` m out each, raised where they must be to stand `margin` m over all that was laid before in every posture, but by `most` m at the most (a collar no turned neck comes through stands off a still one like a funnel); from now on they are under what follows. */
+  lay(rows: readonly (readonly Seat[])[], off: readonly (readonly number[])[], margin: number, most: number): Place[][] {
     const across = rows[0]!.length;
     const seats = rows.flat();
-    const offs = off.flat();
+    const wanted = off.flat();
+    const offs = wanted.slice();
     const triangles: number[][] = [];
+    // Raised along its own way out, a corner rises less over a face that looks elsewhere.
+    const facing: number[][] = [];
     for (let r = 0; r + 1 < rows.length; r++) {
       for (let k = 0; k + 1 < across; k++) {
         const [a, b, d, c] = [r * across + k, r * across + k + 1, (r + 1) * across + k, (r + 1) * across + k + 1];
-        triangles.push([a, b, d], [b, c, d]);
+        for (const corners of [[a, b, d], [b, c, d]]) {
+          triangles.push(corners);
+          _face.setFromPointsAndIndices(seats.map((seat) => seat.at), corners[0]!, corners[1]!, corners[2]!).getNormal(_out);
+          facing.push(corners.map((i) => Math.max(LEAST_FACING, seats[i]!.out.dot(_out))));
+        }
       }
     }
-    const unders = POSTURES.map((posture) => carried(this.under, posture));
+    // At rest a point this far off the cloth is under it in no posture.
+    _around.setFromPoints(seats.map((seat) => seat.at)).expandByScalar(NEARBY);
+    const near = this.under.filter((place) => _around.containsPoint(_point.fromArray(place)));
+    const unders = POSTURES.map((posture) => carried(near, posture));
     for (let pass = 0; pass < PASSES; pass++) {
       const places = seats.map((seat, i) => placeOver(seat, offs[i]!));
       const raised = offs.map(() => 0);
       for (const [p, posture] of POSTURES.entries()) {
         const cloth = carried(places, posture);
-        for (const corners of triangles) {
+        for (const [t, corners] of triangles.entries()) {
           const lack = lackOver(cloth, corners, unders[p]!, margin);
-          if (lack > 0) for (const i of corners) raised[i] = Math.max(raised[i]!, lack);
+          if (lack > 0) for (const [k, i] of corners.entries()) raised[i] = Math.max(raised[i]!, lack / facing[t]![k]!);
         }
       }
-      for (const [i, by] of raised.entries()) offs[i]! += by;
+      for (const [i, by] of raised.entries()) offs[i] = Math.min(offs[i]! + by, wanted[i]! + most);
     }
     const laid = seats.map((seat, i) => placeOver(seat, offs[i]!));
     this.under.push(...laid);

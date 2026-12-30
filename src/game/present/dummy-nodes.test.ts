@@ -14,7 +14,7 @@ import { PAINT_LOOK } from "./dummy-face-paint.ts";
 import { hairEdges } from "./dummy-hair.ts";
 import { provideDummyNodes } from "./dummy-nodes.ts";
 import { MARK } from "./dummy-person.ts";
-import { ARMPIT_RAISE_TO, BONES_ATTRIBUTE, CAPPED, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, PRINT_ATTRIBUTE, RIGHT_ARM, ROLE, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, TORSO } from "./dummy-rig.ts";
+import { ARMPIT_RAISE_TO, BONES_ATTRIBUTE, CAPPED, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ORBS_AT, PRINT_ATTRIBUTE, RIGHT_ARM, ROLE, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SITE, TORSO } from "./dummy-rig.ts";
 import { applyDolls, DOLL_LOOK, SKIN_SSS } from "./dummy-shader.ts";
 import { faceReliefMap, printMap } from "./dummy-texture.ts";
 import { type GlslValue, glslProgram } from "./glsl-run.test-util.ts";
@@ -100,6 +100,13 @@ function patchedMaterial(mesh: DummyMesh): THREE.MeshStandardMaterial {
 
 const texelOf = (mesh: DummyMesh, texel: number, row: number): Lanes => Array.from(mesh["rows"].subarray((row * ROW_TEXELS + texel) * 4, (row * ROW_TEXELS + texel + 1) * 4));
 
+/** How a value changes over a pixel `span` m wide, along the screen (`axis` 0) or up it (1): a place's slope is made of the place itself, so two shaders that disagree on the place disagree on its slope. */
+function slopeOf(value: Lanes, span: number, axis: 0 | 1): Lanes {
+  if (value.length < 3) return axis === 0 ? [span, 0] : [0, span];
+  const lean = 0.5 * Math.sin(20 * value[axis]! + 9 * value[2]!);
+  return axis === 0 ? [span, 0, lean * span] : [0, span, lean * span];
+}
+
 /** The patch's two GLSL stages without three's own, run for one vertex and for the point of the skin at it. */
 function glslOf(mesh: DummyMesh, span: () => number) {
   const shader = { uniforms: {}, vertexShader: "#include <common>\nvoid main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}", fragmentShader: "#include <common>\nvoid main() {\n#include <map_fragment>\n}" };
@@ -112,14 +119,15 @@ function glslOf(mesh: DummyMesh, span: () => number) {
     texture2D: read,
     textureLod: read,
     fwidth: (value: GlslValue) => (typeof value === "object" ? lanes(value).map(span) : span()),
-    dFdx: () => [span(), 0],
+    dFdx: (value: GlslValue) => slopeOf(lanes(value), span(), 0),
+    dFdy: (value: GlslValue) => slopeOf(lanes(value), span(), 1),
   };
   return { vertex: glslProgram(shader.vertexShader, builtins), fragment: glslProgram(shader.fragmentShader, builtins) };
 }
 
 /** What the fragment is handed that is the same at every point. */
 const HANDED = { ...SAMPLER, vViewPosition: EYE.view, vNormal: EYE.normal, diffuseColor: [1, 1, 1, 1], uSkinSss: 1, uViewHidden: -1 };
-const VARYINGS = ["vPrint", "vDollRole", "vDollRegion", "vDollOwn", "vDollColour", "vDollSlot", "vDollWord", "vDollNeckHeight"] as const;
+const VARYINGS = ["vPrint", "vDollRole", "vDollRegion", "vDollOwn", "vDollColour", "vDollSlot", "vDollWord", "vDollNeckP"] as const;
 const IDENTITY = [0, 1, 2, 3].map((column) => [0, 1, 2, 3].map((row) => Number(row === column)));
 
 type Shading = { height: Scalar; roughness: Scalar; env: Scalar };
@@ -150,7 +158,8 @@ function readAt(graph: Node, mesh: DummyMesh, held: Readonly<Record<string, Lane
     const known = given.get(node);
     if (known !== undefined) return known;
     if (node.type === "AttributeNode") return held[String(Reflect.get(node, "_attributeName"))];
-    if (node.type === "MathNode" && Reflect.get(node, "method") === "dFdx") return [span, 0];
+    const slope = node.type === "MathNode" ? ["dFdx", "dFdy"].indexOf(String(Reflect.get(node, "method"))) : -1;
+    if (slope >= 0) return slopeOf(lanes(work(Reflect.get(node, "aNode") as Node)), span, slope === 0 ? 0 : 1);
     if (node.type === "MathNode" && Reflect.get(node, "method") === "fwidth") {
       const of = work(Reflect.get(node, "aNode") as Node);
       return typeof of === "object" ? of.map(() => span) : span;
@@ -307,6 +316,41 @@ describe("given people of every kind the crowd draws, their dummies' GLSL run be
       expect(worst.normal, "the furthest a normal is off").toBeLessThan(OFF.shade);
       expect(worst.colour, "the furthest a colour is off").toBeLessThan(OFF.shade);
       expect(worst.finish, "the furthest a roughness, a sheen or a relief is off").toBeLessThan(OFF.shade);
+    });
+  }
+});
+
+/** What each part trails by (m, torso's frame): hair and skirt rise and swing aside, so on one side they press into the body and flare. */
+const LAGS: Readonly<Record<keyof typeof SITE, Lanes>> = { LEFT_BUST: [0.01, -0.02, 0.004], RIGHT_BUST: [-0.008, 0.02, 0.003], HAIR: [0.07, 0.12, -0.05], HEM: [-0.06, 0.05, 0.04], BELLY: [0.012, -0.03, 0.006] };
+/** One in this many of the vertices that sway is read. */
+const SWAYING_EACH = 23;
+
+describe("given a heavy woman and a man in a suit, everything on them that sways trailing, their dummies' GLSL run beside their node graph", () => {
+  for (const [who, look, sites] of [
+    ["the woman's hair, bust and belly", person(38, { woman: true }, { weight: 15 }), ["LEFT_BUST", "RIGHT_BUST", "HAIR", "BELLY"]],
+    ["the man's skirt and belly", person(23, { outfit: OUTFIT.SUIT }, { weight: 15 }), ["HEM", "BELLY"]],
+  ] as const) {
+    // mutation: sed -i 's/const push = select(site.equal(SITE.HAIR).or(site.equal(SITE.HEM)), /const push = select(site.equal(SITE.BELLY), /' src/game/present/dummy-nodes.ts
+    it(`when ${who} trail, then both move each of their points to one place, a centimetre or more from where it stands still`, () => {
+      const [mesh, still] = [standing(look), standing(look)];
+      for (const [name, lag] of Object.entries(LAGS)) mesh["rows"].set(lag, (ORBS_AT + SITE[name as keyof typeof SITE]) * 4);
+      const [glsl, graphs, stillGlsl] = [glslOf(mesh, () => 0), graphsOf(mesh), glslOf(still, () => 0)];
+      const kinds = mesh.geometry.getAttribute(KINDS_ATTRIBUTE);
+      const flags = mesh["rows"][FLAGS_AT * 4]!;
+      const farthest = new Map<number, number>();
+      let worst = 0;
+      for (let vertex = 0, seen = 0; vertex < kinds.count; vertex++) {
+        const [first, second] = [kinds.getZ(vertex), kinds.getW(vertex)];
+        if (first + second === 0 || !isDrawn(kinds.getY(vertex), flags) || seen++ % SWAYING_EACH !== 0) continue;
+        const held = Object.fromEntries(ATTRIBUTES.map((name) => [name, Array.from({ length: mesh.geometry.getAttribute(name).itemSize }, (_, lane) => mesh.geometry.getAttribute(name).getComponent(vertex, lane))]));
+        const inputs = { ...held, dolls: SAMPLER.dolls, instanceMatrix: IDENTITY, gl_InstanceID: 0 };
+        const drawn = lanes(glsl.vertex(inputs)("transformed")!);
+        worst = Math.max(worst, apart(drawn, readAt(graphs.place, mesh, held, 0)));
+        const site = first > 0 ? SITE.LEFT_BUST + Math.floor(first / 2) : SITE.RIGHT_BUST + Math.floor(second / 2);
+        farthest.set(site, Math.max(farthest.get(site) ?? 0, apart(drawn, lanes(stillGlsl.vertex(inputs)("transformed")!))));
+      }
+      for (const site of sites) expect(farthest.get(SITE[site]) ?? 0, `control: how far ${site} went (m)`).toBeGreaterThan(0.01);
+      expect(worst, "the furthest the two are apart (m)").toBeLessThan(OFF.place);
     });
   }
 });

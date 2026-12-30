@@ -86,8 +86,7 @@ export function CreditsDialog({ open, onClose }: { open: boolean; onClose: () =>
       <section className="mt-3">
         <p className="hud-label">People</p>
         <p className="mt-2 text-xs">
-          The drivers' and people's bodies are edited from base models by BaseMesh3d (<ExternalLink href="https://basemesh3d.com/">https://basemesh3d.com/</ExternalLink>), TurboSquid
-          Standard License.
+          The drivers' and people's bodies are shaped from MakeHuman (<ExternalLink href="https://github.com/makehumancommunity/makehuman">https://github.com/makehumancommunity/makehuman</ExternalLink>), CC0.
         </p>
       </section>
       <form method="dialog" className="mt-4 flex justify-end">

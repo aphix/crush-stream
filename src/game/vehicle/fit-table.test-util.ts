@@ -229,7 +229,7 @@ export function surfaceShape(car: DeformableCar, name: SurfaceName): PlacedSurfa
     case "body": {
       const { geometry } = car.body;
       const primer = geometry.getAttribute(PRIMER_ATTRIBUTE);
-      return { shape: { geometry, object: car.body, keep: (v) => primer.getX(v) !== CABIN_TRIM }, rides: null };
+      return { shape: { geometry, object: car.body, keep: (v) => primer.getX(v) > CABIN_TRIM }, rides: null };
     }
     case "hood": return whole(car["hood"], car["hoodPart"]);
     case "boot lid": return whole(car["trunk"], car["lidPart"]);

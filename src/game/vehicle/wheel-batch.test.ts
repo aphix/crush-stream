@@ -276,6 +276,8 @@ const RING_SAMPLES = 360;
 const DISH_RADII = [0.178] as const;
 /** Radius (m) sampled across a mag's slot windows, outside its hub cap. */
 const WINDOW_RADIUS = 0.11;
+/** Radii (m, platform wheel) between a rim's hub and its barrel. */
+const RIM_OPENING = [0.09, 0.12, 0.15, 0.175];
 /** Barycentric slack: a sample on an edge every layer shares (all are 16-sided) must not fall out of both triangles by rounding. */
 const EDGE_TOL = 1e-9;
 /** The SUV reference's rim lip over its tyre's crown (side view: .74 against the tyre's height, .80 against its own); the road rim's is .675. */
@@ -311,6 +313,34 @@ describe("given the reference cars' rim designs", () => {
       const { batch } = drawnAlone(id);
       const counts = batch.meshes.slice(0, WHEEL_DESIGNS.length).map((m, k) => `${WHEEL_DESIGNS[k]}:${m.count}`);
       expect(counts.filter((c) => !c.endsWith(":0")).join()).toBe(`${REFERENCE_RIMS[id]}:4`);
+    });
+  }
+
+  for (const id of CAR_STYLE_IDS) {
+    // mutation: sed -i 's/^const SPOKE_DISC_X = 0.07;/const SPOKE_DISC_X = 0;/' src/game/vehicle/car-materials.ts
+    test(`when a ${id}'s wheels are looked at straight from the side, then no body shows between the spokes`, () => {
+      const { car, mesh } = drawnAlone(id);
+      const { body } = car.lookMeshes();
+      const wheel = new THREE.Mesh(mesh.geometry, mesh.material);
+      const ray = new THREE.Raycaster();
+      const middle = new THREE.Vector3();
+      let seen = 0;
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, wheel.matrixWorld);
+        middle.setFromMatrixPosition(wheel.matrixWorld);
+        const side = Math.sign(middle.x);
+        const round = new THREE.Vector3().setFromMatrixColumn(wheel.matrixWorld, 1).length();
+        for (const r of RIM_OPENING) {
+          for (let k = 0; k < RING_SAMPLES; k++) {
+            const angle = (2 * Math.PI * k) / RING_SAMPLES;
+            ray.set(new THREE.Vector3(middle.x + side, middle.y + r * round * detCos(angle), middle.z + r * round * detSin(angle)), new THREE.Vector3(-side, 0, 0));
+            const [first] = ray.intersectObjects([wheel, body], false);
+            must(first, `wheel ${i}: something at r ${r}, sample ${k}`);
+            if (first.object === body) seen++;
+          }
+        }
+      }
+      expect(seen, "samples where the body shows through the wheel").toBe(0);
     });
   }
 

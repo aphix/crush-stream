@@ -158,18 +158,20 @@ function hollowOver({ y, z }: Profile, from: number): { floor: number; rim: numb
 export function measureFace(fit: Fit): Face {
   const [middle, nostril, eye] = [profileOf(fit, 0), profileOf(fit, NOSTRIL_X), profileOf(fit, 2 * FACE_HALF_WIDTH * EYE_U)];
   const tip = mostAt(0, middle.z.length - 1, (step) => middle.z[step]!);
-  let [fallen, moment] = [0, 0];
-  for (let step = tip - NOSE_UNDER / PROFILE_STEP; step < tip; step++) {
-    const fall = Math.max(0, nostril.z[step + 1]! - nostril.z[step]!);
-    fallen += fall;
-    moment += fall * (step + 0.5);
-  }
-  const nostrils = Math.round(moment / fallen);
+  const underside = nostril.z.subarray(tip - NOSE_UNDER / PROFILE_STEP, tip + 1);
+  const halfBack = (Math.min(...underside) + Math.max(...underside)) / 2;
+  let below = tip - 1;
+  while (nostril.z[below]! > halfBack) below--;
+  // Between two steps: a nose's underside is so steep that one is 3 mm of its depth.
+  const nostrils = below + (halfBack - nostril.z[below]!) / (nostril.z[below + 1]! - nostril.z[below]!);
   const reach = LIPS_REACH / PROFILE_STEP;
   const [over, under] = MOUTH_WITHIN.map((share) => Math.round(nostrils * (1 - share)));
   const mouth = mostAt(under!, over!, (step) => middle.z[step]! - (middle.z[step - reach]! + middle.z[step + reach]!) / 2);
   const socket = hollowOver(eye, tip);
-  const placeAt = (profile: Profile, step: number): Place => ({ print: hisHead().chin + step * PROFILE_STEP, own: profile.y[step]! });
+  const placeAt = ({ y }: Profile, step: number): Place => {
+    const [low, share] = [Math.floor(step), step % 1];
+    return { print: hisHead().chin + step * PROFILE_STEP, own: share === 0 ? y[low]! : y[low]! + share * (y[low + 1]! - y[low]!) };
+  };
   return { mouth: placeAt(middle, mouth), nostrils: placeAt(nostril, nostrils), tip: placeAt(middle, tip), eyes: placeAt(eye, socket.floor), brows: placeAt(eye, socket.rim) };
 }
 

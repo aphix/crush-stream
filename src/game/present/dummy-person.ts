@@ -129,13 +129,26 @@ export const STRUCK_SIDE_GLSL = `((word & ${STRUCK_LEFT}) != 0 ? -1.0 : 1.0)`;
  * Her own nose, moved about its tip's height (`his`, `hers`, m) as a bell `out` by `up` (m): by her nose's draw wider or narrower (this share of its width, either way), and by another
  * of its digits longer or shorter (m, forward and down, either way). A child's is smaller, narrower and turned up, an old one's hangs.
  */
-const NOSE = { his: 1.592, hers: 1.582, out: 0.024, up: 0.017, breadth: 0.18, narrowChild: 0.22, digit: 13, proud: 0.0022, hang: 0.0022, childBack: 0.004, childUp: 0.002, elderDown: 0.0015 } as const;
+const NOSE = { his: 1.592, hers: 1.582, out: 0.024, up: 0.017, breadth: 0.21, narrowChild: 0.25, digit: 13, proud: 0.0022, hang: 0.0022, childBack: 0.004, childUp: 0.002, elderDown: 0.0015 } as const;
 
 /** A plaster cast stands this far (m) off the arm, but for its ends. */
 const CAST_THICK = 0.004;
 
+/**
+ * Somebody under age has the man's plain body without his chest: its front (whole from `wholeFromZ` on) goes forward by two bells `aside` and `up` (m, at rest), as `wide` and `tall`: the first sinks his
+ * muscles, the second fills the edge under them. Fitted to leave the smoothest surface.
+ */
+const YOUNG_CHEST = {
+  until: ADULT_AGE - 0.5,
+  wholeFromZ: 0.05,
+  bells: [
+    { forward: -0.022, aside: 0.083, up: 1.296, wide: 0.068, tall: 0.068 },
+    { forward: 0.0216, aside: 0.12, up: 1.2, wide: 0.045, tall: 0.07 },
+  ],
+} as const;
+
 /** What the node graphs (`dummy-body-nodes.ts`, `dummy-paint-nodes.ts`) read of the marks word's fields and of the cast. */
-export const PERSON_LOOK = { drunkShift: DRUNK_SHIFT, drunkMost: DRUNK_MOST, spiritsShift: SPIRITS_SHIFT, struckLeft: STRUCK_LEFT, castThick: CAST_THICK, nose: NOSE } as const;
+export const PERSON_LOOK = { drunkShift: DRUNK_SHIFT, drunkMost: DRUNK_MOST, spiritsShift: SPIRITS_SHIFT, struckLeft: STRUCK_LEFT, castThick: CAST_THICK, nose: NOSE, youngChest: YOUNG_CHEST } as const;
 
 /**
  * Moves a rest vertex for this person (`personOf`): weight and strength 0.5 leave the body where the builds put it. Clothes take the same move as the
@@ -145,6 +158,17 @@ export const PERSON_SHAPE = /* glsl */ `
 float personBell(float d, float r) { return exp(-(d * d) / (r * r)); }
 float personArm(int bone) { return float(bone >= 2 && bone <= 5); }
 float personLeg(int bone) { return float(bone >= 6 && bone <= 11); }
+/** One bell of a child's chest (YOUNG_CHEST) at a rest point: how it slopes in x and y, and how far forward it is. */
+vec3 youngBell(vec3 p, float forward, vec2 middle, vec2 size) {
+  vec2 off = vec2(abs(p.x), p.y) - middle;
+  float z = forward * personBell(off.x, size.x) * personBell(off.y, size.y);
+  return vec3(-2.0 * off / (size * size) * vec2(p.x < 0.0 ? -1.0 : 1.0, 1.0), 1.0) * z;
+}
+/** How far a rest point of somebody under age goes forward, in z; in x and y how that slopes, which its normal turns by. */
+vec3 youngChest(vec3 p) {
+  if (dollTexel(${PERSON_AT}).z > ${YOUNG_CHEST.until.toFixed(1)}) return vec3(0.0);
+  return smoothstep(0.0, ${YOUNG_CHEST.wholeFromZ}, p.z) * (${YOUNG_CHEST.bells.map(({ forward, aside, up, wide, tall }) => `youngBell(p, ${forward}, vec2(${aside}, ${up}), vec2(${wide}, ${tall}))`).join(" + ")});
+}
 vec3 personOf(vec3 p, vec3 n, int role, int a, int b, float w, float wrapped, bool woman) {
   vec4 person = dollTexel(${PERSON_AT});
   int word = int(person.w + 0.5);

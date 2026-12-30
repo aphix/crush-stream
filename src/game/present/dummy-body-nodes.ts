@@ -180,6 +180,18 @@ function noseMoved(p: Rgb, { child, elder, woman, nose }: Person): Rgb {
   return vec3(p.x.mul(nose.mul(2).sub(1).mul(breadth).sub(child.mul(narrowChild))), child.mul(childUp).sub(longer.mul(hang)).sub(elder.mul(elderDown)), longer.mul(proud).sub(child.mul(childBack))).mul(share);
 }
 
+/** `youngChest` of the GLSL: how far a rest point of somebody under age goes forward (z), and how that slopes (x, y). */
+export function youngChest(held: HeldValues, p: Rgb, person: Vec4): Rgb {
+  const { until, wholeFromZ, bells } = PERSON_LOOK.youngChest;
+  const [ax, side] = [held.hold(abs(p.x)), select(p.x.lessThan(0), -1, 1)];
+  const [first, second] = bells.map(({ forward, aside, up, wide, tall }) => {
+    const [across, over] = [ax.sub(aside), p.y.sub(up)];
+    const z = held.hold(bell(across, wide).mul(bell(over, tall)).mul(forward));
+    return vec3(across.mul(side).mul(-2 / (wide * wide)).mul(z), over.mul(-2 / (tall * tall)).mul(z), z);
+  });
+  return held.hold(first!.add(second!).mul(smoothstep(0, wholeFromZ, p.z)).mul(flag(person.z.lessThanEqual(until))));
+}
+
 /** `personOf`: where a rest vertex stands on the body of whoever her row's person texel (`person`) and her nose's draw say she is. */
 export function personShaped(held: HeldValues, { p, n, role, a, b, w, wrapped }: Vertex, person: Vec4, nose: Scalar, word: Int, woman: Node<"bool">): Rgb {
   const who: Person = { dw: held.hold(person.x.sub(0.5)), ds: held.hold(person.y.sub(0.5)), child: held.hold(float(1).sub(smoothstep(6, 18, person.z))), elder: held.hold(smoothstep(65, 85, person.z)), word, woman, nose };

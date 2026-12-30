@@ -1,3 +1,4 @@
+import { sideOf } from "./dummy-fit.ts";
 import { BAND_TUCK, fitted, hipsOf, legOf, LIMB_SIDES, TORSO_SIDES, torsoOf, TUCK, type Take } from "./dummy-garments.ts";
 import { BUILD, HEELS, LEFT_ARM, LEFT_FOOT, LEFT_LEG, RIGHT_ARM, RIGHT_FOOT, RIGHT_LEG, ROLE, SHORT_SLEEVES, TORSO, type Fit, type Ring, type Shell } from "./dummy-rig.ts";
 
@@ -33,15 +34,15 @@ function stiletto(fit: Fit, side: number): Shell {
 
 /** Her top's short sleeve ends at her armpit, as the reference's (m; also the cut's sleeve end): the hem lip flares out from under the skin. */
 export const SLEEVE_END = 1.245;
-const SLEEVE_TOP = 1.272;
-const SLEEVE_FLARE = 1.262;
-const SLEEVE_OUT = 0.009;
+const SLEEVE_TOP = 1.275;
+const SLEEVE_FLARE = 1.258;
+const SLEEVE_OUT = 0.003;
 /** The sleeve fits the upper arm down from where it is this much the arm's: above the arm's own triangles, under the deltoid's join to the chest. */
 const SLEEVE_ARM_WEIGHT = 0.75;
 
 /** Her sleeve's hem on side `side` (-1: x < 0), riding the upper arm. */
 function sleeve(fit: Fit, side: number): Shell {
-  const arm: Take = (vertex) => fit.shoulderWeight[vertex]! >= SLEEVE_ARM_WEIGHT && (fit.tpose[vertex * 3]! < 0 ? -1 : 1) === side;
+  const arm: Take = (vertex) => fit.shoulderWeight[vertex]! >= SLEEVE_ARM_WEIGHT && sideOf(fit.rest, vertex) === side;
   return fitted(fit, arm, [
     { y: SLEEVE_TOP, out: TUCK, role: ROLE.SHIRT },
     { y: SLEEVE_FLARE, out: SLEEVE_OUT, role: ROLE.SHIRT },
@@ -52,11 +53,13 @@ function sleeve(fit: Fit, side: number): Shell {
 
 /** Her cut-offs' waistband (m): a denim band over her hips, its lips tucked under the skin, and her top's hem resting on it. */
 const WAISTBAND_TOP = 0.985;
-const WAISTBAND_BOTTOM = 0.95;
-const WAISTBAND_OUT = 0.005;
-const TOP_HEM_TOP = 1.005;
+const WAISTBAND_BOTTOM = 0.945;
+const WAISTBAND_OUT = 0.0075;
+/** Her top's cloth ends here (m, the man's rest pose, where the cuts are read): all along it is over the band's bottom and under her top's hem on her, so neither cloth shows past them. */
+export const HER_WAIST = 0.9745;
+const TOP_HEM_TOP = 1.008;
 const TOP_HEM_LIP = 0.995;
-const TOP_HEM_OUT = 0.007;
+const TOP_HEM_OUT = 0.008;
 /** Her cut-offs' legs (m): the reference's hem sits a few cm under the fork (0.81), where the thigh is the thigh's alone; the shell flares out to the frayed hem (`SHORTS_END`, the cut's leg end) and tucks under the denim body above it. */
 const SHORTS_FAIR = 0.79;
 const SHORTS_BEND = 0.775;

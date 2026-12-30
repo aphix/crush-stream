@@ -60,8 +60,8 @@ const _spotUp = new Float32Array(1);
 const SETTLE_RATE = 8;
 /** The square of a flat bit's axis' height: within 6 degrees of upright. */
 const FLAT_ENOUGH = 0.99;
-/** A bit has at least this long (s) to come down and settle: what lies by then stays on, the rest shrinks away. */
-const FLIGHT_S = 2.4;
+/** A bit has at least this long (s) to come down, slide out and settle: off a car at 17 m/s that takes four. What lies by then stays on, the rest shrinks away. */
+const FLIGHT_S = 5;
 /** A bit shrinks away over the last of its life (s). */
 const SHRINK_S = 0.3;
 
@@ -347,6 +347,8 @@ const FLAKE_SHADE = [0.38, 0.45, 0.43] as const;
 /** A flake stays this long (s) where it came to rest. */
 const GLASS_LIES_S = 7;
 
+/** The share of its car's speed a flake keeps: at least `least`, and up to `more` on top. */
+const KEPT_SPEED = { least: 0.1, more: 0.75 } as const;
 /** Flakes of broken glass, lit as the cars are: gray-green on snow and sky, a glint where a facet turns the light to the eye. */
 export class GlassDotSystem extends TumblingBits {
   /** 640: a head-on's two `shatter`s (2 × 260 at full density) on top of its panes' bursts. */
@@ -368,9 +370,12 @@ export class GlassDotSystem extends TumblingBits {
       this.pos[k * 3] = origin.x + (Math.random() - 0.5) * 0.55;
       this.pos[k * 3 + 1] = low + (Math.random() - 0.2) * 0.28;
       this.pos[k * 3 + 2] = origin.z + (Math.random() - 0.5) * 0.4;
-      this.vx[k] = inherit.x * 0.85 + (Math.random() - 0.5) * 5.5;
+      // Most keep little of the car's speed and lie by the wreck, a few race on ahead: a carpet of glass, not a bunch far up the road.
+      const quick = Math.random();
+      const kept = KEPT_SPEED.least + KEPT_SPEED.more * quick * quick;
+      this.vx[k] = inherit.x * kept + (Math.random() - 0.5) * 5.5;
       this.vy[k] = inherit.y * 0.55 + 1.4 + Math.random() * 3.6;
-      this.vz[k] = inherit.z * 0.85 + (Math.random() - 0.5) * 5.5;
+      this.vz[k] = inherit.z * kept + (Math.random() - 0.5) * 5.5;
       this.life[k] = FLIGHT_S + Math.random();
       this.flake(k);
     }

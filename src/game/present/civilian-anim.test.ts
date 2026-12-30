@@ -95,7 +95,7 @@ describe("given a civilian sitting down on seats of each height the interiors pu
       expect(down, `fingertip ${side} down the thigh (m)`).toBeGreaterThan(seat > 0.6 ? 0.12 : 0.3);
       expect(down, `fingertip ${side} down the thigh (m)`).toBeLessThan(0.4);
       tip.addScaledVector(along, -down);
-      expect(Math.sqrt(tip.y * tip.y + tip.z * tip.z), `fingertip ${side} over the bone (m)`).toBeCloseTo(0.1, 2);
+      expect(Math.sqrt(tip.y * tip.y + tip.z * tip.z), `fingertip ${side} over the bone (m)`).toBeCloseTo(0.143, 2);
       expect(tip.y, `fingertip ${side} on top of the thigh`).toBeGreaterThan(0);
       const palm = new THREE.Vector3(side === PLUS_X ? -1 : 1, 0, 0).applyQuaternion(body.turns[FOREARM[side]!]!);
       // Against the thigh's own top, not the floor: from a bar stool the thigh slopes 60 degrees, and a hand flat on it slopes too.

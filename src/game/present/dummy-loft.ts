@@ -11,7 +11,7 @@ export const BODY_INDEX = bodyIndex();
 /**
  * The fitted body's surface furthest along axis `along` (1: y, 2: z) at x and `across` (the other of y and z): the highest
  * plane of the triangles whose outline in the plane of x and that axis holds the point. The wear sits on this, not on the
- * nearest vertex (the baked triangles are 5 to 7 cm across on the torso).
+ * nearest vertex (the baked triangles are 2 to 6 cm across on the torso).
  */
 function surfaceAlong(fit: Fit, along: 1 | 2, x: number, across: number): number {
   const index = BODY_INDEX;
@@ -73,7 +73,7 @@ function addTriangle(into: number[], position: readonly number[], a: number, b: 
 /** The coarse loft's fewest sides a ring keeps: a hexagon still reads round on a seated driver seen through the glass. */
 const COARSE_SIDES = 6;
 /** The coarse loft skips a ring nearer than this (m: its height's, half widths' and middle's changes summed) to the last one it kept. */
-const COARSE_RING_GAP = 0.04;
+const COARSE_RING_GAP = 0.055;
 
 /** The coarse loft's chords of a ring open at `cuts`: every `step`-th side, except that the sides either side of each cut (the pair (c, c + 1)) stay the ends of a chord, so a vent is as narrow on the coarse body as on the fine. */
 function ventedPairs(sides: number, step: number, cuts: readonly number[]): [number, number][] {
@@ -88,6 +88,16 @@ function ventedPairs(sides: number, step: number, cuts: readonly number[]): [num
     for (let i = 0; i + 1 < run.length; i++) pairs.push([run[i]!, run[i + 1]!]);
   }
   return pairs;
+}
+
+/** Where side `k` of `shell` has its corner on `ring` (m, x and z). */
+export function ringCorner(shell: Shell, [, halfWidth, halfDepth, middleZ, , frontShare = 1, radii, across = 0, corners]: Ring, k: number): [x: number, z: number] {
+  if (corners !== undefined) return [shell.x + across + corners[k]![0], middleZ + corners[k]![1]];
+  const angle = ((2 * k + 1) * Math.PI) / shell.sides;
+  const toFront = detSin(angle);
+  const frontScale = toFront > 0 ? (shell.frontPower === undefined ? frontShare : 1 + (frontShare - 1) * toFront ** shell.frontPower) : 1;
+  const scale = radii?.[k] ?? 1;
+  return [shell.x + across + scale * halfWidth * detCos(angle), middleZ + scale * halfDepth * toFront * frontScale];
 }
 
 /**
@@ -110,7 +120,6 @@ export function loft(shell: Shell, mesh: Lofted): void {
     if (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) + Math.abs(a[3] - b[3]) >= COARSE_RING_GAP) keep[r] = true;
     if (keep[r]) kept = r;
   }
-  const phase = Math.PI / sides;
   // The side pair that straddles x = 0 at the front (k + 0.5 turns of 2 pi / sides: sides / 4 - 1 and sides / 4) and at the back.
   const ventCuts = shell.places !== undefined ? [sides - 1] : shell.ventBelow === undefined ? [] : shell.ventBack === true ? [sides / 4 - 1, (3 * sides) / 4 - 1] : [sides / 4 - 1];
   const kept = shell.coarseSides ?? Array.from({ length: sides / step }, (_, i) => i * step);
@@ -133,14 +142,11 @@ export function loft(shell: Shell, mesh: Lofted): void {
     for (let k = 0; k < 3; k++) mesh.bones[vertex * 3 + k] = skinned[k]!;
     return vertex;
   };
-  const rings = shell.rings.map(([y, halfWidth, halfDepth, middleZ, role, frontShare = 1, radii, across = 0], r) =>
+  const rings = shell.rings.map((ring, r) =>
     Array.from({ length: sides }, (_, k) => {
-      if (shell.places !== undefined) return addPlace(shell.places[r]![k]!, role);
-      const angle = phase + (2 * Math.PI * k) / sides;
-      const toFront = detSin(angle);
-      const frontScale = toFront > 0 ? (shell.frontPower === undefined ? frontShare : 1 + (frontShare - 1) * toFront ** shell.frontPower) : 1;
-      const scale = radii?.[k] ?? 1;
-      return addVertex(y, shell.x + across + scale * halfWidth * detCos(angle), middleZ + scale * halfDepth * toFront * frontScale, role);
+      if (shell.places !== undefined) return addPlace(shell.places[r]![k]!, ring[4]);
+      const [x, z] = ringCorner(shell, ring, k);
+      return addVertex(ring[0], x, z, ring[4]);
     }),
   );
   let upper = rings[0]!;

@@ -74,7 +74,7 @@ describe("given her long hair, seen from in front and from behind", () => {
   const seen = (bearing: number): Uint8Array => viewOf(herSkins().near, { points: position, index }, bearing);
   const face = measureFace(fits.woman);
 
-  // mutation: sed -i 's/line: 0.82, arc: 6,/line: 0.82, arc: 0,/' src/game/present/dummy-hair.ts
+  // mutation: sed -i 's/line: 0.83, arc: 7,/line: 0.83, arc: 0,/' src/game/present/dummy-hair.ts
   it("when her hairline is followed over her forehead, then it is an arc: highest at her parting, over a centimetre lower toward either temple, with no step of 6 mm or more between points 4 mm apart", () => {
     const front = seen(VIEWS.front);
     const lineAt = (x: number): number => hairAt(front, x).find((y) => y > face.brows.own)!;
@@ -101,7 +101,7 @@ describe("given her long hair, seen from in front and from behind", () => {
     expect(uneven, "her left against her right (m)").toBeLessThan(0.0005);
   });
 
-  // mutation: sed -i 's/^const END_JAG = 0.045;/const END_JAG = 0;/' src/game/present/dummy-hair.ts
+  // mutation: sed -i 's/^const END_JAG = 0.055;/const END_JAG = 0;/' src/game/present/dummy-hair.ts
   it("when its ends are seen from behind, then they are locks: on either side of her nape a gap ends 2 cm over the lock beside it", () => {
     const behind = seen(VIEWS.behind);
     for (const side of [1, -1]) {

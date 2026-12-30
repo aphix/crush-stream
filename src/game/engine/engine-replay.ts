@@ -45,7 +45,7 @@ export type ReplayScene = {
 };
 
 /** A throw the clip fires: the recorded ejection, `car` the engine slot, `own` whether the clip's scope owns it (`ClipEjection.own`), `vip` whether the course's VIP rode in the car and is thrown with its driver. */
-type FiredEjection = Ejection & { own: boolean; vip: boolean };
+type FiredEjection = Ejection & { own: boolean; /** Which of `clip.ejections` it is. */ index: number; vip: boolean };
 const NO_EJECTIONS: readonly FiredEjection[] = [];
 /** `ClipSim.vipRide` while the VIP rides in no car. */
 export const NO_RIDE = -1;
@@ -288,7 +288,7 @@ export class ClipSim {
       this.cars[x.e.car]!.smashGlass(x.e.exit);
       const vip = this.vipRide === slot;
       if (vip) this.vipRide = NO_RIDE;
-      this.fired.push({ ...x.e, car: slot, own: x.own, vip });
+      this.fired.push({ ...x.e, car: slot, own: x.own, index: this.ejectAt, vip });
     }
     const strikes = this.clip.strikes;
     for (; this.strikeAt < strikes.length && strikes[this.strikeAt]!.step <= s; this.strikeAt++) {

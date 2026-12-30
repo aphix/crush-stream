@@ -1,4 +1,4 @@
-import { cameraViewMatrix, cameraWorldMatrix, clearcoat, dFdx, dFdy, diffuseColor, dot, float, Fn, If, max, min, mix, normalize, normalViewGeometry, positionGeometry, positionView, smoothstep, vec2, vec3, vec4 } from "three/tsl";
+import { cameraViewMatrix, cameraWorldMatrix, clearcoat, dFdx, dFdy, diffuseColor, dot, float, Fn, frontFacing, If, max, min, mix, normalize, normalViewGeometry, positionGeometry, positionView, select, smoothstep, vec2, vec3, vec4 } from "three/tsl";
 import type { Node, NodeMaterial } from "three/webgpu";
 import { type CarLook, carLookOf, followed, geometryFloat, geometryVec2, normalBeforeLayers, perturbedNormal } from "./car-look-stack.ts";
 import { MATERIAL_SNOW } from "./material-class.ts";
@@ -38,7 +38,7 @@ const STANDS_ON = {
     const at = (byVertex ? positionGeometry.zx.div(metres) : geometryVec2("uv")).toVar();
     const lump = at.mul(metres);
     const within = smoothstep(0, 1, min(min(at.x, float(1).sub(at.x)).div(rim.wide), at.y.div(rim.foot)));
-    return { any: max(standing, edges).greaterThan(0), level: max(standing, edges.mul(rim.holds).mul(float(1).sub(within))), point: vec3(lump.x, 0, lump.y), holds: () => float(1) };
+    return { any: max(standing, edges).greaterThan(0), level: max(select(frontFacing, standing, float(0)), edges.mul(rim.holds).mul(float(1).sub(within))), point: vec3(lump.x, 0, lump.y), holds: () => float(1) };
   },
   house: (): Ground => ({ any: lying().greaterThan(0), level: lying(), point: cameraWorldMatrix.mul(vec4(positionView, 1)).xyz, holds: () => float(1) }),
 } as const satisfies Record<keyof typeof STANDING_SNOW_NODE_PATCHES, (byVertex: boolean) => Ground>;

@@ -12,7 +12,7 @@ import { WALKER_SLOT } from "./ragdoll-pool.ts";
 import { flatSystem } from "./ragdoll-throws.test-util.ts";
 
 const HIM: DriverLook = { woman: false, shirt: 0xc0392b, pants: 0x333840, hair: 0x3a2618, hat: null, mustache: false };
-const PEOPLE = { "a man": HIM, "a woman": { ...HIM, woman: true } } as const;
+const PEOPLE = { "a man": HIM, "a woman": { ...HIM, woman: true }, "a portly man": { ...HIM, portly: true } } as const;
 const NAMES = Object.keys(HELD).filter((name) => name !== "none") as (keyof typeof HELD)[];
 /** What a hand is closed round, and the phone, which lies on its heel and fingertips. */
 const IN_ONE_HAND = NAMES.filter((name) => heldItem(HELD[name]).hands === 1 && !isWeapon(HELD[name]));

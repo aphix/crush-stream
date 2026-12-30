@@ -226,7 +226,7 @@ function hairPainted({ p, q, atBrows, t, made, hair, hers, old }: FacePoint, col
   const cover = grown.mul(made.w).mul(mix(thin, 1, smoothstep(0.7, 1, made.w).mul(0.5)));
   const bearded = mix(colour, hair.mul(vec3(1.04, 0.95, 0.86)).mul(strandAt(asNode(p.add(0.011), "vec2"), t).mul(0.75).add(0.45)), cover.mul(0.9));
   const chin = asNode(select(made.w.greaterThan(0), bearded, colour), "vec3");
-  const arch = hers.mul(0.0008).sub(squared(q.x.sub(0.042)).mul(7)).sub(max(0, q.x.sub(0.0505)).mul(0.42)).add(made.y.sub(0.5).mul(0.0012));
+  const arch = hers.mul(0.0008).add(0.001).sub(squared(q.x.sub(0.042)).mul(select(q.x.lessThan(0.042), 2.5, 7))).sub(max(0, q.x.sub(0.0505)).mul(0.42)).add(made.y.sub(0.5).mul(0.0012));
   const taper = smoothstep(0.0085, 0.017, q.x).mul(less(0.8, smoothstep(0.04, 0.064, q.x)));
   const thick = mix(0.0022, 0.0048, made.x).mul(less(0.42, hers)).mul(taper.mul(0.65).add(0.35)).mul(old.mul(float(1).sub(hers)).mul(0.2).add(1));
   const lean = mix(0.9, 0.18, smoothstep(0.012, 0.045, q.x));
@@ -281,7 +281,7 @@ function mouthOf({ q, t, made, lips, hers, old, child, spirits }: FacePoint): Mo
   const { mouthY } = PAINT_LOOK;
   const corner = float(0.025).sub(hers.mul(0.002)).sub(child.mul(0.003)).mul(fract(made.z.mul(7)).mul(0.14).add(0.93));
   const aside = squared(clamp(q.x.div(corner), 0, 1));
-  const m = q.y.sub(mouthY).add(spot(q, [0, mouthY], [0.005, 0.1]).mul(0.0009)).sub(spirits.mul(0.0021).add(0.0004).mul(aside));
+  const m = q.y.sub(mouthY).add(spot(q, [0, mouthY], [0.005, 0.1]).mul(0.0009)).sub(spirits.mul(0.0018).add(0.0018).mul(aside));
   const full = made.y.mul(0.7).add(0.6).mul(hers.mul(0.26).add(0.9)).mul(less(0.38, old));
   const bow = less(0.26, bell(q.x.div(0.0028))).add(bell(q.x.sub(0.0058).div(0.003)).mul(0.1));
   const fullTop = full.mul(pow(float(1).sub(aside), 0.75)).mul(0.0062);
@@ -309,7 +309,7 @@ export function paintedFace(row: RowReader, slot: Int, word: Int, p: Vec2, t: Sc
   return {
     colourOver: (skin) => mouthPainted(face, mouth, shade, skin, eyePainted(face, eye, skin, hairPainted(face, skinPainted(face, shade, skin, word)))),
     wet: max(eye.opening, face.lips.w.mul(0.35).add(0.35).mul(mouth.mouth)),
-    relief: spot(eye.e, [0, 0], [mm(12.5), 0.007]).mul(0.0012).sub(spot(face.q, [0, -0.061], [0.0032, 0.0065]).mul(0.0008)).add(topLip.add(underLip.mul(1.2)).mul(0.0014)),
+    relief: spot(eye.e, [0, 0], [mm(12.5), 0.007]).mul(0.0012).sub(spot(face.q, [0, PAINT_LOOK.philtrumY], [0.0032, 0.0065]).mul(0.0008)).add(topLip.add(underLip.mul(1.2)).mul(0.0014)),
   };
 }
 

@@ -714,9 +714,10 @@ function reachForDoor(pose: ActivityPose): void {
 }
 
 /** Seated, her fingertips lie this far (m) down a level thigh from the hip, a little above the knee, less the steeper it is (her arms are too short for a bar stool's), this far over the bone (the cloth and half a hand) and this far out from the middle line; the forearm rolls this much (rad) to turn the palm down. Tuned by eye. */
-const LAP_ALONG = 0.38;
-const LAP_OVER = 0.1;
+const LAP_ALONG = 0.335;
+const LAP_OVER = 0.143;
 const LAP_OUT = 0.11;
+const LAP_UP_ALONG = 0.25;
 const PALM_DOWN = 1.2;
 
 /** With its `lap`, a hand reaches for the top of its own thigh as the legs have it, whatever the seat's height. */
@@ -729,7 +730,8 @@ function restHands(): void {
     const thigh = channels[legChannel(side, 0) + LEG.swing]!;
     const sine = Math.sin(thigh);
     const cosine = Math.cos(thigh);
-    const along = -sine * LAP_ALONG;
+    // A thigh that rises past level (on a front step) carries the hand on toward the knee: over the bone alone it would lie in the belly.
+    const along = -sine * LAP_ALONG + LAP_UP_ALONG * Math.max(0, -cosine);
     channels[arm + ARM.handZ] = channels[CHANNEL.pelvisForward]! - sine * along + cosine * LAP_OVER;
     channels[arm + ARM.handY] = hipY - cosine * along - sine * LAP_OVER;
     channels[arm + ARM.handOut] = LAP_OUT;

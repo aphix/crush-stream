@@ -201,14 +201,14 @@ export async function reelViews(w: World, clips: readonly HighlightClip[], scene
     impact: () => {},
     fudge: () => {},
     hit: () => {},
-    eject: (e, ride) => {
-      ragdolls.launch(e, w.live(), ride);
+    eject: (e, ride, kept) => {
+      ragdolls.launch(e, w.live(), ride, undefined, kept);
       if (ride) ragdolls.follow();
     },
     passenger: (car) => ragdolls.throwPassenger(car, VIP_LOOK),
     strike: (s) => ragdolls.throwFigure(s, w.live()),
     ride: (camera, dt, subject) => (rode = ragdolls.rideAlong && ragdolls.frameCamera(camera, dt, false, w.cars.indexOf(subject), false, LENS, () => sight(subject)) !== "none"),
-    eyes: (car, at, turn) => ragdolls.eyesOf(car, at, turn),
+    eyes: (at, turn) => ragdolls.keptEyes(at, turn),
     wheelEyes: (car, at, turn) => wheelEyes(w.cars[car]!, ragdolls.carDriverLook(car), at, turn),
   };
   const reel = new ReelDirector(host);

@@ -1,6 +1,7 @@
+import { detCos, detSin } from "../kernel/physics-core.js";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
-import { HAND_LENGTH } from "./dummy-fit.ts";
-import { BODY_INDEX, box, surfaceZ } from "./dummy-loft.ts";
+import { HAND_LENGTH, sideOf } from "./dummy-fit.ts";
+import { BODY_INDEX, box, ringCorner, surfaceZ } from "./dummy-loft.ts";
 import { BELTED, BUILD, LEFT_ARM, LEFT_FOOT, LEFT_LEG, LONG_SLEEVES, RIGHT_ARM, RIGHT_FOOT, RIGHT_LEG, ROLE, SHORT_SLEEVES, smooth, SNEAKERS, TORSO, type Decal, type Fit, type Ring, type Shell } from "./dummy-rig.ts";
 import { LACES_SIZE, PRINT_CELL, TOE_CAP_SIZE } from "./dummy-texture.ts";
 
@@ -22,7 +23,7 @@ type Step = { y: number; out: number | readonly number[]; role: number; at?: num
 
 /**
  * A fitted shell's bone, kinds and sides; `axis` (x, z) its centre line (default: the middle of the first ring's section), or
- * with `centred` each ring about its own section's middle (a foot: a ring's front sides face the toe, not the ankle's front).
+ * with `centred` each ring laid straight about its own section (`wrappedRing`: a foot, long and turned out, whose toes one corner a bearing would pull into a spike).
  */
 type Fitting = { bone: number; shin?: number; kinds: number; sides: number; axis?: readonly [number, number]; centred?: boolean; bottom?: number;
   /** A band that lies on the skin: each corner starts from the skin at its own bearing, not from the widest its side sees, which on a flat oval of hips is 1 cm farther out. */
@@ -35,12 +36,17 @@ const SECTION_SPREAD = 0.005;
 /** A `snug` corner's bearing is this share of a side either way: 2 degrees of 24 sides, where every section has a point. */
 const SNUG_SHARE = 0.15;
 
+/** Skin that is no more than this the arm's hangs with the shirt: the back beside the armpit goes partly with the arm far down, and a sleeve does not reach it. */
+export const SLEEVE_FROM_SHARE = 0.5;
+
 /** The torso and both thighs in one: what a band round the hips lies on, since the hip's blend into the thigh begins a hand's breadth over the fork and at her belt already. */
 export const hipsOf = (fit: Fit): Take => (vertex) => fit.shoulderWeight[vertex] === 0;
 export const torsoOf = (fit: Fit): Take => (vertex) => fit.shoulderWeight[vertex] === 0 && fit.hipWeight[vertex] === 0;
+/** The trunk's skin with the back beside the armpits, which goes partly with the arm: what a shirt falls from. */
+const shirtOf = (fit: Fit): Take => (vertex) => fit.shoulderWeight[vertex]! < SLEEVE_FROM_SHARE && fit.hipWeight[vertex] === 0;
 /** The arm on `side` (-1: x < 0), from where it is the arm's alone down to the fingertips. */
-export const armOf = (fit: Fit, side: number): Take => (vertex) => fit.shoulderWeight[vertex]! >= 1 && (fit.tpose[vertex * 3]! < 0 ? -1 : 1) === side;
-export const legOf = (fit: Fit, side: number): Take => (vertex) => fit.hipWeight[vertex]! > 0 && fit.shoulderWeight[vertex] === 0 && (fit.tpose[vertex * 3]! < 0 ? -1 : 1) === side;
+export const armOf = (fit: Fit, side: number): Take => (vertex) => fit.shoulderWeight[vertex]! >= 1 && sideOf(fit.rest, vertex) === side;
+export const legOf = (fit: Fit, side: number): Take => (vertex) => fit.hipWeight[vertex]! > 0 && fit.shoulderWeight[vertex] === 0 && sideOf(fit.rest, vertex) === side;
 
 /** The corners (index triples) of the body triangles whose three corners are all taken. */
 function takenTriangles(taken: Take): number[] {
@@ -56,6 +62,8 @@ function sectionAt(fit: Fit, triangles: readonly number[], y: number, points: nu
   const rest = fit.rest;
   const ends: number[] = [];
   for (let t = 0; t < triangles.length; t += 3) {
+    const isUnder = rest[triangles[t]! * 3 + 1]! < y;
+    if (rest[triangles[t + 1]! * 3 + 1]! < y === isUnder && rest[triangles[t + 2]! * 3 + 1]! < y === isUnder) continue;
     ends.length = 0;
     for (let e = 0; e < 3; e++) {
       const [a, b] = [triangles[t + e]!, triangles[t + ((e + 1) % 3)]!];
@@ -64,7 +72,6 @@ function sectionAt(fit: Fit, triangles: readonly number[], y: number, points: nu
       const f = (y - ya) / (yb - ya);
       ends.push(rest[a * 3]! + f * (rest[b * 3]! - rest[a * 3]!), rest[a * 3 + 2]! + f * (rest[b * 3 + 2]! - rest[a * 3 + 2]!));
     }
-    if (ends.length < 4) continue;
     for (let s = 0; s <= SECTION_SAMPLES; s++) {
       const f = s / SECTION_SAMPLES;
       points.push(ends[0]! + f * (ends[2]! - ends[0]!), ends[1]! + f * (ends[3]! - ends[1]!));
@@ -74,7 +81,7 @@ function sectionAt(fit: Fit, triangles: readonly number[], y: number, points: nu
 
 /**
  * Radii (m) about (x, z), one per loft side (side k at angle (k + 1/2) 2π/sides), of a polygon holding every (x, z) pair of
- * `points`: each side takes its nearest points' farthest (`snug`: only of those at its own bearing), then each edge a point still pokes past is pushed out to it.
+ * `points`: each side takes its nearest points' farthest (`snug`: only of those at its own bearing), then each edge a point still pokes past is pushed out to it, its nearer end first: a toe's long end is left where it is.
  */
 function enclose(points: readonly number[], x: number, z: number, sides: number, snug: boolean): number[] {
   const step = (2 * Math.PI) / sides;
@@ -97,8 +104,12 @@ function enclose(points: readonly number[], x: number, z: number, sides: number,
     const [a, b] = [radii[k]!, radii[next]!];
     const edge = (a * b * Math.sin(step)) / (a * Math.sin(across) + b * Math.sin(step - across));
     if (reach <= edge) continue;
-    radii[k] = (a * reach) / edge;
-    radii[next] = (b * reach) / edge;
+    // The nearer end alone, if that does; past the other's reach, both.
+    const [far, sinFar, sinNear] = a > b ? [a, Math.sin(step - across), Math.sin(across)] : [b, Math.sin(across), Math.sin(step - across)];
+    const left = Math.sin(step) / reach - sinFar / far;
+    const raised = left > 0 ? sinNear / left : Infinity;
+    if (raised <= far) radii[a > b ? next : k] = raised;
+    else radii[k] = radii[next] = (reach * (sinFar + sinNear)) / Math.sin(step);
   }
   return radii;
 }
@@ -122,6 +133,31 @@ function sectionRadii(fit: Fit, triangles: readonly number[], y: number, x: numb
   return enclose(points, x, z, sides, snug);
 }
 
+/** `step`'s ring as straight edges laid against the foot from `sides` even bearings, each `step.out` m off it, its corners where neighbouring edges meet: it holds the whole section, and no corner runs far out. */
+function wrappedRing(fit: Fit, triangles: readonly number[], { y, at = y, out, role }: Step, x: number, sides: number): Ring {
+  if (typeof out !== "number") throw new RangeError("a wrapped ring stands evenly off the body");
+  const points: number[] = [];
+  for (const dy of [-SECTION_SPREAD, 0, SECTION_SPREAD]) sectionAt(fit, triangles, at + dy, points);
+  if (points.length === 0) throw new RangeError(`no body section at ${at} m to wrap`);
+  const step = (2 * Math.PI) / sides;
+  const edges = Array.from({ length: sides + 1 }, (_, k) => {
+    const [cos, sin] = [detCos(k * step), detSin(k * step)];
+    let far = -Infinity;
+    for (let p = 0; p < points.length; p += 2) far = Math.max(far, points[p]! * cos + points[p + 1]! * sin);
+    return [cos, sin, far + out] as const;
+  });
+  const corners = Array.from({ length: sides }, (_, k): [number, number] => {
+    const [[cosA, sinA, a], [cosB, sinB, b]] = [edges[k]!, edges[k + 1]!];
+    return [(a * sinB - b * sinA) / detSin(step), (b * cosA - a * cosB) / detSin(step)];
+  });
+  const span = (axis: 0 | 1): [middle: number, half: number] => {
+    const [low, high] = [Math.min(...corners.map((corner) => corner[axis])), Math.max(...corners.map((corner) => corner[axis]))];
+    return [(low + high) / 2, (high - low) / 2];
+  };
+  const [[middleX, halfWidth], [middleZ, halfDepth]] = [span(0), span(1)];
+  return [y, halfWidth, halfDepth, middleZ, role, 1, undefined, middleX - x, corners.map(([cx, cz]) => [cx - middleX, cz - middleZ])];
+}
+
 /** A shell over the `taken` body of `fit`: one ring per step (top to bottom), each holding the body's section at its height `out` off it. */
 export function fitted(fit: Fit, taken: Take, steps: readonly Step[], fitting: Fitting): Shell {
   const triangles = takenTriangles(taken);
@@ -129,11 +165,11 @@ export function fitted(fit: Fit, taken: Take, steps: readonly Step[], fitting: F
   const sides = fitting.sides;
   const rings = steps.map((step): Ring => {
     const at = step.at ?? step.y;
-    const [middleX, middleZ] = fitting.centred ? sectionMiddle(fit, triangles, at) : [x, z];
-    const own = sectionRadii(fit, triangles, at, middleX, middleZ, sides, fitting.snug);
-    const held = step.holds === undefined ? own : sectionRadii(fit, triangles, step.holds, middleX, middleZ, sides, fitting.snug);
+    if (fitting.centred) return wrappedRing(fit, triangles, step, x, sides);
+    const own = sectionRadii(fit, triangles, at, x, z, sides, fitting.snug);
+    const held = step.holds === undefined ? own : sectionRadii(fit, triangles, step.holds, x, z, sides, fitting.snug);
     const radii = own.map((radius, k) => Math.max(radius, held[k]!) + (typeof step.out === "number" ? step.out : step.out[k]!));
-    return [step.y, 1, 1, middleZ, step.role, 1, radii, middleX - x];
+    return [step.y, 1, 1, z, step.role, 1, radii];
   });
   return { x, sides, kinds: fitting.kinds, bone: fitting.bone, shin: fitting.shin, rings, bottom: fitting.bottom };
 }
@@ -156,18 +192,19 @@ export const BAND_TUCK = -0.014;
 /** The builds that wear the belt (a cop may be a woman; every build wears cuffs), and the casual man's tee sleeves and hem, jeans and sneakers. */
 const BELT_BUILDS = BUILD.MAN | BUILD.WOMAN;
 const CASUAL_BUILDS = BUILD.MAN;
-/** The buckle: a plate (m wide, tall, deep) on the belt's front. */
+/** The buckle: a plate (m wide, tall, deep) on the belt's front, its back this far (m) in the belt. */
 const BUCKLE_SIZE = [0.055, 0.042, 0.008] as const;
+const BUCKLE_SUNK = 0.001;
 /** The tee's untucked hem: a lip resting on the belt, a little proud of it. */
-const HEM_TOP = 0.997;
+const HEM_TOP = 1.01;
 const HEM_LIP = 0.99;
-const HEM_OUT = 0.009;
+const HEM_OUT = 0.0045;
 
 /** Where a short sleeve ends on the arm (m): half way down the upper arm, as the reference tee's. Its hem is a thin lip over the hung sleeve, its top below the shoulder's blend, armpit and all. */
-export const SHORT_SLEEVE_END = 1.165;
-const SLEEVE_TOP = 1.185;
-const SLEEVE_FLARE = 1.175;
-const SLEEVE_OUT = 0.006;
+export const SHORT_SLEEVE_END = 1.17;
+const SLEEVE_TOP = 1.19;
+const SLEEVE_FLARE = 1.18;
+const SLEEVE_OUT = 0.002;
 /** A long sleeve ends here (m, the man's rest: the cut, vertex for vertex the same wrist on every build). */
 export const LONG_SLEEVE_END = 0.79;
 /** Its cuff (m from the build's own wrist): a ribbed band over the wrist crease, on the forearm; a fixed height would sink into her hand, her wrist 5 cm higher. */
@@ -185,7 +222,7 @@ const SLEEVE_HANG_TO = 0.87;
 const LEG_HANG_TO = 0.165;
 /** A hung leg's inner side stays up to this far (m) off the body's middle, growing from none at the thigh to all of it at the hem: pressed thighs part down the leg, as the reference's trouser legs do below the fork. */
 const LEG_GAP = 0.03;
-const HEM_TUBE_TOP = 0.26;
+const HEM_TUBE_TOP = 0.245;
 const HEM_BREAK = 0.18;
 const HEM_TUBE_OUT = 0.003;
 const HEM_FLARE = 0.009;
@@ -203,12 +240,8 @@ const SOLE_BOTTOM = -0.001;
 export const FOOTPRINT_AT = 0.005;
 /** The laces print's middle (m up): over the instep, from just above the toe cap to under the collar. */
 const LACES_MIDDLE = 0.105;
-/** The toe turns out, so the instep's middle runs this far (m) outside the ankle's (its front-most corners measured 7-16 mm out). */
-const LACES_OUT = 0.01;
 /** The toe cap's band (m off the foot): proud of the canvas, under the sole's lip, from the sole's top up the print's height. */
 const TOE_CAP_OUT = 0.011;
-/** The toe's middle runs this far (m) outside the ankle's (its section 3.5 cm up spans 52-156 mm against the ankle's 85 mm). */
-const TOE_OUT = 0.019;
 
 /**
  * A stretch the casual clothes hang straight over rather than cling to: from height `from` (m, the man's rest) down to `to`,
@@ -220,11 +253,11 @@ const TOE_OUT = 0.019;
  * One that `leans` falls about the line its limb hangs in, not about a plumb line: an arm leans out from the shoulder.
  */
 type Hang = { taken: (fit: Fit, side: number) => Take; share: (fit: Fit, side: number) => (vertex: number) => number; sides: readonly number[]; from: number; to: number; fade: number; ease: readonly [number, number]; keep: number; gap: number; rests: boolean; leans: boolean };
-/** The tee falls from under the pecs to its hem (above them the chest is the shoulders' blend), a sleeve from the deltoid narrowing to its cuff as the reference's do (a short one is cut at its end), the jeans from the thigh to the hem. */
+/** The tee falls from under the pecs, off the trunk's own skin and not the armpits' folds, to its hem (above them the chest is the shoulders' blend), a sleeve from the deltoid narrowing to its cuff as the reference's do (a short one is cut at its end), the jeans from the thigh to the hem. */
 const HANGS: readonly Hang[] = [
-  { taken: torsoOf, share: (fit) => (vertex) => (torsoOf(fit)(vertex) ? 1 : 0), sides: [0], from: 1.25, to: HEM_TOP, fade: 0.04, ease: [0.004, 0.008], keep: 0, gap: 0, rests: true, leans: false },
-  { taken: armOf, share: (fit, side) => (vertex) => ((fit.tpose[vertex * 3]! < 0 ? -1 : 1) === side ? fit.shoulderWeight[vertex]! : 0), sides: [-1, 1], from: 1.24, to: SLEEVE_HANG_TO, fade: 0.07, ease: [0.008, 0], keep: 0.65, gap: 0, rests: false, leans: true },
-  { taken: legOf, share: (fit, side) => (vertex) => (legOf(fit, side)(vertex) ? 1 : 0), sides: [-1, 1], from: 0.7, to: LEG_HANG_TO, fade: 0.1, ease: [0.01, 0.012], keep: 0.85, gap: LEG_GAP, rests: false, leans: false },
+  { taken: torsoOf, share: (fit) => (vertex) => (shirtOf(fit)(vertex) ? 1 - smooth(0, SLEEVE_FROM_SHARE, fit.shoulderWeight[vertex]!) : 0), sides: [0], from: 1.25, to: HEM_TOP, fade: 0.04, ease: [0.001, 0.008], keep: 0, gap: 0, rests: true, leans: false },
+  { taken: armOf, share: (fit, side) => (vertex) => (sideOf(fit.rest, vertex) === side ? smooth(SLEEVE_FROM_SHARE, 1, fit.shoulderWeight[vertex]!) : 0), sides: [-1, 1], from: 1.24, to: SLEEVE_HANG_TO, fade: 0.07, ease: [0.008, 0], keep: 0.65, gap: 0, rests: false, leans: true },
+  { taken: legOf, share: (fit, side) => (vertex) => (legOf(fit, side)(vertex) ? 1 : 0), sides: [-1, 1], from: 0.7, to: LEG_HANG_TO, fade: 0.1, ease: [0.01, 0.012], keep: 0.9, gap: LEG_GAP, rests: false, leans: false },
 ];
 /** Sides of the polygons a hang's width is read off, between which it is interpolated by angle. */
 const HANG_SIDES = 32;
@@ -342,7 +375,7 @@ function beltAndHem(build: number, fit: Fit, hanging: Fit): Shell[] {
   const middle = (BELT_TOP + BELT_BOTTOM) / 2;
   const upright = box(0, middle, 0, BUCKLE_SIZE, BUCKLE, kinds, TORSO);
   // It leans as the belly under it does, its back on the belt at its two sides: no gap behind it.
-  const buckle = { ...upright, rings: upright.rings.map(([y, halfWidth, halfDepth]): Ring => [y, halfWidth, halfDepth, surfaceZ(fit, BUCKLE_SIZE[0] / 2, y) + BELT_OUT + BUCKLE_SIZE[2] / 2, BUCKLE]) };
+  const buckle = { ...upright, rings: upright.rings.map(([y, halfWidth, halfDepth]): Ring => [y, halfWidth, halfDepth, surfaceZ(fit, BUCKLE_SIZE[0] / 2, y) + BELT_OUT - BUCKLE_SUNK + BUCKLE_SIZE[2] / 2, BUCKLE]) };
   if ((build & CASUAL_BUILDS) === 0) return [belt, buckle];
   const hem = fitted(hanging, torsoOf(hanging), [
     { y: HEM_TOP, out: TUCK, role: SHIRT },
@@ -390,6 +423,22 @@ export function trouserHem(hanging: Fit, side: number, fitting: Fitting, hem: nu
   ], fitting);
 }
 
+/** The corners (x, z) of a shoe's `ring`. */
+const cornersOf = (shoe: Shell, ring: Ring): [x: number, z: number][] => Array.from({ length: shoe.sides }, (_, k) => ringCorner(shoe, ring, k));
+
+/** Where (x) a shoe's instep runs `tall` m about height `y`: the mean of its rings' foremost corners. */
+function ridgeOf(shoe: Shell, y: number, tall: number): number {
+  const rings = shoe.rings.filter((ring) => Math.abs(ring[0] - y) <= tall / 2);
+  return rings.reduce((sum, ring) => sum + cornersOf(shoe, ring).reduce((front, corner) => (corner[1] > front[1] ? corner : front))[0], 0) / rings.length;
+}
+
+/** The middle (x) of a shoe's front half at its first ring under height `y`. */
+function toeMiddle(shoe: Shell, y: number): number {
+  const ring = shoe.rings.find((step) => step[0] < y)!;
+  const front = cornersOf(shoe, ring).filter(([, z]) => z > ring[3]).map(([x]) => x);
+  return (Math.min(...front) + Math.max(...front)) / 2;
+}
+
 /** Each leg's sneaker (its laces printed over the instep's front half), the band round its toe the cap is printed on, both on the foot, and the hung jeans' hem over it on the shin, about the ankle's middle. */
 function feet(build: number, fit: Fit, hanging: Fit): Shell[] {
   const shells: Shell[] = [];
@@ -399,20 +448,18 @@ function feet(build: number, fit: Fit, hanging: Fit): Shell[] {
     const axis = sectionMiddle(fit, takenTriangles(leg), SNEAKER_COLLAR);
     const fitting = { bone: thigh + 1, kinds, sides: LIMB_SIDES, axis };
     const shoe = { ...fitting, bone: foot, shin: thigh + 1 };
-    const laces = { cell: PRINT_CELL.LACES, centre: [axis[0] + side * LACES_OUT, LACES_MIDDLE], size: LACES_SIZE, along: "z", from: axis[1] } as const;
-    const toeCap = { cell: PRINT_CELL.TOE_CAP, centre: [axis[0] + side * TOE_OUT, SOLE_TOP + TOE_CAP_SIZE[1] / 2], size: TOE_CAP_SIZE, along: "z", from: axis[1] } as const;
+    const upper = fitted(fit, leg, [
+      { y: SNEAKER_COLLAR, out: TUCK, role: SHOE },
+      { y: SNEAKER_COLLAR, out: SNEAKER_OUT, role: SHOE },
+      ...SNEAKER_UPPER.map((y) => ({ y, out: SNEAKER_OUT, role: SHOE })),
+      { y: SOLE_TOP, out: SOLE_OUT, role: SOLE },
+      { y: SOLE_BOTTOM, out: SOLE_OUT, role: SOLE, at: FOOTPRINT_AT },
+    ], { ...shoe, centred: true, bottom: 0 });
+    const laces = { cell: PRINT_CELL.LACES, centre: [ridgeOf(upper, LACES_MIDDLE, LACES_SIZE[1]), LACES_MIDDLE], size: LACES_SIZE, along: "z", from: axis[1] } as const;
+    const toeCap = { cell: PRINT_CELL.TOE_CAP, centre: [toeMiddle(upper, SOLE_TOP + TOE_CAP_SIZE[1]), SOLE_TOP + TOE_CAP_SIZE[1] / 2], size: TOE_CAP_SIZE, along: "z", from: axis[1] } as const;
     shells.push(
       trouserHem(hanging, side, shoe, JEANS_HEM, SNEAKER_OUT),
-      {
-        ...fitted(fit, leg, [
-          { y: SNEAKER_COLLAR, out: TUCK, role: SHOE },
-          { y: SNEAKER_COLLAR, out: SNEAKER_OUT, role: SHOE },
-          ...SNEAKER_UPPER.map((y) => ({ y, out: SNEAKER_OUT, role: SHOE })),
-          { y: SOLE_TOP, out: SOLE_OUT, role: SOLE },
-          { y: SOLE_BOTTOM, out: SOLE_OUT, role: SOLE, at: FOOTPRINT_AT },
-        ], { ...shoe, centred: true, bottom: 0 }),
-        print: laces,
-      },
+      { ...upper, print: laces },
       {
         ...fitted(fit, leg, [
           { y: SOLE_TOP + TOE_CAP_SIZE[1], out: TUCK, role: SHOE },
@@ -482,11 +529,11 @@ function fade(wash: { x: number; y: number; halfX: number; halfY: number; peak: 
 }
 
 /** A crew neck (the slot's scoop texel): the height (m, the man's rest) of the tip of the cone that cuts it, nothing, and its rib's width (m) down the cloth. On the man the ring stands 1.445 m up in front, 1.465 behind and 1.475 over the shoulders. */
-const CREW_TIP = 1.383;
-export const CREW_NECK = [CREW_TIP, 0, 0.018] as const;
+const CREW_TIP = 1.378;
+export const CREW_NECK = [CREW_TIP, 0, 0.0176] as const;
 /** The same ring, wider and with no rib, under a suit's and a uniform's shirt collar: outside the collar's top, or cloth shows over it, and inside what the collar covers, or skin shows below it. */
-export const JACKET_NECK = [1.365, 0, 0] as const;
-export const UNIFORM_NECK = [1.37, 0, 0] as const;
+export const JACKET_NECK = [1.375, 0, 0] as const;
+export const UNIFORM_NECK = [1.3743, 0, 0] as const;
 
 /**
  * The casual outfits' seams in the man's rest metres (the shorts wear the same over their own cut): the jeans' fly

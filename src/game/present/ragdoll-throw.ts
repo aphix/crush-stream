@@ -92,6 +92,8 @@ export abstract class RagdollThrower extends RagdollStepper {
   launch(e: Ejection, cars: readonly DeformableCar[], rides = true, releaseScale: ReleaseScale = NO_RELEASE_SCALE, kept = false): void {
     const t = this.ejectThrow(e, cars, rides, releaseScale);
     t.kept = kept;
+    // At once, not when the worker answers: until then he is nowhere, not in the one before him.
+    if (kept) this.releaseKept();
     this.pick();
     if (this.mode === "remote") this.launchRemote(t, cars);
     else if (this.world) this.spawn(t);
@@ -153,8 +155,6 @@ export abstract class RagdollThrower extends RagdollStepper {
     t.kept = false;
     t.loose = true;
     t.seated = e.exit !== "windshield";
-    // A driver of this car thrown before (it was driven on) is not the one it means by its driver now.
-    for (let s = 0; s < SLOTS; s++) if (this.driverOf[s] === e.car) this.driverOf[s] = -1;
     this.driverThrows[e.car] = { ...t, p: t.p.clone(), q: t.q.clone(), v: t.v.clone(), w: t.w.clone() };
     this.onExit(_c, _cq, car.velocity);
     return t;
@@ -169,7 +169,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     const { look, spray } = this.dressingOf(t, dressed);
     const purse = look.woman && !t.cop && !isUnderAge(look);
     const id = this.remote!.throwDummy(t, statureOf(look), purse, this.lookSeed, cars, look.species);
-    this.dressing.set(id, { cop: t.cop, look, spray, purse, car: t.car, seed: this.lookSeed, drove: t.loose === true && dressed === null });
+    this.dressing.set(id, { cop: t.cop, look, spray, purse, car: t.car, seed: this.lookSeed, kept: t.kept === true });
     this.ride.exit(t.car, hypot2(t.v.x, t.v.z), t.p);
     if (this.sandbox && t.car >= 0) this.onThrow(t.car);
   }
@@ -781,7 +781,8 @@ export abstract class RagdollThrower extends RagdollStepper {
     const size = statureOf(dressing.look);
     const rig = rigOfLook(dressing.look);
     if (doll !== undefined && (doll.size !== size || doll.rig !== rig)) resize(doll, size, rig);
-    this.driverOf[slot] = dressing.drove ? dressing.car : -1;
+    if (dressing.kept) this.releaseKept();
+    if (doll !== undefined) doll.kept = dressing.kept;
     this.mesh.dress(slot, dressing.cop, dressing.look);
     this.mesh.spray(slot, dressing.spray);
     if (dressing.purse) this.purses?.paint(slot, dressing.car, dressing.seed);

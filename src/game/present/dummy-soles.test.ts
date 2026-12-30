@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { STOOP_SEAT_HEIGHT } from "../world/openworld/interior-kinds.ts";
 import { OUTFIT, type DriverLook } from "./driver-look.ts";
+import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { COP_LOOK, GUARD_LOOK, VIP_LOOK } from "./dummy-dress.ts";
 import { KINDS_ATTRIBUTE, ROLE } from "./dummy-rig.ts";
 import { figureAs, figureIn, posedOf, stoopUnderSitter, type Figure } from "./dummy-posed.test-util.ts";
@@ -48,6 +49,34 @@ describe("given every look standing at rest", () => {
       const { foot } = feetOf(figureIn("rest", cop, look));
       for (const [side, low] of foot.entries()) expect(Math.abs(low * MM), `${name}, foot ${side}: lowest shoe point against y = 0 (mm)`).toBeLessThanOrEqual(REST_TOLERANCE_MM);
     }
+  });
+});
+
+/** The foot's skin under this height (m) is what a shoe goes round, looked at from above in this many directions; a shoe's outline stands this far (m) off it at most. */
+const FOOT_UNDER = 0.08;
+const DIRECTIONS = 72;
+const SHOE_OFF_FOOT = 0.025;
+
+/** How far (m) `figure`'s left shoe stands off the foot in it at the farthest, both seen from above. */
+function shoeOffFoot(figure: Figure): number {
+  const { position, drawn } = posedOf(figure);
+  const kinds = figure.mesh.geometry.getAttribute(KINDS_ATTRIBUTE);
+  const low = Array.from(drawn, (_, v) => v).filter((v) => position[v * 3]! > 0 && position[v * 3 + 1]! < FOOT_UNDER);
+  const foot = low.filter((v) => v < BODY_VERTICES);
+  const shoe = low.filter((v) => v >= BODY_VERTICES && drawn[v] === 1 && (kinds.getX(v) === ROLE.SHOE || kinds.getX(v) === ROLE.SOLE));
+  let most = 0;
+  for (let k = 0; k < DIRECTIONS; k++) {
+    const [x, z] = [Math.cos((2 * Math.PI * k) / DIRECTIONS), Math.sin((2 * Math.PI * k) / DIRECTIONS)];
+    const reach = (vertices: readonly number[]): number => vertices.reduce((far, v) => Math.max(far, position[v * 3]! * x + position[v * 3 + 2]! * z), -Infinity);
+    most = Math.max(most, reach(shoe) - reach(foot));
+  }
+  return most;
+}
+
+describe("given the men's shoes, seen from above", () => {
+  // mutation: sed -i 's/if (fitting.centred) return wrappedRing(/if (false) return wrappedRing(/' src/game/present/dummy-garments.ts
+  it("when each is held against the foot in it, then it stands off it by 25 mm at most: where each corner was pulled out until the foot was in, a toe's ran out in a spike 43 mm off", () => {
+    for (const [name, look] of [["sneaker", TEE], ["dress shoe", { ...TEE, outfit: OUTFIT.SUIT }]] as const) expect(shoeOffFoot(figureIn("rest", false, look)), `${name}: off the foot (m)`).toBeLessThan(SHOE_OFF_FOOT);
   });
 });
 

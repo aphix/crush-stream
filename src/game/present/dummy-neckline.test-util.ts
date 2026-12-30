@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { must } from "../kernel/must.test-util.ts";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { type Figure, posedOf } from "./dummy-posed.test-util.ts";
-import { CUTS_AT, KINDS_ATTRIBUTE, ROLE, ROW_TEXELS, SHAPE_WOMAN_ATTRIBUTE } from "./dummy-rig.ts";
+import { CUTS_AT, KINDS_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ROLE, ROW_TEXELS, SHAPE_WOMAN_ATTRIBUTE } from "./dummy-rig.ts";
 import type { DummyMesh } from "./ragdoll-mesh.ts";
 
 /** The neckline and its rib as the game draws them: the fragment stage's own functions, run over the body's surface round the neck. */
@@ -17,10 +17,10 @@ const EDGE_HALVINGS = 20;
 
 type Texel = { x: number; y: number; z: number; w: number };
 /** The fragment stage's neckline height over a rest point, and its distance down the cloth from the neckline, for a slot's scoop texel; and how deep the rib's groove is drawn `off` m from its middle where a pixel spans `spread` m. */
-type NeckShader = { height: (scoop: Texel, p: THREE.Vector3, hers: number) => number; neckline: (scoop: Texel, p: THREE.Vector3) => number; hem: (scoop: Texel, p: THREE.Vector3, n: THREE.Vector3) => number; groove: (off: number, spread: number) => number; pixel: (scoop: Texel, p: THREE.Vector3, n: THREE.Vector3, span: number) => NeckPixel };
+type NeckShader = { point: (scoop: Texel, p: THREE.Vector3, hers: THREE.Vector3) => THREE.Vector3; neckline: (scoop: Texel, p: THREE.Vector3) => number; hem: (scoop: Texel, p: THREE.Vector3, n: THREE.Vector3) => number; groove: (off: number, spread: number) => number; pixel: (scoop: Texel, p: THREE.Vector3, n: THREE.Vector3, span: number) => NeckPixel };
 /** A pixel of the torso round the neck: the share of cloth's colour in it (the rest is skin's), and how deep the hem's groove is drawn (0 to 1). */
 type NeckPixel = { cloth: number; groove: number };
-/** A point of the body's surface: at rest, the same with the height its neckline is read against, its rest normal, and where it is drawn. */
+/** A point of the body's surface: at rest, where its neckline is read, the normal there, and where it is drawn. */
 type Sample = { rest: THREE.Vector3; neck: THREE.Vector3; normal: THREE.Vector3; at: THREE.Vector3 };
 /** The surface at one bearing round the neck (degrees, 0 at his +x, 90 in front): each triangle's section there, a run of samples. */
 type Column = { bearing: number; sections: Sample[][] };
@@ -36,7 +36,7 @@ export function litFragment(mesh: DummyMesh): string {
 }
 
 /** The fragment's neck functions, and its statements that colour a pixel at the neckline and sink its groove. */
-const NECK_FUNCTION = /^(?:float|int) (dollNeckPower|dollScoopHeight|dollScoopSlope|dollNeckHeight|dollNeckline|dollScoopHem|dollHem|dollOverEdge|dollGrooveAt)\(([^)]*)\) \{\n([\s\S]*?)\n\}/gm;
+const NECK_FUNCTION = /^(?:float|int|vec3) (dollNeckPower|dollScoopHeight|dollScoopSlope|dollNeckPoint|dollNeckline|dollScoopHem|dollHem|dollOverEdge|dollGrooveAt)\(([^)]*)\) \{\n([\s\S]*?)\n\}/gm;
 const NECK_STATEMENT = /^(?:float doll(?:Down|HemOff|HemSpan|Over|Ribbed|Groove) = .*|if \(dollOver > 0\.0\) dollCutColour .*)$/gm;
 
 /** Scalar GLSL as JavaScript: its maths reads as it stands once the types are dropped. */
@@ -52,7 +52,7 @@ export function neckShaderOf(fragment: string): NeckShader {
     const mix = (from, to, share) => from + share * (to - from);
     const smoothstep = (from, to, value) => { const t = clamp((value - from) / (to - from), 0, 1); return t * t * (3 - 2 * t); };
     ${functions.join("\n")}
-    const pixel = (dollScoop, dollNeckP, dollN, span) => {
+    const pixel = (dollScoop, dollNeckP, dollNeckN, span) => {
       const [vDollSlot, vDollRegion, dollOnBody, dollKit] = [0, { x: 1 }, 1, Math.trunc(dollScoop.w + 0.5)];
       const fwidth = () => span;
       const dollPicked = (slot, pick) => pick;
@@ -61,7 +61,7 @@ export function neckShaderOf(fragment: string): NeckShader {
       ${statements.join("\n")}
       return { cloth: dollCutColour, groove: dollGroove };
     };
-    return { height: dollNeckHeight, neckline: dollNeckline, hem: dollHem, groove: dollGrooveAt, pixel };`;
+    return { point: dollNeckPoint, neckline: dollNeckline, hem: dollHem, groove: dollGrooveAt, pixel };`;
   return new Function(source)() as NeckShader;
 }
 
@@ -104,8 +104,13 @@ export function neckColumns(figure: Figure, step: number, { reach, lowest } = CR
   const { position, index } = posedOf(figure);
   const [rest, normals, kinds] = [geometry.getAttribute("position").array, geometry.getAttribute("normal").array, geometry.getAttribute(KINDS_ATTRIBUTE)];
   const [hers, shader, scoop] = [geometry.getAttribute(SHAPE_WOMAN_ATTRIBUTE), neckShaderOf(litFragment(figure.mesh)), scoopOf(figure)];
-  const necks = Float32Array.from(rest);
-  for (let v = 0; v < BODY_VERTICES; v++) necks[v * 3 + 1] = shader.height(scoop, new THREE.Vector3().fromArray(rest, v * 3), hers.getY(v));
+  const [necks, facings] = [Float32Array.from(rest), Float32Array.from(normals)];
+  for (let v = 0; v < BODY_VERTICES; v++) {
+    const [his, her] = [new THREE.Vector3().fromArray(rest, v * 3), new THREE.Vector3().fromBufferAttribute(hers, v)];
+    if (shader.point(scoop, his, her) !== her) continue;
+    her.toArray(necks, v * 3);
+    her.fromBufferAttribute(geometry.getAttribute(NORMAL_WOMAN_ATTRIBUTE), v).toArray(facings, v * 3);
+  }
   const takesCut = (v: number) => v < BODY_VERTICES && rest[v * 3 + 1]! > lowest && Math.hypot(rest[v * 3]!, rest[v * 3 + 2]! - AXIS_Z) < reach && (kinds.getX(v) === ROLE.SHIRT || kinds.getX(v) === ROLE.SKIN);
   const triangles: number[][] = [];
   for (let t = 0; t < index.length; t += 3) {
@@ -124,7 +129,7 @@ export function neckColumns(figure: Figure, step: number, { reach, lowest } = CR
       sections.push(
         Array.from({ length: steps + 1 }, (_step, along) => {
           const weights = from.map((weight, corner) => weight + (along / steps) * (to[corner]! - weight));
-          return { rest: blended(rest, corners, weights), neck: blended(necks, corners, weights), normal: blended(normals, corners, weights).normalize(), at: blended(position, corners, weights) };
+          return { rest: blended(rest, corners, weights), neck: blended(necks, corners, weights), normal: blended(facings, corners, weights).normalize(), at: blended(position, corners, weights) };
         }),
       );
     }
@@ -207,4 +212,68 @@ export function heightReversals(ring: readonly RingPoint[], ignored: number): nu
     }
   }
   return count + 1;
+}
+
+/** Eyes look at a collar from these degrees over level, a line of sight every `SIGHT_STEP` m up his neck. */
+const SIGHT_TILTS = [-10, 0, 10, 25] as const;
+const SIGHT_STEP = 0.0015;
+const [SIGHT_FROM, SIGHT_TO] = [1.36, 1.54] as const;
+
+/** The most bare skin (m, up his neck) an eye sees between a collar and the cloth under it, over every bearing `step` degrees round `figure` standing at rest, and where. */
+export function bareUnderCollar(figure: Figure, step: number): { most: number; bearing: number } {
+  const { geometry } = figure.mesh;
+  const { position, drawn, index } = posedOf(figure);
+  const [rest, kinds, hers] = [geometry.getAttribute("position").array, geometry.getAttribute(KINDS_ATTRIBUTE), geometry.getAttribute(SHAPE_WOMAN_ATTRIBUTE).array];
+  const [shader, scoop] = [neckShaderOf(litFragment(figure.mesh)), scoopOf(figure)];
+  const seen: number[][] = [];
+  for (let t = 0; t < index.length; t += 3) {
+    const corners = [index[t]!, index[t + 1]!, index[t + 2]!];
+    const isWorn = corners[0]! >= BODY_VERTICES;
+    if (corners.some((v) => drawn[v] === 0 || Math.abs(position[v * 3 + 1]! - (SIGHT_FROM + SIGHT_TO) / 2) > 0.16)) continue;
+    if (!isWorn || kinds.getX(corners[0]!) === ROLE.COLLAR || kinds.getX(corners[0]!) === ROLE.SHIRT) seen.push(corners);
+  }
+  const [skinAt, worn] = [new THREE.Vector3(), new THREE.Vector3()];
+  const triangles = seen.map((corners) => new THREE.Triangle(...(corners.map((v) => new THREE.Vector3().fromArray(position, v * 3)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3])));
+  const [ray, hit, shares] = [new THREE.Ray(), new THREE.Vector3(), new THREE.Vector3()];
+  let [most, where] = [0, 0];
+  for (let bearing = 0; bearing < 360; bearing += step) {
+    const out = new THREE.Vector3(Math.cos((bearing * Math.PI) / 180), 0, Math.sin((bearing * Math.PI) / 180));
+    const across = new THREE.Vector3(-out.z, 0, out.x);
+    const near = triangles.flatMap((triangle, t) => {
+      const sides = [triangle.a, triangle.b, triangle.c].map((corner) => corner.x * across.x + (corner.z - AXIS_Z) * across.z);
+      return Math.min(...sides) <= 0 && Math.max(...sides) >= 0 ? [t] : [];
+    });
+    for (const tilt of SIGHT_TILTS) {
+      ray.direction.copy(out).multiplyScalar(-Math.cos((tilt * Math.PI) / 180)).setY(-Math.sin((tilt * Math.PI) / 180));
+      let [bare, isOverCloth] = [0, false];
+      for (let y = SIGHT_FROM; y < SIGHT_TO; y += SIGHT_STEP) {
+        ray.origin.set(0, y, AXIS_Z).addScaledVector(ray.direction, -0.5);
+        ray.origin.addScaledVector(out, 0.08);
+        let [first, by] = [Infinity, -1];
+        for (const t of near) {
+          const { a, b, c } = triangles[t]!;
+          if (ray.intersectTriangle(a, b, c, false, hit) === null) continue;
+          const far = hit.distanceTo(ray.origin);
+          if (far < first) [first, by] = [far, t];
+        }
+        if (by < 0) continue;
+        const corners = seen[by]!;
+        const isCollar = corners[0]! >= BODY_VERTICES;
+        if (!isCollar) {
+          ray.at(first, hit);
+          triangles[by]!.getBarycoord(hit, shares);
+          const weights = shares.toArray();
+          skinAt.copy(blended(rest, corners, weights));
+          worn.copy(blended(hers, corners, weights));
+          const point = shader.point(scoop, skinAt, worn);
+          if (point.y <= shader.neckline(scoop, point)) [bare, isOverCloth] = [0, true];
+          else if (isOverCloth) bare += SIGHT_STEP;
+        } else {
+          if (bare > most) [most, where] = [bare, bearing];
+          [bare, isOverCloth] = [0, true];
+        }
+      }
+    }
+  }
+  return { most, bearing: where };
 }

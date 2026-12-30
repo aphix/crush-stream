@@ -3,14 +3,15 @@ import { abs, attribute, clamp, cross, dFdx, dFdy, dot, exp, float, floor, Fn, f
 import type { Node, NodeMaterial } from "three/webgpu";
 import { MATERIAL_STRENGTH } from "../vehicle/material-class.ts";
 import { asNode, carLookOf, followed, perturbedNormal, type Rgb, type Scalar } from "../vehicle/car-look-stack.ts";
-import { closedHand, flag, HeldValues, type Int, marked, personShaped, type RowReader, struckSideOf, type Vec2, type Vec4 } from "./dummy-body-nodes.ts";
+import { closedHand, flag, HeldValues, type Int, marked, personShaped, type RowReader, struckSideOf, youngChest, type Vec2, type Vec4 } from "./dummy-body-nodes.ts";
 import { DECAL_FACE_AT, DECAL_FLAT, DECAL_H, DECAL_HALF_X, DECAL_HALF_Z, DECAL_NO_PAINT, DECAL_RAISE_STEP, DECAL_W, DECAL_Y, FABRIC, FABRIC_CONTRAST, FABRIC_ENV, FABRIC_MAP, FABRIC_RELIEF, FABRIC_ROUGHNESS, FABRIC_TILE } from "./dummy-cloth.ts";
 import { EYE_U } from "./dummy-head.ts";
+import { LANE_FIRST, LOOSE_FLARE, LOOSE_INWARD } from "./dummy-jiggle.ts";
 import { PAINT_LOOK } from "./dummy-face-paint.ts";
 import { facedColour, faceNear, hairlineAt, paintedFace, partingAt, splashed, wrapAt, wrapTurnAt } from "./dummy-paint-nodes.ts";
 import { GLOVED_SHIFT } from "./dummy-dress.ts";
 import { MARK } from "./dummy-person.ts";
-import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FACE_AT, FLAGS_AT, KINDS_ATTRIBUTE, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, RIGHT_ARM, SHOULDER_JOINTS, TORSO, NORMAL_WOMAN_ATTRIBUTE, OPTIONAL, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, PRINT_ATTRIBUTE, ROLE, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "./dummy-rig.ts";
+import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FACE_AT, FLAGS_AT, KINDS_ATTRIBUTE, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, RIGHT_ARM, SHOULDER_JOINTS, TORSO, NORMAL_WOMAN_ATTRIBUTE, OPTIONAL, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, PRINT_ATTRIBUTE, ROLE, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SITE } from "./dummy-rig.ts";
 import { DOLL_DEPTH_NODE_PATCH, DOLL_LOOK, DOLL_NODE_PATCH, DOLL_SHADOW, dollInputsOf, SKIN_SSS } from "./dummy-shader.ts";
 import { FACE_RELIEF, faceReliefMap, PRINT_CELL, PRINT_CELLS, PRINT_TEXELS, printMap } from "./dummy-texture.ts";
 import { KNIT_PULL } from "./dummy-wear.ts";
@@ -94,7 +95,19 @@ function restOf(row: RowReader, slot: Int, held: HeldValues, { a, b, role, flags
   const normal = held.hold(asNode(select(holds, closed.normal, shapedNormal), "vec3"));
   const person = held.hold(row(PERSON_AT, slot));
   const word = held.hold(asNode(int(person.w.add(0.5)), "int"));
-  return { position: held.hold(personShaped(held, { p: own, n: normal, role, a, b, w: bones.z, wrapped }, person, row(FACE_AT, slot).z, word, woman)), normal, own };
+  const level = youngChest(held, own, person);
+  const position = held.hold(personShaped(held, { p: own, n: normal, role, a, b, w: bones.z, wrapped }, person, row(FACE_AT, slot).z, word, woman).add(vec3(0, 0, level.z)));
+  return { position, normal: held.hold(normalize(normal.sub(vec3(level.xy, 0).mul(normal.z)))), own };
+}
+
+/** `dollSway`. A lane of 0 names a site too, and takes none of it. */
+function swayOf(row: RowReader, slot: Int, held: HeldValues, first: number, lane: Scalar, rest: Rgb): Rgb {
+  const pairs = held.hold(asNode(int(lane.mul(0.5)), "int"));
+  const site = pairs.add(first);
+  const lag = held.hold(row(asNode(site.add(ORBS_AT), "int"), slot));
+  const outward = held.hold(asNode(rest.xz.div(max(length(rest.xz), 0.0001)), "vec2"));
+  const push = select(site.equal(SITE.HAIR).or(site.equal(SITE.HEM)), max(lag.y, 0).mul(LOOSE_FLARE).sub(min(dot(lag.xz, outward), 0).mul(1 - LOOSE_INWARD)), 0);
+  return asNode(lag.xyz.add(vec3(outward.x, 0, outward.y).mul(push)).mul(lane.sub(float(pairs.mul(2)))), "vec3");
 }
 
 /** Each vertex rides bones a and b (weight on b), moved by the slot's bone transforms; clothes hang off the body where the slot's cuts put cloth; a vertex the build does not draw collapses to a point. */
@@ -113,7 +126,7 @@ function skinnedFrom(row: RowReader, slot: Int, wrapped: Scalar | null = null): 
   const cuts = row(CUTS_AT, slot);
   const hung = select(marked(flags, BUILD.PORTLY), vec2(shapePortly.w, normalPortly.w), vec2(shapeWoman.w, normalWoman.w));
   const hangs = select(role.equal(ROLE.ARM), flagged.z.mul(step(cuts.x, positionGeometry.y)), select(role.equal(ROLE.LEGS), flagged.w.mul(step(cuts.y, positionGeometry.y)), flagged.z));
-  const rest = held.hold(asNode(shaped.add(hangs.mul(vec3(hung.x, 0, hung.y))).add(roleKind.z.mul(row(ORBS_AT, slot).xyz)).add(roleKind.w.mul(row(ORBS_AT + 1, slot).xyz)), "vec3"));
+  const rest = held.hold(asNode(shaped.add(hangs.mul(vec3(hung.x, 0, hung.y))), "vec3"));
   const qa = held.hold(row(a.mul(2).add(1), slot));
   const qb = held.hold(row(b.mul(2).add(1), slot));
   const pa = row(a.mul(2), slot).xyz.add(turnBy(qa, rest));
@@ -134,7 +147,8 @@ function skinnedFrom(row: RowReader, slot: Int, wrapped: Scalar | null = null): 
   const joint = select(b.equal(LEFT_ARM), vec3(...SHOULDER_JOINTS[0]), vec3(...SHOULDER_JOINTS[1]));
   const turned = row(0, slot).xyz.add(turnBy(qt, joint)).add(turnBy(qm, rest.sub(joint)));
   const corrected = held.hold(blends.and(share.greaterThan(0)));
-  const position = select(shown, select(corrected, mix(plainPosition, turned, share), plainPosition), vec3(0));
+  const sway = turnBy(qt, swayOf(row, slot, held, LANE_FIRST[0], roleKind.z, rest).add(swayOf(row, slot, held, LANE_FIRST[1], roleKind.w, rest)));
+  const position = select(shown, select(corrected, mix(plainPosition, turned, share), plainPosition).add(sway), vec3(0));
   const normal = select(corrected, normalize(mix(plainNormal, turnBy(qm, shapedNormal), share)), plainNormal);
   return { position: asNode(position, "vec3"), normal: asNode(normal, "vec3"), own, held };
 }
@@ -175,18 +189,14 @@ function scoopSlope(scoop: Vec4, aside: Scalar): Scalar {
   return asNode(climb.add(aside.mul(scoopDip(aside)).mul((4 * dip) / dipHalf ** 2)), "float");
 }
 
-/** `dollNeckHeight`: the height the neckline is read against at rest point `p`, whose height on her is `hers`. */
-function neckHeightOf(scoop: Vec4, p: Rgb, hers: Scalar): Scalar {
-  const { herLow, herChestGain, herAside, herUp } = DOLL_LOOK.scoopNeck;
-  const share = step(0, p.z).mul(float(1).sub(smoothstep(herAside[0], herAside[1], abs(p.x)))).mul(float(1).sub(smoothstep(herUp[0], herUp[1], p.y)));
-  return asNode(select(neckPowerOf(scoop).equal(DOLL_LOOK.roundNeck), p.y, mix(p.y, scoop.x.add(hers.sub(herLow).mul(herChestGain)), share)), "float");
-}
+/** `dollNeckPoint`: the rest point the neckline is read at, `p` of the man's for a crew neck and `hers` for a scoop. */
+const neckPointOf = (scoop: Vec4, p: Rgb, hers: Rgb): Rgb => asNode(select(neckPowerOf(scoop).equal(DOLL_LOOK.roundNeck), p, hers), "vec3");
 
 /** `dollNeckline`: skin above this height over rest point `p`, cloth below. */
 function necklineOver(scoop: Vec4, p: Rgb): Scalar {
-  const { roundNeck, backNeckline } = DOLL_LOOK;
+  const { roundNeck, backNeckline, shoulderRidgeZ } = DOLL_LOOK;
   const curve = scoopHeight(scoop, asNode(abs(p.x), "float"));
-  return asNode(select(neckPowerOf(scoop).equal(roundNeck), scoop.x.add(fromNeckAxis(p)), select(p.z.greaterThan(0), curve, max(curve, backNeckline))), "float");
+  return asNode(select(neckPowerOf(scoop).equal(roundNeck), scoop.x.add(fromNeckAxis(p)), select(p.z.greaterThan(shoulderRidgeZ), curve, max(curve, backNeckline))), "float");
 }
 
 /** `dollScoopHem`: how far (m) down the cloth from a scoop's edge rest point `p` is, whose rest normal is `n`. */
@@ -203,18 +213,18 @@ function scoopHemOf(scoop: Vec4, p: Rgb, n: Rgb): Scalar {
   const across = side.mul(slope).sub(n.y);
   const curve = under.div(sqrt(max(slope.mul(slope).add(1).sub(across.mul(across)), 0.01)));
   const base = float(DOLL_LOOK.backNeckline).sub(p.y).div(sqrt(max(float(1).sub(n.y.mul(n.y)), 0.01)));
-  const behind = p.z.negate().div(sqrt(max(float(1).sub(n.z.mul(n.z)), 0.01)));
+  const behind = float(DOLL_LOOK.shoulderRidgeZ).sub(p.z).div(sqrt(max(float(1).sub(n.z.mul(n.z)), 0.01)));
   return asNode(clamp(max(curve, min(base, behind)), -reach, reach), "float");
 }
 
 /** A body region's colour and the garment it picked: the slot's cuts put the rest point in bare skin, the top, the trousers or the shoes. */
 type Cut = { colour: Rgb; pick: Int };
 
-function cutOf(row: RowReader, slot: Int, p: Rgb, neckHeight: Scalar, region: Vec4): Cut {
+function cutOf(row: RowReader, slot: Int, p: Rgb, neck: Rgb, region: Vec4): Cut {
   const { pick } = DOLL_LOOK;
   const cuts = row(CUTS_AT, slot);
   const scoop = row(CUTS_AT + 1, slot);
-  const scooped = neckHeight.greaterThan(necklineOver(scoop, p));
+  const scooped = neck.y.greaterThan(necklineOver(scoop, neck));
   const torso = asNode(select(p.y.lessThan(cuts.z), int(pick.PANTS), select(scooped, int(pick.BARE), int(pick.TOP))), "int");
   const arm = asNode(select(p.y.lessThan(cuts.x), select(isGloved(scoop), int(pick.SHOES), int(pick.BARE)), int(pick.TOP)), "int");
   const leg = asNode(select(p.y.lessThan(cuts.y), int(pick.BARE), int(pick.PANTS)), "int");
@@ -229,7 +239,7 @@ function cutOf(row: RowReader, slot: Int, p: Rgb, neckHeight: Scalar, region: Ve
 }
 
 /** What the vertex stage hands the fragment: `own` is the rest point in her own build, `wrapped` how much of it a cast or a bandage is on, `word` her marks. */
-type DollVaryings = { print: Vec4; role: Int; region: Vec4; colour: Rgb; slot: Int; hidden: Scalar; neckHeight: Scalar; own: Rgb; wrapped: Scalar; word: Int };
+type DollVaryings = { print: Vec4; role: Int; region: Vec4; colour: Rgb; slot: Int; hidden: Scalar; neck: Rgb; own: Rgb; wrapped: Scalar; word: Int };
 
 /** A role with its body bit fits this many bits of the flat varying; the marks word lies over them. */
 const ROLE_BITS = 6;
@@ -245,13 +255,13 @@ function vertexVaryings(row: RowReader, slot: Int, { own, wrapped }: { own: Rgb;
   const isGlove = role.equal(ROLE.SKIN).and(positionGeometry.y.lessThanEqual(neckSkinFrom)).and(isGloved(scoop));
   const region = bodyMesh.mul(vec4(flag(role.equal(ROLE.SHIRT).or(role.equal(ROLE.SKIN).and(positionGeometry.y.greaterThan(neckSkinFrom)))), flag(role.equal(ROLE.ARM).or(isGlove)), flag(role.equal(ROLE.LEGS)), flag(role.equal(ROLE.SHOE))));
   const total = region.x.add(region.y).add(region.z).add(region.w);
-  const neckHeight = neckHeightOf(scoop, positionGeometry, attribute(SHAPE_WOMAN_ATTRIBUTE, "vec4").y);
-  const cut = cutOf(row, slot, positionGeometry, neckHeight, asNode(region, "vec4"));
+  const neck = neckPointOf(scoop, positionGeometry, asNode(attribute(SHAPE_WOMAN_ATTRIBUTE, "vec4").xyz, "vec3"));
+  const cut = cutOf(row, slot, positionGeometry, neck, asNode(region, "vec4"));
   const bareColour = row(role.add(PALETTE_AT), slot).rgb;
   const hiddenA = select(int(bones.x.add(0.5)).lessThanEqual(viewHiddenLastPart), float(1).sub(bones.z), float(0));
   const hiddenB = select(int(bones.y.add(0.5)).lessThanEqual(viewHiddenLastPart), bones.z, float(0));
-  // WebGPU passes at most 16 varyings between the stages, so two floats share one, and so do the flat numbers.
-  const smooth = varying(vec2(hiddenA.add(hiddenB), neckHeight));
+  // WebGPU passes at most 16 varyings between the stages, so a float and a point share one, and so do the flat numbers.
+  const smooth = varying(vec4(neck, hiddenA.add(hiddenB)));
   const bodyRole = role.add(int(bodyMesh).mul(onBodyMesh));
   const flat = varying(ivec2(bodyRole.add(wordOf(row, slot).mul(2 ** ROLE_BITS)), slot)).setInterpolation(THREE.InterpolationSamplingType.FLAT);
   const body = asNode(varying(vec4(own, wrapped)), "vec4");
@@ -265,8 +275,8 @@ function vertexVaryings(row: RowReader, slot: Int, { own, wrapped }: { own: Rgb;
     region: asNode(varying(region).setInterpolation(THREE.InterpolationSamplingType.PERSPECTIVE, THREE.InterpolationSamplingMode.CENTROID), "vec4"),
     colour: asNode(varying(select(total.greaterThan(0), cut.colour, bareColour)), "vec3"),
     slot: asNode(flat.y, "int"),
-    hidden: smooth.x,
-    neckHeight: smooth.y,
+    hidden: smooth.w,
+    neck: smooth.xyz,
     own: body.xyz,
     wrapped: body.w,
     word: asNode(flat.x.shiftRight(ROLE_BITS), "int"),
@@ -483,15 +493,16 @@ function dollShading(dolls: THREE.Texture, viewHidden: { value: number }, vertex
   const row = held.texels(load);
   const point = positionGeometry;
   const normal = normalize(normalGeometry);
-  const { colour: cutColour, pick } = cutOf(row, v.slot, point, v.neckHeight, v.region);
+  const { colour: cutColour, pick } = cutOf(row, v.slot, point, v.neck, v.region);
   const cut: Cut = { colour: cutColour, pick: held.hold(pick) };
   const onBody = asNode(min(v.region.x.add(v.region.y).add(v.region.z).add(v.region.w), 1), "float");
   const { fabric: woven, roleHere, kit } = fabricOf(v, row, cut);
   const fabric = held.hold(woven);
   const weave = weaveOf(held, fabric, point, asNode(normal, "vec3"));
   const decal = decalOf(held, v, kit, point, asNode(normal, "vec3"), onBody, cut, row);
-  // Over a crew neck `neckHeight` is the rest point's own height (`neckHeightOf`), so it stands for both of the GLSL's (`dollNeckP`).
-  const rib = ribOf(held, row(CUTS_AT + 1, v.slot), v, cut, onBody, asNode(vec3(point.x, v.neckHeight, point.z), "vec3"), asNode(normal, "vec3"));
+  const scoop = row(CUTS_AT + 1, v.slot);
+  const neckNormal = select(neckPowerOf(scoop).equal(DOLL_LOOK.roundNeck), normal, held.hold(asNode(normalize(cross(dFdx(v.neck), dFdy(v.neck))), "vec3")));
+  const rib = ribOf(held, scoop, v, cut, onBody, v.neck, asNode(neckNormal, "vec3"));
   const isCloth = rib.down.greaterThan(0);
   // What the pixel takes of the far side of a scoop's edge: skin's where its middle is cloth, cloth's where it is skin.
   const bleed = select(rib.over.greaterThan(0), row(PALETTE_AT + ROLE.SHIRT, v.slot).rgb.sub(row(PALETTE_AT + ROLE.SKIN, v.slot).rgb).mul(rib.over).mul(select(isCloth, float(-1), float(1))), vec3(0));

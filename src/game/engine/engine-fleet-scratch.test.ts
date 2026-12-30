@@ -15,8 +15,8 @@ import { must } from "../kernel/must.test-util.ts";
 /** The owner's truck-wreck capture: Fleet, seed 4315555, ramps up, the coupe driven. */
 const OWNER_RUN = "scene=fleet&cars=5&seed=41d9a3&smin=10&smax=32&real=0.25&fxd=0.7&squash=0.32&buckle=0.45&ramps=1&car=muscle&loop=0";
 const RUN_S = 20;
-/** Sub-points across a texel, each way: some fragment anywhere in it draws the stroke there. */
-const SUB = 3;
+/** Sub-points across a texel, each way: some fragment anywhere in it draws the stroke there (a post's edge fills under a third of one). */
+const SUB = 5;
 const PAINT_CODES = PRIMER_MATERIAL.filter(([, id]) => TAKES_SCRATCH.has(id)).map(([code]) => code);
 
 /** `geometry`'s per-vertex `name` as built (all 0 without it): copied, so a tear that bares a primer later doesn't move it. */

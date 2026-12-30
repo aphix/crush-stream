@@ -1,117 +1,95 @@
 #!/usr/bin/env node
-// Bakes the three body OBJs in assets-src/ (one base mesh in three shapes: the same faces, vertices and UV indices) into
-// src/game/present/dummy-bodies.ts: one shared triangle index and each body's rest positions, base64-packed.
+// Bakes the dummy's three bodies (one mesh in three shapes) from MakeHuman's CC0 base mesh, targets and bone weights into src/game/present/dummy-bodies.ts:
+// one shared triangle index, each body's rest positions and the shares of the arm, elbow and knee in the skin, base64-packed.
 //
 //   node scripts/bake-dummy-bodies.mjs
 //
-// The OBJs are in centimetres, y up, facing +z, in a T-pose. Positions are written in metres with each body's feet at y = 0;
-// nothing else is changed (the pose and the bone weights are the dummy's own code's). Quads split along their 0-2 diagonal,
-// keeping the OBJ's counter-clockwise (outward) winding.
-import { readFileSync, writeFileSync } from "node:fs";
+// The first run fetches the few source files it reads into assets-src/ (git-ignored). `lib/human-shapes.mjs` says which targets each body is mixed from and how it stands.
+import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { fitTop } from "./lib/fitted-top.mjs";
+import { halfOf, humanShapes, sharesOf } from "./lib/human-shapes.mjs";
+import { gentle } from "./lib/skin-shares.mjs";
+import { thinned } from "./lib/thin-mesh.mjs";
 
-const ROOT = resolve(import.meta.dirname, "..");
-const SOURCE = join(ROOT, "assets-src");
-const OUT = join(ROOT, "src", "game", "present", "dummy-bodies.ts");
-/** The OBJs' unit (cm) in metres. */
-const CM = 0.01;
+const OUT = join(resolve(import.meta.dirname, ".."), "src", "game", "present", "dummy-bodies.ts");
 /** Position quantum (m): 0.1 mm, so ±3.2 m fits an Int16. */
 const QUANTUM = 1e-4;
-const BODIES = { slenderMan: "Slender_Man_Lores.obj", slenderWoman: "Slender_Woman_Lores.obj", obeseMan: "Obese_Man_Lores.obj" };
+/** Vertices left on one half of the body and of the head, the middle line included. */
+const HALF_VERTICES = [1772, 398];
 
-function parse(file) {
-  const v = [];
-  const vt = [];
-  const faces = [];
-  for (const line of readFileSync(join(SOURCE, file), "utf8").split("\n")) {
-    const p = line.trim().split(/\s+/);
-    if (p[0] === "v") v.push([+p[1], +p[2], +p[3]]);
-    else if (p[0] === "vt") vt.push([+p[1], +p[2]]);
-    else if (p[0] === "f") faces.push(p.slice(1).map((c) => c.split("/").map((n) => Number(n) - 1)));
-  }
-  return { v, vt, faces };
-}
+const human = await humanShapes();
+const { triangles, isMiddle } = halfOf(human);
+const { hand, head, face, breast, arm, elbow, knee } = sharesOf(human);
+const bust = fitTop(human.shapes.slenderWoman, triangles, arm);
+/** How many times dearer than plain skin a lost millimetre is: fingers are thin, and people look at faces. */
+const worth = (v) => human.landmarks.has(v) ? 1e6 : 1 + 14 * hand[v] + 10 * head[v] + 20 * face[v] + 4 * breast[v];
+const half = thinned(Object.values(human.shapes), triangles, HALF_VERTICES, (v) => Number(head[v] >= 0.5), worth, isMiddle);
+const shares = gentle({ arm, elbow, knee }, human.shapes.slenderMan, half);
 
-const parsed = Object.fromEntries(Object.entries(BODIES).map(([name, file]) => [name, parse(file)]));
-const base = parsed.slenderMan;
-const faceKey = (faces) => faces.map((f) => f.map((c) => `${c[0]}/${c[1]}`).join(" ")).join("\n");
-for (const [name, body] of Object.entries(parsed)) {
-  if (faceKey(body.faces) !== faceKey(base.faces)) throw new Error(`${name}: its faces are not the slender man's; the bodies must share one topology`);
-}
-
-// One output vertex per (position, uv) corner pair, in first-use order.
-const corner = new Map();
-const pairs = [];
-const index = [];
-const at = (c) => {
-  const key = `${c[0]}/${c[1]}`;
-  let k = corner.get(key);
-  if (k === undefined) {
-    k = pairs.length;
-    corner.set(key, k);
-    pairs.push(c);
-  }
-  return k;
-};
-for (const f of base.faces) {
-  const k = f.map(at);
-  for (let i = 1; i + 1 < k.length; i++) index.push(k[0], k[i], k[i + 1]);
-}
-if (pairs.length > 65535) throw new Error(`${pairs.length} vertices do not fit a Uint16 index`);
-
-const positions = {};
-const report = [];
-for (const [name, body] of Object.entries(parsed)) {
-  const floor = Math.min(...body.v.map((p) => p[1])) * CM;
-  const out = new Int16Array(pairs.length * 3);
-  const min = [Infinity, Infinity, Infinity];
-  const max = [-Infinity, -Infinity, -Infinity];
-  for (const [k, [p]] of pairs.entries()) {
-    const xyz = [body.v[p][0] * CM, body.v[p][1] * CM - floor, body.v[p][2] * CM];
-    for (let i = 0; i < 3; i++) {
-      out[k * 3 + i] = Math.round(xyz[i] / QUANTUM);
-      min[i] = Math.min(min[i], xyz[i]);
-      max[i] = Math.max(max[i], xyz[i]);
-    }
-  }
-  positions[name] = out;
-  report.push(`${name}: x ${min[0].toFixed(3)}..${max[0].toFixed(3)} y ${min[1].toFixed(3)}..${max[1].toFixed(3)} z ${min[2].toFixed(3)}..${max[2].toFixed(3)} m`);
-}
+// The +x half's vertices in first-use order, then their mirror images; a vertex on the middle line is its own.
+const kept = [...new Set(half.flat())];
+const sided = kept.filter((v) => !isMiddle(v));
+const right = new Map(kept.map((v, i) => [v, i]));
+const left = new Map(sided.map((v, i) => [v, kept.length + i]));
+const mirrored = (v) => left.get(v) ?? right.get(v);
+const index = half.flatMap(([a, b, c]) => [right.get(a), right.get(b), right.get(c)]).concat(half.flatMap(([a, b, c]) => [mirrored(a), mirrored(c), mirrored(b)]));
+const count = kept.length + sided.length;
+if (count > 65535) throw new Error(`${count} vertices do not fit a Uint16 index`);
+const packed = [...kept, ...sided];
 
 const b64 = (typed) => Buffer.from(typed.buffer, typed.byteOffset, typed.byteLength).toString("base64");
-const src = `// Generated by scripts/bake-dummy-bodies.mjs from assets-src/*.obj. Do not edit: re-run the script.
-import { refineBust } from "./dummy-refine.ts";
+const floorOf = (P) => Math.min(...packed.map((v) => P[v * 3 + 1]));
+const positions = Object.entries(human.shapes).map(([name, P]) => {
+  const floor = floorOf(P);
+  const out = Int16Array.from({ length: count * 3 }, (_, i) => {
+    const [v, axis] = [packed[Math.floor(i / 3)], i % 3];
+    return Math.round((P[v * 3 + axis] * (axis === 0 && i >= kept.length * 3 ? -1 : 1) - (axis === 1 ? floor : 0)) / QUANTUM);
+  });
+  return `  ${name}: "${b64(out)}",`;
+});
+const share = (of) => b64(Uint8Array.from(packed, (v) => of[v]));
+
+const src = `// Generated by scripts/bake-dummy-bodies.mjs from MakeHuman's CC0 base mesh and targets. Do not edit: re-run the script.
 
 /**
- * The dummy's three body shapes (one base mesh: the same ${index.length / 3} triangles over ${pairs.length} vertices as baked, refined over her bust
- * at load by \`refineBust\`), at rest in the source's T-pose, in metres, y up, facing +z, feet at y = 0. Positions are Int16 in
- * units of \`BODY_QUANTUM\` m.
+ * The dummy's three body shapes (one mesh: the same ${index.length / 3} triangles over ${count} vertices, its two halves mirror images), standing on the ragdoll's joints with
+ * their arms down and their fingers straight, in metres, y up, facing +z, feet at y = 0. Positions are Int16 in units of \`BODY_QUANTUM\` m, shares bytes.
  */
 const BODY_QUANTUM = ${QUANTUM};
 const INDEX = "${b64(new Uint16Array(index))}";
 const POSITIONS = {
-${Object.entries(positions).map(([name, p]) => `  ${name}: "${b64(p)}",`).join("\n")}
+${positions.join("\n")}
 } as const;
-type BodyShape = keyof typeof POSITIONS;
-const SHAPES = [${Object.keys(positions).map((name) => `"${name}"`).join(", ")}] as const satisfies readonly BodyShape[];
+/** How much of each vertex's skin goes with the arm (the torso's the rest), of the arm's with the forearm, and of the leg's with the shin. */
+const SHARES = {
+  arm: "${share(shares.arm)}",
+  elbow: "${share(shares.elbow)}",
+  knee: "${share(shares.knee)}",
+} as const;
+
+/** Her bust (m): a dome's middle across and up her chest, how far ahead its tip is, and her breastbone's z behind the cloth. */
+export const BODY_BUST = { x: ${bust.x.toFixed(4)}, y: ${bust.y.toFixed(4)}, tip: ${bust.tip.toFixed(4)}, wall: ${bust.wall.toFixed(4)} } as const;
 
 const bytes = (base64: string): Uint8Array => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-const decode = (base64: string): Float32Array => Float32Array.from(new Int16Array(bytes(base64).buffer), (q) => q * BODY_QUANTUM);
-const refined = refineBust(new Uint16Array(bytes(INDEX).buffer), SHAPES.map((shape) => decode(POSITIONS[shape])), decode(POSITIONS.slenderWoman));
 
-/** The shared mesh's vertices, the baked ones first. */
-export const BODY_VERTICES = refined.shapes[0]!.length / 3;
+/** The shared mesh's vertices. */
+export const BODY_VERTICES = ${count};
 
 /** The shared triangle list (counter-clockwise outward). */
 export function bodyIndex(): Uint16Array {
-  return refined.index.slice();
+  return new Uint16Array(bytes(INDEX).buffer);
 }
 
 /** Body \`shape\`'s rest positions (m), three floats a vertex. */
-export function bodyPositions(shape: BodyShape): Float32Array {
-  return refined.shapes[SHAPES.indexOf(shape)]!.slice();
+export function bodyPositions(shape: keyof typeof POSITIONS): Float32Array {
+  return Float32Array.from(new Int16Array(bytes(POSITIONS[shape]).buffer), (q) => q * BODY_QUANTUM);
+}
+
+/** The share (0 to 1) of \`joint\`'s outer bone in each vertex, the same on every shape. */
+export function bodyShare(joint: keyof typeof SHARES): Float32Array {
+  return Float32Array.from(bytes(SHARES[joint]), (share) => share / 255);
 }
 `;
 writeFileSync(OUT, src);
-console.log(`${OUT}: ${index.length / 3} triangles, ${pairs.length} vertices, ${(src.length / 1024).toFixed(0)} KB`);
-for (const line of report) console.log(line);
+console.log(`${OUT}: ${index.length / 3} triangles, ${count} vertices, ${(src.length / 1024).toFixed(0)} KB`);

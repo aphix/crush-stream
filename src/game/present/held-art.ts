@@ -95,14 +95,14 @@ function glass(): Piece[] {
   ];
 }
 
-/** A cocktail glass: the hand has its stem, the bowl stands over the fist, a wheel of lime on its rim. */
+/** A cocktail glass: the hand has its stem, long enough for the widest hand, the bowl stands over the fist, a wheel of lime on its rim. */
 function cocktail(): Piece[] {
   return [
     [cyl(0.0165, 0.034, -0.078, -0.067, ROUND), CLEAR, MAT.GLASS],
-    [cyl(0.0165, 0.0165, -0.067, 0.064, 8, true), CLEAR, MAT.GLASS],
-    [cyl(0.046, 0.0165, 0.064, 0.094, ROUND), COSMOPOLITAN, MAT.GLASS],
-    ...clearWall(0.046, 0.053, 0.094, 0.104),
-    [cyl(0.016, 0.016, -0.0025, 0.0025, 8).rotateX(Math.PI / 2).translate(0.045, 0.109, 0), LIME, MAT.GENERIC],
+    [cyl(0.0165, 0.0165, -0.067, 0.074, 8, true), CLEAR, MAT.GLASS],
+    [cyl(0.046, 0.0165, 0.074, 0.104, ROUND), COSMOPOLITAN, MAT.GLASS],
+    ...clearWall(0.046, 0.053, 0.104, 0.114),
+    [cyl(0.016, 0.016, -0.0025, 0.0025, 8).rotateX(Math.PI / 2).translate(0.045, 0.119, 0), LIME, MAT.GENERIC],
   ];
 }
 

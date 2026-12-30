@@ -63,7 +63,7 @@ export function isDrawn(kinds: number, flags: number): boolean {
 // the 16 vertex attributes, so the lit program keeps to 14 with it and instancing's 4.
 /** (bone a, bone b, b's weight, 1 on the body mesh and 0 on the wear). */
 export const BONES_ATTRIBUTE = "bones";
-/** (colour role, kinds, the left and right bust orbs' shares of their lag). */
+/** (colour role, kinds, and two lanes that each name something soft or loose, `SITE`, and the vertex's share of its lag: `swayWeights`). */
 export const KINDS_ATTRIBUTE = "roleKind";
 /**
  * The woman's and the portly man's rest positions (xyz, beside the man's `position`) and normals (the man's are `normal`), each w
@@ -80,13 +80,16 @@ export const PRINT_ATTRIBUTE = "print";
 
 /**
  * A slot's row in the pose texture: two texels per bone (translation, rotation), a texel per role colour, the flags (x: flags,
- * y: face row, z and w: the share of `hang` its torso and sleeves, then its trousers, take), the two bust orbs' lag (their w: the eyes' turn in the head, yaw then pitch), the garment cuts, the person texel (`PERSON_AT`) and the face's three (`FACE_AT`).
+ * y: face row, z and w: the share of `hang` its torso and sleeves, then its trousers, take), the lag of each `SITE` (the first two's w: the eyes' turn in the head, yaw then pitch), the garment cuts, the person texel (`PERSON_AT`) and the face's three (`FACE_AT`).
  */
 const BONES = PARTS.length;
 export const PALETTE_AT = BONES * 2;
 export const FLAGS_AT = PALETTE_AT + ROLES;
 export const ORBS_AT = FLAGS_AT + 1;
-export const CUTS_AT = ORBS_AT + 2;
+/** What trails the body (`dummy-jiggle.ts`), a texel each from `ORBS_AT` on: her two orbs, long hair, a jacket's skirt, and the belly with the seat. */
+export const SITE = { LEFT_BUST: 0, RIGHT_BUST: 1, HAIR: 2, HEM: 3, BELLY: 4 } as const;
+export const SITES = 5;
+export const CUTS_AT = ORBS_AT + SITES;
 /** The colour of the locks and, its w, how far shut the lids are (0 to 1, `DummyEyes`): the face's paint reads the texel already. */
 export const LIDS_AT = PALETTE_AT + ROLE.LOCKS;
 /** Weight, strength, years and the marks word (`writePerson`). */
@@ -113,11 +116,9 @@ export function smooth(from: number, to: number, value: number): number {
   return fraction * fraction * (3 - 2 * fraction);
 }
 
-/** One baked body fitted to the rig: its scaled T-pose, its arms-down rest, and the weights the bending and the skinning share. */
+/** One baked body on the rig: its arms-down rest and the bones' shares of its skin. */
 export type Fit = {
-  /** The T-pose scaled to the rig (x, y, z a vertex). */
-  tpose: Float32Array;
-  /** The rest pose: arms and legs bent straight down onto the rig's joints. */
+  /** The rest pose (m, x, y, z a vertex): arms and legs straight down on the rig's joints. */
   rest: Float32Array;
   /** 0 torso to 1 arm: the shoulder's blend. */
   shoulderWeight: Float32Array;
@@ -136,9 +137,10 @@ export type Fit = {
 /**
  * One cross-section: height, half widths in x and z (to the polygon's corners), the z of its middle, its role, the share of its
  * z half width its face half keeps (default 1), a scale per side on both half widths, and the x offset of its
- * middle from the shell's axis (a strip running across the body as it falls, a lapel).
+ * middle from the shell's axis (a strip running across the body as it falls, a lapel); or in place of widths and scales each
+ * side's own corner, (x, z) from that middle.
  */
-export type Ring = readonly [y: number, halfWidth: number, halfDepth: number, middleZ: number, role: number, frontShare?: number, radii?: readonly number[], across?: number];
+export type Ring = readonly [y: number, halfWidth: number, halfDepth: number, middleZ: number, role: number, frontShare?: number, radii?: readonly number[], across?: number, corners?: readonly (readonly [x: number, z: number])[]];
 /**
  * A picture from the print atlas laid flat on a shell: atlas `cell`, centred at `centre` and `size` wide and tall (m) in the
  * plane across the axis it is seen `along` ("z": seen from +z, x right, y up; "x": seen from -x, z right, y up), shown only
@@ -158,6 +160,8 @@ export type Shell = { x: number; sides: number; kinds: number; bone: number; shi
    * "neck": between the torso and the head as the neck's skin is (`neckShare`): a collar, and a man's tie and shirt front under it. "hair": the same for long hair (`hairShare`): it turns with the head and its ends stay on the shoulders.
    */
   skinned?: "hips" | "neck" | "hair";
+  /** It hangs loose and trails the body, more the lower a vertex is. */
+  sways?: "hair" | "hem";
   /** Bands whose top ring is at or under this height (m) are left open at the front (and the back with `ventBack`): a jacket's front opening, so no edge spans the two legs. */
   ventBelow?: number;
   ventBack?: boolean;

@@ -1,7 +1,10 @@
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { driverLook, OUTFIT, type DriverLook } from "./driver-look.ts";
 import { drawnRows } from "./dummy-pose.test-util.ts";
-import { edgeSamples, heightReversals, highestCloth, highestPeak, litFragment, neckColumns, neckRing, neckShaderOf, scoopOf } from "./dummy-neckline.test-util.ts";
+import { bareUnderCollar, edgeSamples, heightReversals, highestCloth, highestPeak, litFragment, neckColumns, neckRing, neckShaderOf, scoopOf } from "./dummy-neckline.test-util.ts";
+import { restFits } from "./dummy-fit.ts";
+import { surfaceY } from "./dummy-loft.ts";
 import { figureIn, type PoseName } from "./dummy-posed.test-util.ts";
 import { ROLE } from "./dummy-rig.ts";
 
@@ -48,6 +51,10 @@ const LOWEST_HALF = 0.05;
 const LINE_STEP = 1;
 /** Its points lie at most this far apart (m): more, and a peak could stand between two. */
 const LINE_GAP = 0.005;
+/** Followed from front to back over the shoulder's top, this far out (m) on both sides of where the scoop leaves it: behind the opening comes cloth, and bare skin behind that cloth is at most this long (m). */
+const STRAP = [0.07, 0.08, 0.09, 0.095, 0.1, 0.105] as const;
+const STRAY = 0.004;
+const [STRAP_FRONT, STRAP_BACK, STRAP_STEP] = [0.05, -0.1, 0.001] as const;
 /** The eyes (degrees round from her front, and over eye level) it must look one clean curve from: no peak in it as high as this (m). */
 const EYES = [{ round: 0, over: -20 }, { round: 0, over: 0 }, { round: 0, over: 8.6 }, { round: 0, over: 20 }, { round: 45, over: 8.6 }, { round: 90, over: 0 }, { round: 90, over: 8.6 }] as const;
 const PEAK = 0.001;
@@ -124,6 +131,24 @@ describe("given the groove that ends a crew neck's rib", () => {
 
   it("when he is near, then it is whole in its middle and gone 3 mm to each side", () => {
     expect([-0.003, 0, 0.003].map((off) => groove(off, 0.001))).toEqual([0, 1, 0]);
+  });
+});
+
+/** The collar is looked at from every this many degrees round the neck, and this much skin (m) under it may show: two steps of the look. */
+const COLLAR_BEARING = 6;
+const BARE_UNDER_COLLAR = 0.003;
+
+describe("given people in a uniform and in a suit, looked at from all round, from a little below to well above", () => {
+  const people = { "a man": {}, "a woman": { woman: true }, "a portly man": { portly: true } } as const;
+
+  // mutation: sed -i '/^  \[0.056, 0.05, 0.024, 0.006\],$/d' src/game/present/dummy-uniform.ts
+  it("when each stands, then no skin shows between the collar and the cloth under it: a cop's collar ended in the air over a crescent of bare neck 2 cm high", () => {
+    for (const [who, build] of Object.entries(people)) {
+      for (const [wear, cop, outfit] of [["a police uniform", true, OUTFIT.UNIFORM], ["a uniform", false, OUTFIT.UNIFORM], ["a suit", false, OUTFIT.SUIT]] as const) {
+        const { most, bearing } = bareUnderCollar(figureIn("rest", cop, { ...MAN, ...build, outfit }), COLLAR_BEARING);
+        expect(most, `${who} in ${wear}: skin under the collar (m), at ${bearing} degrees round the neck`).toBeLessThanOrEqual(BARE_UNDER_COLLAR);
+      }
+    }
   });
 });
 
@@ -208,5 +233,22 @@ describe("given a woman in her scoop-necked top", () => {
     const side = drawnRing("rest", HER, SCOOP_SIDE);
     expect(side.length, "bearings read").toBe(5);
     expect(Math.min(...side.map(({ at }) => at.x)), "the scoop's narrowest half width there (m)").toBeGreaterThan(SCOOP_WIDE);
+  });
+
+  // mutation: sed -i 's/^const SHOULDER_RIDGE_Z = -0.03;/const SHOULDER_RIDGE_Z = 0;/' src/game/present/dummy-shader.ts
+  it("when the edge is followed over her shoulder, then it goes over once: no tongue of cloth before the ridge with bare skin behind it", () => {
+    const { shader, scoop } = standingNeck(HER);
+    const her = restFits().woman;
+    for (const out of STRAP) {
+      const cloth: boolean[] = [];
+      for (let z: number = STRAP_FRONT; z >= STRAP_BACK; z -= STRAP_STEP) {
+        const at = new THREE.Vector3(out, surfaceY(her, out, z), z);
+        cloth.push(at.y <= shader.neckline(scoop, at));
+      }
+      const opening = cloth.indexOf(false);
+      const behind = opening < 0 ? -1 : cloth.indexOf(true, opening);
+      const bareAgain = behind < 0 ? 0 : cloth.slice(behind).filter((is) => !is).length * STRAP_STEP;
+      expect(bareAgain, `${out} m out: bare skin behind the cloth that closes the opening (m)`).toBeLessThanOrEqual(STRAY);
+    }
   });
 });

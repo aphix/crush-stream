@@ -339,30 +339,34 @@ const WEAVE_MIDDLE = [0.5, 0.5, 0.5, 0.5] as const;
 
 /** The surface of a woman's neck is read as low as her hem: this far (m) from its axis and above this height (m, the man's rest). */
 const SCOOP_REGION = { reach: 0.3, lowest: 1.24 };
-/** A point of the neck: at rest, the same with the height its neckline is read against, and its rest normal. */
+/** A point of the neck: at rest, where its neckline is read, and the normal there. */
 type NeckPoint = { rest: THREE.Vector3; neck: THREE.Vector3; normal: THREE.Vector3 };
 
-/** The varying of `graph` that carries the height the neckline is read against, second of the two floats in it. */
+/** The varying of `graph` that carries the point the neckline is read at, the first three of the four floats in it. */
 function neckVarying(graph: Node): Node {
   const found = nodesUnder(graph).find((node) => {
     if (node.type !== "VaryingNode") return false;
     // three keeps a varying's value inside a build of its own, for the vertex stage.
     const value = nodesUnder(node).find(({ type }) => type !== "VaryingNode" && type !== "SubBuild");
-    return value?.type === "JoinNode" && Reflect.get(value, "nodeType") === "vec2";
+    return value?.type === "JoinNode" && Reflect.get(value, "nodeType") === "vec4" && nodesUnder(value).some((node) => attributeRead(node) === SHAPE_WOMAN_ATTRIBUTE);
   });
-  return present(found, "the neck height's varying");
+  return present(found, "the neck point's varying");
 }
 
-/** Reads a dummies' node graph at a point of `figure`'s neck: `crossed` is what the vertex stage passed it (undefined: worked out as at a vertex, whose height on her is `hers`). */
+/** Reads a dummies' node graph at a point of `figure`'s neck: `crossed` is what the vertex stage passed it (undefined: worked out as at a vertex, whose place on her is `hers`). */
 function neckReader({ mesh, slot }: Figure) {
   const rows = mesh["rows"];
-  return (graph: Node, point: { rest: THREE.Vector3; normal: THREE.Vector3; hers: number }, spread: number, crossed?: { node: Node; height: number }): NodeValue => {
-    const attributes: Record<string, readonly number[]> = { position: point.rest.toArray(), normal: point.normal.toArray(), [BONES_ATTRIBUTE]: [0, 0, 0, 1], [KINDS_ATTRIBUTE]: [ROLE.SHIRT, 0, 0, 0], [PRINT_ATTRIBUTE]: [0, 0, 0, 0], [SHAPE_WOMAN_ATTRIBUTE]: [0, point.hers, 0, 0] };
+  return (graph: Node, point: { rest: THREE.Vector3; normal: THREE.Vector3; hers: THREE.Vector3 }, spread: number, crossed?: { node: Node; neck: THREE.Vector3 }): NodeValue => {
+    const attributes: Record<string, readonly number[]> = { position: point.rest.toArray(), normal: point.normal.toArray(), [BONES_ATTRIBUTE]: [0, 0, 0, 1], [KINDS_ATTRIBUTE]: [ROLE.SHIRT, 0, 0, 0], [PRINT_ATTRIBUTE]: [0, 0, 0, 0], [SHAPE_WOMAN_ATTRIBUTE]: [...point.hers.toArray(), 0] };
     return valueOf(graph, (node, work) => {
-      if (node === crossed?.node) return [0, crossed.height];
+      if (node === crossed?.node) return [...crossed.neck.toArray(), 0];
       if (node === diffuseColor) return [1, 1, 1, 1];
       if (node === instanceIndex) return slot;
       if (node === positionView) return [0, 0, -1];
+      if (node.type === "MathNode" && ["dFdx", "dFdy"].includes(Reflect.get(node, "method") as string) && crossed !== undefined && nodesUnder(Reflect.get(node, "aNode") as Node).includes(crossed.node) && Reflect.get(Reflect.get(node, "aNode") as Node, "nodeType") !== "float") {
+        const across = new THREE.Vector3(1, 0, 0).cross(point.normal).normalize();
+        return (Reflect.get(node, "method") === "dFdx" ? across.clone().cross(point.normal).negate() : across).toArray();
+      }
       if (node.type === "MathNode" && Reflect.get(node, "method") === "dFdx") return [spread, 0];
       if (node.type === "MathNode" && Reflect.get(node, "method") === "fwidth") {
         const of = work(Reflect.get(node, "aNode") as Node);
@@ -392,7 +396,7 @@ function neckGraph(look: DriverLook) {
   const height = present(slopesBy("dFdx").find((of) => of !== positionView && down.includes(of)), "the bump's height");
   const roughness = present(carLookOf(patched(mesh.material)).roughnesses[0], "the roughness layer").apply(float(1));
   const [read, crossing] = [neckReader(figure), new Map([colour!, height, roughness].map((graph) => [graph, neckVarying(graph)] as const))];
-  const at = (graph: Node, { rest, neck, normal: facing }: NeckPoint, spread = NEAR_PIXEL): NodeValue => read(graph, { rest, normal: facing, hers: neck.y }, spread, { node: crossing.get(graph)!, height: neck.y });
+  const at = (graph: Node, { rest, neck, normal: facing }: NeckPoint, spread = NEAR_PIXEL): NodeValue => read(graph, { rest, normal: facing, hers: neck }, spread, { node: crossing.get(graph)!, neck });
   const palette = (role: number): THREE.Vector3 => new THREE.Vector3().fromArray(mesh["rows"], (slot * ROW_TEXELS + PALETTE_AT + role) * 4);
   const [shader, scoop] = [neckShaderOf(litFragment(mesh)), scoopOf(figure)];
   return {
@@ -407,8 +411,8 @@ function neckGraph(look: DriverLook) {
     colourAt: (point: NeckPoint) => vectorOf(at(colour!, point)),
     roughnessAt: (point: NeckPoint) => Number(at(roughness, point)),
     grooveHeightAt: (point: NeckPoint) => Number(at(height, point)) - Number(at(height, point, NO_GROOVE_PIXEL)),
-    /** The height the vertex stage passes for a vertex at `rest` whose height on her is `hers`. */
-    heightPassed: (rest: THREE.Vector3, hers: number) => (read(crossing.get(colour!)!, { rest, normal: rest, hers }, NEAR_PIXEL) as readonly number[])[1]!,
+    /** The point the vertex stage passes for a vertex at `rest` whose place on her is `hers`. */
+    pointPassed: (rest: THREE.Vector3, hers: THREE.Vector3) => new THREE.Vector3().fromArray(read(crossing.get(colour!)!, { rest, normal: rest, hers }, NEAR_PIXEL) as readonly number[]),
   };
 }
 
@@ -455,20 +459,21 @@ describe("given the necklines the dummies' cloth is cut by, worked out from thei
     });
   }
 
-  it("when a woman wears her scoop-necked top, then the vertex stage passes the height the GLSL reads her neckline against", () => {
-    const { figure, shader, scoop, heightPassed } = neckGraph({ ...MAN, woman: true, outfit: OUTFIT.TOP });
+  it("when a woman wears her scoop-necked top, then the vertex stage passes the point the GLSL reads her neckline at", () => {
+    const { figure, shader, scoop, pointPassed } = neckGraph({ ...MAN, woman: true, outfit: OUTFIT.TOP });
     const { geometry } = figure.mesh;
     const [rest, hers] = [geometry.getAttribute("position"), geometry.getAttribute(SHAPE_WOMAN_ATTRIBUTE)];
     let [moved, worst] = [0, 0];
     for (let vertex = 0; vertex < rest.count; vertex++) {
       const point = new THREE.Vector3().fromBufferAttribute(rest, vertex);
       if (point.y < SCOOP_REGION.lowest || Math.hypot(point.x, point.z) > SCOOP_REGION.reach) continue;
-      const expected = shader.height(scoop, point, hers.getY(vertex));
-      moved = Math.max(moved, Math.abs(expected - point.y));
-      worst = Math.max(worst, Math.abs(heightPassed(point, hers.getY(vertex)) - expected));
+      const her = new THREE.Vector3().fromBufferAttribute(hers, vertex);
+      const expected = shader.point(scoop, point, her);
+      moved = Math.max(moved, expected.distanceTo(point));
+      worst = Math.max(worst, pointPassed(point, her).distanceTo(expected));
     }
-    expect(moved, "control: the most her own height moves it (m)").toBeGreaterThan(0.001);
-    expect(worst, "the furthest a height is off (m)").toBeLessThan(1e-9);
+    expect(moved, "control: the most her own shape moves it (m)").toBeGreaterThan(0.001);
+    expect(worst, "the furthest a point is off (m)").toBeLessThan(1e-9);
   });
 
   it("when a woman wears her scoop-necked top, then a pixel on its edge is as rough as its shares of skin and jersey", () => {
