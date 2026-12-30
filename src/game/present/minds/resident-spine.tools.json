@@ -48,6 +48,22 @@
     }
   },
   {
+    "name": "activity_brush",
+    "description": "turning a shoulder to get past someone (a 0.7 s clip). Read by ai/civilians/civilian-crowd.ts#writeActivity.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_bump",
     "description": "bumped into someone (a 0.7 s clip). Read by ai/civilians/civilian-crowd.ts#writeActivity.",
     "parameters": {
@@ -545,7 +561,7 @@
   },
   {
     "name": "activity_phoneCall",
-    "description": "phoning for an ambulance. Read by ai/civilians/society-activity.ts#readWatcher, ai/civilians/society-act-reader.ts#readStreetAct.",
+    "description": "phoning for an ambulance, or a cop for the tow truck. Read by ai/civilians/society-activity.ts#readWatcher, ai/civilians/society-act-reader.ts#readStreetAct, ai/openworld-crime/crime-poses.ts#fillCopPoses.",
     "parameters": {
       "type": "object",
       "properties": {

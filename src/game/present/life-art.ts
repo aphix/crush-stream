@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { yearOfDay } from "../ai/civilians/civilian-ages.ts";
+import { PRAM_AHEAD } from "../ai/civilians/civilian-crowd-constants.ts";
 import { GRAVE_FIELD, TICKS_PER_GAME_DAY } from "../ai/civilians/civilian-constants.ts";
 import { packedNameText } from "../ai/civilians/civilian-names.ts";
 import type { CityState } from "../ai/civilians/civilian-state.ts";
@@ -15,13 +16,11 @@ import { FAR_DRAW, FEET_Y } from "./civilian-art-constants.ts";
 import type { DrawnFloor } from "./civilian-pose.ts";
 import { box, cyl, painted, type Piece } from "./prefab-pieces.ts";
 import type { SnowPress } from "./snow-press.ts";
-import { OFF_GROUND } from "./snow-steps.ts";
+import { DRAWN, DRAWN_AT, OFF_GROUND } from "./snow-steps.ts";
 import { Stretchers } from "./stretcher-art.ts";
 
 /** Prams out at once: more than the babies of the biggest city who are ever out together. */
 const PRAMS = 16;
-/** A pram's middle is this far (m) ahead of whoever pushes it: her hands on its handle, 0.35 ahead of her. */
-const PRAM_AHEAD = 0.8;
 /** The pram comes round a corner over about this long (s): it swings, where her row's heading snaps. */
 const PRAM_TURN_SECONDS = 0.18;
 /** Its wheels (m): their radius and half width, how far off its middle to either side, and the two axles along it. */
@@ -37,22 +36,49 @@ const PRAM_METAL = 0x8d9399;
 const PRAM_RUBBER = 0x1b1c1e;
 const BLANKET = 0xe9e2cf;
 const BABY_SKIN = 0xd9a98a;
+const BABY_CHEEK = 0xd98f7c;
+const BABY_MOUTH = 0x9c4b45;
+const BABY_CAP = 0xe8c860;
 
-/** A pram about its middle on the ground, pushed toward +z: the hood at the far end, the baby under a blanket with her head in it, the handle 0.95 m up at the near end. */
+/** The baby's head on its pillow under the hood, looking ahead and up: a round face with eyes, a nose, a mouth and cheeks, in a knitted cap with a bobble. */
+function babyPieces(): Piece[] {
+  const radius = 0.082;
+  const middle = new THREE.Vector3(0, 0.81, -0.02);
+  const tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.45);
+  const on = (geometry: THREE.BufferGeometry, x: number, y: number, z: number): THREE.BufferGeometry => geometry.translate(x * radius, y * radius, z * radius).applyQuaternion(tilt).translate(middle.x, middle.y, middle.z);
+  const ball = (size: number): THREE.BufferGeometry => new THREE.SphereGeometry(size * radius, 7, 5);
+  return [
+    [on(new THREE.SphereGeometry(radius, 14, 10), 0, 0, 0), BABY_SKIN],
+    [on(new THREE.SphereGeometry(radius * 1.1, 14, 7, 0, Math.PI * 2, 0, 1.5).rotateX(-0.42), 0, 0.02, -0.03), BABY_CAP],
+    [on(ball(0.26), 0, 1.2, -0.42), BLANKET],
+    [on(ball(0.11), 0, -0.14, 0.98), BABY_SKIN],
+    [on(new THREE.BoxGeometry(0.24 * radius, 0.07 * radius, 0.1 * radius), 0, -0.44, 0.87), BABY_MOUTH],
+    ...[-1, 1].flatMap((side): Piece[] => [
+      [on(ball(0.12), side * 0.34, 0.06, 0.92), PRAM_RUBBER],
+      [on(ball(0.22), side * 0.52, -0.3, 0.7), BABY_CHEEK],
+    ]),
+    [box(0.3, 0.05, 0.24, 0, 0, 0).rotateX(0.5).translate(0, 0.74, -0.09), BLANKET],
+  ];
+}
+
+/** A pram about its middle on the ground, pushed toward +z: the hood at her end, the baby under it and a blanket, looking ahead, the handle 0.95 m up at the near end. */
 function pramPieces(): Piece[] {
   const { radius, wide, side: aside, rearAxle, frontAxle } = PRAM_WHEEL;
   const wheels = [-1, 1].flatMap((side) => [rearAxle, frontAxle].map((along): Piece => [cyl(radius, radius, -wide, wide, 12).rotateZ(Math.PI / 2).translate(side * aside, radius, along), PRAM_RUBBER]));
   const legs = [-1, 1].flatMap((side) => [rearAxle, frontAxle].map((along): Piece => [box(0.02, 0.36, 0.02, side * 0.18, 0.31, along), PRAM_METAL]));
   const arms = [-1, 1].map((side): Piece => [box(0.02, 0.02, 0.36, 0, 0, 0).rotateX(0.95).translate(side * 0.16, 0.82, -0.36), PRAM_METAL]);
+  const hood = (): THREE.BufferGeometry => new THREE.CylinderGeometry(0.2, 0.2, 0.38, 10, 1, false, Math.PI / 2, Math.PI / 2).rotateZ(Math.PI / 2).translate(0, 0.72, -0.06);
   return [
     ...wheels,
     ...legs,
     ...arms,
-    [box(0.36, 0.03, 0.03, 0, 0.95, -0.45), PRAM_RUBBER],
+    [box(0.48, 0.03, 0.03, 0, 0.95, -0.45), PRAM_RUBBER],
     [box(0.38, 0.24, 0.72, 0, 0.58, 0.04), PRAM_CLOTH],
-    [box(0.31, 0.05, 0.44, 0, 0.72, -0.08), BLANKET],
-    [new THREE.SphereGeometry(0.075, 10, 8).translate(0, 0.76, 0.2), BABY_SKIN],
-    [new THREE.CylinderGeometry(0.2, 0.2, 0.38, 10, 1, false, Math.PI / 2, Math.PI / 2).rotateZ(Math.PI / 2).translate(0, 0.69, 0.2), PRAM_CLOTH],
+    [box(0.31, 0.06, 0.34, 0, 0.72, 0.21), BLANKET],
+    ...babyPieces(),
+    [hood(), PRAM_CLOTH],
+    // Its lining: mirrored, the same faces look inward.
+    [hood().scale(-1, 1, 1), PRAM_CLOTH],
   ];
 }
 
@@ -69,6 +95,8 @@ class Prams {
   private readonly feet = new Float32Array(1);
   /** How high the street is drawn: a pram stands as high as whoever pushes it. */
   floor: DrawnFloor | null = null;
+  /** Where whoever pushes one is drawn, a moment behind her row: her hands are on the handle there. */
+  pushers: { drawnInto(civilian: number, out: Float64Array): boolean } | null = null;
   /** The snow their wheels roll through, set by whoever has a map for it: two keys a civilian. */
   private snow: SnowPress | null = null;
   private readonly wheels: Float64Array;
@@ -153,9 +181,14 @@ class Prams {
         if (this.snow !== null && this.outAt[civilian] === this.frame - 1) this.lift(civilian);
         continue;
       }
-      const heading = poses.yaw[civilian]!;
+      const isDrawn = this.pushers !== null && this.pushers.drawnInto(civilian, DRAWN);
+      if (!isDrawn) {
+        DRAWN[DRAWN_AT.x] = poses.x[civilian]!;
+        DRAWN[DRAWN_AT.z] = poses.z[civilian]!;
+      }
+      const heading = isDrawn ? DRAWN[DRAWN_AT.yaw]! : poses.yaw[civilian]!;
       const behind = Math.atan2(Math.sin(heading - this.yaw[civilian]!), Math.cos(heading - this.yaw[civilian]!));
-      this.yaw[civilian] = this.outAt[civilian] === this.frame - 1 ? this.yaw[civilian]! + behind * ease : heading;
+      this.yaw[civilian] = !isDrawn && this.outAt[civilian] === this.frame - 1 ? this.yaw[civilian]! + behind * ease : heading;
       this.outAt[civilian] = this.frame;
       const sin = Math.sin(this.yaw[civilian]!);
       const cos = Math.cos(this.yaw[civilian]!);
@@ -165,11 +198,11 @@ class Prams {
       matrix[at + 5] = 1;
       matrix[at + 8] = sin;
       matrix[at + 10] = cos;
-      matrix[at + 12] = poses.x[civilian]! + sin * PRAM_AHEAD;
+      matrix[at + 12] = DRAWN[DRAWN_AT.x]! + sin * PRAM_AHEAD;
       this.feet[0] = poses.feetY[civilian]!;
       this.floor?.raise(poses.x, poses.z, civilian, this.feet, 0);
       matrix[at + 13] = FEET_Y + this.feet[0]!;
-      matrix[at + 14] = poses.z[civilian]! + cos * PRAM_AHEAD;
+      matrix[at + 14] = DRAWN[DRAWN_AT.z]! + cos * PRAM_AHEAD;
       matrix[at + 15] = 1;
       if (this.snow !== null) this.roll(poses, civilian, at);
     }
@@ -366,6 +399,11 @@ export class LifeArt {
     const plot = places.find((place) => place.sector === SECTOR.burial);
     this.graves = plot === undefined ? null : new Graves(plot, this.material);
     if (this.graves !== null) this.group.add(this.graves.group);
+  }
+
+  /** From now on a pram goes with whoever pushes it where `art` draws her. */
+  follow(art: NonNullable<Prams["pushers"]>): void {
+    this.prams.pushers = art;
   }
 
   /** Once a frame, after the crowd's step at decision tick `tick`; `held`: the civilians a body stands for. */

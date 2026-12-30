@@ -626,8 +626,8 @@ describe("given somebody who stands about", () => {
 });
 
 describe("given an activity that starts or ends while she walks", () => {
-  const EASED_IN: readonly ActivityName[] = ["idle", "talk", "buy", "door", "sitDown", "bump", "swing", "block", "hit", "cuffing", "arresting", "escorting", "carIn", "phoneCall", "kneel", "recoil", "handsUp", "asleep", "mourn", "leadChild", "ledByHand", "pushPram", "pickUp", "tossLitter", "stagger", "dance", "sweep", "sing", "howl", "hugPost", "wearBin", "feedDog", "leadDog", "handsInPockets", "stretch", "checkWatch", "shiver", "wipeSweat", "sway", "paint", "tackle", "drag", "mend", "hop", "vault"];
-  const ACTIVE_CLOCKS: Readonly<Record<ActivityName, number>> = { none: 0, idle: 10.5, talk: 2, buy: 1, door: 0.9, sitDown: 1, sit: 3, standUp: 0.5, bump: 0.12, swing: 0.3, block: 1, hit: 0.1, sitSteps: 5, cuffing: 1.2, cuffed: 3, arresting: 0.6, escorting: 2, carIn: 1.5, carOut: 1, phoneCall: 2, kneel: 2, recoil: 0.25, carInLed: 0.9, carOutLed: 0.9, asleep: 3, mourn: 3, leadChild: 5.5, ledByHand: 4, pushPram: 4, pickUp: 0.8, tossLitter: 0.6, stagger: 2, dance: 3, cheers: 1, sweep: 2, sing: 2, howl: 2, hugPost: 2, wearBin: 2, handsUp: 2, climb: 2, feedDog: 2, leadDog: 6, handsInPockets: 3, stretch: 2, checkWatch: 1.5, shiver: 2, wipeSweat: 1.5, sway: 2, paint: 3, tackle: 0.6, drag: 2, mend: 2, hop: 0.25, vault: 0.25 };
+  const EASED_IN: readonly ActivityName[] = ["idle", "talk", "buy", "door", "sitDown", "bump", "swing", "block", "hit", "cuffing", "arresting", "escorting", "carIn", "phoneCall", "kneel", "recoil", "handsUp", "asleep", "mourn", "leadChild", "ledByHand", "pushPram", "pickUp", "tossLitter", "stagger", "dance", "sweep", "sing", "howl", "hugPost", "wearBin", "feedDog", "leadDog", "handsInPockets", "stretch", "checkWatch", "shiver", "wipeSweat", "sway", "paint", "tackle", "drag", "mend", "hop", "vault", "brush"];
+  const ACTIVE_CLOCKS: Readonly<Record<ActivityName, number>> = { none: 0, idle: 10.5, talk: 2, buy: 1, door: 0.9, sitDown: 1, sit: 3, standUp: 0.5, bump: 0.12, swing: 0.3, block: 1, hit: 0.1, sitSteps: 5, cuffing: 1.2, cuffed: 3, arresting: 0.6, escorting: 2, carIn: 1.5, carOut: 1, phoneCall: 2, kneel: 2, recoil: 0.25, carInLed: 0.9, carOutLed: 0.9, asleep: 3, mourn: 3, leadChild: 5.5, ledByHand: 4, pushPram: 4, pickUp: 0.8, tossLitter: 0.6, stagger: 2, dance: 3, cheers: 1, sweep: 2, sing: 2, howl: 2, hugPost: 2, wearBin: 2, handsUp: 2, climb: 2, feedDog: 2, leadDog: 6, handsInPockets: 3, stretch: 2, checkWatch: 1.5, shiver: 2, wipeSweat: 1.5, sway: 2, paint: 3, tackle: 0.6, drag: 2, mend: 2, hop: 0.25, vault: 0.25, brush: 0.3 };
   const WITH_PARTNER = { hasPartner: true, bearing: 0.6, surface: 0.9, ...WALKING } as const;
 
   it.each(EASED_IN)("when %s begins, then she is in her walk's pose at the first instant", (name) => {
@@ -656,6 +656,30 @@ describe("given an activity that starts or ends while she walks", () => {
     }
     expect(worstDistance, "a part's largest step in a frame (m)").toBeLessThan(0.3);
     expect(worstAngle, "a part's largest turn in a frame (rad)").toBeLessThan(Math.PI / 2);
+  });
+
+  // mutation: sed -i 's/side = smoothing.sideBegun(civilian, code, side);/void smoothing;/' src/game/present/civilian-anim.ts
+  it.each(["bump", "brush"] as const)("when the one she passes in a %s is on her other side halfway through it, then she ends it on the side she began it, bit for bit", (name) => {
+    const [passing, staying] = [new PoseSmoothing(1), new PoseSmoothing(1)];
+    let apart = 0;
+    for (let frame = 0; frame * FRAME_SECONDS < ACTIVITY_SECONDS[name]; frame++) {
+      const clock = frame * FRAME_SECONDS;
+      passing.begin(frame, FRAME_SECONDS);
+      staying.begin(frame, FRAME_SECONDS);
+      const passed = clipAt(name, clock, { ...WITH_PARTNER, bearing: clock < 0.3 ? 0.6 : -2.4 }, passing);
+      apart = Math.max(apart, gap(passed, clipAt(name, clock, WITH_PARTNER, staying)).distance);
+    }
+    expect(apart, "her farthest from the clip kept on one side (m)").toBe(0);
+  });
+
+  // mutation: sed -i 's/ || clocks\[at\]! < this.lastClock\[civilian\]!);/);/' src/game/present/civilian-anim-smoothing.ts
+  it("when she begins the same thing anew, its clock back at nothing, then no part of her jumps", () => {
+    const smoothing = new PoseSmoothing(1);
+    smoothing.begin(0, FRAME_SECONDS);
+    const before = clipAt("sitSteps", 6, { surface: 0.36 }, smoothing);
+    smoothing.begin(1, FRAME_SECONDS);
+    expect(gap(clipAt("sitSteps", 6, { surface: 0.36 }), clipAt("sitSteps", 0, { surface: 0.36 })).distance, "control: how far apart the two poses are (m)").toBeGreaterThan(0.1);
+    expect(gap(before, clipAt("sitSteps", 0, { surface: 0.36 }, smoothing)).distance, "a part's step in that frame (m)").toBeLessThan(0.05);
   });
 
   it("when her talk ends, then she eases back to her walk over its last moments and is in it when it is over", () => {

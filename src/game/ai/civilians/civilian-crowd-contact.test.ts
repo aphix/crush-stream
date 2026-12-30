@@ -2,13 +2,15 @@ import { describe, expect, it } from "vitest";
 import { launch, pooledCar } from "../../contact/crash-scenarios.test-util.ts";
 import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
-import { DECISION_HZ, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
-import { BODY_GAP, HARD_DISTANCE, MAX_OFFSET, PUSH_LOCKOUT_SECONDS, WALKER_BEARING_STEPS, WALKER_PUSH_DISTANCE } from "./civilian-crowd-constants.ts";
+import { birthDayFor } from "./civilian-ages.ts";
+import { DECISION_HZ, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
+import { BODY_GAP, HARD_DISTANCE, MAX_OFFSET, PRAM_AHEAD, PUSH_LOCKOUT_SECONDS, WALKER_BEARING_STEPS, WALKER_PUSH_DISTANCE } from "./civilian-crowd-constants.ts";
 import { PACE, people, type Push, pushesIn, sendAlong, streetEdge } from "./civilian-crowd-contact.test-util.ts";
 import { FRAME_SECONDS, newCrowd, stepUntilShown } from "./civilian-crowd.test-util.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { buildFixtureMap } from "./civilian-graph.test-util.ts";
 import { LegPose, legPose } from "./civilian-leg.ts";
+import { takeHand } from "./society-children.ts";
 
 const map = buildFixtureMap();
 const LONG_EDGE = 20;
@@ -50,6 +52,7 @@ describe.each([true, false])("given two civilians walking at each other along on
   let bumpFrames = 0;
   let bumpStartClock = -1;
   let bumpsPointAtEachOther = true;
+  let staggered = false;
   for (let seconds = FRAME_SECONDS; seconds < EDGE.length / (2 * PACE) + AFTER_PASSING_SECONDS; seconds += FRAME_SECONDS) {
     crowd.step(seconds, [], authority);
     const { shown, x, z, activity, activityClock, partner } = crowd.poses;
@@ -58,10 +61,11 @@ describe.each([true, false])("given two civilians walking at each other along on
     minDrawnGap = Math.min(minDrawnGap, hypot2(x[first]! - x[second]!, z[first]! - z[second]!));
     minBrainGap = Math.min(minBrainGap, hypot2(brainX[first]! - brainX[second]!, brainZ[first]! - brainZ[second]!));
     maxOffset = Math.max(maxOffset, hypot2(drawX[first]! - brainX[first]!, drawZ[first]! - brainZ[first]!), hypot2(drawX[second]! - brainX[second]!, drawZ[second]! - brainZ[second]!));
-    if (activity[first] !== ACTIVITY.bump) continue;
+    staggered ||= activity[first] === ACTIVITY.bump || activity[second] === ACTIVITY.bump;
+    if (activity[first] !== ACTIVITY.brush) continue;
     bumpFrames++;
     if (bumpStartClock < 0) bumpStartClock = activityClock[first]!;
-    bumpsPointAtEachOther = bumpsPointAtEachOther && activity[second] === ACTIVITY.bump && partner[first] === second && partner[second] === first;
+    bumpsPointAtEachOther = bumpsPointAtEachOther && activity[second] === ACTIVITY.brush && partner[first] === second && partner[second] === first;
   }
 
   it("when they pass, then the brain has them through each other but no frame draws them closer than a body's width, within the bound of the brain's spots", () => {
@@ -70,10 +74,12 @@ describe.each([true, false])("given two civilians walking at each other along on
     expect(maxOffset, "furthest drawn from the brain's spot").toBeLessThanOrEqual(MAX_OFFSET + FLOAT_ERROR);
   });
 
-  it("when they pass, then both play the bump clip against each other for its length from its first second, on a client as on the host", () => {
-    expect(bumpFrames, "frames of the clip").toBe(Math.ceil(ACTIVITY_SECONDS.bump / FRAME_SECONDS));
+  // mutation: sed -i 's/ ? ACTIVITY.bump : ACTIVITY.brush;/ ? ACTIVITY.bump : ACTIVITY.bump;/' src/game/ai/civilians/civilian-crowd.ts
+  it("when they pass, then both turn a shoulder to each other for the clip's length from its first second, on a client as on the host, and neither staggers: they are drawn a body's width apart", () => {
+    expect(bumpFrames, "frames of the clip").toBe(Math.ceil(ACTIVITY_SECONDS.brush / FRAME_SECONDS));
     expect(bumpStartClock, "the clip's clock on its first frame").toBe(0);
-    expect(bumpsPointAtEachOther, "each bump has the other as its partner").toBe(true);
+    expect(bumpsPointAtEachOther, "each has the other as its partner").toBe(true);
+    expect(staggered, "one of them flung back").toBe(false);
   });
 
   it(authority ? "when the host's log is read, then it holds one push, between the two of them" : "when the client's log is read, then it holds nothing: only the host reports a push", () => {
@@ -104,7 +110,7 @@ describe("given a civilian walking along a street and a player on foot standing 
       if (walkerAt !== null && !shoves) crowd.walkers.addBody(standX, standZ, 0, 0);
       crowd.step(seconds, [], authority);
       if (crowd.poses.shown[walker] === 0 || walkerAt === null) continue;
-      bumped = bumped || crowd.poses.activity[walker] === ACTIVITY.bump;
+      bumped = bumped || crowd.poses.activity[walker] === ACTIVITY.brush;
       minDrawnGap = Math.min(minDrawnGap, hypot2(crowd.poses.x[walker]! - standX, crowd.poses.z[walker]! - standZ));
       minBrainGap = Math.min(minBrainGap, hypot2(crowd.separation.brainX[walker]! - standX, crowd.separation.brainZ[walker]! - standZ));
     }
@@ -127,11 +133,11 @@ describe("given a civilian walking along a street and a player on foot standing 
     expect(pushesOf(crowd).length, "pushes").toBe(0);
   });
 
-  it("when the one in their way is a body that never shoves (a foot cop), then they are drawn round him and bump him, but nothing is logged", () => {
+  it("when the one in their way is a body that never shoves (a foot cop), then they are drawn round him and turn a shoulder to him, but nothing is logged", () => {
     const { crowd, walker, minDrawnGap, minBrainGap, bumped } = walkPast(MIDDLE, true, false);
     expect(minBrainGap, "closest the brain has them").toBeLessThan(WALKER_PUSH_DISTANCE);
     expect(minDrawnGap, "closest drawn").toBeGreaterThanOrEqual(BODY_GAP - RESIDUAL);
-    expect(bumped, "played the bump clip").toBe(true);
+    expect(bumped, "played the clip").toBe(true);
     expect(pushesOf(crowd).filter((push) => push.victim === walker).length, "pushes of them").toBe(0);
   });
 
@@ -283,6 +289,61 @@ describe("given the law's overlay moving a civilian's drawn spot, and a car driv
 
   it("when there is no overlay, then the same car misses them", () => {
     expect(shifted(false).struck.length, "run down").toBe(0);
+  });
+});
+
+describe("given a grown-up out with a child, and somebody who comes the other way", () => {
+  /** `grownUp` walks along the street with `child`, `years` old, and `passer` comes at them `aside` m off the grown-up's line. */
+  function outTogether(years: number, aside: number) {
+    const crowd = newCrowd(map);
+    const [grownUp, child, passer] = people(crowd, 3, true) as [number, number, number];
+    sendAlong(crowd, grownUp, EDGE, EDGE.from, EDGE.to);
+    sendAlong(crowd, child, EDGE, EDGE.from, EDGE.to);
+    sendAlong(crowd, passer, EDGE, EDGE.to, EDGE.from);
+    const { ints, floats } = crowd.state;
+    ints[child * RESIDENT_INT_STRIDE + RESIDENT_INT.birthDay] = birthDayFor(years, 0);
+    ints[child * RESIDENT_INT_STRIDE + RESIDENT_INT.place] = ints[grownUp * RESIDENT_INT_STRIDE + RESIDENT_INT.place]!;
+    takeHand(crowd.state, grownUp, child);
+    floats[passer * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.lateral] = aside;
+    return { crowd, grownUp, child, passer };
+  }
+
+  // mutation: sed -i 's/^      if (other >= 0 \&\& shown\[other\] === 1) {/      if (other >= 0 \&\& other < 0) {/' src/game/ai/civilians/civilian-crowd.ts
+  it("when he brushes past the child, then the two go round him together: neither is drawn a hand's breadth off the other's side", () => {
+    // Laterals are to each one's own right hand: his, seen from theirs, has the other sign.
+    const { crowd, grownUp, child } = outTogether(6, -0.75);
+    let apart = 0;
+    let moved = 0;
+    let together = 0;
+    for (let seconds = 1; seconds < EDGE.length / PACE - 1; seconds += FRAME_SECONDS) {
+      crowd.step(seconds, [], true);
+      const { x, z, activity } = crowd.poses;
+      const { brainX, brainZ } = crowd.separation;
+      if (activity[child] !== ACTIVITY.ledByHand) continue;
+      together++;
+      const drawn = hypot2(x[grownUp]! - x[child]!, z[grownUp]! - z[child]!);
+      apart = Math.max(apart, Math.abs(drawn - hypot2(brainX[grownUp]! - brainX[child]!, brainZ[grownUp]! - brainZ[child]!)));
+      moved = Math.max(moved, hypot2(x[child]! - brainX[child]!, z[child]! - brainZ[child]!));
+    }
+    expect(together * FRAME_SECONDS, "seconds hand in hand").toBeGreaterThan(5);
+    expect(moved, "how far the child made way (m)").toBeGreaterThan(0.1);
+    expect(apart, "how much nearer or farther than hand in hand (m)").toBeLessThan(0.05);
+  });
+
+  // mutation: sed -i '/^    this.addPrams();/d' src/game/ai/civilians/civilian-crowd.ts
+  it("when the child is a baby in a pram, then he goes round the pram, not through it", () => {
+    const { crowd, grownUp, passer } = outTogether(0, 0.1);
+    let nearest = Infinity;
+    let together = 0;
+    for (let seconds = 1; seconds < EDGE.length / PACE - 1; seconds += FRAME_SECONDS) {
+      crowd.step(seconds, [], true);
+      const { x, z, yaw, activity } = crowd.poses;
+      if (activity[grownUp] !== ACTIVITY.pushPram) continue;
+      together++;
+      nearest = Math.min(nearest, hypot2(x[grownUp]! + PRAM_AHEAD * detSin(yaw[grownUp]!) - x[passer]!, z[grownUp]! + PRAM_AHEAD * detCos(yaw[grownUp]!) - z[passer]!));
+    }
+    expect(together * FRAME_SECONDS, "seconds behind the pram").toBeGreaterThan(5);
+    expect(nearest, "his nearest to the middle of the pram (m)").toBeGreaterThan(0.45);
   });
 });
 

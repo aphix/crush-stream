@@ -118,8 +118,8 @@ the knock as an event, so the host's drawn spots are the authority (the separati
 found on the brain's spots, which the drawn spots no longer show. The drawn spots a hit meets include the players' walkers (immovable bodies the civilians are pushed round), so a future reel of open-world hits must record the walker positions as well as the crowd's clock. A player on foot is a body that does not give way (`crowd.walkers.add`, which the director refills each step from the `foot` port), and so are a foot cop and a medic (`addBody`: civilians step round and bump him, but his contact is no push event);
 a civilian seated, at a counter or fighting is fixed too, and is not bumped.
 
-**Bumps and pushes.** Two civilians whose brain spots come within `BUMP_DISTANCE` closing at `BUMP_CLOSING_SPEED` bump: both play the bump clip (`ACTIVITY.bump`,
-partners of each other) for its length, at most once in `BUMP_COOLDOWN_SECONDS`; every peer finds this itself. On the host only, a hard collision (`HARD_DISTANCE`,
+**Bumps and pushes.** Two civilians whose brain spots come within `BUMP_DISTANCE` closing at `BUMP_CLOSING_SPEED` meet: both turn a shoulder to get by (`ACTIVITY.brush`,
+partners of each other), or, closing at `HARD_CLOSING_SPEED` and still drawn within `STAGGER_DISTANCE` of each other, stagger back (`ACTIVITY.bump`). A clip is played for its length, at most once in `BUMP_COOLDOWN_SECONDS`; every peer finds this itself. On the host only, a hard collision (`HARD_DISTANCE`,
 `HARD_CLOSING_SPEED`), a player on foot walking into a civilian (`WALKER_PUSH_DISTANCE`), a car's side passing within `CAR_NUDGE_GAP` of one at `CAR_NUDGE_SPEED` or more,
 and every knock, is a `push` event: a triple whose subject is the victim and, after it with the same seconds, an `alongside` triple whose subject is the civilian who pushed, or a `walker` triple whose
 subject is the bearing from the victim's brain spot to the player who shoved (`WALKER_BEARING_STEPS` a turn; the brain turns a fight his way); a car's nudge or a car's knock has neither (a fight's knock-out names its striker in an `alongside` triple after its push: `findPunches`): the wire's subject is 16 bits, so a pair is never packed into one. At most one per resident per `PUSH_LOCKOUT_SECONDS`; a knock logs its `knock` first and its push after. The brain rolls the fight from a push; nothing here changes its rows.
@@ -196,7 +196,7 @@ lies on the footprint (grown by `WRECK_MARGIN`) of a place inside the walls is a
 | A player's weapon, shots and held hook end | his own machine says the weapon and the far end of each shot (his record in `MSG.bodies`, a guest's via `MSG.foot`: 7 bytes a player); the host says where a held first end is (6 bytes more); each machine draws the gun, flash, tracer and marker itself (`RemoteGuns`, `TetherArt`), local presentation |
 | The ragdoll of a knocked civilian | local presentation, thrown from the strike (the host's own, a client's from the car nearest the civilian when its clock reaches the knock) |
 | Stride, look word | local presentation (still a pure function of the rows) |
-| Drawn spot (separation), bump clip | local presentation: the brain's spots at the crowd time, eased from the last frame's |
+| Drawn spot (separation), the clips of a contact | local presentation: the brain's spots at the crowd time, eased from the last frame's |
 | Push events | host: found on the brain's spots, logged and sent like knocks |
 
 The twin row (`civilian-crowd-twin.test.ts`) steps one crowd with the real worker, one with none and one whose answers all come after
@@ -418,6 +418,7 @@ takes the size from it (`statureOf`), and `sizeAbout` draws her that big about h
 Whoever is under 18 (`isUnderAge`, by her years or by her marks, either alone) has a child's plain body on every one of those paths, whatever her look drew: `dressRow` gives a boy the man's shape and a girl the same under her own long hair (`BUILD.GIRL`), flat and with nothing that moves by itself, in a tee or
 long sleeves with a crew neck, jeans and sneakers, and `writePerson` a chest with no breadth, no belly, no beard and no make-up. 
 A car, a fist, a bullet and the hook meet people of every age alike, each at her own height (`sizeOf`): a car's box is grown by her own breadth and `knocksDown` counts her own weight, a shot passes over a small child's head, and in a car seat it meets her as she is drawn there. What follows is the same too: the ambulance, hospital, home; whoever had a child by the hand lets go (`knockResident`). The hospital's draw is the same at every age (`diesOfWounds`).
+Two who go hand in hand give way together: each is moved by what moves either. People walk round a pram (`addPrams`: a body `PRAM_AHEAD` of whoever pushes it), which is drawn where she is drawn (`LifeArt.follow`), her palms on its handle.
 A baby in a pram is not met by itself: the pram is drawn in front of whoever pushes it, so a hit is that grown-up's; the pram goes as she falls or as a cable takes her, and the baby, whom nobody sees, is carried home by a neighbour (`minorDay`).
 
 **Births and households** (`society-day.ts`, `society-family.ts`): a woman up to 45 with a partner expects a baby (`expecting`, a life-log line) if her home has room, and has it the next game day (in a home of their own, if hers has filled up since: `makeRoomForBaby`); none is conceived while the under-age are
@@ -850,7 +851,7 @@ from the walk and out over the clip's last `blendOut` seconds, then two solves: 
 torso's lean, and `plant` holds the feet on the floor as the pelvis sinks. A clip is authored for its main side, mirrored toward the partner's
 side (bump, fight) or the civilian's handedness. Looping clips grow their fidgets from their rest pose over 1.5 s and start at an offset per
 civilian, so a bar of sitters does not glance together; a clip with a `beat` starts a whole number of beats off instead, so dancers keep one time. A clip that `stands` moves the legs and hips only while she stands: she can
-walk with a child by the hand, behind a pram or reeling. A track may be there only with a partner or only on a seat (`when`): sitters who talk use a hand, a toast at a table keeps its seat. No frame allocates (doubles go through `scratch` slots, not arguments: a double passed to a call that is not inlined is boxed on the heap).
+walk with a child by the hand, behind a pram or reeling. Hand in hand (`joinHands` in `civilian-pose.ts`) the grown-up's hand goes out to where the child is, and the child, posed after her, puts its palm in hers; they look ahead and glance at each other for 2 s in 9 (`HAND_GLANCE`). A track may be there only with a partner or only on a seat (`when`): sitters who talk use a hand, a toast at a table keeps its seat. No frame allocates (doubles go through `scratch` slots, not arguments: a double passed to a call that is not inlined is boxed on the heap).
 
 **With time on her hands** (`society-idle.ts`, `society-phone.ts`). Somebody who stands, sits, waits for the bus or walks alone does something with the time now and then (`pastimeOf`):
 hands in the pockets, a stretch, a look at the watch, shivering at night and wiping the brow at noon (walking too), swaying when drunk, or the phone. What it is comes from her age, traits, how tired and how strained she is (the tired stretch, the strained hardly stand still and look at their phones), the hour, the drink in her
@@ -860,7 +861,7 @@ and one on a call outside a door without a stoop goes up and down along the fron
 
 The walk (`civilian-anim-walk.ts`) is made from the feet up: each foot is put where the ground carries it (heel first, flat, up on its toes, then swung through) and the leg is solved to reach it, so a foot that is
 down does not slide and the knee gives as her weight comes on it. The hips go over the foot she stands on and fall 3 cm as the legs spread, the chest leans back over the other, the shoulders turn against the
-hips and the head turns back most of it. `FIGURES` holds every such number for a walk and for a run at twice its pace, and the stride is posed between the two. How somebody moves
+hips and the head turns back most of it. `FIGURES` holds every such number for a walk, for a run at twice its pace and for a sprint at four times, and the stride is posed between them. Past a run a foot is down for no more ground than a run's: the longer stride is flown. No two foot cops are in step (`OUT_OF_STEP`). How somebody moves
 (`civilian-anim-manner.ts`) adds to them: age, build, drink and spirits, from what shows on her (`CrowdPoses.marks`), and two of her own from her look word. The old take short flat steps bent forward, the heavy
 go from side to side over feet set wide, the drunk weave off the beat of their steps, low spirits drag and high ones bounce. The same manner sets how long her stride is, for the legs and for the phase alike
 (`readStride`). A change of her pose that no stride or key makes (a clip cut off by the brain, a start from standing, a stop) does not snap: `PoseSmoothing` (one per

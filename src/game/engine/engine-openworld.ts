@@ -187,6 +187,8 @@ type CrowdArt = {
   /** A row's hand closes round what it holds (`CivilianArt.closeHand`). */
   closeHand?(row: number, id: number, axis: THREE.Vector3): void;
   palmRest?(row: number, out: THREE.Vector3): void;
+  /** Where a row was last drawn standing (`CivilianArt.drawnInto`), a moment behind it; art that eases nobody leaves it. */
+  drawnInto?(row: number, out: Float64Array): boolean;
   /** Those who come and go fade behind doors (`CivilianArt.fadeFrame`), but for one who was knocked down (`cut`); art with none leaves it. */
   fades?: boolean;
   cut?(row: number): void;
@@ -206,6 +208,8 @@ type AnimalDrawing = {
 
 /** What births and deaths leave in the street: `update` once a frame after the crowd's step (`LifeArt`). */
 type LifeDrawing = {
+  /** What goes with somebody goes where the crowd's art draws her. */
+  follow?(art: Required<Pick<CrowdArt, "drawnInto">>): void;
   update(poses: CrowdPoses, held: Uint8Array | null, state: CityState, tick: number, eyeX: number, eyeZ: number, wallDt: number): void;
   dispose(): void;
 };
@@ -2163,6 +2167,7 @@ export class OpenWorldDirector {
     this.art.fades = true;
     this.animals = this.ports.makeAnimals?.(this.crowd.poses.count, this.crowd.dogs.poses.count) ?? null;
     this.life = this.ports.makeLife?.(this.crowd.poses.count, map.places) ?? null;
+    if (this.art.drawnInto !== undefined) this.life?.follow?.({ drawnInto: this.art.drawnInto.bind(this.art) });
     this.headstones = new HeadstoneSolids((grave, stands) => this.ports.headstone?.(grave, stands));
     this.punches = new Uint8Array(this.crowd.poses.bodies);
     this.punchedAt = new Float64Array(this.crowd.poses.bodies).fill(-Infinity);
