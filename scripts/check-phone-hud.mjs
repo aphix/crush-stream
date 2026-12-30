@@ -42,6 +42,8 @@ const DEVICES = [
   // The smallest phone the controls must fit (360 x 740) and a tablet, upright and on its side.
   { id: "small-360", descriptor: "Pixel 5", viewport: { width: 360, height: 740 }, orientation: "portrait" },
   { id: "small-360-landscape", descriptor: "Pixel 5 landscape", viewport: { width: 740, height: 360 }, orientation: "landscape" },
+  { id: "ipad", descriptor: "iPad (gen 7)", orientation: "portrait" },
+  { id: "ipad-landscape", descriptor: "iPad (gen 7) landscape", orientation: "landscape" },
   { id: "ipad-mini", descriptor: "iPad Mini", orientation: "portrait" },
   { id: "ipad-mini-landscape", descriptor: "iPad Mini landscape", orientation: "landscape" },
 ].filter((device) => !flags.devices || flags.devices.split(",").includes(device.id));
@@ -84,6 +86,12 @@ const walkOffGrid = async (page) => {
 const search = async (page) => {
   await evaluate(page, () => Object.assign(window.__crush.net, { finding: true }));
   await settle(page, 1200);
+};
+const paintInGarage = async (page) => {
+  await page.getByRole("button", { name: "Spray", exact: true }).tap();
+  const { width, height } = page.viewportSize();
+  await page.touchscreen.tap(width / 2, height * 0.35);
+  await page.getByRole("button", { name: "Show the garage editor" }).waitFor();
 };
 const followCar = async (page) => {
   await evaluate(page, () => window.__crush.seat.focus(0));
@@ -171,6 +179,8 @@ const SCREENS = {
   "race-results": { hash: "scene=race", sheet: true, setup: async (page) => { await startRace(page); await settle(page, 5000); await evaluate(page, () => window.__crush.raceCommand({ type: "end" })); await settle(page, 2500); } },
   "race-setup": { hash: "scene=race", sheet: true, expect: ["play-online"] },
   "garage": { hash: "scene=garage", sheet: true },
+  // Painting folds the editor away: a press on the view with the can on.
+  "garage-painting": { hash: "scene=garage", sheet: true, setup: paintInGarage },
   "home": { hash: "", sheet: true, setup: async (page) => { await page.getByRole("button", { name: /^menu$/i }).first().tap(); await settle(page, 700); } },
 };
 
