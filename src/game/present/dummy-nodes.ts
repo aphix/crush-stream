@@ -530,7 +530,8 @@ function dollShading(dolls: THREE.Texture, viewHidden: { value: number }, vertex
   const shade = (colour: Rgb): Rgb => {
     held.run();
     const dressed = splashed(colour.mul(cloth), point, bareSkin, v.word).toVar();
-    const haired = mix(mix(print.colourOver(dressed), cover.hair, cover.hairOn), cover.scalp, cover.parted);
+    const grown = mix(print.colourOver(dressed), cover.hair, cover.hairOn);
+    const haired = mix(grown, max(cover.scalp, grown.mul(PAINT_LOOK.hair.partingHair)), cover.parted);
     const skin = skinOver(mix(haired, cover.wrap, cover.wrapOn), covered(bareSkin, 0, 0, 0));
     tint.blood = skin.blood;
     return skin.colour;
