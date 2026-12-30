@@ -42,8 +42,8 @@ import type { ThoughtNow } from "../present/minds/ask-log.ts";
 import type { MindNeedleHud } from "./needle-report.ts";
 import { fmtClock12 } from "./race-clock.ts";
 
-/** The label over one person's head: who and how she feels, why and where, what she does; and her thought, when she has had one this hour. */
-export type HeadHud = { id: number; lines: string[]; thought: ThoughtNow | null };
+/** The label over one person's head: who she is, and one plain line: her thought, when she has had one this hour, else what she does and where. */
+export type HeadHud = { id: number; name: string; line: string };
 
 /** A bar of the debug panels, 0..1. */
 export type LevelHud = { label: string; level: number };
@@ -129,8 +129,9 @@ function doingText(subject: Subject): string {
 }
 
 export function headOf(subject: Subject, thought: ThoughtNow | null): HeadHud {
-  const { state, resident, tick } = subject;
-  return { id: resident, lines: [`${residentFirstName(state, resident)}, ${MOOD_WORDS[moodOf(state, resident, tick)]!}`, whyText(subject), doingText(subject)], thought };
+  const { state, resident } = subject;
+  const place = state.map.places[intAt(state, resident, RESIDENT_INT.place)]!.name;
+  return { id: resident, name: residentFirstName(state, resident), line: thought?.text ?? `${doingText(subject)}, ${isUnderWay(subject) ? "on the way to" : "at"} ${place}` };
 }
 
 function jobText({ state, resident, tick }: Subject): string {
