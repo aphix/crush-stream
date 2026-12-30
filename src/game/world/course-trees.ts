@@ -18,9 +18,9 @@ const SIZE_FROM = 0.92;
 const SIZE_SPAN = 0.26;
 /** A tree this far (m) behind the wall line stands behind others: its few-triangle form is told from the full one no more. */
 export const BACK_ROWS = 30;
-/** Side (m) of the cells a prop and a course's tree is drawn in: each of a tree's looks would be a draw in every small cell, which costs more than the few triangles it leaves out. */
+/** Side (m) of the cells a prop, whole trees too, and a few-triangle tree is drawn in: each look would be a draw in every small cell, which costs more than the few triangles it leaves out. */
 const PROP_CELL = 512;
-const TREE_CELL = 2048;
+const FAR_TREE_CELL = 1024;
 /** A spot's hash reads its place to this share of a metre. */
 const HASH_STEPS = 16;
 
@@ -35,7 +35,7 @@ export function isCourseTreeSkin(skin: string | null): skin is CourseTreeSkin {
 
 /** The side (m) of the draw cells a prop of `skin` is gathered in. */
 export function propCell(skin: string | null): number {
-  return isCourseTreeSkin(skin) ? TREE_CELL : PROP_CELL;
+  return isFarTreeSkin(skin) ? FAR_TREE_CELL : PROP_CELL;
 }
 
 /** Whether `skin` is a tree's few-triangle form, which casts no shadow. */

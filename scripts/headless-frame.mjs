@@ -44,7 +44,7 @@
  * `--race-start` starts the race (a `scene=race` hash) before `--at`'s seconds run, as the race menu's Start does: the field on its course, racing.
  * `--teleport x,z,yaw` stands the hash's race car (car 0) at that spot, facing that yaw (rad, 0 = +z), before `--view` frames it: a shot of any part of any course (`scene=race&track=<id>`).
  * `--bench '?bench=city'` enters the bench page's scene as the card sets it up (`enterBenchScene`: its course, the bench race on its seed) instead of the derby, `--at` sim seconds before the drawn frames; `--parts n` then runs n frames of the bench's own frame loop and adds the JSON's `parts`: the cpu, sim and draw ms a frame and, as the card's `frameParts` and `frameCounts`, each named part's ms (mean, p95) and each counter's mean (docs/PERF_BENCH.md "Where the frame's time goes").
- * `--clip <file>` plays a saved clip's text through the race menu's own Play and holds it at `--at`, the clip's own seconds, in the reel's shot unless `--free --camera` puts the eye.
+ * `--clip <file>` plays a saved clip's text, or the clip of a capture (`.bench/captures/*.json`), in the scene it was cut in, through the race menu's own Play and holds it at `--at`, the clip's own seconds, in the reel's shot unless `--free --camera` puts the eye.
  * `--clip-any-version` drops the version check; `--clip-parts` first prints a JSON line of each loose dummy's parts against his car's roof.
  * `--hour <0 up to 24>` (open world, solo) skips the city's clock to that game hour after `--at`, people and light together, then settles a framing's seconds; `--phone` answers no fine pointer, so the engine takes the phone device class. Both are in the JSON.
  * `--stage <file.mjs>` calls that file's default export after `--hour`, with the engine, `game(path)` (imports of `src/game`), `run(seconds)` and `settle()`: who stands where, for a picture no share link can ask for.
@@ -57,6 +57,7 @@ import { parseArgs } from "node:util";
 import { inflateRawSync } from "node:zlib";
 import { detCos, detSin, hypot3 } from "../src/game/kernel/physics-core.js";
 import { makeCanvasElement } from "./headless-canvas.mjs";
+import { clipTextOf, enterClipScene } from "./last-ten.mjs";
 import { loadHeadlessGl, NO_CONTEXT, presentingFrames } from "./headless-gl.mjs";
 
 /** Any fixed seed: the same derby field in both trees of a diff. */
@@ -75,8 +76,6 @@ const SEAT_VIEWS = { hood: "first", chase: "third", far: "far", dutch: "dutch" }
 const LANDING_VIEWS = ["side", "top", "iso", "rear-iso"];
 /** What the sim's pacer reads as its clock advances by on every read, so its time budget never depends on the host's speed. */
 const PACE_STEP_S = 0.001;
-/** The storage key `--clip`'s text is put under for the race menu's Play. */
-const CLIP_KEY = "headless";
 /** A saved clip's bytes before its deflated body: magic, versions, sim fingerprint. */
 const SAVED_HEADER = 11;
 /** Clip seconds: the replay's summed steps end this near the clip's length. */
@@ -352,7 +351,7 @@ if (values.bench !== undefined) {
 }
 if (values.clip === undefined) engine.advance(atS, { frameDt: FRAME });
 else {
-  const clip = await playSavedClip(readFileSync(resolve(values.clip), "utf8").trim(), values["clip-any-version"] === true);
+  const clip = await playSavedClip(clipTextOf(readFileSync(resolve(values.clip), "utf8")), values["clip-any-version"] === true);
   await settle();
   clip.advanceTo(atS);
   if (values["clip-parts"]) {
@@ -583,12 +582,11 @@ async function underThisBuildsHeader(text) {
 async function playSavedClip(text, anyVersion) {
   await engine["ragdolls"].preload();
   const saved = anyVersion ? await underThisBuildsHeader(text) : text;
-  localStorage.getItem = (key) => (key === `crush.highlight.${CLIP_KEY}` ? saved : null);
-  if (!engine["race"].active) engine.toggleRace();
+  await enterClipScene(engine, saved, (seconds) => engine.advance(seconds, { frameDt: FRAME }));
   const reel = engine["highlights"];
   reel.stepBudgetMs = Infinity;
-  await engine["playSaved"](CLIP_KEY);
-  if (reel["solo"] === null) throw new Error("--clip: it does not replay on this build (another build's needs --clip-any-version)");
+  const refused = await engine.playClip(saved);
+  if (refused !== null) throw new Error(`--clip: it does not replay here (${refused}; another build's needs --clip-any-version)`);
   reel["solo"].startAt = 0;
   const { length } = reel["solo"].sim;
   let until = 0;

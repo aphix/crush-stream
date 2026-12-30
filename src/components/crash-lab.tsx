@@ -14,6 +14,7 @@ import { FIRST_BUILD, RENDERER } from "@/game/kernel/renderer-kind";
 import { EngineContext } from "@/components/engine-context";
 import { NowPlaying } from "@/components/now-playing";
 import { RoomNotice } from "@/components/room-notice";
+import { LastTenSender } from "@/components/last-ten";
 import { SubmissionToast } from "@/components/submission-toast";
 import { BuildLabel, UpdateNotice } from "@/components/update-notice";
 import { autoReloadAsked, isBenchPage } from "@/game/engine/bench-loop";
@@ -141,6 +142,7 @@ export function CrashLab() {
         <UpdateNotice newer={deployed} />
         <RendererNotice starting={starting} refused={refused} onDismiss={() => setRefused(null)} />
         <SubmissionToast />
+        <LastTenSender store={hudStore} engine={engineRef} />
         {benchPage ? null : <RoomNotice engine={engineRef} />}
         <NowPlaying store={hudStore} />
       </main>

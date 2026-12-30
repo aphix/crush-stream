@@ -29,16 +29,19 @@ import { boostPadButton, gameKey } from "../vehicle/drive-input.ts";
 import { MINIGAME_MODE } from "../scenes/minigame-constants.ts";
 import type { SceneId } from "../scenes/scene-id.ts";
 import type { WeatherChoice } from "../world/openworld/weather.ts";
-import { SCENE_KEY_SCENES, SEAT_KEYS, TETHER_KEYS } from "./engine-keys.ts";
+import { LAST_TEN_KEY, SCENE_KEY_SCENES, SEAT_KEYS, TETHER_KEYS } from "./engine-keys.ts";
 import { LET_GO_BUTTONS } from "./engine-onfoot.ts";
 import { MouseLook } from "./mouse-look.ts";
-import { PAD_BUTTON, type TouchPad } from "../vehicle/gamepad.ts";
+import { PAD_BUTTON, type PadState, type TouchPad } from "../vehicle/gamepad.ts";
 import { FOOT_RESET_HOLD, ResetHold } from "../hud/reset-hold.ts";
 import type { BenchParts } from "./bench-measure.ts";
 import { DETAIL_LEVELS } from "../present/car-detail.ts";
 import { EngineRigs } from "./engine-rigs.ts";
 import { SETTING_KEY } from "./constants.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
+
+/** The pad's Back held this long (s) is the capture tool's press. */
+const LAST_TEN_HOLD_S = 0.5;
 
 /** The pad's button that sends the camera off to watch others and brings it back; on foot the two that are its camera and its let-go bring it back too. */
 const WATCH_BUTTON = 1 << PAD_BUTTON.up;
@@ -138,6 +141,17 @@ export abstract class EngineInput extends EngineRigs {
     this.ragdolls.debug.set(this.showRig, this.showParticles);
     this.emitHud();
   }
+
+  toggleLastTen(): void {
+    this.showLastTen = !this.showLastTen;
+    this.race.keepsLast = this.showLastTen;
+    // A recording with a gap in it replays nothing: free roam's and the derby's start anew.
+    if (this.race.phase === null) this.race.recorder.end();
+    this.emitHud();
+  }
+
+  /** The key, the pad and the button on screen all end here. */
+  abstract captureLastTen(): void;
 
   toggleTrackDebug(): void {
     this.showTrackDebug = !this.showTrackDebug;
@@ -850,6 +864,9 @@ export abstract class EngineInput extends EngineRigs {
       case "trackDebug":
         if (this.showTrackDebug !== D.showTrackDebug) this.toggleTrackDebug();
         break;
+      case "lastTen":
+        if (this.showLastTen !== D.showLastTen) this.toggleLastTen();
+        break;
       case "thoughts":
         if (this.showThoughts !== D.showThoughts) this.toggleThoughts();
         break;
@@ -998,6 +1015,11 @@ export abstract class EngineInput extends EngineRigs {
       return;
     }
     if (!gameKey(e)) return;
+    if (e.code === LAST_TEN_KEY && this.showLastTen) {
+      e.preventDefault();
+      if (!e.repeat) this.captureLastTen();
+      return;
+    }
     // A race menu owns the keyboard (and the pad) through the HUD.
     if (this.race.menuOpen) return;
     // Not a game key (no chord, no seat action): only ever asks for the lock, inside this keydown (the user gesture).
@@ -1154,6 +1176,7 @@ export abstract class EngineInput extends EngineRigs {
   /** Once per frame: keys + pad → seat intent and the rear-view hold; pad button presses → seat / scene actions. */
   protected pollInput(wallDt: number): void {
     const pad = this.pad.poll();
+    if (this.showLastTen) this.holdForLastTen(pad, wallDt);
     // A menu or a scene switch ends mouse look cleanly (the pointer comes back).
     if (this.mouseLook.on && (this.race.menuOpen || this.sceneFade.pending !== null || this.sceneId !== this.lookScene)) this.mouseLook.exit();
     // Held, not toggled: C, R3 or the touch button looks back until released.
@@ -1191,6 +1214,27 @@ export abstract class EngineInput extends EngineRigs {
     if ((hit & (1 << PAD_BUTTON.east)) !== 0) this.cycleCamera();
     if (driving && (hit & (1 << PAD_BUTTON.down)) !== 0) this.recoverDriven();
     this.emitHud();
+  }
+
+  /** Seconds Back has been held in this press (-1: up, or its hold has been spent). */
+  private backHeld = -1;
+
+  /** Back held captures; let go sooner it is the press it always was, so it acts on its release while the tool is on. A finger's Back is not the pad's. */
+  private holdForLastTen(pad: PadState, wallDt: number): void {
+    const back = 1 << PAD_BUTTON.back;
+    if ((pad.pressed & ~pad.touched & back) !== 0) {
+      pad.pressed &= ~back;
+      this.backHeld = 0;
+    } else if (this.backHeld < 0) return;
+    if ((pad.held & back) === 0) {
+      pad.pressed |= back;
+      this.backHeld = -1;
+      return;
+    }
+    this.backHeld += wallDt;
+    if (this.backHeld < LAST_TEN_HOLD_S) return;
+    this.backHeld = -1;
+    this.captureLastTen();
   }
 
   /** On foot, the camera off watching: the buttons `hit` that are the watching's act on it, the rest are returned. */

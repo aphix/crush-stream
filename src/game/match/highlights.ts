@@ -575,6 +575,9 @@ type ClipVipEvent = { step: number; car: number };
 /** The course's VIP (the National Mall's Konami secret: he walks out to the player's car and rides in its passenger seat): the car he rides in at the clip's start and every change to it, in step order. */
 export type ClipVip = { start: number; events: ClipVipEvent[] };
 
+/** A derby clip's `trackId`: its ground is the arena, no course. */
+export const DERBY_CLIP = "derby";
+
 /** One highlight: initial conditions, every step's dt and drive outputs, and the steps a car was put on a spot. */
 export type HighlightClip = {
   trackId: string;

@@ -24,6 +24,9 @@ export function isSittingOrRising(code: number): boolean {
 /** Whether activity `code` takes a runner over something low: its clip goes by how far she has come, not by the time. */
 export const isHop = (code: number): boolean => code === ACTIVITY.hop || code === ACTIVITY.vault;
 
+/** Whether activity `code` is a small child's or a grown-up's who go hand in hand. */
+export const isHandInHand = (code: number): boolean => code === ACTIVITY.leadChild || code === ACTIVITY.ledByHand;
+
 /** The `left` an owner gives an activity whose end it does not know (s). */
 export const ACTIVITY_OPEN_ENDED = 1e9;
 

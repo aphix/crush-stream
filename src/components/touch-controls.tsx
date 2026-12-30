@@ -9,6 +9,7 @@ import { thumbSideClass } from "@/components/thumb-side";
 import { TetherTouch } from "@/components/touch-tether";
 import { TouchSteer } from "@/components/touch-steer";
 import { useCoarsePointer } from "@/components/use-coarse-pointer";
+import { LastTenButton } from "@/components/last-ten";
 import { useTouchScheme } from "@/components/use-touch-scheme";
 import { bailArmed } from "@/game/hud/bail-prompt";
 import { showsPrevNext } from "@/game/hud/watch-cycle";
@@ -157,6 +158,7 @@ function TopStrip({ state, engine }: Pick<HudProps, "state" | "engine">) {
   const others = state.carCount > 1;
   return (
     <div className={cn("pointer-events-none absolute hud-top hud-right flex max-w-[calc(100%-15rem)] flex-wrap justify-end gap-2 phone-landscape:max-w-[62%]", fullscreen && (fullscreenOn ? STRIP_ROOM_ROUND : STRIP_ROOM_PILL))}>
+      <LastTenButton state={state} engine={engine} />
       {/* The glow is the prompt: the button exists only while the car needs a reset, so the strip is three buttons the rest of the time. */}
       {driving && resetGlow(state) ? (
         <PadButton engine={engine} button={PAD_BUTTON.down} name="respawn" label={race ? "Respawn" : "Recover car"} caption={race ? "Respawn" : "Recover"} showCaption className={cn(STRIP_BUTTON, RESET_GLOW)}>

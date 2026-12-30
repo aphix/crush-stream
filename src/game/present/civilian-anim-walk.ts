@@ -13,8 +13,10 @@ const TURN = 2 * Math.PI;
 const WALK_STRIDE = TURN / STRIDE_RADIANS_PER_METRE;
 /** A slower walk takes shorter strides and fewer of them: the stride falls to this share of a walk's as the pace goes to nothing. */
 const SLOW_STRIDE = 0.35;
-/** The run is whole at this many times a walk's pace; past it the drawn stride grows no longer. */
+/** The run is whole at this many times a walk's pace, a sprint at this many. */
 const FULL_RUN = 2;
+const FULL_SPRINT = 4;
+/** A foot is down for no more of the ground (m) than in this stride: a faster runner's is longer by what she flies. */
 const LONGEST_STRIDE = (FULL_RUN * WALK_SPEED) / RUN_STRIDES_PER_SECOND;
 /** Under this pace (m/s) her feet settle under her: a stop ends standing. */
 export const SETTLE_UNDER = 0.3;
@@ -38,7 +40,7 @@ export function readStride(): void {
   strideQuery[STRIDE_LENGTH] = Math.max(WALK_STRIDE * share, pace / RUN_STRIDES_PER_SECOND) * ownStride[0]!;
 }
 
-/** The stride's figures, each a walk's and a run's. Shares are of a whole stride, counted from the foot's landing. */
+/** The stride's figures, each a walk's, a run's and, where it is another, a sprint's. Shares are of a whole stride, counted from the foot's landing. */
 const FIGURES = {
   /** How long a foot is down, and when it passes under the hip: the leg lands less far ahead than it leaves behind. */
   stance: [0.6, 0.47],
@@ -48,7 +50,7 @@ const FIGURES = {
   pushOff: [1, 0.75],
   heelUp: [0.24, 0.2],
   /** How high (m) it is carried over the ground it swings across, and how much of the ground's speed it still has as it lifts and has again as it lands. */
-  clearance: [0.03, 0.16],
+  clearance: [0.03, 0.16, 0.3],
   liftSpeed: [0.2, 1],
   landSpeed: [0.5, 0.5],
   /** How far (m) the hips stand under straight legs, fall besides, and when after a landing they are lowest: in a walk with the legs spread, in a run over the bent one. */
@@ -57,26 +59,27 @@ const FIGURES = {
   lowestAt: [0, 0.13],
   /** The hips go this far (m) over the foot she stands on, her chest leans back over the other and the feet land in toward the line she walks (rad). */
   sway: [0.022, 0.011],
-  counterLean: [0.03, 0.05],
+  counterLean: [0.03, 0.05, 0.03],
   narrow: [0.025, 0.03],
   /** The body goes this far (m) aside of its feet and back, off the beat of the steps. */
   wander: [0, 0],
   /** The shoulders turn against the hips each step, and she leans into a run (rad). */
-  twist: [0.1, 0.17],
-  lean: [0, 0.16],
+  twist: [0.1, 0.17, 0.27],
+  lean: [0, 0.16, 0.48],
   /** The arms swing about a rest, the elbow bent this much at the back of the swing and more at its front, the forearm brought in a little across her (rad): further in, a runner's hand goes through her jacket. */
-  armSwing: [0.36, 0.55],
-  armRest: [-0.02, 0.12],
+  armSwing: [0.36, 0.55, 1],
+  armRest: [-0.02, 0.12, 0.1],
   elbow: [-0.2, -1.5],
-  elbowFront: [0.42, 0.35],
-  forearmIn: [0.2, 0.18],
-} as const satisfies Readonly<Record<string, readonly [walk: number, run: number]>>;
+  elbowFront: [0.42, 0.35, 0.8],
+  forearmIn: [0.2, 0.18, 0.02],
+} as const satisfies Readonly<Record<string, readonly [walk: number, run: number, sprint?: number]>>;
 type Figure = keyof typeof FIGURES;
 const FIGURE_NAMES = Object.keys(FIGURES) as Figure[];
 // The cast holds: every figure's name is a key.
 const AT = Object.fromEntries(FIGURE_NAMES.map((name, at) => [name, at])) as Readonly<Record<Figure, number>>;
 const WALKS = Float64Array.from(FIGURE_NAMES, (name) => FIGURES[name][0]);
 const RUNS = Float64Array.from(FIGURE_NAMES, (name) => FIGURES[name][1]);
+const SPRINTS = Float64Array.from(FIGURE_NAMES, (name) => FIGURES[name][2] ?? FIGURES[name][1]);
 /** What each manner adds to the figures. The old put their feet down flat and early and hardly swing their arms; the heavy go from side to side over feet set wide; drink sets them wider and the body off its beat; low spirits drag, high ones bounce. */
 const MANNER_FIGURES = packManners<Figure>(
   {
@@ -127,8 +130,8 @@ export function landsAhead(): void {
   LANDS[LANDS_AT.ahead] = Math.min(LONGEST_STRIDE, stride) * (FIGURES.underHip[0] + (FIGURES.underHip[1] - FIGURES.underHip[0]) * run);
 }
 
-/** The step being posed: the share of the stride since the foot landed in; its ankle ahead of the hip (m), its turn over its toes (rad) and its lift over the ground (m) out; the stride's length (m), how much of it there is, down to none as she comes to a stand, and how much of that a shorter stride leaves the arms; the stride's phase (rad). */
-const step = new Float64Array(8);
+/** The step being posed: the share of the stride since the foot landed in; its ankle ahead of the hip (m), its turn over its toes (rad) and its lift over the ground (m) out; the stride's length (m), how much of it there is, down to none as she comes to a stand, and how much of that a shorter stride leaves the arms; the stride's phase (rad); the share of the stride that is not the longer flight of one past `LONGEST_STRIDE`. */
+const step = new Float64Array(9);
 const STEP_CYCLE = 0;
 const STEP_AHEAD = 1;
 const STEP_OVER = 2;
@@ -137,31 +140,35 @@ const STEP_STRIDE = 4;
 const STEP_SHARE = 5;
 const STEP_ARMS = 6;
 const STEP_PHASE = 7;
+const STEP_GROUND = 8;
 
 /** The foot `step[STEP_CYCLE]` of a stride after its landing: held to the ground going back under her, rolled from heel to toe, then swung forward to the next landing. */
 function readStep(): void {
   const cycle = step[STEP_CYCLE]!;
   const stride = step[STEP_STRIDE]!;
   const rolls = 1 - strideQuery[STRIDE_LEVEL]!;
-  const stance = gait[AT.stance]!;
+  const grounded = step[STEP_GROUND]!;
+  const stance = gait[AT.stance]! * grounded;
+  const underHip = gait[AT.underHip]! * grounded;
+  const heelUp = gait[AT.heelUp]! * grounded;
   const landing = gait[AT.landing]! * rolls;
   const pushOff = gait[AT.pushOff]! * rolls;
   if (cycle < stance) {
-    const flat = Math.min(1, cycle / FLAT_FROM);
-    const rising = Math.max(0, (cycle - gait[AT.heelUp]!) / (stance - gait[AT.heelUp]!));
+    const flat = Math.min(1, cycle / (FLAT_FROM * grounded));
+    const rising = Math.max(0, (cycle - heelUp) / (stance - heelUp));
     const over = landing * (1 - flat * flat * (3 - 2 * flat)) + pushOff * rising * rising;
     step[STEP_OVER] = over;
     // Turned over its toe the ankle goes ahead over the foot; toes up, back over the heel.
-    step[STEP_AHEAD] = stride * (gait[AT.underHip]! - cycle) + TOE_AHEAD * (1 - Math.cos(Math.max(0, over))) - HEEL_BEHIND * (1 - Math.cos(Math.min(0, over))) + ANKLE_Y * Math.sin(over);
+    step[STEP_AHEAD] = stride * (underHip - cycle) + TOE_AHEAD * (1 - Math.cos(Math.max(0, over))) - HEEL_BEHIND * (1 - Math.cos(Math.min(0, over))) + ANKLE_Y * Math.sin(over);
     step[STEP_LIFT] = 0;
     return;
   }
   const swing = (cycle - stance) / (1 - stance);
   const square = swing * swing;
   const cube = square * swing;
-  const ground = -(1 - stance) * stride;
-  const back = stride * (gait[AT.underHip]! - stance) + TOE_AHEAD * (1 - Math.cos(pushOff)) + ANKLE_Y * Math.sin(pushOff);
-  const front = stride * gait[AT.underHip]! - HEEL_BEHIND * (1 - Math.cos(landing)) + ANKLE_Y * Math.sin(landing);
+  const ground = -(1 - gait[AT.stance]!) * stride * grounded;
+  const back = stride * (underHip - stance) + TOE_AHEAD * (1 - Math.cos(pushOff)) + ANKLE_Y * Math.sin(pushOff);
+  const front = stride * underHip - HEEL_BEHIND * (1 - Math.cos(landing)) + ANKLE_Y * Math.sin(landing);
   step[STEP_AHEAD] = (2 * cube - 3 * square + 1) * back + (cube - 2 * square + swing) * ground * gait[AT.liftSpeed]! + (3 * square - 2 * cube) * front + (cube - square) * ground * gait[AT.landSpeed]!;
   const down = Math.min(1, swing / TOES_DOWN_BY);
   const up = Math.max(0, Math.min(1, (swing - TOES_UP_FROM) / (TOES_UP_BY - TOES_UP_FROM)));
@@ -201,14 +208,15 @@ function strideArm(side: number, channels: Float64Array): void {
 }
 
 /**
- * The stride at `pose.stride` in every limb's channels and the body's sway, counter-turn, bob and nod, on top of the standing channels: a walk that is a run at twice its pace. Each foot is put
+ * The stride at `pose.stride` in every limb's channels and the body's sway, counter-turn, bob and nod, on top of the standing channels: a walk that is a run at twice its pace and a sprint at four times. Each foot is put
  * where the ground carries it (heel first, flat, up on its toes) and the leg bends to reach it, so a foot that is down does not slide and the knee gives as the weight comes on it.
  */
 export function fillWalk(pose: ActivityPose, channels: Float64Array, sink: PoseSink, slot: number): void {
   strideQuery[STRIDE_PACE] = pose.speed;
   readStride();
   const run = Math.max(0, Math.min(1, (pose.speed / WALK_SPEED - 1) / (FULL_RUN - 1)));
-  for (let at = 0; at < gait.length; at++) gait[at] = WALKS[at]! + (RUNS[at]! - WALKS[at]!) * run;
+  const sprint = Math.max(0, Math.min(1, (pose.speed / WALK_SPEED - FULL_RUN) / (FULL_SPRINT - FULL_RUN)));
+  for (let at = 0; at < gait.length; at++) gait[at] = WALKS[at]! + (RUNS[at]! - WALKS[at]!) * run + (SPRINTS[at]! - RUNS[at]!) * sprint;
   addManners(MANNER_FIGURES, gait);
   const settled = Math.min(1, pose.speed / SETTLE_UNDER);
   const share = settled * settled;
@@ -216,10 +224,11 @@ export function fillWalk(pose: ActivityPose, channels: Float64Array, sink: PoseS
   const sine = Math.sin(pose.stride);
   const cosine = Math.cos(pose.stride);
   const landed = pose.stride / TURN - 0.25;
-  const fallen = Math.cos(TURN * (landed - gait[AT.lowestAt]!));
+  step[STEP_STRIDE] = strideQuery[STRIDE_LENGTH]!;
+  step[STEP_GROUND] = Math.min(1, LONGEST_STRIDE / strideQuery[STRIDE_LENGTH]!);
+  const fallen = Math.cos(TURN * (landed - gait[AT.lowestAt]! * step[STEP_GROUND]!));
   const wander = gait[AT.wander]! * share;
   const sway = gait[AT.sway]! * cosine * share + wander * Math.sin(WANDER_TURNS * pose.stride);
-  step[STEP_STRIDE] = Math.min(LONGEST_STRIDE, strideQuery[STRIDE_LENGTH]!);
   step[STEP_SHARE] = share;
   step[STEP_ARMS] = pace;
   step[STEP_PHASE] = pose.stride;

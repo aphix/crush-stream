@@ -116,6 +116,8 @@ export const SKY_PITCH = -0.45;
 export const GROUND_PITCH = 0.35;
 export const SKY_SHARE = 0.3;
 export const GROUND_SHARE = 0.2;
+/** Two who walk hand in hand glance at each other for this long, this often (s), the head no farther up or down than this (rad; tuned by feel). */
+export const HAND_GLANCE = { seconds: 2, every: 9, pitch: 25 * DEG } as const;
 /** Walking, the head drops this much (rad, down positive) toward the path ahead (tuned by feel). */
 export const WALK_LOOK_DOWN = 0.08;
 /** A pulse turns a share of heads from this floor to all by neuroticism (the brain's `NEURO_REACT_FLOOR` 0.2 raised: a glance costs less than an alarm), less when it is behind them. */

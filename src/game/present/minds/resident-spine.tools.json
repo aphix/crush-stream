@@ -48,6 +48,22 @@
     }
   },
   {
+    "name": "activity_brush",
+    "description": "turning a shoulder to get past someone (a 0.7 s clip). Read by ai/civilians/civilian-crowd.ts#writeActivity.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_bump",
     "description": "bumped into someone (a 0.7 s clip). Read by ai/civilians/civilian-crowd.ts#writeActivity.",
     "parameters": {

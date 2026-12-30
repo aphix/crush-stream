@@ -4,6 +4,7 @@ import { applyMarkMap } from "./engine-marks.ts";
 import { groundMaterial, groundMesh } from "../scenes/ground-stack.ts";
 import { tagSurface } from "./ultra/surface-tag.ts";
 import { MATERIAL_ICE, MATERIAL_SNOW, MATERIAL_WET, tagMaterial } from "../vehicle/material-class.ts";
+import { STREET_LAMP_GROUND } from "../vehicle/street-lamps.ts";
 import { WHEEL_SHADOW_LAYER } from "../vehicle/wheel-batch.ts";
 import { MAT } from "../kernel/material-ids.ts";
 import { ACORN_LAMP } from "../world/street-kit.ts";
@@ -134,6 +135,8 @@ const lampHead = tagMaterial(new THREE.MeshStandardMaterial({
   emissiveIntensity: 1.4,
   roughness: 0.4,
 }), MAT.LAMP_LENS);
+/** How high (m) `makeLamp`'s arm holds its head. */
+export const LAMP_HEAD_HEIGHT = 5.15;
 /** Fake light pool under each lamp: an additive ground decal, drawn only at night. */
 const LAMP_POOL_OPACITY = 0.55;
 /** A lamp pool's brightening where the tier draws no bloom. */
@@ -198,7 +201,7 @@ export function makeLamp(withPool = true, acorn = false): THREE.Group {
   pole.position.y = 2.6;
   pole.castShadow = true;
   const head = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 0.22), lampHead);
-  head.position.set(0, 5.15, 0.15);
+  head.position.set(0, LAMP_HEAD_HEIGHT, 0.15);
   g.add(pole, head);
   return withPool ? addPool(g, 0.15) : g;
 }
@@ -259,6 +262,8 @@ const NIGHT = {
 } as const;
 /** A race's night, lit by the big moon it hangs (`RACE_MOON_RADIUS`): a road one can read, with the moon's shadows on it. */
 const MOONLIT = { ...NIGHT, hemi: [NIGHT.hemi[0], 0.42], sun: [0xb4c6ee, 1.15], fill: [NIGHT.fill[0], 0.14], env: 0.2 } as const;
+
+const NIGHT_HORIZON = hex(SKY_LOOKS[TIME_OF_DAY.night].horizon);
 
 /**
  * Sunset (`TIME_OF_DAY.sunset`): a low orange sun, a rose-violet sky light, a cool blue fill from the far side of the sky, the
@@ -725,6 +730,8 @@ export class WorldStage {
     // A race's night is its night sky's horizon, not the day's haze darkened; the sandbox's procedural sky is its own horizon.
     if (!cycling && this.time === TIME_OF_DAY.night) sky.set(SKY_LOOKS[TIME_OF_DAY.night].horizon);
     else if (!cycling && this.time === null && this.skyDetail === "procedural") sky.set(SANDBOX_SKY[this.night ? "night" : "day"].horizon);
+    // The open world's air goes all the way to the night sky's horizon, as the dome over it does: a share of the day's left in it rings the town with a glowing band.
+    else if (cycling) mixHex(sky, day.sky, NIGHT_HORIZON, this.grade.night, SUNSET.sky, warm);
     else mixHex(sky, day.sky, NIGHT.sky, k, SUNSET.sky, warm);
     this.clouded(sky);
     sky.multiplyScalar(this.under("sky"));
@@ -751,6 +758,7 @@ export class WorldStage {
     FACADE_GLOW.value = mixScalar(day.glow, SUNSET.glow, NIGHT.glow, warm, this.windows);
     setRimNight(this.windows);
     lampPool.visible = cycling ? lamps > 0 : this.night;
+    STREET_LAMP_GROUND.value.w = this.phone ? 0 : lamps;
     // No bloom at these tiers: the ground pool is a lamp's only spill.
     lampPool.opacity = Math.min(1, LAMP_POOL_OPACITY * (cycling ? lamps : 1) * (this.skyTier === "off" || this.skyTier === "minimal" ? NO_BLOOM_POOL_GAIN : 1));
     // Wet is a satin sheen on the dry albedo, not the old mirror whose glare band lit the ground 35 % over dry: the classed shaders read this one uniform.

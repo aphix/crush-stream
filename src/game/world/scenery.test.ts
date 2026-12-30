@@ -179,20 +179,22 @@ describe("given each course family", () => {
 
 describe("given a course's scenery block", () => {
   const base = dress(OVAL);
-  const all = [...base.solid, ...base.drawn];
+  /** What the service made: a course's own wood is its author's, laid round whatever stands. */
+  const madeBy = (d: ReturnType<typeof dress>): Placed[] => [...d.solid, ...d.drawn.filter((p) => !p.wood)];
+  const all = madeBy(base);
   const keys = new Set(all.map(keyOf));
-  const subset = (d: ReturnType<typeof dress>): boolean => [...d.solid, ...d.drawn].every((p) => keys.has(keyOf(p)));
+  const subset = (d: ReturnType<typeof dress>): boolean => madeBy(d).every((p) => keys.has(keyOf(p)));
 
   it("when a no-gen box is laid over a prop, then nothing is generated inside it and the rest is a subset of the default", () => {
     const at = all[Math.floor(all.length / 2)]!;
     const box = { x0: at.x - 6, z0: at.z - 6, x1: at.x + 6, z1: at.z + 6 };
     const d = dress(OVAL, { noGen: [box] });
-    const made = [...d.solid, ...d.drawn];
-    expect(made.length).toBeLessThan(all.length);
-    expect(made.filter((p) => p.x >= box.x0 && p.x <= box.x1 && p.z >= box.z0 && p.z <= box.z1)).toEqual([]);
+    expect(madeBy(d).length).toBeLessThan(all.length);
+    expect([...d.solid, ...d.drawn].filter((p) => p.x >= box.x0 && p.x <= box.x1 && p.z >= box.z0 && p.z <= box.z1)).toEqual([]);
     expect(subset(d)).toBe(true);
   });
 
+  // mutation: sed -i 's/^      if (blocked(x, z)) continue;//' src/game/world/placements.ts
   it("when a no-gen circle and a no-gen stretch of the loop are laid, then nothing is generated in them", () => {
     const at = all[Math.floor(all.length / 3)]!;
     const circle = dress(OVAL, { noGen: [{ x: at.x, z: at.z, r: 15 }] });
@@ -205,7 +207,7 @@ describe("given a course's scenery block", () => {
 
   it("when the clear distance is raised, then every prop stands that far from every centreline and the list is a subset of the default", () => {
     const d = dress(OVAL, { clear: 30 });
-    const made = [...d.solid, ...d.drawn];
+    const made = madeBy(d);
     expect(made.length).toBeLessThan(all.length);
     for (const p of made) expect(centreDistance(d.track, p.x, p.z), `${p.prefab} at (${p.x.toFixed(1)}, ${p.z.toFixed(1)})`).toBeGreaterThanOrEqual(30 - 0.01);
     expect(subset(d)).toBe(true);
@@ -213,7 +215,7 @@ describe("given a course's scenery block", () => {
 
   it("when a rule is switched off, then none of its props stand, and the others are unchanged", () => {
     const d = dress(OVAL, { off: ["paving"] });
-    const made = [...d.solid, ...d.drawn];
+    const made = madeBy(d);
     expect(made.filter((p) => p.prefab === PREFAB.sidewalk)).toEqual([]);
     expect(made.length).toBeLessThan(all.length);
     expect(subset(d)).toBe(true);
@@ -229,7 +231,7 @@ describe("given a course's scenery block", () => {
     expect(() => parseTrack(Object.assign({}, OVAL, { scenery: { density: { paving: 2 } } }))).toThrow();
     expect(() => parseTrack(Object.assign({}, OVAL, { scenery: { density: { trackside: 0 } } }))).toThrow();
     const d = dress(OVAL, { density: { islands: 0 } });
-    const made = [...d.solid, ...d.drawn];
+    const made = madeBy(d);
     expect(made.length).toBeLessThan(all.length);
     expect(subset(d)).toBe(true);
   });
@@ -259,9 +261,10 @@ describe("given the scenery's cost on every course", () => {
     // family in an 8192 m cell (a solid card, cross or box draws with its plain kind's mesh: a course holds a few hundred sprites of a
     // kind), so the assets are one draw a kind and family. Groups added, with a 512 m cell for every prefab and family -> now: four-count
     // 121 -> 66 (the most), dam-spine 131 -> 54, the Mall 53 -> 25. Headless whole-course draw calls, high tier: four-count 347 -> 292,
-    // dam-spine 394 -> 317, the Mall 638 -> 610, the same pixels. A tree counts by its look, too, in cells of 2048 m.
-    // mutation: sed -i 's/^const TREE_CELL = 2048;/const TREE_CELL = 256;/' src/game/world/course-trees.ts
-    const DRAWS_MAX = 70;
+    // dam-spine 394 -> 317, the Mall 638 -> 610, the same pixels. A tree counts by its look, too, so what is
+    // counted is what is drawn: four-count 66 -> 82, the back rows' in cells of 1024 m.
+    // mutation: sed -i 's/^const FAR_TREE_CELL = 1024;/const FAR_TREE_CELL = 128;/' src/game/world/course-trees.ts
+    const DRAWS_MAX = 85;
     const PER_CELL_MAX = 2000;
     for (const j of TRACKS) {
       const d = dress(j);

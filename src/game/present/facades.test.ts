@@ -197,6 +197,16 @@ describe("given the facade materials", () => {
     }
   });
 
+  // mutation: sed -i 's/float facadeStorey = \${extras.open ? /float facadeStorey = ${true ? /' src/game/present/facades.ts
+  it("when each style is compiled, then a painted house's rooms go by its picture's own storeys, so no room ends inside a pane, and an open world house's by the metres it stands on", () => {
+    const made = makeFacadeMaterials();
+    for (const style of STYLES) {
+      const storey = /float facadeStorey = (.*);/.exec(compileFacade(made[style]).fragmentShader)?.[1];
+      if (FACADE_LAYERS[style].open === true) expect(storey, style).toContain("windowStorey(");
+      else expect(storey, style).toBe("vMapUv.y - vFacadeRegion.x");
+    }
+  });
+
   it("when a style's material is compiled, then colour, normal and glow are read from layered textures by layer, and its windows light from the one glow uniform every style shares", () => {
     const { vertexShader, fragmentShader } = THREE.ShaderLib.standard;
     const shader = { uniforms: {}, vertexShader, fragmentShader } as THREE.WebGLProgramParametersWithUniforms;

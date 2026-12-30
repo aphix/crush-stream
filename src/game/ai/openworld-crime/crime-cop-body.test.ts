@@ -15,12 +15,25 @@ const CAR_START_X = 30;
 describe("a foot cop moves like the people round him", () => {
   it("strides at the civilians' rate at a walk, and no faster than a runner's cadence at a run", () => {
     const walkers = new FootWalkers(lineCity().graph, 2, null);
+    const from = Array.from(walkers.stride);
     for (let step = 0; step < 10; step++) {
       walkers.carry(0, COP_PATROL_SPEED * CRIME_STEP_SECONDS, CRIME_STEP_SECONDS);
       walkers.carry(1, COP_RUN_SPEED * CRIME_STEP_SECONDS, CRIME_STEP_SECONDS);
     }
-    expect(walkers.stride[0], "a second's walk: the civilians' stride per metre").toBeCloseTo(COP_PATROL_SPEED * STRIDE_RADIANS_PER_METRE, 6);
-    expect(walkers.stride[1], "a second's run: one runner's strides").toBeCloseTo(2 * Math.PI * RUN_STRIDES_PER_SECOND, 6);
+    expect(walkers.stride[0]! - from[0]!, "a second's walk: the civilians' stride per metre").toBeCloseTo(COP_PATROL_SPEED * STRIDE_RADIANS_PER_METRE, 6);
+    expect(walkers.stride[1]! - from[1]!, "a second's run: one runner's strides").toBeCloseTo(2 * Math.PI * RUN_STRIDES_PER_SECOND, 6);
+  });
+
+  // mutation: sed -i 's/^    this.stride = Float64Array.from({ length: count }, (_, walker) => walker \* OUT_OF_STEP);/    this.stride = new Float64Array(count);/' src/game/ai/openworld-crime/foot-walkers.ts
+  it("when four set off after somebody at one pace, then no two are in step: their legs are a tenth of a stride or more apart", () => {
+    const walkers = new FootWalkers(lineCity().graph, 4, null);
+    for (let walker = 0; walker < 4; walker++) for (let step = 0; step < 10; step++) walkers.carry(walker, COP_RUN_SPEED * CRIME_STEP_SECONDS, CRIME_STEP_SECONDS);
+    for (let one = 0; one < 4; one++) {
+      for (let other = 0; other < one; other++) {
+        const apart = (((walkers.stride[one]! - walkers.stride[other]!) / (2 * Math.PI)) % 1 + 1) % 1;
+        expect(Math.min(apart, 1 - apart), `officers ${other} and ${one}: shares of a stride apart`).toBeGreaterThan(0.1);
+      }
+    }
   });
 
   it("is drawn partway between his last two grid steps at a frame between them, not jumping a step at a time", () => {
