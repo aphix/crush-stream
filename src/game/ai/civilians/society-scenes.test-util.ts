@@ -247,7 +247,7 @@ export const SCENES: Readonly<Record<string, Scene>> = {
     purpose: PURPOSE.clubQueue,
     place: PLACE_NAMES.club,
     activity: ACTIVITY.idle,
-    readAfter: 1,
+    readAfter: 4,
   },
   "a game of cards for money": {
     hour: 20,
@@ -256,7 +256,8 @@ export const SCENES: Readonly<Record<string, Scene>> = {
     purpose: PURPOSE.knock,
     place: PLACE_NAMES.cardRoom,
     activity: ACTIVITY.idle,
-    readAfter: 0.4,
+    // One step out from the door, and let in after a second or two.
+    readAfter: 0.8,
   },
   "the red lamp door": {
     hour: 19,
