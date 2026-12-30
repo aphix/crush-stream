@@ -115,7 +115,7 @@ describe("given every kind of asset in two families, a plain and a solid one of 
     const placed: Placed[] = [];
     for (const kind of SOLID_KINDS) for (const asset of plainAndSolid(kind)) for (let column = 0; column < COLUMNS; column++) placed.push(placementOf(asset, column * COLUMN_SPACING));
     const meshes = tumbleOf(placed);
-    expect(meshes.length, "meshes").toBe(new Set(placed.map(drawGroupOf)).size);
+    expect(meshes.length, "meshes").toBe(new Set(placed.map((p) => drawGroupOf(p))).size);
     expect(meshes.length, "meshes against placements").toBeLessThan(placed.length);
   });
 });

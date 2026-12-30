@@ -78,7 +78,8 @@
     { "prefab": "billboard", "every": 120, "side": "right", "offset": 3.1, "fromNode": 3, "toNode": 7 }
   ],
   "scatter": [
-    { "prefab": "tree", "count": 70, "near": 14, "far": 70, "seed": 7 }
+    { "prefab": "tree", "count": 70, "near": 14, "far": 70, "seed": 7 },
+    { "prefab": "tree", "drawn": true, "count": 600, "near": 30, "far": 70, "apart": 4, "seed": 8, "scaleMin": 0.9, "scaleMax": 1.6 }
   ],
   "environment": { "sky": "#9db3c7", "fog": 0.0028, "terrain": "grass", "hills": [] }
 }
