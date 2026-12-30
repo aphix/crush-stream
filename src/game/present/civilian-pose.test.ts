@@ -85,6 +85,8 @@ describe("given a person near, a person far, a cat and a dog on the drawn sidewa
       const poses = emptyPoses(1);
       poses.x[0] = ON.slab;
       poses.look[0] = (species << LOOK.speciesShift) >>> 0;
+      // Standing: one that is still sits from the first frame it is seen in, on its haunch.
+      poses.speed[0] = 0.06;
       const art = new AnimalArt(1);
       art.floor = floor;
       art.update(poses, 0, 0, IN_SIGHT, FRAME_SECONDS);
