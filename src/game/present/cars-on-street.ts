@@ -2,14 +2,13 @@ import * as THREE from "three";
 import { hypot2 } from "../kernel/physics-core.js";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
+import { PUT_M } from "./car-fades.ts";
 import type { DrawnFloor } from "./civilian-pose.ts";
 import { BODY_FLOATS, readBody, writeBody } from "./pose-blend.ts";
 import { askStreet, LIFTED, POINT } from "./street-lift.ts";
 
 /** A wheel follows the street as drawn with this time constant (s): at speed it is up a curb in about 60 ms, at a walking pace the drawn edge's own slope leads. */
 const EASE = 0.02;
-/** A car farther than this (m) from where it was a frame ago was put there: it stands on its street at once. */
-const PUT_M = 4;
 /** Leaning more than this (its up axis' height), it lies on its body, not on its wheels. */
 const ON_WHEELS = 0.7;
 const WHEELS = 4;

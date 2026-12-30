@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { afterEach, describe, expect, it } from "vitest";
 import { launch, makeCar } from "../contact/crash-scenarios.test-util.ts";
+import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { PREFABS } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
@@ -13,7 +15,7 @@ const [, SLAB] = PREFABS[PREFAB.sidewalk].size;
 /** A road 10 m wide along z, a sidewalk from its edge at x = 5 to x = 9.8, and flat ground beyond. */
 const slab = { prefab: PREFAB.sidewalk, x: 7.4, y: 0, z: 0, yaw: 0, sx: 2, sy: 1, sz: 4 };
 const floor = new DrawnFloor([slab], { halfX: 20, halfZ: 20, streetX: [0], streetZ: [], carriageway: 10 });
-const FRAME = 1 / 60;
+const FRAME = 1 / FRAME_HZ;
 
 /** A car standing at (x, 0), its nose along +z. */
 function standing(x: number): DeformableCar {
@@ -61,10 +63,10 @@ describe("given a car the sim has on its flat ground, under a sidewalk drawn pro
       if (car.group.position.x > 7.4) car.group.position.x = 7.4;
       const now = drawnSoles(street, car);
       most = Math.max(most, ...now.map((sole, w) => Math.abs(sole - was[w]!)));
-      if (frame === 10) expect(drawnSoles(street, car, 5, 0), "paused").toEqual(now);
+      if (frame === 10) expect(firstMismatch(drawnSoles(street, car, 5, 0), now), "paused").toBeUndefined();
       was = now;
     }
-    // The easing itself: the curb's 4.5 cm, of which a frame of 1/60 s goes 57 %.
+    // The easing itself: the curb's 4.5 cm, of which a frame goes 57 %.
     expect(most, "the most a tyre moved in a frame (m)").toBeLessThan(0.6 * (SLAB - ROAD_LIFT));
     for (const sole of was) expect(sole, "up").toBeCloseTo(SLAB, 3);
   });
