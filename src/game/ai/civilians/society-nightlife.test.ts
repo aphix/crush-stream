@@ -56,7 +56,6 @@ describe("given a guest who buys the whole bar a round", () => {
 });
 
 describe("given a woman and a man on their own in a bar, she out to meet somebody", () => {
-  // mutation: sed -i 's/ || opinionOf(state, resident, other, tick) === "bad") continue;/) continue;/' src/game/ai/civilians/society-nightlife.ts
   it("when she has heard something bad of him, then she leaves him be; with something good or nothing heard they get talking or he turns her down", () => {
     const talked = (news: number | null): boolean => {
       const { state, tick, payer: woman, guest: man } = barWithRound();

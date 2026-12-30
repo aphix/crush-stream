@@ -40,7 +40,6 @@ describe("a walker crossing against the signal", () => {
     expect(run.busts, "arrests").toHaveLength(0);
   });
 
-  // mutation: sed -i 's/    if (isWord(this.table.kind\[caseIndex\]!)) this.wantForMore(caseIndex);//' src/game/ai/openworld-crime/suspects.ts
   it("is arrested for it when she fights the cop, not told off", () => {
     const run = crossingRun(ON_CROSSING_X, true);
     run.offences.wills[WALKER] = WILL.fights;
@@ -106,8 +105,6 @@ describe("a walker a car runs down is not arrested for it", () => {
 });
 
 describe("a resident the police were told of over a rumor", () => {
-  // mutation: sed -i '/^    this.watchTalkedOf();/d' src/game/ai/openworld-crime/foot-law.ts
-  // mutation: sed -i 's/(isAsked ? this.ports.asked : this.ports.jaywalked)/this.ports.jaywalked/' src/game/ai/openworld-crime/foot-law.ts
   it("is stopped by a cop who sees her in the street and asked about it, once, and goes on, told off for nothing and arrested for nothing", () => {
     const run = crossingRun(AT_KERB_X - 5, false);
     const { table } = run.scene.foot;

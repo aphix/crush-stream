@@ -35,15 +35,12 @@ describe("given a resident he talks to", () => {
     expect(speechLine({ ...calm, cup: true, gun: true }, 3), "a gun comes first").toBe("Whoa. Put that away.");
   });
 
-  // mutation: sed -i 's/^  const openers = \[rumor, thought\]/  const openers = [thought]/' src/game/present/speech-lines.ts
   it("when she has heard something and has something on her mind, then she tells the news first and her thought next", () => {
     const said = [0, 1, 2, 3, 4].map((turn) => speechLine({ ...calm, rumor: "Did you hear?", thought: "I'm starving." }, turn));
     expect(said.slice(0, 2)).toEqual(["Did you hear?", "I'm starving."]);
     expect(said[4], "after her mood's two").toBe("I've really got to go.");
   });
 
-  // mutation: sed -i '/^  if (facts.shuns) return SHUN_LINES/d' src/game/present/speech-lines.ts
-  // mutation: sed -i 's/ \&\& (turn === 0 || !facts.shuns)) return openers/) return openers/' src/game/present/speech-lines.ts
   it("when she has heard bad things of him, then she says what, and has nothing more to say to him, whatever is on her mind", () => {
     const said = [0, 1, 2].map((turn) => speechLine({ ...calm, rumor: "You're the one.", thought: "I'm starving.", shuns: true }, turn));
     expect(said[0]).toBe("You're the one.");

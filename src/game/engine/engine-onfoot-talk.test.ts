@@ -391,8 +391,6 @@ describe("given him on foot face to face with somebody in the street", () => {
     rig.engine["openWorld"]["players"]!["harmUntil"].fill(-Infinity);
   }
 
-  // mutation: sed -i 's/^      this.rumor = tellPlayer(.*$//' src/game/engine/engine-onfoot-talk.ts
-  // mutation: sed -i 's/^      this.shuns = .*$//' src/game/engine/engine-onfoot-talk.ts
   it("when he speaks to somebody who has heard what he did, then she says so and wants no more of him", () => {
     const she = standBySomebody();
     letHerKnow(she, NEWS.stoleCar);
@@ -402,8 +400,6 @@ describe("given him on foot face to face with somebody in the street", () => {
     expect(["I don't want any trouble.", "Just leave me alone."]).toContain(hud().said?.line);
   });
 
-  // mutation: sed -i 's/this.talk.notice(this.host.people(), /void (this.host.people(), /' src/game/engine/engine-onfoot-interact.ts
-  // mutation: sed -i 's/ || this.sinceRemark < REMARK_EVERY_S) return;/) return;/' src/game/engine/engine-onfoot-talk.ts
   it("when somebody near him has heard of a good deed of his, then she says so of herself, once", () => {
     const she = standBySomebody();
     rig.run(LOOK_OVER_S);
@@ -418,8 +414,6 @@ describe("given him on foot face to face with somebody in the street", () => {
     expect(hud().said, "a few seconds later").toBe(null);
   });
 
-  // mutation: sed -i 's/ || !wouldTalk(crowd, resident)) continue;/) continue;/' src/game/engine/engine-onfoot-talk.ts
-  // mutation: sed -i 's/if (metres >= least || people.wallBetween(.*$/if (metres >= least) continue;/' src/game/engine/engine-onfoot-talk.ts
   it("when somebody near him who has heard of him is asleep, in handcuffs or behind a wall, then she says nothing to him; awake and in the open she does", () => {
     const { she } = standBeside();
     letHerKnow(she, NEWS.fedStray);
@@ -444,9 +438,6 @@ describe("given him on foot face to face with somebody in the street", () => {
     }
   });
 
-  // mutation: sed -i 's/ this.raiseDeed(crowd, NEWS.fedStray, .*$/;/' src/game/engine/engine-openworld.ts
-  // mutation: sed -i '/^      if (this.crowd !== null \&\& body !== undefined) this.raiseDeed(this.crowd, NEWS.stoleCar/d' src/game/engine/engine-openworld.ts
-  // mutation: sed -i 's/^    if (this.players?.harm(actor, crowd.crowdSeconds) === true) /    /' src/game/engine/engine-openworld.ts
   it("when he feeds a dog, takes a car and runs two people down one after the other, then each is news once", () => {
     const world = rig.engine["openWorld"];
     const news = () => Array.from(city().eventLog()).filter((_, at, log) => at % EVENT_TRIPLE === 1 && log[at - 1] === EVENT_KIND.news).map((subject) => subject % 256);
@@ -458,7 +449,6 @@ describe("given him on foot face to face with somebody in the street", () => {
     expect(news().slice(before).join()).toBe([NEWS.fedStray, NEWS.stoleCar, NEWS.hurtSomebody].join());
   });
 
-  // mutation: sed -i 's/ \&\& (this.onFoot.active || (this.audioOn \&\& this.musicVolume > 0));/;/' src/game/engine/engine.ts
   it("when the radio is listened for, then he hears it on foot, and at the wheel only with the music up", () => {
     const heard: boolean[] = [];
     const listen = vi.spyOn(rig.engine["radioCaption"], "frame").mockImplementation((_crowd, _x, _z, hears) => void heard.push(hears));
@@ -484,8 +474,6 @@ describe("given him on foot face to face with somebody in the street", () => {
     }
   });
 
-  // mutation: sed -i 's/^    if (word !== null) this.shouts.say(word.name, word.line);//' src/game/engine/engine-onfoot.ts
-  // mutation: sed -i 's/ \&\& actorOfAsk(log\[at + 1\]!) === this.scene.ownActor()) {/) {/' src/game/engine/engine-openworld-law.ts
   it("when a cop has a word with him over a stolen car somebody called about, then he reads the officer's name and what is said of him, once; a word with another player he does not read", () => {
     rig.getOut();
     rig.run(LOOK_OVER_S);

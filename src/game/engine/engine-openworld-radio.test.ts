@@ -33,7 +33,6 @@ function onTheAir() {
 }
 
 describe("given the pirate radio telling what the player did", () => {
-  // mutation: sed -i 's/ || hypot2(mast.x - x, mast.z - z) > HEARD_METRES//' src/game/engine/engine-openworld-radio.ts
   it("when he comes within the reach of its mast, then he reads it, and before that and with nothing to hear it on he does not", () => {
     const { crowd, x, z } = onTheAir();
     const caption = new RadioCaption();
@@ -45,8 +44,6 @@ describe("given the pirate radio telling what the player did", () => {
     expect(caption.said?.line).toMatch(/^Word is, a stranger stole a car near .+, and .+\.$/);
   });
 
-  // mutation: sed -i 's/ || story.tick === this.heard) return;/) return;/' src/game/engine/engine-openworld-radio.ts
-  // mutation: sed -i 's/^    if (this.left <= 0) this.said = null;//' src/game/engine/engine-openworld-radio.ts
   it("when he stays, then it goes after twelve seconds and the same story does not come again", () => {
     const { crowd, x, z } = onTheAir();
     const caption = new RadioCaption();

@@ -19,8 +19,6 @@ function talkedOf(options: HarnessOptions = {}, isTalkedOf = true) {
 const gap = (run: ReturnType<typeof talkedOf>): number => Math.abs(run.scene.foot.walkers.x[0]! - PLAYER_X);
 
 describe("given a player on foot the police were told of over a rumor", () => {
-  // mutation: sed -i 's/^      this.words\[actor\]!.poll(this.seconds);//' src/game/ai/openworld-crime/foot-law.ts
-  // mutation: sed -i 's/ || !law.source.askedPlayer(actor)) return;/) return;/' src/game/ai/openworld-crime/player-word.ts
   it("when a cop sees him, then the cop walks up, says so once, and is back on his beat: no chase and no arrest; one nobody talks of is left alone", () => {
     const run = talkedOf();
     runUntil(run, LONG_SECONDS, () => run.playerAskeds.length > 0);
@@ -38,7 +36,6 @@ describe("given a player on foot the police were told of over a rumor", () => {
     expect(other.playerAskeds.length, "nobody talks of him").toBe(0);
   });
 
-  // mutation: sed -i 's/if (cop < 0 || !this.isOpenToIt() || /if (cop < 0 || /' src/game/ai/openworld-crime/player-word.ts
   it("when he gets into a car as the cop comes, then the cop lets it be and says nothing", () => {
     const run = talkedOf();
     runUntil(run, LONG_SECONDS, () => run.scene.foot.cops.mode[0] === COP_MODE.respond);
@@ -48,7 +45,6 @@ describe("given a player on foot the police were told of over a rumor", () => {
     expect(run.playerAskeds.length).toBe(0);
   });
 
-  // mutation: sed -i 's/ : seconds - this.beganAt > COMES_SECONDS)) {/ : false)) {/' src/game/ai/openworld-crime/player-word.ts
   it("when he keeps walking away faster than the cop comes, then the cop gives up", () => {
     const run = talkedOf();
     runUntil(run, LONG_SECONDS, () => run.scene.foot.cops.mode[0] === COP_MODE.respond);
@@ -63,7 +59,6 @@ describe("given a player on foot the police were told of over a rumor", () => {
     expect(run.playerAskeds.length).toBe(0);
   });
 
-  // mutation: sed -i 's/if (!law.authority || this.caseIndex >= 0/if (this.caseIndex >= 0/' src/game/ai/openworld-crime/player-word.ts
   it("when the machine is a guest's, then no cop is sent: he sees the host's", () => {
     const run = talkedOf({ authority: false });
     runFor(run, 3);

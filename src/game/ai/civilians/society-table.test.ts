@@ -255,7 +255,6 @@ describe("given a car owner at home whose shift is starting at a workplace far a
 });
 
 describe("given a neighbor somebody has heard bad things of", () => {
-  // mutation: sed -i 's/ \&\& (call === SIGN_CALL.anger || opinionOf(state, resident, other, tick) !== "bad")//' src/game/ai/civilians/society-table.ts
   it("when she would like a chat, then she does not ring there; with nothing heard, or with something good, she does", () => {
     const rings = (news: number | null): number => {
       const cast = newCast(SCENES["a chat with a neighbor"]!.hour);
@@ -269,8 +268,6 @@ describe("given a neighbor somebody has heard bad things of", () => {
 });
 
 describe("given a neighbor who sits on the same steps on her own", () => {
-  // mutation: sed -i 's/ || opinionOf(state, resident, other, tick) === "bad" || opinionOf(state, other, resident, tick) === "bad")) continue;/)) continue;/' src/game/ai/civilians/civilian-plan.ts
-  // mutation: sed -i 's/ || opinionOf(state, other, resident, tick) === "bad")) continue;/)) continue;/' src/game/ai/civilians/civilian-plan.ts
   it("when somebody sits down there too, then the two talk, unless one of them has heard something bad of the other", () => {
     const scene = SCENES["sitting out on the stoop in the evening"]!;
     const talk = (hears: (cast: Cast) => void): boolean => {

@@ -69,8 +69,6 @@ function talkOf(news: number, seed = SEED, player: number | null = null): { stat
 }
 
 describe("given a host's city with a guest in it", () => {
-  // mutation: sed -i '/^  else if (kind === EVENT_KIND.news) hearNews(state, subject, tick);/d' src/game/ai/civilians/civilian-events.ts
-  // mutation: sed -i 's/=== place;$/=== -9;/' src/game/ai/civilians/society-rumors.ts
   it("when a player has hurt somebody, then six seconds later whoever is at the place knows it of a stranger, and the guest's city is the host's", () => {
     const [host, guest] = [newCrowd(map, PEOPLE, SEED), newCrowd(map, PEOPLE, SEED)];
     host.step(0, [], true);
@@ -91,14 +89,12 @@ describe("given a host's city with a guest in it", () => {
     expect(cityDifference(state, guest.state)).toBe(null);
   });
 
-  // mutation: sed -i 's/^  if (seers.length === 0) return;//' src/game/ai/civilians/society-rumors.ts
   it("when nobody saw it and nobody tells it, then it is no news", () => {
     const state = newCity();
     putNews(state, NEWS.hurtSomebody, PLAYER, NO_PLACE, 5);
     expect(told(state)).toBe(0);
   });
 
-  // mutation: sed -i 's/ < ADULT_AGE) return;/ < 0) return;/' src/game/ai/civilians/society-rumors.ts
   it("when something happened to a child, or a child did it, then nobody talks about it", () => {
     const state = newCity();
     const [teller, child] = people(state, 2) as [number, number];
@@ -117,7 +113,6 @@ describe("given a host's city with a guest in it", () => {
     expect(host.raiseNews(NEWS.hurtSomebody, NOBODY, NO_PLACE), "control: nobody and nowhere are named so").toBe(true);
   });
 
-  // mutation: sed -i '/^  rumors: table(INTS/d; s/^  signVersion: OWN,/  signVersion: OWN, rumors: SCRATCH,/' src/game/ai/civilians/city-fields.ts
   it("when somebody joins, then he knows what the city talks about", () => {
     const state = newCity();
     const [teller, about] = people(state, 2) as [number, number];
@@ -130,7 +125,6 @@ describe("given a host's city with a guest in it", () => {
     expect(known(joined, teller), "the teller's memory").toBe("0 seen");
   });
 
-  // mutation: sed -i '/^  if (answer.rumors.length > 0) state.rumors.ints.set(answer.rumors);/d' src/game/ai/civilians/civilian-wire.ts
   it("when the brain's answers are applied to a second city, then it has the brain's news", () => {
     const [brain, mirror] = [newCity(), newCity()];
     const [teller] = people(brain, 1) as [number];
@@ -149,7 +143,6 @@ describe("given a city that talks about as much as it can", () => {
     return { state, tellers };
   };
 
-  // mutation: sed -i 's/^  if (into >= 0 \&\& state.rumors.isTold(into)) forgetRumor(state, into);//' src/game/ai/civilians/society-rumors.ts
   it("when something as big happens later, then it takes the place of the oldest, which nobody knows of any more", () => {
     const { state, tellers } = talk();
     expect(told(state), "control: a full table").toBe(RUMOR_SLOTS);
@@ -159,7 +152,6 @@ describe("given a city that talks about as much as it can", () => {
     expect(known(state, tellers[5]!), "what the new one's teller knows").toBe("5 seen, 0 seen");
   });
 
-  // mutation: sed -i 's/^    if (worth >= least) continue;$/    if (worth > least) continue;/' src/game/ai/civilians/society-rumors.ts
   it("when something no bigger happens at the time of the oldest, then nobody speaks of it", () => {
     const { state, tellers } = talk();
     putNews(state, NEWS.hurtSomebody, PLAYER, 3, 10, tellers[5]!);
@@ -173,8 +165,6 @@ describe("given a city left to itself for four game days", () => {
   for (let tick = 0; tick < 4 * TICKS_PER_GAME_DAY; tick++) computeTick(state, tick);
   const memories = people(state, 100).flatMap((resident) => [0, 1, 2].map((at) => ({ resident, ...memoryAt(state, resident, at, { slot: -1, grown: 0, about: NOBODY, from: NOBODY }) }))).filter(({ slot }) => slot >= 0);
 
-  // mutation: sed -i '/^  noteLines(state, tick);/d' src/game/ai/civilians/society-gossip.ts
-  // mutation: sed -i 's/^  if (learn(state, hearer, best, tick)) takeIn(state, hearer, tick, draw);//' src/game/ai/civilians/society-gossip.ts
   it("when the people are asked what they know, then things of their own lives are talked about, and a good deal is known only from others", () => {
     expect(told(state), "news").toBeGreaterThan(10);
     const heard = memories.filter(({ from }) => from !== NOBODY).length;
@@ -183,8 +173,6 @@ describe("given a city left to itself for four game days", () => {
 });
 
 describe("given two people at one place who have fallen out", () => {
-  // mutation: sed -i '/^    if (code === EVENT_CODE.quarrelled) slander/d' src/game/ai/civilians/society-gossip.ts
-  // mutation: sed -i 's/|| residentName(state, other) !== name) continue;/) continue;/' src/game/ai/civilians/society-gossip.ts
   it("when one of them makes something up, then it is a lie about the other, and she knows it for one", () => {
     const state = createCityState(SEED, map, 150);
     const all = people(state, 100);
@@ -205,7 +193,6 @@ describe("given two people at one place who have fallen out", () => {
 });
 
 describe("given a city in which everybody but two knows something of one of the two", () => {
-  // mutation: sed -i 's/worth <= most || about === hearer || /worth <= most || /' src/game/ai/civilians/society-gossip.ts
   it("when a game day passes, then the other has mostly been told, and the one it is about never, whoever the two are", () => {
     let others = 0;
     let herself = 0;
@@ -232,10 +219,6 @@ describe("given a hundred people at work in one shop for a game day", () => {
       return memory.from !== NOBODY && memory.about === about && bondOf(state, other, about) > 0;
     });
 
-  // mutation: sed -i 's/>= ADULT_AGE) best.about = other;/>= 0) best.about = other;/' src/game/ai/civilians/society-gossip.ts
-  // mutation: sed -i 's/^const TWISTS_LEAST = 0.3;/const TWISTS_LEAST = -9;/' src/game/ai/civilians/society-gossip.ts
-  // mutation: sed -i 's/^const GROWS = 0.7;/const GROWS = 1;/' src/game/ai/civilians/society-gossip.ts
-  // mutation: sed -i 's/^const GROWS = 0.7;/const GROWS = 0;/' src/game/ai/civilians/society-gossip.ts
   it("when the tellings of those who know it first are set beside what they know, then between a third and a half has changed on the way: most of that has grown, the rest is of somebody else, never of a child", () => {
     let all = 0;
     let grown = 0;
@@ -258,8 +241,6 @@ describe("given a hundred people at work in one shop for a game day", () => {
     expect((grown + wrong) / all, `${grown} grown and ${wrong} wrong of ${all}`).toBeLessThan(0.5);
   });
 
-  // mutation: sed -i 's/^const COOLS = 5;/const COOLS = 0;/' src/game/ai/civilians/society-gossip.ts
-  // mutation: sed -i 's/^const WARMS = 2;/const WARMS = 0;/' src/game/ai/civilians/society-gossip.ts
   it("when it is a bad deed, then whoever hears of it likes her less by five, once; a good one, more by two; and who has not heard feels as before", () => {
     for (const [news, change] of [[NEWS.shoplifted, -5], [NEWS.married, 2]] as const) {
       const { state, about, others, before } = talkOf(news);
@@ -271,8 +252,6 @@ describe("given a hundred people at work in one shop for a game day", () => {
     }
   });
 
-  // mutation: sed -i 's/^  if (isCrime !== true || /  if (/' src/game/ai/civilians/society-gossip.ts
-  // mutation: sed -i 's/^  rumors.set(slot, RUMOR.called, 1);//' src/game/ai/civilians/society-gossip.ts
   it("when it is a crime, then one of those who hear of it calls the police, once, and when it is only silly nobody does", () => {
     const calls = (state: CityState): number => Array.from({ length: state.capacity }, (_, resident) => historyLines(state, resident).filter((line) => line.includes("called the police about")).length).reduce((a, b) => a + b, 0);
     const crime = talkOf(NEWS.brokeIntoCar);
@@ -283,8 +262,6 @@ describe("given a hundred people at work in one shop for a game day", () => {
     expect(silly.state.rumors.get(0, RUMOR.suspect)).toBe(NOBODY);
   });
 
-  // mutation: sed -i 's/^  else if (kind === EVENT_KIND.asked) applyAsked(state, subject, seconds, tick);//' src/game/ai/civilians/civilian-events.ts
-  // mutation: sed -i 's/^  clearSuspect(state, resident);//' src/game/ai/civilians/society-reactions.ts
   it("when a cop has asked the one they called about, then her life log says so and nobody is to ask her again", () => {
     const { state } = talkOf(NEWS.brokeIntoCar);
     const suspect = state.rumors.get(0, RUMOR.suspect);
@@ -299,8 +276,6 @@ describe("given a hundred people at work in one shop for a game day", () => {
 });
 
 describe("given a player people speak of", () => {
-  // mutation: sed -i 's/^      if (heard.from === NOBODY) keep(state, resident, at, heard);//' src/game/ai/civilians/rumor-memory.ts
-  // mutation: sed -i 's/^  if (before >= 0) forgetRumor(state, slot, about);//' src/game/ai/civilians/society-rumors.ts
   it("when somebody else got the blame and he does it again, then whoever sees him knows it was he, and nobody blames the other any more", () => {
     const state = newCity();
     const [teller, blamed, sees, right, wrong] = people(state, 5) as [number, number, number, number, number];
@@ -319,8 +294,6 @@ describe("given a player people speak of", () => {
     expect(known(state, right), "who had it of him").toBe(`0 from ${teller}`);
   });
 
-  // mutation: sed -i 's/subject < 0 ? "a stranger" : //' src/game/ai/civilians/civilian-mood.ts
-  // mutation: sed -i 's/about < 0 ? NO_PLACE : residentName/about < 0 ? 0 : residentName/' src/game/ai/civilians/society-gossip.ts
   it("when somebody calls the police about him, then her life log says it was about a stranger, and names nobody", () => {
     const { state } = talkOf(NEWS.stoleCar, SEED, PLAYER);
     const calls = Array.from({ length: state.capacity }, (_, resident) => historyLines(state, resident)).flat().filter((line) => line.includes("called the police about"));
@@ -328,9 +301,6 @@ describe("given a player people speak of", () => {
     expect(calls[0]).toMatch(/called the police about a stranger$/);
   });
 
-  // mutation: sed -i 's/facesNowhere ? ground.width : ground.depth/ground.depth/; s/facesNowhere ? ground.depth : ground.width/ground.width/' src/game/ai/civilians/society-rumors.ts
-  // mutation: sed -i 's/^    const metres = metresOff(state, place, x, z);/    const metres = 0;/' src/game/ai/civilians/society-rumors.ts
-  // mutation: sed -i 's/^const SEEN_WITHIN = 24;/const SEEN_WITHIN = 240;/' src/game/ai/civilians/society-rumors.ts
   it("when he hurts somebody in the park, then whoever stands on the street at either end of it saw it, and nobody blocks away", () => {
     const state = newCity();
     const park = map.places.findIndex((place) => place.name === PARK_NAME);
@@ -346,7 +316,6 @@ describe("given a player people speak of", () => {
     expect(street.map((who) => known(state, who))).toEqual(["0 seen", "0 seen", ""]);
   });
 
-  // mutation: sed -i 's/^  const before = sameBefore(state, news, about, place);/  const before = -1;/' src/game/ai/civilians/society-rumors.ts
   it("when he does the same again elsewhere, then it is one story, the newest, and who knew of it knows it once", () => {
     const state = newCity();
     const [teller] = people(state, 1) as [number];
@@ -357,7 +326,6 @@ describe("given a player people speak of", () => {
     expect(known(state, teller)).toBe("0 seen");
   });
 
-  // mutation: sed -i 's/Math.max(0, 1 - (tick - state.rumors.get(slot, RUMOR.tick)) \/ FADE_TICKS)/1/' src/game/ai/civilians/rumor-memory.ts
   it("when it was told on and three game days have gone by, then nobody speaks of it", () => {
     const state = newCity();
     const [teller, hearer] = people(state, 2) as [number, number];
@@ -367,7 +335,6 @@ describe("given a player people speak of", () => {
     expect(rumorLines(state, hearer, 10 + 3 * 2880), "three days later").toEqual([]);
   });
 
-  // mutation: sed -i '/^  forgetRumorsOf(state, id);/d' src/game/ai/civilians/society.ts
   it("when somebody else comes to live in the row of one who is gone, then nothing is said of her, and nothing was heard from her", () => {
     const state = newCity();
     const [gone, hearer, third] = people(state, 3) as [number, number, number];

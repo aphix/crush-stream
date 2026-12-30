@@ -226,9 +226,6 @@ describe("given two things people talk about on a night with a show, the second 
   }
   const heard = (state: CityState, resident: number, slot: number, host: number): boolean => [0, 1, 2].some((at) => { const memory = memoryAt(state, resident, at, { slot: -1, grown: 0, about: NOBODY, from: NOBODY }); return memory.slot === slot && memory.from === host; });
 
-  // mutation: sed -i 's/^    const talk = knowers \* worthOf/    const talk = worthOf/' src/game/ai/civilians/society-radio.ts
-  // mutation: sed -i 's/ || rumors.get(at, RUMOR.aired) !== 0) continue;/) continue;/' src/game/ai/civilians/society-radio.ts
-  // mutation: sed -i 's/ \&\& sideOf(state, resident, host, day) > 0 \&\& !isAsleep/ \&\& !isAsleep/' src/game/ai/civilians/society-radio.ts
   it("when the hours of the show strike, then the host tells the one more know of first and the other next, to those up who are for the show, and the third hour has nothing new", () => {
     const { state, host, tick, fans, foes } = talkTonight();
     expect([fans.length, foes.length].every((count) => count > 2), `control: ${fans.length} for it, ${foes.length} against`).toBe(true);
@@ -245,7 +242,6 @@ describe("given two things people talk about on a night with a show, the second 
     expect(foes.filter((foe) => heard(state, foe, 1, host)).length, "against it, and has heard").toBe(0);
   });
 
-  // mutation: sed -i 's/^  if (host === NO_PLACE) return null;/  if (host === -9) return null;/' src/game/ai/civilians/society-radio.ts
   it("when the story is read while she tells it, then it is hers, a size bigger than it was, and off the air there is none", () => {
     const { state, tick } = talkTonight();
     takeSides(state, tick);
