@@ -10,6 +10,7 @@ import { cantX, cantY, drawnSideX, glassX, roofAt } from "../vehicle/car-mesh.ts
 import { seatHip } from "../vehicle/car-seats.ts";
 import { type BodyStyle, CAR_STYLES } from "../vehicle/car-variants.ts";
 import { HELD, PALM_OUT, PALM_UP } from "../world/openworld/held-items.ts";
+import { FURNISHING } from "../world/openworld/interior-kinds.ts";
 import { FOREARM_LENGTH } from "./civilian-anim-rig.ts";
 import { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import { ankle, type Capture, clipAt, elbow, facing, FOREARM, gap, handTip, HEAD, hip, leaning, MINUS_X, PLUS_X, pointOn, posed, SHIN, THIGH, TIGHT, TORSO, UPPER_ARM, WALKING } from "./civilian-anim.test-util.ts";
@@ -104,6 +105,25 @@ describe("given a civilian sitting down on seats of each height the interiors pu
       const arm = [elbow(table, side), handTip(table, side)] as const;
       const atEdge = arm[0].lerp(arm[1], (TABLE.edge - arm[0].z) / (arm[1].z - arm[0].z)).y;
       expect(atEdge + PARTS[3].h[0], `forearm ${side} under the tabletop at its edge (m)`).toBeLessThan(TABLE.underside);
+    }
+  });
+
+  it("when she watches TV on the sofa, then her back is at its back and not in it, and a hand with nothing in it lies on her thigh, whatever she shifts", () => {
+    const { seatHeight, seatAhead, depth, height } = FURNISHING.sofa;
+    /** The front of the sofa's back, 0.42 m thick, from where she sat down (m). */
+    const cushion = -depth / 2 + 0.42 - seatAhead!;
+    for (let clock = 0; clock < 45; clock += 1.5) {
+      const body = clipAt("watch", clock, { surface: seatHeight });
+      const spine = Array.from({ length: 9 }, (_, at) => pointOn(body, TORSO, new THREE.Vector3(0, PARTS[0].h[1] * (at / 4 - 1), -PARTS[0].h[2]))).filter(({ y }) => y < height);
+      const nearest = Math.min(...spine.map(({ z }) => z)) - cushion;
+      expect(nearest, `${clock} s: from her back to the sofa's (m)`).toBeGreaterThan(-0.03);
+      expect(nearest, `${clock} s: from her back to the sofa's (m)`).toBeLessThan(0.1);
+      for (const side of [MINUS_X, PLUS_X]) {
+        const tip = handTip(body, side).sub(hip(body, side));
+        const along = pointOn(body, THIGH[side]!, new THREE.Vector3(0, -PARTS[6].h[1], 0)).sub(hip(body, side)).normalize();
+        const over = tip.addScaledVector(along, -tip.dot(along));
+        expect(Math.sqrt(over.y * over.y + over.z * over.z), `${clock} s: fingertip ${side} over the bone (m)`).toBeLessThan(0.17);
+      }
     }
   });
 

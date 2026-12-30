@@ -462,6 +462,9 @@ const WATCH: ClipSpec = {
   blendOut: 0,
   tracks: [
     ...seated(),
+    // Farther in than she sat down: her back is at the sofa's.
+    hold(CHANNEL.pelvisForward, -0.08),
+    ...bothArms("lap", (channel) => hold(channel, 1)),
     ...armHeld(MAIN, IN_LAP),
     ...armHeld(OTHER, IN_LAP),
     loop(legPart(MAIN, "footZ"), 41, 0, 0.42, 16, 0.42, 17.5, 0.3, 30, 0.3, 31.5, 0.42, 41, 0.42),
