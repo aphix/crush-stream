@@ -630,7 +630,8 @@ export class SparkSystem {
     let sideY = backZ * eyeX - backX * eyeZ;
     let sideZ = backX * eyeY - backY * eyeX;
     const square = hypot3(sideX, sideY, sideZ);
-    const line = (HALF_LINE * this.lines[i]! * away) / camera.projectionMatrix.elements[5]!;
+    // A canvas with no size (a hidden page's) has no aspect and its camera no lens, only NaN: no line to be as wide as.
+    const line = (HALF_LINE * this.lines[i]! * away) / camera.projectionMatrix.elements[5]! || 0;
     const wide = Math.max(line, Math.min(this.half[i]!, away * WIDEST_SHARE));
     // One that flies straight at the eye has no side of its own.
     if (square > 1e-6) {
