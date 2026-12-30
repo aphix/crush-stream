@@ -363,7 +363,7 @@ function facadeNodes(node: NodeMaterial, source: THREE.Material): void {
       diffuseColor.rgb.assign(roofTexel.rgb.mul(float(ROOF_TINT[0]).add(fract(rows.smooth.x.mul(ROOF_TINT[2])).mul(ROOF_TINT[1]))));
     });
     if (extras.roughness) node.roughnessNode = mix(asNode(node.roughnessNode ?? materialRoughness, "float"), read(strips.roughness).g, numbers.roughnessMix.mul(step(0, rows.flat.x)));
-    node.emissiveNode = windowLight(extras, glow, rows, metres.x, albedo.rgb);
+    node.emissiveNode = windowLight(extras, glow, rows, metres, albedo.rgb);
   });
 }
 
@@ -371,15 +371,15 @@ function facadeNodes(node: NodeMaterial, source: THREE.Material): void {
  * The windows' glow: the glow strip's red is the window, its green which window of the bay, lit once the shared glow passes its room's threshold (shifted by the building's seed), by what is behind it; a neon style's blue is a sign lit in its own albedo's colour from dusk.
  * Dark shops and open (seen-through) buildings hold their ground-floor windows back.
  */
-function windowLight(extras: FacadeSource["extras"], glow: Node<"vec4">, rows: FaceRows, bays: Node<"float">, painted: Node<"vec3">): Node<"vec3"> {
+function windowLight(extras: FacadeSource["extras"], glow: Node<"vec4">, rows: FaceRows, metres: Node<"vec2">, painted: Node<"vec3">): Node<"vec3"> {
   const layerOfFace = rows.flat.x;
   const ground = float(LAYER.ground);
   const onGround = step(ground, layerOfFace).mul(step(layerOfFace, ground));
   const shop = extras.shopfront ? onGround : float(0);
   const lit = extras.dark ? shareOf(rows.smooth.y, FACADE_LOOK.litShare) : float(FACADE_LOOK.litShare);
   const share = extras.shopfront ? mix(lit, float(1), shop) : lit;
-  const storey = windowStorey().toVar();
-  const room = fract(dot(vec3(floor(storey), floor(bays), floor(glow.g.mul(2.99))), vec3(...WINDOW_ROOM.steps)).add(rows.smooth.x)).toVar();
+  const storey = (extras.open ? windowStorey() : metres.y.sub(layerOfFace)).toVar();
+  const room = fract(dot(vec3(floor(storey), floor(metres.x), floor(glow.g.mul(2.99))), vec3(...WINDOW_ROOM.steps)).add(rows.smooth.x)).toVar();
   const on = step(room, facadeGlow.mul(share)).mul(extras.dark ? step(NO_SHARE, share) : float(1));
   let factor = smoothstep(0.3, 0.7, glow.r).mul(on).mul(step(0, layerOfFace));
   if (extras.shopfront) factor = factor.mul(float(1).add(shop.mul(FACADE_LOOK.shopGain - 1)));

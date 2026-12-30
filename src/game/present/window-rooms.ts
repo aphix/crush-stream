@@ -2,7 +2,8 @@ import { glslFloat } from "../vehicle/car-finish.ts";
 
 /**
  * What a lit window shows of the room behind it, from one number a room: its lamp's colour (over the windows' own amber) and strength, brighter toward the ceiling, and on about half of them a blind drawn part of the way down.
- * A room is a storey of a house (its bay's three windows are one room's) or a window of a facade's picture.
+ * A room is a storey of a house (its bay's three windows are one room's) or a window of a facade's picture. The open world's houses stand on its storeys of three metres; a painted house of a
+ * course has storeys of any height, so its rooms go by its picture, whose v is a whole number at every storey's floor.
  */
 export const WINDOW_ROOM = {
   /** A storey's height (m) and where the first begins: the blinds and the rooms of a building go by the metres over the street. */

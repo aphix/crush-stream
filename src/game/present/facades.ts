@@ -544,7 +544,7 @@ const facadeEmissive = (extras: Extras): string => /* glsl */ `
 #ifdef USE_EMISSIVEMAP
 ${extras.neon ? `vec3 facadeSign = ${facadeRead(extras, "glow")}.rgb;
 vec2 facadeWindow = facadeSign.rg;` : `vec2 facadeWindow = ${facadeRead(extras, "glow")}.rg;`}
-${extras.dark ? `float facadeShare = ${facadeShareGlsl(LIT_SHARE_GLSL)};\n` : ""}${extras.shopfront ? `float facadeShop = step(${LAYER.ground}.0, vFacadeRegion.x) * step(vFacadeRegion.x, ${LAYER.ground}.0);\nfacadeShare = mix(facadeShare, 1.0, facadeShop);\n` : ""}float facadeStorey = windowStorey(${FRAGMENT_HEIGHT_GLSL});
+${extras.dark ? `float facadeShare = ${facadeShareGlsl(LIT_SHARE_GLSL)};\n` : ""}${extras.shopfront ? `float facadeShop = step(${LAYER.ground}.0, vFacadeRegion.x) * step(vFacadeRegion.x, ${LAYER.ground}.0);\nfacadeShare = mix(facadeShare, 1.0, facadeShop);\n` : ""}float facadeStorey = ${extras.open ? `windowStorey(${FRAGMENT_HEIGHT_GLSL})` : "vMapUv.y - vFacadeRegion.x"};
 float facadeRoom = dot(vec3(floor(facadeStorey), floor(vMapUv.x), floor(facadeWindow.g * 2.99)), vec3(${WINDOW_ROOM.steps.join(", ")})) + vFacadeSeed;
 float facadeOn = step(fract(facadeRoom), facadeGlow * ${extras.dark ? "facadeShare" : LIT_SHARE_GLSL})${extras.dark ? " * step(0.0001, facadeShare)" : ""};
 totalEmissiveRadiance *= ${extras.shopfront ? "mix(windowRoom(fract(facadeRoom), fract(facadeStorey)), vec3(1.0), facadeShop)" : "windowRoom(fract(facadeRoom), fract(facadeStorey))"} * (1.0 - smoothstep(${WINDOW_ROOM.bars.join(", ")}, dot(facadeTexel.rgb, vec3(0.2126, 0.7152, 0.0722))));
