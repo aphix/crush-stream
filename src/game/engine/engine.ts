@@ -2210,7 +2210,8 @@ export class CrashEngine extends EngineGarage {
 
   /** A shot strikes the dummy in pool slot `slot` at (x, y, z) along the ray, as a showcase click strikes one. */
   private strikeDoll(slot: number, x: number, y: number, z: number, ray: LookRay, speed: number): void {
-    _p.set(x, y, z);
+    // It met him where he is drawn: on a sidewalk that is higher than his body is.
+    _p.set(x, y - this.ragdolls.pickMesh.raised(slot), z);
     _n.set(ray.dirX, ray.dirY, ray.dirZ);
     // A walker is felled as a showcase click fells one; a dummy already limp takes the blow alone.
     if (this.ragdolls.walkers[slot]?.active) this.ragdolls.strikeWalker(slot, _p, _n, speed);
