@@ -7,6 +7,7 @@ import { HudStore } from "../hud/hud-store.ts";
 import { SkidMarks } from "../present/engine-marks.ts";
 import { PostFX } from "../present/engine-post.ts";
 import { GpuFrame, type FramePipeline } from "../present/gpu-frame.ts";
+import { GpuTrail } from "../present/gpu-trail.ts";
 import { StreetMirror } from "../present/street-mirror.ts";
 import { shaderRenderer } from "../present/wgsl-build.test-util.ts";
 import { activeGround, setGround } from "../world/ground.ts";
@@ -82,7 +83,7 @@ function stubBenchPage(): void {
 async function bootStubEngine(hud: HudStore): Promise<CrashEngine> {
   const renderer = silentRenderer();
   const pipeline = pipelineOn(renderer);
-  const engine = new CrashEngine(element(), hud, element(), { renderer, frame: new GpuFrame(() => pipeline), mirror: new StreetMirror(), adapterName: ADAPTER, timed: true, onLost() {}, prefilter: (equirect) => equirect, dispose: async () => {} });
+  const engine = new CrashEngine(element(), hud, element(), { renderer, frame: new GpuFrame(() => pipeline), mirror: new StreetMirror(), trail: new GpuTrail("stub"), adapterName: ADAPTER, timed: true, onLost() {}, prefilter: (equirect) => equirect, dispose: async () => {} });
   await engine.ready;
   engine.fadeScenes = false;
   stubBenchPage();

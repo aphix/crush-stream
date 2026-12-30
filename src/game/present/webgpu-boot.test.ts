@@ -171,11 +171,11 @@ describe("given the WebGPU frame's pipeline once its scene is compiled", () => {
 describe("given a browser that can keep a pass's multisampled textures without memory", () => {
   const TRANSIENT = 32;
 
-  /** How many of the native pass's textures ask for no memory of their own, in a browser by `vendor`. */
-  async function withoutMemory(vendor: string): Promise<number> {
+  /** How many of the native pass's textures ask for no memory of their own, in a browser by `vendor` that names itself `userAgent`. */
+  async function withoutMemory(vendor: string, userAgent = ""): Promise<number> {
     const { renderer, gpu } = await standInRenderer();
     vi.stubGlobal("GPUTextureUsage", { ...Object(Reflect.get(globalThis, "GPUTextureUsage")), TRANSIENT_ATTACHMENT: TRANSIENT });
-    vi.stubGlobal("navigator", { userAgent: "", vendor });
+    vi.stubGlobal("navigator", { userAgent, vendor });
     const made = vi.spyOn(gpu, "createTexture");
     try {
       backAttachments(gpu);
@@ -186,9 +186,16 @@ describe("given a browser that can keep a pass's multisampled textures without m
     }
   }
 
-  it("when it is Safari, or any browser on an iPad, then every texture has memory, as clearing one without loses the device there; elsewhere the multisampled ones go without", async () => {
-    expect(await withoutMemory("Apple Computer, Inc.")).toBe(0);
-    expect(await withoutMemory("Google Inc.")).toBeGreaterThan(0);
+  const APPLE = "Apple Computer, Inc.";
+  const safari = (version: string): string => `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/${version} Safari/605.1.15`;
+
+  it("when it is Safari 27.1 up to 28, or a WebKit that does not say which it is, then every texture has memory, as clearing one without loses the device there", async () => {
+    for (const named of [safari("27.1"), safari("27.2.1"), ""]) expect(await withoutMemory(APPLE, named), named).toBe(0);
+  });
+
+  it("when it is another browser, or a Safari before or after those, then the multisampled ones go without memory", async () => {
+    expect(await withoutMemory("Google Inc."), "Chrome").toBeGreaterThan(0);
+    for (const version of ["26.7.2", "27.0.1", "28.0", "28.1"]) expect(await withoutMemory(APPLE, safari(version)), version).toBeGreaterThan(0);
   });
 });
 

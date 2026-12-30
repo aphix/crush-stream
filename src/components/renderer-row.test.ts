@@ -7,6 +7,9 @@ import { INITIAL_HUD, type CrashHudState } from "../game/hud/hud-store.ts";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
+// The page's storage, empty: node has none of its own.
+Object.assign(globalThis, { localStorage: { getItem: () => null } });
+
 let server: ViteDevServer;
 type Row = FunctionComponent<{ engine: { current: null }; state: CrashHudState }>;
 let RendererRow: Row;
@@ -52,4 +55,12 @@ describe("given the settings panel's Renderer row", () => {
       expect(/<p[^>]*>([^<]*)<\/p>/.exec(markup)?.[1] ?? null, "why").toBe(testCase.reason);
     });
   }
+
+  it("when WebGPU is refused after a run that ended badly, then what that run did last stands under the reason, and it is not shown while WebGPU can be picked", () => {
+    const last = "12-29 15:34 apple: drew 4 s at ultra; 512+90 MB (most 640); 212 pipelines; then no adapter";
+    Object.assign(globalThis, { localStorage: { getItem: () => last } });
+    const markup = (webgpuRefused: string | null): string => renderToStaticMarkup(createElement(RendererRow, { engine: { current: null }, state: { ...INITIAL_HUD, webgpuRefused } }));
+    expect(markup("The browser gave no WebGPU device")).toMatch(new RegExp(`gave no WebGPU device</p><p[^>]*>Its last run: ${last.replace(/[()+]/g, "\\$&")}</p>`));
+    expect(markup(null)).not.toContain(last);
+  });
 });
