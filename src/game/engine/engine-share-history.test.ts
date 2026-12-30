@@ -21,10 +21,14 @@ describe("given the real engine writing the page's # into a browser history stac
   const entries: string[] = [""];
   let at = 0;
   const hashOf = (url: unknown): string => String(url).slice(String(url).indexOf("#") + 1);
+  /** The bar shows the current entry, its `#` in front as a browser has it. */
+  const show = (): void => {
+    globalThis.location.hash = `#${entries[at]!}`;
+  };
   /** The browser's Back: the previous entry's `#` is the bar, and the page hears `hashchange`. */
   const back = (): void => {
     at--;
-    globalThis.location.hash = entries[at]!;
+    show();
     engine["onShareHash"]();
   };
   beforeAll(async () => {
@@ -35,13 +39,13 @@ describe("given the real engine writing the page's # into a browser history stac
         state: null,
         replaceState(_s: unknown, _u: string, url: string) {
           entries[at] = hashOf(url);
-          globalThis.location.hash = entries[at]!;
+          show();
         },
         pushState(_s: unknown, _u: string, url: string) {
           entries.length = at + 1;
           entries.push(hashOf(url));
           at++;
-          globalThis.location.hash = entries[at]!;
+          show();
         },
       },
     });

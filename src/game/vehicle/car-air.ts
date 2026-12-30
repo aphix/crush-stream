@@ -508,7 +508,8 @@ function collectCrush(car: DeformableCar, n: number): void {
     const closing = CLOSE_FIRST[c]!;
     if (closing <= CRASH.grazeMps) continue;
     const other = sharer(c);
-    const k = 1 + (other === null ? 0 : RATIO[c]!);
+    // Whatever takes the row's push gives way by its mass, a wreck under a tyre too: read as a wall, a sedan's side killed a monster truck's engine at half the speed.
+    const k = 1 + (HELD[c] === null ? 0 : RATIO[c]!);
     const plastic = plasticEnergy(closing, 1 / k);
     const ebsA = barrierSpeed(plastic, 1, 1, 1, k);
     const ebsB = other === null ? 0 : barrierSpeed(plastic, RATIO[c]!, RATIO[c]!, 1, k);

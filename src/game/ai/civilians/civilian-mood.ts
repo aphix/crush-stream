@@ -101,9 +101,13 @@ export function knownAs(state: CityState, resident: number): string {
   return stageName === undefined ? name : `${stageName} (${name})`;
 }
 
+/** What cat or dog `resident` of the cast is: "an orange cat". */
+export function castDescription(state: CityState, resident: number): string {
+  return CAST[intAt(state, resident, RESIDENT_INT.firstName) - CAST_NAME_BASE]?.description ?? "an animal";
+}
+
 /** The look-at line of a resident: "{name}, {age}, {job} at {workplace} - {purpose} -> {place}, feeling {mood}" (an animal: its kind in place of age and job; a child no job; in a fight no place; in hospital, so). */
 export function civilianLine(state: CityState, resident: number, tick: number): string {
-  const first = intAt(state, resident, RESIDENT_INT.firstName);
   const name = knownAs(state, resident);
   if (isRunDown(state, resident)) return `${name}, in the hospital - recovering, feeling ${MOOD_WORDS[MOOD.hurt]!}`;
   const mood = MOOD_WORDS[moodOf(state, resident, tick)]!;
@@ -119,7 +123,7 @@ export function civilianLine(state: CityState, resident: number, tick: number): 
   const idea = group === null || group.lead === resident || group.kind !== GROUP.friends ? "" : `, ${residentFirstName(state, group.lead)}'s idea`;
   // A fight holds the walk she was on: its place is not where she fights.
   const destination = legPurpose === PURPOSE.fight ? "" : ` -> ${placeName(state, intAt(state, resident, RESIDENT_INT.place))}`;
-  if (intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person) return `${name}, ${CAST[first - CAST_NAME_BASE]?.description ?? "an animal"} - ${purpose}${destination}, feeling ${mood}`;
+  if (intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person) return `${name}, ${castDescription(state, resident)} - ${purpose}${destination}, feeling ${mood}`;
   const age = ageOf(state, resident, dayOf(tick, state.startHour));
   const work = intAt(state, resident, RESIDENT_INT.work);
   const entry = work === NO_PLACE ? undefined : state.map.places[work]!;

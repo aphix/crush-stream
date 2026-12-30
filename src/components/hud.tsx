@@ -177,13 +177,14 @@ export function Hud({ store, engine, onlineShown }: Omit<HudProps, "state"> & { 
   const shell: HudShell = { hud: { state, engine, onlineShown }, reset, raceCommand, tapReset, focus };
   const pad = state.pad !== null && state.padMapped;
   const nameOf = (button: number) => padButtonName(state.padFamily ?? "generic", button);
-  const [interact, letGo, door, gas] = touch ? [null, null, null, null] : pad ? [nameOf(PAD_BUTTON.west), nameOf(PAD_BUTTON.east), nameOf(PAD_BUTTON.north), nameOf(PAD_BUTTON.rt)] : ["E", "G", "F", "W"];
+  const [interact, door, gas] = touch ? [null, null, null] : pad ? [nameOf(PAD_BUTTON.west), nameOf(PAD_BUTTON.north), nameOf(PAD_BUTTON.rt)] : ["E", "F", "W"];
+  const hands = touch ? null : pad ? { fire: nameOf(PAD_BUTTON.rt), aim: nameOf(PAD_BUTTON.lt), letGo: nameOf(PAD_BUTTON.east) } : { fire: "Click", aim: "Right button", letGo: "G" };
   return (
     <>
       <HeadThoughts heads={state.heads} engine={engine} />
       <Crosshair arms={state.foot?.arms ?? null} throwing={state.foot?.thing?.aiming === true} mouseLook={state.mouseLook} />
       <WeaponWheel wheel={state.foot?.wheel ?? null} />
-      <FootPrompt foot={state.foot} button={interact} letGo={letGo} door={door} gas={gas} />
+      <FootPrompt foot={state.foot} button={interact} hands={hands} door={door} gas={gas} />
       {touch ? <PhoneHud {...shell} /> : <DesktopHud {...shell} />}
     </>
   );
@@ -306,6 +307,7 @@ function DesktopHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
           onCommand={raceCommand}
           inRoom={state.inRoom}
           audio={audioLevels(state, engine)}
+          settings={(close) => <HudSections {...hud} onClose={close} />}
         />
       ) : null}
       {state.race ? <RaceStatus race={state.race} corner={focus} /> : null}
@@ -371,6 +373,10 @@ function PhoneHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
         <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto", minimal && "hidden")} aria-label={state.playing ? "Pause" : "Play"} title={state.playing ? "Pause" : "Play"} onClick={() => engine.current?.togglePlay()}>
           {state.playing ? <Pause /> : <Play className="ml-0.5" />}
         </Button>
+        {/* An upright phone's row has no room for a fourth: Settings is the big button of its Menu. */}
+        <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto max-[28rem]:hidden", minimal && "hidden")} aria-label="Settings" title="Settings" onClick={() => setSettingsOpen(true)}>
+          <SlidersHorizontal />
+        </Button>
         {/* Not while driving: the pill is a thing to tap between runs. */}
         {onlineShown && race?.reel == null ? (
           <div className={cn((driving || minimal) && "hidden", state.seat !== "global" && "portrait:hidden")}>
@@ -383,7 +389,7 @@ function PhoneHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
 
       {/* The scene's panels, one column under the cluster, stopping above the steering slider; the garage's panel docks itself to the bottom of it. */}
       <div
-        className={cn("pointer-events-none absolute hud-left flex w-52 max-w-[calc(100%_-_2rem)] flex-col gap-1 overflow-y-auto overscroll-contain", state.garage && "justify-end portrait:w-[min(22rem,calc(100%_-_2rem))]", onlineRow && "top-[calc(max(var(--hud-edge),env(safe-area-inset-top))+3.75rem)] max-h-[calc(100dvh-max(var(--hud-edge),env(safe-area-inset-top))-3.75rem-6.5rem-max(var(--hud-edge),env(safe-area-inset-bottom)))] portrait:top-[calc(max(var(--hud-edge),env(safe-area-inset-top))+6.75rem)] portrait:max-h-[calc(100dvh-max(var(--hud-edge),env(safe-area-inset-top))-6.75rem-6.5rem-max(var(--hud-edge),env(safe-area-inset-bottom)))]", onlineRow && state.garage && "h-[calc(100dvh-max(var(--hud-edge),env(safe-area-inset-top))-3.75rem-max(var(--hud-edge),env(safe-area-inset-bottom)))] max-h-none portrait:h-[calc(100dvh-max(var(--hud-edge),env(safe-area-inset-top))-6.75rem-max(var(--hud-edge),env(safe-area-inset-bottom)))] portrait:max-h-none")}
+        className={cn("pointer-events-none absolute hud-left flex w-52 max-w-[calc(100%_-_2rem)] flex-col gap-1 overflow-y-auto overscroll-contain", state.garage && "w-xl justify-end phone-landscape:w-52", onlineRow && "top-[calc(max(var(--hud-edge),env(safe-area-inset-top))+3.75rem)] max-h-[calc(100dvh-max(var(--hud-edge),env(safe-area-inset-top))-3.75rem-6.5rem-max(var(--hud-edge),env(safe-area-inset-bottom)))] portrait:top-[calc(max(var(--hud-edge),env(safe-area-inset-top))+6.75rem)] portrait:max-h-[calc(100dvh-max(var(--hud-edge),env(safe-area-inset-top))-6.75rem-6.5rem-max(var(--hud-edge),env(safe-area-inset-bottom)))]", onlineRow && state.garage && "h-[calc(100dvh-max(var(--hud-edge),env(safe-area-inset-top))-3.75rem-max(var(--hud-edge),env(safe-area-inset-bottom)))] max-h-none portrait:h-[calc(100dvh-max(var(--hud-edge),env(safe-area-inset-top))-6.75rem-max(var(--hud-edge),env(safe-area-inset-bottom)))] portrait:max-h-none")}
         // The garage's panel docks itself to the bottom (`mt-auto`), which needs a column of that height; the garage has no steering slider, so its column runs to the bottom edge. Every other scene's is as tall as its panels.
         style={{ top: onlineRow ? undefined : LEFT_COLUMN_TOP, maxHeight: state.garage ? (onlineRow ? undefined : GARAGE_COLUMN_HEIGHT) : onlineRow ? undefined : LEFT_COLUMN_HEIGHT, height: state.garage && !onlineRow ? GARAGE_COLUMN_HEIGHT : undefined }}
       >
@@ -433,6 +439,7 @@ function PhoneHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
           onCommand={raceCommand}
           inRoom={state.inRoom}
           audio={audioLevels(state, engine)}
+          settings={(close) => <HudSections {...hud} onClose={close} />}
           onOpenHome={() => setHomeOpen(true)}
         />
       ) : null}
