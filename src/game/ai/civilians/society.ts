@@ -65,6 +65,7 @@ import { startingCrime } from "./society-crime.ts";
 import { giveStartingDogs } from "./dog-homes.ts";
 import { claimBed } from "./society-family.ts";
 import { clearFriends, giveStartingFriends } from "./society-friends.ts";
+import { forgetRumorsOf } from "./rumor-memory.ts";
 import { digGrave } from "./society-funerals.ts";
 
 /** What a new resident is born, moves in or starts out as: the fields a row is made from. */
@@ -226,6 +227,7 @@ export function createResident(state: CityState, id: number, spec: ResidentSpec,
   ints[base + RESIDENT_INT.cell] = NO_CELL;
   if (person && spec.home !== state.index.shelter && ageOf(state, id, dayOf(tick, state.startHour)) >= ADULT_AGE) ints[base + RESIDENT_INT.purse] = startingPurse(state.seed, id);
   clearFriends(state, id);
+  forgetRumorsOf(state, id);
   ints[base + RESIDENT_INT.groupLead] = NO_PLACE;
   ints[base + RESIDENT_INT.groupMeet] = NO_PLACE;
   ints[base + RESIDENT_INT.groupPlace] = NO_PLACE;

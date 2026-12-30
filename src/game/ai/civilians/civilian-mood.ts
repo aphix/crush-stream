@@ -64,7 +64,7 @@ function intAt(state: CityState, resident: number, field: number): number {
 const needsNow = new Float32Array(NEED_COUNT);
 
 /** "nowhere" for none, and for a number in a peer's life log that is no place. */
-function placeName(state: CityState, place: number): string {
+export function placeName(state: CityState, place: number): string {
   return state.map.places[place]?.name ?? "nowhere";
 }
 

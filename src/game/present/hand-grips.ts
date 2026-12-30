@@ -110,7 +110,7 @@ export function poseHeld(bodies: Bodies, body: number, id: number, holder: Holde
   if (!palmOf(bodies, body, id, 0, _at)) return false;
   const { carry, round, finger } = heldItem(id);
   if (carry === "upright") raise(holder);
-  if (carry === "ear") turnWithHand(bodies, body, id);
+  if (carry === "ear" || carry === "shouldered") turnWithHand(bodies, body, id);
   else {
     // Half the lean (0) and half the way it faces (2), written by branches into an array: a double chosen among them, or handed to three's setters, would be boxed for everybody who holds something, every frame.
     _half[0] = 0;

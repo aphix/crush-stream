@@ -52,6 +52,7 @@ import { checkUploads, uploadCheckAsked } from "./upload-check.ts";
 import { DebrisSystem, SparkSystem, GlassDotSystem, TireSmokeSystem } from "../present/engine-fx.ts";
 import { Fountains } from "./engine-fountains.ts";
 import { GameAudio, type AmbientScene } from "../present/game-audio.ts";
+import { GolfBallArt } from "../present/golf-ball-art.ts";
 import { propSoundMat } from "../present/hit-sound.ts";
 import { AudioFeed, FIBREGLASS } from "./engine-audio-feed.ts";
 import { AudioEffects } from "./engine-audio-effects.ts";
@@ -73,6 +74,7 @@ import { IMPACT_LIGHT_REACH } from "./engine-core.ts";
 import { HandGuns } from "./engine-hand-gun.ts";
 import type { RacePhase } from "../match/types.ts";
 import { COUNTDOWN } from "../match/session.ts";
+import { CRACKS, GOLF_BALLS } from "./openworld-golf.ts";
 import { OpenWorldLoads } from "./openworld-loads.ts";
 import { HAND } from "../net/act-codec.ts";
 import { DROPPED_OVER, RemoteHands } from "./engine-remote-hands.ts";
@@ -118,6 +120,7 @@ import { layOnGround } from "../vehicle/car-air-points.ts";
 import { LAYOUT, OPENWORLD_ID } from "../world/openworld/openworld-constants.ts";
 import { openWorldGeometry } from "../world/openworld/openworld-layout.ts";
 import { buildRoadNetwork } from "../world/openworld/openworld-roads.ts";
+import { TEES } from "../world/openworld/roof-range.ts";
 import { CivilianArt } from "../present/civilian-art.ts";
 import { CrowdSteps } from "../present/snow-steps.ts";
 import { DrawnFloor } from "../present/civilian-pose.ts";
@@ -1310,6 +1313,12 @@ export class CrashEngine extends EngineGarage {
         this.queueWarm();
         interiors.onSolids((boxes) => this.ragdolls.setFixedBoxes(boxes));
         return interiors;
+      },
+      makeGolfBalls: () => {
+        const art = new GolfBallArt(GOLF_BALLS, TEES.length, CRACKS);
+        this.scene.add(art.mesh, art.panes);
+        this.queueWarm();
+        return art;
       },
     });
   }

@@ -1,7 +1,7 @@
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { ADULT_AGE } from "./civilian-ages.ts";
-import { CRIME_KINDS, EVENT_KINDS, NEEDS, PURPOSES, codesOf } from "./resident-spine.ts";
+import { CRIME_KINDS, EVENT_KINDS, NEEDS, NEWS_KINDS, PURPOSES, codesOf } from "./resident-spine.ts";
 
 /** Crowd time runs on one grid: a plan, an event and a society step all land on a tick of 1 / DECISION_HZ crowd seconds. */
 export const DECISION_HZ = 2;
@@ -187,13 +187,17 @@ export const RESIDENT_INT = {
   lessons: 137,
   /** The game days of her life in which she grew no older: one of the cast in a city saved when they did not. */
   agelessDays: 138,
+  /** Rumors: what she has heard, `MEMORIES` of them (`rumor-memory.ts`); 0: nothing. Two numbers of the row are left (142, 143): one more makes it 64 bytes longer. */
+  rumor0: 139,
+  rumor1: 140,
+  rumor2: 141,
 } as const;
 /** What the city keeps of a grave (`CityState.graves`): the packed name, the game days of birth and death, the tick its funeral begins and its stone stands from, and the home the dead one left (-1: none). */
 export const GRAVE_FIELD = { name: 0, bornDay: 1, diedDay: 2, funeralTick: 3, home: 4 } as const;
 export const GRAVE_FIELDS = 5;
 /** A row is a whole number of 64-byte cache lines (16 ints), so the hot fields at its start share one. */
 const ROW_ALIGN_INTS = 16;
-export const RESIDENT_INT_STRIDE = Math.ceil((RESIDENT_INT.agelessDays + 1) / ROW_ALIGN_INTS) * ROW_ALIGN_INTS;
+export const RESIDENT_INT_STRIDE = Math.ceil((RESIDENT_INT.rumor2 + 1) / ROW_ALIGN_INTS) * ROW_ALIGN_INTS;
 /**
  * A resident's float row: the needs as they stood at the decision that made the leg, their rise rates (per game hour), the speed of the leg or stay they are on (m/s), their lateral offset (m) and their own walking pace (m/s: the leg's speed is this, or the drive's);
  * then body and state, each 0..1, as they stood at `RESIDENT_INT.bodyTick` (weight, strength and fitness: 0.5 is the usual build; strain: the stress of the last days), and the share of its rest that this stay at home loses to drink.
@@ -234,6 +238,8 @@ export const CAST_TITLE_BASE = 100;
 /** A `spared` (the hook took a suspect out of the police's hands; subject: the resident) is the police's: every peer's law lets her go at that second, and the brain drops it. */
 /** A `footChase` (the cops were sent after a player on foot) and a `footArrest` (a cop has a player on foot in custody) name the player and the cop in one subject (`playerCopSubject`); every peer's law opens the chase and the arrest of that player at that second, the machine whose player it is leads him through it, and the brain drops both. */
 export const EVENT_KIND = codesOf(EVENT_KINDS);
+/** What people talk about (`NEWS_KINDS`). */
+export const NEWS = codesOf(NEWS_KINDS);
 /** The subject of actor 0's arrest in a ride or alighting (the wire's subject is 16 bits: no resident is this); actor `n`'s is `n` below it. */
 const ARREST_PLAYER_RESIDENT = 65535;
 /** A `chaseStep` names a player and the step the police's chase of him is on: the actor times this and the step (0: it is over). His own machine shows it, and ends his chase on foot with it. */
@@ -494,7 +500,7 @@ export const DEPOSIT_RENTS = 3;
 export const PURSE_MOST = DEPOSIT_RENTS * RENT;
 
 /** Salts of the draw streams (`residentDraws`): one per kind of choice, so adding a draw to one never moves another. */
-export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, truant: 18, grave: 19, outing: 20, late: 21, wound: 22, litter: 40, group: 50, nightlife: 51, antics: 52, ride: 60, tenants: 61, street: 62, money: 63, roof: 70, pets: 80, cell: 90, who: 100, descent: 101, officer: 102, repair: 103, heir: 110 } as const;
+export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, truant: 18, grave: 19, outing: 20, late: 21, wound: 22, litter: 40, group: 50, nightlife: 51, antics: 52, ride: 60, tenants: 61, street: 62, money: 63, roof: 70, pets: 80, cell: 90, who: 100, descent: 101, officer: 102, repair: 103, heir: 110, golf: 111 } as const;
 /** Odd multipliers that scramble (seed, resident, salt, index) into a mulberry32 seed. */
 export const MIX_RESIDENT = 0x9e3779b9;
 export const MIX_SALT = 0x85ebca6b;
