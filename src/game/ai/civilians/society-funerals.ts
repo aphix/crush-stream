@@ -20,7 +20,7 @@ import {
 } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { noteEvent } from "./civilian-body.ts";
-import { ageOf, markDirty, residentName, type CityState } from "./civilian-state.ts";
+import { ageOf, bornDayOf, isKeptForCast, isNamed, markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { longestWalkOutTicks } from "./society-aisle.ts";
 import { isMourning } from "./society-family.ts";
 import { bondOf, FRIEND_BOND } from "./society-friends.ts";
@@ -185,7 +185,7 @@ function invite(state: CityState, other: number, serial: number, spot: number, d
 export function holdFuneral(state: CityState, dead: number, tick: number): void {
   const day = dayOf(tick, state.startHour);
   const name = residentName(state, dead);
-  const serial = digGrave(state, name, intAt(state, dead, RESIDENT_INT.birthDay), day, nextFuneral(state, tick), intAt(state, dead, RESIDENT_INT.home));
+  const serial = digGrave(state, name, bornDayOf(state, dead), day, nextFuneral(state, tick), intAt(state, dead, RESIDENT_INT.home));
   let spots = 0;
   for (let other = 0; other < state.capacity; other++) {
     if (other === dead || intAt(state, other, RESIDENT_INT.alive) === 0 || intAt(state, other, RESIDENT_INT.species) !== SPECIES.person || !isFamilyOf(state, other, dead)) continue;
@@ -201,7 +201,8 @@ export function holdFuneral(state: CityState, dead: number, tick: number): void 
   const family = spots;
   // Friends first, then those who knew the dead one from work or the usual haunt.
   for (const friends of [true, false]) {
-    for (let other = state.cast.length; other < state.capacity && spots < family + FRIENDS; other++) {
+    for (let other = 0; other < state.capacity && spots < family + FRIENDS; other++) {
+      if (isNamed(state, other)) continue;
       if (other === dead || intAt(state, other, RESIDENT_INT.alive) === 0 || !(friends ? bondOf(state, other, dead) >= FRIEND_BOND : hadToDoWith(state, other, dead))) continue;
       if (invite(state, other, serial, spots, day, funeralOf(state, other, tick) !== NEVER_TICK)) spots++;
     }
@@ -212,7 +213,7 @@ export function holdFuneral(state: CityState, dead: number, tick: number): void 
 export function vacatedHome(state: CityState, tick: number): number {
   for (let serial = Math.max(0, state.graveCount - GRAVE_MAX); serial < state.graveCount; serial++) {
     const home = state.graves[graveRow(serial) + GRAVE_FIELD.home]!;
-    if (home !== NO_PLACE && state.graves[graveRow(serial) + GRAVE_FIELD.funeralTick]! < tick && state.occupants[home] === 0 && state.index.homeRoom[home]! > 0 && !state.castHomes.has(home)) return home;
+    if (home !== NO_PLACE && state.graves[graveRow(serial) + GRAVE_FIELD.funeralTick]! < tick && state.occupants[home] === 0 && state.index.homeRoom[home]! > 0 && !isKeptForCast(state, home)) return home;
   }
   return NO_PLACE;
 }

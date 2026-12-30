@@ -4,7 +4,7 @@ import { tickAt } from "./civilian-clock.ts";
 import { EVENT_KIND, EVENT_LEAD_TICKS, FLAG, NEED, OFF_STREET_TICKS, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { stayPut } from "./civilian-plan.ts";
-import { isOffStreet, markDirty, type CityState } from "./civilian-state.ts";
+import { isNamed, isOffStreet, markDirty, type CityState } from "./civilian-state.ts";
 import type { CrowdPoses } from "./crowd-poses.ts";
 import { canDriveAbout, isInAtWork } from "./society-aboard.ts";
 import { mayDrive } from "./society-cars.ts";
@@ -80,7 +80,8 @@ export function towDriverAt(state: CityState, poses: CrowdPoses, tick: number, i
   const depot = state.index.placeByName.get(TRUCKS[kind]!.depot);
   let atHome = NOBODY;
   let other = NOBODY;
-  for (let resident = state.cast.length; resident < state.capacity; resident++) {
+  for (let resident = 0; resident < state.capacity; resident++) {
+    if (isNamed(state, resident)) continue;
     const isDrawn = poses.shown[resident] !== 0 || poses.abed[resident] !== 0;
     if (poses.atWheel[resident] !== 0 || (isDrawn && isSeen(poses.x[resident]!, poses.z[resident]!))) continue;
     if (depot !== undefined && isOnCall(state, resident, depot, tick)) {

@@ -9,6 +9,7 @@ import { LOOK } from "./civilian-crowd-constants.ts";
 import { buildFixtureMap } from "./civilian-graph.test-util.ts";
 import { legPositionAt, LegPose } from "./civilian-leg.ts";
 import { drawnAgeOf } from "./civilian-state.ts";
+import { SIZE_OF_SPECIES, sizeOf } from "./crowd-poses.ts";
 import { newCrowd } from "./civilian-crowd.test-util.ts";
 
 const map = buildFixtureMap();
@@ -23,6 +24,19 @@ describe("given a crowd one frame old", () => {
     const wrong = people.filter((resident) => poses.age[resident] !== drawnAgeOf(state, resident, dayOf(0, state.startHour)));
     expect(wrong.join(), "people whose row has another age").toBe("");
     expect(people.filter((resident) => poses.shown[resident] === 0 && poses.abed[resident] === 0 && poses.age[resident]! < ADULT_AGE).length, "control: hidden children").toBeGreaterThan(0);
+  });
+});
+
+describe("given a crowd whose cat was born today", () => {
+  // mutation: sed -i 's/^      poses.age\[resident\] = age;/      if (ints[intBase + RESIDENT_INT.species] === SPECIES.person) poses.age[resident] = age;/' src/game/ai/civilians/crowd-placing.ts
+  it("when it is placed, then its row has its own age, which it is drawn as small by", () => {
+    const crowd = newCrowd(map);
+    const { state, poses } = crowd;
+    const cat = state.cast.findIndex(({ member }) => member.species === SPECIES.cat);
+    state.ints[cat * RESIDENT_INT_STRIDE + RESIDENT_INT.birthDay] = dayOf(0, state.startHour);
+    crowd.step(0.25, [], true);
+    expect(poses.age[cat]).toBe(0);
+    expect(sizeOf(poses, cat)).toBeLessThan(0.6 * SIZE_OF_SPECIES[SPECIES.cat]!);
   });
 });
 

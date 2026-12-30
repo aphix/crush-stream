@@ -1952,6 +1952,22 @@
     }
   },
   {
+    "name": "purpose_benchWork",
+    "description": "work at the bench: works at the garage's bench, or learns to (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "purpose_binFood",
     "description": "looking in the trash for food: someone with no home looks for food in a bin (ends standing outdoors, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
     "parameters": {
@@ -2113,7 +2129,7 @@
   },
   {
     "name": "purpose_deeCoffee",
-    "description": "coffee before the broadcast: Dee gets coffee before the broadcast (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
+    "description": "coffee before the broadcast: the radio's host gets coffee before the broadcast (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -2273,7 +2289,7 @@
   },
   {
     "name": "purpose_jamalFlyers",
-    "description": "looking for Pepper: Jamal puts up flyers for Pepper, a lost cat (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
+    "description": "looking for Pepper: a child puts up flyers for Pepper, a lost cat (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -2321,7 +2337,7 @@
   },
   {
     "name": "purpose_kowalskiBroom",
-    "description": "chasing the cat off with a broom: Halina Kowalski chases Biscuit the cat off with a broom (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
+    "description": "chasing the cat off with a broom: whoever guards the Kowalskis' yard chases Biscuit the cat off with a broom (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -2448,6 +2464,22 @@
     }
   },
   {
+    "name": "purpose_midnightShow",
+    "description": "the midnight show: sits up at the mast for the pirate radio's midnight show, as its host or to learn it (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "purpose_mug",
     "description": "looking for someone to mug: looks for someone to mug (ends standing outdoors, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
     "parameters": {
@@ -2528,6 +2560,38 @@
     }
   },
   {
+    "name": "purpose_petition",
+    "description": "a petition against the radio: asks for signatures against the pirate radio at its door (ends standing outdoors, on foot). Launched by ai/civilians/society-radio.ts#takeSides.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_pullPlug",
+    "description": "turning that radio off: climbs up to turn the pirate radio off (ends at a door, on foot). Launched by ai/civilians/society-radio.ts#takeSides.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "purpose_race",
     "description": "a race down the street: races the others there down the street (ends standing outdoors, on foot). Launched by ai/civilians/society-outings.ts#callItANight.",
     "parameters": {
@@ -2593,7 +2657,7 @@
   },
   {
     "name": "purpose_salPigeons",
-    "description": "feeding the pigeons: Sal feeds the pigeons (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
+    "description": "feeding the pigeons: whoever has the coop feeds the pigeons, or learns to (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -2833,7 +2897,7 @@
   },
   {
     "name": "purpose_vanRepair",
-    "description": "fixing the van: Vince fixes his van, again (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
+    "description": "fixing the van: whoever has the old van fixes it, again (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -2850,6 +2914,22 @@
   {
     "name": "purpose_walkDog",
     "description": "walking the dog: takes the dog out (ends at a door, on foot). Launched by ai/civilians/society-dog-walks.ts#takeOut.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_warnRadio",
+    "description": "a word of warning: runs over to warn the pirate radio of the police (ends standing outdoors, on foot). Launched by ai/civilians/society-radio.ts#callPolice.",
     "parameters": {
       "type": "object",
       "properties": {

@@ -6,7 +6,7 @@ import { residentDraws } from "../ai/civilians/civilian-draws.ts";
 import { lookOf } from "../ai/civilians/civilian-look-word.ts";
 import { marksWord } from "../ai/civilians/civilian-marks.ts";
 import { OUTING_WEAR } from "../ai/civilians/winter-wear.ts";
-import { drawnAgeOf } from "../ai/civilians/civilian-state.ts";
+import { drawnAgeOf, isNamed } from "../ai/civilians/civilian-state.ts";
 import { isOutOfCar } from "../ai/civilians/out-of-car.ts";
 import { canDriveAbout, CarsAboard, isUnseenInside, stayLeft } from "../ai/civilians/society-aboard.ts";
 import { isOnTowDuty, towDriverAt } from "../ai/civilians/society-tow.ts";
@@ -306,7 +306,8 @@ export class CarPeople {
     const { state, poses, crowdSeconds } = this.crowd;
     const tick = tickAt(crowdSeconds);
     let most = 0;
-    for (let resident = state.cast.length; resident < state.capacity; resident++) {
+    for (let resident = 0; resident < state.capacity; resident++) {
+      if (isNamed(state, resident)) continue;
       const left = stayLeft(state, resident, tick);
       if (left > most && canDriveAbout(state, resident, poses, tick, left) && this.drivers.indexOf(resident) === -1) most = left;
     }
@@ -317,12 +318,10 @@ export class CarPeople {
   private pick(carIndex: number, seconds: number): number {
     const { state, poses, crowdSeconds } = this.crowd!;
     const tick = tickAt(crowdSeconds);
-    const first = state.cast.length;
-    const count = state.capacity - first;
-    const from = Math.floor(residentDraws(state.seed, carIndex, STREAM.ride, tick)() * count);
-    for (let step = 0; step < count; step++) {
-      const resident = first + ((from + step) % count);
-      if (canDriveAbout(state, resident, poses, tick, seconds) && this.drivers.indexOf(resident) === -1) return resident;
+    const from = Math.floor(residentDraws(state.seed, carIndex, STREAM.ride, tick)() * state.capacity);
+    for (let step = 0; step < state.capacity; step++) {
+      const resident = (from + step) % state.capacity;
+      if (!isNamed(state, resident) && canDriveAbout(state, resident, poses, tick, seconds) && this.drivers.indexOf(resident) === -1) return resident;
     }
     return NAMELESS;
   }

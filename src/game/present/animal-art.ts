@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { SPECIES, SPECIES_SPEED } from "../ai/civilians/civilian-constants.ts";
 import { ANIMAL_STILL_SPEED, CAT_COAT, DOG_COAT, LOOK, STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
-import type { AnimalPoses, CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { type AnimalPoses, type CrowdPoses, growthOf, SIZE_OF_SPECIES } from "../ai/civilians/crowd-poses.ts";
 import type { DogPlacing } from "../ai/civilians/dog-spot.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { type CrowdSteps, DRAWN, DRAWN_AT, POSTURE } from "./snow-steps.ts";
@@ -42,13 +42,13 @@ const _end = new THREE.Vector3();
 const _turn = new THREE.Quaternion();
 const _back = new THREE.Quaternion();
 const _partTurn = new THREE.Quaternion();
+const _size = new THREE.Vector3();
 const _origin = new THREE.Vector3();
 const _placed = new THREE.Matrix4();
 const _trunkDown = new THREE.Vector3();
-const ONE = new THREE.Vector3(1, 1, 1);
-/** The instance `write` places next: x, y, z, yaw, stride phase, gait, sit, lie, speed (m/s). Scratch the call reads, so no double is boxed to cross it (eight arguments boxed about 3 KB a frame for 32 animals). */
-const PLACE = new Float64Array(9);
-const AT = { x: 0, y: 1, z: 2, yaw: 3, phase: 4, gait: 5, sit: 6, lie: 7, speed: 8 } as const;
+/** The instance `write` places next: x, y, z, yaw, stride phase, gait, sit, lie, speed (m/s), size to a grown one (its shape's own numbers, and the heights its paws and body are given, are a grown one's). Scratch the call reads, so no double is boxed to cross it (eight arguments boxed about 3 KB a frame for 32 animals). */
+const PLACE = new Float64Array(10);
+const AT = { x: 0, y: 1, z: 2, yaw: 3, phase: 4, gait: 5, sit: 6, lie: 7, speed: 8, size: 9 } as const;
 /** The paws' contact heights over the instance's origin (front left, front right, hind left, hind right), and the stoop's lift under a spot: scratch the ground reads write, so no double is boxed to cross a call. */
 const PAWS = new Float64Array(GROUND_FLOATS);
 /** The ground query (the people's and the cameras' own: `heightInto`), and the spot being read: its answer, x, z, and the unit direction the ground is eased along. */
@@ -83,8 +83,8 @@ const BODY_LOOK_STEPS = 5;
 const LOOK_RECHECK = 0.15;
 /** Two grounds closer than this (m) are the same ground. */
 const SAME_GROUND = 1e-6;
-/** What an animal's drawing reads, to know whether it would come out as last frame: x, z, yaw, phase, gait, sit, lie, speed. And what it comes out as: the paws' ground, the body's pitch and lift, each leg's angle and stretch. */
-const KEY_FLOATS = 8;
+/** What an animal's drawing reads, to know whether it would come out as last frame: x, z, yaw, phase, gait, sit, lie, speed, size. And what it comes out as: the paws' ground, the body's pitch and lift, each leg's angle and stretch. */
+const KEY_FLOATS = 9;
 const OUT_FLOATS = 14;
 const KEY = new Float64Array(KEY_FLOATS);
 /** The ground the body aims at under each paw (over the origin), beside `PAWS`, the ground exactly under them. */
@@ -316,7 +316,8 @@ export class AnimalArt {
       PLACE[AT.y] = FEET_Y;
       PLACE[AT.z] = poses.z[row]!;
       PLACE[AT.yaw] = poses.yaw[row]!;
-      PLACE[AT.phase] = (poses.stride[row]! / STRIDE_RADIANS_PER_METRE) * ((2 * Math.PI) / shape.stride);
+      PLACE[AT.size] = growthOf(poses.age[row]!);
+      PLACE[AT.phase] = (poses.stride[row]! / STRIDE_RADIANS_PER_METRE) * ((2 * Math.PI) / (shape.stride * PLACE[AT.size]!));
       PLACE[AT.gait] = Math.min(1, poses.speed[row]! / SPECIES_SPEED[species]!);
       PLACE[AT.speed] = poses.speed[row]!;
       PLACE[AT.sit] = this.sit[resident]!;
@@ -395,14 +396,16 @@ export class AnimalArt {
       if (look === 0 || kind.drawn >= ANIMAL_SLOTS + DOWNED_SLOTS) continue;
       const shape = ANIMAL_SHAPES[kind.species]!;
       LIFT[1] = shape.leg - shape.legHalf;
+      const size = bodies.statureIn(slot) / SIZE_OF_SPECIES[kind.species]!;
+      PLACE[AT.size] = size;
       bodies.partPose(slot, 0, _trunk, _turn);
       _back.copy(_turn).conjugate();
-      _origin.set(0, -shape.leg - shape.bodyHalfHeight, 0).applyQuaternion(_turn).add(_trunk);
+      _origin.set(0, (-shape.leg - shape.bodyHalfHeight) * size, 0).applyQuaternion(_turn).add(_trunk);
       for (let leg = 0; leg < GROUND_FLOATS; leg++) {
         const isFront = leg < 2;
         bodies.partPose(slot, LEG_ENDS[leg]!, _end, _partTurn);
-        if (isFront) _end.add(_trunkDown.set(0, -shape.leg / 4, 0).applyQuaternion(_partTurn));
-        _end.sub(_trunk).applyQuaternion(_back);
+        if (isFront) _end.add(_trunkDown.set(0, (-shape.leg / 4) * size, 0).applyQuaternion(_partTurn));
+        _end.sub(_trunk).applyQuaternion(_back).divideScalar(size);
         const down = _end.y + shape.bodyHalfHeight;
         const ahead = _end.z - (isFront ? shape.legZ : -shape.legZ);
         STANCED[STANCE.angle + leg] = Math.atan2(-ahead, -down) - (isFront ? LIE_FRONT_FOLD : LIE_HIND_FOLD);
@@ -422,8 +425,9 @@ export class AnimalArt {
     const instance = kind.drawn++;
     const { matrices, poses, coats, accents } = kind.figures;
     const m = instance * MATRIX_FLOATS;
-    if (tumbled !== null) _placed.compose(_origin, tumbled, ONE);
-    else _placed.makeRotationY(PLACE[AT.yaw]!).setPosition(PLACE[AT.x]!, PLACE[AT.y]!, PLACE[AT.z]!);
+    _size.setScalar(PLACE[AT.size]!);
+    if (tumbled !== null) _placed.compose(_origin, tumbled, _size);
+    else _placed.makeRotationY(PLACE[AT.yaw]!).scale(_size).setPosition(PLACE[AT.x]!, PLACE[AT.y]!, PLACE[AT.z]!);
     for (let at = 0; at < MATRIX_FLOATS; at++) matrices[m + at] = _placed.elements[at]!;
     const p = instance * INSTANCE_FLOATS;
     poses[p] = PLACE[AT.phase]!;
@@ -474,6 +478,7 @@ export class AnimalArt {
     KEY[5] = PLACE[AT.sit]!;
     KEY[6] = PLACE[AT.lie]!;
     KEY[7] = PLACE[AT.speed]!;
+    KEY[8] = PLACE[AT.size]!;
     const key = resident * KEY_FLOATS;
     const out = resident * OUT_FLOATS;
     let same = this.cacheOn[resident] === 1;
@@ -552,12 +557,12 @@ export class AnimalArt {
     const sin = Math.sin(PLACE[AT.yaw]!);
     const cos = Math.cos(PLACE[AT.yaw]!);
     for (let paw = 0; paw < GROUND_FLOATS; paw++) {
-      const across = (paw & 1) === 0 ? -shape.legX : shape.legX;
-      const along = STANCED[from + paw]!;
+      const across = ((paw & 1) === 0 ? -shape.legX : shape.legX) * PLACE[AT.size]!;
+      const along = STANCED[from + paw]! * PLACE[AT.size]!;
       SPOT[AT_X] = PLACE[AT.x]! + cos * across + sin * along;
       SPOT[AT_Z] = PLACE[AT.z]! - sin * across + cos * along;
       this.groundUnder(PAW_RISER_EASE);
-      PAWS[paw] = SPOT[AT_ANSWER]! - PLACE[AT.y]!;
+      PAWS[paw] = (SPOT[AT_ANSWER]! - PLACE[AT.y]!) / PLACE[AT.size]!;
     }
   }
 
@@ -580,14 +585,14 @@ export class AnimalArt {
       const middle = (STANCED[STANCE.reach + 2 * pair]! + STANCED[STANCE.reach + 2 * pair + 1]!) / 2;
       let sum = 0;
       for (let step = 0; step < BODY_LOOK_STEPS; step++) {
-        const along = middle + ((step / (BODY_LOOK_STEPS - 1)) * 2 - 1) * BODY_LOOK;
+        const along = (middle + ((step / (BODY_LOOK_STEPS - 1)) * 2 - 1) * BODY_LOOK) * PLACE[AT.size]!;
         SPOT[AT_X] = PLACE[AT.x]! + sin * along;
         SPOT[AT_Z] = PLACE[AT.z]! + cos * along;
         this.groundUnder(PAW_RISER_EASE);
-        level &&= Math.abs(SPOT[AT_ANSWER]! - PLACE[AT.y]! - PAWS[0]!) < SAME_GROUND;
+        level &&= Math.abs((SPOT[AT_ANSWER]! - PLACE[AT.y]!) / PLACE[AT.size]! - PAWS[0]!) < SAME_GROUND;
         sum += SPOT[AT_ANSWER]!;
       }
-      BODY_GROUND[2 * pair] = sum / BODY_LOOK_STEPS - PLACE[AT.y]!;
+      BODY_GROUND[2 * pair] = (sum / BODY_LOOK_STEPS - PLACE[AT.y]!) / PLACE[AT.size]!;
       BODY_GROUND[2 * pair + 1] = BODY_GROUND[2 * pair]!;
     }
     this.lookLeft[resident] = level ? LOOK_RECHECK : 0;

@@ -66,6 +66,7 @@ const TABLE: Launch = ["ai/civilians/society-table.ts#considerInteractions"];
 const DUTY = "ai/civilians/society-duties.ts#";
 const OUTINGS = "ai/civilians/society-outings.ts#";
 const TENANTS = "ai/civilians/society-tenants.ts#";
+const RADIO = "ai/civilians/society-radio.ts#";
 
 /** The needs: purposes 0-5, chosen by utility from the need levels; `urge` is the mood code while the need is pressing. */
 export const NEEDS = {
@@ -79,13 +80,13 @@ export const NEEDS = {
 
 /** The other purposes, coded on from the needs: the cast's stories, the bus, the interaction table's rows and the reactions to events. */
 export const PURPOSES = {
-  salPigeons: { about: "Sal feeds the pigeons", label: "feeding the pigeons", log: "fed the pigeons at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: STORY },
-  kowalskiBroom: { about: "Halina Kowalski chases Biscuit the cat off with a broom", label: "chasing the cat off with a broom", log: "went after Biscuit with a broom at", mood: M.angry, outdoor: false, drive: false, crime: C.none, launch: STORY },
+  salPigeons: { about: "whoever has the coop feeds the pigeons, or learns to", label: "feeding the pigeons", log: "fed the pigeons at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: STORY },
+  kowalskiBroom: { about: "whoever guards the Kowalskis' yard chases Biscuit the cat off with a broom", label: "chasing the cat off with a broom", log: "went after Biscuit with a broom at", mood: M.angry, outdoor: false, drive: false, crime: C.none, launch: STORY },
   biscuitSteals: { about: "Biscuit the cat steals fish", label: "stealing fish", log: "stole fish from", mood: M.hungry, outdoor: false, drive: false, crime: C.none, launch: STORY },
-  jamalFlyers: { about: "Jamal puts up flyers for Pepper, a lost cat", label: "looking for Pepper", log: "put up flyers for Pepper around", mood: M.worried, outdoor: false, drive: false, crime: C.none, launch: STORY },
-  deeCoffee: { about: "Dee gets coffee before the broadcast", label: "coffee before the broadcast", log: "walked to the bodega for coffee at", mood: M.restless, outdoor: false, drive: false, crime: C.none, launch: STORY },
+  jamalFlyers: { about: "a child puts up flyers for Pepper, a lost cat", label: "looking for Pepper", log: "put up flyers for Pepper around", mood: M.worried, outdoor: false, drive: false, crime: C.none, launch: STORY },
+  deeCoffee: { about: "the radio's host gets coffee before the broadcast", label: "coffee before the broadcast", log: "walked to the bodega for coffee at", mood: M.restless, outdoor: false, drive: false, crime: C.none, launch: STORY },
   okaforParty: { about: "the Okafors' Friday party", label: "the Friday party", log: "went to the Friday party at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: STORY },
-  vanRepair: { about: "Vince fixes his van, again", label: "fixing the van", log: "went to fix the van, again, at", mood: M.restless, outdoor: false, drive: false, crime: C.none, launch: STORY },
+  vanRepair: { about: "whoever has the old van fixes it, again", label: "fixing the van", log: "went to fix the van, again, at", mood: M.restless, outdoor: false, drive: false, crime: C.none, launch: STORY },
   tabbyPlay: { about: "the tabby gang runs about", label: "a run", log: "ran across", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: STORY },
   dogChase: { about: "a dog chases the tabby gang", label: "chasing the cats", log: "chased the tabby gang across", mood: M.restless, outdoor: false, drive: false, crime: C.none, launch: STORY },
   mechanicOut: { about: "the mechanic comes out to look at a wreck", label: "looking at the wreck", log: "came out to look at the wreck at", mood: M.busy, outdoor: false, drive: false, crime: C.none, launch: ["ai/civilians/civilian-events.ts#sendMechanicOut"] },
@@ -143,6 +144,12 @@ export const PURPOSES = {
   sentAway: { about: "put on the bus to the regional jail", label: "the bus to the regional jail", log: "was taken to the bus at", mood: M.sad, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/civilian-plan.ts#decideResident"] },
   // RealDoors
   service: { about: "sits in church at a funeral's service", label: "a funeral service", log: "sat at a funeral service in", mood: M.sad, outdoor: false, drive: false, crime: C.none, launch: [`${DUTY}attendFuneral`] },
+  // Heirs
+  midnightShow: { about: "sits up at the mast for the pirate radio's midnight show, as its host or to learn it", label: "the midnight show", log: "did the midnight show at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: STORY },
+  benchWork: { about: "works at the garage's bench, or learns to", label: "work at the bench", log: "worked at the bench of", mood: M.busy, outdoor: false, drive: false, crime: C.none, launch: STORY },
+  petition: { about: "asks for signatures against the pirate radio at its door", label: "a petition against the radio", log: "asked for signatures outside", mood: M.annoyed, outdoor: true, drive: false, crime: C.none, launch: [`${RADIO}takeSides`] },
+  pullPlug: { about: "climbs up to turn the pirate radio off", label: "turning that radio off", log: "climbed up to turn the radio off at", mood: M.angry, outdoor: false, drive: false, crime: C.none, launch: [`${RADIO}takeSides`] },
+  warnRadio: { about: "runs over to warn the pirate radio of the police", label: "a word of warning", log: "ran to warn them at", mood: M.worried, outdoor: true, drive: false, crime: C.none, launch: [`${RADIO}callPolice`] },
 } as const satisfies Readonly<Record<string, PurposeRow>>;
 
 /** Needs then purposes: every leg purpose by its code. */
@@ -439,6 +446,22 @@ export const LOG_EVENTS = {
   towedOut: { about: "drove the garage's tow truck out", mood: M.busy },
   // StreetSweeper
   sweptOut: { about: "drove the street sweeper round", mood: M.busy },
+  // Heirs
+  teaches: { about: "has found somebody to hand her story on to", mood: M.proud, stress: -0.1 },
+  learns: { about: "learns a story from whoever has it", mood: M.proud, stress: -0.05 },
+  toldAlone: { about: "did it alone for the first time", mood: M.proud, stress: 0.05 },
+  handedOn: { about: "handed the story on for good", mood: M.sad, stress: -0.1 },
+  tookOver: { about: "has the story now", mood: M.proud, stress: -0.05 },
+  tookUp: { about: "took up a story nobody had", mood: M.proud, stress: 0.05 },
+  carriedOn: { about: "had been learning the story when whoever had it was gone, and does it alone now", mood: M.sad, stress: 0.05 },
+  youngOne: { about: "an old animal died and a young one is in its place", mood: M.fine },
+  heardShow: { about: "stayed up for the pirate radio's show", mood: M.happy, stress: -0.03 },
+  hungBanner: { about: "hung a banner out for the radio", mood: M.proud },
+  pulledPlug: { about: "pulled the radio's plug", mood: M.proud, stress: -0.1 },
+  wasCutOff: { about: "was cut off in the middle of the show", mood: M.angry, stress: 0.15 },
+  warnedRadio: { about: "warned the radio of the police", mood: M.proud },
+  laidLow: { about: "stayed off the air for a night after a warning", mood: M.worried, stress: 0.05 },
+  radioFined: { about: "was fined for the pirate radio", mood: M.angry, stress: 0.2 },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
 /** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open); `meals` the hours [from, to) it cooks in, none for a place with no kitchen; `adults`: nobody under age goes in, as a guest or to work. */
@@ -561,4 +584,10 @@ export const SIGNS = {
   crate: { about: "somebody asks passers-by for change", words: "a crate, a blanket and a paper cup", spot: SIGN_SPOT.front, hours: 2, by: null, call: SIGN_CALL.none },
   // CityServices
   rentDue: { about: "a household behind with the rent", words: "a notice on the door: THE RENT IS LATE", spot: SIGN_SPOT.door, hours: 168, by: null, call: SIGN_CALL.none },
+  // Heirs
+  newHands: { about: "a story that is handed on for good", words: "a banner: UNDER NEW MANAGEMENT", spot: SIGN_SPOT.wall, hours: 48, by: null, call: SIGN_CALL.visit },
+  petition: { about: "signatures against the pirate radio", words: "a board outside: SIGN HERE TO SLEEP AT NIGHT", spot: SIGN_SPOT.front, hours: 72, by: null, call: SIGN_CALL.none },
+  keepRadio: { about: "a household for the pirate radio", words: "a banner: SAVE OUR RADIO", spot: SIGN_SPOT.wall, hours: 48, by: null, call: SIGN_CALL.none },
+  darkMast: { about: "the pirate radio's mast switched off", words: "the lamp on the mast is out: off the air", spot: SIGN_SPOT.roofLamp, hours: 23, by: null, call: SIGN_CALL.none },
+  policeNotice: { about: "the police closed the pirate radio for two nights", words: "a police notice on the door: OFF THE AIR", spot: SIGN_SPOT.door, hours: 48, by: null, call: SIGN_CALL.none },
 } as const satisfies Readonly<Record<string, SignRow>>;

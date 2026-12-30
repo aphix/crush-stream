@@ -5,7 +5,7 @@ import { EVENT_KIND, FLAG, GENDER, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, 
 import { buildFixtureMap, placeNamed } from "./civilian-graph.test-util.ts";
 import { residentNameText } from "./civilian-mood.ts";
 import { runTicks, stateDigest, tickOfHour, type EventsByTick } from "./civilian-run.test-util.ts";
-import { ageOf, type CityState } from "./civilian-state.ts";
+import { ageOf, isNamed, type CityState } from "./civilian-state.ts";
 import { buildAnswer } from "./civilian-wire.ts";
 import { createCityState } from "./society.ts";
 import { runGameDay } from "./society-day.ts";
@@ -135,8 +135,6 @@ describe("given a city of 200 living through 150 game days of the reference's da
   const totals: DayCounts = { deaths: 0, births: 0, arrivals: 0, hired: 0, fired: 0, promoted: 0, retired: 0, couples: 0, employedDays: 0, deathHazard: 0, livingDays: 0 };
   const alivePerDay: number[] = [];
   const workersOutsideTheirYears: string[] = [];
-  const sal = castResident(state, "sal");
-  const halina = castResident(state, "halina");
   for (let day = 1; day <= days; day++) {
     const counts = playDay(state, day);
     for (const key of DAY_COUNT_KEYS) totals[key] += counts[key];
@@ -176,9 +174,11 @@ describe("given a city of 200 living through 150 game days of the reference's da
     expect(Math.max(...alivePerDay), "most alive on a day").toBeLessThan(200 * 1.15);
   });
 
-  it("when the days have passed, then the named residents are alive and the age they started at", () => {
-    expect(intAt(state, sal, RESIDENT_INT.alive), "Sal alive").toBe(1);
-    expect(ageOf(state, sal, days), "Sal's age after 150 days").toBe(63);
-    expect(ageOf(state, halina, days), "Mrs. Kowalski's age after 150 days").toBe(71);
+  // mutation: sed -i 's/^    if (isNamed(state, resident)) rollNamedDay(state, resident, day, tick);$/    if (isNamed(state, resident)) continue;/' src/game/ai/civilians/society-day.ts
+  it("when the days have passed, then nobody the city began with has a story any more, and no animal is past fifteen", () => {
+    const named = state.cast.map((_, resident) => resident).filter((resident) => isNamed(state, resident));
+    expect(named.filter((resident) => intAt(state, resident, RESIDENT_INT.species) === SPECIES.person).length, "people of the first cast with a story").toBe(0);
+    expect(named.length, "animals").toBe(state.cast.filter(({ member }) => member.species !== SPECIES.person).length);
+    expect(Math.max(...named.map((resident) => ageOf(state, resident, days))), "the oldest animal's years").toBeLessThanOrEqual(15);
   });
 });

@@ -6,8 +6,11 @@ import { drawDescent, drawFamilyName, drawFirstName } from "./civilian-descent.t
 import { residentDraws } from "./civilian-draws.ts";
 import { LEG_PURPOSES, LOG_EVENTS, MOODS, NEEDS, codesOf } from "./resident-spine.ts";
 
-/** A name that is none (an animal has no family name). */
+/** A name that is none (an animal has no family name); up to so many under it, the young ones that came after an animal of that name. */
 export const NAME_NONE = 32767;
+export const ANIMAL_LINE_MOST = 500;
+const ORDINALS = new Intl.PluralRules("en-US", { type: "ordinal" });
+const ORDINAL_ENDS: Readonly<Record<string, string | undefined>> = { one: "st", two: "nd", few: "rd" };
 const NAME_BITS = 15;
 const NAME_MASK = (1 << NAME_BITS) - 1;
 
@@ -25,6 +28,8 @@ export function firstNameText(gender: number, firstName: number): string {
 export function fullNameText(gender: number, firstName: number, familyName: number): string {
   const first = firstNameText(gender, firstName);
   if (familyName === NAME_NONE) return first;
+  const turn = NAME_NONE - familyName + 1;
+  if (turn <= ANIMAL_LINE_MOST + 1) return `${first} the ${turn}${ORDINAL_ENDS[ORDINALS.select(turn)] ?? "th"}`;
   return `${first} ${(familyName >= CAST_NAME_BASE ? CAST[familyName - CAST_NAME_BASE]?.family : FAMILY_NAMES[familyName]) ?? ""}`;
 }
 

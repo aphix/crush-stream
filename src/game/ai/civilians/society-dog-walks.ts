@@ -9,7 +9,7 @@ import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { legPose } from "./civilian-leg.ts";
 import { type Company, cutDwellForDuty, cutDwellForShift, dueTick, onFoot, sendResidentTo, shiftIsDue, walkTicks, type Way } from "./civilian-plan.ts";
-import { type CityState, markDirty } from "./civilian-state.ts";
+import { type CityState, isNamed, markDirty } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { isPersonOf, WALK_EVERY_TICKS } from "./dog-homes.ts";
 import { nearestNode } from "./crowd-places.ts";
@@ -252,7 +252,8 @@ function takeOut(state: CityState, dog: number, tick: number, isAsked: boolean):
   const home = dogs.get(dog, DOG.home);
   const owner = dogs.get(dog, DOG.owner);
   let walker = NOBODY;
-  for (let resident = state.cast.length; resident < state.capacity && walker !== owner; resident++) {
+  for (let resident = 0; resident < state.capacity && walker !== owner; resident++) {
+    if (isNamed(state, resident)) continue;
     if (intAt(state, resident, RESIDENT_INT.home) !== home || (walker !== NOBODY && resident !== owner)) continue;
     if ((justCameHome(state, resident, tick) || (isAsked && isInForDog(state, resident, tick))) && planRound(state, dog, resident, tick)) walker = resident;
   }

@@ -73,6 +73,9 @@ export class CrowdPlacing {
       poses.onSpur[resident] = 0;
       this.laneWalking[resident] = 0;
       this.doorStanding[resident] = 0;
+      // Told before anyone is found to be hidden: whoever is thrown or stood from where nobody saw her is drawn at her own age.
+      const age = drawnAgeOf(state, resident, day);
+      poses.age[resident] = age;
       if (ints[intBase + RESIDENT_INT.species] !== SPECIES.person) {
         this.laneWalking[resident] = placeAnimal(state, resident, seconds, pose, poses, separation, stoops) ? 1 : 0;
         this.wayX[resident] = pose.dirX;
@@ -80,9 +83,6 @@ export class CrowdPlacing {
         this.spurLeft[resident] = -1;
         continue;
       }
-      // Told before anyone is found to be hidden: whoever is thrown or stood from where nobody saw her is drawn at her own age.
-      const age = drawnAgeOf(state, resident, day);
-      poses.age[resident] = age;
       activityReader(state, resident, seconds, reading);
       if (reading.hidden) continue;
       if (reading.abed) {

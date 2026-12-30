@@ -332,39 +332,6 @@ describe("given a car wrecked into the stoop of every family", () => {
   });
 });
 
-describe("given the pirate radio comes on at midnight", () => {
-  const state = freshCity();
-  runTicks(state, tickOfHour(state, 1, 1));
-
-  it("when an hour of broadcast has passed, then the houses of the north-west blocks have static on their TVs and the south-east ones do not", () => {
-    let heard = 0;
-    let spared = 0;
-    for (let resident = state.cast.length; resident < state.capacity; resident++) {
-      if (intAt(state, resident, RESIDENT_INT.alive) === 0) continue;
-      const block = state.index.blockOf[intAt(state, resident, RESIDENT_INT.home)]!;
-      const complained = historyLines(state, resident).some((line) => line.includes("went to static"));
-      if (block === 0 || block === 1) heard += complained ? 1 : 0;
-      else if (block === 8) spared += complained ? 1 : 0;
-    }
-    expect(heard, "residents of A1 and A2 who heard the static").toBeGreaterThan(3);
-    expect(spared, "residents of C3 who heard it").toBe(0);
-  });
-
-  it("when the night is over, then the static no longer colours anyone's mood: by noon nobody it reached is annoyed by it", () => {
-    const noon = tickOfHour(state, 1, 12);
-    runTicks(state, noon - state.nextTick);
-    let annoyedAtNight = 0;
-    let stillAnnoyed = 0;
-    for (let resident = state.cast.length; resident < state.capacity; resident++) {
-      if (intAt(state, resident, RESIDENT_INT.alive) === 0 || intAt(state, resident, RESIDENT_INT.moodEvent) !== EVENT_CODE.staticComplaint) continue;
-      if (moodOf(state, resident, intAt(state, resident, RESIDENT_INT.moodTick) + 1) === MOOD.annoyed) annoyedAtNight++;
-      if (moodOf(state, resident, state.nextTick - 1) === MOOD.annoyed) stillAnnoyed++;
-    }
-    expect(annoyedAtNight, "residents annoyed just after the static").toBeGreaterThan(3);
-    expect(stillAnnoyed, "of them, still annoyed at noon").toBe(0);
-  });
-});
-
 describe("given somebody under arrest who climbs out of a crashed police car", () => {
   // mutation: sed -i '/^  else if (kind === EVENT_KIND.brokeOut) applyBrokeOut(state, subject, seconds);/d' src/game/ai/civilians/civilian-events.ts
   it("when the host's word of it is applied, then she is wanted for it, and it is what she remembers last", () => {

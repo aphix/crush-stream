@@ -402,6 +402,11 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     return ((this.shown >> s) & 1) === 1 && ((this.veiledSlots >> s) & 1) === 0 && this.rigs[s] !== PERSON ? this.words[s]! : 0;
   }
 
+  /** How tall whoever is in slot `s` is to a grown-up (`statureOf`). */
+  statureIn(s: number): number {
+    return this.statures[s]!;
+  }
+
   /** Whether somebody is posed in slot `s` and nothing else draws him. */
   isPosed(s: number): boolean {
     return ((this.shown >> s) & 1) === 1 && ((this.veiledSlots >> s) & 1) === 0;

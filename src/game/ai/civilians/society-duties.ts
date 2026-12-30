@@ -9,7 +9,7 @@ import { residentDraws } from "./civilian-draws.ts";
 import { placeNow } from "./civilian-leg.ts";
 import { VISIT_BASE } from "./civilian-names.ts";
 import { CHILD_SEAT, cutDwellForDuty, cutDwellForShift, doorTick, leftSpotOf, planLeg, sendResidentTo, sitDownToEat, stayPut, takeSeat, withChild, type Duties } from "./civilian-plan.ts";
-import { ageOf, logHistory, markDirty, type CityState } from "./civilian-state.ts";
+import { ageOf, isNamed, logHistory, markDirty, type CityState } from "./civilian-state.ts";
 import { isAsleep } from "./society-awake.ts";
 import { rideAlong } from "./society-cars.ts";
 import { crimeKindOf } from "./society-crime.ts";
@@ -59,7 +59,8 @@ function childToTake(state: CityState, grownUp: number, place: number, purpose: 
   let child = NO_PLACE;
   let smallIn = 0;
   let othersIn = 0;
-  for (let other = state.cast.length; other < state.capacity; other++) {
+  for (let other = 0; other < state.capacity; other++) {
+    if (isNamed(state, other)) continue;
     if (other === grownUp || !isInAt(state, other, home, tick)) continue;
     const age = ageOf(state, other, day);
     if (age >= ADULT_AGE) othersIn++;
@@ -127,7 +128,8 @@ function gatherSiblings(state: CityState, child: number, place: number, tick: nu
   const home = intAt(state, child, RESIDENT_INT.home);
   siblings.fill(NO_PLACE);
   for (let pass = 0; pass < 2; pass++) {
-    for (let other = state.cast.length; other < state.capacity; other++) {
+    for (let other = 0; other < state.capacity; other++) {
+      if (isNamed(state, other)) continue;
       const age = other === child || intAt(state, other, RESIDENT_INT.home) !== home ? ADULT_AGE : ageOf(state, other, day);
       if (age >= ADULT_AGE || age < ALONE_AGE !== (pass === 0) || !goesToo(state, other, home, place, tick)) continue;
       const seat = pass === 1 && siblings[SEAT_FRONT] === NO_PLACE ? SEAT_FRONT : SEAT_BESIDE_CHILD;
@@ -167,7 +169,8 @@ function isAlong(state: CityState, grownUp: number, child: number, tick: number)
 function smallOneOut(state: CityState, older: number, school: number, tick: number): number {
   const home = intAt(state, older, RESIDENT_INT.home);
   const day = dayOf(tick, state.startHour);
-  for (let other = state.cast.length; other < state.capacity; other++) {
+  for (let other = 0; other < state.capacity; other++) {
+    if (isNamed(state, other)) continue;
     if (intAt(state, other, RESIDENT_INT.home) !== home || intAt(state, other, RESIDENT_INT.place) !== school || intAt(state, other, RESIDENT_INT.alive) === 0) continue;
     if (intAt(state, other, RESIDENT_INT.legPurpose) === PURPOSE.school && intAt(state, other, RESIDENT_INT.nextDecisionTick) <= tick && intAt(state, other, RESIDENT_INT.guardian) === NO_PLACE && ageOf(state, other, day) < ALONE_AGE) return other;
   }
@@ -196,7 +199,8 @@ function takeChargeHome(state: CityState, grownUp: number, tick: number, current
 /** Someone of `child`'s household who waits at the door of `place` to take her home, or whose own school day there is over with hers; none when nobody came. */
 function fetcherAt(state: CityState, child: number, place: number, tick: number): number {
   const home = intAt(state, child, RESIDENT_INT.home);
-  for (let other = state.cast.length; other < state.capacity; other++) {
+  for (let other = 0; other < state.capacity; other++) {
+    if (isNamed(state, other)) continue;
     if (intAt(state, other, RESIDENT_INT.home) !== home || intAt(state, other, RESIDENT_INT.place) !== place || intAt(state, other, RESIDENT_INT.alive) === 0) continue;
     const purpose = intAt(state, other, RESIDENT_INT.legPurpose);
     const free = purpose === PURPOSE.schoolRun || (purpose === PURPOSE.school && intAt(state, other, RESIDENT_INT.nextDecisionTick) <= tick && isOlderPupil(state, other, dayOf(tick, state.startHour)));

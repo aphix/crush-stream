@@ -3,7 +3,7 @@ import { noteEvent } from "./civilian-body.ts";
 import { dayOf } from "./civilian-clock.ts";
 import { FLAG, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, RETIRE_AGE, SPECIES, DEPOSIT_RENTS, RENT } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { ageOf, markDirty, residentName, type CityState, isHomeless } from "./civilian-state.ts";
+import { ageOf, isHomeless, isKeptForCast, isNamed, markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { childrenElsewhere, homeFor, isOnWayHome, moveHome } from "./society-family.ts";
 import { FRIEND_SLOTS, friendAt } from "./society-friends.ts";
@@ -73,12 +73,13 @@ const PAYERS: number[] = [];
 /** The rent of every home whose day `day` is, or that is behind with it: out of what its grown-ups have put by, the one with most first. The first day without it is a warning; after `DAYS_ALLOWED` more they lose the home. Nobody puts children out: a household with any owes, and stays. */
 export function collectRents(state: CityState, day: number, tick: number): void {
   for (let home = 0; home < state.index.placeCount; home++) {
-    if (state.occupants[home] === 0 || state.castHomes.has(home) || home === state.index.shelter) continue;
+    if (state.occupants[home] === 0 || isKeptForCast(state, home) || home === state.index.shelter) continue;
     PAYERS.length = 0;
     let children = 0;
     let put = 0;
     let due = home % RENT_DAYS === day % RENT_DAYS;
-    for (let resident = state.cast.length; resident < state.capacity; resident++) {
+    for (let resident = 0; resident < state.capacity; resident++) {
+      if (isNamed(state, resident)) continue;
       if (!isPerson(state, resident) || intAt(state, resident, RESIDENT_INT.home) !== home) continue;
       if (ageOf(state, resident, day) < ADULT_AGE) children++;
       else {
@@ -132,10 +133,10 @@ function hostFor(state: CityState, resident: number, day: number): number {
   const hasRoom = (host: number): boolean => {
     if (host < 0 || host === resident || !isPerson(state, host) || ageOf(state, host, day) < ADULT_AGE || isHomeless(state, host) || (intAt(state, host, RESIDENT_INT.flags) & FLAG.custody) !== 0) return false;
     const place = intAt(state, host, RESIDENT_INT.home);
-    return place !== home && !state.castHomes.has(place) && intAt(state, host, RESIDENT_INT.rentMissed) <= 0 && state.occupants[place]! < state.index.homeRoom[place]!;
+    return place !== home && !isKeptForCast(state, place) && intAt(state, host, RESIDENT_INT.rentMissed) <= 0 && state.occupants[place]! < state.index.homeRoom[place]!;
   };
   for (const kin of [intAt(state, resident, RESIDENT_INT.partner), intAt(state, resident, RESIDENT_INT.parent)]) if (hasRoom(kin)) return kin;
-  for (let child = state.cast.length; child < state.capacity; child++) if (intAt(state, child, RESIDENT_INT.parent) === resident && hasRoom(child)) return child;
+  for (let child = 0; child < state.capacity; child++) if (!isNamed(state, child) && intAt(state, child, RESIDENT_INT.parent) === resident && hasRoom(child)) return child;
   for (let slot = 0; slot < FRIEND_SLOTS; slot++) {
     const friend = friendAt(state, resident, slot);
     if (hasRoom(friend) && traitOf(state, friend, TRAIT.generosity) >= OPEN_DOOR) return friend;

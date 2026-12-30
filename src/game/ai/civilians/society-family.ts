@@ -2,7 +2,7 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import { BED_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { ADULT_AGE } from "./civilian-ages.ts";
 import { FLAG, NEED, NO_PLACE, NO_SEAT, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
-import { ageOf, commitResident, markDirty, retractResident, type CityState } from "./civilian-state.ts";
+import { ageOf, commitResident, isKeptForCast, isNamed, markDirty, retractResident, type CityState } from "./civilian-state.ts";
 import { SIGN } from "./feed-shown.ts";
 import { raiseSign } from "./feed-signs.ts";
 import { moveCarHome } from "./society-cars.ts";
@@ -130,7 +130,8 @@ export function adopt(state: CityState, child: number, parent: number): void {
 /** How many under-age children of `parent` live somewhere else. */
 export function childrenElsewhere(state: CityState, parent: number, day: number): number {
   let count = 0;
-  for (let child = state.cast.length; child < state.capacity; child++) {
+  for (let child = 0; child < state.capacity; child++) {
+    if (isNamed(state, child)) continue;
     if (intAt(state, child, RESIDENT_INT.alive) === 1 && intAt(state, child, RESIDENT_INT.parent) === parent && intAt(state, child, RESIDENT_INT.home) !== intAt(state, parent, RESIDENT_INT.home) && ageOf(state, child, day) < ADULT_AGE) count++;
   }
   return count;
@@ -162,7 +163,7 @@ export function homeFor(state: CityState, people: number, draw: number): number 
   let best = NO_PLACE;
   for (let turn = 0; turn < homesByRank.length; turn++) {
     const home = homesByRank[turn]!;
-    if (state.occupants[home]! + people > homeRoom[home]! || state.castHomes.has(home)) continue;
+    if (state.occupants[home]! + people > homeRoom[home]! || isKeptForCast(state, home)) continue;
     const empty = state.occupants[home] === 0;
     if (empty && passed-- === 0) return home;
     if (empty || best === NO_PLACE || state.occupants[home]! < state.occupants[best]!) best = home;
@@ -175,7 +176,8 @@ export function foster(state: CityState, home: number, day: number, without = -1
   const { placeX, placeZ } = state.index;
   let best = -1;
   let bestDistance = Infinity;
-  for (let other = state.cast.length; other < state.capacity; other++) {
+  for (let other = 0; other < state.capacity; other++) {
+    if (isNamed(state, other)) continue;
     if (other === without || intAt(state, other, RESIDENT_INT.alive) === 0 || (intAt(state, other, RESIDENT_INT.flags) & (FLAG.cast | FLAG.custody)) !== 0 || ageOf(state, other, day) < ADULT_AGE) continue;
     const place = intAt(state, other, RESIDENT_INT.home);
     if (place === home) return -1;
