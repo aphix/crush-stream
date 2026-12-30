@@ -107,6 +107,7 @@ import { AmbulanceCrew } from "./ambulance-crew.ts";
 import { MEDICS, OpenWorldMedics } from "./engine-openworld-medics.ts";
 import { CityWorks, type RepairPorts } from "./city-works.ts";
 import { ServiceCars, TOW_CAR } from "./engine-openworld-services.ts";
+import { CREW } from "./engine-openworld-takeover.ts";
 import { StreetSweeper, takeAlong } from "./street-sweeper.ts";
 import { CityAwaited } from "./engine-openworld-joining.ts";
 import { isOutOfCar, OUT_HOW } from "../ai/civilians/out-of-car.ts";
@@ -988,6 +989,16 @@ export class OpenWorldDirector {
   /** The seats of car `id` but the driver's that the city's own sit in (bit = seat). */
   cityRiders(id: number): number {
     return this.people.takenMask(id) & ~(1 << SEAT_DRIVER);
+  }
+
+  /** What the crew of car `id` says to player `actor` who wants to ride along (`CREW`): the city's vehicles take him, but for an ambulance with somebody in the back and a police car whose cop is after him. */
+  crewSays(id: number, actor: number): number {
+    const { traffic } = this;
+    if (traffic === null || !traffic.isOnDuty(id)) return CREW.none;
+    const state = traffic.ambulanceState();
+    const hasPatient = traffic.ambulanceBody() === id && (state === AMBULANCE.loading || state === AMBULANCE.leaving);
+    const isAfterHim = this.ports.cars()[id]!.style.id === "police" && this.law?.footChaseOf(this.bustScratch, actor) === true;
+    return hasPatient || isAfterHim ? CREW.refuses : CREW.takes;
   }
 
   /** The nerve of the city's driver of car `id`, into `out`: a cop's and a service driver's is a trained one's, and one who was shot and has slumped has none left. */
