@@ -366,7 +366,7 @@ export class AmbulanceCrew {
     this.enter(STAGE.in);
   }
 
-  /** Her, and the two who have her: the first at her head, going backwards. */
+  /** Her, and the two who have her: the first at her head, going backwards; with nobody to carry he goes ahead as anybody does. */
   private poseLitter(metres: number, dt: number): void {
     const { poses } = this.crowd;
     const sin = detSin(this.heading);
@@ -377,10 +377,11 @@ export class AmbulanceCrew {
     for (let medic = 0; medic < CREW; medic++) {
       // Held up at a car's corner, the one behind is nearer than she is long.
       const behind = medic === 0 ? 0 : this.long;
+      const isBackward = medic === 0 && patient >= 0;
       const lead = this.trail > 0 ? CLEAR : this.along - behind;
       const x = this.x - sin * behind;
       const z = this.z - cos * behind;
-      this.pose(medic, this.kneltX[medic]! + (x - this.kneltX[medic]!) * up, this.kneltZ[medic]! + (z - this.kneltZ[medic]!) * up, medic === 0 ? this.heading + Math.PI : this.heading, medic === 0 ? -metres : metres, dt, doing, floorAt(lead));
+      this.pose(medic, this.kneltX[medic]! + (x - this.kneltX[medic]!) * up, this.kneltZ[medic]! + (z - this.kneltZ[medic]!) * up, isBackward ? this.heading + Math.PI : this.heading, isBackward ? -metres : metres, dt, doing, floorAt(lead));
       if (this.trail === 0 && lead > INSIDE) this.medics.poses.shown[medic] = 0;
     }
     if (patient < 0) return;
