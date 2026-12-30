@@ -130,6 +130,8 @@ export type Place = {
   openSides?: number;
   /** A rowhome with a back door, down steps into its yard: nothing is built against its back wall. Absent: that wall is whole, inside and out. */
   backDoor?: boolean;
+  /** The side of a rowhome's back wall its rear wing stands against (the sign of `across`), which has no window as high as the wing goes. Absent: no wing. */
+  wing?: 1 | -1;
   /** Where those of the house who are up on its roof sit or stand (`ROOF_SPOT_STRIDE`): a house with a ladder through its hatch, or the place on its roof if it has one. */
   roofSpots?: Float32Array;
   /** With `roofSpots`: the ways to them over the roof as a tree from its hatch, as `aisle` has a room's. */
@@ -185,6 +187,7 @@ export function placeRecord(place: Place, doorNode: number): Place {
     studio: place.studio,
     openSides: place.openSides,
     backDoor: place.backDoor,
+    wing: place.wing,
     wayUp: place.wayUp,
     roofSpots: place.roofSpots,
     roofWays: place.roofWays,

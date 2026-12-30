@@ -1,6 +1,6 @@
 import { ROOFLINE } from "../constants.ts";
 import table from "./facade-windows.json" with { type: "json" };
-import { BACK_DOOR, BLOCK_HEIGHT, buildingHeight, ceilingOver, DEFAULT_STOREYS, DOOR_SURROUND, levelsOf, storeyLines, streetDoorways } from "./interior-kinds.ts";
+import { BACK_DOOR, BLOCK_HEIGHT, buildingHeight, ceilingOver, DEFAULT_STOREYS, DOOR_SURROUND, levelsOf, storeyLines, streetDoorways, wingStoreys } from "./interior-kinds.ts";
 import { LAYOUT } from "./openworld-constants.ts";
 import { BAY, bayStackOf, drawnHalf } from "./openworld-facade-solids.ts";
 import type { InteriorKind, Place } from "./walk-graph.ts";
@@ -120,6 +120,13 @@ export function facadeWindows(place: WindowedPlace): FacadeWindow[] {
   return out;
 }
 
+/** The lowest sill (m) of the windows a house of `style` shows in its back wall over its `level` lowest storeys; Infinity for none. */
+export function backSillOver(style: string, storeys: number, level: number): number {
+  const line = storeyLines(storeys, false)[level]!;
+  const sills = facadeWindows({ style, storeys, openSides: 0, foot: { halfWidth: 1, depth: 1 } }).filter(({ face, y0 }) => face === FACADE_FACE.back && y0 >= line).map(({ y0 }) => y0);
+  return Math.min(Infinity, ...sills);
+}
+
 /** The doorways of a face (plan across, and their head over the ground) a window beside or over them belongs to. */
 function doorwaysOf(kind: InteriorKind, width: number, face: FacadeFace, floorY: number): { centre: number; half: number; head: number }[] {
   if (face === FACADE_FACE.back) return kind === "rowhome" ? [{ centre: BACK_DOOR.centre, half: BACK_DOOR.width / 2, head: floorY + BACK_DOOR.top }] : [];
@@ -131,11 +138,11 @@ function doorwaysOf(kind: InteriorKind, width: number, face: FacadeFace, floorY:
 export type RoomWindow = FacadeWindow & { level: number };
 
 /** What the room windows need of a place. */
-type RoomPlace = WindowedPlace & { interior: InteriorKind; width: number };
+type RoomPlace = WindowedPlace & { interior: InteriorKind; width: number; wing: Place["wing"] };
 
 /**
  * The windows a room looks out of: the facade's windows within the interior's storeys (each on the floor it stands over), less those behind a rowhome's bay stack (its alcove is the room's window
- * there), those over or beside a doorway (its transom and surround), and those that do not fit under the ceiling of their floor.
+ * there), those its rear wing stands against, those over or beside a doorway (its transom and surround), and those that do not fit under the ceiling of their floor.
  */
 export function roomWindows(place: RoomPlace): RoomWindow[] {
   const { floors, topCeiling } = levelsOf(place.interior, place.storeys);
@@ -149,6 +156,7 @@ export function roomWindows(place: RoomPlace): RoomWindow[] {
     if (doorwaysOf(place.interior, place.width, window.face, floorY).some((door) => window.along1 > door.centre - door.half && window.along0 < door.centre + door.half && window.y0 < door.head + DOOR_SURROUND)) continue;
     const level = floors.reduce((found, floor, at) => (window.y0 >= floor ? at : found), 0);
     if (window.y1 > ceilingOver(floors, topCeiling, level) + CEILING_TOLERANCE) continue;
+    if (place.wing !== undefined && window.face === FACADE_FACE.back && level < wingStoreys(place.storeys) && (window.along0 + window.along1) * place.wing > 0) continue;
     out.push({ ...window, level });
   }
   return out;
@@ -160,7 +168,7 @@ function drawnFootprintOf(place: Pick<Place, "width" | "depth">): DrawnFootprint
 }
 
 /** What `roomWindows` takes of a place, or null where it has no interior. */
-export function roomPlaceOf(place: Pick<Place, "interior" | "style" | "width" | "depth" | "storeys" | "openSides">): RoomPlace | null {
+export function roomPlaceOf(place: Pick<Place, "interior" | "style" | "width" | "depth" | "storeys" | "openSides" | "wing">): RoomPlace | null {
   if (place.interior === undefined) return null;
-  return { interior: place.interior, style: place.style, storeys: place.storeys, width: place.width, openSides: place.openSides ?? 0, foot: drawnFootprintOf(place) };
+  return { interior: place.interior, style: place.style, storeys: place.storeys, width: place.width, openSides: place.openSides ?? 0, wing: place.wing, foot: drawnFootprintOf(place) };
 }
