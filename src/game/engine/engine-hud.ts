@@ -194,7 +194,7 @@ export abstract class EngineHud extends EngineWarm {
         clock: r.clock,
         watched: this.seat.mode !== "global" && this.seat.carIndex === r.id,
       })),
-      race: this.race.active ? { ...this.race.hud(), ...this.reelHud(), ...(this.autoCamOn ? NO_DRIVE_VIEW : {}) } : null,
+      race: this.race.active ? { ...this.race.hud(), weather: this.weatherShown(), ...this.reelHud(), ...(this.autoCamOn ? NO_DRIVE_VIEW : {}) } : null,
       seat: this.seat.mode,
       foot: this.onFoot?.hud() ?? null,
       lookAt: this.lookAtText(),

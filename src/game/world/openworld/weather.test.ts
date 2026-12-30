@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Misses } from "../../kernel/misses.test-util.ts";
-import { fallsFrozen, freezesWithin, newWeather, WEATHER_CHOICES, weatherAt, type Weather } from "./weather.ts";
+import { COURSE_WEATHERS, fallsFrozen, freezesWithin, newWeather, WEATHER_CHOICES, weatherAt, type Weather } from "./weather.ts";
 
 const HOUR = 60;
 const DAY = 24 * HOUR;
@@ -258,5 +258,21 @@ describe("given a weather the player picked", () => {
       expect(first.storm > 0, `${choice} thunders`).toBe(choice === "storm");
     }
     expect(misses.count, misses.report("the picked weather")).toBe(0);
+  });
+});
+
+describe("given the weathers a course's setup offers", () => {
+  // mutation: sed -i 's/filter((choice) => choice !== "clear");/filter((choice) => choice !== "auto");/' src/game/world/openworld/weather.ts
+  it("when its first, the clear sky, is picked, then the city still has the weather of its own clock, rain and all", () => {
+    let rained = 0;
+    const misses = new Misses();
+    for (let minute = FIRST_NOON; minute < FIRST_NOON + DAYS * DAY; minute += 30) {
+      const own = weatherAt(SEEDS[0]!, minute, "auto", newWeather());
+      const picked = weatherAt(SEEDS[0]!, minute, COURSE_WEATHERS[0]!, newWeather());
+      if (own.rain > 0) rained++;
+      for (const kind of KINDS) if (picked[kind] !== own[kind]) misses.note(`${kind} at minute ${minute}`);
+    }
+    expect(misses.count, misses.report("the city's weather")).toBe(0);
+    expect(rained, "control: half hours of rain").toBeGreaterThan(0);
   });
 });

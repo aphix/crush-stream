@@ -702,8 +702,8 @@ function addSkirt(m: Mesher, ground: TrackGround, x0: number, z0: number, bx: nu
   }
 }
 
-/** Ribbon meshers by kind, surface and whether the section is on a bridge deck (a deck's top is its own base-level mesh). */
-type Ribbons = Map<string, { kind: "road" | "runoff"; surface: number; deck: boolean; m: Mesher }>;
+/** Ribbon meshers by kind, surface whether the section is on a bridge deck (a deck's top is its own base-level mesh), and whether it is in a tunnel. */
+type Ribbons = Map<string, { kind: "road" | "runoff"; surface: number; deck: boolean; isIndoors: boolean; m: Mesher }>;
 
 /** Road and runoff strips of `p` (smooth along the path, one mesher per kind + surface); a road strip on the terrain's own surface (`terrain`) is drawn at `ROAD_ON_TERRAIN_SHADE`. */
 function addRibbons(out: Ribbons, p: TrackPath, secs: readonly number[], ground: TrackGround, lift: number, terrain: number, asphalt: number): void {
@@ -734,10 +734,11 @@ function addRibbons(out: Ribbons, p: TrackPath, secs: readonly number[], ground:
       const sid = strip === 0 ? p.surface[k]! : p.runSurface[k]!;
       const kind = strip === 0 ? "road" : "runoff";
       const deck = bridge[k] === 1;
-      const key = `${kind}:${sid}:${deck ? "deck" : ""}`;
+      const isIndoors = p.tunnel[k] === 1;
+      const key = `${kind}:${sid}:${deck ? "deck" : ""}:${isIndoors ? "indoors" : ""}`;
       let found = out.get(key);
       if (!found) {
-        found = { kind, surface: sid, deck, m: new Mesher(SURFACES[SURFACE_IDS[sid]!].ribbon) };
+        found = { kind, surface: sid, deck, isIndoors, m: new Mesher(SURFACES[SURFACE_IDS[sid]!].ribbon) };
         out.set(key, found);
       }
       const r = found;
@@ -892,7 +893,7 @@ function addSpan(m: Mesher, rs: RibbonSurface, s0: number, s1: number, l0: numbe
 }
 
 /** Edge lines and centre dashes on paved stretches (a bridge's go to `deck`), a chequered line on the loop when `raceMarks`; none where another road crosses. */
-function addMarkings(m: Mesher, deck: Mesher, pi: number, rs: RibbonSurface, secs: readonly number[], index: RoadIndex, raceMarks: boolean): void {
+function addMarkings(m: Mesher, deck: Mesher, tunnel: Mesher, pi: number, rs: RibbonSurface, secs: readonly number[], index: RoadIndex, raceMarks: boolean): void {
   const p = rs.p;
   const n = secs.length;
   const last = p.closed ? n : n - 1;
@@ -910,7 +911,7 @@ function addMarkings(m: Mesher, deck: Mesher, pi: number, rs: RibbonSurface, sec
     if (sb <= sa) continue;
     for (const side of [1, -1]) {
       if (clear(k, side * p.half[k]!) && clear(k2, side * p.half[k2]!)) {
-        addSpan(rs.bridge[k] ? deck : m, rs, sa, sb, side > 0 ? -0.35 : 0.13, side > 0 ? -0.13 : 0.35, side, MARK_LIFT, WHITE);
+        addSpan(rs.bridge[k] ? deck : p.tunnel[k] ? tunnel : m, rs, sa, sb, side > 0 ? -0.35 : 0.13, side > 0 ? -0.13 : 0.35, side, MARK_LIFT, WHITE);
       }
     }
   }
@@ -918,7 +919,7 @@ function addMarkings(m: Mesher, deck: Mesher, pi: number, rs: RibbonSurface, sec
     const k = sampleAt(p, s);
     const k2 = sampleAt(p, s + 3);
     if (!PAVED.includes(p.surface[k]!) || !clear(k, 0) || !clear(k2, 0)) continue;
-    addSpan(rs.bridge[k] ? deck : m, rs, s, s + 3, -0.09, 0.09, 0, MARK_LIFT, WHITE);
+    addSpan(rs.bridge[k] ? deck : p.tunnel[k] ? tunnel : m, rs, s, s + 3, -0.09, 0.09, 0, MARK_LIFT, WHITE);
   }
   if (!main) return;
   // Chequered start / finish band: ≈1 m squares across the road, two rows.
@@ -957,9 +958,9 @@ function addKerbs(m: Mesher, deck: Mesher, rs: RibbonSurface, index: RoadIndex):
 
 /**
  * One ground mesh of a course: what it is, the surface it shows, its level in the stack (`ground-stack.ts`) and its
- * geometry; the terrain's also comes in chunks with a far mesh (`TerrainBatch`).
+ * geometry; the terrain's also comes in chunks with a far mesh (`TerrainBatch`). `isIndoors`: a tunnel's floor, where no rain or snow lies.
  */
-type GroundLayer = { kind: "terrain" | "runoff" | "road" | "marking" | "kerb"; surface: SurfaceId | null; level: GroundLevel; m: Mesher; smooth: boolean; chunks: TerrainChunks | null };
+type GroundLayer = { kind: "terrain" | "runoff" | "road" | "marking" | "kerb"; surface: SurfaceId | null; level: GroundLevel; m: Mesher; smooth: boolean; isIndoors: boolean; chunks: TerrainChunks | null };
 
 /**
  * Every ground mesh of a course, bottom of the stack up: the terrain, the road and runoff ribbons (one per kind and
@@ -971,25 +972,27 @@ export function buildGroundLayers(track: Track, ground: TrackGround, index: Road
   // A dished path's ribbon takes every sample: where two dishes cross, the ground creases between sections.
   const secs = paths.map((p, i) => (roadCols(p) > 1 ? Array.from({ length: p.count }, (_, k) => k) : pathSecs[i]!));
   const terrain = buildTerrain(track, ground, index, beyond);
-  const out: GroundLayer[] = [{ kind: "terrain", surface: track.json.environment.terrain, level: "terrain", m: terrain.m, smooth: false, chunks: terrain.chunks }];
+  const out: GroundLayer[] = [{ kind: "terrain", surface: track.json.environment.terrain, level: "terrain", m: terrain.m, smooth: false, isIndoors: false, chunks: terrain.chunks }];
   const ribbons: Ribbons = new Map();
   const terrainSurface = SURFACE_IDS.indexOf(track.json.environment.terrain);
   for (const [i, p] of paths.entries()) addRibbons(ribbons, p, secs[i]!, ground, ROAD_LIFT, terrainSurface, asphaltOf(track));
   for (const r of ribbons.values()) {
     const surface = SURFACE_IDS[r.surface]!;
-    out.push({ kind: r.kind, surface, level: r.deck ? "deck" : r.kind === "road" ? surface : "runoff", m: r.m, smooth: true, chunks: null });
+    out.push({ kind: r.kind, surface, level: r.deck ? "deck" : r.kind === "road" ? surface : "runoff", m: r.m, smooth: true, isIndoors: r.isIndoors, chunks: null });
   }
   const marks = new Mesher(MAT.ROAD_MARKING);
   const deckMarks = new Mesher(MAT.ROAD_MARKING);
+  const tunnelMarks = new Mesher(MAT.ROAD_MARKING);
   const raceMarks = track.json.road.raceMarks;
-  for (const [i, p] of paths.entries()) addMarkings(marks, deckMarks, i, new RibbonSurface(p, secs[i]!, ground), secs[i]!, index, raceMarks);
-  out.push({ kind: "marking", surface: null, level: "marking", m: marks, smooth: true, chunks: null });
-  if (!deckMarks.empty) out.push({ kind: "marking", surface: null, level: "deck", m: deckMarks, smooth: true, chunks: null });
+  for (const [i, p] of paths.entries()) addMarkings(marks, deckMarks, tunnelMarks, i, new RibbonSurface(p, secs[i]!, ground), secs[i]!, index, raceMarks);
+  out.push({ kind: "marking", surface: null, level: "marking", m: marks, smooth: true, isIndoors: false, chunks: null });
+  if (!deckMarks.empty) out.push({ kind: "marking", surface: null, level: "deck", m: deckMarks, smooth: true, isIndoors: false, chunks: null });
+  if (!tunnelMarks.empty) out.push({ kind: "marking", surface: null, level: "marking", m: tunnelMarks, smooth: true, isIndoors: true, chunks: null });
   const kerbs = new Mesher(MAT.KERB_PAINT);
   const deckKerbs = new Mesher(MAT.KERB_PAINT);
   if (raceMarks) addKerbs(kerbs, deckKerbs, new RibbonSurface(paths[0]!, secs[0]!, ground), index);
-  if (!kerbs.empty) out.push({ kind: "kerb", surface: null, level: "kerb", m: kerbs, smooth: true, chunks: null });
-  if (!deckKerbs.empty) out.push({ kind: "kerb", surface: null, level: "deck", m: deckKerbs, smooth: true, chunks: null });
+  if (!kerbs.empty) out.push({ kind: "kerb", surface: null, level: "kerb", m: kerbs, smooth: true, isIndoors: false, chunks: null });
+  if (!deckKerbs.empty) out.push({ kind: "kerb", surface: null, level: "deck", m: deckKerbs, smooth: true, isIndoors: false, chunks: null });
   return out;
 }
 

@@ -28,7 +28,7 @@ import { BustedBanner } from "@/components/race-busted";
 import { AudioRows } from "@/components/race-audio";
 import type { AudioLevels } from "@/game/hud/audio-levels";
 import { ReelList, SavedList } from "@/components/race-reel";
-import { Choice, CourseCard, Stepper, TimeOfDayRow } from "@/components/race-rows";
+import { Choice, CourseCard, Stepper, TimeOfDayRow, WeatherRow } from "@/components/race-rows";
 import { ResetPrompt } from "@/components/reset-prompt";
 import { StartLights } from "@/components/start-lights";
 import { SurvivalMenu, SurvivalResults } from "@/components/survival-hud";
@@ -632,6 +632,7 @@ function SetupMenu({ race, pad, onCommand, audio }: { race: RaceHud; pad: boolea
               onSet={(k) => options({ aiDifficulty: AI_DIFFICULTIES[k]! })}
             />
             <TimeOfDayRow value={o.timeOfDay} onSet={(timeOfDay) => options({ timeOfDay })} />
+            <WeatherRow value={race.weather} onSet={(weather) => onCommand({ type: "weather", weather })} />
             <Choice label="Wrecks" off="Respawn" on="No reset" value={o.noReset} onSet={(noReset) => options({ noReset })} />
             <Choice label="Police" off="Off" on="Chase" value={o.police} onSet={(police) => options({ police })} />
             <AudioRows audio={audio} />
