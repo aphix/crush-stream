@@ -45,7 +45,8 @@ function civilianNodes(node: NodeMaterial): void {
   look.add(look.normalLocals, rank, (normal) => swungFigure(normal, float(0), null, asNode(swing, "vec2"), asNode(turn, "vec4")));
   const role = varying(rig.x).setInterpolation(FLAT);
   const dark = vec3(FIGURE_DARK_LINEAR[0]!, FIGURE_DARK_LINEAR[1]!, FIGURE_DARK_LINEAR[2]!);
-  const own = select(role.lessThan(FIGURE_ROLE.SKIN + 0.5), geometryVec3(FIGURE_ATTRIBUTE.SKIN), select(role.lessThan(FIGURE_ROLE.SHIRT + 0.5), geometryVec3(FIGURE_ATTRIBUTE.SHIRT), select(role.lessThan(FIGURE_ROLE.TROUSERS + 0.5), geometryVec3(FIGURE_ATTRIBUTE.TROUSERS), dark)));
+  const worn = (name: string): Rgb => asNode(varying(attribute(name, "vec3")), "vec3");
+  const own = select(role.lessThan(FIGURE_ROLE.SKIN + 0.5), worn(FIGURE_ATTRIBUTE.SKIN), select(role.lessThan(FIGURE_ROLE.SHIRT + 0.5), worn(FIGURE_ATTRIBUTE.SHIRT), select(role.lessThan(FIGURE_ROLE.TROUSERS + 0.5), worn(FIGURE_ATTRIBUTE.TROUSERS), dark)));
   look.add(look.colours, rank, (colour) => colour.mul(own));
   look.add(look.lightsEnds, rank, (builder) => builder.context.reflectedLight.directSpecular.addAssign(rimLit()));
 }
