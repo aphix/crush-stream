@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { CageFields as CarCageFields, CageStyle as CarCageStyle } from "../vehicle/car-cage.ts";
 import { GLASS_NAMES } from "../vehicle/car-glass.ts";
 import { hypot2, hypot3 } from "../kernel/physics-core.js";
+import { LEAF, LEAF_FLOATS, leavesInKernel, LINES } from "./proxy-kernel.ts";
 
 /** What a fit reads of a cage's fields and of its style: a car's own cage (`CarCage`) or a copy of these sent to the world's thread. */
 export type CageFields = Pick<CarCageFields, "top" | "covered" | "planBox" | "heightMax">;
@@ -85,9 +86,6 @@ export const PANE_GONE = 2;
  */
 const PANE_TOP_TRIM = 2 * PANE_HALF;
 
-/** The most node lines a lattice has along one axis (`CageStyle.nu`, `nv`; 49 × 97 at the 5 cm step). */
-const LINES = 128;
-
 /** Corner order around a pane's quad: its corners run base 0, base 1, top 0, top 1. */
 const QUAD_ORDER = [0, 1, 3, 2] as const;
 /** How far (m) the cage's top may lie under a pane's plane and still be the glass's: the glass is the surface of the cage under it. */
@@ -146,6 +144,9 @@ export class ProxyFitter {
 
   /** Per node (`markSides`), 0 where no leaf holds it (not covered by the plan, no top, or under a pane), else 2 over the belt and 1 under it: a leaf holds the nodes on its side of the belt (a roof leaf never takes a hood's nodes). */
   private readonly side = new Uint8Array(LINES * LINES);
+  /** The node rectangle (first and last along i, then j) of the cage's plan the first leaves start from, and the leaves the kernel cut (`leavesInKernel`). */
+  private readonly rect = new Int32Array(4);
+  private readonly found = new Float64Array(PROXY_BOXES * LEAF_FLOATS);
 
   /**
    * Whether node `n` counts in leaf `k`'s spread: one the leaf holds that is inside the rim, or in it and no more than `RIM_DROP`
@@ -428,18 +429,45 @@ export class ProxyFitter {
    */
   fit(f: CageFields, style: CageStyle, plan: Float32Array, glass: Float32Array, paneBits: number, belt: number): void {
     const { nu, nv, step, u0, v0 } = style;
+    this.markGlass(f, style, glass, paneBits);
+    this.rect[0] = Math.max(0, Math.round((f.planBox[0]! - u0) / step));
+    this.rect[1] = Math.min(nu - 1, Math.round((f.planBox[1]! - u0) / step));
+    this.rect[2] = Math.max(0, Math.round((f.planBox[2]! - v0) / step));
+    this.rect[3] = Math.min(nv - 1, Math.round((f.planBox[3]! - v0) / step));
+    const found = leavesInKernel(f, style, plan, this.glassNode, belt, this.rect, this.found);
+    if (found >= 0) this.takeFound(found);
+    this.emit(found >= 0 ? found : this.cutLeaves(f, style, plan, belt), style);
+  }
+
+  /** The `count` leaves the kernel found, as `emit` reads them. */
+  private takeFound(count: number): void {
+    const { found } = this;
+    for (let k = 0; k < count; k++) {
+      const o = k * LEAF_FLOATS;
+      this.i0[k] = found[o + LEAF.i0]!;
+      this.i1[k] = found[o + LEAF.i1]!;
+      this.j0[k] = found[o + LEAF.j0]!;
+      this.j1[k] = found[o + LEAF.j1]!;
+      this.roof[k] = found[o + LEAF.roof]!;
+      this.lo[k] = found[o + LEAF.lo]!;
+      this.hi[k] = found[o + LEAF.hi]!;
+    }
+  }
+
+  /** `fit`'s leaves, cut from `rect` here in the JS; how many. */
+  private cutLeaves(f: CageFields, style: CageStyle, plan: Float32Array, belt: number): number {
+    const { nu, nv } = style;
     this.plan = plan;
     this.nu = nu;
-    this.markGlass(f, style, glass, paneBits);
     this.markSides(f, nu * nv, belt);
     let leaves = 0;
     for (let side = 0; side < 2; side++) {
       this.roof[leaves] = side;
       this.whole[leaves] = 0;
-      this.i0[leaves] = Math.max(0, Math.round((f.planBox[0]! - u0) / step));
-      this.i1[leaves] = Math.min(nu - 1, Math.round((f.planBox[1]! - u0) / step));
-      this.j0[leaves] = Math.max(0, Math.round((f.planBox[2]! - v0) / step));
-      this.j1[leaves] = Math.min(nv - 1, Math.round((f.planBox[3]! - v0) / step));
+      this.i0[leaves] = this.rect[0]!;
+      this.i1[leaves] = this.rect[1]!;
+      this.j0[leaves] = this.rect[2]!;
+      this.j1[leaves] = this.rect[3]!;
       if (this.measure(leaves, f, nu)) leaves++;
     }
     while (leaves < PROXY_BOXES - 1) {
@@ -465,7 +493,7 @@ export class ProxyFitter {
       if (!kept && moved) this.take(k, leaves);
       else if (kept && moved) leaves++;
     }
-    this.emit(leaves, style);
+    return leaves;
   }
 
   /** Writes the boxes of the `leaves` fitted: the lower box first (when a roof leaf is among them), then each leaf. */

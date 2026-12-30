@@ -46,6 +46,8 @@ type Exports = TyreSagExports & {
   /** The cage fit's plan raster and plan field. */
   cage_rasterise: (...args: number[]) => void;
   plan_field: (...args: number[]) => void;
+  /** The leaves of a car's proxy in the dummies' world. */
+  proxy_leaves: (...args: number[]) => number;
 };
 
 function isExports(e: WebAssembly.Exports): e is Exports {
@@ -55,7 +57,8 @@ function isExports(e: WebAssembly.Exports): e is Exports {
     typeof e.normals === "function" &&
     typeof e.sag_pass === "function" &&
     typeof e.cage_rasterise === "function" &&
-    typeof e.plan_field === "function"
+    typeof e.plan_field === "function" &&
+    typeof e.proxy_leaves === "function"
   );
 }
 
