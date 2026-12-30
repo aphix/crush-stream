@@ -250,7 +250,7 @@ const HOT = {
   "src/game/ai/civilians/civilian-leg.ts": ["legPose", "legPoseAtClock", "legPositionAt", "hasLeftStreet", "waitedWalk", "evadeAlarm", "keepBend", "cornerMiter"],
   "src/game/world/openworld/openworld-facade-solids.ts": ["hasStoop", "isRowhome"],
   "src/game/world/openworld/openworld-stoops.ts": ["liftFeet", "leadsToDoor", "keepOut", "leadOut", "keepOn"],
-  "src/game/ai/civilians/civilian-crowd.ts": ["step", "separate", "addPrams", "noteContacts", "startBump", "writeActivity", "writeHeld", "mayPush", "raisePush", "raiseBearingPush", "advanceBrain", "catchUp", "takeTicks", "raiseCrimes", "findHits", "findPunches"],
+  "src/game/ai/civilians/civilian-crowd.ts": ["step", "separate", "addPrams", "moveTogether", "noteContacts", "startBump", "writeActivity", "writeHeld", "mayPush", "raisePush", "raiseBearingPush", "advanceBrain", "catchUp", "takeTicks", "raiseCrimes", "findHits", "findPunches"],
   "src/game/ai/civilians/winter-wear.ts": ["setOutTick", "dressesForCold", "outingWear"],
   "src/game/ai/civilians/crowd-placing.ts": ["fillPoses", "dressToGoOut", "mayBeInView", "layAbed", "liftOntoCar", "describe", "liftWalkers", "keepOverlaidOut"],
   "src/game/ai/civilians/crowd-poses.ts": ["sizeOf"],
