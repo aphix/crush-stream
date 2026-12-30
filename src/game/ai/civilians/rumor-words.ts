@@ -1,7 +1,7 @@
 import { placeName, residentFirstName, residentNameText } from "./civilian-mood.ts";
 import type { CityState } from "./civilian-state.ts";
 import { NOBODY } from "./dog-table.ts";
-import { NEWS_KINDS, type NewsRow } from "./resident-spine.ts";
+import { NEWS_KINDS } from "./resident-spine.ts";
 import { MEMORIES, memoryAt, worthOf, type Memory } from "./rumor-memory.ts";
 import { RUMOR } from "./rumor-table.ts";
 
@@ -37,12 +37,6 @@ export function rumorLines(state: CityState, resident: number, tick: number): st
     lines.push(from === NOBODY ? `${state.rumors.get(slot, RUMOR.isTrue) === 1 ? "saw" : "made up"} that ${told}` : from === about ? `heard that ${told}` : `heard from ${residentFirstName(state, from)} that ${told}`);
   }
   return lines;
-}
-
-/** What `resident` thinks of `player` (`playerOwner`) by what she has heard or seen of him: the `tone` of the best story of him she knows, null for none. */
-export function opinionOf(state: CityState, resident: number, player: number, tick: number): NewsRow["tone"] | null {
-  const slot = bestStory(state, resident, tick, player);
-  return slot < 0 ? null : ROWS[state.rumors.get(slot, RUMOR.news)]!.tone;
 }
 
 const best: Memory = { slot: -1, grown: 0, about: NOBODY, from: NOBODY };

@@ -5,7 +5,7 @@ import type { OpenWorldMap, WalkGraph } from "../../world/openworld/walk-graph.t
 import { tickAt } from "../civilians/civilian-clock.ts";
 import { FIGHT_PLAYER, NEVER_TICK, PLAYER_ACTORS, playerSubject } from "../civilians/civilian-constants.ts";
 import { PathFinder } from "../civilians/walk-path.ts";
-import { blankNerve, CASE_KIND, CASE_PHASE, CaseTable, INDOORS, isHeldMode, SUBJECT_MODE } from "./case-table.ts";
+import { blankNerve, CASE_KIND, CASE_PHASE, CaseTable, INDOORS, isHeldMode, isWord, SUBJECT_MODE } from "./case-table.ts";
 import { crimeDraw } from "./crime-draw.ts";
 import { BREAK, breakOf, WILL } from "./suspect-will.ts";
 import { CHASE_STEP, ChaseLadder, DEED, RUNG } from "./chase-ladder.ts";
@@ -368,6 +368,7 @@ export class FootLaw {
       if (brawling ? this.openFight(resident, spell) : this.openCrime(resident, spell)) table.handledSpell[resident] = spell;
     }
     if (this.signals !== null) this.watchCrossings(this.signals);
+    this.watchTalkedOf();
     this.keepHomeCars();
     for (let actor = 0; actor < PLAYER_ACTORS; actor++) this.players[actor]!.poll(this.seconds);
     for (let caseIndex = 0; caseIndex < table.phase.length; caseIndex++) {
@@ -488,7 +489,7 @@ export class FootLaw {
     table.carCalled[caseIndex] = 0;
     for (let index = 0; index < COPS_PER_CASE; index++) table.setCop(caseIndex, index, -1);
     // One cop deals with somebody who crossed on red; a crime or a fight has two and a car on the way from the start. A player's chase is his own (`PlayerLaw`).
-    if (kind !== CASE_KIND.player) this.ladder.open(RUNG.foot + caseIndex, kind === CASE_KIND.jaywalk ? CHASE_STEP.alone : CHASE_STEP.backup);
+    if (kind !== CASE_KIND.player) this.ladder.open(RUNG.foot + caseIndex, isWord(kind) ? CHASE_STEP.alone : CHASE_STEP.backup);
     this.stats.cases++;
   }
 
@@ -512,15 +513,31 @@ export class FootLaw {
       const crossing = crossings.crossingOf(walk);
       if (crossing < 0 || !signals.againstSignal(walk.x, walk.z, crossings.dirX[crossing]!, crossings.dirZ[crossing]!, this.seconds)) continue;
       if (this.seconds - table.jaywalkAt[resident]! < JAYWALK_AGAIN_SECONDS) continue;
-      const cop = this.copWhoSees(walk.x, walk.z);
-      const caseIndex = table.freeCase();
-      if (cop < 0 || caseIndex < 0) continue;
-      table.jaywalkAt[resident] = this.seconds;
-      this.startCase(caseIndex, CASE_KIND.jaywalk, tickAt(this.seconds));
-      this.takeSubject(table.slotOf(caseIndex, 0), resident, walk);
-      this.cops.assign(cop, caseIndex);
-      table.setCop(caseIndex, 0, cop);
+      this.stopForAWord(resident, CASE_KIND.jaywalk, walk);
     }
+  }
+
+  /** Whoever the police were told of over a rumor and a free cop sees in the street: he stops her and asks, as he would a jaywalker. */
+  private watchTalkedOf(): void {
+    const { source, table, walk } = this;
+    for (let at = 0; at < source.askedOfCount; at++) {
+      const resident = source.askedOf(at);
+      if (resident < 0 || table.subjectOf[resident] !== -1 || this.seconds - table.jaywalkAt[resident]! < JAYWALK_AGAIN_SECONDS || source.knocked(resident) || !source.onStreet(resident, walk) || !source.mayBeStopped(resident)) continue;
+      this.stopForAWord(resident, CASE_KIND.asked, walk);
+    }
+  }
+
+  /** The free cop who sees `resident` at `spot`, if one does, goes to stop her: a `kind` case of his. */
+  private stopForAWord(resident: number, kind: number, spot: Spot): void {
+    const { table } = this;
+    const cop = this.copWhoSees(spot.x, spot.z);
+    const caseIndex = table.freeCase();
+    if (cop < 0 || caseIndex < 0) return;
+    table.jaywalkAt[resident] = this.seconds;
+    this.startCase(caseIndex, kind, tickAt(this.seconds));
+    this.takeSubject(table.slotOf(caseIndex, 0), resident, spot);
+    this.cops.assign(cop, caseIndex);
+    table.setCop(caseIndex, 0, cop);
   }
 
   /** The patrolling cop nearest (x, z) within `COP_SIGHT` m who sees it, the lower number on a tie; -1 with none. */
@@ -539,7 +556,7 @@ export class FootLaw {
 
   /** A jaywalk case keeps the one cop who saw it, and a case with every suspect caught calls no more; the others call the nearest free ones. */
   private callCops(caseIndex: number): void {
-    if (this.table.kind[caseIndex] === CASE_KIND.jaywalk || this.table.allCaught(caseIndex)) return;
+    if (isWord(this.table.kind[caseIndex]!) || this.table.allCaught(caseIndex)) return;
     const focus = this.table.slotOf(caseIndex, 0);
     const backup = this.stepOf(caseIndex) >= CHASE_STEP.backup;
     // With every car out on something else it is asked for again until one comes.
@@ -575,7 +592,7 @@ export class FootLaw {
   /** The society holds nothing against any suspect of the case any more (the host's bust was heard, or the spell passed). A fight that ends before the law is done with it goes on as a pursuit of the fighters still wanted. */
   private offenceCleared(caseIndex: number): boolean {
     const { table, source } = this;
-    if (table.kind[caseIndex] === CASE_KIND.jaywalk) return !table.active(table.slotOf(caseIndex, 0));
+    if (isWord(table.kind[caseIndex]!)) return !table.active(table.slotOf(caseIndex, 0));
     const tick = tickAt(this.seconds);
     let brawling = false;
     let wanted = false;
@@ -711,21 +728,22 @@ export class FootLaw {
     this.suspects.startFlee(caseIndex, slot);
   }
 
-  /** The jaywalker in `slot` stands with the cop for a word or a fine: the host's event, from which on the society holds her walk there. */
+  /** The jaywalker in `slot`, or whom he has questions for, stands with the cop for a word or a fine: the host's event, from which on the society holds her walk there. */
   private stopped(slot: number): void {
     const resident = this.table.resident[slot]!;
-    this.stats.jaywalkers++;
+    const isAsked = this.table.kind[Math.floor(slot / SUBJECTS_PER_CASE)] === CASE_KIND.asked;
+    if (!isAsked) this.stats.jaywalkers++;
     this.table.jaywalkAt[resident] = this.seconds;
-    if (this.authority) this.ports.jaywalked(resident, this.seconds);
+    if (this.authority) (isAsked ? this.ports.asked : this.ports.jaywalked)(resident, this.seconds);
   }
 
-  /** Whom foot cop `cop` holds, leads or talks to, null for nobody: a resident or a player on foot (`playerSubject`), and whether it is about crossing against the light. */
-  dealsWith(cop: number): { subject: number; jaywalk: boolean } | null {
+  /** Whom foot cop `cop` holds, leads or talks to, null for nobody: a resident or a player on foot (`playerSubject`), and what kind of case it is (`CASE_KIND`). */
+  dealsWith(cop: number): { subject: number; kind: number } | null {
     const { table } = this;
     for (let slot = 0; slot < table.mode.length; slot++) {
       const mode = table.mode[slot]!;
       const caseIndex = Math.floor(slot / SUBJECTS_PER_CASE);
-      if (isHeldMode(mode) ? table.holder[slot] === cop : mode === SUBJECT_MODE.arguing && this.cops.caseOf[cop] === caseIndex) return { subject: this.subjectOf(slot), jaywalk: table.kind[caseIndex] === CASE_KIND.jaywalk };
+      if (isHeldMode(mode) ? table.holder[slot] === cop : mode === SUBJECT_MODE.arguing && this.cops.caseOf[cop] === caseIndex) return { subject: this.subjectOf(slot), kind: table.kind[caseIndex]! };
     }
     return null;
   }

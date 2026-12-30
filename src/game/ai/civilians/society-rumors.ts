@@ -97,6 +97,8 @@ export function putNews(state: CityState, news: number, about: number, place: nu
   rumors.set(slot, RUMOR.place, place);
   rumors.set(slot, RUMOR.tick, tick);
   rumors.set(slot, RUMOR.isTrue, isTrue ? 1 : 0);
+  rumors.set(slot, RUMOR.suspect, NOBODY);
+  rumors.set(slot, RUMOR.called, 0);
   seen.slot = slot;
   seen.about = about;
   for (const seer of seers) learn(state, seer, seen, tick);

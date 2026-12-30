@@ -93,6 +93,7 @@ import { DRINKING_AGE, INTERACTIONS, TARGET, considerInteractions, type Interact
 import { hasRoomFor, isCounterVenue, isForAdults, isOutdoorPurpose, isSeatedVenue, isHourIn, VENUE } from "./society-venues.ts";
 import { noteLesson } from "./civilian-roles.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
+import { opinionOf } from "./rumor-memory.ts";
 import { CLOSING_STAGGER_TICKS, shiftStartOf, staffTicksLeft, stayOnArrival, withinHours } from "./society-hours.ts";
 
 function intAt(state: CityState, resident: number, field: number): number {
@@ -967,7 +968,7 @@ function linkNearbySitter(state: CityState, resident: number, tick: number): voi
     if (state.ints[base + RESIDENT_INT.alive] === 0 || state.ints[base + RESIDENT_INT.arriveTick]! > tick || state.ints[base + RESIDENT_INT.nextDecisionTick]! <= tick) continue;
     if (distanceBetween(state, home, state.ints[base + RESIDENT_INT.place]!) > SITTER_CHAT_REACH) continue;
     const housemates = state.ints[base + RESIDENT_INT.home] === intAt(state, resident, RESIDENT_INT.home);
-    if (!housemates && sociable + traitOf(state, other, TRAIT.sociability) < STRANGERS_TALK) continue;
+    if (!housemates && (sociable + traitOf(state, other, TRAIT.sociability) < STRANGERS_TALK || opinionOf(state, resident, other, tick) === "bad" || opinionOf(state, other, resident, tick) === "bad")) continue;
     state.ints[base + RESIDENT_INT.companion] = resident;
     state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.companion] = other;
     markDirty(state, other);

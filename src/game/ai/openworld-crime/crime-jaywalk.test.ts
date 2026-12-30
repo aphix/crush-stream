@@ -40,7 +40,7 @@ describe("a walker crossing against the signal", () => {
     expect(run.busts, "arrests").toHaveLength(0);
   });
 
-  // mutation: sed -i 's/    if (this.table.kind\[caseIndex\] === CASE_KIND.jaywalk) this.wantForMore(caseIndex);//' src/game/ai/openworld-crime/suspects.ts
+  // mutation: sed -i 's/    if (isWord(this.table.kind\[caseIndex\]!)) this.wantForMore(caseIndex);//' src/game/ai/openworld-crime/suspects.ts
   it("is arrested for it when she fights the cop, not told off", () => {
     const run = crossingRun(ON_CROSSING_X, true);
     run.offences.wills[WALKER] = WILL.fights;
@@ -102,5 +102,22 @@ describe("a walker a car runs down is not arrested for it", () => {
     expect(run.scene.foot.table.phase[0], "the case is closed").toBe(CASE_PHASE.free);
     runFor(run, 30);
     expect(run.busts, "no bust of someone in hospital").toHaveLength(0);
+  });
+});
+
+describe("a resident the police were told of over a rumor", () => {
+  // mutation: sed -i '/^    this.watchTalkedOf();/d' src/game/ai/openworld-crime/foot-law.ts
+  // mutation: sed -i 's/(isAsked ? this.ports.asked : this.ports.jaywalked)/this.ports.jaywalked/' src/game/ai/openworld-crime/foot-law.ts
+  it("is stopped by a cop who sees her in the street and asked about it, once, and goes on, told off for nothing and arrested for nothing", () => {
+    const run = crossingRun(AT_KERB_X - 5, false);
+    const { table } = run.scene.foot;
+    run.offences.talkedOf.push(WALKER);
+    runUntil(run, 15, () => run.askeds.length > 0);
+    runFor(run, 2);
+    expect(run.scene.foot.dealsWith(table.copAt(0, 0))?.kind, "what his panel says it is about").toBe(CASE_KIND.asked);
+    runUntil(run, 15, () => table.phase[0] === CASE_PHASE.free);
+    runFor(run, 10);
+    expect(run.askeds.map((stop) => stop.resident).join(","), "who was asked, once").toBe(String(WALKER));
+    expect([run.jaywalks.length, run.scene.stats.jaywalkers, run.busts.length]).toEqual([0, 0, 0]);
   });
 });

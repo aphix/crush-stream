@@ -1,7 +1,8 @@
 import { tickAt } from "../ai/civilians/civilian-clock.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { moodOf, residentFirstName } from "../ai/civilians/civilian-mood.ts";
-import { opinionOf, tellPlayer } from "../ai/civilians/rumor-words.ts";
+import { opinionOf } from "../ai/civilians/rumor-memory.ts";
+import { tellPlayer } from "../ai/civilians/rumor-words.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import type { FootHud } from "../hud/hud-store.ts";
 import { FACE_HEIGHT_M, STIMULUS } from "../present/civilian-gaze-constants.ts";

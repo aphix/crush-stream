@@ -1,6 +1,8 @@
 import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { drawnAt, setAside } from "./civilian-aside.ts";
+import { NOBODY } from "./dog-table.ts";
+import { RUMOR, RUMOR_SLOTS } from "./rumor-table.ts";
 import { bandage, bruise, drunkOf, keepNeeds, noteEvent, noteSleep, settleBody, stressOf, workOutNeeds } from "./civilian-body.ts";
 import { dayOf, tickAt } from "./civilian-clock.ts";
 import {
@@ -535,6 +537,20 @@ export function applyJaywalk(state: CityState, resident: number, seconds: number
   // What she owes at cards is not the police's: a fine takes only what she has.
   if (again && state.ints[row]! > 0) state.ints[row] = Math.max(0, state.ints[row]! - JAYWALK_FINE);
   noteEvent(state, resident, again ? EVENT_CODE.jaywalkFined : EVENT_CODE.jaywalkWarned, intAt(state, resident, RESIDENT_INT.place), tick);
+  holdForAWord(state, resident, seconds, tick);
+}
+
+/** `resident`, whom somebody told the police of, was stopped by a cop at `seconds` and asked about it: nothing came of it, and nobody asks again. */
+export function applyAsked(state: CityState, resident: number, seconds: number, tick: number): void {
+  const { rumors } = state;
+  for (let slot = 0; slot < RUMOR_SLOTS; slot++) if (rumors.get(slot, RUMOR.suspect) === resident) rumors.set(slot, RUMOR.suspect, NOBODY);
+  if (!isFreePerson(state, resident)) return;
+  noteEvent(state, resident, EVENT_CODE.questioned, intAt(state, resident, RESIDENT_INT.place), tick);
+  holdForAWord(state, resident, seconds, tick);
+}
+
+/** Her walk is held where a cop stopped `resident` at `seconds`, for as long as he talks to her. */
+function holdForAWord(state: CityState, resident: number, seconds: number, tick: number): void {
   if (!isWalking(state, resident, tick) || isInFight(state, resident, tick) || !canCome(state, resident, tick)) return;
   const struck = tickAt(seconds);
   const back = ticksBack(state, resident, struck, tick);

@@ -169,6 +169,7 @@ export class OpenWorldLaw {
         bust: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.bust, resident, seconds),
         cuffed: (resident, x, z) => crowd.cuffed(resident, x, z),
         jaywalked: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.jaywalk, resident, seconds),
+        asked: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.asked, resident, seconds),
         copDown: (cop, seconds) => crowd.raiseEvent(EVENT_KIND.copDown, cop, seconds),
         ran: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.ran, resident, seconds),
         gotAway: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.gotAway, resident, seconds),
@@ -289,7 +290,7 @@ export class OpenWorldLaw {
   }
 
   /** Whom foot cop `cop` deals with (`FootLaw.dealsWith`). */
-  suspectOf(cop: number): { subject: number; jaywalk: boolean } | null {
+  suspectOf(cop: number): { subject: number; kind: number } | null {
     return this.scene.foot.dealsWith(cop);
   }
 

@@ -14,6 +14,7 @@ import { MindsWorld } from "../present/minds/minds-read.ts";
 import { StandInWorker } from "../present/minds/minds.test-util.ts";
 import { mindOf, subjectOf } from "../hud/mind-readers.ts";
 import { PEOPLE_STATS } from "../hud/people-stats.ts";
+import { CASE_KIND } from "../ai/openworld-crime/case-table.ts";
 import { societyReport } from "../hud/society-report.ts";
 import { OpenWorldThoughts } from "./engine-openworld-thoughts.ts";
 
@@ -46,7 +47,7 @@ class Rig {
     aimed: () => this.aimed,
     aimedCop: () => this.aimedCop,
     cops: () => this.cops,
-    copFile: () => ({ suspect: { subject: this.person, jaywalk: true }, duty: { mode: COP_MODE.respond, partners: [1] } }),
+    copFile: () => ({ suspect: { subject: this.person, kind: CASE_KIND.jaywalk }, duty: { mode: COP_MODE.respond, partners: [1] } }),
   });
 
   constructor() {

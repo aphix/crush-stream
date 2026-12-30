@@ -279,6 +279,8 @@ const RUMOR_COLUMNS: Readonly<Record<keyof typeof RUMOR, Range>> = {
   place: PLACE_OR_NONE,
   tick: EITHER_WAY,
   isTrue: upTo(1, NO_NEWS),
+  suspect: { ...SOMEBODY, least: -FIRST_WHO },
+  called: upTo(1, NO_NEWS),
 };
 const RUMOR_RANGES = rangesOf(RUMOR_INTS, RUMOR, RUMOR_COLUMNS);
 

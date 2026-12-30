@@ -44,6 +44,7 @@ import { binToEatFrom, nextBottle } from "./society-litter.ts";
 import { VENUE, isHourIn, isOutOfDoors } from "./society-venues.ts";
 import { shiftStartOf } from "./society-hours.ts";
 import { isRainedOff, isRainedShut } from "./society-rain.ts";
+import { opinionOf } from "./rumor-memory.ts";
 import { isFull } from "./society-seats.ts";
 
 /** Who a resident is to the table: bits a row asks for any of. */
@@ -206,11 +207,11 @@ function nearestDweller(state: CityState, resident: number, current: number, tic
   return best;
 }
 
-/** The door of the nearest neighbour at home, no child: one whose sign draws `call` before the others (a baby's banner a chat, a party a row). */
+/** The door of the nearest neighbour at home, no child, nor for a chat one she has heard bad things of: one whose sign draws `call` before the others (a baby's banner a chat, a party a row). */
 function neighbourDoor(state: CityState, resident: number, current: number, tick: number, call: number): number {
   const day = dayOf(tick, state.startHour);
   const isNear = (other: number, place: number) =>
-    state.index.kindOf[place] === PLACE_KIND.home && place !== current && distanceBetween(state, current, place) <= NEIGHBOUR_REACH && ageOf(state, other, day) >= TEEN_AGE;
+    state.index.kindOf[place] === PLACE_KIND.home && place !== current && distanceBetween(state, current, place) <= NEIGHBOUR_REACH && ageOf(state, other, day) >= TEEN_AGE && (call === SIGN_CALL.anger || opinionOf(state, resident, other, tick) !== "bad");
   const called = nearestDweller(state, resident, current, tick, (other, place) => isNear(other, place) && placeCalls(state, place, call, tick));
   const neighbour = called !== -1 ? called : nearestDweller(state, resident, current, tick, isNear);
   state.scratchPartner = neighbour;

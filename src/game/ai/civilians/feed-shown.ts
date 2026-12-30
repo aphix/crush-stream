@@ -104,6 +104,8 @@ export const LOG_SHOWN: Readonly<Record<Exclude<keyof typeof LOG_EVENTS, "none">
   wokenUp: { signs: [raise("turnItDown")] },
   complained: act("phoneCall"),
   toldToGoHome: act("idle"),
+  toldPolice: act("idle"),
+  questioned: act("idle"),
   embarrassed: { signs: [raise("blinds")] },
   expecting: mark("expecting"),
   startedSchool: { signs: [raise("balloons")] },
