@@ -7,11 +7,12 @@ import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
 import { BASE_SLOTS, SLOTS } from "./ragdoll-config.ts";
 import { FOOTPRINT, FP, KIND, LEAST_HALF, MARK_TEXEL, SHOE, SNOW_MAP_UNIFORMS, SNOW_TREAD_GLSL, SnowTracks } from "./snow-tracks.ts";
 import { SnowPress } from "./snow-press.ts";
+import { SnowScrapes } from "./snow-scrapes.ts";
 import { SnowWrecks } from "./snow-wrecks.ts";
 import { HEEL } from "./walker-rocker.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
-import { LOOSE_BODIES } from "../vehicle/part-state.ts";
+import { LOOSE_BODIES, PART_SLOTS } from "../vehicle/part-state.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { PLATFORM_TYRE } from "../kernel/rig-spec.ts";
 import { MIN_SIM_DT } from "./constants.ts";
@@ -297,9 +298,11 @@ export class SkidMarks {
   private readonly stepsSeen = new Int32Array(SLOTS * 2).fill(-1);
   /** Their shapes near the shot, where the tier draws the snow's relief. */
   private readonly fine: SnowTracks;
-  /** What lies in the snow or is dragged through it: the dummies' parts, the cars' loose parts and wheels, the knocked props (`PropTumble`, which says when one moves). */
+  /** What lies in the snow or is dragged through it: the dummies' parts, the cars' popped wheels and what else of them flies as a box, the knocked props (`PropTumble`, which says when one moves). */
   private readonly bodies = new SnowPress(SLOTS * PARTS.length, this);
   private readonly debris = new SnowPress(MAX_CARS * LOOSE_BODIES, this);
+  /** The cars' torn panels and bumpers. */
+  private readonly shells = new SnowScrapes(MAX_CARS * PART_SLOTS, this);
   /** The cars' own bodies, where they are off their wheels. */
   private readonly wrecks = new SnowWrecks(MAX_CARS, this);
   readonly props = new SnowPress(0, this);
@@ -594,7 +597,7 @@ export class SkidMarks {
     const q = this.quads++;
     const long = Math.max(LEAST_HALF, f[FP.long]!);
     const wide = Math.max(LEAST_HALF, f[FP.wide]!);
-    const deep = f[FP.deep]! * Math.min(1, f[FP.long]! / LEAST_HALF);
+    const deep = f[FP.deep]! * Math.min(1, f[FP.long]! / LEAST_HALF) * (kind === KIND.scrape ? Math.min(1, f[FP.wide]! / LEAST_HALF) : 1);
     for (let corner = 0; corner < 4; corner++) {
       const along = corner < 2 ? -long : long;
       const edge = corner === 0 || corner === 3 ? -1 : 1;
@@ -614,6 +617,7 @@ export class SkidMarks {
       if (this.snowed) {
         this.bodies.reset();
         this.debris.reset();
+        this.shells.reset();
         this.wrecks.reset();
       }
       this.snowed = false;
@@ -641,11 +645,16 @@ export class SkidMarks {
         const loose = car?.looseBody(b) ?? null;
         if (loose === null) {
           this.debris.lift(c * LOOSE_BODIES + b);
+          if (b < PART_SLOTS) this.shells.lift(c * PART_SLOTS + b);
           continue;
         }
         const { shape, object } = loose;
+        if (shape.shell) {
+          this.shells.touch(c * PART_SLOTS + b, object, shape);
+          continue;
+        }
         _q.copy(shape.centre).applyQuaternion(object.quaternion).add(object.position);
-        this.debris.touch(c * LOOSE_BODIES + b, _q, object.quaternion, shape.half, !shape.box && !shape.shell);
+        this.debris.touch(c * LOOSE_BODIES + b, _q, object.quaternion, shape.half, !shape.box);
       }
     }
   }
@@ -736,6 +745,7 @@ export class SkidMarks {
       this.fadesSince = 0;
       this.bodies.again();
       this.debris.again();
+      this.shells.again();
       this.wrecks.again();
       this.props.again();
       this.prams.again();

@@ -33,6 +33,7 @@ import {
   bumperMaterialId,
   glassMaterial,
   type GlassLook,
+  GLASS_SNOW_STEPS,
   makePaintMaterial,
   makeSirenMaterial,
   type LampKind,
@@ -103,7 +104,7 @@ const AIR_SPIN_TAU = 1.5;
 /** A driven wheel in the air winds up under full throttle at this rate (rad/s²): unloaded, a little. */
 const AIR_SPIN_UP = 8;
 /** The drive a built car has (`CarCore.drive`). `-0`: doubles from construction; each field's first fractional write mid-race deoptimised applyDrive for seconds. */
-const DRIVE_AT_REST = { throttle: -0, steer: -0, brake: -0, ebrake: false, boost: false, neutral: false, spin: -0, spinSpeed: -0, lock: -0, slide: -0, drift: -0, hold: -0, ebrakeK: -0, boostK: -0 };
+const DRIVE_AT_REST = { throttle: -0, steer: -0, brake: -0, ebrake: false, boost: false, neutral: false, feathers: false, spin: -0, spinSpeed: -0, lock: -0, slide: -0, drift: -0, hold: -0, ebrakeK: -0, boostK: -0 };
 
 export interface CarPaint {
   body: number;
@@ -452,6 +453,9 @@ function seatLampFitting({ seat, on, bend }: LampFitting, skin: ArrayLike<number
   seat.updateMatrix();
 }
 
+/** What the game does to a car outside the crash sim, between steps: a door swung (its side, its angle in rad), a pane shot (its index), a push (m/s). */
+export const POKE = { door: 0, glass: 1, shove: 2 } as const;
+
 /** The car's state and build. Layers stack `CarCore` → `CarParts` → `DeformableCar` (the one anything constructs). */
 export abstract class CarCore {
   readonly group = new THREE.Group();
@@ -484,6 +488,8 @@ export abstract class CarCore {
   /** The pane the driver was thrown out through, null while he is in the car (`EjectionWatch`). Sim state: a race gives the car no pedals or steering while it is set
    *  (`RaceDirector.drive`) and counts it a wreck (`judge`); netplay snapshots and highlight clips carry it. `resetVisual` puts him back. */
   driverOut: ExitPane | null = null;
+  /** Told of every `POKE`: the recorder's, null while nothing records this car. */
+  poked: ((car: CarCore, kind: number, a: number, b: number, c: number) => void) | null = null;
   yaw = 0;
   roll = 0;
   pitch = 0;
@@ -496,6 +502,14 @@ export abstract class CarCore {
   kills = 0;
   /** Last slice's drive (applyDrive writes it). `spin`: the driven wheels' longitudinal slip ratio 0–1; `lock` / `slide`: 0–1 wheel slip for tyre FX (brake lock-up, sideways slide); `spinSpeed`: m/s the driven wheels' tread runs ahead of the body, 0 gripping (state: a spin builds and fades over the driveline's rotating mass, so it rides in the flight block and on the wire; the gear and revs are read off `along + spinSpeed`); `drift`: the drift assist's state; `hold`: sideways grip (m/s) left this step, spent by a face the car is pressed on (`wallBounce`); `ebrakeK`: the handbrake grip actually applied, 0–1, ramped in and out over `DRIVE.ebrakeIn` / `ebrakeOut`; `boostK`: the boost thrust applied, 0 or 1. A car put on a spot gets it back as built (`stopDrive`). */
   readonly drive = { ...DRIVE_AT_REST };
+  /** A push from outside the crash sim (a bullet's), m/s. */
+  shove(x: number, y: number, z: number): void {
+    this.poked?.(this, POKE.shove, x, y, z);
+    this.velocity.x += x;
+    this.velocity.y += y;
+    this.velocity.z += z;
+  }
+
   /** The pedal (0–1) a driver holds on the grid, eased: the dial's and the engine voice's revs while the sim holds the car on its brakes (`carRpm`). Presentation only: no sim state, in no digest or clip; the race writes it each step, a guest eases it (`easeGridRevs`). */
   gridRev = 0;
   /** A wreck at rest: `integrateWreck` skips its rigid step until something moves it (`wake`). */
@@ -662,6 +676,10 @@ export abstract class CarCore {
   sirenLamps: SirenLamps | null = null;
   private sirensOn = false;
   private sirenLit = 0;
+  /** How much snow stands on it (0 to 1), read by all its paints; drawing only (`setStandingSnow`). */
+  readonly standingSnow = { value: 0 };
+  /** The same of its panes, in steps (`glassMaterial`). */
+  private paneSnow = 0;
 
   constructor(paint: CarPaint, world: THREE.Scene, onGlass: GlassBurst | null = null, style: CarStyleId = "sedan") {
     this.paint = paint;
@@ -672,8 +690,8 @@ export abstract class CarCore {
     this.group.name = paint.name;
 
     const livery = this.style.livery;
-    this.bodyMat = makePaintMaterial(livery?.body ?? paint.body, this.style.paintFinish);
-    const doorMat = livery ? makePaintMaterial(livery.doors, this.style.paintFinish) : this.bodyMat;
+    this.bodyMat = makePaintMaterial(livery?.body ?? paint.body, this.style.paintFinish, this.standingSnow);
+    const doorMat = livery ? makePaintMaterial(livery.doors, this.style.paintFinish, this.standingSnow) : this.bodyMat;
     const bodyGeo = ownGeometry(this.style, "body");
     this.regions = panelRegions(this.style, bodyGeo);
     this.body = new THREE.Mesh(bodyGeo, this.bodyMat);
@@ -1280,7 +1298,16 @@ export abstract class CarCore {
 
   protected wearGlass(g: GlassPane, look: GlassLook): void {
     g.look = look;
-    g.mesh.material = glassMaterial(look, g.tint);
+    g.mesh.material = glassMaterial(look, g.tint, this.paneSnow);
+  }
+
+  /** `share` (0 to 1) of a full cap of snow stands on it. */
+  setStandingSnow(share: number): void {
+    this.standingSnow.value = share;
+    const step = Math.round(share * GLASS_SNOW_STEPS);
+    if (step === this.paneSnow) return;
+    this.paneSnow = step;
+    for (let at = 0; at < this.glassPanes.length; at++) this.wearGlass(this.glassPanes[at]!, this.glassPanes[at]!.look);
   }
 
   /** The paints (sRGB) a style's body-colour parts take (`finish` "body"): the grille the body's, the mirror caps the doors'. */

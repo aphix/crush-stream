@@ -40,6 +40,7 @@ import { lampStations, sidePoint, sidesOf, treeStations, type BlockSide } from "
 import { stoopGreeneryProps, streetTreeStyle } from "./openworld-greenery.ts";
 import { roofSlabProps, roofsOf } from "./openworld-roofs.ts";
 import { parkTreeProps } from "./openworld-park-trees.ts";
+import { outskirtsOf } from "./openworld-outskirts.ts";
 
 export { OPENWORLD_ID };
 
@@ -99,6 +100,9 @@ function streetRoutes(geometry: Geometry): NonNullable<NonNullable<TrackInput["t
   const rows = geometry.streetZ.slice(1, -1).map((z, index) => route(`${ROUTE_ID.rowStreet}${index + 1}`, { x: -edgeX, z }, { x: edgeX, z }));
   return [...columns, ...rows];
 }
+
+/** The streets' and alleys' colour: asphalt worn gray by years of tyres and feet. */
+const WORN_ASPHALT = 0x4a4b4d;
 
 function buildingProps(lots: Lots): Prop[] {
   return lots.buildings.map((building): Prop => ({ prefab: building.enterable === true ? PREFAB.buildingShell : PREFAB.building, x: building.x, z: building.z, yaw: building.yaw, size: [building.depth, building.height, building.width], style: building.style }));
@@ -198,6 +202,7 @@ export function openWorldCourse(lots: Lots): TrackInput {
   const geometry = lots.geometry;
   const fabric = fabricProps(lots, buildOpenWorldMap(lots).graph);
   const parkTrees = parkTreeProps(lots);
+  const outskirts = outskirtsOf(lots);
   return {
     ...openWorldLoop(geometry),
     blurb: OPENWORLD_BLURB,
@@ -206,13 +211,15 @@ export function openWorldCourse(lots: Lots): TrackInput {
     traffic: { count: 0, lanes: [], routes: streetRoutes(geometry) },
     survival: spawnOf(geometry),
     environment: {
+      asphalt: WORN_ASPHALT,
       sky: COURSE_LOOK.sky,
       fog: COURSE_LOOK.fog,
       terrain: SURFACE.concrete,
       far: COURSE_LOOK.far,
       paint: [...parkPaint(lots), ...paintOf(lots)],
       cellars: lots.places.filter((place) => place.interior === "club").map((place) => cellarUnder(place)),
-      eyeWalls: lots.places.flatMap((place) => (place.host === undefined || place.interior === undefined ? [] : ownRoomShell(place, lots.places[place.host]!))),
+      eyeWalls: [...lots.places.flatMap((place) => (place.host === undefined || place.interior === undefined ? [] : ownRoomShell(place, lots.places[place.host]!))), ...(outskirts?.eyeWalls ?? [])],
+      ...(outskirts === null ? {} : { beyond: outskirts.beyond }),
       light: { sun: COURSE_LOOK.sun, sunIntensity: COURSE_LOOK.sunIntensity, hemi: COURSE_LOOK.hemi, fill: COURSE_LOOK.fill },
     },
   };

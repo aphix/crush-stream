@@ -49,6 +49,25 @@ describe("given two residents in the street before the player, one 5 m off", () 
     expect(art.dummies[0]!.count, "gone").toBe(0);
   });
 
+  // mutation: sed -i '/^        this.meshOf(slot).slide(/d' src/game/present/civilian-art.ts
+  it("when she walks in at a door and out of it again, then she walks on through it as she goes, and starts as far inside it as she comes", () => {
+    const WALK = 1.4;
+    poses.speed[0] = WALK;
+    poses.yaw[0] = 0;
+    draw();
+    poses.shown[0] = 0;
+    draw(1);
+    const from = doorAt().z;
+    draw(FADE_FRAMES - 2);
+    expect(doorAt().z - from, "metres she goes on").toBeCloseTo(WALK * (FADE_FRAMES - 2) * FRAME_SECONDS, 2);
+    draw(3);
+    poses.shown[0] = 1;
+    draw(1);
+    const started = doorAt().z;
+    draw(FADE_FRAMES - 2);
+    expect(doorAt().z - started, "metres she comes out of the wall").toBeGreaterThan(0.3);
+  });
+
   // mutation: sed -i 's/=== 1 \&\& poses.activity\[civilian\] !== ACTIVITY.carOut ? -FADE_SECONDS : 0/=== 1 ? 0 : 0/' src/game/present/civilian-art.ts
   it("when she comes out again, then the door opens round her", () => {
     poses.shown[0] = 0;

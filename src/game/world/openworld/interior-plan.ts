@@ -439,7 +439,11 @@ export type DoorLeaf = {
   vestibule: InteriorSolid;
   /** A plain steel leaf: the club's, the parlor's and the card room's. */
   steel?: boolean;
+  /** A metal leaf with panes in a painted frame, in a shopfront's or an office's glass (`METAL_DOORS`). */
+  metal?: boolean;
 };
+
+const METAL_DOORS: readonly InteriorKind[] = ["office", "school", "station", "store", "market", "laundry"];
 
 type Doorway = { opening: Opening; face: DoorLeaf["face"] };
 
@@ -489,6 +493,7 @@ export function interiorDoors(place: Place, plan: InteriorPlan = planOf(place)):
       boxZ: frame.z(drawnHalf(place.depth), opening.centre),
       vestibule: frame.solid({ ...vestibuleRect(plan, doorway), y0: floorY, y1: floorY + opening.top + VESTIBULE_HEADROOM }),
       steel: isOwnRoom(plan.kind) && plan.kind !== "shelter",
+      metal: face === DOOR_FACE.street && METAL_DOORS.includes(plan.kind),
     };
   });
 }
