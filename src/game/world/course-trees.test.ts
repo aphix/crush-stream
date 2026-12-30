@@ -33,6 +33,17 @@ describe("given the figure eight, a clearing in a wood no car reaches", () => {
     expect(course.placed.some((p) => p.wood), "a wood's tree among the props with colliders").toBe(false);
   });
 
+  // mutation: sed -i 's/^      if (blocked(x, z)) continue;//' src/game/world/placements.ts
+  it("when a no-gen circle is laid over the middle of its wood, then no tree of the wood stands in it, and the wood keeps its count beside it", () => {
+    const at = wood[0]!;
+    const REACH = 25;
+    const within = (p: Placed): boolean => hypot2(p.x - at.x, p.z - at.z) <= REACH;
+    expect(wood.filter(within).length, "trees there without the circle").toBeGreaterThan(3);
+    const kept = placeCourse(new Track({ ...json, scenery: { ...json.scenery, noGen: [{ x: at.x, z: at.z, r: REACH }] } })).drawn.filter((p) => p.wood);
+    expect(kept.filter(within).length, "trees in the circle").toBe(0);
+    expect(kept.length, "trees of the wood").toBe(700);
+  });
+
   // mutation: sed -i 's/^    if (sc.drawn) continue;//' src/game/world/placements.ts
   it("when the course is laid without its wood, then every prop with a collider stands where it does with it", () => {
     const bare = placeCourse(new Track({ ...json, scatter: json.scatter.filter((scatter) => !scatter.drawn) })).placed;

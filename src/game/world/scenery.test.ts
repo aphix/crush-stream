@@ -194,7 +194,6 @@ describe("given a course's scenery block", () => {
     expect(subset(d)).toBe(true);
   });
 
-  // mutation: sed -i 's/^      if (blocked(x, z)) continue;//' src/game/world/placements.ts
   it("when a no-gen circle and a no-gen stretch of the loop are laid, then nothing is generated in them", () => {
     const at = all[Math.floor(all.length / 3)]!;
     const circle = dress(OVAL, { noGen: [{ x: at.x, z: at.z, r: 15 }] });
