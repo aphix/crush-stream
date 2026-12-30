@@ -16,7 +16,7 @@ import { lightBarBox, pushBarBox } from "./car-materials.ts";
 import { makeChassisGeometry } from "./car-chassis-mesh.ts";
 import type { DetachPart } from "./car-core.ts";
 import { bodyLift } from "./car-suspension.ts";
-import { CLASSES, carClass } from "./vehicle-classes.ts";
+import { CLASSES, carClass, hubRise } from "./vehicle-classes.ts";
 import { LID, LIGHT_BAR } from "./constants.ts";
 import { cageInterior } from "./interior-geometry.ts";
 import { rockerAt } from "./car-lines.ts";
@@ -478,8 +478,7 @@ const SPRUNG_SHARE = 0.73;
 export function centreLift(car: Pick<DeformableCar, "group" | "style" | "frame">): number {
   const cls = CLASSES[carClass(car)];
   if (cls.lift === 0) return 0;
-  const hubRise = car.frame.rig.tyre.r * (cls.wheelScale - 1);
-  return cageLift(car) * (SPRUNG_SHARE + ((1 - SPRUNG_SHARE) * hubRise) / cls.lift);
+  return cageLift(car) * (SPRUNG_SHARE + ((1 - SPRUNG_SHARE) * hubRise(car.frame.rig.tyre.r, cls.wheelScale)) / cls.lift);
 }
 
 /** The height (m, car frame) of `car`'s rigid centre: its frame's stock centre (`comY`) carried up by `centreLift`. */

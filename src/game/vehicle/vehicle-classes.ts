@@ -587,6 +587,11 @@ type Dressable = {
 };
 
 
+/** How far (m) tires `scale` times the stock ones, of radius `r`, raise the hubs: the class's hub group stands so high. */
+export function hubRise(r: number, scale: number): number {
+  return r * (scale - 1);
+}
+
 /**
  * Give `car` a class: stats for `applyDrive`, plus the monster / truck stance.
  * Body parts ride a lift group and the wheels a hub group inside the car's
@@ -607,9 +612,8 @@ export function assignClass(car: Dressable, id: VehicleClassId): void {
     hubs.name = CLASS_HUBS;
     g.add(body, hubs);
   }
-  const wheelLift = car.frame.rig.tyre.r * (s.wheelScale - 1);
   body.position.y = s.lift;
-  hubs!.position.y = wheelLift;
+  hubs!.position.y = hubRise(car.frame.rig.tyre.r, s.wheelScale);
   for (let i = g.children.length - 1; i >= 0; i--) {
     const c = g.children[i]!;
     if (c === body || c === hubs) continue;

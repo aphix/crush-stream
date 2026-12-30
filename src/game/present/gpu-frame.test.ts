@@ -286,7 +286,55 @@ describe("given the post chain handed the WebGPU frame", () => {
     const { built, post, samplesAt } = desktop(1, false);
     post.phone = true;
     expect(FX_TIERS.map(samplesAt).join(", ")).toBe("off 0 told 0, minimal 0 told 0, low 0 told 0, high 0 told 0, ultra 0 told 0");
-    expect(built.map(({ renders }) => renders).join(), "frames the native and the upscaled pipeline drew").toBe("5,0");
+    expect(built.map(({ upscaled, renders }) => `${upscaled} ${renders}`).join(), "pipelines made, and the frames each drew").toBe("false 5");
+  });
+
+  it("when a phone's frames are first to be upscaled, then the native pipeline draws on until the upscaled one is compiled, once, and that one draws from then on", async () => {
+    const hold = gate();
+    const { built, maker } = countingMaker(({ upscaled }) => (upscaled ? hold.closed : Promise.resolve()));
+    const frame = new GpuFrame(maker);
+    const post = new PostFX(renderer, 2, frame);
+    post.phone = true;
+    await frame.compile(scene, camera);
+    post.render(scene, camera, frameSeconds);
+    post.setRender(true, 0.5);
+    for (let drawn = 0; drawn < 3; drawn++) post.render(scene, camera, frameSeconds);
+    await settle();
+    expect(built.map(({ upscaled, compiles, renders }) => `${upscaled} ${compiles} ${renders}`).join(), "while it compiles").toBe("false 1 4,true 1 0");
+    expect(post.preparing, "told to Auto").toBe(true);
+    expect(frame.motionFrame, "told to the cars' batches").toBe(NO_MOTION);
+    hold.open();
+    await settle();
+    post.render(scene, camera, frameSeconds);
+    expect(built.map(({ renders }) => renders).join(), "after it").toBe("4,1");
+    expect(post.preparing).toBe(false);
+  });
+
+  it("when a phone starts with a scale that upscales, then both pipelines are made and compiled with the first and the upscaled one draws at once", async () => {
+    const { built, frame, post } = desktop(2, true);
+    post.phone = true;
+    await frame.compile(scene, camera);
+    post.render(scene, camera, frameSeconds);
+    expect(built.map(({ compiles, renders }) => `${compiles} ${renders}`).join()).toBe("1 0,1 1");
+  });
+
+  it("when the phone's page lets its frame go while the upscaled pipeline compiles, then the end waits for it and it never draws", async () => {
+    const hold = gate();
+    const { built, maker } = countingMaker(() => hold.closed);
+    const frame = new GpuFrame(maker);
+    frame.upscalerAtOnce = () => false;
+    frame.setRender(true, 0.5);
+    frame.setRender(false, 1);
+    frame.draw(scene, camera);
+    frame.setRender(true, 0.5);
+    frame.draw(scene, camera);
+    await settle();
+    const ending = frame.end();
+    frame.dispose();
+    hold.open();
+    await ending;
+    expect(built.map(({ disposed }) => disposed).join(), "let go").toBe("true,true");
+    expect(frame.preparing).toBe(false);
   });
 
   it("when the page draws with WebGL and the ratio is set, then nothing happens and the renderer draws the frame", () => {

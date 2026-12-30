@@ -1,13 +1,16 @@
 import * as THREE from "three";
 import { bool, pass } from "three/tsl";
-import { NodeMaterial, RenderPipeline, WebGPUBackend, WebGPURenderer, type Node } from "three/webgpu";
+import { NodeMaterial, RenderPipeline, ShadowNode, WebGPUBackend, WebGPURenderer, type Node, type RenderTarget } from "three/webgpu";
 import { upscale, type UpscalerNode } from "@pmndrs/upscaler";
 import { notYetOnWebGpu } from "../kernel/renderer-kind.ts";
 import { inTurn, once, type Turn } from "../kernel/scalar.ts";
 import { applyNodePatches, hasUnportedHook } from "../vehicle/material-seam.ts";
+import { pageDeviceClass } from "./auto-fx.ts";
 import { GpuFrame, PostChains, type DeviceLoss, type FramePipeline, type GpuDevice, type PostDrive, type PostKind, type WebGpuBoot } from "./gpu-frame.ts";
 import { effectsAsked, type FrameEffects } from "./frame-effects.ts";
 import { measureGpuCost } from "./gpu-cost.ts";
+import { replaysDraws, webkitVersion } from "./gpu-adapter.ts";
+import { MAKE_TEXTURE, type GpuTrail } from "./gpu-trail.ts";
 import { sendAttributesOnChange, sendUniformsOnChange } from "./gpu-writes.ts";
 import { LookChains } from "./look-chains.ts";
 import { environmentPrefilter } from "./look-env-gpu.ts";
@@ -200,6 +203,27 @@ export function watchDeviceLoss(renderer: WebGPURenderer): (listener: (loss: Dev
   };
 }
 
+/** The method of three's shadow that makes its targets. */
+const SHADOW_TARGETS = "setupRenderTarget";
+
+/** three keeps a colour picture as large as the sun's depth map, for see-through shadows; the game has none. A phone's takes one byte a texel and not four: 48 MB less beside the 4096 map. */
+const thinShadowColour = once((): true => {
+  const setup: unknown = Reflect.get(ShadowNode.prototype, SHADOW_TARGETS);
+  if (typeof setup !== "function") throw new Error(`three's shadow no longer makes its targets in ${SHADOW_TARGETS}`);
+  Reflect.set(ShadowNode.prototype, SHADOW_TARGETS, function (this: ShadowNode, ...asked: unknown[]) {
+    const made: { shadowMap: RenderTarget } = Reflect.apply(setup, this, asked);
+    made.shadowMap.texture.format = THREE.RedFormat;
+    return made;
+  });
+  return true;
+});
+
+/** Every compile of `renderer` tells `trail` how far it is. */
+function followCompiles(renderer: WebGPURenderer, trail: GpuTrail): void {
+  const compile = renderer.compileAsync.bind(renderer);
+  renderer.compileAsync = (scene, camera, targetScene) => compile(scene, camera, targetScene, ({ loaded, total }) => trail.compiled(loaded, total));
+}
+
 /** The method of three's renderer that lists one draw for the compile under way. */
 const LIST_DRAW = "_createObjectPipeline";
 
@@ -225,17 +249,19 @@ export function endableCompiles(renderer: WebGPURenderer): () => void {
   };
 }
 
-/**
- * WebKit 27 (Safari, and every browser on an iPad or iPhone) loses the device when it clears a transient attachment, which has no memory behind it (WebKit bug 323873, cured for Safari 28):
- * there the multisampled textures three would make transient get memory of their own.
- * shortcut: all of WebKit, at the cost of that memory; ask for its version once Safari 28 is out.
- */
+/** From this WebKit on, a transient attachment, which has no memory behind it, loses the device when it is cleared (WebKit bug 323873), and from the next it does not. */
+const TRANSIENT_BREAKS = 27.01;
+const TRANSIENT_HOLDS = 28;
+
+/** On a WebKit that breaks on them, the multisampled textures three would make transient get memory of their own: a Mac's, and an iPad's with a trackpad, since a phone's scene has none. */
 export function backAttachments(device: GpuDevice["device"]): void {
+  const version = webkitVersion();
+  if (version === null || version < TRANSIENT_BREAKS || version >= TRANSIENT_HOLDS) return;
   const usage: unknown = Reflect.get(globalThis, "GPUTextureUsage");
   const transient: unknown = typeof usage === "object" && usage !== null ? Reflect.get(usage, "TRANSIENT_ATTACHMENT") : undefined;
-  const make: unknown = Reflect.get(device, "createTexture");
-  if (!String(navigator.vendor).startsWith("Apple") || typeof transient !== "number" || typeof make !== "function") return;
-  Object.assign(device, { createTexture: (descriptor: { usage: number }) => Reflect.apply(make, device, [{ ...descriptor, usage: descriptor.usage & ~transient }]) });
+  const make: unknown = Reflect.get(device, MAKE_TEXTURE);
+  if (typeof transient !== "number" || typeof make !== "function") return;
+  Object.assign(device, { [MAKE_TEXTURE]: (descriptor: { usage: number }) => Reflect.apply(make, device, [{ ...descriptor, usage: descriptor.usage & ~transient }]) });
 }
 
 /** Where a page drawn by WebGPU keeps its cost table's reader (`measureGpuCost`). */
@@ -247,10 +273,15 @@ const COST_READER = "__crushGpuCost";
  */
 export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Promise<WebGpuBoot> {
   backAttachments(gpu.device);
+  if (pageDeviceClass(gpu.name) !== "desktop") thinShadowColour();
   // `antialias` is the canvas's, which takes one full-screen triangle; the scene's edges are its pass's (`makeFramePipeline`).
   const renderer = new WebGPURenderer({ canvas, antialias: false, alpha: false, trackTimestamp: true, device: gpu.device });
   // Before three is ready: the device was asked for before this code was loaded, and three only logs a loss nobody took over.
   const onLost = watchDeviceLoss(renderer);
+  const { trail } = gpu;
+  onLost((loss) => trail.lost(loss));
+  followCompiles(renderer, trail);
+  trail.at("starting three");
   await renderer.init();
   if (!(renderer.backend instanceof WebGPUBackend)) throw new Error("three chose a backend other than WebGPU's on a WebGPU device");
   renderer.setClearColor(CLEAR_COLOR, 1);
@@ -267,12 +298,13 @@ export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Pro
   const endCompiles = endableCompiles(renderer);
   const turn = inTurn();
   const effects = effectsAsked(window.location.search);
-  const drawing = { renderer, looks: new LookChains(renderer), environment: new SceneEnvironment(), mirror: new StreetMirror(turn), turn, effects };
+  const drawing = { renderer, looks: new LookChains(renderer), environment: new SceneEnvironment(), mirror: new StreetMirror(turn, replaysDraws()), turn, effects };
   const frame = new GpuFrame((scene, camera, upscaled, fraction, samples, kind, drive) => makeFramePipeline(drawing, scene, camera, upscaled, fraction, samples, kind, drive), effects.blur);
   // `await window.__crushGpuCost(240)` reads the per-pass GPU and CPU table at the page's current Scale.
   const readCost = (frames = 120): ReturnType<typeof measureGpuCost> => measureGpuCost(renderer, frame, frames);
   Reflect.set(window, COST_READER, readCost);
   const dispose = once(async () => {
+    trail.freed();
     if (Reflect.get(window, COST_READER) === readCost) Reflect.deleteProperty(window, COST_READER);
     endCompiles();
     await frame.end();
@@ -287,5 +319,5 @@ export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Pro
   // three drops its timestamp queries when the device lacks `timestamp-query`, and every resolve then answers nothing.
   const timed = Reflect.get(renderer.backend, "trackTimestamp") === true;
   if (!timed) console.warn(`WebGPU: ${gpu.name} has no timestamp-query, so a frame's GPU time is not measured and Auto Scale judges the GPU from the frame interval`);
-  return { renderer, frame, mirror: drawing.mirror, adapterName: gpu.name, timed, onLost, prefilter: environmentPrefilter(renderer), dispose };
+  return { renderer, frame, mirror: drawing.mirror, trail, adapterName: gpu.name, timed, onLost, prefilter: environmentPrefilter(renderer), dispose };
 }

@@ -165,6 +165,7 @@ const HOT = {
   "src/game/present/ragdoll-reach.ts": ["setFrame", "intoFrame", "gather", "look", "foresee", "close", "keepNear", "frameOf", "strayed", "reaches", "gapSquared"],
   "src/game/present/ragdoll-step.ts": ["noteBodyHit", "logBodyHit", "isBody", "goDown"],
   "src/game/present/ragdoll-fall.ts": ["begin", "drive", "aim"],
+  "src/game/present/parts-on-curb.ts": ["lend", "takeBack", "measure"],
   "src/game/present/engine-fx.ts": ["poof", "hear", "face", "streak", "paint", "split", "place", "drawnUp", "fly", "tipFlat", "spawn"],
   "src/game/vehicle/point-quads.ts": ["showQuads"],
   "src/game/present/facade-nodes.ts": ["copyOpenSlots", "copyPositions"],
@@ -434,6 +435,7 @@ const HOT = {
   "src/game/present/walker-arm.ts": ["solveArm"],
   "src/game/present/ragdoll-loose.ts": ["topUnder"],
   "src/game/present/street-mirror.ts": ["aim", "follow", "draw", "look", "begin", "light", "pictures"],
+  "src/game/present/gpu-trail.ts": ["frame"],
   "src/game/vehicle/street-node.ts": ["show", "setSky"],
   "src/game/contact/tether.ts": ["solveTethers", "spans", "prepare", "holds", "wanted", "pull", "tensionAfter", "wear", "push", "pointVelocity", "inverseMassAt", "placeEnd", "anchor", "setDrawn", "pulled", "pullsCar", "leadOf", "tows"],
 };
