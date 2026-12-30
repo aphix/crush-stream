@@ -65,6 +65,20 @@ export const ATTIRE_WEAR: readonly AttireWear[] = [
   { outfitMan: OUTFIT.LONG_SLEEVE, outfitWoman: OUTFIT.LONG_SLEEVE, shirts: RIDER_COLOURS, trousers: RIDER_TROUSERS, capSixteenths: 16 },
 ];
 
+/** Ties (sRGB): the brick red most wear, then navy, forest, mustard, silver, plum, teal, burgundy. */
+export const TIE_COLOURS: readonly number[] = [0x7a2d16, 0x7a2d16, 0x1f2f5c, 0x24472f, 0xa8822e, 0x8b8f98, 0x4b2a52, 0x1f5a5c, 0x5a1626];
+/** The shirts under a suit (sRGB): mostly white, then pale blue, pink, grey and black. */
+export const SUIT_SHIRTS: readonly number[] = [0xf4f4f1, 0xf4f4f1, 0xf4f4f1, 0xf4f4f1, 0xb9cbe4, 0xb9cbe4, 0xe2bfc3, 0x9da1a8, 0x1d1e22];
+/** Of 8 people in suits this many wear no tie. */
+export const TIELESS_DRAWS = 2;
+/** Of 16 tees this many are polos; of 16 long-sleeved tops this many are hoodies, and this many jackets half open. */
+export const POLO_DRAWS = 5;
+export const HOODIE_DRAWS = 6;
+export const OPEN_DRAWS = 5;
+/** The shirts under an open jacket (sRGB). */
+export const UNDER_SHIRTS: readonly number[] = [0xe9e9e2, 0xe9e9e2, 0x8f939a, 0x1b1d22, 0x7a2a35, 0x3d5a80];
+/** A hoodie's cords (sRGB). */
+export const CORD_COLOUR = 0xe9e9e2;
 /** In the cold, of 16 people who wear no suit this many have a cap on. */
 export const WINTER_CAPS = 7;
 /** A look's bit fields once scrambled: where each starts and how wide it is (attire 4, shirt 4, trousers 3, hair 5, cap 4, moustache 4, shades 3, face 2). The woman bit is not one: it is read raw (`LOOK`). */

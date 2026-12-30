@@ -29,6 +29,9 @@ type Neckline = { neckZ: number; top: readonly Aim[]; leaf: readonly Aim[]; fold
 /** A lapel up to the collar's notch: along the V's edge, and out over the chest to its peak. */
 const LAPEL_FOLD: readonly Aim[] = [1.092, 1.16, 1.23, 1.29, 1.335, 1.37, 1.395].map((y) => ["ahead", vHalfAt(y), y]);
 const LAPEL_EDGE: readonly Aim[] = [["ahead", 0.008, 1.088], ["ahead", 0.038, 1.16], ["ahead", 0.07, 1.238], ["ahead", 0.1, 1.31], ["ahead", 0.124, 1.37], ["ahead", 0.088, 1.386], ["ahead", 0.108, 1.412]];
+/** A woman's, the same lines with their rows close together round the front of her bust: a row on its front and none beside it stood off her as a point, and one in the hollow under it as a tab. */
+const WOMAN_FOLD: readonly Aim[] = [1.092, 1.175, 1.2, 1.23, 1.265, 1.33, 1.395].map((y) => ["ahead", vHalfAt(y), y]);
+const WOMAN_EDGE: readonly Aim[] = [["ahead", 0.008, 1.088], ["ahead", 0.044, 1.175], ["ahead", 0.056, 1.205], ["ahead", 0.081, 1.265], ...LAPEL_EDGE.slice(4)];
 
 const MAN: Neckline = {
   neckZ: -0.04,
@@ -41,8 +44,8 @@ const WOMAN: Neckline = {
   neckZ: -0.05,
   top: [["ahead", 0.006, 1.45], ["ahead", 0.022, 1.456], ["round", 52, 1.468], ["round", 78, 1.478], ["round", 102, 1.486], ["round", 128, 1.492], ["round", 154, 1.496], ["round", 180, 1.496]],
   leaf: [["ahead", 0.034, 1.395], ["ahead", 0.05, 1.408], ["ahead", 0.062, 1.432], ["round", 78, 1.455], ["round", 102, 1.462], ["round", 128, 1.468], ["round", 154, 1.47], ["round", 180, 1.47]],
-  fold: [...LAPEL_FOLD, ["ahead", 0.074, 1.424], ["round", 68, 1.443], ["round", 78, 1.459], ["round", 102, 1.466], ["round", 128, 1.471], ["round", 154, 1.473], ["round", 180, 1.473]],
-  edge: [...LAPEL_EDGE, ["up", 0.11, 0.012], ["up", 0.112, 0.0], ["up", 0.118, -0.035], ["up", 0.112, -0.075], ["round", 135, 1.42], ["round", 156, 1.415], ["round", 180, 1.415]],
+  fold: [...WOMAN_FOLD, ["ahead", 0.074, 1.424], ["round", 68, 1.443], ["round", 78, 1.459], ["round", 102, 1.466], ["round", 128, 1.471], ["round", 154, 1.473], ["round", 180, 1.473]],
+  edge: [...WOMAN_EDGE, ["up", 0.11, 0.012], ["up", 0.112, 0.0], ["up", 0.118, -0.035], ["up", 0.112, -0.075], ["round", 135, 1.42], ["round", 156, 1.415], ["round", 180, 1.415]],
 };
 const PORTLY: Neckline = {
   neckZ: -0.065,
@@ -102,17 +105,19 @@ function blazerCollar(skin: Skin, layers: Layers, kinds: number, { fold, edge }:
   return lay(kinds, ROLE.SHIRT, [rowOver(rolls, LAYER.tuck), ...layers.lay(seats, off, OVER), rowOver(edges, LAYER.tuck)], { coarseSides: COARSE_BLAZER, coarseRings: [1, 3] });
 }
 
+const necklineOf = (build: number): Neckline => (build === BUILD.WOMAN ? WOMAN : build === BUILD.PORTLY ? PORTLY : MAN);
+
 /** What a suit has about the neck of build `build`, whose body as the suit hangs on it is `hung`. */
 export function suitNeck(build: number, hung: Fit): Shell[] {
-  const line = build === BUILD.WOMAN ? WOMAN : build === BUILD.PORTLY ? PORTLY : MAN;
+  const line = necklineOf(build);
   const skin = new Skin(hung, line.neckZ);
   const kinds = build | SUITED;
   const layers = new Layers(hung);
   return [shirtFront(skin, layers, kinds, build === BUILD.WOMAN ? WOMAN_V_HEIGHTS : V_HEIGHTS), shirtCollar(skin, layers, kinds, line), blazerCollar(skin, layers, kinds, line)];
 }
 
-/** The outline of the lapels on a body as the suit hangs on it, from the button up round the notch to the shoulder: (x, y) m on the man at rest, his left, where the cloth's marks are painted. */
-export function lapelOutline(hung: Fit): (readonly [x: number, y: number])[] {
+/** The outline of the lapels on build `build` as the suit hangs on it (`hung`), from the button up round the notch to the shoulder: (x, y) m on the man at rest, his left, where the cloth's marks are painted. */
+export function lapelOutline(build: number, hung: Fit): (readonly [x: number, y: number])[] {
   const skin = new Skin(hung, 0);
-  return LAPEL_EDGE.map((aim) => skin.seat(aim).mark);
+  return necklineOf(build).edge.slice(0, LAPEL_EDGE.length).map((aim) => skin.seat(aim).mark);
 }
