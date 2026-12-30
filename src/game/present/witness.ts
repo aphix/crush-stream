@@ -7,11 +7,11 @@ import * as THREE from "three";
 const WITNESS_PAD = 1.5;
 
 /**
- * How far (m) an effect's particles get from where they are spawned, for `Witness.sees`: sparks fly ≤ 4.6 m/s for
- * 0.63 s; debris ≤ 13 m/s over a 1.2 s hop; glass dots ≤ 5.5 m/s sideways for 2.2 s, shards riding the car; smoke
+ * How far (m) an effect's particles get from where they are spawned, for `Witness.sees`: sparks fly ≤ 6.6 m/s for
+ * 0.63 s, most of them under 3; debris ≤ 13 m/s over a 1.2 s hop; glass dots ≤ 5.5 m/s sideways for 2.2 s, shards riding the car; smoke
  * rises ≤ 2.2 m/s for 1.7 s and drifts (`engine-fx.ts`).
  */
-export const FX_REACH = { sparks: 4, debris: 14, glass: 12, smoke: 6 } as const;
+export const FX_REACH = { sparks: 5, debris: 14, glass: 12, smoke: 6 } as const;
 
 /**
  * "Could the camera be witnessing this?" The one broad test behind every cosmetic skip (docs/ARCHITECTURE.md,

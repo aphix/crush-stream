@@ -4,9 +4,11 @@ import "../kernel/rapier-node.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { CAR_HIT } from "../present/hit-foot.ts";
+import { WHEEL_PUFF } from "../present/engine-fx.ts";
+import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
 import { SURFACE_IDS } from "../world/catalog.ts";
 import { Ground, setGround } from "../world/ground.ts";
-import { C_SURF } from "../world/surfaces.ts";
+import { C_SURF, HIT_SIZE } from "../world/surfaces.ts";
 import type { CrashEngine } from "./engine.ts";
 import { bootEngine, stubBrowser } from "./engine-headless.test-util.ts";
 
@@ -198,11 +200,74 @@ describe("given a car sliding on flat ground and on a road 10 m up", () => {
     Object.defineProperty(net, "role", { value: "client", configurable: true, writable: true });
     try {
       standCar(0).wheelsDown = 0;
-      engine["wheelFrame"](FRAME, FRAME, null);
+      engine["wheelFrame"](FRAME, null);
       const { surface } = engine["cine"].marks.wheels;
       expect([surface[0], surface[1], surface[2], surface[3]], "what its wheels stand on (0: asphalt, 255: nothing)").toEqual([0, 0, 0, 0]);
     } finally {
       Object.defineProperty(net, "role", { value: role, configurable: true, writable: true });
     }
   });
+});
+
+describe("given a car rolling straight with no wheel slipping", () => {
+  const PACES = [
+    { it: "when it goes 18 m/s over dirt, then its rear wheels alone raise dust", surface: "dirt", snow: 0, speed: 18, expected: WHEEL_PUFF.dust },
+    { it: "when it goes 18 m/s over sand, then its rear wheels alone raise dust", surface: "sand", snow: 0, speed: 18, expected: WHEEL_PUFF.dust },
+    { it: "when it goes 5 m/s over dirt, then it raises nothing", surface: "dirt", snow: 0, speed: 5, expected: null },
+    { it: "when it goes 18 m/s over dry asphalt, then it raises nothing", surface: "asphalt", snow: 0, speed: 18, expected: null },
+    { it: "when it goes 18 m/s over asphalt under snow, then its rear wheels alone raise powder", surface: "asphalt", snow: 1, speed: 18, expected: WHEEL_PUFF.powder },
+  ] as const;
+  for (const pace of PACES) {
+    // mutation: sed -i 's/^const DUST_PACE = { from: 6, full: 20 }/const DUST_PACE = { from: 600, full: 700 }/; s/^const POWDER_PACE = { from: 4, full: 15 }/const POWDER_PACE = { from: 1, full: 1 }/; s/ && (powder || DUSTY\[surface\] === true)//' src/game/present/engine-cine.ts
+    it(pace.it, () => {
+      const car = standCar(0);
+      const { marks, tyreSmoke } = engine["cine"];
+      vi.spyOn(engine["witness"], "sees").mockReturnValue(true);
+      const looks: (typeof WHEEL_PUFF)[keyof typeof WHEEL_PUFF][] = [];
+      vi.spyOn(tyreSmoke, "emitAt").mockImplementation((_at, _inherit, _count, look) => void looks.push(look));
+      for (let wheel = 0; wheel < 4; wheel++) car.wheelHit[wheel * HIT_SIZE + C_SURF] = SURFACE_IDS.indexOf(pace.surface);
+      const cars = [car];
+      MATERIAL_SNOW.value = pace.snow;
+      try {
+        marks.update(cars, FRAME);
+        car.group.position.z += pace.speed * FRAME;
+        marks.update(cars, FRAME);
+        engine["cine"]["emitSlipFx"](1, 1, 1);
+      } finally {
+        MATERIAL_SNOW.value = 0;
+      }
+      expect(Math.hypot(marks.wheels.vx[2]!, marks.wheels.vz[2]!), "control: the wheels' speed (m/s)").toBeCloseTo(pace.speed, 1);
+      expect(looks, "wheels that raise something").toHaveLength(pace.expected === null ? 0 : 2);
+      for (const look of looks) expect(look, "what it raises").toBe(pace.expected);
+    });
+  }
+});
+
+describe("given a wreck whose dead engine smokes", () => {
+  const clocks = [
+    { it: "when the game runs at full speed for 2 s, then it lets a thread go about every 0.14 s", playing: true, scale: 1, least: 11, most: 15 },
+    { it: "when the game runs at a twentieth of the speed for 2 s, then no thread or one is let go: slow motion piles no smoke up", playing: true, scale: 0.05, least: 0, most: 1 },
+    { it: "when the game is paused for 2 s, then no thread is let go", playing: false, scale: 1, least: 0, most: 0 },
+  ] as const;
+  for (const clock of clocks) {
+    // mutation: sed -i 's/(this.deadSmokeAcc\[i\] ?? 0) + fxDt/(this.deadSmokeAcc[i] ?? 0) + wallDt/' src/game/engine/engine.ts
+    it(clock.it, () => {
+      vi.spyOn(engine["witness"], "sees").mockReturnValue(true);
+      const wisp = vi.spyOn(engine["smoke"], "wisp");
+      standCar(0).disable();
+      const smokers = engine["live"]().filter((car) => !car.deform.drivetrainAlive).length;
+      Object.assign(engine["clock"], { timeScale: clock.scale, targetScale: clock.scale, userTimeScale: clock.scale });
+      engine["deadSmokeAcc"].length = 0;
+      engine.playing = clock.playing;
+      try {
+        engine.advance(2, { frameDt: FRAME });
+      } finally {
+        engine.playing = true;
+        Object.assign(engine["clock"], { timeScale: 1, targetScale: 1, userTimeScale: null });
+      }
+      expect(smokers, "control: dead engines").toBeGreaterThan(0);
+      expect(wisp.mock.calls.length / smokers, "threads an engine").toBeGreaterThanOrEqual(clock.least);
+      expect(wisp.mock.calls.length / smokers, "threads an engine").toBeLessThanOrEqual(clock.most);
+    });
+  }
 });

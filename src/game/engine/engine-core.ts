@@ -8,6 +8,7 @@ import type { RendererKind } from "../kernel/renderer-kind.ts";
 import { DeformableCar } from "../vehicle/car.ts";
 import type { CarPaint } from "../vehicle/car-core.ts";
 import { FLIPPED_UP_Y } from "../vehicle/constants.ts";
+import { DEAD_PUFF_S, SMOKE_PUFF_HZ } from "./constants.ts";
 import { applyCarFinish, finishForTier } from "../vehicle/car-finish.ts";
 import { WheelBatch } from "../vehicle/wheel-batch.ts";
 import { COMPACTOR, CompactorRig } from "../scenes/compactor.ts";
@@ -876,8 +877,8 @@ export abstract class EngineCore {
     // A wall hit's contact is the car's own origin (the crash cam's point); its effects start at the bumper.
     _fxAt.copy(contact);
     if (source.wall) _fxAt.y += WALL_FX_UP;
-    this.debris.burst(_fxAt, normal, Math.min(90, 28 + impulse * 0.9) * this.fxDensity);
     this.sparks.poof(_fxAt, normal, Math.min(90, 36 + impulse * 1.1) * this.fxDensity, Math.min(90, 36 + impulse * 1.1));
+    this.debris.burst(_fxAt, normal, Math.min(90, 28 + impulse * 0.9) * this.fxDensity);
     const src =
       this.nearestCar(contact);
     this.smoke.plume(_fxAt, src.velocity, Math.max(8, (14 * this.fxDensity) | 0));
@@ -992,24 +993,24 @@ export abstract class EngineCore {
     this.smokeUntil[i] = Math.max(this.smokeUntil[i] ?? 0, until);
   }
 
-  protected puffDeadEngine(car: DeformableCar): void {
+  protected puffDeadEngine(car: DeformableCar, every = DEAD_PUFF_S): void {
     const m = car.deform.massWorld("engineL");
     _v.copy(m);
     _v.y = Math.max(bornFloor(m, 0.35), m.y);
-    if (this.witness.sees(_v, FX_REACH.smoke)) this.smoke.wisp(_v, car.velocity);
+    if (this.witness.sees(_v, FX_REACH.smoke)) this.smoke.wisp(_v, car.velocity, every);
   }
 
   protected puffEngine(car: DeformableCar): void {
     if (!car.crashed || !car.deform.massActive) return;
     if (car.deform.drivetrainAlive && car.deform.partCompression("bonnet") < 0.08) return;
-    const n = Math.max(2, (4 * this.fxDensity) | 0);
+    const n = Math.max(1, (2 * this.fxDensity) | 0);
     for (let k = 0; k < ENGINE_MASSES.length; k++) {
       const m = car.deform.massWorld(ENGINE_MASSES[k]!);
       _v.copy(m);
       const ground = bornFloor(m, 0);
       // A wreck on its wheels billows from the road under its engine; one on its roof or side, on another car or in the air, from the engine itself.
       if (car.group.matrixWorld.elements[5]! >= FLIPPED_UP_Y && car.group.position.y - ground < OFF_ROAD_M) _v.y = ground + 0.12;
-      if (this.witness.sees(_v, FX_REACH.smoke)) this.smoke.plume(_v, car.velocity, n);
+      if (this.witness.sees(_v, FX_REACH.smoke)) this.smoke.plume(_v, car.velocity, n, 1 / SMOKE_PUFF_HZ);
     }
   }
   /** The orbit paces the piston loop: turning, untouched by the user, and visibly moving. */

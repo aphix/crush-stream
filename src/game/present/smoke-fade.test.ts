@@ -30,7 +30,7 @@ const at = new THREE.Vector3();
 type Smoke = { name: string; system: TireSmokeSystem };
 const SMOKES: readonly Smoke[] = [
   { name: "crash smoke", system: new TireSmokeSystem(new THREE.Scene()) },
-  { name: "tire smoke and dust", system: new TireSmokeSystem(new THREE.Scene(), 360, true) },
+  { name: "tire smoke and dust", system: new TireSmokeSystem(new THREE.Scene(), 360) },
 ];
 
 function materialOf(system: TireSmokeSystem): THREE.MeshBasicMaterial {
@@ -43,7 +43,7 @@ function materialOf(system: TireSmokeSystem): THREE.MeshBasicMaterial {
 function webglShare(system: TireSmokeSystem, depth: number): number {
   const shader = { vertexShader: THREE.ShaderLib.basic.vertexShader, fragmentShader: "", uniforms: {} };
   Reflect.apply(materialOf(system).onBeforeCompile, materialOf(system), [shader, null]);
-  const written = /#include <project_vertex>\s*vColor\.a \*= smoothstep\(([\d.]+), ([\d.]+), -mvPosition\.z\);/.exec(shader.vertexShader);
+  const written = /#include <project_vertex>\s*vColor\.a \*= puffFade \* smoothstep\(([\d.]+), ([\d.]+), -mvPosition\.z\);/.exec(shader.vertexShader);
   must(written, "the fade, after the corner's place in the view");
   return THREE.MathUtils.smoothstep(depth, Number(written[1]), Number(written[2]));
 }
@@ -53,7 +53,7 @@ function webgpuShare(system: TireSmokeSystem, depth: number): number {
   const node = new MeshBasicNodeMaterial();
   applyNodePatches(materialOf(system), node);
   must(node.opacityNode, "the puffs' opacity");
-  return Number(valueOf(node.opacityNode, (asked) => (asked === positionView ? [0, 0, -depth] : asked === materialOpacity ? 1 : undefined)));
+  return Number(valueOf(node.opacityNode, (asked) => (asked === positionView ? [0, 0, -depth] : asked === materialOpacity || asked.type === "AttributeNode" ? 1 : undefined)));
 }
 
 const RENDERERS = [
@@ -115,7 +115,7 @@ for (const { renderer, share } of RENDERERS) {
 }
 
 describe("given the smoke on the WebGPU path", () => {
-  // mutation: sed -i 's/varying(smoothstep(SMOKE_FADE.gone, SMOKE_FADE.whole, positionView.z.negate()))/varying(smoothstep(SMOKE_FADE.gone, SMOKE_FADE.whole, positionView.z))/' src/game/present/smoke-nodes.ts
+  // mutation: sed -i 's/SMOKE_FADE.whole, positionView.z.negate()/SMOKE_FADE.whole, positionView.z/' src/game/present/smoke-nodes.ts
   it("when its shader is built for the native pass and the upscaler's, then the fade is worked out a corner from the view's own depth, inside WebGPU's limits", () => {
     for (const renderer of [shaderRenderer(element()), upscalerRenderer()]) {
       const system = plume();
@@ -123,6 +123,7 @@ describe("given the smoke on the WebGPU path", () => {
       applyNodePatches(materialOf(system), node);
       const built = buildShader(renderer, system["mesh"], node);
       expect(built.vertex, "the fade in the vertex stage").toMatch(/smoothstep\( 2\.5, 4\.0, \( ?- ?[^)]*\.z ?\) \)/);
+      expect(built.vertex, "each puff's own thickness, in the vertex stage").toContain("puffFade");
       expect(built.fragment, "none in the fragment stage").not.toContain("smoothstep");
       expect(vertexAttributes(built), "vertex attributes").toBeLessThanOrEqual(16);
       expect(interstage(built).outputs, "varyings").toBeLessThanOrEqual(16);

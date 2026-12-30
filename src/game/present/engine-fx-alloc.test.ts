@@ -40,7 +40,6 @@ afterAll(() => {
 function makePools(): Pools {
   const scene = new THREE.Scene();
   const pools = { debris: new DebrisSystem(scene), sparks: new SparkSystem(scene), glass: new GlassDotSystem(scene), fountain: new FountainSystem(scene), smoke: new TireSmokeSystem(scene) };
-  pools.sparks.streaked = true;
   for (let j = 0; j < JETS; j++) pools.fountain.jet(j * 3 - 10, 0, 5, 0, 1000);
   return pools;
 }
@@ -50,7 +49,7 @@ function frame(p: Pools, f: number): void {
   if (f % 90 === 0) p.debris.burst(ORIGIN, UP, 40);
   p.debris.update(STEP);
   if (f % 60 === 0) p.sparks.poof(ORIGIN, UP, 48, 48);
-  p.sparks.update(STEP);
+  p.sparks.update(STEP, CAMERA);
   if (f % 100 === 0) p.glass.burst(ORIGIN, STILL, 40);
   p.glass.update(STEP);
   p.fountain.update(STEP);

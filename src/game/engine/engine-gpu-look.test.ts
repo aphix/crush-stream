@@ -77,9 +77,9 @@ describe("given a page booting with WebGPU into the open world, whose first fram
     providePointQuads();
     const veil = element();
     let opening: { missing: string[]; veil: string; seconds: number } | null = null;
-    /** The pools that hide themselves while empty: the quads of the sparks, the glass dots and the fountains, and the sparks' streaks. */
-    const pools = (e: CrashEngine): (THREE.LineSegments | THREE.Mesh)[] => [e["sparks"]["quads"]!, e["glassDots"]["quads"]!, e["fountains"].jets["quads"]!, e["sparks"]["streaks"]];
-    const drawsSome = ({ visible, geometry }: THREE.LineSegments | THREE.Mesh): boolean => visible && (geometry instanceof THREE.InstancedBufferGeometry ? geometry.instanceCount : geometry.drawRange.count) > 0;
+    /** The pools that hide themselves while empty: the sparks, the glass flakes and the debris, and the quads of the fountains. */
+    const pools = (e: CrashEngine): THREE.Mesh[] => [e["sparks"]["mesh"], e["glassDots"]["mesh"], e["debris"]["mesh"], e["fountains"].jets["quads"]!];
+    const drawsSome = (pool: THREE.Mesh): boolean => pool.visible && (pool instanceof THREE.InstancedMesh ? pool.count : pool.geometry instanceof THREE.InstancedBufferGeometry ? pool.geometry.instanceCount : pool.geometry.drawRange.count) > 0;
     let atCompile: boolean[] = [];
     const atPrime: boolean[] = [];
     let engine: CrashEngine | null = null;

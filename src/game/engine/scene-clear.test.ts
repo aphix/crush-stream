@@ -80,7 +80,7 @@ function rig(): Rig {
   const glassDots = new GlassDotSystem(scene);
   const smoke = new TireSmokeSystem(scene);
   const ragdolls = new RagdollSystem(scene, () => {}, () => {});
-  const tyreSmoke = new TireSmokeSystem(scene, 360, true);
+  const tyreSmoke = new TireSmokeSystem(scene, 360);
   Reflect.deleteProperty(globalThis, "document");
   const rangeRun = new RangeRun();
   const marks = new SkidMarks(MAX_CARS);

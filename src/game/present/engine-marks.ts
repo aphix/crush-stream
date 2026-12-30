@@ -327,7 +327,6 @@ export class SkidMarks {
   /** Fades the map still needs before it holds no ink: 0 after a full wipe, `FADES_TO_EMPTY` after each stamp draw. */
   private fadesOwed = 0;
   private needsClear = true;
-  private any = false;
   /** A phone's map stops at `PHONE_MAP_SIZE`: set once, before the first `setResolution`. */
   phone = false;
 
@@ -456,7 +455,6 @@ export class SkidMarks {
     this.wheels.slip.fill(0);
     this.wheels.scrape.fill(0);
     this.wheels.surface.fill(255);
-    this.any = false;
   }
 
   /**
@@ -483,7 +481,6 @@ export class SkidMarks {
     const n = Math.min(cars.length, this.maxCars);
     const { slick } = activeGround();
     const snow = MATERIAL_SNOW.value;
-    let any = false;
     for (let c = 0; c < n; c++) {
       const car = cars[c]!;
       const v = car.velocity;
@@ -555,7 +552,6 @@ export class SkidMarks {
           this.joinedWidth[this.wheels.slip.length + s] = 0;
           this.fine.lift(s);
         }
-        if (slip > MARK_SLIP) any = true;
         this.lastAt[s * 2] = x;
         this.lastAt[s * 2 + 1] = z;
         w.px[s] = x;
@@ -566,7 +562,6 @@ export class SkidMarks {
         this.hasPrev[s] = jump ? 0 : 1;
       }
     }
-    this.any = any;
   }
 
   /** Wheel slot `s` rolls on through snow to (x, z); `last`: its car's other wheel has gone before it. */
@@ -679,11 +674,6 @@ export class SkidMarks {
       f[FP.side] = (foot & 1) === 1 ? 1 : -1;
       this.print(KIND.shoe);
     }
-  }
-
-  /** True when any wheel slipped this frame (`wheels` holds the detail). */
-  get slipping(): boolean {
-    return this.any;
   }
 
   /** Re-target the mark map to a world rect (a race track's bounds); the next flush wipes it. */
