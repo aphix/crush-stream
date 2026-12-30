@@ -101,8 +101,8 @@ export class TowTruck {
   phase: number = TOW.home;
   /** The car it fetches, -1 for none. */
   target = -1;
-  /** The space it was sent to for that one: it makes for another once it has found the street shut. */
-  private goal = -1;
+  /** It has turned back on its way to that one: no way led round what shut the street, often that very car. */
+  private hasTurnedBack = false;
   private handle: DrivenCar | null = null;
   private cable = -1;
   private byNose = true;
@@ -191,10 +191,11 @@ export class TowTruck {
       if (x > GARAGE_DOOR.x + BEND + 1) this.comeFor(this.next());
       else if (this.points === 0 && this.desk.door() === 1) this.layOut();
     } else if (this.phase === TOW.coming) {
-      const spot = this.fleet.spotOf(handle.index);
+      const isTurning = this.driver.back.isBusy(handle.index);
+      if (isTurning) this.hasTurnedBack = true;
       // Not as it goes by on the other side: from there it is a long way round at a tow's pace. But one that has turned back before a car it cannot get round has it behind it now.
-      const isItsWay = handle.arrived || spot !== this.goal || detCos(handle.car.yaw - this.context.spots.yaw[spot]!) > 0.7;
-      if (isItsWay && this.isPast(x, z, handle.car.yaw, handle.arrived)) this.begin(TOW.hooks, true);
+      const isItsWay = handle.arrived || this.hasTurnedBack || detCos(handle.car.yaw - this.context.spots.yaw[this.fleet.spotOf(handle.index)]!) > 0.7;
+      if (isItsWay && !isTurning && this.isPast(x, z, handle.car.yaw, handle.arrived)) this.begin(TOW.hooks, true);
       else if (handle.arrived || this.seconds - this.since > WAY_SECONDS) this.letGo(LEFT_FOR);
     } else if (this.phase === TOW.hooks) this.hook(handle);
     else if (this.phase === TOW.homing) this.goHome(handle);
@@ -233,8 +234,8 @@ export class TowTruck {
         this.x[id] = x;
         this.z[id] = z;
       }
-      // One held up with a driver at its wheel is no stray to whoever looks at it.
-      if (this.reported[id] === 0 && (isWreck(cars[id]!) || this.fleet.handleAt(id) === null) && this.desk.isReported(x, z)) this.reported[id] = 1;
+      // Not the one the truck is after, on its hook maybe, nor a sound one the traffic has a driver for: he drives on, or back to a space, by himself.
+      if (id !== this.target && this.reported[id] === 0 && (isWreck(cars[id]!) || this.fleet.spotOf(id) < 0) && this.desk.isReported(x, z)) this.reported[id] = 1;
     }
   }
 
@@ -316,10 +317,8 @@ export class TowTruck {
       return;
     }
     const { car, arrived } = this.handle!;
-    this.goal = this.fleet.spotOf(this.handle!.index);
-    if (this.isPast(car.group.position.x, car.group.position.z, car.yaw, arrived)) return;
-    this.goal = this.spotPast(id);
-    if (!this.fleet.redirect(this.handle!, this.goal)) this.letGo(LEFT_FOR);
+    this.hasTurnedBack = false;
+    if (!this.isPast(car.group.position.x, car.group.position.z, car.yaw, arrived) && !this.fleet.redirect(this.handle!, this.spotPast(id))) this.letGo(LEFT_FOR);
   }
 
   /** The space in which the truck stands with car `id`, the one it is after, behind it, nearest: a free one, or it would stop behind whoever stands there; with none free any. */
