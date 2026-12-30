@@ -2,7 +2,7 @@
 /**
  * Pull what players sent from the game (benchmark cards, JSON captures, flagged replay clips, quick reports) down from the server.
  *
- *   SUBMISSIONS_OWNER_TOKEN=<token> node scripts/fetch-submissions.mjs <app url> [--kind bench|capture|flag|report] [--limit 50] [--id XXXX-XXXX] [--out dir] [--phases] [--series] [--frames] [--ab]
+ *   SUBMISSIONS_OWNER_TOKEN=<token> node scripts/fetch-submissions.mjs <app url> [--kind bench|capture|flag|report|moment] [--limit 50] [--id XXXX-XXXX] [--out dir] [--phases] [--series] [--frames] [--ab]
  *   node scripts/fetch-submissions.mjs --pair <loop session A> <loop session B> [--cycle 1] [--out dir]   two runs' saved cards side by side, map by map; no server, no token (with an app url it fetches first)
  *
  * `<app url>` is where the game is served, e.g. https://example.org/crush/ . Each submission is saved as `<out>/<receipt id>.json` (default
@@ -21,7 +21,8 @@ const PHASE_NAMES = ["drive", "plan", "integrate", "wreck", "pairs", "structure"
 
 const RECEIPT = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
 const REPORT = "report";
-const KINDS = ["bench", "capture", "flag", REPORT];
+const MOMENT = "moment";
+const KINDS = ["bench", "capture", "flag", REPORT, MOMENT];
 /** The server paces reads per address (a burst of 30, then one a second): a 429 is waited out, not an error. */
 const RETRY_429_MS = 1_500;
 const RETRY_429_MAX = 20;
@@ -418,7 +419,7 @@ export async function fetchSubmissions(options) {
     }
     const one = await get(`${api}?id=${receipt}`, token, fetchImpl, pause);
     await writeFile(file, `${JSON.stringify(one, null, 1)}\n`);
-    if (one.kind === REPORT) await writeFile(path.join(out, `${receipt}.jpg`), Buffer.from(one.submission.payload.picture.split(",")[1] ?? "", "base64"));
+    if (one.kind === REPORT || one.kind === MOMENT) await writeFile(path.join(out, `${receipt}.jpg`), Buffer.from(one.submission.payload.picture.split(",")[1] ?? "", "base64"));
     saved.push(receipt);
     const result = one.submission?.payload?.result;
     const look = one.kind === "bench" ? qualityLook(result?.settings, result?.device?.userAgent) || qualityLook(one.submission?.settings) : "";
