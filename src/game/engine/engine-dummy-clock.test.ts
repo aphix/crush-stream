@@ -14,14 +14,15 @@ const WALKED = 40;
 /** The other cars wait this far off (m), out of his way. */
 const PARKED_AT = 40;
 
-/** Car 0's driver leaves it straight up at `up` m/s from 3 m; no camera follows him. */
-function throwDriver(engine: CrashEngine, up: number): void {
+/** Car 0's driver leaves it straight up at `up` m/s from 3 m; no camera follows him. `asPlayer`: he is the player's own to walk, as in the open world. */
+function throwDriver(engine: CrashEngine, up: number, asPlayer = false): void {
   const cars = engine["live"]();
   const e = blankEjection();
   e.pos.copy(cars[0]!.group.position).setY(3);
   e.rel.set(0, up, 0);
   e.dir.set(0, 1, 0);
-  engine["ragdolls"].launch(e, cars, false);
+  if (asPlayer) engine["ragdolls"].ejectWalker(e, cars);
+  else engine["ragdolls"].launch(e, cars, false);
 }
 
 const slowFrame = (engine: CrashEngine): void => engine.advance(SLOW_FRAME, { frameDt: SLOW_FRAME });
@@ -38,8 +39,8 @@ function onCutFrames<T>(engine: CrashEngine, act: () => T): T {
 }
 
 /** Over `WATCHED` slow frames: the seconds the drawn cars moved, those the thrown man's own world gave him, those of its solver's steps, and those the pacer gave up. */
-function watchFlight(engine: CrashEngine): { cars: number; his: number; solver: number; lost: number } {
-  throwDriver(engine, 8);
+function watchFlight(engine: CrashEngine, asPlayer = false): { cars: number; his: number; solver: number; lost: number } {
+  throwDriver(engine, 8, asPlayer);
   slowFrame(engine);
   const ragdolls = engine["ragdolls"];
   const him = ragdolls["dolls"].find((doll) => doll.live)!;
@@ -91,12 +92,17 @@ describe("given the real engine's fleet on a machine whose frames are slow", () 
   });
   afterAll(() => rig.dispose());
 
-  it("when a driver is thrown high and every frame is too dear and gives up part of its time, then he flies on for the seconds the cars moved, not for the frames' own", () => {
-    const { cars, his, solver, lost } = onCutFrames(rig.engine, () => watchFlight(rig.engine));
-    expect(lost, "seconds the pacer gave up").toBeGreaterThan(cars / 4);
-    expect(his, "seconds he aged").toBeCloseTo(cars, 6);
-    expect(Math.abs(solver - cars), "his solver's seconds off the cars'").toBeLessThan(STEP);
-  });
+  for (const { who, asPlayer } of [
+    { who: "a driver", asPlayer: false },
+    { who: "the player himself", asPlayer: true },
+  ]) {
+    it(`when ${who} is thrown high and every frame is too dear and gives up part of its time, then he flies on for the seconds the cars moved, not for the frames' own`, () => {
+      const { cars, his, solver, lost } = onCutFrames(rig.engine, () => watchFlight(rig.engine, asPlayer));
+      expect(lost, "seconds the pacer gave up").toBeGreaterThan(cars / 4);
+      expect(his, "seconds he aged").toBeCloseTo(cars, 6);
+      expect(Math.abs(solver - cars), "his solver's seconds off the cars'").toBeLessThan(STEP);
+    });
+  }
 
   it("when a driver is thrown high and no frame gives anything up, then he flies for the frames' own seconds, as the cars do", () => {
     const { cars, his, solver, lost } = watchFlight(rig.engine);
