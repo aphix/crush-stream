@@ -440,6 +440,7 @@ export class CrashEngine extends EngineGarage {
     cityHas: (x, z) => this.openWorld.litterAt(x, z, SAME_THING, _lying),
     carUnder: (x, y, z) => this.carUnder(x, y, z),
     carAt: (car) => this.live()[car]?.group.position ?? null,
+    floor: () => this.drawnFloor,
   });
   /** What the other players hold, throw and put down. */
   private readonly remoteHands = new RemoteHands({
@@ -1254,6 +1255,7 @@ export class CrashEngine extends EngineGarage {
       },
       makeServices: (litter, isLifted) => {
         const pieces = new LitterArt(litter, isLifted);
+        pieces.floor = this.drawnFloor;
         const shells = new ServiceShells();
         const roller = new RollerDoor();
         this.scene.add(pieces.mesh, shells.waiting, roller.mesh);
@@ -1602,6 +1604,7 @@ export class CrashEngine extends EngineGarage {
         this.ragdolls.setCourse(track, placed, art.props, arm);
         art.props?.pressInto(this.cine.marks.props);
         this.drawnFloor = track.id === OPENWORLD_ID ? new DrawnFloor(art.sceneryPlaced, openWorldGeometry(LAYOUT)) : null;
+        if (art.props) art.props.floor = this.drawnFloor;
         return art;
       },
       retireArt: (art) => {
@@ -2403,7 +2406,7 @@ export class CrashEngine extends EngineGarage {
       this.view.trauma = Math.max(0, this.view.trauma - wallDt * SHAKE_DECAY_PER_S);
       if (this.barrierUp) this.barrier.step(simDt);
       const fxDt = simDt;
-      this.debris.floor = this.glassDots.floor = this.showOpenWorld ? this.drawnFloor : null;
+      this.debris.floor = this.glassDots.floor = this.ragdolls.drawnFloor = this.showOpenWorld ? this.drawnFloor : null;
       // The bits land on the ground and the cars' tops of the world this frame stepped, the replay's while a clip plays (`landOn`).
       armTops(this.highlights.surfaces ?? this.world.surfaces);
       lapPart(PART.rest);

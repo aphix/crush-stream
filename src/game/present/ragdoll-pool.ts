@@ -16,6 +16,10 @@ import { type DriverLook, driverLook, ownLook, statureOf } from "./driver-look.t
 import type { PersonPick } from "../match/look-data.ts";
 import type { SprayBitmap } from "./spray.ts";
 import { Purses } from "./ragdoll-purse.ts";
+import type { DrawnFloor } from "./civilian-pose.ts";
+import { askStreet, LIFTED, POINT } from "./street-lift.ts";
+import { TORSO_HEIGHT } from "./walker-floor.ts";
+import { HOVER } from "./walker-rocker.ts";
 import { type PropDraw, PropBodies } from "./ragdoll-props.ts";
 import { BoxPile } from "./ragdoll-boxes.ts";
 import { CarProxies, PROP_BAND_HIGH, PROP_BAND_LOW } from "./ragdoll-cars.ts";
@@ -46,6 +50,7 @@ const _qb = new THREE.Quaternion();
 const _qx = new THREE.Quaternion();
 const _arm = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI);
 const _p = new THREE.Vector3();
+const _half = new THREE.Vector3();
 const _s = new THREE.Vector3();
 const _r = new THREE.Vector3();
 const _v = { x: 0, y: 0, z: 0 };
@@ -224,6 +229,8 @@ export abstract class RagdollPool {
   readonly traffic: PostTraffic = { messages: 0, bytes: 0 };
   /** Where this run's dummies are, chosen at its first throw or knock (`pick`): this thread's world or the worker's. Null: not yet. */
   protected mode: "inline" | "remote" | null = null;
+  /** How high the city's street is drawn over the ground the bodies lie on, null where it is drawn as it is; set by the engine. */
+  drawnFloor: DrawnFloor | null = null;
   /** The course's props as drawn (`setCourse`): where the worker's world has them, `adopt` places them. */
   protected tumble: PropDraw | null = null;
   /** How each throw sent to the worker is dressed, until the worker says which slot it took (`adopt`). */
@@ -506,6 +513,43 @@ export abstract class RagdollPool {
       this.mesh.pose(s, k, _p, _q);
     }
     this.mesh.sizeAbout(s, cur[0]!, cur[1]!, cur[2]!);
+    this.standOnStreet(s, d);
+  }
+
+  /** Slot `s` is drawn as much higher as his lowest point lacks to the street as drawn: his planted soles' while he is on his feet (between two treads as his torso is), else that of any part of him. */
+  private standOnStreet(s: number, { cur, size }: Doll): void {
+    const { drawnFloor, mesh } = this;
+    POINT[LIFTED] = 0;
+    if (drawnFloor !== null) {
+      const walker = this.walkers[s]!;
+      if (walker.active && walker.state === "stand") {
+        const { level, rise } = walker.floor;
+        POINT[0] = cur[0]!;
+        POINT[1] = Math.max(level - rise, Math.min(level, cur[1]! - TORSO_HEIGHT * size)) + HOVER * size;
+        POINT[2] = cur[2]!;
+        askStreet(drawnFloor);
+      } else {
+        for (let k = 0; k < PARTS.length; k++) this.askPart(s, k, drawnFloor);
+      }
+    }
+    mesh.lift(s, POINT[LIFTED]!);
+  }
+
+  /** The street under the lowest corner of slot `s`'s part `k`. */
+  private askPart(s: number, k: number, floor: DrawnFloor): void {
+    this.mesh.partPose(s, k, _p, _q);
+    this.mesh.partHalf(s, k, _half);
+    _p.y -= this.mesh.raised(s);
+    const { x, y, z, w } = _q;
+    // The part's own axes' heights: the corner that is down along each.
+    if (x * y + w * z > 0) _half.x *= -1;
+    if (1 - 2 * (x * x + z * z) > 0) _half.y *= -1;
+    if (y * z - w * x > 0) _half.z *= -1;
+    _p.add(_half.applyQuaternion(_q));
+    POINT[0] = _p.x;
+    POINT[1] = _p.y;
+    POINT[2] = _p.z;
+    askStreet(floor);
   }
 
   /** The dummies' instanced mesh: what a press picks a dummy from (its instance is his pool slot). */

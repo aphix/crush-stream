@@ -80,7 +80,7 @@ export class OnFootRest {
     pose.x = _torso.x;
     pose.z = _torso.z;
     pose.yaw = ragdolls.walker.facing;
-    // Over the floor his walker stands on (a stoop, a bonnet and a crate are none of the street's) by what its soles hover: the sidewalk is drawn proud of the ground, and on the ground itself he would sink into it.
+    // Over the floor his walker stands on (a stoop, a bonnet and a crate are none of the street's) by what its soles hover, or he would hop as the one takes the other's place; both are drawn up on the street from there.
     pose.feetY = ragdolls.walker.floor.level + HOVER;
   }
 

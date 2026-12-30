@@ -256,7 +256,7 @@ export abstract class RagdollStepper extends RagdollPool {
       if (this.hosted) continue;
       this.draw(s, d);
     }
-    if (!this.hosted) this.purses?.pose(this.alpha);
+    if (!this.hosted) this.purses?.pose(this.alpha, this.drawnFloor);
     this.props.advance(dt, this.step);
     this.props.pose(this.alpha);
     this.ropes.finish(dt, this.ropeReport.floats);
