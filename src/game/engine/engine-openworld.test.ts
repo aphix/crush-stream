@@ -19,7 +19,7 @@ import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
 import { launch, pooledCar } from "../contact/crash-scenarios.test-util.ts";
 import { INTERP_DELAY } from "../net/net-constants.ts";
 import { moonTurnAt } from "../present/day-cycle.ts";
-import { dressOfLook, dressOfRow } from "../present/civilian-dress.ts";
+import { dressOfRow } from "../present/civilian-dress.ts";
 import { STIMULUS, type CrowdGaze } from "../present/civilian-gaze.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import type { CrowdSight } from "../present/civilian-art.ts";
@@ -888,7 +888,7 @@ describe("given a 14-year-old suspect the police take down on the host, the eye 
     vi.spyOn(law["scene"], "takeStrikes").mockReturnValueOnce([felled(suspect, x, 0, z, 0, 1, blankStrike())]);
     law.throwTakedowns();
     const drawn: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
-    dressOfLook(poses.look[suspect]!, drawn);
+    dressOfRow(poses, suspect, drawn); // as the crowd's drawing dresses her: what she put on for the weather too
     expect(harness.thrown.length, "ragdolls thrown").toBe(1);
     expect(harness.thrown[0]!.guard, "the one thrown").toBe(suspect);
     expect(harness.looks[0]!.shirt, "her shirt").toBe(drawn.shirt);

@@ -278,8 +278,7 @@ function knitGain(v: DollVaryings, row: RowReader): Scalar {
   const { knit } = DOLL_LOOK;
   const flags = asNode(int(row(FLAGS_AT, v.slot).x.add(0.5)), "int");
   const over = v.print.y.sub(knit.fold);
-  const span = max(fwidth(v.print.y), 0.0001);
-  const dark = smoothstep(span.negate(), span, over).mul(float(1).sub(smoothstep(0, knit.reach, over)).mul(knit.shadow).add(1 - knit.crown));
+  const dark = smoothstep(-knit.soft, knit.soft, over).mul(float(1).sub(smoothstep(0, knit.reach, over)).mul(knit.shadow).add(1 - knit.crown));
   return asNode(select(v.role.equal(ROLE.HAIR).and(flags.bitAnd(CAPPED | PEAKED).equal(CAPPED)), float(1).sub(dark), float(1)), "float");
 }
 
