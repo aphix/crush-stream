@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
-import { LATTICE_HASH_GLSL, SNOW_HEIGHT_GLSL, SNOW_LOOK, SNOW_RELIEF, SNOW_SHADE, SNOW_SURFACE_GLSL } from "../vehicle/snow-relief.ts";
+import { SNOW_HEIGHT_GLSL, SNOW_LOOK, SNOW_RELIEF, SNOW_ROAD, SNOW_SHADE, SNOW_SURFACE_GLSL } from "../vehicle/snow-relief.ts";
 import { glslFloat } from "../vehicle/car-finish.ts";
 import { ACORN_LAMP } from "../world/street-kit.ts";
 import { readSnowTracks } from "./engine-marks.ts";
@@ -31,7 +31,7 @@ const FALLS_ON_SNOW = /* glsl */ `
   vec2 snowLamp = abs(snowTurns) < 1e-12 ? vec2(0.0) : snowGround * (inverse(snowPicture) * (0.5 - vMapUv));
   vec3 snowToward = normalize(vec3(snowLamp.x, ${glslFloat(SNOW_LAMP.height)}, snowLamp.y));
   float snowLit = min(${glslFloat(SNOW_LAMP.most)}, max(0.0, dot(normalize(vec3(-snowLies.x, 1.0, -snowLies.y)), snowToward)) / snowToward.y);
-  diffuseColor.rgb *= mix(1.0, snowLit * mix(1.0, ${glslFloat(SNOW_LAMP.packed)}, snowLies.w), snowLies.z) * snowShade;
+  diffuseColor.rgb *= mix(1.0, snowLit * mix(1.0, ${glslFloat(SNOW_LAMP.packed)}, snowLies.w) * (1.0 + snowGlint), snowLies.z) * snowShade;
 }`;
 
 /** The pools' materials: the game has one, every lamp's and lit shop front's. */
@@ -45,11 +45,13 @@ export function lampOnSnow<T extends THREE.MeshBasicMaterial>(material: T): T {
       if (!SNOW_LAMP_ON.value) return;
       shader.uniforms.materialSnow = MATERIAL_SNOW;
       shader.uniforms.snowRelief = SNOW_RELIEF;
+      shader.uniforms.snowRoad = SNOW_ROAD.lanes;
+      shader.uniforms.snowRoadWorn = SNOW_ROAD.worn;
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", "#include <common>\nvarying vec3 vSnowWorld;")
         .replace("#include <project_vertex>", "#include <project_vertex>\nvec4 snowWorld = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\nsnowWorld = instanceMatrix * snowWorld;\n#endif\nvSnowWorld = (modelMatrix * snowWorld).xyz;");
       shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", `#include <common>\nvarying vec3 vSnowWorld;\nuniform float materialSnow;\nuniform float snowRelief;${LATTICE_HASH_GLSL}${SNOW_HEIGHT_GLSL}${SNOW_SURFACE_GLSL}`)
+        .replace("#include <common>", `#include <common>\nvarying vec3 vSnowWorld;\nuniform float materialSnow;\nuniform float snowRelief;${SNOW_HEIGHT_GLSL}${SNOW_SURFACE_GLSL}`)
         .replace("#include <map_fragment>", `#include <map_fragment>${FALLS_ON_SNOW}`);
       readSnowTracks(shader);
     },

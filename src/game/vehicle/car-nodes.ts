@@ -267,7 +267,11 @@ function primerNodes(node: NodeMaterial): void {
   node.envNode = STREET.onCars;
   const look = carLookOf(node);
   const rank = look.beginPatch();
-  look.shared.primer = () => ({ candyW: primerWeights(look).candyW, creaseW: primerWeights(look).wear?.creaseW ?? float(0) });
+  look.shared.primer = () => {
+    const w = primerWeights(look);
+    const whole = float(1).sub(w.bareW).mul(float(1).sub(w.wellW)).mul(float(1).sub(w.cabinW));
+    return { candyW: w.candyW, creaseW: w.wear?.creaseW ?? float(0), holds: w.wear === null ? whole : whole.mul(float(1).sub(max(w.wear.dentW, w.wear.creaseW))) };
+  };
   const candy: { colour: Rgb | null } = { colour: null };
   look.add(look.mapColours, rank, (colour) => colour.mul(vec3(PAINT_COLOR_TONE.r, PAINT_COLOR_TONE.g, PAINT_COLOR_TONE.b)));
   look.add(look.colours, rank, (colour) => primerColour(primerWeights(look), candy)(colour));

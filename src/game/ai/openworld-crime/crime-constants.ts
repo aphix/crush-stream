@@ -39,6 +39,8 @@ export const COP_RUN_SPEED = 4.8;
 /** A cop sees a suspect within this many metres in a straight line and a runner at a red light within `RED_LIGHT_SIGHT`: the sidewalks' sight lines are short, and the city's walls hold the rest. */
 export const COP_SIGHT = 40;
 export const RED_LIGHT_SIGHT = 60;
+/** A cop who sees a wreck on his beat is on the phone for the tow truck this long (s), walking on. */
+export const COP_PHONE_SECONDS = 5;
 /** The player on foot is held by a cop within this many metres of him while he moves slower than this (m/s): standing, or creeping: the bust hold of a car held slow beside a chasing cop, on foot. */
 export const FOOT_HOLD_REACH = 3;
 export const FOOT_HOLD_SPEED = 1;

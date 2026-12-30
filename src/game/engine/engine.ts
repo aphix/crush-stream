@@ -33,6 +33,7 @@ import { FX_TIERS } from "../present/engine-post.ts";
 import { SKY_MODES } from "../present/sky-dome.ts";
 import { sceneryShare } from "./scenery-share.ts";
 import { CarFades } from "../present/car-fades.ts";
+import { CarSnow } from "../present/car-snow.ts";
 import { FadeDoors } from "../present/fade-doors.ts";
 import { AutoFx, deviceClass, gpuRenderer, type DeviceClass } from "../present/auto-fx.ts";
 import { PHONE_LEVEL } from "../present/car-detail.ts";
@@ -364,6 +365,7 @@ export class CrashEngine extends EngineGarage {
   private readonly riders: SeatRiders;
   readonly pace = new SimPacer(true);
   private readonly blend = new PoseBlend();
+  private readonly carSnow = new CarSnow(MAX_CARS);
   /** What a crashed car nobody drives rolls on: its drive's idle pedals (engine braking, the test world's IDLE). */
   private readonly wreckCoast = idleDrive();
   /** The car its player left on foot stands on its brakes, as a driver with his foot on the pedal does: no rule sees an empty seat. */
@@ -1020,11 +1022,12 @@ export class CrashEngine extends EngineGarage {
       },
       makeArt: (capacity) => {
         const desktop = this.deviceClass === "desktop";
-        const art = new CivilianArt(desktop ? NEAR_SLOTS.desktop : NEAR_SLOTS.phone, capacity, desktop ? DETAIL_SLOTS.desktop : DETAIL_SLOTS.phone);
+        const nearSlots = desktop ? NEAR_SLOTS.desktop : NEAR_SLOTS.phone;
+        const art = new CivilianArt(nearSlots, capacity, desktop ? DETAIL_SLOTS.desktop : DETAIL_SLOTS.phone);
         // Here a shot, a look and the hook find a drawn person by her chest: no ray skins her mesh for a hit nobody reads.
         for (const mesh of art.dummies) mesh.raycast = () => {};
         art.floor = this.drawnFloor;
-        art.steps = new CrowdSteps(capacity, this.cine.marks);
+        art.steps = new CrowdSteps(capacity, this.cine.marks, nearSlots);
         this.scene.add(art.group);
         this.queueWarm();
         return art;
@@ -1224,6 +1227,7 @@ export class CrashEngine extends EngineGarage {
         const shells = new ServiceShells();
         const roller = new RollerDoor();
         this.scene.add(pieces.mesh, shells.waiting, roller.mesh);
+        applyCarFinish(shells.waiting, finishForTier(this.cine.tier));
         this.queueWarm();
         return {
           update: (cars, carOf, eyeX, eyeZ, door, seconds, ambulance, loading) => {
@@ -2398,6 +2402,7 @@ export class CrashEngine extends EngineGarage {
     lapPart(PART.rest);
     const simRate = stepping ? this.clock.timeScale * this.cine.timeWarp : 0;
     this.view.drive.land.rate = simRate;
+    FIGURE_TIME.walk = stepping ? FIGURE_TIME.scale : 0;
     this.updateCamera(wallDt);
     lapPart(PART.camera);
     this.openWorld.mindsSetting = this.minds;
@@ -2484,8 +2489,9 @@ export class CrashEngine extends EngineGarage {
     if (reelDt !== null && reelDt <= MIN_SIM_DT) this.cine.marks.forget();
     const paced = reelDt === null && !this.net.client;
     this.cine.wheelFrame(wallDt, simDt, cars, paced ? this.pace.drawn : simDt, this.net.client && !replaying, !paced || this.pace.steps > 0, this.fxDensity, this.audioOn);
-    if (!replaying) this.cine.marks.walk(this.ragdolls.walkers);
+    if (!replaying) this.cine.marks.walk(this.ragdolls.walkers, this.ragdolls.pickMesh);
     this.cine.marks.lie(this.ragdolls.pickMesh, this.ragdolls.walkers, cars);
+    this.carSnow.frame(cars, simDt);
     lapPart(PART.fx);
     // A reel's cars keep the spatter they had: replays don't record it.
     if (!replaying) this.paintScratches.spatter(cars, this.cine.marks.wheels, simDt);

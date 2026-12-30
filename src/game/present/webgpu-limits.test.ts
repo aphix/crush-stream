@@ -79,7 +79,7 @@ function buildingOf(style: FacadeStyle): THREE.InstancedMesh {
   return mesh;
 }
 
-const meshesOf = (group: THREE.Group): THREE.Mesh[] => {
+const meshesOf = (group: THREE.Object3D): THREE.Mesh[] => {
   const found: THREE.Mesh[] = [];
   group.traverse((child) => {
     if (child instanceof THREE.Mesh) found.push(child);
@@ -117,7 +117,7 @@ function cityThings(): Record<string, readonly THREE.Mesh[]> {
     "prams and graves": meshesOf(life.group),
     litter: [new LitterArt(state.litter, () => false).mesh],
     "roof furniture": [new RoofWorks(map, ROOF_WORKS_REACH.desktop).mesh],
-    "service cars' bodies": shells["shells"],
+    "service cars' bodies": shells["shells"].flatMap(meshesOf),
     "the cells' doors": [new CellDoors(cells).mesh],
   };
 }

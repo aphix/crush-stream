@@ -417,6 +417,8 @@ export class PatrolCars {
 
   /** Car `slot`'s riders are out at the station, or did not get in: it stands while they walk round it, then a cop's own car goes back to park by his beat and a case's is let go. */
   finishRide(slot: number, seconds: number): void {
+    // A wreck its cop still walks round may be towed and let go by now, and its slot another case's car.
+    if (this.hasPair[slot] === 0) return;
     this.hasPair[slot] = 0;
     this.linger(slot, seconds, CAR_LINGER_SECONDS);
   }
@@ -463,15 +465,23 @@ export class PatrolCars {
     return true;
   }
 
-  /** Whether a leased patrol car on the road within `range` m of (x, z) sees it (`lineOfSight` null: every line is clear). One a player took has no cop in it to see anything. */
-  sees(x: number, z: number, range: number, lineOfSight: LineOfSight | null): boolean {
+  /** Whether a leased patrol car on the road within `range` m of (x, z) sees it (`lineOfSight` null: every line is clear); `idle`: one with nobody to see to (`isIdle`). One a player took has no cop in it to see anything. */
+  sees(x: number, z: number, range: number, lineOfSight: LineOfSight | null, idle = false): boolean {
     for (let slot = 0; slot < PATROL_SLOTS; slot++) {
+      const mode = this.mode[slot];
       // From a wreck nobody watches the street: its cop is dazed, or out of it.
-      if (this.mode[slot] === PATROL_MODE.free || this.mode[slot] === PATROL_MODE.parked || this.mode[slot] === PATROL_MODE.called || this.isWrecked[slot] === 1 || this.ports.lost(this.handle[slot]!)) continue;
+      if (mode === PATROL_MODE.free || this.isWrecked[slot] === 1 || this.ports.lost(this.handle[slot]!) || !(idle ? this.isIdle(slot) : mode !== PATROL_MODE.parked && mode !== PATROL_MODE.called)) continue;
       const car = this.ports.snap(this.handle[slot]!);
       if (hypot2(car.x - x, car.z - z) <= range && (lineOfSight === null || lineOfSight(car.x, car.z, x, z))) return true;
     }
     return false;
+  }
+
+  /** Whether the cop of car `slot` drives home or to his beat, or stands about after a case: on no call, on no chase, with nobody to take to the station. */
+  private isIdle(slot: number): boolean {
+    const mode = this.mode[slot];
+    if (this.hasPair[slot] === 1 || !this.ports.snap(this.handle[slot]!).alive) return false;
+    return mode === PATROL_MODE.lingering || ((mode === PATROL_MODE.called || mode === PATROL_MODE.parked) && !this.isStill(slot));
   }
 
   /** One grid step: arrivals, the chase's hold and give-up, and letting go of cars whose time is up. */
@@ -713,6 +723,7 @@ export class PatrolCars {
     this.leaveTarget(slot);
     this.ports.release(this.handle[slot]!);
     this.handle[slot] = -1;
+    this.hasPair[slot] = 0;
     this.wheel[slot] = 0;
     this.mode[slot] = PATROL_MODE.free;
   }

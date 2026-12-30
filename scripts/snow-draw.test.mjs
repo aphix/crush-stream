@@ -1,8 +1,12 @@
-import * as THREE from "three";import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import * as THREE from "three";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { MAT } from "../src/game/kernel/material-ids.ts";
 import { applyMarkMap, applySnowTracks, SkidMarks } from "../src/game/present/engine-marks.ts";
 import { MATERIAL_SNOW, tagMaterial } from "../src/game/vehicle/material-class.ts";
 import { SNOW_RELIEF } from "../src/game/vehicle/snow-relief.ts";
+import { standSnowOn } from "../src/game/vehicle/standing-snow.ts";
+import { layRoadSnow } from "../src/game/present/snow-road.ts";
+import { OPENWORLD_ID } from "../src/game/world/openworld/openworld-constants.ts";
 import { lampOnSnow, lampsOnSnow } from "../src/game/present/snow-lamp.ts";
 import { FOOTPRINT, KIND, SHOE } from "../src/game/present/snow-tracks.ts";
 import { bothHalves } from "./node-gl.mjs";
@@ -18,6 +22,7 @@ const ROUNDED = 0.035;
 let halves;
 
 beforeAll(async () => void (halves = await bothHalves(SIDE)));
+beforeEach(() => layRoadSnow(OPENWORLD_ID));
 afterEach(() => {
   MATERIAL_SNOW.value = 0;
   SNOW_RELIEF.value = 0;
@@ -27,14 +32,16 @@ afterEach(() => {
 /**
  * A ground of `id` round (x, z) under `snow` of snow, seen from straight above or (`eye`) from beside, a shoe's print and a tyre's strip pressed in it when `pressed`: its pixels.
  * `pool`: the ground is black and in the dark, and a lamp's pool of this material lies on it, its middle 1.5 m toward -x.
- * `cracks`: the ground's own occlusion map, under a sky alone.
+ * `course`: whose roads they are; `bare`: the ground's own colour; `house`: the ground is a stoop's stone, and the snow what stands on it. `cracks`: the ground's own occlusion map, under a sky alone.
  * Red light comes from +x, green from +z, blue from above: a pixel's colour is the snow's normal there, and its brightness what the height does to the light.
  */
-function drawn({ renderer, gl, frame }, { id = MAT.CONCRETE, x = 5, z = 5, snow = 1, relief = 1, pressed = true, eye = [0, 6, 0], pool = null, cracks = null, prints = [SHOE_PRINT] }) {
+function drawn({ renderer, gl, frame }, { id = MAT.CONCRETE, x = 5, z = 5, snow = 1, relief = 1, pressed = true, eye = [0, 6, 0], pool = null, cracks = null, prints = [SHOE_PRINT], course = OPENWORLD_ID, bare = 0x223322, house = false }) {
+  layRoadSnow(course);
   MATERIAL_SNOW.value = snow;
   SNOW_RELIEF.value = relief;
-  const material = tagMaterial(new THREE.MeshStandardMaterial({ color: 0x223322 }), id);
-  if (id === MAT.ASPHALT) applyMarkMap(material);
+  const material = house ? standSnowOn(new THREE.MeshStandardMaterial({ color: bare }), "house") : tagMaterial(new THREE.MeshStandardMaterial({ color: bare }), id);
+  if (house) void 0;
+  else if (id === MAT.ASPHALT) applyMarkMap(material);
   else applySnowTracks(material);
   const light = (colour, from) => {
     const lamp = new THREE.DirectionalLight(colour, 3);
@@ -98,6 +105,9 @@ const VIEWS = {
   "a paw, a limb and a wheel on Ultra, from beside": { prints: PRINTS, relief: 2, eye: FROM_BESIDE },
   "a road's lane": { id: MAT.ASPHALT, x: 0, z: 2.6 },
   "a road's lane on Ultra, from beside": { id: MAT.ASPHALT, x: 0, z: 2.6, relief: 2, eye: FROM_BESIDE },
+  "a crossing": { id: MAT.ASPHALT, x: 0, z: 0, pressed: false },
+  "a stoop's landing": { house: true, pressed: false },
+  "a race course's road": { id: MAT.ASPHALT, course: "oval" },
   "thin snow": { snow: 0.45 },
   "a sidewalk with no relief (Low)": { relief: 0 },
 };
@@ -112,7 +122,7 @@ describe("given snow, a shoe's print and a tyre's strip in it", () => {
     }
   });
 
-  // mutation: sed -i 's/const downwind = vec2(world.x.mul(windX).add(world.z.mul(windZ))/const downwind = vec2(world.x.mul(windX).sub(world.z.mul(windZ))/' src/game/vehicle/snow-relief-nodes.ts
+  // mutation: sed -i 's/const side = vec2(way.y.negate(), way.x).toVar();/const side = vec2(way.y, way.x).toVar();/' src/game/vehicle/snow-relief-nodes.ts
   it("when the GLSL and the node graphs draw it, then every spot has one height and one normal in both", () => {
     for (const [name, view] of Object.entries(VIEWS)) {
       const [glsl, nodes] = Object.values(halves).map((half) => drawn(half, view));
@@ -129,19 +139,29 @@ describe("given snow, a shoe's print and a tyre's strip in it", () => {
     }
   });
 
-  // mutation: sed -i 's/lean: 8,/lean: 1,/' src/game/vehicle/snow-relief.ts
+  // mutation: sed -i 's/crown: 0.45, slush: 0.18,/crown: 0.45, slush: -0.1,/' src/game/vehicle/snow-relief.ts
+  it("when wheels have worn a lane, a crossing and a race course's road, then slush lies in their tracks: the road shows in a thirtieth of the picture at most", () => {
+    for (const [half, renderer] of Object.entries(halves)) {
+      const shows = (view) => apart(...[0x000000, 0xffffff].map((bare) => drawn(renderer, { id: MAT.ASPHALT, pressed: false, ...view, bare })));
+      for (const [name, view] of Object.entries({ lane: { x: 0, z: 9 }, crossing: { x: 0, z: 0 }, "race course": { course: "oval" } })) expect(shows(view), `${half}, ${name}: the share the road shows in`).toBeLessThan(0.034);
+      expect(shows({ x: 0, z: 9, snow: 0 }), `${half}: bare`).toBe(1);
+    }
+  });
+
+  // mutation: sed -i 's/lean: 9,/lean: 1,/' src/game/vehicle/snow-relief.ts
   it("when bare of prints it is drawn with relief and without, then with it the drifts lean the light and without it a sidewalk is one colour", () => {
+    // Red from +x against green from +z: a lean tells them apart, a colour does not.
     const spread = (pixels) => {
       let least = 255;
-      let most = 0;
+      let most = -255;
       for (let p = 0; p < pixels.length; p += 4) {
-        least = Math.min(least, pixels[p]);
-        most = Math.max(most, pixels[p]);
+        least = Math.min(least, pixels[p] - pixels[p + 1]);
+        most = Math.max(most, pixels[p] - pixels[p + 1]);
       }
       return most - least;
     };
     for (const [half, renderer] of Object.entries(halves)) {
-      expect(spread(drawn(renderer, { pressed: false })), `${half}: red from side to side, with relief`).toBeGreaterThan(80);
+      expect(spread(drawn(renderer, { pressed: false })), `${half}: red less green from side to side, with relief`).toBeGreaterThan(80);
       expect(spread(drawn(renderer, { pressed: false, relief: 0 })), `${half}: and without`).toBeLessThan(20);
     }
   });
