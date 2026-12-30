@@ -8,7 +8,7 @@ import { drawQueued } from "./fx-uploads.test-util.ts";
 import { must } from "../kernel/must.test-util.ts";
 import { Ground, setGround, STEP_UP } from "../world/ground.ts";
 
-/** A point sprite never draws under one pixel however far it is, so the dot pools must hand the GPU only their live dots; every crash FX pool uploads only those. */
+/** Every crash FX pool draws what is alive and nothing else, and uploads only that. */
 
 // The fx pools paint their dot sprites on a canvas; the headless run lends them one that takes any draw.
 const ctx = { createRadialGradient: () => ({ addColorStop() {} }), fillRect() {}, fillStyle: "" };
@@ -18,10 +18,8 @@ const STEP = 1 / FRAME_HZ;
 const ORIGIN = new THREE.Vector3(0, 1, 0);
 const UP = new THREE.Vector3(0, 1, 0);
 const STILL = new THREE.Vector3();
-/** Longer than any dot lives here (a spark 0.63 s, a glass chip 2.2 s, a power-1 jet's spark 2 x 16 m/s / g = 3.3 s, the jet's 0.5 s run on top), so every dot of a shower has died. */
-const ALL_DEAD_S = 6;
-/** Drawn dots are on or near the ground (m); a dead dot parked high in the sky is far above this. */
-const NEAR_WORLD_M = 50;
+/** Longer than any dot lives here (a spark 0.63 s, a glass flake 2.2 s in the air and 7 s where it lies, a power-1 jet's spark 2 x 16 m/s / g = 3.3 s, the jet's 0.5 s run on top), so every dot of a shower has died. */
+const ALL_DEAD_S = 12;
 const CAMERA = new THREE.PerspectiveCamera();
 const DUST_BOX = new THREE.Vector3(0.3, 0.3, 0.3);
 /** Past a glass-dust puff's 0.35 s, inside a plume puff's 2.2 s. */
@@ -31,11 +29,15 @@ const SMOKE_GONE_S = 4;
 const PUFFS = 10;
 const MATRIX_FLOATS = 16;
 const RGB = 3;
+const SPARK_INDICES = 12;
+const SPARK_CORNERS = 5;
+const XYZ = 3;
+const RGBA = 4;
 
 type Dots = SparkSystem | GlassDotSystem;
-type PoolName = "spark" | "glass chip";
+type PoolName = "spark" | "glass flake";
 
-const POOLS: readonly { name: PoolName }[] = [{ name: "spark" }, { name: "glass chip" }];
+const POOLS: readonly { name: PoolName }[] = [{ name: "spark" }, { name: "glass flake" }];
 
 function makePool(name: PoolName, scene: THREE.Scene): { sys: Dots; shower: () => void } {
   if (name === "spark") {
@@ -53,19 +55,30 @@ afterAll(() => {
   Reflect.deleteProperty(globalThis, "document");
 });
 
+const meshOf = (sys: Dots): THREE.Mesh => (sys instanceof SparkSystem ? sys["mesh"] : sys["mesh"]);
+const livesOf = (sys: Dots): Float32Array => (sys instanceof SparkSystem ? sys["life"] : sys["life"]);
+
 /** `seconds` of frames, each drawn but the last (three sends and clears a drawn frame's queued uploads): the last frame's queue is what a row reads. */
 const run = (sys: Dots | FountainSystem, seconds: number): void => {
   for (let i = 0; i < Math.round(seconds / STEP); i++) {
-    if (i > 0) drawQueued(sys instanceof FountainSystem ? sys["points"] : sys["points"]);
-    sys.update(STEP);
+    if (i > 0) drawQueued(sys instanceof FountainSystem ? sys["points"] : meshOf(sys));
+    if (sys instanceof SparkSystem) {
+      sys.update(STEP);
+      sys.face(CAMERA);
+    }
+    else sys.update(STEP);
   }
 };
-const alive = (sys: Dots): number => sys["life"].filter((life) => life > 0).length;
-const drawn = (sys: Dots): number => sys["geo"].drawRange.count;
-const drawnY = (sys: Dots): number[] => {
-  const pos = sys["geo"].getAttribute("position");
-  return Array.from({ length: drawn(sys) }, (_, k) => pos.getY(k));
-};
+const alive = (sys: Dots): number => livesOf(sys).filter((life) => life > 0).length;
+/** How many are drawn with a size: a spent flake keeps its slot, at none. */
+function drawn(sys: Dots): number {
+  if (!meshOf(sys).visible) return 0;
+  if (sys instanceof SparkSystem) return sys["geo"].drawRange.count / SPARK_INDICES;
+  const m = new THREE.Matrix4();
+  let sized = 0;
+  for (let k = 0; k < sys["mesh"].count; k++) sized += Number(m.fromArray(sys["matrices"], k * MATRIX_FLOATS).getMaxScaleOnAxis() > 0);
+  return sized;
+}
 
 /** `attr` is a dynamic buffer with exactly one queued upload: the first `floats` floats, where the live entries are packed. */
 function assertFrontUpload(attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, floats: number, label: string): void {
@@ -78,61 +91,16 @@ function assertFrontUpload(attr: THREE.BufferAttribute | THREE.InterleavedBuffer
 
 for (const { name } of POOLS) {
   describe(`given a ${name} pool`, () => {
-    it("when nothing has been thrown, then the GPU draws no dot", () => {
-      const { sys } = makePool(name, new THREE.Scene());
-      expect(drawn(sys)).toBe(0);
-    });
-
-    it("when the pool is made, then its material reads vertex colours exactly when it has a colour attribute", () => {
-      const { sys } = makePool(name, new THREE.Scene());
-      const material = sys["points"].material;
-      must(material instanceof THREE.PointsMaterial, "the pool's material is a points material");
-      expect(material.vertexColors).toBe(sys["geo"].getAttribute("color") !== undefined);
-    });
-
-    it("when a shower is in the air, then the GPU draws exactly its live dots, all near the world", () => {
+    it("when nothing has been thrown, and after every one of a shower has died, then nothing is drawn; while the shower is up exactly its live ones are", () => {
       const { sys, shower } = makePool(name, new THREE.Scene());
-      shower();
-      run(sys, 0.2);
-      const live = alive(sys);
-      expect(live, "the shower is still up").toBeGreaterThan(0);
-      expect(drawn(sys), "one drawn dot per live dot").toBe(live);
-      expect(Math.max(...drawnY(sys)), "no drawn dot is parked high above the world").toBeLessThan(NEAR_WORLD_M);
-    });
-
-    it("when a shower is in the air, then only the live dots' floats are queued for the GPU, into dynamic buffers", () => {
-      const { sys, shower } = makePool(name, new THREE.Scene());
-      shower();
-      run(sys, 0.2);
-      const live = alive(sys);
-      for (const attrName of Object.keys(sys["geo"].attributes)) assertFrontUpload(sys["geo"].getAttribute(attrName), live * RGB, attrName);
-    });
-
-    it("when every dot of the shower has died, then the GPU draws none", () => {
-      const { sys, shower } = makePool(name, new THREE.Scene());
-      shower();
-      run(sys, ALL_DEAD_S);
-      expect(drawn(sys)).toBe(0);
-    });
-
-    it("when the pool is reset in mid-air, then the GPU draws none", () => {
-      const { sys, shower } = makePool(name, new THREE.Scene());
-      shower();
-      run(sys, 0.2);
-      sys.reset();
-      expect(drawn(sys)).toBe(0);
-    });
-
-    it("when nothing has been thrown, and after every dot of a shower has died, then the pool is not drawn; while the shower is up it is", () => {
-      const { sys, shower } = makePool(name, new THREE.Scene());
-      expect(sys["points"].visible, "nothing thrown").toBe(false);
+      expect(drawn(sys), "nothing thrown").toBe(0);
       shower();
       run(sys, 0.2);
       expect(alive(sys), "control: the shower is up").toBeGreaterThan(0);
-      expect(sys["points"].visible, "shower up").toBe(true);
+      expect(drawn(sys), "one drawn for each alive").toBe(alive(sys));
       run(sys, ALL_DEAD_S);
       expect(alive(sys), "control: all dead").toBe(0);
-      expect(sys["points"].visible, "all dead").toBe(false);
+      expect(meshOf(sys).visible, "all dead").toBe(false);
     });
 
     it("when the pool is reset in mid-air, then it is not drawn", () => {
@@ -140,10 +108,21 @@ for (const { name } of POOLS) {
       shower();
       run(sys, 0.2);
       sys.reset();
-      expect(sys["points"].visible).toBe(false);
+      expect(meshOf(sys).visible).toBe(false);
     });
   });
 }
+
+describe("given a shower of sparks in the air", () => {
+  it("when it is drawn, then only the live sparks' corners and colours are queued for the GPU, into dynamic buffers", () => {
+    const sparks = new SparkSystem(new THREE.Scene());
+    sparks.poof(ORIGIN, UP, 48, 48);
+    run(sparks, 0.2);
+    const live = alive(sparks);
+    assertFrontUpload(sparks["cornersAttr"], live * SPARK_CORNERS * XYZ, "corners");
+    assertFrontUpload(sparks["huesAttr"], live * SPARK_CORNERS * RGBA, "colours");
+  });
+});
 
 /** A fountain's sparks are not packed by the CPU: each slot's launch is written once at spawn and the vertex shader flies it, so what the GPU is sent is the spawned slots. */
 const ITEM_SIZE = { position: 3, aVel: 3, aSpan: 2, color: 3 } as const;
@@ -280,7 +259,8 @@ describe("given a fountain pool", () => {
 const runSmoke = (smoke: TireSmokeSystem, seconds: number): void => {
   for (let i = 0; i < Math.round(seconds / STEP); i++) {
     if (i > 0) drawQueued(smoke["mesh"]);
-    smoke.update(STEP, CAMERA);
+    smoke.update(STEP);
+    smoke.face(CAMERA);
   }
 };
 const liveSlots = (life: Float32Array): number[] => Array.from(life.keys()).filter((i) => life[i]! > 0);
@@ -314,12 +294,13 @@ describe("given a crash smoke pool with dead puffs among live ones", () => {
     }
   });
 
-  it("when it draws, then only the live puffs' matrices and colours are queued for the GPU, into dynamic buffers", () => {
+  it("when it draws, then only the live puffs' matrices, colours and thicknesses are queued for the GPU, into dynamic buffers", () => {
     const smoke = gappedSmoke();
     const mesh = smoke["mesh"];
     const live = liveSlots(smoke["life"]).length;
     assertFrontUpload(mesh.instanceMatrix, live * MATRIX_FLOATS, "matrix");
     assertFrontUpload(mesh.instanceColor!, live * RGB, "colour");
+    assertFrontUpload(smoke["fadeAttr"], live, "thickness");
   });
 
   it("when every puff has died, then it draws none", () => {
@@ -337,7 +318,7 @@ class RoadAt extends Ground {
   }
 }
 
-const bornHeights = (sys: Dots): number[] => liveSlots(sys["life"]).map((slot) => sys["pos"][slot * 3 + 1]!);
+const bornHeights = (sys: Dots): number[] => liveSlots(livesOf(sys)).map((slot) => (sys instanceof SparkSystem ? sys["pos"] : sys["pos"])[slot * 3 + 1]!);
 
 function expectBorn(heights: readonly number[], low: number, high: number, what: string): void {
   expect(heights, `${what} thrown`).toHaveLength(PUFFS);
@@ -378,14 +359,14 @@ describe("given effects thrown right at the road's surface", () => {
       expectBorn(liveSlots(smoke["life"]).map((slot) => smoke["py"][slot]!), height + 0.08, height + 0.08, "puffs");
     });
 
-    it(`when a spark flies up off ${road}, then its streak's tail stops 0.02 m over it`, () => {
+    it(`when a spark flies up off ${road}, then its tail stops 0.02 m over it`, () => {
       setGround(new RoadAt(height));
       const sparks = new SparkSystem(new THREE.Scene());
-      sparks.streaked = true;
       sparks.poof(at, UP, 1, 0);
-      sparks["vy"][0] = 5;
+      sparks["vy"][0] = 9;
       sparks.update(1e-3);
-      expect(sparks["streakPos"][4], "the tail's height (m)").toBeCloseTo(height + 0.02, 5);
+      sparks.face(CAMERA);
+      expect(sparks["corners"][10], "the tail's height (m)").toBeCloseTo(height + 0.02, 5);
     });
   }
 });
@@ -418,7 +399,7 @@ describe("given a road with a bridge deck 6 m over it", () => {
 describe("given a debris burst in the air", () => {
   it("when it moves, then only the burst's matrices are queued for the GPU", () => {
     const debris = new DebrisSystem(new THREE.Scene());
-    debris.burst(ORIGIN, UP, PUFFS);
+    debris.burst(ORIGIN, UP, PUFFS, new THREE.Color());
     debris.update(STEP);
     expect(debris["mesh"].count, "instances drawn").toBe(PUFFS);
     assertFrontUpload(debris["mesh"].instanceMatrix, PUFFS * MATRIX_FLOATS, "matrix");
@@ -429,61 +410,9 @@ describe("given a debris pool", () => {
   it("when nothing has burst, then it is not drawn, and once it has burst it is, and after a reset it is not", () => {
     const debris = new DebrisSystem(new THREE.Scene());
     expect(debris["mesh"].visible, "before any burst").toBe(false);
-    debris.burst(ORIGIN, UP, PUFFS);
+    debris.burst(ORIGIN, UP, PUFFS, new THREE.Color());
     expect(debris["mesh"].visible, "after a burst").toBe(true);
     debris.reset();
     expect(debris["mesh"].visible, "after a reset").toBe(false);
-  });
-});
-
-describe("given a spark pool with its motion streaks on", () => {
-  /** A spark pool with its motion streaks on, as a cinematic tier has it. */
-  function streakingSparks(): SparkSystem {
-    const sparks = new SparkSystem(new THREE.Scene());
-    sparks.streaked = true;
-    return sparks;
-  }
-
-  it("when no spark is alive, then neither the dots nor the streaks are drawn", () => {
-    const sparks = streakingSparks();
-    sparks.update(STEP);
-    expect(sparks["points"].visible, "dots").toBe(false);
-    expect(sparks["streaks"].visible, "streaks").toBe(false);
-  });
-
-  it("when a shower is in the air, then dots and streaks are drawn, a streak two vertices a spark", () => {
-    const sparks = streakingSparks();
-    sparks.poof(ORIGIN, UP, 48, 48);
-    run(sparks, 0.2);
-    const live = alive(sparks);
-    expect(live, "the shower is still up").toBeGreaterThan(0);
-    expect(sparks["points"].visible, "dots").toBe(true);
-    expect(sparks["streaks"].visible, "streaks").toBe(true);
-    expect(sparks["streakGeo"].drawRange.count, "streak vertices").toBe(live * 2);
-  });
-
-  it("when every spark has died and a second shower is thrown, then nothing is drawn between them and the second shower's streaks carry its sparks", () => {
-    const sparks = streakingSparks();
-    sparks.poof(ORIGIN, UP, 48, 48);
-    run(sparks, ALL_DEAD_S);
-    expect(sparks["points"].visible, "dots between showers").toBe(false);
-    expect(sparks["streaks"].visible, "streaks between showers").toBe(false);
-    sparks.poof(ORIGIN, UP, 24, 24);
-    run(sparks, 0.2);
-    const live = alive(sparks);
-    expect(live, "the second shower is up").toBeGreaterThan(0);
-    expect(sparks["streaks"].visible, "streaks of the second shower").toBe(true);
-    expect(sparks["streakGeo"].drawRange.count, "streak vertices of the second shower").toBe(live * 2);
-    expect(sparks["streakPos"].slice(0, 6).some((value) => value !== 0), "the first streak was packed").toBe(true);
-  });
-
-  it("when the streaks are switched off while sparks fly, then no streak is drawn and the dots are", () => {
-    const sparks = streakingSparks();
-    sparks.poof(ORIGIN, UP, 48, 48);
-    run(sparks, 0.1);
-    sparks.streaked = false;
-    run(sparks, 0.1);
-    expect(sparks["streaks"].visible, "streaks").toBe(false);
-    expect(sparks["points"].visible, "dots").toBe(true);
   });
 });

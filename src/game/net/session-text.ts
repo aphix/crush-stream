@@ -4,7 +4,7 @@ import type { NetStatus } from "./net-ports.ts";
 /** A client's session problem as the online entry words it (net-play.ts `NetStatus.problem`). */
 const PROBLEM = {
   version: "Different game version: reload",
-  "host-lost": "Host left: waiting for a new host…",
+  "host-lost": "No word from the host: the game is off until he is back",
   "host-paused": "Host paused",
   "no-host": "Nobody is hosting this room: it may be closed",
 } as const;
@@ -13,6 +13,8 @@ const PROBLEM = {
 function sessionProblem(status: NetStatus): string | null {
   const refusal = status.relayError;
   if (refusal) return refusal[0]!.toUpperCase() + refusal.slice(1);
+  // Only the open world goes on without him: a race or a derby is left after `RACE_GONE_MS`, and joined again when he is back.
+  if (status.problem === "host-lost" && status.gate?.kind === "openworld") return "No word from the host: waiting…";
   return status.problem && PROBLEM[status.problem];
 }
 

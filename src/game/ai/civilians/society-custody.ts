@@ -5,7 +5,7 @@ import { dayOf } from "./civilian-clock.ts";
 import { CRIME_KIND, FIGHT_WANTED_TICKS, FLAG, HISTORY_FIELD, HISTORY_FIELDS, JAIL_TICKS, LOG_LINES, NEVER_TICK, NO_CELL, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { ageOf, markDirty, residentName, type CityState } from "./civilian-state.ts";
+import { ageOf, isNamed, markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { tickAtHour } from "./society-awake.ts";
 import { adopt, foster, grownUpAt, hasHousemates, isNeededAtHome, isOnWayHome, moveHome } from "./society-family.ts";
 import { setWork } from "./society.ts";
@@ -107,7 +107,8 @@ export function leaveChildren(state: CityState, resident: number, struck: number
   const day = dayOf(struck, state.startHour);
   const home = intAt(state, resident, RESIDENT_INT.home);
   if (intAt(state, resident, RESIDENT_INT.nextDecisionTick) - struck < TICKS_PER_GAME_DAY / 2 || !isNeededAtHome(state, resident, day)) return;
-  for (let child = state.cast.length; child < state.capacity; child++) {
+  for (let child = 0; child < state.capacity; child++) {
+    if (isNamed(state, child)) continue;
     if (child === resident || intAt(state, child, RESIDENT_INT.alive) === 0 || intAt(state, child, RESIDENT_INT.home) !== home || ageOf(state, child, day) >= ADULT_AGE) continue;
     const minder = foster(state, home, day, resident);
     if (minder === -1) return;
@@ -141,7 +142,8 @@ export function goBackHome(state: CityState, child: number, day: number, tick: n
 /** `resident` is let out at `tick`: the children of her home who were taken in elsewhere come back at once, as many as it has room for; whoever cannot does on a later night (`runGameDay`). */
 export function comeOut(state: CityState, resident: number, tick: number): void {
   const day = dayOf(tick, state.startHour);
-  for (let child = state.cast.length; child < state.capacity; child++) {
+  for (let child = 0; child < state.capacity; child++) {
+    if (isNamed(state, child)) continue;
     const parent = intAt(state, child, RESIDENT_INT.parent);
     if (intAt(state, child, RESIDENT_INT.alive) === 0 || parent === NO_PLACE || intAt(state, parent, RESIDENT_INT.home) !== intAt(state, resident, RESIDENT_INT.home) || ageOf(state, child, day) >= ADULT_AGE) continue;
     goBackHome(state, child, day, tick);

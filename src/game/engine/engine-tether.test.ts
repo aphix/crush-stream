@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import "../kernel/rapier-node.test-util.ts";
 import { setGround } from "../world/ground.ts";
@@ -137,6 +137,30 @@ describe("given the real engine in the fleet with the player at the wheel of car
     }
     engine.dispose();
     setGround(null);
+  });
+
+  // mutation: sed -i 's/^    if (ready) this.followSight();/    void ready;/' src/game/engine/engine-tether.ts
+  it("when the camera turns at 1.5 rad/s, then the ring stands at the middle of the view in every frame, though what it is on is asked ten times a second", () => {
+    const eye = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 500);
+    eye.position.set(0, 3, 0);
+    const { host } = engine.tether as unknown as { host: { camera: THREE.PerspectiveCamera } };
+    const kept = host.camera;
+    host.camera = eye;
+    let [off, asked] = [0, 0];
+    const aim = vi.spyOn(engine.tether as unknown as { aim(): void }, "aim");
+    try {
+      for (let frame = 0; frame < FRAME_HZ / 2; frame++) {
+        eye.rotation.set(0, (1.5 * frame) / FRAME_HZ, 0);
+        engine.tether.frame(FRAME);
+        off = Math.max(off, Math.abs(engine.tether.art["reticle"].position.clone().project(eye).x));
+      }
+      asked = aim.mock.calls.length;
+    } finally {
+      host.camera = kept;
+      aim.mockRestore();
+    }
+    expect(off, "the furthest it was from the middle (1: the view's edge)").toBeLessThan(0.002);
+    expect(asked, "times the city was asked in half a second").toBeLessThanOrEqual(6);
   });
 
   it("when fire is pressed with a car's body under the ray, then the cable hooks the car at the first point the ray touches it", () => {

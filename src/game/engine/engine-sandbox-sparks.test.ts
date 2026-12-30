@@ -64,9 +64,9 @@ function watch(engine: CrashEngine, e: Reach, gaps: (x: number, z: number) => [n
     if (!touched()) seen.early.push(gaps(at.x, at.z)[1]);
     poof(at, n, count, heard);
   });
-  vi.spyOn(debris, "burst").mockImplementation((at: THREE.Vector3, n: THREE.Vector3, count: number) => {
+  vi.spyOn(debris, "burst").mockImplementation((at: THREE.Vector3, n: THREE.Vector3, count: number, paint: THREE.Color) => {
     if (!touched()) seen.early.push(gaps(at.x, at.z)[1]);
-    burst(at, n, count);
+    burst(at, n, count, paint);
   });
   try {
     for (let f = 0; f < 600 && !touched(); f++) {

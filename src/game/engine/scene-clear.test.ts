@@ -80,7 +80,7 @@ function rig(): Rig {
   const glassDots = new GlassDotSystem(scene);
   const smoke = new TireSmokeSystem(scene);
   const ragdolls = new RagdollSystem(scene, () => {}, () => {});
-  const tyreSmoke = new TireSmokeSystem(scene, 360, true);
+  const tyreSmoke = new TireSmokeSystem(scene, 360);
   Reflect.deleteProperty(globalThis, "document");
   const rangeRun = new RangeRun();
   const marks = new SkidMarks(MAX_CARS);
@@ -124,7 +124,7 @@ const ROWS: Record<keyof Transients, Row> = {
     },
     left: (r) => r.poles.filter((p) => !p.intact || p.kicked.size > 0 || p.group.rotation.x !== 0).length,
   },
-  debris: { label: "crash debris", seed: (r) => r.debris.burst(V, UP, 40), left: (r) => alive(r.debris["life"]) },
+  debris: { label: "crash debris", seed: (r) => r.debris.burst(V, UP, 40, new THREE.Color()), left: (r) => alive(r.debris["life"]) },
   sparks: { label: "sparks", seed: (r) => r.sparks.poof(V, UP, 40, 40), left: (r) => alive(r.sparks["life"]) },
   // A jet waiting to start and one in full spray: both the table's slots and the sparks in the air.
   fountains: {

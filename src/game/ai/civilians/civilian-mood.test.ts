@@ -31,7 +31,7 @@ describe("given the pigeon man and the orange cat as their morning walks begin",
     runTicks(atSeven, tickOfHour(atSeven, 2, 7) - 40);
     for (let tick = 0; tick < 80 && intAt(atSeven, sal, RESIDENT_INT.legPurpose) !== PURPOSE.salPigeons; tick++) runTicks(atSeven, 1);
     const tick = atSeven.nextTick - 1;
-    expect(civilianLine(atSeven, sal, tick), "line about Sal as he sets out").toBe(`Sal Russo, 63 - feeding the pigeons -> ${PLACE_NAMES.salCoop}, feeling happy`);
+    expect(civilianLine(atSeven, sal, tick), "line about Sal as he sets out").toBe(`Sal Russo, 65 - feeding the pigeons -> ${PLACE_NAMES.salCoop}, feeling happy`);
     const atDawn = createCityState(31, map, 60);
     runTicks(atDawn, tickOfHour(atDawn, 2, 5) + 50 * 2);
     for (let step = 0; step < 40 && intAt(atDawn, biscuit, RESIDENT_INT.legPurpose) !== PURPOSE.biscuitSteals; step++) runTicks(atDawn, 1);

@@ -81,6 +81,8 @@ export interface CrowdLink {
   packedCity(): Uint8Array<ArrayBuffer> | null;
   /** Guest: whether he has heard of a city he has no crowd of and has not asked for it yet; asked, it is answered true once. */
   wantsCity(): boolean;
+  /** Guest: he has missed too much of the host's city to go on in it: it is dropped, and wanted as it stands the next time he hears of it. */
+  forgetCity(): void;
   /** Guest: the host's city, as far as the wire can tell a whole one. */
   hearCity(city: Uint8Array): void;
   /** Host: `out` is the frame of people its guests are sent (`MSG.bodies`, every second snapshot): what its bodies and hook hold now. */
@@ -101,6 +103,9 @@ export interface NetGame {
   /** Rebuild car `i` on this body style and class when it differs. */
   matchCar(i: number, style: CarStyleId, cls: VehicleClassId): void;
   setRealism(value: number): void;
+  /** The weather picked, its place in `WEATHER_CHOICES`; a client takes its host's. */
+  weather(): number;
+  setWeather(code: number): void;
   /** Host: the crash phase and time scale clients mirror. */
   phase(): CrashPhase;
   timeScale(): number;
@@ -228,8 +233,8 @@ export interface NetStatus {
   snapHz: number;
   bytesPerSec: number;
   /**
-   * Client: `version` the host runs another build (reload to play), `host-lost` no word from the host
-   * (waiting for one), `host-paused` its tab is hidden, `no-host` nobody answered since joining (a closed room or a stale link); null while all is well.
+   * Client: `version` the host runs another build (reload to play), `host-lost` no word from the host for `HOST_MISSED_MS`
+   * (waiting for him, or for another), `host-paused` its tab is hidden, `no-host` nobody answered since joining (a closed room or a stale link); null while all is well.
    */
   problem: "version" | "host-lost" | "host-paused" | "no-host" | null;
   /** Why the relay refused this peer (room full, host seat taken, …), null while fine. */

@@ -1,3 +1,4 @@
+import { isHandInHand } from "../ai/civilians/civilian-activity.ts";
 import { ALARM_DELAY_JITTER_SHARE, ALARM_DELAY_MAX_SECONDS, ALARM_DELAY_MIN_SECONDS, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
@@ -16,6 +17,7 @@ import {
   faceRow,
   FOV_COS,
   GAZE_RANGE_M,
+  HAND_GLANCE,
   HASH16,
   hash16,
   HEAD_ALIGN_MIN,
@@ -70,7 +72,7 @@ const TWO_PI = 2 * Math.PI;
 /** The look panel's line per `STIMULUS` kind: "Looking ahead", "Looking around", else "Looking at <what>". */
 const LOOK_LINES = LOOK_WORDS.map((word, kind) => (kind === STIMULUS.none || kind === STIMULUS.glance ? `Looking ${word}` : `Looking at ${word}`));
 /** Salts for a pulse's draws (who reacts, how late) and a look's length. */
-const SALT = { react: 11, jitter: 12, hold: 13 } as const;
+const SALT = { react: 11, jitter: 12, hold: 13, glance: 14 } as const;
 /** Someone knocked down draws looks at this salience while they lie. */
 const DOWN_SALIENCE = 1;
 const NO_PENDING = -1;
@@ -214,8 +216,16 @@ export class CrowdGaze {
   /** One line for the look panel: what civilian `civilian` looks at. */
   describe(civilian: number): string {
     const kind = this.lookKind[civilian] ?? STIMULUS.none;
-    const partner = this.poses?.partner[civilian] ?? -1;
-    return LOOK_LINES[kind === STIMULUS.none && partner >= 0 ? STIMULUS.partner : kind]!;
+    return LOOK_LINES[kind === STIMULUS.none && this.aimless[civilian] === 0 ? STIMULUS.partner : kind]!;
+  }
+
+  /** Whether `civilian` looks at whoever she is with, whom she has no other look for: all the time, but for two who walk hand in hand, who watch their way. */
+  private facesPartner(civilian: number, poses: CrowdPoses): boolean {
+    const partner = poses.partner[civilian]!;
+    if (partner < 0 || partner >= poses.count || poses.shown[partner] === 0) return false;
+    if (!isHandInHand(poses.activity[civilian]!)) return true;
+    const clock = poses.activityClock[civilian]! + (hash16(civilian, SALT.glance) / HASH16) * HAND_GLANCE.every;
+    return clock % HAND_GLANCE.every < HAND_GLANCE.seconds;
   }
 
   /** Whether civilian `civilian` is on, or about to be on, something at least `urgency` urgent. */
@@ -379,10 +389,11 @@ export class CrowdGaze {
       this.goalTowards(civilian, poses);
       return;
     }
-    const partner = poses.partner[civilian]!;
-    if (partner >= 0 && partner < poses.count && poses.shown[partner] === 1) {
-      this.atFace(partner, poses);
+    if (this.facesPartner(civilian, poses)) {
+      this.atFace(poses.partner[civilian]!, poses);
       this.goalTowards(civilian, poses);
+      // So near, one so much taller or smaller is past what a neck does: the eyes go the rest of the way.
+      if (isHandInHand(poses.activity[civilian]!)) this.goal[PITCH] = Math.max(-HAND_GLANCE.pitch, Math.min(HAND_GLANCE.pitch, this.goal[PITCH]!));
       return;
     }
     this.aimless[civilian] = 1;

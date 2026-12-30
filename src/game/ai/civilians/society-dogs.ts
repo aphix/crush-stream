@@ -9,7 +9,7 @@ import { legPose } from "./civilian-leg.ts";
 import { nearestPlaceTo } from "./civilian-map-index.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { dueTick, sendResidentTo, shiftIsDue, walkTicks } from "./civilian-plan.ts";
-import type { CityState } from "./civilian-state.ts";
+import { type CityState, isNamed } from "./civilian-state.ts";
 import { ANIMAL_LOVE, traitOf } from "./civilian-traits.ts";
 import { giveHome, hasDog, HUNGRY_AFTER_TICKS, isPersonOf, putOnStreet, whelp } from "./dog-homes.ts";
 import { DOG, DOG_NAME_COUNT, NOBODY, playerOwner, STREET } from "./dog-table.ts";
@@ -154,7 +154,8 @@ function meetSomebody(state: CityState, dog: number, tick: number): boolean {
   let kind = NOBODY;
   let kindX = 0;
   let kindZ = 0;
-  for (let resident = state.cast.length; resident < state.capacity; resident++) {
+  for (let resident = 0; resident < state.capacity; resident++) {
+    if (isNamed(state, resident)) continue;
     if (resident !== friend && (!isHungry || waitsForFriend || traitOf(state, resident, ANIMAL_LOVE) < FOND)) continue;
     if (!isHungry && !isHomeward(state, resident)) continue;
     if (!isAloneOnFoot(state, resident, tick) || !isPersonOf(state, resident, tick, ADULT_AGE)) continue;

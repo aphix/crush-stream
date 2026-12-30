@@ -117,7 +117,7 @@ describe("given the city of 150 people over a game day", () => {
     for (const each of seen) expect(each.feetY, `${map.places[each.place]!.name}: on its roof`).toBe(map.places[each.place]!.roofSpots![4]!);
   });
 
-  // mutation: sed -i 's/ || isOnAir(state, resident, tick)) return false;/) return false;/' src/game/ai/civilians/society-awake.ts
+  // mutation: sed -i 's/^  if (purpose === PURPOSE.midnightShow) return .*$//' src/game/ai/civilians/society-roof.ts
   it("when the pirate radio is on the air after midnight, then Dee is up at her mast and not in bed, in her chair the whole three hours but for the stairs and the way over the roof", () => {
     const radio = map.places.findIndex((place) => place.name === PLACE_NAMES.deeHome);
     const onAir = seen.filter((each) => each.place === radio && each.hour < 3);

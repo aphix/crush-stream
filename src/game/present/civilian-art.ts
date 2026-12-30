@@ -14,8 +14,9 @@ import { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import { type CrowdSteps, DRAWN, DRAWN_AT } from "./snow-steps.ts";
 import { type DrawnFloor, poseCivilian } from "./civilian-pose.ts";
 import type { DriverLook } from "./driver-look.ts";
+import { CLOTHES_MARKS } from "../ai/civilians/winter-wear.ts";
 import { FIGURE_TIME } from "./dummy-jiggle.ts";
-import { drunkOf, mourningDim } from "./dummy-person.ts";
+import { drunkOf } from "./dummy-person.ts";
 import { HIDE_GRACE, type SightField } from "./openworld-sight.ts";
 
 /** What the crowd's drawing asks of the sight field: whether a person is in view. */
@@ -33,6 +34,10 @@ const BED_DRAW_SQUARED = BED_DRAW * BED_DRAW;
 const KEEP_SLOT_SQUARED = SLOT_KEEP_DISTANCE_SCALE * SLOT_KEEP_DISTANCE_SCALE;
 const DETAIL_NEAR_SQUARED = DETAIL_NEAR_M * DETAIL_NEAR_M;
 const DETAIL_KEEP_SQUARED = DETAIL_KEEP_M * DETAIL_KEEP_M;
+/** The forearm parts (`PARTS`) by side. */
+const FOREARMS = { minusX: 3, plusX: 5 } as const;
+const _rest = new THREE.Vector3();
+const _palm = new THREE.Vector3();
 const SHIRT_AT = 0;
 /** A far figure's gait amplitude is her brain's pace over a walk's, to this most (the near dummies' leg swing stops growing at the same 1.6). */
 const FIGURE_MAX_GAIT = 1.6;
@@ -99,8 +104,9 @@ export class CivilianArt {
   private eyeX = 0;
   private eyeZ = 0;
   private readonly instances: CivilianFigures;
-  /** Per civilian: the look her cached figure colours (shirt, trousers, skin, linear) were made from, and whether there are any. */
+  /** Per civilian: the look and the clothes' marks her cached figure colours (shirt, trousers, skin, linear) were made from, and whether there are any. */
   private readonly figureLook: Uint32Array;
+  private readonly figureClothes: Int32Array;
   private readonly figureCached: Uint8Array;
   private readonly figureColours: Float32Array;
   private readonly dress: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false, outfit: 0, shades: false, face: 0, who: 0, skin: 0, marks: 0 };
@@ -130,6 +136,7 @@ export class CivilianArt {
     this.nearList = new Int32Array(nearSlots);
     this.nearKey = new Float32Array(nearSlots);
     this.figureLook = new Uint32Array(capacity);
+    this.figureClothes = new Int32Array(capacity);
     this.figureCached = new Uint8Array(capacity);
     this.figureColours = new Float32Array(capacity * FIGURE_COLOUR_CACHE_FLOATS);
     this.dummies = [...poolChunks(this.detailSlots, dummyGeometry), ...poolChunks(nearSlots - this.detailSlots, streetGeometry)];
@@ -375,14 +382,43 @@ export class CivilianArt {
     // By the game's time: by the wall's, whoever walks in slow motion is drawn too slow to take a step, and glides.
     this.smoothing.begin(this.stamp, wallDt * FIGURE_TIME.walk);
     this.smoothing.steady = this.steady;
+    this.poseThose(poses, selected, false);
+    // After whoever leads them: a child holds the hand its grown-up has this frame.
+    this.poseThose(poses, selected, true);
+  }
+
+  private poseThose(poses: CrowdPoses, selected: number, areLed: boolean): void {
     for (let k = 0; k < selected; k++) {
       const civilian = this.nearList[k]!;
+      if ((poses.activity[civilian] === ACTIVITY.ledByHand) !== areLed) continue;
       const slot = this.slotOf[civilian]!;
       // The foot cops have one look word between them, each his own skin.
       if (this.slotLook[slot] !== poses.look[civilian] || this.slotColouring[slot] !== poses.colouring[civilian] || this.slotMarks[slot] !== poses.marks[civilian] || this.slotAge[slot] !== poses.age[civilian]) this.dressSlot(slot, poses, civilian);
       this.slotDoing[slot] = poses.activity[civilian]!;
-      poseCivilian(this.meshOf(slot), this.indexIn(slot), poses, civilian, this.smoothing, this.stoops, this.gaze, this.floor);
+      poseCivilian(this.meshOf(slot), this.indexIn(slot), poses, civilian, this.smoothing, this.stoops, this.gaze, this.floor, areLed ? this.leadingPalm(poses, civilian) : null);
     }
+  }
+
+  /** The palm led child `child` holds, where its grown-up was just posed; null when no dummy draws her. */
+  private leadingPalm(poses: CrowdPoses, child: number): THREE.Vector3 | null {
+    const leader = poses.partner[child]!;
+    if (leader < 0 || leader >= this.capacity || poses.activity[leader] !== ACTIVITY.leadChild) return null;
+    const slot = this.slotOf[leader]!;
+    if (slot === NO_SLOT) return null;
+    const dx = poses.x[child]! - poses.x[leader]!;
+    const dz = poses.z[child]! - poses.z[leader]!;
+    const yaw = poses.yaw[leader]!;
+    const isOnLeft = dx * Math.cos(yaw) - dz * Math.sin(yaw) > 0;
+    this.meshOf(slot).palmRest(this.indexIn(slot), _rest);
+    if (!isOnLeft) _rest.x = -_rest.x;
+    return this.meshOf(slot).partPoint(this.indexIn(slot), isOnLeft ? FOREARMS.plusX : FOREARMS.minusX, _rest, _palm);
+  }
+
+  /** Where a dummy was drawn standing for civilian `civilian` by the last `update`, into `out` (`DRAWN`); false when none was. */
+  drawnInto(civilian: number, out: Float64Array): boolean {
+    if (civilian === this.steady || this.slotOf[civilian]! === NO_SLOT) return false;
+    this.smoothing.drawnInto(civilian, out);
+    return true;
   }
 
   /** Every shown civilian within `FAR_DRAW` that has no dummy, packed into the figures' instances from 0; a figure cannot lie in a bed. */
@@ -402,7 +438,7 @@ export class CivilianArt {
     for (let upload = 0; upload < this.instances.uploads.length; upload++) this.instances.uploads[upload]!.needsUpdate = true;
   }
 
-  /** Civilian `civilian`'s linear shirt, trousers and skin colours made from her look and kept until it changes. */
+  /** Civilian `civilian`'s linear shirt, trousers and skin colours made from her look and what she is dressed for, and kept until either changes. */
   private cacheFigureColours(poses: CrowdPoses, civilian: number): void {
     if (this.dressOf === null) dressOfRow(poses, civilian, this.dress);
     else this.dressOf(civilian, this.dress);
@@ -411,12 +447,14 @@ export class CivilianArt {
     writeLinearColour(this.dress.pants, this.figureColours, at + TROUSERS_AT);
     writeLinearColour(skinOfLook(this.dress), this.figureColours, at + SKIN_AT);
     this.figureLook[civilian] = poses.look[civilian]!;
+    this.figureClothes[civilian] = poses.marks[civilian]! & CLOTHES_MARKS;
     this.figureCached[civilian] = 1;
   }
 
   /** Instance `instance` standing where civilian `civilian` does, in her clothes, striding at her phase. */
   private writeFigure(instance: number, poses: CrowdPoses, civilian: number): void {
-    if (this.figureCached[civilian] === 0 || this.figureLook[civilian] !== poses.look[civilian]) this.cacheFigureColours(poses, civilian);
+    const word = poses.marks[civilian]!;
+    if (this.figureCached[civilian] === 0 || this.figureLook[civilian] !== poses.look[civilian] || this.figureClothes[civilian] !== (word & CLOTHES_MARKS)) this.cacheFigureColours(poses, civilian);
     const { matrices, shirts, trousers, skins, gaits } = this.instances;
     const matrixAt = instance * FIGURE_FLOATS.MATRIX;
     const colourAt = instance * FIGURE_FLOATS.COLOUR;
@@ -429,11 +467,9 @@ export class CivilianArt {
     const feetX = poses.x[civilian]! + (carried ? Math.sin(yaw) * HIPS_TO_FEET : 0);
     const feetZ = poses.z[civilian]! + (carried ? Math.cos(yaw) * HIPS_TO_FEET : 0);
     writeFigureMatrix(matrices, matrixAt, feetX, FEET_Y + this.feet[0]!, feetZ, carried ? yaw + Math.PI : yaw, poses.lying[civilian] === 1, STATURE_OF_AGE[poses.age[civilian]!]!);
-    const word = poses.marks[civilian]!;
-    const mourn = mourningDim(word);
     for (let channel = 0; channel < FIGURE_FLOATS.COLOUR; channel++) {
-      shirts[colourAt + channel] = this.figureColours[cacheAt + SHIRT_AT + channel]! * mourn;
-      trousers[colourAt + channel] = this.figureColours[cacheAt + TROUSERS_AT + channel]! * mourn;
+      shirts[colourAt + channel] = this.figureColours[cacheAt + SHIRT_AT + channel]!;
+      trousers[colourAt + channel] = this.figureColours[cacheAt + TROUSERS_AT + channel]!;
       skins[colourAt + channel] = this.figureColours[cacheAt + SKIN_AT + channel]!;
     }
     skins[colourAt] = skins[colourAt]! + drunkOf(word) * 0.15;

@@ -393,7 +393,9 @@ describe("given the Auto spectator camera (the shot director that cuts between s
     });
   }
 
-  it("when the camera cuts onto another car, then the chase shot is posed on it while its opener is searched, not at the old shot's eye", () => {
+  // mutation: sed -i 's/^    if (!this.opens) return;/    if (true) return;/' src/game/present/auto-cam.ts
+  // mutation: sed -i 's/^    } else this.opens = true;/    } else { this.opens = true; this.film = car; }/' src/game/present/auto-cam.ts
+  it("when the Auto driver hands over another car, then the old shot stays on the old car while the new one's opener is searched, and car and shot change in one frame", () => {
     const track = CITY;
     const sight = raceSight(track, propsOf(track));
     const ground = track.ground();
@@ -414,9 +416,9 @@ describe("given the Auto spectator camera (the shot director that cuts between s
       };
       const pt = blankPoint();
       const bad: string[] = [];
-      // The trackside or high shot a switch cuts away from, until the new car's opener lands.
-      let held: typeof auto.shot = null;
+      const ahead = new THREE.Vector3();
       let checked = 0;
+      let changes = 0;
       for (let n = 0; n < 120 / FRAME; n++) {
         // The pair drives round the course a pack's length apart.
         for (const [k, car] of pair.entries()) {
@@ -424,25 +426,156 @@ describe("given the Auto spectator camera (the shot director that cuts between s
           car.spawnFacing(pt.x, pt.z, Math.atan2(pt.tx, pt.tz), WATCHED_SPEED);
           car.group.position.y = ground.heightAt(pt.x, pt.z, pt.y + 0.5);
         }
-        const was = watched;
-        const before = auto.shot;
-        const fixedEye = (before?.kind === "cine" || before?.kind === "high") && auto.cam.found;
+        const shot = auto.shot;
+        const film = auto.film;
         auto.update(camera, watched, autoScene, FRAME);
-        if (watched !== was && fixedEye) held = before;
-        if (held === null) continue;
-        if (auto.shot !== null && auto.shot !== held) {
-          held = null;
+        const at = `at ${(n * FRAME).toFixed(2)} s`;
+        if (film === null || shot === null) continue;
+        if (auto.film !== film) {
+          changes++;
+          if (auto.film !== watched || auto.shot === shot) bad.push(`${at} the car changed without its shot`);
           continue;
         }
+        if (watched === film) continue;
         checked++;
-        const away = camera.position.distanceTo(watched.group.position);
-        if (away > 12) bad.push(`at ${(n * FRAME).toFixed(2)} s the camera stands ${away.toFixed(1)} m from the new car`);
+        if (auto.shot !== shot) bad.push(`${at} the shot changed on the old car`);
+        if (shot.kind !== "cine" && shot.kind !== "high") continue;
+        if (!auto.cam.found) continue;
+        camera.getWorldDirection(ahead);
+        const off = ahead.angleTo(film.group.position.clone().setY(film.group.position.y + CINE.aimUp).sub(camera.position));
+        if (off > 0.01) bad.push(`${at} the held shot looks ${off.toFixed(2)} rad past the old car`);
       }
       expect(bad).toHaveLength(0);
-      expect(checked, `${checked} frames of a searched opener after a cut away from a fixed eye`).toBeGreaterThanOrEqual(3);
+      expect(changes, "changes of car").toBeGreaterThanOrEqual(3);
+      expect(checked, `${checked} frames of a searched opener`).toBeGreaterThanOrEqual(3);
     } finally {
       setGround(null);
     }
+  });
+
+  // mutation: sed -i 's/^const MIN_SHOT = 2;/const MIN_SHOT = 0;/' src/game/present/auto-cam.ts
+  it("when every spot goes blind as soon as it is taken, then no shot is shorter than 2 s", () => {
+    const { camera, auto, step } = jamScene(0);
+    auto["cam"].usable = () => "blocked";
+    auto["next"].usable = () => "blocked";
+    let shot = auto.shot;
+    let since = 0;
+    const lengths: number[] = [];
+    for (let n = 0; n < 20 / FRAME; n++) {
+      step(camera);
+      if (auto.shot === shot) continue;
+      if (shot !== null) lengths.push(n * FRAME - since);
+      shot = auto.shot;
+      since = n * FRAME;
+    }
+    expect(lengths.length, "shots").toBeGreaterThanOrEqual(4);
+    expect(Math.min(...lengths), "the shortest (s)").toBeGreaterThanOrEqual(2 - FRAME);
+  });
+
+  // mutation: sed -i 's/^const MIN_BEFORE_OPENER = 1;/const MIN_BEFORE_OPENER = 0;/' src/game/present/auto-cam.ts
+  it("when the Auto driver goes on to another car a tenth of a second after a cut, then the shot stays a second before the other car's opener is cut to", () => {
+    const { camera, auto, cars, step, watch } = jamScene(2);
+    for (let n = 0; n < 1 / FRAME; n++) step(camera);
+    let shot = auto.shot;
+    for (let n = 0; auto.shot === shot && n < 20 / FRAME; n++) step(camera);
+    expect(auto.shot, "the control: a cut").not.toBe(shot);
+    shot = auto.shot;
+    let stayed = 0;
+    for (; auto.shot === shot && stayed < 5; stayed += FRAME) {
+      if (stayed > 0.1) watch(1);
+      step(camera);
+    }
+    expect(auto.film, "the other car's opener").toBe(cars[1]);
+    expect(stayed, "seconds the shot stayed").toBeGreaterThanOrEqual(1);
+  });
+
+  // mutation: sed -i 's/ \&\& !scene.rivals().includes(this.film)) this.reset();/ \&\& false) this.reset();/' src/game/present/auto-cam.ts
+  it("when other cars take the field just after a cut, then the camera is with the new one on that frame, not on a car that is gone", () => {
+    const { camera, auto, step, replaceCars } = jamScene(2);
+    while (auto.shot === null) step(camera);
+    const [first] = replaceCars();
+    step(camera);
+    expect(auto.film, "the car filmed").toBe(first);
+    expect(camera.position.distanceTo(first!.group.position), "the chase's distance (m)").toBeLessThan(12);
+  });
+
+  // mutation: sed -i 's/^const JAM_CARS = 8;/const JAM_CARS = 99;/' src/game/present/auto-cam.ts
+  it("when eight cars stand within 15 m of the watched one, then only high and trackside shots are cut, the high one from over the jam with all of it in the picture, held over a change of car inside it", () => {
+    const { camera, auto, cars, step, watch } = jamScene(8);
+    const kinds = new Set<string>();
+    let high = 0;
+    for (let n = 0; n < 60 / FRAME; n++) {
+      step(camera);
+      kinds.add(auto.shot?.kind ?? "none");
+      if (auto.shot?.kind !== "high" || !auto.cam.found) continue;
+      camera.updateMatrixWorld();
+      for (const car of cars) {
+        const p = car.group.position.clone().project(camera);
+        expect(Math.max(Math.abs(p.x), Math.abs(p.y)), `car ${cars.indexOf(car)} in the picture at ${(n * FRAME).toFixed(1)} s`).toBeLessThan(1);
+      }
+      if (high++ !== 30) continue;
+      const { shot } = auto;
+      const eye = camera.position.clone();
+      const turn = camera.quaternion.clone();
+      watch(5);
+      step(camera);
+      expect(auto.film, "the other car is the one filmed").toBe(cars[5]);
+      expect(auto.shot, "by the same shot").toBe(shot);
+      expect(camera.position.distanceTo(eye), "from the same spot (m)").toBe(0);
+      expect(camera.quaternion.angleTo(turn), "looking the same way (rad)").toBeLessThan(1e-6);
+    }
+    kinds.delete("none");
+    expect([...kinds].sort(), "the kinds of shot").toEqual(["cine", "high"]);
+    expect(high, "frames of the high shot").toBeGreaterThan(60);
+  });
+
+  // mutation: sed -i 's/^  if (!crawls(car)) return null;/  void crawls;/' src/game/present/auto-cam.ts
+  it("when the watched car drives past eight standing ones, then no jam shot is cut", () => {
+    const { camera, auto, cars, step } = jamScene(9);
+    const kinds = new Set<string>();
+    for (let n = 0; n < 60 / FRAME; n++) {
+      cars[0]!.velocity.set(20, 0, 0);
+      step(camera);
+      kinds.add(auto.shot?.kind ?? "none");
+    }
+    expect(kinds.has("dutch") || kinds.has("chase"), [...kinds].join(", ")).toBe(true);
+  });
+
+  // mutation: sed -i 's/ || (this.showsJam() \&\& !this.inJam(car))) return/) return/' src/game/present/auto-cam.ts
+  it("when the watched car drives out of the jam a high shot shows, then that shot is over within a second and a half", () => {
+    const { camera, auto, cars, step } = jamScene(8);
+    while (auto.shot?.kind !== "high" || !auto.cam.found) step(camera);
+    const shot = auto.shot;
+    const car = cars[0]!;
+    car.velocity.set(-20, 0, 0);
+    while (Math.abs(car.group.position.x) < 25) {
+      car.group.position.x -= 20 * FRAME;
+      step(camera);
+    }
+    for (let n = 0; n < 0.3 / FRAME; n++) step(camera);
+    expect(auto.shot, "another shot").not.toBe(shot);
+  });
+
+  // mutation: sed -i 's/ && (inMetal || this.isDue(car, scene))/ \&\& this.isDue(car, scene)/' src/game/present/auto-cam.ts
+  it("when a car lands on the lens of a fresh shot, then the shot is over on that frame and the next one is found within half a second", () => {
+    const { camera, auto, cars, step } = jamScene(8);
+    while (auto.shot === null || !auto.cam.found) step(camera);
+    const shot = auto.shot;
+    cars[7]!.group.position.copy(camera.position);
+    step(camera);
+    expect(auto.shot === shot && auto.cam.found, "the shot is still posed").toBe(false);
+    for (let n = 0; n < 0.5 / FRAME; n++) step(camera);
+    expect(auto.shot, "the next shot").not.toBe(shot);
+  });
+
+  it("when only seven stand there, then other shots are cut too", () => {
+    const { camera, auto, step } = jamScene(7);
+    const kinds = new Set<string>();
+    for (let n = 0; n < 60 / FRAME; n++) {
+      step(camera);
+      kinds.add(auto.shot?.kind ?? "none");
+    }
+    expect(kinds.has("dutch") || kinds.has("chase"), [...kinds].join(", ")).toBe(true);
   });
 
   it("when a wreck's velocity swings 4° a frame at 60 and 240 Hz, then the chase eye follows a low-passed heading and does not swing", (t) => {
@@ -474,6 +607,28 @@ describe("given the Auto spectator camera (the shot director that cuts between s
     }
   });
 });
+
+/** `count` cars standing in two rows on open flat ground (one car driving off alone for 0), the first watched by the Auto camera. */
+function jamScene(count: number) {
+  const open: Sight = { ground: FLAT_GROUND, path: null, wallTop: 0, rim: Infinity, occ: [] };
+  const park = (at: number): DeformableCar[] =>
+    Array.from({ length: Math.max(1, count) }, (_, k) => {
+      const car = new DeformableCar({ body: 0x808080, accent: 0x404040, name: `car ${k}` }, new THREE.Scene(), null);
+      car.spawnFacing(at + (k % 4) * 4, Math.floor(k / 4) * 7, 0, 0);
+      return car;
+    });
+  let cars = park(0);
+  const camera = new THREE.PerspectiveCamera(56, 16 / 9, 0.1, 900);
+  const auto = new AutoCam();
+  let watched = cars[0]!;
+  const autoScene: AutoScene = { sight: () => open, rivals: () => cars, cut: (car) => car };
+  const replaceCars = (): DeformableCar[] => {
+    cars = park(300);
+    watched = cars[0]!;
+    return cars;
+  };
+  return { camera, auto, cars, watch: (k: number) => (watched = cars[k]!), replaceCars, step: (view: THREE.PerspectiveCamera) => auto.update(view, watched, autoScene, FRAME) };
+}
 
 describe("given the cars as the cinematic eye's solids", () => {
   it("when a line runs sideways across a sedan at belt height, then its body holds it under the belt, over the hood it is clear, its cabin holds it over the cabin's span, and a line a car-length-radius from its centre is clear", () => {

@@ -44,7 +44,7 @@ class Machine {
 const LEAD_S = EVENT_LEAD_TICKS / DECISION_HZ;
 
 describe("given a player alone in the open world on a clear first morning", () => {
-  // mutation: sed -i 's/^      this.isMoving = this.left() > 0 || isNew;/      this.isMoving = true;/' src/game/engine/engine-openworld-weather.ts
+  // mutation: sed -i 's/^    this.isMoving = this.left() > 0 || isNew;/    this.isMoving = true;/' src/game/engine/engine-drawn-weather.ts
   it("when half a game hour passes, then the weather is drawn on the first frame and never again, with no rain, fog or water", () => {
     const solo = new Machine(true);
     solo.run(30, "auto");
@@ -52,7 +52,7 @@ describe("given a player alone in the open world on a clear first morning", () =
     for (const kind of ["rain", "storm", "fog", "cover", "wet"] as const) expect(solo.weather.now[kind], kind).toBe(0);
   });
 
-  // mutation: sed -i 's/^      if (hasJumped) this.ease(1);/      this.ease(1);/' src/game/engine/engine-openworld-weather.ts
+  // mutation: sed -i 's/^    if (isCut) this.ease(1);/    this.ease(1);/' src/game/engine/engine-drawn-weather.ts
   it("when he picks a storm, then it comes on over seconds, not in a frame, and is all there within twelve", () => {
     const solo = new Machine(true);
     solo.run(2, "auto");
@@ -76,7 +76,7 @@ describe("given a player alone in the open world on a clear first morning", () =
 });
 
 describe("given a steady rain on a night that grows cold enough to freeze it", () => {
-  // mutation: sed -i 's/ Math.abs(due.ice - now.ice),//' src/game/engine/engine-openworld-weather.ts
+  // mutation: sed -i 's/ Math.abs(due.ice - now.ice),//' src/game/engine/engine-drawn-weather.ts
   it("when a game minute brings more ice and nothing else, then it is drawn", () => {
     const before = newWeather();
     const after = newWeather();
@@ -135,7 +135,7 @@ describe("given a street a host has iced over", () => {
     expect(FLAT_GROUND.frictionAt(0, 0), "the grip on snow").toBeCloseTo(0.35, 6);
   });
 
-  // mutation: sed -i 's/^    if (this.ground !== ground) this.ground?.setFrost(0, 0);/    void 0;/' src/game/engine/engine-openworld-weather.ts
+  // mutation: sed -i 's/^    if (this.ground !== ground) this.ground?.setFrost(0, 0);/    void 0;/' src/game/engine/engine-drawn-weather.ts
   it("when the course is built anew, then the new ground is iced within a second or so and the old one is dry", () => {
     const host = new Machine(true);
     host.run(2, "ice");
@@ -209,9 +209,9 @@ describe("given a host who picks a weather and a guest in his room", () => {
     expect(late.weather.now.rain, "his rain on his first frames").toBe(1);
   });
 
-  // mutation: sed -i '/^    now.ice += /d' src/game/engine/engine-openworld-weather.ts
-  // mutation: sed -i 's/^    now.flakes += .*/    now.flakes = 0;/' src/game/engine/engine-openworld-weather.ts
-  // mutation: sed -i '/^    now.snow += /d' src/game/engine/engine-openworld-weather.ts
+  // mutation: sed -i '/^    now.ice += /d' src/game/engine/engine-drawn-weather.ts
+  // mutation: sed -i 's/^    now.flakes += .*/    now.flakes = 0;/' src/game/engine/engine-drawn-weather.ts
+  // mutation: sed -i '/^    now.snow += /d' src/game/engine/engine-drawn-weather.ts
   it("when the host picks sleet, then he, a guest who heard of it and one who joins an hour later all have as much snow in the air and lying, and ice on the street", () => {
     const host = new Machine(true);
     const guest = new Machine(false);

@@ -2,7 +2,7 @@ import { ADULT_AGE, ALONE_AGE, SCHOOL_AGE, WALK_AGE } from "./civilian-ages.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
 import { FLAG, HOURS_PER_GAME_DAY, LATERAL_MAX, NEED, NO_PLACE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
 import { BODY_GAP } from "./civilian-crowd-constants.ts";
-import { ageOf, isOffStreet, markDirty, type CityState } from "./civilian-state.ts";
+import { ageOf, isNamed, isOffStreet, markDirty, type CityState } from "./civilian-state.ts";
 import { isFuneralDay } from "./society-funerals.ts";
 import { shiftStartOf } from "./society-hours.ts";
 
@@ -33,7 +33,8 @@ export function minderAtHome(state: CityState, child: number, tick: number, hour
   const home = intAt(state, child, RESIDENT_INT.home);
   const day = dayOf(tick, state.startHour);
   let first = NO_PLACE;
-  for (let other = state.cast.length; other < state.capacity; other++) {
+  for (let other = 0; other < state.capacity; other++) {
+    if (isNamed(state, other)) continue;
     if (!isInAt(state, other, home, tick) || ageOf(state, other, day) < ADULT_AGE || !hasTimeBeforeShift(state, other, tick, hours) || isFuneralDay(state, other, tick)) continue;
     const parent = other === intAt(state, child, RESIDENT_INT.parent);
     if ((!parent && first !== NO_PLACE) || !suits(other)) continue;
@@ -47,7 +48,8 @@ export function minderAtHome(state: CityState, child: number, tick: number, hour
 export function olderPupilAtHome(state: CityState, child: number, tick: number): number {
   const home = intAt(state, child, RESIDENT_INT.home);
   const day = dayOf(tick, state.startHour);
-  for (let other = state.cast.length; other < state.capacity; other++) {
+  for (let other = 0; other < state.capacity; other++) {
+    if (isNamed(state, other)) continue;
     if (other !== child && isInAt(state, other, home, tick) && intAt(state, other, RESIDENT_INT.charge) === NO_PLACE && isOlderPupil(state, other, day)) return other;
   }
   return NO_PLACE;
@@ -57,7 +59,8 @@ export function olderPupilAtHome(state: CityState, child: number, tick: number):
 export function smallPupilAtHome(state: CityState, older: number, tick: number): number {
   const home = intAt(state, older, RESIDENT_INT.home);
   const day = dayOf(tick, state.startHour);
-  for (let other = state.cast.length; other < state.capacity; other++) {
+  for (let other = 0; other < state.capacity; other++) {
+    if (isNamed(state, other)) continue;
     const age = other === older || !isInAt(state, other, home, tick) ? ADULT_AGE : ageOf(state, other, day);
     if (age >= SCHOOL_AGE && age < ALONE_AGE) return other;
   }
@@ -74,7 +77,8 @@ export function isOlderPupil(state: CityState, person: number, day: number): boo
 export function areChildrenAlone(state: CityState, home: number, tick: number, but: number = NO_PLACE): boolean {
   const day = dayOf(tick, state.startHour);
   let small = false;
-  for (let other = state.cast.length; other < state.capacity; other++) {
+  for (let other = 0; other < state.capacity; other++) {
+    if (isNamed(state, other)) continue;
     if (other === but || intAt(state, other, RESIDENT_INT.home) !== home || intAt(state, other, RESIDENT_INT.place) !== home || !isAbout(state, other, tick)) continue;
     const age = ageOf(state, other, day);
     if (age >= ADULT_AGE) return false;
@@ -111,7 +115,8 @@ export function mindsChildren(state: CityState, person: number, tick: number): b
   let small = false;
   let grown = 0;
   let before = 0;
-  for (let other = state.cast.length; other < state.capacity; other++) {
+  for (let other = 0; other < state.capacity; other++) {
+    if (isNamed(state, other)) continue;
     if (intAt(state, other, RESIDENT_INT.home) !== home || intAt(state, other, RESIDENT_INT.place) !== home || intAt(state, other, RESIDENT_INT.arriveTick) > tick || !isAbout(state, other, tick)) continue;
     const age = ageOf(state, other, day);
     if (age < ALONE_AGE) small = true;

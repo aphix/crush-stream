@@ -7,10 +7,11 @@ import { residentDraws } from "./civilian-draws.ts";
 import { moodOf } from "./civilian-mood.ts";
 import { EVENT_CODE, MOOD } from "./civilian-names.ts";
 import { eatsMeanwhile, stayPut, walkTicks } from "./civilian-plan.ts";
-import { ageOf, isHomeless, markDirty, residentName, type CityState } from "./civilian-state.ts";
+import { ageOf, isHomeless, isNamed, markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { weekdayOf } from "./civilian-story.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { walkInTicks } from "./society-aisle.ts";
+import { isStorySoon } from "./society-appointments.ts";
 import { mindsChildren, paceWith } from "./society-children.ts";
 import { isMourning } from "./society-family.ts";
 import { bondAt, FRIEND_BOND, FRIEND_SLOTS, friendAt } from "./society-friends.ts";
@@ -61,12 +62,12 @@ function setInt(state: CityState, resident: number, field: number, value: number
   state.ints[resident * RESIDENT_INT_STRIDE + field] = value;
 }
 
-/** Whether nothing keeps `resident` at `tick`: she is neither in trouble nor out with others, and has no shift, school or funeral within `hours`. */
+/** Whether nothing keeps `resident` at `tick`: she is neither in trouble nor out with others, has no shift, school or funeral within `hours`, and no story to tell soon. */
 function hasTime(state: CityState, resident: number, tick: number, hours: number): boolean {
   if (!isFreePerson(state, resident) || isKeptAway(state, resident) || intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.busAway || intAt(state, resident, RESIDENT_INT.groupLead) !== NO_PLACE) return false;
   if (intAt(state, resident, RESIDENT_INT.nextDecisionTick) < tick) return false;
   const flags = intAt(state, resident, RESIDENT_INT.flags);
-  if ((flags & FLAG.wanted) !== 0 || isSpokenFor(state, resident, tick, hours)) return false;
+  if ((flags & FLAG.wanted) !== 0 || isSpokenFor(state, resident, tick, hours) || isStorySoon(state, resident, tick)) return false;
   if (intAt(state, resident, RESIDENT_INT.work) === NO_PLACE || (flags & FLAG.laidOff) !== 0) return true;
   return (shiftStartOf(state, resident) - hourOfDay(tick, state.startHour) + HOURS_PER_GAME_DAY) % HOURS_PER_GAME_DAY >= hours;
 }
@@ -231,7 +232,8 @@ function gatherHousehold(state: CityState, resident: number, home: number, here:
     if (ageOf(state, other, day) < ADULT_AGE) gathered.homeBy = childrenHomeBy(state, tick);
   }
   const hands = gathered.withHer;
-  for (let child = state.cast.length; child < state.capacity; child++) {
+  for (let child = 0; child < state.capacity; child++) {
+    if (isNamed(state, child)) continue;
     if (intAt(state, child, RESIDENT_INT.home) !== home || intAt(state, child, RESIDENT_INT.alive) === 0 || intAt(state, child, RESIDENT_INT.place) !== here || !isSmallChild(state, child, day)) continue;
     if (gathered.small === hands || gathered.withHer + gathered.elsewhere >= GROUP_MOST || !hasTime(state, child, tick, MEAL_CLEAR_HOURS)) return false;
     gathered.childPace = paceWith(state, child, tick, gathered.small === 0 ? paceOf(state, resident) : gathered.childPace);

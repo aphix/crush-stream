@@ -271,9 +271,9 @@ export const DEFAULT_STOREYS = 3;
 /** The building prefab's own height (m): a placement stretches it to its height, and every band of its facade is laid in this height's metres. A row pins it to the catalog's. */
 export const BLOCK_HEIGHT = 14;
 /** Storey heights (m): a house's ground storey (its parlour 3.0-3.7 m), a shop's taller one, each storey above (nominal), the cornice, and what the roof slab adds over the cornice's top. */
-const GROUND_STOREY = 3.6;
+export const GROUND_STOREY = 3.6;
 export const SHOP_GROUND_STOREY = 4;
-const STOREY = 3;
+export const STOREY = 3;
 export const CORNICE_DEPTH = 0.9;
 const ROOF_ALLOWANCE = CORNICE_DEPTH + 0.4;
 /** A floor stands this far (m) over its storey line, so a window's sill and the floor beside it never share a plane. */

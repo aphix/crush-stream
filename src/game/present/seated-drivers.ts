@@ -393,6 +393,9 @@ function sameLook(a: DriverLook | null, b: DriverLook): boolean {
     a.tie === b.tie &&
     a.accent === b.accent &&
     a.front === b.front &&
+    a.gloves === b.gloves &&
+    a.knitted === b.knitted &&
+    a.boots === b.boots &&
     a.who === b.who &&
     a.marks === b.marks &&
     a.age === b.age

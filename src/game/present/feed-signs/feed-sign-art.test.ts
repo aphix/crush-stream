@@ -4,7 +4,7 @@ import { AT, LOG_SHOWN, SIGN, WALK_SHOWN, type Shown } from "../../ai/civilians/
 import { raiseSign } from "../../ai/civilians/feed-signs.ts";
 import { SIGN_SPOT, SIGN_SPOTS, SIGNS } from "../../ai/civilians/resident-spine.ts";
 import { createCityState } from "../../ai/civilians/society.ts";
-import { TICKS_PER_GAME_HOUR } from "../../ai/civilians/civilian-constants.ts";
+import { NEED, PURPOSE, TICKS_PER_GAME_HOUR } from "../../ai/civilians/civilian-constants.ts";
 import { stageResident } from "../../ai/civilians/society.test-util.ts";
 import { stubBrowser } from "../../engine/engine-headless.test-util.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
@@ -120,10 +120,15 @@ describe("given the pirate radio's mast with its work lamp, its host at home on 
   const cornersAtHome = (art: FeedSignArt): number => heightsDrawnAt(art, x, z, 12).length;
   const tickAtHour = (hour: number): number => ((hour - state.startHour + 24) % 24) * TICKS_PER_GAME_HOUR + 24 * TICKS_PER_GAME_HOUR;
 
+  /** The host up for her show if `place` is her own, else in at somebody's. */
+  function seat(place: number, tick: number): void {
+    stageResident(state, dee, { place, home, tick, purpose: place === home ? PURPOSE.midnightShow : NEED.social });
+  }
+
   /** Whether the lamp is lit at `hour` for an eye `off` m down the street while the host is in at `place`, and the corners drawn at her house. */
   function lampAt(hour: number, place: number, off = 0): { isLit: boolean; corners: number } {
     const tick = tickAtHour(hour);
-    stageResident(state, dee, { place, home, tick });
+    seat(place, tick);
     const art = new FeedSignArt(map.places, []);
     // The mast is packed in the first frame, and its lamp is lit in the next.
     for (let frame = 0; frame < 2; frame++) art.update(state, tick, x + off, z);
@@ -137,7 +142,7 @@ describe("given the pirate radio's mast with its work lamp, its host at home on 
     return seen;
   }
 
-  // mutation: sed -i 's/^    if (!isOnAir(state, host, tick)) continue;/    if (state.cast[host]!.member.trait !== "radio") continue;/' src/game/ai/civilians/society-awake.ts
+  // mutation: sed -i 's/^  if (hour < RADIO_HOUR || hour >= RADIO_HOUR + ON_AIR_HOURS || /  if (/' src/game/ai/civilians/society-awake.ts
   it("when the night goes by, then the lamp is lit over her chair from midnight to three and dark before and after, its bulb drawn only while it is lit", () => {
     const dark = lampAt(23.9, home);
     expect(dark.isLit, "at 23:54").toBe(false);
@@ -151,7 +156,7 @@ describe("given the pirate radio's mast with its work lamp, its host at home on 
     expect(after.corners, "at 3:06, corners").toBe(dark.corners);
   });
 
-  // mutation: sed -i 's/^    if (state.ints\[base + RESIDENT_INT.place\] === home \&\& /    if (/' src/game/ai/civilians/society-awake.ts
+  // mutation: sed -i 's/^    if (state.ints\[base + RESIDENT_INT.legPurpose\] === PURPOSE.midnightShow \&\& /    if (/' src/game/ai/civilians/society-awake.ts
   it("when she is elsewhere in the hours of her show, or the eye is too far off for the mast to be drawn, then the lamp is dark", () => {
     expect(lampAt(0.7, homes.find((place) => place !== home)!).isLit, "she is at another house").toBe(false);
     expect(lampAt(0.7, home, 400).isLit, "from 400 m").toBe(false);
@@ -162,7 +167,7 @@ describe("given the pirate radio's mast with its work lamp, its host at home on 
   it("when her show ends before the same eyes, then the bulb is taken out of the mesh", () => {
     const art = new FeedSignArt(map.places, []);
     const tick = tickAtHour(2.9);
-    stageResident(state, dee, { place: home, home, tick });
+    seat(home, tick);
     for (let frame = 0; frame < 2; frame++) art.update(state, tick, x, z);
     const lit = cornersAtHome(art);
     expect(art.workLamp.isLit, "control: lit at 2:54").toBe(true);

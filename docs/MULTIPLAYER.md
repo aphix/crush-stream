@@ -81,7 +81,7 @@ host-only.
 
 Body + skin + parts + paint form one **wreck section** (729 bytes + 20 per loose part or wheel + 6 per scratch stroke; 728 before the paint's stroke count, `NET_VERSION` 41; 708 before each face's load crush, `NET_VERSION` 38; 666 before the six body-panel slots, `NET_VERSION` 5; 659 before the ninth slot, `NET_VERSION` 4), sent only for
 `marked` cars (`carriesWreck`: an open door, a cracked pane or a missing mirror is enough; a door a civilian's clip swings is not, since every peer plays the clip, `setClipDoor`). Header: type u8, keyframe u8, seq u16, host time f64 (s), car count u8, realism u8
-(the host's `HANDLING.realism`, which the client adopts), crash phase u8, time scale u16 = 17 bytes. Input (client → host): type,
+(the host's `HANDLING.realism`, which the client adopts), the host's weather u8 (its place in `WEATHER_CHOICES`, adopted too outside the open world), crash phase u8, time scale u16 = 18 bytes. Input (client → host): type,
 throttle i8, steer i8, brake u8, ebrake/boost/respawn bits = 5 bytes. `hello` (client → any host):
 type, `NET_VERSION` u8, the player's name (u8 length + UTF-8; since version 3). The host cleans the
 name as untrusted (`cleanName`: whitespace folded, control / bidi / zero-width characters dropped,
@@ -128,17 +128,18 @@ exactly on the host's last state, which is what the consistency target needs.
 
 ### Bandwidth (estimate, per client, host → client)
 
-Payload per snapshot = 17 + 28 × cars while nobody is crushing; a car inside a crush window adds
+Payload per snapshot = 17 + 35 × cars while nobody is crushing, 4 of them how the car is driven (`drive-wire.ts`: brake, boost, slide, wheel lock and spin,
+handbrake, throttle, the wheels on the ground; a guest's lamps, sounds, marks and boost bottle read them as the host's do); a car inside a crush window adds
 659 bytes (+20 per loose part or wheel). WebRTC adds ~60 bytes per packet (IP/UDP/DTLS/SCTP).
 
 | Cars | Steady payload | Steady @ 30 Hz incl. overhead | Steady @ 20 Hz | One car crushing @ 30 Hz | Keyframe, all crashed |
 |---|---|---|---|---|---|
-| 2 | 73 B | 4.0 KB/s | 2.7 KB/s | +19.8 KB/s | 1.4 KB |
-| 8 | 241 B | 9.0 KB/s | 6.0 KB/s | +19.8 KB/s | 5.5 KB |
-| 16 | 465 B | 15.8 KB/s | 10.5 KB/s | +19.8 KB/s | 11.0 KB |
-| 32 | 913 B | 29.2 KB/s | 19.5 KB/s | +19.8 KB/s | 22.0 KB |
+| 2 | 87 B | 4.4 KB/s | 2.9 KB/s | +19.8 KB/s | 1.4 KB |
+| 8 | 297 B | 10.7 KB/s | 7.1 KB/s | +19.8 KB/s | 5.5 KB |
+| 16 | 577 B | 19.1 KB/s | 12.7 KB/s | +19.8 KB/s | 11.0 KB |
+| 32 | 1137 B | 35.9 KB/s | 23.9 KB/s | +19.8 KB/s | 22.0 KB |
 
-The host uploads that once per client: 16 players at 30 Hz is ~235 KB/s (≈ 1.9 Mbit/s) steady and
+The host uploads that once per client: 16 players at 30 Hz is ~285 KB/s (≈ 2.3 Mbit/s) steady and
 spikes past 1 MB/s when several cars crush at once. So P2P hosting is for ≤ 8 players (the
 template's own guidance); 16 needs 20 Hz plus a relay that fans out one upload (PartyKit room).
 A keyframe is one message on the unreliable `state` channel (`hostFrame` writes every crashed car's
@@ -285,8 +286,8 @@ The host owns one `Campaign` (the existing co-op campaign, below); what the netw
   its car for `SLOT_GRACE_MS` (10 s) after its last message, then frees it. A host that leaves frees
   every seat (`setSeats([])`), so a solo race or derby after it has no ghost players.
 - **Link blips**: the host keeps a slot through the grace period, so a peer back within 10 s drives
-  its car on. A client that hears nothing from its host for `HOST_LOST_MS` (3 s; the online entry's chip says
-  "host lost") forgets it, keeps its car, camera and seat, and sends `hello` again: the same host
+  its car on. After `HOST_MISSED_MS` (2 s) without a word the online entry's chip, or on a screen without it the
+  room notice, says so. Its cars are shown at rest once the newest snapshot is `INPUT_STALE_MS` (0.5 s) old. A client that hears nothing from its host for `HOST_LOST_MS` (3 s) forgets it, keeps its car, camera and seat, and sends `hello` again: the same host
   seats it in the same car (its slot, or the lowest free car once the slot lapsed), a restarted host
   seats it anew and the client takes that host's clock and sequence from scratch. A peer whose slot
   lapsed but who never noticed (it still hears the host) is re-seated by its next input. A public
@@ -378,7 +379,7 @@ The city (`world/openworld`, course id `openworld`) is a scene (`#scene=openworl
 - **Leaving the room** (Leave, or joining another): the player stays in the city, alone in it, and the scene is the solo open world (`NetGame.exitRace(true)` → `CrashEngine.keepCity`). Leaving the city itself stays its own action: picking another scene ends it as it ends the solo one.
   - *A guest* keeps the car he drives, the one he sits in as a passenger (its wheel is his then), or on foot the one he last drove. It becomes car 0, the solo player's own, and his machine simulates it from there: upright where it was, its damage and its forward speed kept. On foot he stands where he stood, what he carries still in his hands. Every other car goes: the players', and the host's traffic with its wrecks, in whose place his own traffic is stood on the streets round him.
   - *The people* are the ones he was among (`OpenWorldDirector.takeOver`): the crowd he followed runs the whole society from the host's seed and log, so it goes on as it is, at the same second, with its bodies, art and events. What only the machine that runs the cars has starts beside it: the traffic, the residents' drives, the patrol cars (the law is made again with them, so its foot cops are back on their beats, and a chase or an arrest in progress is over: a player in custody stands free where it got to) and an ambulance for the call the host's was out on. The city keeps the host's seed until the player's own scene seed changes. On a device of another population tier than the host's the crowd is made again at the device's own, from the same seed and log, and brought to the same second; an older city than five game days (`REBUILD_SECONDS`) he keeps at the host's size, since it would have to be lived through again in one go.
-  - *A host* who closes his room keeps his city as it runs; his guests' cars are put away. Each guest, `RACE_GONE_MS` (3.5 s) after he last heard his race state, leaves the room too and keeps the city as above; one line over the game tells him for 8 s (`roomNoticeText`).
+  - *A host* who closes his room keeps his city as it runs; his guests' cars are put away. Each guest, `RACE_GONE_MS` (3.5 s) after he last heard his race state, leaves the room too and keeps the city as above, as soon as the host is off the room's list (`NetTransport.isListed`); while he is on it only the link is down, and the guest waits as long as his seat is kept (`SLOT_GRACE_MS`, 10 s; a host whose browser died is waited for so long). Back after more than `CITY_STALE_MS` (2.5 s) he is sent the city again, as one who joins, and sees nobody until it has come: what he missed in it was told only 6 s ahead, and his own is planned 2 s ahead. When he does leave, one line over the game tells him for 8 s (`roomNoticeText`).
   - *Joining another room* afterwards takes that host's clock with its first `MSG.crowd` and his city with the `MSG.city` that answers it; one left before its host's city was heard gives a plain start at the player's own seed.
 - **Voice** is the Lobby's: the roster maps each peer to its car and every peer reads `cars()[car]`, so range works in the city unchanged.
 - **`MSG.crowd`** (13, `crowd-codec.ts`; reliable, host → every guest): type, seed u32, host clock f64 (the clock snapshots carry), crowd clock f64, event count u16, then per event kind u8, subject u16, time f64. Every message carries the whole event log (the newest `CROWD_EVENT_LOG_MAX` = 512), so a guest that misses one is whole at the next, and `hear` skips events it holds (what came before the 512 a late guest has from `MSG.city`). It goes with every keyframe (1 Hz, and right after a join) and at once when the host's log has a new event. It reads and writes through `NetGame.crowdLink()` (`CrowdLink`, `net-ports.ts`): the host sends the link's `seed`, `crowdTime()` and `eventLog()` (kind, subject, time triples; a view of the live log, read every host frame), a guest calls `hear(seed, hostTime, crowdTime, events)`. A `null` link (no crowd yet, or another game) sends nothing and drops what it hears. A guest's crowd time is `crowdTime` plus its estimate of the host clock minus `hostTime`.
@@ -493,7 +494,7 @@ two agree. With one human there is no team (`RaceHud.team` is null) and every ru
   `CAMPAIGN_SNAP`: bounded arrays, every campaign entry has its row); a guest enters Survival when the snapshot says so
   (`NetGame.enterRace(survival)`).
 - **Host leaves:** no migration. A guest that hears no race or derby message for `RACE_GONE_MS` (3.5 s: past two lost keyframes, the race state's slowest rate) leaves race mode (Survival and campaign with
-  it) and is back in the fleet; the event ends with the host. A host heard again after `HOST_QUIET_MS` (1 s) or more of silence gets at least `HOST_BACK_MS` (1.5 s) to send his next race state first, since his snapshots are back before it. In the open world, when the host is gone (closed, crashed or cut off: nothing at all heard from it for `HOST_QUIET_MS`, not only out of the city), the guest leaves the room instead and
+  it) and is back in the fleet; the event ends with the host. A host heard again after `HOST_QUIET_MS` (1 s) or more of silence gets at least `HOST_BACK_MS` (1.5 s) to send his next race state first, since his snapshots are back before it. In the open world, when the host is gone (closed; crashed or cut off for `SLOT_GRACE_MS`: nothing at all heard from it, not only out of the city), the guest leaves the room instead and
   the city goes on as his ("Leaving the room" above): he is out of the room for good, so a host who comes back finds him only when he joins again.
 
 ## Derby mode

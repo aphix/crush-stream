@@ -7,7 +7,7 @@ import { ALONG_BOTH, type TrackJson } from "./track-schema.ts";
 import { SCENERY_ASSETS } from "./scenery-assets/index.ts";
 import { assetScale } from "./scenery-assets/pick.ts";
 import { placeScenery } from "./scenery.ts";
-import { VERGE_REACH } from "./scenery-biome.ts";
+import { VERGE_REACH, noGenOf } from "./scenery-biome.ts";
 import { KNOCK, PROP, Surface, WALL } from "./surfaces.ts";
 import { PostField, postOf, type PostStrength } from "./posts.ts";
 import { streetTrunk } from "./openworld/openworld-trunks.ts";
@@ -272,12 +272,12 @@ function slabPoints(slab: Placed): { x: number; z: number }[] {
   });
 }
 
-/** `drawn` without the paving slabs that lie on a street past the course: a sidewalk is open where one leaves. */
+/** `drawn` without what stands on a street past the course and the paving slabs that reach onto one: a sidewalk is open where a street leaves. */
 export function openToBeyond(track: Track, drawn: readonly Placed[]): readonly Placed[] {
   const streets = track.json.environment.beyond?.streets ?? [];
   const onStreet = ({ x, z }: { x: number; z: number }): boolean =>
     streets.some(({ path, width }) => segDist(x, z, path[0]!.x, path[0]!.z, path[path.length - 1]!.x, path[path.length - 1]!.z) < width / 2 - PAVING_OVER_ROAD);
-  return drawn.filter((prop) => prop.prefab !== PREFAB.sidewalk || !slabPoints(prop).some(onStreet));
+  return drawn.filter((prop) => !(prop.prefab === PREFAB.sidewalk ? slabPoints(prop) : [prop]).some(onStreet));
 }
 
 /**
@@ -394,7 +394,7 @@ function openEdges(corridors: readonly TrackPath[]): { x: number; z: number; out
   return out;
 }
 
-/** The course's `drawn` scatter: props with no collider in the band round every road's wall line, out of reach of a car that leaves the road where a wall is down, clear of every other prop (`standing`) and `apart` m from every other of their kind. */
+/** The course's `drawn` scatter: props with no collider in the band round every road's wall line, out of the course's `noGen` places and of reach of a car that leaves the road where a wall is down, clear of every other prop (`standing`) and `apart` m from every other of their kind. */
 function placeWoods(track: Track, standing: readonly Placed[]): Placed[] {
   const out: Placed[] = [];
   const woods = track.json.scatter.filter((scatter) => scatter.drawn);
@@ -402,6 +402,7 @@ function placeWoods(track: Track, standing: readonly Placed[]): Placed[] {
   const proj = blankProjection();
   const corridors = track.paths();
   const open = openEdges(corridors);
+  const blocked = noGenOf(track);
   const { minX, maxX, minZ, maxZ } = track.bounds;
   for (const { prefab, count, near, far, seed, scaleMin, scaleMax, apart } of woods) {
     const random = mulberry32(seed);
@@ -410,6 +411,7 @@ function placeWoods(track: Track, standing: readonly Placed[]): Placed[] {
     for (let tries = count * SCATTER_TRIES, left = count; tries > 0 && left > 0; tries--) {
       const x = minX - far + random() * (maxX - minX + 2 * far);
       const z = minZ - far + random() * (maxZ - minZ + 2 * far);
+      if (blocked(x, z)) continue;
       if (spots.some((spot) => hypot2(spot.x - x, spot.z - z) < spot.clear)) continue;
       if (open.some((edge) => (x - edge.x) * edge.outX + (z - edge.z) * edge.outZ > 0 && hypot2(x - edge.x, z - edge.z) < edge.reach)) continue;
       const gap = nearestWallGap(corridors, x, z, proj);

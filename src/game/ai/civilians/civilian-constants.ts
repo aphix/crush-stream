@@ -180,13 +180,20 @@ export const RESIDENT_INT = {
   descent: 108,
   fatherDescent: 109,
   history: 110,
+  /** Heirs, after the log's `LOG_LINES`: the story she has (its place in the cast plus one; -1: none; 0: a row saved before there were any), the one she learns (plus one; 0: none), how far she is (`STAGE`) and the lessons she has had in that. */
+  role: 134,
+  learns: 135,
+  stage: 136,
+  lessons: 137,
+  /** The game days of her life in which she grew no older: one of the cast in a city saved when they did not. */
+  agelessDays: 138,
 } as const;
 /** What the city keeps of a grave (`CityState.graves`): the packed name, the game days of birth and death, the tick its funeral begins and its stone stands from, and the home the dead one left (-1: none). */
 export const GRAVE_FIELD = { name: 0, bornDay: 1, diedDay: 2, funeralTick: 3, home: 4 } as const;
 export const GRAVE_FIELDS = 5;
 /** A row is a whole number of 64-byte cache lines (16 ints), so the hot fields at its start share one. */
 const ROW_ALIGN_INTS = 16;
-export const RESIDENT_INT_STRIDE = Math.ceil((RESIDENT_INT.history + LOG_LINES * HISTORY_FIELDS) / ROW_ALIGN_INTS) * ROW_ALIGN_INTS;
+export const RESIDENT_INT_STRIDE = Math.ceil((RESIDENT_INT.agelessDays + 1) / ROW_ALIGN_INTS) * ROW_ALIGN_INTS;
 /**
  * A resident's float row: the needs as they stood at the decision that made the leg, their rise rates (per game hour), the speed of the leg or stay they are on (m/s), their lateral offset (m) and their own walking pace (m/s: the leg's speed is this, or the drive's);
  * then body and state, each 0..1, as they stood at `RESIDENT_INT.bodyTick` (weight, strength and fitness: 0.5 is the usual build; strain: the stress of the last days), and the share of its rest that this stay at home loses to drink.
@@ -487,7 +494,7 @@ export const DEPOSIT_RENTS = 3;
 export const PURSE_MOST = DEPOSIT_RENTS * RENT;
 
 /** Salts of the draw streams (`residentDraws`): one per kind of choice, so adding a draw to one never moves another. */
-export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, truant: 18, grave: 19, outing: 20, late: 21, wound: 22, litter: 40, group: 50, nightlife: 51, antics: 52, ride: 60, tenants: 61, street: 62, money: 63, roof: 70, pets: 80, cell: 90, who: 100, descent: 101, officer: 102, repair: 103 } as const;
+export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, truant: 18, grave: 19, outing: 20, late: 21, wound: 22, litter: 40, group: 50, nightlife: 51, antics: 52, ride: 60, tenants: 61, street: 62, money: 63, roof: 70, pets: 80, cell: 90, who: 100, descent: 101, officer: 102, repair: 103, heir: 110 } as const;
 /** Odd multipliers that scramble (seed, resident, salt, index) into a mulberry32 seed. */
 export const MIX_RESIDENT = 0x9e3779b9;
 export const MIX_SALT = 0x85ebca6b;

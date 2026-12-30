@@ -19,7 +19,8 @@ export interface Device {
   screen: { w: number; h: number; dpr: number };
 }
 
-export type SubmitResult = { id: string } | { error: string };
+/** `file`: where a server on this PC wrote it. */
+export type SubmitResult = { id: string; file?: string } | { error: string };
 
 /** What a refusal means to the player; any other status is reported by number. */
 const REFUSED: Readonly<Record<number, string>> = {
@@ -79,7 +80,7 @@ export async function submit(kind: Kind, context: SubmitContext, payload: unknow
     const res = await (ports?.fetch ?? fetch)(URL_PATH, { method: "POST", headers, body });
     if (res.status !== 201) return { error: REFUSED[res.status] ?? `the server answered ${res.status}` };
     const reply: unknown = await res.json();
-    return typeof reply === "object" && reply !== null && "id" in reply && typeof reply.id === "string" ? { id: reply.id } : { error: "the server sent no receipt" };
+    return typeof reply === "object" && reply !== null && "id" in reply && typeof reply.id === "string" ? { id: reply.id, ...("file" in reply && typeof reply.file === "string" ? { file: reply.file } : {}) } : { error: "the server sent no receipt" };
   } catch {
     return { error: "could not reach the server" };
   }

@@ -1,5 +1,5 @@
 import { STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
-import { SIZE_OF_SPECIES } from "../ai/civilians/crowd-poses.ts";
+import { growthOf, SIZE_OF_SPECIES } from "../ai/civilians/crowd-poses.ts";
 import { mulberry32 } from "../world/placements.ts";
 import type { PersonPick } from "../match/look-data.ts";
 import { FACE } from "./dummy-faces.ts";
@@ -32,25 +32,31 @@ export type DriverLook = {
   marks?: number;
   /** Her age in whole years, which her size follows (`statureOf`; by default a grown-up's), and with the marks whether she has the plain body and clothes of whoever is under age (`isUnderAge`). */
   age?: number;
-  /** The second colour (sRGB) of what a grown-up wears: a suit's shirt, the shirt under an open jacket, or a hoodie's cords; by default a suit's white shirt. */
+  /** The second colour (sRGB) of what she wears: a suit's shirt, the shirt under an open jacket, a hoodie's cords, or a coat's scarf; by default a suit's white shirt, else none. */
   accent?: number;
   /** The front of a tee or a long-sleeved top (one of `FRONT`; by default plain). */
   front?: number;
+  /** Gloves of her shoes' colour and leather, under sleeves to the wrist. */
+  gloves?: boolean;
+  /** Her hat is a knitted one: no peak and no badge, its edge folded up. */
+  knitted?: boolean;
+  /** Leather boots of this colour (sRGB) in place of her outfit's sneakers. */
+  boots?: number;
   /** Not a person's: a cat's or a dog's (`SPECIES`), whose look word `who` has its coat; the rest says nothing then. */
   species?: number;
 };
 
 /** How big whoever wears `look` is to a grown-up: the one answer for a figure of the crowd, a body near a player, a ragdoll and somebody in a car seat. */
 export function statureOf(look: DriverLook): number {
-  if (look.species) return SIZE_OF_SPECIES[look.species]!;
+  if (look.species) return SIZE_OF_SPECIES[look.species]! * (look.age === undefined ? 1 : growthOf(look.age));
   return look.age === undefined ? 1 : STATURE_OF_AGE[look.age]!;
 }
 
 /** What a figure wears: a tee and jeans, a long-sleeved shirt and jeans, a woman's top and cut-offs, a suit, a uniform. */
 export const OUTFIT = { TEE: 0, LONG_SLEEVE: 1, TOP: 2, SUIT: 3, UNIFORM: 4 } as const;
 
-/** The front of a tee or a long-sleeved top: plain, a polo's placket and collar, a zipped hoodie's, a jacket half open over a shirt. */
-export const FRONT = { PLAIN: 0, POLO: 1, HOODIE: 2, OPEN: 3 } as const;
+/** The front of a tee or a long-sleeved top: plain, a polo's placket and collar, a zipped hoodie's (a jacket's where it has no cords), a jacket half open over a shirt, a buttoned coat with a scarf in its collar. */
+export const FRONT = { PLAIN: 0, POLO: 1, HOODIE: 2, OPEN: 3, COAT: 4 } as const;
 
 /** Every man's jeans: the reference's mid-blue denim (sRGB, tuned to read as it under the showcase's light). */
 export const JEANS = 0x333840;

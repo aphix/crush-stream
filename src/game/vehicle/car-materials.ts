@@ -13,6 +13,7 @@ import { CAR_MATERIAL_ENV_GLSL, MATERIAL_STRENGTH, MATERIAL_STRENGTH_GLSL } from
 import type { BodyStyle } from "./car-variants.ts";
 import { carTone, type Tone } from "./car-tones.ts";
 import { NodePatch, patchMaterial } from "./material-seam.ts";
+import { lightByStreetLamps } from "./street-lamps.ts";
 import { standSnowOn } from "./standing-snow.ts";
 
 /** The shared car textures and materials (paint, tone grid, glass, crack map, lamp mask) and the multi-tone part helpers; the small parts built on them are in `part-geometry.ts`. */
@@ -76,6 +77,7 @@ function capHighlights<T extends THREE.MeshStandardMaterial>(m: T): T {
         .replace("#include <opaque_fragment>", HIGHLIGHT_CAP)
         .replace("#include <lights_physical_fragment>", SPECULAR_AA)
         .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>${CAR_MATERIAL_ENV_GLSL}`);
+      lightByStreetLamps(shader);
     },
     key: () => "car-highlight-cap",
     node: CAP_NODE_PATCH,

@@ -88,6 +88,11 @@ and 1 of 5 kept clips had no racer in their first impact (a cop's wall hit, traf
 When a cluster's post-roll ends and it ranks, its slice is copied out of the rings. That copy is the recorder's only
 allocation, a few times a race. Steady state allocates nothing (`engine-record.quiet.test.ts`).
 
+**The last ten seconds** (`CrashRecorder.cut`, the capture tool, `CrashEngine.captureLastTen`). The same rings are cut at any moment, crash or none, with
+every car in play, so nothing outside the clip can bend its replay. While the tool is on the recorder also runs in free roam (`RaceDirector.recordRoam`)
+and the derby, with nobody a racer: no moment there becomes a highlight. What the game does to a car between steps (a door swung, a bullet's push, a pane
+shot) is in the clip's `pokes` (`POKE`). A clip has no hook cable, no resident at a wheel (only his pedals) and no mended prop.
+
 A clip also takes **bystanders**: every car within `BYSTANDER_R` (2 km: all of any course) of its hit (the first impact, the cluster's mean
 point or one of its cars, each car from the step it was put on a spot before the impact: where it stood before is not
 the crash) at any keyframe of the clip or at its end, nearest first, each with the cars that touched it
@@ -394,7 +399,7 @@ monster's 1.73× tyres put it 0.7 m further out than a sedan's), level with the 
 car's open or torn door, hanging panel or lid covers the lens (`DutchCam.clear`: its lines to the frame's centre and to the
 car's flank at the end it looks toward, raycast against those parts' drawn triangles); no clear mount, the chase. The Auto
 cam and the Wheel cam view leave a mount once it is covered. The shot picking and posing is `present/shot-cam.ts` (`pickShot`, `ShotCam`), shared with the Auto
-spectator cam (`present/auto-cam.ts`: the same kinds and pool order run live on the watched car). Every searched spot
+spectator cam (`present/auto-cam.ts`: the same kinds and pool order run live on the watched car; when the Auto driver goes on to another car the old shot stays on the old one until the new one's opener is found, and with eight or more cars standing within 15 m only high and trackside shots are cut, the high one round the jam's middle). Every searched spot
 (trackside, high, each crash-cam eye) must pass `camUsable` (`present/spectate-cam.ts`): 2 m of room round it
 (`clearSpot`: 12 flat samples, one up, one down) and a clear sight line to the car now and over the next seconds. Each
 shot is framed from the car as it stands at the shot's own clip time. The crash cam

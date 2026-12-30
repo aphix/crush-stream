@@ -77,8 +77,9 @@ describe("given a race's night, which hangs the big moon", () => {
     expect(city.sun.intensity, "the city's moonlight").toBeCloseTo(sandbox[1]!, 6);
   });
 
+  // mutation: sed -i 's/this.dark === MOONLIT ? this.moonBearing : SUN_BEARING/SUN_BEARING/' src/game/present/engine-world.ts
   // mutation: sed -i 's/this.dark === MOONLIT ? offsetAt(RACE_MOON_ELEVATION, _moonAt, this.moonBearing) : this.sunOffset/this.sunOffset/' src/game/present/engine-world.ts
-  it("when it is lit, then the moon is drawn inside the chase camera's picture, under 19 degrees up, on the course's own bearing, while the light and its shadows keep the night's place; the city's moon stands where its light does", () => {
+  it("when it is lit, then the moon is drawn inside the chase camera's picture, under 19 degrees up, on the course's own bearing, and its light comes from that side at the night's own height; the city's moon stands where its light does", () => {
     const BEARING = 1.2;
     const CHASE_TOP = THREE.MathUtils.degToRad(19);
     const { stage } = newStage();
@@ -88,21 +89,25 @@ describe("given a race's night, which hangs the big moon", () => {
     expect(Math.asin(drawn.y), "the moon's middle, over the horizon (rad)").toBeLessThan(CHASE_TOP);
     expect(Math.asin(drawn.y), "the moon's middle, over the trees (rad)").toBeGreaterThan(CHASE_TOP / 2);
     expect(detAtan2(drawn.x, -drawn.z), "its bearing").toBeCloseTo(BEARING, 6);
-    expect(stage.sunOffset.distanceTo(sunOffset(TIME_OF_DAY.night, new THREE.Vector3())), "how far the light moved (m)").toBeLessThan(SAME);
+    expect(detAtan2(stage.sunOffset.x, -stage.sunOffset.z), "the light's bearing").toBeCloseTo(BEARING, 6);
+    const night = sunOffset(TIME_OF_DAY.night, new THREE.Vector3());
+    expect(stage.sunOffset.y, "the light's height (m)").toBeCloseTo(night.y, 9);
+    expect(stage.sunOffset.length(), "how far off it stands (m)").toBeCloseTo(night.length(), 9);
     stage.setDayHour(0);
     expect(drawn.distanceTo(stage.sunOffset.clone().normalize()), "the city's moon, off its light").toBeLessThan(1e-6);
   });
 });
 
 describe("given the open world's cycle set by the game hour", () => {
-  it("when the hour is the dead of night, then the light is exactly the night setting's, and at noon exactly the day's", () => {
+  it("when the hour is the dead of night, then the light is exactly the night setting's but for the air, which takes the night sky's own horizon, and at noon everything is exactly the day's", () => {
     const night = newStage();
     night.stage.setNight(true);
     const cycle = newStage();
     cycle.stage.setDayHour(0);
     const dark = lightOf(cycle.stage, cycle.scene);
     const expected = lightOf(night.stage, night.scene);
-    for (const [at, value] of dark.entries()) expect(value, `night value ${at}`).toBeCloseTo(expected[at]!, 6);
+    const AIR = [7, 8, 9];
+    for (const [at, value] of dark.entries()) if (!AIR.includes(at)) expect(value, `night value ${at}`).toBeCloseTo(expected[at]!, 6);
     const day = newStage();
     const noon = newStage();
     noon.stage.setDayHour(12);
@@ -281,6 +286,21 @@ describe("given the sky in the cycle", () => {
     expect(night.stars, "stars after the dusk").toBeGreaterThan(dusk.stars);
     expect(dusk.horizon.r / dusk.horizon.b, "dusk's horizon is warmer (redder over blue) than the day's").toBeGreaterThan(day.horizon.r / day.horizon.b);
     expect(dead.horizon.r + dead.horizon.g + dead.horizon.b, "midnight's horizon is dark").toBeLessThan((day.horizon.r + day.horizon.g + day.horizon.b) / 4);
+  });
+
+  // mutation: sed -i 's/^    else if (cycling) mixHex(sky, day.sky, NIGHT_HORIZON, .*$//' src/game/present/engine-world.ts
+  it("when a clear midnight comes, then the air far off has the colour of the sky's own horizon, and the haze over it is no narrower than at noon: no band round the town", () => {
+    const { stage, scene } = newStage();
+    stage.setSkyTier("high");
+    const hazeOf = (): number => (stage.sky.mesh.material as THREE.ShaderMaterial).uniforms.hazeTop!.value as number;
+    stage.setDayHour(12);
+    const noon = hazeOf();
+    for (const hour of [5.3, 18.5, 21.5, 0]) {
+      stage.setDayHour(hour);
+      expect(hazeOf(), `the haze's top at ${hour} h`).toBeGreaterThanOrEqual(noon);
+    }
+    const [air, { horizon }] = [scene.background as THREE.Color, skyOf(stage)];
+    expect(Math.max(Math.abs(air.r - horizon.r), Math.abs(air.g - horizon.g), Math.abs(air.b - horizon.b)), "the air off the horizon's colour").toBeLessThan(0.01);
   });
 
   it("when the stars' shader is read, then their brightness scales with the stars uniform rather than switching at one half", () => {

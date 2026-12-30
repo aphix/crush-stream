@@ -60,8 +60,9 @@ import { clearAside, comeFrom, drawnAt, setAside } from "./civilian-aside.ts";
 import { fitnessOf, keepNeeds, noteEvent, noteSleep, settleBody, workOutNeeds } from "./civilian-body.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE, PURPOSE_MOODS, VISIT_BASE } from "./civilian-names.ts";
-import { admits, ageOf, CityState, logHistory, markDirty, measurePath, residentName, setMoodEvent, setVisitMood, isHomeless } from "./civilian-state.ts";
-import { nextAppointment, weekdayOf } from "./civilian-story.ts";
+import { admits, ageOf, CityState, isNamed, logHistory, markDirty, measurePath, residentName, setMoodEvent, setVisitMood, isHomeless } from "./civilian-state.ts";
+import { weekdayOf } from "./civilian-story.ts";
+import { nextAppointment } from "./society-appointments.ts";
 import { paceWith } from "./society-children.ts";
 import { diesOfWounds } from "./society-day.ts";
 import { hasHadEnough, noteStayAway, staysAway, walkOut } from "./society-work.ts";
@@ -90,6 +91,7 @@ import { ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { boardTicks, placeNow } from "./civilian-leg.ts";
 import { DRINKING_AGE, INTERACTIONS, TARGET, considerInteractions, type InteractionRow } from "./society-table.ts";
 import { hasRoomFor, isCounterVenue, isForAdults, isOutdoorPurpose, isSeatedVenue, isHourIn, VENUE } from "./society-venues.ts";
+import { noteLesson } from "./civilian-roles.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { CLOSING_STAGGER_TICKS, shiftStartOf, staffTicksLeft, stayOnArrival, withinHours } from "./society-hours.ts";
 
@@ -644,17 +646,63 @@ export function standOutside(state: CityState, resident: number, tick: number, p
   stayPut(state, resident, tick, place, dwellTicks, purpose);
 }
 
-/** A named resident's appointment that is due: leaves in time to be there at the appointed tick. */
-function keepAppointment(state: CityState, resident: number, tick: number, current: number): boolean {
+/** Puts the next appointment of her story into the state's slot, for `resident` at `place` from tick `there` on; the walk to it (ticks), -1 for none. One that is over before she could be there is let go, but not by the cast, who have nothing else to do. */
+function walkToStory(state: CityState, resident: number, place: number, there: number): number {
   const slot = state.appointment;
-  if (!nextAppointment(state, resident, Math.max(intAt(state, resident, RESIDENT_INT.storyTick), tick), slot)) return false;
+  let after = Math.max(intAt(state, resident, RESIDENT_INT.storyTick), there);
+  while (nextAppointment(state, resident, after, slot)) {
+    const walk = slot.place === place ? 0 : walkTicks(state, resident, place, slot.place, there);
+    after = slot.arriveTick + slot.dwellTicks;
+    if (isNamed(state, resident) || there + walk < after) return walk;
+  }
+  return -1;
+}
+
+/** Whether a funeral or a small child comes before `resident`'s story. */
+function isKeptFromStory(state: CityState, resident: number, tick: number): boolean {
+  return intAt(state, resident, RESIDENT_INT.charge) !== NO_PLACE || isFuneralDay(state, resident, tick);
+}
+
+/** The tick `resident`, at `place` from tick `there` on, has to leave it at for the next appointment of a story beside her own life; `NEVER_TICK` for one with none. */
+function storyLeaveTick(state: CityState, resident: number, place: number, there: number): number {
+  const walk = isNamed(state, resident) || isKeptFromStory(state, resident, there) ? -1 : walkToStory(state, resident, place, there);
+  return walk < 0 ? NEVER_TICK : state.appointment.arriveTick - walk - longestWalkOutTicks(state, resident, place) - SCHEDULE_SLACK_TICKS;
+}
+
+/** Whether going from `current` to `place` now and staying `stay` ticks would bring `resident`, who has a story beside a life of her own, too late to its next appointment. The ways are only looked up when they could be. */
+function missesStory(state: CityState, resident: number, tick: number, current: number, place: number, stay: number): boolean {
+  if (place === current || place === NO_PLACE || isNamed(state, resident) || isKeptFromStory(state, resident, tick) || walkToStory(state, resident, current, tick) < 0) return false;
+  const { place: mast, arriveTick } = state.appointment;
+  if (place === mast || tick + stay + ticksOver(state, resident, tick, WAY_AT_MOST * (distanceBetween(state, current, place) + distanceBetween(state, place, mast))) <= arriveTick) return false;
+  const there = tick + leaveTicks(state, resident, tick, current, place);
+  const onward = walkTicks(state, resident, place, mast, there);
+  return there < tick || onward < 0 || there + stay + onward + longestWalkOutTicks(state, resident, place) + SCHEDULE_SLACK_TICKS > arriveTick;
+}
+
+/** Whoever has no time to go home first waits for her story's appointment where it is, if it begins within this. */
+const WAITS_THERE_TICKS = 2 * TICKS_PER_GAME_HOUR;
+
+/** Somebody who has a story beside a life of her own keeps its appointment, unless a funeral or a small child comes first; whoever she is out with goes on without her. */
+function keepStory(state: CityState, resident: number, tick: number, current: number): boolean {
+  if (isKeptFromStory(state, resident, tick) || !keepAppointment(state, resident, tick, current)) return false;
+  leaveGroup(state, resident);
+  return true;
+}
+
+/** The appointment of a story that is due: leaves in time to be there at the appointed tick, or before it when home is too far to go to first. */
+function keepAppointment(state: CityState, resident: number, tick: number, current: number): boolean {
+  const waitsThere = missesStory(state, resident, tick, current, intAt(state, resident, RESIDENT_INT.home), 0);
+  if (walkToStory(state, resident, current, tick) < 0) return false;
+  const slot = state.appointment;
   const walk = slot.place === current ? 0 : leaveTicks(state, resident, tick, current, slot.place);
   // Come to a door with no time left to walk in and out again before she is due elsewhere, she goes straight on.
   const inAndOut = slot.place !== current && leftSpotOf(state, resident, current, tick) === LEFT_DOOR ? 2 * longestWalkOutTicks(state, resident, current) : 0;
-  if (walk < 0 || !isOpen(state, slot.place, tick) || tick < slot.arriveTick - walk - SCHEDULE_SLACK_TICKS - inAndOut) return false;
+  const isEarly = tick < slot.arriveTick - walk - SCHEDULE_SLACK_TICKS - inAndOut;
+  if (walk < 0 || !isOpen(state, slot.place, tick) || (isEarly && !(waitsThere && slot.arriveTick - tick <= WAITS_THERE_TICKS))) return false;
   state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.storyTick] = slot.arriveTick;
   if (slot.place === current) stayPut(state, resident, tick, current, slot.arriveTick + slot.dwellTicks - tick, slot.purpose);
-  else if (!planLeg(state, resident, tick, slot.place, slot.purpose, slot.dwellTicks)) return false;
+  else if (!planLeg(state, resident, tick, slot.place, slot.purpose, slot.dwellTicks - (isEarly ? tick + walk - slot.arriveTick : Math.max(0, tick + walk - slot.arriveTick)))) return false;
+  noteLesson(state, resident, slot.purpose);
   return true;
 }
 
@@ -747,7 +795,7 @@ export function dueTick(state: CityState, resident: number, place: number, there
 /** As `dueTick`, but for the night: her shift, a funeral, school or a child to fetch from it. */
 function dutyTick(state: CityState, resident: number, place: number, there: number, tick: number): number {
   // The next shift from `tick` on: one that begins while she is on her way there is not tomorrow's.
-  return Math.min(shiftLeaveTick(state, resident, place, there, tick), funeralLeaveTick(state, resident, place, there), schoolLeaveTick(state, resident, place, there), fetchLeaveTick(state, resident, place, there));
+  return Math.min(shiftLeaveTick(state, resident, place, there, tick), funeralLeaveTick(state, resident, place, there), schoolLeaveTick(state, resident, place, there), fetchLeaveTick(state, resident, place, there), storyLeaveTick(state, resident, place, there));
 }
 
 /** What people walk to in their own time: nobody waits for them there. */
@@ -811,10 +859,11 @@ export function isTooLateFor(state: CityState, resident: number, tick: number, c
   return ticksOver(state, resident, tick, wayMetres(state, current, place, tick) + wayMetres(state, place, home, tick + left)) > left;
 }
 
-/** Whether setting out for `place` (`work`: for a shift there) would cost `resident` a funeral, or a child of hers the way home from school with her, that she can still get to from here. */
+/** Whether setting out for `place` (`work`: for a shift there) would cost `resident` a funeral, her story's appointment, or a child of hers the way home from school with her, that she can still get to from here. */
 function missesDuty(state: CityState, resident: number, tick: number, current: number, place: number, work: boolean): boolean {
   const mourns = funeralLeaveTick(state, resident, current, tick) !== NEVER_TICK;
   if (work) return mourns && isFuneralDay(state, resident, tick);
+  if (missesStory(state, resident, tick, current, place, place === intAt(state, resident, RESIDENT_INT.home) ? 0 : LEAST_OUTING_TICKS)) return true;
   const fetches = fetchLeaveTick(state, resident, current, tick) !== NEVER_TICK;
   if (!mourns && !fetches) return false;
   const there = tick + ticksOver(state, resident, tick, walkMetres(state, current, place));
@@ -837,7 +886,7 @@ export function cutDwellForDuty(state: CityState, resident: number, tick: number
   const isAway = purpose === PURPOSE.busAway && state.transit !== null;
   const staysOn = isAway || (place === state.ints[base + RESIDENT_INT.home] ? purpose === NEED.rest || purpose === NEED.food : purpose === NEED.work);
   const bed = staysOn ? NEVER_TICK : homeLeaveTick(state, resident, place, there, until);
-  const leaveBy = Math.min(bed, funeralLeaveTick(state, resident, place, there), schoolLeaveTick(state, resident, place, there), fetchLeaveTick(state, resident, place, there));
+  const leaveBy = Math.min(bed, funeralLeaveTick(state, resident, place, there), schoolLeaveTick(state, resident, place, there), fetchLeaveTick(state, resident, place, there), storyLeaveTick(state, resident, place, there));
   if (leaveBy >= until) return;
   const least = there + 1 + 2 * longestWalkOutTicks(state, resident, place);
   state.ints[base + RESIDENT_INT.nextDecisionTick] = Math.min(until, Math.max(least, leaveBy));
@@ -998,6 +1047,7 @@ export function decideResident(state: CityState, resident: number, tick: number,
     evenings?.morningAfter(state, resident, tick);
   }
   const named = (state.ints[base + RESIDENT_INT.flags]! & FLAG.cast) !== 0;
+  if (!named && !letOut && keepStory(state, resident, tick, current)) return;
   if (letOut) leaveGroup(state, resident);
   // Nobody is asked out who has a duty that day: a small child at the family's table goes where they go.
   else if (!named && evenings?.keepCompany(state, resident, tick) === true) return;
@@ -1038,12 +1088,14 @@ export function decideResident(state: CityState, resident: number, tick: number,
   const tooLate = goesOut && !toWork && isTooLateFor(state, resident, tick, current, state.chosenPlace, state.chosenPurpose);
   // Only an evening out that still fits in goes before bed.
   const nightOut = goesOut && !tooLate && isNightOut(state, state.chosenPlace, state.chosenPurpose);
-  if (!named && !letOut && !nightOut && turnIn(state, resident, tick, current)) {
+  // With no time to go home before her story's appointment she stays about, however late it is.
+  const staysOut = !named && !letOut && missesStory(state, resident, tick, current, state.ints[base + RESIDENT_INT.home]!, 0);
+  if (!named && !letOut && !nightOut && !staysOut && turnIn(state, resident, tick, current)) {
     cutDwellForShift(state, resident, tick);
     cutDwellForDuty(state, resident, tick);
     return;
   }
-  if ((letOut && current !== state.ints[base + RESIDENT_INT.home]) || tooLate) chooseHome(state, resident);
+  if ((letOut && current !== state.ints[base + RESIDENT_INT.home]) || (tooLate && !staysOut)) chooseHome(state, resident);
   else if (goesOut && (missesDuty(state, resident, tick, current, state.chosenPlace, toWork) || (!toWork && duties?.leavesChildren(state, resident, state.chosenPlace, state.chosenPurpose, tick) === true))) {
     // She waits where she is until it is time.
     state.chosenPlace = NO_PLACE;
@@ -1082,7 +1134,7 @@ export function decideResident(state: CityState, resident: number, tick: number,
   // Shut to her already in its last moments (`stayOnArrival`): she had the door closed on her, or has had her time in it, and another round of a tick or two would run her through the room.
   const shutNow = isDone || !isOpen(state, current, tick) || stayOnArrival(state, resident, current, tick, TICKS_PER_GAME_HOUR, true) === 0;
   const mustLeave = (guest || closedUp) && home !== NO_PLACE && (closedUp || shutNow || fullBesideHer(state, resident, current));
-  const fitsHome = !mustLeave || !named || walkFitsBeforeAppointment(state, resident, tick, current, home);
+  const fitsHome = !mustLeave || (named ? walkFitsBeforeAppointment(state, resident, tick, current, home) : !staysOut);
   const shutIn = mustLeave && fitsHome;
   const shutOut = mustLeave && !fitsHome && (closedUp || shutNow);
   const along = duties !== null && customer && walksAway && !named && current === home ? duties.childToTake(state, resident, state.chosenPlace, purpose, tick) : NO_PLACE;

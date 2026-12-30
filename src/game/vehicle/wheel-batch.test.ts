@@ -56,6 +56,21 @@ describe("given a car on the road", () => {
     passRuns(renderer);
     expect(seen, "wheels visible to the new pass").toEqual([true]);
   });
+
+  // mutation: sed -i 's/^          t.step = wrapPi(w.rotation.x - t.angle);/          t.step = w.rotation.x - t.angle;/' src/game/vehicle/wheel-batch.ts
+  test("when its wheels roll 0.1 rad a frame through half a turn, where a wheel's angle jumps from pi to -pi, then no frame's spokes are smeared; at 1 rad a frame they are", () => {
+    for (const { step, smeared } of [{ step: 0.1, smeared: false }, { step: 1, smeared: true }]) {
+      const { batch, car, draw } = stage();
+      const cars = [car(10)];
+      const smears: number[] = [];
+      for (let frame = 0; frame < 40; frame++) {
+        for (const wheel of cars[0]!.wheels) wheel.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), 1.5 + frame * step);
+        draw(cars);
+        if (frame > 0) smears.push(nearOf(batch, "sedan").geometry.getAttribute("blur").getX(0));
+      }
+      expect(Math.max(...smears) > 0, `${step} rad a frame: the largest smear is ${Math.max(...smears)}`).toBe(smeared);
+    }
+  });
 });
 
 describe("given a near car and a far car, at two distances from the camera", () => {

@@ -273,6 +273,8 @@ export class Surface {
   prisms = 0;
   /** What its surfaces grip with now: the dry table, or a table of its own while it is iced over (`Ground.setFrost`). */
   grips = DRY_GRIPS;
+  /** Per node of the one patch with a surface id a node: 1 under a roof, where it stays dry whatever `grips` says; empty: open sky all over. */
+  roofed: Uint8Array = EMPTY8;
   p = new Float64Array(0);
   q = new Int32Array(0);
   /** Per patch: node heights, crease arrays, per-node surface ids, hills past the grid. */
@@ -1650,7 +1652,8 @@ function report(out: Float64Array): void {
   const qo = _s[S_PATCH] * Q_STRIDE;
   const surf = bestSurf(w, qo, w.q[qo + Q_KIND] === DECK);
   out[C_SURF] = surf;
-  out[C_GRIP] = w.p[_s[S_PATCH] * P_STRIDE + P_GRIP]! * w.grips[surf]!;
+  const isDry = w.roofed.length > 0 && w.q[qo + Q_SURF]! < 0 && _s[S_NODE]! >= 0 && w.roofed[_s[S_NODE]!] === 1;
+  out[C_GRIP] = w.p[_s[S_PATCH] * P_STRIDE + P_GRIP]! * (isDry ? DRY_GRIPS : w.grips)[surf]!;
   out[C_OWNER] = w.q[qo + Q_OWNER]!;
   out[C_ARG] = _s[S_PATCH];
   out[C_AUX] = _s[S_AUX];

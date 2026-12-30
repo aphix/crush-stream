@@ -3,6 +3,7 @@ import { EVENT_TRIPLE, NO_SEAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_IN
 import { EVENT_LOG_CAPACITY, NOT_A_CIVILIAN } from "./civilian-crowd-constants.ts";
 import { commitResident, measurePath, type CityState } from "./civilian-state.ts";
 import { forgetChanges } from "./civilian-wire.ts";
+import { bringUpToDate } from "./society-heirs.ts";
 
 /**
  * The city as it stands between two ticks, for who joins late: every field that `CITY_FIELDS` sends, then the crowd's event log. The event log alone cannot bring a joiner up to date once it is full (it keeps the newest
@@ -103,6 +104,7 @@ export function takeCity(state: CityState, bytes: Uint8Array): Float64Array | st
   const fault = logFault(parts.at(-1)!);
   if (fault !== null) return fault;
   for (const [part, { field }] of PARTS.entries()) field.take(state, parts[part]!);
+  bringUpToDate(state);
   settleCity(state);
   return Float64Array.from(parts.at(-1)!);
 }

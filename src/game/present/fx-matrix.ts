@@ -54,3 +54,14 @@ export function writeBillboard(out: Float32Array, at: number, basis: Float64Arra
   out[at + 14] = z;
   out[at + 15] = 1;
 }
+
+/** `writeBillboard` turned `turn` rad in the picture. */
+export function writeTurnedBillboard(out: Float32Array, at: number, basis: Float64Array, s: number, turn: number, x: number, y: number, z: number): void {
+  const c = Math.cos(turn) * s;
+  const d = Math.sin(turn) * s;
+  writeBillboard(out, at, basis, s, x, y, z);
+  for (let lane = 0; lane < 3; lane++) {
+    out[at + lane] = basis[lane]! * c + basis[lane + 3]! * d;
+    out[at + lane + 4] = basis[lane + 3]! * c - basis[lane]! * d;
+  }
+}

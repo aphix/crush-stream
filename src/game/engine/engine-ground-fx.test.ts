@@ -5,9 +5,11 @@ import "../kernel/rapier-node.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { CAR_HIT } from "../present/hit-foot.ts";
+import { WHEEL_PUFF } from "../present/engine-fx.ts";
+import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
 import { SURFACE_IDS } from "../world/catalog.ts";
 import { Ground, setGround } from "../world/ground.ts";
-import { C_SURF } from "../world/surfaces.ts";
+import { C_SURF, HIT_SIZE } from "../world/surfaces.ts";
 import type { CrashEngine } from "./engine.ts";
 import { bootEngine, stubBrowser } from "./engine-headless.test-util.ts";
 
@@ -202,11 +204,160 @@ describe("given a car sliding on flat ground and on a road 10 m up", () => {
     Object.defineProperty(net, "role", { value: "client", configurable: true, writable: true });
     try {
       standCar(0).wheelsDown = 0;
-      engine["wheelFrame"](FRAME, FRAME, null);
+      engine["wheelFrame"](FRAME, null);
       const { surface } = engine["cine"].marks.wheels;
       expect([surface[0], surface[1], surface[2], surface[3]], "what its wheels stand on (0: asphalt, 255: nothing)").toEqual([0, 0, 0, 0]);
     } finally {
       Object.defineProperty(net, "role", { value: role, configurable: true, writable: true });
     }
+  });
+});
+
+describe("given a car rolling straight with no wheel slipping", () => {
+  const PACES = [
+    { it: "when it goes 18 m/s over dirt, then its rear wheels alone raise dust", surface: "dirt", snow: 0, speed: 18, expected: WHEEL_PUFF.dust },
+    { it: "when it goes 18 m/s over sand, then its rear wheels alone raise dust", surface: "sand", snow: 0, speed: 18, expected: WHEEL_PUFF.dust },
+    { it: "when it goes 5 m/s over dirt, then it raises nothing", surface: "dirt", snow: 0, speed: 5, expected: null },
+    { it: "when it goes 18 m/s over dry asphalt, then it raises nothing", surface: "asphalt", snow: 0, speed: 18, expected: null },
+    { it: "when it goes 18 m/s over asphalt under snow, then its rear wheels alone raise powder", surface: "asphalt", snow: 1, speed: 18, expected: WHEEL_PUFF.powder },
+  ] as const;
+  for (const pace of PACES) {
+    // mutation: sed -i 's/^const DUST_PACE = { from: 6, full: 20 }/const DUST_PACE = { from: 600, full: 700 }/; s/^const POWDER_PACE = { from: 4, full: 15 }/const POWDER_PACE = { from: 1, full: 1 }/; s/ && (powder || DUSTY\[surface\] === true)//' src/game/present/engine-cine.ts
+    it(pace.it, () => {
+      const car = standCar(0);
+      const { marks, tyreSmoke } = engine["cine"];
+      vi.spyOn(engine["witness"], "sees").mockReturnValue(true);
+      const looks: (typeof WHEEL_PUFF)[keyof typeof WHEEL_PUFF][] = [];
+      vi.spyOn(tyreSmoke, "emitAt").mockImplementation((_at, _inherit, _count, look) => void looks.push(look));
+      for (let wheel = 0; wheel < 4; wheel++) car.wheelHit[wheel * HIT_SIZE + C_SURF] = SURFACE_IDS.indexOf(pace.surface);
+      const cars = [car];
+      MATERIAL_SNOW.value = pace.snow;
+      try {
+        marks.update(cars, FRAME);
+        car.group.position.z += pace.speed * FRAME;
+        marks.update(cars, FRAME);
+        engine["cine"]["emitSlipFx"](1, 1, 1);
+      } finally {
+        MATERIAL_SNOW.value = 0;
+      }
+      expect(Math.hypot(marks.wheels.vx[2]!, marks.wheels.vz[2]!), "control: the wheels' speed (m/s)").toBeCloseTo(pace.speed, 1);
+      expect(looks, "wheels that raise something").toHaveLength(pace.expected === null ? 0 : 2);
+      for (const look of looks) expect(look, "what it raises").toBe(pace.expected);
+    });
+  }
+});
+
+describe("given a car at 15 m/s over dirt with the camera beside it", () => {
+  // mutation: sed -i 's/perMetre: 1.8 }/perMetre: 0.5 }/' src/game/present/engine-cine.ts
+  it("when a second passes, then each rear wheel leaves its puffs nearer to one another than half a new puff is wide: one cloud, not a row of balls", () => {
+    const SPEED = 15;
+    const car = standCar(0);
+    const { marks, tyreSmoke } = engine["cine"];
+    vi.spyOn(engine["witness"], "sees").mockReturnValue(true);
+    const counts: number[] = [];
+    vi.spyOn(tyreSmoke, "emitAt").mockImplementation((_at, _inherit, count) => void counts.push(count));
+    for (let wheel = 0; wheel < 4; wheel++) car.wheelHit[wheel * HIT_SIZE + C_SURF] = SURFACE_IDS.indexOf("dirt");
+    const { camera } = engine["view"];
+    const stood = camera.position.clone();
+    camera.position.set(SPOT.x + 5, 2, SPOT.z);
+    try {
+      // One array: another is another set of cars to the marks.
+      const cars = [car];
+      marks.update(cars, FRAME);
+      car.group.position.z += SPEED * FRAME;
+      marks.update(cars, FRAME);
+      engine["cine"]["emitSlipFx"](1, 1, 1);
+    } finally {
+      camera.position.copy(stood);
+    }
+    expect(counts, "wheels that raise dust").toHaveLength(2);
+    // A new puff of dust is 1.3 m or more by nine tenths.
+    for (const count of counts) expect(SPEED / count, "metres from puff to puff").toBeLessThan((WHEEL_PUFF.dust.size * 0.9) / 2);
+  });
+});
+
+describe("given a wreck whose dead engine smokes", () => {
+  const clocks = [
+    { it: "when the game runs at full speed for 2 s, then it lets a thread go about every 0.14 s", playing: true, scale: 1, least: 11, most: 15 },
+    { it: "when the game runs at a twentieth of the speed for 2 s, then no thread or one is let go: slow motion piles no smoke up", playing: true, scale: 0.05, least: 0, most: 1 },
+    { it: "when the game is paused for 2 s, then no thread is let go", playing: false, scale: 1, least: 0, most: 0 },
+  ] as const;
+  for (const clock of clocks) {
+    // mutation: sed -i 's/(this.deadSmokeAcc\[i\] ?? 0) + fxDt/(this.deadSmokeAcc[i] ?? 0) + wallDt/' src/game/engine/engine.ts
+    it(clock.it, () => {
+      vi.spyOn(engine["witness"], "sees").mockReturnValue(true);
+      // The other cars go on driving, and one that gets hurt lets a thread go too: only the wreck's own count.
+      let threads = 0;
+      vi.spyOn(engine["smoke"], "wisp").mockImplementation((at) => void (threads += Number(Math.hypot(at.x - SPOT.x, at.z - SPOT.z) < 5)));
+      const wreck = standCar(0);
+      wreck.disable();
+      Object.assign(engine["clock"], { timeScale: clock.scale, targetScale: clock.scale, userTimeScale: clock.scale });
+      engine["deadSmokeAcc"].length = 0;
+      engine.playing = clock.playing;
+      try {
+        engine.advance(2, { frameDt: FRAME });
+      } finally {
+        engine.playing = true;
+        Object.assign(engine["clock"], { timeScale: 1, targetScale: 1, userTimeScale: null });
+      }
+      expect(wreck.deform.drivetrainAlive, "control: its engine is dead").toBe(false);
+      expect(threads).toBeGreaterThanOrEqual(clock.least);
+      expect(threads).toBeLessThanOrEqual(clock.most);
+    });
+  }
+});
+
+/** Runs `run` with the game's clock at `scale`, then puts the clock back. */
+function atRate(scale: number, run: () => void): void {
+  Object.assign(engine["clock"], { timeScale: scale, targetScale: scale, userTimeScale: scale });
+  try {
+    run();
+  } finally {
+    Object.assign(engine["clock"], { timeScale: 1, targetScale: 1, userTimeScale: null });
+  }
+}
+
+describe("given a car whose engine still runs after a crash", () => {
+  // mutation: sed -i 's/this.smokeLeft\[i\] = Math.max(0, burns - fxDt);/this.smokeLeft[i] = Math.max(0, burns - wallDt);/' src/game/engine/engine.ts
+  it("when 4 s pass at a twentieth of the speed and then 3 s at full speed, then it still burns after the slow motion and has stopped after the rest", () => {
+    vi.spyOn(engine["witness"], "sees").mockReturnValue(true);
+    const plume = vi.spyOn(engine["smoke"], "plume");
+    const car = standCar(0);
+    // It smokes once its hood is pushed in.
+    car.crashed = car.deform.massActive = car.deform.drivetrainAlive = true;
+    vi.spyOn(car.deform, "partCompression").mockReturnValue(0.2);
+    engine["armEngineSmoke"](car);
+    // The sandbox's other cars go on crashing, and every crash lights all the wrecks again: this row follows one burn.
+    Object.assign(engine, { armEngineSmoke: () => {} });
+    try {
+      const at = engine["cars"].indexOf(car);
+      atRate(0.05, () => engine.advance(4, { frameDt: FRAME }));
+      expect(engine["smokeLeft"][at], "seconds left to burn after 0.2 s of its own").toBeGreaterThan(1.5);
+      plume.mockClear();
+      // Held at full speed: the sandbox's own crash would slow it again.
+      atRate(1, () => engine.advance(1, { frameDt: FRAME }));
+      expect(plume.mock.calls.length, "puffs in the next second").toBeGreaterThanOrEqual(8);
+      atRate(1, () => engine.advance(2, { frameDt: FRAME }));
+      expect(engine["smokeLeft"][at], "burnt out").toBe(0);
+    } finally {
+      Reflect.deleteProperty(engine, "armEngineSmoke");
+    }
+  });
+});
+
+describe("given sparks and smoke in the air as the game is paused", () => {
+  // mutation: sed -i '/^    this.sparks.face(this.camera);/d; /^    this.smoke.face(this.camera);/d; /^    this.cine.tyreSmoke.face(this.camera);/d' src/game/engine/engine.ts
+  it("when frames are drawn, then each pool is still turned to the camera, once a frame, and none is moved on", () => {
+    const pools = [engine["sparks"], engine["smoke"], engine["cine"].tyreSmoke];
+    const faced = pools.map((pool) => vi.spyOn(pool, "face"));
+    const moved = pools.map((pool) => vi.spyOn(pool, "update"));
+    engine.playing = false;
+    try {
+      engine.advance(3 * FRAME, { frameDt: FRAME });
+    } finally {
+      engine.playing = true;
+    }
+    for (const face of faced) expect(face.mock.calls.map(([camera]) => camera === engine["camera"]).join(), "turned to the frame's camera").toBe("true,true,true");
+    for (const update of moved) expect(update, "moved").not.toHaveBeenCalled();
   });
 });

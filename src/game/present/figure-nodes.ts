@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { abs, attribute, cos, float, instanceColor, max, mix, positionGeometry, positionLocal, select, sin, step, uniform, varying, vec2, vec3, vec4 } from "three/tsl";
+import { abs, attribute, cos, float, max, mix, positionGeometry, positionLocal, select, sin, step, uniform, varying, vec2, vec3, vec4 } from "three/tsl";
 import type { Node, NodeMaterial } from "three/webgpu";
 import { asNode, carLookOf, geometryVec3, type Rgb, type Scalar, vertexFloat } from "../vehicle/car-look-stack.ts";
 import { ANIMAL_ACCENT, ANIMAL_COAT, ANIMAL_GROUND, ANIMAL_LEG_ANGLE, ANIMAL_LEG_STRETCH, ANIMAL_LIFT, ANIMAL_NODE_PATCH, ANIMAL_POSE, ANIMAL_RIG, ANIMAL_TURNS, animalFootOf, animalShapeOf, LIE_FRONT_FOLD, LIE_HIND_FOLD, NOSE_COLOUR, PAW_FORWARD, PAW_HEIGHT, PART, ROLE, SIT_HIND_FOLD } from "./animal-figure.ts";
@@ -45,7 +45,8 @@ function civilianNodes(node: NodeMaterial): void {
   look.add(look.normalLocals, rank, (normal) => swungFigure(normal, float(0), null, asNode(swing, "vec2"), asNode(turn, "vec4")));
   const role = varying(rig.x).setInterpolation(FLAT);
   const dark = vec3(FIGURE_DARK_LINEAR[0]!, FIGURE_DARK_LINEAR[1]!, FIGURE_DARK_LINEAR[2]!);
-  const own = select(role.lessThan(FIGURE_ROLE.SKIN + 0.5), geometryVec3(FIGURE_ATTRIBUTE.SKIN), select(role.lessThan(FIGURE_ROLE.SHIRT + 0.5), instanceColor, select(role.lessThan(FIGURE_ROLE.TROUSERS + 0.5), geometryVec3(FIGURE_ATTRIBUTE.TROUSERS), dark)));
+  const worn = (name: string): Rgb => asNode(varying(attribute(name, "vec3")), "vec3");
+  const own = select(role.lessThan(FIGURE_ROLE.SKIN + 0.5), worn(FIGURE_ATTRIBUTE.SKIN), select(role.lessThan(FIGURE_ROLE.SHIRT + 0.5), worn(FIGURE_ATTRIBUTE.SHIRT), select(role.lessThan(FIGURE_ROLE.TROUSERS + 0.5), worn(FIGURE_ATTRIBUTE.TROUSERS), dark)));
   look.add(look.colours, rank, (colour) => colour.mul(own));
   look.add(look.lightsEnds, rank, (builder) => builder.context.reflectedLight.directSpecular.addAssign(rimLit()));
 }

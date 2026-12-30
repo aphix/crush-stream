@@ -136,6 +136,7 @@ export class DogPlacing {
       activityClock: rows.activityClock.subarray(first),
       feetY: rows.feetY.subarray(first),
       lying: rows.lying.subarray(first),
+      age: rows.age.subarray(first),
     };
     this.x = new Float32Array(capacity);
     this.z = new Float32Array(capacity);

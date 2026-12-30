@@ -196,6 +196,7 @@ export function createResident(state: CityState, id: number, spec: ResidentSpec,
   ints[base + RESIDENT_INT.nextDecisionTick] = tick + Math.floor(draw() * INITIAL_SPREAD_TICKS);
   ints[base + RESIDENT_INT.legPurpose] = NEED.rest;
   ints[base + RESIDENT_INT.storyTick] = -1;
+  ints[base + RESIDENT_INT.role] = -1;
   ints[base + RESIDENT_INT.seat] = NO_SEAT;
   ints[base + RESIDENT_INT.companion] = NO_PLACE;
   ints[base + RESIDENT_INT.crimeTick] = NEVER_TICK;
@@ -236,8 +237,7 @@ export function createResident(state: CityState, id: number, spec: ResidentSpec,
     claimBed(state, id);
   }
   rollNeeds(floats, floatBase, draw);
-  // A named resident's age never changes: their own pace factor says how they walk.
-  const ageShare = person && (spec.flags & FLAG.cast) === 0 ? paceShareOf(ageOf(state, id, dayOf(tick, state.startHour))) : 1;
+  const ageShare = person ? paceShareOf(ageOf(state, id, dayOf(tick, state.startHour))) : 1;
   const pace = SPECIES_SPEED[spec.species]! * spec.paceFactor * ageShare * (1 + (draw() * 2 - 1) * WALK_SPEED_SPREAD);
   floats[floatBase + RESIDENT_FLOAT.pace] = pace;
   floats[floatBase + RESIDENT_FLOAT.speed] = pace;
@@ -342,6 +342,7 @@ function createCastMembers(state: CityState): void {
       paceFactor: member.paceFactor,
     };
     createResident(state, id, spec, 0);
+    state.ints[id * RESIDENT_INT_STRIDE + RESIDENT_INT.role] = id + 1;
     if (resolved.workplace !== NO_PLACE) setWork(state, id, resolved.workplace, castTitleIndex(member));
     if (parent !== undefined) state.ints[parent * RESIDENT_INT_STRIDE + RESIDENT_INT.childCount]++;
   }
