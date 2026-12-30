@@ -37,6 +37,11 @@ const TEQUILA = 0xe3b95c;
 const BOX_PRINT = 0xc23a2e;
 /** A light case, so a phone in a hand is seen from a passing car. */
 const PHONE_BODY = 0xdfe3e8;
+const PAD_WHITE = 0xe6e8ec;
+const PAD_BLACK = 0x23262d;
+const PAD_GREY = 0x8a919e;
+const PAD_RED = 0xe0413a;
+const PAD_BLUE = 0x3a7de0;
 const PHONE_SCREEN = 0x223a55;
 const LIT_SCREEN = 0xd6e6ff;
 const SHAFT = 0xb98a4e;
@@ -211,6 +216,31 @@ function litterBag(): Piece[] {
   ];
 }
 
+/** A TV's remote, its buttons on the side a phone's screen is, away from the palm. */
+function remote(): Piece[] {
+  return [
+    [box(0.05, 0.17, 0.018, 0, 0, 0), PAD_BLACK, MAT.PLASTIC],
+    [box(0.012, 0.012, 0.004, 0.012, 0.066, 0.01), PAD_RED, MAT.PLASTIC],
+    [box(0.03, 0.03, 0.004, 0, 0.03, 0.01), PAD_GREY, MAT.PLASTIC],
+    [box(0.034, 0.05, 0.004, 0, -0.03, 0.01), PAD_GREY, MAT.PLASTIC],
+  ];
+}
+
+/** A game controller between two hands, its own up ahead of him and its buttons (-z) toward his face. */
+function gamepad(): Piece[] {
+  const horn = (side: number): Piece => [new THREE.CapsuleGeometry(0.02, 0.05, 2, 6).rotateZ(side * 0.3).translate(side * 0.062, -0.032, 0.006), PAD_WHITE, MAT.PLASTIC];
+  const stick = (x: number, y: number): Piece => [cyl(0.009, 0.007, 0, 0.012, 6).rotateX(-Math.PI / 2).translate(x, y, -0.016), PAD_BLACK, MAT.PLASTIC];
+  return [
+    [box(0.13, 0.07, 0.034, 0, 0, 0), PAD_WHITE, MAT.PLASTIC],
+    horn(-1),
+    horn(1),
+    stick(-0.045, 0.014),
+    stick(0.022, -0.014),
+    [box(0.009, 0.009, 0.006, 0.038, 0.016, -0.018), PAD_RED, MAT.PLASTIC],
+    [box(0.009, 0.009, 0.006, 0.054, 0.016, -0.018), PAD_BLUE, MAT.PLASTIC],
+  ];
+}
+
 /** A street kit piece about its middle, as two hands have it. */
 const kit = (id: "litterBin" | "newsBox"): THREE.BufferGeometry => painted(streetKitPieces(PREFAB[id])).translate(0, -STREET_KIT[id][1] / 2, 0);
 
@@ -248,6 +278,8 @@ const SHAPES = new Map<number, () => THREE.BufferGeometry>([
   [HELD.groceries, () => painted(groceries())],
   [HELD.wrapper, () => painted(wrapper())],
   [HELD.fork, () => painted(fork())],
+  [HELD.remote, () => painted(remote())],
+  [HELD.gamepad, () => painted(gamepad())],
   [TABLEWARE.plate, () => painted(plate())],
   [TABLEWARE.meal, () => painted(meal())],
 ]);

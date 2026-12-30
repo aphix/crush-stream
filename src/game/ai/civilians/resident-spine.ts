@@ -231,6 +231,9 @@ export const ACTIVITIES = {
   vault: { about: "running over a fence, a hand on it", words: "climbing over something", clip: 0.5, launch: HOPS },
   // As long as `bump`: the crowd plays one or the other on one clock.
   brush: { about: "turning a shoulder to get past someone", words: null, clip: 0.7, launch: [CROWD_WRITES] },
+  // Before the TV at home
+  watch: { about: "on the sofa before the TV", words: "watching TV", clip: 0, launch: [`${READ}readOnSofa`] },
+  play: { about: "on the sofa with a video game on", words: "playing a video game", clip: 0, launch: [`${READ}readOnSofa`] },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**

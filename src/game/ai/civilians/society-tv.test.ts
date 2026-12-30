@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { CHANNEL } from "../../world/openworld/screens.ts";
-import { NEED, PURPOSE, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
-import { newCast, societyMap } from "./society-scenes.test-util.ts";
+import { HELD } from "../../world/openworld/held-items.ts";
+import { PLACE_KIND, SEAT_STRIDE, type OpenWorldMap } from "../../world/openworld/walk-graph.ts";
+import { ACTIVITY } from "./civilian-activity.ts";
+import { DECISION_HZ, NEED, PURPOSE, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { heldOf } from "./civilian-held.ts";
+import type { CityState } from "./civilian-state.ts";
+import { ActivityReading, readActivity } from "./society-activity.ts";
+import { cityMap, newCast, societyMap } from "./society-scenes.test-util.ts";
 import { placeIn, stageResident } from "./society.test-util.ts";
 import { HomeTvs } from "./society-tv.ts";
 
@@ -9,14 +15,28 @@ const HOME = placeIn(societyMap, "Rowhome A1-1");
 const NEXT_DOOR = placeIn(societyMap, "Rowhome A1-2");
 const GAMES: readonly number[] = [CHANNEL.racer, CHANNEL.jumper];
 
-/** Two people who rest at `HOME` from `hour` on for `stay` game hours, every other resident far from it; the sets of the city and the tick they came. */
-function twoAtHome(hour: number, stay = 12, purpose: number = NEED.rest) {
-  const cast = newCast(hour);
+/** A home of the city with rooms in it, and the one next to it. */
+const [ROOMS, ROOMS_NEXT] = cityMap().places.flatMap((place, at) => (place.kind === PLACE_KIND.home && place.sofa !== undefined && place.studio !== true ? [at] : [])) as [number, number];
+
+/** What `resident` is doing at `tick`, and the seat of `ROOMS` she is drawn in (-1: none). */
+function seen(state: CityState, resident: number, tick: number): { code: number; seat: number; reading: ActivityReading } {
+  const reading = new ActivityReading();
+  readActivity(state, resident, tick / DECISION_HZ, reading);
+  const seats = cityMap().places[ROOMS]!.seats!;
+  const seat = Array.from({ length: seats.length / SEAT_STRIDE }, (_, at) => at).findIndex((at) => reading.placed && seats[at * SEAT_STRIDE] === reading.x && seats[at * SEAT_STRIDE + 1] === reading.z);
+  return { code: reading.code, seat, reading };
+}
+
+/** Two people who rest at `home` from `hour` on for `stay` game hours, every other resident far from it; the sets of the city and the tick they came. */
+function twoAtHome(hour: number, stay = 12, purpose: number = NEED.rest, home = HOME, away = NEXT_DOOR, map: OpenWorldMap = societyMap) {
+  const cast = newCast(hour, map);
   const { state, resident, neighbour, tick } = cast;
-  for (let other = state.cast.length; other < state.capacity; other++) stageResident(state, other, { place: NEXT_DOOR, tick, nextDecision: tick });
-  for (const person of [resident, neighbour]) stageResident(state, person, { place: HOME, tick, nextDecision: tick + stay * TICKS_PER_GAME_HOUR, purpose });
+  for (let other = state.cast.length; other < state.capacity; other++) stageResident(state, other, { place: away, tick, nextDecision: tick });
+  for (const person of [resident, neighbour]) stageResident(state, person, { place: home, tick, nextDecision: tick + stay * TICKS_PER_GAME_HOUR, purpose });
   return { state, tick, tvs: new HomeTvs(state.index.placeCount), pair: [resident, neighbour] as const };
 }
+
+const twoInRooms = (hour: number, stay?: number, purpose?: number) => twoAtHome(hour, stay, purpose, ROOMS, ROOMS_NEXT, cityMap());
 
 describe("given two people at home of an afternoon", () => {
   it("when they are up, then their TV is on, and the one next door, where nobody stays, is off", () => {
@@ -52,5 +72,50 @@ describe("given two friends at a night of video games", () => {
     }
     expect(seen.size, "different things on").toBe(1);
     expect(GAMES, "a game").toContain([...seen][0]);
+  });
+});
+
+describe("given two people who sit down before the TV of a home", () => {
+  it("when they are looked at, then each has a seat of the sofa, on the floor of the room and not out in the street, and one of them has the remote", () => {
+    const { state, tick, pair } = twoInRooms(15);
+    const [one, other] = pair.map((person) => seen(state, person, tick + 10));
+    expect([one!.code, other!.code].join(), "what they do").toBe([ACTIVITY.watch, ACTIVITY.watch].join());
+    expect([one!.seat, other!.seat].sort().join(), "their seats").toBe([...cityMap().places[ROOMS]!.sofa!].join());
+    for (const { reading } of [one!, other!]) {
+      expect(reading.abed, "indoors, not in the street's way").toBe(true);
+      expect(reading.surfaceY - reading.floorY, "the seat over the floor (m)").toBeCloseTo(0.44, 2);
+    }
+    expect(pair.map((person) => heldOf(state, person, tick + 10)).filter((held) => held === HELD.remote), "remotes").toHaveLength(1);
+  });
+
+  it("when one of them goes out, then the other stays where she is, and takes the remote", () => {
+    const { state, tick, pair } = twoInRooms(15);
+    for (const [goes, stays] of [pair, [pair[1], pair[0]]] as const) {
+      const before = seen(state, stays, tick + 10).seat;
+      stageResident(state, goes, { place: ROOMS_NEXT, tick, nextDecision: tick });
+      const after = seen(state, stays, tick + 11);
+      expect(after.seat, "the seat of the one who stays").toBe(before);
+      expect(heldOf(state, stays, tick + 11) !== HELD.none, "something in her hand").toBe(true);
+      stageResident(state, goes, { place: ROOMS, tick, nextDecision: tick + 12 * TICKS_PER_GAME_HOUR, purpose: NEED.rest });
+    }
+  });
+
+  it("when a crowd is in, then no two share a seat, and whoever finds none is not drawn", () => {
+    const { state, tick, pair } = twoInRooms(15);
+    const crowd = [...pair, ...Array.from({ length: 5 }, (_, at) => pair[1] + 1 + at)];
+    for (const [at, person] of crowd.entries()) stageResident(state, person, { place: ROOMS, tick: tick + at, nextDecision: tick + 12 * TICKS_PER_GAME_HOUR, purpose: NEED.rest });
+    const drawn = crowd.map((person) => seen(state, person, tick + 20)).filter(({ reading }) => reading.placed);
+    expect(new Set(drawn.map(({ seat }) => seat)).size, "seats taken").toBe(drawn.length);
+    expect(drawn.length, "people on the sofa").toBe(2);
+  });
+});
+
+describe("given a night of video games at a friend's", () => {
+  it("when the two are looked at, then both play, a controller in each one's hands", () => {
+    const { state, tick, pair } = twoInRooms(20, 6, PURPOSE.gamerNight);
+    for (const person of pair) {
+      expect(seen(state, person, tick + 10).code, "what he does").toBe(ACTIVITY.play);
+      expect(heldOf(state, person, tick + 10), "what he holds").toBe(HELD.gamepad);
+    }
   });
 });

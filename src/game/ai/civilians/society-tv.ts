@@ -1,8 +1,8 @@
-import { CHANNEL, type Channel } from "../../world/openworld/screens.ts";
+import { CHANNEL, isPlayed, type Channel } from "../../world/openworld/screens.ts";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { ADULT_AGE, OLD_AGE, WALK_AGE } from "./civilian-ages.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
-import { FLAG, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { FLAG, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { readMeal } from "./civilian-meal.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
 import { isAsleep } from "./society-awake.ts";
@@ -54,6 +54,38 @@ function channelOf(state: CityState, viewer: number, alone: boolean, tick: numbe
   const hour = hourOfDay(tick, state.startHour);
   if (hour >= NEWS_HOURS.from && hour < NEWS_HOURS.to && (age >= OLD_AGE || program < 0.7)) return program < 0.45 ? CHANNEL.news : CHANNEL.weather;
   return oneOf(PROGRAMS, program);
+}
+
+/** What `readSofa` last found: the seat (of the place's), whether a game is on, and whether she chose what is. */
+export const SOFA = { seat: NO_SEAT as number, plays: false, chose: false };
+
+/** The side of the sofa `resident` keeps: at home by the order of the beds, so a couple has one each, and nobody moves over when another gets up. */
+const sideOf = (state: CityState, resident: number, place: number): number => {
+  const bed = intAt(state, resident, RESIDENT_INT.bed);
+  return bed !== NO_SEAT && intAt(state, resident, RESIDENT_INT.home) === place ? bed : resident;
+};
+
+/** Whether `resident` sits before the TV of the home she is at leisure in at `tick`, into `SOFA`: who came first has the seat. Pure from the rows, as what is on there is. */
+export function readSofa(state: CityState, resident: number, tick: number): boolean {
+  if (!isAtLeisure(state, resident, tick)) return false;
+  const place = intAt(state, resident, RESIDENT_INT.place);
+  const { sofa } = state.map.places[place]!;
+  if (sofa === undefined) return false;
+  const side = sideOf(state, resident, place) % sofa.length;
+  const came = intAt(state, resident, RESIDENT_INT.arriveTick);
+  let viewer = resident;
+  let alone = true;
+  for (let other = 0; other < state.capacity; other++) {
+    if (other === resident || intAt(state, other, RESIDENT_INT.place) !== place || !isAtLeisure(state, other, tick)) continue;
+    alone = false;
+    viewer = Math.min(viewer, other);
+    const cameBefore = intAt(state, other, RESIDENT_INT.arriveTick) - came;
+    if (sideOf(state, other, place) % sofa.length === side && (cameBefore < 0 || (cameBefore === 0 && other < resident))) return false;
+  }
+  SOFA.seat = sofa[side]!;
+  SOFA.plays = isPlayed(channelOf(state, viewer, alone, tick));
+  SOFA.chose = viewer === resident;
+  return true;
 }
 
 /** What the TV of every home shows: pure from the residents' rows and the clock, so every machine has the same on. */

@@ -4,8 +4,8 @@
 export const PALM_OUT = 0.25;
 export const PALM_UP = 0.717;
 
-/** How a thing is carried: laid along the aim; standing upright in one hand; before the chest between both hands; hanging from the hand; at the ear; its shaft through the hand, down to the ground; low before her, to be read. */
-export type Carry = "aimed" | "upright" | "front" | "hanging" | "ear" | "pole" | "read";
+/** How a thing is carried: laid along the aim; standing upright in one hand; before the chest between both hands; hanging from the hand; at the ear; its shaft through the hand, down to the ground; low before her, to be read; over the lap, seated. */
+export type Carry = "aimed" | "upright" | "front" | "hanging" | "ear" | "pole" | "read" | "lap";
 /** What using it does. */
 type Use = "punch" | "fire" | "hook" | "sip" | "eat" | "call" | "sweep" | "none";
 /** The litter it is once nobody wants it. */
@@ -86,6 +86,9 @@ const HELD_ITEMS = {
   wrapper: { ...DRINK, name: "Wrapper", ...against(0.028), use: "none", uses: 0, throwSpeed: 7, litter: "wrapper" },
   // The house's, with a bite on it; a player never has one, since he sits at no table.
   fork: { ...DRINK, name: "Fork", ...against(0.0175), use: "eat", uses: 8, throwSpeed: 9, litter: null },
+  // The house's too, in hand before its TV; a player never has one.
+  remote: { ...PHONE, name: "Remote", carry: "lap", grip: [0.029, 0, 0.015], round: 0.036, use: "none", throwSpeed: 0, setDown: false },
+  gamepad: { ...LOAD, name: "Controller", carry: "lap", grip: [0, 0.01, 0.03], setDown: false, throwSpeed: 0 },
 } as const satisfies Readonly<Record<string, HeldItem>>;
 
 type HeldName = keyof typeof HELD_ITEMS;

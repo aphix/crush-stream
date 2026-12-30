@@ -726,7 +726,7 @@ export class OpenWorldDirector {
   heldBy(resident: number, pool: Bodies, out: THREE.Matrix4): boolean {
     const poses = this.crowd!.poses;
     const id = poses.held[resident]!;
-    if (id === HELD.none || (poses.shown[resident] === 0 && (poses.abed[resident] === 0 || poses.tableAhead[resident] === 0))) return false;
+    if (id === HELD.none || (poses.shown[resident] === 0 && (poses.abed[resident] === 0 || poses.activity[resident] === ACTIVITY.asleep))) return false;
     const slot = this.drawnSlot(resident);
     this.holder.yaw = poses.yaw[resident]!;
     this.holder.use = poses.use[resident]!;

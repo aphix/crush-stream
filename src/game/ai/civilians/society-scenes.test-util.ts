@@ -72,7 +72,7 @@ export function newCast(hour: number, map = societyMap): Cast {
 }
 
 /** The whole neighbourhood: built when the first scene that plays there is staged. */
-const cityMap = once(() => buildOpenWorldMap(layOutLots()));
+export const cityMap = once(() => buildOpenWorldMap(layOutLots()));
 
 /** Somebody well rested whose friends never came (a mood that holds), with the most of `trait` (the least: `least`), is at home by the door of the place called `name`. */
 function stageCaller(cast: Cast, name: string, trait: number, least = false): void {

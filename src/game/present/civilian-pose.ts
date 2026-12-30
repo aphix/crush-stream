@@ -266,7 +266,7 @@ export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, c
 
 /** How far from her feet to what she sits or lies on her size is taken about, 0 to 1, from the pose just filled: a child on a grown-up's chair sits on it with her feet off the floor, and does not sink or hop as she sits down and gets up. */
 function offFeet(): number {
-  if (pose.activity === ACTIVITY.sit || pose.activity === ACTIVITY.asleep) return 1;
+  if (pose.activity === ACTIVITY.sit || pose.activity === ACTIVITY.asleep || pose.activity === ACTIVITY.watch || pose.activity === ACTIVITY.play) return 1;
   if (pose.activity === ACTIVITY.sitDown) return Math.min(1, pose.clock / ACTIVITY_SECONDS.sitDown);
   return pose.activity === ACTIVITY.standUp ? Math.max(0, 1 - pose.clock / ACTIVITY_SECONDS.standUp) : 0;
 }
