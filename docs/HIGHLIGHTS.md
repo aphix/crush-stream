@@ -88,16 +88,16 @@ and 1 of 5 kept clips had no racer in their first impact (a cop's wall hit, traf
 When a cluster's post-roll ends and it ranks, its slice is copied out of the rings. That copy is the recorder's only
 allocation, a few times a race. Steady state allocates nothing (`engine-record.quiet.test.ts`).
 
-A clip also takes **bystanders**: every car within `BYSTANDER_R` (80 m) of its hit (the first impact, the cluster's mean
+A clip also takes **bystanders**: every car within `BYSTANDER_R` (2 km: all of any course) of its hit (the first impact, the cluster's mean
 point or one of its cars, each car from the step it was put on a spot before the impact: where it stood before is not
 the crash) at any keyframe of the clip or at its end, nearest first, each with the cars that touched it
 since the clip's start (a touch is a SAT contact, a door, mirror or panel meeting, or masses overlapping), and each car whose top moved one of
 their torn parts or popped wheels (`partMet`, one way: the part's car keeps the top's, as the top feels nothing of the part). Left out: a car
 that did not exist at the clip's first keyframe. A car put on a spot after the first impact is taken like any other (its
-keyframe puts it there again). 80 m covers the replay cameras' sight lines (`DUTCH.range` is 90 m): of
-the 46 cars a camera could see on five seeded races, 80 m holds 44 and 60 m holds 39. A clip grows by bystanders only to
-`CLIP_SHARE` (`REEL_BUDGET` / `TOP` × 3.3 ≈ 158 KiB estimated: a car's inputs plus its 21 KB solver state if it is a
-wreck in the clip's first keyframe). A bystander too big for what is left is skipped (a cheaper one further out may still
+keyframe puts it there again). A car left out is hidden for the whole replay, and on the
+figure eight the cameras look across to the far loop. A clip grows by bystanders only to
+`CLIP_SHARE` (6/7 of `INFLATE_MAX` / `TOP` ≈ 700 KiB estimated: a car's inputs and flight state, plus its 23 KB solver state if it is a
+wreck in the clip's first keyframe), so a reel of `TOP` full clips still unpacks. A bystander too big for what is left is skipped (a cheaper one further out may still
 fit), and a pile-up that already fills the share takes none. The recorder's steady-state allocation is 14-15 B a step (the bytes V8's sampling heap profiler
 sees allocated, dead objects included; the typed-array views a keyframe makes) against a 16 B bound (`engine-record.quiet.test.ts`, read through `kernel/alloc-sample.test-util.ts`): `simState` reads a wreck's scalar fields as plain properties (`simScalarsOut`,
 `simScalarsIn`; read by name, V8 boxed every double: 1050 B a wreck a keyframe, 46.0 B a step at 11 wrecks, now 48 B a wreck a keyframe).
@@ -478,7 +478,7 @@ The host runs the reel; clients never record.
 2. The reel message is the type (`MSG.reel`), the seed (u32), the start in host-clock seconds (f64), then every clip deflated
    (`deflate-raw`). It is cut into frames of 32 KiB (`net/message-parts.ts`: `MSG.reelPart`, a flags byte `FIRST` / `LAST`, up to
    `PART_BYTES` bytes), so a reel of any size passes the relay's 240 KiB message cap and WebRTC's 256 KiB one: before
-   (`NET_VERSION` 5-9) a reel over `REEL_BUDGET` (240 KiB) dropped whole clips (the seed-5 race sent 3 of 5). The reliable
+   (`NET_VERSION` 5-9) a reel over 240 KiB dropped whole clips (the seed-5 race sent 3 of 5). The reliable
    channel is ordered, so a client's `MessageParts` gathers a reel from its `FIRST` frame to its `LAST` (a new `FIRST` drops a
    half-gathered one, and more than 4 MiB, `GATHERED_MOST`, drops it, as does a frame that is empty or, but for the last, not full). Measured in two Chromium pages over WebRTC (city, 10
    cars, pedal bytes noise-filled to be incompressible): 280,795 bytes in 9 frames and 385,042 bytes in 12 frames, both with
