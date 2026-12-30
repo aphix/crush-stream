@@ -18,6 +18,7 @@ import { learnsOf, roleOf, STAGE, tells } from "./civilian-roles.ts";
 import { ageOf, isNamed, type CityState } from "./civilian-state.ts";
 import { type AppointmentSlot, BLOCK_OF_DAY_PLACE, blockOfDay, newAppointmentSlot, type ResolvedAppointment, weekdayOf } from "./civilian-story.ts";
 import { isRadioDark } from "./feed-signs.ts";
+import { rainsAt } from "./society-rain.ts";
 
 /** Whether `place` is within its hours from `fromTick` to `toTick`, ends included (both hours read). */
 function openThrough(state: CityState, place: number, fromTick: number, toTick: number): boolean {
@@ -71,6 +72,7 @@ const EVE_HOUR = 20;
 /** Whether `resident` has no part in story `role`'s appointment at `minuteOfDay` of game day `day`, which begins at `tick`. */
 function isLeftOut(state: CityState, resident: number, role: number, { purpose, weekday, minuteOfDay }: ResolvedAppointment, day: number, tick: number): boolean {
   if (purpose === PURPOSE.midnightShow && isRadioDark(state, tick)) return true;
+  if (purpose === PURPOSE.roofGolf && rainsAt(state, tick)) return true;
   const hour = minuteOfDay / MINUTES_PER_GAME_HOUR;
   if (!isNamed(state, resident) && weekdayOf(state, day) <= FRIDAY && hour >= SCHOOL_HOURS[0] && hour < SCHOOL_HOURS[1] && ageOf(state, resident, day) < ADULT_AGE) return true;
   if (learnsOf(state, resident) !== role) return !tells(state, resident, role);
@@ -79,14 +81,14 @@ function isLeftOut(state: CityState, resident: number, role: number, { purpose, 
 }
 
 function nextOfStory(state: CityState, resident: number, role: number, afterTick: number, slot: AppointmentSlot): boolean {
-  const member = state.cast[role]!;
+  const story = state.stories[role]!;
   const keptTick = state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.storyTick]!;
   const firstDay = dayOf(Math.max(afterTick, 0), state.startHour);
   for (let dayStep = 0; dayStep <= DAYS_PER_WEEK; dayStep++) {
     const day = firstDay + dayStep;
     const weekday = weekdayOf(state, day);
-    for (let at = 0; at < member.appointments.length; at++) {
-      const appointment = member.appointments[at]!;
+    for (let at = 0; at < story.appointments.length; at++) {
+      const appointment = story.appointments[at]!;
       if (appointment.weekday !== -1 && appointment.weekday !== weekday) continue;
       const arriveTick = (day * MINUTES_PER_GAME_DAY + appointment.minuteOfDay) * TICKS_PER_GAME_MINUTE - state.startHour * TICKS_PER_GAME_HOUR;
       const dwellTicks = appointment.dwellMinutes * TICKS_PER_GAME_MINUTE;

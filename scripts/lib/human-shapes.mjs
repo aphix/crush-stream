@@ -30,8 +30,10 @@ const SOCKET = 1.2;
 const BACK = 0.045;
 /** Hips, knees and ankles on the rig's leg line, the feet's middles under the rig's feet; a shoe's toe ends `up` (m) over its sole, as blunt as a superellipse of power `blunt`, `reach` as far ahead as the toes were. */
 const LEGS = { hip: vec(0.103, 0.9, -0.035), knee: vec(0.1, 0.435, 0.004), ankle: vec(0.099, 0.075, 0.016), toesOut: 0.18, toe: { up: 0.045, blunt: 1.7, reach: 1.55 } };
-/** The head of a person who must be read from ten metres: wider and a little taller than life. */
-const HEAD = [1.17, 1, 1.03];
+/** Heads a little wider than life, to be read from ten metres; hers the least: on her slim neck and shoulders more is a round face. */
+const HIS_HEAD = [1.08, 1, 1.02];
+const STOUT_HEAD = [1.1, 1, 1.02];
+const HER_HEAD = [1.06, 1, 1.01];
 
 /** What each body is mixed from (MakeHuman's targets and their weights) and where its shoulder, elbow, wrist and hand go (m). */
 export const SHAPES = {
@@ -52,11 +54,11 @@ export const SHAPES = {
       ...both("armslegs/*-lowerleg-fat-incr", 0.8),
       ...both("armslegs/*-upperleg-fat-decr", 0.1),
       "torso/torso-muscle-dorsi-incr": 0.4,
-      "neck/neck-scale-horiz-incr": 0.35,
+      "neck/neck-scale-horiz-incr": 0.2,
       "neck/neck-scale-depth-incr": 0.5,
-      "head/head-fat-incr": 0.15,
+      "head/head-fat-decr": 0.2,
     },
-    stand: { ...LEGS, shoulder: vec(0.216, 1.319, -0.008), elbow: vec(0.226, 1.08, -0.004), wrist: vec(0.247, 0.803, 0), palmDown: vec(0.06, -1, 0).normalize(), fan: 0.02, head: HEAD },
+    stand: { ...LEGS, shoulder: vec(0.216, 1.319, -0.008), elbow: vec(0.226, 1.08, -0.004), wrist: vec(0.247, 0.803, 0), palmDown: vec(0.06, -1, 0).normalize(), fan: 0.02, head: HIS_HEAD },
   },
   slenderWoman: {
     mix: {
@@ -66,13 +68,23 @@ export const SHAPES = {
       "breast/female-young-averagemuscle-averageweight-mincup-maxfirmness": 1,
       "neck/neck-scale-horiz-decr": 0.6,
       "neck/neck-scale-depth-decr": 0.3,
-      "head/head-fat-incr": 0.1,
-      "head/head-oval": 0.2,
-      "chin/chin-width-decr": 0.5,
-      "chin/chin-triangle": 0.4,
+      "head/head-fat-decr": 0.4,
+      "head/head-oval": 0.4,
+      "head/head-invertedtriangular": 0.25,
+      ...both("cheek/*-cheek-volume-decr", 0.15),
+      ...both("cheek/*-cheek-bones-incr", 0.15),
+      "nose/nose-point-width-decr": 0.5,
+      "nose/nose-width1-decr": 0.4,
+      "nose/nose-width2-decr": 0.4,
+      "nose/nose-width3-decr": 0.25,
+      "nose/nose-flaring-decr": 0.2,
+      "chin/chin-width-decr": 0.6,
+      "chin/chin-triangle": 0.5,
       ...both("armslegs/*-upperarm-shoulder-muscle-decr", 1),
     },
-    stand: { ...LEGS, hip: vec(0.1, 0.9, -0.035), ankle: vec(0.098, 0.075, 0.03), shoulder: vec(0.216, 1.342, -0.002), elbow: vec(0.224, 1.075, -0.004), wrist: vec(0.224, 0.83, 0), palmDown: vec(0.06, -1, 0).normalize(), hand: 0.172, fan: 0.02, head: HEAD },
+    // `reach`: from sole to crown (dm) with a rounder head: the form of this one's must not stretch the rest of her.
+    stand: { ...LEGS, reach: 16.1389, hip: vec(0.1, 0.9, -0.035), ankle: vec(0.098, 0.075, 0.03), shoulder: vec(0.216, 1.342, -0.002), elbow: vec(0.224, 1.075, -0.004), wrist: vec(0.224, 0.83, 0), palmDown: vec(0.06, -1, 0).normalize(), hand: 0.172, fan: 0.02, head: HER_HEAD },
+    face: { deep: 0.95 },
   },
   obeseMan: {
     mix: {
@@ -96,7 +108,7 @@ export const SHAPES = {
       ...both("armslegs/*-lowerleg-fat-incr", 0.5),
       ...both("cheek/*-cheek-volume-incr", 0.6),
     },
-    stand: { ...LEGS, hip: vec(0.1, 0.9, -0.028), shoulder: vec(0.2205, 1.342, 0.008), elbow: vec(0.23, 1.075, 0.002), wrist: vec(0.255, 0.803, 0.01), palmDown: vec(0.04, -1, 0).normalize(), fan: 0.02, head: HEAD },
+    stand: { ...LEGS, hip: vec(0.1, 0.9, -0.028), shoulder: vec(0.2205, 1.342, 0.008), elbow: vec(0.23, 1.075, 0.002), wrist: vec(0.255, 0.803, 0.01), palmDown: vec(0.04, -1, 0).normalize(), fan: 0.02, head: STOUT_HEAD },
   },
 };
 
@@ -115,8 +127,13 @@ const TODDLER_STAND = { ...YOUNG_STAND, hip: vec(0.103, 0.84, -0.035), drop: 0.0
 /** A man's mouth and chin are this far (m) under his nose's tip, on the front of his face, ahead of this z (m): the same skin is a child's. */
 const HIS_PLACES = [0.035, 0.068];
 const FACE_AHEAD = 0.07;
+/** The ends of a nostril (m): out from the nose's middle and behind its tip; both at most `UNDER_NOSE` under it. */
+const NOSTRIL_ENDS = [{ out: 0.0061, back: 0.0056 }, { out: 0.004, back: 0.012 }];
+const UNDER_NOSE = 0.012;
 /** Their noses' tips are this far (m) ahead, a grown man's 0.131: MakeHuman's boys poke their heads out. */
 const YOUNG_TIP = 0.142;
+/** As wide as lies between a man's head and a woman's at 17, so that nobody's narrows overnight at 18. */
+const TEEN_HEAD = [1.06, 1.046, 1.07];
 const CHEEKS = (weight) => ({ ...both("cheek/*-cheek-volume-incr", weight) });
 /** People under age, drawn on the man's topology: one body for a boy and a girl of an age, and each their own head. */
 export const YOUNG = {
@@ -124,8 +141,8 @@ export const YOUNG = {
   girl3: { mix: TODDLER_BODY, head: { ...ofAge(7 / 9, "female", "baby"), ...ofAge(2 / 9, "female", "child"), ...CHEEKS(0.4) }, stand: TODDLER_STAND, face: { deep: 1.2, wide: 1.6, snub: 0.0014, sockets: 1.7 } },
   boy8: { mix: CHILD_BODY, head: { ...ofAge(2 / 9, "male", "baby"), ...ofAge(7 / 9, "male", "child"), ...CHEEKS(0.7) }, stand: { ...YOUNG_STAND, head: [1.2, 1.08, 1.1] }, face: { deep: 1.1, wide: 1.33, snub: 0.0014, sockets: 1.35 } },
   girl8: { mix: CHILD_BODY, head: { ...ofAge(2 / 9, "female", "baby"), ...ofAge(7 / 9, "female", "child"), ...CHEEKS(0.7) }, stand: { ...YOUNG_STAND, head: [1.2, 1.08, 1.1] }, face: { deep: 1.1, wide: 1.33, snub: 0.0014, sockets: 1.35 } },
-  boy14: { mix: TEEN_BODY, head: { ...ofAge(11 / 15, "male", "child"), ...ofAge(4 / 15, "male", "young"), ...CHEEKS(0.4) }, stand: { ...YOUNG_STAND, shoulder: vec(0.194, 1.314, -0.006), elbow: vec(0.217, 1.078, -0.004), wrist: vec(0.2475, 0.8035, 0), head: [1.18, 1.05, 1.07] }, face: { deep: 1.05, wide: 1.15, snub: 0.0005, sockets: 1.33 } },
-  girl14: { mix: TEEN_BODY, head: { ...ofAge(11 / 15, "female", "child"), ...ofAge(4 / 15, "female", "young"), ...CHEEKS(0.4) }, stand: { ...YOUNG_STAND, shoulder: vec(0.194, 1.314, -0.006), elbow: vec(0.217, 1.078, -0.004), wrist: vec(0.2475, 0.8035, 0), head: [1.18, 1.05, 1.07] }, face: { deep: 1.05, wide: 1.15, snub: 0.0005, sockets: 1.33 } },
+  boy14: { mix: TEEN_BODY, head: { ...ofAge(11 / 15, "male", "child"), ...ofAge(4 / 15, "male", "young"), ...CHEEKS(0.4) }, stand: { ...YOUNG_STAND, shoulder: vec(0.194, 1.314, -0.006), elbow: vec(0.217, 1.078, -0.004), wrist: vec(0.2475, 0.8035, 0), head: TEEN_HEAD }, face: { deep: 1.05, wide: 1.15, snub: 0.0005, sockets: 1.33 } },
+  girl14: { mix: TEEN_BODY, head: { ...ofAge(11 / 15, "female", "child"), ...ofAge(4 / 15, "female", "young"), ...CHEEKS(0.4) }, stand: { ...YOUNG_STAND, shoulder: vec(0.194, 1.314, -0.006), elbow: vec(0.217, 1.078, -0.004), wrist: vec(0.2475, 0.8035, 0), head: TEEN_HEAD }, face: { deep: 1.05, wide: 1.15, snub: 0.0005, sockets: 1.33 } },
 };
 
 /** The fork of the legs on the base mesh (dm): the skin within `half` of the middle from `low` up to `front`, and to `back` behind, which cloth spans. */
@@ -257,7 +274,7 @@ export async function humanShapes() {
     const positions = await blended(base.positions, mix);
     let [low, high] = [Infinity, -Infinity];
     for (let v = 0; v < count; v++) [low, high] = [Math.min(low, positions[v * 3 + 1]), Math.max(high, positions[v * 3 + 1])];
-    const metres = TALL / (high - low);
+    const metres = TALL / (stand.reach ?? high - low);
     for (let i = 0; i < positions.length; i++) positions[i] = (positions[i] - (i % 3 === 1 ? low : 0)) * metres - (i % 3 === 2 ? BACK : 0);
     for (const part of parts.nostrils) stretchOver(positions, near, part);
     roundOver(positions, near, base.quads, parts.mouth.patch);
@@ -297,11 +314,18 @@ export async function humanShapes() {
   const underTip = (P, v) => P[parts.mouth.tip * 3 + 1] - P[v * 3 + 1];
   const front = Array.from({ length: count }, (_, v) => v).filter((v) => his[v * 3] === 0 && head[v] > 0.99 && his[v * 3 + 2] > FACE_AHEAD);
   const places = [parts.mouth.tip, ...HIS_PLACES.map((under) => front.reduce((best, v) => (Math.abs(underTip(his, v) - under) < Math.abs(underTip(his, best) - under) ? v : best)))];
-  const faceOf = new Map(Object.entries(young).map(([name, P]) => [P, { ...YOUNG[name].face, under: places.map((v) => [underTip(his, v), underTip(P, v)]) }]));
-  for (const P of every) formFace(P, head, { ...faceOf.get(P), tip: vec().fromArray(P, parts.mouth.tip * 3), bridgeY: P[parts.mouth.bridge * 3 + 1], eye: vec().fromArray(P, parts.eye * 3), isHers: P === shapes.slenderWoman, triangles });
+  const faceOf = new Map([...Object.entries(young), ["slenderWoman", shapes.slenderWoman]].map(([name, P]) => [P, { ...(YOUNG[name] ?? SHAPES[name]).face, under: places.map((v) => [underTip(his, v), underTip(P, v)]) }]));
+  for (const P of every) formFace(P, head, { ...faceOf.get(P), tip: vec().fromArray(P, parts.mouth.tip * 3), bridgeY: P[parts.mouth.bridge * 3 + 1], eye: vec().fromArray(P, parts.eye * 3), isHers: P === shapes.slenderWoman, isGrown: Object.values(shapes).includes(P), triangles });
   // A thigh's skin past the middle would go with the other leg.
   for (const P of every) for (let v = 0; v < count; v++) if (base.positions[v * 3] > 1e-6) P[v * 3] = Math.max(P[v * 3], OWN_SIDE);
-  human.landmarks = new Set([parts.eye, parts.mouth.tip]);
+  // Under the nose, where a nostril is painted: without a vertex at each end of it the underside is one level step, and the paint slips along it.
+  const [, tipY, tipZ] = [0, 1, 2].map((k) => shapes.slenderMan[parts.mouth.tip * 3 + k]);
+  const underNose = Array.from({ length: count }, (_, v) => v).filter((v) => { const y = shapes.slenderMan[v * 3 + 1]; return head[v] > 0.99 && y < tipY && y > tipY - UNDER_NOSE; });
+  const nostrils = NOSTRIL_ENDS.map(({ out, back }) => {
+    const off = (v) => Math.hypot(shapes.slenderMan[v * 3] - out, shapes.slenderMan[v * 3 + 2] - tipZ + back);
+    return underNose.reduce((best, v) => (off(v) < off(best) ? v : best));
+  });
+  human.landmarks = new Set([parts.eye, parts.mouth.tip, ...nostrils]);
   return human;
 }
 

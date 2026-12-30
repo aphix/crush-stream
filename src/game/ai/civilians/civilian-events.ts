@@ -290,7 +290,7 @@ function sendMechanicOut(state: CityState, wreckPlace: number, tick: number): vo
   const { placeX, placeZ } = state.index;
   if (hypot2(placeX[wreckPlace]! - placeX[garage]!, placeZ[wreckPlace]! - placeZ[garage]!) > MECHANIC_REACH) return;
   for (let resident = 0; resident < state.capacity; resident++) {
-    if (state.cast[roleOf(state, resident)]?.member.trait !== "mechanic") continue;
+    if (state.stories[roleOf(state, resident)]?.member.trait !== "mechanic") continue;
     const base = resident * RESIDENT_INT_STRIDE;
     const dwellingAtGarage = state.ints[base + RESIDENT_INT.alive] === 1 && state.ints[base + RESIDENT_INT.place] === garage && tick >= state.ints[base + RESIDENT_INT.arriveTick]! && tick < state.ints[base + RESIDENT_INT.nextDecisionTick]!;
     if (!dwellingAtGarage || (state.ints[base + RESIDENT_INT.flags]! & FLAG.hurt) !== 0) continue;

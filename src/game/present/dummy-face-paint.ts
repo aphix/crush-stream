@@ -21,6 +21,8 @@ const FACE_METRES = [2 * FACE_HALF_WIDTH, printTall()] as const;
 const TIP_Y = -0.0375;
 const ORIGIN = face.tip.print - TIP_Y;
 const NOSTRIL_Y = face.nostrils.print - ORIGIN;
+/** A nostril's middle (m off the nose's), half width and half height: hers are smaller under a narrower tip. */
+const NOSTRIL = { his: { out: 0.008, wide: 0.0046, high: 0.0021 }, hers: { out: 0.0066, wide: 0.0034, high: 0.0016 } } as const;
 const ORIGIN_V = printV(ORIGIN);
 /** The eyes' middles, out from the face's and over the origin, the brows' crest and the mouth's line (m). */
 const EYE_X = 2 * FACE_HALF_WIDTH * EYE_U;
@@ -48,6 +50,8 @@ const HIS_FADE = [-0.007, 0.014] as const;
 const HER_FADE = [-0.005, 0.003] as const;
 /** The scalp in a woman's parting lies between her locks: this share of her skin's light. */
 const PARTING_SHADE = 0.6;
+/** ...but never darker than this share of the hair beside it: on fair hair the scalp's shade was a dark line. */
+const PARTING_HAIR = 0.86;
 
 const asPrinted = (value: number): number => Number(n(value));
 /** A child's face: its eyes this much larger, its brows this much thinner and this much paler, its mouth's corners this much (m) higher. */
@@ -62,6 +66,7 @@ export const PAINT_LOOK = {
   browY: asPrinted(BROW_Y),
   tipY: TIP_Y,
   nostrilY: asPrinted(NOSTRIL_Y),
+  nostril: NOSTRIL,
   mouthY: asPrinted(MOUTH_Y),
   philtrumY: asPrinted(MOUTH_Y + PHILTRUM_OVER),
   whole: PAINT_WHOLE,
@@ -73,7 +78,7 @@ export const PAINT_LOOK = {
   tileTexels: TILE_TEXELS,
   wetRoughness: WET_ROUGHNESS,
   overSkin: asPrinted(1 / FACE_OVER_SKIN),
-  hair: { chin: asPrinted(head.chin), ragged: HAIR_RAGGED, hisFade: HIS_FADE, herFade: HER_FADE, parting: PARTING_SHADE, relief: asPrinted(FABRIC_RELIEF[FABRIC.HAIR] / STRANDS_FINER / 2), roughness: FABRIC_ROUGHNESS[FABRIC.HAIR], env: FABRIC_ENV[FABRIC.HAIR] },
+  hair: { chin: asPrinted(head.chin), ragged: HAIR_RAGGED, hisFade: HIS_FADE, herFade: HER_FADE, parting: PARTING_SHADE, partingHair: PARTING_HAIR, relief: asPrinted(FABRIC_RELIEF[FABRIC.HAIR] / STRANDS_FINER / 2), roughness: FABRIC_ROUGHNESS[FABRIC.HAIR], env: FABRIC_ENV[FABRIC.HAIR] },
 } as const;
 
 export const FACE_PAINT_COMMON = /* glsl */ `
@@ -183,7 +188,8 @@ FacePaint paintFace(vec3 skin, vec2 p, float t, int slot, int word) {
   face.colour = bruiseFace(face.colour, skin, p, word);
 
   // Nostrils.
-  vec2 hole = (q - vec2(0.0080, ${n(NOSTRIL_Y)} - 0.2 * (q.x - 0.0080))) / vec2(0.0046, 0.0021);
+  float holeX = q.x - mix(${n(NOSTRIL.his.out)}, ${n(NOSTRIL.hers.out)}, hers);
+  vec2 hole = vec2(holeX, q.y - ${n(NOSTRIL_Y)} + 0.2 * holeX) / mix(vec2(${n(NOSTRIL.his.wide)}, ${n(NOSTRIL.his.high)}), vec2(${n(NOSTRIL.hers.wide)}, ${n(NOSTRIL.hers.high)}), hers);
   face.colour = mix(face.colour, skin * vec3(0.30, 0.19, 0.17), 0.85 * (1.0 - smoothstep(0.45 - t / 0.002, 1.45 + t / 0.002, length(hole))));
 
   // Beard or stubble: over the lip, round the mouth and along the jaw toward the ears, thinning out on the cheek and under the jaw.
@@ -301,7 +307,7 @@ if (vDollRole >= ${ON_BODY_MESH} && dollP.y > ${n(head.chin)} && dollPixel.x < $
 }
 if (vDollRole == ${ROLE.LOCKS} && dollPixel.x < ${n(PAINT_GONE)}) {
   float parted = faceNear(dollPixel.x) * herParting(vDollOwn.xyz, dollPixel.x);
-  diffuseColor.rgb = mix(diffuseColor.rgb, ${n(PARTING_SHADE)} * dollRow(${PALETTE_AT + ROLE.SKIN}, vDollSlot).rgb, parted);
+  diffuseColor.rgb = mix(diffuseColor.rgb, max(${n(PARTING_SHADE)} * dollRow(${PALETTE_AT + ROLE.SKIN}, vDollSlot).rgb, ${n(PARTING_HAIR)} * diffuseColor.rgb), parted);
 }`;
 
 /** The cast and the bandage run between these heights of the resting arm (m, the man's): from over the knuckles, and from the wrist, to under the elbow. */

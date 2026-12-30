@@ -26,7 +26,7 @@ import type { CityTransit } from "./city-transit.ts";
 import { LegPose } from "./civilian-leg.ts";
 import type { MapIndex } from "./civilian-map-index.ts";
 import { moodHold, packName } from "./civilian-names.ts";
-import { castHomesOf, newAppointmentSlot, type ResolvedMember } from "./civilian-story.ts";
+import { castHomesOf, newAppointmentSlot, type ResolvedMember, type ResolvedStory, storiesOf } from "./civilian-story.ts";
 import type { PedestrianSignals } from "./civilian-signals.ts";
 import { DOG, DogTable } from "./dog-table.ts";
 import { raiseFeedSigns, SIGN_SPOT_COUNT } from "./feed-signs.ts";
@@ -52,6 +52,8 @@ export class CityState {
   readonly venues: VenueIndex;
   /** The named residents, resident id = position; the rest of the rows are generated. */
   readonly cast: readonly ResolvedMember[];
+  /** The stories, by the number a row names one with (`roleOf`): the cast's, then those with nobody of their own. */
+  readonly stories: readonly ResolvedStory[];
   readonly castHomes: ReadonlySet<number>;
   /** Game hour of crowd time 0, and the weekday (Monday 0) of game day 0: from the seed. */
   readonly startHour: number;
@@ -151,6 +153,7 @@ export class CityState {
     this.dogs = new DogTable(people);
     this.seatOwner = new Int32Array(this.venues.seatTotal).fill(NO_PLACE);
     this.cast = cast;
+    this.stories = storiesOf(cast, index);
     this.castHomes = castHomesOf(cast);
     this.startHour = startHour;
     this.startWeekday = startWeekday;

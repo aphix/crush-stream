@@ -411,7 +411,8 @@ describe("given a city at three in the night", () => {
         taken.add(`${house} ${at[0]}`);
       }
       expect(taken.size, "beds slept in").toBe(home - unseen - eating);
-      expect(eating, "people at a late meal").toBeLessThan(0.05 * PEOPLE);
+      // Over 40 seeds 5 of 150 on average, 12 at the most.
+      expect(eating, "people at a late meal").toBeLessThan(0.1 * PEOPLE);
       expect(home, "people at home, of those with no work at a night place").toBeGreaterThan(0.7 * (PEOPLE - nightStaff));
       expect(out.join("; "), "still out for no reason").toBe("");
     });

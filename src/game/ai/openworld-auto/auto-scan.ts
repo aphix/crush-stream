@@ -2,20 +2,19 @@ import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import type { DeformableCar } from "../../vehicle/car.ts";
 import { PLATFORM_CAMERA } from "../../vehicle/car-styles/platform.ts";
 import { tickAt } from "../civilians/civilian-clock.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../civilians/civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "../civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../civilians/civilian-crowd.ts";
 import { chestY, type LookText } from "../civilians/civilian-look.ts";
-import { buildingLines, civilianLine, historyLines, moodOf, residentNameText } from "../civilians/civilian-mood.ts";
-import { LOOK } from "../civilians/civilian-crowd-constants.ts";
-import { EVENT_CODE, officerName } from "../civilians/civilian-names.ts";
+import { buildingLines, civilianLine, historyLines, moodOf } from "../civilians/civilian-mood.ts";
+import { EVENT_CODE } from "../civilians/civilian-names.ts";
 import { type CityState, isDownAt } from "../civilians/civilian-state.ts";
 import { DOG, dogName } from "../civilians/dog-table.ts";
-import { offenceOf, offenceText } from "../civilians/society-custody.ts";
 import { isPerson, sizeOf, type CrowdPoses } from "../civilians/crowd-poses.ts";
 import { ACTIVITY, activityLine } from "../civilians/civilian-activity.ts";
 import { AMBULANCE } from "../openworld-traffic/ambulance.ts";
 import { CHASED_INTEREST, COP_RUN_SPEED, CRIMINAL_INTEREST, DOWN_INTEREST, GETAWAY_INTEREST, LYING_SHOT, NEWS_INTEREST, NEWS_SECONDS, PERSON_SHOT, PLOT_LEAD_SECONDS, SPOT_SHOT, WANTED_INTEREST } from "./auto-constants.ts";
 import { type AutoCandidates, SUBJECT, type SubjectKind } from "./auto-director.ts";
+import { officerText, policeWork } from "./cop-words.ts";
 import { activityInterest, ambulanceInterest, copInterest, driverInterest, eventInterest, moodInterest, purposeInterest } from "./auto-interest.ts";
 
 /** What the scan reads of the open world; each is null (or empty) where the thing is not there. */
@@ -281,6 +280,13 @@ export class OpenWorldScan {
     return this.world.residentAt(car);
   }
 
+  /** The person subject (kind, id) is, on foot or at the wheel, -1 for a cop, an animal or nobody the city knows. */
+  personOf(kind: SubjectKind, id: number): number {
+    const state = this.world.crowd()?.state;
+    const resident = kind === SUBJECT.civilian ? id : kind === SUBJECT.driver ? this.world.residentAt(id) : -1;
+    return state === undefined || resident < 0 || resident >= state.capacity || state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.species] !== SPECIES.person ? -1 : resident;
+  }
+
   /** Somebody who is not drawn: the ambulance that took her, the car she drives, else the front of the place she is in or bound for. */
   private hiddenPose(crowd: CivilianCrowd, resident: number, out: AutoPose): boolean {
     const car = this.world.ambulanceVictim() === resident ? this.world.ambulanceCar() : this.carOf(resident);
@@ -345,20 +351,9 @@ export class OpenWorldScan {
     const cops = this.world.cops();
     if (cops === null || cops.shown[cop] === 0) return null;
     const state = this.world.crowd()?.state;
-    const name = state === undefined ? cop + 1 : officerName(state.seed, cop, ((cops.look[cop]! >>> LOOK.womanShift) & 1) === 1);
-    const doing = this.policeWork(cop, cops.activity[cop]!) ?? (cops.activity[cop] === ACTIVITY.phoneCall ? "calling the tow truck" : cops.speed[cop]! > 0 ? "on the move" : "on the beat");
-    return { title: `Officer ${name} - ${doing}`, lines: [] };
-  }
-
-  /** What foot cop `cop` is about with somebody, whom and what for; null when he deals with nobody. */
-  private policeWork(cop: number, activity: number): string | null {
-    const state = this.world.crowd()?.state;
-    const suspect = this.world.suspectOf(cop);
-    if (state === undefined || suspect === null) return null;
-    const verb = activity === ACTIVITY.escorting ? "leading away" : activity === ACTIVITY.arresting ? "arresting" : "talking to";
-    // A player is no resident: the city holds no name of his and no offence.
-    if (suspect.subject < 0) return `${verb} a player`;
-    return `${verb} ${residentNameText(state, suspect.subject)} ${suspect.jaywalk ? "about crossing against the light" : `for ${offenceText(offenceOf(state, suspect.subject))}`}`;
+    if (state === undefined) return null;
+    const doing = policeWork(state, this.world.suspectOf(cop), cops.activity[cop]!) ?? (cops.activity[cop] === ACTIVITY.phoneCall ? "calling the tow truck" : cops.speed[cop]! > 0 ? "on the move" : "on the beat");
+    return { title: `${officerText(state, cops, cop)} - ${doing}`, lines: [] };
   }
 
   /** A civilian's line, then what he is doing when the line does not say it, then his life log. */
