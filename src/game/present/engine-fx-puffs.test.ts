@@ -137,6 +137,28 @@ describe("given a phone's pool of 120 puffs", () => {
 });
 
 describe("given a pane that bursts a metre over the ground", () => {
+  // mutation: sed -i 's/^const FLIGHT_S = 5;/const FLIGHT_S = 2.4;/' src/game/present/engine-fx.ts
+  it("when the car it bursts from goes 17 m/s, then nearly every flake still comes to lie on the ground, once it has slid out", () => {
+    const glass = new GlassDotSystem(new THREE.Scene());
+    glass.burst(ORIGIN, new THREE.Vector3(17, 0, 0), 40);
+    const lain = new Set<number>();
+    for (let t = 0; t < 6; t += STEP) {
+      glass.update(STEP);
+      for (let slot = 0; slot < 40; slot++) if (glass["lying"][slot] === 1) lain.add(slot);
+    }
+    expect(lain.size, "of 40").toBeGreaterThan(36);
+  });
+
+  // mutation: sed -i 's/quick \* quick;$/1;/' src/game/present/engine-fx.ts
+  it("when ten panes burst from a car at 17 m/s, then a quarter of the glass or more lies within 8 m of the place and some of it past 14 m: a carpet from the wreck on", () => {
+    const glass = new GlassDotSystem(new THREE.Scene());
+    for (let pane = 0; pane < 10; pane++) glass.burst(ORIGIN, new THREE.Vector3(17, 0, 0), 40);
+    for (let t = 0; t < 6; t += STEP) glass.update(STEP);
+    const along = Array.from({ length: 400 }, (_, slot) => glass["pos"][slot * 3]!);
+    expect(along.filter((x) => x < 8).length, "within 8 m").toBeGreaterThan(100);
+    expect(along.filter((x) => x > 14).length, "past 14 m").toBeGreaterThan(20);
+  });
+
   // mutation: sed -i 's/^    if (this.floor === null) return up;/    return up;/' src/game/present/engine-fx.ts
   it("when it bursts over a city's sidewalk, whose slab is drawn over the flat ground, then its flakes lie on the slab and not under it", () => {
     const glass = new GlassDotSystem(new THREE.Scene());
