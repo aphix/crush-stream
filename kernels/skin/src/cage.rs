@@ -5,6 +5,10 @@
 const LID_GROUPS: usize = 2;
 const REACH_TIE: f64 = -1e-6;
 const FAR2: f64 = 1e12;
+// A row of a triangle's box is read from this far (in nodes) outside where its edges' reach leaves it: far over the crossing's own rounding at `LEVEL_EDGE`.
+const ROW_SLACK: f64 = 1e-3;
+// An edge whose distance changes by less than this per metre along a row bounds no row: its crossing is all rounding.
+const LEVEL_EDGE: f64 = 1e-6;
 
 #[inline(always)]
 unsafe fn f(p: *const f64, i: usize) -> f64 {
@@ -40,6 +44,30 @@ fn jmax(a: f64, b: f64) -> f64 {
         a
     } else {
         b
+    }
+}
+
+/// All ones for true: picks between two bit patterns without a jump. The raster's picks go either way from node to node, and a mispredicted jump costs more than the node's arithmetic.
+#[inline(always)]
+fn mask32(yes: bool) -> u32 {
+    (yes as u32).wrapping_neg()
+}
+
+#[inline(always)]
+fn mask64(yes: bool) -> u64 {
+    (yes as u64).wrapping_neg()
+}
+
+/// Narrows a row's nodes `lo..=hi` to those where an edge's distance `nx * x + row` can reach `-reach`; each node left is still asked. `per_node`: 1 over the distance's change a node.
+#[inline(always)]
+fn narrow(lo: &mut f64, hi: &mut f64, nx: f64, per_node: f64, row: f64, reach: f64, u0: f64) {
+    let at = (-reach - row - nx * u0) * per_node;
+    if nx > LEVEL_EDGE {
+        if at - ROW_SLACK > *lo {
+            *lo = at - ROW_SLACK;
+        }
+    } else if nx < -LEVEL_EDGE && at + ROW_SLACK < *hi {
+        *hi = at + ROW_SLACK;
     }
 }
 
@@ -148,6 +176,11 @@ pub unsafe extern "C" fn cage_rasterise(
         let w_a = len_bc * scale;
         let w_b = len_ca * scale;
         let w_c = len_ab * scale;
+        // A body's or a lid's triangle takes a covered node's part back to 0; a part apart names only a node nothing covered yet.
+        let clears = group < part_group || group == interior_group;
+        let named = if clears { 0 } else { group as u32 };
+        let (low_bits, high_bits) = (y_low.to_bits(), y_high.to_bits());
+        let (per_ab, per_bc, per_ca) = (1.0 / (nx_ab * step), 1.0 / (nx_bc * step), 1.0 / (nx_ca * step));
         // A NaN bound fails these tests as it fails JS's loop tests.
         if i0 <= i1 && j0 <= j1 {
             for j in (j0 as usize)..=(j1 as usize) {
@@ -155,41 +188,39 @@ pub unsafe extern "C" fn cage_rasterise(
                 let row_ab = nz_ab * z + k_ab;
                 let row_bc = nz_bc * z + k_bc;
                 let row_ca = nz_ca * z + k_ca;
-                for i in (i0 as usize)..=(i1 as usize) {
+                let (mut lo, mut hi) = (i0, i1);
+                narrow(&mut lo, &mut hi, nx_ab, per_ab, row_ab, reach, u0);
+                narrow(&mut lo, &mut hi, nx_bc, per_bc, row_bc, reach, u0);
+                narrow(&mut lo, &mut hi, nx_ca, per_ca, row_ca, reach, u0);
+                if lo > hi {
+                    continue;
+                }
+                for i in (lo.ceil() as usize)..=(hi.floor() as usize) {
                     let x = u0 + i as f64 * step;
                     let e_ab = nx_ab * x + row_ab;
                     let e_bc = nx_bc * x + row_bc;
                     let e_ca = nx_ca * x + row_ca;
-                    if e_ab < -reach || e_bc < -reach || e_ca < -reach {
+                    if (e_ab < -reach) | (e_bc < -reach) | (e_ca < -reach) {
                         continue;
                     }
                     if group == interior_group && !in_opening(open, opens, x, z, margin) {
                         continue;
                     }
-                    let mut y = e_bc * w_a * ay + e_ca * w_b * by + e_ab * w_c * cy;
-                    if y < y_low {
-                        y = y_low;
-                    } else if y > y_high {
-                        y = y_high;
-                    }
+                    let plane = e_bc * w_a * ay + e_ca * w_b * by + e_ab * w_c * cy;
+                    let at = plane.to_bits();
+                    let mut y = f64::from_bits(at ^ ((at ^ low_bits) & mask64(plane < y_low)) ^ ((at ^ high_bits) & mask64(plane > y_high)));
                     if group == 0 {
                         y = jmin(y, cut_y + cut_x * x + cut_z * z);
                     }
                     let k = j * nu + i;
-                    if !(*top.add(k) as f64 >= y) {
-                        *top.add(k) = y as f32;
-                    }
-                    if !(*bottom.add(k) as f64 <= y) {
-                        *bottom.add(k) = y as f32;
-                    }
-                    if e_ab >= 0.0 && e_bc >= 0.0 && e_ca >= 0.0 {
-                        if group < part_group || group == interior_group {
-                            *part.add(k) = 0;
-                        } else if *covered.add(k) == 0 {
-                            *part.add(k) = group as u8;
-                        }
-                        *covered.add(k) = 1;
-                    }
+                    let laid = (y as f32).to_bits();
+                    let (high, low) = (top.add(k) as *mut u32, bottom.add(k) as *mut u32);
+                    *high = laid ^ ((laid ^ *high) & mask32(f32::from_bits(*high) as f64 >= y));
+                    *low = laid ^ ((laid ^ *low) & mask32(f32::from_bits(*low) as f64 <= y));
+                    let inside = (e_ab >= 0.0) & (e_bc >= 0.0) & (e_ca >= 0.0);
+                    let was = *part.add(k) as u32;
+                    *part.add(k) = (was ^ ((was ^ named) & mask32(inside & (clears | (*covered.add(k) == 0))))) as u8;
+                    *covered.add(k) |= inside as u8;
                 }
             }
         }
