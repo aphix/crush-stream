@@ -8,7 +8,7 @@ import { lampPool, makePoolTexture } from "./engine-world.ts";
 /** How wide (m) the light round a lamp shows in the thickest fog, and how bright. */
 const HAZE_SIZE = 5;
 const HAZE_OPACITY = 0.5;
-/** A race course's lamp shines this high (m) over its foot. */
+/** A race course's lamp shines this high (m) over its foot, before its placement's scale. */
 const COURSE_HEAD = 4.35;
 /** A broken lamp's ball waits this far (m) under the street. */
 const OUT_OF_SIGHT = 1000;
@@ -27,8 +27,8 @@ export class LampHaze {
     this.scene = scene;
     for (const [index, prop] of placed.entries()) if (prop.prefab === PREFAB.acornLamp || prop.prefab === PREFAB.lamp) this.globeOf.set(index, this.globeOf.size);
     const globes = [...this.globeOf.keys()].flatMap((index) => {
-      const { x, y, z, prefab } = placed[index]!;
-      return [x, y + (prefab === PREFAB.lamp ? COURSE_HEAD : ACORN_LAMP.globeCentre), z];
+      const { x, y, z, sy, prefab } = placed[index]!;
+      return [x, y + sy * (prefab === PREFAB.lamp ? COURSE_HEAD : ACORN_LAMP.globeCentre), z];
     });
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", pointAttribute(Float32Array.from(globes), 3, gpu));

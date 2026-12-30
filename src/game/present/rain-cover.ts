@@ -16,7 +16,7 @@ const COVER_REACH = 25.5;
 const BYTE = 255;
 /** A course of more squares than this is drawn in squares of twice the side: its picture is 4 MB at most. */
 const MOST_SQUARES = 1e6;
-/** A street lamp lights the rain this far (m) round it. */
+/** A lamp of its own size lights the rain this far (m) round it. */
 const LAMP_REACH = 6;
 /** Squares whose top is this far (m) over a lamp's foot are over its light. */
 const OVER_LAMP = 4;
@@ -53,17 +53,18 @@ class CoverPlan {
   /** The course's lamps and what one can stand under. */
   furnish(placed: readonly Placed[]): void {
     for (const prop of placed) {
-      if (prop.prefab === PREFAB.acornLamp || prop.prefab === PREFAB.lamp) this.light(prop.x, prop.y, prop.z);
+      if (prop.prefab === PREFAB.acornLamp || prop.prefab === PREFAB.lamp) this.light(prop);
       if (!SHELTERS.includes(prop.prefab)) continue;
       const [x, y, z] = PREFABS[prop.prefab].size;
-      this.shelter(prop.x, prop.z, prop.yaw, x / 2, z / 2, prop.y + y);
+      this.shelter(prop.x, prop.z, prop.yaw, (x * prop.sx) / 2, (z * prop.sz) / 2, prop.y + y * prop.sy);
     }
   }
 
-  private light(x: number, y: number, z: number): void {
-    this.each(x, z, LAMP_REACH, LAMP_REACH, (at, dx, dz) => {
-      if (this.tops[at]! > y + OVER_LAMP) return;
-      const near = Math.max(0, 1 - Math.sqrt(dx * dx + dz * dz) / LAMP_REACH);
+  private light({ x, y, z, sy }: Placed): void {
+    const reach = LAMP_REACH * sy;
+    this.each(x, z, reach, reach, (at, dx, dz) => {
+      if (this.tops[at]! > y + OVER_LAMP * sy) return;
+      const near = Math.max(0, 1 - Math.sqrt(dx * dx + dz * dz) / reach);
       this.lamps[at] = Math.max(this.lamps[at]!, near * near);
     });
   }

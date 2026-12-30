@@ -41,7 +41,13 @@ describe("given the stunt course from above, as the rain meets it", () => {
   // mutation: sed -i 's/ || prop.prefab === PREFAB.lamp) this.light/) this.light/' src/game/present/rain-cover.ts
   it("when a race lamp stands by the road, then it lights the rain round its foot and none ten metres off", () => {
     expect(lampAt(cover, lamp.x, lamp.z), "at its foot").toBeGreaterThan(0);
-    expect(lampAt(cover, lamp.x, lamp.z + 10), "ten metres off").toBe(0);
+    expect(lampAt(cover, lamp.x, lamp.z - 10), "ten metres off").toBe(0);
+  });
+
+  // mutation: sed -i 's/    const reach = LAMP_REACH \* sy;/    const reach = LAMP_REACH;/' src/game/present/rain-cover.ts
+  it("when that lamp stands there at twice the size, then it lights the rain ten metres off too", () => {
+    const tall = courseCover(stunt, [{ ...lamp, sx: 2, sy: 2, sz: 2 }]);
+    expect(lampAt(tall, lamp.x, lamp.z - 10), "ten metres off").toBeGreaterThan(0);
   });
 });
 
