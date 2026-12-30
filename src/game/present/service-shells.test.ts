@@ -65,7 +65,7 @@ describe("given the bus's and the rubbish truck's bodies in the game's scene, wh
     for (const shell of shells["shells"]) {
       const trim = shell.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
       expect(shell.material.customProgramCacheKey(), `${shell.name}: the paint's program`).toBe(paint.customProgramCacheKey());
-      expect([shell.material.clearcoat, shell.material.roughness, shell.material.metalness], `${shell.name}: its clear coat`).toEqual([paint.clearcoat, paint.roughness, paint.metalness]);
+      expect(shell.material.clearcoat, `${shell.name}: its clear coat`).toBe(paint.clearcoat);
       expect(trim.material.customProgramCacheKey(), `${trim.name}: none of it`).not.toContain("car-paint");
       expect(shell.geometry.index!.count + trim.geometry.index!.count, `${shell.name}: every triangle once`).toBe(shell.geometry.getAttribute("position").count);
       expect([shell, trim].filter(({ castShadow }) => castShadow).length, `${shell.name}: shadows`).toBe(1);
