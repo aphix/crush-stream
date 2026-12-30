@@ -1,8 +1,8 @@
 /** What a hand holds, for a player and a resident alike: numbers only. A row's code is its place in `HELD_ITEMS`, which the wire carries: a new thing is one new row at the end. */
 
 /** The middle of a palm's skin as a body stands at rest (m): out from the middle line, and up: past the forearm's box, half way down the drawn hand. */
-export const PALM_OUT = 0.24;
-export const PALM_UP = 0.715;
+export const PALM_OUT = 0.25;
+export const PALM_UP = 0.717;
 
 /** How a thing is carried: laid along the aim; standing upright in one hand; before the chest between both hands; hanging from the hand; at the ear; its shaft through the hand, down to the ground; low before her, to be read. */
 export type Carry = "aimed" | "upright" | "front" | "hanging" | "ear" | "pole" | "read";

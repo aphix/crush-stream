@@ -11,7 +11,7 @@ import { FINE_HZ } from "../kernel/constants.ts";
 import { must } from "../kernel/must.test-util.ts";
 
 /**
- * Figures run down, through the recorder and a clip's replay: slot 0 stands 400 m off (a car the clip leaves out), slots 1 and 2
+ * Figures run down, through the recorder and a clip's replay: slot 0 stands 3 km off (a car the clip leaves out, as it does those a race has put away), slots 1 and 2
  * crash head-on 0.5 s in. The recorder is told of each strike at its step; the clip carries those of its own cars.
  */
 const H = 1 / FINE_HZ;
@@ -36,7 +36,7 @@ type Recorded = { clip: HighlightClip | undefined; cars: DeformableCar[]; clips:
 /** The recorder (a new one unless given) over three cars for 4 s, told of `strikes` at their steps from one reused scratch record (as the engine's lawn does). */
 function record(strikes: typeof STRIKES, crash: boolean, rec = new CrashRecorder()): Recorded {
   const cars = [makeCar(), makeCar(), makeCar()];
-  launch(cars[FAR]!, 0, 400, Math.PI / 2, 0, 0);
+  launch(cars[FAR]!, 0, 3000, Math.PI / 2, 0, 0);
   if (crash) {
     launch(cars[1]!, -5, 0, Math.PI / 2, 10, 0);
     launch(cars[2]!, 5, 0, -Math.PI / 2, -10, 0);
@@ -60,7 +60,7 @@ function record(strikes: typeof STRIKES, crash: boolean, rec = new CrashRecorder
   return { clip: rec.ledger.kept[0], cars, clips: rec.ledger.kept.length, rec };
 }
 
-describe("given a head-on crash of two cars with a third car 400 m off, and the recorder told of three figures run down", () => {
+describe("given a head-on crash of two cars with a third car 3 km off, and the recorder told of three figures run down", () => {
   let run: Recorded;
   let clip: HighlightClip;
   let firstStep: number;

@@ -108,8 +108,9 @@ export function applyRoadSnow(material: THREE.MeshStandardMaterial): void {
   });
 }
 
-/** Patch a ground / road MeshStandardMaterial to darken by the mark map, sampled at its world xz. */
-export function applyMarkMap(material: THREE.MeshStandardMaterial): void {
+/** Patch a ground / road MeshStandardMaterial to darken by the mark map, sampled at its world xz. `roadSnow`: the snow on it is a road's (`SNOW_ROAD`), whatever its class holds. */
+export function applyMarkMap(material: THREE.MeshStandardMaterial, roadSnow = false): void {
+  material.userData.roadSnow = roadSnow;
   patchMaterial(material, {
     glsl: (shader) => {
       shader.uniforms.uMarkMap = markMapUniforms.uMarkMap;
@@ -119,7 +120,7 @@ export function applyMarkMap(material: THREE.MeshStandardMaterial): void {
         .replace("#include <common>", "#include <common>\nvarying vec2 vMarkXZ;")
         .replace("#include <project_vertex>", "#include <project_vertex>\nvMarkXZ = (modelMatrix * vec4(transformed, 1.0)).xz;");
       shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", `#include <common>${SNOW_TRACKS}\nvarying vec2 vMarkXZ;`)
+        .replace("#include <common>", `#include <common>${roadSnow ? "\n#define SNOW_OF_ROAD" : ""}${SNOW_TRACKS}\nvarying vec2 vMarkXZ;`)
         .replace(
           "#include <map_fragment>",
           /* glsl */ `#include <map_fragment>
@@ -139,7 +140,7 @@ reflectedLight.directSpecular *= 1.0 - markDark * 0.8;
 reflectedLight.indirectDiffuse *= 1.0 - markDark * 0.5;`,
         );
     },
-    key: (previous) => `${previous()}|marks`,
+    key: (previous) => `${previous()}|marks${roadSnow ? "|road snow" : ""}`,
     node: MARK_MAP_NODE_PATCH,
   });
   material.needsUpdate = true;
@@ -336,7 +337,6 @@ export class SkidMarks {
   /** Fades the map still needs before it holds no ink: 0 after a full wipe, `FADES_TO_EMPTY` after each stamp draw. */
   private fadesOwed = 0;
   private needsClear = true;
-  private any = false;
   /** A phone's map stops at `PHONE_MAP_SIZE`: set once, before the first `setResolution`. */
   phone = false;
 
@@ -465,7 +465,6 @@ export class SkidMarks {
     this.wheels.slip.fill(0);
     this.wheels.scrape.fill(0);
     this.wheels.surface.fill(255);
-    this.any = false;
   }
 
   /**
@@ -492,7 +491,6 @@ export class SkidMarks {
     const n = Math.min(cars.length, this.maxCars);
     const { slick } = activeGround();
     const snow = MATERIAL_SNOW.value;
-    let any = false;
     for (let c = 0; c < n; c++) {
       const car = cars[c]!;
       const v = car.velocity;
@@ -564,7 +562,6 @@ export class SkidMarks {
           this.joinedWidth[this.wheels.slip.length + s] = 0;
           this.fine.lift(s);
         }
-        if (slip > MARK_SLIP) any = true;
         this.lastAt[s * 2] = x;
         this.lastAt[s * 2 + 1] = z;
         w.px[s] = x;
@@ -575,7 +572,6 @@ export class SkidMarks {
         this.hasPrev[s] = jump ? 0 : 1;
       }
     }
-    this.any = any;
   }
 
   /** Wheel slot `s` rolls on through snow to (x, z); `last`: its car's other wheel has gone before it. */
@@ -698,11 +694,6 @@ export class SkidMarks {
       f[FP.side] = (foot & 1) === 1 ? 1 : -1;
       this.print(KIND.shoe);
     }
-  }
-
-  /** True when any wheel slipped this frame (`wheels` holds the detail). */
-  get slipping(): boolean {
-    return this.any;
   }
 
   /** Re-target the mark map to a world rect (a race track's bounds); the next flush wipes it. */

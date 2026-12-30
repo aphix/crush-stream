@@ -4,7 +4,7 @@ import { DriverRows } from "@/components/race-driver";
 import { MenuShell, NavButton } from "@/components/race-menu-shell";
 import { copCount } from "@/components/cop-count";
 import { ReelList } from "@/components/race-reel";
-import { CourseCard, TimeOfDayRow } from "@/components/race-rows";
+import { CourseCard, TimeOfDayRow, WeatherRow } from "@/components/race-rows";
 import type { AudioLevels } from "@/game/hud/audio-levels";
 import { fmtTime } from "@/game/hud/race-clock";
 import type { RaceCommand, RaceHud, SurvivalCause, SurvivalHud } from "@/game/match/types";
@@ -82,6 +82,7 @@ export function SurvivalMenu({ race, pad, onCommand, audio }: { race: RaceHud; p
       <div className="mt-3 grid grid-cols-1 gap-1.5">
         <DriverRows />
         <TimeOfDayRow value={race.options.timeOfDay} onSet={(timeOfDay) => onCommand({ type: "options", options: { timeOfDay } })} />
+        <WeatherRow value={race.weather} onSet={(weather) => onCommand({ type: "weather", weather })} />
         <AudioRows audio={audio} />
       </div>
       <div className="mt-3 grid grid-cols-1 gap-1.5">

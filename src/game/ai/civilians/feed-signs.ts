@@ -20,10 +20,26 @@ function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
 }
 
+/** The pirate radio's place in the cast, or none. */
+export function radioRole(state: CityState): number {
+  return state.cast.findIndex(({ member }) => member.trait === "radio");
+}
+
 /** The house the pirate radio broadcasts from, or none. */
-function radioHome(state: CityState): number {
-  for (let host = 0; host < state.cast.length; host++) if (state.cast[host]!.member.trait === "radio") return state.cast[host]!.home;
-  return NO_PLACE;
+export function radioHome(state: CityState): number {
+  return state.cast[radioRole(state)]?.home ?? NO_PLACE;
+}
+
+/** Whether `sign` is up at `place` at `tick`, at whatever hours it is seen. */
+export function isSignUp(state: CityState, place: number, sign: number, tick: number): boolean {
+  const slot = place * SIGN_SPOT_COUNT + SIGN_ROWS[sign]!.spot;
+  return place !== NO_PLACE && state.signOf[slot] === sign && state.signUntil[slot]! > tick;
+}
+
+/** Whether the pirate radio is off the air at `tick`: its mast is dark, or the police have been. */
+export function isRadioDark(state: CityState, tick: number): boolean {
+  const home = radioHome(state);
+  return isSignUp(state, home, SIGN.darkMast, tick) || isSignUp(state, home, SIGN.policeNotice, tick);
 }
 
 function placeFor(state: CityState, resident: number, at: number, subject: number): number {
@@ -56,7 +72,8 @@ export function raiseSign(state: CityState, place: number, sign: number, tick: n
   put(state, slot, sign, hours === 0 ? NEVER_TICK : tick + hours * TICKS_PER_GAME_HOUR);
 }
 
-function lowerSign(state: CityState, place: number, sign: number): void {
+/** Takes `sign` down at `place` if it is what hangs in its spot. */
+export function lowerSign(state: CityState, place: number, sign: number): void {
   if (!isSignPlace(state, place)) return;
   const slot = place * SIGN_SPOT_COUNT + SIGN_ROWS[sign]!.spot;
   if (state.signOf[slot] === sign) put(state, slot, SIGN.none, 0);

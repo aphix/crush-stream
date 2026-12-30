@@ -22,7 +22,7 @@ export function newCrowd(map: OpenWorldMap, residents = CROWD_RESIDENTS, seed = 
   return new CivilianCrowd(map, seed, residents, remote);
 }
 
-/** A hash of everything the drawing reads that every peer must agree on: the bump clip is a local flinch (it starts when a peer first steps past a close pair), so it is not in it. */
+/** A hash of everything the drawing reads that every peer must agree on: the clips of a contact are local flinches (they start when a peer first steps past a close pair), so they are not in it. */
 export function posesDigest(poses: CrowdPoses): string {
   let hash = 2166136261;
   const mix = (value: number): void => void (hash = Math.imul(hash ^ value, 16777619) >>> 0);
@@ -35,7 +35,7 @@ export function posesDigest(poses: CrowdPoses): string {
     mix(poses.look[resident]!);
     mix(poses.colouring[resident]!);
     for (const view of placed) mix(view[resident]!);
-    if (poses.activity[resident] === ACTIVITY.bump) continue;
+    if (poses.activity[resident] === ACTIVITY.bump || poses.activity[resident] === ACTIVITY.brush) continue;
     mix(poses.activity[resident]!);
     mix(poses.partner[resident]!);
     for (const view of activityTimes) mix(view[resident]!);

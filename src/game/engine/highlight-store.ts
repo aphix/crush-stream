@@ -5,9 +5,9 @@ import { encodeSaved, savedPlayable } from "../net/reel-codec.ts";
 /** `localStorage` keys: the index (JSON `SavedHud[]`, newest first) and one entry per clip under `CLIP_PREFIX` + key. */
 const INDEX = "crush.highlights";
 const CLIP_PREFIX = "crush.highlight.";
-/** Caps in UTF-16 chars (what `localStorage` quotas count): one clip, and all saved clips together. */
-const CLIP_MAX_CHARS = 300_000;
-const TOTAL_MAX_CHARS = 2_000_000;
+/** Caps in UTF-16 chars (what `localStorage` quotas count, 5 M a site): one clip (a crash among 30 cars is 540 K), and all saved clips together. */
+const CLIP_MAX_CHARS = 650_000;
+const TOTAL_MAX_CHARS = 4_000_000;
 
 type Entry = SavedHud & { chars: number };
 

@@ -10,7 +10,7 @@ import stunt from "../world/tracks/stunt.json" with { type: "json" };
 import { camUsable, carsBlock, occluder, sightLine, withCars, type Sight } from "./spectate-cam.ts";
 import { ChaseCamera } from "./engine-camera.ts";
 import { Cinematics, CrashCam, CrashPick, crashEye, CUTS, easeWarp, heldCut, hitAim, laterHits } from "./engine-cine.ts";
-import { GlassDotSystem, SparkSystem } from "./engine-fx.ts";
+import { SparkSystem } from "./engine-fx.ts";
 import { FountainSystem } from "./fountain-system.ts";
 import { aimSink, CAR_HIT, hitFoot, hitSource, type HitSource } from "./hit-foot.ts";
 import { courseCensus, crashAxis, crashSeen } from "./engine-cine-courses.test-util.ts";
@@ -802,7 +802,7 @@ describe("given a shot WebGPU draws that watches a car at 30 m/s while the seat'
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera();
     const view = new ChaseCamera(camera, element(), new DriverSeat(), blankPad(), calm, { at: () => -1, choose() {} });
-    const fx = { sparks: new SparkSystem(scene), fountains: new FountainSystem(scene), glass: new GlassDotSystem(scene), witness: new Witness() };
+    const fx = { sparks: new SparkSystem(scene), fountains: new FountainSystem(scene), witness: new Witness() };
     const cine = new Cinematics(Object.assign(shaderRenderer(element()), { render() {} }), scene, view, fx, 2, calm, () => {});
     cine.setTier("minimal");
     const drawn: number[] = [];

@@ -133,13 +133,16 @@ describe("given the engine warming its programs before the loop starts", () => {
     expect(seated.mesh.count, "figures the draw goes up to").toBe(drivers);
   });
 
-  it("when the boot warm-up draws the scene, then every particle system's points (sparks, smoke, glass dots) are drawn with vertices: none is skipped for an empty draw range", () => {
+  it("when the boot warm-up draws the scene, then every particle system's points (the fountains' sparks, the lamps' glow) are drawn with vertices and the crash's pools (sparks, glass, metal, smoke, tire smoke) with something in them: none is skipped as empty", () => {
     const systems: THREE.Points[] = [];
     engine["scene"].traverse((o) => {
       if ((o as THREE.Points).isPoints) systems.push(o as THREE.Points);
     });
     expect(systems.length, "the control: the scene holds particle systems").toBeGreaterThan(0);
     expect(systems.filter((p) => !drawnPoints.has(p)).map((p) => [p.material].flat()[0]!.type), "particle systems the warm-up never drew").toEqual([]);
+    expect(drawnMaterials.has(engine["sparks"]["mesh"].material), "the sparks").toBe(true);
+    const pools = [engine["glassDots"]["mesh"], engine["debris"]["mesh"], engine["smoke"]["mesh"], engine["cine"].tyreSmoke["mesh"]];
+    expect(pools.map((pool) => drawnPools.has(pool)).join(), "glass, metal, smoke, tire smoke").toBe("true,true,true,true");
   });
 
   it("when content with a new program joins the scene after boot, then the warm-up draws only the meshes wearing it", async () => {

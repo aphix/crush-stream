@@ -212,7 +212,7 @@ const ASLEEP: ClipSpec = {
   ],
 };
 
-/** Two who go hand in hand stand 0.45 m apart. A grown-up with a child by the hand: that arm low and a little out, a look down at the child now and then. */
+/** Two who go hand in hand are 0.62 m apart. A grown-up with a child by the hand: that arm low and a little out (`ActivityPose.grip` moves the hand toward the child), leaning to her now and then. */
 const LEAD_CHILD: ClipSpec = {
   blendIn: 0.5,
   blendOut: BLEND.gentle,
@@ -224,7 +224,6 @@ const LEAD_CHILD: ClipSpec = {
     hold(armPart(MAIN, "handY"), 0.72),
     hold(armPart(MAIN, "handZ"), 0.08),
     loop(CHANNEL.torsoRoll, 11, 0, 0.02, 4, 0.02, 5, 0.07, 7, 0.07, 8, 0.02, 11, 0.02),
-    loop(CHANNEL.headPitch, 11, 0, 0, 4, 0, 5, 0.3, 7, 0.3, 8, 0, 11, 0),
     loop(CHANNEL.lookAtPartner, 11, 0, 0, 4, 0, 5, 0.7, 7, 0.7, 8, 0, 11, 0),
     ...breath(),
   ],
@@ -247,23 +246,24 @@ const LEAD_DOG: ClipSpec = {
     ...breath(),
   ],
 };
-/** The child: that hand up in the grown-up's, a look up now and then. The figures are a child's 0.6 of a grown-up tall. */
-const HAND_UP: ArmPose = [0.25, 0.17, 0.99, -2.53];
+/** The child: that hand out to the grown-up's (`ActivityPose.grip`), and here to about where it is when nobody has posed that. The figures are a child's 0.66 of a grown-up tall. */
 const LED_BY_HAND: ClipSpec = {
   blendIn: 0.5,
   blendOut: BLEND.gentle,
   side: "partner",
   stands: true,
   tracks: [
-    ...armHeld(MAIN, HAND_UP),
+    hold(armPart(MAIN, "hand"), 1),
+    hold(armPart(MAIN, "handOut"), 0.52),
+    hold(armPart(MAIN, "handY"), 1.12),
+    hold(armPart(MAIN, "handZ"), 0.12),
     hold(CHANNEL.torsoRoll, 0.05),
-    loop(CHANNEL.headPitch, 9, 0, 0, 3, 0, 3.7, -0.35, 5.6, -0.35, 6.4, 0, 9, 0),
     loop(CHANNEL.lookAtPartner, 9, 0, 0, 3, 0, 3.7, 0.7, 5.6, 0.7, 6.4, 0, 9, 0),
     ...breath(),
   ],
 };
 
-/** Behind a pram: both hands palm down on its handle, 0.95 m up and 0.35 m ahead (the fingertips a palm's length past it), a look down into it now and then. */
+/** Behind a pram: both palms down on its handle, 0.95 m up and 0.35 m ahead, a look down into it now and then. */
 const PUSH_PRAM: ClipSpec = {
   blendIn: 0.5,
   blendOut: BLEND.gentle,
@@ -272,7 +272,7 @@ const PUSH_PRAM: ClipSpec = {
     ...bothArms("hand", (channel) => hold(channel, 1)),
     ...bothArms("handOut", (channel) => hold(channel, 0.19)),
     ...bothArms("handY", (channel) => hold(channel, 0.97)),
-    ...bothArms("handZ", (channel) => hold(channel, 0.43)),
+    ...bothArms("handZ", (channel) => hold(channel, 0.35)),
     ...bothArms("roll", (channel) => hold(channel, -1.1)),
     hold(CHANNEL.torsoPitch, 0.06),
     loop(CHANNEL.headPitch, 8.3, 0, 0, 3, 0, 3.8, 0.35, 5.6, 0.35, 6.4, 0, 8.3, 0),

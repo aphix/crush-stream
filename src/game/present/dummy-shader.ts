@@ -1,16 +1,18 @@
 import type * as THREE from "three";
 import { DECAL_FACE_AT, DECAL_FLAT, DECAL_H, DECAL_HALF_X, DECAL_HALF_Z, DECAL_NO_PAINT, DECAL_RAISE_STEP, DECAL_W, DECAL_Y, decalMap, FABRIC, FABRIC_CONTRAST, FABRIC_ENV, FABRIC_MAP, FABRIC_MATERIAL, FABRIC_RELIEF, FABRIC_ROUGHNESS, FABRIC_TILE } from "./dummy-cloth.ts";
-import { DRESS_DECALS, ROUND_NECK } from "./dummy-dress.ts";
+import { DRESS_DECALS, GLOVED_SHIFT, ROUND_NECK } from "./dummy-dress.ts";
 import { EYE_U, FACE_HALF_WIDTH, hisFace, printV } from "./dummy-head.ts";
 import { CLOSED_AT, closeHandGlsl, HOLDING, LEAN_OUT_AT, LEAN_UP_AT } from "./hand-close.ts";
-import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FLAGS_AT, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ON_BODY_MESH, OPTIONAL, ORBS_AT, PALETTE_AT, PERSON_AT, PRINT_ATTRIBUTE, ROLE, ROLES, RIGHT_ARM, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SHOULDER_JOINTS, TORSO } from "./dummy-rig.ts";
+import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FLAGS_AT, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ON_BODY_MESH, OPTIONAL, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, PRINT_ATTRIBUTE, ROLE, ROLES, RIGHT_ARM, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SHOULDER_JOINTS, TORSO } from "./dummy-rig.ts";
 import { FACE_FRAGMENT, FACE_PAINT_COMMON, HAIRLINE_FRAGMENT, WRAP_FRAGMENT } from "./dummy-face-paint.ts";
 import { MARK, PERSON_SHAPE, STRUCK_SIDE_GLSL } from "./dummy-person.ts";
 import { FACE_RELIEF, faceReliefMap, PRINT_CELL, PRINT_CELLS, PRINT_TEXELS, printMap } from "./dummy-texture.ts";
+import { KNIT_FOLD_V, KNIT_PULL } from "./dummy-wear.ts";
 import { RIM_FRAGMENT, RIM_LIGHT } from "./rim-light.ts";
 import { MATERIAL_STRENGTH, MATERIAL_STRENGTH_GLSL } from "../vehicle/material-class.ts";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
+import { lightByStreetLamps } from "../vehicle/street-lamps.ts";
 import { ShadowPositionPort } from "./shadow-position.ts";
 
 /**
@@ -58,6 +60,11 @@ void dollSkin(out vec3 p, out vec3 n) {
   } else if ((flags & 4) != 0) {
     shaped = ${SHAPE_PORTLY_ATTRIBUTE}.xyz;
     shapedNormal = ${NORMAL_PORTLY_ATTRIBUTE}.xyz;
+  }
+  if ((int(roleKind.y + 0.5) & ${CAPPED}) != 0 && (flags & ${PEAKED}) == 0) {
+    float low = clamp(1.0 - (shaped.y - ${glslFloat(KNIT_PULL.rim)}) / ${glslFloat(KNIT_PULL.high)}, 0.0, 1.0);
+    float wider = 1.0 + ${glslFloat(KNIT_PULL.wide)} * min(1.0, low / ${glslFloat(KNIT_PULL.fold)});
+    shaped = vec3(shaped.x * wider, shaped.y - low * (${glslFloat(KNIT_PULL.drop)} - ${glslFloat(KNIT_PULL.slant)} * shaped.z), shaped.z * wider);
   }
   if ((bones.z < 0.5 ? a : b) == ${HOLDING}) {
     float closed = dollTexel(${CLOSED_AT}).w;
@@ -128,6 +135,9 @@ const FRAY_THREAD = [0.62, 0.66, 0.72] as const;
 /** The steepest a fabric's relief may tilt the normal (rise over run): woven crests reach 0.24, a jump between two fabrics at a cut would glint. */
 const BUMP_SLOPE = 0.3;
 
+/** A knitted cap over its folded edge (v of the star's print, 6 cm a unit): this dark, from `blur` under the fold to as far over it, and darker still right over the fold, by `shadow` fading out over `reach`. */
+const KNIT = { fold: KNIT_FOLD_V, blur: 0.03, crown: 0.84, shadow: 0.4, reach: 0.14 } as const;
+
 /** Each role's fabric, or the outfit's (its top's, trousers', shoes'), or a crown's: a cap's twill over the head, else hair. */
 const OUTFIT_TOP = -1;
 const OUTFIT_PANTS = -2;
@@ -163,6 +173,9 @@ vec3 dollPicked(int slot, int pick) { return dollRow(${PALETTE_AT} + DOLL_PICK_R
 int dollNeckPower(vec4 scoop) {
   return (int(scoop.w + 0.5) >> 16) & 15;
 }
+bool dollGloved(vec4 scoop) {
+  return ((int(scoop.w + 0.5) >> ${GLOVED_SHIFT}) & 1) != 0;
+}
 // A scoop's height (m) and how fast it climbs, aside m from her middle.
 float dollScoopHeight(vec4 scoop, float aside) {
   float dip = max(1.0 - aside * aside / ${glslFloat(SCOOP_DIP_HALF ** 2)}, 0.0);
@@ -191,9 +204,9 @@ vec3 dollCut(int slot, vec3 p, float neckHeight, vec4 region, out int pick) {
   vec4 cuts = dollRow(${CUTS_AT}, slot);
   vec4 scoop = dollRow(${CUTS_AT + 1}, slot);
   bool scooped = neckHeight > dollNeckline(scoop, p);
-  ivec4 picks = ivec4(p.y < cuts.z ? ${PICK.PANTS} : (scooped ? ${PICK.BARE} : ${PICK.TOP}), p.y < cuts.x ? ${PICK.BARE} : ${PICK.TOP}, p.y < cuts.y ? ${PICK.BARE} : ${PICK.PANTS}, p.y < cuts.w ? ${PICK.SHOES} : ${PICK.BARE});
+  ivec4 picks = ivec4(p.y < cuts.z ? ${PICK.PANTS} : (scooped ? ${PICK.BARE} : ${PICK.TOP}), p.y < cuts.x ? (dollGloved(scoop) ? ${PICK.SHOES} : ${PICK.BARE}) : ${PICK.TOP}, p.y < cuts.y ? ${PICK.BARE} : ${PICK.PANTS}, p.y < cuts.w ? ${PICK.SHOES} : ${PICK.BARE});
   int strongest = region.x >= max(region.y, max(region.z, region.w)) ? 0 : (region.y >= max(region.z, region.w) ? 1 : (region.z >= region.w ? 2 : 3));
-  pick = region.x + region.y + region.z + region.w > 0.0 ? picks[strongest] : ${PICK.BARE}; // no region weight (a hand, a shell): never a garment picked by rest height alone
+  pick = region.x + region.y + region.z + region.w > 0.0 ? picks[strongest] : ${PICK.BARE}; // no region weight (a hand without a glove, a shell): never a garment picked by rest height alone
   vec4 share = region / max(region.x + region.y + region.z + region.w, 0.0001);
   return share.x * dollPicked(slot, picks.x) + share.y * dollPicked(slot, picks.y) + share.z * dollPicked(slot, picks.z) + share.w * dollPicked(slot, picks.w);
 }`;
@@ -290,7 +303,7 @@ float dollGrooveAt(float off, float spread) {
 int dollPickFabric(int pick, int kit) { return pick == ${PICK.BARE} ? ${FABRIC.SKIN} : (kit >> (4 * (pick - 1))) & 15; }
 int dollRoleFabric(int role, int kit, int flags) {
   int fabric = DOLL_ROLE_FABRIC[role];
-  if (fabric == ${CROWN}) return (flags & ${CAPPED}) != 0 ? ${FABRIC.TWILL} : ${FABRIC.HAIR};
+  if (fabric == ${CROWN}) return (flags & ${CAPPED}) == 0 ? ${FABRIC.HAIR} : ((flags & ${PEAKED}) != 0 ? ${FABRIC.TWILL} : ${FABRIC.JERSEY});
   return fabric < 0 ? (kit >> (4 * (-fabric - 1))) & 15 : fabric;
 }
 vec3 dollBump(vec3 surfPos, vec3 surfNorm, vec2 dHdxy, float facing) {
@@ -328,8 +341,11 @@ if (dollOver > 0.0) dollCutColour += (dollDown > 0.0 ? -dollOver : dollOver) * (
 float dollOnBody = min(vDollRegion.x + vDollRegion.y + vDollRegion.z + vDollRegion.w, 1.0);
 vec3 dollCloth = mix(vDollColour, dollCutColour, dollOnBody);
 int dollRoleHere = vDollRole & ${ON_BODY_MESH - 1};
+int dollFlags = int(dollRow(${FLAGS_AT}, vDollSlot).x + 0.5);
+float dollOverFold = vPrint.y - ${glslFloat(KNIT.fold)};
+if (vDollRole == ${ROLE.HAIR} && (dollFlags & ${CAPPED | PEAKED}) == ${CAPPED}) dollCloth *= 1.0 - smoothstep(${glslFloat(-KNIT.blur)}, ${glslFloat(KNIT.blur)}, dollOverFold) * (${glslFloat(1 - KNIT.crown)} + ${glslFloat(KNIT.shadow)} * (1.0 - smoothstep(0.0, ${glslFloat(KNIT.reach)}, dollOverFold)));
 // Any region weight takes the pick's fabric: switching to the role's at 0.5 made a wrist's relief jump (an arm's role fabric is the top's) and glint.
-int dollFabric = dollOnBody > 0.0 ? dollPickFabric(dollPick, dollKit) : dollRoleFabric(dollRoleHere, dollKit, int(dollRow(${FLAGS_AT}, vDollSlot).x + 0.5));
+int dollFabric = dollOnBody > 0.0 ? dollPickFabric(dollPick, dollKit) : dollRoleFabric(dollRoleHere, dollKit, dollFlags);
 int dollWeaveAt = min(dollFabric, ${FABRIC.NONE - 1});
 vec3 dollPlanes = pow(abs(dollN), vec3(4.0));
 dollPlanes /= dollPlanes.x + dollPlanes.y + dollPlanes.z;
@@ -476,6 +492,7 @@ export const DOLL_LOOK = {
   bumpSlope: BUMP_SLOPE,
   onBodyMesh: ON_BODY_MESH,
   crown: CROWN,
+  knit: KNIT,
   roleFabric: byRole(ROLE_FABRIC, FABRIC.NONE),
   roleRoughness: byRole(ROLE_ROUGHNESS, -1),
   roleMetal: byRole(ROLE_METAL, 0),
@@ -533,12 +550,15 @@ export function applyDolls(material: THREE.Material, dolls: THREE.Texture, lit: 
 vec4 dollFlags = dollTexel(${FLAGS_AT});
 bool dollFace = ${PRINT_ATTRIBUTE}.z < -0.5;
 vPrint = vec4(${PRINT_ATTRIBUTE}.x, dollFace && (int(dollFlags.x + 0.5) & ${BUILD.WOMAN}) != 0 ? -1.0 - ${PRINT_ATTRIBUTE}.z : ${PRINT_ATTRIBUTE}.y, dollFace ? dollFlags.y : ${PRINT_ATTRIBUTE}.z, ${PRINT_ATTRIBUTE}.w);
+vec4 dollScoopHere = dollTexel(${CUTS_AT + 1});
+// A knitted cap has no star, a boot no rubber cap on its toe.
+if ((abs(${PRINT_ATTRIBUTE}.z - ${glslFloat(PRINT_CELL.EMBLEM)}) < 0.5 && (int(dollFlags.x + 0.5) & ${PEAKED}) == 0) || (abs(${PRINT_ATTRIBUTE}.z - ${glslFloat(PRINT_CELL.TOE_CAP)}) < 0.5 && ((int(dollScoopHere.w + 0.5) >> 8) & 15) == ${FABRIC.LEATHER})) vPrint.w = 0.0;
 int dollRole = int(roleKind.x + 0.5);
 float dollBodyMesh = bones.w;
 vDollRole = dollRole + ${ON_BODY_MESH} * int(dollBodyMesh);
-vDollRegion = dollBodyMesh * vec4(float(dollRole == ${ROLE.SHIRT} || (dollRole == ${ROLE.SKIN} && position.y > ${glslFloat(NECK_SKIN_FROM)})), float(dollRole == ${ROLE.ARM}), float(dollRole == ${ROLE.LEGS}), float(dollRole == ${ROLE.SHOE}));
+vDollRegion = dollBodyMesh * vec4(float(dollRole == ${ROLE.SHIRT} || (dollRole == ${ROLE.SKIN} && position.y > ${glslFloat(NECK_SKIN_FROM)})), float(dollRole == ${ROLE.ARM} || (dollRole == ${ROLE.SKIN} && position.y <= ${glslFloat(NECK_SKIN_FROM)} && dollGloved(dollScoopHere))), float(dollRole == ${ROLE.LEGS}), float(dollRole == ${ROLE.SHOE}));
 int dollVertexPick;
-vDollNeckHeight = dollNeckHeight(dollTexel(${CUTS_AT + 1}), position, ${SHAPE_WOMAN_ATTRIBUTE}.y);
+vDollNeckHeight = dollNeckHeight(dollScoopHere, position, ${SHAPE_WOMAN_ATTRIBUTE}.y);
 vDollColour = vDollRegion.x + vDollRegion.y + vDollRegion.z + vDollRegion.w > 0.0 ? dollCut(gl_InstanceID, position, vDollNeckHeight, vDollRegion, dollVertexPick) : dollColour();
 vDollSlot = gl_InstanceID;
 vDollOwn = dollOwn;
@@ -555,6 +575,7 @@ transformed = dollP;`,
         .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = dollBump(-vViewPosition, normal, vec2(dFdx(dollHeight), dFdy(dollHeight)), faceDirection);")
         .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>\n${RIM_FRAGMENT}\nreflectedLight.indirectSpecular *= materialSpecular(dollEnv);`)
         .replace("#include <opaque_fragment>", `${SKIN_SHADE_FRAGMENT}\n#include <opaque_fragment>`);
+      lightByStreetLamps(shader);
     },
     key: (previous) => `${previous()}|dolls-${lit}`,
     node: lit ? DOLL_NODE_PATCH : DOLL_DEPTH_NODE_PATCH,

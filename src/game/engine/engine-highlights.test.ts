@@ -67,6 +67,8 @@ function hostOf(w: World): ReelHost {
     passenger: () => {},
     strike: () => {},
     ride: () => false,
+    eyes: () => -1,
+    wheelEyes: () => {},
   };
 }
 

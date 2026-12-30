@@ -26,6 +26,7 @@ const ORIGIN = new THREE.Vector3(0, 1, 0);
 const UP = new THREE.Vector3(0, 1, 0);
 const STILL = new THREE.Vector3();
 const CAMERA = new THREE.PerspectiveCamera();
+const PAINT = new THREE.Color();
 
 type Pools = { debris: DebrisSystem; sparks: SparkSystem; glass: GlassDotSystem; fountain: FountainSystem; smoke: TireSmokeSystem };
 type PoolName = keyof Pools;
@@ -40,22 +41,23 @@ afterAll(() => {
 function makePools(): Pools {
   const scene = new THREE.Scene();
   const pools = { debris: new DebrisSystem(scene), sparks: new SparkSystem(scene), glass: new GlassDotSystem(scene), fountain: new FountainSystem(scene), smoke: new TireSmokeSystem(scene) };
-  pools.sparks.streaked = true;
   for (let j = 0; j < JETS; j++) pools.fountain.jet(j * 3 - 10, 0, 5, 0, 1000);
   return pools;
 }
 
 /** One frame: spawns on their own cadences, then every pool's update in the engine's order. */
 function frame(p: Pools, f: number): void {
-  if (f % 90 === 0) p.debris.burst(ORIGIN, UP, 40);
+  if (f % 90 === 0) p.debris.burst(ORIGIN, UP, 40, PAINT);
   p.debris.update(STEP);
   if (f % 60 === 0) p.sparks.poof(ORIGIN, UP, 48, 48);
   p.sparks.update(STEP);
+  p.sparks.face(CAMERA);
   if (f % 100 === 0) p.glass.burst(ORIGIN, STILL, 40);
   p.glass.update(STEP);
   p.fountain.update(STEP);
   p.smoke.plume(ORIGIN, STILL, 4);
-  p.smoke.update(STEP, CAMERA);
+  p.smoke.update(STEP);
+  p.smoke.face(CAMERA);
 }
 
 /** `update` followed by a burst of vectors kept in a few slots: the allocation the measure must see. */

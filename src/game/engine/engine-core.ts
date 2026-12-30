@@ -8,6 +8,7 @@ import type { RendererKind } from "../kernel/renderer-kind.ts";
 import { DeformableCar } from "../vehicle/car.ts";
 import type { CarPaint } from "../vehicle/car-core.ts";
 import { FLIPPED_UP_Y } from "../vehicle/constants.ts";
+import { CRASH_SMOKE_S, DEAD_PUFF_S, SMOKE_PUFF_HZ } from "./constants.ts";
 import { applyCarFinish, finishForTier } from "../vehicle/car-finish.ts";
 import { WheelBatch } from "../vehicle/wheel-batch.ts";
 import { COMPACTOR, CompactorRig } from "../scenes/compactor.ts";
@@ -147,6 +148,9 @@ export abstract class EngineCore {
   showRig = false;
   showParticles = false;
   showTrackDebug = false;
+  /** The capture tool is on (`captureLastTen`): the open world and the derby are recorded as a race is. */
+  showLastTen = INITIAL_HUD.showLastTen;
+  protected lastTenPresses = 0;
   showThoughts = false;
   showSociety = false;
   /** The user's fleet props (HUD, hash). A scene never writes them; read the `…Up` getters for what is on screen. */
@@ -436,7 +440,8 @@ export abstract class EngineCore {
   /** The fleet's rigs as prisms of one store (`RigSolids`), and which of its knockable ones a car has knocked. */
   protected readonly rigs = new RigSolids();
   protected readonly rigKnocked = new Uint8Array(RIG_BALL_FIRST + RIG_BALLS);
-  protected smokeUntil: number[] = [];
+  /** Per car, how long (s of the effects' clock) its engine still burns after a crash (`armEngineSmoke`). */
+  protected smokeLeft: number[] = [];
   protected readonly compactor = new CompactorRig();
   protected compactFxAt = 0;
   protected press!: CompactorPress;
@@ -552,8 +557,8 @@ export abstract class EngineCore {
       this.cars[i]!.group.visible = i < count;
     }
     this.barrierHits = Array.from({ length: count }, () => false);
-    while (this.smokeUntil.length < count) this.smokeUntil.push(0);
-    this.smokeUntil.length = count;
+    while (this.smokeLeft.length < count) this.smokeLeft.push(0);
+    this.smokeLeft.length = count;
     if (this.seat.carIndex >= count) this.seat.clear();
   }
 
@@ -851,7 +856,7 @@ export abstract class EngineCore {
    */
   protected fudgeContact(at: THREE.Vector3, normal: THREE.Vector3, strength: number): void {
     this.sparks.poof(at, normal, 10 * this.fxDensity * strength, 0);
-    this.debris.burst(at, normal, 4 * this.fxDensity * strength);
+    this.debris.burst(at, normal, 4 * this.fxDensity * strength, this.paintNear(at));
   }
   /** While the pre-impact slow-mo eases in, every `FUDGE_GAP` wall s: the fudge on the predicted contact point, once its cars' drawn bodies are near it (`fudgeStrength`). */
   protected fudgePredicted(): void {
@@ -876,14 +881,13 @@ export abstract class EngineCore {
     // A wall hit's contact is the car's own origin (the crash cam's point); its effects start at the bumper.
     _fxAt.copy(contact);
     if (source.wall) _fxAt.y += WALL_FX_UP;
-    this.debris.burst(_fxAt, normal, Math.min(90, 28 + impulse * 0.9) * this.fxDensity);
     this.sparks.poof(_fxAt, normal, Math.min(90, 36 + impulse * 1.1) * this.fxDensity, Math.min(90, 36 + impulse * 1.1));
-    const src =
-      this.nearestCar(contact);
+    const src = this.nearestCar(contact);
+    this.debris.burst(_fxAt, normal, Math.min(90, 28 + impulse * 0.9) * this.fxDensity, src.lookMeshes().bodyPaint.color);
     this.smoke.plume(_fxAt, src.velocity, Math.max(8, (14 * this.fxDensity) | 0));
-    this.armEngineSmoke(src, 4.5);
+    this.armEngineSmoke(src);
     for (const car of this.live()) {
-      if (car.crashed && car !== src) this.armEngineSmoke(car, 4.5);
+      if (car.crashed && car !== src) this.armEngineSmoke(car);
     }
     this.fxPoofed = true;
     // The rig scenes' hits come as this one cinematic; every other scene's reach the feed contact by contact.
@@ -952,7 +956,7 @@ export abstract class EngineCore {
   protected onExit(at: THREE.Vector3, frame: THREE.Quaternion, inherit: THREE.Vector3): void {
     const k = this.fxDensity;
     this.glassDots.shatter(at, frame, EXIT_COVER, inherit, 260 * k);
-    this.debris.burst(at, _v.set(0, 0, -1).applyQuaternion(frame), 14 * k);
+    this.debris.burst(at, _v.set(0, 0, -1).applyQuaternion(frame), 14 * k, this.paintNear(at));
     this.smoke.glassDust(at, frame, EXIT_COVER, 14 * k);
   }
 
@@ -985,31 +989,33 @@ export abstract class EngineCore {
   }
 
 
-  protected armEngineSmoke(car: DeformableCar, extra: number): void {
-    if (!car.crashed) return;
-    const until = this.elapsedWall + extra;
-    const i = Math.max(0, this.cars.indexOf(car));
-    this.smokeUntil[i] = Math.max(this.smokeUntil[i] ?? 0, until);
+  /** The paint of the car nearest `point`: what is torn off there wears it. */
+  protected paintNear(point: THREE.Vector3): THREE.Color {
+    return this.nearestCar(point).lookMeshes().bodyPaint.color;
   }
 
-  protected puffDeadEngine(car: DeformableCar): void {
+  protected armEngineSmoke(car: DeformableCar): void {
+    if (car.crashed) this.smokeLeft[Math.max(0, this.cars.indexOf(car))] = CRASH_SMOKE_S;
+  }
+
+  protected puffDeadEngine(car: DeformableCar, every = DEAD_PUFF_S): void {
     const m = car.deform.massWorld("engineL");
     _v.copy(m);
     _v.y = Math.max(bornFloor(m, 0.35), m.y);
-    if (this.witness.sees(_v, FX_REACH.smoke)) this.smoke.wisp(_v, car.velocity);
+    if (this.witness.sees(_v, FX_REACH.smoke)) this.smoke.wisp(_v, car.velocity, every);
   }
 
   protected puffEngine(car: DeformableCar): void {
     if (!car.crashed || !car.deform.massActive) return;
     if (car.deform.drivetrainAlive && car.deform.partCompression("bonnet") < 0.08) return;
-    const n = Math.max(2, (4 * this.fxDensity) | 0);
+    const n = Math.max(1, (2 * this.fxDensity) | 0);
     for (let k = 0; k < ENGINE_MASSES.length; k++) {
       const m = car.deform.massWorld(ENGINE_MASSES[k]!);
       _v.copy(m);
       const ground = bornFloor(m, 0);
       // A wreck on its wheels billows from the road under its engine; one on its roof or side, on another car or in the air, from the engine itself.
       if (car.group.matrixWorld.elements[5]! >= FLIPPED_UP_Y && car.group.position.y - ground < OFF_ROAD_M) _v.y = ground + 0.12;
-      if (this.witness.sees(_v, FX_REACH.smoke)) this.smoke.plume(_v, car.velocity, n);
+      if (this.witness.sees(_v, FX_REACH.smoke)) this.smoke.plume(_v, car.velocity, n, 1 / SMOKE_PUFF_HZ);
     }
   }
   /** The orbit paces the piston loop: turning, untouched by the user, and visibly moving. */

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import type { FxTier } from "./engine-post.ts";
-import { DebrisSystem, GlassDotSystem, SparkSystem, TireSmokeSystem } from "./engine-fx.ts";
+import { DebrisSystem, GlassDotSystem, SparkSystem, TireSmokeSystem, WHEEL_PUFF } from "./engine-fx.ts";
 import { FountainSystem } from "./fountain-system.ts";
 import { FOUNTAIN_TIER } from "./fountain-plan.ts";
 import { attributesOf, drawQueued } from "./fx-uploads.test-util.ts";
@@ -58,21 +58,20 @@ const DRIVES: Record<DriveName, (scene: THREE.Scene) => (frame: number) => void>
   debris: (scene) => {
     const sys = new DebrisSystem(scene, RING);
     return (f) => {
-      if (f % 5 === 0) sys.burst(ORIGIN, UP, 11 + (f % 40));
+      if (f % 5 === 0) sys.burst(ORIGIN, UP, 11 + (f % 40), new THREE.Color());
       sys.update(STEP);
     };
   },
   spark: (scene) => {
-    const sys = new SparkSystem(scene, false, RING);
+    const sys = new SparkSystem(scene, RING);
     return (f) => {
-      // A tier change turns the streaks on and off (`Cinematics.setTier`).
-      if (f % 45 === 0) sys.streaked = (f / 45) % 2 === 0;
       if (f % 3 === 0) sys.poof(ORIGIN, UP, 7 + (f % 50), 7 + (f % 50));
       sys.update(STEP);
+      sys.face(CAMERA);
     };
   },
   glass: (scene) => {
-    const sys = new GlassDotSystem(scene, false, RING);
+    const sys = new GlassDotSystem(scene, RING);
     const q = new THREE.Quaternion();
     return (f) => {
       if (f % 4 === 0) sys.burst(ORIGIN, STILL, 9 + (f % 30));
@@ -90,11 +89,12 @@ const DRIVES: Record<DriveName, (scene: THREE.Scene) => (frame: number) => void>
     };
   },
   "tyre smoke": (scene) => {
-    const sys = new TireSmokeSystem(scene, RING, true);
+    const sys = new TireSmokeSystem(scene, RING);
     return (f) => {
-      if (f % 2 === 0) sys.emitAt(ORIGIN, UP, 3 + (f % 9));
+      if (f % 2 === 0) sys.emitAt(ORIGIN, UP, 3 + (f % 9), WHEEL_PUFF.dust, null, 1, 0.1);
       if (f % 60 === 0) sys.plume(ORIGIN, UP, 2 * RING);
-      sys.update(STEP, CAMERA);
+      sys.update(STEP);
+      sys.face(CAMERA);
     };
   },
 };

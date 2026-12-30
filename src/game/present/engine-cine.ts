@@ -6,14 +6,15 @@ import type { DeformableCar } from "../vehicle/car.ts";
 import { applyCarFinish, finishForTier } from "../vehicle/car-finish.ts";
 import { CANDY_FILM, CANDY_TIER } from "../vehicle/car-candy.ts";
 import { SCRATCH_TIER } from "./paint-scratch.ts";
-import { MATERIAL_GRAIN } from "../vehicle/material-class.ts";
+import { MATERIAL_GRAIN, MATERIAL_SNOW } from "../vehicle/material-class.ts";
+import { SURFACE_IDS, SURFACES } from "../world/catalog.ts";
 import { SNOW_RELIEF } from "../vehicle/snow-relief.ts";
 import { lampsOnSnow } from "./snow-lamp.ts";
 import { SMOOTHING_TIER } from "../vehicle/normal-smooth.ts";
 import { setConcreteDetailTier } from "./concrete-detail.ts";
 import { reliefForTier, setReliefTier } from "./surface-relief.ts";
 import type { ChaseCamera } from "./engine-camera.ts";
-import { TireSmokeSystem, type GlassDotSystem, type SparkSystem } from "./engine-fx.ts";
+import { TireSmokeSystem, WHEEL_PUFF, type SparkSystem } from "./engine-fx.ts";
 import type { FountainSystem } from "./fountain-system.ts";
 import { setWaterTier } from "./water-look.ts";
 import { setNatureTier } from "./nature-look.ts";
@@ -24,12 +25,14 @@ import { GpuTimer, WebGpuTimer } from "./gpu-timer.ts";
 import { glRendererOf, type GameRenderer } from "./game-renderer.ts";
 import type { WebGpuBoot } from "./gpu-frame.ts";
 import { SKIN_SSS } from "./dummy-shader.ts";
+import type { RagdollSystem } from "./engine-ragdoll.ts";
+import { SLOTS } from "./ragdoll-config.ts";
 import { fovFor, inFrame } from "./highlight-cam.ts";
 import { camUsable, sightLine, type Sight } from "./spectate-cam.ts";
 import { leadTarget } from "./crash-cam-lead.ts";
 import { AIM_UP, aimSink, CAR_HIT, hitFoot, type HitSource } from "./hit-foot.ts";
 import type { Ultra } from "./ultra/ultra.ts";
-import { nearMetal } from "./lens-metal.ts";
+import { fillsPicture, nearMetal } from "./lens-metal.ts";
 import { FX_REACH, type Witness } from "./witness.ts";
 import { NO_FLOOR } from "../world/ground.ts";
 import { SLOMO_HOLD } from "../match/phase.ts";
@@ -71,8 +74,26 @@ export function crashCamEnd(hold: number): number {
   return CUTS[3] + Math.max(0, hold - SLOMO_HOLD);
 }
 
-const DUST = new THREE.Color(0.78, 0.64, 0.46);
-const TURF = new THREE.Color(0.5, 0.58, 0.36);
+/** The surfaces a rolling wheel raises dust from; grass and mud give up theirs to a slipping one alone. */
+const DUSTY = SURFACE_IDS.map((id) => id === "dirt" || id === "gravel" || id === "sand");
+/** The dust of each loose surface: what it spatters a car with, as pale as it hangs in the air. Null: a sealed one. */
+const DUST = SURFACE_IDS.map((id) => {
+  const { paved, spatter } = SURFACES[id];
+  return paved || spatter === undefined ? null : new THREE.Color(spatter.color).lerp(new THREE.Color(1, 1, 1), 0.3);
+});
+/** Snow in the air, seen against its own shade: a little darker and bluer than what lies. */
+const POWDER = new THREE.Color(0.72, 0.79, 0.9);
+/** From this share of a full fall on, a wheel raises powder and not the ground's own dust. */
+const POWDER_SNOW = 0.15;
+/** A rolling wheel raises dust from `from` m/s, all of it at `full`: powder sooner than dust. */
+const DUST_PACE = { from: 6, full: 20 } as const;
+const POWDER_PACE = { from: 4, full: 15 } as const;
+/** A wheel under this slip leaves no smoke. */
+const SMOKE_SLIP = 0.2;
+/** Puffs a second of a standing wheel that smokes, and more for each m/s it goes: dense enough along its way that they run into one trail. */
+const WHEEL_PUFFS = { standing: 8, perMetre: 1.8 } as const;
+/** Past this distance (m) from the eye a wheel throws fewer puffs, in step with how small they are drawn: the pool is for what the shot shows. */
+const PUFFS_WHOLE_WITHIN = 16;
 
 const _v = new THREE.Vector3();
 const _side = new THREE.Vector3();
@@ -360,6 +381,8 @@ export class CrashCam {
   camT = -1;
   /** The cars as they stand this frame: a cut ends once its eye is in the metal of one (`nearMetal`). */
   cars: readonly DeformableCar[] = [];
+  /** The bodies flung about, null for none: a cut ends once one fills its picture (`fillsPicture`), whatever goes on behind him. */
+  bodies: Pick<RagdollSystem, "torso"> | null = null;
   /** The letterbox's share this frame (0 to 1), set by `direct`. */
   letterbox = 0;
   private readonly reduceMotion: boolean;
@@ -444,13 +467,20 @@ export class CrashCam {
     this.retargeting = true;
   }
 
-  /** Whether cut `cut`'s eye at `eyeT` is in a car's metal; the cut has no eye from then on. */
-  private loseToMetal(cut: number, eyeT: number): boolean {
+  /** Whether cut `cut`'s eye at `eyeT` is in a car's metal or a flying body fills its picture; the cut has no eye from then on. */
+  private loseEye(cut: number, eyeT: number): boolean {
     if (this.camReach[cut] === 0) return false;
-    crashEye(_eye, eyeT, this.camAt, this.camN, this.reduceMotion ? 0 : 1, this.camReach[cut]!);
-    if (!nearMetal(this.cars, _eye)) return false;
+    const fov = crashEye(_eye, eyeT, this.camAt, this.camN, this.reduceMotion ? 0 : 1, this.camReach[cut]!);
+    if (!nearMetal(this.cars, _eye) && !this.isBehindBody(_eye, fov)) return false;
     this.camReach[cut] = 0;
     return true;
+  }
+
+  private isBehindBody(eye: THREE.Vector3, fov: number): boolean {
+    const { bodies } = this;
+    if (bodies === null) return false;
+    for (let slot = 0; slot < SLOTS; slot++) if (bodies.torso(slot, _v, null) && fillsPicture(_v, eye, this.aimSet ? this.aim : this.camAt, fov)) return true;
+    return false;
   }
 
   /** On to the start of the next cut that has an eye; false when none is left, or the pick is not done. */
@@ -545,7 +575,7 @@ export class CrashCam {
         }
         this.held = heldCut(s, this.camAt, this.camN, this.camReach, hold.target, this.held, l, ahead, this.firstAt);
       }
-      while (this.held >= 0 && this.loseToMetal(this.held, CUTS[this.held]!)) this.held = heldCut(hold.sight(), this.camAt, this.camN, this.camReach, hold.target, this.held);
+      while (this.held >= 0 && this.loseEye(this.held, CUTS[this.held]!)) this.held = heldCut(hold.sight(), this.camAt, this.camN, this.camReach, hold.target, this.held);
       cut = this.held;
       // A cut is a new shot: it begins on its subject, not gliding there from where the last shot aimed.
       if (cut !== this.widenCut) {
@@ -555,8 +585,8 @@ export class CrashCam {
       }
       if (cut >= 0) eyeT = CUTS[cut]!;
     }
-    // No usable eye on this cut (a wall or a building in the way all round, a car's metal at it): the chase / reel camera keeps the shot.
-    if (cut < 0 || this.loseToMetal(cut, eyeT) || this.camReach[cut] === 0) return false;
+    // No usable eye on this cut (a wall or a building in the way all round, a car's metal or a body at it): the chase / reel camera keeps the shot.
+    if (cut < 0 || this.loseEye(cut, eyeT) || this.camReach[cut] === 0) return false;
     let fov = crashEye(camera.position, eyeT, this.camAt, this.camN, this.reduceMotion ? 0 : 1, this.camReach[cut]!);
     if (hold) {
       // The hit itself until it has landed (the reel's moment, framed at the lens's centre), each later impact of the window as it comes, else the car, aimed a little ahead of where it is going.
@@ -590,7 +620,7 @@ function paceOf(cars: readonly DeformableCar[], watched: DeformableCar | null): 
   return fastest;
 }
 
-type FxRefs = { sparks: SparkSystem; fountains: FountainSystem; glass: GlassDotSystem; witness: Witness };
+type FxRefs = { sparks: SparkSystem; fountains: FountainSystem; witness: Witness };
 
 /**
  * Cinematic director: the quality tier, the post chain, the tyre-mark map and every effect that only reads
@@ -646,7 +676,7 @@ export class Cinematics {
     this.crash = new CrashCam(reduceMotion);
     this.post = new PostFX(renderer, window.devicePixelRatio || 1, webgpu?.frame ?? null);
     this.marks = new SkidMarks(maxCars);
-    this.tyreSmoke = new TireSmokeSystem(scene, 360, true);
+    this.tyreSmoke = new TireSmokeSystem(scene, 360);
     this.pvx = new Float32Array(maxCars);
     this.pvz = new Float32Array(maxCars);
     this.hitCool = new Float32Array(maxCars);
@@ -667,12 +697,10 @@ export class Cinematics {
     setWaterTier(tier);
     setNatureTier(tier);
     const on = tier !== "off";
-    // Streaks and over-bright glow are for the bloom; the canvas-only tiers draw plain dots.
+    // The over-bright glow is for the bloom; the canvas-only tiers draw plain sparks.
     const bloom = tier === "low" || tier === "high" || tier === "ultra";
-    this.fx.sparks.streaked = bloom;
-    this.fx.sparks.glow(bloom ? 2.6 : 1);
+    this.fx.sparks.glow(bloom ? 2.4 : 1);
     this.fx.fountains.glow(bloom ? 2.2 : 1);
-    this.fx.glass.glow(bloom ? 1.8 : 1);
     if (tier === "ultra") this.ultra!.enable();
     else if (was === "ultra") this.ultra?.disable();
     this.dressCarFinish(tier);
@@ -773,15 +801,15 @@ export class Cinematics {
    * Once the cars stand where this frame draws them: tyre marks, smoke and hub sparks from the slip of the wheels of `cars` (the ones the tyre voices hear), which moved over `drawnDt` sim s since the last frame.
    * `mirrored`, `stepped`: `SkidMarks.update`'s. `listening`: audio is on; at tier "off" the pass runs for the tyre voices alone, so with nobody listening that tier costs nothing here.
    */
-  wheelFrame(wallDt: number, simDt: number, cars: readonly DeformableCar[], drawnDt: number, mirrored: boolean, stepped: boolean, fxDensity: number, listening: boolean): void {
+  wheelFrame(simDt: number, cars: readonly DeformableCar[], drawnDt: number, mirrored: boolean, stepped: boolean, fxDensity: number, listening: boolean): void {
     if (this.tierNow === "off" && !listening) {
       this.marks.forget();
       return;
     }
     this.marks.update(cars, drawnDt, mirrored, stepped);
     if (this.tierNow === "off") return;
-    if (this.marks.slipping) this.emitSlipFx(cars.length, wallDt, fxDensity);
-    this.tyreSmoke.update(Math.max(simDt, wallDt * 0.6), this.view.camera);
+    this.emitSlipFx(cars.length, simDt, fxDensity);
+    this.tyreSmoke.update(simDt);
   }
 
   /** The crash cam is on a cut (not just letterboxing in or out): it holds the camera this frame. */
@@ -874,13 +902,19 @@ export class Cinematics {
     this.havePrev = true;
   }
 
-  /** Tyre smoke from every slipping wheel (surface-tinted) and sparks off a scraping hub. */
-  private emitSlipFx(nCars: number, wallDt: number, fxDensity: number): void {
+  /** Smoke off every slipping tire, dust or snow powder behind every wheel fast enough to raise it (a car's rear pair, so it trails) and sparks off a scraping hub, over `dt` s of the effects' clock. The pool thins them all alike when they ask for more than it holds. */
+  private emitSlipFx(nCars: number, dt: number, fxDensity: number): void {
     const w = this.marks.wheels;
     const slots = Math.min(nCars * 4, w.slip.length);
     for (let s = 0; s < slots; s++) {
       const slip = w.slip[s]!;
-      if (slip < 0.2) {
+      const surface = w.surface[s]!;
+      const powder = surface !== 255 && MATERIAL_SNOW.value > POWDER_SNOW;
+      const pace = hypot2(w.vx[s]!, w.vz[s]!);
+      const raised = powder ? POWDER_PACE : DUST_PACE;
+      const rolled = s % 4 >= 2 && (powder || DUSTY[surface] === true) ? Math.min(1, Math.max(0, (pace - raised.from) / (raised.full - raised.from))) : 0;
+      const strength = Math.max(rolled, slip < SMOKE_SLIP ? 0 : Math.min(1, slip * slip * 1.3));
+      if (strength === 0) {
         this.smokeAcc[s] = 0;
         continue;
       }
@@ -890,16 +924,18 @@ export class Cinematics {
         this.sparkAcc[s] = 0;
         continue;
       }
-      this.smokeAcc[s]! += slip * slip * wallDt * 60 * fxDensity;
+      const near = Math.min(1, PUFFS_WHOLE_WITHIN / Math.max(1, _v.distanceTo(this.view.camera.position)));
+      const rate = (WHEEL_PUFFS.standing + WHEEL_PUFFS.perMetre * pace) * fxDensity * near;
+      this.smokeAcc[s]! += rate * dt;
       if (this.smokeAcc[s]! >= 1) {
         const count = this.smokeAcc[s]! | 0;
         this.smokeAcc[s]! -= count;
-        const ch = w.channel[s]!;
+        const dust = DUST[surface] ?? null;
         _side.set(w.vx[s]!, 0, w.vz[s]!);
-        this.tyreSmoke.emitAt(_v, _side, count, ch === 1 ? DUST : ch === 2 ? TURF : undefined);
+        this.tyreSmoke.emitAt(_v, _side, count, powder ? WHEEL_PUFF.powder : dust !== null ? WHEEL_PUFF.dust : WHEEL_PUFF.tire, powder ? POWDER : dust, strength, count / rate);
       }
       if (!w.scrape[s]) continue;
-      this.sparkAcc[s]! += wallDt * 70 * fxDensity;
+      this.sparkAcc[s]! += dt * 70 * fxDensity;
       if (this.sparkAcc[s]! < 1) continue;
       const count = this.sparkAcc[s]! | 0;
       this.sparkAcc[s]! -= count;

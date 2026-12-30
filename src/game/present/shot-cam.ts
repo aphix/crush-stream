@@ -3,6 +3,7 @@ import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { CINE, CLEAR_COST, CineCam, EyePull, lensFor, setFov, SightLines, sightLine, solid, type Sight } from "./spectate-cam.ts";
 import { DUTCH, DutchCam } from "./dutch-cam.ts";
+import { nearMetal } from "./lens-metal.ts";
 
 /**
  * The shot director both the results reel (`ReelDirector`, from clip time) and the Auto spectator cam (`AutoCam`, live)
@@ -59,6 +60,11 @@ export function foldHeading(heading: THREE.Vector2, car: Pick<DeformableCar, "ve
   else heading.set(dx, dz);
 }
 
+/** A wheel mount looks down this many clear metres. */
+const MOUNT_CLEAR = 8;
+/** A wheel shot of rivals ends when this many asks in a row (half a second apart) find none in view. */
+const ASKS_ALONE = 2;
+
 export class ShotCam {
   /** The trackside search; its spot is `cine.eye`. */
   readonly cine = new CineCam();
@@ -70,6 +76,9 @@ export class ShotCam {
   private rivals: readonly DeformableCar[] = [];
   private kind: ShotKind = "chase";
   private mount = 0;
+  /** The mount was taken with rivals in view, and how many asks in a row have found none. */
+  private hasCompany = false;
+  private alone = 0;
   /** The next eighth-turn the high search tries. */
   private turn = 0;
   /** The sight lines being checked, over several calls: the high search's candidate, or the held shot's re-ask (`usable`). */
@@ -98,7 +107,7 @@ export class ShotCam {
    * Search on for `shot`'s spot, until about `budget` sight-line samples are spent (a candidate's sight lines go on over
    * the calls, one line at a time): a cine shot tries `CINE.tries` trackside spots, a high shot the eight eighth-turns
    * round the shot's centre (cx, cz), each clear and seeing the car (`camUsable`; its room costs `CLEAR_COST`); a dutch
-   * shot takes, of the eight wheel mounts whose eye is out of every solid, looks down a clear 8 m and is not covered by its
+   * shot takes, of the eight wheel mounts whose eye is out of every solid and every other car, looks down a clear 8 m and is not covered by its
    * own car's open door or hanging panel (`DutchCam.clear`), the one seeing the most rivals, the first from its seeded one
    * among ties. True when the search is over: `found`, or false for a shot with no usable spot, which poses as the
    * chase. No allocation.
@@ -141,8 +150,7 @@ export class ShotCam {
       for (let d = 0; d < DUTCH_MOUNTS; d++) {
         const j = (shot.mount + d) % DUTCH_MOUNTS;
         this.dutch.place(p, car, j);
-        p.getWorldDirection(_e);
-        if (solid(sight, p.position.x, p.position.y, p.position.z, 0.1) || sightLine(sight, p.position.x, p.position.y, p.position.z, p.position.x + _e.x * 8, p.position.y + _e.y * 8, p.position.z + _e.z * 8) < 0 || !this.dutch.clear(car, j)) continue;
+        if (!this.looksOut(sight, p) || !this.dutch.clear(car, j, this.rivals)) continue;
         const n = this.dutch.seen(car, this.rivals, j, p);
         if (n > best) {
           best = n;
@@ -150,6 +158,8 @@ export class ShotCam {
         }
       }
       this.found = best >= 0;
+      this.hasCompany = best > 0;
+      this.alone = 0;
     }
     return true;
   }
@@ -165,8 +175,39 @@ export class ShotCam {
    * a moment to come is the one it has now. A wheel mount moves with the car, so it cannot be told ahead: no.
    */
   sees(s: Sight, p: THREE.Vector3): boolean {
-    const eye = !this.found ? null : this.kind === "cine" ? this.cine.eye : this.kind === "high" ? this.highEye : null;
+    const eye = this.still();
     return eye !== null && sightLine(s, eye.x, eye.y, eye.z, p.x, p.y, p.z) >= 0;
+  }
+
+  /** The found spot's eye when it stands still (trackside, high); null for a mount, and for the chase. */
+  private still(): THREE.Vector3 | null {
+    return !this.found ? null : this.kind === "cine" ? this.cine.eye : this.kind === "high" ? this.highEye : null;
+  }
+
+  /** A car's metal is at the held shot's eye this frame (a wheel mount's own car aside): the shot is over at once, and poses as the chase until the next. */
+  dropInMetal(car: DeformableCar): boolean {
+    if (!this.found || this.kind === "chase") return false;
+    const mounted = this.kind === "dutch";
+    if (mounted) this.dutch.place(this.probe, car, this.mount);
+    if (!nearMetal(this.rivals, mounted ? this.probe.position : this.still()!, mounted ? car : null)) return false;
+    this.found = false;
+    return true;
+  }
+
+  /** The held wheel mount's lens is clear (`DutchCam.clear`), nothing of `sight` stands close before it, and of the rivals it was taken for one was in view at this ask or the one before. */
+  private mountUsable(sight: Sight | null, car: DeformableCar): boolean {
+    if (!this.dutch.clear(car, this.mount, this.rivals)) return false;
+    this.dutch.place(this.probe, car, this.mount);
+    if (sight !== null && !this.looksOut(sight, this.probe)) return false;
+    this.alone = !this.hasCompany || this.dutch.seen(car, this.rivals, this.mount, this.probe) > 0 ? 0 : this.alone + 1;
+    return this.alone < ASKS_ALONE;
+  }
+
+  /** `lens` is out of every solid and looks down a clear `MOUNT_CLEAR` m. */
+  private looksOut(sight: Sight, lens: THREE.PerspectiveCamera): boolean {
+    const { x, y, z } = lens.position;
+    lens.getWorldDirection(_e).multiplyScalar(MOUNT_CLEAR);
+    return !solid(sight, x, y, z, 0.1) && sightLine(sight, x, y, z, x + _e.x, y + _e.y, z + _e.z) >= 0;
   }
 
   /** The held shot's spot is being re-asked: `usable` answered "more". */
@@ -175,19 +216,18 @@ export class ShotCam {
   }
 
   /**
-   * Is the held shot's spot still usable (within `SHOT_RANGE`, clear, sees `car` now and `SHOT_AHEAD` s on)? "clear" or
+   * Does the held shot still show `car` (its spot within `SHOT_RANGE`, clear, with a line to it now)? "clear" or
    * "blocked", or "more" when `budget` samples ran out first: ask again (`sight` null) to go on with the lines, which
-   * keep the solids the ask began with. The chase always is usable; the wheel mount while its own car's parts leave its lens
-   * clear (`DutchCam.clear`). No allocation.
+   * keep the solids the ask began with. The chase always does; for the wheel mount see `mountUsable`. No allocation.
    */
   usable(sight: Sight | null, car: DeformableCar, budget = Infinity): "clear" | "blocked" | "more" {
     const l = this.lines;
     if (!l.active) {
-      if (this.found && this.kind === "dutch") return this.dutch.clear(car, this.mount) ? "clear" : "blocked";
-      const eye = !this.found ? null : this.kind === "cine" ? this.cine.eye : this.kind === "high" ? this.highEye : null;
+      if (this.found && this.kind === "dutch") return this.mountUsable(sight, car) ? "clear" : "blocked";
+      const eye = this.still();
       if (eye === null || sight === null) return "clear";
       const pos = car.group.position;
-      if (eye.distanceToSquared(pos) >= SHOT_RANGE * SHOT_RANGE || !l.begin(sight, eye, _a.set(pos.x, pos.y + CINE.aimUp, pos.z), car.velocity, SHOT_AHEAD)) return "blocked";
+      if (eye.distanceToSquared(pos) >= SHOT_RANGE * SHOT_RANGE || !l.begin(sight, eye, _a.set(pos.x, pos.y + CINE.aimUp, pos.z), car.velocity, 0)) return "blocked";
     }
     return l.run(budget);
   }

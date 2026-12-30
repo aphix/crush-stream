@@ -91,6 +91,7 @@ function throwDummy(world: RagdollSystem, m: Extract<ToWorker, { type: "throw" }
     armsDown: m.armsDown,
     loose: m.loose,
     seated: m.seated,
+    kept: m.kept,
     life: m.life,
     size: m.size,
     species: m.species,

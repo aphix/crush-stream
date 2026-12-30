@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
-import { diffuseColor, float, instanceIndex, normalLocal, positionLocal, positionView } from "three/tsl";
+import { diffuseColor, float, instanceIndex, normalLocal, positionLocal, positionView, vec3 } from "three/tsl";
 import { MeshStandardNodeMaterial, NodeFrame, NodeMaterial, type Node } from "three/webgpu";
 import "../kernel/rapier-node.test-util.ts";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
@@ -13,6 +13,7 @@ import { applyNodePatches } from "../vehicle/material-seam.ts";
 import { ANIMAL_GROUND, ANIMAL_LEG_ANGLE, ANIMAL_LEG_STRETCH, ANIMAL_LIFT, ANIMAL_TURNS, animalFigures, type AnimalFigures, animalFootOf, animalShapeOf, PART } from "./animal-figure.ts";
 import { ANIMAL_SHAPES } from "./animal-shapes.ts";
 import { drawnVertices } from "./animal-figure.test-util.ts";
+import { FIGURE_ATTRIBUTE, FIGURE_ROLE } from "./civilian-art-constants.ts";
 import { civilianFigures } from "./civilian-figure.ts";
 import { type DriverLook, driverLook, OUTFIT } from "./driver-look.ts";
 import { DECAL_FLAT, FABRIC, FABRIC_MAP, FABRIC_ROUGHNESS } from "./dummy-cloth.ts";
@@ -21,6 +22,7 @@ import { type Figure, figureIn } from "./dummy-posed.test-util.ts";
 import { PAINT_LOOK } from "./dummy-face-paint.ts";
 import { DOLL_LOOK } from "./dummy-shader.ts";
 import { applyMarkMap, SkidMarks, type MarkRenderer } from "./engine-marks.ts";
+import { glslProgram } from "./glsl-run.test-util.ts";
 import { nodesUnder, type NodeValue, valueOf } from "./node-graph.test-util.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BONES_ATTRIBUTE, KINDS_ATTRIBUTE, PALETTE_AT, PRINT_ATTRIBUTE, ROLE, ROW_TEXELS, SHAPE_WOMAN_ATTRIBUTE, SHOULDER_JOINTS } from "./dummy-rig.ts";
@@ -172,7 +174,7 @@ describe("given the dummies' materials on the WebGPU path", () => {
 
 describe("given the far civilians, the cats and dogs and the purses on the WebGPU path", () => {
   // mutation: sed -i '/^  look.add(look.lightsEnds, rank, (builder) => builder.context.reflectedLight.directSpecular.addAssign(rimLit()));/d' src/game/present/figure-nodes.ts
-  it("when a far figure's node material is built, then its limbs swing and its head turns before the instance matrix, its colours pick by role, its edges take the people's rim, and it reads eleven vertex attributes (the six of its geometry and the instance matrix and colour)", () => {
+  it("when a far figure's node material is built, then its limbs swing and its head turns before the instance matrix, its colours pick by role, its edges take the people's rim, and it reads eleven vertex attributes (the seven of its geometry and the instance matrix)", () => {
     const { mesh } = civilianFigures(64);
     const node = patched(mesh.material);
     const layers = layersOf(node);
@@ -216,6 +218,43 @@ describe("given the far civilians, the cats and dogs and the purses on the WebGP
     const shader = buildShader(shaderRenderer(element()), purses.mesh, shadowMaterial(purses.mesh.material));
     expect(vertexAttributes(shader), "shadow attributes").toBe(9);
     expect(vertexAttributes(buildShader(shaderRenderer(element()), purses.mesh, node)), "attributes").toBe(13);
+  });
+});
+
+/** The colour (linear) the WebGL shader and the node graph give vertex `vertex` of `mesh`'s first figure, with the instance colour three multiplies into every part by itself. */
+function figureColours(mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material>, vertex: number): { glsl: number[]; nodes: number[] } {
+  const { geometry, material, instanceColor } = mesh;
+  const held = Object.fromEntries(
+    Object.entries(geometry.attributes).map(([name, buffer]) => [name, Array.from({ length: buffer.itemSize }, (_, lane) => buffer.getComponent(buffer instanceof THREE.InstancedBufferAttribute ? 0 : vertex, lane))]),
+  );
+  const tinted = (colour: readonly number[]): number[] => colour.map((share, lane) => share * (instanceColor?.getComponent(0, lane) ?? 1));
+  const shader = { uniforms: {}, vertexShader: "#include <common>\nvoid main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}", fragmentShader: "" };
+  Reflect.apply(material.onBeforeCompile, material, [shader]);
+  const drawn = glslProgram(shader.vertexShader, {})({ ...held, objectNormal: held.normal!, transformed: held.position! })("vFigureColour");
+  const node = patched(material);
+  const look = carLookOf(node);
+  let graph: Node | null = null;
+  // Layers run from the highest rank down: white goes in first, and the last sees what the figure's own made of it.
+  look.add(look.colours, Infinity, () => vec3(1));
+  look.add(look.colours, -1, (colour) => (graph = colour));
+  buildShader(shaderRenderer(element()), mesh, node);
+  const worked = valueOf(present<Node>(graph, "the colour's graph"), (each) => held[attributeRead(each) ?? ""]);
+  return { glsl: tinted(drawn as readonly number[]), nodes: tinted(worked as readonly number[]) };
+}
+
+describe("given a far figure in a black shirt", () => {
+  // mutation: sed -i 's/^  mesh.instanceMatrix = matrices.attribute;/&\n  mesh.instanceColor = shirts.attribute;/' src/game/present/civilian-figure.ts
+  it("when each part's colour is worked out from the WebGL shader and from the node graph, then the face and hands keep the skin's, the trousers theirs, and only the shirt is black", () => {
+    const { mesh, shirts, trousers, skins } = civilianFigures(1);
+    const worn = { [FIGURE_ROLE.SKIN]: [0.6, 0.4, 0.3], [FIGURE_ROLE.SHIRT]: [0, 0, 0], [FIGURE_ROLE.TROUSERS]: [0.1, 0.2, 0.5] };
+    shirts.set(worn[FIGURE_ROLE.SHIRT]);
+    trousers.set(worn[FIGURE_ROLE.TROUSERS]);
+    skins.set(worn[FIGURE_ROLE.SKIN]);
+    const rig = mesh.geometry.getAttribute(FIGURE_ATTRIBUTE.RIG);
+    for (const [role, colour] of Object.entries(worn)) {
+      const vertex = Array.from({ length: rig.count }, (_, at) => at).find((at) => rig.getX(at) === Number(role))!;
+      for (const [renderer, drawn] of Object.entries(figureColours(mesh, vertex))) for (const [lane, share] of colour.entries()) expect(drawn[lane], `role ${role}, ${renderer}, channel ${lane}`).toBeCloseTo(share, 5);
+    }
   });
 });
 

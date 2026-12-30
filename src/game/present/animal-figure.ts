@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
+import { lightByStreetLamps } from "../vehicle/street-lamps.ts";
 import { ANIMAL_SHAPES, type AnimalShape, HEAD_UP } from "./animal-shapes.ts";
 
 /**
@@ -404,6 +405,7 @@ transformed.yz = mix(animalSpot, animalFlat, animalPaw * animalWalk);
 vAnimalColour = ${ANIMAL_RIG}.y < ${ROLE.coat}.5 ? ${ANIMAL_COAT} : ${ANIMAL_RIG}.y < ${ROLE.accent}.5 ? ${ANIMAL_ACCENT} : vec3(${nose.r.toFixed(5)}, ${nose.g.toFixed(5)}, ${nose.b.toFixed(5)});`,
         );
       shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vAnimalColour;").replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= vAnimalColour;");
+      lightByStreetLamps(shader);
     },
     key: () => ANIMAL_KEY,
     node: ANIMAL_NODE_PATCH,

@@ -17,7 +17,7 @@ import { FINE_HZ, FRAME_HZ } from "../kernel/constants.ts";
 import { BEAT, FAR, rig, spec, track } from "./hunter-rig.test-util.ts";
 import { atFullAggression, onRamp } from "./ramp.test-util.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
-import { turnRate } from "./race-ai.ts";
+import { turnRate } from "./road-grip.ts";
 import { assignClass, classStats } from "../vehicle/vehicle-classes.ts";
 import { SURFACES } from "../world/catalog.ts";
 

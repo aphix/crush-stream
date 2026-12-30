@@ -21,7 +21,9 @@ import {
   HARD_CLOSING_SPEED,
   HARD_DISTANCE,
   NOT_A_CIVILIAN,
+  PRAM_AHEAD,
   PUSH_LOCKOUT_SECONDS,
+  STAGGER_DISTANCE,
   WALKER_BEARING_STEPS,
   WALKER_CAPACITY,
   WALKER_PUSH_CLOSING_SPEED,
@@ -55,6 +57,9 @@ import { keepOffScreens } from "../../world/openworld/street-screens.ts";
 type CrowdOverlay = (poses: CrowdPoses, crowdSeconds: number, authority: boolean) => void;
 
 const NO_STRIKES: readonly FigureStrike[] = [];
+const STAGGER_SQUARED = STAGGER_DISTANCE * STAGGER_DISTANCE;
+/** Both clips a contact plays, `bump` and `brush`, are this long (s). */
+const CONTACT_SECONDS = ACTIVITY_SECONDS.bump;
 /** A guest whose crowd is behind the host's clock steps at most this many ticks in a frame: a crowd minute, about 10 ms with 300 people on a desktop. */
 const CATCH_UP_TICKS = 120;
 
@@ -95,6 +100,8 @@ export class CivilianCrowd {
   private struckSpare: FigureStrike[] = [];
   private readonly wreckedAt: Float64Array;
   private readonly bumpSince: Float64Array;
+  /** What each last played on a contact: `ACTIVITY.bump` or `ACTIVITY.brush`. */
+  private readonly bumpCode: Uint8Array;
   private readonly hitSince: Float64Array;
   private readonly bumpPartner: Int32Array;
   private readonly pushedAt: Float64Array;
@@ -128,6 +135,7 @@ export class CivilianCrowd {
     this.placing = new CrowdPlacing(capacity);
     this.aftermath = new CrowdAftermath(this.poses.bodies);
     this.bumpSince = new Float64Array(capacity).fill(-Infinity);
+    this.bumpCode = new Uint8Array(capacity);
     this.hitSince = new Float64Array(capacity).fill(-Infinity);
     this.bumpPartner = new Int32Array(capacity).fill(-1);
     this.pushedAt = new Float64Array(capacity).fill(-Infinity);
@@ -371,10 +379,47 @@ export class CivilianCrowd {
     for (let at = 0; at < due; at++) this.log.logHostEvent(EVENT_KIND.crime, this.crimesDue[at]!, tick / DECISION_HZ);
   }
 
-  /** The drawn spots: the brain's, with the players on foot as bodies that do not give way, pushed apart; then the bumps and pushes the closing pairs make. */
+  /** A body ahead of whoever pushes a pram, where the front steps let her be drawn, joins those on foot, for people to walk round. */
+  private addPrams(): void {
+    const { x, z, activity, shown, yaw } = this.poses;
+    const { brainX, brainZ, velocityX, velocityZ } = this.separation;
+    const { laneWalking, wayX, wayZ } = this.placing;
+    for (let resident = 0; resident < this.separation.capacity; resident++) {
+      if (activity[resident] !== ACTIVITY.pushPram || shown[resident] === 0) continue;
+      x[resident] = brainX[resident]!;
+      z[resident] = brainZ[resident]!;
+      if (laneWalking[resident] === 1) this.stoops?.keepOut(x, z, resident, wayX, wayZ);
+      this.walkers.addBody(x[resident]! + PRAM_AHEAD * detSin(yaw[resident]!), z[resident]! + PRAM_AHEAD * detCos(yaw[resident]!), velocityX[resident]!, velocityZ[resident]!);
+    }
+  }
+
+  /** Of every two who go hand in hand, the longer of their moves from (`fromX`, `fromZ`) to (`toX`, `toZ`) goes to both: they stay side by side, and no farther off than one alone may be. */
+  private moveTogether(fromX: Float32Array, fromZ: Float32Array, toX: Float32Array, toZ: Float32Array): void {
+    const { activity, partner, shown } = this.poses;
+    for (let child = 0; child < this.separation.capacity; child++) {
+      if (activity[child] !== ACTIVITY.ledByHand || shown[child] === 0) continue;
+      const lead = partner[child]!;
+      if (lead < 0 || shown[lead] === 0 || activity[lead] !== ACTIVITY.leadChild) continue;
+      const childX = toX[child]! - fromX[child]!;
+      const childZ = toZ[child]! - fromZ[child]!;
+      const leadX = toX[lead]! - fromX[lead]!;
+      const leadZ = toZ[lead]! - fromZ[lead]!;
+      if (childX * childX + childZ * childZ > leadX * leadX + leadZ * leadZ) {
+        toX[lead] = fromX[lead]! + childX;
+        toZ[lead] = fromZ[lead]! + childZ;
+      } else {
+        toX[child] = fromX[child]! + leadX;
+        toZ[child] = fromZ[child]! + leadZ;
+      }
+    }
+  }
+
+  /** The drawn spots: the brain's, with the players on foot and the prams as bodies that do not give way, pushed apart, two who go hand in hand always together; then the bumps and pushes the closing pairs make. */
   private separate(seconds: number): void {
     const separation = this.separation;
     const walkers = this.walkers;
+    const afoot = walkers.count;
+    this.addPrams();
     for (let walker = 0; walker < WALKER_CAPACITY; walker++) {
       const body = separation.capacity + walker;
       const there = walker < walkers.count;
@@ -386,8 +431,10 @@ export class CivilianCrowd {
       separation.velocityX[body] = walkers.velocityX[walker]!;
       separation.velocityZ[body] = walkers.velocityZ[walker]!;
     }
+    walkers.count = afoot;
     separation.now[0] = seconds;
     separation.resolve();
+    this.moveTogether(separation.brainX, separation.brainZ, separation.drawX, separation.drawZ);
     const { x, z, shown, onSpur } = this.poses;
     const { laneWalking, doorStanding, wayX, wayZ, spurLeft } = this.placing;
     const stoops = this.stoops;
@@ -404,6 +451,7 @@ export class CivilianCrowd {
         stoops.keepOn(x, z, resident, pushed ? BODY_GAP : 0);
       } else if (onSpur[resident] === 1 && spurLeft[resident]! >= 0) stoops.leadOut(x, z, resident, spurLeft);
     }
+    this.moveTogether(separation.drawX, separation.drawZ, x, z);
     this.noteContacts(seconds);
     this.writeActivity(seconds);
     this.writeHeld(seconds);
@@ -422,10 +470,11 @@ export class CivilianCrowd {
     }
   }
 
-  /** Pairs whose brain spots touch bump (every peer draws it); on the host, a hard collision or a player's shove is a push event. */
+  /** Pairs whose brain spots touch turn a shoulder to each other, or stagger when they are drawn into each other hard (every peer draws it); on the host, a hard collision or a player's shove is a push event. */
   private noteContacts(seconds: number): void {
     const separation = this.separation;
-    const { pairFirst, pairSecond, pairDistance, pairClosing, brainX, brainZ, velocityX, velocityZ } = separation;
+    const { pairFirst, pairSecond, pairDistance, pairClosing, brainX, brainZ, drawX, drawZ, velocityX, velocityZ } = separation;
+    const prams = separation.capacity + this.walkers.count;
     for (let at = 0; at < separation.pairCount; at++) {
       const distance = pairDistance[at]!;
       if (distance >= BUMP_DISTANCE) continue;
@@ -433,10 +482,13 @@ export class CivilianCrowd {
       const first = pairFirst[at]!;
       const second = pairSecond[at]!;
       const byWalker = second >= separation.capacity;
-      if (separation.fixed[first] === 1 || (!byWalker && separation.fixed[second] === 1)) continue;
+      if (second >= prams || separation.fixed[first] === 1 || (!byWalker && separation.fixed[second] === 1)) continue;
       if (closing >= BUMP_CLOSING_SPEED) {
-        this.startBump(first, byWalker ? NOT_A_CIVILIAN : second, seconds);
-        if (!byWalker) this.startBump(second, first, seconds);
+        const drawnX = drawX[first]! - drawX[second]!;
+        const drawnZ = drawZ[first]! - drawZ[second]!;
+        const code = closing >= HARD_CLOSING_SPEED && drawnX * drawnX + drawnZ * drawnZ < STAGGER_SQUARED ? ACTIVITY.bump : ACTIVITY.brush;
+        this.startBump(first, byWalker ? NOT_A_CIVILIAN : second, code, seconds);
+        if (!byWalker) this.startBump(second, first, code, seconds);
       }
       if (!this.authority) continue;
       if (byWalker) {
@@ -454,9 +506,11 @@ export class CivilianCrowd {
     }
   }
 
-  private startBump(resident: number, partner: number, seconds: number): void {
-    if (seconds - this.bumpSince[resident]! < ACTIVITY_SECONDS.bump + BUMP_COOLDOWN_SECONDS) return;
+  private startBump(resident: number, partner: number, code: number, seconds: number): void {
+    const isHarder = code === ACTIVITY.bump && this.bumpCode[resident] === ACTIVITY.brush;
+    if (!isHarder && seconds - this.bumpSince[resident]! < CONTACT_SECONDS + BUMP_COOLDOWN_SECONDS) return;
     this.bumpSince[resident] = seconds;
+    this.bumpCode[resident] = code;
     this.bumpPartner[resident] = partner;
   }
 
@@ -475,10 +529,10 @@ export class CivilianCrowd {
         continue;
       }
       const age = seconds - this.bumpSince[resident]!;
-      if (!isAtEase || age < 0 || age >= ACTIVITY_SECONDS.bump) continue;
-      activity[resident] = ACTIVITY.bump;
+      if (!isAtEase || age < 0 || age >= CONTACT_SECONDS) continue;
+      activity[resident] = this.bumpCode[resident]!;
       activityClock[resident] = age;
-      activityLeft[resident] = ACTIVITY_SECONDS.bump - age;
+      activityLeft[resident] = CONTACT_SECONDS - age;
       partner[resident] = this.bumpPartner[resident]!;
     }
   }

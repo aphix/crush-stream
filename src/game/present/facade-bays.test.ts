@@ -623,7 +623,7 @@ describe("given the panes of the bay windows and the list of built buildings", (
     expect(shader.uniforms.facadeHomes, "the homes' texels").toBe(FACADE_HOMES);
     expect(shader.uniforms.facadeHomesFrame, "the homes' grid").toBe(FACADE_HOMES_FRAME);
     expect(shader.vertexShader, "the texel read at the house's centre, not the frontage").toContain("facadeHomeCell = floor((kitHouse - facadeHomesFrame.xy)");
-    expect(shader.fragmentShader, "the house's lit share").toContain("step(fract(vKitSeed * 7.3), kitShare) * step(0.0001, kitShare)");
+    expect(shader.fragmentShader, "the house's lit share").toContain("step(kitRoom, kitShare) * step(0.0001, kitShare)");
   });
 
   it("when each kit instance is taken back along its out axis, then it lands on the place its building stands at, the position the list names", () => {

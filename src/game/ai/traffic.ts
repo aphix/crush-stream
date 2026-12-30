@@ -4,11 +4,11 @@ import { classStats, type ClassStats } from "../vehicle/vehicle-classes.ts";
 import type { AiCar } from "./derby-ai.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { closingSpeed, lookDistance, SEEN_BEHIND, SEEN_NEAR, Sighting, visibleStretch } from "./sight.ts";
-import { turnRate } from "./race-ai.ts";
+import { easeNow, turnRate } from "./road-grip.ts";
+import { surfaceAt } from "./race-ai.ts";
 import { Backoff } from "./cop-brain.ts";
 import { Pedals } from "./pedals.ts";
 import { PlanClock } from "./plan-clock.ts";
-import { SURFACE_IDS, SURFACES } from "../world/catalog.ts";
 import { blankPoint, blankProjection, pointOn, projectPath, type Track, type TrackPath } from "../world/track.ts";
 import { clamp, hash01, wrapPi } from "../kernel/scalar.ts";
 import { REVERSE_THROTTLE, STRAIGHT_CURV } from "./constants.ts";
@@ -269,12 +269,12 @@ export class TrafficBrain {
     const tx = p.x + p.tz * offset;
     const tz = p.z - p.tx * offset;
     const alpha = wrapPi(detAtan2(tx - self.x, tz - self.z) - self.yaw);
-    const surf = SURFACES[SURFACE_IDS[path.surface[proj.k]!]!];
+    const surf = surfaceAt(path, proj.k);
     const cls = this.cls[i]!;
     const turnMax = turnRate(cls, speed, surf);
     out.steer = clamp((2 * Math.max(speed, 3) * detSin(alpha)) / ld / Math.max(0.2, turnMax), -1, 1);
     const curv = Math.abs(path.curv[proj.k]!);
-    let target = Math.min(this.speed, curv > STRAIGHT_CURV ? (cls.turn * 0.6) / curv : Infinity);
+    let target = Math.min(this.speed, curv > STRAIGHT_CURV ? (cls.turn * 0.6 * easeNow()) / curv : Infinity);
     // Speed that still stops STOP_GAP short of it at a gentle 4 m/s².
     if (this.planGap[i]! < Infinity) target = Math.min(target, Math.max(0, this.planGapAlong[i]!) + Math.sqrt(8 * Math.max(0, this.planGap[i]! - STOP_GAP)));
     if (edging) target = Math.min(this.speed, 4, Math.sqrt(8 * Math.max(0, this.planTouch[i]! - EDGE_GAP)));

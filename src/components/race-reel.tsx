@@ -1,11 +1,13 @@
-import { useRef } from "react";
-import { Bookmark, BookmarkCheck, Play, Trash2 } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { Bookmark, BookmarkCheck, Eye, Play, Trash2 } from "lucide-react";
 import { NavButton } from "@/components/race-menu-shell";
 import { usePadMenu } from "@/components/use-pad-menu";
 import { FOCUS } from "@/components/race-menu-styles";
-import type { RaceCommand, ReelHud, SavedHud, SaveResult } from "@/game/match/types";
+import type { RaceCommand, RaceHud, ReelHud, SavedHud, SaveResult } from "@/game/match/types";
 import { flagButton } from "@/game/hud/submit-rules";
 import { FlagButton } from "@/components/flag-button";
+import { Button } from "@/components/ui/button";
+import { SEAT_KEYS } from "@/game/engine/engine-keys";
 import { cn } from "@/lib/utils";
 
 type Send = (cmd: RaceCommand) => void;
@@ -48,6 +50,11 @@ export function ReelList({ reel, shown, onCommand }: { reel: ReelHud; shown: num
                 <Play />
                 Watch
               </NavButton>
+              {c.thrown > 0 ? (
+                <NavButton variant="secondary" className="w-11 px-0 pointer-fine:w-8" aria-label="Watch through the thrown driver's eyes" title="Through the thrown driver's eyes" onClick={() => onCommand({ type: "reelEyes", clip: i })}>
+                  <Eye />
+                </NavButton>
+              ) : null}
               <NavButton variant="secondary" className="w-auto px-3" disabled={c.saved === "saved"} onClick={() => onCommand({ type: "reelSave", clip: i })}>
                 {c.saved === "saved" ? <BookmarkCheck /> : <Bookmark />}
                 {c.saved === "saved" ? "Saved" : "Save"}
@@ -120,12 +127,27 @@ export function SavedList({ saved, outdated, autoPurge, onCommand }: { saved: Sa
   );
 }
 
-/** Solo view (a reel clip or a saved one shown alone): the whole HUD is this transparent exit; a tap, Esc or pad B sends `reelBack`. */
-export function SoloExit({ title, shown, onCommand }: { title: string; shown: number | null; onCommand: Send }) {
+/**
+ * Solo view (a reel clip or a saved one shown alone): the whole HUD is this transparent exit; a tap, Esc or pad B sends `reelBack`. In a clip that throws a driver
+ * the button beside the flag, the camera key or pad Y goes to his eyes, the next one's, and back outside.
+ */
+export function SoloExit({ title, eyes, shown, onCommand }: { title: string; eyes: RaceHud["eyes"]; shown: number | null; onCommand: Send }) {
   const ref = useRef<HTMLButtonElement>(null);
   const back = () => onCommand({ type: "reelBack" });
-  // No `[data-nav]` inside: the hook only supplies Esc and B.
-  usePadMenu(ref, "solo", { onBack: back, onStart: null });
+  const next = () => onCommand({ type: "reelEyes" });
+  const latest = useRef(next);
+  useEffect(() => {
+    latest.current = next;
+  });
+  // No `[data-nav]` inside: the hook only supplies Esc and B, and Y.
+  usePadMenu(ref, "solo", { onBack: back, onStart: null, onToggle: eyes === null ? null : next });
+  const hasEyes = eyes !== null;
+  useEffect(() => {
+    if (!hasEyes) return;
+    const listeners = new AbortController();
+    window.addEventListener("keydown", (e) => void (e.code === SEAT_KEYS.camera && !e.repeat && latest.current()), { signal: listeners.signal });
+    return () => listeners.abort();
+  }, [hasEyes]);
   return (
     <>
       <button
@@ -137,7 +159,13 @@ export function SoloExit({ title, shown, onCommand }: { title: string; shown: nu
         className="pointer-events-auto absolute inset-0 z-30 cursor-pointer bg-transparent outline-none"
       />
       {/* Above the exit tap (its own element: a tap on [!] does not leave the view). */}
-      <div className="pointer-events-auto absolute right-3 top-3 z-40 pointer-coarse:hud-right pointer-coarse:hud-top">
+      <div className="pointer-events-auto absolute right-3 top-3 z-40 flex gap-2 pointer-coarse:hud-right pointer-coarse:hud-top">
+        {eyes === null ? null : (
+          <Button variant="secondary" className="h-8 gap-1.5 px-2.5 text-sm tabular-nums pointer-coarse:h-11" title="Through a thrown driver's eyes (V, pad Y)" onClick={next}>
+            <Eye className="size-4" />
+            {eyes.at === 0 ? "His eyes" : eyes.of === 1 ? "Outside" : `Driver ${eyes.at} of ${eyes.of}`}
+          </Button>
+        )}
         <FlagButton clip={flagButton({ reel: null, solo: title, shown }).clip} />
       </div>
     </>

@@ -27,7 +27,7 @@ import { RagdollRemote, type PostTraffic } from "./ragdoll-remote.ts";
 import { Ropes } from "./ragdoll-ropes.ts";
 import { ROPE_FLOATS } from "./ragdoll-wire.ts";
 import { RideAlong } from "./ragdoll-ride.ts";
-import { AIR_ANGULAR, AIR_LINEAR, ARM, MASS, blendPose, type Doll, JOINTS, limp, PARTS, partDensity, PERSON, readPose, resize, SHOULDER_Y } from "./ragdoll-body.ts";
+import { AIR_ANGULAR, AIR_LINEAR, ARM, MASS, blendPose, type Doll, headToEyes, JOINTS, limp, PARTS, partDensity, PERSON, readPose, resize, SHOULDER_Y } from "./ragdoll-body.ts";
 import { RIGS } from "./ragdoll-rigs.ts";
 import { brace, joinUp, loosen } from "./ragdoll-joints.ts";
 import { Fall } from "./ragdoll-fall.ts";
@@ -109,10 +109,10 @@ export const ITERATIONS = 4;
 /** Rapier's internal solver passes per iteration (default 1): at the first touch of a 29 m/s throw one pass rose energy 75–325 J in a frame at 1/120 and 26–30 J (1 of 5 runs) at 1/480 and 1/960; two at most 0.6 J over 60 runs (60/144/240 Hz). */
 export const INTERNAL_PASSES = 2;
 /** A throw, placed: car (-1: none, `place`; else the one he ignores for `GRACE` s), torso point and orientation, linear and angular velocity (world), sim seconds waiting, a police driver, whether the ride-along may frame him, whether his purse flies too (unset: when his look is a woman's), arms hanging (a figure thrown standing) instead of raised, a look of his own (unset: his car's driver's), and whether his limbs leave loose (`limp`: a driver thrown out of a car). */
-export type Throw = { car: number; p: THREE.Vector3; q: THREE.Quaternion; v: THREE.Vector3; w: THREE.Vector3; age: number; cop: boolean; rides: boolean; purse?: boolean; armsDown?: boolean; look?: DriverLook; loose?: boolean; seated?: boolean; life?: number; /** Whose body he has (`SPECIES`), said with `size`. */ species?: number; /** How big he is to a grown-up, said by who sent him to the worker (unset: his look's `statureOf`). */ size?: number };
+export type Throw = { car: number; p: THREE.Vector3; q: THREE.Quaternion; v: THREE.Vector3; w: THREE.Vector3; age: number; cop: boolean; rides: boolean; purse?: boolean; armsDown?: boolean; look?: DriverLook; loose?: boolean; seated?: boolean; /** He keeps his slot when others are thrown (`Doll.kept`). */ kept?: boolean; life?: number; /** Whose body he has (`SPECIES`), said with `size`. */ species?: number; /** How big he is to a grown-up, said by who sent him to the worker (unset: his look's `statureOf`). */ size?: number };
 
 /** What a dummy sent to the worker looks like, applied (`mesh.dress`, `spray`, `Purses.paint`) once the worker says which slot he took. */
-type Dressing = { cop: boolean; look: DriverLook; spray: SprayBitmap | null; purse: boolean; car: number; seed: number };
+type Dressing = { cop: boolean; look: DriverLook; spray: SprayBitmap | null; purse: boolean; car: number; seed: number; drove: boolean };
 
 /** `world.step()` timings kept (the newest): a 30 s window steps the world at most a few thousand times. */
 export const STEP_LOG = 8192;
@@ -130,9 +130,9 @@ const SAME_SPOT = 1e-3;
 /** Off its course the ground carries nothing but itself. */
 const NO_SOLIDS: readonly Solid[] = [];
 
-/** How willingly a throw takes a dummy's slot: 0 a free one, 1 one a rope holds, 2 one a walker's motors hold up (`driven`). */
+/** How willingly a throw takes a dummy's slot: 0 a free one, 1 one a rope holds or a replay looks through (`kept`), 2 one a walker's motors hold up (`driven`). */
 function evictRank(d: Doll): number {
-  return d.driven ? 2 : d.ropes > 0 ? 1 : 0;
+  return d.driven ? 2 : d.ropes > 0 || d.kept ? 1 : 0;
 }
 
 /** The dummies' pool layer: Rapier world, the doll, prop, box and proxy state, and what spawns, places and removes a dummy. The stepper, thrower and `RagdollSystem` build on it. */
@@ -228,6 +228,8 @@ export abstract class RagdollPool {
   protected tumble: PropDraw | null = null;
   /** How each throw sent to the worker is dressed, until the worker says which slot it took (`adopt`). */
   protected readonly dressing = new Map<number, Dressing>();
+  /** Per slot, the car whose driver was last thrown into it, in this thread's world or the worker's; -1 for anybody else. */
+  protected readonly driverOf = new Int16Array(SLOTS).fill(-1);
   /** This system is the world's worker's (`host`): it draws nothing and reports the cars it `wanted` cages of. */
   protected hosted = false;
   /** Per car, nonzero when a dummy, purse thing or knocked prop may reach it within `FIT_AHEAD` frames (set by `stepWorld`; hosted, the cars the main thread sends cages of), `WANT_PARTS` when a knocked prop or awake carton may: the cars whose parts that stand out are recorded (`recordLoose`). */
@@ -364,7 +366,7 @@ export abstract class RagdollPool {
       return body;
     });
     const joints = joinUp(R, world, bodies, 1);
-    this.dolls.push({ size: 1, rig: PERSON, bodies, joints, loose: false, braced: false, fall: new Fall(), live: false, age: 0, life: LIFE, still: 0, under: new GroundHold(), car: -1, rides: false, prev: new Float32Array(PARTS.length * 7), cur: new Float32Array(PARTS.length * 7), ground: false, settled: false, calm: 0, speed: 0, vel: new Float32Array(3), driven: false, ropes: 0, apart: -1, early: false, stepped: false });
+    this.dolls.push({ size: 1, rig: PERSON, bodies, joints, loose: false, braced: false, fall: new Fall(), live: false, age: 0, life: LIFE, still: 0, under: new GroundHold(), car: -1, rides: false, prev: new Float32Array(PARTS.length * 7), cur: new Float32Array(PARTS.length * 7), ground: false, settled: false, calm: 0, speed: 0, vel: new Float32Array(3), driven: false, ropes: 0, kept: false, apart: -1, early: false, stepped: false });
     if (this.walkerList.length <= s) this.walkerList.push(new Walker());
     this.equipFloor(this.walkerList[s]!);
     this.purses?.build();
@@ -464,10 +466,23 @@ export abstract class RagdollPool {
     if (!d?.live) return false;
     p.set(d.cur[0]!, d.cur[1]!, d.cur[2]!);
     if (v) {
-      const u = d.bodies[0]!.linvel();
-      v.set(u.x, u.y, u.z);
+      // The worker moves its own bodies: this thread's lie unused.
+      if (this.mode === "remote") v.fromArray(d.vel);
+      else {
+        const u = d.bodies[0]!.linvel();
+        v.set(u.x, u.y, u.z);
+      }
     }
     return true;
+  }
+
+  /** The eyes of the driver a crash threw out of car `car`, just before his face as his head is drawn now, into `at` and (a camera's) `turn`: how long (s) he has lain still, -1 while none is about. */
+  eyesOf(car: number, at: THREE.Vector3, turn: THREE.Quaternion): number {
+    const slot = this.dolls.findIndex((doll, s) => doll.live && this.driverOf[s] === car);
+    if (slot < 0) return -1;
+    this.mesh.partPose(slot, 1, at, turn);
+    headToEyes(at, turn);
+    return this.dolls[slot]!.still;
   }
 
   /** Slot `s`'s dummy leaves from where he is, turned as he is, moving at `v` (world) and spinning at none. */
@@ -522,7 +537,7 @@ export abstract class RagdollPool {
     for (let s = slots; s < this.dolls.length; s++) if (this.dolls[s]!.live) this.despawn(s);
   }
 
-  /** The slot a throw takes when none is free: the oldest dummy out that no walker's motors hold up and no rope holds (a roped one only when every other is held up too; slot 0 when all are). */
+  /** The slot a throw takes when none is free: the oldest dummy out that no walker's motors hold up, no rope holds and no replay looks through (such a one only when every other is held up too; slot 0 when all are). */
   private oldestSlot(): number {
     let oldest = 0;
     for (let s = 1; s < this.dolls.length && s < this.capacity; s++) {
@@ -535,6 +550,7 @@ export abstract class RagdollPool {
 
   /** Throw `t`'s dummy into slot `at` (-1: a free slot, else the oldest one's), to lie about `life` sim s (the throw's own `life`, else the pool's), in `dressed` (none: his car's driver's look); returns the slot. */
   spawn(t: Throw, at = -1, life = t.life ?? this.thrownLife, dressed: DriverLook | null = null): number {
+    if (t.kept) for (const doll of this.dolls) doll.kept = false;
     let slot = at >= 0 ? at : this.freeSlot();
     if (slot < 0) slot = this.oldestSlot();
     if (slot >= this.capacity) throw new RangeError(`dummy slot ${slot} is past the pool's capacity of ${this.capacity}`);
@@ -596,6 +612,7 @@ export abstract class RagdollPool {
     d.early = t.seated === true;
     d.stepped = false;
     d.braced = t.loose === true;
+    this.driverOf[slot] = t.loose === true && dressed === null ? t.car : -1;
     d.loose = t.loose === true || onFeet;
     this.buildGround();
     this.holdGround(d.under, t.p.x, t.p.z);
@@ -606,6 +623,7 @@ export abstract class RagdollPool {
     d.still = 0;
     d.car = t.car;
     d.rides = t.rides;
+    d.kept = t.kept === true;
     d.calm = 0;
     d.speed = hypot3(t.v.x, t.v.y, t.v.z);
     d.vel[0] = t.v.x;

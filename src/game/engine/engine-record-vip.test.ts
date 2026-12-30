@@ -254,10 +254,12 @@ describe("given the Konami code typed on the National Mall, the VIP riding with 
       passenger: (car) => void calls.push(`passenger ${car}`),
       strike: () => {},
       ride: () => false,
+      eyes: () => -1,
+      wheelEyes: () => {},
     };
     sim.restart();
     while (sim.step <= clip.ejections[0]!.step) sim.advanceTo(sim.time + 1e-6);
-    new ReelDirector(host)["launch"]({ id: 1, from: "reel", clip, sim, tl: clipTimeline(clip.firstImpact, sim.length, [], []), shots: [] });
+    new ReelDirector(host)["launch"]({ id: 1, from: "reel", clip, sim, tl: clipTimeline(clip.firstImpact, sim.length, [], []), shots: [], thrownAt: [] });
     expect(firstMismatch(calls, ["eject 0", "eject 1", "passenger 0"])).toBeUndefined();
   });
 });

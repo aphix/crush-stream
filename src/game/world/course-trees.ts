@@ -4,10 +4,10 @@ import { mix, unit } from "./scenery-field.ts";
 
 /** What a race course's `tree` props are drawn as. Drawing's only: a placement and its collider never read it, so every look has leaves where that collider's crown stands. */
 
-/** The looks a course without its own `scenery.trees` takes, by the biome a tree stands in: one listed twice comes twice as often. */
+/** The looks a course without its own `scenery.trees` takes, by the biome a tree stands in: one listed twice comes twice as often. Few, since each is a draw of its own. */
 const BIOME_TREES: Readonly<Record<BiomeId, readonly TreeLook[]>> = {
-  [BIOME.city]: ["linden", "linden", "plane", "cherry"],
-  [BIOME.park]: ["linden", "plane", "linden", "birch", "plane"],
+  [BIOME.city]: ["linden", "linden", "plane"],
+  [BIOME.park]: ["linden", "plane"],
   [BIOME.circuit]: ["linden", "plane"],
   [BIOME.dirt]: [PINE_LOOK],
   [BIOME.desert]: [FAN_PALM_LOOK],
@@ -16,6 +16,11 @@ const BIOME_TREES: Readonly<Record<BiomeId, readonly TreeLook[]>> = {
 /** A tree's drawn size against its look's own: from `SIZE_FROM` over `SIZE_SPAN`. */
 const SIZE_FROM = 0.92;
 const SIZE_SPAN = 0.26;
+/** A tree this far (m) behind the wall line stands behind others: its few-triangle form is told from the full one no more. */
+export const BACK_ROWS = 30;
+/** Side (m) of the cells a prop, whole trees too, and a few-triangle tree is drawn in: each look would be a draw in every small cell, which costs more than the few triangles it leaves out. */
+const PROP_CELL = 512;
+const FAR_TREE_CELL = 1024;
 /** A spot's hash reads its place to this share of a metre. */
 const HASH_STEPS = 16;
 
@@ -26,6 +31,16 @@ export type CourseTree = { skin: CourseTreeSkin; yaw: number; scale: number };
 
 export function isCourseTreeSkin(skin: string | null): skin is CourseTreeSkin {
   return skin !== null && skin.startsWith("course-tree:");
+}
+
+/** The side (m) of the draw cells a prop of `skin` is gathered in. */
+export function propCell(skin: string | null): number {
+  return isFarTreeSkin(skin) ? FAR_TREE_CELL : PROP_CELL;
+}
+
+/** Whether `skin` is a tree's few-triangle form, which casts no shadow. */
+export function isFarTreeSkin(skin: string | null): boolean {
+  return isCourseTreeSkin(skin) && skin.endsWith(":far");
 }
 
 /** The tree `p` is drawn as, by a hash of its spot: a look of the course's own `trees`, else of its `biome`'s, `far` in its few-triangle form; null for any other prop and for a tree whose style names a street tree. */

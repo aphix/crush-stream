@@ -31,6 +31,7 @@ import { propContact, sideContact, type PropHits } from "../contact/prop-contact
 import { DERBY_RADIUS } from "../scenes/derby-arena.ts";
 import { DERBY_FREE_PROPS } from "../scenes/derby-ground.ts";
 import type { RaceCommand } from "../match/types.ts";
+import type { WeatherChoice } from "../world/openworld/weather.ts";
 import { OWN_FIELD_SCENES, SOLO_SCENES, type SceneId } from "../scenes/scene-id.ts";
 import { mulberry32 } from "../world/placements.ts";
 import { OPENWORLD_ID } from "../world/openworld/openworld-course.ts";
@@ -365,9 +366,12 @@ export abstract class EngineScenes extends EngineMinigames {
       return;
     }
     if (this.net.client && !CLIENT_RACE_COMMANDS.has(cmd.type)) return;
-    this.race.command(cmd);
+    if (cmd.type === "weather") this.setWeather(cmd.weather);
+    else this.race.command(cmd);
     this.emitHud();
   }
+
+  abstract setWeather(choice: WeatherChoice): void;
 
   /** The results reel's commands (this browser only: true when handled); a command leaving the results stops the reel first. */
   protected abstract reelCommand(cmd: RaceCommand): boolean;
@@ -791,7 +795,7 @@ export abstract class EngineScenes extends EngineMinigames {
     this.view.rim = this.derbyMode ? DERBY_RADIUS : Infinity;
     // The pistons, the doors, the stack, the Lab, the garage and the showcase frame on entering only (`applyScene`): their resets keep the user's view.
     if (!this.showPistons && !this.showDoors && !this.showStack && !this.showLab && !this.showGarage && !this.showShowcase) this.view.frameReset(this.showCompactor, this.live());
-    this.smokeUntil.fill(0);
+    this.smokeLeft.fill(0);
     this.deadSmokeAcc.length = 0;
     this.vaporAt.length = 0;
     this.sparkAt = -10;
@@ -838,11 +842,12 @@ export abstract class EngineScenes extends EngineMinigames {
   private readonly derbyHits: PropHits = {
     knock: () => {},
     fx: (at, n, closing) => {
-      this.debris.burst(at, n, Math.min(48, 10 + closing) * this.fxDensity);
+      this.debris.burst(at, n, Math.min(48, 10 + closing) * this.fxDensity, this.paintNear(at));
       this.sparks.poof(at, n, Math.min(28, 6 + closing * 0.5) * this.fxDensity, Math.min(28, 6 + closing * 0.5));
     },
     wall: (index, i, closing, x, z) => {
       this.noteHit(i, closing);
+      if (this.showLastTen) this.race.recorder.wallHit(i, closing, x, z);
       if (this.audioOn) this.heardSolid(i, closing, x, z, derbyBoxMat(index));
     },
   };
@@ -889,7 +894,7 @@ export abstract class EngineScenes extends EngineMinigames {
   private readonly rigHits: PropHits = {
     knock: (index, _car, vx, _vy, vz) => foldPole(this.poles[index - RIG_POLE_FIRST]!, vx, vz),
     fx: (at, n, closing) => {
-      this.debris.burst(at, n, Math.min(48, 10 + closing) * this.fxDensity);
+      this.debris.burst(at, n, Math.min(48, 10 + closing) * this.fxDensity, this.paintNear(at));
       this.sparks.poof(at, n, Math.min(28, 6 + closing * 0.5) * this.fxDensity, Math.min(28, 6 + closing * 0.5));
     },
     wall: (index, carIndex, closing, x, z, nx, nz) => {

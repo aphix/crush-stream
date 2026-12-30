@@ -17,7 +17,7 @@ import {
   TICKS_PER_GAME_HOUR,
   TICKS_PER_GAME_MINUTE,
 } from "./civilian-constants.ts";
-import { ageOf, markDirty, type CityState } from "./civilian-state.ts";
+import { ageOf, isNamed, markDirty, type CityState } from "./civilian-state.ts";
 import { weekdayOf } from "./civilian-story.ts";
 import { hasTimeBeforeShift, minderAtHome } from "./society-children.ts";
 import { longestWalkOutTicks } from "./society-aisle.ts";
@@ -121,7 +121,8 @@ export const FETCH_STAY_TICKS = DOOR_WAIT_TICKS + FETCH_LEAD_TICKS + DROP_OFF_TI
 function childToFetch(state: CityState, home: number, school: number, tick: number): number {
   const day = dayOf(tick, state.startHour);
   let child = NO_PLACE;
-  for (let other = state.cast.length; other < state.capacity; other++) {
+  for (let other = 0; other < state.capacity; other++) {
+    if (isNamed(state, other)) continue;
     if (intAt(state, other, RESIDENT_INT.home) !== home || intAt(state, other, RESIDENT_INT.place) !== school || intAt(state, other, RESIDENT_INT.alive) === 0) continue;
     const purpose = intAt(state, other, RESIDENT_INT.legPurpose);
     if (purpose === PURPOSE.schoolRun) return NO_PLACE;

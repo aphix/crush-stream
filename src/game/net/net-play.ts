@@ -41,6 +41,7 @@ import {
   HELLO_EVERY, HOLD_EVERY_MS, INPUT_STALE_MS, KEYFRAME_EVERY, LOBBY_S,
   PUBLIC_DERBY_FIELD, RACE_EVERY, REDUNDANT, REFUSED, RESULTS_HOLD, ROOM_NOTICE_MS, SEND_HZ, SLOT_GRACE_MS,
 } from "./net-constants.ts";
+import { writeDrive } from "./drive-wire.ts";
 
 /** The name a player who typed none carries (`RaceDirector.playerName`): the roster shows such a player as "Host" or "Player N" instead. */
 const DEFAULT_NAME = "You";
@@ -526,7 +527,7 @@ export class NetPlay extends NetPlayClient {
       bytesPerSec: this.bytesPerSec,
       public: this.publicKind,
       finding: this.finding,
-      problem: !client ? null : this.refused ? "version" : this.hostLost ? "host-lost" : this.hostHeld ? "host-paused" : this.noHost() ? "no-host" : null,
+      problem: !client ? null : this.refused ? "version" : this.missesHost() ? "host-lost" : this.hostHeld ? "host-paused" : this.noHost() ? "no-host" : null,
       relayError: this.transport?.error ?? null,
       cityKept: this.role === "off" && this.now() - this.cityKeptAt < ROOM_NOTICE_MS,
       unreachable: this.role === "off" && this.now() - this.unreachableAt < ROOM_NOTICE_MS,
@@ -760,6 +761,7 @@ export class NetPlay extends NetPlayClient {
     this.keyframeDue = false;
     s.count = cars.length;
     s.realism = HANDLING.realism;
+    s.weather = this.game.weather();
     s.phase = PHASES.indexOf(this.game.phase());
     s.timeScale = this.game.timeScale();
     ensureFrames(s, cars.length, L);
@@ -792,6 +794,7 @@ export class NetPlay extends NetPlayClient {
     }
     this.w.off = 0;
     writeSnapshot(this.w, s, L);
+    for (let i = 0; i < cars.length; i++) writeDrive(this.w, cars[i]!);
     t.send(this.w.done());
     this.statSnaps++;
     this.statBytes += this.w.off;

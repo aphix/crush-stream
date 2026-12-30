@@ -72,6 +72,8 @@ function overRail(rail: number, over: number, onHand: boolean): ClipSpec {
   }
   const tracks: TrackSpec[] = Array.from(keys, ([channel, pairs]) => track(channel, ...pairs));
   tracks.push({ ...track(CHANNEL.pelvisDrop, ...up), ofFloor: true, onTop: true });
+  // Off the ground a foot follows its shin: turned over its toes as her run left it, it hung into the rail.
+  for (const group of [MAIN, OTHER]) tracks.push(hold(legPart(group, "rolled"), 0));
   if (onHand) {
     const [leaves, on, off, back] = HAND_AT.map((past) => (past + HOP.before) / HOP.pace) as [number, number, number, number];
     tracks.push(track(armPart(MAIN, "hand"), leaves, 0, on, 1, off, 1, back, 0), hold(armPart(MAIN, "handOut"), GRIP_OUT_LEANING));

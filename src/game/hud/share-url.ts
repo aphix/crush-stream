@@ -192,6 +192,8 @@ const BASE_FIELDS = {
   stats: orNull(num(0, STATS_PANEL_LAST, 0, true)),
   // The Track debug view (node indices by surface, checkpoint lines in yellow: `track-debug.ts`).
   tdbg: flag(D.showTrackDebug),
+  // The capture tool: on by itself on a local server only.
+  last10: flag(D.showLastTen),
   // null = the showcase eye is not pinned; else its pose (`showcase-eye.ts`), the `--camera` of `headless-frame.mjs`.
   cam: orNull(list(CAM_RANGES)),
   seed: hex,

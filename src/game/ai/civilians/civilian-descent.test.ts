@@ -12,7 +12,7 @@ import { descentOf, hairOf, toneOf } from "./civilian-descent.ts";
 import { buildFixtureMap } from "./civilian-graph.test-util.ts";
 import { firstNameText, officerName } from "./civilian-names.ts";
 import { runTicks, tickOfHour } from "./civilian-run.test-util.ts";
-import { ageOf, type CityState } from "./civilian-state.ts";
+import { ageOf, isNamed, type CityState } from "./civilian-state.ts";
 import { FRAME, TRAIT, traitOf } from "./civilian-traits.ts";
 import { buildAnswer } from "./civilian-wire.ts";
 import { createCityState } from "./society.ts";
@@ -33,8 +33,9 @@ type Child = { label: string; mother: number; father: number; own: number };
 const isPerson = (state: CityState, resident: number): boolean => intAt(state, resident, RESIDENT_INT.alive) === 1 && intAt(state, resident, RESIDENT_INT.species) === SPECIES.person;
 const descentAt = (state: CityState, resident: number): number => intAt(state, resident, RESIDENT_INT.descent);
 
+/** Everybody but the cast; once one of them is gone, somebody else is in her row. */
 function generatedPeople(state: CityState): number[] {
-  return Array.from({ length: state.capacity - state.cast.length }, (_, at) => state.cast.length + at).filter((resident) => isPerson(state, resident));
+  return Array.from({ length: state.capacity }, (_, resident) => resident).filter((resident) => isPerson(state, resident) && !isNamed(state, resident));
 }
 
 /** The children `seed`'s city begins with, the named ones too; a mother who has no partner's child takes after her alone. */

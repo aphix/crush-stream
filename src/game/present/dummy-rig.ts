@@ -49,7 +49,9 @@ export const DRESS_SHOES = 16384;
 export const POLICE = 32768;
 /** A man's tie under his suit's collar. */
 export const TIED = 131072;
-export const OPTIONAL = WHISKERS | CAPPED | TIED | UNIFORM | BARE | SHADES | SHORT_SLEEVES | LONG_SLEEVES | BELTED | SNEAKERS | HEELS | SUITED | DRESS_SHOES | POLICE;
+/** A cap's peak and badge; a cap without them is a knitted one. */
+export const PEAKED = 262144;
+export const OPTIONAL = WHISKERS | CAPPED | PEAKED | TIED | UNIFORM | BARE | SHADES | SHORT_SLEEVES | LONG_SLEEVES | BELTED | SNEAKERS | HEELS | SUITED | DRESS_SHOES | POLICE;
 export const EVERY_BUILD = BUILD.MAN | BUILD.WOMAN | BUILD.PORTLY | BUILD.GIRL;
 
 /** Whether a vertex of `kinds` is drawn on a slot with `flags`: `dollShown` in the shader, line for line. */

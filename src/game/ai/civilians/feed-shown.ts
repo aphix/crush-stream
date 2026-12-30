@@ -149,6 +149,21 @@ export const LOG_SHOWN: Readonly<Record<Exclude<keyof typeof LOG_EVENTS, "none">
   ateFromBin: { ...act("pickUp"), signs: [raise("tippedBin", "there")] },
   sentAway: { signs: [{ ...raise("freeHer"), ...HERS }, { ...raise("freeHim"), ...HIS }] },
   cameBack: { signs: [raise("welcomeBanner")] },
+  teaches: act("talk"),
+  learns: act("talk"),
+  toldAlone: { signs: [raise("balloons")] },
+  handedOn: { signs: [raise("lawnChair"), raise("flowerBed")] },
+  tookOver: { signs: [raise("balloons"), { ...raise("party"), ...SOCIABLE }] },
+  tookUp: { signs: [raise("balloons")] },
+  carriedOn: { signs: [raise("candles")] },
+  youngOne: { signs: [raise("candles")] },
+  heardShow: { signs: [raise("onAir", "radio")] },
+  hungBanner: { signs: [raise("keepRadio")] },
+  pulledPlug: { signs: [raise("darkMast", "radio")] },
+  wasCutOff: { signs: [raise("darkMast", "radio")] },
+  warnedRadio: act("talk"),
+  laidLow: { signs: [raise("darkMast", "radio"), raise("blinds")] },
+  radioFined: { signs: [raise("policeNotice", "radio"), raise("darkMast", "radio")] },
 };
 
 /** What each walk leaves to be seen; most are seen as the act at their end (`none` is only walking, which shows nothing). */
@@ -214,4 +229,9 @@ export const WALK_SHOWN: Readonly<Record<keyof typeof NEEDS | keyof typeof PURPO
   binFood: act("pickUp"),
   sentAway: act("idle"),
   service: act("sit"),
+  midnightShow: act("sit"),
+  benchWork: act("door"),
+  petition: { ...act("talk"), signs: [raise("petition", "there")] },
+  pullPlug: act("idle"),
+  warnRadio: act("talk"),
 };

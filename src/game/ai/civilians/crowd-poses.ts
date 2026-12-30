@@ -60,15 +60,23 @@ export type CrowdPoses = {
 };
 
 /** What the drawing of an animal reads: the crowd's own rows have it, and the dogs that are no residents. */
-export type AnimalPoses = Pick<CrowdPoses, "count" | "x" | "z" | "yaw" | "speed" | "stride" | "shown" | "look" | "activityClock" | "feetY" | "lying">;
+export type AnimalPoses = Pick<CrowdPoses, "count" | "x" | "z" | "yaw" | "speed" | "stride" | "shown" | "look" | "activityClock" | "feetY" | "lying" | "age">;
 
 /** How big a cat (4.5 kg) or a medium dog (20 kg) is to a grown-up, by `SPECIES` (0 for a person, whose age says): its weight is the cube of it of his. */
 export const SIZE_OF_SPECIES = Float32Array.from([0, 4.5, 20], (kg) => Math.cbrt(kg / FIGURE_KG));
 
-/** How big whoever row `row` is is to a grown-up: a person by her age, an animal by its kind. Her body, and where a car, a fist, a bullet or the hook meets it, is as much smaller. */
+/** A kitten or a puppy in its first year, and in its second: this share of a grown one's size. */
+const YOUNG_SIZE = [0.55, 0.8] as const;
+
+/** How big a cat or a dog of `age` years is to a grown one of its kind. */
+export function growthOf(age: number): number {
+  return YOUNG_SIZE[age] ?? 1;
+}
+
+/** How big whoever row `row` is is to a grown-up: a person by her age, an animal by its kind and age. Her body, and where a car, a fist, a bullet or the hook meets it, is as much smaller. */
 export function sizeOf(poses: Pick<CrowdPoses, "age" | "look">, row: number): number {
   const species = poses.look[row]! >>> LOOK.speciesShift;
-  return species === SPECIES.person ? STATURE_OF_AGE[poses.age[row]!]! : SIZE_OF_SPECIES[species]!;
+  return species === SPECIES.person ? STATURE_OF_AGE[poses.age[row]!]! : SIZE_OF_SPECIES[species]! * growthOf(poses.age[row]!);
 }
 
 /** Where a chest is by `SPECIES`, over the size: a person's, and the middle of a cat's (0.24 m) and a dog's (0.4 m) trunk (`RIGS`). */
