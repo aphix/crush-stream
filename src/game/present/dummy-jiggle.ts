@@ -13,18 +13,18 @@ import { BUILD, FLAGS_AT, LEFT_ARM, LEFT_LEG, ORBS_AT, PERSON_AT, ROLE, ROW_TEXE
 
 /** A spring's undamped rate (Hz) and damping ratio. */
 type Spring = { readonly hz: number; readonly damping: number };
-/** Flesh is firm, a bust firmer than a belly: a knock is one short wave, its swing back a sixth of it. Hair and cloth hang. */
-const FIRM: Spring = { hz: 5, damping: 0.5 };
+/** A bust swings about as often as a walk steps (1.3 to 1.9 a second), so every stride carries it on, and comes to rest after one clear swing back; a belly is firmer. Hair and cloth hang. */
+const BOUNCE: Spring = { hz: 1.8, damping: 0.34 };
 const FLESH: Spring = { hz: 4, damping: 0.5 };
 const HANGING: Spring = { hz: 1.4, damping: 0.32 };
-const SPRINGS = [FIRM, FLESH, HANGING] as const;
+const SPRINGS = [BOUNCE, FLESH, HANGING] as const;
 
 /** Where a particle rides the torso (m, rest), its spring, the most it moves a vertex (m), the lag nothing shows of (m: a calm walk's), the air's pull (1/m), the shares of a lag shown up, down and ahead, and how much farther than its reach a strand that wholly turns over goes (0: it cannot). */
 type Site = { readonly at: readonly [number, number, number]; readonly spring: number; readonly reach: number; readonly dead: number; readonly drag: number; readonly up: number; readonly down: number; readonly ahead: number; readonly over: number };
 /** Flesh hangs from above, and slides over the body more than it stands out of it, so what is under the skin keeps its volume. Cloth and hair do not stretch. */
 const SOFT = { drag: 0, up: 0.5, down: 1, ahead: 0.25, over: 0 } as const;
 const LOOSE = { spring: SPRINGS.indexOf(HANGING), up: 1, down: 0.15, ahead: 1 } as const;
-const ORB = { ...SOFT, spring: SPRINGS.indexOf(FIRM), reach: 0.022, dead: 0.003 } as const;
+const ORB = { ...SOFT, up: 0.55, ahead: 0.55, spring: SPRINGS.indexOf(BOUNCE), reach: 0.05, dead: 0.001 } as const;
 const ORB_Z = (BUST.wall + BUST.tip) / 2;
 /** A jacket is buttoned: its skirt goes ahead and back by this share, so it stays on who leans into a run. */
 const BUTTONED = 0.75;
@@ -46,6 +46,13 @@ const REST_SPEED = 1e-3;
 const SPEED_SMOOTH = 0.04;
 /** An anchor faster than this (m/s) was put somewhere else: its particle starts anew there. */
 const PUT_ELSEWHERE = 150;
+/** Her breasts lie against each other: however hard she is shaken they come no nearer than this (m) to where they stand. */
+const PRESSED = 0.004;
+/** A torso that turns this fast (rad/s, averaged over `SPIN_SMOOTH` s) begins to pull its flesh taut, and has at the second: it then shows this much less of its lag. */
+const SPIN_FROM = 6;
+const SPIN_FULL = 14;
+const TAUT = 0.6;
+const SPIN_SMOOTH = 0.08;
 /** The share of the belly's lag an adult of the usual weight shows, against a heavy one's all. */
 const SLIM_SHARE = 0.12;
 /** All of it shows this near the eye (m, through a lens of `USUAL_LENS`) and nothing past the second: the full bodies end there. */
@@ -91,6 +98,9 @@ const _rest = new THREE.Vector3();
 const _off = new THREE.Vector3();
 const _swing = new THREE.Vector3();
 const _lag = new THREE.Vector3();
+const _turn = new THREE.Quaternion();
+/** What each site of the slot being stepped shows. */
+const _shown = Array.from({ length: SITES }, () => new THREE.Vector3());
 
 /** A slot's particles are placed where they rest at its first step and learn the body's speed at its second: nobody comes into view with a jerk, or with hair that has yet to fall. */
 const START = { unplaced: 0, placed: 1, moving: 2 } as const;
@@ -104,11 +114,15 @@ export class SoftSprings {
   private readonly anchors: Float32Array;
   private readonly calms: Float32Array;
   private readonly started: Uint8Array;
+  /** Per slot: the torso's last turn (a quaternion) and how fast it turns (rad/s, averaged). */
+  private readonly turns: Float32Array;
+  private readonly spins: Float32Array;
   /** Per slot and site: the share of its lag whoever is in the slot shows; 0: no such part. */
   private readonly gains: Float32Array;
   private readonly factors = new Float64Array(SPRINGS.length * FACTORS);
   private dt = 0;
   private calming = 0;
+  private spinning = 0;
 
   constructor(slots: number) {
     this.lags = new Float32Array(slots * SITES * 3);
@@ -116,6 +130,8 @@ export class SoftSprings {
     this.anchors = new Float32Array(slots * SITES * 3);
     this.calms = new Float32Array(slots * SITES * 3);
     this.started = new Uint8Array(slots);
+    this.turns = new Float32Array(slots * 4);
+    this.spins = new Float32Array(slots);
     this.gains = new Float32Array(slots * SITES);
   }
 
@@ -150,6 +166,7 @@ export class SoftSprings {
     if (dt === this.dt) return;
     this.dt = dt;
     this.calming = 1 - Math.exp(-dt / SPEED_SMOOTH);
+    this.spinning = 1 - Math.exp(-dt / SPIN_SMOOTH);
     for (let k = 0; k < SPRINGS.length; k++) {
       const omega = 2 * Math.PI * SPRINGS[k]!.hz;
       const decay = SPRINGS[k]!.damping * omega;
@@ -176,7 +193,7 @@ export class SoftSprings {
     _back.copy(_q).conjugate();
     const start = this.started[s]!;
     this.started[s] = Math.min(START.moving, start + 1);
-    let changed = false;
+    const loose = 1 - TAUT * smooth(SPIN_FROM, SPIN_FULL, this.spinOf(s, start === START.unplaced));
     for (let site = 0; site < SITES; site++) {
       const gain = this.gains[s * SITES + site]!;
       if (gain === 0) continue;
@@ -195,12 +212,27 @@ export class SoftSprings {
         if (start === START.placed) store3f(this.calms, o, _speed);
         this.swing(o, kind, outdoors);
       }
-      showLag(kind, gain * shown);
+      showLag(kind, kind.drag > 0 ? gain * shown : gain * shown * loose);
+      _shown[site]!.copy(_lag);
+    }
+    if (this.gains[s * SITES + SITE.LEFT_BUST]! > 0) pressApart(_shown[SITE.LEFT_BUST]!, _shown[SITE.RIGHT_BUST]!);
+    let changed = false;
+    for (let site = 0; site < SITES; site++) {
+      if (this.gains[s * SITES + site] === 0) continue;
+      const lag = _shown[site]!;
       const at = (s * ROW_TEXELS + ORBS_AT + site) * 4;
-      changed ||= rows[at] !== Math.fround(_lag.x) || rows[at + 1] !== Math.fround(_lag.y) || rows[at + 2] !== Math.fround(_lag.z);
-      store3f(rows, at, _lag);
+      changed ||= rows[at] !== Math.fround(lag.x) || rows[at + 1] !== Math.fround(lag.y) || rows[at + 2] !== Math.fround(lag.z);
+      store3f(rows, at, lag);
     }
     return changed;
+  }
+
+  /** How fast slot `s`'s torso turns (rad/s, averaged), its turn now in `_q`; `first`: it was not seen before. */
+  private spinOf(s: number, first: boolean): number {
+    const rate = first ? 0 : (2 * Math.acos(Math.min(1, Math.abs(_turn.fromArray(this.turns, s * 4).dot(_q))))) / this.dt;
+    this.spins[s] = first ? 0 : this.spins[s]! + (rate - this.spins[s]!) * this.spinning;
+    _q.toArray(this.turns, s * 4);
+    return this.spins[s]!;
   }
 
   /** The particle at float `o` put where it hangs still, its body's speed not known yet: its lag (world), into `_lag`. */
@@ -270,6 +302,15 @@ function showLag({ reach, dead, up, down, ahead, over }: Site, share: number): v
   if (_lag.y > 0) _lag.y += (over * _lag.y * _lag.y) / reach;
 }
 
+/** Her two orbs' lags (torso frame) pushed apart as they close on each other: the nearer, the harder, never past `PRESSED`. */
+function pressApart(left: THREE.Vector3, right: THREE.Vector3): void {
+  const closing = left.x - right.x;
+  if (closing <= 0) return;
+  const push = (closing - closing / Math.sqrt(1 + (closing / PRESSED) ** 2)) / 2;
+  left.x -= push;
+  right.x += push;
+}
+
 /** Long hair is still at this height (m, rest) and wholly loose at the second; a jacket's skirt likewise. */
 const HAIR_FALLS = [1.7, 1.45] as const;
 const HEM_FALLS = [0.97, 0.76] as const;
@@ -286,7 +327,7 @@ function bellyShare(x: number, y: number, z: number): number {
 }
 
 /** The orb's footprint on the chest: full share inside this share of `BUST.r`, none past it: the dome moves as one mass and eases only near its base. */
-const FULL_WITHIN = 0.7;
+const FULL_WITHIN = 0.5;
 /** The weight eases in over this share of the dome's projection off the chest wall (not peaked at the apex). */
 const CHEST_EASE = 0.3;
 

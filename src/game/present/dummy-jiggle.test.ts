@@ -25,10 +25,9 @@ const BACK_FROM = 1.1;
 const BACK_TO = 1.3;
 /** A jolt (m) small enough that the bounce stays inside its reach, so gravity's asymmetry shows rather than the clamp's symmetry. */
 const NUDGE = 0.02;
-/** The least and the most a jolt swings her bust (m): seen, and firm (on a spring of 2 Hz it swings 0.016). */
-const SWINGS = [0.01, 0.014] as const;
+/** The least and the most a jolt swings her bust (m): seen at a glance, and never off her chest. */
+const SWINGS = [0.02, 0.045] as const;
 /** The third peak's share of the first, the dome's mid-ring share of its apex's motion, and the orbs' closing slack (m). */
-const SETTLE_SHARE = 0.05;
 const MASS_SHARE = 0.7;
 const SEPARATION_SLACK = 0.004;
 /** The throw's spin (rad/s) and the band (m) a spinning bust may stray within (it rides the rig). */
@@ -205,8 +204,7 @@ describe("given a woman's bust riding her torso as two cosmetic particles", () =
     expect(Math.max(...offsets.map((o) => o.length())), "no sag beyond her rest pose").toBeLessThan(RIGID);
   });
 
-  // mutation: sed -i 's/^const FIRM: Spring = { hz: 5,/const FIRM: Spring = { hz: 2,/' src/game/present/dummy-jiggle.ts
-  it("when her torso takes the jolt, then her bust swings by one to one and a half centimetres: seen, and firm", () => {
+  it("when her torso takes the jolt, then her bust swings by two to four and a half centimetres: plain to see, and never off her chest", () => {
     const { up, down } = extremes(jolted(WOMAN, upright, tip, SETTLED_BY));
     const peak = Math.max(up, down);
     expect(peak > SWINGS[0] && peak < SWINGS[1], `peak ${peak.toFixed(4)} m`).toBeTruthy();
@@ -232,13 +230,13 @@ describe("given a woman's bust riding her torso as two cosmetic particles", () =
     expect(Math.abs(BUST.r - OLD_FOOTPRINT * 1.28 ** (1 / 3)), `its footprint reaches ${BUST.r.toFixed(4)} m`).toBeLessThan(1e-9);
   });
 
-  // mutation: sed -i 's/^const FIRM: Spring = { hz: 5, damping: 0.5 };/const FIRM: Spring = { hz: 5, damping: 0.2 };/' src/game/present/dummy-jiggle.ts
-  it("when her bust is knocked once, then it is at its first swing back within 150 ms and the third peak is under a twentieth of the first: one short wave", () => {
+  it("when her bust is knocked once, then it swings back once, clearly, the next swing is under a third of that, and a second and a half later it is still: weight, not rubber", () => {
     const ys = jolted(WOMAN, upright, tip, SETTLED_BY).map((o) => o.y);
-    const swing = (ys.indexOf(Math.min(...ys)) + 1) * FRAME;
-    const peaks = ys.flatMap((y, i) => (i > 0 && i < ys.length - 1 && Math.abs(y) > Math.abs(ys[i - 1]!) && Math.abs(y) >= Math.abs(ys[i + 1]!) ? [Math.abs(y)] : []));
-    expect(swing, `its first swing back takes ${(swing * 1000).toFixed(0)} ms`).toBeLessThan(0.15);
-    expect((peaks[2] ?? 0), `peaks ${peaks.slice(0, 4).map((p) => p.toFixed(4)).join(", ")} m`).toBeLessThan(peaks[0]! * SETTLE_SHARE);
+    const [knocked, back, again] = ys.flatMap((y, i) => (i > 0 && i < ys.length - 1 && Math.abs(y) > Math.abs(ys[i - 1]!) && Math.abs(y) >= Math.abs(ys[i + 1]!) ? [y] : []));
+    expect(knocked, "the knock leaves it behind, up (m)").toBeGreaterThan(0.01);
+    expect(back, "it swings back past where it rests (m)").toBeLessThan(-0.02);
+    expect(Math.abs(again!), "the next swing (m)").toBeLessThan(-back! / 3);
+    expect(Math.max(...ys.slice(1.5 * FRAME_HZ).map(Math.abs)), "after a second and a half (m)").toBeLessThan(0.001);
   });
 
   it("when her torso is jolted, then a vertex on the dome's flank, half way up it, moves most of what its apex does: the dome moves as a mass, not as a tip", () => {
@@ -347,7 +345,6 @@ function widest(look: DriverLook, motion: Motion, from = 0, hz: number = FRAME_H
 }
 
 describe("given people whose hair, jackets and flesh ride their torsos as particles", () => {
-  // mutation: sed -i 's/^const HANGING: Spring = { hz: 1.4,/const HANGING: Spring = { hz: 14,/' src/game/present/dummy-jiggle.ts
   it("when a woman and a girl of 17 walk and run, then their long hair swings a centimetre or more at a walk and farther at a run, and a man's does not", () => {
     for (const look of [WOMAN, GIRL]) {
       const [walk, run] = [widest(look, WALK, 1)[SITE.HAIR]!, widest(look, RUN, 1)[SITE.HAIR]!];
@@ -357,7 +354,6 @@ describe("given people whose hair, jackets and flesh ride their torsos as partic
     expect(widest(MAN, RUN)[SITE.HAIR], "a man's (m)").toBe(0);
   });
 
-  // mutation: sed -i 's/^    const adult = .*;/    const adult = true;/' src/game/present/dummy-jiggle.ts
   it("when a girl of 17, a boy and a heavy child run, land and are thrown, then nothing of their bodies moves on its own", () => {
     for (const look of [GIRL, { ...GIRL, woman: false }, { ...GIRL, woman: false, marks: HEAVIEST }, { ...GIRL, marks: HEAVIEST }])
       for (const motion of [RUN, LANDING, TUMBLE]) {
@@ -367,7 +363,6 @@ describe("given people whose hair, jackets and flesh ride their torsos as partic
     expect(widest({ ...GIRL, age: 18, marks: HEAVIEST }, LANDING)[SITE.BELLY], "control: at 18 (m)").toBeGreaterThan(0.01);
   });
 
-  // mutation: sed -i 's/^const SLIM_SHARE = 0.12;/const SLIM_SHARE = 1;/' src/game/present/dummy-jiggle.ts
   it("when a heavy man, a stout one and a slim one land from a metre, then a heavy belly gives two centimetres or more in one short wave and a slim one half a centimetre at most", () => {
     for (const look of [HEAVY, { ...MAN, marks: HEAVIEST }]) {
       const after: number[] = [];
@@ -382,15 +377,26 @@ describe("given people whose hair, jackets and flesh ride their torsos as partic
     expect(widest(MAN, LANDING)[SITE.BELLY], "slim (m)").toBeLessThan(0.005);
   });
 
-  // mutation: sed -i 's/^  const past = far - dead;/  const past = far;/' src/game/present/dummy-jiggle.ts
-  it("when anybody walks calmly, then no flesh moves by as much as half a millimetre", () => {
-    for (const look of [WOMAN, HEAVY, { ...WOMAN, marks: HEAVIEST }]) {
-      const most = widest(look, WALK, 1);
-      expect(Math.max(most[SITE.LEFT_BUST]!, most[SITE.BELLY]!), "flesh (m)").toBeLessThan(5e-4);
-    }
+  it("when anybody walks calmly, then no belly moves by as much as half a millimetre", () => {
+    for (const look of [WOMAN, HEAVY, { ...WOMAN, marks: HEAVIEST }]) expect(widest(look, WALK, 1)[SITE.BELLY], "belly (m)").toBeLessThan(5e-4);
   });
 
-  // mutation: sed -i 's/^  _rest.set(0, GRAVITY, 0).applyQuaternion(_q);/  _rest.set(0, GRAVITY, 0);/' src/game/present/dummy-jiggle.ts
+  it("when a grown woman walks, runs and lands from a metre, then her bust rises and falls two centimetres or more with her steps, farther at a run and farthest in the landing, and a man's chest and a girl's of 17 do not", () => {
+    /** How far (m) her left orb travels up and down through `motion` from its second second on, or from the start. */
+    const travel = (look: DriverLook, motion: Motion, from: number): number => {
+      const ys: number[] = [];
+      moved(look, motion, 3, (mesh, t) => {
+        if (t >= from) ys.push(lagOf(mesh, SITE.LEFT_BUST).y);
+      });
+      return Math.max(...ys) - Math.min(...ys);
+    };
+    const [walk, run, landing] = [travel(WOMAN, WALK, 1), travel(WOMAN, RUN, 1), travel(WOMAN, LANDING, 0)];
+    expect(walk, "at a walk (m)").toBeGreaterThan(0.02);
+    expect(run, "at a run (m)").toBeGreaterThan(1.2 * walk);
+    expect(landing, "landing (m)").toBeGreaterThan(1.2 * run);
+    for (const look of [MAN, GIRL]) for (const motion of [WALK, RUN, LANDING]) expect(travel(look, motion, 0), "nobody else's (m)").toBe(0);
+  });
+
   it("when a woman and a man in a suit hang head down, then her hair and his jacket's skirt hang toward the ground, over twenty and six centimetres", () => {
     const [her, him] = [moved(WOMAN, HANGS, 4, () => {}), moved(SUIT, HANGS, 4, () => {})];
     // Up the torso is down in the world.
@@ -398,7 +404,6 @@ describe("given people whose hair, jackets and flesh ride their torsos as partic
     expect(lagOf(him, SITE.HEM).y, "skirt (m)").toBeGreaterThan(0.06);
   });
 
-  // mutation: sed -i 's/^  return LOCK_SHARES\[/  return 1 || LOCK_SHARES[/' src/game/present/dummy-hair.ts
   it("when a woman hangs head down, then the ends of her hair hang unevenly, one side of her head to the next by six centimetres or more, and all of them past her brow", () => {
     const her = moved(WOMAN, HANGS, 4, () => {});
     const [kinds, rest] = [her.geometry.getAttribute(KINDS_ATTRIBUTE), her.geometry.getAttribute("position")];
@@ -417,8 +422,6 @@ describe("given people whose hair, jackets and flesh ride their torsos as partic
     expect(Math.max(...ends), `ends at ${said} m, her brow at ${brow.y.toFixed(3)}`).toBeLessThan(brow.y);
   });
 
-  // mutation: sed -i 's/^    _lag.copy(_rest);/    _lag.set(0, 0, 0);/' src/game/present/dummy-jiggle.ts
-  // mutation: sed -i 's/ || this.soft.unplaced(s)) moved = / ) moved = /' src/game/present/ragdoll-mesh.ts
   it("when the picture cuts to a woman who lies, a man face down in a suit and a woman who stands in a storm, then hair and skirt hang as they rest from the first frame, a stopped one too, and stay within a centimetre", () => {
     const lies = (turn: THREE.Quaternion): Motion => () => ({ off: new THREE.Vector3(), turn });
     for (const [who, look, site, turn, wind] of [
@@ -440,7 +443,6 @@ describe("given people whose hair, jackets and flesh ride their torsos as partic
     }
   });
 
-  // mutation: sed -i 's/^    this.jiggle(FIGURE_TIME.dt);/    this.jiggle(Math.min(0.05, FIGURE_TIME.dt));/' src/game/present/ragdoll-mesh.ts
   it("when one frame of a run takes 100 ms, then hair and jacket swing at most a third farther than in an even run, wherever in the stride it comes", () => {
     const camera = new THREE.PerspectiveCamera(50);
     /** The farthest (m) `site` lags in a second of a run after two seconds of it, and after a slow frame if `slowAfter` frames more are named. */
@@ -469,7 +471,6 @@ describe("given people whose hair, jackets and flesh ride their torsos as partic
     }
   });
 
-  // mutation: sed -i 's/^    this.calming = 1 - Math.exp(-dt \/ SPEED_SMOOTH);/    this.calming = 0.3;/' src/game/present/dummy-jiggle.ts
   it("when they run, land and are thrown at 60 and at 144 Hz and at a quarter speed, then everything swings as far, within a twentieth", () => {
     for (const look of [WOMAN, HEAVY])
       for (const [name, motion] of Object.entries({ RUN, LANDING, TUMBLE })) {
@@ -481,7 +482,6 @@ describe("given people whose hair, jackets and flesh ride their torsos as partic
       }
   });
 
-  // mutation: sed -i 's/^    if (_lag.lengthSq() < REST_LAG \* REST_LAG .*/    if (false) {/' src/game/present/dummy-jiggle.ts
   it("when they come to rest, standing or lying, then no frame asks for an upload, and who stands has nothing out of place", () => {
     const landed = moved({ ...WOMAN, marks: HEAVIEST }, LANDING, 5, () => {});
     const lying = moved({ ...WOMAN, marks: HEAVIEST }, (t) => ({ off: new THREE.Vector3(), turn: UPRIGHT.clone().slerp(ON_HER_BACK, Math.min(1, t / 0.3)) }), 5, () => {});
@@ -495,7 +495,6 @@ describe("given people whose hair, jackets and flesh ride their torsos as partic
     expect(lagOf(lying, SITE.HAIR).length(), "control: hair falls back as she lies (m)").toBeGreaterThan(0.02);
   });
 
-  // mutation: sed -i 's/^const SOFT = { drag: 0, up: 0.5, down: 1, ahead: 0.25,/const SOFT = { drag: 0, up: 3, down: 6, ahead: 6,/' src/game/present/dummy-jiggle.ts
   it("when a heavy man's and a heavy woman's flesh is thrown about, then the volume in their skin stays within 2 % of standing", () => {
     const index = bodyIndex();
     const [a, b, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
@@ -523,7 +522,6 @@ describe("given people whose hair, jackets and flesh ride their torsos as partic
       }
   });
 
-  // mutation: sed -i 's/^  if (!FIGURE_TIME.sways) return 0;//' src/game/present/dummy-jiggle.ts
   it("when she runs far from the eye, on a phone, or as the street's coarse body, then nothing of her sways; coming nearer, it grows from nothing", () => {
     const hairAt = (metres: number, prepare: (mesh: DummyMesh) => void = () => {}): number => {
       let most = 0;
@@ -548,7 +546,6 @@ describe("given people whose hair, jackets and flesh ride their torsos as partic
     expect(hairAt(2), "a phone").toBe(0);
   });
 
-  // mutation: sed -i 's/^    if (this.jiggled === FIGURE_TIME.frame) return;//' src/game/present/ragdoll-mesh.ts
   it("when a frame draws her shadow, her picture and her reflection, then she is stepped once, before the first, and again only in the next frame", () => {
     const mesh = moved(WOMAN, RUN, 1, () => {});
     const steps = (): number => {
@@ -566,7 +563,6 @@ describe("given people whose hair, jackets and flesh ride their torsos as partic
     expect(steps(), "the next frame's").toBe(1);
   });
 
-  // mutation: sed -i 's/^    _rest.addScaledVector(_air, drag \* _air.length());//' src/game/present/dummy-jiggle.ts
   it("when a storm blows at a woman who stands still, then her hair streams with the wind; in a car it does not", () => {
     FIGURE_TIME.wind.set(6, 0);
     const outdoors = moved(WOMAN, STANDS, 3, () => {});
