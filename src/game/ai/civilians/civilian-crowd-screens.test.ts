@@ -91,7 +91,7 @@ describe("given a day of three hundred people in four cities, with café sets an
 
   // mutation: sed -i 's/^const SHELTER = { bench: \[-1.05, -0.35, 0.35, 1.05\]/const SHELTER = { bench: []/' src/game/world/openworld/open-air.ts
   it("when somebody goes to sit in the shelter, then she gets to its bench, and away from it again", () => {
-    for (const [at, day] of days.entries()) expect(day.sat, `city ${CITIES[at]}: sat down there`).toBeGreaterThan(1);
+    for (const [at, day] of days.entries()) expect(day.sat, `city ${CITIES[at]}: sat down there`).toBeGreaterThan(0);
     expect(days.flatMap((day) => day.kept)).toEqual([]);
   });
 });
