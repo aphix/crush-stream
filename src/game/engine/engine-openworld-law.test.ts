@@ -11,7 +11,9 @@ import { OpenWorldDirector, type OpenWorldPorts } from "./engine-openworld.ts";
 import { GRACE_SECONDS } from "./engine-openworld-grace.ts";
 import { idleOpenWorldPorts } from "./openworld-cull-ports.test-util.ts";
 import { CASE_PHASE, SUBJECT_MODE } from "../ai/openworld-crime/case-table.ts";
-import { FOOT_COP_COUNT } from "../ai/openworld-crime/crime-constants.ts";
+import { COP_PHONE_SECONDS, FOOT_COP_COUNT } from "../ai/openworld-crime/crime-constants.ts";
+import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
+import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
 import { blankStrike, stood } from "../scenes/figure-strike.ts";
 import { CrowdGaze } from "../present/civilian-gaze.ts";
 import { MEDICS } from "./engine-openworld-medics.ts";
@@ -147,6 +149,64 @@ describe("given the open world's director", () => {
     director.step(FRAME_SECONDS);
     expect(foot.table.mode[slot], "let go").toBe(SUBJECT_MODE.free);
     expect(crowd.poses.shown[civilian], "not drawn standing where she was run down").toBe(0);
+  });
+});
+
+describe("given a car that stands where it does not belong, 20 m from a cop on his beat", () => {
+  const CAR = { x: 20, z: 0 } as const;
+  const FAR = 5000;
+
+  /** Cop 0 at the origin and every other far off; `walled`: a house stands before the car. */
+  function beat(walled = false) {
+    const { director } = directorWith({ traffic: idleTrafficPorts(), law: { ...idleLawPorts(), lineOfSight: () => !walled } });
+    director.step(FRAME_SECONDS);
+    const law = director["law"]!;
+    const { foot, copPoses } = law["scene"];
+    for (let cop = 0; cop < FOOT_COP_COUNT; cop++) foot.walkers.place(cop, cop === 0 ? 0 : FAR, 0);
+    return { director, law, foot, copPoses };
+  }
+
+  // mutation: sed -i 's/^    foot.cops.phone(cop, foot.seconds);//' src/game/engine/engine-openworld-law.ts
+  it("when he has it in plain sight, then he reports it and is seen on the phone for a few seconds", () => {
+    const { director, law, copPoses } = beat();
+    expect(law.reportsStray(CAR.x, CAR.z), "reported").toBe(true);
+    for (let frame = 0; frame < 20; frame++) director.step(FRAME_SECONDS);
+    expect(copPoses.activity[0], "on the phone").toBe(ACTIVITY.phoneCall);
+    for (let second = 0; second < COP_PHONE_SECONDS + 1; second += FRAME_SECONDS) director.step(FRAME_SECONDS);
+    expect(copPoses.activity[0], "and off it again").toBe(ACTIVITY.none);
+  });
+
+  // mutation: sed -i 's/ || !this.sees(cop, x, z)) continue;/) continue;/' src/game/ai/openworld-crime/foot-law.ts
+  it("when a house stands between them, then he does not", () => {
+    expect(beat(true).law.reportsStray(CAR.x, CAR.z)).toBe(false);
+    expect(beat().law.reportsStray(CAR.x, CAR.z), "control: with none he does").toBe(true);
+  });
+
+  // mutation: sed -i 's/^      if (this.cops.mode\[cop\] !== COP_MODE.patrol || this.cops.caseOf\[cop\] !== -1) continue;$//' src/game/ai/openworld-crime/foot-law.ts
+  it("when he is after somebody, or lies knocked down, then he does not", () => {
+    const { law, foot } = beat();
+    foot.cops.assign(0, 0);
+    expect(law.reportsStray(CAR.x, CAR.z), "after somebody").toBe(false);
+    foot.cops.release(0);
+    expect(law.reportsStray(CAR.x, CAR.z), "control: free again").toBe(true);
+    foot.cops.knockDown(0, FAR);
+    expect(law.reportsStray(CAR.x, CAR.z), "knocked down").toBe(false);
+  });
+
+  // mutation: sed -i 's/traffic.ambulanceState() === AMBULANCE.loading) return false;/false) return false;/' src/game/engine/engine-openworld.ts
+  it("when the ambulance drives by with no cop about, then its crew report it, but not while they see to somebody", () => {
+    const { director, foot } = beat();
+    foot.walkers.place(0, FAR, 0);
+    const traffic = director["traffic"]!;
+    expect(director["ambulancePasses"](CAR.x, CAR.z), "none is out").toBe(false);
+    expect(traffic.callAmbulance(CAR.x, CAR.z, 0), "control: one is sent").toBe(true);
+    const ambulance = traffic.snaps[traffic.ambulanceCar()]!;
+    ambulance.x = CAR.x + 10;
+    ambulance.z = CAR.z;
+    ambulance.alive = true;
+    expect(director["ambulancePasses"](CAR.x, CAR.z), "on its way").toBe(true);
+    traffic["ambulance"].state = AMBULANCE.loading;
+    expect(director["ambulancePasses"](CAR.x, CAR.z), "seeing to somebody").toBe(false);
   });
 });
 

@@ -1,4 +1,5 @@
 import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS, isHop, isSittingOrRising } from "../ai/civilians/civilian-activity.ts";
+import { STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
 import { atTable, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { detCos, detSin } from "../kernel/physics-core.js";
 import { PREFABS } from "../world/catalog.ts";
@@ -101,6 +102,7 @@ const pose: ActivityPose = {
   turnLeft: 0,
   stride: 0,
   speed: 0,
+  size: 1,
   activity: 0,
   clock: 0,
   left: ACTIVITY_OPEN_ENDED,
@@ -164,6 +166,8 @@ export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, c
   pose.yaw = poses.yaw[civilian]!;
   pose.stride = poses.stride[civilian]!;
   pose.speed = poses.speed[civilian]!;
+  // Read here, not through `sizeOf`: a number that comes back from a call is boxed, once for each of them every frame.
+  pose.size = STATURE_OF_AGE[poses.age[civilian]!]!;
   pose.onSpur = poses.onSpur[civilian] === 1;
   pose.variant = poses.look[civilian]!;
   pose.marks = poses.marks[civilian]!;

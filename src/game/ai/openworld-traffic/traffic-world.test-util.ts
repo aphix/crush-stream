@@ -151,7 +151,7 @@ export class FakeField {
   readonly kept = new Set<number>();
   /** Kerb cars that drove on as cars of the pool, "from as to". */
   readonly became: string[] = [];
-  readonly ties: (readonly [number, number])[] = [];
+  readonly ties: [number, number][] = [];
   /** The cars that hang on such a cable, by id, and where each was tied (`tie`). */
   private readonly tiedAt = new Map<number, { x: number; z: number; yaw: number }>();
   /** A cable ties cars `a` and `b` where they stand: whoever drives one gets it no farther than the cable gives, back and forth. */
