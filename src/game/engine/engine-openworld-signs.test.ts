@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, EVENT_TRIPLE } from "../ai/civilians/civilian-constants.ts";
 import { POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import type { DarkAt } from "../vehicle/street-lamps.ts";
@@ -24,6 +25,8 @@ class Harness {
   disposed = 0;
   nights: number[] = [];
   darkAt: DarkAt[] = [];
+  /** The pole west of the middle. */
+  poleDown = false;
   readonly director = new OpenWorldDirector({
     ...idleOpenWorldPorts(),
     inOpenWorld: () => this.open,
@@ -37,6 +40,7 @@ class Harness {
     },
     signsOn: () => this.namesOn,
     darken: (isDark) => void this.darkAt.push(isDark),
+    forPoles: (note) => note(-1, 0, this.poleDown),
     makeSigns: (places) => {
       this.made.push(places);
       return {
@@ -89,6 +93,34 @@ describe("given the open world director in the open world", () => {
     const after = harness.updates[harness.updates.length - 1]!.closed!;
     expect(after[open], "the wrecked place").toBe(1);
     for (let place = 0; place < before.length; place++) if (place !== open) expect(after[place], `place ${place} unchanged`).toBe(before[place]);
+    harness.director.stop();
+  });
+
+  it("when the pole of the west half is knocked over, then its lights go out in that frame and the city is told once; when it stands again, they are on in that frame, though the city hears of it later", () => {
+    const harness = new Harness({ ...map, streets: { x: [-map.halfX, 0, map.halfX], z: [-map.halfZ, map.halfZ] } });
+    const run = (seconds: number): void => {
+      for (let at = 0; at < seconds * FRAME_HZ; at++) {
+        harness.director.step(FRAME);
+        harness.director.frame(FRAME);
+      }
+    };
+    run(1);
+    const crowd = harness.director["crowd"]!;
+    const told = (): string => Array.from(crowd.eventLog()).filter((kind, at) => at % EVENT_TRIPLE === 0 && (kind === EVENT_KIND.poleDown || kind === EVENT_KIND.poleUp)).join();
+    harness.poleDown = true;
+    harness.director.frame(FRAME);
+    expect(harness.darkAt.at(-1)!(-1, 0), "dark in the west at once").toBe(true);
+    run(EVENT_LEAD_TICKS / DECISION_HZ + 1);
+    expect(told(), "what the city was told").toBe(`${EVENT_KIND.poleDown}`);
+    expect(crowd.state.power.isPoleDown(0), "the city knows").toBe(true);
+    expect(harness.darkAt.length, "changes of light").toBe(1);
+    harness.poleDown = false;
+    harness.director.frame(FRAME);
+    expect(harness.darkAt.at(-1)!(-1, 0), "light in the west at once").toBe(false);
+    run(EVENT_LEAD_TICKS / DECISION_HZ + 1);
+    expect(told(), "what the city was told").toBe(`${EVENT_KIND.poleDown},${EVENT_KIND.poleUp}`);
+    expect(crowd.state.power.isPoleDown(0), "the city knows").toBe(false);
+    expect(harness.darkAt.length, "changes of light").toBe(2);
     harness.director.stop();
   });
 

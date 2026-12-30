@@ -106,7 +106,7 @@ function expectOwn(all: readonly Move[], kind: string, when: string): void {
 describe("given the open world's course drawn with its traffic signals", () => {
   it("when one post of every kind leans, breaks and stands up again, then only that post and what hangs on it moves, no building, tree or other prop, and all of it is back at the end", () => {
     const posts = firstPosts();
-    expect(posts.map((post) => post.kind).sort().join(), "the kinds").toBe(["acorn-lamp", "bollard", "bus-stop-sign", "hydrant", "parking-meter", "street-sign", SIGNAL].sort().join());
+    expect(posts.map((post) => post.kind).sort().join(), "the kinds").toBe(["acorn-lamp", "bollard", "bus-stop-sign", "hydrant", "parking-meter", "street-sign", "utility-pole", SIGNAL].sort().join());
     const lying = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2);
     const before = drawn();
     for (const { kind, index } of posts) {

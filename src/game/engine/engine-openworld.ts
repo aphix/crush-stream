@@ -364,6 +364,8 @@ export type OpenWorldPorts = {
   strikeLightning?(stroke: Stroke): void;
   /** The street lamps where `isDark` says so are out, until told again. */
   darken?(isDark: DarkAt): void;
+  /** `note` hears of each pole that carries a block's power, and whether it is down. */
+  forPoles?(note: (x: number, z: number, isDown: boolean) => void): void;
   /** The cars and lights of the open world; a harness without them has a crowd and no traffic. */
   traffic?: TrafficHostPorts;
   /** The bodies of the bus and the rubbish truck and the litter of `litter`, less what `isLifted` says is in a hand already; absent: none is drawn. */
@@ -616,6 +618,9 @@ export class OpenWorldDirector {
   /** 1 by block and by place for those without power (`frameDark`). */
   private darkBlocks = new Uint8Array(0);
   private darkPlaces = new Uint8Array(0);
+  /** 1 by block for one whose pole is down here, and for one the city was told so of. */
+  private polesDown = new Uint8Array(0);
+  private polesTold = new Uint8Array(0);
   private readonly walkerStrike = new WalkerStrike();
   /** The fights residents start by themselves, made with the crowd; the host's and the solo player's only. */
   private fights: StreetFights | null = null;
@@ -1229,6 +1234,7 @@ export class OpenWorldDirector {
     this.spendGrace(dt);
     this.feedWalkers(this.crowd);
     this.keepBetween(this.crowd);
+    this.tellPoles(this.crowd);
     this.crowd.step(this.seconds, this.ports.cars(), true);
     // The strikes first: a civilian the crowd has just hidden (run down) still has her body, which takes the blow.
     this.throwStruck(this.crowd);
@@ -2012,9 +2018,13 @@ export class OpenWorldDirector {
   private frameDark(crowd: CivilianCrowd): void {
     const { power } = crowd.state;
     const tick = tickAt(crowd.crowdSeconds);
+    this.readPoles();
     let changed = false;
     for (let block = 0; block < power.blocks; block++) {
-      const dark = power.isDark(block, tick) ? 1 : 0;
+      // What the pole does shows at once: the city hears of it seconds later (`tellPoles`).
+      const dark = this.polesDown[block] === 1 || (power.isDark(block, tick) && !power.isPoleDown(block)) ? 1 : 0;
+      // Whoever takes the room over tells what the city has not heard.
+      if (this.ports.isClient()) this.polesTold[block] = power.isPoleDown(block) ? 1 : 0;
       changed ||= this.darkBlocks[block] !== dark;
       this.darkBlocks[block] = dark;
     }
@@ -2023,6 +2033,25 @@ export class OpenWorldDirector {
     for (let place = 0; place < places.length; place++) this.darkPlaces[place] = this.isDarkAt(places[place]!.x, places[place]!.z) ? 1 : 0;
     this.ports.darken?.(this.isDarkAt);
     this.lightHomes(crowd, true);
+  }
+
+  private readPoles(): void {
+    this.polesDown.fill(0);
+    this.ports.forPoles?.(this.notePole);
+  }
+
+  private readonly notePole = (x: number, z: number, isDown: boolean): void => {
+    const block = this.crowd?.state.power.blockAt(x, z) ?? -1;
+    if (isDown && block >= 0) this.polesDown[block] = 1;
+  };
+
+  /** Host: the city hears of every pole that came down or stands again. */
+  private tellPoles(crowd: CivilianCrowd): void {
+    this.readPoles();
+    for (let block = 0; block < this.polesDown.length; block++) {
+      const isDown = this.polesDown[block]!;
+      if (this.polesTold[block] !== isDown && crowd.raiseEvent(isDown === 1 ? EVENT_KIND.poleDown : EVENT_KIND.poleUp, block)) this.polesTold[block] = isDown;
+    }
   }
 
   private readonly isDarkAt: DarkAt = (x, z) => this.crowd !== null && this.darkBlocks[this.crowd.state.power.blockAt(x, z)] === 1;
@@ -2257,7 +2286,10 @@ export class OpenWorldDirector {
     if (this.animals !== null) this.animals.stoops = crowd.stoops;
     this.closedPlaces = new Uint8Array(crowd.state.index.placeCount);
     this.darkPlaces = new Uint8Array(crowd.state.index.placeCount);
-    this.darkBlocks = new Uint8Array(crowd.state.power.blocks);
+    const { power } = crowd.state;
+    this.darkBlocks = new Uint8Array(power.blocks);
+    this.polesDown = new Uint8Array(power.blocks);
+    this.polesTold = Uint8Array.from({ length: power.blocks }, (_, block) => (power.isPoleDown(block) ? 1 : 0));
     this.works = client ? null : this.makeWorks(map, crowd, key & CROWD_SEED_MASK);
     this.law = this.makeLaw(map, crowd, key & CROWD_SEED_MASK, gaze);
     this.medics = new OpenWorldMedics(gaze.follow(this.ports.makeArt(MEDICS.count), MEDICS.count));

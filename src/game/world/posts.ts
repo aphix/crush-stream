@@ -19,6 +19,7 @@ const POST_STRENGTH = {
   [PREFAB.lamp]: LAMP_POST,
   [PREFAB.acornLamp]: LAMP_POST,
   [PREFAB.hydrant]: { leanMps: 5, breakMps: 13, massKg: 70, hitMps: 13, costMps: 6 },
+  [PREFAB.utilityPole]: { leanMps: 4.5, breakMps: 11, massKg: 180, hitMps: 11, costMps: 4 },
   [PREFAB.bollard]: { leanMps: 6, breakMps: 16, massKg: 60, hitMps: 15, costMps: 8 },
 } as const satisfies Partial<Record<PrefabId, PostStrength>>;
 

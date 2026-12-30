@@ -1,7 +1,7 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { newWeather, STORM_BREAKS, strokeAt, WEATHER_CHOICES, weatherAt, type Stroke } from "../../world/openworld/weather.ts";
 import type { StreetLines } from "../../world/openworld/walk-graph.ts";
-import { DECISION_HZ, MINUTES_PER_GAME_HOUR, STREAM, TICKS_PER_GAME_DAY, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { DECISION_HZ, MINUTES_PER_GAME_HOUR, NEVER_TICK, STREAM, TICKS_PER_GAME_DAY, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { residentPick } from "./civilian-draws.ts";
 import type { CityState } from "./civilian-state.ts";
 
@@ -11,7 +11,7 @@ const NOWHERE = -1;
 
 /** Which blocks of the city have no light: the same on every machine, which works it out for itself at every tick (`stepPower`). */
 export class PowerTable {
-  /** By block, the tick its light comes back at, 0 while it is on; after them the first tick a storm may cut one again. */
+  /** By block, the tick its light comes back at, 0 while it is on, `NEVER_TICK` with its pole down; after them the first tick a storm may cut one again. */
   readonly ints: Int32Array;
   readonly blocks: number;
   private readonly streets: StreetLines;
@@ -31,6 +31,15 @@ export class PowerTable {
 
   isDark(block: number, tick: number): boolean {
     return block >= 0 && this.ints[block]! > tick;
+  }
+
+  /** The pole of `block` stands again, or is down. */
+  poleStands(block: number, stands: boolean): void {
+    this.ints[block] = stands ? 0 : NEVER_TICK;
+  }
+
+  isPoleDown(block: number): boolean {
+    return this.ints[block] === NEVER_TICK;
   }
 
   get nextStormTick(): number {

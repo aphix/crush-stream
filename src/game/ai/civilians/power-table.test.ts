@@ -3,8 +3,8 @@ import { firstMismatch } from "../../kernel/compare-arrays.test-util.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { WEATHER_CHOICES, type WeatherChoice } from "../../world/openworld/weather.ts";
-import { TICKS_PER_GAME_DAY, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
-import { completeEvents } from "./civilian-events.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, TICKS_PER_GAME_DAY, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { completeEvents, queueEvents } from "./civilian-events.ts";
 import type { CityState } from "./civilian-state.ts";
 import { createCityState } from "./society.ts";
 
@@ -59,6 +59,34 @@ describe("given the city's nine blocks under a storm", () => {
     });
     expect(cuts, "control: some block was dark").toBeGreaterThan(0);
     expect(firstMismatch(guest.power.ints, host.power.ints)).toBeUndefined();
+  });
+});
+
+describe("given the pole of a block comes down on a clear day", () => {
+  it("when the host tells it, then on two machines that hear of it at different times the block goes dark at the same tick, stays so past the longest storm cut, and has light again once the pole stands", () => {
+    const changes = (heardAfter: number): string => {
+      const state = cityUnder("clear");
+      const seen: string[] = [];
+      let was = "";
+      live(state, 0, (tick) => {
+        if (tick === 100 + heardAfter) queueEvents(state, tick, [EVENT_KIND.poleDown, 4, 100 / DECISION_HZ]);
+        if (tick === 1000 + heardAfter) queueEvents(state, tick, [EVENT_KIND.poleUp, 4, 1000 / DECISION_HZ]);
+        completeEvents(state, tick);
+        const now = darkBlocks(state, tick + 1).join();
+        if (now !== was) seen.push(`${tick}:${now}`);
+        was = now;
+        return false;
+      });
+      return seen.join(" ");
+    };
+    expect(changes(0), "what went dark when").toBe(`${100 + EVENT_LEAD_TICKS}:4 ${1000 + EVENT_LEAD_TICKS}:`);
+    expect(changes(EVENT_LEAD_TICKS - 2), "on a machine that hears later").toBe(changes(0));
+  });
+
+  it("when an event names a block the city does not have, then nothing goes dark", () => {
+    const state = cityUnder("clear");
+    queueEvents(state, 0, [EVENT_KIND.poleDown, state.power.blocks, 0]);
+    expect(live(state, 0, (tick) => darkBlocks(state, tick).length > 0)).toBe(TICKS_PER_GAME_DAY);
   });
 });
 

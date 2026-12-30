@@ -36,7 +36,7 @@ import type { FigureStrike } from "../scenes/figure-strike.ts";
 import { raceSight, sightLine, sightPosts, type Sight } from "../present/spectate-cam.ts";
 import { inTheWay } from "../present/ragdoll-props.ts";
 import { parseTrack, type TrackJson } from "../world/track-schema.ts";
-import { SCENERY_ARM, type SceneryArm } from "../world/constants.ts";
+import { PREFAB, SCENERY_ARM, type SceneryArm } from "../world/constants.ts";
 import { Track, blankPoint, blankProjection, pointOn } from "../world/track.ts";
 import { OFF_MENU, TRACKS } from "../world/tracks/index.ts";
 import { HAVANA } from "../world/tracks/havana.ts";
@@ -362,6 +362,7 @@ export abstract class RaceField {
     },
   };
   private isDark: DarkAt | null = null;
+  private poles: readonly number[] = [];
   private trackDebug = false;
   /** The Konami code has been typed on this course (`RaceDirector.revealSecret`): its secret sky is out, its VIP walks, its guards stand down. */
   protected secretOut = false;
@@ -781,6 +782,19 @@ export abstract class RaceField {
     }
   }
 
+  /** `note` hears of each pole that carries power: where it stands, and whether it is down. */
+  forPoles(note: (x: number, z: number, isDown: boolean) => void): void {
+    for (let at = 0; at < this.poles.length; at++) {
+      const index = this.poles[at]!;
+      note(this.placed[index]!.x, this.placed[index]!.z, this.knocked[index] === 1);
+    }
+  }
+
+  /** Whether prop `index` carries a block's power. */
+  isPole(index: number): boolean {
+    return this.placed[index]?.prefab === PREFAB.utilityPole;
+  }
+
   /** The lamps where `isDark` says so are out, until told again. */
   darken(isDark: DarkAt): void {
     this.isDark = isDark;
@@ -1105,6 +1119,7 @@ export abstract class RaceField {
     this.track = tr;
     const course = placeCourse(tr, this.scenery, this.host.drawsFar(tr.id));
     this.placed = course.placed;
+    this.poles = this.placed.flatMap(({ prefab }, index) => (prefab === PREFAB.utilityPole ? [index] : []));
     this.colliders = propColliders(this.placed);
     this.walls = wallColliders(tr);
     this.solids = solidsOf(this.walls, this.colliders);

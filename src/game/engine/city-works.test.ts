@@ -125,7 +125,7 @@ describe("given things knocked off in several cities", () => {
   // mutation: sed -i 's/ : tick + TICKS_PER_GAME_DAY + residentPick(/ : tick + residentPick(/' src/game/engine/city-works.ts
   it("when each gets its time, then it is due one to two game days later, by a draw of its own that another city does not share", () => {
     const { w } = city();
-    for (let index = 0; index < w.race.props.length; index += 3) w.race["fell"](index);
+    for (let index = 0; index < w.race.props.length; index += 3) if (!w.race.isPole(index)) w.race["fell"](index);
     const draws = new Set<string>();
     for (const seed of [1, 2, 3, 4]) {
       const { book } = new CityWorks(newCrowd(map, 20, seed), map, repairPortsOf(w.race), { seen: () => false, anyoneNear: () => false }, null, seed);
@@ -150,6 +150,35 @@ describe("given things knocked off in several cities", () => {
     book.read(700);
     expect(book.isDue(gone, 700), "taken away: due").toBe(true);
     expect(book.isDue(down, 700 + TICKS_PER_GAME_DAY - 1), "lying: not for a day").toBe(false);
+  });
+});
+
+describe("given the pole that carries a block's power is knocked over", () => {
+  it("when nobody is about, then it stands again 20 to 60 game minutes later", () => {
+    const scene = city(5, 60);
+    const { w, state, run } = scene;
+    const waits = w.race.props.flatMap((_, pole) => (w.race.isPole(pole) ? [pole] : [])).slice(0, 4).map((pole) => {
+      w.race["fell"](pole);
+      const fell = state.seconds;
+      run(120, () => !w.race.propKnocked(pole));
+      return state.seconds - fell;
+    });
+    expect(Math.min(...waits), "the shortest (game minutes)").toBeGreaterThanOrEqual(20);
+    expect(Math.max(...waits), "the longest (game minutes)").toBeLessThanOrEqual(62);
+  });
+
+  it("when a player watches it and a bench that has waited longer, then the worker walks to the pole first, and it swings up by her", () => {
+    const scene = city();
+    const { w, works, eyes, run } = scene;
+    eyes.watched = true;
+    const pole = w.race.props.findIndex((_, index) => w.race.isPole(index));
+    w.race["fell"](pole);
+    const bench = brokenNearDepot(scene);
+    expect(works.worker, "control: the worker has not left").toBe(-1);
+    works.book.dueTick[pole] = 2;
+    const told = toldOf(scene, bench);
+    run(600, () => told.length === 2);
+    expect(told.map((what) => what.split(" ")[0]).join(), "what stood up, in order").toBe(`${pole},bench`);
   });
 });
 

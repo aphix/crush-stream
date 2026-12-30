@@ -219,6 +219,7 @@ export function subjectInRange(state: CityState, kind: number, subject: number):
   if (kind === EVENT_KIND.fell || kind === EVENT_KIND.cuffed) return subject % WORD < state.capacity;
   if (kind === EVENT_KIND.serviceOut) return subject < SERVICE_COUNT * state.index.nodeCount;
   if (kind === EVENT_KIND.weather) return subject < WEATHER_CHOICES.length;
+  if (kind === EVENT_KIND.poleDown || kind === EVENT_KIND.poleUp) return subject < state.power.blocks;
   // Whether there is a dog in that slot is asked when it eats (`eatFromPlayer`), at the same tick on every machine.
   if (kind === EVENT_KIND.handFed) return dogOfSubject(subject) < state.dogs.capacity;
   if (kind === EVENT_KIND.push || kind === EVENT_KIND.fight) return subject < state.capacity * (state.capacity + 1);
@@ -442,6 +443,7 @@ export function completeEvents(state: CityState, tick: number): void {
     if (event.reactionTick <= tick) {
       event.reactionDone = true;
       if (event.kind === EVENT_KIND.weather) state.weather = event.subject;
+      if (event.kind === EVENT_KIND.poleDown || event.kind === EVENT_KIND.poleUp) state.power.poleStands(event.subject, event.kind === EVENT_KIND.poleUp);
     }
     if (event.societyTick > tick) state.events[kept++] = event;
   }

@@ -309,6 +309,9 @@ export const EVENT_KINDS = {
   sweepOut: { about: "a resident drives the city's street sweeper out", remark: null, brain: [TOW_OUT] },
   // The dog of somebody under arrest
   cuffed: { about: "someone out with a dog has the cuffs on, before she is led away", remark: null, brain: ["ai/civilians/society-dog-walks.ts#slipLeash"] },
+  // Blackout: the subject is the block (`PowerTable`)
+  poleDown: { about: "the pole that carries a block's power came down", remark: "the lights going out", brain: [`${EVENTS}completeEvents`] },
+  poleUp: { about: "a block's pole stands again", remark: null, brain: [`${EVENTS}completeEvents`] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 /**
