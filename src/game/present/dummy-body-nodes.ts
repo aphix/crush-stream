@@ -182,14 +182,14 @@ function noseMoved(p: Rgb, { child, elder, woman, nose }: Person): Rgb {
 
 /** `youngChest` of the GLSL: how far a rest point of somebody under age goes forward (z), and how that slopes (x, y). */
 export function youngChest(held: HeldValues, p: Rgb, person: Vec4): Rgb {
-  const { until, front, bells } = PERSON_LOOK.youngChest;
+  const { until, wholeFromZ, bells } = PERSON_LOOK.youngChest;
   const [ax, side] = [held.hold(abs(p.x)), select(p.x.lessThan(0), -1, 1)];
-  const [first, second] = bells.map(({ forward, out, up, wide, tall }) => {
-    const [aside, over] = [ax.sub(out), p.y.sub(up)];
-    const z = held.hold(bell(aside, wide).mul(bell(over, tall)).mul(forward));
-    return vec3(aside.mul(side).mul(-2 / (wide * wide)).mul(z), over.mul(-2 / (tall * tall)).mul(z), z);
+  const [first, second] = bells.map(({ forward, aside, up, wide, tall }) => {
+    const [across, over] = [ax.sub(aside), p.y.sub(up)];
+    const z = held.hold(bell(across, wide).mul(bell(over, tall)).mul(forward));
+    return vec3(across.mul(side).mul(-2 / (wide * wide)).mul(z), over.mul(-2 / (tall * tall)).mul(z), z);
   });
-  return held.hold(first!.add(second!).mul(smoothstep(0, front, p.z)).mul(flag(person.z.lessThanEqual(until))));
+  return held.hold(first!.add(second!).mul(smoothstep(0, wholeFromZ, p.z)).mul(flag(person.z.lessThanEqual(until))));
 }
 
 /** `personOf`: where a rest vertex stands on the body of whoever her row's person texel (`person`) and her nose's draw say she is. */

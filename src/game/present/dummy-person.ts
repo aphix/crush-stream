@@ -135,15 +135,15 @@ const NOSE = { his: 1.592, hers: 1.582, out: 0.024, up: 0.017, breadth: 0.21, na
 const CAST_THICK = 0.004;
 
 /**
- * Somebody under age has the man's plain body without his chest: its front (whole from `front` on) goes forward by two bells `out` and `up` (m, at rest), as `wide` and `tall`: the first sinks his
+ * Somebody under age has the man's plain body without his chest: its front (whole from `wholeFromZ` on) goes forward by two bells `aside` and `up` (m, at rest), as `wide` and `tall`: the first sinks his
  * muscles, the second fills the edge under them. Fitted to leave the smoothest surface.
  */
 const YOUNG_CHEST = {
   until: ADULT_AGE - 0.5,
-  front: 0.05,
+  wholeFromZ: 0.05,
   bells: [
-    { forward: -0.022, out: 0.083, up: 1.296, wide: 0.068, tall: 0.068 },
-    { forward: 0.0216, out: 0.12, up: 1.2, wide: 0.045, tall: 0.07 },
+    { forward: -0.022, aside: 0.083, up: 1.296, wide: 0.068, tall: 0.068 },
+    { forward: 0.0216, aside: 0.12, up: 1.2, wide: 0.045, tall: 0.07 },
   ],
 } as const;
 
@@ -167,7 +167,7 @@ vec3 youngBell(vec3 p, float forward, vec2 middle, vec2 size) {
 /** How far a rest point of somebody under age goes forward, in z; in x and y how that slopes, which its normal turns by. */
 vec3 youngChest(vec3 p) {
   if (dollTexel(${PERSON_AT}).z > ${YOUNG_CHEST.until.toFixed(1)}) return vec3(0.0);
-  return smoothstep(0.0, ${YOUNG_CHEST.front}, p.z) * (${YOUNG_CHEST.bells.map(({ forward, out, up, wide, tall }) => `youngBell(p, ${forward}, vec2(${out}, ${up}), vec2(${wide}, ${tall}))`).join(" + ")});
+  return smoothstep(0.0, ${YOUNG_CHEST.wholeFromZ}, p.z) * (${YOUNG_CHEST.bells.map(({ forward, aside, up, wide, tall }) => `youngBell(p, ${forward}, vec2(${aside}, ${up}), vec2(${wide}, ${tall}))`).join(" + ")});
 }
 vec3 personOf(vec3 p, vec3 n, int role, int a, int b, float w, float wrapped, bool woman) {
   vec4 person = dollTexel(${PERSON_AT});
