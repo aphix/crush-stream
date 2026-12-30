@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BARK_HEARD_M, BarkSound } from "./bark-sound.ts";
+import { BarkSound } from "./bark-sound.ts";
 import { FakeContext, FakeNode, type FakeSource } from "./hit-sound.test-util.ts";
 
 /** The listener's matrix elements, at the origin. */
@@ -28,7 +28,7 @@ describe("given dogs that bark near the listener", () => {
     sound.bark(1, 30, 0, 0);
     expect(last().sentTo!.gain.value / near, "30 m to 3 m").toBeLessThan(1 / 3);
     ctx.currentTime = 2;
-    expect(sound.bark(1, BARK_HEARD_M + 1, 0, 0), "out of hearing").toBe(false);
+    expect(sound.bark(1, 80, 0, 0), "out of hearing").toBe(false);
   });
 
   it("when more bark at once than there are voices, then the ones under way are not cut off", () => {

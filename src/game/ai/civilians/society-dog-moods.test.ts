@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { FRAME_HZ } from "../../kernel/constants.ts";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { wrapPi } from "../../kernel/scalar.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
@@ -175,7 +176,7 @@ describe("given a dog that is drawn barking, its game running at 60 frames a sec
     const own = { dogs: { poses: crowd.dogs.poses, doing: new Uint8Array(crowd.dogs.poses.count) }, state: crowd.state, get crowdSeconds() { return crowd.crowdSeconds; } };
     let until = Infinity;
     while (seconds < until + 2) {
-      crowd.step((seconds += 1 / 60), [], true);
+      crowd.step((seconds += 1 / FRAME_HZ), [], true);
       own.dogs.doing[dog] = crowd.dogs.doing[dog]!;
       if (until === Infinity && crowd.dogs.doing[dog] !== DOING.barks && crowd.dogs.doing[dog] !== DOING.lunges) until = seconds;
       feed.frame(own, { bark: () => void heardAt.push(seconds) });

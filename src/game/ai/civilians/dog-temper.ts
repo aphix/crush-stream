@@ -5,6 +5,7 @@ export const TEMPER = { friendly: 0, playful: 1, barker: 2, catHater: 3, timid: 
 /** One of ten dogs each: three are friendly, two playful, two bark, two cannot stand cats, one is shy. */
 const TEMPERS = [TEMPER.friendly, TEMPER.playful, TEMPER.barker, TEMPER.friendly, TEMPER.catHater, TEMPER.playful, TEMPER.friendly, TEMPER.timid, TEMPER.barker, TEMPER.catHater] as const;
 
+/** What a medium dog weighs, which `SIZE_OF_SPECIES` and the drawn figure are made for. */
 const MEDIUM_KG = 20;
 /** A lap dog of 8 kg, a medium one of 20 and a big one of 40, as big to the medium one: a weight goes by the cube. */
 const DOG_SIZE = { small: Math.cbrt(8 / MEDIUM_KG), medium: 1, large: Math.cbrt(40 / MEDIUM_KG) } as const;

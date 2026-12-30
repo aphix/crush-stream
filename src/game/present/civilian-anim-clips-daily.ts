@@ -246,6 +246,7 @@ const LEAD_DOG: ClipSpec = {
     ...breath(),
   ],
 };
+/** The dog pulls once in so long. */
 const TUG_S = 0.85;
 /** Holding back a dog that goes for somebody: both hands on the leash before her, feet apart, one ahead, sat back against the pull, and hauled forward a little at every tug. */
 const HAUL_DOG: ClipSpec = {

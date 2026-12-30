@@ -6,12 +6,12 @@ import { barksBy, dogSizeOf, DOING } from "../ai/civilians/dog-temper.ts";
 const MOUTH_M = 0.55;
 
 /** What the feed plays into: `GameAudio`. */
-export interface BarkSink {
+interface BarkSink {
   bark(size: number, x: number, y: number, z: number): void;
 }
 
 /** What the feed reads of the crowd (a `CivilianCrowd` has it): its dogs as they are drawn, their table and the crowd's clock. */
-export type BarkingCity = { readonly dogs: Pick<DogPlacing, "poses" | "doing">; readonly state: { readonly dogs: DogTable }; readonly crowdSeconds: number };
+type BarkingCity = { readonly dogs: Pick<DogPlacing, "poses" | "doing">; readonly state: { readonly dogs: DogTable }; readonly crowdSeconds: number };
 
 /** The barks of the dogs that are drawn barking, each in the frame its mouth opens (`barksBy`). */
 export class BarkFeed {
@@ -22,7 +22,7 @@ export class BarkFeed {
   frame(city: BarkingCity | null, audio: BarkSink): void {
     if (city === null) return;
     const { poses, doing } = city.dogs;
-    if (this.seen.length !== poses.count) this.seen = new Float64Array(poses.count).fill(-1);
+    if (this.seen.length !== poses.count) this.forget(poses.count);
     for (let dog = 0; dog < poses.count; dog++) {
       if (poses.shown[dog] === 0 || (doing[dog] !== DOING.barks && doing[dog] !== DOING.lunges)) {
         this.seen[dog] = -1;
@@ -34,5 +34,10 @@ export class BarkFeed {
       const size = dogSizeOf(city.state.dogs.get(dog, DOG.coat));
       audio.bark(size, poses.x[dog]!, poses.feetY[dog]! + MOUTH_M * size, poses.z[dog]!);
     }
+  }
+
+  /** Another city, of `dogs` dogs: none of them has barked yet. */
+  private forget(dogs: number): void {
+    this.seen = new Float64Array(dogs).fill(-1);
   }
 }

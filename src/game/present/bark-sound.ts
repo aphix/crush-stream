@@ -8,7 +8,7 @@ import { DISTANCE_MODEL, PANNING_MODEL } from "./motor-sound.ts";
 /** Barks at once: two dogs at each other, and a third. */
 const VOICES = 3;
 /** A bark is heard from this far (m), and is this loud (0 to 1) beside the dog. */
-export const BARK_HEARD_M = 60;
+const BARK_HEARD_M = 60;
 const LOUDNESS = 0.5;
 
 /**
