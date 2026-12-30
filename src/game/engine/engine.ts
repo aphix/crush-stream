@@ -39,7 +39,7 @@ import { CarFades } from "../present/car-fades.ts";
 import { PartsOnCurb } from "../present/parts-on-curb.ts";
 import { CarSnow } from "../present/car-snow.ts";
 import { FadeDoors } from "../present/fade-doors.ts";
-import { AutoFx, deviceClass, gpuRenderer, type DeviceClass } from "../present/auto-fx.ts";
+import { AutoFx, gpuRenderer, pageDeviceClass, type DeviceClass } from "../present/auto-fx.ts";
 import { PHONE_LEVEL } from "../present/car-detail.ts";
 import { DetailGovernor } from "../present/detail-governor.ts";
 import { DRAW_DISTANCES, knobValue, PlayerQuality, RENDER_SCALES, SHADOW_QUALITIES } from "../present/player-quality.ts";
@@ -508,7 +508,7 @@ export class CrashEngine extends EngineGarage {
     this.renderer = webgpu !== null ? webgpu.renderer : makeRenderer(canvas, uploadCheckAsked(window.location.search) ? watchUploads : undefined);
     this.glOrNull = glRendererOf(this.renderer);
     const gpuName = webgpu !== null ? webgpu.adapterName : gpuRenderer(this.glRenderer.getContext());
-    const kind = deviceClass(gpuName, window.matchMedia("(pointer: fine)").matches, (navigator as Navigator & { userAgentData?: { mobile: boolean } }).userAgentData?.mobile === true);
+    const kind = pageDeviceClass(gpuName);
     this.deviceClass = kind;
     const desktop = kind === "desktop";
     FIGURE_TIME.sways = desktop;
@@ -2574,6 +2574,7 @@ export class CrashEngine extends EngineGarage {
       this.partsOnCurb.takeBack();
       this.carFades.takeBack(this.live());
       this.frameDrawn();
+      this.webgpu?.trail.frame(wallDt, this.cine.tier);
     }
     this.renderMs = performance.now() - drawAt;
     this.tierWorkMs = takeTierWork();
