@@ -233,7 +233,11 @@ describe("given a wreck in the game's scene, one of its wheels off and far down 
   }
 
   it("when the sweeper takes the wheel, whichever it is, then the wreck is drawn on as if it still lay there", () => {
-    for (const wheel of HUBS.keys()) expect(drawnWithout(wheel, true), `wheel ${wheel}`).toEqual(drawnWithout(wheel, false));
+    for (const wheel of HUBS.keys()) {
+      const lying = drawnWithout(wheel, false);
+      const apart = drawnWithout(wheel, true).reduce((most, at, axis) => Math.max(most, Math.abs(at - lying[axis]!)), 0);
+      expect(apart, `wheel ${wheel}: how far (m) any point of the body is drawn elsewhere`).toBe(0);
+    }
   });
 });
 
