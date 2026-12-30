@@ -3,6 +3,7 @@ import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { restFits } from "./dummy-fit.ts";
 import { placeOver, type Seat } from "./dummy-lay.ts";
 import { HEAD, LEFT_ARM, RIGHT_ARM, TORSO, type Fit, type Place } from "./dummy-rig.ts";
+import { skinWeights } from "./dummy-weights.ts";
 import { JOINTS } from "./ragdoll-body.ts";
 
 /** Keeps layers of laid cloth in their order between their corners too: flat triangles over round skin would let it through, most where a neck turns under them. */
@@ -82,10 +83,11 @@ export class Layers {
   /** `fit`: the body everything is laid on; of its head only the neck counts, for a chin may rest on a collar. */
   constructor(fit: Fit) {
     // Every build's body is skinned by the man's weights (`paintBody`).
-    const { neckWeight, shoulderWeight, hipWeight } = restFits().man;
+    const { neckWeight, hipWeight } = restFits().man;
+    const armWeight = skinWeights().arm;
     for (let v = 0; v < BODY_VERTICES; v++) {
       const [x, y, z] = [fit.rest[v * 3]!, fit.rest[v * 3 + 1]!, fit.rest[v * 3 + 2]!];
-      const [neck, arm] = [neckWeight[v]!, shoulderWeight[v]!];
+      const [neck, arm] = [neckWeight[v]!, armWeight[v]!];
       if (neck >= 1 || arm >= 1 || hipWeight[v]! > 0) continue;
       this.under.push(arm > 0 ? [x, y, z, x < 0 ? LEFT_ARM : RIGHT_ARM, arm] : [x, y, z, neck > 0 ? HEAD : TORSO, neck]);
     }

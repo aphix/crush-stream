@@ -77,7 +77,7 @@ import { FX_REACH } from "../present/witness.ts";
 import { RagdollSystem } from "../present/engine-ragdoll.ts";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { VIP_LOOK } from "../present/dummy-dress.ts";
-import { presentedRate } from "../present/dummy-jiggle.ts";
+import { FIGURE_TIME, presentedRate } from "../present/dummy-jiggle.ts";
 import { OnFootDirector } from "./engine-onfoot.ts";
 import { OpenWorldDirector } from "./engine-openworld.ts";
 import { OpenWorldActs } from "./engine-openworld-acts.ts";
@@ -2296,9 +2296,7 @@ export class CrashEngine extends EngineGarage {
       this.riders.refresh(this.showOpenWorld ? this.desk.table : NOBODY_SEATED, wallDt, this.onFoot.active ? this.ownCar() : -1);
       if (this.showShowcase) this.showcase!.step(wallDt);
       // The busts jiggle at the presented rate: the eased slow-mo and warp (smooth), or the reel's own step against the wall (a clip's speed).
-      const rate = presentedRate(reelDt, wallDt, this.clock.timeScale, this.cine.timeWarp);
-      this.ragdolls.pickMesh.timeScale = rate;
-      this.seated.mesh.timeScale = rate;
+      FIGURE_TIME.scale = presentedRate(reelDt, wallDt, this.clock.timeScale, this.cine.timeWarp);
       // A clip's own hits ride its record (`ClipPartHit`): its replayed dummies' world strikes nothing.
       lapPart(PART.rest);
       // A reel hides the cars of its other clips where those left them: they are no bodies to the clip on screen.
@@ -2851,6 +2849,8 @@ export class CrashEngine extends EngineGarage {
   /** What the shot watches, for the tyre-mark window: the crash cam's hit while it cuts, else the watched car, else the eye. */
   private markFocus(): THREE.Vector3 {
     if (this.cine.cutting) return this.cine.crash.hit;
+    // Auto films a car from low down and far off: the ground its view meets is far short of it.
+    if (!this.highlights.playing && this.autoCamOn && this.openWorld.autoCar >= 0) return this.cars[this.openWorld.autoCar]!.group.position;
     // The free view, the Auto camera, the city's crash cinematic and a player on foot are out in the street, wherever the car stands.
     if (!this.highlights.playing && (this.view.flying || this.autoCamOn || this.cityCine.on || this.onFoot.active)) return this.cine.groundSeen(this.camera);
     const car = this.watchedCar();

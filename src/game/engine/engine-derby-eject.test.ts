@@ -4,6 +4,10 @@ import { carRuns } from "../vehicle/car-drive.ts";
 import { standingBite } from "../vehicle/wheel-bite.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 import { must } from "../kernel/must.test-util.ts";
+import * as THREE from "three";
+import { makeCarFrame } from "../net/codec.ts";
+import { carLayout } from "../net/car-pose.ts";
+import { FINE_HZ } from "../kernel/constants.ts";
 
 /** Sim s past the green light the rows start at: the grid and countdown are 4.5 s, and the cars are rolling by then. */
 const RUN_TO_S = 3;
@@ -61,6 +65,34 @@ describe("given the real engine in a derby, past the green light, the player at 
     rig.engine["keys"].delete("KeyW");
   });
   afterAll(() => rig.dispose());
+
+  // Mike, 2026-12-29, filming a derby: "rolling over on your hood resets you in perfect condition in place".
+  // mutation: sed -i 's/^    if (this.derbyMode) this.righted.carry(car, setUpright);/    if (false) this.righted.carry(car, setUpright);/' src/game/engine/engine-input.ts
+  it("when a dented rival that still runs lies on its roof and is set upright, then it stands on its wheels with every dent it had", () => {
+    const self = rig.engine["seat"].carIndex;
+    const car = rig.cars().find((c, i) => i !== self && carRuns(c));
+    must(car !== undefined, "a running rival");
+    const damage = (): number[] => {
+      const f = makeCarFrame(carLayout(car));
+      car.deform.readNetState(f.deform);
+      return [...f.deform.local];
+    };
+    const asBuilt = damage();
+    // From behind: the engine lives.
+    car.applyImpact(car.group.localToWorld(new THREE.Vector3(0, 0.5, -2.2)), car.forward.clone(), 34, 30);
+    for (let k = 0; k < 90; k++) car.step(1 / FINE_HZ);
+    must(carRuns(car), "it still runs");
+    const { x, z } = car.group.position;
+    car.group.rotation.set(0, car.yaw, Math.PI, "YXZ");
+    car.velocity.set(0, 0, 0);
+    car.refreshBasis();
+    const dented = damage();
+    expect(Math.max(...dented.map((v, k) => Math.abs(v - asBuilt[k]!))), "control: it is dented (m)").toBeGreaterThan(0.02);
+    rig.engine["recoverCar"](car);
+    expect(car.group.matrixWorld.elements[5], "upright").toBeGreaterThan(0.9);
+    expect(Math.hypot(car.group.position.x - x, car.group.position.z - z), "metres off its place").toBeLessThan(0.01);
+    expect(Math.max(...damage().map((v, k) => Math.abs(v - dented[k]!))), "the furthest any dent moved (m)").toBeLessThan(0.002);
+  });
 
   it("when the player's driver is thrown out with the gas held, then his car takes no pedals, coasts, and is out of the heat", () => {
     const self = rig.engine["seat"].carIndex;

@@ -80,6 +80,7 @@ export class ChaseSolids {
       s.occ = course.occ;
       s.grid = course.grid;
       s.feet = course.feet;
+      s.leaves = course.leaves;
       return s;
     }
     s.ground = activeGround();
@@ -87,6 +88,7 @@ export class ChaseSolids {
     s.wallTop = 0;
     s.grid = undefined;
     s.feet = undefined;
+    s.leaves = undefined;
     if (derby) {
       s.rim = DERBY_RADIUS;
       s.occ = DERBY_OCCLUDERS;

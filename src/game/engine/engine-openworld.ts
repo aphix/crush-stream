@@ -882,7 +882,10 @@ export class OpenWorldDirector {
   }
 
   packedCity(): Uint8Array<ArrayBuffer> | null {
-    return this.crowd !== null && this.crowdHosted ? this.crowd.packed() : null;
+    if (this.crowd === null || !this.crowdHosted) return null;
+    this.serviceCars.tellAgain(this.crowd);
+    this.stages.tellAgain(this.crowd);
+    return this.crowd.packed();
   }
 
   wantsCity(): boolean {

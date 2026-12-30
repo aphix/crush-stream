@@ -112,6 +112,26 @@ describe("given the city's weather as the engine draws it", () => {
     expect(weather.rain, "rain heard").toBeLessThan(0.1);
   });
 
+  // Mike, 2026-12-29: "you can see the snow flickering" in a slow-motion replay, where a camera's step of a few centimeters was a streak across the view.
+  // mutation: sed -i 's/^      _run.copy(eye).sub(this.eyeWas).divideScalar(wallDt);/      _run.copy(eye).sub(this.eyeWas).divideScalar(dt);/' src/game/present/rain.ts
+  it("when the camera creeps on at the same pace in slow motion as at full speed, then the flakes and the drops trail no longer in it", () => {
+    const { weather, camera, pick, added } = city();
+    pick("snow");
+    const { uTrail, uStreak } = added().flatMap((object) => (object instanceof THREE.Mesh && object.visible ? [object.material.uniforms] : []))[0]!;
+    const trails = (scale: number): number[] => {
+      for (let frame = 0; frame < 2; frame++) {
+        camera.position.x += 2 / FRAME_HZ;
+        camera.updateMatrixWorld();
+        weather.frame(scale / FRAME_HZ, 1 / FRAME_HZ, "high", 720, false, null);
+      }
+      return [uTrail.value.length(), uStreak.value.length()];
+    };
+    const full = trails(1);
+    expect(full[0], "a flake's trail at full speed (m)").toBeGreaterThan(0.04);
+    const slow = trails(0.04);
+    for (const at of [0, 1]) expect(slow[at], ["a flake's trail", "a drop's streak"][at]).toBeCloseTo(full[at]!, 9);
+  });
+
   // mutation: sed -i 's/this.density \/ this.reach + this.haze;/this.density \/ this.reach;/' src/game/present/player-quality.ts
   it("when fog comes, then what stands 60 m off is nine tenths gone at every draw distance, what stands 5 m off is not, and leaving the city gives the course its own fog back", () => {
     const { weather, view, scene, pick } = city();

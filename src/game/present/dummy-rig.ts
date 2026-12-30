@@ -47,7 +47,9 @@ export const SUITED = 8192;
 export const DRESS_SHOES = 16384;
 /** The police's own: the shoulder patch (a guard wears the cop's kit without it). */
 export const POLICE = 32768;
-export const OPTIONAL = WHISKERS | CAPPED | UNIFORM | BARE | SHADES | SHORT_SLEEVES | LONG_SLEEVES | BELTED | SNEAKERS | HEELS | SUITED | DRESS_SHOES | POLICE;
+/** A man's tie under his suit's collar. */
+export const TIED = 131072;
+export const OPTIONAL = WHISKERS | CAPPED | TIED | UNIFORM | BARE | SHADES | SHORT_SLEEVES | LONG_SLEEVES | BELTED | SNEAKERS | HEELS | SUITED | DRESS_SHOES | POLICE;
 export const EVERY_BUILD = BUILD.MAN | BUILD.WOMAN | BUILD.PORTLY | BUILD.GIRL;
 
 /** Whether a vertex of `kinds` is drawn on a slot with `flags`: `dollShown` in the shader, line for line. */
@@ -191,12 +193,12 @@ const _pm = new THREE.Vector3();
 export const SHOULDER_JOINTS = [[JOINTS[1][2], JOINTS[1][3], JOINTS[1][4]], [JOINTS[3][2], JOINTS[3][3], JOINTS[3][4]]] as const;
 
 /**
- * The armpit corrective: raising an arm folds its underarm skin through the chest, since linear skinning pulls a vertex that blends torso and upper arm along the chord of the turn. Such a vertex (never a rigid
+ * The armpit corrective: raising an arm folds its underarm skin through the chest, since linear skinning pulls a vertex that blends torso and upper arm along the chord of the turn; all of it would swing that skin out into a web under the arm. Such a vertex (never a rigid
  * one: the weights and the parts between joints stay as they are) is drawn partly turned by halfway between the torso and that arm, about the shoulder joint. The share is `ARMPIT_MIX` of the vertex's own blend
  * (4 w (1 - w): nothing where it is wholly one bone), below the shoulder's top, and grows from nothing at `ARMPIT_RAISE_FROM` to all of it at `ARMPIT_RAISE_TO` of a right-angle raise, so a lowered arm and any
  * rigid move of the whole body are untouched exactly. The GLSL in `dummy-shader.ts` is these lines.
  */
-export const ARMPIT_MIX = 0.7;
+export const ARMPIT_MIX = 0.5;
 export const ARMPIT_RAISE_FROM = 0.5;
 export const ARMPIT_RAISE_TO = 0.7;
 /** The blend's share is full under this rest height (m) and gone by the second: the shoulder's top keeps its plain blend. */

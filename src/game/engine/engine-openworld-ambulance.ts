@@ -33,6 +33,11 @@ export class AmbulanceStages {
     crowd.raiseEvent(EVENT_KIND.ambulanceStage, stageSubject(Math.max(body, 0), state));
   }
 
+  /** Host, before somebody who joins is sent the log: a full one has dropped a stage told long ago. */
+  tellAgain(crowd: CivilianCrowd): void {
+    if (this.body !== NO_CAR) crowd.raiseEvent(EVENT_KIND.ambulanceStage, stageSubject(this.body, this.state));
+  }
+
   /** A client, once a frame: the newest stage in the host's log (none heard: no ambulance out). */
   hear(log: Float64Array): void {
     this.state = AMBULANCE.idle;

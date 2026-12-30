@@ -65,6 +65,20 @@ export class CarDamage {
     car.deform.buckle = this.buckle;
     car.deform.setMode(this.mode);
   }
+
+  /**
+   * `put` stands `car` elsewhere or back on its wheels, as new; its damage stays as it is. The wreck state that is not damage (velocity, the solver's contacts) starts again, its contact clock too:
+   * `spawnFacing` leaves it at a quiet of 10 s and the masses were laid just now, so ridden as a wreck long at rest (`DeformFreeze.ridesBody`) they stood where they were laid, 2 cm off
+   * the drawn body the damage had (`race-reset-skin.test.ts`). The contact window that opens runs the shape match, so a wreck's clusters rest on the dent laid (`rebaseShapeRest`): left
+   * on the as-built rest the reset rebuilt, the window pulled the dent back out (a sedan's bumpers 1.8 mm a frame, drawn by the 2 mm skin rebake).
+   */
+  carry(car: DeformableCar, put: () => void): void {
+    this.read(car);
+    put();
+    this.lay(car);
+    if (car.deform.massActive) car.deform.rebaseShapeRest();
+    car.deform.notifyContact();
+  }
 }
 
 /** `from` copied into `into` when it fits, else into a new array. */

@@ -159,6 +159,9 @@ export class BustSprings {
   }
 }
 
+/** `presentedRate` as of this frame (the engine sets it): every figure's bust and eyes, bystanders' and guards' too, go as slowly as the bodies do. */
+export const FIGURE_TIME = { scale: 1 };
+
 /** The share of wall time the busts jiggle at: the eased slow-mo and warp, which is smooth, or a reel clip's own step against the wall frame (never the sim's per-frame step, which is 0 on frames it does not advance). */
 export function presentedRate(reelDt: number | null, wallDt: number, timeScale: number, timeWarp: number): number {
   return reelDt === null ? timeScale * timeWarp : wallDt > 0 ? reelDt / wallDt : 1;

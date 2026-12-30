@@ -643,24 +643,29 @@ const LEAF_FLOATS = 5;
 const LEAF_CORE = 0.6;
 const LEAVES_BEFORE = 1;
 
-/** Whether an eye at `eye` looking at `target` stands deep in leaves, or has them so `LEAVES_BEFORE` m before its lens. */
-function inLeaves(s: Sight, eye: Vec3, target: Vec3): boolean {
+/** The first place a spot must see, as `inLeaves` takes it. */
+const _toward = new THREE.Vector3();
+
+/** Whether an eye at `eye` looking at `target` stands deep in leaves, or has them so on the first `ahead` m of its line there. */
+function inLeaves(s: Sight, eye: Vec3, target: Vec3, ahead = LEAVES_BEFORE): boolean {
   const { leaves } = s;
   if (leaves === undefined) return false;
   const dx = target.x - eye.x;
   const dy = target.y - eye.y;
   const dz = target.z - eye.z;
-  const far = hypot3(dx, dy, dz) || 1;
+  const most = Math.min(1, ahead / (hypot3(dx, dy, dz) || 1));
   for (let at = 0; at < leaves.length; at += LEAF_FLOATS) {
+    // The lump as a ball of radius 1, the line stretched along with it: how near it comes to the middle.
     const across = leaves[at + 3]! * LEAF_CORE;
     const up = leaves[at + 4]! * LEAF_CORE;
-    const x = eye.x - leaves[at]!;
-    const z = eye.z - leaves[at + 2]!;
-    if (Math.abs(x) > across + LEAVES_BEFORE || Math.abs(z) > across + LEAVES_BEFORE) continue;
-    for (let ahead = 0; ahead <= LEAVES_BEFORE; ahead++) {
-      const u = ahead / far;
-      if (((x + dx * u) ** 2 + (z + dz * u) ** 2) / across ** 2 + ((eye.y + dy * u - leaves[at + 1]!) / up) ** 2 < 1) return true;
-    }
+    const x = (eye.x - leaves[at]!) / across;
+    const y = (eye.y - leaves[at + 1]!) / up;
+    const z = (eye.z - leaves[at + 2]!) / across;
+    const vx = dx / across;
+    const vy = dy / up;
+    const vz = dz / across;
+    const u = Math.max(0, Math.min(most, -(x * vx + y * vy + z * vz) / (vx * vx + vy * vy + vz * vz || 1)));
+    if ((x + vx * u) ** 2 + (y + vy * u) ** 2 + (z + vz * u) ** 2 < 1) return true;
   }
   return false;
 }
@@ -688,8 +693,8 @@ export class SightLines {
   }
 
   /** `camUsable`'s question, begun: false when `eye` has no room (`clearSpot`; costs `CLEAR_COST`) or a car's box holds it or stands on its line to `target` (`carsBlock`), else its lines are started. */
-  begin(s: Sight, eye: Vec3, target: Vec3, vel: Vec3, horizon: number): boolean {
-    if (!clearSpot(s, eye.x, eye.y, eye.z) || carsBlock(s, eye, target) || inLeaves(s, eye, target)) return false;
+  begin(s: Sight, eye: Vec3, target: Vec3, vel: Vec3, horizon: number, leafless = LEAVES_BEFORE): boolean {
+    if (!clearSpot(s, eye.x, eye.y, eye.z) || carsBlock(s, eye, target) || inLeaves(s, eye, target, leafless)) return false;
     this.start(s, eye.x, eye.y, eye.z, aheadPoints(s, target.x, target.y, target.z, vel.x, vel.z, horizon, this.points));
     return true;
   }
@@ -735,7 +740,7 @@ const _lines = new SightLines();
  * block. ~15 + (up to 9 sight lines) solid tests. A search that must not hitch asks it in slices (`SightLines`).
  */
 export function camUsable(s: Sight, eye: Vec3, target: Vec3, vel: Vec3, horizon: number): boolean {
-  return _lines.begin(s, eye, target, vel, horizon) && _lines.run(Infinity) === "clear";
+  return _lines.begin(s, eye, target, vel, horizon, Infinity) && _lines.run(Infinity) === "clear";
 }
 
 /** Candidate spots per lead distance: two sides × two lateral offsets × the heights. */
@@ -813,13 +818,15 @@ export abstract class SpotSearch<S> {
       if (solid(s, x, y, z, CINE.pad)) continue;
       this.spent += CLEAR_COST;
       if (!clearSpot(s, x, y, z, this.room)) continue;
+      const n = this.places(s);
+      if (inLeaves(s, this.spot, _toward.fromArray(this.lines.points))) continue;
       // A search stops after `CINE.tries` spots that got as far as a sight line.
       if (this.tried >= CINE.tries) {
         this.next = spots;
         break;
       }
       this.tried++;
-      this.lines.start(s, x, y, z, this.places(s));
+      this.lines.start(s, x, y, z, n);
       const r = this.verify(s, stop);
       if (r !== "blocked") return r;
     }

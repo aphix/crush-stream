@@ -46,6 +46,11 @@ export class ServiceCars {
     this.hear(crowd.eventLog());
   }
 
+  /** Host, before somebody who joins is sent the log: a full one has dropped the cars told long ago. */
+  tellAgain(crowd: CivilianCrowd): void {
+    for (let service = 0; service < CARS_TOLD; service++) if (this.carOf[service] !== NO_CAR) this.tell(crowd, service, this.carOf[service]!);
+  }
+
   /** The host left, and this machine's traffic goes on with the city: the cars the log names were his. */
   takeOver(): void {
     this.isHeir = true;

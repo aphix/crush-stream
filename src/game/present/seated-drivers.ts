@@ -375,6 +375,8 @@ function sameLook(a: DriverLook | null, b: DriverLook): boolean {
     a.shades === b.shades &&
     a.face === b.face &&
     a.tie === b.tie &&
+    a.accent === b.accent &&
+    a.front === b.front &&
     a.who === b.who &&
     a.marks === b.marks &&
     a.age === b.age
