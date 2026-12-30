@@ -237,12 +237,14 @@ function glslTone(hex: number): string {
 
 /** A `CABIN_TRIM` vertex's tone [sRGB, roughness, metalness]: the drawn cabin's own matte trim. */
 export const CABIN_TONE = carTone(MAT.CAR_CABIN_TRIM);
+/** A `HEADLINER` vertex's colour (sRGB): it takes the cabin trim's finish. */
+export const LINING_COLOR = carTone(MAT.CAR_HEADLINER)[0];
 
 /**
  * A `BLACKOUT` vertex (primer -1) on the paint: the black trim's colour, as smooth as gloss trim, under the paint's own clear coat: the
  * references' blacked-out pillars, cowls and roof rails are piano black with crisp highlights, not bare steel or satin plastic. A
  * `MATTE_BLACKOUT` vertex (-1.25): that black at black plastic's roughness, its clear coat off. A `CABIN_TRIM` vertex (primer -2): the
- * cabin's matte dark trim, its clear coat off.
+ * cabin's matte dark trim, its clear coat off. A `HEADLINER` vertex (-3): the same in the lining's colour.
  */
 const GLOSS_BLACK = {
   color: [
@@ -250,7 +252,7 @@ const GLOSS_BLACK = {
     "float matteW = smoothstep(1.0, 1.25, -vPrimer) * glossW;",
     "float cabinW = smoothstep(1.3, 1.6, -vPrimer);",
     `diffuseColor.rgb = mix(diffuseColor.rgb, ${glslTone(TRIM_BLACK)}, glossW);`,
-    `diffuseColor.rgb = mix(diffuseColor.rgb, ${glslTone(CABIN_TONE[0])}, cabinW);`,
+    `diffuseColor.rgb = mix(diffuseColor.rgb, mix(${glslTone(CABIN_TONE[0])}, ${glslTone(LINING_COLOR)}, smoothstep(2.3, 2.7, -vPrimer)), cabinW);`,
   ].join("\n"),
   roughness: `roughnessFactor = mix(mix(mix(roughnessFactor, ${glslFloat(TRIM_FINISH.gloss.roughness)}, glossW), ${glslFloat(TRIM_FINISH.plastic.roughness)}, matteW), ${glslFloat(CABIN_TONE[1])}, cabinW);`,
   metalness: `metalnessFactor = mix(mix(metalnessFactor, ${glslFloat(TRIM_FINISH.gloss.metalness)}, glossW), ${glslFloat(CABIN_TONE[2])}, cabinW);`,

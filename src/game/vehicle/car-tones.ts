@@ -2,15 +2,18 @@ import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 
 export type Tone = readonly [color: number, roughness: number, metalness: number];
 
-const CARPET: Tone = [0x121417, 0.98, 0];
+const CARPET: Tone = [0x2a2b2d, 0.98, 0];
 const TRIM: Tone = [0x16191d, 0.85, 0.05];
-const SOFT: Tone = [0x1d2026, 0.7, 0];
+// Charcoal, not black: dark trim gives back 4 to 5 % of the light, and a cabin of 1 % is a hole at noon.
+const CABIN: Tone = [0x3b3c3f, 0.85, 0.05];
+const SOFT: Tone = [0x424347, 0.7, 0];
+const LINING: Tone = [0xa8a49b, 0.95, 0];
 const ACCENT: Tone = [0x6c7178, 0.35, 0.85];
 const GLOSS: Tone = [0x07090c, 0.12, 0.3];
-const LEATHER: Tone = [0x1b1f25, 0.62, 0];
-const INSERT: Tone = [0x262a31, 0.8, 0];
-const STEER_RIM: Tone = [0x1a1c20, 0.55, 0];
-const STEER_HUB: Tone = [0x22252a, 0.4, 0.3];
+const LEATHER: Tone = [0x3d3d40, 0.62, 0];
+const INSERT: Tone = [0x4b4b4e, 0.8, 0];
+const STEER_RIM: Tone = [0x2c2d30, 0.55, 0];
+const STEER_HUB: Tone = [0x3a3b3f, 0.4, 0.3];
 const BLACK: Tone = [0x111214, 0.7, 0.05];
 const STEEL: Tone = [0x5d6064, 0.5, 0.8];
 const PLASTIC: Tone = [0x18191c, 0.6, 0.05];
@@ -52,13 +55,13 @@ const LAMP_UNIT_TAIL_HOUSING: Tone = [0x15171a, 0, 0];
 /** The one place a car part's look is edited: each registry id draws with one base tone, and ids may share a base. */
 const CAR_TONE: Readonly<Record<MaterialId, Tone>> = {
   [MAT.CABIN_CARPET]: CARPET,
-  [MAT.CABIN_HARD_PLASTIC]: TRIM,
+  [MAT.CABIN_HARD_PLASTIC]: CABIN,
   [MAT.CABIN_SOFT_TOUCH]: SOFT,
-  [MAT.DASH_PLASTIC]: TRIM,
+  [MAT.DASH_PLASTIC]: CABIN,
   [MAT.DASH_SOFT_TOUCH]: SOFT,
   [MAT.CABIN_TRIM_BRIGHT]: ACCENT,
   [MAT.CABIN_SCREEN]: GLOSS,
-  [MAT.DOOR_CARD]: TRIM,
+  [MAT.DOOR_CARD]: CABIN,
   [MAT.DOOR_ARMREST]: SOFT,
   [MAT.SPEAKER_CONE]: BLACK,
   [MAT.SEAT_LEATHER]: LEATHER,
@@ -137,7 +140,8 @@ const CAR_TONE: Readonly<Record<MaterialId, Tone>> = {
   [MAT.LAMP_UNIT_HOUSING_HEAD]: LAMP_UNIT_HEAD_HOUSING,
   [MAT.LAMP_UNIT_HOUSING_TAIL]: LAMP_UNIT_TAIL_HOUSING,
   [MAT.CAR_PAINT]: BODY_PAINT,
-  [MAT.CAR_CABIN_TRIM]: TRIM,
+  [MAT.CAR_CABIN_TRIM]: CABIN,
+  [MAT.CAR_HEADLINER]: LINING,
   [MAT.BUMPER_PAINTED]: BODY_PAINT,
   [MAT.BUMPER_CHROME]: CHROME_TRIM,
   [MAT.BUMPER_BLACK]: BLACK_PLASTIC,

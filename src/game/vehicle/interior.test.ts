@@ -5,12 +5,14 @@ import { makeRoofGeometry } from "./car-greenhouse-mesh.ts";
 import { roofAt } from "./car-mesh.ts";
 import { DeformableCar } from "./car.ts";
 import { CAR_STYLE_IDS, CAR_STYLES, drawnStyle, type BodyStyle, type CarStyleId } from "./car-variants.ts";
-import { BUMPER_F, CABIN_TRIM, INNER_PANEL, LID, PRIMER_ATTRIBUTE, WELL_PANEL } from "./constants.ts";
+import { BUMPER_F, CABIN_TRIM, HEADLINER, INNER_PANEL, LID, PRIMER_ATTRIBUTE, WELL_PANEL } from "./constants.ts";
 import { makeDoorGeometry } from "./car-door-mesh.ts";
 import { makeChassisGeometry } from "./car-chassis-mesh.ts";
 import { bayAt, bayTub, glassX, makeHoodGeometry, sampleSlice, TUB_EDGE } from "./car-mesh.ts";
 import { carFrame } from "./car-rig.ts";
 import { makeWellLiners } from "./car-well-mesh.ts";
+import { carTone } from "./car-tones.ts";
+import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { cabinGeometry, cageInterior, doorCardGeometry } from "./interior-geometry.ts";
 import { CarCabin, driverSeat } from "./interior.ts";
 import { PartBatch } from "./part-batch.ts";
@@ -623,14 +625,27 @@ describe("given the door cards", () => {
 });
 
 describe("given every style's cabin as its glass shows it", () => {
-  test("when the drawn body and doors are read, then the headliner, the cabin tub's floor corners away from its blends, and each door's flat inner face are dark cabin trim, not body paint or bare steel", () => {
+  // mutation: sed -i 's/^const CABIN: Tone = \[0x3b3c3f,/const CABIN: Tone = [0x16191d,/' src/game/vehicle/car-tones.ts
+  test("when its trim's colours are read, then the dash, the door cards, the seats and the tub give back 3 to 9 % of the light, and the roof lining at least five times the trim's", () => {
+    const share = (id: MaterialId): number => {
+      const { r, g, b } = new THREE.Color(carTone(id)[0]);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    for (const [name, id] of Object.entries({ dash: MAT.DASH_PLASTIC, "dash top": MAT.DASH_SOFT_TOUCH, "door card": MAT.DOOR_CARD, seat: MAT.SEAT_LEATHER, insert: MAT.SEAT_CLOTH, tub: MAT.CAR_CABIN_TRIM })) {
+      expect(share(id) > 0.03 && share(id) < 0.09, `${name} gives back ${(100 * share(id)).toFixed(1)} %`).toBe(true);
+    }
+    expect(share(MAT.CAR_HEADLINER) / share(MAT.CAR_CABIN_TRIM), "the lining over the trim").toBeGreaterThan(5);
+  });
+
+  // mutation: sed -i 's/primer\[twins\[k\]!\] = HEADLINER;/primer[twins[k]!] = CABIN_TRIM;/' src/game/vehicle/car-chassis-mesh.ts
+  test("when the drawn body and doors are read, then the roof's inner face is its lining, and the cabin tub's floor corners away from its blends and each door's flat inner face are dark cabin trim, not body paint or bare steel", () => {
     for (const id of CAR_STYLE_IDS) {
       const style = CAR_STYLES[id];
       const body = makeChassisGeometry(style);
       const primer = body.getAttribute(PRIMER_ATTRIBUTE);
       const pos = body.getAttribute("position");
       const twins = body.userData.shellTwins as Int32Array;
-      for (let k = 0; k < twins.length; k += 2) expect(primer.getX(twins[k]!), `${id}: headliner vertex ${twins[k]}`).toBe(CABIN_TRIM);
+      for (let k = 0; k < twins.length; k += 2) expect(primer.getX(twins[k]!), `${id}: headliner vertex ${twins[k]}`).toBe(HEADLINER);
       const { ring, slices } = body.userData.loft as { ring: number; slices: number };
       const [zRear, zFront] = style.tubs[0]!;
       let floor = 0;

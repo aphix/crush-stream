@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { detSin } from "../kernel/physics-core.js";
-import { BLACKOUT, CABIN_TRIM, INNER_PANEL, MATTE_BLACKOUT, PRIMER_ATTRIBUTE, RAISED_ATTRIBUTE, WELL_PANEL } from "./constants.ts";
+import { BLACKOUT, CABIN_TRIM, HEADLINER, INNER_PANEL, MATTE_BLACKOUT, PRIMER_ATTRIBUTE, RAISED_ATTRIBUTE, WELL_PANEL } from "./constants.ts";
 import { markSkinDynamic } from "../deform/fast-normals.ts";
 import type { BodyStyle, ProfileStation } from "./car-variants.ts";
 import { gatePosts, gateRails, makeGreenhouseFrame, makeBox, makeRoofGeometry } from "./car-greenhouse-mesh.ts";
@@ -405,7 +405,7 @@ export function makeChassisGeometry(style: BodyStyle = SEDAN, source: BodySource
   const merged = mergeGeometries(parts, false);
   if (!merged) throw new Error("Failed to merge chassis");
   // 0 = paint, 1 = primer (`car-materials.ts` withPrimer): torn panels; `BLACKOUT` gloss black: blacked-out pillars, roof rails and
-  // glass panel, the cowl; `CABIN_TRIM` the cabin: the headliner, the tub's floor and walls, the cowl and rear walls; `INNER_PANEL` an
+  // glass panel, the cowl; `CABIN_TRIM` the cabin: the tub's floor and walls, the cowl and rear walls; `HEADLINER` the roof's lining; `INNER_PANEL` an
   // unpainted inner panel.
   const primer = new Float32Array(merged.getAttribute("position").count);
   let start = 0;
@@ -433,8 +433,8 @@ export function makeChassisGeometry(style: BodyStyle = SEDAN, source: BodySource
   const roofFrom = body.getAttribute("position").count;
   const roofTwins: unknown = roof.userData.shellTwins;
   const twins = roofTwins instanceof Int32Array ? roofTwins.map((v) => v + roofFrom) : new Int32Array(0);
-  // The drawn headliner (the roof's inner face) is the cabin's dark trim; the cage build is all paint.
-  if (source === "drawn") for (let k = 0; k < twins.length; k += 2) primer[twins[k]!] = CABIN_TRIM;
+  // The drawn headliner is the roof's inner face; the cage build is all paint.
+  if (source === "drawn") for (let k = 0; k < twins.length; k += 2) primer[twins[k]!] = HEADLINER;
   merged.userData.shellTwins = twins;
   if (fittings) primer.fill(BLACKOUT, primer.length - fittingCount, primer.length - fittingCount + fittings.dark);
   if (source === "drawn") {

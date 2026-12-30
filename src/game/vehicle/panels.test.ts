@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { DeformableCar } from "./car.ts";
 import type { DetachPart } from "./car-core.ts";
 import { makeChassisGeometry } from "./car-chassis-mesh.ts";
-import { BLACKOUT, BUMPER_R, CABIN_TRIM, INNER_PANEL, PRIMER_ATTRIBUTE, RAISED_ATTRIBUTE, WELL_PANEL } from "./constants.ts";
+import { BLACKOUT, BUMPER_R, CABIN_TRIM, HEADLINER, INNER_PANEL, PRIMER_ATTRIBUTE, RAISED_ATTRIBUTE, WELL_PANEL } from "./constants.ts";
 import { CAR_STYLE_IDS, CAR_STYLES, drawnStyle, type CarStyleId } from "./car-variants.ts";
 import { makeShell, PANEL_NAMES, panelRegions, poseShell, setPrimer } from "./car-panels.ts";
 import { bootCut, bootCutAt, makeHoodGeometry } from "./car-mesh.ts";
@@ -21,7 +21,7 @@ const primerOf = (car: DeformableCar): string => Array.from(car.body.geometry.ge
 /** The rest build's (the drawn style's, as the car builds its body): paint, the trough's inner panel, the wells, the blacked-out trim (roof fittings, pillars, cowl) and the cabin's trim (blended at its tub's ends) only. */
 const restPrimer = (car: DeformableCar): string => {
   const rest = Array.from(makeChassisGeometry(drawnStyle(car.style)).getAttribute("primer").array);
-  expect(rest.every((v) => v === 0 || v === 1 || v === INNER_PANEL || v === WELL_PANEL || v === BLACKOUT || (v < 0 && v >= CABIN_TRIM)), "a rest body holds only paint, primer, inner panel, wells, blackout and cabin trim").toBeTruthy();
+  expect(rest.every((v) => v === 0 || v === 1 || v === INNER_PANEL || v === WELL_PANEL || v === BLACKOUT || (v < 0 && v >= CABIN_TRIM) || v === HEADLINER), "a rest body holds only paint, primer, inner panel, wells, blackout, cabin trim and the lining").toBeTruthy();
   return rest.join();
 };
 
