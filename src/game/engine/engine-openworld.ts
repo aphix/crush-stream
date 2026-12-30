@@ -1916,11 +1916,9 @@ export class OpenWorldDirector {
     const car = this.ports.cars()[pick.car];
     if (car === undefined) return;
     const push = gun.kick / car.deform.totalMass;
-    car.velocity.x += ray.dirX * push;
-    car.velocity.y += ray.dirY * push;
-    car.velocity.z += ray.dirZ * push;
+    car.shove(ray.dirX * push, ray.dirY * push, ray.dirZ * push);
     if (pick.pane !== null) {
-      car.hitGlass(pick.pane);
+      car.shootGlass(pick.pane);
       return;
     }
     this.ports.shotSparks(pick.x, pick.y, pick.z, ray);
