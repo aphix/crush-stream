@@ -789,6 +789,7 @@ export class CrashEngine extends EngineGarage {
     this.acts = new OpenWorldActs(
       {
         actorPlace: (actor, out) => this.actorPlace(actor, out),
+        holds: (actor) => (actor === this.ownCar() ? this.onFoot.hands.held : this.openWorld.playerHolds(actor)),
         now: () => performance.now() / 1000,
         self: () => this.ownCar(),
         guest: () => this.net.client,
@@ -999,7 +1000,7 @@ export class CrashEngine extends EngineGarage {
       actorPlace: (actor, out) => this.actorPlace(actor, out),
       seated: (actor) => !this.net.client && this.desk.table.carOf(actor) >= 0,
       strikeActor: (victim, dirX, dirZ, knockedOut) => this.strikeActor(victim, dirX, dirZ, knockedOut),
-      punchProp: (x, feet, z, dirX, dirZ) => this.race.punchProp(x, feet, z, dirX, dirZ),
+      punchProp: (x, feet, z, dirX, dirZ, blow) => this.race.punchProp(x, feet, z, dirX, dirZ, blow),
       pickDoll: (actor, ray, range, out) => this.pickDoll(actor, ray, range, out),
       pickCar: (ray, range, out) => this.pickCar(ray, range, out),
       strikeDoll: (slot, x, y, z, ray, speed) => this.strikeDoll(slot, x, y, z, ray, speed),

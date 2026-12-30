@@ -1,7 +1,6 @@
-import { PLAYER_PUNCH_COOLDOWN, PLAYER_PUNCH_LAND } from "../ai/civilians/civilian-constants.ts";
 import { detAtan2, hypot2 } from "../kernel/physics-core.js";
 import { PAD_BUTTON, type PadState, type TouchPad } from "../vehicle/gamepad.ts";
-import { heldItem, isWeapon } from "../world/openworld/held-items.ts";
+import { blowOf, heldItem, isWeapon } from "../world/openworld/held-items.ts";
 
 export type WeaponId = "fists" | "pistol" | "shotgun" | "rifle" | "hook";
 /** A gun: its name, the speed (m/s) a hit adds to the part it lands on (a showcase click is 6), its range (m), rays a shot, the half-angle (rad) they scatter in, seconds between shots, whether a held fire repeats, the push (N·s) a ray gives a car and the speed (m/s) it knocks a prop at. */
@@ -44,7 +43,7 @@ type ArmsHost = {
 
 /** A trigger past this is pulled. */
 const TRIGGER_PULLED = 0.5;
-/** With no aim on a touch screen, Fire held this long (s) throws what is in his hand; a tap drinks or eats of it. */
+/** With no aim on a touch screen, Fire held this long (s) throws what is in his hand; a tap drinks or eats of it, or swings it. */
 const TOUCH_THROW_S = 0.4;
 /** The wheel control (LB, Tab) held this long (s) opens the weapon wheel; a shorter press is a tap. */
 const WHEEL_HOLD_S = 0.2;
@@ -275,13 +274,14 @@ export class OnFootArms {
     return this.weapon !== "fists";
   }
 
-  /** One shot of the weapon in hand. Fists: a punch, when the last one is done. */
+  /** One shot of the weapon in hand. Fists, or something to swing: a blow, when the last one is done. */
   private fire(): void {
     if (this.cooldown > 0 || this.host.use(this.aiming)) return;
     if (this.weapon === "fists") {
       if (!this.host.punch()) return;
-      this.cooldown = PLAYER_PUNCH_COOLDOWN;
-      this.landIn = PLAYER_PUNCH_LAND;
+      const { every, land } = blowOf(this.host.held());
+      this.cooldown = every;
+      this.landIn = land;
       return;
     }
     if (this.weapon === "hook") {

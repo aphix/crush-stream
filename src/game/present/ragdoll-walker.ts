@@ -4,7 +4,7 @@ import { detAtan2, detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core
 import { GRAVITY } from "../kernel/constants.ts";
 import { weightShare } from "../scenes/figure-strike.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
-import { type Carry, HELD, heldItem, isTasted } from "../world/openworld/held-items.ts";
+import { type Carry, HELD, heldItem, isSwung, isTasted } from "../world/openworld/held-items.ts";
 import { SIP_SHORT } from "./civilian-anim-rig.ts";
 import { raisedAt } from "./hand-grips.ts";
 import { type Doll, PARTS, PERSON, TOTAL_MASS } from "./ragdoll-body.ts";
@@ -41,8 +41,13 @@ const HIT_SPAN = 3;
 /** The share of strength a full hit takes, and the seconds strength takes to come back. */
 const HIT_DROP = 0.9;
 const RECOVER_SECONDS = 0.6;
-/** A punch's length (s), and how much stronger (times) his two punching arm motors are for it. */
-const PUNCH_SECONDS = 0.45;
+/** How his right arm strikes a blow: how long it takes (s), until when it is drawn back and until when it is out, and its shoulder's and elbow's targets then, how far (rad) it is spread from his side and how far it is turned about itself. */
+type ArmPose = readonly [arm: number, elbow: number, spread: number, turn: number];
+type Strike = { readonly seconds: number; readonly backBy: number; readonly outBy: number; readonly back: ArmPose; readonly out: ArmPose };
+const PUNCH: Strike = { seconds: 0.45, backBy: 0.12, outBy: 0.22, back: [-0.6, -1.7, 0, 0], out: [-1.45, -0.1, 0, 0] };
+/** What is swung comes over his shoulder, clear of his head, and down across before him. Fitted on the standing body. */
+const SWING: Strike = { seconds: 0.62, backBy: 0.13, outBy: 0.34, back: [-1, -2.2, 0, 0.3], out: [-0.45, 0, 0, -0.6] };
+/** How much stronger (times) the motors of an arm that strikes or holds something are. */
 const PUNCH_STRENGTH = 4;
 /** How his right arm holds what is in that hand, by how it is carried (`Carry`): its shoulder's and elbow's targets (rad): a gun held out toward its target (the thrown punch's, held), a cup level ahead of him, a phone at his ear, a broom's shaft before him; a bin's are both arms', which grip it before his chest. What hangs from the hand leaves the arm to the gait. Tuned by eye. */
 const HOLD_ARM = { aimed: [-1.45, -0.1], upright: [-0.25, -1.4], front: [-0.5, -1], ear: [-0.75, -2.35], pole: [-0.45, -0.95], hanging: null, read: [-0.45, -1.5], shouldered: [-0.1, -2.15] } as const satisfies Record<Carry, readonly [number, number] | null>;
@@ -376,8 +381,9 @@ export class Walker {
   private getUpFor = 0;
   private stageFor = 0;
   private framesOnFoot = 0;
-  /** Seconds since his punch began; at or past `PUNCH_SECONDS` he is not punching. */
-  private punchFor = PUNCH_SECONDS;
+  /** Seconds since his blow began (Infinity: none is under way), and how he strikes it. */
+  private punchFor = Infinity;
+  private strike = PUNCH;
   /** How much shorter (m) his arms are than the rig's (`DummyMesh.armShort`): the pool says so when he is stood up. */
   armShort = 0;
   /** What is in his hands (`HELD`), and how near his mouth it is (0 to 1). Set each frame by whoever decides it (`holds`). */
@@ -465,7 +471,7 @@ export class Walker {
     this.setAnchor(this.reference);
     this.enterStand(doll, yaw);
     this.strength = 1;
-    this.punchFor = PUNCH_SECONDS;
+    this.punchFor = Infinity;
     this.held = HELD.none;
     this.raised = 0;
     this.downFor = this.getUpFor = this.stageFor = this.asking = 0;
@@ -505,19 +511,20 @@ export class Walker {
     this.strength = 0;
     this.downFor = 0;
     this.asking = 0;
-    this.punchFor = PUNCH_SECONDS;
+    this.punchFor = Infinity;
   }
 
-  /** He throws a punch with his right arm; false when he cannot (not on his feet, or one is under way). */
+  /** He strikes with his right arm, by what is in that hand; false when he cannot (not on his feet, or a blow is under way). */
   punch(): boolean {
-    if (this.doll === null || this.state !== "stand" || this.punchFor < PUNCH_SECONDS) return false;
+    if (this.doll === null || this.state !== "stand" || this.punchFor < Infinity) return false;
     this.punchFor = 0;
+    this.strike = isSwung(this.held) ? SWING : PUNCH;
     return true;
   }
 
   /** Whether he can leap: on his feet, not too weak from a blow, no punch under way. */
   private get mayLeap(): boolean {
-    return this.doll !== null && this.state === "stand" && this.strength >= LEAP_STRENGTH && this.punchFor >= PUNCH_SECONDS;
+    return this.doll !== null && this.state === "stand" && this.strength >= LEAP_STRENGTH && this.punchFor === Infinity;
   }
 
   /** He leaps from the next frame on, by what is ahead of him (`Leap`): false when he cannot (`mayLeap`). */
@@ -1002,17 +1009,24 @@ export class Walker {
     this.moveAnchor(dt, this.gait.anchor);
   }
 
-  /** The punch's arm and elbow targets over the gait's: cocked for 0.12 s, thrown until 0.22 s, then eased back to the gait's by `PUNCH_SECONDS`; their rates are zeroed so the motors do not lead a target that jumps. */
+  /** The blow's arm and elbow targets over the gait's: drawn back, out, then eased back to the gait's (`Strike`); their rates are zeroed so the motors do not lead a target that jumps. */
   private punchArm(dt: number): void {
-    if (this.punchFor >= PUNCH_SECONDS) return;
+    if (this.punchFor === Infinity) return;
     this.punchFor += dt;
+    const { seconds, backBy, outBy, back, out } = this.strike;
+    if (this.punchFor >= seconds) {
+      this.punchFor = Infinity;
+      return;
+    }
     const targets = this.gait.targets;
-    const cocked = this.punchFor < 0.12;
-    const back = this.punchFor < 0.22 ? 0 : Math.min(1, (this.punchFor - 0.22) / (PUNCH_SECONDS - 0.22));
-    const arm = cocked ? -0.6 : -1.45;
-    const elbow = cocked ? -1.7 : -0.1;
-    targets[GAIT.ARM_R] = arm + (targets[GAIT.ARM_R]! - arm) * back;
-    targets[GAIT.ELBOW_R] = elbow + (targets[GAIT.ELBOW_R]! - elbow) * back;
+    const pose = this.punchFor < backBy ? back : out;
+    const eased = Math.max(0, (this.punchFor - outBy) / (seconds - outBy));
+    targets[GAIT.ARM_R] = pose[0] + (targets[GAIT.ARM_R]! - pose[0]) * eased;
+    targets[GAIT.ELBOW_R] = pose[1] + (targets[GAIT.ELBOW_R]! - pose[1]) * eased;
+    if (this.strike !== PUNCH) {
+      targets[GAIT.ARM_ROLL_R] = pose[2] * (1 - eased);
+      targets[GAIT.ARM_TURN_R] = pose[3] * (1 - eased);
+    }
     this.gait.rates[GAIT.ARM_R] = 0;
     this.gait.rates[GAIT.ELBOW_R] = 0;
   }
@@ -1252,7 +1266,7 @@ export class Walker {
     for (let i = 0; i < MOTORS.length; i++) {
       const row = MOTORS[i]!;
       const target = row.target < 0 ? 0 : targets[row.target]!;
-      const rightDriven = (this.punchFor < PUNCH_SECONDS || holding) && (row.target === GAIT.ARM_R || row.target === GAIT.ELBOW_R);
+      const rightDriven = (this.punchFor < Infinity || holding) && (row.target === GAIT.ARM_R || row.target === GAIT.ELBOW_R);
       const bothDriven = holding && carry !== "aimed" && row.target >= GAIT.ARM_TURN_R;
       const armDriven = walking && (rightDriven || bothDriven || (this.state === "leap" && this.gripping) || (hands === 2 && (row.target === GAIT.ARM_L || row.target === GAIT.ELBOW_L)));
       const share = (row.arm ? limb * grip : limb) * (armDriven ? PUNCH_STRENGTH : 1);

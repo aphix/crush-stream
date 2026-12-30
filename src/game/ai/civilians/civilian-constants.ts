@@ -604,15 +604,11 @@ export const KNOCKOUT_BLOW_SPAN = 4;
 export const PLAYER_STRIKE_REACH = 1.5;
 export const PUNCH_SPEED = 4;
 export const PUNCH_LIFT = 0.3;
-/** The player's punch: its reach (m), the cosine of its half-arc about his facing, the seconds between punches, the seconds from the press to the blow, and the speed (m/s) it gives the body it lands on. */
-export const PLAYER_PUNCH_REACH = 1.4;
+/** The cosine of a player's blow's half-arc about his facing (how far it reaches and what it does: `Blow`, `held-items.ts`). */
 export const PLAYER_PUNCH_ARC = 0.5;
 /** Whoever stands this far (m) or less over or under his own feet can be punched: a stoop's or a van's step apart, not a storey. */
 export const PLAYER_PUNCH_UP = 1.2;
-export const PLAYER_PUNCH_COOLDOWN = 0.6;
-export const PLAYER_PUNCH_LAND = 0.18;
-export const PLAYER_PUNCH_SPEED = 3;
-/** His punches on one civilian (within `PLAYER_KO_WINDOW` s of each other) and on one cop that put them down. */
+/** His fists' blows on one civilian (within `PLAYER_KO_WINDOW` s of each other) and on one cop that put them down; what is swung counts for more (`Blow.weight`). */
 export const PLAYER_KO_BLOWS = 3;
 export const PLAYER_KO_WINDOW = 10;
 export const COP_KO_BLOWS = 3;
