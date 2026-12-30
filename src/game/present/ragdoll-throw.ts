@@ -153,6 +153,8 @@ export abstract class RagdollThrower extends RagdollStepper {
     t.kept = false;
     t.loose = true;
     t.seated = e.exit !== "windshield";
+    // A driver of this car thrown before (it was driven on) is not the one it means by its driver now.
+    for (let s = 0; s < SLOTS; s++) if (this.driverOf[s] === e.car) this.driverOf[s] = -1;
     this.driverThrows[e.car] = { ...t, p: t.p.clone(), q: t.q.clone(), v: t.v.clone(), w: t.w.clone() };
     this.onExit(_c, _cq, car.velocity);
     return t;

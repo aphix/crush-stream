@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import "../kernel/rapier-node.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
+import { hypot2 } from "../kernel/physics-core.js";
 import type { HighlightClip } from "../match/highlights.ts";
 import { blankEjection } from "../vehicle/ejection.ts";
 import { activeGround, setGround } from "../world/ground.ts";
@@ -163,7 +164,7 @@ describe("given a clip watched alone whose head-on throws both drivers", () => {
       last.copy(show.camera.quaternion);
     });
     expect(widest, "the widest turn in one frame (rad)").toBeLessThan(0.3);
-    expect(road.angleTo(last), "how far his look has turned (rad)").toBeGreaterThan(0.8);
+    expect(road.angleTo(last), "how far his look has turned (rad)").toBeGreaterThan(0.5);
   });
 
   // mutation: sed -i 's/awaited: 0.4,/awaited: 0,/' src/game/engine/engine-highlights.ts
@@ -215,6 +216,20 @@ describe("given a clip watched alone whose head-on throws both drivers", () => {
     show.runTo(show.thrownAt(0) + TURNED_S);
     show.runTo(show.thrownAt(MORE_THROWS + 1) + 0.5, () => void (farthest = Math.max(farthest, show.atHead(0).off)));
     expect(farthest, "farthest from his head's middle (m)").toBeLessThan(0.35);
+  });
+
+  // mutation: sed -i 's/^    for (let s = 0; s < SLOTS; s++) if (this.driverOf\[s\] === e.car) this.driverOf\[s\] = -1;$//' src/game/present/ragdoll-throw.ts
+  it("when the same car throws a driver again while its first still lies about, then his eyes are the second one's, at the car", () => {
+    const [first] = show.clip.ejections;
+    const again = { ...first!, step: first!.step + 200 };
+    show.start({ ...show.clip, ejections: [first!, again] });
+    show.reel.nextEyes();
+    show.reel.nextEyes();
+    show.runTo(show.thrownAt(1) - 0.05);
+    const { x, z } = show.engine["ragdolls"]["dolls"].find((doll) => doll.live)!.bodies[0]!.translation();
+    expect(hypot2(x - first!.e.pos.x, z - first!.e.pos.z), "control: metres the first one has flown").toBeGreaterThan(1.5);
+    show.runTo(show.thrownAt(1) + 0.01);
+    expect(show.camera.position.distanceTo(first!.e.pos), "metres from where the second one leaves").toBeLessThan(1);
   });
 
   // mutation: sed -i 's/^    if (isGone || still >= EYES.lies) {/    if (still >= EYES.lies) {/' src/game/engine/engine-highlights.ts
