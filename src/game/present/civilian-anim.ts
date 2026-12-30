@@ -34,6 +34,8 @@ export type ActivityPose = {
   /** Walk phase (rad) and speed (m/s): she strides while it is above 0. */
   stride: number;
   speed: number;
+  /** How big she is to a grown-up (`STATURE_OF_AGE`): she is posed at his size and drawn at hers, so her strides cover as much less ground. */
+  size: number;
   activity: number;
   /** Seconds since the activity began, and until it ends. */
   clock: number;

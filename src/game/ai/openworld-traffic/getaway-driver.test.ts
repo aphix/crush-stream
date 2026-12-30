@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { FLAT_GROUND } from "../../world/ground.ts";
+import { HALF_LONG, HALF_WIDE } from "../contact-guard.ts";
 import { SHOVE } from "./getaway-driver.ts";
 import type { OpenWorldTraffic } from "./openworld-traffic.ts";
 import { WHEEL } from "./shot-wheel.ts";
 import { DENTED_SPEED, FLEE_SPEED, MANNER } from "./traffic-constants.ts";
-import { Clock, FakeField, type KinematicCar, makeTraffic, runSeconds, STEP_SECONDS, stepField } from "./traffic-world.test-util.ts";
+import { Clock, FakeField, type KinematicCar, makeTraffic, peopleAt, runSeconds, STEP_SECONDS, stepField } from "./traffic-world.test-util.ts";
 
 const FAR = 1500;
 const THIEF = 9;
@@ -13,6 +14,14 @@ const THIEF = 9;
 const POLICE = 0;
 /** The street along the park's east side, on one of her courses, and her pace (m/s) on it. */
 const ON_COURSE = { x: 65.1, z: -20, yaw: 0, speed: 12 };
+
+/** How far (m) (x, z) is outside the body of `car`: 0 or less in it. */
+function bodyGap(car: KinematicCar, x: number, z: number): number {
+  const dx = x - car.group.position.x;
+  const dz = z - car.group.position.z;
+  const [sin, cos] = [detSin(car.yaw), detCos(car.yaw)];
+  return Math.max(Math.abs(dx * sin + dz * cos) - HALF_LONG, Math.abs(dx * cos - dz * sin) - HALF_WIDE);
+}
 
 type City = { field: FakeField; traffic: OpenWorldTraffic; clock: Clock };
 type Getaway = City & { id: number; car: KinematicCar };
@@ -84,6 +93,48 @@ function boxedIn({ field, traffic, clock, id, car }: Getaway, seconds: number, g
     if (traffic.isStolenParked(id)) gaveUpAfter = Math.min(gaveUpAfter, clock.seconds - from);
   });
   return { away: wayFrom(car, x, z), gaveUpAfter };
+}
+
+const BEFORE_HER = 3;
+/** `people` cross the street before her both ways, one after the other `apart` s after the last at `pace` m/s, tried for every moment the first sets out, the city's or (`asPlayers`) bodies on foot: the nearest (m) any of them came to her moving car's body, her longest stand (s), the longest with none of them within `BEFORE_HER` m of her line (s), how far (m) off the middle of the street she came and her least speed (m/s, less than 0 backwards). */
+function crossed(people: number, apart: number, pace: number, asPlayers = false): { nearest: number; longest: number; idle: number; aside: number; least: number } {
+  const at = ON_COURSE.z + 40;
+  const seen = { nearest: Infinity, longest: 0, idle: 0, aside: 0, least: Infinity };
+  for (let sets = -5; sets <= 3; sets += 0.5) {
+    const { field, traffic, clock, car } = onCourse();
+    const { boxHalf, junctionX } = traffic.network;
+    const middle = Math.min(...Array.from(junctionX).filter((line) => line > 0));
+    const them = peopleAt(new Float32Array(people), new Float32Array(people));
+    if (asPlayers) traffic.setWalkers(them);
+    else traffic.setPeople(them);
+    const from = clock.seconds;
+    let stands = 0;
+    let idles = 0;
+    let isPast = false;
+    runSeconds(field, traffic, clock, 20, () => {
+      const { x, z } = car.group.position;
+      isPast ||= z > at + 4;
+      if (isPast) return;
+      for (let one = 0; one < people; one++) {
+        const way = one % 2 === 0 ? 1 : -1;
+        const walked = Math.max(0, clock.seconds - from - sets - apart * one) * pace;
+        them.x[one] = middle + way * (walked - boxHalf);
+        them.z[one] = at + 0.6 * ((one * 7) % 5);
+        them.yaw[one] = (way * Math.PI) / 2;
+        them.speed[one] = walked > 0 ? pace : 0;
+        them.velocityX[one] = way * them.speed[one]!;
+        them.shown[one] = walked < 2 * boxHalf + 4 ? 1 : 0;
+        if (them.shown[one] === 1 && Math.abs(car.speed) > 1.5) seen.nearest = Math.min(seen.nearest, bodyGap(car, them.x[one]!, them.z[one]!));
+      }
+      stands = Math.abs(car.speed) < 1 ? stands + STEP_SECONDS : 0;
+      idles = stands > 0 && !them.x.some((theirs, one) => them.shown[one] === 1 && Math.abs(theirs - x) < BEFORE_HER) ? idles + STEP_SECONDS : 0;
+      seen.idle = Math.max(seen.idle, idles);
+      seen.longest = Math.max(seen.longest, stands);
+      seen.aside = Math.max(seen.aside, Math.abs(x - middle));
+      seen.least = Math.min(seen.least, car.speed);
+    });
+  }
+  return seen;
 }
 
 describe("given a car that waits in traffic with its driver at the wheel", () => {
@@ -368,7 +419,7 @@ describe("given somebody on the run at the wheel of a stolen car", () => {
   // mutation: sed -i 's/^    else this.passPeople(.*$//' src/game/ai/openworld-traffic/getaway-driver.ts
   it("when somebody stands on the course ahead of her, then the race's brain does not take her over him", () => {
     const { field, traffic, clock, car } = onCourse();
-    const him = { count: 1, x: Float32Array.of(ON_COURSE.x), z: Float32Array.of(ON_COURSE.z + 40) };
+    const him = peopleAt(Float32Array.of(ON_COURSE.x), Float32Array.of(ON_COURSE.z + 40));
     traffic.setWalkers(him);
     let nearest = Infinity;
     let top = 0;
@@ -385,7 +436,7 @@ describe("given somebody on the run at the wheel of a stolen car", () => {
     const { field, traffic, clock, id, car } = onCourse();
     const z = ON_COURSE.z + 40;
     const row = Float32Array.from({ length: 15 }, (_, at) => ON_COURSE.x - 14 + 2 * at);
-    traffic.setWalkers({ count: row.length, x: row, z: new Float32Array(row.length).fill(z) });
+    traffic.setWalkers(peopleAt(row, new Float32Array(row.length).fill(z)));
     let stands = 0;
     let longest = 0;
     let nearest = Infinity;
@@ -399,10 +450,36 @@ describe("given somebody on the run at the wheel of a stolen car", () => {
     expect(nearest, "the nearest her car's middle came to anyone (m)").toBeGreaterThan(1.8);
   });
 
+  // mutation: sed -i 's/clearAheadThen(people, x, z, yaw, look, side, this.pace, PERSON_GAP)/clearAhead(people, people?.shown ?? null, x, z, yaw, look, side)/' src/game/ai/openworld-traffic/getaway-driver.ts
+  it("when two people hurry across before her, one each way, whenever they set out, then she is by without a stand, a metre and more from either", () => {
+    const { nearest, longest, aside } = crossed(2, 0.6, 1.9);
+    expect(nearest, "from her moving car to the nearest of them (m)").toBeGreaterThan(1);
+    expect(longest, "her longest stand (s)").toBeLessThan(0.5);
+    expect(aside, "how far off the middle of the street she came (m)").toBeLessThan(5.5);
+  });
+
+  // mutation: sed -i 's/walkersAheadThen(walkers, x, z, yaw, \(clearAheadThen(.*)\), side, this.pace, PERSON_GAP)/clearAhead(walkers, null, x, z, yaw, \1, side)/;s/import { clearAheadThen,/import { clearAhead, clearAheadThen,/' src/game/ai/openworld-traffic/getaway-driver.ts
+  it("when it is two players on foot who hurry across, then she is by them as well", () => {
+    const { nearest, longest } = crossed(2, 0.6, 1.9, true);
+    expect(nearest, "from her moving car to the nearest of them (m)").toBeGreaterThan(1);
+    expect(longest, "her longest stand (s)").toBeLessThan(0.5);
+  });
+
+  // mutation: sed -i 's/^    if (this.isCrossedBefore(self)) return false;$//' src/game/ai/openworld-traffic/getaway-driver.ts
+  // mutation: sed -i 's/^    if (this.goesRound\[id\] === 0) this.wedge.watch(/    this.wedge.watch(/' src/game/ai/openworld-traffic/traffic-driver.ts
+  it("when a crowd streams across before her, then she lets them by rather than shuttle about among them: she touches nobody, never rolls back, stays on the road and is off as soon as the last is by", () => {
+    const { nearest, idle, aside, least } = crossed(8, 0.9, 1);
+    expect(nearest, "from her moving car to the nearest of them (m)").toBeGreaterThan(0);
+    expect(least, "her least speed (m/s)").toBeGreaterThanOrEqual(0);
+    // How long she stands is up to them: they leave her no gap. With nobody before her she has no reason to.
+    expect(idle, "her longest stand with nobody before her (s)").toBeLessThan(0.5);
+    expect(aside, "how far off the middle of the street she came (m)").toBeLessThan(5.5);
+  });
+
   // mutation: sed -i 's/^    if (ahead < look) {$/    if (look < 0) {/' src/game/ai/openworld-traffic/getaway-driver.ts
   it("when somebody stands there for good, then she finds a way round him in seconds, and touches him no more than before", () => {
     const { field, traffic, clock, car } = onCourse();
-    const him = { count: 1, x: Float32Array.of(ON_COURSE.x), z: Float32Array.of(ON_COURSE.z + 40) };
+    const him = peopleAt(Float32Array.of(ON_COURSE.x), Float32Array.of(ON_COURSE.z + 40));
     traffic.setWalkers(him);
     let nearest = Infinity;
     let past = Infinity;

@@ -3,14 +3,15 @@ import { wrapPi } from "../kernel/scalar.ts";
 import { PREFABS, type PrefabId } from "./catalog.ts";
 import { CHEVRON_GAP, CHEVRON_RUN, CHEVRON_SLOTS, CHEVRON_STANDOFF, CHEVRON_TURN, PREFAB, SCENERY_ARM, type SceneryArm } from "./constants.ts";
 import { junctionsOf } from "./junctions.ts";
-import { ALONG_BOTH } from "./track-schema.ts";
+import { ALONG_BOTH, type TrackJson } from "./track-schema.ts";
 import { SCENERY_ASSETS } from "./scenery-assets/index.ts";
 import { assetScale } from "./scenery-assets/pick.ts";
 import { placeScenery } from "./scenery.ts";
+import { VERGE_REACH } from "./scenery-biome.ts";
 import { KNOCK, PROP, Surface, WALL } from "./surfaces.ts";
 import { PostField, postOf, type PostStrength } from "./posts.ts";
 import { streetTrunk } from "./openworld/openworld-trunks.ts";
-import { blankPoint, blankProjection, blankSegment, pointOn, projectPath, segmentAt, type Projection, type Track, type TrackPath } from "./track.ts";
+import { blankPoint, blankProjection, blankSegment, openNear, pointOn, projectPath, segmentAt, type Projection, type Track, type TrackPath } from "./track.ts";
 
 /**
  * Where every prop of a track stands, and what it collides with. Pure and deterministic
@@ -21,8 +22,8 @@ import { blankPoint, blankProjection, blankSegment, pointOn, projectPath, segmen
  * take the heading and copies on the left the heading + π: their fronts face the road.
  */
 
-/** A placed prefab: ground point, yaw (rad, +Z forward at 0), scale factors on `PREFABS[prefab].size`. A scenery asset's generic prefab is unit size and its `asset` indexes `SCENERY_ASSETS`: the scale is then the asset's own size (m). `far` marks a drawn-only cluster member the cheaper effects tiers leave out; `lean` tips it that far (rad) from upright about its local z. */
-export type Placed = { prefab: PrefabId; x: number; y: number; z: number; yaw: number; sx: number; sy: number; sz: number; asset?: number; style?: string; stairs?: true; far?: true; lean?: number };
+/** A placed prefab: ground point, yaw (rad, +Z forward at 0), scale factors on `PREFABS[prefab].size`. A scenery asset's generic prefab is unit size and its `asset` indexes `SCENERY_ASSETS`: the scale is then the asset's own size (m). `far` marks a drawn-only cluster member the cheaper effects tiers leave out, `wood` a tree of a course's `drawn` scatter, which they thin; `lean` tips it that far (rad) from upright about its local z. */
+export type Placed = { prefab: PrefabId; x: number; y: number; z: number; yaw: number; sx: number; sy: number; sz: number; asset?: number; style?: string; stairs?: true; far?: true; wood?: true; lean?: number };
 
 /**
  * Footprint of a solid / knock placement, or of a piece of a course wall (`wallColliders`). Box half-extents (`hx`, `hz`)
@@ -81,6 +82,13 @@ function wallGap(path: TrackPath, x: number, z: number, proj: Projection): numbe
   projectPath(path, x, z, -1, proj);
   const k = proj.k;
   return Math.sqrt(proj.dist2) - path.half[k]! - (proj.lateral > 0 ? path.runL[k]! : path.runR[k]!);
+}
+
+/** `wallGap` to the nearest of `corridors`. */
+function nearestWallGap(corridors: readonly TrackPath[], x: number, z: number, proj: Projection): number {
+  let gap = Infinity;
+  for (const path of corridors) gap = Math.min(gap, wallGap(path, x, z, proj));
+  return gap;
 }
 
 function segDist(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {
@@ -222,6 +230,56 @@ function placeChevrons(track: Track, out: Placed[]): void {
 /** Index in `SCENERY_ASSETS` of each asset id: what an authored placement's `asset` names. */
 const ASSET_INDEX: ReadonlyMap<string, number> = new Map(SCENERY_ASSETS.map((row, index) => [row.id, index]));
 
+function placeWritten(track: Track, p: TrackJson["props"][number]): Placed {
+  if (p.asset !== undefined) {
+    const asset = ASSET_INDEX.get(p.asset)!;
+    const [sx, sy, sz] = p.size ? p.size : assetScale(SCENERY_ASSETS[asset]!, 1);
+    return { prefab: p.prefab, x: p.x, y: standY(track, p.x, p.z), z: p.z, yaw: p.yaw, sx: sx * p.scale, sy: sy * p.scale, sz: sz * p.scale, asset };
+  }
+  const size = PREFABS[p.prefab].size;
+  const s = p.scale;
+  return {
+    prefab: p.prefab,
+    x: p.x,
+    y: standY(track, p.x, p.z),
+    z: p.z,
+    yaw: p.yaw,
+    sx: (p.size ? p.size[0] / size[0] : 1) * s,
+    sy: (p.size ? p.size[1] / size[1] : 1) * s,
+    sz: (p.size ? p.size[2] / size[2] : 1) * s,
+    style: p.style,
+    stairs: p.stairs,
+  };
+}
+
+/** The props drawn past the course (`environment.beyond`): on no list of its own props, one draw a kind however far apart they stand. */
+export function placeBeyond(track: Track): Placed[] {
+  return (track.json.environment.beyond?.props ?? []).map((prop) => ({ ...placeWritten(track, prop), far: true }));
+}
+
+/** A slab may lie this far (m) onto a road's edge. */
+const PAVING_OVER_ROAD = 0.05;
+const SLAB_POINTS = [-0.5, 0, 0.5].flatMap((across) => [-0.5, 0, 0.5].map((along) => [across, along] as const));
+
+function slabPoints(slab: Placed): { x: number; z: number }[] {
+  const [width, , length] = PREFABS[slab.prefab].size;
+  const cos = detCos(slab.yaw);
+  const sin = detSin(slab.yaw);
+  return SLAB_POINTS.map(([across, along]) => {
+    const u = across * width * slab.sx;
+    const v = along * length * slab.sz;
+    return { x: slab.x + u * cos + v * sin, z: slab.z - u * sin + v * cos };
+  });
+}
+
+/** `drawn` without the paving slabs that lie on a street past the course: a sidewalk is open where one leaves. */
+export function openToBeyond(track: Track, drawn: readonly Placed[]): readonly Placed[] {
+  const streets = track.json.environment.beyond?.streets ?? [];
+  const onStreet = ({ x, z }: { x: number; z: number }): boolean =>
+    streets.some(({ path, width }) => segDist(x, z, path[0]!.x, path[0]!.z, path[path.length - 1]!.x, path[path.length - 1]!.z) < width / 2 - PAVING_OVER_ROAD);
+  return drawn.filter((prop) => prop.prefab !== PREFAB.sidewalk || !slabPoints(prop).some(onStreet));
+}
+
 /**
  * The course's authored props, in order: `props` as written, then `along` repeats (beside the race
  * loop, or a traffic route's centreline with `route`; copies on any other road, beside a bridge
@@ -235,28 +293,7 @@ function placeAuthored(track: Track): Placed[] {
   const pt = blankPoint();
   const corridors = track.paths();
 
-  for (const p of json.props) {
-    if (p.asset !== undefined) {
-      const asset = ASSET_INDEX.get(p.asset)!;
-      const [sx, sy, sz] = p.size ? p.size : assetScale(SCENERY_ASSETS[asset]!, 1);
-      out.push({ prefab: p.prefab, x: p.x, y: standY(track, p.x, p.z), z: p.z, yaw: p.yaw, sx: sx * p.scale, sy: sy * p.scale, sz: sz * p.scale, asset });
-      continue;
-    }
-    const size = PREFABS[p.prefab].size;
-    const s = p.scale;
-    out.push({
-      prefab: p.prefab,
-      x: p.x,
-      y: standY(track, p.x, p.z),
-      z: p.z,
-      yaw: p.yaw,
-      sx: (p.size ? p.size[0] / size[0] : 1) * s,
-      sy: (p.size ? p.size[1] / size[1] : 1) * s,
-      sz: (p.size ? p.size[2] / size[2] : 1) * s,
-      style: p.style,
-      stairs: p.stairs,
-    });
-  }
+  for (const p of json.props) out.push(placeWritten(track, p));
 
   const nodeS = (i: number, field: string): number => {
     const s = track.nodeS[i];
@@ -317,6 +354,7 @@ function placeAuthored(track: Track): Placed[] {
   const g0 = track.gates[0]!;
   const b = track.bounds;
   for (const sc of json.scatter) {
+    if (sc.drawn) continue;
     const rnd = mulberry32(sc.seed);
     const x0 = b.minX - sc.far;
     const z0 = b.minZ - sc.far;
@@ -328,8 +366,7 @@ function placeAuthored(track: Track): Placed[] {
         const z = z0 + rnd() * d;
         const yaw = rnd() * Math.PI * 2;
         const scale = sc.scaleMin + (sc.scaleMax - sc.scaleMin) * rnd();
-        let gap = Infinity;
-        for (const c of corridors) gap = Math.min(gap, wallGap(c, x, z, proj));
+        const gap = nearestWallGap(corridors, x, z, proj);
         if (gap < sc.near || gap > sc.far || gap < SCATTER_CLEAR + PREFABS[sc.prefab].foot * scale) continue;
         if (segDist(x, z, g0.ax, g0.az, g0.bx, g0.bz) < START_CLEAR) continue;
         out.push({ prefab: sc.prefab, x, y: standY(track, x, z), z, yaw, sx: scale, sy: scale, sz: scale });
@@ -341,13 +378,58 @@ function placeAuthored(track: Track): Placed[] {
   return out;
 }
 
+/** Half the diagonal (m) of the box `p` is drawn in, from above. */
+const spanOf = (p: Placed): number => hypot2(PREFABS[p.prefab].size[0] * p.sx, PREFABS[p.prefab].size[2] * p.sz) / 2;
+
+/** The road samples a wall is down beside: the road's middle, the way out through the gap (unit) and how far (m) from the middle a car that leaves there may get. */
+function openEdges(corridors: readonly TrackPath[]): { x: number; z: number; outX: number; outZ: number; reach: number }[] {
+  const out: { x: number; z: number; outX: number; outZ: number; reach: number }[] = [];
+  for (const path of corridors) {
+    for (let i = 0; i < path.count; i++) {
+      for (const [wall, run, side] of [[path.wallL, path.runL, 1], [path.wallR, path.runR, -1]] as const) {
+        if (openNear(path, wall, i)) out.push({ x: path.x[i]!, z: path.z[i]!, outX: path.tz[i]! * side, outZ: -path.tx[i]! * side, reach: path.half[i]! + run[i]! + VERGE_REACH });
+      }
+    }
+  }
+  return out;
+}
+
+/** The course's `drawn` scatter: props with no collider in the band round every road's wall line, out of reach of a car that leaves the road where a wall is down, clear of every other prop (`standing`) and `apart` m from every other of their kind. */
+function placeWoods(track: Track, standing: readonly Placed[]): Placed[] {
+  const out: Placed[] = [];
+  const woods = track.json.scatter.filter((scatter) => scatter.drawn);
+  if (woods.length === 0) return out;
+  const proj = blankProjection();
+  const corridors = track.paths();
+  const open = openEdges(corridors);
+  const { minX, maxX, minZ, maxZ } = track.bounds;
+  for (const { prefab, count, near, far, seed, scaleMin, scaleMax, apart } of woods) {
+    const random = mulberry32(seed);
+    const span = (hypot2(PREFABS[prefab].size[0], PREFABS[prefab].size[2]) / 2) * scaleMax;
+    const spots = standing.map((p) => ({ x: p.x, z: p.z, clear: p.prefab === prefab ? apart : spanOf(p) + span }));
+    for (let tries = count * SCATTER_TRIES, left = count; tries > 0 && left > 0; tries--) {
+      const x = minX - far + random() * (maxX - minX + 2 * far);
+      const z = minZ - far + random() * (maxZ - minZ + 2 * far);
+      if (spots.some((spot) => hypot2(spot.x - x, spot.z - z) < spot.clear)) continue;
+      if (open.some((edge) => (x - edge.x) * edge.outX + (z - edge.z) * edge.outZ > 0 && hypot2(x - edge.x, z - edge.z) < edge.reach)) continue;
+      const gap = nearestWallGap(corridors, x, z, proj);
+      if (gap < near || gap > far) continue;
+      const scale = scaleMin + (scaleMax - scaleMin) * random();
+      spots.push({ x, z, clear: apart });
+      out.push({ prefab, x, y: standY(track, x, z), z, yaw: random() * Math.PI * 2, sx: scale, sy: scale, sz: scale, wood: true });
+      left--;
+    }
+  }
+  return out;
+}
+
 /** The last `placeCourse`, for the bench card (`dressing`): written once a call, read by the bench alone. The lists are the call's own. */
 export const lastDressing: { course: string; placeMs: number; authored: number; placed: readonly Placed[]; drawn: readonly Placed[] } = { course: "", placeMs: 0, authored: 0, placed: [], drawn: [] };
 
 /**
  * Every prop of the course in index order: the authored props (`placeAuthored`), then the scenery service's solid ones (`placeScenery`:
  * a car can reach them, so they have colliders and go last, behind the chevrons, and no authored index moves), and apart from them
- * the drawn-only scenery, which has no index and no collider. `arm` is the bench's scenery A/B (`SCENERY_ARM`): `off` places the authored props alone, `draw0` the
+ * the drawn-only scenery and the course's own `drawn` scatter, which have no index and no collider. `arm` is the bench's scenery A/B (`SCENERY_ARM`): `off` places the authored props alone, `draw0` the
  * authored and solid props as `on` does (the same colliders, so the same sim) and no drawn-only scenery. `far`: the far clusters of the drawn list are laid, for the one caller whose art draws them.
  */
 export function placeCourse(track: Track, arm: SceneryArm = SCENERY_ARM.on, far = false): { placed: Placed[]; drawn: Placed[] } {
@@ -356,7 +438,7 @@ export function placeCourse(track: Track, arm: SceneryArm = SCENERY_ARM.on, far 
   const authored = placed.length;
   const { solid, drawn } = arm === SCENERY_ARM.off ? { solid: [], drawn: [] } : placeScenery(track, placed, far && arm === SCENERY_ARM.on);
   for (const p of solid) placed.push(p);
-  const drawnKept = arm === SCENERY_ARM.on ? drawn : [];
+  const drawnKept = arm === SCENERY_ARM.on ? [...drawn, ...placeWoods(track, [...placed, ...drawn.filter((p) => !p.far)])] : [];
   Object.assign(lastDressing, { course: track.id, placeMs: performance.now() - start, authored, placed, drawn: drawnKept });
   return { placed, drawn: drawnKept };
 }

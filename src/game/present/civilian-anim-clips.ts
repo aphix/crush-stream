@@ -524,7 +524,7 @@ const PHONE_CALL: ClipSpec = {
 
 /** Down on one knee beside a person on the ground: the near foot ahead and flat, the far knee on the ground, leaning over them, the near hand on them (m, her frame), the other forearm on her knee. */
 export const KNEEL_DROP = 0.365;
-export const KNEEL_FEET = { near: 0.325, far: -0.47 } as const;
+const KNEEL_FEET = { near: 0.325, far: -0.47 } as const;
 /** The far foot lies back on its instep (rad over its toes): flat on the floor it is under its own level shin, the ankle folded shut. */
 const KNEEL_TURNED_OVER = 2.52;
 /** Her near leg stands out and her chest leans past it, tipped to its other side (rad): square over the knee, the thigh went 50 mm into a man's belly. */

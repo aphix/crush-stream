@@ -7,7 +7,7 @@ import { colouringOf } from "../civilians/civilian-descent.ts";
 import { officerDescent } from "../civilians/civilian-names.ts";
 import { createCrowdPoses, type CrowdPoses } from "../civilians/crowd-poses.ts";
 import { SUBJECT_MODE } from "./case-table.ts";
-import { BUST_REACH, COP_LOOK, CRIME_STEP_SECONDS, FOOT_COP_COUNT, GRIP_SECONDS, HOLD_HEIGHT, SUBJECTS_PER_CASE } from "./crime-constants.ts";
+import { BUST_REACH, COP_LOOK, COP_PHONE_SECONDS, CRIME_STEP_SECONDS, FOOT_COP_COUNT, GRIP_SECONDS, HOLD_HEIGHT, SUBJECTS_PER_CASE } from "./crime-constants.ts";
 import { climbClock, onLadder } from "../../world/openworld/openworld-ways-up.ts";
 import { COP_MODE } from "./foot-cops.ts";
 import type { FootLaw } from "./foot-law.ts";
@@ -193,6 +193,8 @@ export function fillCopPoses(law: FootLaw, poses: CrowdPoses, share: number, sto
     else poses.feetY[cop] = 0;
     poses.floorY[cop] = PATROL_DOOR.floorY;
     writeArrestActivity(law, 0, ACTIVITY.none, poses, cop);
+    const phoneLeft = cops.phoneLeft(cop, law.seconds);
+    if (phoneLeft > 0) writeOn(poses, cop, ACTIVITY.phoneCall, COP_PHONE_SECONDS - phoneLeft);
     if (walkers.isOver(cop)) writeHop(law, cop, poses, cop);
   }
   for (let slot = 0; slot < table.mode.length; slot++) {

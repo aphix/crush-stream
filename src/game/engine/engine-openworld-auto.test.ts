@@ -11,7 +11,8 @@ import { civilianLine, historyLines } from "../ai/civilians/civilian-mood.ts";
 import { SUBJECT } from "../ai/openworld-auto/auto-director.ts";
 import { activityLine } from "../ai/civilians/civilian-activity.ts";
 import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
-import { type AutoWorld, newAutoPose } from "../ai/openworld-auto/auto-scan.ts";
+import { type AutoWorld, newAutoPose, OpenWorldScan } from "../ai/openworld-auto/auto-scan.ts";
+import { sceneOf } from "./openworld-auto-world.test-util.ts";
 import { AutoFollowCam } from "../present/openworld-auto-cam.ts";
 import { inside } from "../present/sight-scratch.test-util.ts";
 import { occluder, type Sight } from "../present/spectate-cam.ts";
@@ -335,6 +336,18 @@ describe("given the Auto camera over a crowd where one scene is going on", () =>
       expect(auto.text()?.lines[0], "the first line of the bubble: the activity's own words").toBe(activityLine(scene.activity));
     });
   }
+});
+
+describe("given a foot cop on his beat who is on the phone", () => {
+  // mutation: sed -i 's/cops.activity\[cop\] === ACTIVITY.phoneCall ? "calling the tow truck" : //' src/game/ai/openworld-auto/auto-scan.ts
+  it("when he is looked at, then the bubble says he calls the tow truck, and once he has rung off that he is on the beat", () => {
+    const { world, sizes, cops } = sceneOf({ cops: [{ x: 0, z: 0, speed: 0 }] });
+    const scan = new OpenWorldScan(world, sizes.residents);
+    cops.activity[0] = ACTIVITY.phoneCall;
+    expect(scan.textOf(SUBJECT.cop, 0)?.title.split(" - ")[1], "on the phone").toBe("calling the tow truck");
+    cops.activity[0] = ACTIVITY.none;
+    expect(scan.textOf(SUBJECT.cop, 0)?.title.split(" - ")[1], "off it").toBe("on the beat");
+  });
 });
 
 describe("given the Auto camera over a street with an ambulance and a patrol car, both with their lights on", () => {

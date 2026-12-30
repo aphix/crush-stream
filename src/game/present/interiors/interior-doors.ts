@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { DOOR_FACE, type DoorLeaf } from "../../world/openworld/interior-plan.ts";
+import { painted, type Piece } from "../prefab-pieces.ts";
 import { DOOR_RANGE, DOOR_REACH, DOOR_SWING_SECONDS } from "./interior-constants.ts";
 import { SPECIES } from "../../ai/civilians/civilian-constants.ts";
 import { LOOK } from "../../ai/civilians/civilian-crowd-constants.ts";
@@ -31,12 +32,19 @@ const DOOR_CELL = Math.max(4, DOOR_REACH);
 /** How far a door swings open: a little short of square to the wall, so the leaf stands clear of the jamb it hinges on. */
 const OPEN_ANGLE = 0.47 * Math.PI;
 const LEAF_THICK = 0.05;
-const STREET_LEAF = 0x3a2a20;
-const BACK_LEAF = 0x6b4a32;
-const STEEL_LEAF = 0x4a5057;
+/** The leaves' paints, over the shades of `LEAF_SHADE`. */
+const STREET_LEAF = 0xcb8455;
+const BACK_LEAF = 0xb47e59;
+const STEEL_LEAF = 0x7f8994;
+const METAL_LEAF = 0xc8d8dc;
+/** A leaf's shades of its paint: its boards, its two sunk panels (a metal door's panes) and its handle, which is bright whatever the paint. */
+const LEAF_SHADE = { board: 0x9a9a9a, panel: 0x5c5c5c, handle: 0xffffff } as const;
+/** The panels and the handle as shares of the leaf, from its middle: +x toward the latch, z in the leaf's thickness. */
+const PANEL = { wide: 0.68, lower: { height: 0.31, y: -0.25 }, upper: { height: 0.43, y: 0.2 }, proud: 0.54 } as const;
+const HANDLE = { wide: 0.035, height: 0.09, x: 0.43, y: -0.04, through: 3 } as const;
 const VESTIBULE_WALL = 0xd8cfbf;
-/** The painted frame round a back door, proud of the wall as the leaf is: a jamb either side and a lintel this wide and through (m). A street door's is the facade kit's stone. */
-const FRAME = { wide: 0.09, through: 0.08, colour: 0xe6dfcd } as const;
+/** The painted frame round a back door and a shopfront's metal one, proud of the wall: a jamb either side and a lintel this wide and through (m). A home's street door has the facade kit's stone. */
+const FRAME = { wide: 0.09, through: 0.12, colour: 0xe6dfcd } as const;
 const FRAME_PIECES = 3;
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 
@@ -47,8 +55,21 @@ const _scale = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 const _color = new THREE.Color();
 
+/** A door 1 m wide, high and thick about its middle: boards, two panels a side and a handle. */
+function leafGeometry(): THREE.BufferGeometry {
+  const { board, panel, handle } = LEAF_SHADE;
+  const pieces: Piece[] = [
+    [new THREE.BoxGeometry(1, 1, 1), board],
+    [new THREE.BoxGeometry(HANDLE.wide, HANDLE.height, HANDLE.through).translate(HANDLE.x, HANDLE.y, 0), handle],
+  ];
+  for (const { height, y } of [PANEL.lower, PANEL.upper]) {
+    for (const turn of [0, Math.PI]) pieces.push([new THREE.PlaneGeometry(PANEL.wide, height).translate(0, y, PANEL.proud).rotateY(turn), panel]);
+  }
+  return painted(pieces);
+}
+
 /**
- * Every door leaf of the map's interiors as one instanced mesh (the back doors' frames after them), hinged and closed until someone stands at the door, then swung open into the room; and the vestibule
+ * Every door leaf of the map's interiors as one instanced mesh, hinged and closed until someone stands at the door, then swung open into the room; the painted frames, one more; and the vestibule
  * behind each door, one instanced mesh of inside-out boxes, shown while the room behind it is not built. A swing is local drawing: no collider, nothing on the wire.
  */
 export class DoorSet {
@@ -58,10 +79,11 @@ export class DoorSet {
   /** 1 for a leaf that no one opens: its shop is shut. */
   private readonly locked: Uint8Array;
   private readonly leafMesh: THREE.InstancedMesh;
+  private readonly frameMesh: THREE.InstancedMesh;
   private readonly vestibuleMesh: THREE.InstancedMesh;
-  private readonly leafGeometry = new THREE.BoxGeometry(1, 1, 1);
-  private readonly leafMaterial = new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.1 });
-  private readonly vestibuleGeometry = new THREE.BoxGeometry(1, 1, 1);
+  private readonly leafMaterial = new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.1, vertexColors: true });
+  private readonly frameMaterial = new THREE.MeshStandardMaterial({ color: FRAME.colour, roughness: 0.6, metalness: 0.1 });
+  private readonly boxGeometry = new THREE.BoxGeometry(1, 1, 1);
   private readonly vestibuleMaterial = new THREE.MeshStandardMaterial({ color: VESTIBULE_WALL, roughness: 0.9, side: THREE.BackSide });
   /** The shown civilians near the eye this frame, by index into the poses: grown on the cold path when a crowd is bigger than any before. */
   private nearby = new Int32Array(0);
@@ -105,21 +127,24 @@ export class DoorSet {
     const fill = this.cellStart.slice(0, this.cellCols * this.cellRows);
     for (let door = 0; door < leaves.length; door++) this.cellLeaves[fill[cellOf(leaves[door]!)]!++] = door;
     this.group.name = "interior-doors";
-    const framed = leaves.filter((leaf) => leaf.face === DOOR_FACE.back);
-    const boxes = leaves.length + FRAME_PIECES * framed.length;
-    this.leafMesh = new THREE.InstancedMesh(this.leafGeometry, this.leafMaterial, Math.max(1, boxes));
-    this.leafMesh.count = boxes;
+    const framed = leaves.filter((leaf) => leaf.face === DOOR_FACE.back || leaf.metal === true);
+    this.leafMesh = new THREE.InstancedMesh(leafGeometry(), this.leafMaterial, Math.max(1, leaves.length));
+    this.leafMesh.count = leaves.length;
     this.leafMesh.name = "door-leaves";
-    this.vestibuleMesh = new THREE.InstancedMesh(this.vestibuleGeometry, this.vestibuleMaterial, Math.max(1, leaves.length));
+    this.frameMesh = new THREE.InstancedMesh(this.boxGeometry, this.frameMaterial, Math.max(1, FRAME_PIECES * framed.length));
+    this.frameMesh.count = FRAME_PIECES * framed.length;
+    this.frameMesh.name = "door-frames";
+    this.vestibuleMesh = new THREE.InstancedMesh(this.boxGeometry, this.vestibuleMaterial, Math.max(1, leaves.length));
     this.vestibuleMesh.count = leaves.length;
     this.vestibuleMesh.name = "door-vestibules";
     for (let door = 0; door < leaves.length; door++) {
-      this.leafMesh.setColorAt(door, _color.setHex(leaves[door]!.steel === true ? STEEL_LEAF : leaves[door]!.face === DOOR_FACE.street ? STREET_LEAF : BACK_LEAF));
+      const { steel, metal, face } = leaves[door]!;
+      this.leafMesh.setColorAt(door, _color.setHex(steel === true ? STEEL_LEAF : metal === true ? METAL_LEAF : face === DOOR_FACE.street ? STREET_LEAF : BACK_LEAF));
       this.placeLeaf(door);
       this.showVestibule(door, true);
     }
-    for (const [at, leaf] of framed.entries()) this.placeFrame(leaves.length + FRAME_PIECES * at, leaf);
-    this.group.add(this.leafMesh, this.vestibuleMesh);
+    for (const [at, leaf] of framed.entries()) this.placeFrame(FRAME_PIECES * at, leaf);
+    this.group.add(this.leafMesh, this.frameMesh, this.vestibuleMesh);
   }
 
   /** The doors near the eye swing toward open while someone stands within reach and toward closed while no one does; a door out of range is shut at once. */
@@ -167,16 +192,16 @@ export class DoorSet {
   }
 
   dispose(): void {
-    this.leafMesh.dispose();
-    this.vestibuleMesh.dispose();
-    this.leafGeometry.dispose();
+    for (const mesh of [this.leafMesh, this.frameMesh, this.vestibuleMesh]) mesh.dispose();
+    this.leafMesh.geometry.dispose();
     this.leafMaterial.dispose();
-    this.vestibuleGeometry.dispose();
+    this.frameMaterial.dispose();
+    this.boxGeometry.dispose();
     this.vestibuleMaterial.dispose();
     this.group.removeFromParent();
   }
 
-  /** The frame round back door `leaf` as the boxes from `first` on: it hides the gaps round the closed leaf. */
+  /** The frame round door `leaf` as the boxes from `first` on: it hides the gaps round the closed leaf. */
   private placeFrame(first: number, leaf: DoorLeaf): void {
     const beside = (leaf.width + FRAME.wide) / 2;
     const pieces = [
@@ -185,11 +210,12 @@ export class DoorSet {
       { across: 0, up: leaf.height + FRAME.wide / 2, width: leaf.width + 2 * FRAME.wide, height: FRAME.wide },
     ];
     _rotation.setFromAxisAngle(_up, detAtan2(-leaf.closedZ, leaf.closedX));
+    // The wall's outer face: a back wall is drawn on its plan's edge by the pieces round its door, a street front where the shut leaf stands.
+    const [faceX, faceZ] = leaf.face === DOOR_FACE.street ? [leaf.hingeX + (leaf.closedX * leaf.width) / 2, leaf.hingeZ + (leaf.closedZ * leaf.width) / 2] : [leaf.x, leaf.z];
     for (const [at, { across, up, width, height }] of pieces.entries()) {
-      // On the wall's outer face, `openX`, `openZ` being the way into the room.
-      _position.set(leaf.x + leaf.closedX * across - (leaf.openX * FRAME.through) / 2, leaf.floorY + up, leaf.z + leaf.closedZ * across - (leaf.openZ * FRAME.through) / 2);
-      this.leafMesh.setMatrixAt(first + at, _matrix.compose(_position, _rotation, _scale.set(width, height, FRAME.through)));
-      this.leafMesh.setColorAt(first + at, _color.setHex(FRAME.colour));
+      // `openX`, `openZ` is the way into the room.
+      _position.set(faceX + leaf.closedX * across - (leaf.openX * FRAME.through) / 2, leaf.floorY + up, faceZ + leaf.closedZ * across - (leaf.openZ * FRAME.through) / 2);
+      this.frameMesh.setMatrixAt(first + at, _matrix.compose(_position, _rotation, _scale.set(width, height, FRAME.through)));
     }
   }
 

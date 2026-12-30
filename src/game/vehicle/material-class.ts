@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { glslFloat, perturbedNormalGlsl } from "./car-finish.ts";
 import { MAT, MATERIALS, type MaterialFamily, type MaterialId } from "../kernel/material-ids.ts";
 import { NodePatch, patchMaterial } from "./material-seam.ts";
-import { LATTICE_HASH_GLSL, SNOW_DRIFTS, SNOW_HEIGHT_GLSL, SNOW_LOOK, SNOW_RELIEF, SNOW_RELIEF_FRAGMENT, SNOW_SURFACE_GLSL } from "./snow-relief.ts";
+import { LATTICE_NOISE_GLSL, SNOW_DRIFTS, SNOW_HEIGHT_GLSL, SNOW_LOOK, SNOW_RELIEF, SNOW_RELIEF_FRAGMENT, SNOW_ROAD, SNOW_SURFACE_GLSL } from "./snow-relief.ts";
 
 /** The WebGPU half of `tagMaterial` (`vehicle/material-class-nodes.ts`). */
 export const SURFACE_NODE_PATCH = new NodePatch("material-class");
@@ -53,6 +53,9 @@ export const MATERIAL_TUNE: Record<number, Tune> = {
 export const MATERIAL_WET = { value: 0 };
 /** A wet surface's roughness: a satin sheen, not the mirror whose glare band outshone the cars. */
 const WET_ROUGHNESS = 0.38;
+/** The registry ids that are grass, and the share of its wetness' sheen a lawn shows: blades scatter what a wet pavement mirrors. */
+export const GRASS_IDS: readonly MaterialId[] = [MAT.ROAD_GRASS, MAT.TERRAIN_GRASS, MAT.PATCH_GRASS];
+const GRASS_SHEEN = 0.2;
 /** How much of that water is frozen (0 to 1), shared like `MATERIAL_WET`. Ice is smoother than water on rough ground, and pales it by a share of this colour (linear). */
 export const MATERIAL_ICE = { value: 0 };
 const ICE_ROUGHNESS = 0.2;
@@ -117,6 +120,7 @@ export const hasDetail = (id: MaterialFamily): number => (MATERIAL_TUNE[id].deta
 /** The tuning numbers the node-graph form of the surface patch reads (`material-class-nodes.ts`): the ones the GLSL is built from. */
 export const SURFACE_CONSTANTS = {
   wetRoughness: WET_ROUGHNESS,
+  grassSheen: GRASS_SHEEN,
   iceRoughness: ICE_ROUGHNESS,
   iceColour: ICE_COLOUR,
   icePales: ICE_PALES,
@@ -180,14 +184,7 @@ ${glslTable("MATERIAL_SNOW", (id) => MATERIAL_TUNE[id].snow)}
 const int MATERIAL_FAMILY[${MATERIALS.length}] = int[${MATERIALS.length}](${MATERIALS.map((row) => row[1]).join(", ")});
 const float WET_ROUGHNESS = ${glslFloat(WET_ROUGHNESS)};
 const float SNOW_DULLS = ${glslFloat(SNOW_LOOK.dulls)};
-float worldEnvShare(float share, float roughness, float wetK) { return mix(mix(share, 1.0, 1.0 - smoothstep(${glslFloat(GLOSS_FROM)}, ${glslFloat(GLOSS_TO)}, roughness)), 1.0, wetK); }${LATTICE_HASH_GLSL}
-float materialNoise(vec3 x) {
-  vec3 i = floor(x);
-  vec3 f = fract(x);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mix(materialHash(i), materialHash(i + vec3(1.0, 0.0, 0.0)), f.x), mix(materialHash(i + vec3(0.0, 1.0, 0.0)), materialHash(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
-    mix(mix(materialHash(i + vec3(0.0, 0.0, 1.0)), materialHash(i + vec3(1.0, 0.0, 1.0)), f.x), mix(materialHash(i + vec3(0.0, 1.0, 1.0)), materialHash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
-}
+float worldEnvShare(float share, float roughness, float wetK) { return mix(mix(share, 1.0, 1.0 - smoothstep(${glslFloat(GLOSS_FROM)}, ${glslFloat(GLOSS_TO)}, roughness)), 1.0, wetK); }${LATTICE_NOISE_GLSL}
 mat3 materialFrame(vec3 q0, vec3 q1, vec2 st0, vec2 st1, vec3 surfaceNormal) {
   vec3 q1perp = cross(q1, surfaceNormal);
   vec3 q0perp = cross(surfaceNormal, q0);
@@ -238,7 +235,8 @@ roughnessFactor = clamp(roughnessFactor * mix(1.0, MATERIAL_SMOOTH[materialClass
  */
 const MATERIAL_NORMAL_FRAGMENT = /* glsl */ `
 float materialWetK = materialWet * materialWetShare * MATERIAL_WET[materialClass] * smoothstep(${glslFloat(WET_UP_FROM)}, ${glslFloat(WET_UP_TO)}, dot(normalize(normal), normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)));
-roughnessFactor = mix(roughnessFactor, min(roughnessFactor, mix(WET_ROUGHNESS, ${glslFloat(ICE_ROUGHNESS)}, materialIce)), materialWetK);
+float materialSheenK = materialWetK * (${GRASS_IDS.map((id) => `materialVertex == ${id}`).join(" || ")} ? ${glslFloat(GRASS_SHEEN)} : 1.0);
+roughnessFactor = mix(roughnessFactor, min(roughnessFactor, mix(WET_ROUGHNESS, ${glslFloat(ICE_ROUGHNESS)}, materialIce)), materialSheenK);
 metalnessFactor *= 1.0 - materialWetK;
 diffuseColor.rgb *= 1.0 - MATERIAL_DARK[materialClass] * materialWetK;
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${ICE_COLOUR.map(glslFloat).join(", ")}), ${glslFloat(ICE_PALES)} * materialIce * materialWetK);
@@ -260,7 +258,14 @@ if (materialClass != int(materialId + 0.5)) normal = normalize(mix(nonPerturbedN
 float materialSnowK = 0.0;
 if (materialSnow > 0.0) {
   // The surface's own way, not its relief's: a photograph's bumps speckle the snow.
+#ifdef SNOW_BURIES
+  // Snow deeper than the thing is high lies over its sides too.
+  vec3 materialLies = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+  float materialUp = 1.0;
+#else
+  vec3 materialLies = nonPerturbedNormal;
   float materialUp = smoothstep(${glslFloat(WET_UP_FROM)}, ${glslFloat(WET_UP_TO)}, dot(normalize(nonPerturbedNormal), normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)));
+#endif
   vec3 materialWorld = cameraPosition - (vec4(vViewPosition, 0.0) * viewMatrix).xyz;
 #ifdef SNOW_OF_ROAD
   int materialSnowClass = ${MAT.ASPHALT};
@@ -278,7 +283,7 @@ if (materialSnow > 0.0) {
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SNOW_LOOK.colour.map(glslFloat).join(", ")}), materialSnowK);
   roughnessFactor = mix(roughnessFactor, ${glslFloat(SNOW_LOOK.roughness)}, materialSnowK);
   metalnessFactor *= 1.0 - materialSnowK;
-  normal = normalize(mix(normal, nonPerturbedNormal, ${glslFloat(SNOW_LOOK.fills)} * materialSnowK));
+  normal = normalize(mix(normal, materialLies, ${glslFloat(SNOW_LOOK.fills)} * materialSnowK));
   }
 }`;
 
@@ -307,6 +312,8 @@ export function tagMaterial<T extends THREE.MeshStandardMaterial>(material: T, i
       shader.uniforms.materialIce = MATERIAL_ICE;
       shader.uniforms.materialSnow = MATERIAL_SNOW;
       shader.uniforms.snowRelief = SNOW_RELIEF;
+      shader.uniforms.snowRoad = SNOW_ROAD.lanes;
+      shader.uniforms.snowRoadWorn = SNOW_ROAD.worn;
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", `#include <common>${MATERIAL_VERTEX_PARS}`)
         .replace("#include <begin_vertex>", `#include <begin_vertex>\nvMaterialAttribute = ${MATERIAL_ATTRIBUTE};${MATERIAL_VERTEX_POINT}`);
@@ -316,7 +323,7 @@ export function tagMaterial<T extends THREE.MeshStandardMaterial>(material: T, i
         .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>${MATERIAL_ROUGHNESS_FRAGMENT}`)
         .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>${MATERIAL_NORMAL_FRAGMENT}`)
         .replace("#include <aomap_fragment>", SNOW_FILLS_CRACKS)
-        .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.directSpecular *= materialSpecular(MATERIAL_DIRECT[materialClass]);\nreflectedLight.indirectSpecular *= materialSpecular(worldEnvShare(MATERIAL_ENV[materialClass], roughnessFactor, materialWetK));\nreflectedLight.indirectSpecular *= 1.0 - SNOW_DULLS * materialSnowK;");
+        .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.directSpecular *= materialSpecular(MATERIAL_DIRECT[materialClass]);\nreflectedLight.indirectSpecular *= materialSpecular(worldEnvShare(MATERIAL_ENV[materialClass], roughnessFactor, materialSheenK));\nreflectedLight.indirectSpecular *= 1.0 - SNOW_DULLS * materialSnowK;");
     },
     key: (previous) => `${previous()}|surf`,
     node: SURFACE_NODE_PATCH,
