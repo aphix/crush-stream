@@ -118,8 +118,8 @@ the knock as an event, so the host's drawn spots are the authority (the separati
 found on the brain's spots, which the drawn spots no longer show. The drawn spots a hit meets include the players' walkers (immovable bodies the civilians are pushed round), so a future reel of open-world hits must record the walker positions as well as the crowd's clock. A player on foot is a body that does not give way (`crowd.walkers.add`, which the director refills each step from the `foot` port), and so are a foot cop and a medic (`addBody`: civilians step round and bump him, but his contact is no push event);
 a civilian seated, at a counter or fighting is fixed too, and is not bumped.
 
-**Bumps and pushes.** Two civilians whose brain spots come within `BUMP_DISTANCE` closing at `BUMP_CLOSING_SPEED` bump: both play the bump clip (`ACTIVITY.bump`,
-partners of each other) for its length, at most once in `BUMP_COOLDOWN_SECONDS`; every peer finds this itself. On the host only, a hard collision (`HARD_DISTANCE`,
+**Bumps and pushes.** Two civilians whose brain spots come within `BUMP_DISTANCE` closing at `BUMP_CLOSING_SPEED` meet: both turn a shoulder to get by (`ACTIVITY.brush`,
+partners of each other), or, closing at `HARD_CLOSING_SPEED` and still drawn within `STAGGER_DISTANCE` of each other, stagger back (`ACTIVITY.bump`). A clip is played for its length, at most once in `BUMP_COOLDOWN_SECONDS`; every peer finds this itself. On the host only, a hard collision (`HARD_DISTANCE`,
 `HARD_CLOSING_SPEED`), a player on foot walking into a civilian (`WALKER_PUSH_DISTANCE`), a car's side passing within `CAR_NUDGE_GAP` of one at `CAR_NUDGE_SPEED` or more,
 and every knock, is a `push` event: a triple whose subject is the victim and, after it with the same seconds, an `alongside` triple whose subject is the civilian who pushed, or a `walker` triple whose
 subject is the bearing from the victim's brain spot to the player who shoved (`WALKER_BEARING_STEPS` a turn; the brain turns a fight his way); a car's nudge or a car's knock has neither (a fight's knock-out names its striker in an `alongside` triple after its push: `findPunches`): the wire's subject is 16 bits, so a pair is never packed into one. At most one per resident per `PUSH_LOCKOUT_SECONDS`; a knock logs its `knock` first and its push after. The brain rolls the fight from a push; nothing here changes its rows.
@@ -196,7 +196,7 @@ lies on the footprint (grown by `WRECK_MARGIN`) of a place inside the walls is a
 | A player's weapon, shots and held hook end | his own machine says the weapon and the far end of each shot (his record in `MSG.bodies`, a guest's via `MSG.foot`: 7 bytes a player); the host says where a held first end is (6 bytes more); each machine draws the gun, flash, tracer and marker itself (`RemoteGuns`, `TetherArt`), local presentation |
 | The ragdoll of a knocked civilian | local presentation, thrown from the strike (the host's own, a client's from the car nearest the civilian when its clock reaches the knock) |
 | Stride, look word | local presentation (still a pure function of the rows) |
-| Drawn spot (separation), bump clip | local presentation: the brain's spots at the crowd time, eased from the last frame's |
+| Drawn spot (separation), the clips of a contact | local presentation: the brain's spots at the crowd time, eased from the last frame's |
 | Push events | host: found on the brain's spots, logged and sent like knocks |
 
 The twin row (`civilian-crowd-twin.test.ts`) steps one crowd with the real worker, one with none and one whose answers all come after

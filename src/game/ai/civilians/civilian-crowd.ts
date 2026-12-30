@@ -23,6 +23,7 @@ import {
   NOT_A_CIVILIAN,
   PRAM_AHEAD,
   PUSH_LOCKOUT_SECONDS,
+  STAGGER_DISTANCE,
   WALKER_BEARING_STEPS,
   WALKER_CAPACITY,
   WALKER_PUSH_CLOSING_SPEED,
@@ -56,6 +57,9 @@ import { keepOffScreens } from "../../world/openworld/street-screens.ts";
 type CrowdOverlay = (poses: CrowdPoses, crowdSeconds: number, authority: boolean) => void;
 
 const NO_STRIKES: readonly FigureStrike[] = [];
+const STAGGER_SQUARED = STAGGER_DISTANCE * STAGGER_DISTANCE;
+/** Both clips a contact plays, `bump` and `brush`, are this long (s). */
+const CONTACT_SECONDS = ACTIVITY_SECONDS.bump;
 /** A guest whose crowd is behind the host's clock steps at most this many ticks in a frame: a crowd minute, about 10 ms with 300 people on a desktop. */
 const CATCH_UP_TICKS = 120;
 
@@ -96,6 +100,8 @@ export class CivilianCrowd {
   private struckSpare: FigureStrike[] = [];
   private readonly wreckedAt: Float64Array;
   private readonly bumpSince: Float64Array;
+  /** What each last played on a contact: `ACTIVITY.bump` or `ACTIVITY.brush`. */
+  private readonly bumpCode: Uint8Array;
   private readonly hitSince: Float64Array;
   private readonly bumpPartner: Int32Array;
   private readonly pushedAt: Float64Array;
@@ -129,6 +135,7 @@ export class CivilianCrowd {
     this.placing = new CrowdPlacing(capacity);
     this.aftermath = new CrowdAftermath(this.poses.bodies);
     this.bumpSince = new Float64Array(capacity).fill(-Infinity);
+    this.bumpCode = new Uint8Array(capacity);
     this.hitSince = new Float64Array(capacity).fill(-Infinity);
     this.bumpPartner = new Int32Array(capacity).fill(-1);
     this.pushedAt = new Float64Array(capacity).fill(-Infinity);
@@ -441,10 +448,10 @@ export class CivilianCrowd {
     }
   }
 
-  /** Pairs whose brain spots touch bump (every peer draws it); on the host, a hard collision or a player's shove is a push event. */
+  /** Pairs whose brain spots touch turn a shoulder to each other, or stagger when they are drawn into each other hard (every peer draws it); on the host, a hard collision or a player's shove is a push event. */
   private noteContacts(seconds: number): void {
     const separation = this.separation;
-    const { pairFirst, pairSecond, pairDistance, pairClosing, brainX, brainZ, velocityX, velocityZ } = separation;
+    const { pairFirst, pairSecond, pairDistance, pairClosing, brainX, brainZ, drawX, drawZ, velocityX, velocityZ } = separation;
     const prams = separation.capacity + this.walkers.count;
     for (let at = 0; at < separation.pairCount; at++) {
       const distance = pairDistance[at]!;
@@ -455,8 +462,11 @@ export class CivilianCrowd {
       const byWalker = second >= separation.capacity;
       if (second >= prams || separation.fixed[first] === 1 || (!byWalker && separation.fixed[second] === 1)) continue;
       if (closing >= BUMP_CLOSING_SPEED) {
-        this.startBump(first, byWalker ? NOT_A_CIVILIAN : second, seconds);
-        if (!byWalker) this.startBump(second, first, seconds);
+        const drawnX = drawX[first]! - drawX[second]!;
+        const drawnZ = drawZ[first]! - drawZ[second]!;
+        const code = closing >= HARD_CLOSING_SPEED && drawnX * drawnX + drawnZ * drawnZ < STAGGER_SQUARED ? ACTIVITY.bump : ACTIVITY.brush;
+        this.startBump(first, byWalker ? NOT_A_CIVILIAN : second, code, seconds);
+        if (!byWalker) this.startBump(second, first, code, seconds);
       }
       if (!this.authority) continue;
       if (byWalker) {
@@ -474,9 +484,11 @@ export class CivilianCrowd {
     }
   }
 
-  private startBump(resident: number, partner: number, seconds: number): void {
-    if (seconds - this.bumpSince[resident]! < ACTIVITY_SECONDS.bump + BUMP_COOLDOWN_SECONDS) return;
+  private startBump(resident: number, partner: number, code: number, seconds: number): void {
+    const isHarder = code === ACTIVITY.bump && this.bumpCode[resident] === ACTIVITY.brush;
+    if (!isHarder && seconds - this.bumpSince[resident]! < CONTACT_SECONDS + BUMP_COOLDOWN_SECONDS) return;
     this.bumpSince[resident] = seconds;
+    this.bumpCode[resident] = code;
     this.bumpPartner[resident] = partner;
   }
 
@@ -495,10 +507,10 @@ export class CivilianCrowd {
         continue;
       }
       const age = seconds - this.bumpSince[resident]!;
-      if (!isAtEase || age < 0 || age >= ACTIVITY_SECONDS.bump) continue;
-      activity[resident] = ACTIVITY.bump;
+      if (!isAtEase || age < 0 || age >= CONTACT_SECONDS) continue;
+      activity[resident] = this.bumpCode[resident]!;
       activityClock[resident] = age;
-      activityLeft[resident] = ACTIVITY_SECONDS.bump - age;
+      activityLeft[resident] = CONTACT_SECONDS - age;
       partner[resident] = this.bumpPartner[resident]!;
     }
   }

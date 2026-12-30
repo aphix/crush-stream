@@ -170,6 +170,22 @@ const BUMP: ClipSpec = {
   ],
 };
 
+/** Two pass on a narrow pavement: the shoulder nearer the other goes back, the arms stay in, the face on the way. */
+const BRUSH: ClipSpec = {
+  blendIn: 0.18,
+  blendOut: BLEND.usual,
+  side: "partner",
+  stands: true,
+  tracks: [
+    track(CHANNEL.torsoTwist, 0, 0, 0.25, 0.5, 0.42, 0.5, 0.7, 0),
+    track(CHANNEL.torsoRoll, 0, 0, 0.25, -0.05, 0.7, 0),
+    track(CHANNEL.headYaw, 0, 0, 0.25, -0.35, 0.42, -0.35, 0.7, 0),
+    ...bothArms("swing", (channel) => track(channel, 0, 0, 0.25, 0.05, 0.7, 0)),
+    ...bothArms("out", (channel) => hold(channel, 0.02)),
+    ...bothArms("elbow", (channel) => track(channel, 0, ARM_REST_ELBOW, 0.25, -0.55, 0.7, ARM_REST_ELBOW)),
+  ],
+};
+
 const FIST_GUARD_SWING = -1;
 const FIST_GUARD_ELBOW = -2;
 const SWING: ClipSpec = {
@@ -623,4 +639,5 @@ export const CLIPS: Readonly<Partial<Record<ActivityName, ClipSpec>>> = {
   mend: KNEEL,
   hop: HOP_CLIP,
   vault: VAULT_CLIP,
+  brush: BRUSH,
 };

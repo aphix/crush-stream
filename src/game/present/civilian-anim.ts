@@ -205,7 +205,7 @@ const REELING = { faint: 0.4, full: 1.1 } as const;
 const RECOIL_PACE = { calm: 0.85, jumpy: 1.25 } as const;
 const RECOIL_AMPLITUDE = { calm: 0.7, jumpy: 1.3 } as const;
 
-/** The numbers the functions below hand each other in slots, as `solve` does: a car door's openness and the reach's weight, the pace and the amplitude of the person, her seat. */
+/** The numbers the functions below hand each other in slots, as `solve` does: a car door's openness and the reach's weight, the pace and the amplitude of the person, her seat, her clip's clock. */
 const scratch = new Float64Array(13);
 /** The highest tread (m) under a foot (`readTread`). */
 const TREAD = 0;
@@ -220,6 +220,7 @@ const ON_STOOP_SEAT = 7;
 const SEATED_HIP = 8;
 /** How much shorter (m) than the rig's each arm is that reaches with what its hand holds: a thing goes where it goes whoever holds it. */
 const handShort = new Float64Array(2);
+const CLOCK = 12;
 /** How far (0 to 1) she is walking up a stoop's steps (`readClimb`). */
 const CLIMB = 9;
 /** How much (0 to 1) of her own bearing shows: all of it as she stands, walks or does what leaves her standing (`ClipSpec.stands`). */
@@ -309,10 +310,10 @@ function fillPersonal(code: number, pose: ActivityPose): void {
 }
 
 /**
- * Clip `code`'s tracks at the pose's clock (at her pace), each channel moved by the clip's weight (it eases in from the walk and out over its last seconds; more or less by her amplitude, on the channels
+ * Clip `code`'s tracks at the pose's clock (at her pace), its main limbs on side `mirrorIndex`, each channel moved by the clip's weight (it eases in from the walk and out over its last seconds; more or less by her amplitude, on the channels
  * that are hers to exaggerate) of the way from the walk to the track's value. Keys are eased between; a loop repeats and grows from its rest value.
  */
-function applyClip(code: number, pose: ActivityPose): void {
+function applyClip(code: number, pose: ActivityPose, mirrorIndex: number): void {
   const first = CLIP_FIRST_TRACK[code]!;
   const end = first + CLIP_TRACK_COUNT[code]!;
   fillPersonal(code, pose);
@@ -334,7 +335,7 @@ function applyClip(code: number, pose: ActivityPose): void {
   const stands = CLIP_STANDS[code] === 1;
   const still = stands ? Math.max(0, 1 - pose.speed / STANDS_UNDER) : 1;
   if (!stands) scratch[BEARING] = 1 - weight;
-  const mirrorAt = mirrorIndexOf(pose, CLIP_SIDES[code]!) * CHANNELS;
+  const mirrorAt = mirrorIndex * CHANNELS;
   for (let track = first; track < end; track++) {
     const when = TRACK_WHENS[track]!;
     if ((when === TRACK_WHEN.partner && !pose.hasPartner) || (when === TRACK_WHEN.seated && pose.surface <= 0) || when === (scratch[ON_STEPS] === 1 ? TRACK_WHEN.floor : TRACK_WHEN.steps)) continue;
@@ -872,7 +873,13 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
   const byClip = pose.held !== HELD.none && !armHolds(pose);
   handShort.fill(0);
   if (byClip) holdItem(pose, sink, slot);
-  if (code < ACTIVITY_CODES && CLIP_TRACK_COUNT[code]! > 0) applyClip(code, pose);
+  let side = 0;
+  if (code < ACTIVITY_CODES && CLIP_TRACK_COUNT[code]! > 0) {
+    side = mirrorIndexOf(pose, CLIP_SIDES[code]!);
+    if (smoothing !== undefined && (code === ACTIVITY.bump || code === ACTIVITY.brush)) side = smoothing.sideBegun(civilian, code, side);
+    applyClip(code, pose, side);
+  }
+  scratch[CLOCK] = pose.clock;
   bearHerself();
   const seatAt = sink.seatAt !== undefined && scratch[ON_STEPS] === 1 ? sink.seatAt(slot) : -1;
   if (seatAt >= 0) {
@@ -908,6 +915,6 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
   if (!pose.gazed) lookAtPartner(pose);
   // Feet a clip plants have stopped walking: a clip begins in the walk's pose and plants them a frame later, which is eased as a stop is.
   smoothing?.keepTreads(civilian, treads);
-  smoothing?.apply(civilian, pose.activity, pose.speed > WALKING_ABOVE && channels[CHANNEL.plant]! < 1 ? 1 : 0, channels, pose.held);
+  smoothing?.apply(civilian, pose.activity, pose.speed > WALKING_ABOVE && channels[CHANNEL.plant]! < 1 ? 1 : 0, channels, pose.held, side, scratch, CLOCK);
   renderRig(sink, slot, pose, channels);
 }

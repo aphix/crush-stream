@@ -30,6 +30,8 @@ const STILL_SPEED = 1e-9;
 const STEP_DOWN_RATE = 1.5;
 /** As she sits down on a step the tread comes up under a foot no faster than this (m/s): she may stop with one already reaching for the step below, and it comes back up onto hers. */
 const STEP_BACK_RATE = 2;
+/** The clock of whoever has no clip. */
+const NO_CLOCK = new Float64Array(1);
 /** The frame a civilian is taken to have last been posed in before she was ever: no frame is one before the next. */
 const NEVER_POSED = -(2 ** 30);
 
@@ -44,6 +46,9 @@ export class PoseSmoothing {
   private readonly lastActivity: Uint8Array;
   private readonly lastMoving: Uint8Array;
   private readonly lastHeld: Uint8Array;
+  /** Which side (0: -x, 1: +x) her clip's main limbs were on, and its clock (s). */
+  private readonly lastSide: Uint8Array;
+  private readonly lastClock: Float64Array;
   private readonly lastStamp: Int32Array;
   /** Per civilian the tread (m) her -x and +x foot last stood on. */
   private readonly lastTreads: Float64Array;
@@ -73,6 +78,8 @@ export class PoseSmoothing {
     this.lastActivity = new Uint8Array(capacity);
     this.lastMoving = new Uint8Array(capacity);
     this.lastHeld = new Uint8Array(capacity);
+    this.lastSide = new Uint8Array(capacity);
+    this.lastClock = new Float64Array(capacity);
     this.lastStamp = new Int32Array(capacity).fill(NEVER_POSED);
     this.lastTreads = new Float64Array(capacity * 2);
     this.nerve = new Float64Array(capacity);
@@ -185,11 +192,16 @@ export class PoseSmoothing {
     this.lastTreads[civilian * 2 + 1] = treads[1]!;
   }
 
-  /** Civilian `civilian`'s channels (target pose, in place) become what is drawn: the target plus what is left of the last snap. `moving`: 1 when she walks; `held`: what is in her hand. */
-  apply(civilian: number, activity: number, moving: number, channels: Float64Array, held = 0): void {
+  /** The side civilian `civilian` goes on with clip `activity` on: the one she began it on, though whom she passes in it is on her other side by now. */
+  sideBegun(civilian: number, activity: number, side: number): number {
+    return ((this.stamp - this.lastStamp[civilian]!) | 0) === 1 && activity === this.lastActivity[civilian] ? this.lastSide[civilian]! : side;
+  }
+
+  /** Civilian `civilian`'s channels (target pose, in place) become what is drawn: the target plus what is left of the last snap. `moving`: 1 when she walks; `held`: what is in her hand; `side`: the one her clip's main limbs are on; `clocks[at]`: the clip's clock, which goes back as one begins again. */
+  apply(civilian: number, activity: number, moving: number, channels: Float64Array, held = 0, side = 0, clocks = NO_CLOCK, at = 0): void {
     const base = civilian * CHANNELS;
     const continuous = ((this.stamp - this.lastStamp[civilian]!) | 0) === 1;
-    const snapped = continuous && (activity !== this.lastActivity[civilian] || moving !== this.lastMoving[civilian] || held !== this.lastHeld[civilian]);
+    const snapped = continuous && (activity !== this.lastActivity[civilian] || moving !== this.lastMoving[civilian] || held !== this.lastHeld[civilian] || side !== this.lastSide[civilian] || clocks[at]! < this.lastClock[civilian]!);
     for (let channel = 0; channel < CHANNELS; channel++) {
       const left = !continuous ? 0 : snapped ? this.lastDrawn[base + channel]! - channels[channel]! : this.leftOver[base + channel]! * this.decay;
       this.leftOver[base + channel] = left;
@@ -200,6 +212,8 @@ export class PoseSmoothing {
     this.lastActivity[civilian] = activity;
     this.lastMoving[civilian] = moving;
     this.lastHeld[civilian] = held;
+    this.lastSide[civilian] = side;
+    this.lastClock[civilian] = clocks[at]!;
     this.lastStamp[civilian] = this.stamp;
   }
 }

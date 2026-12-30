@@ -65,7 +65,7 @@ const BUILDING_MARGIN = 0.4;
 /** On her feet with time on her hands. */
 const STANDS_ABOUT: ReadonlySet<number> = new Set([ACTIVITY.idle, ACTIVITY.talk, ACTIVITY.phoneCall, ACTIVITY.leadDog, ...HABITS]);
 /** What a civilian may be doing and keep her body: standing about, bumped, flinching from a car. The rest (a counter, a door, a seat, a fight, a car's door, an arrest) is posed against something a body cannot stand against. */
-const BODY_ACTIVITY = new Set<number>([ACTIVITY.none, ACTIVITY.bump, ACTIVITY.recoil, ...STANDS_ABOUT]);
+const BODY_ACTIVITY = new Set<number>([ACTIVITY.none, ACTIVITY.bump, ACTIVITY.brush, ACTIVITY.recoil, ...STANDS_ABOUT]);
 /** Standing about this long (s), a civilian with a body has turned the way she faces, and is drawn as the crowd poses her: a walker has no gestures. */
 const POSED_AFTER = 0.5;
 const NOBODY = -1;
