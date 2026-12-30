@@ -58,7 +58,7 @@ describe("given the bus's and the rubbish truck's bodies in the game's scene, wh
 
   // mutation: sed -i 's/(id.getX(vertex) === MAT.CAR_PAINT ? panels : trim).push/panels.push/' src/game/present/service-shells.ts
   // mutation: sed -i 's/makePaintMaterial(0xffffff, CAR_STYLES.pickup.paintFinish)/new THREE.MeshPhysicalMaterial()/' src/game/present/service-shells.ts
-  // mutation: sed -i 's/^      rest.castShadow = service === TOW_SHELL;/      rest.castShadow = true;/' src/game/present/service-shells.ts
+  // mutation: sed -i 's/^      shell.castShadow = !rest.castShadow;/      shell.castShadow = true;/' src/game/present/service-shells.ts
   it("when the five bodies are read, then their painted panels are drawn by the cars' own paint and their glass, rubber, steel, hazard strips and lamps are not, and each casts one shadow", () => {
     const paint = makePaintMaterial(0xffffff);
     const painted: string[] = [];

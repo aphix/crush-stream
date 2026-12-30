@@ -50,6 +50,7 @@ async function compiledFrame() {
 }
 
 describe("given a scene compiled again and again, as each warm-up does", () => {
+  // mutation: sed -i 's/^    this.waiting.add(shell);/    shell.removeFromParent();/' src/game/present/service-shells.ts
   it("when no car is the bus or the rubbish truck at the first, which is shown what is hidden, and two cars are by the next, then that one finds every shader built", async () => {
     const { renderer, gpu } = await standInRenderer();
     const made = vi.spyOn(gpu, "createRenderPipeline");
