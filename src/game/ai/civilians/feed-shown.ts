@@ -240,4 +240,7 @@ export const WALK_SHOWN: Readonly<Record<keyof typeof NEEDS | keyof typeof PURPO
   petition: { ...act("talk"), signs: [raise("petition", "there")] },
   pullPlug: act("idle"),
   warnRadio: act("talk"),
+  repoLot: act("idle"),
+  roofGolf: act("idle"),
+  golfGuest: act("teeOff"),
 };

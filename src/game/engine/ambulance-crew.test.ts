@@ -142,7 +142,34 @@ describe("given an ambulance that loads for somebody lying past the car before i
     expect(stage.lifts).toHaveLength(0);
   });
 
-  // mutation: sed -i 's/^      if (this.wasLoading) this.stop();/      if (false) this.stop();/' src/game/engine/ambulance-crew.ts
+  // Seen by Mike, 2026-12-30: the first of the two walked back to the ambulance backwards with nothing in his hands.
+  it("when nothing lies there for her any more, then both walk back to the ambulance facing the way they go", () => {
+    const stage = scene(0.4, 9.5, 0, false);
+    const { poses } = stage.medics;
+    const last = [0, 1].map(() => ({ x: Number.NaN, z: Number.NaN }));
+    const ahead = [0, 0];
+    const backward = [0, 0];
+    load(stage, () => {
+      for (const medic of [0, 1]) {
+        const at = last[medic]!;
+        const [dx, dz] = [poses.x[medic]! - at.x, poses.z[medic]! - at.z];
+        const step = hypot2(dx, dz);
+        if (poses.shown[medic] === 1 && step > 0.01) {
+          // Round a car's corner he steps aside: that is neither.
+          const along = (dx * detSin(poses.yaw[medic]!) + dz * detCos(poses.yaw[medic]!)) / step;
+          if (along > 0.5) ahead[medic]!++;
+          else if (along < -0.5) backward[medic]!++;
+        }
+        Object.assign(at, { x: poses.x[medic], z: poses.z[medic] });
+      }
+    });
+    for (const medic of [0, 1]) {
+      expect(ahead[medic], `control: medic ${medic}'s frames on his way`).toBeGreaterThan(100);
+      // Getting up from beside her, each still steps to his end of the litter: 0.8 s.
+      expect(backward[medic]! * FRAME_SECONDS, `medic ${medic}: how long he goes backwards (s)`).toBeLessThan(1);
+    }
+  });
+
   it("when somebody takes the ambulance while they are out, then neither is drawn any more and nobody waits for them", () => {
     const stage = scene(3, 2);
     for (let seconds = 0; seconds < 4; seconds += FRAME_SECONDS) stage.step(AMBULANCE.loading);

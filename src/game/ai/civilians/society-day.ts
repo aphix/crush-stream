@@ -48,14 +48,14 @@ import { childDescent, descentDraws, drawDescent, drawFamilyName, drawFirstName 
 import { residentDraws } from "./civilian-draws.ts";
 import { noteEvent, noteMoment, setInPlaster } from "./civilian-body.ts";
 import { ANIMAL_LINE_MOST, EVENT_CODE, jobTitlesOf, NAME_NONE } from "./civilian-names.ts";
-import { roleOf } from "./civilian-roles.ts";
+import { livesOffStory, roleOf, successionOf } from "./civilian-roles.ts";
 import { ageOf, bornDayOf, CityState, isHomeless, isNamed, logHistory, markDirty, residentName, retractResident } from "./civilian-state.ts";
 import { rollCrimeDay } from "./society-crime.ts";
 import { goBackHome, isHeld } from "./society-custody.ts";
 import { adopt, claimBed, foster, grownUpAt, homeFor, isExpecting, isNeededAtHome, isOnWayHome, moveFamily, moveHome } from "./society-family.ts";
 import { fadeBonds, forgetFriend, warmTo } from "./society-friends.ts";
 import { holdFuneral, vacatedHome } from "./society-funerals.ts";
-import { givesUpAt, leaveStory, successionOf } from "./society-heirs.ts";
+import { givesUpAt, leaveStory } from "./society-heirs.ts";
 import { collectRents, findHome, payDay } from "./society-money.ts";
 import { leaveCar } from "./society-outage.ts";
 import { releaseSeat } from "./society-seats.ts";
@@ -142,7 +142,7 @@ function rollWork(state: CityState, resident: number, age: number, rolls: { job:
     if (place !== NO_PLACE) retire(state, resident, tick);
     return;
   }
-  if (age < JOB_AGE) return;
+  if (age < JOB_AGE || livesOffStory(state, resident)) return;
   if (place === NO_PLACE) {
     setFlag(state, resident, FLAG.jobless, true);
     if ((intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) !== 0 || rolls.job >= JOB_FIND_CHANCE * (isHomeless(state, resident) ? NO_ADDRESS : 1) * RECORD ** Math.min(RECORD_MOST, intAt(state, resident, RESIDENT_INT.holds))) return;

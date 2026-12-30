@@ -1,15 +1,18 @@
 import { ALONE_AGE } from "./civilian-ages.ts";
-import { NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { FLAG, GENDER, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
 import { ANIMAL_LOVE, FRAME, TRAIT } from "./civilian-traits.ts";
 
 /** Traits and their weights in somebody who would do a story well: under 0, the less of it the better. */
 type Suits = readonly (readonly [trait: number, weight: number])[];
 
-/** `what` is handed on and `alone` is a first time without the holder, in words; nobody begins it under `from` years, and it is given up at about `until`. */
-export type Succession = { readonly what: string; readonly alone: string; readonly from: number; readonly until: number; readonly suits: Suits };
+/**
+ * `what` is handed on and `alone` is a first time without the holder, in words; nobody begins it under `from` years, and it is given up at about `until`. `stageName`: what whoever has it is known as.
+ * `gender`: the only one who can have it, where its name says so. `fullTime`: it is a living, so whoever has it needs no job and is offered none.
+ */
+export type Succession = { readonly what: string; readonly alone: string; readonly from: number; readonly until: number; readonly suits: Suits; readonly stageName?: string; readonly gender?: number; readonly fullTime?: true };
 
-/** The stories that are handed on, by the key of who has each when a city begins; anybody else's of the cast ends with them. */
+/** The stories that are handed on, by their key (`CAST`, `STORIES`); anybody else's of the cast ends with them. */
 export const SUCCESSIONS: Readonly<Record<string, Succession | undefined>> = {
   sal: { what: "the pigeons", alone: "fed the pigeons", from: ALONE_AGE, until: 76, suits: [[ANIMAL_LOVE, 2], [TRAIT.discipline, 1]] },
   halina: { what: "the yard and the broom", alone: "guarded the yard", from: 30, until: 84, suits: [[TRAIT.aggression, 1], [TRAIT.neuroticism, 1]] },
@@ -18,18 +21,36 @@ export const SUCCESSIONS: Readonly<Record<string, Succession | undefined>> = {
   emeka: { what: "the Friday party", alone: "gave the Friday party", from: 21, until: 72, suits: [[TRAIT.sociability, 2], [TRAIT.generosity, 1]] },
   vince: { what: "the van that never runs", alone: "worked on the van", from: 18, until: 74, suits: [[TRAIT.discipline, -1], [FRAME.strength, 1]] },
   hector: { what: "the bench at the garage", alone: "ran the garage", from: 18, until: 65, suits: [[TRAIT.discipline, 2], [FRAME.strength, 1]] },
+  rita: { stageName: "Rita Repo", gender: GENDER.female, what: "the private tow truck", alone: "towed a car alone", from: 25, until: 68, fullTime: true, suits: [[TRAIT.thrill, 2], [TRAIT.aggression, 1], [TRAIT.sociability, 1], [TRAIT.discipline, -1]] },
+  gus: { stageName: "Gus", gender: GENDER.male, what: "the driving range on the roof", alone: "ran the driving range", from: 35, until: 78, fullTime: true, suits: [[TRAIT.sociability, 2], [TRAIT.discipline, -1], [TRAIT.neuroticism, 1]] },
 };
 
 /** How far somebody who learns a story is: with its holder; once alone; ready; and the two meet to hand it over. */
 export const STAGE = { learning: 0, alone: 1, ready: 2, handOver: 3 } as const;
 
-/** The story `resident` has, and the one she learns: a place in `state.cast`, `NO_PLACE` for none. */
+/** The story `resident` has, and the one she learns: a place in `state.stories`, `NO_PLACE` for none. */
 export function roleOf(state: CityState, resident: number): number {
   return Math.max(NO_PLACE, state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.role]! - 1);
 }
 
 export function learnsOf(state: CityState, resident: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.learns]! - 1;
+}
+
+/** How story `role` goes from one to the next; null for none, and for one that ends with whoever has it. */
+export function successionOf(state: CityState, role: number): Succession | null {
+  return SUCCESSIONS[state.stories[role]?.member.key ?? ""] ?? null;
+}
+
+/** Whether the story `resident` has is her living. */
+export function livesOffStory(state: CityState, resident: number): boolean {
+  return successionOf(state, roleOf(state, resident))?.fullTime === true;
+}
+
+/** Whether `resident` earns her keep: by a job she is not laid off from, or by her story. */
+export function hasLiving(state: CityState, resident: number): boolean {
+  const base = resident * RESIDENT_INT_STRIDE;
+  return (state.ints[base + RESIDENT_INT.work] !== NO_PLACE && (state.ints[base + RESIDENT_INT.flags]! & FLAG.laidOff) === 0) || livesOffStory(state, resident);
 }
 
 export function holderOf(state: CityState, role: number): number {
@@ -54,7 +75,7 @@ export function tells(state: CityState, resident: number, role: number): boolean
 
 /** `resident` keeps an appointment for `purpose`: a lesson, if it is what the story she learns is mostly about (its first of the day). */
 export function noteLesson(state: CityState, resident: number, purpose: number): void {
-  if (state.cast[learnsOf(state, resident)]?.appointments[0]?.purpose === purpose) state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.lessons]!++;
+  if (state.stories[learnsOf(state, resident)]?.appointments[0]?.purpose === purpose) state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.lessons]!++;
 }
 
 /** A number that no first or family name's code reaches: a life log line has room for a story and a person in one. */

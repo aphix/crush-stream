@@ -15,7 +15,7 @@ import { dressRow } from "./dummy-dress.ts";
 import { CREW_NECK } from "./dummy-garments.ts";
 import { writePerson } from "./dummy-person.ts";
 import { fittedRests } from "./dummy-skin.ts";
-import { standingVertices } from "./dummy-vertex.test-util.ts";
+import { drawnUnderSkull, standingVertices } from "./dummy-vertex.test-util.ts";
 import { BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FACE_AT, FLAGS_AT, HEELS, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PERSON_AT, ROLE, ROW_TEXELS, SNEAKERS, SUITED, UNIFORM } from "./dummy-rig.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
@@ -263,7 +263,7 @@ function placesOnHim(): { crown: number; brow: number; chin: number; crotch: num
 
 /** How high (m) `vertex` stands as `read` draws it, a crown at the skull's own height: under hair the scalp is drawn in (`UNDER_CAP`), which makes nobody shorter. `size`: her head's own beside the shape it is of. */
 function heightOf(vertex: number, { mesh, read }: ReturnType<typeof standingVertices>, size = 1): number {
-  return (read(vertex)("transformed") as number[])[1]! + size * (fittedRests().man[vertex * 3 + 1]! - mesh.geometry.getAttribute("position").getY(vertex));
+  return (read(vertex)("transformed") as number[])[1]! + size * drawnUnderSkull(mesh, vertex);
 }
 
 /** The shares of a standing person's height that the head and the legs take, by the dummies' own vertex GLSL. */

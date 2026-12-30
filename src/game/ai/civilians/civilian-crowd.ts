@@ -6,6 +6,7 @@ import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
 import { packCity } from "./city-snapshot.ts";
 import { tickAt } from "./civilian-clock.ts";
 import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
+import { newsSubjects } from "./society-rumors.ts";
 import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, NEVER_TICK, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { carGap, punchGap } from "./civilian-contact.ts";
 import {
@@ -230,6 +231,15 @@ export class CivilianCrowd {
   raiseEvent(kind: number, subject: number, seconds = this.seconds): boolean {
     if (!this.authority) return false;
     this.log.logHostEvent(kind, subject, seconds);
+    this.log.postBatch();
+    return true;
+  }
+
+  /** Host: something happened that people will talk about, done by `about` (a resident, `playerOwner(actor)`, `NOBODY`) at `place`: `putNews`, on every machine 6 s from now. Once a deed. Whether it is in the log. */
+  raiseNews(news: number, about: number, place: number, isTrue = true): boolean {
+    const subjects = this.authority ? newsSubjects(this.state, news, about, place, isTrue) : null;
+    if (subjects === null) return false;
+    for (const [at, kind] of [EVENT_KIND.news, EVENT_KIND.newsWho, EVENT_KIND.newsAt].entries()) this.log.logHostEvent(kind, subjects[at]!, this.seconds);
     this.log.postBatch();
     return true;
   }
@@ -592,6 +602,11 @@ export class CivilianCrowd {
     this.raiseBearingPush(resident, x, z, seconds, EVENT_KIND.walker);
     this.hitSince[resident] = seconds;
     this.log.postBatch();
+  }
+
+  /** Something small has hit `resident`: she plays the hit clip, with nobody to turn on. Drawing only, so every machine says it for itself. */
+  stung(resident: number, seconds: number): void {
+    this.hitSince[resident] = seconds;
   }
 
   /** Host: `resident` has a score to settle with the player at (x, z): she may turn on him, as after a shove. */

@@ -217,6 +217,8 @@ function followNeck(wear: Lofted, first: number, share: (y: number, out: number,
   }
 }
 
+type FittedRests = { man: Float32Array; woman: Float32Array; portly: Float32Array };
+
 /** `rest` with `build`'s scalp drawn in under its hair, as far as what a cap covers is (`UNDER_CAP`): the street body's few triangles of hair cut 3 cm into the head. */
 function scalpIn(rest: Float32Array, build: number, fit: Fit): Float32Array {
   const out = rest.slice();
@@ -233,7 +235,7 @@ function scalpIn(rest: Float32Array, build: number, fit: Fit): Float32Array {
 }
 
 /** The baked bodies, plus each build's wear lofted on after (one vertex order; three position attributes), and the wear's coarse index (`Lofted.coarse`). */
-function buildDummy(): { geometry: THREE.BufferGeometry; coarseWear: number[]; rests: { man: Float32Array; woman: Float32Array } } {
+function buildDummy(): { geometry: THREE.BufferGeometry; coarseWear: number[]; rests: FittedRests } {
   const { man, woman, portly } = restFits();
   const index = Array.from(bodyIndex());
   const { bones, roleKind, print } = paintBody(man);
@@ -280,13 +282,13 @@ function buildDummy(): { geometry: THREE.BufferGeometry; coarseWear: number[]; r
   geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normalsOf(manRest, index, seams, near), 3));
   // Nine attributes are nine WebGPU vertex buffers, one over its eight: the three nothing reads by array share one.
   interleaveAttributes(geometry, [NORMAL_WOMAN_ATTRIBUTE, NORMAL_PORTLY_ATTRIBUTE, PRINT_ATTRIBUTE]);
-  return { geometry, coarseWear: wear.coarse.map((vertex) => vertex + BODY_VERTICES), rests: { man: manRest, woman: womanRest } };
+  return { geometry, coarseWear: wear.coarse.map((vertex) => vertex + BODY_VERTICES), rests: { man: manRest, woman: womanRest, portly: portlyRest } };
 }
 
 const dummy = once(buildDummy);
 
-/** The man's and the woman's vertices at rest with the scalp where it is fitted, before `scalpIn`: what hair, caps and other builds are laid on. */
-export const fittedRests = (): { man: Float32Array; woman: Float32Array } => dummy().rests;
+/** Each build's vertices at rest with the scalp where it is fitted, before `scalpIn`: what hair, caps and other builds are laid on. */
+export const fittedRests = (): FittedRests => dummy().rests;
 
 /** The one body every DummyMesh draws, built on first use and shared: only engine teardown disposes it. */
 export const dummyGeometry = (): THREE.BufferGeometry => dummy().geometry;

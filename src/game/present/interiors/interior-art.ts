@@ -177,6 +177,7 @@ export class InteriorSet {
     this.roofs = new RoofFloors(map.roofs ?? []);
     this.roofWorks = new RoofWorks(map, roofReach);
     this.group.add(this.roofWorks.mesh);
+    if (this.roofWorks.blades !== null) this.group.add(this.roofWorks.blades.mesh);
     const cells = map.places.find((place) => place.cells !== undefined)?.cells;
     if (cells !== undefined) {
       this.cellDoors = new CellDoors(cells);
@@ -253,7 +254,7 @@ export class InteriorSet {
     this.left = BAKE_CORNERS_PER_FRAME;
     this.nextAt = -1;
     this.walker = openers.walker;
-    this.roofWorks.update(eyeX, eyeZ);
+    this.roofWorks.update(eyeX, eyeZ, openers.seconds ?? 0);
     let solidsChanged = this.roofs.update(eyeX, eyeZ, openers.high === true);
     if (this.cellDoors?.update(eyeX, eyeZ, dt, openers.cells ?? null) === true && this.holdsStation()) solidsChanged = true;
     for (let at = 0; at < this.entries.length; at++) {
