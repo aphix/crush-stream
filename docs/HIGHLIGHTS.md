@@ -96,8 +96,8 @@ their torn parts or popped wheels (`partMet`, one way: the part's car keeps the 
 that did not exist at the clip's first keyframe. A car put on a spot after the first impact is taken like any other (its
 keyframe puts it there again). A car left out is hidden for the whole replay, and on the
 figure eight the cameras look across to the far loop. A clip grows by bystanders only to
-`CLIP_SHARE` (6/7 of `INFLATE_MAX` / `TOP` ≈ 700 KiB estimated: a car's inputs and flight state, plus its 23 KB solver state if it is a
-wreck in the clip's first keyframe), so a reel of `TOP` full clips still unpacks. A bystander too big for what is left is skipped (a cheaper one further out may still
+`CLIP_SHARE` (6/7 of 4 MiB / `TOP` ≈ 700 KiB estimated: a car's inputs and flight state, plus its 23 KB solver state if it is a
+wreck in the clip's first keyframe), so a reel of `TOP` full clips still unpacks (`INFLATE_MAX`, 6 MiB, leaves room for pile-ups whose own cars take more; past it the lowest scored clips are left out, `fitClips`). A bystander too big for what is left is skipped (a cheaper one further out may still
 fit), and a pile-up that already fills the share takes none. The recorder's steady-state allocation is 14-15 B a step (the bytes V8's sampling heap profiler
 sees allocated, dead objects included; the typed-array views a keyframe makes) against a 16 B bound (`engine-record.quiet.test.ts`, read through `kernel/alloc-sample.test-util.ts`): `simState` reads a wreck's scalar fields as plain properties (`simScalarsOut`,
 `simScalarsIn`; read by name, V8 boxed every double: 1050 B a wreck a keyframe, 46.0 B a step at 11 wrecks, now 48 B a wreck a keyframe).
@@ -484,7 +484,7 @@ The host runs the reel; clients never record.
    `PART_BYTES` bytes), so a reel of any size passes the relay's 240 KiB message cap and WebRTC's 256 KiB one: before
    (`NET_VERSION` 5-9) a reel over 240 KiB dropped whole clips (the seed-5 race sent 3 of 5). The reliable
    channel is ordered, so a client's `MessageParts` gathers a reel from its `FIRST` frame to its `LAST` (a new `FIRST` drops a
-   half-gathered one, and more than 4 MiB, `GATHERED_MOST`, drops it, as does a frame that is empty or, but for the last, not full). Measured in two Chromium pages over WebRTC (city, 10
+   half-gathered one, and more than 6 MiB, `GATHERED_MOST`, drops it, as does a frame that is empty or, but for the last, not full). Measured in two Chromium pages over WebRTC (city, 10
    cars, pedal bytes noise-filled to be incompressible): 280,795 bytes in 9 frames and 385,042 bytes in 12 frames, both with
    every clip on the guest, which played the same shot as the host. `NET_VERSION` is 10.
 3. A client decodes it (`unpackReel`) and plays it at `startAt + offset`, its estimate of the host clock. While the
@@ -501,9 +501,10 @@ may round `Math` functions differently, and the replays can then drift apart.
 - **Watch** (`reelView`) plays one reel clip alone, full screen, looping with a 1.5 s hold. The HUD is only a
   full-screen transparent exit (tap, Esc or B). Leaving rejoins the reel at its next flight.
 - **His eyes** (`reelEyes`, `ReelDirector.nextEyes`): in a clip watched alone that throws a driver, V, pad Y or the button beside the flag goes to
-  the eyes of the first one thrown, the next one, then back outside; the eye button on a clip's row starts there. From his launch until he has lain still
-  0.4 s the camera is his head's (`RagdollPool.eyesOf`), held 6 cm over the ground, and the clip runs at `eyesRate`: 0.045 at the launch, 0.12 in the
-  air, 0.25 once he tumbles. Before that and after it the clip's own shots show, without the crash cam. The timeline is this browser's alone.
+  the eyes of the first one thrown, the next one, then back outside; the eye button on a clip's row starts there. From 0.75 s before his launch, in his seat, until he has lain still
+  0.4 s the camera is his head's (`RagdollPool.eyesOf`), kept 9 cm or more over the ground, his look turning from the road to where his head points in 1.5 s, and the clip runs at `eyesRate`: 0.045 at the launch, 0.12 in the
+  air, 0.25 once he tumbles. Before that and after it the clip's own shots show, without the crash cam. The timeline is this browser's alone. His body keeps its slot whoever else is thrown (`Throw.kept`); if it is gone, the clip goes outside again.
+- A clip watched alone waits for a replay slower than its clock, and in the reel too the flash and burst come only with the hit shown.
 - **Save** (`reelSave`, `saveClip`) stores the clip as base64 text: a magic number, `REPLAY_VERSION`, `NET_VERSION`
   and the sim fingerprint, then the deflated clip. One clip may take up to `CLIP_MAX_CHARS` (650 K), and all clips
   together up to `TOTAL_MAX_CHARS` (4 M). Nothing is evicted, because a saved clip is the player's. A save past either

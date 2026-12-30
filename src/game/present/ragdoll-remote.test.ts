@@ -169,7 +169,7 @@ describe("given a driver thrown on a race course, whose body a worker moves", ()
   const FLIES = [4, 6, 9] as const;
 
   /** The dummies' world on a course, car 0's driver thrown in its first frame, and the worker's answer to it: he flies in `SLOT` at `FLIES`. */
-  async function thrownInWorker(): Promise<RagdollSystem> {
+  async function thrownInWorker(kept = false): Promise<RagdollSystem> {
     Object.assign(globalThis, { Worker: ScriptedWorker });
     const world = new RagdollSystem(new THREE.Scene(), () => {}, () => {});
     const track = new Track(parseTrack(square({})));
@@ -179,7 +179,7 @@ describe("given a driver thrown on a race course, whose body a worker moves", ()
     await world.preload();
     const worker = ScriptedWorker.last;
     worker.say({ type: "ready" });
-    world.launch(blankEjection(), [makeCar()]);
+    world.launch(blankEjection(), [makeCar()], true, undefined, kept);
     const { id } = worker.posted.find((message) => message.type === "throw")!;
     const dolls = new Float32Array((SLOT + 1) * DOLL_FLOATS);
     const row = SLOT * DOLL_FLOATS;
@@ -198,6 +198,15 @@ describe("given a driver thrown on a race course, whose body a worker moves", ()
     expect(world.torso(SLOT, new THREE.Vector3(), velocity), "he is out").toBe(true);
     expect(velocity.toArray()).toEqual([4, 6, 9]);
     world.dispose();
+  });
+
+  // mutation: sed -i 's/^      kept: t.kept ?? false,/      kept: false,/' src/game/present/ragdoll-remote.ts
+  it("when a replay is seen through his eyes, then the worker is told to keep his body, and is not told so of any other driver's", async () => {
+    for (const kept of [true, false]) {
+      const world = await thrownInWorker(kept);
+      expect(ScriptedWorker.last.posted.find((message) => message.type === "throw")!.kept).toBe(kept);
+      world.dispose();
+    }
   });
 
   // mutation: sed -i 's/^    this.driverOf\[slot\] = dressing.drove ? dressing.car : -1;//' src/game/present/ragdoll-throw.ts

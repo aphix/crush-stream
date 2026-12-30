@@ -109,7 +109,7 @@ export const ITERATIONS = 4;
 /** Rapier's internal solver passes per iteration (default 1): at the first touch of a 29 m/s throw one pass rose energy 75–325 J in a frame at 1/120 and 26–30 J (1 of 5 runs) at 1/480 and 1/960; two at most 0.6 J over 60 runs (60/144/240 Hz). */
 export const INTERNAL_PASSES = 2;
 /** A throw, placed: car (-1: none, `place`; else the one he ignores for `GRACE` s), torso point and orientation, linear and angular velocity (world), sim seconds waiting, a police driver, whether the ride-along may frame him, whether his purse flies too (unset: when his look is a woman's), arms hanging (a figure thrown standing) instead of raised, a look of his own (unset: his car's driver's), and whether his limbs leave loose (`limp`: a driver thrown out of a car). */
-export type Throw = { car: number; p: THREE.Vector3; q: THREE.Quaternion; v: THREE.Vector3; w: THREE.Vector3; age: number; cop: boolean; rides: boolean; purse?: boolean; armsDown?: boolean; look?: DriverLook; loose?: boolean; seated?: boolean; life?: number; /** Whose body he has (`SPECIES`), said with `size`. */ species?: number; /** How big he is to a grown-up, said by who sent him to the worker (unset: his look's `statureOf`). */ size?: number };
+export type Throw = { car: number; p: THREE.Vector3; q: THREE.Quaternion; v: THREE.Vector3; w: THREE.Vector3; age: number; cop: boolean; rides: boolean; purse?: boolean; armsDown?: boolean; look?: DriverLook; loose?: boolean; seated?: boolean; /** He keeps his slot when others are thrown (`Doll.kept`). */ kept?: boolean; life?: number; /** Whose body he has (`SPECIES`), said with `size`. */ species?: number; /** How big he is to a grown-up, said by who sent him to the worker (unset: his look's `statureOf`). */ size?: number };
 
 /** What a dummy sent to the worker looks like, applied (`mesh.dress`, `spray`, `Purses.paint`) once the worker says which slot he took. */
 type Dressing = { cop: boolean; look: DriverLook; spray: SprayBitmap | null; purse: boolean; car: number; seed: number; drove: boolean };
@@ -130,9 +130,9 @@ const SAME_SPOT = 1e-3;
 /** Off its course the ground carries nothing but itself. */
 const NO_SOLIDS: readonly Solid[] = [];
 
-/** How willingly a throw takes a dummy's slot: 0 a free one, 1 one a rope holds, 2 one a walker's motors hold up (`driven`). */
+/** How willingly a throw takes a dummy's slot: 0 a free one, 1 one a rope holds or a replay looks through (`kept`), 2 one a walker's motors hold up (`driven`). */
 function evictRank(d: Doll): number {
-  return d.driven ? 2 : d.ropes > 0 ? 1 : 0;
+  return d.driven ? 2 : d.ropes > 0 || d.kept ? 1 : 0;
 }
 
 /** The dummies' pool layer: Rapier world, the doll, prop, box and proxy state, and what spawns, places and removes a dummy. The stepper, thrower and `RagdollSystem` build on it. */
@@ -366,7 +366,7 @@ export abstract class RagdollPool {
       return body;
     });
     const joints = joinUp(R, world, bodies, 1);
-    this.dolls.push({ size: 1, rig: PERSON, bodies, joints, loose: false, braced: false, fall: new Fall(), live: false, age: 0, life: LIFE, still: 0, under: new GroundHold(), car: -1, rides: false, prev: new Float32Array(PARTS.length * 7), cur: new Float32Array(PARTS.length * 7), ground: false, settled: false, calm: 0, speed: 0, vel: new Float32Array(3), driven: false, ropes: 0, apart: -1, early: false, stepped: false });
+    this.dolls.push({ size: 1, rig: PERSON, bodies, joints, loose: false, braced: false, fall: new Fall(), live: false, age: 0, life: LIFE, still: 0, under: new GroundHold(), car: -1, rides: false, prev: new Float32Array(PARTS.length * 7), cur: new Float32Array(PARTS.length * 7), ground: false, settled: false, calm: 0, speed: 0, vel: new Float32Array(3), driven: false, ropes: 0, kept: false, apart: -1, early: false, stepped: false });
     if (this.walkerList.length <= s) this.walkerList.push(new Walker());
     this.equipFloor(this.walkerList[s]!);
     this.purses?.build();
@@ -537,7 +537,7 @@ export abstract class RagdollPool {
     for (let s = slots; s < this.dolls.length; s++) if (this.dolls[s]!.live) this.despawn(s);
   }
 
-  /** The slot a throw takes when none is free: the oldest dummy out that no walker's motors hold up and no rope holds (a roped one only when every other is held up too; slot 0 when all are). */
+  /** The slot a throw takes when none is free: the oldest dummy out that no walker's motors hold up, no rope holds and no replay looks through (such a one only when every other is held up too; slot 0 when all are). */
   private oldestSlot(): number {
     let oldest = 0;
     for (let s = 1; s < this.dolls.length && s < this.capacity; s++) {
@@ -622,6 +622,7 @@ export abstract class RagdollPool {
     d.still = 0;
     d.car = t.car;
     d.rides = t.rides;
+    d.kept = t.kept === true;
     d.calm = 0;
     d.speed = hypot3(t.v.x, t.v.y, t.v.z);
     d.vel[0] = t.v.x;

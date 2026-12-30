@@ -364,6 +364,8 @@ export type Doll = {
   driven: boolean;
   /** Ropes tied to him (`Ropes`): he lies about for as long as any is. */
   ropes: number;
+  /** A replay is seen through his eyes (`Throw.kept`): another throw takes his slot only when every other is held too. */
+  kept: boolean;
   /** The car he does not yet collide with (-1: none): his own, until `GRACE` s; a driver who left a door seated (`early`) from the step every part of him is `CLEAR_MARGIN` clear of its proxy. */
   apart: number;
   /** He joins his own car by the geometric rule (`CLEAR_MARGIN`), not only at `GRACE`: a seated door exit. A windshield exit and every other throw wait out `GRACE`, as ever (the Range's throws are unchanged). */

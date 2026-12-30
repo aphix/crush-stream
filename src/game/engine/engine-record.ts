@@ -47,7 +47,6 @@ import {
 import { THROW_HOLD_SIM } from "../match/phase.ts";
 import { ensureFrames, makeSnapshot, readSnapshot, Reader, snapshotMaxBytes, writeSnapshot, Writer, type NetLayout, type Snapshot } from "../net/codec.ts";
 import { carLayout, carriesWreck, readCarPose } from "../net/car-pose.ts";
-import { INFLATE_MAX } from "../net/reel-codec.ts";
 
 /**
  * Ring depth in steps. A race steps at 240–300 Hz (`physicsSlice` caps a step at 7 cm of travel, and a frame's
@@ -80,10 +79,10 @@ const MAX_RUN_SLICES = 0xffff;
  */
 const BYSTANDER_R = 2000;
 /**
- * The size (estimated bytes, `bystanders`) a clip may grow to by bystanders: its share of what a decoder inflates for a reel
- * of `TOP` clips, less a seventh for what the estimate leaves out (the net state of the dents, later keyframes, stirs). A clip that a pile-up already fills takes none.
+ * The size (estimated bytes, `bystanders`) a clip may grow to by bystanders: its share of a reel
+ * of `TOP` clips filled to 4 MiB (a decoder inflates `INFLATE_MAX`: the rest is for pile-ups, whose own cars may take more), less a seventh for what the estimate leaves out (the net state of the dents, later keyframes, stirs). A clip that a pile-up already fills takes none.
  */
-const CLIP_SHARE = ((INFLATE_MAX / TOP) * 6) / 7;
+const CLIP_SHARE = (((4 << 20) / TOP) * 6) / 7;
 
 /**
  * What the course (the race's walls and props) remembers between steps, which a keyframe carries so a replay starts

@@ -2,7 +2,7 @@ import { carClass } from "../vehicle/vehicle-classes.ts";
 import { applyCarFinish, finishForTier } from "../vehicle/car-finish.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { carLayout } from "../net/car-pose.ts";
-import { decodeSaved, encodeSaved, packReel, unpackReel } from "../net/reel-codec.ts";
+import { decodeSaved, encodeSaved, fitClips, packReel, unpackReel } from "../net/reel-codec.ts";
 import { MSG } from "../net/codec.ts";
 import { messageParts } from "../net/message-parts.ts";
 import { clipTitle, type HighlightClip } from "../match/highlights.ts";
@@ -44,7 +44,8 @@ export abstract class EngineReel extends EngineInput {
     if (clips.length === 0 || this.net.client) return;
     if (this.race.inCampaign) this.campaignClips.note(clips);
     const lay = carLayout(this.cars[0]!);
-    const reel = { seed: (Math.random() * 2 ** 32) >>> 0, clips: [...clips] };
+    const reel = { seed: (Math.random() * 2 ** 32) >>> 0, clips: fitClips(clips) };
+    if (reel.clips.length < clips.length) console.warn(`Crush Stream: ${clips.length - reel.clips.length} clips left out of a reel that is too big`);
     const startAt = performance.now() / 1000 + RESULTS_DELAY - since;
     try {
       const msg = await packReel(reel, startAt);

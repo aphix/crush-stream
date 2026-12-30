@@ -1085,7 +1085,21 @@ function readVip(r: Reader, steps: number, nc: number): ClipVip {
 }
 
 /** A decoder never inflates past this (a hostile peer's or a corrupt store's deflate bomb): the recorder keeps a reel of clips under it (`CrashRecorder`). */
-export const INFLATE_MAX = 4 << 20;
+export const INFLATE_MAX = 6 << 20;
+
+/** `clips` less the lowest scored ones that a reel of them has no room for (`INFLATE_MAX`): a peer refuses a reel that is too big whole. */
+export function fitClips(clips: readonly HighlightClip[]): HighlightClip[] {
+  const best = [...clips].sort((a, b) => b.score - a.score);
+  const kept = new Set<HighlightClip>();
+  let bytes = 1;
+  for (const clip of best) {
+    const size = clipBytes(clip);
+    if (bytes + size > INFLATE_MAX) continue;
+    bytes += size;
+    kept.add(clip);
+  }
+  return clips.filter((clip) => kept.has(clip));
+}
 
 function clipsBytes(clips: readonly HighlightClip[]): Uint8Array<ArrayBuffer> {
   const w = new Writer(1 + clips.reduce((n, c) => n + clipBytes(c), 0));

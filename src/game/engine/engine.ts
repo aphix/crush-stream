@@ -1559,8 +1559,8 @@ export class CrashEngine extends EngineGarage {
         if (this.audioOn) this.audioFeed.wall(this.nearestCar(contact), impulse, contact.x, contact.y, contact.z, FIBREGLASS);
       },
       fudge: (at, normal, strength) => this.fudgeContact(at, normal, strength),
-      eject: (e, ride) => {
-        this.ragdolls.launch(e, this.live(), ride);
+      eject: (e, ride, kept) => {
+        this.ragdolls.launch(e, this.live(), ride, undefined, kept);
         if (ride) this.ragdolls.follow();
       },
       passenger: (car) => this.ragdolls.throwPassenger(car, VIP_LOOK),

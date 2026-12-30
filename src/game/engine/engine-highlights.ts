@@ -29,9 +29,10 @@ const SHOT_CHECK = 0.5;
 /**
  * A thrown driver's own eyes (`eyesTimeline`): the lens (deg, m), how high (m) it stays over the ground (its near plane's corners clear of it), and the rate the clip runs at.
  * It eases down over `lead` s, seen from his seat, to `launch` as he leaves it, holds that `held` s, rises to `air` and, `tumble` s after his launch, to `ground`;
- * from when he has lain still `lies` s it is 1 again. His look turns over from the road to where his head points in `turnOver` wall s.
+ * from when he has lain still `lies` s it is 1 again. His look turns over from the road to where his head points in `turnOver` wall s;
+ * a body that is not about `awaited` wall s after his launch (a worker answers some frames late) is not coming.
  */
-const EYES = { fov: 82, near: 0.015, over: 0.09, turnOver: 0.4, lead: 0.75, launch: 0.045, held: 0.16, air: 0.12, tumble: 2, ground: 0.25, lies: 0.4 } as const;
+const EYES = { fov: 82, near: 0.015, over: 0.09, turnOver: 1.5, awaited: 0.4, lead: 0.75, launch: 0.045, held: 0.16, air: 0.12, tumble: 2, ground: 0.25, lies: 0.4 } as const;
 /** Each rise of the rate takes this long (clip s). */
 const EYES_RISE = 0.34;
 /** A clip's timeline steps the phase clock at this fixed wall rate (`TIMELINE_HZ`): the same curve on every peer, whatever its frame rate. */
@@ -277,8 +278,8 @@ export type ReelHost = {
   fudge(contact: THREE.Vector3, normal: THREE.Vector3, strength: number): void;
   /** A replay's car–car hit: sparks. */
   hit(contact: THREE.Vector3, normal: THREE.Vector3, impulse: number): void;
-  /** A driver in the clip was thrown out (`ClipSim.take`, `e.car` the engine slot): his dummy flies, from the recording's numbers; `ride`: he was thrown in the clip's own crash, so the camera follows his flight (only such a driver is ever framed by the ride). */
-  eject(e: Ejection, ride: boolean): void;
+  /** A driver in the clip was thrown out (`ClipSim.take`, `e.car` the engine slot): his dummy flies, from the recording's numbers; `ride`: he was thrown in the clip's own crash, so the camera follows his flight (only such a driver is ever framed by the ride); `kept`: the clip is seen through his eyes, so no later throw takes his body. */
+  eject(e: Ejection, ride: boolean, kept: boolean): void;
   /** The course's VIP rode in car `car` (the engine slot) and is thrown with its driver, who was just thrown (`eject`): beside him, as the live race threw him, after every driver of the step. */
   passenger(car: number): void;
   /** A car in the clip ran down a figure (`ClipSim.takeStrikes`, `s.car` the engine slot): he is thrown again from the recording's numbers. */
@@ -550,7 +551,11 @@ export class ReelDirector {
       }
       if (this.cur !== solo || this.pass !== pass) this.setup(solo, pass);
       this.showing = -1;
-      return this.run(solo, Math.min(t - pass * lap, solo.tl.wall));
+      const asked = Math.min(t - pass * lap, solo.tl.wall);
+      const shown = this.run(solo, asked);
+      // A replay slower than its clock is waited for.
+      if (this.wall < asked) solo.startAt += t - pass * lap - this.wall;
+      return shown;
     }
     const elapsed = now - this.startAt;
     const loop = Math.floor(elapsed / this.loopWall);
@@ -596,6 +601,7 @@ export class ReelDirector {
    */
   aim(camera: THREE.PerspectiveCamera, wallDt: number, crash: Pick<CrashCam, "direct" | "holding">): void {
     if (this.podium) {
+      this.giveLens(camera);
       this.podium.aim(camera);
       return;
     }
@@ -606,23 +612,24 @@ export class ReelDirector {
     if (crash.holding || subject === null || this.wall < this.cur!.tl.impact + crashCamEnd(this.cur!.tl.hold) || !this.host.ride(camera, wallDt, subject)) this.camera(camera);
   }
 
-  /** `camera` is the eyes of the driver the clip is seen through, from his last moment at the wheel until he lies still, never under the ground; false while it is not. */
+  /** `camera` is the eyes of the driver the clip is seen through, from his last moment at the wheel until he lies still or is gone, never under the ground; false while it is not. */
   private seeAsThrown(camera: THREE.PerspectiveCamera): boolean {
     const s = this.solo;
     if (s === null || s.eyes < 0 || this.cur !== s) return false;
     const launch = s.thrownAt[s.eyes]!;
     if (this.presentedAt < launch - EYES.lead || this.presentedAt >= s.rest) return false;
-    const car = s.clip.cars[s.clip.ejections[s.eyes]!.e.car]!.slot;
+    const car = this.watchedCar(s);
     this.host.wheelEyes(car, camera.position, camera.quaternion);
     const since = this.wall - wallAt(s.tl, launch);
     const still = this.presentedAt < launch ? -1 : this.host.eyes(car, camera.position, _turn);
     if (still >= 0) camera.quaternion.slerp(_turn, smoothstep(since / EYES.turnOver));
-    // A worker's answer that he is out comes some frames after his launch: he looks from his seat until then.
-    else if (since > EYES.turnOver) return false;
-    if (still >= EYES.lies) {
+    // Until a worker answers that he is out, he looks from his seat.
+    const isGone = still < 0 && since > EYES.awaited;
+    if (isGone || still >= EYES.lies) {
       s.rest = this.presentedAt;
       this.retime(s, s.rest);
     }
+    if (isGone) return false;
     const { position } = camera;
     const floor = activeGround().heightAt(position.x, position.z, position.y + 0.6);
     if (floor !== NO_FLOOR) position.y = Math.max(position.y, floor + EYES.over);
@@ -745,11 +752,21 @@ export class ReelDirector {
     this.presentedAt = 0;
   }
 
-  /** Clip `p` at wall `w` s into its timeline. */
+  /** Clip `p` at wall `w` s into its timeline, or as far as its replay gets this frame (`wall`): the flash and burst are those of the moment shown, never ahead of its hit. Returns the clip s shown since the last frame. */
   private run(p: Prepared, w: number): number {
     this.flying = false;
-    this.wall = w;
-    const { tl, sim, shots } = p;
+    const { tl, sim } = p;
+    const target = simAt(tl, w);
+    const shown = this.show(p, target);
+    const isLate = !sim.done && sim.time < target - 1e-9;
+    this.wall = isLate ? Math.max(0, Math.min(w, wallAt(tl, sim.time) - TL_DT)) : w;
+    this.beats(p, this.wall);
+    return shown;
+  }
+
+  /** The crash cam, flash, burst, dust and slow-mo of clip `p` at wall `w` s into its timeline. */
+  private beats(p: Prepared, w: number): void {
+    const { tl, sim } = p;
     const k = Math.min(Math.floor(w / TL_DT), tl.phase.length - 1);
     const c = this.host.clock;
     // The crash cam's cuts follow the clip's hold (`crashCamEnd`) from its start on.
@@ -779,7 +796,11 @@ export class ReelDirector {
         this.host.fudge(_c.setY(_c.y + 0.4), _n, strength);
       }
     }
-    const target = simAt(tl, w);
+  }
+
+  /** Clip `p`'s replay run to clip time `target`, or as far as the frame's budget goes, and drawn there. */
+  private show(p: Prepared, target: number): number {
+    const { sim, shots } = p;
     const deadline = performance.now() + this.stepBudgetMs;
     // Each shot is framed from the car as drawn at the shot's own clip time: every peer picks the same.
     while (this.shot + 1 < shots.length && shots[this.shot + 1]!.at <= target) {
@@ -832,9 +853,16 @@ export class ReelDirector {
    */
   private launch(p: Prepared): void {
     const thrown = p.sim.take();
-    for (const e of thrown) this.host.eject(e, e.own);
+    const watched = this.watchedCar(p);
+    for (const e of thrown) this.host.eject(e, e.own, e.car === watched);
     for (const e of thrown) if (e.vip) this.host.passenger(e.car);
     for (const s of p.sim.takeStrikes()) this.host.strike(s);
+  }
+
+  /** The engine slot of the car whose driver's eyes clip `p` is seen through, -1 for none. */
+  private watchedCar(p: Prepared): number {
+    const s = this.solo;
+    return s === p && s.eyes >= 0 ? p.clip.cars[p.clip.ejections[s.eyes]!.e.car]!.slot : -1;
   }
 
   private frameShot(p: Prepared, shot: Shot): void {

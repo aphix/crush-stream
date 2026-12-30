@@ -89,8 +89,9 @@ export abstract class RagdollThrower extends RagdollStepper {
    * same throw wherever it is launched. `rides` false: the ride-along never frames him (a reel's throw from another
    * crash than its own, `ownThrow`). `releaseScale` changes his launch velocity (the range minigames' boost: `forward` scales the horizontal, `upward` the vertical, `elevation` turns the whole of the scaled horizontal speed up to an angle; unset: the event's own).
    */
-  launch(e: Ejection, cars: readonly DeformableCar[], rides = true, releaseScale: ReleaseScale = NO_RELEASE_SCALE): void {
+  launch(e: Ejection, cars: readonly DeformableCar[], rides = true, releaseScale: ReleaseScale = NO_RELEASE_SCALE, kept = false): void {
     const t = this.ejectThrow(e, cars, rides, releaseScale);
+    t.kept = kept;
     this.pick();
     if (this.mode === "remote") this.launchRemote(t, cars);
     else if (this.world) this.spawn(t);
@@ -149,6 +150,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     t.age = 0;
     t.cop = this.uniformOn(e.car, e.cop);
     t.rides = rides;
+    t.kept = false;
     t.loose = true;
     t.seated = e.exit !== "windshield";
     this.driverThrows[e.car] = { ...t, p: t.p.clone(), q: t.q.clone(), v: t.v.clone(), w: t.w.clone() };

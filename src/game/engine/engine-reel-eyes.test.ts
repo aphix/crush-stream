@@ -19,7 +19,9 @@ const SECOND_STEPS = 24;
 const HEAD = 1;
 const GIVE_UP_FRAMES = 120 * FRAME_HZ;
 /** Clip s after a launch by which his look has turned over to where his head points. */
-const TURNED_S = 0.05;
+const TURNED_S = 0.08;
+/** Throws after the two drivers': with them more than the bodies a race has. */
+const MORE_THROWS = 4;
 
 /** The recorded head-on with both drivers thrown up out of their cars. */
 function headOnWithThrows(): HighlightClip {
@@ -37,11 +39,18 @@ function headOnWithThrows(): HighlightClip {
   return { ...clip, trackId: "oval", ejections };
 }
 
+/** `clip` with `MORE_THROWS` more bodies thrown out of its second car, one every few steps. */
+function crowded(clip: HighlightClip): HighlightClip {
+  const last = clip.ejections.at(-1)!;
+  const more = Array.from({ length: MORE_THROWS }, (_, i) => ({ ...last, step: last.step + 4 * (i + 1) }));
+  return { ...clip, ejections: [...clip.ejections, ...more] };
+}
+
 /** The real engine with that clip on screen alone, on a clock of the test's own. */
 class Screening {
   readonly engine: CrashEngine;
   readonly near: number;
-  private readonly clip: HighlightClip;
+  readonly clip: HighlightClip;
   private now = 0;
 
   private constructor(engine: CrashEngine, clip: HighlightClip) {
@@ -79,8 +88,8 @@ class Screening {
     return this.reel["presentedAt"];
   }
 
-  start(): void {
-    this.reel.viewSaved(this.clip, this.now, () => {});
+  start(clip = this.clip): void {
+    this.reel.viewSaved(clip, this.now, () => {});
   }
 
   thrownAt(driver: number): number {
@@ -142,7 +151,7 @@ describe("given a clip watched alone whose head-on throws both drivers", () => {
     expect(seen.up, "control: he does not stay upright").toBeLessThan(0.3);
   });
 
-  // mutation: sed -i 's/turnOver: 0.4,/turnOver: 1e-3,/' src/game/engine/engine-highlights.ts
+  // mutation: sed -i 's/turnOver: 1.5,/turnOver: 1e-3,/' src/game/engine/engine-highlights.ts
   it("when he leaves his seat, then his look turns over from the road ahead to where his head points in small steps, with no jump", () => {
     show.reel.nextEyes();
     show.runTo(show.thrownAt(0) - 0.05);
@@ -157,7 +166,7 @@ describe("given a clip watched alone whose head-on throws both drivers", () => {
     expect(road.angleTo(last), "how far his look has turned (rad)").toBeGreaterThan(0.8);
   });
 
-  // mutation: sed -i 's/^    else if (since > EYES.turnOver) return false;/    else return false;/' src/game/engine/engine-highlights.ts
+  // mutation: sed -i 's/awaited: 0.4,/awaited: 0,/' src/game/engine/engine-highlights.ts
   it("when his body comes out some frames after his launch, as a worker's does, then until then he looks from his seat, not a shot from outside", () => {
     const { host } = show.reel as unknown as { host: { eyes: (...of: unknown[]) => number } };
     const { eyes } = host;
@@ -187,7 +196,7 @@ describe("given a clip watched alone whose head-on throws both drivers", () => {
     expect(show.atHead(1).off, "metres from his head, outside").toBeGreaterThan(0.6);
   });
 
-  // mutation: sed -i 's/^    if (still >= EYES.lies) {/    if (still >= 9e9) {/' src/game/engine/engine-highlights.ts
+  // mutation: sed -i 's/^    if (isGone || still >= EYES.lies) {/    if (isGone) {/' src/game/engine/engine-highlights.ts
   it("when he lies still, then the camera leaves him and the clip runs on at its own pace", () => {
     show.reel.nextEyes();
     const solo = show.reel["solo"]!;
@@ -196,6 +205,82 @@ describe("given a clip watched alone whose head-on throws both drivers", () => {
     show.run();
     expect(show.engine["clock"].timeScale, "the clip's rate").toBe(1);
     expect(show.camera.near, "the lens").toBe(show.near);
+  });
+
+  // mutation: sed -i 's/^    t.kept = kept;$//' src/game/present/ragdoll-throw.ts
+  it("when more are thrown after him than the pool has bodies, then he keeps his and the camera stays his eyes", () => {
+    show.start(crowded(show.clip));
+    show.reel.nextEyes();
+    let farthest = 0;
+    show.runTo(show.thrownAt(0) + TURNED_S);
+    show.runTo(show.thrownAt(MORE_THROWS + 1) + 0.5, () => void (farthest = Math.max(farthest, show.atHead(0).off)));
+    expect(farthest, "farthest from his head's middle (m)").toBeLessThan(0.35);
+  });
+
+  // mutation: sed -i 's/^    if (isGone || still >= EYES.lies) {/    if (still >= EYES.lies) {/' src/game/engine/engine-highlights.ts
+  it("when his body is gone or never comes, then the camera goes outside and the clip runs on at its own pace", () => {
+    const { host } = show.reel as unknown as { host: { eyes: (...of: unknown[]) => number } };
+    const { eyes } = host;
+    show.reel.nextEyes();
+    show.runTo(show.thrownAt(0) - 0.05);
+    host.eyes = () => -1;
+    try {
+      show.run(undefined, () => show.camera.near === show.near);
+      show.run();
+      expect(show.engine["clock"].timeScale, "the clip's rate").toBe(1);
+    } finally {
+      host.eyes = eyes;
+    }
+  });
+
+  // mutation: sed -i 's/^      this.giveLens(camera);$//' src/game/engine/engine-highlights.ts
+  it("when a podium comes up in the middle of his flight, then its camera has the lens as it was", () => {
+    show.reel.nextEyes();
+    show.runTo(show.thrownAt(0) + 0.1);
+    expect(show.camera.near, "control: the lens of his eyes").toBeLessThan(show.near);
+    show.reel.showPodium({ aim() {} } as unknown as Parameters<typeof show.reel.showPodium>[0]);
+    show.reel.aim(show.camera, FRAME, show.engine["cine"]);
+    expect(show.camera.near).toBe(show.near);
+    show.reel.endPodium();
+  });
+
+  /** The replay stands still for a second just as the cars are about to meet, and then runs on: the flashes before it does, and the wall s the clip's clock moved in the first frame after. */
+  function stall(): { early: number; after: number; jump: number } {
+    const { host } = show.reel as unknown as { host: { impact: (...of: unknown[]) => void } };
+    const { impact } = host;
+    const { tl, sim } = show.reel["solo"]!;
+    const advanceTo = sim.advanceTo.bind(sim);
+    let flashes = 0;
+    host.impact = (...of) => {
+      flashes++;
+      impact(...of);
+    };
+    try {
+      show.run(undefined, () => show.reel["wall"] > tl.contact - 1.5 * FRAME);
+      sim.advanceTo = () => {};
+      for (let frames = 0; frames < FRAME_HZ; frames++) show.run();
+      const [early, stood] = [flashes, show.reel["wall"]];
+      sim.advanceTo = advanceTo;
+      show.run();
+      const jump = show.reel["wall"] - stood;
+      show.run(undefined, () => show.reel["wall"] > tl.contact + 2 * FRAME);
+      return { early, after: flashes, jump };
+    } finally {
+      host.impact = impact;
+      sim.advanceTo = advanceTo;
+    }
+  }
+
+  // mutation: sed -i 's/^    this.beats(p, this.wall);/    this.beats(p, w);/' src/game/engine/engine-highlights.ts
+  it("when the replay cannot keep up as the cars are about to meet, then the flash waits until they do, and comes once", () => {
+    const { early, after } = stall();
+    expect(early, "flashes while the replay stood").toBe(0);
+    expect(after, "flashes once it had run on").toBe(1);
+  });
+
+  // mutation: sed -i 's/^      if (this.wall < asked) solo.startAt += .*$//' src/game/engine/engine-highlights.ts
+  it("when the replay has stood for a second, then the clip runs on from where it stood", () => {
+    expect(stall().jump, "wall s the clip's clock moved in one frame").toBeLessThan(4 * FRAME);
   });
 
   const paces = [
