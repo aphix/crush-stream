@@ -6,6 +6,7 @@ import { GROUND_LIFT_M, GROUND_LIFT_NODE_PATCH } from "../scenes/ground-stack.ts
 import { layMapColour, layMapNormal } from "../vehicle/material-class-nodes.ts";
 import { materialProperty } from "../vehicle/node-parts.ts";
 import { followDraw, mapNormal } from "./draw-nodes.ts";
+import { isDressed, ULTRA_REPEAT } from "./ultra/ultra-patch.ts";
 import { provideFountainNodes } from "./fountain-nodes.ts";
 import { BOND_FADE, BRICK, BRICK_WANDER, GROUND_METRES, PAVING_NODE_PATCH } from "./ground-relief.ts";
 import { latticeBits, unitHash } from "./lattice-nodes.ts";
@@ -150,8 +151,9 @@ function pavingNodes(node: NodeMaterial, source: THREE.Material): void {
     stockSetup(builder);
   };
   if (node instanceof MeshStandardNodeMaterial && source instanceof THREE.MeshStandardMaterial && source.normalMap !== null) {
-    // Read where every map of the slab is, by the uv its context gives: Ultra tiles its photographs through that.
-    const texel = followDraw(texture(source.normalMap), (material) => (material instanceof THREE.MeshStandardMaterial ? (material.normalMap ?? undefined) : undefined));
+    // The slab's map repeats once over its uv (`specOf(SLAB, ...)`), so the uv is the map's own; a photograph of Ultra's tiles over it, which the context the other maps have it from does not say here.
+    const tiled = isDressed(source) ? slab.xy.mul(materialProperty(`userData.${ULTRA_REPEAT}`, "float")) : slab.xy;
+    const texel = followDraw(texture(source.normalMap).sample(tiled), (material) => (material instanceof THREE.MeshStandardMaterial ? (material.normalMap ?? undefined) : undefined));
     node.normalMap = null;
     layMapNormal(node, mapNormal(texel, materialProperty("normalScale.x", "float"), slab.xy, normalView));
   }

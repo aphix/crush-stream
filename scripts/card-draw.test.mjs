@@ -14,6 +14,8 @@ const texel = (rgba) => Object.assign(new THREE.DataTexture(new Uint8Array(rgba)
 /** The colour of a scenery picture's card whose relief leans toward its own right, seen from its front or its back: red light from the picture's right as one looks at it, green from its left. */
 function seen({ renderer, gl, frame }, back) {
   const material = makeAssetMaterials(false)[ASSET_FAMILIES[0]];
+  // Without its picture's file a card has no relief: the tilt stands in, at its full share.
+  material.normalScale.set(1, 1);
   Object.assign(material, { map: texel([200, 200, 200, 255]), normalMap: texel([220, 128, 200, 255]) });
   const geometry = new THREE.PlaneGeometry(4, 4);
   const each = (values) => new THREE.BufferAttribute(new Float32Array(Array.from({ length: 4 }, () => values).flat()), values.length);
