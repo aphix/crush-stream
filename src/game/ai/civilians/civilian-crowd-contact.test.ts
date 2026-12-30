@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { launch, pooledCar } from "../../contact/crash-scenarios.test-util.ts";
 import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
+import { DOOR } from "../../world/openworld/openworld-facade-solids.ts";
+import { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { birthDayFor } from "./civilian-ages.ts";
 import { DECISION_HZ, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
@@ -293,8 +295,19 @@ describe("given the law's overlay moving a civilian's drawn spot, and a car driv
 });
 
 describe("given a grown-up out with a child, and somebody who comes the other way", () => {
-  /** `grownUp` walks along the street with `child`, `years` old, and `passer` comes at them `aside` m off the grown-up's line. */
-  function outTogether(years: number, aside: number) {
+  type Outing = { crowd: CivilianCrowd; grownUp: number; child: number; passer: number };
+  /** Too far off to touch them. */
+  const ACROSS_THE_STREET = 6;
+  /** A house halfway along the street whose front steps run out across the walk: the street's line is 1.5 m out from its face. */
+  function frontSteps(): Stoops {
+    const { nodeX, nodeZ } = map.graph;
+    const along = EDGE.length / 2 - DOOR.across;
+    const x = nodeX[EDGE.from]! + EDGE_DIR_X * along - 1.5 * EDGE_DIR_Z;
+    const z = nodeZ[EDGE.from]! + EDGE_DIR_Z * along + 1.5 * EDGE_DIR_X;
+    return new Stoops([{ x, z, yaw: detAtan2(-EDGE_DIR_Z, EDGE_DIR_X) + Math.PI / 2, depth: 10, style: "federal", storeys: 3, variant: 0 }]);
+  }
+  /** `grownUp` walks along the street, `side` m off its line, with `child`, `years` old, and `passer` comes at them `aside` m off it. */
+  function outTogether(years: number, aside: number, side = 0): Outing {
     const crowd = newCrowd(map);
     const [grownUp, child, passer] = people(crowd, 3, true) as [number, number, number];
     sendAlong(crowd, grownUp, EDGE, EDGE.from, EDGE.to);
@@ -303,47 +316,98 @@ describe("given a grown-up out with a child, and somebody who comes the other wa
     const { ints, floats } = crowd.state;
     ints[child * RESIDENT_INT_STRIDE + RESIDENT_INT.birthDay] = birthDayFor(years, 0);
     ints[child * RESIDENT_INT_STRIDE + RESIDENT_INT.place] = ints[grownUp * RESIDENT_INT_STRIDE + RESIDENT_INT.place]!;
+    floats[grownUp * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.lateral] = side;
     takeHand(crowd.state, grownUp, child);
     floats[passer * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.lateral] = aside;
     return { crowd, grownUp, child, passer };
   }
 
-  // mutation: sed -i 's/^      if (other >= 0 \&\& shown\[other\] === 1) {/      if (other >= 0 \&\& other < 0) {/' src/game/ai/civilians/civilian-crowd.ts
-  it("when he brushes past the child, then the two go round him together: neither is drawn a hand's breadth off the other's side", () => {
-    // Laterals are to each one's own right hand: his, seen from theirs, has the other sign.
-    const { crowd, grownUp, child } = outTogether(6, -0.75);
-    let apart = 0;
-    let moved = 0;
-    let together = 0;
+  /** How far (m) `one` is drawn from where the brain has them. */
+  const offOf = ({ poses, separation }: CivilianCrowd, one: number): number => hypot2(poses.x[one]! - separation.brainX[one]!, poses.z[one]! - separation.brainZ[one]!);
+  /** The walk along the street: `look` at each frame at which `one` does `activity`; how many seconds those are. */
+  function walkIt(crowd: CivilianCrowd, one: number, activity: number, look: () => void): number {
+    let frames = 0;
     for (let seconds = 1; seconds < EDGE.length / PACE - 1; seconds += FRAME_SECONDS) {
       crowd.step(seconds, [], true);
-      const { x, z, activity } = crowd.poses;
-      const { brainX, brainZ } = crowd.separation;
-      if (activity[child] !== ACTIVITY.ledByHand) continue;
-      together++;
-      const drawn = hypot2(x[grownUp]! - x[child]!, z[grownUp]! - z[child]!);
-      apart = Math.max(apart, Math.abs(drawn - hypot2(brainX[grownUp]! - brainX[child]!, brainZ[grownUp]! - brainZ[child]!)));
-      moved = Math.max(moved, hypot2(x[child]! - brainX[child]!, z[child]! - brainZ[child]!));
+      if (crowd.poses.activity[one] !== activity) continue;
+      frames++;
+      look();
     }
-    expect(together * FRAME_SECONDS, "seconds hand in hand").toBeGreaterThan(5);
+    return frames * FRAME_SECONDS;
+  }
+  /** The two walk by the hand: the farthest the child is moved off its way, and the most the two are nearer or farther than hand in hand (m). */
+  function handInHand({ crowd, grownUp, child }: Outing): { moved: number; apart: number } {
+    let moved = 0;
+    let apart = 0;
+    const seconds = walkIt(crowd, child, ACTIVITY.ledByHand, () => {
+      const { x, z } = crowd.poses;
+      const { brainX, brainZ } = crowd.separation;
+      apart = Math.max(apart, Math.abs(hypot2(x[grownUp]! - x[child]!, z[grownUp]! - z[child]!) - hypot2(brainX[grownUp]! - brainX[child]!, brainZ[grownUp]! - brainZ[child]!)));
+      moved = Math.max(moved, offOf(crowd, child));
+    });
+    expect(seconds, "seconds hand in hand").toBeGreaterThan(5);
+    return { moved, apart };
+  }
+  /** The pram is pushed along: the farthest she is moved off her way, and the passer's nearest to the middle of the pram (m). */
+  function behindPram({ crowd, grownUp, passer }: Outing): { moved: number; nearest: number } {
+    let moved = 0;
+    let nearest = Infinity;
+    const seconds = walkIt(crowd, grownUp, ACTIVITY.pushPram, () => {
+      const { x, z, yaw } = crowd.poses;
+      moved = Math.max(moved, offOf(crowd, grownUp));
+      nearest = Math.min(nearest, hypot2(x[grownUp]! + PRAM_AHEAD * detSin(yaw[grownUp]!) - x[passer]!, z[grownUp]! + PRAM_AHEAD * detCos(yaw[grownUp]!) - z[passer]!));
+    });
+    expect(seconds, "seconds behind the pram").toBeGreaterThan(5);
+    return { moved, nearest };
+  }
+
+  // mutation: sed -i '/^    this.moveTogether(separation.brainX/d' src/game/ai/civilians/civilian-crowd.ts
+  it("when he brushes past the child, then the two go round him together: neither is drawn a hand's breadth off the other's side", () => {
+    // Laterals are to each one's own right hand: his, seen from theirs, has the other sign.
+    const { moved, apart } = handInHand(outTogether(6, -0.75));
     expect(moved, "how far the child made way (m)").toBeGreaterThan(0.1);
     expect(apart, "how much nearer or farther than hand in hand (m)").toBeLessThan(0.05);
   });
 
+  // mutation: sed -i '/^    this.moveTogether(separation.drawX/d' src/game/ai/civilians/civilian-crowd.ts
+  it.each([["the grown-up", 0], ["the child", 0.4]])("when front steps are in the way of %s, who walks on the houses' side, then both are drawn out round them, side by side", (_who, side) => {
+    const out = outTogether(6, ACROSS_THE_STREET, side);
+    out.crowd.stoops = frontSteps();
+    const { moved, apart } = handInHand(out);
+    expect(moved, "how far out the child went (m)").toBeGreaterThan(0.3);
+    expect(apart, "how much nearer or farther than hand in hand (m)").toBeLessThan(0.05);
+  });
+
+  // mutation: sed -i 's/! + lead\([XZ]\);/! + lead\1 + child\1;/' src/game/ai/civilians/civilian-crowd.ts
+  it("when two on foot walk into them from one side, one at each, and so push both the same way, then neither is drawn farther off than one alone may be", () => {
+    const { crowd, grownUp, child } = outTogether(6, ACROSS_THE_STREET);
+    let farthest = 0;
+    for (let seconds = 1; seconds < 5; seconds += FRAME_SECONDS) {
+      crowd.step(seconds, [], true);
+      const { brainX, brainZ, velocityX, velocityZ } = crowd.separation;
+      farthest = Math.max(farthest, offOf(crowd, grownUp), offOf(crowd, child));
+      const acrossX = brainX[child]! - brainX[grownUp]!;
+      const acrossZ = brainZ[child]! - brainZ[grownUp]!;
+      const beside = 0.05 / hypot2(acrossX, acrossZ);
+      crowd.walkers.clear();
+      for (const one of [grownUp, child]) crowd.walkers.addBody(brainX[one]! - acrossX * beside, brainZ[one]! - acrossZ * beside, velocityX[one]!, velocityZ[one]!);
+    }
+    expect(farthest, "control: they are pushed (m)").toBeGreaterThan(0.4);
+    expect(farthest, "the farthest either is drawn off (m)").toBeLessThanOrEqual(MAX_OFFSET + FLOAT_ERROR);
+  });
+
+  // mutation: sed -i '/^      if (laneWalking\[resident\] === 1) this.stoops?.keepOut/d' src/game/ai/civilians/civilian-crowd.ts
+  it("when a pram is pushed out round front steps, then somebody who comes the other way goes round it where it is drawn", () => {
+    const out = outTogether(0, -0.8);
+    out.crowd.stoops = frontSteps();
+    const { moved, nearest } = behindPram(out);
+    expect(moved, "control: how far out the steps put her (m)").toBeGreaterThan(0.5);
+    expect(nearest, "his nearest to the middle of the pram (m)").toBeGreaterThan(0.45);
+  });
+
   // mutation: sed -i '/^    this.addPrams();/d' src/game/ai/civilians/civilian-crowd.ts
   it("when the child is a baby in a pram, then he goes round the pram, not through it", () => {
-    const { crowd, grownUp, passer } = outTogether(0, 0.1);
-    let nearest = Infinity;
-    let together = 0;
-    for (let seconds = 1; seconds < EDGE.length / PACE - 1; seconds += FRAME_SECONDS) {
-      crowd.step(seconds, [], true);
-      const { x, z, yaw, activity } = crowd.poses;
-      if (activity[grownUp] !== ACTIVITY.pushPram) continue;
-      together++;
-      nearest = Math.min(nearest, hypot2(x[grownUp]! + PRAM_AHEAD * detSin(yaw[grownUp]!) - x[passer]!, z[grownUp]! + PRAM_AHEAD * detCos(yaw[grownUp]!) - z[passer]!));
-    }
-    expect(together * FRAME_SECONDS, "seconds behind the pram").toBeGreaterThan(5);
-    expect(nearest, "his nearest to the middle of the pram (m)").toBeGreaterThan(0.45);
+    expect(behindPram(outTogether(0, 0.1)).nearest, "his nearest to the middle of the pram (m)").toBeGreaterThan(0.45);
   });
 });
 

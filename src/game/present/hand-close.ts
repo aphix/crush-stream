@@ -42,8 +42,8 @@ const fits = restFits();
 const PALM_OVER = PALM_UP - fits.man.knuckle[1];
 const HANDS: { readonly [build in "man" | "woman" | "portly"]: Hand } = {
   man: { knuckle: fits.man.knuckle, palm: [PALM_OUT, PALM_UP], thumbUp: 0.04 },
-  woman: { knuckle: fits.woman.knuckle, palm: [PALM_OUT - 0.008, fits.woman.knuckle[1] + PALM_OVER], thumbUp: 0.028 },
-  portly: { knuckle: fits.portly.knuckle, palm: [PALM_OUT - 0.003, fits.portly.knuckle[1] + PALM_OVER], thumbUp: 0.034 },
+  woman: { knuckle: fits.woman.knuckle, palm: [PALM_OUT - 0.018, fits.woman.knuckle[1] + PALM_OVER], thumbUp: 0.028 },
+  portly: { knuckle: fits.portly.knuckle, palm: [PALM_OUT - 0.013, fits.portly.knuckle[1] + PALM_OVER], thumbUp: 0.034 },
 };
 
 /** What the node graph of the closing hand (`dummy-body-nodes.ts`) reads of this file. */
