@@ -3,6 +3,7 @@ import { LIGHT, lightPhase, lightState, phaseOfApproach } from "../ai/openworld-
 import { HEADING_COUNT, HEADING_DX, HEADING_DZ, HEADING_YAW, rightX, rightZ, type RoadNetwork } from "../world/openworld/openworld-roads.ts";
 import { SIGNAL_POLE } from "../world/openworld/openworld-signal-poles.ts";
 import { detAtan2 } from "../kernel/physics-core.js";
+import type { DarkAt } from "../vehicle/street-lamps.ts";
 
 /** The pole stands `SIGNAL_POLE.fromCurb` (m) from the curb, in the sidewalk's furniture strip (the solid a car meets stands there too), and the head hangs this far (m) over the lane side of it. */
 const POLE_FROM_CURB = SIGNAL_POLE.fromCurb;
@@ -115,11 +116,14 @@ export class TrafficLightArt {
   /** The plates' plain backs: a grey quad facing the other way under each plate's matrix, so text never reads mirrored from behind. */
   readonly signBacks: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
   private readonly signTexture: THREE.CanvasTexture;
+  private readonly network: RoadNetwork;
   private readonly headList: Head[] = [];
   private readonly shown: Int16Array;
   private readonly colour = new THREE.Color();
   /** 1 for a head whose pole is broken: its lamps are dark whatever the phase. */
   private readonly dark: Uint8Array;
+  /** 1 for a junction without power: all its heads are dark. */
+  private readonly unlit: Uint8Array;
   /** Every mesh's instances as they stand, in `meshes`' order. */
   private readonly rest: readonly Float32Array[];
   private readonly meshes: readonly THREE.InstancedMesh[];
@@ -131,6 +135,8 @@ export class TrafficLightArt {
       }
     }
     this.heads = this.headList.length;
+    this.network = network;
+    this.unlit = new Uint8Array(network.junctionCount);
     this.shown = new Int16Array(network.junctionCount).fill(NO_PHASE);
     this.poles = new THREE.InstancedMesh(new THREE.BoxGeometry(POLE_WIDTH, POLE_HEIGHT, POLE_WIDTH), new THREE.MeshStandardMaterial({ color: POLE_COLOUR, roughness: 0.7 }), this.heads);
     this.headMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(HEAD_SIZE.width, HEAD_SIZE.height, HEAD_SIZE.depth), new THREE.MeshStandardMaterial({ color: HEAD_COLOUR, roughness: 0.6 }), this.heads);
@@ -173,6 +179,13 @@ export class TrafficLightArt {
     this.dark[head] = broken ? 1 : 0;
     // Its junction's lamps are painted again at the next `update`.
     this.shown[this.headList[head]!.junction] = NO_PHASE;
+  }
+
+  /** The junctions where `isDark` have no power; the lamps follow at the next `update`. */
+  darken(isDark: DarkAt): void {
+    const { junctionX, junctionZ } = this.network;
+    for (let junction = 0; junction < this.unlit.length; junction++) this.unlit[junction] = isDark(junctionX[junction]!, junctionZ[junction]!) ? 1 : 0;
+    this.shown.fill(NO_PHASE);
   }
 
   /** Lamps for crowd time `seconds`. */
@@ -249,8 +262,9 @@ export class TrafficLightArt {
       const head = this.headList[index]!;
       if (head.junction !== junction) continue;
       const through = phaseOfApproach(head.heading, false);
-      const state = this.dark[index] === 1 ? null : lightState(junction, through, seconds);
-      const turn = this.dark[index] === 1 ? null : lightState(junction, through + 1, seconds);
+      const isOut = this.dark[index] === 1 || this.unlit[junction] === 1;
+      const state = isOut ? null : lightState(junction, through, seconds);
+      const turn = isOut ? null : lightState(junction, through + 1, seconds);
       this.setLamp(index, LAMP_RED, state === LIGHT.red ? LIT.red : OFF);
       this.setLamp(index, LAMP_YELLOW, state === LIGHT.yellow ? LIT.yellow : OFF);
       this.setLamp(index, LAMP_GREEN, state === LIGHT.green ? LIT.green : OFF);

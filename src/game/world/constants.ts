@@ -95,6 +95,7 @@ export const PREFAB = {
   newsBox: "news-box",
   streetSign: "street-sign",
   bollard: "bollard",
+  utilityPole: "utility-pole",
   cellarDoor: "cellar-door",
   hoopFence: "hoop-fence",
   pavilion: "pavilion",

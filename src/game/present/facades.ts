@@ -8,7 +8,7 @@ import type { PrefabId } from "../world/catalog.ts";
 import { type BiomeId, PREFAB } from "../world/constants.ts";
 import { DEFAULT_STOREYS, FACADE_ALPHA, SIDE_DOOR_MARK } from "../world/openworld/interior-kinds.ts";
 import { LIFT_HASH_X, LIFT_HASH_Z, LIFT_PICK_SCALE, LIFT_PICK_SHIFT, ROOF_LIFTS } from "../world/openworld/openworld-roofs.ts";
-import { FACADE_HOMES, FACADE_HOMES_FRAME, FACADE_HOMES_VERTEX, facadeHomesSeedGlsl, facadeShareGlsl } from "./facade-homes.ts";
+import { FACADE_HOMES, FACADE_HOMES_FRAME, FACADE_HOMES_VERTEX, FACADE_POWER_GLSL, facadeHomesSeedGlsl, facadeShareGlsl } from "./facade-homes.ts";
 import layerData from "./facade-layers.json" with { type: "json" };
 import { ShadowPositionPort } from "./shadow-position.ts";
 import { followRelief, reliefPossible } from "./surface-relief.ts";
@@ -539,7 +539,7 @@ const facadeRoughness = (extras: Extras): string => `#include <roughnessmap_frag
 roughnessFactor = mix(roughnessFactor, ${facadeRead(extras, "roughness")}.g, facadeRoughnessMix * step(0.0, vFacadeRegion.x));`;
 const FACADE_ROOF_COLOR = /* glsl */ `
 if (vFacadeRegion.x < 0.0) diffuseColor.rgb = texture(facadeRoofAlbedo, vec3(vMapUv, facadeRoofKind())).rgb * (0.88 + 0.24 * fract(vFacadeSeed * 3.1));`;
-/** The glow strip's red is the window, its green which window of the bay; of a neon style its blue is a sign, lit in its own albedo's colour from dusk. */
+/** The glow strip's red is the window, its green which window of the bay; of a neon style its blue is a sign, lit in its own albedo's colour from dusk where the building has power. */
 const facadeEmissive = (extras: Extras): string => /* glsl */ `
 #ifdef USE_EMISSIVEMAP
 ${extras.neon ? `vec3 facadeSign = ${facadeRead(extras, "glow")}.rgb;
@@ -551,7 +551,7 @@ totalEmissiveRadiance *= ${extras.shopfront ? "mix(windowRoom(fract(facadeRoom),
 totalEmissiveRadiance *= smoothstep(0.3, 0.7, facadeWindow.r) * facadeOn * step(0.0, vFacadeRegion.x)${extras.shopfront ? ` * (1.0 + facadeShop * ${(SHOP_WINDOW_GAIN - 1).toFixed(2)})` : ""}${extras.dark ? ` * (1.0 - vFacadeDark * step(${LAYER.ground}.0, vFacadeRegion.x) * step(vFacadeRegion.x, ${LAYER.ground}.0))` : ""}${extras.open ? ` * (1.0 - vFacadeOpen${extras.roomsAbove ? "" : ` * step(${LAYER.ground}.0, vFacadeRegion.x)`})` : ""};${
     extras.neon
       ? `
-totalEmissiveRadiance += diffuseColor.rgb / max(max(diffuseColor.r, diffuseColor.g), max(diffuseColor.b, 0.05)) * (smoothstep(0.1, 0.6, facadeSign.b) * smoothstep(0.0, 0.4, facadeGlow) * ${NEON_INTENSITY.toFixed(1)} * step(0.0, vFacadeRegion.x));`
+totalEmissiveRadiance += diffuseColor.rgb / max(max(diffuseColor.r, diffuseColor.g), max(diffuseColor.b, 0.05)) * (smoothstep(0.1, 0.6, facadeSign.b) * smoothstep(0.0, 0.4, facadeGlow)${extras.dark ? ` * ${FACADE_POWER_GLSL}` : ""} * ${NEON_INTENSITY.toFixed(1)} * step(0.0, vFacadeRegion.x));`
       : ""
   }
 #endif`;

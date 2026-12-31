@@ -16,6 +16,7 @@ import { EVENINGS } from "./society-evenings.ts";
 import { tendStories } from "./society-heirs.ts";
 import { offerSeats, shareTheWay } from "./society-share.ts";
 import { sweepStreets, tipBins, handsDue, isOnSpot } from "./society-litter.ts";
+import { stirInTheDark } from "./society-blackout.ts";
 import { runBarCue } from "./society-nightlife.ts";
 import { takeSides } from "./society-radio.ts";
 import { callIn } from "./society-rain.ts";
@@ -71,6 +72,7 @@ function stepTick(state: CityState, tick: number): void {
   stepDogs(state, tick);
   tendDoors(state, tick);
   callIn(state, tick);
+  stirInTheDark(state, tick);
   decideDue(state, tick);
   completeEvents(state, tick);
   state.nextTick = tick + 1;
