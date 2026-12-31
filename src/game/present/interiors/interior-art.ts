@@ -58,6 +58,8 @@ type Entry = {
   shopfront: boolean;
   closing: boolean;
   locked: boolean;
+  /** Its lights are out: it is shut, or without power. */
+  unlit: boolean;
   dimmed: boolean;
   /** The shell's lamp light is dimmed (a shut place): kept apart from `dimmed`, since the shell outlives the furniture. */
   shellDimmed: boolean;
@@ -222,7 +224,7 @@ export class InteriorSet {
         tvs.set(key, tvsOf(plan));
       }
       const doors = interiorDoors(place, plan);
-      this.entries.push({ place, plan, light: lights.get(key)!, placeIndex, business: place.interior !== "rowhome" && !isOwnRoom(place.interior), shopfront: false, closing: false, locked: false, dimmed: false, shellDimmed: false, halfDepth: drawnHalf(place.depth), halfWidth: drawnHalf(place.width), roofTop: roofTops.get(`${place.x},${place.z}`) ?? Infinity, firstDoor: leaves.length, doorCount: doors.length, shellBuilt: false, detailBuilt: false, shellSlot: NO_SLOT, shellGlassSlot: NO_SLOT, detailSlot: NO_SLOT, glowSlot: NO_SLOT, detailGlassSlot: NO_SLOT, screens: [], tvs: tvs.get(key)!, homes: homesOf(map.places, placeIndex, plan.floors.length), solids: SOLIDS.none });
+      this.entries.push({ place, plan, light: lights.get(key)!, placeIndex, business: place.interior !== "rowhome" && !isOwnRoom(place.interior), shopfront: false, closing: false, locked: false, unlit: false, dimmed: false, shellDimmed: false, halfDepth: drawnHalf(place.depth), halfWidth: drawnHalf(place.width), roofTop: roofTops.get(`${place.x},${place.z}`) ?? Infinity, firstDoor: leaves.length, doorCount: doors.length, shellBuilt: false, detailBuilt: false, shellSlot: NO_SLOT, shellGlassSlot: NO_SLOT, detailSlot: NO_SLOT, glowSlot: NO_SLOT, detailGlassSlot: NO_SLOT, screens: [], tvs: tvs.get(key)!, homes: homesOf(map.places, placeIndex, plan.floors.length), solids: SOLIDS.none });
       leaves.push(...doors);
     }
     this.distance = new Float64Array(this.entries.length);
@@ -291,8 +293,8 @@ export class InteriorSet {
       entry.closing = false;
       if (this.streamShell(entry, at, view)) this.showVestibules(entry, !entry.shellBuilt);
       this.streamDetail(entry, at, view);
-      this.keepShut(entry, openers.closed);
-      this.showChannels(entry, openers.channels ?? null);
+      this.keepShut(entry, openers.closed, openers.unlit ?? openers.closed);
+      this.showChannels(entry, entry.unlit ? null : (openers.channels ?? null));
       const open = entry.shellBuilt && entry.detailBuilt && !entry.closing ? 1 : 0;
       const step = this.seconds[0]! / OPEN_FADE_SECONDS;
       this.openness[at] = open === 1 ? Math.min(1, this.openness[at]! + step) : Math.max(0, this.openness[at]! - step);
@@ -404,7 +406,7 @@ export class InteriorSet {
   /** The nearest shut businesses are listed for the facade: their ground band's windows do not light at dusk. */
   private showShutDark(): void {
     let count = 0;
-    for (let at = 0; at < this.entries.length; at++) if (this.entries[at]!.business && this.entries[at]!.locked) count = keepNearest(this.darkAt, count, at, this.distance);
+    for (let at = 0; at < this.entries.length; at++) if (this.entries[at]!.business && this.entries[at]!.unlit) count = keepNearest(this.darkAt, count, at, this.distance);
     for (let slot = 0; slot < count; slot++) {
       const { place } = this.entries[this.darkAt[slot]!]!;
       this.darkPositions[2 * slot] = place.x;
@@ -413,21 +415,23 @@ export class InteriorSet {
     setDarkFacades(this.darkPositions, count);
   }
 
-  /** A shut shop (a wreck, or outside its hours) has its street doors locked and its lamps and screens dimmed; open again, they are as they were. */
-  private keepShut(entry: Entry, closed: Uint8Array | null): void {
+  /** A shut shop (a wreck, or outside its hours) has its street doors locked, and it and whoever has no power their lamps and screens dimmed; open again, they are as they were. */
+  private keepShut(entry: Entry, closed: Uint8Array | null, unlit: Uint8Array | null): void {
     const shut = closed !== null && closed[entry.placeIndex] === 1;
+    const dim = unlit !== null && unlit[entry.placeIndex] === 1;
+    entry.unlit = dim;
     if (shut !== entry.locked) {
       for (let door = entry.firstDoor; door < entry.firstDoor + entry.doorCount; door++) if (this.doors.leaves[door]!.face === DOOR_FACE.street) this.doors.setLocked(door, shut);
       entry.locked = shut;
     }
-    if (entry.glowSlot !== NO_SLOT && shut !== entry.dimmed) {
-      this.glows.scaleColor(entry.glowSlot, shut ? CLOSED_GLOW : 1 / CLOSED_GLOW);
-      this.details.scaleLamp(entry.detailSlot, shut ? CLOSED_GLOW : 1 / CLOSED_GLOW);
-      entry.dimmed = shut;
+    if (entry.glowSlot !== NO_SLOT && dim !== entry.dimmed) {
+      this.glows.scaleColor(entry.glowSlot, dim ? CLOSED_GLOW : 1 / CLOSED_GLOW);
+      this.details.scaleLamp(entry.detailSlot, dim ? CLOSED_GLOW : 1 / CLOSED_GLOW);
+      entry.dimmed = dim;
     }
-    if (entry.shellSlot !== NO_SLOT && shut !== entry.shellDimmed) {
-      this.shells.scaleLamp(entry.shellSlot, shut ? CLOSED_GLOW : 1 / CLOSED_GLOW);
-      entry.shellDimmed = shut;
+    if (entry.shellSlot !== NO_SLOT && dim !== entry.shellDimmed) {
+      this.shells.scaleLamp(entry.shellSlot, dim ? CLOSED_GLOW : 1 / CLOSED_GLOW);
+      entry.shellDimmed = dim;
     }
   }
 

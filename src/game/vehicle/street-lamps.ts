@@ -8,6 +8,8 @@ import { glslFloat } from "./car-finish.ts";
 
 /** Where a lamp's globe hangs (m), and how many times the size of a common lamp it is: it lights that much farther, as brightly. */
 export type LampHead = Readonly<{ x: number; y: number; z: number; size: number }>;
+/** Whether there is no power at (x, z). */
+export type DarkAt = (x: number, z: number) => boolean;
 
 /** A lamp's light: warm (linear), its strength (cd), the globe's size as it softens the light close by (m²), how far it reaches (m) and the share of it the street throws back on what faces away. */
 export const STREET_LAMP = { colour: [1, 0.72, 0.4], candela: 75, soft: 20, reach: 12, bounce: 0.12 } as const;
@@ -34,6 +36,7 @@ function gridTexture(data: Uint16Array<ArrayBuffer>, width: number, height: numb
 export class StreetLamps {
   private readonly heads: ReadonlyMap<number, LampHead>;
   private readonly broken = new Set<number>();
+  private isDark: DarkAt | null = null;
   private readonly texture: THREE.DataTexture;
   private readonly data: Uint16Array<ArrayBuffer>;
   private readonly square: number;
@@ -77,6 +80,12 @@ export class StreetLamps {
     this.relight();
   }
 
+  /** The lamps where `isDark` says so give no light, until told again. */
+  darken(isDark: DarkAt): void {
+    this.isDark = isDark;
+    this.relight();
+  }
+
   /** The course is left: nothing lights the next one until it brings its own. */
   dispose(): void {
     if (STREET_LAMP_GRID.value === this.texture) STREET_LAMP_GRID.value = NO_LAMPS;
@@ -93,7 +102,7 @@ export class StreetLamps {
     data.fill(0);
     const nearest = new Float32Array(columns * rows).fill(Infinity);
     for (const [index, { x, y, z, size }] of this.heads) {
-      if (this.broken.has(index)) continue;
+      if (this.broken.has(index) || this.isDark?.(x, z) === true) continue;
       const lit = size * STREET_LAMP.reach + square;
       const lastRow = Math.floor((z + lit - this.lowZ) / square);
       const lastColumn = Math.floor((x + lit - this.lowX) / square);

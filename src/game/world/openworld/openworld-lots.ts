@@ -1,6 +1,6 @@
 import { PREFAB, SURFACE } from "../constants.ts";
-import { OPEN_SIDE } from "./facade-windows.ts";
-import { buildingHeight, hasStairHall, MAX_STOREYS, MIN_STOREYS, SIDE_DOOR_MARK, sideDoorAcross, type InteriorPlan } from "./interior-kinds.ts";
+import { backSillOver, OPEN_SIDE } from "./facade-windows.ts";
+import { BLOCK_HEIGHT, buildingHeight, hasStairHall, MAX_STOREYS, SIDE_DOOR_MARK, sideDoorAcross, wingStoreys, type InteriorPlan } from "./interior-kinds.ts";
 import { GRAVE_PATH_HALF } from "./graveyard.ts";
 import { layOpenAir } from "./open-air.ts";
 import { flatBeds, interiorDoor, interiorSpots, placeCells, planInterior, planKey } from "./interior-plan.ts";
@@ -37,7 +37,7 @@ import {
 import { detCos, detSin } from "../../kernel/physics-core.js";
 import { drawnHalf, homeDoorPoint } from "./openworld-facade-solids.ts";
 import { storeysOfFace } from "./openworld-storeys.ts";
-import { roofsOf, type Roof } from "./openworld-roofs.ts";
+import { roofLiftAt, roofsOf, type Roof } from "./openworld-roofs.ts";
 import { roofSpotsOf, roofWaysOf, waysUp, type WayUp } from "./openworld-ways-up.ts";
 import { rangeSiteOf, rangeStands } from "./roof-range.ts";
 import { PLACE_KIND, ROOF_SPOT_STRIDE, SEAT_STRIDE, SECTOR, WAY, type Place } from "./walk-graph.ts";
@@ -45,8 +45,8 @@ import { PLACE_KIND, ROOF_SPOT_STRIDE, SEAT_STRIDE, SECTOR, WAY, type Place } fr
 /** A dumpster stands this far (m) in from the alley's south edge, at these shares of its length. */
 const DUMPSTER_BACK = 0.7;
 const DUMPSTER_SHARES = [0.25, 0.75] as const;
-/** A rear ell: a lower wing behind some houses (the overhead photograph's L-shaped backs), this wide and deep (m), sunk this far into the house's back wall, this far in from the lot's side (m); about this share of the houses have one. */
-const ELL = { width: 2.8, depth: 4.5, overlap: 0.4, sideGap: 0.15, shareOfHundred: 45 } as const;
+/** A rear ell: a lower wing behind some houses (the overhead photograph's L-shaped backs), this wide and deep (m), sunk this far into the house's back wall, this far in from the lot's side (m), its roof this far under the first window over it (m); about this share of the houses have one. */
+const ELL = { width: 2.8, depth: 4.5, overlap: 0.4, sideGap: 0.15, underSill: 0.25, shareOfHundred: 45 } as const;
 /** Mixing weights of an ell's presence and side: block column, block row, lot index and the south face's offset. */
 const ELL_MIX = { column: 11, row: 17, lot: 29, south: 7 } as const;
 /** Mixing weights of a house's style: block column, block row, lot index and the south face's offset, so neighbours differ and no house moves another's style. */
@@ -117,33 +117,37 @@ function layHome(layout: Layout, plan: BlockPlan, blockIndex: number, lot: LotPl
   const centreZ = (lot.house.z0 + lot.house.z1) / 2;
   const name = NAMED_HOMES.find((home) => isBlock(home, plan) && home.face === lot.face && home.at === lot.index)?.name ?? addressOf(plan, lot);
   // The ell stands against the middle of the back wall, where the back door is: a house has the one or the other.
-  const ell = hasEll(plan, lot);
+  const ell = ellSide(plan, lot);
   layout.buildings.push({ x: lot.x, z: centreZ, yaw: lot.yaw, depth: geometry.houseDepth, width: lot.width, height: buildingHeight(storeys, false), style, enterable: true });
   layout.links.push({ place: layout.places.length, block: blockIndex, side: lot.face });
   layout.places.push(
-    furnished(layout, { kind: PLACE_KIND.home, name, doorNode: -1, doorX: lot.x, doorZ: lot.frontZ, yaw: lot.yaw, x: lot.x, z: centreZ, width: lot.width, depth: geometry.houseDepth, storeys, style, sector: SECTOR.residential, interior: "rowhome", ...openSidesField(openSidesOf([lot], open)), ...(ell ? {} : { backDoor: true }), ...(ARTIST_HOMES.includes(name) ? { studio: true } : {}) }),
+    furnished(layout, { kind: PLACE_KIND.home, name, doorNode: -1, doorX: lot.x, doorZ: lot.frontZ, yaw: lot.yaw, x: lot.x, z: centreZ, width: lot.width, depth: geometry.houseDepth, storeys, style, sector: SECTOR.residential, interior: "rowhome", ...openSidesField(openSidesOf([lot], open)), ...(ell === 0 ? { backDoor: true } : { wing: detSin(lot.yaw) * ell > 0 ? 1 : -1 }), ...(ARTIST_HOMES.includes(name) ? { studio: true } : {}) }),
   );
-  if (ell) layEll(layout, plan, lot, storeys, style);
+  if (ell !== 0) layEll(layout, lot, ell, storeys, style);
 }
 
-/** Whether a lot is given a rear ell: a seeded share of the houses, none where a yard place (a named yard, the garden) stands behind it. */
-function hasEll(plan: BlockPlan, lot: LotPlan): boolean {
+/** The side (along x) of its lot a house has a rear ell on, 0 for none: a seeded share of the houses have one, none where a yard place (a named yard, the garden) stands behind it. */
+function ellSide(plan: BlockPlan, lot: LotPlan): 1 | -1 | 0 {
   const yard = SIDE_PLACES.some((side) => side.where === "yard" && isBlock(side, plan) && side.face === lot.face && lot.index >= side.at && lot.index < side.at + side.lots);
   const mix = (plan.column * ELL_MIX.column + plan.row * ELL_MIX.row + lot.index * ELL_MIX.lot + (lot.face === "south" ? ELL_MIX.south : 0)) % 100;
-  return !yard && mix < ELL.shareOfHundred;
+  if (yard || mix >= ELL.shareOfHundred) return 0;
+  return (plan.column * ELL_MIX.column + plan.row * ELL_MIX.row + lot.index * ELL_MIX.lot) % 2 === 0 ? 1 : -1;
 }
 
-/** The rear ell of a house: a wing one storey lower (two at least), against its back wall on the side the seed picks, in the house's own style; a solid building with no place. */
-function layEll(layout: Layout, plan: BlockPlan, lot: LotPlan, storeys: number, style: string): void {
-  const side = (plan.column * ELL_MIX.column + plan.row * ELL_MIX.row + lot.index * ELL_MIX.lot) % 2 === 0 ? 1 : -1;
+/** The rear ell of a house: a wing one storey lower (two at least) whose roof, as high as it is drawn, stays under the window over it, against its back wall on `side`, in the house's own style; a solid building with no place. */
+function layEll(layout: Layout, lot: LotPlan, side: 1 | -1, storeys: number, style: string): void {
+  const covered = wingStoreys(storeys);
   const backZ = lot.inward === 1 ? lot.house.z1 : lot.house.z0;
+  const x = lot.x + side * (lot.width / 2 - ELL.width / 2 - ELL.sideGap);
+  const z = backZ + lot.inward * (ELL.depth / 2 - ELL.overlap);
+  const underSill = covered < storeys ? ((backSillOver(style, storeys, covered) - ELL.underSill) * BLOCK_HEIGHT) / (BLOCK_HEIGHT + roofLiftAt(x, z)) : Infinity;
   layout.buildings.push({
-    x: lot.x + side * (lot.width / 2 - ELL.width / 2 - ELL.sideGap),
-    z: backZ + lot.inward * (ELL.depth / 2 - ELL.overlap),
+    x,
+    z,
     yaw: lot.yaw,
     depth: ELL.depth,
     width: ELL.width,
-    height: buildingHeight(Math.max(MIN_STOREYS, storeys - 1), false),
+    height: Math.min(buildingHeight(covered, false), underSill),
     style,
     annex: true,
   });

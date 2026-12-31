@@ -2,11 +2,9 @@ import { EVENT_KIND, MINUTES_PER_GAME_HOUR } from "../ai/civilians/civilian-cons
 import { gameMinuteAt } from "../ai/civilians/civilian-clock.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { activeGround } from "../world/ground.ts";
-import { strokeAt, WEATHER_CHOICES, weatherAt, type Stroke, type Weather, type WeatherChoice } from "../world/openworld/weather.ts";
+import { STORM_BREAKS, strokeAt, WEATHER_CHOICES, weatherAt, type Stroke, type Weather, type WeatherChoice } from "../world/openworld/weather.ts";
 import { DrawnWeather } from "./engine-drawn-weather.ts";
 
-/** Lightning falls once the storm is this far on (0 to 1). */
-export const STORM_BREAKS = 0.4;
 /** Crowd seconds: a clock that moves more than this in a frame was moved, and what fell between is not seen. */
 const JUMP_S = 1;
 

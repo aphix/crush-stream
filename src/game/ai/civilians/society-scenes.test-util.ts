@@ -304,6 +304,20 @@ export const SCENES: Readonly<Record<string, Scene>> = {
     activity: ACTIVITY.idle,
     readAfter: 0.1,
   },
+  "out on the stoop while the lights are out": {
+    hour: 20,
+    map: cityMap,
+    stage: (cast) => {
+      const { state, tick } = cast;
+      const home = homeNearest(placeIn(state.map, PLACE_NAMES.bodega), state.map);
+      state.power.poleStands(state.power.blockAt(state.index.placeX[home]!, state.index.placeZ[home]!), false);
+      stageResident(state, cast.resident, { place: home, tick });
+    },
+    purpose: PURPOSE.stoopSit,
+    placeKind: PLACE_KIND.home,
+    activity: ACTIVITY.sitSteps,
+    readAfter: 3,
+  },
   "asking for change by a shop": {
     hour: 11,
     map: cityMap,

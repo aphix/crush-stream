@@ -172,6 +172,21 @@ describe("given two at home of whom one is out at a wheel, though her row has he
   });
 });
 
+describe("given somebody before her TV", () => {
+  it("when her block has no power, then the TV is off and she is not before it, and both come back with the light", () => {
+    const { state, tick, tvs, pair } = twoInRooms(19);
+    const { x, z } = state.map.places[ROOMS]!;
+    const lit = (now: number): string => {
+      tvs.update(state, now);
+      return `${tvs.channels[ROOMS] !== CHANNEL.off} ${pair.some((person) => [ACTIVITY.watch, ACTIVITY.play].includes(seen(state, person, now).code as never))}`;
+    };
+    expect(lit(tick + 10), "TV on, somebody before it").toBe("true true");
+    state.power.ints[state.power.blockAt(x, z)] = tick + 40;
+    expect(lit(tick + 20), "without power").toBe("false false");
+    expect(lit(tick + 40), "with the light back").toBe("true true");
+  });
+});
+
 describe("given two dozen people who are up at home, each in a house of her own", () => {
   it("when it is seven in the morning, then few of them have the TV on, and at seven in the evening all do", () => {
     const homes = cityMap().places.flatMap((place, at) => (place.kind === PLACE_KIND.home && place.sofa !== undefined && place.studio !== true ? [at] : [])).slice(2, 26);

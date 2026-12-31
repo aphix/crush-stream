@@ -81,6 +81,7 @@ import { ideaOf, noteWhim } from "./society-ideas.ts";
 import { leaveGroup } from "./society-groups.ts";
 import { holdOnSpot, inHandOnSpot, isSweeping, nextToSweep, packHands, sweptNext } from "./society-litter.ts";
 import { likesToRead, noteReading, TEXTING_PACE } from "./society-phone.ts";
+import { isDarkShut } from "./society-blackout.ts";
 import { hasteAt, isRainedShut, rainsAt } from "./society-rain.ts";
 import { eatsAtHome, eatsFirst, finishMeal, servesMeals } from "./society-meals.ts";
 import { claimFloor, claimSeat, claimSpot, claimSpotNear, claimStand, claimTable, hasSpots, isFull, isStaffIn, joinBeside, releaseSeat, spotNear, STRANGERS_TALK } from "./society-seats.ts";
@@ -101,7 +102,7 @@ function intAt(state: CityState, resident: number, field: number): number {
 }
 
 function isOpen(state: CityState, place: number, tick: number): boolean {
-  return state.closedUntilTick[place]! <= tick && !isRainedShut(state, place, tick);
+  return state.closedUntilTick[place]! <= tick && !isRainedShut(state, place, tick) && !isDarkShut(state, place, tick);
 }
 
 /** A stay of `ticks` at `place`, cut to end when it shuts for a `guest` (a customer there, not staff, not at home) and when its staff close up for one who works there; a place already shut keeps the whole stay. */

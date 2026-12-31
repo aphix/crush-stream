@@ -272,6 +272,9 @@ export const MIN_STOREYS = 2;
 export const MAX_STOREYS = 5;
 export const DEFAULT_STOREYS = 3;
 
+/** How many storeys of a house's back wall its rear wing covers: all but the top one, two at least. */
+export const wingStoreys = (storeys: number): number => Math.max(MIN_STOREYS, storeys - 1);
+
 /** The building prefab's own height (m): a placement stretches it to its height, and every band of its facade is laid in this height's metres. A row pins it to the catalog's. */
 export const BLOCK_HEIGHT = 14;
 /** Storey heights (m): a house's ground storey (its parlour 3.0-3.7 m), a shop's taller one, each storey above (nominal), the cornice, and what the roof slab adds over the cornice's top. */

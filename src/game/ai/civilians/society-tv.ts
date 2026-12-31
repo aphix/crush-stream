@@ -78,7 +78,7 @@ function sitsBefore(state: CityState, resident: number, other: number, day: numb
 
 /** Who sits before which TV, and what is on, at one decision tick: worked out once for everybody, since every frame asks it of every resident, and the same for the sofa as for the TV. */
 class Evening {
-  /** By place, who chose what is on, the first of those in (-1: nobody), and whether there is more than that one. */
+  /** By place, who chose what is on, the first of those in (-1: nobody; there is no TV without power), and whether there is more than that one. */
   readonly viewer: Int32Array;
   readonly company: Uint8Array;
   /** By place, what those in would have on (`CHANNEL`); by resident, her seat (of the place's; `NO_SEAT` for none) and 1 for whoever is at leisure in a home. */
@@ -87,10 +87,13 @@ class Evening {
   readonly idle: Uint8Array;
   /** By place and side of its sofa, who sits there (-1: nobody). */
   private readonly sitter: Int32Array;
+  /** By place, the block its light comes from. */
+  private readonly block: Int32Array;
   private tick = -1;
   private ran = -1;
 
-  constructor({ capacity, index }: CityState) {
+  constructor({ capacity, index, map, power }: CityState) {
+    this.block = Int32Array.from(map.places, ({ x, z }) => power.blockAt(x, z));
     this.viewer = new Int32Array(index.placeCount);
     this.company = new Uint8Array(index.placeCount);
     this.channel = new Uint8Array(index.placeCount);
@@ -110,7 +113,7 @@ class Evening {
     const day = dayOf(tick, state.startHour);
     for (let resident = 0; resident < state.capacity; resident++) {
       this.seat[resident] = NO_SEAT;
-      this.idle[resident] = isAtLeisure(state, resident, tick) ? 1 : 0;
+      this.idle[resident] = isAtLeisure(state, resident, tick) && !state.power.isDark(this.block[intAt(state, resident, RESIDENT_INT.place)]!, tick) ? 1 : 0;
       if (this.idle[resident] === 0) continue;
       const place = intAt(state, resident, RESIDENT_INT.place);
       if (this.viewer[place] === -1) this.viewer[place] = resident;

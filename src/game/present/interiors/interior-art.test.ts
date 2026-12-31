@@ -804,6 +804,21 @@ describe("given a coffee shop that is shut (wrecked, or outside its hours)", () 
     expect(lampOf(set), "open again").toBeCloseTo(bright, 5);
     set.dispose();
   });
+
+  it("when a place that is not shut has no power, then its lamps are as dim as a shut one's, and its street door swings for whoever stands there", () => {
+    const set = new InteriorSet(lone);
+    settle(set, coffee.doorX, coffee.doorZ, openers());
+    const bright = lampOf(set);
+    const who = openers();
+    who.closed = OPEN;
+    who.unlit = SHUT;
+    settle(set, coffee.doorX, coffee.doorZ, who, 3);
+    expect(lampOf(set), "without power").toBeCloseTo(bright * CLOSED_GLOW, 5);
+    standAtDoor(who);
+    scene(set, STREET_EYE, who).frames(SWING_FRAMES + 2);
+    expect(set.openDoors(), "doors open").toBe(1);
+    set.dispose();
+  });
 });
 
 describe("given the materials the interiors are drawn in", () => {

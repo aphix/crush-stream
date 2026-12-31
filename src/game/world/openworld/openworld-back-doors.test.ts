@@ -68,7 +68,7 @@ describe("given every rowhome of the city that has a back door", () => {
     expect(wrong.slice(0, 3).join("; "), "steps").toBe("");
   });
 
-  // mutation: sed -i 's/...(ell ? {} : { backDoor: true })/backDoor: true/' src/game/world/openworld/openworld-lots.ts
+  // mutation: sed -i 's/...(ell === 0 ? { backDoor: true } : { wing: detSin(lot.yaw) \* ell > 0 ? 1 : -1 })/backDoor: true/' src/game/world/openworld/openworld-lots.ts
   it("when he walks on from the foot of the steps, then he comes to a street without climbing or jumping anything: no yard is a trap", () => {
     const reach = streetReach(lots.geometry, solids);
     const shutIn = withDoor.filter((home) => {
