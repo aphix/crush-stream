@@ -2,10 +2,12 @@ import { newWeather, WEATHER_CHOICES, weatherAt } from "../../world/openworld/we
 import { gameTickOf, ticksIntoHour } from "./civilian-clock.ts";
 import { LEAST_RAIN, NEED, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { markDirty, type CityState } from "./civilian-state.ts";
+import { GROUP } from "./society-groups.ts";
 import { VENUE } from "./society-venues.ts";
 
-/** Rain or snow harder than this (0 to 1) keeps people off their stoops, and so does a street with more ice than this. */
+/** Rain or snow harder than this (0 to 1) keeps people off their stoops, and so does a street with more ice than this; children play on in it up to `PLAYS_UP_TO`. */
 const RAINS_FROM = LEAST_RAIN;
+const PLAYS_UP_TO = 0.55;
 const ICY_FROM = 0.3;
 /** Somebody alone on an errand of her own walks this many times her pace in it. */
 const RAIN_HASTE = 1.3;
@@ -13,6 +15,8 @@ const RAIN_HASTE = 1.3;
 const ICE_HASTE = 0.85;
 /** Whoever it catches sitting or standing about outside goes in within this many ticks, one after another. */
 const IN_WITHIN_TICKS = 8;
+/** Two who play catch finish the throw and walk in first. */
+const GAME_OVER_TICKS = 12;
 
 /** What nobody does in the rain: sitting out on the stoop, at the kerb or by a shop, chatting at a door, hanging about, driving golf balls off a roof. */
 const IN_THE_OPEN: ReadonlySet<number> = new Set([PURPOSE.stoopSit, PURPOSE.stoopTalk, PURPOSE.loiter, PURPOSE.askChange, PURPOSE.roofGolf, PURPOSE.guardSpot]);
@@ -50,6 +54,12 @@ function isAnswered(asked: Asked, { seed, startHour, weather }: CityState, tick:
 function outdoorsAt(state: CityState, tick: number): number {
   if (!isAnswered(ofTick, state, tick)) ofTick.outdoors = outdoorsOn(state, tick);
   return ofTick.outdoors;
+}
+
+/** Whether the weather at `tick` ends a game of children's: heavy rain, thunder or ice. A light rain does not. */
+export function isTooWetToPlay({ seed, startHour, weather }: CityState, tick: number): boolean {
+  const { rain, storm, ice } = weatherAt(seed, gameTickOf(tick, startHour) / TICKS_PER_GAME_MINUTE, WEATHER_CHOICES[weather] ?? "auto", sky);
+  return rain > PLAYS_UP_TO || storm > 0 || ice > ICY_FROM;
 }
 
 /** Whether it rains or snows on the city at `tick`, or its streets are iced over: from its seed, its clock and the host's pick alone, so every machine's people know it at the same tick. */
@@ -102,11 +112,15 @@ export function isRainedOff(state: CityState, purpose: number, tick: number): bo
 export function callIn(state: CityState, tick: number): void {
   if (tick % TICKS_PER_GAME_MINUTE !== 0 || !rainsAt(state, tick)) return;
   const { ints } = state;
+  const isGameOver = isTooWetToPlay(state, tick);
   for (let resident = 0; resident < state.capacity; resident++) {
     const base = resident * RESIDENT_INT_STRIDE;
     if (ints[base + RESIDENT_INT.alive] === 0 || ints[base + RESIDENT_INT.arriveTick]! > tick || !isOutInIt(state, resident)) continue;
-    const soon = tick + 1 + (resident % IN_WITHIN_TICKS);
-    if (ints[base + RESIDENT_INT.nextDecisionTick]! <= tick + IN_WITHIN_TICKS) continue;
+    const plays = ints[base + RESIDENT_INT.groupKind] === GROUP.catch;
+    // A child who is being fetched goes home with whoever has come for it, not each at a moment of its own.
+    if ((plays && !isGameOver) || ints[base + RESIDENT_INT.groupKind] === GROUP.fetched) continue;
+    const soon = tick + (plays ? GAME_OVER_TICKS : 1 + (resident % IN_WITHIN_TICKS));
+    if (ints[base + RESIDENT_INT.nextDecisionTick]! <= Math.max(soon, tick + IN_WITHIN_TICKS)) continue;
     ints[base + RESIDENT_INT.nextDecisionTick] = soon;
     markDirty(state, resident);
   }

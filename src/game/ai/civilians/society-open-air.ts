@@ -7,6 +7,7 @@ import { isOffStreet, type CityState } from "./civilian-state.ts";
 import type { ActivityReading } from "./society-activity.ts";
 import { isWoken, sitsUp } from "./society-act-reader.ts";
 import { walkOutTicks } from "./society-aisle.ts";
+import { readCatch } from "./society-catch.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
 
 /** What people do at a place in the open (`Place.openAir`) once they are at their spot; how they get to it and away is a room's (`planRoom`). */
@@ -66,9 +67,18 @@ export function readOpenAir(state: CityState, resident: number, place: number, s
     return;
   }
   const like = state.map.places[place]!.openAir![spot]!;
+  if (out.code === ACTIVITY.idle && (like & OPEN_AIR.pair) !== 0 && intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.playCatch) {
+    readCatch(state, resident, place, spot, seconds, out);
+    return;
+  }
   if ((like & OPEN_AIR.steps) !== 0) out.code = ACTIVITY.sitSteps;
   if ((like & OPEN_AIR.pair) !== 0) out.partner = companyOf(state, resident, place, spot, Math.floor(seconds * DECISION_HZ));
   if (out.code !== ACTIVITY.idle) return;
+  const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
+  if (purpose === PURPOSE.toldOff || (purpose === PURPOSE.tellOff && out.partner >= 0)) {
+    out.code = purpose === PURPOSE.toldOff ? ACTIVITY.hangHead : ACTIVITY.scold;
+    return;
+  }
   // Not a double kept across the calls above: V8 would box it.
   const into = (seconds + resident * TEND_APART) % TEND_EVERY;
   if (out.partner >= 0) out.code = ACTIVITY.talk;

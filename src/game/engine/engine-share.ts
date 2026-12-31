@@ -98,7 +98,7 @@ export abstract class EngineShare extends EngineReel {
       gvol: this.glassVolume,
       wvol: this.worldVolume,
       uvol: this.uiVolume,
-      ts: this.clock.userTimeScale,
+      ts: this.timeSetting,
       deform: this.deformMode,
       car: this.playerCar.id,
       ck: carPickText(this.looks.mine.car),

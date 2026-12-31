@@ -168,6 +168,8 @@ export const LOG_SHOWN: Readonly<Record<Exclude<keyof typeof LOG_EVENTS, "none">
   warnedRadio: act("talk"),
   laidLow: { signs: [raise("darkMast", "radio"), raise("blinds")] },
   radioFined: { signs: [raise("policeNotice", "radio"), raise("darkMast", "radio")] },
+  toldOffChild: act("scold"),
+  gotToldOff: act("hangHead"),
 };
 
 /** What each walk leaves to be seen; most are seen as the act at their end (`none` is only walking, which shows nothing). */
@@ -226,6 +228,10 @@ export const WALK_SHOWN: Readonly<Record<keyof typeof NEEDS | keyof typeof PURPO
   keepDoor: act("idle"),
   artShow: act("door"),
   gamerNight: act("door"),
+  playCatch: act("throwBall"),
+  fetchChild: act("idle"),
+  tellOff: act("scold"),
+  toldOff: act("hangHead"),
   sleepRough: { ...act("asleep"), signs: [raise("bedroll", "there")] },
   bottles: act("pickUp"),
   askChange: { ...act("sit"), signs: [raise("crate", "there")] },

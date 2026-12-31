@@ -887,7 +887,7 @@ export abstract class EngineScenes extends EngineMinigames {
     wall: (index, i, closing, x, z) => {
       this.noteHit(i, closing);
       if (this.showLastTen) this.race.recorder.wallHit(i, closing, x, z);
-      if (this.audioOn) this.heardSolid(i, closing, x, z, derbyBoxMat(index));
+      this.heardSolid(i, closing, x, z, derbyBoxMat(index));
     },
   };
 
@@ -909,7 +909,7 @@ export abstract class EngineScenes extends EngineMinigames {
   /** A solid of `mat` hit car `i` at (x, z): audio hears it. */
   private heardSolid(i: number, closing: number, x: number, z: number, mat: SoundMat): void {
     const car = this.world.cars[i];
-    if (this.audioOn && car) this.audioFeed.wall(car, closing, x, car.group.position.y, z, mat);
+    if (this.isHeard && car) this.audioFeed.wall(car, closing, x, car.group.position.y, z, mat);
   }
 
   private readonly rampHits: PropHits = {
