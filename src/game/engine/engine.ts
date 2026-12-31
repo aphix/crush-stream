@@ -2477,7 +2477,7 @@ export class CrashEngine extends EngineGarage {
       lapPart(PART.rest);
       // A reel hides the cars of its other clips where those left them: they are no bodies to the clip on screen.
       this.ragdolls.drawnOnly = reelDt !== null;
-      this.ragdolls.gateProps(this.deviceClass !== "desktop" && this.showOpenWorld);
+      this.ragdolls.gateProps(this.showOpenWorld);
       const live = !this.net.client && reelDt === null;
       // A frame the pacer cut moved the cars less than its own time: while somebody thrown flies among them the dummies' world goes no further than they did. With nobody thrown it keeps the frame's, so a player on foot walks at his own pace.
       this.ragdolls.update(live && this.ragdolls.thrownMoving ? this.pace.drawn : simDt, cars, live, sandbox, this.barrierUp ? this.barrier.group : null);
