@@ -256,7 +256,7 @@ export class OnFootInteract {
     return this.grasp >= 0 ? this.grasp : this.sitsOn >= 0 ? this.sitsOn : this.shape.dances ? 0 : this.index;
   }
 
-  /** One frame of `dt` s in the hands of the police, `how` (`GRASP`): drawn as they have him while he is on his feet, whatever he was doing over. */
+  /** One frame of `dt` s in the hands of the police, `how` (`GRASP`): drawn as they have him (`follow`) while he is on his feet, whatever he was doing over. */
   grasped(how: number, dt: number): void {
     const { ragdolls } = this.host;
     this.rest.end(ragdolls);
@@ -269,7 +269,14 @@ export class OnFootInteract {
     if (walker.state !== "stand" || !ragdolls.walkerTorso(_torso)) return;
     if (this.doing !== "grasped") ragdolls.showWalker(false);
     this.doing = "grasped";
-    this.shape.grasp(how === GRASP.cuffed, _torso.x, walker.floor.level, _torso.z, walker.facing, dt);
+  }
+
+  /** The bodies' world has gone `dt` s on: whom the police have in their hands is drawn where his body is now, where the camera takes it from too. */
+  follow(dt: number): void {
+    const { ragdolls } = this.host;
+    if (this.doing !== "grasped" || !ragdolls.walkerTorso(_torso)) return;
+    const { walker } = ragdolls;
+    this.shape.grasp(this.grasp === GRASP.cuffed, _torso.x, walker.floor.level, _torso.z, walker.facing, dt);
     this.shape.holds(this.hands.held, this.hands.use);
   }
 

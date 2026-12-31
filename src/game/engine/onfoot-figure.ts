@@ -4,6 +4,7 @@ import { STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constan
 import { detAtan2, detSin, hypot2 } from "../kernel/physics-core.js";
 import { KNEEL_DROP } from "../present/civilian-anim-clips.ts";
 import { HIP_Y } from "../present/civilian-anim-rig.ts";
+import { POS_TAU } from "../present/civilian-anim-smoothing.ts";
 import { RUN_SPEED, WALK_SPEED } from "../present/walker-locomotion.ts";
 import { smoothstep, wrapAngle } from "../present/walker-math.ts";
 import { HELD, isWeapon } from "../world/openworld/held-items.ts";
@@ -40,27 +41,18 @@ const BUY_BLEND_S = 0.35;
 const BEAT_S = 0.5;
 const DANCE_BLEND_S = 0.5;
 
-/** A body with no news of its place for this long (s) stands. */
-const STANDS_AFTER_S = 0.1;
-
-/** How fast a figure goes that follows a body from place to place. The physics worker has no answer yet in some frames of a fast screen: those are no stop, and the way made up after them is no run. */
+/** How fast a figure goes that follows a body: eased as the crowd's is (`POS_TAU`), for a body's steps from frame to frame are half as long and twice as long by turns, which is no walk and no run by turns. */
 export class Pace {
   private speed = 0;
-  private waited = 0;
 
   /** He stands. */
   stand(): void {
     this.speed = 0;
-    this.waited = 0;
   }
 
   /** His speed (m/s) `dt` s on, having gone `step` m. */
   after(step: number, dt: number): number {
-    this.waited += dt;
-    if (step > 0 && this.waited > 0) {
-      this.speed = step / this.waited;
-      this.waited = 0;
-    } else if (this.waited > STANDS_AFTER_S) this.speed = 0;
+    if (dt > 0) this.speed += (step / dt - this.speed) * (1 - Math.exp(-dt / POS_TAU));
     return this.speed;
   }
 }

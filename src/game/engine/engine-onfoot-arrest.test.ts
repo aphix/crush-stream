@@ -586,14 +586,18 @@ describe("given the real engine on the open world, the player on foot on the par
     expect(rig.engine["onFoot"].interact.figure(), "free").toBe(null);
   });
 
-  it("when his cop walks him along at an escort's pace, then he keeps up at that pace without a stop on the way", () => {
+  it("when his cop walks him along at an escort's pace, then he keeps up at that pace without a stop on the way, drawn in every frame where his body is", () => {
     const from = busted();
     const paces: number[] = [];
+    const offs: number[] = [];
     for (let s = 0; s < 5; s += FRAME) {
       law().led(from.x + ESCORT_SPEED * s, from.z);
       rig.run(FRAME);
-      if (s > 2) paces.push(rig.engine["ragdolls"].walker.command);
+      if (s <= 2) continue;
+      paces.push(rig.engine["ragdolls"].walker.command);
+      offs.push(Math.abs(rig.engine["onFoot"].interact.figure()!.x - rig.torso().x));
     }
+    expect(Math.max(...offs), "how far his figure is off his body (m)").toBeLessThan(0.001);
     expect(Math.min(...paces), "the least he walks (m/s)").toBeGreaterThan(ESCORT_SPEED / 2);
     expect(Math.abs(rig.torso().x - (from.x + ESCORT_SPEED * 5)), "how far he is from his place beside the cop (m)").toBeLessThan(0.7);
   });
