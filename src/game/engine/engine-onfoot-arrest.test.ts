@@ -590,8 +590,10 @@ describe("given the real engine on the open world, the player on foot on the par
     const from = busted();
     const paces: number[] = [];
     const offs: number[] = [];
-    for (let s = 0; s < 5; s += FRAME) {
-      law().led(from.x + ESCORT_SPEED * s, from.z);
+    for (let frame = 0; frame * FRAME < 5; frame++) {
+      const s = frame * FRAME;
+      // The law tells his place ten times a second.
+      if (frame % Math.round(1 / (10 * FRAME)) === 0) law().led(from.x + ESCORT_SPEED * s, from.z);
       rig.run(FRAME);
       if (s <= 2) continue;
       paces.push(rig.engine["ragdolls"].walker.command);

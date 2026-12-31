@@ -834,7 +834,8 @@ function sip(pose: ActivityPose, sink: PoseSink, slot: number): void {
   const raised = armHolds(pose) && isTasted(pose.held) ? raisedAt(pose.use) : 0;
   if (raised <= 0) return;
   const arm = armChannel(HELD_SIDE, 0);
-  const short = handShort[HELD_SIDE]!;
+  // What is held farther down the hand comes to the lips as in the hand of a longer arm.
+  const short = handShort[HELD_SIDE]! + heldItem(pose.held).grip[1];
   const low = sink.lipsLow === undefined ? 0 : sink.lipsLow(slot);
   channels[arm + ARM.sweep] = channels[arm + ARM.sweep]! + raised * (SIP.sweep + short * SIP_SHORT.sweep + low * SIP_LOW.sweep - channels[arm + ARM.sweep]!);
   channels[arm + ARM.swing] = channels[arm + ARM.swing]! + raised * (SIP.swing + short * SIP_SHORT.swing + low * SIP_LOW.swing - channels[arm + ARM.swing]!);

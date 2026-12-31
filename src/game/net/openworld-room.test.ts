@@ -11,7 +11,7 @@ import { FRAME_MS, Hub } from "./net-hub.test-util.ts";
 import { NetPlay } from "./net-play.ts";
 import type { CrowdLink } from "./net-ports.ts";
 import { worldGame } from "./net-world-game.test-util.ts";
-import { voiceGain } from "./voice-range.ts";
+import { voiceGain } from "../kernel/voice-range.ts";
 
 import { detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
 /**

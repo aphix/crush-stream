@@ -43,6 +43,10 @@ export class RagdollBodyHost {
     this.ragdolls().stopWalker(slot);
   }
 
+  leave(slot: number, life: number): void {
+    this.ragdolls().leaveWalker(slot, life);
+  }
+
   torso(slot: number, out: { x: number; y: number; z: number }): boolean {
     if (!this.ragdolls().torso(slot, _at, null)) return false;
     out.x = _at.x;

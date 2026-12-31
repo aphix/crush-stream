@@ -19,7 +19,7 @@ const RIFLE_SLOT = 3;
 const GUEST_AT: ActorPlace = { x: 10, y: 1, z: 20, heading: 0, velocityX: 0, velocityZ: 0 };
 const SHOT_FROM_EYE = { x: 10, y: 2.3, z: 20 };
 
-type Punch = { actor: number; x: number; z: number; dirX: number; dirZ: number; blow: Blow };
+type Punch = { actor: number; x: number; z: number; dirX: number; dirZ: number; blow: Blow; rise: number };
 type Shot = { actor: number; ray: LookRay };
 type Sent = { kind: number; arg: number; eyeX: number; eyeY: number; eyeZ: number; dirX: number; dirY: number; dirZ: number };
 type Looked = { ray: LookRay; range: number };
@@ -83,7 +83,8 @@ function rig(guest = false) {
       },
     },
     {
-      punch: (actor, x, _feet, z, dirX, dirZ, blow) => void punches.push({ actor, x, z, dirX, dirZ, blow }),
+      punch: (actor, x, _feet, z, dirX, dirZ, blow, rise) => punches.push({ actor, x, z, dirX, dirZ, blow, rise }) > 0,
+      feelBlow: () => false,
       shoot: (actor, ray) => {
         shots.push({ actor, ray: Object.assign(new LookRay(), ray) });
         return 7;
@@ -201,6 +202,15 @@ describe("given a host that hears a guest's acts while the guest stands on foot 
       expect([first.x, first.z, first.dirX, first.dirZ], "from his torso along the act's direction").toEqual([10, 20, 0, 1]);
     });
   }
+
+  it("when the guest strikes down at a hood, then the host strikes as steeply; straight down is no blow", () => {
+    const r = rig();
+    r.acts.hear(GUEST, actAt(ACT.punch, 0, 0, { x: 0, y: -0.6, z: 0.8 }));
+    r.acts.hear(GUEST, actAt(ACT.punch, 0, 0, { x: 0, y: -1, z: 0 }));
+    expect(r.punches.length, "blows").toBe(1);
+    expect(r.punches[0]!.rise, "m up a level metre").toBeCloseTo(-0.75, 5);
+    expect([r.punches[0]!.dirX, r.punches[0]!.dirZ], "its level way").toEqual([0, 1]);
+  });
 
   const rayCases = [
     { it: "when the guest's shot comes from an eye 30 m behind him along his aim, then it is carried out, from the point on that line nearest his torso", behind: 30, aside: 0, expected: 1 },

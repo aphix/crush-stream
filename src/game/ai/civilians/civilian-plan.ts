@@ -705,7 +705,7 @@ function tellsAny(state: CityState, resident: number): boolean {
 const BEFORE_DRIVE_TICKS = 6 * TICKS_PER_GAME_HOUR;
 
 /** Whether going from `current` to `place` now and staying `stay` ticks would bring `resident`, who has a story beside a life of her own, too late to its next appointment. The ways are only looked up when they could be. */
-function missesStory(state: CityState, resident: number, tick: number, current: number, place: number, stay: number): boolean {
+export function missesStory(state: CityState, resident: number, tick: number, current: number, place: number, stay: number): boolean {
   if (place === current || place === NO_PLACE || isNamed(state, resident) || isKeptFromStory(state, resident, tick) || walkToStory(state, resident, current, tick) < 0) return false;
   const { place: mast, arriveTick, purpose } = state.appointment;
   // Whoever drives off to it goes nowhere on foot before: he would be there without the car.

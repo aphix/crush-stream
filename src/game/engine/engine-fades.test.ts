@@ -70,9 +70,9 @@ describe("given the real engine in a race on the oval, the player at the wheel",
     for (let t = 0; t < 3 && doll.live; t += FRAME) rig.run(FRAME);
     expect(doll.live).toBe(false);
     rig.run(FRAME);
-    expect([doors(), ragdolls.pickMesh.count > slot], "his door, and he").toEqual([1, true]);
+    expect([doors(), ragdolls.pickMesh.isPosed(slot)], "his door, and he").toEqual([1, true]);
     rig.run(2 * FADE_SECONDS);
-    expect([doors(), ragdolls.pickMesh.count > slot], "gone").toEqual([0, false]);
+    expect([doors(), ragdolls.pickMesh.isPosed(slot)], "gone").toEqual([0, false]);
   });
 
   // mutation: sed -i 's/ status !== "respawning" ||//' src/game/engine/engine-race.ts

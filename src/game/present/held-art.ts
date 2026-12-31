@@ -5,7 +5,7 @@ import { tagMaterial } from "../vehicle/material-class.ts";
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 import { PREFAB } from "../world/constants.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
-import { HELD, HELD_COUNT } from "../world/openworld/held-items.ts";
+import { HELD, HELD_COUNT, STEM } from "../world/openworld/held-items.ts";
 import { STREET_KIT } from "../world/street-kit.ts";
 import { bagel, burger, cone, fork, fries, groceries, hotDog, meal, PAPER, plate, sandwich, slice, wrapper } from "./food-art.ts";
 import { LooseMesh } from "./loose-mesh.ts";
@@ -107,14 +107,20 @@ function glass(): Piece[] {
   ];
 }
 
-/** A cocktail glass: the hand has its stem, long enough for the widest hand, the bowl stands over the fist, a wheel of lime on its rim. */
+/** A cocktail glass (m about where the fingers have its stem): its foot, where the stem ends and the bowl begins, how full it is, its rim, and the middle of the lime on it. */
+const COCKTAIL = { foot: -0.066, bowl: 0.05, full: 0.1, rim: 0.11, footWide: 0.036, rimWide: 0.055, lime: [0.051, 0.114] } as const;
+
+/** A cocktail glass: a thin stem on a flat foot, a wide bowl that the drink fills to a little under the rim, a wheel of lime on it. */
 function cocktail(): Piece[] {
+  const { foot, bowl, full, rim, footWide, rimWide, lime } = COCKTAIL;
+  const filled = STEM + ((rimWide - STEM) * (full - bowl)) / (rim - bowl);
   return [
-    [cyl(0.0165, 0.034, -0.078, -0.067, ROUND), CLEAR, MAT.GLASS],
-    [cyl(0.0165, 0.0165, -0.067, 0.074, 8, true), CLEAR, MAT.GLASS],
-    [cyl(0.046, 0.0165, 0.074, 0.104, ROUND), COSMOPOLITAN, MAT.GLASS],
-    ...clearWall(0.046, 0.053, 0.104, 0.114),
-    [cyl(0.016, 0.016, -0.0025, 0.0025, 8).rotateX(Math.PI / 2).translate(0.045, 0.119, 0), LIME, MAT.GENERIC],
+    [cyl(footWide, footWide, foot, foot + 0.002, 16), CLEAR, MAT.GLASS],
+    [cyl(STEM, 0.012, foot + 0.002, foot + 0.008, 8, true), CLEAR, MAT.GLASS],
+    [cyl(STEM, STEM, foot + 0.008, bowl, 8, true), CLEAR, MAT.GLASS],
+    [cyl(filled, STEM, bowl, full, 16), COSMOPOLITAN, MAT.GLASS],
+    ...clearWall(filled, rimWide, full, rim),
+    [cyl(0.016, 0.016, -0.0025, 0.0025, 8).rotateX(Math.PI / 2).translate(...lime, 0), LIME, MAT.GENERIC],
   ];
 }
 

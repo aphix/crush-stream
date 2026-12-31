@@ -13,6 +13,7 @@ import { StepSound } from "./step-sound.ts";
 import { BarkSound } from "./bark-sound.ts";
 import { SteadyAudioListener } from "./steady-audio.ts";
 import { HornSound } from "./horn-sound.ts";
+import { type AirHeard, AirSound } from "./air-sound.ts";
 import { type JingleCar, TruckJingle } from "./truck-jingle.ts";
 import { TyreSound } from "./tyre-sound.ts";
 import { UiSound } from "./ui-sound.ts";
@@ -29,6 +30,8 @@ const BUS_TAU_S = 0.08;
 const DUCK_TAU_S = 0.1;
 /** The ambient bed under a pause: the world goes quiet, it does not stop. */
 const PAUSED_AMBIENT = 0.35;
+/** What the music gives up under a voice beside the ear. */
+const TALK_DUCK = 0.7;
 /** The duck's gains are re-sent only after the level moved this far: a duck is a few events a second, not one a frame. */
 const DUCK_STEP = 0.01;
 /** The camera's speed through the air follows its measured speed with this time constant (s): a frame's jitter is not a gust. */
@@ -47,7 +50,7 @@ const PHONE_VOICES = 3;
 type WebkitWindow = Window & { webkitAudioContext?: typeof AudioContext };
 
 /** Where the player is, for the ambient bed, and the music of the world there: the engine fills one of these each frame. */
-export type AmbientScene = { place: Parameters<AmbientBed["set"]>[0]; hour: number; indoors: boolean; party?: number; rain?: number; sheltered?: boolean; song?: WorldSong | null; iceCream?: JingleCar | null };
+export type AmbientScene = { place: Parameters<AmbientBed["set"]>[0]; hour: number; indoors: boolean; party?: number; rain?: number; sheltered?: boolean; song?: WorldSong | null; iceCream?: JingleCar | null; air?: AirHeard | null };
 /** A UI sound's name. */
 export type UiName = Parameters<UiSound["play"]>[0];
 
@@ -119,6 +122,9 @@ export class GameAudio {
   private barks: BarkSound | null = null;
   private jingle: TruckJingle | null = null;
   private horns: HornSound | null = null;
+  private air: AirSound | null = null;
+  /** How much of the ear a voice takes, as the music's level was last set for. */
+  private sentTalk = 0;
   private ui: Pick<UiSound, "play" | "dispose"> | null = null;
   private motor: Pick<MotorSound, "update" | "playerLevel" | "releaseVoices" | "dispose"> | null = null;
   private tyres: TyreSound | null = null;
@@ -290,6 +296,7 @@ export class GameAudio {
     this.barks = new BarkSound(context, ambientBus, this.camera.matrixWorld.elements);
     this.jingle = new TruckJingle(context, ambientBus, this.camera.matrixWorld.elements);
     this.horns = new HornSound(context, ambientBus, this.camera.matrixWorld.elements);
+    this.air = new AirSound(context, ambientBus);
     this.ui = new UiSound(context, uiBus);
     motor.load(context, listener).catch((reason: Error) => console.warn("motor sound: unavailable", reason));
     this.music = new MusicPlayer(context, musicBus, musicBase(import.meta.env), this.station);
@@ -376,7 +383,7 @@ export class GameAudio {
 
   /** The music's level, the game's and the world's: the slider under the player's engine and the crash duck. */
   private musicTarget(): number {
-    return musicGain(this.musicLevel, this.enginesDuck, duckGain(this.duck.level, DUCK.musicDb));
+    return musicGain(this.musicLevel, this.enginesDuck, duckGain(this.duck.level, DUCK.musicDb)) * (1 - TALK_DUCK * this.sentTalk);
   }
 
   /** The ambient bus gain: the World slider under the crash duck, dimmed while paused. */
@@ -421,6 +428,7 @@ export class GameAudio {
     this.ambient?.setRain(scene.rain ?? 0, firstPerson || scene.sheltered === true);
     this.ambient?.frame(dt, rate);
     this.jingle?.frame(dt, scene.iceCream ?? null, rate);
+    this.hearAir(live ? (scene.air ?? null) : null, rate, now);
     if (motor.update(dt, cars, this.camera, priority, rate, this.engineLevel === 0, firstPerson)) {
       this.engineBus.gain.setTargetAtTime(live ? engineBusGain(this.engineLevel) : 0, now, BUS_TAU_S);
       this.tyreBus?.gain.setTargetAtTime(live ? busGain(this.tyreLevel, BUS_FULL.tyres) : 0, now, BUS_TAU_S);
@@ -428,6 +436,17 @@ export class GameAudio {
       this.enginesDuck = engineDuck(motor.playerLevel);
       this.sendDuck(now, DUCK_TAU_S);
     } else if (pauseChanged || Math.abs(this.duck.level - this.sentDuck) > DUCK_STEP || (this.duck.level === 0 && this.sentDuck !== 0)) this.sendDuck(now, DUCK_TAU_S);
+  }
+
+  /** The pirate radio, and the music's way of giving it room. */
+  private hearAir(heard: AirHeard | null, rate: number, now: number): void {
+    if (this.air === null) return;
+    this.air.frame(heard, rate);
+    // With the World slider down there is less of a voice, or none, to make room for.
+    const talk = this.air.presence * Math.min(1, this.worldLevel / DEFAULT_VOLUMES.world);
+    if (Math.abs(talk - this.sentTalk) <= DUCK_STEP && (talk > 0 || this.sentTalk === 0)) return;
+    this.sentTalk = talk;
+    this.sendDuck(now, DUCK_TAU_S);
   }
 
   /** The camera's speed through the air from its movement since the last frame, followed over `CAMERA_SPEED_TAU_S`; a jump past `CAMERA_JUMP_MS` (a cut, a reset) is not a speed. Allocates nothing. */
@@ -522,6 +541,7 @@ export class GameAudio {
     this.steps?.dispose();
     this.barks?.dispose();
     this.jingle?.dispose();
+    this.air?.dispose();
     this.horns?.dispose();
     this.ui?.dispose();
     this.music?.dispose();
@@ -549,6 +569,7 @@ export class GameAudio {
     this.steps = null;
     this.barks = null;
     this.jingle = null;
+    this.air = null;
     this.horns = null;
     this.music = null;
     this.on = false;

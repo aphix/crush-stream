@@ -82,16 +82,15 @@ const apart = (a: Lanes, b: Lanes): number => Math.max(...a.map((lane, at) => (O
 const RAISED = 1.3;
 
 /** `look` with his arms raised and every other part turned a little, so that blended skin is, his holding hand round a thing whose axis leans. */
-function standing(look: DriverLook): DummyMesh {
-  const mesh = new DummyMesh(1);
-  mesh.dress(0, false, look);
+function standing(look: DriverLook, mesh = new DummyMesh(1), slot = 0): DummyMesh {
+  mesh.dress(slot, false, look);
   const [centre, turn] = [new THREE.Vector3(), new THREE.Quaternion()];
   for (const [k, { c }] of PARTS.entries()) {
     const raised = k === LEFT_ARM ? -RAISED : k === RIGHT_ARM ? RAISED : -0.04 * (k % 5);
-    mesh.pose(0, k, centre.fromArray(c), turn.setFromEuler(new THREE.Euler(0.06 * (k % 3), 0.05 * (k % 4), raised)));
+    mesh.pose(slot, k, centre.fromArray(c), turn.setFromEuler(new THREE.Euler(0.06 * (k % 3), 0.05 * (k % 4), raised)));
   }
-  mesh.closeHand(0, HELD.cup, new THREE.Vector3(0.25, 0.2, 1).normalize());
-  mesh.eyes(0, 0.25, 0.1);
+  mesh.closeHand(slot, HELD.cup, new THREE.Vector3(0.25, 0.2, 1).normalize());
+  mesh.eyes(slot, 0.25, 0.1);
   return mesh;
 }
 
@@ -266,6 +265,34 @@ describe("given a drunk woman with a black eye, her dummy's GLSL run beside its 
       expect(worst.finish, `${shut} shut: the furthest a roughness, a sheen or a relief is off`).toBeLessThan(OFF.shade);
       if (shut === 1) expect(seen.openEyes, "points of her shut eyes that show the eye").toBe(0);
     }
+  });
+});
+
+describe("given an old heavy woman in the third slot, and somebody who has just left the first", () => {
+  it("when the one instance is drawn, then both shaders draw her: her places are those of the first slot's when she stands in that alone, and her colours alike in both", () => {
+    const look = PEOPLE["an old heavy woman"]!;
+    const alone = standing(look);
+    const mesh = standing(look, standing(PEOPLE["a drunk woman with a black eye and a bandage"]!, new DummyMesh(3)), 2);
+    mesh.hide(0);
+    expect(mesh.count, "one instance").toBe(1);
+    const near = SPANS.near;
+    const [glsl, graphs, glslAlone] = [glslOf(mesh, () => near), graphsOf(mesh), glslOf(alone, () => near)];
+    const worst = { glsl: 0, nodes: 0, colour: 0 };
+    let points = 0;
+    for (const [at, { held }] of sampled(alone).entries()) {
+      if (at % 2 !== 0) continue;
+      points++;
+      const given = { ...held, ...SAMPLER, instanceMatrix: IDENTITY, gl_InstanceID: 0 };
+      const [placed, first] = [glsl.vertex(given), lanes(glslAlone.vertex(given)("transformed")!)];
+      worst.glsl = Math.max(worst.glsl, apart(lanes(placed("transformed")!), first));
+      worst.nodes = Math.max(worst.nodes, apart(readAt(graphs.place, mesh, held, 0), first));
+      const drawn = glsl.fragment({ ...HANDED, vSprayP: held.position!, vSprayN: held.normal!, ...Object.fromEntries(VARYINGS.map((name) => [name, placed(name)!])) });
+      worst.colour = Math.max(worst.colour, apart(lanes(drawn("diffuseColor")!).slice(0, 3), readAt(graphs.colour, mesh, held, near)));
+    }
+    expect(points, "points read").toBeGreaterThan(50);
+    expect(worst.glsl, "the GLSL's places (m)").toBeLessThan(OFF.place);
+    expect(worst.nodes, "the node graph's places (m)").toBeLessThan(OFF.place);
+    expect(worst.colour, "the colours").toBeLessThan(OFF.shade);
   });
 });
 

@@ -81,6 +81,7 @@ export abstract class EngineShare extends EngineReel {
       hatch: this.hatching,
       rim: this.rimLight,
       minds: this.minds,
+      speech: this.speech,
       compass: this.cityLook.compass,
       cfriends: this.cityLook.compassFriends,
       minimap: this.cityLook.minimap,
@@ -228,6 +229,7 @@ export abstract class EngineShare extends EngineReel {
       if (differs("hatch")) this.setHatching(t.hatch);
       if (differs("rim")) this.setRimLight(t.rim);
       if (differs("minds")) this.setMinds(t.minds);
+      if (differs("speech")) this.setSpeech(t.speech);
       if (differs("compass", "cfriends")) this.setCityLook({ compass: t.compass, compassFriends: t.cfriends });
       if (differs("minimap")) this.setCityLook({ minimap: t.minimap });
       if (differs("mat")) this.setMaterialStrength(t.mat);

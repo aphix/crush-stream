@@ -12,10 +12,11 @@ import { STRETCHER_STANDS } from "../present/stretcher-art.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { MEDICS, type OpenWorldMedics } from "./engine-openworld-medics.ts";
 
-/** What the crew need of the city: where `victim` lies now (false: nowhere, somebody has her), and that whatever lies for her goes, since they lift her. */
+/** What the crew need of the city: where `victim` lies now (false: nowhere, somebody has her), that whatever lies for her goes, since they lift her, and where the body of medic `medic` is when a rope or a fall keeps it from his row. */
 type CrewPorts = {
   lying(victim: number, out: { x: number; y: number; z: number }): boolean;
   lift(victim: number): void;
+  away(medic: number, out: { x: number; y: number; z: number }): boolean;
 };
 
 type CrewCar = Pick<DeformableCar, "group" | "style" | "stored" | "yaw">;
@@ -60,6 +61,10 @@ const TRAIL_MOST = 256;
 const KEEPS_OFF = [0.7, 0.35] as const;
 const THERE = 0.12;
 const NEAR_ENOUGH = 1.4;
+/** One on a rope pulls at it from this far (m) ahead of his body; one whose body is this far (m) from his place is missed there, and waited for so long (s). */
+const PULLS_AHEAD = 0.6;
+const MISSED = 1.2;
+const WAIT_MOST = 60;
 /** Cars farther off (m) are not in anybody's way. */
 const CAR_NEAR = 6;
 
@@ -86,6 +91,13 @@ export class AmbulanceCrew {
   private long = 0;
   /** Which way (1 its left, -1 its right) they have yet to get past the open doors, 0 for each who has. */
   private readonly aside = new Int8Array(CREW);
+  /** 1 for each who is off his place, and where that is; how long (s) they have waited for such a one at this scene, and how far (s of `LIFT_SECONDS`) whoever they carry is up. */
+  private readonly off = new Uint8Array(CREW);
+  private readonly placeX = new Float64Array(CREW);
+  private readonly placeZ = new Float64Array(CREW);
+  private waited = 0;
+  private raised = 0;
+  private readonly at = { x: 0, y: 0, z: 0 };
   /** Where each knelt. */
   private readonly kneltX = new Float64Array(CREW);
   private readonly kneltZ = new Float64Array(CREW);
@@ -128,6 +140,8 @@ export class AmbulanceCrew {
     this.carZ = ambulance.group.position.z;
     this.sin = detSin(ambulance.yaw);
     this.cos = detCos(ambulance.yaw);
+    // On his way to her nobody is missed: each gets there by himself.
+    if (this.stage !== STAGE.go && this.waits(cars, dt)) return;
     this.clock += dt;
     if (this.stage === STAGE.out) this.comeOut(dt);
     else if (this.stage === STAGE.go) this.goThere(cars, dt);
@@ -149,6 +163,8 @@ export class AmbulanceCrew {
     this.clock = 0;
     this.along = INSIDE;
     this.trail = 0;
+    this.off.fill(0);
+    this.waited = 0;
   }
 
   private stop(): void {
@@ -165,6 +181,53 @@ export class AmbulanceCrew {
   private enter(stage: number): void {
     this.stage = stage;
     this.clock = 0;
+  }
+
+  /** Whether one of the two is off his place, on a rope or lying: the other waits, whoever they carry is set down on her stretcher, and he goes back to his place as far as he can. After `WAIT_MOST` s in all they go on without him. */
+  private waits(cars: readonly CrewCar[], dt: number): boolean {
+    const { walkers, medics } = this;
+    let isShort = false;
+    for (let medic = 0; medic < CREW; medic++) if (this.isOff(medic)) isShort = true;
+    if (!isShort) return false;
+    this.waited += dt;
+    if (this.stage === STAGE.carry) {
+      this.raised = Math.max(0, this.raised - dt);
+      this.poseLitter(0, dt);
+    }
+    for (let medic = 0; medic < CREW; medic++) {
+      if (this.off[medic] === 0) {
+        medics.poses.speed[medic] = 0;
+        continue;
+      }
+      if (this.waited > WAIT_MOST) {
+        this.off[medic] = 0;
+        medics.take(medic);
+        continue;
+      }
+      this.holdBack(medic, this.placeX[medic]!, this.placeZ[medic]!);
+      if (this.walkTo(medic, this.placeX[medic]!, this.placeZ[medic]!, cars, dt)) this.off[medic] = 0;
+      this.pose(medic, walkers.x[medic]!, walkers.z[medic]!, walkers.yaw[medic]!, walkers.speed[medic]! * dt, dt, ACTIVITY.none, 0);
+    }
+    return true;
+  }
+
+  /** Whether `medic` is off his place; from the moment his body is `MISSED` m from it he walks back to it from there. */
+  private isOff(medic: number): boolean {
+    if (this.off[medic] === 1) return true;
+    const { poses } = this.medics;
+    if (poses.shown[medic] === 0 || !this.ports.away(medic, this.at) || hypot2(this.at.x - poses.x[medic]!, this.at.z - poses.z[medic]!) <= MISSED) return false;
+    this.off[medic] = 1;
+    this.placeX[medic] = poses.x[medic]!;
+    this.placeZ[medic] = poses.z[medic]!;
+    this.walkers.place(medic, this.at.x, this.at.z);
+    this.planWay(medic, this.placeX[medic]!, this.placeZ[medic]!);
+    return true;
+  }
+
+  /** `medic`, on his way to (goalX, goalZ), is held where his body is: his spot goes `PULLS_AHEAD` m ahead of it at most. */
+  private holdBack(medic: number, goalX: number, goalZ: number): void {
+    const { walkers, at } = this;
+    if (this.ports.away(medic, at) && walkers.leash(medic, at.x, at.z, PULLS_AHEAD) && !walkers.hasRoute(medic)) this.planWay(medic, goalX, goalZ);
   }
 
   /** The place `across` (to its left) and `along` (ahead) of the ambulance's middle, in the world. */
@@ -189,7 +252,7 @@ export class AmbulanceCrew {
       const goalZ = this.spot.z - this.carZ;
       const isAhead = goalX * this.sin + goalZ * this.cos > PAST_DOORS.along;
       this.aside[medic] = !isAhead ? 0 : (this.spot.x - this.carX) * this.cos - (this.spot.z - this.carZ) * this.sin < 0 ? -1 : 1;
-      if (!isAhead) this.planWay(medic);
+      if (!isAhead) this.planWay(medic, this.besideX(medic), this.spot.z);
     }
     if (this.along > CLEAR) return;
     this.keepTrail(this.worldX(0, CLEAR), this.worldZ(0, CLEAR));
@@ -200,10 +263,10 @@ export class AmbulanceCrew {
     return this.spot.x + (medic === 0 ? -MEDICS.beside : MEDICS.beside);
   }
 
-  private planWay(medic: number): void {
-    const { walkers, spot } = this;
+  private planWay(medic: number, goalX: number, goalZ: number): void {
+    const { walkers } = this;
     const { finder, fear } = this.crowd.state;
-    if (!walkers.straightClear(walkers.x[medic]!, walkers.z[medic]!, this.besideX(medic), spot.z)) walkers.plan(medic, finder, walkers.nearestSeenNode(this.besideX(medic), spot.z), fear, 1);
+    if (!walkers.straightClear(walkers.x[medic]!, walkers.z[medic]!, goalX, goalZ)) walkers.plan(medic, finder, walkers.nearestSeenNode(goalX, goalZ), fear, 1);
   }
 
   private keepTrail(x: number, z: number): void {
@@ -217,23 +280,29 @@ export class AmbulanceCrew {
     let there = 0;
     for (let medic = 0; medic < CREW; medic++) {
       const goalX = this.besideX(medic);
-      const gap = hypot2(goalX - walkers.x[medic]!, spot.z - walkers.z[medic]!);
+      this.holdBack(medic, goalX, spot.z);
       if (this.aside[medic] !== 0) this.passDoors(medic, dt);
-      else if (gap <= THERE) {
-        walkers.carry(medic, 0, dt);
-        there++;
-      } else {
-        const fromX = walkers.x[medic]!;
-        const fromZ = walkers.z[medic]!;
-        if (walkers.hasRoute(medic)) walkers.advance(medic, RUN * dt, dt);
-        else walkers.moveToward(medic, goalX, spot.z, RUN * dt, dt);
-        if (this.keepOff(medic, cars, fromX, fromZ, goalX, spot.z, RUN * dt) && gap < NEAR_ENOUGH) there++;
-      }
+      else if (this.walkTo(medic, goalX, spot.z, cars, dt)) there++;
       this.pose(medic, walkers.x[medic]!, walkers.z[medic]!, walkers.yaw[medic]!, walkers.speed[medic]! * dt, dt, ACTIVITY.none, 0);
     }
     const last = this.trail - 1;
     if (hypot2(walkers.x[0]! - this.trailX[last]!, walkers.z[0]! - this.trailZ[last]!) >= TRAIL_STEP) this.keepTrail(walkers.x[0]!, walkers.z[0]!);
     if (there === CREW || this.clock > GO_MOST) this.enter(STAGE.kneel);
+  }
+
+  /** `medic` runs `dt` s on to (goalX, goalZ), round the cars: whether he was there, or as near as a car lets him. */
+  private walkTo(medic: number, goalX: number, goalZ: number, cars: readonly CrewCar[], dt: number): boolean {
+    const { walkers } = this;
+    const fromX = walkers.x[medic]!;
+    const fromZ = walkers.z[medic]!;
+    const gap = hypot2(goalX - fromX, goalZ - fromZ);
+    if (gap <= THERE) {
+      walkers.carry(medic, 0, dt);
+      return true;
+    }
+    if (walkers.hasRoute(medic)) walkers.advance(medic, RUN * dt, dt);
+    else walkers.moveToward(medic, goalX, goalZ, RUN * dt, dt);
+    return this.keepOff(medic, cars, fromX, fromZ, goalX, goalZ, RUN * dt) && gap < NEAR_ENOUGH;
   }
 
   private passDoors(medic: number, dt: number): void {
@@ -243,7 +312,7 @@ export class AmbulanceCrew {
     walkers.moveToward(medic, x, z, RUN * dt, dt);
     if (hypot2(walkers.x[medic]! - x, walkers.z[medic]! - z) > THERE) return;
     this.aside[medic] = 0;
-    this.planWay(medic);
+    this.planWay(medic, this.besideX(medic), this.spot.z);
   }
 
   /** Whether `medic`, who stood at (fromX, fromZ), has walked into a car: he is put back at its side, `metres` on toward the end of it that is the shorter way round to (goalX, goalZ). */
@@ -311,6 +380,7 @@ export class AmbulanceCrew {
       this.kneltZ[medic] = walkers.z[medic]!;
     }
     this.long = 2 * LITTER.ends;
+    this.raised = 0;
     this.enter(STAGE.carry);
     this.poseLitter(0, 0);
   }
@@ -318,7 +388,8 @@ export class AmbulanceCrew {
   /** The one at her head goes back over the points of his way there, she and the other after him as a trailer goes, round the cars; behind the doors they turn her in line with the ambulance, and straight in. */
   private carry(cars: readonly CrewCar[], dt: number): void {
     let metres = 0;
-    if (this.clock < LIFT_SECONDS) {
+    if (this.raised < LIFT_SECONDS) {
+      this.raised += dt;
       this.poseLitter(0, dt);
       return;
     }
@@ -385,7 +456,7 @@ export class AmbulanceCrew {
       if (this.trail === 0 && lead > INSIDE) this.medics.poses.shown[medic] = 0;
     }
     if (patient < 0) return;
-    const high = LITTER.low + (LITTER.high - LITTER.low) * up;
+    const high = LITTER.low + (LITTER.high - LITTER.low) * Math.min(1, this.raised / LIFT_SECONDS);
     poses.shown[patient] = 1;
     poses.lying[patient] = 1;
     poses.x[patient] = this.x - sin * LITTER.ends;

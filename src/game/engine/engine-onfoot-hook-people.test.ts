@@ -13,6 +13,7 @@ import { personOf } from "./people-index.ts";
 
 const LINK = "#scene=openworld&seed=beef";
 const SETTLE_S = 3;
+const COP = 0;
 /** The cop stands this far (m) from the player along +x, and the ground point the second fire ties him to is this far. */
 const COP_AHEAD_M = 6;
 const GROUND_AHEAD_M = 3;
@@ -56,29 +57,43 @@ function fire(eye: THREE.Vector3, target: THREE.Vector3): void {
 }
 
 describe("given the real engine in the open world, the hook in hand and a foot cop in front of the player", () => {
-  it("when he fires at the cop and then at the ground, then the cop is down at his spot and a rope holds the dummy thrown for him", () => {
+  it("when he fires at the cop and then at the ground beside him, then the cop runs after him on his feet and the cable stops him short; cut loose, he runs on from there, himself again", () => {
     armHook();
     const torso = rig.torso();
-    const ground = activeGround().heightAt(torso.x + COP_AHEAD_M, torso.z);
-    const cops = rig.engine["openWorld"]["law"]!.copPoses;
-    cops.shown[0] = 1;
-    cops.x[0] = torso.x + COP_AHEAD_M;
-    cops.z[0] = torso.z;
-    cops.feetY[0] = ground;
+    const world = rig.engine["openWorld"];
+    const law = world["law"]!;
+    const cops = law.copPoses;
+    law["scene"].foot.walkers.place(COP, torso.x + COP_AHEAD_M, torso.z);
+    rig.run(0.2);
+    const from = { x: cops.x[COP]!, z: cops.z[COP]! };
+    const ground = activeGround().heightAt(from.x, from.z);
     const eye = new THREE.Vector3(torso.x, ground + CHEST_HEIGHT, torso.z);
-    fire(eye, new THREE.Vector3(torso.x + COP_AHEAD_M, ground + CHEST_HEIGHT, torso.z));
+    fire(eye, new THREE.Vector3(from.x, ground + CHEST_HEIGHT, from.z));
     expect(rig.engine.tether.hud()?.pending, "the first fire holds him").toBe(true);
-    expect(cops.shown[0], "he is no longer drawn standing").toBe(0);
-    const director = rig.engine["openWorld"];
-    const slot = director.peopleShared!.dummy(personOf(BODY_KIND.cop, 0, director.peopleCapacity));
-    expect(slot, "a dummy thrown for him").toBeGreaterThanOrEqual(0);
-    fire(eye, new THREE.Vector3(torso.x + GROUND_AHEAD_M, ground, torso.z));
-    rig.run(0.5);
-    expect(rig.engine.tether.hud()?.count, "a cable out").toBe(1);
-    expect(rig.engine["ragdolls"].dollRoped(slot), "a rope holds his dummy").toBe(true);
-    const lies = new THREE.Vector3();
-    rig.engine["ragdolls"].torso(slot, lies, null);
-    expect(hypot2(lies.x - (torso.x + COP_AHEAD_M), lies.z - torso.z), "his dummy lies where he stood (m)").toBeLessThan(COP_AHEAD_M);
+    const person = personOf(BODY_KIND.cop, COP, world.peopleCapacity);
+    const slot = world["bodies"]!.slotOf(person);
+    expect(slot, "a body for him").toBeGreaterThanOrEqual(0);
+    fire(eye, new THREE.Vector3(from.x + 1, ground, from.z + GROUND_AHEAD_M));
+    const { walkers } = rig.engine["ragdolls"];
+    const body = new THREE.Vector3();
+    const start = hypot2(from.x - torso.x, from.z - torso.z);
+    for (let step = 0; step < 50; step++) {
+      rig.run(0.1);
+      rig.engine["ragdolls"].torso(slot, body, null);
+      expect(walkers[slot]!.state, `on his feet at ${step / 10} s`).toBe("stand");
+      expect(hypot2(cops.x[COP]! - body.x, cops.z[COP]! - body.z), "how far his place in the law is from his body (m)").toBeLessThan(0.9);
+    }
+    expect(rig.engine["ragdolls"].dollRoped(slot), "a cable holds him").toBe(true);
+    const held = hypot2(body.x - torso.x, body.z - torso.z);
+    expect(held, "he came nearer (m)").toBeLessThan(start - 1);
+    expect(held, "and no farther than the cable (m)").toBeGreaterThan(2.5);
+    rig.engine.tether.cut();
+    for (let frame = 0; frame < 5 / FRAME && world["bodies"]!.has(person); frame++) {
+      rig.engine["ragdolls"].torso(slot, body, null);
+      rig.run(FRAME);
+    }
+    expect([world["bodies"]!.has(person), cops.shown[COP]], "himself again").toEqual([false, 1]);
+    expect(hypot2(cops.x[COP]! - body.x, cops.z[COP]! - body.z), "from where his body last was (m)").toBeLessThan(0.6);
   });
 });
 

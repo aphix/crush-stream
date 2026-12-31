@@ -30,8 +30,11 @@ import { DOG, NOBODY, playerOwner, STREET } from "./dog-table.ts";
 import { DOING } from "./dog-temper.ts";
 import { LITTER, LITTER_CAP, PIECE, PIECE_INTS } from "./litter-table.ts";
 import { dueTick, walkTicks } from "./civilian-plan.ts";
+import { holderOf, roleOf } from "./civilian-roles.ts";
 import { tickOfHour } from "./civilian-run.test-util.ts";
+import { radioHome, radioRole } from "./feed-signs.ts";
 import { keepDogWalk } from "./society-dog-walks.ts";
+import { leaveStory } from "./society-heirs.ts";
 import { eatFromPlayer, handFedSubject } from "./society-dogs.ts";
 import { createCityState } from "./society.ts";
 import { shiftStartOf } from "./society-hours.ts";
@@ -325,6 +328,41 @@ describe("given a dog whose owner is gone", () => {
   });
 });
 
+describe("given a host of the pirate radio whose dog has waited long, near its mast and hours on foot from home, on the day of a show", () => {
+  it("when she is done where she is, then she goes home to the dog only while she can be back at the mast by midnight; with no show to do she goes later too", () => {
+    const state = createCityState(TAMING_SEED, map, PEOPLE);
+    computeTick(state, 0);
+    const { dogs } = state;
+    const midnight = tickOfHour(state, 2, 0);
+    const mast = radioHome(state);
+    const backFrom = (at: number): number => walkTicks(state, dogs.get(at, DOG.owner), dogs.get(at, DOG.home), mast, midnight - 3 * TICKS_PER_GAME_HOUR);
+    // The farthest: whoever lives nearer is in bed before a trip home could cost her the show.
+    const dog = Array.from({ length: dogs.capacity }, (_, at) => at)
+      .filter((at) => dogs.isDog(at) && dogs.get(at, DOG.owner) >= 0)
+      .reduce((one, other) => (backFrom(other) > backFrom(one) ? other : one));
+    const owner = dogs.get(dog, DOG.owner);
+    const home = dogs.get(dog, DOG.home);
+    const near = nearestTo(state, mast, home, mast);
+    const role = radioRole(state);
+    leaveStory(state, holderOf(state, role));
+    /** When she would be home (ticks) for each quarter of an hour of that day at which she goes. */
+    const homeAt = (story: number): number[] => {
+      const arrivals: number[] = [];
+      for (let tick = midnight - 18 * TICKS_PER_GAME_HOUR; tick < midnight; tick += TICKS_PER_GAME_HOUR / 4) {
+        stageResident(state, owner, { place: near, home, work: NO_PLACE, tick, nextDecision: tick });
+        state.ints[owner * RESIDENT_INT_STRIDE + RESIDENT_INT.role] = story;
+        dogs.set(dog, DOG.walkedTick, tick - 10 * TICKS_PER_GAME_HOUR);
+        if (keepDogWalk(state, owner, tick, near)) arrivals.push(intAt(state, owner, RESIDENT_INT.arriveTick));
+      }
+      return arrivals;
+    };
+    const host = homeAt(role + 1);
+    expect(host.length, "with time for both she goes").toBeGreaterThan(0);
+    expect(Math.max(...host) + backFrom(dog), "back at the mast after the last of these").toBeLessThanOrEqual(midnight);
+    expect(Math.max(...homeAt(0)), "control: the last without a show").toBeGreaterThan(Math.max(...host));
+  });
+});
+
 describe("given somebody whose dog has been in all night, beside the studio she works in, more than an hour's walk from home, in the six hours before her shift", () => {
   // mutation: in civilian-plan.ts `dueTick`, `shiftLeaveTick(state, resident, place, there, there)`
   it("when she is done where she is, then she goes home to the dog while there is time for both, and not when she would be home after her shift has begun", () => {
@@ -335,9 +373,9 @@ describe("given somebody whose dog has been in all night, beside the studio she 
     // No counter is empty without her there: no dog comes before one.
     const work = placeIn(map, PLACE_NAMES.studio);
     const walkOf = (at: number): number => walkTicks(state, dogs.get(at, DOG.owner), dogs.get(at, DOG.home), work, tickOfHour(state, 1, 12));
-    // The one nearest to an hour from the studio, and no nearer: from much farther off there is no time for both in six hours.
+    // The one nearest to an hour from the studio, and no nearer: from much farther off there is no time for both in six hours. Nobody with a story: its appointments come first, too.
     const dog = Array.from({ length: dogs.capacity }, (_, at) => at)
-      .filter((at) => dogs.isDog(at) && dogs.get(at, DOG.owner) >= 0 && walkOf(at) > TICKS_PER_GAME_HOUR)
+      .filter((at) => dogs.isDog(at) && dogs.get(at, DOG.owner) >= 0 && walkOf(at) > TICKS_PER_GAME_HOUR && roleOf(state, dogs.get(at, DOG.owner)) === NO_PLACE)
       .reduce((one, other) => (walkOf(other) < walkOf(one) ? other : one));
     const owner = dogs.get(dog, DOG.owner);
     const home = dogs.get(dog, DOG.home);

@@ -45,8 +45,15 @@ const RECOVER_SECONDS = 0.6;
 type ArmPose = readonly [arm: number, elbow: number, spread: number, turn: number];
 type Strike = { readonly seconds: number; readonly backBy: number; readonly outBy: number; readonly back: ArmPose; readonly out: ArmPose };
 const PUNCH: Strike = { seconds: 0.45, backBy: 0.12, outBy: 0.22, back: [-0.6, -1.7, 0, 0], out: [-1.45, -0.1, 0, 0] };
+/** The joints an `ArmPose` is for, in its order. */
+const PUNCH_JOINTS = [GAIT.ARM_R, GAIT.ELBOW_R, GAIT.ARM_ROLL_R, GAIT.ARM_TURN_R] as const;
 /** What is swung comes over his shoulder, clear of his head, and down across before him. Fitted on the standing body. */
 const SWING: Strike = { seconds: 0.62, backBy: 0.13, outBy: 0.34, back: [-1, -2.2, 0, 0.3], out: [-0.45, 0, 0, -0.6] };
+/** The same swing at what is low before him (a hood, a tire, a can), `LOW_RISE` m down a level metre or steeper: between the two his arm goes as far down as he strikes. Fitted on the standing body with a golf club: its head passes 1.3 m up in the one and 0.75 m in the other as the blow lands, a metre ahead of him. */
+const SWING_LOW: ArmPose = [0.2, 0, 0, -0.6];
+const LOW_RISE = -0.6;
+/** Where his swing meets something hard it comes back this share of the way it came. */
+const REBOUND = 0.45;
 /** At a golf ball his arm has the club down before him, and goes this far back when it is wound up all the way. Tuned by eye. */
 const AT_BALL: ArmPose = [-0.25, -0.55, -0.12, 0];
 const WOUND_UP: ArmPose = [1.2, -1.1, 0.2, 0];
@@ -406,6 +413,8 @@ export class Walker {
   /** What is in his hands (`HELD`), and how near his mouth it is (0 to 1). Set each frame by whoever decides it (`holds`). */
   private held: number = HELD.none;
   private raised = 0;
+  /** `armShort` as what he holds has it: farther down the hand it comes to his lips as from a longer arm. */
+  private sipShort = 0;
   private forcing = false;
   private readonly reference = new Float64Array(4);
   private readonly next = new Float64Array(4);
@@ -545,12 +554,23 @@ export class Walker {
     return this.wound >= 0 || (this.punchFor < Infinity && (this.strike === DRIVE || this.strike === PUTT));
   }
 
-  /** He strikes with his right arm, by what is in that hand and whether he is at a golf ball (`putts`: one on the felt, gently); false when he cannot (not on his feet, or a blow is under way). */
-  punch(putts = false): boolean {
+  /** How far down his swing goes (0: level, 1: `SWING_LOW`), and whether it has met something hard. */
+  private low = 0;
+  private stopped = false;
+
+  /** He strikes with his right arm, by what is in that hand and whether he is at a golf ball (`putts`: one on the felt, gently), at what is `rise` m up a level metre from his fist; false when he cannot (not on his feet, or a blow is under way). */
+  punch(putts = false, rise = 0): boolean {
     if (this.doll === null || this.state !== "stand" || this.punchFor < Infinity) return false;
     this.punchFor = 0;
+    this.stopped = false;
+    this.low = Math.max(0, Math.min(1, rise / LOW_RISE));
     this.strike = this.wound >= 0 ? (putts ? PUTT : DRIVE) : isSwung(this.held) ? SWING : PUNCH;
     return true;
+  }
+
+  /** His blow has landed on something hard: the swing ends there and comes back a little. */
+  stopSwing(): void {
+    if (this.strike === SWING && this.punchFor < Infinity) this.stopped = true;
   }
 
   /** Whether he can leap: on his feet, not too weak from a blow, no punch under way. */
@@ -690,6 +710,7 @@ export class Walker {
   holds(id: number, use: number): void {
     this.held = id;
     this.raised = isTasted(id) ? raisedAt(use) : 0;
+    this.sipShort = this.armShort + heldItem(id).grip[1];
   }
 
   /** His arms' targets for what he holds, null while they are the gait's. */
@@ -1060,13 +1081,15 @@ export class Walker {
       return;
     }
     const targets = this.gait.targets;
-    const pose = this.punchFor < backBy ? back : out;
     const eased = Math.max(0, (this.punchFor - outBy) / (seconds - outBy));
-    targets[GAIT.ARM_R] = pose[0] + (targets[GAIT.ARM_R]! - pose[0]) * eased;
-    targets[GAIT.ELBOW_R] = pose[1] + (targets[GAIT.ELBOW_R]! - pose[1]) * eased;
-    if (this.strike !== PUNCH) {
-      targets[GAIT.ARM_ROLL_R] = pose[2] + (targets[GAIT.ARM_ROLL_R]! - pose[2]) * eased;
-      targets[GAIT.ARM_TURN_R] = pose[3] + (targets[GAIT.ARM_TURN_R]! - pose[3]) * eased;
+    const isBack = this.punchFor < backBy;
+    const low = this.strike === SWING ? this.low : 0;
+    const joints = this.strike === PUNCH ? 2 : PUNCH_JOINTS.length;
+    for (let at = 0; at < joints; at++) {
+      const joint = PUNCH_JOINTS[at]!;
+      const landed = out[at]! + low * (SWING_LOW[at]! - out[at]!);
+      const pose = isBack ? back[at]! : this.stopped ? landed + REBOUND * (back[at]! - landed) : landed;
+      targets[joint] = pose + (targets[joint]! - pose) * eased;
     }
     this.gait.rates[GAIT.ARM_R] = 0;
     this.gait.rates[GAIT.ELBOW_R] = 0;
@@ -1078,9 +1101,9 @@ export class Walker {
     targets[GAIT.ARM_TURN_R] = targets[GAIT.ARM_ROLL_L] = targets[GAIT.ARM_ROLL_R] = 0;
     const { hold, raised } = this;
     if (hold === null) return;
-    targets[GAIT.ARM_R] = hold[0] + raised * (SIP_ARM + this.armShort * SIP_SHORT.swing - hold[0]);
-    targets[GAIT.ELBOW_R] = hold[1] + raised * (SIP_ELBOW + this.armShort * SIP_SHORT.elbow - hold[1]);
-    targets[GAIT.ARM_TURN_R] = raised * (SIP_TURN + this.armShort * SIP_SHORT.sweep);
+    targets[GAIT.ARM_R] = hold[0] + raised * (SIP_ARM + this.sipShort * SIP_SHORT.swing - hold[0]);
+    targets[GAIT.ELBOW_R] = hold[1] + raised * (SIP_ELBOW + this.sipShort * SIP_SHORT.elbow - hold[1]);
+    targets[GAIT.ARM_TURN_R] = raised * (SIP_TURN + this.sipShort * SIP_SHORT.sweep);
     targets[GAIT.ARM_ROLL_R] = raised * SIP_ROLL;
     if (this.wound >= 0) {
       targets[GAIT.ARM_R] = AT_BALL[0] + this.wound * (WOUND_UP[0] - AT_BALL[0]);

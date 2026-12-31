@@ -32,7 +32,8 @@ type GazePorts = {
 /** A crowd art of its own (the foot cops', the medics'): it turns heads where its `gaze` says. */
 type FollowedArt = {
   gaze?: HeadTurns | null;
-  update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number): void;
+  /** `held`: 1 for each of its rows a body stands for, whom it does not draw. */
+  update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number, held: Uint8Array | null): void;
   dispose(): void;
 };
 
@@ -48,9 +49,9 @@ class FollowingArt {
     this.senses = senses;
   }
 
-  update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number): void {
+  update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number, held: Uint8Array | null = null): void {
     this.gaze.update(poses, wallDt * FIGURE_TIME.walk, this.senses);
-    this.art.update(poses, eyeX, eyeZ, sight, wallDt);
+    this.art.update(poses, eyeX, eyeZ, sight, wallDt, held);
   }
 
   dispose(): void {

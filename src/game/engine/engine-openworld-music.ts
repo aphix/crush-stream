@@ -14,7 +14,7 @@ const OVER_STREET = 1;
 /** Within this (m) of the stair's middle line an eye under the street is on the stair. */
 const STAIR_HALF = 0.9;
 /** What comes through (Hz) in the room itself, at the street door, and from `BASS_FROM` (m) past it on: only the bass. */
-const OPEN_HZ = 18000;
+export const OPEN_HZ = 18000;
 const DOOR_HZ = 1000;
 const BASS_HZ = 140;
 const BASS_FROM = 6;

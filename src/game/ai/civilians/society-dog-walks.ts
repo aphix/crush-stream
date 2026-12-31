@@ -11,7 +11,7 @@ import { CENTIMETRES_PER_METRE, DECISION_HZ, FLAG, MAX_PATH_NODES, MAX_WAITS, NE
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { legPose } from "./civilian-leg.ts";
-import { type Company, cutDwellForDuty, cutDwellForShift, dueTick, onFoot, sendResidentTo, shiftIsDue, walkTicks, type Way } from "./civilian-plan.ts";
+import { type Company, cutDwellForDuty, cutDwellForShift, dueTick, missesStory, onFoot, sendResidentTo, shiftIsDue, walkTicks, type Way } from "./civilian-plan.ts";
 import { type CityState, isNamed, markDirty } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { isPersonOf, WALK_EVERY_TICKS } from "./dog-homes.ts";
@@ -145,7 +145,8 @@ export function keepDogWalk(state: CityState, resident: number, tick: number, cu
   if (!isDogWaiting(state, home, tick) || !isFreeForDog(state, resident, tick) || shiftIsDue(state, resident, current, tick)) return false;
   const walk = walkTicks(state, resident, current, home, tick);
   const isWorthIt = walk >= 0 && metresInTime(state, resident, home, tick + walk, tick) >= QUICK_M;
-  return isWorthIt && sendResidentTo(state, resident, tick, home, NEED.rest, HOME_TICKS);
+  // From home her story could be out of reach, and then nothing would seem to wait for her there.
+  return isWorthIt && !missesStory(state, resident, tick, current, home, 0) && sendResidentTo(state, resident, tick, home, NEED.rest, HOME_TICKS);
 }
 
 /** Whether `resident` steps in at her own door in this tick, her coat still on, free for a dog. */

@@ -379,7 +379,7 @@ export class Arrests {
     const aim = roundCar(this.door.x, this.door.z, this.door.yaw, this.walkers.x[cop]!, this.walkers.z[cop]!, true, this.way) ? this.way : this.door;
     cops.aimX[cop] = aim.x;
     cops.aimZ[cop] = aim.z;
-    if (cops.gapTo(cop, this.door.x, this.door.z) <= BOARD_REACH && cars.isStill(car)) {
+    if (cops.roped[cop] === 0 && cops.gapTo(cop, this.door.x, this.door.z) <= BOARD_REACH && cars.isStill(car)) {
       this.takeToDoor(slot, cop, seconds, SUBJECT_MODE.boarding, true);
       this.hooks.rode(slot, cars.carIndexOf(car));
       return;

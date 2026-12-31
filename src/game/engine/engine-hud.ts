@@ -75,6 +75,7 @@ export abstract class EngineHud extends EngineWarm {
       chase: null,
       canReset: drives && this.mayRecover(viewed),
     };
+    const speech = this.speechState();
     this.hudStore.publish({
       playing: this.playing,
       looping: this.looping,
@@ -152,6 +153,9 @@ export abstract class EngineHud extends EngineWarm {
       hatching: this.hatching,
       rimLight: this.rimLight,
       minds: this.minds,
+      speech: this.speech,
+      speechPhase: speech.phase,
+      speechMegabytes: speech.megabytes,
       materialStrength: this.materialStrength,
       contourStrength: this.contourStrength,
       candyStrength: this.candyStrength,

@@ -429,7 +429,7 @@ export class BadRoom {
         hookCut: (actor, heldOnly) => (heldOnly ? void this.tether.letGoFor(actor) : this.tether.cutFor(actor)),
         hookReel: (actor, on) => this.tether.reelFor(actor, on),
       },
-      { punch: () => {}, shoot: () => 0, meet: () => 0, wallBetween: () => false, placeNamed: () => false, shotFired: () => {} },
+      { punch: () => false, feelBlow: () => false, shoot: () => 0, meet: () => 0, wallBetween: () => false, placeNamed: () => false, shotFired: () => {} },
     );
     this.host = new Machine(this, HOST, (actor, act) => (this.host.loads.hear(actor, act) || this.host.hands.hear(actor, act) ? 0 : acts.hear(actor, act)));
     this.guest = new Machine(this, GUEST, () => 0);

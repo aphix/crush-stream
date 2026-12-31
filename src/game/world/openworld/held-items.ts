@@ -3,6 +3,10 @@
 /** The middle of a palm's skin as a body stands at rest (m): out from the middle line, and up: past the forearm's box, half way down the drawn hand. */
 export const PALM_OUT = 0.25;
 export const PALM_UP = 0.717;
+/** A stem is held between the thumb and the fingertips, this far (m) down the hand from there. Tuned by eye. */
+export const PINCH_DOWN = 0.03;
+/** A cocktail glass's stem and a fork's handle are this thick (m, the radius). */
+export const STEM = 0.004;
 
 /** How a thing is carried: laid along the aim; standing upright in one hand; before the chest between both hands; hanging from the hand; at the ear; its shaft through the hand, down to the ground; low before her, to be read; by its end, over the shoulder; over the lap, seated. */
 export type Carry = "aimed" | "upright" | "front" | "hanging" | "ear" | "pole" | "read" | "shouldered" | "lap";
@@ -11,9 +15,9 @@ type Use = "punch" | "fire" | "hook" | "sip" | "eat" | "call" | "sweep" | "swing
 /** What the city's own table of things lying about knows it as: litter once nobody wants it, and what is played with (`GEAR`, `litter-table.ts`). */
 export type LitterName = "cup" | "can" | "bottle" | "takeaway" | "paper" | "soda" | "slice" | "sandwich" | "burger" | "fries" | "hotDog" | "bagel" | "groceries" | "wrapper" | "bat" | "stick";
 
-/** A blow with a fist or with what is swung: how far (m) it reaches, how fast (m/s) it sends off what it lands on, how many fists' blows it counts for toward a knock-out, how often (s) it can come, and how long (s) after the press it lands. */
-export type Blow = { readonly reach: number; readonly speed: number; readonly weight: number; readonly every: number; readonly land: number };
-export const FIST: Blow = { reach: 1.4, speed: 3, weight: 1, every: 0.6, land: 0.18 };
+/** A blow with a fist or with what is swung: how far (m) it reaches, how fast (m/s) it sends off what it lands on, how many fists' blows it counts for toward a knock-out, how often (s) it can come, how long (s) after the press it lands, and what it is struck with: what is no fist cracks glass. */
+export type Blow = { readonly reach: number; readonly speed: number; readonly weight: number; readonly every: number; readonly land: number; readonly of: "fist" | "wood" | "steel" };
+export const FIST: Blow = { reach: 1.4, speed: 3, weight: 1, every: 0.6, land: 0.18, of: "fist" };
 
 type HeldItem = {
   /** What the HUD calls it. */
@@ -51,6 +55,8 @@ const UP_THE_ARM = [0, 1, 0] as const;
 const WEAPON = { hands: 1, carry: "aimed", grip: [0, 0.075, 0], round: 0, up: DOWN_THE_ARM, uses: 0, useSeconds: 0, throwSpeed: 0, setDown: false, litter: null } as const;
 /** What a drink shares: it stands in the hand, thumb up. A sip is 0.3 s up, 0.5 s at the mouth and 0.4 s down (`raisedAt`). Tuned by feel. */
 const DRINK = { hands: 1, carry: "upright", up: TO_THUMB, use: "sip", useSeconds: 1.2, setDown: true } as const;
+/** What is held by a stem, its middle this far (m) toward the thumb: `closeHand` pinches what is this thin. */
+const byStem = (up: number) => ({ grip: [STEM, -PINCH_DOWN, up], round: STEM }) as const;
 /** What food in the hand shares: it stands up out of the fist, its near end at the lips when the hand is there. */
 const FOOD = { ...DRINK, use: "eat", uses: 5, throwSpeed: 9, finger: true } as const;
 /** A thing `round` m in radius lies against the palm, its middle that far out of it and a little toward the thumb, which then has it to lie on; a low one stands higher in the hand, its rim over the thumb. */
@@ -80,7 +86,7 @@ const HELD_ITEMS = {
   litterBin: { ...LOAD, name: "Trash can", throwSpeed: 8 },
   newsBox: { ...LOAD, name: "News box", throwSpeed: 5.5 },
   screen: { ...PHONE, carry: "read", use: "none" },
-  cocktail: { ...DRINK, name: "Cocktail", ...against(0.0175, 0.005), uses: 4, throwSpeed: 9, litter: null },
+  cocktail: { ...DRINK, name: "Cocktail", ...byStem(0.02), uses: 4, throwSpeed: 9, litter: null },
   tumbler: { ...DRINK, name: "Whiskey", ...against(0.039, 0.03), uses: 4, throwSpeed: 11, litter: null },
   shot: { ...DRINK, name: "Shot", ...against(0.026, 0.045), uses: 1, throwSpeed: 11, litter: null },
   soda: { ...DRINK, name: "Soda", ...against(0.04), uses: 6, throwSpeed: 9, litter: "soda" },
@@ -93,13 +99,13 @@ const HELD_ITEMS = {
   groceries: { ...WEAPON, name: "Groceries", carry: "hanging", ...against(0.0175), up: UP_THE_ARM, use: "none", throwSpeed: 6, setDown: true, litter: "groceries" },
   wrapper: { ...DRINK, name: "Wrapper", ...against(0.028), use: "none", uses: 0, throwSpeed: 7, litter: "wrapper" },
   // The house's, with a bite on it; a player never has one, since he sits at no table.
-  fork: { ...DRINK, name: "Fork", ...against(0.0175), use: "eat", uses: 8, throwSpeed: 9, litter: null },
+  fork: { ...DRINK, name: "Fork", ...byStem(0), use: "eat", uses: 8, throwSpeed: 9, litter: null },
   // Reach: an arm and a lean, as a fist's, and what stands out of the hand. A stick is a broom's handle, for stickball.
-  bat: { ...CLUB, name: "Baseball bat", litter: "bat", blow: { reach: 2, speed: 5.5, weight: 2, every: 0.95, land: 0.28 } },
-  stick: { ...CLUB, name: "Stickball bat", litter: "stick", blow: { reach: 2.1, speed: 4, weight: 1, every: 0.7, land: 0.28 } },
-  golfClub: { ...CLUB, name: "Golf club", blow: { reach: 2.2, speed: 5, weight: 2, every: 1, land: 0.28 } },
+  bat: { ...CLUB, name: "Baseball bat", litter: "bat", blow: { reach: 2, speed: 5.5, weight: 2, every: 0.95, land: 0.32, of: "wood" } },
+  stick: { ...CLUB, name: "Stickball bat", litter: "stick", blow: { reach: 2.1, speed: 4, weight: 1, every: 0.7, land: 0.32, of: "wood" } },
+  golfClub: { ...CLUB, name: "Golf club", blow: { reach: 2.2, speed: 5, weight: 2, every: 1, land: 0.32, of: "steel" } },
   // The house's too, in hand before its TV; a player never has one.
-  remote: { ...PHONE, name: "Remote", carry: "lap", grip: [0.029, 0, 0.015], round: 0.036, use: "none", throwSpeed: 0, setDown: false },
+  remote: { ...PHONE, name: "Remote", carry: "lap", grip: [0.031, 0, 0.015], round: 0.033, use: "none", throwSpeed: 0, setDown: false },
   gamepad: { ...LOAD, name: "Controller", carry: "lap", grip: [0, 0.01, 0.03], setDown: false, throwSpeed: 0 },
   // Eaten to the last bite: it leaves nothing.
   cone: { ...DRINK, name: "Ice cream", ...against(0.023), use: "eat", uses: 5, throwSpeed: 9, litter: null },

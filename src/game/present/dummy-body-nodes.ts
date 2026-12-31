@@ -58,19 +58,18 @@ type Build = { woman: Node<"bool">; portly: Node<"bool"> };
 
 /** `dollCloseFinger`: a finger straightened from its loose curl and bent round the thing. */
 function closedFinger(p: Rgb, n: Rgb, knuckle: Vec2, palm: Vec2, grip: Scalar, lean: Vec2): Placed {
-  const { restBend, halfFinger, followsBy } = HAND_LOOK;
+  const { restBend, halfFinger, fingersOut, followsBy } = HAND_LOOK;
   const curls = p.y.lessThan(knuckle.y);
   const from = p.x.sub(knuckle.x);
   const across = vec2(from.add(restBend), knuckle.y.sub(p.y));
   const curled = select(curls, atan(across.y, across.x), 0);
   const y = select(curls, knuckle.y.sub(curled.mul(restBend)), p.y);
-  const away = select(curls, length(across).sub(restBend), from);
-  const bend = grip.add(halfFinger);
+  const away = select(curls, length(across).sub(restBend).sub(knuckle.y.sub(y).mul(fingersOut)), from);
   const middle = palm.y.add(lean.y.mul(p.z));
-  const angle = max(0, middle.sub(y).div(bend));
-  const out = bend.add(away);
+  const angle = max(0, middle.sub(y).div(grip.add(halfFinger)));
+  const out = grip.add(away);
   const x = knuckle.x
-    .sub(bend)
+    .sub(grip)
     .add(out.mul(cos(angle)))
     .add(lean.x.mul(p.z).mul(min(1, angle.div(followsBy))));
   const turned = angle.sub(curled);
@@ -80,17 +79,26 @@ function closedFinger(p: Rgb, n: Rgb, knuckle: Vec2, palm: Vec2, grip: Scalar, l
   };
 }
 
-/** `dollCloseThumb`: the thumb turned across the hand and round the thing on the wrist's side. */
-function closedThumb(p: Rgb, n: Rgb, palm: Vec2, up: Scalar, grip: Scalar, lean: Vec2): Placed {
+/** `dollPinchThumb`: the thumb come down to a stem, turned about its root; `share` of the vertex is thumb. */
+function pinchedThumb(p: Rgb, n: Rgb, knuckle: Vec2, share: Scalar): Placed {
+  const { pinch } = HAND_LOOK;
+  const turn = pinch.turn.elements;
+  const turned = (v: Rgb): Rgb => vec3(v.dot(vec3(turn[0], turn[3], turn[6])), v.dot(vec3(turn[1], turn[4], turn[7])), v.dot(vec3(turn[2], turn[5], turn[8])));
+  const from = p.sub(vec3(knuckle, 0)).sub(vec3(pinch.root.x, pinch.root.y, pinch.root.z));
+  return { position: p.add(turned(from).mul(pinch.reach).sub(from).mul(share)), normal: normalize(mix(n, turned(n), share)) };
+}
+
+/** `dollCloseThumb`: the thumb turned across the hand and round the thing on the wrist's side; it leaves the hand at `base` from the palm. */
+function closedThumb(p: Rgb, n: Rgb, palm: Vec2, begins: Vec2, grip: Scalar, lean: Vec2): Placed {
   const { thumb, halfThumb } = HAND_LOOK;
   const along = p.z.sub(thumb.from);
-  const aside = p.x.sub(palm.x.sub(thumb.inward).sub(along.mul(thumb.slantsIn)));
-  const over = p.y.sub(palm.y.add(up).sub(along.mul(thumb.slantsDown)));
+  const aside = p.x.sub(palm.x.add(begins.x).sub(along.mul(thumb.slantsIn)));
+  const over = p.y.sub(palm.y.add(begins.y).sub(along.mul(thumb.slantsDown)));
   const turn = min(thumb.turn, along.div(thumb.bend));
   const straight = along.sub(turn.mul(thumb.bend));
   const z = sin(turn).mul(thumb.bend).add(thumb.from).add(straight.mul(cos(turn))).add(aside.mul(sin(turn)));
   const around = float(1).sub(cos(turn)).mul(thumb.bend).add(straight.mul(sin(turn))).sub(aside.mul(cos(turn)));
-  const base = vec2(grip.sub(thumb.inward), up).sub(lean.mul(thumb.from));
+  const base = vec2(grip.add(begins.x), begins.y).sub(lean.mul(thumb.from));
   const lies = grip.add(halfThumb);
   const away = mix(length(base), lies, turn.div(thumb.turn)).add(over);
   const angle = atan(base.y, base.x).add(around.div(lies));
@@ -107,19 +115,21 @@ function closedThumb(p: Rgb, n: Rgb, palm: Vec2, up: Scalar, grip: Scalar, lean:
 
 /** `dollCloseHand`: a vertex of the holding hand closed round a thing `radius` m in radius whose axis leans by `lean`; skin that would be inside it lies on it. */
 export function closedHand(held: HeldValues, p: Rgb, n: Rgb, { woman, portly }: Build, radius: Scalar, lean: Vec2): Placed {
-  const { hands, thumb, leastFist, overKnuckles } = HAND_LOOK;
-  const pointOf = (of: "knuckle" | "palm"): Vec2 => held.hold(asNode(select(woman, vec2(...hands.woman[of]), select(portly, vec2(...hands.portly[of]), vec2(...hands.man[of]))), "vec2"));
-  const [knuckle, palm] = [pointOf("knuckle"), pointOf("palm")];
-  const up = select(woman, hands.woman.thumbUp, select(portly, hands.portly.thumbUp, hands.man.thumbUp));
-  const grip = held.hold(max(radius, leastFist));
-  const isThumb = held.hold(p.z.greaterThan(thumb.from).and(p.y.greaterThan(knuckle.y.add(overKnuckles))));
-  const [finger, turned] = [closedFinger(p, n, knuckle, palm, grip, lean), closedThumb(p, n, palm, up, grip, lean)];
-  const position = held.hold(asNode(select(isThumb, turned.position, finger.position), "vec3"));
+  const { hands, thumb, leastFist, thin, pinch, pinchDown } = HAND_LOOK;
+  const pointOf = (of: "knuckle" | "palm" | "thumb"): Vec2 => held.hold(asNode(select(woman, vec2(...hands.woman[of]), select(portly, vec2(...hands.portly[of]), vec2(...hands.man[of]))), "vec2"));
+  const isThin = radius.lessThan(thin);
+  const [knuckle, open, begins] = [pointOf("knuckle"), pointOf("palm"), pointOf("thumb")];
+  const palm = held.hold(open.sub(vec2(0, select(isThin, pinchDown, 0))));
+  const grip = held.hold(asNode(select(isThin, radius, max(radius, leastFist)), "float"));
+  const share = held.hold(asNode(select(isThin.and(p.y.greaterThan(knuckle.y.add(pinch.low))), smoothstep(...pinch.apart, p.z.sub(p.x.sub(knuckle.x))).mul(float(1).sub(smoothstep(...pinch.top, p.y.sub(knuckle.y)))), 0), "float"));
+  const [isPinched, isThumb] = [share.greaterThan(0), isThin.not().and(p.z.greaterThan(thumb.from))];
+  const [finger, turned, pinched] = [closedFinger(p, n, knuckle, palm, grip, lean), closedThumb(p, n, palm, begins, grip, lean), pinchedThumb(p, n, knuckle, share)];
+  const position = held.hold(asNode(select(isPinched, pinched.position, select(isThumb, turned.position, finger.position)), "vec3"));
   const from = held.hold(asNode(position.xy.sub(vec2(palm.x.sub(grip), palm.y).add(lean.mul(position.z))), "vec2"));
   const gap = held.hold(length(from));
   const inside = gap.lessThan(radius).and(gap.greaterThan(0));
   const pushed = select(inside, position.xy.add(from.mul(radius.div(gap).sub(1))), position.xy);
-  return { position: vec3(pushed, position.z), normal: select(isThumb, turned.normal, finger.normal) };
+  return { position: vec3(pushed, position.z), normal: select(isPinched, pinched.normal, select(isThumb, turned.normal, finger.normal)) };
 }
 
 const bell = (d: Scalar, r: number): Scalar => exp(squared(d).negate().div(r * r));

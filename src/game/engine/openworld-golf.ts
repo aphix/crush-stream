@@ -1,7 +1,7 @@
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { PLACE_NAMES } from "../ai/civilians/civilian-cast.ts";
 import { dayOf, hourOfDay, tickAt } from "../ai/civilians/civilian-clock.ts";
-import { EVENT_KIND, EVENT_TRIPLE, FRIDAY, MINUTES_PER_GAME_DAY, STREAM } from "../ai/civilians/civilian-constants.ts";
+import { EVENT_KIND, EVENT_TRIPLE, FRIDAY, STREAM } from "../ai/civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { residentPick } from "../ai/civilians/civilian-draws.ts";
 import { metresOf } from "../ai/civilians/civilian-events.ts";
@@ -17,6 +17,7 @@ import { PANE_CRACK_IMPULSE } from "../present/hit-synth.ts";
 import type { CitySounds } from "./engine-audio-effects.ts";
 import { detAtan2, detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
 import { MiniGolf } from "./mini-golf.ts";
+import { CrackedPanes } from "./openworld-panes.ts";
 import { CLEAR_OF_SCHOOL, type GolfHeads, headSteps, heightOfHead, leadsToSchool, matOfHead } from "./openworld-golf-heads.ts";
 import { activeGround } from "../world/ground.ts";
 import { RANGE_HOST, rangeSiteOf, rangeTees, TEES } from "../world/openworld/roof-range.ts";
@@ -74,11 +75,6 @@ const BAD_PACE = 25;
 const BAD_RISE = 5;
 /** Windows over the park are those of the houses beyond it, this far (m) out and no farther to a side than this. */
 const BEYOND_PARK = { z: 40, x: 60 } as const;
-/** Cracked panes to be seen at once, and how long (s) before a glazier has been: a game day. */
-export const CRACKS = 8;
-const MENDED_AFTER = MINUTES_PER_GAME_DAY;
-/** A crack is drawn this far (m) before its pane. */
-const PROUD = 0.04;
 /** Under this height (m) a ball can meet somebody or a car, and it goes up from there this fast (m/s). */
 const LOW = 2.4;
 const UP_OFF = 1.6;
@@ -145,12 +141,8 @@ export class OpenWorldGolf {
   readonly mini: MiniGolf | null;
   /** How many balls there are to draw, those on the mats among them. */
   shown = 0;
-  /** The cracked panes: where (x, y, z), the way (rad) each looks out, and the crowd second it was cracked at (-Infinity: none). */
-  readonly crackAt = new Float64Array(3 * CRACKS);
-  readonly crackYaw = new Float64Array(CRACKS);
-  readonly crackedAt = new Float64Array(CRACKS).fill(-Infinity);
-  /** How many panes are cracked now. */
-  cracked = 0;
+  /** The cracked panes, those among them that no ball cracked. */
+  readonly panes: CrackedPanes;
   /** The mat a ball is laid on for this machine's player, -1 for none. */
   laid = -1;
   /** By ball, who hit it: a resident, or `playerOwner` of a player. */
@@ -193,6 +185,7 @@ export class OpenWorldGolf {
 
   constructor(map: OpenWorldMap, targets: GolfTargets | null = null, heads: GolfHeads | null = null, sounds?: CitySounds) {
     this.map = map;
+    this.panes = new CrackedPanes(map.places);
     this.targets = targets;
     this.heads = heads;
     this.sounds = sounds;
@@ -212,8 +205,12 @@ export class OpenWorldGolf {
 
   /** Once a frame: whoever strikes a ball on the range sends it off, and those on their way fly on. */
   frame(crowd: Pick<CivilianCrowd, "state" | "poses" | "crowdSeconds" | "eventLog">): void {
-    if (this.range < 0) return;
     const { state, poses, crowdSeconds } = crowd;
+    this.panes.hear(crowd.eventLog());
+    if (this.range < 0) {
+      this.panes.tend(crowdSeconds);
+      return;
+    }
     this.now = crowdSeconds;
     this.hearHeads(crowd.eventLog());
     const seats = state.venues.seatBase[this.range]!;
@@ -433,18 +430,14 @@ export class OpenWorldGolf {
     if (this.isHeard(ball)) this.sounds?.cityLanding(EFFECT.tock, speed / LOUD_LANDING, surface, this.x[ball]!, this.y[ball]!, this.z[ball]!);
   }
 
-  /** The pane ball `ball` was on its way to cracks; the oldest crack is mended for it if there is no room. */
+  /** The pane ball `ball` was on its way to cracks. */
   private crack(ball: number): void {
     const window = this.window[ball]!;
-    let slot = 0;
-    for (let at = 1; at < CRACKS; at++) if (this.crackedAt[at]! < this.crackedAt[slot]!) slot = at;
-    const yaw = this.windows[window * WINDOW + 3]!;
-    this.crackAt[3 * slot] = this.windows[window * WINDOW]! + PROUD * detSin(yaw);
-    this.crackAt[3 * slot + 1] = this.windows[window * WINDOW + 1]!;
-    this.crackAt[3 * slot + 2] = this.windows[window * WINDOW + 2]! + PROUD * detCos(yaw);
-    this.crackYaw[slot] = yaw;
-    this.crackedAt[slot] = this.struck[ball]! + this.flown[ball]! * STEP;
-    this.targets?.cracked(this.crackAt[3 * slot]!, this.crackAt[3 * slot + 2]!, this.golfer[ball]!);
+    const at = window * WINDOW;
+    const x = this.windows[at]!;
+    const z = this.windows[at + 2]!;
+    this.panes.crack(x, this.windows[at + 1]!, z, this.windows[at + 3]!, this.struck[ball]! + this.flown[ball]! * STEP);
+    this.targets?.cracked(x, z, this.golfer[ball]!);
     if (this.isHeard(ball)) this.sounds?.cityHit("glass", "glass", PANE_CRACK_IMPULSE, this.x[ball]!, this.y[ball]!, this.z[ball]!);
     this.window[ball] = -1;
   }
@@ -453,11 +446,7 @@ export class OpenWorldGolf {
   advance(seconds: number): void {
     this.now = seconds;
     this.shown = 0;
-    this.cracked = 0;
-    for (let at = 0; at < CRACKS; at++) {
-      if (seconds - this.crackedAt[at]! > MENDED_AFTER || seconds < this.crackedAt[at]!) this.crackedAt[at] = -Infinity;
-      else this.cracked++;
-    }
+    this.panes.tend(seconds);
     for (let tee = 0; tee < this.teed.length; tee++) this.shown += this.teed[tee]!;
     for (let ball = 0; ball < GOLF_BALLS; ball++) {
       if (this.state[ball] === BALL.none) continue;

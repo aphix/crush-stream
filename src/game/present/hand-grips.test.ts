@@ -5,6 +5,7 @@ import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { HELD, HELD_COUNT, heldItem, isTasted, isWeapon, PALM_OUT, PALM_UP } from "../world/openworld/held-items.ts";
 import type { DriverLook } from "./driver-look.ts";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
+import { BONES_ATTRIBUTE, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "./dummy-rig.ts";
 import { figureAs, posedOf } from "./dummy-posed.test-util.ts";
 import { standingVertices } from "./dummy-vertex.test-util.ts";
 import { NO_TABLE, palmOf, poseHeld } from "./hand-grips.ts";
@@ -72,6 +73,35 @@ function grip(id: number, look: DriverLook, use: number): { nearest: number; dee
     else found.nearest = Math.min(found.nearest, gap);
   }
   return found;
+}
+
+/** What a hand goes round: the thing's own up is the middle of its fist. */
+const IN_A_FIST = IN_ONE_HAND.filter((name) => heldItem(HELD[name]).round > 0 && ["upright", "pole"].includes(heldItem(HELD[name]).carry));
+/** At rest a thumb is farther ahead (m) than any finger, and a fingertip is the last of a finger (m). */
+const THUMB_AHEAD = 0.06;
+const FINGERTIP = 0.02;
+/** A finger's thickness (m) and a little: skin on the back of a tip that lies on a thing is no farther from it. */
+const A_FINGER = 0.02;
+
+/** How far (m) from the side of round thing `id` the farthest skin of the fingertips that hold it is, and the nearest of the thumb. */
+function closedRound(id: number, look: DriverLook): { tips: number; thumb: number } {
+  const figure = figureAs({ held: id }, false, look);
+  const thing = new THREE.Matrix4();
+  poseHeld(figure.mesh, figure.slot, id, { yaw: 0, use: 0, left: 1, table: NO_TABLE, atBall: false }, thing);
+  const { position } = posedOf(figure);
+  const { geometry } = figure.mesh;
+  const bones = geometry.getAttribute(BONES_ATTRIBUTE);
+  const rest = geometry.getAttribute(look.woman ? SHAPE_WOMAN_ATTRIBUTE : look.portly === true ? SHAPE_PORTLY_ATTRIBUTE : "position");
+  const hand = Array.from({ length: BODY_VERTICES }, (_, vertex) => vertex).filter((vertex) => (bones.getZ(vertex) < 0.5 ? bones.getX(vertex) : bones.getY(vertex)) === HOLDING);
+  const [thumb, fingers] = [hand.filter((vertex) => rest.getZ(vertex) > THUMB_AHEAD), hand.filter((vertex) => rest.getZ(vertex) <= THUMB_AHEAD)];
+  const end = Math.min(...fingers.map((vertex) => rest.getY(vertex)));
+  const intoThing = thing.invert();
+  const skin = new THREE.Vector3();
+  const off = (vertex: number): number => {
+    skin.fromArray(position, 3 * vertex).applyMatrix4(intoThing);
+    return Math.hypot(skin.x, skin.z) - heldItem(id).round;
+  };
+  return { tips: Math.max(...fingers.filter((vertex) => rest.getY(vertex) < end + FINGERTIP).map(off)), thumb: Math.min(...thumb.map(off)) };
 }
 
 /** Where the lips of whoever wears `look` are drawn on her head at rest: the skin there, by the dummies' own vertex GLSL. */
@@ -183,6 +213,12 @@ describe("given the table of what hands hold", () => {
       expect(deepest, "deepest skin (m)").toBeLessThan(DEEPEST);
     });
 
+    it.each(IN_A_FIST)("when it is a %s, then the fingertips lie round it and the thumb comes to it, a stem's too", (name) => {
+      const { tips, thumb } = closedRound(HELD[name], PEOPLE[who]);
+      expect(tips, "the farthest skin of a fingertip from it (m)").toBeLessThan(A_FINGER);
+      expect(thumb, "the nearest skin of the thumb (m)").toBeLessThan(0.008);
+    });
+
     // mutation: sed -i 's/ahead: 0.03, turn: -0.6 }/ahead: 0.03, turn: -1.4 }/' src/game/present/civilian-anim-clips.ts
     it("when it is a phone, then its screen is to the ear on a call and to the eyes when it is read", () => {
       /** The cosine between the way the screen faces and the way to a spot on the head at rest, and how far (m) that is. */
@@ -237,6 +273,24 @@ describe("given people on foot in the dummies' world, each with a cup", () => {
     }
     world.dispose();
     expect(gap, "the rim from the lips once it is there (m)").toBeLessThan(0.03);
+  });
+});
+
+describe("given a man on foot in the dummies' world with a drink", () => {
+  it.each(["bottle", "glass", "cocktail", "tumbler"] as const)("when it is a %s and he sips, then it comes within 4 cm of his lips, though a stem is held farther down the hand", async (name) => {
+    const world = await flatSystem();
+    world.startWalker(new THREE.Vector3(), 0, { cop: false, look: HIM });
+    const { walker, pickMesh } = world;
+    const id = HELD[name];
+    for (let frame = 0; frame < 3 * FRAME_HZ; frame++) {
+      walker.holds(id, frame < FRAME_HZ ? 0 : Math.min(0.5, (frame - FRAME_HZ) / FRAME_HZ));
+      world.update(1 / FRAME_HZ, [], true, true, null);
+    }
+    const drink = new THREE.Matrix4();
+    poseHeld(pickMesh, WALKER_SLOT, id, { yaw: walker.facing, use: 0.5, left: 1, table: NO_TABLE, atBall: false }, drink);
+    const lips = pickMesh.partPoint(WALKER_SLOT, HEAD, LIPS, new THREE.Vector3()).applyMatrix4(drink.invert());
+    world.dispose();
+    expect(against(heldGeometry(id), lips).gap, "it from the lips (m)").toBeLessThan(0.04);
   });
 });
 
