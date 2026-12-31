@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { FLAG, MAX_PATH_NODES, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
-import { holderOf } from "./civilian-roles.ts";
+import { FLAG, MAX_PATH_NODES, NEED, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { holderOf, STAGE } from "./civilian-roles.ts";
 import { runTicks, tickOfHour } from "./civilian-run.test-util.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
 import { newAppointmentSlot } from "./civilian-story.ts";
@@ -74,6 +74,25 @@ describe("given a radio host with a life of her own, who lives far from the mast
     expect(intAt(state, host, RESIDENT_INT.place), "where she goes").toBe(mast);
     expect(intAt(state, host, RESIDENT_INT.arriveTick), "there before midnight").toBeLessThan(tick + TICKS_PER_GAME_HOUR);
     expect(intAt(state, host, RESIDENT_INT.nextDecisionTick), "until").toBe(tick + 4 * TICKS_PER_GAME_HOUR);
+  });
+
+  it("when her pupil, on a long shift at a bar far from the mast, is told at noon that the show tonight is his alone, then he leaves the bar in time and is on the air at one", () => {
+    const { state, host } = neighbourHosts();
+    const noon = tickOfHour(state, DAY, 12);
+    runTicks(state, noon - state.nextTick);
+    const bar = map.places.findIndex((place) => place.name === "Mifflin Bar");
+    const pupil = Array.from({ length: state.capacity }, (_, resident) => resident).find((resident) => resident !== host && isFreePerson(state, resident) && ageOf(state, resident, DAY) > 25 && ageOf(state, resident, DAY) < 40)!;
+    const base = pupil * RESIDENT_INT_STRIDE;
+    state.ints[base + RESIDENT_INT.learns] = radioRole(state) + 1;
+    state.ints[base + RESIDENT_INT.stage] = STAGE.learning;
+    state.ints[base + RESIDENT_INT.lessons] = 100;
+    stageResident(state, pupil, { place: bar, home: intAt(state, host, RESIDENT_INT.home), tick: noon });
+    state.ints[base + RESIDENT_INT.work] = bar;
+    state.ints[base + RESIDENT_INT.legPurpose] = NEED.work;
+    state.ints[base + RESIDENT_INT.nextDecisionTick] = noon + 10 * TICKS_PER_GAME_HOUR;
+    runTicks(state, 13 * TICKS_PER_GAME_HOUR + 1);
+    expect(intAt(state, pupil, RESIDENT_INT.stage), "control: the night is his alone").toBe(STAGE.alone);
+    expect(hostOnAir(state, state.nextTick - 1), "on the air at one").toBe(pupil);
   });
 
   // mutation: sed -i 's/^const STORY_CLEAR_TICKS = 8 \* TICKS_PER_GAME_HOUR;/const STORY_CLEAR_TICKS = 0;/' src/game/ai/civilians/society-appointments.ts

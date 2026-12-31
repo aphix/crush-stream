@@ -280,6 +280,9 @@ const RUMOR_COLUMNS: Readonly<Record<keyof typeof RUMOR, Range>> = {
   place: PLACE_OR_NONE,
   tick: EITHER_WAY,
   isTrue: upTo(1, NO_NEWS),
+  suspect: { ...SOMEBODY, least: -FIRST_WHO },
+  called: upTo(1, NO_NEWS),
+  aired: EITHER_WAY,
 };
 const RUMOR_RANGES = rangesOf(RUMOR_INTS, RUMOR, RUMOR_COLUMNS);
 
@@ -522,6 +525,7 @@ export const CITY_FIELDS: Readonly<Record<keyof CityState, Sent | typeof MADE | 
   pastimeRound: SCRATCH,
   pastimeDrawn: SCRATCH,
   gravesDirty: SCRATCH,
+  linesLogged: SCRATCH,
   dirty: SCRATCH,
   dirtyMark: SCRATCH,
   dirtyCount: SCRATCH,

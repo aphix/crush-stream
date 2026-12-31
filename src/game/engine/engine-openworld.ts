@@ -25,9 +25,10 @@ import { TRAIT, traitOf } from "../ai/civilians/civilian-traits.ts";
 import { StreetFights } from "../ai/civilians/street-fights.ts";
 import { ClientCrowdClock } from "../ai/civilians/crowd-clock.ts";
 import { gameHourAtMinute, gameMinuteAt, secondsOfGameMinutes, tickAt } from "../ai/civilians/civilian-clock.ts";
-import { nearestPlaceTo } from "../ai/civilians/civilian-map-index.ts";
 import { NOBODY, playerOwner } from "../ai/civilians/dog-table.ts";
-import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, NEWS, NO_PLACE, PLAYER_ACTORS, PLAYER_KO_BLOWS, PLAYER_KO_WINDOW, SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { copLine } from "../ai/civilians/rumor-words.ts";
+import { officerText } from "../ai/openworld-auto/cop-words.ts";
+import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, NEWS, PLAYER_ACTORS, PLAYER_KO_BLOWS, PLAYER_KO_WINDOW, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { fillAwakeAtHomes } from "../ai/civilians/society-awake.ts";
 import { shutsInTheDark } from "../ai/civilians/society-blackout.ts";
 import { ImaginedHouseholds } from "../ai/civilians/society-households.ts";
@@ -95,6 +96,7 @@ import { sweptWay } from "../ai/civilians/city-transit.ts";
 import { animalPoses, animalRow } from "../ai/civilians/dog-spot.ts";
 import { handFedSubject } from "../ai/civilians/society-dogs.ts";
 import { litterKindAt, litterNear } from "../ai/civilians/society-litter.ts";
+import { placeOfDeed } from "../ai/civilians/society-rumors.ts";
 import { type Bodies, type Holder, leashHandOf, NO_TABLE, poseHeld } from "../present/hand-grips.ts";
 import { type Blow, FIST, HELD, heldItem, itemOfLitter, type LitterName } from "../world/openworld/held-items.ts";
 import { OpenWorldGaze } from "./engine-openworld-gaze.ts";
@@ -744,6 +746,18 @@ export class OpenWorldDirector {
     return this.crowd;
   }
 
+  /** This machine's own player as the city's people name him. */
+  get ownPlayer(): number {
+    return playerOwner(this.ports.ownCarIndex());
+  }
+
+  /** What a cop has just come up to this machine's player to say, once; null for nothing. */
+  takeCopWord(): { name: string; line: string } | null {
+    const { law, crowd } = this;
+    const cop = law?.takeAsker() ?? -1;
+    return cop < 0 || law === null || crowd === null ? null : { name: officerText(crowd.state, law.copPoses, cop), line: copLine(crowd.state, this.ownPlayer) };
+  }
+
   /** Whether this machine's own player ran down, shot or knocked out somebody lately: a guest's word is the host's. */
   get didHarm(): boolean {
     return this.players?.didHarm(this.ports.ownCarIndex(), this.crowdTime(), this.ports.isClient(), this.seenFrame) === true;
@@ -1030,7 +1044,7 @@ export class OpenWorldDirector {
   feedAnimal(civilian: number, held: number, player = this.ports.ownCarIndex()): void {
     const { crowd } = this;
     if (crowd === null || civilian < crowd.poses.count || heldItem(held).use !== "eat") return;
-    crowd.raiseEvent(EVENT_KIND.handFed, handFedSubject(civilian - crowd.poses.count, player));
+    if (crowd.raiseEvent(EVENT_KIND.handFed, handFedSubject(civilian - crowd.poses.count, player))) this.raiseDeed(crowd, NEWS.fedStray, player, crowd.poses.x[civilian]!, crowd.poses.z[civilian]!);
   }
 
   /** Animal `civilian` (a resident, or a dog numbered after them), if it is one and is at rest: where, and whether it is a dog. */
@@ -1240,9 +1254,14 @@ export class OpenWorldDirector {
     }
   }
 
+  /** Player `actor` did something at (x, z) that people will talk about (`NEWS`). */
+  private raiseDeed(crowd: CivilianCrowd, news: number, actor: number, x: number, z: number): void {
+    crowd.raiseNews(news, playerOwner(actor), placeOfDeed(crowd.state, x, z));
+  }
+
   /** Player `actor` hurt somebody at (x, z): people speak of it, and of a spree as one thing. */
   private noteHarm(crowd: CivilianCrowd, actor: number, x: number, z: number): void {
-    if (this.players?.harm(actor, crowd.crowdSeconds) === true) crowd.raiseNews(NEWS.hurtSomebody, playerOwner(actor), nearestPlaceTo(crowd.state.index, x, z, NO_PLACE));
+    if (this.players?.harm(actor, crowd.crowdSeconds) === true) this.raiseDeed(crowd, NEWS.hurtSomebody, actor, x, z);
   }
 
   /** Host: car `car` knocked over the pole at (x, z), and people speak of who was at its wheel. */
@@ -1250,13 +1269,16 @@ export class OpenWorldDirector {
     const crowd = this.crowd;
     if (crowd === null) return;
     const actor = this.ports.driverOf(car);
-    crowd.raiseNews(NEWS.cutPower, actor >= 0 ? playerOwner(actor) : (this.traffic?.residentOf(car) ?? NOBODY), nearestPlaceTo(crowd.state.index, x, z, NO_PLACE));
+    crowd.raiseNews(NEWS.cutPower, actor >= 0 ? playerOwner(actor) : (this.traffic?.residentOf(car) ?? NOBODY), placeOfDeed(crowd.state, x, z));
   }
 
   /** Host: the law hears that player `actor` sat down in `seat` of car `car`, which was not his to take: it looks for the car he drives off in, or for him who sat down beside a cop. */
   carCrime(actor: number, car: number, seat: number): void {
-    if (seat === SEAT_DRIVER) this.law?.carTaken(car, this.crowdTime(), actor);
-    else this.law?.playerStruck(this.crowdTime(), true, actor);
+    const body = this.ports.cars()[car];
+    if (seat === SEAT_DRIVER) {
+      this.law?.carTaken(car, this.crowdTime(), actor);
+      if (this.crowd !== null && body !== undefined) this.raiseDeed(this.crowd, NEWS.stoleCar, actor, body.group.position.x, body.group.position.z);
+    } else this.law?.playerStruck(this.crowdTime(), true, actor);
   }
 
   copSees(x: number, z: number): boolean {

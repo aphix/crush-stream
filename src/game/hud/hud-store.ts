@@ -265,6 +265,8 @@ export type CrashHudState = {
   bust: ChaseHud | null;
   /** The open world's clock in whole game minutes since midnight (0 to 1439), in steps of five; null in every other scene and before its first frame. */
   gameMinute: number | null;
+  /** What the pirate radio tells just now, while the player hears it and it shows. */
+  onAir: FootHud["said"];
   /** The open world's camera is off watching others, as the player's own doing or as his car's last view. */
   watching: boolean;
   /** The tether (a fire, retract and cut on a touch screen), null where it is not on offer. */
@@ -453,6 +455,7 @@ export const INITIAL_HUD: CrashHudState = {
   people: null,
   bust: null,
   gameMinute: null,
+  onAir: null,
   watching: false,
   tether: null,
   boost: 1,

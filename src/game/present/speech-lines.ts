@@ -25,22 +25,26 @@ const LINES_OF_MOOD: readonly (readonly string[])[] = MOOD_WORDS.map((word) => L
 const GUN_LINE = "Whoa. Put that away.";
 const GUN_PLEA = "Please, just take what you want.";
 const TROUBLE_LINES = ["I saw what you did.", "Stay away from me."] as const;
+/** To somebody she has heard bad things of. */
+const SHUN_LINES = ["I don't want any trouble.", "Just leave me alone."] as const;
 const CUP_LINE = "Is that from the Grind?";
 /** One line in this many is about the cup in his hand. */
 const CUP_EVERY = 4;
 const GOODBYE = "I've really got to go.";
 
-/** What decides what resident `resident` says: her mood (`MOOD`), a gun or a cup in his hand, somebody he hurt lately, and the worry or news on her mind (null: none). */
-export type SpeechFacts = { resident: number; mood: number; gun: boolean; cup: boolean; trouble: boolean; thought: string | null };
+/** What decides what resident `resident` says: her mood (`MOOD`), a gun or a cup in his hand, somebody he hurt lately, the worry or news on her mind and what she has heard (null: none), and whether she heard bad things of him. */
+export type SpeechFacts = { resident: number; mood: number; gun: boolean; cup: boolean; trouble: boolean; thought: string | null; rumor: string | null; shuns: boolean };
 
-/** Her `turn`th line (0 the first) of one chat: the gun, then what he did, then what is on her mind, then her mood's two, then goodbye. Picked by her number and the turn, so asking twice says the same. */
+/** Her `turn`th line (0 the first) of one chat: the gun, then what he did, then what she has heard, of him if anything (with one she shuns that is all), then what is on her mind, then her mood's two, then goodbye. Picked by her number and the turn, so asking twice says the same. */
 export function speechLine(facts: SpeechFacts, turn: number): string {
-  const { resident, mood, thought } = facts;
+  const { resident, mood, thought, rumor } = facts;
   if (facts.gun) return mood === MOOD.afraid || mood === MOOD.worried ? GUN_PLEA : GUN_LINE;
   if (facts.trouble) return TROUBLE_LINES[(resident + turn) % TROUBLE_LINES.length]!;
-  if (facts.cup && (resident + turn) % CUP_EVERY === 0) return CUP_LINE;
-  if (thought !== null && turn === 0) return thought;
+  if (facts.cup && !facts.shuns && (resident + turn) % CUP_EVERY === 0) return CUP_LINE;
+  const openers = [rumor, thought].filter((line) => line !== null);
+  if (turn < openers.length && (turn === 0 || !facts.shuns)) return openers[turn]!;
+  if (facts.shuns) return SHUN_LINES[(resident + turn) % SHUN_LINES.length]!;
   const lines = LINES_OF_MOOD[mood]!;
-  const spoken = thought === null ? turn : turn - 1;
+  const spoken = turn - openers.length;
   return spoken < lines.length ? lines[(resident + spoken) % lines.length]! : GOODBYE;
 }

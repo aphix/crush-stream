@@ -206,9 +206,14 @@ function codeSlots(state: CityState): number[] {
   return Array.from({ length: state.capacity }, (_, resident) => resident * RESIDENT_INT_STRIDE).flatMap((base) => [base + RESIDENT_INT.moodEvent, ...Array.from({ length: LOG_LINES }, (_, line) => base + RESIDENT_INT.history + line * HISTORY_FIELDS + HISTORY_FIELD.code)]);
 }
 
-/** Blanks the lines that no city had before stories were handed on. */
-function forgetNewLines(state: CityState): void {
-  for (const slot of codeSlots(state)) if (state.ints[slot]! > EVENT_CODE.sweptOut && state.ints[slot]! < VISIT_BASE) state.ints[slot] = EVENT_CODE.sweptOut;
+/** Blanks the lines that came after `last`: no city saved before them had any. */
+function forgetNewLines(state: CityState, last: number): void {
+  for (const slot of codeSlots(state)) if (state.ints[slot]! > last && state.ints[slot]! < VISIT_BASE) state.ints[slot] = last;
+}
+
+/** Codes the walks right after `last`, as in a city saved when that was the last line there was. */
+function moveVisitsBack(state: CityState, last: number): void {
+  for (const slot of codeSlots(state)) if (state.ints[slot]! >= VISIT_BASE) state.ints[slot]! -= VISIT_BASE - (last + 1);
 }
 
 /** Makes `state` what a city saved before stories were handed on was: a cast whose years stand still, no story in any row, the walks' codes right after the street sweeper's. */
@@ -218,7 +223,7 @@ function asSavedBefore(state: CityState): void {
     for (const field of [RESIDENT_INT.role, RESIDENT_INT.learns, RESIDENT_INT.stage, RESIDENT_INT.lessons, RESIDENT_INT.agelessDays]) state.ints[base + field] = 0;
     if (resident < state.cast.length) state.ints[base + RESIDENT_INT.birthDay] = birthDayFor(state.cast[resident]!.member.age, 0);
   }
-  for (const slot of codeSlots(state)) if (state.ints[slot]! >= VISIT_BASE) state.ints[slot]! -= VISIT_BASE - (EVENT_CODE.sweptOut + 1);
+  moveVisitsBack(state, EVENT_CODE.sweptOut);
   forgetIceCream(state);
 }
 
@@ -230,7 +235,7 @@ function forgetIceCream({ litter }: CityState): void {
 describe("given a city saved on its fifth day, before stories were handed on", () => {
   const before = cityOf(1);
   runTicks(before, 5 * TICKS_PER_GAME_DAY);
-  forgetNewLines(before);
+  forgetNewLines(before, EVENT_CODE.sweptOut);
   const feeds = people(before).map((resident) => historyLines(before, resident).join("; "));
   asSavedBefore(before);
   const state = cityOf(1);
@@ -261,10 +266,11 @@ describe("given a city saved on its fifth day, after stories were handed on and 
   it("when it is loaded, then every line of everybody's life reads as it did, and the bins are as full and the pieces lie where they did", () => {
     const saved = cityOf(1);
     runTicks(saved, 5 * TICKS_PER_GAME_DAY);
+    forgetNewLines(saved, EVENT_CODE.radioFined);
     const linesOf = (state: CityState): string[] => people(state).map((resident) => historyLines(state, resident).join("; "));
     const feeds = linesOf(saved);
     const streets = saved.litter.ints.slice(saved.litter.binBase).join();
-    for (const slot of codeSlots(saved)) if (saved.ints[slot]! >= VISIT_BASE) saved.ints[slot]! -= 1;
+    moveVisitsBack(saved, EVENT_CODE.radioFined);
     forgetIceCream(saved);
     const state = cityOf(1);
     const taken = takeCity(state, packCity(saved, NO_LOG));
