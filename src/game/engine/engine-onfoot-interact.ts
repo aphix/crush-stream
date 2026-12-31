@@ -469,7 +469,7 @@ export class OnFootInteract {
   private callAfter(): void {
     const people = this.host.people();
     const keeper = people.rangeKeeper();
-    if (people.city !== null && keeper >= 0 && this.host.ragdolls.walkerTorso(_torso)) this.talk.tell(people, people.city, keeper, CLUB_GONE, _torso.x, _torso.z);
+    if (people.city !== null && keeper >= 0 && this.host.ragdolls.walkerTorso(_torso)) this.talk.tell(people, people.city, keeper, CLUB_GONE, _torso.x, _torso.z, this.eyeDrop());
   }
 
   /** He is not on foot in the open world any more: whatever he was doing is over, and nobody speaks to him. What is in one hand waits for him to get out of his car, but not in another scene. */
