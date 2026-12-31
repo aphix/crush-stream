@@ -4,7 +4,7 @@ import { webkitVersion } from "../game/present/gpu-adapter.ts";
 import { markWebGpuStart } from "./webgpu-start.ts";
 
 /** What a build asks of its engine. */
-type BuiltEngine = Pick<CrashEngine, "dispose" | "onDeviceLost" | "onRendererPick" | "ready" | "start">;
+type BuiltEngine = Pick<CrashEngine, "dispose" | "onDeviceLost" | "onRendererPick" | "settled" | "start">;
 
 /** The page an engine is built for: how it makes one, and what it is told of it until it cancels the build. */
 type EnginePage<E extends BuiltEngine> = {
@@ -12,9 +12,9 @@ type EnginePage<E extends BuiltEngine> = {
   starts(): void;
   /** The engine on the page's canvas; null when `wanted` says no before it is made. */
   open(build: RendererAsked, wanted: () => boolean): Promise<E | null>;
-  /** The engine of `build` runs, and the page's controls may reach it; it draws nothing yet (its warm-up). */
+  /** The engine of `build` runs, and the page's controls may reach it; nothing of what it draws is to be seen yet. */
   runs(engine: E, build: RendererAsked): void;
-  /** Its warm-up is over: the canvas shows the game. */
+  /** The canvas shows the game as it will be played, and runs evenly. */
   draws(): void;
   /** Another build takes this one's place. */
   rebuild(next: RendererBuild): void;
@@ -50,7 +50,7 @@ export function buildEngine<E extends BuiltEngine>(asked: Promise<RendererAsked>
       opened.onRendererPick({ build: (kind) => rebuild(buildOn(build, kind)), refuse: page.refuse });
       opened.start();
       page.runs(opened, build);
-      void opened.ready.finally(() => {
+      void opened.settled().finally(() => {
         // A cancelled build's mark is off already, and what stands now is the next one's.
         if (cancelled) return;
         unmark();

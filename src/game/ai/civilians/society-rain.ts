@@ -14,8 +14,8 @@ const ICE_HASTE = 0.85;
 /** Whoever it catches sitting or standing about outside goes in within this many ticks, one after another. */
 const IN_WITHIN_TICKS = 8;
 
-/** What nobody does in the rain: sitting out on the stoop or by a shop, chatting at a door, hanging about. */
-const IN_THE_OPEN: ReadonlySet<number> = new Set([PURPOSE.stoopSit, PURPOSE.stoopTalk, PURPOSE.loiter, PURPOSE.askChange]);
+/** What nobody does in the rain: sitting out on the stoop, at the kerb or by a shop, chatting at a door, hanging about, driving golf balls off a roof. */
+const IN_THE_OPEN: ReadonlySet<number> = new Set([PURPOSE.stoopSit, PURPOSE.stoopTalk, PURPOSE.loiter, PURPOSE.askChange, PURPOSE.roofGolf, PURPOSE.guardSpot]);
 
 const sky = newWeather();
 

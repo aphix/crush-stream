@@ -1,4 +1,4 @@
-import { BLOCK_OF_DAY, CAST, STORIES, type CastMember, type Story } from "./civilian-cast.ts";
+import { BLOCK_OF_DAY, CAST, OWN_HOME, STORIES, type CastMember, type Story } from "./civilian-cast.ts";
 import { BLOCK_COUNT, BLOCK_DAY_STEP, DAYS_PER_WEEK, MINUTES_PER_GAME_HOUR, NO_PLACE, STREAM } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import type { MapIndex } from "./civilian-map-index.ts";
@@ -6,6 +6,13 @@ import type { CityState } from "./civilian-state.ts";
 
 /** Marks an appointment whose place is the day's block, not one named place. */
 export const BLOCK_OF_DAY_PLACE = -2;
+/** The place of a story, or of an appointment, that is told at the home of whoever has it. */
+export const OWN_HOME_PLACE = -3;
+
+/** The place called `name`, one of the two that move with the day or the person among them; undefined where the map has none. */
+function placeCalled(index: MapIndex, name: string): number | undefined {
+  return name === BLOCK_OF_DAY ? BLOCK_OF_DAY_PLACE : name === OWN_HOME ? OWN_HOME_PLACE : index.placeByName.get(name);
+}
 
 export type ResolvedAppointment = { purpose: number; place: number; minuteOfDay: number; weekday: number; dwellMinutes: number };
 export type ResolvedStory<Member extends Story = Story> = { member: Member; home: number; workplace: number; appointments: readonly ResolvedAppointment[] };
@@ -22,11 +29,11 @@ export function newAppointmentSlot(): AppointmentSlot {
 function resolved<Member extends Story>(members: readonly Member[], index: MapIndex, workplaceOf: (member: Member) => string | null): ResolvedStory<Member>[] {
   const out: ResolvedStory<Member>[] = [];
   for (const member of members) {
-    const home = index.placeByName.get(member.home);
+    const home = placeCalled(index, member.home);
     if (home === undefined) continue;
     const appointments: ResolvedAppointment[] = [];
     for (const appointment of member.appointments) {
-      const place = appointment.place === BLOCK_OF_DAY ? BLOCK_OF_DAY_PLACE : index.placeByName.get(appointment.place);
+      const place = placeCalled(index, appointment.place);
       if (place === undefined) continue;
       appointments.push({ purpose: appointment.purpose, place, minuteOfDay: appointment.hour * MINUTES_PER_GAME_HOUR + appointment.minute, weekday: appointment.weekday ?? -1, dwellMinutes: appointment.dwellMinutes });
     }

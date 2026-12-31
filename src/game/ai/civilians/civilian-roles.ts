@@ -1,4 +1,5 @@
 import { ALONE_AGE } from "./civilian-ages.ts";
+import { PARKING_STORY } from "./civilian-cast.ts";
 import { FLAG, GENDER, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
 import { ANIMAL_LOVE, FRAME, TRAIT } from "./civilian-traits.ts";
@@ -8,9 +9,9 @@ type Suits = readonly (readonly [trait: number, weight: number])[];
 
 /**
  * `what` is handed on and `alone` is a first time without the holder, in words; nobody begins it under `from` years, and it is given up at about `until`. `stageName`: what whoever has it is known as.
- * `gender`: the only one who can have it, where its name says so. `fullTime`: it is a living, so whoever has it needs no job and is offered none.
+ * `gender`: the only one who can have it, where its name says so. `parks`: only somebody with a car and a house at the street can. `fullTime`: it is a living, so whoever has it needs no job and is offered none.
  */
-export type Succession = { readonly what: string; readonly alone: string; readonly from: number; readonly until: number; readonly suits: Suits; readonly stageName?: string; readonly gender?: number; readonly fullTime?: true };
+export type Succession = { readonly what: string; readonly alone: string; readonly from: number; readonly until: number; readonly suits: Suits; readonly stageName?: string; readonly gender?: number; readonly parks?: true; readonly fullTime?: true };
 
 /** The stories that are handed on, by their key (`CAST`, `STORIES`); anybody else's of the cast ends with them. */
 export const SUCCESSIONS: Readonly<Record<string, Succession | undefined>> = {
@@ -23,6 +24,7 @@ export const SUCCESSIONS: Readonly<Record<string, Succession | undefined>> = {
   hector: { what: "the bench at the garage", alone: "ran the garage", from: 18, until: 65, suits: [[TRAIT.discipline, 2], [FRAME.strength, 1]] },
   rita: { stageName: "Rita Repo", gender: GENDER.female, what: "the private tow truck", alone: "towed a car alone", from: 25, until: 68, fullTime: true, suits: [[TRAIT.thrill, 2], [TRAIT.aggression, 1], [TRAIT.sociability, 1], [TRAIT.discipline, -1]] },
   gus: { stageName: "Gus", gender: GENDER.male, what: "the driving range on the roof", alone: "ran the driving range", from: 35, until: 78, fullTime: true, suits: [[TRAIT.sociability, 2], [TRAIT.discipline, -1], [TRAIT.neuroticism, 1]] },
+  [PARKING_STORY]: { stageName: "Frank Savesies", gender: GENDER.male, parks: true, what: "the parking spot and its chair", alone: "guarded the parking spot", from: 40, until: 84, suits: [[TRAIT.aggression, 2], [TRAIT.neuroticism, 1], [TRAIT.generosity, -1]] },
 };
 
 /** How far somebody who learns a story is: with its holder; once alone; ready; and the two meet to hand it over. */
@@ -71,6 +73,18 @@ function isOnHerOwn(state: CityState, learner: number): boolean {
 export function tells(state: CityState, resident: number, role: number): boolean {
   if (learnsOf(state, resident) === role) return isOnHerOwn(state, resident);
   return roleOf(state, resident) === role && !isOnHerOwn(state, learnerOf(state, role));
+}
+
+/** The one who tells story `role` these days (`tells`), `NO_PLACE` while nobody has it. */
+export function tellerOf(state: CityState, role: number): number {
+  const learner = learnerOf(state, role);
+  return isOnHerOwn(state, learner) ? learner : holderOf(state, role);
+}
+
+/** Whether `resident` tells the story she has a part in, rather than looks on. */
+export function tellsHers(state: CityState, resident: number): boolean {
+  const learned = learnsOf(state, resident);
+  return tells(state, resident, learned === NO_PLACE ? roleOf(state, resident) : learned);
 }
 
 /** `resident` keeps an appointment for `purpose`: a lesson, if it is what the story she learns is mostly about (its first of the day). */
