@@ -27,6 +27,7 @@ import { spawnSeats } from "./openworld-spawn.ts";
 import { facadeSolidProps } from "./openworld-facade-solids.ts";
 import { QUARTER_TURN } from "./openworld-fabric-constants.ts";
 import { fabricProps } from "./openworld-fabric.ts";
+import { barrierProps } from "./party-street.ts";
 import { graveyardProps, headstoneProps } from "./graveyard.ts";
 import { interiorEnvelopeProps } from "./openworld-interior-solids.ts";
 import { lawnChairProps } from "./kerb-seat.ts";
@@ -209,7 +210,7 @@ export function openWorldCourse(lots: Lots): TrackInput {
   return {
     ...openWorldLoop(geometry),
     blurb: OPENWORLD_BLURB,
-    props: [...buildingProps(lots), ...streetProps(lots), ...fabric, ...parkProps(lots), ...graveyardProps(lots), ...signalPoleProps(buildRoadNetwork(geometry)), ...wallProps(geometry), ...facadeSolidProps(lots), ...interiorEnvelopeProps(lots), ...garageDoorProps(lots), ...roofSlabProps(roofsOf(lots)), ...headstoneProps(lots), ...utilityPoleProps(lots), ...stoopGreeneryProps(lots, fabric), ...parkTrees.trees, ...parkTrees.boxwood, ...lawnChairProps(map)],
+    props: [...buildingProps(lots), ...streetProps(lots), ...fabric, ...parkProps(lots), ...graveyardProps(lots), ...signalPoleProps(buildRoadNetwork(geometry)), ...wallProps(geometry), ...facadeSolidProps(lots), ...interiorEnvelopeProps(lots), ...garageDoorProps(lots), ...roofSlabProps(roofsOf(lots)), ...headstoneProps(lots), ...utilityPoleProps(lots), ...stoopGreeneryProps(lots, fabric), ...parkTrees.trees, ...parkTrees.boxwood, ...lawnChairProps(map), ...barrierProps()],
     scenery: { biome: BIOME.city, off: ["frontage", "verge", "islands"], roadDecals: [], paving: PAVING.brick },
     traffic: { count: 0, lanes: [], routes: streetRoutes(geometry) },
     survival: spawnOf(geometry),

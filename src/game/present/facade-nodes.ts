@@ -443,7 +443,9 @@ function kitNodes(node: NodeMaterial, source: THREE.Material): void {
   const room = fract(kitSeed.mul(KIT_RAMP.hash).add(floor(storey).mul(WINDOW_ROOM.steps[0]))).toVar();
   const tv = varying(tvOf(house, home)).setInterpolation(FLAT);
   const byLamps = materialEmissive.mul(windowRoom(room, fract(storey))).mul(ramp.mul(step(room, share)).mul(step(NO_SHARE, share)));
-  node.emissiveNode = select(tv.g.greaterThan(0).and(floor(storey).equal(0)), tv.mul(luminance(materialEmissive)).mul(KIT_LOOK.tvWindow).mul(facadeGlow), byLamps);
+  // Not by `select`: the pane's picture read in a branch loses its bars.
+  const isBefore = float(tv.g.greaterThan(0).and(floor(storey).equal(0)));
+  node.emissiveNode = mix(byLamps, tv.mul(luminance(materialEmissive)).mul(KIT_LOOK.tvWindow).mul(facadeGlow), isBefore);
 }
 
 /** Gives the facade, kit, scenery asset, interior and feed sign patches their node graphs; called when the WebGPU path boots. */

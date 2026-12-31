@@ -6,7 +6,7 @@ import { hypot2, detSin, detCos } from "../kernel/physics-core.js";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { PREFAB, SURFACE } from "./constants.ts";
 import { PLAZA_REACH, PLAZA_TOP, plazaBricks } from "./openworld/openworld-plaza.ts";
-import { ACORN_LAMP, HOOP_FENCE, KNOCKABLE, PAVILION, POSTS, STREET_KIT, acornPlan, benchPlan, bikeRackPlan, binPlan, bollardPlan, busStopPlan, cafePlan, hydrantPlan, lawnChairPlan, meterPlan, newsBoxPlan, pavilionPlan, shelterPlan, utilityPolePlan, streetSignPlan } from "./street-kit.ts";
+import { ACORN_LAMP, HOOP_FENCE, KNOCKABLE, PAVILION, POSTS, STREET_KIT, acornPlan, barrierPlan, benchPlan, bikeRackPlan, binPlan, bollardPlan, busStopPlan, cafePlan, hydrantPlan, lawnChairPlan, meterPlan, newsBoxPlan, pavilionPlan, shelterPlan, utilityPolePlan, streetSignPlan } from "./street-kit.ts";
 import { brickCollider, bricksTop, CAPITOL, CAPITOL_POOL, CAPITOL_TOP, capitolPlan, capitolPool, FLAGPOLE, flagpolePlan, GARFIELD_MONUMENT, GRANT_MEMORIAL, PEACE_MONUMENT, type Brick, type Collider } from "./landmarks.ts";
 
 export const SURFACE_IDS = [SURFACE.asphalt, SURFACE.concrete, SURFACE.cobble, SURFACE.dirt, SURFACE.gravel, SURFACE.grass, SURFACE.sand, SURFACE.mud] as const;
@@ -123,6 +123,7 @@ export const PREFAB_IDS = [
   PREFAB.bollard,
   PREFAB.cellarDoor,
   PREFAB.hoopFence,
+  PREFAB.streetBarrier,
   PREFAB.pavilion,
   PREFAB.plaza,
   PREFAB.boards,
@@ -445,6 +446,8 @@ type PrefabSpec = {
   mass: number;
   /** A knock body's knock speed (m/s): a car closing at or under it meets the prop as a solid, one closing faster knocks it; omitted: any touch knocks it. */
   knockSpeed?: number;
+  /** It is brought for a while and taken away again: nobody mends it, and in a clip one off its spot is not there. */
+  passing?: true;
   /** What a hit lands on: the main body's registry id (read by nothing in the sim). */
   material: MaterialId;
   /** Share of a hit's crush energy the struck car takes (`ContactBox.hardness`): 1 when omitted, a rigid solid; `SOFT_WOOD` for a trunk that gives. */
@@ -815,6 +818,7 @@ export const PREFABS: Record<PrefabId, PrefabSpec> = {
     knockSpeed: HOOP_FENCE.knockSpeed,
     material: MAT.BRACKET_STEEL,
   },
+  [PREFAB.streetBarrier]: { ...knockSpec(STREET_KIT.streetBarrier, MAT.CRATE_WOOD, barrierPlan(), 1.125, KNOCKABLE.streetBarrier), passing: true },
   [PREFAB.pavilion]: postSpec(STREET_KIT.pavilion, MAT.GANTRY_STEEL, pavilionPlan(), PAVILION.fasciaRadius),
   // The park's plaza: its bricks are its colliders, so a car meets the bench rings and the statue as drawn.
   [PREFAB.plaza]: { body: "solid", collider: plazaBricks().map(brickCollider), foot: PLAZA_REACH, size: [2 * PLAZA_REACH, PLAZA_TOP, 2 * PLAZA_REACH], mass: 0, material: MAT.MARBLE },

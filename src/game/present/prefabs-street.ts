@@ -42,6 +42,8 @@ export const KIT_COLOUR = {
   cellarFrame: 0xa8a39a,
   cellarLeaf: 0x3d4045,
   fence: 0x1b1c1a,
+  barrierOrange: 0xd8601c,
+  barrierWhite: 0xe8e3d6,
   pavilionRoof: 0x2f5b45,
   pavilionPost: 0xe8e2d0,
   pavilionFloor: 0x9c968c,
@@ -217,6 +219,16 @@ function hoopFence(): Piece[] {
   return pieces;
 }
 
+/** A trestle across the street (2.25 m along z): two boards in orange and white, a post on a foot at either end. */
+function streetBarrier(): Piece[] {
+  const pieces: Piece[] = [];
+  for (const z of [-0.9375, 0.9375]) pieces.push([box(0.625, 0.0625, 0.0625, 0, 0.03125, z), KIT_COLOUR.wood, MAT.CRATE_WOOD], [box(0.0625, 1, 0.0625, -0.0625, 0.5625, z), KIT_COLOUR.wood, MAT.CRATE_WOOD]);
+  for (const [row, y] of [0.59375, 0.90625].entries()) {
+    for (let field = 0; field < 6; field++) pieces.push([box(0.0625, 0.1875, 0.375, 0, y, (field - 2.5) * 0.375), (field + row) % 2 === 0 ? KIT_COLOUR.barrierOrange : KIT_COLOUR.barrierWhite, MAT.CRATE_WOOD]);
+  }
+  return pieces;
+}
+
 /** The square's little pavilion: a round floor, eight posts, a fascia and a green cone roof with a finial (`PAVILION`: what a car meets is these). */
 function pavilion(): Piece[] {
   const { sides, posts, postRing, postHalf, floorRadius, floorHeight, fasciaRadius, fasciaBottom, fasciaTop, coneRadius, coneTop, finialRadius, top } = PAVILION;
@@ -280,6 +292,7 @@ const KIT_PIECES: Partial<Record<PrefabId, () => Piece[]>> = {
   [PREFAB.utilityPole]: utilityPole,
   [PREFAB.cellarDoor]: cellarDoor,
   [PREFAB.hoopFence]: hoopFence,
+  [PREFAB.streetBarrier]: streetBarrier,
   [PREFAB.pavilion]: pavilion,
   [PREFAB.newsBox]: newsBox,
   [PREFAB.plaza]: () => monumentPieces(plazaBricks()),

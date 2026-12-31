@@ -124,6 +124,7 @@ import { CellOfficer, type HeldIn, type StationCells, stationCells } from "./eng
 import { AmbulanceCrew } from "./ambulance-crew.ts";
 import { MEDICS, OpenWorldMedics } from "./engine-openworld-medics.ts";
 import { CityWorks, type RepairPorts } from "./city-works.ts";
+import { StreetParty } from "./street-party.ts";
 import { CarHorns } from "./car-horns.ts";
 import { SavedSpot, type ChairPorts } from "./saved-spot.ts";
 import { ServiceCars, type StreetCounter, TOW_CAR } from "./engine-openworld-services.ts";
@@ -476,6 +477,8 @@ export class OpenWorldDirector {
   private law: OpenWorldLaw | null = null;
   /** The crew that mends the street, on the machine that has the city; null on a guest. */
   works: CityWorks | null = null;
+  /** The neighbors' party in the street, on the machine that has the city. */
+  private party: StreetParty | null = null;
   /** The lawn chair of whoever guards his parking spot: only the machine that has the city moves it. */
   private savedSpot: SavedSpot | null = null;
   private medics: OpenWorldMedics | null = null;
@@ -1462,6 +1465,7 @@ export class OpenWorldDirector {
     this.fights?.step(this.crowd);
     this.law?.throwTakedowns();
     this.releaseGotUp();
+    this.party?.step(tickAt(this.seconds), this.traffic);
     if (this.traffic !== null && this.feed !== null) {
       fillCommuterFeed(this.crowd.state, tickAt(this.seconds), this.feed.legs, this.feed.parked);
       this.people.read();
@@ -1745,6 +1749,7 @@ export class OpenWorldDirector {
     this.headstones = null;
     this.law = null;
     this.works = null;
+    this.party = null;
     this.savedSpot = null;
     this.medics = null;
     this.ambulanceCrew = null;
@@ -2469,6 +2474,7 @@ export class OpenWorldDirector {
     this.serviceCars.takeOver();
     this.startCars(map, crowd);
     this.works = this.makeWorks(map, crowd, seed);
+    this.party = this.makeParty(crowd);
     this.savedSpot = this.makeSavedSpot(crowd);
     // Patrol cars are leased when the law is made.
     this.law?.dispose();
@@ -2572,6 +2578,7 @@ export class OpenWorldDirector {
     this.polesDown = new Uint8Array(power.blocks);
     this.polesTold = Uint8Array.from({ length: power.blocks }, (_, block) => (power.isPoleDown(block) ? 1 : 0));
     this.works = client ? null : this.makeWorks(map, crowd, key & CROWD_SEED_MASK);
+    this.party = client ? null : this.makeParty(crowd);
     this.savedSpot = this.makeSavedSpot(crowd);
     this.law = this.makeLaw(map, crowd, key & CROWD_SEED_MASK, gaze);
     this.medics = new OpenWorldMedics(gaze.follow(this.ports.makeArt(MEDICS.count), MEDICS.count));
@@ -2704,15 +2711,20 @@ export class OpenWorldDirector {
     this.lights = null;
   }
 
-  /** Whether a thing of the street at (x, z) is in this machine's view, or where a guest could look. */
-  private readonly isStreetSeen = (x: number, z: number): boolean => this.sight.seen(x, z, REPAIR_SEEN_M) || this.sight.somePlayerCouldSee(x, z, REPAIR_SEEN_M);
-
   private makeSavedSpot(crowd: CivilianCrowd): SavedSpot | null {
     const { chair } = this.ports;
     return chair === undefined ? null : new SavedSpot(crowd, chair, buildParkingSpots(buildRoadNetwork(openWorldGeometry(LAYOUT))), {
-      isSeen: this.isStreetSeen,
+      isSeen: this.seesSpot,
       saveSpace: (spot, resident) => this.traffic === null || this.traffic.saveSpace(spot, resident),
     });
+  }
+
+  /** Whether any player has the spot in view or could turn to it. */
+  private readonly seesSpot = (x: number, z: number): boolean => this.sight.seen(x, z, REPAIR_SEEN_M) || this.sight.somePlayerCouldSee(x, z, REPAIR_SEEN_M);
+
+  private makeParty(crowd: CivilianCrowd): StreetParty | null {
+    const { repairs } = this.ports;
+    return repairs === undefined ? null : new StreetParty(crowd.state, repairs, this.seesSpot);
   }
 
   /** The crew, with this machine's eyes and wherever a guest could look from; none without a course to mend. */
@@ -2720,7 +2732,7 @@ export class OpenWorldDirector {
     const { repairs, law } = this.ports;
     if (repairs === undefined) return null;
     const eyes = {
-      seen: this.isStreetSeen,
+      seen: this.seesSpot,
       anyoneNear: (x: number, z: number) => this.culling.anyoneNear(x, z, this.ray.eyeX, this.ray.eyeZ),
     };
     return new CityWorks(crowd, map, repairs, eyes, law?.lineOfSight ?? null, seed);

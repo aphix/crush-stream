@@ -137,8 +137,8 @@ export const FIGURE_ROLE = { SKIN: 0, SHIRT: 1, TROUSERS: 2, DARK: 3 } as const;
 export const FIGURE_DARK = 0x2a1d15;
 /** The far figure's vertex attributes beyond position and normal: role, swing and pivot height (`rig`; a head vertex has no swing and its pivot at the neck), the per-instance shirt, trousers and skin colours, and `gait`. */
 export const FIGURE_ATTRIBUTE = { RIG: "rig", SHIRT: "shirtColour", TROUSERS: "trousers", SKIN: "skin", GAIT: "gait" } as const;
-/** Floats an instance holds in each of those: a mat4, three colours, and the gait's four (`FIGURE_GAIT`). */
-export const FIGURE_FLOATS = { MATRIX: 16, COLOUR: 3, GAIT: 4 } as const;
+/** Floats an instance holds in each of those: a mat4, a colour (the skin's with the light of the room she is in after it, `RoomPeople.lightOf`), and the gait's four (`FIGURE_GAIT`). */
+export const FIGURE_FLOATS = { MATRIX: 16, COLOUR: 3, SKIN: 4, GAIT: 4 } as const;
 /** An instance's `gait` floats: the walk's phase and amplitude, and the head's turn from the body and its pitch (rad, down positive) where she looks. */
 export const FIGURE_GAIT = { PHASE: 0, AMPLITUDE: 1, HEAD_YAW: 2, HEAD_PITCH: 3 } as const;
 /** The hair block's rise down the head from its top (m) and how far it stands off the skull. */
