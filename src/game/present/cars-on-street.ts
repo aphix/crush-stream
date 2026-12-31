@@ -87,7 +87,8 @@ export class CarsOnStreet {
       this.lent[i] = 0;
       const { group } = cars[i]!;
       writeBody(group, this.own, i, group.rotation.order);
-      group.updateMatrixWorld(true);
+      // The root alone, as `PoseBlend.restore`: the sim refreshes any part of a car it reads, and the picture all of them.
+      group.updateWorldMatrix(false, false);
     }
   }
 
