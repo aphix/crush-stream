@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BEAT_S, FastTime } from "./fast-time.ts";
 
 /** `seconds` of a screen of `hz` at `speed`, a beat costing `beatMs` and drawing one `drawMs` more: the city's seconds, the pictures drawn, the longest frame (ms). */
-function watch({ hz = 60, speed, seconds = 4, beatMs, drawMs }: { hz?: number; speed: number; seconds?: number; beatMs: number; drawMs: number }) {
+function watch({ hz = 60, speed, seconds = 4, beatMs, drawMs, firstMs = beatMs }: { hz?: number; speed: number; seconds?: number; beatMs: number; drawMs: number; firstMs?: number }) {
   const fast = new FastTime();
   const refresh = 1000 / hz;
   let ms = 0, last = 0, beats = 0, drawn = 0, longest = 0, drawnTwice = 0;
@@ -15,8 +15,7 @@ function watch({ hz = 60, speed, seconds = 4, beatMs, drawMs }: { hz?: number; s
     const from = ms;
     let pictures = 0;
     fast.frame(wallS, speed, () => ms, (isDrawn) => {
-      beats++;
-      ms += beatMs;
+      ms += beats++ === 0 ? firstMs : beatMs;
       if (!isDrawn) return;
       ms += drawMs;
       pictures++;
@@ -48,6 +47,13 @@ describe("given time running faster than the clock", () => {
     expect(seen.speed, "but several beats a frame").toBeGreaterThan(2);
     expect(seen.reached, "the speed shown").toBeCloseTo(seen.speed, 0);
     expect(seen.longest, "the longest frame (ms)").toBeLessThan(1000 / 30);
+  });
+
+  it("when the very first beat takes 60 ms, then the city is as fast a few seconds later as if it had not", () => {
+    const usual = watch({ speed: 10, seconds: 20, beatMs: 1.6, drawMs: 12 });
+    const held = watch({ speed: 10, seconds: 20, beatMs: 1.6, drawMs: 12, firstMs: 60 });
+    expect(usual.speed, "the usual speed").toBeGreaterThan(5);
+    expect(held.reached, "the speed at the end").toBeCloseTo(usual.reached, 0);
   });
 
   it("when one frame was held up for a tenth of a second, then the next does no more beats than its own time asks for", () => {

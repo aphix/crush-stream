@@ -52,6 +52,8 @@ export class FastTime {
       beat(isDrawn);
       done++;
       const to = now();
+      // A frame of one beat learns nothing of what a second would cost: the guess is trusted a little less each time, or one slow beat would hold the city at one a frame for good.
+      if (isDrawn && done === 1) this.beatMs *= 1 - COST_WEIGHT;
       if (isDrawn) this.drawMs = mean(this.drawMs, Math.max(0, to - from - this.beatMs));
       else this.beatMs = mean(this.beatMs, to - from);
       from = to;
