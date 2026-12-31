@@ -16,6 +16,8 @@ const GUN_OFF = 2.7;
 /** The cop who strikes him down does so from this far (m) behind him; so long (s) after it he is at the station: his own screen is black by then, and everybody else has seen the cop bend over him. */
 const KNOCK_FROM = 0.75;
 const OUT_SECONDS = 1.7;
+/** Somebody who fights him is a fight of his as well if he has struck anybody in so many seconds before the police hear of it; else they come for her alone. */
+const BLOW_COUNTS_SECONDS = 60;
 
 /**
  * One player on foot (actor `actor`, a car index) under the law, like a resident but with no row or drawing of the law's (his walker is where he is). An offence a cop sees sets the foot cops on him (never a walk across against the signal: a resident gets a word for that, and cops running at a player for it only confuse him), and a cop beside him while he stands
@@ -45,6 +47,8 @@ export class PlayerLaw {
   private taken = false;
   /** The crowd second he climbed out of a wrecked police car. */
   private outAt = -Infinity;
+  /** The crowd second he last struck somebody or fired. */
+  private struckAt = -Infinity;
   /** The crowd second his cop struck him down (`knockOut`), Infinity while none has. */
   private knockedAt = Infinity;
 
@@ -130,6 +134,12 @@ export class PlayerLaw {
     if (this.caseIndex >= 0) this.arrest(this.caseIndex, this.law.table.slotOf(this.caseIndex, 0), CAR_COP, seconds);
   }
 
+  /** He struck someone at crowd second `seconds`, by hand or with what he threw: a cop who sees it comes for him. */
+  struck(seconds: number): void {
+    this.struckAt = seconds;
+    this.shoved(seconds);
+  }
+
   /** He shoved someone at crowd second `seconds`: a cop who sees it comes for him. */
   shoved(seconds: number): void {
     const { body } = this;
@@ -137,11 +147,22 @@ export class PlayerLaw {
     this.open(seconds, this.law.cops.nearestFree(body.x, body.z), CHASE_STEP.alone);
   }
 
-  /** A fight he started has been seen or reported, or he has fired: the cops come for him, two and a car; after him already, they come on harder by what he did (`DEED`). */
-  fightKnown(seconds: number, deed: number = DEED.blow): void {
+  /** He put somebody down or hit a cop, or he has fired: the cops come for him. */
+  fightKnown(seconds: number): void {
+    this.struckAt = seconds;
+    this.comeForHim(seconds);
+  }
+
+  /** A fight somebody turned on him for has been seen or reported: his too only if he has struck. Whoever is walked into and lets fly has nobody but herself to blame. */
+  attackKnown(seconds: number): void {
+    if (seconds - this.struckAt <= BLOW_COUNTS_SECONDS) this.comeForHim(seconds);
+  }
+
+  /** The cops come for him, two and a car; after him already, they come on harder (`DEED`). */
+  private comeForHim(seconds: number): void {
     const { body } = this;
     if (!this.law.authority || this.arrested) return;
-    this.law.ladder.add(RUNG.player + this.actor, deed);
+    this.law.ladder.add(RUNG.player + this.actor, DEED.blow);
     if (body.present && this.caseIndex < 0) this.open(seconds, this.law.cops.nearestFree(body.x, body.z), CHASE_STEP.backup);
   }
 

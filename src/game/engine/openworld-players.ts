@@ -33,6 +33,13 @@ const EPOCH_STEP = 64;
 
 const _place: BodyMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0 };
 const _target: BodyMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0 };
+
+/** The row of `frame` with player `car` on foot, -1 for none. */
+function recordOf(frame: BodyFrame | null, car: number): number {
+  if (frame === null) return -1;
+  for (let at = 0; at < frame.count; at++) if (frame.kind[at] === BODY_KIND.player && frame.id[at] === car) return at;
+  return -1;
+}
 const _strike = blankStrike();
 
 /** A look as one number: each field mixed in, an absent one as -1, so two looks that differ in any field hash apart (to the degree a 32-bit hash can). */
@@ -324,9 +331,8 @@ export class OpenWorldPlayers {
   /** Whether player `car` did harm lately: by this machine's own word at the authority, by his record in `frame` on a guest's (`guest`). */
   didHarm(car: number, crowdSeconds: number, guest: boolean, frame: BodyFrame | null): boolean {
     if (!guest) return crowdSeconds < this.harmUntil[car]!;
-    if (frame === null) return false;
-    for (let at = 0; at < frame.count; at++) if (frame.kind[at] === BODY_KIND.player && frame.id[at] === car) return (frame.activity[at]! & DID_HARM) !== 0;
-    return false;
+    const at = recordOf(frame, car);
+    return frame !== null && at >= 0 && (frame.activity[at]! & DID_HARM) !== 0;
   }
 
   /** Host: the players on foot written into `out`: first the host's own walker (`own`, null while he is in a car), then each other present player: from the body of his a cable holds (roped), else his record moved to the host's clock, struck while a strike's hold runs, staggered (the blow's bearing in the record's activity clock, his own velocity kept) while a lighter blow's does. */
@@ -393,9 +399,18 @@ export class OpenWorldPlayers {
 
   /** Whether `frame` has a player record of car `car`: he is on foot, so his car holds nobody. */
   away(frame: BodyFrame | null, car: number): boolean {
-    if (frame === null) return false;
-    for (let at = 0; at < frame.count; at++) if (frame.kind[at] === BODY_KIND.player && frame.id[at] === car) return true;
-    return false;
+    return recordOf(frame, car) >= 0;
+  }
+
+  /** Every machine: where `frame` has player `car` on foot and the way he faces, into `out`; false while it has him in a car. */
+  seenAt(frame: BodyFrame | null, car: number, crowdSeconds: number, out: { x: number; z: number; heading: number }): boolean {
+    const at = recordOf(frame, car);
+    if (frame === null || at < 0) return false;
+    recordTarget(frame, at, crowdSeconds - frame.crowdTime, _target);
+    out.x = _target.x;
+    out.z = _target.z;
+    out.heading = _target.heading;
+    return true;
   }
 
   /** Guest: what the host's record of car `ownCar` does to his own walker: struck once each time `struck` comes on (tried again each frame until the walker takes it), staggered once each time `staggered` does, and a roped record drags him. */

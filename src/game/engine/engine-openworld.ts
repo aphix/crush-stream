@@ -286,8 +286,13 @@ const CREWED_TITLES: Readonly<Record<number, string>> = { [SERVICE.sweeper]: "St
 const REPAIR_SEEN_M = 2;
 /** A fist flies so high (m) over the feet of whoever strikes. */
 const FIST_HEIGHT = 1.3;
+/** What a child cries whom a golf ball has hit and what an animal says, heard this near (m); what a grown-up beside them shouts, which the player who hit the ball hears wherever he is. */
+const BONKED = { child: "Ow! My head!", pet: "Yelp!", forChild: "Hey! You hit a kid! Watch where you aim those!", forPet: "Hey! What did that poor animal do to you?" } as const;
+const BONK_EARSHOT = 25;
 /** What a golfer calls to a player whose head her ball has met. */
 const FORE = "Fore! ... That was the wind, I swear!";
+/** And to one the police are after. */
+const HELPS = ["Got him, officer!", "Just helping out!", "Keeping the peace!"] as const;
 
 /** Who opens the interiors' doors: the drawn crowd and the player's walker, null where there is none. */
 type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; unlit?: Uint8Array | null; channels?: Uint8Array | null; cells?: Uint8Array | null; high?: boolean; seconds?: number; club?: { played: boolean; eyeY: number }; pinned?: { count: number; x: Float32Array; z: Float32Array }; sounds?: CitySounds };
@@ -403,8 +408,8 @@ export type OpenWorldPorts = {
   makeInteriors?(map: OpenWorldMap): InteriorArt;
   /** The golf balls over the city, in the scene; absent: they fly unseen (a harness without art). */
   makeGolfBalls?(): GolfBallDrawing;
-  /** What a golf ball that goes for a player's head needs: whether nothing hides a man from one point to the other, whether this machine's player has a menu before him, and what the golfer calls to this machine's player. */
-  golfHeads?: { isClear: HeadPorts["isClear"]; isInMenu(): boolean; callOut(name: string, line: string): void };
+  /** What a golf ball that goes for a player's head needs: whether nothing hides a man from one point to the other, whether this machine's player has a menu before him, and what the golfer (or whoever a ball has hit, with what somebody `answer`s) calls to this machine's player. */
+  golfHeads?: { isClear: HeadPorts["isClear"]; isInMenu(): boolean; callOut(name: string, line: string, answer?: FootHud["said"]): void };
   /** A civilian who turned on this browser's player on foot lands a swing: he takes the walker's knockdown, pushed along (dirX, dirZ). */
   strikeWalker(dirX: number, dirZ: number): void;
   /** His punch lands where no cop or civilian took it: a knockable prop within reach and arc is knocked. */
@@ -955,22 +960,37 @@ export class OpenWorldDirector {
     this.golf?.mini?.putt(lie - TEES.length, dirX, dirZ, strength * PUTT_FASTEST);
   }
 
+  /** A golf ball has hit child or animal `who`: this machine's player hears it near by, and what `grownUp` (-1: nobody) has to say to it, that also from afar if it was his ball. */
+  private hearBonk(who: number, grownUp: number, striker: number): void {
+    const { ports, crowd } = this;
+    if (crowd === null || ports.golfHeads === undefined) return;
+    const { x, z } = crowd.poses;
+    const own = ports.ownActor();
+    const isNear = ports.actorPlace(own, _onlooker) && hypot2(_onlooker.x - x[who]!, _onlooker.z - z[who]!) <= BONK_EARSHOT;
+    if (!isNear && striker !== own) return;
+    const isPet = crowd.isAnimal(who);
+    const scolding = grownUp < 0 ? null : { name: residentFirstName(crowd.state, grownUp), line: isPet ? BONKED.forPet : BONKED.forChild };
+    if (isNear) ports.golfHeads.callOut(isPet ? "A pet" : residentFirstName(crowd.state, who), isPet ? BONKED.pet : BONKED.child, scolding);
+    else if (scolding !== null) ports.golfHeads.callOut(scolding.name, scolding.line);
+  }
+
   /** What the golfers' shots at a player's head ask, and what becomes of him (`GolfHeads`). */
   private headPorts(crowd: CivilianCrowd): HeadPorts {
     const { ports } = this;
     return {
       actorPlace: (actor, out) => ports.actorPlace(actor, out),
       isClear: (ax, ay, az, bx, by, bz) => ports.golfHeads?.isClear(ax, ay, az, bx, by, bz) !== false,
+      chasedFor: (actor) => this.law?.chasedFor(actor) ?? -1,
       isFair: (actor) => {
-        if (this.grace.hasHead(actor) || this.players?.isFree(actor) === false || (actor === ports.ownActor() && ports.golfHeads?.isInMenu() === true)) return false;
+        if (this.grace.hasHead(actor) || this.law?.isHeld(actor) === true || this.players?.isFree(actor) === false || (actor === ports.ownActor() && ports.golfHeads?.isInMenu() === true)) return false;
         this.footDoes.lies = false;
         ports.law?.actorDoes(actor, this.footDoes);
         return !this.footDoes.lies;
       },
-      struck: (victim, golfer, x, y, z, dirX, dirZ) => {
+      struck: (victim, golfer, x, y, z, dirX, dirZ, isHelp) => {
         ports.sounds?.cityEffect(EFFECT.smack, 1, x, y, z);
         if (!ports.isClient()) ports.strikeActor(victim, dirX, dirZ, true);
-        if (victim === ports.ownActor()) ports.golfHeads?.callOut(residentFirstName(crowd.state, golfer), FORE);
+        if (victim === ports.ownActor()) ports.golfHeads?.callOut(residentFirstName(crowd.state, golfer), isHelp ? HELPS[Math.floor(this.seconds) % HELPS.length]! : FORE);
       },
     };
   }
@@ -2013,6 +2033,11 @@ export class OpenWorldDirector {
     return this.players?.away(this.seenFrame, car) ?? false;
   }
 
+  /** Where any player on foot is and the way he faces, the same at the host and at a guest, into `out`; false while he is in a car. */
+  playerSeen(car: number, out: { x: number; z: number; heading: number }): boolean {
+    return this.players?.seenAt(this.seenFrame, car, this.crowdTime(), out) ?? false;
+  }
+
   /** Host: where another player (actor `actor`, a car index) stands on foot and how he moves, as his machine last sent it, moved to the host's clock; false while he is in a car or has not been heard. */
   playerPlace(actor: number, out: ActorPlace): boolean {
     return this.players?.placeOf(actor, this.seconds, out) ?? false;
@@ -2533,6 +2558,7 @@ export class OpenWorldDirector {
       actorPlace: (actor, out) => this.ports.actorPlace(actor, out),
       strikeActor: (victim, dirX, dirZ, fells) => this.ports.strikeActor(victim, dirX, dirZ, fells),
       copMet: (ray, radius, reach, out) => void this.law?.copMet(ray, radius, reach, out),
+      bonked: (who, grownUp, striker) => this.hearBonk(who, grownUp, striker),
     }), new GolfHeads(this.crowd, this.headPorts(this.crowd)), this.ports.sounds);
     this.golfArt = this.ports.makeGolfBalls?.() ?? null;
     if (this.art.drawnInto !== undefined) this.life?.follow?.({ drawnInto: this.art.drawnInto.bind(this.art) });

@@ -19,8 +19,28 @@ const REST_SPREAD = 0.4;
 const REST_SLOTS = 6;
 /** Each spot's animal is turned this much (rad) more away from the row's middle than its neighbour, so a litter does not stare one way and no two heads meet: tuned by feel. */
 const REST_TURN_STEP = 0.12;
+/** A cat hit by something small darts so far (m) the way it faces, is out there after `out` s, turns back at `back` and is where it was at `over`. */
+const DART = { metres: 1.8, out: 0.45, back: 2.2, over: 4.2 } as const;
+
 /** The door's yaw in, its [sin, cos] out (`sinCosAt`: no boxed argument or result; `detSin`/`detCos` calls here boxed 34 KB over 300 frames of six resting animals). */
 const doorTrig = new Float64Array(2);
+
+/** Cat `row` of `poses`, hit by something small `since` s ago, darts off from where it is drawn and comes back. */
+export function dart(poses: CrowdPoses, row: number, since: number): void {
+  if (!(since >= 0 && since < DART.over)) return;
+  const isBack = since > DART.back;
+  const metres = DART.metres * (isBack ? (DART.over - since) / (DART.over - DART.back) : Math.min(1, since / DART.out));
+  doorTrig[0] = poses.yaw[row]!;
+  sinCosAt(doorTrig, 0);
+  poses.x[row] = poses.x[row]! + doorTrig[0]! * metres;
+  poses.z[row] = poses.z[row]! + doorTrig[1]! * metres;
+  poses.stride[row] = poses.stride[row]! + metres * STRIDE_RADIANS_PER_METRE;
+  // Up on its feet, not lying as it did.
+  poses.activityClock[row] = 0;
+  if (poses.speed[row] !== 0) return;
+  if (isBack) poses.yaw[row] = poses.yaw[row]! + Math.PI;
+  poses.speed[row] = isBack ? DART.metres / (DART.over - DART.back) : since < DART.out ? DART.metres / DART.out : 0;
+}
 
 /**
  * Animal `resident` at crowd time `seconds`, written into `poses` and the separation's brain spot: walking its leg, or resting out at its place's door (`activityClock`: the seconds it has rested, which the drawing

@@ -9,6 +9,7 @@ import type { Placed } from "../world/placements.ts";
 import { disable, loadRapier, type Rapier } from "../kernel/rapier.ts";
 import { FADE_SECONDS, type FadeDoors } from "./fade-doors.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
+import { CHEST, RoomPeople } from "./room-people.ts";
 import { EYES_KEPT } from "./dummy-eyes.ts";
 import { isUnderAge } from "./dummy-person.ts";
 import { dummyGeometry } from "./dummy-skin.ts";
@@ -231,6 +232,8 @@ export abstract class RagdollPool {
   protected mode: "inline" | "remote" | null = null;
   /** How high the city's street is drawn over the ground the bodies lie on, null where it is drawn as it is; set by the engine. */
   drawnFloor: DrawnFloor | null = null;
+  /** The light of the city's rooms on those of the pool in them; the engine gives it the rooms and begins its frames. */
+  readonly people = new RoomPeople(SLOTS);
   /** The course's props as drawn (`setCourse`): where the worker's world has them, `adopt` places them. */
   protected tumble: PropDraw | null = null;
   /** How each throw sent to the worker is dressed, until the worker says which slot it took (`adopt`). */
@@ -512,6 +515,8 @@ export abstract class RagdollPool {
       if (size !== 1) _p.set(cur[0]! + (_p.x - cur[0]!) / size, cur[1]! + (_p.y - cur[1]!) / size, cur[2]! + (_p.z - cur[2]!) / size);
       this.mesh.pose(s, k, _p, _q);
     }
+    for (let axis = 0; axis < 3; axis++) CHEST[axis] = cur[axis]!;
+    this.mesh.light(s, this.people.lightOf(s));
     this.mesh.sizeAbout(s, cur[0]!, cur[1]!, cur[2]!);
     this.standOnStreet(s, d);
   }

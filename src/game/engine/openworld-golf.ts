@@ -15,7 +15,7 @@ import { PANE_CRACK_IMPULSE } from "../present/hit-synth.ts";
 import type { CitySounds } from "./engine-audio-effects.ts";
 import { detAtan2, detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
 import { MiniGolf } from "./mini-golf.ts";
-import { CLEAR_OF_SCHOOL, type GolfHeads, HEAD_SHOTS, headSteps, heightOfHead, leadsToSchool, matOfHead } from "./openworld-golf-heads.ts";
+import { CLEAR_OF_SCHOOL, type GolfHeads, headSteps, heightOfHead, leadsToSchool, matOfHead } from "./openworld-golf-heads.ts";
 import { activeGround } from "../world/ground.ts";
 import { RANGE_HOST, rangeSiteOf, rangeTees, TEES } from "../world/openworld/roof-range.ts";
 import { FACADE_FACE, roomPlaceOf, roomWindows } from "../world/openworld/facade-windows.ts";
@@ -282,7 +282,7 @@ export class OpenWorldGolf {
     const ball = this.freeBall();
     const draw = (which: number): number => residentPick(seed, tee, STREAM.golf, -(swing * DRAWS + which) - 2, FINE) / FINE;
     this.tee(ball, tee, swing);
-    if (this.headSwing[tee] !== swing && draw(8) * HUNDRED < HEAD_SHOTS && this.heads?.find(tee, this.x[ball]!, this.y[ball]!, this.z[ball]!, schoolDay ? this.toSchool[tee]! : NaN, this.aim) === true) {
+    if (this.headSwing[tee] !== swing && this.heads?.find(tee, draw(8) * HUNDRED, this.x[ball]!, this.y[ball]!, this.z[ball]!, schoolDay ? this.toSchool[tee]! : NaN, this.aim) === true) {
       this.headSwing[tee] = swing;
       this.headAim.set(this.aim, 3 * tee);
     }

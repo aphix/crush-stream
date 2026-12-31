@@ -11,6 +11,7 @@ import type { CitySounds } from "./engine-audio-effects.ts";
 import type { DarkAt } from "../vehicle/street-lamps.ts";
 import type { SeatTable } from "../scenes/seat-table.ts";
 import { CHASE_STEP, RUNG } from "../ai/openworld-crime/chase-ladder.ts";
+import { HOLD } from "../ai/openworld-crime/player-hold.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import type { FootLaw } from "../ai/openworld-crime/foot-law.ts";
@@ -592,6 +593,18 @@ export class OpenWorldLaw {
     return this.scene.footChaseOf(out, actor);
   }
 
+  /** How many seconds of chase player `actor` has behind him (`ChaseLadder.secondsOf`), -1 while nobody is after him or once he is caught. */
+  chasedFor(actor: number): number {
+    const { ladder, players } = this.scene.foot;
+    return players[actor]?.isArrested === false ? ladder.secondsOf(RUNG.player + actor) : -1;
+  }
+
+  /** Whether a cop has hold of player `actor`, or has him in custody. */
+  isHeld(actor: number): boolean {
+    const player = this.scene.foot.players[actor];
+    return player !== undefined && (player.isArrested || player.hold.kind !== HOLD.none);
+  }
+
   /** The pursuit strip's numbers for car `carIndex` into `out`: see `PatrolCars.chaseOf`. */
   chaseOf(carIndex: number, out: ChaseHud): boolean {
     return this.scene.chaseOf(carIndex, out);
@@ -622,10 +635,10 @@ export class OpenWorldLaw {
     return this.scene.punchCop(x, feet, z, dirX, dirZ, seconds, actor, blow);
   }
 
-  /** Player `actor`'s punch landed on a civilian: the law hears a shove, or (`grave`, a knock-out) knows of the fight at once. */
+  /** Player `actor`'s punch landed on a civilian: the law hears of a blow, or (`grave`, a knock-out) knows of the fight at once. */
   playerStruck(seconds: number, grave: boolean, actor = this.ports.ownActor()): void {
     if (grave) this.scene.playerFought(seconds, actor);
-    else this.scene.playerShoved(seconds, actor);
+    else this.scene.playerStruck(seconds, actor);
   }
 
   copMet(ray: LookRay, radius: number, reach: number, out: Meeting): Meeting {
