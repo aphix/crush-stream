@@ -82,7 +82,7 @@ export function applyTowIn(state: CityState, resident: number, tick: number): vo
 }
 
 /** Whether `resident`, who works at `depot`, can be called to its truck at `tick`: at work there or at home, in bed too, fit to drive and with nobody in her care. */
-function isOnCall(state: CityState, resident: number, depot: number, tick: number): boolean {
+export function isOnCall(state: CityState, resident: number, depot: number, tick: number): boolean {
   if (intAt(state, resident, RESIDENT_INT.work) !== depot || intAt(state, resident, RESIDENT_INT.nextDecisionTick) - tick < CALL_TICKS) return false;
   if (!isInAtWork(state, resident, tick) && !isInAt(state, resident, intAt(state, resident, RESIDENT_INT.home), tick)) return false;
   return intAt(state, resident, RESIDENT_INT.groupKind) === GROUP.none && mayDrive(state, resident, tick) && !mindsChildren(state, resident, tick);
