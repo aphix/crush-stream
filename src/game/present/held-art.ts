@@ -237,6 +237,17 @@ function golfClub(): Piece[] {
   ];
 }
 
+/** Barbecue tongs, as wide in the hand as a phone: two steel arms from the spring at the wrist, a grip along either edge of the hand, to their scalloped ends. */
+function tongs(): Piece[] {
+  const pieces: Piece[] = [[box(0.086, 0.06, 0.01, 0, -0.06, 0), CLUB_STEEL, MAT.TOOL_CHROME]];
+  for (const side of [-1, 1]) {
+    pieces.push([box(0.014, 0.15, 0.01, side * 0.036, 0.015, 0), GRIP_TAPE, MAT.TOOL_RUBBER]);
+    pieces.push([box(0.012, 0.27, 0.004, 0, 0.135, 0).rotateZ(side * 0.06).translate(side * 0.036, 0.09, 0), CLUB_STEEL, MAT.TOOL_CHROME]);
+    pieces.push([box(0.024, 0.04, 0.012, side * 0.02, 0.37, 0), CLUB_STEEL, MAT.TOOL_CHROME]);
+  }
+  return pieces;
+}
+
 /** A tied rubbish bag, held by the loop of its ties: a bar through the fist, and what comes down from it on each side of the hand. */
 function litterBag(): Piece[] {
   const sack = new THREE.IcosahedronGeometry(1, 1).scale(0.17, 0.21, 0.17).translate(0, -0.33, 0);
@@ -319,6 +330,7 @@ const SHAPES = new Map<number, () => THREE.BufferGeometry>([
   [HELD.remote, () => painted(remote())],
   [HELD.gamepad, () => painted(gamepad())],
   [HELD.cone, () => painted(cone())],
+  [HELD.tongs, () => painted(tongs())],
   [TABLEWARE.plate, () => painted(plate())],
   [TABLEWARE.meal, () => painted(meal())],
 ]);

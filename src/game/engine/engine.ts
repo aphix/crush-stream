@@ -1129,6 +1129,7 @@ export class CrashEngine extends EngineGarage {
       },
       strikeLightning: (stroke) => this.weatherArt.strike(stroke),
       forPoles: (note) => this.race.forPoles(note),
+      hasPartyTable: (x, z, reach) => this.race.hasPartyTable(x, z, reach),
       darken: (isDark) => {
         this.race.darken(isDark);
         this.weatherArt.darken(isDark);

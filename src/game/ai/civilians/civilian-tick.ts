@@ -12,7 +12,7 @@ import { keepNeighboursUp } from "./society-awake.ts";
 import { CUE, setCue } from "./society-cues.ts";
 import { runGameDay } from "./society-day.ts";
 import { stepDogs } from "./society-dogs.ts";
-import { DUTIES } from "./society-duties.ts";
+import { DUTIES, handOverGrill } from "./society-duties.ts";
 import { stepGossip } from "./society-gossip.ts";
 import { EVENINGS } from "./society-evenings.ts";
 import { tendStories } from "./society-heirs.ts";
@@ -75,6 +75,7 @@ function stepTick(state: CityState, tick: number): void {
   sweepStreets(state, tick);
   stepDogs(state, tick);
   tendDoors(state, tick);
+  handOverGrill(state, tick);
   callIn(state, tick);
   stirInTheDark(state, tick);
   hearJingle(state, tick, DUTIES.bringAlong);

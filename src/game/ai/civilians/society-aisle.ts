@@ -1,4 +1,5 @@
 import { AISLE_STRIDE, NO_SHORTCUTS, SEAT_STRIDE, STAND_COLUMNS, STAND_SPOTS } from "../../world/openworld/walk-graph.ts";
+import { COOK_SPOT } from "../../world/openworld/party-street.ts";
 import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { DECISION_HZ, NO_SEAT, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
@@ -327,8 +328,12 @@ function roomEnds(state: CityState, resident: number, place: number, worker: boo
   if (!isCounterVenue(state.venues.venueOf[place]!)) {
     if (spot === NO_SEAT) return false;
     ROOM.kind = leftSpotAt(state, resident, place, spot, ROOM.end) ? ROOM_END.seat : ROOM_END.loose;
-    copySpot(ROOM.end, ROOM.lane);
-    ROOM.buy = 0;
+    // At the block party a guest takes something off a table on her way to the others; its cook goes straight to the grill.
+    if (state.map.places[place]!.handouts !== undefined && spot !== COOK_SPOT) fromSpotTable(table, laneOf(resident), ROOM.lane);
+    else {
+      copySpot(ROOM.end, ROOM.lane);
+      ROOM.buy = 0;
+    }
     return true;
   }
   fromSpotTable(table, laneOf(resident), ROOM.lane);
