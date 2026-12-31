@@ -211,7 +211,9 @@ describe("given a city on an afternoon the ice cream truck is out", () => {
 
   it("when the truck comes to grief while they wait, then whoever stands in line or is on the way goes home without one, from where she is", () => {
     const { state, goers } = cityAtJingle(5);
-    while (state.nextTick < Math.max(...goers.map((resident) => intAt(state, resident, RESIDENT_INT.driveLeaveTick))) - 20) runTicks(state, 1);
+    // Read once: whoever is home again has no turn any more.
+    const lastComes = Math.max(...goers.map((resident) => intAt(state, resident, RESIDENT_INT.driveLeaveTick)));
+    while (state.nextTick < lastComes - 20) runTicks(state, 1);
     const waiting = goers.filter((resident) => goesForIceCream(state, resident) && intAt(state, resident, RESIDENT_INT.driveParkTick) > state.nextTick + EVENT_LEAD_TICKS);
     expect(waiting.length, "control: some still wait").toBeGreaterThan(0);
     const seconds = state.nextTick / DECISION_HZ;
