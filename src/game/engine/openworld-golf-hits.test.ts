@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { ADULT_AGE } from "../ai/civilians/civilian-ages.ts";
 import { tickAt } from "../ai/civilians/civilian-clock.ts";
-import { MINUTES_PER_GAME_DAY } from "../ai/civilians/civilian-constants.ts";
+import { MINUTES_PER_GAME_DAY, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
 import { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { playerOwner } from "../ai/civilians/dog-table.ts";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
@@ -12,7 +12,7 @@ import { CivilianRemote } from "../ai/civilians/civilian-remote.ts";
 import { rumorLines } from "../ai/civilians/rumor-words.ts";
 import { struckAt } from "../ai/civilians/society-golf.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
-import { hypot3 } from "../kernel/physics-core.js";
+import { hypot2, hypot3 } from "../kernel/physics-core.js";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
 import { TEES } from "../world/openworld/roof-range.ts";
@@ -31,7 +31,7 @@ const PERSON = [12, 1.2, 4] as const;
 const CAR = [-30, 1.1, -36] as const;
 
 /** Nobody but residents about. */
-const NO_PEOPLE: GolfPeople = { struck: () => {}, actorPlace: () => false, strikeActor: () => {}, copMet: () => {} };
+const NO_PEOPLE: GolfPeople = { struck: () => {}, actorPlace: () => false, strikeActor: () => {}, copMet: () => {}, bonked: () => {} };
 
 type Shot = { swing: number; at: readonly [number, number, number]; nearest: number };
 
@@ -146,10 +146,69 @@ describe("given a car that stands where golf balls come down", () => {
 });
 
 describe("given somebody in the way of a golf ball in the park", () => {
-  it("when it is a child, then the ball goes past, and nobody aims at one", () => {
-    const { hits, ray } = inTheWay(ADULT_AGE - 1);
-    expect(hits.meet(ray, 2, GOLFER)).toBe(Infinity);
-    expect(hits.person(0, new Float64Array(3))).toBe(false);
+  it("when it is a child, then nobody aims at it, but a stray ball bonks it: it feels it, rubs its head, and is as it was within seconds, on its feet and not hurt", () => {
+    const { hits, crowd, ray } = inTheWay(ADULT_AGE - 1);
+    expect(hits.person(0, new Float64Array(3)), "somebody to aim at").toBe(false);
+    const row = crowd.state.ints.slice(0, RESIDENT_INT_STRIDE).join();
+    const { shown, activity } = crowd.poses;
+    expect(hits.meet(ray, 2, GOLFER), "metres to its chest").toBeLessThan(2);
+    const doing = [0.1, 2, 8].map((later) => {
+      activity[0] = ACTIVITY.none;
+      crowd["writeActivity"](crowd.crowdSeconds + later);
+      return activity[0];
+    });
+    expect(doing.join()).toBe([ACTIVITY.hit, ACTIVITY.wipeSweat, ACTIVITY.none].join());
+    expect(shown[0], "on its feet").toBe(1);
+    expect(crowd.state.ints.slice(0, RESIDENT_INT_STRIDE).join(), "its row in the brain").toBe(row);
+  });
+
+  it("when it is a child or a pet and a grown-up is by, then she speaks up for it, and the police hear of a player's third in a day", () => {
+    const heard: string[] = [];
+    const { hits, crowd, ray, told } = inTheWay(ADULT_AGE - 1, { bonked: (who, grownUp, striker) => void heard.push([who, grownUp, striker].join()) });
+    const { poses } = crowd;
+    hits.meet(ray, 2, GOLFER);
+    const other = Array.from({ length: poses.count }, (_, who) => who).find((who) => who > 0 && !crowd.isAnimal(who))!;
+    poses.shown[other] = 1;
+    poses.age[other] = 40;
+    poses.x[other] = PERSON[0];
+    poses.z[other] = PERSON[2] + 3;
+    for (let ball = 0; ball < 3; ball++) hits.meet(ray, 2, playerOwner(3));
+    expect(heard.join(" ")).toBe(`0,-1,-1 0,${other},3 0,${other},3 0,${other},3`);
+    expect(told.join(), "what the law hears").toBe("3 stings");
+  });
+
+  it("when a stray dog at rest is hit, then it makes off, and comes back once it is over it", () => {
+    const crowd = new CivilianCrowd(map, SEED, 60, CivilianRemote.open((error) => { throw error; }), true);
+    const { poses } = crowd;
+    let seconds = 0;
+    const run = (until: number): void => { while (seconds < until) crowd.step((seconds += 1 / 30), [], true); };
+    const strayAtRest = (): number => Array.from({ length: poses.bodies - poses.count }, (_, dog) => poses.count + dog).find((dog) => poses.shown[dog] === 1 && poses.speed[dog] === 0 && crowd.dogs.holder[dog - poses.count] === -1) ?? -1;
+    for (run(5); strayAtRest() < 0 && seconds < 200; ) run(seconds + 1);
+    const dog = strayAtRest();
+    const from = [poses.x[dog]!, poses.z[dog]!] as const;
+    const away = (): number => hypot2(poses.x[dog]! - from[0], poses.z[dog]! - from[1]);
+    crowd.stung(dog, seconds, 1, 0);
+    run(seconds + 1.5);
+    expect(away(), "metres off after a moment").toBeGreaterThan(1.5);
+    expect(poses.shown[dog], "well").toBe(1);
+    const far = away();
+    run(seconds + 2.5);
+    expect(away(), "metres off once it is over it").toBeLessThan(far / 2);
+  });
+
+  it("when a cat at rest is hit, then it darts off, and lies where it lay seconds later", () => {
+    const crowd = new CivilianCrowd(map, SEED, 60, CivilianRemote.open((error) => { throw error; }), true);
+    const { poses } = crowd;
+    crowd.step(5, [], true);
+    const cat = Array.from({ length: poses.count }, (_, who) => who).find((who) => crowd.isAnimal(who) && poses.shown[who] === 1 && poses.speed[who] === 0)!;
+    const from = [poses.x[cat]!, poses.z[cat]!] as const;
+    crowd.stung(cat, 5, 1, 0);
+    const away = [6, 10].map((seconds) => {
+      crowd.step(seconds, [], true);
+      return hypot2(poses.x[cat]! - from[0], poses.z[cat]! - from[1]);
+    });
+    expect(away[0], "metres off after a second").toBeGreaterThan(1.5);
+    expect(away[1], "metres off after five").toBeLessThan(0.1);
   });
 
   it("when it is a player, then the ball stops at him on every machine, and at the host the first of the day fells him and the next staggers him", () => {
@@ -175,7 +234,7 @@ describe("given somebody in the way of a golf ball in the park", () => {
     expect(hits.meet(ray, 0.5, GOLFER), "short of him").toBe(Infinity);
   });
 
-  it("when a player hit it, then it does to a grown-up what a resident's does and the law is told whose it was, and it goes past a child and over an empty lawn", () => {
+  it("when a player hit it, then it does to a grown-up what a resident's does and the law is told whose it was, and it goes over an empty lawn", () => {
     const grown = inTheWay(40);
     for (let ball = 0; ball < 2; ball++) {
       grown.crowd.poses.shown[0] = 1;
@@ -184,7 +243,6 @@ describe("given somebody in the way of a golf ball in the park", () => {
     expect(grown.hits.meet(grown.ray, 2, GOLFER), "a resident's").toBeCloseTo(1, 1);
     expect(grown.told.join(", "), "what the law hears").toBe("3 fells, 3 stings");
     const child = inTheWay(ADULT_AGE - 1);
-    expect(child.hits.meet(child.ray, 2, playerOwner(3)), "past a child").toBe(Infinity);
     child.crowd.poses.shown[0] = 0;
     child.ray.dirY = -1;
     expect(child.hits.meet(child.ray, 2, playerOwner(3)), "into the lawn").toBe(Infinity);

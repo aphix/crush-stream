@@ -355,6 +355,9 @@ export const NEWS_KINDS = {
   golfHit: { about: "a golf ball off the roofs hit somebody", words: "hit somebody near {place} with a golf ball, and blames the wind", fame: 3, tone: "bad" },
   cutPower: { about: "a player knocked over the pole that carries a block's power", words: "knocked out the lights near {place}", fame: 5, tone: "funny" },
   golfHead: { about: "a golf ball off the roofs knocked a player over", words: "knocked somebody over near {place} with a golf ball to the head, and blames the wind", fame: 4, tone: "funny" },
+  golfPeace: { about: "a golf ball off the roofs knocked over a player the police were after", words: "helped the police near {place} with a golf ball to somebody's head", fame: 4, tone: "funny" },
+  golfChild: { about: "a golf ball off the roofs bounced into a child", words: "hit a kid near {place} with a golf ball, and blames the wind", fame: 4, tone: "bad" },
+  golfPet: { about: "a golf ball off the roofs bounced into a cat or a dog", words: "hit somebody's pet near {place} with a golf ball, and blames the wind", fame: 3, tone: "bad" },
   // Made up about somebody after a quarrel (`society-gossip.ts`)
   cheats: { about: "said to cheat at cards", words: "cheats at cards", fame: 4, tone: "bad" },
   owesMoney: { about: "said to owe money", words: "owes money all over town", fame: 4, tone: "bad" },

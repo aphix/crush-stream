@@ -53,6 +53,8 @@ describe("given a share state with every kind of field set", () => {
       hatch: 0.4,
       rim: 0.6,
       minds: false,
+      compass: false,
+      cfriends: true,
       squash: KNOB_RANGES.squash.min,
       buckle: 0.9,
       loop: false,

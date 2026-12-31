@@ -6,7 +6,7 @@ import { timeTierWork } from "../kernel/tier-work.ts";
 import { glRendererOf } from "../present/game-renderer.ts";
 import { PISTON_DEFAULTS, PISTON_IDS } from "../scenes/piston-rig.ts";
 import { RAM_DEFAULTS } from "../scenes/door-rig.ts";
-import { INITIAL_HUD, KNOB_RANGES } from "../hud/hud-store.ts";
+import { INITIAL_HUD, KNOB_RANGES, type CityLook } from "../hud/hud-store.ts";
 import { SETTING_IDS, type SettingId } from "../hud/settings-changes.ts";
 import { armKill, carClass, HANDLING, killClass } from "../vehicle/vehicle-classes.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
@@ -366,6 +366,12 @@ export abstract class EngineInput extends EngineRigs {
   /** The HUD's Minds: true or false pins Needle's thoughts on or off, null is Auto (`mindsAuto`). */
   setMinds(value: boolean | null): void {
     this.minds = value;
+    this.emitHud();
+  }
+
+  /** One of the settings of the open world's compass. */
+  setCityLook(look: Partial<CityLook>): void {
+    Object.assign(this.cityLook, look);
     this.emitHud();
   }
 
@@ -786,6 +792,10 @@ export abstract class EngineInput extends EngineRigs {
         break;
       case "minds":
         this.setMinds(D.minds);
+        break;
+      case "compass":
+      case "compassFriends":
+        this.setCityLook({ [id]: D[id] });
         break;
       case "materials":
         this.setMaterialStrength(D.materialStrength);

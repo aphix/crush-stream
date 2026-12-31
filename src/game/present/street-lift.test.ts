@@ -118,7 +118,7 @@ describe("given a litter bin that stands on the sidewalk, its foot on the ground
   /** The bin drawn with its foot at `base`, turned `q`: how much higher (m) than that it is. */
   function raisedBy(base: THREE.Vector3, q: THREE.Quaternion): number {
     const tumble = new PropTumble([bin], plainMaterials(new THREE.MeshBasicMaterial()), () => {});
-    tumble.floor = floor;
+    tumble.standOn(floor);
     tumble.place(0, base, q);
     return tumble["meshes"][0]![0]!.instanceMatrix.array[13]! - base.y;
   }
@@ -134,6 +134,25 @@ describe("given a litter bin that stands on the sidewalk, its foot on the ground
     expect(raisedBy(new THREE.Vector3(ON.slab, depth / 2, -height / 2), LYING), "on the sidewalk").toBeCloseTo(SLAB, 4);
     expect(raisedBy(new THREE.Vector3(ON.road, depth / 2, -height / 2), LYING), "on the road").toBeLessThan(SLAB / 2);
     expect(raisedBy(new THREE.Vector3(ON.slab, 1, 0), LYING), "a metre up").toBe(0);
+  });
+});
+
+describe("given a bicycle at its rack on the sidewalk", () => {
+  it("when it stands there, and as it is knocked, then its wheels are on the slab, not in it; a bolted bin's foot stays in", () => {
+    const at = (prefab: Placed["prefab"], x: number): Placed => ({ prefab, x, y: 0, z: 0, yaw: 0, sx: 1, sy: 1, sz: 1 });
+    /** How high the foot of a `prefab` at `x` is drawn (m): on its spot, and at the knock. */
+    const footOf = (prefab: Placed["prefab"], x: number): { stands: number; knocked: number } => {
+      const tumble = new PropTumble([at(prefab, x)], plainMaterials(new THREE.MeshBasicMaterial()), () => {});
+      const foot = (): number => tumble["meshes"][0]![0]!.instanceMatrix.array[13]!;
+      tumble.standOn(floor);
+      const stands = foot();
+      tumble.place(0, new THREE.Vector3(x, 0, 0), new THREE.Quaternion());
+      return { stands, knocked: foot() };
+    };
+    const bicycle = footOf(PREFAB.bikeRack, ON.slab);
+    expect(bicycle.stands, "it stands").toBeCloseTo(SLAB, 4);
+    expect(bicycle.knocked, "at the knock").toBeCloseTo(SLAB, 4);
+    expect(footOf(PREFAB.litterBin, ON.slab).stands, "control: a bin").toBe(0);
   });
 });
 
