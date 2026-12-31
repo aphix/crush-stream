@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
+import { WEATHER_CHOICES } from "../../world/openworld/weather.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { dayOf, tickAt } from "./civilian-clock.ts";
 import { DECISION_HZ, HISTORY_FIELD, HISTORY_FIELDS, LOG_LINES, NEED, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
@@ -9,7 +10,9 @@ import { CivilianCrowd } from "./civilian-crowd.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { CivilianRemote } from "./civilian-remote.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
+import { computeTick } from "./civilian-tick.ts";
 import { lampsTick, playTicks } from "./society-catch.ts";
+import { rainsAt } from "./society-rain.ts";
 import { createCityState } from "./society.ts";
 
 const SEED = 5;
@@ -33,6 +36,28 @@ describe("given two children who begin a game an hour before the street lamps co
       expect(playTicks(state, begins, unit, true), "too late").toBeGreaterThan(TICKS_PER_GAME_HOUR);
     }
   });
+});
+
+describe("given a grown-up who has just begun to tell a child of hers off at the court", () => {
+  it("when rain begins two seconds into it, then she goes on to the end, and they set out for home together", () => {
+    const state = createCityState(SEED, map, 300);
+    let tick = 0;
+    computeTick(state, tick);
+    state.weather = WEATHER_CHOICES.indexOf("clear");
+    while (doing(state, PURPOSE.tellOff).length === 0 && tick < 10 * TICKS_PER_GAME_DAY) computeTick(state, ++tick);
+    const grownUp = doing(state, PURPOSE.tellOff)[0]!;
+    const home = intAt(state, grownUp, RESIDENT_INT.home);
+    const child = doing(state, PURPOSE.toldOff).find((other) => intAt(state, other, RESIDENT_INT.home) === home)!;
+    const ends = intAt(state, grownUp, RESIDENT_INT.nextDecisionTick);
+    for (const until = tick + 2 * DECISION_HZ; tick < until; ) computeTick(state, ++tick);
+    state.weather = WEATHER_CHOICES.indexOf("rain");
+    while (tick < ends - 1) computeTick(state, ++tick);
+    expect(rainsAt(state, tick), "control: it rains").toBe(true);
+    expect([intAt(state, grownUp, RESIDENT_INT.legPurpose), intAt(state, child, RESIDENT_INT.legPurpose)], "what they are about to the last").toEqual([PURPOSE.tellOff, PURPOSE.toldOff]);
+    for (const until = tick + 3; tick < until; ) computeTick(state, ++tick);
+    for (const person of [grownUp, child]) expect(intAt(state, person, RESIDENT_INT.place), "where they go").toBe(home);
+    expect(Math.abs(intAt(state, grownUp, RESIDENT_INT.departTick) - intAt(state, child, RESIDENT_INT.departTick)), "ticks between their setting out").toBeLessThanOrEqual(1);
+  }, 120_000);
 });
 
 describe("given a city's first evening on which somebody comes for a child who plays on after dark", () => {

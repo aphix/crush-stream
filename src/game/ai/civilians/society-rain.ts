@@ -117,7 +117,8 @@ export function callIn(state: CityState, tick: number): void {
     const base = resident * RESIDENT_INT_STRIDE;
     if (ints[base + RESIDENT_INT.alive] === 0 || ints[base + RESIDENT_INT.arriveTick]! > tick || !isOutInIt(state, resident)) continue;
     const plays = ints[base + RESIDENT_INT.groupKind] === GROUP.catch;
-    if (plays && !isGameOver) continue;
+    // A child who is being fetched goes home with whoever has come for it, not each at a moment of its own.
+    if ((plays && !isGameOver) || ints[base + RESIDENT_INT.groupKind] === GROUP.fetched) continue;
     const soon = tick + (plays ? GAME_OVER_TICKS : 1 + (resident % IN_WITHIN_TICKS));
     if (ints[base + RESIDENT_INT.nextDecisionTick]! <= Math.max(soon, tick + IN_WITHIN_TICKS)) continue;
     ints[base + RESIDENT_INT.nextDecisionTick] = soon;
