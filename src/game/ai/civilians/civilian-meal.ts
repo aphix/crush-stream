@@ -79,7 +79,7 @@ export function toGoOf(state: CityState, resident: number, venue: number): numbe
 const FROM_THE_GRILL: Menu = [[HELD.hotDog, 0.45], [HELD.burger, 1]];
 const FROM_THE_COOLER: Menu = [[HELD.bottle, 0.35], [HELD.can, 0.7], [HELD.soda, 1]];
 /** So long after she is served she has eaten, and so long after that her drink is gone. */
-export const PARTY_FOOD_TICKS = 35 * TICKS_PER_GAME_MINUTE;
+export const PARTY_FOOD_TICKS = 32 * TICKS_PER_GAME_MINUTE;
 const PARTY_DRINK_TICKS = 70 * TICKS_PER_GAME_MINUTE;
 
 /** What `resident` has in her hand at the block party, `since` ticks after she took it off a table. */

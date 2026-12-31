@@ -14,7 +14,7 @@ const GUEST_SHARE = 0.7;
 /** They come one after another over this long from its beginning, and nobody sets out who would come this much later than she meant to or for less than the least stay. */
 const COMING_TICKS = TICKS_PER_GAME_HOUR;
 const LATE_TICKS = TICKS_PER_GAME_HOUR;
-const LEAST_TICKS = 40 * TICKS_PER_GAME_MINUTE;
+const LEAST_TICKS = 50 * TICKS_PER_GAME_MINUTE;
 /** An outing begun earlier than this before it is over in time. */
 const NEAR_TICKS = 6 * TICKS_PER_GAME_HOUR;
 /** She allows this long at most for red lights: with all of them green she would stand in an empty street for as long. */
