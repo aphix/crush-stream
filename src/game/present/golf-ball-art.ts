@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { MAT } from "../kernel/material-ids.ts";
 import { hypot3 } from "../kernel/physics-core.js";
 import { tagMaterial } from "../vehicle/material-class.ts";
+import { LooseMesh } from "./loose-mesh.ts";
 
 /** What is drawn of the golf balls: each one's place, its speed and what it does (0: there is none, 1: it flies), those on the mats (x, y, z each) and how many there are in all. */
 type BallsInPlay = {
@@ -60,7 +61,7 @@ const _m = new THREE.Matrix4();
 
 /** The golf balls over the city, in one draw: a ball each, and a streak behind those that fly; and in another the panes they cracked, while there are any. */
 export class GolfBallArt {
-  readonly mesh: THREE.InstancedMesh;
+  readonly mesh: LooseMesh;
   readonly panes: THREE.InstancedMesh;
 
   constructor(balls: number, tees: number, cracks: number) {
@@ -69,7 +70,7 @@ export class GolfBallArt {
     this.panes.frustumCulled = false;
     this.panes.visible = false;
     const material = tagMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x555555, roughness: 0.5 }), MAT.GENERIC);
-    this.mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), material, 2 * balls + tees);
+    this.mesh = new LooseMesh(new THREE.IcosahedronGeometry(1, 1), material, 2 * balls + tees);
     this.mesh.name = "golf-balls";
     // They are all over the city: a box round them would be stale each frame.
     this.mesh.frustumCulled = false;

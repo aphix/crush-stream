@@ -7,6 +7,7 @@ import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { HELD, HELD_COUNT } from "../world/openworld/held-items.ts";
 import { STREET_KIT } from "../world/street-kit.ts";
 import { bagel, burger, fork, fries, groceries, hotDog, meal, PAPER, plate, sandwich, slice, wrapper } from "./food-art.ts";
+import { LooseMesh } from "./loose-mesh.ts";
 import { box, cyl, painted, type Piece } from "./prefab-pieces.ts";
 import { streetKitPieces } from "./prefabs-street.ts";
 import { gunModel } from "./weapon-models.ts";
@@ -294,7 +295,7 @@ const passed = (): void => {};
  */
 export class HeldArt {
   readonly group = new THREE.Group();
-  private readonly meshes: (THREE.InstancedMesh | null)[] = Array.from({ length: SHAPE_COUNT }, () => null);
+  private readonly meshes: (LooseMesh | null)[] = Array.from({ length: SHAPE_COUNT }, () => null);
   private readonly counts = new Uint16Array(SHAPE_COUNT);
   private readonly material = heldMaterial();
   /** A lit screen is as bright at night as by day. */
@@ -384,8 +385,8 @@ export class HeldArt {
     return out;
   }
 
-  private make(id: number): THREE.InstancedMesh {
-    const mesh = new THREE.InstancedMesh(heldGeometry(id), id === HELD.screen ? this.lit : this.material, MOST_OF_A_KIND);
+  private make(id: number): LooseMesh {
+    const mesh = new LooseMesh(heldGeometry(id), id === HELD.screen ? this.lit : this.material, MOST_OF_A_KIND);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.count = 0;
     mesh.frustumCulled = false;
