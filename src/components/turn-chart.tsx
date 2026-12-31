@@ -12,9 +12,10 @@ const TIGHT = 2;
 
 /** An arrow's size in its own box, and how far it turns (degrees) and how wide (units) for a hairpin (0) and for each grade. */
 const BOX = 24;
+const WIDTH = 18;
 const FOOT = 22;
 const STEM = 6;
-const TAIL = 3;
+const TAIL = 5;
 const BARB = 5;
 const BARB_ANGLE = (140 * Math.PI) / 180;
 const SWEEP = [180, 125, 95, 72, 52, 36, 22] as const;
@@ -31,16 +32,16 @@ function arrowPath(at: number): string {
   return `M0 ${FOOT}V${top}A${round} ${round} 0 0 1 ${bend.x.toFixed(1)} ${bend.y.toFixed(1)}L${tip.x.toFixed(1)} ${tip.y.toFixed(1)}M${barb(BARB_ANGLE)}L${tip.x.toFixed(1)} ${tip.y.toFixed(1)}L${barb(-BARB_ANGLE)}`;
 }
 const ARROWS = SWEEP.map((_, at) => arrowPath(at));
-/** How far right each arrow is moved so its middle is its box's. */
-const SHIFT = SWEEP.map((sweep, at) => (BOX - ROUND[at]! * (1 - Math.cos((sweep * Math.PI) / 180))) / 2);
+/** How far right each arrow is moved so its middle is its box's (`WIDTH` wide). */
+const SHIFT = SWEEP.map((sweep, at) => (WIDTH - ROUND[at]! * (1 - Math.cos((sweep * Math.PI) / 180))) / 2);
 
 function Arrow({ bend, isLeft }: { bend: Bend; isLeft: boolean }) {
   const at = bend.isHairpin ? 0 : bend.grade;
   return (
-    <svg viewBox={`0 0 ${BOX} ${BOX}`} className={cn("size-[2em] shrink-0 fill-none", isLeft && "-scale-x-100")} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <svg viewBox={`0 0 ${WIDTH} ${BOX}`} className={cn("h-[2em] w-[1.5em] shrink-0 overflow-visible fill-none", isLeft && "-scale-x-100")} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <g transform={`translate(${SHIFT[at]!.toFixed(1)} 0)`}>
-        <path d={ARROWS[at]} stroke="rgb(0 0 0 / 0.6)" strokeWidth={6} />
-        <path d={ARROWS[at]} stroke="currentColor" strokeWidth={3} />
+        <path d={ARROWS[at]} stroke="rgb(0 0 0 / 0.6)" strokeWidth={5.5} />
+        <path d={ARROWS[at]} stroke="currentColor" strokeWidth={2.5} />
       </g>
     </svg>
   );
@@ -76,13 +77,13 @@ export function TurnChart({ race, className }: { race: RaceHud; className?: stri
           <li
             key={i}
             aria-label={`${isLeft ? "Left" : "Right"} ${bend.isHairpin ? "hairpin " : ""}${bend.grade}, ${far}`}
-            className={cn("flex items-center gap-1 transition-[font-size,opacity] duration-[var(--motion-fast)]", place === 0 ? "text-2xl pointer-coarse:text-lg" : "text-base opacity-80 pointer-coarse:text-sm", place === 2 && "phone-landscape:hidden portrait:pointer-coarse:hidden")}
+            className={cn("flex items-center gap-1 transition-[font-size,opacity] duration-[var(--motion-fast)]", place === 0 ? "text-[clamp(1.5rem,1.5vw,2.5rem)] pointer-coarse:text-lg" : "text-[clamp(1rem,1.1vw,1.75rem)] opacity-80 pointer-coarse:text-sm", place === 2 && "phone-landscape:hidden portrait:pointer-coarse:hidden")}
           >
             <span className={cn("flex items-center gap-1", bend.grade <= TIGHT && "text-signal-amber")}>
               <Arrow bend={bend} isLeft={isLeft} />
               {bend.grade}
             </span>
-            <span className="min-w-[4ch] text-xs font-medium">{far}</span>
+            <span className="min-w-[4ch] text-[max(0.75rem,0.6em)] font-medium">{far}</span>
           </li>
         );
       })}

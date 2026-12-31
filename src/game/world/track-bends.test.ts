@@ -24,13 +24,13 @@ describe("given every course's turns as they are called", () => {
     const misses = new Misses();
     for (const { id, bends, length } of courses.values()) {
       expect(bends.length, `${id} has turns`).toBeGreaterThan(0);
-      bends.forEach((bend, i) => {
+      for (const [i, bend] of bends.entries()) {
         const long = around(length, bend.to - bend.from);
         if (bend.isHairpin && bend.grade > 2) misses.note(`${id} ${i}: hairpin ${bend.grade}`);
         if (around(length, bend.tightest - bend.from) >= long) misses.note(`${id} ${i}: tightest outside it`);
         const next = bends[(i + 1) % bends.length]!;
         if (next !== bend && around(length, next.from - bend.from) < long - 1e-6) misses.note(`${id} ${i}: runs into the next`);
-      });
+      }
     }
     expect(misses.count, misses.report("calls out of place")).toBe(0);
   });
