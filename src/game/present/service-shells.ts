@@ -10,6 +10,7 @@ import type { HungBody, SirenLamps } from "../vehicle/car-core.ts";
 import { GARAGE_DOOR } from "../world/openworld/garage-bay.ts";
 import { CANVAS_WHITE, canvasTexture } from "./lab-art.ts";
 import { CAR_STYLES } from "../vehicle/car-variants.ts";
+import { type DoorName, doorName, drawSign, SIGN, type Sign, SIGNS } from "./door-names.ts";
 import { MINT, STRAWBERRY } from "./food-art.ts";
 import { solidsOf } from "./piece-solids.ts";
 import { box, cyl, painted, type Piece } from "./prefab-pieces.ts";
@@ -47,6 +48,8 @@ const ICE_CREAM_SHELL = 3;
 const TOW_SHELL = 4;
 const REPO_SHELL = 5;
 const AMBULANCE_SHELL = 6;
+/** Whose name is on the front doors, by body. */
+const SHELL_SIGNS: Readonly<Partial<Record<number, Sign>>> = { [SWEEPER_SHELL]: SIGNS.sweeper, [ICE_CREAM_SHELL]: SIGNS.iceCream, [TOW_SHELL]: SIGNS.tow, [REPO_SHELL]: SIGNS.repo };
 
 /** A body `half` m either side of `middle` (m, the car's own if not said) with the side outline `points` (z forward, y up). */
 function hull(points: readonly (readonly [number, number])[], colour: number, material: MaterialId, half = HALF_WIDTH, middle = 0): Piece {
@@ -413,21 +416,13 @@ function halvesOf(body: THREE.BufferGeometry): { panels: THREE.BufferGeometry; t
   return { panels: over(panels), trim: over(trim) };
 }
 
-/** The name on the doors of the tow truck, the street sweeper and the ice cream truck: a plate this big (m), this far out from the car's middle, before the door's curve. */
-const NAME_PLATE = { wide: 0.78, high: 0.26, out: 0.775, y: 0.8, z: 0.1 } as const;
-
-function namePlate(ground: string, name: string, trade: string): THREE.MeshStandardMaterial {
-  const map = canvasTexture(384, 128, (ctx) => {
-    ctx.fillStyle = ground;
-    ctx.fillRect(0, 0, 384, 128);
-    ctx.fillStyle = CANVAS_WHITE;
-    ctx.textAlign = "center";
-    ctx.font = "bold 52px sans-serif";
-    ctx.fillText(name, 192, 54, 360);
-    ctx.font = "bold 34px sans-serif";
-    ctx.fillText(trade, 192, 104, 360);
-  });
-  return tagMaterial(new THREE.MeshStandardMaterial({ map, roughness: 0.55, metalness: 0.1 }), MAT.PAINTED_METAL);
+/** The ice cream truck's name on the street side of its box, where there is no hatch. */
+function boxName(): THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial> {
+  const map = canvasTexture(SIGN.wide, SIGN.high, (ctx) => drawSign(ctx, SIGNS.iceCream));
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(1.48, 0.49), tagMaterial(new THREE.MeshStandardMaterial({ map, roughness: 0.55, metalness: 0.1 }), MAT.PAINTED_METAL));
+  plate.position.set(HALF_WIDTH + 0.02, 1.6, -1.52);
+  plate.rotation.y = Math.PI / 2;
+  return plate;
 }
 
 /** The tow truck's two lamps on its rack: left and right in turn, this many times a second. */
@@ -485,7 +480,7 @@ const LENS_VERTICES = 36;
 const SWING_STEP = 0.1;
 
 /** The bodies that make a pickup the bus, another the rubbish truck, the street sweeper, the ice cream truck or the tow truck, by their place in `ServiceCars.carOf`, and last the ambulance: two meshes each, the panels in the cars' own paint and the trim, hung on the car it is now, bent with the bed's cage once the car is crashed. */
-export class ServiceShells {
+export class ServiceShells<Car extends Shelled = Shelled> {
   /** The bodies on no car wait here, hidden. In the scene from the start, so its warm-up builds their shaders: WebGPU built them in the frame of the first bus, 160 ms. */
   readonly waiting = new THREE.Group();
   private readonly material = tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.1 }), MAT.PAINTED_METAL);
@@ -496,7 +491,7 @@ export class ServiceShells {
   private readonly bent: boolean[] = [];
   /** By service, what is solid of its body, the car that has it on, and the cage its solids last bent with. */
   private readonly hung: readonly (HungBody & { version: number })[];
-  private readonly wornBy: (Shelled | null)[] = [];
+  private readonly wornBy: (Car | null)[] = [];
   private readonly bentTo: number[] = [];
   private readonly lampGlow = tagMaterial(new THREE.MeshStandardMaterial({ color: BEACON, emissive: BEACON, emissiveIntensity: 2 }), MAT.PLASTIC);
   private readonly lamps: readonly THREE.Mesh[];
@@ -509,11 +504,14 @@ export class ServiceShells {
   /** How far (rad) the ambulance's back doors stand open, and the clock when they last moved. */
   private doors = 0;
   private swungAt = 0;
-  /** The ambulance's lettering, and the left doors' names; none where there is no page to draw them on. */
+  /** The ambulance's lettering, and the name on the ice cream truck's box; none where there is no page to draw them on. */
   private words: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | null = null;
-  private readonly plates: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>[] = [];
+  private plate: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial> | null = null;
+  private readonly nameDoors: ((car: Car, name: DoorName, isOn: boolean) => void) | null;
 
-  constructor() {
+  /** `nameDoors` paints a service's name on its car's front doors, or takes it off. */
+  constructor(nameDoors: ((car: Car, name: DoorName, isOn: boolean) => void) | null = null) {
+    this.nameDoors = nameDoors;
     const rescue = ambulanceBody();
     const doors = [ambulanceDoor(1), ambulanceDoor(-1)] as const;
     const rescueSolid = solidOf([...rescue, ...doors[0], ...doors[1]], rescue.length);
@@ -576,31 +574,12 @@ export class ServiceShells {
     ambulanceShell.add(words);
     this.words = words;
     this.bends[AMBULANCE_SHELL]!.push(bendsOf(lettering.geometry, lettering.leaves));
-    this.nameOn(TOW_SHELL, namePlate("#1f4f8f", "MOORE", "AUTO BODY · TOWING"));
-    this.nameOn(REPO_SHELL, namePlate("#5b2145", "RITA REPO", "PARK RIGHT OR PAY ME"));
-    this.nameOn(SWEEPER_SHELL, namePlate("#2b2f33", "CITY STREETS", "SWEEPER · KEEP BACK"));
-    // On the street side of the box too, where there is no hatch.
-    const big = this.nameOn(ICE_CREAM_SHELL, namePlate("#d9506a", "ICE CREAM", "CONES · 2 SCOOPS")).clone();
-    big.scale.setScalar(1.9);
-    big.position.set(HALF_WIDTH + 0.02, 1.6, -1.52);
-    big.rotation.y = Math.PI / 2;
-    this.shells[ICE_CREAM_SHELL]!.add(big);
-  }
-
-  private nameOn(service: number, material: THREE.MeshStandardMaterial): THREE.Mesh {
-    const plate = new THREE.Mesh(new THREE.PlaneGeometry(NAME_PLATE.wide, NAME_PLATE.high), material);
-    this.plates.push(plate);
-    for (const side of [-1, 1]) {
-      const name = side < 0 ? plate : plate.clone();
-      name.rotation.y = (side * Math.PI) / 2;
-      name.position.set(side * NAME_PLATE.out, NAME_PLATE.y, NAME_PLATE.z);
-      this.shells[service]!.add(name);
-    }
-    return plate;
+    this.plate = boxName();
+    this.shells[ICE_CREAM_SHELL]!.add(this.plate);
   }
 
   /** Once a frame: each body on its car (`carOf`, by service), or on none; `seconds` on any clock flash the tow truck's lamps and the sweeper's beacon. `ambulance`: the car that is one, its back doors open while it is `loading`. */
-  update(cars: readonly Shelled[], carOf: Int32Array, seconds = 0, ambulance = NO_CAR, loading = false): void {
+  update(cars: readonly Car[], carOf: Int32Array, seconds = 0, ambulance = NO_CAR, loading = false): void {
     const lit = Math.floor(seconds * FLASHES_PER_S * 2) % 2;
     for (let lamp = 0; lamp < this.lamps.length; lamp++) this.lamps[lamp]!.visible = lamp % 2 === lit;
     this.beacon.visible = lit === 0;
@@ -635,12 +614,17 @@ export class ServiceShells {
   }
 
   /** Service `service`'s body is solid on `car`, and no more on the one that had it. */
-  private wear(service: number, car: Shelled | null): void {
+  private wear(service: number, car: Car | null): void {
     const was = this.wornBy[service]!;
     if (was === car) return;
     if (was !== null && was.hungBody === this.hung[service]) was.hungBody = null;
     if (car !== null) car.hungBody = this.hung[service]!;
     this.wornBy[service] = car;
+    const sign = SHELL_SIGNS[service];
+    const name = sign === undefined || this.nameDoors === null ? null : doorName(sign);
+    if (name === null) return;
+    if (was !== null) this.nameDoors!(was, name, false);
+    if (car !== null) this.nameDoors!(car, name, true);
   }
 
   /** The ambulance's lamps burn as its car's siren has them, and are the lamps that siren's light comes from. */
@@ -697,7 +681,7 @@ export class ServiceShells {
     }
     this.lamps[0]!.geometry.dispose();
     this.lampGlow.dispose();
-    for (const { geometry, material } of [...this.flashes, ...this.plates, ...(this.words === null ? [] : [this.words])]) {
+    for (const { geometry, material } of [...this.flashes, ...(this.plate === null ? [] : [this.plate]), ...(this.words === null ? [] : [this.words])]) {
       geometry.dispose();
       material.map?.dispose();
       material.dispose();

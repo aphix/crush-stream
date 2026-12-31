@@ -47,7 +47,7 @@ function sprayedFlank() {
   const patch = withNoneDefined(fragmentShader.slice(fragmentShader.indexOf("uniform vec3 sprayMin"), fragmentShader.indexOf("void main() {")));
   const read = (_map: GlslValue, uv: GlslValue): GlslValue => picture(lanes(uv));
   const run = glslProgram(`${patch}\nvoid main() { vec4 seen = sprayTexel(); }`, { texture2D: read, textureLod: read, textureSize: () => [w, h], dFdx: () => [span, 0, 0], dFdy: () => [0, span, 0] });
-  const handed = { sprayMap: 0, vSprayRow: 0, vSprayN: [-1, 0, 0], sprayRows: 1, sprayMin: uniforms.sprayMin!.value.toArray(), spraySpan: uniforms.spraySpan!.value.toArray(), sprayFaces: uniforms.sprayFaces!.value.map((face: THREE.Vector4) => face.toArray()) };
+  const handed = { sprayMap: 0, vSprayRow: 0, vSprayN: [-1, 0, 0], sprayRows: 1, sprayWindow: uniforms.sprayWindow!.value.toArray(), sprayMin: uniforms.sprayMin!.value.toArray(), spraySpan: uniforms.spraySpan!.value.toArray(), sprayFaces: uniforms.sprayFaces!.value.map((face: THREE.Vector4) => face.toArray()) };
 
   const node = new MeshStandardNodeMaterial();
   applyNodePatches(material, node);

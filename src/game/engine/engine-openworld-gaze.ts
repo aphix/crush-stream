@@ -10,6 +10,7 @@ import { FIGURE_TIME } from "../present/dummy-jiggle.ts";
 import { activeGround } from "../world/ground.ts";
 import { PLACE_KIND, type OpenWorldMap } from "../world/openworld/walk-graph.ts";
 import { TORSO_ABOVE_FEET } from "./body-follow.ts";
+import type { DrawnPeople } from "./drawn-met.ts";
 import type { OpenWorldBodies } from "./openworld-bodies.ts";
 
 /** A wall hit turns heads from this closing speed (m/s) and draws full interest from `CRASH_FULL_SPEED` (tuned by feel: under the brain's 8 m/s wreck, as a look costs less than an alarm). */
@@ -30,7 +31,7 @@ type GazePorts = {
 };
 
 /** A crowd art of its own (the foot cops', the medics'): it turns heads where its `gaze` says. */
-type FollowedArt = {
+type FollowedArt = DrawnPeople & {
   gaze?: HeadTurns | null;
   /** `held`: 1 for each of its rows a body stands for, whom it does not draw. */
   update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number, held: Uint8Array | null): void;
@@ -39,7 +40,8 @@ type FollowedArt = {
 
 /** `art` with a gaze of its own on the crowd's senses, turned on the poses it draws the frame it draws them. */
 class FollowingArt {
-  private readonly art: FollowedArt;
+  /** Its own, which draws them and knows where a ray meets one. */
+  readonly art: FollowedArt;
   private readonly gaze: CrowdGaze;
   private readonly senses: GazeSenses;
 
@@ -47,7 +49,10 @@ class FollowingArt {
     this.art = art;
     this.gaze = gaze;
     this.senses = senses;
+    if (art.meets !== undefined) this.meets = (poses, row, ray, reach, out) => art.meets!(poses, row, ray, reach, out);
   }
+
+  meets?: DrawnPeople["meets"];
 
   update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number, held: Uint8Array | null = null): void {
     this.gaze.update(poses, wallDt * FIGURE_TIME.walk, this.senses);

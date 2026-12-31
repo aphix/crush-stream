@@ -57,7 +57,7 @@ const _aim = new LookRay();
 const _ray = new LookRay();
 const _near = new LookRay();
 const _muzzle = { x: 0, y: 0, z: 0 };
-const _at: Placed = { x: 0, y: 0, z: 0, speed: 0, driven: true, slack: 0 };
+const _at: Placed = { x: 0, y: 0, z: 0, speed: 0, driven: true, slack: 0, person: -1 };
 const _named: Named = { kind: NAMED.nothing, id: 0, x: 0, y: 0, z: 0 };
 
 /** What the director resolves at the authority for an actor. */
@@ -66,7 +66,8 @@ type ActResolver = {
   punch(actor: number, x: number, feet: number, z: number, dirX: number, dirZ: number, blow: Blow, rise: number): boolean;
   /** The same on a guest's machine, for his own blow: nothing becomes of it but its sound. */
   feelBlow(actor: number, x: number, feet: number, z: number, dirX: number, dirZ: number, blow: Blow, rise: number): boolean;
-  shoot(actor: number, ray: LookRay, gun: Gun, range?: number): number;
+  /** `aimed`: the thing a guest saw this shot meet, as this machine has it now. */
+  shoot(actor: number, ray: LookRay, gun: Gun, range?: number, aimed?: Placed | null): number;
   /** How far (m) along `ray`, within `range`, the nearest wall, ground, person, dummy, car or prop is, or `range`; nothing is struck. `name`, when given, is filled with what that was (`NamedThings.name`). */
   meet(actor: number, ray: LookRay, range: number, name?: Named | null): number;
   /** The world point of named thing (`kind`, `id`) plus its hit offset as this machine has it now, into `out`; false when it is not there. */
@@ -298,7 +299,7 @@ export class OpenWorldActs {
     let far = 0;
     for (let ray = 0; ray < gun.rays; ray++) {
       this.scatter(actor, _near, gun.cone, _ray);
-      far = Math.max(far, this.resolver.shoot(actor, _ray, gun, range));
+      far = Math.max(far, this.resolver.shoot(actor, _ray, gun, range, aimedAtPoint ? at : null));
     }
     this.resolver.shotFired(actor);
     return hypot3(_near.eyeX - aim.eyeX, _near.eyeY - aim.eyeY, _near.eyeZ - aim.eyeZ) + far;

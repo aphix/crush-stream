@@ -8,9 +8,10 @@ import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { type CrowdSteps, DRAWN, DRAWN_AT, POSTURE } from "./snow-steps.ts";
 import { heightInto, PQ_SIZE, PQ_X, PQ_Y, PQ_Z } from "../world/surfaces.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
-import { animalFigures, animalBody, animalLegs, animalPlant, type AnimalFigures, COLOUR_FLOATS, GROUND_FLOATS, INSTANCE_FLOATS, LEG_SWING, LIE_FRONT_FOLD, LIE_HIND_FOLD, LIFT_FLOATS, MATRIX_FLOATS, NECK_FLOATS, neckTop, PAW_HEIGHT, STRETCH_LEAST, STRETCH_MOST, STANCE, STANCE_FLOATS, TURN_FLOATS } from "./animal-figure.ts";
+import { animalFigures, animalBody, animalLegs, animalPlant, type AnimalFigures, COLOUR_FLOATS, GROUND_FLOATS, INSTANCE_FLOATS, LEG_SWING, LIE_FRONT_FOLD, LIE_HIND_FOLD, LIFT_FLOATS, MATRIX_FLOATS, NECK_FLOATS, neckTop, PAW_HEIGHT, sitPitchOf, STRETCH_LEAST, STRETCH_MOST, STANCE, STANCE_FLOATS, TURN_FLOATS, turnAboutX } from "./animal-figure.ts";
 import { ANIMAL_SHAPES } from "./animal-shapes.ts";
-import type { DummyMesh } from "./ragdoll-mesh.ts";
+import type { DummyMesh, MeshHit } from "./ragdoll-mesh.ts";
+import { RIGS } from "./ragdoll-rigs.ts";
 import { FAR_DRAW, FEET_Y, SIGHT_RADIUS } from "./civilian-art-constants.ts";
 import type { CrowdSight } from "./civilian-art.ts";
 import type { DrawnFloor } from "./civilian-pose.ts";
@@ -57,6 +58,18 @@ const _size = new THREE.Vector3();
 const _origin = new THREE.Vector3();
 const _placed = new THREE.Matrix4();
 const _trunkDown = new THREE.Vector3();
+
+/** Where the legs begin among a body's parts (`Rig`), and the hind ones among them; and how far (0 to 1) down one sits or lies when they are folded under it. */
+const FRONT_LEGS_FROM = 2;
+const HIND_LEGS_FROM = 6;
+const HALF_DOWN = 0.5;
+const UP = new THREE.Vector3(0, 1, 0);
+/** `meets`' ray in the figure's frame, and in that of its turned and lowered body; the part asked, where it is met, and the feet's height. */
+const _meet = new THREE.Ray();
+const _body = new THREE.Ray();
+const _partBox = new THREE.Box3();
+const _metAt = new THREE.Vector3();
+const MEET_FEET = new Float32Array(1);
 /** The instance `write` places next: x, y, z, yaw, stride phase, gait, sit, lie, speed (m/s), how far its chest is down (rad), size to a grown one (its shape's own numbers, and the heights its paws and body are given, are a grown one's). Scratch the call reads, so no double is boxed to cross it (eight arguments boxed about 3 KB a frame for 32 animals). */
 const PLACE = new Float64Array(11);
 const AT = { x: 0, y: 1, z: 2, yaw: 3, phase: 4, gait: 5, sit: 6, lie: 7, speed: 8, size: 9, tilt: 10 } as const;
@@ -156,6 +169,8 @@ export class AnimalArt {
   private readonly tailShare: Float32Array;
   private readonly noseDown: Float32Array;
   private readonly tilt: Float32Array;
+  /** The dogs of the last `update`. */
+  private lastDogs: DogPlacing | null = null;
   /** The dogs whose rows are being drawn, null while the residents' are: none of those does anything (`DogPlacing.doing`). */
   private dogs: DogPlacing | null = null;
   private drawnByBody: Uint8Array | null = null;
@@ -251,6 +266,7 @@ export class AnimalArt {
     for (let at = 0; at < this.kinds.length; at++) this.kinds[at]!.drawn = 0;
     sight.probe.radius = SIGHT_RADIUS;
     this.dogs = null;
+    this.lastDogs = dogs;
     this.drawnByBody = drawn;
     this.drawRows(poses, 0, Math.min(poses.count, this.residents), sight);
     if (dogs !== null) {
@@ -267,6 +283,68 @@ export class AnimalArt {
     if (dogs === null) return;
     this.dogs = dogs;
     this.treadSnow(this.steps, dogs.poses, this.residents, Math.min(dogs.poses.count, this.unseenSeconds.length - this.residents), drawn);
+  }
+
+  /**
+   * Where `ray` (world, its direction a unit) first meets animal `row` of `poses` (the crowd's: the residents, then the dogs) within `reach` m, into `out`; false when it passes it. Its body's boxes (`RIGS`), turned
+   * and let down as it sits and lies (`animalPoint`), its legs stretched out along the ground when it lies; the hind ones of one that sits are left to its trunk, and ears and tail let the ray by.
+   */
+  meets(poses: CrowdPoses, row: number, ray: THREE.Ray, reach: number, out: MeshHit): boolean {
+    const species = poses.look[row]! >>> LOOK.speciesShift;
+    const shape = ANIMAL_SHAPES[species]!;
+    const scale = animalScale(species, poses.look[row]!, poses.age[row]!);
+    let sit = this.sit[row]!;
+    let lie = this.lie[row]!;
+    if (this.unseenSeconds[row]! >= HIDE_GRACE) {
+      const doing = row < this.residents || this.lastDogs === null ? DOING.nothing : this.lastDogs.doing[row - this.residents]!;
+      const posture = this.postureOf(poses, row, row, species, doing);
+      sit = posture === POSTURE.sits ? 1 : 0;
+      lie = posture === POSTURE.lies ? 1 : 0;
+    }
+    const yaw = poses.yaw[row]!;
+    MEET_FEET[0] = poses.feetY[row]!;
+    this.floor?.raise(poses.x, poses.z, row, MEET_FEET, 0);
+    // The ray in the figure's own frame and size.
+    _meet.origin.set(ray.origin.x - poses.x[row]!, ray.origin.y - MEET_FEET[0]!, ray.origin.z - poses.z[row]!).applyAxisAngle(UP, -yaw).divideScalar(scale);
+    _meet.direction.copy(ray.direction).applyAxisAngle(UP, -yaw).divideScalar(scale);
+    _body.copy(_meet);
+    _body.origin.y += lie * (shape.leg - shape.legHalf);
+    turnAboutX(_body.origin, sit * sitPitchOf(shape), shape.leg, shape.legZ);
+    turnAboutX(_body.direction, sit * sitPitchOf(shape), 0, 0);
+    const size = SIZE_OF_SPECIES[species]!;
+    const { parts } = RIGS[species]!;
+    out.slot = -1;
+    out.along = Infinity;
+    for (let k = 0; k < parts.length; k++) {
+      const isLeg = k >= FRONT_LEGS_FROM;
+      if (k >= HIND_LEGS_FROM && sit > HALF_DOWN) continue;
+      const { c, h } = parts[k]!;
+      _partBox.min.set(c[0] - h[0], c[1] - h[1], c[2] - h[2]).multiplyScalar(size);
+      _partBox.max.set(c[0] + h[0], c[1] + h[1], c[2] + h[2]).multiplyScalar(size);
+      if (isLeg && lie > HALF_DOWN) {
+        // What hung down from the hip lies out from it, forward or back.
+        const { min, max } = _partBox;
+        const nearHip = shape.leg - max.y;
+        const farFromHip = shape.leg - min.y;
+        const way = c[2] > 0 ? 1 : -1;
+        min.y = 0;
+        max.y = 2 * shape.legHalf;
+        min.z = way > 0 ? shape.legZ + nearHip : -shape.legZ - farFromHip;
+        max.z = way > 0 ? shape.legZ + farFromHip : -shape.legZ - nearHip;
+      }
+      const inFrame = isLeg ? _meet : _body;
+      if (inFrame.intersectBox(_partBox, _metAt) === null) continue;
+      const along = _metAt.distanceTo(inFrame.origin) * scale;
+      if (along > reach || along >= out.along) continue;
+      out.slot = row;
+      out.along = along;
+    }
+    if (out.slot < 0) return false;
+    ray.at(out.along, _metAt);
+    out.x = _metAt.x;
+    out.y = _metAt.y;
+    out.z = _metAt.z;
+    return true;
   }
 
   /** The paws of the first `count` rows of `poses`, whose state starts at `first`, seen or not. */
@@ -394,9 +472,9 @@ export class AnimalArt {
   }
 
   /** How animal `resident`, row `row` of `poses`, holds itself (`POSTURE`). Still: sitting, then after `LIE_AFTER_SECONDS` of rest (the crowd's `activityClock`) lying, unless a hand is on it, which it sits up for; moving, or at something (`DOING`): standing. */
-  private postureOf(poses: AnimalPoses, row: number, resident: number, species: number): number {
+  private postureOf(poses: AnimalPoses, row: number, resident: number, species: number, doing = this.doingOf(row)): number {
     if (poses.lying[row] === 1) return POSTURE.lies;
-    if (poses.speed[row]! >= ANIMAL_STILL_SPEED || this.doingOf(row) !== DOING.nothing) return POSTURE.stands;
+    if (poses.speed[row]! >= ANIMAL_STILL_SPEED || doing !== DOING.nothing) return POSTURE.stands;
     return this.clock >= this.petUntil[resident]! && poses.activityClock[row]! >= LIE_AFTER_SECONDS[species]! ? POSTURE.lies : POSTURE.sits;
   }
 

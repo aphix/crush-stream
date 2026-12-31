@@ -121,7 +121,7 @@ import { carriesWreck } from "../net/car-pose.ts";
 import { CarDamage } from "./car-damage.ts";
 import { trafficPaintCode, trafficPaintOf } from "../ai/openworld-traffic/traffic-look.ts";
 import { TrafficLightArt } from "../present/traffic-lights.ts";
-import { wearCarLook } from "../present/car-look.ts";
+import { nameDoors, wearCarLook } from "../present/car-look.ts";
 import { TrafficDress } from "./traffic-dress.ts";
 import { LitterArt } from "../present/litter-art.ts";
 import { RollerDoor, ServiceShells } from "../present/service-shells.ts";
@@ -1192,8 +1192,9 @@ export class CrashEngine extends EngineGarage {
         const desktop = this.deviceClass === "desktop";
         const nearSlots = desktop ? NEAR_SLOTS.desktop : NEAR_SLOTS.phone;
         const art = new CivilianArt(nearSlots, capacity, desktop ? DETAIL_SLOTS.desktop : DETAIL_SLOTS.phone, this.roomLights);
-        // Here a shot, a look and the hook find a drawn person by her chest: no ray skins her mesh for a hit nobody reads.
+        // Here a shot and the hook ask for one person (`CivilianArt.meets`): no other ray skins her mesh for a hit nobody reads.
         for (const mesh of art.dummies) mesh.raycast = () => {};
+        art.warmPicks();
         art.floor = this.drawnFloor;
         art.steps = new CrowdSteps(capacity, this.cine.marks, nearSlots);
         this.scene.add(art.group);
@@ -1420,9 +1421,9 @@ export class CrashEngine extends EngineGarage {
       makeServices: (litter, isLifted) => {
         const pieces = new LitterArt(litter, isLifted);
         // A second set of the bodies, and a third, are made when that many cars wear the same (one stolen and one at work).
-        const sets: ServiceShells[] = [];
+        const sets: ServiceShells<DeformableCar>[] = [];
         const addSet = (): void => {
-          const shells = new ServiceShells();
+          const shells = new ServiceShells<DeformableCar>(nameDoors);
           applyCarFinish(shells.waiting, finishForTier(this.cine.tier));
           this.scene.add(shells.waiting);
           sets.push(shells);
@@ -2283,7 +2284,7 @@ export class CrashEngine extends EngineGarage {
     const mesh = this.ragdolls.pickMesh;
     if (!mesh.layers.test(this.raycaster.layers)) return;
     this.raycaster.set(_p.set(ray.eyeX, ray.eyeY, ray.eyeZ), _n.set(ray.dirX, ray.dirY, ray.dirZ));
-    mesh.nearestHit(this.raycaster.ray, this.raycaster.near, range, actor === this.ownCar() ? WALKER_SLOT : this.openWorld.playerSlot(actor), out);
+    mesh.nearestHit(this.raycaster.ray, this.raycaster.near, range, actor === this.ownCar() ? WALKER_SLOT : this.openWorld.playerSlot(actor), out, this.openWorld.posedSlots());
   }
 
   /** Where actor `actor` stands on foot and how he moves: this machine's player from his walker as the ragdoll world's last step has him (`dollMotion`: the kept torso and velocity, nothing made), every other player as the host has him (`OpenWorldDirector.playerPlace`). */
