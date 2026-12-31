@@ -284,8 +284,9 @@ function payPost(car: DeformableCar, posts: PostField, slot: number, box: Contac
     box.vx = v.x + _n.x * hit;
     box.vz = v.z + _n.z * hit;
     strikeCar(car, box, dt, true, true, false, top);
-    if (!bodyHit.touching) {
+    if (!bodyHit.touching && bodyHit.depth > -Infinity) {
       // A rounded corner is still short of the face its footprint is in, and there is no next slice for it to arrive in.
+      // A lifted body with no point before the face (a monster truck's) has no depth to move it by: it pays the post's cost below.
       box.x -= _n.x * (bodyHit.depth - CORNER_BITE);
       box.z -= _n.z * (bodyHit.depth - CORNER_BITE);
       strikeCar(car, box, dt, true, true, false, top);
