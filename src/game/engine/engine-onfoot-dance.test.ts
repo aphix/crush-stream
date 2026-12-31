@@ -68,10 +68,12 @@ describe("given the player on foot before the cook at the grill", () => {
     const promised = state.parties.ifCalled(tickAt(world.city!.crowdSeconds))!;
     rig.press("KeyE");
     expect(rig.engine["onFoot"].hud()!.said?.line, "what she says").toMatch(/^Another one\? Sure! \w+day, [5-7] PM/);
-    rig.run(4);
+    rig.run(1);
+    expect(rig.engine["onFoot"].hud()!.act?.text, "the prompt a second later").toBe(`Talk to ${name}`);
+    rig.run(7);
     expect(state.parties.calledTick, "called").toBeGreaterThan(0);
     expect(state.parties.ofWeek(promised.from)?.from, "on the calendar").toBe(promised.from);
-    expect(rig.engine["onFoot"].hud()!.act?.text, "the prompt now").toBe(`Talk to ${name}`);
+    expect(rig.engine["onFoot"].hud()!.act?.text, "the prompt once the city knows").toBe(`Talk to ${name}`);
     said.mockRestore();
   });
 });

@@ -1837,6 +1837,27 @@
     }
   },
   {
+    "name": "event_partyCalled",
+    "description": "a player asked for another block party, and there will be one. Applied by ai/civilians/block-party.ts#call.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
     "name": "event_poleDown",
     "description": "the pole that carries a block's power came down. Applied by ai/civilians/civilian-events.ts#completeEvents.",
     "parameters": {
