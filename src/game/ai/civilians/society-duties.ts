@@ -17,6 +17,7 @@ import { areChildrenAlone, hasTimeBeforeShift, isInAt, isOlderPupil, letGoOfChil
 import { clearCues } from "./society-cues.ts";
 import { goHomeByTruck } from "./society-ice-cream.ts";
 import { keepDogWalk } from "./society-dog-walks.ts";
+import { partyLeaveTick, partyVisit } from "./society-block-party.ts";
 import { funeralChurch, funeralLeaveTick, funeralOverTick, graveLeaveTick, isFuneralDay, serviceLeaveTick } from "./society-funerals.ts";
 import { DROP_OFF_TICKS, FETCH_STAY_TICKS, fetchLeaveTick, SCHOOL_RUN_HOURS, schoolLeaveTick, schoolMorningTicks, schoolDrive, schoolOutTick } from "./society-school.ts";
 import { eatsFirst } from "./society-meals.ts";
@@ -315,6 +316,18 @@ function attendFuneral(state: CityState, resident: number, tick: number, current
   return true;
 }
 
+/** The block party `resident` means to go to and has to set out for now, with the small child she would leave alone at home; she stays as long as she meant to. */
+function attendParty(state: CityState, resident: number, tick: number, current: number): boolean {
+  if (tick < partyLeaveTick(state, resident, current, tick)) return false;
+  const { place, until } = partyVisit(state, resident, tick)!;
+  const child = childToTake(state, resident, place, PURPOSE.blockParty, tick);
+  if (child === NO_PLACE && mindsChildren(state, resident, tick)) return false;
+  if (!sendResidentTo(state, resident, tick, place, PURPOSE.blockParty, until - tick, withChild(state, resident, child, tick))) return false;
+  staysUntil(state, resident, until);
+  if (child !== NO_PLACE) bringAlong(state, resident, child, tick, PURPOSE.blockParty, intAt(state, resident, RESIDENT_INT.nextDecisionTick));
+  return true;
+}
+
 /** An older pupil at `current`, her school day over, whom a small one of the household has yet to come out to and somebody waits there for: she waits a tick, for the car that may take them all. */
 function waitForSmallOne(state: CityState, pupil: number, tick: number, current: number): boolean {
   const base = pupil * RESIDENT_INT_STRIDE;
@@ -337,6 +350,11 @@ function keepDuty(state: CityState, resident: number, tick: number, current: num
   if (attendFuneral(state, resident, tick, current) || waitForSmallOne(state, resident, tick, current)) return true;
   if (ageOf(state, resident, dayOf(tick, state.startHour)) < ALONE_AGE) minorDay(state, resident, tick, current);
   else if (!takeChargeHome(state, resident, tick, current) && !(intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.school && goHomeByTruck(state, resident, NO_PLACE, tick, bringAlong)) && !goToSchool(state, resident, tick, current) && !fetchFromSchool(state, resident, tick, current) && !keepDogWalk(state, resident, tick, current)) {
+    if (attendParty(state, resident, tick, current)) {
+      cutDwellForShift(state, resident, tick);
+      cutDwellForDuty(state, resident, tick);
+      return true;
+    }
     const morning = schoolMorningTicks(state, resident, tick, current);
     if (morning <= 0) return false;
     stayPut(state, resident, tick, current, morning, NEED.rest);

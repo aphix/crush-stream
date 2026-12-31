@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
+import { layOutLots } from "../../world/openworld/openworld-lots.ts";
+import { PARTY_PLACES } from "./civilian-cast.ts";
+import { DAYS_PER_WEEK, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { runTicks } from "./civilian-run.test-util.ts";
+import type { CityState } from "./civilian-state.ts";
+import { createCityState } from "./society.ts";
+import { NO_SEAT } from "./society-seats.ts";
+
+const map = buildOpenWorldMap(layOutLots());
+const SEED = 0x575c1d;
+const MINUTE = TICKS_PER_GAME_MINUTE;
+const intAt = (state: CityState, resident: number, field: number): number => state.ints[resident * RESIDENT_INT_STRIDE + field]!;
+
+/** A city of `people` and its first party that is still to come. */
+function beforeParty(people: number) {
+  const state = createCityState(SEED, map, people);
+  let week = 0;
+  let party = state.parties.ofWeek(0);
+  while (party === null || party.from < 3 * TICKS_PER_GAME_HOUR) party = state.parties.ofWeek(++week * DAYS_PER_WEEK * TICKS_PER_GAME_DAY);
+  const place = state.index.placeByName.get(PARTY_PLACES[party.street]!)!;
+  /** Who is there now, on her spot or a baby in a grown-up's arms. */
+  const guests = (): number[] =>
+    Array.from({ length: state.capacity }, (_, resident) => resident).filter((resident) => intAt(state, resident, RESIDENT_INT.alive) === 1 && intAt(state, resident, RESIDENT_INT.place) === place && intAt(state, resident, RESIDENT_INT.arriveTick) <= state.nextTick && intAt(state, resident, RESIDENT_INT.nextDecisionTick) > state.nextTick);
+  const goTo = (tick: number): void => void runTicks(state, tick - state.nextTick);
+  return { state, party, place, guests, goTo };
+}
+
+describe("given a city of a hundred and fifty on the day of the block party", () => {
+  it("when the afternoon goes by, then nobody stands in the street an hour before it, twenty or more are there two hours in, each on a spot of her own and nearly all talking, and none is left as it ends", () => {
+    const { state, party, guests, goTo } = beforeParty(150);
+    goTo(party.from - 60 * MINUTE);
+    expect(guests(), "an hour before").toHaveLength(0);
+    goTo(party.from + 110 * MINUTE);
+    const there = guests();
+    expect(there.length, "two hours in").toBeGreaterThanOrEqual(20);
+    expect(there.every((resident) => intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.blockParty), "all as guests").toBe(true);
+    const spots = there.map((resident) => intAt(state, resident, RESIDENT_INT.seat)).filter((spot) => spot !== NO_SEAT);
+    expect(new Set(spots).size, "spots, each held once").toBe(spots.length);
+    expect(spots.length, "with a spot").toBeGreaterThan(0.8 * there.length);
+    expect(there.filter((resident) => intAt(state, resident, RESIDENT_INT.companion) !== NO_PLACE).length, "in talk").toBeGreaterThan(0.7 * there.length);
+    goTo(party.until + MINUTE);
+    expect(guests(), "as it ends").toHaveLength(0);
+  });
+
+  it("when rain is picked by hand in the middle of it, then all have gone in a quarter of an hour, and nobody new sets out", () => {
+    const { state, party, place, guests, goTo } = beforeParty(150);
+    goTo(party.from + 80 * MINUTE);
+    expect(guests().length, "control: people are there").toBeGreaterThan(10);
+    state.weather = RAIN;
+    goTo(party.from + 95 * MINUTE);
+    expect(guests(), "in the rain").toHaveLength(0);
+    goTo(party.from + 100 * MINUTE);
+    const bound = Array.from({ length: state.capacity }, (_, resident) => resident).filter((resident) => intAt(state, resident, RESIDENT_INT.place) === place && intAt(state, resident, RESIDENT_INT.departTick) > party.from + 81 * MINUTE);
+    expect(bound, "set out since").toHaveLength(0);
+  });
+});

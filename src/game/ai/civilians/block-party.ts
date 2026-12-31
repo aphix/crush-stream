@@ -2,11 +2,10 @@ import { newWeather, weatherAt } from "../../world/openworld/weather.ts";
 import { PARTY_STREETS } from "../../world/openworld/party-street.ts";
 import { DAYS_PER_WEEK, HOURS_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { dayOf } from "./civilian-clock.ts";
-import type { CityState } from "./civilian-state.ts";
 
 /** The neighbors' party in the street: on a dry afternoon of the weekend, Saturday if they can. Ticks of the city; `street` is one of `PARTY_STREETS`. */
 export type BlockParty = { street: number; from: number; until: number };
-type Clock = Pick<CityState, "seed" | "startHour" | "startWeekday">;
+type Clock = { readonly seed: number; readonly startHour: number; readonly startWeekday: number };
 
 /** Its weekday, Monday being 0 (`weekdayOf`). */
 const SATURDAY = 5;

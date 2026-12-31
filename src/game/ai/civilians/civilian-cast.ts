@@ -27,6 +27,8 @@ export const PLACE_NAMES = {
   school: "Moore St School",
   graveyard: "St. Brendan's Graveyard",
   range: "Rooftop range",
+  partyNinth: "Block party on 9th St",
+  partyEighth: "Block party on 8th St",
 } as const;
 
 /** The place of an appointment that is the block of the day's (Jamal's flyers). */
@@ -144,8 +146,11 @@ export const STORIES: readonly Story[] = [
   { key: "gus", home: PLACE_NAMES.range, trait: null, appointments: ([[10, 180], [14, 120], [16, 120], [18, 180]] as const).map(([hour, dwellMinutes]) => ({ purpose: PURPOSE.roofGolf, place: PLACE_NAMES.range, hour, minute: 0, weekday: null, dwellMinutes })) },
 ];
 
+/** The block party's place in each street of `PARTY_STREETS`. */
+export const PARTY_PLACES: readonly string[] = [PLACE_NAMES.partyNinth, PLACE_NAMES.partyEighth];
+
 /** Private places laid after all the others (`layRange`). To everybody but whoever has its story one is not there: it is nobody's nearest place, and no dog is walked to it, so a city lives as it did without it. */
-export const STORY_PLACE_NAMES: readonly string[] = [PLACE_NAMES.range];
+export const STORY_PLACE_NAMES: readonly string[] = [PLACE_NAMES.range, ...PARTY_PLACES];
 
 /** Places only their own story goes to: no one else picks them as a hangout, a favourite or a job; the police station is only where the arrested are held, the graveyard only where funerals are. */
 export const PRIVATE_PLACE_NAMES: readonly string[] = [PLACE_NAMES.okaforDeck, PLACE_NAMES.policeStation, PLACE_NAMES.graveyard, ...STORY_PLACE_NAMES];

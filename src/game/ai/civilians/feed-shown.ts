@@ -239,4 +239,5 @@ export const WALK_SHOWN: Readonly<Record<keyof typeof NEEDS | keyof typeof PURPO
   roofGolf: act("idle"),
   golfGuest: act("teeOff"),
   iceCream: act("buy"),
+  blockParty: act("talk"),
 };

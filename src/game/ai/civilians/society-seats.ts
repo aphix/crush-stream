@@ -132,7 +132,8 @@ function comesWith(state: CityState, resident: number, other: number): boolean {
 
 /** Whether `resident`, at a place in the open for `purpose`, falls into talk with `other` beside her. */
 function wouldTalk(state: CityState, resident: number, other: number, purpose: number): boolean {
-  if (comesWith(state, resident, other)) return true;
+  // At the block party everybody talks to whoever stands across from her.
+  if (comesWith(state, resident, other) || purpose === PURPOSE.blockParty) return true;
   if (KEEPS_APART.has(purpose) || KEEPS_APART.has(state.ints[other * RESIDENT_INT_STRIDE + RESIDENT_INT.legPurpose]!)) return false;
   return traitOf(state, resident, TRAIT.sociability) + traitOf(state, other, TRAIT.sociability) >= STRANGERS_TALK;
 }
