@@ -165,7 +165,7 @@ describe("given him in a booth of The Pit", () => {
     expect(interact().figure()?.activity, "a second later he still").toBe(ACTIVITY.sit);
   });
 
-  it("when somebody sits beside him, then E talks to her, and his head alone turns to her and back again", () => {
+  it("when somebody sits beside him, then E talks to her, and his head turns to her and back again while he sits as he sat", () => {
     const { his, beside } = table();
     sitOn(his);
     const she = sheSitsOn(beside);
