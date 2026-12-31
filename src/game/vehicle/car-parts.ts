@@ -1,5 +1,5 @@
 import { PartPoseWait } from "./part-pose-wait.ts";
-import { hypot2, detSin, detCos, detAtan2, PART_FAMILY } from "../kernel/physics-core.js";
+import { hypot2, hypot3, detSin, detCos, detAtan2, PART_FAMILY } from "../kernel/physics-core.js";
 import * as THREE from "three";
 import { EPICENTER } from "../deform/epicenter.ts";
 import { BUMPER_F } from "./constants.ts";
@@ -53,6 +53,12 @@ const _interior = new Float64Array(4);
 const _rel = new THREE.Matrix4();
 const _frame = new THREE.Matrix4();
 const _hit = new THREE.Vector3();
+const _struckAt = new THREE.Vector3();
+const _struckOut = new THREE.Vector3();
+const _struckBox = new THREE.Box3();
+/** A blow this near (m) a lamp's middle is on the lamp, and this near (m) a mirror's box on the mirror. */
+const LAMP_HIT = 0.17;
+const MIRROR_SKIN = 0.03;
 const _open = new THREE.Vector3();
 
 /** `CarParts.lidProfile`'s answer. */
@@ -1316,6 +1322,36 @@ export abstract class CarParts extends CarGlass {
     else if (code >= HIT_PANEL) {
       if (energy >= this.panelTearJ(side, _hit.x * side < 0)) this.ripPanel(side, _hit);
     } else if (energy >= MIRROR_BREAK_J) this.breakMirror(side, _hit);
+  }
+
+  /** Something small (a club, a ball, a shot) has struck the car at (x, y, z): the lamp there goes out, or the mirror there snaps off. False where there is neither. Authority only: both ride the net's part state. */
+  strikeFitting(x: number, y: number, z: number): boolean {
+    for (let lamp = 0; lamp < this.lamps.length; lamp++) {
+      if (this.lampWorld(lamp, _struckAt, _struckOut) === null) continue;
+      if (hypot3(_struckAt.x - x, _struckAt.y - y, _struckAt.z - z) > LAMP_HIT) continue;
+      this.breakFitting(lamp);
+      return true;
+    }
+    _struckAt.set(x, y, z);
+    for (let side = 0; side < this.mirrorParts.length; side++) {
+      const mirror = this.mirrorParts[side]!;
+      if (mirror.detached || !_struckBox.setFromObject(mirror.object).expandByScalar(MIRROR_SKIN).containsPoint(_struckAt)) continue;
+      this.breakFitting(-1 - side);
+      return true;
+    }
+    return false;
+  }
+
+  /** Lamp `code` goes out, or (-1 the left, -2 the right) a mirror snaps off, and the recorder hears of it. */
+  breakFitting(code: number): void {
+    this.poked?.(this, POKE.fitting, code, 0, 0);
+    if (code >= 0) {
+      const lamp = this.lamps[code];
+      if (lamp) this.breakLamp(lamp);
+      return;
+    }
+    const side = code === -1 ? -1 : 1;
+    this.breakMirror(side, _hit.set(side, 0.5, 0));
   }
 
   /** Part `HIT_PARTS[code]` while it stands out of the body for a knocked prop to meet (a mirror on its door, a hanging quarter panel, an unlatched door, boot lid or hood): its `parts` slot, else -1. */

@@ -474,6 +474,7 @@ export class ClipSim {
     const body = this.cars[car]!;
     if (kind === POKE.door) body.setDoorOpen(a, b);
     else if (kind === POKE.shove) body.shove(a, b, c);
+    else if (kind === POKE.fitting) body.breakFitting(a);
     else if (body.glassPanes[a]) body.hitGlass(body.glassPanes[a].name);
   }
 

@@ -82,12 +82,12 @@ describe("given golf balls on their way over the city", () => {
     for (let swing = 0; swing < 200; swing++) {
       const { golf, heard } = flightHeard(swing, 1 / 20);
       const panes = heard.filter(({ what }) => what === "glass on glass");
-      expect(panes.length, `swing ${swing}: panes heard`).toBe(golf.cracked);
-      if (golf.cracked === 0) continue;
+      expect(panes.length, `swing ${swing}: panes heard`).toBe(golf.panes.cracked);
+      if (golf.panes.cracked === 0) continue;
       cracked++;
-      const at = golf.crackedAt.findIndex((second) => second > 0);
+      const at = golf.panes.crackedAt.findIndex((second) => second > 0);
       expect(panes[0]!.strength, "a crack, not a pane that falls out").toBe(PANE_CRACK_IMPULSE);
-      expect(Math.hypot(panes[0]!.x - golf.crackAt[3 * at]!, panes[0]!.z - golf.crackAt[3 * at + 2]!), "m from the crack").toBeLessThan(1);
+      expect(Math.hypot(panes[0]!.x - golf.panes.crackAt[3 * at]!, panes[0]!.z - golf.panes.crackAt[3 * at + 2]!), "m from the crack").toBeLessThan(1);
     }
     expect(cracked, "control: panes cracked").toBeGreaterThan(5);
   });

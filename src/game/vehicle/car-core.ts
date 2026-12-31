@@ -460,7 +460,7 @@ function seatLampFitting({ seat, on, bend }: LampFitting, skin: ArrayLike<number
 }
 
 /** What the game does to a car outside the crash sim, between steps: a door swung (its side, its angle in rad), a pane shot (its index), a push (m/s). */
-export const POKE = { door: 0, glass: 1, shove: 2 } as const;
+export const POKE = { door: 0, glass: 1, shove: 2, fitting: 3 } as const;
 
 /** The car's state and build. Layers stack `CarCore` → `CarParts` → `DeformableCar` (the one anything constructs). */
 export abstract class CarCore {

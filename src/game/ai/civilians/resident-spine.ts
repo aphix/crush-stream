@@ -370,6 +370,7 @@ export const EVENT_KINDS = {
   repoed: { about: "Rita Repo has a resident's car on her hook", remark: "the car that got towed", brain: [`${REPO}applyRepoed`] },
   repoLost: { about: "a resident's car came off Rita Repo's hook on the way to her lot", remark: null, brain: [`${REPO}applyRepoLost`] },
   repoFined: { about: "the police stopped Rita Repo with a car behind her", remark: "the police", brain: [`${REPO}applyRepoFined`] },
+  paneHit: { about: "a player struck a house's or a shop's window with something in his hand, or shot at it", remark: null, brain: [] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 export type NewsRow = Row & { readonly words: string; readonly fame: 1 | 2 | 3 | 4 | 5; readonly tone: "good" | "funny" | "bad"; readonly share?: number; readonly isCrime?: true };
@@ -389,6 +390,7 @@ export const NEWS_KINDS = {
   ritaFined: { about: "the police stopped Rita Repo with a car on her hook", words: "got fined with somebody's car on the hook", fame: 3, tone: "funny" },
   fedStray: { about: "a player fed a stray", words: "fed a stray near {place}", fame: 2, tone: "good" },
   golfPane: { about: "a golf ball off the roofs cracked a window", words: "cracked a window at {place} with a golf ball, and blames the wind", fame: 2, tone: "funny" },
+  smashedPane: { about: "a player cracked a window with something in his hand, or a shot", words: "smashed a window at {place}", fame: 3, tone: "bad" },
   golfHit: { about: "a golf ball off the roofs hit somebody", words: "hit somebody near {place} with a golf ball, and blames the wind", fame: 3, tone: "bad" },
   cutPower: { about: "a player knocked over the pole that carries a block's power", words: "knocked out the lights near {place}", fame: 5, tone: "funny" },
   golfHead: { about: "a golf ball off the roofs knocked a player over", words: "knocked somebody over near {place} with a golf ball to the head, and blames the wind", fame: 4, tone: "funny" },

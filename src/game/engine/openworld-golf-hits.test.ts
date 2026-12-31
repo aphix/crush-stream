@@ -61,10 +61,10 @@ function crackedPanes(): { cracks: number; golf: OpenWorldGolf } {
   const golf = new OpenWorldGolf(map);
   let cracks = 0;
   for (let swing = 0; swing < SWINGS; swing++) {
-    const before = Math.max(...golf.crackedAt);
+    const before = Math.max(...golf.panes.crackedAt);
     golf.strike(SEED, 0, swing, true);
     golf.advance(struckAt(0, swing) + 13);
-    if (Math.max(...golf.crackedAt) > before) cracks++;
+    if (Math.max(...golf.panes.crackedAt) > before) cracks++;
   }
   return { cracks, golf };
 }
@@ -80,12 +80,13 @@ describe("given a golfer whose swing goes badly wrong", () => {
   it("when it goes for a window, then a pane beyond the park is cracked, and it is whole again a game day later", () => {
     const { cracks, golf } = crackedPanes();
     expect(cracks, "of 1200 swings").toBeGreaterThan(80);
-    const last = golf.crackedAt.indexOf(Math.max(...golf.crackedAt));
-    expect(golf.crackAt[3 * last + 2], "the fronts beyond the park").toBeGreaterThan(40);
-    golf.advance(golf.crackedAt[last]! + MINUTES_PER_GAME_DAY - 1);
-    expect(golf.cracked, "a day less a minute later").toBe(1);
-    golf.advance(golf.crackedAt[last]! + MINUTES_PER_GAME_DAY + 1);
-    expect(golf.cracked, "a day later").toBe(0);
+    const { panes } = golf;
+    const last = panes.crackedAt.indexOf(Math.max(...panes.crackedAt));
+    expect(panes.crackAt[3 * last + 2], "the fronts beyond the park").toBeGreaterThan(40);
+    golf.advance(panes.crackedAt[last]! + MINUTES_PER_GAME_DAY - 1);
+    expect(panes.cracked, "a day less a minute later").toBe(1);
+    golf.advance(panes.crackedAt[last]! + MINUTES_PER_GAME_DAY + 1);
+    expect(panes.cracked, "a day later").toBe(0);
   });
 });
 

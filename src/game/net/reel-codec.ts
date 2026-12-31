@@ -1039,7 +1039,7 @@ export function readClip(r: Reader, L: NetLayout): HighlightClip {
   const pokes: ClipPoke[] = [];
   for (let k = 0; k < npk; k++) {
     const x = { step: r.u32(), car: r.u8(), kind: r.u8(), a: r.f64(), b: r.f64(), c: r.f64() };
-    if (x.step >= steps || x.car >= nc || x.kind > POKE.shove || !Number.isFinite(x.a + x.b + x.c) || (k > 0 && x.step < pokes[k - 1]!.step)) throw new RangeError("clip poke");
+    if (x.step >= steps || x.car >= nc || x.kind > POKE.fitting || !Number.isFinite(x.a + x.b + x.c) || (k > 0 && x.step < pokes[k - 1]!.step)) throw new RangeError("clip poke");
     pokes.push(x);
   }
   const nsk = r.u8();

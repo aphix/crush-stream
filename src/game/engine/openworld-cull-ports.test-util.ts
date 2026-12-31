@@ -52,7 +52,7 @@ export function idleOpenWorldPorts(): OpenWorldPorts {
     raiseWalker: () => {},
     staggerWalker: () => {},
     strikeActor: () => {},
-    punchProp: () => {},
+    punchProp: () => false,
     pickDoll: () => {},
     pickCar: () => {},
     strikeDoll: () => {},
