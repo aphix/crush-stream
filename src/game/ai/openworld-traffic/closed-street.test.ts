@@ -83,6 +83,11 @@ describe("given the city's ambient traffic, and the block party's street closed 
     expect(comeBack(), "while it is shut").toBe(before);
     traffic.closeLanes([]);
     expect(comeBack(), "after it").toBe(before);
+    // He stays by while it closes and opens: the cars stand there all along.
+    traffic.closeLanes(street.lanes);
+    runSeconds(field, traffic, clock, 5);
+    traffic.closeLanes([]);
+    expect(comeBack(), "after one he stayed for").toBe(before);
   });
 
   it("when a car that goes about town is parked in the street as it closes, then it stays there as long as the street is shut and goes on its way afterwards; nobody is sent off from a space there", () => {
