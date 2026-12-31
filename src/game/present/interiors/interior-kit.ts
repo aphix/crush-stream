@@ -139,6 +139,11 @@ const screen: Maker = (piece, _look, _kind, out) => {
   out.glow.push([picture(piece.width - 2 * BEZEL, piece.height - 2 * BEZEL, piece.depth / 2 + PROUD, piece.height / 2), 0xffffff]);
 };
 
+/** The computer of a reception desk: at work whenever its lamps are lit, unlike a home's TV. */
+const monitor: Maker = (piece, _look, _kind, out) => {
+  out.glow.push([part(piece.depth, piece.height, piece.width, 0, 0, 0), SCREEN_LIGHT]);
+};
+
 const poolTable: Maker = (piece, look, _kind, out) => {
   out.solid.push([part(piece.depth - TRIM, 0.2, piece.width - TRIM, 0, piece.height - APRON, 0), look.wood], [part(piece.depth - 0.15, 0.04, piece.width - 0.15, 0, piece.height - TRIM, 0), FOLIAGE]);
   for (const side of [-1, 1]) {
@@ -288,6 +293,7 @@ const MAKERS: Record<FurnishingKind, Maker> = {
   plant,
   lamp,
   screen,
+  monitor,
   blackboard,
   ...SHOP_MAKERS,
   ...NIGHT_MAKERS,

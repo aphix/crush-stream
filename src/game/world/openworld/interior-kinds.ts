@@ -92,6 +92,7 @@ export const FURNISHING = {
   plant: { ...BARE, ...size(0.45, 0.45, 1.2) },
   lamp: { ...LIGHT, ...size(0.45, 0.45, 0.3) },
   screen: { ...LIGHT, ...size(1, 0.05, 0.6) },
+  monitor: { ...LIGHT, ...size(1, 0.05, 0.6) },
   blackboard: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(3.4, 0.05, 1.2) },
   ladder: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(0.45, 0.06, 2.6) },
   hatchway: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(0.9, 0.9, 0.04) },
