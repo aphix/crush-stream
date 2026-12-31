@@ -4,7 +4,11 @@ import { FRAME_HZ } from "../../kernel/constants.ts";
 import { must } from "../../kernel/must.test-util.ts";
 import { planInterior } from "../../world/openworld/interior-plan.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
+import { danceFloorOf } from "../../world/openworld/interior-aisle.ts";
+import { ROOM_LOOK } from "../../world/openworld/interior-kinds.ts";
 import { ClubLights, type ClubShow } from "./club-lights.ts";
+import type { Parts } from "./kit-parts.ts";
+import { NIGHT_MAKERS } from "./night-kit.ts";
 
 const FRAME = 1 / FRAME_HZ;
 const club = layOutLots().places.find((place) => place.interior === "club");
@@ -103,5 +107,18 @@ describe("given the lights in the air of the club", () => {
     const phone = lit({ full: false });
     expect(meshOf(phone, "club-beams").count).toBe(meshOf(lit(), "club-beams").count / 2);
     expect(phone.group.getObjectByName("club-haze")).toBeUndefined();
+  });
+});
+
+describe("given the club's dance floor", () => {
+  it("when it is built, then nothing of it stands a centimetre over the room's floor, on which whoever dances stands", () => {
+    const out: Parts = { solid: [], glow: [] };
+    NIGHT_MAKERS.danceFloor(danceFloorOf(plan)!, ROOM_LOOK.club, "club", out);
+    const pieces = [...out.solid, ...out.glow];
+    expect(pieces.length, "control: tiles and their frame").toBeGreaterThan(20);
+    for (const [geometry] of pieces) {
+      geometry.computeBoundingBox();
+      expect(geometry.boundingBox!.max.y, "its top (m)").toBeLessThan(0.01);
+    }
   });
 });

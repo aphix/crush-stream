@@ -4,6 +4,7 @@ import { brakeTint } from "@/components/brake-tint";
 import { nitroGlowStyle } from "@/components/nitro-glow";
 import { DriveCluster } from "@/components/race-gauge";
 import { fmtGap, fmtTime } from "@/game/hud/race-clock";
+import { TurnChart } from "@/components/turn-chart";
 import { useCoarsePointer } from "@/components/use-coarse-pointer";
 import { useTouchScheme } from "@/components/use-touch-scheme";
 import { useSpeedUnit } from "@/components/use-speed-unit";
@@ -45,11 +46,11 @@ function useSplitFlash(split: number | null, time: number): boolean {
  * they are one band top left instead (position, lap and time, then a thin line of clocks), with the dial bottom centre. None while
  * the results reel plays: its cameras ride replayed wrecks, not a racer.
  */
-export function RaceReadouts({ race, corner }: { race: RaceHud; corner: boolean }) {
+export function RaceReadouts({ race, corner, turns }: { race: RaceHud; corner: boolean; turns: boolean }) {
   const view = race.view;
   if (!view || !showsDriveReadouts(race)) return null;
   // Keyed by car: switching the watched car doesn't flash the new car's standing split.
-  return <Cluster key={view.id} race={race} view={view} corner={corner} />;
+  return <Cluster key={view.id} race={race} view={view} corner={corner} turns={turns} />;
 }
 
 /**
@@ -102,24 +103,21 @@ function PhoneRaceLines({ race, racer, flash }: { race: RaceHud; racer: NonNulla
   );
 }
 
-function Cluster({ race, view, corner }: { race: RaceHud; view: RaceView; corner: boolean }) {
+function Cluster({ race, view, corner, turns }: { race: RaceHud; view: RaceView; corner: boolean; turns: boolean }) {
   const touch = useCoarsePointer();
   const r = view.racer;
   const flash = useSplitFlash(r?.split ?? null, race.time);
   if (touch) {
     return (
       <>
-        {race.survival ? (
-          // The pursuit strip hangs under the band, outside its `calm` fade: an event, and clear of the top strip's buttons and the road.
-          <div className={cn(PHONE_BAND_AT, "flex flex-col items-start gap-1")}>
-            <div className={PHONE_BAND}>
-              <SurvivalReadout race={race} survival={race.survival} phone />
-            </div>
-            {view.chase === null ? null : <PursuitStrip chase={view.chase} size="band" />}
+        {/* What the driver acts on (Survival's pursuit strip, the turns ahead) stands by the band, outside its `calm` fade, clear of the top strip's buttons and the road. */}
+        <div className={cn(PHONE_BAND_AT, "flex flex-col items-start gap-1 phone-landscape:flex-row phone-landscape:gap-3")}>
+          <div className="flex flex-col items-start gap-1">
+            <div className={PHONE_BAND}>{race.survival ? <SurvivalReadout race={race} survival={race.survival} phone /> : r ? <PhoneRaceLines race={race} racer={r} flash={flash} /> : null}</div>
+            {race.survival && view.chase !== null ? <PursuitStrip chase={view.chase} size="band" /> : null}
           </div>
-        ) : (
-          <div className={cn(PHONE_BAND_AT, PHONE_BAND)}>{r ? <PhoneRaceLines race={race} racer={r} flash={flash} /> : null}</div>
-        )}
+          {turns ? <TurnChart race={race} /> : null}
+        </div>
         <Dial view={view} corner={false} spectated={race.spectating !== null} />
       </>
     );

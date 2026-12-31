@@ -1,15 +1,15 @@
 import { Siren } from "lucide-react";
 import { copCount } from "@/components/cop-count";
+import { TurnChart } from "@/components/turn-chart";
 import { useCoarsePointer } from "@/components/use-coarse-pointer";
 import { useSpeedUnit } from "@/components/use-speed-unit";
 import { WHY, WHY_TEXT } from "@/game/ai/openworld-crime/chase-ladder";
 import type { RaceHud, RaceView } from "@/game/match/types";
-import type { SpeedUnit } from "@/game/hud/speed-units";
+import { formatDistance, type SpeedUnit } from "@/game/hud/speed-units";
 import { cn } from "@/lib/utils";
 
 /** Distance to the line (in the viewer's unit: yards with mph, metres with km/h) at which the last lap's countdown banner comes up. */
 const NEAR_GOAL = 500;
-const YARDS_PER_M = 1.0936;
 
 /** Top-centre column offset of the touch strips: the start-lights strip is 44 px (2.75 rem) tall, plus a 0.5 rem gap. */
 const BELOW_LIGHTS = "pt-[3.25rem] phone-landscape:pt-0";
@@ -70,12 +70,12 @@ export function BustStatus({ chase, corner }: { chase: NonNullable<RaceView["cha
   );
 }
 
-/** Distance left on the last lap in `unit`, rounded up to the next 10; null while the banner stays down. */
-function remaining(race: RaceHud, view: RaceView, unit: SpeedUnit): number | null {
+/** Distance left on the last lap in `unit`; null while the banner stays down. */
+function remaining(race: RaceHud, view: RaceView, unit: SpeedUnit): string | null {
   const r = view.racer;
   if (!r || r.toGo === null || r.done === null || r.lap < race.laps || r.done < 0.5 || r.toGo <= 0) return null;
-  const left = unit === "mph" ? r.toGo * YARDS_PER_M : r.toGo;
-  return left > NEAR_GOAL ? null : Math.ceil(left / 10) * 10;
+  const left = formatDistance(r.toGo, unit);
+  return parseInt(left, 10) > NEAR_GOAL ? null : left;
 }
 
 /**
@@ -84,15 +84,15 @@ function remaining(race: RaceHud, view: RaceView, unit: SpeedUnit): number | nul
  * ride above it instead, in the gap between the standings and the thumb controls. On a touch screen (`useCoarsePointer`) both
  * stack in the top-centre column under the start lights instead, smaller, never in the road zone; they are events, so `calm`
  * never fades them. Survival's touch strip rides under its read-outs instead (`race-readouts.tsx`), clear of the top strip's buttons.
+ * Top centre, over them, the turns ahead (`turns`: his setting); a touch screen has those under its read-outs.
  * None under a menu or the reel.
  */
-export function RaceStatus({ race, corner }: { race: RaceHud; corner: boolean }) {
+export function RaceStatus({ race, corner, turns }: { race: RaceHud; corner: boolean; turns: boolean }) {
   const unit = useSpeedUnit();
   const touch = useCoarsePointer();
   const view = race.view;
   if (!view || race.phase !== "racing" || race.menu !== null || race.reel !== null) return null;
   const left = remaining(race, view, unit);
-  const distanceUnit = unit === "mph" ? "yd" : "m";
   if (touch) {
     const chase = race.survival ? null : view.chase;
     if (left === null && chase === null) return null;
@@ -103,7 +103,7 @@ export function RaceStatus({ race, corner }: { race: RaceHud; corner: boolean })
             className="hud-ink whitespace-nowrap bg-linear-to-r from-transparent via-scene-race/75 to-transparent px-6 py-0.5 font-display text-base font-semibold uppercase tracking-wide tabular-nums text-fg"
             role="status"
           >
-            {left} {distanceUnit} remaining
+            {left} remaining
           </p>
         )}
         {chase === null ? null : <PursuitStrip chase={chase} size="touch" />}
@@ -112,13 +112,19 @@ export function RaceStatus({ race, corner }: { race: RaceHud; corner: boolean })
   }
   return (
     <>
+      {turns ? (
+        // Under the line a new song is named on.
+        <div className="pointer-events-none absolute inset-x-0 top-10 z-10 flex justify-center">
+          <TurnChart race={race} />
+        </div>
+      ) : null}
       {left === null ? null : (
         <div className={cn("pointer-events-none absolute inset-x-0 z-10 flex justify-center", corner ? "top-[12%]" : "bottom-[37%]")}>
           <p
             className="hud-ink whitespace-nowrap bg-linear-to-r from-transparent via-scene-race/75 to-transparent px-10 py-1 font-display text-2xl font-semibold uppercase tracking-wide tabular-nums text-fg md:px-16 md:text-4xl"
             role="status"
           >
-            {left} {distanceUnit} remaining
+            {left} remaining
           </p>
         </div>
       )}

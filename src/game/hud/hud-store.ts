@@ -303,6 +303,8 @@ export type CrashHudState = {
   rumble: boolean;
   /** The radial zoom blur at the screen's edge while the car the view follows, driven or watched, boosts (a setting; on by default). */
   boostZoom: boolean;
+  /** The turns ahead called in a race and a Survival run (a setting; on by default). */
+  showTurns: boolean;
   /** FX Ultra, and High on a desktop, on WebGPU: paint, chrome and glass mirror the street round the car (a setting; on by default). */
   reflections: boolean;
   /** FX Ultra on WebGPU, Wet on: puddles stand on the pavement (a setting; on by default). */
@@ -489,6 +491,7 @@ export const INITIAL_HUD: CrashHudState = {
   realism: DEFAULT_REALISM,
   rumble: true,
   boostZoom: true,
+  showTurns: true,
   reflections: true,
   puddles: true,
   renderer: RENDERER.webgl,

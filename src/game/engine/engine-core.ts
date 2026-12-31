@@ -843,6 +843,7 @@ export abstract class EngineCore {
   protected rumble = INITIAL_HUD.rumble;
   /** The boost zoom blur while the car the view follows, driven or watched, boosts (the HUD's Boost zoom setting). */
   protected boostZoom = INITIAL_HUD.boostZoom;
+  protected showTurns = INITIAL_HUD.showTurns;
   /** The user's Reflections setting: Ultra on WebGPU mirrors the street in the cars (`StreetMirror`). */
   protected reflections = INITIAL_HUD.reflections;
   /** The user's Puddles setting: Ultra on WebGPU stands water on wet pavement (`puddle-nodes.ts`). */

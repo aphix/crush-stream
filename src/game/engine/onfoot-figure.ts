@@ -36,6 +36,9 @@ const LOOK_RATE = 8;
 /** The `buy` clip's length (s), and how fast he breaks it off (s). */
 const BUY_S = ACTIVITY_SECONDS.buy;
 const BUY_BLEND_S = 0.35;
+/** The music's beat (s, the `dance` clip's): the city's people start on one, so whoever starts between two waits for the next. He breaks the dance off this fast (s). */
+const BEAT_S = 0.5;
+const DANCE_BLEND_S = 0.5;
 
 /** A player on foot drawn as a figure of the crowd while he sits, kneels or buys, from where his body stands and back to it: the same for this machine's own player and for everybody else's. */
 export class ActFigure {
@@ -147,6 +150,17 @@ export class ActFigure {
     this.phase = "clip";
   }
 
+  /** He dances, from the next beat of the music, which has gone on for `seconds`. */
+  dance(seconds: number): void {
+    this.pose.activity = ACTIVITY.dance;
+    this.pose.clock = (seconds % BEAT_S) - BEAT_S;
+    this.phase = "clip";
+  }
+
+  get dances(): boolean {
+    return this.phase === "clip" && this.pose.activity === ACTIVITY.dance;
+  }
+
   /** He is on the ladder of `way`, or steps onto it or off it, his feet at (x, feet, z): hands and feet are on the rungs whatever his pace, for the clip's clock is his height. */
   hang(way: WayUp, x: number, feet: number, z: number, yaw: number): void {
     const { pose } = this;
@@ -192,7 +206,7 @@ export class ActFigure {
       pose.activity = ACTIVITY.sitDown;
       this.phase = "rise";
     } else if (this.phase === "clip") {
-      pose.left = pose.activity === ACTIVITY.buy ? Math.min(pose.left, BUY_BLEND_S) : KNEEL_BLEND_S;
+      pose.left = pose.activity === ACTIVITY.buy ? Math.min(pose.left, BUY_BLEND_S) : pose.activity === ACTIVITY.dance ? DANCE_BLEND_S : KNEEL_BLEND_S;
       this.phase = "straighten";
     }
   }
@@ -227,7 +241,8 @@ export class ActFigure {
       pose.clock += dt;
       pose.left -= dt;
       if (pose.left <= 0) this.end();
-    } else if (this.phase === "clip") {
+    } else if (this.dances) pose.clock += dt;
+    else if (this.phase === "clip") {
       pose.clock += dt;
       this.turnTo(pose.activity === ACTIVITY.phoneCall ? this.toward : this.toward + STROKE * detSin(2 * Math.PI * STROKE_HZ * pose.clock));
     } else if (this.phase === "straighten") {

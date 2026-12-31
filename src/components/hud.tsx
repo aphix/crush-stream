@@ -252,7 +252,7 @@ function DesktopHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
 
       <CityCorner state={state} engine={engine}>
         {state.race ? (
-          <RaceReadouts race={state.race} corner={focus} />
+          <RaceReadouts race={state.race} corner={focus} turns={state.showTurns} />
         ) : state.derbyView ? (
           <div className="flex flex-col items-end self-start font-display tabular-nums" style={{ gridArea: "readouts" }}>
             <Gauge view={state.derbyView} corner={false} />
@@ -317,7 +317,7 @@ function DesktopHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
           settings={(close) => <HudSections {...hud} onClose={close} />}
         />
       ) : null}
-      {state.race ? <RaceStatus race={state.race} corner={focus} /> : null}
+      {state.race ? <RaceStatus race={state.race} corner={focus} turns={state.showTurns} /> : null}
       {state.bust ? <BustStatus chase={state.bust} corner={focus} /> : null}
       {state.derbyView && !state.derbyWinner ? (
         <div className="pointer-events-none absolute inset-x-0 top-1/3 z-10 flex justify-center px-3 sm:top-1/4">
@@ -409,7 +409,7 @@ function PhoneHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
         <ScenePanels {...hud} touch />
       </div>
 
-      {race ? <RaceReadouts race={race} corner={false} /> : null}
+      {race ? <RaceReadouts race={race} corner={false} turns={state.showTurns} /> : null}
       {race && !race.survival ? <RaceStandings race={race} onCommand={raceCommand} /> : null}
       {race ? <SpectateBar race={race} cycles={showsPrevNext(state)} pad={state.pad !== null} cam={state.cam && CAM_LABEL[state.cam]} freeHelp={state.cam === "free" ? freeHelp(state.pad !== null, true) : null} onCommand={raceCommand} onCam={() => engine.current?.cycleCamera()} /> : null}
       {/* The Lab's control is the flick on the view itself, the garage's the pickers and the can: no stick, no car buttons. */}
@@ -456,7 +456,7 @@ function PhoneHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
           onOpenHome={() => setHomeOpen(true)}
         />
       ) : null}
-      {race ? <RaceStatus race={race} corner={false} /> : null}
+      {race ? <RaceStatus race={race} corner={false} turns={state.showTurns} /> : null}
       {state.bust ? <BustStatus chase={state.bust} corner={false} /> : null}
       {/* Fullscreen is one tap from every screen (the sheets and race menus cover it, as they cover the rest). */}
       <PhoneFullscreenButton />

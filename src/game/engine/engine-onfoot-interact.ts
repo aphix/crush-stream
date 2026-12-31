@@ -14,7 +14,6 @@ import { sittingHead } from "../present/animal-figure.ts";
 import { ANIMAL_SHAPES } from "../present/animal-shapes.ts";
 import { REST_PITCH } from "../present/walker-camera.ts";
 import { helpedLine } from "../present/speech-lines.ts";
-import { HOVER } from "../present/walker-rocker.ts";
 import { WALK_SPEED } from "../present/walker-locomotion.ts";
 import { wrapAngle } from "../present/walker-math.ts";
 import { HELD, heldItem, isTasted } from "../world/openworld/held-items.ts";
@@ -231,7 +230,7 @@ export class OnFootInteract {
 
   /** The jump control goes down: true when it is not a leap's, for he is busy; seated it gets him up. */
   takesJump(): boolean {
-    if (this.seated) this.leave();
+    if (this.seated || this.shape.dances) this.leave();
     return this.busy;
   }
 
@@ -248,12 +247,13 @@ export class OnFootInteract {
     const drawn = this.doing === "figure";
     if (this.sitsOn >= 0) return drawn && (phase === "stepIn" || phase === "sitDown" || phase === "seated") ? DOING.sit : DOING.claim;
     if (!drawn || phase !== "clip") return DOING.none;
+    if (this.shape.dances) return DOING.dance;
     if (this.kind === "down") return this.lies === DOWN.hurt ? DOING.phone : DOING.helpUp;
     return this.kind === "animal" ? DOING.pet : DOING.buy;
   }
 
   get at(): number {
-    return this.grasp >= 0 ? this.grasp : this.sitsOn >= 0 ? this.sitsOn : this.index;
+    return this.grasp >= 0 ? this.grasp : this.sitsOn >= 0 ? this.sitsOn : this.shape.dances ? 0 : this.index;
   }
 
   /** One frame of `dt` s in the hands of the police, `how` (`GRASP`): drawn as they have him while he is on his feet, whatever he was doing over. */
@@ -269,7 +269,7 @@ export class OnFootInteract {
     if (walker.state !== "stand" || !ragdolls.walkerTorso(_torso)) return;
     if (this.doing !== "grasped") ragdolls.showWalker(false);
     this.doing = "grasped";
-    this.shape.grasp(how === GRASP.cuffed, _torso.x, walker.floor.level + HOVER, _torso.z, walker.facing, dt);
+    this.shape.grasp(how === GRASP.cuffed, _torso.x, walker.floor.level, _torso.z, walker.facing, dt);
     this.shape.holds(this.hands.held, this.hands.use);
   }
 
@@ -321,6 +321,30 @@ export class OnFootInteract {
     // A thing in his hand has put his weapon away: he did not reach for another one, which gets him up.
     this.weapon = this.arms.weapon;
     this.sinceLook = Infinity;
+  }
+
+  /** The dance control: standing still with nothing else to do he dances where he stands; pressed again he stops, as he does for any wish to move (`hold`). */
+  dance(): void {
+    if (this.shape.dances) {
+      this.leave();
+      return;
+    }
+    const { ragdolls } = this.host;
+    const { city } = this.host.people();
+    if (this.doing !== "free" || this.hands.load.index >= 0 || this.steer.wantsToWalk() || ragdolls.walker.state !== "stand" || city === null || !this.himself()) return;
+    this.rest.end(ragdolls);
+    this.kind = "none";
+    this.begin();
+    this.takesOver(ragdolls.walker.facing);
+    this.shape.dance(city.crowdSeconds);
+  }
+
+  /** His figure is drawn where his body stands, in its place, on the floor that body stands on. */
+  private takesOver(yaw: number): void {
+    const { ragdolls } = this.host;
+    this.shape.stand(_torso.x, _torso.z, yaw, ragdolls.walker.floor.level);
+    ragdolls.showWalker(false);
+    this.doing = "figure";
   }
 
   /** He goes to whoever lies there: down on a knee beside her to help her up or wake her, a step off to phone for her. */
@@ -618,7 +642,7 @@ export class OnFootInteract {
     shape.dt = dt;
     shape.step();
     if (!shape.active) this.finish();
-    else if (shape.phase !== "clip") return;
+    else if (shape.phase !== "clip" || shape.dances) return;
     else if (this.kind === "counter") this.buying();
     else if (this.kind === "down") this.helping();
     else if (shape.pose.clock >= PET_S || !this.atRest(this.index)) this.leave();
@@ -764,9 +788,7 @@ export class OnFootInteract {
     walker.heading = this.firstYaw;
     if (Math.abs(wrapAngle(walker.facing - this.firstYaw)) > FACED || !ragdolls.walkerTorso(_torso)) return;
     const { shape } = this;
-    shape.stand(_torso.x, _torso.z, walker.facing, feetUnder(_torso));
-    ragdolls.showWalker(false);
-    this.doing = "figure";
+    this.takesOver(walker.facing);
     if (this.kind === "counter") {
       shape.buy(this.coffee.top);
       this.clerkSays(null);

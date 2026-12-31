@@ -57,6 +57,7 @@ function recordJobs(): void {
   record(onFoot, "cycleView", () => "view");
   record(onFoot, "jump", () => "jump");
   record(onFoot.interact, "press", () => "use");
+  record(onFoot.interact, "dance", () => "dance");
   record(onFoot.hands, "letGo", () => "let go", () => true);
   const takes = onFoot.arms.key.bind(onFoot.arms);
   let took = false;
@@ -152,6 +153,13 @@ describe("given every key the game reads, in the open world", () => {
     expect([key("KeyQ"), key("KeyX"), key("KeyV"), key("KeyC")]).toEqual([["reel"], ["cut"], ["view"], ["look back"]]);
     into("at the wheel");
     expect([key("KeyQ"), key("KeyE"), key("KeyT")], "with no cable out").toEqual([[], ["door"], ["watch"]]);
+  });
+
+  it("when the dance's key or button is pressed on foot, then he dances and nothing else happens; at the wheel nobody does", () => {
+    into("on foot");
+    expect([key("KeyB"), pad(PAD_BUTTON.r3)]).toEqual([["dance"], ["dance"]]);
+    into("at the wheel");
+    expect([key("KeyB"), pad(PAD_BUTTON.r3)].flat()).not.toContain("dance");
   });
 
   it("when a key of the old scheme is pressed, then nothing happens: there is no second set", () => {

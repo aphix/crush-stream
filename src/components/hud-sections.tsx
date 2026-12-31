@@ -6,6 +6,7 @@ import {
   ChevronDown,
   CircleDashed,
   ClipboardCopy,
+  CornerUpRight,
   CloudRain,
   MessageCircle,
   Moon,
@@ -788,6 +789,10 @@ function DrivingSection({ state, engine }: HudProps) {
       <Toggle on={state.rumble} changed={isChanged(state, "rumble")} label="Toggle gamepad rumble" onClick={() => engine.current?.setRumble(!state.rumble)}>
         {state.rumble ? <Vibrate /> : <VibrateOff />}
         Pad rumble
+      </Toggle>
+      <Toggle on={state.showTurns} changed={isChanged(state, "turns")} label="Toggle the turns ahead in a race" onClick={() => engine.current?.setTurns(!state.showTurns)}>
+        <CornerUpRight />
+        Turns ahead
       </Toggle>
     </>
   );

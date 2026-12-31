@@ -3,7 +3,6 @@ import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS } from "../ai/civilians
 import { STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import type { RagdollSystem } from "../present/engine-ragdoll.ts";
-import { HOVER } from "../present/walker-rocker.ts";
 import type { FigurePose } from "./openworld-players.ts";
 
 /** He has stood this long (s) with nothing asked of him before he stands easy. Tuned by feel. */
@@ -80,8 +79,8 @@ export class OnFootRest {
     pose.x = _torso.x;
     pose.z = _torso.z;
     pose.yaw = ragdolls.walker.facing;
-    // Over the floor his walker stands on (a stoop, a bonnet and a crate are none of the street's) by what its soles hover, or he would hop as the one takes the other's place; both are drawn up on the street from there.
-    pose.feetY = ragdolls.walker.floor.level + HOVER;
+    // Over the floor his walker stands on (a stoop, a bonnet and a crate are none of the street's) as it is drawn, or he would hop as the one takes the other's place; both are drawn up on the street from there.
+    pose.feetY = ragdolls.walker.floor.level;
   }
 
   private goOn(): void {

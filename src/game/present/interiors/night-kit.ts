@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { FurnishingKind } from "../../world/openworld/interior-kinds.ts";
-import { BLACK, INSET, part, PROUD, STEEL, TRIM, WHITE, type Maker } from "./kit-parts.ts";
+import { BLACK, INSET, part, PLATE_LIFT, PROUD, STEEL, TRIM, WHITE, type Maker } from "./kit-parts.ts";
 import { strokeText } from "./stroke-text.ts";
 
 const CABINET = 0x15151a;
@@ -11,6 +11,8 @@ const COPPER = 0x8a5a3c;
 /** The dance floor's lights, by where a tile is in its pattern. */
 const TILES = [0xff2fb0, 0x22c8ff, 0x8a3cff, 0xffc23c] as const;
 const TILE = 0.6;
+/** The dance floor lies this far (m) over the room's floor, its tiles as far over their frame: whoever dances stands on the room's floor, so nothing of it may cover a shoe. */
+const FLUSH = 0.002;
 
 /** A flat round of `radius` whose face looks along the piece's front. */
 const round = (radius: number, x: number, y: number, z: number): THREE.BufferGeometry => new THREE.CircleGeometry(radius, 14).rotateY(Math.PI / 2).translate(x, y, z);
@@ -25,13 +27,13 @@ function onBeat(geometry: THREE.BufferGeometry, phase: number): THREE.BufferGeom
 
 /** Tiles in a black frame, lit one hue after the next along the diagonals. */
 const danceFloor: Maker = (piece, _look, _kind, out) => {
-  out.solid.push([part(piece.depth + INSET, PROUD, piece.width + INSET, 0, 0, 0), BLACK]);
+  out.solid.push([part(piece.depth + INSET, PLATE_LIFT + FLUSH, piece.width + INSET, 0, 0, 0), BLACK]);
   const rows = Math.round(piece.depth / TILE);
   const columns = Math.round(piece.width / TILE);
   for (let row = 0; row < rows; row++) {
     for (let column = 0; column < columns; column++) {
       const step = (row + column) % TILES.length;
-      const tile = new THREE.PlaneGeometry(TILE - 0.04, TILE - 0.04).rotateX(-Math.PI / 2).translate((row - (rows - 1) / 2) * TILE, 2 * PROUD, (column - (columns - 1) / 2) * TILE);
+      const tile = new THREE.PlaneGeometry(TILE - 0.04, TILE - 0.04).rotateX(-Math.PI / 2).translate((row - (rows - 1) / 2) * TILE, PLATE_LIFT + 2 * FLUSH, (column - (columns - 1) / 2) * TILE);
       out.glow.push([onBeat(tile, step / TILES.length), TILES[(row + 3 * column) % TILES.length]!]);
     }
   }

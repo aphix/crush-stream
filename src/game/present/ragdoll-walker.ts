@@ -144,6 +144,9 @@ const NO_LOCKED_AXES: number = 0;
 /** What stands between these heights (m) over his feet he does not step on (`WALK_STEP` is the most he does): his legs or his chest would be in it. */
 const FACE_FROM = WALK_STEP + 0.02;
 const FACE_TO = 1.15;
+/** On his feet he comes to be drawn on his soles over this long (s), and off them again: before a step and with one foot this much (m) over the other he is not, since the lower he is drawn the deeper a shoe is in the stairs. */
+const SOLES_S = 0.2;
+const UNEVEN = 0.05;
 /** He looks this far (m) ahead for it, half his breadth (m) to either side, and again this far (m) before the end of what he saw, a sprint's room to slow. */
 const LOOK = 1.5;
 const ROOM_TO_SLOW = 0.8;
@@ -387,6 +390,12 @@ export class Walker {
   private asking = 0;
   private downFor = 0;
   private getUpFor = 0;
+  /** The floor (m) he gets up from: a cellar's, a roof's, the street's. */
+  private risesFrom = 0;
+  /** How far (0 to 1) he is on his soles: at 1 he is drawn on them, not `HOVER` over the ground as his body is held. */
+  onSoles = 0;
+  /** He slows for a step he is on or comes to. */
+  private nearsStep = false;
   private stageFor = 0;
   private framesOnFoot = 0;
   /** Seconds since his blow began (Infinity: none is under way), and how he strikes it. */
@@ -479,6 +488,7 @@ export class Walker {
     this.setAnchor(this.reference);
     this.enterStand(doll, yaw);
     this.strength = 1;
+    this.onSoles = this.onPaws ? 0 : 1;
     this.punchFor = Infinity;
     this.held = HELD.none;
     this.raised = 0;
@@ -706,6 +716,8 @@ export class Walker {
     this.feelHits(doll, step);
     this.decideState(doll, upright, doll.cur[1]! + this.lower, step);
     if (this.state === "stand") this.leavesGround();
+    const settles = step / SOLES_S;
+    this.onSoles = Math.max(0, Math.min(1, this.onSoles + (this.state === "stand" && !this.onPaws && !this.nearsStep && this.floor.rise < UNEVEN ? settles : -settles)));
     this.sprinting = false;
     if (this.state === "climb") this.follow(doll, step);
     if (this.state === "leap") this.fly(doll, step);
@@ -946,6 +958,9 @@ export class Walker {
     this.route = this.onPaws ? "onPaws" : chooseRoute(doll.cur, 3);
     this.stage = 0;
     this.getUpFor = this.stageFor = 0;
+    this.floor.level = doll.cur[1]!;
+    const under = this.floor.under(doll.cur[0]!, doll.cur[2]!);
+    this.floor.level = this.risesFrom = under === NO_FLOOR ? 0 : under;
     this.yaw = this.bearing(doll);
     for (let i = 0; i < 4; i++) this.start[i] = doll.cur[3 + i]!;
     this.reference.set(this.start);
@@ -959,7 +974,7 @@ export class Walker {
 
   /** The last stage has run: standing means he walks on from where he stands, anything else is a fall to try again. */
   private finishGetUp(doll: Doll, upright: number, height: number): void {
-    if (upright > STANDING_UPRIGHT && height > STANDING_HEIGHT * this.size) {
+    if (upright > STANDING_UPRIGHT && height - this.risesFrom > STANDING_HEIGHT * this.size) {
       this.state = "stand";
       this.heading = this.yaw;
       this.enterStand(doll, this.yaw);
@@ -1009,6 +1024,7 @@ export class Walker {
     this.rides(dt);
     this.getOut(dt, out, at);
     const pace = this.stays ? 0 : this.floor.pace(this.anchorPos[0]!, this.anchorPos[2]!, this.loco.yaw, this.command);
+    this.nearsStep = !this.stays && pace < this.command;
     // Ice is out of doors, and one who slows for a step has reckoned with it.
     const isSliding = this.slips && pace === this.command && !this.floor.indoors(this.gait.pathX, this.floor.level, this.gait.pathZ);
     this.loco.grip = isSliding ? activeGround().slick : 1;
@@ -1022,6 +1038,7 @@ export class Walker {
     const fresh = hypot2(this.off[0]!, this.off[1]!) / dt >= hypot2(this.keptOff[0]!, this.keptOff[1]!) * fades;
     for (let i = 0; i < 2; i++) this.keptOff[i] = fresh ? this.off[i]! / dt : this.keptOff[i]! * fades;
     this.faces.limit(this.gait);
+    if (this.gait.standing && !this.loco.asked) this.feet.tell(this.gait);
     this.gait.update(dt, this.loco, this.groundAt, doll.cur, 3);
     this.heldArm();
     this.punchArm(dt);
@@ -1338,7 +1355,7 @@ export class Walker {
     } else {
       // The lift's height is his own, and what pulls him to it by his weight: as far under it, in heights of his, as a grown-up, he is pulled by the same share of it.
       const weight = WEIGHT * weightShare(size);
-      const pull = LIFT_WEIGHT_SHARE * weight + LIFT_STIFFNESS * size * size * (this.stageValues[STAGE.HEIGHT]! * size - this.lower - doll.cur[1]!) - LIFT_DAMPING * size * size * Math.sqrt(size) * doll.vel[1]!;
+      const pull = LIFT_WEIGHT_SHARE * weight + LIFT_STIFFNESS * size * size * (this.risesFrom + this.stageValues[STAGE.HEIGHT]! * size - this.lower - doll.cur[1]!) - LIFT_DAMPING * size * size * Math.sqrt(size) * doll.vel[1]!;
       _force.x = _force.z = 0;
       _force.y = Math.max(0, Math.min(LIFT_MAX_WEIGHTS * weight, pull));
     }

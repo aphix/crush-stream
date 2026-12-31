@@ -712,7 +712,12 @@ a standings row slides to its new place on a pass (a FLIP offset the CSS transfo
 when it arrives or leaves (`standings-motion.ts` `STANDING_LI`, `withLeavers`, 300 ms).
 Phones and narrow windows keep the compact speed / gear / segmented boost line. **Status strips** (`race-status.tsx`): the
 **pursuit strip** (bottom centre) shows "CHASED BY N COPS" with the bust hold running down under it; the **near-goal
-banner** (top centre) counts the last 500 yd / 500 m of the last lap down in 10s. There is no minimap. The HUD republishes
+banner** (top centre) counts the last 500 yd / 500 m of the last lap down in 10s. Over it stand the **turns ahead** (`turn-chart.tsx`; on a touch
+screen under the read-outs, beside them on its side): the next three of the course within 400 m (two on a phone), nearest first and largest, each an arrow, its number, 1 the tightest to 6 nearly flat out, and how far off
+it begins ("now" from there to its tightest place, past which the next moves up). `bendsOf` (`world/track-bends.ts`) works them out once a course from its middle line: the curvature over 20 m, cut where the road is
+straight, turns the other way or bends half as much as at the tightest (so a long bend that closes is two calls); the number is by the widest line through the bend (its radius, how far it turns, the road's width), so a kink a car straightens out has none. A bend of 120° or more numbered 1 or 2 is
+a hairpin with an arrow of its own. In Survival, which has no way round, they are called the way he drives. None off the loop (a shortcut, a side street), while watching, off the road's order (wrong way, a missed checkpoint) or on the grid; off by Driving → Turns ahead (`turns=0`).
+There is no minimap. The HUD republishes
 at ~8 Hz (`engine.ts` `hudAcc`), never per frame.
 
 Standings (names are spectate buttons), start lights with 3·2·1·GO, WRONG WAY, respawn countdown, finish card, spectate

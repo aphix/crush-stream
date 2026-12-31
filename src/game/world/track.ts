@@ -10,6 +10,7 @@ import { checkPlateaus, paintGrid, raisePlateaus } from "./terrain.ts";
 import { cellarLids, sinkCellars } from "./cellars.ts";
 import { capsuleRow, sameRun } from "./ground-stamp.ts";
 import { RoadCrease } from "./road-crease.ts";
+import { bendsOf, type Bend } from "./track-bends.ts";
 import { TUNNEL_GAP } from "./constants.ts";
 import { longestSegment, nearestOnPath, PATH_POINT } from "./path-grid.ts";
 import { bakeTerrainCells, type TerrainCells, TERRAIN_SPAN } from "./terrain-cells.ts";
@@ -508,6 +509,7 @@ export class Track {
   readonly survival: SurvivalSpec | null;
   readonly bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   private baked: TrackGround | null = null;
+  private called: readonly Bend[] | null = null;
   private readonly pt = blankPoint();
 
   constructor(json: unknown) {
@@ -656,6 +658,11 @@ export class Track {
     const pt = this.pointAt(s, this.pt);
     const lat = g.perRow === 1 ? 0 : (0.5 - col / (g.perRow - 1)) * 2 * pt.half * 0.55;
     return { x: pt.x + pt.tz * lat, y: pt.y, z: pt.z - pt.tx * lat, yaw: detAtan2(pt.tx, pt.tz) };
+  }
+
+  /** The main loop's turns as they are called to a driver, worked out on first use. */
+  get bends(): readonly Bend[] {
+    return (this.called ??= bendsOf(this.path));
   }
 
   /** The baked ground (built on first use, ≈1 m heightfield over the track bounds). */
