@@ -22,14 +22,13 @@ const PUT_DOWN_S = 0.6;
 const REACH = 0.5;
 /** Longer (m) than this it may lie on two kinds of ground at once: a pole. */
 const LONGEST = 2.2;
-/** The city is looked at under this many points of a thing each way, the outer ones this far (m) in from its sides. */
-const UNDER = 5;
-const INSET = 0.002;
+/** Only what of a thing is this near (m) its lowest can be in the ground. */
+const LOW = 0.07;
 
 /** A place to lay things: where, and how high the game has its ground. */
 type Spot = { name: string; x: number; z: number; y: number };
-/** One drawn thing: the box it fills. */
-type Drawn = { mesh: string; at: number; box: THREE.Box3 };
+/** One drawn thing: its corners. */
+type Drawn = { mesh: string; at: number; corners: THREE.Vector3[] };
 
 describe("given one of everything small that can lie about, on every kind of ground in the city", () => {
   // One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
@@ -57,10 +56,13 @@ describe("given one of everything small that can lie about, on every kind of gro
     const point = new THREE.Vector3();
     const measure = (mesh: string, at: number, geometry: THREE.BufferGeometry, first: number, count: number): void => {
       if (hypot2(matrix.elements[12]! - x, matrix.elements[14]! - z) > REACH) return;
-      const box = new THREE.Box3();
       const position = geometry.getAttribute("position");
-      for (let vertex = first; vertex < first + count; vertex++) box.expandByPoint(point.fromBufferAttribute(position, vertex).applyMatrix4(matrix));
-      things.push({ mesh, at, box });
+      const corners = new Map<string, THREE.Vector3>();
+      for (let vertex = first; vertex < first + count; vertex++) {
+        point.fromBufferAttribute(position, vertex).applyMatrix4(matrix);
+        corners.set(point.toArray().map((lane) => lane.toFixed(3)).join(), point.clone());
+      }
+      things.push({ mesh, at, corners: [...corners.values()] });
     };
     rig.engine["scene"].traverseVisible((mesh) => {
       if (mesh instanceof LooseMesh) {
@@ -80,12 +82,10 @@ describe("given one of everything small that can lie about, on every kind of gro
     return things;
   }
 
-  /** What is wrong with how `thing` lies at `spot`: nothing for one on the highest the city is drawn under it. */
-  function faultOf({ box: { min, max } }: Drawn, spot: Spot): string | null {
-    let under = -Infinity;
-    const along = (from: number, to: number, step: number): number => from + INSET + ((to - from - 2 * INSET) * step) / (UNDER - 1);
-    for (let i = 0; i < UNDER; i++) for (let j = 0; j < UNDER; j++) under = Math.max(under, cityAt(along(min.x, max.x, i), along(min.z, max.z, j), spot.y + 0.6));
-    const over = min.y - under;
+  /** What is wrong with how `thing` lies at `spot`: nothing for one that touches what is drawn under it with some corner and is in it with none. */
+  function faultOf({ corners }: Drawn, spot: Spot): string | null {
+    const lowest = Math.min(...corners.map(({ y }) => y));
+    const over = Math.min(...corners.filter(({ y }) => y < lowest + LOW).map(({ x, y, z }) => y - cityAt(x, z, spot.y + 0.6)));
     return over < -SUNK || over > FLOATS ? `${(over * 1000).toFixed(0)} mm over the ${spot.name}` : null;
   }
 
@@ -203,8 +203,8 @@ describe("given one of everything small that can lie about, on every kind of gro
         tumble.place(index, new THREE.Vector3(spot.x, spot.y + d / 2, spot.z - h / 2), lies);
         const matrix = new THREE.Matrix4();
         tumble["meshes"][tumble["cell"][index]!]![0]!.getMatrixAt(tumble["slot"][index]!, matrix);
-        const box = new THREE.Box3(new THREE.Vector3(-size[0] / 2, 0, -size[2] / 2), new THREE.Vector3(size[0] / 2, size[1], size[2] / 2)).applyMatrix4(matrix);
-        const fault = faultOf({ mesh: prefab, at: index, box }, spot);
+        const corners = Array.from({ length: 8 }, (_, k) => new THREE.Vector3(((k & 1) - 0.5) * size[0], ((k >> 1) & 1) * size[1], ((k >> 2) - 0.5) * size[2]).applyMatrix4(matrix));
+        const fault = faultOf({ mesh: prefab, at: index, corners }, spot);
         if (fault !== null) faults.push(`${prefab}: ${fault}`);
       }
     }

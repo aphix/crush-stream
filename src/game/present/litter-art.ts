@@ -31,11 +31,11 @@ const LIES: Readonly<Record<number, { readonly roll: number; readonly low: numbe
   [LITTER.soda]: { roll: Math.PI / 2 - 0.04, low: 0.04, standing: 0.075 },
   [LITTER.slice]: { roll: 0, low: 0.052, standing: 0.052 },
   [LITTER.sandwich]: { roll: Math.PI / 2, low: 0.035, standing: 0.085 },
-  [LITTER.burger]: { roll: Math.PI / 2, low: 0.032, standing: 0.05 },
-  [LITTER.fries]: { roll: Math.PI / 2, low: 0.034, standing: 0.062 },
+  [LITTER.burger]: { roll: Math.PI / 2, low: 0.044, standing: 0.053 },
+  [LITTER.fries]: { roll: Math.PI / 2, low: 0.043, standing: 0.062 },
   [LITTER.hotDog]: { roll: Math.PI / 2, low: 0.028, standing: 0.08 },
-  [LITTER.bagel]: { roll: Math.PI / 2, low: 0.04, standing: 0.045 },
-  [LITTER.groceries]: { roll: 0, low: 0.5, standing: 0.5 },
+  [LITTER.bagel]: { roll: Math.PI / 2, low: 0.03, standing: 0.045 },
+  [LITTER.groceries]: { roll: 0, low: 0.45, standing: 0.45 },
   [LITTER.wrapper]: { roll: 0, low: 0.024, standing: 0.024 },
 };
 
