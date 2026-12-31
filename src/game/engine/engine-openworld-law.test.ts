@@ -23,7 +23,7 @@ const map = buildFixtureMap();
 /** The traffic's host ports over the traffic tests' fake field of cars, with nothing drawn and nobody to drive the lobby's cars. */
 function idleTrafficPorts(): NonNullable<OpenWorldPorts["traffic"]> {
   const field = new FakeField();
-  return { ...field.ports, setFreeDrivers: () => {}, makeLights: () => ({ update: () => {}, dispose: () => {} }) };
+  return { ...field.ports, setFreeDrivers: () => {}, makeLights: () => ({ update: () => {}, darken: () => {}, dispose: () => {} }) };
 }
 
 /** The police's engine ports with no course solids, nobody to bust and no light bars. */

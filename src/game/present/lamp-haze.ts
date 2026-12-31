@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { disposeQuads, pointAttribute, showQuads, standPoints, type PointQuads, type PointSet } from "../vehicle/point-quads.ts";
+import type { DarkAt } from "../vehicle/street-lamps.ts";
 import { PREFAB } from "../world/constants.ts";
 import type { Placed } from "../world/placements.ts";
 import { ACORN_LAMP } from "../world/street-kit.ts";
@@ -21,6 +22,7 @@ export class LampHaze {
   /** Each lamp's place among the globes, by its number among the course's props. */
   private readonly globeOf = new Map<number, number>();
   private readonly isBroken: boolean[] = [];
+  private readonly isDark: boolean[] = [];
 
   /** `gpu`: WebGPU draws the page. */
   constructor(scene: THREE.Scene, placed: readonly Placed[], gpu: boolean) {
@@ -55,10 +57,22 @@ export class LampHaze {
   follow(index: number, broken: boolean): void {
     const globe = this.globeOf.get(index);
     if (globe === undefined) return;
+    this.douse(globe, broken, this.isDark[globe] ?? false);
+  }
+
+  /** The lamps where `isDark` says so light no air, until told again. */
+  darken(isDark: DarkAt): void {
     const at = this.points.geometry.getAttribute("position");
-    if ((this.isBroken[globe] ?? false) === broken) return;
+    for (const globe of this.globeOf.values()) this.douse(globe, this.isBroken[globe] ?? false, isDark(at.getX(globe), at.getZ(globe)));
+  }
+
+  private douse(globe: number, broken: boolean, dark: boolean): void {
+    const was = (this.isBroken[globe] ?? false) || (this.isDark[globe] ?? false);
     this.isBroken[globe] = broken;
-    at.setY(globe, at.getY(globe) + (broken ? -OUT_OF_SIGHT : OUT_OF_SIGHT));
+    this.isDark[globe] = dark;
+    if (was === (broken || dark)) return;
+    const at = this.points.geometry.getAttribute("position");
+    at.setY(globe, at.getY(globe) + (was ? OUT_OF_SIGHT : -OUT_OF_SIGHT));
     at.needsUpdate = true;
   }
 
