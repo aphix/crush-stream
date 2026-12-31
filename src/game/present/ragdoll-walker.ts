@@ -798,7 +798,9 @@ export class Walker {
       return;
     }
     this.gait.shift(ride[0]! * dt, ride[1]! * dt);
-    if (carried) this.gait.settle(this.groundAt);
+    const { plant, planted } = this.gait;
+    // Its own rise at each foot, not the height there read anew: that jumps under a foot on its toe or over an edge.
+    for (let f = 0; carried && f < 2; f++) if (planted[f] === 1) plant[f * 3 + 1]! += this.reach.riseAt(plant[f * 3]!, plant[f * 3 + 1]!, plant[f * 3 + 2]!) * dt;
     this.feet.shift(ride[0]! * dt, 0, ride[1]! * dt, dt);
   }
 

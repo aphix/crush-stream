@@ -1,4 +1,4 @@
-import type { Cuboid, Ray, RayColliderHit, World } from "@dimforge/rapier3d-simd";
+import type { Cuboid, Ray, RayColliderHit, RigidBody, World } from "@dimforge/rapier3d-simd";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import type { Rapier } from "../kernel/rapier.ts";
 import { NO_FLOOR } from "../world/ground.ts";
@@ -41,10 +41,13 @@ export class Reach {
   private world: World | null = null;
   private ray: Ray | null = null;
   private box: Cuboid | null = null;
+  /** The car `drift` last found. */
+  private carrier: RigidBody | null = null;
 
   load(R: Rapier, world: World): void {
     this.R = R;
     this.world = world;
+    this.carrier = null;
     this.ray = new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
     this.box = new R.Cuboid(1, 1, 1);
   }
@@ -114,7 +117,16 @@ export class Reach {
     const v = body.velocityAtPoint(_at);
     out[0] = v.x;
     out[1] = v.z;
+    this.carrier = body;
     return true;
+  }
+
+  /** How fast (m/s, up) the car `drift` last found carries the point (x, y, z) of it. */
+  riseAt(x: number, y: number, z: number): number {
+    _at.x = x;
+    _at.y = y;
+    _at.z = z;
+    return this.carrier!.velocityAtPoint(_at).y;
   }
 
   /** Whether what a man standing at (x, z), his soles at `y`, stands on is turning over under him: a car whose top there is steeper than he can stand on, and still going. */
