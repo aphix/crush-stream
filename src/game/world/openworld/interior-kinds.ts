@@ -92,6 +92,7 @@ export const FURNISHING = {
   plant: { ...BARE, ...size(0.45, 0.45, 1.2) },
   lamp: { ...LIGHT, ...size(0.45, 0.45, 0.3) },
   screen: { ...LIGHT, ...size(1, 0.05, 0.6) },
+  monitor: { ...LIGHT, ...size(1, 0.05, 0.6) },
   blackboard: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(3.4, 0.05, 1.2) },
   ladder: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(0.45, 0.06, 2.6) },
   hatchway: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(0.9, 0.9, 0.04) },
@@ -257,6 +258,9 @@ export const STRIP_WALL = 0.09;
 export const TREAD_RUN = 0.26;
 /** The clear height a climber needs over every tread (m): a standing walker (1.8 m) and a margin. */
 export const HEADROOM = 2;
+
+/** Whether `piece` is a home's TV. */
+export const isTv = (piece: Pick<Furnishing, "kind">): boolean => piece.kind === "screen";
 
 /** Underside of the ceiling over `level`: the next floor's slab, or the roof's. */
 export function ceilingOver(floors: readonly number[], topCeiling: number, level: number): number {

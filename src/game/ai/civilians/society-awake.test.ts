@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
-import { HOUR_WEIGHTS, NEED, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { HOUR_WEIGHTS, NEED, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
 import { createCityState } from "./society.ts";
 import { fillAwakeAtHomes, lastRankAt, restWeightAt, sleepsAt } from "./society-awake.ts";
@@ -20,10 +20,13 @@ const map = buildSocietyMap();
 const homes = map.places.flatMap((place, index) => (place.kind === PLACE_KIND.home ? [index] : []));
 const shop = map.places.findIndex((place) => place.kind === PLACE_KIND.shop);
 
-/** A society with every resident gone, so the ones a row stages are the only people there are. */
+/** A society with every resident gone and no couples, so the ones a row stages are the only people there are, each with her own bedtime. */
 function emptyState(): CityState {
   const state = createCityState(SEED, map, RESIDENTS);
-  for (let resident = 0; resident < state.capacity; resident++) state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] = 0;
+  for (let resident = 0; resident < state.capacity; resident++) {
+    state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] = 0;
+    state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.partner] = NO_PLACE;
+  }
   return state;
 }
 

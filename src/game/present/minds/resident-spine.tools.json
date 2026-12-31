@@ -608,6 +608,22 @@
     }
   },
   {
+    "name": "activity_play",
+    "description": "on the sofa with a video game on. Read by ai/civilians/society-activity.ts#readOnSofa.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_pushPram",
     "description": "pushing a pram. Read by ai/civilians/society-activity.ts#readHand.",
     "parameters": {
@@ -882,6 +898,22 @@
   {
     "name": "activity_vault",
     "description": "running over a fence, a hand on it (a 0.5 s clip). Read by ai/openworld-crime/hurdles.ts#pose.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "activity_watch",
+    "description": "on the sofa before the TV. Read by ai/civilians/society-activity.ts#readOnSofa.",
     "parameters": {
       "type": "object",
       "properties": {

@@ -104,6 +104,8 @@ export type Place = {
   tables?: Float32Array;
   /** How many of the leading seats are on the stoop (a home's front steps); the rest are indoors. */
   stoopSeats?: number;
+  /** The seats (of `seats`) of the sofa before a home's TV, one side after the other. */
+  sofa?: Uint16Array;
   /** Every sleeper's place in the interior's beds: `BED_STRIDE` floats each, a double bed's two side by side, in a stable order that is a place's identity. */
   beds?: Float32Array;
   /** It is on a rowhome's roof: its door is the house's own, at the top of the house's stoop. */
@@ -174,6 +176,7 @@ export function placeRecord(place: Place, doorNode: number): Place {
     kerbNodes: undefined,
     tables: place.tables,
     stoopSeats: place.stoopSeats,
+    sofa: place.sofa,
     beds: place.beds,
     onRowhomeRoof: place.onRowhomeRoof,
     counter: place.counter,

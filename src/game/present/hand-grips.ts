@@ -26,6 +26,8 @@ const UNSEEN_AHEAD = 0.3;
 const POLE_LEAN = 0.25;
 /** A phone that is read lies back this far (rad) from upright, its face up to hers. */
 const READ_LEAN = 0.75;
+/** Over the lap a controller's own up is this far (rad) from upright, ahead of him: near level, its buttons to his face. */
+const LAP_LEAN = 1.1;
 
 const _rest = new THREE.Vector3();
 const _left = new THREE.Vector3();
@@ -108,15 +110,16 @@ const _size = new THREE.Vector3(1, 1, 1);
 /** Thing `id` as it is in the hand of body `body`, who stands as `holder` says, into `out`, the hand closed round it; false while nothing draws the body. */
 export function poseHeld(bodies: Bodies, body: number, id: number, holder: Holder, out: THREE.Matrix4): boolean {
   if (!palmOf(bodies, body, id, 0, _at)) return false;
-  const { carry, round, finger } = heldItem(id);
+  const { carry, hands, round, finger } = heldItem(id);
   if (carry === "upright") raise(holder);
-  if (carry === "ear" || carry === "shouldered") turnWithHand(bodies, body, id);
+  if (carry === "ear" || carry === "shouldered" || (carry === "lap" && hands === 1)) turnWithHand(bodies, body, id);
   else {
     // Half the lean (0) and half the way it faces (2), written by branches into an array: a double chosen among them, or handed to three's setters, would be boxed for everybody who holds something, every frame.
     _half[0] = 0;
     _half[2] = holder.yaw / 2;
     if (carry === "upright") _half[0] = (-SIP.tilt * _raised[0]! ** 2) / 2;
     else if (carry === "pole") _half[0] = -POLE_LEAN / 2;
+    else if (carry === "lap") _half[0] = LAP_LEAN / 2;
     else if (carry === "read") {
       _half[0] = -READ_LEAN / 2;
       _half[2] = (holder.yaw + Math.PI) / 2;

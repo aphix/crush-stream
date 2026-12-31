@@ -400,7 +400,7 @@ describe("given the artists of Top Light Studio", () => {
   });
 
   // mutation: sed -i 's/^    readAtEasel(state, resident, place, out);/    void place;/' src/game/ai/civilians/society-activity.ts
-  it("when an artist is up and in at home by day, then she paints at her easel on the top floor, and a housemate with another job is not drawn", () => {
+  it("when an artist is up and in at home by day, then she paints at her easel on the top floor, and a housemate with another job does not", () => {
     const state = city();
     const tick = tickOfHour(state, 1, 15);
     const home = map.places.findIndex((place) => place.studio === true);
@@ -417,7 +417,7 @@ describe("given the artists of Top Light Studio", () => {
     expect(painting.code, "what she does").toBe(ACTIVITY.paint);
     expect(hypot2(painting.x - posts![0]!, painting.z - posts![1]!), "from the easel's spot").toBeLessThan(0.01);
     expect(painting.feetY, "on the top floor").toBeCloseTo(floors[floors.length - 1]!, 3);
-    expect(at(housemate!).placed, "the housemate").toBe(false);
+    expect(at(housemate!).code, "the housemate").not.toBe(ACTIVITY.paint);
   });
 
   // mutation: sed -i 's/^  if (leftSpot === LEFT_EASEL) return easelStairTicks(state, place);/  if (leftSpot === LEFT_EASEL) return 0;/' src/game/ai/civilians/society-aisle.ts
