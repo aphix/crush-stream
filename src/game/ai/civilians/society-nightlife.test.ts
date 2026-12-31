@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { drunkOf } from "./civilian-body.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { DECISION_HZ, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT } from "./civilian-constants.ts";
+import { DECISION_HZ, NEWS, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { CUE, setCue } from "./society-cues.ts";
 import { bondOf } from "./society-friends.ts";
+import { putNews } from "./society-rumors.ts";
 import { newCast, societyMap } from "./society-scenes.test-util.ts";
 import { intAt, placeIn, stageResident } from "./society.test-util.ts";
 
@@ -51,5 +52,25 @@ describe("given a guest who buys the whole bar a round", () => {
     expect(intAt(state, guest, RESIDENT_INT.act), "what the guest does").toBe(ACTIVITY.cheers);
     expect(bondOf(state, guest, payer), "how much the guest likes the payer").toBeGreaterThan(0);
     expect(bondOf(state, payer, guest), "how much the payer likes the guest").toBe(0);
+  });
+});
+
+describe("given a woman and a man on their own in a bar, she out to meet somebody", () => {
+  it("when she has heard something bad of him, then she leaves him be; with something good or nothing heard they get talking or he turns her down", () => {
+    const talked = (news: number | null): boolean => {
+      const { state, tick, payer: woman, guest: man } = barWithRound();
+      for (const [at, person] of [woman, man].entries()) {
+        state.ints[person * RESIDENT_INT_STRIDE + RESIDENT_INT.gender] = at;
+        state.ints[person * RESIDENT_INT_STRIDE + RESIDENT_INT.partner] = NO_PLACE;
+      }
+      if (news !== null) putNews(state, news, man, NO_PLACE, tick, woman);
+      const before = intAt(state, woman, RESIDENT_INT.historyHead);
+      setCue(state, woman, CUE.flirt, tick);
+      computeTick(state, tick);
+      return intAt(state, woman, RESIDENT_INT.historyHead) > before;
+    };
+    expect(talked(null), "nothing heard").toBe(true);
+    expect(talked(NEWS.promoted), "something good").toBe(true);
+    expect(talked(NEWS.shoplifted), "something bad").toBe(false);
   });
 });
