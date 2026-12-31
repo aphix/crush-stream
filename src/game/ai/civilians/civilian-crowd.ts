@@ -237,6 +237,13 @@ export class CivilianCrowd {
     return true;
   }
 
+  /** Host: a player phones for an ambulance for `victim`, who lies at (x, z) (`CrowdAftermath.callNow`); a client's call does nothing. */
+  callAmbulance(victim: number, x: number, z: number): void {
+    if (!this.authority) return;
+    this.aftermath.callNow(victim, x, z, this.seconds, this.log);
+    this.log.postBatch();
+  }
+
   /** Host: something happened that people will talk about, done by `about` (a resident, `playerOwner(actor)`, `NOBODY`) at `place`: `putNews`, on every machine 6 s from now. Once a deed. Whether it is in the log. */
   raiseNews(news: number, about: number, place: number, isTrue = true): boolean {
     const subjects = this.authority ? newsSubjects(this.state, news, about, place, isTrue) : null;
