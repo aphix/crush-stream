@@ -23,6 +23,10 @@ const HALF_AT = 8;
 /** The game's own music starts to make room this far (m) from the door, and has by the nearer distance. */
 const CLAIM_FROM = 25;
 const CLAIM_WHOLE = 12;
+/** In the open air what one hears is half as loud this far (m) from where it plays, whole up to the first of these distances (m), and at its reach only what is under this pitch (Hz). */
+const OPEN_AIR_HALF_AT = 14;
+const WHOLE_WITHIN = 4;
+const OPEN_AIR_FAR_HZ = 500;
 /** Whoever goes by this fast (m/s) keeps his own music; at the slower speed he hears the place's. */
 const PASSES_BY = 12;
 const LISTENS = 6;
@@ -35,9 +39,14 @@ const wayTo = (at: number, from: number, to: number): number => clamp01((at - fr
 /** The pitch `share` of the way from `low` to `high`, as an ear divides it. */
 const pitchBetween = (low: number, high: number, share: number): number => low * (high / low) ** share;
 
-/** What the open world plays that is music, and how the eye's place hears it: the club's, in its cellar and through its door. */
+/** Music that plays in the open: `place` is a number of its own, no place's of the map (its songs are picked by it), `reach` how far off (m) it is heard, `plays` whether it does at the city's second `clock`, the same on every machine. */
+type OpenAirMusic = { place: number; name: string; x: number; z: number; reach: number; plays(state: CityState, clock: number): boolean };
+
+/** What the open world plays that is music, and how the eye's place hears it: the club's, in its cellar and through its door, and what plays in the open. */
 export class PlaceMusic {
   private readonly song: WorldSong = { place: -1, name: "", seed: 0, clock: 0, claim: 0, gain: 0, cutoff: OPEN_HZ, x: 0, z: 0 };
+  private readonly openAir: readonly OpenAirMusic[];
+  private readonly openAirSong: WorldSong = { ...this.song };
   private readonly club: number;
   private readonly stair: ArrayLike<number>;
   private readonly stairLength: number;
@@ -46,7 +55,8 @@ export class PlaceMusic {
   private z = 0;
   private speed = 0;
 
-  constructor({ places }: OpenWorldMap) {
+  constructor({ places }: OpenWorldMap, openAir: readonly OpenAirMusic[] = []) {
+    this.openAir = openAir;
     this.club = places.findIndex((place) => place.interior === "club");
     const club = places[this.club];
     this.stair = club?.stair ?? [0, 0, 0, 0, 0, 0];
@@ -63,6 +73,38 @@ export class PlaceMusic {
   /** Once a frame: what an eye at (x, y, z) hears at the city's second `clock`, or null where no music reaches it. */
   hear(state: CityState, clock: number, x: number, y: number, z: number, dt: number): WorldSong | null {
     this.follow(x, y, z, dt);
+    return this.hearClub(state, clock, x, y, z) ?? this.hearOpenAir(state, clock, x, y, z);
+  }
+
+  /** The nearest of what plays in the open. */
+  private hearOpenAir(state: CityState, clock: number, x: number, y: number, z: number): WorldSong | null {
+    let source: OpenAirMusic | null = null;
+    let away = Infinity;
+    for (let at = 0; at < this.openAir.length; at++) {
+      const one = this.openAir[at]!;
+      const off = hypot2(one.x - x, one.z - z);
+      if (off >= one.reach || off >= away || !one.plays(state, clock)) continue;
+      source = one;
+      away = off;
+    }
+    // Under the street none of it is heard.
+    if (source === null || y < 0) return null;
+    const song = this.openAirSong;
+    song.claim = (1 - wayTo(away, source.reach / 2, source.reach)) * (1 - wayTo(this.speed, LISTENS, PASSES_BY));
+    if (song.claim === 0) return null;
+    const past = Math.max(0, away - WHOLE_WITHIN);
+    song.place = source.place;
+    song.name = source.name;
+    song.x = source.x;
+    song.z = source.z;
+    song.seed = state.seed;
+    song.clock = clock;
+    song.gain = 1 / (1 + (past / OPEN_AIR_HALF_AT) ** 2);
+    song.cutoff = pitchBetween(OPEN_HZ, OPEN_AIR_FAR_HZ, clamp01(past / source.reach));
+    return song;
+  }
+
+  private hearClub(state: CityState, clock: number, x: number, y: number, z: number): WorldSong | null {
     if (!this.isPlaying(state, clock)) return null;
     const { song, stairLength } = this;
     const out = this.wayOut(x, y, z);

@@ -30,7 +30,7 @@ import { boostPadButton, gameKey } from "../vehicle/drive-input.ts";
 import { MINIGAME_MODE } from "../scenes/minigame-constants.ts";
 import type { SceneId } from "../scenes/scene-id.ts";
 import type { WeatherChoice } from "../world/openworld/weather.ts";
-import { LAST_TEN_KEY, SCENE_KEY_SCENES, SEAT_KEYS, TETHER_KEYS } from "./engine-keys.ts";
+import { LAST_TEN_KEY, RADIO_KEYS, SCENE_KEY_SCENES, SEAT_KEYS, TETHER_KEYS } from "./engine-keys.ts";
 import { LET_GO_BUTTONS } from "./engine-onfoot.ts";
 import { MouseLook } from "./mouse-look.ts";
 import { PAD_BUTTON, type PadState, type TouchPad } from "../vehicle/gamepad.ts";
@@ -1049,6 +1049,7 @@ export abstract class EngineInput extends EngineRigs {
     if (e.repeat) return;
     if (this.watchKey(e.code)) return;
     if (this.tetherKey(e)) return;
+    if ((e.code === RADIO_KEYS.next || e.code === RADIO_KEYS.toggle) && this.tuneRadio(e.code === RADIO_KEYS.next)) return;
     if (this.onFoot.key(e)) return;
     // The Konami code in a race brings out its course's secret (the keys still do their own jobs).
     if (this.race.active && this.konami.press(e.code)) this.race.revealSecret(this.canvas.parentElement ?? this.canvas);
@@ -1159,6 +1160,16 @@ export abstract class EngineInput extends EngineRigs {
     return true;
   }
 
+  /** The next song on the radio of the car he sits in, or that radio off or on; false in a car without one. */
+  private tuneRadio(isNext: boolean): boolean {
+    const radio = this.carRadio;
+    if (radio === null || radio.state() === null) return false;
+    if (isNext) radio.next();
+    else radio.toggle();
+    this.emitHud();
+    return true;
+  }
+
   /** The tether's cut key, its let-go key while a first end is held, and its reel while a cable of his is out (read held, in `pollInput`): true when `e` was it, kept from every other job of that key. */
   private tetherKey(e: KeyboardEvent): boolean {
     if (e.code === TETHER_KEYS.letGo) return this.tether.letGo();
@@ -1205,7 +1216,13 @@ export abstract class EngineInput extends EngineRigs {
     if (this.seat.sample(this.keys, pad)) this.emitHud();
     this.minigames.sampleBoost(this.seat.intent.boost, (pad.pressed & BOOST_PAD_MASK) !== 0, this.elapsedWall + wallDt);
     this.stepReset(this.race.active && (!this.onFoot.active || this.onFoot.resetsToCar), (pad.held & (1 << PAD_BUTTON.down)) !== 0, wallDt, (pad.pressed & (1 << PAD_BUTTON.down)) !== 0);
-    if ((pad.pressed & (1 << PAD_BUTTON.left)) !== 0) this.tether.cut();
+    // The cable's buttons are the radio's while no cable is out.
+    if (this.tether.cablesOut() > 0) {
+      if ((pad.pressed & (1 << PAD_BUTTON.left)) !== 0) this.tether.cut();
+    } else {
+      if ((pad.pressed & (1 << PAD_BUTTON.left)) !== 0 && !this.tuneRadio(false)) this.tether.cut();
+      if ((pad.pressed & (1 << PAD_BUTTON.right)) !== 0) this.tuneRadio(true);
+    }
     if ((pad.pressed & ~pad.touched & WATCH_BUTTON) !== 0) this.toggleWatch();
     const letsGo = this.onFoot.lettingGo(pad.pressed, pad.touched) && this.tether.letGo();
     const given = letsGo ? pad.pressed & ~LET_GO_BUTTONS : pad.pressed;

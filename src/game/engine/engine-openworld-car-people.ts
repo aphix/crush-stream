@@ -160,6 +160,13 @@ export class CarPeople {
     return seat === SEAT_DRIVER ? this.namedAbout(resident) : NOBODY;
   }
 
+  /** The resident car `carIndex` is, or who drives it about town, or got away in it; -1 for none: the same on every machine. */
+  personOf(carIndex: number): number {
+    const code = this.table().cityCar(carIndex);
+    if (code < 0) return NOBODY;
+    return code >= GETAWAY_CODE ? code - GETAWAY_CODE : Math.floor(code / 2);
+  }
+
   /** Who got away from the police in car `carIndex` and still drives it, -1 for nobody: the same on every machine. Out of it she is nobody's driver at once, the table says so a step later. */
   getawayDriverOf(carIndex: number): number {
     const { crowd } = this;

@@ -100,6 +100,7 @@ import { type GolfBallDrawing, OpenWorldGolf } from "./openworld-golf.ts";
 import { GolfHits } from "./openworld-golf-hits.ts";
 import { OpenWorldMinds } from "./engine-openworld-minds.ts";
 import { PlaceMusic } from "./engine-openworld-music.ts";
+import { CarRadios } from "./engine-openworld-radios.ts";
 import type { WorldSong } from "../present/world-music.ts";
 import { cityMoment, type CityMoment } from "./engine-moments.ts";
 import { OpenWorldWeather } from "./engine-openworld-weather.ts";
@@ -438,6 +439,8 @@ export class OpenWorldDirector {
   private signs: PlaceSigns | null = null;
   private feedSigns: FeedSigns | null = null;
   private music: PlaceMusic | null = null;
+  /** The radios of the city's cars. */
+  readonly radios = new CarRadios({ cars: () => this.ports.cars(), personOf: (car) => this.people.personOf(car), isDriven: (car) => this.people.occupantAt(car, SEAT_DRIVER) >= 0 });
   private facades: FacadeArt | null = null;
   private law: OpenWorldLaw | null = null;
   /** The crew that mends the street, on the machine that has the city; null on a guest. */
@@ -619,6 +622,7 @@ export class OpenWorldDirector {
   private readonly foot: FootBody = { x: 0, z: 0, velocityX: 0, velocityZ: 0 };
   /** The player on foot as the car panel asks (its own scratch): on foot the seat still follows his car, but the eye is his, not the car's. */
   private readonly lookFoot: FootBody = { x: 0, z: 0, velocityX: 0, velocityZ: 0 };
+  private readonly earFoot: FootBody = { x: 0, z: 0, velocityX: 0, velocityZ: 0 };
   /** The spots of the bodies the hook holds, for the interiors to keep their floors (`OpenWorldBodies.hookedSpots`). */
   private readonly pinned = { count: 0, x: new Float32Array(BODY_COUNT.desktop), z: new Float32Array(BODY_COUNT.desktop) };
   private readonly clubNow = { played: false, eyeY: 0 };
@@ -2074,10 +2078,16 @@ export class OpenWorldDirector {
     return clubMusic > music && this.music?.isPlaying(this.crowd.state, this.crowd.crowdSeconds) === true ? clubMusic : music;
   }
 
-  /** The music of the world where the eye is, `dt` s after it was last asked; null where there is none. */
-  worldSong(dt: number): WorldSong | null {
+  /** The music of the world the player hears, `dt` s after it was last asked, in car `myCar` (-1: none): that car's radio, else a place's, else on foot the radio of a car beside him; null where there is none. */
+  worldSong(dt: number, myCar: number): WorldSong | null {
     if (this.crowd === null || this.music === null) return null;
-    return this.music.hear(this.crowd.state, this.crowd.crowdSeconds, this.ray.eyeX, this.ray.eyeY, this.ray.eyeZ, dt);
+    const { state, crowdSeconds } = this.crowd;
+    const { eyeX, eyeY, eyeZ } = this.ray;
+    this.radios.frame(state.seed, crowdSeconds, myCar, eyeX, eyeZ);
+    const place = this.music.hear(state, crowdSeconds, eyeX, eyeY, eyeZ, dt);
+    const isAfoot = myCar < 0 && this.ports.foot(this.earFoot);
+    const beside = isAfoot && place === null ? this.radios.hearBeside(this.earFoot.x, this.earFoot.z, dt) : null;
+    return this.radios.hearInside() ?? place ?? beside;
   }
 
   /** The pirate radio's lamp while it is lit, else null. */

@@ -140,7 +140,7 @@ function seatHint(state: CrashHudState): { title: string; keys: string } {
   }
   if (state.seat === "drive") {
     const keys = driveKeys(buttons, state.minigame?.bail == null);
-    return { title: `Driving · ${CAM_LABEL[state.cam ?? state.view]}`, keys: withWheelExtras(keys, buttons, state.tether?.count ?? 0, state.foot?.prompt ?? null) };
+    return { title: `Driving · ${CAM_LABEL[state.cam ?? state.view]}`, keys: withWheelExtras(keys, buttons, state.tether?.count ?? 0, state.foot?.prompt ?? null, state.radio) };
   }
   if (state.cam === "free") return { title: `${state.seat === "global" ? "Whole field" : "Watching"} · ${CAM_LABEL.free}`, keys: freeHelp(state.pad !== null, false) };
   if (state.seat === "follow") {

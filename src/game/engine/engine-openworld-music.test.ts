@@ -39,6 +39,31 @@ function heardAt(spot: Spot, { hour = 23, speed = 0, played = true } = {}) {
   return song === null ? null : { ...song };
 }
 
+describe("given a speaker in the open air that plays in the evening", () => {
+  const [x, , z] = street(200);
+  const speaker = { place: 9000, name: "Block party", x, z, reach: 40, plays: (_: unknown, clock: number) => clock >= 100 };
+  /** What is heard `metres` from it at second `clock`. */
+  const heard = (metres: number, clock: number): WorldSong | null => {
+    const music = new PlaceMusic(city, [speaker]);
+    const { state } = newCast(18, city);
+    let song: WorldSong | null = null;
+    for (let frame = 0; frame < 10; frame++) song = music.hear(state, clock, x + metres, EYE, z, FRAME);
+    return song === null ? null : { ...song };
+  };
+
+  it("when he walks away from it, then it grows quieter and duller until past its reach there is nothing, and before its time there is nothing beside it either", () => {
+    const [beside, off] = [heard(2, 200), heard(30, 200)];
+    must(beside, "beside it");
+    must(off, "30 m off");
+    expect(beside.place).toBe(9000);
+    expect(beside.claim, "how much of the ear it takes beside it").toBe(1);
+    expect(off.gain).toBeLessThan(beside.gain / 2);
+    expect(off.cutoff).toBeLessThan(beside.cutoff / 4);
+    expect(heard(41, 200), "past its reach").toBeNull();
+    expect(heard(2, 50), "before its time").toBeNull();
+  });
+});
+
 describe("given the club under the garage on a night it is open", () => {
   it("when he comes from the street down the stair to the dance floor, then it grows louder and clearer all the way: bass alone on the street, everything on the floor", () => {
     const half: Spot = [(DOOR[0] + at("roomX")) / 2, (at("streetY") + at("roomY")) / 2 + EYE, (DOOR[2] + at("roomZ")) / 2];

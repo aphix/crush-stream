@@ -267,6 +267,8 @@ export type CrashHudState = {
   watching: boolean;
   /** The tether (a fire, retract and cut on a touch screen), null where it is not on offer. */
   tether: TetherHud | null;
+  /** The radio of the car he sits in, whose owner had it on: on or off; null without one. */
+  radio: "on" | "off" | null;
   boost: number;
   /** The seat's slide while driving, `NO_DRIFT` otherwise: the free-drive boost bar's charge cue (a race and a derby read `RaceView.drift`). */
   drift: DriftView;
@@ -453,6 +455,7 @@ export const INITIAL_HUD: CrashHudState = {
   gameMinute: null,
   watching: false,
   tether: null,
+  radio: null,
   boost: 1,
   drift: NO_DRIFT,
   view: "third",

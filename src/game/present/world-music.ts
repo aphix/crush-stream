@@ -60,6 +60,11 @@ function songOf(seed: number, place: number, turn: number, count: number): numbe
   return (residentPick(seed, place, FIRST_SALT, 0, count) + turn * step) % count;
 }
 
+/** How long (s) from second `clock` of a place's music until its next song. */
+export function secondsToNextSong(clock: number): number {
+  return TURN_SECONDS - (clock % TURN_SECONDS);
+}
+
 /** Music that plays at a place in the world: two streaming decks that take turns, through what stands between it and the ear. */
 export class WorldMusic {
   /** Whatever sounds at the place goes in here, and is heard as from there: the decks, or any other source. */
@@ -202,9 +207,10 @@ export class WorldMusic {
     return song.clock + this.slip;
   }
 
+  /** Whether the turn's song is heard, or still the one before it, which plays on until the turn's has come in. */
   private isSounding(song: WorldSong): boolean {
     const turn = Math.floor(this.clockOf(song) / TURN_SECONDS);
-    return this.decks[turn & 1]!.has(turn);
+    return this.decks[turn & 1]!.has(turn) || this.decks[(turn + 1) & 1]!.has(turn - 1);
   }
 
   /** The turn's song on one deck; on the other the one before while it runs out, then the next as its turn comes near. */

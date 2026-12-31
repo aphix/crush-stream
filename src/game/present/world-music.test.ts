@@ -39,6 +39,18 @@ async function playing({ high = HIGH, music = DEFAULT_VOLUMES.music, on = true }
 afterEach(() => void vi.unstubAllGlobals());
 
 describe("given the game's music playing, and a place in the world with music of its own", () => {
+  it("when the place goes on to its next song at once, then the game's own music does not come back in between", async () => {
+    const { page, run } = await playing();
+    await run(6, (passed) => inside(30 + passed));
+    const before = filesOf(page);
+    const heard = new Set<string>();
+    await run(6, (passed) => inside(105 + passed), () => {
+      for (const { file } of page.heard()) heard.add(file);
+    });
+    expect(heard.has(GAME), "the game's own").toBe(false);
+    expect(filesOf(page), "another song").not.toBe(before);
+  });
+
   it("when he goes there and away again, then the game's fades out, the place's comes in, the two are never heard together, and the game's goes on from the second it stopped at", async () => {
     const { page, run } = await playing();
     expect(filesOf(page), "at first").toBe(GAME);

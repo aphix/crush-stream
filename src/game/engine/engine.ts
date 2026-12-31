@@ -92,6 +92,7 @@ import { OpenWorldDirector } from "./engine-openworld.ts";
 import { OpenWorldActs } from "./engine-openworld-acts.ts";
 import type { ActorPlace } from "./engine-openworld-law.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
+import type { CarRadios } from "./engine-openworld-radios.ts";
 import { OpenWorldSeats } from "./engine-openworld-seats.ts";
 import type { CityWheel } from "./engine-openworld-takeover.ts";
 import { gunAt } from "./engine-onfoot-arms.ts";
@@ -1526,6 +1527,10 @@ export class CrashEngine extends EngineGarage {
     return this.onFoot.isBlind;
   }
 
+  protected override get carRadio(): CarRadios | null {
+    return this.showOpenWorld ? this.openWorld.radios : null;
+  }
+
   protected override gameMinuteText(): number | null {
     return this.showOpenWorld ? this.openWorld.gameMinute() : null;
   }
@@ -2812,7 +2817,7 @@ export class CrashEngine extends EngineGarage {
     const followed = this.followedCar();
     s.indoors = false;
     s.party = this.showOpenWorld ? this.openWorld.partyMusic() : 0;
-    s.song = this.showOpenWorld ? this.openWorld.worldSong(wallDt) : null;
+    s.song = this.showOpenWorld ? this.openWorld.worldSong(wallDt, this.desk.myCar()) : null;
     s.rain = this.weatherArt.rain;
     s.sheltered = this.weatherArt.sheltered;
     if (this.showOpenWorld) {

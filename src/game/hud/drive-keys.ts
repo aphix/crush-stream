@@ -68,10 +68,13 @@ export function watchKeys(pad: PadFamily | null): string {
   return `${names.lb}/${names.rb} previous or next one · D-pad ↑ back to you · right stick look`;
 }
 
-/** `keys` (the wheel's key line) with what else he can do there after it: the hook's `cables` he tows by reeled in and cut, and `prompt`, the way out of the car. */
-export function withWheelExtras(keys: string, pad: boolean, cables: number, prompt: string | null): string {
+/** `keys` (the wheel's key line) with what else he can do there after it: the hook's `cables` he tows by reeled in and cut, or on a pad else the car's `radio`, and `prompt`, the way out of the car. */
+export function withWheelExtras(keys: string, pad: boolean, cables: number, prompt: string | null, radio: "on" | "off" | null = null): string {
   const parts = [keys];
   if (cables > 0) parts.push(pad ? "D-pad → (hold) reel the cable in · D-pad ← cut it" : "Q (hold) reel the cable in · X cut it");
+  const turned = radio === "on" ? "radio off" : "radio on";
+  if (radio !== null && !pad) parts.push(`N next song · , ${turned}`);
+  else if (radio !== null && cables === 0) parts.push(`D-pad → next song · D-pad ← ${turned}`);
   if (prompt !== null) parts.push(prompt);
   return parts.join(" · ");
 }
