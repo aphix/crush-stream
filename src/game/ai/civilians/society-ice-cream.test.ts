@@ -7,17 +7,21 @@ import { buildCityTransit, TruckClock } from "./city-transit.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { ADULT_AGE, ALONE_AGE } from "./civilian-ages.ts";
 import { dayOf } from "./civilian-clock.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, NEVER_TICK, NO_PLACE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT } from "./civilian-constants.ts";
+import { CROSS_DART_MOST, DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, MAX_PATH_NODES, MAX_WAITS, NEVER_TICK, NO_PLACE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM } from "./civilian-constants.ts";
+import { residentDraws } from "./civilian-draws.ts";
 import { queueEvents } from "./civilian-events.ts";
 import { heldOf } from "./civilian-held.ts";
 import { LegPose, legPose } from "./civilian-leg.ts";
 import { runTicks } from "./civilian-run.test-util.ts";
+import { openWorldSignals } from "./civilian-signals.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
+import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { readIceCream } from "./ice-cream.ts";
 import { goesForIceCream } from "./ice-cream-line.ts";
 import { SERVICE } from "./litter-table.ts";
 import { WEATHER_CHOICES } from "../../world/openworld/weather.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
+import { isCrossingBetween } from "./society-crossing.ts";
 import { outageOf } from "./society-outage.ts";
 import { rainsAt } from "./society-rain.ts";
 import { VENUE } from "./society-venues.ts";
@@ -32,8 +36,8 @@ const clock = new TruckClock();
 const LEAD = 118;
 
 /** A city of 150 stepped to the first stop some people (`isMeant`) come out for; `drives`: somebody is called to drive the truck. */
-function cityAtJingle(seed: number, drives = true, isMeant: (state: CityState, goers: readonly number[]) => boolean = (state, goers) => goers.length >= 4 && goers.some((resident) => isSmall(state, resident))): { state: CityState; goers: number[]; stops: number } {
-  const state = createCityState(seed, map, 150);
+function cityAtJingle(seed: number | CityState, drives = true, isMeant: (state: CityState, goers: readonly number[]) => boolean = (state, goers) => goers.length >= 4 && goers.some((resident) => isSmall(state, resident))): { state: CityState; goers: number[]; stops: number } {
+  const state = typeof seed === "number" ? createCityState(seed, map, 150) : seed;
   state.transit = buildCityTransit(map, 150);
   let isOut = false;
   let stops = 0;
@@ -258,6 +262,88 @@ describe("given a city on an afternoon the ice cream truck is out", () => {
       }
       expect(heldOf(state, resident, Math.ceil(turns * DECISION_HZ) + 4), "no cone").not.toBe(HELD.cone);
     }
+  });
+});
+
+/** The road crossings on `resident`'s way: the steps of her path they begin at. */
+function crossingsOf(state: CityState, resident: number): number[] {
+  const first = resident * MAX_PATH_NODES;
+  return Array.from({ length: intAt(state, resident, RESIDENT_INT.pathCount) - 1 }, (_, step) => step).filter((step) => isCrossingBetween(state, state.pathNodes[first + step]!, state.pathNodes[first + step + 1]!));
+}
+
+/** The first moment `resident` is `share` of the way over the crossing at step `step` of her path. */
+function secondOver(state: CityState, resident: number, step: number, share: number): number {
+  const [from, to] = [0, 1].map((next) => state.pathNodes[resident * MAX_PATH_NODES + step + next]!);
+  for (let at = secondOf(state, resident, RESIDENT_INT.departTick); at < secondOf(state, resident, RESIDENT_INT.arriveTick); at += 0.0625) if (legPose(state, resident, at, walking) && walking.from === from && walking.to === to && walking.along >= share) return at;
+  throw new Error(`resident ${resident} never crosses at step ${step}`);
+}
+
+describe("given a city with its traffic lights", () => {
+  const signals = openWorldSignals();
+  const { state, goers } = cityAtJingle(createCityState(11, map, 150, signals), true, (at, all) => all.some((resident) => isSmall(at, resident) && crossingsOf(at, resident).length > 0) && all.length >= 3);
+  const leaderOf = (resident: number): number => (isSmall(state, resident) && goers.includes(intAt(state, resident, RESIDENT_INT.guardian)) ? intAt(state, resident, RESIDENT_INT.guardian) : resident);
+  /** The steps at which `resident`, or who leads her, goes against the light if she has to: a draw a crossing, as on every walk. */
+  const dares = (resident: number): number[] => {
+    const walker = leaderOf(resident);
+    const recklessness = (traitOf(state, walker, TRAIT.thrill) + 1 - traitOf(state, walker, TRAIT.discipline)) / 2;
+    const draw = residentDraws(state.seed, walker, STREAM.cross, intAt(state, walker, RESIDENT_INT.decisionCount) - 1);
+    return crossingsOf(state, resident).filter(() => draw() < CROSS_DART_MOST * recklessness ** 4);
+  };
+
+  it("when they go for an ice cream and home again, small ones by the hand, then each road is crossed while its cars have red, but for the few who always dare it, and whoever is led waits and goes with who leads her", () => {
+    const crossed = { there: 0, back: 0 };
+    let asked = 0;
+    for (const resident of goers) {
+      const daring = dares(resident);
+      for (const step of crossingsOf(state, resident).filter((one) => !daring.includes(one)).slice(0, MAX_WAITS)) {
+        const at = secondOver(state, resident, step, 0.001);
+        const { nodeX, nodeZ } = map.graph;
+        const pace = state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!;
+        const [from, to] = [walking.from, walking.to];
+        const begins = at - (walking.along * hypot2(nodeX[to]! - nodeX[from]!, nodeZ[to]! - nodeZ[from]!)) / pace;
+        const isBack = step >= intAt(state, resident, RESIDENT_INT.driveLast);
+        expect(signals.waitSeconds(nodeX[from]!, nodeZ[from]!, nodeX[to]!, nodeZ[to]!, begins + 0.01, hypot2(nodeX[to]! - nodeX[from]!, nodeZ[to]! - nodeZ[from]!) / pace - 0.02), `resident ${resident}, step ${step}${isBack ? " on the way home" : ""}: steps off at ${begins}, the light says wait (s)`).toBe(0);
+        crossed[isBack ? "back" : "there"]++;
+      }
+      asked += intAt(state, resident, RESIDENT_INT.waitCount);
+      const guardian = leaderOf(resident);
+      if (guardian === resident) continue;
+      const spots = [resident, guardian].map((one) => crossingsOf(state, one).map((step) => secondOver(state, one, step, 0.5)).join());
+      expect(spots[0], `child ${resident} crosses with ${guardian}`).toBe(spots[1]);
+    }
+    expect(asked, "control: waits at a light").toBeGreaterThan(0);
+    expect(Math.min(crossed.there, crossed.back), `control: roads crossed there ${crossed.there}, back ${crossed.back}`).toBeGreaterThan(0);
+  });
+
+  it("when a car crashes beside somebody on a road on such a way, there or home, then she runs clear to a kerb and still has her turn, or is home, when she would have", () => {
+    const base = (resident: number, field: number): number => resident * RESIDENT_INT_STRIDE + field;
+    const halves = new Set<boolean>();
+    for (const resident of goers) {
+      for (const step of crossingsOf(state, resident)) {
+        const isBack = step >= intAt(state, resident, RESIDENT_INT.driveLast);
+        const heard = Math.ceil(secondOver(state, resident, step, 0.3) * DECISION_HZ);
+        legPose(state, resident, heard / DECISION_HZ, walking);
+        for (const [field, value] of [[RESIDENT_INT.alarmTick, heard], [RESIDENT_INT.alarmDelay, 0], [RESIDENT_INT.alarmX, Math.round(walking.x * 100)], [RESIDENT_INT.alarmZ, Math.round(walking.z * 100)]] as const) state.ints[base(resident, field)] = value;
+        try {
+          const ends = secondOf(state, resident, isBack ? RESIDENT_INT.arriveTick : RESIDENT_INT.driveLeaveTick);
+          let evades = 0;
+          let was = { x: walking.x, z: walking.z };
+          for (let at = heard / DECISION_HZ + 0.125; at < ends; at += 0.125) {
+            expect(legPose(state, resident, at, walking), "on her way").toBe(true);
+            if (walking.evading) evades++;
+            expect(hypot2(walking.x - was.x, walking.z - was.z), `resident ${resident}, step ${step}, at ${at} (m in an eighth of a second)`).toBeLessThan(1);
+            was = { x: walking.x, z: walking.z };
+          }
+          expect(evades, `resident ${resident}, step ${step}: runs clear`).toBeGreaterThan(0);
+          const end = state.pathNodes[resident * MAX_PATH_NODES + (isBack ? intAt(state, resident, RESIDENT_INT.pathCount) - 1 : intAt(state, resident, RESIDENT_INT.driveFirst))]!;
+          expect(hypot2(was.x - map.graph.nodeX[end]!, was.z - map.graph.nodeZ[end]!), "there as her turn comes, or home (m off)").toBeLessThan(2);
+          halves.add(isBack);
+        } finally {
+          state.ints[base(resident, RESIDENT_INT.alarmTick)] = NEVER_TICK;
+        }
+      }
+    }
+    expect(halves.size, "control: on the way there and on the way home").toBe(2);
   });
 });
 

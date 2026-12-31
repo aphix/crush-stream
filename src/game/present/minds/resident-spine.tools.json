@@ -1437,6 +1437,48 @@
     }
   },
   {
+    "name": "event_horn",
+    "description": "the driver of a car honks at what is in the way.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_iceOut",
+    "description": "a resident drives the ice cream truck out. Applied by ai/civilians/society-tow.ts#applyTowOut.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
     "name": "event_idea",
     "description": "someone will act on an idea at her next decision. Applied by ai/civilians/society-ideas.ts#ideaOf.",
     "parameters": {
@@ -1732,7 +1774,7 @@
   },
   {
     "name": "event_serviceCar",
-    "description": "which car is the bus, the rubbish truck or the street sweeper.",
+    "description": "which car is the bus, the rubbish truck, the street sweeper or the ice cream truck.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1753,7 +1795,7 @@
   },
   {
     "name": "event_serviceOut",
-    "description": "the bus, the rubbish truck or the street sweeper came to grief. Applied by ai/civilians/society-outage.ts#applyServiceOut.",
+    "description": "the bus, the rubbish truck, the street sweeper or the ice cream truck came to grief, or somebody drove it off. Applied by ai/civilians/society-outage.ts#applyServiceOut.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1879,7 +1921,7 @@
   },
   {
     "name": "event_towIn",
-    "description": "the garage's tow truck or the street sweeper is in, and its driver has the rest of her day. Applied by ai/civilians/society-tow.ts#applyTowIn.",
+    "description": "the garage's tow truck, the street sweeper or the ice cream truck is in, and its driver has the rest of her day. Applied by ai/civilians/society-tow.ts#applyTowIn.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -2369,6 +2411,22 @@
   {
     "name": "purpose_homeward",
     "description": "the way home: walks home from an evening or a meal out (ends at a door, may take the car). Launched by ai/civilians/society-outings.ts#breakUp.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_iceCream",
+    "description": "an ice cream: goes out to the ice cream truck and home again (ends at a door, on foot). Launched by ai/civilians/society-ice-cream.ts#hearJingle.",
     "parameters": {
       "type": "object",
       "properties": {
