@@ -29,6 +29,12 @@ export class PowerTable {
     return between(down, z) * (across.length - 1) + between(across, x);
   }
 
+  /** The middle of `block`. */
+  middleOf(block: number): { x: number; z: number } {
+    const columns = this.streets.x.length - 1;
+    return { x: middle(this.streets.x, block % columns), z: middle(this.streets.z, Math.floor(block / columns)) };
+  }
+
   isDark(block: number, tick: number): boolean {
     return block >= 0 && this.ints[block]! > tick;
   }
@@ -53,9 +59,10 @@ export class PowerTable {
 
   /** The blocks nearest (x, z) go dark at `tick`. */
   strike(seed: number, x: number, z: number, tick: number): void {
-    const { x: across, z: down } = this.streets;
-    const columns = across.length - 1;
-    const far = (block: number): number => hypot2(middle(across, block % columns) - x, middle(down, Math.floor(block / columns)) - z);
+    const far = (block: number): number => {
+      const at = this.middleOf(block);
+      return hypot2(at.x - x, at.z - z);
+    };
     const near = Array.from({ length: this.blocks }, (_, block) => block).sort((a, b) => far(a) - far(b));
     for (const block of near.slice(0, STORM_CUTS.blocks)) {
       const minutes = STORM_CUTS.least + residentPick(seed, block, STREAM.power, tick, STORM_CUTS.most - STORM_CUTS.least);
