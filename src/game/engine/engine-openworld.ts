@@ -113,13 +113,14 @@ import { OpenWorldWeather } from "./engine-openworld-weather.ts";
 import type { Stroke, Weather, WeatherChoice } from "../world/openworld/weather.ts";
 import { OpenWorldThoughts } from "./engine-openworld-thoughts.ts";
 import { SUBJECT } from "../ai/openworld-auto/auto-director.ts";
-import type { CrowdGaze } from "../present/civilian-gaze.ts";
+import type { HeadTurns } from "../present/civilian-gaze.ts";
 import type { DrawnFloor } from "../present/civilian-pose.ts";
 import { CellOfficer, type HeldIn, type StationCells, stationCells } from "./engine-openworld-cells.ts";
 import { AmbulanceCrew } from "./ambulance-crew.ts";
 import { MEDICS, OpenWorldMedics } from "./engine-openworld-medics.ts";
 import { CityWorks, type RepairPorts } from "./city-works.ts";
-import { ServiceCars, TOW_CAR } from "./engine-openworld-services.ts";
+import { CarHorns } from "./car-horns.ts";
+import { ServiceCars, type StreetCounter, TOW_CAR } from "./engine-openworld-services.ts";
 import { CREW } from "./engine-openworld-takeover.ts";
 import { StreetSweeper, takeAlong } from "./street-sweeper.ts";
 import { CityAwaited } from "./engine-openworld-joining.ts";
@@ -193,7 +194,7 @@ type CrowdArt = {
   /** How high the street is drawn under its figures; art that draws no feet leaves it. */
   floor?: DrawnFloor | null;
   /** Where the crowd looks: set once the crowd has it; art that draws no heads leaves it. */
-  gaze?: CrowdGaze | null;
+  gaze?: HeadTurns | null;
   /** The row drawn exactly where it is put (-1: none): this machine's own player's, set by the players' art. */
   steady?: number;
   /** Dresses a row in place of its look word: set by the players' art; art that dresses by look word leaves it. */
@@ -272,6 +273,8 @@ const NO_PLACES: readonly Place[] = [];
 /** Somebody of the city's sits on a seat whose hips are this near (m) hers. */
 const SITS_ON = 0.4;
 const NO_CELLS: readonly Cell[] = [];
+/** The trucks that somebody of the city drives by name, by their place in `ServiceCars.carOf`. */
+const CREWED_TITLES: Readonly<Record<number, string>> = { [SERVICE.sweeper]: "Street sweeper", [SERVICE.iceCream]: "Ice cream truck", [TOW_CAR]: "Tow truck" };
 /** A thing knocked down in the street, a lamp's length of it, is this wide (m) to an eye. */
 const REPAIR_SEEN_M = 2;
 /** A fist flies so high (m) over the feet of whoever strikes. */
@@ -357,6 +360,8 @@ export type OpenWorldPorts = {
   towCable?: Pick<TowDesk, "tie" | "span" | "wind" | "steady" | "cut">;
   /** The garage's roller door is `open` (0 down, 1 up): solid until a car fits under it. */
   garageDoor?(open: number): void;
+  /** Car `car` honks; absent: a harness without sound. */
+  horn?(car: number): void;
   /** The Track debug button is on: every place's name is printed on its building. */
   signsOn(): boolean;
   /** The signage of `places`, in the scene. */
@@ -464,6 +469,8 @@ export class OpenWorldDirector {
   private readonly stages = new AmbulanceStages();
   /** Which cars are the bus and the rubbish truck, and their bodies and the litter as drawn. */
   private readonly serviceCars = new ServiceCars();
+  private readonly carHorns = new CarHorns();
+  private readonly honk = (car: number): void => this.ports.horn?.(car);
   private readonly garageDoor = new GarageDoor();
   private readonly sweeper = new StreetSweeper();
   private readonly isGone = (x: number, z: number): boolean => this.isLifted(x, z);
@@ -671,7 +678,10 @@ export class OpenWorldDirector {
     this.ports = ports;
     this.culling = new OpenWorldCulling(ports.cull);
     this.people = new CarPeople(() => ports.seatTable(), (carIndex) => this.law?.riderOf(carIndex) ?? -1, (x, z) => this.sight.near(x, z, BAY_ROOM));
-    this.carLook = new CarLook({ cars: () => ports.cars(), playerCars: () => ports.cull.playerCars(), own: () => ports.ownCar(), followed: () => (ports.foot(this.lookFoot) ? null : ports.cull.followed()), traffic: () => this.traffic, isSweeper: (index) => this.serviceCars.wears[index] === SERVICE.sweeper, towDriver: (index) => (this.serviceCars.wears[index] === TOW_CAR || this.serviceCars.wears[index] === SERVICE.sweeper ? this.people.occupantAt(index, SEAT_DRIVER) : null) });
+    this.carLook = new CarLook({ cars: () => ports.cars(), playerCars: () => ports.cull.playerCars(), own: () => ports.ownCar(), followed: () => (ports.foot(this.lookFoot) ? null : ports.cull.followed()), traffic: () => this.traffic, truck: (index) => {
+      const title = CREWED_TITLES[this.serviceCars.wears[index] ?? -1];
+      return title === undefined ? null : { title, driver: this.people.occupantAt(index, SEAT_DRIVER) };
+    } });
     this.blows = new PlayerBlows(ports);
     this.named = new NamedThings({
       crowd: () => this.crowd?.poses ?? null,
@@ -819,6 +829,16 @@ export class OpenWorldDirector {
   /** Where and until when (crowd seconds) a piece the city's rows still have is no longer there: (x, z, until) each. */
   private readonly lifted = new Float64Array(3 * LIFTED_PIECES);
   private nextLifted = 0;
+
+  /** The ice cream truck that plays its jingle: one a player drives off in before the one at work; null while none is out. */
+  iceCreamTruck(): DeformableCar | null {
+    const cars = this.ports.cars();
+    const { wears, carOf } = this.serviceCars;
+    const taken = this.ports.cull.playerCars();
+    for (let at = 0; at < taken.length; at++) if (wears[cars.indexOf(taken[at] as DeformableCar)] === SERVICE.iceCream) return taken[at] as DeformableCar;
+    const car = cars[carOf[SERVICE.iceCream]!];
+    return car === undefined || car.stored ? null : car;
+  }
 
   /** The street sweeper as every machine knows it; undefined while none was ever out. */
   private sweeperCar(): DeformableCar | undefined {
@@ -996,6 +1016,11 @@ export class OpenWorldDirector {
     return false;
   }
 
+  /** The counter in the street that serves now: the ice cream truck's hatch. */
+  streetCounter(): StreetCounter | null {
+    return this.serviceCars.hatch(this.ports.cars(), this.people);
+  }
+
   /** Whether place `place` is shut now: a wreck, or outside its hours. */
   isClosed(place: number): boolean {
     return this.closedPlaces?.[place] === 1;
@@ -1050,7 +1075,7 @@ export class OpenWorldDirector {
   /** For a player's report: what the city has car `id` for, as its service's car on every machine, and what the traffic and the police hold it for where they run (solo or the host). */
   holdOf(id: number): { service: string | null; traffic: { lease: string; astray: number; fetched: boolean } | null; police: string | null } {
     const service = this.serviceCars.wears[id] ?? -1;
-    return { service: ["bus", "trash truck", "street sweeper", "tow truck"][service] ?? null, traffic: this.traffic?.holdOf(id) ?? null, police: this.law?.patrolModeOf(id) ?? null };
+    return { service: ["bus", "trash truck", "street sweeper", "ice cream truck", "tow truck"][service] ?? null, traffic: this.traffic?.holdOf(id) ?? null, police: this.law?.patrolModeOf(id) ?? null };
   }
 
   moment(x: number, z: number): CityMoment | null {
@@ -1567,7 +1592,11 @@ export class OpenWorldDirector {
     }
     this.serviceCars.hear(crowd.eventLog());
     this.seatsShotAt.hear(crowd.eventLog(), crowd.crowdSeconds);
+    this.carHorns.hear(crowd.eventLog(), crowd.crowdSeconds, this.honk);
     this.serviceCars.watchBus(crowd, this.ports.cars());
+    this.serviceCars.watchIceCream(crowd, this.ports.cars());
+    this.people.sellsIn = this.serviceCars.carOf[SERVICE.iceCream]!;
+    this.people.sellsAt = this.serviceCars.iceCreamDriver;
     this.serviceArt?.update(this.ports.cars(), this.serviceCars.bodies, this.ray.eyeX, this.ray.eyeZ, this.garageDoor.open, crowd.crowdSeconds, this.traffic?.ambulanceBody() ?? this.stages.body, this.ambulanceState() === AMBULANCE.loading);
     this.sweeper.drawLitter(this.sweeperCar(), crowd.state.litter, crowd.walkers, wallDt, this.isGone, this.slideLitter, this.sweepUp);
     this.ports.garageDoor?.(this.garageDoor.open);
@@ -2520,6 +2549,7 @@ export class OpenWorldDirector {
       feed: (civilian, held, player) => this.feedAnimal(civilian, held, player),
     });
     this.playersArt = this.ports.makeArt(MAX_CARS);
+    this.playersArt.gaze = this.players.turns;
     this.playersArt.dressOf = (row, out) => copyLook(this.ports.playerLook(row), out);
     const tables = [crowd.poses, this.players.poses, this.law?.copPoses ?? null, this.medics.poses];
     this.tables = tables;
@@ -2582,6 +2612,10 @@ export class OpenWorldDirector {
     const { bodies: count, x, z, yaw, speed, shown } = crowd.poses;
     this.traffic.setPeople({ count, x, z, yaw, speed, shown });
     this.traffic.setWalkers(crowd.walkers);
+    this.traffic.horns.onHonk = (car) => {
+      const at = this.ports.cars()[car]!.group.position;
+      this.carHorns.tell(crowd, this.sight, car, at.x, at.z);
+    };
     this.traffic.setTempers((resident) => traitOf(crowd.state, resident, TRAIT.aggression));
     this.traffic.setSpareTime(() => this.people.spareTime());
     this.traffic.onAmbulanceLoaded((victim) => this.removeVictim(victim));

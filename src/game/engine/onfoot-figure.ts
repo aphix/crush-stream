@@ -30,19 +30,26 @@ const STRAIGHTEN_RATE = 1.4;
 /** Kneeling, his hand strokes by this (rad of turn) this often (Hz). Tuned by feel. */
 const STROKE = 0.07;
 const STROKE_HZ = 1.2;
+/** Seated, his head turns this far (rad) at most, and gets there at this rate (1/s). Tuned by feel. */
+const LOOK_MOST = Math.PI / 2;
+const LOOK_RATE = 8;
 /** The `buy` clip's length (s), and how fast he breaks it off (s). */
 const BUY_S = ACTIVITY_SECONDS.buy;
 const BUY_BLEND_S = 0.35;
 
 /** A player on foot drawn as a figure of the crowd while he sits, kneels or buys, from where his body stands and back to it: the same for this machine's own player and for everybody else's. */
 export class ActFigure {
-  readonly pose: FigurePose = { x: 0, z: 0, yaw: 0, stride: 0, speed: 0, feetY: 0, surfaceY: 0, activity: ACTIVITY.none, clock: 0, left: ACTIVITY_OPEN_ENDED, held: 0, use: 0 };
+  readonly pose: FigurePose = { x: 0, z: 0, yaw: 0, stride: 0, speed: 0, feetY: 0, surfaceY: 0, activity: ACTIVITY.none, clock: 0, left: ACTIVITY_OPEN_ENDED, held: 0, use: 0, look: 0 };
   phase: Phase = "none";
   /** The seconds the next `step` takes (a double handed across a call is boxed; a field is written in place). */
   dt = 0;
   /** Where his body stands, which he steps back to off a seat. */
   homeX = 0;
   homeZ = 0;
+  /** What he looks at from his seat, and for how much longer (s). */
+  private lookX = 0;
+  private lookZ = 0;
+  private lookLeft = 0;
   /** The way (rad) the animal under his hand is. */
   private toward = 0;
   /** How far down onto the seat he is (0 to 1). */
@@ -73,6 +80,24 @@ export class ActFigure {
     pose.clock = 0;
     pose.left = ACTIVITY_OPEN_ENDED;
     this.sunk = 0;
+    this.lookLeft = 0;
+    pose.look = 0;
+  }
+
+  /** Seated, his head turns to (x, z) for `seconds`. */
+  lookAt(x: number, z: number, seconds: number): void {
+    this.lookX = x;
+    this.lookZ = z;
+    this.lookLeft = seconds;
+  }
+
+  /** His head eases round to what he looks at, no farther than over his shoulder, and back ahead once he has looked. */
+  private turnHead(): void {
+    const { pose, dt } = this;
+    this.lookLeft -= dt;
+    const looks = this.phase === "seated" && this.lookLeft > 0;
+    const turn = looks ? Math.max(-LOOK_MOST, Math.min(LOOK_MOST, wrapAngle(detAtan2(this.lookX - pose.x, this.lookZ - pose.z) - pose.yaw))) : 0;
+    pose.look += (turn - pose.look) * (1 - Math.exp(-LOOK_RATE * dt));
   }
 
   /** He goes to sit on the seat whose row starts at `seat` in `seats`. */
@@ -176,6 +201,8 @@ export class ActFigure {
     this.phase = "none";
     this.pose.activity = ACTIVITY.none;
     this.sunk = 0;
+    this.lookLeft = 0;
+    this.pose.look = 0;
   }
 
   /** How far (m) sitting or kneeling has brought his torso down. */
@@ -187,6 +214,7 @@ export class ActFigure {
 
   step(): void {
     const { pose, dt } = this;
+    this.turnHead();
     if (this.phase === "clip" && pose.activity === ACTIVITY.buy) {
       pose.clock += dt;
       pose.left -= dt;

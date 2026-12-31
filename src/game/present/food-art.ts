@@ -23,6 +23,9 @@ const STEEL = 0xc9ced3;
 const CHINA = 0xf4f4f0;
 const CHINA_SHADE = 0xe1e3df;
 const MASH = 0xf3e3b0;
+/** The two scoops of a cone, the one on the ice cream truck's roof too. */
+export const STRAWBERRY = 0xf2b6c1;
+export const MINT = 0xa9dcc3;
 
 /*
  * Food in the hand is made about the middle of the fist, which hides what is within its own radius from 5 cm under to 7.5 cm over that; at a bite the lips are 8 cm over it and 4 cm
@@ -104,6 +107,12 @@ export function hotDog(): Piece[] {
 export function bagel(): Piece[] {
   const ring = (radius: number, tube: number, ahead: number, colour: number): Piece => [new THREE.TorusGeometry(radius, tube, 5, 10).scale(1, 1, 0.8).translate(0, 0.108, ahead - 0.018), colour, MAT.GENERIC];
   return [ring(0.036, 0.0185, 0.0126, CRUST), ring(0.036, 0.0185, -0.0126, CRUST), ring(0.036, 0.0195, 0, CREAM), [cyl(0.03, 0.0165, 0.05, 0.075, 8), PAPER, MAT.CARDBOARD], [cyl(0.0165, 0.013, -0.045, 0.05, 8), PAPER, MAT.CARDBOARD]];
+}
+
+/** A sugar cone in the fist with a scoop of strawberry and one of mint on it, as on the truck's roof. */
+export function cone(): Piece[] {
+  const scoop = (radius: number, y: number, colour: number): Piece => [new THREE.IcosahedronGeometry(radius, 2).translate(0, y, 0), colour, MAT.GENERIC];
+  return [[cyl(0.033, 0.006, -0.075, 0.085, ROUND), BREAD, MAT.GENERIC], [cyl(0.036, 0.034, 0.068, 0.086, ROUND), CRUST, MAT.GENERIC], scoop(0.042, 0.108, STRAWBERRY), scoop(0.036, 0.163, MINT)];
 }
 
 /** A brown paper bag of shopping hung by its handles, a loaf, greens and a carton of milk standing out of it. */

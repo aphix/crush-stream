@@ -8,16 +8,17 @@ const WIDTH = "max-w-md phone-landscape:max-w-80";
 
 /**
  * On foot in the open world: what the get-in control does at a car's door he faces and how a fight for its wheel stands, else what the interact control does now, under it what each control does with a thing in his hands, and what somebody just said to him, else what the radio tells (`onAir`, at the wheel too).
- * `button`, `hands`, `door`, `gas`: the controls' names (null on a touch screen, whose own buttons say it).
+ * `button`, `hands`, `door`, `gas`, `up` (gets him up from a seat): the controls' names (null on a touch screen, whose own buttons say it).
  */
-export function FootPrompt({ foot, onAir, button, hands, door, gas }: { foot: FootHud | null; onAir: FootHud["said"]; button: string | null; hands: ThingControls | null; door: string | null; gas: string | null }) {
+export function FootPrompt({ foot, onAir, button, hands, door, gas, up }: { foot: FootHud | null; onAir: FootHud["said"]; button: string | null; hands: ThingControls | null; door: string | null; gas: string | null; up: string | null }) {
   const said = foot?.said ?? onAir;
   const act = foot !== null && button !== null ? foot.act : null;
   const hints = foot?.thing == null ? [] : thingHints(foot.thing, hands);
   const atDoor = foot?.door ?? null;
   // The door's own key is told where the interact control is spent on something nearer.
   const byDoor = atDoor !== null && !atDoor.first && act !== null && door !== null ? ` · ${door}: ${atDoor.text}` : "";
-  const [key, text] = atDoor !== null && byDoor === "" ? [atDoor.seated ? gas : atDoor.first ? button : door, atDoor.text] : act !== null ? [button, act.text] : [null, ""];
+  const orUp = foot?.seated === true && up !== null ? ` · ${up}: Stand up` : "";
+  const [key, text] = atDoor !== null && byDoor === "" ? [atDoor.seated ? gas : atDoor.first ? button : door, atDoor.text] : act !== null ? [button, `${act.text}${act.verb === "Stand" ? "" : orUp}`] : [null, ""];
   return (
     <div className={cn("pointer-events-none fixed inset-x-0 z-10 flex flex-col items-center gap-2 px-4 text-center", PLACE)}>
       {/* Always there: a screen reader speaks what comes into a status it knows, not one that arrives with its words. */}

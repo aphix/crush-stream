@@ -32,23 +32,29 @@ export class LegPose {
 
 /**
  * The metres the leg's schedule has walked at `out.clock` (written to `out.walked`), with its waits at kerbs for a walk light: each holds the walker at its node while it lasts, and what is walked after it is that much later
- * (`out.waiting` says they are held now). Held in fields, not arguments and a result: a double passed to or returned from a call that is not inlined is boxed.
+ * (`out.waiting` says they are held now). A leg with a line in it (`goesForIceCream`) is two such walks, there and, from when she leaves the hatch, home. Held in fields, not arguments and a result: a double passed to or returned from a call that is not inlined is boxed.
  */
 function waitedWalk(state: CityState, resident: number, out: LegPose): void {
   const { ints, floats, pathDistance } = state;
   const intBase = resident * RESIDENT_INT_STRIDE;
   const first = resident * MAX_PATH_NODES;
   const pace = floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!;
-  const elapsed = out.clock - ints[intBase + RESIDENT_INT.departTick]! / DECISION_HZ;
+  const leaveTick = ints[intBase + RESIDENT_INT.driveLeaveTick]!;
+  const turn = ints[intBase + RESIDENT_INT.driveLast]!;
+  const isBack = leaveTick !== NEVER_TICK && out.clock >= leaveTick / DECISION_HZ;
+  const begins = isBack ? pathDistance[first + turn]! : 0;
+  const elapsed = Math.max(0, out.clock - (isBack ? offTick(state, resident) : ints[intBase + RESIDENT_INT.departTick]!) / DECISION_HZ);
   const waits = ints[intBase + RESIDENT_INT.waitCount]!;
   let lost = 0;
   out.waiting = false;
   for (let wait = 0; wait < waits; wait++) {
-    const distance = pathDistance[first + ints[intBase + RESIDENT_INT.waitIndex0 + wait]!]!;
-    const reach = distance / pace + lost;
+    const index = ints[intBase + RESIDENT_INT.waitIndex0 + wait]!;
+    if (leaveTick !== NEVER_TICK && isBack !== index >= turn) continue;
+    const distance = pathDistance[first + index]!;
+    const reach = (distance - begins) / pace + lost;
     const held = ints[intBase + RESIDENT_INT.waitTicks0 + wait]! / DECISION_HZ;
     if (elapsed < reach) {
-      out.walked = pace * (elapsed - lost);
+      out.walked = begins + pace * (elapsed - lost);
       return;
     }
     if (elapsed < reach + held) {
@@ -58,7 +64,12 @@ function waitedWalk(state: CityState, resident: number, out: LegPose): void {
     }
     lost += held;
   }
-  out.walked = pace * (elapsed - lost);
+  out.walked = begins + pace * (elapsed - lost);
+}
+
+/** The tick she walks on at from where the ride on her leg, or the line in it, ends. */
+function offTick(state: CityState, resident: number): number {
+  return state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.driveParkTick]! + boardTicks(state, resident, CAR_OUT_TICKS);
 }
 
 /**
@@ -72,13 +83,21 @@ function evadeAlarm(state: CityState, resident: number, out: LegPose): void {
   const intBase = resident * RESIDENT_INT_STRIDE;
   const first = resident * MAX_PATH_NODES;
   const pace = floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!;
-  const departSeconds = ints[intBase + RESIDENT_INT.departTick]! / DECISION_HZ;
+  const count = ints[intBase + RESIDENT_INT.pathCount]!;
   const startSeconds = ints[intBase + RESIDENT_INT.alarmTick]! / DECISION_HZ + ints[intBase + RESIDENT_INT.alarmDelay]! / ALARM_DELAY_STEPS_PER_SECOND;
   const since = out.clock - startSeconds;
+  // The walk she was on then: with a line in the leg the one there or the one home, and only while she still is on that one.
+  const leaveTick = ints[intBase + RESIDENT_INT.driveLeaveTick]!;
+  const isThere = leaveTick !== NEVER_TICK && startSeconds < leaveTick / DECISION_HZ;
+  const isBack = leaveTick !== NEVER_TICK && !isThere;
+  if (isThere && out.clock >= leaveTick / DECISION_HZ) return;
+  const begins = isBack ? pathDistance[first + ints[intBase + RESIDENT_INT.driveLast]!]! : 0;
+  const ends = pathDistance[first + (isThere ? ints[intBase + RESIDENT_INT.driveFirst]! : count - 1)]!;
+  const departSeconds = (isBack ? offTick(state, resident) : ints[intBase + RESIDENT_INT.departTick]!) / DECISION_HZ;
+  const endSeconds = (isThere ? leaveTick : ints[intBase + RESIDENT_INT.arriveTick]!) / DECISION_HZ;
   // A fight has held her walk since (`asideTick`): the schedule no longer says where she was then.
   if (since < 0 || startSeconds <= departSeconds || startSeconds < ints[intBase + RESIDENT_INT.asideTick]! / DECISION_HZ) return;
-  const count = ints[intBase + RESIDENT_INT.pathCount]!;
-  let there = pace * (startSeconds - departSeconds);
+  let there = begins + pace * (startSeconds - departSeconds);
   if (ints[intBase + RESIDENT_INT.waitCount]! > 0) {
     const nowClock = out.clock;
     const nowWalked = out.walked;
@@ -90,7 +109,7 @@ function evadeAlarm(state: CityState, resident: number, out: LegPose): void {
     out.walked = nowWalked;
     out.waiting = nowWaiting;
   }
-  if (there >= pathDistance[first + count - 1]!) return;
+  if (there >= ends) return;
   let step = 0;
   while (step + 2 < count && pathDistance[first + step + 1]! <= there) step++;
   const from = pathNodes[first + step]!;
@@ -109,8 +128,8 @@ function evadeAlarm(state: CityState, resident: number, out: LegPose): void {
   const run = pace * (EVADE_PACE_CALM + (EVADE_PACE_JUMPY - EVADE_PACE_CALM) * state.jumpy[resident]!);
   const backTime = (there - kerbBehind) / run;
   // What is left of its walk after running back and, at the same run, forward to its end. Running faster to make it, it went at up to 34 m/s; not making it, it was set down there from up to 18 m off.
-  const forwardTime = (pathDistance[first + count - 1]! - kerbBehind) / run;
-  const hold = Math.min(EVADE_HOLD_SECONDS, ints[intBase + RESIDENT_INT.arriveTick]! / DECISION_HZ - startSeconds - backTime - forwardTime);
+  const forwardTime = (ends - kerbBehind) / run;
+  const hold = Math.min(EVADE_HOLD_SECONDS, endSeconds - startSeconds - backTime - forwardTime);
   if (kerbAhead - there <= there - kerbBehind || hold < EVADE_LEAST_HOLD_SECONDS) {
     const dash = Math.min(kerbAhead, there + run * since);
     if (out.walked >= dash) return;
@@ -169,7 +188,8 @@ export function legPoseAtClock(state: CityState, resident: number, out: LegPose)
   let walked = speed * (seconds - departSeconds);
   let atRest = false;
   out.waiting = false;
-  if (leaveTick === NEVER_TICK && ints[intBase + RESIDENT_INT.waitCount]! > 0) {
+  const waits = ints[intBase + RESIDENT_INT.waitCount]! > 0;
+  if (waits) {
     out.clock = seconds;
     waitedWalk(state, resident, out);
     walked = out.walked;
@@ -183,12 +203,13 @@ export function legPoseAtClock(state: CityState, resident: number, out: LegPose)
       walked = Math.min(walked, toCar);
     }
     else if (seconds < parkSeconds) return false;
-    else walked = pathDistance[first + ints[intBase + RESIDENT_INT.driveLast]!]! + speed * Math.max(0, seconds - parkSeconds - boardTicks(state, resident, CAR_OUT_TICKS) / DECISION_HZ);
+    else if (!waits) walked = pathDistance[first + ints[intBase + RESIDENT_INT.driveLast]!]! + speed * Math.max(0, seconds - offTick(state, resident) / DECISION_HZ);
   }
   out.speed = out.waiting || atRest ? 0 : speed;
   if (fought) out.speed *= FOUGHT[1]!;
   out.evading = false;
-  if (ints[intBase + RESIDENT_INT.alarmTick] !== NEVER_TICK && leaveTick === NEVER_TICK) {
+  // Who has a car or the bus to catch keeps to it; the line at the ice cream truck is no such thing.
+  if (ints[intBase + RESIDENT_INT.alarmTick] !== NEVER_TICK && (leaveTick === NEVER_TICK || ints[intBase + RESIDENT_INT.legPurpose] === PURPOSE.iceCream)) {
     out.clock = seconds;
     out.walked = walked;
     evadeAlarm(state, resident, out);

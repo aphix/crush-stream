@@ -7,7 +7,7 @@ import { PREFAB } from "../world/constants.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { HELD, HELD_COUNT } from "../world/openworld/held-items.ts";
 import { STREET_KIT } from "../world/street-kit.ts";
-import { bagel, burger, fork, fries, groceries, hotDog, meal, PAPER, plate, sandwich, slice, wrapper } from "./food-art.ts";
+import { bagel, burger, cone, fork, fries, groceries, hotDog, meal, PAPER, plate, sandwich, slice, wrapper } from "./food-art.ts";
 import { box, cyl, painted, type Piece } from "./prefab-pieces.ts";
 import { streetKitPieces } from "./prefabs-street.ts";
 import { phoneCell, SCREEN_MAP, SCREEN_UV_GLSL } from "./screens/screen-atlas.ts";
@@ -316,6 +316,7 @@ const SHAPES = new Map<number, () => THREE.BufferGeometry>([
   [HELD.golfClub, () => painted(golfClub())],
   [HELD.remote, () => painted(remote())],
   [HELD.gamepad, () => painted(gamepad())],
+  [HELD.cone, () => painted(cone())],
   [TABLEWARE.plate, () => painted(plate())],
   [TABLEWARE.meal, () => painted(meal())],
 ]);

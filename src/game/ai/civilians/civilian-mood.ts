@@ -18,6 +18,7 @@ import {
   TICKS_PER_GAME_HOUR,
 } from "./civilian-constants.ts";
 import { CAST } from "./civilian-cast.ts";
+import { goesForIceCream } from "./ice-cream-line.ts";
 import { goesByBus } from "./society-bus.ts";
 import { carSeatOf } from "./society-cars.ts";
 import {
@@ -117,7 +118,7 @@ export function civilianLine(state: CityState, resident: number, tick: number): 
     return `${name}, in custody${days > 1 ? ` for ${days} more days` : days === 1 ? " until tomorrow" : ""}, feeling ${mood}`;
   }
   const legPurpose = purposeNow(state, resident);
-  const inCar = tick >= intAt(state, resident, RESIDENT_INT.driveLeaveTick) && tick < intAt(state, resident, RESIDENT_INT.driveParkTick);
+  const inCar = !goesForIceCream(state, resident) && tick >= intAt(state, resident, RESIDENT_INT.driveLeaveTick) && tick < intAt(state, resident, RESIDENT_INT.driveParkTick);
   const purpose = inCar ? `${goesByBus(state, resident) ? BUS_WORD : carSeatOf(state, resident) === SEAT_DRIVER ? DRIVING_WORD : RIDING_WORD} for ${PURPOSE_LABELS[legPurpose]!}` : PURPOSE_LABELS[legPurpose]!;
   const group = groupOf(state, resident);
   const idea = group === null || group.lead === resident || group.kind !== GROUP.friends ? "" : `, ${residentFirstName(state, group.lead)}'s idea`;
@@ -227,6 +228,7 @@ export function historyText(state: CityState, code: number, subject: number): st
     case EVENT_CODE.carStolen: return "had the car stolen by somebody running from the police";
     case EVENT_CODE.towedOut: return "drove the garage's tow truck out";
     case EVENT_CODE.sweptOut: return "drove the street sweeper round";
+    case EVENT_CODE.iceCreamOut: return "drove the ice cream truck round";
     case EVENT_CODE.walkedOut: return `had enough and walked out of the job at ${place()}`;
     case EVENT_CODE.sawWalkout: return `saw ${packedNameText(subject)} walk out of the job`;
     case EVENT_CODE.stayedAway: return `stayed away from work at ${place()}`;
