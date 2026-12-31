@@ -210,9 +210,9 @@ function findKerbNodes(places: readonly Place[], { nodeX, nodeZ }: WalkGraph, ge
   const near = new Int32Array(KERB_CANDIDATES);
   for (const place of places) {
     if (place.openAir === undefined || place.doorNode < 0) continue;
-    const count = kerbSpotsNear(spots, place.doorX, place.doorZ, near);
-    if (count === 0) continue;
-    place.kerbNodes = near.slice(0, count).map((spot) => {
+    const found = place.spaces ?? near.subarray(0, kerbSpotsNear(spots, place.doorX, place.doorZ, near));
+    if (found.length === 0) continue;
+    place.kerbNodes = Int32Array.from(found, (spot) => {
       const heading = spots.heading[spot]!;
       const x = spots.x[spot]! + KERB_TO_PATH * rightX(heading);
       const z = spots.z[spot]! + KERB_TO_PATH * rightZ(heading);

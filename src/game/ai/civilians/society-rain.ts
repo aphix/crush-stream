@@ -1,4 +1,5 @@
 import { newWeather, WEATHER_CHOICES, weatherAt } from "../../world/openworld/weather.ts";
+import { PLACE_NAMES } from "./civilian-cast.ts";
 import { gameTickOf, ticksIntoHour } from "./civilian-clock.ts";
 import { LEAST_RAIN, NEED, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { markDirty, type CityState } from "./civilian-state.ts";
@@ -85,10 +86,10 @@ export function hasteAt(state: CityState, tick: number): number {
   return outdoors === OUTDOORS.rain ? RAIN_HASTE : 1;
 }
 
-/** Whether people go to `place` to be out of doors and there is nothing overhead: a deck on a roof, the park, its court, the garden. The bus stop has a roof, a burial goes on, and an alley hides whoever has to hide. */
+/** Whether people go to `place` to be out of doors and there is nothing overhead: a deck on a roof, the park, its court, the garden. The bus stop has a roof, a burial goes on, an alley hides whoever has to hide, and business at Rita's lot goes on. */
 function isUnroofed(state: CityState, place: number): boolean {
   const entry = state.map.places[place];
-  return entry !== undefined && (entry.onRowhomeRoof === true || (entry.openAir !== undefined && state.venues.venueOf[place] === VENUE.park));
+  return entry !== undefined && entry.name !== PLACE_NAMES.repoLot && (entry.onRowhomeRoof === true || (entry.openAir !== undefined && state.venues.venueOf[place] === VENUE.park));
 }
 
 /** Whether the rain at `tick` shuts `place` (`isUnroofed`). */

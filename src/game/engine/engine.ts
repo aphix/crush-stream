@@ -1209,6 +1209,14 @@ export class CrashEngine extends EngineGarage {
         this.race.propStands(index, stands);
         this.ragdolls.standProp(index, stands);
       },
+      playersCars: {
+        lastDrivenBy: (actor) => this.desk.lastDrivenBy(actor),
+        onFootAt: (actor, out) => (actor === this.ownCar() ? this.onFoot.away >= 0 : this.desk.table.carOf(actor) < 0) && this.playerSpot(actor, out),
+        holds: (actor) => (actor === this.ownCar() ? this.onFoot.hands.held : this.openWorld.playerHolds(actor)),
+        isDriven: (car) => this.desk.table.driverOf(car) >= 0,
+        myCar: () => this.onFoot.away,
+        give: () => this.onFoot.hands.give(),
+      },
       towCable: {
         tie: (truck, car, byNose) => {
           const { tethers } = this.world;

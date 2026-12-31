@@ -104,6 +104,13 @@ export class SavedSpot {
     this.look(tickAt(now));
   }
 
+  /** Whose space (x, z) is in, that he keeps for himself; -1 for nobody's. */
+  ownerAt(x: number, z: number): number {
+    const owner = this.role < 0 ? NO_PLACE : holderOf(this.crowd.state, this.role);
+    const spot = owner === NO_PLACE ? -1 : this.spaceOf(owner);
+    return spot >= 0 && hypot2(this.spots.x[spot]! - x, this.spots.z[spot]! - z) < CAR_ROOM_M ? owner : -1;
+  }
+
   /** On every machine, after the crowd is placed: with no chair upright under him he stands where he would sit. */
   settle(poses: Pick<CrowdPoses, "activity">): void {
     if (this.ports.index < 0 || this.role < 0) return;

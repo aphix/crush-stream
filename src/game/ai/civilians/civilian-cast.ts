@@ -29,6 +29,7 @@ export const PLACE_NAMES = {
   range: "Rooftop range",
   coffeeShop: "Daily Grind Coffee",
   party: "Block party on 9th St",
+  repoLot: "Rita's lot",
 } as const;
 
 /** The place of an appointment that is the block of the day's (Jamal's flyers). */
@@ -146,10 +147,13 @@ export type Story = Pick<CastMember, "key" | "home" | "trait" | "appointments">;
 
 /** The key of the story of whoever guards his parking spot. */
 export const PARKING_STORY = "frank";
+/** The story whose holder has the private tow truck. */
+export const REPO_STORY = "rita";
 
 /** Rows and life logs name a story by its number, and every one of the cast is a row of a city: new stories go here, at the end, and a city saved without them takes them in. */
 export const STORIES: readonly Story[] = [
-  { key: "rita", home: PLACE_NAMES.tabbyAlley, trait: null, appointments: [{ purpose: PURPOSE.repoLot, place: PLACE_NAMES.tabbyAlley, hour: 14, minute: 30, weekday: null, dwellMinutes: 120 }] },
+  // In the morning till she finds a car to tow (`repoDriverAt`), in the afternoon for whoever comes to pay.
+  { key: REPO_STORY, home: PLACE_NAMES.repoLot, trait: null, appointments: ([[7, 180], [14, 120]] as const).map(([hour, dwellMinutes]) => ({ purpose: PURPOSE.repoLot, place: PLACE_NAMES.repoLot, hour, minute: 30, weekday: null, dwellMinutes })) },
   // Open from 10 to 21 but for an hour to eat, in turns short enough that a shower does not cost him the day.
   { key: "gus", home: PLACE_NAMES.range, trait: null, appointments: ([[10, 180], [14, 120], [16, 120], [18, 180]] as const).map(([hour, dwellMinutes]) => ({ purpose: PURPOSE.roofGolf, place: PLACE_NAMES.range, hour, minute: 0, weekday: null, dwellMinutes })) },
   {
@@ -166,7 +170,7 @@ export const STORIES: readonly Story[] = [
 ];
 
 /** Private places laid after all the others (`layRange`). To everybody but whoever has its story one is not there: it is nobody's nearest place, and no dog is walked to it, so a city lives as it did without it. */
-export const STORY_PLACE_NAMES: readonly string[] = [PLACE_NAMES.range, PLACE_NAMES.party];
+export const STORY_PLACE_NAMES: readonly string[] = [PLACE_NAMES.range, PLACE_NAMES.party, PLACE_NAMES.repoLot];
 
 /** Places only their own story goes to: no one else picks them as a hangout, a favourite or a job; the police station is only where the arrested are held, the graveyard only where funerals are. */
 export const PRIVATE_PLACE_NAMES: readonly string[] = [PLACE_NAMES.okaforDeck, PLACE_NAMES.policeStation, PLACE_NAMES.graveyard, ...STORY_PLACE_NAMES];

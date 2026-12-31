@@ -64,6 +64,7 @@ const STORY: Launch = ["ai/civilians/civilian-plan.ts#keepAppointment"];
 const CANDIDATE: Launch = ["ai/civilians/civilian-plan.ts#candidateFor"];
 const TABLE: Launch = ["ai/civilians/society-table.ts#considerInteractions"];
 const DUTY = "ai/civilians/society-duties.ts#";
+const REPO = "ai/civilians/society-repo.ts#";
 const OUTINGS = "ai/civilians/society-outings.ts#";
 const TENANTS = "ai/civilians/society-tenants.ts#";
 const RADIO = "ai/civilians/society-radio.ts#";
@@ -164,6 +165,8 @@ export const PURPOSES = {
   fetchChild: { about: "walks over to where a child of the household plays on after dark", label: "fetching a child home", log: "went to fetch a child from", mood: M.annoyed, outdoor: true, drive: false, crime: C.none, launch: [`${LAMPS}missChildren`] },
   tellOff: { about: "tells a child off for playing on after the street lamps came on", label: "telling a child off", log: "told a child off at", mood: M.angry, outdoor: false, drive: false, crime: C.none, launch: [`${LAMPS}tellOff`] },
   toldOff: { about: "is told off for playing on after the street lamps came on", label: "being told off", log: "was told off at", mood: M.sad, outdoor: false, drive: false, crime: C.none, launch: [`${LAMPS}keepLamps`] },
+  payRita: { about: "goes to Rita Repo's lot to pay for her towed car, and drives it home", label: "getting the car back", log: "paid Rita Repo for the car at", mood: M.annoyed, outdoor: false, drive: false, crime: C.none, launch: [`${REPO}fetchTowedCar`] },
+  chaseTruck: { about: "runs out after the tow truck that has her car, and home again", label: "stopping that tow truck", log: "ran after the tow truck and came back to", mood: M.angry, outdoor: false, drive: false, crime: C.none, launch: [`${REPO}applyRepoed`] },
 } as const satisfies Readonly<Record<string, PurposeRow>>;
 
 /** Needs then purposes: every leg purpose by its code. */
@@ -360,6 +363,13 @@ export const EVENT_KINDS = {
   helped: { about: "a player helped someone up off the street, woke someone who slept there, or phoned for the ambulance", remark: null, brain: ["ai/civilians/society-helped.ts#applyHelped", `${EVENTS}applyReactionEvents`] },
   // BlockParty: its subject is the cook he asked
   partyCalled: { about: "a player asked for another block party, and there will be one", remark: "the next party in the street", brain: ["ai/civilians/block-party.ts#call"] },
+  // Rita Repo
+  repoOut: { about: "whoever has the private tow truck drives it out", remark: null, brain: [TOW_OUT] },
+  repoCar: { about: "Rita Repo has a player's car on her hook: its subject is the car", remark: null, brain: [] },
+  repoBack: { about: "a player has his car back from Rita Repo, one way or another (`backSubject`)", remark: null, brain: [] },
+  repoed: { about: "Rita Repo has a resident's car on her hook", remark: "the car that got towed", brain: [`${REPO}applyRepoed`] },
+  repoLost: { about: "a resident's car came off Rita Repo's hook on the way to her lot", remark: null, brain: [`${REPO}applyRepoLost`] },
+  repoFined: { about: "the police stopped Rita Repo with a car behind her", remark: "the police", brain: [`${REPO}applyRepoFined`] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 export type NewsRow = Row & { readonly words: string; readonly fame: 1 | 2 | 3 | 4 | 5; readonly tone: "good" | "funny" | "bad"; readonly share?: number; readonly isCrime?: true };
@@ -375,6 +385,8 @@ const TALKED_OF = { seldom: 0.15, sometimes: 0.25, often: 0.4, always: 1 } as co
 export const NEWS_KINDS = {
   hurtSomebody: { about: "a player ran down, shot or knocked out somebody", words: "hurt somebody near {place}", fame: 5, tone: "bad", isCrime: true },
   stoleCar: { about: "a player drove off in somebody's car", words: "stole a car near {place}", fame: 4, tone: "bad", isCrime: true },
+  tookBack: { about: "a player took his towed car back without paying", words: "took a car back from Rita Repo without paying", fame: 4, tone: "funny" },
+  ritaFined: { about: "the police stopped Rita Repo with a car on her hook", words: "got fined with somebody's car on the hook", fame: 3, tone: "funny" },
   fedStray: { about: "a player fed a stray", words: "fed a stray near {place}", fame: 2, tone: "good" },
   golfPane: { about: "a golf ball off the roofs cracked a window", words: "cracked a window at {place} with a golf ball, and blames the wind", fame: 2, tone: "funny" },
   golfHit: { about: "a golf ball off the roofs hit somebody", words: "hit somebody near {place} with a golf ball, and blames the wind", fame: 3, tone: "bad" },
@@ -581,6 +593,10 @@ export const LOG_EVENTS = {
   // Out after dark
   toldOffChild: { about: "told a child off for being out after dark", mood: M.angry, stress: 0.05 },
   gotToldOff: { about: "was told off for being out after dark", mood: M.sad, stress: 0.05 },
+  // Rita Repo
+  repoedOut: { about: "went looking for badly parked cars with the private tow truck", mood: M.happy, stress: -0.05 },
+  wasTowed: { about: "had the car towed away for parking badly", mood: M.angry, stress: 0.15 },
+  repoFined: { about: "was stopped by the police with somebody's car on the hook", mood: M.angry, stress: 0.12 },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
 /** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open); `meals` the hours [from, to) it cooks in, none for a place with no kitchen; `adults`: nobody under age goes in, as a guest or to work. */

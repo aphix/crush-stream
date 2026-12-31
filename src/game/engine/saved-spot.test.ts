@@ -164,6 +164,17 @@ describe("given the lawn chair of somebody whose parking space another car has",
   });
 });
 
+describe("given the parking space somebody keeps for himself", () => {
+  it("when it is asked whose a place is, then in that space it is his, and a car's length on nobody's", () => {
+    const s = street();
+    s.run(4);
+    const { spots } = s.keeper as unknown as { spots: { x: Float32Array; z: Float32Array } };
+    const spot = s.keeper["spaceOf"](s.owner());
+    expect(s.keeper.ownerAt(spots.x[spot]!, spots.z[spot]!)).toBe(s.owner());
+    expect(s.keeper.ownerAt(spots.x[spot]! + 5, spots.z[spot]! + 5)).toBe(-1);
+  });
+});
+
 describe("given somebody who sits down at the kerb to guard his parking spot", () => {
   /** What he is drawn doing once `spoil` has been done to his chair. */
   function drawn(spoil: (chair: Chair) => void): number {

@@ -38,6 +38,7 @@ export const PLACE_NAMES = {
   graveyard: "St. Brendan's Graveyard",
   range: "Rooftop range",
   party: "Block party on 9th St",
+  repoLot: "Rita's lot",
   studio: "Top Light Studio",
   club: "The Pit",
   cardRoom: "the laundry's back room",
@@ -157,6 +158,9 @@ export const RANGE_HOUSE = "807 Tasker St";
 
 /** Which block carries the bus stop and on which lot's frontage: Moore St at 10th, on C1's north face. */
 export const BUS_STOP = { row: ROW.C, column: 0, at: 1, name: PLACE_NAMES.busStop } as const;
+
+/** The block whose west sidewalk Rita Repo's lot is on. */
+export const REPO_LOT_BLOCK = { row: ROW.A, column: 1 } as const;
 
 /** A home or trade inside another place's building. One with an `interior` has a room of its own there, behind the building's side door (`SIDE_DOORWAY`). */
 export type Unit = { in: string; kind: PlaceKind; sector: string; level: number; name?: string; hours?: Hours; interior?: InteriorKind };

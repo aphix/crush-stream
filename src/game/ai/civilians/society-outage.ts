@@ -74,6 +74,14 @@ export function onFootNow(state: CityState, resident: number): void {
   markDirty(state, resident);
 }
 
+/** The car of `owner` is gone from its kerb at `tick`: whoever was yet to drive or ride off in it walks. */
+export function rideIsGone(state: CityState, owner: number, tick: number): void {
+  for (let rider = 0; rider < state.capacity; rider++) {
+    const base = rider * RESIDENT_INT_STRIDE;
+    if (state.ints[base + RESIDENT_INT.alive] === 1 && state.ints[base + RESIDENT_INT.carOwner] === owner && state.ints[base + RESIDENT_INT.pathCount]! > 0 && tick < state.ints[base + RESIDENT_INT.driveLeaveTick]!) walkInstead(state, rider, NO_NODE, tick);
+  }
+}
+
 /** The walk node the car `driver` drives is nearest to at `tick`, by her row. */
 function nodeOnDrive(state: CityState, driver: number, tick: number): number {
   const base = driver * RESIDENT_INT_STRIDE;

@@ -1,6 +1,7 @@
 import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { OPEN_AIR } from "../../world/openworld/open-air.ts";
 import { COOK_SPOT } from "../../world/openworld/party-street.ts";
+import { RITA_SPOT } from "../../world/openworld/repo-lot.ts";
 import { isTee, PLAYERS_TEE, RANGE_HOST } from "../../world/openworld/roof-range.ts";
 import { AISLE_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, STAND_COLUMNS, STAND_SPOTS, TABLE, TABLE_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { ADULT_AGE } from "./civilian-ages.ts";
@@ -259,7 +260,7 @@ export function isFull(state: CityState, place: number, count = 1): boolean {
   if (!hasSpots(state, place)) return false;
   const first = state.venues.seatBase[place]!;
   const { placeByName } = state.index;
-  const kept = place === placeByName.get(PLACE_NAMES.range) ? PLAYERS_TEE : place === placeByName.get(PLACE_NAMES.party) ? COOK_SPOT : NO_SEAT;
+  const kept = place === placeByName.get(PLACE_NAMES.range) ? PLAYERS_TEE : place === placeByName.get(PLACE_NAMES.party) ? COOK_SPOT : place === placeByName.get(PLACE_NAMES.repoLot) ? RITA_SPOT : NO_SEAT;
   let left = count;
   for (let spot = 0; spot < state.venues.seatCount[place]!; spot++) if (spot !== kept && state.seatOwner[first + spot] === NO_PLACE && --left === 0) return false;
   return true;
@@ -320,6 +321,10 @@ function spotWorth(state: CityState, resident: number, place: number, spot: numb
   // On the driving range the first mat is for whoever runs it (who learns it from him watches) and one is the players'; a guest takes a free one before she watches.
   if (purpose === PURPOSE.roofGolf) return spot === RANGE_HOST ? 2 : isTee(spot) ? -1 : 1;
   if (purpose === PURPOSE.golfGuest) return spot === RANGE_HOST || spot === PLAYERS_TEE ? -1 : isTee(spot) ? 2 : 1;
+  // Whoever learns it from her stands by.
+  if (purpose === PURPOSE.repoLot) return spot === RITA_SPOT ? 4 : 1;
+  // The line for paying stands from her spot on.
+  if (purpose === PURPOSE.payRita) return spot === RITA_SPOT ? -1 : state.venues.seatCount[place]! - spot;
   if (purpose === PURPOSE.blockParty && spot === COOK_SPOT) return wouldCook(state, resident) ? 4 : -1;
   const beside = besideSpot(state, place, spot);
   const lies = purpose === PURPOSE.sleepRough;

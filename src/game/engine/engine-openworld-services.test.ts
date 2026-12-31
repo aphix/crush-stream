@@ -70,7 +70,7 @@ describe("given the services' cars told through the host's log", () => {
     for (let event = 0; event < EVENT_LOG_CAPACITY; event++) crowd.raiseEvent(EVENT_KIND.footChase, 0);
     const early = new ServiceCars();
     early.hear(crowd.eventLog());
-    expect([...early.carOf], "control: the log names none").toEqual([-1, -1, -1, -1, -1]);
+    expect([...early.carOf], "control: the log names none").toEqual([-1, -1, -1, -1, -1, -1]);
     standUp();
     const joiner = new ServiceCars();
     joiner.hear(crowd.eventLog());

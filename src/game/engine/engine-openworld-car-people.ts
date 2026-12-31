@@ -9,7 +9,7 @@ import { OUTING_WEAR } from "../ai/civilians/winter-wear.ts";
 import { isNamed } from "../ai/civilians/civilian-state.ts";
 import { isOutOfCar } from "../ai/civilians/out-of-car.ts";
 import { canDriveAbout, CarsAboard, isUnseenInside, stayLeft } from "../ai/civilians/society-aboard.ts";
-import { CREW_CALL, isOnTruckDuty, towDriverAt } from "../ai/civilians/society-tow.ts";
+import { CREW_CALL, isOnTruckDuty, repoDriverAt, towDriverAt } from "../ai/civilians/society-tow.ts";
 import { isWreck } from "../ai/openworld-traffic/mover-fleet.ts";
 import { REV_SECONDS } from "../ai/openworld-traffic/getaway-driver.ts";
 import type { OpenWorldTraffic } from "../ai/openworld-traffic/openworld-traffic.ts";
@@ -130,6 +130,8 @@ export class CarPeople {
       if (traffic.tow?.carIndex === car) {
         // Whoever had it died at the wheel of old age, say.
         if (isNamedNow) this.takeTowTruck(car, this.towDriver());
+      } else if (traffic.repo?.carIndex === car) {
+        if (isNamedNow) this.takeTowTruck(car, this.repoDriver(), EVENT_KIND.repoOut);
       } else if (service >= 0) {
         if (isNamedNow) this.takeTowTruck(car, this.towDriver(CREW_CALL[service]!), CREW_CALL[service]!);
       } else if (!traffic.goesAbout(car)) {
@@ -302,6 +304,13 @@ export class CarPeople {
     this.crowd!.raiseEvent(kind, driver);
     poses.shown[driver] = 0;
     poses.abed[driver] = 0;
+  }
+
+  /** Host: whoever can take Rita Repo's truck out now, -1 for nobody. */
+  repoDriver(): number {
+    if (this.crowd === null) return NOBODY;
+    const { state, poses, crowdSeconds } = this.crowd;
+    return repoDriverAt(state, poses, tickAt(crowdSeconds), this.isSeen);
   }
 
   /** Host: the tow truck, the street sweeper or the ice cream truck, car `carIndex`, is in. */
