@@ -1,6 +1,6 @@
 import { nextDraw } from "./ambient-dsp.ts";
 import type { RenderJob } from "./ambient-jobs.ts";
-import { bedLevels, emitterRate, LEVEL_COUNT, placeEmitters, placeLayers, rainLevels, SCHEDULE_SEED, SHOT_GAIN, SHOT_GAP_S, SHOT_PAN, type AmbientPlace } from "./ambient-levels.ts";
+import { bedLevels, cricketsSing, emitterRate, LEVEL_COUNT, placeEmitters, placeLayers, rainLevels, SCHEDULE_SEED, SHOT_GAIN, SHOT_GAP_S, SHOT_PAN, type AmbientPlace } from "./ambient-levels.ts";
 import { LAYER, LAYER_RATE, LAYERS } from "./ambient-loops.ts";
 import { EMITTERS, SHOT_RATE, SHOT_VARIANTS } from "./ambient-shots.ts";
 import { renderOffThread, type RenderHandle } from "./audio-render-remote.ts";
@@ -83,6 +83,8 @@ export class AmbientBed {
   private readonly shots: (AudioBufferSourceNode | null)[] = new Array<AudioBufferSourceNode | null>(SHOTS_LIVE).fill(null);
   private nextShot = 0;
   private cheerLevel = 0;
+  /** Seconds this bed has played: the crickets' spells go by it. */
+  private playedS = 0;
   private primed = false;
 
   constructor(ctx: BaseAudioContext, out: AudioNode) {
@@ -177,6 +179,8 @@ export class AmbientBed {
     this.rate = slowRate(rate);
     bedLevels(this.place, this.hour, this.speed, this.indoors, this.cheerLevel, this.target, this.cabin, this.party);
     rainLevels(this.rain, this.isShut, this.target);
+    this.playedS += step;
+    this.target[LAYER.insects] = this.target[LAYER.insects]! * cricketsSing(this.playedS);
     const glide = this.primed ? 1 - Math.exp(-step / LEVEL_TAU_S) : 1;
     this.primed = true;
     for (let i = 0; i < LEVEL_COUNT; i++) this.level[i] = this.level[i]! + (this.target[i]! - this.level[i]!) * glide;
