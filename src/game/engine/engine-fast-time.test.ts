@@ -25,9 +25,10 @@ function cityAfter(rig: OnFootRig, run: () => void) {
   engine["setScene"]("fleet");
   rig.run(FRAME);
   engine["setScene"]("openworld");
+  // Before the city is made: a body somebody got in its first seconds would fall at another moment in every run.
+  engine.setTimeScale(FAST);
   freshCity(rig);
   engine["view"].enterFree();
-  engine.setTimeScale(FAST);
   const render = vi.spyOn(engine["cine"], "render");
   run();
   const drawn = render.mock.calls.length;
