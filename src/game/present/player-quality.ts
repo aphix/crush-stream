@@ -15,6 +15,8 @@ export const RENDER_SCALES = ["auto", "0.25", "0.33", "0.5", "0.75", "1", "1.5",
 export type RenderScale = (typeof RENDER_SCALES)[number];
 /** Scale 1: native, no upscaler. Under it WebGPU draws the scene small and upscales it to a canvas of this ratio. */
 const NATIVE_SCALE = 1;
+/** The share of its scale the picture is drawn at while time runs fast. */
+const HURRIED_SCALE = 0.6;
 /** On WebGPU Auto's scale runs from the screen's own ratio (at most the top) down to the floor, each rung this many times the one below it per side (about 17 % of the pixels). */
 const AUTO_TOP = 1.5;
 const AUTO_FLOOR = 0.25;
@@ -124,7 +126,7 @@ interface QualityHost {
   stage: Pick<WorldStage, "setShadowLevel">;
   detail: Pick<CarDetail, "setReach">;
   /** The post chain's targets follow the drawing buffer; on WebGPU `setRender` says how much of it the scene is drawn at and upscaled from, and `preparing` that the frames are not yet drawn so. */
-  post: { setSize(): void; setRender(upscaled: boolean, fraction: number): void; readonly preparing: boolean };
+  post: { setSize(): void; setRender(upscaled: boolean, fraction: number): void; readonly preparing: boolean; isWashed: boolean };
   /** The frame is drawn by WebGPU: a Scale under 1 (and Auto) goes through the upscaler; on WebGL it is the drawing buffer's own ratio. */
   upscales: boolean;
 }
@@ -141,6 +143,7 @@ export class PlayerQuality {
   /** Auto's scale rung (an index into `autoRungs`): on WebGL walked by how GPU-bound a match is, on WebGPU found by `ScaleGovernor`'s scan and held. */
   scaleGov: DetailGovernor | ScaleGovernor;
   private readonly autoRungs: number[];
+  private isHurried = false;
   private current = NATIVE_SCALE;
   /** Knobs the page's URL set: a saved preference never overrides them, the player's pick does. */
   private readonly pinned = new Set<QualityKnob>();
@@ -252,6 +255,13 @@ export class PlayerQuality {
     this.applyScale();
   }
 
+  /** Time runs fast: the picture is drawn at `HURRIED_SCALE` of its scale, so that more of a frame is left for the city, and stretched over the canvas, a little soft. */
+  setHurried(isHurried: boolean): void {
+    if (isHurried === this.isHurried) return;
+    this.isHurried = isHurried;
+    this.applyScale();
+  }
+
   private putShadow(value: ShadowQuality): void {
     this.shadow = value;
     this.host.stage.setShadowLevel(SHADOW_LEVELS[value]);
@@ -269,8 +279,10 @@ export class PlayerQuality {
     const upscaled = this.host.upscales && scale < (auto ? top : NATIVE_SCALE);
     const canvas = this.host.upscales && auto ? top : upscaled ? NATIVE_SCALE : scale;
     const renderer = this.host.renderer;
-    if (renderer.getPixelRatio() !== canvas) {
-      renderer.setPixelRatio(canvas);
+    const ratio = this.isHurried ? canvas * HURRIED_SCALE : canvas;
+    this.host.post.isWashed = this.isHurried;
+    if (renderer.getPixelRatio() !== ratio) {
+      renderer.setPixelRatio(ratio);
       this.host.post.setSize();
     }
     this.host.post.setRender(upscaled, scale / canvas);

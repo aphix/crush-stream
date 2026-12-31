@@ -361,8 +361,12 @@ export class ChaseCamera {
     this.trauma = Math.max(this.trauma, Math.min(1, CHASE.shake * joltLevel(speed)));
   }
 
+  /** The viewer's own seconds for the picture being made while the city runs fast: what the stick turns the orbit by; null: the picture's. */
+  handDt: number | null = null;
+
   /** Ease toward the orbit around `look`; `spinRate` rad/s auto-rotates unless dragging or reduced motion. */
   orbit(wallDt: number, spinRate: number, shake: boolean, solids: Sight | null = null): void {
+    const handDt = this.handDt ?? wallDt;
     this.fallWatch = false;
     // Leaving the driver's seat or a fixed spectator cam: keep orbiting from where the camera was (from the wheel
     // cam's 2 m, at a normal orbit's distance and height).
@@ -377,13 +381,13 @@ export class ChaseCamera {
     const rx = this.pad.rx;
     const ry = this.pad.ry;
     const padTurn = rx !== 0 || ry !== 0;
-    this.padHold = hypot2(rx, ry) > PAD_RAMP.ring ? Math.min(PAD_RAMP.seconds, this.padHold + wallDt) : 0;
+    this.padHold = hypot2(rx, ry) > PAD_RAMP.ring ? Math.min(PAD_RAMP.seconds, this.padHold + handDt) : 0;
     if (padTurn) {
-      this.angle -= rx * PAD_YAW_RATE * (1 + (PAD_RAMP.gain - 1) * smoothstep(this.padHold / PAD_RAMP.seconds)) * wallDt;
-      this.pitch = THREE.MathUtils.clamp(this.pitch + ry * PAD_PITCH_RATE * wallDt, this.pitchLow, this.pitchHigh);
+      this.angle -= rx * PAD_YAW_RATE * (1 + (PAD_RAMP.gain - 1) * smoothstep(this.padHold / PAD_RAMP.seconds)) * handDt;
+      this.pitch = THREE.MathUtils.clamp(this.pitch + ry * PAD_PITCH_RATE * handDt, this.pitchLow, this.pitchHigh);
       this.userFramed = true;
     }
-    if (spinRate > 0 && !this.dragging && !this.locked && !padTurn && !this.reduceMotion) this.angle += spinRate * wallDt;
+    if (spinRate > 0 && !this.dragging && !this.locked && !padTurn && !this.reduceMotion) this.angle += spinRate * handDt;
 
     const cp = Math.cos(this.pitch);
     const sp = Math.sin(this.pitch);

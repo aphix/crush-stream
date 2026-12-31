@@ -16,14 +16,14 @@ import { doorSpot } from "./onfoot-doors.ts";
 
 export const FRAME = 1 / FRAME_HZ;
 
-/** A pad in his hands with `button` alone down, as the browser hands it to the poll, until the next call; null: no pad. Not the touch strip's bits, which mean other things. */
-export function holdPad(button: number | null): void {
-  if (button === null) {
+/** A pad in his hands with `button` alone down and its right stick pushed `stick` (-1 to 1) to the right, as the browser hands it to the poll, until the next call; null: no pad. Not the touch strip's bits, which mean other things. */
+export function holdPad(button: number | null, stick = 0): void {
+  if (button === null && stick === 0) {
     Reflect.deleteProperty(navigator, "getGamepads");
     return;
   }
   const buttons = Array.from({ length: PAD_BUTTON_COUNT }, (_, at) => ({ pressed: at === button, value: at === button ? 1 : 0 }));
-  const pad = { connected: true, index: 0, id: "Xbox Controller", mapping: "standard", axes: [0, 0, 0, 0], buttons };
+  const pad = { connected: true, index: 0, id: "Xbox Controller", mapping: "standard", axes: [0, 0, stick, 0], buttons };
   Object.defineProperty(navigator, "getGamepads", { value: () => [pad], configurable: true });
 }
 /** The climb out and the climb in (`OnFootFlow`), plus a frame's slack (s). */

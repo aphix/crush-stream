@@ -189,6 +189,7 @@ import { type CityMoment, cityStart, MomentLog } from "./engine-moments.ts";
 import { PodiumDirector } from "./engine-podium.ts";
 import { takeApart } from "../present/let-go.ts";
 import { EngineWeather } from "./engine-weather.ts";
+import { BEAT_S, WATCHES_ABOVE } from "./fast-time.ts";
 import { CourseWeather } from "./engine-course-weather.ts";
 import { DERBY_RADIUS } from "../scenes/derby-arena.ts";
 import type { Placed } from "../world/placements.ts";
@@ -293,6 +294,8 @@ function isWorn(bodies: Int32Array): boolean {
   for (let service = 0; service < bodies.length; service++) if (bodies[service]! >= 0) return true;
   return false;
 }
+
+const wallMs = (): number => performance.now();
 
 export class CrashEngine extends EngineGarage {
   /** Resolves when `warmPrograms` is done (a failure is logged): the loop simulates and draws only after it, so play never links a program. */
@@ -496,7 +499,7 @@ export class CrashEngine extends EngineGarage {
     this.handGun.material,
     (car, id, hand, forearm) => this.bodyHand(car, id, hand, forearm),
     (weapon) => {
-      if (this.audioOn) this.audio.shot(weapon);
+      if (this.isHeard) this.audio.shot(weapon);
     },
   );
   /** A gun was posed in the player's hand this frame: its muzzle is where a shot leaves from. */
@@ -717,6 +720,7 @@ export class CrashEngine extends EngineGarage {
     this.view.click = () => {
       if (!this.onFoot.armed() || this.watchesOthers) return false;
       this.onFoot.arms.press();
+      this.takeInHand();
       this.onFoot.arms.release();
       return true;
     };
@@ -790,7 +794,7 @@ export class CrashEngine extends EngineGarage {
         scrape: (e) => this.audio.scrape(e),
       },
       {
-        eye: () => (this.audioOn && this.showOpenWorld && !this.highlights.playing ? this.camera.matrixWorld.elements : null),
+        eye: () => (this.isHeard && this.showOpenWorld && !this.highlights.playing ? this.camera.matrixWorld.elements : null),
         wallBetween: (ax, ay, az, bx, by, bz) => this.openWorld.wallBetween(ax, ay, az, bx, by, bz),
       },
     );
@@ -820,7 +824,7 @@ export class CrashEngine extends EngineGarage {
     this.race.drivers = (car) => this.driverActor(car);
     this.highlights = this.makeHighlights();
     this.podium = this.makePodium();
-    this.weatherArt = new EngineWeather({ scene: this.scene, stage: this.stage, camera: this.camera, view: this.quality.view, gpu: this.webgpu !== null, placed: () => (this.race.active ? this.race.props : NO_PROPS), queueWarm: () => this.queueWarm(), thunder: (distance) => void (this.audioOn && this.audio.thunder(distance)), followPosts: (told) => this.race.followPosts(told), reduceMotion: () => this.clock.reduceMotion });
+    this.weatherArt = new EngineWeather({ scene: this.scene, stage: this.stage, camera: this.camera, view: this.quality.view, gpu: this.webgpu !== null, placed: () => (this.race.active ? this.race.props : NO_PROPS), queueWarm: () => this.queueWarm(), thunder: (distance) => void (this.isHeard && this.audio.thunder(distance)), followPosts: (told) => this.race.followPosts(told), reduceMotion: () => this.clock.reduceMotion });
     this.openWorld = this.makeOpenWorld();
     const lots = layOutLots();
     this.cityMap = new CityMap({
@@ -1179,7 +1183,7 @@ export class CrashEngine extends EngineGarage {
       },
       horn: (car) => {
         const at = this.live()[car]?.group.position;
-        if (at !== undefined && this.audioOn) this.audio.horn(car, at.x, at.y + 0.6, at.z);
+        if (at !== undefined && this.isHeard) this.audio.horn(car, at.x, at.y + 0.6, at.z);
       },
       garageDoor: (open) => {
         const stands = open < GARAGE_DOOR_PASSES;
@@ -1755,7 +1759,7 @@ export class CrashEngine extends EngineGarage {
       throwFigure: (strike) => this.ragdolls.throwFigure(strike, this.live()),
       hit: (i, closing) => this.noteHit(i, closing),
       heard: (car, impulse, x, z, index, knocked) => {
-        if (!this.audioOn) return;
+        if (!this.isHeard) return;
         const struck = this.live()[car];
         if (!struck) return;
         const at = struck.group.position;
@@ -1854,7 +1858,7 @@ export class CrashEngine extends EngineGarage {
       impact: (contact, normal, closing) => this.beginCinematic(contact, normal, closing, false),
       hit: (contact, normal, impulse) => {
         this.hitFx(contact, normal, impulse);
-        if (this.audioOn) this.audioFeed.wall(this.nearestCar(contact), impulse, contact.x, contact.y, contact.z, FIBREGLASS);
+        if (this.isHeard) this.audioFeed.wall(this.nearestCar(contact), impulse, contact.x, contact.y, contact.z, FIBREGLASS);
       },
       fudge: (at, normal, strength) => this.fudgeContact(at, normal, strength),
       eject: (e, ride, kept) => {
@@ -2054,7 +2058,7 @@ export class CrashEngine extends EngineGarage {
     this.impactLight.position.copy(_p);
     this.impactLight.distance = TRANSFORMER.reach;
     this.impactLightLife = IMPACT_LIGHT_S;
-    if (this.audioOn && _p.distanceTo(this.camera.position) < TRANSFORMER.heard) this.audio.shot("shotgun");
+    if (this.isHeard && _p.distanceTo(this.camera.position) < TRANSFORMER.heard) this.audio.shot("shotgun");
   }
 
   /** Fire and aim on the canvas (`OnFootArms`): the right button held aims; a left press fires at once while the mouse is captured (a free left click is the camera's `click`). */
@@ -2119,7 +2123,7 @@ export class CrashEngine extends EngineGarage {
     this.playerShots.fire(0, ray.eyeX + ray.dirX * far, ray.eyeY + ray.dirY * far, ray.eyeZ + ray.dirZ * far);
     this.openWorld.shotMade(ray.eyeX + ray.dirX * far, ray.eyeY + ray.dirY * far, ray.eyeZ + ray.dirZ * far);
     const weapon = this.onFoot.arms.weapon;
-    if (this.audioOn && weapon !== "fists" && weapon !== "hook") this.audio.shot(weapon);
+    if (this.isHeard && weapon !== "fists" && weapon !== "hook") this.audio.shot(weapon);
   }
 
   /** Where weapon `id` is in player `car`'s hand, and the way his forearm points (elbow to hand, a unit vector), when a dummy body carries him; false when he is drawn as a figure. */
@@ -2528,10 +2532,39 @@ export class CrashEngine extends EngineGarage {
   /** The frame under way is the boot's own (`layOut`): it makes the scene's things and draws nothing. */
   private layingOut = false;
 
+  /** The beat under way is one of a fast frame's that are not drawn: it leaves out what only a picture, an ear or the HUD would read. */
+  private isUnseen = false;
+  /** Seconds of the city since the last drawn beat, this one's in it, while time runs fast: what the drawn beat moves the picture on by. 0: every frame is drawn. */
+  private sinceDrawn = 0;
+
+  /** One frame of the page while the city runs faster than the clock (`FastTime`): whole beats, the last one drawn. */
+  private fastFrame(now: number): void {
+    const wallS = Math.min(Math.max(0, (now - this.last) / 1000), 0.1);
+    if (!this.fast.isDue(wallS, this.speed)) return;
+    this.last = now;
+    this.eyeDt = wallS;
+    this.advanceDt = BEAT_S;
+    try {
+      this.fast.frame(wallS, this.speed, wallMs, this.beat);
+    } finally {
+      this.isUnseen = this.skipDraw = false;
+      this.eyeDt = this.advanceDt = null;
+      this.sinceDrawn = 0;
+    }
+  }
+
+  private readonly beat = (isDrawn: boolean): void => {
+    this.isUnseen = this.skipDraw = !isDrawn;
+    this.sinceDrawn += BEAT_S;
+    this.frame(this.last);
+  };
+
   private tick = (now: number): void => {
     if (this.disposed) return;
     try {
-      this.frame(now);
+      this.takeInHand();
+      if (this.speed > 1 && this.playing && !this.warming && !this.net.inRoom && !this.highlights.playing && this.sceneFade.pending === null) this.fastFrame(now);
+      else this.frame(now);
     } catch (err) {
       console.error("Crush Stream tick failed", err);
       this.moments.fail(err);
@@ -2551,15 +2584,20 @@ export class CrashEngine extends EngineGarage {
     // The first rAF stamp can predate `start()`'s performance.now(): a negative dt froze the sim for seconds.
     const wallDt = Math.min(this.advanceDt ?? Math.max(0, (now - this.last) / 1000), 0.1);
     this.last = now;
-    if (wallDt > 1e-4) {
-      const inst = 1 / wallDt;
+    const { isUnseen } = this;
+    const eyeDt = this.eyeDt ?? wallDt;
+    const cityDt = this.sinceDrawn || wallDt;
+    if (eyeDt > 1e-4 && !isUnseen) {
+      const inst = 1 / eyeDt;
       this.fps = this.fps > 1 ? this.fps * 0.85 + inst * 0.15 : inst;
     }
-    this.pollInput(wallDt);
+    this.followTime();
+    // A fast frame's buttons are held for its own seconds, once, not for each of its beats'.
+    this.pollInput(this.eyeDt === null ? wallDt : this.sinceDrawn === BEAT_S ? eyeDt : 0);
     lapPart(PART.input);
     if (this.warming && !this.layingOut) return;
     this.stepSceneFade(wallDt);
-    this.fxFrame(wallDt, this.pace.lost);
+    if (!isUnseen) this.fxFrame(wallDt, this.pace.lost);
     this.weatherFrame(wallDt);
     // The rivals' sprays are drawn as fine as the FX tier allows (`RIVAL_SPRAY_SCALE`): a tier change, the player's pick or the auto tier's, dresses the cars again.
     if (this.rivals.useTier(this.cine.tier, this.deviceClass)) for (let i = 0; i < this.cars.length; i++) this.dressCar(this.cars[i]!);
@@ -2601,9 +2639,9 @@ export class CrashEngine extends EngineGarage {
       }
       this.stepEdge();
       lapPart(PART.rest);
-      this.scheduleSkins(cars);
+      if (!isUnseen) this.scheduleSkins(cars);
       // A client skins its cars as it draws the host's snapshots (`drawNetSkin`, a few a frame, on the LoD set above); the reel's replay (a client's too) skins its own cars, the hidden ones wait.
-      if (reelDt !== null || !this.net.client) {
+      if (!isUnseen && (reelDt !== null || !this.net.client)) {
         for (let i = 0; i < cars.length; i++) {
           const car = cars[i]!;
           if (reelDt !== null || this.showStack ? car.group.visible : !this.rigScene || car === this.carA) {
@@ -2629,7 +2667,7 @@ export class CrashEngine extends EngineGarage {
       this.shakeOnHits();
       this.view.trauma = Math.max(0, this.view.trauma - wallDt * SHAKE_DECAY_PER_S);
       if (this.barrierUp) this.barrier.step(simDt);
-      const fxDt = simDt;
+      const fxDt = isUnseen ? 0 : this.sinceDrawn || simDt;
       const street = this.showOpenWorld ? this.drawnFloor : null;
       setDrawnStreet(street);
       this.debris.floor = this.glassDots.floor = this.ragdolls.drawnFloor = street;
@@ -2638,11 +2676,13 @@ export class CrashEngine extends EngineGarage {
       // The bits land on the ground and the cars' tops of the world this frame stepped, the replay's while a clip plays (`landOn`).
       armTops(this.highlights.surfaces ?? this.world.surfaces);
       lapPart(PART.rest);
-      this.debris.update(fxDt);
-      this.sparks.update(fxDt);
-      this.playerShots.update(fxDt);
-      this.poseHandGun(fxDt);
-      this.glassDots.update(fxDt);
+      if (!isUnseen) {
+        this.debris.update(fxDt);
+        this.sparks.update(fxDt);
+        this.playerShots.update(fxDt);
+        this.poseHandGun(fxDt);
+        this.glassDots.update(fxDt);
+      }
       armTops(null);
       lapPart(PART.fx);
       if (this.race.active) this.race.foliageFrame(cars, fxDt, this.fxDensity);
@@ -2650,8 +2690,10 @@ export class CrashEngine extends EngineGarage {
       if (water?.active) water.frame(fxDt, this.camera.matrixWorld.elements, FOUNTAIN_TIER[this.cine.tier].spray * this.fxDensity, this.stage.smokeShade);
       lapPart(PART.scenery);
       this.fountains.setLook(this.cine.tier, this.fxDensity);
-      this.fountains.update(fxDt);
-      this.smoke.update(fxDt);
+      if (!isUnseen) {
+        this.fountains.update(fxDt);
+        this.smoke.update(fxDt);
+      }
       lapPart(PART.fx);
       const sandbox = !this.race.active && !this.derbyMode;
       // Who the drivers look like: the clip on screen's race, else this race's, this derby round's, or this run's scene seed.
@@ -2661,7 +2703,7 @@ export class CrashEngine extends EngineGarage {
       this.riders.refresh(this.showOpenWorld ? this.desk.table : NOBODY_SEATED, wallDt, this.onFoot.active ? this.ownCar() : -1);
       if (this.showShowcase) this.showcase!.step(wallDt);
       // Hair, cloth and flesh go at the presented rate: the eased slow-mo and warp (smooth), or the reel's own step against the wall (a clip's speed).
-      figureFrame(wallDt, presentedRate(reelDt, wallDt, this.clock.timeScale, this.cine.timeWarp), this.camera);
+      if (!isUnseen) figureFrame(eyeDt, presentedRate(reelDt, wallDt, this.clock.timeScale, this.cine.timeWarp), this.camera);
       // A clip's own hits ride its record (`ClipPartHit`): its replayed dummies' world strikes nothing.
       lapPart(PART.rest);
       // A reel hides the cars of its other clips where those left them: they are no bodies to the clip on screen.
@@ -2711,7 +2753,7 @@ export class CrashEngine extends EngineGarage {
     // Paused or not: a paused host keeps serving its (frozen) world, so clients never think it is gone.
     this.net.frame(wallDt);
     // The reel's replay presents its own steps through the same blend (`ClipSim.present`, before the skins above): the world's pace has no step to show.
-    if (!this.highlights.playing) this.blend.present(this.live(), this.pace.alpha);
+    if (!this.highlights.playing && !isUnseen) this.blend.present(this.live(), this.pace.alpha);
     if (stepping) this.wheelFrame(simDt, reelDt);
     if (this.race.active) {
       lapPart(PART.rest);
@@ -2733,23 +2775,30 @@ export class CrashEngine extends EngineGarage {
     this.view.drive.land.rate = simRate;
     FIGURE_TIME.walk = stepping ? FIGURE_TIME.scale : 0;
     this.standCars(stepping ? simDt : 0);
-    this.updateCamera(wallDt);
-    // Shaped for the camera this frame is drawn with, paused too.
-    this.sparks.face(this.camera);
-    this.smoke.face(this.camera);
-    this.cine.tyreSmoke.face(this.camera);
+    if (!isUnseen) {
+      // A camera that follows somebody keeps his time; the free one is the viewer's own.
+      this.view.handDt = this.eyeDt;
+      this.updateCamera(this.view.flying ? eyeDt : cityDt);
+      // Shaped for the camera this frame is drawn with, paused too.
+      this.sparks.face(this.camera);
+      this.smoke.face(this.camera);
+      this.cine.tyreSmoke.face(this.camera);
+    }
     if (focus || this.race.active) this.race.followSun(focus?.group.position ?? this.shadeFocus());
     lapPart(PART.camera);
     this.openWorld.mindsSetting = this.minds;
     this.openWorld.weatherSetting = this.weather;
+    this.openWorld.passersHaveBodies = this.speed <= WATCHES_ABOVE;
     this.openWorld.thoughts.show(this.showThoughts, this.showSociety, this.peopleStat);
-    this.openWorld.frame(wallDt);
-    this.hearRadio(wallDt);
-    this.cityMap.frame(wallDt);
-    this.cine.post.senses = this.cityMap.sense;
+    this.openWorld.frame(wallDt, !isUnseen, cityDt, eyeDt);
+    if (!isUnseen) {
+      this.hearRadio(eyeDt);
+      this.cityMap.frame(eyeDt);
+      this.cine.post.senses = this.cityMap.sense;
+    }
     if (this.showGarage) this.garage?.frame(wallDt);
     if (this.showLastTen) this.moments.note(this.elapsedWall, this.readMoment);
-    this.poseThings(wallDt);
+    if (!isUnseen) this.poseThings(cityDt);
     this.onFoot.hands.load.pose(wallDt);
     if (this.showOpenWorld && !this.highlights.playing) this.loads.frame(wallDt);
     this.tether.frame(wallDt);
@@ -2761,6 +2810,10 @@ export class CrashEngine extends EngineGarage {
     lapPart(PART.scenery);
     this.rumbleFrame(this.playing && !held ? wallDt : 0);
     lapPart(PART.rest);
+    if (isUnseen) {
+      this.storeCleared();
+      return;
+    }
     this.flushVisibleSkins();
     lapPart(PART.skin);
     this.paintScratches.frame(this.drawnCars(), wallDt, this.camera.position, this.highlights.playing ? focus : this.followedCar());
@@ -2773,19 +2826,19 @@ export class CrashEngine extends EngineGarage {
     lapPart(PART.rest);
     // The lamps' light and the picture have the cars where the street is drawn, until the picture is done.
     this.carsOnStreet.lend(this.live());
-    this.lampLights.update(this.showShowcase ? this.drawnCars() : this.live(), this.camera, this.followedCar(), performance.now() / 1000, this.highlights.playing ? this.highlights.cars() : undefined, wallDt);
+    this.lampLights.update(this.showShowcase ? this.drawnCars() : this.live(), this.camera, this.followedCar(), performance.now() / 1000, this.highlights.playing ? this.highlights.cars() : undefined, eyeDt);
     lapPart(PART.scenery);
-    if (this.audioOn) {
+    if (this.isHeard) {
       const heard = this.highlights.playing ? this.highlights.focus() : this.followedCar();
       const eye = this.camera.matrixWorld.elements;
-      this.audioFeed.frame(wallDt, simRate, heard, eye[12]!, eye[13]!, eye[14]!);
+      this.audioFeed.frame(eyeDt, simRate, heard, eye[12]!, eye[13]!, eye[14]!);
       this.footsteps.frame(this.ragdolls.walkers, this.audio, eye);
       this.uiCues.frame(this.cuePhase(), this.cueTime(), this.cueWrecked(), this.onFoot.armed() ? this.onFoot.arms.weapon : null);
       const heardCars = this.highlights.playing ? this.highlights.cars() : this.live();
       this.audioEffects.moved[0] = this.highlights.playing || this.net.client ? -1 : this.pace.stepped;
-      this.audioEffects.frame(wallDt, simRate, heardCars, this.cine.marks.wheels, this.sparks, this.ragdolls);
+      this.audioEffects.frame(eyeDt, simRate, heardCars, this.cine.marks.wheels, this.sparks, this.ragdolls);
       if (simRate > 0 && this.race.active && this.race.hydrants?.active && this.race.hydrants.spray.mesh.visible) this.audioEffects.hearWater(this.race.hydrants.spray.spouts);
-      this.audio.frame(wallDt, heardCars, heard, this.clock.timeScale * this.cine.timeWarp, this.playing && !held, this.ambientScene(wallDt), this.cabinEye && !this.highlights.playing, this.cine.marks.describes(heardCars), simRate);
+      this.audio.frame(eyeDt, heardCars, heard, this.clock.timeScale * this.cine.timeWarp, this.playing && !held, this.ambientScene(eyeDt), this.cabinEye && !this.highlights.playing, this.cine.marks.describes(heardCars), simRate);
     } else {
       this.audioFeed.clear();
       this.audioEffects.clear(this.sparks, this.ragdolls);
@@ -2795,28 +2848,28 @@ export class CrashEngine extends EngineGarage {
     if (this.stage.night) this.stage.syncPools(this.poles);
     lapPart(PART.scenery);
     const drawAt = performance.now();
-    this.fadeFrame(wallDt);
+    this.fadeFrame(eyeDt);
     if (!this.skipDraw) {
       this.carFades.lend(this.live());
       this.partsOnCurb.lend(this.live(), this.showOpenWorld ? this.drawnFloor : null);
       this.scene.sync(this.warmsInFlight === 0);
       lapPart(PART.scenery);
-      this.weatherArt.frame(wallDt * simRate, wallDt, this.cine.tier, this.canvas.height, this.cabinEye, this.watchedCar()?.group ?? null);
+      this.weatherArt.frame(eyeDt * simRate, eyeDt, this.cine.tier, this.canvas.height, this.cabinEye, this.watchedCar()?.group ?? null);
       PUDDLES.value = this.cine.tier === "ultra" && this.puddles ? 1 : 0;
       this.aimMirror();
-      this.cine.render(this.scene, this.camera, wallDt, this.markFocus());
+      this.cine.render(this.scene, this.camera, eyeDt, this.markFocus());
       this.partsOnCurb.takeBack();
       this.carFades.takeBack(this.live());
       this.carsOnStreet.takeBack(this.live());
       this.frameDrawn();
-      this.webgpu?.trail.frame(wallDt, this.cine.tier);
+      this.webgpu?.trail.frame(eyeDt, this.cine.tier);
     } else this.carsOnStreet.takeBack(this.live());
     this.renderMs = performance.now() - drawAt;
     this.tierWorkMs = takeTierWork();
     this.blend.restore();
     this.storeCleared();
     this.race.readFinish(); // after the restore: the blend draws skins between two steps, and the finish keeps the sim's
-    this.hudAcc += wallDt;
+    this.hudAcc += eyeDt;
     if (this.hudAcc > (this.clock.timeScale < 0.5 ? 0.05 : 0.12)) {
       this.hudAcc = 0;
       lapPart(PART.rest);
@@ -2836,7 +2889,7 @@ export class CrashEngine extends EngineGarage {
     const cars = replaying ? this.highlights.cars() : this.live();
     if (reelDt !== null && reelDt <= MIN_SIM_DT) this.cine.marks.forget();
     const paced = reelDt === null && !this.net.client;
-    this.cine.wheelFrame(simDt, cars, paced ? this.pace.drawn : simDt, this.net.client && !replaying, !paced || this.pace.steps > 0, this.fxDensity, this.audioOn);
+    this.cine.wheelFrame(simDt, cars, paced ? this.pace.drawn : simDt, this.net.client && !replaying, !paced || this.pace.steps > 0, this.fxDensity, this.isHeard);
     if (!replaying) this.cine.marks.walk(this.ragdolls.walkers, this.ragdolls.pickMesh);
     this.cine.marks.lie(this.ragdolls.pickMesh, this.ragdolls.walkers, cars);
     this.carSnow.frame(cars, simDt);
@@ -2983,12 +3036,12 @@ export class CrashEngine extends EngineGarage {
     else if (this.sceneId === "fleet") this.fleetHit(a, b, hit);
     this.noteHit(a, hit.impulse);
     this.noteHit(b, hit.impulse);
-    if (this.audioOn) this.audioFeed.pair(this.cars[a]!, this.cars[b]!, hit);
+    if (this.isHeard) this.audioFeed.pair(this.cars[a]!, this.cars[b]!, hit);
   };
 
   /** The slab met a car: concrete against steel. */
   private readonly barrierHeard = (car: number, hit: ContactHit): void => {
-    if (this.audioOn) this.audioFeed.wall(this.cars[car]!, hit.impulse, hit.contact.x, hit.contact.y, hit.contact.z, "concrete");
+    if (this.isHeard) this.audioFeed.wall(this.cars[car]!, hit.impulse, hit.contact.x, hit.contact.y, hit.contact.z, "concrete");
   };
 
   private readonly ambientNow: AmbientScene = { place: DEFAULT_PLACE, hour: 13, indoors: false, party: 0, rain: 0, sheltered: false };
