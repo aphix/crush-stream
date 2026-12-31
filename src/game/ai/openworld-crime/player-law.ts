@@ -3,11 +3,10 @@ import { tickAt } from "../civilians/civilian-clock.ts";
 import { CASE_KIND, SUBJECT_MODE } from "./case-table.ts";
 import { CAR_COP, COPS_PER_CASE, FACE_GAP, FOOT_HOLD_SPEED, HOLD_HEIGHT, STAND_OFF } from "./crime-constants.ts";
 import { CHASE_STEP, DEED, RUNG } from "./chase-ladder.ts";
-import type { CrossingWatch } from "./crossing-watch.ts";
 import { RoofCustody } from "./roof-custody.ts";
 import { COP_MODE } from "./foot-cops.ts";
 import type { FootLaw } from "./foot-law.ts";
-import type { CrossingSignals, FootArrestPorts, FootBody, FootDoes, Spot, Walk } from "./offence-source.ts";
+import type { FootArrestPorts, FootBody, FootDoes, Spot } from "./offence-source.ts";
 import { HOLD, PlayerHold } from "./player-hold.ts";
 
 /** Out of a wrecked police car he stands in the street once his machine has said so, within this long (s): a guest's word is a round trip away. */
@@ -19,7 +18,7 @@ const KNOCK_FROM = 0.75;
 const OUT_SECONDS = 1.7;
 
 /**
- * One player on foot (actor `actor`, a car index) under the law, like a resident but with no row or drawing of the law's (his walker is where he is). An offence a cop sees sets the foot cops on him, and a cop beside him while he stands
+ * One player on foot (actor `actor`, a car index) under the law, like a resident but with no row or drawing of the law's (his walker is where he is). An offence a cop sees sets the foot cops on him (never a walk across against the signal: a resident gets a word for that, and cops running at a player for it only confuse him), and a cop beside him while he stands
  * (or creeps, under `FOOT_HOLD_SPEED`) runs the bust hold. Only the host judges and raises the events; every peer's copy opens and leads the same chase and arrest from them, and the engine hears it on his own machine only.
  */
 export class PlayerLaw {
@@ -32,17 +31,10 @@ export class PlayerLaw {
   /** Where the police in the street go for him: to him, or to where he has to come down. */
   readonly street: Spot = { x: 0, z: 0 };
   private readonly law: FootLaw;
-  private readonly crossings: CrossingWatch;
-  private readonly signals: CrossingSignals | null;
   private readonly bustSeconds: number;
   private readonly actor: number;
-  private readonly walk: Walk = { x: 0, z: 0, dirX: 0, dirZ: 1 };
   private readonly door: Spot = { x: 0, z: 0 };
   private caseIndex = -1;
-  /** The crossing walks he has begun, and the one he was stopped on (one walk across is stopped once). */
-  private onCrossing = false;
-  private walks = 0;
-  private stoppedWalk = -1;
   /** Whether a cop has him in custody (his case's first subject slot runs `Arrests`), and whether the engine has been told a patrol car has him aboard. */
   private arrested = false;
 
@@ -56,11 +48,9 @@ export class PlayerLaw {
   /** The crowd second his cop struck him down (`knockOut`), Infinity while none has. */
   private knockedAt = Infinity;
 
-  constructor(law: FootLaw, crossings: CrossingWatch, signals: CrossingSignals | null, bustSeconds: number, actor: number) {
+  constructor(law: FootLaw, bustSeconds: number, actor: number) {
     this.law = law;
     this.actor = actor;
-    this.crossings = crossings;
-    this.signals = signals;
     this.bustSeconds = bustSeconds;
     this.hold = new PlayerHold(law, this.body, bustSeconds, actor);
     this.custody = new RoofCustody(law, this.body);
@@ -138,28 +128,6 @@ export class PlayerLaw {
   /** The cop of the car that stopped him, out on the street by now, has him in custody. */
   heldByCarCop(seconds: number): void {
     if (this.caseIndex >= 0) this.arrest(this.caseIndex, this.law.table.slotOf(this.caseIndex, 0), CAR_COP, seconds);
-  }
-
-  /** Twice a second: a walk across a crossing against the signal a free cop sees is an offence; so is the walk that began since he left the last one. */
-  poll(seconds: number): void {
-    const { body } = this;
-    if (!body.present || !this.law.authority) return;
-    this.walk.x = body.x;
-    this.walk.z = body.z;
-    this.walk.dirX = body.dirX;
-    this.walk.dirZ = body.dirZ;
-    const crossing = this.crossings.crossingOf(this.walk);
-    if (crossing < 0) {
-      this.onCrossing = false;
-      return;
-    }
-    if (!this.onCrossing) this.walks++;
-    this.onCrossing = true;
-    if (this.law.graced(this.actor)) this.stoppedWalk = this.walks;
-    if (this.caseIndex >= 0 || this.signals === null || this.stoppedWalk === this.walks) return;
-    if (!this.signals.againstSignal(body.x, body.z, this.crossings.dirX[crossing]!, this.crossings.dirZ[crossing]!, seconds)) return;
-    const cop = this.law.copWhoSees(body.x, body.z);
-    if (cop >= 0 && this.open(seconds, cop, CHASE_STEP.alone)) this.stoppedWalk = this.walks;
   }
 
   /** He shoved someone at crowd second `seconds`: a cop who sees it comes for him. */
