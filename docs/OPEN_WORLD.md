@@ -19,6 +19,8 @@ Web Worker both import.
   the city's fear of a corner) and walks it. A leg is (depart tick, place, node path, speed, lateral offset).
   The lateral offset keeps its side through a corner: she runs from the miter of one segment's offset line to the next one's
   (`cornerMiter`, capped at twice the offset by `MITER_FLOOR`), so it never jumps between frames.
+  At a turn beside a short stretch she draws in to the middle of the way (`LONGER_ROUND`), since the outside of a corner is longer and she has
+  the way's time for it: nobody hurries round one, and nobody arrives at another second.
 - **Clock.** Decisions fall on a 2 Hz grid of crowd time (`DECISION_HZ`); a crowd second is a game minute, a day is 24 real minutes,
   and the start hour comes from the seed. A new city opens a game day old (`livedSeconds`, about a tenth of a second to live through at 300 people): at its second 0 everybody sits at home and needs
   nothing yet.
