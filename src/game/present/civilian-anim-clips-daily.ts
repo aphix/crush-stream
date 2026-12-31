@@ -261,6 +261,7 @@ const HAUL_DOG: ClipSpec = {
     hold(armPart(OTHER, "handOut"), -0.02),
     ...[MAIN, OTHER].map((group, at) => loop(armPart(group, "handZ"), TUG_S, 0, 0.36 + 0.1 * at, 0.25, 0.46 + 0.1 * at, TUG_S, 0.36 + 0.1 * at)),
     ...[MAIN, OTHER].map((group) => hold(armPart(group, "handY"), 1.02)),
+    hold(CHANNEL.plant, PLANTED_THROUGHOUT),
     hold(legPart(MAIN, "footZ"), 0.2),
     hold(legPart(OTHER, "footZ"), -0.16),
     hold(CHANNEL.pelvisDrop, 0.07),

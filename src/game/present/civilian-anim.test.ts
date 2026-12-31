@@ -604,6 +604,20 @@ describe("given a witness to a crash: the phone call, the person on the ground, 
     expect(handTip(body, PLUS_X).distanceTo(new THREE.Vector3(0.1, 0.5, 0.4)), "near hand on them").toBeLessThan(ON_IT);
   });
 
+  it("when she holds back a dog that throws itself into the leash, then she is braced: the foot on the leash's side well ahead of the other and both on the ground, her hips lower than as she stands, leaning back, both hands before her", () => {
+    const standing = posed({});
+    for (const clock of [1, 1.4, 1.8, 2.2]) {
+      const body = clipAt("haulDog", clock);
+      expect(ankle(body, MINUS_X).z - ankle(body, PLUS_X).z, `at ${clock} s: how far the right foot is ahead (m)`).toBeGreaterThan(0.3);
+      for (const side of [MINUS_X, PLUS_X]) {
+        expect(ankle(body, side).y, `at ${clock} s: ankle ${side} (m)`).toBeLessThan(0.14);
+        expect(handTip(body, side).z, `at ${clock} s: hand ${side} ahead (m)`).toBeGreaterThan(0.2);
+      }
+      expect(hip(standing, PLUS_X).y - hip(body, PLUS_X).y, `at ${clock} s: how much lower her hips are (m)`).toBeGreaterThan(0.04);
+      expect(leaning(body, TORSO).z, `at ${clock} s: leaning`).toBeLessThan(0);
+    }
+  });
+
   it("when she kneels to a person on her -x side, then the same kneel is the other way round", () => {
     const body = clipAt("kneel", 2, { hasPartner: true, bearing: -0.6 });
     expect(ankle(body, MINUS_X).z, "near foot ahead").toBeCloseTo(0.32, 1);
