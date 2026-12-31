@@ -6,7 +6,7 @@ import { wrapPi } from "../../kernel/scalar.ts";
 import { SEAT_DRIVER } from "../../vehicle/car-seats.ts";
 import { LAYOUT } from "../../world/openworld/openworld-constants.ts";
 import { openWorldGeometry } from "../../world/openworld/openworld-layout.ts";
-import { buildRoadNetwork, HEADING, HEADING_COUNT, junctionIndex } from "../../world/openworld/openworld-roads.ts";
+import { buildRoadNetwork, HEADING, HEADING_COUNT, junctionIndex, laneLength } from "../../world/openworld/openworld-roads.ts";
 import { OpenWorldTraffic, type DrivenCar } from "./openworld-traffic.ts";
 import { fleetStyle } from "../../scenes/fleet.ts";
 import { KERB_CANDIDATES } from "../../world/openworld/openworld-parking.ts";
@@ -16,7 +16,7 @@ import { DWELL_SECONDS, NOSE_OVERHANG, OFF_SPACE_M, PERSON_GAP, STUCK_SECONDS, T
 import { AMBULANCE_COLOUR, AMBULANCE_DEPOT_METRES, AMBULANCE_LOAD_MOST,
   AMBULANCE_LOAD_SECONDS, AMBULANCE_QUEUE, EVERYDAY_BODIES, KERB_JITTER_SIDE, KERB_KEEP, KERB_REACH } from "./traffic-constants.ts";
 import { LIGHT, lightState, SIGNAL_PHASE } from "./traffic-lights.ts";
-import { kerbSpotsNear, residentSpotAt } from "../../world/openworld/openworld-parking.ts";
+import { kerbSpotsNear, laneOfSpot, residentSpotAt } from "../../world/openworld/openworld-parking.ts";
 import { residentBody, residentColour, type ResidentCarPose } from "./traffic-look.ts";
 import { spotUnseen, STANDING } from "./traffic-ports.ts";
 import type { PeopleField, WalkerField } from "./traffic-sight.ts";
@@ -693,6 +693,109 @@ describe("given the open world's ambulance", () => {
     expect(marked.map((from) => from.join(" and ")).join(), "the first of them and how many").toBe(`${field.cars.length - FLEET.patrol} and ${FLEET.patrol}`);
   });
 
+  /** Scenes at the curb of a street parked full, no free space within `clear` m; `lane` is the one along it. */
+  function fullCurbs(traffic: OpenWorldTraffic, clear: number): { x: number; z: number; lane: number; along: number }[] {
+    const { parkingSpots: spots, network } = traffic;
+    const nearestFree = (at: number): number => {
+      let nearest = Infinity;
+      for (let spot = 0; spot < spots.count; spot++) if (spots.stays[spot] === 0) nearest = Math.min(nearest, hypot2(spots.x[spot]! - spots.x[at]!, spots.z[spot]! - spots.z[at]!));
+      return nearest;
+    };
+    const curbs: ReturnType<typeof fullCurbs> = [];
+    for (let spot = 0; spot < spots.count; spot++) {
+      const along = spots.along[spot]!;
+      if (nearestFree(spot) > clear && along > 45 && along < laneLength(network, spots.heading[spot]!) - 45) curbs.push({ x: spots.x[spot]!, z: spots.z[spot]!, lane: laneOfSpot(spots, spot), along });
+    }
+    return curbs;
+  }
+
+  it("when every space near the scene is taken, then it halts in the lane beside it, others drive round it, and once it has loaded it drives off and is put away", () => {
+    const { field, traffic, clock } = ambulanceWorld();
+    const scene = fullCurbs(traffic, 20)[0]!;
+    let isOut = true;
+    traffic.setAmbulanceCrew(() => isOut);
+    traffic.callAmbulance(scene.x, scene.z, clock.seconds);
+    const id = ambulanceId(field);
+    runUntil({ field, traffic, clock }, () => traffic.ambulanceState() === AMBULANCE.loading);
+    const { x, z } = field.cars[id]!.group.position;
+    expect(hypot2(x - scene.x, z - scene.z), "from the scene (m)").toBeLessThan(9);
+    const { parkingSpots: spots } = traffic;
+    const inLane = Array.from({ length: spots.count }, (_, spot) => spot).filter((spot) => laneOfSpot(spots, spot) === scene.lane);
+    const behind = inLane.filter((spot) => spots.along[spot]! < scene.along - 30).at(-1)!;
+    const ahead = inLane.find((spot) => spots.along[spot]! > scene.along + 30)!;
+    const other = traffic.spawnDrivenCar(7, behind, ahead)!;
+    runSeconds(field, traffic, clock, 40);
+    expect(traffic.ambulanceState(), "control: it still stands there").toBe(AMBULANCE.loading);
+    expect(hypot2(field.cars[id]!.group.position.x - x, field.cars[id]!.group.position.z - z), "it has moved (m)").toBeLessThan(0.5);
+    expect(other.arrived, "the other car is past it and parked").toBe(true);
+    isOut = false;
+    runUntil({ field, traffic, clock }, () => traffic.ambulanceState() === AMBULANCE.idle);
+    expect(field.cars[id]!.stored, "put away").toBe(true);
+  });
+
+  it("when it is shoved across the street as it stands there, then it still drives off once its crew are in", () => {
+    const { field, traffic, clock } = ambulanceWorld();
+    const scene = fullCurbs(traffic, 20)[0]!;
+    let isOut = true;
+    traffic.setAmbulanceCrew(() => isOut);
+    traffic.callAmbulance(scene.x, scene.z, clock.seconds);
+    const car = field.cars[ambulanceId(field)]!;
+    runUntil({ field, traffic, clock }, () => traffic.ambulanceState() === AMBULANCE.loading);
+    const { x, z } = car.group.position;
+    // He stands by it, so it is not put away unseen.
+    field.cars[0]!.stand(x + 9, z + 9, 0);
+    car.stand(x, z, car.yaw + Math.PI / 2);
+    runSeconds(field, traffic, clock, 5);
+    isOut = false;
+    runSeconds(field, traffic, clock, 60);
+    expect(hypot2(car.group.position.x - x, car.group.position.z - z), "from where it stood a minute on (m)").toBeGreaterThan(20);
+  });
+
+  it("when it is called to any curb of the city with no free space within 15 m, then it comes nearer than that", () => {
+    const curbs = fullCurbs(ambulanceWorld().traffic, 15);
+    expect(curbs.length, "control: such curbs").toBeGreaterThan(10);
+    const far = curbs.filter((scene) => {
+      const { field, traffic, clock } = ambulanceWorld();
+      traffic.callAmbulance(scene.x, scene.z, clock.seconds);
+      runUntil({ field, traffic, clock }, () => traffic.ambulanceState() === AMBULANCE.loading);
+      const { x, z } = field.cars[ambulanceId(field)]!.group.position;
+      return hypot2(x - scene.x, z - scene.z) > 13;
+    });
+    expect(far.map((scene) => `${scene.x} ${scene.z}`).join(), "curbs it stays far from").toBe("");
+  });
+
+  it("when a call comes while the last ambulance is still on its way back, then it waits and is answered", () => {
+    const { field, traffic, clock } = ambulanceWorld();
+    const loaded: number[] = [];
+    traffic.onAmbulanceLoaded((victim) => loaded.push(victim));
+    traffic.callAmbulance(SCENE.x, SCENE.z, 0, 11);
+    const id = ambulanceId(field);
+    runUntil({ field, traffic, clock }, () => loaded.length === 1);
+    const car = field.cars[id]!;
+    field.cars[0]!.stand(car.group.position.x + 6, car.group.position.z, 0);
+    runUntil({ field, traffic, clock }, () => {
+      field.cars[0]!.stand(car.group.position.x + 6, car.group.position.z + 6, 0);
+      return traffic.ambulanceState() === AMBULANCE.idle;
+    });
+    expect(car.stored, "control: in his sight it is not put away yet").toBe(false);
+    expect(traffic.callAmbulance(SECOND_SCENE.x, SECOND_SCENE.z, clock.seconds, 22), "the call is taken").toBe(true);
+    const looked = vi.spyOn(traffic["ambulance"]["fleet"], "haltOnWay");
+    let looks = 0;
+    for (let step = 0; step < 5 / STEP_SECONDS; step++) {
+      field.cars[0]!.stand(car.group.position.x + 6, car.group.position.z + 6, 0);
+      looked.mockClear();
+      stepField(field, traffic, clock);
+      if (looked.mock.calls.length > 0) looks++;
+    }
+    looked.mockRestore();
+    expect(car.stored, "control: it is still not put away 5 s on").toBe(false);
+    expect(looks, "steps of those 5 s in which it looked for a way").toBeGreaterThan(0);
+    expect(looks, "steps of those 5 s in which it looked for a way").toBeLessThanOrEqual(6);
+    field.cars[0]!.stand(FAR, FAR, 0);
+    runUntil({ field, traffic, clock }, () => loaded.length === 2);
+    expect(loaded[1], "whom it came for").toBe(22);
+  });
+
   it("when the pool has no ambulance, then a call is refused", () => {
     const none = makeTraffic(quietField(), { movers: 3, kerb: 0, patrol: 1, ambulance: 0 });
     expect(none.callAmbulance(SCENE.x, SCENE.z, 0), "a pool with no ambulance").toBe(false);
@@ -714,6 +817,19 @@ describe("given the open world's ambulance", () => {
     expect(loaded[1], "then the second call's victim").toBe(22);
     expect(traffic.ambulanceScene(scene), "out on the second call").toBe(true);
     expect(scene.x, "its scene").toBe(SECOND_SCENE.x);
+  });
+
+  it("when players call while it is out and as many of the city's calls wait as may, then it finishes the one it is out on, comes to the players' next in their order, and then to the city's in theirs", () => {
+    const { field, traffic, clock } = ambulanceWorld();
+    const loaded: number[] = [];
+    traffic.onAmbulanceLoaded((victim) => loaded.push(victim));
+    traffic.callAmbulance(SCENE.x, SCENE.z, 0, 1);
+    for (let waiting = 0; waiting < AMBULANCE_QUEUE; waiting++) traffic.callAmbulance(SCENE.x, SCENE.z, 0, 10 + waiting);
+    expect(traffic.callAmbulance(SECOND_SCENE.x, SECOND_SCENE.z, 0, 77, true), "a player's call is taken").toBe(true);
+    expect(traffic.callAmbulance(SECOND_SCENE.x, SECOND_SCENE.z, 0, 78, true), "and another player's").toBe(true);
+    expect(traffic.callAmbulance(SCENE.x, SCENE.z, 0, 99), "one more of the city's").toBe(false);
+    for (let done = 1; done <= 7; done++) runUntil({ field, traffic, clock }, () => loaded.length === done);
+    expect(loaded.join(), "whom it came for").toBe("1,77,78,10,11,12,13");
   });
 
   it("when more calls wait than the queue holds, then the one past it is refused", () => {

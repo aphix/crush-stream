@@ -204,7 +204,7 @@ import { FOUNTAIN_TIER } from "../present/fountain-plan.ts";
 import { reliefForTier } from "../present/surface-relief.ts";
 import { EngineGarage } from "./engine-garage.ts";
 import { detTan } from "../kernel/det-tan-core.js";
-import { detAtan2, detSin, detCos } from "../kernel/physics-core.js";
+import { detAtan2, detSin, detCos, hypot2 } from "../kernel/physics-core.js";
 import { once, wrapPi } from "../kernel/scalar.ts";
 import { DEAD_PUFF_S, LIMP_PUFF_S, PHONE_WHEEL_PUFFS, SHOT_SPARK_IMPULSE, SMOKE_PUFF_HZ, SPARK_MIN_IMPULSE } from "./constants.ts";
 import { FRAME_HZ, MAX_TETHERS } from "../kernel/constants.ts";
@@ -232,6 +232,12 @@ const BOOST_ZOOM_RATE = 0.5;
 const GARAGE_DOOR_PASSES = 0.85;
 /** The hook of the tow truck's arm and the towing eye of any car, in the car's own frame (m): just past the truck's tail, or the two bodies touch before the cable is wound in, and no farther, or the car swings and turns over. */
 const TOW_ARM = { y: 1.75, z: -2.75 } as const;
+/** The cable runs over a roller this high (m) at the truck's tail until the car hangs near and straight behind it, and only then does the arm take it up: with so much cable (m) out or more, or a car so far off the truck's line (cosine) or farther, none of the arm, and all of it at the others. Drawn from the side by the arm's end, a dead car turned the truck over. */
+const TOW_ROLLER = { y: 0.55, from: 3, to: 1.3, slant: 0.8, straight: 0.95 } as const;
+/** The winch slips at this pull (N): more than a dead monster truck's tires hold, less than turns the truck over by its roller. */
+const TOW_PULL = 25_000;
+/** The winch draws a car at this speed (m/s) at most: the tires of a dead one take some of it, or it would not come in as fast as the cable is wound (`WIND_SPEED`). */
+const TOW_DRAWS = 1.3;
 const TOWED_AT = { y: 0.5, z: 2.1 } as const;
 /** How hard the arm turns a hooked car upright and into line behind the truck (rad/s² a radian) and takes its spin away (1/s): less, and a dead car turns over in the bends or trails sideways until the cable snaps. */
 const TOW_RIGHTS = 14;
@@ -1203,7 +1209,8 @@ export class CrashEngine extends EngineGarage {
           // A full set would give up a player's cable for it.
           if (tethers.count === MAX_TETHERS) return -1;
           const slot = tethers.open();
-          tethers.setEnd(slot, 0, truck, 0, TOW_ARM.y, TOW_ARM.z);
+          tethers.setEnd(slot, 0, truck, 0, TOW_ROLLER.y, TOW_ARM.z);
+          tethers.setWinch(slot, TOW_PULL, TOW_DRAWS);
           tethers.setEnd(slot, 1, car, 0, TOWED_AT.y, byNose ? TOWED_AT.z : -TOWED_AT.z);
           if (tethers.fit(slot, this.live())) return slot;
           tethers.release(slot);
@@ -1216,6 +1223,16 @@ export class CrashEngine extends EngineGarage {
         wind: (slot, length) => {
           if (this.isTowCable(slot)) this.world.tethers.wind(slot, length);
         },
+        lift: (slot) => {
+          const { tethers } = this.world;
+          if (!this.isTowCable(slot) || !tethers.anchor(slot, 0, this.live(), _p) || !tethers.anchor(slot, 1, this.live(), _n)) return;
+          const truck = tethers.endCar(slot, 0);
+          const { yaw } = this.live()[truck]!;
+          const straight = -((_n.x - _p.x) * detSin(yaw) + (_n.z - _p.z) * detCos(yaw)) / Math.max(0.01, hypot2(_n.x - _p.x, _n.z - _p.z));
+          const near = (TOW_ROLLER.from - tethers.length(slot)) / (TOW_ROLLER.from - TOW_ROLLER.to);
+          const share = Math.max(0, Math.min(1, near)) * Math.max(0, Math.min(1, (straight - TOW_ROLLER.slant) / (TOW_ROLLER.straight - TOW_ROLLER.slant)));
+          tethers.setEnd(slot, 0, truck, 0, TOW_ROLLER.y + (TOW_ARM.y - TOW_ROLLER.y) * share, TOW_ARM.z);
+        },
         steady: (truck, id, byNose, dt) => {
           const { group, angular, yaw } = this.live()[id]!;
           const ahead = this.live()[truck]!;
@@ -1223,7 +1240,9 @@ export class CrashEngine extends EngineGarage {
           angular.y += (TOW_RIGHTS * wrapPi(line - yaw - (byNose ? 0 : Math.PI)) - TOW_DAMPS * (angular.y - ahead.angular.y)) * dt;
           _n.set(0, 0, 1).applyQuaternion(group.quaternion);
           _p.set(0, 1, 0).applyQuaternion(group.quaternion);
-          const leans = _p.x * _n.z - _p.z * _n.x;
+          const across = _p.x * _n.z - _p.z * _n.x;
+          // On its roof it is balanced: the arm turns it over all the same, the way it leans already.
+          const leans = _p.y < 0 ? Math.sign(across || 1) : across;
           angular.addScaledVector(_n, (TOW_RIGHTS * leans - TOW_DAMPS * angular.dot(_n)) * dt);
         },
         cut: (slot) => {
