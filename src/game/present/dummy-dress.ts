@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { FABRIC } from "./dummy-cloth.ts";
 import { FACE, FACES } from "./dummy-faces.ts";
 import { CREW_NECK, JACKET_NECK, JEANS_DECALS, LONG_SLEEVE_END, SHORT_SLEEVE_END, SUIT_HANG, TROUSERS_FROM, UNIFORM_HANG, UNIFORM_NECK } from "./dummy-garments.ts";
-import { BARE, BELTED, BUILD, CAPPED, CUTS_AT, DRESS_SHOES, FLAGS_AT, HEELS, LONG_SLEEVES, PALETTE_AT, PEAKED, POLICE, ROLE, ROLES, SHADES, SHORT_SLEEVES, SNEAKERS, SUITED, TIED, UNIFORM, WHISKERS, type Decal } from "./dummy-rig.ts";
+import { BARE, BELTED, BUILD, CAPPED, CUTS_AT, DRESS_SHOES, FLAGS_AT, HEELS, KNITTED, LONG_SLEEVES, PALETTE_AT, PEAKED, POLICE, ROLE, ROLES, SHADES, SHORT_SLEEVES, SNEAKERS, SUITED, TIED, UNIFORM, WHISKERS, type Decal } from "./dummy-rig.ts";
 import { isUnderAge } from "./dummy-person.ts";
 import { TOP_DECALS } from "./dummy-tops.ts";
 import { PORTLY_SUIT_DECALS, SUIT_DECALS, UNIFORM_DECALS, WOMAN_SUIT_DECALS } from "./dummy-uniform.ts";
@@ -139,7 +139,7 @@ export function dressRow(rows: Float32Array, at: number, cop: boolean, look: Dri
   const face = look.face ?? (look.woman ? FACE.WOMAN : FACE.MAN);
   const shirt = cop ? COP_LOOK.shirt : look.shirt;
   const pants = cop ? COP_LOOK.pants : look.pants;
-  const flags = build | wear.flags | (look.mustache ? WHISKERS : 0) | (capped ? (look.knitted === true ? CAPPED : CAPPED | PEAKED) : BARE) | (outfit === OUTFIT.SUIT && look.tie !== null ? TIED : 0) | (look.shades ? SHADES : 0) | (cop ? POLICE : 0);
+  const flags = build | wear.flags | (look.mustache ? WHISKERS : 0) | (capped ? (CAPPED | (look.knitted === true ? KNITTED : PEAKED)) : BARE) | (outfit === OUTFIT.SUIT && look.tie !== null ? TIED : 0) | (look.shades ? SHADES : 0) | (cop ? POLICE : 0);
   for (let role = 0; role < ROLES; role++) {
     const fixed = wear.colours[role] ?? 0;
     const colour =

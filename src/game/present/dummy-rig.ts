@@ -51,7 +51,9 @@ export const POLICE = 32768;
 export const TIED = 131072;
 /** A cap's peak and badge; a cap without them is a knitted one. */
 export const PEAKED = 262144;
-export const OPTIONAL = WHISKERS | CAPPED | PEAKED | TIED | UNIFORM | BARE | SHADES | SHORT_SLEEVES | LONG_SLEEVES | BELTED | SNEAKERS | HEELS | SUITED | DRESS_SHOES | POLICE;
+/** A cap that is knitted: with no peak below it, it is closed under its own edge. */
+export const KNITTED = 524288;
+export const OPTIONAL = WHISKERS | CAPPED | PEAKED | KNITTED | TIED | UNIFORM | BARE | SHADES | SHORT_SLEEVES | LONG_SLEEVES | BELTED | SNEAKERS | HEELS | SUITED | DRESS_SHOES | POLICE;
 export const EVERY_BUILD = BUILD.MAN | BUILD.WOMAN | BUILD.PORTLY | BUILD.GIRL;
 
 /** Whether a vertex of `kinds` is drawn on a slot with `flags`: `dollShown` in the shader, line for line. */
