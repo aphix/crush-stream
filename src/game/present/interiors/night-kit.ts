@@ -1,7 +1,5 @@
 import * as THREE from "three";
 import type { FurnishingKind } from "../../world/openworld/interior-kinds.ts";
-import type { Piece } from "../prefab-pieces.ts";
-import { cornersOf, LIGHT_FLOATS } from "./interior-pack.ts";
 import { BLACK, INSET, part, PROUD, STEEL, TRIM, WHITE, type Maker } from "./kit-parts.ts";
 import { strokeText } from "./stroke-text.ts";
 
@@ -23,20 +21,6 @@ const pipe = (radius: number, length: number, x: number, y: number): THREE.Buffe
 function onBeat(geometry: THREE.BufferGeometry, phase: number): THREE.BufferGeometry {
   geometry.userData.phase = phase;
   return geometry;
-}
-
-/** The light stream of a room's lamps and screens (`PackedMesh.add`): full light, its last float a piece's phase where it is lit in time (`onBeat`) and 1 where it is steady; null when all of them are. */
-export function beatOf(glow: readonly Piece[]): Float32Array | null {
-  if (!glow.some(([geometry]) => geometry.userData.phase !== undefined)) return null;
-  const light = new Float32Array(glow.reduce((sum, [geometry]) => sum + cornersOf(geometry), 0) * LIGHT_FLOATS).fill(1);
-  let at = 0;
-  for (const [geometry] of glow) {
-    const end = at + cornersOf(geometry) * LIGHT_FLOATS;
-    const phase: unknown = geometry.userData.phase;
-    if (typeof phase === "number") for (let corner = at; corner < end; corner += LIGHT_FLOATS) light[corner + 3] = phase;
-    at = end;
-  }
-  return light;
 }
 
 /** Tiles in a black frame, lit one hue after the next along the diagonals. */

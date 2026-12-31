@@ -407,7 +407,7 @@ const OFFICE_LAMP_GRID = 3;
 function layoutDeskRoom(d: Draft, backDeep: number, backDesks: readonly number[]): ServiceStair {
   d.put("counter", 0, 3.4, 0, toStreet, { width: 3.6, serves: true });
   d.put("deskChair", 0, 4.4, 0, toStreet);
-  d.put("screen", 0, 3.4, 0, toStreet, { lift: 1.1 });
+  d.put("monitor", 0, 3.4, 0, toStreet, { lift: 1.1 });
   d.put("sofa", 0, 2, -d.half + FURNISHING.sofa.depth / 2, toRight);
   d.put("table", 0, 2, -3.75, toRight, { width: 1, depth: 0.5, height: 0.42 });
   d.put("armchair", 0, 2, d.half - FURNISHING.armchair.depth / 2, toLeft);

@@ -12,7 +12,7 @@ import { answerDigest, stateDigest, tickOfHour } from "./civilian-run.test-util.
 import { queueEvents } from "./civilian-events.ts";
 import { markDirty } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
-import { answerBuffers, applyAnswer, type FromCivilianWorker, type TickAnswer, type ToCivilianWorker } from "./civilian-wire.ts";
+import { applyAnswer, type FromCivilianWorker, type TickAnswer, type ToCivilianWorker } from "./civilian-wire.ts";
 import { createCityState } from "./society.ts";
 
 const map = buildFixtureMap();
@@ -330,8 +330,10 @@ describe("given the worker's module loaded against a scripted scope", () => {
       if (entry.message.kind !== "answer") continue;
       const { answer } = entry.message;
       ticks.push(answer.tick);
-      expect(entry.transfer.length, `buffers handed over with tick ${answer.tick}: rows, ints, floats, paths, closures, signs, fear, litter, dogs, graves`).toBe(10);
-      expect(firstMismatch(entry.transfer.map((buffer) => buffer.byteLength), answerBuffers(answer).map((buffer) => buffer.byteLength)), `sizes handed over with tick ${answer.tick}`).toBeUndefined();
+      const held = Object.entries(answer).filter(([, value]) => ArrayBuffer.isView(value));
+      expect(held.length, "control: arrays in an answer").toBeGreaterThan(1);
+      for (const [name, value] of held) expect(ArrayBuffer.isView(value) && entry.transfer.some((buffer) => buffer === value.buffer), `${name} handed over with tick ${answer.tick}`).toBe(true);
+      expect(entry.transfer.length, `buffers handed over with tick ${answer.tick}, each once`).toBe(held.length);
     }
     expect(firstMismatch(ticks, [0, 1, 2, 3, 4]), "ticks answered").toBeUndefined();
   });

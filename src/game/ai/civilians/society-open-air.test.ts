@@ -76,15 +76,16 @@ function watchDay(seed: number): Day {
       } else if (last.shown && !now.shown) day.vanished.push(who);
       else if (!last.shown && now.shown) day.appeared.push(who);
       else if (now.shown && hypot2(now.x - last.x, now.z - last.z) > FASTEST_STEP) day.jumped.push(`${who}: ${hypot2(now.x - last.x, now.z - last.z).toFixed(1)} m`);
-      if (!dwells || (byBus && !now.shown)) continue;
+      const isGrown = ageOf(state, resident, dayOf(tick, state.startHour)) >= WALK_AGE;
+      // A baby is in its pram, or with the grown-up who brought it: never drawn by itself.
+      if (!dwells || !isGrown || (byBus && !now.shown)) continue;
       if (!isOutdoorPurpose(purpose)) here[place]!++;
       day.there[place]!++;
       if (!now.shown) continue;
       day.drawn[place]!++;
       day.does.add(poses.activity[resident]!);
       if (poses.activity[resident] === ACTIVITY.asleep) day.asleep++;
-      const isGrown = ageOf(state, resident, dayOf(tick, state.startHour)) >= WALK_AGE;
-      if (isGrown && !isOutdoorPurpose(purpose) && of(RESIDENT_INT.seat) === NO_SEAT) day.spotless.push(who);
+      if (!isOutdoorPurpose(purpose) && of(RESIDENT_INT.seat) === NO_SEAT) day.spotless.push(who);
     }
     for (const [place, count] of here.entries()) day.most[place] = Math.max(day.most[place]!, count);
     if (step % 20 === 0) day.pile = Math.max(day.pile, biggestPile(crowd));

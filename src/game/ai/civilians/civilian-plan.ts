@@ -81,6 +81,7 @@ import { ideaOf, noteWhim } from "./society-ideas.ts";
 import { leaveGroup } from "./society-groups.ts";
 import { holdOnSpot, inHandOnSpot, isSweeping, nextToSweep, packHands, sweptNext } from "./society-litter.ts";
 import { likesToRead, noteReading, TEXTING_PACE } from "./society-phone.ts";
+import { isDarkShut } from "./society-blackout.ts";
 import { hasteAt, isRainedShut, rainsAt } from "./society-rain.ts";
 import { eatsAtHome, eatsFirst, finishMeal, servesMeals } from "./society-meals.ts";
 import { claimFloor, claimSeat, claimSpot, claimSpotNear, claimStand, claimTable, hasSpots, isFull, isStaffIn, joinBeside, releaseSeat, spotNear, STRANGERS_TALK } from "./society-seats.ts";
@@ -101,7 +102,7 @@ function intAt(state: CityState, resident: number, field: number): number {
 }
 
 function isOpen(state: CityState, place: number, tick: number): boolean {
-  return state.closedUntilTick[place]! <= tick && !isRainedShut(state, place, tick);
+  return state.closedUntilTick[place]! <= tick && !isRainedShut(state, place, tick) && !isDarkShut(state, place, tick);
 }
 
 /** A stay of `ticks` at `place`, cut to end when it shuts for a `guest` (a customer there, not staff, not at home) and when its staff close up for one who works there; a place already shut keeps the whole stay. */
@@ -328,11 +329,14 @@ export function takeSeat(state: CityState, resident: number, place: number, purp
   if (dwellMinutes < SEAT_MIN_DWELL_MINUTES) return;
   const venue = state.venues.venueOf[place]!;
   const lead = state.ints[base + RESIDENT_INT.groupLead]!;
-  if (isSeatedVenue(venue) && ((lead !== NO_PLACE && claimTable(state, resident, place, lead)) || claimSeat(state, resident, place, false))) return;
-  if (!isCounterVenue(venue) || state.venues.standCount[place] === 0 || claimStand(state, resident, place, false)) return;
-  // Every seat, standing spot and spot of standing room is taken: she walks in, buys and goes, never in the room unseen.
+  const hasStands = isCounterVenue(venue) && state.venues.standCount[place]! > 0;
+  const isSeated = isSeatedVenue(venue) && ((lead !== NO_PLACE && claimTable(state, resident, place, lead)) || claimSeat(state, resident, place, false));
+  const hasSpot = isSeated || (hasStands && claimStand(state, resident, place, false));
+  if (!hasSpot && !hasStands) return;
+  // She is there long enough to buy once she has walked in; with every seat and spot taken no longer, never in the room unseen.
   const walkIn = state.ints[base + RESIDENT_INT.pathCount]! > 0 ? walkInTicks(state, resident, place) : 0;
-  state.ints[base + RESIDENT_INT.nextDecisionTick] = state.ints[base + RESIDENT_INT.arriveTick]! + walkIn + BUY_TICKS;
+  const least = state.ints[base + RESIDENT_INT.arriveTick]! + walkIn + BUY_TICKS;
+  state.ints[base + RESIDENT_INT.nextDecisionTick] = hasSpot ? Math.max(least, state.ints[base + RESIDENT_INT.nextDecisionTick]!) : least;
 }
 
 /** Whether every seat in `place`'s own room and every standing spot is held, and none by her: a room with standing spots she cannot stay in. */
@@ -1029,6 +1033,8 @@ const WALK_OUT_MINUTES = 10;
 export type Evenings = {
   /** She does what the people she is out with do; false: she decides for herself. */
   keepCompany(state: CityState, resident: number, tick: number): boolean;
+  /** She and her partner have the evening to themselves, at home. */
+  stayIn(state: CityState, resident: number, current: number, tick: number): boolean;
   /** She calls friends out, or takes the household out to eat. */
   goOut(state: CityState, resident: number, current: number, tick: number): boolean;
   /** She wakes with a hangover. */
@@ -1085,6 +1091,7 @@ export function decideResident(state: CityState, resident: number, tick: number,
   if (!named && !letOut) {
     const mayGoHome = !missesDuty(state, resident, tick, current, state.ints[base + RESIDENT_INT.home]!, false);
     if (mayGoHome && duties?.goHomeToChildren(state, resident, tick, current) === true) return;
+    if (mayGoHome && evenings?.stayIn(state, resident, current, tick) === true) return;
     if (evenings?.goOut(state, resident, current, tick) === true) return;
   }
   const idea = ideaOf(state, resident, tick);

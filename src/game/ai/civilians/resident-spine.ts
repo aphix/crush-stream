@@ -237,6 +237,9 @@ export const ACTIVITIES = {
   // As long as `bump`: the crowd plays one or the other on one clock.
   brush: { about: "turning a shoulder to get past someone", words: null, clip: 0.7, launch: [CROWD_WRITES] },
   teeOff: { about: "hitting a golf ball off the roof", words: "hitting a golf ball", clip: 6, launch: [`${READ}readOnRoof`] },
+  // Before the TV at home
+  watch: { about: "on the sofa before the TV", words: "watching TV", clip: 0, launch: [`${READ}readOnSofa`] },
+  play: { about: "on the sofa with a video game on", words: "playing a video game", clip: 0, launch: [`${READ}readOnSofa`] },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**
@@ -319,6 +322,9 @@ export const EVENT_KINDS = {
   news: { about: "something happened that people will talk about", remark: null, brain: ["ai/civilians/society-rumors.ts#hearNews"] },
   newsWho: { about: "who did what the news is about", remark: null, brain: [`${EVENTS}queueEvents`] },
   newsAt: { about: "where the news happened", remark: null, brain: [`${EVENTS}queueEvents`] },
+  // Blackout: the subject is the block (`PowerTable`)
+  poleDown: { about: "the pole that carries a block's power came down", remark: "the lights going out", brain: [`${EVENTS}completeEvents`] },
+  poleUp: { about: "a block's pole stands again", remark: null, brain: [`${EVENTS}completeEvents`] },
   // IceCream
   iceOut: { about: "a resident drives the ice cream truck out", remark: null, brain: [TOW_OUT] },
   // Horns
@@ -335,6 +341,7 @@ export const NEWS_KINDS = {
   hurtSomebody: { about: "a player ran down, shot or knocked out somebody", words: "hurt somebody near {place}", fame: 5, tone: "bad" },
   golfPane: { about: "a golf ball off the roofs cracked a window", words: "cracked a window at {place} with a golf ball, and blames the wind", fame: 2, tone: "funny" },
   golfHit: { about: "a golf ball off the roofs hit somebody", words: "hit somebody near {place} with a golf ball, and blames the wind", fame: 3, tone: "bad" },
+  cutPower: { about: "a player knocked over the pole that carries a block's power", words: "knocked out the lights near {place}", fame: 5, tone: "funny" },
 } as const satisfies Readonly<Record<string, NewsRow>>;
 
 /**

@@ -13,9 +13,10 @@ import { goesForIceCream, lineNode, SERVE_SECONDS } from "./ice-cream-line.ts";
 import { SERVICE } from "./litter-table.ts";
 import { isAsleep } from "./society-awake.ts";
 import { HAND_GAP, hasTimeBeforeShift, isInAt, mindsChildren, minderAtHome, NOT_FREE, olderPupilAtHome } from "./society-children.ts";
-import { clearWaits } from "./society-crossing.ts";
+import { blankWaits, keepWaits, replanWaits, replanWaitsFrom, type Walk, waitsAlong } from "./society-crossing.ts";
 import { moneyOf } from "./society-meals.ts";
 import { walkOnFrom } from "./society-outage.ts";
+import { arriveLater } from "./society-reactions.ts";
 import { walksAlone } from "./society-phone.ts";
 import { isOnTowDuty } from "./society-tow.ts";
 import { VENUE } from "./society-venues.ts";
@@ -56,8 +57,12 @@ const nearest = new Int32Array(CUSTOMERS);
 const far = new Float64Array(CUSTOMERS);
 /** The small children of a household who go together, the youngest first: the one by the hand. */
 const family = new Int32Array(3);
-/** The way to the stop and home from it: the stop is its step `turn`, `there` and `back` are the metres before and after. */
-const way = { nodes: new Uint16Array(MAX_PATH_NODES), count: 0, turn: 0, there: 0, back: 0 };
+/** The way to the stop and home from it, and the pace on it: the stop is its step `turn`. */
+const way: Walk & { turn: number } = { nodes: new Uint16Array(MAX_PATH_NODES), metres: new Float32Array(MAX_PATH_NODES), first: 0, count: 0, pace: 1, turn: 0 };
+/** When she sets out along `way`, joins the line, has her cone and is home (ticks). */
+const times = { departs: 0, joins: 0, served: 0, arrives: 0 };
+/** Her waits at the lights along `way`, there and home. */
+const waits = blankWaits();
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
@@ -135,15 +140,6 @@ function leavesBaby(state: CityState, minder: number, tick: number): boolean {
   return baby;
 }
 
-/** The metres along steps `first` to `last` of `way`. */
-function metresOf(state: CityState, first: number, last: number): number {
-  const { nodeX, nodeZ } = state.map.graph;
-  let metres = 0;
-  for (let step = first + 1; step <= last; step++) metres += hypot2(nodeX[way.nodes[step]!]! - nodeX[way.nodes[step - 1]!]!, nodeZ[way.nodes[step]!]! - nodeZ[way.nodes[step - 1]!]!);
-  return metres;
-}
-
-/** The way from place `from` to walk node `node` and on to `home`, into `way`; false: there is none. */
 /** The way from walk node `from` to `node` and home, into `way`; false for none. */
 function findWay(state: CityState, from: number, node: number, home: number): boolean {
   const { finder, index, fear } = state;
@@ -153,22 +149,42 @@ function findWay(state: CityState, from: number, node: number, home: number): bo
   if (back < 2) return false;
   way.turn = there - 1;
   way.count = there + back - 1;
-  way.there = metresOf(state, 0, way.turn);
-  way.back = metresOf(state, way.turn, way.count - 1);
+  const { nodeX, nodeZ } = state.map.graph;
+  way.metres[0] = 0;
+  for (let step = 1; step < way.count; step++) way.metres[step] = way.metres[step - 1]! + hypot2(nodeX[way.nodes[step]!]! - nodeX[way.nodes[step - 1]!]!, nodeZ[way.nodes[step]!]! - nodeZ[way.nodes[step - 1]!]!);
   return true;
 }
 
-/** `resident`'s leg just planned along `way` has the line in its middle: she sets out at `departs`, joins it at `joins` and is served at `served`. */
-function pauseInLine(state: CityState, resident: number, departs: number, joins: number, served: number, back: number): void {
+/** The ticks of the way to the stop, the lights apart. */
+function ticksThere(): number {
+  return Math.ceil((way.metres[way.turn]! / way.pace) * DECISION_HZ);
+}
+
+/** The ticks from step `turn` of a path to its end, the lights apart. */
+function ticksBack({ metres, first, count, pace }: Walk, turn: number): number {
+  return Math.ceil(((metres[first + count - 1]! - metres[first + turn]!) / pace) * DECISION_HZ);
+}
+
+/** `resident`, by her decision `decision`, sets out along `way` at `departs` and is served `least` ticks after she joins the line, but not before `turn`: into `times` and `waits`. */
+function timeWay(state: CityState, resident: number, decision: number, departs: number, turn: number, least: number): void {
+  times.departs = departs;
+  times.joins = departs + ticksThere() + waitsAlong(state, resident, decision, way, 0, way.turn, departs, waits);
+  times.served = Math.max(turn, times.joins + least);
+  const leaves = times.served + CAR_OUT_TICKS;
+  times.arrives = leaves + ticksBack(way, way.turn) + waitsAlong(state, resident, decision, way, way.turn, way.count, leaves, waits);
+}
+
+/** `resident`'s leg just planned along `way` has the line in its middle: at `times`, with `waits`. */
+function pauseInLine(state: CityState, resident: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
   const { ints } = state;
-  clearWaits(state, resident);
-  ints[base + RESIDENT_INT.departTick] = departs;
+  keepWaits(state, resident, waits);
+  ints[base + RESIDENT_INT.departTick] = times.departs;
   ints[base + RESIDENT_INT.driveFirst] = way.turn;
   ints[base + RESIDENT_INT.driveLast] = way.turn;
-  ints[base + RESIDENT_INT.driveLeaveTick] = joins;
-  ints[base + RESIDENT_INT.driveParkTick] = served;
-  ints[base + RESIDENT_INT.arriveTick] = served + CAR_OUT_TICKS + back;
+  ints[base + RESIDENT_INT.driveLeaveTick] = times.joins;
+  ints[base + RESIDENT_INT.driveParkTick] = times.served;
+  ints[base + RESIDENT_INT.arriveTick] = times.arrives;
   ints[base + RESIDENT_INT.nextDecisionTick] = ints[base + RESIDENT_INT.arriveTick]! + HOME_TICKS;
   markDirty(state, resident);
 }
@@ -193,14 +209,11 @@ function goOut(state: CityState, resident: number, tick: number, node: number, t
   const runs = child === NO_PLACE && age < TEEN_AGE ? RUNS : 1;
   const alone = { ...onFoot(), start: doorTick(state, leads, tick), pace: state.floats[leads * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]! * runs };
   const company = { ...(withChild(state, leads, child, tick) ?? alone), child: false, way };
-  const there = Math.ceil((way.there / company.pace) * DECISION_HZ);
-  const back = Math.ceil((way.back / company.pace) * DECISION_HZ);
-  // Out of a chair in the park she is on her way a little later than from a door.
-  if (!sendsInTime(company.start + there, latest) || !sendResidentTo(state, leads, tick, home, PURPOSE.iceCream, HOME_TICKS, company)) return 0;
-  const departs = Math.max(intAt(state, leads, RESIDENT_INT.departTick), turn - (SERVE_SECONDS + EARLY_SECONDS) * DECISION_HZ - there);
-  const joins = departs + there;
-  const served = Math.max(turn, joins + SERVE_SECONDS * DECISION_HZ);
-  pauseInLine(state, leads, departs, joins, served, back);
+  way.pace = Math.fround(company.pace);
+  timeWay(state, leads, intAt(state, leads, RESIDENT_INT.decisionCount), Math.max(company.start, turn - (SERVE_SECONDS + EARLY_SECONDS) * DECISION_HZ - ticksThere()), turn, SERVE_SECONDS * DECISION_HZ);
+  const { served } = times;
+  if (served > latest || !sendResidentTo(state, leads, tick, home, PURPOSE.iceCream, HOME_TICKS, company)) return 0;
+  pauseInLine(state, leads);
   // Nobody has her by the hand, whoever did last.
   state.ints[leads * RESIDENT_INT_STRIDE + RESIDENT_INT.guardian] = NO_PLACE;
   if (child === NO_PLACE) return served;
@@ -210,7 +223,7 @@ function goOut(state: CityState, resident: number, tick: number, node: number, t
   for (let at = count - 1; at >= 0; at--) {
     const small = family[at]!;
     bringAlong(state, leads, small, tick, PURPOSE.iceCream, intAt(state, leads, RESIDENT_INT.nextDecisionTick));
-    pauseInLine(state, small, departs, joins, served, back);
+    pauseInLine(state, small);
     walkBeside(state, small, leads, at);
   }
   return served;
@@ -225,11 +238,6 @@ function walkBeside(state: CityState, child: number, minder: number, at: number)
   const hers = state.floats[minder * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.lateral]!;
   const inward = hers > 0 ? -HAND_GAP : HAND_GAP;
   state.floats[child * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.lateral] = clamp(hers + inward * (at === 1 ? 2 : -1), -LATERAL_MAX, LATERAL_MAX);
-}
-
-/** Whether somebody at the stop at tick `there` is served by `latest`. */
-function sendsInTime(there: number, latest: number): boolean {
-  return there + SERVE_SECONDS * DECISION_HZ <= latest;
 }
 
 /** The moment the ice cream truck's jingle is first heard from its next stop, children and a few others who are at home or in the park there set out for a cone. By the truck's timetable alone, so it is the same on every machine. */
@@ -284,16 +292,13 @@ export function goHomeByTruck(state: CityState, leads: number, child: number, ti
   const home = intAt(state, leads, RESIDENT_INT.home);
   if (home === NO_PLACE || !findWay(state, state.index.doorNode[from]!, node, home)) return false;
   const company = { ...(withChild(state, leads, child, tick) ?? { ...onFoot(), start: doorTick(state, leads, tick), pace: state.floats[leads * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]! }), child: false, way };
-  const there = Math.ceil((way.there / company.pace) * DECISION_HZ);
-  const free = lastServed(state, node, tick);
-  const served = Math.max(free, company.start + there + EARLY_SECONDS * DECISION_HZ) + SERVE_SECONDS * DECISION_HZ;
-  if (served > leavesAt - LAST_SECONDS * DECISION_HZ || !sendResidentTo(state, leads, tick, home, PURPOSE.iceCream, HOME_TICKS, company)) return false;
-  const departs = intAt(state, leads, RESIDENT_INT.departTick);
-  const back = Math.ceil((way.back / company.pace) * DECISION_HZ);
-  pauseInLine(state, leads, departs, departs + there, served, back);
+  way.pace = Math.fround(company.pace);
+  timeWay(state, leads, intAt(state, leads, RESIDENT_INT.decisionCount), company.start, lastServed(state, node, tick) + SERVE_SECONDS * DECISION_HZ, (EARLY_SECONDS + SERVE_SECONDS) * DECISION_HZ);
+  if (times.served > leavesAt - LAST_SECONDS * DECISION_HZ || !sendResidentTo(state, leads, tick, home, PURPOSE.iceCream, HOME_TICKS, company)) return false;
+  pauseInLine(state, leads);
   if (child === NO_PLACE) return true;
   bringAlong(state, leads, child, tick, PURPOSE.iceCream, intAt(state, leads, RESIDENT_INT.nextDecisionTick));
-  pauseInLine(state, child, departs, departs + there, served, back);
+  pauseInLine(state, child);
   return true;
 }
 
@@ -334,9 +339,35 @@ function runAfter(state: CityState, resident: number, node: number, tick: number
   ints[base + RESIDENT_INT.pathCount] = way.count;
   measurePath(state, resident);
   ints[base + RESIDENT_INT.flags] |= FLAG.fromOutside;
-  const there = tick + Math.ceil((way.there / speed) * DECISION_HZ);
-  pauseInLine(state, resident, tick, there, there + LOOKS_AFTER_SECONDS * DECISION_HZ, Math.ceil((way.back / speed) * DECISION_HZ));
+  way.pace = Math.fround(speed);
+  timeWay(state, resident, ints[base + RESIDENT_INT.decisionCount]! - 1, tick, 0, LOOKS_AFTER_SECONDS * DECISION_HZ);
+  pauseInLine(state, resident);
   return true;
+}
+
+/** `resident` meant to go to the truck from her own door after decision `tick`, and does not; false: she is on her way, or sets out from somewhere else. */
+function staysHome(state: CityState, resident: number, tick: number): boolean {
+  const { ints, pathNodes } = state;
+  const base = resident * RESIDENT_INT_STRIDE;
+  const first = resident * MAX_PATH_NODES;
+  if (ints[base + RESIDENT_INT.departTick]! <= tick || pathNodes[first] !== pathNodes[first + ints[base + RESIDENT_INT.pathCount]! - 1]) return false;
+  ints[base + RESIDENT_INT.departTick] = tick;
+  ints[base + RESIDENT_INT.arriveTick] = tick;
+  ints[base + RESIDENT_INT.driveParkTick] = ints[base + RESIDENT_INT.driveLeaveTick]!;
+  ints[base + RESIDENT_INT.nextDecisionTick] = tick + HOME_TICKS;
+  return true;
+}
+
+/** `resident`, on her way to the line, goes as far as the stop and home from there. */
+function turnRound(state: CityState, resident: number): void {
+  const base = resident * RESIDENT_INT_STRIDE;
+  const { ints } = state;
+  const turn = ints[base + RESIDENT_INT.driveLast]!;
+  const leaves = ints[base + RESIDENT_INT.driveLeaveTick]! + CAR_OUT_TICKS;
+  const walk = { nodes: state.pathNodes, metres: state.pathDistance, first: resident * MAX_PATH_NODES, count: ints[base + RESIDENT_INT.pathCount]!, pace: state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]! };
+  ints[base + RESIDENT_INT.driveParkTick] = ints[base + RESIDENT_INT.driveLeaveTick]!;
+  ints[base + RESIDENT_INT.arriveTick] = leaves + ticksBack(walk, turn) + replanWaitsFrom(state, resident, turn, leaves);
+  ints[base + RESIDENT_INT.nextDecisionTick] = ints[base + RESIDENT_INT.arriveTick]! + HOME_TICKS;
 }
 
 /** Whoever is out for an ice cream at `tick` and has not got it goes home: no truck comes, or it is off. `isDrivenOff`: somebody took it from under their noses. */
@@ -348,12 +379,9 @@ export function breakUpLine(state: CityState, tick: number, isDrivenOff = false)
     const isSeen = drawnAt(state, resident, (tick - 1 / 2) / DECISION_HZ, inLine);
     const isInLine = ints[base + RESIDENT_INT.driveLeaveTick]! <= tick;
     const node = lineNode(state, resident);
-    if (isInLine && !(isDrivenOff && runAfter(state, resident, node, tick))) walkOnFrom(state, resident, node, tick);
-    // Not there yet: she hears of it on the way, goes as far as the corner and turns round.
-    if (!isInLine) {
-      const waited = ints[base + RESIDENT_INT.driveParkTick]! - ints[base + RESIDENT_INT.driveLeaveTick]!;
-      for (const field of [RESIDENT_INT.driveParkTick, RESIDENT_INT.arriveTick, RESIDENT_INT.nextDecisionTick]) ints[base + field] -= waited;
-    }
+    if (isInLine && !(isDrivenOff && runAfter(state, resident, node, tick)) && walkOnFrom(state, resident, node, tick)) arriveLater(state, resident, replanWaits(state, resident, tick));
+    // Not there yet: she stays at home if she has not left it, else she goes as far as the corner and turns round.
+    if (!isInLine && !staysHome(state, resident, tick)) turnRound(state, resident);
     if (isInLine && isSeen) comeFrom(state, resident, inLine.x, inLine.z, tick);
     if (ints[base + RESIDENT_INT.handTick] !== NEVER_TICK) ints[base + RESIDENT_INT.handTick] = NEVER_TICK;
     markDirty(state, resident);

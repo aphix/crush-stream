@@ -55,6 +55,7 @@ const FURNITURE: readonly Stand[] = [
   { prefab: PREFAB.newsBox },
   { prefab: PREFAB.streetSign, style: streetSignStyle("Market St", "Broad St") },
   { prefab: PREFAB.bollard },
+  { prefab: PREFAB.utilityPole },
   { prefab: PREFAB.cellarDoor },
   { prefab: PREFAB.hoopFence },
   { prefab: PREFAB.pavilion },

@@ -643,7 +643,6 @@ describe("given the open world's ambulance", () => {
     return { isRunDown, passed };
   }
 
-  // mutation: sed -i 's/ || (urgent \&\& this.someoneWalksTo(.*$/)) {/' src/game/ai/openworld-traffic/traffic-driver.ts
   it("when somebody walks across the road before it on its way to a call, from either curb and whenever she sets out, then it is not run over her", () => {
     const runDown: string[] = [];
     for (const from of ["north", "south"] as const) {
@@ -1324,9 +1323,10 @@ describe("given the player's car crossing a junction's stop bar", () => {
   }
 
   /** The local player's car walked over x positions `route` along the east-west lane, the clock held at `seconds`; the runs the traffic reported. */
-  function walk(route: readonly number[], seconds: number): { id: number; x: number }[] {
+  function walk(route: readonly number[], seconds: number, isUnlit = false): { id: number; x: number }[] {
     const field = quietField();
     const traffic = makeTraffic(field, { movers: 0, kerb: 0 });
+    if (isUnlit) traffic.darken(() => true);
     const runs: { id: number; x: number }[] = [];
     traffic.onRedLightRun((id, x) => runs.push({ id, x }));
     const player = field.cars[0]!;
@@ -1349,6 +1349,10 @@ describe("given the player's car crossing a junction's stop bar", () => {
   it("when it crosses back and forth on red, then the run is still raised once", () => {
     const back = [...crossing].reverse();
     expect(walk([...crossing, ...back, ...crossing], timeWhere(true)).length).toBe(1);
+  });
+
+  it("when it crosses where the light would be red but has no power, then no run is raised", () => {
+    expect(walk(crossing, timeWhere(true), true).length).toBe(0);
   });
 
   it("when it crosses on green, then no run is raised", () => {
@@ -2179,9 +2183,13 @@ describe("given cars of the traffic held still in view for longer than they are 
     expect(seen.stood[0], "with him there for good: seconds it stood at one spot").toBeLessThan(LONGEST_WAIT_S);
   });
 
-  it("when a player's car stands at the stop bar in front of a mover that is to turn right there, then the mover goes straight on round it at the green and still parks where it was going", () => {
+  it.each([
+    { light: "the light has power", isUnlit: false },
+    { light: "the light has none", isUnlit: true },
+  ])("when a player's car stands at the stop bar in front of a mover that is to turn right there and $light, then the mover goes straight on round it and still parks where it was going", ({ isUnlit }) => {
     const field = quietField();
     const traffic = new OpenWorldTraffic([], field.ports, new WatchedSight(field.ports), { movers: 1, kerb: 0, patrol: 0, ambulance: 0, service: 0 }, null);
+    if (isUnlit) traffic.darken(() => true);
     const { network } = traffic["context"];
     const { laneStart } = traffic.parkingSpots;
     const junction = junctionIndex(network, 1, 1);

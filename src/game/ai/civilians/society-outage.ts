@@ -17,6 +17,7 @@ import { markDirty, measurePath, type CityState } from "./civilian-state.ts";
 import { SERVICE, SERVICE_COUNT } from "./litter-table.ts";
 import { goesByBus, settleAway, waitsForAwayBus } from "./society-bus.ts";
 import { carSeatOf, clearDriveLeg, dropCarLeg } from "./society-cars.ts";
+import { clearWaits } from "./society-crossing.ts";
 import { stayOnArrival } from "./society-hours.ts";
 import { releaseSeat } from "./society-seats.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
@@ -65,6 +66,7 @@ function onFootNow(state: CityState, resident: number): void {
   const arrive = ints[base + RESIDENT_INT.departTick]! + Math.max(1, Math.ceil(measurePath(state, resident) * ticksPerMetre));
   const left = stayOnArrival(state, resident, place, arrive, stay, purpose !== NEED.work && !isOutdoorPurpose(purpose));
   clearDriveLeg(state, resident);
+  clearWaits(state, resident);
   ints[base + RESIDENT_INT.arriveTick] = arrive;
   ints[base + RESIDENT_INT.nextDecisionTick] = arrive + left;
   ints[base + RESIDENT_INT.handTick] = NEVER_TICK;

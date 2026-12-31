@@ -521,7 +521,7 @@ describe("given a host's city and a guest's, and one who joins later", () => {
   });
 
   // mutation: sed -i 's/Math.min(next, dogDueTick(state, home))/next/' src/game/ai/civilians/society-aboard.ts
-  // mutation: sed -i 's/ \&\& this.drivers.indexOf(resident) === -1) return resident;/) return state.cast.length;/' src/game/engine/engine-openworld-car-people.ts
+  // mutation: sed -i 's/^        return resident;/        return state.cast.length;/' src/game/engine/engine-openworld-car-people.ts
   it("when cars set out about town, then each has a grown-up of its own at the wheel for the whole round, who is in at home or at work by her row and drawn nowhere else", () => {
     const { state, poses, crowdSeconds } = host.crowd;
     for (const [car, seen] of names.entries()) expect([...seen].length, `at the wheel of car ${car} in the minute from its first driver on: ${[...seen].join()}`).toBe(1);
@@ -573,7 +573,7 @@ describe("given a host's city and a guest's, and one who joins later", () => {
 
 describe("given the hours in which households sit down to dinner", () => {
   // mutation: sed -i 's/if (poses.atWheel\[resident\] === 0) this.layAbed/this.layAbed/' src/game/ai/civilians/crowd-placing.ts
-  // mutation: sed -i 's/if (abed\[resident\] !== 0 || stayLeft/if (stayLeft/' src/game/ai/civilians/society-aboard.ts
+  // mutation: sed -i '/^  if (abed\[resident\] !== 0 \&\& /d' src/game/ai/civilians/society-aboard.ts
   it("when cars go about town meanwhile, then nobody who sits at a table is at a wheel too, and who is at one when the others sit down drives on", () => {
     let both = 0;
     let missed = 0;

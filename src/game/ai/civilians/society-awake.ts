@@ -3,7 +3,8 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import { ADULT_AGE, OLD_AGE } from "./civilian-ages.ts";
 import { noteEvent } from "./civilian-body.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
-import { FLAG, FRIDAY, HOUR_WEIGHTS, HOURS_PER_GAME_DAY, NEED, NO_PLACE, PURPOSE, RADIO_HOUR, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { FLAG, FRIDAY, HOUR_WEIGHTS, HOURS_PER_GAME_DAY, MIX_INDEX, MIX_RESIDENT, MIX_SALT, NEED, NO_PLACE, PURPOSE, RADIO_HOUR, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { HASH_RANGE } from "./civilian-crowd-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { tells } from "./civilian-roles.ts";
@@ -28,6 +29,40 @@ const BEDTIME_RANKS = 0x1000000;
 function bedtimeRankOf(resident: number): number {
   const mixed = Math.imul(resident + 1, 0x9e3779b1) ^ Math.imul(resident + 7, 0x85ebca6b);
   return Math.imul(mixed, 0xc2b2ae35) >>> 8;
+}
+
+/** The partner `resident` shares a home with; `NO_PLACE` for none. */
+function partnerInHouse({ ints }: CityState, resident: number): number {
+  const base = resident * RESIDENT_INT_STRIDE;
+  const partner = ints[base + RESIDENT_INT.partner]!;
+  if (partner === NO_PLACE) return NO_PLACE;
+  const other = partner * RESIDENT_INT_STRIDE;
+  return ints[other + RESIDENT_INT.partner] !== resident || ints[other + RESIDENT_INT.alive] === 0 || ints[other + RESIDENT_INT.home] !== ints[base + RESIDENT_INT.home] ? NO_PLACE : partner;
+}
+
+/** Whose bedtime `resident` keeps: a couple in one home goes to bed, and gets up, by the one of the two who is up later. */
+function sleeperOf(state: CityState, resident: number): number {
+  const partner = partnerInHouse(state, resident);
+  return partner !== NO_PLACE && bedtimeRankOf(partner) > bedtimeRankOf(resident) ? partner : resident;
+}
+
+/** The share of a couple's evenings they have to themselves at home (`society-nights-in.ts`), and the hour until which neither goes to bed on one. */
+const NIGHTS_IN = 0.4;
+const UP_UNTIL_HOUR = 23;
+
+/** Whether `resident` and `partner` have the evening of `day` to themselves: one draw for the two of them, so each decides the same without asking the other. Asked every frame, so it makes nothing. */
+export function isNightIn(state: CityState, resident: number, partner: number, day: number): boolean {
+  let bits = Math.imul(state.seed ^ Math.imul(Math.min(resident, partner) + 1, MIX_RESIDENT), MIX_SALT) ^ Math.imul(day + 1, MIX_INDEX);
+  bits = Math.imul(bits ^ (bits >>> 15), MIX_SALT);
+  return ((bits ^ (bits >>> 13)) >>> 0) / HASH_RANGE < NIGHTS_IN;
+}
+
+/** Whether `resident`, whose bedtime it is, stays up for an evening in with her partner. */
+function staysUp(state: CityState, resident: number, tick: number): boolean {
+  const hour = hourOfDay(tick, state.startHour);
+  if (hour < HOURS_PER_GAME_DAY / 2 || hour >= UP_UNTIL_HOUR) return false;
+  const partner = partnerInHouse(state, resident);
+  return partner !== NO_PLACE && isNightIn(state, resident, partner, dayOf(tick, state.startHour));
 }
 
 function bedtimeOf(resident: number): number {
@@ -90,17 +125,17 @@ export function tickAtHour(state: CityState, day: number, hour: number): number 
 /** The day whose evening the night `resident` is in at `tick` begins on, else the next one's. */
 function nightOf(state: CityState, resident: number, tick: number): number {
   const day = dayOf(tick, state.startHour);
-  return tick < tickAtHour(state, day, wakeHourOf(resident) + hoursLater(state, resident)) ? day - 1 : day;
+  return tick < tickAtHour(state, day, wakeHourOf(sleeperOf(state, resident)) + hoursLater(state, resident)) ? day - 1 : day;
 }
 
 /** The tick `resident` goes to bed: of the night she is in at `tick`, else of the next one. */
 export function bedTickOf(state: CityState, resident: number, tick: number): number {
-  return tickAtHour(state, nightOf(state, resident, tick), bedHourOf(resident) + hoursLater(state, resident));
+  return tickAtHour(state, nightOf(state, resident, tick), bedHourOf(sleeperOf(state, resident)) + hoursLater(state, resident));
 }
 
 /** The tick she gets up after that night. */
 export function wakeTickOf(state: CityState, resident: number, tick: number): number {
-  return tickAtHour(state, nightOf(state, resident, tick) + 1, wakeHourOf(resident) + hoursLater(state, resident));
+  return tickAtHour(state, nightOf(state, resident, tick) + 1, wakeHourOf(sleeperOf(state, resident)) + hoursLater(state, resident));
 }
 
 /** Grown-ups are in at home by midnight, from a bar or a party (`nightOut`) by two; a child this long before bedtime. */
@@ -166,13 +201,13 @@ export function houseOnAir(state: CityState, tick: number): number {
   return hostOnAir(state, tick) === NO_PLACE ? NO_PLACE : radioHome(state);
 }
 
-/** Whether `resident` is asleep at decision tick `tick`: at her own home, come to rest, past her bedtime. The windows' light and the bed she is drawn in both read it. */
+/** Whether `resident` is asleep at decision tick `tick`: at her own home, come to rest, past her bedtime and not up with her partner (`staysUp`). The windows' light and the bed she is drawn in both read it. */
 export function isAsleep(state: CityState, resident: number, tick: number): boolean {
   const base = resident * RESIDENT_INT_STRIDE;
   const { ints } = state;
   if (ints[base + RESIDENT_INT.place] !== ints[base + RESIDENT_INT.home] || ints[base + RESIDENT_INT.legPurpose] !== NEED.rest || tick < ints[base + RESIDENT_INT.arriveTick]!) return false;
   const later = hoursLater(state, resident);
-  return sleepsAt(lastRankAsleep(later === 0 ? night : lateNight, tick - later * TICKS_PER_GAME_HOUR, state.startHour), resident);
+  return sleepsAt(lastRankAsleep(later === 0 ? night : lateNight, tick - later * TICKS_PER_GAME_HOUR, state.startHour), sleeperOf(state, resident)) && !staysUp(state, resident, tick);
 }
 
 /** The hour a party's music starts to cost the neighbours their sleep, and how far (m) it carries through the walls: four houses. */

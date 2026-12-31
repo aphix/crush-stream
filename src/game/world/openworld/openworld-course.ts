@@ -40,6 +40,7 @@ import { lampStations, sidePoint, sidesOf, treeStations, type BlockSide } from "
 import { stoopGreeneryProps, streetTreeStyle } from "./openworld-greenery.ts";
 import { roofSlabProps, roofsOf } from "./openworld-roofs.ts";
 import { parkTreeProps } from "./openworld-park-trees.ts";
+import { utilityPoleProps } from "./openworld-poles.ts";
 import { outskirtsOf } from "./openworld-outskirts.ts";
 
 export { OPENWORLD_ID };
@@ -206,7 +207,7 @@ export function openWorldCourse(lots: Lots): TrackInput {
   return {
     ...openWorldLoop(geometry),
     blurb: OPENWORLD_BLURB,
-    props: [...buildingProps(lots), ...streetProps(lots), ...fabric, ...parkProps(lots), ...graveyardProps(lots), ...signalPoleProps(buildRoadNetwork(geometry)), ...wallProps(geometry), ...facadeSolidProps(lots), ...interiorEnvelopeProps(lots), ...garageDoorProps(lots), ...roofSlabProps(roofsOf(lots)), ...headstoneProps(lots), ...stoopGreeneryProps(lots, fabric), ...parkTrees.trees, ...parkTrees.boxwood],
+    props: [...buildingProps(lots), ...streetProps(lots), ...fabric, ...parkProps(lots), ...graveyardProps(lots), ...signalPoleProps(buildRoadNetwork(geometry)), ...wallProps(geometry), ...facadeSolidProps(lots), ...interiorEnvelopeProps(lots), ...garageDoorProps(lots), ...roofSlabProps(roofsOf(lots)), ...headstoneProps(lots), ...utilityPoleProps(lots), ...stoopGreeneryProps(lots, fabric), ...parkTrees.trees, ...parkTrees.boxwood],
     scenery: { biome: BIOME.city, off: ["frontage", "verge", "islands"], roadDecals: [], paving: PAVING.brick },
     traffic: { count: 0, lanes: [], routes: streetRoutes(geometry) },
     survival: spawnOf(geometry),

@@ -36,7 +36,7 @@ function laneWorld() {
   const walker: { at: { x: number; z: number } | null } = { at: null };
   const ports: OpenWorldPorts = {
     ...idleOpenWorldPorts(),
-    traffic: { ...field.ports, setFreeDrivers: () => {}, makeLights: () => ({ update: () => {}, dispose: () => {} }) },
+    traffic: { ...field.ports, setFreeDrivers: () => {}, makeLights: () => ({ update: () => {}, darken: () => {}, dispose: () => {} }) },
     foot: (out) => {
       if (walker.at === null) return false;
       out.x = walker.at.x;
