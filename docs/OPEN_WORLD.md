@@ -1099,9 +1099,9 @@ The light's direction is the part a look pays for (the shadow camera's axes, `fa
 
 **Time running fast** (`engine/fast-time.ts`). The Time setting goes up to 10 in the open world, for a player alone; in a room it is 1 for everybody and the setting says so, and in other scenes it stops at 2.
 Above 1 the city does whole beats of 1/60 s, several a picture, each the same work in the same order as a frame at normal speed: an hour watched at 10x is the hour that would have passed at 1x.
-A frame does no more beats than leave 30 pictures a second; what does not fit is not done and not owed, and the setting shows the speed really reached ("Watching at 5.8x of 10x").
+A frame does no more beats than leave 30 pictures a second, but never fewer than normal speed owes; what does not fit is not done and not owed, and the setting shows the speed really reached ("Watching at 5.8x of 10x").
 A beat nobody sees leaves out skins, figures, lamps, effects, sound and HUD (`isUnseen`). Tyre and snow tracks are laid in every beat, or they would have gaps.
-Above 2x he watches: a hand on gas, wheel, walking or fire is normal speed at once, nothing sounds, the picture is drawn at 0.6 of its scale with less colour,
+Above 2x he watches: a hand on the controls (any game key, pad button or stick, fire, aim) is normal speed at once, no sound is started (`isHeard`: the sound's clock stands still), the picture is drawn at 0.6 of its scale with less colour,
 and passers-by have no physical bodies (`passersHaveBodies`), so nobody trips near the camera meanwhile; whoever already lies there keeps his.
 
 ## The weather
