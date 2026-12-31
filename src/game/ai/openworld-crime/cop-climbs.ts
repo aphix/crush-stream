@@ -172,6 +172,12 @@ export class CopClimbs {
     this.onStreetAgain(cop);
   }
 
+  /** Cop `cop` has come off his ladder or his roof: he is in the street at (x, z). */
+  comeOff(cop: number, x: number, z: number): void {
+    this.walkers.place(cop, x, z);
+    this.onStreetAgain(cop);
+  }
+
   private onStreetAgain(cop: number): void {
     this.way[cop] = -1;
     this.cops.backOnStreet(cop);

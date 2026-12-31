@@ -419,7 +419,7 @@ export class AnimalArt {
     // Lying takes the paws off the ground; the drop and the folds it brings are taken back out below.
     PLACE[AT.lie] = 1;
     LIFT[0] = 0;
-    for (let slot = 0; slot < bodies.count; slot++) {
+    for (let slot = 0; slot < bodies.end; slot++) {
       const look = bodies.animalIn(slot);
       const kind = this.kindOf(look >>> LOOK.speciesShift);
       if (look === 0 || kind.drawn >= ANIMAL_SLOTS + DOWNED_SLOTS) continue;

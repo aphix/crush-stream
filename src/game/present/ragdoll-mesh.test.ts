@@ -7,7 +7,7 @@ import { DummyMesh } from "./ragdoll-mesh.ts";
 import { JOINTS, PARTS } from "./ragdoll-body.ts";
 import { BODY_VERTICES, bodyIndex } from "./dummy-bodies.ts";
 import { restFits } from "./dummy-fit.ts";
-import { BONES_ATTRIBUTE, BUILD, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, ROLE, ROLES, skinPoint, WHISKERS } from "./dummy-rig.ts";
+import { BONES_ATTRIBUTE, BUILD, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, ROLE, ROLES, ROW_TEXELS, skinPoint, SLOT_AT, WHISKERS } from "./dummy-rig.ts";
 import { skullRest } from "./dummy-vertex.test-util.ts";
 import { COP_LOOK, ELDER_LOOK, GUARD_LOOK, VIP_LOOK } from "./dummy-dress.ts";
 
@@ -193,17 +193,30 @@ describe("given the crash-test dummies drawn for thrown drivers", () => {
     expect(Array.from({ length: 8 }, (_, s) => dress(s)).join("|"), "the same drivers dressed again").toBe(before.join("|"));
   });
 
-  it("when a dummy is posed and hidden, then the draw ends after the highest slot with a dummy out, and the one body is a single instance per slot", () => {
+  it("when dummies are posed, veiled and hidden, then only those out and seen are drawn, each once, and each keeps his size, his place and his slot's number for a ray", () => {
     const mesh = new DummyMesh(8);
+    /** The slots the instances drawn show, as the shader reads them. */
+    const drawn = (): number[] => Array.from({ length: mesh.count }, (_, instance) => mesh["rows"][(instance * ROW_TEXELS + SLOT_AT) * 4 + 3]!);
     expect(mesh.count, "nothing out, nothing drawn").toBe(0);
     show(mesh, posture({}));
-    expect(mesh.count, "slot 0 out").toBe(1);
-    mesh.pose(5, 0, centre(0), new THREE.Quaternion());
-    expect(mesh.count, "slot 5 out ends the draw after it").toBe(6);
-    mesh.hide(5);
-    expect(mesh.count, "slot 5 gone, the draw ends after slot 0 again").toBe(1);
+    expect(drawn(), "slot 0 out").toEqual([0]);
+    mesh.dress(5, false, driverLook(3, 73));
+    for (const [k, { p, q }] of posture({}).entries()) mesh.pose(5, k, p.setX(p.x + 4), q);
+    mesh.lift(5, 0.25);
+    expect(drawn(), "slot 5 out too: two are drawn, not six").toEqual([0, 5]);
+    mesh.veil(0, true);
+    expect(drawn(), "slot 0 veiled").toEqual([5]);
+    mesh.veil(0, false);
     mesh.hide(0);
-    expect(mesh.count).toBe(0);
+    expect(drawn(), "slot 0 gone").toEqual([5]);
+    const matrix = new THREE.Matrix4();
+    expect(mesh.instanceMatrix.array[13], "the one instance is drawn as high as slot 5 is (m)").toBeCloseTo(0.25, 6);
+    expect(mesh.getMatrixAt(5, matrix).elements[13], "asked by his slot").toBeCloseTo(0.25, 6);
+    expect(mesh.getMatrixAt(0, matrix).elements[0], "who has gone is drawn at no size").toBe(0);
+    const ray = new THREE.Raycaster(new THREE.Vector3(4, 1.4, 3), new THREE.Vector3(0, 0, -1));
+    expect(ray.intersectObject(mesh)[0]?.instanceId, "a ray meets him in slot 5").toBe(5);
+    mesh.hide(5);
+    expect([mesh.count, mesh.instanceMatrix.array[0]], "nobody out: none drawn, and the warm-up's one instance is nobody").toEqual([0, 0]);
   });
 
   for (const kind of KINDS) {

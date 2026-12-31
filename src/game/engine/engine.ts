@@ -66,7 +66,7 @@ import { type Bodies, forearmOf, type Holder, NO_TABLE, palmOf, poseHeld } from 
 import { HeldArt } from "../present/held-art.ts";
 import { GARAGE_DOOR_STYLE } from "../world/openworld/garage-bay.ts";
 import { headstoneStyle } from "../world/openworld/graveyard.ts";
-import { HELD, heldItem } from "../world/openworld/held-items.ts";
+import { blowOf, HELD, heldItem } from "../world/openworld/held-items.ts";
 import { EFFECT } from "../present/effect-synth.ts";
 import type { HeldPose } from "../present/ragdoll-props.ts";
 import { ShotFx } from "../present/shot-fx.ts";
@@ -79,7 +79,9 @@ import { IMPACT_LIGHT_REACH, IMPACT_LIGHT_S } from "./engine-core.ts";
 import { HandGuns } from "./engine-hand-gun.ts";
 import type { RacePhase } from "../match/types.ts";
 import { COUNTDOWN } from "../match/session.ts";
-import { CRACKS, GOLF_BALLS } from "./openworld-golf.ts";
+import { GOLF_BALLS } from "./openworld-golf.ts";
+import { CRACKS } from "./openworld-panes.ts";
+import { forceOf } from "./openworld-struck.ts";
 import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import { OpenWorldLoads } from "./openworld-loads.ts";
 import { HAND } from "../net/act-codec.ts";
@@ -254,6 +256,7 @@ const _lodCenter = new THREE.Vector3();
 const _v = new THREE.Vector3();
 const _footVelocity = new THREE.Vector3();
 const _actorSpot: ActorPlace = { x: 0, y: 0, z: 0, heading: 0, velocityX: 0, velocityZ: 0 };
+const _strikerAt: ActorPlace = { x: 0, y: 0, z: 0, heading: 0, velocityX: 0, velocityZ: 0 };
 const _actorMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
 const _n = new THREE.Vector3();
 const _p = new THREE.Vector3();
@@ -671,7 +674,11 @@ export class CrashEngine extends EngineGarage {
         if (!on) this.mouseLook.exit();
         else if (!this.mouseLook.on) this.toggleMouseLook();
       },
-      punchLanded: (dirX, dirZ) => this.acts.punchLanded(dirX, dirZ),
+      strikeWay: (dirX, dirZ, look, out) => {
+        if (!this.actorPlace(this.ownCar(), _strikerAt)) return;
+        this.openWorld.strikeWay(this.ownCar(), _strikerAt.x, _strikerAt.y - TORSO_ABOVE_FEET, _strikerAt.z, dirX, dirZ, look, blowOf(this.onFoot.hands.held).reach, out);
+      },
+      punchLanded: (dirX, dirZ, rise) => this.acts.punchLanded(dirX, dirZ, rise),
       aimRay: (centre, out) => this.aimRay(centre, out),
       shootRay: (aim, gun) => this.acts.shootLocal(aim, gun),
       shotFired: (ray, far) => this.shotFired(ray, far),
@@ -1093,7 +1100,18 @@ export class CrashEngine extends EngineGarage {
       actorPlace: (actor, out) => this.actorPlace(actor, out),
       seated: (actor) => !this.net.client && this.desk.table.carOf(actor) >= 0,
       strikeActor: (victim, dirX, dirZ, knockedOut) => this.strikeActor(victim, dirX, dirZ, knockedOut),
-      punchProp: (x, feet, z, dirX, dirZ, blow) => this.race.punchProp(x, feet, z, dirX, dirZ, blow),
+      punchProp: (x, feet, z, dirX, dirZ, blow) => {
+        const prop = this.race.punchProp(x, feet, z, dirX, dirZ, blow);
+        if (prop < 0) return false;
+        const force = forceOf(blow);
+        this.audioEffects.cityHit(force.of, propSoundMat(MATERIALS[this.race.heardMaterial(prop, x, z, true)]![0]), force.loud, x + dirX, feet + 1, z + dirZ);
+        return true;
+      },
+      solidMet: (ray, limit, out) => {
+        const along = this.race.solidMet(ray, limit);
+        if (along < Infinity) out.of = propSoundMat(MATERIALS[this.race.solidMaterial]![0]);
+        return along;
+      },
       pickDoll: (actor, ray, range, out) => this.pickDoll(actor, ray, range, out),
       pickCar: (ray, range, out) => this.pickCar(ray, range, out),
       strikeDoll: (slot, x, y, z, ray, speed) => this.strikeDoll(slot, x, y, z, ray, speed),
@@ -2767,6 +2785,7 @@ export class CrashEngine extends EngineGarage {
       const live = !this.net.client && reelDt === null;
       // A frame the pacer cut moved the cars less than its own time: while somebody thrown flies among them the dummies' world goes no further than they did. With nobody thrown it keeps the frame's, so a player on foot walks at his own pace.
       this.ragdolls.update(live && this.ragdolls.thrownMoving ? this.pace.drawn : simDt, cars, live, sandbox, this.barrierUp ? this.barrier.group : null);
+      this.onFoot.interact.follow(wallDt);
       lapPart(PART.ragdoll);
       for (let i = 0; i < cars.length; i++) {
         const car = cars[i]!;

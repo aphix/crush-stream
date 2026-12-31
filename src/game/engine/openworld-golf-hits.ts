@@ -11,6 +11,7 @@ import { EFFECT } from "../present/effect-synth.ts";
 import type { CitySounds } from "./engine-audio-effects.ts";
 import type { CarPick } from "./engine-openworld.ts";
 import type { ActorPlace } from "./engine-openworld-law.ts";
+import { BALL_FORCE, strikeCar } from "./openworld-struck.ts";
 
 /** What the hits need of the engine: the cars, a ray against them, the sparks where a ball lands on one, the ear, and whether this machine is a guest. */
 type GolfHitPorts = { cars(): readonly DeformableCar[]; pickCar(ray: LookRay, range: number, out: CarPick): void; shotSparks(x: number, y: number, z: number, ray: LookRay): void; sounds?: CitySounds; isClient(): boolean };
@@ -43,8 +44,6 @@ const BESIDE = 8;
 const BAD_LUCK = 2;
 /** Under this speed (m/s) a car stands. */
 const STANDS = 0.2;
-/** A ball on a car's metal sounds as a hit of this speed (m/s) between plastic and steel: a tick, however fast it came. */
-const ON_METAL = 2.2;
 
 /** Whom and what the golf balls over the city hit. Every machine sees a ball come off them; only the host's word counts for what becomes of them. Nobody aims at a child or an animal, but a stray ball or a bounce may meet one: it hurts for a moment and does no harm. */
 export class GolfHits {
@@ -212,10 +211,7 @@ export class GolfHits {
     const hit = this.car;
     this.ports.pickCar(ray, reach, hit);
     if (hit.car < 0) return Infinity;
-    this.ports.shotSparks(hit.x, hit.y, hit.z, ray);
-    // A pane that breaks is heard as every car's is (`AudioFeed`).
-    if (hit.pane === null) this.ports.sounds?.cityHit("plastic", "steel", ON_METAL, hit.x, hit.y, hit.z);
-    else if (!this.ports.isClient()) cars[hit.car]?.shootGlass(hit.pane);
+    strikeCar(this.ports, hit, ray, BALL_FORCE);
     return hit.along;
   }
 }

@@ -11,9 +11,9 @@ type Use = "punch" | "fire" | "hook" | "sip" | "eat" | "call" | "sweep" | "swing
 /** What the city's own table of things lying about knows it as: litter once nobody wants it, and what is played with (`GEAR`, `litter-table.ts`). */
 export type LitterName = "cup" | "can" | "bottle" | "takeaway" | "paper" | "soda" | "slice" | "sandwich" | "burger" | "fries" | "hotDog" | "bagel" | "groceries" | "wrapper" | "bat" | "stick";
 
-/** A blow with a fist or with what is swung: how far (m) it reaches, how fast (m/s) it sends off what it lands on, how many fists' blows it counts for toward a knock-out, how often (s) it can come, and how long (s) after the press it lands. */
-export type Blow = { readonly reach: number; readonly speed: number; readonly weight: number; readonly every: number; readonly land: number };
-export const FIST: Blow = { reach: 1.4, speed: 3, weight: 1, every: 0.6, land: 0.18 };
+/** A blow with a fist or with what is swung: how far (m) it reaches, how fast (m/s) it sends off what it lands on, how many fists' blows it counts for toward a knock-out, how often (s) it can come, how long (s) after the press it lands, and what it is struck with: what is no fist cracks glass. */
+export type Blow = { readonly reach: number; readonly speed: number; readonly weight: number; readonly every: number; readonly land: number; readonly of: "fist" | "wood" | "steel" };
+export const FIST: Blow = { reach: 1.4, speed: 3, weight: 1, every: 0.6, land: 0.18, of: "fist" };
 
 type HeldItem = {
   /** What the HUD calls it. */
@@ -95,9 +95,9 @@ const HELD_ITEMS = {
   // The house's, with a bite on it; a player never has one, since he sits at no table.
   fork: { ...DRINK, name: "Fork", ...against(0.0175), use: "eat", uses: 8, throwSpeed: 9, litter: null },
   // Reach: an arm and a lean, as a fist's, and what stands out of the hand. A stick is a broom's handle, for stickball.
-  bat: { ...CLUB, name: "Baseball bat", litter: "bat", blow: { reach: 2, speed: 5.5, weight: 2, every: 0.95, land: 0.28 } },
-  stick: { ...CLUB, name: "Stickball bat", litter: "stick", blow: { reach: 2.1, speed: 4, weight: 1, every: 0.7, land: 0.28 } },
-  golfClub: { ...CLUB, name: "Golf club", blow: { reach: 2.2, speed: 5, weight: 2, every: 1, land: 0.28 } },
+  bat: { ...CLUB, name: "Baseball bat", litter: "bat", blow: { reach: 2, speed: 5.5, weight: 2, every: 0.95, land: 0.32, of: "wood" } },
+  stick: { ...CLUB, name: "Stickball bat", litter: "stick", blow: { reach: 2.1, speed: 4, weight: 1, every: 0.7, land: 0.32, of: "wood" } },
+  golfClub: { ...CLUB, name: "Golf club", blow: { reach: 2.2, speed: 5, weight: 2, every: 1, land: 0.32, of: "steel" } },
   // The house's too, in hand before its TV; a player never has one.
   remote: { ...PHONE, name: "Remote", carry: "lap", grip: [0.029, 0, 0.015], round: 0.036, use: "none", throwSpeed: 0, setDown: false },
   gamepad: { ...LOAD, name: "Controller", carry: "lap", grip: [0, 0.01, 0.03], setDown: false, throwSpeed: 0 },

@@ -5,7 +5,7 @@ import { PARTS, PERSON, type Rig } from "./ragdoll-body.ts";
 import { rigOfLook } from "./ragdoll-rigs.ts";
 import { applySpray, BARE_SPRAY, sprayUniforms, type SprayBitmap } from "./spray.ts";
 import { PERSON_SPRAY } from "../match/look-data.ts";
-import { BODY_REACH_M, BARE, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, HEAD, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, ROOM_LANE, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, SITE, SITES, skinPoint, TIED, WHISKERS } from "./dummy-rig.ts";
+import { BODY_REACH_M, BARE, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, HEAD, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, ROOM_LANE, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, SITE, SITES, skinPoint, SLOT_AT, TIED, WHISKERS } from "./dummy-rig.ts";
 import { hash16 } from "./civilian-gaze-constants.ts";
 import type { FadeDoors } from "./fade-doors.ts";
 import { dressRow } from "./dummy-dress.ts";
@@ -210,13 +210,17 @@ function triangleGroups(index: THREE.BufferAttribute, ofVertex: Uint16Array, a: 
 
 /**
  * Every dummy in one instanced draw: one continuous body per slot (`dummyGeometry`), skinned in the vertex shader from the slot's ten
- * part poses (`pose`) and coloured by its look (`dress`); the instance is the slot. The draw ends after the highest slot with a dummy out.
+ * part poses (`pose`) and coloured by its look (`dress`). Only slots with somebody to see are drawn, in their order (`pack`); whoever asks this mesh, a ray's `instanceId` too, means the slot.
  */
 export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> {
   /** Slots with a dummy out, a bit each. */
   private shown = 0;
   /** A bit a slot: its dummy is posed but not drawn (`veil`), from its first pose on. */
   private veiledSlots = 0;
+  /** The slots drawn, a bit each: out, not veiled, a person's. How many they are, and per slot which instance shows it. */
+  private drawnSlots = 0;
+  private packed = 0;
+  private readonly instanceOf: Uint8Array;
   /** Every slot's row of bone transforms (translation, rotation: `PARTS` rest to pose), role colours, flags and what trails the body. */
   private readonly rows: Float32Array;
   private readonly soft: SoftSprings;
@@ -262,6 +266,7 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     this.rowBits = new Int32Array(this.rows.buffer);
     this.seatTables = new Float32Array(slots * SEAT_TABLE_SIZE);
     this.seatMade = new Uint8Array(slots);
+    this.instanceOf = new Uint8Array(slots);
     this.statures = new Float32Array(slots);
     this.rigs = new Array<Rig>(slots).fill(PERSON);
     this.words = new Uint32Array(slots);
@@ -278,7 +283,8 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     applyDolls(this.material, this.dolls, true, this.viewHidden);
     // The posed body is wherever its parts are: nothing to cull against, and the instance transforms only hide.
     this.frustumCulled = false;
-    applySpray(this.material, sprayUniforms(PERSON_SPRAY, this.sprayAtlas, this.sprayRgba ? sprayedSlots : 1, sprayed ? { map: personSprayDepthTexture() } : null), "", "vSprayP = position;\nvSprayN = normal;\nvSprayRow = float(gl_InstanceID);", sprayed ? "dummy-depth" : "dummy");
+    this.userData.changesPlaces = true;
+    applySpray(this.material, sprayUniforms(PERSON_SPRAY, this.sprayAtlas, this.sprayRgba ? sprayedSlots : 1, sprayed ? { map: personSprayDepthTexture() } : null), "", "vSprayP = position;\nvSprayN = normal;\nvSprayRow = float(dollSlot);", sprayed ? "dummy-depth" : "dummy", this.dolls);
     this.material.addEventListener("dispose", () => {
       if (this.sprayAtlas !== BARE_SPRAY) this.sprayAtlas.dispose();
       this.dolls.dispose();
@@ -296,11 +302,16 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     };
   }
 
-  /** The next upload of the bone texture takes the rows of the slots the draw ends after (`count`) and no others. One range a row: three's partial upload copies a range along one row. Nothing drawn: a whole upload, if one is due. */
+  /** The next upload of the bone texture takes the rows of the slots drawn, and those that name them (`SLOT_AT`), and no others. One range a row: three's partial upload copies a range along one row. Nothing drawn: a whole upload, if one is due. */
   private uploadDrawnRows(): void {
     const ranges = this.dolls.updateRanges;
     ranges.length = 0;
-    for (let s = 0; s < this.count; s++) ranges.push(this.rowRanges[s]!);
+    for (let s = 0; s < 32 - Math.clz32(this.drawnSlots); s++) if (s < this.packed || ((this.drawnSlots >> s) & 1) === 1) ranges.push(this.rowRanges[s]!);
+  }
+
+  /** One past the highest slot with a dummy out, drawn here or not (an animal, a veiled one): 0 while nobody is out. */
+  get end(): number {
+    return 32 - Math.clz32(this.shown);
   }
 
   /** The frame's jiggle, unless an earlier pass had it. */
@@ -314,10 +325,10 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
   /** Everybody out stepped `dt` wall seconds, slowed by `FIGURE_TIME`. The rows upload only when something moved. */
   jiggle(dt: number): void {
     dt *= FIGURE_TIME.scale;
-    this.watch.advance(this.count, dt);
+    this.watch.advance(this.end, dt);
     let moved = false;
     if (dt > 0) this.soft.begin(dt);
-    for (let s = 0; s < this.count; s++) {
+    for (let s = 0; s < this.end; s++) {
       if (((this.shown >> s) & 1) === 0) continue;
       if (((this.headsPosed >> s) & 1) === 0) moved = this.watch.step(this.rows, s) || moved;
       const share = this.rigid ? 0 : swayShown(this.rows, s * ROW_TEXELS * 4);
@@ -362,7 +373,7 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
       this.place(s);
     }
     // On every pose: a warm-up's draw seats the drivers into a pool it then empties again (`fillEmpty`), and no slot is new after that.
-    this.count = 32 - Math.clz32(this.shown);
+    this.count = this.packed;
     const c = PARTS[k]!.c;
     _o.set(c[0], c[1], c[2]).applyQuaternion(q);
     const at = (s * ROW_TEXELS + 2 * k) * 4;
@@ -459,21 +470,48 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     doors.add(_doorAt.add(_doorFeet.set(0, -DOOR_FEET, 0).applyQuaternion(_doorTurn)), _doorTurn, DOOR_BOX, shut);
   }
 
-  /** Slot `s`'s instance matrix: its size and move, or nothing while it is veiled or no person's. */
+  /** Slot `s`, somebody out in it, is drawn at its size and move, or not while it is veiled or no person's. */
   private place(s: number): void {
-    if (((this.veiledSlots >> s) & 1) === 1 || this.rigs[s] !== PERSON) this.setMatrixAt(s, HIDDEN);
-    else {
-      const matrix = this.instanceMatrix.array;
-      const to = s * 16;
-      const from = s * SIZED;
-      matrix[to] = this.sized[from]!;
-      matrix[to + 5] = this.sized[from]!;
-      matrix[to + 10] = this.sized[from]!;
-      matrix[to + 12] = this.sized[from + 1]!;
-      matrix[to + 13] = this.sized[from + 2]! + this.lifts[s]!;
-      matrix[to + 14] = this.sized[from + 3]!;
+    const isDrawn = ((this.veiledSlots >> s) & 1) === 0 && this.rigs[s] === PERSON;
+    const drawn = isDrawn ? this.drawnSlots | (1 << s) : this.drawnSlots & ~(1 << s);
+    if (drawn !== this.drawnSlots) this.pack(drawn);
+    else if (isDrawn) this.writeMatrix(s);
+  }
+
+  /** The draw shows the slots `drawn` (a bit each) and no others: an instance each, lowest first, with the slot's matrix and its number (`SLOT_AT`). */
+  private pack(drawn: number): void {
+    this.drawnSlots = drawn;
+    this.packed = 0;
+    for (let s = 0; s < 32 - Math.clz32(drawn); s++) {
+      if (((drawn >> s) & 1) === 0) continue;
+      this.rows[(this.packed * ROW_TEXELS + SLOT_AT) * 4 + 3] = s;
+      this.instanceOf[s] = this.packed++;
+      this.writeMatrix(s);
     }
+    // The warm-up draws one instance of an empty mesh: nobody.
+    if (this.packed === 0) this.setMatrixAt(0, HIDDEN);
+    this.count = this.packed;
     this.instanceMatrix.needsUpdate = true;
+    this.dolls.needsUpdate = true;
+  }
+
+  /** The matrix of the instance that shows slot `s`: its size and move. */
+  private writeMatrix(s: number): void {
+    const matrix = this.instanceMatrix.array;
+    const to = this.instanceOf[s]! * 16;
+    const from = s * SIZED;
+    matrix[to] = this.sized[from]!;
+    matrix[to + 5] = this.sized[from]!;
+    matrix[to + 10] = this.sized[from]!;
+    matrix[to + 12] = this.sized[from + 1]!;
+    matrix[to + 13] = this.sized[from + 2]! + this.lifts[s]!;
+    matrix[to + 14] = this.sized[from + 3]!;
+    this.instanceMatrix.needsUpdate = true;
+  }
+
+  /** The matrix slot `s` is drawn with, into `matrix`: all zero but its last while it is not drawn. */
+  override getMatrixAt(s: number, matrix: THREE.Matrix4): THREE.Matrix4 {
+    return ((this.drawnSlots >> s) & 1) === 1 ? super.getMatrixAt(this.instanceOf[s]!, matrix) : matrix.copy(HIDDEN);
   }
 
   /** Point `p` (the mesh's frame) of slot `s`'s pose moved to where it is drawn, by the slot's size. */
@@ -505,12 +543,11 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
   hide(s: number): void {
     this.shown &= ~(1 << s);
     this.veiledSlots &= ~(1 << s);
-    this.count = 32 - Math.clz32(this.shown);
     this.sized.fill(0, s * SIZED, (s + 1) * SIZED);
     this.sized[s * SIZED] = 1;
     this.lifts[s] = 0;
-    this.setMatrixAt(s, HIDDEN);
-    this.instanceMatrix.needsUpdate = true;
+    const drawn = this.drawnSlots & ~(1 << s);
+    if (drawn !== this.drawnSlots) this.pack(drawn);
     this.soft.settle(this.rows, s);
     this.watch.turn(s, 0, 0, true);
   }
@@ -698,7 +735,7 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     _local.copy(raycaster.ray).applyMatrix4(_inverse);
     const index = this.geometry.index!;
     const cull = this.material.side !== THREE.DoubleSide;
-    for (let s = 0; s < this.count; s++) {
+    for (let s = 0; s < this.end; s++) {
       if (((this.shown >> s) & 1) === 0 || !this.crosses(s, this.ownRay(s))) continue;
       if (this.rigs[s] !== PERSON) {
         if (!this.meetsBox(s, _own)) continue;
@@ -734,7 +771,7 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     _local.copy(ray).applyMatrix4(_inverse);
     const index = this.geometry.index!;
     const cull = this.material.side !== THREE.DoubleSide;
-    for (let s = 0; s < this.count; s++) {
+    for (let s = 0; s < this.end; s++) {
       if (s === skip || ((this.shown >> s) & 1) === 0 || !this.crosses(s, this.ownRay(s))) continue;
       if (this.rigs[s] !== PERSON) {
         if (this.meetsBox(s, _own)) this.takeHit(s, ray, near, far, out);

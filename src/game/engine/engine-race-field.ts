@@ -61,6 +61,8 @@ export const TRAFFIC_NAME = "Traffic";
 
 /** A knocked prop's speed (m/s) is about this share of the closing speed it took from the car. */
 const KNOCK_HEARD = 0.7;
+/** `solidMet` tries a blow's way every so far (m). */
+const SOLID_STEP = 0.08;
 
 /** What the director needs from `CrashEngine`. */
 interface RaceHost {
@@ -990,8 +992,8 @@ export abstract class RaceField {
     this.propsSerial++;
   }
 
-  /** The player's `blow` from (x, z), his feet at `feet` m, along (dirX, dirZ): the nearest standing knockable prop in reach and arc is knocked off its spot as a car's hit marks it, and flung along the blow. */
-  punchProp(x: number, feet: number, z: number, dirX: number, dirZ: number, blow: Blow): void {
+  /** The player's `blow` from (x, z), his feet at `feet` m, along (dirX, dirZ): the nearest standing knockable prop in reach and arc is knocked off its spot as a car's hit marks it, and flung along the blow. Its index, -1 for none. */
+  punchProp(x: number, feet: number, z: number, dirX: number, dirZ: number, blow: Blow): number {
     let best = -1;
     let bestGap = Infinity;
     for (let k = 0; k < this.colliders.length; k++) {
@@ -1002,11 +1004,33 @@ export abstract class RaceField {
       bestGap = gap;
       best = c.index;
     }
-    if (best < 0) return;
+    if (best < 0) return -1;
     this.knocked[best] = 1;
     this.propsSerial++;
     this.recorder.knock(best, -1);
     this.host.knockProp(best, -1, dirX * blow.speed, 1, dirZ * blow.speed);
+    return best;
+  }
+
+  /** What the thing `solidMet` found last is made of. */
+  solidMaterial: MaterialId = MAT.TRACK_WALL;
+
+  /** How far (m) along `ray` the nearest prop that stands fast (a post, a tree, a wall's piece) nearer than `limit` m is, Infinity for none; one the ray starts in is none. For a blow's short reach: it goes along the ray by `SOLID_STEP`. */
+  solidMet(ray: LookRay, limit: number): number {
+    let nearest = Infinity;
+    for (let k = 0; k < this.colliders.length; k++) {
+      const c = this.colliders[k]!;
+      if (c.body !== "solid" || c.prefab === null || c.prefab === PREFAB.invisibleWall) continue;
+      const size = c.kind === "circle" ? c.r : hypot2(c.hx, c.hz);
+      if (hypot2(c.x - ray.eyeX, c.z - ray.eyeZ) > size + limit || colliderGap(c, ray.eyeX, ray.eyeZ) === 0) continue;
+      for (let along = SOLID_STEP; along < Math.min(limit, nearest); along += SOLID_STEP) {
+        const y = ray.eyeY + along * ray.dirY;
+        if (y < c.base || y > c.top || colliderGap(c, ray.eyeX + along * ray.dirX, ray.eyeZ + along * ray.dirZ) > 0) continue;
+        nearest = along;
+        this.solidMaterial = PREFABS[c.prefab].material;
+      }
+    }
+    return nearest;
   }
 
   /** A bullet's ray against the standing knockable props: the nearest whose column (0.35 m round, 1.2 m tall) the ray meets nearer than `limit` m is knocked at (vx, 1, vz) as a punch knocks one; how far along the ray it stood, Infinity for none. */

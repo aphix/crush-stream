@@ -5,7 +5,7 @@ import { EYE_U, FACE_HALF_WIDTH, hisFace, printV } from "./dummy-head.ts";
 import { HAIR_LIES, LANE_FIRST, LIES_INWARD, LOOSE_FLARE, LOOSE_INWARD } from "./dummy-jiggle.ts";
 import { CLOSED_AT, closeHandGlsl, HOLDING, LEAN_OUT_AT, LEAN_UP_AT } from "./hand-close.ts";
 import { UNDER_AGE, YOUNG_GLSL, youngTexture } from "./dummy-young-shape.ts";
-import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FLAGS_AT, HEAD, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ON_BODY_MESH, OPTIONAL, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, PRINT_ATTRIBUTE, ROLE, ROLES, RIGHT_ARM, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SHOULDER_JOINTS, SITE, TORSO } from "./dummy-rig.ts";
+import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FLAGS_AT, HEAD, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ON_BODY_MESH, OPTIONAL, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, PRINT_ATTRIBUTE, ROLE, ROLES, RIGHT_ARM, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SHOULDER_JOINTS, SITE, SLOT_AT, TORSO } from "./dummy-rig.ts";
 import { FACE_FRAGMENT, FACE_PAINT_COMMON, HAIRLINE_FRAGMENT, WRAP_FRAGMENT } from "./dummy-face-paint.ts";
 import { MARK, PERSON_SHAPE, STRUCK_SIDE_GLSL } from "./dummy-person.ts";
 import { FACE_RELIEF, faceReliefMap, PRINT_CELL, PRINT_CELLS, PRINT_TEXELS, printMap } from "./dummy-texture.ts";
@@ -38,7 +38,9 @@ attribute vec4 ${NORMAL_PORTLY_ATTRIBUTE};
 attribute vec4 bones;
 attribute vec4 roleKind;
 uniform sampler2D dolls;
-vec4 dollTexel(int x) { return texelFetch(dolls, ivec2(x, gl_InstanceID), 0); }
+// The slot this instance shows (DRAWN_SLOT).
+int dollSlot = 0;
+vec4 dollTexel(int x) { return texelFetch(dolls, ivec2(x, dollSlot), 0); }
 // The vertex at rest in her own build, before what makes her this person; and the share of it a cast or a bandage is on.
 vec4 dollOwn = vec4(0.0);
 vec3 dollTurn(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
@@ -97,7 +99,7 @@ void dollSkin(out vec3 p, out vec3 n) {
     shapedNormal = ${NORMAL_PORTLY_ATTRIBUTE}.xyz;
   }
   vec3 pull = vec3(0.0);
-  if ((int(roleKind.y + 0.5) & ${CAPPED}) != 0 && (flags & ${PEAKED}) == 0) {
+  if ((int(roleKind.y + 0.5) & ${CAPPED}) != 0 && int(roleKind.x + 0.5) != ${ROLE.LOCKS} && (flags & ${PEAKED}) == 0) {
     float low = clamp(1.0 - (shaped.y - ${glslFloat(KNIT_PULL.rim)}) / ${glslFloat(KNIT_PULL.high)}, 0.0, 1.0);
     float wider = ${glslFloat(KNIT_PULL.stretch)} * min(1.0, low / ${glslFloat(KNIT_PULL.fold)});
     pull = vec3(shaped.x * wider, -low * (${glslFloat(KNIT_PULL.drop)} - ${glslFloat(KNIT_PULL.slant)} * shaped.z), shaped.z * wider);
@@ -502,8 +504,10 @@ const SKIN_SHADE_FRAGMENT = "outgoingLight += max(1.0 - length(outgoingLight), 0
 /** Every outfit's decals, one layer each (`DRESS_DECALS`), baked once for every dummy. */
 const DECALS = decalMap(DRESS_DECALS);
 
-/** A slot the mesh hides (an instance matrix whose first two columns are zero: a zero scale) is clipped before it is skinned: a draw that ends after the highest live slot still runs the vertex shader over the hidden ones below it. */
+/** An instance matrix whose first two columns are zero (a zero scale) shows nobody and is clipped before it is skinned: the warm-up's draw of a mesh with nobody out. */
 const HIDDEN_SLOT_EXIT = "if (dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz) == 0.0 && dot(instanceMatrix[1].xyz, instanceMatrix[1].xyz) == 0.0) {\ngl_Position = vec4(2.0, 2.0, 2.0, 1.0);\nreturn;\n}\n";
+
+const DRAWN_SLOT = `dollSlot = int(texelFetch(dolls, ivec2(${SLOT_AT}, gl_InstanceID), 0).w + 0.5);\n`;
 
 /** The WebGPU halves of `applyDolls` (`present/dummy-nodes.ts`): the lit material's graph, the depth material's, and the shadow pass's position (three ignores `customDepthMaterial`). */
 export const DOLL_NODE_PATCH = new NodePatch("dolls");
@@ -576,7 +580,7 @@ export function applyDolls(material: THREE.Material, dolls: THREE.Texture, lit: 
       shader.uniforms.youngs = { value: youngTexture() };
       if (!lit) {
         shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>\n${DOLL_COMMON}`);
-        shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", `${HIDDEN_SLOT_EXIT}#include <begin_vertex>\nvec3 dollP;\nvec3 dollN;\ndollSkin(dollP, dollN);\ntransformed = dollP;`);
+        shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", `${HIDDEN_SLOT_EXIT}${DRAWN_SLOT}#include <begin_vertex>\nvec3 dollP;\nvec3 dollN;\ndollSkin(dollP, dollN);\ntransformed = dollP;`);
         return;
       }
       Object.assign(shader.uniforms, { prints: { value: prints }, faceRelief: { value: faceReliefMap() }, fabrics: { value: FABRIC_MAP }, decals: { value: DECALS }, uRim: RIM_LIGHT, uSkinSss: SKIN_SSS, materialStrength: MATERIAL_STRENGTH, uViewHidden: viewHidden });
@@ -585,7 +589,7 @@ export function applyDolls(material: THREE.Material, dolls: THREE.Texture, lit: 
           "#include <common>",
           `#include <common>\n${DOLL_COMMON}\n${DOLL_CUTS}\nattribute vec4 ${PRINT_ATTRIBUTE};\nvarying vec4 vPrint;\nflat varying int vDollRole;\ncentroid varying vec4 vDollRegion;\nvarying vec3 vDollColour;\nflat varying int vDollSlot;\nvarying float vDollHidden;\nvarying vec3 vDollNeckP;\nvarying vec4 vDollOwn;\nflat varying int vDollWord;`,
         )
-        .replace("#include <beginnormal_vertex>", `${HIDDEN_SLOT_EXIT}#include <beginnormal_vertex>\n${WRAPPED_ARM}\nvec3 dollP;\nvec3 dollN;\ndollSkin(dollP, dollN);\nobjectNormal = dollN;`)
+        .replace("#include <beginnormal_vertex>", `${HIDDEN_SLOT_EXIT}${DRAWN_SLOT}#include <beginnormal_vertex>\n${WRAPPED_ARM}\nvec3 dollP;\nvec3 dollN;\ndollSkin(dollP, dollN);\nobjectNormal = dollN;`)
         .replace(
           "#include <begin_vertex>",
           `#include <begin_vertex>
@@ -601,8 +605,8 @@ vDollRole = dollRole + ${ON_BODY_MESH} * int(dollBodyMesh);
 vDollRegion = dollBodyMesh * vec4(float(dollRole == ${ROLE.SHIRT} || (dollRole == ${ROLE.SKIN} && position.y > ${glslFloat(NECK_SKIN_FROM)})), float(dollRole == ${ROLE.ARM} || (dollRole == ${ROLE.SKIN} && position.y <= ${glslFloat(NECK_SKIN_FROM)} && dollGloved(dollScoopHere))), float(dollRole == ${ROLE.LEGS}), float(dollRole == ${ROLE.SHOE}));
 int dollVertexPick;
 vDollNeckP = dollNeckPoint(dollScoopHere, position, ${SHAPE_WOMAN_ATTRIBUTE}.xyz);
-vDollColour = vDollRegion.x + vDollRegion.y + vDollRegion.z + vDollRegion.w > 0.0 ? dollCut(gl_InstanceID, position, vDollNeckP, vDollRegion, dollVertexPick) : dollColour();
-vDollSlot = gl_InstanceID;
+vDollColour = vDollRegion.x + vDollRegion.y + vDollRegion.z + vDollRegion.w > 0.0 ? dollCut(dollSlot, position, vDollNeckP, vDollRegion, dollVertexPick) : dollColour();
+vDollSlot = dollSlot;
 vDollOwn = dollOwn;
 vDollWord = word;
 vDollHidden = (int(bones.x + 0.5) <= ${VIEW_HIDDEN_LAST_PART} ? 1.0 - bones.z : 0.0) + (int(bones.y + 0.5) <= ${VIEW_HIDDEN_LAST_PART} ? bones.z : 0.0);

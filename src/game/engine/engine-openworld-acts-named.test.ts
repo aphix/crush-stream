@@ -45,7 +45,8 @@ function rig() {
       breakOut: () => {},
     },
     {
-      punch: () => {},
+      punch: () => false,
+      feelBlow: () => false,
       shoot: (_actor, ray, _gun, range) => (shots.push(Object.assign(new LookRay(), ray)), ranges.push(range), 7),
       meet: () => 0,
       wallBetween: (_ax, _ay, az, _bx, _by, bz) => wallZ.some((wall) => (az - wall) * (bz - wall) < 0),
@@ -276,7 +277,8 @@ function cornerRig(guest: boolean, wallX: number | null, clearFromMuzzle: number
       breakOut: () => {},
     },
     {
-      punch: () => {},
+      punch: () => false,
+      feelBlow: () => false,
       shoot: () => 0,
       // The camera's line meets her and names her; the muzzle's line goes `clearFromMuzzle` m before it meets anything.
       meet: (_actor, ray, range, named) => {
