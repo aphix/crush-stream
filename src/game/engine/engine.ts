@@ -2743,6 +2743,7 @@ export class CrashEngine extends EngineGarage {
       const live = !this.net.client && reelDt === null;
       // A frame the pacer cut moved the cars less than its own time: while somebody thrown flies among them the dummies' world goes no further than they did. With nobody thrown it keeps the frame's, so a player on foot walks at his own pace.
       this.ragdolls.update(live && this.ragdolls.thrownMoving ? this.pace.drawn : simDt, cars, live, sandbox, this.barrierUp ? this.barrier.group : null);
+      this.onFoot.interact.follow(wallDt);
       lapPart(PART.ragdoll);
       for (let i = 0; i < cars.length; i++) {
         const car = cars[i]!;
