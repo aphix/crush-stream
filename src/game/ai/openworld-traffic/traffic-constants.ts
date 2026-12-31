@@ -3,14 +3,14 @@ import type { CarStyleId } from "../../vehicle/car-variants.ts";
 /** The bodies of everyday traffic and of the cars at the kerb: sedan, hatchback, wagon (the SUV class) and pickup; never a coupe (the muscle class) or a monster truck. Patrol cars are police bodies apart from this. */
 export const EVERYDAY_BODIES: readonly CarStyleId[] = ["sedan", "hatchback", "wagon", "pickup"];
 
-/** Cars that drive the open world's streets (the pool, past the seated cars): desktop 15, phone 6. */
-export const MOVER_CARS = { desktop: 15, phone: 6 } as const;
+/** Cars that drive the open world's streets (the pool, past the seated cars): desktop 16, phone 6. */
+export const MOVER_CARS = { desktop: 16, phone: 6 } as const;
 /** Of the mover cars, the last of these are police cruisers (a light bar), leased only to patrols. */
 export const PATROL_CARS = { desktop: 5, phone: 1 } as const;
 /** Of the mover cars, just before the patrol cruisers: ambulances (a white pickup under an ambulance's body, `ServiceShells`), leased only to a call. */
 export const AMBULANCE_CARS = { desktop: 1, phone: 1 } as const;
-/** Of the mover cars, just before the ambulances: the city's own (pickups with another body on), leased only as the bus, the rubbish truck (by night the street sweeper) and the garage's tow truck; a phone's one is each in turn, but no sweeper. */
-export const SERVICE_CARS = { desktop: 3, phone: 1 } as const;
+/** Of the mover cars, just before the ambulances: the city's own (pickups with another body on), leased only as the bus, the rubbish truck, the garage's tow truck and whichever of the ice cream truck and the street sweeper is out; a phone's one is the first three in turn. */
+export const SERVICE_CARS = { desktop: 4, phone: 1 } as const;
 /** Cars that stand parked as scenery near the players: real cars at the kerb, taken from a second pool that never drives. */
 export const KERB_CARS = { desktop: 10, phone: 4 } as const;
 
@@ -214,12 +214,12 @@ export const RESIDENT_CAR_SEED = 0x51dec4;
 export const AMBULANCE_COLOUR = 0xf4f4f2;
 /** With a car on its hook, as heavy as itself, the tow truck takes a bend at this share of others' speed: faster, the load pulls it off its line. */
 export const HAUL_CORNER_SCALE = 0.4;
-/** The street sweeper goes round at this speed (m/s), 25 km/h, and takes its bends as the tow truck does with a load. */
+/** The street sweeper and the ice cream truck go round at this speed (m/s), 25 km/h, and take their bends as the tow truck does with a load. */
 export const SWEEP_SPEED = 7;
 /** The garage's tow truck's paint (sRGB): its sign's blue. */
 export const TOW_TRUCK_COLOUR = 0x1f4f8f;
-/** The services' paints (sRGB), by `SERVICE`: the bus white, the rubbish truck a municipal green, the street sweeper the city's yellow. */
-export const SERVICE_COLOURS = [0xe9ecef, 0x2f6b46, 0xe0a81c] as const;
+/** The services' paints (sRGB), by `SERVICE`: the bus white, the rubbish truck a municipal green, the street sweeper the city's yellow, the ice cream truck a pale pink. */
+export const SERVICE_COLOURS = [0xe9ecef, 0x2f6b46, 0xe0a81c, 0xf2b6c1] as const;
 /** Crowd seconds an ambulance stays at the scene with its lights on before it drives off. */
 export const AMBULANCE_LOAD_SECONDS = 18;
 /** It waits for its crew, out on a long way with somebody, for this long (crowd seconds) at most. */

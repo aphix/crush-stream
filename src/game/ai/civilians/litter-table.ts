@@ -2,7 +2,7 @@
 export const LITTER = { cup: 0, can: 1, bottle: 2, takeaway: 3, paper: 4, mess: 5, soda: 6, slice: 7, sandwich: 8, burger: 9, fries: 10, hotDog: 11, bagel: 12, groceries: 13, wrapper: 14 } as const;
 export const LITTER_COUNT = Object.keys(LITTER).length;
 /** The city's own vehicles, as `LitterTable.ints` starts with them: the crowd tick each is out of service until. */
-export const SERVICE = { bus: 0, truck: 1, sweeper: 2 } as const;
+export const SERVICE = { bus: 0, truck: 1, sweeper: 2, iceCream: 3 } as const;
 export const SERVICE_COUNT = Object.keys(SERVICE).length;
 
 /** Most pieces lying in the city at once: one more, and the oldest goes. Tuned by feel: a street has a few, not a carpet. */

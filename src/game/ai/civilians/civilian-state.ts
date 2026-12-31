@@ -127,6 +127,8 @@ export class CityState {
   transit: CityTransit | null = null;
   /** The engine's: the crowd second the bus was last seen standing at each stop, so nobody is drawn getting on one that has not come. Null in the brain, whose bus is on time. */
   busSeen: Float64Array | null = null;
+  /** As `busSeen`, for the ice cream truck: nobody is served by one that is not there. */
+  iceSeen: Float64Array | null = null;
   readonly litter: LitterTable;
   readonly dogs: DogTable;
   readonly rumors = new RumorTable();

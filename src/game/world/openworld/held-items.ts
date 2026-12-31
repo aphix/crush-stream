@@ -92,6 +92,8 @@ const HELD_ITEMS = {
   // A broom's handle, for stickball.
   stick: { ...CLUB, name: "Stickball bat" },
   golfClub: { ...CLUB, name: "Golf club" },
+  // Eaten to the last bite: it leaves nothing.
+  cone: { ...DRINK, name: "Ice cream", ...against(0.022), use: "eat", uses: 5, throwSpeed: 9, litter: null },
 } as const satisfies Readonly<Record<string, HeldItem>>;
 
 type HeldName = keyof typeof HELD_ITEMS;
