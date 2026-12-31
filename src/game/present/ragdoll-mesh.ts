@@ -5,7 +5,7 @@ import { PARTS, PERSON, type Rig } from "./ragdoll-body.ts";
 import { rigOfLook } from "./ragdoll-rigs.ts";
 import { applySpray, BARE_SPRAY, sprayUniforms, type SprayBitmap } from "./spray.ts";
 import { PERSON_SPRAY } from "../match/look-data.ts";
-import { BODY_REACH_M, BARE, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, HEAD, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, ROOM_LANE, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, SITE, SITES, skinPoint, SLOT_AT, TIED, WHISKERS } from "./dummy-rig.ts";
+import { BODY_REACH_M, BARE, blendsTorsoAndArm, bonePoint, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, HEAD, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, ROOM_LANE, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, SITE, SITES, skinPoint, SLOT_AT, TIED, WHISKERS } from "./dummy-rig.ts";
 import { hash16 } from "./civilian-gaze-constants.ts";
 import type { FadeDoors } from "./fade-doors.ts";
 import { dressRow } from "./dummy-dress.ts";
@@ -610,11 +610,11 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     const closed = this.rows[(s * ROW_TEXELS + CLOSED_AT) * 4 + 3]!;
     if (closed > 0 && (bones[i * VEC4 + 2]! < 0.5 ? bones[i * VEC4]! : bones[i * VEC4 + 1]!) === HOLDING) closeHand(_o, flags, closed, this.rows[(s * ROW_TEXELS + LEAN_OUT_AT) * 4 + 3]!, this.rows[(s * ROW_TEXELS + LEAN_UP_AT) * 4 + 3]!);
     _sway.set(0, 0, 0);
-    addSway(this.rows, s, 0, kinds[i * VEC4 + 2]!, _o, _sway);
-    addSway(this.rows, s, 1, kinds[i * VEC4 + 3]!, _o, _sway);
-    skinPoint(this.rows, s, bones[i * VEC4]!, bones[i * VEC4 + 1]!, bones[i * VEC4 + 2]!, _o, out);
+    addSway(this.rows, s, 0, kinds, i * VEC4 + 2, _o, _sway);
+    addSway(this.rows, s, 1, kinds, i * VEC4 + 2, _o, _sway);
+    skinPoint(this.rows, s, bones, i * VEC4, _o, out);
     out.add(_sway.applyQuaternion(_q.fromArray(this.rows, s * ROW_TEXELS * 4 + 4)));
-    layHair(this.rows, s, kinds[i * VEC4 + 2]!, _o, out);
+    layHair(this.rows, s, kinds, i * VEC4 + 2, _o, out);
     return true;
   }
 
@@ -716,8 +716,8 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     const { a, b, centre, radius, sways, hit } = groups;
     for (let g = 0; g < hit.length; g++) {
       _o.fromArray(centre, 3 * g);
-      skinPoint(this.rows, s, a[g]!, a[g]!, 0, _o, _va);
-      skinPoint(this.rows, s, b[g]!, b[g]!, 0, _o, _vb);
+      bonePoint(this.rows, s, a[g]!, _o, _va);
+      bonePoint(this.rows, s, b[g]!, _o, _vb);
       let swayed = 0;
       for (let site = 0; site < SITES; site++) if (sways[g * SITES + site]! > 0) swayed += sways[g * SITES + site]! * _sway.fromArray(this.rows, (s * ROW_TEXELS + ORBS_AT + site) * 4).length();
       const reach = radius[g]! + SWAY_MOST * swayed + LAID_MOST * sways[g * SITES + SITE.HAIR]! + PICK_SLACK;
