@@ -108,7 +108,7 @@ export class FootLocks {
     this.drift.fill(0);
   }
 
-  /** A foot is held where it came down, which a get-up, a landing or a wall may have far from where the gait meant it: parked, the gait is told, or he would stand for good in half a stride. */
+  /** A foot is held where it came down, which a get-up, a landing or a wall may have far from where the gait meant it: parked with nowhere to go, the gait is told, or he would stand for good in half a stride. */
   tell(gait: Gait): void {
     for (let f = 0; f < 2; f++) if (this.grip[f] === 1 && gait.pivot[f] === HEEL && this.pivots[f] === HEEL) gait.standsAt(f, this.held[f * 2]!, this.held[f * 2 + 1]!);
   }

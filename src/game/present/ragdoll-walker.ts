@@ -1031,7 +1031,7 @@ export class Walker {
     const fresh = hypot2(this.off[0]!, this.off[1]!) / dt >= hypot2(this.keptOff[0]!, this.keptOff[1]!) * fades;
     for (let i = 0; i < 2; i++) this.keptOff[i] = fresh ? this.off[i]! / dt : this.keptOff[i]! * fades;
     this.faces.limit(this.gait);
-    if (this.gait.standing) this.feet.tell(this.gait);
+    if (this.gait.standing && !this.loco.asked) this.feet.tell(this.gait);
     this.gait.update(dt, this.loco, this.groundAt, doll.cur, 3);
     this.heldArm();
     this.punchArm(dt);
