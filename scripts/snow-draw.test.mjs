@@ -33,10 +33,11 @@ afterEach(() => {
 /**
  * A ground of `id` round (x, z) under `snow` of snow, seen from straight above or (`eye`) from beside, a shoe's print and a tyre's strip pressed in it when `pressed`: its pixels.
  * `pool`: the ground is black and in the dark, and a lamp's pool of this material lies on it, its middle 1.5 m toward -x.
+ * `round`: the x the marks' windows are round; `along`: instead of the print and the strip across the picture, a tyre's strip runs through it along x.
  * `course`: whose roads they are; `bare`: the ground's own colour; `stands`: the ground is a car's paint, its glass or a stoop's stone, and the snow what stands on it, in `carried` by its vertices. `cracks`: the ground's own occlusion map, under a sky alone. `behind`: the colour of what is seen through it.
  * Red light comes from +x, green from +z, blue from above: a pixel's colour is the snow's normal there, and its brightness what the height does to the light.
  */
-function drawn({ renderer, gl, frame }, { id = MAT.CONCRETE, x = 5, z = 5, snow = 1, relief = 1, pressed = true, eye = [0, 6, 0], pool = null, cracks = null, prints = [SHOE_PRINT], course = OPENWORLD_ID, bare = 0x223322, stands = null, carried = false, behind = null }) {
+function drawn({ renderer, gl, frame }, { id = MAT.CONCRETE, x = 5, z = 5, snow = 1, relief = 1, pressed = true, eye = [0, 6, 0], pool = null, cracks = null, prints = [SHOE_PRINT], course = OPENWORLD_ID, bare = 0x223322, stands = null, carried = false, behind = null, round = x, along = false }) {
   layRoadSnow(course);
   MATERIAL_SNOW.value = snow;
   SNOW_RELIEF.value = relief;
@@ -72,8 +73,11 @@ function drawn({ renderer, gl, frame }, { id = MAT.CONCRETE, x = 5, z = 5, snow 
   const marks = new SkidMarks(1);
   marks.setResolution(256);
   marks.setBounds(-200, -200, 200, 200);
-  marks.flush(renderer, 0.001, x, z);
-  if (pressed) {
+  marks.flush(renderer, 0.001, round, z);
+  if (along) {
+    marks["fine"].roll(0, x - 1.5, z, x + 1.5, z, true, 1);
+    marks["queue"](1, x - 1.5, z, x + 1.5, z, 0.24, 3, 1);
+  } else if (pressed) {
     for (const [kind, px, pz, wide, long, deep] of prints) {
       FOOTPRINT.set([x + px, z + pz, 0.6, 0.8, wide, long, deep, 1]);
       marks["fine"].print(kind);
@@ -83,7 +87,7 @@ function drawn({ renderer, gl, frame }, { id = MAT.CONCRETE, x = 5, z = 5, snow 
   }
   for (let f = 0; f < 5; f++) {
     frame();
-    marks.flush(renderer, 0.001, x, z);
+    marks.flush(renderer, 0.001, round, z);
     renderer.render(scene, camera);
   }
   const pixels = new Uint8Array(4 * SIDE * SIDE);
@@ -91,6 +95,35 @@ function drawn({ renderer, gl, frame }, { id = MAT.CONCRETE, x = 5, z = 5, snow 
   gl.readPixels(0, 0, SIDE, SIDE, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
   marks.dispose();
   return pixels;
+}
+
+/** The fine window's texels round (5, 5) after 40 fades of falling snow on what was pressed there; the window was round x `away` for most of them. */
+async function fineTexels({ renderer, frame }, away) {
+  MATERIAL_SNOW.value = 1;
+  MATERIAL_SNOW.falls = true;
+  SNOW_RELIEF.value = 1;
+  const marks = new SkidMarks(1);
+  marks.setResolution(256);
+  marks.setBounds(-200, -200, 200, 200);
+  const flush = (seconds, x) => {
+    frame();
+    marks.flush(renderer, seconds, x, 5);
+  };
+  flush(0.001, 5);
+  for (const [kind, px, pz, wide, long, deep] of PRINTS) {
+    FOOTPRINT.set([5 + px, 5 + pz, 0.6, 0.8, wide, long, deep, 1]);
+    marks["fine"].print(kind);
+  }
+  marks["fine"].roll(0, 5.2, 4, 5.6, 6, true, 1);
+  marks["queue"](1, 4.5, 4.8, 4.65, 5, 0.2, 3, 1);
+  for (let fade = 0; fade < 40; fade++) flush(1, fade > 4 && fade < 30 ? away : 5);
+  const { rt } = marks["fine"];
+  const size = rt.width;
+  const read = new Uint8Array(4 * size * size);
+  const texels = renderer.isWebGLRenderer ? (renderer.readRenderTargetPixels(rt, 0, 0, size, size, read), read) : await renderer.readRenderTargetPixelsAsync(rt, 0, 0, size, size);
+  marks.dispose();
+  MATERIAL_SNOW.falls = false;
+  return texels;
 }
 
 /** What snow stands on, by its colour. */
@@ -128,6 +161,23 @@ const VIEWS = {
 };
 
 describe("given snow, a shoe's print and a tyre's strip in it", () => {
+  it("when a tyre's track runs out of the fine map's window, then no line shows at its edge: two columns of the picture there are as alike as in the wide map alone, and the tread is sharp inside", () => {
+    // High's window round x 5.12 ends at 15.36: the picture's middle, or 2.5 m further out, or as far inside.
+    const at = (x) => ({ x, round: 5.12, along: true });
+    for (const [half, renderer] of Object.entries(halves)) {
+      /** The mean difference (of 255) between the columns either side of column `column`, over the track. */
+      const step = (pixels, column) => {
+        let sum = 0;
+        for (let row = 65; row < 95; row++) for (let colour = 0; colour < 3; colour++) sum += Math.abs(pixels[4 * (row * SIDE + column - 1) + colour] - pixels[4 * (row * SIDE + column) + colour]);
+        return sum / 90;
+      };
+      const roughest = (pixels) => Math.max(...Array.from({ length: SIDE - 20 }, (_, column) => step(pixels, column + 10)));
+      const [inside, edge, outside] = [12.86, 15.36, 17.86].map((x) => drawn(renderer, at(x)));
+      expect(roughest(inside), `${half}: control, the tread's own steps inside`).toBeGreaterThan(8);
+      expect(step(edge, SIDE / 2), `${half}: the step at the edge`).toBeLessThan(Math.max(3, 1.5 * roughest(outside)));
+    }
+  });
+
   // mutation: sed -i 's/      this.size\[at + 2\] = f\[FP.deep\]!;/      this.size[at + 2] = 1;/' src/game/present/snow-tracks.ts
   // mutation: sed -i 's/vec4(print \* vSize.z, 1.0, 0.0)/vec4(print, 1.0, 0.0)/' src/game/present/snow-tracks.ts
   it("when a limb lies half sunk in both, then its hollow is another than one pressed to the ground", () => {
@@ -200,6 +250,23 @@ describe("given snow, a shoe's print and a tyre's strip in it", () => {
     for (const [half, renderer] of Object.entries(halves)) {
       expect(spread(drawn(renderer, { pressed: false })), `${half}: red less green from side to side, with relief`).toBeGreaterThan(80);
       expect(spread(drawn(renderer, { pressed: false, relief: 0 })), `${half}: and without`).toBeLessThan(20);
+    }
+  });
+});
+
+describe("given prints, a paw, a limb and a strip in falling snow", () => {
+  it("when the camera's window leaves them for a while, or its edge runs through them, and it comes back, then the fine map holds them texel for texel as if it had stayed", async () => {
+    for (const [half, renderer] of Object.entries(halves)) {
+      const stayed = await fineTexels(renderer, 5);
+      let pressed = 0;
+      for (let at = 0; at < stayed.length; at += 4) if (stayed[at] > 100) pressed++;
+      expect(pressed, `${half}: control, texels pressed deep`).toBeGreaterThan(500);
+      for (const away of [15, 40]) {
+        const returned = await fineTexels(renderer, away);
+        let others = 0;
+        for (let at = 0; at < stayed.length; at++) if (Math.abs(stayed[at] - returned[at]) > 1) others++;
+        expect(others, `${half}, the window round ${away} m: texels that differ`).toBe(0);
+      }
     }
   });
 });
