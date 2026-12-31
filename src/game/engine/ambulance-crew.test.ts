@@ -225,7 +225,8 @@ describe("given a crew one of whom a rope holds", () => {
     const at = { x: poses.x[victim]!, z: poses.z[victim]!, high: poses.surfaceY[victim]! };
     expect(at.high, "set down (m)").toBeLessThan(high - 0.2);
     for (let frame = 0; frame < 10 / FRAME_SECONDS; frame++) stage.step(AMBULANCE.loading);
-    expect([poses.x[victim], poses.z[victim], poses.shown[victim], poses.lying[victim]], "she lies there, seen").toEqual([at.x, at.z, 1, 1]);
+    expect(hypot2(poses.x[victim]! - at.x, poses.z[victim]! - at.z), "how far she has gone from there (m)").toBe(0);
+    expect([poses.shown[victim], poses.lying[victim]], "she lies there, seen").toEqual([1, 1]);
     const took = load(stage, () => {});
     expect(stage.crew.isOut(), "they are in").toBe(false);
     expect(took, "how long until they were, without him (s)").toBeLessThan(75);
