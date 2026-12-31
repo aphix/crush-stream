@@ -361,7 +361,9 @@ describe("given a grown-up out with a child, and somebody who comes the other wa
     return { moved, nearest };
   }
 
-  // mutation: sed -i '/^    this.moveTogether(separation.brainX/d' src/game/ai/civilians/civilian-crowd.ts
+  it("when nobody else is near, then the two are drawn where they walk: neither pushes the other off its way", () => {
+    expect(handInHand(outTogether(6, ACROSS_THE_STREET)).moved, "how far the child was moved (m)").toBeLessThan(0.05);
+  });
   it("when he brushes past the child, then the two go round him together: neither is drawn a hand's breadth off the other's side", () => {
     // Laterals are to each one's own right hand: his, seen from theirs, has the other sign.
     const { moved, apart } = handInHand(outTogether(6, -0.75));

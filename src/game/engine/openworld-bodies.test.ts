@@ -877,6 +877,19 @@ describe("given the hook taking a civilian wherever she is drawn, 30 m from the 
     expect(made.kept, "kept on the cable").toBe(true);
   }
 
+  it("when she wipes or rubs her forehead as she walks, then the crowd draws her with the gesture, and she has a body again after it", () => {
+    const { poses, bodies, run } = world();
+    walker(poses, 0, 2, 0);
+    run(SETTLE_STEPS);
+    const held = [bodies.held[0]];
+    for (const activity of [ACTIVITY.wipeSweat, ACTIVITY.none]) {
+      poses.activity[0] = activity;
+      run(SETTLE_STEPS);
+      held.push(bodies.held[0]);
+    }
+    expect(held.join(), "before, while and after").toBe("1,0,1");
+  });
+
   it("when she buys at a counter indoors, then a body is stood at her drawn feet and the cable keeps it", () => {
     expectBodyAtHerFeet(hooked(ACTIVITY.buy, 0.9, [HOUSE]));
   });

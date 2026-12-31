@@ -40,6 +40,7 @@ import { isDogWaiting } from "../ai/civilians/society-dog-walks.ts";
 import { radioRole } from "../ai/civilians/feed-signs.ts";
 import { isMourning } from "../ai/civilians/society-family.ts";
 import { shiftStartOf } from "../ai/civilians/society-hours.ts";
+import { isEveningIn } from "../ai/civilians/society-nights-in.ts";
 import { goesForIceCream } from "../ai/civilians/ice-cream-line.ts";
 import { isOnWhim, optionName, optionText } from "../ai/civilians/society-ideas.ts";
 import { showWords, sideOf } from "../ai/civilians/society-radio.ts";
@@ -306,6 +307,7 @@ function verdictOf({ state, resident, tick: now }: Subject, options: readonly We
     const best = options[0]!;
     const from = intAt(state, resident, RESIDENT_INT.fromPlace);
     const tick = lastDecisionTick(state, resident);
+    if (isEveningIn(state, resident, tick)) return "Their evening in together: home for it";
     if (isTooLateFor(state, resident, tick, from, best.place, best.purpose)) return `${optionName(best)} won, but it was too late for it: home before bedtime`;
     if (tick >= homeLeaveTick(state, resident, from, tick, tick)) return "Bedtime";
     if (isDogWaiting(state, intAt(state, resident, RESIDENT_INT.home), tick)) return "The dog has been in for hours: home to it";

@@ -7,6 +7,7 @@ import { isTee, PLAYERS_TEE, RANGE_HOST } from "../../world/openworld/roof-range
 import { ROOF_SPOT_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { ADULT_AGE } from "./civilian-ages.ts";
+import { PLACE_NAMES } from "./civilian-cast.ts";
 import { dayOf } from "./civilian-clock.ts";
 import { DECISION_HZ, NO_SEAT, PURPOSE, RESIDENT_INT } from "./civilian-constants.ts";
 import { CivilianCrowd } from "./civilian-crowd.ts";
@@ -18,7 +19,8 @@ import { intAt } from "./society.test-util.ts";
 import { createCityState } from "./society.ts";
 
 const map = buildOpenWorldMap(layOutLots());
-const { roofSpots } = map.places.at(-1)!;
+const range = map.places.findIndex(({ name }) => name === PLACE_NAMES.range);
+const { roofSpots } = map.places[range]!;
 /** A game day in crowd seconds, and how often it is looked at. */
 const DAY = 1440;
 const EVERY = 0.5;
@@ -68,7 +70,6 @@ describe("given a day on the driving range over the park", () => {
 
   it("when four guests come, then one gets the guests' mat, the next two watch and there is no room for the fourth; with whoever runs it there it is full, though the players' mat is empty", () => {
     const state = createCityState(5, map, 150);
-    const range = map.places.length - 1;
     const guests = Array.from({ length: state.capacity }, (_, resident) => resident).filter((resident) => intAt(state, resident, RESIDENT_INT.alive) === 1 && intAt(state, resident, RESIDENT_INT.seat) === NO_SEAT).slice(0, 5);
     const got = guests.map((resident) => (claimSpot(state, resident, range, PURPOSE.golfGuest) ? intAt(state, resident, RESIDENT_INT.seat) : NO_SEAT));
     expect(got[0], "the mat").toBe(1);

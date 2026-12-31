@@ -18,7 +18,7 @@ type MapProps = { city: CityHud; engine: HudProps["engine"] };
 type PerPlayer = RefObject<Map<number, HTMLElement>>;
 
 function Heading({ children }: { children: ReactNode }) {
-  return <h3 className="hud-label mt-3 first:mt-0">{children}</h3>;
+  return <h3 className="hud-label mt-3 text-xs first:mt-0">{children}</h3>;
 }
 
 /** Names and icons for all that is on the map. The headings of the players are written by the frame (`headings`). */
@@ -87,7 +87,7 @@ function MapPlace({ plan, marker, picked, named, onPoint, onPick }: { plan: City
         type="button"
         aria-label={`${marker.name}: ${marker.note}`}
         aria-pressed={picked}
-        className={cn("block rounded-full pointer-coarse:p-2", marker.open || picked || named ? undefined : "opacity-45")}
+        className={cn("block rounded-full pointer-coarse:p-1", marker.open || picked || named ? undefined : "opacity-45")}
         onPointerEnter={() => onPoint(marker.id)}
         onPointerLeave={() => onPoint(null)}
         onClick={() => onPick(marker.id)}
@@ -99,19 +99,24 @@ function MapPlace({ plan, marker, picked, named, onPoint, onPick }: { plan: City
   );
 }
 
-/** The streets' names, each on its street at the map's edge. */
+/** The streets' names, each on its street: those that run east at the map's edge, the avenues' beside the first row of blocks, clear of the northmost street's name and of the button in the corner. */
 function StreetNames({ plan }: { plan: CityPlan }) {
   const { avenues, streets, west, north } = plan;
+  // The sheet begins half a street north of the first street's middle; the blocks begin as far south of it.
+  const blocksFrom = 2 * streets[0]!.at - north;
   const name = "pointer-events-none absolute whitespace-nowrap text-[max(12px,0.8em)] leading-none text-fg/70";
   return (
     <>
-      {avenues.map(({ name: street, at }) => (
-        <span key={street} className={cn(name, "-translate-x-1/2 pt-1 [writing-mode:vertical-rl]")} style={onPlan(plan, at, north)}>
-          {street}
-        </span>
-      ))}
+      {avenues.map(({ name: street, at }) => {
+        const { left, top } = onPlan(plan, at, blocksFrom);
+        return (
+          <span key={street} className={cn(name, "-translate-x-1/2 [writing-mode:vertical-rl]")} style={{ left, top: `max(${top}, 3.25rem)` }}>
+            {street}
+          </span>
+        );
+      })}
       {streets.map(({ name: street, at }) => (
-        <span key={street} className={cn(name, "-translate-y-1/2 pl-[2.4em]")} style={onPlan(plan, west, at)}>
+        <span key={street} className={cn(name, "-translate-y-1/2 pl-0.5")} style={onPlan(plan, west, at)}>
           {street}
         </span>
       ))}
@@ -159,7 +164,7 @@ export function CityFullMap({ city, engine }: MapProps) {
       <section
         role="dialog"
         aria-label="Map of the city"
-        className="hud-sheet-in relative flex max-h-[calc(100dvh-0.5rem)] gap-3 rounded-xl bg-surface/95 p-3 font-display text-fg shadow-[var(--shadow-border)] [--legend:clamp(10.5rem,16vw,18rem)] portrait:flex-col-reverse"
+        className="hud-sheet-in relative flex max-h-[calc(100dvh-0.5rem)] gap-3 rounded-xl bg-surface p-3 font-display text-fg shadow-[var(--shadow-border)] [--legend:clamp(10.5rem,16vw,18rem)] portrait:flex-col-reverse"
         style={{ "--shape": width / depth } as CSSProperties}
       >
         <div className="flex min-h-0 flex-col gap-2 landscape:max-h-[calc(100dvh-2rem)]">
@@ -173,10 +178,11 @@ export function CityFullMap({ city, engine }: MapProps) {
             <MapPlace key={marker.id} plan={city.plan} marker={marker} picked={marker.id === city.selected} named={marker.id === named} onPoint={setPointed} onPick={pick} />
           ))}
           <Players players={city.players} arrows={arrows} />
-          <Button variant="ghost" className="absolute right-1 top-1 z-40 size-11 bg-surface/80 px-0" aria-label="Close the map" onClick={close}>
-            <X />
-          </Button>
         </div>
+        {/* In the sheet's corner, not the map's: on a phone it would lie on the place in the town's corner. */}
+        <Button variant="ghost" className="absolute right-0 top-0 z-40 size-11 px-0" aria-label="Close the map" onClick={close}>
+          <X />
+        </Button>
       </section>
     </div>
   );

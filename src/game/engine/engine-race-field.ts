@@ -52,7 +52,7 @@ import type { FreeDrivers } from "../ai/openworld-traffic/openworld-traffic.ts";
 import { type RoadSpot, roadSpotNear, solidNear } from "../world/road-spot.ts";
 import { carGap, punchGap } from "../ai/civilians/civilian-contact.ts";
 import type { LookRay } from "../ai/civilians/civilian-look.ts";
-import { PREFABS } from "../world/catalog.ts";
+import { type PrefabId, PREFABS } from "../world/catalog.ts";
 import type { Blow } from "../world/openworld/held-items.ts";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 
@@ -962,6 +962,15 @@ export abstract class RaceField {
     for (let k = 0; k < this.colliders.length; k++) if (this.colliders[k]!.index === index) this.solids.standPrism(this.walls.length + k, stands);
   }
 
+  /** Whether a prop of kind `prefab` stands on its spot within `reach` m of (x, z): there, and not knocked over. From the course's end, where the things of the block party are. */
+  hasStanding(prefab: PrefabId, x: number, z: number, reach: number): boolean {
+    for (let i = this.placed.length - 1; i >= 0; i--) {
+      const prop = this.placed[i]!;
+      if (prop.prefab === prefab && this.knocked[i] === 0 && hypot2(prop.x - x, prop.z - z) <= reach) return true;
+    }
+    return false;
+  }
+
   /** Whether car contact has knocked placed prop `i` off its spot. */
   propKnocked(i: number): boolean {
     return this.knocked[i] === 1;
@@ -1077,7 +1086,7 @@ export abstract class RaceField {
   private readonly nearSpot: RoadSpot = { x: 0, z: 0, y: 0, yaw: 0 };
 
   /** Whether a car but `id` (drawn, not blown away) stands within `CAR_GAP` m of (`x`, `z`): a car put there would be in it. */
-  private carNear(id: number, x: number, z: number, gap = CAR_GAP): boolean {
+  carNear(id: number, x: number, z: number, gap = CAR_GAP): boolean {
     const cars = this.host.live();
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i]!;
