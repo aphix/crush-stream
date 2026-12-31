@@ -10,7 +10,7 @@ import type { ChaseHud, FootHud } from "../hud/hud-store.ts";
 import { hasMind } from "../hud/mind-readers.ts";
 import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
 import { dressesForCold } from "../ai/civilians/winter-wear.ts";
-import { COMPANY_LINE, companyOf, LIMP, type Nerve, nerveOf } from "../ai/civilians/driver-nerve.ts";
+import { COMPANY, COMPANY_LINE, companyOf, LIMP, type Nerve, nerveOf } from "../ai/civilians/driver-nerve.ts";
 import { copDriver } from "../vehicle/ejection.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
@@ -100,7 +100,7 @@ import { BODY_COUNT, copyLook, OpenWorldBodies, type BodyHost } from "./openworl
 import { litterSubject } from "../ai/civilians/civilian-events.ts";
 import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS } from "../ai/civilians/civilian-constants.ts";
 import { NO_FLOOR } from "../world/ground.ts";
-import { LITTER, PIECE, PIECE_INTS, SERVICE } from "../ai/civilians/litter-table.ts";
+import { LITTER, PIECE, PIECE_INTS, SERVICE, SERVICE_COUNT } from "../ai/civilians/litter-table.ts";
 import { sweptWay } from "../ai/civilians/city-transit.ts";
 import { animalPoses, animalRow } from "../ai/civilians/dog-spot.ts";
 import { handFedSubject } from "../ai/civilians/society-dogs.ts";
@@ -1316,12 +1316,20 @@ export class OpenWorldDirector {
     nerveOf(this.crowd.state, this.people.occupantAt(id, SEAT_DRIVER), copDriver(car) || this.traffic?.isOnDuty(id) === true, out);
   }
 
-  /** What the driver of car `id` says to this machine's player, who has sat down beside him (`threat`: see `companyOf`); null for one the city has no name for. */
+  /** Whether car `id` is one of the city's own out at work, whose crew takes who asks. A guest knows them by what they wear. */
+  private isCrewed(id: number): boolean {
+    if (this.traffic !== null) return this.traffic.isOnDuty(id);
+    const service = this.serviceCars.wears[id] ?? -1;
+    return (service >= 0 && service < SERVICE_COUNT) || id === this.stages.body || this.ports.cars()[id]?.style.id === "police";
+  }
+
+  /** What the driver of car `id` says to this machine's player, who has sat down beside him (`threat`: see `companyOf`); null for one the city has no name for. A crew at work goes on with it (`Takeovers.sitsIn`), and says so. */
   companyLine(id: number, threat: boolean): FootHud["said"] {
     const resident = this.people.occupantAt(id, SEAT_DRIVER);
     if (this.crowd === null || resident < 0 || this.shotSeats.stateOf(id, SEAT_DRIVER) === SHOT.slumped) return null;
     const nerve = nerveOf(this.crowd.state, resident, false, { aggression: 0, neuroticism: 0, thrill: 0, strength: 0 });
-    return { name: residentFirstName(this.crowd.state, resident), line: COMPANY_LINE[companyOf(nerve, threat)]! };
+    const company = !threat && this.isCrewed(id) ? COMPANY.drivesOn : companyOf(nerve, threat);
+    return { name: residentFirstName(this.crowd.state, resident), line: COMPANY_LINE[company]! };
   }
 
   /** The city's driver of car `id` drives in `manner` (`MANNER`) for the next `seconds`. */

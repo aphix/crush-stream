@@ -120,7 +120,7 @@ import { carriesWreck } from "../net/car-pose.ts";
 import { CarDamage } from "./car-damage.ts";
 import { trafficPaintCode, trafficPaintOf } from "../ai/openworld-traffic/traffic-look.ts";
 import { TrafficLightArt } from "../present/traffic-lights.ts";
-import { wearCarLook } from "../present/car-look.ts";
+import { nameDoors, wearCarLook } from "../present/car-look.ts";
 import { TrafficDress } from "./traffic-dress.ts";
 import { LitterArt } from "../present/litter-art.ts";
 import { RollerDoor, ServiceShells } from "../present/service-shells.ts";
@@ -1417,9 +1417,9 @@ export class CrashEngine extends EngineGarage {
       makeServices: (litter, isLifted) => {
         const pieces = new LitterArt(litter, isLifted);
         // A second set of the bodies, and a third, are made when that many cars wear the same (one stolen and one at work).
-        const sets: ServiceShells[] = [];
+        const sets: ServiceShells<DeformableCar>[] = [];
         const addSet = (): void => {
-          const shells = new ServiceShells();
+          const shells = new ServiceShells<DeformableCar>(nameDoors);
           applyCarFinish(shells.waiting, finishForTier(this.cine.tier));
           this.scene.add(shells.waiting);
           sets.push(shells);

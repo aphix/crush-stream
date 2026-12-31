@@ -38,6 +38,7 @@ export function sprayFaceAt(point: Rgb, normal: Rgb, min: Rgb, span: Rgb, faces:
 type SprayInputs = {
   map: TextureNode;
   rows: Scalar;
+  window: Vec4;
   min: Rgb;
   span: Rgb;
   faces: readonly Vec4[];
@@ -61,6 +62,7 @@ function sprayInputs(state: SprayState): SprayInputs {
   if (initial === undefined) throw new Error("a spray material without its bitmap");
   const map = texture(initial);
   const rows = uniform(1);
+  const window = uniform(new THREE.Vector4(0, 0, 1, 1));
   const min = uniform(new THREE.Vector3());
   const span = uniform(new THREE.Vector3());
   const faces = Array.from({ length: FACE_SLOTS }, () => uniform(new THREE.Vector4()));
@@ -72,6 +74,7 @@ function sprayInputs(state: SprayState): SprayInputs {
     if (current === undefined) return;
     map.value = narrow(current.sprayMap?.value, isTexture) ?? map.value;
     rows.value = narrow(current.sprayRows?.value, isNumber) ?? rows.value;
+    window.value.copy(narrow(current.sprayWindow?.value, isVector4) ?? window.value);
     min.value.copy(narrow(current.sprayMin?.value, isVector3) ?? min.value);
     span.value.copy(narrow(current.spraySpan?.value, isVector3) ?? span.value);
     const rects = current.sprayFaces?.value;
@@ -82,7 +85,7 @@ function sprayInputs(state: SprayState): SprayInputs {
     }
     if (torn !== null) torn.value.copy(narrow(current.sprayTorn?.value, isVector4) ?? torn.value);
   });
-  return { map, rows, min, span, faces, depth, torn };
+  return { map, rows, window, min, span, faces, depth, torn };
 }
 
 /** Whether the cover over this texel hides the paint (`sprayTexel`'s depth test): under the cover's outermost surface by more than the band, and, for a car, only under a cover it has lost. */
@@ -126,11 +129,12 @@ function sprayTexel(state: SprayState, inputs: SprayInputs): Vec4 {
   // An integer varying is flat in WGSL, so a fragment reads its own instance's slot.
   const row = state.slots === null ? float(0) : floor(texture(state.slots).load(ivec2(SLOT_AT, int(instanceIndex))).w.add(0.5));
   const face = sprayFaceAt(point, normal, inputs.min, inputs.span, inputs.faces);
-  const uv = vec2(face.x, row.add(face.y).div(inputs.rows));
+  const uv = vec2(face.x, row.add(face.y).div(inputs.rows)).sub(inputs.window.xy).div(inputs.window.zw).toVar();
   // Kept in a variable here, outside the branches below: a screen derivative in one is undefined.
   const near = float(1).sub(smoothstep(SPRAY_DROPS.whole, SPRAY_DROPS.gone, max(length(dFdx(point)), length(dFdy(point))))).toVar();
   const sample = mix(inputs.map.sample(uv), select(near.greaterThan(0), sprayDrops(inputs.map, uv), vec4(0)), near);
-  const off = face.x.lessThan(0).or(row.greaterThan(inputs.rows.sub(0.5))).or(hiddenByCover(inputs, face));
+  const past = uv.x.lessThan(0).or(uv.y.lessThan(0)).or(uv.x.greaterThan(1)).or(uv.y.greaterThan(1));
+  const off = face.x.lessThan(0).or(past).or(row.greaterThan(inputs.rows.sub(0.5))).or(hiddenByCover(inputs, face));
   return select(off, vec4(0), sample);
 }
 
