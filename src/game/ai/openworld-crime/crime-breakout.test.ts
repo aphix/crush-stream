@@ -5,7 +5,7 @@ import { playerSubject } from "../civilians/civilian-constants.ts";
 import { CHASE_STEP, RUNG } from "./chase-ladder.ts";
 import { SUBJECT_MODE } from "./case-table.ts";
 import { COP_DAZED_SECONDS, FOOT_COP_COUNT, MAX_PATROL_CARS, ROUND_THE_WRECK_SECONDS, WRECK_STANDS_SECONDS } from "./crime-constants.ts";
-import { harness, NODE_SPACING, runFor, runUntil, STEP_SECONDS, type Harness } from "./crime-fixture.test-util.ts";
+import { harness, NODE_SPACING, playerShoves, runFor, runUntil, STEP_SECONDS, type Harness } from "./crime-fixture.test-util.ts";
 import type { FakeStreet } from "./crime-street.test-util.ts";
 import type { Nerve } from "./offence-source.ts";
 
@@ -145,11 +145,11 @@ describe("given a player on foot, arrested, in his cop's patrol car on its way t
   /** He is in the car `car` of the street's list. */
   function playerAboard(): { run: Harness; car: number } {
     const run = harness([40, 0, 0], { station: true, withCars: true });
-    run.signals.against = true;
     run.scene.setFoot(true, PLAYER_X, 0, 1, 0, 0);
     const street = streetOf(run);
     street.homeCars = 3;
     street.leaseAt = { x: -300, z: 0, yaw: Math.PI / 2 };
+    playerShoves(run);
     untilMode(run, SUBJECT_MODE.conveyed);
     return { run, car: run.scene.foot.table.carOf[0]! - MAX_PATROL_CARS };
   }
