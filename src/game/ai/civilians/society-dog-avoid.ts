@@ -15,7 +15,8 @@ import { arriveLater } from "./society-reactions.ts";
 
 /** She looks out for them if she is as careful as this, and sees them so far (m) off, ahead of her (cosine). */
 const CAREFUL = 0.45;
-const SEES = { least: 7, most: 18 } as const;
+const SEEN_FROM = 7;
+const SEEN_UP_TO = 18;
 const AHEAD = 0.75;
 /** She comes by no corner this near (m) to where they are now. */
 const KEEPS_OFF = 14;
@@ -72,10 +73,10 @@ export function steerClear(state: CityState, dog: number, walker: number, tick: 
   if (traitOf(state, walker, TRAIT.discipline) < CAREFUL) return false;
   // Taken out first: where the others are is read by way of the same scratch.
   const { x, z, dirX, dirZ, from, to, walked } = state.pose;
-  const row = provokerOf(state, dog, tick, SEES.most);
+  const row = provokerOf(state, dog, tick, SEEN_UP_TO);
   if (row < 0 || !bodyAt(state, row, tick, other)) return false;
   const away = hypot2(other.x - x, other.z - z);
-  if (away < SEES.least || (other.x - x) * dirX + (other.z - z) * dirZ < AHEAD * away) return false;
+  if (away < SEEN_FROM || (other.x - x) * dirX + (other.z - z) * dirZ < AHEAD * away) return false;
   const { nodeX, nodeZ } = state.map.graph;
   const door = state.index.doorNode[state.dogs.get(dog, DOG.home)]!;
   const worn = state.fear.slice();
