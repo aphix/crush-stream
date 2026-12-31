@@ -11,6 +11,8 @@ import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 import { ShadowPositionPort } from "./shadow-position.ts";
 import { AIR_ANGULAR, AIR_LINEAR, blendPose, readPose } from "./ragdoll-body.ts";
 import { GroundHold, type GroundTiles } from "./ragdoll-ground.ts";
+import type { DrawnFloor } from "./civilian-pose.ts";
+import { askStreet, LIFTED, POINT } from "./street-lift.ts";
 
 /**
  * A woman driver's purse (cosmetic, like the dummies: `RagdollSystem` owns the world and steps it). When she is thrown
@@ -53,6 +55,18 @@ const ITEMS = [
 /** Gold clasp on the strap's top bar. */
 const CLASP = 0xd4a84b;
 const ITEMS_MAX = ITEMS.length;
+/** Half as thick (m) as the bag and each item is at the least: how high its middle is as it lies. */
+const THIN = [PURSE_H, ...ITEMS.map(({ h }) => h)].map((half) => Math.min(...half));
+
+/** `_p`, the middle of what is `thin` m thick each way, up on the street as drawn. */
+function standOnStreet(thin: number, floor: DrawnFloor): void {
+  POINT[0] = _p.x;
+  POINT[1] = _p.y - thin;
+  POINT[2] = _p.z;
+  POINT[LIFTED] = 0;
+  askStreet(floor);
+  _p.y += POINT[LIFTED]!;
+}
 /** What each `shapeId` is made of (the bag 0, the strap bars 1, the items from 2), as `[shapeId, material id]` rows for the sound pass; the clasp is a colour on a strap bar, so it has no shape of its own. */
 const SHAPE_MATERIAL: readonly (readonly [number, MaterialId])[] = [
   [0, MAT.PURSE_LEATHER],
@@ -370,12 +384,13 @@ export class Purses {
   }
 
   /** Draws every body `alpha` (0–1) of the way from its pose before the last step to its pose after. */
-  pose(alpha: number): void {
+  pose(alpha: number, floor: DrawnFloor | null = null): void {
     for (let s = 0; s < this.sets; s++) {
       if (!this.on[s]) continue;
       for (let b = 0; b < BODIES; b++) {
         if (!(this.on[s]! & (1 << b))) continue;
         blendPose(this.prev, this.cur, (s * BODIES + b) * 7, alpha, _p, _q);
+        if (floor !== null) standOnStreet(THIN[b]!, floor);
 
         const base = s * PIECES;
         if (b === 0) {

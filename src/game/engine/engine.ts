@@ -36,6 +36,7 @@ import { FX_TIERS } from "../present/engine-post.ts";
 import { SKY_MODES } from "../present/sky-dome.ts";
 import { sceneryShare } from "./scenery-share.ts";
 import { CarFades } from "../present/car-fades.ts";
+import { CarsOnStreet } from "../present/cars-on-street.ts";
 import { PartsOnCurb } from "../present/parts-on-curb.ts";
 import { CarSnow } from "../present/car-snow.ts";
 import { FadeDoors } from "../present/fade-doors.ts";
@@ -449,6 +450,7 @@ export class CrashEngine extends EngineGarage {
     cityHas: (x, z) => this.openWorld.litterAt(x, z, SAME_THING, _lying),
     carUnder: (x, y, z) => this.carUnder(x, y, z),
     carAt: (car) => this.live()[car]?.group.position ?? null,
+    floor: () => this.drawnFloor,
   });
   /** What the other players hold, throw and put down. */
   private readonly remoteHands = new RemoteHands({
@@ -1275,6 +1277,7 @@ export class CrashEngine extends EngineGarage {
       },
       makeServices: (litter, isLifted) => {
         const pieces = new LitterArt(litter, isLifted);
+        pieces.floor = this.drawnFloor;
         // A second set of the bodies, and a third, are made when that many cars wear the same (one stolen and one at work).
         const sets: ServiceShells[] = [];
         const addSet = (): void => {
@@ -1636,6 +1639,7 @@ export class CrashEngine extends EngineGarage {
         this.ragdolls.setCourse(track, placed, art.props, arm);
         art.props?.pressInto(this.cine.marks.props);
         this.drawnFloor = track.id === OPENWORLD_ID ? new DrawnFloor(art.sceneryPlaced, openWorldGeometry(LAYOUT)) : null;
+        if (art.props) art.props.floor = this.drawnFloor;
         return art;
       },
       retireArt: (art) => {
@@ -1739,6 +1743,7 @@ export class CrashEngine extends EngineGarage {
   ]);
   private readonly carFades = new CarFades(this.fadeDoors);
   private readonly partsOnCurb = new PartsOnCurb();
+  private readonly carsOnStreet = new CarsOnStreet();
   private readonly dueIn = (car: number): number => this.race.respawnIn(car);
 
   protected override jumpIn(): number {
@@ -2225,7 +2230,8 @@ export class CrashEngine extends EngineGarage {
 
   /** A shot strikes the dummy in pool slot `slot` at (x, y, z) along the ray, as a showcase click strikes one. */
   private strikeDoll(slot: number, x: number, y: number, z: number, ray: LookRay, speed: number): void {
-    _p.set(x, y, z);
+    // It met him where he is drawn: on a sidewalk that is higher than his body is.
+    _p.set(x, y - this.ragdolls.pickMesh.raised(slot), z);
     _n.set(ray.dirX, ray.dirY, ray.dirZ);
     // A walker is felled as a showcase click fells one; a dummy already limp takes the blow alone.
     if (this.ragdolls.walkers[slot]?.active) this.ragdolls.strikeWalker(slot, _p, _n, speed);
@@ -2352,6 +2358,7 @@ export class CrashEngine extends EngineGarage {
       this.renderer.render(this.scene, this.camera);
       this.partsOnCurb.takeBack();
       this.carFades.takeBack(this.live());
+      this.carsOnStreet.takeBack(this.live());
       this.blend.restore();
     }
   };
@@ -2442,7 +2449,7 @@ export class CrashEngine extends EngineGarage {
       this.view.trauma = Math.max(0, this.view.trauma - wallDt * SHAKE_DECAY_PER_S);
       if (this.barrierUp) this.barrier.step(simDt);
       const fxDt = simDt;
-      this.debris.floor = this.glassDots.floor = this.showOpenWorld ? this.drawnFloor : null;
+      this.debris.floor = this.glassDots.floor = this.ragdolls.drawnFloor = this.showOpenWorld ? this.drawnFloor : null;
       // The bits land on the ground and the cars' tops of the world this frame stepped, the replay's while a clip plays (`landOn`).
       armTops(this.highlights.surfaces ?? this.world.surfaces);
       lapPart(PART.rest);
@@ -2540,6 +2547,7 @@ export class CrashEngine extends EngineGarage {
     const simRate = stepping ? this.clock.timeScale * this.cine.timeWarp : 0;
     this.view.drive.land.rate = simRate;
     FIGURE_TIME.walk = stepping ? FIGURE_TIME.scale : 0;
+    this.standCars(stepping ? simDt : 0);
     this.updateCamera(wallDt);
     // Shaped for the camera this frame is drawn with, paused too.
     this.sparks.face(this.camera);
@@ -2575,6 +2583,8 @@ export class CrashEngine extends EngineGarage {
     this.lampLights.reach = this.showOpenWorld ? STREET_REACH : HEAD.distance;
     this.showcase?.art.setNight(this.stage.night);
     lapPart(PART.rest);
+    // The lamps' light and the picture have the cars where the street is drawn, until the picture is done.
+    this.carsOnStreet.lend(this.live());
     this.lampLights.update(this.showShowcase ? this.drawnCars() : this.live(), this.camera, this.followedCar(), performance.now() / 1000, this.highlights.playing ? this.highlights.cars() : undefined, wallDt);
     lapPart(PART.scenery);
     if (this.audioOn) {
@@ -2609,9 +2619,10 @@ export class CrashEngine extends EngineGarage {
       this.cine.render(this.scene, this.camera, wallDt, this.markFocus());
       this.partsOnCurb.takeBack();
       this.carFades.takeBack(this.live());
+      this.carsOnStreet.takeBack(this.live());
       this.frameDrawn();
       this.webgpu?.trail.frame(wallDt, this.cine.tier);
-    }
+    } else this.carsOnStreet.takeBack(this.live());
     this.renderMs = performance.now() - drawAt;
     this.tierWorkMs = takeTierWork();
     this.blend.restore();
@@ -3089,6 +3100,21 @@ export class CrashEngine extends EngineGarage {
       if (car) return car.group.position;
     }
     return this.cine.groundSeen(this.camera, SHADE_AHEAD * this.sun.shadow.camera.right);
+  }
+
+  /** The cars' wheels on the street as drawn, and the eye on the followed car's hood with them. */
+  private standCars(dt: number): void {
+    const cars = this.live();
+    const { carsOnStreet, view } = this;
+    carsOnStreet.frame(cars, this.showOpenWorld ? this.drawnFloor : null, dt);
+    const followed = this.followedCar();
+    view.drive.drawnUp = view.drive.drawnNoseUp = 0;
+    if (!followed) return;
+    const i = cars.indexOf(followed);
+    if (i < 0) return;
+    carsOnStreet.stand(i, followed);
+    view.drive.drawnUp = carsOnStreet.up;
+    view.drive.drawnNoseUp = carsOnStreet.noseUp;
   }
 
   /** The rigs' shot, then the rear-view hold over it (undone before the next frame's rigs, so they never see it). */
