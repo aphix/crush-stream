@@ -215,7 +215,7 @@ export class Suspension {
    * `free` false (a crash) puts the body back on its stock ride, then eases it down onto the corners of the wheels it has lost
    * (`gone`, bit i: `frame.wheels` i; `sagOffsets`; snapped at dt 0); the wheels are then the wreck's (`nudgeWheels` puts them on their
    * hubs). A `wreck` (its masses carry it) stands on the ground through its own cage (`stepFree`'s belly rows read the cage's bottom): the drawn body is that cage, so nothing bottoms out.
-   * A wheel in `unheld` (bit i) stands on what the rigid step takes no row from (`slipsOffTop`): it is not seated there either.
+   * A wheel in `unheld` (bit i) stands on what the rigid step takes no row from (`onWreckTop`): it is not seated there either.
    */
   step(group: THREE.Object3D, wheels: readonly THREE.Object3D[], cls: VehicleClassId, lift: number, free: boolean, air: boolean, gone: number, unheld: number, hit: Float64Array, dt: number, wreck = false, slide = 0, spinSpeed = 0): void {
     this.still = false;

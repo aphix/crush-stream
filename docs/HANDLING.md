@@ -179,27 +179,10 @@ monster quickest, truck slowest off the line). Time to top is the law's.
   a tyre's mount height above it, else it is in the wall, which pushes the car out at most 5 cm a slice. An axle straddling
   a wall rides on its lower tyre (`axleGround`, `AXLE_STEP` 0.1 m).
 
-**A tyre pushes whatever it presses**, by one law: its tread's friction moves the thing one way and the car the other, and what a thing takes the road
-does not get. A face or a torn part takes at most `MU_TYRE` × the load; a car's top takes what the road would have, the arcade launch pull and all. A car on the world's ground alone, on both axles and both sides, takes none of these paths.
-
-- **On one axle or one side** (`wheel-push.ts` `tipByDrive`): the drive and the brake act where the standing tyres touch, so they also turn the car about its
-  middle: the gas lifts the nose, the brake drops it, by at most `MU_TYRE` × the load on those tyres. The gas acts at the driven axle, the handbrake at the
-  rear one. On both axles and both sides, and with the foot off, the drive acts at the middle: nothing pitches a car that stands (`wheel-tip.test.ts`).
-- **On another car's top** (`wheel-push.ts`): `applyDrive` works against that car's own motion, and that car (a wreck as one body) takes the opposite
-  of the drive's change by the load on each wheel. All four tyres on a car leave the road nothing.
-- **Against a steep face** (`wheel-face.ts`: a slab, a wall, another car's side): a driven tread pulls its car up the face, out of the engine's own pull
-  for that slice, every slice of the step; a braked one rubs both ways; a rolling one does nothing on a slab or a wall and grips a car's side both ways.
-  A car's side stops a tyre and never asks it to part: a truck astride a car presses both. It meets the tread only (`meetsTread`), not the tyre's wall:
-  a car's tail between a truck's front tyres slides out past them. Only a car whose hubs hang below its body's underside
-  (`hubsUnderBody`: a monster truck) reaches a face with its tread; any other meets it with its bumper.
-- **On a torn part** (`tyre-fling.ts`): the tread drags the part toward its own speed over the ground: a spinning wheel throws it out behind, a locked one
-  takes it along, a rolling one holds it still. The part takes its share of the push `applyDrive` gives the car anyway, so the car moves as without it.
-  A clip hears whose tyre it was (`World.partMet`). A popped wheel is not dragged. Props and dummies live in the drawn world and feel no tyre.
-
 **Drawn suspension** (`car-suspension.ts` `Suspension`): one spring and damper per wheel moves only the drawn body (heave,
 pitch, roll) and seats each drawn wheel on the ground under its tread. Hulls, masses, contacts, wheels, grip, flight and
 landings never read it, so the sim and its digests are the same with or without it. It seats a wheel only on what the
-rigid step takes a tyre row from: a wreck's tyre sunk in another wreck's top (`slipsOffTop`) is neither held nor drawn there.
+rigid step takes a tyre row from: a wreck's tyre on another wreck's top (`onWreckTop`) is neither held nor drawn there.
 Two packed noses at the same ride height swap which one's tyres read the other's top on micrometres of height, and the
 drawn noses flicked 12-19 cm up and down with them. `car-load.ts` `LoadTransfer` adds the
 squat, dive and roll of the ground pose's acceleration, capped per class and taken through the body's own spring and damper (the

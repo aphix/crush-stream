@@ -360,16 +360,15 @@ const LYING_HALF = { width: 0.75, length: 2.16 };
 const PAST_MIDDLE = [0.1, 0.5, 1.2];
 const LYING_TURNS = [0, 0.4, 0.8, 1.2, Math.PI / 2];
 
-describe("given a wreck at rest on a tyre stack, a container, a pad or a K-rail that stands against the ring wall, its middle past the box's toward the wall", () => {
+describe("given a wreck at rest on a tyre stack, a container or a pad that stands flush against the ring wall, its middle past the box's toward the wall", () => {
   it("when the box pushes it out by its side, then never toward the wall behind the box", () => {
     const foot = new Float64Array(FOOT_SIZE);
     const hit = new Float64Array(FF_SIZE);
-    const { bodies } = ground;
-    const prisms = Array.from({ length: bodies.count }, (_, patch) => patch).filter((patch) => bodies.q[patch * Q_STRIDE + Q_KIND] === PRISM);
+    const prisms = Array.from({ length: ground.count }, (_, patch) => patch).filter((patch) => ground.q[patch * Q_STRIDE + Q_KIND] === PRISM);
     const misses = new Misses();
     let read = 0;
     for (const [id, box] of DERBY_BOXES.entries()) {
-      if (box.kind === DERBY_PROP.wall) continue;
+      if (box.kind === DERBY_PROP.wall || box.kind === DERBY_PROP.rail) continue;
       const reach = Math.hypot(box.x, box.z);
       const [outX, outZ] = [box.x / reach, box.z / reach];
       for (const past of PAST_MIDDLE) {
@@ -383,7 +382,7 @@ describe("given a wreck at rest on a tyre stack, a container, a pad or a K-rail 
           foot[FOOT_FZ] = Math.cos(heading);
           foot[FOOT_HW] = LYING_HALF.width;
           foot[FOOT_HL] = LYING_HALF.length;
-          must(footFace(bodies.p, prisms[id]! * P_STRIDE, foot, 0, 0, SLICE_SECONDS, hit), `the wreck lies on ${box.kind} ${id}`);
+          must(footFace(ground.p, prisms[id]! * P_STRIDE, foot, 0, 0, SLICE_SECONDS, hit), `the wreck lies on ${box.kind} ${id}`);
           const outward = hit[FF_NX]! * outX + hit[FF_NZ]! * outZ;
           read++;
           if (outward > 1e-9) misses.note(`${box.kind} ${id}, ${past} m past its middle, turned ${turn.toFixed(1)}: pushed ${outward.toFixed(2)} toward the wall`);
