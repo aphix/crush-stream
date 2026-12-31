@@ -29,11 +29,11 @@ export function roofTopAt(x: number, z: number, height: number): number {
 /** A building's walls reach this share of its roof's height: into the slab (`PREFABS["roof-slab"]`) and never through it. */
 export const WALL_TOP_SHARE = 0.96;
 
-/** A building's flat roof: its middle, its yaw (its street side is local +x), its half sides out to the slab's edge along that x and across it, and its top (m). */
-export type Roof = { x: number; z: number; yaw: number; cos: number; sin: number; halfDepth: number; halfWidth: number; top: number };
+/** A building's flat roof: its middle, its yaw (its street side is local +x), its half sides out to the slab's edge along that x and across it, its top (m), and whether it is a rear wing's, whose street side is its house's back wall. */
+export type Roof = { x: number; z: number; yaw: number; cos: number; sin: number; halfDepth: number; halfWidth: number; top: number; wing: boolean };
 
 function roofOf(building: Building): Roof {
-  return { x: building.x, z: building.z, yaw: building.yaw, cos: detCos(building.yaw), sin: detSin(building.yaw), halfDepth: building.depth / 2, halfWidth: building.width / 2, top: roofTopAt(building.x, building.z, building.height) };
+  return { x: building.x, z: building.z, yaw: building.yaw, cos: detCos(building.yaw), sin: detSin(building.yaw), halfDepth: building.depth / 2, halfWidth: building.width / 2, top: roofTopAt(building.x, building.z, building.height), wing: building.annex === true };
 }
 
 /** Every roof inside the walls (the houses', the shops' and the rear ells'), in the order of the lots' buildings. */
@@ -62,7 +62,7 @@ export function roofSlabProps(roofs: readonly Roof[]): RoofSlabProp[] {
 
 /** Too high (m) to step on, low enough to climb. */
 const PARAPET_HEIGHT = 0.45;
-/** The low wall (m) along a roof's street edge and its back edge. The side edges are party walls, open to the next roof. */
+/** The low wall (m) along a roof's street edge (a rear wing has none there) and its back edge. The side edges are party walls, open to the next roof. */
 export const PARAPET = { height: PARAPET_HEIGHT, thick: 0.2 } as const;
 /** A ladder comes up through a gap in the parapet this wide (m): his shoulders and a hand's breadth each side. */
 const PARAPET_GAP = 0.8;
@@ -74,9 +74,9 @@ type ParapetPiece = { out0: number; out1: number; across0: number; across1: numb
 export function parapetsOf(roof: Roof, ladderAcross: number | null): ParapetPiece[] {
   const { halfDepth, halfWidth } = roof;
   const back = { out0: -halfDepth, out1: PARAPET.thick - halfDepth };
-  const front: ParapetPiece = { out0: halfDepth - PARAPET.thick, out1: halfDepth, across0: -halfWidth, across1: halfWidth };
-  if (ladderAcross === null) return [front, { ...back, across0: -halfWidth, across1: halfWidth }];
-  const pieces = [front];
+  const front: ParapetPiece[] = roof.wing ? [] : [{ out0: halfDepth - PARAPET.thick, out1: halfDepth, across0: -halfWidth, across1: halfWidth }];
+  if (ladderAcross === null) return [...front, { ...back, across0: -halfWidth, across1: halfWidth }];
+  const pieces = front;
   const from = ladderAcross - PARAPET_GAP / 2;
   const to = ladderAcross + PARAPET_GAP / 2;
   if (from > -halfWidth) pieces.push({ ...back, across0: -halfWidth, across1: from });

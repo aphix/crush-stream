@@ -92,6 +92,22 @@ describe("given the real engine in the open world, its player up at the driving 
     expect(clubHead().y - mat, "on his shoulder").toBeGreaterThan(1.2);
   });
 
+  it("when he holds fire at the ball, then he is told when to let go; when he clicked once, to strike", () => {
+    const { arms } = rig.engine["onFoot"];
+    onMat();
+    arms.press();
+    rig.run(0.5);
+    expect(hud().thing?.ball, "held").toMatch(/^let go at \d+ %$/);
+    arms.release();
+    onMat();
+    rig.run(1.5);
+    arms.press();
+    rig.run(0.1);
+    arms.release();
+    rig.run(0.4);
+    expect(hud().thing?.ball, "clicked").toMatch(/^strike at \d+ %$/);
+  });
+
   it("when another player is on the mat he comes to, then he is told to wait and strikes no ball; when he was there first, he plays on", () => {
     const ports = rig.engine["openWorld"]["ports"];
     const { actorPlace } = ports;

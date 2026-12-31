@@ -130,7 +130,7 @@ export class OnFootGolf {
     if (this.score !== null) return { name, use: "Swing", aiming, note: ["Mini golf", this.score] };
     if (this.lie === MAT_TAKEN) return { name, use: "Swing", aiming, note: ["Driving range", "wait for a free mat"] };
     if (this.lie < 0) return { name, use: "Swing", aiming };
-    return { name, use: isTee(this.lie) ? "Tee off" : "Putt", aiming, ball: this.woundFor >= 0 ? `let go at ${this.shown} %` : this.host.lieWords(this.lie) };
+    return { name, use: isTee(this.lie) ? "Tee off" : "Putt", aiming, ball: this.woundFor >= 0 ? `${this.isDown ? "let go" : "strike"} at ${this.shown} %` : this.host.lieWords(this.lie) };
   }
 
   /** Finds the ball he is at; stepping away from one, or without the club, whatever he was at is over. */

@@ -5,6 +5,7 @@ import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import type { ChaseHud } from "../hud/hud-store.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { SEAT_DRIVER, seatDoorSide } from "../vehicle/car-seats.ts";
+import type { DarkAt } from "../vehicle/street-lamps.ts";
 import type { SeatTable } from "../scenes/seat-table.ts";
 import { CHASE_STEP, RUNG } from "../ai/openworld-crime/chase-ladder.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
@@ -93,6 +94,8 @@ export type LawEnginePorts = {
   ownerOf(carIndex: number): number;
   /** Whether a person at (ax, az) sees one at (bx, bz) past the course's buildings. */
   lineOfSight: LineOfSight;
+  /** Whether the signals at the crossing at (x, z) have no power. */
+  isDark: DarkAt;
   /** Turns the light bar of car `carIndex` of the engine's list on or off. */
   sirens(carIndex: number, on: boolean): void;
   /** Who sits where. */
@@ -214,7 +217,7 @@ export class OpenWorldLaw {
         },
         footArrest: ports.footArrest,
         // Every peer builds the signals from the layout (the traffic is the host's only), so every peer's cops see the same jaywalkers.
-        signals: new TrafficSignals(buildRoadNetwork(openWorldGeometry(LAYOUT))),
+        signals: new TrafficSignals(buildRoadNetwork(openWorldGeometry(LAYOUT)), ports.isDark),
         playerBusted: ports.playerBusted, cars: traffic === null ? null : new TrafficPatrolPorts(traffic, ports.sirens, ports.doorBlocked), rides: this.rides, obstacles: ports.solids(), hurdles: ports.hurdles?.() ?? null, playerBustSeconds: SURVIVAL.bustTime,
         lineOfSight: ports.lineOfSight,
       },

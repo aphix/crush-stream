@@ -16,6 +16,7 @@ import type { DeformableCar } from "../vehicle/car.ts";
 import type { GlassName } from "../vehicle/car-core.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
+import type { DarkAt } from "../vehicle/street-lamps.ts";
 import type { SignSight } from "../present/openworld-signs.ts";
 import { dayGradeAt, makeDayGrade, moonTurnAt } from "../present/day-cycle.ts";
 import { PLACE_KIND, type OpenWorldMap, type Place } from "../world/openworld/walk-graph.ts";
@@ -25,9 +26,10 @@ import { StreetFights } from "../ai/civilians/street-fights.ts";
 import { ClientCrowdClock } from "../ai/civilians/crowd-clock.ts";
 import { gameHourAtMinute, gameMinuteAt, secondsOfGameMinutes, tickAt } from "../ai/civilians/civilian-clock.ts";
 import { nearestPlaceTo } from "../ai/civilians/civilian-map-index.ts";
-import { playerOwner } from "../ai/civilians/dog-table.ts";
-import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, NEWS, NO_PLACE, PLAYER_ACTORS, PLAYER_KO_BLOWS, PLAYER_KO_WINDOW, SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { NOBODY, playerOwner } from "../ai/civilians/dog-table.ts";
+import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, NEWS, NO_PLACE, PLAYER_ACTORS, PLAYER_KO_BLOWS, PLAYER_KO_WINDOW, PLAYER_PUNCH_REACH, PLAYER_PUNCH_SPEED, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { fillAwakeAtHomes } from "../ai/civilians/society-awake.ts";
+import { shutsInTheDark } from "../ai/civilians/society-blackout.ts";
 import { ImaginedHouseholds } from "../ai/civilians/society-households.ts";
 import { HomeLights } from "../present/facade-homes.ts";
 import { OFF_THE_STREET } from "../present/roof-floors.ts";
@@ -251,6 +253,8 @@ type FacadeArt = { dispose(): void };
 /** The traffic lights drawn: `update` once a frame with the crowd's clock. */
 type LightsArt = {
   update(seconds: number): void;
+  /** The junctions where `isDark` have no power: their lamps are out. */
+  darken(isDark: DarkAt): void;
   dispose(): void;
 };
 
@@ -273,7 +277,7 @@ const FIST_HEIGHT = 1.3;
 const FORE = "Fore! ... That was the wind, I swear!";
 
 /** Who opens the interiors' doors: the drawn crowd and the player's walker, null where there is none. */
-type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; cells?: Uint8Array | null; high?: boolean; seconds?: number; pinned?: { count: number; x: Float32Array; z: Float32Array } };
+type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; unlit?: Uint8Array | null; cells?: Uint8Array | null; high?: boolean; seconds?: number; pinned?: { count: number; x: Float32Array; z: Float32Array } };
 
 /** The streamed interiors of the map's places: `update` once a frame with the eye and the sight field, `dispose` when the course is left. */
 type InteriorArt = {
@@ -372,6 +376,10 @@ export type OpenWorldPorts = {
   drawWeather?(now: Weather | null, map: OpenWorldMap | null): void;
   /** A stroke of lightning fell. Absent: none is drawn. */
   strikeLightning?(stroke: Stroke): void;
+  /** The street lamps where `isDark` says so are out, until told again. */
+  darken?(isDark: DarkAt): void;
+  /** `note` hears of each pole that carries a block's power, and whether it is down. */
+  forPoles?(note: (x: number, z: number, isDown: boolean) => void): void;
   /** The cars and lights of the open world; a harness without them has a crowd and no traffic. */
   traffic?: TrafficHostPorts;
   /** The bodies of the bus and the rubbish truck and the litter of `litter`, less what `isLifted` says is in a hand already; absent: none is drawn. */
@@ -630,6 +638,14 @@ export class OpenWorldDirector {
   private readonly openers: DoorOpeners = { poses: null, walker: null, others: [], closed: null, pinned: this.pinned };
   /** The map's places shut now (a wreck, or outside their hours), refilled each frame from the crowd's state for the interiors. */
   private closedPlaces: Uint8Array | null = null;
+  /** 1 by block and by place for those without power (`frameDark`). */
+  private darkBlocks = new Uint8Array(0);
+  private darkPlaces = new Uint8Array(0);
+  /** 1 for each place whose lights are out: it is shut, or has no power. */
+  private unlitPlaces = new Uint8Array(0);
+  /** 1 by block for one whose pole is down here, and for one the city was told so of. */
+  private polesDown = new Uint8Array(0);
+  private polesTold = new Uint8Array(0);
   private readonly walkerStrike = new WalkerStrike();
   /** The fights residents start by themselves, made with the crowd; the host's and the solo player's only. */
   private fights: StreetFights | null = null;
@@ -1193,6 +1209,14 @@ export class OpenWorldDirector {
     if (this.players?.harm(actor, crowd.crowdSeconds) === true) crowd.raiseNews(NEWS.hurtSomebody, playerOwner(actor), nearestPlaceTo(crowd.state.index, x, z, NO_PLACE));
   }
 
+  /** Host: car `car` knocked over the pole at (x, z), and people speak of who was at its wheel. */
+  poleFell(car: number, x: number, z: number): void {
+    const crowd = this.crowd;
+    if (crowd === null) return;
+    const actor = this.ports.driverOf(car);
+    crowd.raiseNews(NEWS.cutPower, actor >= 0 ? playerOwner(actor) : (this.traffic?.residentOf(car) ?? NOBODY), nearestPlaceTo(crowd.state.index, x, z, NO_PLACE));
+  }
+
   /** Host: the law hears that player `actor` sat down in `seat` of car `car`, which was not his to take: it looks for the car he drives off in, or for him who sat down beside a cop. */
   carCrime(actor: number, car: number, seat: number): void {
     if (seat === SEAT_DRIVER) this.law?.carTaken(car, this.crowdTime(), actor);
@@ -1353,6 +1377,7 @@ export class OpenWorldDirector {
     this.spendGrace(dt);
     this.feedWalkers(this.crowd);
     this.keepBetween(this.crowd);
+    this.tellPoles(this.crowd);
     this.crowd.step(this.seconds, this.ports.cars(), true);
     // The strikes first: a civilian the crowd has just hidden (run down) still has her body, which takes the blow.
     this.throwStruck(this.crowd);
@@ -1415,11 +1440,20 @@ export class OpenWorldDirector {
     this.facades ??= this.ports.makeFacades(this.map);
     if (this.interiors === null && this.ports.makeInteriors !== undefined) this.interiors = this.ports.makeInteriors(this.map);
     this.ports.eye(this.ray);
-    if (this.crowd !== null && this.closedPlaces !== null) fillClosedPlaces(this.crowd.state, tickAt(this.crowd.crowdSeconds), this.closedPlaces);
+    if (this.crowd !== null) this.frameDark(this.crowd);
+    if (this.crowd !== null && this.closedPlaces !== null) {
+      fillClosedPlaces(this.crowd.state, tickAt(this.crowd.crowdSeconds), this.closedPlaces);
+      for (let place = 0; place < this.closedPlaces.length; place++) {
+        const isDark = this.darkPlaces[place] === 1;
+        if (isDark && shutsInTheDark(this.map.places[place]!.kind)) this.closedPlaces[place] = 1;
+        this.unlitPlaces[place] = isDark ? 1 : this.closedPlaces[place]!;
+      }
+    }
     if (this.interiors !== null) {
       this.openers.poses = this.crowd?.poses ?? null;
       this.openers.seconds = this.crowd?.crowdSeconds ?? 0;
       this.openers.closed = this.crowd === null ? null : this.closedPlaces;
+      this.openers.unlit = this.crowd === null ? null : this.unlitPlaces;
       const afoot = this.ports.foot(this.foot);
       const up = afoot ? (this.foot.y ?? 0) : 0;
       this.openers.high = up > OFF_THE_STREET || this.players?.anyAbove(OFF_THE_STREET) === true;
@@ -1585,6 +1619,10 @@ export class OpenWorldDirector {
   private stopCrowd(): void {
     this.dropHomeLights();
     if (this.crowd === null) return;
+    if (this.darkBlocks.includes(1)) {
+      this.darkBlocks.fill(0);
+      this.ports.darken?.(this.isDarkAt);
+    }
     this.crowdBetween = null;
     this.copsBetween = null;
     this.medicsBetween = null;
@@ -2132,20 +2170,69 @@ export class OpenWorldDirector {
     this.lightHomes(crowd);
   }
 
+  /** The blocks without power, once a frame: where one went dark or has its light back, the lamps, the windows and what is lit in its places follow at once. */
+  private frameDark(crowd: CivilianCrowd): void {
+    const { power } = crowd.state;
+    const tick = tickAt(crowd.crowdSeconds);
+    this.readPoles();
+    let changed = false;
+    for (let block = 0; block < power.blocks; block++) {
+      // What the pole does shows at once: the city hears of it seconds later (`tellPoles`).
+      const dark = this.polesDown[block] === 1 || (power.isDark(block, tick) && !power.isPoleDown(block)) ? 1 : 0;
+      // Whoever takes the room over tells what the city has not heard.
+      if (this.ports.isClient()) this.polesTold[block] = power.isPoleDown(block) ? 1 : 0;
+      changed ||= this.darkBlocks[block] !== dark;
+      this.darkBlocks[block] = dark;
+    }
+    if (!changed) return;
+    const { places } = this.map!;
+    for (let place = 0; place < places.length; place++) this.darkPlaces[place] = this.isDarkAt(places[place]!.x, places[place]!.z) ? 1 : 0;
+    this.ports.darken?.(this.isDarkAt);
+    this.lights?.darken(this.isCrossingDark);
+    this.traffic?.darken(this.isCrossingDark);
+    this.lightHomes(crowd, true);
+  }
+
+  private readPoles(): void {
+    this.polesDown.fill(0);
+    this.ports.forPoles?.(this.notePole);
+  }
+
+  private readonly notePole = (x: number, z: number, isDown: boolean): void => {
+    const block = this.crowd?.state.power.blockAt(x, z) ?? -1;
+    if (isDown && block >= 0) this.polesDown[block] = 1;
+  };
+
+  /** Host: the city hears of every pole that came down or stands again. */
+  private tellPoles(crowd: CivilianCrowd): void {
+    this.readPoles();
+    for (let block = 0; block < this.polesDown.length; block++) {
+      const isDown = this.polesDown[block]!;
+      if (this.polesTold[block] !== isDown && crowd.raiseEvent(isDown === 1 ? EVENT_KIND.poleDown : EVENT_KIND.poleUp, block)) this.polesTold[block] = isDown;
+    }
+  }
+
+  private readonly isDarkAt: DarkAt = (x, z) => this.crowd !== null && this.darkBlocks[this.crowd.state.power.blockAt(x, z)] === 1;
+
+  /** Whether the signals at the crossing at (x, z) are out: a block takes those at all its corners with it. */
+  private readonly isCrossingDark: DarkAt = (x, z) => this.isDarkAt(x - 1, z - 1) || this.isDarkAt(x + 1, z - 1) || this.isDarkAt(x - 1, z + 1) || this.isDarkAt(x + 1, z + 1);
+
   /** Who is awake at each home now (the residents there, or the imagined household of a home with none) sets how many of its windows light at night (`HomeLights`); a skipped clock settles them at once, as the stage's light jumps. */
   private lightHomes(crowd: CivilianCrowd, settles = false): void {
     if (this.homeLights === null || this.households === null) {
       const { places } = this.map!;
       const lived = new Set(places.flatMap((place, index) => (place.kind === PLACE_KIND.home ? [place.host ?? index] : [])));
-      const homes = Array.from(lived, (index) => ({ place: index, x: places[index]!.x, z: places[index]!.z }));
-      this.homeLights = new HomeLights(homes);
+      // What stands on a rowhome's roof has the spot, and so the windows, of the home under it.
+      const isBuilding = ({ kind, host, doorNode, onRowhomeRoof }: Place): boolean => kind !== PLACE_KIND.home && host === undefined && doorNode >= 0 && onRowhomeRoof !== true;
+      const houses = places.flatMap((place, index) => (lived.has(index) || isBuilding(place) ? [{ place: index, x: place.x, z: place.z, isEmpty: !lived.has(index) }] : []));
+      this.homeLights = new HomeLights(houses);
       this.households = new ImaginedHouseholds(crowd.state);
       this.awake = new Uint8Array(crowd.state.index.placeCount);
     }
     const tick = tickAt(crowd.crowdSeconds);
     fillAwakeAtHomes(crowd.state, tick, this.awake);
     this.households.fill(tick, this.awake);
-    this.homeLights.step(this.awake, settles);
+    this.homeLights.step(this.awake, settles, this.darkPlaces);
   }
 
   private dropHomeLights(): void {
@@ -2293,7 +2380,7 @@ export class OpenWorldDirector {
   /** The signage is made on the first frame and shows names while the Track debug button is on. */
   private frameSigns(map: OpenWorldMap): void {
     this.signs ??= this.ports.makeSigns(map.places);
-    this.signs.update(this.ray.eyeX, this.ray.eyeZ, this.ports.signsOn(), this.sight, this.crowd === null ? null : this.closedPlaces);
+    this.signs.update(this.ray.eyeX, this.ray.eyeZ, this.ports.signsOn(), this.sight, this.crowd === null ? null : this.unlitPlaces);
     this.feedSigns ??= this.ports.makeFeedSigns?.(map.places) ?? null;
     if (this.crowd !== null) this.feedSigns?.update(this.crowd.state, tickAt(this.crowd.crowdSeconds), this.ray.eyeX, this.ray.eyeZ);
   }
@@ -2368,6 +2455,12 @@ export class OpenWorldDirector {
     if (this.art !== null) this.art.stoops = crowd.stoops;
     if (this.animals !== null) this.animals.stoops = crowd.stoops;
     this.closedPlaces = new Uint8Array(crowd.state.index.placeCount);
+    this.darkPlaces = new Uint8Array(crowd.state.index.placeCount);
+    this.unlitPlaces = new Uint8Array(crowd.state.index.placeCount);
+    const { power } = crowd.state;
+    this.darkBlocks = new Uint8Array(power.blocks);
+    this.polesDown = new Uint8Array(power.blocks);
+    this.polesTold = Uint8Array.from({ length: power.blocks }, (_, block) => (power.isPoleDown(block) ? 1 : 0));
     this.works = client ? null : this.makeWorks(map, crowd, key & CROWD_SEED_MASK);
     this.law = this.makeLaw(map, crowd, key & CROWD_SEED_MASK, gaze);
     this.medics = new OpenWorldMedics(gaze.follow(this.ports.makeArt(MEDICS.count), MEDICS.count));
@@ -2444,6 +2537,7 @@ export class OpenWorldDirector {
     };
     const device = phone ? "phone" : "desktop";
     this.traffic = new OpenWorldTraffic(map.places, host, this.sight, { movers: MOVER_CARS[device], kerb: KERB_CARS[device], patrol: PATROL_CARS[device], ambulance: AMBULANCE_CARS[device], service: SERVICE_CARS[device] }, this.feed, this.serviceCars.desk(map, crowd, this.people), this.towDesk(crowd));
+    this.traffic.darken(this.isCrossingDark);
     // The dogs' rows come after the people's: one that trots home by itself crosses the road too.
     const { bodies: count, x, z, yaw, speed, shown } = crowd.poses;
     this.traffic.setPeople({ count, x, z, yaw, speed, shown });
@@ -2510,7 +2604,7 @@ export class OpenWorldDirector {
   private makeLaw(map: OpenWorldMap, crowd: CivilianCrowd, seed: number, gaze: OpenWorldGaze): OpenWorldLaw | null {
     const extra = this.ports.law;
     if (extra === undefined) return null;
-    return new OpenWorldLaw(map, crowd, { crew: () => this.works, shared: () => this.shared, now: () => this.ports.now(), threw: (person, slot) => this.shared?.threw(person, slot), makeArt: (capacity) => gaze.follow(this.ports.makeArt(capacity), capacity), throwFigure: (strike, look) => this.ports.throwFigure(strike, look), anyoneNear: (x, z) => this.culling.anyoneNear(x, z, this.ray.eyeX, this.ray.eyeZ), traffic: () => this.traffic, getaway: getawayPorts({ traffic: () => this.traffic, riders: (car) => this.cityRiders(car), putOut: (car, seat, how) => this.putOut(car, seat, how), getawayCarOf: (resident) => this.people.getawayCarOf(resident) }), ownerOf: (carIndex) => this.traffic?.cityOwnerOf(carIndex) ?? -1, solids: () => extra.solids(), hurdles: extra.hurdles, hunters: extra.hunters, driverActor: (carIndex) => this.ports.driverOf(carIndex), driverOut: (carIndex, how) => this.putOut(carIndex, SEAT_DRIVER, how), playerBusted: (carIndex, seconds) => extra.playerBusted(carIndex, seconds), sirens: (carIndex, on) => extra.sirens(carIndex, on), seatTable: () => this.ports.seatTable(), doorBlocked: (carIndex, far) => this.ports.exitSide(carIndex, far ? -DRIVER_SIDE : DRIVER_SIDE, false) === 0, lineOfSight: extra.lineOfSight, actorPlace: (actor, out) => this.ports.seated?.(actor) !== true && this.ports.actorPlace(actor, out), ownActor: () => this.ports.ownActor(), graced: (actor) => this.grace.has(actor), placeCarNear: (actor, x, z, yaw) => this.ports.placeCarNear(actor, x, z, yaw), footArrest: extra.footArrest, actorDoes: (actor, out) => extra.actorDoes(actor, out), fells: (actor, vx, vy, vz) => extra.fells(actor, vx, vy, vz), cars: () => this.ports.cars() }, seed);
+    return new OpenWorldLaw(map, crowd, { isDark: this.isCrossingDark, crew: () => this.works, shared: () => this.shared, now: () => this.ports.now(), threw: (person, slot) => this.shared?.threw(person, slot), makeArt: (capacity) => gaze.follow(this.ports.makeArt(capacity), capacity), throwFigure: (strike, look) => this.ports.throwFigure(strike, look), anyoneNear: (x, z) => this.culling.anyoneNear(x, z, this.ray.eyeX, this.ray.eyeZ), traffic: () => this.traffic, getaway: getawayPorts({ traffic: () => this.traffic, riders: (car) => this.cityRiders(car), putOut: (car, seat, how) => this.putOut(car, seat, how), getawayCarOf: (resident) => this.people.getawayCarOf(resident) }), ownerOf: (carIndex) => this.traffic?.cityOwnerOf(carIndex) ?? -1, solids: () => extra.solids(), hurdles: extra.hurdles, hunters: extra.hunters, driverActor: (carIndex) => this.ports.driverOf(carIndex), driverOut: (carIndex, how) => this.putOut(carIndex, SEAT_DRIVER, how), playerBusted: (carIndex, seconds) => extra.playerBusted(carIndex, seconds), sirens: (carIndex, on) => extra.sirens(carIndex, on), seatTable: () => this.ports.seatTable(), doorBlocked: (carIndex, far) => this.ports.exitSide(carIndex, far ? -DRIVER_SIDE : DRIVER_SIDE, false) === 0, lineOfSight: extra.lineOfSight, actorPlace: (actor, out) => this.ports.seated?.(actor) !== true && this.ports.actorPlace(actor, out), ownActor: () => this.ports.ownActor(), graced: (actor) => this.grace.has(actor), placeCarNear: (actor, x, z, yaw) => this.ports.placeCarNear(actor, x, z, yaw), footArrest: extra.footArrest, actorDoes: (actor, out) => extra.actorDoes(actor, out), fells: (actor, vx, vy, vz) => extra.fells(actor, vx, vy, vz), cars: () => this.ports.cars() }, seed);
   }
 
   /** Where civilian (or, `cop`, foot cop) `id` really is into `out` when that is not where the crowd (the law) has them: a body that fell or hangs on a cable, a figure thrown and lying, somebody run down whom nothing lies for here. */
