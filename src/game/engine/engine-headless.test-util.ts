@@ -53,6 +53,18 @@ export const element = (): HTMLCanvasElement & HTMLElement =>
     parentElement: null,
   }) as unknown as HTMLCanvasElement & HTMLElement;
 
+/** A canvas that carries the pointer events the engine and its cameras listen for. */
+export function pointerCanvas(): HTMLCanvasElement & HTMLElement {
+  const bus = new EventTarget();
+  return Object.assign(element(), {
+    addEventListener: bus.addEventListener.bind(bus),
+    removeEventListener: bus.removeEventListener.bind(bus),
+    dispatchEvent: bus.dispatchEvent.bind(bus),
+    setPointerCapture() {},
+    releasePointerCapture() {},
+  });
+}
+
 /** What the open world's first frame puts into the scene, by name: the boot lays it out before its warm-up. */
 const FIRST_FRAME_CITY = ["feed-signs", "openworld-dogs", "city-litter", "interior-shells", "door-leaves", "cell-doors", "openworld-shop-signs", "service-bus", "service-truck"] as const;
 

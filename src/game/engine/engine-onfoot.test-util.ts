@@ -11,7 +11,7 @@ import { driverLook } from "../present/driver-look.ts";
 import { activeGround, setGround } from "../world/ground.ts";
 import type { Walker } from "../present/ragdoll-walker.ts";
 import type { CrashEngine } from "./engine.ts";
-import { bootEngine, pressKey, stubBrowser } from "./engine-headless.test-util.ts";
+import { bootEngine, pointerCanvas, pressKey, stubBrowser } from "./engine-headless.test-util.ts";
 import { doorSpot } from "./onfoot-doors.ts";
 
 export const FRAME = 1 / FRAME_HZ;
@@ -68,7 +68,7 @@ export class OnFootRig {
   static async boot(hash = `#scene=fleet&seed=${DEFAULT_SEED}`): Promise<OnFootRig> {
     stubBrowser();
     globalThis.location.hash = hash;
-    const engine = await bootEngine({ pacer: true });
+    const engine = await bootEngine({ pacer: true, canvas: pointerCanvas() });
     engine.autoSlomo = false;
     engine["pinnedSeed"] = engine["sceneSeed"];
     await engine["ragdolls"].preload();
