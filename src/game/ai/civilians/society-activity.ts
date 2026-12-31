@@ -44,6 +44,7 @@ import { noteNeuroticism } from "./civilian-traits.ts";
 import { ageOf, isOffStreet, type CityState } from "./civilian-state.ts";
 import { FURNISHING, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD } from "../../world/openworld/interior-kinds.ts";
 import { hasStoop } from "../../world/openworld/openworld-facade-solids.ts";
+import { COOK_SPOT } from "../../world/openworld/party-street.ts";
 import { MOURNER_WAY, mournerWay, mournerWays } from "../../world/openworld/graveyard.ts";
 import { BED_STRIDE, ROOF_SPOT_STRIDE, SEAT_STRIDE, STAIR_ENDS, TABLE, TABLE_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { isOutOfCar, readOutOfCar } from "./out-of-car.ts";
@@ -616,6 +617,7 @@ function readRoom(state: CityState, resident: number, place: number, worker: boo
   placeAt(ROOM.end, ROOM.kind === ROOM_END.spot, out);
   // At the club whoever has a spot on the floor dances, to what somebody at the decks plays.
   if (isDecksSpot(state, place, spot)) out.code = ACTIVITY.mix;
+  else if (spot === COOK_SPOT && intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.blockParty) out.code = ACTIVITY.grill;
   else out.code = ROOM.kind === ROOM_END.loose && spot !== NO_SEAT && intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.clubNight ? ACTIVITY.dance : ACTIVITY.idle;
   out.sinceSeconds = scratch.age;
   out.leftSeconds = scratch.rest;

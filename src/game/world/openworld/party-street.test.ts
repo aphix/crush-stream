@@ -5,9 +5,9 @@ import { PREFAB } from "../constants.ts";
 import { LAYOUT } from "./openworld-constants.ts";
 import { openWorldCourse } from "./openworld-course.ts";
 import { layOutLots } from "./openworld-lots.ts";
-import { barrierProps, partyStreet } from "./party-street.ts";
+import { barrierProps, COOK_SPOT, partyStreet, partyThings } from "./party-street.ts";
 import { serviceKerbs } from "./openworld-transit.ts";
-import { SEAT_STRIDE } from "./walk-graph.ts";
+import { COUNTER_STRIDE, SEAT_STRIDE } from "./walk-graph.ts";
 
 /** Half a parked car's length, and the narrowest a car is (m). */
 const HALF_CAR = 2.4;
@@ -36,7 +36,8 @@ describe("given the barriers of the block party's street", () => {
     expect(place.name, "the last place").toBe("Block party on 9th St");
     const { x, z0, z1, lanes } = partyStreet();
     const at = Array.from({ length: place.seats!.length / SEAT_STRIDE }, (_, spot) => ({ x: place.seats![spot * SEAT_STRIDE]!, z: place.seats![spot * SEAT_STRIDE + 1]! }));
-    expect(at.length, "spots").toBe(40);
+    expect(at.length, "spots, and the cook's").toBe(41);
+    expect(COOK_SPOT, "the cook's, the last").toBe(40);
     for (const [spot, here] of at.entries()) {
       expect(Math.abs(here.x - x), `spot ${spot} from the middle line (m)`).toBeLessThan(LAYOUT.carriageway / 2 - PARKED_WIDE);
       expect(here.z > z0 + 1 && here.z < z1 - 1, `spot ${spot} short of the barriers`).toBe(true);
@@ -45,10 +46,32 @@ describe("given the barriers of the block party's street", () => {
     for (const lane of lanes) for (let spot = spots.laneStart[lane]!; spot < spots.laneStart[lane + 1]!; spot++) expect(Math.abs(spots.z[spot]! - place.doorZ), "from the way in to a parked car's middle (m)").toBeGreaterThan(HALF_CAR);
   });
 
-  it("when the city's course is laid, then its barriers are the last things in it, so every other thing keeps its number", () => {
+  it("when the grill and the tables stand, then the cook faces the grill within reach of its middle, whoever takes something faces a table across its edge, and nobody's spot is in one", () => {
+    const place = layOutLots().places.at(-1)!;
+    const things = partyThings();
+    const seat = (spot: number) => ({ x: place.seats![spot * SEAT_STRIDE]!, z: place.seats![spot * SEAT_STRIDE + 1]!, yaw: place.seats![spot * SEAT_STRIDE + 2]! });
+    const cook = seat(COOK_SPOT);
+    const grill = things.find(({ prefab }) => prefab === PREFAB.partyGrill)!;
+    expect(cook.x + Math.sin(cook.yaw) * 0.65, "0.65 m before the cook, along x").toBeCloseTo(grill.x, 1);
+    expect(cook.z + Math.cos(cook.yaw) * 0.65, "and along z").toBeCloseTo(grill.z, 1);
+    const tables = things.filter(({ prefab }) => prefab === PREFAB.partyTable);
+    const [deep, , long] = PREFABS[PREFAB.partyTable].size;
+    for (let at = 0; at < place.handouts!.length; at += COUNTER_STRIDE) {
+      const [x, z, yaw] = place.handouts!.subarray(at) as unknown as [number, number, number];
+      expect(tables.some((table) => Math.abs(z - table.z) < long / 2 && Math.abs(x + Math.sin(yaw) * 0.82 - table.x) < 0.01 && Math.abs(x - table.x) > deep / 2 + 0.3), `taker ${at / COUNTER_STRIDE} at a table's edge`).toBe(true);
+    }
+    for (let spot = 0; spot < COOK_SPOT; spot++) for (const thing of things) {
+      const [halfX, , halfZ] = PREFABS[thing.prefab].size.map((side) => side / 2) as [number, number, number];
+      const { x, z } = seat(spot);
+      expect(Math.abs(x - thing.x) > halfX + 0.25 || Math.abs(z - thing.z) > halfZ + 0.25, `spot ${spot} clear of the ${thing.prefab}`).toBe(true);
+    }
+  });
+
+  it("when the city's course is laid, then what is brought for a party is listed last, so every other thing keeps its number", () => {
     const props = openWorldCourse(layOutLots()).props!;
-    const count = barrierProps().length;
-    expect(props.slice(-count).every(({ prefab }) => prefab === PREFAB.streetBarrier), "the last").toBe(true);
-    expect(props.slice(0, -count).some(({ prefab }) => prefab === PREFAB.streetBarrier), "one before them").toBe(false);
+    const count = barrierProps().length + partyThings().length;
+    const isBrought = ({ prefab }: { prefab: keyof typeof PREFABS }): boolean => PREFABS[prefab].passing === true;
+    expect(props.slice(-count).every(isBrought), "the last").toBe(true);
+    expect(props.slice(0, -count).some(isBrought), "one before them").toBe(false);
   });
 });

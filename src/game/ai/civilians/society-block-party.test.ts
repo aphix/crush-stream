@@ -4,6 +4,11 @@ import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { WEATHER_CHOICES } from "../../world/openworld/weather.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { DAYS_PER_WEEK, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { ageOf } from "./civilian-state.ts";
+import { dayOf } from "./civilian-clock.ts";
+import { heldOf } from "./civilian-held.ts";
+import { HELD } from "../../world/openworld/held-items.ts";
+import { COOK_SPOT } from "../../world/openworld/party-street.ts";
 import { runTicks } from "./civilian-run.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
 import { createCityState } from "./society.ts";
@@ -44,6 +49,32 @@ describe("given a city of a hundred and fifty on the day of the block party", ()
     expect(there.filter((resident) => intAt(state, resident, RESIDENT_INT.companion) !== NO_PLACE).length, "in talk").toBeGreaterThan(0.7 * there.length);
     goTo(party.until + MINUTE);
     expect(guests(), "as it ends").toHaveLength(0);
+  });
+
+  it("when the party goes on, then a grown-up is at the grill with the tongs from its first hour to its last, and each guest has something off the grill for half an hour and then something to drink", () => {
+    const { state, party, guests, goTo } = beforeParty(150);
+    let cooked = 0;
+    let looks = 0;
+    const had = new Map<number, number[]>();
+    for (let tick = party.from + 60 * MINUTE; tick < party.until - 60 * MINUTE; tick += 5 * MINUTE) {
+      goTo(tick);
+      looks++;
+      for (const resident of guests()) {
+        const held = heldOf(state, resident, state.nextTick - 1);
+        if (intAt(state, resident, RESIDENT_INT.seat) === COOK_SPOT) {
+          cooked++;
+          expect(held, "in the cook's hand").toBe(HELD.tongs);
+          expect(ageOf(state, resident, dayOf(tick, state.startHour)), "the cook's age").toBeGreaterThanOrEqual(18);
+        } else if (intAt(state, resident, RESIDENT_INT.seat) !== NO_SEAT) had.set(resident, [...(had.get(resident) ?? []), held]);
+      }
+    }
+    expect(cooked / looks, "share of the time somebody cooks").toBeGreaterThan(0.8);
+    const eats = new Set([HELD.hotDog, HELD.burger]);
+    const drinks = new Set([HELD.bottle, HELD.can, HELD.soda]);
+    const rows = [...had.values()];
+    expect(rows.filter((row) => row.some((held) => eats.has(held))).length, "seen eating").toBeGreaterThan(3);
+    expect(rows.filter((row) => row.some((held) => drinks.has(held))).length, "seen drinking").toBeGreaterThan(10);
+    expect(rows.every((row) => row.every((held, at) => !eats.has(held) || !row.slice(0, at).some((before) => drinks.has(before)))), "nobody eats after her drink").toBe(true);
   });
 
   it("when some of the guests have an appointment later that evening, then they do not wait for it in the street once the party is over", () => {

@@ -7,7 +7,8 @@ import { LAYOUT } from "./openworld-constants.ts";
 import { openWorldGeometry } from "./openworld-layout.ts";
 import { PLACE_NAMES } from "./openworld-programme.ts";
 import { buildRoadNetwork, HEADING, HEADING_COUNT, junctionIndex } from "./openworld-roads.ts";
-import { PLACE_KIND, SECTOR, type Place } from "./walk-graph.ts";
+import { PARTY_TABLE_TOP } from "../street-kit.ts";
+import { PLACE_KIND, SECTOR, STAND_COLUMNS, type Place } from "./walk-graph.ts";
 
 /** A street the neighbors close for a party: its two lanes (`RoadNetwork`), its middle line along z, and how far the closed stretch goes. */
 type PartyStreet = { lanes: readonly number[]; x: number; z0: number; z1: number };
@@ -26,6 +27,15 @@ const ROUND = 1.4;
 /** Everybody comes from the park's sidewalk through the gap between the two cars parked nearest the street's middle: the curb is this far (m) from the middle line, and the parked cars reach in to here. */
 const CURB = LAYOUT.carriageway / 2 + 0.5;
 const PAST_CARS = 3;
+/** The grill and its cook's spot, north of the way in, and the tables, south of it, all on the park's side: from the middle line (m), then along the street. The cook has the parked cars behind him and the party before him. */
+const GRILL = { x: 1.75, z: -3.6 } as const;
+const COOK_X = 2.4;
+const TABLES = { x: 2.2, z: [2.9, 4.8] } as const;
+/** Whoever takes something off a table stands this far (m) from the table's middle, these along the two of them. */
+const TAKES_FROM = 0.82;
+const TAKERS = { first: 2.35, apart: 0.75 } as const;
+/** The cook's spot: the first after the rings'. */
+export const COOK_SPOT = 4 * (RINGS.west.length + RINGS.east.length);
 
 /** The party's place: a point at the curb, and the spots in the street. Whoever is not a guest does not know of it (`STORY_PLACE_NAMES`). */
 export function partyPlace(): Place {
@@ -34,7 +44,9 @@ export function partyPlace(): Place {
   const place: Place = { kind: PLACE_KIND.hangout, name: PLACE_NAMES.party, sector: SECTOR.recreation, style: "", storeys: 0, doorNode: -1, doorX: x + CURB, doorZ: 0, yaw: 0, x, z: 0, width: LAYOUT.carriageway, depth };
   const lead: Point[] = [[x + PAST_CARS, 0], [x, 0]];
   const ringsAt = (alongs: readonly number[], side: number): Spot[] => alongs.flatMap((along) => ringOf(x + side * RINGS.aside, along, [...lead, [x, along]]));
-  giveSpots(place, [...ringsAt(RINGS.west, -1), ...ringsAt(RINGS.east, 1)]);
+  const cook = standing(x + COOK_X, GRILL.z, -Math.PI / 2, 0, [lead[0]!, [x + COOK_X, GRILL.z + 1]]);
+  giveSpots(place, [...ringsAt(RINGS.west, -1), ...ringsAt(RINGS.east, 1), cook]);
+  place.handouts = Float32Array.from(Array.from({ length: STAND_COLUMNS }, (_, at) => [x + TABLES.x - TAKES_FROM, TAKERS.first + at * TAKERS.apart, Math.PI / 2, PARTY_TABLE_TOP]).flat());
   return place;
 }
 
@@ -51,6 +63,14 @@ export const partyStreet = once((): PartyStreet => {
   const inward = network.stopBar + PAST_STOP_BAR;
   return { lanes: [north * HEADING_COUNT + HEADING.south, south * HEADING_COUNT + HEADING.north], x: network.junctionX[north]!, z0: network.junctionZ[north]! + inward, z1: network.junctionZ[south]! - inward };
 });
+
+type PartyThing = { prefab: typeof PREFAB.partyGrill | typeof PREFAB.partyTable; x: number; z: number; yaw: number };
+
+/** The party's grill and tables for the course, brought and taken away with the barriers: they are what stands out of a guest's way. */
+export function partyThings(): PartyThing[] {
+  const { x } = partyStreet();
+  return [{ prefab: PREFAB.partyGrill, x: x + GRILL.x, z: GRILL.z, yaw: 0 }, ...TABLES.z.map((z): PartyThing => ({ prefab: PREFAB.partyTable, x: x + TABLES.x, z, yaw: 0 }))];
+}
 
 type BarrierProp = { prefab: typeof PREFAB.streetBarrier; x: number; z: number; yaw: number };
 

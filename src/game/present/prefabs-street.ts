@@ -3,7 +3,7 @@ import { MAT } from "../kernel/material-ids.ts";
 import type { PrefabId } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
 import { plazaBricks } from "../world/openworld/openworld-plaza.ts";
-import { CAFE_CHAIR_OUT, PAVILION, POSTS } from "../world/street-kit.ts";
+import { CAFE_CHAIR_OUT, PARTY_TABLE_TOP, PAVILION, POSTS } from "../world/street-kit.ts";
 import { box, cyl, painted, type Piece, type PrefabMaterials, type PrefabPart } from "./prefab-pieces.ts";
 import { bicyclePieces, spokePart } from "./bicycle.ts";
 import { monumentPieces } from "./prefabs-mall.ts";
@@ -44,6 +44,19 @@ export const KIT_COLOUR = {
   fence: 0x1b1c1a,
   barrierOrange: 0xd8601c,
   barrierWhite: 0xe8e3d6,
+  kettle: 0x1d1f22,
+  grate: 0x33363a,
+  ember: 0xd2531c,
+  patty: 0x4a2a1a,
+  sausage: 0xa9482f,
+  bun: 0xd9a35c,
+  tableWhite: 0xdcdad2,
+  plate: 0xf2efe6,
+  ketchup: 0xb3221c,
+  mustard: 0xe0b02a,
+  salad: 0x6f9a3c,
+  cola: 0x3a1c14,
+  cooler: 0x2b5fa8,
   pavilionRoof: 0x2f5b45,
   pavilionPost: 0xe8e2d0,
   pavilionFloor: 0x9c968c,
@@ -216,6 +229,43 @@ function hoopFence(): Piece[] {
   return pieces;
 }
 
+/** A kettle grill with its lid hung on its side: coals glowing under the grate, patties and sausages on it. */
+function partyGrill(): Piece[] {
+  const top = 0.85;
+  const pieces: Piece[] = [
+    [cyl(0.3, 0.16, 0.58, top - 0.02, 12, true), KIT_COLOUR.kettle, MAT.DUMPSTER_STEEL],
+    [cyl(0.16, 0.05, 0.54, 0.58, 8), KIT_COLOUR.kettle, MAT.DUMPSTER_STEEL],
+    [cyl(0.26, 0.26, 0.74, 0.75, 12), KIT_COLOUR.ember, MAT.DUMPSTER_STEEL],
+    // The lid hangs edge up on the side away from the cook's hands.
+    [cyl(0.12, 0.28, 0, 0.1, 10).rotateX(-Math.PI / 2).scale(0.9, 0.9, 0.5).translate(0, 0.7, -0.29), KIT_COLOUR.kettle, MAT.DUMPSTER_STEEL],
+  ];
+  for (let bar = -3; bar <= 3; bar++) pieces.push([box(0.012, 0.01, 2 * Math.sqrt(0.29 ** 2 - (bar * 0.075) ** 2), bar * 0.075, top - 0.02, 0), KIT_COLOUR.grate, MAT.DUMPSTER_STEEL]);
+  for (const [x, z] of [[-0.13, -0.09], [-0.12, 0.08], [0.01, 0.16]] as const) pieces.push([cyl(0.05, 0.05, top - 0.015, top + 0.01, 7).translate(x, 0, z), KIT_COLOUR.patty, MAT.CRATE_WOOD]);
+  for (const z of [-0.12, -0.05, 0.02]) pieces.push([box(0.15, 0.03, 0.03, 0.12, top, z), KIT_COLOUR.sausage, MAT.CRATE_WOOD]);
+  for (const [x, z] of [[0.24, 0], [-0.13, 0.2], [-0.13, -0.2]] as const) pieces.push([box(0.025, 0.62, 0.025, x, 0.31, z), KIT_COLOUR.grate, MAT.DUMPSTER_STEEL]);
+  return pieces;
+}
+
+/** A folding table laid for the block party: buns, plates, a bowl of salad, ketchup and mustard, soda, and the cooler under it. */
+function partyTable(): Piece[] {
+  const top = PARTY_TABLE_TOP;
+  const pieces: Piece[] = [
+    [box(0.75, 0.04, 1.8, 0, top - 0.02, 0), KIT_COLOUR.tableWhite, MAT.CRATE_WOOD],
+    [box(0.4, 0.3, 0.6, 0.05, 0.15, 0.3), KIT_COLOUR.cooler, MAT.CRATE_WOOD],
+    [box(0.42, 0.05, 0.62, 0.05, 0.325, 0.3), KIT_COLOUR.plate, MAT.CRATE_WOOD],
+    [box(0.34, 0.03, 0.5, 0.1, top + 0.015, -0.5), KIT_COLOUR.galvanised, MAT.GANTRY_STEEL],
+    [cyl(0.11, 0.11, top, top + 0.07, 10).translate(-0.12, 0, -0.08), KIT_COLOUR.plate, MAT.CRATE_WOOD],
+    [cyl(0.15, 0.09, top, top + 0.09, 10).translate(0.1, 0, 0.28), KIT_COLOUR.plate, MAT.CRATE_WOOD],
+    [cyl(0.09, 0.13, top + 0.09, top + 0.12, 8).translate(0.1, 0, 0.28), KIT_COLOUR.salad, MAT.CRATE_WOOD],
+    [cyl(0.012, 0.03, top, top + 0.19, 6).translate(-0.24, 0, 0.12), KIT_COLOUR.ketchup, MAT.CRATE_WOOD],
+    [cyl(0.012, 0.03, top, top + 0.19, 6).translate(-0.24, 0, 0.21), KIT_COLOUR.mustard, MAT.CRATE_WOOD],
+  ];
+  for (const x of [-0.32, 0.32]) for (const z of [-0.82, 0.82]) pieces.push([box(0.03, top - 0.04, 0.03, x, (top - 0.04) / 2, z), KIT_COLOUR.galvanised, MAT.GANTRY_STEEL]);
+  for (const [at, z] of [-0.66, -0.5, -0.34].entries()) for (const x of [0.02, 0.18]) pieces.push([cyl(0.035, 0.055, top + 0.03, top + 0.08, 6).translate(x, 0, z + 0.02 * at), KIT_COLOUR.bun, MAT.CRATE_WOOD]);
+  for (const z of [0.55, 0.69]) pieces.push([cyl(0.02, 0.05, top, top + 0.3, 7).translate(0.12, 0, z), KIT_COLOUR.cola, MAT.CRATE_WOOD]);
+  return pieces;
+}
+
 /** A trestle across the street (2.25 m along z): two boards in orange and white, a post on a foot at either end. */
 function streetBarrier(): Piece[] {
   const pieces: Piece[] = [];
@@ -271,6 +321,8 @@ const KIT_PIECES: Partial<Record<PrefabId, () => Piece[]>> = {
   [PREFAB.cellarDoor]: cellarDoor,
   [PREFAB.hoopFence]: hoopFence,
   [PREFAB.streetBarrier]: streetBarrier,
+  [PREFAB.partyGrill]: partyGrill,
+  [PREFAB.partyTable]: partyTable,
   [PREFAB.pavilion]: pavilion,
   [PREFAB.newsBox]: newsBox,
   [PREFAB.plaza]: () => monumentPieces(plazaBricks()),

@@ -243,6 +243,8 @@ export const ACTIVITIES = {
   play: { about: "on the sofa with a video game on", words: "playing a video game", clip: 0, launch: [`${READ}readOnSofa`] },
   // At the club
   mix: { about: "playing the club's music at its decks", words: "playing the music", clip: 0, launch: [`${READ}readRoom`] },
+  // At the block party
+  grill: { about: "cooking at the block party's grill", words: "at the grill", clip: 0, launch: [`${READ}readRoom`] },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**
