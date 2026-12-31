@@ -152,12 +152,15 @@ describe("given somebody in the way of a golf ball in the park", () => {
     const row = crowd.state.ints.slice(0, RESIDENT_INT_STRIDE).join();
     const { shown, activity } = crowd.poses;
     expect(hits.meet(ray, 2, GOLFER), "metres to its chest").toBeLessThan(2);
-    const doing = [0.1, 2, 8].map((later) => {
-      activity[0] = ACTIVITY.none;
-      crowd["writeActivity"](crowd.crowdSeconds + later);
-      return activity[0];
-    });
-    expect(doing.join()).toBe([ACTIVITY.hit, ACTIVITY.wipeSweat, ACTIVITY.none].join());
+    for (const [was, pace] of [[ACTIVITY.none, 0], [ACTIVITY.none, 1.2], [ACTIVITY.ledByHand, 1.2]] as const) {
+      const doing = [0.1, 2, 8].map((later) => {
+        activity[0] = was;
+        crowd.poses.speed[0] = pace;
+        crowd["writeActivity"](crowd.crowdSeconds + later);
+        return activity[0];
+      });
+      expect(doing.join(), `activity ${was} at ${pace} m/s`).toBe([ACTIVITY.hit, ACTIVITY.wipeSweat, was].join());
+    }
     expect(shown[0], "on its feet").toBe(1);
     expect(crowd.state.ints.slice(0, RESIDENT_INT_STRIDE).join(), "its row in the brain").toBe(row);
   });
