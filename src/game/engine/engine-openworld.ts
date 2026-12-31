@@ -173,6 +173,8 @@ const EVERY_KIND = (1 << BODY_KIND.civilian) | (1 << BODY_KIND.player) | (1 << B
 /** Where an actor's first hook end is, as `writeBodies` asks it. */
 const _hold = { x: 0, y: 0, z: 0 };
 const _torso = { x: 0, y: 0, z: 0 };
+/** How high (m) a ball in the air goes over the line between the two hands. */
+const BALL_RISE = 0.7;
 /** A player on foot, as `onlookers` asks for him. */
 const _onlooker: ActorPlace = { x: 0, y: 0, z: 0, heading: 0, velocityX: 0, velocityZ: 0 };
 /** The HUD hears of the clock once every five game minutes, so it does not publish every real second. */
@@ -847,6 +849,27 @@ export class OpenWorldDirector {
     this.holder.table = NO_TABLE;
     if (atTable(poses, resident)) this.holder.table = poses.tableTop[resident]!;
     return slot >= 0 ? poseHeld(pool, slot, id, this.holder, out) : poseHeld(this.figures, resident, id, this.holder, out);
+  }
+
+  /** The ball resident `resident` plays catch with, as it is drawn: in her hand, or on its way from it to the hand of whoever she plays with, into `out`; false when it is not hers to show or nobody draws her. `to` is scratch. */
+  ballOf(resident: number, pool: Bodies, out: THREE.Matrix4, to: THREE.Matrix4): boolean {
+    const poses = this.crowd!.poses;
+    const flown = poses.ball[resident]!;
+    if (flown < 0 || poses.shown[resident] === 0 || !this.ballInHand(resident, pool, out)) return false;
+    const other = poses.partner[resident]!;
+    if (flown === 0 || other < 0 || !this.ballInHand(other, pool, to)) return true;
+    for (let axis = 12; axis < 15; axis++) out.elements[axis]! += (to.elements[axis]! - out.elements[axis]!) * flown;
+    out.elements[13]! += 4 * BALL_RISE * flown * (1 - flown);
+    return true;
+  }
+
+  private ballInHand(resident: number, pool: Bodies, out: THREE.Matrix4): boolean {
+    const slot = this.drawnSlot(resident);
+    this.holder.yaw = this.crowd!.poses.yaw[resident]!;
+    this.holder.use = 0;
+    this.holder.left = 1;
+    this.holder.table = NO_TABLE;
+    return slot >= 0 ? poseHeld(pool, slot, HELD.baseball, this.holder, out) : poseHeld(this.figures, resident, HELD.baseball, this.holder, out);
   }
 
   /** The slot of the body in the dummies' pool that resident `resident` is drawn by, -1 for one the crowd's art draws. */

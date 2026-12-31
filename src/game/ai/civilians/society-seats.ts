@@ -10,6 +10,7 @@ import { NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, ST
 import { residentDraws } from "./civilian-draws.ts";
 import { ageOf, markDirty, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
+import { GROUP } from "./society-groups.ts";
 
 /** Odd multiplier that scatters resident numbers over the counter's lanes. */
 const LANE_HASH = 2654435761;
@@ -325,6 +326,8 @@ function spotWorth(state: CityState, resident: number, place: number, spot: numb
   if (beside === NO_PLACE) return lies && state.map.places[place]!.seats![spot * SEAT_STRIDE + 3]! > 0 ? 3 : 1;
   if (lies || state.ints[beside * RESIDENT_INT_STRIDE + RESIDENT_INT.legPurpose] === PURPOSE.sleepRough) return -1;
   if (comesWith(state, resident, beside)) return 3;
+  // Two who play catch have a pair of spots to themselves.
+  if (state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.groupKind] === GROUP.catch || state.ints[beside * RESIDENT_INT_STRIDE + RESIDENT_INT.groupKind] === GROUP.catch) return -1;
   return wouldTalk(state, resident, beside, purpose) ? 2 : 0;
 }
 

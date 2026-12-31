@@ -270,6 +270,7 @@ function ragdollsFailed(err: unknown): void {
   console.error("Crush Stream ragdoll load failed", err);
 }
 const _heldAt = new THREE.Matrix4();
+const _thrownTo = new THREE.Matrix4();
 const _holder: Holder = { yaw: 0, use: 0, left: 1, table: NO_TABLE, atBall: false };
 const _lying: LyingThing = { id: 0, x: 0, y: 0, z: 0 };
 const _down = new LookRay();
@@ -2488,6 +2489,7 @@ export class CrashEngine extends EngineGarage {
       const poses = this.openWorld.city?.poses;
       for (let resident = 0; poses !== undefined && resident < poses.count; resident++) {
         if (this.openWorld.heldBy(resident, this.ragdolls.pickMesh, _heldAt)) heldArt.add(poses.held[resident]!, _heldAt, resident);
+        if (this.openWorld.ballOf(resident, this.ragdolls.pickMesh, _heldAt, _thrownTo)) heldArt.add(HELD.baseball, _heldAt);
         if (this.openWorld.drawnAtTable(resident, _p)) heldArt.setTable(poses, resident);
       }
       things.dt = dt;
