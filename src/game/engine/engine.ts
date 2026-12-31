@@ -71,7 +71,7 @@ import { gunModel } from "../present/weapon-models.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { MAT, MATERIALS } from "../kernel/material-ids.ts";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
-import { IMPACT_LIGHT_REACH } from "./engine-core.ts";
+import { IMPACT_LIGHT_REACH, IMPACT_LIGHT_S } from "./engine-core.ts";
 import { HandGuns } from "./engine-hand-gun.ts";
 import type { RacePhase } from "../match/types.ts";
 import { COUNTDOWN } from "../match/session.ts";
@@ -179,6 +179,7 @@ import { EngineWeather } from "./engine-weather.ts";
 import { CourseWeather } from "./engine-course-weather.ts";
 import { DERBY_RADIUS } from "../scenes/derby-arena.ts";
 import type { Placed } from "../world/placements.ts";
+import { POSTS } from "../world/street-kit.ts";
 import type { Track } from "../world/track.ts";
 import { cityCover, courseCover, openCover, type RainCover } from "../present/rain-cover.ts";
 import { PUDDLES } from "../present/puddles.ts";
@@ -195,6 +196,8 @@ import { FRAME_HZ, MAX_TETHERS } from "../kernel/constants.ts";
 import { firstMassContact } from "./car-contact-scan.ts";
 
 const FIXED = 1 / FRAME_HZ;
+/** A transformer that comes down: its sparks each way, how far (m) its flash lights the street, and from how far its bang is heard. */
+const TRANSFORMER = { sparks: 90, reach: 26, heard: 150 } as const;
 /** A quick report's picture: at most this wide (px), at this JPEG quality. */
 const REPORT_PICTURE_PX = 1280;
 /** What the page tells of its errors by. */
@@ -1024,6 +1027,7 @@ export class CrashEngine extends EngineGarage {
         serial: () => this.race.propsSerial,
         broken: (out) => this.race.broken(out),
         isTakenAway: (index) => this.race.isTakenAway(index),
+        isPole: (index) => this.race.isPole(index),
         isHeld: (index) => this.race.isHeld(index),
         canStand: (index) => this.race.canStand(index),
         takeAway: (index) => this.race.takeAway(index),
@@ -1061,6 +1065,11 @@ export class CrashEngine extends EngineGarage {
         else this.weatherArt.draw(now, () => cityCover(map.halfX, map.halfZ, (map.roofs ?? []).map(({ roof }) => roof), homeFrontages(map.places), this.race.props));
       },
       strikeLightning: (stroke) => this.weatherArt.strike(stroke),
+      forPoles: (note) => this.race.forPoles(note),
+      darken: (isDark) => {
+        this.race.darken(isDark);
+        this.weatherArt.darken(isDark);
+      },
       makeFacades: (map) => {
         const places = map.places.filter((place) => place.doorNode >= 0);
         const kit = new FacadeBays(homeFrontages(places), backFrontages(places));
@@ -1264,6 +1273,7 @@ export class CrashEngine extends EngineGarage {
           this.queueWarm();
           return {
             update: (seconds) => lights.update(seconds),
+            darken: (isDark) => lights.darken(isDark),
             dispose: () => {
               this.scene.remove(lights.group);
               lights.dispose();
@@ -1624,6 +1634,12 @@ export class CrashEngine extends EngineGarage {
         this.ragdolls.knockProp(index, car, vx, vy, vz, at);
         const post = this.race.postAt(index);
         if (post !== null) this.tether.postBroke(post.x, post.z, post.top);
+        // One that lay there before this machine came is drawn falling with no car near.
+        if (car >= 0 && this.race.isPole(index)) {
+          const pole = this.race.props[index]!;
+          this.transformerBlows(pole);
+          this.openWorld.poleFell(car, pole.x, pole.z);
+        }
       },
       mendProp: (index, swing) => this.ragdolls.mendProp(index, swing),
       takePropAway: (index) => this.ragdolls.takePropAway(index),
@@ -1899,6 +1915,16 @@ export class CrashEngine extends EngineGarage {
     this.detail.setLevel(this.detailGov.level);
     this.quality.restartAuto();
     this.pace.reset();
+  }
+
+  /** The transformer on `pole` goes up in sparks, a flash and a bang. */
+  private transformerBlows(pole: Readonly<{ x: number; y: number; z: number }>): void {
+    _p.set(pole.x, pole.y + POSTS.utilityPole.drum[0], pole.z);
+    for (const side of [-1, 1]) this.sparks.poof(_p, _n.set(side, 0.4, 0), TRANSFORMER.sparks * this.fxDensity, TRANSFORMER.sparks);
+    this.impactLight.position.copy(_p);
+    this.impactLight.distance = TRANSFORMER.reach;
+    this.impactLightLife = IMPACT_LIGHT_S;
+    if (this.audioOn && _p.distanceTo(this.camera.position) < TRANSFORMER.heard) this.audio.shot("shotgun");
   }
 
   /** Fire and aim on the canvas (`OnFootArms`): the right button held aims; a left press fires at once while the mouse is captured (a free left click is the camera's `click`). */

@@ -1,7 +1,6 @@
 import { activeGround } from "../world/ground.ts";
-import { heldWeather, strokeAt, type Stroke, type Weather, type WeatherChoice } from "../world/openworld/weather.ts";
+import { heldWeather, STORM_BREAKS, strokeAt, type Stroke, type Weather, type WeatherChoice } from "../world/openworld/weather.ts";
 import { DrawnWeather } from "./engine-drawn-weather.ts";
-import { STORM_BREAKS } from "./engine-openworld-weather.ts";
 
 type CourseWeatherPorts = {
   /** The weather over the course moved to `now` (the same object each time); never called while it stands. */

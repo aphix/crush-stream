@@ -244,5 +244,5 @@ export function buildOpenWorldMap(lots: Lots): OpenWorldMap {
   const trees = lots.blocks.flatMap((block) => sidesOf(block, geometry).flatMap((side) => treeStations(side).map((along) => sidePoint(side, along, geometry.sidewalk - geometry.sidewalkFurniture / 2))));
   const posts = Float32Array.from(lamps.flatMap((lamp) => [lamp.x, lamp.z]));
   const sniffed = Float32Array.from([...[...lamps, ...trees].flatMap((spot) => [spot.x, spot.z]), ...standing(PREFAB.hydrant)]);
-  return { graph, places, portals: Int32Array.from([...stops, ...entrances]), halfX: geometry.halfX, halfZ: geometry.halfZ, bins: standing(PREFAB.litterBin), benches: standing(PREFAB.bench), benchYaws: Float32Array.from(props.flatMap((prop) => (prop.prefab === PREFAB.bench ? [prop.yaw] : []))), posts, sniffed, screens: screensOf(props), roofs: roofSolidsOf(lots), ways: lots.ways };
+  return { streets: { x: geometry.streetX, z: geometry.streetZ }, graph, places, portals: Int32Array.from([...stops, ...entrances]), halfX: geometry.halfX, halfZ: geometry.halfZ, bins: standing(PREFAB.litterBin), benches: standing(PREFAB.bench), benchYaws: Float32Array.from(props.flatMap((prop) => (prop.prefab === PREFAB.bench ? [prop.yaw] : []))), posts, sniffed, screens: screensOf(props), roofs: roofSolidsOf(lots), ways: lots.ways };
 }

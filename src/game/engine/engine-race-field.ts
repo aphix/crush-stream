@@ -28,6 +28,7 @@ import { SURVIVAL, humanSlot, settleRun } from "../match/survival.ts";
 import { loadBest, saveBest } from "./survival-store.ts";
 import { DORMANT, TrafficBrain } from "../ai/traffic.ts";
 import type { TrackArt } from "../present/track-art.ts";
+import type { DarkAt } from "../vehicle/street-lamps.ts";
 import type { CourseHydrants } from "../present/hydrant-water.ts";
 import type { ViewDistance } from "../present/player-quality.ts";
 import type { DriverLook } from "../present/driver-look.ts";
@@ -35,7 +36,7 @@ import type { FigureStrike } from "../scenes/figure-strike.ts";
 import { raceSight, sightLine, sightPosts, type Sight } from "../present/spectate-cam.ts";
 import { inTheWay } from "../present/ragdoll-props.ts";
 import { parseTrack, type TrackJson } from "../world/track-schema.ts";
-import { SCENERY_ARM, type SceneryArm } from "../world/constants.ts";
+import { PREFAB, SCENERY_ARM, type SceneryArm } from "../world/constants.ts";
 import { Track, blankPoint, blankProjection, pointOn } from "../world/track.ts";
 import { OFF_MENU, TRACKS } from "../world/tracks/index.ts";
 import { HAVANA } from "../world/tracks/havana.ts";
@@ -360,6 +361,8 @@ export abstract class RaceField {
       this.hydrants?.reset();
     },
   };
+  private isDark: DarkAt | null = null;
+  private poles: readonly number[] = [];
   private trackDebug = false;
   /** The Konami code has been typed on this course (`RaceDirector.revealSecret`): its secret sky is out, its VIP walks, its guards stand down. */
   protected secretOut = false;
@@ -779,6 +782,25 @@ export abstract class RaceField {
     }
   }
 
+  /** `note` hears of each pole that carries power: where it stands, and whether it is down. */
+  forPoles(note: (x: number, z: number, isDown: boolean) => void): void {
+    for (let at = 0; at < this.poles.length; at++) {
+      const index = this.poles[at]!;
+      note(this.placed[index]!.x, this.placed[index]!.z, this.knocked[index] === 1);
+    }
+  }
+
+  /** Whether prop `index` carries a block's power. */
+  isPole(index: number): boolean {
+    return this.placed[index]?.prefab === PREFAB.utilityPole;
+  }
+
+  /** The lamps where `isDark` says so are out, until told again. */
+  darken(isDark: DarkAt): void {
+    this.isDark = isDark;
+    this.art?.darken(isDark);
+  }
+
   /** `told` hears of every post of the course that is broken (its number among the props) or stands again. */
   followPosts(told: (index: number, broken: boolean) => void): void {
     this.art?.props.followers.push((index, _by, broken) => told(index, broken));
@@ -1097,6 +1119,7 @@ export abstract class RaceField {
     this.track = tr;
     const course = placeCourse(tr, this.scenery, this.host.drawsFar(tr.id));
     this.placed = course.placed;
+    this.poles = this.placed.flatMap(({ prefab }, index) => (prefab === PREFAB.utilityPole ? [index] : []));
     this.colliders = propColliders(this.placed);
     this.walls = wallColliders(tr);
     this.solids = solidsOf(this.walls, this.colliders);
@@ -1113,6 +1136,7 @@ export abstract class RaceField {
     if (this.art) {
       this.host.scene.add(this.art.group);
       this.art.setTrackDebug(this.trackDebug);
+      if (this.isDark !== null) this.art.darken(this.isDark);
     }
     this.host.view.author(env.far, env.fog);
     this.host.setTimeOfDay(this.rules.timeOfDay);

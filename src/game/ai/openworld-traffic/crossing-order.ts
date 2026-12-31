@@ -121,12 +121,12 @@ export class CrossingOrder {
     return gap === 0 || (pace >= CROSS_FIRST.moving && gap < pace * CROSS_FIRST.within);
   }
 
-  /** Whether the ways of the two over their crossing meet: not when one phase of the lights serves both, nor for one behind the other. Of one that steers itself only the way it faces is known. */
+  /** Whether the ways of the two over their crossing meet: not when one phase of the lights serves both, but for two who turn left before each other and would be locked in its middle, nor for one behind the other. Of one that steers itself only the way it faces is known. */
   private crosses(self: AiCar, other: AiCar): boolean {
     const mine = this.phase[self.id]!;
     const theirs = this.phase[other.id]!;
-    if (mine >= 0 && mine === theirs) return false;
     const facing = detCos(self.yaw - other.yaw);
+    if (mine >= 0 && mine === theirs) return isLeftPhase(mine) && facing < -CROSS_FIRST.inLine;
     if (facing > CROSS_FIRST.inLine) return false;
     return (mine >= 0 && theirs >= 0) || facing > -CROSS_FIRST.inLine || isLeftPhase(mine) || isLeftPhase(theirs);
   }
