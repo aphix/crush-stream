@@ -63,6 +63,9 @@ export const KIT_COLOUR = {
   newsBody: 0xb32020,
   newsCap: 0x8c1818,
   newsWindow: 0x1c2a33,
+  chairFrame: 0xb9bec2,
+  chairBand: 0x3f9a6b,
+  chairPale: 0xf4f1e8,
 } as const;
 
 /** Sides of a round piece: a hydrant or a bin reads round at street level from 12 to 16, a thin post from 8. */
@@ -320,7 +323,26 @@ function newsBox(): Piece[] {
   ];
 }
 
+/** A folding lawn chair: a bent tube frame, green and white bands across its seat and its leaning back. */
+function lawnChair(): Piece[] {
+  const band = (at: number): number => (at % 2 === 0 ? KIT_COLOUR.chairBand : KIT_COLOUR.chairPale);
+  const pieces: Piece[] = [];
+  const frame = (part: THREE.BufferGeometry): void => void pieces.push([part, KIT_COLOUR.chairFrame, MAT.BRACKET_STEEL]);
+  for (const z of [-0.28, 0.28]) {
+    // Two crossed legs from the ground to the seat's rail.
+    for (const lean of [0.835, -0.835]) frame(cyl(0.013, 0.013, -0.28, 0.28, THIN).rotateZ(lean).translate(0.02, 0.19, z));
+    frame(cyl(0.013, 0.013, 0, 0.56, THIN).rotateZ(0.2).translate(-0.2, 0.36, z));
+    frame(lying(0.013, 0.46, "x", 0.03, 0.38, z));
+    frame(lying(0.018, 0.4, "x", 0.02, 0.6, z));
+    frame(cyl(0.012, 0.012, 0.38, 0.6, THIN).translate(0.2, 0, z));
+  }
+  for (let at = 0; at < 5; at++) pieces.push([box(0.078, 0.01, 0.56, 0.21 - at * 0.092, 0.395, 0), band(at), MAT.NET_NYLON]);
+  for (let at = 0; at < 5; at++) pieces.push([box(0.01, 0.078, 0.56, 0, 0, 0).rotateZ(0.2).translate(-0.21 - at * 0.019, 0.47 + at * 0.092, 0), band(at), MAT.NET_NYLON]);
+  return pieces;
+}
+
 const KIT_PIECES: Partial<Record<PrefabId, () => Piece[]>> = {
+  [PREFAB.lawnChair]: lawnChair,
   [PREFAB.bench]: bench,
   [PREFAB.bikeRack]: bikeRack,
   [PREFAB.litterBin]: litterBin,

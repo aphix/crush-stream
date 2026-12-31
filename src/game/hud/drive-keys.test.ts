@@ -68,9 +68,9 @@ describe("given the walker's key line", () => {
     expect(footKeys("xbox", null, { slot: 0 })).not.toContain("B camera");
   });
 
-  it("when he is armed on a keyboard, then the line names the scroll, the Tab wheel, E or F to get in, aim and fire", () => {
+  it("when he is armed on a keyboard, then the line names the scroll, Tab's tap, E or F to get in, aim and fire", () => {
     const line = footKeys(null, null, { slot: 0 });
-    for (const text of ["scroll or hold Tab weapons", "right button aim", "left click fire", "E or F get in a car"]) expect(line, text).toContain(text);
+    for (const text of ["scroll weapons", "tap Tab arm / put away", "hold Tab find places", "right button aim", "left click fire", "E or F get in a car"]) expect(line, text).toContain(text);
   });
 
   // mutation: sed -i 's/, WATCH_OTHERS.pad\]/]/' src/game/hud/drive-keys.ts

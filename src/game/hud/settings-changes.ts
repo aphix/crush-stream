@@ -53,6 +53,7 @@ const BASE_SETTINGS = {
   minds: { section: "playback", label: "Minds", defaults: { minds: D.minds } },
   compass: { section: "playback", label: "Compass", defaults: { compass: D.compass }, shown: (s) => s.openworld },
   compassFriends: { section: "playback", label: "Friends on the compass", defaults: { compassFriends: D.compassFriends }, shown: (s) => s.openworld },
+  minimap: { section: "playback", label: "Minimap", defaults: { minimap: D.minimap }, shown: (s) => s.openworld },
   materials: { section: "playback", label: "Material strength", defaults: { materialStrength: D.materialStrength } },
   candy: { section: "playback", label: "Candy paint", defaults: { candyStrength: D.candyStrength } },
   contours: { section: "playback", label: "Car contour", defaults: { contourStrength: D.contourStrength } },

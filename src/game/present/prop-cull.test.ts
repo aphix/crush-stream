@@ -104,6 +104,18 @@ describe("given a knockable cone standing behind the camera, its draw cell out o
     MATERIAL_SNOW.value = 0;
   });
 
+  it("when it is a lawn chair, then set down on its four legs in the snow it leaves no print, and thrown over it does", () => {
+    MATERIAL_SNOW.value = 1;
+    let prints = 0;
+    const props = new PropTumble([{ ...cone, prefab: PREFAB.lawnChair }], mats, () => {});
+    props.pressInto(new SnowPress(0, { print: () => void prints++ }));
+    props.place(0, new THREE.Vector3(0, 0, 130), new THREE.Quaternion());
+    expect(prints, "standing").toBe(0);
+    props.place(0, new THREE.Vector3(0, 0.3, 130), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2));
+    expect(prints, "lying").toBe(1);
+    MATERIAL_SNOW.value = 0;
+  });
+
   it("when a car knocks it 30 m out of its cell into the view, then it draws, and once the course resets, its cell is out of view again", () => {
     const meshes: THREE.InstancedMesh[] = [];
     const props = new PropTumble([cone], mats, (mesh) => meshes.push(mesh));

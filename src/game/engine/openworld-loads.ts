@@ -17,6 +17,7 @@ import type { ActorPlace } from "./engine-openworld-law.ts";
 const LOADS = new Map<PrefabId, { text: string; id: number }>([
   [PREFAB.litterBin, { text: "Pick up the trash can", id: HELD.litterBin }],
   [PREFAB.newsBox, { text: "Pick up the news box", id: HELD.newsBox }],
+  [PREFAB.lawnChair, { text: "Take the lawn chair", id: HELD.lawnChair }],
 ]);
 /** Thrown, it also goes up this fast (m/s). Tuned by feel. */
 const THROW_UP = 2;
@@ -181,6 +182,14 @@ export class OpenWorldLoads {
     if (row < 0 || moved.who[row] !== this.host.own()) return;
     this.release(row, how, at, yaw, v);
     this.released[index] = moved.releases[row]!;
+  }
+
+  /** Authority: load `index`, off its spot and in nobody's hands, stands with its middle at `at`, facing `yaw`, from now on. */
+  stand(index: number, at: THREE.Vector3, yaw: number): void {
+    this.fit();
+    const { moved } = this.host.race;
+    const known = moved.find(index);
+    this.release(known >= 0 ? known : moved.add(index), LET_GO.stand, at, yaw, _v.set(0, 0, 0));
   }
 
   /** Guest: the load the host has in his hands, which are no longer his to use (the law has him), falls before him. */

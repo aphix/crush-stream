@@ -30,6 +30,7 @@ import { fabricProps } from "./openworld-fabric.ts";
 import { barrierProps, partyThings } from "./party-street.ts";
 import { graveyardProps, headstoneProps } from "./graveyard.ts";
 import { interiorEnvelopeProps } from "./openworld-interior-solids.ts";
+import { lawnChairProps } from "./kerb-seat.ts";
 import { cellarUnder, ownRoomShell } from "./interior-plan.ts";
 import type { Geometry, Lots } from "./openworld-layout.ts";
 import { buildOpenWorldMap } from "./openworld-map.ts";
@@ -202,13 +203,14 @@ export function openWorldLoop(geometry: Geometry, loop: StreetLoop = perimeterOf
 /** The open world as a course (`TrackSchema` input): the perimeter street as the road loop, the interior streets as car-free routes, a building per lot, lamps and trees, the street fabric (crossings, manholes, hydrants, furniture), the park's dressing and an invisible wall round the play area. */
 export function openWorldCourse(lots: Lots): TrackInput {
   const geometry = lots.geometry;
-  const fabric = fabricProps(lots, buildOpenWorldMap(lots).graph);
+  const map = buildOpenWorldMap(lots);
+  const fabric = fabricProps(lots, map.graph);
   const parkTrees = parkTreeProps(lots);
   const outskirts = outskirtsOf(lots);
   return {
     ...openWorldLoop(geometry),
     blurb: OPENWORLD_BLURB,
-    props: [...buildingProps(lots), ...streetProps(lots), ...fabric, ...parkProps(lots), ...graveyardProps(lots), ...signalPoleProps(buildRoadNetwork(geometry)), ...wallProps(geometry), ...facadeSolidProps(lots), ...interiorEnvelopeProps(lots), ...garageDoorProps(lots), ...roofSlabProps(roofsOf(lots)), ...headstoneProps(lots), ...utilityPoleProps(lots), ...stoopGreeneryProps(lots, fabric), ...parkTrees.trees, ...parkTrees.boxwood, ...barrierProps(), ...partyThings()],
+    props: [...buildingProps(lots), ...streetProps(lots), ...fabric, ...parkProps(lots), ...graveyardProps(lots), ...signalPoleProps(buildRoadNetwork(geometry)), ...wallProps(geometry), ...facadeSolidProps(lots), ...interiorEnvelopeProps(lots), ...garageDoorProps(lots), ...roofSlabProps(roofsOf(lots)), ...headstoneProps(lots), ...utilityPoleProps(lots), ...stoopGreeneryProps(lots, fabric), ...parkTrees.trees, ...parkTrees.boxwood, ...lawnChairProps(map), ...barrierProps(), ...partyThings()],
     scenery: { biome: BIOME.city, off: ["frontage", "verge", "islands"], roadDecals: [], paving: PAVING.brick },
     traffic: { count: 0, lanes: [], routes: streetRoutes(geometry) },
     survival: spawnOf(geometry),

@@ -287,7 +287,7 @@ function gamepad(): Piece[] {
 }
 
 /** A street kit piece about its middle, as two hands have it. */
-const kit = (id: "litterBin" | "newsBox"): THREE.BufferGeometry => painted(streetKitPieces(PREFAB[id])).translate(0, -STREET_KIT[id][1] / 2, 0);
+const kit = (id: "litterBin" | "newsBox" | "lawnChair"): THREE.BufferGeometry => painted(streetKitPieces(PREFAB[id])).translate(0, -STREET_KIT[id][1] / 2, 0);
 
 /** What stands on a table and is in nobody's hand, coded on from what is: a plate, and the food on it. */
 const TABLEWARE = { plate: HELD_COUNT, meal: HELD_COUNT + 1 } as const;
@@ -310,6 +310,7 @@ const SHAPES = new Map<number, () => THREE.BufferGeometry>([
   [HELD.litterBag, () => painted(litterBag())],
   [HELD.litterBin, () => kit("litterBin")],
   [HELD.newsBox, () => kit("newsBox")],
+  [HELD.lawnChair, () => kit("lawnChair")],
   [HELD.cocktail, () => painted(cocktail())],
   [HELD.tumbler, () => painted(tumbler())],
   [HELD.shot, () => painted(shot())],

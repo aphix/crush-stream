@@ -14,6 +14,7 @@ import { intAt } from "../ai/civilians/society.test-util.ts";
 import { mindOf, subjectOf, type MindHud } from "./mind-readers.ts";
 
 const DOG_WAITS = "The dog has been in for hours: home to it";
+const EVENING_IN = "Their evening in together: home for it";
 const SEED = 5;
 /** On its first day some who are out have the time to go home and round the block with the dog. */
 const DOG_SEED = 4;
@@ -91,8 +92,9 @@ describe("given the minds of people as they set out", () => {
     expect(byChoice.length, "went by choice").toBeGreaterThan(0);
     expect(byChoice.filter((mind) => mind.verdict !== null).length, "by choice, with a verdict").toBe(0);
     expect(sent.length, "were sent home").toBeGreaterThan(0);
-    const isTold = ({ verdict }: MindHud): boolean => verdict === "Bedtime" || verdict === DOG_WAITS || verdict === "The small child is taken home" || verdict === "Small children are alone at home" || verdict!.endsWith("home before bedtime") || verdict!.endsWith("had shut or was full: home") || verdict!.startsWith("Got a lift") || verdict!.startsWith("Done shopping");
+    const isTold = ({ verdict }: MindHud): boolean => verdict === "Bedtime" || verdict === EVENING_IN || verdict === DOG_WAITS || verdict === "The small child is taken home" || verdict === "Small children are alone at home" || verdict!.endsWith("home before bedtime") || verdict!.endsWith("had shut or was full: home") || verdict!.startsWith("Got a lift") || verdict!.startsWith("Done shopping");
     expect(sent.some(({ verdict }) => verdict!.endsWith("home before bedtime")), "control: some were too far from home for it").toBe(true);
+    expect(sent.some(({ verdict }) => verdict === EVENING_IN), "control: a couple went home for their evening in").toBe(true);
     expect(sent.filter((mind) => !isTold(mind)).length, "sent home for another reason").toBe(0);
   });
 
