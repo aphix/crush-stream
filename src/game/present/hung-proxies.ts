@@ -32,7 +32,7 @@ export class HungProxies {
 
   /** The balls of car `i`'s solids, `BALL_FLOATS` each; null for a car without a body hung on it. */
   balls(i: number): Float64Array | null {
-    return this.fits[i]!?.balls ?? null;
+    return this.fits[i]?.balls ?? null;
   }
 
   /** Car `i` as it is now: another body on it, none, or one that bent or opened a door since. `lift`: the class body the proxy follows, null for the car's own frame, which the hung body stands in. */
@@ -48,7 +48,7 @@ export class HungProxies {
   }
 
   isShown(i: number, k: number): boolean {
-    return this.fits[i]!?.solids[k]?.collider?.isEnabled() === true;
+    return this.fits[i]?.solids[k]?.collider?.isEnabled() === true;
   }
 
   /** Car `i`'s solid `k` into the world, on the proxy's body. */
@@ -65,7 +65,7 @@ export class HungProxies {
   }
 
   hide(i: number, k: number): void {
-    this.fits[i]!?.solids[k]!.collider?.setEnabled(false);
+    this.fits[i]?.solids[k]!.collider?.setEnabled(false);
   }
 
   /** All of car `i`'s out of the world, its shapes kept. */

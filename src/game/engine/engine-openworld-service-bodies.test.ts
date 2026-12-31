@@ -11,7 +11,7 @@ import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { AmbulanceStages } from "./engine-openworld-ambulance.ts";
 import { ServiceCars, TOW_CAR } from "./engine-openworld-services.ts";
 import { CREW } from "./engine-openworld-takeover.ts";
-import { OnFootRig } from "./engine-onfoot.test-util.ts";
+import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 
 /** The city's vehicles and the body each is known by; a police car's is its own (`CarStyle`), light bar and all. */
 const VEHICLES = [
@@ -236,14 +236,19 @@ describe("given the real engine's city with one of its vehicles standing in the 
       ...[1.22, 1.6, 1.9].flatMap((y) => [-1.1, -1.9].flatMap((z) => [1, -1].map((side) => [[side * 3, y, z], [-side * 0.2, y, z]] as const))),
       ...[1.22, 1.6, 1.9].map((y) => [[0.5, y, -5], [0.5, y, -1.6]] as const),
       ...[-1.1, -1.6].map((z) => [[0.5, 3.4, z], [0.5, 0.3, z]] as const),
-      // The roof and what stands on it: a cruiser's light bar.
-      ...[-0.45, -0.3, -0.15, 0].map((z) => [[0.35, 3.4, z], [0.35, 0.9, z]] as const),
     ];
+    // The roof and what stands on it, a cruiser's light bar: small, so there only for who stands by the door.
+    const ROOF = [-0.45, -0.3, -0.15, 0].map((z) => [[0.35, 3.4, z], [0.35, 0.9, z]] as const);
     for (const vehicle of VEHICLES) {
       const car = parked(vehicle);
       const wrong: string[] = [];
       let hits = 0;
-      for (const [a, b] of PROBES) {
+      for (const [at, [a, b]] of [...PROBES, ...ROOF].entries()) {
+        if (at === PROBES.length) {
+          const door = inWorld(car, 1.4, 0, -0.2);
+          rig.standAt(door.x, door.z, -Math.PI / 2);
+          rig.run(0.2);
+        }
         const [from, to] = [inWorld(car, a[0], a[1], a[2]), inWorld(car, b[0], b[1], b[2])];
         const length = from.distanceTo(to);
         const way = to.clone().sub(from).normalize();
@@ -286,12 +291,13 @@ describe("given the real engine's city with one of its vehicles standing in the 
       let thrown = 0;
       let nearest = Infinity;
       for (let step = 0; step < 60; step++) {
-        rig.run(1 / 60);
+        rig.run(FRAME);
         if (!ragdolls.torso(slot, torso, null)) continue;
         thrown = Math.max(thrown, depth(torso));
         nearest = Math.min(nearest, Math.abs(car.group.worldToLocal(torso.clone()).x));
       }
-      expect(nearest, `control: he reached the ${vehicle.name}`).toBeLessThan(1.5);
+      const side = 3 - shot(inWorld(car, 3, 1.6, -1.5), inWorld(car, 0, 1.6, -1.5));
+      expect(nearest, `control: his middle came to the ${vehicle.name}'s side, ${side.toFixed(2)} m out`).toBeLessThan(Math.max(side, 1) + 0.5);
       expect(thrown, `the ${vehicle.name}: thrown into (m)`).toBeLessThan(0.1);
     }
   });

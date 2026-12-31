@@ -115,7 +115,7 @@ describe("given a car and the farthest rung (small parts beyond 35 m, only the b
 });
 
 describe("given a pickup that is the bus and then each other city vehicle", () => {
-  const SERVICES = ["bus", "truck", "sweeper", "tow", "ambulance"];
+  const SERVICES = ["bus", "truck", "sweeper", "ice-cream", "tow", "ambulance"];
   // mutation: sed -i 's/ || o.name === "panel" || o.name.startsWith(SERVICE_BODY)) return;/ || o.name === "panel") return;/' src/game/present/car-detail.ts
   // mutation: sed -i 's/ || o.name === LIGHT_BAR || o.name.startsWith(SERVICE_BODY) || / || o.name === LIGHT_BAR || /' src/game/present/car-detail.ts
   for (const at of [40, 100]) {
@@ -124,7 +124,7 @@ describe("given a pickup that is the bus and then each other city vehicle", () =
       const shells = new ServiceShells();
       const probe = car(at, "pickup");
       for (const [service, name] of SERVICES.entries()) {
-        shells.update([probe], Int32Array.from([0, 1, 2, 3], (n) => (n === service ? 0 : -1)), 0, name === "ambulance" ? 0 : -1);
+        shells.update([probe], Int32Array.from({ length: SERVICES.length - 1 }, (_, n) => (n === service ? 0 : -1)), 0, name === "ambulance" ? 0 : -1);
         const body = (): string => drawn(probe, camera).filter((mesh) => mesh.name.startsWith("service-")).map((mesh) => mesh.name).join(", ");
         const near = body();
         expect(near, "the control: panels and trim").toContain(`service-${name}, service-${name}-trim`);
