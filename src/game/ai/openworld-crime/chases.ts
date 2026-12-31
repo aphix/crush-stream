@@ -105,11 +105,12 @@ export class Chases {
     return false;
   }
 
-  /** Player `actor` took car `carIndex` from somebody at crowd second `seconds`. */
+  /** Player `actor` took car `carIndex` from somebody at crowd second `seconds`: while the police are after him, one more thing they want him for. */
   noteStolen(carIndex: number, actor: number, seconds: number): void {
     if (actor < 0 || actor >= PLAYER_ACTORS) return;
     this.stolen[actor] = carIndex;
     this.stolenAt[actor] = seconds;
+    if (this.ladder.step[RUNG.player + actor] !== CHASE_STEP.none) this.ladder.blame(RUNG.player + actor, WHY.stole);
   }
 
   /** The police are after him in a car that was taken from somebody: once one of them sees it, or its owner has told them, for as long as he drives it. */

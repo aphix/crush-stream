@@ -1339,7 +1339,7 @@ export class OpenWorldDirector {
     if (seat === SEAT_DRIVER) {
       this.law?.carTaken(car, this.crowdTime(), actor);
       if (this.crowd !== null && body !== undefined) this.raiseDeed(this.crowd, NEWS.stoleCar, actor, body.group.position.x, body.group.position.z);
-    } else this.law?.playerStruck(this.crowdTime(), true, actor);
+    } else this.law?.satByCop(this.crowdTime(), actor);
   }
 
   copSees(x: number, z: number): boolean {

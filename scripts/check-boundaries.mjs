@@ -364,7 +364,7 @@ const HOT = {
   "src/game/ai/openworld-crime/foot-walkers.ts": ["isOver", "flyOn", "fly", "hasHurdleTo", "freeWay", "advance", "plan", "moveToward", "metresTo", "nearestNode", "nearestSeenNode", "scanSeenNode", "nextNode", "straightClear", "snapshot", "drawnX", "drawnY", "drawnZ", "canStep", "shift", "drawnYaw", "drawnStride", "carry"],
   "src/game/ai/openworld-crime/flight.ts": ["plan", "fillDanger", "fearCopsInSight", "homeAhead", "hideAhead", "farCorner", "corner", "copGap", "backStepsOf", "isBackClear", "isCopWithin"],
   "src/game/ai/openworld-crime/crime-scene.ts": ["step", "swingCopDoor", "isLeftByCop", "findCopHits", "applyDueCopDowns", "applyDueSpared", "applyDueFootEvents", "liftHeard", "markHeardCops"],
-  "src/game/engine/engine-openworld-law.ts": ["hearArrest", "feedCops", "hearCopDowns", "hearSpared", "hearFootEvents", "feedFoot", "noteFooling", "nearestWalker", "hearShoves", "shoverOf", "hearRides", "writePoses", "dressHeard", "reportsStray"],
+  "src/game/engine/engine-openworld-law.ts": ["hearArrest", "feedCops", "hearCopDowns", "hearSpared", "hearFootEvents", "endOldChases", "feedFoot", "noteFooling", "nearestWalker", "hearShoves", "shoverOf", "hearRides", "writePoses", "dressHeard", "reportsStray"],
   "src/game/engine/engine-openworld-medics.ts": ["feed", "writePoses", "placeCrew", "place", "dress"],
   "src/game/engine/ambulance-crew.ts": ["step", "begin", "comeOut", "goThere", "passDoors", "keepOff", "seeToHer", "carry", "poseLitter", "getIn", "pose", "floorAt", "cameInAt"],
   "src/game/engine/saved-spot.ts": ["step", "settle", "isOnGuard", "isUpright"],

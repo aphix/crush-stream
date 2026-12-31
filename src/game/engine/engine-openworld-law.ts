@@ -164,6 +164,8 @@ export class OpenWorldLaw {
   private readonly nuisances: NuisanceWatch;
   /** Per player: the crowd second of the last `chaseStep` of him this peer took. */
   private readonly stepHeardAt = new Float64Array(PLAYER_ACTORS).fill(-1);
+  /** Per player: the crowd second of the log's last word of him as this law was made, where that has the police after him still: another host's police, who are gone (`endOldChases`). NaN for none. */
+  private readonly oldChaseAt = new Float64Array(PLAYER_ACTORS).fill(NaN);
   /** The crowd second somebody last saw a player play the fool. */
   private fooledAt = -Infinity;
   private shoveSeconds: number;
@@ -183,7 +185,10 @@ export class OpenWorldLaw {
     // A law made over a city already under way answers no shove its log has.
     this.shoveSeconds = this.askSeconds = crowd.crowdSeconds;
     const log = crowd.eventLog();
-    for (let at = 0; at + EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) if (log[at] === EVENT_KIND.walker && log[at + 2]! > this.shoveSeconds) this.shovesAhead.add(log[at + 2]!);
+    for (let at = 0; at + EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) {
+      if (log[at] === EVENT_KIND.walker && log[at + 2]! > this.shoveSeconds) this.shovesAhead.add(log[at + 2]!);
+      if (log[at] === EVENT_KIND.chaseStep) this.oldChaseAt[actorOfChase(log[at + 1]!)] = log[at + 1]! % CHASE_STEP_STRIDE === CHASE_STEP.none ? NaN : log[at + 2]!;
+    }
     const traffic = ports.traffic();
     this.rides = traffic === null ? new ArrestRides(() => ports.cars()) : null;
     this.scene = new CrimeScene(
@@ -260,6 +265,7 @@ export class OpenWorldLaw {
       this.hearHelped(crowdSeconds);
       this.hearSpared();
       this.hearFootEvents(authority);
+      if (authority) this.endOldChases(crowdSeconds);
       this.feedFoot();
       this.hearShoves(authority);
       const shared = ports.shared();
@@ -472,6 +478,16 @@ export class OpenWorldLaw {
     }
   }
 
+  /** Host: a chase the log has from the host before ended with his police, and nobody has said so: who joins now would take it for one of this law's. Said after that word's second, or it would be heard before it. */
+  private endOldChases(crowdSeconds: number): void {
+    const { ladder } = this.scene.foot;
+    for (let actor = 0; actor < PLAYER_ACTORS; actor++) {
+      if (!(this.oldChaseAt[actor]! < crowdSeconds) || ladder.step[RUNG.player + actor] !== CHASE_STEP.none) continue;
+      this.oldChaseAt[actor] = NaN;
+      this.crowd.raiseEvent(EVENT_KIND.chaseStep, chaseSubject(actor, CHASE_STEP.none, WHY.unknown), crowdSeconds);
+    }
+  }
+
   /** The host's word of a chase's step, taken once, when this peer's clock reaches it. */
   private hearChaseStep(subject: number, seconds: number): void {
     const actor = actorOfChase(subject);
@@ -668,6 +684,11 @@ export class OpenWorldLaw {
   playerStruck(seconds: number, grave: boolean, actor = this.ports.ownActor()): void {
     if (grave) this.scene.playerFought(seconds, actor);
     else this.scene.playerStruck(seconds, actor);
+  }
+
+  /** Player `actor` sat down beside a cop in his car, who takes him for a threat: the law knows at once. */
+  satByCop(seconds: number, actor: number): void {
+    this.scene.playerFought(seconds, actor, WHY.inCopCar);
   }
 
   copMet(ray: LookRay, radius: number, reach: number, out: Meeting): Meeting {

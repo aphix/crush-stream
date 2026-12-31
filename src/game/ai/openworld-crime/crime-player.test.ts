@@ -164,6 +164,22 @@ describe("the player on foot is a subject of the law", () => {
     expect(run.chaseSteps.at(-2)?.why, "the host's last word while they were after him").toBe(WHY.fired);
   });
 
+  it("when a cop who comes for him for a shove sees him hit somebody, or he takes a car, then he is wanted for that; once he is arrested nothing is added", () => {
+    const why = (run: ReturnType<typeof hasShoved>): number => run.scene.foot.ladder.why[RUNG.player]!;
+    const hits = hasShoved();
+    expect(why(hits), "control: for the shove").toBe(WHY.shoved);
+    hits.scene.playerStruck(hits.now);
+    expect(why(hits), "he hit somebody").toBe(WHY.struck);
+    const steals = hasShoved();
+    steals.scene.carTaken(0, steals.now, 0);
+    expect(why(steals), "he took a car").toBe(WHY.stole);
+    const held = hasShoved();
+    for (let waited = 0; waited < 30 && held.footBusts.length === 0; waited += 0.5) runFor(held, 0.5);
+    expect(held.scene.foot.players[0]!.isArrested, "control: arrested").toBe(true);
+    held.scene.playerStruck(held.now);
+    expect(why(held), "arrested for the shove").toBe(WHY.shoved);
+  });
+
   it("shoving someone a cop sees brings the cops; a shove no cop sees brings none", () => {
     const seen = harness([40, 0, 0]);
     seen.scene.setFoot(true, 50, 0, 1, 0, 0);

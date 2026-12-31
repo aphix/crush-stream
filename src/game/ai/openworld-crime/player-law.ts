@@ -145,11 +145,12 @@ export class PlayerLaw {
     if (!this.body.lies) this.seenDoing(WHY.shoved, seconds);
   }
 
+  /** A cop saw him do `why`: he comes for him, and after him already he wants him for that too. */
   private seenDoing(why: number, seconds: number): void {
     const { body } = this;
-    if (!body.present || !this.law.authority || this.caseIndex >= 0 || !this.law.copSeesPlayer(body)) return;
+    if (!body.present || !this.law.authority || this.arrested || !this.law.copSeesPlayer(body)) return;
     this.law.ladder.blame(RUNG.player + this.actor, why);
-    this.open(seconds, this.law.cops.nearestFree(body.x, body.z), CHASE_STEP.alone);
+    if (this.caseIndex < 0) this.open(seconds, this.law.cops.nearestFree(body.x, body.z), CHASE_STEP.alone);
   }
 
   /** He put somebody down or hit a cop, or he has fired (`why`): the cops come for him. */
