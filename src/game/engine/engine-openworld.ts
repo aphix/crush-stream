@@ -1272,6 +1272,11 @@ export class OpenWorldDirector {
     crowd.goFor(resident, x, z, this.crowdTime());
   }
 
+  /** What this machine's player was arrested for (`OpenWorldLaw.arrestedFor`). */
+  arrestedFor(): string {
+    return this.law?.arrestedFor() ?? "";
+  }
+
   /** Whether this machine's player can climb out of the crashed police car he sits in, arrested (`OpenWorldLaw.canBreakOut`). */
   canBreakOut(): boolean {
     return this.law?.canBreakOut() === true;
@@ -1445,8 +1450,8 @@ export class OpenWorldDirector {
     const left = Math.round(next.left * BUST_LEFT_STEPS) / BUST_LEFT_STEPS;
     const hold = Math.round(next.hold * BUST_HOLD_STEPS) / BUST_HOLD_STEPS;
     const hide = Math.ceil(next.hide ?? 0);
-    if (kept !== null && kept.cops === next.cops && kept.left === left && kept.hold === hold && kept.step === next.step && kept.hide === hide) return kept;
-    this.bust = { cops: next.cops, hold, left, step: next.step, hide };
+    if (kept !== null && kept.cops === next.cops && kept.left === left && kept.hold === hold && kept.step === next.step && kept.hide === hide && kept.why === next.why) return kept;
+    this.bust = { cops: next.cops, hold, left, step: next.step, hide, why: next.why };
     return this.bust;
   }
 

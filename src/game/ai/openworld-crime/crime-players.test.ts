@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CHASE_STEP, RUNG, WHY } from "./chase-ladder.ts";
 import { firstMismatch } from "../../kernel/compare-arrays.test-util.ts";
 import { playerSubject } from "../civilians/civilian-constants.ts";
 import { SUBJECT_MODE } from "./case-table.ts";
@@ -210,6 +211,20 @@ describe("given a player on foot whose shove or fight is told to a law that is n
     const shover = twoPlayersOnFoot();
     shover.scene.playerShoved(shover.now, SECOND);
     expect(shover.scene.footChaseOf(strip(), SECOND), "the host's chase after a shove").toBe(true);
+  });
+});
+
+describe("given the host's word of a chase and what it is for", () => {
+  it("when a peer's law hears it, then the guest's strip says what for, and still knows it when the chase is over", () => {
+    const peer = twoPlayersOnFoot({ authority: false });
+    peer.scene.hearFootChase(SECOND, -1, peer.scene.foot.seconds);
+    runFor(peer, LAW_SETTLES_SECONDS);
+    peer.scene.hearChaseStep(SECOND, CHASE_STEP.backup, WHY.struck);
+    const out: ReturnType<typeof strip> & { why?: number } = strip();
+    expect(peer.scene.footChaseOf(out, SECOND), "control: they are after him").toBe(true);
+    expect(out.why, "on the strip").toBe(WHY.struck);
+    peer.scene.hearChaseStep(SECOND, CHASE_STEP.none, WHY.struck);
+    expect(peer.scene.foot.ladder.why[RUNG.player + SECOND], "arrested for").toBe(WHY.struck);
   });
 });
 

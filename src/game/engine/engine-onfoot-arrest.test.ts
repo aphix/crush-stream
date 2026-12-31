@@ -114,7 +114,12 @@ describe("given the real engine on the open world, the player on foot on the par
   it("when the law has him, then the line under the view says he is under arrest, not that he may get in", () => {
     busted();
     rig.run(0.3);
-    expect(rig.engine["onFoot"].prompt(), "the prompt").toBe("Under arrest");
+    const told = vi.spyOn(rig.engine["openWorld"], "arrestedFor");
+    told.mockReturnValue("");
+    expect(rig.engine["onFoot"].prompt(), "nobody has said what for").toBe("Under arrest");
+    told.mockReturnValue("you hit somebody");
+    expect(rig.engine["onFoot"].prompt(), "with what for").toBe("Under arrest: you hit somebody");
+    told.mockRestore();
   });
 
   // mutation: sed -i 's/^      if (this.host.canBreakOut()) this.host.breakOut();/      void this.host;/' src/game/engine/engine-onfoot.ts

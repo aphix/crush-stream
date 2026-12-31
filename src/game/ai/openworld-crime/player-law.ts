@@ -2,7 +2,7 @@ import { detAtan2 } from "../../kernel/physics-core.js";
 import { tickAt } from "../civilians/civilian-clock.ts";
 import { CASE_KIND, SUBJECT_MODE } from "./case-table.ts";
 import { CAR_COP, COPS_PER_CASE, FACE_GAP, FOOT_HOLD_SPEED, HOLD_HEIGHT, STAND_OFF } from "./crime-constants.ts";
-import { CHASE_STEP, DEED, RUNG } from "./chase-ladder.ts";
+import { CHASE_STEP, DEED, RUNG, WHY } from "./chase-ladder.ts";
 import { RoofCustody } from "./roof-custody.ts";
 import { COP_MODE } from "./foot-cops.ts";
 import type { FootLaw } from "./foot-law.ts";
@@ -137,31 +137,37 @@ export class PlayerLaw {
   /** He struck someone at crowd second `seconds`, by hand or with what he threw: a cop who sees it comes for him. */
   struck(seconds: number): void {
     this.struckAt = seconds;
-    this.shoved(seconds);
+    this.seenDoing(WHY.struck, seconds);
   }
 
-  /** He shoved someone at crowd second `seconds`: a cop who sees it comes for him. */
+  /** He shoved someone at crowd second `seconds`: a cop who sees it comes for him. Not one who lies there or was thrown into her. */
   shoved(seconds: number): void {
+    if (!this.body.lies) this.seenDoing(WHY.shoved, seconds);
+  }
+
+  private seenDoing(why: number, seconds: number): void {
     const { body } = this;
     if (!body.present || !this.law.authority || this.caseIndex >= 0 || !this.law.copSeesPlayer(body)) return;
+    this.law.ladder.blame(RUNG.player + this.actor, why);
     this.open(seconds, this.law.cops.nearestFree(body.x, body.z), CHASE_STEP.alone);
   }
 
-  /** He put somebody down or hit a cop, or he has fired: the cops come for him. */
-  fightKnown(seconds: number): void {
+  /** He put somebody down or hit a cop, or he has fired (`why`): the cops come for him. */
+  fightKnown(seconds: number, why: number): void {
     this.struckAt = seconds;
-    this.comeForHim(seconds);
+    this.comeForHim(seconds, why);
   }
 
   /** A fight somebody turned on him for has been seen or reported: his too only if he has struck. Whoever is walked into and lets fly has nobody but herself to blame. */
   attackKnown(seconds: number): void {
-    if (seconds - this.struckAt <= BLOW_COUNTS_SECONDS) this.comeForHim(seconds);
+    if (seconds - this.struckAt <= BLOW_COUNTS_SECONDS) this.comeForHim(seconds, WHY.struck);
   }
 
   /** The cops come for him, two and a car; after him already, they come on harder (`DEED`). */
-  private comeForHim(seconds: number): void {
+  private comeForHim(seconds: number, why: number): void {
     const { body } = this;
     if (!this.law.authority || this.arrested) return;
+    this.law.ladder.blame(RUNG.player + this.actor, why);
     this.law.ladder.add(RUNG.player + this.actor, DEED.blow);
     if (body.present && this.caseIndex < 0) this.open(seconds, this.law.cops.nearestFree(body.x, body.z), CHASE_STEP.backup);
   }
@@ -452,6 +458,7 @@ export class PlayerLaw {
     this.taken = false;
     this.outAt = seconds;
     table.mode[slot] = SUBJECT_MODE.free;
+    this.law.ladder.blame(RUNG.player + this.actor, WHY.brokeOut);
     this.law.ladder.open(RUNG.player + this.actor, CHASE_STEP.backup);
     this.engine?.freed(walkers.x[walker]!, walkers.z[walker]!, walkers.yaw[walker]!);
   }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { WHY } from "../ai/openworld-crime/chase-ladder.ts";
 import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
 import { FRAME_SECONDS } from "../ai/civilians/civilian-crowd.test-util.ts";
 import { BODY_GAP } from "../ai/civilians/civilian-crowd-constants.ts";
@@ -331,6 +332,7 @@ describe("given the player on foot in the open world", () => {
     const shown = director.bustOf(0);
     expect(shown?.cops, "the strip shows the cops after him").toBeGreaterThanOrEqual(1);
     expect(shown?.hold, "no hold yet").toBe(0);
+    expect(shown?.why, "and what for").toBe(WHY.shoved);
   });
 
   it("when a cop holds him the whole hold, then the engine's ports hear the arrest, his cop leading him, and where he is set down", () => {
