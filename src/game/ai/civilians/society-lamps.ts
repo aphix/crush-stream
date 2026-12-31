@@ -102,7 +102,9 @@ export function stopLoneGames(state: CityState, tick: number): void {
   for (let resident = 0; resident < state.capacity; resident++) {
     if (intAt(state, resident, RESIDENT_INT.legPurpose) !== PURPOSE.playCatch || intAt(state, resident, RESIDENT_INT.alive) === 0 || intAt(state, resident, RESIDENT_INT.nextDecisionTick) <= tick + WALK_IN_TICKS) continue;
     const other = intAt(state, resident, RESIDENT_INT.companion);
-    if (other === NO_PLACE || intAt(state, other, RESIDENT_INT.legPurpose) !== PURPOSE.playCatch || intAt(state, other, RESIDENT_INT.alive) === 0) decidesAt(state, resident, tick + WALK_IN_TICKS);
+    if (other !== NO_PLACE && intAt(state, other, RESIDENT_INT.legPurpose) === PURPOSE.playCatch && intAt(state, other, RESIDENT_INT.alive) === 1) continue;
+    leaveGroup(state, resident);
+    decidesAt(state, resident, tick + WALK_IN_TICKS);
   }
 }
 
