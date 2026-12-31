@@ -135,6 +135,7 @@ import { AnimalArt } from "../present/animal-art.ts";
 import { LifeArt } from "../present/life-art.ts";
 import { FacadeBays } from "../present/facade-bays.ts";
 import { InteriorSet } from "../present/interiors/interior-art.ts";
+import type { RoomLit } from "../present/room-people.ts";
 import { ROOF_WORKS_REACH } from "../present/roof-works.ts";
 import { DETAIL_SLOTS, NEAR_SLOTS } from "../present/civilian-art-constants.ts";
 import { SLOTS } from "../present/ragdoll-config.ts";
@@ -148,6 +149,9 @@ import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { backFrontages, homeFrontages } from "../world/openworld/openworld-facade-solids.ts";
 import type { ChaseHud, CrashHudState, FootHud, LookAtHud } from "../hud/hud-store.ts";
+import { drawCity } from "../hud/city-plan.ts";
+import type { CityHud } from "../hud/city-view.ts";
+import { CityMap } from "./engine-openworld-map.ts";
 import type { CrowdLink } from "../net/net-ports.ts";
 import { TetherDirector } from "./engine-tether.ts";
 import { ownLook } from "../present/driver-look.ts";
@@ -196,7 +200,7 @@ import { reliefForTier } from "../present/surface-relief.ts";
 import { EngineGarage } from "./engine-garage.ts";
 import { detTan } from "../kernel/det-tan-core.js";
 import { detAtan2, detSin, detCos } from "../kernel/physics-core.js";
-import { wrapPi } from "../kernel/scalar.ts";
+import { once, wrapPi } from "../kernel/scalar.ts";
 import { DEAD_PUFF_S, LIMP_PUFF_S, PHONE_WHEEL_PUFFS, SHOT_SPARK_IMPULSE, SMOKE_PUFF_HZ, SPARK_MIN_IMPULSE } from "./constants.ts";
 import { FRAME_HZ, MAX_TETHERS } from "../kernel/constants.ts";
 import { firstMassContact } from "./car-contact-scan.ts";
@@ -397,6 +401,7 @@ export class CrashEngine extends EngineGarage {
   /** The bins and boxes players carry. */
   private readonly loads: OpenWorldLoads;
   private readonly radioCaption = new RadioCaption();
+  protected readonly cityMap: CityMap;
   /** Who sits where in the open world: the seat table and the functions that get a player in and out of a car (`MSG.seats`). */
   private readonly desk: OpenWorldSeats;
   /** The seated players as drawn (`SeatedDrivers`). */
@@ -653,6 +658,7 @@ export class CrashEngine extends EngineGarage {
       people: () => this.openWorld,
       takeProp: (index) => this.loads.take(index),
       loadLeft: (index, how, at, yaw, v) => this.loads.left(index, how, at, yaw, v),
+      ownCar: () => this.ownCar(),
       askLoad: (index) => this.loads.ask(index),
       givenLoad: () => this.loads.given(),
       giveBackLoad: () => this.loads.giveBack(),
@@ -813,6 +819,15 @@ export class CrashEngine extends EngineGarage {
     this.podium = this.makePodium();
     this.weatherArt = new EngineWeather({ scene: this.scene, stage: this.stage, camera: this.camera, view: this.quality.view, gpu: this.webgpu !== null, placed: () => (this.race.active ? this.race.props : NO_PROPS), queueWarm: () => this.queueWarm(), thunder: (distance) => void (this.audioOn && this.audio.thunder(distance)), followPosts: (told) => this.race.followPosts(told), reduceMotion: () => this.clock.reduceMotion });
     this.openWorld = this.makeOpenWorld();
+    const lots = layOutLots();
+    this.cityMap = new CityMap({
+      plan: once(() => drawCity(lots)),
+      crowd: () => (this.showOpenWorld ? this.openWorld.city : null),
+      camera: this.camera,
+      self: () => this.ownCar(),
+      nameOf: (actor) => (this.race.racers[actor]?.kind === "remote" ? this.race.racers[actor]!.name : null),
+      spotOf: (actor, out) => this.playerSpot(actor, out),
+    });
     this.cityCine = this.makeCityCine();
     this.desk = new OpenWorldSeats({
       cars: () => this.live(),
@@ -870,7 +885,7 @@ export class CrashEngine extends EngineGarage {
       wallBetween: (ax, ay, az, bx, by, bz) => this.openWorld.wallBetween(ax, ay, az, bx, by, bz),
       sendAct: (kind, arg, eye, dir, name) => this.net.sendAct(kind, arg, eye, dir, name),
     });
-    this.startOpenWorld(buildOpenWorldMap(layOutLots()));
+    this.startOpenWorld(buildOpenWorldMap(lots));
 
     this.resize();
     this.cacheCanvasRect();
@@ -892,7 +907,6 @@ export class CrashEngine extends EngineGarage {
     canvas.addEventListener("pointerup", this.onArmsUp);
     canvas.addEventListener("pointercancel", this.onArmsUp);
     canvas.addEventListener("contextmenu", this.onArmsMenu);
-    canvas.addEventListener("pointermove", this.onArmsMove);
     try {
       // Applies the page's `#` as this first reset, so the first run already uses it.
       this.attachShare();
@@ -1050,6 +1064,7 @@ export class CrashEngine extends EngineGarage {
       dragWalker: (t) => this.onFoot.dragged(t),
       hookHold: (actor, out) => this.tether.heldPoint(actor, out),
       strikeWalker: (dirX, dirZ) => this.strikeOwnWalker(dirX, dirZ),
+      raiseWalker: () => this.onFoot.helpedUp(),
       staggerWalker: (dirX, dirZ) => this.staggerOwnWalker(dirX, dirZ),
       actorPlace: (actor, out) => this.actorPlace(actor, out),
       seated: (actor) => !this.net.client && this.desk.table.carOf(actor) >= 0,
@@ -1071,6 +1086,8 @@ export class CrashEngine extends EngineGarage {
         isHeld: (index) => this.race.isHeld(index),
         canStand: (index) => this.race.canStand(index),
         takeAway: (index) => this.race.takeAway(index),
+        passing: () => this.race.passing(),
+        putAway: (index) => this.race.takeAwayWhole(index),
         mend: (index, swing) => this.race.mend(index, swing),
         reachOf: (index) => this.race.reachOf(index),
         placeOf: (index, out) => {
@@ -1120,7 +1137,7 @@ export class CrashEngine extends EngineGarage {
       makeArt: (capacity) => {
         const desktop = this.deviceClass === "desktop";
         const nearSlots = desktop ? NEAR_SLOTS.desktop : NEAR_SLOTS.phone;
-        const art = new CivilianArt(nearSlots, capacity, desktop ? DETAIL_SLOTS.desktop : DETAIL_SLOTS.phone);
+        const art = new CivilianArt(nearSlots, capacity, desktop ? DETAIL_SLOTS.desktop : DETAIL_SLOTS.phone, this.roomLights);
         // Here a shot, a look and the hook find a drawn person by her chest: no ray skins her mesh for a hit nobody reads.
         for (const mesh of art.dummies) mesh.raycast = () => {};
         art.floor = this.drawnFloor;
@@ -1370,6 +1387,7 @@ export class CrashEngine extends EngineGarage {
         const interiors = new InteriorSet(map, isDesktop ? ROOF_WORKS_REACH.desktop : ROOF_WORKS_REACH.phone, show);
         this.scene.add(interiors.group);
         this.queueWarm();
+        this.roomLights.value = interiors.lights;
         interiors.onSolids((boxes) => this.ragdolls.setFixedBoxes(boxes));
         return interiors;
       },
@@ -1379,7 +1397,7 @@ export class CrashEngine extends EngineGarage {
           return sight === null || (sightLine(hidingSight(sight), ax, ay, az, bx, by, bz) >= 0 && !inLeaves(sight, _p.set(ax, ay, az), _n.set(bx, by, bz), Infinity));
         },
         isInMenu: () => this.race.menuOpen,
-        callOut: (name, line) => this.onFoot.calledTo(name, line),
+        callOut: (name, line, answer) => this.onFoot.calledTo(name, line, answer),
       },
       makeGolfBalls: () => {
         const art = new GolfBallArt(GOLF_BALLS, TEES.length, CRACKS);
@@ -1392,6 +1410,8 @@ export class CrashEngine extends EngineGarage {
 
   /** How high the open world's street is drawn (`DrawnFloor`), from its art's building on; null on any other course. */
   private drawnFloor: DrawnFloor | null = null;
+  /** The light of the city's rooms, for whoever is drawn in them. */
+  private readonly roomLights: { value: RoomLit | null } = { value: null };
 
   /** The open world's traffic car stood on its street space: repaired, at rest, on the ground there, drawn and simulated. */
   /** The damage of a parked car that drives on as another (`carBecomes`). */
@@ -1596,6 +1616,42 @@ export class CrashEngine extends EngineGarage {
     return this.showOpenWorld ? this.openWorld.gameMinute() : null;
   }
 
+  protected override cityHud(): CityHud | null {
+    return this.cityMap.hud();
+  }
+
+  /** Where the players are and which way the camera looks this frame (`CITY_VIEW`), for the compass and the maps. */
+  cityView(): Float32Array {
+    return this.cityMap.view();
+  }
+
+  /** The camera's projection times its view this frame, column by column, for the senses. */
+  cityClip(): ArrayLike<number> {
+    return this.cityMap.clipNow();
+  }
+
+  /** The place the compass and the maps lead the player to: the marker `id`, or none (also when it was the one already). */
+  pickMarker(id: string | null): void {
+    this.cityMap.select(id);
+    this.emitHud();
+  }
+
+  /** Where player `actor` is: this machine's own by his walker, another by the host's word, and whoever is on foot for nobody in the car he sits in. */
+  private playerSpot(actor: number, out: { x: number; z: number; heading: number }): boolean {
+    const self = actor === this.ownCar();
+    if (self ? this.actorPlace(actor, _actorSpot) : this.openWorld.playerSeen(actor, out)) {
+      if (self) Object.assign(out, { x: _actorSpot.x, z: _actorSpot.z, heading: _actorSpot.heading });
+      return true;
+    }
+    const seated = this.desk.table.carOf(actor);
+    const car = this.live()[seated >= 0 || !self ? seated : this.drivenCar()];
+    if (car === undefined || car.stored) return false;
+    out.x = car.group.position.x;
+    out.z = car.group.position.z;
+    out.heading = car.yaw;
+    return true;
+  }
+
   protected override onAirText(): FootHud["said"] {
     return this.showOpenWorld ? this.radioCaption.said : null;
   }
@@ -1720,7 +1776,7 @@ export class CrashEngine extends EngineGarage {
         this.ragdolls.setCourse(track, placed, art.props, arm);
         art.props?.pressInto(this.cine.marks.props);
         this.drawnFloor = track.id === OPENWORLD_ID ? new DrawnFloor(art.sceneryPlaced, openWorldGeometry(LAYOUT)) : null;
-        if (art.props) art.props.floor = this.drawnFloor;
+        art.props?.standOn(this.drawnFloor);
         return art;
       },
       retireArt: (art) => {
@@ -1921,7 +1977,6 @@ export class CrashEngine extends EngineGarage {
     this.canvas.removeEventListener("pointerup", this.onArmsUp);
     this.canvas.removeEventListener("pointercancel", this.onArmsUp);
     this.canvas.removeEventListener("contextmenu", this.onArmsMenu);
-    this.canvas.removeEventListener("pointermove", this.onArmsMove);
     this.resizeObs.disconnect();
     for (const car of this.cars) car.dispose();
     this.podium.dispose();
@@ -2016,10 +2071,6 @@ export class CrashEngine extends EngineGarage {
   private aimedAt = -Infinity;
   private readonly onArmsMenu = (e: Event): void => {
     if (this.onFoot.armed()) e.preventDefault();
-  };
-  /** Mouse travel picks a spoke while the weapon wheel is open; the pointer is locked or free, `movementX` is the same. */
-  private readonly onArmsMove = (e: PointerEvent): void => {
-    this.onFoot.arms.wheelMove(e.movementX, e.movementY);
   };
 
   /** The canvas's place on the page as of its last resize (`cacheCanvasRect`), so a shot and the gun's pose read no layout. */
@@ -2546,6 +2597,8 @@ export class CrashEngine extends EngineGarage {
       const street = this.showOpenWorld ? this.drawnFloor : null;
       setDrawnStreet(street);
       this.debris.floor = this.glassDots.floor = this.ragdolls.drawnFloor = street;
+      this.ragdolls.people.rooms.value = this.showOpenWorld ? this.roomLights.value : null;
+      this.ragdolls.people.begin(wallDt);
       // The bits land on the ground and the cars' tops of the world this frame stepped, the replay's while a clip plays (`landOn`).
       armTops(this.highlights.surfaces ?? this.world.surfaces);
       lapPart(PART.rest);
@@ -2656,6 +2709,8 @@ export class CrashEngine extends EngineGarage {
     this.openWorld.thoughts.show(this.showThoughts, this.showSociety, this.peopleStat);
     this.openWorld.frame(wallDt);
     this.hearRadio(wallDt);
+    this.cityMap.frame(wallDt);
+    this.cine.post.senses = this.cityMap.sense;
     if (this.showGarage) this.garage?.frame(wallDt);
     if (this.showLastTen) this.moments.note(this.elapsedWall, this.readMoment);
     this.poseThings(wallDt);

@@ -1,12 +1,14 @@
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { PLACE_NAMES } from "../ai/civilians/civilian-cast.ts";
-import { hourOfDay, tickAt } from "../ai/civilians/civilian-clock.ts";
-import { EVENT_KIND, EVENT_TRIPLE, MINUTES_PER_GAME_DAY, STREAM } from "../ai/civilians/civilian-constants.ts";
+import { dayOf, hourOfDay, tickAt } from "../ai/civilians/civilian-clock.ts";
+import { EVENT_KIND, EVENT_TRIPLE, FRIDAY, MINUTES_PER_GAME_DAY, STREAM } from "../ai/civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { residentPick } from "../ai/civilians/civilian-draws.ts";
 import { metresOf } from "../ai/civilians/civilian-events.ts";
 import { ownerPlayer } from "../ai/civilians/dog-table.ts";
 import { LookRay, type Meeting, placeMet } from "../ai/civilians/civilian-look.ts";
+import type { CityState } from "../ai/civilians/civilian-state.ts";
+import { weekdayOf } from "../ai/civilians/civilian-story.ts";
 import { STRIKE_SECONDS, struckAt, swingNumber } from "../ai/civilians/society-golf.ts";
 import { FRAME_HZ, GRAVITY } from "../kernel/constants.ts";
 import { EFFECT } from "../present/effect-synth.ts";
@@ -15,7 +17,7 @@ import { PANE_CRACK_IMPULSE } from "../present/hit-synth.ts";
 import type { CitySounds } from "./engine-audio-effects.ts";
 import { detAtan2, detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
 import { MiniGolf } from "./mini-golf.ts";
-import { CLEAR_OF_SCHOOL, type GolfHeads, HEAD_SHOTS, headSteps, heightOfHead, leadsToSchool, matOfHead } from "./openworld-golf-heads.ts";
+import { CLEAR_OF_SCHOOL, type GolfHeads, headSteps, heightOfHead, leadsToSchool, matOfHead } from "./openworld-golf-heads.ts";
 import { activeGround } from "../world/ground.ts";
 import { RANGE_HOST, rangeSiteOf, rangeTees, TEES } from "../world/openworld/roof-range.ts";
 import { FACADE_FACE, roomPlaceOf, roomWindows } from "../world/openworld/facade-windows.ts";
@@ -45,8 +47,8 @@ const ASIDE = 0.95;
 const BEND = 2.4;
 /** What `teeNear` finds where somebody else is on the mat. */
 export const MAT_TAKEN = -2;
-/** Children are about from this long before the school's bell to this long after. */
-const SCHOOL_MARGIN_HOURS = 1;
+/** Of a school day children are on the street by the school in the hour before it begins, the hour after that (the late ones) and the hour after it is out. In between they are in class. */
+const SCHOOL_RUN = { early: 1, late: 1, home: 1 } as const;
 /** Of its speed into what it meets a ball keeps this much, of its speed along it this much; slower than this (m/s) off the ground it stays there. */
 const BOUNCE = 0.46;
 const GRIP = 0.62;
@@ -229,14 +231,20 @@ export class OpenWorldGolf {
       }
       if (swing === this.lastSwing[tee]) continue;
       this.lastSwing[tee] = swing;
-      const { opensAt, openHours } = state.venues;
-      const hour = hourOfDay(tickAt(struckAt(tee, swing)), state.startHour);
-      const schoolDay = this.school >= 0 && hour >= opensAt[this.school]! - SCHOOL_MARGIN_HOURS && hour < opensAt[this.school]! + openHours[this.school]! + SCHOOL_MARGIN_HOURS;
-      this.golfer[this.strike(state.seed, tee, swing, schoolDay)] = golfer;
+      this.golfer[this.strike(state.seed, tee, swing, this.isSchoolRun(state, tickAt(struckAt(tee, swing))))] = golfer;
     }
     this.mini?.frame(crowdSeconds);
     this.teed[TEES.length] = this.mini?.drawnAt(this.tees, 3 * TEES.length) === true ? 1 : 0;
     this.advance(crowdSeconds);
+  }
+
+  /** Whether children are on their way to the school or home from it at `tick`. */
+  private isSchoolRun(state: CityState, tick: number): boolean {
+    if (this.school < 0 || weekdayOf(state, dayOf(tick, state.startHour)) > FRIDAY) return false;
+    const hour = hourOfDay(tick, state.startHour);
+    const begins = state.venues.opensAt[this.school]!;
+    const isOut = begins + state.venues.openHours[this.school]!;
+    return (hour >= begins - SCHOOL_RUN.early && hour < begins + SCHOOL_RUN.late) || (hour >= isOut && hour < isOut + SCHOOL_RUN.home);
   }
 
   /** The host's word of balls that go for somebody's head: one that has left its mat already here, as any other, starts from there again. */
@@ -282,7 +290,7 @@ export class OpenWorldGolf {
     const ball = this.freeBall();
     const draw = (which: number): number => residentPick(seed, tee, STREAM.golf, -(swing * DRAWS + which) - 2, FINE) / FINE;
     this.tee(ball, tee, swing);
-    if (this.headSwing[tee] !== swing && draw(8) * HUNDRED < HEAD_SHOTS && this.heads?.find(tee, this.x[ball]!, this.y[ball]!, this.z[ball]!, schoolDay ? this.toSchool[tee]! : NaN, this.aim) === true) {
+    if (this.headSwing[tee] !== swing && this.heads?.find(tee, draw(8) * HUNDRED, this.x[ball]!, this.y[ball]!, this.z[ball]!, schoolDay ? this.toSchool[tee]! : NaN, this.aim) === true) {
       this.headSwing[tee] = swing;
       this.headAim.set(this.aim, 3 * tee);
     }

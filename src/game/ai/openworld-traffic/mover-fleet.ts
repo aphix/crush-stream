@@ -585,6 +585,11 @@ export class MoverFleet {
     this.planner.shunsOuter = runs;
   }
 
+  /** Whether space `spot` lies in a street that is closed. */
+  private isShutIn(spot: number): boolean {
+    return this.driver.streets.isClosed(laneOfSpot(this.context.spots, spot));
+  }
+
   /** Whether the driver of slot `slot` knows of nothing that shuts the lane of space `spot` before it. */
   private isReachable(slot: number, spot: number): boolean {
     const { streets } = this.driver;
@@ -615,7 +620,7 @@ export class MoverFleet {
     const { streets } = this.driver;
     const { snaps, spots } = this.context;
     const lane = this.driver.laneAhead(id, this.routes[slot]!);
-    if (lane < 0 || streets.avoids(id, lane, this.seconds) || !streets.isShut(lane, snaps, this.seconds) || (this.handles[slot]!.tows && streets.shutBy(lane) === this.handles[slot]!.fetches)) return false;
+    if (lane < 0 || streets.remembers(id, lane, this.seconds) || !streets.isShut(lane, snaps, this.seconds) || (this.handles[slot]!.tows && streets.shutBy(lane) === this.handles[slot]!.fetches)) return false;
     const spot = this.spot[slot]!;
     if (laneOfSpot(spots, spot) === lane && spots.along[spot]! < streets.along(lane) - SHUT_SHORT_OF) return false;
     streets.remember(id, lane, this.seconds);
@@ -636,6 +641,8 @@ export class MoverFleet {
    */
   spawn(resident: number, fromSpot: number, toSpot: number, kind: LeaseKind, dueSeconds: number, kerbCar: number): DrivenCar | null {
     const body = kerbCar >= 0 ? this.context.ports.cars()[kerbCar]!.style.id : resident === NO_RESIDENT ? null : residentBody(resident);
+    // Nobody drives out through whoever closed the street.
+    if (this.isShutIn(fromSpot)) return null;
     const slot = this.slotFor(resident, fromSpot, kind, body);
     if (slot < 0) return null;
     const { ports } = this.context;
@@ -868,7 +875,7 @@ export class MoverFleet {
       this.readyAt[slot] = this.seconds + 1;
       return;
     }
-    const destination = this.chooseSpot(slot, this.spot[slot]!, false);
+    const destination = this.isShutIn(this.spot[slot]!) ? -1 : this.chooseSpot(slot, this.spot[slot]!, false);
     this.keepOutOfShut(slot);
     if (destination < 0 || !this.planner.plan(this.routes[slot]!, this.spot[slot]!, destination)) {
       this.readyAt[slot] = this.seconds + 5;

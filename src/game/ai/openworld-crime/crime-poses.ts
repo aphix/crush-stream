@@ -195,6 +195,8 @@ export function fillCopPoses(law: FootLaw, poses: CrowdPoses, share: number, sto
     writeArrestActivity(law, 0, ACTIVITY.none, poses, cop);
     const phoneLeft = cops.phoneLeft(cop, law.seconds);
     if (phoneLeft > 0) writeOn(poses, cop, ACTIVITY.phoneCall, COP_PHONE_SECONDS - phoneLeft);
+    const rising = cops.risingAt(cop, law.seconds + share * CRIME_STEP_SECONDS);
+    if (rising >= 0) writeOn(poses, cop, ACTIVITY.tackle, rising);
     if (walkers.isOver(cop)) writeHop(law, cop, poses, cop);
   }
   writeGettingOut(law, poses, law.seconds + share * CRIME_STEP_SECONDS);

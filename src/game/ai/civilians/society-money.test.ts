@@ -300,9 +300,9 @@ describe("given a clerk held by the police at midnight", () => {
 });
 
 describe("given a city of 60 on the host and its guest's copy, which only hears the answers, with everybody arrested who commits a crime", () => {
-  // A guard with no mutation: every row is sent once a day anyway, so one missing `markDirty` does not show here.
-  it("when ten days have gone by, then every row of the two is the same at every look, with somebody held and somebody warned about the rent on the way", () => {
-    const [host, guest] = [createCityState(2, map, 60), createCityState(2, map, 60)];
+  /** Ten days of the city of `seed`: the first cell in which the two differ, and the hours somebody was held or behind with the rent. */
+  function tenDays(seed: number): { apart: string; held: number; behind: number } {
+    const [host, guest] = [createCityState(seed, map, 60), createCityState(seed, map, 60)];
     const desk = new CrimeDesk(host.capacity);
     const due = new Int32Array(host.capacity);
     const arrests: { tick: number; who: number }[] = [];
@@ -326,8 +326,17 @@ describe("given a city of 60 on the host and its guest's copy, which only hears 
         if (intAt(host, resident, RESIDENT_INT.rentMissed) > 0) behind++;
       }
     }
-    expect(apart, "the first cell that differs").toBe("");
-    expect(held, "control: hours somebody was held").toBeGreaterThan(0);
-    expect(behind, "control: hours somebody was behind with the rent").toBeGreaterThan(0);
+    return { apart, held, behind };
+  }
+
+  // Every row is sent once a day anyway, so one missing `markDirty` does not show here.
+  it("when ten days have gone by, then every row of the two is the same at every look, with somebody held and somebody warned about the rent on the way", () => {
+    // In some cities nobody commits a crime in ten days: the first is taken in which somebody does.
+    for (let seed = 2; ; seed++) {
+      expect(seed, "control: a city in which somebody was held and somebody behind with the rent").toBeLessThan(12);
+      const { apart, held, behind } = tenDays(seed);
+      expect(apart, `city ${seed}: the first cell that differs`).toBe("");
+      if (held > 0 && behind > 0) return;
+    }
   });
 });

@@ -12,7 +12,7 @@ export const LEVEL_COUNT = 13;
 /** A layer's contribution (RMS, against loops rendered at `LOOP_RMS`) by day and by night, per place. A place's trafficky rumble follows the hour's `activity` on top. */
 const MIX: Record<AmbientPlace, Partial<Record<Layer, readonly [number, number]>>> = {
   city: { rumble: [0.04, 0.04], hum: [0.01, 0.013], wind: [0.006, 0.008], insects: [0, 0.002] },
-  openworld: { rumble: [0.034, 0.034], hum: [0.009, 0.009], wind: [0.006, 0.008], insects: [0.002, 0.014] },
+  openworld: { rumble: [0.034, 0.034], hum: [0.009, 0.009], wind: [0.006, 0.008], insects: [0, 0.005] },
   track: { rumble: [0.01, 0.01], wind: [0.012, 0.012], insects: [0.002, 0.01] },
   dirt: { wind: [0.006, 0.008], insects: [0.008, 0.022] },
   arena: { rumble: [0.006, 0.006], hum: [0.006, 0.006], wind: [0.003, 0.003], murmur: [0.015, 0.015], roar: [0.05, 0.05] },
@@ -23,7 +23,7 @@ const TRAFFIC: readonly AmbientPlace[] = ["city", "openworld"];
 const CHEER_RMS = 0.08;
 const CHEER_SWELL_RMS = 0.025;
 /** The music of a party at its door (RMS): the street at nine in the evening grows about 5 dB louder there. */
-const PARTY_RMS = 0.024;
+const PARTY_RMS = 0.022;
 /** Where people give parties, and where it may rain any hour: its loops are there from the start. */
 const PARTY_PLACE: AmbientPlace = "openworld";
 /** The heaviest rain (RMS), and its low-pass (Hz) in the open; under a roof or in a car this share of it is left, and only this low: drumming. */
@@ -31,6 +31,9 @@ const RAIN_RMS = 0.085;
 const RAIN_OPEN_HZ = 9000;
 const RAIN_SHUT_SHARE = 0.6;
 const RAIN_SHUT_HZ = 800;
+/** Crickets sing in spells: the first this many seconds of every so many (s). */
+const CRICKETS_SING_S = 22;
+const CRICKETS_EVERY_S = 85;
 /** Wind: the speed (m/s) of a full rush, the RMS a full rush adds, and the low-pass (Hz) at a stand and at a rush; a level falls this many dB per m/s below a rush (a car's wind noise: about 4 dB per 20 km/h). */
 const RUSH_SPEED = 49;
 const RUSH_RMS = 0.07;
@@ -97,6 +100,11 @@ function daylight(hour: number): number {
   const fall = Math.min(1, Math.max(0, (20.5 - h) / 2.5));
   const edge = Math.min(rise, fall);
   return edge * edge * (3 - 2 * edge);
+}
+
+/** 1 while the crickets sing, 0 while they are quiet, `seconds` into the bed; the bed's own glide eases them in and out. */
+export function cricketsSing(seconds: number): number {
+  return seconds % CRICKETS_EVERY_S < CRICKETS_SING_S ? 1 : 0;
 }
 
 /** City traffic through the day: a night floor, a daytime body and two rush hours, about 1 at the top. */

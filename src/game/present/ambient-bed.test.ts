@@ -4,7 +4,7 @@ import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { AmbientBed } from "./ambient-bed.ts";
 import { renderOffThread } from "./audio-render-remote.ts";
 import { fakeAudio } from "./ambient-fake-context.test-util.ts";
-import { bedLevels, LEVEL, LEVEL_COUNT, placeLayers, rainLevels, type AmbientPlace } from "./ambient-levels.ts";
+import { bedLevels, cricketsSing, LEVEL, LEVEL_COUNT, placeLayers, rainLevels, type AmbientPlace } from "./ambient-levels.ts";
 import { Biquad, filtered, rngOf, seamlessLoop, whiteNoise } from "./ambient-dsp.ts";
 import { LAYER, LAYERS, LOOP_RMS } from "./ambient-loops.ts";
 import { EMITTERS, SHOT_RATE } from "./ambient-shots.ts";
@@ -105,6 +105,18 @@ describe("given the city bed", () => {
     const rumble = LAYER.rumble;
     expect(levelsAt("openworld", 0)[insects]!, "night crickets").toBeGreaterThan(5 * levelsAt("openworld", 12)[insects]!);
     expect(levelsAt("openworld", 0)[rumble]!, "night traffic").toBeLessThan(0.5 * levelsAt("openworld", 12)[rumble]!);
+    expect(levelsAt("openworld", 0)[insects]!, "crickets under the night's traffic").toBeLessThan(0.7 * levelsAt("openworld", 0)[rumble]!);
+  });
+
+  it("when ten minutes of a night pass, then the crickets sing now and then, and are quiet most of the time", () => {
+    let sung = 0;
+    let spells = 0;
+    for (let second = 0; second < 600; second++) {
+      sung += cricketsSing(second);
+      if (second > 0 && cricketsSing(second) > cricketsSing(second - 1)) spells++;
+    }
+    expect(spells, "spells in ten minutes").toBeGreaterThan(4);
+    expect(sung, "seconds of singing").toBeLessThan(200);
   });
 });
 
