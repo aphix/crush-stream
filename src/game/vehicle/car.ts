@@ -8,7 +8,7 @@ import { type DetachPart, END_WINDOW, PART_GONE, type PartNetState, REARM_QUIET_
 import { REST_SPEED } from "../kernel/constants.ts";
 import { HUBS, _s, S_LIFTING } from "./car-air-body.ts";
 import { FLIGHT_ASLEEP, FLIGHT_BORNE, FLIGHT_BRAKES, FLIGHT_CONTACT, FLIGHT_DOWN, FLIGHT_DRIFT, FLIGHT_END_AGO, FLIGHT_END_REACH, FLIGHT_END_SQUEEZE, FLIGHT_EULER, FLIGHT_INV_YAW, FLIGHT_POSITION, FLIGHT_QUATERNION, FLIGHT_RAMPS, FLIGHT_REST, FLIGHT_RIDE, FLIGHT_SLEEP, FLIGHT_SPIN, FLIGHT_VELOCITY, FLIGHT_WHEEL_RATE, FLIGHT_WHEEL_SPIN } from "./car-flight.ts";
-import { readContact, slipsOffTop } from "./car-air-points.ts";
+import { onWreckTop, readContact } from "./car-air-points.ts";
 import { stepFree, wreckCentre, wreckInvI } from "./car-air.ts";
 import { bodyLift, Suspension, UPRIGHT_UP_Y, tyresUnderSkin } from "./car-suspension.ts";
 import { C_GRIP, C_NY, C_OWNER, HIT_SIZE, stirNear } from "../world/surfaces.ts";
@@ -1439,7 +1439,7 @@ export class DeformableCar extends CarParts {
     const cars = this.surfaces?.cars;
     for (let i = 0; i < 4; i++) {
       if (this.looseWheels[i]!.loose) gone |= 1 << i;
-      if (cars !== undefined && slipsOffTop(this, cars, i)) unheld |= 1 << i;
+      if (cars !== undefined && onWreckTop(this, cars, i)) unheld |= 1 << i;
     }
     const wreck = this.deform.massActive;
     if (wreck) for (let i = 0; i < 4; i++) this.deform.hubTravel(HUBS[i]!, this.suspension.hubPlace, i * 2);

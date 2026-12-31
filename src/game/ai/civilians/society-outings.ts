@@ -483,12 +483,13 @@ function orderAgain(state: CityState, count: number, tick: number, place: number
 
 /** The door the first `count` of `present` race to from `place`: a home's, near enough, nearest to where whoever leads lives. `NO_PLACE`: none. */
 function finishLine(state: CityState, place: number): number {
-  const { placeX, placeZ, kindOf } = state.index;
+  const { placeX, placeZ, kindOf, doorNode } = state.index;
   const home = intAt(state, present[0]!, RESIDENT_INT.home);
   let best = NO_PLACE;
   let bestGap = Infinity;
   for (let other = 0; other < state.map.places.length; other++) {
-    if (kindOf[other] !== PLACE_KIND.home) continue;
+    // The houses past the last streets have no door anybody can walk to.
+    if (kindOf[other] !== PLACE_KIND.home || doorNode[other]! < 0) continue;
     const metres = hypot2(placeX[other]! - placeX[place]!, placeZ[other]! - placeZ[place]!);
     const gap = hypot2(placeX[other]! - placeX[home]!, placeZ[other]! - placeZ[home]!);
     if (metres < RACE_METRES[0] || metres > RACE_METRES[1] || gap >= bestGap) continue;

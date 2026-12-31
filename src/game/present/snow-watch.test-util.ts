@@ -33,7 +33,9 @@ export class SnowWatch {
   private readonly z: Float64Array;
   private readonly wasX: Float64Array;
   private readonly wasZ: Float64Array;
+  /** How long (s) each has stood, sat or lain on her spot, and which of them (the print's reach): whoever gets up has not stood there while she sat. */
   private readonly still: Float64Array;
+  private readonly reach: Float64Array;
   /** Every print of hers since she last came a step on. */
   private readonly near: { x: number; z: number }[][];
 
@@ -45,6 +47,7 @@ export class SnowWatch {
     this.wasX = new Float64Array(rows).fill(NaN);
     this.wasZ = new Float64Array(rows).fill(NaN);
     this.still = new Float64Array(rows);
+    this.reach = new Float64Array(rows);
     this.near = Array.from({ length: rows }, () => []);
   }
 
@@ -95,20 +98,28 @@ export class SnowWatch {
     }
     const name = NAMES[poses.activity[row]!] ?? "?";
     this.seconds.set(name, (this.seconds.get(name) ?? 0) + dt);
-    this.still[row] = went < 1e-4 ? this.still[row]! + dt : 0;
+    const reach = this.reachOf(row);
+    this.still[row] = went < 1e-4 && reach === this.reach[row] ? this.still[row]! + dt : 0;
+    this.reach[row] = reach;
     const off = Math.min(Math.hypot(x - this.x[row]!, z - this.z[row]!), ...this.near[row]!.map((print) => Math.hypot(x - print.x, z - print.z)));
     if (!(this.still[row]! >= STOOD.seconds && !this.standsInHers(row)) && off <= Math.max(WALKED.metres, WALKED.seconds * poses.speed[row]!)) return;
     if (!this.missed.has(name)) this.missed.set(name, new Set());
     this.missed.get(name)!.add(row);
   }
 
+  /** How far (m) from her middle the prints of row `row` may be, as she stands, sits or lies. */
+  private reachOf(row: number): number {
+    const { lying, surfaceY, feetY } = this.poses;
+    if (lying[row] === 1) return STOOD.lying;
+    return surfaceY[row]! - feetY[row]! > SEATED ? STOOD.seated : STOOD.metres;
+  }
+
   /** Whether row `row`, who stands, sits or lies still, has pressed the snow where she is. */
   private standsInHers(row: number): boolean {
     const { poses } = this;
-    const isLying = poses.lying[row] === 1;
-    const reach = isLying ? STOOD.lying : poses.surfaceY[row]! - poses.feetY[row]! > SEATED ? STOOD.seated : STOOD.metres;
+    const reach = this.reach[row]!;
     const under = this.near[row]!.filter((print) => Math.hypot(print.x - poses.x[row]!, print.z - poses.z[row]!) <= reach).length;
-    return under >= (isLying ? 1 : STOOD.soles);
+    return under >= (reach === STOOD.lying ? 1 : STOOD.soles);
   }
 
   /** The activities at which somebody failed, and how many did. */

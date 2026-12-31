@@ -10,6 +10,7 @@ import { historyLines } from "./civilian-mood.ts";
 import { runTicks, stateDigest } from "./civilian-run.test-util.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
 import { weekdayOf } from "./civilian-story.ts";
+import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { SIGN } from "./feed-shown.ts";
 import { SIGN_SPOT_COUNT, signAt } from "./feed-signs.ts";
@@ -138,6 +139,39 @@ function familyMeal() {
   }
   throw new Error("no family of the fixture ate out");
 }
+
+describe("given two wild friends at the end of a night in a bar near the edge of the city, where the houses past the last street have no door", () => {
+  /** How far into the night each try ends: whether they race, and to where, is drawn by the tick. */
+  const TRIES = Array.from({ length: 12 }, (_, at) => at);
+
+  it("when they race home on some nights, then it is each time to a door they can walk to", () => {
+    const map = buildOpenWorldMap(layOutLots());
+    let races = 0;
+    for (const later of TRIES) {
+      const state = createCityState(7, map, 150);
+      const [bar, home] = ["Mifflin Bar", "703 Mifflin St #4"].map((name) => state.index.placeByName.get(name)!);
+      const tick = (25 - state.startHour) * TICKS_PER_GAME_HOUR + later;
+      const people = Array.from({ length: state.capacity }, (_, resident) => resident).filter((resident) => resident >= state.cast.length && intAt(state, resident, RESIDENT_INT.alive) === 1 && intAt(state, resident, RESIDENT_INT.species) === SPECIES.person);
+      // How wild somebody is goes by her looks, which the scene gives her.
+      for (const person of people) stageResident(state, person, { place: home!, tick, nextDecision: tick + TICKS_PER_GAME_DAY });
+      const friends = people.sort((one, other) => traitOf(state, other, TRAIT.thrill) - traitOf(state, one, TRAIT.thrill)).slice(0, 2);
+      // Whoever leads decides first.
+      friends.sort((one, other) => one - other);
+      for (const friend of friends) {
+        stageResident(state, friend, { place: bar!, home: home!, tick, dwell: TICKS_PER_GAME_HOUR, purpose: PURPOSE.nightOut, nextDecision: tick });
+        joinGroup(state, friend, { lead: friends[0]!, kind: GROUP.friends, meet: home!, place: bar!, tick: tick - 3 * TICKS_PER_GAME_HOUR });
+      }
+      state.nextTick = tick;
+      computeTick(state, tick);
+      for (const friend of friends) {
+        const place = intAt(state, friend, RESIDENT_INT.groupPlace);
+        if (place !== NO_PLACE) expect(state.index.doorNode[place], `the door they are off to, try ${later}: ${map.places[place]!.name}`).toBeGreaterThanOrEqual(0);
+        if (intAt(state, friend, RESIDENT_INT.legPurpose) === PURPOSE.race) races++;
+      }
+    }
+    expect(races, "control: racers").toBeGreaterThan(0);
+  });
+});
 
 describe("given a family at home at midday", () => {
   // mutation: sed -i 's/  if (family || intAt(state, lead, RESIDENT_INT.legPurpose) === PURPOSE.race) {/  if (intAt(state, lead, RESIDENT_INT.legPurpose) === PURPOSE.race) {/' src/game/ai/civilians/society-outings.ts
