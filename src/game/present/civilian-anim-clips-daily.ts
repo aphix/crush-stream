@@ -375,7 +375,7 @@ const DANCE: ClipSpec = {
 };
 
 /** The decks as whoever plays has them (m, his frame): a desk before him, a record to each hand, the mixer between them. */
-const DECKS = { up: 1.17, ahead: 0.5, record: 0.42, mixer: 0.08 } as const;
+const DECKS = { up: 1.17, ahead: 0.56, record: 0.5, mixer: 0.1 } as const;
 /** Playing at the decks: a hand on the record, the other from its own to the mixer and back, the head nodding on every beat; for a few beats of each round one hand goes up. */
 const MIX: ClipSpec = {
   blendIn: BLEND.gentle,
@@ -386,7 +386,7 @@ const MIX: ClipSpec = {
     hold(CHANNEL.plant, PLANTED_THROUGHOUT),
     loop(CHANNEL.pelvisDrop, BEAT, 0, 0.03, 0.25, 0.008, BEAT, 0.03),
     loop(CHANNEL.pelvisSide, 4 * BEAT, 0, 0.03, 2 * BEAT, -0.03, 4 * BEAT, 0.03),
-    hold(CHANNEL.torsoPitch, 0.14),
+    hold(CHANNEL.torsoPitch, 0.2),
     loop(CHANNEL.torsoTwist, DANCE_ROUND, 0, 0, 3, 0.08, 6, 0.08, 7, -0.06, 11, -0.06, DANCE_ROUND, 0),
     loop(CHANNEL.headPitch, BEAT, 0, 0.32, 0.25, 0.16, BEAT, 0.32),
     loop(CHANNEL.headYaw, DANCE_ROUND, 0, 0, 3, 0.3, 5, 0.3, 7, -0.25, 10, -0.25, 11, 0, DANCE_ROUND, 0),

@@ -270,7 +270,7 @@ const REPAIR_SEEN_M = 2;
 const FIST_HEIGHT = 1.3;
 
 /** Who opens the interiors' doors: the drawn crowd and the player's walker, null where there is none. */
-type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; cells?: Uint8Array | null; high?: boolean; seconds?: number; pinned?: { count: number; x: Float32Array; z: Float32Array } };
+type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; cells?: Uint8Array | null; high?: boolean; seconds?: number; club?: { played: boolean; eyeY: number }; pinned?: { count: number; x: Float32Array; z: Float32Array } };
 
 /** The streamed interiors of the map's places: `update` once a frame with the eye and the sight field, `dispose` when the course is left. */
 type InteriorArt = {
@@ -621,7 +621,8 @@ export class OpenWorldDirector {
   private readonly lookFoot: FootBody = { x: 0, z: 0, velocityX: 0, velocityZ: 0 };
   /** The spots of the bodies the hook holds, for the interiors to keep their floors (`OpenWorldBodies.hookedSpots`). */
   private readonly pinned = { count: 0, x: new Float32Array(BODY_COUNT.desktop), z: new Float32Array(BODY_COUNT.desktop) };
-  private readonly openers: DoorOpeners = { poses: null, walker: null, others: [], closed: null, pinned: this.pinned };
+  private readonly clubNow = { played: false, eyeY: 0 };
+  private readonly openers: DoorOpeners = { poses: null, walker: null, others: [], closed: null, club: this.clubNow, pinned: this.pinned };
   /** The map's places shut now (a wreck, or outside their hours), refilled each frame from the crowd's state for the interiors. */
   private closedPlaces: Uint8Array | null = null;
   private readonly walkerStrike = new WalkerStrike();
@@ -1320,6 +1321,8 @@ export class OpenWorldDirector {
       this.openers.poses = this.crowd?.poses ?? null;
       this.openers.seconds = this.crowd?.crowdSeconds ?? 0;
       this.openers.closed = this.crowd === null ? null : this.closedPlaces;
+      this.clubNow.eyeY = this.ray.eyeY;
+      this.clubNow.played = this.crowd !== null && this.music?.isPlaying(this.crowd.state, this.crowd.crowdSeconds) === true;
       const afoot = this.ports.foot(this.foot);
       const up = afoot ? (this.foot.y ?? 0) : 0;
       this.openers.high = up > OFF_THE_STREET || this.players?.anyAbove(OFF_THE_STREET) === true;

@@ -444,7 +444,6 @@ describe("given the artists of Top Light Studio", () => {
 });
 
 describe("given the club open with its staff in", () => {
-  // mutation: sed -i 's/^  if (inside === -1) return;/  return;/' src/game/ai/civilians/society-tenants.ts
   it("when its door is seen to, then one of them keeps it and the others stay inside", () => {
     const state = city();
     const tick = tickOfHour(state, 1, 22);
@@ -457,7 +456,6 @@ describe("given the club open with its staff in", () => {
     expect(dayOf(tick, state.startHour), "control: the day").toBe(1);
   });
 
-  // mutation: sed -i 's/^    if (inside === -1 || intAt(state, resident, RESIDENT_INT.seat) > intAt(state, inside, RESIDENT_INT.seat)) inside = resident;/    if (inside === -1) inside = resident;/' src/game/ai/civilians/society-tenants.ts
   it("when they have only just come in, then none is sent out again; once they are at their spots, then the DJ stays at the decks, another goes to the door, and his shift ends when it would have", () => {
     const state = city();
     const tick = tickOfHour(state, 1, 22);

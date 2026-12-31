@@ -331,6 +331,11 @@ export class GameAudio {
     else if (!wasHeard) this.music?.play();
   }
 
+  /** How the bass of the world's music swells (0 to 1), `dt` s after it was last asked; -1 while none is heard. */
+  worldSwell(dt: number): number {
+    return this.on && this.world !== null && this.world.share > 0 ? this.world.swell(dt) : -1;
+  }
+
   /** The radio station the music plays (a MusicPlayer is built on the first `unlock()` with the one set by then); a change starts a fresh track on it. */
   setStation(station: StationId): void {
     this.station = station;

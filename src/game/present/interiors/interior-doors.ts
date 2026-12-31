@@ -21,6 +21,8 @@ export type DoorOpeners = {
   cells?: Uint8Array | null;
   /** The crowd's clock (s), the same on every machine; absent: 0. */
   seconds?: number;
+  /** Whether somebody plays at the club's decks, and the eye's height (m), for its lights; absent: no show. */
+  club?: { played: boolean; eyeY: number };
   /** Bodies the hook holds, wherever they stand: the interior around each keeps its floor for the physics (`InteriorSet.update`); absent: none. */
   pinned?: PinnedSpots;
 };

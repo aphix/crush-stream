@@ -40,6 +40,13 @@ const GAIN_STEP = 0.005;
 const SIDE_STEP = 0.02;
 /** A cutoff is sent again once it has moved by this share. */
 const CUTOFF_STEP = 0.03;
+/** The bass the lights go by: under this pitch (Hz), read over this many samples; its loudest of late fades by this share a second. */
+const BASS_HZ = 130;
+const BASS_SAMPLES = 1024;
+const LOUDEST_FADES = 0.15;
+/** A swell rises and falls no faster than this a second: a light that follows it never jumps, whatever the song's pace. */
+const SWELL_RISES = 4;
+const SWELL_FALLS = 2;
 
 function commonDivisor(a: number, b: number): number {
   return b === 0 ? a : commonDivisor(b, a % b);
@@ -64,6 +71,10 @@ export class WorldMusic {
   private readonly walls: readonly BiquadFilterNode[];
   private readonly loudness: GainNode;
   private readonly side: StereoPannerNode;
+  private readonly bass: AnalyserNode;
+  private readonly samples = new Float32Array(BASS_SAMPLES);
+  private loudest = 0;
+  private swelled = 0;
   private decks: readonly SongDeck[] = [];
   private tracks: readonly MusicTrack[] | null = null;
   private place = NOWHERE;
@@ -87,6 +98,12 @@ export class WorldMusic {
     this.loudness.gain.value = 0;
     this.side = context.createStereoPanner();
     for (const wall of this.walls) wall.type = LOWPASS;
+    const low = context.createBiquadFilter();
+    low.type = LOWPASS;
+    low.frequency.value = BASS_HZ;
+    this.bass = context.createAnalyser();
+    this.bass.fftSize = BASS_SAMPLES;
+    this.input.connect(low).connect(this.bass);
     this.input.connect(this.walls[0]!).connect(this.walls[1]!).connect(this.loudness).connect(this.side).connect(into);
   }
 
@@ -112,6 +129,18 @@ export class WorldMusic {
 
   get nowPlaying(): string {
     return this.title;
+  }
+
+  /** How strong the bass is now against its loudest of late (0 to 1), as it is at the place itself, `dt` s after it was last asked. */
+  swell(dt: number): number {
+    this.bass.getFloatTimeDomainData(this.samples);
+    let power = 0;
+    for (let at = 0; at < BASS_SAMPLES; at++) power += this.samples[at]! * this.samples[at]!;
+    const loud = Math.sqrt(power / BASS_SAMPLES);
+    this.loudest = Math.max(loud, this.loudest * (1 - LOUDEST_FADES * Math.min(1, dt)));
+    const now = this.loudest > 0 ? loud / this.loudest : 0;
+    this.swelled = clamp(now, this.swelled - SWELL_FALLS * dt, this.swelled + SWELL_RISES * dt);
+    return this.swelled;
   }
 
   /** Sound or music is off: silent at once, nothing held. */

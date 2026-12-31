@@ -1311,7 +1311,9 @@ export class CrashEngine extends EngineGarage {
         };
       },
       makeInteriors: (map) => {
-        const interiors = new InteriorSet(map, this.deviceClass === "desktop" ? ROOF_WORKS_REACH.desktop : ROOF_WORKS_REACH.phone);
+        const isDesktop = this.deviceClass === "desktop";
+        const show = { full: isDesktop, still: this.clock.reduceMotion, swell: (dt: number) => this.audio.worldSwell(dt) };
+        const interiors = new InteriorSet(map, isDesktop ? ROOF_WORKS_REACH.desktop : ROOF_WORKS_REACH.phone, show);
         this.scene.add(interiors.group);
         this.queueWarm();
         interiors.onSolids((boxes) => this.ragdolls.setFixedBoxes(boxes));
