@@ -133,9 +133,9 @@ describe("given the real engine's city with its tow truck out", () => {
   });
 
   // mutation: sed -i 's/^        this.race.propStands(index, stands);/        this.race.propStands(index, false);/' src/game/engine/engine.ts
-  it("when a heavy dead car stands in the park across from it, straight to its side, near or far, then the truck draws it in and stays on its wheels", () => {
+  it("when a heavy dead car stands in the park across from it, straight to its side, near, far or behind a tree, then the truck stays on its wheels and draws it in, but lets go of the one the tree holds", () => {
     const id = rig.cars().findIndex((car, at) => at > 0 && car.style.id === "pickup" && at !== tow().carIndex);
-    for (const [metres, yaw] of [[5, 3.67], [11, 5.76], [19, 5.76]] as const) {
+    for (const [metres, yaw, isHeld] of [[5, 3.67, false], [11, 5.76, false], [19, 5.76, true]] as const) {
       stand(0, 78, 20, 0);
       stand(id, 58.6 - metres, 8, yaw);
       rig.cars()[id]!.disable();
@@ -148,7 +148,8 @@ describe("given the real engine's city with its tow truck out", () => {
         least = Math.min(least, up(truck));
       }
       expect(least, `the car ${metres} m into the park: how upright the truck stayed (1: level)`).toBeGreaterThan(0.85);
-      expect(rig.cars()[id]!.group.position.x - from, `the car ${metres} m into the park: how far it was drawn (m)`).toBeGreaterThan(5);
+      if (isHeld) expect(tow()["hook"]["tries"], "behind the tree: tries given up").toBeGreaterThan(0);
+      else expect(rig.cars()[id]!.group.position.x - from, `the car ${metres} m into the park: how far it was drawn (m)`).toBeGreaterThan(5);
     }
   });
 

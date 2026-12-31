@@ -227,7 +227,7 @@ const GARAGE_DOOR_PASSES = 0.85;
 /** The hook of the tow truck's arm and the towing eye of any car, in the car's own frame (m): just past the truck's tail, or the two bodies touch before the cable is wound in, and no farther, or the car swings and turns over. */
 const TOW_ARM = { y: 1.75, z: -2.75 } as const;
 /** The cable runs over a roller this high (m) at the truck's tail until the car hangs near and straight behind it, and only then does the arm take it up: with so much cable (m) out or more, or a car so far off the truck's line (cosine) or farther, none of the arm, and all of it at the others. Drawn from the side by the arm's end, a dead car turned the truck over. */
-const TOW_ROLLER = { y: 0.55, from: 3, to: 1.3, aside: 0.8, behind: 0.95 } as const;
+const TOW_ROLLER = { y: 0.55, from: 3, to: 1.3, slant: 0.8, straight: 0.95 } as const;
 /** The winch slips at this pull (N): more than a dead monster truck's tires hold, less than turns the truck over by its roller. */
 const TOW_PULL = 25_000;
 /** The winch draws a car at this speed (m/s) at most: the tires of a dead one take some of it, or it would not come in as fast as the cable is wound (`WIND_SPEED`). */
@@ -1215,7 +1215,7 @@ export class CrashEngine extends EngineGarage {
           const { yaw } = this.live()[truck]!;
           const straight = -((_n.x - _p.x) * detSin(yaw) + (_n.z - _p.z) * detCos(yaw)) / Math.max(0.01, hypot2(_n.x - _p.x, _n.z - _p.z));
           const near = (TOW_ROLLER.from - tethers.length(slot)) / (TOW_ROLLER.from - TOW_ROLLER.to);
-          const share = Math.max(0, Math.min(1, near)) * Math.max(0, Math.min(1, (straight - TOW_ROLLER.aside) / (TOW_ROLLER.behind - TOW_ROLLER.aside)));
+          const share = Math.max(0, Math.min(1, near)) * Math.max(0, Math.min(1, (straight - TOW_ROLLER.slant) / (TOW_ROLLER.straight - TOW_ROLLER.slant)));
           tethers.setEnd(slot, 0, truck, 0, TOW_ROLLER.y + (TOW_ARM.y - TOW_ROLLER.y) * share, TOW_ARM.z);
         },
         steady: (truck, id, byNose, dt) => {

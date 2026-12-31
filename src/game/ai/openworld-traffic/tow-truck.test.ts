@@ -212,7 +212,8 @@ describe("given the garage's tow truck and a wreck a player stands beside", () =
     expect(city.run(3 * IN_LANE_S, () => city.tow.carIndex >= 0 && city.tow.phase === COMING), "seconds until the truck is on its way").toBeLessThan(3 * IN_LANE_S);
     const lying = city.tow.carIndex;
     city.wreck(lying, LANE_SPOT);
-    const { movers, parkingSpots } = city.traffic;
+    const { parkingSpots } = city.traffic;
+    const movers = city.traffic["movers"];
     city.run(2);
     expect(movers.stand(parkingSpots.stays.findIndex((stays, spot) => stays === 0 && city.traffic["context"].standing[spot] === STANDING.none), 0), "control: the fourth car is out too").not.toBeNull();
     const [bus, trash] = city.traffic.services!["duties"];

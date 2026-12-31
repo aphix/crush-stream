@@ -115,7 +115,11 @@ export class CityServices {
     for (let service = 0; service < this.duties.length; service++) if (this.duties[service]!.handle !== null && this.duties[service]!.done) this.yieldedAt = this.last;
     // The garage looks for a car only now and then: the one that came free is not taken yet.
     if (this.last - this.yieldedAt < TELL_SECONDS) return -1;
-    for (let index = 0; index < YIELDS.length; index++) if (this.duties[YIELDS[index]!]!.handle !== null) return YIELDS[index]!;
+    for (let index = 0; index < YIELDS.length; index++) {
+      if (this.duties[YIELDS[index]!]!.handle === null) continue;
+      this.yieldedAt = this.last;
+      return YIELDS[index]!;
+    }
     return -1;
   }
 

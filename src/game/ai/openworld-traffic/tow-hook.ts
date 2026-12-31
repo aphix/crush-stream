@@ -40,8 +40,9 @@ const CRAWL_SPEED = 1.5;
 const IN_TOW = 0.8;
 /** With so much cable (m) out or less the car's end is up at the arm, which holds it straight. */
 const STEADY_FROM = 3;
-/** The winch stalls once the cable is this much (m) too short; the car hangs on something when it has for so long (s); so many tries it is given. */
+/** The winch stalls once the cable is this much (m) too short; the car hangs on something when less than this (m) came in for so long (s): the truck itself slides toward it a little. So many tries it is given. */
 const STALLS_M = 0.6;
+const COMES_M = 1;
 const HANGS_SECONDS = 6;
 const TRIES = 3;
 
@@ -66,7 +67,7 @@ export class TowHook {
   private cable = -1;
   private byNose = true;
   private length = 0;
-  /** The cable's length a pass ago. */
+  /** The cable's length when the car last came nearer by `COMES_M`. */
   private lengthThen = 0;
   private tries = 0;
   private hangsFrom = Infinity;
@@ -115,9 +116,10 @@ export class TowHook {
       const span = this.desk.span(this.cable);
       if (span < 0) return PULL.slipped;
       if (this.length <= this.leastLength(handle.index) && span < this.length + 1) return PULL.holds;
-      if (this.length < this.lengthThen) this.hangsFrom = seconds;
-      else if (seconds - this.hangsFrom > HANGS_SECONDS) return PULL.slipped;
-      this.lengthThen = this.length;
+      if (this.length <= Math.max(this.lengthThen - COMES_M, this.leastLength(handle.index))) {
+        this.hangsFrom = seconds;
+        this.lengthThen = this.length;
+      } else if (seconds - this.hangsFrom > HANGS_SECONDS) return PULL.slipped;
       return PULL.waits;
     }
     const { velocity } = handle.car;
