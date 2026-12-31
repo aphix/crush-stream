@@ -3,7 +3,7 @@ import { MAT } from "../kernel/material-ids.ts";
 import type { PrefabId } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
 import { plazaBricks } from "../world/openworld/openworld-plaza.ts";
-import { CAFE_CHAIR_OUT, PARTY_TABLE_TOP, PAVILION, POSTS } from "../world/street-kit.ts";
+import { CAFE_CHAIR_OUT, PARTY_TABLE_TOP, PAVILION, POSTS, STREET_KIT } from "../world/street-kit.ts";
 import { box, cyl, painted, type Piece, type PrefabMaterials, type PrefabPart } from "./prefab-pieces.ts";
 import { bicyclePieces, spokePart } from "./bicycle.ts";
 import { monumentPieces } from "./prefabs-mall.ts";
@@ -269,6 +269,20 @@ function partyTable(): Piece[] {
   return pieces;
 }
 
+/** A loudspeaker as tall as a child, its woofers and its horn to -x: whoever has a party lends his. */
+function partySpeaker(): Piece[] {
+  const [deep, high, wide] = STREET_KIT.partySpeaker;
+  const face = 0.03 - deep / 2;
+  const cone = (radius: number, y: number, colour: number): Piece => [cyl(radius, radius * 0.7, 0, 0.03, 10).rotateZ(Math.PI / 2).translate(face, y, 0), colour, MAT.DUMPSTER_STEEL];
+  return [
+    [box(deep - 0.04, high, wide, 0.02, high / 2, 0), KIT_COLOUR.kettle, MAT.CRATE_WOOD],
+    cone(0.18, 0.28, KIT_COLOUR.grate),
+    cone(0.18, 0.69, KIT_COLOUR.grate),
+    [box(0.03, 0.12, 0.3, face - 0.015, 1.03, 0), KIT_COLOUR.grate, MAT.DUMPSTER_STEEL],
+    ...[0.28, 0.69].map((y): Piece => [cyl(0.05, 0.05, 0, 0.01, 6).rotateZ(Math.PI / 2).translate(0.01 - deep / 2, y, 0), KIT_COLOUR.galvanised, MAT.GANTRY_STEEL]),
+  ];
+}
+
 /** A trestle across the street (2.25 m along z): two boards in orange and white, a post on a foot at either end. */
 function streetBarrier(): Piece[] {
   const pieces: Piece[] = [];
@@ -345,6 +359,7 @@ const KIT_PIECES: Partial<Record<PrefabId, () => Piece[]>> = {
   [PREFAB.streetBarrier]: streetBarrier,
   [PREFAB.partyGrill]: partyGrill,
   [PREFAB.partyTable]: partyTable,
+  [PREFAB.partySpeaker]: partySpeaker,
   [PREFAB.pavilion]: pavilion,
   [PREFAB.newsBox]: newsBox,
   [PREFAB.plaza]: () => monumentPieces(plazaBricks()),

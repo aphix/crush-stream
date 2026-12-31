@@ -24,6 +24,9 @@ import { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { TRAIT, traitOf } from "../ai/civilians/civilian-traits.ts";
 import { StreetFights } from "../ai/civilians/street-fights.ts";
 import { ClientCrowdClock } from "../ai/civilians/crowd-clock.ts";
+import type { BlockParty } from "../ai/civilians/block-party.ts";
+import type { PrefabId } from "../world/catalog.ts";
+import { PREFAB } from "../world/constants.ts";
 import { PARTY_TABLE_REACH } from "../world/openworld/party-street.ts";
 import { gameHourAtMinute, gameMinuteAt, secondsOfGameMinutes, tickAt } from "../ai/civilians/civilian-clock.ts";
 import { NOBODY, playerOwner } from "../ai/civilians/dog-table.ts";
@@ -126,7 +129,7 @@ import { CellOfficer, type HeldIn, type StationCells, stationCells } from "./eng
 import { AmbulanceCrew } from "./ambulance-crew.ts";
 import { MEDICS, OpenWorldMedics } from "./engine-openworld-medics.ts";
 import { CityWorks, type RepairPorts } from "./city-works.ts";
-import { StreetParty } from "./street-party.ts";
+import { partyMusic, StreetParty } from "./street-party.ts";
 import { CarHorns } from "./car-horns.ts";
 import { SavedSpot, type ChairPorts } from "./saved-spot.ts";
 import { ServiceCars, type StreetCounter, TOW_CAR } from "./engine-openworld-services.ts";
@@ -293,6 +296,8 @@ const FIST_HEIGHT = 1.3;
 const BONKED = { child: "Ow! My head!", pet: "Yelp!", forChild: "Hey! You hit a kid! Watch where you aim those!", forPet: "Hey! What did that poor animal do to you?" } as const;
 const BONK_EARSHOT = 25;
 /** What a golfer calls to a player whose head her ball has met. */
+/** Music in a place is heard once it has more than this share of the ear (`WorldMusic.share`): up to there the game's own only makes room for it. */
+const HEARD_FROM = 0.5;
 const FORE = "Fore! ... That was the wind, I swear!";
 /** And to one the police are after. */
 const HELPS = ["Got him, officer!", "Just helping out!", "Keeping the peace!"] as const;
@@ -403,8 +408,8 @@ export type OpenWorldPorts = {
   darken?(isDark: DarkAt): void;
   /** `note` hears of each pole that carries a block's power, and whether it is down. */
   forPoles?(note: (x: number, z: number, isDown: boolean) => void): void;
-  /** Whether a table of the block party's stands within `reach` m of (x, z). Absent: none does. */
-  hasPartyTable?(x: number, z: number, reach: number): boolean;
+  /** Whether a prop of kind `prefab` stands on its spot within `reach` m of (x, z). Absent: none does. */
+  hasStanding?(prefab: PrefabId, x: number, z: number, reach: number): boolean;
   /** The cars and lights of the open world; a harness without them has a crowd and no traffic. */
   traffic?: TrafficHostPorts;
   /** The bodies of the bus and the rubbish truck and the litter of `litter`, less what `isLifted` says is in a hand already; absent: none is drawn. */
@@ -741,7 +746,7 @@ export class OpenWorldDirector {
     this.stop();
     this.dropFacades();
     this.map = map;
-    this.music = new PlaceMusic(map);
+    this.music = new PlaceMusic(map, [partyMusic(map, (x, z) => this.ports.hasStanding?.(PREFAB.partySpeaker, x, z, 1) === true)]);
     this.station = stationCells(map);
   }
 
@@ -1073,7 +1078,7 @@ export class OpenWorldDirector {
 
   /** Whether there is something to take at (x, z) before the block party's tables: only while the table there stands. */
   hasPartyFood(x: number, z: number): boolean {
-    return this.ports.hasPartyTable?.(x, z, PARTY_TABLE_REACH) === true;
+    return this.ports.hasStanding?.(PREFAB.partyTable, x, z, PARTY_TABLE_REACH) === true;
   }
 
   /** Whether place `place` is shut now: a wreck, or outside its hours. */
@@ -2395,6 +2400,23 @@ export class OpenWorldDirector {
     return clubMusic > music && this.music?.isPlaying(this.crowd.state, this.crowd.crowdSeconds) === true ? clubMusic : music;
   }
 
+  /** The crowd second a player last asked for a party: the city knows of it a little later (`CITY_HEARS_S`), and until then he is not offered another. */
+  private partyAskedAt = -Infinity;
+
+  /** Whether `resident` grills at the block party and says yes to another: a player may call one a week, and some evening has to be dry. The city's machine alone; a guest cannot. */
+  canCallParty(resident: number): boolean {
+    const { crowd } = this;
+    return crowd !== null && !this.ports.isClient() && Math.abs(crowd.crowdSeconds - this.partyAskedAt) > CITY_HEARS_S && crowd.poses.activity[resident] === ACTIVITY.grill && crowd.state.parties.ifCalled(tickAt(crowd.crowdSeconds)) !== null;
+  }
+
+  /** A player asked cook `cook` for another block party (`canCallParty`): the city hears of it. The party there will be, null for none. */
+  callParty(cook: number): BlockParty | null {
+    const { crowd } = this;
+    if (crowd === null || !this.canCallParty(cook) || !crowd.raiseEvent(EVENT_KIND.partyCalled, cook)) return null;
+    this.partyAskedAt = crowd.crowdSeconds;
+    return crowd.state.parties.ifCalled(tickAt(crowd.crowdSeconds));
+  }
+
   /** The music of the world the player hears, `dt` s after it was last asked, in car `myCar` (-1: none): that car's radio, else a place's, else on foot the radio of a car beside him; null where there is none. */
   worldSong(dt: number, myCar: number): WorldSong | null {
     if (this.crowd === null || this.music === null) return null;
@@ -2403,8 +2425,10 @@ export class OpenWorldDirector {
     this.radios.frame(state.seed, crowdSeconds, myCar, eyeX, eyeZ);
     const place = this.music.hear(state, crowdSeconds, eyeX, eyeY, eyeZ, dt);
     const isAfoot = myCar < 0 && this.ports.foot(this.earFoot);
-    const beside = isAfoot && place === null ? this.radios.hearBeside(this.earFoot.x, this.earFoot.z, dt) : null;
-    return this.radios.hearInside() ?? place ?? beside;
+    // So far off that it is not heard yet, it leaves him the radio of the car he stands by.
+    const isHeard = place !== null && place.claim > HEARD_FROM;
+    const beside = isAfoot && !isHeard ? this.radios.hearBeside(this.earFoot.x, this.earFoot.z, dt) : null;
+    return this.radios.hearInside() ?? beside ?? place;
   }
 
   /** The pirate radio's lamp while it is lit, else null. */

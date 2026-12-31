@@ -342,6 +342,8 @@ export const EVENT_KINDS = {
   askedPlayer: { about: "a cop had a word with a player over what people say", remark: null, brain: [`${REACT}clearSuspect`] },
   // HelpUp: after an `ambulance` at the same second it says that a player phoned for it
   helped: { about: "a player helped someone up off the street, woke someone who slept there, or phoned for the ambulance", remark: null, brain: ["ai/civilians/society-helped.ts#applyHelped", `${EVENTS}applyReactionEvents`] },
+  // BlockParty: its subject is the cook he asked
+  partyCalled: { about: "a player asked for another block party, and there will be one", remark: "the next party in the street", brain: ["ai/civilians/block-party.ts#call"] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 export type NewsRow = Row & { readonly words: string; readonly fame: 1 | 2 | 3 | 4 | 5; readonly tone: "good" | "funny" | "bad"; readonly share?: number; readonly isCrime?: true };
