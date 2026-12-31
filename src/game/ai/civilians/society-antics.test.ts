@@ -4,7 +4,7 @@ import { PLACE_NAMES } from "./civilian-cast.ts";
 import { drunkOf } from "./civilian-body.ts";
 import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { queueEvents } from "./civilian-events.ts";
-import { sendResidentTo } from "./civilian-plan.ts";
+import { sendResidentTo, standOutside } from "./civilian-plan.ts";
 import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
@@ -47,6 +47,19 @@ function walkers(drunk: number) {
 function planned(state: CityState, people: readonly number[]): number[] {
   return people.filter((person) => intAt(state, person, RESIDENT_INT.cue) === CUE.antic);
 }
+
+describe("given somebody a bat is swung at", () => {
+  it("when it happens to one who stands in the street, then she runs home; one on her way somewhere goes home from there", () => {
+    const { state, tick, people } = walkers(0);
+    const [stands, walks] = people as [number, number];
+    standOutside(state, stands, tick, PURPOSE.lookOn, 400, BAR);
+    queueEvents(state, tick, [stands, walks].flatMap((person) => [EVENT_KIND.scared, person, tick / DECISION_HZ]));
+    while (state.nextTick <= tick + 2 * EVENT_LEAD_TICKS) computeTick(state, state.nextTick);
+    expect(intAt(state, stands, RESIDENT_INT.legPurpose), "what she is about").toBe(PURPOSE.flee);
+    expect(intAt(state, stands, RESIDENT_INT.place), "where to").toBe(intAt(state, stands, RESIDENT_INT.home));
+    expect(intAt(state, walks, RESIDENT_INT.groupKind), "the one on her way").toBe(GROUP.sentHome);
+  });
+});
 
 describe("given people walking home at night", () => {
   // mutation: sed -i 's/  if (drunk < MERRY \&\& thrill < DAREDEVIL) return 0;//' src/game/ai/civilians/society-antics.ts

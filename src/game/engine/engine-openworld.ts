@@ -27,7 +27,7 @@ import { ClientCrowdClock } from "../ai/civilians/crowd-clock.ts";
 import { gameHourAtMinute, gameMinuteAt, secondsOfGameMinutes, tickAt } from "../ai/civilians/civilian-clock.ts";
 import { nearestPlaceTo } from "../ai/civilians/civilian-map-index.ts";
 import { NOBODY, playerOwner } from "../ai/civilians/dog-table.ts";
-import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, NEWS, NO_PLACE, PLAYER_ACTORS, PLAYER_KO_BLOWS, PLAYER_KO_WINDOW, PLAYER_PUNCH_REACH, PLAYER_PUNCH_SPEED, SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, NEWS, NO_PLACE, PLAYER_ACTORS, PLAYER_KO_BLOWS, PLAYER_KO_WINDOW, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { fillAwakeAtHomes } from "../ai/civilians/society-awake.ts";
 import { shutsInTheDark } from "../ai/civilians/society-blackout.ts";
 import { ImaginedHouseholds } from "../ai/civilians/society-households.ts";
@@ -538,6 +538,10 @@ export class OpenWorldDirector {
   private readonly grace = new PlayerGrace();
   private readonly cellOfficer = new CellOfficer();
   private readonly fistRay = new LookRay();
+  /** The blow under way with its reach cut at the wall ahead. */
+  private readonly blowInReach: { -readonly [Part in keyof Blow]: Blow[Part] } = { ...FIST };
+  /** Whom a bat or a club goes past: a child, as a golf ball does. */
+  private readonly isChild = (who: number): boolean => this.crowd!.isChild(who);
   private readonly sceneScratch = { x: 0, z: 0 };
   /** The civilians near this machine's eye as physical bodies (`OpenWorldBodies`), null where the engine gives no dummies' world. */
   private bodies: OpenWorldBodies | null = null;
@@ -885,7 +889,7 @@ export class OpenWorldDirector {
 
   /** What the HUD calls playing from lie `lie`, and what his last hole took while it shows. */
   lieWords(lie: number): string {
-    return lie < TEES.length ? "hold and let go to tee off" : (this.golf?.mini?.words(lie - TEES.length) ?? "");
+    return lie < TEES.length ? "start the swing, then again to hit" : (this.golf?.mini?.words(lie - TEES.length) ?? "");
   }
 
   get golfScore(): string | null {
@@ -1720,7 +1724,7 @@ export class OpenWorldDirector {
   }
 
   /** Actor `actor`'s `blow` lands from (x, z), his feet at `feet` m, going (dirX, dirZ), at the authority: the first of a foot cop, a civilian's body, a drawn civilian, another player, a knockable prop within reach and arc takes it. */
-  punch(actor: number, x: number, feet: number, z: number, dirX: number, dirZ: number, blow = FIST): void {
+  punch(actor: number, x: number, feet: number, z: number, dirX: number, dirZ: number, struck = FIST): void {
     const crowd = this.crowd;
     if (crowd === null || this.ports.isClient()) return;
     const fist = this.fistRay;
@@ -1729,11 +1733,16 @@ export class OpenWorldDirector {
     fist.eyeZ = z;
     fist.dirX = dirX;
     fist.dirZ = dirZ;
-    if (this.toBars(fist, blow.reach) < blow.reach) return;
+    if (this.toBars(fist, struck.reach) < struck.reach) return;
+    const blow = this.blowInReach;
+    Object.assign(blow, struck);
+    if (this.map !== null) blow.reach = Math.min(struck.reach, placeMet(this.map, fist, struck.reach, this.wallMet, true).along);
+    const spared = struck === FIST ? null : this.isChild;
+    if (spared !== null) crowd.scareChildren(x, feet, z, dirX, dirZ, blow.reach);
     if (this.law?.punchCop(x, feet, z, dirX, dirZ, this.seconds, actor, blow) === true) return;
-    let c = this.bodies?.punch(x, feet, z, dirX, dirZ, blow) ?? -1;
+    let c = this.bodies?.punch(x, feet, z, dirX, dirZ, blow, spared) ?? -1;
     if (c < 0) {
-      c = crowd.punchTarget(x, feet, z, dirX, dirZ, this.bodies?.held ?? null, blow.reach);
+      c = crowd.punchTarget(x, feet, z, dirX, dirZ, this.bodies?.held ?? null, blow.reach, spared);
       if (c >= 0) this.bodies?.flinch(crowd.poses, c, dirX, dirZ, blow.speed);
     }
     if (c < 0 && this.blows.punch(actor, x, feet, z, dirX, dirZ, this.seconds, blow)) return;
@@ -2424,7 +2433,9 @@ export class OpenWorldDirector {
     this.animals = this.ports.makeAnimals?.(this.crowd.poses.count, this.crowd.dogs.poses.count) ?? null;
     this.life = this.ports.makeLife?.(this.crowd.poses.count, map.places) ?? null;
     this.golf = new OpenWorldGolf(map, new GolfHits(this.crowd, this.ports, {
-      thrownAt: (actor, ray, range) => this.thrownAt(actor, ray, range),
+      struck: (actor, fells) => {
+        if (!this.ports.isClient()) this.law?.playerStruck(this.seconds, fells, actor);
+      },
       actorPlace: (actor, out) => this.ports.actorPlace(actor, out),
       strikeActor: (victim, dirX, dirZ, fells) => this.ports.strikeActor(victim, dirX, dirZ, fells),
       copMet: (ray, radius, reach, out) => void this.law?.copMet(ray, radius, reach, out),

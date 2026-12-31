@@ -85,9 +85,14 @@ export class OnFootGolf {
     return strayed;
   }
 
+  /** Whether fire is his golf's: at a ball, or at a mat somebody else is on, where a click must not be a blow at her. */
+  get hasFire(): boolean {
+    return this.lie >= 0 || this.lie === MAT_TAKEN;
+  }
+
   /** The control goes down with the club in his hand: true when his golf has it. */
   press(): boolean {
-    if (this.lie < 0) return false;
+    if (this.lie < 0) return this.hasFire;
     if (this.strikeIn >= 0 || this.nextIn > 0) return true;
     if (this.woundFor >= 0) {
       this.swing();
@@ -130,7 +135,7 @@ export class OnFootGolf {
     if (this.score !== null) return { name, use: "Swing", aiming, note: ["Mini golf", this.score] };
     if (this.lie === MAT_TAKEN) return { name, use: "Swing", aiming, note: ["Driving range", "wait for a free mat"] };
     if (this.lie < 0) return { name, use: "Swing", aiming };
-    return { name, use: isTee(this.lie) ? "Tee off" : "Putt", aiming, ball: this.woundFor >= 0 ? `${this.isDown ? "let go" : "strike"} at ${this.shown} %` : this.host.lieWords(this.lie) };
+    return { name, use: isTee(this.lie) ? "Tee off" : "Putt", aiming, ball: this.woundFor >= 0 ? `hit at ${this.shown} %` : this.host.lieWords(this.lie) };
   }
 
   /** Finds the ball he is at; stepping away from one, or without the club, whatever he was at is over. */

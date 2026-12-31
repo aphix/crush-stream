@@ -33,6 +33,8 @@ type ArmsHost = {
   sheathe(): void;
   /** Fire goes to what he is doing or holds instead of the weapon, thrown if it can be (`throws`): true when it was spent on that. */
   use(throws: boolean): boolean;
+  /** Whether a finger held on Fire is a swing at a golf ball and throws nothing. */
+  isAtBall(): boolean;
   /** Fire comes up: what he winds up for as long as it is down goes off (`OnFootGolf`). */
   released(): void;
   /** One shot of `gun`, all its rays. */
@@ -122,7 +124,7 @@ export class OnFootArms {
     const fire = live && (pad.rt > Math.max(TRIGGER_PULLED, touch.gas, -touch.y) || touched);
     if (fire && !this.padFire) {
       const held = this.host.held();
-      if (touched && !isWeapon(held) && heldItem(held).hands === 1) this.touchFor = 0;
+      if (touched && !isWeapon(held) && heldItem(held).hands === 1 && !this.host.isAtBall()) this.touchFor = 0;
       else this.press();
     }
     if (!fire && this.padFire) {

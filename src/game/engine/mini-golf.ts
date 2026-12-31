@@ -1,7 +1,6 @@
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import type { Roof } from "../world/openworld/openworld-roofs.ts";
-import { roofPoint } from "../world/openworld/openworld-roofs.ts";
 import { FELT_HEIGHT, HOLES, isGateShut, type Patch, WINDMILL } from "../world/openworld/roof-range.ts";
 
 /** The hardest putt (m/s). */
@@ -40,6 +39,8 @@ export class MiniGolf {
   private before = -1;
   private seconds = NaN;
   private scoreLeft = 0;
+  /** The world point `spotOf` found last: asked for every frame, so no object is made for it. */
+  private readonly spot = { x: 0, z: 0 };
   /** What his last hole took, while it shows. */
   score: string | null = null;
 
@@ -57,8 +58,8 @@ export class MiniGolf {
     if (this.rolls || Math.abs(feet - this.roof.top) > AT_BALL.floor) return -1;
     let nearest: number = AT_BALL.reach;
     for (let hole = 0; hole < HOLES.length; hole++) {
-      const { x: ballX, z: ballZ } = this.spotOf(hole);
-      const gap = hypot2(ballX - x, ballZ - z);
+      this.spotOf(hole);
+      const gap = hypot2(this.spot.x - x, this.spot.z - z);
       if (gap >= nearest) continue;
       nearest = gap;
       this.before = hole;
@@ -71,24 +72,25 @@ export class MiniGolf {
     this.before = -1;
   }
 
-  /** The world point of the ball to play on hole `hole`. */
-  private spotOf(hole: number): { x: number; z: number } {
+  /** The world point of the ball to play on hole `hole`, into `spot`: `roofPoint` of its place in the roof's frame. */
+  private spotOf(hole: number): void {
     const { tee } = HOLES[hole]!;
-    return hole === this.hole ? this.pointOf(this.x, this.back) : this.pointOf(tee.x, tee.back);
-  }
-
-  private pointOf(x: number, back: number): { x: number; z: number } {
-    return roofPoint(this.roof, this.roof.halfDepth - back, -x);
+    const { roof, spot } = this;
+    const isHis = hole === this.hole;
+    const out = roof.halfDepth - (isHis ? this.back : tee.back);
+    const across = -(isHis ? this.x : tee.x);
+    spot.x = roof.x + roof.cos * out + roof.sin * across;
+    spot.z = roof.z - roof.sin * out + roof.cos * across;
   }
 
   /** Where his ball is to be drawn (x, y, z), into `out` from `at` on; false while there is none. */
   drawnAt(out: Float64Array, at: number): boolean {
     const hole = this.before >= 0 ? this.before : this.hole;
     if (hole < 0) return false;
-    const { x, z } = this.spotOf(hole);
-    out[at] = x;
+    this.spotOf(hole);
+    out[at] = this.spot.x;
     out[at + 1] = this.roof.top + FELT_HEIGHT;
-    out[at + 2] = z;
+    out[at + 2] = this.spot.z;
     return true;
   }
 
@@ -109,7 +111,7 @@ export class MiniGolf {
     const { cos, sin } = this.roof;
     this.strokes++;
     this.score = null;
-    // Out over the street is less `back`, and across the roof runs against `x` (`pointOf`).
+    // Out over the street is less `back`, and across the roof runs against `x` (`spotOf`).
     this.vx = -speed * (dirX * sin + dirZ * cos);
     this.vBack = -speed * (dirX * cos - dirZ * sin);
   }

@@ -24,7 +24,7 @@ export const DRIVE_FASTEST = 46;
 /** Somebody plays from a mat with his feet this near (m) to its ball, on its roof (m up or down). */
 const AT_BALL = { reach: 1.25, floor: 0.5 } as const;
 /** He is on the range this near (m) to its first mat, and no more than this (m) under or over it. */
-const ON_RANGE = { reach: 16, floor: 1.5 } as const;
+const ON_RANGE = { reach: 22, floor: 1.5 } as const;
 /** A player's ball cracks the window whose middle it meets a wall this near (m) to. */
 const PANE_REACH = 0.7;
 /** What a ball does: there is none, it is on its way, it lies. */

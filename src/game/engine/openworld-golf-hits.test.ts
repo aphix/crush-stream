@@ -30,7 +30,7 @@ const PERSON = [12, 1.2, 4] as const;
 const CAR = [-30, 1.1, -36] as const;
 
 /** Nobody but residents about. */
-const NO_PEOPLE: GolfPeople = { thrownAt: () => Infinity, actorPlace: () => false, strikeActor: () => {}, copMet: () => {} };
+const NO_PEOPLE: GolfPeople = { struck: () => {}, actorPlace: () => false, strikeActor: () => {}, copMet: () => {} };
 
 type Shot = { swing: number; at: readonly [number, number, number]; nearest: number };
 
@@ -89,7 +89,7 @@ describe("given a golfer whose swing goes badly wrong", () => {
 });
 
 /** The morning's city with resident 0 set in the middle of the park at age `age`, a ball on its way at his chest, and what became of him. */
-function inTheWay(age: number, people: Partial<GolfPeople> = {}, isGuest = false): { hits: GolfHits; crowd: CivilianCrowd; ray: LookRay; thrown: number[] } {
+function inTheWay(age: number, people: Partial<GolfPeople> = {}, isGuest = false): { hits: GolfHits; crowd: CivilianCrowd; ray: LookRay; told: string[] } {
   const crowd = new CivilianCrowd(map, SEED, 60, CivilianRemote.open((error) => { throw error; }), true);
   crowd.step(1, [], true);
   const { poses } = crowd;
@@ -101,8 +101,8 @@ function inTheWay(age: number, people: Partial<GolfPeople> = {}, isGuest = false
   poses.x[0] = PERSON[0];
   poses.z[0] = PERSON[2];
   const ray = Object.assign(new LookRay(), { eyeX: PERSON[0] - 1, eyeY: PERSON[1], eyeZ: PERSON[2], dirX: 1, dirY: 0, dirZ: 0 });
-  const thrown: number[] = [];
-  return { hits: new GolfHits(crowd, { cars: () => [], pickCar: () => {}, shotSparks: () => {}, isClient: () => isGuest }, { ...NO_PEOPLE, thrownAt: (actor) => (thrown.push(actor), 1), ...people }), crowd, ray, thrown };
+  const told: string[] = [];
+  return { hits: new GolfHits(crowd, { cars: () => [], pickCar: () => {}, shotSparks: () => {}, isClient: () => isGuest }, { ...NO_PEOPLE, struck: (actor, fells) => void told.push(`${actor} ${fells ? "fells" : "stings"}`), ...people }), crowd, ray, told };
 }
 
 /** What balls that come down all over a car standing on the street do to it: the showers of sparks and the blows on its glass of each. */
@@ -174,13 +174,20 @@ describe("given somebody in the way of a golf ball in the park", () => {
     expect(hits.meet(ray, 0.5, GOLFER), "short of him").toBe(Infinity);
   });
 
-  it("when a player hit it, then a grown-up takes it as something he threw, and it still goes past a child", () => {
+  it("when a player hit it, then it does to a grown-up what a resident's does and the law is told whose it was, and it goes past a child and over an empty lawn", () => {
     const grown = inTheWay(40);
-    expect(grown.hits.meet(grown.ray, 2, playerOwner(3)), "metres to him").toBe(1);
-    expect(grown.thrown, "whose it was").toEqual([3]);
+    for (let ball = 0; ball < 2; ball++) {
+      grown.crowd.poses.shown[0] = 1;
+      expect(grown.hits.meet(grown.ray, 2, playerOwner(3)), "metres to him").toBeCloseTo(1, 1);
+    }
+    expect(grown.hits.meet(grown.ray, 2, GOLFER), "a resident's").toBeCloseTo(1, 1);
+    expect(grown.told.join(", "), "what the law hears").toBe("3 fells, 3 stings");
     const child = inTheWay(ADULT_AGE - 1);
-    expect(child.hits.meet(child.ray, 2, playerOwner(3))).toBe(Infinity);
-    expect(child.thrown).toEqual([]);
+    expect(child.hits.meet(child.ray, 2, playerOwner(3)), "past a child").toBe(Infinity);
+    child.crowd.poses.shown[0] = 0;
+    child.ray.dirY = -1;
+    expect(child.hits.meet(child.ray, 2, playerOwner(3)), "into the lawn").toBe(Infinity);
+    expect(child.told).toHaveLength(0);
   });
 
   it("when it is a grown-up, then the first of the day goes down and the next only feels it", () => {

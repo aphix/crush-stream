@@ -78,11 +78,11 @@ describe("given a player on foot in the park under the driving range", () => {
   });
 
   it("when he stands or walks straight on, then the ball meets his head once; when he stops or turns on its way, then it misses", () => {
-    expect(shoot(park(1)), "standing").toEqual([VICTIM]);
+    expect(shoot(park(1)).join(), "standing").toBe(`${VICTIM}`);
     const walks: Partial<Walk> = { velocityX: 1.4, velocityZ: 0.3 };
     const walking = park(1);
     Object.assign(walking.player, walks);
-    expect(shoot(walking), "walking on").toEqual([VICTIM]);
+    expect(shoot(walking).join(), "walking on").toBe(`${VICTIM}`);
     const stopping = park(1);
     Object.assign(stopping.player, walks);
     expect(shoot(stopping, { velocityX: 0, velocityZ: 0 }, 0.5), "he stops").toEqual([]);
@@ -115,6 +115,6 @@ describe("given a player on foot in the park under the driving range", () => {
     });
     expect(places[1]).toBe(places[0]);
     for (const { golf } of [host, guest]) golf.advance(struckAt(0, 0) + THERE);
-    expect([host.hits, guest.hits].map((hits) => hits.join()), "it meets him on both").toEqual([`${VICTIM}`, `${VICTIM}`]);
+    expect([host.hits, guest.hits].map((hits) => hits.join()).join(" and "), "it meets him on both").toBe(`${VICTIM} and ${VICTIM}`);
   });
 });

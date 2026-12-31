@@ -322,6 +322,7 @@ export const EVENT_KINDS = {
   poleDown: { about: "the pole that carries a block's power came down", remark: "the lights going out", brain: [`${EVENTS}completeEvents`] },
   poleUp: { about: "a block's pole stands again", remark: null, brain: [`${EVENTS}completeEvents`] },
   golfHead: { about: "a golfer on the roofs has hit a ball at a player's head", remark: null, brain: [] },
+  scared: { about: "a player swung a bat or a club at a child", remark: null, brain: ["ai/civilians/society-antics.ts#applyScared"] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 type NewsRow = Row & { readonly words: string; readonly fame: 1 | 2 | 3 | 4 | 5; readonly tone: "good" | "funny" | "bad" };

@@ -1,12 +1,14 @@
 import * as THREE from "three";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
+import { NEWS } from "../ai/civilians/civilian-constants.ts";
 import { ownerPlayer } from "../ai/civilians/dog-table.ts";
 import { hypot3 } from "../kernel/physics-core.js";
 import { driverLook } from "../present/driver-look.ts";
 import { HELD } from "../world/openworld/held-items.ts";
 import { roofPoint } from "../world/openworld/openworld-roofs.ts";
-import { HOLES } from "../world/openworld/roof-range.ts";
+import { HOLES, TEES } from "../world/openworld/roof-range.ts";
+import { blankPad, PAD_BUTTON } from "../vehicle/gamepad.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 import type { OpenWorldGolf } from "./openworld-golf.ts";
 
@@ -92,12 +94,12 @@ describe("given the real engine in the open world, its player up at the driving 
     expect(clubHead().y - mat, "on his shoulder").toBeGreaterThan(1.2);
   });
 
-  it("when he holds fire at the ball, then he is told when to let go; when he clicked once, to strike", () => {
+  it("when he holds fire at the ball, or has clicked once, then he reads how hard he would hit", () => {
     const { arms } = rig.engine["onFoot"];
     onMat();
     arms.press();
     rig.run(0.5);
-    expect(hud().thing?.ball, "held").toMatch(/^let go at \d+ %$/);
+    expect(hud().thing?.ball, "held").toMatch(/^hit at \d+ %$/);
     arms.release();
     onMat();
     rig.run(1.5);
@@ -105,7 +107,32 @@ describe("given the real engine in the open world, its player up at the driving 
     rig.run(0.1);
     arms.release();
     rig.run(0.4);
-    expect(hud().thing?.ball, "clicked").toMatch(/^strike at \d+ %$/);
+    expect(hud().thing?.ball, "clicked").toMatch(/^hit at \d+ %$/);
+  });
+
+  it("when a finger is held on Fire at the ball, then he winds up; away from the mats it is the throw that a hold is", () => {
+    const { arms, hands } = rig.engine["onFoot"];
+    const press = (held: number): void => arms.pad({ ...blankPad(), connected: true }, { x: 0, y: 0, gas: 0, brake: 0, held, tapped: 0 });
+    onMat();
+    press(1 << PAD_BUTTON.rt);
+    expect([arms["touchFor"] >= 0, hands.golf["woundFor"] >= 0], "at the ball: throws, winds up").toEqual([false, true]);
+    press(0);
+    standAt(golf().bag.x, golf().tees[1]!, golf().bag.z + 2, HELD.golfClub);
+    press(1 << PAD_BUTTON.rt);
+    expect([arms["touchFor"] >= 0, hands.golf["woundFor"] >= 0], "off the mats: throws, winds up").toEqual([true, false]);
+    press(0);
+  });
+
+  it("when he stands at any mat's ball, or at the start or the cup of any hole, then he is on the range", () => {
+    const { tees, mini } = golf();
+    const roof = mini!["roof"];
+    for (let tee = 0; tee < TEES.length; tee++) expect(golf().isOnRange(tees[3 * tee]!, tees[3 * tee + 1]!, tees[3 * tee + 2]!), `mat ${tee}`).toBe(true);
+    for (const [hole, { tee, cup }] of HOLES.entries()) {
+      for (const [name, spot] of Object.entries({ tee, cup })) {
+        const at = roofPoint(roof, roof.halfDepth - spot.back, -spot.x);
+        expect(golf().isOnRange(at.x, roof.top, at.z), `hole ${hole + 1}'s ${name}`).toBe(true);
+      }
+    }
   });
 
   it("when another player is on the mat he comes to, then he is told to wait and strikes no ball; when he was there first, he plays on", () => {
@@ -121,7 +148,10 @@ describe("given the real engine in the open world, its player up at the driving 
       standAt(golf().bag.x, golf().tees[1]!, golf().bag.z + 2, HELD.golfClub);
       onMat();
       expect(hud().thing?.note, "he is second").toEqual(["Driving range", "wait for a free mat"]);
+      const blow = vi.spyOn(rig.walker(), "punch");
       expect(swing(0.6), "his ball").toBe(0);
+      expect(blow, "a blow at who is there").not.toHaveBeenCalled();
+      blow.mockRestore();
     } finally {
       ports.actorPlace = actorPlace;
     }
@@ -163,6 +193,29 @@ describe("given the real engine in the open world, its player up at the driving 
     expect(mini!.drawnAt(ball, 0), "it lies on the felt").toBe(true);
     expect(hypot3(ball[0]! - start.x, 0, ball[2]! - start.z), "metres from the start").toBeGreaterThan(0.2);
     expect(mini!.words(0)).toBe("putt, hole 1, stroke 2");
+  });
+
+  it("when he drives balls over the park with nobody in it, then nobody is hit and the town has nothing to tell", () => {
+    const world = rig.engine["openWorld"];
+    const crowd = world["crowd"]!;
+    world.setHour(3);
+    const told = vi.spyOn(crowd, "raiseNews");
+    onMat();
+    golf().state.fill(0);
+    const { arms } = rig.engine["onFoot"];
+    for (const seconds of [0.5, 0.8, 1.05]) {
+      arms.press();
+      rig.run(seconds);
+      arms.release();
+      rig.run(1.6);
+    }
+    rig.run(6);
+    const far = [...golf().state.keys()].filter((ball) => golf().state[ball] !== 0 && ownerPlayer(golf()["golfer"][ball]!) >= 0).map((ball) => hypot3(golf().x[ball]! - golf().tees[0]!, 0, golf().z[ball]! - golf().tees[2]!));
+    expect(far.length, "control: his balls").toBe(3);
+    for (const metres of far) expect(metres, "control: over the park").toBeGreaterThan(20);
+    expect(told.mock.calls.filter(([news]) => news === NEWS.golfHit), "people hit").toHaveLength(0);
+    told.mockRestore();
+    world.setHour(12);
   });
 
   it("when he goes off the roof with the club, then whoever runs the range calls after him once", () => {

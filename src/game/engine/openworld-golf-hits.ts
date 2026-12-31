@@ -14,8 +14,8 @@ import type { ActorPlace } from "./engine-openworld-law.ts";
 type GolfHitPorts = { cars(): readonly DeformableCar[]; pickCar(ray: LookRay, range: number, out: CarPick): void; shotSparks(x: number, y: number, z: number, ray: LookRay): void; isClient(): boolean };
 /** Those a ball meets who are no residents, and what it does to them. */
 export type GolfPeople = {
-  /** How far (m) along a ray, within a range, what player `actor` threw gets (`OpenWorldDirector.thrownAt`): whoever it hits is shoved, and the law hears of it. */
-  thrownAt(actor: number, ray: LookRay, range: number): number;
+  /** Player `actor`'s ball has met a resident or a cop: the law hears of a shove, or (`fells`) of a fight. */
+  struck(actor: number, fells: boolean): void;
   /** Where player `actor`'s torso is, into `out`; false while he is not on foot. */
   actorPlace(actor: number, out: ActorPlace): boolean;
   /** Host: a blow going (dirX, dirZ) lands on player `victim`, and fells him or not. */
@@ -42,9 +42,8 @@ export class GolfHits {
   private readonly ports: GolfHitPorts;
   private readonly met: Meeting = { index: -1, along: Infinity };
   private readonly car: CarPick = { car: -1, x: 0, y: 0, z: 0, along: Infinity, pane: null };
-  /** 1 for whoever a ball goes past: the children and the animals; and for everybody but the children. */
+  /** 1 for whoever a ball goes past: the children and the animals. */
   private readonly spared: Uint8Array;
-  private readonly grown: Uint8Array;
   private readonly people: GolfPeople;
   private readonly place: ActorPlace = { x: 0, y: 0, z: 0, heading: 0, velocityX: 0, velocityZ: 0 };
   /** The game day somebody last went down by one. */
@@ -55,7 +54,6 @@ export class GolfHits {
     this.ports = ports;
     this.people = people;
     this.spared = new Uint8Array(crowd.poses.bodies);
-    this.grown = new Uint8Array(crowd.poses.bodies);
   }
 
   /** The place of a grown-up who stands or sits in the park, `share` (0 to 1) of the way through them, into `out`; false where there is none. */
@@ -104,24 +102,24 @@ export class GolfHits {
 
   meet(ray: LookRay, reach: number, golfer: number): number {
     const { poses, crowdSeconds } = this.crowd;
-    for (let who = 0; who < this.spared.length; who++) {
-      this.spared[who] = who >= poses.count || poses.age[who]! < ADULT_AGE ? 1 : 0;
-      this.grown[who] = who < poses.count && poses.age[who]! < ADULT_AGE ? 0 : 1;
-    }
+    for (let who = 0; who < this.spared.length; who++) this.spared[who] = who >= poses.count || poses.age[who]! < ADULT_AGE ? 1 : 0;
     const player = ownerPlayer(golfer);
     const toPlayer = this.meetPlayer(player, golfer, ray, reach);
     if (toPlayer < Infinity) return toPlayer;
-    if (player >= 0) return this.meetAsThrown(player, golfer, ray, reach);
     const { index, along } = chestMet(poses, poses.bodies, this.spared, ray, CHEST_RADIUS, reach, this.met);
     if (index >= 0) {
-      if (this.isFelled() && !this.ports.isClient()) this.crowd.knockOut(index, crowdSeconds, ray.dirX, ray.dirZ);
+      const fells = this.isFelled();
+      if (fells && !this.ports.isClient()) this.crowd.knockOut(index, crowdSeconds, ray.dirX, ray.dirZ);
       else this.crowd.stung(index, crowdSeconds);
+      if (player >= 0) this.people.struck(player, fells);
       this.tell(NEWS.golfHit, golfer, ray.eyeX, ray.eyeZ);
       return along;
     }
     this.met.index = -1;
     this.people.copMet(ray, CHEST_RADIUS, reach, this.met);
-    return this.met.index >= 0 ? this.met.along : this.meetCar(ray, reach);
+    if (this.met.index < 0) return this.meetCar(ray, reach);
+    if (player >= 0) this.people.struck(player, false);
+    return this.met.along;
   }
 
   /** Whether whoever is hit now goes down: the first of a game day, player or resident. */
@@ -148,16 +146,6 @@ export class GolfHits {
       return along;
     }
     return Infinity;
-  }
-
-  /** A ball of player `player`'s: it is his as what he throws is, but goes past a child. */
-  private meetAsThrown(player: number, golfer: number, ray: LookRay, reach: number): number {
-    const car = this.meetCar(ray, reach);
-    if (car < Infinity || chestMet(this.crowd.poses, this.crowd.poses.bodies, this.grown, ray, CHEST_RADIUS, reach, this.met).index >= 0) return car;
-    const met = this.people.thrownAt(player, ray, reach);
-    if (met >= reach) return Infinity;
-    this.tell(NEWS.golfHit, golfer, ray.eyeX, ray.eyeZ);
-    return met;
   }
 
   private meetCar(ray: LookRay, reach: number): number {
