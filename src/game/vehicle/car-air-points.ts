@@ -626,6 +626,13 @@ function placeTyrePoint(hx: number, hy: number, hz: number, a: number, f: number
   TYRE_PQ[PQ_VZ] = v.z + w.x * ry - w.y * rx;
 }
 
+/** Whether the face of `hit` stands across the way the tyre rolls: its tread meets another car, its wall does not (a pickup's tail between a monster truck's front tyres turned both and kept them together). */
+function meetsTread(hit: Float64Array): boolean {
+  const alongAxle = hit[C_NX]! * _e[0]! + hit[C_NZ]! * _e[2]!;
+  const alongRoll = hit[C_NX]! * _e[6]! + hit[C_NZ]! * _e[8]!;
+  return Math.abs(alongRoll) >= Math.abs(alongAxle);
+}
+
 /** `hit`'s normal laid level: a leaning car's side is met as a side. False where it points at the sky. */
 function levelNormal(hit: Float64Array): boolean {
   const plan = hypot2(hit[C_NX]!, hit[C_NZ]!);
@@ -659,7 +666,7 @@ function tyreSampleRow(n: number, hx: number, hy: number, hz: number, a: number,
   else pointContactSolids(TYRE_PQ, body.skip, TYRE_HIT);
   if (TYRE_HIT[C_H] !== NO_FLOOR || !(TYRE_HIT[C_DEPTH]! > 0)) return n;
   const flank = TYRE_HIT[C_OWNER]! >= 0;
-  if (flank && !levelNormal(TYRE_HIT)) return n;
+  if (flank && (!levelNormal(TYRE_HIT) || !meetsTread(TYRE_HIT))) return n;
   R[n]!.set(TYRE_PQ[PQ_X]! - centreOfMass.x, TYRE_PQ[PQ_Y]! - centreOfMass.y, TYRE_PQ[PQ_Z]! - centreOfMass.z);
   _s[S_PEN] = TYRE_HIT[C_DEPTH]!;
   bodyContact(n, TYRE_HIT, true);

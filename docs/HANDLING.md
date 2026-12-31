@@ -186,7 +186,8 @@ does not get. A face or a torn part takes at most `MU_TYRE` × the load; a car's
   of the drive's change by the load on each wheel. All four tyres on a car leave the road nothing.
 - **Against a steep face** (`wheel-face.ts`: a slab, a wall, another car's side): a driven tread pulls its car up the face, out of the engine's own pull
   for that slice, every slice of the step; a braked one rubs both ways; a rolling one does nothing on a slab or a wall and grips a car's side both ways.
-  A car's side stops a tyre and never asks it to part: a truck astride a car presses both. Only a car whose hubs hang below its body's underside
+  A car's side stops a tyre and never asks it to part: a truck astride a car presses both. It meets the tread only (`meetsTread`), not the tyre's wall:
+  a car's tail between a truck's front tyres slides out past them. Only a car whose hubs hang below its body's underside
   (`hubsUnderBody`: a monster truck) reaches a face with its tread; any other meets it with its bumper.
 - **On a torn part** (`tyre-fling.ts`): the tread drags the part toward its own speed over the ground: a spinning wheel throws it out behind, a locked one
   takes it along, a rolling one holds it still. The part takes its share of the push `applyDrive` gives the car anyway, so the car moves as without it.
