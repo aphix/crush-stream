@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { DriverLook } from "./driver-look.ts";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { SITE } from "./dummy-rig.ts";
-import { CAPPED, HEAD, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, ROLE } from "./dummy-rig.ts";
+import { CAPPED, HEAD, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, ROLE, SHAPE_WOMAN_ATTRIBUTE } from "./dummy-rig.ts";
 import { dummyGeometry, streetGeometry } from "./dummy-skin.ts";
 import { standingVertices } from "./dummy-vertex.test-util.ts";
 import { PARTS } from "./ragdoll-body.ts";
@@ -72,6 +72,97 @@ function outOfCover(look: DriverLook, index: ArrayLike<number>, { lag, head }: (
   }
   return { out, lines };
 }
+
+/** Eyes look up at a cap from beside it to steeply below it (rad over the level), from this many sides, at these shares of a triangle's three corners. */
+const LOOKS_UP = [0.15, 0.5, 0.9];
+const SIDES = 8;
+const ON_TRIANGLE = [[1 / 3, 1 / 3, 1 / 3], [0.9, 0.05, 0.05], [0.05, 0.9, 0.05], [0.05, 0.05, 0.9]] as const;
+/** A child's peak folds over by 2 mm at its root: cloth this near (m) behind a spot shows there. */
+const RIGHT_BEHIND = 0.01;
+/** None of these looks passes the body under here (m, at rest). */
+const WAIST = 1;
+
+/** A drawn triangle and the sphere round it. */
+type Piece = { triangle: THREE.Triangle; round: THREE.Sphere };
+
+/** How many lines of sight that meet the inside of the cap on whoever wears `look`, which is not drawn, have nothing drawn before it or right behind: there one sees through the cap; and how many meet it. */
+function throughCap(look: DriverLook): { open: number; lines: number } {
+  const { mesh, read } = standingVertices(look);
+  const { geometry } = mesh;
+  const [rest, kinds, index] = [geometry.getAttribute("position"), geometry.getAttribute(KINDS_ATTRIBUTE), geometry.index!.array];
+  const flags = mesh["flagsOf"](0);
+  const places = new Map<number, THREE.Vector3>();
+  const drawn = (vertex: number): THREE.Vector3 => {
+    const known = places.get(vertex) ?? new THREE.Vector3().fromArray(read(vertex)("transformed") as number[]);
+    places.set(vertex, known);
+    return known;
+  };
+  const [cap, all]: [Piece[], Piece[]] = [[], []];
+  for (let t = 0; t < index.length; t += 3) {
+    const vertex = index[t]!;
+    if (rest.getY(vertex) < WAIST || (vertex >= BODY_VERTICES && !isDrawn(kinds.getY(vertex), flags))) continue;
+    const corners = [drawn(vertex), drawn(index[t + 1]!), drawn(index[t + 2]!)] as const;
+    const piece = { triangle: new THREE.Triangle(...corners), round: new THREE.Sphere().setFromPoints([...corners]) };
+    all.push(piece);
+    const isCap = vertex >= BODY_VERTICES && (kinds.getY(vertex) & CAPPED) !== 0 && (kinds.getX(vertex) === ROLE.HAIR || kinds.getX(vertex) === ROLE.BRIM);
+    if (isCap) cap.push(piece);
+  }
+  const [ray, toEye, normal, hit] = [new THREE.Ray(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  let [open, lines] = [0, 0];
+  for (const up of LOOKS_UP) {
+    for (let side = 0; side < SIDES; side++) {
+      const turn = (side * 2 * Math.PI) / SIDES;
+      toEye.set(Math.cos(up) * Math.sin(turn), -Math.sin(up), Math.cos(up) * Math.cos(turn));
+      const facing = all.filter(({ triangle }) => triangle.getNormal(normal).dot(toEye) > 0);
+      for (const { triangle, round: { center, radius } } of cap) {
+        if (triangle.getNormal(normal).dot(toEye) > -0.05) continue;
+        ray.set(center, toEye);
+        const near = facing.filter(({ round: other }) => ray.distanceToPoint(other.center) <= other.radius + radius + RIGHT_BEHIND);
+        for (const [a, b, c] of ON_TRIANGLE) {
+          ray.direction.copy(toEye);
+          ray.origin.set(0, 0, 0).addScaledVector(triangle.a, a).addScaledVector(triangle.b, b).addScaledVector(triangle.c, c).addScaledVector(toEye, -RIGHT_BEHIND);
+          lines++;
+          if (!near.some(({ triangle: before }) => ray.intersectTriangle(before.a, before.b, before.c, false, hit) !== null)) open++;
+        }
+      }
+    }
+  }
+  return { open, lines };
+}
+
+describe("given everybody from 3 years up in a cap, seen from beside it to steeply below it", () => {
+  const { "a cap": peaked, "a knitted cap": knitted } = HATS;
+  it.each(Object.entries({ "a cap with a peak": peaked, "a knitted cap": knitted }))("when each wears %s, then nobody sees through it between its edge and the head", (_, worn) => {
+    for (const [who, person] of PEOPLE) {
+      const { open, lines } = throughCap({ ...PLAIN, ...person, ...worn });
+      expect(lines, `${who}: lines that meet the inside of the cap`).toBeGreaterThan(1000);
+      expect(open, `${who}: lines of ${lines} that go through it`).toBe(0);
+    }
+  });
+});
+
+describe("given a woman's and a girl's long hair, a crown and a fall that meet in one ring at rest", () => {
+  it.each(Object.entries(HATS))("when she has %s, then the two are drawn joined", (_, worn) => {
+    for (const [who, person] of Object.entries({ "a woman": {}, "a girl of 11": { age: 11 }, "a girl of 5": { age: 5 } })) {
+      const { mesh, read } = standingVertices({ ...PLAIN, woman: true, ...person, ...worn });
+      const { geometry } = mesh;
+      const kinds = geometry.getAttribute(KINDS_ATTRIBUTE);
+      const rest = geometry.getAttribute(who === "a woman" ? SHAPE_WOMAN_ATTRIBUTE : "position");
+      const flags = mesh["flagsOf"](0);
+      const places = new Map<string, number[]>();
+      for (const vertex of new Set(geometry.index!.array)) {
+        if (vertex < BODY_VERTICES || kinds.getX(vertex) !== ROLE.LOCKS || !isDrawn(kinds.getY(vertex), flags)) continue;
+        const place = [rest.getX(vertex), rest.getY(vertex), rest.getZ(vertex)].map((metres) => metres.toFixed(5)).join();
+        places.set(place, [...(places.get(place) ?? []), vertex]);
+      }
+      const seam = [...places.values()].filter((met) => new Set(met.map((vertex) => kinds.getY(vertex))).size > 1);
+      expect(seam.length, `${who}: places where the two meet`).toBeGreaterThan(16);
+      const drawn = (vertex: number): THREE.Vector3 => new THREE.Vector3().fromArray(read(vertex)("transformed") as number[]);
+      const apart = Math.max(...seam.map(([one, other]) => drawn(one!).distanceTo(drawn(other!))));
+      expect(apart, `${who}: the farthest they are drawn apart (m)`).toBeLessThan(0.0005);
+    }
+  });
+});
 
 describe.each(Object.entries(BODIES))("given everybody from 3 years up drawn with the %s", (_, index) => {
   it.each(Object.entries(HATS))("when each has %s, standing still, with the hair swinging and with the head bowed, then no hair and no skin is drawn above the hat, and with none no scalp through the hair", (_hat, worn) => {
