@@ -282,6 +282,8 @@ const BONKED = { child: "Ow! My head!", pet: "Yelp!", forChild: "Hey! You hit a 
 const BONK_EARSHOT = 25;
 /** What a golfer calls to a player whose head her ball has met. */
 const FORE = "Fore! ... That was the wind, I swear!";
+/** And to one the police are after. */
+const HELPS = ["Got him, officer!", "Just helping out!", "Keeping the peace!"] as const;
 
 /** Who opens the interiors' doors: the drawn crowd and the player's walker, null where there is none. */
 type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; unlit?: Uint8Array | null; channels?: Uint8Array | null; cells?: Uint8Array | null; high?: boolean; seconds?: number; pinned?: { count: number; x: Float32Array; z: Float32Array } };
@@ -948,16 +950,17 @@ export class OpenWorldDirector {
     return {
       actorPlace: (actor, out) => ports.actorPlace(actor, out),
       isClear: (ax, ay, az, bx, by, bz) => ports.golfHeads?.isClear(ax, ay, az, bx, by, bz) !== false,
+      chasedFor: (actor) => this.law?.chasedFor(actor) ?? -1,
       isFair: (actor) => {
-        if (this.grace.hasHead(actor) || this.players?.isFree(actor) === false || (actor === ports.ownActor() && ports.golfHeads?.isInMenu() === true)) return false;
+        if (this.grace.hasHead(actor) || this.law?.isHeld(actor) === true || this.players?.isFree(actor) === false || (actor === ports.ownActor() && ports.golfHeads?.isInMenu() === true)) return false;
         this.footDoes.lies = false;
         ports.law?.actorDoes(actor, this.footDoes);
         return !this.footDoes.lies;
       },
-      struck: (victim, golfer, x, y, z, dirX, dirZ) => {
+      struck: (victim, golfer, x, y, z, dirX, dirZ, isHelp) => {
         ports.golfHeads?.smack(x, y, z);
         if (!ports.isClient()) ports.strikeActor(victim, dirX, dirZ, true);
-        if (victim === ports.ownActor()) ports.golfHeads?.callOut(residentFirstName(crowd.state, golfer), FORE);
+        if (victim === ports.ownActor()) ports.golfHeads?.callOut(residentFirstName(crowd.state, golfer), isHelp ? HELPS[Math.floor(this.seconds) % HELPS.length]! : FORE);
       },
     };
   }
