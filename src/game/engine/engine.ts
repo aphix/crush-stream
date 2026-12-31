@@ -1134,6 +1134,10 @@ export class CrashEngine extends EngineGarage {
         this.race.propStands(index, stands);
         this.ragdolls.standProp(index, stands);
       },
+      horn: (car) => {
+        const at = this.live()[car]?.group.position;
+        if (at !== undefined && this.audioOn) this.audio.horn(car, at.x, at.y + 0.6, at.z);
+      },
       garageDoor: (open) => {
         const stands = open < GARAGE_DOOR_PASSES;
         if (stands === this.garageDoorStands) return;
@@ -2870,6 +2874,7 @@ export class CrashEngine extends EngineGarage {
     const followed = this.followedCar();
     s.indoors = false;
     s.party = this.showOpenWorld ? this.openWorld.partyMusic() : 0;
+    s.iceCream = this.showOpenWorld ? this.openWorld.iceCreamTruck() : null;
     s.rain = this.weatherArt.rain;
     s.sheltered = this.weatherArt.sheltered;
     if (this.showOpenWorld) {

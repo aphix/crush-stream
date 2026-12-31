@@ -21,7 +21,7 @@ function street() {
   const people = { city: crowd, gaze: null, didHarm: false, minds } as unknown as PeopleHere;
   const talk = new OnFootTalk();
   const answer = (): string => {
-    talk.speak(people, she, 0, 0, false, false);
+    talk.speak(people, she, 0, 0, 0, false, false);
     return talk.said!.line;
   };
   const wait = (seconds: number): void => {

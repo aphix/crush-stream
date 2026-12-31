@@ -28,6 +28,7 @@ import {
   MAX_PATH_NODES,
   NEED,
   NEVER_TICK,
+  NO_INDEX,
   NO_BEARING,
   NO_PLACE,
   PURPOSE,
@@ -356,6 +357,8 @@ export function walkOn(state: CityState, resident: number, tick: number): void {
 export function walkFromHere(state: CityState, resident: number, tick: number): boolean {
   const { ints, pose, pathDistance } = state;
   const base = resident * RESIDENT_INT_STRIDE;
+  // Her turn in a line does not wait for her.
+  if (ints[base + RESIDENT_INT.driveFirst] !== NO_INDEX) return false;
   const first = resident * MAX_PATH_NODES;
   // The tick at which her schedule was where she is.
   let was = ints[base + RESIDENT_INT.departTick]! + (pose.walked / state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!) * DECISION_HZ;

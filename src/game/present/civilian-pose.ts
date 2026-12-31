@@ -12,7 +12,7 @@ import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import type { Placed } from "../world/placements.ts";
 import { type ActivityPose, GRIP, gripSide, isAtCarDoor, poseActivity, readCarried } from "./civilian-anim.ts";
 import type { PoseSmoothing } from "./civilian-anim-smoothing.ts";
-import type { CrowdGaze } from "./civilian-gaze.ts";
+import type { HeadTurns } from "./civilian-gaze.ts";
 import { EYES_KEPT } from "./dummy-eyes.ts";
 import type { DummyMesh } from "./ragdoll-mesh.ts";
 import { ROAD_LIFT } from "./track-mesh.ts";
@@ -253,7 +253,7 @@ function joinHands(poses: CrowdPoses, civilian: number, palm: THREE.Vector3 | nu
  * Slot `slot` of `mesh` posed as civilian `civilian` of `poses` stands, walks or does her activity: on her feet at her place facing her yaw, her pose not snapping (`smoothing`), her walk drawn smoothed
  * (`PoseSmoothing.walk`), with `stoops` her feet planted on the treads when she walks a stoop's spur, and with `gaze` her head, torso and eyes turned where she looks; `palm`: whose hand a led child holds (`joinHands`). Allocates nothing.
  */
-export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, civilian: number, smoothing: PoseSmoothing, stoops: Stoops | null, gaze: CrowdGaze | null = null, floor: DrawnFloor | null = null, palm: THREE.Vector3 | null = null): void {
+export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, civilian: number, smoothing: PoseSmoothing, stoops: Stoops | null, gaze: HeadTurns | null = null, floor: DrawnFloor | null = null, palm: THREE.Vector3 | null = null): void {
   pose.x = poses.x[civilian]!;
   pose.y = poses.feetY[civilian]!;
   pose.z = poses.z[civilian]!;
