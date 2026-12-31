@@ -206,7 +206,7 @@ export class People {
   /** Once per frame after the poses: the flashes and tracers age `dt` s and go out; nothing is drawn while nobody is out and no shot shows. */
   update(dt: number): void {
     this.shots.update(dt);
-    this.group.visible = this.mesh.count > 0 || this.shots.firing;
+    this.group.visible = this.mesh.end > 0 || this.shots.firing;
   }
 
   dispose(): void {

@@ -11,7 +11,7 @@ import { PAINT_LOOK } from "./dummy-face-paint.ts";
 import { facedColour, faceNear, hairlineAt, paintedFace, partingAt, splashed, wrapAt, wrapTurnAt } from "./dummy-paint-nodes.ts";
 import { GLOVED_SHIFT } from "./dummy-dress.ts";
 import { MARK } from "./dummy-person.ts";
-import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FACE_AT, FLAGS_AT, HEAD, KINDS_ATTRIBUTE, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, RIGHT_ARM, SHOULDER_JOINTS, TORSO, NORMAL_WOMAN_ATTRIBUTE, OPTIONAL, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, PRINT_ATTRIBUTE, ROLE, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SITE } from "./dummy-rig.ts";
+import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FACE_AT, FLAGS_AT, HEAD, KINDS_ATTRIBUTE, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, RIGHT_ARM, SHOULDER_JOINTS, TORSO, NORMAL_WOMAN_ATTRIBUTE, OPTIONAL, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, PRINT_ATTRIBUTE, ROLE, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SITE, SLOT_AT } from "./dummy-rig.ts";
 import { DOLL_DEPTH_NODE_PATCH, DOLL_LOOK, DOLL_NODE_PATCH, DOLL_SHADOW, dollInputsOf, SKIN_SSS } from "./dummy-shader.ts";
 import { FACE_RELIEF, faceReliefMap, PRINT_CELL, PRINT_CELLS, PRINT_TEXELS, printMap } from "./dummy-texture.ts";
 import { KNIT_PULL, UNDER_CAP } from "./dummy-wear.ts";
@@ -509,13 +509,16 @@ function skinOver(colour: Rgb, skinShare: Scalar): { colour: Rgb; blood: Rgb } {
   return { colour: asNode(select(sss.greaterThan(0), lit, colour), "vec3"), blood: asNode(select(sss.greaterThan(0), tint, vec3(0)), "vec3") };
 }
 
+/** The slot the instance being drawn shows (`SLOT_AT`). */
+const drawnSlot = (row: RowReader): Int => asNode(int(row(SLOT_AT, asNode(int(instanceIndex), "int")).w.add(0.5)), "int");
+
 /** Everything the fragment reads of the lit material, built once per node material. */
 type DollShading = { shade: (colour: Rgb) => Rgb; height: Scalar; roughness: Scalar; metalness: Scalar; env: Scalar; room: Scalar; blood: () => Rgb; hiddenInFirstPerson: Node<"bool"> };
 
-function dollShading(dolls: THREE.Texture, viewHidden: { value: number }, vertex: { own: Rgb; wrapped: Scalar }): DollShading {
+function dollShading(dolls: THREE.Texture, viewHidden: { value: number }, slot: Int, vertex: { own: Rgb; wrapped: Scalar }): DollShading {
   const base = texture(dolls);
   const load: RowReader = (x, slot) => asNode(base.load(ivec2(x, slot)), "vec4");
-  const v = vertexVaryings(load, asNode(int(instanceIndex), "int"), vertex);
+  const v = vertexVaryings(load, slot, vertex);
   const held = new HeldValues();
   const row = held.texels(load);
   const point = positionGeometry;
@@ -593,9 +596,10 @@ function dollNodes(node: NodeMaterial, source: THREE.Material): void {
   const rank = look.beginPatch();
   const base = texture(inputs.dolls);
   const row: RowReader = (x, slot) => asNode(base.load(ivec2(x, slot)), "vec4");
-  const wrapped = look.once("doll-wrapped", () => wrappedShare(row, asNode(int(instanceIndex), "int")));
-  const skinned = look.once("doll-skin", () => skinnedFrom(row, asNode(int(instanceIndex), "int"), wrapped));
-  const shading = look.once("doll-shading", () => dollShading(inputs.dolls, inputs.viewHidden, { own: skinned.own, wrapped }));
+  const slot = look.once("doll-slot", () => drawnSlot(row));
+  const wrapped = look.once("doll-wrapped", () => wrappedShare(row, slot));
+  const skinned = look.once("doll-skin", () => skinnedFrom(row, slot, wrapped));
+  const shading = look.once("doll-shading", () => dollShading(inputs.dolls, inputs.viewHidden, slot, { own: skinned.own, wrapped }));
   // Last frame's pose is not kept: the stack puts last frame's position at the skinned one, so the velocity pass sees the camera's motion alone on a dummy.
   look.add(look.positions, rank, () => {
     skinned.held.run();
@@ -620,10 +624,11 @@ function dollNodes(node: NodeMaterial, source: THREE.Material): void {
   node.maskNode = shading.hiddenInFirstPerson.not();
 }
 
-/** The skinned position for a pass that applies no instance matrix after it (the shadow pass): a slot the draw hides, whose instance matrix has already zeroed `positionLocal`, collapses. */
+/** The skinned position for a pass that applies no instance matrix after it (the shadow pass): an instance that shows nobody, whose matrix has already zeroed `positionLocal`, collapses. */
 function shadowPosition(dolls: THREE.Texture): Node<"vec3"> {
   const base = texture(dolls);
-  const skinned = skinnedFrom((x, slot) => asNode(base.load(ivec2(x, slot)), "vec4"), asNode(int(instanceIndex), "int"));
+  const row: RowReader = (x, slot) => asNode(base.load(ivec2(x, slot)), "vec4");
+  const skinned = skinnedFrom(row, drawnSlot(row));
   const hidden = length(positionLocal).equal(0).and(length(positionGeometry).greaterThan(0));
   return Fn(() => {
     skinned.held.run();

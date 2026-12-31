@@ -838,7 +838,7 @@ export abstract class RagdollPool {
       const left = (this.leaving[s] = Math.max(0, this.leaving[s]! - dt));
       if (left === 0) {
         this.mesh.hide(s);
-        this.mesh.visible = this.mesh.count > 0;
+        this.mesh.visible = this.mesh.end > 0;
         continue;
       }
       this.mesh.door(s, doors, 1 - left / FADE_SECONDS);

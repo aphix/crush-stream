@@ -757,7 +757,7 @@ export abstract class RagdollThrower extends RagdollStepper {
       this.draw(s, d);
     }
     this.live = live;
-    this.mesh.visible = this.mesh.count > 0;
+    this.mesh.visible = this.mesh.end > 0;
     this.purses?.importPoses(r.purses);
     this.purses?.pose(this.alpha, this.drawnFloor);
     this.ropeReport.command = r.ropeCommand;
