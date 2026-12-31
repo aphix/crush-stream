@@ -22,6 +22,7 @@ import { CrimeScene } from "../ai/openworld-crime/crime-scene.ts";
 import { COP_SIGHT, FACING_SPEED, FOOT_COP_COUNT, MAX_HELD, MAX_SUBJECTS } from "../ai/openworld-crime/crime-constants.ts";
 import { addHidden, BODY_FLAG, BODY_KIND, type BodyFrame } from "../net/body-codec.ts";
 import type { CityWorks } from "./city-works.ts";
+import type { SavedSpot } from "./saved-spot.ts";
 import { writePoseRows, type OpenWorldShared } from "./openworld-shared.ts";
 import { idOf, kindOf, personOf } from "./people-index.ts";
 import type { Hurdles } from "../ai/openworld-crime/hurdles.ts";
@@ -133,6 +134,8 @@ export type LawEnginePorts = {
   footArrest: FootArrestPorts;
   /** The crew that mends the street, which draws its worker before the law looks at anybody; null on a guest. */
   crew?(): CityWorks | null;
+  /** Whoever guards his parking spot, who may be out for his chair: drawn there before the law, the cars' hits and the bodies see him. */
+  savedSpot?(): SavedSpot | null;
   /** The engine's cars, which run the foot cops down as they do civilians. */
   cars(): readonly DeformableCar[];
 };
@@ -255,7 +258,10 @@ export class OpenWorldLaw {
     this.unlisten = traffic?.onRedLightRun((carIndex, x, z) => void this.scene.reportRedLight(carIndex, x, z)) ?? null;
     this.art = ports.makeArt(FOOT_COP_COUNT);
     crowd.overlay = (poses, crowdSeconds, authority) => {
-      if (authority) ports.crew?.()?.step(crowdSeconds);
+      if (authority) {
+        ports.crew?.()?.step(crowdSeconds);
+        ports.savedSpot?.()?.step(crowdSeconds);
+      }
       this.hearCopDowns();
       this.hearHelped(crowdSeconds);
       this.hearSpared();

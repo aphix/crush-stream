@@ -6,7 +6,6 @@ import type { CrowdWalkers } from "../ai/civilians/crowd-walkers.ts";
 import { FootWalkers } from "../ai/openworld-crime/foot-walkers.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { BODY_KIND, type BodyFrame } from "../net/body-codec.ts";
-import { activeGround } from "../world/ground.ts";
 import { HELD } from "../world/openworld/held-items.ts";
 import { writePoseRows } from "./openworld-shared.ts";
 
@@ -31,6 +30,8 @@ const REACH = 0.65;
 const CAUGHT_UP = 0.15;
 /** He goes for a chair no farther off than this (m). */
 const FETCHES_WITHIN = 30;
+/** Within this (m) of his door he is on its steps. */
+const ON_HIS_STEPS_M = 2.2;
 /** So far into the clip (s) his hand is at the chair. */
 const TAKES_AT = 0.8;
 /** No stage goes on longer than this (s). */
@@ -54,6 +55,8 @@ export class ChairErrand {
   private chairZ = 0;
   private seatX = 0;
   private seatZ = 0;
+  private doorX = 0;
+  private doorZ = 0;
   private hasChair = false;
 
   constructor(crowd: ErrandCrowd, chair: ErrandChair) {
@@ -81,6 +84,8 @@ export class ChairErrand {
     const isIndoors = state.ints[base + RESIDENT_INT.place] === home && state.ints[base + RESIDENT_INT.arriveTick]! <= state.nextTick;
     if (isDrawn ? hypot2(poses.x[owner]! - x, poses.z[owner]! - z) > FETCHES_WITHIN : !isIndoors) return false;
     const { doorX, doorZ } = state.map.places[home]!;
+    this.doorX = doorX;
+    this.doorZ = doorZ;
     this.walkers.place(HIM, isDrawn ? poses.x[owner]! : doorX, isDrawn ? poses.z[owner]! : doorZ);
     if (isDrawn) this.walkers.yaw[HIM] = poses.yaw[owner]!;
     else this.crowd.dress(owner);
@@ -94,7 +99,7 @@ export class ChairErrand {
     return true;
   }
 
-  /** Once a crowd step, after everybody is placed by their rows. */
+  /** Once a crowd step, after everybody is placed by their rows and before anything else looks at where they are. */
   step(dt: number): void {
     if (!this.isOut) return;
     if (!this.isAlive()) {
@@ -171,11 +176,10 @@ export class ChairErrand {
 
   /** After his row, which has him at his seat or off to something else; indoors: to his door. */
   private follow(dt: number): void {
-    const { poses, state } = this.crowd;
+    const { poses } = this.crowd;
     const { owner } = this;
     const isRowOut = poses.shown[owner] === 1;
-    const { doorX, doorZ } = state.map.places[state.ints[owner * RESIDENT_INT_STRIDE + RESIDENT_INT.home]!]!;
-    if (this.walkTo(isRowOut ? poses.x[owner]! : doorX, isRowOut ? poses.z[owner]! : doorZ, CAUGHT_UP, HURRY, dt)) this.stop();
+    if (this.walkTo(isRowOut ? poses.x[owner]! : this.doorX, isRowOut ? poses.z[owner]! : this.doorZ, CAUGHT_UP, HURRY, dt)) this.stop();
   }
 
   /** On to (x, z); whether he is within `reach` m of it, or has tried for too long. */
@@ -201,7 +205,11 @@ export class ChairErrand {
     poses.yaw[owner] = walkers.yaw[HIM]!;
     poses.speed[owner] = walkers.speed[HIM]!;
     poses.stride[owner] = walkers.stride[HIM]!;
-    poses.feetY[owner] = activeGround().heightAt(walkers.x[HIM]!, walkers.z[HIM]!);
+    // On his own steps he is lifted onto them (`liftWalkers`); any others he is kept out of.
+    poses.feetY[owner] = 0;
+    poses.surfaceY[owner] = 0;
+    poses.floorY[owner] = 0;
+    poses.onSpur[owner] = hypot2(walkers.x[HIM]! - this.doorX, walkers.z[HIM]! - this.doorZ) < ON_HIS_STEPS_M ? 1 : 0;
     poses.partner[owner] = -1;
     poses.activity[owner] = activity;
     poses.activityClock[owner] = activity === ACTIVITY.none ? 0 : this.clock;
