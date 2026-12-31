@@ -223,7 +223,7 @@ export abstract class EngineInput extends EngineRigs {
    */
   setFxTier(tier: FxTier): Promise<void> {
     this.ultraWanted = tier === "ultra";
-    if (tier === "ultra" && this.cine.tier !== "ultra") return this.pickUltra();
+    if (tier === "ultra" && this.cine.tier !== "ultra") return (this.ultraPicking = this.pickUltra());
     this.autoFx.auto = false;
     this.cine.setTier(tier);
     this.emitHud();
