@@ -144,8 +144,9 @@ const NO_LOCKED_AXES: number = 0;
 /** What stands between these heights (m) over his feet he does not step on (`WALK_STEP` is the most he does): his legs or his chest would be in it. */
 const FACE_FROM = WALK_STEP + 0.02;
 const FACE_TO = 1.15;
-/** On his feet he comes to be drawn on his soles over this long (s), and off them again. */
+/** On his feet he comes to be drawn on his soles over this long (s), and off them again; not with one foot this much (m) over the other, on stairs: the lower he is drawn, the deeper a shoe is in a step. */
 const SOLES_S = 0.2;
+const UNEVEN = 0.05;
 /** He looks this far (m) ahead for it, half his breadth (m) to either side, and again this far (m) before the end of what he saw, a sprint's room to slow. */
 const LOOK = 1.5;
 const ROOM_TO_SLOW = 0.8;
@@ -714,7 +715,7 @@ export class Walker {
     this.decideState(doll, upright, doll.cur[1]! + this.lower, step);
     if (this.state === "stand") this.leavesGround();
     const settles = step / SOLES_S;
-    this.onSoles = Math.max(0, Math.min(1, this.onSoles + (this.state === "stand" && !this.onPaws ? settles : -settles)));
+    this.onSoles = Math.max(0, Math.min(1, this.onSoles + (this.state === "stand" && !this.onPaws && this.floor.rise < UNEVEN ? settles : -settles)));
     this.sprinting = false;
     if (this.state === "climb") this.follow(doll, step);
     if (this.state === "leap") this.fly(doll, step);

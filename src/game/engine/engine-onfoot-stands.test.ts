@@ -3,6 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { driverLook } from "../present/driver-look.ts";
 import { posedOf } from "../present/dummy-posed.test-util.ts";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
+import { WALK_SPEED } from "../present/walker-locomotion.ts";
+import { homeFrontages } from "../world/openworld/openworld-facade-solids.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 
 /** Open grass in the park, and how long (s) he is given to come to stand. */
@@ -74,6 +76,34 @@ describe("given the player on foot", () => {
       rig.engine["keys"].clear();
       rig.run(SETTLE_S);
       expectStands(0, `after ${seconds} s of walking`);
+    }
+  });
+
+  it("when he walks at a house's wall aslant and lets go, so that the wall keeps a foot from its place, then he has settled within 2 s and steps no more", () => {
+    const steps = (): number => rig.walker()["gait"]["touchdowns"].reduce((sum, count) => sum + count, 0);
+    const { steer } = rig.engine["onFoot"];
+    const { walk } = steer;
+    for (const house of homeFrontages(rig.engine["openWorld"].city!.state.map.places).slice(0, 3)) {
+      const [sin, cos] = [Math.sin(house.yaw), Math.cos(house.yaw)];
+      // 1.8 m before the wall, beside its steps.
+      const [out, across] = [1.8, -3.4];
+      for (const aslant of [0.61, 1.22]) {
+        standOn({ x: house.x + cos * out + sin * across, z: house.z - sin * out + cos * across, floor: 0 });
+        const before = steps();
+        steer.walk = () => {
+          const walker = rig.walker();
+          walker.heading = Math.atan2(-cos, sin) + aslant;
+          walker.command = WALK_SPEED;
+          walker.ask();
+        };
+        rig.run(2.1);
+        steer.walk = walk;
+        expect(steps() - before, "control: he walks").toBeGreaterThan(2);
+        rig.run(SETTLE_S);
+        const settled = steps();
+        rig.run(5);
+        expect(steps() - settled, `${house.x.toFixed(0)}, ${house.z.toFixed(0)}, ${aslant} rad aslant: steps in 5 s`).toBe(0);
+      }
     }
   });
 
