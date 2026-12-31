@@ -59,7 +59,7 @@ export function carInBox(network: RoadNetwork, self: AiCar, junction: number, ot
 export class StandingPass {
   private readonly network: RoadNetwork;
   /** Who is on the streets, as the driver that owns this knows them. */
-  private readonly street: { readonly people: PeopleField | null; readonly walkers: WalkerField | null; readonly cables: TrafficCables };
+  private readonly street: { readonly people: PeopleField | null; readonly walkers: WalkerField | null; readonly cables: TrafficCables; readonly unlit: Uint8Array };
   private readonly lanes = new WreckPass();
   /** The lane's line where the car asking is (its point and direction), and the point `place` was last asked about: metres along it and to its left. */
   private readonly line = { x: 0, z: 0, tx: 0, tz: 0 };
@@ -91,7 +91,7 @@ export class StandingPass {
   private cableFrom = 0;
   private cableTo = 0;
 
-  constructor(network: RoadNetwork, street: { readonly people: PeopleField | null; readonly walkers: WalkerField | null; readonly cables: TrafficCables }) {
+  constructor(network: RoadNetwork, street: { readonly people: PeopleField | null; readonly walkers: WalkerField | null; readonly cables: TrafficCables; readonly unlit: Uint8Array }) {
     this.network = network;
     this.street = street;
   }
@@ -373,7 +373,7 @@ export class StandingPass {
       const junction = route.signalJunction[signal]!;
       if (arc <= stop + STOP_COMMIT) {
         const phase = route.signalPhase[signal]!;
-        const urgent = this.runsReds[self.id] === 1;
+        const urgent = this.runsReds[self.id] === 1 || this.street.unlit[junction] === 1;
         if (!urgent && (lightState(junction, phase, seconds - PASS_GREEN_STOOD) !== LIGHT.green || lightState(junction, phase, seconds) !== LIGHT.green)) return false;
         const turns = this.offLine(route, exit);
         // A pass cannot end in a turn, nor outlast the longest green (a left turn's is short): waited for, it would never come.
@@ -491,7 +491,7 @@ export class StandingPass {
       if (stop + STOP_COMMIT < arc) continue;
       const junction = route.signalJunction[signal]!;
       const phase = route.signalPhase[signal]!;
-      if (lightState(junction, phase, seconds) === LIGHT.red && lightState(junction, phase, seconds + time) === LIGHT.red) return Math.max(0, stop - arc);
+      if (this.street.unlit[junction] === 0 && lightState(junction, phase, seconds) === LIGHT.red && lightState(junction, phase, seconds + time) === LIGHT.red) return Math.max(0, stop - arc);
     }
     return Infinity;
   }
