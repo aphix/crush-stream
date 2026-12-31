@@ -148,7 +148,7 @@ export const MAX_NET_CARS = 32;
  * Quantization, in steps per unit. Integers on purpose: the writer's array methods take these, and a
  * Smi argument is never boxed (see `Writer.q16s`).
  */
-export const Q_PER = {
+const Q_PER = {
   /** Body-frame particle positions (m). */
   pos: 2000,
   /** Cluster skin maps (unitless 3×3). */
