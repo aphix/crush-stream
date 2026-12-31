@@ -1,4 +1,5 @@
 import { hypot2 } from "../../kernel/physics-core.js";
+import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { ADULT_AGE, paceShareOf } from "./civilian-ages.ts";
 import { noteEvent } from "./civilian-body.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
@@ -12,6 +13,7 @@ import {
   NIGHT_FROM_HOUR,
   NIGHT_TO_HOUR,
   NO_PLACE,
+  PURPOSE,
   RESIDENT_FLOAT,
   RESIDENT_FLOAT_STRIDE,
   RESIDENT_INT,
@@ -24,9 +26,11 @@ import { residentDraws } from "./civilian-draws.ts";
 import { castTitleIndex, EVENT_CODE, VISIT_BASE } from "./civilian-names.ts";
 import { holderOf, learnerOf, learnsOf, livesOffStory, roleOf, roleSubject, STAGE, successionOf, type Succession } from "./civilian-roles.ts";
 import { ageOf, isNamed, markDirty, residentName, type CityState } from "./civilian-state.ts";
+import { OWN_HOME_PLACE } from "./civilian-story.ts";
 import { traitOf } from "./civilian-traits.ts";
 import { SIGN } from "./feed-shown.ts";
 import { isSignUp, raiseSign } from "./feed-signs.ts";
+import { isADrive } from "./society-cars.ts";
 import { isNeededAtHome } from "./society-family.ts";
 import { bondOf } from "./society-friends.ts";
 import { shiftStartOf } from "./society-hours.ts";
@@ -110,7 +114,8 @@ function tieTo(state: CityState, role: number, holder: number, other: number): n
   const { placeX, placeZ } = state.index;
   const home = intAt(state, other, RESIDENT_INT.home);
   const { home: storyHome, workplace, appointments } = state.stories[role]!;
-  let tie = Math.max(0, TIE.neighbour * (1 - hypot2(placeX[home]! - placeX[storyHome]!, placeZ[home]! - placeZ[storyHome]!) / TIE.metres));
+  // One told at the home of whoever has it is as near to everybody.
+  let tie: number = storyHome === OWN_HOME_PLACE ? TIE.hangout : Math.max(0, TIE.neighbour * (1 - hypot2(placeX[home]! - placeX[storyHome]!, placeZ[home]! - placeZ[storyHome]!) / TIE.metres));
   if (workplace !== NO_PLACE && intAt(state, other, RESIDENT_INT.work) === workplace) tie = Math.max(tie, TIE.work);
   if (appointments.some(({ place }) => place === intAt(state, other, RESIDENT_INT.favouriteHangout))) tie = Math.max(tie, TIE.hangout);
   if (holder === NO_PLACE) return tie;
@@ -145,6 +150,14 @@ function isKeptFrom(state: CityState, role: number, resident: number, day: numbe
   return false;
 }
 
+/** Whether `resident` has a car, a house of her own at the street to leave it before, and a drive to wherever story `role` drives off to. */
+function parksAtHome(state: CityState, role: number, resident: number): boolean {
+  const at = intAt(state, resident, RESIDENT_INT.home);
+  const home = state.map.places[at];
+  if ((intAt(state, resident, RESIDENT_INT.flags) & FLAG.hasCar) === 0 || home?.kind !== PLACE_KIND.home || home.host !== undefined || home.doorNode < 0) return false;
+  return state.stories[role]!.appointments.every(({ purpose, place }) => purpose !== PURPOSE.driveOut || isADrive(state, at, place));
+}
+
 /** Whether `resident`, `oldest` at the most, could begin story `role`: free, or `quits` her job for it, of an age for it, and with no other to hand on or to learn. */
 function mayBegin(state: CityState, role: number, resident: number, day: number, oldest: number, quits: boolean): boolean {
   if (intAt(state, resident, RESIDENT_INT.alive) === 0 || intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person || learnsOf(state, resident) !== NO_PLACE) return false;
@@ -153,8 +166,9 @@ function mayBegin(state: CityState, role: number, resident: number, day: number,
   if (role >= state.cast.length && isNamed(state, resident)) return false;
   const own = roleOf(state, resident);
   if (own === role || (own !== NO_PLACE && successionOf(state, own) !== null)) return false;
-  const { from, gender } = successionOf(state, role)!;
+  const { from, gender, parks } = successionOf(state, role)!;
   if (gender !== undefined && intAt(state, resident, RESIDENT_INT.gender) !== gender) return false;
+  if (parks === true && !parksAtHome(state, role, resident)) return false;
   const age = ageOf(state, resident, day);
   return age >= from && age <= oldest && !isKeptFrom(state, role, resident, day, quits);
 }
@@ -168,17 +182,18 @@ function worthFor(state: CityState, role: number, holder: number, resident: numb
   return { suits, tie, worth: WORTH.suits * suits + WORTH.tie * tie };
 }
 
-/** The worthiest who could have story `role` from `holder` (`NO_PLACE`: nobody has it) on game day `day`, of equals the lower row; or none. One that is a living and nobody's goes to somebody with a job only when nobody without one could have it. */
+/** The worthiest who could have story `role` from `holder` (`NO_PLACE`: nobody has it) on game day `day`, of equals the lower row; or none. One that is a living and nobody's, or takes somebody at home by day (`parks`), goes to somebody with a job only when nobody without one could have it. */
 export function worthiestFor(state: CityState, role: number, holder: number, day: number): number {
-  const { from, until, fullTime } = successionOf(state, role)!;
+  const { from, until, fullTime, parks } = successionOf(state, role)!;
   const quits = fullTime === true && holder === NO_PLACE;
+  const isForIdle = quits || parks === true;
   const oldest = (holder === NO_PLACE ? until : Math.min(until, ageOf(state, holder, day))) - Math.min(YEARS_YOUNGER, Math.floor((until - from) / 2));
   let best = NO_PLACE;
   let most: number = WORTH.floor;
   for (let resident = 0; resident < state.capacity; resident++) {
     if (resident === holder || !mayBegin(state, role, resident, day, oldest, quits)) continue;
     const { tie, worth } = worthFor(state, role, holder, resident);
-    const rank = quits && worth > WORTH.floor && intAt(state, resident, RESIDENT_INT.work) === NO_PLACE ? worth + NEEDS_NO_JOB : worth;
+    const rank = isForIdle && worth > WORTH.floor && intAt(state, resident, RESIDENT_INT.work) === NO_PLACE ? worth + NEEDS_NO_JOB : worth;
     if (tie < WORTH.leastTie || rank <= most) continue;
     most = rank;
     best = resident;

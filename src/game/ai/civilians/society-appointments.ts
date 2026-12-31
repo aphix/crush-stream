@@ -16,9 +16,9 @@ import {
 } from "./civilian-constants.ts";
 import { learnsOf, roleOf, STAGE, tells } from "./civilian-roles.ts";
 import { ageOf, isNamed, type CityState } from "./civilian-state.ts";
-import { type AppointmentSlot, BLOCK_OF_DAY_PLACE, blockOfDay, newAppointmentSlot, type ResolvedAppointment, weekdayOf } from "./civilian-story.ts";
+import { type AppointmentSlot, BLOCK_OF_DAY_PLACE, blockOfDay, newAppointmentSlot, OWN_HOME_PLACE, type ResolvedAppointment, weekdayOf } from "./civilian-story.ts";
 import { isRadioDark } from "./feed-signs.ts";
-import { rainsAt } from "./society-rain.ts";
+import { isRainedOff } from "./society-rain.ts";
 
 /** Whether `place` is within its hours from `fromTick` to `toTick`, ends included (both hours read). */
 function openThrough(state: CityState, place: number, fromTick: number, toTick: number): boolean {
@@ -72,7 +72,7 @@ const EVE_HOUR = 20;
 /** Whether `resident` has no part in story `role`'s appointment at `minuteOfDay` of game day `day`, which begins at `tick`. */
 function isLeftOut(state: CityState, resident: number, role: number, { purpose, weekday, minuteOfDay }: ResolvedAppointment, day: number, tick: number): boolean {
   if (purpose === PURPOSE.midnightShow && isRadioDark(state, tick)) return true;
-  if (purpose === PURPOSE.roofGolf && rainsAt(state, tick)) return true;
+  if (isRainedOff(state, purpose, tick)) return true;
   const hour = minuteOfDay / MINUTES_PER_GAME_HOUR;
   if (!isNamed(state, resident) && weekdayOf(state, day) <= FRIDAY && hour >= SCHOOL_HOURS[0] && hour < SCHOOL_HOURS[1] && ageOf(state, resident, day) < ADULT_AGE) return true;
   if (learnsOf(state, resident) !== role) return !tells(state, resident, role);
@@ -93,7 +93,12 @@ function nextOfStory(state: CityState, resident: number, role: number, afterTick
       const arriveTick = (day * MINUTES_PER_GAME_DAY + appointment.minuteOfDay) * TICKS_PER_GAME_MINUTE - state.startHour * TICKS_PER_GAME_HOUR;
       const dwellTicks = appointment.dwellMinutes * TICKS_PER_GAME_MINUTE;
       if (arriveTick <= keptTick || arriveTick + LATE_SHARE * dwellTicks <= afterTick || isLeftOut(state, resident, role, appointment, day, arriveTick)) continue;
-      const place = appointment.place === BLOCK_OF_DAY_PLACE ? placeOnBlockOfDay(state, day, at, arriveTick, dwellTicks) : appointment.place;
+      const place =
+        appointment.place === BLOCK_OF_DAY_PLACE
+          ? placeOnBlockOfDay(state, day, at, arriveTick, dwellTicks)
+          : appointment.place === OWN_HOME_PLACE
+            ? state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.home]!
+            : appointment.place;
       if (place === NO_PLACE) continue;
       slot.purpose = appointment.purpose;
       slot.place = place;

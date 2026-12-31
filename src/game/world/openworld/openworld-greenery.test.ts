@@ -30,7 +30,8 @@ const HALF_TURN = Math.PI;
 
 const lots = layOutLots();
 const course = openWorldCourse(lots);
-const courseProps = course.props ?? [];
+/** All but the lawn chair, the last thing of the course. */
+const courseProps = (course.props ?? []).filter((prop) => prop.prefab !== PREFAB.lawnChair);
 const allTrees = courseProps.filter((prop) => prop.prefab === PREFAB.tree);
 const isParkTree = (prop: { style?: string }): boolean => streetTreeOf(prop.style)?.kind.startsWith("park") === true;
 const trees = allTrees.filter((prop) => !isParkTree(prop));
@@ -202,7 +203,7 @@ function inCourtBox(x: number, z: number, reach: number): boolean {
 }
 
 describe("given the park's big trees", () => {
-  it("when the course is read, then the park has several planes and lindens as the street tree prop (same solid, no turn or size), listed with their boxwood after everything else", () => {
+  it("when the course is read, then the park has several planes and lindens as the street tree prop (same solid, no turn or size), listed with their boxwood after everything else but the lawn chair", () => {
     expect(parkTrees.length).toBeGreaterThanOrEqual(LEAST_PARK_TREES);
     expect(new Set(parkTrees.map((tree) => streetTreeOf(tree.style)!.kind)).size).toBe(2);
     for (const tree of parkTrees) {
@@ -210,6 +211,7 @@ describe("given the park's big trees", () => {
       expect(tree.yaw).toBeUndefined();
       expect(tree.size).toBeUndefined();
     }
+    expect(course.props!.at(-1)!.prefab, "the last of all").toBe(PREFAB.lawnChair);
     const tail = courseProps.slice(courseProps.length - parkTrees.length - parkBoxwood.length);
     expect(tail.map((prop) => keyOf(prop.x, prop.z)).join("|")).toBe([...parkTrees, ...parkBoxwood].map((prop) => keyOf(prop.x, prop.z)).join("|"));
   });

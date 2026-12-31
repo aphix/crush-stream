@@ -83,6 +83,9 @@ export class OpenWorldTraffic {
   private readonly candidates = new Int32Array(KERB_CANDIDATES);
   /** Per resident, the place whose door her claim was made at (`claimFor`, a trip's end), so a fallback is judged by her own door; -1: a clip's space, the brain's own pick for her, never moved for another. */
   private readonly claimPlace = new Int32Array(RESIDENT_CAPACITY).fill(-1);
+  /** The one space kept for somebody whose car is out (`saveSpace`; -1: none), and for whom. */
+  private savedSpace = -1;
+  private savedFor = -1;
   private readonly first: number;
   private readonly total: number;
   /** The ids of the cars that go out on a call, `patrolFrom` up to `patrolEnd`: the ambulances, then the patrol cruisers. */
@@ -446,12 +449,13 @@ export class OpenWorldTraffic {
     if (own === CARLESS) return -1;
     if (own === spot && this.carIdOf(resident) >= 0) return this.clipFits(resident) ? spot : -1;
     if (this.movers.hasTripFor(resident)) return -1;
-    if (own === spot || (own === -1 ? taken[spot] !== 1 : this.claimMovable(own, spot))) {
+    if (own === spot || (own === -1 ? taken[spot] !== 1 || this.isSavedFor(spot, resident) : this.claimMovable(own, spot))) {
       if (this.kerb.bring(spot, resident, eyeX, eyeZ, CLIP_HOLD_SECONDS)) {
         if (own !== spot && own !== -1) this.moveClaim(own, spot, resident);
         residentSpot[resident] = spot;
         this.claimPlace[resident] = -1;
         taken[spot] = 1;
+        this.noLongerSaved(spot);
         return spot;
       }
     }
@@ -469,6 +473,28 @@ export class OpenWorldTraffic {
   private clipFits(resident: number): boolean {
     const { ports } = this.context;
     return !ports.hasGuest() || ports.cars()[this.carIdOf(resident)]!.style.id === residentBody(resident);
+  }
+
+  /** From now on space `spot` is kept for resident `resident` while his car is out, and the one kept before is free again (`spot` -1: none is kept). False while another car has it or is on its way to it. */
+  saveSpace(spot: number, resident: number): boolean {
+    const { standing, taken } = this.context;
+    if (spot >= 0 && this.isSavedFor(spot, resident)) return true;
+    if (this.savedSpace >= 0) taken[this.savedSpace] = 0;
+    this.savedSpace = -1;
+    if (spot < 0 || taken[spot] === 1 || standing[spot] !== STANDING.none) return false;
+    taken[spot] = 1;
+    this.savedSpace = spot;
+    this.savedFor = resident;
+    return true;
+  }
+
+  private isSavedFor(spot: number, resident: number): boolean {
+    return spot === this.savedSpace && resident === this.savedFor;
+  }
+
+  /** Space `spot` is claimed, or a car is on its way to it: if it was kept, it need not be any more. */
+  private noLongerSaved(spot: number): void {
+    if (spot === this.savedSpace) this.savedSpace = -1;
   }
 
   /** The resident whose claim holds `spot`, -1 when none does. */
@@ -808,6 +834,7 @@ export class OpenWorldTraffic {
       if (standing[from] === STANDING.none && spotBlocked(this.context, from)) continue;
       const to = this.spotFor(resident, feed.legs.toPlace[index]!, from);
       if (to < 0 || this.spawnDrivenCar(resident, from, to, { dueSeconds: due }) === null) continue;
+      this.noLongerSaved(to);
       this.legKey[resident] = due;
       this.claimPlace[resident] = feed.legs.toPlace[index]!;
     }
@@ -822,7 +849,7 @@ export class OpenWorldTraffic {
     if (target === undefined) return -1;
     const { taken } = this.context;
     const preferred = residentSpotAt(this.parkingSpots, target.doorX, target.doorZ, resident);
-    if (preferred >= 0 && taken[preferred] === 0 && preferred !== except) return preferred;
+    if (preferred >= 0 && (taken[preferred] === 0 || this.isSavedFor(preferred, resident)) && preferred !== except) return preferred;
     const count = kerbSpotsNear(this.parkingSpots, target.doorX, target.doorZ, this.candidates);
     for (let step = 0; step < count; step++) {
       const spot = this.candidates[(resident + step) % count]!;
@@ -852,6 +879,7 @@ export class OpenWorldTraffic {
     }
     const spot = this.spotFor(resident, place, -1);
     if (spot >= 0) this.context.taken[spot] = 1;
+    this.noLongerSaved(spot);
     return spot;
   }
 }

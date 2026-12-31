@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { COUNT, countPart } from "../kernel/frame-parts.ts";
 import { PREFABS, type PrefabId } from "../world/catalog.ts";
+import { PREFAB } from "../world/constants.ts";
 import { isFarTreeSkin, propCell } from "../world/course-trees.ts";
 import type { Placed } from "../world/placements.ts";
 import { assetDrawGroupOf } from "../world/scenery-assets/draw-group.ts";
@@ -28,6 +29,8 @@ const _half = new THREE.Vector3();
 const _middle = new THREE.Vector3();
 const _corner = new THREE.Vector3();
 const _drawn = new THREE.Vector3();
+/** A turn's x² + z² from which on a thing no longer stands on its feet: 37 degrees off upright. */
+const TIPPED = 0.1;
 /** This far (m) off its spot a prop is all the way up on the street as drawn. */
 const LEAVES = 0.25;
 const _rest = new THREE.Matrix4();
@@ -194,6 +197,11 @@ export class PropTumble {
     else this.placeLamp(index, m, first);
     this.follow(index, drawn, q, true);
     if (this.snow === null) return;
+    // On four thin legs it leaves no print to be seen; its box would press a plate.
+    if (p.prefab === PREFAB.lawnChair && q.x * q.x + q.z * q.z < TIPPED) {
+      this.snow.lift(index);
+      return;
+    }
     const [w, h, d] = PREFABS[p.prefab].size;
     _half.set((w * p.sx) / 2, (h * p.sy) / 2, (d * p.sz) / 2);
     this.snow.touch(index, _middle.set(0, _half.y, 0).applyQuaternion(q).add(base), q, _half, false);

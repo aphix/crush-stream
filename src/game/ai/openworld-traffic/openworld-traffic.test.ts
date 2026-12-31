@@ -1216,6 +1216,35 @@ describe("given residents whose cars stand at a place's kerb", () => {
     expect(unmasked[1], "the higher space held").toBe(wanted[1]);
   });
 
+  it("when a space is kept for a resident, then a neighbour whose pick it is gets another, he gets it once he is home, and one nobody claimed is free when it is kept no more", () => {
+    const field = quietField();
+    const feed = emptyFeed(8);
+    const traffic = makeTraffic(field, { movers: 0, kerb: 0 }, feed, [homeAt(KERB_HOME.x, KERB_HOME.z)]);
+    const clock = new Clock();
+    // 1 and 5 both pick this one.
+    const his = residentSpotAt(traffic.parkingSpots, KERB_HOME.x, KERB_HOME.z, 1);
+    expect(traffic.saveSpace(his, 1), "it is free").toBe(true);
+    expect(traffic.saveSpace(his, 1), "asked again").toBe(true);
+    feed.parked.count = 1;
+    feed.parked.resident[0] = 5;
+    feed.parked.place[0] = 0;
+    runSeconds(field, traffic, clock, 1);
+    expect(residentSpace(traffic, 5), "the neighbour has one").toBeGreaterThanOrEqual(0);
+    expect(residentSpace(traffic, 5), "another than his").not.toBe(his);
+    feed.parked.count = 2;
+    feed.parked.resident[1] = 1;
+    feed.parked.place[1] = 0;
+    runSeconds(field, traffic, clock, 1);
+    expect(residentSpace(traffic, 1), "he is home").toBe(his);
+    traffic.saveSpace(-1, 1);
+    expect(traffic.claimedSpots[his], "still his while he stands there").toBe(1);
+    expect(traffic.saveSpace(his, 2), "one that is somebody's is kept for nobody else").toBe(false);
+    const free = traffic.nearestSpot(KERB_HOME.x, KERB_HOME.z);
+    traffic.saveSpace(free, 2);
+    traffic.saveSpace(-1, 2);
+    expect(traffic.claimedSpots[free], "one nobody claimed, kept no more").toBe(0);
+  });
+
   it("when a resident's own space is held by another's claim only as his fallback, then she gets her own space, as the brain draws her, and he moves on; a claim that is its holder's own pick is kept", () => {
     const field = quietField();
     const feed = emptyFeed(8);

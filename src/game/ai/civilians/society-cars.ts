@@ -19,6 +19,7 @@ import {
   NO_INDEX,
   NO_PLACE,
   PARK_TICKS,
+  PURPOSE,
   RESIDENT_FLOAT,
   RESIDENT_FLOAT_STRIDE,
   RESIDENT_INT,
@@ -138,6 +139,9 @@ export function handyCar(state: CityState, resident: number, current: number, ti
   return NO_PLACE;
 }
 
+/** He takes the car however near he goes (`PURPOSE.driveOut`), but not when it stands farther off than this (m). */
+const OWN_CAR_BY = 60;
+
 /**
  * The owner of the car `resident` takes from `current` to `destination`, `metres` away, for `purpose` at `tick` with `seats` people in it, or none (`handyCar`). Only for the purposes that drive, by someone who may, and
  * only long trips: shorter ones when two or more go, and to bring a car of theirs home that was left about. The car stands no farther off than half the way, and one to be brought home no farther than home is: beyond that
@@ -145,6 +149,7 @@ export function handyCar(state: CityState, resident: number, current: number, ti
  */
 export function chooseCar(state: CityState, resident: number, current: number, destination: number, purpose: number, metres: number, tick: number, seats = 1): number {
   if (DRIVE_BY_PURPOSE[purpose] !== 1) return NO_PLACE;
+  if (purpose === PURPOSE.driveOut) return mayDrive(state, resident, tick) && (intAt(state, resident, RESIDENT_INT.flags) & FLAG.hasCar) !== 0 && carIsHandy(state, resident, current, tick, OWN_CAR_BY) ? resident : NO_PLACE;
   if (metres >= (seats > 1 ? SHARED_DRIVE_METRES : DRIVE_MIN_METRES)) return mayDrive(state, resident, tick) ? handyCar(state, resident, current, tick, seats, Math.min(CAR_WALK_METRES, metres / 2)) : NO_PLACE;
   const home = intAt(state, resident, RESIDENT_INT.home);
   if (destination !== home || (intAt(state, resident, RESIDENT_INT.flags) & FLAG.hasCar) === 0 || seatsOf(resident) < seats || carStandsAt(state, resident, tick) === home) return NO_PLACE;
@@ -158,6 +163,14 @@ export function chooseCar(state: CityState, resident: number, current: number, d
 export function planCarPath(state: CityState, resident: number, owner: number, current: number, stand: number, destination: number, fearWeight: number): boolean {
   const { doorNode } = state.index;
   return planRide(state, resident, doorNode[current]!, nodeByCar(state, owner, stand), nodeByCar(state, owner, destination), doorNode[destination]!, fearWeight);
+}
+
+/** Nearer than this (m, on foot) there is hardly a street to drive between two doors: the car's two spaces are beside each other. */
+const LEAST_DRIVE_METRES = 100;
+
+/** Whether from `from` to `to` is far enough to drive at all (`PURPOSE.driveOut` is however near). */
+export function isADrive(state: CityState, from: number, to: number): boolean {
+  return walkMetres(state, from, to) >= LEAST_DRIVE_METRES;
 }
 
 /** The node beside the car of `owner` where it stands for `place`. */

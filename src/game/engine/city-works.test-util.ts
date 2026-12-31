@@ -24,6 +24,7 @@ export function repairPortsOf(race: World["race"], lies: Lies = new Map()): Repa
     isTakenAway: (index) => race.isTakenAway(index),
     isPole: (index) => race.isPole(index),
     isHeld: (index) => race.isHeld(index),
+    isKept: () => false,
     canStand: (index) => race.canStand(index),
     takeAway: (index) => race.takeAway(index),
     mend: (index, swing) => race.mend(index, swing),

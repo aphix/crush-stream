@@ -124,7 +124,10 @@ import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { applyCarFinish, finishForTier } from "../vehicle/car-finish.ts";
 import { NO_CAR_PICK } from "../match/look-data.ts";
 import { layOnGround } from "../vehicle/car-air-points.ts";
+import { PREFAB } from "../world/constants.ts";
+import { FRONT_TURN } from "../world/openworld/kerb-seat.ts";
 import { LAYOUT, OPENWORLD_ID } from "../world/openworld/openworld-constants.ts";
+import type { ChairPorts } from "./saved-spot.ts";
 import { openWorldGeometry } from "../world/openworld/openworld-layout.ts";
 import { buildRoadNetwork } from "../world/openworld/openworld-roads.ts";
 import { TEES } from "../world/openworld/roof-range.ts";
@@ -1069,6 +1072,7 @@ export class CrashEngine extends EngineGarage {
         isTakenAway: (index) => this.race.isTakenAway(index),
         isPole: (index) => this.race.isPole(index),
         isHeld: (index) => this.race.isHeld(index),
+        isKept: (index) => this.race.props[index]!.prefab === PREFAB.lawnChair,
         canStand: (index) => this.race.canStand(index),
         takeAway: (index) => this.race.takeAway(index),
         mend: (index, swing) => this.race.mend(index, swing),
@@ -1083,6 +1087,7 @@ export class CrashEngine extends EngineGarage {
           out.lieZ = lies ? _p.z : spot.z;
         },
       },
+      chair: this.chairPorts(),
       ownFigure: () => (this.onFoot.footView === "first" ? null : this.onFoot.interact.figure()),
       seats: () => this.onFoot.interact.seatRows(),
       hookWallHits: (listener) => {
@@ -2287,6 +2292,36 @@ export class CrashEngine extends EngineGarage {
     }
     if (knockedOut) this.strikeOwnWalker(dirX, dirZ);
     else this.staggerOwnWalker(dirX, dirZ);
+  }
+
+  /** The city's one lawn chair as `SavedSpot` handles it: its number is the course's, read anew with each. */
+  private chairPorts(): ChairPorts {
+    const { race, ragdolls } = this;
+    let props: typeof race.props | null = null;
+    let chair = -1;
+    return {
+      get index() {
+        if (props !== race.props) {
+          props = race.props;
+          chair = props.findIndex(({ prefab }) => prefab === PREFAB.lawnChair);
+        }
+        return chair;
+      },
+      isHeld: (index) => race.isHeld(index),
+      isTakenAway: (index) => race.isTakenAway(index),
+      isOff: (index) => race.propKnocked(index),
+      takeAway: (index) => {
+        race.takeProp(index);
+        race.takeAway(index);
+      },
+      lies: (index, pose) => ragdolls.propRests(index, pose),
+      stand: (index, x, z, yaw) => {
+        race.mend(index, false);
+        race.takeProp(index);
+        this.loads.stand(index, _p.set(x, activeGround().heightAt(x, z) + ragdolls.propHalfHeight(index), z), yaw + FRONT_TURN);
+      },
+      isCarNear: (x, z, metres) => race.carNear(-1, x, z, metres),
+    };
   }
 
   /** The first live car the ray meets within `range` m, and the glass pane hit (null: the body): the hit three's raycaster sorts first (`RayNearest`). */

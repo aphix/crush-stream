@@ -31,6 +31,8 @@ export type RepairPorts = {
   isPole(index: number): boolean;
   /** In somebody's hands or on a hook. */
   isHeld(index: number): boolean;
+  /** Somebody of the city sees to it himself (`SavedSpot`): it is none of the crew's. */
+  isKept(index: number): boolean;
   canStand(index: number): boolean;
   takeAway(index: number): void;
   mend(index: number, swing: boolean): void;
@@ -113,7 +115,7 @@ class RepairBook {
     for (let at = 0; at < count; at++) {
       const index = now[at]!;
       listedIn[index] = this.reading;
-      if (dueTick[index] !== 0) continue;
+      if (dueTick[index] !== 0 || ports.isKept(index)) continue;
       const { least, most } = ports.isPole(index) ? POLE_DUE : THING_DUE;
       dueTick[index] = ports.isTakenAway(index) ? Math.max(1, tick) : tick + least + residentPick(this.seed, index, STREAM.repair, tick, most - least);
     }
