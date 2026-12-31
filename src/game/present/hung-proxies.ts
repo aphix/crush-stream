@@ -48,21 +48,26 @@ export class HungProxies {
   }
 
   isShown(i: number, k: number): boolean {
-    return (this.fits[i]?.solids[k]?.collider ?? null) !== null;
+    return this.fits[i]?.solids[k]?.collider?.isEnabled() === true;
   }
 
   /** Car `i`'s solid `k` into the world, on the proxy's body. */
   show(i: number, k: number, body: RigidBody): void {
     const solid = this.fits[i]!.solids[k]!;
+    if (solid.collider !== null) {
+      solid.collider.setEnabled(true);
+      // Its body may have been out of the world meanwhile, which took its groups (`disable`).
+      solid.collider.setCollisionGroups(carGroups(i));
+      return;
+    }
     const shape = this.R!.ColliderDesc.convexHull(solid.points);
     // Crushed flat: nothing left to stand on.
     if (shape === null) return;
     solid.collider = this.world!.createCollider(shape.setCollisionGroups(carGroups(i)), body);
   }
 
-  /** Out of the world for good, not switched off: one switched off on a body that is itself out of the world is met by nothing once both are back. */
   hide(i: number, k: number): void {
-    this.forget(this.fits[i]!.solids[k]!);
+    this.fits[i]!.solids[k]!.collider?.setEnabled(false);
   }
 
   /** All of car `i`'s out of the world, its shapes kept. */
@@ -73,7 +78,7 @@ export class HungProxies {
   }
 
   private clear(i: number): void {
-    this.hideAll(i);
+    for (const solid of this.fits[i]!.solids) this.forget(solid);
     this.fits[i] = null;
   }
 
