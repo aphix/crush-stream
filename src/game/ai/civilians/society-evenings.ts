@@ -4,6 +4,7 @@ import { cueBench, cueWayHome, morningAfter } from "./society-antics.ts";
 import { endHungryStay } from "./society-hunger.ts";
 import { callFriendsOut, takeHouseholdOut } from "./society-invitations.ts";
 import { cueStay } from "./society-nightlife.ts";
+import { stayInTogether } from "./society-nights-in.ts";
 import { keepCompany } from "./society-outings.ts";
 import { goPlay } from "./society-play.ts";
 import { endStreetStay } from "./society-street.ts";
@@ -19,6 +20,7 @@ export const EVENINGS: Evenings = {
     endHungryStay(state, resident, tick);
     return keepNight(state, resident, tick) || keepCompany(state, resident, tick);
   },
+  stayIn: stayInTogether,
   goOut: (state, resident, current, tick) => takeHouseholdOut(state, resident, current, tick) || callFriendsOut(state, resident, current, tick) || goPlay(state, resident, tick),
   morningAfter,
   afterwards: (state, resident, current, tick) => {
