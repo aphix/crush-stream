@@ -643,7 +643,6 @@ describe("given the open world's ambulance", () => {
     return { isRunDown, passed };
   }
 
-  // mutation: sed -i 's/ || (urgent \&\& this.someoneWalksTo(.*$/)) {/' src/game/ai/openworld-traffic/traffic-driver.ts
   it("when somebody walks across the road before it on its way to a call, from either curb and whenever she sets out, then it is not run over her", () => {
     const runDown: string[] = [];
     for (const from of ["north", "south"] as const) {
