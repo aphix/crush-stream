@@ -103,6 +103,34 @@ export function pointAtArc(route: TripRoute, arc: number, segment: number, out: 
   return k;
 }
 
+/** A car's middle every so far (m) along a route is tried for a halt. */
+const HALT_STEP = 2;
+const _middle = { x: 0, z: 0, tx: 0, tz: 0 };
+
+/**
+ * Where on `route` (arc, m), from `after` on, a car halts in its lane with the point `doors` m behind its middle as near (x, z) as it gets, clear of the crossings and before its swing into a space.
+ * Leaves in `out` the arc and how near that is; Infinity where there is no such place.
+ */
+export function haltOnRoute(route: TripRoute, network: RoadNetwork, x: number, z: number, doors: number, after: number, out: { arc: number; gap: number }): void {
+  out.arc = Infinity;
+  out.gap = Infinity;
+  const last = route.count === 0 ? 0 : route.arc[route.pullIn]!;
+  const clear = network.stopBar + NOSE_OVERHANG;
+  let segment = 0;
+  for (let arc = after; arc < last; arc += HALT_STEP) {
+    segment = pointAtArc(route, arc, segment, _middle);
+    const gap = hypot2(_middle.x - doors * _middle.tx - x, _middle.z - doors * _middle.tz - z);
+    if (gap >= out.gap || isAtJunction(network, _middle.x, _middle.z, clear)) continue;
+    out.arc = arc;
+    out.gap = gap;
+  }
+}
+
+function isAtJunction(network: RoadNetwork, x: number, z: number, clear: number): boolean {
+  for (let junction = 0; junction < network.junctionCount; junction++) if (Math.abs(x - network.junctionX[junction]!) < clear && Math.abs(z - network.junctionZ[junction]!) < clear) return true;
+  return false;
+}
+
 /**
  * The lane a car at (x, z) heading `yaw` drives: of the lanes it faces along whose street it stands on between the junctions' centres, the one whose line is nearest; -1 when none.
  * Leaves in `out` how far (m) along it the car is, and how far to the right of the street's middle.
