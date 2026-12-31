@@ -43,6 +43,7 @@ import { legPose, placeNow } from "./civilian-leg.ts";
 import { addStress, bandage, bruise, noteEvent, noteSleep, settleBody } from "./civilian-body.ts";
 import { EVENT_CODE, EVENT_STRESS } from "./civilian-names.ts";
 import { roleOf } from "./civilian-roles.ts";
+import { stepPower } from "./power-table.ts";
 import { ageOf, CityState, isDownAt, logHistory, markDirty, residentName, setClosedUntil, setMoodEvent, type PendingEvent } from "./civilian-state.ts";
 import { nearestPlaceTo } from "./civilian-map-index.ts";
 import { applyAsked, applyBust, clearSuspect, applyCrime, applyJaywalk, applyKnockWitness, applyPush, raiseFear, reactToCrime, releaseFightPartner, startFight } from "./society-reactions.ts";
@@ -229,6 +230,7 @@ export function subjectInRange(state: CityState, kind: number, subject: number):
   if (kind === EVENT_KIND.fell || kind === EVENT_KIND.cuffed) return subject % WORD < state.capacity;
   if (kind === EVENT_KIND.serviceOut) return subject < SERVICE_COUNT * state.index.nodeCount;
   if (kind === EVENT_KIND.weather) return subject < WEATHER_CHOICES.length;
+  if (kind === EVENT_KIND.poleDown || kind === EVENT_KIND.poleUp) return subject < state.power.blocks;
   // Whether there is a dog in that slot is asked when it eats (`eatFromPlayer`), at the same tick on every machine.
   if (kind === EVENT_KIND.handFed) return dogOfSubject(subject) < state.dogs.capacity;
   if (kind === EVENT_KIND.push || kind === EVENT_KIND.fight) return subject < state.capacity * (state.capacity + 1);
@@ -450,12 +452,14 @@ export function reopenClosedPlaces(state: CityState, tick: number): void {
 
 /** Closes the tick's books: events whose reaction tick has passed are done, those whose society tick has passed are gone. Every peer, with or without the worker's answer, ends a tick with this. */
 export function completeEvents(state: CityState, tick: number): void {
+  stepPower(state, tick);
   let kept = 0;
   for (let at = 0; at < state.events.length; at++) {
     const event = state.events[at]!;
     if (event.reactionTick <= tick) {
       event.reactionDone = true;
       if (event.kind === EVENT_KIND.weather) state.weather = event.subject;
+      if (event.kind === EVENT_KIND.poleDown || event.kind === EVENT_KIND.poleUp) state.power.poleStands(event.subject, event.kind === EVENT_KIND.poleUp);
     }
     if (event.societyTick > tick) state.events[kept++] = event;
   }

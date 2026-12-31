@@ -17,6 +17,7 @@ export const STREET_KIT = {
   newsBox: [0.5, 0.95, 0.6],
   streetSign: [0.95, 3, 0.95],
   bollard: [0.3, 0.95, 0.3],
+  utilityPole: [1.4, 8.2, 2.4],
   cellarDoor: [1, 0.2, 1.1],
   pavilion: [5.8, 4.1, 5.8],
 } as const satisfies Record<string, readonly [number, number, number]>;
@@ -66,6 +67,8 @@ export const POSTS = {
   meter: { postRadius: 0.035, postTop: 1.05, headHalfAlong: 0.09, headHalfAcross: 0.065, headTop: 1.34, capRadius: 0.08, top: 1.4 },
   /** A street sign's pole radius (its base's: the pole narrows 0.005 m over its height) and the blades' half length and thickness, with the heights each stands over (bottom, top). */
   streetSign: { poleRadius: 0.045, bladeHalf: 0.45, bladeThickness: 0.025, alongXBlade: [2.69, 2.87], alongZBlade: [2.47, 2.65], top: 2.9 },
+  /** The pole that carries a block's power: its radius and top; the yellow band round it at a bumper's height; its transformer's drum, on the street side; the arm the wires would hang on, along the street, and the top of the insulators on it. */
+  utilityPole: { radius: 0.15, top: 8.2, band: [0.9, 1.15], drumRadius: 0.28, drumOut: 0.42, drum: [5.6, 6.6], armHalf: 1.2, armHalfThickness: 0.06, arm: [7.4, 7.56], insulatorTop: 7.72 },
   /** A bus stop's pole radius and top, and its two plates: where each stands out from the pole's middle, its half width and its heights. */
   busStopSign: { poleRadius: 0.03, top: 2.6, plateAhead: 0.035, plateHalfThickness: 0.01, upperHalf: 0.17, upperBlade: [2.18, 2.52], lowerHalf: 0.14, lowerBlade: [1.84, 2.12] },
 } as const;
@@ -78,6 +81,16 @@ export function bollardPlan(): Collider[] {
     { kind: "circle", r: collarRadius, y0: collarBottom, y1: collarTop },
     { kind: "circle", r: postRadius, y0: collarTop, y1: capBottom },
     { kind: "circle", r: postRadius, y0: capBottom, y1: top },
+  ];
+}
+
+/** A utility pole's: its wood, its transformer and its arm. */
+export function utilityPolePlan(): Collider[] {
+  const { radius, top, drumRadius, drumOut, drum, armHalf, armHalfThickness, arm, insulatorTop } = POSTS.utilityPole;
+  return [
+    { kind: "circle", r: radius, y1: top },
+    { kind: "circle", r: drumRadius, x: drumOut, y0: drum[0], y1: drum[1] },
+    { kind: "box", hx: armHalfThickness, hz: armHalf, y0: arm[0], y1: insulatorTop },
   ];
 }
 

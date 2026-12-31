@@ -318,6 +318,9 @@ export const EVENT_KINDS = {
   news: { about: "something happened that people will talk about", remark: null, brain: ["ai/civilians/society-rumors.ts#hearNews"] },
   newsWho: { about: "who did what the news is about", remark: null, brain: [`${EVENTS}queueEvents`] },
   newsAt: { about: "where the news happened", remark: null, brain: [`${EVENTS}queueEvents`] },
+  // Blackout: the subject is the block (`PowerTable`)
+  poleDown: { about: "the pole that carries a block's power came down", remark: "the lights going out", brain: [`${EVENTS}completeEvents`] },
+  poleUp: { about: "a block's pole stands again", remark: null, brain: [`${EVENTS}completeEvents`] },
   asked: { about: "the police stopped somebody over what people say", remark: "the police asking questions", brain: [`${REACT}applyAsked`] },
   askedPlayer: { about: "a cop had a word with a player over what people say", remark: null, brain: [`${REACT}clearSuspect`] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
@@ -338,6 +341,7 @@ export const NEWS_KINDS = {
   fedStray: { about: "a player fed a stray", words: "fed a stray near {place}", fame: 2, tone: "good" },
   golfPane: { about: "a golf ball off the roofs cracked a window", words: "cracked a window at {place} with a golf ball, and blames the wind", fame: 2, tone: "funny" },
   golfHit: { about: "a golf ball off the roofs hit somebody", words: "hit somebody near {place} with a golf ball, and blames the wind", fame: 3, tone: "bad" },
+  cutPower: { about: "a player knocked over the pole that carries a block's power", words: "knocked out the lights near {place}", fame: 5, tone: "funny" },
   // Made up about somebody after a quarrel (`society-gossip.ts`)
   cheats: { about: "said to cheat at cards", words: "cheats at cards", fame: 4, tone: "bad" },
   owesMoney: { about: "said to owe money", words: "owes money all over town", fame: 4, tone: "bad" },

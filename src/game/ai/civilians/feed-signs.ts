@@ -36,10 +36,10 @@ export function isSignUp(state: CityState, place: number, sign: number, tick: nu
   return place !== NO_PLACE && state.signOf[slot] === sign && state.signUntil[slot]! > tick;
 }
 
-/** Whether the pirate radio is off the air at `tick`: its mast is dark, or the police have been. */
+/** Whether the pirate radio is off the air at `tick`: its mast is dark, the police have been, or its block has no power. */
 export function isRadioDark(state: CityState, tick: number): boolean {
   const home = radioHome(state);
-  return isSignUp(state, home, SIGN.darkMast, tick) || isSignUp(state, home, SIGN.policeNotice, tick);
+  return isSignUp(state, home, SIGN.darkMast, tick) || isSignUp(state, home, SIGN.policeNotice, tick) || (home >= 0 && state.power.isDark(state.power.blockAt(state.index.placeX[home]!, state.index.placeZ[home]!), tick));
 }
 
 function placeFor(state: CityState, resident: number, at: number, subject: number): number {

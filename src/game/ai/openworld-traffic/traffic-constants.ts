@@ -83,6 +83,8 @@ export const PULL_OUT = { ahead: 11, beside: 2.2, byKerb: 1.5, near: 14, mostBac
 export const TOW_SECONDS = 8;
 /** A car nobody has fetched is put away after this long (s), a whole game day, even while a player looks at it: else the pool could run out of cars for good. */
 export const FORGOTTEN_SECONDS = 1440;
+/** Where the lights have no power a car has stopped at the bar once it is slower than `under` (m/s) within `near` (m) of its stop point, and then takes the crossing at `pace` (m/s) at most: people cross there at any time. */
+export const FOUR_WAY = { under: 0.5, near: 2, pace: 4 } as const;
 /** Seconds a car at a junction waits for a blocked box before it goes anyway (honking). */
 export const BOX_PATIENCE = 6;
 
