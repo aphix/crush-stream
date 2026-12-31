@@ -99,17 +99,22 @@ function MapPlace({ plan, marker, picked, named, onPoint, onPick }: { plan: City
   );
 }
 
-/** The streets' names, each on its street at the map's edge. */
+/** The streets' names, each on its street: those that run east at the map's edge, the avenues' beside the first row of blocks, clear of the northmost street's name and of the button in the corner. */
 function StreetNames({ plan }: { plan: CityPlan }) {
   const { avenues, streets, west, north } = plan;
+  // The sheet begins half a street north of the first street's middle; the blocks begin as far south of it.
+  const blocksFrom = 2 * streets[0]!.at - north;
   const name = "pointer-events-none absolute whitespace-nowrap text-[max(12px,0.8em)] leading-none text-fg/70";
   return (
     <>
-      {avenues.map(({ name: street, at }) => (
-        <span key={street} className={cn(name, "-translate-x-1/2 pt-1 [writing-mode:vertical-rl]")} style={onPlan(plan, at, north)}>
-          {street}
-        </span>
-      ))}
+      {avenues.map(({ name: street, at }) => {
+        const { left, top } = onPlan(plan, at, blocksFrom);
+        return (
+          <span key={street} className={cn(name, "-translate-x-1/2 [writing-mode:vertical-rl]")} style={{ left, top: `max(${top}, 3.25rem)` }}>
+            {street}
+          </span>
+        );
+      })}
       {streets.map(({ name: street, at }) => (
         <span key={street} className={cn(name, "-translate-y-1/2 pl-[2.4em]")} style={onPlan(plan, west, at)}>
           {street}

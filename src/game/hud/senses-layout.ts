@@ -1,4 +1,6 @@
+import { hypot2 } from "../kernel/physics-core.js";
 import { clamp } from "../kernel/scalar.ts";
+import type { CityMarker } from "./city-markers.ts";
 
 /** More labels than this would hide the view they are to help with. */
 export const SENSES_MOST = 40;
@@ -9,6 +11,27 @@ const EDGE = 12;
 const TOP = 84;
 const GAP = 6;
 
+/** Whether the senses pass over `marker` for `other` of its kind, for a player at (x, z): an open one goes before a shut one, then the nearer. */
+function yieldsTo(marker: CityMarker, other: CityMarker, x: number, z: number): boolean {
+  if (other === marker || other.kind !== marker.kind) return false;
+  if (other.open !== marker.open) return other.open;
+  return hypot2(other.x - x, other.z - z) < hypot2(marker.x - x, marker.z - z);
+}
+
+/** Writes 1 into `wanted` for each of `markers` that the senses show a player at (x, z), else 0: the best one of each kind, and whatever he has picked. Six bus stops would hide the one he can use. */
+export function pickSensed(markers: readonly CityMarker[], x: number, z: number, selected: string | null, wanted: Uint8Array): void {
+  for (let at = 0; at < markers.length; at++) {
+    const marker = markers[at]!;
+    wanted[at] = 1;
+    if (marker.id === selected) continue;
+    for (let other = 0; other < markers.length; other++) {
+      if (!yieldsTo(marker, markers[other]!, x, z)) continue;
+      wanted[at] = 0;
+      break;
+    }
+  }
+}
+
 /** Finds a place on the page for the label of everything the senses show, each frame. Allocates nothing. */
 export class SensesLayout {
   /** In: x, y, z (m) of the point each label stands over. */
@@ -18,6 +41,8 @@ export class SensesLayout {
   /** In: how far (m) each is from the player; 1 in `first` for one that gets its place before the others whatever is nearer. */
   readonly away = new Float32Array(SENSES_MOST);
   readonly first = new Uint8Array(SENSES_MOST);
+  /** In: 0 for one that is not to be shown and takes no room. */
+  readonly wanted = new Uint8Array(SENSES_MOST).fill(1);
   /** Out: 1 where there was room for it; its left and top (px) and its size; -1 or 1 for one at the left or right side because what it stands for is beyond it or behind the player. */
   readonly shown = new Uint8Array(SENSES_MOST);
   readonly left = new Float32Array(SENSES_MOST);
@@ -28,8 +53,9 @@ export class SensesLayout {
 
   /** Lays the first `count` out on a `width` x `height` (px) page. `clip`: the camera's projection times its view, column by column. */
   lay(clip: ArrayLike<number>, count: number, width: number, height: number): void {
-    this.sort(count);
-    for (let rank = 0; rank < count; rank++) {
+    this.shown.fill(0);
+    const ranked = this.sort(count);
+    for (let rank = 0; rank < ranked; rank++) {
       const at = this.order[rank]!;
       const size = SIZE.most - (SIZE.most - 1) * clamp((this.away[at]! - SIZE.near) / (SIZE.far - SIZE.near), 0, 1);
       this.size[at] = size;
@@ -38,18 +64,21 @@ export class SensesLayout {
     }
   }
 
-  /** The nearest first, and before them those marked `first`. */
-  private sort(count: number): void {
+  /** Orders the wanted ones, the nearest first and before them those marked `first`; how many there are. */
+  private sort(count: number): number {
     const { order, first, away } = this;
-    for (let rank = 0; rank < count; rank++) {
-      let to = rank;
+    let ranked = 0;
+    for (let at = 0; at < count; at++) {
+      if (this.wanted[at] === 0) continue;
+      let to = ranked++;
       for (; to > 0; to--) {
         const before = order[to - 1]!;
-        if (first[before]! > first[rank]! || (first[before] === first[rank] && away[before]! <= away[rank]!)) break;
+        if (first[before]! > first[at]! || (first[before] === first[at] && away[before]! <= away[at]!)) break;
         order[to] = before;
       }
-      order[to] = rank;
+      order[to] = at;
     }
+    return ranked;
   }
 
   /** Label `at` over its point, or at the side it lies beyond. */
