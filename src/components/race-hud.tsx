@@ -629,7 +629,7 @@ function SetupMenu({ race, pad, onCommand, audio }: { race: RaceHud; pad: boolea
           <div className="grid gap-2 sm:grid-cols-3 phone-landscape:grid-cols-2">
             {race.courses.map((c) => {
               const place = o.campaign.indexOf(c.id) + 1;
-              const mark = campaign && place > 0 ? <WeatherMark course={c.name} value={o.campaignWeather[c.id]} onTap={() => options({ campaignWeather: weatherTap(o.campaignWeather, c.id) })} className="rounded-l-none" /> : null;
+              const mark = campaign && place > 0 ? <WeatherMark course={c.name} value={o.campaignWeather[c.id]} onTap={() => options({ campaignWeather: weatherTap(o.campaignWeather, c.id) })} className="rounded-t-none" /> : null;
               return <CourseCard key={c.id} name={c.name} blurb={c.blurb} on={campaign ? place > 0 : c.id === o.trackId} round={campaign ? place : undefined} mark={mark} onPick={() => options(courseTap(o, c.id))} />;
             })}
           </div>
@@ -869,7 +869,7 @@ function StandingsMenu({ race, pad, isGuest, onCommand }: { race: RaceHud; pad: 
               Next round: {race.nextCourse}
             </NavButton>
             {nextId === undefined || isGuest ? null : (
-              <WeatherMark course={race.nextCourse} value={campaignWeather[nextId]} onTap={() => onCommand({ type: "options", options: { campaignWeather: weatherTap(campaignWeather, nextId) } })} isTight />
+              <WeatherMark course={race.nextCourse} value={campaignWeather[nextId]} onTap={() => onCommand({ type: "options", options: { campaignWeather: weatherTap(campaignWeather, nextId) } })} className="pointer-coarse:h-12" />
             )}
           </div>
         ) : (
