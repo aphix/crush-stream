@@ -20,6 +20,8 @@ export const SEAT_KEYS = {
   onFootOpenWorld: "KeyF",
   /** On foot in any scene: a jump, a vault or a climb by what is ahead (the pad's is RB). At the wheel the key is the handbrake. */
   jump: "Space",
+  /** On foot in the open world: he dances where he stands, until he moves (the pad's is R3). Elsewhere the key is the sandbox's barrier. */
+  dance: "KeyB",
   stepOut: "Escape",
   lookBack: "KeyC",
   mouseLook: "Semicolon",

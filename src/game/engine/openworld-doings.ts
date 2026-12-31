@@ -70,7 +70,7 @@ export class OpenWorldDoings {
 
   /** Whether `doing` at `target` is there to be done from (x, z): what a peer claims is not believed. */
   fits(doing: number, target: number, x: number, z: number): boolean {
-    if (doing === DOING.none || doing === DOING.leap || doing === DOING.cell || doing === DOING.grasped) return true;
+    if (doing === DOING.none || doing === DOING.leap || doing === DOING.cell || doing === DOING.grasped || doing === DOING.dance) return true;
     if (doing === DOING.pet) return this.world.animalAt(target, _animal) && hypot2(_animal.x - x, _animal.z - z) <= CLAIM_M;
     if (doing === DOING.buy) {
       const counter = this.world.counterAt(target);
@@ -238,7 +238,8 @@ export class OpenWorldDoings {
       const held = this.world.players.armsWeapon[car]!;
       this.world.pet(target, PET_S, _spot.x, _spot.z, likesHand(_animal.dog, target, this.world.crowdSeconds(), held));
       this.world.feed(target, held, car);
-    } else figure.buy(this.world.counterAt(target)![3]!);
+    } else if (doing === DOING.dance) figure.dance(this.world.crowdSeconds());
+    else figure.buy(this.world.counterAt(target)![3]!);
   }
 
   /** The animal under his hand is let be. */

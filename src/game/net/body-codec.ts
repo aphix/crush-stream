@@ -13,7 +13,7 @@ export const BODY_FLAG = { roped: 4, pinned: 8, thrown: 16, struck: 32, pose: 64
 /** A player's record alone carries these: a blow staggered him (the blow's bearing rides the record's activity clock, which nothing else reads on a player; the bit is a civilian's `pinned`, which nothing reads on a guest), and he holds a first hook end (the one bit no other kind uses: `thrown` is read on every kind). */
 export const PLAYER_FLAG = { staggered: 8, holds: 128 } as const;
 /** What a player on foot does that others see: `claim` a seat he is on his way to or up from, `sit` on it, `pet` an animal, `buy` at a counter, `leap` (its target is where he is in it, `Leap.word`), `climb` a way up a roof (its target is the way). A record or a `MSG.foot` naming one past them is refused. */
-export const DOING = { none: 0, claim: 1, sit: 2, pet: 3, buy: 4, leap: 5, climb: 6, cell: 7, grasped: 8 } as const;
+export const DOING = { none: 0, claim: 1, sit: 2, pet: 3, buy: 4, leap: 5, climb: 6, cell: 7, grasped: 8, dance: 9 } as const;
 /** How the police have hold of a player who is `DOING.grasped`, his record's target: by the hands, the same while he pulls to get loose, or cuffed and led. */
 export const GRASP = { held: 0, pulls: 1, cuffed: 2 } as const;
 const DOING_LAST = Object.keys(DOING).length - 1;

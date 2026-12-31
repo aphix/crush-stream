@@ -3,6 +3,7 @@ import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
 import { fieldOff } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
+import { hypot2 } from "../kernel/physics-core.js";
 import { addBodyRecord, BODY_KIND, BODY_POSTURE, clearBodyFrame, DOING, GRASP, makeBodyFrame, packArms } from "../net/body-codec.ts";
 import { HELD } from "../world/openworld/held-items.ts";
 import { raisedAt } from "../present/hand-grips.ts";
@@ -154,6 +155,22 @@ describe("given another player whose record says he sits on a street seat", () =
     }
     w.run(FRAME, {});
     expect(w.doings.takes(0), "on his feet").toBe(false);
+  });
+});
+
+describe("given another player whose record says he dances", () => {
+  it("when he does, then he is drawn dancing where he stands, his body not; when he does nothing again, he is in his own body within 0.5 s", () => {
+    const w = watched();
+    w.body.slot = BODY_SLOT;
+    w.run(FRAME, {});
+    w.run(1, { doing: DOING.dance });
+    const { shown, activity, x, z } = w.seen();
+    expect(fieldOff({ shown, activity }, { shown: true, activity: ACTIVITY.dance })).toBeUndefined();
+    expect(hypot2(x - STANDS.x, z - STANDS.z), "from where he stands (m)").toBeLessThan(0.01);
+    expect(w.veiled.has(BODY_SLOT), "his body is not drawn").toBe(true);
+    w.run(0.5, {});
+    expect(w.seen().shown, "his figure is gone").toBe(false);
+    expect(w.veiled.size, "bodies not drawn").toBe(0);
   });
 });
 

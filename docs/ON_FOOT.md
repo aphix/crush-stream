@@ -29,10 +29,11 @@ The open world adds fire, aim and weapons (`OnFootArms`), laid out as GTA V lays
 | Weapon wheel | hold Tab, the mouse picks | hold LB / L1, the right stick picks; let go to equip |
 | Put the weapon away, or draw the last one again | tap Tab | tap LB / L1 |
 | Use, sit, talk | E | X / Square |
+| Dance where he stands, until he moves | B | right stick click (R3) |
 | Let go: call off a held first hook end, set down what he holds, put his weapon away | G | B / Circle |
 | Hook: reel in (held), cut every cable | Q (held), X or middle click | D-pad right (held), D-pad left |
 
-No cover, reload, phone or character wheel exists, so the pad's right stick click and D-pad up are free on foot; R and D-pad down, held 0.6 s, put him back in a fresh car in the open world (`resetsToCar`). `engine-controls.test.ts` presses every key, pad button and touch button on foot and at the wheel, with and without a cable out: none does two things.
+No cover, reload, phone or character wheel exists, and on foot the pad's D-pad up only sends the camera off to watch others; R and D-pad down, held 0.6 s, put him back in a fresh car in the open world (`resetsToCar`). `engine-controls.test.ts` presses every key, pad button and touch button on foot and at the wheel, with and without a cable out: none does two things.
 A pad whose `mapping` is not `"standard"` (a Steam Controller or Steam Deck without Steam Input's virtual Xbox pad) numbers its buttons as it pleases, so `readPad` reads only its sticks: it walks and looks, but every button and trigger is ignored and its HUD label reads "(sticks only)"; the keyboard and mouse work beside it.
 The touch HUD has no wheel: its Weapon button (it raises RB, which a real pad's RB does not act on) steps to the next weapon, its Fire button raises RT, its View button B, its Act button D-pad up, its Jump button the right stick's click (`FOOT_TOUCH` in `gamepad.ts`; a bit means the touch button only while a finger holds it), and its Hand / E-brake button (X) still holds him to a walk. A real pad's own RT never fires through its `pressed` bit (Chromium reports a trigger pressed at about 0.12), only past half a pull.
 F (get in or out in the open world) takes the key the quality tier used (`KeyF`) there; `SEAT_KEYS.onFootOpenWorld` in `engine-keys.ts`.
