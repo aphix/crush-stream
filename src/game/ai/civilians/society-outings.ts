@@ -22,7 +22,7 @@ import { eatOnNightOut, eatThere, servesMeals, settleBill } from "./society-meal
 import { driveOn, HOMEWARD, offerLift } from "./society-lifts.ts";
 import { cueStay } from "./society-nightlife.ts";
 import { walkOutTicks, walkOverTicks } from "./society-aisle.ts";
-import { isPlayTime, playTicks } from "./society-catch.ts";
+import { canPlayAt, isPlayTime, playTicks } from "./society-catch.ts";
 import { isRainedShut, isTooWetToPlay } from "./society-rain.ts";
 import { isFreePerson } from "./society-reactions.ts";
 import { travelTogether } from "./society-rides.ts";
@@ -193,10 +193,18 @@ function waitTillStood(state: CityState, count: number, place: number, tick: num
   return true;
 }
 
-/** The first `count` of `present` play catch at `court`, where they have met, till it is time to go home. */
+/** Whether the first two of `present` hold the two spots of one pair. */
+function areOnPair(state: CityState): boolean {
+  const spot = intAt(state, present[0]!, RESIDENT_INT.seat);
+  return spot !== NO_SEAT && intAt(state, present[1]!, RESIDENT_INT.seat) === (spot ^ 1);
+}
+
+/** The first `count` of `present` play catch at `court`, where they have met, till it is time to go home. Waiting they may have stood apart: one goes to the other, or, when his neighbor is somebody else, both to a pair that is free. */
 function playCatch(state: CityState, count: number, tick: number, court: number, dwell: number): void {
-  for (let at = 0; at < count; at++) stayOn(state, present[at]!, tick, court, PURPOSE.playCatch, dwell);
+  for (let at = 0; at < count; at++) stayOn(state, present[count - 1 - at]!, tick, court, PURPOSE.playCatch, dwell, areOnPair(state) ? STAY_SPOT.keep : STAY_SPOT.table);
   tellOthers(state, count, court);
+  // They stop at the same moment: whoever is left standing for a tick would be out where she throws from again.
+  for (let at = 1; at < count; at++) setInt(state, present[at]!, RESIDENT_INT.nextDecisionTick, intAt(state, present[0]!, RESIDENT_INT.nextDecisionTick));
 }
 
 /** The pizza is eaten, and it has got late. */
@@ -311,7 +319,7 @@ function setOut(state: CityState, lead: number, tick: number): boolean {
   const draw = residentDraws(state.seed, lead, STREAM.group, tick);
   const games = kind === GROUP.gamers;
   const catches = kind === GROUP.catch;
-  const isOff = there < 2 || (catches && (isTooWetToPlay(state, tick) || !isPlayTime(state, tick)));
+  const isOff = there < 2 || (catches && (!isPlayTime(state, tick) || (areOnPair(state) ? isTooWetToPlay(state, tick) : !canPlayAt(state, meet, tick))));
   const place = isOff ? NO_PLACE : games || catches ? meet : pickPlace(state, lead, meet, there, tick, false, draw);
   if (place === NO_PLACE) {
     if (there < 2 && !isAnybodyBy(state, count, meet, tick)) noteMoment(state, lead, EVENT_CODE.stoodUp, meet, tick);
@@ -551,7 +559,14 @@ export function keepCompany(state: CityState, resident: number, tick: number): b
       return false;
     }
   }
-  if (leadAt(state, resident, place, tick) === resident) return out ? leadOn(state, resident, tick) : setOut(state, resident, tick);
+  const leads = leadAt(state, resident, place, tick);
+  if (leads === resident) return out ? leadOn(state, resident, tick) : setOut(state, resident, tick);
+  // Two who play stop on the same tick, and the other, whose turn is yet to come in it, says what they do.
+  if (purpose === PURPOSE.playCatch && leads > resident && intAt(state, leads, RESIDENT_INT.nextDecisionTick) <= tick) {
+    setInt(state, resident, RESIDENT_INT.nextDecisionTick, tick + 1);
+    markDirty(state, resident);
+    return true;
+  }
   // A small child stays by whoever has her along.
   if (out && intAt(state, resident, RESIDENT_INT.guardian) === NO_PLACE && isCrowdedOut(state, resident, place, tick)) {
     leaveGroup(state, resident);

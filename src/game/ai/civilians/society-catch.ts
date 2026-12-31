@@ -79,7 +79,10 @@ function playsWith(state: CityState, resident: number, place: number, spot: numb
 /** `resident`, whom `out` has standing on `spot` of `place` to play catch there: where she is by now, and what she does with the ball. */
 export function readCatch(state: CityState, resident: number, place: number, spot: number, seconds: number, out: ActivityReading): void {
   const other = playsWith(state, resident, place, spot);
-  const ends = other === NO_PLACE ? intAt(state, resident, RESIDENT_INT.nextDecisionTick) : Math.min(intAt(state, resident, RESIDENT_INT.nextDecisionTick), intAt(state, other, RESIDENT_INT.nextDecisionTick));
+  // Alone she is back on her spot a tick early: when the other goes at the end of the game, that tick is all she has left.
+  const ends = other === NO_PLACE ? intAt(state, resident, RESIDENT_INT.nextDecisionTick) - 1 : Math.min(intAt(state, resident, RESIDENT_INT.nextDecisionTick), intAt(state, other, RESIDENT_INT.nextDecisionTick));
+  // The other has just left: she stands where she is till she goes too.
+  if (other === NO_PLACE && intAt(state, resident, RESIDENT_INT.nextDecisionTick) - intAt(state, resident, RESIDENT_INT.arriveTick) < LEAST_PLAY_TICKS) return;
   // By her own clock at the spot, so she goes on from where she is when the other is knocked down or called away.
   const since = out.sinceSeconds - STANDS;
   const left = ends / DECISION_HZ - seconds;

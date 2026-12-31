@@ -80,7 +80,8 @@ describe("given a city's first evening on which somebody comes for a child who p
     expect(seen.scolds, "seconds she is drawn telling it off").toBeGreaterThan(5);
     expect(seen.gap, "how close she stands (m)").toBeLessThan(1.2);
     expect(seen.offFace, "how straight she looks at it, as a cosine").toBeGreaterThan(0.95);
-    expect(seen.longestStep, "the farthest she moved in a tenth of a second (m)").toBeLessThan(0.3);
+    // She steps aside for whoever is leaving the court: half a meter at once is that, a snap to another spot was 2.4 m and more.
+    expect(seen.longestStep, "the farthest she moved in a tenth of a second (m)").toBeLessThan(0.7);
   });
 
   it("when she sets out, then nobody leaves work for it", () => {

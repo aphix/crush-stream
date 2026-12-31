@@ -15,9 +15,8 @@ const RAIN_HASTE = 1.3;
 const ICE_HASTE = 0.85;
 /** Whoever it catches sitting or standing about outside goes in within this many ticks, one after another. */
 const IN_WITHIN_TICKS = 8;
-/** Two who play catch finish the throw and walk in first; whoever asked the other decides for both, so she is first. */
+/** Two who play catch finish the throw and walk in first. */
 const GAME_OVER_TICKS = 12;
-const FOLLOW_TICKS = 4;
 
 /** What nobody does in the rain: sitting out on the stoop or by a shop, chatting at a door, hanging about. */
 const IN_THE_OPEN: ReadonlySet<number> = new Set([PURPOSE.stoopSit, PURPOSE.stoopTalk, PURPOSE.loiter, PURPOSE.askChange]);
@@ -119,7 +118,7 @@ export function callIn(state: CityState, tick: number): void {
     if (ints[base + RESIDENT_INT.alive] === 0 || ints[base + RESIDENT_INT.arriveTick]! > tick || !isOutInIt(state, resident)) continue;
     const plays = ints[base + RESIDENT_INT.groupKind] === GROUP.catch;
     if (plays && !isGameOver) continue;
-    const soon = tick + (plays ? GAME_OVER_TICKS + (ints[base + RESIDENT_INT.groupLead] === resident ? 0 : FOLLOW_TICKS) : 1 + (resident % IN_WITHIN_TICKS));
+    const soon = tick + (plays ? GAME_OVER_TICKS : 1 + (resident % IN_WITHIN_TICKS));
     if (ints[base + RESIDENT_INT.nextDecisionTick]! <= Math.max(soon, tick + IN_WITHIN_TICKS)) continue;
     ints[base + RESIDENT_INT.nextDecisionTick] = soon;
     markDirty(state, resident);

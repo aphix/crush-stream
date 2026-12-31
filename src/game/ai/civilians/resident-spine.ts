@@ -173,6 +173,7 @@ const ACTS = "ai/civilians/society-act-reader.ts#";
 const FIDGET = "ai/civilians/society-idle.ts#readFidget";
 const LAW: Launch = ["ai/openworld-crime/crime-poses.ts#fillCopPoses"];
 const CATCH: Launch = ["ai/civilians/society-catch.ts#readCatch"];
+const IN_THE_OPEN: Launch = ["ai/civilians/society-open-air.ts#readOpenAir"];
 const POLICE_HOLDS: Launch = ["ai/openworld-crime/crime-poses.ts#writeHolds"];
 const HOPS: Launch = ["ai/openworld-crime/hurdles.ts#pose"];
 const LED: Launch = ["ai/openworld-crime/car-boarding.ts#suspectAtDoor"];
@@ -248,8 +249,8 @@ export const ACTIVITIES = {
   catchBall: { about: "catching a ball", words: "catching the ball", clip: 0.9, launch: CATCH },
   awaitBall: { about: "ready for the ball", words: "waiting for the ball", clip: 0, launch: CATCH },
   // Out after dark
-  scold: { about: "telling a child off, a hand up", words: "telling somebody off", clip: 0, launch: ["ai/civilians/society-open-air.ts#readOpenAir"] },
-  hangHead: { about: "being told off, head down", words: "getting told off", clip: 0, launch: ["ai/civilians/society-open-air.ts#readOpenAir"] },
+  scold: { about: "telling a child off, a hand up", words: "telling somebody off", clip: 0, launch: IN_THE_OPEN },
+  hangHead: { about: "being told off, head down", words: "getting told off", clip: 0, launch: IN_THE_OPEN },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**

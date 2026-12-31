@@ -29,7 +29,7 @@ function playersAt(state: CityState, tick: number): number[] {
 }
 
 describe("given a city of three hundred over ten days", () => {
-  const seen = { days: new Set<number>(), schoolDays: new Set<number>(), ages: new Set<number>(), most: 0, afterLamps: 0, inLightRain: 0, odd: 0 };
+  const seen = { days: new Set<number>(), schoolDays: new Set<number>(), ages: new Set<number>(), most: 0, games: new Set<string>(), lateGames: new Set<string>(), latest: 0, inLightRain: 0, apart: 0 };
   beforeAll(() => {
     const state = createCityState(SEED, map, 300);
     for (let tick = 0; tick < 10 * TICKS_PER_GAME_DAY; tick++) {
@@ -41,8 +41,16 @@ describe("given a city of three hundred over ten days", () => {
       if (weekdayOf(state, day) <= FRIDAY) seen.schoolDays.add(day);
       for (const player of players) seen.ages.add(ageOf(state, player, day));
       seen.most = Math.max(seen.most, players.length);
-      if (players.length % 2 === 1) seen.odd++;
-      if (tick > lampsTick(state, tick)) seen.afterLamps++;
+      for (const player of players) {
+        const other = intAt(state, player, RESIDENT_INT.companion);
+        if (players.includes(other) && (intAt(state, player, RESIDENT_INT.seat) ^ 1) !== intAt(state, other, RESIDENT_INT.seat)) seen.apart++;
+      }
+      for (const player of players) {
+        const game = `pair ${intAt(state, player, RESIDENT_INT.seat) >> 1} from ${intAt(state, player, RESIDENT_INT.arriveTick)}`;
+        seen.games.add(game);
+        if (tick > lampsTick(state, tick)) seen.lateGames.add(game);
+      }
+      seen.latest = Math.max(seen.latest, (tick - lampsTick(state, tick)) / TICKS_PER_GAME_HOUR);
       if (rainsAt(state, tick)) seen.inLightRain++;
     }
   }, 120_000);
@@ -54,9 +62,15 @@ describe("given a city of three hundred over ten days", () => {
     expect(Math.max(...seen.ages), "the oldest").toBeLessThanOrEqual(17);
   });
 
-  it("when the street lamps come on, then nobody plays any more, and there were never more than three games at once", () => {
-    expect(seen.afterLamps, "ticks somebody played by lamplight").toBe(0);
+  it("when the street lamps come on, then most games are over, some go on, and the last is over by half past ten", () => {
+    expect(seen.lateGames.size, "games by lamplight").toBeGreaterThan(0);
+    expect(seen.lateGames.size, `games by lamplight, of ${seen.games.size}`).toBeLessThan(seen.games.size / 2);
+    expect(seen.latest, "game hours after the lamps").toBeLessThanOrEqual(4);
+  });
+
+  it("when games go on, then there are never more than three, and whoever plays together stands face to face", () => {
     expect(seen.most, "children who played at once").toBeLessThanOrEqual(6);
+    expect(seen.apart, "ticks somebody's partner stood elsewhere").toBe(0);
   });
 
   it("when a light rain falls, then they play on in it", () => {

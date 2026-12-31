@@ -15,8 +15,9 @@ import { travelTogether } from "./society-rides.ts";
 
 /** Children still out playing once the street lamps are on: a grown-up of the household walks over, tells them off where they play, and takes them home. */
 
-/** They are missed this long after the lamps came on, and again this often till somebody goes; nobody goes who is needed at work within so many hours or would walk longer than the most. */
+/** They are missed this long after the lamps came on, and again this often till somebody goes, for so long: later they are left to come home by themselves. Nobody goes who is needed at work within so many hours or would walk longer than the most. */
 const MISSED_EVERY_TICKS = 10 * TICKS_PER_GAME_MINUTE;
+const MISSED_FOR_TICKS = TICKS_PER_GAME_HOUR;
 const CLEAR_HOURS = 4;
 const FARTHEST_TICKS = 2.5 * TICKS_PER_GAME_HOUR;
 /** They play on this long past the time somebody should be there for them, since she may be held up on the way; once there she ends it at once. */
@@ -81,7 +82,7 @@ function comesFor(state: CityState, child: number, other: number, court: number,
 /** Once the street lamps are on, every so often: somebody who can sets out for each game that goes on, and it goes on till she is there. Whoever nobody comes for plays on till she has had enough (`playTicks`). */
 export function missChildren(state: CityState, tick: number): void {
   const since = tick - lampsTick(state, tick);
-  if (since <= 0 || since % MISSED_EVERY_TICKS !== 0) return;
+  if (since <= 0 || since > MISSED_FOR_TICKS || since % MISSED_EVERY_TICKS !== 0) return;
   for (let lead = 0; lead < state.capacity; lead++) {
     if (intAt(state, lead, RESIDENT_INT.alive) === 0 || intAt(state, lead, RESIDENT_INT.legPurpose) !== PURPOSE.playCatch || intAt(state, lead, RESIDENT_INT.groupLead) !== lead) continue;
     const other = intAt(state, lead, RESIDENT_INT.companion);
@@ -92,7 +93,7 @@ export function missChildren(state: CityState, tick: number): void {
     const comes = comesFor(state, lead, other, court, tick);
     if (comes === Infinity) continue;
     decidesAt(state, lead, comes + LOOKED_FOR_TICKS);
-    decidesAt(state, other, comes + LOOKED_FOR_TICKS + 1);
+    decidesAt(state, other, comes + LOOKED_FOR_TICKS);
   }
 }
 
