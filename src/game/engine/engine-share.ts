@@ -71,7 +71,8 @@ export abstract class EngineShare extends EngineReel {
       refl: this.reflections,
       puddle: this.puddles,
       // Automatic: the machine chose the tier (`AutoFx`), so the URL does not pin it.
-      fx: this.autoFx.auto ? null : this.cine.tier,
+      // An Ultra still loading is the pick already: a page or a renderer started again meanwhile must not lose it.
+      fx: this.ultraWanted ? "ultra" : this.autoFx.auto ? null : this.cine.tier,
       fxd: this.fxDensity,
       cel: this.celLook,
       psky: this.proceduralSky,
