@@ -67,6 +67,9 @@ const CONTACT_SECONDS = ACTIVITY_SECONDS.bump;
 /** A guest whose crowd is behind the host's clock steps at most this many ticks in a frame: a crowd minute, about 10 ms with 300 people on a desktop. */
 const CATCH_UP_TICKS = 120;
 
+/** What somebody breaks off for a moment when something hits her, beside the small things (`HABITS`): standing about, talking, a hand or a leash she holds. */
+const DROPS_WHEN_HIT: ReadonlySet<number> = new Set([ACTIVITY.idle, ACTIVITY.talk, ACTIVITY.leadChild, ACTIVITY.ledByHand, ACTIVITY.leadDog]);
+
 /**
  * The drawn crowd on the main thread: the brain's civilians (`CivilianRemote`) placed on their legs at the sim's crowd time, the cars' hits on them and the buildings' wrecks as host events, and the host's events heard on a client.
  * `poses` is read by the drawing: a civilian's drawn spot is the brain's (a pure function of its rows and the crowd time) pushed off the others by at most `MAX_OFFSET`.
@@ -543,16 +546,17 @@ export class CivilianCrowd {
         continue;
       }
       const isAtEase = activity[resident] === ACTIVITY.none || HABITS.has(activity[resident]!);
-      if (isAtEase && hitAge >= 0 && hitAge < ACTIVITY_SECONDS.hit) {
+      const isHitAtEase = isAtEase || DROPS_WHEN_HIT.has(activity[resident]!);
+      if (isHitAtEase && hitAge >= 0 && hitAge < ACTIVITY_SECONDS.hit) {
         activity[resident] = ACTIVITY.hit;
         activityClock[resident] = hitAge;
         activityLeft[resident] = ACTIVITY_SECONDS.hit - hitAge;
         partner[resident] = NOT_A_CIVILIAN;
         continue;
       }
-      // A child who stands about rubs its head after that.
+      // A child rubs its head after that, walking or not.
       const rubbed = hitAge - ACTIVITY_SECONDS.hit;
-      if (isAtEase && rubbed >= 0 && rubbed < ACTIVITY_SECONDS.wipeSweat && this.poses.age[resident]! < ADULT_AGE && this.poses.speed[resident] === 0) {
+      if (isHitAtEase && rubbed >= 0 && rubbed < ACTIVITY_SECONDS.wipeSweat && this.poses.age[resident]! < ADULT_AGE) {
         activity[resident] = ACTIVITY.wipeSweat;
         activityClock[resident] = rubbed;
         activityLeft[resident] = ACTIVITY_SECONDS.wipeSweat - rubbed;
