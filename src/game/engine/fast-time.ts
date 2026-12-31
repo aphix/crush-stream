@@ -12,6 +12,8 @@ const DRAWN_EVERY_MS = 1000 / 30;
 const SPARE_MS = 2;
 /** A beat's and a drawing's cost join their running means at this weight. */
 const COST_WEIGHT = 0.1;
+/** A beat short of due by less than this share of one is due: the clock's rounding, which without it put a beat off to the next frame. */
+const ROUNDING = 1e-6;
 /** The speed reached is a mean over about this long (s). */
 const REACHED_OVER_S = 1;
 
@@ -35,7 +37,7 @@ export class FastTime {
 
   /** Whether a whole beat is due `wallS` after the last frame that did any: a fast screen asks for frames more often than that. */
   isDue(wallS: number, speed: number): boolean {
-    return this.due + (wallS * speed) / BEAT_S >= 1;
+    return this.due + (wallS * speed) / BEAT_S >= 1 - ROUNDING;
   }
 
   /**
@@ -48,7 +50,7 @@ export class FastTime {
     let done = 0;
     for (let from = start, isDrawn = false; !isDrawn; ) {
       // The beat after this one would have to be drawn, and that would come too late. The beats normal speed owes are done all the same.
-      isDrawn = this.due - done < 2 || ((done + 1) * BEAT_S >= wallS && from - start + 2 * this.beatMs + this.drawMs > DRAWN_EVERY_MS - SPARE_MS);
+      isDrawn = this.due - done < 2 - ROUNDING || ((done + 1) * BEAT_S >= wallS && from - start + 2 * this.beatMs + this.drawMs > DRAWN_EVERY_MS - SPARE_MS);
       beat(isDrawn);
       done++;
       const to = now();
