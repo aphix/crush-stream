@@ -197,22 +197,29 @@ describe("given two people at one place who have fallen out", () => {
   });
 });
 
-describe("given a city in which everybody but two knows something of one of the two", () => {
-  it("when a game day passes, then the other has mostly been told, and the one it is about never, whoever the two are", () => {
+describe("given two pairs who talk with each other for a game day, one of each pair knowing something of one of the others", () => {
+  it("when the day is over, then the one it is not about has been told, and the one it is about has not, whoever they are", () => {
+    const GROUPS = 25;
     let others = 0;
     let herself = 0;
-    for (let pair = 0; pair < 10; pair++) {
+    for (let group = 0; group < GROUPS; group++) {
       const state = createCityState(SEED, map, 150);
-      const all = people(state, 100);
-      const [about, other, teller] = all.slice(pair * 3) as [number, number, number];
+      const [about, knower, other, teller] = people(state, 100).slice(group * 4) as [number, number, number, number];
+      for (const [one, companion] of [[about, knower], [knower, about], [other, teller], [teller, other]] as const) {
+        stageResident(state, one, { place: 3, home: state.ints[one * RESIDENT_INT_STRIDE + RESIDENT_INT.home]!, tick: 0, nextDecision: TICKS_PER_GAME_DAY });
+        state.ints[one * RESIDENT_INT_STRIDE + RESIDENT_INT.companion] = companion;
+      }
       putNews(state, NEWS.hurtSomebody, about, 3, 0, teller);
-      for (const knower of all) if (knower !== about && knower !== other) learn(state, knower, { slot: 0, grown: 0, about, from: NOBODY }, 0);
-      for (let tick = 0; tick < TICKS_PER_GAME_DAY; tick++) computeTick(state, tick);
-      if (known(state, other).includes("0 from")) others++;
-      if (known(state, about).includes("0 from")) herself++;
+      learn(state, knower, { slot: 0, grown: 0, about, from: NOBODY }, 0);
+      for (let tick = 0; tick < TICKS_PER_GAME_DAY; tick++) {
+        state.linesLogged.length = 0;
+        stepGossip(state, tick);
+      }
+      if (known(state, other) === `0 from ${teller}`) others++;
+      if (known(state, about) !== "") herself++;
     }
-    expect(others, "of ten, told").toBeGreaterThan(4);
-    expect(herself, "of ten, told of herself").toBe(0);
+    expect(others, "told by the one she talks with").toBe(GROUPS);
+    expect(herself, "told of herself").toBe(0);
   });
 });
 
