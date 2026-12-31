@@ -3,6 +3,8 @@ import { LookRay } from "../ai/civilians/civilian-look.ts";
 import { GRAVITY } from "../kernel/constants.ts";
 import { hypot3 } from "../kernel/physics-core.js";
 import { type HeldArt, heldGeometry } from "../present/held-art.ts";
+import type { DrawnFloor } from "../present/civilian-pose.ts";
+import { askStreet, LIFTED, POINT } from "../present/street-lift.ts";
 import { smoothstep } from "../present/walker-math.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { heldItem } from "../world/openworld/held-items.ts";
@@ -52,6 +54,8 @@ type ThingsHost = {
   /** The car whose top is right under (x, y, z), -1 for none, and where car `car` is. */
   carUnder(x: number, y: number, z: number): number;
   carAt(car: number): { x: number; z: number } | null;
+  /** How high the street is drawn over the ground. */
+  floor(): DrawnFloor | null;
 };
 
 const _euler = new THREE.Euler(0, 0, 0, "YXZ");
@@ -175,6 +179,7 @@ export class OpenWorldThings {
 
   /** Once a frame, with `dt` set: every thing moves on, and those the city does not draw go into `art`. */
   frame(art: HeldArt): void {
+    const floor = this.host.floor();
     for (let slot = 0; slot < SLOTS; slot++) {
       const state = this.state[slot]!;
       if (state === GONE) {
@@ -189,8 +194,22 @@ export class OpenWorldThings {
       if (this.state[slot] === GONE) continue;
       if (this.tipped[slot]! < this.tipTo[slot]!) this.tipped[slot] = Math.min(this.tipTo[slot]!, this.tipped[slot]! + this.tipRate[slot]! * this.dt);
       _euler.set(this.tipped[slot]!, slot * TURN_ROUND, 0, "YXZ");
-      art.add(this.id[slot]!, _matrix.compose(_at.fromArray(this.pos, 3 * slot), _turn.setFromEuler(_euler), ONE));
+      art.add(this.id[slot]!, _matrix.compose(this.drawnAt(slot, floor), _turn.setFromEuler(_euler), ONE));
     }
+  }
+
+  /** Where thing `slot` is drawn: no lower than the street is where it is. */
+  private drawnAt(slot: number, floor: DrawnFloor | null): THREE.Vector3 {
+    _at.fromArray(this.pos, 3 * slot);
+    if (floor === null) return _at;
+    const box = heldGeometry(this.id[slot]!).boundingBox!;
+    POINT[0] = _at.x;
+    POINT[1] = _at.y - (this.tipped[slot] === 0 ? -box.min.y : box.max.z);
+    POINT[2] = _at.z;
+    POINT[LIFTED] = 0;
+    askStreet(floor);
+    _at.y += POINT[LIFTED]!;
+    return _at;
   }
 
   private lower(slot: number): void {

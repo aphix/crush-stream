@@ -246,6 +246,8 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
   /** Per slot, whose body is posed in it: a cat's or dog's is not drawn here (`AnimalArt` draws it, by `animalIn` and `partPose`) and is picked by its boxes; and its look word. */
   private readonly rigs: Rig[];
   private readonly words: Uint32Array;
+  /** Per slot, how much higher (m) than its pose it is drawn (`lift`). */
+  private readonly lifts: Float32Array;
   /** Per slot, how its pose is drawn (`sizeAbout`): times what, then moved by (x, y, z) m. */
   private readonly sized: Float32Array;
 
@@ -263,6 +265,7 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     this.statures = new Float32Array(slots);
     this.rigs = new Array<Rig>(slots).fill(PERSON);
     this.words = new Uint32Array(slots);
+    this.lifts = new Float32Array(slots);
     this.sized = Float32Array.from({ length: slots * SIZED }, (_, at) => (at % SIZED === 0 ? 1 : 0));
     this.soft = new SoftSprings(slots);
     this.watch = new DummyEyes(slots);
@@ -391,6 +394,18 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     if (((this.shown >> s) & 1) === 1) this.place(s);
   }
 
+  /** Slot `s`'s whole body, as posed, is drawn `up` m higher, and all that asks where it is drawn (a hand's thing, a pick, his own eyes) is told so. */
+  lift(s: number, up: number): void {
+    if (this.lifts[s] === Math.fround(up)) return;
+    this.lifts[s] = up;
+    if (((this.shown >> s) & 1) === 1) this.place(s);
+  }
+
+  /** How much higher (m) than its pose slot `s` is drawn. */
+  raised(s: number): number {
+    return this.lifts[s]!;
+  }
+
   /** Slot `s`'s whole body, as posed, moved on (`dx`, `dz`) m. */
   slide(s: number, dx: number, dz: number): void {
     const size = this.sized[s * SIZED]!;
@@ -450,7 +465,7 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
       matrix[to + 5] = this.sized[from]!;
       matrix[to + 10] = this.sized[from]!;
       matrix[to + 12] = this.sized[from + 1]!;
-      matrix[to + 13] = this.sized[from + 2]!;
+      matrix[to + 13] = this.sized[from + 2]! + this.lifts[s]!;
       matrix[to + 14] = this.sized[from + 3]!;
     }
     this.instanceMatrix.needsUpdate = true;
@@ -460,12 +475,14 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
   private drawnAt(s: number, p: THREE.Vector3): THREE.Vector3 {
     const at = s * SIZED;
     if (this.sized[at] !== 1) p.multiplyScalar(this.sized[at]!).add(_o.fromArray(this.sized, at + 1));
+    p.y += this.lifts[s]!;
     return p;
   }
 
   /** Point `p` (the mesh's frame) of slot `s` as drawn moved back to where its pose has it. */
   private posedAt(s: number, p: THREE.Vector3): THREE.Vector3 {
     const at = s * SIZED;
+    p.y -= this.lifts[s]!;
     if (this.sized[at] !== 1) p.sub(_o.fromArray(this.sized, at + 1)).divideScalar(this.sized[at]!);
     return p;
   }
@@ -486,6 +503,7 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     this.count = 32 - Math.clz32(this.shown);
     this.sized.fill(0, s * SIZED, (s + 1) * SIZED);
     this.sized[s * SIZED] = 1;
+    this.lifts[s] = 0;
     this.setMatrixAt(s, HIDDEN);
     this.instanceMatrix.needsUpdate = true;
     this.soft.settle(this.rows, s);
