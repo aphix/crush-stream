@@ -97,6 +97,15 @@ export function missChildren(state: CityState, tick: number): void {
   }
 }
 
+/** Whoever played with somebody who has run off, or was knocked down or taken away, walks in and is done: there is nobody to throw to. */
+export function stopLoneGames(state: CityState, tick: number): void {
+  for (let resident = 0; resident < state.capacity; resident++) {
+    if (intAt(state, resident, RESIDENT_INT.legPurpose) !== PURPOSE.playCatch || intAt(state, resident, RESIDENT_INT.alive) === 0 || intAt(state, resident, RESIDENT_INT.nextDecisionTick) <= tick + WALK_IN_TICKS) continue;
+    const other = intAt(state, resident, RESIDENT_INT.companion);
+    if (other === NO_PLACE || intAt(state, other, RESIDENT_INT.legPurpose) !== PURPOSE.playCatch || intAt(state, other, RESIDENT_INT.alive) === 0) decidesAt(state, resident, tick + WALK_IN_TICKS);
+  }
+}
+
 /** Whoever of `resident`'s household is at `place`, or on the way there, for `purpose`, `NO_PLACE` for nobody. */
 function childAt(state: CityState, resident: number, place: number, purpose: number): number {
   const home = intAt(state, resident, RESIDENT_INT.home);

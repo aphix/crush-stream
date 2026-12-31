@@ -96,6 +96,7 @@ describe("given two in the middle of a game of catch, one of whom runs home from
     const state = createCityState(SEED, map, 150);
     let tick = 0;
     const isUnderWay = (player: number): boolean => tick > intAt(state, player, RESIDENT_INT.arriveTick) + 40 && intAt(state, player, RESIDENT_INT.nextDecisionTick) > tick + 60;
+    computeTick(state, tick);
     while (!playersAt(state, tick).some(isUnderWay)) computeTick(state, ++tick);
     const player = playersAt(state, tick).find(isUnderWay)!;
     const lead = intAt(state, player, RESIDENT_INT.groupLead);
