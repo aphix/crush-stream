@@ -22,7 +22,7 @@ const FRAME_MOST = 0.1;
 const LINE_MS = 1500;
 const LINE_MORE_MS = 1000;
 /** A scene that loads in play gets the cover after this long (ms): most switches are over before it. */
-export const LATE_MS = 1000;
+export const LATE_MS = 1500;
 /** The cover's fade (`boot-loader.tsx`) is over by then (ms). */
 const FADED_MS = 600;
 
