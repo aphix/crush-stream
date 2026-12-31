@@ -218,7 +218,7 @@ export class RoutePlanner {
 
   /**
    * Writes the route from a car at (x, z) heading `yaw` to space `toSpot` into `route`: from the car, back onto its lane's line `REJOIN_LEAD` m ahead, along the lanes and into the space, with no pull-out.
-   * False when the car is on no lane it faces along, or there is no way. `straightOn`: whatever the shortest way is, it crosses the next junction straight on.
+   * False when the car is on no lane it faces along, or there is no way. `straightOn`: whatever the shortest way is, it crosses the next junction straight on, and there is no way when the street beyond is shut.
    */
   planFrom(route: TripRoute, x: number, z: number, yaw: number, toSpot: number, straightOn = false): boolean {
     route.clear();
@@ -243,7 +243,8 @@ export class RoutePlanner {
     const goal = laneOfSpot(spots, toSpot);
     if (straightOn) {
       const beyond = network.neighbour[start]! * HEADING_COUNT + heading;
-      if (network.neighbour[beyond]! < 0) return false;
+      // Not into a street that is shut, unless he is going there.
+      if (network.neighbour[beyond]! < 0 || (this.avoided[beyond] === 1 && beyond !== goal)) return false;
       if (beyond === goal) {
         this.chain[0] = goal;
         this.chainCount = 1;

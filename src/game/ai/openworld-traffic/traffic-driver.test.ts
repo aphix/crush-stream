@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { classStats } from "../../vehicle/vehicle-classes.ts";
 import { LAYOUT } from "../../world/openworld/openworld-constants.ts";
 import { openWorldGeometry } from "../../world/openworld/openworld-layout.ts";
-import { buildParkingSpots } from "../../world/openworld/openworld-parking.ts";
-import { buildRoadNetwork, HEADING, HEADING_COUNT, junctionIndex } from "../../world/openworld/openworld-roads.ts";
+import { buildParkingSpots, laneOfSpot } from "../../world/openworld/openworld-parking.ts";
+import { buildRoadNetwork, HEADING, HEADING_COUNT, junctionIndex, HEADING_DX, HEADING_DZ, rightX, rightZ } from "../../world/openworld/openworld-roads.ts";
 import { blankAiCar, type AiCar } from "../derby-ai.ts";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { PASS_TAIL } from "../wreck-pass.ts";
@@ -626,5 +626,29 @@ describe("given a person standing on the car's way (a crossing, a lane)", () => 
     expect(hypot2(car.group.position.x - startX, car.group.position.z - startZ), "it drove on past the 5 m mark").toBeGreaterThan(20);
     expect(slowest, "it did not slow to a stop on the way").toBeGreaterThan(1);
     driver.people = null;
+  });
+});
+
+describe("given a car held at a light that is to go straight on", () => {
+  it("when the street beyond is shut, then there is no such way, unless the space he is going to is in that street", () => {
+    const start = Array.from({ length: network.junctionCount * HEADING_COUNT }, (_, lane) => lane).find((lane) => network.neighbour[lane]! >= 0 && network.neighbour[network.neighbour[lane]! * HEADING_COUNT + (lane % HEADING_COUNT)]! >= 0)!;
+    const heading = start % HEADING_COUNT;
+    const from = Math.floor(start / HEADING_COUNT);
+    const beyond = network.neighbour[start]! * HEADING_COUNT + heading;
+    const x = network.junctionX[from]! + 30 * HEADING_DX[heading]! + network.laneOffset * rightX(heading);
+    const z = network.junctionZ[from]! + 30 * HEADING_DZ[heading]! + network.laneOffset * rightZ(heading);
+    const yaw = Math.atan2(HEADING_DX[heading]!, HEADING_DZ[heading]!);
+    const lanes = Array.from({ length: spots.count }, (_, spot) => laneOfSpot(spots, spot));
+    const there = lanes.indexOf(beyond);
+    const elsewhere = lanes.findIndex((lane) => lane !== beyond && lane !== start);
+    const route = new TripRoute();
+    const plans = (spot: number): boolean => planner.planFrom(route, x, z, yaw, spot, true);
+    expect([plans(elsewhere), plans(there)], "control: with the street open").toEqual([true, true]);
+    planner.avoided[beyond] = 1;
+    try {
+      expect([plans(elsewhere), plans(there)], "with it shut: through it, and into it").toEqual([false, true]);
+    } finally {
+      planner.avoided[beyond] = 0;
+    }
   });
 });

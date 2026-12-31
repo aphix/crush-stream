@@ -733,6 +733,24 @@ describe("given the open world's ambulance", () => {
     expect(field.cars[id]!.stored, "put away").toBe(true);
   });
 
+  it("when it is shoved across the street as it stands there, then it still drives off once its crew are in", () => {
+    const { field, traffic, clock } = ambulanceWorld();
+    const scene = fullCurbs(traffic, 20)[0]!;
+    let isOut = true;
+    traffic.setAmbulanceCrew(() => isOut);
+    traffic.callAmbulance(scene.x, scene.z, clock.seconds);
+    const car = field.cars[ambulanceId(field)]!;
+    runUntil({ field, traffic, clock }, () => traffic.ambulanceState() === AMBULANCE.loading);
+    const { x, z } = car.group.position;
+    // He stands by it, so it is not put away unseen.
+    field.cars[0]!.stand(x + 9, z + 9, 0);
+    car.stand(x, z, car.yaw + Math.PI / 2);
+    runSeconds(field, traffic, clock, 5);
+    isOut = false;
+    runSeconds(field, traffic, clock, 60);
+    expect(hypot2(car.group.position.x - x, car.group.position.z - z), "from where it stood a minute on (m)").toBeGreaterThan(20);
+  });
+
   it("when it is called to any curb of the city with no free space within 15 m, then it comes nearer than that", () => {
     const curbs = fullCurbs(ambulanceWorld().traffic, 15);
     expect(curbs.length, "control: such curbs").toBeGreaterThan(10);
@@ -761,6 +779,18 @@ describe("given the open world's ambulance", () => {
     });
     expect(car.stored, "control: in his sight it is not put away yet").toBe(false);
     expect(traffic.callAmbulance(SECOND_SCENE.x, SECOND_SCENE.z, clock.seconds, 22), "the call is taken").toBe(true);
+    const looked = vi.spyOn(traffic["ambulance"]["fleet"], "haltOnWay");
+    let looks = 0;
+    for (let step = 0; step < 5 / STEP_SECONDS; step++) {
+      field.cars[0]!.stand(car.group.position.x + 6, car.group.position.z + 6, 0);
+      looked.mockClear();
+      stepField(field, traffic, clock);
+      if (looked.mock.calls.length > 0) looks++;
+    }
+    looked.mockRestore();
+    expect(car.stored, "control: it is still not put away 5 s on").toBe(false);
+    expect(looks, "steps of those 5 s in which it looked for a way").toBeGreaterThan(0);
+    expect(looks, "steps of those 5 s in which it looked for a way").toBeLessThanOrEqual(6);
     field.cars[0]!.stand(FAR, FAR, 0);
     runUntil({ field, traffic, clock }, () => loaded.length === 2);
     expect(loaded[1], "whom it came for").toBe(22);

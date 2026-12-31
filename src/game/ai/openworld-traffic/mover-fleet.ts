@@ -957,7 +957,8 @@ export class MoverFleet {
       return;
     }
     if (this.tendGetaway(slot)) return;
-    if (this.driver.isHalted(id)) return;
+    // Shoved across the street as it stood, it needs a new way, which ends the halt.
+    if (this.driver.isHalted(id) && !this.driver.back.wantsWay(id)) return;
     // First, also for one that flees or is chased: it stands on its brake until it has a new way.
     if (this.driver.back.wantsWay(id)) this.goAnotherWay(slot);
     else if (this.wheels.mode[slot] === WHEEL.flee) {

@@ -17,6 +17,8 @@ const DOORS = 4.5;
 const GOES_BY = 80;
 /** Held up this near (m) her it stops there. */
 const HELD_NEAR = 12;
+/** A call that could not go is tried again after this long (s): to look for its way takes as long as the whole crowd's step. */
+const RETRY_SECONDS = 1;
 
 /**
  * The open world's ambulance: one call at a time, the others wait their turn (`AMBULANCE_QUEUE`). `call` sends an ambulance (a white pickup under an ambulance's body, its lights on, leased from the movers) from a space at the edge of the district along the streets to beside whoever lies there, where it halts in the lane (`wayPast`) unless a free space is about as near,
@@ -39,6 +41,8 @@ export class AmbulanceService {
   private readonly queueZ = new Float64Array(2 * AMBULANCE_QUEUE);
   private readonly queueVictim = new Int32Array(2 * AMBULANCE_QUEUE);
   private queued = 0;
+  /** The crowd second the first waiting call was last tried at. */
+  private triedAt = -Infinity;
   private queuedOfPlayers = 0;
   private handle: DrivenCar | null = null;
   private since = 0;
@@ -93,7 +97,9 @@ export class AmbulanceService {
 
   /** The first waiting call goes now if it can; it keeps its turn when it cannot (no car, no space). */
   private startNext(seconds: number): void {
-    if (this.queued === 0 || !this.start(this.queueX[0]!, this.queueZ[0]!, seconds, this.queueVictim[0]!)) return;
+    if (this.queued === 0 || Math.abs(seconds - this.triedAt) < RETRY_SECONDS) return;
+    this.triedAt = seconds;
+    if (!this.start(this.queueX[0]!, this.queueZ[0]!, seconds, this.queueVictim[0]!)) return;
     this.shiftQueue(0, 1);
     this.queued--;
     this.queuedOfPlayers = Math.max(0, this.queuedOfPlayers - 1);
