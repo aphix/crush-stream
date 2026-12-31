@@ -338,25 +338,22 @@ describe("given the real open world and ten minutes of patrolling", () => {
 });
 
 describe("given a cop's last few corners", () => {
-  it("when he picks the next, then it is not one of the last `PATROL_RECENT` he walked to", () => {
+  it("when he picks the next from the same spot by the same draws again and again, then none is one of the last `PATROL_RECENT` he went to, and the first is free again after those", () => {
     for (const seed of SEEDS) {
-      const scene = new Scene(seed, true);
-      const walkers = scene.law.walkers;
-      for (let cop = 0; cop < PATROL_COPS; cop++) {
-        const reached: number[] = [];
-        let moving = false;
-        for (let step = 1; step <= STEPS; step++) {
-          scene.law.advance();
-          const walking = walkers.speed[cop]! > 0;
-          if (moving && !walking) reached.push(walkers.nearestNode(walkers.x[cop]!, walkers.z[cop]!));
-          moving = walking;
-        }
-        let repeats = 0;
-        for (let at = 1; at < reached.length; at++) {
-          for (let back = Math.max(0, at - PATROL_RECENT + 1); back < at; back++) if (reached[back] === reached[at]) repeats++;
-        }
-        expect(repeats, `corners repeated within ${PATROL_RECENT} legs (seed ${seed}, cop ${cop})`).toBe(0);
-      }
+      const { cops, walkers } = new Scene(seed, true).law;
+      const cop = 0;
+      const at = real.map.places.find((place) => place.doorNode >= 0 && hypot2(place.doorX, place.doorZ) < CELL)!;
+      const draw = cops["patrolDraws"][cop]!;
+      const picked = Array.from({ length: PATROL_RECENT + 2 }, () => {
+        walkers.place(cop, at.doorX, at.doorZ);
+        cops["patrolDraws"][cop] = draw;
+        cops["pauseLeft"][cop] = 0;
+        cops["patrol"](cop);
+        return walkers.routeEnd(cop);
+      });
+      expect(picked.every((corner) => corner >= 0), `a corner each time (seed ${seed})`).toBe(true);
+      expect(new Set(picked.slice(0, PATROL_RECENT + 1)).size, `different corners in a row (seed ${seed})`).toBe(PATROL_RECENT + 1);
+      expect(picked[PATROL_RECENT + 1], `then the first again (seed ${seed})`).toBe(picked[0]);
     }
   });
 });
