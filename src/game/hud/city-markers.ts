@@ -30,8 +30,8 @@ export type MarkerKind = keyof typeof MARKER_KINDS;
 /** Whether a marker of `kind` is something going on just now, not a place that is there for good. */
 export const isLive = (kind: MarkerKind): boolean => MARKER_KINDS[kind].live;
 
-/** Something in town a player may look for. `note`: whether he can use it now, and until or from when. */
-export type CityMarker = { id: string; kind: MarkerKind; name: string; x: number; z: number; open: boolean; note: string };
+/** Something in town a player may look for. (x, z): where he has to go, a place's front door; (mapX, mapZ): where it stands on the maps, a place on its building. `note`: whether he can use it now, and until or from when. */
+export type CityMarker = { id: string; kind: MarkerKind; name: string; x: number; z: number; mapX: number; mapZ: number; open: boolean; note: string };
 
 /** The city as this machine has it, and its clock (`CivilianCrowd` is one). */
 type City = { readonly state: CityState; readonly crowdSeconds: number };
@@ -43,7 +43,10 @@ const NOTHING = 0;
  * Where the markers of one kind come from. `slots`: what of the city each is about (a place, a stop, a block), fixed for the city's life. `read`: how things stand with one, as a number that changes
  * whenever its marker would (`NOTHING`: it is not shown), asked every second. `show`: the marker for that number, made only when it is a new one.
  */
-type Source = { kind: MarkerKind; slots(state: CityState): number[]; read(city: City, slot: number): number; show(city: City, slot: number, now: number): Omit<CityMarker, "kind"> };
+type Source = { kind: MarkerKind; slots(state: CityState): number[]; read(city: City, slot: number): number; show(city: City, slot: number, now: number): Shown };
+
+/** What `show` tells of a marker; `at`: where it stands on the maps, if not where he has to go. */
+type Shown = Omit<CityMarker, "kind" | "mapX" | "mapZ"> & { at?: { x: number; z: number } };
 
 const PLACE = { open: 1, hours: 2, wreck: 3, dark: 4, rain: 5, unattended: 6 } as const;
 const PLACE_NOTES: Readonly<Record<number, string>> = { [PLACE.wreck]: "Closed after a crash", [PLACE.dark]: "Closed, no power", [PLACE.rain]: "Closed in the rain", [PLACE.unattended]: "Nobody runs it right now" };
@@ -70,8 +73,8 @@ function rooms(kind: MarkerKind, interiors: readonly InteriorKind[]): Source {
     slots: ({ map }) => [...map.places.keys()].filter((place) => interiors.includes(map.places[place]!.interior!)),
     read: placeStands,
     show: ({ state }, place, now) => {
-      const { name, doorX, doorZ } = state.map.places[place]!;
-      return { id: `place:${place}`, name, x: doorX, z: doorZ, open: now === PLACE.open, note: PLACE_NOTES[now] ?? hoursNote(state, place, now) };
+      const at = state.map.places[place]!;
+      return { id: `place:${place}`, name: at.name, x: at.doorX, z: at.doorZ, at, open: now === PLACE.open, note: PLACE_NOTES[now] ?? hoursNote(state, place, now) };
     },
   };
 }
@@ -125,8 +128,8 @@ const SOURCES: readonly Source[] = [
     slots: ({ index }) => [index.placeByName.get(PLACE_NAMES.range) ?? NO_PLACE].filter((place) => place !== NO_PLACE),
     read: rangeStands,
     show: ({ state }, range, now) => {
-      const { x, z } = state.map.places[range]!;
-      return { id: `place:${range}`, name: MARKER_KINDS.golf.label, x, z, open: now === PLACE.open, note: PLACE_NOTES[now] ?? `Open, on the roof of ${RANGE_HOUSE}` };
+      const at = state.map.places[range]!;
+      return { id: `place:${range}`, name: MARKER_KINDS.golf.label, x: at.doorX, z: at.doorZ, at, open: now === PLACE.open, note: PLACE_NOTES[now] ?? `Open, on the roof of ${RANGE_HOUSE}` };
     },
   },
   rooms("food", ["coffee", "pizza"]),
@@ -144,6 +147,11 @@ const SOURCES: readonly Source[] = [
   },
   rooms("police", ["station"]),
 ];
+
+function markerOf(kind: MarkerKind, { at, ...shown }: Shown): CityMarker {
+  const { x, z } = at ?? shown;
+  return { kind, ...shown, mapX: x, mapZ: z };
+}
 
 /** The one list of what there is for a player to find in town, which the compass, both maps and the senses show. Read from the city's own rows, which every machine in a room has. */
 export class CityMarkers {
@@ -174,6 +182,6 @@ export class CityMarkers {
 
   private make(city: City): void {
     this.was.set(this.now);
-    this.list = this.slots.flatMap(({ source, slot }, at) => (this.was[at] === NOTHING ? [] : [{ kind: source.kind, ...source.show(city, slot, this.was[at]!) }]));
+    this.list = this.slots.flatMap(({ source, slot }, at) => (this.was[at] === NOTHING ? [] : [markerOf(source.kind, source.show(city, slot, this.was[at]!))]));
   }
 }

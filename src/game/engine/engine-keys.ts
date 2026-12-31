@@ -16,6 +16,8 @@ export const SEAT_KEYS = {
   watch: "KeyT",
   /** In the open world: the full map up and away (on the pad D-pad up, held). Everywhere else the key is slow motion's. */
   map: "KeyM",
+  /** In the open world: held, the senses; a tap of it on foot puts the weapon away or draws it again (a tap of LB on the pad). */
+  senses: "Tab",
   /** Get out of the car, and into one: the walker's control (the pad's is Y). */
   onFoot: "Enter",
   /** GTA's get in / get out, also the walker's control in the open world (the quality key `KeyF` goes there). */

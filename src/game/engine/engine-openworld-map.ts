@@ -1,9 +1,11 @@
-import type * as THREE from "three";
+import * as THREE from "three";
 import { PLAYER_ACTORS } from "../ai/civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import type { CityState } from "../ai/civilians/civilian-state.ts";
 import { detCos, detSin } from "../kernel/physics-core.js";
+import { clamp } from "../kernel/scalar.ts";
 import { CityMarkers } from "../hud/city-markers.ts";
+import type { CityPlan } from "../hud/city-plan.ts";
 import { bearingOf, CITY_VIEW, CITY_VIEW_FLOATS, type CityHud, type CityPlayer, viewRow } from "../hud/city-view.ts";
 
 /** Where a player is and the way he faces (yaw). */
@@ -12,6 +14,8 @@ type PlayerSpot = { x: number; z: number; heading: number };
 type MapPorts = {
   /** The city while the open world is up, else null. */
   crowd(): CivilianCrowd | null;
+  /** The drawing of the town, made the first time it is asked for. */
+  plan(): CityPlan;
   camera: THREE.Camera;
   /** This machine's own player. */
   self(): number;
@@ -24,7 +28,10 @@ type MapPorts = {
 /** The city is read this often (s): nothing a marker tells changes faster than its clock. */
 const READ_SECONDS = 1;
 
-/** What the compass and the maps show of the open world, and the one place the player has picked to go to. */
+/** The senses come and go in this time (s). */
+const SENSE_EASE_S = 0.2;
+
+/** What the compass, the maps and the senses show of the open world, and the one place the player has picked to go to. */
 export class CityMap {
   private readonly ports: MapPorts;
   private markers: { of: CityState; read: CityMarkers } | null = null;
@@ -32,6 +39,10 @@ export class CityMap {
   private selected: string | null = null;
   /** The full map is up. */
   isOpen = false;
+  /** The senses are held, and how far up they are (0 to 1): the icons in the view and what is done to the picture behind them go by the one number. */
+  isSensing = false;
+  sense = 0;
+  private readonly clip = new THREE.Matrix4();
   private sinceRead = READ_SECONDS;
   private readonly numbers = new Float32Array(CITY_VIEW_FLOATS);
   private readonly spot: PlayerSpot = { x: 0, z: 0, heading: 0 };
@@ -47,10 +58,13 @@ export class CityMap {
       this.markers = null;
       this.selected = null;
       this.isOpen = false;
+      this.isSensing = false;
+      this.sense = 0;
       this.sinceRead = READ_SECONDS;
       this.numbers.fill(0);
       return;
     }
+    this.sense = clamp(this.sense + (this.isSensing ? wallDt : -wallDt) / SENSE_EASE_S, 0, 1);
     this.sinceRead += wallDt;
     if (this.markers?.of === crowd.state && this.sinceRead < READ_SECONDS) return;
     this.sinceRead = 0;
@@ -61,7 +75,7 @@ export class CityMap {
   }
 
   hud(): CityHud | null {
-    return this.markers === null ? null : { markers: this.markers.read.list, players: this.players, selected: this.selected, open: this.isOpen };
+    return this.markers === null ? null : { markers: this.markers.read.list, players: this.players, selected: this.selected, open: this.isOpen, sensing: this.isSensing || this.sense > 0, plan: this.ports.plan() };
   }
 
   /** The full map up or away; false where there is no city to show. */
@@ -108,11 +122,18 @@ export class CityMap {
     return here;
   }
 
+  /** The camera's projection times its view, column by column, as the senses put their icons in the view by. */
+  clipNow(): ArrayLike<number> {
+    const { projectionMatrix, matrixWorldInverse } = this.ports.camera;
+    return this.clip.multiplyMatrices(projectionMatrix, matrixWorldInverse).elements;
+  }
+
   /** Where everybody is now and which way the camera looks (`CITY_VIEW`): asked by the page each frame it draws them. Somebody nobody can place stays where he was last. */
   view(): Float32Array {
     const { numbers, spot } = this;
     const { elements } = this.ports.camera.matrixWorld;
     numbers[CITY_VIEW.bearing] = bearingOf(-elements[8]!, -elements[10]!);
+    numbers[CITY_VIEW.sense] = this.sense;
     for (let at = 0; at < this.players.length; at++) {
       const { actor } = this.players[at]!;
       if (!this.ports.spotOf(actor, spot)) continue;

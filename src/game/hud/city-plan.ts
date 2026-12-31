@@ -1,8 +1,6 @@
 import { detCos, detSin } from "../kernel/physics-core.js";
-import { once } from "../kernel/scalar.ts";
 import { PARK_BLOCK } from "../world/openworld/openworld-constants.ts";
 import type { Building, Lots, Rect } from "../world/openworld/openworld-layout.ts";
-import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { parkPaint } from "../world/openworld/openworld-park.ts";
 import { HOME_STYLES, STREETS_X, STREETS_Z } from "../world/openworld/openworld-programme.ts";
 
@@ -10,7 +8,7 @@ import { HOME_STYLES, STREETS_X, STREETS_Z } from "../world/openworld/openworld-
 type StreetLine = { name: string; at: number };
 
 /** The town inside its walls as a drawing: SVG paths in the world's own meters, north up. */
-type CityPlan = {
+export type CityPlan = {
   /** The whole sheet: `west` and `north` are its top left corner. */
   west: number;
   north: number;
@@ -38,7 +36,8 @@ function groundOf({ x, z, yaw, depth, width }: Building): Rect {
   return { x0: x - halfX, z0: z - halfZ, x1: x + halfX, z1: z + halfZ };
 }
 
-function drawCity(lots: Lots): CityPlan {
+/** The drawing the minimap and the full map share, from the town's layout. */
+export function drawCity(lots: Lots): CityPlan {
   const { geometry } = lots;
   const { halfX, halfZ, blockLength, blockDepth, alley } = geometry;
   const inside = lots.buildings.filter(({ x, z }) => Math.abs(x) < halfX && Math.abs(z) < halfZ);
@@ -61,11 +60,7 @@ function drawCity(lots: Lots): CityPlan {
   };
 }
 
-/** The drawing the minimap and the full map share, made from the town's layout the first time one of them is up. */
-export const cityPlan = once(() => drawCity(layOutLots()));
-
-/** Where on the drawing (x, z) lies, as styles: percent from its left and its top. */
-export function onPlan(x: number, z: number): { left: string; top: string } {
-  const { west, north, width, depth } = cityPlan();
+/** Where on the drawing `plan` (x, z) lies, as styles: percent from its left and its top. */
+export function onPlan({ west, north, width, depth }: CityPlan, x: number, z: number): { left: string; top: string } {
   return { left: `${((x - west) / width) * 100}%`, top: `${((z - north) / depth) * 100}%` };
 }

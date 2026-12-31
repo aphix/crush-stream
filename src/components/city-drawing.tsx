@@ -1,9 +1,9 @@
 import { memo } from "react";
-import { cityPlan } from "@/game/hud/city-plan";
+import type { CityPlan } from "@/game/hud/city-plan";
 
 /** The town's streets, houses and park. Its box has to have the plan's own shape. */
-export const CityDrawing = memo(function CityDrawing() {
-  const { west, north, width, depth, blocks, ways, park, homes, others } = cityPlan();
+export const CityDrawing = memo(function CityDrawing({ plan }: { plan: CityPlan }) {
+  const { west, north, width, depth, blocks, ways, park, homes, others } = plan;
   return (
     <svg aria-hidden viewBox={`${west} ${north} ${width} ${depth}`} className="absolute inset-0 size-full">
       <rect x={west} y={north} width={width} height={depth} fill="#45454c" />

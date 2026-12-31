@@ -140,6 +140,25 @@ describe("given the real engine in the open world and what its compass and maps 
     rig.engine.pickMarker(null);
   });
 
+  it("when he holds Tab at the wheel, then the senses come up in a fifth of a second, the picture behind them goes with them, and both are gone as fast when he lets go", () => {
+    const { post } = rig.engine["cine"];
+    const sense = (): number => rig.engine.cityView()[CITY_VIEW.sense]!;
+    rig.engine["keys"].add("Tab");
+    rig.run(0.1);
+    expect(sense(), "a tap so far").toBe(0);
+    rig.run(0.15);
+    expect(sense(), "on the way up").toBeGreaterThan(0);
+    expect(sense(), "on the way up").toBeLessThan(1);
+    rig.run(0.2);
+    expect(sense(), "up").toBe(1);
+    expect(post.senses, "the picture").toBe(1);
+    rig.engine["keys"].delete("Tab");
+    rig.run(0.3);
+    expect(sense(), "gone").toBe(0);
+    expect(post.senses, "the picture").toBe(0);
+    expect(city().sensing, "nothing left of them on the page").toBe(false);
+  });
+
   it("when he only taps D-pad up, then the camera goes off to watch others, as before, and no map is up", () => {
     holdPad(PAD_BUTTON.up);
     rig.run(0.1);

@@ -50,6 +50,8 @@ const WATCH_BUTTON = 1 << PAD_BUTTON.up;
 const WATCH_BACK_BUTTONS = (1 << PAD_BUTTON.east) | (1 << PAD_BUTTON.back);
 /** D-pad up held this long (s) brings up the open world's map; a shorter press is a tap. */
 const MAP_HOLD_S = 0.3;
+/** The senses' key held this long (s) brings them up; a shorter press is a tap. */
+const SENSE_HOLD_S = 0.15;
 /** The buttons that leave the map, and all of those that are its own while it is up. */
 const MAP_LEAVE_BUTTONS = (1 << PAD_BUTTON.east) | (1 << PAD_BUTTON.up);
 const MAP_BUTTONS = MAP_LEAVE_BUTTONS | (1 << PAD_BUTTON.left) | (1 << PAD_BUTTON.right);
@@ -1009,7 +1011,7 @@ export abstract class EngineInput extends EngineRigs {
   /** Mouse look (pointer lock on the canvas): raw movement looks round like a held drag; any loss of the lock pauses a run. */
   protected readonly mouseLook = new MouseLook({
     move: (dx, dy) => {
-      if (!this.onFoot.arms.wheelOpen) this.view.lookBy(dx, dy);
+      this.view.lookBy(dx, dy);
     },
     changed: () => {
       this.view.locked = this.mouseLook.on;
@@ -1062,7 +1064,7 @@ export abstract class EngineInput extends EngineRigs {
     const driving = this.seat.mode === "drive";
     if ((this.seat.mode !== "global" || this.view.flying) && (e.code.startsWith("Arrow") || e.code === SEAT_KEYS.flyUp || e.code === SEAT_KEYS.flyDown)) e.preventDefault();
     // Every Space keydown, repeats included: an unprevented repeat arms a focused HUD button and the release clicks it.
-    if (e.code === "Space" || (e.code === "Tab" && this.onFoot.armed())) e.preventDefault();
+    if (e.code === "Space" || (e.code === SEAT_KEYS.senses && this.showOpenWorld)) e.preventDefault();
     if (e.repeat) return;
     if (this.mapKey(e.code)) return;
     if (this.watchKey(e.code)) return;
@@ -1207,6 +1209,7 @@ export abstract class EngineInput extends EngineRigs {
   protected onBlur = (): void => {
     this.keys.clear();
     this.footResetHeld = -1;
+    this.senseHeld = -1;
   };
 
   /** The reset control at the wheel (R, D-pad ↓, the thumb pad's button) from press to release: a tap resets as it did, a hold puts the car back with its damage kept. */
@@ -1229,10 +1232,13 @@ export abstract class EngineInput extends EngineRigs {
     if (this.race.menuOpen) {
       this.mapTookMouse = false;
       this.showMap(false);
+      this.senseHeld = -1;
+      this.sensing(false);
       this.stepReset(false, false, wallDt);
       return;
     }
     this.mapPad(pad, wallDt);
+    this.stepSenses(wallDt);
     this.seat.detached = this.view.flying || this.onFoot.active;
     this.seat.boostLocked = this.minigameMode === MINIGAME_MODE.longJump;
     if (this.seat.sample(this.keys, pad)) this.emitHud();
@@ -1279,6 +1285,26 @@ export abstract class EngineInput extends EngineRigs {
   private readonly mapHold = new PadHold(PAD_BUTTON.up, MAP_HOLD_S);
   /** The mouse was the game's when the map came up: it goes back to it. */
   private mapTookMouse = false;
+
+  /** Seconds the senses' key has been held (-1: it is up). */
+  private senseHeld = -1;
+
+  /** The senses' key once a frame: held long enough the senses are up until it is let go; let go sooner it is a tap. */
+  private stepSenses(wallDt: number): void {
+    const isDown = this.showOpenWorld && !this.cityMap.isOpen && this.keys.has(SEAT_KEYS.senses);
+    if (isDown) this.senseHeld = Math.max(0, this.senseHeld) + wallDt;
+    else {
+      if (this.senseHeld >= 0 && this.senseHeld < SENSE_HOLD_S && this.playing) this.onFoot.arms.swap();
+      this.senseHeld = -1;
+    }
+    this.sensing(this.senseHeld >= SENSE_HOLD_S);
+  }
+
+  private sensing(on: boolean): void {
+    if (this.cityMap.isSensing === on) return;
+    this.cityMap.isSensing = on;
+    this.emitHud();
+  }
 
   /** The open world's full map up or away; nothing without a city. Call inside the user gesture: a mouse the game had is let go for the map. */
   showMap(up: boolean): void {

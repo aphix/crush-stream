@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useCityFrame } from "@/components/use-city-frame";
 import { useCoarsePointer } from "@/components/use-coarse-pointer";
 import { isLive, MARKER_KINDS, type CityMarker, type MarkerKind } from "@/game/hud/city-markers";
-import { cityPlan, onPlan } from "@/game/hud/city-plan";
+import { onPlan, type CityPlan } from "@/game/hud/city-plan";
 import { CITY_VIEW, compassPoint, viewRow, type CityHud, type CityPlayer } from "@/game/hud/city-view";
 import { cn } from "@/lib/utils";
 
@@ -80,9 +80,9 @@ function PlaceName({ marker }: { marker: CityMarker }) {
 }
 
 /** A place on the map, to point at for its name and to click to be led there. */
-function MapPlace({ marker, picked, named, onPoint, onPick }: { marker: CityMarker; picked: boolean; named: boolean; onPoint: (id: string | null) => void; onPick: (id: string) => void }) {
+function MapPlace({ plan, marker, picked, named, onPoint, onPick }: { plan: CityPlan; marker: CityMarker; picked: boolean; named: boolean; onPoint: (id: string | null) => void; onPick: (id: string) => void }) {
   return (
-    <span className={cn("absolute -translate-x-1/2 -translate-y-1/2", isLive(marker.kind) && "z-10", named && "z-20")} style={onPlan(marker.x, marker.z)}>
+    <span className={cn("absolute -translate-x-1/2 -translate-y-1/2", isLive(marker.kind) && "z-10", named && "z-20")} style={onPlan(plan, marker.mapX, marker.mapZ)}>
       <button
         type="button"
         aria-label={`${marker.name}: ${marker.note}`}
@@ -100,18 +100,18 @@ function MapPlace({ marker, picked, named, onPoint, onPick }: { marker: CityMark
 }
 
 /** The streets' names, each on its street at the map's edge. */
-function StreetNames() {
-  const { avenues, streets, west, north } = cityPlan();
+function StreetNames({ plan }: { plan: CityPlan }) {
+  const { avenues, streets, west, north } = plan;
   const name = "pointer-events-none absolute whitespace-nowrap text-[max(12px,0.8em)] leading-none text-fg/70";
   return (
     <>
       {avenues.map(({ name: street, at }) => (
-        <span key={street} className={cn(name, "-translate-x-1/2 pt-1 [writing-mode:vertical-rl]")} style={onPlan(at, north)}>
+        <span key={street} className={cn(name, "-translate-x-1/2 pt-1 [writing-mode:vertical-rl]")} style={onPlan(plan, at, north)}>
           {street}
         </span>
       ))}
       {streets.map(({ name: street, at }) => (
-        <span key={street} className={cn(name, "-translate-y-1/2 pl-[2.4em]")} style={onPlan(west, at)}>
+        <span key={street} className={cn(name, "-translate-y-1/2 pl-[2.4em]")} style={onPlan(plan, west, at)}>
           {street}
         </span>
       ))}
@@ -141,7 +141,7 @@ export function CityFullMap({ city, engine }: MapProps) {
       const turn = view[row + CITY_VIEW.turn]!;
       const arrow = arrows.current.get(actor);
       if (arrow) {
-        Object.assign(arrow.style, onPlan(view[row + CITY_VIEW.x]!, view[row + CITY_VIEW.z]!), { visibility: isKnown ? "" : "hidden" });
+        Object.assign(arrow.style, onPlan(city.plan, view[row + CITY_VIEW.x]!, view[row + CITY_VIEW.z]!), { visibility: isKnown ? "" : "hidden" });
         arrow.style.setProperty("--way", `${turn}rad`);
       }
       const heading = headings.current.get(actor);
@@ -149,7 +149,7 @@ export function CityFullMap({ city, engine }: MapProps) {
       if (heading && heading.textContent !== point) heading.textContent = point;
     }
   });
-  const { width, depth } = cityPlan();
+  const { width, depth } = city.plan;
   const pick = (id: string): void => engine.current?.pickMarker(id);
   const close = (): void => engine.current?.showMap(false);
   const named = pointed ?? city.selected;
@@ -167,10 +167,10 @@ export function CityFullMap({ city, engine }: MapProps) {
           <p className="shrink-0 text-xs text-fg/70 landscape:w-[var(--legend)]">{touch ? "Tap a place to be led there, again to stop." : "Click a place to be led there, again to stop. M or Esc closes."}</p>
         </div>
         <div className="relative w-[min(calc(100vw-var(--legend)-4rem),calc((100dvh-3rem)*var(--shape)),90rem)] shrink-0 self-start overflow-hidden rounded-lg text-[length:clamp(12px,0.7vw,20px)] portrait:w-[calc(100vw-2rem)]" style={{ aspectRatio: width / depth }}>
-          <CityDrawing />
-          <StreetNames />
+          <CityDrawing plan={city.plan} />
+          <StreetNames plan={city.plan} />
           {city.markers.map((marker) => (
-            <MapPlace key={marker.id} marker={marker} picked={marker.id === city.selected} named={marker.id === named} onPoint={setPointed} onPick={pick} />
+            <MapPlace key={marker.id} plan={city.plan} marker={marker} picked={marker.id === city.selected} named={marker.id === named} onPoint={setPointed} onPick={pick} />
           ))}
           <Players players={city.players} arrows={arrows} />
           <Button variant="ghost" className="absolute right-1 top-1 z-40 size-11 bg-surface/80 px-0" aria-label="Close the map" onClick={close}>

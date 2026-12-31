@@ -1,19 +1,20 @@
 import { PLAYER_ACTORS } from "../ai/civilians/civilian-constants.ts";
 import { clamp, wrapPi } from "../kernel/scalar.ts";
 import type { CityMarker } from "./city-markers.ts";
+import type { CityPlan } from "./city-plan.ts";
 import type { SpeedUnit } from "./speed-units.ts";
 
 /** A player in the city by his seat in the room (`actor`), which gives him his color. */
 export type CityPlayer = { actor: number; name: string };
 
-/** The open world as the compass, the maps and the senses show it: what does not move every frame. `players`: this machine's own first. `open`: the full map is up. */
-export type CityHud = { markers: readonly CityMarker[]; players: readonly CityPlayer[]; selected: string | null; open: boolean };
+/** The open world as the compass, the maps and the senses show it: what does not move every frame. `players`: this machine's own first. `open`: the full map is up. `sensing`: the senses are, or are still fading. `plan`: the drawing of the town, always the same one. */
+export type CityHud = { markers: readonly CityMarker[]; players: readonly CityPlayer[]; selected: string | null; open: boolean; sensing: boolean; plan: CityPlan };
 
 /** Colors for the eight seats of a room, told apart on the map's dark ground: a car's own paint may be black, or another's too. */
 export const PLAYER_COLORS = ["#f2f1ec", "#4cb8ff", "#ff7a45", "#6fe39a", "#e86fd8", "#f2c14e", "#b69cff", "#5fe0d8"] as const;
 
-/** What moves every frame, as numbers: the camera's bearing, then a row a player. A bearing is in radians, 0 north, clockwise. */
-export const CITY_VIEW = { bearing: 0, players: 1, stride: 4, x: 0, z: 1, turn: 2, known: 3 } as const;
+/** What moves every frame, as numbers: the camera's bearing, how far the senses are up (0 to 1), then a row a player. A bearing is in radians, 0 north, clockwise. */
+export const CITY_VIEW = { bearing: 0, sense: 1, players: 2, stride: 4, x: 0, z: 1, turn: 2, known: 3 } as const;
 export const CITY_VIEW_FLOATS = CITY_VIEW.players + PLAYER_ACTORS * CITY_VIEW.stride;
 
 /** Where the row of player `actor` begins in the view. */

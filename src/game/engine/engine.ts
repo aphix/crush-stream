@@ -149,6 +149,7 @@ import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { backFrontages, homeFrontages } from "../world/openworld/openworld-facade-solids.ts";
 import type { ChaseHud, CrashHudState, FootHud, LookAtHud } from "../hud/hud-store.ts";
+import { drawCity } from "../hud/city-plan.ts";
 import type { CityHud } from "../hud/city-view.ts";
 import { CityMap } from "./engine-openworld-map.ts";
 import type { CrowdLink } from "../net/net-ports.ts";
@@ -199,7 +200,7 @@ import { reliefForTier } from "../present/surface-relief.ts";
 import { EngineGarage } from "./engine-garage.ts";
 import { detTan } from "../kernel/det-tan-core.js";
 import { detAtan2, detSin, detCos } from "../kernel/physics-core.js";
-import { wrapPi } from "../kernel/scalar.ts";
+import { once, wrapPi } from "../kernel/scalar.ts";
 import { DEAD_PUFF_S, LIMP_PUFF_S, PHONE_WHEEL_PUFFS, SHOT_SPARK_IMPULSE, SMOKE_PUFF_HZ, SPARK_MIN_IMPULSE } from "./constants.ts";
 import { FRAME_HZ, MAX_TETHERS } from "../kernel/constants.ts";
 import { firstMassContact } from "./car-contact-scan.ts";
@@ -817,7 +818,9 @@ export class CrashEngine extends EngineGarage {
     this.podium = this.makePodium();
     this.weatherArt = new EngineWeather({ scene: this.scene, stage: this.stage, camera: this.camera, view: this.quality.view, gpu: this.webgpu !== null, placed: () => (this.race.active ? this.race.props : NO_PROPS), queueWarm: () => this.queueWarm(), thunder: (distance) => void (this.audioOn && this.audio.thunder(distance)), followPosts: (told) => this.race.followPosts(told), reduceMotion: () => this.clock.reduceMotion });
     this.openWorld = this.makeOpenWorld();
+    const lots = layOutLots();
     this.cityMap = new CityMap({
+      plan: once(() => drawCity(lots)),
       crowd: () => (this.showOpenWorld ? this.openWorld.city : null),
       camera: this.camera,
       self: () => this.ownCar(),
@@ -881,7 +884,7 @@ export class CrashEngine extends EngineGarage {
       wallBetween: (ax, ay, az, bx, by, bz) => this.openWorld.wallBetween(ax, ay, az, bx, by, bz),
       sendAct: (kind, arg, eye, dir, name) => this.net.sendAct(kind, arg, eye, dir, name),
     });
-    this.startOpenWorld(buildOpenWorldMap(layOutLots()));
+    this.startOpenWorld(buildOpenWorldMap(lots));
 
     this.resize();
     this.cacheCanvasRect();
@@ -903,7 +906,6 @@ export class CrashEngine extends EngineGarage {
     canvas.addEventListener("pointerup", this.onArmsUp);
     canvas.addEventListener("pointercancel", this.onArmsUp);
     canvas.addEventListener("contextmenu", this.onArmsMenu);
-    canvas.addEventListener("pointermove", this.onArmsMove);
     try {
       // Applies the page's `#` as this first reset, so the first run already uses it.
       this.attachShare();
@@ -1621,6 +1623,11 @@ export class CrashEngine extends EngineGarage {
     return this.cityMap.view();
   }
 
+  /** The camera's projection times its view this frame, column by column, for the senses. */
+  cityClip(): ArrayLike<number> {
+    return this.cityMap.clipNow();
+  }
+
   /** The place the compass and the maps lead the player to: the marker `id`, or none (also when it was the one already). */
   pickMarker(id: string | null): void {
     this.cityMap.select(id);
@@ -1968,7 +1975,6 @@ export class CrashEngine extends EngineGarage {
     this.canvas.removeEventListener("pointerup", this.onArmsUp);
     this.canvas.removeEventListener("pointercancel", this.onArmsUp);
     this.canvas.removeEventListener("contextmenu", this.onArmsMenu);
-    this.canvas.removeEventListener("pointermove", this.onArmsMove);
     this.resizeObs.disconnect();
     for (const car of this.cars) car.dispose();
     this.podium.dispose();
@@ -2063,10 +2069,6 @@ export class CrashEngine extends EngineGarage {
   private aimedAt = -Infinity;
   private readonly onArmsMenu = (e: Event): void => {
     if (this.onFoot.armed()) e.preventDefault();
-  };
-  /** Mouse travel picks a spoke while the weapon wheel is open; the pointer is locked or free, `movementX` is the same. */
-  private readonly onArmsMove = (e: PointerEvent): void => {
-    this.onFoot.arms.wheelMove(e.movementX, e.movementY);
   };
 
   /** The canvas's place on the page as of its last resize (`cacheCanvasRect`), so a shot and the gun's pose read no layout. */
@@ -2706,6 +2708,7 @@ export class CrashEngine extends EngineGarage {
     this.openWorld.frame(wallDt);
     this.hearRadio(wallDt);
     this.cityMap.frame(wallDt);
+    this.cine.post.senses = this.cityMap.sense;
     if (this.showGarage) this.garage?.frame(wallDt);
     if (this.showLastTen) this.moments.note(this.elapsedWall, this.readMoment);
     this.poseThings(wallDt);

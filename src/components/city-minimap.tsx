@@ -4,7 +4,7 @@ import type { HudProps } from "@/components/hud";
 import { MarkerIcon, PlayerArrow } from "@/components/marker-icon";
 import { useCityFrame } from "@/components/use-city-frame";
 import { isLive, type CityMarker } from "@/game/hud/city-markers";
-import { cityPlan, onPlan } from "@/game/hud/city-plan";
+import { onPlan } from "@/game/hud/city-plan";
 import { bearingOf, CITY_VIEW, MINIMAP, minimapSpot, viewRow, type CityHud } from "@/game/hud/city-view";
 import { cn } from "@/lib/utils";
 
@@ -38,7 +38,7 @@ export function CityMinimap({ city, engine, className }: { city: CityHud; engine
   const keepAs = (key: string) => (item: HTMLElement | null) => void (item ? items.current.set(key, item) : items.current.delete(key));
   const isKept = ({ id, kind }: CityMarker): boolean => id === city.selected || isLive(kind);
   const kept = city.markers.filter(isKept);
-  const { west, north, width, depth } = cityPlan();
+  const { west, north, width, depth } = city.plan;
   useCityFrame(engine, (view) => {
     const own = viewRow(city.players[0]?.actor ?? 0);
     const x = view[own + CITY_VIEW.x]!;
@@ -46,7 +46,7 @@ export function CityMinimap({ city, engine, className }: { city: CityHud; engine
     if (sheet.current) sheet.current.style.transform = `translate(${((west - x) / width) * 100}%, ${((north - z) / depth) * 100}%)`;
     for (const marker of kept) {
       const item = items.current.get(marker.id);
-      if (item) place(item, marker.x - x, marker.z - z);
+      if (item) place(item, marker.mapX - x, marker.mapZ - z);
     }
     for (const { actor } of city.players) {
       const item = items.current.get(`player:${actor}`);
@@ -68,10 +68,10 @@ export function CityMinimap({ city, engine, className }: { city: CityHud; engine
     >
       <div className="relative size-full text-[length:clamp(11px,0.3vw+7px,15px)]">
         <div ref={sheet} className="absolute left-1/2 top-1/2 origin-top-left opacity-90 will-change-transform" style={{ width: `${(width / MINIMAP.across) * 100}%`, aspectRatio: width / depth }}>
-          <CityDrawing />
+          <CityDrawing plan={city.plan} />
           {city.markers.map((marker) =>
             isKept(marker) ? null : (
-              <span key={marker.id} className={cn("absolute -translate-x-1/2 -translate-y-1/2", marker.open ? undefined : "opacity-45")} style={onPlan(marker.x, marker.z)}>
+              <span key={marker.id} className={cn("absolute -translate-x-1/2 -translate-y-1/2", marker.open ? undefined : "opacity-45")} style={onPlan(city.plan, marker.mapX, marker.mapZ)}>
                 <MarkerIcon kind={marker.kind} />
               </span>
             ),
