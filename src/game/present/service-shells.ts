@@ -461,7 +461,7 @@ export class RollerDoor {
 
 const shownToCamera = (part: THREE.Object3D): void => part.layers.enable(0);
 
-type Shelled = Pick<DeformableCar, "group" | "crashed" | "deform"> & Partial<Pick<DeformableCar, "sirenLamps" | "litSiren" | "paintRoughness" | "wornBody" | "cage">>;
+type Shelled = Pick<DeformableCar, "group" | "crashed" | "deform"> & Partial<Pick<DeformableCar, "sirenLamps" | "litSiren" | "paintRoughness" | "hungBody" | "cage">>;
 
 /** The body drawn of `pieces` as what stands on it and walks into it meets it; made before `painted` takes them apart. */
 type Solid = { solids: Int32Array[]; top: number; reach: number };
@@ -519,7 +519,7 @@ export class ServiceShells {
     const others = [busBody(), truckBody(), sweeperBody(), iceCreamBody(), towBody()];
     const solids = [...others.map((pieces) => solidOf(pieces)), rescueSolid];
     const bodies = [...others.map(painted), ambulance.geometry];
-    this.hung = bodies.map((body, service) => ({ ...solids[service]!, position: body.getAttribute("position").array, at: null, version: 0 }));
+    this.hung = bodies.map((body, service) => ({ ...solids[service]!, position: body.getAttribute("position").array, version: 0 }));
     this.shells = bodies.map((body, service) => {
       const { panels, trim } = halvesOf(body);
       const shell = new THREE.Mesh(panels, makePaintMaterial(0xffffff, CAR_STYLES.pickup.paintFinish));
@@ -633,8 +633,8 @@ export class ServiceShells {
   private wear(service: number, car: Shelled | null): void {
     const was = this.wornBy[service]!;
     if (was === car) return;
-    if (was !== null && was.wornBody === this.hung[service]) was.wornBody = null;
-    if (car !== null) car.wornBody = this.hung[service]!;
+    if (was !== null && was.hungBody === this.hung[service]) was.hungBody = null;
+    if (car !== null) car.hungBody = this.hung[service]!;
     this.wornBy[service] = car;
   }
 

@@ -48,24 +48,21 @@ export class HungProxies {
   }
 
   isShown(i: number, k: number): boolean {
-    return this.fits[i]?.solids[k]?.collider?.isEnabled() === true;
+    return (this.fits[i]?.solids[k]?.collider ?? null) !== null;
   }
 
   /** Car `i`'s solid `k` into the world, on the proxy's body. */
   show(i: number, k: number, body: RigidBody): void {
     const solid = this.fits[i]!.solids[k]!;
-    if (solid.collider !== null) {
-      solid.collider.setEnabled(true);
-      return;
-    }
     const shape = this.R!.ColliderDesc.convexHull(solid.points);
     // Crushed flat: nothing left to stand on.
     if (shape === null) return;
     solid.collider = this.world!.createCollider(shape.setCollisionGroups(carGroups(i)), body);
   }
 
+  /** Out of the world for good, not switched off: one switched off on a body that is itself out of the world is met by nothing once both are back. */
   hide(i: number, k: number): void {
-    this.fits[i]?.solids[k]!.collider?.setEnabled(false);
+    this.forget(this.fits[i]!.solids[k]!);
   }
 
   /** All of car `i`'s out of the world, its shapes kept. */
@@ -76,8 +73,13 @@ export class HungProxies {
   }
 
   private clear(i: number): void {
-    for (const { collider } of this.fits[i]!.solids) if (collider !== null) this.world!.removeCollider(collider, false);
+    this.hideAll(i);
     this.fits[i] = null;
+  }
+
+  private forget(solid: Solid): void {
+    if (solid.collider !== null) this.world!.removeCollider(solid.collider, false);
+    solid.collider = null;
   }
 
   /** Solid `k` where its drawn vertices are; one that moved is built again when it is next shown. */
@@ -91,8 +93,7 @@ export class HungProxies {
     for (let c = 0; c < corners.length; c++) {
       const from = corners[c]! * 3;
       let [x, y, z] = [of.position[from]!, of.position[from + 1]!, of.position[from + 2]!];
-      if (of.at !== null) [x, y, z] = [x + of.at.x, y + of.at.y, z + of.at.z];
-      else if (lift !== null) ({ x, y, z } = _corner.set(x, y, z).sub(lift.position).applyQuaternion(_turn));
+      if (lift !== null) ({ x, y, z } = _corner.set(x, y, z).sub(lift.position).applyQuaternion(_turn));
       const o = c * 3;
       moved ||= Math.fround(x) !== points[o] || Math.fround(y) !== points[o + 1] || Math.fround(z) !== points[o + 2];
       points[o] = x;
@@ -106,8 +107,6 @@ export class HungProxies {
     let radius = 0;
     for (let o = 0; o < points.length; o += 3) radius = Math.max(radius, hypot3(points[o]! - _at.x, points[o + 1]! - _at.y, points[o + 2]! - _at.z));
     balls.set([_at.x, _at.y, _at.z, radius], k * BALL_FLOATS);
-    const { collider } = solids[k]!;
-    if (collider !== null) this.world!.removeCollider(collider, false);
-    solids[k]!.collider = null;
+    this.forget(solids[k]!);
   }
 }

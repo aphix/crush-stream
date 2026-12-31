@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "../kernel/rapier-node.test-util.ts";
 import { launch, makeCar, runWall } from "../contact/crash-scenarios.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
-import { DeformableCar } from "../vehicle/car.ts";
+import type { DeformableCar } from "../vehicle/car.ts";
 import { driverLook } from "./driver-look.ts";
 import type { RagdollSystem } from "./engine-ragdoll.ts";
 import { WALKER_SLOT } from "./ragdoll-pool.ts";
@@ -14,8 +14,8 @@ const FRAME = 1 / FRAME_HZ;
 const BALL = 0.05;
 /** Beside the tank, clear of it. */
 const SIDE_M = 2.5;
-/** Beside a car's door, so near that its light bar is within his reach. */
-const BESIDE_THE_BAR_M = 1.3;
+/** Out of every car's reach. */
+const FAR_OFF_M = -40;
 const NOBODY = Int32Array.of(-1, -1, -1, -1, -1);
 const TRUCK = Int32Array.of(-1, 0, -1, -1, -1);
 
@@ -32,24 +32,24 @@ describe("given a car with the rubbish truck's body on it and somebody standing 
     system.dispose();
   });
 
-  /** `car` as the services dress it (`wears`), a man beside it, `by` m along it from its middle and `out` m to its side: what nobody is near is not in the dummies' world. */
-  function stands(car: DeformableCar, wears: Int32Array, by = -1.5, out = SIDE_M): void {
+  /** `car` as the services dress it (`wears`), a man beside its bed: what nobody is near is not in the dummies' world. */
+  function stands(car: DeformableCar, wears: Int32Array): void {
     shells.update([car], wears);
     car.group.updateMatrixWorld(true);
-    const beside = car.group.localToWorld(new THREE.Vector3(out, 0, by)).setY(0);
+    const beside = car.group.localToWorld(new THREE.Vector3(SIDE_M, 0, -1.5)).setY(0);
     system.stopWalker();
     system.startWalker(beside, 0, { cop: false, look: driverLook(0, 0) });
     for (let f = 0; f < 5; f++) system.update(FRAME, [car], true, true, null);
   }
 
-  /** From `from` toward `to` (car frame): how far a ball goes in the dummies' world, and how far it is to `body` as drawn; Infinity where nothing is met. */
-  function met(car: DeformableCar, from: THREE.Vector3, to: THREE.Vector3, body: THREE.Object3D = shells["shells"][1]!): { solid: number; drawn: number } {
+  /** From `from` toward `to` (car frame): how far a ball goes in the dummies' world, and how far it is to the body as drawn; Infinity where nothing is met. */
+  function met(car: DeformableCar, from: THREE.Vector3, to: THREE.Vector3): { solid: number; drawn: number } {
     const [a, b] = [from, to].map((point) => car.group.localToWorld(point.clone()));
     const way = b!.clone().sub(a!);
     const length = way.length();
     way.normalize();
     const clear = system.sightClear(a!.x, a!.y, a!.z, way.x, way.y, way.z, length, BALL);
-    const hit = new THREE.Raycaster(a, way, 0, length).intersectObject(body, true)[0];
+    const hit = new THREE.Raycaster(a, way, 0, length).intersectObject(shells["shells"][1]!, true)[0];
     return { solid: clear < length ? clear + BALL : Infinity, drawn: hit?.distance ?? Infinity };
   }
 
@@ -84,12 +84,8 @@ describe("given a car with the rubbish truck's body on it and somebody standing 
       const { x, y, z } = bodies[part]!.translation();
       return new THREE.Vector3(x, y, z);
     };
-    const heights: string[] = [];
-    for (let f = 0; f < FRAME_HZ; f++) {
-      system.update(FRAME, [car], true, true, null);
-      if (f % 6 === 0) heights.push(at(0).y.toFixed(2));
-    }
-    expect(system.walker.state, `control: he stands up there (tank ${[...tank.min.toArray(), ...tank.max.toArray()].map((v) => v.toFixed(2)).join()}; from ${on.toArray().map((v) => v.toFixed(2)).join()}; his torso's height ${heights.join()})`).toBe("stand");
+    for (let f = 0; f < FRAME_HZ; f++) system.update(FRAME, [car], true, true, null);
+    expect(system.walker.state, "control: he stands up there").toBe("stand");
     const from = at(0).x;
     let stood = true;
     let deepest = 0;
@@ -124,23 +120,19 @@ describe("given a car with the rubbish truck's body on it and somebody standing 
     expect(Math.max(creeps.deepest, drives.deepest, tips.deepest), `his middle in the tank (m): creeping ${creeps.deepest.toFixed(2)}, driving ${drives.deepest.toFixed(2)}, tipping ${tips.deepest.toFixed(2)}`).toBeLessThan(0.1);
   });
 
-  it("when a cruiser's light bar is torn off, then nothing is met where it was; on the roof, and back on it once the car stands there anew, it is solid where it is drawn", () => {
-    const car = new DeformableCar({ name: "Cruiser", body: 0xf4f4f2, accent: 0x222222 }, new THREE.Scene(), null, "police");
-    const bar = car["lightBar"]!;
-    const { x, y, z } = car["lightBarOrigin"];
-    // Down on it, a little off its middle, where nothing sticks out.
-    const down = (): { solid: number; drawn: number } => met(car, new THREE.Vector3(x + 0.3, y + 1, z), new THREE.Vector3(x + 0.3, y, z), bar);
-    const besideIt = (): void => stands(car, NOBODY, z, x + BESIDE_THE_BAR_M);
-    besideIt();
-    const on = down();
-    expect(on.drawn, "control: the bar is drawn there").toBeLessThan(1);
-    expect(on.solid, "on the roof").toBeCloseTo(on.drawn, 1);
-    car["detachPart"](car["lightBarPart"]!, 0);
-    besideIt();
-    expect(down().solid, "torn off").toBeGreaterThan(on.solid + 0.05);
-    car.spawnFacing(0, 0, 0, 0);
-    besideIt();
-    expect(down().solid, "back on").toBeCloseTo(on.solid, 2);
+  it("when he goes away, the truck drives off and both come together again somewhere else, then the tank is solid there too", () => {
+    const car = makeCar();
+    const [over, across] = [new THREE.Vector3(SIDE_M, 1.8, -1.5), new THREE.Vector3(-SIDE_M, 1.8, -1.5)];
+    stands(car, TRUCK);
+    const first = met(car, over, across);
+    expect(first.solid, "at first").toBeCloseTo(first.drawn, 1);
+    system.stopWalker();
+    system.startWalker(new THREE.Vector3(FAR_OFF_M, 0, 0), 0, { cop: false, look: driverLook(0, 0) });
+    for (let f = 0; f < 5; f++) system.update(FRAME, [car], true, true, null);
+    expect(system["proxies"]["on"][0], "control: with nobody near, the truck is not in the dummies' world").toBe(0);
+    launch(car, 10, 5, 1, 0, 0);
+    stands(car, TRUCK);
+    expect(met(car, over, across).solid, "back").toBeCloseTo(first.drawn, 1);
   });
 
   it("when the car is crushed from behind and the body bends with it, then the tank is solid where it is now drawn, not where it was", () => {

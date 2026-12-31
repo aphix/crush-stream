@@ -156,7 +156,7 @@ gait reached 1.3 / 2.5 m/s, so his root is driven the way a character controller
   lift carries the torso. It takes 2.3 s from the stomach and 3 s from the back after the second's lie, and then the root is seeded where he stands (`enterStand`): he runs at 3.15 m/s within 0.6 s of standing.
 - **Cost.** Rapier steps 1/480 s inside the ragdoll system's own world (inline, never the worker's, in every scene, so the pad and keys reach the motors the frame they are read). Measured on the node probe,
   60 Hz frames: 0.034 ms a Rapier step and 0.28 ms a frame with the walker out, against 0.039 and 0.34 ms before; the gait and root cost under 0.01 ms a frame. A car near him is a kinematic proxy of its cage there, with what is hung on it
-  as drawn (`DeformableCar.hungBody`: a bus's, a rubbish truck's or an ice cream truck's body, a cruiser's light bar while it is on; `present/hung-proxies.ts` holds the convex solids `present/piece-solids.ts` reads from the
+  as drawn (`DeformableCar.hungBody`: a bus's, a rubbish truck's or an ice cream truck's body; `present/hung-proxies.ts` holds the convex solids `present/piece-solids.ts` reads from the
   very pieces it is drawn of, so a new vehicle needs no second shape): he stands on it, walks into it, and thrown bodies, knocked props and the camera's sight meet it; other cars meet the plain car under it, so a
   car that runs him down is the same one the sim moves (`ragdoll-walker-car.test.ts` drives a car through him and holds its sim state bit for bit against the same drive without him).
 
