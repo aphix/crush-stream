@@ -5,12 +5,15 @@ import { NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HO
 import { holderOf, tellerOf } from "../ai/civilians/civilian-roles.ts";
 import type { CityState } from "../ai/civilians/civilian-state.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import type { CrowdWalkers } from "../ai/civilians/crowd-walkers.ts";
 import { carStandsAt } from "../ai/civilians/society-cars.ts";
 import { detAtan2, hypot2 } from "../kernel/physics-core.js";
+import type { BodyFrame } from "../net/body-codec.ts";
 import { MOVED_POSE } from "../net/moved-props.ts";
 import { KERB_SEAT, kerbSeatOf } from "../world/openworld/kerb-seat.ts";
 import { residentSpotAt, type ParkingSpots } from "../world/openworld/openworld-parking.ts";
 import { rightX, rightZ } from "../world/openworld/openworld-roads.ts";
+import { ChairErrand } from "./chair-errand.ts";
 
 /** The lawn chair among the course's things. */
 export type ChairPorts = {
@@ -34,6 +37,8 @@ type StreetPorts = {
   isSeen(x: number, z: number): boolean;
   /** Parking space `spot` is kept for resident `resident` from now on (-1: none is); false while another car has it. */
   saveSpace(spot: number, resident: number): boolean;
+  /** Resident `resident`'s car waits short of the space it goes to from now on (-1: nobody's does). */
+  holdCar(resident: number): void;
 };
 
 const WANTED = { nowhere: 0, space: 1, kerb: 2 } as const;
@@ -43,6 +48,10 @@ const ASTRAY_M = 1;
 const UPRIGHT = 0.8;
 /** It is put back this long after it was found so. */
 const PUT_BACK_TICKS = TICKS_PER_GAME_HOUR / 2;
+/** One that lies within this (m) of where he put it in his space is in his way there. */
+const IN_THE_WAY_M = 2;
+/** After a hitch he goes on no farther than he would in this long (s). */
+const LONGEST_STEP_S = 0.1;
 /** No chair is put where a car's middle is nearer (m). */
 const CAR_ROOM_M = 2.6;
 
@@ -51,7 +60,7 @@ const upOf = (pose: Float32Array): number => 1 - 2 * (pose[3]! * pose[3]! + pose
 
 /**
  * Whoever guards his parking spot (the story `frank`). `step`, on the machine that has the city: his lawn chair stands at the kerb before his door while he guards the spot and while his car is home, or on its way there, and else in his space.
- * It is put anywhere only while nobody could see it go or come; a chair somebody has moved is put back after a while.
+ * It is put anywhere only while nobody could see it go or come; a chair somebody has moved is put back after a while. Whoever has his space in view when he is home sees him fetch it himself (`ChairErrand`), and his car waits short of the space that long.
  */
 export class SavedSpot {
   private readonly crowd: { readonly state: CityState };
@@ -59,8 +68,10 @@ export class SavedSpot {
   private readonly spots: ParkingSpots;
   private readonly street: StreetPorts;
   private readonly role: number;
+  private readonly errand: ChairErrand;
   private readonly pose = new Float32Array(MOVED_POSE);
   private nextLook = 0;
+  private seconds = 0;
   /** Where it was put, and for whom and what. */
   private x = 0;
   private z = 0;
@@ -69,16 +80,26 @@ export class SavedSpot {
   /** Since when it is not as it was left; 0 while it is. */
   private strayedTick = 0;
 
-  constructor(crowd: { readonly state: CityState }, ports: ChairPorts, spots: ParkingSpots, street: StreetPorts) {
+  constructor(crowd: ConstructorParameters<typeof ChairErrand>[0], ports: ChairPorts, spots: ParkingSpots, street: StreetPorts) {
     this.crowd = crowd;
     this.ports = ports;
     this.spots = spots;
     this.street = street;
+    this.errand = new ChairErrand(crowd, {
+      isThere: () => this.isInSpace(),
+      take: () => ports.takeAway(ports.index),
+      setUp: () => this.put(this.owner, WANTED.kerb, true),
+      drop: (x, z) => ports.stand(ports.index, x, z, 0),
+    });
     this.role = crowd.state.stories.findIndex(({ member }) => member.key === PARKING_STORY);
   }
 
   step(now: number): void {
-    if (now < this.nextLook || this.ports.index < 0 || this.role < 0) return;
+    const dt = Math.max(0, Math.min(LONGEST_STEP_S, now - this.seconds));
+    this.seconds = now;
+    if (this.ports.index < 0 || this.role < 0) return;
+    this.errand.step(dt);
+    if (now < this.nextLook) return;
     this.nextLook = now + LOOK_EVERY_S;
     this.look(tickAt(now));
   }
@@ -110,9 +131,11 @@ export class SavedSpot {
     const owner = holderOf(crowd.state, this.role);
     const wanted = owner === NO_PLACE ? WANTED.nowhere : this.wantedBy(owner, tick);
     const isSaved = this.street.saveSpace(wanted === WANTED.space ? this.spaceOf(owner) : -1, owner);
-    if (ports.isHeld(index)) return;
     // Laid with the course, it has stood nowhere anybody knows it from.
     const isNew = !ports.isOff(index);
+    const isInHisWay = !isNew && wanted === WANTED.kerb && this.wanted === WANTED.space && owner === this.owner && this.isInSpace() && this.isInView();
+    this.street.holdCar(isInHisWay && this.isFetching(owner, tick) ? owner : -1);
+    if (isInHisWay || this.errand.isOut || ports.isHeld(index)) return;
     if (wanted === WANTED.nowhere) {
       if (!ports.isTakenAway(index) && (isNew || !this.isInView())) ports.takeAway(index);
       this.wanted = wanted;
@@ -122,6 +145,37 @@ export class SavedSpot {
     if (wanted === WANTED.space && !isSaved) return;
     if (!isNew && !ports.isTakenAway(index) && this.isInView()) return;
     this.put(owner, wanted, isNew);
+  }
+
+  /** Whoever is out for the chair and right at it or at its spot, -1 for nobody. */
+  get atChair(): number {
+    return this.errand.atChair;
+  }
+
+  /** He is a body the others step round while he fetches it. */
+  feed(walkers: CrowdWalkers): void {
+    this.errand.feed(walkers);
+  }
+
+  /** The same, for the guests. */
+  writePoses(out: BodyFrame, poses: CrowdPoses): void {
+    this.errand.writePoses(out, poses);
+  }
+
+  /** Whether it is where he put it in his space, or not far from there. */
+  private isInSpace(): boolean {
+    const { pose, ports } = this;
+    return !ports.isTakenAway(ports.index) && !ports.isHeld(ports.index) && ports.lies(ports.index, pose) && hypot2(pose[0]! - this.x, pose[2]! - this.z) <= IN_THE_WAY_M;
+  }
+
+  /** Whether he is out for the chair in his space, sets out for it now, or will once he is home from the drive he is on. */
+  private isFetching(owner: number, tick: number): boolean {
+    const { ints, map } = this.crowd.state;
+    const base = owner * RESIDENT_INT_STRIDE;
+    const home = ints[base + RESIDENT_INT.home]!;
+    const seat = kerbSeatOf(map, home);
+    if (this.errand.isOut || this.errand.isShaken || this.errand.start(owner, this.pose[0]!, this.pose[2]!, seat[KERB_SEAT.x]!, seat[KERB_SEAT.z]!)) return true;
+    return carStandsAt(this.crowd.state, owner, tick) === NO_PLACE || (ints[base + RESIDENT_INT.place] === home && ints[base + RESIDENT_INT.arriveTick]! > tick);
   }
 
   /** Whether `guard`, he or whoever does it alone for the first time, guards the spot now, or is on his way to. */
@@ -144,6 +198,7 @@ export class SavedSpot {
     return residentSpotAt(this.spots, doorX, doorZ, owner);
   }
 
+  /** `isNew`: whoever looks on may see it come. */
   private put(owner: number, wanted: number, isNew: boolean): void {
     const { ports, crowd, spots } = this;
     const { map, ints } = crowd.state;

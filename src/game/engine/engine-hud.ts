@@ -116,6 +116,7 @@ export abstract class EngineHud extends EngineWarm {
       openworld: this.showOpenWorld,
       pendingScene: this.sceneFade.pending,
       inRoom: this.net.inRoom,
+      isGuest: this.net.client,
       doors: {
         side: this.doorRig.side,
         kph: this.doorRig.kph,

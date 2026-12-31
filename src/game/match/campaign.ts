@@ -1,7 +1,14 @@
-import type { CampaignRow, CampaignSnapshot, Entrant, RaceResultRow } from "./types.ts";
+import type { WeatherChoice } from "../world/openworld/weather.ts";
+import type { CampaignRow, CampaignSnapshot, CourseWeathers, Entrant, RaceResultRow } from "./types.ts";
 
 /** Points for 1st … 8th; 9th on scores nothing. */
 export const CAMPAIGN_POINTS: readonly number[] = [10, 8, 6, 5, 4, 3, 2, 1];
+
+/** `weathers` with course `id` on `choice`; `auto` leaves it the campaign's. */
+export function withCourseWeather(weathers: CourseWeathers, id: string, choice: WeatherChoice): CourseWeathers {
+  if (choice !== "auto") return { ...weathers, [id]: choice };
+  return Object.fromEntries(Object.entries(weathers).filter(([course]) => course !== id));
+}
 
 /**
  * A playlist of courses raced in order with one field. Every classified car scores by its final

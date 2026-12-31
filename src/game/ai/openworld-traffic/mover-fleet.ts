@@ -61,6 +61,9 @@ const SAME_PLACE_M = 3;
 const NO_COLOUR = -1;
 /** No resident: the car is nobody's. */
 const NO_RESIDENT = -1;
+/** A car that waits before its space stands this far (m of its way) short of its middle, in its lane yet, and brakes over this many metres for each (m/s)² it goes. */
+const STOP_SHORT_M = 8.5;
+const METRES_PER_SPEED2 = 0.1;
 /** Spaces tried when picking where a car goes: the whole list, from a seeded start. */
 const SEED_STEP = 97;
 /** What nearly every trip needs (s) for `metres` of way. */
@@ -103,6 +106,8 @@ export class MoverFleet {
   temperOf: ((resident: number) => number) | null = null;
   /** The longest time (s) anybody of the city has for a drive about town now; null: nobody of the city drives. */
   spareTime: (() => number) | null = null;
+  /** The resident whose car stops short of the space it goes to and waits there, -1: nobody's. */
+  haltsFor = NO_RESIDENT;
   /** `spareTime` in this pass, asked once: -1 until a car wants to know, 0 once one has set out, for who drives it is known only after the pass. */
   private spare = -1;
   private readonly context: TrafficContext;
@@ -286,6 +291,10 @@ export class MoverFleet {
     const swing = this.driver.exit.isSwinging(id) ? this.driver.swingOut(snaps[id]!, this.classes[slot]!, snaps, pushes) : null;
     if (swing !== null && getsAway) return this.getaway.dash(slot, snaps[id]!, snaps, swing, dt);
     if (swing !== null) return this.wheels.mode[slot] === WHEEL.stop ? this.wheels.braked(swing) : swing;
+    if (!getsAway && this.stopsShort(slot)) {
+      this.driver.back.forget(id);
+      return FOOT_DOWN;
+    }
     const from = scared ? this.wheels.from[slot]! : this.fleeing[slot] === 1 ? snaps[this.chaser[slot]!]! : null;
     // A car somebody else drives does not wait in traffic: what it stood for him counts for no turning back later.
     if (handle.driver !== null) this.driver.back.forget(id);
@@ -542,6 +551,19 @@ export class MoverFleet {
     const slot = id - this.first;
     if (slot < 0 || slot >= this.size) return false;
     return this.state[slot] === MOVER.parked ? !this.dragged(slot) : this.isLeft(id) && this.leftEmpty[slot] === 1;
+  }
+
+  /** Whether slot `slot`'s car may not go into its space yet (`haltsFor`). */
+  private isHalted(slot: number): boolean {
+    return this.haltsFor !== NO_RESIDENT && this.resident[slot] === this.haltsFor;
+  }
+
+  /** Whether slot `slot`'s car stands, or brakes, before the space it goes to (`haltsFor`). */
+  private stopsShort(slot: number): boolean {
+    const id = this.first + slot;
+    if (!this.isHalted(slot)) return false;
+    const { vx, vz } = this.context.snaps[id]!;
+    return this.driver.remaining(id, this.routes[slot]!) <= STOP_SHORT_M + (vx * vx + vz * vz) * METRES_PER_SPEED2;
   }
 
   /** Whether pool car `id` waits in the street with its own driver at the wheel, whom no police car is after. */
@@ -970,7 +992,7 @@ export class MoverFleet {
     else if (this.driver.pass.heldByTurn(id)) this.rerouteFrom(slot, this.spot[slot]!, true);
     // The swing into its space is laid for whoever stands behind that one now, not for who did when it set off, until it looks into it.
     if (this.driver.remaining(id, this.routes[slot]!) > PARK_LOOK) this.planner.layPullIn(this.routes[slot]!, this.spot[slot]!, carBehind(this.context, this.spot[slot]!, id));
-    if (this.seconds > this.dueAt[slot]! && !this.context.ports.roped(id) && this.unseenAndFar(slot, car) && !spotBlocked(this.context, this.spot[slot]!, id)) this.standInSpace(slot);
+    if (this.seconds > this.dueAt[slot]! && !this.isHalted(slot) && !this.context.ports.roped(id) && this.unseenAndFar(slot, car) && spotUnseen(this.context, this.spot[slot]!, id)) this.standInSpace(slot);
     // Whoever else drives it is on no route: how near its end the traffic's driver last was says nothing of where the car is now.
     else if (this.handles[slot]!.driver !== null || !this.driver.arrived(id, this.routes[slot]!, speed)) return;
     else if (this.offSpace(slot, this.spot[slot]!)) {

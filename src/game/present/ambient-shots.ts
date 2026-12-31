@@ -11,6 +11,7 @@ export const SHOT_VARIANTS = 3;
 /** A bark's length (s), and the fade (s) that ends it before it can click. */
 const BARK_S = 0.22;
 const BARK_FADE_S = 0.02;
+const BARK_SEED = 401;
 /** A one-shot's peak before the bed scales it. */
 const SHOT_PEAK = 0.5;
 
@@ -76,20 +77,31 @@ function siren(variant: number, rng: Rng): Float32Array {
   return withReverb(filtered(out, Biquad.low(3000, SHOT_RATE)), SHOT_RATE, 1.5, 0.4);
 }
 
+/** One bark of a drawn pitch, added to `out` from sample `start` on, through a dog's `mouth`. */
+function addBark(out: Float32Array, start: number, mouth: readonly Biquad[], rng: Rng): void {
+  const pitch = 480 + rng() * 120;
+  let phase = 0;
+  for (let i = 0; i < BARK_S * SHOT_RATE; i++) {
+    const t = i / SHOT_RATE;
+    phase = (phase + (pitch * (1 - 1.1 * t)) / SHOT_RATE) % 1;
+    const source = 2 * phase - 1 + 0.4 * (rng() * 2 - 1);
+    out[start + i] = out[start + i]! + Math.min(1, t / 0.006, (BARK_S - t) / BARK_FADE_S) * Math.exp(-t / 0.08) * (mouth[0]!.tick(source) + 0.5 * mouth[1]!.tick(source));
+  }
+}
+
+const mouthOf = (): Biquad[] => [Biquad.band(850, 2.5, SHOT_RATE), Biquad.band(1700, 3, SHOT_RATE)];
+
+/** A single dry bark near by, at `SHOT_RATE`, peaking at `SHOT_PEAK`. */
+export function renderBark(variant: number): Float32Array {
+  const out = new Float32Array(Math.ceil(BARK_S * SHOT_RATE));
+  addBark(out, 0, mouthOf(), rngOf(BARK_SEED + variant));
+  return scaledToPeak(out, SHOT_PEAK);
+}
+
 function dog(variant: number, rng: Rng): Float32Array {
   const out = new Float32Array(Math.round(2.4 * SHOT_RATE));
-  const mouth = [Biquad.band(850, 2.5, SHOT_RATE), Biquad.band(1700, 3, SHOT_RATE)];
-  for (let bark = 0; bark < 2 + variant; bark++) {
-    const start = Math.round((bark * 0.38 + rng() * 0.05) * SHOT_RATE);
-    const pitch = 480 + rng() * 120;
-    let phase = 0;
-    for (let i = 0; i < BARK_S * SHOT_RATE; i++) {
-      const t = i / SHOT_RATE;
-      phase = (phase + (pitch * (1 - 1.1 * t)) / SHOT_RATE) % 1;
-      const source = 2 * phase - 1 + 0.4 * (rng() * 2 - 1);
-      out[start + i] = out[start + i]! + Math.min(1, t / 0.006, (BARK_S - t) / BARK_FADE_S) * Math.exp(-t / 0.08) * (mouth[0]!.tick(source) + 0.5 * mouth[1]!.tick(source));
-    }
-  }
+  const mouth = mouthOf();
+  for (let bark = 0; bark < 2 + variant; bark++) addBark(out, Math.round((bark * 0.38 + rng() * 0.05) * SHOT_RATE), mouth, rng);
   return withReverb(filtered(out, Biquad.low(3000, SHOT_RATE)), SHOT_RATE, 1, 0.5);
 }
 

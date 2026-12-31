@@ -297,9 +297,10 @@ function startSchoolDay(state: CityState, pupil: number, tick: number, school: n
   return true;
 }
 
-/** `resident`'s stay at the end of the leg just planned ends at tick `until`, however long the walk is. */
+/** `resident`'s stay at the end of the leg just planned ends at tick `until`, however long the walk is; one who will find the place shut has none (`stayOnArrival`), and no spot to stand on. */
 function staysUntil(state: CityState, resident: number, until: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
+  if (state.ints[base + RESIDENT_INT.nextDecisionTick] === state.ints[base + RESIDENT_INT.arriveTick]) return;
   state.ints[base + RESIDENT_INT.nextDecisionTick] = Math.max(state.ints[base + RESIDENT_INT.arriveTick]! + 1, until);
 }
 

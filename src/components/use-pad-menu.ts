@@ -87,6 +87,11 @@ export function useBackKeys(onBack: (() => void) | null): void {
   }, [on]);
 }
 
+/** ←/→ on an adjustable row: presses its less (-1) or more (1) control. */
+export function stepRow(row: Element, by: -1 | 1): void {
+  row.querySelector<HTMLElement>(`[data-step="${by}"]`)?.click();
+}
+
 /** Click the focused `[data-nav]` item inside `menu`; with none focused, focus the first. */
 export function activateIn(menu: HTMLElement): void {
   const cur = focusedNav(menu);
@@ -121,7 +126,7 @@ export function usePadMenu(root: RefObject<HTMLElement | null>, id: string, acti
       const cur = current();
       if (!cur) return focus(items()[0]);
       if ((dir === "left" || dir === "right") && cur.hasAttribute("data-adjust")) {
-        cur.querySelector<HTMLElement>(`[data-step="${dir === "left" ? -1 : 1}"]`)?.click();
+        stepRow(cur, dir === "left" ? -1 : 1);
         return;
       }
       const list = items();

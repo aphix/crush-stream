@@ -262,6 +262,7 @@ export const ACTIVITIES = {
   // Out after dark
   scold: { about: "telling a child off, a hand up", words: "telling somebody off", clip: 0, launch: IN_THE_OPEN },
   hangHead: { about: "being told off, head down", words: "getting told off", clip: 0, launch: IN_THE_OPEN },
+  haulDog: { about: "leaning back on the leash of a dog that goes for another or a cat", words: "holding the dog back", clip: 0, launch: [`${ACTS}readStreetAct`] },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**

@@ -20,12 +20,14 @@ const ROW = 1;
 const PAST_STOP_BAR = 1;
 const BARRIER_GAP = 0.25;
 
-/** Where the guests stand: in rings of four, each facing another, on either side of the middle line, which stays free to walk along; so far (m) along the street from its middle, west of the line and east of it. */
-const RINGS = { west: [-21.5, -13, -4, 4, 13, 21.5], east: [-17.5, -8.5, 8.5, 17.5], aside: 1.75, radius: 0.75 } as const;
+/** Where the guests stand: in rings of four, each facing another, on either side of the middle line, which stays free to walk along; so far (m) along the street from its middle, west of the line and east of it. Two who face each other are near enough to talk, and nobody touches her neighbor. */
+const RINGS = { west: [-21.5, -13, -4, 4, 13, 21.5], east: [-17.5, -8.5, 8.5, 17.5], aside: 1.75, radius: 0.64 } as const;
 /** They come to a ring from outside it, this far (m) from its middle. */
 const ROUND = 1.4;
-/** Everybody comes from the park's sidewalk through the gap between the two cars parked nearest the street's middle: the curb is this far (m) from the middle line, and the parked cars reach in to here. */
+/** Everybody comes from the park's sidewalk through the gap between the two cars parked nearest the street's middle, past the tree that stands before it: the curb is this far (m) from the middle line, the way in begins this far along it, goes between the cars here, and the parked cars reach in to here. */
 const CURB = LAYOUT.carriageway / 2 + 0.5;
+const WAY_IN_Z = -1;
+const BETWEEN_CARS = { x: 5.35, z: -0.3 } as const;
 const PAST_CARS = 3;
 /** The grill and its cook's spot, north of the way in, and the tables, south of it, all on the park's side: from the middle line (m), then along the street. The cook has the parked cars behind him and the party before him. */
 const GRILL = { x: 1.75, z: -3.6 } as const;
@@ -43,10 +45,11 @@ export const COOK_SPOT = 4 * (RINGS.west.length + RINGS.east.length);
 export function partyPlace(): Place {
   const { x } = partyStreet();
   const depth = RINGS.west.at(-1)! - RINGS.west[0];
-  const place: Place = { kind: PLACE_KIND.hangout, name: PLACE_NAMES.party, sector: SECTOR.recreation, style: "", storeys: 0, doorNode: -1, doorX: x + CURB, doorZ: 0, yaw: 0, x, z: 0, width: LAYOUT.carriageway, depth };
-  const lead: Point[] = [[x + PAST_CARS, 0], [x, 0]];
+  const place: Place = { kind: PLACE_KIND.hangout, name: PLACE_NAMES.party, sector: SECTOR.recreation, style: "", storeys: 0, doorNode: -1, doorX: x + CURB, doorZ: WAY_IN_Z, yaw: 0, x, z: 0, width: LAYOUT.carriageway, depth };
+  const between: Point = [x + BETWEEN_CARS.x, BETWEEN_CARS.z];
+  const lead: Point[] = [between, [x + PAST_CARS, 0], [x, 0]];
   const ringsAt = (alongs: readonly number[], side: number): Spot[] => alongs.flatMap((along) => ringOf(x + side * RINGS.aside, along, [...lead, [x, along]]));
-  const cook = standing(x + COOK_X, GRILL.z, -Math.PI / 2, 0, [lead[0]!, [x + COOK_X, GRILL.z + 1]]);
+  const cook = standing(x + COOK_X, GRILL.z, -Math.PI / 2, 0, [between, [x + PAST_CARS, 0], [x + COOK_X, GRILL.z + 1]]);
   giveSpots(place, [...ringsAt(RINGS.west, -1), ...ringsAt(RINGS.east, 1), cook]);
   place.handouts = Float32Array.from(Array.from({ length: STAND_COLUMNS }, (_, at) => [x + TABLES.x - TAKES_FROM, TAKERS.first + at * TAKERS.apart, Math.PI / 2, PARTY_TABLE_TOP]).flat());
   return place;

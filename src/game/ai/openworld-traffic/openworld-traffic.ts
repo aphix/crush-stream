@@ -728,6 +728,11 @@ export class OpenWorldTraffic {
     return owner;
   }
 
+  /** Resident `resident`'s car stops short of the space it goes to and waits there from now on; -1: nobody's does. */
+  haltFor(resident: number): void {
+    this.movers.haltsFor = resident;
+  }
+
   /** Whoever sat at the wheel of car `id` is out of it: its trip is over (`MoverFleet.abandon`); one she had only got into stays at its kerb, and its trip is not driven by nobody. */
   abandon(id: number): void {
     if (this.movers.abandon(id) || this.feed === null) return;

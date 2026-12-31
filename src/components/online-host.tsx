@@ -4,36 +4,26 @@ import { useAutoNext } from "@/components/use-auto-next";
 import { PlayersStepper } from "@/components/players-stepper";
 import { Button } from "@/components/ui/button";
 import type { CrashEngine } from "@/game/engine/engine";
-import { FIELD, FIELD_LABEL, type HostDraft } from "@/components/online-host-shared";
+import { FIELD, FIELD_LABEL, openRoom, type HostDraft } from "@/components/online-host-shared";
 import { NET_TX } from "@/game/net/net-ports";
+import type { WeatherChoice } from "@/game/world/openworld/weather";
 import { ROOM_MAX } from "@/lib/multiplayer/rooms";
 import { cn } from "@/lib/utils";
 
 /** Buttons and fields: 44 px tall on phones, 32 px with a mouse. */
 const CONTROL = "h-11 pointer-fine:h-8";
 const keepFocus = (e: { preventDefault: () => void }): void => e.preventDefault();
-/** Generated passwords: 8 of these 32 characters (no I, O, 0 or 1) from `crypto.getRandomValues`, 40 bits, unguessable. */
-const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 /** The one hosting form, for every game (docs/MULTIPLAYER.md "Rooms, joining, migration"): the game and its options, who may join, how many players Go waits for. */
-export function HostForm({ engine, draft, onDraft, onHosted }: { engine: RefObject<CrashEngine | null>; draft: HostDraft; onDraft: (draft: HostDraft) => void; onHosted: () => void }) {
+export function HostForm({ engine, draft, weather, onDraft, onHosted }: { engine: RefObject<CrashEngine | null>; draft: HostDraft; /** What he plays in now. */ weather: WeatherChoice; onDraft: (draft: HostDraft) => void; onHosted: () => void }) {
   const [autoNext] = useAutoNext();
-  const net = engine.current?.net;
-  if (!net) return null;
-  const menu = net.courseMenu();
+  const { current } = engine;
+  if (!current) return null;
+  const menu = current.net.courseMenu();
   const set = (patch: Partial<HostDraft>): void => onDraft({ ...draft, ...patch });
   const isPublic = draft.visibility === "public";
   const host = (): void => {
-    const code = isPublic ? null : draft.code.trim().toUpperCase() || Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => CODE_CHARS[b & 31]).join("");
-    net.hostRoom({
-      kind: draft.kind,
-      code,
-      tx: isPublic ? NET_TX.rtc : draft.tx,
-      minPlayers: draft.minPlayers,
-      course: draft.kind === "survival" ? draft.survivalCourse : draft.raceCourse,
-      playlist: draft.playlist,
-      autoNext,
-    });
+    openRoom(current, draft, autoNext);
     onHosted();
   };
   return (
@@ -47,6 +37,10 @@ export function HostForm({ engine, draft, onDraft, onHosted }: { engine: RefObje
           onCourse={(id) => set(draft.kind === "survival" ? { survivalCourse: id } : { raceCourse: id })}
           playlist={draft.playlist}
           onPlaylist={(playlist) => set({ playlist })}
+          weather={draft.weather ?? weather}
+          onWeather={(picked) => set({ weather: picked })}
+          courseWeather={draft.courseWeather}
+          onCourseWeather={(courseWeather) => set({ courseWeather })}
           menu={menu}
         />
         <div className="flex gap-1" role="group" aria-label="Who can join">

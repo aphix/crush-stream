@@ -31,7 +31,7 @@ import { useBackKeys } from "@/components/use-pad-menu";
 import { SEAT_KEYS } from "@/game/engine/engine-keys";
 import type { AudioLevels } from "@/game/hud/audio-levels";
 import { ReelList, SavedList } from "@/components/race-reel";
-import { Choice, CourseCard, Stepper, TimeOfDayRow, WeatherRow } from "@/components/race-rows";
+import { Choice, CourseCard, Stepper, TimeOfDayRow, WeatherMark, WeatherRow } from "@/components/race-rows";
 import { ResetPrompt } from "@/components/reset-prompt";
 import { StartLights } from "@/components/start-lights";
 import { SurvivalMenu, SurvivalResults } from "@/components/survival-hud";
@@ -39,7 +39,7 @@ import { useReelCover } from "@/components/use-reel-cover";
 import { useCoarsePointer } from "@/components/use-coarse-pointer";
 import { AI_DIFFICULTIES } from "@/game/ai/constants";
 import { missedCheckpointText, type ResetInput } from "@/game/hud/reset-prompt";
-import { courseTap, selectAll } from "@/game/hud/setup-patch";
+import { courseTap, selectAll, weatherTap } from "@/game/hud/setup-patch";
 import { LEAVE_MS, nextFlashUntil, rowsUnmoved, STANDING_LI, standingsVisible, withLeavers, type StandingSlot } from "@/game/hud/standings-motion";
 import { MAX_LAPS, type CarStatus, type RaceCommand, type RaceHud, type RaceHudRow, type RaceOptions } from "@/game/match/types";
 import { fmtGap, fmtTime } from "@/game/hud/race-clock";
@@ -330,6 +330,7 @@ export function RaceOverlay({
   onReset,
   onCommand,
   inRoom,
+  isGuest,
   audio,
   settings,
   onOpenHome,
@@ -341,6 +342,8 @@ export function RaceOverlay({
   onCommand: Send;
   /** This browser is in a netplay room: Survival's course is the lobby gate's, so its results card offers no way back to the course menu. */
   inRoom: boolean;
+  /** A guest's match is his host's: his result cards offer no weather. */
+  isGuest: boolean;
   /** The sound settings the setup and pause menus show (the modal covers the settings panel). */
   audio: AudioLevels;
   /** Every setting as a sheet with a way back: the Pause card's Settings button shows it in the card's place. */
@@ -348,7 +351,7 @@ export function RaceOverlay({
   /** Opens the Home menu (the mode cards): the touch Pause card's Modes button calls it, and the button is hidden when this is absent. */
   onOpenHome?: () => void;
 }) {
-  if (race.menu !== null) return <RaceMenu race={race} pad={pad} onCommand={onCommand} inRoom={inRoom} audio={audio} settings={settings} onOpenHome={onOpenHome} />;
+  if (race.menu !== null) return <RaceMenu race={race} pad={pad} onCommand={onCommand} inRoom={inRoom} isGuest={isGuest} audio={audio} settings={settings} onOpenHome={onOpenHome} />;
   const you = race.you;
   return (
     // Portrait drops the stack under the top strip (48 px buttons and a gap) so a banner never sits over the read-outs; a phone on its side has the width beside the read-outs.
@@ -563,7 +566,7 @@ function PauseMenu({ race, pad, onCommand, audio, settings, onOpenHome }: Pick<P
   );
 }
 
-function RaceMenu({ race, pad, onCommand, inRoom, audio, settings, onOpenHome }: Omit<Parameters<typeof RaceOverlay>[0], "reset" | "onReset">) {
+function RaceMenu({ race, pad, onCommand, inRoom, isGuest, audio, settings, onOpenHome }: Omit<Parameters<typeof RaceOverlay>[0], "reset" | "onReset">) {
   const retry = () => onCommand({ type: "retry" });
   const end = () => onCommand({ type: "end" });
   switch (race.menu) {
@@ -596,9 +599,9 @@ function RaceMenu({ race, pad, onCommand, inRoom, audio, settings, onOpenHome }:
         </MenuShell>
       );
     case "results":
-      return race.survival ? <SurvivalResults race={race} pad={pad} canChange={!inRoom} onCommand={onCommand} /> : <ResultsMenu race={race} pad={pad} onCommand={onCommand} />;
+      return race.survival ? <SurvivalResults race={race} pad={pad} canChange={!inRoom} isGuest={isGuest} onCommand={onCommand} /> : <ResultsMenu race={race} pad={pad} isGuest={isGuest} onCommand={onCommand} />;
     case "standings":
-      return <StandingsMenu race={race} pad={pad} onCommand={onCommand} />;
+      return <StandingsMenu race={race} pad={pad} isGuest={isGuest} onCommand={onCommand} />;
     case null:
       return null;
   }
@@ -626,7 +629,8 @@ function SetupMenu({ race, pad, onCommand, audio }: { race: RaceHud; pad: boolea
           <div className="grid gap-2 sm:grid-cols-3 phone-landscape:grid-cols-2">
             {race.courses.map((c) => {
               const place = o.campaign.indexOf(c.id) + 1;
-              return <CourseCard key={c.id} name={c.name} blurb={c.blurb} on={campaign ? place > 0 : c.id === o.trackId} round={campaign ? place : undefined} onPick={() => options(courseTap(o, c.id))} />;
+              const mark = campaign && place > 0 ? <WeatherMark course={c.name} value={o.campaignWeather[c.id]} onTap={() => options({ campaignWeather: weatherTap(o.campaignWeather, c.id) })} className="rounded-t-none" /> : null;
+              return <CourseCard key={c.id} name={c.name} blurb={c.blurb} on={campaign ? place > 0 : c.id === o.trackId} round={campaign ? place : undefined} mark={mark} onPick={() => options(courseTap(o, c.id))} />;
             })}
           </div>
         </div>
@@ -705,7 +709,7 @@ function RunLink() {
   );
 }
 
-function ResultsMenu({ race, pad, onCommand }: { race: RaceHud; pad: boolean; onCommand: Send }) {
+function ResultsMenu({ race, pad, isGuest, onCommand }: { race: RaceHud; pad: boolean; isGuest: boolean; onCommand: Send }) {
   const rows = race.results ?? [];
   const campaign = race.mode === "campaign";
   const quit = () => onCommand({ type: "quit" });
@@ -720,6 +724,7 @@ function ResultsMenu({ race, pad, onCommand }: { race: RaceHud; pad: boolean; on
       wide
       online={false}
       sheet={race.reel ? onCommand : null}
+      adjust={!campaign && !isGuest}
       onBack={campaign ? null : quit}
       onStart={null}
     >
@@ -758,6 +763,11 @@ function ResultsMenu({ race, pad, onCommand }: { race: RaceHud; pad: boolean; on
           ))}
         </tbody>
       </table>
+      {campaign || isGuest ? null : (
+        <div className="mt-3 pointer-coarse:mb-1">
+          <WeatherRow value={race.weather} onSet={(weather) => onCommand({ type: "weather", weather })} />
+        </div>
+      )}
       {/* The reel's side sheet is narrow: the long "next" label takes its own row. */}
       <div className={race.reel ? cn("mt-3 grid grid-cols-2 gap-1.5", PINNED_BAR) : NAV_ROW}>
         {campaign ? (
@@ -789,11 +799,13 @@ function ResultsMenu({ race, pad, onCommand }: { race: RaceHud; pad: boolean; on
   );
 }
 
-function StandingsMenu({ race, pad, onCommand }: { race: RaceHud; pad: boolean; onCommand: Send }) {
+function StandingsMenu({ race, pad, isGuest, onCommand }: { race: RaceHud; pad: boolean; isGuest: boolean; onCommand: Send }) {
   const c = race.campaign;
   const rows = c?.standings ?? [];
   const rounds = c?.tracks.length ?? 0;
   const quit = () => onCommand({ type: "quit" });
+  const nextId = c?.tracks[c.round];
+  const { campaignWeather } = race.options;
   const champion = race.nextCourse === null ? rows[0] : undefined;
   const th = "py-1 font-normal";
   return (
@@ -851,10 +863,15 @@ function StandingsMenu({ race, pad, onCommand }: { race: RaceHud; pad: boolean; 
       </table>
       <div className={NAV_ROW}>
         {race.nextCourse !== null ? (
-          <NavButton onClick={() => onCommand({ type: "next" })}>
-            <ChevronRight />
-            Next round: {race.nextCourse}
-          </NavButton>
+          <div className="flex gap-1.5">
+            <NavButton onClick={() => onCommand({ type: "next" })}>
+              <ChevronRight />
+              Next round: {race.nextCourse}
+            </NavButton>
+            {nextId === undefined || isGuest ? null : (
+              <WeatherMark course={race.nextCourse} value={campaignWeather[nextId]} onTap={() => onCommand({ type: "options", options: { campaignWeather: weatherTap(campaignWeather, nextId) } })} className="pointer-coarse:h-12" />
+            )}
+          </div>
         ) : (
           <>
             <NavButton variant="secondary" onClick={() => onCommand({ type: "podium", on: true })}>

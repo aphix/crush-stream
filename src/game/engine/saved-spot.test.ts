@@ -3,6 +3,7 @@ import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { DECISION_HZ, NO_PLACE, PURPOSE, RESIDENT_INT, TICKS_PER_GAME_HOUR } from "../ai/civilians/civilian-constants.ts";
 import { holderOf } from "../ai/civilians/civilian-roles.ts";
 import { runTicks } from "../ai/civilians/civilian-run.test-util.ts";
+import { createCrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import type { CityState } from "../ai/civilians/civilian-state.ts";
 import { carStandsAt } from "../ai/civilians/society-cars.ts";
 import { intAt } from "../ai/civilians/society.test-util.ts";
@@ -55,17 +56,21 @@ function street() {
   const ports: ChairPorts = chair;
   const eyes = { open: false };
   /** Whether somebody else has his parking space, and which one is kept for him. */
-  const parking = { isTaken: false, saved: -1 };
-  const keeper = new SavedSpot({ state }, ports, spots, {
+  const parking = { isTaken: false, saved: -1, carHeldFor: -1 };
+  // Nobody is drawn on his feet: who is home is indoors.
+  const poses = createCrowdPoses(state.capacity);
+  const keeper = new SavedSpot({ state, poses, befell: null, putOut: () => {}, dress: () => {} }, ports, spots, {
     isSeen: () => eyes.open,
     saveSpace: (spot) => {
       parking.saved = parking.isTaken ? -1 : spot;
       return spot >= 0 && !parking.isTaken;
     },
+    holdCar: (resident) => void (parking.carHeldFor = resident),
   });
   const run = (ticks: number, until: () => boolean = () => false): void => {
     for (let tick = 0; tick < ticks && !until(); tick++) {
       runTicks(state, 1);
+      poses.shown.fill(0);
       keeper.step(state.nextTick / DECISION_HZ);
     }
   };
@@ -119,6 +124,29 @@ describe("given the lawn chair of somebody who guards his parking spot, and nobo
     s.run(48 * TICKS_PER_GAME_HOUR, () => isParkedAway(s.state, s.owner()));
     s.run(20);
     expect(away(s).fromKerb).toBeLessThan(0.01);
+  });
+});
+
+describe("given somebody who drives home while his lawn chair stands in his space and others have it in view", () => {
+  it("when he is on the road, then his car is not let into the space; when he is home, then he brings the chair to the kerb himself and the car may come", () => {
+    const s = street();
+    s.run(48 * TICKS_PER_GAME_HOUR, () => isParkedAway(s.state, s.owner()));
+    s.run(4);
+    s.eyes.open = true;
+    const { puts } = s.chair;
+    s.run(48 * TICKS_PER_GAME_HOUR, () => carStandsAt(s.state, s.owner(), s.state.nextTick) === NO_PLACE);
+    s.run(4);
+    expect(s.chair.puts, "it was moved before their eyes").toBe(puts);
+    expect(s.parking.carHeldFor, "whose car waits").toBe(s.owner());
+    s.run(48 * TICKS_PER_GAME_HOUR, () => carStandsAt(s.state, s.owner(), s.state.nextTick) === homeOf(s.state, s.owner()));
+    s.run(4);
+    expect(s.parking.carHeldFor, "while he fetches it").toBe(s.owner());
+    s.run(4 * TICKS_PER_GAME_HOUR, () => s.chair.away);
+    expect(s.chair.away, "in his hands").toBe(true);
+    s.run(4);
+    expect(s.parking.carHeldFor, "its way is clear").toBe(-1);
+    s.run(4 * TICKS_PER_GAME_HOUR, () => !s.chair.away);
+    expect(away(s).fromKerb, "from its place at the kerb (m)").toBeLessThan(0.01);
   });
 });
 

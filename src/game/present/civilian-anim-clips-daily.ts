@@ -247,6 +247,29 @@ const LEAD_DOG: ClipSpec = {
     ...breath(),
   ],
 };
+/** The dog pulls once in so long. */
+const TUG_S = 0.85;
+/** Holding back a dog that goes for somebody: both hands on the leash before her, feet apart, one ahead, sat back against the pull, and hauled forward a little at every tug. */
+const HAUL_DOG: ClipSpec = {
+  blendIn: 0.3,
+  blendOut: BLEND.gentle,
+  side: "right",
+  stands: true,
+  tracks: [
+    ...[MAIN, OTHER].map((group) => hold(armPart(group, "hand"), 1)),
+    hold(armPart(MAIN, "handOut"), 0.1),
+    hold(armPart(OTHER, "handOut"), -0.02),
+    ...[MAIN, OTHER].map((group, at) => loop(armPart(group, "handZ"), TUG_S, 0, 0.36 + 0.1 * at, 0.25, 0.46 + 0.1 * at, TUG_S, 0.36 + 0.1 * at)),
+    ...[MAIN, OTHER].map((group) => hold(armPart(group, "handY"), 1.02)),
+    hold(CHANNEL.plant, PLANTED_THROUGHOUT),
+    hold(legPart(MAIN, "footZ"), 0.2),
+    hold(legPart(OTHER, "footZ"), -0.16),
+    hold(CHANNEL.pelvisDrop, 0.07),
+    loop(CHANNEL.pelvisForward, TUG_S, 0, -0.08, 0.25, -0.02, TUG_S, -0.08),
+    loop(CHANNEL.torsoPitch, TUG_S, 0, -0.24, 0.25, -0.1, TUG_S, -0.24),
+    hold(CHANNEL.headPitch, 0.2),
+  ],
+};
 /** The child: that hand out to the grown-up's (`ActivityPose.grip`), and here to about where it is when nobody has posed that. The figures are a child's 0.66 of a grown-up tall. */
 const LED_BY_HAND: ClipSpec = {
   blendIn: 0.5,
@@ -750,6 +773,7 @@ export const DAILY_CLIPS = {
   hugPost: HUG_POST,
   wearBin: WEAR_BIN,
   leadDog: LEAD_DOG,
+  haulDog: HAUL_DOG,
   handsInPockets: HANDS_IN_POCKETS,
   stretch: STRETCH,
   checkWatch: CHECK_WATCH,

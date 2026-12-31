@@ -312,6 +312,7 @@ function DesktopHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
           onReset={tapReset}
           onCommand={raceCommand}
           inRoom={state.inRoom}
+          isGuest={state.isGuest}
           audio={audioLevels(state, engine)}
           settings={(close) => <HudSections {...hud} onClose={close} />}
         />
@@ -364,28 +365,33 @@ function PhoneHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
   const sandboxDrive = driving && race === null && state.derbyView === null;
   // The race focus view's idea, for a Mini game: from the run-up through the flight to the score the HUD is the Menu and Reset buttons, the card's reading and the driving controls; the rest comes back once it is scored.
   const minimal = isMinigameRun(state);
+  // A room's lobby is a street he drives in, with no race to pause yet: its way to Go, the code and Leave is the room's chip, beside the Menu button alone.
+  const isBetweenRaces = state.inRoom && race !== null && race.phase === null && race.menu === null;
+  // The open world never has a race on, and is no lobby: his chip stands there beside all his buttons.
+  const inLobby = isBetweenRaces && !state.openworld;
+  const isBare = minimal || inLobby;
   // The Online chip shows (and, upright, wraps onto the cluster's second row) only between runs with nobody driven.
   const onlineRow = onlineShown && race === null && !driving && !minimal && state.seat === "global";
   return (
     <div className="hud-grid pointer-events-none absolute inset-0 text-fg" data-focus={focus || undefined} data-calm={calm || undefined}>
       {/* The cluster is hidden, not unmounted, in a race: the online entry inside stays mounted because the race menus portal it into their own header (`online-slot.ts`). */}
-      <div className={cn("absolute hud-left hud-top max-w-[calc(100%_-_13rem)] flex-wrap items-start gap-2 calm:opacity-35 hud-fade", race === null || state.openworld ? "flex" : "hidden")}>
+      <div className={cn("absolute hud-left hud-top max-w-[calc(100%_-_13rem)] flex-wrap items-start gap-2 hud-fade", !inLobby && "calm:opacity-35", race === null || state.openworld || inLobby ? "flex" : "hidden")}>
         <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto")} aria-label="Menu" title="Menu" onClick={() => setHomeOpen(true)}>
           <Menu />
         </Button>
-        <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto", state.fleetView && glow && RESET_GLOW)} aria-label="Reset crash" title="Reset" onClick={() => engine.current?.playerReset()}>
+        <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto", state.fleetView && glow && RESET_GLOW, inLobby && "hidden")} aria-label="Reset crash" title="Reset" onClick={() => engine.current?.playerReset()}>
           <RotateCcw />
         </Button>
-        <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto", minimal && "hidden")} aria-label={state.playing ? "Pause" : "Play"} title={state.playing ? "Pause" : "Play"} onClick={() => engine.current?.togglePlay()}>
+        <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto", isBare && "hidden")} aria-label={state.playing ? "Pause" : "Play"} title={state.playing ? "Pause" : "Play"} onClick={() => engine.current?.togglePlay()}>
           {state.playing ? <Pause /> : <Play className="ml-0.5" />}
         </Button>
         {/* An upright phone's row has no room for a fourth: Settings is the big button of its Menu. */}
-        <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto max-[28rem]:hidden", minimal && "hidden")} aria-label="Settings" title="Settings" onClick={() => setSettingsOpen(true)}>
+        <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto max-[28rem]:hidden", isBare && "hidden")} aria-label="Settings" title="Settings" onClick={() => setSettingsOpen(true)}>
           <SlidersHorizontal />
         </Button>
-        {/* Not while driving: the pill is a thing to tap between runs. */}
+        {/* Not while driving, but in a room between races: the pill is a thing to tap between runs. In the open world the top strip is too long to stand beside, so it has a line of its own. */}
         {onlineShown && race?.reel == null ? (
-          <div className={cn((driving || minimal) && "hidden", state.seat !== "global" && "portrait:hidden")}>
+          <div className={cn(!isBetweenRaces && (driving || minimal) && "hidden", !isBetweenRaces && state.seat !== "global" && "portrait:hidden", isBetweenRaces && state.openworld && "order-last w-full")}>
             <OnlineEntry engine={engine} state={state} />
           </div>
         ) : null}
@@ -444,6 +450,7 @@ function PhoneHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
           onReset={tapReset}
           onCommand={raceCommand}
           inRoom={state.inRoom}
+          isGuest={state.isGuest}
           audio={audioLevels(state, engine)}
           settings={(close) => <HudSections {...hud} onClose={close} />}
           onOpenHome={() => setHomeOpen(true)}

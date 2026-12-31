@@ -59,6 +59,7 @@ import { GolfBallArt } from "../present/golf-ball-art.ts";
 import { propSoundMat } from "../present/hit-sound.ts";
 import { AudioFeed, FIBREGLASS } from "./engine-audio-feed.ts";
 import { AudioEffects } from "./engine-audio-effects.ts";
+import { BarkFeed } from "./engine-audio-barks.ts";
 import { FootstepFeed } from "./engine-audio-steps.ts";
 import { coursePlace, DEFAULT_PLACE, hourOfDay, UiCues } from "./engine-audio-cues.ts";
 import { type Bodies, forearmOf, type Holder, NO_TABLE, palmOf, poseHeld } from "../present/hand-grips.ts";
@@ -308,7 +309,7 @@ export class CrashEngine extends EngineGarage {
   /** Resolves when `warmPrograms` is done (a failure is logged): the loop simulates and draws only after it, so play never links a program. */
   readonly ready: Promise<void>;
   /** A client draws host snapshots instead of simulating. */
-  readonly net = new NetPlay({
+  readonly net: NetPlay = new NetPlay({
     cars: () => this.live(),
     // The host's field size. Race and derby own their field (they seat peers at their next start), and a
     // client takes the host's cars without the sandbox reset.
@@ -483,7 +484,7 @@ export class CrashEngine extends EngineGarage {
     sounds: () => this.audioEffects,
   });
   /** What the other players hold, throw and put down. */
-  private readonly remoteHands = new RemoteHands({
+  private readonly remoteHands: RemoteHands = new RemoteHands({
     pose: (car, id, out) => {
       this.openWorld.playerDoings?.facesInto(car, _holder);
       _holder.use = this.openWorld.playerArms?.poses.use[car] ?? 0;
@@ -1618,9 +1619,9 @@ export class CrashEngine extends EngineGarage {
     return this.showOpenWorld && this.net.client ? this.openWorld.roomWeather() : this.courseWeatherNow();
   }
 
-  /** The weather over a course or the derby: his own pick, or as a guest his host's. */
+  /** The weather over a course or the derby: his own pick, a campaign round's own before it, or as a guest his host's. */
   private courseWeatherNow(): WeatherChoice {
-    return this.net.client ? this.hostWeather : this.weather;
+    return this.net.client ? this.hostWeather : (this.race.roundWeather ?? this.weather);
   }
 
   /** What the rain falls on: a course's ground and roofs, or (null) the derby's arena. */
@@ -2855,6 +2856,7 @@ export class CrashEngine extends EngineGarage {
       const eye = this.camera.matrixWorld.elements;
       this.audioFeed.frame(eyeDt, simRate, heard, eye[12]!, eye[13]!, eye[14]!);
       this.footsteps.frame(this.ragdolls.walkers, this.audio, eye);
+      if (simRate > 0) this.barks.frame(this.showOpenWorld ? this.openWorld.city : null, this.audio);
       this.uiCues.frame(this.cuePhase(), this.cueTime(), this.cueWrecked(), this.onFoot.armed() ? this.onFoot.arms.weapon : null);
       const heardCars = this.highlights.playing ? this.highlights.cars() : this.live();
       this.audioEffects.moved[0] = this.highlights.playing || this.net.client ? -1 : this.pace.stepped;
@@ -3069,6 +3071,7 @@ export class CrashEngine extends EngineGarage {
   private readonly ambientNow: AmbientScene = { place: DEFAULT_PLACE, hour: 13, indoors: false, party: 0, rain: 0, sheltered: false };
   /** Footsteps from the walkers' gaits: read each frame with audio on. */
   private readonly footsteps = new FootstepFeed(SLOTS);
+  private readonly barks = new BarkFeed();
   private uiCues!: UiCues;
 
   /** What the ambient bed is told each frame: where the player is, the hour, and whether he is under a roof (the wind comes from the camera's own motion, `GameAudio.frame`). */
