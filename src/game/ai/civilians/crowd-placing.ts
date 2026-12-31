@@ -248,6 +248,7 @@ export class CrowdPlacing {
     activityClock[resident] = reading.sinceSeconds;
     activityLeft[resident] = reading.leftSeconds;
     partner[resident] = reading.partner;
+    poses.ball[resident] = reading.ball;
     if (!atCar) {
       feetY[resident] = reading.feetY;
       surfaceY[resident] = reading.surfaceY;

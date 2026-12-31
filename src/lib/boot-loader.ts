@@ -20,6 +20,10 @@ const FRAME_MOST = 0.1;
 /** A line stays this long (ms), and up to this much longer. */
 const LINE_MS = 1500;
 const LINE_MORE_MS = 1000;
+/** A scene that loads in play gets the cover after this long (ms): most switches are over before it. */
+export const LATE_MS = 1500;
+/** The cover's fade (`boot-loader.tsx`) is over by then (ms). */
+const FADED_MS = 600;
 
 /** How far the bar is: `shown` follows the share that is done, creeps while nothing is known, never falls, and is 1 only when all is done. */
 export class BootBar {
@@ -47,46 +51,92 @@ export class BootBar {
   }
 }
 
-/** Fade the cover out, then drop it from the DOM. Idempotent; React never re-touches this static node. */
-export function dismissBootLoader() {
-  const el = document.getElementById(BOOT_LOADER_ID);
-  if (!el || el.classList.contains("boot-done")) return;
-  el.classList.add("boot-done");
-  window.setTimeout(() => el.remove(), 600);
-}
-
-/** The cover over the page's start: its bar follows `share` (0 to 1, asked every frame), and it goes when the bar is full or the start stalls. */
+/**
+ * The cover over a load: its bar follows a share (0 to 1, asked every frame), and it goes when the bar is full or the load stalls. The first is the page's own, in its HTML; a later one is a copy of it.
+ * React never touches either.
+ */
 export class BootCover {
-  private readonly bar = new BootBar();
-  private share: (() => number) | null = null;
+  private el: HTMLElement | null = null;
+  /** A copy of the page's own cover as it was before anything moved on it. */
+  private blank: Node | null = null;
+  private bar = new BootBar();
+  private share: () => number = () => 0;
+  private readonly lines = bootLines();
+  /** Counts the loads, so one that another took over from does not end that one's cover. */
+  private loads = 0;
 
-  /** From here on `share` says how far the start is; a build that takes another's place goes on where that one's bar stood. */
-  follow(share: () => number): void {
-    const isRunning = this.share !== null;
-    this.share = share;
-    if (!isRunning) this.run(share);
+  /** Whether nothing of the load has moved for `STALL_LIMIT_S`. */
+  get isStalled(): boolean {
+    return this.bar.stalled >= STALL_LIMIT_S;
   }
 
-  private run(first: () => number): void {
-    const el = document.getElementById(BOOT_LOADER_ID);
-    const fill = el?.querySelector<HTMLElement>(`.${BOOT_FILL}`);
-    const line = el?.querySelector(`.${BOOT_LINE}`);
-    if (!el || !fill || !line) return;
-    // The page's scripts are in: the style's own limit is for one whose scripts never come.
-    el.classList.add("boot-live");
-    const lines = bootLines();
+  /** The page's start, or the renderer built again: covered at once. `share` says how far it is; a build that takes another's place goes on where that one's bar stood. */
+  follow(share: () => number): void {
+    this.loads++;
+    this.share = share;
+    if (this.el === null) this.raise("boot-live");
+    else this.el.classList.add("boot-live");
+  }
+
+  /** A scene that loads in play: covered only when it takes longer than `LATE_MS`, which the style waits by itself, for the page stands still meanwhile. `opened`: it is about to be seen; `settled`: it runs evenly. */
+  async over(share: () => number, { opened, settled }: { opened: Promise<void>; settled: Promise<void> }): Promise<void> {
+    const load = ++this.loads;
+    this.share = share;
+    if (this.el === null) this.raise("boot-late");
+    const began = performance.now();
+    await opened;
+    if (load !== this.loads) return;
+    if (performance.now() - began < LATE_MS) {
+      this.el?.remove();
+      this.el = null;
+      return;
+    }
+    await settled;
+    if (load === this.loads) this.share = () => 1;
+  }
+
+  /** The cover fades out, and is dropped from the page. */
+  dismiss(): void {
+    const { el } = this;
+    if (el === null) return;
+    this.el = null;
+    el.classList.remove("boot-late");
+    el.classList.add("boot-done");
+    window.setTimeout(() => el.remove(), FADED_MS);
+  }
+
+  private raise(look: "boot-live" | "boot-late"): void {
+    const own = this.blank === null ? document.getElementById(BOOT_LOADER_ID) : null;
+    this.blank ??= own?.cloneNode(true) ?? null;
+    const el = own ?? this.blank?.cloneNode(true);
+    if (!(el instanceof HTMLElement)) return;
+    const fill = el.querySelector<HTMLElement>(`.${BOOT_FILL}`);
+    const line = el.querySelector(`.${BOOT_LINE}`);
+    if (!fill || !line) return;
+    el.classList.add(look);
+    if (own === null) {
+      line.textContent = this.lines.next().value;
+      document.body.append(el);
+    }
+    this.el = el;
+    this.bar = new BootBar();
+    this.run(el, fill, line);
+  }
+
+  private run(el: HTMLElement, fill: HTMLElement, line: Element): void {
     let last = performance.now();
     let nextLine = last + LINE_MS;
     const frame = (now: number): void => {
-      this.bar.step(Math.max(0, now - last) / 1000, (this.share ?? first)());
+      if (this.el !== el) return;
+      this.bar.step(Math.max(0, now - last) / 1000, this.share());
       last = now;
       fill.style.transform = `translateX(${(this.bar.width - 1) * 100}%)`;
       if (now >= nextLine) {
-        line.textContent = lines.next().value;
+        line.textContent = this.lines.next().value;
         nextLine = now + LINE_MS + Math.random() * LINE_MORE_MS;
       }
-      if (this.bar.shown >= 1 || this.bar.stalled >= STALL_LIMIT_S) dismissBootLoader();
-      else if (!el.classList.contains("boot-done")) requestAnimationFrame(frame);
+      if (this.bar.shown >= 1 || this.isStalled) this.dismiss();
+      else requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
   }

@@ -49,6 +49,9 @@ const _v = new THREE.Vector3();
 /** A player struck down sees black in half a second: so much slower than a scene's switch (`FADE.calm`). */
 const BLACKOUT_RATE = 0.4;
 
+/** What the page is told of a scene that loads in play: when it is about to be seen, and when it runs evenly. */
+type SceneLoad = { opened: Promise<void>; settled: Promise<void> };
+
 /** Race commands a netplay client may run: viewing only (the host starts, pauses and ends races). */
 const CLIENT_RACE_COMMANDS: ReadonlySet<RaceCommand["type"]> = new Set(["fullUi", "cycle", "watch", "spectate"]);
 
@@ -145,8 +148,37 @@ export abstract class EngineScenes extends EngineMinigames {
     if (next === (this.sceneFade.pending ?? this.sceneId)) next = "fleet";
     if (this.fadeScenes && !this.warming) {
       this.sceneFade.request(next);
+      // A room's race runs on whoever still loads: its players get the fade's own short black.
+      if (this.loopDraws && !this.net.inRoom) this.tellSceneLoad();
       this.emitHud();
     } else this.applyScene(next, true);
+  }
+
+  /** The page hears of every scene picked in play out of a room, to cover one that loads for long. */
+  onSceneLoad(listener: (load: SceneLoad) => void): void {
+    this.sceneLoadHeard = listener;
+  }
+  private sceneLoadHeard: ((load: SceneLoad) => void) | null = null;
+  private sceneOpened: () => void = () => {};
+
+  private tellSceneLoad(): void {
+    this.sceneAsked();
+    // Executor form: the tsconfig lib predates `Promise.withResolvers`.
+    const opened = new Promise<void>((resolve) => (this.sceneOpened = resolve));
+    const settle = async (): Promise<void> => {
+      await opened;
+      await this.framesSettle();
+    };
+    this.sceneLoadHeard?.({ opened, settled: settle() });
+  }
+
+  /** The scene picked in play is in: its first frames are drawn behind the black, then he sees it. */
+  private async openScene(): Promise<void> {
+    const opened = this.sceneOpened;
+    this.sceneBuilt();
+    this.sceneFade.cover();
+    await this.openBehindBlack();
+    opened();
   }
 
   protected stepSceneFade(wallDt: number): void {
@@ -169,7 +201,10 @@ export abstract class EngineScenes extends EngineMinigames {
     // The canvas-only tiers have no cel pass: they fade to black and back alone.
     const calm = this.clock.reduceMotion || this.cine.tier === "off" || this.cine.tier === "minimal";
     const next = fade.frame(wallDt, calm, this.warmsInFlight > 0);
-    if (next !== null) this.applyScene(next, true);
+    if (next !== null) {
+      this.applyScene(next, true);
+      if (this.sceneLoading) void this.openScene();
+    }
     // The Lab is flicked and the garage posed, never followed or driven: a tap by a car (`watchCar`), Q/E or LB/RB would follow it
     // and a pedal press then drive it, each taking the view off the shot and onto the car. Here, after the input and the switch, before the step and the camera.
     if (this.showLab || this.showGarage || this.showShowcase) this.seat.clear();
@@ -848,7 +883,7 @@ export abstract class EngineScenes extends EngineMinigames {
     wall: (index, i, closing, x, z) => {
       this.noteHit(i, closing);
       if (this.showLastTen) this.race.recorder.wallHit(i, closing, x, z);
-      if (this.audioOn) this.heardSolid(i, closing, x, z, derbyBoxMat(index));
+      this.heardSolid(i, closing, x, z, derbyBoxMat(index));
     },
   };
 
@@ -870,7 +905,7 @@ export abstract class EngineScenes extends EngineMinigames {
   /** A solid of `mat` hit car `i` at (x, z): audio hears it. */
   private heardSolid(i: number, closing: number, x: number, z: number, mat: SoundMat): void {
     const car = this.world.cars[i];
-    if (this.audioOn && car) this.audioFeed.wall(car, closing, x, car.group.position.y, z, mat);
+    if (this.isHeard && car) this.audioFeed.wall(car, closing, x, car.group.position.y, z, mat);
   }
 
   private readonly rampHits: PropHits = {

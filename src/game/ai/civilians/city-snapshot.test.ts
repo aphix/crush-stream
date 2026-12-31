@@ -115,6 +115,24 @@ describe("given a host's city where somebody has just paid for a room", () => {
   });
 });
 
+describe("given a host's city where a player has called a block party", () => {
+  it("when a guest joins, then he has the call and the same party as the host", () => {
+    const host = cityOf(60, SEED);
+    const { parties } = host.state;
+    let seconds = 1;
+    host.step(seconds, [], true);
+    while (parties.ifCalled(tickAt(seconds)) === null) host.step((seconds += DAY_SECONDS / 4), [], true);
+    host.raiseEvent(EVENT_KIND.partyCalled, 0, seconds);
+    host.step((seconds += 20), [], true);
+    expect(parties.calledTick, "control: the host's city has heard the call").toBeGreaterThan(0);
+    const guest = cityOf(60, SEED, host.packed());
+    expect(guest.state.parties.calledTick, "the call as the guest has it").toBe(parties.calledTick);
+    expect(cityDifference(host.state, guest.state), "between the two").toBe(null);
+    const [his, theirs] = [guest, host].map(({ state }) => state.parties.ofWeek(tickAt(seconds)));
+    expect(his?.from, "when it begins").toBe(theirs?.from);
+  });
+});
+
 const SCRATCH = new Set(Object.entries(CITY_FIELDS).flatMap(([name, what]) => (what === "scratch" ? [name] : [])));
 
 /** Rubbish in every number of `state` that `CITY_FIELDS` calls scratch: a key that fits nothing in a cache, a number nobody meant elsewhere. */

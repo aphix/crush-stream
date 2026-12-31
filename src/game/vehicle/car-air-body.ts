@@ -7,7 +7,8 @@ import { carFrame, type CarFrame } from "./car-rig.ts";
 import { CAR_STYLES } from "./car-variants.ts";
 import { CarSurfaces } from "./car-surfaces.ts";
 import { CAGE_BAR_VERTICES, CAGE_HELD_VERTICES, CAGE_KEPT_VERTICES, CAGE_PART_VERTICES, CAGE_TUB_VERTICES, CAGE_VERTICES, SILL_CAPACITY } from "./car-cage.ts";
-import { centreInto } from "./car-cage-rig.ts";
+import { centreInto, inverseInto } from "./car-cage-rig.ts";
+import { store3d } from "../kernel/store.ts";
 
 export const G = 9.6;
 /** Sizes the per-slice tables and the unbound body: every frame's belly and wheels share the sedan's layout. */
@@ -183,6 +184,12 @@ export const UNDER = Array.from({ length: CONTACTS }, () => false);
 export const HELD = Array.from({ length: CONTACTS }, (): DeformableCar | null => null);
 const ARM = Array.from({ length: CONTACTS }, () => new THREE.Vector3());
 export const RATIO = new Float64Array(CONTACTS);
+/** Per contact with a car under it: that car's inverse inertia about its own axes, per unit mass. */
+const HELD_INV = Array.from({ length: CONTACTS }, () => PLATFORM.invI);
+const WRECK_INV = Array.from({ length: CONTACTS }, () => new THREE.Vector3());
+/** The wrecks that take this slice's reaction of the stepping car's tyres, and what they moved at before it: a wreck's masses are handed the change once, after the solve. */
+const pressed = { count: 0, wrecks: new Array<DeformableCar | null>(PLATFORM.wheels.length).fill(null) };
+const PRESSED_FROM = new Float64Array(PLATFORM.wheels.length * 6);
 /** Per contact of a loose part: its surface's own velocity at the point (`partSurface`), which its row closes at and rubs against; the surface feels nothing of it. */
 export const SURF_V = Array.from({ length: CONTACTS }, () => new THREE.Vector3());
 /** Per contact: the friction impulse (world, per unit mass) it has given over the passes, held within its friction of `ACC`. */
@@ -349,7 +356,51 @@ export function carrier(surf: CarSurfaces, n: number, own: number, mass: number)
     return;
   }
   HELD[n] = o;
+  HELD_INV[n] = o.frame.invI;
   RATIO[n] = mass / o.deform.totalMass;
+}
+
+/** A tyre row's carrier: as `carrier`, and a wreck awake takes the tyre's reaction too, its weight and its push, as one body. */
+export function tyreCarrier(surf: CarSurfaces, n: number, own: number, mass: number): void {
+  carrier(surf, n, own, mass);
+  const o = own >= 0 ? surf.cars[own]! : null;
+  if (o === null || o.rigid || o.asleep) return;
+  let k = 0;
+  while (k < pressed.count && pressed.wrecks[k] !== o) k++;
+  if (k === pressed.wrecks.length) return;
+  if (k === pressed.count) {
+    pressed.wrecks[k] = o;
+    pressed.count++;
+    store3d(PRESSED_FROM, k * 6, o.velocity);
+    store3d(PRESSED_FROM, k * 6 + 3, o.angular);
+  }
+  HELD[n] = o;
+  HELD_INV[n] = inverseInto(o, WRECK_INV[n]!);
+  RATIO[n] = mass / o.deform.totalMass;
+}
+
+/** The masses of each wreck the tyres pressed ride the change its body took: left behind, they would read it as crush. */
+export function carryPressedWrecks(): void {
+  for (let k = 0; k < pressed.count; k++) {
+    const o = pressed.wrecks[k]!;
+    pressed.wrecks[k] = null;
+    const at = k * 6;
+    _ov.set(o.velocity.x - PRESSED_FROM[at]!, o.velocity.y - PRESSED_FROM[at + 1]!, o.velocity.z - PRESSED_FROM[at + 2]!);
+    _rn.set(o.angular.x - PRESSED_FROM[at + 3]!, o.angular.y - PRESSED_FROM[at + 4]!, o.angular.z - PRESSED_FROM[at + 5]!);
+    rideAsOneBody(o, _ov, _rn);
+  }
+  pressed.count = 0;
+}
+
+const _wreckAt = new THREE.Vector3();
+/** Every moving mass of wreck `o` takes the change of its body's velocity `dv` and spin `dw`. */
+export function rideAsOneBody(o: DeformableCar, dv: THREE.Vector3, dw: THREE.Vector3): void {
+  _wreckAt.copy(centreInto(o, _r).applyQuaternion(o.group.quaternion)).add(o.group.position);
+  const masses = o.deform.masses;
+  for (let i = 0; i < masses.length; i++) {
+    const m = masses[i]!;
+    if (m.dynamic) m.vel.add(dv).add(_k.crossVectors(dw, _r.copy(m.world).sub(_wreckAt)));
+  }
 }
 
 /** World inverse inertia (body orientation `q`, its inverse `qi`; `inertia` its inverse inertia per unit mass about its own axes) applied to `x` in place. */
@@ -411,7 +462,7 @@ export function give(c: number, v: THREE.Vector3, w: THREE.Vector3, q: THREE.Qua
   accumulate(g, v, 1);
   accumulate(g + 3, w, 1);
   const oq = o.group.quaternion;
-  invInertia(_rn.crossVectors(ARM[c]!, dir), oq, _qo.copy(oq).invert(), o.frame.invI);
+  invInertia(_rn.crossVectors(ARM[c]!, dir), oq, _qo.copy(oq).invert(), HELD_INV[c]!);
   const now = -jd * RATIO[c]!;
   const borne = (jd - j) * RATIO[c]!;
   o.velocity.addScaledVector(dir, now);
@@ -434,7 +485,7 @@ export function reach(c: number, dir: THREE.Vector3, along: THREE.Vector3, q: TH
   const o = HELD[c];
   if (both && o !== null) {
     const oq = o.group.quaternion;
-    other = RATIO[c]! * (along.dot(dir) + _k.crossVectors(invInertia(_rn.crossVectors(ARM[c]!, dir), oq, _qo.copy(oq).invert(), o.frame.invI), ARM[c]!).dot(along));
+    other = RATIO[c]! * (along.dot(dir) + _k.crossVectors(invInertia(_rn.crossVectors(ARM[c]!, dir), oq, _qo.copy(oq).invert(), HELD_INV[c]!), ARM[c]!).dot(along));
   }
   _s[S_REACH] = 1 / (own + other);
 }
@@ -444,7 +495,7 @@ export function weightClosing(c: number): void {
   _s[S_WEIGHT] = Math.max(0, -_vp.crossVectors(_lw, R[c]!).add(_lv).addScaledVector(UP, -G * body.dt).dot(N[c]!));
 }
 
-const WHEELS = PLATFORM.wheels.length;
+export const WHEELS = PLATFORM.wheels.length;
 const AUGMENTED_STRIDE = WHEELS + 1;
 /** The tyre springs' system for the slice: matrix, right side, the tyres still pushing, their rows, the augmented rows and the solution. */
 const SPRING_LHS = new Float64Array(WHEELS * WHEELS);
@@ -482,7 +533,7 @@ function solveSpringSystem(tyres: number): void {
 }
 
 /** How far (m) a tyre flattens under its car's weight on it: a centimetre under a quarter of a car. */
-const TYRE_SAG = 0.01;
+export const TYRE_SAG = 0.01;
 /** The damping ratio of that flattening: left at the suspension's own damper, the stiff tread rang for seconds. */
 const TYRE_DAMP_RATIO = 0.5;
 /** The fastest (m/s) the tread's own oscillation moves on the ground: its ring speed at twice its static flattening (a 2 g load), 2 sqrt(G TYRE_SAG). The cap's damper follows a ground tyre's press or release rate no faster: past it is a landing or a bounce, which the springs carry. A tyre on another car's top keeps its whole rate: the stack's roofs settle on it. */

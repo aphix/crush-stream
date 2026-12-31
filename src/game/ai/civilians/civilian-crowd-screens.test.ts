@@ -8,7 +8,7 @@ import { AISLE_STRIDE, SEAT_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { placeProps, propColliders } from "../../world/placements.ts";
 import { Track } from "../../world/track.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
-import { DECISION_HZ, NEED, RESIDENT_INT, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { DECISION_HZ, RESIDENT_INT, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { CivilianCrowd } from "./civilian-crowd.ts";
 import { CivilianRemote } from "./civilian-remote.ts";
 import { AISLE_WALK, aimWalk, WALK, walkAisle } from "./society-aisle.ts";
@@ -21,12 +21,17 @@ const PEOPLE = 300;
 const FROM_SECONDS = (1.25 * TICKS_PER_GAME_DAY) / DECISION_HZ;
 const DAY_SECONDS = TICKS_PER_GAME_DAY / DECISION_HZ;
 const LOOKS_PER_SECOND = 8;
-/** The shelter's sitters are counted for this many days, all but the first looked at once a tick: one city's day has none to eight. */
-const SITTERS_DAYS = 2;
+/** A city is watched on, once a tick, until so many have sat on the shelter's bench, and no longer than so many days in all. */
+const SITTERS = 2;
+const MOST_DAYS = 5;
+/** Whoever has a seat there is on it, and whoever has given it up is off it, within this long (s): the way round the glass takes up to ten. */
+const SETTLES = 20;
 /** Half a grown-up's depth (m), front to back. */
 const BODY_HALF = 0.11;
 /** A shin's, a seat's and a chest's height (m). */
 const HEIGHTS = [0.3, 0.45, 1.2];
+/** Whoever sits on a seat is drawn this near (m) its middle, and the next one's is farther. */
+const SEAT_HALF = 0.3;
 /** Nobody is by a thing from this far (m) off its middle. */
 const BY = 3;
 
@@ -39,8 +44,49 @@ const stop = map.places.find((place) => place.name === "Moore Bus Stop")!;
 const isBoard = (piece: { base: number; top: number }): boolean => piece.base > 0.4 && piece.top < 0.5;
 const things = placed.flatMap((prop, index) => (prop.prefab === PREFAB.cafeSet || prop.prefab === PREFAB.busShelter ? [{ prop, solids: colliders.filter((piece) => piece.index === index && !(prop.prefab === PREFAB.busShelter && isBoard(piece))) }] : []));
 
-/** `through`: who was nearer a piece than half her depth as she walked by; `sat`: who sat in the shelter; `kept`: those of them who were never seen away from it again, though a quarter of a day was left, but for whoever is at work there: his shift is longer. */
-type Watched = { through: string[]; sat: number; kept: string[]; near: number };
+/** `through`: who was nearer a piece than half her depth as she walked by; `sat`: how many had a seat on the shelter's bench and sat on it; `missed`: who had one, was there for it and did not; `kept`: who sat on after she had given hers up, or when she should have. */
+type Watched = { through: string[]; sat: number; missed: string[]; kept: string[]; near: number };
+
+/** Follows everybody whose row gives her a seat of the shelter's bench: whoever is called away before she could have sat down counts for nothing. */
+class BenchWatch {
+  sat = 0;
+  readonly missed: string[] = [];
+  readonly kept: string[] = [];
+  /** Per person on her way to a seat or on it: which, and whether she has been counted. */
+  private readonly has = new Map<number, { seat: number; isCounted: boolean }>();
+  /** Per person who has given one up: which, and when (s). */
+  private readonly gave = new Map<number, { seat: number; at: number }>();
+
+  look({ state, poses }: CivilianCrowd, seconds: number, city: number): void {
+    for (let person = 0; person < poses.count; person++) {
+      const seat = map.places[intAt(state, person, RESIDENT_INT.place)] === stop ? intAt(state, person, RESIDENT_INT.seat) : -1;
+      const isOn = (its: number): boolean => poses.shown[person] === 1 && poses.activity[person] === ACTIVITY.sit && Math.abs(poses.x[person]! - stop.seats![its * SEAT_STRIDE]!) < SEAT_HALF && Math.abs(poses.z[person]! - stop.seats![its * SEAT_STRIDE + 1]!) < SEAT_HALF;
+      const had = this.has.get(person);
+      if (had !== undefined && had.seat !== seat) {
+        this.has.delete(person);
+        this.gave.set(person, { seat: had.seat, at: seconds });
+      }
+      const given = this.gave.get(person);
+      if (given !== undefined && seconds > given.at + SETTLES) {
+        this.gave.delete(person);
+        if (given.seat !== seat && isOn(given.seat)) this.kept.push(`city ${city}, ${person}: ${seconds} s`);
+      }
+      if (seat < 0 || !(stop.seats![seat * SEAT_STRIDE + 3]! > 0)) continue;
+      const isThereFor = seconds - intAt(state, person, RESIDENT_INT.arriveTick) / DECISION_HZ;
+      // Whoever was there before anybody looked may be out on the bus by now.
+      const now = this.has.get(person) ?? { seat, isCounted: isThereFor > 1 };
+      this.has.set(person, now);
+      if (!now.isCounted && isThereFor >= 0 && isOn(seat)) {
+        now.isCounted = true;
+        this.sat++;
+      } else if (!now.isCounted && isThereFor > SETTLES) {
+        now.isCounted = true;
+        this.missed.push(`city ${city}, ${person}: ${seconds} s`);
+      }
+      if (isOn(seat) && seconds > intAt(state, person, RESIDENT_INT.nextDecisionTick) / DECISION_HZ + SETTLES) this.kept.push(`city ${city}, ${person}, past her time: ${seconds} s`);
+    }
+  }
+}
 
 function watch(seed: number): Watched {
   const crowd = new CivilianCrowd(map, seed, PEOPLE, CivilianRemote.open((err) => {
@@ -48,39 +94,32 @@ function watch(seed: number): Watched {
   }), true);
   const { poses } = crowd;
   const through: string[] = [];
-  const satAt = new Map<number, number>();
-  let sat = 0;
+  const bench = new BenchWatch();
   let near = 0;
   let seconds = 0;
   while (seconds < FROM_SECONDS) crowd.step((seconds += 1 / DECISION_HZ), [], true);
   const end = seconds + DAY_SECONDS;
-  const last = end + (SITTERS_DAYS - 1) * DAY_SECONDS;
-  while (seconds < last) {
+  const last = end + (MOST_DAYS - 1) * DAY_SECONDS;
+  while (seconds < end || (bench.sat < SITTERS && seconds < last)) {
     const isFirstDay = seconds < end;
     crowd.step((seconds += 1 / (isFirstDay ? LOOKS_PER_SECOND : DECISION_HZ)), [], true);
+    bench.look(crowd, seconds, seed);
+    if (!isFirstDay) continue;
     for (let person = 0; person < poses.count; person++) {
       const x = poses.x[person]!;
       const z = poses.z[person]!;
       const activity = poses.activity[person]!;
-      const isShown = poses.shown[person] === 1;
-      if (satAt.has(person) && (!isShown || Math.abs(x - stop.x) > BY || Math.abs(z - stop.z) > BY)) satAt.delete(person);
-      if (!isShown) continue;
+      if (poses.shown[person] !== 1) continue;
       for (const { prop, solids } of things) {
         if (Math.abs(prop.x - x) > BY || Math.abs(prop.z - z) > BY) continue;
-        if (isFirstDay) near++;
-        if (prop.prefab === PREFAB.busShelter && activity === ACTIVITY.sit) {
-          if (!satAt.has(person)) sat++;
-          satAt.set(person, satAt.get(person) ?? seconds);
-        }
-        if (!isFirstDay) continue;
+        near++;
         // Sitting down and up she is over the bench: `seat-fit.test.ts`.
         if (activity === ACTIVITY.sit || activity === ACTIVITY.sitDown || activity === ACTIVITY.standUp || poses.speed[person] === 0) continue;
         if (solids.some((solid) => HEIGHTS.some((y) => gap(solid, x, y, z) < BODY_HALF))) through.push(`city ${seed}, ${person} at the ${prop.prefab}, ${(x - prop.x).toFixed(2)}, ${(z - prop.z).toFixed(2)} off its middle, ${seconds} s`);
       }
     }
   }
-  const worksThere = (person: number): boolean => intAt(crowd.state, person, RESIDENT_INT.legPurpose) === NEED.work && map.places[intAt(crowd.state, person, RESIDENT_INT.place)] === stop;
-  return { through, sat, kept: [...satAt].filter(([person, since]) => since < last - DAY_SECONDS / 4 && !worksThere(person)).map(([person]) => `city ${seed}, ${person}`), near };
+  return { through, sat: bench.sat, missed: bench.missed, kept: bench.kept, near };
 }
 
 describe("given a day of three hundred people in four cities, with café sets and the bus shelter on their sidewalks", () => {
@@ -96,10 +135,10 @@ describe("given a day of three hundred people in four cities, with café sets an
     expect(days.flatMap((day) => day.through).slice(0, 5)).toEqual([]);
   });
 
-  // mutation: sed -i 's/^const SHELTER = { bench: \[-1.05, -0.35, 0.35, 1.05\]/const SHELTER = { bench: []/' src/game/world/openworld/open-air.ts
-  it("when somebody goes to sit in the shelter, then she gets to its bench, and away from it again", () => {
-    expect(days.reduce((sum, day) => sum + day.sat, 0), `sat down there in ${SITTERS_DAYS} days of ${CITIES.length} cities`).toBeGreaterThanOrEqual(2 * SITTERS_DAYS * CITIES.length);
-    expect(days.flatMap((day) => day.kept)).toEqual([]);
+  it("when somebody has a seat on the shelter's bench and is not called away, then she sits on it, and is off it again once she has given it up", () => {
+    expect(days.flatMap((day) => day.missed), "had a seat and did not sit on it").toEqual([]);
+    expect(days.flatMap((day) => day.kept), "sat on").toEqual([]);
+    expect(Math.min(...days.map((day) => day.sat)), "control: sat there, the city with the fewest").toBeGreaterThan(0);
   });
 });
 
