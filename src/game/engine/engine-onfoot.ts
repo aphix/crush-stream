@@ -159,7 +159,7 @@ const _aimRay = new LookRay();
  */
 export class OnFootDirector {
   readonly flow = new OnFootFlow();
-  readonly arms = new OnFootArms({ armed: () => this.armed(), punch: () => this.punch(), land: () => this.landPunch(), captured: () => this.host.mouseCaptured(), capture: (on) => this.host.captureMouse(on), held: () => this.hands.held, wield: (id) => this.hands.wield(id), sheathe: () => this.hands.sheathe(), use: (throws) => this.interact.use(throws), shoot: (gun) => this.shoot(gun), hook: () => this.host.hook(), changed: () => this.host.changed() });
+  readonly arms = new OnFootArms({ armed: () => this.armed(), punch: () => this.punch(), land: () => this.landPunch(), captured: () => this.host.mouseCaptured(), capture: (on) => this.host.captureMouse(on), held: () => this.hands.held, isAtBall: () => this.hands.golf.hasFire, wield: (id) => this.hands.wield(id), sheathe: () => this.hands.sheathe(), use: (throws) => this.interact.use(throws), released: () => this.hands.golf.release(), shoot: (gun) => this.shoot(gun), hook: () => this.host.hook(), changed: () => this.host.changed() });
   private readonly host: OnFootHost;
   private readonly sense: OnFootSense = { car: -1, speed: 0, doorBlocked: false };
   private readonly speed = new Float64Array(1);
@@ -615,9 +615,9 @@ export class OnFootDirector {
     return this.flow.active || this.seatedIndex() >= 0;
   }
 
-  /** The jump control goes down: on his feet he leaps by what is ahead of him (`Walker.jump`), lying he gets up, and what he is busy with (a seat, a hand on a cat) goes on. */
+  /** The jump control goes down: on his feet he leaps by what is ahead of him (`Walker.jump`), lying or seated he gets up, and what else he is busy with (a hand on a cat) goes on. */
   private jump(): void {
-    if (this.interact.busy) return;
+    if (this.interact.takesJump()) return;
     const { walker } = this.host.ragdolls;
     if (!walker.jump() && !this.isHeld) walker.ask();
   }
@@ -845,6 +845,11 @@ export class OnFootDirector {
     return this.interact.yieldsTo(car.group.position.x - _torso.x, car.group.position.z - _torso.z, hypot2(_spot.x - _torso.x, _spot.z - _torso.z), this.doorFirst);
   }
 
+  /** Somebody by the name of `name` calls `line` to him. */
+  calledTo(name: string, line: string): void {
+    this.shouts.say(name, line);
+  }
+
   /** What is called out to him where he is, on foot or in a car. */
   private overhear(wallDt: number): void {
     if (!this.host.openWorld()) {
@@ -855,6 +860,8 @@ export class OnFootDirector {
     if (this.flow.active ? !this.host.ragdolls.walkerTorso(_torso) : car === undefined) return;
     const at = this.flow.active ? _torso : car!.group.position;
     this.shouts.frame(wallDt, this.host.people().city, at.x, at.z);
+    const word = this.host.people().takeCopWord();
+    if (word !== null) this.shouts.say(word.name, word.line);
   }
 
   /** A car moving fast enough over a man on his feet (`runsDown`, the lawn guards' and the VIP's rule) throws him with the same launch (`fell`): he goes ragdoll. One who already lies is not thrown again (a guest's body is judged the same, `OpenWorldPlayers.step`): a car that reaches him moves him as a solid does. */
@@ -960,6 +967,7 @@ export class OnFootDirector {
       thing: this.armed() ? this.hands.hud(this.arms.aiming) : null,
       wheel: this.arms.wheelHud(),
       act: this.cell.index >= 0 ? this.cell.words() : this.armed() ? this.interact.act() : null,
+      seated: this.armed() && this.interact.seated,
       door: this.doorHud(),
       said: this.shouts.said ?? this.interact.talk.said,
     };

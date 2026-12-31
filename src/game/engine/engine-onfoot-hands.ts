@@ -9,17 +9,16 @@ import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { blowOf, HELD, heldItem, isSwung, isTasted, isWeapon } from "../world/openworld/held-items.ts";
 import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import { type CarryHost, OnFootCarry, setDownSpot } from "./engine-onfoot-carry.ts";
+import { type GolfHost, OnFootGolf } from "./engine-onfoot-golf.ts";
 import type { PeopleHere } from "./engine-onfoot-talk.ts";
 import { besideDoor } from "./onfoot-doors.ts";
 import type { FigurePose } from "./openworld-players.ts";
 
 /** What his hands need of the on-foot director and the engine. */
-export type HandsHost = CarryHost & {
+export type HandsHost = CarryHost & GolfHost & {
   people(): PeopleHere;
   /** Where thing `id` is in his hand as he is drawn, into `out`. */
   palm(id: number, out: THREE.Vector3): void;
-  /** The ray he aims along, into `out` (`OnFootHost.aimRay`). */
-  aimRay(centre: boolean, out: LookRay): void;
   /** Thing `id` leaves his hand at `from`, thrown at `v` m/s or let fall; goes down to stand with its foot at `to`: everybody in a room sees it. */
   thingThrown(id: number, from: THREE.Vector3, v: THREE.Vector3): void;
   thingStood(id: number, from: THREE.Vector3, to: THREE.Vector3): void;
@@ -66,6 +65,8 @@ export function feetUnder(torso: THREE.Vector3): number {
 /** What is in his hands, and the only thing that says so: a weapon, or something that is none in one hand, or a bin or a news box in both (`load`). Everything that is no weapon is used, thrown, set down and let fall the same way (`HELD_ITEMS`). */
 export class OnFootHands {
   readonly load: OnFootCarry;
+  /** What he does with a golf club where there is a ball to hit. */
+  readonly golf: OnFootGolf;
   private readonly host: HandsHost;
   /** His figure while it is drawn in his walker's place: he sets things down from there. */
   private readonly figure: () => FigurePose | null;
@@ -86,6 +87,7 @@ export class OnFootHands {
     this.host = host;
     this.figure = figure;
     this.load = new OnFootCarry(host);
+    this.golf = new OnFootGolf(host);
   }
 
   /** What is in his hands (`HELD`). */
@@ -105,6 +107,7 @@ export class OnFootHands {
 
   frame(dt: number): void {
     this.usedFor += dt;
+    this.golf.frame(dt, this.thing);
     this.use = isTasted(this.thing) ? throughUse(this.thing, this.usedFor) : 0;
     // Eaten up: the paper is left. Food he found has never been bitten by him (`usedFor`).
     if (this.left === 0 && this.use === 0 && this.usedFor < Infinity && heldItem(this.thing).finger === true) this.take(HELD.wrapper);
@@ -157,7 +160,7 @@ export class OnFootHands {
     }
     if (!this.full) return false;
     if (this.throwIn >= 0) return true;
-    if (!aiming && isSwung(this.thing)) return false;
+    if (!aiming && isSwung(this.thing)) return this.golf.press();
     if (aiming) {
       this.host.ragdolls.walker.punch();
       this.throwIn = blowOf(this.thing).land;
@@ -302,7 +305,7 @@ export class OnFootHands {
     if (!this.holdsThing) return null;
     const { name, use } = heldItem(this.held);
     if (this.load.index >= 0) return { name, use: "Throw", aiming };
-    if (use === "swing") return { name, use: "Swing", aiming };
+    if (use === "swing") return this.golf.hud(name, aiming);
     return { name, use: this.left === 0 || !isTasted(this.thing) ? null : use === "eat" ? "Eat" : "Drink", aiming };
   }
 }

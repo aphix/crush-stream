@@ -3,7 +3,7 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import { HELD } from "../../world/openworld/held-items.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
-import { isTee, RANGE_HOST } from "../../world/openworld/roof-range.ts";
+import { isTee, PLAYERS_TEE, RANGE_HOST } from "../../world/openworld/roof-range.ts";
 import { ROOF_SPOT_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { ADULT_AGE } from "./civilian-ages.ts";
@@ -13,7 +13,7 @@ import { CivilianCrowd } from "./civilian-crowd.ts";
 import { CivilianRemote } from "./civilian-remote.ts";
 import { ageOf } from "./civilian-state.ts";
 import { swingAt } from "./society-golf.ts";
-import { claimSpot } from "./society-seats.ts";
+import { claimSpot, isFull } from "./society-seats.ts";
 import { intAt } from "./society.test-util.ts";
 import { createCityState } from "./society.ts";
 
@@ -63,16 +63,20 @@ describe("given a day on the driving range over the park", () => {
     expect(new Set(guests.map(({ resident }) => resident)).size, "guests").toBeGreaterThan(2);
     expect(guests.filter(({ age }) => age < ADULT_AGE), "under age").toHaveLength(0);
     expect(seen.filter(({ host, seat }) => host && seat !== RANGE_HOST), "him elsewhere").toHaveLength(0);
+    expect(seen.filter(({ seat }) => seat === PLAYERS_TEE), "on the players' mat").toHaveLength(0);
   });
 
-  it("when five guests come while whoever runs it is away, then two get the free mats, the next two watch, his mat stays empty and there is no room for the fifth", () => {
+  it("when four guests come, then one gets the guests' mat, the next two watch and there is no room for the fourth; with whoever runs it there it is full, though the players' mat is empty", () => {
     const state = createCityState(5, map, 150);
     const range = map.places.length - 1;
     const guests = Array.from({ length: state.capacity }, (_, resident) => resident).filter((resident) => intAt(state, resident, RESIDENT_INT.alive) === 1 && intAt(state, resident, RESIDENT_INT.seat) === NO_SEAT).slice(0, 5);
     const got = guests.map((resident) => (claimSpot(state, resident, range, PURPOSE.golfGuest) ? intAt(state, resident, RESIDENT_INT.seat) : NO_SEAT));
-    expect(got.slice(0, 2).sort().join(), "mats").toBe("1,2");
-    expect(got.slice(2, 4).sort().join(), "behind the nets").toBe("3,4");
-    expect(got[4]).toBe(NO_SEAT);
+    expect(got[0], "the mat").toBe(1);
+    expect(got.slice(1, 3).sort().join(), "behind the nets").toBe("3,4");
+    expect(got[3]).toBe(NO_SEAT);
+    expect(isFull(state, range), "his mat is free").toBe(false);
+    expect(claimSpot(state, guests[3]!, range, PURPOSE.roofGolf), "he comes").toBe(true);
+    expect(isFull(state, range), "with him").toBe(true);
   });
 
   it("when somebody swings, then she stands on her mat with a club in her hands, and who watches never swings", () => {

@@ -267,10 +267,10 @@ export class OpenWorldBodies {
     return body === NOBODY ? NOBODY : this.slot[body]!;
   }
 
-  /** The player's `blow` from (x, z), his feet at `feet` m, along (dirX, dirZ): the first body on its feet in its reach and arc is blown at its speed and staggered; its civilian, or -1. */
-  punch(x: number, feet: number, z: number, dirX: number, dirZ: number, blow: Blow): number {
+  /** The player's `blow` from (x, z), his feet at `feet` m, along (dirX, dirZ): the first body on its feet in its reach and arc is blown at its speed and staggered, whoever is `spared` left out; its civilian, or -1. */
+  punch(x: number, feet: number, z: number, dirX: number, dirZ: number, blow: Blow, spared: ((who: number) => boolean) | null = null): number {
     for (let body = 0; body < this.size; body++) {
-      if (this.resident[body]! === NOBODY || this.resident[body]! >= this.held.length || this.struckAt[body]! > -Infinity) continue;
+      if (this.resident[body]! === NOBODY || this.resident[body]! >= this.held.length || this.struckAt[body]! > -Infinity || spared?.(this.resident[body]!) === true) continue;
       const slot = this.slot[body]!;
       if (!this.host.torso(slot, _torso) || punchGap(x, z, dirX, dirZ, _torso.x, _torso.z, _torso.y - this.host.torsoOver(slot) - feet, blow.reach) < 0) continue;
       this.host.blow(slot, dirX, 0.3, dirZ, blow.speed);

@@ -6,6 +6,7 @@ import { NEED, NEVER_TICK, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_IN
 import { drinkOf, MEAL, readMeal, SERVED_AFTER, stoopTreatOf, toGoOf } from "./civilian-meal.ts";
 import type { CityState } from "./civilian-state.ts";
 import type { CrowdPoses } from "./crowd-poses.ts";
+import { coneLeft } from "./ice-cream-line.ts";
 import { LITTER } from "./litter-table.ts";
 import { golfs } from "./society-golf.ts";
 import { isDrawnUnder } from "./society-idle.ts";
@@ -46,6 +47,11 @@ export function heldOf(state: CityState, resident: number, tick: number): number
   HAND.plate = 0;
   HAND.beside = HELD.none;
   HAND.seat = NO_SEAT;
+  const cone = coneLeft(state, resident, tick);
+  if (cone > 0) {
+    HAND.left = cone;
+    return HELD.cone;
+  }
   const isOnSpot = ints[base + RESIDENT_INT.handTick] !== NEVER_TICK && state.map.places[ints[base + RESIDENT_INT.place]!]!.openAir !== undefined;
   const has = isOnSpot || tick < ints[base + RESIDENT_INT.arriveTick]! ? carriedAlong(state, resident, tick) : servedTo(state, resident, tick);
   if (has !== HELD.none) return has;

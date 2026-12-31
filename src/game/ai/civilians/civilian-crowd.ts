@@ -7,7 +7,8 @@ import { packCity } from "./city-snapshot.ts";
 import { tickAt } from "./civilian-clock.ts";
 import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { newsSubjects } from "./society-rumors.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, NEVER_TICK, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { ADULT_AGE } from "./civilian-ages.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, NEVER_TICK, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
 import { carGap, punchGap } from "./civilian-contact.ts";
 import {
   BODY_GAP,
@@ -261,6 +262,11 @@ export class CivilianCrowd {
   /** A player left litter at (x, z) (`litterDown`, `what` its `litterSubject`) or picked it up (`litterUp`); a client's call does nothing. */
   raiseLitter(kind: number, what: number, x: number, z: number): void {
     this.raiseAt(kind, what, x, z);
+  }
+
+  /** A golf ball is on its way to a player's head at (x, z) (`golfHead`, `what` its mat and height); false for a client. */
+  raiseGolfHead(what: number, x: number, z: number): boolean {
+    return this.raiseAt(EVENT_KIND.golfHead, what, x, z);
   }
 
   /** `resident`'s body fell to the ground at (x, z) with no knock of the crowd's (`EVENT_KIND.fell`): she gets up and goes on from there. Whether it is in the log: a client's call does nothing, nor one for a dog that is no resident, whose row goes with whoever has it and whose body runs after it. */
@@ -580,20 +586,34 @@ export class CivilianCrowd {
     this.log.logPair(EVENT_KIND.push, victim, pusher, seconds);
   }
 
-  /** The shown civilian nearest a blow struck at (x, z), his feet at `feet` m, along (dirX, dirZ), within its `reach` m and arc, whom no body stands for (`held`); -1 for none, or without authority. */
-  punchTarget(x: number, feet: number, z: number, dirX: number, dirZ: number, held: Uint8Array | null, reach = FIST.reach): number {
+  /** The shown civilian nearest a blow struck at (x, z), his feet at `feet` m, along (dirX, dirZ), within its `reach` m and arc, whom no body stands for (`held`) and who is not `spared`; -1 for none, or without authority. */
+  punchTarget(x: number, feet: number, z: number, dirX: number, dirZ: number, held: Uint8Array | null, reach = FIST.reach, spared: ((who: number) => boolean) | null = null): number {
     if (!this.authority) return -1;
     const { x: px, z: pz, shown, feetY } = this.poses;
     let nearest = -1;
     let nearestGap = Infinity;
     for (let resident = 0; resident < this.poses.bodies; resident++) {
-      if (shown[resident] === 0 || (held !== null && held[resident] === 1)) continue;
+      if (shown[resident] === 0 || (held !== null && held[resident] === 1) || spared?.(resident) === true) continue;
       const gap = punchGap(x, z, dirX, dirZ, px[resident]!, pz[resident]!, feetY[resident]! - feet, reach);
       if (gap < 0 || gap >= nearestGap) continue;
       nearestGap = gap;
       nearest = resident;
     }
     return nearest;
+  }
+
+  /** Whether `who` of the drawn is a child: a resident, and no animal. */
+  isChild(who: number): boolean {
+    const { count, age } = this.poses;
+    return who < count && age[who]! < ADULT_AGE && this.state.ints[who * RESIDENT_INT_STRIDE + RESIDENT_INT.species] === SPECIES.person;
+  }
+
+  /** Host: a bat or a club swung from (x, z), his feet at `feet` m, along (dirX, dirZ) goes past every child within its `reach` m and arc, and each runs from it (`EVENT_KIND.scared`). */
+  scareChildren(x: number, feet: number, z: number, dirX: number, dirZ: number, reach: number): void {
+    const { count, shown, x: px, z: pz, feetY } = this.poses;
+    for (let who = 0; who < count; who++) {
+      if (shown[who] === 1 && this.isChild(who) && punchGap(x, z, dirX, dirZ, px[who]!, pz[who]!, feetY[who]! - feet, reach) >= 0) this.raiseEvent(EVENT_KIND.scared, who);
+    }
   }
 
   /** The player's punch from (x, z) landed on `resident`: she may turn on him (the push a walker's bump raises) and plays the hit clip. */

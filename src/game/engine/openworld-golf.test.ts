@@ -9,8 +9,8 @@ import { FRAME_HZ } from "../kernel/constants.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
-import { TEES } from "../world/openworld/roof-range.ts";
-import { BALL, GOLF_BALLS, type GolfTargets, OpenWorldGolf } from "./openworld-golf.ts";
+import { PLAYERS_TEE, TEES } from "../world/openworld/roof-range.ts";
+import { BALL, GOLF_BALLS, type GolfTargets, MAT_TAKEN, OpenWorldGolf } from "./openworld-golf.ts";
 
 const map = buildOpenWorldMap(layOutLots());
 const school = map.places.find((place) => place.name === PLACE_NAMES.school)!;
@@ -115,6 +115,24 @@ describe("given a crowd whose golfers swing on the roofs", () => {
     }
     expect(swings, "swings of the day").toBeGreaterThan(20);
     expect(struck).toBe(swings);
+  });
+
+  it("when a player comes to a mat at any time of the day, then the one by the bag is always his, and the others are at times taken", () => {
+    const crowd = new CivilianCrowd(map, SEED, 150, CivilianRemote.open((error) => { throw error; }), true);
+    const golf = new OpenWorldGolf(map);
+    const taken = Array.from(TEES, () => 0);
+    let looks = 0;
+    for (let seconds = 1; seconds < 1440; seconds += 2, looks++) {
+      crowd.step(seconds, [], true);
+      for (let tee = 0; tee < TEES.length; tee++) {
+        const found = golf.teeNear(crowd, golf.tees[3 * tee]! + 0.3, golf.tees[3 * tee + 1]!, golf.tees[3 * tee + 2]! + 0.3);
+        if (found === MAT_TAKEN) taken[tee]!++;
+        else expect(found, `mat ${tee} at ${seconds} s`).toBe(tee);
+      }
+    }
+    expect(taken[PLAYERS_TEE], "times his is taken").toBe(0);
+    for (const tee of [0, 1]) expect(taken[tee], `times mat ${tee} is taken`).toBeGreaterThan(5);
+    expect(taken[1], "of all looks").toBeLessThan(looks);
   });
 
   it("when the clock goes on by sixtieths of a second, as the host's does, then every ball struck is on its way a frame later", () => {

@@ -15,6 +15,7 @@ import { rideAlong } from "./society-cars.ts";
 import { crimeKindOf } from "./society-crime.ts";
 import { areChildrenAlone, hasTimeBeforeShift, isInAt, isOlderPupil, letGoOfChild, minderAtHome, mindsChildren, NOT_FREE, olderPupilAtHome, smallPupilAtHome, takeHand } from "./society-children.ts";
 import { clearCues } from "./society-cues.ts";
+import { goHomeByTruck } from "./society-ice-cream.ts";
 import { keepDogWalk } from "./society-dog-walks.ts";
 import { funeralChurch, funeralLeaveTick, funeralOverTick, graveLeaveTick, isFuneralDay, serviceLeaveTick } from "./society-funerals.ts";
 import { DROP_OFF_TICKS, FETCH_STAY_TICKS, fetchLeaveTick, SCHOOL_RUN_HOURS, schoolLeaveTick, schoolMorningTicks, schoolDrive, schoolOutTick } from "./society-school.ts";
@@ -189,6 +190,7 @@ function takeChargeHome(state: CityState, grownUp: number, tick: number, current
   const child = state.ints[base + RESIDENT_INT.charge]!;
   if (child === NO_PLACE) return false;
   const home = state.ints[base + RESIDENT_INT.home]!;
+  if (current !== home && isAlong(state, grownUp, child, tick) && goHomeByTruck(state, grownUp, child, tick, bringAlong)) return true;
   if (current !== home && isAlong(state, grownUp, child, tick) && planLeg(state, grownUp, tick, home, NEED.rest, HOME_TICKS, false, withChild(state, grownUp, child, tick))) {
     bringAlong(state, grownUp, child, tick, NEED.rest, state.ints[base + RESIDENT_INT.arriveTick]! + HOME_TICKS);
     return true;
@@ -225,6 +227,7 @@ function minorDay(state: CityState, child: number, tick: number, current: number
   state.ints[base + RESIDENT_INT.guardian] = NO_PLACE;
   if (current !== home) {
     const fetcher = fetcherAt(state, child, current, tick);
+    if (fetcher !== NO_PLACE && goHomeByTruck(state, fetcher, child, tick, bringAlong)) return;
     if (fetcher !== NO_PLACE && takeChildren(state, fetcher, child, tick, { from: current, to: home, purpose: NEED.rest, dwell: HOME_TICKS, childPurpose: NEED.rest, until: 0, byCar: true })) return;
     // The fetcher's needs were worked out for that: the child's again.
     if (fetcher !== NO_PLACE) workOutNeeds(state, child, tick);
@@ -334,7 +337,7 @@ function waitForSmallOne(state: CityState, pupil: number, tick: number, current:
 function keepDuty(state: CityState, resident: number, tick: number, current: number): boolean {
   if (keepLamps(state, resident, tick, current) || attendFuneral(state, resident, tick, current) || waitForSmallOne(state, resident, tick, current)) return true;
   if (ageOf(state, resident, dayOf(tick, state.startHour)) < ALONE_AGE) minorDay(state, resident, tick, current);
-  else if (!takeChargeHome(state, resident, tick, current) && !goToSchool(state, resident, tick, current) && !fetchFromSchool(state, resident, tick, current) && !keepDogWalk(state, resident, tick, current)) {
+  else if (!takeChargeHome(state, resident, tick, current) && !(intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.school && goHomeByTruck(state, resident, NO_PLACE, tick, bringAlong)) && !goToSchool(state, resident, tick, current) && !fetchFromSchool(state, resident, tick, current) && !keepDogWalk(state, resident, tick, current)) {
     const morning = schoolMorningTicks(state, resident, tick, current);
     if (morning <= 0) return false;
     stayPut(state, resident, tick, current, morning, NEED.rest);

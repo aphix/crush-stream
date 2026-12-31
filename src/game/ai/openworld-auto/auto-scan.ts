@@ -24,7 +24,7 @@ export type AutoWorld = {
   /** The foot cops' poses (`CrimeScene.copPoses`). */
   cops(): CrowdPoses | null;
   /** Whom foot cop `cop` holds, leads or talks to (`FootLaw.dealsWith`). */
-  suspectOf(cop: number): { subject: number; jaywalk: boolean } | null;
+  suspectOf(cop: number): { subject: number; kind: number } | null;
   /** The resident at the wheel of engine car `carIndex`; -1 for none or a kerb car. */
   residentAt(carIndex: number): number;
   /** Whether that resident got away from the police in engine car `carIndex`. */

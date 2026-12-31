@@ -202,13 +202,19 @@ function lookForHeir(state: CityState, role: number, holder: number, yearsLeft: 
   noteEvent(state, heir, EVENT_CODE.learns, roleSubject(role, residentName(state, holder)), tick);
 }
 
+/** Ends what somebody has planned in time for what is due after it (`cutDwellForDuty`, whose file needs this one's). */
+type CutForDuty = (state: CityState, resident: number, tick: number) => void;
+
 /** The heir goes a step on: from lessons to a time alone, to being ready, to the meeting it is handed over at, to having it. */
-function goOn(state: CityState, role: number, holder: number, heir: number, yearsLeft: number, tick: number): void {
+function goOn(state: CityState, role: number, holder: number, heir: number, yearsLeft: number, tick: number, cutForDuty: CutForDuty): void {
   const pace = paceOf(state, role);
   const stage = intAt(state, heir, RESIDENT_INT.stage);
   const lessons = intAt(state, heir, RESIDENT_INT.lessons);
-  if (stage === STAGE.learning && lessons >= LESSONS[pace]) setStage(state, heir, STAGE.alone);
-  else if (stage === STAGE.alone && lessons > 0) {
+  if (stage === STAGE.learning && lessons >= LESSONS[pace]) {
+    setStage(state, heir, STAGE.alone);
+    // Told at noon that the next time is hers alone, she ends in time for it what she had planned before.
+    cutForDuty(state, heir, tick);
+  } else if (stage === STAGE.alone && lessons > 0) {
     setStage(state, heir, STAGE.ready);
     noteEvent(state, heir, EVENT_CODE.toldAlone, roleSubject(role, 0), tick);
   } else if (stage === STAGE.ready && (yearsLeft <= 0 || lessons >= PATIENCE[pace])) setStage(state, heir, STAGE.handOver);
@@ -255,7 +261,7 @@ function takeUpStories(state: CityState, day: number, tick: number): void {
 }
 
 /** At every hour: a story of nobody's is taken up; once a day every one that is handed on goes a step on its way to the next. */
-export function tendStories(state: CityState, tick: number): void {
+export function tendStories(state: CityState, tick: number, cutForDuty: CutForDuty): void {
   const day = dayOf(tick, state.startHour);
   takeUpStories(state, day, tick);
   if (hourOfDay(tick, state.startHour) !== TENDED_HOUR) return;
@@ -269,12 +275,13 @@ export function tendStories(state: CityState, tick: number): void {
     const yearsLeft = givesUpAt(state, role, holder) - ageOf(state, holder, day);
     const heir = learnerOf(state, role);
     if (heir === NO_PLACE) lookForHeir(state, role, holder, yearsLeft, day, tick);
-    else goOn(state, role, holder, heir, yearsLeft, tick);
+    else goOn(state, role, holder, heir, yearsLeft, tick, cutForDuty);
   }
 }
 
-/** The life log's codes of the walks began here in a city saved before stories were handed on. */
-const OLD_VISIT_BASE = 114;
+/** Where the life log's codes of the walks began in a city saved before stories were handed on, and in one saved before the ice cream truck. */
+const VISITS_BEFORE_HEIRS = 114;
+const VISITS_BEFORE_ICE_CREAM = 129;
 
 /** The lines whose subject is a place and, in steps of as many as there are places, something else. */
 const PLACE_AND_MORE: ReadonlySet<number> = new Set([EVENT_CODE.arrested, EVENT_CODE.onWhim]);
@@ -293,21 +300,31 @@ export function recountPlaces(state: CityState, places: number): void {
   }
 }
 
-/** A city saved before stories were handed on (no row names one): each of the cast has her own, and grows older from the day she comes back on. */
-export function bringUpToDate(state: CityState): void {
-  if (state.cast.length === 0 || intAt(state, 0, RESIDENT_INT.role) !== 0) return;
+/**
+ * A city saved before the ice cream truck (`isOlder`) has the walks' codes begin earlier. One saved before stories were handed on, too (no row names one): each of the cast has her own, and grows older from the day she comes
+ * back on.
+ */
+export function bringUpToDate(state: CityState, isOlder: boolean): void {
+  const hasNoStories = state.cast.length > 0 && intAt(state, 0, RESIDENT_INT.role) === 0;
+  if (isOlder) moveVisits(state, hasNoStories ? VISITS_BEFORE_HEIRS : VISITS_BEFORE_ICE_CREAM);
+  if (!hasNoStories) return;
   const day = dayOf(state.nextTick, state.startHour);
   for (let resident = 0; resident < state.capacity; resident++) {
     const base = resident * RESIDENT_INT_STRIDE;
     state.ints[base + RESIDENT_INT.role] = resident < state.cast.length ? resident + 1 : -1;
-    for (let line = 0; line < LOG_LINES; line++) updateCode(state, base + RESIDENT_INT.history + line * HISTORY_FIELDS + HISTORY_FIELD.code);
-    updateCode(state, base + RESIDENT_INT.moodEvent);
     if (resident >= state.cast.length) continue;
     state.ints[base + RESIDENT_INT.agelessDays] = day;
     if (state.ints[base + RESIDENT_INT.species] === SPECIES.person) state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]! *= paceShareOf(ageOf(state, resident, day));
   }
 }
 
-function updateCode(state: CityState, at: number): void {
-  if (state.ints[at]! >= OLD_VISIT_BASE) state.ints[at]! += VISIT_BASE - OLD_VISIT_BASE;
+/** The walks in everybody's life log and mood, coded from `from` on, are coded from `VISIT_BASE` on. */
+function moveVisits({ ints, capacity }: CityState, from: number): void {
+  const move = (at: number): void => {
+    if (ints[at]! >= from) ints[at]! += VISIT_BASE - from;
+  };
+  for (let base = 0; base < capacity * RESIDENT_INT_STRIDE; base += RESIDENT_INT_STRIDE) {
+    for (let line = 0; line < LOG_LINES; line++) move(base + RESIDENT_INT.history + line * HISTORY_FIELDS + HISTORY_FIELD.code);
+    move(base + RESIDENT_INT.moodEvent);
+  }
 }

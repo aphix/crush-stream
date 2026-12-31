@@ -1,12 +1,12 @@
 import { newWeather, WEATHER_CHOICES, weatherAt } from "../../world/openworld/weather.ts";
 import { gameTickOf, ticksIntoHour } from "./civilian-clock.ts";
-import { NEED, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { LEAST_RAIN, NEED, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { markDirty, type CityState } from "./civilian-state.ts";
 import { GROUP } from "./society-groups.ts";
 import { VENUE } from "./society-venues.ts";
 
 /** Rain or snow harder than this (0 to 1) keeps people off their stoops, and so does a street with more ice than this; children play on in it up to `PLAYS_UP_TO`. */
-const RAINS_FROM = 0.2;
+const RAINS_FROM = LEAST_RAIN;
 const PLAYS_UP_TO = 0.55;
 const ICY_FROM = 0.3;
 /** Somebody alone on an errand of her own walks this many times her pace in it. */

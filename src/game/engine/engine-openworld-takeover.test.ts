@@ -255,7 +255,6 @@ describe("given a player at another door of a car somebody drives", () => {
     expect(s.city.outs.length, "who came out").toBe(0);
   });
 
-  // mutation: sed -i 's/^    if (this.ridesWithCrew(actor, car)) return;/    void 0;/' src/game/engine/engine-openworld-takeover.ts
   it("when the driver is one of a crew at work, then he rides along whatever the driver's nerves are; with a gun in his hand he is left the car", () => {
     for (const nerve of [ANGRY, TIMID]) {
       const s = street(nerve);
@@ -274,7 +273,6 @@ describe("given a player at another door of a car somebody drives", () => {
     expect(armed.city.outs.join("; ")).toBe("car 2 seat 0 fled");
   });
 
-  // mutation: sed -i 's/ || this.ports.city.crew(car, actor) === CREW.refuses;/;/' src/game/engine/engine-openworld-takeover.ts
   it("when a crew will not have him, then their doors are locked to him", () => {
     const s = street(CALM);
     s.city.crews.set(THEIRS, CREW.refuses);
@@ -341,7 +339,6 @@ describe("given a driver who sees somebody make for his door", () => {
     expect(comesUp(TIMID, 4).seats.getIn(ME, THEIRS), "come up on from behind").toBe(SEATS_NOTICE.none);
   });
 
-  // mutation: sed -i 's/ || this.ridesWithCrew(actor, car)) continue;/) continue;/' src/game/engine/engine-openworld-takeover.ts
   it("when he is a nervous one of a crew at work, then he locks no door to one who does no harm", () => {
     const s = comesUp(TIMID, 0, CREW.takes);
     s.stand(ME, THEIRS, -DRIVER_SIDE);
@@ -356,8 +353,6 @@ describe("given a driver who sees somebody make for his door", () => {
 });
 
 describe("given a cruiser with a cop at its wheel", () => {
-  // mutation: sed -i '/^    if (copDriver(body) \&\& this.lastDriven\[actor\] !== car \&\& !isGuest) this.ports.city.crime(actor, car, seat);/d' src/game/engine/engine-openworld-seats.ts
-  // mutation: sed -i 's/ \&\& !isGuest) this.ports.city.crime/) this.ports.city.crime/' src/game/engine/engine-openworld-seats.ts
   it("when a player sits down beside him, then he takes him along and it is no case; with a gun in his hand it is one", () => {
     const s = street(CALM, CRUISER);
     s.city.crews.set(CRUISER, CREW.takes);

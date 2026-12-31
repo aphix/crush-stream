@@ -47,6 +47,12 @@ type Strike = { readonly seconds: number; readonly backBy: number; readonly outB
 const PUNCH: Strike = { seconds: 0.45, backBy: 0.12, outBy: 0.22, back: [-0.6, -1.7, 0, 0], out: [-1.45, -0.1, 0, 0] };
 /** What is swung comes over his shoulder, clear of his head, and down across before him. Fitted on the standing body. */
 const SWING: Strike = { seconds: 0.62, backBy: 0.13, outBy: 0.34, back: [-1, -2.2, 0, 0.3], out: [-0.45, 0, 0, -0.6] };
+/** At a golf ball his arm has the club down before him, and goes this far back when it is wound up all the way. Tuned by eye. */
+const AT_BALL: ArmPose = [-0.25, -0.55, -0.12, 0];
+const WOUND_UP: ArmPose = [1.2, -1.1, 0.2, 0];
+/** From there it goes through the ball and up, less than half a turn: past that the joint takes the short way, over his back. A putt goes only just past the ball. */
+const DRIVE: Strike = { seconds: 0.88, backBy: 0, outBy: 0.42, back: [-1.6, -0.8, -0.1, 0], out: [-1.6, -0.8, -0.1, 0] };
+const PUTT: Strike = { seconds: 0.82, backBy: 0, outBy: 0.3, back: [-0.55, -0.55, -0.12, 0], out: [-0.55, -0.55, -0.12, 0] };
 /** How much stronger (times) the motors of an arm that strikes or holds something are. */
 const PUNCH_STRENGTH = 4;
 /** How his right arm holds what is in that hand, by how it is carried (`Carry`): its shoulder's and elbow's targets (rad): a gun held out toward its target (the thrown punch's, held), a cup level ahead of him, a phone at his ear, a broom's shaft before him; a bin's are both arms', which grip it before his chest. What hangs from the hand leaves the arm to the gait. Tuned by eye. */
@@ -514,11 +520,19 @@ export class Walker {
     this.punchFor = Infinity;
   }
 
-  /** He strikes with his right arm, by what is in that hand; false when he cannot (not on his feet, or a blow is under way). */
-  punch(): boolean {
+  /** How far (0 to 1) he has wound up at the golf ball he stands at, -1 at none (`OnFootGolf`). */
+  wound = -1;
+
+  /** Whether his club is down at a golf ball: he stands at one, or his stroke is not over. */
+  get isAtBall(): boolean {
+    return this.wound >= 0 || (this.punchFor < Infinity && (this.strike === DRIVE || this.strike === PUTT));
+  }
+
+  /** He strikes with his right arm, by what is in that hand and whether he is at a golf ball (`putts`: one on the felt, gently); false when he cannot (not on his feet, or a blow is under way). */
+  punch(putts = false): boolean {
     if (this.doll === null || this.state !== "stand" || this.punchFor < Infinity) return false;
     this.punchFor = 0;
-    this.strike = isSwung(this.held) ? SWING : PUNCH;
+    this.strike = this.wound >= 0 ? (putts ? PUTT : DRIVE) : isSwung(this.held) ? SWING : PUNCH;
     return true;
   }
 
@@ -1024,8 +1038,8 @@ export class Walker {
     targets[GAIT.ARM_R] = pose[0] + (targets[GAIT.ARM_R]! - pose[0]) * eased;
     targets[GAIT.ELBOW_R] = pose[1] + (targets[GAIT.ELBOW_R]! - pose[1]) * eased;
     if (this.strike !== PUNCH) {
-      targets[GAIT.ARM_ROLL_R] = pose[2] * (1 - eased);
-      targets[GAIT.ARM_TURN_R] = pose[3] * (1 - eased);
+      targets[GAIT.ARM_ROLL_R] = pose[2] + (targets[GAIT.ARM_ROLL_R]! - pose[2]) * eased;
+      targets[GAIT.ARM_TURN_R] = pose[3] + (targets[GAIT.ARM_TURN_R]! - pose[3]) * eased;
     }
     this.gait.rates[GAIT.ARM_R] = 0;
     this.gait.rates[GAIT.ELBOW_R] = 0;
@@ -1041,6 +1055,11 @@ export class Walker {
     targets[GAIT.ELBOW_R] = hold[1] + raised * (SIP_ELBOW + this.armShort * SIP_SHORT.elbow - hold[1]);
     targets[GAIT.ARM_TURN_R] = raised * (SIP_TURN + this.armShort * SIP_SHORT.sweep);
     targets[GAIT.ARM_ROLL_R] = raised * SIP_ROLL;
+    if (this.wound >= 0) {
+      targets[GAIT.ARM_R] = AT_BALL[0] + this.wound * (WOUND_UP[0] - AT_BALL[0]);
+      targets[GAIT.ELBOW_R] = AT_BALL[1] + this.wound * (WOUND_UP[1] - AT_BALL[1]);
+      targets[GAIT.ARM_ROLL_R] = AT_BALL[2] + this.wound * (WOUND_UP[2] - AT_BALL[2]);
+    }
     if (heldItem(this.held).hands === 2) {
       targets[GAIT.ARM_ROLL_L] = -LOAD_SPREAD;
       targets[GAIT.ARM_ROLL_R] = LOAD_SPREAD;

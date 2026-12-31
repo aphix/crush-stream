@@ -144,7 +144,7 @@ describe("given a civilian sitting down on seats of each height the interiors pu
     for (const [name, body] of [["standing", posed({ held: HELD.cup, use: 0.5 })], ["seated", clipAt("sit", 0.5, { surface: 0.47, held: HELD.cup, use: 0.5 })]] as const) {
       const cup = new THREE.Matrix4();
       const drawn: Bodies = { partPoint: (_row, part, rest, out) => out.copy(pointOn(body, part, rest.clone().sub(new THREE.Vector3(...PARTS[part]!.c)))), closeHand: () => {}, palmRest: (_row, out) => void out.set(PALM_OUT, PALM_UP, 0) };
-      expect(poseHeld(drawn, 0, HELD.cup, { yaw: 0, use: 0.5, left: 1, table: NO_TABLE }, cup), "control: it is in his hand").toBe(true);
+      expect(poseHeld(drawn, 0, HELD.cup, { yaw: 0, use: 0.5, left: 1, table: NO_TABLE, atBall: false }, cup), "control: it is in his hand").toBe(true);
       const edge = rim.clone().applyMatrix4(cup);
       expect(edge.distanceTo(headAt(body, 0, 1.556, 0.116)), `${name}: the rim from his mouth (m)`).toBeLessThan(0.04);
       for (const side of [-1, 1]) {
