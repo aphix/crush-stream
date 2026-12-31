@@ -25,6 +25,7 @@ import { TRAIT, traitOf } from "../ai/civilians/civilian-traits.ts";
 import { StreetFights } from "../ai/civilians/street-fights.ts";
 import { ClientCrowdClock } from "../ai/civilians/crowd-clock.ts";
 import type { BlockParty } from "../ai/civilians/block-party.ts";
+import { PARTY_TABLE_REACH } from "../world/openworld/party-street.ts";
 import { gameHourAtMinute, gameMinuteAt, secondsOfGameMinutes, tickAt } from "../ai/civilians/civilian-clock.ts";
 import { NOBODY, playerOwner } from "../ai/civilians/dog-table.ts";
 import { copLine } from "../ai/civilians/rumor-words.ts";
@@ -403,6 +404,8 @@ export type OpenWorldPorts = {
   darken?(isDark: DarkAt): void;
   /** `note` hears of each pole that carries a block's power, and whether it is down. */
   forPoles?(note: (x: number, z: number, isDown: boolean) => void): void;
+  /** Whether a table of the block party's stands within `reach` m of (x, z). Absent: none does. */
+  hasPartyTable?(x: number, z: number, reach: number): boolean;
   /** The cars and lights of the open world; a harness without them has a crowd and no traffic. */
   traffic?: TrafficHostPorts;
   /** The bodies of the bus and the rubbish truck and the litter of `litter`, less what `isLifted` says is in a hand already; absent: none is drawn. */
@@ -1067,6 +1070,11 @@ export class OpenWorldDirector {
   /** The counter in the street that serves now: the ice cream truck's hatch. */
   streetCounter(): StreetCounter | null {
     return this.serviceCars.hatch(this.ports.cars(), this.people);
+  }
+
+  /** Whether there is something to take at (x, z) before the block party's tables: only while the table there stands. */
+  hasPartyFood(x: number, z: number): boolean {
+    return this.ports.hasPartyTable?.(x, z, PARTY_TABLE_REACH) === true;
   }
 
   /** Whether place `place` is shut now: a wreck, or outside its hours. */

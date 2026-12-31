@@ -28,6 +28,28 @@ describe("given the city on the real engine", () => {
     expect(Array.from(broken.subarray(0, race().broken(broken))).filter((index) => barriers().includes(index)), "to mend").toHaveLength(0);
   });
 
+  it("when the party's tables stand and one of them is knocked over, then there is food before the other alone; with the party off there is none", () => {
+    const world = rig.engine["openWorld"];
+    const now = tickAt(world["seconds"]);
+    const week = vi.spyOn(world["party"]!.calendar, "ofWeek").mockReturnValue(null);
+    const tables = race().props.flatMap(({ prefab }, index) => (prefab === PREFAB.partyTable ? [index] : []));
+    const rows = world.places.at(-1)!.handouts!;
+    const last = rows.length - 4;
+    const food = (): string => [world.hasPartyFood(rows[0]!, rows[1]!), world.hasPartyFood(rows[last]!, rows[last + 1]!)].join();
+    rig.run(2);
+    expect(food(), "no party").toBe("false,false");
+    week.mockReturnValue({ from: now, until: now + 200 * TICKS_PER_GAME_MINUTE });
+    rig.run(2);
+    expect(food(), "the tables stand").toBe("true,true");
+    race().takeProp(tables[0]!);
+    expect(food(), "the first is down").toBe("false,true");
+    week.mockReturnValue(null);
+    race().resetProps();
+    rig.run(2);
+    expect(food(), "taken away again").toBe("false,false");
+    week.mockRestore();
+  });
+
   it("when a party is on, then the barriers stand across its street and its lanes are closed; when it is off and the props are all put back as for a clip, then they are gone again at once", () => {
     const world = rig.engine["openWorld"];
     const calendar = world["party"]!.calendar;
