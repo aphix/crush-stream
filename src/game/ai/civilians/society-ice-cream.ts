@@ -345,6 +345,19 @@ function runAfter(state: CityState, resident: number, node: number, tick: number
   return true;
 }
 
+/** `resident` meant to go to the truck from her own door after decision `tick`, and does not; false: she is on her way, or sets out from somewhere else. */
+function staysHome(state: CityState, resident: number, tick: number): boolean {
+  const { ints, pathNodes } = state;
+  const base = resident * RESIDENT_INT_STRIDE;
+  const first = resident * MAX_PATH_NODES;
+  if (ints[base + RESIDENT_INT.departTick]! <= tick || pathNodes[first] !== pathNodes[first + ints[base + RESIDENT_INT.pathCount]! - 1]) return false;
+  ints[base + RESIDENT_INT.departTick] = tick;
+  ints[base + RESIDENT_INT.arriveTick] = tick;
+  ints[base + RESIDENT_INT.driveParkTick] = ints[base + RESIDENT_INT.driveLeaveTick]!;
+  ints[base + RESIDENT_INT.nextDecisionTick] = tick + HOME_TICKS;
+  return true;
+}
+
 /** `resident`, on her way to the line, goes as far as the stop and home from there. */
 function turnRound(state: CityState, resident: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
@@ -367,8 +380,8 @@ export function breakUpLine(state: CityState, tick: number, isDrivenOff = false)
     const isInLine = ints[base + RESIDENT_INT.driveLeaveTick]! <= tick;
     const node = lineNode(state, resident);
     if (isInLine && !(isDrivenOff && runAfter(state, resident, node, tick)) && walkOnFrom(state, resident, node, tick)) arriveLater(state, resident, replanWaits(state, resident, tick));
-    // Not there yet: she hears of it on the way, goes as far as the corner and turns round.
-    if (!isInLine) turnRound(state, resident);
+    // Not there yet: she stays at home if she has not left it, else she goes as far as the corner and turns round.
+    if (!isInLine && !staysHome(state, resident, tick)) turnRound(state, resident);
     if (isInLine && isSeen) comeFrom(state, resident, inLine.x, inLine.z, tick);
     if (ints[base + RESIDENT_INT.handTick] !== NEVER_TICK) ints[base + RESIDENT_INT.handTick] = NEVER_TICK;
     markDirty(state, resident);

@@ -235,6 +235,28 @@ describe("given a city on an afternoon the ice cream truck is out", () => {
     }
   });
 
+  it("when the truck comes to grief before some have left home, then those stay at home, and whoever is on the way is seen on it", () => {
+    const { state, goers } = cityAtJingle(5);
+    queueEvents(state, state.nextTick - 1, [EVENT_KIND.serviceOut, SERVICE.iceCream, state.nextTick / DECISION_HZ]);
+    const heard = state.nextTick + EVENT_LEAD_TICKS;
+    const nodeAt = (resident: number, step: number): number => state.pathNodes[resident * MAX_PATH_NODES + step]!;
+    const isAtHome = (resident: number): boolean => nodeAt(resident, 0) === nodeAt(resident, intAt(state, resident, RESIDENT_INT.pathCount) - 1);
+    const [late, gone] = [true, false].map((isLate) => goers.filter((resident) => intAt(state, resident, RESIDENT_INT.departTick) > heard === isLate && (!isLate || isAtHome(resident))));
+    expect(Math.min(late!.length, gone!.length), "control: some at home, some on the way").toBeGreaterThan(0);
+    const until = Math.max(...late!.map((resident) => intAt(state, resident, RESIDENT_INT.departTick))) + 10 * DECISION_HZ;
+    runTicks(state, EVENT_LEAD_TICKS + 1);
+    const decides = new Map(late!.map((resident) => [resident, intAt(state, resident, RESIDENT_INT.nextDecisionTick)]));
+    const seen = new Set<number>();
+    for (; state.nextTick < until; runTicks(state, 1)) {
+      for (const resident of late!) if (state.nextTick < decides.get(resident)!) {
+        expect(legPose(state, resident, state.nextTick / DECISION_HZ, walking), `resident ${resident} is out at tick ${state.nextTick}`).toBe(false);
+        expect(intAt(state, resident, RESIDENT_INT.place), "at home").toBe(intAt(state, resident, RESIDENT_INT.home));
+      }
+      for (const resident of gone!) if (legPose(state, resident, state.nextTick / DECISION_HZ, walking)) seen.add(resident);
+    }
+    expect(seen.size, "on the way").toBe(gone!.length);
+  });
+
   it("when somebody drives the truck off while they stand in line, then the big children run after it to the next corner, stand there and go home, grown-ups and small ones go home at once, and nobody has a cone", () => {
     const runs = (state: CityState, resident: number): boolean => {
       const age = ageOf(state, resident, dayOf(state.nextTick, state.startHour));
