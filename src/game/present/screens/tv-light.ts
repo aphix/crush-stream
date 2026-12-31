@@ -72,6 +72,32 @@ export function darkenRooms(slot: number): void {
   for (let at = slot; at < TV_LIGHTS; at++) TV_AT.value[4 * at + 3] = 0;
 }
 
+/** How far a chest is taken to face a TV: whoever is in its room is mostly turned to it. */
+const CHEST_FACES = 0.7;
+
+/** `TV_LIGHT_GLSL`'s `tvLight` on somebody's chest at `at` (x, y, z in the world), into `out`. */
+export function tvLightAt(at: Float32Array, out: Float32Array): void {
+  out.fill(0);
+  for (let slot = 0; slot < 4 * TV_LIGHTS; slot += 4) {
+    const channel = TV_AT.value[slot + 3]!;
+    if (channel < 0.5) continue;
+    const x = at[0]! - TV_AT.value[slot]!;
+    const y = at[1]! - TV_AT.value[slot + 1]!;
+    const z = at[2]! - TV_AT.value[slot + 2]!;
+    const wayX = TV_WAY.value[slot]!;
+    const wayZ = TV_WAY.value[slot + 1]!;
+    const ahead = x * wayX + z * wayZ;
+    const side = z * wayX - x * wayZ;
+    if (ahead < -0.2 - TV_SLACK || ahead > TV_ROOM.value[slot]! + TV_SLACK || side < TV_ROOM.value[slot + 1]! - TV_SLACK || side > TV_ROOM.value[slot + 2]! + TV_SLACK) continue;
+    if (at[1]! < TV_WAY.value[slot + 2]! - TV_SLACK || at[1]! > TV_WAY.value[slot + 3]! + TV_SLACK) continue;
+    const away2 = Math.max(0.0025, x * x + y * y + z * z);
+    const lit = (CHEST_FACES * TV_POWER * (1 - TV_AHEAD + TV_AHEAD * Math.max(0, ahead / Math.sqrt(away2)))) / (away2 + TV_NEAR);
+    for (let part = 0; part < 3; part++) out[part] = out[part]! + SCREEN_GLOW.value[3 * channel + part]! * lit;
+    out[3] = 1;
+  }
+  for (let part = 0; part < 3; part++) out[part] = 1 - Math.exp(-out[part]!);
+}
+
 /** The uniforms of `TV_LIGHT_GLSL`. */
 export const TV_LIGHT_UNIFORMS = { screenGlow: SCREEN_GLOW, tvAt: TV_AT, tvWay: TV_WAY, tvRoom: TV_ROOM } as const;
 

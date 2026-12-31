@@ -130,6 +130,7 @@ import { AnimalArt } from "../present/animal-art.ts";
 import { LifeArt } from "../present/life-art.ts";
 import { FacadeBays } from "../present/facade-bays.ts";
 import { InteriorSet } from "../present/interiors/interior-art.ts";
+import type { RoomLit } from "../present/room-people.ts";
 import { ROOF_WORKS_REACH } from "../present/roof-works.ts";
 import { DETAIL_SLOTS, NEAR_SLOTS } from "../present/civilian-art-constants.ts";
 import { SLOTS } from "../present/ragdoll-config.ts";
@@ -1081,7 +1082,7 @@ export class CrashEngine extends EngineGarage {
       makeArt: (capacity) => {
         const desktop = this.deviceClass === "desktop";
         const nearSlots = desktop ? NEAR_SLOTS.desktop : NEAR_SLOTS.phone;
-        const art = new CivilianArt(nearSlots, capacity, desktop ? DETAIL_SLOTS.desktop : DETAIL_SLOTS.phone);
+        const art = new CivilianArt(nearSlots, capacity, desktop ? DETAIL_SLOTS.desktop : DETAIL_SLOTS.phone, this.roomLights);
         // Here a shot, a look and the hook find a drawn person by her chest: no ray skins her mesh for a hit nobody reads.
         for (const mesh of art.dummies) mesh.raycast = () => {};
         art.floor = this.drawnFloor;
@@ -1326,6 +1327,7 @@ export class CrashEngine extends EngineGarage {
         const interiors = new InteriorSet(map, this.deviceClass === "desktop" ? ROOF_WORKS_REACH.desktop : ROOF_WORKS_REACH.phone);
         this.scene.add(interiors.group);
         this.queueWarm();
+        this.roomLights.value = interiors.lights;
         interiors.onSolids((boxes) => this.ragdolls.setFixedBoxes(boxes));
         return interiors;
       },
@@ -1340,6 +1342,8 @@ export class CrashEngine extends EngineGarage {
 
   /** How high the open world's street is drawn (`DrawnFloor`), from its art's building on; null on any other course. */
   private drawnFloor: DrawnFloor | null = null;
+  /** The light of the city's rooms, for whoever is drawn in them. */
+  private readonly roomLights: { value: RoomLit | null } = { value: null };
 
   /** The open world's traffic car stood on its street space: repaired, at rest, on the ground there, drawn and simulated. */
   /** The damage of a parked car that drives on as another (`carBecomes`). */
@@ -2475,6 +2479,8 @@ export class CrashEngine extends EngineGarage {
       if (this.barrierUp) this.barrier.step(simDt);
       const fxDt = simDt;
       this.debris.floor = this.glassDots.floor = this.ragdolls.drawnFloor = this.showOpenWorld ? this.drawnFloor : null;
+      this.ragdolls.people.rooms.value = this.showOpenWorld ? this.roomLights.value : null;
+      this.ragdolls.people.begin(wallDt);
       // The bits land on the ground and the cars' tops of the world this frame stepped, the replay's while a clip plays (`landOn`).
       armTops(this.highlights.surfaces ?? this.world.surfaces);
       lapPart(PART.rest);

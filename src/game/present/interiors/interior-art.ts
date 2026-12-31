@@ -15,11 +15,12 @@ import { RoofFloors } from "../roof-floors.ts";
 import { ROOF_WORKS_REACH, RoofWorks } from "../roof-works.ts";
 import { RoomBaker } from "./interior-bake.ts";
 import { buildShell, detailSteps, shellWork } from "./interior-build.ts";
-import { BAKE_CORNERS_PER_FRAME, BEAT_HZ, BEAT_REST, CLOSED_GLOW, DAY_SKY_GAIN, GLASS_OPACITY, INTERIOR_FAR, INTERIOR_GLASS_NAME, INTERIOR_LINGER, INTERIOR_NEAR, LAMP_DAY, LAMP_ROOM_DAY, OPEN_FADE_SECONDS, PACK_START_VERTICES, PIECES_STEP_CORNERS, SHELL_FAR, SHELL_NEAR, SHOPFRONT_ROOMS, SOLIDS_NEAR, VESTIBULE_REACH } from "./interior-constants.ts";
+import { BAKE_CORNERS_PER_FRAME, BEAT_HZ, BEAT_REST, CLOSED_GLOW, DAY_SKY_GAIN, GLASS_OPACITY, INTERIOR_FAR, INTERIOR_GLASS_NAME, INTERIOR_LINGER, INTERIOR_NEAR, LAMP_DAY, LAMP_ROOM_DAY, NIGHT_SKY_CUT, OPEN_FADE_SECONDS, PACK_START_VERTICES, PIECES_STEP_CORNERS, SHELL_FAR, SHELL_NEAR, SHOPFRONT_ROOMS, SOLIDS_NEAR, VESTIBULE_REACH } from "./interior-constants.ts";
 import { CellDoors } from "./cell-doors.ts";
 import { DoorSet, type DoorOpeners, type PinnedSpots } from "./interior-doors.ts";
 import { lightingOf, type RoomLight } from "./interior-light.ts";
 import { NO_SLOT, PackedMesh } from "./interior-pack.ts";
+import { RoomLights } from "./room-lights.ts";
 import { FIRST_SCREEN, glowStream, ROOM_SCREEN_GLSL, screensOf, type RoomScreen } from "./room-screens.ts";
 
 /** The WebGPU halves of the room surfaces' baked light and of the lamps and screens' glow (`present/interiors/interior-nodes.ts`). */
@@ -149,6 +150,8 @@ type InteriorStats = { shells: number; details: number; vertices: number; drawCa
 export class InteriorSet {
   readonly group = new THREE.Group();
   private readonly entries: Entry[] = [];
+  /** The rooms' light on whoever is in them. */
+  readonly lights: RoomLights;
   private readonly doors: DoorSet;
   private readonly solidMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
   private readonly glowMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
@@ -243,7 +246,7 @@ export class InteriorSet {
           .replace("#include <begin_vertex>", "#include <begin_vertex>\nvLight = light;\nvTv = tvLight(position, normal);");
         shader.fragmentShader = shader.fragmentShader
           .replace("#include <common>", "#include <common>\nuniform float facadeGlow;\nvarying vec4 vLight;\nvarying vec4 vTv;")
-          .replace("#include <color_fragment>", `#include <color_fragment>\ndiffuseColor.rgb *= vLight.rgb * mix(${LAMP_ROOM_DAY.toFixed(2)}, 1.0, facadeGlow) * ${TV_LAMPS_GLSL("vTv.a")} + vLight.a * ${DAY_SKY_GAIN.toFixed(2)} * (1.0 - 0.92 * facadeGlow) + vTv.rgb;`);
+          .replace("#include <color_fragment>", `#include <color_fragment>\ndiffuseColor.rgb *= vLight.rgb * mix(${LAMP_ROOM_DAY.toFixed(2)}, 1.0, facadeGlow) * ${TV_LAMPS_GLSL("vTv.a")} + vLight.a * ${DAY_SKY_GAIN.toFixed(2)} * (1.0 - ${NIGHT_SKY_CUT.toFixed(2)} * facadeGlow) + vTv.rgb;`);
       },
       key: () => "interior-solid",
       node: INTERIOR_SOLID_NODE_PATCH,
@@ -265,6 +268,7 @@ export class InteriorSet {
       key: () => "interior-glow",
       node: INTERIOR_GLOW_NODE_PATCH,
     });
+    this.lights = new RoomLights(this.entries);
     this.shells = this.packed("interior-shells", this.solidMaterial, PACK_START_VERTICES.shell);
     this.details = this.packed("interior-furniture", this.solidMaterial, PACK_START_VERTICES.detail);
     this.glows = this.packed("interior-lights", this.glowMaterial, PACK_START_VERTICES.glow);
@@ -308,6 +312,7 @@ export class InteriorSet {
       const next = this.entries[this.nextAt]!;
       if (this.left >= (this.nextDetail ? PIECES_STEP_CORNERS : shellWork(next.plan))) this.advance(this.begin(next, this.nextDetail), false);
     }
+    this.lights.refresh();
     this.showBuiltThrough();
     this.showOpenBacks();
     this.showShutDark();
