@@ -1,7 +1,6 @@
-import { PLAYER_PUNCH_COOLDOWN, PLAYER_PUNCH_LAND } from "../ai/civilians/civilian-constants.ts";
 import { detAtan2, hypot2 } from "../kernel/physics-core.js";
 import { PAD_BUTTON, type PadState, type TouchPad } from "../vehicle/gamepad.ts";
-import { heldItem, isWeapon } from "../world/openworld/held-items.ts";
+import { blowOf, heldItem, isWeapon } from "../world/openworld/held-items.ts";
 
 export type WeaponId = "fists" | "pistol" | "shotgun" | "rifle" | "hook";
 /** A gun: its name, the speed (m/s) a hit adds to the part it lands on (a showcase click is 6), its range (m), rays a shot, the half-angle (rad) they scatter in, seconds between shots, whether a held fire repeats, the push (N·s) a ray gives a car and the speed (m/s) it knocks a prop at. */
@@ -34,6 +33,10 @@ type ArmsHost = {
   sheathe(): void;
   /** Fire goes to what he is doing or holds instead of the weapon, thrown if it can be (`throws`): true when it was spent on that. */
   use(throws: boolean): boolean;
+  /** Whether a finger held on Fire is a swing at a golf ball and throws nothing. */
+  isAtBall(): boolean;
+  /** Fire comes up: what he winds up for as long as it is down goes off (`OnFootGolf`). */
+  released(): void;
   /** One shot of `gun`, all its rays. */
   shoot(gun: Gun): void;
   /** Fire with the hook in hand: one end is placed. */
@@ -44,7 +47,7 @@ type ArmsHost = {
 
 /** A trigger past this is pulled. */
 const TRIGGER_PULLED = 0.5;
-/** With no aim on a touch screen, Fire held this long (s) throws what is in his hand; a tap drinks or eats of it. */
+/** With no aim on a touch screen, Fire held this long (s) throws what is in his hand; a tap drinks or eats of it, or swings it. */
 const TOUCH_THROW_S = 0.4;
 /** The wheel control (LB, Tab) held this long (s) opens the weapon wheel; a shorter press is a tap. */
 const WHEEL_HOLD_S = 0.2;
@@ -97,6 +100,7 @@ export class OnFootArms {
   /** Fire comes up. */
   release(): void {
     this.firing = false;
+    this.host.released();
   }
 
   /** Aim goes down or up (right mouse button, left trigger). Aiming with a free mouse captures it until aim is let go. */
@@ -120,7 +124,7 @@ export class OnFootArms {
     const fire = live && (pad.rt > Math.max(TRIGGER_PULLED, touch.gas, -touch.y) || touched);
     if (fire && !this.padFire) {
       const held = this.host.held();
-      if (touched && !isWeapon(held) && heldItem(held).hands === 1) this.touchFor = 0;
+      if (touched && !isWeapon(held) && heldItem(held).hands === 1 && !this.host.isAtBall()) this.touchFor = 0;
       else this.press();
     }
     if (!fire && this.padFire) {
@@ -275,13 +279,14 @@ export class OnFootArms {
     return this.weapon !== "fists";
   }
 
-  /** One shot of the weapon in hand. Fists: a punch, when the last one is done. */
+  /** One shot of the weapon in hand. Fists, or something to swing: a blow, when the last one is done. */
   private fire(): void {
     if (this.cooldown > 0 || this.host.use(this.aiming)) return;
     if (this.weapon === "fists") {
       if (!this.host.punch()) return;
-      this.cooldown = PLAYER_PUNCH_COOLDOWN;
-      this.landIn = PLAYER_PUNCH_LAND;
+      const { every, land } = blowOf(this.host.held());
+      this.cooldown = every;
+      this.landIn = land;
       return;
     }
     if (this.weapon === "hook") {

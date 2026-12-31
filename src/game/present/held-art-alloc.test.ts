@@ -20,7 +20,7 @@ describe("given three people at a table, each with a plate, a drink beside it an
   poses.left.fill(0.6);
   for (let row = 0; row < 3; row++) poses.yaw[row] = 0.7 + row;
   const bodies: Bodies = { partPoint: (_body, _part, rest, out) => out.copy(rest), closeHand: () => {}, palmRest: (_body, out) => void out.copy(PALM) };
-  const holder = { yaw: 0.7, use: 0.3, left: 0.6, table: TABLE_TOP };
+  const holder = { yaw: 0.7, use: 0.3, left: 0.6, table: TABLE_TOP, atBall: false };
 
   // mutation: sed -i 's/^    _turn.fromArray(_quaternion);/    _turn.fromArray([..._quaternion]);/' src/game/present/hand-grips.ts
   it("when 600 frames of them are drawn, then they allocate nothing", () => {

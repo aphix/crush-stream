@@ -236,6 +236,7 @@ function room(bodies: boolean) {
     new OpenWorldActs(
       {
         actorPlace: (actor, out) => place(s, actor, out),
+        holds: () => 0,
         now: () => now / 1000,
         self: () => self,
         guest: () => guestSide,

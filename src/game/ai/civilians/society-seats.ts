@@ -1,7 +1,8 @@
 import { detAtan2, hypot2 } from "../../kernel/physics-core.js";
 import { OPEN_AIR } from "../../world/openworld/open-air.ts";
-import { isTee, RANGE_HOST } from "../../world/openworld/roof-range.ts";
+import { isTee, PLAYERS_TEE, RANGE_HOST } from "../../world/openworld/roof-range.ts";
 import { AISLE_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, STAND_COLUMNS, STAND_SPOTS } from "../../world/openworld/walk-graph.ts";
+import { PLACE_NAMES } from "./civilian-cast.ts";
 import { NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { markDirty, type CityState } from "./civilian-state.ts";
@@ -105,11 +106,12 @@ export function hasSpots(state: CityState, place: number): boolean {
   return entry.openAir !== undefined || (entry.onRowhomeRoof === true && entry.seats !== undefined);
 }
 
-/** Whether every spot of such a place is held. */
+/** Whether every spot of such a place is held that a resident may have. */
 export function isFull(state: CityState, place: number): boolean {
   if (!hasSpots(state, place)) return false;
   const first = state.venues.seatBase[place]!;
-  for (let spot = 0; spot < state.venues.seatCount[place]!; spot++) if (state.seatOwner[first + spot] === NO_PLACE) return false;
+  const kept = place === state.index.placeByName.get(PLACE_NAMES.range) ? PLAYERS_TEE : NO_SEAT;
+  for (let spot = 0; spot < state.venues.seatCount[place]!; spot++) if (spot !== kept && state.seatOwner[first + spot] === NO_PLACE) return false;
   return true;
 }
 
@@ -155,9 +157,9 @@ export function joinBeside(state: CityState, resident: number, place: number, pu
 
 /** How well `spot` of `place` suits `resident` who is there for `purpose` (-1: not at all): best beside whoever she is out with; then, for company, beside somebody to talk to, else with nobody beside her. Whoever sleeps out has a pair, and a bench if there is one, to herself. */
 function spotWorth(state: CityState, resident: number, place: number, spot: number, purpose: number): number {
-  // On the driving range the first mat is for whoever runs it (who learns it from him watches), and a guest takes a free one before she watches.
+  // On the driving range the first mat is for whoever runs it (who learns it from him watches) and one is the players'; a guest takes a free one before she watches.
   if (purpose === PURPOSE.roofGolf) return spot === RANGE_HOST ? 2 : isTee(spot) ? -1 : 1;
-  if (purpose === PURPOSE.golfGuest) return spot === RANGE_HOST ? -1 : isTee(spot) ? 2 : 1;
+  if (purpose === PURPOSE.golfGuest) return spot === RANGE_HOST || spot === PLAYERS_TEE ? -1 : isTee(spot) ? 2 : 1;
   const beside = besideSpot(state, place, spot);
   const lies = purpose === PURPOSE.sleepRough;
   if (beside === NO_PLACE) return lies && state.map.places[place]!.seats![spot * SEAT_STRIDE + 3]! > 0 ? 3 : 1;

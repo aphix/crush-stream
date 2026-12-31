@@ -6,7 +6,7 @@ import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
 import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { BED_DRAW, BED_KEY_SCALE, DETAIL_KEEP_M, DETAIL_NEAR_M, FAR_DRAW, FEET_Y, FIGURE_COLOUR_CACHE_FLOATS, FIGURE_FLOATS, FIGURE_GAIT, NEAR_DRAW, SIGHT_RADIUS, SLOT_KEEP_DISTANCE_SCALE, SLOTS_PER_DUMMY_MESH } from "./civilian-art-constants.ts";
-import type { CrowdGaze } from "./civilian-gaze.ts";
+import type { HeadTurns } from "./civilian-gaze.ts";
 import { dressOfRow, isPoliceLook, skinOfLook, writeLinearColour } from "./civilian-dress.ts";
 import { civilianFigures, type CivilianFigures, writeFigureMatrix } from "./civilian-figure.ts";
 import { WALK_SPEED } from "./walker-locomotion.ts";
@@ -70,7 +70,7 @@ export class CivilianArt {
   /** Those who go in or come out near the eye fade: its owner then calls `fadeFrame` after each `update`. */
   fades = false;
   /** Where the crowd looks (`CrowdGaze`, updated before this art), set by its owner: the dummies' heads and torsos and the figures' heads turn with it. Null: heads as the clips have them. */
-  gaze: CrowdGaze | null = null;
+  gaze: HeadTurns | null = null;
   /** Dresses row `row` into `out` in place of her look word (the players' rows are dressed as their cars' drivers are); null: by the look word. */
   dressOf: ((row: number, out: DriverLook) => void) | null = null;
   /** The light of the rooms on those in them. */

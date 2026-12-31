@@ -1,11 +1,12 @@
 import { punchGap } from "../ai/civilians/civilian-contact.ts";
-import { PLAYER_KO_BLOWS, PLAYER_KO_WINDOW, PLAYER_PUNCH_COOLDOWN } from "../ai/civilians/civilian-constants.ts";
+import { PLAYER_KO_BLOWS, PLAYER_KO_WINDOW } from "../ai/civilians/civilian-constants.ts";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
 import { detAtan2, detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
 import { wrapAngle } from "../present/walker-math.ts";
 import { exitDoorOf, noticeOf, SEATS_NOTICE } from "../net/seats-codec.ts";
 import { ACT, ACT_KINDS, HOOK_CUT, NAMED, UNIT_SLACK, type Act, type Named } from "../net/act-codec.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
+import { type Blow, blowOf, FIST } from "../world/openworld/held-items.ts";
 import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import { STRAIGHT_UP } from "../kernel/scalar.ts";
 import { gunAt, slotOfGun, type Gun } from "./engine-onfoot-arms.ts";
@@ -59,7 +60,7 @@ const _named: Named = { kind: NAMED.nothing, id: 0, x: 0, y: 0, z: 0 };
 
 /** What the director resolves at the authority for an actor. */
 type ActResolver = {
-  punch(actor: number, x: number, feet: number, z: number, dirX: number, dirZ: number): void;
+  punch(actor: number, x: number, feet: number, z: number, dirX: number, dirZ: number, blow: Blow): void;
   shoot(actor: number, ray: LookRay, gun: Gun, range?: number): number;
   /** How far (m) along `ray`, within `range`, the nearest wall, ground, person, dummy, car or prop is, or `range`; nothing is struck. `name`, when given, is filled with what that was (`NamedThings.name`). */
   meet(actor: number, ray: LookRay, range: number, name?: Named | null): number;
@@ -75,6 +76,8 @@ type ActResolver = {
 type ActPorts = {
   /** Where actor `actor` stands on foot, into `out`; false when he is not on foot. */
   actorPlace(actor: number, out: ActorPlace): boolean;
+  /** What is in actor `actor`'s hands (`HELD`): this machine's own player's now, a guest's by his record. */
+  holds(actor: number): number;
   /** The wall clock (s). */
   now(): number;
   /** This machine's own player's actor. */
@@ -124,13 +127,13 @@ export class PlayerBlows {
   }
 
   /** A punch from `attacker` at (x, z), his feet at `feet` m, along the unit (dirX, dirZ) at `now` crowd seconds: true when another player took it. */
-  punch(attacker: number, x: number, feet: number, z: number, dirX: number, dirZ: number, now: number): boolean {
+  punch(attacker: number, x: number, feet: number, z: number, dirX: number, dirZ: number, now: number, blow = FIST): boolean {
     let victim = -1;
     let nearest = Infinity;
     const actors = Math.min(this.ports.cars().length, MAX_ACTORS);
     for (let actor = 0; actor < actors; actor++) {
       if (actor === attacker || !this.ports.actorPlace(actor, this.place)) continue;
-      const gap = punchGap(x, z, dirX, dirZ, this.place.x, this.place.z, this.place.y - TORSO_ABOVE_FEET - feet);
+      const gap = punchGap(x, z, dirX, dirZ, this.place.x, this.place.z, this.place.y - TORSO_ABOVE_FEET - feet, blow.reach);
       if (gap < 0 || gap >= nearest) continue;
       nearest = gap;
       victim = actor;
@@ -138,7 +141,8 @@ export class PlayerBlows {
     if (victim < 0) return false;
     if (now - this.at[victim]! > PLAYER_KO_WINDOW) this.count[victim] = 0;
     this.at[victim] = now;
-    const knockedOut = ++this.count[victim]! >= PLAYER_KO_BLOWS;
+    this.count[victim]! += blow.weight;
+    const knockedOut = this.count[victim]! >= PLAYER_KO_BLOWS;
     if (knockedOut) this.count[victim] = 0;
     this.ports.strikeActor(victim, dirX, dirZ, knockedOut);
     return true;
@@ -187,7 +191,7 @@ export class OpenWorldActs {
     }
     if (act.kind === ACT.punch) {
       const level = hypot2(act.dirX, act.dirZ);
-      if (level < LEVEL_PUNCH || level > 1 + UNIT_SLACK || !this.admit(actor, act, PLAYER_PUNCH_COOLDOWN, ACT_BACKLOG_S, ACT_EYE_REACH)) return SEATS_NOTICE.none;
+      if (level < LEVEL_PUNCH || level > 1 + UNIT_SLACK || !this.admit(actor, act, blowOf(this.ports.holds(actor)).every, ACT_BACKLOG_S, ACT_EYE_REACH)) return SEATS_NOTICE.none;
       this.punchBy(actor, act.dirX / level, act.dirZ / level);
       return SEATS_NOTICE.none;
     }
@@ -265,10 +269,10 @@ export class OpenWorldActs {
     ray.dirZ = (at.z - ray.eyeZ) / length;
   }
 
-  /** Actor `actor`, on foot, throws a punch along the unit (dirX, dirZ) from where he stands. */
+  /** Actor `actor`, on foot, strikes along the unit (dirX, dirZ) from where he stands, with his fist or with what he holds. */
   punchBy(actor: number, dirX: number, dirZ: number): void {
     if (!this.ports.actorPlace(actor, _place)) return;
-    this.resolver.punch(actor, _place.x, _place.y - TORSO_ABOVE_FEET, _place.z, dirX, dirZ);
+    this.resolver.punch(actor, _place.x, _place.y - TORSO_ABOVE_FEET, _place.z, dirX, dirZ, blowOf(this.ports.holds(actor)));
   }
 
   /**
