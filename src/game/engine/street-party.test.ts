@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { PartyCalendar } from "../ai/civilians/block-party.ts";
-import { TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "../ai/civilians/civilian-constants.ts";
-import type { CityState } from "../ai/civilians/civilian-state.ts";
-import { barrierProps, partyStreet } from "../world/openworld/party-street.ts";
-import { StreetParty } from "./street-party.ts";
+import { DECISION_HZ, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "../ai/civilians/civilian-constants.ts";
+import { PREFAB } from "../world/constants.ts";
+import { barrierProps, partyStreet, partyThings } from "../world/openworld/party-street.ts";
+import { layOutLots } from "../world/openworld/openworld-lots.ts";
+import { partyMusic, StreetParty } from "./street-party.ts";
 
-/** The calendar reads no more of a city than this. */
-const CITY = { seed: 5, startHour: 12, startWeekday: 6 } as CityState;
+const CITY = { seed: 5, startHour: 12, startWeekday: 6 };
 const ALL = barrierProps().length;
 
 /** The barriers as the course keeps them, and the street's traffic as it is told. */
@@ -23,7 +23,7 @@ function street() {
     passing: () => things.map((_, index) => index),
     putAway: (index: number) => void Object.assign(things[index]!, { isDown: true, isAway: true }),
   };
-  const party = new StreetParty(CITY, ports, () => isWatched);
+  const party = new StreetParty({ parties: new PartyCalendar(CITY) }, ports, () => isWatched);
   const plan = new PartyCalendar(CITY).ofWeek(21 * 24 * TICKS_PER_GAME_HOUR)!;
   const run = (from: number, to: number): void => {
     for (let tick = from; tick <= to; tick++) party.step(tick, { closeLanes: (lanes) => void closings.push(lanes) });
@@ -31,6 +31,22 @@ function street() {
   return { things, plan, closings, run, watch: (is: boolean) => (isWatched = is), up: () => things.filter((thing) => !thing.isAway).length };
 }
 const MINUTE = TICKS_PER_GAME_MINUTE;
+
+describe("given the party's speaker", () => {
+  it("when the clock is before, in and after the party, then it plays in it alone, from where the speaker stands, and not once that is knocked over", () => {
+    const parties = new PartyCalendar(CITY);
+    const { from, until } = parties.ofWeek(21 * 24 * TICKS_PER_GAME_HOUR)!;
+    const lots = layOutLots();
+    let stands = true;
+    const music = partyMusic(lots, () => stands);
+    const at = (tick: number): boolean => music.plays({ parties }, tick / DECISION_HZ);
+    expect([at(from - 2), at(from), at(until - 2), at(until)].join()).toBe("false,true,true,false");
+    expect(music.place, "no other place's songs").toBe(lots.places.length - 1);
+    expect(partyThings().some(({ prefab, x, z }) => prefab === PREFAB.partySpeaker && x === music.x && z === music.z), "from the speaker").toBe(true);
+    stands = false;
+    expect(at(from), "with the speaker down").toBe(false);
+  });
+});
 
 describe("given the street of the week's block party", () => {
   it("when the day goes by with nobody looking, then no barrier stands before it, all stand across both ends while it lasts, and none after it", () => {

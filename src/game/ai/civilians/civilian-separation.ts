@@ -27,6 +27,8 @@ export class CrowdSeparation {
   readonly capacity: number;
   readonly present: Uint8Array;
   readonly fixed: Uint8Array;
+  /** Who goes hand in hand with each body (-1: nobody), written by the crowd: the two are one to everybody else, never pushed off each other, and what moves either moves both. */
+  readonly together: Int32Array;
   readonly brainX: Float32Array;
   readonly brainZ: Float32Array;
   readonly velocityX: Float32Array;
@@ -67,6 +69,7 @@ export class CrowdSeparation {
     const pairs = bodies * PAIRS_PER_BODY;
     this.present = new Uint8Array(bodies);
     this.fixed = new Uint8Array(bodies);
+    this.together = new Int32Array(bodies).fill(NO_BODY);
     this.brainX = new Float32Array(bodies);
     this.brainZ = new Float32Array(bodies);
     this.velocityX = new Float32Array(bodies);
@@ -177,7 +180,7 @@ export class CrowdSeparation {
           if (this.slotStamp[slot] === this.stamp) continue;
           this.slotStamp[slot] = this.stamp;
           for (let second = this.cellHead[slot]!; second > first; second = this.cellNext[second]!) {
-            if (firstFixed && this.fixed[second] === 1) continue;
+            if ((firstFixed && this.fixed[second] === 1) || this.together[first] === second) continue;
             if (this.addPair(first, second) && ++own === PAIRS_PER_BODY) break scan;
           }
         }
@@ -266,7 +269,14 @@ export class CrowdSeparation {
     }
   }
 
+  /** The shift moves `body`, and with it whoever goes hand in hand with it. */
   private move(body: number): void {
+    this.moveOne(body);
+    const other = this.together[body]!;
+    if (other !== NO_BODY) this.moveOne(other);
+  }
+
+  private moveOne(body: number): void {
     let x = this.drawX[body]! + this.shift[0]!;
     let z = this.drawZ[body]! + this.shift[1]!;
     const offsetX = x - this.brainX[body]!;

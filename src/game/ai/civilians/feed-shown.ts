@@ -250,4 +250,5 @@ export const WALK_SHOWN: Readonly<Record<keyof typeof NEEDS | keyof typeof PURPO
   iceCream: act("buy"),
   guardSpot: act("sit"),
   driveOut: act("sit"),
+  blockParty: act("talk"),
 };

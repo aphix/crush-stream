@@ -352,6 +352,22 @@
     }
   },
   {
+    "name": "activity_grill",
+    "description": "cooking at the block party's grill. Read by ai/civilians/society-activity.ts#readRoom.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_handsInPockets",
     "description": "standing with both hands in the pockets. Read by ai/civilians/society-idle.ts#readFidget.",
     "parameters": {
@@ -2382,6 +2398,22 @@
   {
     "name": "purpose_biscuitSteals",
     "description": "stealing fish: Biscuit the cat steals fish (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_blockParty",
+    "description": "the block party: goes to the neighbors' party in the closed street (ends at a door, on foot). Launched by ai/civilians/society-duties.ts#attendParty.",
     "parameters": {
       "type": "object",
       "properties": {

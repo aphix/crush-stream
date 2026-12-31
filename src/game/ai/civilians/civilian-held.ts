@@ -1,9 +1,10 @@
 import { HELD, heldItem, isTasted, itemOfLitter, type LitterName } from "../../world/openworld/held-items.ts";
+import { COOK_SPOT, isByTheSpeaker } from "../../world/openworld/party-street.ts";
 import { isTee } from "../../world/openworld/roof-range.ts";
 import { TABLE, TABLE_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { NEED, NEVER_TICK, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
-import { drinkOf, MEAL, readMeal, SERVED_AFTER, stoopTreatOf, toGoOf } from "./civilian-meal.ts";
+import { drinkOf, MEAL, PARTY_FOOD_TICKS, partyTreatOf, readMeal, SERVED_AFTER, stoopTreatOf, toGoOf } from "./civilian-meal.ts";
 import type { CityState } from "./civilian-state.ts";
 import type { CrowdPoses } from "./crowd-poses.ts";
 import { coneLeft } from "./ice-cream-line.ts";
@@ -126,6 +127,13 @@ function servedTo(state: CityState, resident: number, tick: number): number {
   if (readMeal(state, resident, tick)) return atMeal(tick);
   const seat = ints[base + RESIDENT_INT.seat]!;
   if (seat === NO_SEAT) return HELD.none;
+  if (purpose === PURPOSE.blockParty) {
+    if (seat === COOK_SPOT) return HELD.tongs;
+    const since = tick - arrived - SERVED_AFTER;
+    HAND.left = Math.max(0, 1 - since / PARTY_FOOD_TICKS);
+    // Whoever is by the speaker dances after the meal, with her hands free.
+    return since >= PARTY_FOOD_TICKS && isByTheSpeaker(seat) ? HELD.none : partyTreatOf(state, resident, since);
+  }
   if (purpose === PURPOSE.stoopSit) {
     HAND.left = Math.max(0, 1 - (tick - arrived) / (ints[base + RESIDENT_INT.nextDecisionTick]! - arrived));
     return stoopTreatOf(state, resident);
