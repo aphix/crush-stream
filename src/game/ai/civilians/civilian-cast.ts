@@ -28,6 +28,7 @@ export const PLACE_NAMES = {
   graveyard: "St. Brendan's Graveyard",
   range: "Rooftop range",
   coffeeShop: "Daily Grind Coffee",
+  party: "Block party on 9th St",
 } as const;
 
 /** The place of an appointment that is the block of the day's (Jamal's flyers). */
@@ -163,7 +164,7 @@ export const STORIES: readonly Story[] = [
 ];
 
 /** Private places laid after all the others (`layRange`). To everybody but whoever has its story one is not there: it is nobody's nearest place, and no dog is walked to it, so a city lives as it did without it. */
-export const STORY_PLACE_NAMES: readonly string[] = [PLACE_NAMES.range];
+export const STORY_PLACE_NAMES: readonly string[] = [PLACE_NAMES.range, PLACE_NAMES.party];
 
 /** Places only their own story goes to: no one else picks them as a hangout, a favourite or a job; the police station is only where the arrested are held, the graveyard only where funerals are. */
 export const PRIVATE_PLACE_NAMES: readonly string[] = [PLACE_NAMES.okaforDeck, PLACE_NAMES.policeStation, PLACE_NAMES.graveyard, ...STORY_PLACE_NAMES];

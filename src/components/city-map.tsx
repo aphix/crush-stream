@@ -18,7 +18,7 @@ type MapProps = { city: CityHud; engine: HudProps["engine"] };
 type PerPlayer = RefObject<Map<number, HTMLElement>>;
 
 function Heading({ children }: { children: ReactNode }) {
-  return <h3 className="hud-label mt-3 first:mt-0">{children}</h3>;
+  return <h3 className="hud-label mt-3 text-xs first:mt-0">{children}</h3>;
 }
 
 /** Names and icons for all that is on the map. The headings of the players are written by the frame (`headings`). */
@@ -116,7 +116,7 @@ function StreetNames({ plan }: { plan: CityPlan }) {
         );
       })}
       {streets.map(({ name: street, at }) => (
-        <span key={street} className={cn(name, "-translate-y-1/2 pl-[2.4em]")} style={onPlan(plan, west, at)}>
+        <span key={street} className={cn(name, "-translate-y-1/2 pl-0.5")} style={onPlan(plan, west, at)}>
           {street}
         </span>
       ))}
@@ -164,7 +164,7 @@ export function CityFullMap({ city, engine }: MapProps) {
       <section
         role="dialog"
         aria-label="Map of the city"
-        className="hud-sheet-in relative flex max-h-[calc(100dvh-0.5rem)] gap-3 rounded-xl bg-surface/95 p-3 font-display text-fg shadow-[var(--shadow-border)] [--legend:clamp(10.5rem,16vw,18rem)] portrait:flex-col-reverse"
+        className="hud-sheet-in relative flex max-h-[calc(100dvh-0.5rem)] gap-3 rounded-xl bg-surface p-3 font-display text-fg shadow-[var(--shadow-border)] [--legend:clamp(10.5rem,16vw,18rem)] portrait:flex-col-reverse"
         style={{ "--shape": width / depth } as CSSProperties}
       >
         <div className="flex min-h-0 flex-col gap-2 landscape:max-h-[calc(100dvh-2rem)]">

@@ -484,6 +484,7 @@ export const CITY_FIELDS: Readonly<Record<keyof CityState, Sent | typeof MADE | 
   castHomes: MADE,
   startHour: MADE,
   startWeekday: MADE,
+  parties: MADE,
   capacity: MADE,
   targetPopulation: MADE,
   noFear: MADE,

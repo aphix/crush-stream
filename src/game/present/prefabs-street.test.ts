@@ -38,6 +38,8 @@ const KIT = [
   PREFAB.cellarDoor,
   PREFAB.hoopFence,
   PREFAB.streetBarrier,
+  PREFAB.partyGrill,
+  PREFAB.partyTable,
   PREFAB.pavilion,
   PREFAB.plaza,
 ] as const;

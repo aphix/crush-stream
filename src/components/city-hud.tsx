@@ -37,7 +37,8 @@ export function CityOverlay({ state, engine }: CityProps) {
   const city = cityInView(state);
   if (city === null) return null;
   return (
-    <div className="pointer-events-none fixed inset-0 z-10">
+    // The map lies over everything, the phone's corner button too, which else would lie on the one that closes the map.
+    <div className={cn("pointer-events-none fixed inset-0", city.open ? "z-30" : "z-10")}>
       {isCompassShown(state.compass, touch && phone, city.selected !== null) ? <CityCompass city={city} engine={engine} friends={state.compassFriends} className={touch && phone ? BELOW_BUTTONS : "hud-top"} /> : null}
       {touch && isMinimapShown(state.minimap, phone) ? <CityMinimap city={city} engine={engine} className={cn("absolute hud-right", BELOW_BUTTONS)} /> : null}
       {city.open ? <CityFullMap city={city} engine={engine} /> : null}
