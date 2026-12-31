@@ -61,6 +61,7 @@ export function CityMinimap({ city, engine, className }: { city: CityHud; engine
     <button
       type="button"
       aria-label="Map of the streets around you; opens the map of the city"
+      data-keep-clear
       className={cn("pointer-events-auto w-[clamp(12.5rem,12.5vw,20rem)] overflow-hidden rounded-lg bg-surface/85 shadow-[var(--shadow-border)]", className)}
       style={{ aspectRatio: MINIMAP.aspect }}
       onMouseDown={(e) => e.preventDefault()}
