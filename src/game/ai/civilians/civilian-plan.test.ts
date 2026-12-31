@@ -299,7 +299,8 @@ function edgeExists(from: number, to: number): boolean {
 }
 
 describe("given the neighbourhood living through a game day", () => {
-  const legs: { from: number; to: number; nodes: number[]; purpose: number; departTick: number; carLeaves: number; tick: number }[] = [];
+  const legs: { from: number; to: number; nodes: number[]; purpose: number; departTick: number; carLeaves: number; tick: number; before: number[] | null }[] = [];
+  const walks = new Map<number, { nodes: number[]; before: number[] }>();
   const placesEverIn = new Set<number>();
   beforeAll(() => {
     liveThrough(1, (state, tick, rows) => {
@@ -309,7 +310,12 @@ describe("given the neighbourhood living through a game day", () => {
       // Whoever is stopped as she sets out (a stray dog at the door) sets out when she is done with it.
       if (count === 0 || isActing(state, resident, tick)) continue;
       const nodes = Array.from(state.pathNodes.subarray(resident * MAX_PATH_NODES, resident * MAX_PATH_NODES + count));
-      legs.push({ from: intAt(state, resident, RESIDENT_INT.fromPlace), to: intAt(state, resident, RESIDENT_INT.place), nodes, purpose: intAt(state, resident, RESIDENT_INT.legPurpose), departTick: intAt(state, resident, RESIDENT_INT.departTick), carLeaves: intAt(state, resident, RESIDENT_INT.carOwner) === NO_PLACE ? NEVER_TICK : intAt(state, resident, RESIDENT_INT.driveLeaveTick), tick });
+      // Led another way in the middle of her walk (her dog would go for somebody ahead), she takes the new one up on the street, at a corner of the one she was on.
+      const known = walks.get(resident);
+      const walk = known !== undefined && known.nodes.join() === nodes.join() ? known : { nodes, before: known?.nodes ?? [] };
+      walks.set(resident, walk);
+      const isFromStreet = (intAt(state, resident, RESIDENT_INT.flags) & FLAG.fromOutside) !== 0;
+      legs.push({ from: intAt(state, resident, RESIDENT_INT.fromPlace), to: intAt(state, resident, RESIDENT_INT.place), nodes, purpose: intAt(state, resident, RESIDENT_INT.legPurpose), departTick: intAt(state, resident, RESIDENT_INT.departTick), carLeaves: intAt(state, resident, RESIDENT_INT.carOwner) === NO_PLACE ? NEVER_TICK : intAt(state, resident, RESIDENT_INT.driveLeaveTick), tick, before: isFromStreet ? walk.before : null });
     }
     });
   });
@@ -317,7 +323,8 @@ describe("given the neighbourhood living through a game day", () => {
   it("when every walk they set out on is read, then each follows the streets from the door it leaves to the door it is going to", () => {
     expect(legs.length, "walks planned in a day").toBeGreaterThan(40);
     for (const leg of legs) {
-      expect(leg.nodes[0], `first node of a walk from ${map.places[leg.from]!.name}`).toBe(map.places[leg.from]!.doorNode);
+      if (leg.before === null) expect(leg.nodes[0], `first node of a walk from ${map.places[leg.from]!.name}`).toBe(map.places[leg.from]!.doorNode);
+      else expect([map.places[leg.from]!.doorNode, ...leg.before], `the door, or a corner of the walk that one from node ${leg.nodes[0]} replaced`).toContain(leg.nodes[0]);
       expect(leg.nodes[leg.nodes.length - 1], `last node of a walk to ${map.places[leg.to]!.name}`).toBe(map.places[leg.to]!.doorNode);
       for (let step = 1; step < leg.nodes.length; step++) expect(edgeExists(leg.nodes[step - 1]!, leg.nodes[step]!), `street from ${leg.nodes[step - 1]} to ${leg.nodes[step]}`).toBe(true);
       if (leg.carLeaves === NEVER_TICK) expect(leg.departTick, "tick a walk sets out on").toBeLessThanOrEqual(leg.tick);

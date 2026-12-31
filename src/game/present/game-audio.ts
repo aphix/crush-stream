@@ -10,6 +10,7 @@ import { MusicPlayer } from "./music.ts";
 import { DEFAULT_STATION, musicBase, type StationId } from "./music-manifest.ts";
 import { VOICES_PARAM } from "./constants.ts";
 import { StepSound } from "./step-sound.ts";
+import { BarkSound } from "./bark-sound.ts";
 import { SteadyAudioListener } from "./steady-audio.ts";
 import { HornSound } from "./horn-sound.ts";
 import { type JingleCar, TruckJingle } from "./truck-jingle.ts";
@@ -80,7 +81,7 @@ type GainBus = { gain: Pick<AudioParam, "setTargetAtTime"> };
  * The one audio façade: a single AudioContext, the three listener on the camera, and the buses
  *
  *   engines -> engineBus -> slowmoFilter -> master        tyres -> tyreBus -> slowmoFilter        music -> musicBus -> master        WorldMusic -> worldBus -> master
- *   HitSound -> hitBus (glass pairs: glassBus) -> master          AmbientBed, StepSound, TruckJingle, HornSound -> ambientBus -> master          UiSound -> uiBus -> master
+ *   HitSound -> hitBus (glass pairs: glassBus) -> master          AmbientBed, StepSound, BarkSound, TruckJingle, HornSound -> ambientBus -> master          UiSound -> uiBus -> master
  *   hitBus, glassBus, ambientBus, uiBus -> their sends -> one convolver (the shared reverb) -> wet -> master
  *   master -> EQ (`MASTER_EQ`) -> glue -> trim -> limiter -> ceiling (-1 dBFS) -> outlet (`mute`) -> destination
  *   the EQ's rumble cut -> bass branch (lowpass, drive, soft curve, highpass, wet) -> glue
@@ -115,6 +116,7 @@ export class GameAudio {
   private hits: Pick<HitSound, "hit" | "scrape" | "effect" | "frame" | "dispose"> | null = null;
   private ambient: Pick<AmbientBed, "set" | "setRain" | "thunder" | "frame" | "dispose"> | null = null;
   private steps: StepSound | null = null;
+  private barks: BarkSound | null = null;
   private jingle: TruckJingle | null = null;
   private horns: HornSound | null = null;
   private ui: Pick<UiSound, "play" | "dispose"> | null = null;
@@ -285,6 +287,7 @@ export class GameAudio {
     this.hits = new HitSound(context, hitBus, this.desktop, glassBus);
     this.ambient = new AmbientBed(context, ambientBus);
     this.steps = new StepSound(context, ambientBus, this.camera.matrixWorld.elements, this.desktop);
+    this.barks = new BarkSound(context, ambientBus, this.camera.matrixWorld.elements);
     this.jingle = new TruckJingle(context, ambientBus, this.camera.matrixWorld.elements);
     this.horns = new HornSound(context, ambientBus, this.camera.matrixWorld.elements);
     this.ui = new UiSound(context, uiBus);
@@ -409,6 +412,7 @@ export class GameAudio {
     this.stepCameraSpeed(dt, at[12]!, at[13]!, at[14]!);
     this.hits?.frame(dt, at[12]!, at[13]!, at[14]!, rate);
     if (this.steps) this.steps.rate = rate;
+    if (this.barks) this.barks.rate = rate;
     if (this.horns) this.horns.rate = rate;
     const now = context.currentTime;
     this.crossMusic(dt, scene.song ?? null, live, now);
@@ -498,6 +502,11 @@ export class GameAudio {
     this.steps?.step(bank, speed, x, y, z);
   }
 
+  /** A dog `size` times as big as a medium one barks once at (x, y, z), on the World bus. */
+  bark(size: number, x: number, y: number, z: number): void {
+    this.barks?.bark(size, x, y, z);
+  }
+
   /** Car `car` at (x, y, z) honks its horn, on the World bus. */
   horn(car: number, x: number, y: number, z: number): void {
     this.horns?.honk(car, x, y, z);
@@ -511,6 +520,7 @@ export class GameAudio {
     this.hits?.dispose();
     this.ambient?.dispose();
     this.steps?.dispose();
+    this.barks?.dispose();
     this.jingle?.dispose();
     this.horns?.dispose();
     this.ui?.dispose();
@@ -537,6 +547,7 @@ export class GameAudio {
     this.ambient = null;
     this.ui = null;
     this.steps = null;
+    this.barks = null;
     this.jingle = null;
     this.horns = null;
     this.music = null;

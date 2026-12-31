@@ -3,8 +3,9 @@ import { firstMismatch } from "../../kernel/compare-arrays.test-util.ts";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { wrapPi } from "../../kernel/scalar.ts";
 import { LeashArt } from "../../present/leash-art.ts";
+import { PARK } from "../../world/openworld/openworld-constants.ts";
 import { DOOR, homeFrontages, hasStoop } from "../../world/openworld/openworld-facade-solids.ts";
-import { PLACE_NAMES } from "../../world/openworld/openworld-programme.ts";
+import { PARK_NAME, PLACE_NAMES } from "../../world/openworld/openworld-programme.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { Stoops } from "../../world/openworld/openworld-stoops.ts";
@@ -13,6 +14,7 @@ import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { ADULT_AGE } from "./civilian-ages.ts";
 import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_KIND, HISTORY_FIELD, HISTORY_FIELDS, HOSPITAL_TICKS, HOURS_PER_GAME_DAY, LOG_LINES, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SHIFT_FIT_HOURS, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
+import { hourOfDay } from "./civilian-clock.ts";
 import { packCity, takeCity } from "./city-snapshot.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { newCrowd } from "./civilian-crowd.test-util.ts";
@@ -25,8 +27,9 @@ import { createCrowdPoses } from "./crowd-poses.ts";
 import { CrowdWalkers } from "./crowd-walkers.ts";
 import { DogPlacing } from "./dog-spot.ts";
 import { DOG, NOBODY, playerOwner, STREET } from "./dog-table.ts";
+import { DOING } from "./dog-temper.ts";
 import { LITTER, LITTER_CAP, PIECE, PIECE_INTS } from "./litter-table.ts";
-import { walkTicks } from "./civilian-plan.ts";
+import { dueTick, walkTicks } from "./civilian-plan.ts";
 import { tickOfHour } from "./civilian-run.test-util.ts";
 import { keepDogWalk } from "./society-dog-walks.ts";
 import { eatFromPlayer, handFedSubject } from "./society-dogs.ts";
@@ -46,6 +49,11 @@ const CORD_SEGMENTS = 8;
 /** The longest frame (s) a cord is swung through whole. */
 const FRAME = 1 / 30;
 const map = buildOpenWorldMap(layOutLots());
+
+/** Where the dogs meet: the park's west path and the one through its middle cross there. */
+const PARK_PLACE = map.places.find((place) => place.name === PARK_NAME)!;
+const MEADOW = { x: PARK_PLACE.x + PARK.crossPaths[0], z: PARK_PLACE.z };
+const fromMeadow = (at: { x: number; z: number }): number => hypot2(at.x - MEADOW.x, at.z - MEADOW.z);
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
@@ -221,7 +229,7 @@ describe("given a game day of dogs taken out", () => {
         const metres = hypot2(now.x - before.x, now.z - before.z);
         taken.metres += metres;
         taken.ticks++;
-        if (metres < 0.05) taken.stood++;
+        if (metres < 0.05 && fromMeadow(now) > 5) taken.stood++;
       }
     }
     return walks;
@@ -229,7 +237,7 @@ describe("given a game day of dogs taken out", () => {
 
   // mutation: sed -i 's/^  ints\[walker \* RESIDENT_INT_STRIDE + RESIDENT_INT.legPurpose\] = NEED.rest;/  void ints;/' src/game/ai/civilians/society-dog-walks.ts
   // mutation: sed -i 's/^const SNIFF_TICKS = { least: 6, most: 16 }/const SNIFF_TICKS = { least: 90, most: 160 }/' src/game/ai/civilians/society-dog-walks.ts
-  it("when each walk is over, then it was a round of a block or more from home to home, a dog was along all the way, and less than a third of it was spent standing", () => {
+  it("when each walk is over, then it was a round of a block or more from home to home, a dog was along all the way, and less than a third of it was spent standing anywhere but where the dogs meet", () => {
     const walks = walksIn(TICKS_PER_GAME_DAY);
     expect(walks.length, "walks").toBeGreaterThan(6);
     for (const [at, walk] of walks.entries()) {
@@ -243,6 +251,42 @@ describe("given a game day of dogs taken out", () => {
     const metres = walks.map((walk) => walk.metres).sort((one, other) => one - other);
     expect(metres[Math.floor(metres.length / 2)], "the middle walk (m): two blocks or more").toBeGreaterThan(142);
     expect(walks.some((walk) => walk.stood > 0), "some stop for the dog").toBe(true);
+  });
+});
+
+describe("given two game days in each of four cities, with dogs taken out early and after work", () => {
+  /** In the last, a full one, somebody who comes by has work before the others leave. */
+  const CITIES = [...LEASH_CITIES.map((seed) => ({ seed, people: PEOPLE })), { seed: 7, people: 2 * PEOPLE }];
+
+  /** Every dog on the leash whose person waits for it where the dogs meet, with her and her spot. */
+  function meadowOf({ state, poses }: CivilianCrowd): { dog: number; walker: number; x: number; z: number }[] {
+    const { dogs } = state;
+    return Array.from({ length: dogs.capacity }, (_, dog) => ({ dog, walker: dogs.isDog(dog) ? dogs.get(dog, DOG.out) : NOBODY }))
+      .filter(({ walker }) => walker !== NOBODY && poses.shown[walker] === 1 && poses.activity[walker] === ACTIVITY.leadDog && poses.speed[walker]! < 0.05)
+      .map((one) => ({ ...one, x: poses.x[one.walker]!, z: poses.z[one.walker]! }))
+      .filter((at) => fromMeadow(at) < 3);
+  }
+
+  it("when they come to where the dogs meet in the park, then two or more stand there at once for a minute or more a day, each in a spot of her own, by day only, and nobody stays so long that she is not back in time", () => {
+    let company = 0;
+    for (const { seed, people } of CITIES) {
+      const crowd = newCrowd(map, people, seed);
+      const { state } = crowd;
+      let standing = new Set<number>();
+      for (let tick = 0; tick < 2 * TICKS_PER_GAME_DAY; tick++) {
+        crowd.step(tick / DECISION_HZ, [], true);
+        const there = meadowOf(crowd);
+        for (const { dog, walker } of there.filter((one) => !standing.has(one.dog))) {
+          expect(intAt(state, walker, RESIDENT_INT.arriveTick), `resident ${walker}, there at tick ${tick}, is home again before anything is due`).toBeLessThanOrEqual(dueTick(state, walker, state.dogs.get(dog, DOG.home), tick));
+        }
+        for (const [at, one] of there.entries()) for (const other of there.slice(at + 1)) expect(hypot2(one.x - other.x, one.z - other.z), `two at tick ${tick}: metres apart`).toBeGreaterThan(1);
+        standing = new Set(there.map((one) => one.dog));
+        if (there.length > 1) company++;
+        const hour = hourOfDay(tick, state.startHour);
+        if (hour > 23 || hour < 4) expect(there.length, `standing about at ${hour} o'clock`).toBe(0);
+      }
+    }
+    expect(company / DECISION_HZ / 2 / CITIES.length, "seconds a day with two or more there").toBeGreaterThan(60);
   });
 });
 
@@ -392,10 +436,10 @@ describe("given a hungry stray and a friend of its who lives near by and is at h
 });
 
 describe("given a game day of the city as it is drawn", () => {
-  // mutation: sed -i 's/^      if (this.sniffs\[dog\] === 1) {/      if (false) {/' src/game/ai/civilians/dog-spot.ts
+  // mutation: sed -i 's/^      if (this.doing\[dog\] !== DOING.nothing) {/      if (false) {/' src/game/ai/civilians/dog-spot.ts
   it("when dogs stop on the leash for a post, a tree, a hydrant or another dog, then they stand still while they sniff, in reach of it and turned to it", () => {
     const crowd = newCrowd(map, PEOPLE, 1);
-    const { poses, sniffs } = crowd.dogs;
+    const { poses, doing } = crowd.dogs;
     const { dogs } = crowd.state;
     const since = new Float32Array(poses.count);
     let settled = 0;
@@ -403,7 +447,7 @@ describe("given a game day of the city as it is drawn", () => {
     for (let step = 1; step <= 12 * 60 * 20; step++) {
       crowd.step(step / 20, [], true);
       for (let dog = 0; dog < poses.count; dog++) {
-        since[dog] = sniffs[dog] === 1 ? since[dog]! + 0.05 : 0;
+        since[dog] = doing[dog] === DOING.sniffs ? since[dog]! + 0.05 : 0;
         if (since[dog] === 0) continue;
         expect(poses.speed[dog], `dog ${dog} sniffs on the move (m/s)`).toBe(0);
         if (since[dog]! < 0.6) continue;
