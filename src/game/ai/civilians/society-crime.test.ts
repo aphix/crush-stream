@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { CRIME_KIND, CRIME_LAG_TICKS, EVENT_KIND, EVENT_LEAD_TICKS, FIGHT_BACK_TICKS, FLAG, JAIL_TICKS, NEED, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR, WANTED_TICKS } from "./civilian-constants.ts";
+import { CRIME_KIND, CRIME_LAG_TICKS, DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FIGHT_BACK_TICKS, FLAG, JAIL_TICKS, NEED, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR, WANTED_TICKS } from "./civilian-constants.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
-import { applyReactionEvents, queueEvents } from "./civilian-events.ts";
+import { applyReactionEvents, queueEvents, spotSubject } from "./civilian-events.ts";
 import { buildingLines, historyLines, moodOf, residentNameText } from "./civilian-mood.ts";
 import { EVENT_CODE, MOOD } from "./civilian-names.ts";
 import { runTicks, stateDigest } from "./civilian-run.test-util.ts";

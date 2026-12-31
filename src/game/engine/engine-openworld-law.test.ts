@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { CHASE_STEP, WHY } from "../ai/openworld-crime/chase-ladder.ts";
+import { CHASE_STEP, RUNG, WHY } from "../ai/openworld-crime/chase-ladder.ts";
+import { blowOf, HELD } from "../world/openworld/held-items.ts";
 import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
 import { FRAME_SECONDS } from "../ai/civilians/civilian-crowd.test-util.ts";
 import { BODY_GAP } from "../ai/civilians/civilian-crowd-constants.ts";
@@ -323,7 +324,7 @@ describe("given the player on foot in the open world", () => {
     return { director, crowd: director["crowd"]!, scene };
   }
 
-  it("when he bumps a civilian who keeps her feet right before a cop, or pulls at her car's door, then nobody comes for him; one light blow, by fist or club, brings the cops and the strip says what for", () => {
+  it("when he bumps a civilian who keeps her feet right before a cop, or pulls at her car's door, then nobody comes for him; one light blow, by fist or bat, brings the cops and the strip says what for", () => {
     const strip = { cops: 0, hold: 0, left: 0 };
     const bumps = playerWithCop();
     bumps.crowd.raiseEvent(EVENT_KIND.push, 0);
@@ -333,7 +334,7 @@ describe("given the player on foot in the open world", () => {
     bumps.crowd.goFor(0, PLAYER_AT, PLAYER_AT, bumps.director["seconds"]);
     for (let frame = 0; frame < 60; frame++) bumps.director.step(FRAME_SECONDS);
     expect(bumps.scene.footChaseOf(strip), "after the car's door").toBe(false);
-    for (const held of [HELD.none, HELD.club]) {
+    for (const held of [HELD.none, HELD.bat]) {
       const { director, crowd, scene } = playerWithCop();
       const near = crowd.poses.shown.findIndex((shown, person) => shown === 1 && crowd.isGrownUp(person));
       expect(near, "control: somebody is out").toBeGreaterThanOrEqual(0);
@@ -357,7 +358,7 @@ describe("given the player on foot in the open world", () => {
 
   it("when a cop holds him the whole hold, then the engine's ports hear the arrest, his cop leading him, and where he is set down", () => {
     const heard = { busted: 0, led: 0, delivered: 0 };
-    const { director, crowd } = playerWithCop({
+    const { director } = playerWithCop({
       held: () => {}, climbsDown: () => {}, goesIn: () => {}, letGo: () => {}, knockedOut: () => {},
       busted: () => void heard.busted++,
       led: () => void heard.led++,
