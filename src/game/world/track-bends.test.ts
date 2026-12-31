@@ -36,6 +36,23 @@ describe("given every course's turns as they are called", () => {
   });
 });
 
+describe("given a driver who looks down the road where a turn begins", () => {
+  it("when the turn is called left, then ten meters on from its tightest place the road has swung to his left, on every course", () => {
+    const misses = new Misses();
+    for (const { id, bends, length, path } of courses.values()) {
+      const at = (metres: number): number => Math.floor((around(length, metres) / length) * path.count);
+      for (const { isLeft, tightest } of bends) {
+        const before = at(tightest - 10);
+        const after = at(tightest + 10);
+        // His left is (tz, -tx).
+        const toLeft = path.tx[after]! * path.tz[before]! - path.tz[after]! * path.tx[before]!;
+        if (toLeft > 0 !== isLeft) misses.note(`${id} at ${tightest.toFixed(0)}`);
+      }
+    }
+    expect(misses.count, misses.report("turns called to the wrong side")).toBe(0);
+  });
+});
+
 describe("given a car anywhere on any course", () => {
   for (const isBack of [false, true]) {
     it(`when it drives ${isBack ? "against" : "with"} the course's way, then the turn called is the first one ahead, never one whose tightest place it has passed`, () => {
