@@ -529,7 +529,12 @@ export function inverseInto(car: Pick<DeformableCar, "deform" | "frame">, out: T
 export function inverseAbout(car: Pick<DeformableCar, "deform" | "frame">, m: number, centre: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
   out.copy(car.frame.invI);
   let inertia = 0;
-  for (const n of car.deform.masses) if (n.dynamic) inertia += n.mass * ((n.local.x - centre.x) ** 2 + (n.local.z - centre.z) ** 2);
+  for (const n of car.deform.masses) {
+    if (!n.dynamic) continue;
+    const dx = n.local.x - centre.x;
+    const dz = n.local.z - centre.z;
+    inertia += n.mass * (dx * dx + dz * dz);
+  }
   if (inertia > 1e-9) out.y = m / inertia;
   return out;
 }

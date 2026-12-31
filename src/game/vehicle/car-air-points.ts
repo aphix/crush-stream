@@ -14,7 +14,7 @@ import { CarSurfaces, REACH } from "./car-surfaces.ts";
 import { SAMPLE, sampleAt, type CageFields } from "./car-cage.ts";
 import { cageLift, centreInto, centreLift } from "./car-cage-rig.ts";
 import { HUB_POP_MPS } from "../deform/deform-solve.ts";
-import { POINT_X, POINT_Y, POINT_Z, BELLY_ABSENT, HUBS, TOUCH, RESTITUTION, BOUNCE_V, WALL_CRUSH, MU_BODY, CONTACT_HZ, HOLDING_NY, SIDE_ENTRY_SLICES, SIDE_ENTRY_SLACK, _r, centreOfMass, _dq, _eul, UP, _vp, R, _s, S_PEN, S_HELD_FROM, S_HELD_TO, SURF_V, N, DIR, TYRE, GRIP, SOFT, SHARE, HUB, SLOT, OWN, FOLLOW, SINK, CLOSING, CUT, GAPV, SPECULATIVE_GAP, CLEAR_ROUND, UNDER, BX, BY, BZ, BRISE, BPATCH, UNREAD, LOCAL, HIT, PQ, MU, TYRE_SAMPLE_GAP, TYRE_ALONG_MAX, GROUND_LIFT_V, CONTACTS, body, carrier, tyreCarrier, pointVel } from "./car-air-body.ts";
+import { CLIMB_NY, POINT_X, POINT_Y, POINT_Z, BELLY_ABSENT, HUBS, TOUCH, RESTITUTION, BOUNCE_V, WALL_CRUSH, MU_BODY, CONTACT_HZ, HOLDING_NY, SIDE_ENTRY_SLICES, SIDE_ENTRY_SLACK, _r, centreOfMass, _dq, _eul, UP, _vp, R, _s, S_PEN, S_HELD_FROM, S_HELD_TO, SURF_V, N, DIR, TYRE, GRIP, SOFT, SHARE, HUB, SLOT, OWN, FOLLOW, SINK, CLOSING, CUT, GAPV, SPECULATIVE_GAP, CLEAR_ROUND, UNDER, BX, BY, BZ, BRISE, BPATCH, UNREAD, LOCAL, HIT, PQ, MU, TYRE_SAMPLE_GAP, TYRE_ALONG_MAX, GROUND_LIFT_V, CONTACTS, body, carrier, tyreCarrier, pointVel } from "./car-air-body.ts";
 
 /** Belly point `i`'s reading at (`BX`, `BY`, `BZ`) for body `slot`: its contact in `HIT`, its rise in `BRISE` and its patch in `BPATCH`. With `travel2` (`pointContact`'s) the far answer is allowed: `C_H`, `C_OWNER` and `C_ARG` are all of `HIT` that is read then, and the return is true. */
 export function readBelly(i: number, slot: number, travel2 = NaN): boolean {
@@ -807,11 +807,18 @@ export function worldWheels(car: DeformableCar, mask: number): number {
   return n;
 }
 
-/** Whether tyre `i` of wreck `car` is in the top of another wreck (`wheelHit`, `cars` the surfaces' cars) and stands on nothing: sunk by more than it mounts (`treadMount`) under a body that got there first (not a monster truck's: `hubsUnderBody`), it came in from the side. The rigid step takes no row from it and the drawn ride seats no wheel on it. */
-export function onWreckTop(car: DeformableCar, cars: readonly DeformableCar[], i: number): boolean {
-  const own = car.wheelHit[i * HIT_SIZE + C_OWNER]!;
-  if (own < 0 || !car.deform.massActive || !cars[own]!.deform.massActive) return false;
-  return !hubsUnderBody(car) && car.wheelHit[i * HIT_SIZE + C_H]! > treadMount(car.wheels[i]!.scale.x * (car.frame.rig.tyre.r / PLATFORM_TYRE.r));
+/**
+ * Whether tyre `i` of `car` is in another car's top (`wheelHit`, `cars` the surfaces' cars) and stands on nothing: it slips off a face steeper than a tyre climbs, such as a cabin's edge (its springs push straight up by the
+ * press over the face's up part: 111 m/s at 0.0003), and a wreck's tyre sunk in a wreck by more than it mounts (`treadMount`) came in from the side. Not a monster truck's (`hubsUnderBody`): its tyre gets there before its
+ * body does. The rigid step takes no row from such a tyre and the drawn ride seats no wheel on it.
+ */
+export function slipsOffTop(car: DeformableCar, cars: readonly DeformableCar[], i: number): boolean {
+  const o = i * HIT_SIZE;
+  const own = car.wheelHit[o + C_OWNER]!;
+  if (own < 0) return false;
+  const steep = car.wheelHit[o + C_NY]! < CLIMB_NY;
+  if (!steep && (!car.deform.massActive || !cars[own]!.deform.massActive)) return false;
+  return !hubsUnderBody(car) && (steep || car.wheelHit[o + C_H]! > treadMount(car.wheels[i]!.scale.x * (car.frame.rig.tyre.r / PLATFORM_TYRE.r)));
 }
 
 /**

@@ -199,7 +199,7 @@ does not get. A face or a torn part takes at most `MU_TYRE` × the load; a car's
 **Drawn suspension** (`car-suspension.ts` `Suspension`): one spring and damper per wheel moves only the drawn body (heave,
 pitch, roll) and seats each drawn wheel on the ground under its tread. Hulls, masses, contacts, wheels, grip, flight and
 landings never read it, so the sim and its digests are the same with or without it. It seats a wheel only on what the
-rigid step takes a tyre row from: a wreck's tyre sunk in another wreck's top (`onWreckTop`) is neither held nor drawn there.
+rigid step takes a tyre row from: a wreck's tyre sunk in another wreck's top (`slipsOffTop`) is neither held nor drawn there.
 Two packed noses at the same ride height swap which one's tyres read the other's top on micrometres of height, and the
 drawn noses flicked 12-19 cm up and down with them. `car-load.ts` `LoadTransfer` adds the
 squat, dive and roll of the ground pose's acceleration, capped per class and taken through the body's own spring and damper (the

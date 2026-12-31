@@ -11,7 +11,7 @@ import { carClass } from "./vehicle-classes.ts";
 import { EPICENTER } from "../deform/epicenter.ts";
 import { REST_SPEED } from "../kernel/constants.ts";
 import { G, POINT_X, POINT_Y, POINT_Z, BELLY_ABSENT, SEGS, CONTACTS, TOUCH, RESTITUTION, BOUNCE_V, WALL_CRUSH, CLIMB_NY, centreOfMass, _dq, _eul, UP, _up, _fd, YAW_HOLD, _x, _z, _vp, _tn, R, _lift, _s, S_J, S_JD, S_REACH, S_WEIGHT, S_PEN, S_LIFTING, N, DIR, TYRE, GRIP, SOFT, HUB, SLOT, OWN, FOLLOW, SINK, PRESS, SHARE, ASK, ACC, FIRST, ROOM, DEMAND, SUMF, CLOSING, CUT, GAPV, SPECULATIVE_GAP, CLEAR_ROUND, PASSES, REST_PASSES, pushes, SOLVE_MOVE_G, GROUND_LIFT_V, LEFT, UNDER, HELD, RATIO, FRA, REST, DYN, RIMP, _lv, _lw, _vMove, _dvSolve, BX, BY, BZ, BRISE, BPATCH, UNREAD, MU, NOTED, CLOSE_FIRST, CRUSH_POINT, _crushPoint, _crushNormal, _crushBack, GIVEN, GIVEN_STRIDE, body, bindBody, moveBody, standAtCentre, placeBody, tyreCarrier, carryPressedWrecks, pointVel, give, reach, weightClosing, springPushes } from "./car-air-body.ts";
-import { readBelly, bodyContact, crossedPlanFromSide, readPoints, pointsOf, layPoints, beginContacts, _e, wheelsAt, worldWheels, hardContactNear, hubsUnderBody, landing, onWreckTop, readTyreSides, wreckShares, ROW_WHEEL } from "./car-air-points.ts";
+import { readBelly, bodyContact, crossedPlanFromSide, readPoints, pointsOf, layPoints, beginContacts, _e, wheelsAt, worldWheels, hardContactNear, hubsUnderBody, landing, slipsOffTop, readTyreSides, wreckShares, ROW_WHEEL } from "./car-air-points.ts";
 import { centreLift, centreY, inverseAbout, massCentroid } from "./car-cage-rig.ts";
 import { store3d } from "../kernel/store.ts";
 import { rigidPress, SCRATCH_MIN_SLIP } from "./paint-scrapes.ts";
@@ -854,9 +854,9 @@ function stepFreeBody(car: DeformableCar, dt: number): boolean {
     const pen = hit[o + C_H]!;
     const own = hit[o + C_OWNER]!;
     if (!(pen > (own >= 0 ? 0 : -spring))) continue;
-    // A wreck takes no row from another wreck's top, but the tyre is in that wreck's top all the same: the world must hear it touch, or a highlight clip
+    // The tyre takes no row there, but it is in that car's top all the same: the world must hear it touch, or a highlight clip
     // keeps this car and not the wreck, and its replay stands the tyre on the ground the wreck covered (seed 8: a monster's front tyre, 0.5 m in a sedan wreck's top).
-    if (onWreckTop(car, surf.cars, i)) {
+    if (slipsOffTop(car, surf.cars, i)) {
       surf.touch(own);
       continue;
     }
