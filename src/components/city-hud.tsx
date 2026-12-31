@@ -1,20 +1,43 @@
+import type { ReactNode } from "react";
 import { CityCompass } from "@/components/city-compass";
+import { CityMinimap } from "@/components/city-minimap";
 import type { HudProps } from "@/components/hud";
 import { useCoarsePointer } from "@/components/use-coarse-pointer";
 import { usePhone } from "@/components/use-phone";
-import { isCompassShown } from "@/game/hud/city-view";
+import { isCompassShown, isMinimapShown } from "@/game/hud/city-view";
+import { cn } from "@/lib/utils";
 
 /** Under the row of round buttons a touch screen has along its top; only a phone's meets in the middle. */
 const BELOW_BUTTONS = "top-[calc(max(var(--hud-edge),env(safe-area-inset-top))+3.5rem)]";
 
-/** What leads the player round the open world: the compass. Nothing in any other scene, nor behind a menu. */
-export function CityOverlay({ state, engine }: Pick<HudProps, "state" | "engine">) {
+type CityProps = Pick<HudProps, "state" | "engine">;
+
+/** The city while the HUD may show it: null in every other scene and behind a menu. */
+const cityInView = (state: HudProps["state"]): HudProps["state"]["city"] => ((state.race?.menu ?? null) === null ? state.city : null);
+
+/** The top right corner of a screen with a mouse: the minimap, and what else is read there under it. */
+export function CityCorner({ state, engine, children }: CityProps & { children: ReactNode }) {
+  const city = cityInView(state);
+  const phone = usePhone();
+  if (city === null || !isMinimapShown(state.minimap, phone)) return children;
+  return (
+    <div className="flex flex-col items-end gap-2 self-start justify-self-end" style={{ gridArea: "readouts" }}>
+      <CityMinimap city={city} engine={engine} />
+      {children}
+    </div>
+  );
+}
+
+/** What leads the player round the open world: the compass, and on a touch screen the minimap under its buttons. */
+export function CityOverlay({ state, engine }: CityProps) {
   const touch = useCoarsePointer();
   const phone = usePhone();
-  if (state.city === null || (state.race?.menu ?? null) !== null) return null;
+  const city = cityInView(state);
+  if (city === null) return null;
   return (
     <div className="pointer-events-none fixed inset-0 z-10">
-      {isCompassShown(state.compass, touch && phone, state.city.selected !== null) ? <CityCompass city={state.city} engine={engine} friends={state.compassFriends} className={touch && phone ? BELOW_BUTTONS : "hud-top"} /> : null}
+      {isCompassShown(state.compass, touch && phone, city.selected !== null) ? <CityCompass city={city} engine={engine} friends={state.compassFriends} className={touch && phone ? BELOW_BUTTONS : "hud-top"} /> : null}
+      {touch && isMinimapShown(state.minimap, phone) ? <CityMinimap city={city} engine={engine} className={cn("absolute hud-right", BELOW_BUTTONS)} /> : null}
     </div>
   );
 }

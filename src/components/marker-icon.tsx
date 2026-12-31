@@ -1,5 +1,6 @@
 import { Beer, BusFront, Coffee, Disc3, IceCreamCone, LandPlot, ShieldHalf, ShoppingBasket, ZapOff, type LucideIcon } from "lucide-react";
 import type { MarkerKind } from "@/game/hud/city-markers";
+import { PLAYER_COLORS } from "@/game/hud/city-view";
 import { cn } from "@/lib/utils";
 
 const ICONS: Record<MarkerKind, LucideIcon> = {
@@ -24,3 +25,11 @@ export function MarkerIcon({ kind, picked = false, className }: { kind: MarkerKi
   );
 }
 
+/** A player on a map, pointing up: its box is turned the way he faces. */
+export function PlayerArrow({ actor, className }: { actor: number; className?: string }) {
+  return (
+    <svg aria-hidden viewBox="-10 -12 20 24" className={cn("block h-[1.7em] w-[1.4em]", className)}>
+      <path d="M0 -10L7.5 9L0 5L-7.5 9Z" fill={PLAYER_COLORS[actor]} stroke="#0c0c0e" strokeWidth="1.8" strokeLinejoin="round" />
+    </svg>
+  );
+}

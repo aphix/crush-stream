@@ -27,6 +27,9 @@ const MARKER_KINDS = {
 } as const;
 export type MarkerKind = keyof typeof MARKER_KINDS;
 
+/** Whether a marker of `kind` is something going on just now, not a place that is there for good. */
+export const isLive = (kind: MarkerKind): boolean => MARKER_KINDS[kind].live;
+
 /** Something in town a player may look for. `note`: whether he can use it now, and until or from when. */
 export type CityMarker = { id: string; kind: MarkerKind; name: string; x: number; z: number; open: boolean; note: string };
 

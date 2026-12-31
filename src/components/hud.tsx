@@ -46,7 +46,7 @@ import type { RaceCommand } from "@/game/match/types";
 import { benchHoldsCommand } from "@/game/hud/submit-rules";
 import { MinigamePanel } from "@/components/minigame-panel";
 import { GameClock } from "@/components/game-clock";
-import { CityOverlay } from "@/components/city-hud";
+import { CityCorner, CityOverlay } from "@/components/city-hud";
 import { LastTenButton } from "@/components/last-ten";
 import { Crosshair } from "@/components/crosshair";
 import { WeaponWheel } from "@/components/weapon-wheel";
@@ -248,16 +248,18 @@ function DesktopHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
         <LastTenButton state={state} engine={engine} className="mt-1" />
       </div>
 
-      {state.race ? (
-        <RaceReadouts race={state.race} corner={focus} />
-      ) : state.derbyView ? (
-        <div className="flex flex-col items-end self-start font-display tabular-nums" style={{ gridArea: "readouts" }}>
-          <Gauge view={state.derbyView} corner={false} />
-        </div>
-      ) : state.garage ? null : (
-        // The garage has no run to read: no speeds, no closing, no phase.
-        <Readouts state={state} />
-      )}
+      <CityCorner state={state} engine={engine}>
+        {state.race ? (
+          <RaceReadouts race={state.race} corner={focus} />
+        ) : state.derbyView ? (
+          <div className="flex flex-col items-end self-start font-display tabular-nums" style={{ gridArea: "readouts" }}>
+            <Gauge view={state.derbyView} corner={false} />
+          </div>
+        ) : state.garage ? null : (
+          // The garage has no run to read: no speeds, no closing, no phase.
+          <Readouts state={state} />
+        )}
+      </CityCorner>
 
       <div className="flex min-h-0 flex-col items-start" style={{ gridArea: "context" }}>
         <ScenePanels {...hud} touch={false} />

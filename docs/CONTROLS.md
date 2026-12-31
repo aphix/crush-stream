@@ -104,6 +104,7 @@ A tap shorter than one frame still registers (the press is latched until the nex
 | Action | Keyboard / mouse | Pad | Touch |
 |---|---|---|---|
 | **Compass**: a thin line at the top, in the middle: letters, ticks and a few numbers turn with the camera, and a mark shows straight ahead. No icons on it but the one place you picked, with how far it is in feet and miles where your speeds read mph, else in meters. A place beside or behind you stands at the end it is nearer to, with an arrow | | | |
+| **Minimap**, top right: the streets round you, north up, moving under your arrow. The other players are arrows in their colors. A place stands on it in full while it is open and faint while it is shut. The place you picked, the other players and what goes on just now stay on its edge, pointing the way, while they are farther off. Auto / On / Off (share key `minimap=1` or `0`; Auto is on, but for a phone) | | | Playback section, Minimap row |
 | Compass: Auto / On / Off (share key `compass=1` or `0`; Auto is up on a computer and a tablet, on a phone while it leads somewhere). **Friends on the compass**: the other players in the room, a small arrow each in their color, off by default (`cfriends=1`) | | | Playback section, Compass row under Minds (in the open world only) |
 
 ## Tether (the grappling hook, weapon 0)

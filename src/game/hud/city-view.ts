@@ -45,6 +45,24 @@ export function isCompassShown(setting: boolean | null, phone: boolean, picked: 
   return setting ?? (!phone || picked);
 }
 
+/** Whether the minimap is up under the player's setting (null: Auto). A phone's corner is full of buttons. */
+export function isMinimapShown(setting: boolean | null, phone: boolean): boolean {
+  return setting ?? !phone;
+}
+
+/** The minimap shows this many meters from its left to its right edge, about a block and a half, and is so many times as wide as it is high. */
+export const MINIMAP = { across: 170, aspect: 4 / 3, margin: 9 } as const;
+
+/** Where on the minimap (0 to 1 from its left and its top) something (dx, dz) m from its middle goes: at its own place, or, `beyond` its edge, on the edge on the way there. */
+export function minimapSpot(dx: number, dz: number, out: { left: number; top: number; beyond: boolean }): void {
+  const { across, aspect, margin } = MINIMAP;
+  const most = Math.max(Math.abs(dx) / (across / 2 - margin), Math.abs(dz) / (across / aspect / 2 - margin));
+  out.beyond = most > 1;
+  const share = out.beyond ? 1 / most : 1;
+  out.left = 0.5 + (dx * share) / across;
+  out.top = 0.5 + (dz * share * aspect) / across;
+}
+
 const FEET_PER_METRE = 3.28084;
 const METRES_PER_MILE = 1609.344;
 /** Distances are told in tens: the last figure of a nearer one would never stand still. */

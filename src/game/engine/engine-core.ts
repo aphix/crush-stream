@@ -448,8 +448,8 @@ export abstract class EngineCore {
   protected weather: WeatherChoice = INITIAL_HUD.weather;
   /** The HUD's Minds (`CrashHudState.minds`): null = Auto. */
   protected minds = INITIAL_HUD.minds;
-  /** How the open world's compass is shown (`CrashHudState`). */
-  protected cityLook: CityLook = { compass: INITIAL_HUD.compass, compassFriends: INITIAL_HUD.compassFriends };
+  /** How the open world's compass and minimap are shown (`CrashHudState`). */
+  protected cityLook: CityLook = { compass: INITIAL_HUD.compass, compassFriends: INITIAL_HUD.compassFriends, minimap: INITIAL_HUD.minimap };
   protected materialStrength = INITIAL_HUD.materialStrength;
   protected contourStrength = INITIAL_HUD.contourStrength;
   protected candyStrength = INITIAL_HUD.candyStrength;
