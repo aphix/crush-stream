@@ -1,13 +1,12 @@
 import { ADULT_AGE } from "./civilian-ages.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
-import { FLAG, LUNCH_HUNGER, NEED, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
-import { residentDraws } from "./civilian-draws.ts";
+import { FLAG, LUNCH_HUNGER, NEED, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { cutDwellForDuty, cutDwellForShift, planLeg, stayPut } from "./civilian-plan.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
+import { isNightIn } from "./society-awake.ts";
 
-/** The share of a couple's evenings they spend at home together, and the hours in which either goes home for it, or stays in: the walk there can take two. */
-const NIGHTS_IN = 0.4;
-const FROM_HOUR = 17;
+/** The hours in which either of a couple goes home for their evening in, or stays in: the walk there can take two, and what one is at has to end first. */
+const FROM_HOUR = 15;
 const UNTIL_HOUR = 23;
 
 function intAt(state: CityState, resident: number, field: number): number {
@@ -20,11 +19,6 @@ function partnerAtHome(state: CityState, resident: number): number {
   if (partner === NO_PLACE || intAt(state, partner, RESIDENT_INT.partner) !== resident || intAt(state, partner, RESIDENT_INT.alive) === 0) return NO_PLACE;
   const isFree = ((intAt(state, partner, RESIDENT_INT.flags) | intAt(state, resident, RESIDENT_INT.flags)) & (FLAG.hurt | FLAG.custody | FLAG.criminal | FLAG.cast)) === 0;
   return isFree && intAt(state, partner, RESIDENT_INT.home) === intAt(state, resident, RESIDENT_INT.home) ? partner : NO_PLACE;
-}
-
-/** Whether `resident` and `partner` have the evening of `day` to themselves: one seeded draw for the two of them, so each decides the same without asking the other. */
-export function isNightIn(state: CityState, resident: number, partner: number, day: number): boolean {
-  return residentDraws(state.seed, Math.min(resident, partner), STREAM.nightIn, day)() < NIGHTS_IN;
 }
 
 /** On a couple's evening in, whichever of them is done with something goes home, or stays there: true when `resident` does. Whoever is hungry eats first. */

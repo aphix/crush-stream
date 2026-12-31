@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { NEED, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { dayOf } from "./civilian-clock.ts";
-import { isAsleep } from "./society-awake.ts";
-import { isNightIn, stayInTogether } from "./society-nights-in.ts";
+import { isAsleep, isNightIn } from "./society-awake.ts";
+import { stayInTogether } from "./society-nights-in.ts";
 import { newCast, societyMap } from "./society-scenes.test-util.ts";
 import { intAt, needsWith, placeIn, stageResident } from "./society.test-util.ts";
 
@@ -47,6 +47,19 @@ describe("given a couple who are both out in the evening", () => {
 });
 
 describe("given a couple who are both in for the night", () => {
+  it("when it is their evening in, then neither goes to bed before eleven, and on any other evening both are asleep by half past ten", () => {
+    for (const isTheirs of [true, false]) {
+      const { state, tick, pair } = couple(19, isTheirs, HOME);
+      for (const [one, other] of [pair, [pair[1], pair[0]]] as const) {
+        stageResident(state, one, { place: HOME, home: HOME, tick, nextDecision: tick + TICKS_PER_GAME_DAY, purpose: NEED.rest });
+        state.ints[one * RESIDENT_INT_STRIDE + RESIDENT_INT.partner] = other;
+      }
+      const asleepAt = (hours: number): string => pair.map((person) => isAsleep(state, person, tick + hours * TICKS_PER_GAME_HOUR)).join();
+      expect(asleepAt(3.5), `asleep at half past ten, their evening: ${isTheirs}`).toBe(isTheirs ? "false,false" : "true,true");
+      expect(asleepAt(4.5), "asleep at half past eleven").toBe("true,true");
+    }
+  });
+
   it("when the evening goes by, then they are up and asleep together, minute by minute, and two who only share the house are not", () => {
     const { state, tick, pair } = couple(19, true, HOME);
     const apart = (): number => {
