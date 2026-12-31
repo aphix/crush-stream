@@ -119,6 +119,25 @@ describe("given him on foot at the counter of a coffee shop", () => {
     swung.mockRestore();
   });
 
+  it("when he orders three times, then whoever serves says so within a tenth of a second, in other words each time, and hands it over in the same words as ever", () => {
+    standServed();
+    const taken = new Set<string>();
+    for (let order = 0; order < 3; order++) {
+      rig.run(5);
+      standServed();
+      rig.press("KeyE");
+      rig.run(0.1);
+      const said = hud().said;
+      expect(said?.line, "as he orders").toContain("One coffee");
+      expect(said?.name, "who says it").not.toBe("");
+      taken.add(said!.line);
+      for (let frame = 0; frame < 7 / FRAME && !(hands().held === HELD.cup && !interact().busy); frame++) rig.run(FRAME);
+      expect(hud().said?.line, "with the cup").toBe("Here you go. On the house.");
+      hands().clear();
+    }
+    expect(taken.size, "wordings").toBe(3);
+  });
+
   // mutation: sed -i 's/if (coffee.service === "shut") return;/if (coffee.service !== "open") return;/' src/game/engine/engine-onfoot-interact.ts
   it("when E is pressed in its hours with nobody at the clerks' spots, then he takes a cup himself, nobody says a word, and he is on his feet again", () => {
     standServed();
