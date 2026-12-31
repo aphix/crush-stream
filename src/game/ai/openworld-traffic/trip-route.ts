@@ -238,12 +238,13 @@ export class RoutePlanner {
         along -= length;
       }
     }
+    const goal = laneOfSpot(spots, toSpot);
+    // Straight on is no way into a street that is shut, unless he is going there: neither from its mouth nor over the next junction.
+    if (straightOn && this.avoided[start] === 1 && start !== goal) return false;
     const heading = start % HEADING_COUNT;
     const rejoin = Math.min(along + REJOIN_LEAD, laneLength(network, heading) - network.boxHalf);
-    const goal = laneOfSpot(spots, toSpot);
     if (straightOn) {
       const beyond = network.neighbour[start]! * HEADING_COUNT + heading;
-      // Not into a street that is shut, unless he is going there.
       if (network.neighbour[beyond]! < 0 || (this.avoided[beyond] === 1 && beyond !== goal)) return false;
       if (beyond === goal) {
         this.chain[0] = goal;

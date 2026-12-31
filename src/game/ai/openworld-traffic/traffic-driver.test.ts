@@ -3,7 +3,7 @@ import { classStats } from "../../vehicle/vehicle-classes.ts";
 import { LAYOUT } from "../../world/openworld/openworld-constants.ts";
 import { openWorldGeometry } from "../../world/openworld/openworld-layout.ts";
 import { buildParkingSpots, laneOfSpot } from "../../world/openworld/openworld-parking.ts";
-import { buildRoadNetwork, HEADING, HEADING_COUNT, junctionIndex, HEADING_DX, HEADING_DZ, rightX, rightZ } from "../../world/openworld/openworld-roads.ts";
+import { buildRoadNetwork, HEADING, HEADING_COUNT, HEADING_DX, HEADING_DZ, junctionIndex, laneLength, rightX, rightZ } from "../../world/openworld/openworld-roads.ts";
 import { blankAiCar, type AiCar } from "../derby-ai.ts";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { PASS_TAIL } from "../wreck-pass.ts";
@@ -643,10 +643,14 @@ describe("given a car held at a light that is to go straight on", () => {
     const elsewhere = lanes.findIndex((lane) => lane !== beyond && lane !== start);
     const route = new TripRoute();
     const plans = (spot: number): boolean => planner.planFrom(route, x, z, yaw, spot, true);
-    expect([plans(elsewhere), plans(there)], "control: with the street open").toEqual([true, true]);
+    // His middle past the line, he is in the crossing before it.
+    const inCrossing = laneLength(network, heading) - network.boxHalf + 1 - 30;
+    const plansThere = (spot: number): boolean => planner.planFrom(route, x + inCrossing * HEADING_DX[heading]!, z + inCrossing * HEADING_DZ[heading]!, yaw, spot, true);
+    expect([plans(elsewhere), plans(there), plansThere(elsewhere)], "control: with the street open").toEqual([true, true, true]);
     planner.avoided[beyond] = 1;
     try {
       expect([plans(elsewhere), plans(there)], "with it shut: through it, and into it").toEqual([false, true]);
+      expect(plansThere(elsewhere), "through it from the crossing").toBe(false);
     } finally {
       planner.avoided[beyond] = 0;
     }
