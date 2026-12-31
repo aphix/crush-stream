@@ -97,8 +97,22 @@ function drawn({ renderer, gl, frame }, { id = MAT.CONCRETE, x = 5, z = 5, snow 
   return pixels;
 }
 
+/** The texels of the render target `rt`, read past three: its node renderer reads back over animation frames, of which node has none. */
+function texelsOf(renderer, gl, rt) {
+  const texture = renderer.isWebGLRenderer ? renderer.properties.get(rt.texture).__webglTexture : renderer.backend.get(rt.texture).textureGPU;
+  const bound = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+  const framebuffer = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+  const texels = new Uint8Array(4 * rt.width * rt.height);
+  gl.readPixels(0, 0, rt.width, rt.height, gl.RGBA, gl.UNSIGNED_BYTE, texels);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, bound);
+  gl.deleteFramebuffer(framebuffer);
+  return texels;
+}
+
 /** The fine window's texels round (5, 5) after 40 fades of falling snow on what was pressed there; the window was round x `away` for most of them. */
-async function fineTexels({ renderer, frame }, away) {
+function fineTexels({ renderer, gl, frame }, away) {
   MATERIAL_SNOW.value = 1;
   MATERIAL_SNOW.falls = true;
   SNOW_RELIEF.value = 1;
@@ -117,10 +131,7 @@ async function fineTexels({ renderer, frame }, away) {
   marks["fine"].roll(0, 5.2, 4, 5.6, 6, true, 1);
   marks["queue"](1, 4.5, 4.8, 4.65, 5, 0.2, 3, 1);
   for (let fade = 0; fade < 40; fade++) flush(1, fade > 4 && fade < 30 ? away : 5);
-  const { rt } = marks["fine"];
-  const size = rt.width;
-  const read = new Uint8Array(4 * size * size);
-  const texels = renderer.isWebGLRenderer ? (renderer.readRenderTargetPixels(rt, 0, 0, size, size, read), read) : await renderer.readRenderTargetPixelsAsync(rt, 0, 0, size, size);
+  const texels = texelsOf(renderer, gl, marks["fine"].rt);
   marks.dispose();
   MATERIAL_SNOW.falls = false;
   return texels;
@@ -255,14 +266,14 @@ describe("given snow, a shoe's print and a tyre's strip in it", () => {
 });
 
 describe("given prints, a paw, a limb and a strip in falling snow", () => {
-  it("when the camera's window leaves them for a while, or its edge runs through them, and it comes back, then the fine map holds them texel for texel as if it had stayed", async () => {
+  it("when the camera's window leaves them for a while, or its edge runs through them, and it comes back, then the fine map holds them texel for texel as if it had stayed", () => {
     for (const [half, renderer] of Object.entries(halves)) {
-      const stayed = await fineTexels(renderer, 5);
+      const stayed = fineTexels(renderer, 5);
       let pressed = 0;
       for (let at = 0; at < stayed.length; at += 4) if (stayed[at] > 100) pressed++;
       expect(pressed, `${half}: control, texels pressed deep`).toBeGreaterThan(500);
       for (const away of [15, 40]) {
-        const returned = await fineTexels(renderer, away);
+        const returned = fineTexels(renderer, away);
         let others = 0;
         for (let at = 0; at < stayed.length; at++) if (Math.abs(stayed[at] - returned[at]) > 1) others++;
         expect(others, `${half}, the window round ${away} m: texels that differ`).toBe(0);
