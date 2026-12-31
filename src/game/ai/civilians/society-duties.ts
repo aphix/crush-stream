@@ -9,6 +9,7 @@ import { residentDraws } from "./civilian-draws.ts";
 import { placeNow } from "./civilian-leg.ts";
 import { VISIT_BASE } from "./civilian-names.ts";
 import { CHILD_SEAT, cutDwellForDuty, cutDwellForShift, doorTick, leftSpotOf, planLeg, sendResidentTo, sitDownToEat, STAY_SPOT, stayPut, takeSeat, withChild, type Duties } from "./civilian-plan.ts";
+import { isStorySoon } from "./society-appointments.ts";
 import { ageOf, isNamed, logHistory, markDirty, type CityState } from "./civilian-state.ts";
 import { isAsleep } from "./society-awake.ts";
 import { partyTicksLeft } from "./society-hours.ts";
@@ -56,12 +57,12 @@ function walkHours(state: CityState, child: number, home: number, place: number)
   return ((metres / state.floats[child * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!) * DECISION_HZ) / TICKS_PER_GAME_HOUR;
 }
 
-/** The small child `grownUp`, setting out from home for `place`, takes along; none when there is none to take, it is too far to be home by bedtime, she goes alone, she is up to no good, or another small one would stay behind with nobody. */
+/** The small child `grownUp`, setting out from home for `place`, takes along; none when there is none to take, it is too far to be home by bedtime, her story waits soon, she goes alone, she is up to no good, or another small one would stay behind with nobody. */
 function childToTake(state: CityState, grownUp: number, place: number, purpose: number, tick: number): number {
   const hour = hourOfDay(tick, state.startHour);
   const day = dayOf(tick, state.startHour);
   if (hour < OUTING_FROM_HOUR || hour >= OUTING_TO_HOUR || purpose === PURPOSE.busAway || crimeKindOf(purpose) !== CRIME_KIND.none || state.venues.venueOf[place] === VENUE.bar || isForAdults(state.venues.venueOf[place]!) || isFuneralDay(state, grownUp, tick)) return NO_PLACE;
-  if (ageOf(state, grownUp, day) < ADULT_AGE || !hasTimeBeforeShift(state, grownUp, tick, OUTING_SPARE_HOURS)) return NO_PLACE;
+  if (ageOf(state, grownUp, day) < ADULT_AGE || !hasTimeBeforeShift(state, grownUp, tick, OUTING_SPARE_HOURS) || isStorySoon(state, grownUp, tick)) return NO_PLACE;
   const home = intAt(state, grownUp, RESIDENT_INT.home);
   let child = NO_PLACE;
   let smallIn = 0;

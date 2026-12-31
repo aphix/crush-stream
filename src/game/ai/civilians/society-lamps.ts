@@ -6,7 +6,7 @@ import { NEED, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_G
 import { sendResidentTo, STAY_SPOT, stayPut, walkTicks } from "./civilian-plan.ts";
 import { ageOf, markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { isAsleep } from "./society-awake.ts";
-import { lampsTick } from "./society-catch.ts";
+import { lampsTick, STAYS_LATE_TICKS } from "./society-catch.ts";
 import { hasTimeBeforeShift, mindsChildren } from "./society-children.ts";
 import { isFuneralDay } from "./society-funerals.ts";
 import { GROUP, type Group, isKeptAway, joinGroup, leaveGroup } from "./society-groups.ts";
@@ -15,7 +15,7 @@ import { travelTogether } from "./society-rides.ts";
 
 /** Children still out playing once the street lamps are on: a grown-up of the household walks over, tells them off where they play, and takes them home. */
 
-/** They are missed this long after the lamps came on, and again this often till somebody goes, for so long: later they are left to come home by themselves. Nobody goes who is needed at work within so many hours or would walk longer than the most. */
+/** Whether they are missed is asked this often, till so long after the lamps came on: later they are left to come home by themselves. Nobody goes who is needed at work within so many hours or would walk longer than the most. */
 const MISSED_EVERY_TICKS = 10 * TICKS_PER_GAME_MINUTE;
 const MISSED_FOR_TICKS = TICKS_PER_GAME_HOUR;
 const CLEAR_HOURS = 4;
@@ -25,6 +25,8 @@ const LOOKED_FOR_TICKS = 30 * TICKS_PER_GAME_MINUTE;
 /** The throw is finished and the two walk in before the grown-up starts on her way over to them; being told off takes this long, the walk from the court's gate with it. */
 const WALK_IN_TICKS = 8;
 const TOLD_OFF_TICKS = 44;
+/** From her coming to when they are all on their way. */
+const DONE_TICKS = WALK_IN_TICKS + TOLD_OFF_TICKS + 3;
 /** At home again they stay in for this long. */
 const IN_FOR_TICKS = 2 * TICKS_PER_GAME_HOUR;
 
@@ -54,15 +56,22 @@ function canGo(state: CityState, person: number, tick: number): boolean {
   return hasTimeBeforeShift(state, person, tick, CLEAR_HOURS) && !isAsleep(state, person, tick) && !isFuneralDay(state, person, tick) && !mindsChildren(state, person, tick);
 }
 
+/** The last tick for a grown-up to come for children out playing on the day of `tick`: told off, they are gone when even the latest go by themselves. */
+function lastComing(state: CityState, tick: number): number {
+  return lampsTick(state, tick) + STAYS_LATE_TICKS - DONE_TICKS;
+}
+
 /** Sends whoever of `child`'s household can be at `court` first for it: the tick she is there, Infinity when nobody comes. */
 function sendFor(state: CityState, child: number, court: number, tick: number): number {
   const home = intAt(state, child, RESIDENT_INT.home);
   let grownUp = NO_PLACE;
-  let least = FARTHEST_TICKS;
+  let least = Math.min(FARTHEST_TICKS, lastComing(state, tick) - tick);
+  const lamps = lampsTick(state, tick);
   for (let other = 0; other < state.capacity; other++) {
     if (intAt(state, other, RESIDENT_INT.home) !== home || !canGo(state, other, tick)) continue;
     const walk = walkTicks(state, other, intAt(state, other, RESIDENT_INT.place), court, tick);
-    if (walk < 0 || walk > least) continue;
+    // She need not go yet if she would be there before the lamps.
+    if (walk < 0 || walk > least || tick + walk <= lamps) continue;
     least = walk;
     grownUp = other;
   }
@@ -79,21 +88,23 @@ function comesFor(state: CityState, child: number, other: number, court: number,
   return first === Infinity ? sendFor(state, other, court, tick) : first;
 }
 
-/** Once the street lamps are on, every so often: somebody who can sets out for each game that goes on, and it goes on till she is there. Whoever nobody comes for plays on till she has had enough (`playTicks`). */
+/** Every so often, for each game that goes on past the street lamps: somebody who can sets out in time to be there once they are on, and it goes on till she is there. Whoever nobody comes for plays on till she has had enough (`playTicks`). */
 export function missChildren(state: CityState, tick: number): void {
-  const since = tick - lampsTick(state, tick);
-  if (since <= 0 || since > MISSED_FOR_TICKS || since % MISSED_EVERY_TICKS !== 0) return;
+  const lamps = lampsTick(state, tick);
+  const since = tick - lamps;
+  if (since < -FARTHEST_TICKS || since > MISSED_FOR_TICKS || since % MISSED_EVERY_TICKS !== 0) return;
   for (let lead = 0; lead < state.capacity; lead++) {
     if (intAt(state, lead, RESIDENT_INT.alive) === 0 || intAt(state, lead, RESIDENT_INT.legPurpose) !== PURPOSE.playCatch || intAt(state, lead, RESIDENT_INT.groupLead) !== lead) continue;
     const other = intAt(state, lead, RESIDENT_INT.companion);
     if (other === NO_PLACE || intAt(state, other, RESIDENT_INT.legPurpose) !== PURPOSE.playCatch) continue;
-    // They are walking in to go home already.
-    if (intAt(state, lead, RESIDENT_INT.nextDecisionTick) <= tick + WALK_IN_TICKS) continue;
+    // They are home by the lamps, or walking in to go home already.
+    if (intAt(state, lead, RESIDENT_INT.nextDecisionTick) <= Math.max(lamps, tick + WALK_IN_TICKS)) continue;
     const court = intAt(state, lead, RESIDENT_INT.place);
     const comes = comesFor(state, lead, other, court, tick);
     if (comes === Infinity) continue;
-    decidesAt(state, lead, comes + LOOKED_FOR_TICKS);
-    decidesAt(state, other, comes + LOOKED_FOR_TICKS);
+    const until = Math.min(comes + LOOKED_FOR_TICKS, lastComing(state, tick));
+    decidesAt(state, lead, until);
+    decidesAt(state, other, until);
   }
 }
 
