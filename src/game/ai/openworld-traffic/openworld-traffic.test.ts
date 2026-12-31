@@ -18,7 +18,7 @@ import { AMBULANCE_COLOUR, AMBULANCE_DEPOT_METRES, AMBULANCE_LOAD_MOST,
 import { LIGHT, lightState, SIGNAL_PHASE } from "./traffic-lights.ts";
 import { kerbSpotsNear, residentSpotAt } from "../../world/openworld/openworld-parking.ts";
 import { residentBody, residentColour, type ResidentCarPose } from "./traffic-look.ts";
-import { spotUnseen } from "./traffic-ports.ts";
+import { spotUnseen, STANDING } from "./traffic-ports.ts";
 import type { PeopleField, WalkerField } from "./traffic-sight.ts";
 import { spawnSeats } from "../../world/openworld/openworld-spawn.ts";
 import { maskSeatSpaces } from "./spawn-mask.ts";
@@ -1237,12 +1237,35 @@ describe("given residents whose cars stand at a place's kerb", () => {
     runSeconds(field, traffic, clock, 1);
     expect(residentSpace(traffic, 1), "he is home").toBe(his);
     traffic.saveSpace(-1, 1);
-    expect(traffic.claimedSpots[his], "still his while he stands there").toBe(1);
-    expect(traffic.saveSpace(his, 2), "one that is somebody's is kept for nobody else").toBe(false);
+    expect(traffic.claimedSpots[his], "still his while he is home").toBe(1);
     const free = traffic.nearestSpot(KERB_HOME.x, KERB_HOME.z);
     traffic.saveSpace(free, 2);
     traffic.saveSpace(-1, 2);
     expect(traffic.claimedSpots[free], "one nobody claimed, kept no more").toBe(0);
+  });
+
+  it("when the space to be kept is a neighbour's, then with his car in it it is refused, and as a mere claim, as all are after a jump of the clock, it is kept and he gets another", () => {
+    const field = quietField();
+    const feed = emptyFeed(8);
+    const traffic = makeTraffic(field, { movers: 0, kerb: 0 }, feed, [homeAt(KERB_HOME.x, KERB_HOME.z)]);
+    const clock = new Clock();
+    // 1 and 5 both pick this one.
+    const his = residentSpotAt(traffic.parkingSpots, KERB_HOME.x, KERB_HOME.z, 1);
+    feed.parked.count = 1;
+    feed.parked.resident[0] = 5;
+    feed.parked.place[0] = 0;
+    runSeconds(field, traffic, clock, 1);
+    expect(residentSpace(traffic, 5), "control: the neighbour has claimed it").toBe(his);
+    const { standing } = traffic["context"];
+    standing[his] = STANDING.kerb;
+    expect(traffic.saveSpace(his, 1), "his car in it").toBe(false);
+    expect(residentSpace(traffic, 5), "it stays his").toBe(his);
+    standing[his] = STANDING.none;
+    expect(traffic.saveSpace(his, 1), "no car in it").toBe(true);
+    const other = residentSpace(traffic, 5);
+    expect(other, "the neighbour has one").toBeGreaterThanOrEqual(0);
+    expect(other, "another").not.toBe(his);
+    expect(traffic.claimedSpots[other], "and it is held for him").toBe(1);
   });
 
   it("when a resident's own space is held by another's claim only as his fallback, then she gets her own space, as the brain draws her, and he moves on; a claim that is its holder's own pick is kept", () => {

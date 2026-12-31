@@ -475,13 +475,17 @@ export class OpenWorldTraffic {
     return !ports.hasGuest() || ports.cars()[this.carIdOf(resident)]!.style.id === residentBody(resident);
   }
 
-  /** From now on space `spot` is kept for resident `resident` while his car is out, and the one kept before is free again (`spot` -1: none is kept). False while another car has it or is on its way to it. */
+  /** From now on space `spot` is kept for resident `resident` while his car is out, and the one kept before is free again (`spot` -1: none is kept). Another's claim on it with no car there yet moves on. False while a car stands in it or is on its way to it. */
   saveSpace(spot: number, resident: number): boolean {
     const { standing, taken } = this.context;
     if (spot >= 0 && this.isSavedFor(spot, resident)) return true;
     if (this.savedSpace >= 0) taken[this.savedSpace] = 0;
     this.savedSpace = -1;
-    if (spot < 0 || taken[spot] === 1 || standing[spot] !== STANDING.none) return false;
+    if (spot < 0 || standing[spot] !== STANDING.none) return false;
+    if (taken[spot] === 1) {
+      const holder = this.holderOf(spot);
+      if (holder < 0 || holder === resident || !this.moveOn(holder, spot)) return false;
+    }
     taken[spot] = 1;
     this.savedSpace = spot;
     this.savedFor = resident;
@@ -495,6 +499,15 @@ export class OpenWorldTraffic {
   /** Space `spot` is claimed, or a car is on its way to it: if it was kept, it need not be any more. */
   private noLongerSaved(spot: number): void {
     if (spot === this.savedSpace) this.savedSpace = -1;
+  }
+
+  /** Resident `holder`'s claim on `spot`, where no car stands, moves to another space by the place he claimed it at; false when there is none. */
+  private moveOn(holder: number, spot: number): boolean {
+    const elsewhere = this.spotFor(holder, this.claimPlace[holder]!, spot);
+    if (elsewhere < 0) return false;
+    this.context.residentSpot[holder] = elsewhere;
+    this.context.taken[elsewhere] = 1;
+    return true;
   }
 
   /** The resident whose claim holds `spot`, -1 when none does. */
@@ -864,19 +877,12 @@ export class OpenWorldTraffic {
    */
   private claimFor(resident: number, place: number): number {
     const target = this.places[place];
-    const { residentSpot, standing, taken } = this.context;
+    const { standing, taken } = this.context;
     this.claimPlace[resident] = place;
     const pick = target === undefined ? -1 : residentSpotAt(this.parkingSpots, target.doorX, target.doorZ, resident);
     const holder = pick >= 0 && taken[pick] === 1 && standing[pick] === STANDING.none ? this.holderOf(pick) : -1;
     const holderPlace = holder >= 0 ? this.places[this.claimPlace[holder]!] : undefined;
-    if (holderPlace !== undefined && residentSpotAt(this.parkingSpots, holderPlace.doorX, holderPlace.doorZ, holder) !== pick) {
-      const elsewhere = this.spotFor(holder, this.claimPlace[holder]!, pick);
-      if (elsewhere >= 0) {
-        residentSpot[holder] = elsewhere;
-        taken[elsewhere] = 1;
-        return pick;
-      }
-    }
+    if (holderPlace !== undefined && residentSpotAt(this.parkingSpots, holderPlace.doorX, holderPlace.doorZ, holder) !== pick && this.moveOn(holder, pick)) return pick;
     const spot = this.spotFor(resident, place, -1);
     if (spot >= 0) this.context.taken[spot] = 1;
     this.noLongerSaved(spot);
