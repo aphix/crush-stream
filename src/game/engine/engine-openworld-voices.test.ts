@@ -189,12 +189,12 @@ describe("given somebody who has something to say to him", () => {
 
 describe("given somebody thrown off her feet in the street, and people not far off", () => {
   /** What is said in the three seconds after it, forty times over, by whoever `watches` from `metres` off. */
-  async function remarks(metres: number, watches: (city: Street, resident: number, other: number) => void): Promise<string[]> {
+  async function remarks(metres: number, watches: (city: Street, resident: number, other: number) => void, age = 30): Promise<string[]> {
     const city = await street();
     const [victim, witness, other] = city.people;
     const heard: string[] = [];
     for (let time = 0; time < 40; time++) {
-      city.stand(victim!, X + 3);
+      city.stand(victim!, X + 3, age);
       city.stand(witness!, X + 3 - metres);
       watches(city, witness!, other!);
       await city.run(0.1);
@@ -222,6 +222,10 @@ describe("given somebody thrown off her feet in the street, and people not far o
     const heard = await remarks(5, ({ stand, crowd }, resident) => stand(resident, crowd.poses.x[resident]!, 20));
     expect(["L M A O!", "La Mao!", "I've gotta post this."].filter((line) => !heard.includes(line)), "never said").toEqual([]);
     expect(heard.filter((line) => TO_CHILD.includes(line))).toEqual([]);
+  });
+
+  it("when it is a child of ten who was hurt, then somebody of twenty neither laughs nor posts it", async () => {
+    expect(await remarks(5, ({ stand, crowd }, resident) => stand(resident, crowd.poses.x[resident]!, 20), 10)).toEqual([]);
   });
 
   it("when somebody far away was hurt a moment before, where he hears nothing of it, then this one is remarked on all the same", async () => {

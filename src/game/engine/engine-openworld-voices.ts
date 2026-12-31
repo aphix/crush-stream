@@ -74,7 +74,7 @@ export class StreetVoices {
   private clock = 0;
   private sinceAhead = AHEAD_EVERY_S;
   /** Who was hurt last and where, until somebody remarks on it at `remarkAt` on the clock. */
-  private readonly hurt = { resident: NOBODY, x: 0, y: 0, z: 0 };
+  private readonly hurt = { resident: NOBODY, isChild: false, x: 0, y: 0, z: 0 };
   private remarkAt = -Infinity;
   /** Where he hears from, in the last frame. */
   private readonly ear = { x: 0, y: 0, z: 0 };
@@ -158,6 +158,7 @@ export class StreetVoices {
   private noteHurt(crowd: CivilianCrowd, resident: number, x: number, y: number, z: number): void {
     if (this.hurt.resident !== NOBODY || this.clock - this.remarkAt < REMARK_EVERY_S || crowd.isAnimal(resident) || !this.isHeard(crowd, resident, x, y, z)) return;
     this.hurt.resident = resident;
+    this.hurt.isChild = crowd.poses.age[resident]! < ADULT_AGE;
     this.hurt.x = x;
     this.hurt.y = y;
     this.hurt.z = z;
@@ -251,7 +252,8 @@ export class StreetVoices {
     const age = poses.age[resident]!;
     if (this.doing[resident] === ACTIVITY.leadChild) says.push("withChild");
     else if (age >= TEEN_AGE && groupOf(state, resident) !== null) says.push("withFriends");
-    if (age >= TEEN_AGE && age < YOUNG_AGE) says.push("young");
+    // Nobody laughs at a child that is hurt.
+    if (age >= TEEN_AGE && age < YOUNG_AGE && !this.hurt.isChild) says.push("young");
     const host = holderOf(state, radioRole(state));
     if (age >= ADULT_AGE && host >= 0 && host !== resident && sideOf(state, resident, host, dayOf(tickAt(crowd.crowdSeconds), state.startHour)) > 0) says.push("fan");
     return says;
