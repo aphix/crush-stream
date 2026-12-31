@@ -88,7 +88,7 @@ export function towDriverAt(state: CityState, poses: CrowdPoses, tick: number, i
       if (intAt(state, resident, RESIDENT_INT.place) === depot) {
         if (poses.shown[resident] === 0 || state.map.places[depot]!.openAir === undefined) return resident;
       } else if (atHome === NOBODY) atHome = resident;
-    } else if (atHome === NOBODY && other === NOBODY && canDriveAbout(state, resident, poses, tick, CALL_TICKS)) other = resident;
+    } else if (atHome === NOBODY && other === NOBODY && canDriveAbout(state, resident, poses, tick, CALL_TICKS, isSeen)) other = resident;
   }
   return atHome !== NOBODY ? atHome : other;
 }
