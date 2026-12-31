@@ -58,6 +58,8 @@ const LOOK_ROUND_S = 0.25;
 /** It closes this share of the way to where it wants to be a second, no faster than a trot (m/s); one farther (m) than that has only just come into being there. */
 const KEENNESS = 4;
 const FASTEST = 2.6;
+/** Whoever is farther off than this (m) it lets go in peace. */
+const BARKS_AFTER_M = 14;
 /** A player's dog keeps up with his sprint, and stops this far (m) short of him. */
 const FASTEST_AT_HEEL = 7.5;
 const HEEL_M = 0.9;
@@ -362,12 +364,12 @@ export class DogPlacing {
       this.romp(dog, state.dogs.get(other, DOG.out), walker, people);
       return true;
     }
-    this.doing[dog] = deed === DEED.hide ? DOING.hides : deed === DEED.lunge ? DOING.lunges : DOING.barks;
-    if (deed !== DEED.hide) this.mouths[dog] = barkOf(dog, this.seconds);
     const x = people.x[walker]!;
     const z = people.z[walker]!;
     const gap = hypot2(faceX[0]! - x, faceZ[0]! - z);
-    if (gap === 0) return false;
+    if (gap === 0 || gap > BARKS_AFTER_M) return false;
+    this.doing[dog] = deed === DEED.hide ? DOING.hides : deed === DEED.lunge ? DOING.lunges : DOING.barks;
+    if (deed !== DEED.hide) this.mouths[dog] = barkOf(dog, this.seconds);
     // At the end of the leash, or as far as she has hauled it in; or behind her.
     const leash = deed === DEED.lunge ? LEGS_M + (LEASH_M - LEGS_M) * Math.min(1, (state.dogs.get(dog, DOG.deedUntil) / DECISION_HZ - this.seconds) / HAULED_IN_S) : LEASH_M;
     const out = deed === DEED.hide ? -HIDES_OFF : Math.min(leash, Math.max(LEGS_M, gap - BARKS_OFF));

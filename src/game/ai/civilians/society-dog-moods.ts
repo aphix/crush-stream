@@ -23,6 +23,8 @@ const BARK_TICKS = { least: 6, most: 14 } as const;
 const PLAY_TICKS = { least: 16, most: 36 } as const;
 const HIDE_TICKS = { least: 8, most: 16 } as const;
 const SETTLED_TICKS = 40;
+/** A barker does not go for the same one again for so long (ticks): on the same way home the two of them would never be done. */
+const SAME_ONE_TICKS = 240;
 /** A game shorter than this (ticks) is not begun. */
 const LEAST_GAME = 6;
 
@@ -140,6 +142,12 @@ function playTogether(state: CityState, dog: number, other: number, tick: number
   begin(state, other, DEED.play, state.capacity + dog, until);
 }
 
+/** Whether the last that dog `dog` was at was dog `other`, not long ago. */
+function hasHad(state: CityState, dog: number, other: number, tick: number): boolean {
+  const { dogs } = state;
+  return dogs.get(dog, DOG.deed) !== DEED.none && dogs.get(dog, DOG.deedWith) === state.capacity + other && tick < dogs.get(dog, DOG.deedUntil) + SAME_ONE_TICKS;
+}
+
 /** Dog `dog`, on the leash, sees who is about at `tick`: it barks at them, plays with them or hides behind its person, and a barker answers one that barks at it. */
 export function noticeOthers(state: CityState, dog: number, tick: number): void {
   if (!isIdle(state, dog, tick) || !dogAt(state, dog, tick, here)) return;
@@ -155,8 +163,9 @@ export function noticeOthers(state: CityState, dog: number, tick: number): void 
   const other = nearestDog(state, dog, tick, REACH[temper]!, temper !== TEMPER.barker && temper !== TEMPER.timid);
   if (other < 0) return;
   if (temper === TEMPER.barker) {
+    if (hasHad(state, dog, other, tick)) return;
     begin(state, dog, DEED.bark, state.capacity + other, tick + lasts(BARK_TICKS, draw));
-    if (temperIn(state, other) === TEMPER.barker && isIdle(state, other, tick)) begin(state, other, DEED.bark, state.capacity + dog, tick + lasts(BARK_TICKS, draw));
+    if (temperIn(state, other) === TEMPER.barker && isIdle(state, other, tick) && !hasHad(state, other, dog, tick)) begin(state, other, DEED.bark, state.capacity + dog, tick + lasts(BARK_TICKS, draw));
   } else if (temper === TEMPER.timid) begin(state, dog, DEED.hide, state.capacity + other, tick + lasts(HIDE_TICKS, draw));
   else playTogether(state, dog, other, tick, draw);
 }

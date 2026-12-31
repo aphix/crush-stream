@@ -6,17 +6,26 @@ import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { BarkFeed } from "../../engine/engine-audio-barks.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
-import { DECISION_HZ, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { drawnAt, setAside } from "./civilian-aside.ts";
+import { DECISION_HZ, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { LOOK } from "./civilian-crowd-constants.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
+import { cityOf } from "./busy-city.test-util.ts";
 import { newCrowd } from "./civilian-crowd.test-util.ts";
+import { computeTick } from "./civilian-tick.ts";
 import { sizeOf } from "./crowd-poses.ts";
 import { DOG } from "./dog-table.ts";
 import { DEED, DOING, TEMPER, temperOf } from "./dog-temper.ts";
+import { createCityState } from "./society.ts";
+import { noticeOthers } from "./society-dog-moods.ts";
 
 const PEOPLE = 300;
 /** Cities whose dogs together have every temper. */
 const CITIES = [0x575c1d, 5, 11];
+/** Cities in which small and big ones go for others. */
+const SMALL_AND_BIG = [5, 42, 100, 101, 104];
+/** Two whose barkers walk the same way at the same hour. */
+const WITH_BARKERS = [1, 178];
 /** From before the first walk of the day until the last who come after work have gone. */
 const FROM = 4 * TICKS_PER_GAME_HOUR;
 const STEPS_A_SECOND = 8;
@@ -66,7 +75,8 @@ describe("given a day of three cities with dogs of every temper", () => {
 
   it("when they come by each other and by cats on the leash, then only barkers bark at dogs and only cat haters at cats, turned to them; the shy hide, and dogs that play bow to each other, neither a barker nor a shy one", () => {
     let behind = 0;
-    const seen = { dogs: 0, cats: 0, hid: 0, bowed: 0 };
+    // Cats are too few to count on one: the next row brings one along.
+    const seen = { dogs: 0, hid: 0, bowed: 0 };
     for (const crowd of crowds) {
       const speciesOf = (row: number): number => crowd.poses.look[row]! >>> LOOK.speciesShift;
       watch(crowd, ({ dog, temper, doing, seconds }) => {
@@ -75,8 +85,7 @@ describe("given a day of three cities with dogs of every temper", () => {
           expect([TEMPER.barker, TEMPER.catHater], `temper of dog ${dog}, which barks`).toContain(temper);
           const { turned } = nearestTo(crowd, dog, (row) => speciesOf(row) === (temper === TEMPER.barker ? SPECIES.dog : SPECIES.cat));
           if (turned > ABOUT_AT) behind++;
-          if (temper === TEMPER.barker) seen.dogs++;
-          else seen.cats++;
+          seen.dogs++;
         } else if (doing === DOING.hides) {
           expect(temper, `temper of dog ${dog}, which hides`).toBe(TEMPER.timid);
           seen.hid++;
@@ -89,13 +98,41 @@ describe("given a day of three cities with dogs of every temper", () => {
         }
       });
     }
-    expect(behind / (seen.dogs + seen.cats), "share of the moments it barks at somebody it is not turned to: they pass close by").toBeLessThan(0.01);
+    expect(behind / seen.dogs, "share of the moments it barks at somebody it is not turned to: they pass close by").toBeLessThan(0.01);
     for (const [what, moments] of Object.entries(seen)) expect(moments, `moments: ${what}`).toBeGreaterThan(STEPS_A_SECOND);
+  });
+
+  it("when a cat sits 4 m from one that hates them, then it barks at the cat; when the cat is 12 m off, it does not", () => {
+    const state = createCityState(5, map, PEOPLE);
+    const { dogs, ints } = state;
+    const speciesOf = (one: number): number => ints[one * RESIDENT_INT_STRIDE + RESIDENT_INT.species]!;
+    const at = { x: 0, z: 0 };
+    const did: { near: boolean; far: boolean }[] = [];
+    for (let tick = 0; tick < 2 * TICKS_PER_GAME_DAY && did.length < 5; tick++) {
+      computeTick(state, tick);
+      const cat = Array.from({ length: state.capacity }, (_, one) => one).find((one) => speciesOf(one) === SPECIES.cat && drawnAt(state, one, tick / DECISION_HZ, at));
+      const dog = Array.from({ length: dogs.capacity }, (_, one) => one).find((one) => dogs.isWell(one) && dogs.get(one, DOG.out) >= 0 && dogs.get(one, DOG.leashed) === 1 && temperOf(dogs.get(one, DOG.coat)) === TEMPER.catHater && dogs.get(one, DOG.deedUntil) < tick - 100);
+      if (cat === undefined || dog === undefined || !drawnAt(state, dogs.get(dog, DOG.out), tick / DECISION_HZ, at)) continue;
+      const { x, z } = at;
+      const [keptInts, keptDogs] = [ints.slice(), dogs.ints.slice()];
+      const barksAtCat = (away: number): boolean => {
+        setAside(state, cat, x + away, z, tick);
+        noticeOthers(state, dog, tick);
+        const barks = dogs.get(dog, DOG.deed) === DEED.bark && dogs.get(dog, DOG.deedWith) === cat && dogs.get(dog, DOG.deedUntil) > tick;
+        ints.set(keptInts);
+        dogs.ints.set(keptDogs);
+        return barks;
+      };
+      did.push({ near: barksAtCat(4), far: barksAtCat(12) });
+    }
+    expect(did, "moments a cat could be brought along").toHaveLength(5);
+    expect(did.every((one) => one.near), "barks at the one 4 m off").toBe(true);
+    expect(did.some((one) => one.far), "barks at the one 12 m off").toBe(false);
   });
 
   it("when one goes for somebody near by, then its person stands turned to them and hauls: the dog strains at the end of the leash and is back at her legs by the end, a big one later than a small one", () => {
     const took: Record<"small" | "big", number[]> = { small: [], big: [] };
-    for (const crowd of CITIES.map((seed) => newCrowd(map, PEOPLE, seed))) {
+    for (const crowd of SMALL_AND_BIG.map((seed) => newCrowd(map, PEOPLE, seed))) {
       const { poses } = crowd;
       const last = new Map<number, { seconds: number; away: number; most: number; nearest: number }>();
       watch(crowd, ({ dog, doing, seconds }) => {
@@ -127,9 +164,30 @@ describe("given a day of three cities with dogs of every temper", () => {
     expect(mean(took.big), "seconds to haul in a big one").toBeGreaterThan(1.3 * mean(took.small));
   });
 
+  it("when two that bark at each other walk the same way, then neither goes for the same one twice running within two minutes", () => {
+    const again: string[] = [];
+    let barks = 0;
+    for (const crowd of WITH_BARKERS.map((seed) => cityOf(PEOPLE, seed))) {
+      const { dogs } = crowd.state;
+      const last = new Map<number, { about: number; until: number }>();
+      watch(crowd, ({ dog, temper }) => {
+        const until = dogs.get(dog, DOG.deedUntil);
+        if (temper !== TEMPER.barker || dogs.get(dog, DOG.deed) !== DEED.bark || until <= crowd.crowdSeconds * DECISION_HZ) return;
+        const about = dogs.get(dog, DOG.deedWith);
+        const before = last.get(dog);
+        if (before?.until === until) return;
+        barks++;
+        if (before?.about === about && crowd.crowdSeconds * DECISION_HZ < before.until + 240) again.push(`dog ${dog} at ${about}, ${crowd.crowdSeconds} s`);
+        last.set(dog, { about, until });
+      });
+    }
+    expect(barks, "times one began to bark").toBeGreaterThan(5);
+    expect(again, "times it was at the same one again too soon").toEqual([]);
+  });
+
   it("when somebody careful sees a dog or a cat ahead that hers would go for, then she takes another way in good time: she comes no nearer to them, and nobody sees her jump", () => {
     let steered = 0;
-    for (const crowd of CITIES.map((seed) => newCrowd(map, PEOPLE, seed))) {
+    for (const crowd of CITIES.map((seed) => cityOf(PEOPLE, seed))) {
       const { poses, state } = crowd;
       const from = new Map<number, { away: number; until: number; x: number; z: number }>();
       watch(crowd, ({ dog }) => {

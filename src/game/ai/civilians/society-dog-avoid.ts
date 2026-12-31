@@ -6,6 +6,7 @@ import type { CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { DOG } from "./dog-table.ts";
 import { DEED } from "./dog-temper.ts";
+import { LookRay, type Meeting, placeMet } from "./civilian-look.ts";
 import { clearWaits, replanWaits } from "./society-crossing.ts";
 import { bodyAt, provokerOf } from "./society-dog-moods.ts";
 import { onFootNow } from "./society-outage.ts";
@@ -26,6 +27,10 @@ const LONGER = 120;
 const PAST_TICKS = 24;
 
 const other = { x: 0, z: 0 };
+/** Her look at them, a meter over the ground, and the house in its way. */
+const sight = new LookRay();
+const wall: Meeting = { index: -1, along: Infinity };
+const EYE_M = 1;
 /** A way home being weighed, and the best so far. */
 const tried = { nodes: new Uint16Array(MAX_PATH_NODES), count: 0 };
 const best = { nodes: new Uint16Array(MAX_PATH_NODES), count: 0 };
@@ -77,6 +82,13 @@ export function steerClear(state: CityState, dog: number, walker: number, tick: 
   if (row < 0 || !bodyAt(state, row, tick, other)) return false;
   const away = hypot2(other.x - x, other.z - z);
   if (away < SEEN_FROM || (other.x - x) * dirX + (other.z - z) * dirZ < AHEAD * away) return false;
+  sight.eyeX = x;
+  sight.eyeY = EYE_M;
+  sight.eyeZ = z;
+  sight.dirX = (other.x - x) / away;
+  sight.dirY = 0;
+  sight.dirZ = (other.z - z) / away;
+  if (placeMet(state.map, sight, away, wall, true).along < away) return false;
   const { nodeX, nodeZ } = state.map.graph;
   const door = state.index.doorNode[state.dogs.get(dog, DOG.home)]!;
   const worn = state.fear.slice();
