@@ -61,6 +61,8 @@ export class GpuTrail {
   private errors = 0;
   private firstError = "";
   private end = "";
+  /** Told how far each compile is, as it goes. */
+  onCompiled: ((done: number, listed: number) => void) | null = null;
   private readonly onVisibility = (): void => this.write();
 
   constructor(adapter: string) {
@@ -77,6 +79,7 @@ export class GpuTrail {
 
   compiled(done: number, listed: number): void {
     this.step = `compiled ${done} of ${listed}`;
+    this.onCompiled?.(done, listed);
     const now = performance.now();
     if (done < listed && now - this.compileTold < COMPILE_TOLD_MS) return;
     this.compileTold = now;

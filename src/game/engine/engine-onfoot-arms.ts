@@ -49,12 +49,10 @@ type ArmsHost = {
 const TRIGGER_PULLED = 0.5;
 /** With no aim on a touch screen, Fire held this long (s) throws what is in his hand; a tap drinks or eats of it, or swings it. */
 const TOUCH_THROW_S = 0.4;
-/** The wheel control (LB, Tab) held this long (s) opens the weapon wheel; a shorter press is a tap. */
+/** The wheel control (LB) held this long (s) opens the weapon wheel; a shorter press is a tap. */
 const WHEEL_HOLD_S = 0.2;
-/** The stick, or the mouse travel, must reach this far (0 to 1) from the wheel's middle to pick a spoke. */
+/** The stick must reach this far (0 to 1) from the wheel's middle to pick a spoke. */
 const WHEEL_PICK_PUSH = 0.5;
-/** Mouse travel (px) that is a full push of the wheel. */
-const WHEEL_MOUSE_PX = 100;
 /** Scroll pixels that step one weapon: a notch of a mouse wheel. */
 const SCROLL_STEP_PX = 100;
 
@@ -69,8 +67,6 @@ export class OnFootArms {
   private lastOut: WeaponId = "pistol";
   private wheelDown = false;
   private wheelFor = 0;
-  private wheelX = 0;
-  private wheelY = 0;
   private scrollPx = 0;
   private readonly host: ArmsHost;
   private firing = false;
@@ -118,7 +114,7 @@ export class OnFootArms {
   }
 
   /** The pad's triggers this frame (`offered`: the game offers the walk; false while paused). The poll merges the touch stick (up: RT, down: LT) and the pedals (gas: RT, brake: LT) into `pad.rt` and `pad.lt`, so a trigger counts only when it is above what the touch layout alone puts there. */
-  pad(pad: PadState | null, touch: TouchPad, wheelKey = false, offered = true): void {
+  pad(pad: PadState | null, touch: TouchPad, offered = true): void {
     const live = pad !== null && pad.connected;
     const touched = (touch.held & (1 << PAD_BUTTON.rt)) !== 0;
     const fire = live && (pad.rt > Math.max(TRIGGER_PULLED, touch.gas, -touch.y) || touched);
@@ -139,7 +135,7 @@ export class OnFootArms {
       this.aim(aim);
     }
     if (!offered) this.shutWheel();
-    else this.wheelHeld(this.host.armed() && (wheelKey || (live && (pad.held & (1 << PAD_BUTTON.lb)) !== 0)));
+    else this.wheelHeld(this.host.armed() && live && (pad.held & (1 << PAD_BUTTON.lb)) !== 0);
     if (this.wheelOpen && live) {
       this.wheelAim(pad.rx, pad.ry);
       // The stick picks; the camera must not turn with it.
@@ -205,7 +201,12 @@ export class OnFootArms {
     return true;
   }
 
-  /** The wheel control (LB, Tab) is down or up this frame. Held, the wheel opens; let go, it equips the spoke picked; a tap puts the weapon away or draws the last one again. */
+  /** A tap of LB or Tab: the weapon in hand is put away, or the last one drawn again. */
+  swap(): void {
+    if (this.host.armed()) this.take(this.weapon === "fists" ? this.lastOut : "fists");
+  }
+
+  /** The wheel control (LB) is down or up this frame. Held, the wheel opens; let go, it equips the spoke picked; a tap is a `swap`. */
   wheelHeld(down: boolean): void {
     if (down === this.wheelDown) return;
     this.wheelDown = down;
@@ -215,10 +216,10 @@ export class OnFootArms {
       this.wheelOpen = false;
       if (this.wheelPick >= 0) this.take(WEAPON_ORDER[this.wheelPick]!);
       this.host.changed();
-    } else this.take(this.weapon === "fists" ? this.lastOut : "fists");
+    } else this.swap();
   }
 
-  /** The wheel's pick from a push (x right, y down) of the stick or the mouse: the spoke it points at, once it is past `WHEEL_PICK_PUSH`. */
+  /** The wheel's pick from a push (x right, y down) of the stick: the spoke it points at, once it is past `WHEEL_PICK_PUSH`. */
   wheelAim(x: number, y: number): void {
     if (!this.wheelOpen || hypot2(x, y) < WHEEL_PICK_PUSH) return;
     const spokes = WEAPON_ORDER.length;
@@ -226,20 +227,6 @@ export class OnFootArms {
     if (pick === this.wheelPick) return;
     this.wheelPick = pick;
     this.host.changed();
-  }
-
-  /** Mouse travel while the wheel is open picks like a stick does. True when the wheel took it (the camera must not). */
-  wheelMove(dx: number, dy: number): boolean {
-    if (!this.wheelOpen) return false;
-    this.wheelX += dx / WHEEL_MOUSE_PX;
-    this.wheelY += dy / WHEEL_MOUSE_PX;
-    const reach = hypot2(this.wheelX, this.wheelY);
-    if (reach > 1) {
-      this.wheelX /= reach;
-      this.wheelY /= reach;
-    }
-    this.wheelAim(this.wheelX, this.wheelY);
-    return true;
   }
 
   /** The game stopped offering the walk (a pause): the wheel is dropped without equipping its pick. */
@@ -253,8 +240,6 @@ export class OnFootArms {
   private openWheel(): void {
     this.wheelOpen = true;
     this.wheelPick = WEAPON_ORDER.indexOf(this.weapon);
-    this.wheelX = 0;
-    this.wheelY = 0;
     this.host.changed();
   }
 

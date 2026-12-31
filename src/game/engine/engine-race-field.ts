@@ -1077,7 +1077,7 @@ export abstract class RaceField {
   private readonly nearSpot: RoadSpot = { x: 0, z: 0, y: 0, yaw: 0 };
 
   /** Whether a car but `id` (drawn, not blown away) stands within `CAR_GAP` m of (`x`, `z`): a car put there would be in it. */
-  private carNear(id: number, x: number, z: number, gap = CAR_GAP): boolean {
+  carNear(id: number, x: number, z: number, gap = CAR_GAP): boolean {
     const cars = this.host.live();
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i]!;

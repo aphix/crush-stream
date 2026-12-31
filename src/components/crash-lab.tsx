@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { dismissBootLoader } from "@/lib/boot-loader";
+import { BootCover, dismissBootLoader } from "@/lib/boot-loader";
 import { Hud } from "@/components/hud";
 import { useDriver } from "@/components/use-driver";
 import { buildEngine } from "@/components/engine-build";
@@ -7,7 +7,7 @@ import { useQualityPrefs } from "@/components/use-quality";
 import { RendererNotice } from "@/components/renderer-notice";
 import { useStation } from "@/components/use-station";
 import { useDeepLinkJoin } from "@/components/use-deep-link-join";
-import { firstBuild, START_LIMIT_MS } from "@/components/webgpu-start";
+import { firstBuild } from "@/components/webgpu-start";
 import type { CrashEngine } from "@/game/engine/engine";
 import { runBenchPage } from "@/components/bench-run";
 import { FIRST_BUILD, RENDERER } from "@/game/kernel/renderer-kind";
@@ -23,6 +23,9 @@ import { settleOnLoad, reloadOntoUpdate } from "@/lib/deploy/update-check";
 import { updateNoticeShown } from "@/game/hud/submit-rules";
 import { HudStore } from "@/game/hud/hud-store";
 
+/** How much of the start (0 to 1) is behind the page as its script runs, as the engine's code is in, and as the engine runs; the engine's own (`startShare`) is up to the last, which leaves the first frames. */
+const STARTED = { page: 0.03, code: 0.1, engine: 0.2, warm: 0.97 } as const;
+
 /** The page's address never changes under the page (every bench step is a page load), so there is nothing to subscribe to. */
 function subscribeNever(): () => void {
   return () => {};
@@ -33,6 +36,7 @@ export function CrashLab() {
   const veilRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<CrashEngine | null>(null);
   const [hudStore] = useState(() => new HudStore());
+  const [cover] = useState(() => new BootCover());
   const [bootError, setBootError] = useState<string | null>(null);
   /** Which build's engine runs (its turn; null: none yet). Not whether one does: a build that replaces another within one render would look the same, and its engine be handed nothing. */
   const [running, setRunning] = useState<number | null>(null);
@@ -58,8 +62,8 @@ export function CrashLab() {
     if (!canvas || !veil) return;
     setRunning(null);
     setBootError(null);
-    // If `ready` never comes, let the page (and the error UI) show.
-    const bootTimeout = window.setTimeout(dismissBootLoader, START_LIMIT_MS);
+    let started: () => number = () => STARTED.page;
+    cover.follow(() => started());
     // Not in the `#`, so a build that replaces another takes it from what the last one published.
     const { audioOn } = hudStore.get();
     const asked = build.asked === null ? firstBuild(window.location.search, window.location.hash) : Promise.resolve({ ...build, asked: build.asked });
@@ -67,11 +71,13 @@ export function CrashLab() {
       starts: () => setStarting(true),
       open: async ({ asked: kind, refused: why }, wanted) => {
         const { CrashEngine } = await import("@/game/engine/engine");
+        started = () => STARTED.code;
         // The WebGPU renderer is made and awaited before the engine is, so its first frame is already WebGPU's.
         return wanted() ? CrashEngine.open(canvas, hudStore, veil, kind, why) : null;
       },
       runs: (engine, { asked: kind, turn }) => {
         engineRef.current = engine;
+        started = () => STARTED.engine + (STARTED.warm - STARTED.engine) * engine.startShare;
         setRefused(kind === RENDERER.webgpu ? hudStore.get().webgpuRefused : null);
         if (audioOn) engine.toggleAudio();
         setRunning(turn);
@@ -80,7 +86,7 @@ export function CrashLab() {
       },
       draws: () => {
         setStarting(false);
-        dismissBootLoader();
+        started = () => 1;
       },
       rebuild: setBuild,
       refuse: setRefused,
@@ -92,11 +98,10 @@ export function CrashLab() {
     });
 
     return () => {
-      window.clearTimeout(bootTimeout);
       cancel();
       engineRef.current = null;
     };
-  }, [hudStore, build]);
+  }, [hudStore, cover, build]);
 
   // The player's stored name and car reach the engine at boot and on every change (race setup, netplay hello).
   useEffect(() => {

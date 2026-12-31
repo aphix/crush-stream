@@ -103,6 +103,7 @@ const HELD_ITEMS = {
   gamepad: { ...LOAD, name: "Controller", carry: "lap", grip: [0, 0.01, 0.03], setDown: false, throwSpeed: 0 },
   // Eaten to the last bite: it leaves nothing.
   cone: { ...DRINK, name: "Ice cream", ...against(0.023), use: "eat", uses: 5, throwSpeed: 9, litter: null },
+  lawnChair: { ...LOAD, name: "Lawn chair", throwSpeed: 9 },
   // Whoever cooks at the block party has them; a player never does. Flat in the hand as a phone is, but on past the fingers and down, onto the grill.
   tongs: { ...PHONE, name: "Tongs", up: [0, -0.9, -0.44], carry: "shouldered", use: "none", throwSpeed: 0, setDown: false },
 } as const satisfies Readonly<Record<string, HeldItem>>;

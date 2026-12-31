@@ -27,6 +27,7 @@ export const PLACE_NAMES = {
   school: "Moore St School",
   graveyard: "St. Brendan's Graveyard",
   range: "Rooftop range",
+  coffeeShop: "Daily Grind Coffee",
   party: "Block party on 9th St",
 } as const;
 
@@ -135,14 +136,31 @@ export const CAST: readonly CastMember[] = [
   },
 ];
 
+/** Where a story is told, or an appointment of it kept, that goes with whoever has it: at her own home. */
+export const OWN_HOME = "her own home";
+
 /** A story that has nobody of its own in the cast: whoever fits it best of those who live there anyway takes it up (`takeUpStories`). `home`: where it is told. */
 export type Story = Pick<CastMember, "key" | "home" | "trait" | "appointments">;
+
+/** The key of the story of whoever guards his parking spot. */
+export const PARKING_STORY = "frank";
 
 /** Rows and life logs name a story by its number, and every one of the cast is a row of a city: new stories go here, at the end, and a city saved without them takes them in. */
 export const STORIES: readonly Story[] = [
   { key: "rita", home: PLACE_NAMES.tabbyAlley, trait: null, appointments: [{ purpose: PURPOSE.repoLot, place: PLACE_NAMES.tabbyAlley, hour: 14, minute: 30, weekday: null, dwellMinutes: 120 }] },
   // Open from 10 to 21 but for an hour to eat, in turns short enough that a shower does not cost him the day.
   { key: "gus", home: PLACE_NAMES.range, trait: null, appointments: ([[10, 180], [14, 120], [16, 120], [18, 180]] as const).map(([hour, dwellMinutes]) => ({ purpose: PURPOSE.roofGolf, place: PLACE_NAMES.range, hour, minute: 0, weekday: null, dwellMinutes })) },
+  {
+    key: PARKING_STORY,
+    home: OWN_HOME,
+    trait: null,
+    appointments: [
+      // The ways are reckoned on foot: by car he is there soon after eight, and sets out for home before noon.
+      { purpose: PURPOSE.driveOut, place: PLACE_NAMES.coffeeShop, hour: 9, minute: 30, weekday: null, dwellMinutes: 240 },
+      { purpose: PURPOSE.guardSpot, place: OWN_HOME, hour: 14, minute: 30, weekday: null, dwellMinutes: 100 },
+      { purpose: PURPOSE.guardSpot, place: OWN_HOME, hour: 18, minute: 0, weekday: null, dwellMinutes: 100 },
+    ],
+  },
 ];
 
 /** Private places laid after all the others (`layRange`). To everybody but whoever has its story one is not there: it is nobody's nearest place, and no dog is walked to it, so a city lives as it did without it. */

@@ -15,6 +15,7 @@ export const STREET_KIT = {
   busShelter: [1.1, 2.6, 4.4],
   busStopSign: [0.4, 2.7, 0.4],
   newsBox: [0.5, 0.95, 0.6],
+  lawnChair: [0.62, 0.92, 0.6],
   streetSign: [0.95, 3, 0.95],
   bollard: [0.3, 0.95, 0.3],
   utilityPole: [1.4, 8.2, 2.4],
@@ -143,6 +144,7 @@ export const KNOCKABLE = {
   litterBin: { massKg: 20, knockSpeed: 3 },
   bench: { massKg: 45, knockSpeed: 4 },
   newsBox: { massKg: 35, knockSpeed: 3.5 },
+  lawnChair: { massKg: 4, knockSpeed: 0.5 },
   bikeRack: { massKg: 30, knockSpeed: 4 },
   cafeSet: { massKg: 28, knockSpeed: 2 },
   streetBarrier: { massKg: 14, knockSpeed: 1.5 },
@@ -225,6 +227,11 @@ export function shelterPlan(): Collider[] {
 /** A news box's two boxes: its body and its wider cap. */
 export function newsBoxPlan(): Collider[] {
   return [boxPiece(0.23, 0.28, 0, 0, 0, 0.85), boxPiece(0.25, 0.3, 0, 0, 0.85, 0.95)];
+}
+
+/** A folding chair's two boxes: the seat on its legs, and the back behind it. */
+export function lawnChairPlan(): Collider[] {
+  return [boxPiece(0.25, 0.28, 0.04, 0, 0, 0.42), boxPiece(0.05, 0.28, -0.25, 0, 0.42, 0.92)];
 }
 
 /** A bike rack's boxes: the staple's rail and two legs, then each wheel as a slab the width of its tyre and the frame's plane between them (the bicycle is what the staple holds). */

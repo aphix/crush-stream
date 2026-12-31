@@ -247,6 +247,21 @@ describe("given two people waiting at one kerb for the light, the player 30 m of
   }
 });
 
+describe("given two grown-ups waiting at one kerb for a minute, the player 30 m off and a fight due", () => {
+  it("when there was a crash beside them a moment ago, then nobody is set on anybody: by the time they came to blows it would have them hold back from the road", () => {
+    const crowd = newCrowd(block);
+    crowd.step(1, [], true);
+    const first = crowd.state.cast.length;
+    for (const resident of [first, first + 1]) {
+      stageResident(crowd.state, resident, { place: FIRST_DOOR, tick: tickAt(1), age: 30 });
+      waitAtKerb(crowd, resident, CROSSING, 60);
+    }
+    crowd.raiseEvent(EVENT_KIND.danger, CROSSING.from);
+    const { nodeX, nodeZ } = block.graph;
+    expect(raisedBy(crowd, fightsSeenFrom(nodeX[CROSSING.from]!, nodeZ[CROSSING.from]!, 30)), "whom the next two seconds set on each other").toHaveLength(0);
+  });
+});
+
 describe("given two pairs of neighbours who are always out at their doors in the player's view, for half an hour", () => {
   it("when they come to blows again and again, then none does in the first three minutes and no fight begins before the last is over", () => {
     const doors = [{ place: FIRST_DOOR }, { place: SECOND_DOOR }];

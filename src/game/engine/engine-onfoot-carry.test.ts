@@ -208,12 +208,13 @@ describe("given him on foot before a litter bin", () => {
     }
   });
 
-  it("when what he can lift is listed, then it is bins and news boxes only", () => {
+  it("when what he can lift is listed, then it is bins, news boxes and the lawn chair only", () => {
     const placed = rig.engine["onFoot"]["host"].props();
     const kinds = new Set(hands().load.liftable().map((index) => placed[index]!.prefab));
     expect(kinds.has(PREFAB.litterBin), "litter bins").toBe(true);
     expect(kinds.has(PREFAB.newsBox), "news boxes").toBe(true);
-    expect(kinds.size, "kinds of thing in all").toBe(2);
+    expect(kinds.has(PREFAB.lawnChair), "the lawn chair").toBe(true);
+    expect(kinds.size, "kinds of thing in all").toBe(3);
   });
 });
 
