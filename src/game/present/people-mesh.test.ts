@@ -29,6 +29,8 @@ const LOOKS: Record<string, { cop: boolean; look: DriverLook }> = {
   "a man in a long-sleeved shirt": { cop: false, look: { ...TEE, outfit: OUTFIT.LONG_SLEEVE } },
   "a woman in a top": { cop: false, look: { ...TEE, woman: true } },
   "a capped woman": { cop: false, look: { ...TEE, woman: true, hat: 0x224488 } },
+  "a man in a knitted cap": { cop: false, look: { ...TEE, hat: 0x224488, knitted: true } },
+  "a woman in a knitted cap": { cop: false, look: { ...TEE, woman: true, hat: 0x224488, knitted: true } },
   "a man in a suit": { cop: false, look: { ...TEE, outfit: OUTFIT.SUIT } },
   "the portly man in his suit": { cop: false, look: VIP_LOOK },
   "a cop": { cop: true, look: COP_LOOK },

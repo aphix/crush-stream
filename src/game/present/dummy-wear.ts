@@ -2,7 +2,7 @@ import { headAt, measureFace, measureHead, RIM_AT, type Head } from "./dummy-hea
 import { hairFor } from "./dummy-hair.ts";
 import { box, DOME, surfaceZ, TUBE_SIDES } from "./dummy-loft.ts";
 import { casualWear, fitted } from "./dummy-garments.ts";
-import { BUILD, CAPPED, HEAD, PEAKED, ROLE, SHADES, WHISKERS, type Fit, type Ring, type Shell } from "./dummy-rig.ts";
+import { BUILD, CAPPED, HEAD, KNITTED, PEAKED, ROLE, SHADES, WHISKERS, type Fit, type Ring, type Shell } from "./dummy-rig.ts";
 import { PRINT_CELL } from "./dummy-texture.ts";
 import { uniformWear } from "./dummy-uniform.ts";
 import { womanWear } from "./dummy-woman.ts";
@@ -164,7 +164,8 @@ export function wearFor(build: number, fit: Fit): Shell[] {
   };
   const emblem = { cell: PRINT_CELL.EMBLEM, centre: [0, rim + EMBLEM_RISE], size: EMBLEM_SIZE, along: "z", from: edge[3] + EMBLEM_FROM } as const;
   const shells: Shell[] = [{ ...onHead(build | CAPPED, [...roundTop, ...crown], (1 - DOME[0][0]) * crownRise), print: emblem, coarseRings: [CAP_SHOULDER, roundTop.length + crown.length - 1], coarseSides: Array.from({ length: TUBE_SIDES }, (_, k) => k) }, peak];
-  shells.push(underside(build | CAPPED, edge), underside(build | CAPPED | PEAKED, peakRing(PEAK_DROP)));
+  // Each cap has one: where a peak is, crown and peak meet at the edge already.
+  shells.push(underside(build | CAPPED | KNITTED, edge), underside(build | CAPPED | PEAKED, peakRing(PEAK_DROP)));
   shells.push(...hairFor(build, fit, head));
   if (build === BUILD.WOMAN) shells.push(...womanWear(fit));
   else shells.push(...ears(head, build & ~BUILD.GIRL)); // Her hair lies over hers.
