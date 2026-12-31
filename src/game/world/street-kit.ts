@@ -23,6 +23,7 @@ export const STREET_KIT = {
   streetBarrier: [0.625, 1.0625, 2.25],
   partyGrill: [0.7, 1, 0.7],
   partyTable: [0.75, 1.06, 1.8],
+  partySpeaker: [0.42, 1.2, 0.44],
   pavilion: [5.8, 4.1, 5.8],
 } as const satisfies Record<string, readonly [number, number, number]>;
 
@@ -149,6 +150,7 @@ export const KNOCKABLE = {
   streetBarrier: { massKg: 14, knockSpeed: 1.5 },
   partyGrill: { massKg: 16, knockSpeed: 1.5 },
   partyTable: { massKg: 18, knockSpeed: 1.5 },
+  partySpeaker: { massKg: 30, knockSpeed: 1.5 },
 } as const;
 
 /** The pavilion (m), as drawn and as a car meets it: a 16-sided floor and fascia, the eight posts on a ring, the roof's cone over the fascia and a finial. */
@@ -261,6 +263,12 @@ export function partyTablePlan(): Collider[] {
   const plan = [boxPiece(0.375, 0.9, 0, 0, 0.7, PARTY_TABLE_TOP + 0.1)];
   for (const x of [-0.32, 0.32]) for (const z of [-0.82, 0.82]) plan.push(boxPiece(0.02, 0.02, x, z, 0, 0.7));
   return plan;
+}
+
+/** A loudspeaker's: its box, standing on the street. */
+export function speakerPlan(): Collider[] {
+  const [deep, high, wide] = STREET_KIT.partySpeaker;
+  return [boxPiece(deep / 2 - 0.01, wide / 2, 0, 0, 0, high)];
 }
 
 /** The pavilion's solids: the floor, the posts, the fascia, the roof's cone and the finial. */

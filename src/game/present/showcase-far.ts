@@ -62,6 +62,7 @@ const FURNITURE: readonly Stand[] = [
   { prefab: PREFAB.streetBarrier },
   { prefab: PREFAB.partyGrill },
   { prefab: PREFAB.partyTable },
+  { prefab: PREFAB.partySpeaker },
   { prefab: PREFAB.pavilion },
   { prefab: PREFAB.acornLamp, plan: LAMP_POOL_PLAN },
   { prefab: PREFAB.acornLamp, style: PARK_LAMP, plan: LAMP_POOL_PLAN },
