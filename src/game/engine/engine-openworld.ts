@@ -117,6 +117,7 @@ import { CellOfficer, type HeldIn, type StationCells, stationCells } from "./eng
 import { AmbulanceCrew } from "./ambulance-crew.ts";
 import { MEDICS, OpenWorldMedics } from "./engine-openworld-medics.ts";
 import { CityWorks, type RepairPorts } from "./city-works.ts";
+import { StreetParty } from "./street-party.ts";
 import { CarHorns } from "./car-horns.ts";
 import { ServiceCars, type StreetCounter, TOW_CAR } from "./engine-openworld-services.ts";
 import { CREW } from "./engine-openworld-takeover.ts";
@@ -460,6 +461,8 @@ export class OpenWorldDirector {
   private law: OpenWorldLaw | null = null;
   /** The crew that mends the street, on the machine that has the city; null on a guest. */
   works: CityWorks | null = null;
+  /** The neighbors' party in the street, on the machine that has the city. */
+  private party: StreetParty | null = null;
   private medics: OpenWorldMedics | null = null;
   /** The ambulance's two at a scene, where the city is this machine's. */
   private ambulanceCrew: AmbulanceCrew | null = null;
@@ -1420,6 +1423,7 @@ export class OpenWorldDirector {
     this.fights?.step(this.crowd);
     this.law?.throwTakedowns();
     this.releaseGotUp();
+    this.party?.step(tickAt(this.seconds), this.traffic);
     if (this.traffic !== null && this.feed !== null) {
       fillCommuterFeed(this.crowd.state, tickAt(this.seconds), this.feed.legs, this.feed.parked);
       this.people.read();
@@ -1698,6 +1702,7 @@ export class OpenWorldDirector {
     this.headstones = null;
     this.law = null;
     this.works = null;
+    this.party = null;
     this.medics = null;
     this.ambulanceCrew = null;
     this.openers.others = [];
@@ -2407,6 +2412,7 @@ export class OpenWorldDirector {
     this.serviceCars.takeOver();
     this.startCars(map, crowd);
     this.works = this.makeWorks(map, crowd, seed);
+    this.party = this.makeParty(crowd);
     // Patrol cars are leased when the law is made.
     this.law?.dispose();
     this.law = this.makeLaw(map, crowd, seed, this.gaze!);
@@ -2509,6 +2515,7 @@ export class OpenWorldDirector {
     this.polesDown = new Uint8Array(power.blocks);
     this.polesTold = Uint8Array.from({ length: power.blocks }, (_, block) => (power.isPoleDown(block) ? 1 : 0));
     this.works = client ? null : this.makeWorks(map, crowd, key & CROWD_SEED_MASK);
+    this.party = client ? null : this.makeParty(crowd);
     this.law = this.makeLaw(map, crowd, key & CROWD_SEED_MASK, gaze);
     this.medics = new OpenWorldMedics(gaze.follow(this.ports.makeArt(MEDICS.count), MEDICS.count));
     this.crewUp(crowd);
@@ -2640,13 +2647,20 @@ export class OpenWorldDirector {
     this.lights = null;
   }
 
+  /** Whether any player has the spot in view or could turn to it. */
+  private readonly seesSpot = (x: number, z: number): boolean => this.sight.seen(x, z, REPAIR_SEEN_M) || this.sight.somePlayerCouldSee(x, z, REPAIR_SEEN_M);
+
+  private makeParty(crowd: CivilianCrowd): StreetParty | null {
+    const { repairs } = this.ports;
+    return repairs === undefined ? null : new StreetParty(crowd.state, repairs, this.seesSpot);
+  }
+
   /** The crew, with this machine's eyes and wherever a guest could look from; none without a course to mend. */
   private makeWorks(map: OpenWorldMap, crowd: CivilianCrowd, seed: number): CityWorks | null {
     const { repairs, law } = this.ports;
     if (repairs === undefined) return null;
-    const { sight } = this;
     const eyes = {
-      seen: (x: number, z: number) => sight.seen(x, z, REPAIR_SEEN_M) || sight.somePlayerCouldSee(x, z, REPAIR_SEEN_M),
+      seen: this.seesSpot,
       anyoneNear: (x: number, z: number) => this.culling.anyoneNear(x, z, this.ray.eyeX, this.ray.eyeZ),
     };
     return new CityWorks(crowd, map, repairs, eyes, law?.lineOfSight ?? null, seed);
