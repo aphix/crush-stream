@@ -2033,6 +2033,11 @@ export class OpenWorldDirector {
     return this.players?.away(this.seenFrame, car) ?? false;
   }
 
+  /** Where any player on foot is and the way he faces, the same at the host and at a guest, into `out`; false while he is in a car. */
+  playerSeen(car: number, out: { x: number; z: number; heading: number }): boolean {
+    return this.players?.seenAt(this.seenFrame, car, this.crowdTime(), out) ?? false;
+  }
+
   /** Host: where another player (actor `actor`, a car index) stands on foot and how he moves, as his machine last sent it, moved to the host's clock; false while he is in a car or has not been heard. */
   playerPlace(actor: number, out: ActorPlace): boolean {
     return this.players?.placeOf(actor, this.seconds, out) ?? false;

@@ -99,6 +99,13 @@ A tap shorter than one frame still registers (the press is latched until the nex
 
 **The car's radio (open world).** About a third of the city has the radio on. In a car whose owner does it plays on when you drive off in it, and **N** / D-pad → / the touch Next button goes to the next song, **,** (comma) / D-pad ← / the touch Radio button switches it off or on (`RADIO_KEYS`; while a cable is out the D-pad and touch buttons are the cable's). The key line names them only in such a car, and only while the sound and the music are on. Your own car has none: there the game's music plays.
 
+## Finding your way (open world)
+
+| Action | Keyboard / mouse | Pad | Touch |
+|---|---|---|---|
+| **Compass**: a thin line at the top, in the middle: letters, ticks and a few numbers turn with the camera, and a mark shows straight ahead. No icons on it but the one place you picked, with how far it is in feet and miles where your speeds read mph, else in meters. A place beside or behind you stands at the end it is nearer to, with an arrow | | | |
+| Compass: Auto / On / Off (share key `compass=1` or `0`; Auto is up on a computer and a tablet, on a phone while it leads somewhere). **Friends on the compass**: the other players in the room, a small arrow each in their color, off by default (`cfriends=1`) | | | Playback section, Compass row under Minds (in the open world only) |
+
 ## Tether (the grappling hook, weapon 0)
 
 A Just Cause-style cable, on foot in the open world only, solo, as a room's host or as a guest: `0` takes the hook in hand (`OnFootArms`; the scroll wheel and the weapon wheel reach it too). Aim with the camera's centre, also with a free cursor: one ray from there hooks the first surface it touches, a car's drawn body (at that exact point of the car), a ragdoll or body, a knockable prop, a box, or a wall or the ground within 80 m (a world point). A ring there is white with nothing hit, green with a surface in reach (a small ring marks the exact point), red when the first surface is farther. His own walker and what moves loose (wheels, torn parts, balls) are passed through. A hint under the ring names the controls.

@@ -146,14 +146,30 @@ describe("the player on foot is a subject of the law", () => {
     expect(unseen.scene.footChaseOf(strip()), "no cop was near").toBe(false);
   });
 
-  it("a fight he started, once the police are told of it, is a chase of him as of the civilian who turned on him", () => {
+  /** Somebody who turned on player `actor` (1: a guest of the room), `struckAgo` s after he last struck her (Infinity: he only walked into her), and the police told of it: whether they come for her, and for him. */
+  function turnedOnHim(struckAgo: number, actor: number): { her: boolean; him: boolean } {
     const run = harness([0, 0, 0]);
     run.offences.x[RESIDENT] = 60;
+    run.scene.setFoot(true, 58, 0, 1, 0, 0, actor);
+    if (struckAgo < Infinity) {
+      run.scene.playerStruck(run.now, actor);
+      runFor(run, struckAgo);
+    }
+    expect(run.scene.footChaseOf(strip(), actor), "control: no cop saw a blow").toBe(false);
     run.offences.startFight(RESIDENT, FIGHT_PLAYER);
-    run.scene.setFoot(true, 58, 0, 1, 0, 0);
     runFor(run, 1);
-    expect(run.scene.stats.cases, "the police were told").toBeGreaterThanOrEqual(1);
-    expect(run.scene.footChaseOf(strip()), "and come for the player too").toBe(true);
+    return { her: run.scene.stats.cases >= 1, him: run.scene.footChaseOf(strip(), actor) };
+  }
+
+  it("when somebody he struck half a minute ago turns on him and the police are told, then they come for him as for her", () => {
+    for (const actor of [0, 1]) expect(turnedOnHim(30, actor), `player ${actor}`).toEqual({ her: true, him: true });
+  });
+
+  it("when somebody he only walked into turns on him, or one he struck over a minute ago, then the police come for her alone", () => {
+    for (const actor of [0, 1]) {
+      expect(turnedOnHim(Infinity, actor), `player ${actor}, a bump`).toEqual({ her: true, him: false });
+      expect(turnedOnHim(65, actor), `player ${actor}, a blow long past`).toEqual({ her: true, him: false });
+    }
   });
 
   it("when the player hits a foot cop with a baseball bat from 1.8 m off, then the second blow puts him down", () => {

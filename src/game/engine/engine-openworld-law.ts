@@ -635,10 +635,10 @@ export class OpenWorldLaw {
     return this.scene.punchCop(x, feet, z, dirX, dirZ, seconds, actor, blow);
   }
 
-  /** Player `actor`'s punch landed on a civilian: the law hears a shove, or (`grave`, a knock-out) knows of the fight at once. */
+  /** Player `actor`'s punch landed on a civilian: the law hears of a blow, or (`grave`, a knock-out) knows of the fight at once. */
   playerStruck(seconds: number, grave: boolean, actor = this.ports.ownActor()): void {
     if (grave) this.scene.playerFought(seconds, actor);
-    else this.scene.playerShoved(seconds, actor);
+    else this.scene.playerStruck(seconds, actor);
   }
 
   copMet(ray: LookRay, radius: number, reach: number, out: Meeting): Meeting {
