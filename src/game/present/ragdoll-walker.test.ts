@@ -263,6 +263,13 @@ describe("given a walker and a man standing still 2 m ahead of him", () => {
     expect(system.walker.state, "the runner").toBe("stand");
   });
 
+  it("when he has run the man down, then the man's fall is laid to him, once; a man he only pushes, or who falls by another blow, has nobody to blame", () => {
+    meet(3.5, 1.2);
+    expect(system.takeRunner(STANDER), "who ran into the man").toBe(WALKER);
+    expect(system.takeRunner(STANDER), "asked again").toBe(-1);
+    expect(system.takeRunner(WALKER), "who ran into the runner").toBe(-1);
+  });
+
   /** He runs into the man at 3.5 m/s, a frame at a time, until the man leaves his feet: the man's torso's speed along +x (away from the runner) that frame, and the runner's least strength up to it, read as the meeting is judged (before the frame's recovery). */
   function runInto(): { away: number; runnerLeast: number } {
     system.startWalker(new THREE.Vector3(2, 0, 0), -Math.PI / 2, { cop: false, look: driverLook(1, 0) }, STANDER);

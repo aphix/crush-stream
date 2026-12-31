@@ -103,12 +103,16 @@ export class StateOffenceSource {
   reportDoneTick(resident: number): number {
     const since = this.offenceTick(resident);
     if (since === NEVER_TICK || !this.offenceSpot(resident, this.scratch)) return NEVER_TICK;
+    return this.callDoneTick(this.scratch.x, this.scratch.z, since);
+  }
+
+  callDoneTick(x: number, z: number, since: number): number {
     const { placeX, placeZ } = this.crowd.state.index;
     let done = NEVER_TICK;
     for (let caller = 0; caller < this.residentCount; caller++) {
       if (this.int(caller, RESIDENT_INT.legPurpose) !== PURPOSE.report || this.int(caller, RESIDENT_INT.departTick) < since) continue;
       const at = this.int(caller, RESIDENT_INT.place);
-      if (hypot2(placeX[at]! - this.scratch.x, placeZ[at]! - this.scratch.z) > WITNESS_RADIUS) continue;
+      if (hypot2(placeX[at]! - x, placeZ[at]! - z) > WITNESS_RADIUS) continue;
       done = Math.min(done, this.int(caller, RESIDENT_INT.nextDecisionTick));
     }
     return done;

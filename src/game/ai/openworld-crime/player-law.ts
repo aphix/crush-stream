@@ -1,5 +1,6 @@
 import { detAtan2 } from "../../kernel/physics-core.js";
 import { tickAt } from "../civilians/civilian-clock.ts";
+import { DECISION_HZ, NEVER_TICK } from "../civilians/civilian-constants.ts";
 import { CASE_KIND, SUBJECT_MODE } from "./case-table.ts";
 import { CAR_COP, COPS_PER_CASE, FACE_GAP, FOOT_COPS_PER_CASE, FOOT_HOLD_SPEED, HOLD_HEIGHT, STAND_OFF } from "./crime-constants.ts";
 import { CHASE_STEP, DEED, RUNG, WHY } from "./chase-ladder.ts";
@@ -18,6 +19,8 @@ const KNOCK_FROM = 0.75;
 const OUT_SECONDS = 1.7;
 /** Somebody who fights him is a fight of his as well if he has struck anybody in so many seconds before the police hear of it; else they come for her alone. */
 const BLOW_COUNTS_SECONDS = 60;
+/** Whoever saw him run somebody over on foot is on the phone within this many ticks of it (the city hears of it 6 s after), or nobody calls. */
+const CALLED_WITHIN_TICKS = 15 * DECISION_HZ;
 
 /**
  * One player on foot (actor `actor`, a car index) under the law, like a resident but with no row or drawing of the law's (his walker is where he is). An offence a cop sees sets the foot cops on him (never a walk across against the signal: a resident gets a word for that, and cops running at a player for it only confuse him), and a cop beside him while he stands
@@ -134,21 +137,54 @@ export class PlayerLaw {
     if (this.caseIndex >= 0) this.arrest(this.caseIndex, this.law.table.slotOf(this.caseIndex, 0), CAR_COP, seconds);
   }
 
+  /** Where and when whoever he ran into last went down with no cop to see it (`NEVER_TICK`: dealt with), and when a call about it ends. */
+  private fellX = 0;
+  private fellZ = 0;
+  private fellTick = NEVER_TICK;
+  private callDue = NEVER_TICK;
+
   /** He struck someone at crowd second `seconds`, by hand or with what he threw: a cop who sees it comes for him. */
   struck(seconds: number): void {
     this.struckAt = seconds;
     this.seenDoing(WHY.struck, seconds);
   }
 
-  /** He shoved someone at crowd second `seconds`: a cop who sees it comes for him. Not one who lies there or was thrown into her. */
-  shoved(seconds: number): void {
-    if (!this.body.lies) this.seenDoing(WHY.shoved, seconds);
+  /** He ran into somebody, who went down at (x, z): a cop who sees her there comes for him. Whether none does, and it is for others to tell of (`hearCall`). */
+  knockedOver(x: number, z: number, seconds: number): boolean {
+    if (!this.law.authority || this.arrested) return false;
+    if (this.law.copSeesSpot(x, z)) {
+      this.comeOverThat(WHY.knockedOver, seconds);
+      return false;
+    }
+    this.fellX = x;
+    this.fellZ = z;
+    this.fellTick = tickAt(seconds);
+    this.callDue = NEVER_TICK;
+    return true;
+  }
+
+  /** Once a poll: somebody who saw her fall has told the police of it by crowd second `seconds`, as they do of any crime (`FootLaw.callDoneTick`), and they come for him. */
+  hearCall(seconds: number): void {
+    if (this.fellTick === NEVER_TICK) return;
+    const tick = tickAt(seconds);
+    if (this.callDue === NEVER_TICK) {
+      this.callDue = this.law.callDoneTick(this.fellX, this.fellZ, this.fellTick);
+      if (this.callDue === NEVER_TICK && tick > this.fellTick + CALLED_WITHIN_TICKS) this.fellTick = NEVER_TICK;
+    }
+    if (this.callDue === NEVER_TICK || tick < this.callDue) return;
+    this.fellTick = NEVER_TICK;
+    if (this.law.authority && !this.arrested) this.comeOverThat(WHY.knockedOver, seconds);
   }
 
   /** A cop saw him do `why`: he comes for him, and after him already he wants him for that too. */
   private seenDoing(why: number, seconds: number): void {
+    if (this.body.present && this.law.authority && !this.arrested && this.law.copSeesPlayer(this.body)) this.comeOverThat(why, seconds);
+  }
+
+  /** The police know he did `why`: one cop comes for him, or those after him want him for that too. */
+  private comeOverThat(why: number, seconds: number): void {
     const { body } = this;
-    if (!body.present || !this.law.authority || this.arrested || !this.law.copSeesPlayer(body)) return;
+    if (!body.present) return;
     this.law.ladder.blame(RUNG.player + this.actor, why);
     if (this.caseIndex < 0) this.open(seconds, this.law.cops.nearestFree(body.x, body.z), CHASE_STEP.alone);
   }

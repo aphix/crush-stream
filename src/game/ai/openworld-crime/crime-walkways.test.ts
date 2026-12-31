@@ -62,6 +62,7 @@ class Scene {
       askedOfCount: 0,
       askedOf: () => -1,
       askedPlayer: () => false,
+      callDoneTick: () => NEVER_TICK,
       wanted: (resident) => this.wanted[resident] === 1,
       spellOf: (resident) => 5000 + resident,
       fightTick: () => NEVER_TICK,

@@ -133,6 +133,8 @@ export type BodyHost = {
   hold(slot: number, id: number, use: number): void;
   /** The ground's height (m) at (x, z). */
   groundAt(x: number, z: number): number;
+  /** The slot of whoever ran into the body in `slot` and put it down a moment ago, asked once a fall; -1 for nobody. */
+  takeRunner(slot: number): number;
   /** The body in `slot` is a walker no more: it lies limp as a thrown figure does, for at most `life` s. */
   leave(slot: number, life: number): void;
   /** The body in `slot` is in the leap `word` (`Leap.word`) at `to` on its own player's machine; -1: in none (`Walker.mirrors`). */
@@ -219,8 +221,8 @@ export class OpenWorldBodies {
   private readonly triedFor: Float64Array;
   /** 1 for a body that fell or stumbled and has not yet rejoined her spot. */
   private readonly recovering: Uint8Array;
-  /** Set on the host: a body fell with no knock of the crowd's. Whether her row will have her at (x, z) (`EVENT_KIND.fell`); null, or false: it goes on as planned and her body runs after it. */
-  fell: ((civilian: number, x: number, z: number) => boolean) | null = null;
+  /** Set on the host: a body fell with no knock of the crowd's. Whether her row will have her at (x, z) (`EVENT_KIND.fell`); `runner`: the pool slot of whoever ran into it and felled it, -1 for nobody; null, or false: it goes on as planned and her body runs after it. */
+  fell: ((civilian: number, x: number, z: number, runner: number) => boolean) | null = null;
   /** Whether a player stands near (x, z) who may give somebody lying there a hand; null: nobody waits for one. */
   handNear: ((x: number, z: number) => boolean) | null = null;
   /** Per body, 1 from a fall its row is told of until it is in step with it again; where that was; and the crowd second its row has it. */
@@ -569,7 +571,7 @@ export class OpenWorldBodies {
 
   /** Body `body` of `civilian` lies, or stands again after it was dragged, at `_torso`: her row is told of it (`fell`), and the body waits here for that. */
   private tellFall(body: number, civilian: number): void {
-    if (this.fell === null || civilian >= this.held.length || !this.fell(civilian, _torso.x, _torso.z)) return;
+    if (this.fell === null || civilian >= this.held.length || !this.fell(civilian, _torso.x, _torso.z, this.host.takeRunner(this.slot[body]!))) return;
     this.limps[body] = 1;
     this.fellX[body] = _torso.x;
     this.fellZ[body] = _torso.z;

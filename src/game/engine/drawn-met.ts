@@ -28,6 +28,9 @@ export class DrawnMet {
   y = 0;
   z = 0;
   private readonly ray = new THREE.Ray();
+  /** The rows of the table being asked that the ray passes near, and the least (m) along it each can be met. */
+  private readonly near: number[] = [];
+  private readonly from: number[] = [];
 
   aim(ray: LookRay, reach: number): void {
     this.person = -1;
@@ -39,6 +42,7 @@ export class DrawnMet {
   /** The first `count` rows of `poses`, whose first is person `first`; none that `skip` marks. `people` and `animals` draw them; one that cannot say is met within `radius` m of her chest, as much less as she is smaller. */
   ask(first: number, poses: CrowdPoses, count: number, skip: Uint8Array | null, people: DrawnPeople | null, animals: DrawnPeople | null, radius: number): void {
     const { origin, direction } = this.ray;
+    let left = 0;
     for (let row = 0; row < count; row++) {
       if (poses.shown[row] === 0 || (skip !== null && skip[row] === 1)) continue;
       const px = poses.x[row]! - origin.x;
@@ -63,9 +67,20 @@ export class DrawnMet {
         this.take(first + row, toChest);
         continue;
       }
+      this.near[left] = row;
+      this.from[left++] = toChest - wide;
+    }
+    // The nearest first: her whole figure is posed to say where she is met, and nobody behind the one it meets needs that.
+    while (left > 0) {
+      let next = 0;
+      for (let at = 1; at < left; at++) if (this.from[at]! < this.from[next]!) next = at;
+      if (this.from[next]! >= this.along) return;
+      const row = this.near[next]!;
+      this.near[next] = this.near[--left]!;
+      this.from[next] = this.from[left]!;
+      const drawer = isPerson(poses, row) ? people : animals;
       // Whoever draws her may ask through the ray it is given.
-      if (!drawer.meets(poses, row, _ray.copy(this.ray), this.along, _hit) || _hit.along >= this.along) continue;
-      this.take(first + row, _hit.along);
+      if (drawer!.meets!(poses, row, _ray.copy(this.ray), this.along, _hit) && _hit.along < this.along) this.take(first + row, _hit.along);
     }
   }
 

@@ -71,6 +71,14 @@ export class FakeBodyHost {
     this.bodies.get(slot)!.held = false;
   }
 
+  /** By slot, the slot of whoever ran into that body and felled it. */
+  readonly runners = new Map<number, number>();
+  takeRunner(slot: number): number {
+    const by = this.runners.get(slot) ?? -1;
+    this.runners.delete(slot);
+    return by;
+  }
+
   torso(slot: number, out: { x: number; z: number }): boolean {
     const body = this.bodies.get(slot);
     if (!body?.out) return false;

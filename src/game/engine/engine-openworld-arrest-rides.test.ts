@@ -11,7 +11,7 @@ import { CAR_AWAITED } from "../ai/openworld-crime/arrests.ts";
 import { PAIR_SECONDS } from "../ai/openworld-crime/car-boarding.ts";
 import { ESCORT_TO, SUBJECT_MODE } from "../ai/openworld-crime/case-table.ts";
 import { CRIME_HZ } from "../ai/openworld-crime/crime-constants.ts";
-import { harness, IDLE_FOOT_ARREST, playerShoves, runFor, runUntil, STATION_X, type Harness, type Ride } from "../ai/openworld-crime/crime-fixture.test-util.ts";
+import { harness, IDLE_FOOT_ARREST, playerStrikes, runFor, runUntil, STATION_X, type Harness, type Ride } from "../ai/openworld-crime/crime-fixture.test-util.ts";
 import type { FakeStreet } from "../ai/openworld-crime/crime-street.test-util.ts";
 import { launch, pooledCar } from "../contact/crash-scenarios.test-util.ts";
 import { must } from "../kernel/must.test-util.ts";
@@ -123,7 +123,7 @@ describe("given the player on foot held by a cop and taken to the station in the
     street.homeCars = 3;
     street.leaseAt = { x: -300, z: 0, yaw: Math.PI / 2 };
     run.scene.setFoot(true, 65, 0, 1, 0, 0);
-    playerShoves(run);
+    playerStrikes(run);
     runUntil(run, STAGE_LIMIT_SECONDS, () => run.rodes.length > 0);
     expect(run.rodes[0]?.resident, "no resident").toBe(playerSubject(0));
   });

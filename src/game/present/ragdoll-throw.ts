@@ -53,6 +53,8 @@ const UNTURNED = { x: 0, y: 0, z: 0, w: 1 };
 const BODY_TOUCH = 0.6;
 /** A body is not judged again for this long (s) after a meeting that knocked someone. */
 const BODY_AGAIN = 0.5;
+/** A fall this long (s) after two met is of that meeting: she lies about a second before anybody asks. */
+const FELLED_WITHIN = 2.5;
 /** Nobody, however small, is felled by somebody who walks into them: what two grown-ups need (m/s, `knocksDown`). */
 const MEET_LEAST = 2;
 const _leant = new THREE.Vector2();
@@ -292,6 +294,15 @@ export abstract class RagdollThrower extends RagdollStepper {
 
   private meetClock = 0;
   private readonly metAt = new Float64Array(SLOTS).fill(-Infinity);
+  /** By slot, who on his feet ran into the walker there last and felled him; -1: nobody (`metAt`: when). */
+  private readonly ranIntoBy = new Int16Array(SLOTS).fill(-1);
+
+  /** The slot of whoever ran into the walker in `slot` and put him down a moment ago, asked once a fall; -1: that is not what felled him. */
+  takeRunner(slot: number): number {
+    const by = this.ranIntoBy[slot]!;
+    this.ranIntoBy[slot] = -1;
+    return this.meetClock - this.metAt[slot]! <= FELLED_WITHIN ? by : -1;
+  }
 
   /** Bodies that meet are judged by the one knock law: closing at `MEET_LEAST` or more, one of them that fast by himself (two who walk into each other's way both keep their feet), and hard enough for the one's mass and the other's (`knocksDown`), the one being run into is knocked down and the runner staggers; slower, both keep their feet. */
   protected override meetWalkers(dt: number): void {
@@ -335,6 +346,7 @@ export abstract class RagdollThrower extends RagdollStepper {
           _meetPoint.set(hit.cur[0]!, hit.cur[1]!, hit.cur[2]!);
           _meetDir.set(nx * sign, 0.3, nz * sign).normalize();
           this.strikeWalker(struck, _meetPoint, _meetDir, closing / 2);
+          this.ranIntoBy[struck] = this.walkers[runner]!.state === "stand" ? runner : -1;
         }
         this.walkers[runner]!.stagger(0.5);
       }

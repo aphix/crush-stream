@@ -166,6 +166,7 @@ describe("given the real engine's city with one of its vehicles standing in the 
       expect(desk.table.carOf(0), `he sits in the ${vehicle.name} still`).toBe(car);
       expect(world().cityDrives(car), `the ${vehicle.name}'s driver drives it still`).toBe(true);
       expect(bodyOf(car), `the ${vehicle.name}'s body`).toBe(vehicle.body);
+      if (SERVICES[vehicle.name] !== undefined) expect(world().holdOf(car).service, `the ${vehicle.name} in a player's report`).toBe(vehicle.name);
     }
   });
 
@@ -179,8 +180,14 @@ describe("given the real engine's city with one of its vehicles standing in the 
       const nervous = Array.from({ length: state.capacity }, (_, who) => who).find((who) => traitOf(state, who, TRAIT.neuroticism) > 0.7);
       const drives = vi.spyOn(world().people, "occupantAt").mockReturnValue(nervous!);
       const line = world().companyLine(car, false)?.line;
+      // A guest has no traffic of his own.
+      const hosts = traffic();
+      world()["traffic"] = null;
+      const guests = world().companyLine(car, false)?.line;
+      world()["traffic"] = hosts;
       drives.mockRestore();
       expect(line, `in the ${vehicle.name}`).toBe(COMPANY_LINE[world().crewSays(car, 0) === CREW.takes ? COMPANY.drivesOn : COMPANY.getsOut]);
+      expect(guests, `in the ${vehicle.name}, as a guest reads it`).toBe(line);
     }
   });
 

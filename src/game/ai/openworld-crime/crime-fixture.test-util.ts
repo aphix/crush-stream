@@ -93,6 +93,12 @@ class FixtureOffences {
   /** The node at each resident's own door (-1: none). */
   readonly homes = new Int32Array(RESIDENTS).fill(-1);
 
+  /** The tick a call about anything on the street ends (`NEVER_TICK`: nobody phones). */
+  callEnds = NEVER_TICK;
+  callDoneTick(): number {
+    return this.callEnds;
+  }
+
   nerveOf(resident: number, _seconds: number, out: Nerve): void {
     Object.assign(out, this.nerves[resident]!);
   }
@@ -496,11 +502,11 @@ export function runUntil(harnessed: Harness, seconds: number, done: () => boolea
   for (let step = 0; step < steps && !done(); step++) runFor(harnessed, STEP_SECONDS);
 }
 
-/** The player on foot shoves somebody where he stands: a cop who sees it goes after him. */
-export function playerShoves(harnessed: Harness): void {
+/** The player on foot strikes somebody where he stands: a cop who sees it goes after him. */
+export function playerStrikes(harnessed: Harness): void {
   // The scene learns on its first step whether it is the host's.
   runFor(harnessed, STEP_SECONDS);
-  harnessed.scene.playerShoved(harnessed.now);
+  harnessed.scene.playerStruck(harnessed.now);
 }
 
 /** Where a foot walker stands, for a row to read. */

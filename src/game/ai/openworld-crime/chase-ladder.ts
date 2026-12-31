@@ -16,9 +16,9 @@ const HIDE_SECONDS = [0, 10, 8, 8, 8] as const;
 export const DEED = { shot: 6, blow: 8, hurt: 15, copDown: 30 } as const;
 
 /** What the police are after a player for, the graver the higher; 0: not known. */
-export const WHY = { unknown: 0, redLight: 1, shoved: 2, struck: 3, stole: 4, inCopCar: 5, downed: 6, ranOver: 7, fired: 8, cop: 9, brokeOut: 10 } as const;
+export const WHY = { unknown: 0, redLight: 1, knockedOver: 2, struck: 3, stole: 4, inCopCar: 5, downed: 6, ranOver: 7, fired: 8, cop: 9, brokeOut: 10 } as const;
 /** Each in the words he reads: short enough for a phone's strip. */
-export const WHY_TEXT = ["", "you ran a red light", "you walked into somebody", "you hit somebody", "you took somebody's car", "you got into a police car", "you knocked somebody down", "you ran people over", "you fired a gun", "you attacked a cop", "you broke out"] as const;
+export const WHY_TEXT = ["", "you ran a red light", "you knocked somebody over", "you hit somebody", "you took somebody's car", "you got into a police car", "you knocked somebody down", "you ran people over", "you fired a gun", "you attacked a cop", "you broke out"] as const;
 
 /** Whose chase a rung is: a player's (by actor, on foot or in a car), a foot case's suspect's, a resident's at the wheel. */
 export const RUNG = { player: 0, foot: PLAYER_ACTORS, driver: PLAYER_ACTORS + MAX_CASES } as const;
