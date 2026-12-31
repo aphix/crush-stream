@@ -306,6 +306,7 @@ function DesktopHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
           onReset={tapReset}
           onCommand={raceCommand}
           inRoom={state.inRoom}
+          isGuest={state.isGuest}
           audio={audioLevels(state, engine)}
           settings={(close) => <HudSections {...hud} onClose={close} />}
         />
@@ -438,6 +439,7 @@ function PhoneHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
           onReset={tapReset}
           onCommand={raceCommand}
           inRoom={state.inRoom}
+          isGuest={state.isGuest}
           audio={audioLevels(state, engine)}
           settings={(close) => <HudSections {...hud} onClose={close} />}
           onOpenHome={() => setHomeOpen(true)}

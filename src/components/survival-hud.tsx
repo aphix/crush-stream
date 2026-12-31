@@ -102,11 +102,11 @@ export function SurvivalMenu({ race, pad, onCommand, audio }: { race: RaceHud; p
  * The end-of-run card: the time, the best (and a new one), the cops wrecked, why it ended; Retry (the same course), Change course (back to Survival's menu) or leave.
  * The crash reel, when the run left one, plays behind it. `canChange`: a room's course is the lobby gate's, so a room has no way back to the menu.
  */
-export function SurvivalResults({ race, pad, canChange, onCommand }: { race: RaceHud; pad: boolean; canChange: boolean; onCommand: (cmd: RaceCommand) => void }) {
+export function SurvivalResults({ race, pad, canChange, isGuest, onCommand }: { race: RaceHud; pad: boolean; canChange: boolean; isGuest: boolean; onCommand: (cmd: RaceCommand) => void }) {
   const r = race.survival?.result;
   const quit = () => onCommand({ type: "quit" });
   return (
-    <MenuShell id="results" eyebrow={`${race.trackName} · Survival${race.team ? ` · Team of ${race.team.humans}` : ""}`} title={r ? CAUSE[r.cause] : "Run over"} pad={pad} sheet={race.reel ? onCommand : null} onBack={quit} onStart={null}>
+    <MenuShell id="results" eyebrow={`${race.trackName} · Survival${race.team ? ` · Team of ${race.team.humans}` : ""}`} title={r ? CAUSE[r.cause] : "Run over"} pad={pad} sheet={race.reel ? onCommand : null} adjust={!isGuest} onBack={quit} onStart={null}>
       {r ? (
         <div className="font-display tabular-nums">
           <p className="text-5xl font-semibold leading-none tracking-tight" aria-label="Time survived">
@@ -125,6 +125,11 @@ export function SurvivalResults({ race, pad, canChange, onCommand }: { race: Rac
           </p>
         </div>
       ) : null}
+      {isGuest ? null : (
+        <div className="mt-3">
+          <WeatherRow value={race.weather} onSet={(weather) => onCommand({ type: "weather", weather })} />
+        </div>
+      )}
       <div className="mt-3 grid grid-cols-2 gap-1.5">
         <NavButton onClick={() => onCommand({ type: "retry" })}>
           <RotateCcw />

@@ -1,8 +1,11 @@
 import { GAME_LABEL } from "@/components/game-label";
+import { WeatherMark, WeatherRow } from "@/components/race-rows";
 import { Button } from "@/components/ui/button";
-import { courseTap, selectAll } from "@/game/hud/setup-patch";
+import { courseTap, selectAll, weatherTap } from "@/game/hud/setup-patch";
+import type { CourseWeathers } from "@/game/match/types";
 import { GAME_KINDS, type GameKind } from "@/game/net/codec";
 import type { CourseMenu } from "@/game/net/net-ports";
+import type { WeatherChoice } from "@/game/world/openworld/weather";
 import { cn } from "@/lib/utils";
 
 /** Taps stay 44 px tall on touch, 32 px with a fine pointer. */
@@ -19,15 +22,20 @@ type GameOptionsProps = {
   /** The campaign's courses in play order. */
   playlist: readonly string[];
   onPlaylist: (ids: readonly string[]) => void;
+  weather: WeatherChoice;
+  onWeather: (weather: WeatherChoice) => void;
+  /** The campaign courses with a weather of their own. */
+  courseWeather: CourseWeathers;
+  onCourseWeather: (weathers: CourseWeathers) => void;
   menu: CourseMenu;
 };
 
 /**
  * The game a room runs and what it needs, the same pick for every game: the hosting panel sets it before the room opens and the
  * lobby's start gate lets the host change it while the room waits. A race and a Survival run take a course, a campaign a playlist
- * (tap a course to add it at the end, tap again to drop it: the order of the taps is the order of play), a derby and the open world nothing (the city is its one course).
+ * (tap a course to add it at the end, tap again to drop it: the order of the taps is the order of play), a derby neither. Each has the setup menus' Weather row but the open world, whose city has its own by its clock.
  */
-export function GameOptions({ kind, onKind, course, onCourse, playlist, onPlaylist, menu }: GameOptionsProps) {
+export function GameOptions({ kind, onKind, course, onCourse, playlist, onPlaylist, weather, onWeather, courseWeather, onCourseWeather, menu }: GameOptionsProps) {
   const courses = kind === "survival" ? menu.survival : menu.courses;
   return (
     <div className="space-y-1.5">
@@ -66,22 +74,25 @@ export function GameOptions({ kind, onKind, course, onCourse, playlist, onPlayli
             {menu.courses.map((c) => {
               const place = playlist.indexOf(c.id) + 1;
               return (
-                <Button
-                  key={c.id}
-                  className={cn(TAP, "min-w-0 justify-start truncate px-2 text-xs")}
-                  variant={place > 0 ? "default" : "secondary"}
-                  aria-pressed={place > 0}
-                  onMouseDown={keepFocus}
-                  onClick={() => onPlaylist(courseTap({ mode: "campaign", campaign: playlist }, c.id).campaign ?? playlist)}
-                >
-                  {place > 0 ? `${place}. ` : ""}
-                  {c.name}
-                </Button>
+                <div key={c.id} className="flex min-w-0 gap-px">
+                  <Button
+                    className={cn(TAP, "min-w-0 flex-1 justify-start truncate px-2 text-xs", place > 0 && "rounded-r-none")}
+                    variant={place > 0 ? "default" : "secondary"}
+                    aria-pressed={place > 0}
+                    onMouseDown={keepFocus}
+                    onClick={() => onPlaylist(courseTap({ mode: "campaign", campaign: playlist }, c.id).campaign ?? playlist)}
+                  >
+                    {place > 0 ? `${place}. ` : ""}
+                    {c.name}
+                  </Button>
+                  {place > 0 ? <WeatherMark course={c.name} value={courseWeather[c.id]} onTap={() => onCourseWeather(weatherTap(courseWeather, c.id))} isTight className="rounded-l-none pointer-fine:w-8" /> : null}
+                </div>
               );
             })}
           </div>
         </div>
       ) : null}
+      {kind === "openworld" ? null : <WeatherRow value={weather} onSet={onWeather} />}
     </div>
   );
 }

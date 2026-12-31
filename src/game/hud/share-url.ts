@@ -7,7 +7,7 @@
 
 import { AI_DIFFICULTIES, AI_EVERY_SLICE } from "../ai/constants.ts";
 import { INITIAL_HUD, KNOB_RANGES } from "./hud-store.ts";
-import { courseLaps, DEFAULT_RACE_OPTIONS, DRIVER_CARS, MAX_LAPS, RACE_MODES, TIMES_OF_DAY, type RaceOptions } from "../match/types.ts";
+import { courseLaps, DEFAULT_RACE_OPTIONS, DRIVER_CARS, MAX_LAPS, RACE_MODES, TIMES_OF_DAY, type CourseWeathers, type RaceOptions } from "../match/types.ts";
 import { NET_TX } from "../net/net-ports.ts";
 import { KNOB_DEFAULTS, KNOBS, type KnobId } from "./knobs.ts";
 import { FX_TIERS } from "../present/engine-post.ts";
@@ -17,7 +17,7 @@ import { MAX_CARS } from "../scenes/fleet.ts";
 import { SCENE_IDS, SOLO_SCENES } from "../scenes/scene-id.ts";
 import { carPickText, NO_CAR_PICK, NO_PERSON_PICK, parseCarPick, parsePersonPick, personPickText } from "../match/look-data.ts";
 import { STACK_DEFAULTS, STACK_RANGES } from "../scenes/stack-rig.ts";
-import { WEATHER_CHOICES } from "../world/openworld/weather.ts";
+import { WEATHER_CHOICES, type WeatherChoice } from "../world/openworld/weather.ts";
 import { MINIGAME_MODE, MINIGAME_MODES, THROWS_PER_SET } from "../scenes/minigame-constants.ts";
 
 /** One URL value: its default, how to read it back (undefined = malformed) and how to write it. */
@@ -41,6 +41,20 @@ const slugs = (def: readonly string[]): Field<readonly string[]> => ({
   parse: (raw) => [...new Set(raw.split(",").filter((id) => /^[a-z0-9_-]{1,32}$/i.test(id)))],
   fmt: (v) => v.join(","),
 });
+/** The campaign courses with a weather of their own (`rally.snow,oval.rain`); a malformed or unknown one drops. */
+const courseWeathers: Field<CourseWeathers> = {
+  def: {},
+  parse: (raw) => {
+    const out: Record<string, WeatherChoice> = {};
+    for (const mark of raw.split(",")) {
+      const [, id, name] = /^([a-z0-9_-]{1,32})\.([a-z]+)$/i.exec(mark) ?? [];
+      const weather = WEATHER_CHOICES.find((choice) => choice === name && choice !== "auto");
+      if (id !== undefined && weather !== undefined) out[id] = weather;
+    }
+    return out;
+  },
+  fmt: (v) => Object.entries(v).map((mark) => mark.join(".")).join(","),
+};
 /** A run's seed: up to 8 hex digits. */
 const hex: Field<number | null> = {
   def: null,
@@ -180,6 +194,7 @@ const BASE_FIELDS = {
   mgset: num(THROWS_PER_SET.min, THROWS_PER_SET.max, THROWS_PER_SET.default, true),
   track: slug(O.trackId),
   camp: slugs(O.campaign),
+  campw: courseWeathers,
   mode: pick(RACE_MODES, O.mode),
   laps: num(1, MAX_LAPS, O.laps, true),
   ai: num(1, MAX_CARS - 1, O.aiCount, true),

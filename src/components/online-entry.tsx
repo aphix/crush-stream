@@ -14,6 +14,7 @@ import { JoinForm } from "@/components/online-join";
 import { useOnlineSlot } from "@/components/online-slot";
 import { SessionDetails } from "@/components/online-session";
 import { useLiveRooms, useNetStatus } from "@/components/use-live-rooms";
+import { stepRow } from "@/components/use-pad-menu";
 import { leaveFollowUp } from "@/game/hud/online-leave";
 import { netDeepLink } from "@/game/hud/share-url";
 import { sessionText } from "@/game/net/session-text";
@@ -99,12 +100,14 @@ export function OnlineEntry({ engine, state }: Pick<HudProps, "engine" | "state"
   const panelKeys = {
     onKeyDown: (e: KeyboardEvent<HTMLElement>): void => {
       if (e.key === "Escape") setOpen(false);
+      const row = (e.key === "ArrowLeft" || e.key === "ArrowRight") && e.target instanceof Element ? e.target.closest("[data-adjust]") : null;
+      if (row) stepRow(row, e.key === "ArrowLeft" ? -1 : 1);
       e.nativeEvent.stopPropagation();
     },
   };
   const body = hasSession ? (
     // On a phone the chip carries no Leave (a stray tap on it must not drop the room): the sheet does.
-    <SessionDetails engine={engine} status={status} onLeave={coarse ? leave : undefined} />
+    <SessionDetails engine={engine} state={state} status={status} onLeave={coarse ? leave : undefined} />
   ) : (
     <div className="space-y-2">
       <div className="flex gap-1" role="group" aria-label="Online">
@@ -112,7 +115,7 @@ export function OnlineEntry({ engine, state }: Pick<HudProps, "engine" | "state"
         {tabButton("join", "Join")}
       </div>
       {tab === "host" && hosting ? (
-        <HostForm engine={engine} draft={hosting} onDraft={setDraft} onHosted={() => setOpen(false)} />
+        <HostForm engine={engine} draft={hosting} weather={state.weather} onDraft={setDraft} onHosted={() => setOpen(false)} />
       ) : (
         <JoinForm engine={engine} rooms={rooms} code={joinCode} onCode={setJoinCode} tx={joinTx} onTx={setJoinTx} onJoined={() => setOpen(false)} />
       )}

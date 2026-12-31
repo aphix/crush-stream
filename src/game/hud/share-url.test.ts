@@ -119,6 +119,15 @@ describe("given the campaign's picked courses in a share link", () => {
   });
 });
 
+describe("given campaign courses with a weather of their own in a share link", () => {
+  it("when two courses have one, then the link names both and reads them back; none writes nothing, and what is malformed or unknown drops", () => {
+    const s: ShareState = { ...DEFAULTS, campw: { rally: "snow", oval: "clear" } };
+    expect(encodeShare(s)).toBe("campw=rally.snow,oval.clear");
+    expect(JSON.stringify(decodeShare(`#${encodeShare(s)}`).campw), "read back").toBe('{"rally":"snow","oval":"clear"}');
+    expect(JSON.stringify(decodeShare("#campw=rally.snow,oval.locusts,city,..rain,stunt.auto").campw), "a damaged link").toBe('{"rally":"snow"}');
+  });
+});
+
 describe("given the race's time of day in a share link", () => {
   it("when it is Daytime, then nothing is written; Sunset and Nighttime write tod= and read back; an unknown one reads as Daytime", () => {
     expect(encodeShare({ ...DEFAULTS, tod: "daytime" })).toBe("");

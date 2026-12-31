@@ -1551,9 +1551,9 @@ export class CrashEngine extends EngineGarage {
     return this.showOpenWorld && this.net.client ? this.openWorld.roomWeather() : this.courseWeatherNow();
   }
 
-  /** The weather over a course or the derby: his own pick, or as a guest his host's. */
+  /** The weather over a course or the derby: his own pick, a campaign round's own before it, or as a guest his host's. */
   private courseWeatherNow(): WeatherChoice {
-    return this.net.client ? this.hostWeather : this.weather;
+    return this.net.client ? this.hostWeather : (this.race.roundWeather ?? this.weather);
   }
 
   /** What the rain falls on: a course's ground and roofs, or (null) the derby's arena. */
