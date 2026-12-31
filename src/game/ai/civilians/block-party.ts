@@ -6,10 +6,12 @@ import { dayOf } from "./civilian-clock.ts";
 export type BlockParty = { from: number; until: number };
 type Clock = { readonly seed: number; readonly startHour: number; readonly startWeekday: number };
 
-/** The hours it may begin at, the best liked first, and when it is over at the latest: one of the weekend's, and one a player called, when people are back from work and before the trash truck comes through that street. How long it lasts at least. */
-type Hours = { readonly begins: readonly number[]; readonly latest: number };
-const WEEKEND: Hours = { begins: [15, 14, 16, 13, 17, 12], latest: 20 };
-const CALLED: Hours = { begins: [17, 16], latest: 20 };
+/** The hours it may begin at, the best liked first: one of the weekend's, and one a player called, when people are back from work. */
+const BEGINS: readonly number[] = [15, 14, 16, 13, 17, 12];
+const CALLED_BEGINS: readonly number[] = [17, 16];
+/** It is over at this hour at the latest: some evenings the trash truck comes through that street later on. */
+const LATEST_HOUR = 20;
+/** It lasts this many hours at least. */
 const LEAST_HOURS = 3;
 /** A player calls one a week. */
 const CALL_EVERY = DAYS_PER_WEEK * HOURS_PER_GAME_DAY * TICKS_PER_GAME_HOUR;
@@ -33,10 +35,10 @@ function isDryHour({ seed }: Clock, day: number, hour: number, isFirst: boolean)
   return true;
 }
 
-function partyOfDay(city: Clock, day: number, { begins: all, latest } = WEEKEND): BlockParty | null {
-  for (const begins of all) {
+function partyOfDay(city: Clock, day: number, hoursLiked = BEGINS): BlockParty | null {
+  for (const begins of hoursLiked) {
     let hours = 0;
-    while (begins + hours < latest && isDryHour(city, day, begins + hours, hours === 0)) hours++;
+    while (begins + hours < LATEST_HOUR && isDryHour(city, day, begins + hours, hours === 0)) hours++;
     if (hours < LEAST_HOURS) continue;
     const from = (day * HOURS_PER_GAME_DAY + begins - city.startHour) * TICKS_PER_GAME_HOUR;
     return { from, until: from + hours * TICKS_PER_GAME_HOUR };
@@ -93,7 +95,7 @@ export class PartyCalendar {
     const { city } = this;
     const today = dayOf(tick, city.startHour);
     for (let day = today + 1; day < today + DAYS_PER_WEEK; day++) {
-      const party = partyOfDay(city, day, CALLED);
+      const party = partyOfDay(city, day, CALLED_BEGINS);
       if (party === null) continue;
       const weekends = partyOfWeekend(city, this.saturdayOf(day));
       if (weekends === null || dayOf(weekends.from, city.startHour) !== day) return party;
