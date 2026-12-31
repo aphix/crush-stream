@@ -8,9 +8,12 @@ import { CRIME_KIND, DECISION_HZ, FLAG, NEED, NEVER_TICK, NO_PLACE, PURPOSE, RES
 import { residentDraws } from "./civilian-draws.ts";
 import { placeNow } from "./civilian-leg.ts";
 import { VISIT_BASE } from "./civilian-names.ts";
-import { CHILD_SEAT, cutDwellForDuty, cutDwellForShift, doorTick, leftSpotOf, planLeg, sendResidentTo, sitDownToEat, stayPut, takeSeat, withChild, type Duties } from "./civilian-plan.ts";
+import { CHILD_SEAT, cutDwellForDuty, cutDwellForShift, doorTick, leftSpotOf, planLeg, sendResidentTo, sitDownToEat, STAY_SPOT, stayPut, takeSeat, withChild, type Duties } from "./civilian-plan.ts";
 import { ageOf, isNamed, logHistory, markDirty, type CityState } from "./civilian-state.ts";
 import { isAsleep } from "./society-awake.ts";
+import { partyTicksLeft } from "./society-hours.ts";
+import { isDwelling, isFreePerson } from "./society-reactions.ts";
+import { COOK_SPOT } from "../../world/openworld/party-street.ts";
 import { rideAlong } from "./society-cars.ts";
 import { crimeKindOf } from "./society-crime.ts";
 import { areChildrenAlone, hasTimeBeforeShift, isInAt, isOlderPupil, letGoOfChild, minderAtHome, mindsChildren, NOT_FREE, olderPupilAtHome, smallPupilAtHome, takeHand } from "./society-children.ts";
@@ -21,7 +24,7 @@ import { partyLeaveTick, partyVisit } from "./society-block-party.ts";
 import { funeralChurch, funeralLeaveTick, funeralOverTick, graveLeaveTick, isFuneralDay, serviceLeaveTick } from "./society-funerals.ts";
 import { DROP_OFF_TICKS, FETCH_STAY_TICKS, fetchLeaveTick, SCHOOL_RUN_HOURS, schoolLeaveTick, schoolMorningTicks, schoolDrive, schoolOutTick } from "./society-school.ts";
 import { eatsFirst } from "./society-meals.ts";
-import { isFull, releaseSeat } from "./society-seats.ts";
+import { isFull, releaseSeat, wouldCook } from "./society-seats.ts";
 import { isForAdults, isHourIn, isOutdoorPurpose, VENUE } from "./society-venues.ts";
 
 /** A small child at home is asked again this often what comes next. */
@@ -317,6 +320,21 @@ function attendFuneral(state: CityState, resident: number, tick: number, current
 }
 
 /** The block party `resident` means to go to and has to set out for now, with the small child she would leave alone at home; she stays as long as she meant to. */
+/** The block party's grill with nobody at it is taken over by the guest who stays longest of those who have come and would cook: she walks over from the others. */
+export function handOverGrill(state: CityState, tick: number): void {
+  const place = state.index.placeByName.get(PLACE_NAMES.party) ?? NO_PLACE;
+  if (place === NO_PLACE || partyTicksLeft(state, place, tick) === 0) return;
+  const first = state.venues.seatBase[place]!;
+  if (state.seatOwner[first + COOK_SPOT] !== NO_PLACE) return;
+  let cook = NO_PLACE;
+  for (let spot = 0; spot < COOK_SPOT; spot++) {
+    const guest = state.seatOwner[first + spot]!;
+    if (guest === NO_PLACE || !isDwelling(state, guest, tick) || !isFreePerson(state, guest) || intAt(state, guest, RESIDENT_INT.legPurpose) !== PURPOSE.blockParty || !wouldCook(state, guest, tick)) continue;
+    if (cook === NO_PLACE || intAt(state, guest, RESIDENT_INT.nextDecisionTick) > intAt(state, cook, RESIDENT_INT.nextDecisionTick)) cook = guest;
+  }
+  if (cook !== NO_PLACE) stayPut(state, cook, tick, place, intAt(state, cook, RESIDENT_INT.nextDecisionTick) - tick, PURPOSE.blockParty, STAY_SPOT.table);
+}
+
 function attendParty(state: CityState, resident: number, tick: number, current: number): boolean {
   if (tick < partyLeaveTick(state, resident, current, tick)) return false;
   const { place, until } = partyVisit(state, resident, tick)!;

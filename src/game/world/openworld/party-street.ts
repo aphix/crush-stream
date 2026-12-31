@@ -30,7 +30,7 @@ const PAST_CARS = 3;
 /** The grill and its cook's spot, north of the way in, and the tables, south of it, all on the park's side: from the middle line (m), then along the street. The cook has the parked cars behind him and the party before him. */
 const GRILL = { x: 1.75, z: -3.6 } as const;
 const COOK_X = 2.4;
-const TABLES = { x: 2.2, z: [2.9, 4.8] } as const;
+const TABLES = { x: 2.2, z: [2.9, 4.72] } as const;
 /** Whoever takes something off a table stands this far (m) from the table's middle, these along the two of them. */
 const TAKES_FROM = 0.82;
 const TAKERS = { first: 2.35, apart: 0.75 } as const;

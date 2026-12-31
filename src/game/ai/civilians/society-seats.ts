@@ -6,7 +6,7 @@ import { AISLE_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, STAND_COLUMNS, STAND_SPOTS, 
 import { ADULT_AGE } from "./civilian-ages.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { dayOf } from "./civilian-clock.ts";
-import { NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { ageOf, markDirty, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
@@ -290,17 +290,13 @@ export function joinBeside(state: CityState, resident: number, place: number, pu
   markDirty(state, other);
 }
 
-/** Somebody who stays this long (ticks), or to the last hour, takes the block party's grill: whoever cooks sees it through. */
-const COOKS_FOR = 4 * TICKS_PER_GAME_HOUR;
+/** Nobody takes the block party's grill for less than this (ticks). */
+const COOKS_FOR = 30 * TICKS_PER_GAME_MINUTE;
 
-/** Whether `resident`, who has just come to the block party, takes its grill: a grown-up with no child by the hand and time for it. */
-function wouldCook(state: CityState, resident: number): boolean {
+/** Whether `resident`, a guest of the block party from her arrival or `from` on, takes its grill if it is free: a grown-up with no child by the hand, who stays a while. */
+export function wouldCook(state: CityState, resident: number, from = state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.arriveTick]!): boolean {
   const base = resident * RESIDENT_INT_STRIDE;
-  const came = state.ints[base + RESIDENT_INT.arriveTick]!;
-  const leaves = state.ints[base + RESIDENT_INT.nextDecisionTick]!;
-  const party = state.parties.ofWeek(came);
-  if (party === null || state.ints[base + RESIDENT_INT.charge] !== NO_PLACE || ageOf(state, resident, dayOf(came, state.startHour)) < ADULT_AGE) return false;
-  return leaves - came >= COOKS_FOR || leaves >= party.until - TICKS_PER_GAME_HOUR;
+  return state.ints[base + RESIDENT_INT.charge] === NO_PLACE && state.ints[base + RESIDENT_INT.nextDecisionTick]! - from >= COOKS_FOR && ageOf(state, resident, dayOf(from, state.startHour)) >= ADULT_AGE;
 }
 
 /** How well `spot` of `place` suits `resident` who is there for `purpose` (-1: not at all): best beside whoever she is out with; then, for company, beside somebody to talk to, else with nobody beside her. Whoever sleeps out has a pair, and a bench if there is one, to herself. */

@@ -239,8 +239,8 @@ function golfClub(): Piece[] {
 
 /** Barbecue tongs: two steel arms from a spring in the palm to their scalloped ends, a hand's breadth apart. */
 function tongs(): Piece[] {
-  const pieces: Piece[] = [[cyl(0.0165, 0.0165, -0.06, 0.05, 8), GRIP_TAPE, MAT.TOOL_RUBBER]];
-  for (const side of [-1, 1]) pieces.push([box(0.012, 0.33, 0.004, side * 0.018, 0.2, 0).rotateZ(-side * 0.03), CLUB_STEEL, MAT.TOOL_CHROME], [box(0.03, 0.04, 0.008, side * 0.03, 0.37, 0), CLUB_STEEL, MAT.TOOL_CHROME]);
+  const pieces: Piece[] = [[cyl(0.0175, 0.0165, -0.07, 0.13, 8), GRIP_TAPE, MAT.TOOL_RUBBER]];
+  for (const side of [-1, 1]) pieces.push([box(0.012, 0.25, 0.004, side * 0.018, 0.24, 0).rotateZ(-side * 0.03), CLUB_STEEL, MAT.TOOL_CHROME], [box(0.03, 0.04, 0.008, side * 0.03, 0.37, 0), CLUB_STEEL, MAT.TOOL_CHROME]);
   return pieces;
 }
 
