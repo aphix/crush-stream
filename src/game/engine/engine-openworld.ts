@@ -127,6 +127,7 @@ import { MEDICS, OpenWorldMedics } from "./engine-openworld-medics.ts";
 import { CityWorks, type RepairPorts } from "./city-works.ts";
 import { StreetParty } from "./street-party.ts";
 import { CarHorns } from "./car-horns.ts";
+import { SavedSpot, type ChairPorts } from "./saved-spot.ts";
 import { ServiceCars, type StreetCounter, TOW_CAR } from "./engine-openworld-services.ts";
 import { CREW } from "./engine-openworld-takeover.ts";
 import { StreetSweeper, takeAlong } from "./street-sweeper.ts";
@@ -455,6 +456,8 @@ export type OpenWorldPorts = {
   propMet(ray: LookRay, limit: number): number;
   /** The course's things as City Works mends them; absent: nothing is mended (a harness without a course). */
   repairs?: RepairPorts;
+  /** The lawn chair somebody saves his parking spot with; absent: there is none (a harness without a course). */
+  chair?: ChairPorts;
 };
 
 /** The city's services as drawn: each body on the car it is now (`ServiceCars.bodies`, and the `ambulance`, its back doors open while it is `loading`), and the litter near the eye. */
@@ -484,6 +487,8 @@ export class OpenWorldDirector {
   works: CityWorks | null = null;
   /** The neighbors' party in the street, on the machine that has the city. */
   private party: StreetParty | null = null;
+  /** The lawn chair of whoever guards his parking spot: only the machine that has the city moves it. */
+  private savedSpot: SavedSpot | null = null;
   private medics: OpenWorldMedics | null = null;
   /** The ambulance's two at a scene, where the city is this machine's. */
   private ambulanceCrew: AmbulanceCrew | null = null;
@@ -1476,6 +1481,7 @@ export class OpenWorldDirector {
     this.keepBetween(this.crowd);
     this.tellPoles(this.crowd);
     this.crowd.step(this.seconds, this.ports.cars(), true);
+    this.savedSpot?.settle(this.crowd.poses);
     // The strikes first: a civilian the crowd has just hidden (run down) still has her body, which takes the blow.
     this.throwStruck(this.crowd);
     this.stepBodies(this.crowd, dt);
@@ -1495,6 +1501,7 @@ export class OpenWorldDirector {
       this.garageDoor.step(this.ports.cars()[this.serviceCars.carOf[TOW_CAR]!], this.ports.cars(), dt);
       this.sweeper.step(this.sweeperCar(), this.ports.cars(), this.crowd.walkers, dt);
       this.people.note(this.traffic);
+      this.savedSpot?.step(this.seconds);
       this.shotSeats.step(this.seconds, dt);
       this.people.letOut(this.traffic, this.ports.cars(), dt, this.leaves);
       if (this.traffic.ambulanceScene(this.sceneScratch)) this.ambulanceCrew?.step(this.traffic.ambulanceState(), this.ports.cars(), this.traffic.ambulanceCar(), this.traffic.ambulanceVictim(), this.sceneScratch.x, this.sceneScratch.z, this.knockY[this.traffic.ambulanceVictim()] ?? 0, dt);
@@ -1591,6 +1598,7 @@ export class OpenWorldDirector {
       if (!crowd.catchUp(seconds)) return;
       this.feedWalkers(crowd);
       crowd.step(seconds, this.ports.cars(), false);
+      this.savedSpot?.settle(crowd.poses);
       this.people.read();
       this.players?.clearRows();
       this.seenFrame = this.shared !== null && this.shared.fresh(this.ports.now()) ? this.shared.frame : null;
@@ -1768,6 +1776,7 @@ export class OpenWorldDirector {
     this.law = null;
     this.works = null;
     this.party = null;
+    this.savedSpot = null;
     this.medics = null;
     this.ambulanceCrew = null;
     this.openers.others = [];
@@ -2497,6 +2506,7 @@ export class OpenWorldDirector {
     this.startCars(map, crowd);
     this.works = this.makeWorks(map, crowd, seed);
     this.party = this.makeParty(crowd);
+    this.savedSpot = this.makeSavedSpot(crowd);
     // Patrol cars are leased when the law is made.
     this.law?.dispose();
     this.law = this.makeLaw(map, crowd, seed, this.gaze!);
@@ -2601,6 +2611,7 @@ export class OpenWorldDirector {
     this.polesTold = Uint8Array.from({ length: power.blocks }, (_, block) => (power.isPoleDown(block) ? 1 : 0));
     this.works = client ? null : this.makeWorks(map, crowd, key & CROWD_SEED_MASK);
     this.party = client ? null : this.makeParty(crowd);
+    this.savedSpot = this.makeSavedSpot(crowd);
     this.law = this.makeLaw(map, crowd, key & CROWD_SEED_MASK, gaze);
     this.medics = new OpenWorldMedics(gaze.follow(this.ports.makeArt(MEDICS.count), MEDICS.count));
     this.crewUp(crowd);
@@ -2734,6 +2745,14 @@ export class OpenWorldDirector {
     this.feed = null;
     this.lights?.dispose();
     this.lights = null;
+  }
+
+  private makeSavedSpot(crowd: CivilianCrowd): SavedSpot | null {
+    const { chair } = this.ports;
+    return chair === undefined ? null : new SavedSpot(crowd, chair, buildParkingSpots(buildRoadNetwork(openWorldGeometry(LAYOUT))), {
+      isSeen: this.seesSpot,
+      saveSpace: (spot, resident) => this.traffic === null || this.traffic.saveSpace(spot, resident),
+    });
   }
 
   /** Whether any player has the spot in view or could turn to it. */

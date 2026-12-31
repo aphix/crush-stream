@@ -103,6 +103,7 @@ const HELD_ITEMS = {
   gamepad: { ...LOAD, name: "Controller", carry: "lap", grip: [0, 0.01, 0.03], setDown: false, throwSpeed: 0 },
   // Eaten to the last bite: it leaves nothing.
   cone: { ...DRINK, name: "Ice cream", ...against(0.023), use: "eat", uses: 5, throwSpeed: 9, litter: null },
+  lawnChair: { ...LOAD, name: "Lawn chair", throwSpeed: 9 },
 } as const satisfies Readonly<Record<string, HeldItem>>;
 
 type HeldName = keyof typeof HELD_ITEMS;

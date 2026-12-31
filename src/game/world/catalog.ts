@@ -6,7 +6,7 @@ import { hypot2, detSin, detCos } from "../kernel/physics-core.js";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { PREFAB, SURFACE } from "./constants.ts";
 import { PLAZA_REACH, PLAZA_TOP, plazaBricks } from "./openworld/openworld-plaza.ts";
-import { ACORN_LAMP, HOOP_FENCE, KNOCKABLE, PAVILION, POSTS, STREET_KIT, acornPlan, barrierPlan, benchPlan, bikeRackPlan, binPlan, bollardPlan, busStopPlan, cafePlan, hydrantPlan, meterPlan, newsBoxPlan, pavilionPlan, shelterPlan, utilityPolePlan, streetSignPlan } from "./street-kit.ts";
+import { ACORN_LAMP, HOOP_FENCE, KNOCKABLE, PAVILION, POSTS, STREET_KIT, acornPlan, barrierPlan, benchPlan, bikeRackPlan, binPlan, bollardPlan, busStopPlan, cafePlan, hydrantPlan, lawnChairPlan, meterPlan, newsBoxPlan, pavilionPlan, shelterPlan, utilityPolePlan, streetSignPlan } from "./street-kit.ts";
 import { brickCollider, bricksTop, CAPITOL, CAPITOL_POOL, CAPITOL_TOP, capitolPlan, capitolPool, FLAGPOLE, flagpolePlan, GARFIELD_MONUMENT, GRANT_MEMORIAL, PEACE_MONUMENT, type Brick, type Collider } from "./landmarks.ts";
 
 export const SURFACE_IDS = [SURFACE.asphalt, SURFACE.concrete, SURFACE.cobble, SURFACE.dirt, SURFACE.gravel, SURFACE.grass, SURFACE.sand, SURFACE.mud] as const;
@@ -118,6 +118,7 @@ export const PREFAB_IDS = [
   PREFAB.busShelter,
   PREFAB.busStopSign,
   PREFAB.newsBox,
+  PREFAB.lawnChair,
   PREFAB.streetSign,
   PREFAB.bollard,
   PREFAB.cellarDoor,
@@ -797,6 +798,7 @@ export const PREFABS: Record<PrefabId, PrefabSpec> = {
   [PREFAB.bikeRack]: knockSpec(STREET_KIT.bikeRack, MAT.BRACKET_STEEL, bikeRackPlan(), 0.9, KNOCKABLE.bikeRack),
   [PREFAB.litterBin]: knockSpec(STREET_KIT.litterBin, MAT.DUMPSTER_STEEL, binPlan(), 0.25, KNOCKABLE.litterBin),
   [PREFAB.newsBox]: knockSpec(STREET_KIT.newsBox, MAT.DUMPSTER_STEEL, newsBoxPlan(), 0.3, KNOCKABLE.newsBox),
+  [PREFAB.lawnChair]: knockSpec(STREET_KIT.lawnChair, MAT.BRACKET_STEEL, lawnChairPlan(), 0.35, KNOCKABLE.lawnChair),
   [PREFAB.parkingMeter]: postSpec(STREET_KIT.parkingMeter, MAT.LAMP_POLE, meterPlan(), POSTS.meter.headHalfAlong),
   [PREFAB.hydrant]: postSpec(STREET_KIT.hydrant, MAT.DUMPSTER_STEEL, hydrantPlan(), POSTS.hydrant.reach),
   [PREFAB.cafeSet]: knockSpec(STREET_KIT.cafeSet, MAT.CRATE_WOOD, cafePlan(), STREET_KIT.cafeSet[2] / 2, KNOCKABLE.cafeSet),
