@@ -17,6 +17,8 @@ const LATE_TICKS = TICKS_PER_GAME_HOUR;
 const LEAST_TICKS = 40 * TICKS_PER_GAME_MINUTE;
 /** An outing begun earlier than this before it is over in time. */
 const NEAR_TICKS = 6 * TICKS_PER_GAME_HOUR;
+/** She allows this long at most for red lights: with all of them green she would stand in an empty street for as long. */
+const SPARE_TICKS = 20 * TICKS_PER_GAME_MINUTE;
 /** Whoever has a shift within these hours does not go. */
 const SPARE_HOURS = 2;
 /** The last ones linger up to this long before the end; nobody stays longer than so many hours. */
@@ -50,7 +52,8 @@ export function partyLeaveTick(state: CityState, resident: number, from: number,
   if (from === state.ints[base + RESIDENT_INT.work] || rainsAt(state, Math.max(tick, plan.from))) return NEVER_TICK;
   const metres = walkMetres(state, from, plan.place);
   if (metres < 0) return NEVER_TICK;
-  const walk = Math.ceil(((LIGHTS_ON_THE_WAY * metres) / state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!) * DECISION_HZ);
+  const straight = (metres / state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!) * DECISION_HZ;
+  const walk = Math.ceil(straight + Math.min((LIGHTS_ON_THE_WAY - 1) * straight, SPARE_TICKS));
   const leaves = Math.max(tick, plan.from - walk);
   return leaves + walk > Math.min(plan.from + LATE_TICKS, plan.until - LEAST_TICKS) ? NEVER_TICK : leaves;
 }

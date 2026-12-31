@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { ROOF_SPOT_STRIDE, SECTOR, type OpenWorldMap } from "../../world/openworld/walk-graph.ts";
@@ -17,8 +17,8 @@ import { intAt } from "./society.test-util.ts";
 import { createCityState } from "./society.ts";
 
 const map = buildOpenWorldMap(layOutLots());
-/** The map as it was before its last place, the range, was laid. */
-const smaller: OpenWorldMap = { ...map, places: map.places.slice(0, -1) };
+/** The map as it was before its last two places, the range and the block party's street, were laid. */
+const smaller: OpenWorldMap = { ...map, places: map.places.slice(0, -2) };
 const NO_LOG = new Float64Array(0);
 const PEOPLE = 150;
 /** Nobody lives as long: whoever is this old is gone the next morning. */
@@ -58,10 +58,11 @@ function firstDifference(one: CityState, other: CityState): string {
   return "";
 }
 
-describe("given the map with a last place that only its own story goes to, and the map without it", () => {
-  it.each([5, 0x575c1d])("when seed %i lives three game days on each and nobody has that story, then every resident's row is the same at the start and after every day", (seed) => {
+describe("given the map with the two last places that only their own story goes to, and the map without them", () => {
+  it.each([5, 0x575c1d])("when seed %i lives three game days on each, nobody has the one story and there is no party, then every resident's row is the same at the start and after every day", (seed) => {
     const without = castOnly(seed, smaller);
     const with_ = castOnly(seed, map);
+    for (const { parties } of [without, with_]) vi.spyOn(parties, "ofWeek").mockReturnValue(null);
     expect(firstDifference(without, with_), "a new city").toBe("");
     for (let day = 1; day <= 3; day++) {
       runTicks(without, TICKS_PER_GAME_DAY);
@@ -70,8 +71,8 @@ describe("given the map with a last place that only its own story goes to, and t
     }
   });
 
-  it("when the range is looked at, then it is the last place, goes in at its house's own door, and has none of the household's spots on the roof", () => {
-    const range = map.places.at(-1)!;
+  it("when the range is looked at, then it is the last place but the party's, goes in at its house's own door, and has none of the household's spots on the roof", () => {
+    const range = map.places.at(-2)!;
     const house = map.places.find((place) => place.x === range.x && place.z === range.z)!;
     const spotsOf = ({ roofSpots }: typeof range): string[] => Array.from({ length: roofSpots!.length / ROOF_SPOT_STRIDE }, (_, spot) => roofSpots!.subarray(spot * ROOF_SPOT_STRIDE, spot * ROOF_SPOT_STRIDE + 2).join());
     expect(range.name).toBe(PLACE_NAMES.range);
@@ -110,10 +111,10 @@ describe("given a city with one place alone to be outdoors at", () => {
 describe("given somebody at the house the driving range is on", () => {
   it("when the place nearest her but her own is asked for, then it is another house, not the range on her roof", () => {
     const { index } = createCityState(5, map, PEOPLE);
-    const range = map.places.at(-1)!;
+    const range = map.places.at(-2)!;
     const house = map.places.findIndex(({ x, z }) => x === range.x && z === range.z);
     const near = nearestPlaceTo(index, range.x, range.z, house);
-    expect(near).not.toBe(map.places.length - 1);
+    expect(near).not.toBe(map.places.length - 2);
     expect(near).toBe(nearestPlaceTo(createCityState(5, smaller, PEOPLE).index, range.x, range.z, house));
   });
 });

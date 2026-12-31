@@ -21,7 +21,7 @@ import { partyLeaveTick, partyVisit } from "./society-block-party.ts";
 import { funeralChurch, funeralLeaveTick, funeralOverTick, graveLeaveTick, isFuneralDay, serviceLeaveTick } from "./society-funerals.ts";
 import { DROP_OFF_TICKS, FETCH_STAY_TICKS, fetchLeaveTick, SCHOOL_RUN_HOURS, schoolLeaveTick, schoolMorningTicks, schoolDrive, schoolOutTick } from "./society-school.ts";
 import { eatsFirst } from "./society-meals.ts";
-import { releaseSeat } from "./society-seats.ts";
+import { freeSeats, releaseSeat } from "./society-seats.ts";
 import { isForAdults, isHourIn, isOutdoorPurpose, VENUE } from "./society-venues.ts";
 
 /** A small child at home is asked again this often what comes next. */
@@ -321,7 +321,7 @@ function attendParty(state: CityState, resident: number, tick: number, current: 
   if (tick < partyLeaveTick(state, resident, current, tick)) return false;
   const { place, until } = partyVisit(state, resident, tick)!;
   const child = childToTake(state, resident, place, PURPOSE.blockParty, tick);
-  if (child === NO_PLACE && mindsChildren(state, resident, tick)) return false;
+  if (child === NO_PLACE ? mindsChildren(state, resident, tick) : freeSeats(state, place) < 2) return false;
   if (!sendResidentTo(state, resident, tick, place, PURPOSE.blockParty, until - tick, withChild(state, resident, child, tick))) return false;
   staysUntil(state, resident, until);
   if (child !== NO_PLACE) bringAlong(state, resident, child, tick, PURPOSE.blockParty, intAt(state, resident, RESIDENT_INT.nextDecisionTick));
