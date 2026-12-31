@@ -55,6 +55,7 @@ import { goesForIceCream, readLine } from "./ice-cream-line.ts";
 import { goesByBus, readAway, readBusStop } from "./society-bus.ts";
 import { getOutTick, satTick } from "./society-cars.ts";
 import { readCell } from "./society-cells.ts";
+import { isDecksSpot } from "./society-decks.ts";
 import { golfs, swingAt } from "./society-golf.ts";
 import { readFidget } from "./society-idle.ts";
 import { getsUp, readOpenAir } from "./society-open-air.ts";
@@ -211,18 +212,20 @@ function readDoorStay(state: CityState, resident: number, place: number, stay: D
   out.code = stay.code;
   out.sinceSeconds = scratch.age;
   out.leftSeconds = scratch.rest;
-  if (intAt(state, resident, RESIDENT_INT.pathCount) > 0) walkOver(out, entry.doorX, entry.doorZ, state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!);
+  if (intAt(state, resident, RESIDENT_INT.pathCount) > 0) walkOver(state, resident, place, out);
 }
 
-/** Her walk ended at (fromX, fromZ), and `out` has her on her own spot: until she has walked over there at `speed` m/s she is on the way. */
-function walkOver(out: ActivityReading, fromX: number, fromZ: number, speed: number): void {
-  const wayX = out.x - fromX;
-  const wayZ = out.z - fromZ;
-  const metres = hypot2(wayX, wayZ);
+/** Her walk ended at the door of `place`, and `out` has her on her own spot by it: until she has walked over there at her own pace she is on the way. */
+function walkOver(state: CityState, resident: number, place: number, out: ActivityReading): void {
+  const { doorX, doorZ } = state.map.places[place]!;
+  const wayX = out.x - doorX;
+  const wayZ = out.z - doorZ;
+  const metres = Math.sqrt(wayX * wayX + wayZ * wayZ);
+  const speed = state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!;
   const walked = scratch.age * speed;
   if (walked >= metres) return;
-  out.x = fromX + (walked / metres) * wayX;
-  out.z = fromZ + (walked / metres) * wayZ;
+  out.x = doorX + (walked / metres) * wayX;
+  out.z = doorZ + (walked / metres) * wayZ;
   out.yaw = detAtan2(wayX, wayZ);
   out.code = ACTIVITY.none;
   out.speed = speed;
@@ -611,8 +614,9 @@ function readRoom(state: CityState, resident: number, place: number, worker: boo
     return true;
   }
   placeAt(ROOM.end, ROOM.kind === ROOM_END.spot, out);
-  // At the club whoever has a spot on the floor dances.
-  out.code = ROOM.kind === ROOM_END.loose && spot !== NO_SEAT && intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.clubNight ? ACTIVITY.dance : ACTIVITY.idle;
+  // At the club whoever has a spot on the floor dances, to what somebody at the decks plays.
+  if (isDecksSpot(state, place, spot)) out.code = ACTIVITY.mix;
+  else out.code = ROOM.kind === ROOM_END.loose && spot !== NO_SEAT && intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.clubNight ? ACTIVITY.dance : ACTIVITY.idle;
   out.sinceSeconds = scratch.age;
   out.leftSeconds = scratch.rest;
   return true;

@@ -74,10 +74,10 @@ const CLUB_TABLE_DEEP = 0.5;
 const CLUB_MIDDLE = 0.3;
 /** The speakers stand this far either side of the decks (m): the DJ walks in between. */
 const CLUB_SPEAKER_OFF = 2.3;
-const VIOLET = 0x8a3cff;
-const MAGENTA = 0xff2fb0;
-const CYAN = 0x22c8ff;
-const AMBER = 0xff9a3c;
+export const VIOLET = 0x8a3cff;
+export const MAGENTA = 0xff2fb0;
+export const CYAN = 0x22c8ff;
+export const AMBER = 0xff9a3c;
 const RED = 0xff3040;
 
 /** The stair down to the club, the hole it leaves in the floor over it, and the club's shell. */

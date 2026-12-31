@@ -85,6 +85,21 @@ describe("given a car the sim has on its flat ground, under a sidewalk drawn pro
 });
 
 describe("given a car the picture has borrowed", () => {
+  it("when a frame was drawn of it and it is given back, then the sim reads its own body's and its head lamp's place in the world, to the bit", () => {
+    const car = standing(5);
+    const lamp = new THREE.Vector3();
+    const read = (): number[] => [...car.group.matrixWorld.elements, ...(car.lampWorld(0, lamp, new THREE.Vector3()), lamp.toArray())];
+    car.group.updateMatrixWorld(true);
+    const own = read();
+    const street = new CarsOnStreet();
+    street.frame([car], floor, FRAME);
+    street.lend([car]);
+    car.group.updateMatrixWorld();
+    expect(firstMismatch(read(), own), "control: drawn elsewhere").toBeDefined();
+    street.takeBack([car]);
+    expect(firstMismatch(read(), own), "given back").toBeUndefined();
+  });
+
   it("when it is given back, then it is where the sim had it, to the bit; where no street is drawn it is never asked for", () => {
     const car = standing(5);
     car.group.rotation.set(0.01, 0.7, -0.02);

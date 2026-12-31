@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { canvasTexture } from "./lab-art.ts";
+import { LooseMesh } from "./loose-mesh.ts";
 import { BOX_POSE_FLOATS, type BoxPlacement } from "./ragdoll-boxes.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
@@ -76,7 +77,7 @@ function tileTexturePerMetre(material: THREE.MeshStandardMaterial): void {
  * Poses are world coordinates, so the mesh stays at the world origin.
  */
 export class CardboardBoxes {
-  readonly mesh: THREE.InstancedMesh;
+  readonly mesh: LooseMesh;
   private sizes = new Float32Array(0);
   private readonly position = new THREE.Vector3();
   private readonly rotation = new THREE.Quaternion();
@@ -90,7 +91,7 @@ export class CardboardBoxes {
     const material = new THREE.MeshStandardMaterial({ map: canvasTexture(CARDBOARD_TEXTURE_PX, CARDBOARD_TEXTURE_PX, paintCardboard), roughness: 0.9 });
     tileTexturePerMetre(material);
     tagMaterial(material, MAT.CARDBOARD);
-    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), material, capacity);
+    this.mesh = new LooseMesh(new THREE.BoxGeometry(1, 1, 1), material, capacity);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.count = 0;
     // Boxes tumble anywhere in the pile's lanes; the unit cube's own bounding sphere would cull the whole pile at the origin.
