@@ -506,6 +506,7 @@ export const CITY_FIELDS: Readonly<Record<keyof CityState, Sent | typeof MADE | 
   signUntil: placeTable(INTS, (state) => state.signUntil, TICK, SIGN_SPOT_COUNT),
   litter: table(INTS, (state) => state.litter.ints, (at, { litter }) => (at < litter.binBase ? TICK : at < litter.pieceBase ? BIN : PIECE_RANGES[(at - litter.pieceBase) % PIECE_INTS]!)),
   dogs: table(INTS, (state) => state.dogs.ints, (at) => DOG_RANGES[at % DOG_INTS]!),
+  power: table(INTS, (state) => state.power.ints, () => TICK),
   rumors: table(INTS, (state) => state.rumors.ints, (at) => RUMOR_RANGES[at % RUMOR_INTS]!),
   events,
 
