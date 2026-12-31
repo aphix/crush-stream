@@ -41,6 +41,10 @@ class RepoCity {
   his = -1;
   isWatched = true;
   isInIt = false;
+  /** The police are after him. */
+  isChased = false;
+  /** Something holds the car on the cable where it is. */
+  isCaught = false;
   /** It stands in a space somebody keeps. */
   isKept = false;
   /** An officer sees her. */
@@ -78,6 +82,7 @@ class RepoCity {
       hasPaid: (owner) => this.paid.has(owner),
       playersCar: (isFit) => (this.his >= 0 && isFit(this.his) ? this.his : -1),
       isWatched: () => this.isWatched,
+      isChased: () => this.isChased,
       isKept: () => this.isKept,
       isDriven: () => this.isInIt,
       hookedPlayers: (car) => void this.told.push(`his ${car}`),
@@ -102,7 +107,7 @@ class RepoCity {
   }
 
   private pull(): void {
-    if (this.tied < 0 || this.repo.carIndex < 0) return;
+    if (this.tied < 0 || this.repo.carIndex < 0 || this.isCaught) return;
     const [truck, car] = [this.at(this.repo.carIndex), this.at(this.tied)];
     const dx = car.x - truck.x;
     const dz = car.z - truck.z;
@@ -313,5 +318,25 @@ describe("given Rita Repo's truck and residents' cars at the kerb", () => {
     city.repo["restsUntil"] = 0;
     expect(city.run(TOW_S, () => city.repo.ownerAtLot[next] === 5), "having paid she is let through with the next (s)").toBeLessThan(TOW_S);
     expect(city.told.filter((told) => told === "fined"), "fines").toHaveLength(1);
+  });
+
+  it("when something holds his car and it never comes, then he is told of it once, and it is given back as nobody's doing", () => {
+    const city = left();
+    city.isCaught = true;
+    expect(city.run(TOW_S, () => city.told.includes("back 0 dropped")), "how long till she gave up (s)").toBeLessThan(TOW_S);
+    expect(city.told.filter((told) => told === "his 0"), "told").toHaveLength(1);
+    expect(city.told).not.toContain("back 0 hook");
+  });
+
+  it("when the police are after him with it on the hook, or between two of her tries, then she lets go of it at once, and he has taken nothing from her", () => {
+    for (const isCaught of [false, true]) {
+      const city = left();
+      city.isCaught = isCaught;
+      const hangs = (): boolean => city.told.includes("his 0") && (!isCaught || !city.repo["hook"].isTied);
+      expect(city.run(TOW_S, hangs), "control: it has hung (s)").toBeLessThan(TOW_S);
+      city.isChased = true;
+      expect(city.run(1, () => city.told.includes("back 0 dropped")), "how long till it was free (s)").toBeLessThan(1);
+      expect(city.field.ties, "cables").toHaveLength(0);
+    }
   });
 });

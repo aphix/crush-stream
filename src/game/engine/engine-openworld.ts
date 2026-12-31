@@ -1534,7 +1534,9 @@ export class OpenWorldDirector {
     if (this.crowd === null || this.ports.isClient() || !this.crowdHosted || !this.ports.inOpenWorld()) return;
     this.seconds += dt;
     this.spendGrace(dt);
-    if (this.playersTows?.honks(dt) === true && this.traffic?.repo != null) this.crowd.raiseEvent(EVENT_KIND.horn, this.traffic.repo.carIndex);
+    // Between her two honks her truck may be gone: the log takes no car -1.
+    const herTruck = this.traffic?.repo?.carIndex ?? -1;
+    if (this.playersTows?.honks(dt) === true && herTruck >= 0) this.crowd.raiseEvent(EVENT_KIND.horn, herTruck);
     this.feedWalkers(this.crowd);
     this.keepBetween(this.crowd);
     this.tellPoles(this.crowd);
@@ -2845,6 +2847,7 @@ export class OpenWorldDirector {
       playersCar: (isFit) => this.playersTows?.pick(this.today(crowd), (car) => isFit(car) && this.traffic?.tow?.target !== car, isInKept) ?? -1,
       isKept: (x, z) => this.keeperAt(x, z) >= 0,
       isWatched: (car) => this.playersTows?.isWatched(car) === true,
+      isChased: (car) => this.playersTows?.isChased(car) === true,
       isDriven: (car) => this.ports.playersCars?.isDriven(car) === true,
       hookedPlayers: (car) => {
         this.playersTows?.hooked(this.today(crowd));

@@ -1,4 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { EVENT_KIND, EVENT_TRIPLE } from "../ai/civilians/civilian-constants.ts";
 import { REPO_LEG } from "../ai/openworld-traffic/repo-truck.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { LOT_SPOTS } from "../world/openworld/repo-lot.ts";
@@ -44,6 +45,8 @@ describe("given the real engine's city, the player on foot beside the car he lef
     rig.getOut();
     repo()["desk"].driver = () => world()["people"].towDriver();
     repo()["desk"].isWatched = () => true;
+    // Her truck comes out of the lot only unseen: he looks the other way.
+    rig.engine["view"]["angle"] = Math.PI;
     repo()["restsUntil"] = 0;
     until(() => repo().carIndex >= 0, 60);
     // Whomever she is out for, it is his car now.
@@ -91,5 +94,20 @@ describe("given the real engine's city, the player on foot beside the car he lef
     world()["repoWords"]!["isTold"] = false;
     rig.run(0.5);
     expect(said()).toContain("Rita Repo has it");
+  });
+
+  it("when the clock is moved between her two honks, so that her truck is gone, then no honk of no car is in the log: a guest would be refused the city", () => {
+    const horns = (): number[] => {
+      const log = world()["crowd"]!.eventLog();
+      return Array.from(log).filter((_, at) => at % EVENT_TRIPLE === 1 && log[at - 1] === EVENT_KIND.horn);
+    };
+    hooked();
+    until(() => horns().includes(repo().carIndex), 1);
+    world().setHour(MORNING + 3);
+    expect(repo().carIndex, "control: her truck").toBe(-1);
+    expect(world()["playersTows"]!["honksLeft"], "control: a honk is still to come").toBe(1);
+    rig.run(1);
+    expect(world()["playersTows"]!["honksLeft"], "its time has come").toBe(0);
+    expect(Math.min(...horns()), "the least number of a car that honked").toBeGreaterThanOrEqual(0);
   });
 });

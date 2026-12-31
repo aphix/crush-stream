@@ -94,6 +94,11 @@ export class PlayersTows {
     return actor >= 0 && this.watches(actor, car) && !this.street.isChased(actor, car);
   }
 
+  isChased(car: number): boolean {
+    const actor = this.driverOf(car);
+    return actor >= 0 && this.street.isChased(actor, car);
+  }
+
   hooked(day: number): void {
     this.lastDay = day;
     this.honksLeft = 2;

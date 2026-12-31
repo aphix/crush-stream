@@ -24,6 +24,8 @@ export type RepoDesk = HookDesk & {
   /** A player's car she may set out for now, -1 for none (`isFit`: nothing here speaks against it), and whether its player still watches. */
   playersCar(isFit: (car: number) => boolean): number;
   isWatched(car: number): boolean;
+  /** Whether the police are after the player whose car `car` is: he may need it. */
+  isChased(car: number): boolean;
   /** Whether (x, z) is in a space some resident keeps for himself: a player's car there is illegal however straight it stands. */
   isKept(x: number, z: number): boolean;
   /** Somebody is at the wheel of a player's car: to the traffic it is taken even while he is out of it. */
@@ -224,7 +226,9 @@ export class RepoTruck {
     if (!wasTied && this.hook.isTied) this.take(this.target);
     if (pull === PULL.slipped) {
       this.since = this.seconds;
-      if (this.hook.hasFailed(handle.index)) this.letGo(handle);
+      // Read before a failed try takes the cable off.
+      const end = this.endNow();
+      if (this.hook.hasFailed(handle.index)) this.letGo(handle, end);
     } else if (pull === PULL.holds) {
       this.hook.haul(handle.index);
       this.begin(REPO_LEG.hauls, false);
@@ -232,8 +236,9 @@ export class RepoTruck {
     }
   }
 
-  /** It is on the hook: whoever has it is without a car from now on, and its space is free. */
+  /** It is on the hook, for the first time: whoever has it is without a car from now on, and its space is free. */
   private take(id: number): void {
+    if (this.owner >= 0) return;
     const { residentSpot, taken } = this.context;
     if (this.isPlayers) {
       this.owner = A_PLAYER;
@@ -261,14 +266,19 @@ export class RepoTruck {
   }
 
   /** What hung on the hook stays where it is: its owner has a car again, wherever the garage puts it. */
-  private letGo(handle: DrivenCar): void {
-    if (this.owner === A_PLAYER) this.desk.gotBack(this.target, this.hook.isSlipped || this.desk.isDriven(this.target) ? REPO_ENDS.offTheHook : REPO_ENDS.dropped);
+  private letGo(handle: DrivenCar, end = this.endNow()): void {
+    if (this.owner === A_PLAYER) this.desk.gotBack(this.target, end);
     this.hook.leave(this.seconds + LEFT_FOR, true);
     this.hook.unhook(handle.index);
     this.hook.aim(-1);
     if (this.owner >= 0 && this.owner !== A_PLAYER) this.loseOne(this.owner);
     this.owner = -1;
     this.retire(handle);
+  }
+
+  /** How she loses a player's car if she does so now: he has taken it only if her cable is gone without her, or somebody sits in it. */
+  private endNow(): number {
+    return (this.hook.isTied && this.hook.isSlipped) || this.desk.isDriven(this.target) ? REPO_ENDS.offTheHook : REPO_ENDS.dropped;
   }
 
   private retire(handle: DrivenCar): void {
@@ -399,6 +409,7 @@ export class RepoTruck {
   private isStill(id: number): boolean {
     const { ports } = this.context;
     const car = ports.cars()[id]!;
+    if (this.isPlayers && this.desk.isChased(id)) return false;
     return !car.stored && !(this.isPlayers ? this.desk.isDriven(id) : ports.seated(id)) && !ports.ridden(id) && (this.hook.isTied || (this.isPlayers ? this.isFit(id) : this.isCrooked(id)));
   }
 }
