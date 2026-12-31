@@ -246,4 +246,52 @@ describe("the player on foot is a subject of the law", () => {
     expect(run.copDowns, "cops down").toHaveLength(1);
     expect(run.scene.takeCopStrikes(), "his throw").toHaveLength(1);
   });
+
+  /** A cop runs at two residents who fight at x = 0, another is on his beat beside the player at x = 100: the case the first is on. */
+  function onAFight() {
+    const run = harness([50, 96, 200]);
+    run.offences.x[1] = run.offences.x[2] = 0;
+    run.scene.setFoot(true, 100, 0, -1, 0, 0);
+    run.offences.startFight(1, 2);
+    runFor(run, 2);
+    const { cops } = run.scene.foot;
+    const theirs = cops.caseOf[0]!;
+    expect(theirs, "control: a case").toBeGreaterThanOrEqual(0);
+    return { run, cops, theirs };
+  }
+
+  // Mike, 2026-12-31: the cop he had hooked strained at the rope toward somebody else.
+  it("when he hooks or hits a cop who runs after somebody else, then that cop comes for him, and the case he left has another", () => {
+    const attacks: Record<string, (run: ReturnType<typeof harness>, cop: number) => boolean> = {
+      hook: (run, cop) => run.scene.hookCop(cop, run.now),
+      blow: (run, cop) => run.scene.punchCop(run.scene.copPoses.x[cop]! - 1, 0, run.scene.copPoses.z[cop]!, 1, 0, run.now),
+    };
+    for (const [name, attack] of Object.entries(attacks)) {
+      const { run, cops, theirs } = onAFight();
+      const cop = cops.caseOf.indexOf(theirs);
+      const x = run.scene.copPoses.x[cop]!;
+      expect(attack(run, cop), `${name}: it lands`).toBe(true);
+      const his = run.scene.foot.players[0]!.openCase;
+      expect(his, `${name}: they are after him`).toBeGreaterThanOrEqual(0);
+      expect(cops.caseOf[cop], `${name}: the cop is on his case`).toBe(his);
+      runFor(run, 1);
+      const left = [...cops.caseOf].flatMap((of, other) => (of === theirs ? [other] : []));
+      expect(left.length, `${name}: cops still on the fight`).toBeGreaterThan(0);
+      expect(left, `${name}: without the one he attacked`).not.toContain(cop);
+      expect(cops.aimX[cop], `${name}: he runs at the player, at 100, from ${x.toFixed(0)}`).toBeGreaterThan(90);
+    }
+  });
+
+  it("when he hooks a third cop with two after him already, then the third comes too and the farthest of the two is on his beat again", () => {
+    const run = harness([30, 60, 100, 48]);
+    run.scene.setFoot(true, 50, 0, 1, 0, 0);
+    runFor(run, LAW_SETTLES_SECONDS);
+    const { cops } = run.scene.foot;
+    for (const cop of [2, 0]) expect(run.scene.hookCop(cop, run.now), `cop ${cop}`).toBe(true);
+    const his = run.scene.foot.players[0]!.openCase;
+    expect([0, 1, 2].map((cop) => cops.caseOf[cop] === his), "after the first two").toEqual([true, false, true]);
+    run.scene.hookCop(1, run.now);
+    expect([0, 1, 2].map((cop) => cops.caseOf[cop] === his), "after the third").toEqual([true, true, false]);
+    expect(cops.isFree(2), "the farthest one is free").toBe(true);
+  });
 });

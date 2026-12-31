@@ -1,7 +1,7 @@
 import { detAtan2 } from "../../kernel/physics-core.js";
 import { tickAt } from "../civilians/civilian-clock.ts";
 import { CASE_KIND, SUBJECT_MODE } from "./case-table.ts";
-import { CAR_COP, COPS_PER_CASE, FACE_GAP, FOOT_HOLD_SPEED, HOLD_HEIGHT, STAND_OFF } from "./crime-constants.ts";
+import { CAR_COP, COPS_PER_CASE, FACE_GAP, FOOT_COPS_PER_CASE, FOOT_HOLD_SPEED, HOLD_HEIGHT, STAND_OFF } from "./crime-constants.ts";
 import { CHASE_STEP, DEED, RUNG, WHY } from "./chase-ladder.ts";
 import { RoofCustody } from "./roof-custody.ts";
 import { COP_MODE } from "./foot-cops.ts";
@@ -153,10 +153,10 @@ export class PlayerLaw {
     if (this.caseIndex < 0) this.open(seconds, this.law.cops.nearestFree(body.x, body.z), CHASE_STEP.alone);
   }
 
-  /** He put somebody down or hit a cop, or he has fired (`why`): the cops come for him. */
-  fightKnown(seconds: number, why: number): void {
+  /** He put somebody down or attacked cop `cop` (-1: no cop), or he has fired (`why`): the cops come for him, that one first, whatever he was about. */
+  fightKnown(seconds: number, why: number, cop = -1): void {
     this.struckAt = seconds;
-    this.comeForHim(seconds, why);
+    this.comeForHim(seconds, why, cop);
   }
 
   /** A fight somebody turned on him for has been seen or reported: his too only if he has struck. Whoever is walked into and lets fly has nobody but herself to blame. */
@@ -165,12 +165,14 @@ export class PlayerLaw {
   }
 
   /** The cops come for him, two and a car; after him already, they come on harder (`DEED`). */
-  private comeForHim(seconds: number, why: number): void {
+  private comeForHim(seconds: number, why: number, cop = -1): void {
     const { body } = this;
+    const { cops } = this.law;
     if (!this.law.authority || this.arrested) return;
     this.law.ladder.blame(RUNG.player + this.actor, why);
     this.law.ladder.add(RUNG.player + this.actor, DEED.blow);
-    if (body.present && this.caseIndex < 0) this.open(seconds, this.law.cops.nearestFree(body.x, body.z), CHASE_STEP.backup);
+    if (this.caseIndex >= 0) this.enlist(cop);
+    else if (body.present) this.open(seconds, cops.canTurn(cop) ? cop : cops.nearestFree(body.x, body.z), CHASE_STEP.backup);
   }
 
   /** One grid step of his chase `caseIndex`: the cops aim where he is and the hold runs while one stands beside him and he is slow; it ends in his arrest, his escape or his getting into a car (the cars are after him then). In custody: the cop's lead of him. */
@@ -347,7 +349,7 @@ export class PlayerLaw {
   /** The host's word that the cops are after him, cop `cop` first (-1: none yet, which this peer's own calling fills as the host's does): the same chase opens here, from where he stands on this machine. */
   hearChase(cop: number, seconds: number): void {
     if (!this.body.present || this.caseIndex >= 0) return;
-    this.open(seconds, this.law.cops.isFree(cop) ? cop : -1, CHASE_STEP.alone);
+    this.open(seconds, this.law.cops.canTurn(cop) ? cop : -1, CHASE_STEP.alone);
   }
 
   /** The host's word that cop `cop` has him in custody: the same arrest starts here, the chase opened first when this peer has none. */
@@ -368,19 +370,33 @@ export class PlayerLaw {
     if (holder >= 0) this.arrest(this.caseIndex, table.slotOf(this.caseIndex, 0), holder, seconds);
   }
 
-  /** Whether cop `cop` is, or has just been made, one of the cops of his chase. */
+  /** Whether cop `cop` is, or has just been made, one of the cops of his chase: he leaves the case he was on for it. */
   private enlist(cop: number): boolean {
-    const { table, cops } = this.law;
+    const { cops } = this.law;
     if (cop < 0 || !cops.onStreet(cop)) return false;
     if (cops.caseOf[cop] === this.caseIndex) return true;
-    if (!cops.isFree(cop)) return false;
-    for (let index = 0; index < COPS_PER_CASE - 1; index++) {
-      if (table.copAt(this.caseIndex, index) >= 0) continue;
-      cops.assign(cop, this.caseIndex);
-      table.setCop(this.caseIndex, index, cop);
-      return true;
+    const index = cops.canTurn(cop) ? this.placeFor(cop) : -1;
+    if (index < 0) return false;
+    this.law.sendTo(cop, this.caseIndex, index);
+    return true;
+  }
+
+  /** The place on his chase cop `cop` can have: a free one, else that of the cop farthest from him with free hands; -1 for none. */
+  private placeFor(cop: number): number {
+    if (cop === CAR_COP) return COPS_PER_CASE - 1;
+    const { table, cops } = this.law;
+    const { body, hold } = this;
+    let farthest = -1;
+    let farthestGap = -1;
+    for (let index = 0; index < FOOT_COPS_PER_CASE; index++) {
+      const other = table.copAt(this.caseIndex, index);
+      if (other < 0) return index;
+      const gap = cops.gapTo(other, body.x, body.z);
+      if (gap <= farthestGap || !cops.canTurn(other) || other === hold.hands[0] || other === hold.hands[1]) continue;
+      farthestGap = gap;
+      farthest = index;
     }
-    return false;
+    return farthest;
   }
 
   /** Held the whole hold by cop `cop`: he leads the player to a patrol car and the station as he leads a suspect, and the engine hears it. */
@@ -499,17 +515,14 @@ export class PlayerLaw {
   private open(seconds: number, cop: number, step: number): boolean {
     const caseIndex = this.law.beginCase(CASE_KIND.player, tickAt(seconds));
     if (caseIndex < 0) return false;
-    const { table, cops } = this.law;
+    const { table } = this.law;
     const slot = table.slotOf(caseIndex, 0);
     table.setActor(caseIndex, this.actor);
     table.spotX[slot] = this.street.x;
     table.spotZ[slot] = this.street.z;
     this.caseIndex = caseIndex;
     this.law.ladder.open(RUNG.player + this.actor, step);
-    if (cop >= 0) {
-      cops.assign(cop, caseIndex);
-      table.setCop(caseIndex, 0, cop);
-    }
+    if (cop >= 0) this.law.sendTo(cop, caseIndex, cop === CAR_COP ? COPS_PER_CASE - 1 : 0);
     this.law.raiseFootChased(this.actor, cop, seconds);
     return true;
   }
