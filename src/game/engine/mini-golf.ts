@@ -1,6 +1,8 @@
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { hypot2 } from "../kernel/physics-core.js";
+import { EFFECT } from "../present/effect-synth.ts";
 import type { Roof } from "../world/openworld/openworld-roofs.ts";
+import type { CitySounds } from "./engine-audio-effects.ts";
 import { FELT_HEIGHT, HOLES, isGateShut, type Patch, WINDMILL } from "../world/openworld/roof-range.ts";
 
 /** The hardest putt (m/s). */
@@ -10,6 +12,9 @@ export const PUTT_FASTEST = 5;
 const RADIUS = 0.025;
 const FELT_DRAG = 1.15;
 const BOARD_BOUNCE = 0.72;
+/** The hardest putt sounds this strong (0 to 1) on the putter and on a board; one that touches a board slower than this (m/s) is not heard. */
+const PUTT_LOUD = 0.5;
+const SILENT = 0.15;
 /** It drops into a cup whose middle it passes this near (m), no faster than this (m/s). */
 const CUP = { reach: 0.075, speed: 1.7 } as const;
 /** He plays a ball this near (m) to his feet, which are this near (m) to the roof's height. */
@@ -28,6 +33,7 @@ const MILL_HOLE = 1;
 /** This machine's player's round of mini golf: one ball on one hole at a time. It is played in the roof's own frame (`x` along the street, `back` from its edge), and nobody else in a room sees it. */
 export class MiniGolf {
   private readonly roof: Roof;
+  private readonly sounds: CitySounds | undefined;
   /** The hole his ball is on (-1: on none), the strokes so far, where it is and how it rolls. */
   private hole = -1;
   private strokes = 0;
@@ -44,8 +50,15 @@ export class MiniGolf {
   /** What his last hole took, while it shows. */
   score: string | null = null;
 
-  constructor(roof: Roof) {
+  constructor(roof: Roof, sounds?: CitySounds) {
     this.roof = roof;
+    this.sounds = sounds;
+  }
+
+  /** His ball is heard where it is: one-shot `kind` at `strength`. */
+  private sound(kind: number, strength: number): void {
+    this.spotOf(this.hole);
+    this.sounds?.cityEffect(kind, strength, this.spot.x, this.roof.top + FELT_HEIGHT, this.spot.z);
   }
 
   private get rolls(): boolean {
@@ -114,6 +127,7 @@ export class MiniGolf {
     // Out over the street is less `back`, and across the roof runs against `x` (`spotOf`).
     this.vx = -speed * (dirX * sin + dirZ * cos);
     this.vBack = -speed * (dirX * cos - dirZ * sin);
+    this.sound(EFFECT.tock, (PUTT_LOUD * speed) / PUTT_FASTEST);
   }
 
   /** Once a frame: the ball rolls on to crowd second `seconds`. */
@@ -154,15 +168,22 @@ export class MiniGolf {
     if (least === left || least === right) {
       const side = least === left ? -1 : 1;
       this.x += side * least;
-      if (this.vx * side < 0) this.vx *= -BOARD_BOUNCE;
+      if (this.vx * side < 0) this.vx *= -this.knocks(Math.abs(this.vx));
     } else {
       const side = least === near ? -1 : 1;
       this.back += side * least;
-      if (this.vBack * side < 0) this.vBack *= -BOARD_BOUNCE;
+      if (this.vBack * side < 0) this.vBack *= -this.knocks(Math.abs(this.vBack));
     }
   }
 
+  /** It meets a board at `speed` m/s, and is heard to; how much of that it keeps. */
+  private knocks(speed: number): number {
+    if (speed > SILENT) this.sound(EFFECT.tock, (PUTT_LOUD * speed) / PUTT_FASTEST);
+    return BOARD_BOUNCE;
+  }
+
   private drop(): void {
+    this.sound(EFFECT.cup, 1);
     this.score = this.strokes === 1 ? "hole in one!" : `in with ${this.strokes} strokes`;
     this.scoreLeft = SCORE_SECONDS;
     this.hole = -1;

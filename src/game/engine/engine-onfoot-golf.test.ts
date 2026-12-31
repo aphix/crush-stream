@@ -5,11 +5,13 @@ import { NEWS } from "../ai/civilians/civilian-constants.ts";
 import { ownerPlayer } from "../ai/civilians/dog-table.ts";
 import { hypot3 } from "../kernel/physics-core.js";
 import { driverLook } from "../present/driver-look.ts";
+import { EFFECT } from "../present/effect-synth.ts";
 import { HELD } from "../world/openworld/held-items.ts";
 import { roofPoint } from "../world/openworld/openworld-roofs.ts";
 import { HOLES, TEES } from "../world/openworld/roof-range.ts";
 import { blankPad, PAD_BUTTON } from "../vehicle/gamepad.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
+import { HEAD_GRACE_SECONDS } from "./engine-openworld-grace.ts";
 import type { OpenWorldGolf } from "./openworld-golf.ts";
 
 const LINK = "#scene=openworld&seed=beef";
@@ -80,6 +82,39 @@ describe("given the real engine in the open world, its player up at the driving 
     const strong = swing(1.05);
     expect(weak, "a short hold (m/s)").toBeGreaterThan(10);
     expect(strong, "nearly the longest (m/s)").toBeGreaterThan(weak + 12);
+  });
+
+  /** The one-shots heard while `act` runs, one after the other. */
+  function heardWhile(act: () => void): { kind: number; strength: number }[] {
+    const ear = vi.spyOn(rig.engine["audioEffects"], "cityEffect").mockImplementation(() => {});
+    try {
+      act();
+      return ear.mock.calls.map(([kind, strength]) => ({ kind, strength })).filter(({ kind }) => kind === EFFECT.whoosh || kind === EFFECT.clubStrike || kind === EFFECT.smack);
+    } finally {
+      ear.mockRestore();
+    }
+  }
+
+  it("when he drives a ball, then his club is heard and then the strike, the louder the harder; swung away from the balls it is heard alone", () => {
+    onMat();
+    rig.engine["openWorld"]["golf"]!.frame = () => {};
+    try {
+      const weak = heardWhile(() => swing(0.4));
+      rig.run(2);
+      const strong = heardWhile(() => swing(1.05));
+      expect(weak.map(({ kind }) => kind).join(), "a drive").toBe(`${EFFECT.whoosh},${EFFECT.clubStrike}`);
+      expect(strong[1]!.strength, "a hard one").toBeGreaterThan(1.3 * weak[1]!.strength);
+      standAt(golf().bag.x, golf().tees[1]!, golf().bag.z + 2, HELD.golfClub);
+      expect(heardWhile(() => swing(0.1)).map(({ kind }) => kind).join(), "at nothing").toBe(`${EFFECT.whoosh}`);
+    } finally {
+      Reflect.deleteProperty(rig.engine["openWorld"]["golf"]!, "frame");
+    }
+  });
+
+  it("when a golfer's ball meets his head, then the smack is heard", () => {
+    onMat();
+    const ports = golf()["heads"]!["ports"];
+    expect(heardWhile(() => ports.struck(rig.engine["ownCar"](), 0, 1, 2, 3, 1, 0)).map(({ kind }) => kind).join()).toBe(`${EFFECT.smack}`);
   });
 
   it("when he stands at the ball, then the club's head is down by the mat, it goes back as he winds up, and away from the ball he has it on his shoulder", () => {
@@ -161,7 +196,7 @@ describe("given the real engine in the open world, its player up at the driving 
     standAt(5, 0, 12, HELD.none);
     const { tees } = golf();
     const heads = golf()["heads"]!;
-    rig.engine["openWorld"]["grace"]["left"].fill(0);
+    rig.engine["openWorld"]["grace"].pass(HEAD_GRACE_SECONDS);
     const aim = new Float64Array(3);
     expect(heads.find(0, tees[0]!, tees[1]!, tees[2]!, NaN, aim), "control: a golfer sees him").toBe(true);
     heads.meet(Object.assign(new LookRay(), { eyeX: aim[0]!, eyeY: aim[1]!, eyeZ: aim[2]! - 0.5, dirX: 0, dirY: 0, dirZ: 1 }), 1, 7);

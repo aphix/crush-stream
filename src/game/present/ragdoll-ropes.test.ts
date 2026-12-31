@@ -104,6 +104,38 @@ describe("given a dummy tied by a rope to a world point 30 m off", () => {
   });
 });
 
+describe("given a dummy flying at 15 m/s past a high point 40 m off that a rope ties him to", () => {
+  const HIGH = new THREE.Vector3(0, 20, 40);
+
+  it("when the winch reels him in, then he comes at the winch's pace, circles the point no faster than a fairground ride, and the air slows him", async () => {
+    const sys = await flatSystem();
+    sys.place(new THREE.Vector3(0, 9, 0), new THREE.Quaternion(), new THREE.Vector3(15, 2, 0), NONE, 60, 0);
+    sys.update(FRAME, [], true, false, null);
+    sys.ropeAttach(0, doll(0, [0, 9, 0]), point(HIGH.x, HIGH.y, HIGH.z));
+    sys.ropeReel(true);
+    const torso = sys["dolls"][0]!.bodies[0]!;
+    let toward = 0;
+    let round = 0;
+    let atLast = 0;
+    for (let f = 0; f < 8 * FRAME_HZ; f++) {
+      sys.update(FRAME, [], true, false, null);
+      const at = torso.translation();
+      const { x, y, z } = torso.linvel();
+      const speed = new THREE.Vector3(x, y, z);
+      const along = new THREE.Vector3(at.x, at.y, at.z).sub(HIGH).normalize();
+      toward = Math.max(toward, Math.abs(speed.dot(along)));
+      atLast = speed.addScaledVector(along, -speed.dot(along)).length();
+      round = Math.max(round, atLast);
+    }
+    const { length } = record(sys);
+    sys.dispose();
+    expect(length, "control: he was reeled all the way in (m)").toBeCloseTo(WINCH_MIN_LENGTH, 1);
+    expect(toward, "his most speed toward the point (m/s)").toBeLessThan(35);
+    expect(round, "his most speed round it (m/s)").toBeLessThan(28);
+    expect(atLast, "his speed round it after 8 s (m/s)").toBeLessThan(12);
+  });
+});
+
 describe("given a dummy tied by a rope that is about to leave", () => {
   const afterwards = async (cut: () => void, sys: RagdollSystem): Promise<void> => {
     cut();

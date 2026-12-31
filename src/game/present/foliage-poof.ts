@@ -7,6 +7,7 @@ import { PREFAB } from "../world/constants.ts";
 import type { Placed } from "../world/placements.ts";
 import { SCENERY_ASSETS } from "../world/scenery-assets/index.ts";
 import { uploadRange } from "../vehicle/buffer-store.ts";
+import { LooseMesh } from "./loose-mesh.ts";
 import { painted } from "./prefab-pieces.ts";
 import { assetLeafTint, foliageTint } from "./prefabs-foliage.ts";
 import type { PropTumble } from "./prop-tumble.ts";
@@ -152,7 +153,7 @@ export class FoliagePoof {
     for (let m = 0; m < n; m++) this.items[fill[home[m]!]!++] = m;
 
     const quad = new THREE.PlaneGeometry(1, 1);
-    this.leaves = new THREE.InstancedMesh(painted([[quad, 0xffffff, MAT.CONIFER_FOLIAGE], [quad.clone().rotateY(Math.PI), 0xffffff, MAT.CONIFER_FOLIAGE]]), material, POOL);
+    this.leaves = new LooseMesh(painted([[quad, 0xffffff, MAT.CONIFER_FOLIAGE], [quad.clone().rotateY(Math.PI), 0xffffff, MAT.CONIFER_FOLIAGE]]), material, POOL);
     this.leaves.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.leaves.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(POOL * 3), 3).setUsage(THREE.DynamicDrawUsage);
     this.leaves.count = 0;
