@@ -10,7 +10,7 @@ export function isGear(kind: number): boolean {
 }
 
 /** The city's own vehicles, as `LitterTable.ints` starts with them: the crowd tick each is out of service until. */
-export const SERVICE = { bus: 0, truck: 1, sweeper: 2 } as const;
+export const SERVICE = { bus: 0, truck: 1, sweeper: 2, iceCream: 3 } as const;
 export const SERVICE_COUNT = Object.keys(SERVICE).length;
 
 /** Most pieces lying in the city at once: one more, and the oldest goes. Tuned by feel: a street has a few, not a carpet. */

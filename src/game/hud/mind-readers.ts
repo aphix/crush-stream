@@ -40,6 +40,7 @@ import { isDogWaiting } from "../ai/civilians/society-dog-walks.ts";
 import { radioRole } from "../ai/civilians/feed-signs.ts";
 import { isMourning } from "../ai/civilians/society-family.ts";
 import { shiftStartOf } from "../ai/civilians/society-hours.ts";
+import { goesForIceCream } from "../ai/civilians/ice-cream-line.ts";
 import { isOnWhim, optionName, optionText } from "../ai/civilians/society-ideas.ts";
 import { showWords, sideOf } from "../ai/civilians/society-radio.ts";
 import { INTERACTIONS } from "../ai/civilians/society-table.ts";
@@ -132,7 +133,7 @@ function doingText(subject: Subject): string {
   const { state, poses, resident, tick } = subject;
   const said = activityLine(poses.activity[resident]!);
   if (said !== null) return said;
-  if (tick >= intAt(state, resident, RESIDENT_INT.driveLeaveTick) && tick < intAt(state, resident, RESIDENT_INT.driveParkTick)) return "driving";
+  if (tick >= intAt(state, resident, RESIDENT_INT.driveLeaveTick) && tick < intAt(state, resident, RESIDENT_INT.driveParkTick)) return goesForIceCream(state, resident) ? "waiting in line" : "driving";
   return poses.speed[resident]! > 0 ? "walking" : "standing around";
 }
 

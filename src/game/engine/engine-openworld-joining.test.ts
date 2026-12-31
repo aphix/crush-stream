@@ -199,7 +199,7 @@ describe("given a room whose host's city is a game day old, some of its people r
   // mutation: sed -i '/^    this.serviceCars.tellAgain(this.crowd);/d' src/game/engine/engine-openworld.ts
   it("when the log no longer says which cars are the bus, the trash truck, the sweeper and the tow truck, then a guest who joins knows each of them", async () => {
     const services = host.director["serviceCars"];
-    for (const [service, car] of [[SERVICE.bus, 5], [SERVICE.truck, 6], [SERVICE.sweeper, 7], [TOW_CAR, 8]] as const) services.tell(host.city, service, car);
+    for (const [service, car] of [[SERVICE.bus, 5], [SERVICE.truck, 6], [SERVICE.sweeper, 7], [SERVICE.iceCream, 9], [TOW_CAR, 8]] as const) services.tell(host.city, service, car);
     fillTheLog();
     const guest = room.add("Zed", 5);
     guest.net.join("R", "bc");
@@ -207,7 +207,7 @@ describe("given a room whose host's city is a game day old, some of its people r
     expect(await room.comesThrough(() => hasGot(guest)), "control: the city came").toBe(true);
     room.step(NET_HZ);
     const known = guest.director["serviceCars"].carOf;
-    expect([known[SERVICE.bus], known[SERVICE.truck], known[SERVICE.sweeper], known[TOW_CAR]]).toEqual([5, 6, 7, 8]);
+    expect([known[SERVICE.bus], known[SERVICE.truck], known[SERVICE.sweeper], known[SERVICE.iceCream], known[TOW_CAR]]).toEqual([5, 6, 7, 9, 8]);
   });
 
   // mutation: sed -i 's/^const CITY_WAIT_SECONDS = 4;/const CITY_WAIT_SECONDS = 1e9;/' src/game/engine/engine-openworld-joining.ts

@@ -2,7 +2,7 @@ import { detAtan2, hypot2 } from "../../kernel/physics-core.js";
 import { HEADING_DX, HEADING_DZ, rightX, rightZ } from "../../world/openworld/openworld-roads.ts";
 import { serviceKerbs } from "../../world/openworld/openworld-transit.ts";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
-import { busLine, sweeperRounds, truckRound, type BusLine, type ServiceRound, type SweeperRound } from "../openworld-traffic/service-timetable.ts";
+import { busLine, iceCreamRounds, sweeperRounds, truckRound, type BusLine, type ServiceRound, type SweeperRound } from "../openworld-traffic/service-timetable.ts";
 import { CYCLE_SECONDS } from "../openworld-traffic/traffic-lights.ts";
 import { DAYS_PER_WEEK, DECISION_HZ, HOURS_PER_GAME_DAY, MINUTES_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { clamp } from "../../kernel/scalar.ts";
@@ -25,8 +25,11 @@ type ServiceStop = { readonly x: number; readonly z: number; readonly dirX: numb
 /** A round of the rubbish truck: per stop, the bins its collector walks to there, in that order (indices into `OpenWorldMap.bins`), and per bin the second of the round it is tipped (-1: not on this round). */
 type TruckRound = ServiceRound & { readonly stops: readonly ServiceStop[]; readonly bins: readonly (readonly number[])[]; readonly tipped: Float64Array };
 
-/** The bus, the rubbish truck and the street sweeper (`sweeps`; none where one car is all the services') as the brain knows them: a pure function of the layout, the same in the worker and on every peer. */
-export type CityTransit = { readonly bus: BusLine; readonly stops: readonly ServiceStop[]; readonly rounds: readonly TruckRound[]; readonly sweeps: readonly SweeperRound[]; readonly shared: boolean };
+/** A round of the ice cream truck, and the stops people come to. */
+type IceCreamRound = ServiceRound & { readonly stops: readonly ServiceStop[] };
+
+/** The bus, the rubbish truck, the street sweeper and the ice cream truck (`sweeps`, `iceCream`; none where one car is all the services') as the brain knows them: a pure function of the layout, the same in the worker and on every peer. */
+export type CityTransit = { readonly bus: BusLine; readonly stops: readonly ServiceStop[]; readonly rounds: readonly TruckRound[]; readonly sweeps: readonly SweeperRound[]; readonly iceCream: readonly IceCreamRound[]; readonly shared: boolean };
 
 /** When a service sets out (game hour) and for which of its rounds, by the weekday it sets out on (Monday first). */
 type RoundPlan = { readonly hour: number; readonly ofWeekday: readonly (readonly number[])[] };
@@ -70,8 +73,8 @@ function readRound(rounds: readonly ServiceRound[], plan: RoundPlan, startHour: 
   return false;
 }
 
-/** What says when a service runs: the city's services, its clock and its outages (`CityState` is one). */
-export type ServiceCity = { readonly transit: CityTransit | null; readonly startHour: number; readonly startWeekday: number; readonly litter: { readonly ints: Int32Array } };
+/** What says when a service runs: the city's services, its clock, its weather (the host's pick) and its outages (`CityState` is one). */
+export type ServiceCity = { readonly transit: CityTransit | null; readonly seed: number; readonly weather: number; readonly startHour: number; readonly startWeekday: number; readonly litter: { readonly ints: Int32Array } };
 
 /** What lies this near (m) the sweeper's way goes into its mouth. */
 export const SWEEP_REACH = 4;
@@ -221,6 +224,7 @@ export function buildCityTransit(map: OpenWorldMap, residents: number): CityTran
     bus: busLine(),
     stops: kerbs.bus.map((spot) => stopAt(map, spot)),
     sweeps: residents <= SHARED_RESIDENTS ? [] : sweeperRounds(),
+    iceCream: residents <= SHARED_RESIDENTS ? [] : iceCreamRounds().map((round) => ({ ...round, stops: round.spots.map((spot) => stopAt(map, spot)) })),
     rounds: rounds.map((stops) => {
       const walked = stops.map(({ stop, bins }) => walkBins(at, stop, bins));
       const timed = truckRound(stops.map(({ spot }) => spot), (index) => walked[index]!.seconds);
