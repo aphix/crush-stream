@@ -87,7 +87,7 @@ function MapPlace({ plan, marker, picked, named, onPoint, onPick }: { plan: City
         type="button"
         aria-label={`${marker.name}: ${marker.note}`}
         aria-pressed={picked}
-        className={cn("block rounded-full pointer-coarse:p-2", marker.open || picked || named ? undefined : "opacity-45")}
+        className={cn("block rounded-full pointer-coarse:p-1", marker.open || picked || named ? undefined : "opacity-45")}
         onPointerEnter={() => onPoint(marker.id)}
         onPointerLeave={() => onPoint(null)}
         onClick={() => onPick(marker.id)}
@@ -178,10 +178,11 @@ export function CityFullMap({ city, engine }: MapProps) {
             <MapPlace key={marker.id} plan={city.plan} marker={marker} picked={marker.id === city.selected} named={marker.id === named} onPoint={setPointed} onPick={pick} />
           ))}
           <Players players={city.players} arrows={arrows} />
-          <Button variant="ghost" className="absolute right-1 top-1 z-40 size-11 bg-surface/80 px-0" aria-label="Close the map" onClick={close}>
-            <X />
-          </Button>
         </div>
+        {/* In the sheet's corner, not the map's: on a phone it would lie on the place in the town's corner. */}
+        <Button variant="ghost" className="absolute right-0 top-0 z-40 size-11 px-0" aria-label="Close the map" onClick={close}>
+          <X />
+        </Button>
       </section>
     </div>
   );

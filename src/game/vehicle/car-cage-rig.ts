@@ -515,6 +515,30 @@ export function centreInto(car: Pick<DeformableCar, "deform" | "frame" | "group"
   return out;
 }
 
+const _centroid = new THREE.Vector3();
+/** The inverse inertia per unit mass, about its own axes, of the body `centreInto` gives the centre of: a wreck's yaw by where its masses stand now, the rest the frame's. Into `out`, for the same readers. */
+export function inverseInto(car: Pick<DeformableCar, "deform" | "frame">, out: THREE.Vector3): THREE.Vector3 {
+  out.copy(car.frame.invI);
+  if (!car.deform.massActive) return out;
+  if (car.deform.frozenReady) return out.copy(car.deform.frozenInvI);
+  const m = massCentroid(car, _centroid);
+  return m < 1e-8 ? out : inverseAbout(car, m, _centroid, out);
+}
+
+/** The same for a wreck's moving masses, `m` in all, about their centroid `centre`. */
+export function inverseAbout(car: Pick<DeformableCar, "deform" | "frame">, m: number, centre: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+  out.copy(car.frame.invI);
+  let inertia = 0;
+  for (const n of car.deform.masses) {
+    if (!n.dynamic) continue;
+    const dx = n.local.x - centre.x;
+    const dz = n.local.z - centre.z;
+    inertia += n.mass * (dx * dx + dz * dz);
+  }
+  if (inertia > 1e-9) out.y = m / inertia;
+  return out;
+}
+
 /** The highest (`high`) or lowest node of a cage field (m), the nodes with no height skipped. */
 function extent(field: Float32Array, high: boolean): number {
   let best = high ? -Infinity : Infinity;
