@@ -337,6 +337,8 @@ export class CarProxies {
     const c = this.panes[s];
     if (c) {
       c.setEnabled(true);
+      // The car may have been out of the world meanwhile, which took the slab's groups (`disable`).
+      c.setCollisionGroups(carGroups(i));
     } else {
       if (this.paneFlat[s] === 1) return false;
       const R = this.R!;

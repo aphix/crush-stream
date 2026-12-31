@@ -8,6 +8,9 @@ import { loadedRagdolls } from "./ragdoll-throws.test-util.ts";
 import { BOX_FLOATS } from "./ragdoll-proxy.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 
+/** A height (m) through a sedan's side windows. */
+const WINDOW_Y = 1.2;
+
 /**
  * docs/UNIFIED_CONTACT.md stage 3: the dummies' world sees each car as its drawn body (its proxies "fed from the cage"). A
  * dummy lies 3 m from the car so that the car's proxies are in the world; a ray fired down at the world point of each drawn
@@ -120,6 +123,27 @@ for (const b of BODIES.filter((body) => body.style === "pickup" || body.style ==
     });
   });
 }
+
+describe("given a dummy lying 3 m from an untouched sedan", () => {
+  it("when the car goes out of the dummies' world and comes back into it, then its side window stops a ball where it did at first", async () => {
+    const car = carInState("untouched", "sedan", "sedan");
+    const ragdolls = await loadedRagdolls();
+    ragdolls.update(FRAME, [], true, true, null);
+    ragdolls["spawn"]({ car: 3, p: new THREE.Vector3(3, 1.2, 0), q: new THREE.Quaternion(), v: new THREE.Vector3(), w: new THREE.Vector3(), age: 0, cop: false, rides: true });
+    /** How far (m) a ball goes level at the door's window from 3 m out. */
+    const goes = (): number => {
+      for (let f = 0; f < 3; f++) ragdolls.update(FRAME, [car], true, true, null);
+      const { x, z } = car.group.position;
+      return ragdolls.sightClear(x + 3, WINDOW_Y, z - 0.3, -1, 0, 0, 3, 0.02);
+    };
+    const first = goes();
+    for (const pane of ragdolls["proxies"]["panes"]) pane?.setEnabled(false);
+    expect(goes(), "control: it is the window that stops it, not the body under it").toBeGreaterThan(first + 0.01);
+    for (let f = 0; f < 3; f++) ragdolls.update(FRAME, [], true, true, null);
+    expect(ragdolls["proxies"].on[0], "control: the car is out of their world").toBe(0);
+    expect(goes(), "back (m)").toBeCloseTo(first, 4);
+  });
+});
 
 describe("given a dummy lying 3 m from a sedan whose cage refits every frame", () => {
   it("when a collision shape of the car, turned and off the origin, is refitted to a tilted box, then it stands at that box's place and turn in the world at once, before any step", async () => {
