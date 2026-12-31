@@ -120,7 +120,7 @@ export const INTERACTIONS: readonly InteractionRow[] = [
   { name: "food out of the trash", purpose: PURPOSE.binFood, jobs: JOB.homeless, traits: 0, moods: ANY_MOOD, from: FROM.anywhere, hours: [7, 23], need: NEED.food, needLevel: 0.75, strength: 0.7, target: TARGET.bin, dwell: [4, 8], lean: [TRAIT.discipline, -0.3] },
   { name: "food from a shop without paying", purpose: PURPOSE.shoplift, jobs: JOB.homeless, traits: 0, moods: ANY_MOOD, from: FROM.anywhere, hours: [8, 21], need: NEED.food, needLevel: 0.75, strength: 1.2, target: TARGET.shopWithStaff, dwell: [8, 14], lean: [TRAIT.discipline, -0.8] },
   // Blackout
-  { name: "out on the stoop while the lights are out", purpose: PURPOSE.stoopSit, jobs: JOB.adult, traits: 0, moods: ANY_MOOD, from: FROM.home, hours: [7, 2], need: -1, needLevel: 0, strength: 3, target: TARGET.darkStoop, dwell: [20, 60], lean: [TRAIT.sociability, 0.6] },
+  { name: "out on the stoop while the lights are out", purpose: PURPOSE.stoopSit, jobs: JOB.adult, traits: 0, moods: ANY_MOOD, from: FROM.anywhere, hours: [7, 2], need: -1, needLevel: 0, strength: 3, target: TARGET.darkStoop, dwell: [20, 60], lean: [TRAIT.sociability, 0.6] },
 ];
 
 function intAt(state: CityState, resident: number, field: number): number {
@@ -285,6 +285,33 @@ function stoopSitter(state: CityState, resident: number, current: number, tick: 
   return victim === -1 ? NO_PLACE : intAt(state, victim, RESIDENT_INT.place);
 }
 
+/** Where somebody caught in a dark block sits the cut out: in front of the home they are at, else on the nearest stoop of that block with a seat nobody has or is on the way to. A thief has better to do. */
+function darkStoop(state: CityState, resident: number, current: number, tick: number): number {
+  if (!isPlaceDark(state, current, tick) || (intAt(state, resident, RESIDENT_INT.flags) & FLAG.criminal) !== 0) return NO_PLACE;
+  if (state.index.kindOf[current] === PLACE_KIND.home) return current;
+  const { power, index, venues } = state;
+  const block = power.blockAt(index.placeX[current]!, index.placeZ[current]!);
+  const homes = index.byKind[PLACE_KIND.home]!;
+  let best = NO_PLACE;
+  let bestDistance = Infinity;
+  for (let at = 0; at < homes.length; at++) {
+    const home = homes[at]!;
+    if (venues.stoopCount[home] === 0 || power.blockAt(index.placeX[home]!, index.placeZ[home]!) !== block) continue;
+    const distance = distanceBetween(state, current, home);
+    if (distance >= bestDistance || sittersAt(state, home) >= venues.stoopCount[home]!) continue;
+    bestDistance = distance;
+    best = home;
+  }
+  return best;
+}
+
+/** How many sit on the stoop of `home` or are on their way to it. */
+function sittersAt(state: CityState, home: number): number {
+  let sitters = 0;
+  for (let other = 0; other < state.capacity; other++) if (intAt(state, other, RESIDENT_INT.alive) === 1 && intAt(state, other, RESIDENT_INT.place) === home && intAt(state, other, RESIDENT_INT.legPurpose) === PURPOSE.stoopSit) sitters++;
+  return sitters;
+}
+
 /** The kerb of the nearest parked car of someone dwelling at it, whose owner is the victim. */
 function parkedCar(state: CityState, resident: number, current: number, tick: number): number {
   const owner = nearestDweller(state, resident, current, tick, (other) => carStandsAt(state, other, tick) === intAt(state, other, RESIDENT_INT.place));
@@ -320,8 +347,7 @@ function targetPlace(state: CityState, resident: number, row: InteractionRow, cu
     case TARGET.ownDoor:
       return intAt(state, resident, RESIDENT_INT.home);
     case TARGET.darkStoop:
-      // A thief has better to do.
-      return isPlaceDark(state, current, tick) && (intAt(state, resident, RESIDENT_INT.flags) & FLAG.criminal) === 0 ? current : NO_PLACE;
+      return darkStoop(state, resident, current, tick);
     case TARGET.neighbour:
       return neighbourDoor(state, resident, current, tick, row.purpose === PURPOSE.argue ? SIGN_CALL.anger : SIGN_CALL.visit);
     case TARGET.shopDoor: {

@@ -28,6 +28,7 @@ import {
   max,
   min,
   mix,
+  mod,
   normalGeometry,
   normalize,
   normalView,
@@ -58,7 +59,7 @@ import { facadeGlow, followDraw, followFrame, layered, mapNormal, type LayeredRe
 import { FADE_NOISE } from "./fade-doors.ts";
 import { KIT_LOOK, KIT_NODE_PATCH } from "./facade-bays.ts";
 import { TINT_ATTRIBUTE } from "./facade-bay-parts.ts";
-import { FACADE_HOMES, FACADE_HOMES_FRAME, HOME_CELL_METRES, texelOfShare } from "./facade-homes.ts";
+import { FACADE_HOMES, FACADE_HOMES_FRAME, HOME_CELL_METRES, NO_POWER, texelOfShare } from "./facade-homes.ts";
 import { GLASS_ALPHA_BELOW } from "./facade-kit-atlas.ts";
 import { provideSignNodes } from "./feed-signs/feed-sign-nodes.ts";
 import { FACADE_BACK_AT, FACADE_BACK_MAX, FACADE_DARK_AT, FACADE_DARK_MAX, FACADE_DEPTH_NODE_PATCH, FACADE_LOOK, FACADE_NODE_PATCH, FACADE_OPEN_AT, FACADE_OPEN_MAX, FACADE_OPEN_SLOT_FLOATS, FACADE_SHADOW, FACADE_SOURCES, LAYER, type FacadeSource } from "./facades.ts";
@@ -77,7 +78,7 @@ const ROOF_PICK = [7.31, 0.17] as const;
 const PARAPET_FROM_Y = 13.9;
 const SLAB_LAYER_BELOW = 2.5;
 /** The window cut's interleaved gradient noise. */
-/** The home share's byte decode: a texel is 1 + share * steps. */
+/** The home share's byte decode: a texel is 1 + share * steps, `NO_POWER` more without power. */
 const SHARE_STEPS = texelOfShare(1) - 1;
 const NO_HOME_BELOW = 0.002;
 /** A kit window's turn-on ramp over the glow, and the seed's hash. */
@@ -207,7 +208,10 @@ function homeOf(point: Node<"vec2">): Node<"float"> {
 }
 
 /** The share of windows lit at full night that the fragment uses: a home's own, or `fixed` where the texel is empty. */
-const shareOf = (home: Node<"float">, fixed: number): Node<"float"> => select(home.lessThan(NO_HOME_BELOW), float(fixed), home.mul(255).sub(1).div(SHARE_STEPS));
+const shareOf = (home: Node<"float">, fixed: number): Node<"float"> => select(home.lessThan(NO_HOME_BELOW), float(fixed), mod(floor(home.mul(255).add(0.5)), NO_POWER).sub(1).div(SHARE_STEPS));
+
+/** 1 for a building with power, 0 for one without. */
+const powerOf = (home: Node<"float">): Node<"float"> => step(home.mul(255), NO_POWER - 0.5);
 
 /** A screen-door dither of an open window: whether this fragment is cut, `amount` of the way open. */
 function cuts(amount: Node<"float">): Node<"bool"> {
@@ -368,7 +372,7 @@ function facadeNodes(node: NodeMaterial, source: THREE.Material): void {
 }
 
 /**
- * The windows' glow: the glow strip's red is the window, its green which window of the bay, lit once the shared glow passes its room's threshold (shifted by the building's seed), by what is behind it; a neon style's blue is a sign lit in its own albedo's colour from dusk.
+ * The windows' glow: the glow strip's red is the window, its green which window of the bay, lit once the shared glow passes its room's threshold (shifted by the building's seed), by what is behind it; a neon style's blue is a sign lit in its own albedo's colour from dusk where the building has power.
  * Dark shops and open (seen-through) buildings hold their ground-floor windows back.
  */
 function windowLight(extras: FacadeSource["extras"], glow: Node<"vec4">, rows: FaceRows, metres: Node<"vec2">, painted: Node<"vec3">): Node<"vec3"> {
@@ -390,7 +394,7 @@ function windowLight(extras: FacadeSource["extras"], glow: Node<"vec4">, rows: F
   const lit3 = materialEmissive.mul(extras.shopfront ? mix(behind, vec3(1), shop) : behind).mul(panes).mul(factor);
   if (!extras.neon) return lit3;
   const sign = diffuseColor.rgb.div(max(max(diffuseColor.r, diffuseColor.g), max(diffuseColor.b, 0.05)));
-  return lit3.add(sign.mul(smoothstep(0.1, 0.6, glow.b).mul(smoothstep(0, 0.4, facadeGlow)).mul(FACADE_LOOK.neon).mul(step(0, layerOfFace))));
+  return lit3.add(sign.mul(smoothstep(0.1, 0.6, glow.b).mul(smoothstep(0, 0.4, facadeGlow)).mul(extras.dark ? powerOf(rows.smooth.y) : float(1)).mul(FACADE_LOOK.neon).mul(step(0, layerOfFace))));
 }
 
 /** `windowStorey` of the GLSL at this fragment. */

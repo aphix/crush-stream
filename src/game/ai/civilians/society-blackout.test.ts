@@ -3,7 +3,7 @@ import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { WEATHER_CHOICES, type WeatherChoice } from "../../world/openworld/weather.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, NEED, PURPOSE, RESIDENT_INT, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, NEED, NO_PLACE, PURPOSE, RESIDENT_INT, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { queueEvents } from "./civilian-events.ts";
 import { runTicks, tickOfHour } from "./civilian-run.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
@@ -11,21 +11,24 @@ import { isRadioDark, radioHome } from "./feed-signs.ts";
 import { createCityState } from "./society.ts";
 import { isDwelling } from "./society-reactions.ts";
 import { newCast } from "./society-scenes.test-util.ts";
+import { isOutdoorPurpose } from "./society-venues.ts";
 import { decideAs, intAt, stageResident } from "./society.test-util.ts";
 
 const map = buildOpenWorldMap(layOutLots());
 const PEOPLE = 150;
+/** A block with a bar and homes with stoops, in the middle of the west side. */
+const BAR_BLOCK = 3;
 
 function blockOf({ power }: CityState, place: number): number {
   return power.blockAt(map.places[place]!.doorX, map.places[place]!.doorZ);
 }
 
-/** The city at `hour` of its first whole day; `isDark`: every block's pole has just come down. */
-function cityAt(hour: number, isDark: boolean, sky: WeatherChoice = "clear"): CityState {
+/** The city at `hour` of its first whole day; `isDark`: every block's pole has just come down, or only that of the block it names. */
+function cityAt(hour: number, isDark: boolean | number, sky: WeatherChoice = "clear"): CityState {
   const state = createCityState(3, map, PEOPLE);
   state.weather = WEATHER_CHOICES.indexOf(sky);
   runTicks(state, tickOfHour(state, 1, hour));
-  if (isDark) for (let block = 0; block < state.power.blocks; block++) queueEvents(state, state.nextTick, [EVENT_KIND.poleDown, block, state.nextTick / DECISION_HZ]);
+  for (let block = 0; block < state.power.blocks; block++) if (isDark === true || isDark === block) queueEvents(state, state.nextTick, [EVENT_KIND.poleDown, block, state.nextTick / DECISION_HZ]);
   runTicks(state, EVENT_LEAD_TICKS + 1);
   return state;
 }
@@ -39,37 +42,49 @@ function count(state: CityState, isOne: (purpose: number, place: number, residen
   return found;
 }
 
-/** The most people on the stoops at one time in the next hour. */
-function mostOnStoops(state: CityState): number {
-  let most = 0;
-  for (let minute = 0; minute < 60; minute++) {
+/** The most people at one time in the next hour and a half on the stoops of block `BAR_BLOCK`, and the most on one of them. */
+function mostOnStoops(state: CityState): { block: number; stoop: number } {
+  const most = { block: 0, stoop: 0 };
+  for (let minute = 0; minute < 90; minute++) {
     runTicks(state, TICKS_PER_GAME_MINUTE);
-    most = Math.max(most, count(state, (purpose) => purpose === PURPOSE.stoopSit));
+    const on = new Map<number, number>();
+    const sitting = count(state, (purpose, place) => {
+      const sits = purpose === PURPOSE.stoopSit && blockOf(state, place) === BAR_BLOCK;
+      if (sits) on.set(place, (on.get(place) ?? 0) + 1);
+      return sits;
+    });
+    most.block = Math.max(most.block, sitting);
+    most.stoop = Math.max(most.stoop, ...on.values());
   }
   return most;
 }
 
-describe("given the city at nine in the evening", () => {
-  it("when the power goes, then within an hour at least three times as many people sit on the stoops as with the lights on; in the rain nobody does", () => {
-    const lit = mostOnStoops(cityAt(21, false));
-    const dark = mostOnStoops(cityAt(21, true));
-    expect(dark, `on the stoops in the dark, ${lit} with light`).toBeGreaterThanOrEqual(Math.max(6, 3 * lit));
-    expect(mostOnStoops(cityAt(21, true, "rain")), "in the rain").toBe(0);
+describe("given the block with a bar at eight in the evening", () => {
+  it("when its power goes, then its stoops fill with those who live there and those its bar sent out, no more to a stoop than sit on it; in the rain nobody sits there", () => {
+    const lit = mostOnStoops(cityAt(20, false));
+    const dark = mostOnStoops(cityAt(20, BAR_BLOCK));
+    expect(dark.block, `on its stoops in the dark, ${lit.block} with light`).toBeGreaterThanOrEqual(Math.max(8, 3 * lit.block));
+    expect(dark.stoop, "the most on one stoop").toBeLessThanOrEqual(2);
+    expect(mostOnStoops(cityAt(20, BAR_BLOCK, "rain")).block, "in the rain").toBe(0);
   });
 });
 
 describe("given the city at one in the afternoon, its shops and eateries busy", () => {
-  it("when the power goes, then no customer is in one longer than three game minutes and none sets out for one, while those at work stay", () => {
+  it("when the power goes, then no customer is in one longer than three game minutes, but for one whose friend is still on the way there, and none sets out for one, while those at work stay", () => {
     const isServed = (purpose: number, place: number): boolean => {
       const kind = map.places[place]!.kind;
-      return purpose !== NEED.work && purpose !== PURPOSE.loiter && (kind === PLACE_KIND.shop || kind === PLACE_KIND.food);
+      return purpose !== NEED.work && !isOutdoorPurpose(purpose) && (kind === PLACE_KIND.shop || kind === PLACE_KIND.food);
     };
     const isStaff = (purpose: number, place: number): boolean => purpose === NEED.work && map.places[place]!.kind === PLACE_KIND.shop;
     const lit = cityAt(13, false);
     const dark = cityAt(13, true);
     const cut = dark.nextTick;
-    const lingers = (purpose: number, place: number, resident: number): boolean => isServed(purpose, place) && dark.nextTick - Math.max(cut, intAt(dark, resident, RESIDENT_INT.arriveTick)) > 3 * TICKS_PER_GAME_MINUTE;
-    const setOutLate = (purpose: number, place: number, resident: number): boolean => isServed(purpose, place) && intAt(dark, resident, RESIDENT_INT.departTick) > cut;
+    const awaitsFriend = (resident: number): boolean => {
+      const lead = intAt(dark, resident, RESIDENT_INT.groupLead);
+      return lead !== NO_PLACE && lead !== resident && !isDwelling(dark, lead, dark.nextTick);
+    };
+    const lingers = (purpose: number, place: number, resident: number): boolean => isServed(purpose, place) && !awaitsFriend(resident) && dark.nextTick - Math.max(cut, intAt(dark, resident, RESIDENT_INT.arriveTick)) > 3 * TICKS_PER_GAME_MINUTE;
+    const setOutLate = (purpose: number, place: number, resident: number): boolean => isServed(purpose, place) && !awaitsFriend(resident) && intAt(dark, resident, RESIDENT_INT.departTick) > cut;
     let served = 0;
     for (let minute = 0; minute < 40; minute++) {
       served += count(lit, isServed);

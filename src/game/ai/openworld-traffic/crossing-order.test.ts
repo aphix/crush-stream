@@ -1,17 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { must } from "../../kernel/must.test-util.ts";
-import { hypot2 } from "../../kernel/physics-core.js";
+import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { idleDrive } from "../../vehicle/car-drive.ts";
 import { LAYOUT } from "../../world/openworld/openworld-constants.ts";
 import { openWorldGeometry } from "../../world/openworld/openworld-layout.ts";
 import { buildRoadNetwork, HEADING, HEADING_COUNT, HEADING_DX, HEADING_DZ, junctionIndex } from "../../world/openworld/openworld-roads.ts";
+import { HALF_LONG, HALF_WIDE } from "../contact-guard.ts";
 import { blankAiCar, type AiCar } from "../derby-ai.ts";
 import { CrossingOrder } from "./crossing-order.ts";
 import { PursuitDriver } from "../openworld-crime/pursuit-driver.ts";
 import { OpenWorldTraffic, type DrivenCar } from "./openworld-traffic.ts";
 import { WHEEL } from "./shot-wheel.ts";
 import { BOX_PATIENCE } from "./traffic-constants.ts";
-import { Clock, cornerGap, FakeField, ProximitySight, STEP_SECONDS, stepField } from "./traffic-world.test-util.ts";
+import { Clock, cornerGap, FakeField, makeTraffic, peopleAt, ProximitySight, STEP_SECONDS, stepField } from "./traffic-world.test-util.ts";
 
 const network = buildRoadNetwork(openWorldGeometry(LAYOUT));
 /** The crossing the cars meet at, in the middle of the city, and its place among the crossings. */
@@ -191,6 +192,64 @@ describe("given ordinary cars before a crossing whose lights have no power", () 
             if (Math.max(...seen.waited) > 0) waits++;
           }
     expect(waits, "control: meetings in which one waited for the other").toBeGreaterThan(10);
+  });
+
+  const WALKS_MPS = 1.4;
+
+  /** A car goes over the crossing, eastward on `to`; somebody sets out `at` s (null: nobody) over the crosswalk before it or behind it, from its left or its right. When it is in the box and over it, and whether it drove into her. */
+  function crossedBy(to: Way, isFar: boolean, side: 1 | -1, at: number | null) {
+    const field = new FakeField();
+    field.cars[0]!.stand(FAR, FAR, 0);
+    const traffic = makeTraffic(field, { movers: 1, kerb: 0 });
+    traffic.darken(() => true);
+    const clock = new Clock();
+    const { laneStart } = traffic.parkingSpots;
+    const west = junctionIndex(network, AT[0] - 1, AT[1]);
+    const trip = traffic.spawnDrivenCar(-1, laneStart[west * HEADING_COUNT + HEADING.east]! + 3, laneStart[CROSSING * HEADING_COUNT + HEADING[to]]! + 3);
+    must(trip, "the car sets off");
+    const car = field.cars[trip.index]!;
+    const [x, z] = [network.junctionX[CROSSING]!, network.junctionZ[CROSSING]!];
+    const { pathFromStreet } = openWorldGeometry(LAYOUT);
+    const [dx, dz] = isFar ? [HEADING_DX[HEADING[to]]!, HEADING_DZ[HEADING[to]]!] : [-1, 0];
+    const her = peopleAt(Float32Array.of(FAR), Float32Array.of(0));
+    traffic.setPeople(her);
+    const seen = { inBox: Infinity, over: Infinity, isRunInto: false };
+    while (clock.seconds < 60 && seen.over === Infinity) {
+      if (at !== null && clock.seconds >= at) {
+        const across = side * Math.min(network.boxHalf, WALKS_MPS * (clock.seconds - at) - network.boxHalf);
+        her.x[0] = x + dx * pathFromStreet - dz * across;
+        her.z[0] = z + dz * pathFromStreet + dx * across;
+        her.yaw[0] = detAtan2(-dz * side, dx * side);
+        her.speed[0] = Math.abs(across) < network.boxHalf ? WALKS_MPS : 0;
+      }
+      stepField(field, traffic, clock);
+      const [carX, carZ] = [car.group.position.x, car.group.position.z];
+      const off = Math.max(Math.abs(carX - x), Math.abs(carZ - z));
+      if (off < network.boxHalf) seen.inBox = Math.min(seen.inBox, clock.seconds);
+      if (off > OVER_M && seen.inBox < Infinity) seen.over = clock.seconds;
+      const [sin, cos] = [detSin(car.yaw), detCos(car.yaw)];
+      const along = (her.x[0]! - carX) * sin + (her.z[0]! - carZ) * cos;
+      const aside = (her.x[0]! - carX) * cos - (her.z[0]! - carZ) * sin;
+      seen.isRunInto ||= car.speed > 1 && along > 0 && along < HALF_LONG + 0.25 && Math.abs(aside) < HALF_WIDE + 0.25;
+    }
+    return seen;
+  }
+
+  it("when somebody walks over the crosswalk before it or behind it, from either curb and at any moment of a car's turn, then the car does not drive into her and is over the crossing within a minute", () => {
+    const runInto: string[] = [];
+    for (const to of WAYS.filter((way) => way !== "west")) {
+      const alone = crossedBy(to, false, 1, null);
+      expect(alone.over, `control: ${to} with nobody about, over it at (s)`).toBeLessThan(60);
+      for (const isFar of [false, true])
+        for (const side of [1, -1] as const)
+          for (let at = alone.inBox - 9; at < alone.over; at += 0.5) {
+            const seen = crossedBy(to, isFar, side, at);
+            const told = `${to}, ${isFar ? "behind" : "before"} it, side ${side}, ${(at - alone.inBox).toFixed(1)} s from the box`;
+            if (seen.isRunInto) runInto.push(told);
+            expect(seen.over, `${told}: over it at (s)`).toBeLessThan(60);
+          }
+    }
+    expect(runInto.join("; "), "run into").toBe("");
   });
 
   it("when two from each of the four sides are there at once, then all eight are over it within a minute and a half and none touches another; an ambulance on call among them goes first and does not stop", () => {

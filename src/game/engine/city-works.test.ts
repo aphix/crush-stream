@@ -154,17 +154,17 @@ describe("given things knocked off in several cities", () => {
 });
 
 describe("given the pole that carries a block's power is knocked over", () => {
-  it("when nobody is about, then it stands again 20 to 60 game minutes later", () => {
+  it("when nobody is about, then it stands again 90 to 150 game minutes later, time enough for the stoops to fill", () => {
     const scene = city(5, 60);
     const { w, state, run } = scene;
     const waits = w.race.props.flatMap((_, pole) => (w.race.isPole(pole) ? [pole] : [])).slice(0, 4).map((pole) => {
       w.race["fell"](pole);
       const fell = state.seconds;
-      run(120, () => !w.race.propKnocked(pole));
+      run(240, () => !w.race.propKnocked(pole));
       return state.seconds - fell;
     });
-    expect(Math.min(...waits), "the shortest (game minutes)").toBeGreaterThanOrEqual(20);
-    expect(Math.max(...waits), "the longest (game minutes)").toBeLessThanOrEqual(62);
+    expect(Math.min(...waits), "the shortest (game minutes)").toBeGreaterThanOrEqual(90);
+    expect(Math.max(...waits), "the longest (game minutes)").toBeLessThanOrEqual(152);
   });
 
   it("when a player watches it and a bench that has waited longer, then the worker walks to the pole first, and it swings up by her", () => {

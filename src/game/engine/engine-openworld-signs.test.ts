@@ -6,8 +6,11 @@ import { NOBODY, playerOwner } from "../ai/civilians/dog-table.ts";
 import { RUMOR, RUMOR_SLOTS } from "../ai/civilians/rumor-table.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import type { DarkAt } from "../vehicle/street-lamps.ts";
+import { LAYOUT } from "../world/openworld/openworld-constants.ts";
+import { openWorldGeometry } from "../world/openworld/openworld-layout.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
+import { buildRoadNetwork } from "../world/openworld/openworld-roads.ts";
 import { PLACE_KIND } from "../world/openworld/walk-graph.ts";
 import type { Place } from "../world/openworld/walk-graph.ts";
 import { OpenWorldDirector } from "./engine-openworld.ts";
@@ -136,6 +139,7 @@ describe("given the open world director in the open world", () => {
     for (const [driver, about] of [[2, playerOwner(2)], [-1, NOBODY]] as const) {
       const harness = new Harness();
       harness.driver = driver;
+      harness.director.frame(FRAME);
       harness.director.step(FRAME);
       harness.director.poleFell(7, -1, 0);
       for (let at = 0; at < (EVENT_LEAD_TICKS / DECISION_HZ + 1) * FRAME_HZ; at++) harness.director.step(FRAME);
@@ -177,6 +181,24 @@ describe("given the open world director in the open world", () => {
     harness.director.stop();
     expect(harness.darkAt.length, "told as the city is left").toBe(4);
     expect(harness.darkAt[3]!(-1, 0), "dark in the west after it").toBe(false);
+  });
+
+  it("when one block of the real city loses its power, then the signals at its four corners are out and no others, whichever block it is", () => {
+    const city = buildOpenWorldMap(layOutLots());
+    const { junctionX, junctionZ } = buildRoadNetwork(openWorldGeometry(LAYOUT));
+    const harness = new Harness(city);
+    harness.director.frame(FRAME);
+    const { power } = harness.director["crowd"]!.state;
+    for (let block = 0; block < power.blocks; block++) {
+      power.ints.fill(0);
+      power.ints[block] = WRECKED_FOR_TICKS;
+      harness.director.frame(FRAME);
+      const out = [...junctionX].flatMap((x, junction) => (harness.director["isCrossingDark"](x, junctionZ[junction]!) ? [{ x, z: junctionZ[junction]! }] : []));
+      expect(out.length, `signals out with block ${block}`).toBe(4);
+      const [x, z] = [out.reduce((sum, at) => sum + at.x, 0) / 4, out.reduce((sum, at) => sum + at.z, 0) / 4];
+      expect(power.blockAt(x, z), `the block in the middle of them`).toBe(block);
+    }
+    harness.director.stop();
   });
 
   it("when the real city's windows are lit, then no two buildings share a window cell, so a deck or a coop on a roof leaves the home under it its own", () => {

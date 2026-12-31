@@ -93,7 +93,7 @@ export type LawEnginePorts = {
   ownerOf(carIndex: number): number;
   /** Whether a person at (ax, az) sees one at (bx, bz) past the course's buildings. */
   lineOfSight: LineOfSight;
-  /** Whether the block at (x, z) has no power. */
+  /** Whether the signals at the crossing at (x, z) have no power. */
   isDark: DarkAt;
   /** Turns the light bar of car `carIndex` of the engine's list on or off. */
   sirens(carIndex: number, on: boolean): void;

@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
 import { PLACE_KIND } from "../world/openworld/walk-graph.ts";
-import { FACADE_HOMES, FACADE_HOMES_FRAME, HOME_CELL_METRES, HOME_FADE_PER_MINUTE, HOME_SHARE_BY_AWAKE, HomeLights, homeCell, texelOfShare } from "./facade-homes.ts";
+import { FACADE_HOMES, FACADE_HOMES_FRAME, HOME_CELL_METRES, HOME_FADE_PER_MINUTE, HOME_SHARE_BY_AWAKE, HomeLights, homeCell, NO_POWER, texelOfShare } from "./facade-homes.ts";
 import { shareOfTexel } from "./facade-homes.test-util.ts";
+
+/** The least a stored share can differ from another by. */
+const STEP = shareOfTexel(texelOfShare(0) + 1);
 
 const map = buildOpenWorldMap(layOutLots());
 /** The buildings somebody lives in, as the game lights them: flats over a shop light the building they are in (`host`). */
@@ -71,7 +74,7 @@ describe("given the people awake in homes changing", () => {
     });
     expect(shares[0], "nobody awake").toBe(0);
     for (let people = 1; people < shares.length; people++) expect(shares[people]!, `${people} awake against ${people - 1}`).toBeGreaterThan(shares[people - 1]!);
-    expect(Math.abs(shares[1]! - HOME_SHARE_BY_AWAKE[1]!), "one awake").toBeLessThan(1 / 254 + EPSILON);
+    expect(Math.abs(shares[1]! - HOME_SHARE_BY_AWAKE[1]!), "one awake").toBeLessThan(STEP + EPSILON);
     const lights = new HomeLights(homes);
     lights.step(awakeEverywhere(200));
     expect(shareOfTexel(lights.texelOf(0)), "a crowd is the top share").toBeCloseTo(HOME_SHARE_BY_AWAKE.at(-1)!, 2);
@@ -85,10 +88,10 @@ describe("given the people awake in homes changing", () => {
     awake[homes[0]!.place] = 3;
     let previous = shareOfTexel(lights.texelOf(0));
     let steps = 0;
-    while (steps < 100 && Math.abs(previous - HOME_SHARE_BY_AWAKE[3]!) > 1 / 254) {
+    while (steps < 100 && Math.abs(previous - HOME_SHARE_BY_AWAKE[3]!) > STEP) {
       lights.step(awake);
       const now = shareOfTexel(lights.texelOf(0));
-      expect(now - previous, `rise at step ${steps}`).toBeLessThanOrEqual(HOME_FADE_PER_MINUTE + 1 / 254);
+      expect(now - previous, `rise at step ${steps}`).toBeLessThanOrEqual(HOME_FADE_PER_MINUTE + STEP);
       expect(now, `rise at step ${steps}`).toBeGreaterThan(previous);
       previous = now;
       steps++;
@@ -100,7 +103,7 @@ describe("given the people awake in homes changing", () => {
     while (falls < 100 && shareOfTexel(lights.texelOf(0)) > 0) {
       lights.step(awake);
       const now = shareOfTexel(lights.texelOf(0));
-      expect(previous - now, `fall at step ${falls}`).toBeLessThanOrEqual(HOME_FADE_PER_MINUTE + 1 / 254);
+      expect(previous - now, `fall at step ${falls}`).toBeLessThanOrEqual(HOME_FADE_PER_MINUTE + STEP);
       previous = now;
       falls++;
     }
@@ -116,7 +119,7 @@ describe("given the people awake in homes changing", () => {
     awake[homes[0]!.place] = 3;
     lights.step(awakeEverywhere(0));
     lights.step(awake, true);
-    expect(Math.abs(shareOfTexel(lights.texelOf(0)) - HOME_SHARE_BY_AWAKE[3]!), "a dark home settled to three awake's share").toBeLessThan(1 / 254 + EPSILON);
+    expect(Math.abs(shareOfTexel(lights.texelOf(0)) - HOME_SHARE_BY_AWAKE[3]!), "a dark home settled to three awake's share").toBeLessThan(STEP + EPSILON);
     lights.step(awakeEverywhere(0), true);
     expect(shareOfTexel(lights.texelOf(0)), "and settled dark again").toBe(0);
     lights.dispose();
@@ -131,12 +134,15 @@ describe("given the people awake in homes changing", () => {
     lights.step(awake, true, dark);
     const lit = shareOfTexel(lights.texelOf(0));
     expect(lights.texelOf(homes.length), "the office takes its style's own share").toBe(0);
+    const hasPower = (): string => [0, 1, 2, homes.length].map((at) => lights.texelOf(at) < NO_POWER).join();
+    expect(hasPower(), "power for the neon in the two homes, a third and the office").toBe("true,true,true,true");
     for (const place of [homes[0]!.place, homes[1]!.place, office]) dark[place] = 1;
     lights.step(awake, true, dark);
     expect(shareOfTexel(lights.texelOf(0)), "people awake by candlelight").toBeGreaterThan(0);
     expect(shareOfTexel(lights.texelOf(0)), "people awake by candlelight").toBeLessThan(lit / 3);
-    expect(lights.texelOf(1), "the sleeping home").toBe(texelOfShare(0));
-    expect(lights.texelOf(homes.length), "the office").toBe(texelOfShare(0));
+    expect(shareOfTexel(lights.texelOf(1)), "the sleeping home").toBe(0);
+    expect(shareOfTexel(lights.texelOf(homes.length)), "the office").toBe(0);
+    expect(hasPower(), "power for the neon in the cut").toBe("false,false,true,false");
     expect(shareOfTexel(lights.texelOf(2)), "a home with power").toBe(lit);
     lights.step(awake, true, new Uint8Array(map.places.length));
     expect(shareOfTexel(lights.texelOf(0)), "with power again").toBe(lit);

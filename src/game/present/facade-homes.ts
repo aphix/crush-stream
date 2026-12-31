@@ -12,12 +12,13 @@ export const HOME_CELL_METRES = 4;
 export const HOME_SHARE_BY_AWAKE = [0, 0.35, 0.6, 0.75, 0.85] as const;
 /** How much a home's share may move in one game minute: a window or two a minute, so a house wakes or settles over a few seconds. */
 export const HOME_FADE_PER_MINUTE = 0.1;
-/** A texel of 0 holds no home; a home's share (0 to 1) is stored as 1 to 255. */
-const SHARE_STEPS = 254;
+/** A texel of 0 holds no home; a home's share (0 to 1) is stored as 1 to 127, and that of a building without power `NO_POWER` higher. */
+const SHARE_STEPS = 126;
+export const NO_POWER = 128;
 const NO_HOME = 0;
 
 /** The texel number of a home's share (the shader's decode of the red it reads is `facadeShareGlsl`, and `shareOfTexel` in the test util). */
-export const texelOfShare = (share: number): number => 1 + Math.round(share * SHARE_STEPS);
+export const texelOfShare = (share: number, isDark = false): number => 1 + Math.round(share * SHARE_STEPS) + (isDark ? NO_POWER : 0);
 
 /** The shaders' uniforms: the texels (one 1x1 empty one until a course sets its own) and the grid they cover (origin x, origin z, cells across, cells down). */
 export const FACADE_HOMES = { value: emptyTexture() };
@@ -94,7 +95,7 @@ export class HomeLights {
       const target = isDark && people > 0 ? CANDLE_SHARE : HOME_SHARE_BY_AWAKE[people]!;
       const level = this.levels[at]!;
       const next = this.placed && !settles ? level + Math.max(-HOME_FADE_PER_MINUTE, Math.min(HOME_FADE_PER_MINUTE, target - level)) : target;
-      const texel = isEmpty === true && !isDark ? NO_HOME : texelOfShare(next);
+      const texel = isEmpty === true && !isDark ? NO_HOME : texelOfShare(next, isDark);
       this.levels[at] = next;
       if (this.texels[this.cells[at]!] === texel) continue;
       this.texels[this.cells[at]!] = texel;
@@ -135,4 +136,6 @@ export const facadeHomesSeedGlsl = (point: string): string => `
 vec2 facadeHomeCell = floor((${point} - facadeHomesFrame.xy) * ${(1 / HOME_CELL_METRES).toFixed(6)});
 if (facadeHomeCell.x >= 0.0 && facadeHomeCell.y >= 0.0 && facadeHomeCell.x < facadeHomesFrame.z && facadeHomeCell.y < facadeHomesFrame.w) vFacadeHome = texelFetch(facadeHomes, ivec2(facadeHomeCell), 0).r;`;
 /** The share of windows lit at full night that the fragment uses: a home's own, or `fixed` where the texel is empty. A home with nobody awake has a share of exactly 0 and no window of it lights. */
-export const facadeShareGlsl = (fixed: string): string => `(vFacadeHome < 0.002 ? ${fixed} : (vFacadeHome * 255.0 - 1.0) / ${SHARE_STEPS.toFixed(1)})`;
+export const facadeShareGlsl = (fixed: string): string => `(vFacadeHome < 0.002 ? ${fixed} : (mod(floor(vFacadeHome * 255.0 + 0.5), ${NO_POWER.toFixed(1)}) - 1.0) / ${SHARE_STEPS.toFixed(1)})`;
+/** 1 for a building with power, 0 for one without. */
+export const FACADE_POWER_GLSL = `step(vFacadeHome * 255.0, ${(NO_POWER - 0.5).toFixed(1)})`;

@@ -51,7 +51,7 @@ const TRIES_A_LOOK = 4;
 /** This long after it was due, a thing near a player is mended while he looks away, with no worker. */
 const OVERDUE_TICKS = 6 * TICKS_PER_GAME_HOUR;
 /** A pole that carries power is due this long after it came down, by a draw of its own, and is overdue sooner. */
-const POLE_DUE = { least: 20 * TICKS_PER_GAME_MINUTE, most: 60 * TICKS_PER_GAME_MINUTE } as const;
+const POLE_DUE = { least: 90 * TICKS_PER_GAME_MINUTE, most: 150 * TICKS_PER_GAME_MINUTE } as const;
 const THING_DUE = { least: TICKS_PER_GAME_DAY, most: 2 * TICKS_PER_GAME_DAY } as const;
 const POLE_OVERDUE_TICKS = 30 * TICKS_PER_GAME_MINUTE;
 /** One nobody could stand up is tried again after this. */
