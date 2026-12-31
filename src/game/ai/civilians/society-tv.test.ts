@@ -153,6 +153,39 @@ describe("given somebody alone before her TV when a car about town wants a drive
   });
 });
 
+describe("given two at home of whom one is out at a wheel, though her row has her in", () => {
+  it("when the TV and the one who is left are looked at, whichever of them it is, then a game is on just when she plays one", () => {
+    const { state, tick, tvs, pair } = twoInRooms(17);
+    const atWheel = new Uint8Array(state.capacity);
+    for (let at = 10; at < 6 * TICKS_PER_GAME_HOUR; at += 25) {
+      for (const [away, left] of [pair, [pair[1], pair[0]]] as const) {
+        atWheel.fill(0);
+        atWheel[away] = 1;
+        const now = tick + at + (away === pair[0] ? 0 : 1);
+        tvs.update(state, now, atWheel);
+        const { code } = seen(state, left, now);
+        if (code !== ACTIVITY.watch && code !== ACTIVITY.play) continue;
+        expect(GAMES.includes(tvs.channels[ROOMS]!), "a game on the TV").toBe(code === ACTIVITY.play);
+        expect(tvs.channels[ROOMS], "something on").not.toBe(CHANNEL.off);
+      }
+    }
+  });
+});
+
+describe("given two dozen people who are up at home, each in a house of her own", () => {
+  it("when it is seven in the morning, then few of them have the TV on, and at seven in the evening all do", () => {
+    const homes = cityMap().places.flatMap((place, at) => (place.kind === PLACE_KIND.home && place.sofa !== undefined && place.studio !== true ? [at] : [])).slice(2, 26);
+    const lit = (hour: number): number => {
+      const { state, tick, tvs } = twoInRooms(hour);
+      for (const [at, home] of homes.entries()) stageResident(state, state.capacity - 1 - at, { place: home, tick, nextDecision: tick + TICKS_PER_GAME_HOUR, purpose: NEED.social });
+      tvs.update(state, tick + 10);
+      return homes.filter((home) => tvs.channels[home] !== CHANNEL.off).length;
+    };
+    expect(lit(19), "in the evening").toBe(homes.length);
+    expect(lit(7), "in the morning").toBeLessThan(homes.length / 2);
+  });
+});
+
 describe("given a night of video games at a friend's", () => {
   it("when the two are looked at, then both play, a controller in each one's hands", () => {
     const { state, tick, pair } = twoInRooms(20, 6, PURPOSE.gamerNight);
