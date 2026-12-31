@@ -52,7 +52,7 @@ import type { FreeDrivers } from "../ai/openworld-traffic/openworld-traffic.ts";
 import { type RoadSpot, roadSpotNear, solidNear } from "../world/road-spot.ts";
 import { carGap, punchGap } from "../ai/civilians/civilian-contact.ts";
 import type { LookRay } from "../ai/civilians/civilian-look.ts";
-import { PREFABS } from "../world/catalog.ts";
+import { type PrefabId, PREFABS } from "../world/catalog.ts";
 import type { Blow } from "../world/openworld/held-items.ts";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 
@@ -962,11 +962,11 @@ export abstract class RaceField {
     for (let k = 0; k < this.colliders.length; k++) if (this.colliders[k]!.index === index) this.solids.standPrism(this.walls.length + k, stands);
   }
 
-  /** Whether one of the block party's tables stands within `reach` m of (x, z): brought, and on its legs. */
-  hasPartyTable(x: number, z: number, reach: number): boolean {
-    for (let i = 0; i < this.placed.length; i++) {
+  /** Whether a prop of kind `prefab` stands on its spot within `reach` m of (x, z): there, and not knocked over. From the course's end, where the things of the block party are. */
+  hasStanding(prefab: PrefabId, x: number, z: number, reach: number): boolean {
+    for (let i = this.placed.length - 1; i >= 0; i--) {
       const prop = this.placed[i]!;
-      if (prop.prefab === PREFAB.partyTable && this.knocked[i] === 0 && hypot2(prop.x - x, prop.z - z) <= reach) return true;
+      if (prop.prefab === prefab && this.knocked[i] === 0 && hypot2(prop.x - x, prop.z - z) <= reach) return true;
     }
     return false;
   }
