@@ -104,6 +104,8 @@ export type Place = {
   tables?: Float32Array;
   /** How many of the leading seats are on the stoop (a home's front steps); the rest are indoors. */
   stoopSeats?: number;
+  /** The seats (of `seats`) of the sofa before a home's TV, one side after the other. */
+  sofa?: Uint16Array;
   /** Every sleeper's place in the interior's beds: `BED_STRIDE` floats each, a double bed's two side by side, in a stable order that is a place's identity. */
   beds?: Float32Array;
   /** It is on a rowhome's roof: its door is the house's own, at the top of the house's stoop. */
@@ -130,6 +132,8 @@ export type Place = {
   openSides?: number;
   /** A rowhome with a back door, down steps into its yard: nothing is built against its back wall. Absent: that wall is whole, inside and out. */
   backDoor?: boolean;
+  /** The side of a rowhome's back wall its rear wing stands against (the sign of `across`), which has no window as high as the wing goes. Absent: no wing. */
+  wing?: 1 | -1;
   /** Where those of the house who are up on its roof sit or stand (`ROOF_SPOT_STRIDE`): a house with a ladder through its hatch, or the place on its roof if it has one. */
   roofSpots?: Float32Array;
   /** With `roofSpots`: the ways to them over the roof as a tree from its hatch, as `aisle` has a room's. */
@@ -172,6 +176,7 @@ export function placeRecord(place: Place, doorNode: number): Place {
     kerbNodes: undefined,
     tables: place.tables,
     stoopSeats: place.stoopSeats,
+    sofa: place.sofa,
     beds: place.beds,
     onRowhomeRoof: place.onRowhomeRoof,
     counter: place.counter,
@@ -185,6 +190,7 @@ export function placeRecord(place: Place, doorNode: number): Place {
     studio: place.studio,
     openSides: place.openSides,
     backDoor: place.backDoor,
+    wing: place.wing,
     wayUp: place.wayUp,
     roofSpots: place.roofSpots,
     roofWays: place.roofWays,
@@ -196,4 +202,8 @@ export function placeRecord(place: Place, doorNode: number): Place {
 }
 
 /** `halfX`, `halfZ`: half the playable area's side along x and along z (m). Places with `doorNode = -1` lie beyond the walls; `portals` are the nodes where their residents enter and leave. `bins`, `benches`, `posts` (street lamps): where the street's and the park's stand (x, z pairs; absent: it has none). `sniffed`: the lamps, the street trees and the hydrants, which a dog on a leash stops at. `screens`: the shelter's glass and the café sets, which no neighbor pushes anybody through (`street-screens.ts`). `roofs`, `ways`: the roofs with what stands on them, and the ways up onto them (absent: it has none). */
-export type OpenWorldMap = { graph: WalkGraph; places: readonly Place[]; portals: Int32Array; halfX: number; halfZ: number; bins?: Float32Array; benches?: Float32Array; benchYaws?: Float32Array; posts?: Float32Array; sniffed?: Float32Array; screens?: Float64Array; roofs?: readonly RoofSolids[]; ways?: readonly WayUp[] };
+/** The middles of the streets: x of those that run north to south, z of the others, each from the least. */
+export type StreetLines = { x: readonly number[]; z: readonly number[] };
+
+/** `streets`: absent on a map with no blocks. */
+export type OpenWorldMap = { streets?: StreetLines; graph: WalkGraph; places: readonly Place[]; portals: Int32Array; halfX: number; halfZ: number; bins?: Float32Array; benches?: Float32Array; benchYaws?: Float32Array; posts?: Float32Array; sniffed?: Float32Array; screens?: Float64Array; roofs?: readonly RoofSolids[]; ways?: readonly WayUp[] };

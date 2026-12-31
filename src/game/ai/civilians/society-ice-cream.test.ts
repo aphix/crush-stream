@@ -195,10 +195,15 @@ describe("given a city on an afternoon the ice cream truck is out", () => {
   it("when the host has it rain while they wait, then all who have not been served go home; whatever the day's own weather, nobody is sent home with the truck still to come", () => {
     const { state, goers } = cityAtJingle(5);
     const last = Math.max(...goers.map((resident) => intAt(state, resident, RESIDENT_INT.driveLeaveTick)));
+    const turns = new Map(goers.map((resident) => [resident, intAt(state, resident, RESIDENT_INT.driveParkTick)]));
     while (state.nextTick < last) runTicks(state, 1);
     const waiting = goers.filter((resident) => goesForIceCream(state, resident) && intAt(state, resident, RESIDENT_INT.driveParkTick) > state.nextTick + 4);
     expect(waiting.length, "control: some still wait").toBeGreaterThan(0);
-    for (const resident of goers) expect(intAt(state, resident, RESIDENT_INT.driveParkTick) - intAt(state, resident, RESIDENT_INT.driveLeaveTick), `resident ${resident} has a turn (ticks)`).toBeGreaterThanOrEqual(8 * DECISION_HZ);
+    for (const resident of goers) {
+      // Home with hers already, she may be off on another walk.
+      if (!goesForIceCream(state, resident)) expect(turns.get(resident), `resident ${resident} was served before she went on (tick)`).toBeLessThan(state.nextTick);
+      else expect(intAt(state, resident, RESIDENT_INT.driveParkTick) - intAt(state, resident, RESIDENT_INT.driveLeaveTick), `resident ${resident} has a turn (ticks)`).toBeGreaterThanOrEqual(8 * DECISION_HZ);
+    }
     state.weather = WEATHER_CHOICES.indexOf("rain");
     runTicks(state, 4);
     for (const resident of waiting) expect(goesForIceCream(state, resident), `resident ${resident} still waits`).toBe(false);

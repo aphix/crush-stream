@@ -9,7 +9,7 @@ import { openToBeyond, type Placed, placeBeyond } from "../world/placements.ts";
 import { PAVING, PREFAB, SURFACE, type BiomeId } from "../world/constants.ts";
 import { box, painted, type Piece, type PrefabMaterials, type Skin } from "./prefab-pieces.ts";
 import { tagLike, tagMaterial } from "../vehicle/material-class.ts";
-import { type LampHead, StreetLamps } from "../vehicle/street-lamps.ts";
+import { type DarkAt, type LampHead, StreetLamps } from "../vehicle/street-lamps.ts";
 import { MAT } from "../kernel/material-ids.ts";
 import { LAMP_LIGHT_AT, makePrefabMaterials, prefabParts, raceTextures, TILE } from "./prefabs.ts";
 import { dressGround, layBrick } from "./ground-relief.ts";
@@ -388,6 +388,12 @@ export class TrackArt {
       this.lamps.setColorAt(i, this.col.setRGB(rgb[0] * k, rgb[1] * k, rgb[2] * k, THREE.LinearSRGBColorSpace));
     }
     this.lamps.instanceColor!.needsUpdate = true;
+  }
+
+  /** The lamps where `isDark` says so are out, until told again. */
+  darken(isDark: DarkAt): void {
+    this.props.darken(isDark);
+    this.streetLamps?.darken(isDark);
   }
 
   setTrackDebug(on: boolean): void {

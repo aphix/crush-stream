@@ -78,6 +78,8 @@ const KIND_TOL: Partial<Record<PrefabId, number>> = {
   // The street kit's posts: 8-sided shafts inside their circles, a bollard's cap narrowing 0.01 m, a hydrant's circle a hand outside its barrel, a meter's cap narrowing 0.02 m.
   bollard: 0.03,
   hydrant: 0.06,
+  // The same shaft, a hand wider.
+  "utility-pole": 0.015,
   "parking-meter": 0.03,
   "street-sign": 0.02,
   "bus-stop-sign": 0.02,

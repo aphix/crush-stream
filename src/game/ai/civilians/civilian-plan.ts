@@ -81,6 +81,7 @@ import { ideaOf, noteWhim } from "./society-ideas.ts";
 import { leaveGroup } from "./society-groups.ts";
 import { holdOnSpot, inHandOnSpot, isSweeping, nextToSweep, packHands, sweptNext } from "./society-litter.ts";
 import { likesToRead, noteReading, TEXTING_PACE } from "./society-phone.ts";
+import { isDarkShut } from "./society-blackout.ts";
 import { hasteAt, isRainedShut, rainsAt } from "./society-rain.ts";
 import { eatsAtHome, eatsFirst, finishMeal, servesMeals } from "./society-meals.ts";
 import { claimFloor, claimSeat, claimSpot, claimSpotNear, claimStand, claimTable, hasSpots, isFull, isStaffIn, joinBeside, releaseSeat, spotNear, STRANGERS_TALK } from "./society-seats.ts";
@@ -101,7 +102,7 @@ function intAt(state: CityState, resident: number, field: number): number {
 }
 
 function isOpen(state: CityState, place: number, tick: number): boolean {
-  return state.closedUntilTick[place]! <= tick && !isRainedShut(state, place, tick);
+  return state.closedUntilTick[place]! <= tick && !isRainedShut(state, place, tick) && !isDarkShut(state, place, tick);
 }
 
 /** A stay of `ticks` at `place`, cut to end when it shuts for a `guest` (a customer there, not staff, not at home) and when its staff close up for one who works there; a place already shut keeps the whole stay. */
@@ -1029,6 +1030,8 @@ const WALK_OUT_MINUTES = 10;
 export type Evenings = {
   /** She does what the people she is out with do; false: she decides for herself. */
   keepCompany(state: CityState, resident: number, tick: number): boolean;
+  /** She and her partner have the evening to themselves, at home. */
+  stayIn(state: CityState, resident: number, current: number, tick: number): boolean;
   /** She calls friends out, or takes the household out to eat. */
   goOut(state: CityState, resident: number, current: number, tick: number): boolean;
   /** She wakes with a hangover. */
@@ -1085,6 +1088,7 @@ export function decideResident(state: CityState, resident: number, tick: number,
   if (!named && !letOut) {
     const mayGoHome = !missesDuty(state, resident, tick, current, state.ints[base + RESIDENT_INT.home]!, false);
     if (mayGoHome && duties?.goHomeToChildren(state, resident, tick, current) === true) return;
+    if (mayGoHome && evenings?.stayIn(state, resident, current, tick) === true) return;
     if (evenings?.goOut(state, resident, current, tick) === true) return;
   }
   const idea = ideaOf(state, resident, tick);

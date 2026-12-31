@@ -60,7 +60,7 @@ export function takeWaits(state: CityState, resident: number, lead: number): num
 export type Walk = { nodes: Uint16Array; metres: Float32Array; first: number; count: number; pace: number };
 
 /** The waits of a way: at which of its steps and for how many ticks. */
-export type Waits = { count: number; index: Int32Array; ticks: Int32Array };
+type Waits = { count: number; index: Int32Array; ticks: Int32Array };
 export const blankWaits = (): Waits => ({ count: 0, index: new Int32Array(MAX_WAITS), ticks: new Int32Array(MAX_WAITS) });
 /** The waits of the leg being asked for, and those its row had. */
 const asked = blankWaits();
