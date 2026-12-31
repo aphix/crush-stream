@@ -160,6 +160,8 @@ export type CrashHudState = {
   pendingScene: SceneId | null;
   /** This browser is in a netplay room (hosting or joined): the single-player scenes are not offered. */
   inRoom: boolean;
+  /** He is a guest of that room: the match and its options are the host's. */
+  isGuest: boolean;
   autoRotate: boolean;
   autoSlomo: boolean;
   audioOn: boolean;
@@ -392,6 +394,7 @@ export const INITIAL_HUD: CrashHudState = {
   openworld: false,
   pendingScene: null,
   inRoom: false,
+  isGuest: false,
   autoRotate: true,
   autoSlomo: true,
   audioOn: false,

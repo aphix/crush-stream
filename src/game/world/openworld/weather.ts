@@ -7,6 +7,7 @@ export const WEATHER_CHOICES = ["auto", "clear", "rain", "storm", "fog", "sleet"
 export type WeatherChoice = (typeof WEATHER_CHOICES)[number];
 /** What a course's setup offers: its clear sky is `auto`, which leaves the city its own weather. */
 export const COURSE_WEATHERS = WEATHER_CHOICES.filter((choice) => choice !== "clear");
+export const courseWeatherName = (choice: WeatherChoice): string => (choice === "auto" ? "Clear" : choice.replace(/^./, (letter) => letter.toUpperCase()));
 
 /** Shares, 0 to 1. `rain`: how hard anything falls, `flakes` how much of it is snow; `cover`: clouds, overcast at 1; `wet`: the water on the ground, frozen or not, `ice` what of it is a glaze; `snow`: what lies; `cold`: 1 the coldest night of the coldest day. */
 export type Weather = { rain: number; flakes: number; storm: number; fog: number; cover: number; wind: number; wet: number; ice: number; snow: number; cold: number };

@@ -1,9 +1,9 @@
-import { Minus, Plus } from "lucide-react";
-import { useId } from "react";
+import { Cloud, CloudFog, CloudHail, CloudLightning, CloudRain, CloudSnow, type LucideIcon, Minus, Plus, Snowflake, Sun } from "lucide-react";
+import { type ReactNode, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { FOCUS, FOCUS_WITHIN } from "@/components/race-menu-styles";
 import { TIMES_OF_DAY, type TimeOfDay } from "@/game/match/types";
-import { COURSE_WEATHERS, type WeatherChoice } from "@/game/world/openworld/weather";
+import { COURSE_WEATHERS, courseWeatherName, type WeatherChoice } from "@/game/world/openworld/weather";
 import { cn } from "@/lib/utils";
 
 /** A ←/→ adjustable row of the race menus: a number (and with `slider` a range input) stepped by `step`; pad and keyboard drive its `data-step` buttons. */
@@ -45,7 +45,7 @@ export function Stepper({
       aria-describedby={hint ? hintId : undefined}
       className={cn("flex min-h-11 flex-wrap items-center gap-x-2 rounded-md bg-surface-2 py-0.5 pl-2 pr-0.5 shadow-[var(--shadow-border)] pointer-fine:min-h-8", FOCUS_WITHIN)}
     >
-      <span className="hud-label w-24 shrink-0 text-muted sm:w-32 phone-landscape:w-16">{label}</span>
+      <span className={cn("hud-label shrink-0 text-muted", slider && "w-24 sm:w-32 phone-landscape:w-16")}>{label}</span>
       {slider ? (
         <input
           type="range"
@@ -64,7 +64,8 @@ export function Stepper({
       <Button variant="ghost" size="icon" className="pointer-fine:size-8" tabIndex={-1} data-step="-1" aria-label={`Less ${label.toLowerCase()}`} disabled={value <= min} onClick={() => set(value - step)}>
         <Minus />
       </Button>
-      <span className="w-10 shrink-0 text-center font-display text-lg font-semibold tabular-nums">{shown}</span>
+      {/* A word needs more room than a number; a set width, so the two buttons stay under the finger from one to the next. */}
+      <span className={cn("shrink-0 text-center font-display text-lg font-semibold tabular-nums", /^\D/.test(shown) ? "w-20" : "w-10")}>{shown}</span>
       <Button variant="ghost" size="icon" className="pointer-fine:size-8" tabIndex={-1} data-step="1" aria-label={`More ${label.toLowerCase()}`} disabled={value >= max} onClick={() => set(value + step)}>
         <Plus />
       </Button>
@@ -130,7 +131,7 @@ export function TimeOfDayRow({ value, onSet }: { value: TimeOfDay; onSet: (value
   );
 }
 
-/** The setup menus' Weather row, under the Time of day. */
+/** The one Weather row of every menu that sets a race up or runs one again. */
 export function WeatherRow({ value, onSet }: { value: WeatherChoice; onSet: (value: WeatherChoice) => void }) {
   const at = Math.max(0, COURSE_WEATHERS.findIndex((choice) => choice === value));
   return (
@@ -140,32 +141,60 @@ export function WeatherRow({ value, onSet }: { value: WeatherChoice; onSet: (val
       min={0}
       max={COURSE_WEATHERS.length - 1}
       step={1}
-      shown={at === 0 ? "Clear" : COURSE_WEATHERS[at]!.replace(/^./, (letter) => letter.toUpperCase())}
+      shown={courseWeatherName(COURSE_WEATHERS[at]!)}
       hint="Rain, storm and fog are for the eyes; sleet, snow and ice take the grip from everybody alike, rivals too"
       onSet={(k) => onSet(COURSE_WEATHERS[k]!)}
     />
   );
 }
 
-/** A course card of a setup menu's grid: name over blurb, lit when picked (`round`: the campaign's play order, shown before the name). */
-export function CourseCard({ name, blurb, on, round, onPick }: { name: string; blurb: string; on: boolean; round?: number; onPick: () => void }) {
+const WEATHER_ICON: Record<WeatherChoice, LucideIcon> = { auto: Cloud, clear: Sun, rain: CloudRain, storm: CloudLightning, fog: CloudFog, sleet: CloudHail, ice: Snowflake, snow: CloudSnow };
+
+/** The small mark on a campaign course that gives it a weather of its own, a press a step; muted while it has the campaign's (`value` absent). `isTight`: the icon alone. */
+export function WeatherMark({ course, value, onTap, isTight, className }: { course: string; value: WeatherChoice | undefined; onTap: () => void; isTight?: boolean; className?: string }) {
+  const Icon = WEATHER_ICON[value ?? "auto"];
+  const shown = value ? courseWeatherName(value) : "Campaign's weather";
+  const label = `Weather on ${course}: ${value ? shown : "the campaign's"}`;
   return (
     <button
       type="button"
       data-nav
-      aria-pressed={on}
-      onClick={onPick}
-      className={cn(
-        "flex min-h-11 flex-col items-start rounded-md px-2 py-1.5 text-left shadow-[var(--shadow-border)] transition-colors duration-[var(--motion-quick)]",
-        on ? "bg-accent text-accent-fg" : "bg-surface-2 text-fg hover:bg-surface",
-        FOCUS,
-      )}
+      aria-label={label}
+      title={label}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onTap}
+      className={cn("relative flex h-11 shrink-0 items-center gap-1.5 rounded-md bg-surface-2 text-xs shadow-[var(--shadow-border)] hover:bg-surface pointer-fine:h-8", isTight ? "w-11 justify-center" : "px-2", value ? "text-fg" : "text-muted", FOCUS, "focus:z-10", className)}
     >
-      <span className="font-display text-lg font-semibold leading-tight">
-        {round ? <span data-round={round}>{round}. </span> : null}
-        {name}
-      </span>
-      <span className={cn("mt-1 text-xs leading-snug", on ? "text-accent-fg" : "text-muted")}>{blurb}</span>
+      <Icon className="size-4 shrink-0" aria-hidden />
+      {isTight ? null : shown}
     </button>
+  );
+}
+
+/** A course card of a setup menu's grid: name over blurb, lit when picked (`round`: the campaign's play order, shown before the name; `mark`: its `WeatherMark`). */
+export function CourseCard({ name, blurb, on, round, mark, onPick }: { name: string; blurb: string; on: boolean; round?: number; mark?: ReactNode; onPick: () => void }) {
+  return (
+    <div className="flex flex-col gap-px">
+      <button
+        type="button"
+        data-nav
+        aria-pressed={on}
+        onClick={onPick}
+        className={cn(
+          "relative flex min-h-11 flex-1 flex-col items-start rounded-md px-2 py-1.5 text-left shadow-[var(--shadow-border)] transition-colors duration-[var(--motion-quick)]",
+          on ? "bg-accent text-accent-fg" : "bg-surface-2 text-fg hover:bg-surface",
+          mark && "rounded-b-none",
+          FOCUS,
+          "focus:z-10",
+        )}
+      >
+        <span className="font-display text-lg font-semibold leading-tight">
+          {round ? <span data-round={round}>{round}. </span> : null}
+          {name}
+        </span>
+        <span className={cn("mt-1 text-xs leading-snug", on ? "text-accent-fg" : "text-muted")}>{blurb}</span>
+      </button>
+      {mark}
+    </div>
   );
 }

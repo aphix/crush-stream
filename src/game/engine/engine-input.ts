@@ -516,10 +516,10 @@ export abstract class EngineInput extends EngineRigs {
     this.emitHud();
   }
 
-  /** The weather over the city, a course or the derby, held or (auto) the city's own and clear elsewhere; in a room the host's pick is everybody's. */
+  /** The weather over the city, a course or the derby, held or (auto) the city's own and clear elsewhere; in a room the host's pick is everybody's. In a campaign round whose course has a weather of its own the pick is that round's. */
   setWeather(choice: WeatherChoice): void {
     if (this.net.client) return;
-    this.weather = choice;
+    if (!this.race.pickRoundWeather(choice)) this.weather = choice;
     this.emitHud();
   }
 
@@ -816,6 +816,7 @@ export abstract class EngineInput extends EngineRigs {
         this.setWet(D.wet);
         break;
       case SETTING_KEY.weather:
+        this.weather = D.weather;
         this.setWeather(D.weather);
         break;
       case SETTING_KEY.sky:
