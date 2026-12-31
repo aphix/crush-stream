@@ -6,11 +6,11 @@ import { nearestPlaceTo } from "../ai/civilians/civilian-map-index.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { EFFECT } from "../present/effect-synth.ts";
-import type { AudioEffects } from "./engine-audio-effects.ts";
+import type { CitySounds } from "./engine-audio-effects.ts";
 import type { CarPick } from "./engine-openworld.ts";
 
 /** What the hits need of the engine: the cars, a ray against them, the sparks where a ball lands on one, the ear, and whether this machine is a guest. */
-type GolfHitPorts = { cars(): readonly DeformableCar[]; pickCar(ray: LookRay, range: number, out: CarPick): void; shotSparks(x: number, y: number, z: number, ray: LookRay): void; sounds?: Pick<AudioEffects, "cityEffect" | "cityHit">; isClient(): boolean };
+type GolfHitPorts = { cars(): readonly DeformableCar[]; pickCar(ray: LookRay, range: number, out: CarPick): void; shotSparks(x: number, y: number, z: number, ray: LookRay): void; sounds?: CitySounds; isClient(): boolean };
 
 /** A ball takes a person whose chest it passes within this (m), and is tried against the cars' own shapes this near (m) to the middle of one. */
 const CHEST_RADIUS = 0.3;

@@ -64,7 +64,8 @@ import { type Bodies, forearmOf, type Holder, NO_TABLE, palmOf, poseHeld } from 
 import { HeldArt } from "../present/held-art.ts";
 import { GARAGE_DOOR_STYLE } from "../world/openworld/garage-bay.ts";
 import { headstoneStyle } from "../world/openworld/graveyard.ts";
-import { HELD } from "../world/openworld/held-items.ts";
+import { HELD, heldItem } from "../world/openworld/held-items.ts";
+import { EFFECT } from "../present/effect-synth.ts";
 import type { HeldPose } from "../present/ragdoll-props.ts";
 import { ShotFx } from "../present/shot-fx.ts";
 import { wheelEyes } from "../present/seated-drivers.ts";
@@ -80,7 +81,7 @@ import { CRACKS, GOLF_BALLS } from "./openworld-golf.ts";
 import { OpenWorldLoads } from "./openworld-loads.ts";
 import { HAND } from "../net/act-codec.ts";
 import { DROPPED_OVER, RemoteHands } from "./engine-remote-hands.ts";
-import { OpenWorldThings } from "./openworld-things.ts";
+import { BY_HAND, OpenWorldThings } from "./openworld-things.ts";
 import { RemoteGuns } from "./engine-remote-guns.ts";
 import type { CarPick, DollPick, LyingThing } from "./engine-openworld.ts";
 import { FX_REACH } from "../present/witness.ts";
@@ -455,6 +456,7 @@ export class CrashEngine extends EngineGarage {
     carUnder: (x, y, z) => this.carUnder(x, y, z),
     carAt: (car) => this.live()[car]?.group.position ?? null,
     floor: () => this.drawnFloor,
+    sounds: () => this.audioEffects,
   });
   /** What the other players hold, throw and put down. */
   private readonly remoteHands = new RemoteHands({
@@ -667,11 +669,16 @@ export class CrashEngine extends EngineGarage {
       },
       thingTaken: (at) => {
         this.takeThing(at);
+        this.things.knocks(this.onFoot.hands.held, BY_HAND, at.x, at.y, at.z);
         this.remoteHands.tell(HAND.takes, this.onFoot.hands.held, at);
         this.handAt(at.x, at.y, at.z);
       },
       lyingNear: (x, z, feet, out) => this.lyingNear(x, z, feet, out),
-      sipped: () => this.openWorld.sipMade(),
+      sipped: () => {
+        this.openWorld.sipMade();
+        const { x, y, z } = this.camera.position;
+        this.audioEffects.cityEffect(heldItem(this.onFoot.hands.held).use === "eat" ? EFFECT.bite : EFFECT.sip, 1, x, y, z);
+      },
       changed: () => this.emitHud(),
     });
     this.view.click = () => {

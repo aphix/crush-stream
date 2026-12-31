@@ -49,6 +49,37 @@ const CITY_SHOTS = {
       ringAt(out, rate, 0, rng.log(2800, 3100), 0.6, 0.004);
     },
   },
+  /** A glass or a bottle put on something hard: high, clear, a little out of tune with itself. */
+  clink: {
+    seconds: 0.2,
+    peak: 0.16,
+    render: (out, rng, rate) => {
+      noiseBand(out, rate, 0, 0.01, 3000, 9000, 0.5, 0.0015, rng, 0);
+      ringAt(out, rate, 0, rng.log(2700, 2900), 1, 0.035);
+      ringAt(out, rate, 0, rng.log(5100, 5500), 0.7, 0.025);
+      ringAt(out, rate, 0, rng.log(8000, 8600), 0.35, 0.012);
+      thump(out, rate, 0, 420, 320, 0.02, 0.012, 0.35);
+    },
+  },
+  /** A mouthful out of a cup: air drawn over it, and the swallow. */
+  sip: {
+    seconds: 0.4,
+    peak: 0.06,
+    isDull: true,
+    render: (out, rng, rate) => {
+      swish(out.subarray(0, Math.floor(0.22 * rate)), rate, rng, 1200, 3600);
+      thump(out, rate, 0.3, 190, 120, 0.03, 0.02, 0.35);
+    },
+  },
+  /** A bite: a few small crunches. */
+  bite: {
+    seconds: 0.3,
+    peak: 0.07,
+    isDull: true,
+    render: (out, rng, rate) => {
+      for (let crunch = 0; crunch < 7; crunch++) noiseBand(out, rate, 0.03 * crunch + 0.02 * rng.next(), 0.04, 500, 3500, 1 - 0.1 * crunch, 0.008, rng, 0);
+    },
+  },
   /** A club or a bat through the air: at its loudest 0.2 s in. */
   whoosh: { seconds: 0.3, peak: 0.13, isDull: true, render: (out, rng, rate) => swish(out, rate, rng, 250, 1500) },
   /** Something small and hard, or a flat hand, on somebody: a slap with little under it. */

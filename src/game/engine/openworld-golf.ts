@@ -10,7 +10,7 @@ import { FRAME_HZ, GRAVITY } from "../kernel/constants.ts";
 import { EFFECT } from "../present/effect-synth.ts";
 import { type SoundMat, surfaceSoundMat } from "../present/hit-sound.ts";
 import { PANE_CRACK_IMPULSE } from "../present/hit-synth.ts";
-import type { AudioEffects } from "./engine-audio-effects.ts";
+import type { CitySounds } from "./engine-audio-effects.ts";
 import { detAtan2, detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
 import { activeGround } from "../world/ground.ts";
 import { rangeSiteOf, rangeTees, TEES } from "../world/openworld/roof-range.ts";
@@ -81,10 +81,8 @@ export type GolfTargets = {
 const WHOOSH_LEAD = 0.2;
 /** What happened longer ago than this (s) is not heard any more: a machine that catches up flies its balls in silence. */
 const HEARD_LATE = 0.25;
-/** A ball that comes down on something hard at this speed (m/s) is as loud as it gets; on something soft it sounds as a hit of rubber at this share of its speed. */
+/** A ball that comes down at this speed (m/s) is as loud as it gets. */
 const LOUD_LANDING = 25;
-const SOFT_LANDING = 0.15;
-const SOFT: Partial<Record<SoundMat, true>> = { grass: true, dirt: true, sand: true, mud: true, gravel: true };
 
 /** Floats a window: x, y, z and the way (rad) it looks out. */
 const WINDOW = 4;
@@ -145,7 +143,7 @@ export class OpenWorldGolf {
   private readonly windows: Float64Array;
   private readonly aim = new Float64Array(3);
   private readonly targets: GolfTargets | null;
-  private readonly sounds: Pick<AudioEffects, "cityEffect" | "cityHit"> | undefined;
+  private readonly sounds: CitySounds | undefined;
   /** By mat, the last swing whose club was heard; and the crowd second the balls are flown on to. */
   private readonly lastWhoosh = new Int32Array(TEES.length).fill(-1);
   private now = 0;
@@ -164,7 +162,7 @@ export class OpenWorldGolf {
   private readonly school: number;
   private readonly map: OpenWorldMap;
 
-  constructor(map: OpenWorldMap, targets: GolfTargets | null = null, sounds?: Pick<AudioEffects, "cityEffect" | "cityHit">) {
+  constructor(map: OpenWorldMap, targets: GolfTargets | null = null, sounds?: CitySounds) {
     this.map = map;
     this.targets = targets;
     this.sounds = sounds;
@@ -289,9 +287,7 @@ export class OpenWorldGolf {
 
   /** Ball `ball` is heard to come upon `surface` at `speed` m/s. */
   private lands(ball: number, surface: SoundMat, speed: number): void {
-    if (this.sounds === undefined || !this.isHeard(ball)) return;
-    if (SOFT[surface] === true) this.sounds.cityHit("rubber", surface, speed * SOFT_LANDING, this.x[ball]!, this.y[ball]!, this.z[ball]!);
-    else this.sounds.cityEffect(EFFECT.tock, speed / LOUD_LANDING, this.x[ball]!, this.y[ball]!, this.z[ball]!);
+    if (this.isHeard(ball)) this.sounds?.cityLanding(EFFECT.tock, speed / LOUD_LANDING, surface, this.x[ball]!, this.y[ball]!, this.z[ball]!);
   }
 
   /** The pane ball `ball` was on its way to cracks; the oldest crack is mended for it if there is no room. */

@@ -29,6 +29,7 @@ function listener() {
     heard,
     sounds: {
       cityEffect: (kind: number, strength: number, x: number, y: number, z: number): void => void heard.push({ what: nameOf(kind), strength, x, y, z }),
+      cityLanding: (kind: number, strength: number, surface: string, x: number, y: number, z: number): void => void heard.push({ what: `${nameOf(kind)} on ${surface}`, strength, x, y, z }),
       cityHit: (a: string, b: string, speed: number, x: number, y: number, z: number): void => void heard.push({ what: `${a} on ${b}`, strength: speed, x, y, z }),
     },
   };

@@ -101,7 +101,7 @@ import { OpenWorldGaze } from "./engine-openworld-gaze.ts";
 import { HeadstoneSolids } from "./engine-openworld-graves.ts";
 import { type GolfBallDrawing, OpenWorldGolf } from "./openworld-golf.ts";
 import { GolfHits } from "./openworld-golf-hits.ts";
-import type { AudioEffects } from "./engine-audio-effects.ts";
+import type { CitySounds } from "./engine-audio-effects.ts";
 import { OpenWorldMinds } from "./engine-openworld-minds.ts";
 import { cityMoment, type CityMoment } from "./engine-moments.ts";
 import { OpenWorldWeather } from "./engine-openworld-weather.ts";
@@ -401,7 +401,7 @@ export type OpenWorldPorts = {
   /** Sparks where a shot lands on a car's body. */
   shotSparks(x: number, y: number, z: number, ray: LookRay): void;
   /** What the city's doings are heard by; absent: nothing hears them (a harness without sound). */
-  sounds?: Pick<AudioEffects, "cityEffect" | "cityHit">;
+  sounds?: CitySounds;
   /** The ray against the knockable props (`RaceField.shootProp`). */
   shootProp(ray: LookRay, limit: number, vx: number, vz: number): number;
   /** The hook's cables of this machine's world: the host sends them to every guest. */

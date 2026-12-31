@@ -20,6 +20,9 @@ export interface EffectSink {
   scrape(e: ScrapeEvent): void;
 }
 
+/** The calls by which what happens in the city is heard. */
+export type CitySounds = Pick<AudioEffects, "cityEffect" | "cityHit" | "cityLanding">;
+
 /** What hears the city. */
 type CityEar = {
   /** The camera's `matrixWorld.elements` (its place at 12 to 14), null while the city is not heard: sound is off, or a clip plays. */
@@ -112,6 +115,9 @@ type HubWheels = Pick<SkidMarks["wheels"], "scrape" | "surface" | "px" | "py" | 
 
 /** What sounds at a wall is heard from this far (m) before it: not from behind that wall. */
 const OFF_THE_WALL = 0.3;
+/** Ground that something small lands in without a sound of its own: a hit of rubber at this speed (m/s) at full strength. */
+const SOFT: Partial<Record<SoundMat, true>> = { grass: true, dirt: true, sand: true, mud: true, gravel: true };
+const SOFT_LANDING = 3.75;
 
 const _hit: HitEvent = { impulse: 0, x: 0, y: 0, z: 0, a: "fibreglass", b: "asphalt" };
 /** The city's own events: only they know of walls. */
@@ -191,6 +197,12 @@ export class AudioEffects {
     _cityHit.b = b;
     _cityHit.impulse = speed;
     this.sink.hit(_cityHit);
+  }
+
+  /** Something small comes down on `surface`: as one-shot `kind` where that is hard, else as the ground gives. */
+  cityLanding(kind: number, strength: number, surface: SoundMat, x: number, y: number, z: number): void {
+    if (SOFT[surface] === true) this.cityHit("rubber", surface, strength * SOFT_LANDING, x, y, z);
+    else this.cityEffect(kind, strength, x, y, z);
   }
 
   /** Puts `event` at (x, y, z), behind a wall or not; false while the city is not heard. */
