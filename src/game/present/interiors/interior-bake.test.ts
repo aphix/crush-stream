@@ -30,7 +30,8 @@ describe("given one room of each kind, its envelope and its furnishing lit one a
   const baker = new RoomBaker();
   for (const [key, digests] of Object.entries(DIGESTS)) {
     it(`when ${key} is lit ${STEP} corners at a time, then its light is bit for bit what lighting each corner by itself gave`, () => {
-      const plan = planInterior(map.places.find((place) => place.interior !== undefined && place.doorNode >= 0 && planKey(place) === key)!);
+      // The house's rear wing takes windows of its back room: it is lit as it was pinned, without one.
+      const plan = map.places.filter((place) => place.interior !== undefined && place.doorNode >= 0).map((place) => ({ ...place, wing: undefined })).filter((place) => planKey(place) === key).map(planInterior)[0]!;
       const room = lightingOf(plan);
       for (const part of ["shell", "detail"] as const) {
         const { solid } = part === "shell" ? buildShell(plan) : buildDetail(plan);

@@ -17,6 +17,8 @@ export type DoorOpeners = {
   others: DoorPoses[];
   /** 1 at the map index of each place that is shut now (a wreck, or outside its hours), null where nothing says. */
   closed: Uint8Array | null;
+  /** 1 for each place whose lights are out, shut or not; absent or null: those of the shut ones alone. */
+  unlit?: Uint8Array | null;
   /** 1 for each of the police station's cells whose door stands open; absent or null: all are shut. */
   cells?: Uint8Array | null;
   /** The crowd's clock (s), the same on every machine; absent: 0. */

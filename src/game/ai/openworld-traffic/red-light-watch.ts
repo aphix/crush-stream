@@ -7,6 +7,7 @@ import { LIGHT, lightState, phaseOfApproach } from "./traffic-lights.ts";
 /** Whether a car crossed a stop bar against the signal: every car the same way, the player's and the traffic's, read from where it was and is, never from what drives it. */
 export class RedLightWatch {
   private readonly network: RoadNetwork;
+  private readonly unlit: Uint8Array;
   private readonly lastX = new Float64Array(MAX_CARS);
   private readonly lastZ = new Float64Array(MAX_CARS);
   private readonly hasLast = new Uint8Array(MAX_CARS);
@@ -14,8 +15,10 @@ export class RedLightWatch {
   /** The junction of the last run `observe` reported. */
   lastJunction = -1;
 
-  constructor(network: RoadNetwork) {
+  /** `unlit`: 1 for a junction whose lights have no power, where nobody runs a red. */
+  constructor(network: RoadNetwork, unlit: Uint8Array) {
     this.network = network;
+    this.unlit = unlit;
   }
 
   /** Car `id` is at (x, z) at crowd time `seconds`: whether it just crossed a bar on a red, at most once per `RED_LIGHT_REARM_SECONDS`. A left-turn arrow's green is not told apart from red for a car still short of its turn. */
@@ -29,7 +32,7 @@ export class RedLightWatch {
     if (!hadLast || seconds < this.quietUntil[id]! || hypot2(x - lastX, z - lastZ) > TELEPORT_METRES) return false;
     const { network } = this;
     const junction = this.nearestJunction(x, z);
-    if (junction < 0) return false;
+    if (junction < 0 || this.unlit[junction] === 1) return false;
     const centreX = network.junctionX[junction]!;
     const centreZ = network.junctionZ[junction]!;
     for (let heading = 0; heading < HEADING_COUNT; heading++) {
