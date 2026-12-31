@@ -3,6 +3,7 @@ import { HELD } from "../../world/openworld/held-items.ts";
 import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { WALK_AGE } from "./civilian-ages.ts";
 import { dayOf } from "./civilian-clock.ts";
+import { tellsHers } from "./civilian-roles.ts";
 import {
   ALARM_DELAY_STEPS_PER_SECOND,
   CENTIMETRES_PER_METRE,
@@ -44,7 +45,10 @@ import { noteNeuroticism } from "./civilian-traits.ts";
 import { ageOf, isOffStreet, type CityState } from "./civilian-state.ts";
 import { FURNISHING, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD } from "../../world/openworld/interior-kinds.ts";
 import { hasStoop } from "../../world/openworld/openworld-facade-solids.ts";
+import { COOK_SPOT, isByTheSpeaker } from "../../world/openworld/party-street.ts";
+import { PARTY_FOOD_TICKS, SERVED_AFTER } from "./civilian-meal.ts";
 import { MOURNER_WAY, mournerWay, mournerWays } from "../../world/openworld/graveyard.ts";
+import { KERB_SEAT, kerbSeatOf } from "../../world/openworld/kerb-seat.ts";
 import { BED_STRIDE, ROOF_SPOT_STRIDE, SEAT_STRIDE, STAIR_ENDS, TABLE, TABLE_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { isOutOfCar, readOutOfCar } from "./out-of-car.ts";
 import { isAsleep } from "./society-awake.ts";
@@ -363,6 +367,44 @@ function readStoopSitting(state: CityState, place: number, seat: number, out: Ac
   readSitting(state, place, seat, out, ACTIVITY.sitSteps);
 }
 
+/** A stay on his own chair at the kerb before the door of `place` (`kerbSeatOf`): he walks from the door to it, sits, and at the stay's end walks back; one too short for that he stands at the door. */
+function readKerbSeat(state: CityState, resident: number, place: number, out: ActivityReading): void {
+  const seat = kerbSeatOf(state.map, place);
+  const metres = seat[KERB_SEAT.metres]!;
+  const walk = metres / STOOP_PACE;
+  if (scratch.age + scratch.rest < 2 * walk + ACTIVITY_SECONDS.sitDown + ACTIVITY_SECONDS.standUp) {
+    standAtDoor(state, resident, place, out);
+    out.code = ACTIVITY.idle;
+    out.sinceSeconds = scratch.age;
+    out.leftSeconds = scratch.rest;
+    return;
+  }
+  const back = scratch.rest < walk;
+  if (scratch.age >= walk && !back) {
+    scratch.age -= walk;
+    scratch.rest -= walk;
+    readSeatAt(seat, 0, out, ACTIVITY.sit);
+    return;
+  }
+  const { doorX, doorZ, doorNode } = state.map.places[place]!;
+  const fromDoor = (back ? scratch.rest : scratch.age) * STOOP_PACE;
+  const turnAt = seat[KERB_SEAT.turnAt]!;
+  const isPastTurn = fromDoor >= turnAt;
+  const fromX = isPastTurn ? seat[KERB_SEAT.turnX]! : doorX;
+  const fromZ = isPastTurn ? seat[KERB_SEAT.turnZ]! : doorZ;
+  const toX = seat[isPastTurn ? KERB_SEAT.x : KERB_SEAT.turnX]!;
+  const toZ = seat[isPastTurn ? KERB_SEAT.z : KERB_SEAT.turnZ]!;
+  const share = isPastTurn ? (fromDoor - turnAt) / (metres - turnAt) : fromDoor / turnAt;
+  out.placed = true;
+  out.fixed = true;
+  out.x = fromX + (toX - fromX) * share;
+  out.z = fromZ + (toZ - fromZ) * share;
+  out.yaw = back ? detAtan2(fromX - toX, fromZ - toZ) : detAtan2(toX - fromX, toZ - fromZ);
+  outAtDoor(doorNode, out);
+  out.speed = STOOP_PACE;
+  out.walked = STOOP_STRIDE_START + (back ? 2 * metres - fromDoor : fromDoor);
+}
+
 /** Her walk between the door and stoop seat `seat`, `scratch.age` seconds into it going down, or (`back`) `scratch.rest` seconds from the door coming back. */
 function walkStoop(state: CityState, place: number, seat: number, back: boolean, out: ActivityReading): void {
   const entry = state.map.places[place]!;
@@ -513,6 +555,11 @@ function readOutdoor(state: CityState, resident: number, purpose: number, place:
     readStoopSitting(state, place, seat, out);
     return;
   }
+  // There is one chair: whoever learns it from him stands by the door.
+  if (purpose === PURPOSE.guardSpot && tellsHers(state, resident)) {
+    readKerbSeat(state, resident, place, out);
+    return;
+  }
   const stay = DOOR_STAYS[purpose];
   if (stay !== undefined) {
     readDoorStay(state, resident, place, stay, out);
@@ -616,6 +663,8 @@ function readRoom(state: CityState, resident: number, place: number, worker: boo
   placeAt(ROOM.end, ROOM.kind === ROOM_END.spot, out);
   // At the club whoever has a spot on the floor dances, to what somebody at the decks plays.
   if (isDecksSpot(state, place, spot)) out.code = ACTIVITY.mix;
+  else if (spot === COOK_SPOT && intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.blockParty) out.code = ACTIVITY.grill;
+  else if (isByTheSpeaker(spot) && intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.blockParty && scratch.age * DECISION_HZ > SERVED_AFTER + PARTY_FOOD_TICKS) out.code = ACTIVITY.dance;
   else out.code = ROOM.kind === ROOM_END.loose && spot !== NO_SEAT && intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.clubNight ? ACTIVITY.dance : ACTIVITY.idle;
   out.sinceSeconds = scratch.age;
   out.leftSeconds = scratch.rest;

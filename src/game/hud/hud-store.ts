@@ -26,6 +26,10 @@ import { reconcile } from "./hud-reconcile.ts";
 import type { HeadHud, MindHud } from "./mind-readers.ts";
 import type { SocietyHud } from "./society-report.ts";
 import type { PeopleByName } from "./person-names.ts";
+import type { CityHud } from "./city-view.ts";
+
+/** How the open world's compass and minimap are shown: `compass` null is Auto (up, on a phone only while a place is picked); `compassFriends`: the other players on it, a small arrow each; `minimap` null is Auto (up, not on a phone). */
+export type CityLook = { compass: boolean | null; compassFriends: boolean; minimap: boolean | null };
 
 type CompactStage = "open" | "contact" | "wells" | "mid" | "max";
 
@@ -97,6 +101,8 @@ export type FootHud = {
   door: { text: string; verb: string; grip: number; seated: boolean; first: boolean } | null;
   /** What somebody just said to him, while it shows. */
   said: { name: string; line: string } | null;
+  /** How far (0 to 1) the reset control's hold is that takes him back to his car; 0 while it is up. */
+  resetHold: number;
 };
 
 /** Police chasing the viewed car as the pursuit strip shows them (`RaceView.chase`): the open world's hold and countdown to a bust, the Survival strip's own. */
@@ -267,6 +273,8 @@ export type CrashHudState = {
   bust: ChaseHud | null;
   /** The open world's clock in whole game minutes since midnight (0 to 1439), in steps of five; null in every other scene and before its first frame. */
   gameMinute: number | null;
+  /** What there is to find in the open world, who plays in it and the place he has picked; null in every other scene and before its first frame. */
+  city: CityHud | null;
   /** What the pirate radio tells just now, while the player hears it and it shows. */
   onAir: FootHud["said"];
   /** The open world's camera is off watching others, as the player's own doing or as his car's last view. */
@@ -308,7 +316,7 @@ export type CrashHudState = {
   /** Mouse look (pointer lock) is on. */
   mouseLook: boolean;
   /** The debug panel's sliders (`KNOBS`: the camera's, keyed `cam.<path>`, and the epicenter activation's, `epi.<name>`). */
-} & Record<KnobId, number>;
+} & CityLook & Record<KnobId, number>;
 
 /** The stroke slider reads out at 56 km/h, the NCAP full-frontal barrier speed. */
 const STROKE_REF_MPS = 56 / 3.6;
@@ -462,6 +470,10 @@ export const INITIAL_HUD: CrashHudState = {
   people: null,
   bust: null,
   gameMinute: null,
+  city: null,
+  compass: null,
+  compassFriends: false,
+  minimap: null,
   onAir: null,
   watching: false,
   tether: null,

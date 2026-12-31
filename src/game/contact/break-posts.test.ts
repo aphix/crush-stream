@@ -5,6 +5,7 @@ import { SIGNAL_POLE } from "../world/openworld/openworld-signal-poles.ts";
 import { propColliders, solidsOf, type Placed } from "../world/placements.ts";
 import { postOf, ROOT_GIVES, SIGNAL_POST_STYLE } from "../world/posts.ts";
 import { armSolids, staticTop, type Surface } from "../world/surfaces.ts";
+import { armedCar } from "../world/solid-parity.test-util.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { launch, makeCar, makeWorld, tickWorld } from "./crash-scenarios.test-util.ts";
 import { propContact } from "./prop-contact.ts";
@@ -181,4 +182,37 @@ describe("given a post hit harder than it can take", () => {
     expect(car.group.position.z, "the car's middle (m)").toBeLessThan(AHEAD);
     expect(solids.posts!.lean(0), "its lean at the new hit (rad)").toBeCloseTo(driveAt(LAMP, [8]).lean, 5);
   });
+});
+
+describe("given a monster truck, whose body stands higher than another car's", () => {
+  afterEach(() => armSolids(null));
+
+  /** A car of `cls`, whole or a wreck, meets a lamp of kind `prefab`, `side` m off its middle, at 24 m/s: its speed ahead (m/s) and its nose's dent (m) half a second on, and how often the lamp broke. */
+  function through(cls: "sedan" | "monster", prefab: Placed["prefab"], side: number, wreck: boolean): { left: number; breaks: number; dent: number } {
+    const solids = solidsOf([], propColliders([{ ...post(prefab), x: side }]));
+    const knocked = new Uint8Array(1);
+    let breaks = 0;
+    const car = armedCar(cls);
+    const world = makeWorld([car], false, false, null);
+    world.world.collide = (c, i, h) => propContact(c, i, solids, knocked, { knock: () => void breaks++, fx: () => {}, wall: () => {} }, h);
+    launch(car, 0, 0, 0, 0, 24);
+    if (wreck) car.deform.armMasses(car.group, car.velocity, car.angular);
+    const nose = car.cage.fields.planBox[3]!;
+    armSolids(solids);
+    for (let f = 0; f < FRAME_HZ / 2; f++) tickWorld(world);
+    return { left: car.velocity.z, breaks, dent: nose - car.cage.fields.planBox[3]! };
+  }
+
+  for (const prefab of [PREFAB.lamp, PREFAB.acornLamp]) {
+    for (const wreck of [false, true]) {
+      it(`when ${wreck ? "its wreck slides" : "it drives"} into a ${prefab} at 24 m/s, then the lamp breaks and the truck goes on, as much slower as a sedan and with its nose dented`, () => {
+        for (const side of [0, 0.5]) {
+          const truck = through("monster", prefab, side, wreck);
+          expect(truck.breaks, `${side} m off: breaks`).toBe(1);
+          expect(truck.left, `${side} m off: speed ahead (m/s)`).toBeCloseTo(through("sedan", prefab, side, wreck).left, 0);
+          if (side === 0) expect(truck.dent, "head-on: nose dent (m)").toBeGreaterThan(0.1);
+        }
+      });
+    }
+  }
 });

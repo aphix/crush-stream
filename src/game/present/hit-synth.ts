@@ -251,7 +251,8 @@ const MAX_GRAINS = 400;
 /** A grain stops being drawn once its ring has fallen this far below its start (-80 dB). */
 export const RING_FLOOR = 1e-4;
 
-function onePole(hz: number, rate: number): number {
+/** The share of the way to its input a one-pole lowpass at `hz` goes in a sample. */
+export function onePole(hz: number, rate: number): number {
   return 1 - Math.exp((-2 * Math.PI * hz) / rate);
 }
 
@@ -516,8 +517,9 @@ const BODY_SIDES: Partial<Record<SoundMat, true>> = { steel: true, fibreglass: t
 /** Fibreglass has a row of its own only against a partner at least this hard (or another car side): a panel on hay, sand or water borrows the steel row of that surface, to keep the bank's memory. */
 const PANEL_OWN_HARD = 0.3;
 
-/** The bank pair that sounds for `a` on `b`: itself when a car's side is in it (a panel's only against a hard enough partner, `PANEL_OWN_HARD`; on softer ground it takes the steel row), else a rubber thump with the harder of the two. */
+/** The bank pair that sounds for `a` on `b`: itself when a car's side is in it (a panel's only against a hard enough partner, `PANEL_OWN_HARD`; on softer ground it takes the steel row), else a rubber thump with the harder of the two. Glass on hay is glass on foliage: of a pane's partner only its thud is rendered, and the two thud alike. */
 export function bankKey(a: SoundMat, b: SoundMat): readonly [SoundMat, SoundMat] {
+  if ((a === "glass" && b === "hay") || (a === "hay" && b === "glass")) return ["glass", "foliage"];
   const ownRow = (side: SoundMat, other: SoundMat): boolean => BODY_SIDES[side] === true && (side !== "fibreglass" || BODY_SIDES[other] === true || SPEC[other].hard >= PANEL_OWN_HARD);
   if (ownRow(a, b) || ownRow(b, a)) return MAT_INDEX[a] <= MAT_INDEX[b] ? [a, b] : [b, a];
   // A panel on soft ground crumples and clatters as steel does there, only softer: it takes the steel row of that surface.

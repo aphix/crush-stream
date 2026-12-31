@@ -104,7 +104,7 @@ const LATEST_ARRIVAL_TICKS = (FUNERAL_MINUTES / 2) * TICKS_PER_GAME_MINUTE;
 const SERVICE_TICKS = 30 * TICKS_PER_GAME_MINUTE;
 const SERVICE_LEAST_TICKS = 5 * TICKS_PER_GAME_MINUTE;
 /** A walk to church is reckoned this many times as long as its metres take: the lights on the way hold people up for a fifth to three fifths of it (measured over 21 walks). */
-const LIGHTS_ON_THE_WAY = 1.45;
+export const LIGHTS_ON_THE_WAY = 1.45;
 /** Nobody sets out for a service before this hour. */
 const SERVICE_UP_HOUR = 5;
 

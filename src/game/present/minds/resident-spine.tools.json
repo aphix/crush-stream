@@ -320,6 +320,22 @@
     }
   },
   {
+    "name": "activity_grill",
+    "description": "cooking at the block party's grill. Read by ai/civilians/society-activity.ts#readRoom.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_handsInPockets",
     "description": "standing with both hands in the pockets. Read by ai/civilians/society-idle.ts#readFidget.",
     "parameters": {
@@ -1548,6 +1564,27 @@
     }
   },
   {
+    "name": "event_helped",
+    "description": "a player helped someone up off the street, woke someone who slept there, or phoned for the ambulance. Applied by ai/civilians/society-helped.ts#applyHelped, ai/civilians/civilian-events.ts#applyReactionEvents.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
     "name": "event_horn",
     "description": "the driver of a car honks at what is in the way.",
     "parameters": {
@@ -1781,6 +1818,27 @@
   {
     "name": "event_outWay",
     "description": "the walk node someone out of a car makes for. Applied by ai/civilians/civilian-events.ts#queueEvents.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_partyCalled",
+    "description": "a player asked for another block party, and there will be one. Applied by ai/civilians/block-party.ts#call.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -2295,6 +2353,22 @@
     }
   },
   {
+    "name": "purpose_blockParty",
+    "description": "the block party: goes to the neighbors' party in the closed street (ends at a door, on foot). Launched by ai/civilians/society-duties.ts#attendParty.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "purpose_bottles",
     "description": "looking for bottles: someone with no home collects cans and bottles (ends standing outdoors, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
     "parameters": {
@@ -2471,6 +2545,22 @@
     }
   },
   {
+    "name": "purpose_driveOut",
+    "description": "a drive for coffee, his spot saved: whoever guards his parking spot drives off for the morning, however near, and the lawn chair holds it (ends at a door, may take the car). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "purpose_errand",
     "description": "an errand: run an errand at a shop (ends at a door, may take the car). Launched by ai/civilians/civilian-plan.ts#chooseByUtility.",
     "parameters": {
@@ -2569,6 +2659,22 @@
   {
     "name": "purpose_golfGuest",
     "description": "hitting golf balls: a grown-up goes up to the driving range while it is open (ends at a door, on foot). Launched by ai/civilians/society-golf.ts#rangeFor.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_guardSpot",
+    "description": "guarding his parking spot: whoever guards his parking spot sits by it on a lawn chair (ends standing outdoors, may take the car). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
     "parameters": {
       "type": "object",
       "properties": {

@@ -24,6 +24,10 @@ import { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { TRAIT, traitOf } from "../ai/civilians/civilian-traits.ts";
 import { StreetFights } from "../ai/civilians/street-fights.ts";
 import { ClientCrowdClock } from "../ai/civilians/crowd-clock.ts";
+import type { BlockParty } from "../ai/civilians/block-party.ts";
+import type { PrefabId } from "../world/catalog.ts";
+import { PREFAB } from "../world/constants.ts";
+import { PARTY_TABLE_REACH } from "../world/openworld/party-street.ts";
 import { gameHourAtMinute, gameMinuteAt, secondsOfGameMinutes, tickAt } from "../ai/civilians/civilian-clock.ts";
 import { NOBODY, playerOwner } from "../ai/civilians/dog-table.ts";
 import { copLine } from "../ai/civilians/rumor-words.ts";
@@ -85,6 +89,7 @@ import { getawayPorts } from "./engine-openworld-getaway.ts";
 import { putOut } from "./engine-openworld-put-out.ts";
 import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
 import { AmbulanceStages, newestCalled } from "./engine-openworld-ambulance.ts";
+import { DOWN, OpenWorldDowned } from "./engine-openworld-downed.ts";
 import { OpenWorldClientDoors } from "./engine-openworld-door-clips.ts";
 import { OpenWorldCarDoors } from "./engine-openworld-cars.ts";
 import { BODY_COUNT, copyLook, OpenWorldBodies, type BodyHost } from "./openworld-bodies.ts";
@@ -104,6 +109,8 @@ import { HeadstoneSolids } from "./engine-openworld-graves.ts";
 import { type GolfBallDrawing, MAT_TAKEN, OpenWorldGolf } from "./openworld-golf.ts";
 import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import { GolfHits } from "./openworld-golf-hits.ts";
+import type { CitySounds } from "./engine-audio-effects.ts";
+import { EFFECT } from "../present/effect-synth.ts";
 import { GolfHeads, type HeadPorts } from "./openworld-golf-heads.ts";
 import { PUTT_FASTEST } from "./mini-golf.ts";
 import { TEES } from "../world/openworld/roof-range.ts";
@@ -122,7 +129,9 @@ import { CellOfficer, type HeldIn, type StationCells, stationCells } from "./eng
 import { AmbulanceCrew } from "./ambulance-crew.ts";
 import { MEDICS, OpenWorldMedics } from "./engine-openworld-medics.ts";
 import { CityWorks, type RepairPorts } from "./city-works.ts";
+import { partyMusic, StreetParty } from "./street-party.ts";
 import { CarHorns } from "./car-horns.ts";
+import { SavedSpot, type ChairPorts } from "./saved-spot.ts";
 import { ServiceCars, type StreetCounter, TOW_CAR } from "./engine-openworld-services.ts";
 import { CREW } from "./engine-openworld-takeover.ts";
 import { StreetSweeper, takeAlong } from "./street-sweeper.ts";
@@ -283,11 +292,18 @@ const CREWED_TITLES: Readonly<Record<number, string>> = { [SERVICE.sweeper]: "St
 const REPAIR_SEEN_M = 2;
 /** A fist flies so high (m) over the feet of whoever strikes. */
 const FIST_HEIGHT = 1.3;
+/** What a child cries whom a golf ball has hit and what an animal says, heard this near (m); what a grown-up beside them shouts, which the player who hit the ball hears wherever he is. */
+const BONKED = { child: "Ow! My head!", pet: "Yelp!", forChild: "Hey! You hit a kid! Watch where you aim those!", forPet: "Hey! What did that poor animal do to you?" } as const;
+const BONK_EARSHOT = 25;
 /** What a golfer calls to a player whose head her ball has met. */
+/** Music in a place is heard once it has more than this share of the ear (`WorldMusic.share`): up to there the game's own only makes room for it. */
+const HEARD_FROM = 0.5;
 const FORE = "Fore! ... That was the wind, I swear!";
+/** And to one the police are after. */
+const HELPS = ["Got him, officer!", "Just helping out!", "Keeping the peace!"] as const;
 
 /** Who opens the interiors' doors: the drawn crowd and the player's walker, null where there is none. */
-type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; unlit?: Uint8Array | null; channels?: Uint8Array | null; cells?: Uint8Array | null; high?: boolean; seconds?: number; club?: { played: boolean; eyeY: number }; pinned?: { count: number; x: Float32Array; z: Float32Array } };
+type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; unlit?: Uint8Array | null; channels?: Uint8Array | null; cells?: Uint8Array | null; high?: boolean; seconds?: number; club?: { played: boolean; eyeY: number }; pinned?: { count: number; x: Float32Array; z: Float32Array }; sounds?: CitySounds };
 
 /** The streamed interiors of the map's places: `update` once a frame with the eye and the sight field, `dispose` when the course is left. */
 type InteriorArt = {
@@ -392,6 +408,8 @@ export type OpenWorldPorts = {
   darken?(isDark: DarkAt): void;
   /** `note` hears of each pole that carries a block's power, and whether it is down. */
   forPoles?(note: (x: number, z: number, isDown: boolean) => void): void;
+  /** Whether a prop of kind `prefab` stands on its spot within `reach` m of (x, z). Absent: none does. */
+  hasStanding?(prefab: PrefabId, x: number, z: number, reach: number): boolean;
   /** The cars and lights of the open world; a harness without them has a crowd and no traffic. */
   traffic?: TrafficHostPorts;
   /** The bodies of the bus and the rubbish truck and the litter of `litter`, less what `isLifted` says is in a hand already; absent: none is drawn. */
@@ -400,10 +418,12 @@ export type OpenWorldPorts = {
   makeInteriors?(map: OpenWorldMap): InteriorArt;
   /** The golf balls over the city, in the scene; absent: they fly unseen (a harness without art). */
   makeGolfBalls?(): GolfBallDrawing;
-  /** What a golf ball that goes for a player's head needs: whether nothing hides a man from one point to the other, whether this machine's player has a menu before him, the sound of the ball on a head, and what the golfer calls to this machine's player. */
-  golfHeads?: { isClear: HeadPorts["isClear"]; isInMenu(): boolean; smack(x: number, y: number, z: number): void; callOut(name: string, line: string): void };
+  /** What a golf ball that goes for a player's head needs: whether nothing hides a man from one point to the other, whether this machine's player has a menu before him, and what the golfer (or whoever a ball has hit, with what somebody `answer`s) calls to this machine's player. */
+  golfHeads?: { isClear: HeadPorts["isClear"]; isInMenu(): boolean; callOut(name: string, line: string, answer?: FootHud["said"]): void };
   /** A civilian who turned on this browser's player on foot lands a swing: he takes the walker's knockdown, pushed along (dirX, dirZ). */
   strikeWalker(dirX: number, dirZ: number): void;
+  /** Another player gives this browser's own, who lies, a hand: he gets up. */
+  raiseWalker(): void;
   /** His punch lands where no cop or civilian took it: a knockable prop within reach and arc is knocked. */
   punchProp(x: number, feet: number, z: number, dirX: number, dirZ: number, blow: Blow): void;
   /** A civilian's swing lands on him and does not fell him yet: a blow and a stagger, pushed along (dirX, dirZ). */
@@ -418,6 +438,8 @@ export type OpenWorldPorts = {
   strikeDoll(slot: number, x: number, y: number, z: number, ray: LookRay, speed: number): void;
   /** Sparks where a shot lands on a car's body. */
   shotSparks(x: number, y: number, z: number, ray: LookRay): void;
+  /** What the city's doings are heard by; absent: nothing hears them (a harness without sound). */
+  sounds?: CitySounds;
   /** The ray against the knockable props (`RaceField.shootProp`). */
   shootProp(ray: LookRay, limit: number, vx: number, vz: number): number;
   /** The hook's cables of this machine's world: the host sends them to every guest. */
@@ -442,6 +464,8 @@ export type OpenWorldPorts = {
   propMet(ray: LookRay, limit: number): number;
   /** The course's things as City Works mends them; absent: nothing is mended (a harness without a course). */
   repairs?: RepairPorts;
+  /** The lawn chair somebody saves his parking spot with; absent: there is none (a harness without a course). */
+  chair?: ChairPorts;
 };
 
 /** The city's services as drawn: each body on the car it is now (`ServiceCars.bodies`, and the `ambulance`, its back doors open while it is `loading`), and the litter near the eye. */
@@ -469,6 +493,10 @@ export class OpenWorldDirector {
   private law: OpenWorldLaw | null = null;
   /** The crew that mends the street, on the machine that has the city; null on a guest. */
   works: CityWorks | null = null;
+  /** The neighbors' party in the street, on the machine that has the city. */
+  private party: StreetParty | null = null;
+  /** The lawn chair of whoever guards his parking spot: only the machine that has the city moves it. */
+  private savedSpot: SavedSpot | null = null;
   private medics: OpenWorldMedics | null = null;
   /** The ambulance's two at a scene, where the city is this machine's. */
   private ambulanceCrew: AmbulanceCrew | null = null;
@@ -570,6 +598,8 @@ export class OpenWorldDirector {
   private players: OpenWorldPlayers | null = null;
   /** What the other players on foot do, as this machine draws it. */
   private doings: OpenWorldDoings | null = null;
+  /** Whoever lies in the city and could do with a hand or an ambulance; null with no city about. */
+  downed: OpenWorldDowned | null = null;
   /** The animal under this machine's own player's hand, -1 for none. */
   private ownPet = -1;
   private playersArt: CrowdArt | null = null;
@@ -716,7 +746,7 @@ export class OpenWorldDirector {
     this.stop();
     this.dropFacades();
     this.map = map;
-    this.music = new PlaceMusic(map);
+    this.music = new PlaceMusic(map, [partyMusic(map, (x, z) => this.ports.hasStanding?.(PREFAB.partySpeaker, x, z, 1) === true)]);
     this.station = stationCells(map);
   }
 
@@ -948,22 +978,37 @@ export class OpenWorldDirector {
     this.golf?.mini?.putt(lie - TEES.length, dirX, dirZ, strength * PUTT_FASTEST);
   }
 
+  /** A golf ball has hit child or animal `who`: this machine's player hears it near by, and what `grownUp` (-1: nobody) has to say to it, that also from afar if it was his ball. */
+  private hearBonk(who: number, grownUp: number, striker: number): void {
+    const { ports, crowd } = this;
+    if (crowd === null || ports.golfHeads === undefined) return;
+    const { x, z } = crowd.poses;
+    const own = ports.ownActor();
+    const isNear = ports.actorPlace(own, _onlooker) && hypot2(_onlooker.x - x[who]!, _onlooker.z - z[who]!) <= BONK_EARSHOT;
+    if (!isNear && striker !== own) return;
+    const isPet = crowd.isAnimal(who);
+    const scolding = grownUp < 0 ? null : { name: residentFirstName(crowd.state, grownUp), line: isPet ? BONKED.forPet : BONKED.forChild };
+    if (isNear) ports.golfHeads.callOut(isPet ? "A pet" : residentFirstName(crowd.state, who), isPet ? BONKED.pet : BONKED.child, scolding);
+    else if (scolding !== null) ports.golfHeads.callOut(scolding.name, scolding.line);
+  }
+
   /** What the golfers' shots at a player's head ask, and what becomes of him (`GolfHeads`). */
   private headPorts(crowd: CivilianCrowd): HeadPorts {
     const { ports } = this;
     return {
       actorPlace: (actor, out) => ports.actorPlace(actor, out),
       isClear: (ax, ay, az, bx, by, bz) => ports.golfHeads?.isClear(ax, ay, az, bx, by, bz) !== false,
+      chasedFor: (actor) => this.law?.chasedFor(actor) ?? -1,
       isFair: (actor) => {
-        if (this.grace.hasHead(actor) || this.players?.isFree(actor) === false || (actor === ports.ownActor() && ports.golfHeads?.isInMenu() === true)) return false;
+        if (this.grace.hasHead(actor) || this.law?.isHeld(actor) === true || this.players?.isFree(actor) === false || (actor === ports.ownActor() && ports.golfHeads?.isInMenu() === true)) return false;
         this.footDoes.lies = false;
         ports.law?.actorDoes(actor, this.footDoes);
         return !this.footDoes.lies;
       },
-      struck: (victim, golfer, x, y, z, dirX, dirZ) => {
-        ports.golfHeads?.smack(x, y, z);
+      struck: (victim, golfer, x, y, z, dirX, dirZ, isHelp) => {
+        ports.sounds?.cityEffect(EFFECT.smack, 1, x, y, z);
         if (!ports.isClient()) ports.strikeActor(victim, dirX, dirZ, true);
-        if (victim === ports.ownActor()) ports.golfHeads?.callOut(residentFirstName(crowd.state, golfer), FORE);
+        if (victim === ports.ownActor()) ports.golfHeads?.callOut(residentFirstName(crowd.state, golfer), isHelp ? HELPS[Math.floor(this.seconds) % HELPS.length]! : FORE);
       },
     };
   }
@@ -1029,6 +1074,11 @@ export class OpenWorldDirector {
   /** The counter in the street that serves now: the ice cream truck's hatch. */
   streetCounter(): StreetCounter | null {
     return this.serviceCars.hatch(this.ports.cars(), this.people);
+  }
+
+  /** Whether there is something to take at (x, z) before the block party's tables: only while the table there stands. */
+  hasPartyFood(x: number, z: number): boolean {
+    return this.ports.hasStanding?.(PREFAB.partyTable, x, z, PARTY_TABLE_REACH) === true;
   }
 
   /** Whether place `place` is shut now: a wreck, or outside its hours. */
@@ -1444,6 +1494,7 @@ export class OpenWorldDirector {
     this.keepBetween(this.crowd);
     this.tellPoles(this.crowd);
     this.crowd.step(this.seconds, this.ports.cars(), true);
+    this.savedSpot?.settle(this.crowd.poses);
     // The strikes first: a civilian the crowd has just hidden (run down) still has her body, which takes the blow.
     this.throwStruck(this.crowd);
     this.stepBodies(this.crowd, dt);
@@ -1452,6 +1503,7 @@ export class OpenWorldDirector {
     this.fights?.step(this.crowd);
     this.law?.throwTakedowns();
     this.releaseGotUp();
+    this.party?.step(tickAt(this.seconds), this.traffic);
     if (this.traffic !== null && this.feed !== null) {
       fillCommuterFeed(this.crowd.state, tickAt(this.seconds), this.feed.legs, this.feed.parked);
       this.people.read();
@@ -1462,6 +1514,7 @@ export class OpenWorldDirector {
       this.garageDoor.step(this.ports.cars()[this.serviceCars.carOf[TOW_CAR]!], this.ports.cars(), dt);
       this.sweeper.step(this.sweeperCar(), this.ports.cars(), this.crowd.walkers, dt);
       this.people.note(this.traffic);
+      this.savedSpot?.step(this.seconds);
       this.shotSeats.step(this.seconds, dt);
       this.people.letOut(this.traffic, this.ports.cars(), dt, this.leaves);
       if (this.traffic.ambulanceScene(this.sceneScratch)) this.ambulanceCrew?.step(this.traffic.ambulanceState(), this.ports.cars(), this.traffic.ambulanceCar(), this.traffic.ambulanceVictim(), this.sceneScratch.x, this.sceneScratch.z, this.knockY[this.traffic.ambulanceVictim()] ?? 0, dt);
@@ -1516,6 +1569,7 @@ export class OpenWorldDirector {
     }
     if (this.crowd !== null && this.tvs?.update(this.crowd.state, tickAt(this.crowd.crowdSeconds), this.crowd.poses.atWheel) === true) this.homeLights?.show(this.tvs.channels);
     if (this.interiors !== null) {
+      this.openers.sounds = this.ports.sounds;
       this.openers.poses = this.crowd?.poses ?? null;
       this.openers.seconds = this.crowd?.crowdSeconds ?? 0;
       this.openers.closed = this.crowd === null ? null : this.closedPlaces;
@@ -1557,6 +1611,7 @@ export class OpenWorldDirector {
       if (!crowd.catchUp(seconds)) return;
       this.feedWalkers(crowd);
       crowd.step(seconds, this.ports.cars(), false);
+      this.savedSpot?.settle(crowd.poses);
       this.people.read();
       this.players?.clearRows();
       this.seenFrame = this.shared !== null && this.shared.fresh(this.ports.now()) ? this.shared.frame : null;
@@ -1726,12 +1781,15 @@ export class OpenWorldDirector {
     this.art = null;
     this.players = null;
     this.doings = null;
+    this.downed = null;
     this.ownPet = -1;
     this.animals = null;
     this.life = null;
     this.headstones = null;
     this.law = null;
     this.works = null;
+    this.party = null;
+    this.savedSpot = null;
     this.medics = null;
     this.ambulanceCrew = null;
     this.openers.others = [];
@@ -2001,6 +2059,11 @@ export class OpenWorldDirector {
   /** Whether the host's frame has player `car` on foot: his car holds nobody. */
   playerAway(car: number): boolean {
     return this.players?.away(this.seenFrame, car) ?? false;
+  }
+
+  /** Where any player on foot is and the way he faces, the same at the host and at a guest, into `out`; false while he is in a car. */
+  playerSeen(car: number, out: { x: number; z: number; heading: number }): boolean {
+    return this.players?.seenAt(this.seenFrame, car, this.crowdTime(), out) ?? false;
   }
 
   /** Host: where another player (actor `actor`, a car index) stands on foot and how he moves, as his machine last sent it, moved to the host's clock; false while he is in a car or has not been heard. */
@@ -2337,6 +2400,23 @@ export class OpenWorldDirector {
     return clubMusic > music && this.music?.isPlaying(this.crowd.state, this.crowd.crowdSeconds) === true ? clubMusic : music;
   }
 
+  /** The crowd second a player last asked for a party: the city knows of it a little later (`CITY_HEARS_S`), and until then he is not offered another. */
+  private partyAskedAt = -Infinity;
+
+  /** Whether `resident` grills at the block party and says yes to another: a player may call one a week, and some evening has to be dry. The city's machine alone; a guest cannot. */
+  canCallParty(resident: number): boolean {
+    const { crowd } = this;
+    return crowd !== null && !this.ports.isClient() && Math.abs(crowd.crowdSeconds - this.partyAskedAt) > CITY_HEARS_S && crowd.poses.activity[resident] === ACTIVITY.grill && crowd.state.parties.ifCalled(tickAt(crowd.crowdSeconds)) !== null;
+  }
+
+  /** A player asked cook `cook` for another block party (`canCallParty`): the city hears of it. The party there will be, null for none. */
+  callParty(cook: number): BlockParty | null {
+    const { crowd } = this;
+    if (crowd === null || !this.canCallParty(cook) || !crowd.raiseEvent(EVENT_KIND.partyCalled, cook)) return null;
+    this.partyAskedAt = crowd.crowdSeconds;
+    return crowd.state.parties.ifCalled(tickAt(crowd.crowdSeconds));
+  }
+
   /** The music of the world the player hears, `dt` s after it was last asked, in car `myCar` (-1: none): that car's radio, else a place's, else on foot the radio of a car beside him; null where there is none. */
   worldSong(dt: number, myCar: number): WorldSong | null {
     if (this.crowd === null || this.music === null) return null;
@@ -2345,8 +2425,10 @@ export class OpenWorldDirector {
     this.radios.frame(state.seed, crowdSeconds, myCar, eyeX, eyeZ);
     const place = this.music.hear(state, crowdSeconds, eyeX, eyeY, eyeZ, dt);
     const isAfoot = myCar < 0 && this.ports.foot(this.earFoot);
-    const beside = isAfoot && place === null ? this.radios.hearBeside(this.earFoot.x, this.earFoot.z, dt) : null;
-    return this.radios.hearInside() ?? place ?? beside;
+    // So far off that it is not heard yet, it leaves him the radio of the car he stands by.
+    const isHeard = place !== null && place.claim > HEARD_FROM;
+    const beside = isAfoot && !isHeard ? this.radios.hearBeside(this.earFoot.x, this.earFoot.z, dt) : null;
+    return this.radios.hearInside() ?? beside ?? place;
   }
 
   /** The pirate radio's lamp while it is lit, else null. */
@@ -2455,6 +2537,8 @@ export class OpenWorldDirector {
     this.serviceCars.takeOver();
     this.startCars(map, crowd);
     this.works = this.makeWorks(map, crowd, seed);
+    this.party = this.makeParty(crowd);
+    this.savedSpot = this.makeSavedSpot(crowd);
     // Patrol cars are leased when the law is made.
     this.law?.dispose();
     this.law = this.makeLaw(map, crowd, seed, this.gaze!);
@@ -2522,7 +2606,8 @@ export class OpenWorldDirector {
       actorPlace: (actor, out) => this.ports.actorPlace(actor, out),
       strikeActor: (victim, dirX, dirZ, fells) => this.ports.strikeActor(victim, dirX, dirZ, fells),
       copMet: (ray, radius, reach, out) => void this.law?.copMet(ray, radius, reach, out),
-    }), new GolfHeads(this.crowd, this.headPorts(this.crowd)));
+      bonked: (who, grownUp, striker) => this.hearBonk(who, grownUp, striker),
+    }), new GolfHeads(this.crowd, this.headPorts(this.crowd)), this.ports.sounds);
     this.golfArt = this.ports.makeGolfBalls?.() ?? null;
     if (this.art.drawnInto !== undefined) this.life?.follow?.({ drawnInto: this.art.drawnInto.bind(this.art) });
     this.headstones = new HeadstoneSolids((grave, stands) => this.ports.headstone?.(grave, stands));
@@ -2557,6 +2642,8 @@ export class OpenWorldDirector {
     this.polesDown = new Uint8Array(power.blocks);
     this.polesTold = Uint8Array.from({ length: power.blocks }, (_, block) => (power.isPoleDown(block) ? 1 : 0));
     this.works = client ? null : this.makeWorks(map, crowd, key & CROWD_SEED_MASK);
+    this.party = client ? null : this.makeParty(crowd);
+    this.savedSpot = this.makeSavedSpot(crowd);
     this.law = this.makeLaw(map, crowd, key & CROWD_SEED_MASK, gaze);
     this.medics = new OpenWorldMedics(gaze.follow(this.ports.makeArt(MEDICS.count), MEDICS.count));
     this.crewUp(crowd);
@@ -2573,7 +2660,11 @@ export class OpenWorldDirector {
       host: this.ports.bodies ?? null,
       pet: (civilian, seconds, x, z, liked) => this.stroke(civilian, seconds, x, z, liked),
       feed: (civilian, held, player) => this.feedAnimal(civilian, held, player),
+      downedAt: (who, out) => this.downed !== null && this.downed.at(who, out) !== DOWN.no,
+      helpUp: (who, player) => this.downed?.helpUp(who, player),
+      callFor: (who) => this.downed?.callFor(who),
     });
+    this.downed = this.makeDowned(crowd, this.players);
     this.playersArt = this.ports.makeArt(MAX_CARS);
     this.playersArt.gaze = this.players.turns;
     this.playersArt.dressOf = (row, out) => copyLook(this.ports.playerLook(row), out);
@@ -2688,13 +2779,28 @@ export class OpenWorldDirector {
     this.lights = null;
   }
 
+  private makeSavedSpot(crowd: CivilianCrowd): SavedSpot | null {
+    const { chair } = this.ports;
+    return chair === undefined ? null : new SavedSpot(crowd, chair, buildParkingSpots(buildRoadNetwork(openWorldGeometry(LAYOUT))), {
+      isSeen: this.seesSpot,
+      saveSpace: (spot, resident) => this.traffic === null || this.traffic.saveSpace(spot, resident),
+    });
+  }
+
+  /** Whether any player has the spot in view or could turn to it. */
+  private readonly seesSpot = (x: number, z: number): boolean => this.sight.seen(x, z, REPAIR_SEEN_M) || this.sight.somePlayerCouldSee(x, z, REPAIR_SEEN_M);
+
+  private makeParty(crowd: CivilianCrowd): StreetParty | null {
+    const { repairs } = this.ports;
+    return repairs === undefined ? null : new StreetParty(crowd.state, repairs, this.seesSpot);
+  }
+
   /** The crew, with this machine's eyes and wherever a guest could look from; none without a course to mend. */
   private makeWorks(map: OpenWorldMap, crowd: CivilianCrowd, seed: number): CityWorks | null {
     const { repairs, law } = this.ports;
     if (repairs === undefined) return null;
-    const { sight } = this;
     const eyes = {
-      seen: (x: number, z: number) => sight.seen(x, z, REPAIR_SEEN_M) || sight.somePlayerCouldSee(x, z, REPAIR_SEEN_M),
+      seen: this.seesSpot,
       anyoneNear: (x: number, z: number) => this.culling.anyoneNear(x, z, this.ray.eyeX, this.ray.eyeZ),
     };
     return new CityWorks(crowd, map, repairs, eyes, law?.lineOfSight ?? null, seed);
@@ -2704,7 +2810,7 @@ export class OpenWorldDirector {
   private makeLaw(map: OpenWorldMap, crowd: CivilianCrowd, seed: number, gaze: OpenWorldGaze): OpenWorldLaw | null {
     const extra = this.ports.law;
     if (extra === undefined) return null;
-    return new OpenWorldLaw(map, crowd, { isDark: this.isCrossingDark, crew: () => this.works, shared: () => this.shared, now: () => this.ports.now(), threw: (person, slot) => this.shared?.threw(person, slot), makeArt: (capacity) => gaze.follow(this.ports.makeArt(capacity), capacity), throwFigure: (strike, look) => this.ports.throwFigure(strike, look), anyoneNear: (x, z) => this.culling.anyoneNear(x, z, this.ray.eyeX, this.ray.eyeZ), traffic: () => this.traffic, getaway: getawayPorts({ traffic: () => this.traffic, riders: (car) => this.cityRiders(car), putOut: (car, seat, how) => this.putOut(car, seat, how), getawayCarOf: (resident) => this.people.getawayCarOf(resident) }), ownerOf: (carIndex) => this.traffic?.cityOwnerOf(carIndex) ?? -1, solids: () => extra.solids(), hurdles: extra.hurdles, hunters: extra.hunters, driverActor: (carIndex) => this.ports.driverOf(carIndex), driverOut: (carIndex, how) => this.putOut(carIndex, SEAT_DRIVER, how), playerBusted: (carIndex, seconds) => extra.playerBusted(carIndex, seconds), sirens: (carIndex, on) => extra.sirens(carIndex, on), seatTable: () => this.ports.seatTable(), doorBlocked: (carIndex, far) => this.ports.exitSide(carIndex, far ? -DRIVER_SIDE : DRIVER_SIDE, false) === 0, lineOfSight: extra.lineOfSight, actorPlace: (actor, out) => this.ports.seated?.(actor) !== true && this.ports.actorPlace(actor, out), ownActor: () => this.ports.ownActor(), graced: (actor) => this.grace.has(actor), placeCarNear: (actor, x, z, yaw) => this.ports.placeCarNear(actor, x, z, yaw), footArrest: extra.footArrest, actorDoes: (actor, out) => extra.actorDoes(actor, out), fells: (actor, vx, vy, vz) => extra.fells(actor, vx, vy, vz), cars: () => this.ports.cars() }, seed);
+    return new OpenWorldLaw(map, crowd, { sounds: this.ports.sounds, isDark: this.isCrossingDark, crew: () => this.works, shared: () => this.shared, now: () => this.ports.now(), threw: (person, slot) => this.shared?.threw(person, slot), makeArt: (capacity) => gaze.follow(this.ports.makeArt(capacity), capacity), throwFigure: (strike, look) => this.ports.throwFigure(strike, look), anyoneNear: (x, z) => this.culling.anyoneNear(x, z, this.ray.eyeX, this.ray.eyeZ), traffic: () => this.traffic, getaway: getawayPorts({ traffic: () => this.traffic, riders: (car) => this.cityRiders(car), putOut: (car, seat, how) => this.putOut(car, seat, how), getawayCarOf: (resident) => this.people.getawayCarOf(resident) }), ownerOf: (carIndex) => this.traffic?.cityOwnerOf(carIndex) ?? -1, solids: () => extra.solids(), hurdles: extra.hurdles, hunters: extra.hunters, driverActor: (carIndex) => this.ports.driverOf(carIndex), driverOut: (carIndex, how) => this.putOut(carIndex, SEAT_DRIVER, how), playerBusted: (carIndex, seconds) => extra.playerBusted(carIndex, seconds), sirens: (carIndex, on) => extra.sirens(carIndex, on), seatTable: () => this.ports.seatTable(), doorBlocked: (carIndex, far) => this.ports.exitSide(carIndex, far ? -DRIVER_SIDE : DRIVER_SIDE, false) === 0, lineOfSight: extra.lineOfSight, actorPlace: (actor, out) => this.ports.seated?.(actor) !== true && this.ports.actorPlace(actor, out), ownActor: () => this.ports.ownActor(), graced: (actor) => this.grace.has(actor), placeCarNear: (actor, x, z, yaw) => this.ports.placeCarNear(actor, x, z, yaw), footArrest: extra.footArrest, actorDoes: (actor, out) => extra.actorDoes(actor, out), fells: (actor, vx, vy, vz) => extra.fells(actor, vx, vy, vz), cars: () => this.ports.cars() }, seed);
   }
 
   /** Where civilian (or, `cop`, foot cop) `id` really is into `out` when that is not where the crowd (the law) has them: a body that fell or hangs on a cable, a figure thrown and lying, somebody run down whom nothing lies for here. */
@@ -2784,6 +2890,26 @@ export class OpenWorldDirector {
   /** One drawn frame of the residents who go in and come out. */
   fadeFrame(dt: number, doors: FadeDoors): void {
     this.art?.fadeFrame?.(dt, doors);
+  }
+
+  private makeDowned(crowd: CivilianCrowd, players: OpenWorldPlayers): OpenWorldDowned {
+    const downed = new OpenWorldDowned({
+      crowd,
+      players,
+      bodies: () => this.bodies,
+      shared: () => this.shared,
+      law: () => this.law,
+      liesUntil: () => this.downUntil,
+      roped: (slot) => this.ports.bodies?.roped(slot) === true,
+      ownCar: () => this.ports.ownCarIndex(),
+      foot: (out) => this.ports.foot(out),
+      peerName: (car) => this.ports.peerName(car),
+      harmedBy: (car) => this.harmedBy(car),
+      isClient: () => this.ports.isClient(),
+      raiseOwn: () => this.ports.raiseWalker(),
+    });
+    if (this.bodies !== null) this.bodies.handNear = (x, z) => downed.isHandNear(x, z);
+    return downed;
   }
 
   /** What draws the residents; null with no city about. */

@@ -5,6 +5,8 @@ import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import type { FootHud } from "../hud/hud-store.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 
+/** A cry that somebody answers stays this long (s) before the answer. */
+const CRY_S = 1.8;
 /** What somebody calls out stays this long (s), is heard this far (m) and only as it happens (s). */
 const SHOUT_S = 4;
 const EARSHOT_M = 14;
@@ -16,12 +18,17 @@ const _nerve: Nerve = { aggression: 0, neuroticism: 0, thrill: 0, strength: 0 };
 export class StreetShouts {
   said: FootHud["said"] = null;
   private left = 0;
+  private answer: FootHud["said"] = null;
   private heard = 0;
 
   /** Once a frame, with this player at (x, z). */
   frame(dt: number, crowd: CivilianCrowd | null, x: number, z: number): void {
     this.left -= dt;
-    if (this.left <= 0) this.said = null;
+    if (this.left <= 0) {
+      this.said = this.answer;
+      this.answer = null;
+      if (this.said !== null) this.left = SHOUT_S;
+    }
     if (crowd === null) return;
     const outs = crowd.state.outOfCars;
     if (outs.heard === this.heard) return;
@@ -31,12 +38,15 @@ export class StreetShouts {
     this.say(residentFirstName(crowd.state, resident), outLine(nerveOf(crowd.state, resident, false, _nerve), outs.how[resident] === OUT_HOW.pulled));
   }
 
-  say(name: string, line: string): void {
+  /** `answer`: what somebody else says to it. */
+  say(name: string, line: string, answer: FootHud["said"] = null): void {
     this.said = { name, line };
-    this.left = SHOUT_S;
+    this.left = answer === null ? SHOUT_S : CRY_S;
+    this.answer = answer;
   }
 
   hush(): void {
+    this.answer = null;
     this.said = null;
   }
 }

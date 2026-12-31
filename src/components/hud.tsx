@@ -46,6 +46,7 @@ import type { RaceCommand } from "@/game/match/types";
 import { benchHoldsCommand } from "@/game/hud/submit-rules";
 import { MinigamePanel } from "@/components/minigame-panel";
 import { GameClock } from "@/components/game-clock";
+import { CityCorner, CityOverlay } from "@/components/city-hud";
 import { LastTenButton } from "@/components/last-ten";
 import { Crosshair } from "@/components/crosshair";
 import { WeaponWheel } from "@/components/weapon-wheel";
@@ -94,14 +95,14 @@ const SCENE_KEYS: [string, string][] = [
   ["Space", "Pause / play"],
   ["R", "Reset (on foot in the open world: hold)"],
   ["L", "Loop"],
-  ...SCENE_KEY_BINDINGS.map((binding): [string, string] => [binding.label, sceneLabel(binding.scene)]),
+  ...SCENE_KEY_BINDINGS.map((binding): [string, string] => [binding.label, `${sceneLabel(binding.scene)} (not from the open world)`]),
   ["H", "In a race: race view · full menu"],
   ["1–8 · 0", "Fire ram · all"],
   ["1–3 · 4 · 5 · 6 · 7 · 8 · 9", "Door ram A–C · open · side · panel D · E · lid F · G"],
   ["B", "Wall"],
   ["K", "Balls"],
   [".", "Ramps"],
-  ["M", "Slow-mo"],
+  ["M", "Slow-mo (in the open world the map; slow-mo is its button in the Playback section)"],
   ["O", "Orbit"],
   ["U", "Audio"],
   ["Y", "Shape / lattice"],
@@ -121,8 +122,10 @@ const CAMERA_KEYS: [string, string][] = [
   ["V", "Camera view: chase, far, hood / trackside, wheel, orbit, auto, free fly"],
   ["Free fly · V", "Detached camera: W A S D · Space or PgUp up · Ctrl or PgDn down · Shift fast · wheel speed · drag look · V or Esc back"],
   ["Open world · Num + / Num −", "Skip the light to the next or the previous game hour, at once (this machine's light only: the crowd keeps its own hour)"],
-  ["Open world · in a car, on foot", "E, F or Y get out · E or F (X or Y on the pad) get in · Space or RB jump, vault, climb (sprinting takes you over by itself) · left-stick click walk slowly · scroll or hold Tab or LB: weapons · tap Tab or LB: arm / put away · right button or LT aim · left click or RT fire · E or X on the pad: what you face: a car's door, else use, sit, talk · G or B let go, set down, put away · V or Back view"],
+  ["Open world · in a car, on foot", "E, F or Y get out · E or F (X or Y on the pad) get in · Space or RB jump, vault, climb (sprinting takes you over by itself) · left-stick click walk slowly · scroll or hold LB: weapons · tap Tab or LB: arm / put away · right button or LT aim · left click or RT fire · E or X on the pad: what you face: a car's door, else use, sit, talk · G or B let go, set down, put away · V or Back view"],
   ["Open world · a cable out, on foot or driving", "Hold Q or D-pad → reel it in · X or D-pad ← cut it"],
+  ["Open world · Tab (hold)", "What there is to find in town stands in the view with its name and how far it is"],
+  ["Open world · M, or D-pad ↑ held", "The map: click a place (D-pad ← / →) to be led there, M, Esc or B to close it"],
   ["Open world · T or D-pad ↑", "Watch what goes on in town, and back to you (V too, or just walk on); Q / E or LB / RB: the previous or next person, foot cop or driver; drag or mouse look turns the view round them; it cuts on again 30 s after the last pick or turn"],
   ["Showcase · 1 to 9 · 0", "Throw a cone, crate, tire stack, hay bale, muscle car bumper, monster truck wheel, car wheel, man or woman at the point under the cursor (the number pad too); 0 clears everything thrown"],
 ];
@@ -182,6 +185,7 @@ export function Hud({ store, engine, onlineShown }: Omit<HudProps, "state"> & { 
   return (
     <>
       <HeadThoughts heads={state.heads} engine={engine} />
+      <CityOverlay state={state} engine={engine} />
       <Crosshair arms={state.foot?.arms ?? null} throwing={state.foot?.thing?.aiming === true} mouseLook={state.mouseLook} />
       <WeaponWheel wheel={state.foot?.wheel ?? null} />
       <FootPrompt foot={state.foot} onAir={state.onAir} button={interact} hands={hands} door={door} gas={gas} up={up} />
@@ -246,16 +250,18 @@ function DesktopHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
         <LastTenButton state={state} engine={engine} className="mt-1" />
       </div>
 
-      {state.race ? (
-        <RaceReadouts race={state.race} corner={focus} turns={state.showTurns} />
-      ) : state.derbyView ? (
-        <div className="flex flex-col items-end self-start font-display tabular-nums" style={{ gridArea: "readouts" }}>
-          <Gauge view={state.derbyView} corner={false} />
-        </div>
-      ) : state.garage ? null : (
-        // The garage has no run to read: no speeds, no closing, no phase.
-        <Readouts state={state} />
-      )}
+      <CityCorner state={state} engine={engine}>
+        {state.race ? (
+          <RaceReadouts race={state.race} corner={focus} turns={state.showTurns} />
+        ) : state.derbyView ? (
+          <div className="flex flex-col items-end self-start font-display tabular-nums" style={{ gridArea: "readouts" }}>
+            <Gauge view={state.derbyView} corner={false} />
+          </div>
+        ) : state.garage ? null : (
+          // The garage has no run to read: no speeds, no closing, no phase.
+          <Readouts state={state} />
+        )}
+      </CityCorner>
 
       <div className="flex min-h-0 flex-col items-start" style={{ gridArea: "context" }}>
         <ScenePanels {...hud} touch={false} />
@@ -359,28 +365,31 @@ function PhoneHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
   const sandboxDrive = driving && race === null && state.derbyView === null;
   // The race focus view's idea, for a Mini game: from the run-up through the flight to the score the HUD is the Menu and Reset buttons, the card's reading and the driving controls; the rest comes back once it is scored.
   const minimal = isMinigameRun(state);
+  // A room's lobby is a street he drives in, with no race to pause yet: its way to Go, the code and Leave is the room's chip, beside the Menu button alone.
+  const inLobby = state.inRoom && race !== null && race.phase === null && race.menu === null;
+  const isBare = minimal || inLobby;
   // The Online chip shows (and, upright, wraps onto the cluster's second row) only between runs with nobody driven.
   const onlineRow = onlineShown && race === null && !driving && !minimal && state.seat === "global";
   return (
     <div className="hud-grid pointer-events-none absolute inset-0 text-fg" data-focus={focus || undefined} data-calm={calm || undefined}>
       {/* The cluster is hidden, not unmounted, in a race: the online entry inside stays mounted because the race menus portal it into their own header (`online-slot.ts`). */}
-      <div className={cn("absolute hud-left hud-top max-w-[calc(100%_-_13rem)] flex-wrap items-start gap-2 calm:opacity-35 hud-fade", race === null || state.openworld ? "flex" : "hidden")}>
+      <div className={cn("absolute hud-left hud-top max-w-[calc(100%_-_13rem)] flex-wrap items-start gap-2 hud-fade", !inLobby && "calm:opacity-35", race === null || state.openworld || inLobby ? "flex" : "hidden")}>
         <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto")} aria-label="Menu" title="Menu" onClick={() => setHomeOpen(true)}>
           <Menu />
         </Button>
-        <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto", state.fleetView && glow && RESET_GLOW)} aria-label="Reset crash" title="Reset" onClick={() => engine.current?.playerReset()}>
+        <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto", state.fleetView && glow && RESET_GLOW, inLobby && "hidden")} aria-label="Reset crash" title="Reset" onClick={() => engine.current?.playerReset()}>
           <RotateCcw />
         </Button>
-        <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto", minimal && "hidden")} aria-label={state.playing ? "Pause" : "Play"} title={state.playing ? "Pause" : "Play"} onClick={() => engine.current?.togglePlay()}>
+        <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto", isBare && "hidden")} aria-label={state.playing ? "Pause" : "Play"} title={state.playing ? "Pause" : "Play"} onClick={() => engine.current?.togglePlay()}>
           {state.playing ? <Pause /> : <Play className="ml-0.5" />}
         </Button>
         {/* An upright phone's row has no room for a fourth: Settings is the big button of its Menu. */}
-        <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto max-[28rem]:hidden", minimal && "hidden")} aria-label="Settings" title="Settings" onClick={() => setSettingsOpen(true)}>
+        <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto max-[28rem]:hidden", isBare && "hidden")} aria-label="Settings" title="Settings" onClick={() => setSettingsOpen(true)}>
           <SlidersHorizontal />
         </Button>
-        {/* Not while driving: the pill is a thing to tap between runs. */}
+        {/* Not while driving, but in a lobby: the pill is a thing to tap between runs. */}
         {onlineShown && race?.reel == null ? (
-          <div className={cn((driving || minimal) && "hidden", state.seat !== "global" && "portrait:hidden")}>
+          <div className={cn(!inLobby && (driving || minimal) && "hidden", !inLobby && state.seat !== "global" && "portrait:hidden")}>
             <OnlineEntry engine={engine} state={state} />
           </div>
         ) : null}

@@ -13,6 +13,8 @@ const AUDIBLE = 0.003;
 /** A step's pitch moves by up to this share either way by a seeded draw, and a sprint's rises by this share over a walk's. */
 const DETUNE = 0.05;
 const SPEED_PITCH = 0.06;
+/** No step is brighter than this low-pass (Hz), however near: hard floors have most of their level above it, which grates step after step. */
+const STEP_CLEAR_HZ = 3800;
 /** A step's level moves down by up to this share by a seeded draw. */
 const GAIN_SPREAD = 0.25;
 /** A voice taken from a quieter step fades out this long (s) and the new step waits for it; the fade's time constant (s). */
@@ -97,7 +99,7 @@ export class StepSound {
     source.connect(this.voiceGain[voice]!);
     const at = now + hold;
     this.voiceGain[voice]!.gain.setValueAtTime(peak, at);
-    this.voiceFilter[voice]!.frequency.setValueAtTime(distanceCutoff(distance), at);
+    this.voiceFilter[voice]!.frequency.setValueAtTime(Math.min(STEP_CLEAR_HZ, distanceCutoff(distance)), at);
     source.start(at);
     this.voiceSource[voice] = source;
     this.voiceEnd[voice] = at + buffer.duration / (base * rate);

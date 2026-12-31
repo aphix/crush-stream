@@ -50,9 +50,9 @@ export type WayKind = (typeof WAY)[keyof typeof WAY];
 
 /** Floats per seat in `Place.seats`: x, z (world m, the seat's centre), yaw (the way a sitter faces, as a walking civilian's yaw: atan2(dirX, dirZ)), height (world y of the seat's top). */
 export const SEAT_STRIDE = 4;
-/** Floats per seat in `Place.tables`, a row a seat: how far ahead of the seat's centre a plate stands on the table, desk or counter before it (m; 0: there is none), that table's top and the floor under it (world y). */
-export const TABLE = { ahead: 0, top: 1, floor: 2 } as const;
-export const TABLE_STRIDE = 3;
+/** Floats per seat in `Place.tables`, a row a seat: how far ahead of the seat's centre a plate stands on the table, desk or counter before it (m; 0: there is none), that table's top and the floor under it (world y), and which of the place's tables or desks it is (from 1; 0: none, or a counter, which has nobody across it). */
+export const TABLE = { ahead: 0, top: 1, floor: 2, id: 3 } as const;
+export const TABLE_STRIDE = 4;
 /** Floats per sleeper's place in `Place.beds`: x, z (world m, the middle of where the sleeper lies), yaw (from the pillow to the foot), the mattress's top and the floor under the bed (world y). */
 export const BED_STRIDE = 5;
 /** Floats per spot in `Place.roofSpots`: x, z, yaw (as a seat's), the seat's top (0: she stands) and the roof (world y). */
@@ -112,6 +112,8 @@ export type Place = {
   onRowhomeRoof?: boolean;
   /** Two spots, `COUNTER_STRIDE` floats each: where a customer stands to buy, then where the clerk stands. */
   counter?: Float32Array;
+  /** Without one: where guests stop on their way in to be handed something off a table (`STAND_COLUMNS` spots, `COUNTER_STRIDE` floats each, the height its top). */
+  handouts?: Float32Array;
   /** With a counter: its buying lanes, then customers' standing spots, then clerks' (`counterStandSpots` counts), as world x, z pairs. */
   standSpots?: Float32Array;
   /** Staff spots away from the counter (`COUNTER_STRIDE` floats each: a DJ's at the decks), held by the first of the clerks. */
@@ -180,6 +182,7 @@ export function placeRecord(place: Place, doorNode: number): Place {
     beds: place.beds,
     onRowhomeRoof: place.onRowhomeRoof,
     counter: place.counter,
+    handouts: place.handouts,
     aisle: place.aisle,
     standRoom: place.standRoom,
     standSpots: place.standSpots,

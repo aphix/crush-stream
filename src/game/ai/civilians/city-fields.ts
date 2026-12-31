@@ -491,6 +491,7 @@ export const CITY_FIELDS: Readonly<Record<keyof CityState, Sent | typeof MADE | 
   transit: MADE,
 
   nextTick: single((state) => state.nextTick, (state, value) => void (state.nextTick = value), upTo(NEVER_TICK / 2, 1)),
+  parties: single((state) => state.parties.calledTick, (state, value) => void (state.parties.calledTick = value), EITHER_WAY),
   weather: single((state) => state.weather, (state, value) => void (state.weather = value), upTo(WEATHER_CHOICES.length - 1)),
   ints: rows,
   floats: table(FLOATS, (state) => state.floats, (at) => FLOAT_RANGES[at % RESIDENT_FLOAT_STRIDE]!),

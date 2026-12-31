@@ -13,11 +13,15 @@ const CORNER_SLACK = 0.1;
 /** A cop somebody shook off needs this long (s) before he goes for him again: the length of the clip he takes the blow in. */
 const DAZED_SECONDS = ACTIVITY_SECONDS.hit;
 
-export const COP_MODE = { patrol: 0, respond: 1, grip: 2, returning: 3, off: 4, escort: 5, down: 6, riding: 7, tackle: 8, climb: 9, roof: 10, inside: 11, gettingOut: 12 } as const;
+export const COP_MODE = { patrol: 0, respond: 1, grip: 2, returning: 3, off: 4, escort: 5, down: 6, riding: 7, tackle: 8, climb: 9, roof: 10, inside: 11, gettingOut: 12, rising: 13 } as const;
 
 /** He gets out of his car this many times as fast as somebody who parks, in so many seconds. */
 const GET_OUT_HURRY = 2;
 const GET_OUT_SECONDS = ACTIVITY_SECONDS.carOut / GET_OUT_HURRY;
+
+/** The dive's clip has him flat on the street at this second: from there he gets up. */
+const FLAT_AT = 0.9;
+const RISE_SECONDS = ACTIVITY_SECONDS.tackle - FLAT_AT;
 
 /** The foot cops: walkers 0 .. FOOT_COP_COUNT - 1. The ones on patrol wander the sidewalks on seeded turns; a case calls the nearest free ones, who run to what they are aimed at. */
 export class FootCops {
@@ -209,6 +213,18 @@ export class FootCops {
     this.walkers.speed[cop] = 0;
   }
 
+  /** Cop `cop`, who is down, is given a hand at (x, z) at crowd second `seconds`: he gets up there and is on his beat again. */
+  helpUp(cop: number, x: number, z: number, seconds: number): void {
+    this.walkers.place(cop, x, z, this.walkers.y[cop]!);
+    this.mode[cop] = COP_MODE.rising;
+    this.downUntil[cop] = seconds + RISE_SECONDS;
+  }
+
+  /** The second of the `tackle` clip cop `cop` gets up at, at crowd second `seconds`; -1 while he does not. */
+  risingAt(cop: number, seconds: number): number {
+    return this.mode[cop] === COP_MODE.rising ? ACTIVITY_SECONDS.tackle - Math.max(0, this.downUntil[cop]! - seconds) : -1;
+  }
+
   /** Cop `cop` is in a patrol car with his suspect: off the street until `resume` or `release`. */
   ride(cop: number): void {
     this.mode[cop] = COP_MODE.riding;
@@ -299,6 +315,9 @@ export class FootCops {
         break;
       case COP_MODE.down:
         if (stepIndex * CRIME_STEP_SECONDS >= this.downUntil[cop]!) this.getUp(cop);
+        break;
+      case COP_MODE.rising:
+        if (stepIndex * CRIME_STEP_SECONDS >= this.downUntil[cop]!) this.backOnStreet(cop);
         break;
       default:
         this.walkers.speed[cop] = 0;

@@ -72,6 +72,14 @@ export class CrowdAftermath {
     }
   }
 
+  /** A player phones for an ambulance for `victim`, who lies at (x, z): it is called now, and nobody else has to. */
+  callNow(victim: number, x: number, z: number, seconds: number, events: CrowdEventLog): void {
+    this.ambulanceDue[victim] = Infinity;
+    events.logHostEvent(EVENT_KIND.ambulance, victim, seconds);
+    events.logHostEvent(EVENT_KIND.helped, victim, seconds);
+    this.onAmbulanceCall?.(x, z, seconds, victim);
+  }
+
   /** Someone run down `AMBULANCE_DELAY_SECONDS` ago is still down: the call is made (it is in the log for every peer) and whoever sends the ambulance hears of it. */
   raiseAmbulanceCalls(seconds: number, state: CityState, events: CrowdEventLog): void {
     for (let resident = 0; resident < this.ambulanceDue.length; resident++) {

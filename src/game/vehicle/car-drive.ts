@@ -10,6 +10,7 @@ import { LOSS_SIZE, wheelLoss } from "./wheel-loss.ts";
 import { detSin, detCos, detAtan2 } from "../kernel/physics-core.js";
 import { GRIP_YAW_CAP, SLIDE_SPEED, FLIPPED_UP_Y } from "./constants.ts";
 import { standingBite } from "./wheel-bite.ts";
+import { CARRIED, CARRIED_ENGINE, CARRIED_LAT_X, CARRIED_LAT_Z, CARRIED_LON_X, CARRIED_LON_Z, CARRIED_STOP, CARRIED_X, CARRIED_Z, pushCarriers, readCarriers, tipByDrive } from "./wheel-push.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { layOnGround } from "./car-air-points.ts";
 import { restHold } from "./car-rest.ts";
@@ -120,10 +121,11 @@ function resisted(s: number, drag: number): number {
 /**
  * `pedals` in/out: in [0] throttle, [1] brake, [2] along, [3] muF, [4] muR, [5] top-speed scale, [6] dt, [12] handbrake grip (`drive.ebrakeK`),
  * [13] boost thrust (`drive.boostK`), [14] wheel spin (`drive.spinSpeed`, m/s), [15] the road's rolling resistance over asphalt's (m/s², a driven car's),
- * [16] the whole of it (a freewheeling car's), [18] the share of the brakes the ice leaves, [19] 1 for a foot that gives no more gas than the driven wheels hold; out [7] top, [8] speed, [9] want, [10] spin (the slip ratio), [11] lock, [17] wheel spin.
+ * [16] the whole of it (a freewheeling car's), [18] the share of the brakes the ice leaves, [19] 1 for a foot that gives no more gas than the driven wheels hold; out [7] top, [8] speed, [9] want, [10] spin (the slip ratio), [11] lock, [17] wheel spin,
+ * [20] the engine's pull at the treads (m/s²), [21] how much of it is past the road's grip.
  * Doubles in a typed array: passed or returned out of line they boxed.
  */
-const _pedal = new Float64Array(20);
+const _pedal = new Float64Array(22);
 /** What the wheels still on leave of each control (`wheelLoss`'s layout; `applyDrive` fills it, `pedals` reads it). */
 const _loss = new Float64Array(LOSS_SIZE);
 
@@ -234,6 +236,8 @@ function pedals(frame: CarFrame, k: (typeof CLASSES)[keyof typeof CLASSES], dmg:
   io[10] = over > 0 ? over / (v1 + over) : 0;
   io[11] = lock;
   io[17] = over;
+  io[20] = engine;
+  io[21] = Math.max(0, engine - cap);
 }
 
 /** Steps per unit of throttle and steer (signed 8 bits, the netplay wire's) and of brake (unsigned 8 bits): `HighlightClip.inputs` holds a pedal in one byte each. */
@@ -258,6 +262,9 @@ export function applyDrive(car: DeformableCar, input: DriveInput, dt: number, to
   if (dt <= 0) return;
   const d = car.drive;
   car.parked = false;
+  car.wheelGround.fill(0);
+  car.treadPull = 0;
+  car.treadSpare = 0;
   // The pedals the sim runs: clamped and on the grid a clip stores them on, so a replay of the recording runs the very same numbers.
   const throttle = pedal(input.throttle, -1, THROTTLE_STEPS);
   const command = pedal(input.steer, -1, THROTTLE_STEPS);
@@ -306,8 +313,11 @@ export function applyDrive(car: DeformableCar, input: DriveInput, dt: number, to
   car.refreshBasis();
   const fx0 = car.fwdFlat.x;
   const fz0 = car.fwdFlat.z;
-  const vx = car.velocity.x;
-  const vz = car.velocity.z;
+  const driven = drivenAxles(k);
+  // On another car the tyres work against that car's own motion, and it takes the opposite of what they give this one.
+  const carried = readCarriers(car, driven);
+  const vx = carried ? car.velocity.x - CARRIED[CARRIED_X]! : car.velocity.x;
+  const vz = carried ? car.velocity.z - CARRIED[CARRIED_Z]! : car.velocity.z;
   const along = vx * fx0 + vz * fz0;
   const lat0 = vx * fz0 - vz * fx0;
   // Each wheel bites with the grip of what it stands on under the class's tyre (`TYRE_GRIP`; none where it hangs past its springs): an axle's is the
@@ -365,10 +375,11 @@ export function applyDrive(car: DeformableCar, input: DriveInput, dt: number, to
   const spin = _pedal[10]!;
   const lock = _pedal[11]!;
   d.spinSpeed = _pedal[17]!;
+  car.treadPull = Math.sign(want) * _pedal[20]! * tyreShare;
+  car.treadSpare = _pedal[21]! * tyreShare;
   const v = Math.abs(speed);
   // A spinning tyre has little sideways grip left (JC4 17:36–17:48; Uncharted 4 16:07–16:25, the combined force stays under the limit): the driven
   // axles' grip fades with the slip ratio, so a front-driven car understeers under power (its steering authority fades with it) and a rear-driven one oversteers.
-  const driven = drivenAxles(k);
   const muFL = muF * ((driven & 1) !== 0 ? 1 - spin : 1);
   const muRL = muR * ((driven & 2) !== 0 ? 1 - spin : 1);
   const grip = k.grip * a.grip * 0.5 * (muFL + muRL);
@@ -442,14 +453,34 @@ export function applyDrive(car: DeformableCar, input: DriveInput, dt: number, to
     const kept = Math.min(Math.max(lon, top), Math.sqrt(lon * lon + (1 - a.scrub) * (lat * lat - latOut * latOut)));
     lon += (kept - lon) * edge;
   }
-  const nvx = tyreShare * (fx * lon + fz * latOut) + (1 - tyreShare) * vx;
-  const nvz = tyreShare * (fz * lon - fx * latOut) + (1 - tyreShare) * vz;
+  let nvx = tyreShare * (fx * lon + fz * latOut) + (1 - tyreShare) * vx;
+  let nvz = tyreShare * (fz * lon - fx * latOut) + (1 - tyreShare) * vz;
+  let gain = tyreShare * (speed - along);
+  if (carried) {
+    const stop = CARRIED[CARRIED_STOP]!;
+    const mostLon = Math.abs(want - along) * stop;
+    const mostLat = Math.abs(lat) * stop;
+    const gainLon = Math.max(-mostLon, Math.min(mostLon, tyreShare * (lon - (vx * fx + vz * fz))));
+    const gainLat = Math.max(-mostLat, Math.min(mostLat, tyreShare * (latOut - lat)));
+    CARRIED[CARRIED_LON_X] = fx * gainLon;
+    CARRIED[CARRIED_LON_Z] = fz * gainLon;
+    CARRIED[CARRIED_LAT_X] = fz * gainLat;
+    CARRIED[CARRIED_LAT_Z] = -fx * gainLat;
+    CARRIED[CARRIED_ENGINE] = gainLon * want > 0 ? 1 : 0;
+    pushCarriers(car);
+    gain = gainLon;
+    nvx = car.velocity.x + fx * gainLon + fz * gainLat;
+    nvz = car.velocity.z + fz * gainLon - fx * gainLat;
+  }
 
   d.spin = spin;
   d.hold = bite * dt - (Math.abs(lat) - Math.abs(latOut));
   d.lock = lock;
   d.slide = Math.max(drift, Math.min(1, (3 * Math.abs(lat)) / Math.max(1, Math.abs(lon) + Math.abs(lat))));
 
+  // The axles that make it: the driven ones under the gas, both on the brake, the rear one on the handbrake. With the foot off, what slows the car is the arcade's (`DRIVE.coast`), no tyre's.
+  const pedalled = brake > 0 ? 3 : ebrake > 0 ? 2 : 0;
+  const axles = gain * want > 0 ? driven : pedalled;
   if (!car.deform.massActive) {
     car.yaw += dyaw;
     // Keep integrate's ground tilt: levelling here flattened a car on every slice above the ground (crest, lip, bank edge).
@@ -459,6 +490,7 @@ export function applyDrive(car: DeformableCar, input: DriveInput, dt: number, to
     car.velocity.set(nvx, car.velocity.y, nvz);
     car.speed = hypot2(nvx, nvz);
     car.angular.y = yawRate;
+    tipByDrive(car, gain, axles, dt);
     return;
   }
 
@@ -468,8 +500,8 @@ export function applyDrive(car: DeformableCar, input: DriveInput, dt: number, to
   if (want !== 0 || d.neutral) car.deform.notifyPower();
   _turn[0] = c;
   _turn[1] = s;
-  _turn[2] = nvx - vx;
-  _turn[3] = nvz - vz;
+  _turn[2] = nvx - car.velocity.x;
+  _turn[3] = nvz - car.velocity.z;
   // A frozen wreck's masses stand in its frame (the rigid step places them from it each slice): only the body turns, about the masses' centre. A sleeping one has no rigid step
   // to place them (`integrateWreck` returns early), so it turns its masses with the body as any wreck does (a bench city run: a sleeping frozen wreck's frame turned 50 times with its
   // rear bumper left 0.36 m behind it).
@@ -490,6 +522,7 @@ export function applyDrive(car: DeformableCar, input: DriveInput, dt: number, to
     g.quaternion.premultiply(_yaw.set(0, detSin(dyaw / 2), 0, detCos(dyaw / 2)));
   }
   car.deform.driveTurn(yawRate);
+  tipByDrive(car, gain, axles, dt);
   car.velocity.x = nvx;
   car.velocity.z = nvz;
   car.speed = car.velocity.length();

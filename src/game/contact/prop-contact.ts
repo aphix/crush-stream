@@ -1,6 +1,7 @@
 import { detCos, hypot2 } from "../kernel/physics-core.js";
 import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
+import { carClass, CLASSES } from "../vehicle/vehicle-classes.ts";
 import { cameThroughTop, FF_CLOSING, FF_CX, FF_CZ, FF_FD, FF_FNX, FF_FNZ, FF_FW, FF_FX, FF_FZ, FF_GAP, FF_NX, FF_NZ, FF_PEN, FF_SIZE, FOOT_FX, FOOT_FZ, FOOT_HL, FOOT_HW, FOOT_MX, FOOT_MZ, FOOT_RX, FOOT_RZ, FOOT_SIZE, FOOT_X, FOOT_Z, footFace, PR_BASE, PR_COS, PR_ENDS, PR_GU, PR_GW, PR_HARD, PR_HX, PR_HZ, PR_ID, PR_KNOCK_V, PR_MASS, PR_R, PR_SIN, PR_TOP, PR_VX, PR_VZ, PR_WALL, PR_X, PR_YAW, PR_Z, sideFace } from "../world/prism.ts";
 import { ENTRY_WINDOW, SOLID_AT_REST } from "../world/constants.ts";
 import { ROOT_GIVES, type PostField } from "../world/posts.ts";
@@ -280,12 +281,14 @@ function payPost(car: DeformableCar, posts: PostField, slot: number, box: Contac
   const v = car.velocity;
   const hit = posts.hitOf(slot, closing);
   if (hit > WALL_CRUSH) {
-    box.y = car.group.position.y + FX_UP;
+    // Where the body is: a monster truck's stands over a box at another car's height, and its nose met the post without a dent.
+    box.y = car.group.position.y + FX_UP + CLASSES[carClass(car)].lift;
     box.vx = v.x + _n.x * hit;
     box.vz = v.z + _n.z * hit;
     strikeCar(car, box, dt, true, true, false, top);
-    if (!bodyHit.touching) {
+    if (!bodyHit.touching && bodyHit.depth > -Infinity) {
       // A rounded corner is still short of the face its footprint is in, and there is no next slice for it to arrive in.
+      // A lifted body with no point before the face (a monster truck's) has no depth to move it by: it pays the post's cost below.
       box.x -= _n.x * (bodyHit.depth - CORNER_BITE);
       box.z -= _n.z * (bodyHit.depth - CORNER_BITE);
       strikeCar(car, box, dt, true, true, false, top);

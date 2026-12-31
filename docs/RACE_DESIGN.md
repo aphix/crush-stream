@@ -286,8 +286,8 @@ round) or unticks it, **Select all** / **Unselect all** is one toggle, and tap o
 tapped is the campaign). **Start campaign** is disabled with nothing ticked, and the `campaign` command ignores an empty list.
 The `options` command drops unknown and repeated ids and keeps the rest in order. The pick survives a campaign and other option
 changes; picking a single-race course (`trackId`) never touches it, and the reverse.
-A ticked course has a small weather mark at its card's side (`WeatherMark`; `RaceOptions.campaignWeather`, share key `campw`: `campw=rally.snow,oval.rain`): a press steps through clear, rain, storm, fog,
-sleet, ice, snow and back to dim, where the course has the campaign's Weather. The standings card has the mark of the next round's course beside Next round, and a room's course list has them too. A weather picked in the
+A ticked course has a small weather mark under its card's text (`WeatherMark`; `RaceOptions.campaignWeather`, share key `campw`: `campw=rally.snow,oval.rain`): a press steps through clear, rain, storm, fog,
+sleet, ice, snow and back to "Campaign's weather", muted, where the course has the campaign's. The standings card has the mark of the next round's course beside Next round, and a room's course list has them too. A weather picked in the
 settings while a round with a mark runs changes that round's mark, not the campaign's weather (`RaceHudLayer.pickRoundWeather`).
 Every setup control sends only the keys it owns (a course card `{ trackId }`, or `{ campaign }` in Campaign; `src/game/hud/setup-patch.ts`),
 never the HUD snapshot's whole options: the snapshot can be a publish old, and a full copy would write an older value back over a change just made.

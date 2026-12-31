@@ -374,6 +374,28 @@ const DANCE: ClipSpec = {
   ],
 };
 
+/** The grill as its cook has it (m, his frame): the tongs reach from his hand to the grate before him, lifted clear of it as they go from one thing to the next. */
+const COOK = { over: 1.02, lifted: 1.12, near: 0.36, far: 0.42, right: 0.26, left: 0.06 } as const;
+const TURN_OVER = 6.4;
+/** At the grill: one patty turned, then the next, a look round at the others, the free hand on the hip. */
+const GRILL: ClipSpec = {
+  blendIn: BLEND.gentle,
+  blendOut: BLEND.gentle,
+  side: "right",
+  stands: true,
+  tracks: [
+    hold(armPart(MAIN, "hand"), 1),
+    loop(armPart(MAIN, "handOut"), TURN_OVER, 0, COOK.right, 1.6, COOK.right, 2.2, COOK.left, 3.8, COOK.left, 4.6, COOK.right, TURN_OVER, COOK.right),
+    loop(armPart(MAIN, "handZ"), TURN_OVER, 0, COOK.near, 0.5, COOK.far, 1.2, COOK.far, 1.6, COOK.near, 2.4, COOK.far, 3.2, COOK.far, 3.8, COOK.near, TURN_OVER, COOK.near),
+    loop(armPart(MAIN, "handY"), TURN_OVER, 0, COOK.lifted, 0.5, COOK.over, 0.9, COOK.over, 1.6, COOK.lifted, 2.4, COOK.over, 2.9, COOK.over, 3.8, COOK.lifted, TURN_OVER, COOK.lifted),
+    ...weightShift(TURN_OVER, [0, 0.03], [2.2, -0.02], [4.6, 0.03], [TURN_OVER, 0.03]),
+    loop(CHANNEL.torsoTwist, TURN_OVER, 0, 0.05, 1.6, 0.05, 2.4, -0.08, 3.8, -0.08, 5, 0.05, TURN_OVER, 0.05),
+    hold(CHANNEL.torsoPitch, 0.13),
+    loop(CHANNEL.headPitch, TURN_OVER, 0, 0.32, 3.8, 0.32, 4.6, 0, 5.6, 0, TURN_OVER, 0.32),
+    loop(CHANNEL.headYaw, TURN_OVER, 0, 0, 3.8, 0, 4.6, 0.45, 5.4, 0.45, TURN_OVER, 0),
+  ],
+};
+
 /** The decks as whoever plays has them (m, his frame): a desk before him, a record to each hand, the mixer between them. */
 const DECKS = { up: 1.17, ahead: 0.56, record: 0.5, mixer: 0.1 } as const;
 /** Playing at the decks: a hand on the record, the other from its own to the mixer and back, the head nodding on every beat; for a few beats of each round one hand goes up. */
@@ -627,6 +649,7 @@ export const DAILY_CLIPS = {
   stagger: STAGGER,
   dance: DANCE,
   mix: MIX,
+  grill: GRILL,
   cheers: CHEERS,
   tossLitter: TOSS_LITTER,
   sweep: SWEEP,

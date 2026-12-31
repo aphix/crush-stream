@@ -37,6 +37,10 @@ const KIT = [
   PREFAB.bollard,
   PREFAB.cellarDoor,
   PREFAB.hoopFence,
+  PREFAB.streetBarrier,
+  PREFAB.partyGrill,
+  PREFAB.partySpeaker,
+  PREFAB.partyTable,
   PREFAB.pavilion,
   PREFAB.plaza,
 ] as const;
