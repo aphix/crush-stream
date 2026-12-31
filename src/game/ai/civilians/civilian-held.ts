@@ -10,6 +10,7 @@ import { LITTER } from "./litter-table.ts";
 import { golfs } from "./society-golf.ts";
 import { isDrawnUnder } from "./society-idle.ts";
 import { DOOR_TICKS, phoneOf, walksAlone } from "./society-phone.ts";
+import { readSofa, SOFA } from "./society-tv.ts";
 import { VENUE } from "./society-venues.ts";
 
 /** Somebody with a drink in his hand takes a sip every so often (s), this and up to as much more by who he is, and one who eats a bite. Tuned by feel. */
@@ -46,7 +47,14 @@ export function heldOf(state: CityState, resident: number, tick: number): number
   HAND.seat = NO_SEAT;
   const isOnSpot = ints[base + RESIDENT_INT.handTick] !== NEVER_TICK && state.map.places[ints[base + RESIDENT_INT.place]!]!.openAir !== undefined;
   const has = isOnSpot || tick < ints[base + RESIDENT_INT.arriveTick]! ? carriedAlong(state, resident, tick) : servedTo(state, resident, tick);
-  return has === HELD.none ? phoneOf(state, resident, tick) : has;
+  if (has !== HELD.none) return has;
+  return readSofa(state, resident, tick) ? beforeTv() : phoneOf(state, resident, tick);
+}
+
+/** Before the TV, where `readSofa` has just found her: a controller for a game, the remote with whoever chose what is on. */
+function beforeTv(): number {
+  if (SOFA.plays) return HELD.gamepad;
+  return SOFA.chose ? HELD.remote : HELD.none;
 }
 
 /** `resident`'s hand and the table before him, as `heldOf` has them at `tick`, into his row of `poses`. */

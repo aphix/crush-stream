@@ -1,4 +1,5 @@
 import { MAX_SEATS } from "../../vehicle/car-seats.ts";
+import { ACTIVITY } from "./civilian-activity.ts";
 import { DECISION_HZ, NEED, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { isOffStreet, type CityState } from "./civilian-state.ts";
 import type { CrowdPoses } from "./crowd-poses.ts";
@@ -43,9 +44,10 @@ export function stayLeft(state: CityState, resident: number, tick: number): numb
   return ((intAt(state, resident, RESIDENT_INT.place) === home ? Math.min(next, dogDueTick(state, home)) : next) - tick) / DECISION_HZ;
 }
 
-/** Whether `resident` can take a car about town for `seconds` from `tick` on: up, not at table, in with nothing else on for that long (by day most people are at work: an errand for it), and fit to drive. */
-export function canDriveAbout(state: CityState, resident: number, { shown, abed }: Pick<CrowdPoses, "shown" | "abed">, tick: number, seconds: number): boolean {
-  if (abed[resident] !== 0 || stayLeft(state, resident, tick) < seconds || !isUnseenInside(state, resident, shown, tick)) return false;
+/** Whether `resident` can take a car about town for `seconds` from `tick` on: up, not at table, in with nothing else on for that long (by day most people are at work: an errand for it), and fit to drive. One who sits before her TV goes only while no player is near enough to see her gone (`isSeen`). */
+export function canDriveAbout(state: CityState, resident: number, { shown, abed, activity, x, z }: Pick<CrowdPoses, "shown" | "abed" | "activity" | "x" | "z">, tick: number, seconds: number, isSeen: (x: number, z: number) => boolean): boolean {
+  if (abed[resident] !== 0 && ((activity[resident] !== ACTIVITY.watch && activity[resident] !== ACTIVITY.play) || isSeen(x[resident]!, z[resident]!))) return false;
+  if ( stayLeft(state, resident, tick) < seconds || !isUnseenInside(state, resident, shown, tick)) return false;
   return intAt(state, resident, RESIDENT_INT.groupKind) === GROUP.none && !isAsleep(state, resident, tick) && mayDrive(state, resident, tick) && !mindsChildren(state, resident, tick);
 }
 

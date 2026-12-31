@@ -76,8 +76,9 @@ function watchDay(seed: number): Day {
       } else if (last.shown && !now.shown) day.vanished.push(who);
       else if (!last.shown && now.shown) day.appeared.push(who);
       else if (now.shown && hypot2(now.x - last.x, now.z - last.z) > FASTEST_STEP) day.jumped.push(`${who}: ${hypot2(now.x - last.x, now.z - last.z).toFixed(1)} m`);
-      // A baby is in its pram: nobody sees it, nor has it a spot.
-      if (!dwells || (byBus && !now.shown) || ageOf(state, resident, dayOf(tick, state.startHour)) < WALK_AGE) continue;
+      const isGrown = ageOf(state, resident, dayOf(tick, state.startHour)) >= WALK_AGE;
+      // A baby is in its pram, or with the grown-up who brought it: never drawn by itself.
+      if (!dwells || !isGrown || (byBus && !now.shown)) continue;
       if (!isOutdoorPurpose(purpose)) here[place]!++;
       day.there[place]!++;
       if (!now.shown) continue;
