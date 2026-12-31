@@ -142,6 +142,7 @@ function metHeard(meets: "somebody" | "a player" | "a cop" | "a car's metal" | "
     struck: () => {},
     actorPlace: (actor, out) => (Object.assign(out, { x: 0, y: 1.2, z: 0 }), meets === "a player" && actor === 1),
     strikeActor: () => {},
+    bonked: () => {},
     copMet: (_ray, _radius, _reach, out) => void (meets === "a cop" && Object.assign(out, { index: 0, along: 1 })),
   }).meet(Object.assign(new LookRay(), { eyeX: -1, eyeY: 1.2, eyeZ: 0, dirX: 1, dirY: 0, dirZ: 0 }), 2, GOLFER);
   return heard.map(({ what }) => what).join();

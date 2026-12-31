@@ -335,6 +335,8 @@ export const EVENT_KINDS = {
   horn: { about: "the driver of a car honks at what is in the way", remark: null, brain: [] },
   asked: { about: "the police stopped somebody over what people say", remark: "the police asking questions", brain: [`${REACT}applyAsked`] },
   askedPlayer: { about: "a cop had a word with a player over what people say", remark: null, brain: [`${REACT}clearSuspect`] },
+  // HelpUp: after an `ambulance` at the same second it says that a player phoned for it
+  helped: { about: "a player helped someone up off the street, woke someone who slept there, or phoned for the ambulance", remark: null, brain: ["ai/civilians/society-helped.ts#applyHelped", `${EVENTS}applyReactionEvents`] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 export type NewsRow = Row & { readonly words: string; readonly fame: 1 | 2 | 3 | 4 | 5; readonly tone: "good" | "funny" | "bad"; readonly share?: number; readonly isCrime?: true };
@@ -355,6 +357,9 @@ export const NEWS_KINDS = {
   golfHit: { about: "a golf ball off the roofs hit somebody", words: "hit somebody near {place} with a golf ball, and blames the wind", fame: 3, tone: "bad" },
   cutPower: { about: "a player knocked over the pole that carries a block's power", words: "knocked out the lights near {place}", fame: 5, tone: "funny" },
   golfHead: { about: "a golf ball off the roofs knocked a player over", words: "knocked somebody over near {place} with a golf ball to the head, and blames the wind", fame: 4, tone: "funny" },
+  golfPeace: { about: "a golf ball off the roofs knocked over a player the police were after", words: "helped the police near {place} with a golf ball to somebody's head", fame: 4, tone: "funny" },
+  golfChild: { about: "a golf ball off the roofs bounced into a child", words: "hit a kid near {place} with a golf ball, and blames the wind", fame: 4, tone: "bad" },
+  golfPet: { about: "a golf ball off the roofs bounced into a cat or a dog", words: "hit somebody's pet near {place} with a golf ball, and blames the wind", fame: 3, tone: "bad" },
   // Made up about somebody after a quarrel (`society-gossip.ts`)
   cheats: { about: "said to cheat at cards", words: "cheats at cards", fame: 4, tone: "bad" },
   owesMoney: { about: "said to owe money", words: "owes money all over town", fame: 4, tone: "bad" },
@@ -389,6 +394,7 @@ export const NEWS_KINDS = {
   lostCards: { about: "lost at cards", words: "lost a lot at cards", fame: 2, tone: "funny", share: TALKED_OF.seldom },
   boughtRound: { about: "bought everybody a drink", words: "bought the whole bar a round", fame: 2, tone: "good", share: TALKED_OF.often },
   tookInDog: { about: "took in a stray", words: "took in a stray dog", fame: 2, tone: "good", share: TALKED_OF.always },
+  helpedSomebody: { about: "a player helped somebody up off the street", words: "helped somebody up near {place}", fame: 2, tone: "good" },
 } as const satisfies Readonly<Record<string, NewsRow>>;
 
 /**
@@ -547,6 +553,8 @@ export const LOG_EVENTS = {
   // Rumors
   toldPolice: { about: "called the police over a rumor", mood: M.worried, stress: 0.03 },
   questioned: { about: "was asked by the police about what people say", mood: M.annoyed, stress: 0.05 },
+  // HelpUp
+  helpedUp: { about: "was helped up off the street by a stranger", mood: M.happy, stress: -0.05 },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
 /** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open); `meals` the hours [from, to) it cooks in, none for a place with no kitchen; `adults`: nobody under age goes in, as a guest or to work. */

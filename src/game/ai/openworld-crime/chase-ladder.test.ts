@@ -25,6 +25,17 @@ describe("given somebody the police have just begun to chase", () => {
     expect(ladder.step[OTHER], "nobody else is chased").toBe(CHASE_STEP.none);
   });
 
+  it("when he runs 30 s in sight, then he has as many seconds of chase behind him, and none that count before it and once they have lost him", () => {
+    const ladder = new ChaseLadder();
+    expect(ladder.secondsOf(HIM), "before").toBe(-1);
+    ladder.open(HIM, CHASE_STEP.alone);
+    expect(ladder.secondsOf(HIM), "as it begins").toBe(0);
+    run(ladder, 30, true);
+    expect(ladder.secondsOf(HIM), "after 30 s").toBeCloseTo(30, 5);
+    run(ladder, 60, false);
+    expect(ladder.secondsOf(HIM), "lost").toBe(-1);
+  });
+
   // mutation: sed -i 's/^    this.heat\[rung\]! += seconds;/    this.heat[rung]! += 0.1;/' src/game/ai/openworld-crime/chase-ladder.ts
   it("when he puts two cops down on the way, then the pack is after him at once", () => {
     const ladder = new ChaseLadder();

@@ -253,6 +253,21 @@ describe("given him in a booth of The Pit", () => {
     }
   });
 
+  it("when R is pressed for a second with a glass in his hand, then he keeps his seat and his glass; held on, he is in his car", () => {
+    const { his } = table();
+    sitOn(his);
+    hands().take(HELD.glass, 3);
+    rig.run(0.5);
+    rig.press("KeyR");
+    rig.hold("KeyR", 1);
+    rig.run(0.5);
+    expect(interact().seated, "still seated").toBe(true);
+    expect(hands().held, "still in his hand").toBe(HELD.glass);
+    rig.press("KeyR");
+    rig.hold("KeyR", 1.6);
+    expect(rig.phase(), "after the whole hold").toBe("inCar");
+  });
+
   it("when he sets his glass down, then it stands on the table and E takes it back with what is left in it, all from his seat", () => {
     const { his } = table();
     sitOn(his);

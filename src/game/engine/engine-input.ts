@@ -6,12 +6,13 @@ import { timeTierWork } from "../kernel/tier-work.ts";
 import { glRendererOf } from "../present/game-renderer.ts";
 import { PISTON_DEFAULTS, PISTON_IDS } from "../scenes/piston-rig.ts";
 import { RAM_DEFAULTS } from "../scenes/door-rig.ts";
-import { INITIAL_HUD, KNOB_RANGES } from "../hud/hud-store.ts";
+import { INITIAL_HUD, KNOB_RANGES, type CityLook } from "../hud/hud-store.ts";
 import { SETTING_IDS, type SettingId } from "../hud/settings-changes.ts";
 import { armKill, carClass, HANDLING, killClass } from "../vehicle/vehicle-classes.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { cleanName, DRIVER_CARS, type DriverCar, type SubmitContext, type TimeOfDay } from "../match/types.ts";
 import { driverCarApplies } from "../match/driver-pick.ts";
+import { gaugeLevel } from "../match/car-view.ts";
 import { FX_TIERS, type FxTier } from "../present/engine-post.ts";
 import { RIM_LIGHT } from "../present/rim-light.ts";
 import { CONTOUR_SMOOTHING } from "../vehicle/normal-smooth.ts";
@@ -34,7 +35,7 @@ import { LAST_TEN_KEY, RADIO_KEYS, SCENE_KEY_SCENES, SEAT_KEYS, TETHER_KEYS } fr
 import { LET_GO_BUTTONS } from "./engine-onfoot.ts";
 import { MouseLook } from "./mouse-look.ts";
 import { PAD_BUTTON, type PadState, type TouchPad } from "../vehicle/gamepad.ts";
-import { FOOT_RESET_HOLD, ResetHold } from "../hud/reset-hold.ts";
+import { FOOT_RESET_HOLD, FOOT_RESET_SHOWN, ResetHold } from "../hud/reset-hold.ts";
 import type { BenchParts } from "./bench-measure.ts";
 import { DETAIL_LEVELS } from "../present/car-detail.ts";
 import { EngineRigs } from "./engine-rigs.ts";
@@ -366,6 +367,12 @@ export abstract class EngineInput extends EngineRigs {
   /** The HUD's Minds: true or false pins Needle's thoughts on or off, null is Auto (`mindsAuto`). */
   setMinds(value: boolean | null): void {
     this.minds = value;
+    this.emitHud();
+  }
+
+  /** One of the settings of the open world's compass. */
+  setCityLook(look: Partial<CityLook>): void {
+    Object.assign(this.cityLook, look);
     this.emitHud();
   }
 
@@ -786,6 +793,10 @@ export abstract class EngineInput extends EngineRigs {
         break;
       case "minds":
         this.setMinds(D.minds);
+        break;
+      case "compass":
+      case "compassFriends":
+        this.setCityLook({ [id]: D[id] });
         break;
       case "materials":
         this.setMaterialStrength(D.materialStrength);
@@ -1279,29 +1290,31 @@ export abstract class EngineInput extends EngineRigs {
   /**
    * A race's reset control, once per frame: R, the pad's D-pad ↓ and the thumb pad's button are one control. A tap resets as it
    * did (repaired, after its pause) on the release; a hold (`RESET_HOLD`) puts the car back at once, damage kept, whatever the
-   * race's reset rule (no-reset races too). The prompt's tap (`edge` with no hold) is a tap. On foot only the touch button taps (`footResetDue`).
+   * race's reset rule (no-reset races too). The prompt's tap (`edge` with no hold) is a tap. On foot only the HUD's Reset is one (`footResetDue`).
    */
   private stepReset(race: boolean, padDown: boolean, wallDt: number, edge = false): void {
     const keyed = this.resetKeyed;
     this.resetKeyed = false;
     const down = this.keys.has(SEAT_KEYS.reset) || padDown;
-    const touched = edge && (!padDown || (this.touch.held & (1 << PAD_BUTTON.down)) !== 0);
-    const footDue = this.footResetDue(race && this.onFoot.active && this.playing, keyed || (edge && !touched), down, wallDt);
+    // Of the HUD's Reset there is an edge and nothing held.
+    const isClick = edge && !padDown;
+    const footDue = this.footResetDue(race && this.onFoot.active && this.playing, keyed || edge, down, wallDt);
+    this.onFoot.resetHold = this.footResetHeld < FOOT_RESET_SHOWN ? 0 : gaugeLevel(this.footResetHeld / FOOT_RESET_HOLD);
     if (this.onFoot.active) {
       this.resetHold.cancel(down);
-      if (footDue || (race && touched)) this.requestRespawn();
+      if (footDue || (race && isClick)) this.requestRespawn();
     } else if (!race) {
       this.resetHold.cancel();
     } else {
       const act = this.resetHold.step(down || keyed, wallDt);
       if (act === "tap") this.requestRespawn();
       else if (act === "hold") this.requestHoldReset();
-      else if (edge && !padDown) this.requestRespawn();
+      else if (isClick) this.requestRespawn();
     }
     this.race.holdFill = this.resetHold.fill;
   }
 
-  /** Whether R or D-pad ↓, `pressed` on foot, has now been held for `FOOT_RESET_HOLD` in one go; true once a press. A slip would lose him his place. */
+  /** Whether the reset control, `pressed` on foot, has now been held for `FOOT_RESET_HOLD` in one go; true once a press. A slip would lose him his place. */
   private footResetDue(offered: boolean, pressed: boolean, down: boolean, wallDt: number): boolean {
     if (!offered || !down) this.footResetHeld = -1;
     else if (pressed) this.footResetHeld = 0;

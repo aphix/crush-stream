@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { nowPlayingCorner, type NowPlayingContext } from "./now-playing.ts";
 
-const IDLE: NowPlayingContext = { raceLive: false, menuOpen: false, reel: false, narrow: false };
+const IDLE: NowPlayingContext = { raceLive: false, menuOpen: false, reel: false, narrow: false, compass: false };
 
 describe("given what is on screen when a song starts", () => {
   const testCases = [
@@ -12,6 +12,7 @@ describe("given what is on screen when a song starts", () => {
     { name: "a race sheet on a narrow screen", context: { ...IDLE, raceLive: true, menuOpen: true, narrow: true }, expected: "top-center" },
     { name: "racing on a wide screen", context: { ...IDLE, raceLive: true }, expected: "top-center" },
     { name: "racing on a phone", context: { ...IDLE, raceLive: true, narrow: true }, expected: "top-center" },
+    { name: "the open world's compass", context: { ...IDLE, raceLive: true, compass: true }, expected: "under-compass" },
     { name: "the sandbox on a wide screen", context: IDLE, expected: "top-center" },
     { name: "the sandbox on a phone", context: { ...IDLE, narrow: true }, expected: "top-right" },
   ];
