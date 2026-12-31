@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { PLACE_NAMES } from "../ai/civilians/civilian-cast.ts";
+import { dayOf, hourOfDay } from "../ai/civilians/civilian-clock.ts";
+import { FRIDAY, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "../ai/civilians/civilian-constants.ts";
 import { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { LookRay, placeMet } from "../ai/civilians/civilian-look.ts";
 import { CivilianRemote } from "../ai/civilians/civilian-remote.ts";
+import { weekdayOf } from "../ai/civilians/civilian-story.ts";
 import { struckAt, swingNumber } from "../ai/civilians/society-golf.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { hypot2 } from "../kernel/physics-core.js";
@@ -85,6 +88,17 @@ describe("given the school over the park from the driving range", () => {
   it("when children are about, then no ball comes low past its door, and when they are not, some do", () => {
     expect(pastTheDoor(true), "on a school day").toEqual([]);
     expect(pastTheDoor(false).length, "control: with nobody there").toBeGreaterThan(3);
+  });
+
+  it("when the hours of a week are gone through, then children count as about on the way there and home, Monday to Friday, and not while they are in class", () => {
+    const { state } = new CivilianCrowd(map, SEED, 60, CivilianRemote.open((error) => { throw error; }), true);
+    const golf = new OpenWorldGolf(map);
+    const hours: Record<string, Set<number>> = { week: new Set(), weekend: new Set() };
+    for (let tick = 0; tick < 7 * TICKS_PER_GAME_DAY; tick += TICKS_PER_GAME_HOUR / 2) {
+      if (golf["isSchoolRun"](state, tick)) hours[weekdayOf(state, dayOf(tick, state.startHour)) > FRIDAY ? "weekend" : "week"]!.add(hourOfDay(tick, state.startHour));
+    }
+    expect([...hours.week!].sort((a, b) => a - b), "Monday to Friday").toEqual([8, 9, 15]);
+    expect(hours.weekend!.size, "at the weekend").toBe(0);
   });
 
   it("when somebody or a car is by its door while children are about, then no bad shot goes for them", () => {

@@ -232,16 +232,10 @@ export function legPoseAtClock(state: CityState, resident: number, out: LegPose)
   if (span > 0) {
     out.dirX = spanX / span;
     out.dirZ = spanZ / span;
-    // Key 0 (node 0 to node 0) has no span and is never asked for, so a fresh table holds no stale heading.
-    const key = from * 131072 + to * 2 + (out.speed < 0 ? 1 : 0);
-    if (state.legYawKey[resident] !== key) {
-      state.legYawKey[resident] = key;
-      state.legYaw[resident] = out.speed < 0 ? detAtan2(-out.dirX, -out.dirZ) : detAtan2(out.dirX, out.dirZ);
-    }
-    out.yaw = state.legYaw[resident]!;
   }
   const fade = Math.max(0, Math.min(1, walked / LATERAL_FADE_DISTANCE, (total - walked) / LATERAL_FADE_DISTANCE));
-  const offset = floats[floatBase + RESIDENT_FLOAT.lateral]! * fade;
+  const lateral = floats[floatBase + RESIDENT_FLOAT.lateral]!;
+  const offset = lateral * fade;
   if (span === 0) {
     out.x = nodeX[from]! + out.dirZ * offset;
     out.z = nodeZ[from]! - out.dirX * offset;
@@ -254,9 +248,20 @@ export function legPoseAtClock(state: CityState, resident: number, out: LegPose)
   const { legBend } = state;
   const bend = resident * LEG_BEND_STRIDE;
   // As with the heading's key: all four nodes 0 have no span, so a fresh table holds no stale corner.
-  if (legBend[bend] !== before * 131072 + from || legBend[bend + 1] !== to * 131072 + after) keepBend(state, bend, before, from, to, after);
+  const isOther = legBend[bend] !== before * 131072 + from || legBend[bend + 1] !== to * 131072 + after;
+  if (isOther) keepBend(state, bend, before, from, to, after);
   const startX = legBend[bend + 2]!;
   const startZ = legBend[bend + 3]!;
+  // She faces where she goes: aslant of the way where one of its two corners has her nearer the middle than the other. Key 0 (node 0 to node 0) has no span and is never asked for, so a fresh table holds no stale heading.
+  const key = from * 131072 + to * 2 + (out.speed < 0 ? 1 : 0);
+  if (isOther || state.legYawKey[resident] !== key || legBend[bend + 6] !== lateral) {
+    state.legYawKey[resident] = key;
+    legBend[bend + 6] = lateral;
+    const goesX = spanX + lateral * (legBend[bend + 4]! - startX);
+    const goesZ = spanZ + lateral * (legBend[bend + 5]! - startZ);
+    state.legYaw[resident] = out.speed < 0 ? detAtan2(-goesX, -goesZ) : detAtan2(goesX, goesZ);
+  }
+  out.yaw = state.legYaw[resident]!;
   out.x = nodeX[from]! + spanX * along + offset * (startX + (legBend[bend + 4]! - startX) * along);
   out.z = nodeZ[from]! + spanZ * along + offset * (startZ + (legBend[bend + 5]! - startZ) * along);
   if (fought) drawAside(ints, intBase, out);

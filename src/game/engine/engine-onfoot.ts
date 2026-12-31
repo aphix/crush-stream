@@ -794,7 +794,7 @@ export class OnFootDirector {
     const flow = this.flow;
     this.refusalLeft = Math.max(0, this.refusalLeft - wallDt);
     this.arrivingFor += wallDt;
-    this.arms.pad(this.host.pad, this.host.touch, this.host.keys.has("Tab"), this.host.available());
+    this.arms.pad(this.host.pad, this.host.touch, this.host.available());
     this.arms.frame(wallDt);
     // Led on foot he is in cuffs; on foot otherwise only a cop's grip is his figure's business (below).
     const isLed = flow.phase === "arrested" && this.cell.index < 0 && !this.isOut && this.host.ragdolls.walker.active;

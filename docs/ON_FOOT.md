@@ -26,7 +26,7 @@ The open world adds fire, aim and weapons (`OnFootArms`), laid out as GTA V lays
 | Fire (fists: punch) | left click | RT / R2 |
 | Aim | right button held | LT / L2 held |
 | Choose a weapon: fists, pistol, shotgun, rifle, hook | scroll wheel (a notch a weapon; while aiming it zooms), or 1 2 3 4 0 | hold LB / L1: the weapon wheel |
-| Weapon wheel | hold Tab, the mouse picks | hold LB / L1, the right stick picks; let go to equip |
+| Weapon wheel | (Tab held shows what there is to find in town) | hold LB / L1, the right stick picks; let go to equip |
 | Put the weapon away, or draw the last one again | tap Tab | tap LB / L1 |
 | Use, sit, talk | E | X / Square |
 | Let go: call off a held first hook end, set down what he holds, put his weapon away | G | B / Circle |
@@ -205,7 +205,7 @@ On foot in the open world, solo, as a room's host or as a guest, fire throws a p
 
 ## Guns
 
-The number keys, the scroll wheel and the weapon wheel choose the weapon in hand on foot in the open world (`OnFootArms.weapon`): 1 fists, 2 pistol, 3 shotgun, 4 rifle (`WEAPONS`, `engine-onfoot-arms.ts`). Holding LB (Tab) for 0.2 s opens the weapon wheel (`WeaponWheel`, `components/weapon-wheel.tsx`): one spoke a weapon, fists at twelve o'clock and clockwise, the right stick or the mouse's travel (a full push is 100 px) picks the one it points at past half a push, and letting go equips it; a shorter press is a tap that puts the weapon in hand away or draws the last one again. While the wheel is open the camera's stick and mouse look are held. A shot is a ray to the first thing it meets and a speed added there, as a click on a showcase dummy is, sized by the gun:
+The number keys, the scroll wheel and the weapon wheel choose the weapon in hand on foot in the open world (`OnFootArms.weapon`): 1 fists, 2 pistol, 3 shotgun, 4 rifle (`WEAPONS`, `engine-onfoot-arms.ts`). Holding LB for 0.2 s opens the weapon wheel (`WeaponWheel`, `components/weapon-wheel.tsx`): one spoke a weapon, fists at twelve o'clock and clockwise, the right stick picks the one it points at past half a push, and letting go equips it; a shorter press, or a tap of Tab, puts the weapon in hand away or draws the last one again. While the wheel is open the camera's stick is held. A shot is a ray to the first thing it meets and a speed added there, as a click on a showcase dummy is, sized by the gun:
 
 |Gun|Speed a hit adds (m/s)|Range (m)|Rays a shot|Scatter (rad)|Between shots (s)|Held fire repeats|Push on a car (N·s)|Prop knocked at (m/s)|
 |---|---|---|---|---|---|---|---|---|

@@ -6,6 +6,7 @@ import { POST_LOOK } from "./engine-post.ts";
 import { PostDrive, type PostKind } from "./gpu-frame.ts";
 import type { SceneMotion } from "./motion-blur.ts";
 import { composeFrame, postStrengths } from "./post-nodes.ts";
+import { SENSES_TAPS } from "./senses-look.ts";
 import { buildShader, halfFloats, shaderRenderer, uniformBuffers } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
@@ -36,7 +37,7 @@ const zoomTapsIn = (fragment: string): number => fragment.match(/zoomSum = \( zo
 describe("given the post chain's strengths", () => {
   it("when each of the drive's numbers is written and the pipeline updates the nodes, then every node holds its own number", () => {
     const drive = new PostDrive();
-    const written = { bloom: 0.11, vignette: 0.23, saturation: 0.37, contrast: 0.41, grade: 0.53, grain: 0.67, flash: 0.71, punch: 0.83, radial: 0.97, letterbox: 0.13, phase: 0.29 };
+    const written = { bloom: 0.11, vignette: 0.23, saturation: 0.37, contrast: 0.41, grade: 0.53, grain: 0.67, flash: 0.71, punch: 0.83, radial: 0.97, senses: 0.79, letterbox: 0.13, phase: 0.29 };
     Object.assign(drive, written);
     const strengths = postStrengths(drive);
     const frame = new NodeFrame();
@@ -64,6 +65,13 @@ describe("given the composite built for each post tier", () => {
     expect(POST_LOOK.zoomTaps.high, "control: the high tier has a zoom").toBeGreaterThan(1);
     expect(zoomTapsIn(compositeFragment("high").fragment), "high").toBe(POST_LOOK.zoomTaps.high - 1);
     expect(zoomTapsIn(compositeFragment("low").fragment), "low").toBe(0);
+  });
+
+  it("when the high tier's is written, with the motion blur or without, then the senses soften it by as many taps as the WebGL composite takes, and the low tier's takes none", () => {
+    const softTapsIn = (fragment: string): number => fragment.match(/softSum = \( softSum \+/g)?.length ?? 0;
+    expect(softTapsIn(compositeFragment("high").fragment), "high").toBe(SENSES_TAPS);
+    expect(softTapsIn(compositeFragment("high", THREE.ACESFilmicToneMapping, sceneMotion()).fragment), "high, smeared").toBe(SENSES_TAPS);
+    expect(softTapsIn(compositeFragment("low").fragment), "low").toBe(0);
   });
 
   it("when it is written for ACES, then the tone mapping is in the shader, and with none it is not", () => {
