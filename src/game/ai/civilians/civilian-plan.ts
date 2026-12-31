@@ -344,7 +344,8 @@ export function takeSeat(state: CityState, resident: number, place: number, purp
   const venue = state.venues.venueOf[place]!;
   const hasStands = isCounterVenue(venue) && state.venues.standCount[place]! > 0;
   const hasSpot = findsSpot(state, resident, place, lead, purpose, hasStands);
-  if (!hasSpot && !hasStands) return;
+  // Whoever drove out for the morning stays on in a full shop, too: it is his car that has to be gone.
+  if (!hasSpot && (!hasStands || purpose === PURPOSE.driveOut)) return;
   // She is there long enough to buy once she has walked in; with every seat and spot taken no longer, never in the room unseen.
   const walkIn = state.ints[base + RESIDENT_INT.pathCount]! > 0 ? walkInTicks(state, resident, place) : 0;
   const least = state.ints[base + RESIDENT_INT.arriveTick]! + walkIn + BUY_TICKS;
@@ -699,10 +700,15 @@ function tellsAny(state: CityState, resident: number): boolean {
   return (role !== NO_PLACE && tells(state, resident, role)) || (learns !== NO_PLACE && tells(state, resident, learns));
 }
 
+/** So long before he drives off for the morning somebody stays by his car. */
+const BEFORE_DRIVE_TICKS = 6 * TICKS_PER_GAME_HOUR;
+
 /** Whether going from `current` to `place` now and staying `stay` ticks would bring `resident`, who has a story beside a life of her own, too late to its next appointment. The ways are only looked up when they could be. */
 function missesStory(state: CityState, resident: number, tick: number, current: number, place: number, stay: number): boolean {
   if (place === current || place === NO_PLACE || isNamed(state, resident) || isKeptFromStory(state, resident, tick) || walkToStory(state, resident, current, tick) < 0) return false;
-  const { place: mast, arriveTick } = state.appointment;
+  const { place: mast, arriveTick, purpose } = state.appointment;
+  // Whoever drives off to it goes nowhere on foot before: he would be there without the car.
+  if (purpose === PURPOSE.driveOut && arriveTick - tick < BEFORE_DRIVE_TICKS && place !== carStandsAt(state, resident, tick)) return true;
   if (place === mast || tick + stay + ticksOver(state, resident, tick, WAY_AT_MOST * (distanceBetween(state, current, place) + distanceBetween(state, place, mast))) <= arriveTick) return false;
   const there = tick + leaveTicks(state, resident, tick, current, place);
   const onward = walkTicks(state, resident, place, mast, there);
