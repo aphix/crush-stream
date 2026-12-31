@@ -739,11 +739,17 @@ export class CrashEngine extends EngineGarage {
       },
       () => this.live(),
     );
-    this.audioEffects = new AudioEffects({
-      effect: (e) => this.audio.effect(e),
-      hit: (e) => this.audio.hit(e),
-      scrape: (e) => this.audio.scrape(e),
-    });
+    this.audioEffects = new AudioEffects(
+      {
+        effect: (e) => this.audio.effect(e),
+        hit: (e) => this.audio.hit(e),
+        scrape: (e) => this.audio.scrape(e),
+      },
+      {
+        eye: () => (this.audioOn && this.showOpenWorld && !this.highlights.playing ? this.camera.matrixWorld.elements : null),
+        wallBetween: (ax, ay, az, bx, by, bz) => this.openWorld.wallBetween(ax, ay, az, bx, by, bz),
+      },
+    );
     this.uiCues = new UiCues((name) => this.uiSound(name));
     this.trace = new TraceRecorder({
       barrier: this.barrier,
@@ -1017,6 +1023,7 @@ export class CrashEngine extends EngineGarage {
       pickCar: (ray, range, out) => this.pickCar(ray, range, out),
       strikeDoll: (slot, x, y, z, ray, speed) => this.strikeDoll(slot, x, y, z, ray, speed),
       shotSparks: (x, y, z, ray) => this.shotFx(_p.set(x, y, z), _n.set(-ray.dirX, -ray.dirY, -ray.dirZ)),
+      sounds: this.audioEffects,
       shootProp: (ray, limit, vx, vz) => this.race.shootProp(ray, limit, vx, vz),
       propMet: (ray, limit) => this.race.propMet(ray, limit),
       repairs: {

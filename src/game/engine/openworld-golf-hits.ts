@@ -5,10 +5,12 @@ import { MINUTES_PER_GAME_DAY, NEWS, NO_PLACE } from "../ai/civilians/civilian-c
 import { nearestPlaceTo } from "../ai/civilians/civilian-map-index.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import type { DeformableCar } from "../vehicle/car.ts";
+import { EFFECT } from "../present/effect-synth.ts";
+import type { AudioEffects } from "./engine-audio-effects.ts";
 import type { CarPick } from "./engine-openworld.ts";
 
-/** What the hits need of the engine: the cars, a ray against them, the sparks where a ball lands on one, and whether this machine is a guest. */
-type GolfHitPorts = { cars(): readonly DeformableCar[]; pickCar(ray: LookRay, range: number, out: CarPick): void; shotSparks(x: number, y: number, z: number, ray: LookRay): void; isClient(): boolean };
+/** What the hits need of the engine: the cars, a ray against them, the sparks where a ball lands on one, the ear, and whether this machine is a guest. */
+type GolfHitPorts = { cars(): readonly DeformableCar[]; pickCar(ray: LookRay, range: number, out: CarPick): void; shotSparks(x: number, y: number, z: number, ray: LookRay): void; sounds?: Pick<AudioEffects, "cityEffect" | "cityHit">; isClient(): boolean };
 
 /** A ball takes a person whose chest it passes within this (m), and is tried against the cars' own shapes this near (m) to the middle of one. */
 const CHEST_RADIUS = 0.3;
@@ -21,6 +23,8 @@ const CHEST = 1.2;
 const CAR_WINDOW = 1.1;
 /** Under this speed (m/s) a car stands. */
 const STANDS = 0.2;
+/** A ball on a car's metal sounds as a hit of this speed (m/s) between plastic and steel: a tick, however fast it came. */
+const ON_METAL = 2.2;
 
 /** Whom and what the golf balls over the city hit. Every machine sees a ball come off them; only the host's word counts for what becomes of them. A child is never hit: a ball goes past one. */
 export class GolfHits {
@@ -94,6 +98,7 @@ export class GolfHits {
       if (isFelled && !this.ports.isClient()) this.crowd.knockOut(index, crowdSeconds, ray.dirX, ray.dirZ);
       else this.crowd.stung(index, crowdSeconds);
       this.tell(NEWS.golfHit, golfer, ray.eyeX, ray.eyeZ);
+      this.ports.sounds?.cityEffect(EFFECT.smack, 1, ray.eyeX, ray.eyeY, ray.eyeZ);
       return along;
     }
     return this.meetCar(ray, reach);
@@ -111,7 +116,9 @@ export class GolfHits {
     this.ports.pickCar(ray, reach, hit);
     if (hit.car < 0) return Infinity;
     this.ports.shotSparks(hit.x, hit.y, hit.z, ray);
-    if (hit.pane !== null && !this.ports.isClient()) cars[hit.car]?.shootGlass(hit.pane);
+    // A pane that breaks is heard as every car's is (`AudioFeed`).
+    if (hit.pane === null) this.ports.sounds?.cityHit("plastic", "steel", ON_METAL, hit.x, hit.y, hit.z);
+    else if (!this.ports.isClient()) cars[hit.car]?.shootGlass(hit.pane);
     return hit.along;
   }
 }

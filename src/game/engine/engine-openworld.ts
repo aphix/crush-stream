@@ -98,6 +98,7 @@ import { OpenWorldGaze } from "./engine-openworld-gaze.ts";
 import { HeadstoneSolids } from "./engine-openworld-graves.ts";
 import { type GolfBallDrawing, OpenWorldGolf } from "./openworld-golf.ts";
 import { GolfHits } from "./openworld-golf-hits.ts";
+import type { AudioEffects } from "./engine-audio-effects.ts";
 import { OpenWorldMinds } from "./engine-openworld-minds.ts";
 import { cityMoment, type CityMoment } from "./engine-moments.ts";
 import { OpenWorldWeather } from "./engine-openworld-weather.ts";
@@ -390,6 +391,8 @@ export type OpenWorldPorts = {
   strikeDoll(slot: number, x: number, y: number, z: number, ray: LookRay, speed: number): void;
   /** Sparks where a shot lands on a car's body. */
   shotSparks(x: number, y: number, z: number, ray: LookRay): void;
+  /** What the city's doings are heard by; absent: nothing hears them (a harness without sound). */
+  sounds?: Pick<AudioEffects, "cityEffect" | "cityHit">;
   /** The ray against the knockable props (`RaceField.shootProp`). */
   shootProp(ray: LookRay, limit: number, vx: number, vz: number): number;
   /** The hook's cables of this machine's world: the host sends them to every guest. */
@@ -2230,7 +2233,7 @@ export class OpenWorldDirector {
     this.art.fades = true;
     this.animals = this.ports.makeAnimals?.(this.crowd.poses.count, this.crowd.dogs.poses.count) ?? null;
     this.life = this.ports.makeLife?.(this.crowd.poses.count, map.places) ?? null;
-    this.golf = new OpenWorldGolf(map, new GolfHits(this.crowd, this.ports));
+    this.golf = new OpenWorldGolf(map, new GolfHits(this.crowd, this.ports), this.ports.sounds);
     this.golfArt = this.ports.makeGolfBalls?.() ?? null;
     if (this.art.drawnInto !== undefined) this.life?.follow?.({ drawnInto: this.art.drawnInto.bind(this.art) });
     this.headstones = new HeadstoneSolids((grave, stands) => this.ports.headstone?.(grave, stands));
