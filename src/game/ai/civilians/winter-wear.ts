@@ -22,11 +22,11 @@ const OUTING_HOURS = 48;
 const SNOWY_FROM = 0.1;
 const sky = newWeather();
 
-/** The tick `resident` last set out from home by her life log (`tick` itself while she is at home, or when it has no walk). One out for over `OUTING_HOURS` sets out anew on the way. */
+/** The tick `resident` last set out from home by her life log (`tick` itself while she is in at home, not out by its door or with the dog, or when it has no walk). One out for over `OUTING_HOURS` sets out anew on the way. */
 function setOutTick({ ints }: CityState, resident: number, tick: number): number {
   const base = resident * RESIDENT_INT_STRIDE;
   const home = ints[base + RESIDENT_INT.home]!;
-  if (ints[base + RESIDENT_INT.place] === home && ints[base + RESIDENT_INT.arriveTick]! <= tick) return tick;
+  if (ints[base + RESIDENT_INT.place] === home && ints[base + RESIDENT_INT.arriveTick]! <= tick && !isOutdoorPurpose(ints[base + RESIDENT_INT.legPurpose]!)) return tick;
   const head = ints[base + RESIDENT_INT.historyHead]!;
   let setOut = tick;
   let newest = -1;
