@@ -19,8 +19,11 @@ const DROP = 0.05;
 const MINUTES_PER_GAME_DAY = HOURS_PER_GAME_DAY * MINUTES_PER_GAME_HOUR;
 
 const sky = newWeather();
-/** The day last asked about: when (crowd s) the truck sets out, Infinity for not at all, and when the weather sends it home. */
-const outing = { seed: 0, startHour: 0, weather: -1, day: -1, from: Infinity, until: Infinity };
+type Outing = { seed: number; startHour: number; weather: number; day: number; from: number; until: number };
+const unread = (): Outing => ({ seed: 0, startHour: 0, weather: -1, day: -1, from: Infinity, until: Infinity });
+/** The even and the odd day last asked about, since late in the evening every step asks for today and for tomorrow: when (crowd s) the truck sets out, Infinity for not at all, and when the weather sends it home. */
+const evenDay = unread();
+const oddDay = unread();
 
 function isFair(seed: number, weather: number, minute: number, wet: number): boolean {
   weatherAt(seed, minute, WEATHER_CHOICES[weather] ?? "auto", sky);
@@ -34,8 +37,9 @@ function fairFor(seed: number, weather: number, minute: number, most: number, we
   return fair < most ? fair - LOOK_MINUTES : most;
 }
 
-function readOuting({ seed, startHour, weather }: ServiceCity, day: number): void {
-  if (outing.day === day && outing.weather === weather && outing.seed === seed && outing.startHour === startHour) return;
+function outingOn({ seed, startHour, weather }: ServiceCity, day: number): Outing {
+  const outing = (day & 1) === 0 ? evenDay : oddDay;
+  if (outing.day === day && outing.weather === weather && outing.seed === seed && outing.startHour === startHour) return outing;
   Object.assign(outing, { seed, startHour, weather, day, from: Infinity, until: Infinity });
   for (let hour = EARLIEST; hour <= LATEST; hour += 0.5) {
     const minute = day * MINUTES_PER_GAME_DAY + hour * MINUTES_PER_GAME_HOUR;
@@ -43,8 +47,9 @@ function readOuting({ seed, startHour, weather }: ServiceCity, day: number): voi
     // A crowd second is a game minute.
     outing.from = Math.round(minute) - startHour * MINUTES_PER_GAME_HOUR;
     outing.until = minute - startHour * MINUTES_PER_GAME_HOUR + fairFor(seed, weather, minute, (HOME_BY - hour) * MINUTES_PER_GAME_HOUR, LEAST_RAIN);
-    return;
+    return outing;
   }
+  return outing;
 }
 
 /** The ice cream truck's round at crowd second `seconds` into `out`, as `readTruck` reads the rubbish truck's; false while it is on none. By the clock and the weather alone, so every machine has it out at the same moment. */
@@ -52,7 +57,7 @@ export function readIceCream(city: ServiceCity, seconds: number, out: TruckClock
   const { transit, startHour, startWeekday } = city;
   if (transit === null || transit.iceCream.length === 0) return false;
   const day = Math.floor((seconds / MINUTES_PER_GAME_HOUR + startHour) / HOURS_PER_GAME_DAY);
-  readOuting(city, day);
+  const outing = outingOn(city, day);
   out.round = ROUND_OF_WEEKDAY[(((day + startWeekday) % DAYS_PER_WEEK) + DAYS_PER_WEEK) % DAYS_PER_WEEK]!;
   out.since = seconds - outing.from;
   return out.since >= 0 && seconds < outing.until && out.since < transit.iceCream[out.round]!.seconds;
