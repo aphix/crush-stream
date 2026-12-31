@@ -283,8 +283,8 @@ describe("given the VIP riding with the squad inside", () => {
     for (let t = 0; t < 40; t += FRAME) art.frame(FRAME, null, true, [car], 0, host);
     const drawn = art["people"].group.children.find((c): c is DummyMesh => c instanceof DummyMesh)!;
     const slots = spec.count + 1;
-    expect(drawn.count, "the draw ends after slot 0").toBe(drawn.instanceMatrix.count / slots);
-    // The slot is the instance, so his place is the torso part's pose (`DummyMesh.partPoint` of its rest centre), not an instance matrix.
+    expect(drawn.count, "he alone is drawn").toBe(drawn.instanceMatrix.count / slots);
+    // His place is the torso part's pose (`DummyMesh.partPoint` of its rest centre), not an instance matrix.
     const torso = drawn.partPoint(VIP_SLOT, 0, new THREE.Vector3().fromArray(PARTS[0]!.c), new THREE.Vector3());
     const local = torso.x - car.group.position.x;
     expect(local, `the VIP sits on the car's right (-x), across from the driver: car-local x ${local.toFixed(2)}`).toBeLessThan(-0.2);

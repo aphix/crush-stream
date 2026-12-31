@@ -264,8 +264,7 @@ export class People {
 }
 
 /**
- * The slots of `People` the course's figures take: the VIP first, then the guards. The draw ends after the highest slot out, so the
- * VIP riding with the squad inside draws one figure, not all of them.
+ * The slots of `People` the course's figures take: the VIP first, then the guards.
  */
 export const VIP_SLOT = 0;
 const GUARD_SLOT = 1;
