@@ -808,17 +808,15 @@ export function worldWheels(car: DeformableCar, mask: number): number {
 }
 
 /**
- * Whether tyre `i` of `car` is in another car's top (`wheelHit`, `cars` the surfaces' cars) and stands on nothing: it slips off a face steeper than a tyre climbs, such as a cabin's edge (its springs push straight up by the
- * press over the face's up part: 111 m/s at 0.0003), and a wreck's tyre sunk in a wreck by more than it mounts (`treadMount`) came in from the side. Not a monster truck's (`hubsUnderBody`): its tyre gets there before its
+ * Whether tyre `i` of wreck `car` is in another wreck's top (`wheelHit`, `cars` the surfaces' cars) and stands on nothing: it slips off a face steeper than a tyre climbs, such as a crushed cabin's edge (its springs push
+ * straight up by the press over the face's up part: 111 m/s at 0.0003), and one sunk in by more than it mounts (`treadMount`) came in from the side. Not a monster truck's (`hubsUnderBody`): its tyre gets there before its
  * body does. The rigid step takes no row from such a tyre and the drawn ride seats no wheel on it.
  */
 export function slipsOffTop(car: DeformableCar, cars: readonly DeformableCar[], i: number): boolean {
   const o = i * HIT_SIZE;
   const own = car.wheelHit[o + C_OWNER]!;
-  if (own < 0) return false;
-  const steep = car.wheelHit[o + C_NY]! < CLIMB_NY;
-  if (!steep && (!car.deform.massActive || !cars[own]!.deform.massActive)) return false;
-  return !hubsUnderBody(car) && (steep || car.wheelHit[o + C_H]! > treadMount(car.wheels[i]!.scale.x * (car.frame.rig.tyre.r / PLATFORM_TYRE.r)));
+  if (own < 0 || !car.deform.massActive || !cars[own]!.deform.massActive || hubsUnderBody(car)) return false;
+  return car.wheelHit[o + C_NY]! < CLIMB_NY || car.wheelHit[o + C_H]! > treadMount(car.wheels[i]!.scale.x * (car.frame.rig.tyre.r / PLATFORM_TYRE.r));
 }
 
 /**

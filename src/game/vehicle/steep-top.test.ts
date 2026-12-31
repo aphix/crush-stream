@@ -57,13 +57,15 @@ describe("given a car whose front left tyre is 3 cm in another car's top", () =>
     return slipsOffTop(cars[0]!, cars, 0);
   }
 
-  for (const wrecks of [false, true]) {
-    const who = wrecks ? "both are wrecks" : "both are whole";
-    it(`when ${who}, then a sedan's tyre slips off a face as steep as a cabin's edge and stands on a flat one; a monster truck's holds on both`, () => {
-      expect(slips("sedan", 0.0002, wrecks), "sedan, steep").toBe(true);
-      expect(slips("sedan", 1, wrecks), "sedan, flat").toBe(false);
-      expect(slips("monster", 0.0002, wrecks), "monster truck, steep").toBe(false);
-      expect(slips("monster", 1, wrecks), "monster truck, flat").toBe(false);
-    });
-  }
+  it("when both are wrecks, then a sedan's tyre slips off a face as steep as a cabin's edge and stands on a flat one; a monster truck's holds on both", () => {
+    expect(slips("sedan", 0.0002, true), "sedan, steep").toBe(true);
+    expect(slips("sedan", 1, true), "sedan, flat").toBe(false);
+    expect(slips("monster", 0.0002, true), "monster truck, steep").toBe(false);
+    expect(slips("monster", 1, true), "monster truck, flat").toBe(false);
+  });
+
+  it("when both are whole, then a sedan's tyre holds on both: a car dropped on another passes it its sideways push", () => {
+    expect(slips("sedan", 0.0002, false), "sedan, steep").toBe(false);
+    expect(slips("sedan", 1, false), "sedan, flat").toBe(false);
+  });
 });
