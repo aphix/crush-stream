@@ -32,7 +32,7 @@ export function screensOf(props: readonly Pick<Placed, "prefab" | "x" | "z" | "y
   );
 }
 
-/** Keeps `xs[at]`, `zs[at]`, where a neighbor's push has somebody, on the side of every screen her own walk (`ownX[at]`, `ownZ[at]`) is on, and `KEEP` off it; past a screen's end that narrows at 45 degrees, so she slides round it. */
+/** Keeps `xs[at]`, `zs[at]`, where a neighbor's push has somebody, on the side of every screen her own walk (`ownX[at]`, `ownZ[at]`) is on, and `KEEP` off it; past a screen's end that narrows at 45 degrees, so she slides round it. Whoever's own walk goes clear past the end may be on either side: she takes the shortest way off. */
 export function keepOffScreens(screens: Float64Array, xs: Float32Array, zs: Float32Array, at: number, ownX: Float32Array, ownZ: Float32Array): void {
   for (let row = 0; row < screens.length; row += SCREEN.FLOATS) {
     const dx = xs[at]! - screens[row + SCREEN.x]!;
@@ -42,10 +42,23 @@ export function keepOffScreens(screens: Float64Array, xs: Float32Array, zs: Floa
     const sin = screens[row + SCREEN.sin]!;
     const beside = Math.abs(dx * sin + dz * cos) - screens[row + SCREEN.halfLong]!;
     if (beside >= KEEP + screens[row + SCREEN.halfThick]!) continue;
+    const across = dx * cos - dz * sin;
+    const ownAlong = (ownX[at]! - screens[row + SCREEN.x]!) * sin + (ownZ[at]! - screens[row + SCREEN.z]!) * cos;
+    if (Math.abs(ownAlong) >= screens[row + SCREEN.halfLong]! + KEEP) {
+      const end = ownAlong < 0 ? -1 : 1;
+      const pastEnd = screens[row + SCREEN.halfLong]! + KEEP - end * (dx * sin + dz * cos);
+      const offFace = screens[row + SCREEN.halfThick]! + KEEP - Math.abs(across);
+      if (pastEnd <= 0 || offFace <= 0) continue;
+      const alongBy = pastEnd <= offFace ? end * pastEnd : 0;
+      const acrossBy = pastEnd <= offFace ? 0 : across < 0 ? -offFace : offFace;
+      xs[at] = xs[at]! + alongBy * sin + acrossBy * cos;
+      zs[at] = zs[at]! + alongBy * cos - acrossBy * sin;
+      continue;
+    }
     const own = (ownX[at]! - screens[row + SCREEN.x]!) * cos - (ownZ[at]! - screens[row + SCREEN.z]!) * sin;
     if (Math.abs(own) < screens[row + SCREEN.halfThick]!) continue;
     const side = own < 0 ? -1 : 1;
-    const short = screens[row + SCREEN.halfThick]! + KEEP - Math.max(0, beside) - side * (dx * cos - dz * sin);
+    const short = screens[row + SCREEN.halfThick]! + KEEP - Math.max(0, beside) - side * across;
     if (short <= 0) continue;
     xs[at] = xs[at]! + side * short * cos;
     zs[at] = zs[at]! - side * short * sin;

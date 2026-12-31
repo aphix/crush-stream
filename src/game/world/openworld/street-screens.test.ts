@@ -35,4 +35,16 @@ describe("given the bus shelter's glass and somebody whose neighbors push her", 
     expect(corner, "just past the corner: moved").toBeLessThan(-0.5);
     expect(corner, "just past the corner: less than before the glass").toBeGreaterThan(-0.63);
   });
+
+  it("when her own walk goes clear past an end and they push her to a free spot on its other side, then she is not drawn across the end; pushed against the end, she takes the shortest way off it", () => {
+    for (const side of [1, -1]) {
+      const [x, z] = kept([side * 1.833, 1.2], [side * 2.334, 0.711]);
+      expect(x, `x at the end at ${side * 2}`).toBeCloseTo(side * 2.334, 6);
+      expect(z, `z at the end at ${side * 2}`).toBeCloseTo(0.711, 6);
+      const [frontX, frontZ] = kept([side * 1.833, 1.2], [side * 2.04, 0.6]);
+      expect(frontX, `before the end at ${side * 2}: straight out, x`).toBeCloseTo(side * 2.04, 6);
+      expect(frontZ, `before the end at ${side * 2}: a hand off it, z`).toBeCloseTo(0.73, 6);
+      expect(Math.abs(kept([side * 1.833, 1.2], [side * 2.2, 0.2])[0]), `beside the end at ${side * 2}: off its face, on the side she is on`).toBeCloseTo(2.315, 6);
+    }
+  });
 });
