@@ -250,6 +250,8 @@ const TOWED_AT = { y: 0.5, z: 2.1 } as const;
 /** How hard the arm turns a hooked car upright and into line behind the truck (rad/s² a radian) and takes its spin away (1/s): less, and a dead car turns over in the bends or trails sideways until the cable snaps. */
 const TOW_RIGHTS = 14;
 const TOW_DAMPS = 6;
+/** A mouse button's bit in a pointer event's `buttons`, by its `button`: left, middle, right. */
+const BUTTONS_BIT = [1, 4, 2] as const;
 /** The right button up again within this long (ms) was a click, not an aim. */
 const RIGHT_CLICK_MS = 250;
 /** Projected sphere radius (CSS px) below which a car skins every 2nd / every 4th frame. */
@@ -938,6 +940,7 @@ export class CrashEngine extends EngineGarage {
     this.pad.attach(() => this.emitHud());
     this.view.attach();
     canvas.addEventListener("pointerdown", this.onArmsDown);
+    canvas.addEventListener("pointermove", this.onArmsChord);
     canvas.addEventListener("pointerup", this.onArmsUp);
     canvas.addEventListener("pointercancel", this.onArmsUp);
     canvas.addEventListener("contextmenu", this.onArmsMenu);
@@ -2058,6 +2061,7 @@ export class CrashEngine extends EngineGarage {
     this.net.leave();
     this.view.detach();
     this.canvas.removeEventListener("pointerdown", this.onArmsDown);
+    this.canvas.removeEventListener("pointermove", this.onArmsChord);
     this.canvas.removeEventListener("pointerup", this.onArmsUp);
     this.canvas.removeEventListener("pointercancel", this.onArmsUp);
     this.canvas.removeEventListener("contextmenu", this.onArmsMenu);
@@ -2150,9 +2154,20 @@ export class CrashEngine extends EngineGarage {
       this.onFoot.arms.aim(false);
       // A click, not an aim: it calls off the hook's first end.
       if (e.type === "pointerup" && e.timeStamp - this.aimedAt < RIGHT_CLICK_MS) this.tether.letGo();
+      this.aimedAt = -Infinity;
     } else if (e.button === 0) this.onFoot.arms.release();
   };
-  /** When (ms, the event's clock) the right button last went down. */
+  /** A button that goes down or up while another is held is no `pointerdown` or `pointerup` but a move that names it: fire while he aims. And a move with the right button up ends an aim whose release went elsewhere (a panel, another window). */
+  private readonly onArmsChord = (e: PointerEvent): void => {
+    if (e.button >= 0) {
+      if ((e.buttons & BUTTONS_BIT[e.button]!) !== 0) this.onArmsDown(e);
+      else this.onArmsUp(e);
+    } else if (this.aimedAt > -Infinity && (e.buttons & BUTTONS_BIT[2]) === 0) {
+      this.aimedAt = -Infinity;
+      this.onFoot.arms.aim(false);
+    }
+  };
+  /** When (ms, the event's clock) the right button went down, while it is held: -Infinity with it up. */
   private aimedAt = -Infinity;
   private readonly onArmsMenu = (e: Event): void => {
     if (this.onFoot.armed()) e.preventDefault();

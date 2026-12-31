@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { applyDrive, idleDrive } from "../vehicle/car-drive.ts";
 import { makeCar } from "../vehicle/ground-probe.test-util.ts";
+import type { VehicleClassId } from "../vehicle/vehicle-classes.ts";
 import type { PrefabId } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
 import { propColliders, solidsOf } from "../world/placements.ts";
@@ -48,6 +49,45 @@ function rollOver(prefab: PrefabId, across: number, speed: number, yaw = 0): num
 }
 
 const TYRE_LINE = makeCar("monster").frame.wx[0]!;
+
+/** How many cars of `cls`, one after another, each rolled at `speed` m/s at one `prefab` standing `across` m to its right, it takes to break it: 0 when `most` do not. */
+function pushesToBreak(cls: VehicleClassId, prefab: PrefabId, across: number, speed: number, most: number): number {
+  const solids = solidsOf([], propColliders([{ prefab, x: across, y: 0, z: AHEAD, yaw: 0, sx: 1, sy: 1, sz: 1 }]));
+  const knocked = new Uint8Array(1);
+  for (let push = 1; push <= most; push++) {
+    const car = makeCar(cls);
+    const world = makeWorld([car], false, false, null);
+    world.world.collide = (c, i, h) => propContact(c, i, solids, knocked, { knock: () => {}, fx: () => {}, wall: () => {} }, h);
+    launch(car, 0, 0, 0, 0, speed);
+    armSolids(solids);
+    for (let f = 0; f < 1.5 * FRAME_HZ && knocked[0] === 0; f++) {
+      applyDrive(car, { ...idleDrive(), neutral: true }, 1 / FRAME_HZ);
+      tickWorld(world);
+    }
+    if (knocked[0] === 1) return push;
+  }
+  return 0;
+}
+
+describe("given a hydrant, which a sedan breaks at 13 m/s", () => {
+  it("when a monster truck's tyre meets it at 10 m/s, then it breaks at once; a sedan's bumper at 10 m/s leaves it standing", () => {
+    expect(pushesToBreak("monster", PREFAB.hydrant, TYRE_LINE, 10, 1), "truck").toBe(1);
+    expect(pushesToBreak("sedan", PREFAB.hydrant, 0, 10, 1), "sedan").toBe(0);
+  });
+
+  it("when a monster truck's tyre pushes it at 7.5 m/s, then the second push breaks it; a sedan's second does not", () => {
+    expect(pushesToBreak("monster", PREFAB.hydrant, TYRE_LINE, 7.5, 3), "truck").toBe(2);
+    expect(pushesToBreak("sedan", PREFAB.hydrant, 0, 7.5, 2), "sedan").toBe(0);
+  });
+
+  it("when a monster truck's tyre pushes it at 6 m/s, then the third push breaks it", () => {
+    expect(pushesToBreak("monster", PREFAB.hydrant, TYRE_LINE, 6, 4)).toBe(3);
+  });
+
+  it("when a monster truck's tyre pushes it at 3 m/s, under what bends it, then it stands however often (guard)", () => {
+    expect(pushesToBreak("monster", PREFAB.hydrant, TYRE_LINE, 3, 6)).toBe(0);
+  });
+});
 
 describe("given a monster truck, whose body clears whatever stands lower than its belly", () => {
   for (const { name, prefab, yaw } of THINGS) {

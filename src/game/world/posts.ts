@@ -37,8 +37,8 @@ export function postOf(prefab: PrefabId, style?: string): PostStrength | undefin
 export const ROOT_GIVES = 0.45;
 /** The lean (rad) one hit just under the break speed leaves: under `ROOT_GIVES`, so a first hit under that speed never breaks a post. */
 const ONE_HIT_LEAN = 0.42;
-/** The mass (kg) of the sedan the speeds are written for; a blow grows with the root of the car's mass, as its energy's speed does. */
-const BLOW_CAR_MASS = 858;
+/** The kerb mass (kg) of the sedan the speeds are written for (`CLASSES.sedan.mass`); a blow grows with the root of the car's kerb mass, as its energy's speed does. */
+const BLOW_CAR_MASS = 1400;
 /** A blow this share of the break speed is at it: the car's suspension moves the lever by a hair. */
 const AT_BREAK = 0.99;
 /** A break never costs the car more than this share of the speed it came at. */
@@ -116,7 +116,7 @@ export class PostField {
 
   /**
    * How many times a post feels its closing speed: by where along it a body from `low` to `high` (m, world; its origin at `ground`) meets it, against the same body on the road beside it
-   * (a car off a ramp snaps a lamp sooner), and by the car's mass (kg).
+   * (a car off a ramp snaps a lamp sooner), and by its class's kerb mass (kg; every car weighs the same in a crash).
    */
   blowGain(slot: number, low: number, high: number, ground: number, mass: number): number {
     const foot = this.foot[slot]!;
