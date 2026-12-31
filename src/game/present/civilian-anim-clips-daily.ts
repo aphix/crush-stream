@@ -375,7 +375,7 @@ const DANCE: ClipSpec = {
 };
 
 /** The grill as its cook has it (m, his frame): the tongs reach from his hand to the grate before him, lifted clear of it as they go from one thing to the next. */
-const COOK = { over: 1.05, lifted: 1.2, near: 0.3, far: 0.38, right: 0.26, left: 0.06 } as const;
+const COOK = { over: 1.02, lifted: 1.12, near: 0.36, far: 0.42, right: 0.26, left: 0.06 } as const;
 const TURN_OVER = 6.4;
 /** At the grill: one patty turned, then the next, a look round at the others, the free hand on the hip. */
 const GRILL: ClipSpec = {
