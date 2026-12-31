@@ -20,6 +20,8 @@ export class ShutStreets {
   private readonly byZ: Float64Array;
   /** Per car and lane: until which crowd second the driver remembers it as shut. */
   private readonly remembered: Float64Array;
+  /** 1 for a lane closed for a while: every driver knows it, and whoever comes to its mouth all the same sees the barrier. */
+  private readonly closed: Uint8Array;
 
   constructor(lanes: number) {
     this.lanes = lanes;
@@ -29,6 +31,17 @@ export class ShutStreets {
     this.byX = new Float64Array(lanes);
     this.byZ = new Float64Array(lanes);
     this.remembered = new Float64Array(lanes * MAX_CARS).fill(-Infinity);
+    this.closed = new Uint8Array(lanes);
+  }
+
+  /** From now on exactly `lanes` are closed. */
+  close(lanes: readonly number[]): void {
+    this.closed.fill(0);
+    for (let at = 0; at < lanes.length; at++) this.closed[lanes[at]!] = 1;
+  }
+
+  isClosed(lane: number): boolean {
+    return this.closed[lane] === 1;
   }
 
   /** The driver of car `id` has given up in lane `lane`, where the way ends `along` m along it, at car `by`; null: somebody on foot holds him, who may be gone the next minute, and he leaves no sign. */
@@ -49,6 +62,7 @@ export class ShutStreets {
 
   /** Whether whoever looks down lane `lane` now sees that nobody gets through; `cars` by id. */
   isShut(lane: number, cars: readonly AiCar[], seconds: number): boolean {
+    if (this.closed[lane] === 1) return true;
     if (seconds >= this.until[lane]!) return false;
     const by = cars[this.by[lane]!];
     if (by === undefined || hypot2(by.x - this.byX[lane]!, by.z - this.byZ[lane]!) <= GONE_M) return true;
@@ -58,17 +72,22 @@ export class ShutStreets {
 
   /** The car that shut lane `lane`, -1 for none. */
   shutBy(lane: number): number {
-    return this.by[lane]!;
+    return this.closed[lane] === 1 ? -1 : this.by[lane]!;
   }
 
   /** Whether the driver of car `id` keeps out of lane `lane`. */
   avoids(id: number, lane: number, seconds: number): boolean {
+    return this.closed[lane] === 1 || this.remembers(id, lane, seconds);
+  }
+
+  /** Whether the driver of car `id` has seen himself that lane `lane` is shut. */
+  remembers(id: number, lane: number, seconds: number): boolean {
     return seconds < this.remembered[id * this.lanes + lane]!;
   }
 
   /** How far (m) along lane `lane` the way ends, as whoever gave up there last found it. */
   along(lane: number): number {
-    return this.at[lane]!;
+    return this.closed[lane] === 1 ? 0 : this.at[lane]!;
   }
 
   /** Marks in `out` (one entry a lane) the lanes the driver of car `id` keeps out of. */

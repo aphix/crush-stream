@@ -1072,6 +1072,8 @@ export class CrashEngine extends EngineGarage {
         isHeld: (index) => this.race.isHeld(index),
         canStand: (index) => this.race.canStand(index),
         takeAway: (index) => this.race.takeAway(index),
+        passing: () => this.race.passing(),
+        putAway: (index) => this.race.takeAwayWhole(index),
         mend: (index, swing) => this.race.mend(index, swing),
         reachOf: (index) => this.race.reachOf(index),
         placeOf: (index, out) => {
