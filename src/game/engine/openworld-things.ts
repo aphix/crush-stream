@@ -2,12 +2,13 @@ import * as THREE from "three";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
 import { GRAVITY } from "../kernel/constants.ts";
 import { hypot3 } from "../kernel/physics-core.js";
+import { EFFECT } from "../present/effect-synth.ts";
 import { type HeldArt, heldGeometry } from "../present/held-art.ts";
-import type { DrawnFloor } from "../present/civilian-pose.ts";
-import { askStreet, LIFTED, POINT } from "../present/street-lift.ts";
+import { surfaceSoundMat } from "../present/hit-sound.ts";
+import type { CitySounds } from "./engine-audio-effects.ts";
 import { smoothstep } from "../present/walker-math.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
-import { heldItem } from "../world/openworld/held-items.ts";
+import { HELD, heldItem } from "../world/openworld/held-items.ts";
 import { LOWER_S } from "./engine-onfoot-carry.ts";
 import { CITY_HEARS_S } from "./engine-openworld.ts";
 
@@ -39,8 +40,20 @@ const TURN_ROUND = 2.4;
 const OFF_GROUND = 0.25;
 const CAR_MOVED = 0.15;
 
+/** By thing (`HELD`), what it sounds like on something hard; a cup of paper, food and the rest make no sound worth hearing. */
+const KNOCK: Partial<Record<number, number>> = {
+  ...Object.fromEntries([HELD.bottle, HELD.glass, HELD.cocktail, HELD.tumbler, HELD.shot].map((id) => [id, EFFECT.clink])),
+  ...Object.fromEntries([HELD.can, HELD.fork, HELD.golfClub].map((id) => [id, EFFECT.dink])),
+  ...Object.fromEntries([HELD.bat, HELD.stick, HELD.broom, HELD.phone, HELD.screen].map((id) => [id, EFFECT.tock])),
+};
+/** One that comes down at this speed (m/s) is as loud as it gets; put down or taken up by a hand it is this loud (0 to 1). */
+const LOUD_FALL = 6;
+export const BY_HAND = 0.3;
+
 /** What moving things needs of the engine. */
 type ThingsHost = {
+  /** What they are heard by; absent: by nothing (a harness without sound). */
+  sounds?(): CitySounds;
   /** How far (m) along `ray`, within `range`, a thing player `actor` let go of gets before a wall, a car or somebody is in its way; whom it hits takes it as a shove (`OpenWorldDirector.thrownAt`). */
   thrownAt(actor: number, ray: LookRay, range: number): number;
   /** How far a ball gets before something solid stops it (`RagdollThrower.sightClear`). */
@@ -54,8 +67,6 @@ type ThingsHost = {
   /** The car whose top is right under (x, y, z), -1 for none, and where car `car` is. */
   carUnder(x: number, y: number, z: number): number;
   carAt(car: number): { x: number; z: number } | null;
-  /** How high the street is drawn over the ground. */
-  floor(): DrawnFloor | null;
 };
 
 const _euler = new THREE.Euler(0, 0, 0, "YXZ");
@@ -179,7 +190,6 @@ export class OpenWorldThings {
 
   /** Once a frame, with `dt` set: every thing moves on, and those the city does not draw go into `art`. */
   frame(art: HeldArt): void {
-    const floor = this.host.floor();
     for (let slot = 0; slot < SLOTS; slot++) {
       const state = this.state[slot]!;
       if (state === GONE) {
@@ -194,28 +204,31 @@ export class OpenWorldThings {
       if (this.state[slot] === GONE) continue;
       if (this.tipped[slot]! < this.tipTo[slot]!) this.tipped[slot] = Math.min(this.tipTo[slot]!, this.tipped[slot]! + this.tipRate[slot]! * this.dt);
       _euler.set(this.tipped[slot]!, slot * TURN_ROUND, 0, "YXZ");
-      art.add(this.id[slot]!, _matrix.compose(this.drawnAt(slot, floor), _turn.setFromEuler(_euler), ONE));
+      art.add(this.id[slot]!, _matrix.compose(_at.fromArray(this.pos, 3 * slot), _turn.setFromEuler(_euler), ONE));
     }
-  }
-
-  /** Where thing `slot` is drawn: no lower than the street is where it is. */
-  private drawnAt(slot: number, floor: DrawnFloor | null): THREE.Vector3 {
-    _at.fromArray(this.pos, 3 * slot);
-    if (floor === null) return _at;
-    const box = heldGeometry(this.id[slot]!).boundingBox!;
-    POINT[0] = _at.x;
-    POINT[1] = _at.y - (this.tipped[slot] === 0 ? -box.min.y : box.max.z);
-    POINT[2] = _at.z;
-    POINT[LIFTED] = 0;
-    askStreet(floor);
-    _at.y += POINT[LIFTED]!;
-    return _at;
   }
 
   private lower(slot: number): void {
     const share = smoothstep(Math.min(1, this.age[slot]! / LOWER_S));
     for (let axis = 3 * slot; axis < 3 * slot + 3; axis++) this.pos[axis] = this.from[axis]! + share * (this.to[axis]! - this.from[axis]!);
-    if (share === 1 && this.tipped[slot] === this.tipTo[slot]) this.rest(slot);
+    if (share < 1 || this.tipped[slot] !== this.tipTo[slot]) return;
+    this.knocks(this.id[slot]!, BY_HAND, this.pos[3 * slot]!, this.pos[3 * slot + 1]!, this.pos[3 * slot + 2]!);
+    this.rest(slot);
+  }
+
+  /** Thing `id` is heard to touch something hard at (x, y, z). */
+  knocks(id: number, strength: number, x: number, y: number, z: number): void {
+    const kind = KNOCK[id];
+    if (kind !== undefined) this.host.sounds?.().cityEffect(kind, strength, x, y, z);
+  }
+
+  /** Thing `slot` is heard to come down on the ground at `speed` m/s. */
+  private fallsOnGround(slot: number, speed: number): void {
+    const kind = KNOCK[this.id[slot]!];
+    if (kind === undefined || speed < STILL) return;
+    const at = 3 * slot;
+    const { pos } = this;
+    this.host.sounds?.().cityLanding(kind, speed / LOUD_FALL, surfaceSoundMat(activeGround().surfaceAt(pos[at]!, pos[at + 2]!, pos[at + 1]!)), pos[at]!, pos[at + 1]!, pos[at + 2]!);
   }
 
   /** One frame of its flight: on its way unless something is in it; on the ground or on top of something it bounces and comes to rest, off anything else it bounces back. */
@@ -247,9 +260,13 @@ export class OpenWorldThings {
     const over = pos[at + 1]! - half - (ground === NO_FLOOR ? 0 : ground);
     if (over <= 0) {
       pos[at + 1] = pos[at + 1]! - over;
+      this.fallsOnGround(slot, -vel[at + 1]!);
       this.land(slot);
     } else if (met < range || clear < way) {
-      if (vel[at + 1]! < 0 && this.host.sightClear(pos[at]!, pos[at + 1]!, pos[at + 2]!, 0, -1, 0, UNDER, BALL) < UNDER) this.land(slot);
+      const isOnTop = vel[at + 1]! < 0 && this.host.sightClear(pos[at]!, pos[at + 1]!, pos[at + 2]!, 0, -1, 0, UNDER, BALL) < UNDER;
+      const into = isOnTop ? -vel[at + 1]! : speed;
+      if (into >= STILL) this.knocks(this.id[slot]!, into / LOUD_FALL, pos[at]!, pos[at + 1]!, pos[at + 2]!);
+      if (isOnTop) this.land(slot);
       else {
         vel[at] = -BOUNCE_BACK * vel[at]!;
         vel[at + 2] = -BOUNCE_BACK * vel[at + 2]!;

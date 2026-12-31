@@ -26,7 +26,7 @@ import { OnFootHands } from "./engine-onfoot-hands.ts";
 import { OnFootCell } from "./engine-onfoot-cell.ts";
 import type { HeldIn } from "./engine-openworld-cells.ts";
 import { type InteractHost, OnFootInteract } from "./engine-onfoot-interact.ts";
-import { HELD } from "../world/openworld/held-items.ts";
+import { HELD, isSwung } from "../world/openworld/held-items.ts";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
 import { followAnchor } from "./body-follow.ts";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
@@ -197,12 +197,15 @@ export class OnFootDirector {
     this.ride = new OnFootRide({ seat: host.seat, desk: () => host.desk(), adopt: (index) => host.adopt(index) });
   }
 
+  /** How far (0 to 1) the reset control's hold is that takes him back to his car, 0 with none (`stepReset`). */
+  resetHold = 0;
+
   /** The view on foot (`OnFootCamera.view`): a drag, a click and every other camera's leavings never change it. */
   get footView(): OnFootView {
     return this.cam.view;
   }
 
-  /** In the open world the reset control (R, D-pad down, Respawn; a tap or a hold, on foot the first two only a hold) puts him in a fresh car near where he is (`resetIntoCar`), on foot or at the wheel; not in a passenger's seat, nor at a guest's wheel (his host does it for him). */
+  /** In the open world the reset control (R, D-pad down, Respawn; a tap or a hold, on foot only a hold) puts him in a fresh car near where he is (`resetIntoCar`), on foot or at the wheel; not in a passenger's seat, nor at a guest's wheel (his host does it for him). */
   get resetsToCar(): boolean {
     if (!this.host.openWorld()) return false;
     if (this.flow.phase === "onFoot") return true;
@@ -239,7 +242,9 @@ export class OnFootDirector {
   }
 
   private punch(): boolean {
-    return this.host.ragdolls.walker.punch();
+    if (!this.host.ragdolls.walker.punch()) return false;
+    if (isSwung(this.hands.held)) this.host.swings();
+    return true;
   }
 
   private landPunch(): void {
@@ -318,6 +323,11 @@ export class OnFootDirector {
     this.cam.unframe();
     this.refusal = null;
     return true;
+  }
+
+  /** Another player gives him a hand as he lies; nobody gets up out of a cop's hands. */
+  helpedUp(): void {
+    if (!this.isHeld) this.host.ragdolls.walker.helpUp();
   }
 
   /** A cop has laid hands on him, or he is loose again: what he was busy with is over. */
@@ -845,9 +855,9 @@ export class OnFootDirector {
     return this.interact.yieldsTo(car.group.position.x - _torso.x, car.group.position.z - _torso.z, hypot2(_spot.x - _torso.x, _spot.z - _torso.z), this.doorFirst);
   }
 
-  /** Somebody by the name of `name` calls `line` to him. */
-  calledTo(name: string, line: string): void {
-    this.shouts.say(name, line);
+  /** Somebody by the name of `name` calls `line` to him, or cries it near him, and somebody else says `answer` to it. */
+  calledTo(name: string, line: string, answer: FootHud["said"] = null): void {
+    this.shouts.say(name, line, answer);
   }
 
   /** What is called out to him where he is, on foot or in a car. */
@@ -970,6 +980,7 @@ export class OnFootDirector {
       seated: this.armed() && this.interact.seated,
       door: this.doorHud(),
       said: this.shouts.said ?? this.interact.talk.said,
+      resetHold: this.resetHold,
     };
   }
 

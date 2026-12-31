@@ -17,7 +17,8 @@ import { PistonRig } from "../scenes/piston-rig.ts";
 import { PistonBank } from "../present/engine-pistons.ts";
 import { DoorRig, type RamShot } from "../scenes/door-rig.ts";
 import { DoorRam } from "../present/engine-doors.ts";
-import { INITIAL_HUD, type ChaseHud, type CrashHudState, type FootHud, type LookAtHud } from "../hud/hud-store.ts";
+import type { CityHud } from "../hud/city-view.ts";
+import { INITIAL_HUD, type ChaseHud, type CityLook, type CrashHudState, type FootHud, type LookAtHud } from "../hud/hud-store.ts";
 import type { WeatherChoice } from "../world/openworld/weather.ts";
 import { beginImpact, FUDGE_GAP, fudgeStrength, holdForThrow, pairEta, phaseClock, struck } from "../match/phase.ts";
 import { IMPACT_MIN } from "../match/highlights.ts";
@@ -53,6 +54,7 @@ import { FIBREGLASS, type AudioFeed } from "./engine-audio-feed.ts";
 import { FX_REACH, Witness } from "../present/witness.ts";
 import type { RagdollSystem } from "../present/engine-ragdoll.ts";
 import type { OnFootDirector } from "./engine-onfoot.ts";
+import type { CarRadios } from "./engine-openworld-radios.ts";
 import type { TetherDirector } from "./engine-tether.ts";
 import { ChaseCamera } from "../present/engine-camera.ts";
 import { CompactorPress, JerseyBarrier, buildRampBalls, type LampPole, type PredictedHit, type RampBall } from "../scenes/engine-props.ts";
@@ -251,8 +253,16 @@ export abstract class EngineCore {
   protected bustText(): ChaseHud | null {
     return null;
   }
+  /** The radios of the open world's cars; null in any other scene, and with the sound or the music off: nobody hears them. */
+  protected get carRadio(): CarRadios | null {
+    return null;
+  }
   /** The open world's game minute for the HUD; null where there is none. */
   protected gameMinuteText(): number | null {
+    return null;
+  }
+  /** What the compass and the maps show of the open world; null in every other scene. */
+  protected cityHud(): CityHud | null {
     return null;
   }
   /** The pirate radio's story for the HUD; null where nobody hears it. */
@@ -438,6 +448,8 @@ export abstract class EngineCore {
   protected weather: WeatherChoice = INITIAL_HUD.weather;
   /** The HUD's Minds (`CrashHudState.minds`): null = Auto. */
   protected minds = INITIAL_HUD.minds;
+  /** How the open world's compass is shown (`CrashHudState`). */
+  protected cityLook: CityLook = { compass: INITIAL_HUD.compass, compassFriends: INITIAL_HUD.compassFriends };
   protected materialStrength = INITIAL_HUD.materialStrength;
   protected contourStrength = INITIAL_HUD.contourStrength;
   protected candyStrength = INITIAL_HUD.candyStrength;

@@ -5,7 +5,7 @@ import { PARTS, PERSON, type Rig } from "./ragdoll-body.ts";
 import { rigOfLook } from "./ragdoll-rigs.ts";
 import { applySpray, BARE_SPRAY, sprayUniforms, type SprayBitmap } from "./spray.ts";
 import { PERSON_SPRAY } from "../match/look-data.ts";
-import { BODY_REACH_M, BARE, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, HEAD, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, SITE, SITES, skinPoint, TIED, WHISKERS } from "./dummy-rig.ts";
+import { BODY_REACH_M, BARE, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, HEAD, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, PEAKED, PERSON_AT, ROOM_LANE, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, SITE, SITES, skinPoint, TIED, WHISKERS } from "./dummy-rig.ts";
 import { hash16 } from "./civilian-gaze-constants.ts";
 import type { FadeDoors } from "./fade-doors.ts";
 import { dressRow } from "./dummy-dress.ts";
@@ -399,6 +399,11 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     if (this.lifts[s] === Math.fround(up)) return;
     this.lifts[s] = up;
     if (((this.shown >> s) & 1) === 1) this.place(s);
+  }
+
+  /** Slot `s`, posed this frame, is lit as the room it is in is (`RoomPeople.lightOf`). */
+  light(s: number, packed: number): void {
+    this.rows[s * ROW_TEXELS * 4 + ROOM_LANE] = packed;
   }
 
   /** How much higher (m) than its pose slot `s` is drawn. */

@@ -1,17 +1,23 @@
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { PLACE_NAMES } from "../ai/civilians/civilian-cast.ts";
-import { hourOfDay, tickAt } from "../ai/civilians/civilian-clock.ts";
-import { EVENT_KIND, EVENT_TRIPLE, MINUTES_PER_GAME_DAY, STREAM } from "../ai/civilians/civilian-constants.ts";
+import { dayOf, hourOfDay, tickAt } from "../ai/civilians/civilian-clock.ts";
+import { EVENT_KIND, EVENT_TRIPLE, FRIDAY, MINUTES_PER_GAME_DAY, STREAM } from "../ai/civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { residentPick } from "../ai/civilians/civilian-draws.ts";
 import { metresOf } from "../ai/civilians/civilian-events.ts";
 import { ownerPlayer } from "../ai/civilians/dog-table.ts";
 import { LookRay, type Meeting, placeMet } from "../ai/civilians/civilian-look.ts";
+import type { CityState } from "../ai/civilians/civilian-state.ts";
+import { weekdayOf } from "../ai/civilians/civilian-story.ts";
 import { STRIKE_SECONDS, struckAt, swingNumber } from "../ai/civilians/society-golf.ts";
 import { FRAME_HZ, GRAVITY } from "../kernel/constants.ts";
+import { EFFECT } from "../present/effect-synth.ts";
+import { type SoundMat, surfaceSoundMat } from "../present/hit-sound.ts";
+import { PANE_CRACK_IMPULSE } from "../present/hit-synth.ts";
+import type { CitySounds } from "./engine-audio-effects.ts";
 import { detAtan2, detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
 import { MiniGolf } from "./mini-golf.ts";
-import { CLEAR_OF_SCHOOL, type GolfHeads, HEAD_SHOTS, headSteps, heightOfHead, leadsToSchool, matOfHead } from "./openworld-golf-heads.ts";
+import { CLEAR_OF_SCHOOL, type GolfHeads, headSteps, heightOfHead, leadsToSchool, matOfHead } from "./openworld-golf-heads.ts";
 import { activeGround } from "../world/ground.ts";
 import { RANGE_HOST, rangeSiteOf, rangeTees, TEES } from "../world/openworld/roof-range.ts";
 import { FACADE_FACE, roomPlaceOf, roomWindows } from "../world/openworld/facade-windows.ts";
@@ -41,8 +47,8 @@ const ASIDE = 0.95;
 const BEND = 2.4;
 /** What `teeNear` finds where somebody else is on the mat. */
 export const MAT_TAKEN = -2;
-/** Children are about from this long before the school's bell to this long after. */
-const SCHOOL_MARGIN_HOURS = 1;
+/** Of a school day children are on the street by the school in the hour before it begins, the hour after that (the late ones) and the hour after it is out. In between they are in class. */
+const SCHOOL_RUN = { early: 1, late: 1, home: 1 } as const;
 /** Of its speed into what it meets a ball keeps this much, of its speed along it this much; slower than this (m/s) off the ground it stays there. */
 const BOUNCE = 0.46;
 const GRIP = 0.62;
@@ -86,6 +92,13 @@ export type GolfTargets = {
   /** A pane at (x, z) was cracked by a ball `golfer` hit. */
   cracked(x: number, z: number, golfer: number): void;
 };
+
+/** The club is heard from this long (s) before it meets the ball: the whoosh is at its loudest as it does. */
+const WHOOSH_LEAD = 0.2;
+/** What happened longer ago than this (s) is not heard any more: a machine that catches up flies its balls in silence. */
+const HEARD_LATE = 0.25;
+/** A ball that comes down at this speed (m/s) is as loud as it gets. */
+const LOUD_LANDING = 25;
 
 /** Floats a window: x, y, z and the way (rad) it looks out. */
 const WINDOW = 4;
@@ -157,6 +170,10 @@ export class OpenWorldGolf {
   private readonly aim = new Float64Array(3);
   private readonly targets: GolfTargets | null;
   private readonly heads: GolfHeads | null;
+  private readonly sounds: CitySounds | undefined;
+  /** By mat, the last swing whose club was heard; and the crowd second the balls are flown on to. */
+  private readonly lastWhoosh = new Int32Array(TEES.length).fill(-1);
+  private now = 0;
   /** The bend of each one's way, along x and z (m/s²). */
   private readonly bendX = new Float64Array(GOLF_BALLS);
   private readonly bendZ = new Float64Array(GOLF_BALLS);
@@ -174,17 +191,18 @@ export class OpenWorldGolf {
   private readonly school: number;
   private readonly map: OpenWorldMap;
 
-  constructor(map: OpenWorldMap, targets: GolfTargets | null = null, heads: GolfHeads | null = null) {
+  constructor(map: OpenWorldMap, targets: GolfTargets | null = null, heads: GolfHeads | null = null, sounds?: CitySounds) {
     this.map = map;
     this.targets = targets;
     this.heads = heads;
+    this.sounds = sounds;
     const roofs = map.roofs?.map(({ roof }) => roof) ?? [];
     const site = rangeSiteOf(map.places, roofs);
     this.range = site === null ? -1 : map.places.findIndex((place) => place.name === PLACE_NAMES.range);
     this.school = map.places.findIndex((place) => place.name === PLACE_NAMES.school);
     const { tees, ahead, bag } = site === null ? { tees: new Float64Array(3 * TEES.length), ahead: 0, bag: { x: 0, y: 0, z: 0 } } : rangeTees({ hatch: roofs[site.hatch]!, home: roofs[site.home]! });
     this.tees.set(tees);
-    this.mini = site === null ? null : new MiniGolf(roofs[site.course]!);
+    this.mini = site === null ? null : new MiniGolf(roofs[site.course]!, sounds);
     this.ahead = ahead;
     this.bag = bag;
     const school = map.places[this.school];
@@ -196,24 +214,37 @@ export class OpenWorldGolf {
   frame(crowd: Pick<CivilianCrowd, "state" | "poses" | "crowdSeconds" | "eventLog">): void {
     if (this.range < 0) return;
     const { state, poses, crowdSeconds } = crowd;
+    this.now = crowdSeconds;
     this.hearHeads(crowd.eventLog());
     const seats = state.venues.seatBase[this.range]!;
     for (let tee = 0; tee < TEES.length; tee++) {
       const golfer = state.seatOwner[seats + tee]!;
       const swings = golfer >= 0 && poses.shown[golfer] === 1 && poses.activity[golfer] === ACTIVITY.teeOff;
       this.teed[tee] = tee === this.laid || (swings && poses.activityClock[golfer]! < STRIKE_SECONDS) ? 1 : 0;
-      if (!swings || this.teed[tee] === 1) continue;
+      if (!swings) continue;
       const swing = swingNumber(tee, crowdSeconds);
+      if (this.teed[tee] === 1) {
+        if (swing === this.lastWhoosh[tee] || poses.activityClock[golfer]! < STRIKE_SECONDS - WHOOSH_LEAD) continue;
+        this.lastWhoosh[tee] = swing;
+        this.sounds?.cityEffect(EFFECT.whoosh, 1, this.tees[3 * tee]!, this.tees[3 * tee + 1]!, this.tees[3 * tee + 2]!);
+        continue;
+      }
       if (swing === this.lastSwing[tee]) continue;
       this.lastSwing[tee] = swing;
-      const { opensAt, openHours } = state.venues;
-      const hour = hourOfDay(tickAt(struckAt(tee, swing)), state.startHour);
-      const schoolDay = this.school >= 0 && hour >= opensAt[this.school]! - SCHOOL_MARGIN_HOURS && hour < opensAt[this.school]! + openHours[this.school]! + SCHOOL_MARGIN_HOURS;
-      this.golfer[this.strike(state.seed, tee, swing, schoolDay)] = golfer;
+      this.golfer[this.strike(state.seed, tee, swing, this.isSchoolRun(state, tickAt(struckAt(tee, swing))))] = golfer;
     }
     this.mini?.frame(crowdSeconds);
     this.teed[TEES.length] = this.mini?.drawnAt(this.tees, 3 * TEES.length) === true ? 1 : 0;
     this.advance(crowdSeconds);
+  }
+
+  /** Whether children are on their way to the school or home from it at `tick`. */
+  private isSchoolRun(state: CityState, tick: number): boolean {
+    if (this.school < 0 || weekdayOf(state, dayOf(tick, state.startHour)) > FRIDAY) return false;
+    const hour = hourOfDay(tick, state.startHour);
+    const begins = state.venues.opensAt[this.school]!;
+    const isOut = begins + state.venues.openHours[this.school]!;
+    return (hour >= begins - SCHOOL_RUN.early && hour < begins + SCHOOL_RUN.late) || (hour >= isOut && hour < isOut + SCHOOL_RUN.home);
   }
 
   /** The host's word of balls that go for somebody's head: one that has left its mat already here, as any other, starts from there again. */
@@ -259,13 +290,14 @@ export class OpenWorldGolf {
     const ball = this.freeBall();
     const draw = (which: number): number => residentPick(seed, tee, STREAM.golf, -(swing * DRAWS + which) - 2, FINE) / FINE;
     this.tee(ball, tee, swing);
-    if (this.headSwing[tee] !== swing && draw(8) * HUNDRED < HEAD_SHOTS && this.heads?.find(tee, this.x[ball]!, this.y[ball]!, this.z[ball]!, schoolDay ? this.toSchool[tee]! : NaN, this.aim) === true) {
+    if (this.headSwing[tee] !== swing && this.heads?.find(tee, draw(8) * HUNDRED, this.x[ball]!, this.y[ball]!, this.z[ball]!, schoolDay ? this.toSchool[tee]! : NaN, this.aim) === true) {
       this.headSwing[tee] = swing;
       this.headAim.set(this.aim, 3 * tee);
     }
     if (this.headSwing[tee] === swing) this.driveAtHead(ball, tee, swing);
     else if (draw(4) * BAD_SHOT < 1 && this.find(ball, draw(5), draw(6), schoolDay ? this.toSchool[tee]! : NaN)) this.slice(ball, draw(7) < 0.5 ? -SLICE : SLICE);
     else this.drive(ball, tee, schoolDay, draw);
+    if (this.isHeard(ball)) this.sounds?.cityEffect(EFFECT.clubStrike, 1, this.x[ball]!, this.y[ball]!, this.z[ball]!);
     return ball;
   }
 
@@ -318,6 +350,7 @@ export class OpenWorldGolf {
     this.window[ball] = -1;
     this.spent[ball] = 0;
     this.golfer[ball] = golfer;
+    if (this.isHeard(ball)) this.sounds?.cityEffect(EFFECT.clubStrike, hypot3(vx, vy, vz) / DRIVE_FASTEST, x, y, z);
   }
 
   /** The window whose pane ball `ball` is at, -1 for none. */
@@ -390,6 +423,16 @@ export class OpenWorldGolf {
     this.bendZ[ball] = -bend * sin;
   }
 
+  /** Whether what ball `ball` does at the step it has flown to is heard: it is not long past. */
+  private isHeard(ball: number): boolean {
+    return this.now - this.struck[ball]! - this.flown[ball]! * STEP < HEARD_LATE;
+  }
+
+  /** Ball `ball` is heard to come upon `surface` at `speed` m/s. */
+  private lands(ball: number, surface: SoundMat, speed: number): void {
+    if (this.isHeard(ball)) this.sounds?.cityLanding(EFFECT.tock, speed / LOUD_LANDING, surface, this.x[ball]!, this.y[ball]!, this.z[ball]!);
+  }
+
   /** The pane ball `ball` was on its way to cracks; the oldest crack is mended for it if there is no room. */
   private crack(ball: number): void {
     const window = this.window[ball]!;
@@ -402,11 +445,13 @@ export class OpenWorldGolf {
     this.crackYaw[slot] = yaw;
     this.crackedAt[slot] = this.struck[ball]! + this.flown[ball]! * STEP;
     this.targets?.cracked(this.crackAt[3 * slot]!, this.crackAt[3 * slot + 2]!, this.golfer[ball]!);
+    if (this.isHeard(ball)) this.sounds?.cityHit("glass", "glass", PANE_CRACK_IMPULSE, this.x[ball]!, this.y[ball]!, this.z[ball]!);
     this.window[ball] = -1;
   }
 
   /** Flies every ball on to crowd second `seconds`, and takes away those that have lain long enough. */
   advance(seconds: number): void {
+    this.now = seconds;
     this.shown = 0;
     this.cracked = 0;
     for (let at = 0; at < CRACKS; at++) {
@@ -463,6 +508,7 @@ export class OpenWorldGolf {
     if (wall.index >= 0) {
       if (ownerPlayer(this.golfer[ball]!) >= 0) this.window[ball] = this.windowAt(ball);
       if (this.window[ball]! >= 0) this.crack(ball);
+      else this.lands(ball, "stone", speed);
       this.offWall(ball, wall.index);
       return;
     }
@@ -473,6 +519,7 @@ export class OpenWorldGolf {
     this.x[ball] = this.x[ball]! + (_ray.eyeX - this.x[ball]!) * back;
     this.z[ball] = this.z[ball]! + (_ray.eyeZ - this.z[ball]!) * back;
     this.y[ball] = ground;
+    this.lands(ball, surfaceSoundMat(activeGround().surfaceAt(this.x[ball]!, this.z[ball]!, ground)), -this.vy[ball]!);
     this.offLevel(ball);
   }
 

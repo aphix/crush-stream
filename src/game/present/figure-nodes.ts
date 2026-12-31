@@ -7,6 +7,7 @@ import { FIGURE_ATTRIBUTE, FIGURE_ROLE } from "./civilian-art-constants.ts";
 import { CIVILIAN_FIGURE_NODE_PATCH, FIGURE_DARK_LINEAR, HEAD_PIVOT_ABOVE, STILL_SWING } from "./civilian-figure.ts";
 import { provideDummyNodes, rimLit } from "./dummy-nodes.ts";
 import { provideMarkNodes } from "./marks-nodes.ts";
+import { roomLit } from "./room-people-nodes.ts";
 import { PURSE_DEPTH_NODE_PATCH, PURSE_INSTANCE_SHAPE_ATTRIBUTE, PURSE_NODE_PATCH, PURSE_SHADOW, PURSE_SHAPE_ATTRIBUTE } from "./ragdoll-purse.ts";
 
 /**
@@ -45,10 +46,12 @@ function civilianNodes(node: NodeMaterial): void {
   look.add(look.normalLocals, rank, (normal) => swungFigure(normal, float(0), null, asNode(swing, "vec2"), asNode(turn, "vec4")));
   const role = varying(rig.x).setInterpolation(FLAT);
   const dark = vec3(FIGURE_DARK_LINEAR[0]!, FIGURE_DARK_LINEAR[1]!, FIGURE_DARK_LINEAR[2]!);
+  const skin = attribute(FIGURE_ATTRIBUTE.SKIN, "vec4");
   const worn = (name: string): Rgb => asNode(varying(attribute(name, "vec3")), "vec3");
-  const own = select(role.lessThan(FIGURE_ROLE.SKIN + 0.5), worn(FIGURE_ATTRIBUTE.SKIN), select(role.lessThan(FIGURE_ROLE.SHIRT + 0.5), worn(FIGURE_ATTRIBUTE.SHIRT), select(role.lessThan(FIGURE_ROLE.TROUSERS + 0.5), worn(FIGURE_ATTRIBUTE.TROUSERS), dark)));
+  const own = select(role.lessThan(FIGURE_ROLE.SKIN + 0.5), asNode(varying(skin.xyz), "vec3"), select(role.lessThan(FIGURE_ROLE.SHIRT + 0.5), worn(FIGURE_ATTRIBUTE.SHIRT), select(role.lessThan(FIGURE_ROLE.TROUSERS + 0.5), worn(FIGURE_ATTRIBUTE.TROUSERS), dark)));
   look.add(look.colours, rank, (colour) => colour.mul(own));
   look.add(look.lightsEnds, rank, (builder) => builder.context.reflectedLight.directSpecular.addAssign(rimLit()));
+  look.add(look.outputs, rank, (rgb) => roomLit(rgb, asNode(varying(skin.w).setInterpolation(FLAT), "float")));
 }
 
 /** `v` turned by `angle` about `pivot` in its plane (`animalTurn`). */

@@ -23,6 +23,7 @@ import { HIDE_GRACE, type SightField } from "./openworld-sight.ts";
 export type CrowdSight = Pick<SightField, "probe" | "seenAtProbe">;
 import { FADE_SECONDS, type FadeDoors } from "./fade-doors.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
+import { CHEST, CHEST_HEIGHT, RoomPeople } from "./room-people.ts";
 import { dummyGeometry, streetGeometry } from "./dummy-skin.ts";
 
 const NO_SLOT = -1;
@@ -72,6 +73,8 @@ export class CivilianArt {
   gaze: HeadTurns | null = null;
   /** Dresses row `row` into `out` in place of her look word (the players' rows are dressed as their cars' drivers are); null: by the look word. */
   dressOf: ((row: number, out: DriverLook) => void) | null = null;
+  /** The light of the rooms on those in them. */
+  readonly people: RoomPeople;
   /** Her feet's prints in lying snow, set by whoever has a map for them. */
   steps: CrowdSteps | null = null;
   /** The row drawn exactly where it is put, with no low-pass (-1: none): `PoseSmoothing.steady`. */
@@ -111,8 +114,9 @@ export class CivilianArt {
   private readonly figureColours: Float32Array;
   private readonly dress: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false, outfit: 0, shades: false, face: 0, who: 0, skin: 0, marks: 0 };
 
-  /** `nearSlots` posed dummies at most (a tier's `NEAR_SLOTS`), the first `detailSlots` of them the full body and the rest the street body; `capacity` civilians at most, the crowd's size. */
-  constructor(nearSlots: number, capacity: number, detailSlots = nearSlots) {
+  /** `nearSlots` posed dummies at most (a tier's `NEAR_SLOTS`), the first `detailSlots` of them the full body and the rest the street body; `capacity` civilians at most, the crowd's size; `rooms`: those of the city, for their light. */
+  constructor(nearSlots: number, capacity: number, detailSlots = nearSlots, rooms?: RoomPeople["rooms"]) {
+    this.people = new RoomPeople(capacity, rooms);
     this.capacity = capacity;
     this.smoothing = new PoseSmoothing(capacity);
     this.slotCount = nearSlots;
@@ -180,6 +184,7 @@ export class CivilianArt {
     const selected = this.selectNearest(poses, count);
     this.assignSlots(poses, selected, held);
     for (let civilian = 0; civilian < count; civilian++) this.wasOut[civilian] = poses.shown[civilian]!;
+    this.people.begin(wallDt);
     this.poseDummies(poses, selected, wallDt);
     // An instanced draw of no instances still costs a program bind and uniform upload in every pass: a chunk with nobody out is skipped.
     for (let chunk = 0; chunk < this.dummies.length; chunk++) this.dummies[chunk]!.visible = this.dummies[chunk]!.count > 0;
@@ -396,7 +401,16 @@ export class CivilianArt {
       if (this.slotLook[slot] !== poses.look[civilian] || this.slotColouring[slot] !== poses.colouring[civilian] || this.slotMarks[slot] !== poses.marks[civilian] || this.slotAge[slot] !== poses.age[civilian]) this.dressSlot(slot, poses, civilian);
       this.slotDoing[slot] = poses.activity[civilian]!;
       poseCivilian(this.meshOf(slot), this.indexIn(slot), poses, civilian, this.smoothing, this.stoops, this.gaze, this.floor, areLed ? this.leadingPalm(poses, civilian) : null);
+      this.meshOf(slot).light(this.indexIn(slot), this.roomLightOn(poses, civilian));
     }
+  }
+
+  /** The light of the room civilian `civilian` is in, 0 out of doors. */
+  private roomLightOn(poses: CrowdPoses, civilian: number): number {
+    CHEST[0] = poses.x[civilian]!;
+    CHEST[1] = poses.feetY[civilian]! + CHEST_HEIGHT;
+    CHEST[2] = poses.z[civilian]!;
+    return this.people.lightOf(civilian);
   }
 
   /** The palm led child `child` holds, where its grown-up was just posed; null when no dummy draws her. */
@@ -458,6 +472,7 @@ export class CivilianArt {
     const { matrices, shirts, trousers, skins, gaits } = this.instances;
     const matrixAt = instance * FIGURE_FLOATS.MATRIX;
     const colourAt = instance * FIGURE_FLOATS.COLOUR;
+    const skinAt = instance * FIGURE_FLOATS.SKIN;
     const cacheAt = civilian * FIGURE_COLOUR_CACHE_FLOATS;
     this.feet[0] = poses.feetY[civilian]!;
     this.floor?.raise(poses.x, poses.z, civilian, this.feet, 0);
@@ -470,9 +485,10 @@ export class CivilianArt {
     for (let channel = 0; channel < FIGURE_FLOATS.COLOUR; channel++) {
       shirts[colourAt + channel] = this.figureColours[cacheAt + SHIRT_AT + channel]!;
       trousers[colourAt + channel] = this.figureColours[cacheAt + TROUSERS_AT + channel]!;
-      skins[colourAt + channel] = this.figureColours[cacheAt + SKIN_AT + channel]!;
+      skins[skinAt + channel] = this.figureColours[cacheAt + SKIN_AT + channel]!;
     }
-    skins[colourAt] = skins[colourAt]! + drunkOf(word) * 0.15;
+    skins[skinAt] = skins[skinAt]! + drunkOf(word) * 0.15;
+    skins[skinAt + FIGURE_FLOATS.COLOUR] = this.roomLightOn(poses, civilian);
     const gaitAt = instance * FIGURE_FLOATS.GAIT;
     gaits[gaitAt + FIGURE_GAIT.PHASE] = poses.stride[civilian]!;
     gaits[gaitAt + FIGURE_GAIT.AMPLITUDE] = poses.lying[civilian] === 1 ? 0 : Math.min(FIGURE_MAX_GAIT, poses.speed[civilian]! / WALK_SPEED);
