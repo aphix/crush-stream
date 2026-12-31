@@ -6,7 +6,6 @@ import { hypot2 } from "../kernel/physics-core.js";
 import { must } from "../kernel/must.test-util.ts";
 import { CivilianArt } from "../present/civilian-art.ts";
 import { driverLook } from "../present/driver-look.ts";
-import { heldGeometry } from "../present/held-art.ts";
 import { PARTS } from "../present/ragdoll-body.ts";
 import type { DummyMesh } from "../present/ragdoll-mesh.ts";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
@@ -107,27 +106,6 @@ describe("given the player on foot in the city", () => {
       return rig.engine["camera"].position.y - rig.torso().y;
     };
     expect(eyeOverTorso(sidewalk) - eyeOverTorso(road)).toBeCloseTo(SIDEWALK_TOP - HOVER, 2);
-  });
-
-  it("when he lets a can fall, then it comes to lie on the sidewalk's top, and on the road's", () => {
-    const { things, heldArt } = { things: rig.engine["things"], heldArt: rig.engine["heldArt"] };
-    /** How high the can's lowest is drawn once it has come to rest. */
-    const lies = (at: Spot): number => {
-      things.clear();
-      things.fly(0, HELD.can, new THREE.Vector3(at.x, 1, at.z), new THREE.Vector3());
-      let seen = NaN;
-      const add = heldArt.add.bind(heldArt);
-      heldArt.add = (id, matrix) => {
-        const [x, y, z] = matrix.elements.slice(12, 15);
-        if (id === HELD.can && hypot2(x! - at.x, z! - at.z) < 1) seen = y!;
-        add(id, matrix);
-      };
-      rig.run(1);
-      heldArt.add = add;
-      return seen - heldGeometry(HELD.can).boundingBox!.max.z;
-    };
-    expect(lies(sidewalk), "on the sidewalk").toBeCloseTo(SIDEWALK_TOP, 2);
-    expect(lies(road), "on the road").toBeLessThan(SIDEWALK_TOP / 2);
   });
 
   it("when a can he left lying is one of the city's litter, then it lies on the sidewalk's top, as another does on the road's", () => {

@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { dayOf } from "./civilian-clock.ts";
-import { DRIVE_MIN_METRES, DRIVE_SPEED, FLAG, FRIDAY, NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { DRIVE_MIN_METRES, DRIVE_SPEED, FLAG, FRIDAY, NEED, NEWS, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { weekdayOf } from "./civilian-story.ts";
+import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { keepsLateHours } from "./society-awake.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
+import { putNews } from "./society-rumors.ts";
 import { INTERACTIONS } from "./society-table.ts";
 import { isHourIn } from "./society-venues.ts";
 import { SCENES, decideScene, newCast, societyMap, type Cast, type Outcome, type Scene } from "./society-scenes.test-util.ts";
@@ -249,5 +251,37 @@ describe("given a car owner at home whose shift is starting at a workplace far a
     expect(intAt(state, resident, RESIDENT_INT.carOwner), "whose car they take").toBe(NO_PLACE);
     expect(intAt(state, resident, RESIDENT_INT.carPlace), "where the car stands").toBe(bar);
     expect(state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed], "speed of the leg").toBeLessThan(DRIVE_SPEED);
+  });
+});
+
+describe("given a neighbor somebody has heard bad things of", () => {
+  it("when she would like a chat, then she does not ring there; with nothing heard, or with something good, she does", () => {
+    const rings = (news: number | null): number => {
+      const cast = newCast(SCENES["a chat with a neighbor"]!.hour);
+      if (news !== null) putNews(cast.state, news, cast.neighbour, NO_PLACE, cast.tick, cast.resident);
+      return Array.from({ length: DECISIONS }, (_, count) => decideScene(SCENES["a chat with a neighbor"]!, cast, count)).filter(({ purpose }) => purpose === PURPOSE.stoopTalk).length;
+    };
+    expect(rings(null), "nothing heard").toBe(DECISIONS);
+    expect(rings(NEWS.married), "something good").toBe(DECISIONS);
+    expect(rings(NEWS.shoplifted), "something bad").toBe(0);
+  });
+});
+
+describe("given a neighbor who sits on the same steps on her own", () => {
+  it("when somebody sits down there too, then the two talk, unless one of them has heard something bad of the other", () => {
+    const scene = SCENES["sitting out on the stoop in the evening"]!;
+    const talk = (hears: (cast: Cast) => void): boolean => {
+      const cast = newCast(scene.hour);
+      // Two who talk to anybody.
+      const everybody = Array.from({ length: cast.state.capacity - cast.state.cast.length }, (_, at) => cast.state.cast.length + at);
+      [cast.resident, cast.neighbour] = everybody.sort((a, b) => traitOf(cast.state, b, TRAIT.sociability) - traitOf(cast.state, a, TRAIT.sociability)) as [number, number];
+      stageResident(cast.state, cast.neighbour, { place: placeIn(societyMap, scene.place!), home: placeIn(societyMap, "Rowhome A1-2"), tick: cast.tick, nextDecision: cast.tick + 1000, purpose: PURPOSE.stoopSit });
+      hears(cast);
+      expect(decideScene(scene, cast, 0).purpose, "control: she sits out").toBe(PURPOSE.stoopSit);
+      return intAt(cast.state, cast.resident, RESIDENT_INT.companion) === cast.neighbour;
+    };
+    expect(talk(() => {}), "nothing heard").toBe(true);
+    expect(talk(({ state, tick, resident, neighbour }) => putNews(state, NEWS.shoplifted, neighbour, NO_PLACE, tick, resident)), "she has heard of the neighbor").toBe(false);
+    expect(talk(({ state, tick, resident, neighbour }) => putNews(state, NEWS.shoplifted, resident, NO_PLACE, tick, neighbour)), "the neighbor has heard of her").toBe(false);
   });
 });

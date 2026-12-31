@@ -202,6 +202,8 @@ export function historyText(state: CityState, code: number, subject: number): st
     case EVENT_CODE.foughtStranger: return `squared up to a driver outside ${place()}`;
     case EVENT_CODE.foughtWalker: return `turned on someone who shoved them outside ${place()}`;
     case EVENT_CODE.jaywalkWarned: return "got a warning from the police for crossing against the light";
+    case EVENT_CODE.toldPolice: return `called the police about ${subject < 0 ? "a stranger" : packedNameText(subject)}`;
+    case EVENT_CODE.questioned: return "was asked by the police about what people say";
     case EVENT_CODE.jaywalkFined: return "was fined for crossing against the light again";
     case EVENT_CODE.sawDanger: return `saw trouble outside ${place()}`;
     case EVENT_CODE.calledAmbulance: return `called an ambulance for ${packedNameText(subject)}`;

@@ -13,6 +13,7 @@ import { bondOf, coolTo, FRIEND_BOND } from "./society-friends.ts";
 import { moneyOf } from "./society-meals.ts";
 import { isDwelling, isFighter, isFreePerson, startFight, temperOf } from "./society-reactions.ts";
 import { DRINKING_AGE } from "./society-table.ts";
+import { opinionOf } from "./rumor-memory.ts";
 import { VENUE } from "./society-venues.ts";
 
 /** What somebody has to celebrate: news of the last day. */
@@ -101,7 +102,7 @@ function findGuest(state: CityState, resident: number, place: number, quarrel: b
   let bestGap = quarrel ? Infinity : TALK_YEARS + 1;
   for (let other = 0; other < state.capacity; other++) {
     if (other === resident || !isGuest(state, other, place, tick) || intAt(state, other, RESIDENT_INT.home) === intAt(state, resident, RESIDENT_INT.home)) continue;
-    if (quarrel ? bondOf(state, resident, other) >= FRIEND_BOND : intAt(state, other, RESIDENT_INT.gender) === intAt(state, resident, RESIDENT_INT.gender) || intAt(state, other, RESIDENT_INT.partner) !== NO_PLACE) continue;
+    if (quarrel ? bondOf(state, resident, other) >= FRIEND_BOND : intAt(state, other, RESIDENT_INT.gender) === intAt(state, resident, RESIDENT_INT.gender) || intAt(state, other, RESIDENT_INT.partner) !== NO_PLACE || opinionOf(state, resident, other, tick) === "bad") continue;
     const gap = Math.abs(intAt(state, other, RESIDENT_INT.birthDay) - intAt(state, resident, RESIDENT_INT.birthDay));
     if (gap >= bestGap) continue;
     bestGap = gap;

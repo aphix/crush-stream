@@ -86,8 +86,9 @@ function placeOf(state: CityState, resident: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.place]!;
 }
 
-/** A city in which every event below meets somebody within the five minutes: whom is looked up as they run (`stage`), and the controls say when it no longer does. */
-const SEED = 8;
+/** The cities `cityWithAll` tries, from this seed on. */
+const FIRST_SEED = 8;
+const SEEDS_TRIED = 200;
 
 /** Frames of a sixteenth of a crowd second (a power of two: the clock sums exactly), five minutes of them; the host's knock and wreck land at these. */
 const FRAME_SECONDS = 1 / 16;
@@ -176,11 +177,11 @@ type Staged = { wrecked: number; insider: number; after: number; node: number; v
 type Run = { label: string; crowd: CivilianCrowd; remote: CivilianRemote };
 
 /** A crowd whose brain is the kind of `Worker` installed while it opens (none: the main thread's own). */
-function openRun(label: string, worker?: typeof CountingWorker | typeof LateWorker): Run {
+function openRun(label: string, seed: number, worker?: typeof CountingWorker | typeof LateWorker): Run {
   if (worker === undefined) Reflect.deleteProperty(globalThis, "Worker");
   else Object.assign(globalThis, { Worker: worker });
   const remote = CivilianRemote.open(noFailure);
-  return { label, crowd: newCrowd(map, CROWD_RESIDENTS, SEED, remote), remote };
+  return { label, crowd: newCrowd(map, CROWD_RESIDENTS, seed, remote), remote };
 }
 
 /** The host's log as it was heard by `frame`: the wreck, a fight with the player, a jaywalk arrest, a danger at a node, the knock, an ambulance call for the one run down, a fight of two residents and the bust of one of them, each from its own frame on and in the order of those frames, as the host's log grows: `CivilianCrowd.hear` takes only what follows the last triple it has, so an event listed before one logged earlier would be inserted, never heard. */
@@ -231,6 +232,38 @@ function stage(staged: Staged, crowd: CivilianCrowd, frame: number, tick: number
   if (frame === FIGHT_FRAME) [staged.fighters[0], staged.fighters[1]] = pairIn(state, tick);
 }
 
+/** Whether somebody has looked up at a danger heard of at `tick` or since. */
+function hasLookedUp(state: CityState, tick: number): boolean {
+  for (let resident = 0; resident < state.capacity; resident++) {
+    const at = state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.alarmTick]!;
+    if (at >= tick && at !== NEVER_TICK) return true;
+  }
+  return false;
+}
+
+function newStaged(crowd: CivilianCrowd): Staged {
+  return { wrecked: -1, insider: -1, after: -1, node: -1, victim: -1, knockFrame: Infinity, fighters: [-1, -1, -1, crowd.state.cast.length + JAYWALKER_OFFSET] };
+}
+
+/** The first city in which every event below meets somebody within the five minutes. Whom is looked up as they run (`stage`), and when that is depends on everybody's day, which moves with whatever changes people's lives. */
+function cityWithAll(): number {
+  for (let seed = FIRST_SEED; seed < FIRST_SEED + SEEDS_TRIED; seed++) {
+    const { crowd } = openRun("scout", seed);
+    const staged = newStaged(crowd);
+    let looksUp = false;
+    for (let frame = 1; frame <= FRAMES - AMBULANCE_AFTER_FRAMES; frame++) {
+      // The calm often do not look up at a danger: then nothing comes of it.
+      if (frame === KNOCK_FROM_FRAME) looksUp = hasLookedUp(crowd.state, tickAt(secondsAt(DANGER_FRAME)));
+      stage(staged, crowd, frame, tickAt(secondsAt(frame)));
+      if (frame > FIGHT_FRAME && staged.victim >= 0) break;
+      crowd.hear(logAt(frame, staged));
+      crowd.step(secondsAt(frame), [], false);
+    }
+    if (looksUp && [staged.wrecked, staged.insider, staged.node, staged.victim, ...staged.fighters].every((found) => found >= 0)) return seed;
+  }
+  throw new Error(`no city in ${SEEDS_TRIED} in which every event meets somebody`);
+}
+
 /** Every frame's step of all runs in lockstep, as a client's: the real worker's answers awaited by count before the tick that needs them, the late worker's said after the step. Returns the frames at which a run differed from the first. */
 async function runAll(runs: readonly Run[], plain: Run, without: readonly { run: Run; skip: number; apart: number }[], staged: Staged): Promise<string[]> {
   const apart: string[] = [];
@@ -265,14 +298,15 @@ afterEach(() => {
 
 describe("given the same crowd stepped five minutes with the real worker, with none, and with a worker whose answers come late, a player's fight, a jaywalk arrest, a danger, a knock, an ambulance call, a fight, a bust and a wreck heard at fixed frames", () => {
   it("when every frame's poses and society rows are compared, then the three are bit for bit the same, and the events changed the crowd", async () => {
-    const alone = openRun("alone");
-    const threaded = openRun("worker", CountingWorker);
-    const late = openRun("late worker", LateWorker);
-    const plain = openRun("no events");
-    const fighters = [-1, -1, -1, alone.crowd.state.cast.length + JAYWALKER_OFFSET];
-    const staged: Staged = { wrecked: -1, insider: -1, after: -1, node: -1, victim: -1, knockFrame: Infinity, fighters };
-    const noDanger = { run: openRun("no danger"), skip: EVENT_KIND.danger, apart: -1 };
-    const noAmbulance = { run: openRun("no ambulance"), skip: EVENT_KIND.ambulance, apart: -1 };
+    const seed = cityWithAll();
+    const alone = openRun("alone", seed);
+    const threaded = openRun("worker", seed, CountingWorker);
+    const late = openRun("late worker", seed, LateWorker);
+    const plain = openRun("no events", seed);
+    const staged = newStaged(alone.crowd);
+    const { fighters } = staged;
+    const noDanger = { run: openRun("no danger", seed), skip: EVENT_KIND.danger, apart: -1 };
+    const noAmbulance = { run: openRun("no ambulance", seed), skip: EVENT_KIND.ambulance, apart: -1 };
     const apart = await runAll([alone, threaded, late], plain, [noDanger, noAmbulance], staged);
     expect(noDanger.apart, "the frame at which the crowd that never heard the danger first differed from the one that did").toBeGreaterThanOrEqual(DANGER_FRAME);
     expect(staged.victim, "control: someone was run down with somebody out at a door to see it").toBeGreaterThanOrEqual(0);
