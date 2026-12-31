@@ -6,7 +6,7 @@ import { hypot2, detSin, detCos } from "../kernel/physics-core.js";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { PREFAB, SURFACE } from "./constants.ts";
 import { PLAZA_REACH, PLAZA_TOP, plazaBricks } from "./openworld/openworld-plaza.ts";
-import { ACORN_LAMP, HOOP_FENCE, KNOCKABLE, PAVILION, POSTS, STREET_KIT, acornPlan, barrierPlan, benchPlan, bikeRackPlan, binPlan, bollardPlan, busStopPlan, cafePlan, hydrantPlan, meterPlan, newsBoxPlan, pavilionPlan, shelterPlan, utilityPolePlan, streetSignPlan } from "./street-kit.ts";
+import { ACORN_LAMP, HOOP_FENCE, KNOCKABLE, PAVILION, POSTS, STREET_KIT, acornPlan, barrierPlan, benchPlan, grillPlan, partyTablePlan, bikeRackPlan, binPlan, bollardPlan, busStopPlan, cafePlan, hydrantPlan, lawnChairPlan, meterPlan, newsBoxPlan, pavilionPlan, shelterPlan, utilityPolePlan, streetSignPlan } from "./street-kit.ts";
 import { brickCollider, bricksTop, CAPITOL, CAPITOL_POOL, CAPITOL_TOP, capitolPlan, capitolPool, FLAGPOLE, flagpolePlan, GARFIELD_MONUMENT, GRANT_MEMORIAL, PEACE_MONUMENT, type Brick, type Collider } from "./landmarks.ts";
 
 export const SURFACE_IDS = [SURFACE.asphalt, SURFACE.concrete, SURFACE.cobble, SURFACE.dirt, SURFACE.gravel, SURFACE.grass, SURFACE.sand, SURFACE.mud] as const;
@@ -118,11 +118,14 @@ export const PREFAB_IDS = [
   PREFAB.busShelter,
   PREFAB.busStopSign,
   PREFAB.newsBox,
+  PREFAB.lawnChair,
   PREFAB.streetSign,
   PREFAB.bollard,
   PREFAB.cellarDoor,
   PREFAB.hoopFence,
   PREFAB.streetBarrier,
+  PREFAB.partyGrill,
+  PREFAB.partyTable,
   PREFAB.pavilion,
   PREFAB.plaza,
   PREFAB.boards,
@@ -797,6 +800,7 @@ export const PREFABS: Record<PrefabId, PrefabSpec> = {
   [PREFAB.bikeRack]: knockSpec(STREET_KIT.bikeRack, MAT.BRACKET_STEEL, bikeRackPlan(), 0.9, KNOCKABLE.bikeRack),
   [PREFAB.litterBin]: knockSpec(STREET_KIT.litterBin, MAT.DUMPSTER_STEEL, binPlan(), 0.25, KNOCKABLE.litterBin),
   [PREFAB.newsBox]: knockSpec(STREET_KIT.newsBox, MAT.DUMPSTER_STEEL, newsBoxPlan(), 0.3, KNOCKABLE.newsBox),
+  [PREFAB.lawnChair]: knockSpec(STREET_KIT.lawnChair, MAT.BRACKET_STEEL, lawnChairPlan(), 0.35, KNOCKABLE.lawnChair),
   [PREFAB.parkingMeter]: postSpec(STREET_KIT.parkingMeter, MAT.LAMP_POLE, meterPlan(), POSTS.meter.headHalfAlong),
   [PREFAB.hydrant]: postSpec(STREET_KIT.hydrant, MAT.DUMPSTER_STEEL, hydrantPlan(), POSTS.hydrant.reach),
   [PREFAB.cafeSet]: knockSpec(STREET_KIT.cafeSet, MAT.CRATE_WOOD, cafePlan(), STREET_KIT.cafeSet[2] / 2, KNOCKABLE.cafeSet),
@@ -817,6 +821,8 @@ export const PREFABS: Record<PrefabId, PrefabSpec> = {
     material: MAT.BRACKET_STEEL,
   },
   [PREFAB.streetBarrier]: { ...knockSpec(STREET_KIT.streetBarrier, MAT.CRATE_WOOD, barrierPlan(), 1.125, KNOCKABLE.streetBarrier), passing: true },
+  [PREFAB.partyGrill]: { ...knockSpec(STREET_KIT.partyGrill, MAT.DUMPSTER_STEEL, grillPlan(), STREET_KIT.partyGrill[2] / 2, KNOCKABLE.partyGrill), passing: true },
+  [PREFAB.partyTable]: { ...knockSpec(STREET_KIT.partyTable, MAT.CRATE_WOOD, partyTablePlan(), STREET_KIT.partyTable[2] / 2, KNOCKABLE.partyTable), passing: true },
   [PREFAB.pavilion]: postSpec(STREET_KIT.pavilion, MAT.GANTRY_STEEL, pavilionPlan(), PAVILION.fasciaRadius),
   // The park's plaza: its bricks are its colliders, so a car meets the bench rings and the statue as drawn.
   [PREFAB.plaza]: { body: "solid", collider: plazaBricks().map(brickCollider), foot: PLAZA_REACH, size: [2 * PLAZA_REACH, PLAZA_TOP, 2 * PLAZA_REACH], mass: 0, material: MAT.MARBLE },

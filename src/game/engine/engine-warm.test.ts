@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { setImmediate } from "node:timers/promises";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import "../kernel/rapier-node.test-util.ts";
 import { HudStore } from "../hud/hud-store.ts";
@@ -231,6 +232,38 @@ describe("given the engine warming its programs before the loop starts", () => {
     expect(windows.map((win) => win.settling).join()).toBe("true,true,true");
     expect(knobsBefore, "the knobs were put in force").toBe("270 2 2048");
     expect(knobs(), "the knobs after the restore").toBe(knobsBefore);
+  });
+
+  it("when the warm-up is over but the first frames stall or an Ultra picked with the page is still built, then the start has not settled: it has once Ultra is in and no frame has stalled for 0.4 s", async () => {
+    const clock = vi.spyOn(performance, "now");
+    let now = 0;
+    clock.mockImplementation(() => now);
+    engine["loopDraws"] = true;
+    let ultraIn = (): void => {};
+    engine["ultraPicking"] = new Promise((resolve) => (ultraIn = resolve));
+    let hasSettled = false;
+    const drawn = async (ms: number, frames: number): Promise<boolean> => {
+      for (let f = 0; f < frames; f++) {
+        now += ms;
+        engine["frameDrawn"]();
+        await setImmediate();
+      }
+      return hasSettled;
+    };
+    try {
+      void engine.settled().then(() => (hasSettled = true));
+      expect(await drawn(10, 100), "a second of even frames while Ultra is built").toBe(false);
+      ultraIn();
+      await setImmediate();
+      expect(await drawn(10, 35), "0.35 s of even frames").toBe(false);
+      expect(await drawn(140, 1), "a frame that builds something").toBe(false);
+      expect(await drawn(10, 35), "0.35 s after it").toBe(false);
+      expect(await drawn(10, 10), "0.45 s after it").toBe(true);
+    } finally {
+      engine["loopDraws"] = false;
+      engine["ultraPicking"] = Promise.resolve();
+      clock.mockRestore();
+    }
   });
 
   it("when something is to be done after the warms and one is queued, then it waits for that warm to end, and with none in flight it follows at once", async () => {

@@ -5,7 +5,7 @@ import { useCityFrame } from "@/components/use-city-frame";
 import { useSpeedUnit } from "@/components/use-speed-unit";
 import { isLive, type CityMarker } from "@/game/hud/city-markers";
 import { CITY_VIEW, distanceText, viewRow, type CityHud, type CityPlayer } from "@/game/hud/city-view";
-import { SENSES_MOST, SensesLayout } from "@/game/hud/senses-layout";
+import { pickSensed, SENSES_MOST, SensesLayout } from "@/game/hud/senses-layout";
 import { hypot2 } from "@/game/kernel/physics-core";
 import { cn } from "@/lib/utils";
 
@@ -15,12 +15,20 @@ const PLAYER_UP = 2.2;
 /** The light over the picked place begins this high (m), clear of the roofs: it is drawn on the page, so lower down it would shine through the houses. */
 const BEAM_FROM = 14;
 
+/** How far it is, under a name. The frame writes the words, so the line has its height without them: labels are measured before. */
+const DISTANCE = "h-[1.25em] min-w-[4.5em] text-center text-fg/80";
+
+/** What of the HUD is read or pressed while the senses are held: no label lies on it. */
+const KEPT_CLEAR = "[data-keep-clear], [data-touch-control], .drive-cluster";
+
 type Parts = { labels: Map<number, HTMLElement>; words: Map<number, HTMLElement> };
 
 /** Hands `layout` where everything is now: the markers first, then the players. */
 function gather(layout: SensesLayout, view: Float32Array, own: number, markers: readonly CityMarker[], players: readonly CityPlayer[], selected: string | null): void {
   const x = view[own + CITY_VIEW.x]!;
   const z = view[own + CITY_VIEW.z]!;
+  layout.wanted.fill(1);
+  pickSensed(markers, x, z, selected, layout.wanted);
   const put = (at: number, toX: number, up: number, toZ: number, isFirst: boolean): void => {
     layout.points[at * 3] = toX;
     layout.points[at * 3 + 1] = up;
@@ -45,7 +53,7 @@ function drawBeam(beam: HTMLElement, clip: ArrayLike<number>, picked: CityMarker
   beam.style.height = `${(0.5 - up / 2) * 100}%`;
 }
 
-/** While the senses are held: everything there is to find in town stands in the view with its name and how far it is, the nearest largest, none on another, and at the view's side what is beside or behind the player. `veiled`: a gray veil under it, where the picture itself cannot be made paler. */
+/** While the senses are held: the best place of each kind there is to find in town (`pickSensed`) and the players stand in the view with name and distance, the nearest largest, none on another or on the HUD, and at the view's side what is beside or behind the player. `veiled`: a gray veil under it, where the picture itself cannot be made paler. */
 export function CitySenses({ city, engine, veiled }: { city: CityHud; engine: HudProps["engine"]; veiled: boolean }) {
   const unit = useSpeedUnit();
   const [layout] = useState(() => new SensesLayout());
@@ -59,6 +67,7 @@ export function CitySenses({ city, engine, veiled }: { city: CityHud; engine: Hu
       layout.boxes[at * 2] = offsetWidth;
       layout.boxes[at * 2 + 1] = offsetHeight;
     }
+    layout.keepOff([...document.querySelectorAll(KEPT_CLEAR)].map((part) => part.getBoundingClientRect()).filter(({ width }) => width > 0));
   }, [layout, city.markers, city.players, unit]);
   useCityFrame(engine, (view) => {
     const clip = engine.current?.cityClip();
@@ -86,14 +95,14 @@ export function CitySenses({ city, engine, veiled }: { city: CityHud; engine: Hu
         <div key={marker.id} ref={keep("labels", at)} className={cn(label, marker.open || marker.id === city.selected ? undefined : "opacity-55")}>
           <MarkerIcon kind={marker.kind} picked={marker.id === city.selected} />
           <span className="font-semibold">{marker.name}</span>
-          <span ref={keep("words", at)} className="min-w-[4.5em] text-center text-fg/80" />
+          <span ref={keep("words", at)} className={DISTANCE} />
         </div>
       ))}
       {friends.map(({ actor, name }, at) => (
         <div key={actor} ref={keep("labels", markers.length + at)} className={label}>
           <PlayerArrow actor={actor} className="rotate-180" />
           <span className="font-semibold">{name}</span>
-          <span ref={keep("words", markers.length + at)} className="min-w-[4.5em] text-center text-fg/80" />
+          <span ref={keep("words", markers.length + at)} className={DISTANCE} />
         </div>
       ))}
     </div>

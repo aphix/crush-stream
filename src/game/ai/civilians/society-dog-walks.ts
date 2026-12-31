@@ -149,7 +149,8 @@ function turnsOf(state: CityState): Turns {
   const known = TURNS.get(state.map);
   if (known !== undefined) return known;
   const { graph, places } = state.map;
-  const doors = new Set(state.index.doorNode);
+  // The block party's street is gone into from the sidewalk: no door for a dog to pass by.
+  const doors = new Set(places.flatMap(({ name, doorNode }) => (STORY_PLACE_NAMES.includes(name) ? [] : [doorNode])));
   const paths = Array.from(graph.nodeX, (_, node) => node).filter((node) => !doors.has(node));
   const corners = paths.filter((node) => graph.edgeCrossing.subarray(graph.edgeStart[node]!, graph.edgeStart[node + 1]!).includes(1));
   const parks = places.flatMap((place) => (place.sector === SECTOR.recreation && place.doorNode >= 0 && !STORY_PLACE_NAMES.includes(place.name) ? [place.doorNode] : []));

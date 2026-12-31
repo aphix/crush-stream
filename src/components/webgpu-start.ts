@@ -7,7 +7,7 @@ import { remember, remembered } from "./use-stored-string.ts";
 /** localStorage key, there while WebGPU starts in a page he looks at: what a page load finds of a start that never ended. Also the lock that page holds, which the browser frees with its tab. */
 const STARTING_KEY = "crush.webgpu.starting";
 
-/** How long (ms) a start may keep him before the page: the boot loader goes then, and a start he leaves after it has failed, though its tab lived. */
+/** How long (ms) he may look at a start: one he leaves after it has failed, though its tab lived. */
 export const START_LIMIT_MS = 20_000;
 
 /** Holds the start's lock until the returned function is called. */

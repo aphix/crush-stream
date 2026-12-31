@@ -112,6 +112,8 @@ export type Place = {
   onRowhomeRoof?: boolean;
   /** Two spots, `COUNTER_STRIDE` floats each: where a customer stands to buy, then where the clerk stands. */
   counter?: Float32Array;
+  /** Without one: where guests stop on their way in to be handed something off a table (`STAND_COLUMNS` spots, `COUNTER_STRIDE` floats each, the height its top). */
+  handouts?: Float32Array;
   /** With a counter: its buying lanes, then customers' standing spots, then clerks' (`counterStandSpots` counts), as world x, z pairs. */
   standSpots?: Float32Array;
   /** Staff spots away from the counter (`COUNTER_STRIDE` floats each: a DJ's at the decks), held by the first of the clerks. */
@@ -180,6 +182,7 @@ export function placeRecord(place: Place, doorNode: number): Place {
     beds: place.beds,
     onRowhomeRoof: place.onRowhomeRoof,
     counter: place.counter,
+    handouts: place.handouts,
     aisle: place.aisle,
     standRoom: place.standRoom,
     standSpots: place.standSpots,

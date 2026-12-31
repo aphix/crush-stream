@@ -69,6 +69,8 @@ const KIND_TOL: Partial<Record<PrefabId, number>> = {
   "park-bench": 0.02,
   "bike-rack": 0.3,
   pavilion: 0.06,
+  // A folding chair's open frame in two boxes: the armrests stand 0.198 m out of them, the air between the legs is 0.194 m deep.
+  "lawn-chair": 0.2,
   // The parasol's cone in one circle over its lower half.
   "cafe-set": 0.15,
   // Boxes as drawn: float noise only.

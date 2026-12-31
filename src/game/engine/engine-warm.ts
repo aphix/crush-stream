@@ -9,6 +9,7 @@ import { loadSkinKernel, skinKernel } from "../deform/skin-kernel.ts";
 import { EngineCore } from "./engine-core.ts";
 import type { Ultra } from "../present/ultra/ultra.ts";
 import type { OtherLook } from "../present/look-chains.ts";
+import type { WebGpuBoot } from "../present/gpu-frame.ts";
 
 /** Ms between polls of a parallel link, three's `compileAsync` interval. */
 const LINK_POLL_MS = 10;
@@ -34,8 +35,18 @@ const ULTRA_PASSES = 2;
 const OPENING_FRAMES = 3;
 /** WebGPU: the longest (s) those frames and the shaders they ask for may keep the page black, and the start unfinished. */
 const OPENING_WAIT_S = 15;
+/** The picture stands once no frame for this long (ms) took longer than `EVEN_FRAME_MS`. */
+const EVEN_FOR_MS = 400;
+const EVEN_FRAME_MS = 50;
+/** The longest (s) uneven frames keep the page from a player: a machine that never runs evenly plays as it can. */
+const EVEN_WAIT_S = 4;
+/** How much of the boot's warm-up is over, by the clock, once what the first frame adds stands in the scene, once its shaders are compiled, and once WebGPU has drawn each post chain; the rest is the other tiers' looks. */
+const WARMED = { laidOut: 0.2, compiled: 0.77, primed: 0.93 } as const;
 /** The fewest vertices any primitive draws (a triangle's): what an idle particle system's geometry draws in the warm-up. */
 const EMPTY_DRAW_VERTICES = 3;
+
+/** The warm-up's share with `share` of its shaders compiled. */
+const compiledShare = (share: number): number => WARMED.laidOut + (WARMED.compiled - WARMED.laidOut) * share;
 
 /**
  * Gives what three would not draw at all (an instanced pool with none out, a geometry whose draw range is 0: the dummies' and the
@@ -73,6 +84,10 @@ export abstract class EngineWarm extends EngineCore {
   protected warmsInFlight = 0;
   /** Until the boot warm-up resolves (`ready`), the loop reads input only; after it, new scene content warms through `queueWarm`. */
   protected warming = true;
+  /** How much of the boot's warm-up is over (`WARMED`). */
+  private warmed = 0;
+  /** The last pick of Ultra, under way or over. */
+  protected ultraPicking: Promise<void> = Promise.resolve();
   /** Frames the engine has drawn (`frameDrawn`). */
   protected framesDrawn = 0;
   /** Callers of `warmsIdle` parked until the last in-flight warm ends. */
@@ -84,6 +99,50 @@ export abstract class EngineWarm extends EngineCore {
   /** Whether the WASM skin is loaded (else every car skins in JS). The probes read it from `window.__crush`. */
   get skinKernelReady(): boolean {
     return skinKernel() !== null;
+  }
+
+  abstract readonly ready: Promise<void>;
+
+  /** How much of the boot's warm-up is done, 0 to 1, by the city it builds and the shaders that are ready of those it asked for. */
+  get startShare(): number {
+    if (!this.warming) return 1;
+    if (this.webgpu !== null || this.warmed === 0) return this.warmed;
+    const programs = this.glRenderer.info.programs ?? [];
+    return compiledShare(programs.filter(isLinked).length / Math.max(1, programs.length));
+  }
+
+  /** WebGPU: the boot's compile of the scene, a pipeline after another, telling `warmed` how far it is. */
+  private async compileCounted({ frame, trail }: WebGpuBoot): Promise<void> {
+    let ready = 0;
+    let longest = 0;
+    if (this.warming) {
+      trail.onCompiled = (done, listed) => {
+        longest = Math.max(longest, listed);
+        // The street the paint mirrors compiles its own few between them.
+        if (2 * listed > longest) this.warmed = compiledShare(ready + done / listed / frame.pipelines);
+      };
+    }
+    await frame.compile(this.scene, this.camera, (start) => this.withCrash(start), (share) => (ready = share));
+    trail.onCompiled = null;
+  }
+
+  /** Resolves once the picture the player gets stands: the warm-up is over, an Ultra picked with the page is worn, and the frames come evenly (`EVEN_WAIT_S` at the longest); where no loop draws, with the warm-up. */
+  async settled(): Promise<void> {
+    await this.ready;
+    await this.ultraPicking;
+    await Promise.race([this.framesEven(), sleep(EVEN_WAIT_S * 1000)]);
+  }
+
+  private async framesEven(): Promise<void> {
+    let last = performance.now();
+    let evenSince = last;
+    while (this.loopDraws && !this.disposed && last - evenSince < EVEN_FOR_MS) {
+      await this.framesPass(1);
+      const now = performance.now();
+      const took = now - last;
+      last = now;
+      if (took > EVEN_FRAME_MS) evenSince = now;
+    }
   }
 
   /**
@@ -113,6 +172,7 @@ export abstract class EngineWarm extends EngineCore {
       await this.layOut();
     }
     if (this.disposed) return;
+    this.warmed = WARMED.laidOut;
     const glass = makeGlassMaterial();
     glass.map = getCrackMap();
     // WebGPU keys a shader by its geometry's attributes too: some panes have a tone, some none.
@@ -160,7 +220,7 @@ export abstract class EngineWarm extends EngineCore {
         this.daylightNow();
       }
       this.scene.unparkAll();
-      await this.webgpu.frame.compile(this.scene, this.camera, (start) => this.withCrash(start));
+      await this.compileCounted(this.webgpu);
       if (this.disposed) return;
       if (this.warming) {
         const undo = this.castAsWrecks();
@@ -168,6 +228,7 @@ export abstract class EngineWarm extends EngineCore {
         for (const restore of undo) restore();
         this.cine.marks.warm(this.renderer);
         this.renderer.setRenderTarget(null);
+        this.warmed = WARMED.primed;
       }
       this.notePaint(finishMeshes(this.scene));
       const { ultra } = this.cine;

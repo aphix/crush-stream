@@ -17,16 +17,16 @@ import { AISLE_STRIDE, NO_SHORTCUTS, PLACE_KIND, SECTOR, type Place } from "./wa
 /** What a spot is like, as bits: it goes with the next one (its number with the last bit turned), whose holder is company; it is by a bed of plants; it is on the treads of somebody's back steps. */
 export const OPEN_AIR = { pair: 1, bed: 2, steps: 4 } as const;
 
-type Point = readonly [x: number, z: number];
+export type Point = readonly [x: number, z: number];
 /** A spot: the way she faces there, the top (m) of what she sits on (0: she stands), what it is like, and the points she walks from the place's door, the last where she stands before she sits. */
-type Spot = { x: number; z: number; yaw: number; top: number; like: number; way: readonly Point[] };
+export type Spot = { x: number; z: number; yaw: number; top: number; like: number; way: readonly Point[] };
 
 /** Two who stand together are this far (m) from each other's middle. */
 const HALF_APART = 0.45;
 const NORTH = Math.PI;
 const SOUTH = 0;
 
-const standing = (x: number, z: number, yaw: number, like: number, way: readonly Point[]): Spot => ({ x, z, yaw, top: 0, like, way: [...way, [x, z]] });
+export const standing = (x: number, z: number, yaw: number, like: number, way: readonly Point[]): Spot => ({ x, z, yaw, top: 0, like, way: [...way, [x, z]] });
 
 /** Two about (x, z) who face each other along x. */
 const facingPair = (x: number, z: number, way: readonly Point[]): Spot[] => [standing(x - HALF_APART, z, Math.PI / 2, OPEN_AIR.pair, way), standing(x + HALF_APART, z, -Math.PI / 2, OPEN_AIR.pair, way)];
@@ -222,13 +222,17 @@ function waysTo(place: Place, spots: readonly Spot[]): Float32Array {
   return Float32Array.from(nodes);
 }
 
+/** Gives `place` its `spots`, what they are like and the ways to them. */
+export function giveSpots(place: Place, spots: readonly Spot[]): void {
+  place.seats = Float32Array.from(spots.flatMap(({ x, z, yaw, top }) => [x, z, yaw, top]));
+  place.openAir = Uint8Array.from(spots, (spot) => spot.like);
+  place.aisle = waysTo(place, spots);
+}
+
 /** Gives every place of `lots` that has no room its spots, what they are like and the ways to them. */
 export function layOpenAir(lots: Lots): void {
   for (const place of lots.places.slice(0, lots.backdropStart)) {
     const spots = spotsOf(lots, place);
-    if (spots === null || spots.length === 0) continue;
-    place.seats = Float32Array.from(spots.flatMap(({ x, z, yaw, top }) => [x, z, yaw, top]));
-    place.openAir = Uint8Array.from(spots, (spot) => spot.like);
-    place.aisle = waysTo(place, spots);
+    if (spots !== null && spots.length > 0) giveSpots(place, spots);
   }
 }

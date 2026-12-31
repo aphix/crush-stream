@@ -1,13 +1,38 @@
+import { hypot2 } from "../kernel/physics-core.js";
 import { clamp } from "../kernel/scalar.ts";
+import type { CityMarker } from "./city-markers.ts";
 
 /** More labels than this would hide the view they are to help with. */
 export const SENSES_MOST = 40;
+/** More of the HUD's own boxes than this are not kept clear of. */
+const KEPT_MOST = 24;
 /** A label is this many times its own size up to `near` m from the player and its own size from `far` m on. */
 const SIZE = { near: 25, far: 250, most: 1.7 } as const;
 /** Labels keep this far (px) from the view's sides and foot, this far from its top, where the compass is, and this far from each other. */
 const EDGE = 12;
 const TOP = 84;
 const GAP = 6;
+
+/** Whether the senses pass over `marker` for `other` of its kind, for a player at (x, z): an open one goes before a shut one, then the nearer. */
+function yieldsTo(marker: CityMarker, other: CityMarker, x: number, z: number): boolean {
+  if (other === marker || other.kind !== marker.kind) return false;
+  if (other.open !== marker.open) return other.open;
+  return hypot2(other.x - x, other.z - z) < hypot2(marker.x - x, marker.z - z);
+}
+
+/** Writes 1 into `wanted` for each of `markers` that the senses show a player at (x, z), else 0: the best one of each kind, and whatever he has picked. Six bus stops would hide the one he can use. */
+export function pickSensed(markers: readonly CityMarker[], x: number, z: number, selected: string | null, wanted: Uint8Array): void {
+  for (let at = 0; at < markers.length; at++) {
+    const marker = markers[at]!;
+    wanted[at] = 1;
+    if (marker.id === selected) continue;
+    for (let other = 0; other < markers.length; other++) {
+      if (!yieldsTo(marker, markers[other]!, x, z)) continue;
+      wanted[at] = 0;
+      break;
+    }
+  }
+}
 
 /** Finds a place on the page for the label of everything the senses show, each frame. Allocates nothing. */
 export class SensesLayout {
@@ -18,6 +43,12 @@ export class SensesLayout {
   /** In: how far (m) each is from the player; 1 in `first` for one that gets its place before the others whatever is nearer. */
   readonly away = new Float32Array(SENSES_MOST);
   readonly first = new Uint8Array(SENSES_MOST);
+  /** In: 0 for one that is not to be shown and takes no room. */
+  readonly wanted = new Uint8Array(SENSES_MOST).fill(1);
+  /** The boxes (left, top, right, bottom in px) no label may lie on: first the HUD's own (`keepOff`), then each label once it has its place. */
+  private readonly taken = new Float32Array((KEPT_MOST + SENSES_MOST) * 4);
+  private keptCount = 0;
+  private takenCount = 0;
   /** Out: 1 where there was room for it; its left and top (px) and its size; -1 or 1 for one at the left or right side because what it stands for is beyond it or behind the player. */
   readonly shown = new Uint8Array(SENSES_MOST);
   readonly left = new Float32Array(SENSES_MOST);
@@ -26,30 +57,46 @@ export class SensesLayout {
   readonly beyond = new Int8Array(SENSES_MOST);
   private readonly order = new Uint8Array(SENSES_MOST);
 
+  /** From now on no label lies on `boxes`, the parts of the HUD that are read or pressed while the senses are up. */
+  keepOff(boxes: readonly Pick<DOMRectReadOnly, "left" | "top" | "right" | "bottom">[]): void {
+    this.keptCount = Math.min(boxes.length, KEPT_MOST);
+    for (let at = 0; at < this.keptCount; at++) {
+      const { left, top, right, bottom } = boxes[at]!;
+      this.taken.set([left, top, right, bottom], at * 4);
+    }
+  }
+
   /** Lays the first `count` out on a `width` x `height` (px) page. `clip`: the camera's projection times its view, column by column. */
   lay(clip: ArrayLike<number>, count: number, width: number, height: number): void {
-    this.sort(count);
-    for (let rank = 0; rank < count; rank++) {
+    this.shown.fill(0);
+    this.takenCount = this.keptCount;
+    const ranked = this.sort(count);
+    for (let rank = 0; rank < ranked; rank++) {
       const at = this.order[rank]!;
       const size = SIZE.most - (SIZE.most - 1) * clamp((this.away[at]! - SIZE.near) / (SIZE.far - SIZE.near), 0, 1);
       this.size[at] = size;
       this.stand(at, clip, width, height, size);
-      this.shown[at] = this.findRoom(rank, height) ? 1 : 0;
+      if (!this.findRoom(at, height)) continue;
+      this.shown[at] = 1;
+      this.take(at);
     }
   }
 
-  /** The nearest first, and before them those marked `first`. */
-  private sort(count: number): void {
+  /** Orders the wanted ones, the nearest first and before them those marked `first`; how many there are. */
+  private sort(count: number): number {
     const { order, first, away } = this;
-    for (let rank = 0; rank < count; rank++) {
-      let to = rank;
+    let ranked = 0;
+    for (let at = 0; at < count; at++) {
+      if (this.wanted[at] === 0) continue;
+      let to = ranked++;
       for (; to > 0; to--) {
         const before = order[to - 1]!;
-        if (first[before]! > first[rank]! || (first[before] === first[rank] && away[before]! <= away[rank]!)) break;
+        if (first[before]! > first[at]! || (first[before] === first[at] && away[before]! <= away[at]!)) break;
         order[to] = before;
       }
-      order[to] = rank;
+      order[to] = at;
     }
+    return ranked;
   }
 
   /** Label `at` over its point, or at the side it lies beyond. */
@@ -69,30 +116,36 @@ export class SensesLayout {
     this.top[at] = clamp(down - high, TOP, height - EDGE - high);
   }
 
-  /** Moves the label placed `rank`-th off those placed before it: up as long as there is room, else down; false where there is none. */
-  private findRoom(rank: number, height: number): boolean {
-    const at = this.order[rank]!;
+  /** Moves label `at` off every box that is taken: up as long as there is room, else down; false where there is none. */
+  private findRoom(at: number, height: number): boolean {
     const from = this.top[at]!;
     const high = this.boxes[at * 2 + 1]! * this.size[at]!;
-    for (let under = this.covered(rank); under >= 0; under = this.covered(rank)) this.top[at] = this.top[under]! - GAP - high;
+    for (let box = this.covered(at); box >= 0; box = this.covered(at)) this.top[at] = this.taken[box + 1]! - GAP - high;
     if (this.top[at]! >= TOP) return true;
     this.top[at] = from;
-    for (let under = this.covered(rank); under >= 0; under = this.covered(rank)) this.top[at] = this.top[under]! + this.boxes[under * 2 + 1]! * this.size[under]! + GAP;
+    for (let box = this.covered(at); box >= 0; box = this.covered(at)) this.top[at] = this.taken[box + 3]! + GAP;
     return this.top[at]! + high <= height - EDGE;
   }
 
-  /** One of the labels placed before the `rank`-th that it lies on, -1 for none. */
-  private covered(rank: number): number {
-    const at = this.order[rank]!;
-    for (let before = 0; before < rank; before++) {
-      const other = this.order[before]!;
-      if (this.shown[other] === 1 && this.overlaps(this.left, this.boxes[at * 2]!, this.boxes[other * 2]!, at, other) && this.overlaps(this.top, this.boxes[at * 2 + 1]!, this.boxes[other * 2 + 1]!, at, other)) return other;
+  /** Where in `taken` a box begins that label `at` lies on, -1 for none. */
+  private covered(at: number): number {
+    // Half a pixel less than the gap a label was just moved by, or rounding would have it moved forever.
+    const gap = GAP - 0.5;
+    const left = this.left[at]! - gap;
+    const top = this.top[at]! - gap;
+    const right = this.left[at]! + this.boxes[at * 2]! * this.size[at]! + gap;
+    const bottom = this.top[at]! + this.boxes[at * 2 + 1]! * this.size[at]! + gap;
+    for (let box = 0; box < this.takenCount * 4; box += 4) {
+      if (left < this.taken[box + 2]! && this.taken[box]! < right && top < this.taken[box + 3]! && this.taken[box + 1]! < bottom) return box;
     }
     return -1;
   }
 
-  private overlaps(from: Float32Array, long: number, otherLong: number, at: number, other: number): boolean {
-    // Half a pixel less than the gap a label was just moved by, or rounding would have it moved forever.
-    return from[at]! < from[other]! + otherLong * this.size[other]! + GAP - 0.5 && from[other]! < from[at]! + long * this.size[at]! + GAP - 0.5;
+  private take(at: number): void {
+    const box = this.takenCount++ * 4;
+    this.taken[box] = this.left[at]!;
+    this.taken[box + 1] = this.top[at]!;
+    this.taken[box + 2] = this.left[at]! + this.boxes[at * 2]! * this.size[at]!;
+    this.taken[box + 3] = this.top[at]! + this.boxes[at * 2 + 1]! * this.size[at]!;
   }
 }
