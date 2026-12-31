@@ -2593,7 +2593,7 @@ export class CrashEngine extends EngineGarage {
       this.audioEffects.moved[0] = this.highlights.playing || this.net.client ? -1 : this.pace.stepped;
       this.audioEffects.frame(wallDt, simRate, heardCars, this.cine.marks.wheels, this.sparks, this.ragdolls);
       if (simRate > 0 && this.race.active && this.race.hydrants?.active && this.race.hydrants.spray.mesh.visible) this.audioEffects.hearWater(this.race.hydrants.spray.spouts);
-      this.audio.frame(wallDt, heardCars, heard, this.clock.timeScale * this.cine.timeWarp, this.playing && !held, this.ambientScene(), this.cabinEye && !this.highlights.playing, this.cine.marks.describes(heardCars), simRate);
+      this.audio.frame(wallDt, heardCars, heard, this.clock.timeScale * this.cine.timeWarp, this.playing && !held, this.ambientScene(wallDt), this.cabinEye && !this.highlights.playing, this.cine.marks.describes(heardCars), simRate);
     } else {
       this.audioFeed.clear();
       this.audioEffects.clear(this.sparks, this.ragdolls);
@@ -2805,11 +2805,12 @@ export class CrashEngine extends EngineGarage {
   private uiCues!: UiCues;
 
   /** What the ambient bed is told each frame: where the player is, the hour, and whether he is under a roof (the wind comes from the camera's own motion, `GameAudio.frame`). */
-  private ambientScene(): AmbientScene {
+  private ambientScene(wallDt: number): AmbientScene {
     const s = this.ambientNow;
     const followed = this.followedCar();
     s.indoors = false;
     s.party = this.showOpenWorld ? this.openWorld.partyMusic() : 0;
+    s.song = this.showOpenWorld ? this.openWorld.worldSong(wallDt) : null;
     s.rain = this.weatherArt.rain;
     s.sheltered = this.weatherArt.sheltered;
     if (this.showOpenWorld) {

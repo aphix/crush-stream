@@ -99,6 +99,8 @@ import { HeadstoneSolids } from "./engine-openworld-graves.ts";
 import { type GolfBallDrawing, OpenWorldGolf } from "./openworld-golf.ts";
 import { GolfHits } from "./openworld-golf-hits.ts";
 import { OpenWorldMinds } from "./engine-openworld-minds.ts";
+import { PlaceMusic } from "./engine-openworld-music.ts";
+import type { WorldSong } from "../present/world-music.ts";
 import { cityMoment, type CityMoment } from "./engine-moments.ts";
 import { OpenWorldWeather } from "./engine-openworld-weather.ts";
 import type { Stroke, Weather, WeatherChoice } from "../world/openworld/weather.ts";
@@ -434,6 +436,7 @@ export class OpenWorldDirector {
   private headstones: HeadstoneSolids | null = null;
   private signs: PlaceSigns | null = null;
   private feedSigns: FeedSigns | null = null;
+  private music: PlaceMusic | null = null;
   private facades: FacadeArt | null = null;
   private law: OpenWorldLaw | null = null;
   /** The crew that mends the street, on the machine that has the city; null on a guest. */
@@ -662,6 +665,7 @@ export class OpenWorldDirector {
     this.stop();
     this.dropFacades();
     this.map = map;
+    this.music = new PlaceMusic(map);
     this.station = stationCells(map);
   }
 
@@ -2062,6 +2066,12 @@ export class OpenWorldDirector {
   /** How loud a party's or the club's music is where the player is (0-1), for the background sound. */
   partyMusic(): number {
     return this.feedSigns?.music ?? 0;
+  }
+
+  /** The music of the world where the eye is, `dt` s after it was last asked; null where there is none. */
+  worldSong(dt: number): WorldSong | null {
+    if (this.crowd === null || this.music === null) return null;
+    return this.music.hear(this.crowd.state, this.crowd.crowdSeconds, this.ray.eyeX, this.ray.eyeY, this.ray.eyeZ, dt);
   }
 
   /** The pirate radio's lamp while it is lit, else null. */
