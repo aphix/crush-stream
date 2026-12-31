@@ -83,10 +83,12 @@ describe("given somebody with no home asleep in a shop's doorway at eleven at ni
   const city = buildOpenWorldMap(layOutLots());
   const SHOP = placeIn(city, PLACE_NAMES.bodega);
   const SHELTER = placeIn(city, PLACE_NAMES.shelter);
+  /** Most have a bed at the shelter to go back to; some of so many would take the next doorway. */
+  const SLEEPERS = 24;
 
   it("when a player wakes her, then she lies down in no doorway for the next hour", () => {
     let slept = 0;
-    for (let sleeper = 0; sleeper < 4; sleeper++) {
+    for (let sleeper = 0; sleeper < SLEEPERS; sleeper++) {
       const state = createCityState(5, city, 60);
       const resident = state.cast.length + sleeper;
       const tick = tickOfHour(state, 1, NIGHT);
@@ -100,7 +102,7 @@ describe("given somebody with no home asleep in a shop's doorway at eleven at ni
         if (state.nextTick > woken) expect(intAt(state, resident, RESIDENT_INT.legPurpose), `sleeper ${sleeper}, ${(state.nextTick - tick) / DECISION_HZ} s after`).not.toBe(PURPOSE.sleepRough);
       }
     }
-    expect(slept, "control: who slept").toBe(4);
+    expect(slept, "control: who slept").toBe(SLEEPERS);
   });
 });
 

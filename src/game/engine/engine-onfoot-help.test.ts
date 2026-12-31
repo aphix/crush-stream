@@ -82,13 +82,20 @@ function standBy(who: number): { x: number; y: number; z: number } {
   throw new Error("no prompt from any side of her");
 }
 
-/** Steps until `who`, who lies at `lay`, has got up there: the same body all the while, on its feet within a step or two of the spot. */
-function getsUpThere(who: number, lay: { x: number; z: number }, seconds: number): void {
+/** Steps until `who` has got up where she lies: she never vanishes and never jumps from one tenth of a second to the next. */
+function getsUpThere(who: number, seconds: number): void {
   const bodies = rig.engine["openWorld"]["bodies"]!;
   const at = { x: 0, y: 0, z: 0 };
-  expect(waitFor(() => !bodies.has(who) || bodies.standing(who), seconds), "she is up").toBe(true);
-  expect(bodies.torsoOf(who, at), "she got up herself and did not vanish").toBe(true);
-  expect(Math.hypot(at.x - lay.x, at.z - lay.z), "from where she lay (m)").toBeLessThan(1.2);
+  let farthest = 0;
+  expect(bodies.torsoOf(who, at), "control: she lies there").toBe(true);
+  const isUp = waitFor(() => {
+    const { x, z } = at;
+    if (!bodies.torsoOf(who, at)) return true;
+    farthest = Math.max(farthest, Math.hypot(at.x - x, at.z - z));
+    return bodies.standing(who);
+  }, seconds);
+  expect(isUp && bodies.has(who), "she is up and did not vanish").toBe(true);
+  expect(farthest, "her farthest move in a tenth of a second (m)").toBeLessThan(0.4);
 }
 
 /** Steps until `isDone`, at most `seconds`. */
@@ -143,7 +150,7 @@ describe("given him on foot beside somebody who was knocked out", () => {
 
 describe("given him on foot beside somebody who only fell", () => {
   /** She has been pushed over with nothing broken, and he stands by her. */
-  function fallen(): { who: number; name: string; lay: { x: number; y: number; z: number } } {
+  function fallen(): { who: number; name: string } {
     const who = walkerBeside(SPECIES.person);
     const bodies = rig.engine["openWorld"]["bodies"]!;
     const { poses } = city();
@@ -152,41 +159,41 @@ describe("given him on foot beside somebody who only fell", () => {
     bodies.tumble(poses, who, x, z, felled(who, x, 0, z, 1, 0, blankStrike()));
     rig.run(0.6);
     expect(bodies.has(who) && !bodies.standing(who), "control: she is off her feet").toBe(true);
-    const lay = standBy(who);
-    return { who, name: residentFirstName(city().state, who), lay };
+    standBy(who);
+    return { who, name: residentFirstName(city().state, who) };
   }
 
   it("when he presses E, then she is told of the hand, is on her feet soon and thanks him; no ambulance is called", () => {
-    const { who, name, lay } = fallen();
+    const { who, name } = fallen();
     expect(act(), "the prompt").toBe(`Help ${name} up`);
     rig.press("KeyE");
     expect(waitFor(() => logged(EVENT_KIND.helped, who) > 0, DONE_S), "she is given a hand").toBe(true);
     expect(said(), "what she says").not.toBe(null);
-    getsUpThere(who, lay, 5);
+    getsUpThere(who, 5);
     expect(logged(EVENT_KIND.ambulance, who), "ambulances").toBe(0);
   });
 
   it("when he only stands there, then she waits a while and gets up by herself where she lies", () => {
-    const { who, lay } = fallen();
-    getsUpThere(who, lay, 12);
+    const { who } = fallen();
+    getsUpThere(who, 12);
     expect(logged(EVENT_KIND.helped, who), "hands given").toBe(0);
   });
 
   it("when he gives her his hand only at the last moment, then she still gets up where she lies", () => {
-    const { who, lay } = fallen();
+    const { who } = fallen();
     rig.run(3.5);
     rig.press("KeyE");
     expect(waitFor(() => logged(EVENT_KIND.helped, who) > 0, DONE_S), "she is given a hand").toBe(true);
-    getsUpThere(who, lay, 6);
+    getsUpThere(who, 6);
   });
 
   it("when he hurt somebody a moment ago, then she gets up by his hand and has no thanks for him, nor any good to say of him", () => {
-    const { who, lay } = fallen();
+    const { who } = fallen();
     rig.engine["openWorld"]["players"]!.harm(rig.engine["ownCar"](), city().crowdSeconds);
     rig.press("KeyE");
     expect(waitFor(() => said() !== null, DONE_S), "she speaks").toBe(true);
     expect(said(), "what she says").not.toMatch(/thank|kind/i);
-    getsUpThere(who, lay, 5);
+    getsUpThere(who, 5);
     expect(logged(EVENT_KIND.helped, who), "her row is told of a kindness").toBe(0);
   });
 });
