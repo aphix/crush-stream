@@ -416,6 +416,22 @@
     }
   },
   {
+    "name": "activity_haulDog",
+    "description": "leaning back on the leash of a dog that goes for another or a cat. Read by ai/civilians/society-act-reader.ts#readStreetAct.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_hit",
     "description": "taking a hit (a 0.9 s clip). Read by ai/civilians/society-activity.ts#readFight, ai/civilians/civilian-crowd.ts#writeActivity.",
     "parameters": {
