@@ -6,10 +6,10 @@ import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { hourOfDay } from "./civilian-clock.ts";
-import { DECISION_HZ, FLAG, GENDER, NO_PLACE, PURPOSE, RESIDENT_INT, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
-import { holderOf } from "./civilian-roles.ts";
+import { DECISION_HZ, FLAG, GENDER, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { holderOf, roleOf, STAGE } from "./civilian-roles.ts";
 import { runTicks } from "./civilian-run.test-util.ts";
-import type { CityState } from "./civilian-state.ts";
+import { ageOf, type CityState } from "./civilian-state.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { carStandsAt } from "./society-cars.ts";
 import { intAt } from "./society.test-util.ts";
@@ -83,6 +83,50 @@ describe("given a city in which somebody guards his parking spot", () => {
     expect(total("days"), "days read").toBeGreaterThan(50);
     expect(total("away") / total("days"), "mornings his car is away").toBeGreaterThan(0.5);
     expect(total("bySpot") / total("days"), "days he is by his spot").toBeGreaterThan(0.5);
+  });
+});
+
+describe("given somebody who learns from him how to guard the parking spot", () => {
+  /** A city in which a neighbour learns it and is at `stage`, run for two days: at how many ticks each of the two sat on guard, and where the neighbour stood guard. */
+  function lessons(stage: number): { holderSat: number; learnerSat: number; learnerAt: Set<number>; home: number } {
+    const { state, role } = guarded(SEEDS[0]);
+    const holder = holderOf(state, role);
+    const home = intAt(state, holder, RESIDENT_INT.home);
+    const learner = Array.from({ length: state.capacity }, (_, resident) => resident).find(
+      (resident) => roleOf(state, resident) === NO_PLACE && intAt(state, resident, RESIDENT_INT.species) === SPECIES.person && ageOf(state, resident, 0) >= 40 && intAt(state, resident, RESIDENT_INT.work) === NO_PLACE && intAt(state, resident, RESIDENT_INT.home) !== home,
+    )!;
+    const base = learner * RESIDENT_INT_STRIDE;
+    const seen = { holderSat: 0, learnerSat: 0, learnerAt: new Set<number>(), home };
+    const reading = new ActivityReading();
+    const sits = (resident: number): boolean => {
+      if (intAt(state, resident, RESIDENT_INT.legPurpose) !== PURPOSE.guardSpot || state.nextTick <= intAt(state, resident, RESIDENT_INT.arriveTick)) return false;
+      readActivity(state, resident, state.nextTick / DECISION_HZ, reading);
+      return reading.code === ACTIVITY.sit;
+    };
+    for (let tick = 0; tick < 48 * TICKS_PER_GAME_HOUR; tick++) {
+      state.ints[base + RESIDENT_INT.learns] = role + 1;
+      state.ints[base + RESIDENT_INT.stage] = stage;
+      state.ints[base + RESIDENT_INT.lessons] = 0;
+      runTicks(state, 1);
+      if (sits(holder)) seen.holderSat++;
+      if (sits(learner)) seen.learnerSat++;
+      if (intAt(state, learner, RESIDENT_INT.legPurpose) === PURPOSE.guardSpot) seen.learnerAt.add(intAt(state, learner, RESIDENT_INT.place));
+    }
+    return seen;
+  }
+
+  it("when they do it together, then he comes to the other's house, where the one chair is, and only its owner sits", () => {
+    const seen = lessons(STAGE.learning);
+    expect([...seen.learnerAt], "where he learns it").toEqual([seen.home]);
+    expect(seen.holderSat, "ticks its owner sat").toBeGreaterThan(0);
+    expect(seen.learnerSat, "ticks the learner sat").toBe(0);
+  });
+
+  it("when he does it alone for the first time, then he sits on the chair at the other's house, and its owner stays away", () => {
+    const seen = lessons(STAGE.alone);
+    expect([...seen.learnerAt], "where he guards").toEqual([seen.home]);
+    expect(seen.learnerSat, "ticks the learner sat").toBeGreaterThan(0);
+    expect(seen.holderSat, "ticks its owner sat").toBe(0);
   });
 });
 

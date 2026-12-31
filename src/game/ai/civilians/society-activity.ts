@@ -3,6 +3,7 @@ import { HELD } from "../../world/openworld/held-items.ts";
 import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { WALK_AGE } from "./civilian-ages.ts";
 import { dayOf } from "./civilian-clock.ts";
+import { tellsHers } from "./civilian-roles.ts";
 import {
   ALARM_DELAY_STEPS_PER_SECOND,
   CENTIMETRES_PER_METRE,
@@ -552,7 +553,8 @@ function readOutdoor(state: CityState, resident: number, purpose: number, place:
     readStoopSitting(state, place, seat, out);
     return;
   }
-  if (purpose === PURPOSE.guardSpot) {
+  // There is one chair: whoever learns it from him stands by the door.
+  if (purpose === PURPOSE.guardSpot && tellsHers(state, resident)) {
     readKerbSeat(state, resident, place, out);
     return;
   }

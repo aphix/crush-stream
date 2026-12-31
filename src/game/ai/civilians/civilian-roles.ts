@@ -75,6 +75,18 @@ export function tells(state: CityState, resident: number, role: number): boolean
   return roleOf(state, resident) === role && !isOnHerOwn(state, learnerOf(state, role));
 }
 
+/** The one who tells story `role` these days (`tells`), `NO_PLACE` while nobody has it. */
+export function tellerOf(state: CityState, role: number): number {
+  const learner = learnerOf(state, role);
+  return isOnHerOwn(state, learner) ? learner : holderOf(state, role);
+}
+
+/** Whether `resident` tells the story she has a part in, rather than looks on. */
+export function tellsHers(state: CityState, resident: number): boolean {
+  const learned = learnsOf(state, resident);
+  return tells(state, resident, learned === NO_PLACE ? roleOf(state, resident) : learned);
+}
+
 /** `resident` keeps an appointment for `purpose`: a lesson, if it is what the story she learns is mostly about (its first of the day). */
 export function noteLesson(state: CityState, resident: number, purpose: number): void {
   if (state.stories[learnsOf(state, resident)]?.appointments[0]?.purpose === purpose) state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.lessons]!++;

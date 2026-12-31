@@ -14,7 +14,7 @@ import {
   TICKS_PER_GAME_HOUR,
   TICKS_PER_GAME_MINUTE,
 } from "./civilian-constants.ts";
-import { learnsOf, roleOf, STAGE, tells } from "./civilian-roles.ts";
+import { holderOf, learnsOf, roleOf, STAGE, tells } from "./civilian-roles.ts";
 import { ageOf, isNamed, type CityState } from "./civilian-state.ts";
 import { type AppointmentSlot, BLOCK_OF_DAY_PLACE, blockOfDay, newAppointmentSlot, OWN_HOME_PLACE, type ResolvedAppointment, weekdayOf } from "./civilian-story.ts";
 import { isRadioDark } from "./feed-signs.ts";
@@ -80,6 +80,12 @@ function isLeftOut(state: CityState, resident: number, role: number, { purpose, 
   return weekday === -1 && state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.stage] === STAGE.learning && (day + (hour >= EVE_HOUR ? 1 : 0) + resident) % 2 === 0;
 }
 
+/** The home a story told at its holder's own is told at: whoever learns it comes there, too. */
+function homeOfStory(state: CityState, resident: number, role: number): number {
+  const holder = roleOf(state, resident) === role ? resident : holderOf(state, role);
+  return state.ints[(holder === NO_PLACE ? resident : holder) * RESIDENT_INT_STRIDE + RESIDENT_INT.home]!;
+}
+
 function nextOfStory(state: CityState, resident: number, role: number, afterTick: number, slot: AppointmentSlot): boolean {
   const story = state.stories[role]!;
   const keptTick = state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.storyTick]!;
@@ -97,7 +103,7 @@ function nextOfStory(state: CityState, resident: number, role: number, afterTick
         appointment.place === BLOCK_OF_DAY_PLACE
           ? placeOnBlockOfDay(state, day, at, arriveTick, dwellTicks)
           : appointment.place === OWN_HOME_PLACE
-            ? state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.home]!
+            ? homeOfStory(state, resident, role)
             : appointment.place;
       if (place === NO_PLACE) continue;
       slot.purpose = appointment.purpose;

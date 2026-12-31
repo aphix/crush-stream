@@ -1268,6 +1268,24 @@ describe("given residents whose cars stand at a place's kerb", () => {
     expect(traffic.claimedSpots[other], "and it is held for him").toBe(1);
   });
 
+  it("when his own claim is on the space and no car stands there, then it counts as kept for him and the claim stays; with his car in it it does not", () => {
+    const field = quietField();
+    const feed = emptyFeed(8);
+    const traffic = makeTraffic(field, { movers: 0, kerb: 0 }, feed, [homeAt(KERB_HOME.x, KERB_HOME.z)]);
+    const his = residentSpotAt(traffic.parkingSpots, KERB_HOME.x, KERB_HOME.z, 1);
+    feed.parked.count = 1;
+    feed.parked.resident[0] = 1;
+    feed.parked.place[0] = 0;
+    runSeconds(field, traffic, new Clock(), 1);
+    expect(residentSpace(traffic, 1), "control: he has claimed it").toBe(his);
+    const { standing } = traffic["context"];
+    standing[his] = STANDING.none;
+    expect(traffic.saveSpace(his, 1), "no car in it").toBe(true);
+    expect(residentSpace(traffic, 1), "his claim").toBe(his);
+    standing[his] = STANDING.kerb;
+    expect(traffic.saveSpace(his, 1), "his car in it").toBe(false);
+  });
+
   it("when a resident's own space is held by another's claim only as his fallback, then she gets her own space, as the brain draws her, and he moves on; a claim that is its holder's own pick is kept", () => {
     const field = quietField();
     const feed = emptyFeed(8);

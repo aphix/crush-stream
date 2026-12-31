@@ -2,7 +2,7 @@ import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { PARKING_STORY } from "../ai/civilians/civilian-cast.ts";
 import { tickAt } from "../ai/civilians/civilian-clock.ts";
 import { NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "../ai/civilians/civilian-constants.ts";
-import { holderOf } from "../ai/civilians/civilian-roles.ts";
+import { holderOf, tellerOf } from "../ai/civilians/civilian-roles.ts";
 import type { CityState } from "../ai/civilians/civilian-state.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { carStandsAt } from "../ai/civilians/society-cars.ts";
@@ -88,11 +88,12 @@ export class SavedSpot {
     if (this.ports.index < 0 || this.role < 0) return;
     const { state } = this.crowd;
     const owner = holderOf(state, this.role);
-    if (owner === NO_PLACE || !this.isOnGuard(owner)) return;
-    const doing = poses.activity[owner];
+    const guard = tellerOf(state, this.role);
+    if (owner === NO_PLACE || !this.isOnGuard(guard)) return;
+    const doing = poses.activity[guard];
     if (doing !== ACTIVITY.sit && doing !== ACTIVITY.sitDown && doing !== ACTIVITY.standUp) return;
     const seat = kerbSeatOf(state.map, state.ints[owner * RESIDENT_INT_STRIDE + RESIDENT_INT.home]!);
-    if (!this.isUpright(seat[KERB_SEAT.x]!, seat[KERB_SEAT.z]!)) poses.activity[owner] = ACTIVITY.idle;
+    if (!this.isUpright(seat[KERB_SEAT.x]!, seat[KERB_SEAT.z]!)) poses.activity[guard] = ACTIVITY.idle;
   }
 
   /** Whether the chair stands on its feet at (x, z), as far as this machine can tell: one that is still moving does. */
@@ -123,9 +124,9 @@ export class SavedSpot {
     this.put(owner, wanted, isNew);
   }
 
-  /** Whether he guards his spot now, or is on his way to. */
-  private isOnGuard(owner: number): boolean {
-    return this.crowd.state.ints[owner * RESIDENT_INT_STRIDE + RESIDENT_INT.legPurpose] === PURPOSE.guardSpot;
+  /** Whether `guard`, he or whoever does it alone for the first time, guards the spot now, or is on his way to. */
+  private isOnGuard(guard: number): boolean {
+    return guard !== NO_PLACE && this.crowd.state.ints[guard * RESIDENT_INT_STRIDE + RESIDENT_INT.legPurpose] === PURPOSE.guardSpot;
   }
 
   /** At the kerb while he guards his spot and while his car is home or coming home; else in his space. */
@@ -135,7 +136,7 @@ export class SavedSpot {
     const home = state.ints[base + RESIDENT_INT.home]!;
     const at = carStandsAt(state, owner, tick);
     const isComing = at === NO_PLACE && state.ints[base + RESIDENT_INT.carTo] === home;
-    return this.isOnGuard(owner) || at === home || isComing ? WANTED.kerb : WANTED.space;
+    return this.isOnGuard(tellerOf(state, this.role)) || at === home || isComing ? WANTED.kerb : WANTED.space;
   }
 
   /** The parking space he takes at home, -1 for none. */

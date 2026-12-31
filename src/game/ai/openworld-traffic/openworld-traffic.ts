@@ -488,7 +488,9 @@ export class OpenWorldTraffic {
     if (spot < 0 || standing[spot] !== STANDING.none) return false;
     if (taken[spot] === 1) {
       const holder = this.holderOf(spot);
-      if (holder < 0 || holder === resident || !this.moveOn(holder, spot)) return false;
+      // His own claim keeps it already.
+      if (holder === resident) return true;
+      if (holder < 0 || !this.moveOn(holder, spot)) return false;
     }
     taken[spot] = 1;
     this.savedSpace = spot;
