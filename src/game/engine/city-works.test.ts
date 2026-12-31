@@ -399,22 +399,27 @@ describe("given a worker of City Works out in the street, watched by a player", 
     const { worker } = works;
     const { poses } = crowd;
     const pace = Math.max(1.3, crowd.state.floats[worker * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!);
+    // Once her row places her she is drawn a step aside for whoever stands in her way: her walk is read from the spot before that.
+    const { brainX, brainZ, present } = crowd["separation"];
     const from = { x: poses.x[worker]!, z: poses.z[worker]!, yaw: poses.yaw[worker]! };
     let fastest = 0;
     let turns = 0;
     let off = 0;
     run(60, () => {
       if (poses.shown[worker] !== 1) return true;
-      const metres = hypot2(poses.x[worker]! - from.x, poses.z[worker]! - from.z);
+      const isPlaced = present[worker] === 1;
+      const x = isPlaced ? brainX[worker]! : poses.x[worker]!;
+      const z = isPlaced ? brainZ[worker]! : poses.z[worker]!;
+      const metres = hypot2(x - from.x, z - from.z);
       fastest = Math.max(fastest, metres / STEP);
       if (off > 0 && Math.cos(poses.yaw[worker]! - from.yaw) < -0.9) turns++;
       off += metres;
-      Object.assign(from, { x: poses.x[worker]!, z: poses.z[worker]!, yaw: poses.yaw[worker]! });
+      Object.assign(from, { x, z, yaw: poses.yaw[worker]! });
       return false;
     });
     expect(works.worker, "her own row has her").toBe(-1);
     expect(off, "how far she got (m)").toBeGreaterThan(12);
-    expect(fastest, "the fastest she goes (m/s): her walk, and at the seam a step aside").toBeLessThan(pace + 0.3);
+    expect(fastest, "the fastest she walks (m/s), the seam included").toBeLessThan(pace + 0.3);
     expect(turns, "times she turns round").toBe(0);
   });
 
