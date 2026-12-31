@@ -17,7 +17,7 @@ import { stepGossip } from "./society-gossip.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { applyAnswer } from "./civilian-wire.ts";
 import { NOBODY, playerOwner } from "./dog-table.ts";
-import { learn, memoryAt } from "./rumor-memory.ts";
+import { MEMORIES, learn, memoryAt } from "./rumor-memory.ts";
 import { NO_NEWS, RUMOR, RUMOR_SLOTS } from "./rumor-table.ts";
 import { rumorLines } from "./rumor-words.ts";
 import { isDwelling } from "./society-reactions.ts";
@@ -160,15 +160,20 @@ describe("given a city that talks about as much as it can", () => {
   });
 });
 
-describe("given a city left to itself for four game days", () => {
-  const state = createCityState(SEED, map, 150);
-  for (let tick = 0; tick < 4 * TICKS_PER_GAME_DAY; tick++) computeTick(state, tick);
-  const memories = people(state, 100).flatMap((resident) => [0, 1, 2].map((at) => ({ resident, ...memoryAt(state, resident, at, { slot: -1, grown: 0, about: NOBODY, from: NOBODY }) }))).filter(({ slot }) => slot >= 0);
-
+describe("given four cities left to themselves for four game days", () => {
   it("when the people are asked what they know, then things of their own lives are talked about, and a good deal is known only from others", () => {
-    expect(told(state), "news").toBeGreaterThan(10);
-    const heard = memories.filter(({ from }) => from !== NOBODY).length;
-    expect(heard, `of ${memories.length} memories, heard from others`).toBeGreaterThan(20);
+    let heard = 0;
+    for (let seed = SEED; seed < SEED + 4; seed++) {
+      const state = createCityState(seed, map, 150);
+      for (let tick = 0; tick < 4 * TICKS_PER_GAME_DAY; tick++) computeTick(state, tick);
+      expect(told(state), `news in city ${seed}`).toBeGreaterThan(10);
+      for (const resident of people(state, 100)) for (let at = 0; at < MEMORIES; at++) {
+        const { slot, from } = memoryAt(state, resident, at, { slot: -1, grown: 0, about: NOBODY, from: NOBODY });
+        if (slot >= 0 && from !== NOBODY) heard++;
+      }
+    }
+    // How much is talked differs a lot from city to city (8 to 120 in twelve of them), so four are counted together: over 20 a city.
+    expect(heard, "memories heard from others").toBeGreaterThan(4 * 20);
   });
 });
 

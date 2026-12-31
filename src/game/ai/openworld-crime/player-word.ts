@@ -38,7 +38,7 @@ export class PlayerWord {
   poll(seconds: number): void {
     const { law, player, actor } = this;
     const { body } = player;
-    if (!law.authority || this.caseIndex >= 0 || seconds - this.beganAt < AGAIN_SECONDS || !this.isOpenToIt() || law.graced(actor) || !law.source.askedPlayer(actor)) return;
+    if (!law.authority || this.caseIndex >= 0 || seconds - this.beganAt < AGAIN_SECONDS || !this.isOpenToIt() || !law.source.askedPlayer(actor)) return;
     const cop = law.copWhoSees(body.x, body.z);
     const caseIndex = cop < 0 ? -1 : law.beginCase(CASE_KIND.playerWord, tickAt(seconds));
     if (caseIndex < 0) return;

@@ -8,7 +8,7 @@ import { FRAME_HZ } from "../kernel/constants.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { must } from "../kernel/must.test-util.ts";
 import { DOING } from "../net/body-codec.ts";
-import { harness, runUntil, STATION_X } from "../ai/openworld-crime/crime-fixture.test-util.ts";
+import { harness, playerShoves, runUntil, STATION_X } from "../ai/openworld-crime/crime-fixture.test-util.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
 import { CELL_STAY_S, OnFootCell } from "./engine-onfoot-cell.ts";
@@ -109,11 +109,11 @@ describe("given the police station's cells and players about in it", () => {
   // mutation: sed -i 's/^    this.roundsCar\[slot\] = 1;/    if (table.isPlayerSlot(slot)) { this.hooks.raise(0, slot); this.finishCustody(slot, cop, seconds); }/' src/game/ai/openworld-crime/arrests.ts
   it("when a patrol car has driven a player to the station, then where the law sets him down is at its door, and he is held in a cell", () => {
     const run = harness([40, 0, 0], { station: true, withCars: true });
-    run.signals.against = true;
     run.scene.setFoot(true, 65, 0, 1, 0, 0);
     const street = run.street!;
     street.homeCars = 3;
     street.leaseAt = { x: -300, z: 0, yaw: Math.PI / 2 };
+    playerShoves(run);
     runUntil(run, 240, () => run.footDelivered.length > 0);
     expect(run.footTaken.length, "control: a car took him").toBe(1);
     const set = run.footDelivered[0]!;
