@@ -350,7 +350,7 @@ export class OpenWorldGolf {
     if (this.isHeard(ball)) this.sounds?.cityEffect(EFFECT.clubStrike, hypot3(vx, vy, vz) / DRIVE_FASTEST, x, y, z);
   }
 
-  /** The window whose pane ball `ball` is at, -1 for none. */
+  /** The window beyond the park whose pane ball `ball` is at, -1 for none. */
   private windowAt(ball: number): number {
     for (let window = 0; window * WINDOW < this.windows.length; window++) {
       const at = window * WINDOW;
@@ -430,16 +430,27 @@ export class OpenWorldGolf {
     if (this.isHeard(ball)) this.sounds?.cityLanding(EFFECT.tock, speed / LOUD_LANDING, surface, this.x[ball]!, this.y[ball]!, this.z[ball]!);
   }
 
-  /** The pane ball `ball` was on its way to cracks. */
-  private crack(ball: number): void {
+  /** The pane of building `place` ball `ball` was on its way to cracks. */
+  private crack(ball: number, place: number): void {
     const window = this.window[ball]!;
     const at = window * WINDOW;
     const x = this.windows[at]!;
     const z = this.windows[at + 2]!;
-    this.panes.crack(x, this.windows[at + 1]!, z, this.windows[at + 3]!, this.struck[ball]! + this.flown[ball]! * STEP);
+    this.panes.crackAtWall(place, x, this.windows[at + 1]!, z, this.struck[ball]! + this.flown[ball]! * STEP);
     this.targets?.cracked(x, z, this.golfer[ball]!);
     if (this.isHeard(ball)) this.sounds?.cityHit("glass", "glass", PANE_CRACK_IMPULSE, this.x[ball]!, this.y[ball]!, this.z[ball]!);
     this.window[ball] = -1;
+  }
+
+  /** The pane of building `place` ball `ball` has come upon by chance cracks; false where there is none, or it is cracked there already. */
+  private crackStray(ball: number, place: number): boolean {
+    const x = this.x[ball]!;
+    const y = this.y[ball]!;
+    const z = this.z[ball]!;
+    if (!this.panes.crackAtWall(place, x, y, z, this.struck[ball]! + this.flown[ball]! * STEP)) return false;
+    this.targets?.cracked(x, z, this.golfer[ball]!);
+    if (this.isHeard(ball)) this.sounds?.cityHit("glass", "glass", PANE_CRACK_IMPULSE, x, y, z);
+    return true;
   }
 
   /** Flies every ball on to crowd second `seconds`, and takes away those that have lain long enough. */
@@ -477,6 +488,8 @@ export class OpenWorldGolf {
     _ray.dirY = this.vy[ball]! / speed;
     _ray.dirZ = this.vz[ball]! / speed;
     const wall = placeMet(this.map, _ray, speed * STEP, _wall);
+    this.panes.glazing.meet(_ray, speed * STEP, wall);
+    const { outX, outZ } = this.panes.glazing;
     const free = Math.min(speed * STEP, wall.along);
     let met = this.headed[ball] === 1 && this.heads !== null ? this.heads.meet(_ray, free, this.golfer[ball]!) : Infinity;
     if (met === Infinity && _ray.eyeY < LOW && this.spent[ball] === 0 && this.targets !== null) met = this.targets.meet(_ray, free, this.golfer[ball]!);
@@ -496,9 +509,10 @@ export class OpenWorldGolf {
     }
     if (wall.index >= 0) {
       if (ownerPlayer(this.golfer[ball]!) >= 0) this.window[ball] = this.windowAt(ball);
-      if (this.window[ball]! >= 0) this.crack(ball);
-      else this.lands(ball, "stone", speed);
-      this.offWall(ball, wall.index);
+      if (this.window[ball]! >= 0) this.crack(ball, wall.index);
+      else if (!this.crackStray(ball, wall.index)) this.lands(ball, this.panes.isPane(wall.index, this.x[ball]!, this.y[ball]!, this.z[ball]!) ? "glass" : "stone", speed);
+      if (outX !== 0 || outZ !== 0) this.offFace(ball, outX, outZ);
+      else this.offWall(ball, wall.index);
       return;
     }
     const ground = activeGround().heightAt(this.x[ball]!, this.z[ball]!);
@@ -534,6 +548,12 @@ export class OpenWorldGolf {
       this.offLevel(ball);
       return;
     }
+    this.offFace(ball, outX, outZ);
+  }
+
+  /** Ball `ball` comes off a wall that looks out along the unit (outX, outZ). */
+  private offFace(ball: number, outX: number, outZ: number): void {
+    const into = this.vx[ball]! * outX + this.vz[ball]! * outZ;
     this.vx[ball] = (this.vx[ball]! - into * outX) * GRIP - BOUNCE * into * outX;
     this.vz[ball] = (this.vz[ball]! - into * outZ) * GRIP - BOUNCE * into * outZ;
     this.x[ball] = this.x[ball]! + CLEARANCE * outX;

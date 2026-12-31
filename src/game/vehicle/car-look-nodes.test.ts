@@ -22,7 +22,7 @@ import { compileHooks } from "./car-detail-map.test-util.ts";
 import { DETAIL_NODE_PATCH } from "./car-detail-map.ts";
 import { applyCarFinish, FINISH_NODE_PATCHES } from "./car-finish.ts";
 import { carLookOf, type Rgb } from "./car-look-stack.ts";
-import { CAP_NODE_PATCH, FITTINGS_NODE_PATCH, GLASS_INSIDE, GLASS_NODE_PATCH, glassMaterial, makeWheelMaterial, PRIMER_NODE_PATCH, trimMaterial, WHEEL_NODE_PATCH } from "./car-materials.ts";
+import { CAP_NODE_PATCH, CRACK_LINE, FITTINGS_NODE_PATCH, GLASS_INSIDE, GLASS_NODE_PATCH, glassMaterial, makeWheelMaterial, PRIMER_NODE_PATCH, trimMaterial, WHEEL_NODE_PATCH } from "./car-materials.ts";
 import { carTone } from "./car-tones.ts";
 import { DeformableCar } from "./car.ts";
 import { FITTING_TONE } from "./constants.ts";
@@ -71,29 +71,29 @@ function fittingOnWebGpu(material: THREE.Material, tone: number): number[] {
   return graphs.flatMap((graph) => atFitting(graph, tone)).map(Number);
 }
 
-/** How solid `material`'s pane is on WebGPU at a vertex of glass tone `tone`, seen from its front or its back. */
-function solidOnWebGpu(material: THREE.MeshStandardMaterial, tone: readonly [number, number], front: boolean): number {
+/** How solid `material`'s pane is on WebGPU at a vertex of glass tone `tone`, seen from its front or its back, `line` of a crack there. */
+function solidOnWebGpu(material: THREE.MeshStandardMaterial, tone: readonly [number, number], front: boolean, line = 0): number {
   const node = new MeshStandardNodeMaterial();
   GLASS_NODE_PATCH.applyTo(node, material);
   const [layer] = carLookOf(node).opacities;
   must(layer, "the glass sets its opacity");
-  return Number(valueOf(layer.apply(float(material.opacity)), (part) => (part.type === "FrontFacingNode" ? front : part.type === "Node" ? tone : undefined)));
+  return Number(valueOf(layer.apply(float(material.opacity)), (part) => (part.type === "FrontFacingNode" ? front : part.type === "TextureNode" ? [1, 1, 1, line] : part.type === "Node" ? tone : undefined)));
 }
 
 /** The same on WebGL, from the lines `material`'s shader works it out in, and how strong it draws a reflection of 1, the sun's and the sky's: [solid, sun, sky]. */
-function paneOnWebGl(material: THREE.MeshStandardMaterial, tone: readonly [number, number], front: boolean): number[] {
+function paneOnWebGl(material: THREE.MeshStandardMaterial, tone: readonly [number, number], front: boolean, line = 0): number[] {
   const { fragmentShader } = compileHooks(material);
   const between = (from: string, to: string): string => {
     const at = fragmentShader.indexOf(from);
     must(at >= 0, `the pane's shader has "${from}"`);
     return fragmentShader.slice(at, fragmentShader.indexOf(to, at));
   };
-  const lines = `${between("float privacy =", "#include <map_fragment>")}\n${between("#include <lights_fragment_end>", "#include <aomap_fragment>")}`.replace(/#include.*/g, "").replaceAll("float ", "let ");
-  const drawn = material.map === null ? lines.replace(/#\w+.*/g, "") : lines.replace(/#ifndef USE_MAP[^#]*#endif/g, "");
+  const lines = `${between("float privacy =", "#include <color_fragment>")}\n${between("#include <lights_fragment_end>", "#include <aomap_fragment>")}`.replace(/#include.*/g, "").replace(/^diffuseColor\.rgb.*$/gm, "").replaceAll("float ", "let ");
+  const drawn = (material.map === null ? lines.replace(/#ifdef USE_MAP[^#]*#endif/g, "") : lines).replace(/#\w+.*/g, "");
   const pane: unknown = new Function(
-    "vGlassTone", "gl_FrontFacing", "diffuseColor", "reflectedLight", "standingK", "min", "max", "mix",
+    "vGlassTone", "gl_FrontFacing", "diffuseColor", "reflectedLight", "standingK", "min", "max", "mix", "texture2D", "map", "vMapUv",
     `${drawn}; return [diffuseColor.a, reflectedLight.directSpecular * diffuseColor.a, reflectedLight.indirectSpecular * diffuseColor.a];`,
-  )({ x: tone[0], y: tone[1] }, front, { a: material.opacity }, { directSpecular: 1, indirectSpecular: 1 }, { x: 0 }, Math.min, Math.max, (a: number, b: number, k: number) => a + (b - a) * k);
+  )({ x: tone[0], y: tone[1] }, front, { a: material.opacity }, { directSpecular: 1, indirectSpecular: 1 }, { x: 0 }, Math.min, Math.max, (a: number, b: number, k: number) => a + (b - a) * k, () => ({ a: line }), null, null);
   must(Array.isArray(pane), "what the pane draws");
   return pane.map(Number);
 }
@@ -278,13 +278,13 @@ describe("given the car's wheel, fittings, glass and seat-drawn materials", () =
 
   // mutation: sed -i 's/if (!gl_FrontFacing) diffuseColor.a = /if (false) diffuseColor.a = /' src/game/vehicle/car-materials.ts
   // mutation: sed -i 's/max(1.0, glassSolid \/ diffuseColor.a)/1.0/' src/game/vehicle/car-materials.ts
-  it("when a pane is seen from its back, the inside of the car, then a whole one clears to a sixth and a privacy one to under a half, frit and cracked glass stay, its front is as built, both renderers agree, and what it reflects is as strong as from the street", () => {
+  it("when a pane is seen from its back, the inside of the car, then a whole one clears to a sixth and a privacy one to under a half, frit stays, its front is as built, a cracked one is the same but for its lines, all but solid from both sides, both renderers agree, and what it reflects is as strong as from the street", () => {
     const [clear, privacy, frit] = [[0, 0], [0, 1], [1, 0]] as const;
     const whole = glassMaterial("fresh");
     const cracked = glassMaterial("cracked");
     const wanted = [
       [whole, clear, true, whole.opacity], [whole, clear, false, GLASS_INSIDE.clear], [whole, privacy, false, GLASS_INSIDE.privacy],
-      [whole, frit, false, whole.opacity], [cracked, clear, true, cracked.opacity], [cracked, clear, false, cracked.opacity],
+      [whole, frit, false, whole.opacity], [cracked, clear, true, whole.opacity], [cracked, clear, false, GLASS_INSIDE.clear],
     ] as const;
     for (const [material, tone, front, solid] of wanted) {
       const what = `${material === whole ? "whole" : "cracked"} glass, tone ${tone.join()}, ${front ? "front" : "back"}`;
@@ -293,6 +293,10 @@ describe("given the car's wheel, fittings, glass and seat-drawn materials", () =
       const [, street] = paneOnWebGl(material, tone, true);
       for (const [name, light] of [["sun", sun], ["sky", sky]] as const) expect(light, `${what}, WebGL: the ${name} in it`).toBeCloseTo(street!, 6);
       expect(solidOnWebGpu(material, tone, front), `${what}, WebGPU`).toBeCloseTo(solid, 6);
+    }
+    for (const front of [true, false]) {
+      expect(paneOnWebGl(cracked, clear, front, 1)[0], `a line of a crack, ${front ? "front" : "back"}, WebGL`).toBeCloseTo(CRACK_LINE.solid, 6);
+      expect(solidOnWebGpu(cracked, clear, front, 1), `a line of a crack, ${front ? "front" : "back"}, WebGPU`).toBeCloseTo(CRACK_LINE.solid, 6);
     }
     expect(GLASS_INSIDE.clear >= 0.12 && GLASS_INSIDE.clear <= 0.2, "a whole pane from the seat").toBe(true);
   });

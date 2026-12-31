@@ -462,7 +462,7 @@ export type GlassLook = "fresh" | "clear" | "cracked";
 const GLASS_LOOKS = {
   fresh: { opacity: 0.72, roughness: 0.08 },
   clear: { opacity: 0.78, roughness: 0.06 },
-  cracked: { opacity: 0.55, roughness: 0.32 },
+  cracked: { opacity: 0.72, roughness: 0.2 },
 } as const satisfies Record<GlassLook, { opacity: number; roughness: number }>;
 /** A pane carries snow in so many steps from none to a full cap. */
 export const GLASS_SNOW_STEPS = 4;
@@ -473,6 +473,8 @@ export const PRIVACY_SHADE = 0.3;
 export const PRIVACY_OPACITY = 0.93;
 /** How solid a whole pane, and a privacy one, is from inside the car: its dark tint is how a dim cabin looks from the street, not how the street looks from the seat. */
 export const GLASS_INSIDE = { clear: 0.16, privacy: 0.45 } as const;
+/** A crack's line on a pane: splintered glass catches the light, so it is pale (linear) and all but solid. */
+export const CRACK_LINE = { colour: [0.62, 0.7, 0.74], solid: 0.92 } as const;
 /** A matte privacy pane's roughness: the reference SUV's quarter glass reads a dark blur, not the sky's sharp mirror. */
 export const MATTE_GLASS_ROUGHNESS = 0.4;
 
@@ -482,13 +484,20 @@ const GLASS_MATERIAL = { base: MAT.GLASS_CLEAR, frit: MAT.GLASS_FRIT, privacy: M
 /** The WebGPU half of `withGlassTone`: a glass vertex's frit, privacy and matte tones (`vehicle/car-nodes.ts`). */
 export const GLASS_NODE_PATCH = new NodePatch("withGlassTone");
 
-/** A pane's back is its inside: there it clears to `GLASS_INSIDE` (its frit stays), its reflection held up by as much. A cracked pane (`map`) is clear already, and its cracks show from both sides. */
+/** A pane's back is its inside: there it clears to `GLASS_INSIDE` (its frit stays), its reflection held up by as much. */
 const GLASS_FROM_INSIDE = {
-  opacity: `float glassSolid = diffuseColor.a;\n#ifndef USE_MAP\nif (!gl_FrontFacing) diffuseColor.a = mix(mix(${glslFloat(GLASS_INSIDE.clear)}, ${glslFloat(GLASS_INSIDE.privacy)}, privacy), glassSolid, vGlassTone.x);\n#endif`,
-  gleam: "#ifndef USE_MAP\nfloat glassGleam = max(1.0, glassSolid / diffuseColor.a);\nreflectedLight.directSpecular *= glassGleam;\nreflectedLight.indirectSpecular *= glassGleam;\n#endif",
+  opacity: `float glassSolid = diffuseColor.a;\nif (!gl_FrontFacing) diffuseColor.a = mix(mix(${glslFloat(GLASS_INSIDE.clear)}, ${glslFloat(GLASS_INSIDE.privacy)}, privacy), glassSolid, vGlassTone.x);`,
+  gleam: "float glassGleam = max(1.0, glassSolid / diffuseColor.a);\nreflectedLight.directSpecular *= glassGleam;\nreflectedLight.indirectSpecular *= glassGleam;",
 };
 
-/** Per-vertex glass tone (`GLASS_ATTRIBUTE`): x 1 black frit, y 1 privacy (darker by `PRIVACY_SHADE`, opacity floored before the crack map multiplies alpha, as `material.opacity` was), y `MATTE_PRIVACY` matte privacy (rougher too); 0 on a mesh without one. */
+/** A cracked pane's lines over its own tint, from both sides: its `map` says in its alpha where one is, and nothing else. */
+const CRACKS_OVER = `#ifdef USE_MAP
+float crackLine = texture2D(map, vMapUv).a;
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${CRACK_LINE.colour.map(glslFloat).join(", ")}), crackLine);
+diffuseColor.a = mix(diffuseColor.a, ${glslFloat(CRACK_LINE.solid)}, crackLine);
+#endif`;
+
+/** Per-vertex glass tone (`GLASS_ATTRIBUTE`): x 1 black frit, y 1 privacy (darker by `PRIVACY_SHADE`, opacity floored), y `MATTE_PRIVACY` matte privacy (rougher too); 0 on a mesh without one. */
 function withGlassTone<T extends THREE.MeshStandardMaterial>(m: T): T {
   m.userData.materialIds = GLASS_MATERIAL;
   return patchMaterial(m, {
@@ -500,7 +509,7 @@ function withGlassTone<T extends THREE.MeshStandardMaterial>(m: T): T {
         .replace("#include <common>", "#include <common>\nvarying vec2 vGlassTone;")
         .replace(
           "#include <map_fragment>",
-          `float privacy = min(vGlassTone.y, 1.0);\ndiffuseColor.a = max(diffuseColor.a, privacy * ${glslFloat(PRIVACY_OPACITY)});\n${GLASS_FROM_INSIDE.opacity}\n#include <map_fragment>\ndiffuseColor.rgb *= 1.0 - max(vGlassTone.x, privacy * (1.0 - ${glslFloat(PRIVACY_SHADE)}));`,
+          `float privacy = min(vGlassTone.y, 1.0);\ndiffuseColor.a = max(diffuseColor.a, privacy * ${glslFloat(PRIVACY_OPACITY)});\n${GLASS_FROM_INSIDE.opacity}\ndiffuseColor.rgb *= 1.0 - max(vGlassTone.x, privacy * (1.0 - ${glslFloat(PRIVACY_SHADE)}));\n${CRACKS_OVER}`,
         )
         .replace(
           "#include <roughnessmap_fragment>",
@@ -536,6 +545,7 @@ export function glassMaterial(look: GlassLook, color: number = GLASS_COLOR, snow
   return m;
 }
 
+/** A pane's cracks: in alpha, how much of a line there is. A star about its middle, its rays thinning out to the frame, broken rings between them; past its edge it runs on mirrored, for a pane struck off its middle (`CarCore.seatCrack`). */
 export const getCrackMap = once((): THREE.Texture => {
   if (typeof document === "undefined") {
     const t = new THREE.DataTexture(new Uint8Array([180, 200, 210, 48]), 1, 1);
@@ -547,35 +557,46 @@ export const getCrackMap = once((): THREE.Texture => {
   c.height = 512;
   const ctx = c.getContext("2d")!;
   ctx.clearRect(0, 0, 512, 512);
-  ctx.fillStyle = "rgba(180,200,210,0.18)";
-  ctx.fillRect(0, 0, 512, 512);
-  ctx.strokeStyle = "rgba(12,14,18,0.82)";
-  ctx.lineWidth = 1.4;
-  const cx = 256;
-  const cy = 256;
-  for (let i = 0; i < 18; i++) {
-    const ang = (i / 18) * Math.PI * 2 + Math.random() * 0.2;
+  ctx.lineCap = "round";
+  const line = (x0: number, y0: number, x1: number, y1: number, width: number, solid: number): void => {
+    ctx.strokeStyle = `rgba(255,255,255,${solid})`;
+    ctx.lineWidth = width;
     ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    let x = cx;
-    let y = cy;
-    const steps = 4 + Math.floor(Math.random() * 4);
-    for (let s = 0; s < steps; s++) {
-      x += detCos(ang + (Math.random() - 0.5) * 0.8) * (40 + Math.random() * 50);
-      y += detSin(ang + (Math.random() - 0.5) * 0.8) * (40 + Math.random() * 50);
-      ctx.lineTo(x, y);
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+  };
+  const rays = 13;
+  // Each ray's corners, a step at a time from the middle.
+  const corners = Array.from({ length: rays }, (_, ray) => {
+    const way = ((ray + 0.5 * Math.random()) / rays) * Math.PI * 2;
+    const steps = 3 + Math.floor(Math.random() * 4);
+    let [x, y] = [256, 256];
+    return Array.from({ length: steps }, () => {
+      const turn = way + (Math.random() - 0.5) * 0.5;
+      const far = 34 + Math.random() * 28;
+      x += detCos(turn) * far;
+      y += detSin(turn) * far;
+      return [x, y] as const;
+    });
+  });
+  for (const [ray, ends] of corners.entries()) {
+    const beside = corners[(ray + 1) % rays]!;
+    let [x, y] = [256, 256];
+    for (const [step, [toX, toY]] of ends.entries()) {
+      line(x, y, toX, toY, Math.max(1.5, 5 - step), Math.max(0.45, 0.95 - 0.12 * step));
+      // A broken ring: from this corner to the next ray's.
+      const next = beside[step];
+      if (next !== undefined && step < 3 && Math.random() < 0.65) line(toX, toY, next[0], next[1], 2.2 - 0.4 * step, 0.7 - 0.14 * step);
+      [x, y] = [toX, toY];
     }
-    ctx.stroke();
   }
-  ctx.lineWidth = 0.8;
-  for (let i = 0; i < 22; i++) {
-    ctx.beginPath();
-    ctx.moveTo(Math.random() * 512, Math.random() * 512);
-    ctx.lineTo(Math.random() * 512, Math.random() * 512);
-    ctx.stroke();
-  }
+  ctx.fillStyle = "rgba(255,255,255,0.95)";
+  ctx.beginPath();
+  ctx.arc(256, 256, 9, 0, Math.PI * 2);
+  ctx.fill();
   const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.MirroredRepeatWrapping;
   return tex;
 });
 

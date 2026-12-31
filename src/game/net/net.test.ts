@@ -36,6 +36,7 @@ import { channelTexels, wearTexels } from "../present/paint-scratch.test-util.ts
 import { drawSnapshots } from "./net-view.ts";
 import { NO_GAME, sentAll } from "./sent-snapshot.test-util.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
+import { HIT_MAX } from "../vehicle/paint-hits.ts";
 import { SCRAPE_MAX } from "../vehicle/paint-scrapes.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { VEHICLE_CLASS_IDS } from "../vehicle/vehicle-classes.ts";
@@ -202,8 +203,8 @@ describe("given a two-car network snapshot with every field filled in", () => {
       for (let k = 0; k < 3; k++) expect(b.parts.wheels[i * 7 + k]).toBe(Math.fround(a.parts.wheels[i * 7 + k]!));
       for (let k = 3; k < 7; k++) expect(Math.abs(b.parts.wheels[i * 7 + k]! - a.parts.wheels[i * 7 + k]!)).toBeLessThanOrEqual(Q.quat);
     }
-    // 18-byte header, 31-byte poses (body, paint, meter, spin, pose), a 688-byte wreck (its impact block is 12 numbers of 2 bytes, its load crush 10, its paint's stroke count 1) with 20 more per loose wheel (2): a loose part's pose is not sent.
-    expect(w.off).toBe(18 + 31 + (688 + 20 * 2) + 31);
+    // 18-byte header, 31-byte poses (body, paint, meter, spin, pose), a 695-byte wreck (6 of it where each pane's cracks start, its impact block is 12 numbers of 2 bytes, its load crush 10, its paint's stroke count and hit count 1 each) with 20 more per loose wheel (2): a loose part's pose is not sent.
+    expect(w.off).toBe(18 + 31 + (695 + 20 * 2) + 31);
   });
 });
 
@@ -311,7 +312,7 @@ describe("given a client drawing a car between two of the host's snapshots, 33 m
   });
 });
 
-describe("given 32 cars wrecked as far as a snapshot can carry: every part and wheel loose, every paint stroke used", () => {
+describe("given 32 cars wrecked as far as a snapshot can carry: every part and wheel loose, every paint stroke and hit used", () => {
   it("when they are written, then the snapshot is exactly the most bytes a snapshot is allowed to hold (the recorder sizes its fixed buffers from it)", () => {
     const s = makeSnapshot();
     ensureFrames(s, 32, L);
@@ -322,6 +323,7 @@ describe("given 32 cars wrecked as far as a snapshot can carry: every part and w
       f.parts.flags.fill(1);
       f.parts.wheelLoose = (1 << L.wheels) - 1;
       f.parts.scrapeCount = SCRAPE_MAX;
+      f.parts.dintCount = HIT_MAX;
     }
     const w = new Writer();
     writeSnapshot(w, s, L);
@@ -683,6 +685,32 @@ describe("given a host car whose paint a slide scratched, and nothing else: not 
     clientView.frame([client], 1 / FRAME_HZ);
     expect(wearTexels(client).length, "the repaired car samples no mask").toBeLessThan(clientMask.length);
     expect(clientMask.some((v) => v > 0), "its old mask, back in the pool, is clean").toBe(false);
+  });
+});
+
+describe("given a host's parked car that was shot once and struck with a club once, and nothing else", () => {
+  it("when its snapshots cross the wire and a client draws them, then the client's car has the same hole and dent and is no wreck, and once the host repairs the car they are gone", () => {
+    const host = makeCar();
+    const client = makeCar();
+    for (const car of [host, client]) car.spawnFacing(0, 0, 0, 0);
+    host.dint({ x: -0.85, y: 0.7, z: 0.2 }, { radius: 0.03, depth: 0.003, holed: true });
+    host.dint({ x: 0.2, y: 0.95, z: 1.5 }, { radius: 0.05, depth: 0.0095, holed: false });
+    host.shootGlass("doorL", 0x3a);
+    const applied: number[] = [];
+    drawSnapshots([sent(host, 5)], [1], applied, [client], 5, 1 / FRAME_HZ, NO_GAME, -1);
+    expect([client.hits.count, client.crashed], "hits, a wreck").toEqual([2, false]);
+    expect(firstMismatch(client.hits.list, host.hits.list), "the client's hits").toBeUndefined();
+    expect([client.glassPanes[2]!.state, client.glassPanes[2]!.crackAt], "its pane, cracked where it was shot").toEqual(["cracked", 0x3a]);
+    const view = new PaintScratches();
+    applyScratch(client);
+    view.frame([client], 1 / FRAME_HZ);
+    const mask = wearTexels(client);
+    expect(mask.some((v) => v > 0), "control: they are in what its paint is drawn from").toBe(true);
+    host.spawnFacing(0, 0, 0, 0);
+    drawSnapshots([sent(host, 6)], [2], applied, [client], 6, 1 / FRAME_HZ, NO_GAME, -1);
+    view.frame([client], 1 / FRAME_HZ);
+    expect(client.hits.count, "repaired on the client").toBe(0);
+    expect(mask.some((v) => v > 0), "its old mask, back in the pool, is clean").toBe(false);
   });
 });
 

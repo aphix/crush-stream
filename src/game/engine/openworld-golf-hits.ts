@@ -9,9 +9,8 @@ import { STRAIGHT_UP } from "../kernel/scalar.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { EFFECT } from "../present/effect-synth.ts";
 import type { CitySounds } from "./engine-audio-effects.ts";
-import type { CarPick } from "./engine-openworld.ts";
 import type { ActorPlace } from "./engine-openworld-law.ts";
-import { BALL_FORCE, strikeCar } from "./openworld-struck.ts";
+import { BALL_FORCE, blankCarPick, type CarPick, strikeCar } from "./openworld-struck.ts";
 
 /** What the hits need of the engine: the cars, a ray against them, the sparks where a ball lands on one, the ear, and whether this machine is a guest. */
 type GolfHitPorts = { cars(): readonly DeformableCar[]; pickCar(ray: LookRay, range: number, out: CarPick): void; shotSparks(x: number, y: number, z: number, ray: LookRay): void; sounds?: CitySounds; isClient(): boolean };
@@ -50,7 +49,7 @@ export class GolfHits {
   private readonly crowd: CivilianCrowd;
   private readonly ports: GolfHitPorts;
   private readonly met: Meeting = { index: -1, along: Infinity };
-  private readonly car: CarPick = { car: -1, x: 0, y: 0, z: 0, along: Infinity, pane: null };
+  private readonly car = blankCarPick();
   /** How many children and animals each player's balls have hit in game day `bonkDay`. */
   private readonly bonks = new Uint8Array(PLAYER_ACTORS);
   private bonkDay = -1;

@@ -18,15 +18,17 @@ const HEAD_ON_MPS = 13;
 /** After this many steps the game writes to the cars: a door swung, a push given, a pane shot, and a torso thrown on another pane. */
 const WRITTEN_AT = 300;
 const REAR = HIT_PARTS.indexOf("rear");
+/** Where a club lands on a car's lid (rest m). */
+const STRUCK = { x: 0.2, y: 0.95, z: -1.9 };
 
-/** What a car does after a step: where it is, how it moves, its right door's angle, and whether its rear window is cracked or gone. */
+/** What a car does after a step: where it is, how it moves, its right door's angle, whether its rear window is cracked or gone, its lamps that are out, and how deep its paint is pressed in where it is struck (`STRUCK`). */
 function stateOf(car: DeformableCar): number[] {
   const { position } = car.group;
   const rear = car.glassPanes.find((pane) => pane.name === "rear")!;
-  return [position.x, position.y, position.z, car.velocity.x, car.velocity.y, car.velocity.z, car.doorHinge(1).theta, ["intact", "cracked", "shattered"].indexOf(rear.state)];
+  return [position.x, position.y, position.z, car.velocity.x, car.velocity.y, car.velocity.z, car.doorHinge(1).theta, ["intact", "cracked", "shattered"].indexOf(rear.state), car.lamps.filter((lamp) => !lamp.intact).length, car.hits.depthAt(STRUCK.x, STRUCK.y, STRUCK.z)];
 }
 
-describe("given a recorded head-on after which a door was swung, a car pushed, one rear window shot and the other struck by a torso", () => {
+describe("given a recorded head-on after which a door was swung, a car pushed, one rear window shot and the other struck by a torso, a tail lamp put out and a lid dented", () => {
   // mutation: sed -i 's/^    this.poked?.(this, POKE.door, side, theta, 0);//' src/game/vehicle/car-parts.ts
   // mutation: sed -i 's/^    this.poked?.(this, POKE.shove, x, y, z);//' src/game/vehicle/car-core.ts
   // mutation: sed -i 's/^    this.poked?.(this, POKE.glass, .*$//' src/game/vehicle/car-glass-break.ts
@@ -52,6 +54,8 @@ describe("given a recorded head-on after which a door was swung, a car pushed, o
       cars[0]!.setDoorOpen(1, 0.6);
       cars[1]!.shove(0.5, 0, 1.2);
       cars[1]!.shootGlass("rear");
+      cars[1]!.breakFitting(cars[1]!.lamps.findIndex((lamp) => lamp.intact));
+      cars[1]!.dint(STRUCK, { radius: 0.05, depth: 0.0095, holed: false });
       const push = { x: 0, y: 0, z: -3 };
       cars[0]!.hitPart(REAR, 100, push);
       rec.partHit(0, REAR, 100, push.x, push.y, push.z);
@@ -59,7 +63,10 @@ describe("given a recorded head-on after which a door was swung, a car pushed, o
     rec.end();
     const clip = rec.ledger.kept[0];
     must(clip, "the head-on made no clip");
-    expect([live[WRITTEN_AT]![7], live[WRITTEN_AT]![15]], "both rear windows are cracked and hold").toEqual([1, 1]);
+    const each = live[WRITTEN_AT]!.length / 2;
+    expect([live[WRITTEN_AT]![7], live[WRITTEN_AT]![each + 7]], "both rear windows are cracked and hold").toEqual([1, 1]);
+    expect(live[WRITTEN_AT]![each + 8]! - live[WRITTEN_AT - 1]![each + 8]!, "control: a lamp more is out").toBe(1);
+    expect(live[WRITTEN_AT]![each + 9], "control: the lid is dented").toBeGreaterThan(0.009);
     const from = Math.round(clip.t0 / H);
     const sim = new ClipSim(clip, clip.cars.map((car) => cars[car.slot]!), { dress: () => {}, collide: () => {}, blend: new PoseBlend() });
     sim.restart();

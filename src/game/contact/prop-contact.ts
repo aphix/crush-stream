@@ -10,8 +10,8 @@ import { bodySpan } from "./body-face.ts";
 import { leans } from "./hull-gap.ts";
 import { PUSH_SPEED } from "../deform/push-budget.ts";
 import { HIT_AHEAD, impulseCar, markApproach, wallBounce } from "./pair-contact.ts";
-import { BELLY_ABSENT, POINT_X, POINT_Y, POINT_Z, WALL_CRUSH } from "../vehicle/car-air-body.ts";
-import { loadPoints } from "../vehicle/car-air-points.ts";
+import { BELLY_ABSENT, HUBS, POINT_X, POINT_Y, POINT_Z, WALL_CRUSH } from "../vehicle/car-air-body.ts";
+import { hubsUnderBody, loadPoints } from "../vehicle/car-air-points.ts";
 import { cageLift, centreInto, centreY } from "../vehicle/car-cage-rig.ts";
 import type { CageFields } from "../vehicle/car-cage.ts";
 import { rigidPress } from "../vehicle/paint-scrapes.ts";
@@ -253,6 +253,13 @@ function payKnock(car: DeformableCar, mass: number, closing: number, hits: PropH
   if (closing > 2) hits.fx(_c, _n, closing * 0.4);
 }
 
+/** Knocked prop `id` of `mass` kg flies off ahead of car `i`, away from where they met (`_c`, `_n`), and the car pays for it (`payKnock`). */
+function flingProp(car: DeformableCar, i: number, id: number, mass: number, closing: number, hits: PropHits): void {
+  const v = car.velocity;
+  hits.knock(id, i, v.x * 1.1 - _n.x * 1.5, propLift(hypot2(v.x, v.z)), v.z * 1.1 - _n.z * 1.5);
+  payKnock(car, mass, closing, hits);
+}
+
 /** A broken post leaves a little slower than the car and close to the road, turning about where it was hit, not thrown over the street. */
 const POST_LIFT = 1;
 const POST_LIFT_SHARE = 0.1;
@@ -356,8 +363,7 @@ function solidContact(car: DeformableCar, i: number, s: Surface, k: number, knoc
   const knocks = role === KNOCK && closing > P[o + PR_KNOCK_V]!;
   if (knocks) {
     knocked[id] = 1;
-    hits.knock(id, i, v.x * 1.1 - nx * 1.5, propLift(hypot2(v.x, v.z)), v.z * 1.1 - nz * 1.5);
-    payKnock(car, P[o + PR_MASS]!, closing, hits);
+    flingProp(car, i, id, P[o + PR_MASS]!, closing, hits);
     return;
   }
   const hardness = P[o + PR_HARD]!;
@@ -408,6 +414,75 @@ function solidContact(car: DeformableCar, i: number, s: Surface, k: number, knoc
   hits.wall(id, i, closing, _hit[FF_CX]!, _hit[FF_CZ]!, nx, nz);
 }
 
+const _hub = new THREE.Vector3();
+/** A thing under a tyre is crushed at any speed (m/s) past a car's creep at rest. */
+const TYRE_ROLLS = 0.2;
+
+/**
+ * Whether one of `car`'s tyres stands in prism `o` of `P`, met by its side or rolled onto: `_foot` is then that tyre's plan at the prism's height (its width, and its length where it is longest there) and
+ * `_hit` the face it met. The body's box (`bodySpan`) knows no tyre, and a monster truck's body clears a bench.
+ */
+function tyreIn(car: DeformableCar, P: Float64Array, o: number, dt: number): boolean {
+  const { r: stock, halfW } = car.frame.rig.tyre;
+  const wreck = car.deform.massActive;
+  const top = P[o + PR_TOP]!;
+  const base = P[o + PR_BASE]!;
+  _foot[FOOT_RX] = car.rightFlat.x;
+  _foot[FOOT_RZ] = car.rightFlat.z;
+  _foot[FOOT_FX] = car.fwdFlat.x;
+  _foot[FOOT_FZ] = car.fwdFlat.z;
+  for (let i = 0; i < 4; i++) {
+    if (car.deform.hubPopped(HUBS[i]!)) continue;
+    const scale = car.wheels[i]!.scale.x;
+    const r = stock * scale;
+    const at = wreck ? car.deform.massLocal(HUBS[i]!) : null;
+    _hub.set(at === null ? car.frame.wx[i]! : at.x, r, at === null ? car.frame.wz[i]! : at.z).applyQuaternion(car.group.quaternion).add(car.group.position);
+    const off = top < _hub.y ? _hub.y - top : Math.max(0, base - _hub.y);
+    if (off >= r) continue;
+    _foot[FOOT_X] = _foot[FOOT_MX] = _hub.x;
+    _foot[FOOT_Z] = _foot[FOOT_MZ] = _hub.z;
+    _foot[FOOT_HW] = halfW * scale;
+    _foot[FOOT_HL] = Math.sqrt(r * r - off * off);
+    if (footFace(P, o, _foot, car.velocity.x, car.velocity.z, dt, _hit)) return true;
+  }
+  return false;
+}
+
+/** The tyre `tyreIn` found meets post `slot`: it breaks by the posts' own law, at the tyre's height, and costs the car what a post costs (no body to crumple); a slower tyre climbs it or is held by it (`readTyreSides`). */
+function tyrePost(car: DeformableCar, i: number, s: Surface, slot: number, closing: number, knocked: Uint8Array, hits: PropHits): void {
+  const posts = s.posts!;
+  const r = car.frame.rig.tyre.r * car.wheels[0]!.scale.x;
+  const { totalMass } = car.deform;
+  if (!posts.breaksAt(slot, closing * posts.blowGain(slot, _hub.y - r, _hub.y + r, car.group.position.y, totalMass))) return;
+  const cost = posts.costOf(slot, closing);
+  impulseCar(car, _n.x, 0, _n.z, cost * totalMass);
+  hits.wall(posts.prop[slot]!, i, cost, _c.x, _c.z, _n.x, _n.z);
+  breakPost(car, i, s, slot, knocked, hits, closing);
+}
+
+/** Car `i`'s tyres against knockable prism or post `k` of `s` its body left standing: a tyre that rolls into a knockable thing or onto it knocks it off its spot at any speed, a thing between the wheels stays. */
+function tyreContact(car: DeformableCar, i: number, s: Surface, k: number, knocked: Uint8Array, hits: PropHits, dt: number): void {
+  const P = s.p;
+  const o = k * P_STRIDE;
+  const id = P[o + PR_ID]!;
+  const role = P[o + PR_WALL];
+  const post = role === PROP && s.posts !== null ? s.posts.slotOf(id) : -1;
+  if ((post < 0 && (role !== KNOCK || P[o + PR_MASS] === 0)) || knocked[id] === 1 || (_span.low < P[o + PR_TOP]! && !hubsUnderBody(car)) || !tyreIn(car, P, o, dt)) return;
+  const v = car.velocity;
+  const nx = _hit[FF_NX]!;
+  const nz = _hit[FF_NZ]!;
+  const closing = Math.max(0, -(v.x * nx + v.z * nz));
+  if (closing <= TYRE_ROLLS && v.y > -TYRE_ROLLS) return;
+  _c.set(_hit[FF_CX]!, Math.min(_hub.y, (P[o + PR_BASE]! + P[o + PR_TOP]!) / 2), _hit[FF_CZ]!);
+  _n.set(nx, 0, nz);
+  if (post >= 0) {
+    tyrePost(car, i, s, post, closing, knocked, hits);
+    return;
+  }
+  knocked[id] = 1;
+  flingProp(car, i, id, P[o + PR_MASS]!, closing, hits);
+}
+
 const _sideAt = new THREE.Vector3();
 const _sideSlide = new THREE.Vector3();
 const _sideBand = new THREE.Vector2();
@@ -452,6 +527,7 @@ export function propContact(car: DeformableCar, i: number, solids: Surface, knoc
   let onFaces = d.faceContacts;
   for (let n = 0; n < count; n++) {
     solidContact(car, i, solids, list[n]!, knocked, hits, dt);
+    tyreContact(car, i, solids, list[n]!, knocked, hits, dt);
     onFaces = Math.max(onFaces, d.faceContacts);
   }
   d.faceContacts = onFaces;

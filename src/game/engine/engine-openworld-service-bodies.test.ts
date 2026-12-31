@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { beforeAll, describe, expect, it } from "vitest";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
+import { blankCarPick } from "./openworld-struck.ts";
 import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import { SERVICE } from "../ai/civilians/litter-table.ts";
 import { outageOf } from "../ai/civilians/society-outage.ts";
@@ -214,7 +215,7 @@ describe("given the real engine's city with one of its vehicles standing in the 
     const way = to.clone().sub(from);
     const length = way.length();
     way.normalize();
-    const pick = { car: -1, x: 0, y: 0, z: 0, along: Infinity, pane: null };
+    const pick = blankCarPick();
     rig.engine["pickCar"](Object.assign(new LookRay(), { eyeX: from.x, eyeY: from.y, eyeZ: from.z, dirX: way.x, dirY: way.y, dirZ: way.z }), length, pick);
     return pick.along;
   }

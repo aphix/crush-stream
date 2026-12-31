@@ -324,6 +324,15 @@ see it; each axle's shock shafts slide into the frame's shock bodies, so the pai
   deep, so the light catches its shoulders. Where G is up it is read again as a cubic B-spline (four bilinear fetches):
   bilinear G kinks at every texel, which the bump draws as blocky steps. No pattern of the shader's own; same program at every
   tier.
+- **Small dents and holes** (`vehicle/paint-hits.ts` `PaintHits`, `DeformableCar.dint`): what a blow, a golf ball or a bullet leaves
+  in the paint, at most 32 a car, the oldest goes first. Each is a rest point (0.125 mm steps), a radius and a depth, so it goes along with the
+  door or the lid it is in and with a crushed skin; the body's shape is untouched and the car no wreck for one. A dent struck again within half its
+  radius gets deeper in place, and close holes' bowls add up. Sim state as the strokes are: on the wire, in the keyframe and told as a
+  poke (`POKE.dint`), gone after a repair. They are listed in the wear mask's last row (`HIT_ROW`), and the paint reads them there by rest
+  distance (`hitsAt`, both renderers): a bowl adds to the dent relief, a hole is dark with a ragged ring of bared metal. No draw more, and no mask for a car with none.
+- **A cracked pane** keeps its tint: the crack map's alpha says where a line is, and the line is drawn pale and all but solid over it
+  (`CRACKS_OVER`, `glassNodes`). Its star sits where it was struck (`crackSpot`, a byte a pane on the wire): the pane's own texture
+  coordinates move (`seatCrack`), since every cracked pane shares one material. A crash's cracks start in its middle.
 - **Spatter:** a grounded wheel on loose ground throws its surface's dots onto the car's lower body (`PaintScratches.spatter`, live play
   only): each surface's row in `world/catalog.ts` `SURFACES` names its `spatter` (colour, opacity cap, dots per stamp, cover per dot;
   mud dark and heavy, dirt dusty tan, grass a sparse green-brown speckle, gravel and sand light dust; paved surfaces none). The cars take

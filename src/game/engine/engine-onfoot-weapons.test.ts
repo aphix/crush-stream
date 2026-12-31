@@ -7,7 +7,7 @@ import { blankPad, PAD_BUTTON, type PadState, type TouchPad } from "../vehicle/g
 import { activeGround } from "../world/ground.ts";
 import { WEAPONS } from "./engine-onfoot-arms.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
-import type { CarPick } from "./engine-openworld.ts";
+import { blankCarPick } from "./openworld-struck.ts";
 import { RayNearest } from "./ray-nearest.ts";
 
 const LINK = "#scene=openworld&seed=beef";
@@ -120,7 +120,7 @@ describe("given the real engine in the open world, its player on foot", () => {
     const pane = sides.reduce((near, next) => (at(next).distanceTo(eye) < at(near).distanceTo(eye) ? next : near));
     const centre = at(pane);
     const ray = rayFrom(eye.x, eye.y, eye.z, centre.x, centre.y, centre.z);
-    const out: CarPick = { car: -1, x: 0, y: 0, z: 0, along: Infinity, pane: null };
+    const out = blankCarPick();
     const cast = vi.spyOn(RayNearest.prototype, "find");
     let calls: typeof cast.mock.calls = [];
     try {

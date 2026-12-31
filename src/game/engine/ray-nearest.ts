@@ -22,6 +22,9 @@ export class RayNearest {
   object: THREE.Object3D | null = null;
   readonly point = new THREE.Vector3();
   distance = Infinity;
+  /** The corners of the triangle hit in `object`'s geometry, and the point in its frame; -1 where another object's own `raycast` answered. */
+  readonly corners = new Int32Array(3).fill(-1);
+  readonly local = new THREE.Vector3();
 
   /** The nearest hit of `raycaster` on `roots` and all of their descendants. */
   find(raycaster: THREE.Raycaster, roots: readonly THREE.Object3D[]): void {
@@ -49,7 +52,7 @@ export class RayNearest {
     _theirs.length = 0;
     const answer: unknown = object.raycast(raycaster, _theirs);
     const stop = answer === false;
-    for (let at = 0; at < _theirs.length; at++) this.offer(_theirs[at]!.object, _theirs[at]!.point, _theirs[at]!.distance);
+    for (let at = 0; at < _theirs.length; at++) if (this.offer(_theirs[at]!.object, _theirs[at]!.point, _theirs[at]!.distance)) this.corners.fill(-1);
     _theirs.length = 0;
     return stop;
   }
@@ -106,15 +109,46 @@ export class RayNearest {
       _world.copy(_at).applyMatrix4(mesh.matrixWorld);
       const distance = raycaster.ray.origin.distanceTo(_world);
       if (distance < raycaster.near || distance > raycaster.far) continue;
-      this.offer(mesh, _world, distance);
+      if (!this.offer(mesh, _world, distance)) continue;
+      this.local.copy(_at);
+      for (let k = 0; k < 3; k++) this.corners[k] = index === null ? j + k : index[j + k]!;
     }
   }
 
-  private offer(object: THREE.Object3D, point: THREE.Vector3, distance: number): void {
-    if (distance >= this.distance) return;
+  /** The triangle hit's `attribute` (two or three numbers a vertex; z 0 of two) at the point hit, into `out`; false where the object has none, or no triangle is known. */
+  attributeAt(attribute: string, out: THREE.Vector3): boolean {
+    if (!(this.object instanceof THREE.Mesh) || this.corners[0]! < 0) return false;
+    const geometry: THREE.BufferGeometry = this.object.geometry;
+    const values = geometry.getAttribute(attribute);
+    if (values === undefined) return false;
+    const position = geometry.getAttribute("position");
+    const i = this.corners[0]!;
+    const j = this.corners[1]!;
+    const k = this.corners[2]!;
+    _a.fromBufferAttribute(position, i);
+    _b.fromBufferAttribute(position, j);
+    _c.fromBufferAttribute(position, k);
+    if (THREE.Triangle.getBarycoord(this.local, _a, _b, _c, _at) === null) return false;
+    const { x, y, z } = _at;
+    if (values.itemSize === 2) {
+      // Never as three: a `z` read past the end is undefined, and one such vector has V8 box the numbers of all of them.
+      out.set(x * values.getX(i) + y * values.getX(j) + z * values.getX(k), x * values.getY(i) + y * values.getY(j) + z * values.getY(k), 0);
+      return true;
+    }
+    _a.fromBufferAttribute(values, i);
+    _b.fromBufferAttribute(values, j);
+    _c.fromBufferAttribute(values, k);
+    out.set(0, 0, 0).addScaledVector(_a, x).addScaledVector(_b, y).addScaledVector(_c, z);
+    return true;
+  }
+
+  /** Whether the hit offered is the nearest yet, and so kept. */
+  private offer(object: THREE.Object3D, point: THREE.Vector3, distance: number): boolean {
+    if (distance >= this.distance) return false;
     this.object = object;
     this.point.copy(point);
     this.distance = distance;
+    return true;
   }
 }
 

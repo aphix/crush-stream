@@ -7,6 +7,7 @@ import type { DeformableCar } from "../vehicle/car.ts";
 import { HELD } from "../world/openworld/held-items.ts";
 import { OnFootRig } from "./engine-onfoot.test-util.ts";
 import { WEAPONS } from "./engine-onfoot-arms.ts";
+import { blankCarPick } from "./openworld-struck.ts";
 
 const LINK = "#scene=openworld&seed=beef";
 /** A swing and the pause after it (s). */
@@ -54,6 +55,8 @@ describe("given the real engine in the open world, its player on foot by a parke
     const own = rig.torso();
     rig.place(PARKED, own.x + 9, own.z);
     rig.run(0.5);
+    // As a drawn frame leaves it: the rig draws none.
+    car().group.updateMatrixWorld(true);
   });
   afterAll(() => rig.dispose());
 
@@ -130,16 +133,60 @@ describe("given the real engine in the open world, its player on foot by a parke
     car().poked = before;
   });
 
+  it("when its door is shot and then swung open, then the hole is where it was on the door and went along with it; a swing of the club at the hood leaves a dent, his fist none", () => {
+    const door = car().lookMeshes().doors[0]!;
+    const middle = new THREE.Box3().setFromObject(door).getCenter(new THREE.Vector3());
+    const { position } = car().group;
+    const out = new THREE.Vector3(middle.x - position.x, 0, middle.z - position.z).normalize();
+    const world = rig.engine["openWorld"];
+    const own = rig.engine["ownCar"]();
+    const pick = blankCarPick();
+    const from = (at: THREE.Vector3): LookRay => Object.assign(new LookRay(), { eyeX: at.x + 1.5 * out.x, eyeY: at.y - 0.1, eyeZ: at.z + 1.5 * out.z, dirX: -out.x, dirY: 0, dirZ: -out.z });
+    world.shoot(own, from(middle), WEAPONS.pistol);
+    expect(car().hits.count, "holes").toBe(1);
+    rig.engine["pickCar"](from(middle), 5, pick);
+    const hole = pick.rest.clone();
+    expect(car().hits.depthAt(hole.x, hole.y, hole.z), "m deep where it went in").toBeGreaterThan(0.002);
+    // The spot on the door and where he shot from, both as the door carries them.
+    car().poseNow();
+    const onDoor = door.worldToLocal(new THREE.Vector3(pick.x, pick.y, pick.z));
+    const eyeByDoor = door.worldToLocal(new THREE.Vector3(pick.x + out.x, pick.y, pick.z + out.z));
+    // At once: in a moment that passes, the city's traffic may want the car.
+    car().setDoorOpen(-1, 0.9);
+    car().poseNow();
+    const moved = door.localToWorld(onDoor.clone());
+    expect(moved.distanceTo(new THREE.Vector3(pick.x, pick.y, pick.z)), "control: m the door carried that spot").toBeGreaterThan(0.2);
+    const eye = door.localToWorld(eyeByDoor);
+    const way = moved.clone().sub(eye).normalize();
+    rig.engine["pickCar"](Object.assign(new LookRay(), { eyeX: eye.x, eyeY: eye.y, eyeZ: eye.z, dirX: way.x, dirY: way.y, dirZ: way.z }), 5, pick);
+    // Its skin hugs the body while it is shut and springs 2 cm out as it opens.
+    expect(pick.rest.distanceTo(hole), "m from the hole on the door").toBeLessThan(0.04);
+    rig.place(PARKED, position.x, position.z);
+    expect(car().hits.count, "a car put back has none").toBe(0);
+
+    const box = new THREE.Box3().setFromObject(car().group);
+    const half = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2;
+    const dents: number[] = [];
+    for (const held of [HELD.none, HELD.golfClub]) {
+      standBy(0.3, half + 0.3, false, held);
+      swing();
+      dents.push(car().hits.count);
+    }
+    expect(dents, "dents after a fist and a club").toEqual([0, 1]);
+    expect(car().crashed, "crashed").toBe(false);
+  });
+
   it("when he swings at a shop's window, or shoots at it, then its pane cracks where it was struck, once for the same spot", () => {
     const world = rig.engine["openWorld"];
     const { panes } = world["golf"]!;
     const { places } = world["map"]!;
-    const shop = places.findIndex((place, at) => place.interior === "store" && place.host === undefined && panes["windows"](at).some(({ face, y0, y1 }) => face === 1 && y0 < 1.3 && y1 > 1.3));
-    expect(shop, "control: a shop with a window at his height").toBeGreaterThanOrEqual(0);
-    const { x, z, yaw, depth } = places[shop]!;
-    const { along0, along1 } = panes["windows"](shop).find(({ face, y0, y1 }) => face === 1 && y0 < 1.3 && y1 > 1.3)!;
-    const along = (along0 + along1) / 2;
-    const spot = (out: number): [number, number] => [x + (depth / 2 + out) * Math.cos(yaw) + along * Math.sin(yaw), z - (depth / 2 + out) * Math.sin(yaw) + along * Math.cos(yaw)];
+    const shop = places.findIndex((place) => place.interior === "store" && place.host === undefined);
+    const { yaw } = places[shop]!;
+    // Its street window: the lowest of its panes.
+    const middles = panes.glazing.middlesOf(shop);
+    const [paneX, paneY, paneZ] = middles;
+    expect(Math.abs(paneY! - 1.6), "control: m from his chest to the middle of it").toBeLessThan(0.5);
+    const spot = (out: number): [number, number] => [paneX! + out * Math.cos(yaw), paneZ! - out * Math.sin(yaw)];
     const own = rig.engine["ownCar"]();
     const cracked = (): number => (panes.tend(world["seconds"]), panes.cracked);
     const [hisX, hisZ] = spot(0.8);

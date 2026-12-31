@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { abs, ceil, dFdx, dFdy, exp2, float, floor, fract, fwidth, int, ivec2, log2, max, min, mix, pow, select, sin, smoothstep, step, texture, uniform, uniformArray, vec2, vec3, vec4 } from "three/tsl";
+import { abs, ceil, dFdx, dFdy, distance, exp2, float, floor, Fn, fract, fwidth, int, ivec2, length, log2, Loop, max, min, mix, pow, select, sin, smoothstep, step, texture, uniform, uniformArray, vec2, vec3, vec4 } from "three/tsl";
 import type { Node, NodeMaterial, TextureNode } from "three/webgpu";
 import { once } from "../kernel/scalar.ts";
 import { SPATTER_ROUGHNESS } from "../vehicle/bare-metal.ts";
@@ -107,13 +107,41 @@ function dentRead(map: TextureNode, st: Vec2): Vec2 {
   const w1 = vec2(4).sub(u.mul(u).mul(6)).add(u.mul(u).mul(u).mul(3)).div(6);
   const w3 = u.mul(u).mul(u).div(6);
   const lo = w0.add(w1);
-  const at0 = i.sub(0.5).add(w1.div(lo)).div(side);
-  const at1 = i.add(1.5).add(w3.div(vec2(1).sub(lo))).div(side);
+  const size = vec2(side, SCRATCH.rows);
+  const at0 = i.sub(0.5).add(w1.div(lo)).div(size);
+  const at1 = i.add(1.5).add(w3.div(vec2(1).sub(lo))).div(size);
   const g = (at: Vec2): Scalar => map.sample(at).g;
   const g0 = lo.x.mul(g(at0)).add(float(1).sub(lo.x).mul(g(vec2(at1.x, at0.y))));
   const g1 = lo.x.mul(g(vec2(at0.x, at1.y))).add(float(1).sub(lo.x).mul(g(at1)));
   const blurred = lo.y.mul(g0).add(float(1).sub(lo.y).mul(g1));
   return vec2(min(float(1), blurred.div(SCRATCH.dentFloor)), smoothstep(SCRATCH.dentFloor, 1, blurred));
+}
+
+/** `hitsAt` of the GLSL: the car's small dents as a share of a full crease, a bullet hole's share here, and that of the metal bared round one. */
+function hitsAt(map: TextureNode): Rgb {
+  // Taken outside the loop: how often it runs is read from the texture, and WGSL takes derivatives only where every pixel goes the same way.
+  const px = length(fwidth(restPoint)).toVar();
+  const point = vec3(restPoint).toVar();
+  const texel = (x: Node<"int">): Vec4 => floor(map.load(ivec2(x, int(SCRATCH.hitRow))).mul(BYTE).add(0.5));
+  return Fn(() => {
+    const sum = vec3(0).toVar();
+    const count = int(texel(int(0)).r);
+    Loop({ start: int(0), end: count, type: "int", condition: "<" }, ({ i }) => {
+      const a = texel(i.mul(2).add(1)).toVar();
+      const b = texel(i.mul(2).add(2)).toVar();
+      const at = vec3(a.x.add(a.y.mul(256)), a.z.add(a.w.mul(256)), b.x.add(b.y.mul(256))).mul(SCRATCH.hitStep).sub(SCRATCH.hitReach);
+      const d = distance(point, at).toVar();
+      const share = d.div(b.z.mul(SCRATCH.hitRadiusStep));
+      const bowl = max(float(0), float(1).sub(share.mul(share)));
+      const holed = step(float(SCRATCH.holed - 0.5), b.w).toVar();
+      sum.x.addAssign(b.w.sub(holed.mul(SCRATCH.holed)).mul(SCRATCH.hitDepthStep / SCRATCH.dentCrease).mul(bowl).mul(bowl));
+      const reach = px.mul(0.5);
+      sum.y.assign(max(sum.y, holed.mul(float(1).sub(smoothstep(float(SCRATCH.hole).sub(reach), float(SCRATCH.hole).add(reach), d)))));
+      const ragged = d.add(sin(d.mul(900).add(point.y.mul(1400)).add(point.z.mul(1100))).mul(0.0025));
+      sum.z.assign(max(sum.z, holed.mul(float(1).sub(smoothstep(float(SCRATCH.bared).sub(px), float(SCRATCH.bared).add(px), ragged)))));
+    });
+    return sum;
+  })();
 }
 
 type WearInputs = { map: TextureNode; tier: Scalar };
@@ -131,16 +159,20 @@ function wearTerms(inputs: WearInputs): WearTerms {
   const faces = carFaces();
   const face = sprayFaceAt(restPoint, restNormal, faces.min, faces.span, faces.faces);
   // three shares one shader between the cars whose paint agrees on its key: the mask is the drawn car's, asked for by a sample the shader reads (three updates no other node).
-  const w = followDraw(inputs.map.sample(face.xy), (material) => scratchStateOf(material)?.wearMap.value);
+  const w = followDraw(inputs.map.sample(face.xy.mul(vec2(1, SCRATCH.side / SCRATCH.rows))), (material) => scratchStateOf(material)?.wearMap.value);
   const active = inputs.tier.notEqual(0).and(face.x.greaterThanEqual(0));
-  const lines = select(active.and(w.r.greaterThan(0)), scratchLines(w.r), vec3(0)).toVar();
+  const hits = select(active, hitsAt(inputs.map), vec3(0)).toVar();
+  const cut = select(active.and(w.r.greaterThan(0)), scratchLines(w.r), vec3(0));
+  const lines = vec3(cut.xy, max(cut.z, hits.z)).toVar();
   // A is a surface's index: read at the texel, never blended between two.
   const at = ivec2(min(face.xy.mul(SCRATCH.side), vec2(SCRATCH.side - 1)));
   const surface = int(floor(inputs.map.load(at).a.mul(BYTE).add(0.5)));
   const tint = asNode(spatterTints().element(surface), "vec4");
-  const spatter = select(active.and(w.b.notEqual(0)), vec4(tint.rgb, w.b), vec4(0)).toVar();
+  const thrown = select(active.and(w.b.notEqual(0)), vec4(tint.rgb, w.b), vec4(0));
+  // `holeIn` of the GLSL: a hole is dark and matte whatever lies round it.
+  const spatter = vec4(mix(thrown.rgb, vec3(SCRATCH.holeDark), hits.y), max(thrown.a.mul(float(1).sub(hits.z)), hits.y)).toVar();
   const dent = select(active.and(w.g.notEqual(0)), dentRead(inputs.map, face.xy), vec2(0)).toVar();
-  return { lines, spatter, dent: dent.x, crease: dent.y };
+  return { lines, spatter, dent: dent.x, crease: min(float(1), dent.y.add(hits.x)).toVar() };
 }
 
 /** A paint's dents tilt its normals into each crease's trough where the relief draws (`DENT_NORMALS`). */

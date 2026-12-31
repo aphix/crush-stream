@@ -267,14 +267,15 @@ for (const H of RATES) {
         let was = car.drive.spinSpeed;
         let bodyWas = along(car);
         drive("truck", flat(SURFACE.grass), FADE_S, H, idleDrive(), (c, t) => {
-          // The most the tyres take off the spin in a slice: the road's traction on the wheel's rotating mass (`rotatingShare` at the wheel speed the slice began at), plus what the body itself lost.
-          const most = tractionLimit(car.frame, k, tyreGrip(k.tyre, SURFACES.grass), tyreGrip(k.tyre, SURFACES.grass), HANDLING.realism) * (1 + 1 / rotatingShare(car.frame, k, bodyWas + was)) * H + Math.max(0, bodyWas - along(c));
+          // The most a slice takes off the spin: the road's traction and the engine the wheels turn on their rotating mass (`rotatingShare` at the wheel speed the slice began at), plus what the body itself lost.
+          const share = rotatingShare(car.frame, k, bodyWas + was);
+          const most = (tractionLimit(car.frame, k, tyreGrip(k.tyre, SURFACES.grass), tyreGrip(k.tyre, SURFACES.grass), HANDLING.realism) * (1 + 1 / share) + (k.brake * DRIVE.coast) / share) * H + Math.max(0, bodyWas - along(c));
           if (was - c.drive.spinSpeed > most * 1.01 + 1e-9) steps++;
           if (c.drive.spinSpeed === 0 && gone === Infinity) gone = t;
           was = c.drive.spinSpeed;
           bodyWas = along(c);
         }, car);
-        expect(steps, "the spin fell faster than the tyres can slow the wheel").toBe(0);
+        expect(steps, "the spin fell faster than the tyres and the engine can slow the wheel").toBe(0);
         expect(gone, `the spin was gone ${gone.toFixed(2)} s after the lift`).toBeLessThanOrEqual(FADE_S);
         let onAsphalt = 0;
         HANDLING.realism = 0;

@@ -12,7 +12,8 @@ import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { activeGround } from "../world/ground.ts";
 import { WEAPONS } from "./engine-onfoot-arms.ts";
 import { OnFootRig } from "./engine-onfoot.test-util.ts";
-import type { CarPick, DollPick } from "./engine-openworld.ts";
+import type { DollPick } from "./engine-openworld.ts";
+import { blankCarPick, type CarPick } from "./openworld-struck.ts";
 
 /** Seeded rays aimed at points scattered round the target: through its middle, its edges and the air beside it. */
 const RAYS = 300;
@@ -54,10 +55,10 @@ function carByThree(ray: LookRay, range: number): CarPick {
       const index: unknown = o.userData.carIndex;
       if (typeof index !== "number" || index < 0 || index >= rig.engine["carCount"]) continue;
       const pane = cars[index]!.glassPanes.find((glass) => glass.mesh === hit.object)?.name ?? null;
-      return { car: index, x: hit.point.x, y: hit.point.y, z: hit.point.z, along: hit.distance, pane };
+      return Object.assign(blankCarPick(), { car: index, x: hit.point.x, y: hit.point.y, z: hit.point.z, along: hit.distance, pane });
     }
   }
-  return { car: -1, x: 0, y: 0, z: 0, along: Infinity, pane: null };
+  return blankCarPick();
 }
 
 /** The dummy pick as three's raycaster answers it: the first sorted hit not on the walker's slot. */
@@ -113,7 +114,7 @@ describe("given the open world, the player on foot with a kerb car 6 m off and a
   it("when 300 seeded shots are picked against the cars, then each pick (car, pane, point, distance) is the one three's raycaster sorts first, and some hit the car, its glass and nothing", () => {
     const next = seeded(7);
     const seen = { car: 0, glass: 0, none: 0 };
-    const out: CarPick = { car: -1, x: 0, y: 0, z: 0, along: Infinity, pane: null };
+    const out = blankCarPick();
     for (let shot = 0; shot < RAYS; shot++) {
       const ray = rayToward(eye, carMiddle, SCATTER_M.car, next);
       rig.engine["pickCar"](ray, WEAPONS.shotgun.range, out);
@@ -161,7 +162,7 @@ describe("given the open world, the player on foot with a kerb car 6 m off and a
 
   it("when 20 shots are picked at the car's middle, then all of them together allocate under 32 KB a shot", () => {
     const ray = rayToward(eye, carMiddle, 0, seeded(1));
-    const out: CarPick = { car: -1, x: 0, y: 0, z: 0, along: Infinity, pane: null };
+    const out = blankCarPick();
     const shoot = (): void => {
       for (let shot = 0; shot < SHOTS; shot++) rig.engine["pickCar"](ray, WEAPONS.shotgun.range, out);
     };
