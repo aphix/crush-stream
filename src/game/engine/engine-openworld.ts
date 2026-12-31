@@ -24,6 +24,7 @@ import { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { TRAIT, traitOf } from "../ai/civilians/civilian-traits.ts";
 import { StreetFights } from "../ai/civilians/street-fights.ts";
 import { ClientCrowdClock } from "../ai/civilians/crowd-clock.ts";
+import type { BlockParty } from "../ai/civilians/block-party.ts";
 import type { PrefabId } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
 import { PARTY_TABLE_REACH } from "../world/openworld/party-street.ts";
@@ -2397,6 +2398,23 @@ export class OpenWorldDirector {
     if (this.feedSigns === null || this.crowd === null) return 0;
     const { music, clubMusic } = this.feedSigns;
     return clubMusic > music && this.music?.isPlaying(this.crowd.state, this.crowd.crowdSeconds) === true ? clubMusic : music;
+  }
+
+  /** The crowd second a player last asked for a party: the city knows of it a little later (`CITY_HEARS_S`), and until then he is not offered another. */
+  private partyAskedAt = -Infinity;
+
+  /** Whether `resident` grills at the block party and says yes to another: a player may call one a week, and some evening has to be dry. The city's machine alone; a guest cannot. */
+  canCallParty(resident: number): boolean {
+    const { crowd } = this;
+    return crowd !== null && !this.ports.isClient() && Math.abs(crowd.crowdSeconds - this.partyAskedAt) > CITY_HEARS_S && crowd.poses.activity[resident] === ACTIVITY.grill && crowd.state.parties.ifCalled(tickAt(crowd.crowdSeconds)) !== null;
+  }
+
+  /** A player asked cook `cook` for another block party (`canCallParty`): the city hears of it. The party there will be, null for none. */
+  callParty(cook: number): BlockParty | null {
+    const { crowd } = this;
+    if (crowd === null || !this.canCallParty(cook) || !crowd.raiseEvent(EVENT_KIND.partyCalled, cook)) return null;
+    this.partyAskedAt = crowd.crowdSeconds;
+    return crowd.state.parties.ifCalled(tickAt(crowd.crowdSeconds));
   }
 
   /** The music of the world the player hears, `dt` s after it was last asked, in car `myCar` (-1: none): that car's radio, else a place's, else on foot the radio of a car beside him; null where there is none. */
