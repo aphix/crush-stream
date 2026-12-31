@@ -101,6 +101,8 @@ export type FootHud = {
   door: { text: string; verb: string; grip: number; seated: boolean; first: boolean } | null;
   /** What somebody just said to him, while it shows. */
   said: { name: string; line: string } | null;
+  /** How far (0 to 1) the reset control's hold is that takes him back to his car; 0 while it is up. */
+  resetHold: number;
 };
 
 /** Police chasing the viewed car as the pursuit strip shows them (`RaceView.chase`): the open world's hold and countdown to a bust, the Survival strip's own. */
