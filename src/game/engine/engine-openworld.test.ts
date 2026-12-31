@@ -33,6 +33,7 @@ import { hourOfDay, tickAt } from "../ai/civilians/civilian-clock.ts";
 import { sceneryShare } from "./scenery-share.ts";
 import { OPENWORLD_ID } from "../world/openworld/openworld-course.ts";
 import { OpenWorldDirector } from "./engine-openworld.ts";
+import { HEAD_GRACE_SECONDS } from "./engine-openworld-grace.ts";
 import { OpenWorldMinds } from "./engine-openworld-minds.ts";
 import type { AutoOrbit } from "./engine-openworld-auto.ts";
 import { MEDICS } from "./engine-openworld-medics.ts";
@@ -570,9 +571,23 @@ describe("given the player on foot in the open world", () => {
     return { harness, c, strike };
   }
 
+  it("when he was just set down in the park and stands there, then after half a minute a golfer may go for his head, though the police still let small things pass", () => {
+    const harness = hostWithMap();
+    harness.footAt = { x: 5, z: 12, velocityX: 0, velocityZ: 0 };
+    harness.director.frame(FRAME);
+    const heads = harness.director["headPorts"](harness.crowd());
+    harness.director.giveGrace(PLAYER);
+    for (let second = 1; second < HEAD_GRACE_SECONDS; second++) harness.director.step(1);
+    expect(heads.isFair(PLAYER), "a second before").toBe(false);
+    harness.director.step(1.5);
+    expect(heads.isFair(PLAYER), "half a second after").toBe(true);
+    expect(harness.director["grace"].has(PLAYER), "the police's grace").toBe(true);
+  });
+
   it("when a wall stands between him and somebody, then neither fist, bat nor golf club reaches her; in the open all three do", () => {
-    const { strike } = blowsAcross(40);
     for (const held of [HELD.none, HELD.bat, HELD.golfClub]) {
+      // Somebody new for each: a fist and a bat together already knock her out.
+      const { strike } = blowsAcross(40);
       expect(strike(blowOf(held)), `${held} through the wall`).toBe(0);
       expect(strike(blowOf(held), 3), `${held} in the open`).toBe(1);
     }

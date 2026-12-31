@@ -911,7 +911,7 @@ export class OpenWorldDirector {
       actorPlace: (actor, out) => ports.actorPlace(actor, out),
       isClear: (ax, ay, az, bx, by, bz) => ports.golfHeads?.isClear(ax, ay, az, bx, by, bz) !== false,
       isFair: (actor) => {
-        if (this.grace.has(actor) || this.players?.isFree(actor) === false || (actor === ports.ownActor() && ports.golfHeads?.isInMenu() === true)) return false;
+        if (this.grace.hasHead(actor) || this.players?.isFree(actor) === false || (actor === ports.ownActor() && ports.golfHeads?.isInMenu() === true)) return false;
         this.footDoes.lies = false;
         ports.law?.actorDoes(actor, this.footDoes);
         return !this.footDoes.lies;
@@ -1201,8 +1201,9 @@ export class OpenWorldDirector {
     this.grace.give(actor);
   }
 
-  /** The graces run while their players move about, not in a cell. */
+  /** The graces run while their players move about, not in a cell; the one from golf balls runs by the clock. */
   private spendGrace(dt: number): void {
+    this.grace.pass(dt);
     for (let actor = 0; actor < PLAYER_ACTORS; actor++) {
       if (!this.grace.has(actor) || (actor === this.ports.ownActor() ? (this.station?.own ?? -1) >= 0 : this.players?.doing[actor] === DOING.cell)) continue;
       const afoot = this.ports.actorPlace(actor, _onlooker);
