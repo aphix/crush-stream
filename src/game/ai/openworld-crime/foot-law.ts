@@ -43,6 +43,12 @@ interface LawHooks {
 
 /** A cop on the roofs sees somebody on one no more than this (m) higher or lower. */
 const ROOF_SIGHT = 4;
+/** A cop on the hook has his spot at most this far (m) ahead of his body: enough to pull at the rope, too little to reach anybody it keeps him from. */
+const BODY_LEASH = 0.6;
+/** His body this far (m) under his roof has come off it: one that lies there has its torso less low. */
+const OFF_ROOF = 1.5;
+/** What the hook tears a cop out of. */
+const LEAVES_OFF: ReadonlySet<number> = new Set([COP_MODE.grip, COP_MODE.tackle, COP_MODE.escort, COP_MODE.gettingOut, COP_MODE.rising]);
 
 /**
  * The law on foot. Cops patrol the sidewalks; when the society holds a crime or a fight against someone (`OffenceSource`) the nearest free cops are called, run to the suspect (radio keeps them on
@@ -343,6 +349,34 @@ export class FootLaw {
       for (let index = 0; index < COPS_PER_CASE; index++) if (table.copAt(caseIndex, index) === cop) table.setCop(caseIndex, index, -1);
     }
     this.cops.knockDown(cop, seconds + COP_DOWN_SECONDS);
+  }
+
+  /** Cop `cop` loses whoever is in his hands, who walks free, and is on his feet for his case again, or on his beat. The subject he led or cuffed (`CaseTable.resident`), -1 for none. */
+  tearAway(cop: number): number {
+    const { table, cops } = this;
+    let freed = -1;
+    for (let slot = 0; slot < table.mode.length; slot++) {
+      if (table.holder[slot] !== cop || !isHeldMode(table.mode[slot]!)) continue;
+      freed = table.resident[slot]!;
+      this.letGo(slot);
+    }
+    if (LEAVES_OFF.has(cops.mode[cop]!)) cops.backOnStreet(cop);
+    return freed;
+  }
+
+  /** Host: cop `cop` has a body of his own, for the hook has taken him: it is at (x, z), its feet at `feet` m, on them (`stands`) or not, on a cable (`roped`) or loose. He is where it is: his spot goes at most `BODY_LEASH` ahead of it. */
+  keepAt(cop: number, x: number, feet: number, z: number, stands: boolean, roped: boolean): void {
+    const { walkers, cops } = this;
+    cops.lies[cop] = stands ? 0 : 1;
+    cops.roped[cop] = roped ? 1 : 0;
+    if (!cops.onStreet(cop)) return;
+    if (cops.mode[cop] === COP_MODE.climb || feet < walkers.y[cop]! - OFF_ROOF) this.climbs.comeOff(cop, x, z);
+    walkers.leash(cop, x, z, stands ? BODY_LEASH : 0);
+  }
+
+  /** Cop `cop` has no body of his own any more. */
+  keepNowhere(cop: number): void {
+    this.cops.lies[cop] = this.cops.roped[cop] = 0;
   }
 
   /** Whether the patrol car's cop can get out for case `caseIndex`: he sits in his car, and none of his kind is on it. */

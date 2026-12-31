@@ -53,6 +53,9 @@ export class FootCops {
   private readonly dazedUntil = new Float64Array(FOOT_COP_COUNT);
   /** Per cop: the crowd second until which he is on the phone for the tow truck. */
   private readonly phonesUntil = new Float64Array(FOOT_COP_COUNT);
+  /** Per cop with a body of his own (`FootLaw.keepAt`): 1 while it lies, and he can do nothing; 1 while a cable holds it, and he gets into no car. */
+  readonly lies = new Uint8Array(FOOT_COP_COUNT);
+  readonly roped = new Uint8Array(FOOT_COP_COUNT);
   /** Per cop: how far (m) from his aim he leaves the sidewalk graph and closes in straight. */
   private readonly straightReach = new Float64Array(FOOT_COP_COUNT).fill(STRAIGHT_APPROACH);
 
@@ -168,7 +171,7 @@ export class FootCops {
     this.nearestGap = Infinity;
     for (let index = 0; index < COPS_PER_CASE; index++) {
       const cop = table.copAt(caseIndex, index);
-      if (cop < 0 || !this.onStreet(cop) || this.walkers.isOver(cop)) continue;
+      if (cop < 0 || !this.onStreet(cop) || this.lies[cop] === 1 || this.walkers.isOver(cop)) continue;
       const gap = this.gapTo(cop, x, z);
       if (gap >= this.nearestGap) continue;
       this.nearestGap = gap;
@@ -269,7 +272,7 @@ export class FootCops {
 
   /** Whether cop `cop` is on his feet after somebody with free hands. */
   isAfter(cop: number): boolean {
-    return (this.mode[cop] === COP_MODE.respond || this.mode[cop] === COP_MODE.roof) && !this.walkers.isOver(cop);
+    return (this.mode[cop] === COP_MODE.respond || this.mode[cop] === COP_MODE.roof) && this.lies[cop] === 0 && !this.walkers.isOver(cop);
   }
 
   x(cop: number): number {
@@ -287,6 +290,10 @@ export class FootCops {
   /** One grid step of cop `cop`. */
   step(cop: number, stepIndex: number): void {
     if (this.walkers.isOver(cop)) return;
+    if (this.lies[cop] === 1 && this.onStreet(cop)) {
+      this.walkers.speed[cop] = 0;
+      return;
+    }
     switch (this.mode[cop]) {
       case COP_MODE.patrol:
         this.patrol(cop);
@@ -302,7 +309,7 @@ export class FootCops {
         this.aimX[cop] = this.carHomeX;
         this.aimZ[cop] = this.carHomeZ;
         this.run(cop, stepIndex, COP_RUN_SPEED);
-        if (this.gapTo(cop, this.carHomeX, this.carHomeZ) <= CAR_COP_BACK_REACH) this.mode[cop] = COP_MODE.off;
+        if (this.roped[cop] === 0 && this.gapTo(cop, this.carHomeX, this.carHomeZ) <= CAR_COP_BACK_REACH) this.mode[cop] = COP_MODE.off;
         break;
       case COP_MODE.grip:
       case COP_MODE.tackle:

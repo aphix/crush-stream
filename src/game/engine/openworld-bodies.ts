@@ -5,6 +5,7 @@ import { DOWNED_LIFE_SECONDS, LOOK } from "../ai/civilians/civilian-crowd-consta
 import { punchGap } from "../ai/civilians/civilian-contact.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { HABITS } from "../ai/civilians/society-idle.ts";
+import { FOOT_COP_COUNT } from "../ai/openworld-crime/crime-constants.ts";
 import { CLOTHES_MARKS, HOUSE_CLOTHES } from "../ai/civilians/winter-wear.ts";
 import { dressOfRow } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
@@ -12,12 +13,13 @@ import { torsoOver } from "../present/ragdoll-rigs.ts";
 import type { CrowdSight } from "../present/civilian-art.ts";
 import type { CrowdGaze } from "../present/civilian-gaze.ts";
 import { blankStrike, type FigureStrike } from "../scenes/figure-strike.ts";
+import { MAX_CARS } from "../scenes/fleet.ts";
 import { PlaceFootprints } from "../world/openworld/place-footprints.ts";
 import type { Place } from "../world/openworld/walk-graph.ts";
 import { addBodyRecord, BODY_FLAG, BODY_KIND, type BodyFrame, type BodyMotion } from "../net/body-codec.ts";
 import { CATCH_UP, FASTEST, FOLLOW, followAnchor, SNAP_M, STAND_REACH, STILL } from "./body-follow.ts";
 import type { Blow } from "../world/openworld/held-items.ts";
-import { idOf, kindOf, PEOPLE_EXTRA } from "./people-index.ts";
+import { idOf, kindOf, MEDICS_COUNT, PEOPLE_EXTRA } from "./people-index.ts";
 
 /** Physical bodies for the civilians near a player, desktop and phone: each costs a ragdoll in the dummies' world (12 parts, their joints and motors) every step. */
 export const BODY_COUNT = { desktop: 6, phone: 3 } as const;
@@ -131,6 +133,8 @@ export type BodyHost = {
   hold(slot: number, id: number, use: number): void;
   /** The ground's height (m) at (x, z). */
   groundAt(x: number, z: number): number;
+  /** The body in `slot` is a walker no more: it lies limp as a thrown figure does, for at most `life` s. */
+  leave(slot: number, life: number): void;
   /** The body in `slot` is in the leap `word` (`Leap.word`) at `to` on its own player's machine; -1: in none (`Walker.mirrors`). */
   leap(slot: number, to: BodyMotion, word: number): void;
 };
@@ -203,6 +207,10 @@ export class OpenWorldBodies {
   private readonly slot: Int32Array;
   /** False while time runs too fast to pay for them: nobody is given a body, and whoever is on her feet gives hers back; one who lies, runs after her spot or hangs on a cable keeps hers. */
   passersHaveBodies = true;
+  /** Every kind's rows (`BODY_KIND`), for the cops and medics the hook takes: their bodies are steered to theirs as a civilian's is to hers. */
+  tables: readonly (CrowdPoses | null)[] = [];
+  /** By `BODY_KIND`, 1 for each of its rows a body stands for: their art draws none of those. */
+  readonly heldOf: readonly Uint8Array[];
   /** 1 for a civilian whose body is drawn (`held` but for those who stand about). */
   readonly drawn: Uint8Array;
   private readonly stoodFor: Float64Array;
@@ -242,6 +250,7 @@ export class OpenWorldBodies {
     this.buildings = new PlaceFootprints(places, BUILDING_MARGIN);
     this.size = size;
     this.held = new Uint8Array(capacity);
+    this.heldOf = [this.held, new Uint8Array(MAX_CARS), new Uint8Array(FOOT_COP_COUNT), new Uint8Array(MEDICS_COUNT)];
     this.bodyOf = new Int16Array(capacity + PEOPLE_EXTRA).fill(NOBODY);
     this.resident = new Int32Array(size).fill(NOBODY);
     this.slot = new Int32Array(size).fill(NOBODY);
@@ -280,10 +289,11 @@ export class OpenWorldBodies {
     return body === NOBODY ? NOBODY : this.slot[body]!;
   }
 
-  /** The player's `blow` from (x, z), his feet at `feet` m, along (dirX, dirZ): the first body on its feet in its reach and arc is blown at its speed and staggered, whoever is `spared` left out; its civilian, or -1. */
-  punch(x: number, feet: number, z: number, dirX: number, dirZ: number, blow: Blow, spared: ((who: number) => boolean) | null = null): number {
+  /** The player's `blow` from (x, z), his feet at `feet` m, along (dirX, dirZ): the first civilian's body (`isCrew`: cop's or medic's) on its feet in its reach and arc is blown at its speed and staggered, whoever is `spared` left out; its person, or -1. */
+  punch(x: number, feet: number, z: number, dirX: number, dirZ: number, blow: Blow, spared: ((who: number) => boolean) | null = null, isCrew = false): number {
     for (let body = 0; body < this.size; body++) {
-      if (this.resident[body]! === NOBODY || this.resident[body]! >= this.held.length || this.struckAt[body]! > -Infinity || spared?.(this.resident[body]!) === true) continue;
+      const person = this.resident[body]!;
+      if (person === NOBODY || person >= this.held.length !== isCrew || (isCrew && this.followed[body] === 1) || this.struckAt[body]! > -Infinity || spared?.(person) === true) continue;
       const slot = this.slot[body]!;
       if (!this.host.torso(slot, _torso) || punchGap(x, z, dirX, dirZ, _torso.x, _torso.z, _torso.y - this.host.torsoOver(slot) - feet, blow.reach) < 0) continue;
       this.host.blow(slot, dirX, 0.3, dirZ, blow.speed);
@@ -312,16 +322,22 @@ export class OpenWorldBodies {
     }
   }
 
-  /** The hook takes civilian `civilian` wherever she is and whatever she does: a body is stood for her at her drawn feet and pinned `HOOK_HOLD_SECONDS`; its pool slot, -1 for no body (none free). With every body in use the farthest one that can be let go (`farthestToRelease`) is let go first. */
+  /** The rows person `person` is in: the crowd's `poses` for a civilian, else her kind's. */
+  private tableOf(person: number, poses: CrowdPoses): CrowdPoses | null {
+    return person < this.held.length ? poses : (this.tables[kindOf(person, this.held.length)] ?? null);
+  }
+
+  /** The hook takes person `civilian` (a civilian, a foot cop, a medic) wherever she is and whatever she does: a body is stood for her at her drawn feet and pinned `HOOK_HOLD_SECONDS`; its pool slot, -1 for no body (none free). With every body in use the farthest one that can be let go (`farthestToRelease`) is let go first. */
   stand(poses: CrowdPoses, civilian: number, eyeX: number, eyeZ: number): number {
     if (this.bodyOf[civilian]! === NOBODY) {
-      if (!this.eligible(poses, civilian, eyeX, eyeZ, Infinity, true)) return NOBODY;
+      const table = this.tableOf(civilian, poses);
+      if (table === null || !this.eligible(table, idOf(civilian, this.held.length), eyeX, eyeZ, Infinity, true)) return NOBODY;
       if (this.count() === this.size) {
         const farthest = this.farthestToRelease(eyeX, eyeZ);
         if (farthest === NOBODY) return NOBODY;
         this.release(farthest);
       }
-      if (!this.give(poses, civilian)) return NOBODY;
+      if (!this.give(table, civilian)) return NOBODY;
     }
     const body = this.bodyOf[civilian]!;
     this.hookedUntil[body] = this.seconds + HOOK_HOLD_SECONDS;
@@ -406,6 +422,17 @@ export class OpenWorldBodies {
     return true;
   }
 
+  /** Person `person`'s body goes down by `strike` and is hers no more: a thrown figure from now on, any cable still on it. Its pool slot, -1 when she has none. */
+  leave(person: number, strike: FigureStrike): number {
+    const body = this.bodyOf[person]!;
+    if (body === NOBODY) return NOBODY;
+    const slot = this.slot[body]!;
+    this.host.knock(slot, strike);
+    this.host.leave(slot, LIES_SECONDS);
+    this.forget(body);
+    return slot;
+  }
+
   /** Civilian `civilian`'s body goes (the ambulance has taken her): true when she had one. A body a cable holds stays on it, lying out its time, and goes once the cable is cut (`tend`). */
   remove(civilian: number): boolean {
     const body = this.bodyOf[civilian]!;
@@ -454,11 +481,15 @@ export class OpenWorldBodies {
     this.host.dress(this.slot[body]!, look);
   }
 
-  private tend(body: number, poses: CrowdPoses, eyeX: number, eyeZ: number, dt: number): void {
+  private tend(body: number, crowd: CrowdPoses, eyeX: number, eyeZ: number, dt: number): void {
     const stoodFor = this.stoodFor[body]!;
     this.stoodFor[body] = 0;
     if (this.followed[body] === 1) return this.follow(body);
-    const civilian = this.resident[body]!;
+    const person = this.resident[body]!;
+    const poses = this.tableOf(person, crowd)!;
+    const civilian = idOf(person, this.held.length);
+    // A cop or a medic has a body for the hook alone: it is let go once it is at his spot.
+    const isCrew = person >= this.held.length;
     const slot = this.slot[body]!;
     // A body a cable holds is hers until the cable is cut, whatever the crowd does with her meanwhile (thrown, lying past her time, gone indoors in the brain).
     const roped = this.host.roped(slot);
@@ -475,10 +506,10 @@ export class OpenWorldBodies {
     if (!this.host.torso(slot, _torso)) return this.release(body);
     this.host.hold(slot, poses.held[civilian]!, poses.use[civilian]!);
     const standing = this.host.standing(slot);
-    if (this.limps[body] === 1 && standing && this.seconds >= this.fellUntil[body]! && hypot2(_torso.x - this.fellX[body]!, _torso.z - this.fellZ[body]!) > FELL_ELSEWHERE && hypot2(_torso.x - poses.x[civilian]!, _torso.z - poses.z[civilian]!) > LIMP_REACH) this.tellFall(body, civilian);
+    if (this.limps[body] === 1 && standing && this.seconds >= this.fellUntil[body]! && hypot2(_torso.x - this.fellX[body]!, _torso.z - this.fellZ[body]!) > FELL_ELSEWHERE && hypot2(_torso.x - poses.x[civilian]!, _torso.z - poses.z[civilian]!) > LIMP_REACH) this.tellFall(body, person);
     // Lying, or waiting for her row to have her here: wherever that has gone meanwhile.
     const falls = !standing || (this.limps[body] === 1 && this.seconds < this.fellUntil[body]!);
-    if (!falls && !this.eligible(poses, civilian, eyeX, eyeZ, kept ? Infinity : KEEP_RADIUS, kept)) {
+    if (!falls && !this.eligible(poses, civilian, eyeX, eyeZ, kept || isCrew ? Infinity : KEEP_RADIUS, kept || isCrew)) {
       if (!roped) return this.release(body);
       this.host.steer(slot, poses.yaw[civilian]!, 0);
       return;
@@ -487,7 +518,7 @@ export class OpenWorldBodies {
     const spotZ = poses.z[civilian]!;
     if (!standing) {
       this.recovering[body] = 1;
-      if (this.limps[body] === 0 && this.downFor[body]! >= FALL_LANDED) this.tellFall(body, civilian);
+      if (this.limps[body] === 0 && this.downFor[body]! >= FALL_LANDED) this.tellFall(body, person);
       if (this.limps[body] === 0) this.noteWay(body, spotX, spotZ);
       this.downFor[body] = this.downFor[body]! + dt;
       const isHandNear = this.handNear?.(_torso.x, _torso.z) === true;
@@ -514,7 +545,7 @@ export class OpenWorldBodies {
     else this.wayCount[body] = 0;
     if (lag > (this.recovering[body] === 1 || this.limps[body] === 1 ? REJOIN_LEASH : LEASH) && !kept) return this.release(body);
     // Not before it is at its spot: it would jump there.
-    if (!kept && lag < STAND_REACH && isAnimal(poses, civilian) && !this.isTouched(body, poses, civilian)) return this.release(body);
+    if (!kept && lag < STAND_REACH && (isCrew ? this.host.steady(slot) : isAnimal(poses, civilian) && !this.isTouched(body, poses, civilian))) return this.release(body);
     const yaw = poses.yaw[civilian]!;
     const pace = poses.speed[civilian]!;
     if (lag < STAND_REACH) this.limps[body] = 0;
@@ -538,7 +569,7 @@ export class OpenWorldBodies {
 
   /** Body `body` of `civilian` lies, or stands again after it was dragged, at `_torso`: her row is told of it (`fell`), and the body waits here for that. */
   private tellFall(body: number, civilian: number): void {
-    if (this.fell === null || !this.fell(civilian, _torso.x, _torso.z)) return;
+    if (this.fell === null || civilian >= this.held.length || !this.fell(civilian, _torso.x, _torso.z)) return;
     this.limps[body] = 1;
     this.fellX[body] = _torso.x;
     this.fellZ[body] = _torso.z;
@@ -639,8 +670,9 @@ export class OpenWorldBodies {
     return gap - closing * TOUCH_SOON < TOUCH_M;
   }
 
-  /** Stands a body for civilian \`civilian\` in a free slot; false when there is none, or the world is not up yet. */
-  private give(poses: CrowdPoses, civilian: number): boolean {
+  /** Stands a body for person `person`, who is in `poses`, in a free slot; false when there is none, or the world is not up yet. */
+  private give(poses: CrowdPoses, person: number): boolean {
+    const civilian = idOf(person, this.held.length);
     let body = 0;
     while (this.resident[body]! !== NOBODY) body++;
     const slot = this.nextSlot();
@@ -655,7 +687,7 @@ export class OpenWorldBodies {
     const feet = Math.abs(poses.feetY[civilian]! - ground) > ON_STREET ? poses.feetY[civilian]! : ground;
     const started = this.host.start(x, feet, z, yaw, _look, slot, detSin(yaw) * speed, detCos(yaw) * speed);
     if (started < 0) return false;
-    this.seat(body, civilian, started, isAnimal(poses, civilian) ? ANIMAL_CLASS : OWN_CLASS, _look);
+    this.seat(body, person, started, isAnimal(poses, civilian) ? ANIMAL_CLASS : OWN_CLASS, _look);
     return true;
   }
 
@@ -664,11 +696,12 @@ export class OpenWorldBodies {
     this.forget(body);
   }
 
-  /** Body `body`'s person has it no more: her bookkeeping is cleared (`held` only for a civilian). */
+  /** Body `body`'s person has it no more: her bookkeeping is cleared (`drawn` only for a civilian). */
   private forget(body: number): void {
     const person = this.resident[body]!;
     this.bodyOf[person] = NOBODY;
-    if (person < this.held.length) this.held[person] = this.drawn[person] = 0;
+    this.heldOf[kindOf(person, this.held.length)]![idOf(person, this.held.length)] = 0;
+    if (person < this.held.length) this.drawn[person] = 0;
     this.resident[body] = NOBODY;
     this.slot[body] = NOBODY;
     this.followed[body] = 0;
@@ -691,7 +724,8 @@ export class OpenWorldBodies {
     this.followed[body] = 0;
     this.classOf[body] = classOf;
     this.bodyOf[person] = body;
-    if (person < this.held.length) this.held[person] = this.drawn[person] = 1;
+    this.heldOf[kindOf(person, this.held.length)]![idOf(person, this.held.length)] = 1;
+    if (person < this.held.length) this.drawn[person] = 1;
   }
 
   /** A followed body goes where its record's target says (`followAnchor`); one the record has the walker stood again for is stood at the target in its kept look, and one the world no longer holds goes. */
@@ -879,11 +913,11 @@ export class OpenWorldBodies {
     return NOBODY;
   }
 
-  /** Host: a record for each civilian's body that a cable holds or the hook has pinned: its posture, flags, torso, velocity and facing. */
+  /** Host: a record for each of its own bodies (a player's follows his) that a cable holds or the hook has pinned: its posture, flags, torso, velocity and facing. */
   writeHooked(out: BodyFrame): void {
     for (let body = 0; body < this.size; body++) {
       const civilian = this.resident[body]!;
-      if (civilian === NOBODY || civilian >= this.held.length) continue;
+      if (civilian === NOBODY || (civilian >= this.held.length && this.followed[body] === 1)) continue;
       const slot = this.slot[body]!;
       const roped = this.host.roped(slot);
       const pinned = this.seconds < this.hookedUntil[body]!;
@@ -892,11 +926,11 @@ export class OpenWorldBodies {
     }
   }
 
-  /** Host: a record for every other civilian's body that is struck, recovering or not on its feet, with its posture, so a guest lays and gets her up as the host's does. */
+  /** Host: a record for every other body of its own that is struck, recovering or not on its feet, with its posture, so a guest lays and gets her up as the host's does. */
   writeUnfree(out: BodyFrame): void {
     for (let body = 0; body < this.size; body++) {
       const civilian = this.resident[body]!;
-      if (civilian === NOBODY || civilian >= this.held.length || this.followed[body] === 1) continue;
+      if (civilian === NOBODY || this.followed[body] === 1) continue;
       const slot = this.slot[body]!;
       if (this.host.roped(slot) || this.seconds < this.hookedUntil[body]!) continue;
       if (this.struckAt[body]! === -Infinity && this.recovering[body] === 0 && this.host.standing(slot)) continue;
@@ -904,9 +938,9 @@ export class OpenWorldBodies {
     }
   }
 
-  /** A civilian record of `civilian` in `state` from `_motion`; false when the frame is full. */
-  private putRecord(out: BodyFrame, civilian: number, state: number): boolean {
-    const at = addBodyRecord(out, BODY_KIND.civilian, civilian, state);
+  /** A record of person `person` in `state` from `_motion`; false when the frame is full. */
+  private putRecord(out: BodyFrame, person: number, state: number): boolean {
+    const at = addBodyRecord(out, kindOf(person, this.held.length), idOf(person, this.held.length), state);
     if (at < 0) return false;
     out.pos[3 * at] = _motion.x;
     out.pos[3 * at + 1] = _motion.y;

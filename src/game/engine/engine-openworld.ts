@@ -5,7 +5,7 @@ import type { SightField } from "../present/openworld-sight.ts";
 import { dressOfRow } from "../present/civilian-dress.ts";
 import { CrowdBetween } from "../present/crowd-between.ts";
 import type { DriverLook } from "../present/driver-look.ts";
-import { blankStrike, stood, type FigureStrike } from "../scenes/figure-strike.ts";
+import type { FigureStrike } from "../scenes/figure-strike.ts";
 import type { ChaseHud, FootHud } from "../hud/hud-store.ts";
 import { hasMind } from "../hud/mind-readers.ts";
 import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
@@ -75,7 +75,7 @@ import { INTERP_DELAY } from "../net/net-constants.ts";
 import type { CrowdLink } from "../net/net-ports.ts";
 import { BODY_KIND, clearBodyFrame, DOING, makeBodyFrame, PLAYER_FLAG, type BodyFrame, type BodyMotion, type FootRecord } from "../net/body-codec.ts";
 import { OpenWorldShared, writePoseRows } from "./openworld-shared.ts";
-import { personOf } from "./people-index.ts";
+import { idOf, kindOf, personOf } from "./people-index.ts";
 import { OpenWorldDoings } from "./openworld-doings.ts";
 import { type FigurePose, OpenWorldPlayers } from "./openworld-players.ts";
 import { writeCables } from "./openworld-cables.ts";
@@ -158,7 +158,7 @@ import { PlayerBlows } from "./engine-openworld-acts.ts";
 import { NamedThings, type Placed } from "./engine-openworld-named.ts";
 import { NAMED, type Named } from "../net/act-codec.ts";
 import { activeGround } from "../world/ground.ts";
-import { detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
+import { hypot2, hypot3 } from "../kernel/physics-core.js";
 
 /** A bullet takes a drawn grown-up whose chest it passes within this (m); anybody smaller within as much less (`chestMet`). */
 const SHOT_BODY_RADIUS = 0.35;
@@ -1545,6 +1545,7 @@ export class OpenWorldDirector {
     // The strikes first: a civilian the crowd has just hidden (run down) still has her body, which takes the blow.
     this.throwStruck(this.crowd);
     this.stepBodies(this.crowd, dt);
+    if (this.bodies !== null) this.law?.keepOn(this.bodies);
     this.players?.step(this.ports.cars(), this.ports.ownCarIndex(), this.seconds, this.ports.now(), this.bodies);
     this.landWalkerStrike(this.crowd, dt);
     this.fights?.step(this.crowd);
@@ -1704,7 +1705,7 @@ export class OpenWorldDirector {
     if (client) this.placeMedics(crowd, wallDt);
     if (this.medics !== null && isDrawn) {
       if (!client) this.medicsBetween?.show(this.medics.poses, this.ports.stepShare());
-      this.medics.frame(this.ray.eyeX, this.ray.eyeZ, this.sight, cityDt);
+      this.medics.frame(this.ray.eyeX, this.ray.eyeZ, this.sight, cityDt, this.bodies?.heldOf[BODY_KIND.medic] ?? null);
       this.medicsBetween?.giveBack(this.medics.poses);
     }
     this.lights?.update(crowd.crowdSeconds);
@@ -1739,7 +1740,7 @@ export class OpenWorldDirector {
     this.crowdBetween?.giveBack(crowd.poses);
     if (this.law === null) return;
     if (!client) this.copsBetween?.show(this.law.copPoses, this.ports.stepShare());
-    this.law.frame(this.ray.eyeX, this.ray.eyeZ, this.sight, cityDt);
+    this.law.frame(this.ray.eyeX, this.ray.eyeZ, this.sight, cityDt, this.bodies?.heldOf[BODY_KIND.cop] ?? null);
     this.copsBetween?.giveBack(this.law.copPoses);
   }
 
@@ -1923,7 +1924,10 @@ export class OpenWorldDirector {
     if (this.map !== null) blow.reach = Math.min(struck.reach, placeMet(this.map, fist, struck.reach, this.wallMet, true).along);
     const spared = struck === FIST ? null : this.isChild;
     if (spared !== null) crowd.scareChildren(x, feet, z, dirX, dirZ, blow.reach);
-    if (this.law?.punchCop(x, feet, z, dirX, dirZ, this.seconds, actor, blow) === true) return;
+    if (this.law?.punchCop(x, feet, z, dirX, dirZ, this.seconds, actor, blow) === true) {
+      this.bodies?.punch(x, feet, z, dirX, dirZ, blow, null, true);
+      return;
+    }
     let c = this.bodies?.punch(x, feet, z, dirX, dirZ, blow, spared) ?? -1;
     if (c < 0) {
       c = crowd.punchTarget(x, feet, z, dirX, dirZ, this.bodies?.held ?? null, blow.reach, spared);
@@ -1960,7 +1964,8 @@ export class OpenWorldDirector {
     wall.index = -1;
     wall.along = Infinity;
     if (remote && this.map !== null) placeMet(this.map, ray, reach, wall, true);
-    if (client || this.bodies!.canStand(ray.eyeX, ray.eyeZ)) {
+    const isRoom = client || this.bodies!.canStand(ray.eyeX, ray.eyeZ);
+    if (isRoom) {
       chestMet(crowd.poses, people, this.bodies?.held ?? null, ray, SHOT_BODY_RADIUS, reach, out);
       if (out.index >= 0 && this.behindWall(crowd.poses.x[out.index]!, crowd.poses.z[out.index]!, out.along)) {
         chestMet(crowd.poses, people, this.bodies?.held ?? null, ray, SHOT_BODY_RADIUS, wall.along, out);
@@ -1968,7 +1973,7 @@ export class OpenWorldDirector {
       }
     }
     const other = this.hookOther;
-    if (this.law !== null && this.law.copMet(ray, SHOT_BODY_RADIUS, out.along, other).index >= 0) {
+    if (isRoom && this.law !== null && this.law.copMet(ray, SHOT_BODY_RADIUS, out.along, other).index >= 0) {
       const cops = this.law.copPoses;
       if (this.behindWall(cops.x[other.index]!, cops.z[other.index]!, other.along)) this.law.copMet(ray, SHOT_BODY_RADIUS, Math.min(out.along, wall.along), other);
       if (other.index >= 0) {
@@ -1976,7 +1981,7 @@ export class OpenWorldDirector {
         out.along = other.along;
       }
     }
-    if (this.medics !== null && chestMet(this.medics.poses, MEDICS.officer, null, ray, SHOT_BODY_RADIUS, out.along, other).index >= 0) {
+    if (isRoom && this.medics !== null && chestMet(this.medics.poses, MEDICS.officer, null, ray, SHOT_BODY_RADIUS, out.along, other).index >= 0) {
       const { poses } = this.medics;
       if (this.behindWall(poses.x[other.index]!, poses.z[other.index]!, other.along)) chestMet(poses, MEDICS.officer, null, ray, SHOT_BODY_RADIUS, Math.min(out.along, wall.along), other);
       if (other.index >= 0) {
@@ -2011,13 +2016,18 @@ export class OpenWorldDirector {
     return along > wall.along && !insidePlace(this.map!, wall.index, x, z);
   }
 
-  /** The hook of actor `actor`, whose eye is at (eyeX, eyeZ), takes the person `hookMet` named: a civilian gets a body at her drawn spot (a suspect is let out of the law's hands); a cop is downed and thrown, and the law knows who did it; a medic is thrown. Its pool slot, -1 when none can be. */
+  /** The hook of actor `actor`, whose eye is at (eyeX, eyeZ), takes the person `hookMet` named: whoever it is gets a body at her drawn spot and goes on with what she was about as far as the rope lets her. A suspect is let out of the law's hands; of a cop the law knows who did it. Its pool slot, -1 when none can be. */
   hookBody(index: number, eyeX = this.ray.eyeX, eyeZ = this.ray.eyeZ, actor = this.ports.ownActor()): number {
     const crowd = this.crowd;
     if (crowd === null || this.bodies === null) return -1;
     const people = crowd.poses.bodies;
-    if (index >= people + FOOT_COP_COUNT) return this.hookMedic(index - people - FOOT_COP_COUNT);
-    if (index >= people) return this.hookCop(index - people, actor);
+    if (index >= people + FOOT_COP_COUNT) return this.bodies.stand(crowd.poses, personOf(BODY_KIND.medic, index - people - FOOT_COP_COUNT, people), eyeX, eyeZ);
+    if (index >= people) {
+      const cop = index - people;
+      const slot = this.bodies.stand(crowd.poses, personOf(BODY_KIND.cop, cop, people), eyeX, eyeZ);
+      if (slot >= 0) this.law?.hookCop(cop, this.seconds, actor);
+      return slot;
+    }
     this.interiors?.holdFloorAt(crowd.poses.x[index]!, crowd.poses.z[index]!);
     const slot = this.bodies.stand(crowd.poses, index, eyeX, eyeZ);
     if (slot >= 0 && index < crowd.poses.count) {
@@ -2027,38 +2037,15 @@ export class OpenWorldDirector {
     return slot;
   }
 
-  private hookCop(cop: number, actor: number): number {
-    return this.law?.hookCop(cop, this.seconds, actor) ?? -1;
-  }
-
-  /** The dummy thrown for a cop the hook took goes (and its rope with it) once he is up and drawn again; a medic's, once the ambulance has left and he is back in it. Host and solo, once a step. */
+  /** The dummy thrown for a cop who went down goes (and its rope with it) once he is up and drawn again. Host and solo, once a step. */
   private releaseGotUp(): void {
     const law = this.law;
-    const medics = this.medics;
     const shared = this.shared;
     if (shared === null || this.crowd === null) return;
     const capacity = this.crowd.poses.bodies;
     for (let cop = 0; law !== null && cop < FOOT_COP_COUNT; cop++) {
       if (law.copPoses.shown[cop] !== 0) shared.took(personOf(BODY_KIND.cop, cop, capacity));
     }
-    for (let medic = 0; medics !== null && medic < MEDICS.count; medic++) {
-      if (!medics.isTaken(medic)) shared.took(personOf(BODY_KIND.medic, medic, capacity));
-    }
-  }
-
-  private hookMedic(medic: number): number {
-    const medics = this.medics;
-    if (medics === null || this.shared === null || this.crowd === null || medics.poses.shown[medic] === 0) return -1;
-    const { poses } = medics;
-    const look: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
-    dressOfRow(poses, medic, look);
-    const x = poses.x[medic]!;
-    const z = poses.z[medic]!;
-    const slot = this.ports.throwFigure(stood(-1, -1, x, activeGround().heightAt(x, z), z, detSin(poses.yaw[medic]!), detCos(poses.yaw[medic]!), blankStrike()), look);
-    if (slot < 0) return slot;
-    medics.take(medic);
-    this.shared.threw(personOf(BODY_KIND.medic, medic, this.crowd.poses.bodies), slot);
-    return slot;
   }
 
   /** Host: `out` is the frame of people its guests are sent (`MSG.bodies`): the players on foot (his own walker first, each marked, with the point, while he holds a first hook end), then the civilians its hook holds. */
@@ -2243,6 +2230,8 @@ export class OpenWorldDirector {
       if (shotPlayer >= 0) this.players?.strike(shotPlayer, dirX * gun.speed, 0, dirZ * gun.speed, this.seconds);
       const civilian = this.bodies?.civilianOf(doll.slot) ?? -1;
       if (civilian >= 0) crowd.shoot(civilian, this.seconds, dirX, dirZ, gun.speed);
+      const body = this.bodies?.personOfSlot(doll.slot) ?? -1;
+      if (body >= 0 && kindOf(body, crowd.poses.bodies) === BODY_KIND.cop) this.law?.shootCop(idOf(body, crowd.poses.bodies), dirX, dirZ, this.seconds);
     } else if (person.along === nearest) crowd.shoot(person.index, this.seconds, dirX, dirZ, gun.speed);
     else if (cop.along === nearest) this.law?.shootCop(cop.index, dirX, dirZ, this.seconds);
     else {
@@ -2731,6 +2720,7 @@ export class OpenWorldDirector {
     this.playersArt.dressOf = (row, out) => copyLook(this.ports.playerLook(row), out);
     const tables = [crowd.poses, this.players.poses, this.law?.copPoses ?? null, this.medics.poses];
     this.tables = tables;
+    if (this.bodies !== null) this.bodies.tables = tables;
     this.shared = new OpenWorldShared(crowd.poses.bodies, {
       bodies: this.bodies,
       host: this.ports.bodies ?? null,
@@ -2946,14 +2936,14 @@ export class OpenWorldDirector {
   private makeLaw(map: OpenWorldMap, crowd: CivilianCrowd, seed: number, gaze: OpenWorldGaze): OpenWorldLaw | null {
     const extra = this.ports.law;
     if (extra === undefined) return null;
-    return new OpenWorldLaw(map, crowd, { sounds: this.ports.sounds, isDark: this.isCrossingDark, crew: () => this.works, savedSpot: () => this.savedSpot, shared: () => this.shared, now: () => this.ports.now(), threw: (person, slot) => this.shared?.threw(person, slot), makeArt: (capacity) => gaze.follow(this.ports.makeArt(capacity), capacity), throwFigure: (strike, look) => this.ports.throwFigure(strike, look), anyoneNear: (x, z) => this.culling.anyoneNear(x, z, this.ray.eyeX, this.ray.eyeZ), traffic: () => this.traffic, getaway: getawayPorts({ traffic: () => this.traffic, riders: (car) => this.cityRiders(car), putOut: (car, seat, how) => this.putOut(car, seat, how), getawayCarOf: (resident) => this.people.getawayCarOf(resident) }), ownerOf: (carIndex) => this.traffic?.cityOwnerOf(carIndex) ?? -1, solids: () => extra.solids(), hurdles: extra.hurdles, hunters: extra.hunters, driverActor: (carIndex) => this.ports.driverOf(carIndex), driverOut: (carIndex, how) => this.putOut(carIndex, SEAT_DRIVER, how), playerBusted: (carIndex, seconds) => extra.playerBusted(carIndex, seconds), sirens: (carIndex, on) => extra.sirens(carIndex, on), seatTable: () => this.ports.seatTable(), doorBlocked: (carIndex, far) => this.ports.exitSide(carIndex, far ? -DRIVER_SIDE : DRIVER_SIDE, false) === 0, lineOfSight: extra.lineOfSight, actorPlace: (actor, out) => this.ports.seated?.(actor) !== true && this.ports.actorPlace(actor, out), ownActor: () => this.ports.ownActor(), graced: (actor) => this.grace.has(actor), placeCarNear: (actor, x, z, yaw) => this.ports.placeCarNear(actor, x, z, yaw), footArrest: extra.footArrest, actorDoes: (actor, out) => extra.actorDoes(actor, out), fells: (actor, vx, vy, vz) => extra.fells(actor, vx, vy, vz), cars: () => this.ports.cars() }, seed);
+    return new OpenWorldLaw(map, crowd, { sounds: this.ports.sounds, isDark: this.isCrossingDark, crew: () => this.works, savedSpot: () => this.savedSpot, shared: () => this.shared, now: () => this.ports.now(), threw: (person, slot) => this.shared?.threw(person, slot), leaveBody: (person, strike) => this.bodies?.leave(person, strike) ?? -1, makeArt: (capacity) => gaze.follow(this.ports.makeArt(capacity), capacity), throwFigure: (strike, look) => this.ports.throwFigure(strike, look), anyoneNear: (x, z) => this.culling.anyoneNear(x, z, this.ray.eyeX, this.ray.eyeZ), traffic: () => this.traffic, getaway: getawayPorts({ traffic: () => this.traffic, riders: (car) => this.cityRiders(car), putOut: (car, seat, how) => this.putOut(car, seat, how), getawayCarOf: (resident) => this.people.getawayCarOf(resident) }), ownerOf: (carIndex) => this.traffic?.cityOwnerOf(carIndex) ?? -1, solids: () => extra.solids(), hurdles: extra.hurdles, hunters: extra.hunters, driverActor: (carIndex) => this.ports.driverOf(carIndex), driverOut: (carIndex, how) => this.putOut(carIndex, SEAT_DRIVER, how), playerBusted: (carIndex, seconds) => extra.playerBusted(carIndex, seconds), sirens: (carIndex, on) => extra.sirens(carIndex, on), seatTable: () => this.ports.seatTable(), doorBlocked: (carIndex, far) => this.ports.exitSide(carIndex, far ? -DRIVER_SIDE : DRIVER_SIDE, false) === 0, lineOfSight: extra.lineOfSight, actorPlace: (actor, out) => this.ports.seated?.(actor) !== true && this.ports.actorPlace(actor, out), ownActor: () => this.ports.ownActor(), graced: (actor) => this.grace.has(actor), placeCarNear: (actor, x, z, yaw) => this.ports.placeCarNear(actor, x, z, yaw), footArrest: extra.footArrest, actorDoes: (actor, out) => extra.actorDoes(actor, out), fells: (actor, vx, vy, vz) => extra.fells(actor, vx, vy, vz), cars: () => this.ports.cars() }, seed);
   }
 
   /** Where civilian (or, `cop`, foot cop) `id` really is into `out` when that is not where the crowd (the law) has them: a body that fell or hangs on a cable, a figure thrown and lying, somebody run down whom nothing lies for here. */
   private strayedAt(cop: boolean, id: number, out: { x: number; y: number; z: number }): boolean {
     const crowd = this.crowd;
     if (crowd === null) return false;
-    if (!cop && this.bodies?.strayed(id, out) === true) return true;
+    if (this.bodies?.strayed(personOf(cop ? BODY_KIND.cop : BODY_KIND.civilian, id, crowd.poses.bodies), out) === true) return true;
     if (this.shared?.dummyAt(personOf(cop ? BODY_KIND.cop : BODY_KIND.civilian, id, crowd.poses.bodies), out) === true) return true;
     if (cop || crowd.poses.shown[id] === 1 || !(crowd.crowdSeconds < this.downUntil[id]!)) return false;
     out.x = crowd.poses.x[id]!;
@@ -3060,7 +3050,11 @@ export class OpenWorldDirector {
   /** The ambulance's crew for the traffic this machine has; it waits for them. */
   private crewUp(crowd: CivilianCrowd): void {
     if (this.traffic === null || this.medics === null) return;
-    this.ambulanceCrew = new AmbulanceCrew(crowd, this.medics, this.ports.law?.lineOfSight ?? null, { lying: (victim, out) => this.strayedAt(false, victim, out), lift: (victim) => this.removeVictim(victim) });
+    this.ambulanceCrew = new AmbulanceCrew(crowd, this.medics, this.ports.law?.lineOfSight ?? null, {
+      lying: (victim, out) => this.strayedAt(false, victim, out),
+      lift: (victim) => this.removeVictim(victim),
+      away: (medic, out) => this.bodies?.strayed(personOf(BODY_KIND.medic, medic, crowd.poses.bodies), out) === true,
+    });
     this.traffic.setAmbulanceCrew(this.ambulanceCrew.isOut);
   }
 

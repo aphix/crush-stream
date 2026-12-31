@@ -23,6 +23,7 @@ import { COP_SIGHT, FACING_SPEED, FOOT_COP_COUNT, MAX_HELD, MAX_SUBJECTS } from 
 import { addHidden, BODY_FLAG, BODY_KIND, type BodyFrame } from "../net/body-codec.ts";
 import type { CityWorks } from "./city-works.ts";
 import type { SavedSpot } from "./saved-spot.ts";
+import type { OpenWorldBodies } from "./openworld-bodies.ts";
 import { writePoseRows, type OpenWorldShared } from "./openworld-shared.ts";
 import { idOf, kindOf, personOf } from "./people-index.ts";
 import type { Hurdles } from "../ai/openworld-crime/hurdles.ts";
@@ -49,6 +50,7 @@ import * as THREE from "three";
 
 const _door = new THREE.Vector3();
 const _lies = { x: 0, y: 0, z: 0 };
+const _torso = { x: 0, y: 0, z: 0 };
 
 /** Where an actor on foot stands (m, the ground's height included), which way he faces (rad) and how he moves (m/s: his walker's own velocity, which the law judges his pace by). */
 export type ActorPlace = { x: number; y: number; z: number; heading: number; velocityX: number; velocityZ: number };
@@ -66,7 +68,7 @@ const FOOL_EVERY_S = 8;
 
 /** The foot cops' drawing: the crowd art over their own poses. */
 type CopArt = {
-  update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: SightField, wallDt: number): void;
+  update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: SightField, wallDt: number, held?: Uint8Array | null): void;
   dispose(): void;
 };
 
@@ -87,6 +89,8 @@ export type LawEnginePorts = {
   makeArt(capacity: number): CopArt;
   /** The pool slot the figure was thrown into, -1 where none is known (the worker's world, or Rapier not up yet). */
   throwFigure(strike: FigureStrike, look: DriverLook): number;
+  /** Person `person`'s body, if one stands for her, goes down by `strike` as the thrown figure she is from now on: its slot, -1 for none (`OpenWorldBodies.leave`). */
+  leaveBody(person: number, strike: FigureStrike): number;
   /** The dummy in pool slot `slot` was thrown for person `person`: the engine's table of dummies records it. */
   threw(person: number, slot: number): void;
   /** Whether a player's car or walker, or this machine's eye, is within the art's range of (x, z): no ragdoll is thrown for a knock nobody could see. */
@@ -204,6 +208,7 @@ export class OpenWorldLaw {
         asked: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.asked, resident, seconds),
         playerAsked: (actor, cop, seconds) => crowd.raiseEvent(EVENT_KIND.askedPlayer, askSubject(actor, cop), seconds),
         copDown: (cop, seconds) => crowd.raiseEvent(EVENT_KIND.copDown, cop, seconds),
+        spared: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.spared, resident, seconds),
         ran: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.ran, resident, seconds),
         gotAway: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.gotAway, resident, seconds),
         resisted: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.resisted, resident, seconds),
@@ -504,24 +509,30 @@ export class OpenWorldLaw {
 
   /** A dummy for `strike` of somebody of `kind`, dressed as her row of `poses` is drawn, reported to the engine as hers (`LawEnginePorts.threw`); its slot, -1 for none. */
   private throwDressed(strike: FigureStrike, kind: number, poses: CrowdPoses): number {
-    if (!this.ports.anyoneNear(strike.x, strike.z)) return -1;
-    const look: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
-    dressOfRow(poses, strike.guard, look);
-    const slot = this.ports.throwFigure(strike, look);
-    if (slot >= 0) this.ports.threw(personOf(kind, strike.guard, this.crowd.poses.bodies), slot);
+    const person = personOf(kind, strike.guard, this.crowd.poses.bodies);
+    let slot = kind === BODY_KIND.cop ? this.ports.leaveBody(person, strike) : -1;
+    if (slot < 0) {
+      if (!this.ports.anyoneNear(strike.x, strike.z)) return -1;
+      const look: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
+      dressOfRow(poses, strike.guard, look);
+      slot = this.ports.throwFigure(strike, look);
+    }
+    if (slot >= 0) this.ports.threw(person, slot);
     return slot;
   }
 
-  /** Player `actor` takes shown foot cop `cop` with the hook at crowd second `seconds`: he is downed where he stands (`CrimeScene.hookCop`) and thrown down at once in uniform, so a rope can tie to him; his pool slot, -1 where he is not hookable (not shown, no authority) or no slot is known. */
-  hookCop(cop: number, seconds: number, actor = this.ports.ownActor()): number {
-    if (!this.scene.hookCop(cop, seconds, actor)) return -1;
-    let slot = -1;
-    const strikes = this.scene.takeCopStrikes();
-    for (let at = 0; at < strikes.length; at++) {
-      const thrown = this.throwDressed(strikes[at]!, BODY_KIND.cop, this.scene.copPoses);
-      if (strikes[at]!.guard === cop) slot = thrown;
+  /** Player `actor` has taken shown foot cop `cop` with the hook at crowd second `seconds` (`CrimeScene.hookCop`): he has a body of his own now. */
+  hookCop(cop: number, seconds: number, actor = this.ports.ownActor()): void {
+    this.scene.hookCop(cop, seconds, actor);
+  }
+
+  /** Host, once a step: the cops whose bodies stand in `bodies` are where those are. */
+  keepOn(bodies: OpenWorldBodies): void {
+    for (let cop = 0; cop < FOOT_COP_COUNT; cop++) {
+      const person = personOf(BODY_KIND.cop, cop, this.crowd.poses.bodies);
+      if (!bodies.torsoOf(person, _torso)) this.scene.keepNowhere(cop);
+      else this.scene.keepAt(cop, _torso.x, _torso.y - TORSO_ABOVE_FEET, _torso.z, bodies.standing(person), bodies.ropedPerson(person));
     }
-    return slot;
   }
 
   /** The hook took `resident` from the police: the host logs it (`EVENT_KIND.spared`), and every peer's law, this one too, lets her go from the log (`hearSpared`): an arrest is broken off, and the law's next poll, finding her still wanted, sends a cop after her. Nothing on a client. */
@@ -581,9 +592,9 @@ export class OpenWorldLaw {
     this.crowd.raiseEvent(kind, carIndex, seconds);
   }
 
-  /** Draws the foot cops, and has their handcuffs and radios heard. */
-  frame(eyeX: number, eyeZ: number, sight: SightField, wallDt: number): void {
-    this.art.update(this.scene.copPoses, eyeX, eyeZ, sight, wallDt);
+  /** Draws the foot cops but those a body stands for (`held`), and has their handcuffs and radios heard. */
+  frame(eyeX: number, eyeZ: number, sight: SightField, wallDt: number, held: Uint8Array | null = null): void {
+    this.art.update(this.scene.copPoses, eyeX, eyeZ, sight, wallDt, held);
     for (let cop = 0; cop < FOOT_COP_COUNT; cop++) this.hearArrest(cop);
   }
 

@@ -447,6 +447,33 @@ describe("given a host and a guest in an open-world room, and a civilian in the 
     expect([looseOn(r.host), looseOn(r.guest)], "on the hook").toEqual([1, 1]);
   });
 
+  it("when the host's hook holds a foot cop, then the guest stands him on his feet in one body of his own where the host's is, and its art draws him no more; let go, the guest's art has him again", () => {
+    const r = room({ bodies: true, law: true });
+    open.push(r.hostNet, r.guestNet);
+    r.step(60 + MORNING_FRAMES);
+    const cop = 2;
+    const cops = r.host.director["law"]!.copPoses;
+    expect(cops.shown[cop], "control: he is about").toBe(1);
+    for (const side of [r.host, r.guest]) Object.assign(side.eye, { x: cops.x[cop]!, z: cops.z[cop]! + EYE_AWAY_M });
+    r.step(10);
+    const person = personOf(BODY_KIND.cop, cop, r.host.director["crowd"]!.poses.bodies);
+    const slot = r.host.director.hookBody(r.host.director["crowd"]!.poses.bodies + cop);
+    r.host.fake!.ropedSlots.add(slot);
+    r.still.slot = slot;
+    r.step(20);
+    const guestBodies = r.guest.director["bodies"]!;
+    expect([guestBodies.has(person), guestBodies.heldOf[BODY_KIND.cop]![cop]], "a body on the guest's machine").toEqual([true, 1]);
+    const host = r.host.fake!.bodies.get(slot)!;
+    const guest = r.guest.fake!.bodies.get(guestBodies.slotOf(person))!;
+    expect(guest.standing, "on his feet").toBe(true);
+    expect(hypot2(guest.x - host.x, guest.z - host.z), "from where the host's body is (m)").toBeLessThan(BODY_GAP_M);
+    expect(r.guest.thrown.length, "figures thrown on the guest's machine").toBe(0);
+    r.host.fake!.ropedSlots.delete(slot);
+    r.still.slot = -1;
+    r.step(15 * 30);
+    expect([guestBodies.has(person), guestBodies.heldOf[BODY_KIND.cop]![cop]], "no body once he is himself again").toEqual([false, 0]);
+  });
+
   it("when the link to the host is cut for 2 s, then the guest's body for her is the guest's own again", () => {
     const { r, civilian } = hookedRoom();
     const guestBodies = r.guest.director["bodies"]!;
@@ -890,7 +917,7 @@ function standWestOf(r: ReturnType<typeof room>, civilian: number): { x: number;
 }
 
 describe("given a host and a guest in a room of the open world, a foot cop on the host's street 6 m east of the guest on foot", () => {
-  it("when the guest's hook act names the cop, then the cop is down on the host with a dummy thrown for him and the cops are after the guest, not the host's player, on the host and on the guest's machine", () => {
+  it("when the guest's hook act names the cop, then the cop has a body of his own on his feet on the host, nobody is thrown, and the cops are after the guest, not the host's player, on the host and on the guest's machine", () => {
     const { r, civilian, from, poses } = hookRoom();
     const hostScene = r.host.director["law"]!["scene"];
     const guestScene = r.guest.director["law"]!["scene"];
@@ -904,8 +931,8 @@ describe("given a host and a guest in a room of the open world, a foot cop on th
     expect(hostScene.footChaseOf(strip, GUEST_CAR), "control: nobody is chased before the hook").toBe(false);
     guestHooks(r, from, NAMED.cop, 0, { x: hostScene.copPoses.x[0]!, z: hostScene.copPoses.z[0]! });
     r.step(AFTERMATH_FRAMES);
-    expect(hostScene.copPoses.shown[0], "the cop is no longer drawn standing on the host").toBe(0);
-    expect(r.host.thrown.length, "a dummy was thrown for him on the host").toBeGreaterThan(0);
+    expect(r.host.director["bodies"]!.heldOf[BODY_KIND.cop]![0], "a body stands for him on the host").toBe(1);
+    expect(r.host.thrown.length, "figures thrown on the host").toBe(0);
     expect(hostScene.footChaseOf(strip, GUEST_CAR), "the host's law chases the guest").toBe(true);
     expect(hostScene.footChaseOf(strip, HOST_CAR_SLOT), "the host's law does not chase the host's player").toBe(false);
     expect(firstMismatch(chasedPlayers(r.host.director.eventLog()), [GUEST_CAR]), "the players the host's log names as chased").toBeUndefined();
