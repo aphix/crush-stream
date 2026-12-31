@@ -5,6 +5,7 @@ import { PREFAB } from "../constants.ts";
 import { LAYOUT } from "./openworld-constants.ts";
 import { openWorldCourse } from "./openworld-course.ts";
 import { layOutLots } from "./openworld-lots.ts";
+import { PLACE_NAMES } from "./openworld-programme.ts";
 import { barrierProps, COOK_SPOT, partyStreet, partyThings } from "./party-street.ts";
 import { serviceKerbs } from "./openworld-transit.ts";
 import { AISLE_STRIDE, COUNTER_STRIDE, SEAT_STRIDE } from "./walk-graph.ts";
@@ -32,7 +33,7 @@ describe("given the barriers of the block party's street", () => {
 
   it("when the party's place is laid, then it is the last of all places, it is entered between two parked cars from the park's sidewalk, and every spot is in the road between the parked cars, a step from any other and short of the barriers", () => {
     const { places } = layOutLots();
-    const place = places.at(-1)!;
+    const place = places.find(({ name }) => name === PLACE_NAMES.party)!;
     expect(place.name, "the last place").toBe("Block party on 9th St");
     const { x, z0, z1, lanes } = partyStreet();
     const at = Array.from({ length: place.seats!.length / SEAT_STRIDE }, (_, spot) => ({ x: place.seats![spot * SEAT_STRIDE]!, z: place.seats![spot * SEAT_STRIDE + 1]! }));
@@ -61,7 +62,7 @@ describe("given the barriers of the block party's street", () => {
   });
 
   it("when the grill and the tables stand, then the cook faces the grill within reach of its middle, whoever takes something faces a table across its edge, and nobody's spot is in one", () => {
-    const place = layOutLots().places.at(-1)!;
+    const place = layOutLots().places.find(({ name }) => name === PLACE_NAMES.party)!;
     const things = partyThings();
     const seat = (spot: number) => ({ x: place.seats![spot * SEAT_STRIDE]!, z: place.seats![spot * SEAT_STRIDE + 1]!, yaw: place.seats![spot * SEAT_STRIDE + 2]! });
     const cook = seat(COOK_SPOT);

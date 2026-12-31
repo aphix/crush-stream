@@ -10,8 +10,8 @@ import { openWorldCourse } from "./openworld-course.ts";
 import { layOutLots } from "./openworld-lots.ts";
 import { buildOpenWorldMap } from "./openworld-map.ts";
 import { openWorldGeometry } from "./openworld-layout.ts";
-import { PLACE_NAMES } from "./openworld-programme.ts";
 import { buildParkingSpots, residentSpotAt } from "./openworld-parking.ts";
+import { PLACE_NAMES } from "./openworld-programme.ts";
 import { buildRoadNetwork, HEADING_DX, HEADING_DZ } from "./openworld-roads.ts";
 import { AISLE_STRIDE, PLACE_KIND, SEAT_STRIDE, SECTOR, type Place } from "./walk-graph.ts";
 
@@ -23,6 +23,9 @@ const BODY_HALF = 0.2;
 const ALLEY_LANE_HALF = 2.5;
 /** Half a parked car's length and width (m). */
 const CAR_HALF = { along: 2.4, across: 1 };
+
+/** At Rita's lot: the owners of the three cars it holds, she and whoever learns it from her. */
+const THREE_CARS_AND_CREW = 5;
 
 type Spot = { x: number; z: number; top: number; like: number };
 
@@ -51,7 +54,7 @@ describe("given the places of the city that lie in the open", () => {
     for (const place of open) {
       const spots = spotsOf(place);
       const alley = place.name.endsWith("alley");
-      expect(spots.length, `${place.name}: spots`).toBeGreaterThanOrEqual(alley ? 14 : 8);
+      expect(spots.length, `${place.name}: spots`).toBeGreaterThanOrEqual(alley ? 14 : place.name === PLACE_NAMES.repoLot ? THREE_CARS_AND_CREW : 8);
       if (alley) expect(spots.some((spot) => (spot.like & OPEN_AIR.steps) !== 0), `${place.name}: a step to sit on`).toBe(true);
       for (let spot = 0; spot < spots.length; spot++) if ((spots[spot]!.like & OPEN_AIR.pair) !== 0) expect(hypot2(spots[spot]!.x - spots[spot ^ 1]!.x, spots[spot]!.z - spots[spot ^ 1]!.z), `${place.name}: spot ${spot} and the other of its pair (m)`).toBeLessThan(1.3);
     }

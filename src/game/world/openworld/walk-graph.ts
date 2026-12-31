@@ -100,6 +100,8 @@ export type Place = {
   openAir?: Uint8Array;
   /** With `openAir`: the nodes of the walk graph by the four kerb spaces its visitors' cars take (`residentSpotAt`), in their order. */
   kerbNodes?: Int32Array;
+  /** With `openAir`: the kerb spaces that belong to it; its visitors' cars stand in those, not in the nearest. */
+  spaces?: readonly number[];
   /** What each seat has before it: `TABLE_STRIDE` floats a seat, in the seats' order. */
   tables?: Float32Array;
   /** How many of the leading seats are on the stoop (a home's front steps); the rest are indoors. */
@@ -176,6 +178,7 @@ export function placeRecord(place: Place, doorNode: number): Place {
     sits: place.sits,
     openAir: place.openAir,
     kerbNodes: undefined,
+    spaces: place.spaces,
     tables: place.tables,
     stoopSeats: place.stoopSeats,
     sofa: place.sofa,

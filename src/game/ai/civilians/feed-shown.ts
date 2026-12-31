@@ -124,6 +124,8 @@ export const LOG_SHOWN: Readonly<Record<Exclude<keyof typeof LOG_EVENTS, "none">
   towedOut: act("stretch"),
   sweptOut: act("stretch"),
   iceCreamOut: act("stretch"),
+  repoedOut: act("stretch"),
+  wasTowed: act("recoil"),
   gotAway: { signs: [raise("blinds")] },
   foughtPolice: mark("blackEye"),
   fedStray: act("feedDog"),
@@ -251,4 +253,6 @@ export const WALK_SHOWN: Readonly<Record<keyof typeof NEEDS | keyof typeof PURPO
   guardSpot: act("sit"),
   driveOut: act("sit"),
   blockParty: act("talk"),
+  payRita: act("buy"),
+  chaseTruck: act("recoil"),
 };

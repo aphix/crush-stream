@@ -305,9 +305,7 @@ export function goHomeByTruck(state: CityState, leads: number, child: number, ti
 const inLine = { x: 0, z: 0 };
 
 /** The walk node at the next corner from the stop at `node`, the way the truck faces there; `node` itself where the street has none. */
-function cornerAhead({ transit, map }: CityState, node: number): number {
-  const stop = transit!.iceCream.flatMap(({ stops }) => stops).find((one) => one.node === node);
-  if (stop === undefined) return node;
+function cornerAhead({ map }: CityState, node: number, dirX: number, dirZ: number): number {
   const { nodeX, nodeZ, edgeStart, edgeTo, edgeLength, edgeCrossing } = map.graph;
   let corner = node;
   let gone = 0;
@@ -316,7 +314,7 @@ function cornerAhead({ transit, map }: CityState, node: number): number {
     for (let edge = edgeStart[from]!; edge < edgeStart[from + 1]!; edge++) {
       const to = edgeTo[edge]!;
       const metres = edgeLength[edge]!;
-      if (edgeCrossing[edge] === 1 || gone + metres > CHASE_METRES || (nodeX[to]! - nodeX[from]!) * stop.dirX + (nodeZ[to]! - nodeZ[from]!) * stop.dirZ < AHEAD * metres) continue;
+      if (edgeCrossing[edge] === 1 || gone + metres > CHASE_METRES || (nodeX[to]! - nodeX[from]!) * dirX + (nodeZ[to]! - nodeZ[from]!) * dirZ < AHEAD * metres) continue;
       corner = to;
       gone += metres;
       break;
@@ -325,13 +323,21 @@ function cornerAhead({ transit, map }: CityState, node: number): number {
   return corner;
 }
 
+/** `resident`, in at home, runs out past walk node `node` after what drives off along (dirX, dirZ), as far as the corner, and walks home again; false, nothing planned, when there is no way. */
+export function runToCorner(state: CityState, resident: number, tick: number, node: number, dirX: number, dirZ: number, purpose: number): boolean {
+  const home = intAt(state, resident, RESIDENT_INT.home);
+  if (!findWay(state, state.index.doorNode[home]!, cornerAhead(state, node, dirX, dirZ), home)) return false;
+  return sendResidentTo(state, resident, tick, home, purpose, HOME_TICKS, { ...onFoot(), start: doorTick(state, resident, tick), pace: state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]! * RUNS, way });
+}
+
 /** `resident`, in line at `node` as somebody drives the truck off at `tick`, runs after it; false for whoever does not: a grown-up, a small child, and whoever has one by the hand. */
 function runAfter(state: CityState, resident: number, node: number, tick: number): boolean {
   const base = resident * RESIDENT_INT_STRIDE;
   const { ints, floats } = state;
   const age = ageOf(state, resident, dayOf(tick, state.startHour));
   if (age < ALONE_AGE || age >= ADULT_AGE || ints[base + RESIDENT_INT.charge] !== NO_PLACE) return false;
-  const corner = cornerAhead(state, node);
+  const stop = state.transit!.iceCream.flatMap(({ stops }) => stops).find((one) => one.node === node);
+  const corner = stop === undefined ? node : cornerAhead(state, node, stop.dirX, stop.dirZ);
   if (corner === node || !findWay(state, node, corner, ints[base + RESIDENT_INT.place]!)) return false;
   const speed = floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]! * RUNS;
   floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed] = speed;

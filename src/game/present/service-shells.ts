@@ -33,6 +33,7 @@ const ICE_CREAM_WHITE = 0xfbf3e4;
 const AWNING_RED = 0xd9506a;
 const WAFFLE = 0xc98a45;
 const TOW_BLUE = 0x1f4f8f;
+const REPO_PLUM = 0x5b2145;
 const STEEL = 0x8b9299;
 const DOOR_STEEL = 0x9aa3a8;
 /** The leaf hangs this far (m) behind the front's face, of slats this tall (m). */
@@ -40,11 +41,12 @@ const DOOR_IN = 0.12;
 const SLAT_TALL = 0.155;
 const ORIGIN = new THREE.Vector3();
 /** Each begins with `SERVICE_BODY`, and so do its parts' names: the distance detail leaves them on. */
-const SHELL_NAMES = ["service-bus", "service-truck", "service-sweeper", "service-ice-cream", "service-tow", "service-ambulance"] as const;
+const SHELL_NAMES = ["service-bus", "service-truck", "service-sweeper", "service-ice-cream", "service-tow", "service-repo", "service-ambulance"] as const;
 const SWEEPER_SHELL = 2;
 const ICE_CREAM_SHELL = 3;
 const TOW_SHELL = 4;
-const AMBULANCE_SHELL = 5;
+const REPO_SHELL = 5;
+const AMBULANCE_SHELL = 6;
 
 /** A body `half` m either side of `middle` (m, the car's own if not said) with the side outline `points` (z forward, y up). */
 function hull(points: readonly (readonly [number, number])[], colour: number, material: MaterialId, half = HALF_WIDTH, middle = 0): Piece {
@@ -156,11 +158,11 @@ function iceCreamBody(): Piece[] {
   ];
 }
 
-/** The garage's tow truck: tool boxes over the bed's sides, a rack behind the cab, a winch, and an arm that reaches back to `TOW_ARM`, its hook hanging from the end. */
-function towBody(): Piece[] {
+/** A tow truck, the garage's or Rita Repo's: tool boxes over the bed's sides, a rack behind the cab, a winch, and an arm that reaches back to `TOW_ARM`, its hook hanging from the end. */
+function towBody(paint: number): Piece[] {
   const arm = (x: number, wide: number, colour: number): Piece => [box(wide, 0.15, 2.06, 0, 0, 0).rotateX(0.408).translate(x, 1.35, -1.825), colour, MAT.PAINTED_METAL];
   return [
-    hull([[-0.62, 0.8], [-0.62, 1.06], [-2.2, 1.06], [-2.42, 0.94], [-2.42, 0.8]], TOW_BLUE, MAT.CAR_PAINT),
+    hull([[-0.62, 0.8], [-0.62, 1.06], [-2.2, 1.06], [-2.42, 0.94], [-2.42, 0.8]], paint, MAT.CAR_PAINT),
     bothSides(-2.38, -0.66, 0.83, 0.92, HAZARD, MAT.PAINTED_METAL),
     [box(1.5, 0.06, 0.07, 0, 1.92, -0.68), STEEL, MAT.PAINTED_METAL],
     [box(0.07, 0.86, 0.07, -0.72, 1.48, -0.68), STEEL, MAT.PAINTED_METAL],
@@ -516,7 +518,7 @@ export class ServiceShells {
     const doors = [ambulanceDoor(1), ambulanceDoor(-1)] as const;
     const rescueSolid = solidOf([...rescue, ...doors[0], ...doors[1]], rescue.length);
     const ambulance = withDoors(painted(rescue), painted(doors[0]), painted(doors[1]));
-    const others = [busBody(), truckBody(), sweeperBody(), iceCreamBody(), towBody()];
+    const others = [busBody(), truckBody(), sweeperBody(), iceCreamBody(), towBody(TOW_BLUE), towBody(REPO_PLUM)];
     const solids = [...others.map((pieces) => solidOf(pieces)), rescueSolid];
     const bodies = [...others.map(painted), ambulance.geometry];
     this.hung = bodies.map((body, service) => ({ ...solids[service]!, position: body.getAttribute("position").array, version: 0 }));
@@ -528,7 +530,7 @@ export class ServiceShells {
       shell.name = SHELL_NAMES[service]!;
       rest.name = `${shell.name}-trim`;
       // One of the two casts: the tow truck's rack and arm, else the box its trim lies on.
-      rest.castShadow = service === TOW_SHELL;
+      rest.castShadow = service === TOW_SHELL || service === REPO_SHELL;
       shell.castShadow = !rest.castShadow;
       shell.receiveShadow = true;
       rest.receiveShadow = true;
@@ -554,13 +556,15 @@ export class ServiceShells {
       return mesh;
     });
     const lamp = lampDome(0.01);
-    this.lamps = [-0.4, 0.4].map((x) => {
-      const mesh = new THREE.Mesh(lamp, this.lampGlow);
-      mesh.name = `${SHELL_NAMES[TOW_SHELL]}-lamp`;
-      mesh.position.set(x, 0, -0.68);
-      this.shells[TOW_SHELL]!.add(mesh);
-      return mesh;
-    });
+    this.lamps = [TOW_SHELL, REPO_SHELL].flatMap((shell) =>
+      [-0.4, 0.4].map((x) => {
+        const mesh = new THREE.Mesh(lamp, this.lampGlow);
+        mesh.name = `${SHELL_NAMES[shell]!}-lamp`;
+        mesh.position.set(x, 0, -0.68);
+        this.shells[shell]!.add(mesh);
+        return mesh;
+      }),
+    );
     this.beacon = new THREE.Mesh(lamp, this.lampGlow);
     this.beacon.name = `${SHELL_NAMES[SWEEPER_SHELL]}-beacon`;
     this.beacon.position.set(0, 0.18, -0.86);
@@ -573,6 +577,7 @@ export class ServiceShells {
     this.words = words;
     this.bends[AMBULANCE_SHELL]!.push(bendsOf(lettering.geometry, lettering.leaves));
     this.nameOn(TOW_SHELL, namePlate("#1f4f8f", "MOORE", "AUTO BODY · TOWING"));
+    this.nameOn(REPO_SHELL, namePlate("#5b2145", "RITA REPO", "PARK RIGHT OR PAY ME"));
     this.nameOn(SWEEPER_SHELL, namePlate("#2b2f33", "CITY STREETS", "SWEEPER · KEEP BACK"));
     // On the street side of the box too, where there is no hatch.
     const big = this.nameOn(ICE_CREAM_SHELL, namePlate("#d9506a", "ICE CREAM", "CONES · 2 SCOOPS")).clone();
@@ -597,7 +602,7 @@ export class ServiceShells {
   /** Once a frame: each body on its car (`carOf`, by service), or on none; `seconds` on any clock flash the tow truck's lamps and the sweeper's beacon. `ambulance`: the car that is one, its back doors open while it is `loading`. */
   update(cars: readonly Shelled[], carOf: Int32Array, seconds = 0, ambulance = NO_CAR, loading = false): void {
     const lit = Math.floor(seconds * FLASHES_PER_S * 2) % 2;
-    for (let lamp = 0; lamp < this.lamps.length; lamp++) this.lamps[lamp]!.visible = lamp === lit;
+    for (let lamp = 0; lamp < this.lamps.length; lamp++) this.lamps[lamp]!.visible = lamp % 2 === lit;
     this.beacon.visible = lit === 0;
     this.swing(seconds, loading);
     this.flash(cars[ambulance] ?? null);

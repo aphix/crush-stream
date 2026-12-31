@@ -220,6 +220,8 @@ export const HAUL_CORNER_SCALE = 0.4;
 export const SWEEP_SPEED = 7;
 /** The garage's tow truck's paint (sRGB): its sign's blue. */
 export const TOW_TRUCK_COLOUR = 0x1f4f8f;
+/** Rita Repo's own truck: a plum nobody else drives. */
+export const REPO_TRUCK_COLOUR = 0x5b2145;
 /** The services' paints (sRGB), by `SERVICE`: the bus white, the rubbish truck a municipal green, the street sweeper the city's yellow, the ice cream truck a pale pink. */
 export const SERVICE_COLOURS = [0xe9ecef, 0x2f6b46, 0xe0a81c, 0xf2b6c1] as const;
 /** Crowd seconds an ambulance stays at the scene with its lights on before it drives off. */

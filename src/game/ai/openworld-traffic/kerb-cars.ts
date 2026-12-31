@@ -76,6 +76,30 @@ export class KerbCars {
     return slot >= 0 && slot < this.size ? this.spotOfSlot[slot]! : -1;
   }
 
+  /** The resident whose car kerb car `id` stands as, -1 for nobody's. */
+  residentOf(id: number): number {
+    const slot = id - this.first;
+    return slot >= 0 && slot < this.size ? this.residentOfSlot[slot]! : -1;
+  }
+
+  /** Kerb car `id` stands in empty `spot` from now on, wherever it had its space: it was set down there. */
+  moveTo(id: number, spot: number): void {
+    const slot = id - this.first;
+    const before = this.spotOfSlot[slot]!;
+    if (before >= 0) {
+      this.slotOfSpot[before] = -1;
+      this.context.standing[before] = STANDING.none;
+    }
+    this.spotOfSlot[slot] = spot;
+    this.slotOfSpot[spot] = slot;
+    this.context.standing[spot] = STANDING.kerb;
+  }
+
+  /** Whether somebody is about to get into kerb car `id`, or just got out (`bring`, `keep`). */
+  isHeld(id: number): boolean {
+    return this.heldUntil[id - this.first]! > this.seconds;
+  }
+
   /** The engine id of the kerb car standing in `spot`, -1 when none does. */
   carAt(spot: number): number {
     const slot = this.slotOfSpot[spot]!;

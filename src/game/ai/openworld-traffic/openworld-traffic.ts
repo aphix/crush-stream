@@ -20,7 +20,8 @@ import { isWreck, LEASE, MoverFleet, type DrivenCar } from "./mover-fleet.ts";
 import { carPoseAtSpot, residentBody, type ResidentCarPose } from "./traffic-look.ts";
 import { maskSeatSpaces } from "./spawn-mask.ts";
 import { RedLightWatch } from "./red-light-watch.ts";
-import { EVERYDAY_BODIES, FEED_SECONDS } from "./traffic-constants.ts";
+import { EVERYDAY_BODIES, FEED_SECONDS, SERVICE_CARS } from "./traffic-constants.ts";
+import { type RepoDesk, RepoTruck } from "./repo-truck.ts";
 import { TowTruck, type TowDesk } from "./tow-truck.ts";
 import { TrafficDriver } from "./traffic-driver.ts";
 import { lightPhase } from "./traffic-lights.ts";
@@ -74,10 +75,17 @@ export class OpenWorldTraffic {
   private readonly ambulance: AmbulanceService;
   /** The bus, the rubbish truck and the street sweeper; null where nobody runs any. */
   readonly services: CityServices | null;
+  /** Whether car `id` is a tow truck of the city's at work: it stands on its brakes or drives, whatever hangs on its cable. */
+  isTowTruck(id: number): boolean {
+    return this.tow?.carIndex === id || this.repo?.carIndex === id;
+  }
+
   /** Which drivers honk. */
   readonly horns: Horns;
   /** The garage's tow truck; null where nobody runs one. */
   readonly tow: TowTruck | null;
+  /** Rita Repo's; null where nobody runs one, and on a phone, whose one service car is spoken for. */
+  readonly repo: RepoTruck | null;
   private readonly listeners: RedLightListener[] = [];
   private closedLanes: readonly number[] = [];
   /** 1 for a space held only because its street is closed. */
@@ -102,7 +110,7 @@ export class OpenWorldTraffic {
   /** How many spaces no car stands in because a start seat's doors or car are beside them (`maskSeatSpaces`). */
   readonly maskedSpaces: number;
 
-  constructor(places: readonly Place[], ports: TrafficPorts, sight: TrafficSight, size: TrafficSize, feed: CommuterFeed | null, desk: ServiceDesk | null = null, tow: TowDesk | null = null) {
+  constructor(places: readonly Place[], ports: TrafficPorts, sight: TrafficSight, size: TrafficSize, feed: CommuterFeed | null, desk: ServiceDesk | null = null, tow: TowDesk | null = null, repo: RepoDesk | null = null) {
     const network = buildRoadNetwork(openWorldGeometry(LAYOUT));
     const spots = buildParkingSpots(network);
     this.network = network;
@@ -156,7 +164,8 @@ export class OpenWorldTraffic {
     const transit = desk?.city.transit ?? null;
     this.services = desk === null || transit === null ? null : new CityServices(this.context, this.movers, desk, transit, this.driver);
     this.kerb = new KerbCars(this.context, first + movers, kerb);
-    this.tow = tow === null || service === 0 ? null : new TowTruck(this.context, this.movers, this.kerb, this.driver, tow);
+    this.tow = tow === null || service === 0 ? null : new TowTruck(this.context, this.movers, this.kerb, this.driver, tow, (id) => this.repo?.has(id) === true);
+    this.repo = repo === null || service < SERVICE_CARS.desktop ? null : new RepoTruck(this.context, this.movers, this.kerb, this.driver, repo);
   }
 
   /** The lights where `isDark` have no power: every such junction is a four-way stop. */
@@ -697,7 +706,7 @@ export class OpenWorldTraffic {
     if (car === undefined || this.context.ports.seated(id)) return false;
     if (id < this.first || this.context.humans[id] === 1 || car.driverOut !== null) return true;
     if (this.occupantAt(id, SEAT_DRIVER) >= 0) return false;
-    return (this.movers.standsEmpty(id) && this.services?.hasDriver(id) !== true && this.tow?.carIndex !== id) || this.kerb.holds(id);
+    return (this.movers.standsEmpty(id) && this.services?.hasDriver(id) !== true && this.tow?.carIndex !== id && this.repo?.carIndex !== id) || this.kerb.holds(id);
   }
 
   /** How many pool cars the law may lease: its cruisers but the ones a player took or the hook left standing. */
@@ -803,6 +812,7 @@ export class OpenWorldTraffic {
     this.ambulance.step(seconds);
     this.services?.step(seconds, this.tow?.isWaiting === true);
     this.tow?.step(seconds, dt);
+    this.repo?.step(seconds, dt);
     this.kerb.step(seconds, dt, this.feed === null ? null : this.feed.parked);
     this.sinceFeed += dt;
     if (this.feed !== null && this.sinceFeed >= FEED_SECONDS) {

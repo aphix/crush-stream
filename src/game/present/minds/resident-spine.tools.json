@@ -2022,6 +2022,48 @@
     }
   },
   {
+    "name": "event_repoOut",
+    "description": "whoever has the private tow truck drives it out. Applied by ai/civilians/society-tow.ts#applyTowOut.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_repoed",
+    "description": "Rita Repo has a resident's car on her hook. Applied by ai/civilians/society-repo.ts#applyRepoed.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
     "name": "event_resisted",
     "description": "a suspect fought the cop who laid hands on her. Applied by ai/civilians/society-chase.ts#applyResisted.",
     "parameters": {
@@ -2515,6 +2557,22 @@
   {
     "name": "purpose_cards",
     "description": "a card game: plays cards for money (ends at a door, on foot). Launched by ai/civilians/society-tenants.ts#goInside.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_chaseTruck",
+    "description": "stopping that tow truck: runs out after the tow truck that has her car, and home again (ends at a door, on foot). Launched by ai/civilians/society-repo.ts#applyRepoed.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -3075,6 +3133,22 @@
   {
     "name": "purpose_partyGuest",
     "description": "the Friday party: a guest goes up to the Friday party (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#candidateFor.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_payRita",
+    "description": "getting the car back: goes to Rita Repo's lot to pay for her towed car, and drives it home (ends at a door, on foot). Launched by ai/civilians/society-repo.ts#fetchTowedCar.",
     "parameters": {
       "type": "object",
       "properties": {

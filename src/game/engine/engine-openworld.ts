@@ -28,7 +28,7 @@ import type { BlockParty } from "../ai/civilians/block-party.ts";
 import type { PrefabId } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
 import { PARTY_TABLE_REACH } from "../world/openworld/party-street.ts";
-import { gameHourAtMinute, gameMinuteAt, secondsOfGameMinutes, tickAt } from "../ai/civilians/civilian-clock.ts";
+import { gameHourAtMinute, gameMinuteAt, hourOfDay, secondsOfGameMinutes, tickAt } from "../ai/civilians/civilian-clock.ts";
 import { NOBODY, playerOwner } from "../ai/civilians/dog-table.ts";
 import { copLine } from "../ai/civilians/rumor-words.ts";
 import { officerText } from "../ai/openworld-auto/cop-words.ts";
@@ -62,6 +62,9 @@ import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { GarageDoor } from "../ai/openworld-traffic/garage-door.ts";
 import { OpenWorldTraffic, type FreeDrivers } from "../ai/openworld-traffic/openworld-traffic.ts";
 import type { HookDesk } from "../ai/openworld-traffic/tow-hook.ts";
+import { isTowed } from "../ai/civilians/society-cars.ts";
+import { isFairGame, isPayingRita } from "../ai/civilians/society-repo.ts";
+import type { RepoDesk } from "../ai/openworld-traffic/repo-truck.ts";
 import { BAY_ROOM, type TowDesk } from "../ai/openworld-traffic/tow-truck.ts";
 import type { CommuterFeed } from "../ai/openworld-traffic/traffic-sight.ts";
 import { AMBULANCE_CARS, KERB_CARS, MOVER_CARS, PATROL_CARS, SERVICE_CARS } from "../ai/openworld-traffic/traffic-constants.ts";
@@ -133,7 +136,7 @@ import { CityWorks, type RepairPorts } from "./city-works.ts";
 import { partyMusic, StreetParty } from "./street-party.ts";
 import { CarHorns } from "./car-horns.ts";
 import { SavedSpot, type ChairPorts } from "./saved-spot.ts";
-import { ServiceCars, type StreetCounter, TOW_CAR } from "./engine-openworld-services.ts";
+import { REPO_CAR, ServiceCars, type StreetCounter, TOW_CAR } from "./engine-openworld-services.ts";
 import { CREW } from "./engine-openworld-takeover.ts";
 import { StreetSweeper, takeAlong } from "./street-sweeper.ts";
 import { CityAwaited } from "./engine-openworld-joining.ts";
@@ -290,7 +293,9 @@ const NO_PLACES: readonly Place[] = [];
 const SITS_ON = 0.4;
 const NO_CELLS: readonly Cell[] = [];
 /** The trucks that somebody of the city drives by name, by their place in `ServiceCars.carOf`. */
-const CREWED_TITLES: Readonly<Record<number, string>> = { [SERVICE.sweeper]: "Street sweeper", [SERVICE.iceCream]: "Ice cream truck", [TOW_CAR]: "Tow truck" };
+/** Rita Repo sets out from this hour on, and after the last one no more: she is to be back when her lot opens. */
+const REPO_HOURS = { from: 8, last: 11 } as const;
+const CREWED_TITLES: Readonly<Record<number, string>> = { [SERVICE.sweeper]: "Street sweeper", [SERVICE.iceCream]: "Ice cream truck", [TOW_CAR]: "Tow truck", [REPO_CAR]: "Rita Repo's tow truck" };
 /** A thing knocked down in the street, a lamp's length of it, is this wide (m) to an eye. */
 const REPAIR_SEEN_M = 2;
 /** A fist flies so high (m) over the feet of whoever strikes. */
@@ -2764,7 +2769,7 @@ export class OpenWorldDirector {
       aboard: this.people,
     };
     const device = phone ? "phone" : "desktop";
-    this.traffic = new OpenWorldTraffic(map.places, host, this.sight, { movers: MOVER_CARS[device], kerb: KERB_CARS[device], patrol: PATROL_CARS[device], ambulance: AMBULANCE_CARS[device], service: SERVICE_CARS[device] }, this.feed, this.serviceCars.desk(map, crowd, this.people), this.towDesk(crowd));
+    this.traffic = new OpenWorldTraffic(map.places, host, this.sight, { movers: MOVER_CARS[device], kerb: KERB_CARS[device], patrol: PATROL_CARS[device], ambulance: AMBULANCE_CARS[device], service: SERVICE_CARS[device] }, this.feed, this.serviceCars.desk(map, crowd, this.people), this.towDesk(crowd), this.repoDesk(crowd));
     this.traffic.darken(this.isCrossingDark);
     // The dogs' rows come after the people's: one that trots home by itself crosses the road too.
     const { bodies: count, x, z, yaw, speed, shown } = crowd.poses;
@@ -2780,9 +2785,8 @@ export class OpenWorldDirector {
     host.setFreeDrivers(this.traffic);
   }
 
-  /** Whether car `id` is the garage's tow truck: it stands on its brakes or drives, whatever hangs on its cable. */
   isTowTruck(id: number): boolean {
-    return this.traffic !== null && this.traffic.tow?.carIndex === id;
+    return this.traffic?.isTowTruck(id) === true;
   }
 
   private towDesk(crowd: CivilianCrowd): TowDesk | null {
@@ -2799,6 +2803,28 @@ export class OpenWorldDirector {
       },
       comeIn: (index) => this.people.leaveTowTruck(index),
       gone: () => this.serviceCars.tell(crowd, TOW_CAR, -1),
+    };
+  }
+
+  private repoDesk(crowd: CivilianCrowd): RepoDesk | null {
+    const cable = this.ports.towCable;
+    if (cable === undefined) return null;
+    return {
+      ...cable,
+      isDue: (seconds) => {
+        const hour = hourOfDay(tickAt(seconds), crowd.state.startHour);
+        return hour >= REPO_HOURS.from && hour < REPO_HOURS.last;
+      },
+      driver: () => this.people.repoDriver(),
+      takeOut: (index, driver) => {
+        this.serviceCars.tell(crowd, REPO_CAR, index);
+        this.people.takeTowTruck(index, driver, EVENT_KIND.repoOut);
+      },
+      comeIn: (index) => this.people.leaveTowTruck(index),
+      gone: () => this.serviceCars.tell(crowd, REPO_CAR, -1),
+      mayTow: (owner) => isFairGame(crowd.state, owner) && !isTowed(crowd.state, owner),
+      hooked: (owner) => crowd.raiseEvent(EVENT_KIND.repoed, owner),
+      hasPaid: (owner) => isPayingRita(crowd.state, owner, tickAt(crowd.crowdSeconds)),
     };
   }
 
