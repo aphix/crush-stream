@@ -22,6 +22,7 @@ const TRUCK_SLACK_SECONDS = 16;
 const BUS_DWELL_SECONDS = 8;
 /** Phases of the light cycle tried for the bus's round, to find the one that waits least (s apart). */
 const PHASE_STEP = 4;
+const ANY_PHASE: readonly number[] = Array.from({ length: Math.ceil(CYCLE_SECONDS / PHASE_STEP) }, (_, at) => at * PHASE_STEP);
 
 /** A round's stops as kerb spaces, and when it is due at each and leaves it (s after the round's start). */
 export type ServiceRound = { readonly spots: readonly number[]; readonly due: Float64Array; readonly leaves: Float64Array; readonly seconds: number };
@@ -29,7 +30,7 @@ export type ServiceRound = { readonly spots: readonly number[]; readonly due: Fl
 /** How fast (m/s) a service goes along a street, and at what share of the others' speed round a bend. */
 type Pace = { readonly speed: number; readonly corner: number };
 const AS_TRAFFIC: Pace = { speed: CRUISE_SPEED, corner: 1 };
-const AS_SWEEPER: Pace = { speed: SWEEP_SPEED, corner: HAUL_CORNER_SCALE };
+const AS_SLOW: Pace = { speed: SWEEP_SPEED, corner: HAUL_CORNER_SCALE };
 
 /** Seconds a driver who pulls away at `pull` takes along `route` at `pace` setting out at crowd second `start`: its caps, its signals, a stop at its end. */
 function reckonRide(route: TripRoute, start: number, pull: number, { speed: cruise, corner }: Pace): number {
@@ -54,8 +55,8 @@ function reckonRide(route: TripRoute, start: number, pull: number, { speed: crui
   return RECKON_LIMIT;
 }
 
-/** The round over `spots` begun at crowd second `start` (its due time at the first), standing `dwell(stop)` s at each, each ride at `pace` and given `slack` s on top; `closed`: it ends back at the first. */
-function timeRound(planner: RoutePlanner, spots: readonly number[], start: number, dwell: (stop: number) => number, slack: number, closed: boolean, pace = AS_TRAFFIC): ServiceRound {
+/** The round over `spots` begun at crowd second `start` (its due time at the first; null: at any, each ride as long as with the worst lights), standing `dwell(stop)` s at each, each ride at `pace` and given `slack` s on top; `closed`: it ends back at the first. */
+function timeRound(planner: RoutePlanner, spots: readonly number[], start: number | null, dwell: (stop: number) => number, slack: number, closed: boolean, pace = AS_TRAFFIC): ServiceRound {
   const route = new TripRoute();
   const due = new Float64Array(spots.length);
   const leaves = new Float64Array(spots.length);
@@ -67,8 +68,9 @@ function timeRound(planner: RoutePlanner, spots: readonly number[], start: numbe
     const next = stop + 1 < spots.length ? spots[stop + 1]! : closed ? spots[0]! : -1;
     if (next < 0) break;
     if (!planner.plan(route, spots[stop]!, next)) throw new Error(`openworld: no way for a service between kerb spaces ${spots[stop]} and ${next}`);
-    const setsOut = start + clock;
-    clock += Math.ceil(Math.max(...RECKON_DRIVERS.map(({ waits, pull }) => waits + reckonRide(route, setsOut + waits, pull, pace))) * (1 + SLACK_SHARE) + slack);
+    const begins = start === null ? ANY_PHASE : [start];
+    const setsOut = clock;
+    clock += Math.ceil(Math.max(...begins.flatMap((begun) => RECKON_DRIVERS.map(({ waits, pull }) => waits + reckonRide(route, begun + setsOut + waits, pull, pace)))) * (1 + SLACK_SHARE) + slack);
   }
   return { spots, due, leaves, seconds: clock };
 }
@@ -103,13 +105,25 @@ export const sweeperRounds = once((): readonly SweeperRound[] => {
   const planner = new RoutePlanner(network, kerb);
   const route = new TripRoute();
   return sweeper.map((spots) => {
-    const round = timeRound(planner, spots, 0, () => SWEEPER_DWELL_SECONDS, SLACK_SECONDS, false, AS_SWEEPER);
+    const round = timeRound(planner, spots, 0, () => SWEEPER_DWELL_SECONDS, SLACK_SECONDS, false, AS_SLOW);
     const ways = spots.slice(1).map((spot, ride) => {
       planner.plan(route, spots[ride]!, spot);
       return Float32Array.from({ length: 2 * route.count }, (_, at) => (at % 2 === 0 ? route.x : route.z)[at >> 1]!);
     });
     return { ...round, ways };
   });
+});
+
+/** The ice cream truck stands so long (s) at a stop: for whoever hears it at home to come, queue and be served. */
+const ICE_CREAM_DWELL_SECONDS = 60;
+/** At its first, by the school, longer: a whole school comes out at once. */
+const SCHOOL_DWELL_SECONDS = 110;
+
+/** The ice cream truck's rounds, as slow as the street sweeper's. School lets out by the hour and not by the lights, so they may begin at any moment of the lights' cycle. */
+export const iceCreamRounds = once((): readonly ServiceRound[] => {
+  const { network, spots: kerb, iceCream } = serviceKerbs();
+  const planner = new RoutePlanner(network, kerb);
+  return iceCream.map((spots) => timeRound(planner, spots, null, (stop) => (stop === 0 ? SCHOOL_DWELL_SECONDS : ICE_CREAM_DWELL_SECONDS), SLACK_SECONDS, false, AS_SLOW));
 });
 
 /** The truck's round over `spots`, begun on a whole light cycle, with `dwell(stop)` s at each for the bins there. */

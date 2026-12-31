@@ -550,4 +550,5 @@ export const CITY_FIELDS: Readonly<Record<keyof CityState, Sent | typeof MADE | 
 
   signVersion: OWN,
   busSeen: OWN,
+  iceSeen: OWN,
 };

@@ -77,13 +77,13 @@ describe("given somebody who has bought a soda at the pizza place and walks home
 
 describe("given everything that is eaten or drunk", () => {
   // mutation: sed -i 's/throwSpeed: 9, litter: "soda" }/throwSpeed: 9, litter: null }/' src/game/world/openworld/held-items.ts
-  it("when what is left of each is asked for, then it is a kind of litter, but for the glasses and the forks, which are the house's", () => {
-    const house = new Set<number>([HELD.glass, HELD.cocktail, HELD.tumbler, HELD.shot, HELD.fork]);
+  it("when what is left of each is asked for, then it is a kind of litter, but for the glasses and the forks, which are the house's, and a cone, of which nothing is left", () => {
+    const none = new Set<number>([HELD.glass, HELD.cocktail, HELD.tumbler, HELD.shot, HELD.fork, HELD.cone]);
     const tasted = Object.entries(HELD).filter(([, id]) => isTasted(id));
-    expect(tasted.length, "things to eat or drink").toBeGreaterThan(house.size);
+    expect(tasted.length, "things to eat or drink").toBeGreaterThan(none.size);
     for (const [name, id] of tasted) {
       const { litter } = heldItem(id);
-      expect(litter === null, `${name} is no litter`).toBe(house.has(id));
+      expect(litter === null, `${name} is no litter`).toBe(none.has(id));
       if (litter !== null) expect(LITTER[litter], `${name}'s litter`).toBeGreaterThanOrEqual(0);
     }
   });

@@ -14,7 +14,7 @@ import { speechLine } from "../present/speech-lines.ts";
 import type { OpenWorldDirector } from "./engine-openworld.ts";
 
 /** The open world's people as this machine draws them, and what its player did to them. */
-export type PeopleHere = Pick<OpenWorldDirector, "city" | "personSpot" | "pet" | "feedAnimal" | "seatTaken" | "places" | "ways" | "isClosed" | "didHarm" | "takeCopWord" | "ownPlayer" | "wallBetween" | "gaze" | "minds" | "rangeKeeper">;
+export type PeopleHere = Pick<OpenWorldDirector, "city" | "personSpot" | "pet" | "feedAnimal" | "seatTaken" | "places" | "ways" | "isClosed" | "streetCounter" | "didHarm" | "takeCopWord" | "ownPlayer" | "wallBetween" | "gaze" | "minds" | "rangeKeeper">;
 
 /** A line stays up this long (s): the longest is read in about three. Tuned by feel. */
 const SAID_S = 3.5;
@@ -68,8 +68,8 @@ export class OnFootTalk {
     this.resident = -1;
   }
 
-  /** Whoever near him at (x, `feet`, z) has heard of him and would talk to him looks at him; once in a while the nearest with no wall between says it to his face. Looked for `STARES_EVERY_S` apart. */
-  notice(people: PeopleHere, x: number, feet: number, z: number, dt: number): void {
+  /** Whoever near him at (x, `feet`, z), his face `down` m lower than when he stands, has heard of him and would talk to him looks at him; once in a while the nearest with no wall between says it to his face. Looked for `STARES_EVERY_S` apart. */
+  notice(people: PeopleHere, x: number, feet: number, z: number, down: number, dt: number): void {
     this.sinceStare += dt;
     this.sinceRemark += dt;
     const crowd = people.city;
@@ -83,18 +83,18 @@ export class OnFootTalk {
       if (poses.shown[resident] === 0 || !wouldTalk(crowd, resident)) continue;
       const metres = hypot2(poses.x[resident]! - x, poses.z[resident]! - z);
       if (metres > STARE_M || Math.abs(poses.feetY[resident]! - feet) > SAME_FLOOR_M || opinionOf(state, resident, people.ownPlayer, tick) === null) continue;
-      this.face(people, crowd, resident, x, z);
-      if (metres >= least || people.wallBetween(x, feet + FACE_HEIGHT_M, z, poses.x[resident]!, poses.feetY[resident]! + FACE_HEIGHT_M, poses.z[resident]!)) continue;
+      this.face(people, crowd, resident, x, z, down);
+      if (metres >= least || people.wallBetween(x, feet + FACE_HEIGHT_M - down, z, poses.x[resident]!, poses.feetY[resident]! + FACE_HEIGHT_M, poses.z[resident]!)) continue;
       least = metres;
       nearest = resident;
     }
     if (nearest < 0 || this.said !== null || this.sinceRemark < REMARK_EVERY_S) return;
     this.sinceRemark = 0;
-    this.tell(people, crowd, nearest, tellPlayer(state, nearest, people.ownPlayer, tick)!, x, z);
+    this.tell(people, crowd, nearest, tellPlayer(state, nearest, people.ownPlayer, tick)!, x, z, down);
   }
 
-  /** Resident `resident` turns to him at (x, z) and says her next line; `gun`, `cup`: he has one in his hand. */
-  speak(people: PeopleHere, resident: number, x: number, z: number, gun: boolean, cup: boolean): void {
+  /** Resident `resident` turns to him at (x, z), his face `down` m lower than when he stands, and says her next line; `gun`, `cup`: he has one in his hand. */
+  speak(people: PeopleHere, resident: number, x: number, z: number, down: number, gun: boolean, cup: boolean): void {
     const crowd = people.city;
     if (crowd === null) return;
     this.turn = resident === this.resident && this.sinceSpoke < CHAT_S ? this.turn + 1 : 0;
@@ -117,18 +117,18 @@ export class OnFootTalk {
       shuns: this.shuns,
     };
     // After her thought, whose own look (a passing car) would else turn her away from him.
-    this.tell(people, crowd, resident, speechLine(facts, this.turn), x, z);
+    this.tell(people, crowd, resident, speechLine(facts, this.turn), x, z, down);
   }
 
   /** Resident `resident` turns to him at (x, z) and says `line`. */
-  tell(people: PeopleHere, crowd: CivilianCrowd, resident: number, line: string, x: number, z: number): void {
+  tell(people: PeopleHere, crowd: CivilianCrowd, resident: number, line: string, x: number, z: number, down: number): void {
     this.said = { name: residentFirstName(crowd.state, resident), line };
     this.saidLeft = SAID_S;
-    this.face(people, crowd, resident, x, z);
+    this.face(people, crowd, resident, x, z, down);
   }
 
-  /** Resident `resident` turns to him at (x, z), and her look goes with him as he moves. */
-  face(people: PeopleHere, crowd: CivilianCrowd, resident: number, x: number, z: number): void {
-    people.gaze?.gaze.attend(resident, x, crowd.poses.feetY[resident]! + FACE_HEIGHT_M, z, LOOK_S, LOOK_URGENCY, STIMULUS.player);
+  /** Resident `resident` turns to him at (x, z), and her look goes with him as he moves; while he sits (`down` over 0) it stays there: his body waits undrawn where he left it. */
+  face(people: PeopleHere, crowd: CivilianCrowd, resident: number, x: number, z: number, down: number): void {
+    people.gaze?.gaze.attend(resident, x, crowd.poses.feetY[resident]! + FACE_HEIGHT_M - down, z, LOOK_S, LOOK_URGENCY, down > 0 ? STIMULUS.attend : STIMULUS.player);
   }
 }
