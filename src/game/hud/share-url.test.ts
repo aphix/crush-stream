@@ -245,6 +245,14 @@ describe("given the boost zoom setting in a share link (bzoom)", () => {
   });
 });
 
+describe("given the turns-ahead setting in a share link", () => {
+  it("when they are called, the default, then nothing is written; off, the link says turns=0 and reads back off", () => {
+    expect(encodeShare({ ...DEFAULTS, turns: true })).toBe("");
+    expect(encodeShare({ ...DEFAULTS, turns: false })).toBe("turns=0");
+    expect(decodeShare("#turns=0").turns).toBe(false);
+  });
+});
+
 describe("given the Weather setting in a share link", () => {
   // mutation: sed -i 's/^  weather: pick(WEATHER_CHOICES, D.weather),/  weather: pick(["auto"] as const, "auto"),/' src/game/hud/share-url.ts
   it("when each weather is picked, then the link names it and reads it back; the city's own is left out, and a weather there is none of reads as the city's own", () => {

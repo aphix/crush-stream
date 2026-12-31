@@ -18,6 +18,14 @@ export function speedUnitFor(tags: readonly string[]): SpeedUnit {
   return "km/h";
 }
 
+const YARDS_PER_M = 1.0936;
+
+/** `metres` as a readout for a driver who reads his speed in `unit` (yards beside mph), rounded up to the next 10. */
+export function formatDistance(metres: number, unit: SpeedUnit): string {
+  const isYards = unit === "mph";
+  return `${Math.ceil((isYards ? metres * YARDS_PER_M : metres) / 10) * 10} ${isYards ? "yd" : "m"}`;
+}
+
 /** `ms` (m/s) as a whole-number readout in `unit`. */
 export function formatSpeed(ms: number, unit: SpeedUnit): string {
   return (ms * PER_MS[unit]).toFixed(0);

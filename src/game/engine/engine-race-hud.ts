@@ -4,11 +4,13 @@ import { carGauge, gaugeDrift, gaugeLevel, gaugeMeter } from "../match/car-view.
 import { clamp } from "../kernel/scalar.ts";
 import { surfaceAt } from "../ai/race-ai.ts";
 import { brakeCueAt } from "../ai/brake-cue.ts";
-import { projectPath, type TrackPath } from "../world/track.ts";
+import { projectPath, type Projection, type TrackPath } from "../world/track.ts";
+import type { Bend } from "../world/track-bends.ts";
 import { carClass, classStats, tyreGrip } from "../vehicle/vehicle-classes.ts";
 import { RACE_MODE, type RaceHud, type RaceHudRow, type RaceView } from "../match/types.ts";
 import { withCourseWeather } from "../match/campaign.ts";
 import { podiumPlaces, type PodiumPlace } from "../match/podium.ts";
+import type { RaceSession } from "../match/session.ts";
 import type { WeatherChoice } from "../world/openworld/weather.ts";
 import type { CarDamage } from "./car-damage.ts";
 import { RaceWatch } from "./engine-race-watch.ts";
@@ -19,6 +21,10 @@ const PODIUM_HOVER = 40;
 
 /** A police unit's boost meter as the gauge shows it: always full (police boost with no meter, `cop-brain.ts`). */
 const POLICE_METER = 1;
+
+const NO_BENDS: readonly Bend[] = [];
+/** Along the road faster than this (m/s) a car goes somewhere; slower it stands, slides or turns round. */
+const DRIVES = 3;
 
 /** What a race shows and where its menus lead: the HUD read model, the boost meters, the next-course flow and the setup menu. */
 export abstract class RaceHudLayer extends RaceWatch {
@@ -42,14 +48,21 @@ export abstract class RaceHudLayer extends RaceWatch {
     return (this.free ? id === this.self : this.seatDrives(id)) ? gaugeDrift(this.host.seat.drift) : NO_DRIFT;
   }
 
-  /** The braking cue (0..1) for car `id` on the main loop: its forward speed against what the planned braking allows for a corner ahead. No allocation. */
-  private brakeCue(id: number, car: DeformableCar, path: TrackPath): number {
-    const p = car.group.position;
-    const pr = projectPath(path, p.x, p.z, this.seg[id]!, this.proj);
+  /** The braking cue (0..1) for a car at `pr` on the main loop: its forward speed against what the planned braking allows for a corner ahead. No allocation. */
+  private brakeCue(car: DeformableCar, path: TrackPath, pr: Readonly<Projection>): number {
     const along = car.velocity.x * car.fwdFlat.x + car.velocity.z * car.fwdFlat.z;
     const cls = classStats(carClass(car));
     return brakeCueAt(path, cls, pr.s, along, tyreGrip(cls.tyre, surfaceAt(path, pr.k)));
   }
+
+  /** Whether `car`, at `pr` on the main loop, goes against the course's way: a race has one, a Survival run goes by where he last drove. */
+  private goesBack(s: RaceSession, car: DeformableCar, path: TrackPath, pr: Readonly<Projection>): boolean {
+    const along = car.velocity.x * path.tx[pr.k]! + car.velocity.z * path.tz[pr.k]!;
+    if (!s.endless) this.wentBack = false;
+    else if (Math.abs(along) > DRIVES) this.wentBack = along < 0;
+    return this.wentBack;
+  }
+  private wentBack = false;
 
   /** The race's part of the HUD read model; the engine adds the weather and the reel's (`reel`, `solo`, `eyes`, `shown`, `saved`, `outdated`, `autoPurge`). */
   hud(): Omit<RaceHud, "weather" | "reel" | "solo" | "eyes" | "shown" | "saved" | "outdated" | "autoPurge" | "podium" | "campaignReel"> {
@@ -109,6 +122,8 @@ export abstract class RaceHudLayer extends RaceWatch {
       const total = s.laps * s.track.length;
       const done = c === undefined ? 0 : c.status === "finished" ? 1 : clamp(c.progress / total, 0, 1);
       const cops = c !== undefined ? (this.police?.copsOn(id) ?? 0) : 0;
+      const { path } = s.track;
+      const at = projectPath(path, car.group.position.x, car.group.position.z, this.seg[id]!, this.proj);
       const asking = c !== undefined && this.mine(id) && !this.host.afoot(id) && !this.spectating && this.menu === null && s.phase === "racing" && c.status === "racing";
       view = {
         id,
@@ -126,7 +141,9 @@ export abstract class RaceHudLayer extends RaceWatch {
             }
           : null,
         ...carGauge(car),
-        brakeCue: gaugeLevel(this.brakeCue(id, car, s.track.path)),
+        brakeCue: gaugeLevel(this.brakeCue(car, path, at)),
+        along: at.s,
+        isBack: this.goesBack(s, car, path, at),
         boost: gaugeMeter(this.meterOf(id)),
         drift: this.driftOf(id),
         chase: c !== undefined && c.status === "racing" && (cops > 0 || c.stopped > 0) ? { cops: Math.max(1, cops), hold: Math.min(1, c.stopped / s.bustTime), left: Math.max(0, s.bustTime - c.stopped) } : null,
@@ -155,6 +172,8 @@ export abstract class RaceHudLayer extends RaceWatch {
       time: s ? s.time : 0,
       you,
       view,
+      bends: s ? s.track.bends : NO_BENDS,
+      lapLength: s ? s.track.length : 0,
       field: s ? s.cars.length : this.rules.aiCount + 1,
       standings,
       spectating: watched,

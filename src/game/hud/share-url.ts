@@ -138,6 +138,7 @@ const BASE_FIELDS = {
   real: num(R.realism.min, R.realism.max, D.realism),
   rumble: flag(D.rumble),
   bzoom: flag(D.boostZoom),
+  turns: flag(D.showTurns),
   // Read by the page before the engine is (`rendererAsked`): a page load that names none keeps this browser's own pick.
   [GPU_PARAM]: pick(RENDERER_KINDS, D.renderer),
   refl: flag(D.reflections),

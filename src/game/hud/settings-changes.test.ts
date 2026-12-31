@@ -90,6 +90,7 @@ describe("given the settings menu, where each setting is a group of HUD fields w
       playerCar: "truck",
       realism: 0.9,
       rumble: false,
+      showTurns: false,
       boostZoom: false,
       reflections: false,
       puddles: false,

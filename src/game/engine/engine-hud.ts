@@ -218,6 +218,7 @@ export abstract class EngineHud extends EngineWarm {
       realism: HANDLING.realism,
       rumble: this.rumble,
       boostZoom: this.boostZoom,
+      showTurns: this.showTurns,
       reflections: this.reflections,
       puddles: this.puddles,
       renderer: this.rendererPick,

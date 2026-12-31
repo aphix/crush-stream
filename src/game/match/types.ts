@@ -10,6 +10,7 @@ import { CAR_STYLE_IDS, type CarStyleId } from "../vehicle/car-variants.ts";
 import { CLASSES, STYLE_CLASS, VEHICLE_CLASS_IDS, type VehicleClassId } from "../vehicle/vehicle-classes.ts";
 import type { DriftView } from "../vehicle/car-drive.ts";
 import type { WeatherChoice } from "../world/openworld/weather.ts";
+import type { Bend } from "../world/track-bends.ts";
 
 /** Longest player name (characters) on the standings and on the wire. */
 export const NAME_MAX = 16;
@@ -405,6 +406,9 @@ export type RaceView = {
   wheelsOff: number;
   /** How far the next corner is past what this car can brake for at its speed, 0..1 (`brakeCueAt`): the speed readout tints from its own colour to amber with it. */
   brakeCue: number;
+  /** How far along the course's loop it is (m), and whether it is driven against the course's way (Survival has no way). Absent: not on a course. */
+  along?: number;
+  isBack?: boolean;
   /** Police chasing this car, null when none is (`BUST`'s chasers): `cops` units; `hold` is the 0–1 share of the bust hold already run (the car held slow beside one) and `left` the seconds before the bust at this rate. */
   chase: { cops: number; hold: number; left: number; /** The open world's: how far the police go after him (1 to 4), and the whole seconds he must stay out of sight for them to come down a step (0: they see him). */ step?: number; hide?: number } | null;
   /** The reset key (R, D-pad ↓, the thumb pad's button) would act on this car right now: the HUD's reset prompt shows only then. */
@@ -481,6 +485,9 @@ export type RaceHud = {
   } | null;
   /** The driving readouts: the driven car's, or the watched car's while spectating; null when the camera follows no car. */
   view: RaceView | null;
+  /** The turns of the course that is raced, in driving order (the same array all race long), and how long its loop is (m). */
+  bends: readonly Bend[];
+  lapLength: number;
   /** Cars in the race. */
   field: number;
   /** Live order (all cars). */

@@ -67,6 +67,7 @@ export abstract class EngineShare extends EngineReel {
       real: HANDLING.realism,
       rumble: this.rumble,
       bzoom: this.boostZoom,
+      turns: this.showTurns,
       gpu: this.rendererPick,
       refl: this.reflections,
       puddle: this.puddles,
@@ -213,6 +214,7 @@ export abstract class EngineShare extends EngineReel {
       if (differs("real")) this.setRealism(t.real);
       if (differs("rumble")) this.setRumble(t.rumble);
       if (differs("bzoom")) this.setBoostZoom(t.bzoom);
+      if (differs("turns")) this.setTurns(t.turns);
       if (differs("refl")) this.setReflections(t.refl);
       if (differs("puddle")) this.setPuddles(t.puddle);
       if (differs("fxd")) this.setFxDensity(t.fxd);

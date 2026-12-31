@@ -610,6 +610,12 @@ export abstract class EngineInput extends EngineRigs {
     this.emitHud();
   }
 
+  /** The turns ahead called in a race, on or off. */
+  setTurns(on: boolean): void {
+    this.showTurns = on;
+    this.emitHud();
+  }
+
   /** The street mirrored in the cars on or off (Ultra on WebGPU draws it). */
   setReflections(on: boolean): void {
     this.reflections = on;
@@ -808,6 +814,9 @@ export abstract class EngineInput extends EngineRigs {
         break;
       case "rumble":
         this.setRumble(D.rumble);
+        break;
+      case "turns":
+        this.setTurns(D.showTurns);
         break;
       case "bzoom":
         this.setBoostZoom(D.boostZoom);
