@@ -333,20 +333,62 @@ export const EVENT_KINDS = {
   iceOut: { about: "a resident drives the ice cream truck out", remark: null, brain: [TOW_OUT] },
   // Horns
   horn: { about: "the driver of a car honks at what is in the way", remark: null, brain: [] },
+  asked: { about: "the police stopped somebody over what people say", remark: "the police asking questions", brain: [`${REACT}applyAsked`] },
+  askedPlayer: { about: "a cop had a word with a player over what people say", remark: null, brain: [`${REACT}clearSuspect`] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
-type NewsRow = Row & { readonly words: string; readonly fame: 1 | 2 | 3 | 4 | 5; readonly tone: "good" | "funny" | "bad" };
+export type NewsRow = Row & { readonly words: string; readonly fame: 1 | 2 | 3 | 4 | 5; readonly tone: "good" | "funny" | "bad"; readonly share?: number; readonly isCrime?: true };
+
+/** How many of a kind of line people talk about: the common ones would drown the rest. Tuned by a count of what the city's people do. */
+const TALKED_OF = { seldom: 0.15, sometimes: 0.25, often: 0.4, always: 1 } as const;
 
 /**
  * What people talk about (`putNews`, `society-rumors.ts`; `CivilianCrowd.raiseNews` from the engine). `words` follow the name of who did it ("somebody" when nobody knows), `{place}` is where; `fame`: how much there is to tell
- * (5: the talk of the town for days, 1: gone as soon as anything else happens); `tone`: how people take it, and what they think of whoever did it.
+ * (5: the talk of the town for days, 1: gone as soon as anything else happens); `tone`: how people take it, and what they think of whoever did it. With a `share` it comes of itself from the life log's lines of the
+ * same name (`LOG_EVENTS`; `society-gossip.ts`), that share of them in a city of 300: the common ones would drown the rest. `isCrime`: once it has grown somebody may call the police over it.
  */
 export const NEWS_KINDS = {
-  hurtSomebody: { about: "a player ran down, shot or knocked out somebody", words: "hurt somebody near {place}", fame: 5, tone: "bad" },
+  hurtSomebody: { about: "a player ran down, shot or knocked out somebody", words: "hurt somebody near {place}", fame: 5, tone: "bad", isCrime: true },
+  stoleCar: { about: "a player drove off in somebody's car", words: "stole a car near {place}", fame: 4, tone: "bad", isCrime: true },
+  fedStray: { about: "a player fed a stray", words: "fed a stray near {place}", fame: 2, tone: "good" },
   golfPane: { about: "a golf ball off the roofs cracked a window", words: "cracked a window at {place} with a golf ball, and blames the wind", fame: 2, tone: "funny" },
   golfHit: { about: "a golf ball off the roofs hit somebody", words: "hit somebody near {place} with a golf ball, and blames the wind", fame: 3, tone: "bad" },
   cutPower: { about: "a player knocked over the pole that carries a block's power", words: "knocked out the lights near {place}", fame: 5, tone: "funny" },
   golfHead: { about: "a golf ball off the roofs knocked a player over", words: "knocked somebody over near {place} with a golf ball to the head, and blames the wind", fame: 4, tone: "funny" },
+  // Made up about somebody after a quarrel (`society-gossip.ts`)
+  cheats: { about: "said to cheat at cards", words: "cheats at cards", fame: 4, tone: "bad" },
+  owesMoney: { about: "said to owe money", words: "owes money all over town", fame: 4, tone: "bad" },
+  stealsAtWork: { about: "said to steal at work", words: "steals from work", fame: 4, tone: "bad", isCrime: true },
+  // Out of the residents' own lives
+  muggedSomeone: { about: "robbed somebody in the street", words: "robbed somebody near {place}", fame: 5, tone: "bad", share: TALKED_OF.always, isCrime: true },
+  wasMugged: { about: "was robbed in the street", words: "was robbed", fame: 4, tone: "good", share: TALKED_OF.always },
+  shoplifted: { about: "stole from a store", words: "stole something", fame: 3, tone: "bad", share: TALKED_OF.always, isCrime: true },
+  brokeIntoCar: { about: "broke into a parked car", words: "broke into a car", fame: 3, tone: "bad", share: TALKED_OF.always, isCrime: true },
+  fought: { about: "had a fight", words: "got into a fight near {place}", fame: 4, tone: "bad", share: TALKED_OF.sometimes },
+  foughtStranger: { about: "had a fight with a stranger", words: "fought with a stranger near {place}", fame: 4, tone: "bad", share: TALKED_OF.always },
+  arrested: { about: "was arrested", words: "was arrested", fame: 5, tone: "bad", share: TALKED_OF.always },
+  getaway: { about: "got away from the police in a car", words: "drove off with the police after the car", fame: 5, tone: "bad", share: TALKED_OF.always, isCrime: true },
+  knocked: { about: "was run down or knocked out", words: "ended up in the hospital", fame: 4, tone: "good", share: TALKED_OF.always },
+  climbedCar: { about: "climbed up on a parked car", words: "danced on a parked car near {place}", fame: 3, tone: "funny", share: TALKED_OF.always },
+  dancedOnBench: { about: "danced on a bench", words: "danced on a bench near {place}", fame: 2, tone: "funny", share: TALKED_OF.always },
+  huggedPost: { about: "hugged a lamp post", words: "hugged a lamp post near {place}", fame: 2, tone: "funny", share: TALKED_OF.always },
+  woreBin: { about: "put a trash can on for a hat", words: "wore a trash can as a hat", fame: 2, tone: "funny", share: TALKED_OF.always },
+  sleptOnBench: { about: "slept on a bench", words: "slept on a bench near {place}", fame: 2, tone: "funny", share: TALKED_OF.always },
+  raided: { about: "was at the card game when the police came", words: "ran from the police at the card game", fame: 2, tone: "funny", share: TALKED_OF.often },
+  breakup: { about: "broke up", words: "broke up", fame: 3, tone: "good", share: TALKED_OF.sometimes },
+  married: { about: "got married", words: "got married", fame: 3, tone: "good", share: TALKED_OF.often },
+  relationship: { about: "found somebody", words: "is seeing somebody", fame: 2, tone: "good", share: TALKED_OF.sometimes },
+  expecting: { about: "expects a baby", words: "is having a baby", fame: 2, tone: "good", share: TALKED_OF.sometimes },
+  quarrelled: { about: "fell out with somebody", words: "had a big argument", fame: 2, tone: "funny", share: TALKED_OF.sometimes },
+  turnedDown: { about: "was turned down", words: "was turned down", fame: 2, tone: "funny", share: TALKED_OF.sometimes },
+  walkedOut: { about: "walked out of the job", words: "walked out of the job", fame: 2, tone: "funny", share: TALKED_OF.often },
+  fired: { about: "lost the job", words: "was fired", fame: 2, tone: "good", share: TALKED_OF.sometimes },
+  promoted: { about: "got a better job", words: "got promoted", fame: 2, tone: "good", share: TALKED_OF.seldom },
+  lostHome: { about: "lost the home", words: "lost the apartment", fame: 2, tone: "good", share: TALKED_OF.always },
+  wonCards: { about: "won at cards", words: "won a lot at cards", fame: 2, tone: "good", share: TALKED_OF.seldom },
+  lostCards: { about: "lost at cards", words: "lost a lot at cards", fame: 2, tone: "funny", share: TALKED_OF.seldom },
+  boughtRound: { about: "bought everybody a drink", words: "bought the whole bar a round", fame: 2, tone: "good", share: TALKED_OF.often },
+  tookInDog: { about: "took in a stray", words: "took in a stray dog", fame: 2, tone: "good", share: TALKED_OF.always },
 } as const satisfies Readonly<Record<string, NewsRow>>;
 
 /**
@@ -502,6 +544,9 @@ export const LOG_EVENTS = {
   radioFined: { about: "was fined for the pirate radio", mood: M.angry, stress: 0.2 },
   // IceCream
   iceCreamOut: { about: "drove the ice cream truck round", mood: M.happy, stress: -0.05 },
+  // Rumors
+  toldPolice: { about: "called the police over a rumor", mood: M.worried, stress: 0.03 },
+  questioned: { about: "was asked by the police about what people say", mood: M.annoyed, stress: 0.05 },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
 /** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open); `meals` the hours [from, to) it cooks in, none for a place with no kitchen; `adults`: nobody under age goes in, as a guest or to work. */

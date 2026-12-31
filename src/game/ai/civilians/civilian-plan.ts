@@ -94,8 +94,9 @@ import { ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { boardTicks, placeNow } from "./civilian-leg.ts";
 import { DRINKING_AGE, INTERACTIONS, TARGET, considerInteractions, type InteractionRow } from "./society-table.ts";
 import { hasRoomFor, isCounterVenue, isForAdults, isOutdoorPurpose, isSeatedVenue, isHourIn, VENUE } from "./society-venues.ts";
-import { noteLesson } from "./civilian-roles.ts";
+import { learnsOf, noteLesson, roleOf, tells } from "./civilian-roles.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
+import { opinionOf } from "./rumor-memory.ts";
 import { CLOSING_STAGGER_TICKS, shiftStartOf, staffTicksLeft, stayOnArrival, withinHours } from "./society-hours.ts";
 
 function intAt(state: CityState, resident: number, field: number): number {
@@ -175,11 +176,11 @@ function arrivalAtWork(state: CityState, resident: number, from: number, tick: n
 }
 
 
-/** Whether `resident` may set out from `from` for their work at `tick`: a job they are not laid off from, its place not wrecked, and a shift's least time left on arrival. */
+/** Whether `resident` may set out from `from` for their work at `tick`: a job they are not laid off from, its place not wrecked, and a shift's least time left on arrival, before the story they tell too. */
 function canStartShift(state: CityState, resident: number, from: number, tick: number): boolean {
   const work = intAt(state, resident, RESIDENT_INT.work);
   const shift = SHIFT_LEAST_MINUTES * TICKS_PER_GAME_MINUTE;
-  return work !== NO_PLACE && (intAt(state, resident, RESIDENT_INT.flags) & FLAG.laidOff) === 0 && isOpen(state, work, tick) && staffTicksLeft(state, work, arrivalAtWork(state, resident, from, tick), shift) >= shift;
+  return work !== NO_PLACE && (intAt(state, resident, RESIDENT_INT.flags) & FLAG.laidOff) === 0 && isOpen(state, work, tick) && staffTicksLeft(state, work, arrivalAtWork(state, resident, from, tick), shift) >= shift && !(tellsAny(state, resident) && missesStory(state, resident, tick, from, work, shift));
 }
 
 /** Whether `resident` has to set out from `from` for their shift now: they would be there `SHIFT_DUE_MINUTES` before its start or up to an hour after it. Weighed against their other needs, one woken for it slept on, and the shop had nobody to open it. */
@@ -681,6 +682,13 @@ function storyLeaveTick(state: CityState, resident: number, place: number, there
   return walk < 0 ? NEVER_TICK : state.appointment.arriveTick - walk - longestWalkOutTicks(state, resident, place) - SCHEDULE_SLACK_TICKS;
 }
 
+/** Whether some story waits for `resident`: hers, or the one she learns, her one time alone. A lesson does not. */
+function tellsAny(state: CityState, resident: number): boolean {
+  const role = roleOf(state, resident);
+  const learns = learnsOf(state, resident);
+  return (role !== NO_PLACE && tells(state, resident, role)) || (learns !== NO_PLACE && tells(state, resident, learns));
+}
+
 /** Whether going from `current` to `place` now and staying `stay` ticks would bring `resident`, who has a story beside a life of her own, too late to its next appointment. The ways are only looked up when they could be. */
 function missesStory(state: CityState, resident: number, tick: number, current: number, place: number, stay: number): boolean {
   if (place === current || place === NO_PLACE || isNamed(state, resident) || isKeptFromStory(state, resident, tick) || walkToStory(state, resident, current, tick) < 0) return false;
@@ -979,7 +987,7 @@ function linkNearbySitter(state: CityState, resident: number, tick: number): voi
     if (state.ints[base + RESIDENT_INT.alive] === 0 || state.ints[base + RESIDENT_INT.arriveTick]! > tick || state.ints[base + RESIDENT_INT.nextDecisionTick]! <= tick) continue;
     if (distanceBetween(state, home, state.ints[base + RESIDENT_INT.place]!) > SITTER_CHAT_REACH) continue;
     const housemates = state.ints[base + RESIDENT_INT.home] === intAt(state, resident, RESIDENT_INT.home);
-    if (!housemates && sociable + traitOf(state, other, TRAIT.sociability) < STRANGERS_TALK) continue;
+    if (!housemates && (sociable + traitOf(state, other, TRAIT.sociability) < STRANGERS_TALK || opinionOf(state, resident, other, tick) === "bad" || opinionOf(state, other, resident, tick) === "bad")) continue;
     state.ints[base + RESIDENT_INT.companion] = resident;
     state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.companion] = other;
     markDirty(state, other);

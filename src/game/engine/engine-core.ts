@@ -17,7 +17,7 @@ import { PistonRig } from "../scenes/piston-rig.ts";
 import { PistonBank } from "../present/engine-pistons.ts";
 import { DoorRig, type RamShot } from "../scenes/door-rig.ts";
 import { DoorRam } from "../present/engine-doors.ts";
-import { INITIAL_HUD, type ChaseHud, type CrashHudState, type LookAtHud } from "../hud/hud-store.ts";
+import { INITIAL_HUD, type ChaseHud, type CrashHudState, type FootHud, type LookAtHud } from "../hud/hud-store.ts";
 import type { WeatherChoice } from "../world/openworld/weather.ts";
 import { beginImpact, FUDGE_GAP, fudgeStrength, holdForThrow, pairEta, phaseClock, struck } from "../match/phase.ts";
 import { IMPACT_MIN } from "../match/highlights.ts";
@@ -258,6 +258,10 @@ export abstract class EngineCore {
   }
   /** The open world's game minute for the HUD; null where there is none. */
   protected gameMinuteText(): number | null {
+    return null;
+  }
+  /** The pirate radio's story for the HUD; null where nobody hears it. */
+  protected onAirText(): FootHud["said"] {
     return null;
   }
   /** The Weather the menu shows as picked: this player's own, or for a guest in the open world the host's. */

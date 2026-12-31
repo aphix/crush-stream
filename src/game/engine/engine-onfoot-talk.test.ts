@@ -1,13 +1,18 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
-import { EVENT_KIND, EVENT_TRIPLE, RESIDENT_INT_STRIDE, SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { askSubject, EVENT_KIND, EVENT_TRIPLE, NEWS, RESIDENT_INT_STRIDE, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
+import { forgetRumor } from "../ai/civilians/rumor-memory.ts";
+import { NO_NEWS, RUMOR, RUMOR_SLOTS } from "../ai/civilians/rumor-table.ts";
+import { putNews } from "../ai/civilians/society-rumors.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import type { AnimalArt } from "../present/animal-art.ts";
 import { wrapAngle } from "../present/walker-math.ts";
+import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { activeGround } from "../world/ground.ts";
+import { HELD } from "../world/openworld/held-items.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 
 const LINK = "#scene=openworld&seed=beef";
@@ -36,6 +41,7 @@ let rig: OnFootRig;
 
 const city = () => rig.engine["openWorld"].city!;
 const hud = () => rig.engine["onFoot"].hud()!;
+const said = () => `${hud().said?.name}: ${hud().said?.line}`;
 
 /** The people out in the street, on their feet: standing about or walking. */
 function peopleOut(): number[] {
@@ -69,6 +75,12 @@ function standBySomebody(): number {
     rig.run(TRY_S);
   }
   throw new Error("nobody in the street could be spoken to");
+}
+
+/** He stands ahead of `she`, wherever she is by now. */
+function standBySomebodyAt(she: number): void {
+  const { x, z, yaw } = city().poses;
+  rig.standAt(x[she]! + AHEAD_M * detSin(yaw[she]!), z[she]! + AHEAD_M * detCos(yaw[she]!), yaw[she]! + Math.PI);
 }
 
 /** With the city held still (its `step` does nothing), he stands to the side of somebody who stands alone in it, facing her, and is offered to talk to her: her row in the crowd, and which side of her he is on (1: her +x). */
@@ -365,5 +377,121 @@ describe("given him on foot face to face with somebody in the street", () => {
     } finally {
       driver.mockRestore();
     }
+  });
+
+  /** She has seen him do `news`, and nobody else knows of anything. */
+  function letHerKnow(she: number, news: number): void {
+    const { state } = city();
+    const tick = state.nextTick;
+    for (let slot = 0; slot < RUMOR_SLOTS; slot++) {
+      forgetRumor(state, slot);
+      state.rumors.set(slot, RUMOR.news, NO_NEWS);
+    }
+    putNews(state, news, rig.engine["openWorld"].ownPlayer, 0, tick, she);
+    rig.engine["openWorld"]["players"]!["harmUntil"].fill(-Infinity);
+  }
+
+  it("when he speaks to somebody who has heard what he did, then she says so and wants no more of him", () => {
+    const she = standBySomebody();
+    letHerKnow(she, NEWS.stoleCar);
+    rig.press("KeyE");
+    expect(said()).toBe(`${residentFirstName(city().state, she)}: You're the one who stole a car.`);
+    rig.press("KeyE");
+    expect(["I don't want any trouble.", "Just leave me alone."]).toContain(hud().said?.line);
+  });
+
+  it("when somebody near him has heard of a good deed of his, then she says so of herself, once", () => {
+    const she = standBySomebody();
+    rig.run(LOOK_OVER_S);
+    letHerKnow(she, NEWS.fedStray);
+    rig.engine["onFoot"].interact.talk["sinceRemark"] = Infinity;
+    standBySomebodyAt(she);
+    rig.run(1.1);
+    expect(said()).toBe(`${residentFirstName(city().state, she)}: You're the one who fed a stray.`);
+    rig.run(LOOK_OVER_S);
+    standBySomebodyAt(she);
+    rig.run(1.1);
+    expect(hud().said, "a few seconds later").toBe(null);
+  });
+
+  it("when somebody near him who has heard of him is asleep, in handcuffs or behind a wall, then she says nothing to him; awake and in the open she does", () => {
+    const { she } = standBeside();
+    letHerKnow(she, NEWS.fedStray);
+    const still = vi.spyOn(city(), "step").mockImplementation(() => {});
+    const wall = vi.spyOn(rig.engine["openWorld"], "wallBetween").mockReturnValue(false);
+    const { interact } = rig.engine["onFoot"];
+    const { poses } = city();
+    const saysWhile = (activity: number, isWalled: boolean): boolean => {
+      poses.activity[she] = activity;
+      wall.mockReturnValue(isWalled);
+      interact.talk.hush();
+      interact.talk["sinceRemark"] = Infinity;
+      interact.talk["sinceStare"] = Infinity;
+      rig.run(FRAME);
+      return hud().said !== null;
+    };
+    try {
+      expect([saysWhile(ACTIVITY.asleep, false), saysWhile(ACTIVITY.cuffed, false), saysWhile(ACTIVITY.idle, true), saysWhile(ACTIVITY.idle, false)], "asleep, cuffed, walled off, there").toEqual([false, false, false, true]);
+    } finally {
+      still.mockRestore();
+      wall.mockRestore();
+    }
+  });
+
+  it("when he feeds a dog, takes a car and runs two people down one after the other, then each is news once", () => {
+    const world = rig.engine["openWorld"];
+    const news = () => Array.from(city().eventLog()).filter((_, at, log) => at % EVENT_TRIPLE === 1 && log[at - 1] === EVENT_KIND.news).map((subject) => subject % 256);
+    const before = news().length;
+    world["players"]!["harmUntil"].fill(-Infinity);
+    world.feedAnimal(city().poses.count, HELD.sandwich);
+    world.carCrime(0, 1, SEAT_DRIVER);
+    for (let blow = 0; blow < 2; blow++) world["noteHarm"](city(), 0, 0, 0);
+    expect(news().slice(before).join()).toBe([NEWS.fedStray, NEWS.stoleCar, NEWS.hurtSomebody].join());
+  });
+
+  it("when the radio is listened for, then he hears it on foot, and at the wheel only with the music up", () => {
+    const heard: boolean[] = [];
+    const listen = vi.spyOn(rig.engine["radioCaption"], "frame").mockImplementation((_crowd, _x, _z, hears) => void heard.push(hears));
+    const volume = rig.engine["musicVolume"];
+    const on = rig.engine["audioOn"];
+    try {
+      const hears = (audioOn: boolean, music: number): boolean | undefined => {
+        rig.engine["audioOn"] = audioOn;
+        rig.engine["musicVolume"] = music;
+        rig.run(FRAME);
+        return heard.at(-1);
+      };
+      rig.getOut();
+      expect(hears(false, 0), "on foot").toBe(true);
+      rig.getIn();
+      expect(hears(true, 0), "at the wheel, music down").toBe(false);
+      expect(hears(false, 0.5), "at the wheel, sound off").toBe(false);
+      expect(hears(true, 0.5), "at the wheel, music up").toBe(true);
+    } finally {
+      listen.mockRestore();
+      rig.engine["musicVolume"] = volume;
+      rig.engine["audioOn"] = on;
+    }
+  });
+
+  it("when a cop has a word with him over a stolen car somebody called about, then he reads the officer's name and what is said of him, once; a word with another player he does not read", () => {
+    rig.getOut();
+    rig.run(LOOK_OVER_S);
+    const crowd = city();
+    const { state } = crowd;
+    const me = rig.engine["openWorld"].ownPlayer;
+    const actor = rig.engine["seat"].carIndex;
+    putNews(state, NEWS.stoleCar, me, 3, state.nextTick, state.cast.length + 1);
+    const slot = Array.from({ length: RUMOR_SLOTS }, (_, at) => at).find((at) => state.rumors.get(at, RUMOR.about) === me && state.rumors.get(at, RUMOR.news) === NEWS.stoleCar)!;
+    state.rumors.set(slot, RUMOR.called, 1);
+    const isOfficers = (): boolean => /^Officer /.test(hud().said?.name ?? "");
+    crowd.raiseEvent(EVENT_KIND.askedPlayer, askSubject(actor + 1, 0), crowd.crowdSeconds);
+    rig.run(3 * FRAME);
+    expect(isOfficers(), "said to another").toBe(false);
+    crowd.raiseEvent(EVENT_KIND.askedPlayer, askSubject(actor, 0), crowd.crowdSeconds + 0.01);
+    rig.run(3 * FRAME);
+    expect(said()).toMatch(/^Officer .+: People tell me you stole a car\. I'll be watching you\.$/);
+    rig.run(6);
+    expect(isOfficers(), "six seconds later").toBe(false);
   });
 });
