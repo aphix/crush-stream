@@ -512,6 +512,22 @@
     }
   },
   {
+    "name": "activity_mix",
+    "description": "playing the club's music at its decks. Read by ai/civilians/society-activity.ts#readRoom.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_mourn",
     "description": "standing with bowed head. Read by ai/civilians/society-activity.ts#readGraveside.",
     "parameters": {
@@ -1093,6 +1109,48 @@
   {
     "name": "event_arrestWreck",
     "description": "the patrol car with an arrested resident in it has crashed and stands.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_asked",
+    "description": "the police stopped somebody over what people say. Applied by ai/civilians/society-reactions.ts#applyAsked.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_askedPlayer",
+    "description": "a cop had a word with a player over what people say. Applied by ai/civilians/society-reactions.ts#clearSuspect.",
     "parameters": {
       "type": "object",
       "properties": {

@@ -16,6 +16,7 @@ import { PropTumble } from "./prop-tumble.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import { flatSystem } from "./ragdoll-throws.test-util.ts";
 import { WALKER_SLOT } from "./ragdoll-pool.ts";
+import { setDrawnStreet } from "./street-lift.ts";
 import { HOVER } from "./walker-rocker.ts";
 
 const [, SLAB] = PREFABS[PREFAB.sidewalk].size;
@@ -29,6 +30,7 @@ afterEach(() => {
   system?.dispose();
   system = null;
   setGround(null);
+  setDrawnStreet(null);
 });
 
 /** Somebody on his feet at x, after a second. */
@@ -116,7 +118,7 @@ describe("given a litter bin that stands on the sidewalk, its foot on the ground
   /** The bin drawn with its foot at `base`, turned `q`: how much higher (m) than that it is. */
   function raisedBy(base: THREE.Vector3, q: THREE.Quaternion): number {
     const tumble = new PropTumble([bin], plainMaterials(new THREE.MeshBasicMaterial()), () => {});
-    tumble.floor = floor;
+    tumble.standOn(floor);
     tumble.place(0, base, q);
     return tumble["meshes"][0]![0]!.instanceMatrix.array[13]! - base.y;
   }
@@ -135,6 +137,25 @@ describe("given a litter bin that stands on the sidewalk, its foot on the ground
   });
 });
 
+describe("given a bicycle at its rack on the sidewalk", () => {
+  it("when it stands there, and as it is knocked, then its wheels are on the slab, not in it; a bolted bin's foot stays in", () => {
+    const at = (prefab: Placed["prefab"], x: number): Placed => ({ prefab, x, y: 0, z: 0, yaw: 0, sx: 1, sy: 1, sz: 1 });
+    /** How high the foot of a `prefab` at `x` is drawn (m): on its spot, and at the knock. */
+    const footOf = (prefab: Placed["prefab"], x: number): { stands: number; knocked: number } => {
+      const tumble = new PropTumble([at(prefab, x)], plainMaterials(new THREE.MeshBasicMaterial()), () => {});
+      const foot = (): number => tumble["meshes"][0]![0]!.instanceMatrix.array[13]!;
+      tumble.standOn(floor);
+      const stands = foot();
+      tumble.place(0, new THREE.Vector3(x, 0, 0), new THREE.Quaternion());
+      return { stands, knocked: foot() };
+    };
+    const bicycle = footOf(PREFAB.bikeRack, ON.slab);
+    expect(bicycle.stands, "it stands").toBeCloseTo(SLAB, 4);
+    expect(bicycle.knocked, "at the knock").toBeCloseTo(SLAB, 4);
+    expect(footOf(PREFAB.litterBin, ON.slab).stands, "control: a bin").toBe(0);
+  });
+});
+
 describe("given cans the city's people dropped", () => {
   /** Where a can `up` cm over the ground at `x` is drawn (y, m); `slidTo`: a broom has it there by now. */
   function canAt(x: number, up = 0, slidTo = x): number {
@@ -144,7 +165,7 @@ describe("given cans the city's people dropped", () => {
     table.ints[table.pieceBase + PIECE.y] = up;
     table.version = 1;
     const art = new LitterArt(table, () => false);
-    art.floor = floor;
+    setDrawnStreet(floor);
     art.update(x, 0);
     if (slidTo !== x) art.slide(0, slidTo, 0);
     const matrix = new THREE.Matrix4();

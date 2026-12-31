@@ -1,7 +1,7 @@
-import { CENTIMETRES_PER_METRE, EVENT_WORD, MINUTES_PER_GAME_DAY, NEWS, NO_PLACE, PLAYER_ACTORS } from "../ai/civilians/civilian-constants.ts";
+import { CENTIMETRES_PER_METRE, EVENT_WORD, MINUTES_PER_GAME_DAY, NEWS, PLAYER_ACTORS } from "../ai/civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import type { LookRay } from "../ai/civilians/civilian-look.ts";
-import { nearestPlaceTo } from "../ai/civilians/civilian-map-index.ts";
+import { placeOfDeed } from "../ai/civilians/society-rumors.ts";
 import { FRAME_HZ, GRAVITY } from "../kernel/constants.ts";
 import { detAtan2, hypot2 } from "../kernel/physics-core.js";
 import { STRAIGHT_UP } from "../kernel/scalar.ts";
@@ -131,8 +131,9 @@ export class GolfHeads {
       const along = x * ray.dirX + y * ray.dirY + z * ray.dirZ;
       if (along <= 0 || along >= reach || x * x + y * y + z * z - along * along > HEAD_RADIUS * HEAD_RADIUS) continue;
       const level = hypot2(ray.dirX, ray.dirZ);
-      this.ports.struck(actor, golfer, ray.eyeX + along * ray.dirX, ray.eyeY + along * ray.dirY, ray.eyeZ + along * ray.dirZ, level > STRAIGHT_UP ? ray.dirX / level : 0, level > STRAIGHT_UP ? ray.dirZ / level : 1, this.ports.chasedFor(actor) >= 0);
-      this.crowd.raiseNews(NEWS.golfHead, golfer, nearestPlaceTo(this.crowd.state.index, this.place.x, this.place.z, NO_PLACE));
+      const isHelp = this.ports.chasedFor(actor) >= 0;
+      this.ports.struck(actor, golfer, ray.eyeX + along * ray.dirX, ray.eyeY + along * ray.dirY, ray.eyeZ + along * ray.dirZ, level > STRAIGHT_UP ? ray.dirX / level : 0, level > STRAIGHT_UP ? ray.dirZ / level : 1, isHelp);
+      this.crowd.raiseNews(isHelp ? NEWS.golfPeace : NEWS.golfHead, golfer, placeOfDeed(this.crowd.state, this.place.x, this.place.z));
       return along;
     }
     return Infinity;

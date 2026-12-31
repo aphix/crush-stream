@@ -576,7 +576,7 @@ describe("given the player on foot in the open world", () => {
     const child = shownOnTheHost(harness, () => true);
     const { x, z } = harness.crowd().poses;
     const heard: string[] = [];
-    Object.assign(harness.director["ports"], { golfHeads: { isClear: () => true, isInMenu: () => false, smack: () => {}, callOut: (_name: string, line: string, answer?: { line: string } | null) => void heard.push(answer ? `${line} | ${answer.line}` : line) } });
+    Object.assign(harness.director["ports"], { golfHeads: { isClear: () => true, isInMenu: () => false, callOut: (_name: string, line: string, answer?: { line: string } | null) => void heard.push(answer ? `${line} | ${answer.line}` : line) } });
     const hears = (away: number, striker: number): string => {
       heard.length = 0;
       harness.footAt = { x: x[child]! + away, z: z[child]!, velocityX: 0, velocityZ: 0 };
@@ -593,7 +593,7 @@ describe("given the player on foot in the open world", () => {
     harness.footAt = { x: 5, z: 12, velocityX: 0, velocityZ: 0 };
     harness.director.frame(FRAME);
     const heard: string[] = [];
-    Object.assign(harness.director["ports"], { golfHeads: { isClear: () => true, isInMenu: () => false, smack: () => {}, callOut: (_name: string, line: string) => void heard.push(line) } });
+    Object.assign(harness.director["ports"], { golfHeads: { isClear: () => true, isInMenu: () => false, callOut: (_name: string, line: string) => void heard.push(line) } });
     const heads = harness.director["headPorts"](harness.crowd());
     for (const isHelp of [false, true]) heads.struck(PLAYER, 7, 5, 1.7, 12, 0, 1, isHelp);
     expect(heard[0]).toContain("the wind");

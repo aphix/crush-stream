@@ -5,6 +5,7 @@ import { hypot2 } from "../kernel/physics-core.js";
 import { wrapPi } from "../kernel/scalar.ts";
 import { POS_TAU, YAW_TAU } from "./civilian-anim-smoothing.ts";
 import { FAR_DRAW, FEET_Y } from "./civilian-art-constants.ts";
+import { LooseMesh } from "./loose-mesh.ts";
 import { box, cyl, painted, type Piece } from "./prefab-pieces.ts";
 
 /** Stretchers out at once: there is one ambulance, and somebody carried on another host's word while hers goes in. */
@@ -44,15 +45,17 @@ function stretcherPieces(): Piece[] {
   ];
 }
 
+const _matrix = new THREE.Matrix4();
+
 /** The stretcher under whoever is carried: read from her row alone (laid down and on her back: `lying` and `asleep`), so host and guest draw the same one. No mesh is drawn while nobody is. */
 export class Stretchers {
-  readonly mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+  readonly mesh: LooseMesh<THREE.MeshStandardMaterial>;
   /** Per stretcher, who lay on it a frame ago, and where it was drawn: x, z, yaw. */
   private readonly rider = new Int32Array(STRETCHERS).fill(-1);
   private readonly spot = new Float64Array(STRETCHERS * 3);
 
   constructor(material: THREE.MeshStandardMaterial) {
-    this.mesh = new THREE.InstancedMesh(painted(stretcherPieces()), material, STRETCHERS);
+    this.mesh = new LooseMesh(painted(stretcherPieces()), material, STRETCHERS);
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = true;
     this.mesh.count = 0;
@@ -87,16 +90,14 @@ export class Stretchers {
     spot[row + 2] = spot[row + 2]! + wrapPi(poses.yaw[civilian]! - spot[row + 2]!) * (isPut ? 1 : 1 - Math.exp(-wallDt / YAW_TAU));
     const sin = Math.sin(spot[row + 2]!);
     const cos = Math.cos(spot[row + 2]!);
-    const matrix = this.mesh.instanceMatrix.array;
-    const at = slot * 16;
-    matrix[at] = cos;
-    matrix[at + 2] = -sin;
-    matrix[at + 5] = 1;
-    matrix[at + 8] = sin;
-    matrix[at + 10] = cos;
-    matrix[at + 12] = spot[row]!;
-    matrix[at + 13] = FEET_Y + poses.surfaceY[civilian]!;
-    matrix[at + 14] = spot[row + 1]!;
-    matrix[at + 15] = 1;
+    const matrix = _matrix.elements;
+    matrix[0] = cos;
+    matrix[2] = -sin;
+    matrix[8] = sin;
+    matrix[10] = cos;
+    matrix[12] = spot[row]!;
+    matrix[13] = FEET_Y + poses.surfaceY[civilian]!;
+    matrix[14] = spot[row + 1]!;
+    this.mesh.setMatrixAt(slot, _matrix);
   }
 }

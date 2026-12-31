@@ -15,11 +15,13 @@ import { RoofFloors } from "../roof-floors.ts";
 import { ROOF_WORKS_REACH, RoofWorks } from "../roof-works.ts";
 import { RoomBaker } from "./interior-bake.ts";
 import { buildShell, detailSteps, shellWork } from "./interior-build.ts";
-import { BAKE_CORNERS_PER_FRAME, BEAT_HZ, BEAT_REST, CLOSED_GLOW, DAY_SKY_GAIN, GLASS_OPACITY, INTERIOR_FAR, INTERIOR_GLASS_NAME, INTERIOR_LINGER, INTERIOR_NEAR, LAMP_DAY, LAMP_ROOM_DAY, OPEN_FADE_SECONDS, PACK_START_VERTICES, PIECES_STEP_CORNERS, SHELL_FAR, SHELL_NEAR, SHOPFRONT_ROOMS, SOLIDS_NEAR, VESTIBULE_REACH } from "./interior-constants.ts";
+import { BAKE_CORNERS_PER_FRAME, BEAT_HZ, BEAT_REST, CLOSED_GLOW, DAY_SKY_GAIN, GLASS_OPACITY, INTERIOR_FAR, INTERIOR_GLASS_NAME, INTERIOR_LINGER, INTERIOR_NEAR, LAMP_DAY, LAMP_ROOM_DAY, NIGHT_SKY_CUT, OPEN_FADE_SECONDS, PACK_START_VERTICES, PIECES_STEP_CORNERS, SHELL_FAR, SHELL_NEAR, SHOPFRONT_ROOMS, SOLIDS_NEAR, VESTIBULE_REACH } from "./interior-constants.ts";
 import { CellDoors } from "./cell-doors.ts";
+import { ClubLights, type ClubShow } from "./club-lights.ts";
 import { DoorSet, type DoorOpeners, type PinnedSpots } from "./interior-doors.ts";
 import { lightingOf, type RoomLight } from "./interior-light.ts";
 import { NO_SLOT, PackedMesh } from "./interior-pack.ts";
+import { RoomLights } from "./room-lights.ts";
 import { FIRST_SCREEN, glowStream, ROOM_SCREEN_GLSL, screensOf, type RoomScreen } from "./room-screens.ts";
 
 /** The WebGPU halves of the room surfaces' baked light and of the lamps and screens' glow (`present/interiors/interior-nodes.ts`). */
@@ -149,6 +151,8 @@ type InteriorStats = { shells: number; details: number; vertices: number; drawCa
 export class InteriorSet {
   readonly group = new THREE.Group();
   private readonly entries: Entry[] = [];
+  /** The rooms' light on whoever is in them. */
+  readonly lights: RoomLights;
   private readonly doors: DoorSet;
   private readonly solidMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
   private readonly glowMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
@@ -175,6 +179,10 @@ export class InteriorSet {
   private readonly roofWorks: RoofWorks;
   /** The barred doors of the police station's cells, on a map that has any. */
   private readonly cellDoors: CellDoors | undefined;
+  /** The show in the club's air and its entry's index; null and -1 without a club or a show. */
+  private readonly clubLights: ClubLights | null = null;
+  private readonly clubAt: number = -1;
+  private readonly show: ClubShow | null;
   /** The x, z of every building whose room is built whole (its envelope and its rooms above), as the facade's shader takes them. */
   private readonly builtAt: Float32Array;
   /** The nearest businesses in view and the nearest built buildings the facade lists (entry indices, nearest first), filled each frame. */
@@ -195,8 +203,9 @@ export class InteriorSet {
   /** This frame's seconds: a double handed to a method may be boxed anew at each call, so the methods read it here. */
   private readonly seconds = new Float64Array(1);
 
-  constructor(map: Pick<OpenWorldMap, "places" | "roofs" | "ways">, roofReach: number = ROOF_WORKS_REACH.desktop) {
+  constructor(map: Pick<OpenWorldMap, "places" | "roofs" | "ways">, roofReach: number = ROOF_WORKS_REACH.desktop, show: ClubShow | null = null) {
     this.group.name = "interiors";
+    this.show = show;
     this.roofs = new RoofFloors(map.roofs ?? []);
     this.roofWorks = new RoofWorks(map, roofReach);
     this.group.add(this.roofWorks.mesh);
@@ -227,6 +236,11 @@ export class InteriorSet {
       this.entries.push({ place, plan, light: lights.get(key)!, placeIndex, business: place.interior !== "rowhome" && !isOwnRoom(place.interior), shopfront: false, closing: false, locked: false, unlit: false, dimmed: false, shellDimmed: false, halfDepth: drawnHalf(place.depth), halfWidth: drawnHalf(place.width), roofTop: roofTops.get(`${place.x},${place.z}`) ?? Infinity, firstDoor: leaves.length, doorCount: doors.length, shellBuilt: false, detailBuilt: false, shellSlot: NO_SLOT, shellGlassSlot: NO_SLOT, detailSlot: NO_SLOT, glowSlot: NO_SLOT, detailGlassSlot: NO_SLOT, screens: [], tvs: tvs.get(key)!, homes: homesOf(map.places, placeIndex, plan.floors.length), solids: SOLIDS.none });
       leaves.push(...doors);
     }
+    this.clubAt = show === null ? -1 : this.entries.findIndex(({ place }) => place.interior === "club");
+    if (show !== null && this.clubAt >= 0) {
+      this.clubLights = new ClubLights(this.entries[this.clubAt]!.place, this.entries[this.clubAt]!.plan, show);
+      this.group.add(this.clubLights.group);
+    }
     this.distance = new Float64Array(this.entries.length);
     this.shellAway = new Float64Array(this.entries.length);
     this.detailAway = new Float64Array(this.entries.length);
@@ -243,7 +257,7 @@ export class InteriorSet {
           .replace("#include <begin_vertex>", "#include <begin_vertex>\nvLight = light;\nvTv = tvLight(position, normal);");
         shader.fragmentShader = shader.fragmentShader
           .replace("#include <common>", "#include <common>\nuniform float facadeGlow;\nvarying vec4 vLight;\nvarying vec4 vTv;")
-          .replace("#include <color_fragment>", `#include <color_fragment>\ndiffuseColor.rgb *= vLight.rgb * mix(${LAMP_ROOM_DAY.toFixed(2)}, 1.0, facadeGlow) * ${TV_LAMPS_GLSL("vTv.a")} + vLight.a * ${DAY_SKY_GAIN.toFixed(2)} * (1.0 - 0.92 * facadeGlow) + vTv.rgb;`);
+          .replace("#include <color_fragment>", `#include <color_fragment>\ndiffuseColor.rgb *= vLight.rgb * mix(${LAMP_ROOM_DAY.toFixed(2)}, 1.0, facadeGlow) * ${TV_LAMPS_GLSL("vTv.a")} + vLight.a * ${DAY_SKY_GAIN.toFixed(2)} * (1.0 - ${NIGHT_SKY_CUT.toFixed(2)} * facadeGlow) + vTv.rgb;`);
       },
       key: () => "interior-solid",
       node: INTERIOR_SOLID_NODE_PATCH,
@@ -265,6 +279,7 @@ export class InteriorSet {
       key: () => "interior-glow",
       node: INTERIOR_GLOW_NODE_PATCH,
     });
+    this.lights = new RoomLights(this.entries);
     this.shells = this.packed("interior-shells", this.solidMaterial, PACK_START_VERTICES.shell);
     this.details = this.packed("interior-furniture", this.solidMaterial, PACK_START_VERTICES.detail);
     this.glows = this.packed("interior-lights", this.glowMaterial, PACK_START_VERTICES.glow);
@@ -278,7 +293,8 @@ export class InteriorSet {
       this.claimedFrom = sight;
     }
     this.seconds[0] = dt;
-    ROOM_BEAT.value = (ROOM_BEAT.value + dt * BEAT_HZ) % 1;
+    // The club's lamps go in time while somebody plays, and stand for whoever asked for less motion.
+    if (this.show?.still !== true && openers.club?.played !== false) ROOM_BEAT.value = (ROOM_BEAT.value + dt * BEAT_HZ) % 1;
     this.doors.update(eyeX, eyeZ, dt, openers);
     this.pickShopfronts(eyeX, eyeZ, sight);
     this.left = BAKE_CORNERS_PER_FRAME;
@@ -304,10 +320,15 @@ export class InteriorSet {
         solidsChanged = true;
       }
     }
+    if (this.clubLights !== null) {
+      if (openers.club !== undefined && this.entries[this.clubAt]!.detailBuilt) this.clubLights.update(eyeX, openers.club.eyeY, eyeZ, dt, openers.club.played);
+      else this.clubLights.hide();
+    }
     if (this.work === null && this.nextAt >= 0) {
       const next = this.entries[this.nextAt]!;
       if (this.left >= (this.nextDetail ? PIECES_STEP_CORNERS : shellWork(next.plan))) this.advance(this.begin(next, this.nextDetail), false);
     }
+    this.lights.refresh();
     this.showBuiltThrough();
     this.showOpenBacks();
     this.showShutDark();
@@ -658,6 +679,7 @@ export class InteriorSet {
     if (this.entries.some((entry) => entry.solids !== SOLIDS.none)) this.solidsListener?.([]);
     for (const packed of [this.shells, this.details, this.glows, this.glass]) packed.dispose();
     this.roofWorks.dispose();
+    this.clubLights?.dispose();
     this.cellDoors?.dispose();
     setOpenFacades(this.builtAt, 0);
     setOpenBackDoors(this.backPositions, 0);

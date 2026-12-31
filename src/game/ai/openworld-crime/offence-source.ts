@@ -49,6 +49,11 @@ export interface OffenceSource {
   mayBeStopped(resident: number): boolean;
   /** Whether the resident walks on from `seconds` for long enough to be stopped on her way: on foot to the end, no child by her hand, and not there before the society has heard of it. */
   walksOn(resident: number, seconds: number): boolean;
+  /** Of the people the police were told of over a rumor, resident number `at` (0 to `askedOfCount`), -1 for none there. */
+  readonly askedOfCount: number;
+  askedOf(at: number): number;
+  /** Whether the police were told of player `actor` over a rumor. */
+  askedPlayer(actor: number): boolean;
   /** Run down by a car and in hospital: nobody is arrested for anything while so. */
   knocked(resident: number): boolean;
   /** The tick the first call reporting the resident's offence ends (a witness within reach phoning it in), `NEVER_TICK` while nobody is. */
@@ -113,6 +118,10 @@ export interface LawPorts {
   cuffed(resident: number, x: number, z: number): void;
   /** A walker stopped for crossing against the signal: told off or fined where she stands. */
   jaywalked(resident: number, seconds: number): void;
+  /** A cop has stopped `resident` and asks about what people say of her. */
+  asked(resident: number, seconds: number): void;
+  /** Cop `cop` has come up to player `actor` on foot over what people say of him, and says so. */
+  playerAsked(actor: number, cop: number, seconds: number): void;
   /** The suspect `resident` took to her heels with a cop in sight; got away from the cops who were after her; fought the cop who laid hands on her. */
   ran(resident: number, seconds: number): void;
   gotAway(resident: number, seconds: number): void;

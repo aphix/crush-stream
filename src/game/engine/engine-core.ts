@@ -17,7 +17,7 @@ import { PistonRig } from "../scenes/piston-rig.ts";
 import { PistonBank } from "../present/engine-pistons.ts";
 import { DoorRig, type RamShot } from "../scenes/door-rig.ts";
 import { DoorRam } from "../present/engine-doors.ts";
-import { INITIAL_HUD, type ChaseHud, type CrashHudState, type LookAtHud } from "../hud/hud-store.ts";
+import { INITIAL_HUD, type ChaseHud, type CrashHudState, type FootHud, type LookAtHud } from "../hud/hud-store.ts";
 import type { WeatherChoice } from "../world/openworld/weather.ts";
 import { beginImpact, FUDGE_GAP, fudgeStrength, holdForThrow, pairEta, phaseClock, struck } from "../match/phase.ts";
 import { IMPACT_MIN } from "../match/highlights.ts";
@@ -53,6 +53,7 @@ import { FIBREGLASS, type AudioFeed } from "./engine-audio-feed.ts";
 import { FX_REACH, Witness } from "../present/witness.ts";
 import type { RagdollSystem } from "../present/engine-ragdoll.ts";
 import type { OnFootDirector } from "./engine-onfoot.ts";
+import type { CarRadios } from "./engine-openworld-radios.ts";
 import type { TetherDirector } from "./engine-tether.ts";
 import { ChaseCamera } from "../present/engine-camera.ts";
 import { CompactorPress, JerseyBarrier, buildRampBalls, type LampPole, type PredictedHit, type RampBall } from "../scenes/engine-props.ts";
@@ -251,8 +252,16 @@ export abstract class EngineCore {
   protected bustText(): ChaseHud | null {
     return null;
   }
+  /** The radios of the open world's cars; null in any other scene, and with the sound or the music off: nobody hears them. */
+  protected get carRadio(): CarRadios | null {
+    return null;
+  }
   /** The open world's game minute for the HUD; null where there is none. */
   protected gameMinuteText(): number | null {
+    return null;
+  }
+  /** The pirate radio's story for the HUD; null where nobody hears it. */
+  protected onAirText(): FootHud["said"] {
     return null;
   }
   /** The Weather the menu shows as picked: this player's own, or for a guest in the open world the host's. */

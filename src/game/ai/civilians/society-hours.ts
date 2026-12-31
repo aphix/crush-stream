@@ -35,12 +35,16 @@ export function shiftStartOf(state: CityState, resident: number): number {
   return (opens + (offset <= latest ? offset : offset % (latest + 1))) % HOURS_PER_GAME_DAY;
 }
 
+/** Ticks since `place`, which has opening hours, last opened its door at `tick`: up to a day. */
+export function ticksSinceOpening(state: CityState, place: number, tick: number): number {
+  return (((tick + (state.startHour - state.venues.opensAt[place]!) * TICKS_PER_GAME_HOUR) % TICKS_PER_GAME_DAY) + TICKS_PER_GAME_DAY) % TICKS_PER_GAME_DAY;
+}
+
 /** Ticks staff may still be at `place` from `tick`, at most `limit`: until `SHIFT_CLOSE_LAG_MINUTES` after it shuts; before it opens only within `SHIFT_OPEN_LEAD_MINUTES` of the opening, else 0. */
 export function staffTicksLeft(state: CityState, place: number, tick: number, limit: number): number {
-  const opens = state.venues.opensAt[place]!;
-  if (opens < 0) return limit;
+  if (state.venues.opensAt[place]! < 0) return limit;
   const open = state.venues.openHours[place]! * TICKS_PER_GAME_HOUR + SHIFT_CLOSE_LAG_MINUTES * TICKS_PER_GAME_MINUTE;
-  const sinceOpening = (((tick + (state.startHour - opens) * TICKS_PER_GAME_HOUR) % TICKS_PER_GAME_DAY) + TICKS_PER_GAME_DAY) % TICKS_PER_GAME_DAY;
+  const sinceOpening = ticksSinceOpening(state, place, tick);
   if (sinceOpening < open) return Math.min(limit, open - sinceOpening);
   const toOpening = TICKS_PER_GAME_DAY - sinceOpening;
   return toOpening <= SHIFT_OPEN_LEAD_MINUTES * TICKS_PER_GAME_MINUTE ? Math.min(limit, toOpening + open) : 0;

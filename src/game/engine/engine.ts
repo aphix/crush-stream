@@ -38,6 +38,7 @@ import { sceneryShare } from "./scenery-share.ts";
 import { CarFades } from "../present/car-fades.ts";
 import { CarsOnStreet } from "../present/cars-on-street.ts";
 import { PartsOnCurb } from "../present/parts-on-curb.ts";
+import { setDrawnStreet } from "../present/street-lift.ts";
 import { CarSnow } from "../present/car-snow.ts";
 import { FadeDoors } from "../present/fade-doors.ts";
 import { AutoFx, gpuRenderer, pageDeviceClass, type DeviceClass } from "../present/auto-fx.ts";
@@ -64,7 +65,8 @@ import { type Bodies, forearmOf, type Holder, NO_TABLE, palmOf, poseHeld } from 
 import { HeldArt } from "../present/held-art.ts";
 import { GARAGE_DOOR_STYLE } from "../world/openworld/garage-bay.ts";
 import { headstoneStyle } from "../world/openworld/graveyard.ts";
-import { HELD } from "../world/openworld/held-items.ts";
+import { HELD, heldItem } from "../world/openworld/held-items.ts";
+import { EFFECT } from "../present/effect-synth.ts";
 import type { HeldPose } from "../present/ragdoll-props.ts";
 import { ShotFx } from "../present/shot-fx.ts";
 import { wheelEyes } from "../present/seated-drivers.ts";
@@ -81,7 +83,7 @@ import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import { OpenWorldLoads } from "./openworld-loads.ts";
 import { HAND } from "../net/act-codec.ts";
 import { DROPPED_OVER, RemoteHands } from "./engine-remote-hands.ts";
-import { OpenWorldThings } from "./openworld-things.ts";
+import { BY_HAND, OpenWorldThings } from "./openworld-things.ts";
 import { RemoteGuns } from "./engine-remote-guns.ts";
 import type { CarPick, DollPick, LyingThing } from "./engine-openworld.ts";
 import { FX_REACH } from "../present/witness.ts";
@@ -91,9 +93,11 @@ import { VIP_LOOK } from "../present/dummy-dress.ts";
 import { FIGURE_TIME, figureFrame, presentedRate } from "../present/dummy-jiggle.ts";
 import { OnFootDirector } from "./engine-onfoot.ts";
 import { OpenWorldDirector } from "./engine-openworld.ts";
+import { RadioCaption } from "./engine-openworld-radio.ts";
 import { OpenWorldActs } from "./engine-openworld-acts.ts";
 import type { ActorPlace } from "./engine-openworld-law.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
+import type { CarRadios } from "./engine-openworld-radios.ts";
 import { OpenWorldSeats } from "./engine-openworld-seats.ts";
 import type { CityWheel } from "./engine-openworld-takeover.ts";
 import { gunAt } from "./engine-onfoot-arms.ts";
@@ -131,6 +135,7 @@ import { AnimalArt } from "../present/animal-art.ts";
 import { LifeArt } from "../present/life-art.ts";
 import { FacadeBays } from "../present/facade-bays.ts";
 import { InteriorSet } from "../present/interiors/interior-art.ts";
+import type { RoomLit } from "../present/room-people.ts";
 import { ROOF_WORKS_REACH } from "../present/roof-works.ts";
 import { DETAIL_SLOTS, NEAR_SLOTS } from "../present/civilian-art-constants.ts";
 import { SLOTS } from "../present/ragdoll-config.ts";
@@ -143,7 +148,7 @@ import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { backFrontages, homeFrontages } from "../world/openworld/openworld-facade-solids.ts";
-import type { ChaseHud, CrashHudState, LookAtHud } from "../hud/hud-store.ts";
+import type { ChaseHud, CrashHudState, FootHud, LookAtHud } from "../hud/hud-store.ts";
 import type { CrowdLink } from "../net/net-ports.ts";
 import { TetherDirector } from "./engine-tether.ts";
 import { ownLook } from "../present/driver-look.ts";
@@ -392,6 +397,7 @@ export class CrashEngine extends EngineGarage {
   private readonly acts: OpenWorldActs;
   /** The bins and boxes players carry. */
   private readonly loads: OpenWorldLoads;
+  private readonly radioCaption = new RadioCaption();
   /** Who sits where in the open world: the seat table and the functions that get a player in and out of a car (`MSG.seats`). */
   private readonly desk: OpenWorldSeats;
   /** The seated players as drawn (`SeatedDrivers`). */
@@ -457,7 +463,7 @@ export class CrashEngine extends EngineGarage {
     cityHas: (x, z) => this.openWorld.litterAt(x, z, SAME_THING, _lying),
     carUnder: (x, y, z) => this.carUnder(x, y, z),
     carAt: (car) => this.live()[car]?.group.position ?? null,
-    floor: () => this.drawnFloor,
+    sounds: () => this.audioEffects,
   });
   /** What the other players hold, throw and put down. */
   private readonly remoteHands = new RemoteHands({
@@ -673,10 +679,14 @@ export class CrashEngine extends EngineGarage {
       },
       thingTaken: (at) => {
         this.takeThing(at);
+        this.things.knocks(this.onFoot.hands.held, BY_HAND, at.x, at.y, at.z);
         this.remoteHands.tell(HAND.takes, this.onFoot.hands.held, at);
         this.handAt(at.x, at.y, at.z);
       },
       lyingNear: (x, z, feet, out) => this.lyingNear(x, z, feet, out),
+      swings: () => {
+        if (this.ragdolls.walkerTorso(_p)) this.audioEffects.cityEffect(EFFECT.whoosh, 1, _p.x, _p.y, _p.z);
+      },
       lieNear: (x, feet, z, ball) => this.openWorld.lieNear(x, feet, z, ball),
       layBall: (lie) => this.openWorld.layBall(lie),
       lieWords: (lie) => this.openWorld.lieWords(lie),
@@ -689,7 +699,11 @@ export class CrashEngine extends EngineGarage {
         this.openWorld.sipMade();
         this.handAt(from.x + v.x, from.y + v.y, from.z + v.z);
       },
-      sipped: () => this.openWorld.sipMade(),
+      sipped: () => {
+        this.openWorld.sipMade();
+        const { x, y, z } = this.camera.position;
+        this.audioEffects.cityEffect(heldItem(this.onFoot.hands.held).use === "eat" ? EFFECT.bite : EFFECT.sip, 1, x, y, z);
+      },
       changed: () => this.emitHud(),
     });
     this.view.click = () => {
@@ -761,11 +775,17 @@ export class CrashEngine extends EngineGarage {
       },
       () => this.live(),
     );
-    this.audioEffects = new AudioEffects({
-      effect: (e) => this.audio.effect(e),
-      hit: (e) => this.audio.hit(e),
-      scrape: (e) => this.audio.scrape(e),
-    });
+    this.audioEffects = new AudioEffects(
+      {
+        effect: (e) => this.audio.effect(e),
+        hit: (e) => this.audio.hit(e),
+        scrape: (e) => this.audio.scrape(e),
+      },
+      {
+        eye: () => (this.audioOn && this.showOpenWorld && !this.highlights.playing ? this.camera.matrixWorld.elements : null),
+        wallBetween: (ax, ay, az, bx, by, bz) => this.openWorld.wallBetween(ax, ay, az, bx, by, bz),
+      },
+    );
     this.uiCues = new UiCues((name) => this.uiSound(name));
     this.trace = new TraceRecorder({
       barrier: this.barrier,
@@ -1040,6 +1060,7 @@ export class CrashEngine extends EngineGarage {
       pickCar: (ray, range, out) => this.pickCar(ray, range, out),
       strikeDoll: (slot, x, y, z, ray, speed) => this.strikeDoll(slot, x, y, z, ray, speed),
       shotSparks: (x, y, z, ray) => this.shotFx(_p.set(x, y, z), _n.set(-ray.dirX, -ray.dirY, -ray.dirZ)),
+      sounds: this.audioEffects,
       shootProp: (ray, limit, vx, vz) => this.race.shootProp(ray, limit, vx, vz),
       propMet: (ray, limit) => this.race.propMet(ray, limit),
       repairs: {
@@ -1051,6 +1072,8 @@ export class CrashEngine extends EngineGarage {
         isHeld: (index) => this.race.isHeld(index),
         canStand: (index) => this.race.canStand(index),
         takeAway: (index) => this.race.takeAway(index),
+        passing: () => this.race.passing(),
+        putAway: (index) => this.race.takeAwayWhole(index),
         mend: (index, swing) => this.race.mend(index, swing),
         reachOf: (index) => this.race.reachOf(index),
         placeOf: (index, out) => {
@@ -1100,7 +1123,7 @@ export class CrashEngine extends EngineGarage {
       makeArt: (capacity) => {
         const desktop = this.deviceClass === "desktop";
         const nearSlots = desktop ? NEAR_SLOTS.desktop : NEAR_SLOTS.phone;
-        const art = new CivilianArt(nearSlots, capacity, desktop ? DETAIL_SLOTS.desktop : DETAIL_SLOTS.phone);
+        const art = new CivilianArt(nearSlots, capacity, desktop ? DETAIL_SLOTS.desktop : DETAIL_SLOTS.phone, this.roomLights);
         // Here a shot, a look and the hook find a drawn person by her chest: no ray skins her mesh for a hit nobody reads.
         for (const mesh of art.dummies) mesh.raycast = () => {};
         art.floor = this.drawnFloor;
@@ -1307,7 +1330,6 @@ export class CrashEngine extends EngineGarage {
       },
       makeServices: (litter, isLifted) => {
         const pieces = new LitterArt(litter, isLifted);
-        pieces.floor = this.drawnFloor;
         // A second set of the bodies, and a third, are made when that many cars wear the same (one stolen and one at work).
         const sets: ServiceShells[] = [];
         const addSet = (): void => {
@@ -1345,10 +1367,13 @@ export class CrashEngine extends EngineGarage {
         };
       },
       makeInteriors: (map) => {
-        makeScreens(this.deviceClass !== "desktop");
-        const interiors = new InteriorSet(map, this.deviceClass === "desktop" ? ROOF_WORKS_REACH.desktop : ROOF_WORKS_REACH.phone);
+        const isDesktop = this.deviceClass === "desktop";
+        makeScreens(!isDesktop);
+        const show = { full: isDesktop, still: this.clock.reduceMotion, swell: (dt: number) => this.audio.worldSwell(dt) };
+        const interiors = new InteriorSet(map, isDesktop ? ROOF_WORKS_REACH.desktop : ROOF_WORKS_REACH.phone, show);
         this.scene.add(interiors.group);
         this.queueWarm();
+        this.roomLights.value = interiors.lights;
         interiors.onSolids((boxes) => this.ragdolls.setFixedBoxes(boxes));
         return interiors;
       },
@@ -1358,7 +1383,6 @@ export class CrashEngine extends EngineGarage {
           return sight === null || (sightLine(hidingSight(sight), ax, ay, az, bx, by, bz) >= 0 && !inLeaves(sight, _p.set(ax, ay, az), _n.set(bx, by, bz), Infinity));
         },
         isInMenu: () => this.race.menuOpen,
-        smack: (x, y, z) => this.audioEffects.smack(x, y, z),
         callOut: (name, line, answer) => this.onFoot.calledTo(name, line, answer),
       },
       makeGolfBalls: () => {
@@ -1372,6 +1396,8 @@ export class CrashEngine extends EngineGarage {
 
   /** How high the open world's street is drawn (`DrawnFloor`), from its art's building on; null on any other course. */
   private drawnFloor: DrawnFloor | null = null;
+  /** The light of the city's rooms, for whoever is drawn in them. */
+  private readonly roomLights: { value: RoomLit | null } = { value: null };
 
   /** The open world's traffic car stood on its street space: repaired, at rest, on the ground there, drawn and simulated. */
   /** The damage of a parked car that drives on as another (`carBecomes`). */
@@ -1568,8 +1594,23 @@ export class CrashEngine extends EngineGarage {
     return this.onFoot.isBlind;
   }
 
+  protected override get carRadio(): CarRadios | null {
+    return this.showOpenWorld && this.audioOn && this.musicVolume > 0 ? this.openWorld.radios : null;
+  }
+
   protected override gameMinuteText(): number | null {
     return this.showOpenWorld ? this.openWorld.gameMinute() : null;
+  }
+
+  protected override onAirText(): FootHud["said"] {
+    return this.showOpenWorld ? this.radioCaption.said : null;
+  }
+
+  /** He hears the pirate radio in the street, and at the wheel with the music up. */
+  private hearRadio(wallDt: number): void {
+    const spot = this.onFoot.active ? (this.ragdolls.walkerTorso(_p) ? _p : null) : (this.cars[this.seat.carIndex]?.group.position ?? null);
+    const hears = spot !== null && (this.onFoot.active || (this.audioOn && this.musicVolume > 0));
+    this.radioCaption.frame(this.showOpenWorld ? this.openWorld.city : null, spot?.x ?? 0, spot?.z ?? 0, hears, wallDt);
   }
 
   protected override get autoCamOn(): boolean {
@@ -1685,7 +1726,7 @@ export class CrashEngine extends EngineGarage {
         this.ragdolls.setCourse(track, placed, art.props, arm);
         art.props?.pressInto(this.cine.marks.props);
         this.drawnFloor = track.id === OPENWORLD_ID ? new DrawnFloor(art.sceneryPlaced, openWorldGeometry(LAYOUT)) : null;
-        if (art.props) art.props.floor = this.drawnFloor;
+        art.props?.standOn(this.drawnFloor);
         return art;
       },
       retireArt: (art) => {
@@ -2508,7 +2549,11 @@ export class CrashEngine extends EngineGarage {
       this.view.trauma = Math.max(0, this.view.trauma - wallDt * SHAKE_DECAY_PER_S);
       if (this.barrierUp) this.barrier.step(simDt);
       const fxDt = simDt;
-      this.debris.floor = this.glassDots.floor = this.ragdolls.drawnFloor = this.showOpenWorld ? this.drawnFloor : null;
+      const street = this.showOpenWorld ? this.drawnFloor : null;
+      setDrawnStreet(street);
+      this.debris.floor = this.glassDots.floor = this.ragdolls.drawnFloor = street;
+      this.ragdolls.people.rooms.value = this.showOpenWorld ? this.roomLights.value : null;
+      this.ragdolls.people.begin(wallDt);
       // The bits land on the ground and the cars' tops of the world this frame stepped, the replay's while a clip plays (`landOn`).
       armTops(this.highlights.surfaces ?? this.world.surfaces);
       lapPart(PART.rest);
@@ -2618,6 +2663,7 @@ export class CrashEngine extends EngineGarage {
     this.openWorld.weatherSetting = this.weather;
     this.openWorld.thoughts.show(this.showThoughts, this.showSociety, this.peopleStat);
     this.openWorld.frame(wallDt);
+    this.hearRadio(wallDt);
     if (this.showGarage) this.garage?.frame(wallDt);
     if (this.showLastTen) this.moments.note(this.elapsedWall, this.readMoment);
     this.poseThings(wallDt);
@@ -2656,7 +2702,7 @@ export class CrashEngine extends EngineGarage {
       this.audioEffects.moved[0] = this.highlights.playing || this.net.client ? -1 : this.pace.stepped;
       this.audioEffects.frame(wallDt, simRate, heardCars, this.cine.marks.wheels, this.sparks, this.ragdolls);
       if (simRate > 0 && this.race.active && this.race.hydrants?.active && this.race.hydrants.spray.mesh.visible) this.audioEffects.hearWater(this.race.hydrants.spray.spouts);
-      this.audio.frame(wallDt, heardCars, heard, this.clock.timeScale * this.cine.timeWarp, this.playing && !held, this.ambientScene(), this.cabinEye && !this.highlights.playing, this.cine.marks.describes(heardCars), simRate);
+      this.audio.frame(wallDt, heardCars, heard, this.clock.timeScale * this.cine.timeWarp, this.playing && !held, this.ambientScene(wallDt), this.cabinEye && !this.highlights.playing, this.cine.marks.describes(heardCars), simRate);
     } else {
       this.audioFeed.clear();
       this.audioEffects.clear(this.sparks, this.ragdolls);
@@ -2868,11 +2914,12 @@ export class CrashEngine extends EngineGarage {
   private uiCues!: UiCues;
 
   /** What the ambient bed is told each frame: where the player is, the hour, and whether he is under a roof (the wind comes from the camera's own motion, `GameAudio.frame`). */
-  private ambientScene(): AmbientScene {
+  private ambientScene(wallDt: number): AmbientScene {
     const s = this.ambientNow;
     const followed = this.followedCar();
     s.indoors = false;
     s.party = this.showOpenWorld ? this.openWorld.partyMusic() : 0;
+    s.song = this.showOpenWorld ? this.openWorld.worldSong(wallDt, this.desk.myCar()) : null;
     s.iceCream = this.showOpenWorld ? this.openWorld.iceCreamTruck() : null;
     s.rain = this.weatherArt.rain;
     s.sheltered = this.weatherArt.sheltered;

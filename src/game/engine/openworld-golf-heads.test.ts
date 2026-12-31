@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
-import { MINUTES_PER_GAME_DAY } from "../ai/civilians/civilian-constants.ts";
+import { MINUTES_PER_GAME_DAY, NEWS } from "../ai/civilians/civilian-constants.ts";
 import { CivilianRemote } from "../ai/civilians/civilian-remote.ts";
 import { struckAt } from "../ai/civilians/society-golf.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
@@ -95,6 +95,15 @@ describe("given a player on foot in the park under the driving range", () => {
     const shares = [0, 45, 90, 300, -1].map((seconds) => (100 * shotsAt({ chasedFor: () => seconds })) / SWINGS);
     for (const [at, about] of [3, 21.5, 40, 40, 3].entries()) expect(Math.abs(shares[at]! - about), `${shares[at]} of a hundred, not about ${about}`).toBeLessThan(at === 0 || at === 4 ? 1 : 2.5);
     expect(shotsAt({ chasedFor: () => 90, isFair: () => false }), "with a cop's hands on him").toBe(0);
+  });
+
+  it("when a ball meets his head, then it is news of the wind, and with the police after him of the help they had", () => {
+    for (const [seconds, news] of [[-1, NEWS.golfHead], [30, NEWS.golfPeace]] as const) {
+      const chased = park(1, { chasedFor: () => seconds });
+      const told = vi.spyOn(chased.crowd, "raiseNews");
+      expect(shoot(chased).join(), "control: it meets him").toBe(`${VICTIM}`);
+      expect(told.mock.calls.map(([kind]) => kind).join()).toBe(`${news}`);
+    }
   });
 
   it("when they are after him but not after the one who stands beside him, then that one is gone for as seldom as ever", () => {

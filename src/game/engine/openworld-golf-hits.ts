@@ -2,16 +2,18 @@ import { ADULT_AGE } from "../ai/civilians/civilian-ages.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { NOBODY, ownerPlayer } from "../ai/civilians/dog-table.ts";
 import { chestMet, type LookRay, type Meeting } from "../ai/civilians/civilian-look.ts";
-import { MINUTES_PER_GAME_DAY, NEWS, NO_PLACE, PLAYER_ACTORS } from "../ai/civilians/civilian-constants.ts";
-import { nearestPlaceTo } from "../ai/civilians/civilian-map-index.ts";
+import { MINUTES_PER_GAME_DAY, NEWS, PLAYER_ACTORS } from "../ai/civilians/civilian-constants.ts";
+import { placeOfDeed } from "../ai/civilians/society-rumors.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { STRAIGHT_UP } from "../kernel/scalar.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
+import { EFFECT } from "../present/effect-synth.ts";
+import type { CitySounds } from "./engine-audio-effects.ts";
 import type { CarPick } from "./engine-openworld.ts";
 import type { ActorPlace } from "./engine-openworld-law.ts";
 
-/** What the hits need of the engine: the cars, a ray against them, the sparks where a ball lands on one, and whether this machine is a guest. */
-type GolfHitPorts = { cars(): readonly DeformableCar[]; pickCar(ray: LookRay, range: number, out: CarPick): void; shotSparks(x: number, y: number, z: number, ray: LookRay): void; isClient(): boolean };
+/** What the hits need of the engine: the cars, a ray against them, the sparks where a ball lands on one, the ear, and whether this machine is a guest. */
+type GolfHitPorts = { cars(): readonly DeformableCar[]; pickCar(ray: LookRay, range: number, out: CarPick): void; shotSparks(x: number, y: number, z: number, ray: LookRay): void; sounds?: CitySounds; isClient(): boolean };
 /** Those a ball meets who are no residents, and what it does to them. */
 export type GolfPeople = {
   /** Player `actor`'s ball has met a resident or a cop: the law hears of a shove, or (`fells`) of a fight. */
@@ -41,6 +43,8 @@ const BESIDE = 8;
 const BAD_LUCK = 2;
 /** Under this speed (m/s) a car stands. */
 const STANDS = 0.2;
+/** A ball on a car's metal sounds as a hit of this speed (m/s) between plastic and steel: a tick, however fast it came. */
+const ON_METAL = 2.2;
 
 /** Whom and what the golf balls over the city hit. Every machine sees a ball come off them; only the host's word counts for what becomes of them. Nobody aims at a child or an animal, but a stray ball or a bounce may meet one: it hurts for a moment and does no harm. */
 export class GolfHits {
@@ -103,10 +107,18 @@ export class GolfHits {
 
   /** Whoever saw it at (x, z) has something to tell about `golfer` (the host's word: `raiseNews`). */
   private tell(news: number, golfer: number, x: number, z: number): void {
-    if (golfer !== NOBODY) this.crowd.raiseNews(news, golfer, nearestPlaceTo(this.crowd.state.index, x, z, NO_PLACE));
+    if (golfer !== NOBODY) this.crowd.raiseNews(news, golfer, placeOfDeed(this.crowd.state, x, z));
   }
 
   meet(ray: LookRay, reach: number, golfer: number): number {
+    const along = this.meetSomebody(ray, reach, golfer);
+    if (along === Infinity) return this.meetCar(ray, reach);
+    this.ports.sounds?.cityEffect(EFFECT.smack, 1, ray.eyeX + along * ray.dirX, ray.eyeY + along * ray.dirY, ray.eyeZ + along * ray.dirZ);
+    return along;
+  }
+
+  /** How far (m) along `ray` a player, a resident or a cop is hit; Infinity for nobody. */
+  private meetSomebody(ray: LookRay, reach: number, golfer: number): number {
     const { poses, crowdSeconds } = this.crowd;
     const player = ownerPlayer(golfer);
     const toPlayer = this.meetPlayer(player, golfer, ray, reach);
@@ -129,7 +141,7 @@ export class GolfHits {
     }
     this.met.index = -1;
     this.people.copMet(ray, CHEST_RADIUS, reach, this.met);
-    if (this.met.index < 0) return this.meetCar(ray, reach);
+    if (this.met.index < 0) return Infinity;
     if (player >= 0) this.people.struck(player, false);
     return this.met.along;
   }
@@ -201,7 +213,9 @@ export class GolfHits {
     this.ports.pickCar(ray, reach, hit);
     if (hit.car < 0) return Infinity;
     this.ports.shotSparks(hit.x, hit.y, hit.z, ray);
-    if (hit.pane !== null && !this.ports.isClient()) cars[hit.car]?.shootGlass(hit.pane);
+    // A pane that breaks is heard as every car's is (`AudioFeed`).
+    if (hit.pane === null) this.ports.sounds?.cityHit("plastic", "steel", ON_METAL, hit.x, hit.y, hit.z);
+    else if (!this.ports.isClient()) cars[hit.car]?.shootGlass(hit.pane);
     return hit.along;
   }
 }
