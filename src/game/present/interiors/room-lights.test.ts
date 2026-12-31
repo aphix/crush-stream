@@ -3,6 +3,7 @@ import { FRAME_HZ } from "../../kernel/constants.ts";
 import { FACADE_GLOW } from "../facades.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { planInterior } from "../../world/openworld/interior-plan.ts";
+import type { Place } from "../../world/openworld/walk-graph.ts";
 import { CHANNEL } from "../../world/openworld/screens.ts";
 import { CHEST, CHEST_HEIGHT, PACK, ROOM_LOOK, RoomPeople } from "../room-people.ts";
 import { darkenRooms, lightRoom, tvsOf } from "../screens/tv-light.ts";
@@ -12,19 +13,23 @@ import { RoomLights } from "./room-lights.ts";
 
 const FRAME = 1 / FRAME_HZ;
 const SOMEBODY = 0;
-const home = layOutLots().places.find((place) => place.interior === "rowhome" && place.sofa !== undefined) ?? layOutLots().places.find((place) => place.interior === "rowhome")!;
+const { places } = layOutLots();
+const home = places.find((place) => place.interior === "rowhome" && place.sofa !== undefined) ?? places.find((place) => place.interior === "rowhome")!;
+/** Furnishings somebody sits or stands at. */
+const STOOD_AT = new Set<string>(["chair", "stool", "sofa", "counter", "bed", "singleBed", "pew", "desk", "washer", "cardTable", "table"]);
 const plan = planInterior(home);
 const [cos, sin] = [Math.cos(home.yaw), Math.sin(home.yaw)];
 
-/** The light and the share of it (0 to 1) in a packed number, as the shaders take them apart. */
-function unpacked(packed: number): { light: number[]; share: number } {
+/** The light and the share of it (0 to 1) in a packed number, as the shaders take them apart: it reaches them as a 32-bit float. */
+function unpacked(sent: number): { light: number[]; share: number } {
+  const packed = Math.trunc(Math.fround(sent));
   const level = (from: number): number => (((packed >> from) & (2 ** PACK.light - 1)) / (2 ** PACK.light - 1)) ** 2 * ROOM_LOOK.most;
   return { light: [0, 1, 2].map((part) => level(PACK.share + part * PACK.light)), share: (packed & (2 ** PACK.share - 1)) / (2 ** PACK.share - 1) };
 }
 
 /** One home of the city, built, and somebody in it: `at` puts her `x` m toward the street and `z` m across from its middle and says how she is lit. */
 function stand(unlit = false) {
-  const room = { place: home, light: lightingOf(plan), halfDepth: home.depth / 2, halfWidth: home.width / 2, shellBuilt: true, unlit };
+  const room = { plan, place: home, light: lightingOf(plan), halfDepth: home.depth / 2, halfWidth: home.width / 2, shellBuilt: true, unlit };
   const rooms = new RoomLights([room]);
   rooms.refresh();
   const people = new RoomPeople(1, { value: rooms });
@@ -85,5 +90,54 @@ describe("given somebody by day in a home without power", () => {
     const pane = plan.panes.find(({ level }) => level === 0)!;
     const [x, z] = [plan.depth / 2 - (pane.deep0 + pane.deep1) / 2, (pane.across0 + pane.across1) / 2];
     expect(sum(stand(true).at(x - 1, z).light)).toBeGreaterThan(1.5 * sum(stand(true).at(-1, 0).light));
+  });
+});
+
+/** `place` as the interiors have it, built. */
+function builtRoom(place: Place) {
+  const own = planInterior(place);
+  return { plan: own, place, light: lightingOf(own), halfDepth: place.depth / 2, halfWidth: place.width / 2, shellBuilt: true, unlit: false };
+}
+
+/** The chest of somebody on `level` of `room`, `deep` m from the street front and `across` from the middle, in the world. */
+function chestIn({ plan: { depth, floors }, place }: ReturnType<typeof builtRoom>, level: number, deep: number, across: number): Float32Array {
+  const [c, s] = [Math.cos(place.yaw), Math.sin(place.yaw)];
+  const x = depth / 2 - deep;
+  return Float32Array.of(place.x + c * x + s * across, floors[level]! + CHEST_HEIGHT, place.z - s * x + c * across);
+}
+
+describe("given somebody in a market at night", () => {
+  it("when she stands under each of its lamps in turn, then all of her light is the room's there, however bright it is", () => {
+    FACADE_GLOW.value = 1;
+    const market = builtRoom(places.find((place) => place.interior === "market")!);
+    const rooms = new RoomLights([market]);
+    rooms.refresh();
+    const lamps = market.plan.furnishings.filter(({ kind, level }) => kind === "lamp" && level === 0);
+    expect(lamps.length, "lamps").toBeGreaterThan(3);
+    for (const { deep, across } of lamps) {
+      const people = new RoomPeople(1, { value: rooms });
+      people.begin(FRAME);
+      CHEST.set(chestIn(market, 0, deep, across));
+      const { light, share } = unpacked(people.lightOf(SOMEBODY));
+      expect(share, `the share under the lamp at ${deep}, ${across}`).toBe(1);
+      expect(sum(light), `the light under it`).toBeGreaterThan(1);
+    }
+  });
+});
+
+describe("given a room of its own in the building of a shop or the church", () => {
+  it.each(["parlor", "cards", "club", "shelter"] as const)("when somebody is at a seat or a counter of the %s, then that room lights her, and whoever is in the shop's own rooms is lit by the shop", (kind) => {
+    const place = places.find(({ interior }) => interior === kind)!;
+    const host = places.find((other) => other !== place && other.interior !== undefined && other.x === place.x && other.z === place.z);
+    const [own, shop] = [builtRoom(place), host === undefined ? null : builtRoom(host)];
+    const rooms = new RoomLights(shop === null ? [own] : [shop, own]);
+    rooms.refresh();
+    const stands = ({ plan: { furnishings } }: ReturnType<typeof builtRoom>) => furnishings.filter(({ kind: piece }) => STOOD_AT.has(piece));
+    const right = (room: ReturnType<typeof builtRoom>, index: number): number[] => stands(room).map(({ level, deep, across }) => (rooms.roomAt(chestIn(room, level, deep, across)) === index ? 1 : 0));
+    const inOwn = right(own, shop === null ? 0 : 1);
+    expect(inOwn.length, "seats and counters in it").toBeGreaterThan(0);
+    expect(inOwn, "each lit by its own room").not.toContain(0);
+    if (shop === null) return;
+    expect(right(shop, 0), "each of the shop's lit by the shop").not.toContain(0);
   });
 });

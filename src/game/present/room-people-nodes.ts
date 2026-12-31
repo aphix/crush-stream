@@ -5,7 +5,7 @@ import { PACK, ROOM_LOOK } from "./room-people.ts";
 
 /** `ROOM_LIT_GLSL`'s `roomLit` on the fragment. No `select` for whoever is out of doors, whose share is 0: it would put all that `outdoors` reads into a branch, where a picture is read blurred. */
 export function roomLit(outdoors: Rgb, packed: Scalar): Rgb {
-  const bits = int(packed.add(0.5));
+  const bits = int(packed);
   const levels = (from: number, wide: number): Node<"float"> => asNode(float(bits.shiftRight(int(from)).bitAnd(int(2 ** wide - 1))).div(2 ** wide - 1), "float");
   const root = vec3(levels(PACK.share, PACK.light), levels(PACK.share + PACK.light, PACK.light), levels(PACK.share + 2 * PACK.light, PACK.light));
   const above = dot(normalView, cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz);

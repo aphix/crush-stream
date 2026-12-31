@@ -11,7 +11,7 @@ export type RoomLit = {
 export const NO_ROOM = -1;
 /** The brightest a person is lit indoors, and the share (0 to 1) of the light that comes from above and from the eye's side: what gives a body its form. */
 export const ROOM_LOOK = { most: 3, above: 0.3, facing: 0.35 } as const;
-/** A light and a share of it in one number a float holds whole: 7 bits each for the roots of r, g and b, 3 for the share. 0 is out of doors. */
+/** A light and a share of it in one number a float holds whole, and no half beside it (nothing is added to it on the way, and it is passed on `flat`): 7 bits each for the roots of r, g and b, 3 for the share. 0 is out of doors. */
 export const PACK = { light: 7, share: 3 } as const;
 const LIGHT_LEVELS = 2 ** PACK.light - 1;
 const SHARE_LEVELS = 2 ** PACK.share - 1;
@@ -33,7 +33,7 @@ function rootOf(light: number): number {
 /** GLSL (fragment): `outdoors`, what the scene's lights make of a person, or the light of the room she is in (`packed`) on her colour. The rooms' walls are lit the same way, by their own sums alone. */
 export const ROOM_LIT_GLSL = /* glsl */ `
 vec3 roomLit(vec3 outdoors, vec3 colour, vec3 n, vec3 toEye, float packed) {
-  int bits = int(packed + 0.5);
+  int bits = int(packed);
   if (bits == 0) return outdoors;
   vec3 root = vec3(float((bits >> ${PACK.share}) & ${LIGHT_LEVELS}), float((bits >> ${PACK.share + PACK.light}) & ${LIGHT_LEVELS}), float((bits >> ${PACK.share + 2 * PACK.light}) & ${LIGHT_LEVELS})) / ${LIGHT_LEVELS.toFixed(1)};
   float above = dot(n, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
