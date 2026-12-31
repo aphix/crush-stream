@@ -1,11 +1,16 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import * as THREE from "three";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
-import { EVENT_KIND, EVENT_TRIPLE, SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { tickAt } from "../ai/civilians/civilian-clock.ts";
+import { CENTIMETRES_PER_METRE, EVENT_KIND, EVENT_TRIPLE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
+import { startAct } from "../ai/civilians/society-cues.ts";
+import { holdWalk } from "../ai/civilians/society-reactions.ts";
 import { COP_MODE } from "../ai/openworld-crime/foot-cops.ts";
 import { detAtan2, detCos, detSin } from "../kernel/physics-core.js";
 import { BODY_KIND } from "../net/body-codec.ts";
+import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { personOf } from "./people-index.ts";
 import { DOWN } from "./engine-openworld-downed.ts";
 import { blankStrike, felled } from "../scenes/figure-strike.ts";
@@ -29,6 +34,13 @@ function logged(kind: number, who: number): number {
   let times = 0;
   for (let at = 0; at < log.length; at += EVENT_TRIPLE) if (log[at] === kind && log[at + 1] === who) times++;
   return times;
+}
+
+/** Whether a player phoned for `who`: a `helped` right after her `ambulance`. The city's own call, 6 s after the knock, has none. */
+function isPhonedFor(who: number): boolean {
+  const log = city().eventLog();
+  for (let at = 0; at + EVENT_TRIPLE < log.length; at += EVENT_TRIPLE) if (log[at] === EVENT_KIND.ambulance && log[at + 1] === who && log[at + EVENT_TRIPLE] === EVENT_KIND.helped && log[at + EVENT_TRIPLE + 1] === who) return true;
+  return false;
 }
 
 /** A walker of species `species` out in the street, with him stood a few metres from her until she has a body. */
@@ -76,7 +88,7 @@ function isUp(who: number): boolean {
 }
 
 /** Steps until `isDone`, at most `seconds`. */
-function until(isDone: () => boolean, seconds: number): boolean {
+function waitFor(isDone: () => boolean, seconds: number): boolean {
   for (let t = 0; t < seconds && !isDone(); t += 0.1) rig.run(0.1);
   return isDone();
 }
@@ -102,7 +114,7 @@ describe("given him on foot beside somebody who was knocked out", () => {
     const before = logged(EVENT_KIND.ambulance, who);
     expect(before, "control: nobody has called yet").toBe(0);
     rig.press("KeyE");
-    expect(until(() => logged(EVENT_KIND.ambulance, who) > 0, DONE_S), "the call is made").toBe(true);
+    expect(waitFor(() => isPhonedFor(who), DONE_S), "the call is made").toBe(true);
     expect(said(), "what he says").toContain("Send an ambulance");
     rig.run(12);
     expect(logged(EVENT_KIND.ambulance, who), "calls for her").toBe(1);
@@ -115,7 +127,7 @@ describe("given him on foot beside somebody who was knocked out", () => {
     rig.run(1);
     standBy(who);
     rig.press("KeyE");
-    expect(until(() => logged(EVENT_KIND.ambulance, who) > 0, DONE_S), "control: the call is made").toBe(true);
+    expect(waitFor(() => isPhonedFor(who), DONE_S), "control: the call is made").toBe(true);
     rig.run(2.5);
     standBy(who);
     expect(act(), "the prompt").toBe("Help is on the way");
@@ -144,9 +156,9 @@ describe("given him on foot beside somebody who only fell", () => {
     const { who, name } = fallen();
     expect(act(), "the prompt").toBe(`Help ${name} up`);
     rig.press("KeyE");
-    expect(until(() => logged(EVENT_KIND.helped, who) > 0, DONE_S), "she is given a hand").toBe(true);
+    expect(waitFor(() => logged(EVENT_KIND.helped, who) > 0, DONE_S), "she is given a hand").toBe(true);
     expect(said(), "what she says").not.toBe(null);
-    expect(until(() => isUp(who), 5), "she is up").toBe(true);
+    expect(waitFor(() => isUp(who), 5), "she is up").toBe(true);
     expect(logged(EVENT_KIND.ambulance, who), "ambulances").toBe(0);
   });
 
@@ -154,9 +166,9 @@ describe("given him on foot beside somebody who only fell", () => {
     const { who } = fallen();
     rig.engine["openWorld"]["players"]!.harm(rig.engine["ownCar"](), city().crowdSeconds);
     rig.press("KeyE");
-    expect(until(() => said() !== null, DONE_S), "she speaks").toBe(true);
+    expect(waitFor(() => said() !== null, DONE_S), "she speaks").toBe(true);
     expect(said(), "what she says").not.toMatch(/thank|kind/i);
-    expect(until(() => isUp(who), 5), "she is up").toBe(true);
+    expect(waitFor(() => isUp(who), 5), "she is up").toBe(true);
     expect(logged(EVENT_KIND.helped, who), "her row is told of a kindness").toBe(0);
   });
 });
@@ -173,7 +185,7 @@ describe("given him on foot beside a foot cop who was knocked down", () => {
     const lay = standBy(who);
     expect(act(), "the prompt").toBe("Help the officer up");
     rig.press("KeyE");
-    expect(until(() => cops.mode[cop] !== COP_MODE.down, DONE_S), "he is given a hand").toBe(true);
+    expect(waitFor(() => cops.mode[cop] !== COP_MODE.down, DONE_S), "he is given a hand").toBe(true);
     expect(law.copPoses.shown[cop], "he is drawn").toBe(1);
     expect(Math.hypot(law.copPoses.x[cop]! - lay.x, law.copPoses.z[cop]! - lay.z), "from where he lay (m)").toBeLessThan(1);
     expect(rig.engine["openWorld"]["shared"]!.dummy(who), "the dummy that lay for him").toBe(-1);
@@ -190,6 +202,40 @@ describe("given him on foot beside a dog or a cat that was run down", () => {
     standBy(who);
     expect(act(), "the prompt").toBe("Call the vet");
     rig.press("KeyE");
-    expect(until(() => logged(EVENT_KIND.ambulance, who) > 0, DONE_S), "the call is made").toBe(true);
+    expect(waitFor(() => isPhonedFor(who), DONE_S), "the call is made").toBe(true);
+  });
+});
+
+describe("given him on foot beside somebody asleep on a bench", () => {
+  it("when he presses E, then she sits up within seconds, says something, and may not be woken a second time", () => {
+    const { state, poses } = city();
+    const who = walkerBeside(SPECIES.person);
+    const tick = tickAt(city().crowdSeconds);
+    const until = tick + 600;
+    const base = who * RESIDENT_INT_STRIDE;
+    state.ints[base + RESIDENT_INT.actX] = Math.round(poses.x[who]! * CENTIMETRES_PER_METRE);
+    state.ints[base + RESIDENT_INT.actZ] = Math.round(poses.z[who]! * CENTIMETRES_PER_METRE);
+    holdWalk(state, who, tick, 0, poses.x[who]!, poses.z[who]!, until);
+    startAct(state, who, ACTIVITY.asleep, tick, until);
+    rig.run(1);
+    expect(poses.activity[who], "control: she sleeps").toBe(ACTIVITY.asleep);
+    standBy(who);
+    expect(act(), "the prompt").toBe(`Wake ${residentFirstName(state, who)} up`);
+    rig.press("KeyE");
+    expect(waitFor(() => poses.activity[who] !== ACTIVITY.asleep, DONE_S), "she is awake").toBe(true);
+    expect(said(), "what she says").not.toBe(null);
+    expect(downed().at(who, { x: 0, y: 0, z: 0 }), "how she lies there").toBe(DOWN.no);
+  });
+});
+
+describe("given him lying in the street, knocked down, with nobody at his controls", () => {
+  it("when another player gives him a hand, then he gets up; left alone he lies there", () => {
+    const him = rig.torso();
+    const down = () => rig.engine["ragdolls"].strikeWalker(WALKER_SLOT, him, new THREE.Vector3(1, 0.3, 0).normalize(), 3);
+    down();
+    rig.run(6);
+    expect(rig.walker().state, "left alone").toBe("down");
+    downed().helpUp(personOf(BODY_KIND.player, rig.engine["ownCar"](), city().poses.bodies), 5);
+    expect(waitFor(() => rig.walker().state === "stand", 6), "he is up").toBe(true);
   });
 });
