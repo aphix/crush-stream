@@ -229,6 +229,8 @@ class Machine {
       thrown: (car, id, from, v) => this.things.fly(car, id, from, v),
       stood: (car, id, from, to) => this.things.stand(car, id, from, to),
       taken: (at) => this.takeThing(at),
+      golfed: (car, from, v) => this.director.golfBall(car, from, v),
+      golfTee: () => false,
       guest: () => guest,
       sendAct,
       now: () => now() / 1000,
@@ -413,6 +415,7 @@ export class BadRoom {
     const acts = new OpenWorldActs(
       {
         actorPlace: (actor, out) => this.host.placeOf(actor, out),
+        holds: () => 0,
         now: () => this.now / 1000,
         self: () => HOST,
         guest: () => false,

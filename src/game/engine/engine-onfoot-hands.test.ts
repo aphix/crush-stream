@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
-import { EVENT_KIND, PLAYER_PUNCH_LAND, SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { EVENT_KIND, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { sizeOf } from "../ai/civilians/crowd-poses.ts";
 import { litterNear, takeLitter } from "../ai/civilians/society-litter.ts";
@@ -12,7 +12,7 @@ import { ACT, Act, HAND, HAND_THINGS } from "../net/act-codec.ts";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { PAD_BUTTON } from "../vehicle/gamepad.ts";
 import { activeGround } from "../world/ground.ts";
-import { HELD, heldItem } from "../world/openworld/held-items.ts";
+import { blowOf, FIST, HELD, heldItem } from "../world/openworld/held-items.ts";
 import { homeFrontages } from "../world/openworld/openworld-facade-solids.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
@@ -21,7 +21,7 @@ import { CITY_HEARS_S, type LyingThing } from "./engine-openworld.ts";
 const LINK = "#scene=openworld&seed=beef";
 /** Longer than a sip takes (s), than a throw's swing, and than a thing takes to come to rest and be the city's. */
 const SIP_S = 1.3;
-const SWING_S = PLAYER_PUNCH_LAND + 2 * FRAME;
+const SWING_S = FIST.land + 2 * FRAME;
 const REST_S = 1 + CITY_HEARS_S;
 /** He sets a thing down no farther (m) from him than this. */
 const IN_REACH = 1;
@@ -200,6 +200,41 @@ describe("given him on foot with a full cup in his hand who presses fire", () =>
     expect(cup?.id, "what lies ahead").toBe(HELD.cup);
     expect((cup!.x - from.x) * detSin(facing) + (cup!.z - from.z) * detCos(facing), "how far ahead of him (m)").toBeGreaterThan(4);
     expect(rig.engine["things"].near(cup!.x, cup!.z, -Infinity, Infinity, 1), "kept by this machine once the city has it").toBe(-1);
+  });
+});
+
+describe("given him on foot with a baseball bat in his hand", () => {
+  it("when he presses fire, then he swings it once, it hits as a bat does and stays in his hand; pressed again at once, it does not", () => {
+    withThing(HELD.bat);
+    expect(hud().thing?.use, "what fire does").toBe("Swing");
+    const struck = vi.spyOn(rig.engine["openWorld"], "punch");
+    try {
+      fire();
+      fire();
+      rig.run(blowOf(HELD.bat).land + 2 * FRAME);
+      fire();
+      rig.run(0.4);
+      expect(struck, "blows").toHaveBeenCalledTimes(1);
+      expect(struck.mock.calls[0]!.at(-1), "the blow").toBe(blowOf(HELD.bat));
+      expect(hands().held, "in his hand").toBe(HELD.bat);
+      expect(rig.walker().state, "on his feet").toBe("stand");
+    } finally {
+      struck.mockRestore();
+    }
+  });
+
+  it("when he aims and presses fire, then he throws it, it lies in the street as the city's own, and he can pick it up", () => {
+    withThing(HELD.bat);
+    rig.engine["onFoot"].arms.aim(true);
+    rig.run(0.3);
+    fire();
+    rig.run(1);
+    expect(hands().held, "in his hand").toBe(HELD.none);
+    rig.run(REST_S + 1);
+    const out: LyingThing = { id: HELD.none, x: 0, y: 0, z: 0 };
+    const { x, z } = rig.torso();
+    expect(rig.engine["openWorld"].litterAt(x, z, 30, out), "it lies in the city").toBe(true);
+    expect(out.id, "what a hand takes up there").toBe(HELD.bat);
   });
 });
 

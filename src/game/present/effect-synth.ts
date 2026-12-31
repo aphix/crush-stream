@@ -80,6 +80,22 @@ const CITY_SHOTS = {
       for (let crunch = 0; crunch < 7; crunch++) noiseBand(out, rate, 0.03 * crunch + 0.02 * rng.next(), 0.04, 500, 3500, 1 - 0.1 * crunch, 0.008, rng, 0);
     },
   },
+  /** A golf ball drops into a cup and rattles to rest in it. */
+  cup: {
+    seconds: 0.4,
+    peak: 0.14,
+    isDull: true,
+    render: (out, rng, rate) => {
+      let at = 0;
+      for (let knock = 0; knock < 5; knock++) {
+        const amp = 0.62 ** knock;
+        noiseBand(out, rate, at, 0.02, 800, 4000, 0.6 * amp, 0.002, rng, 0);
+        ringAt(out, rate, Math.floor(at * rate), rng.log(620, 700), amp, 0.022);
+        ringAt(out, rate, Math.floor(at * rate), rng.log(1500, 1700), 0.5 * amp, 0.012);
+        at += 0.1 * 0.72 ** knock;
+      }
+    },
+  },
   /** A door's handle turned: the latch out of its plate, and back. */
   latch: {
     seconds: 0.16,

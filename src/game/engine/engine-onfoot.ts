@@ -26,7 +26,7 @@ import { OnFootHands } from "./engine-onfoot-hands.ts";
 import { OnFootCell } from "./engine-onfoot-cell.ts";
 import type { HeldIn } from "./engine-openworld-cells.ts";
 import { type InteractHost, OnFootInteract } from "./engine-onfoot-interact.ts";
-import { HELD } from "../world/openworld/held-items.ts";
+import { HELD, isSwung } from "../world/openworld/held-items.ts";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
 import { followAnchor } from "./body-follow.ts";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
@@ -159,7 +159,7 @@ const _aimRay = new LookRay();
  */
 export class OnFootDirector {
   readonly flow = new OnFootFlow();
-  readonly arms = new OnFootArms({ armed: () => this.armed(), punch: () => this.punch(), land: () => this.landPunch(), captured: () => this.host.mouseCaptured(), capture: (on) => this.host.captureMouse(on), held: () => this.hands.held, wield: (id) => this.hands.wield(id), sheathe: () => this.hands.sheathe(), use: (throws) => this.interact.use(throws), shoot: (gun) => this.shoot(gun), hook: () => this.host.hook(), changed: () => this.host.changed() });
+  readonly arms = new OnFootArms({ armed: () => this.armed(), punch: () => this.punch(), land: () => this.landPunch(), captured: () => this.host.mouseCaptured(), capture: (on) => this.host.captureMouse(on), held: () => this.hands.held, isAtBall: () => this.hands.golf.hasFire, wield: (id) => this.hands.wield(id), sheathe: () => this.hands.sheathe(), use: (throws) => this.interact.use(throws), released: () => this.hands.golf.release(), shoot: (gun) => this.shoot(gun), hook: () => this.host.hook(), changed: () => this.host.changed() });
   private readonly host: OnFootHost;
   private readonly sense: OnFootSense = { car: -1, speed: 0, doorBlocked: false };
   private readonly speed = new Float64Array(1);
@@ -239,7 +239,9 @@ export class OnFootDirector {
   }
 
   private punch(): boolean {
-    return this.host.ragdolls.walker.punch();
+    if (!this.host.ragdolls.walker.punch()) return false;
+    if (isSwung(this.hands.held)) this.host.swings();
+    return true;
   }
 
   private landPunch(): void {
@@ -843,6 +845,11 @@ export class OnFootDirector {
   private isDoorFirst(car: DeformableCar): boolean {
     doorSpot(car, _spot, this.ride.side);
     return this.interact.yieldsTo(car.group.position.x - _torso.x, car.group.position.z - _torso.z, hypot2(_spot.x - _torso.x, _spot.z - _torso.z), this.doorFirst);
+  }
+
+  /** Somebody by the name of `name` calls `line` to him. */
+  calledTo(name: string, line: string): void {
+    this.shouts.say(name, line);
   }
 
   /** What is called out to him where he is, on foot or in a car. */

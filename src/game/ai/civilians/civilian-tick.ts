@@ -15,7 +15,7 @@ import { DUTIES } from "./society-duties.ts";
 import { EVENINGS } from "./society-evenings.ts";
 import { tendStories } from "./society-heirs.ts";
 import { offerSeats, shareTheWay } from "./society-share.ts";
-import { sweepStreets, tipBins, handsDue, isOnSpot } from "./society-litter.ts";
+import { sweepStreets, tipBins, handsDue, isOnSpot, keepGear } from "./society-litter.ts";
 import { stirInTheDark } from "./society-blackout.ts";
 import { runBarCue } from "./society-nightlife.ts";
 import { takeSides } from "./society-radio.ts";
@@ -65,6 +65,7 @@ function stepTick(state: CityState, tick: number): void {
     takeSides(state, tick);
     tendStories(state, tick);
     keepNeighboursUp(state, tick);
+    keepGear(state, tick);
     if (tick > 0 && isDayTick(tick, state.startHour)) runGameDay(state, tick);
   }
   tipBins(state, tick);

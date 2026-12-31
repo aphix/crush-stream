@@ -41,7 +41,7 @@ const cityOf = (residents: number): CivilianCrowd => new CivilianCrowd(map, SEED
 function swingHeard(): { golf: OpenWorldGolf; heard: (Heard & { at: number })[] } {
   const { state, poses } = cityOf(60);
   const { heard, sounds } = listener();
-  const golf = new OpenWorldGolf(map, null, sounds);
+  const golf = new OpenWorldGolf(map, null, null, sounds);
   state.seatOwner[state.venues.seatBase[map.places.findIndex((place) => place.name === PLACE_NAMES.range)]!] = GOLFER;
   poses.shown[GOLFER] = 1;
   poses.activity[GOLFER] = ACTIVITY.teeOff;
@@ -49,7 +49,7 @@ function swingHeard(): { golf: OpenWorldGolf; heard: (Heard & { at: number })[] 
   for (let frame = -2 * FRAME_HZ; frame < 0.5 * FRAME_HZ; frame++) {
     const at = frame / FRAME_HZ;
     poses.activityClock[GOLFER] = STRIKE_SECONDS + at;
-    golf.frame({ state, poses, crowdSeconds: struckAt(0, 40) + at });
+    golf.frame({ state, poses, crowdSeconds: struckAt(0, 40) + at, eventLog: () => new Float64Array(0) });
     timed.push(...heard.splice(0).map((sound) => ({ ...sound, at })));
   }
   return { golf, heard: timed };
@@ -58,7 +58,7 @@ function swingHeard(): { golf: OpenWorldGolf; heard: (Heard & { at: number })[] 
 /** What is heard of ball `swing` of the first mat, watched `every` s. */
 function flightHeard(swing: number, every: number): { golf: OpenWorldGolf; heard: Heard[] } {
   const { heard, sounds } = listener();
-  const golf = new OpenWorldGolf(map, null, sounds);
+  const golf = new OpenWorldGolf(map, null, null, sounds);
   golf.strike(SEED, 0, swing, true);
   heard.length = 0;
   for (let after = every; after <= DOWN_AFTER; after += every) golf.advance(struckAt(0, swing) + after);
@@ -118,7 +118,7 @@ describe("given golf balls on their way over the city", () => {
 });
 
 /** What is heard of a ball that comes through (0, 1.2, 0), past whoever or whatever `meets` it. */
-function metHeard(meets: "somebody" | "a car's metal" | "nobody"): string {
+function metHeard(meets: "somebody" | "a player" | "a cop" | "a car's metal" | "nobody"): string {
   const crowd = cityOf(60);
   crowd.step(1, [], true);
   const { poses } = crowd;
@@ -138,12 +138,17 @@ function metHeard(meets: "somebody" | "a car's metal" | "nobody"): string {
     isClient: () => false,
     sounds,
   };
-  new GolfHits(crowd, ports).meet(Object.assign(new LookRay(), { eyeX: -1, eyeY: 1.2, eyeZ: 0, dirX: 1, dirY: 0, dirZ: 0 }), 2, GOLFER);
+  new GolfHits(crowd, ports, {
+    struck: () => {},
+    actorPlace: (actor, out) => (Object.assign(out, { x: 0, y: 1.2, z: 0 }), meets === "a player" && actor === 1),
+    strikeActor: () => {},
+    copMet: (_ray, _radius, _reach, out) => void (meets === "a cop" && Object.assign(out, { index: 0, along: 1 })),
+  }).meet(Object.assign(new LookRay(), { eyeX: -1, eyeY: 1.2, eyeZ: 0, dirX: 1, dirY: 0, dirZ: 0 }), 2, GOLFER);
   return heard.map(({ what }) => what).join();
 }
 
 describe("given somebody or something in the way of a golf ball", () => {
-  for (const { meets, expected } of [{ meets: "somebody", expected: "smack" }, { meets: "a car's metal", expected: "plastic on steel" }, { meets: "nobody", expected: "" }] as const) {
+  for (const { meets, expected } of [{ meets: "somebody", expected: "smack" }, { meets: "a player", expected: "smack" }, { meets: "a cop", expected: "smack" }, { meets: "a car's metal", expected: "plastic on steel" }, { meets: "nobody", expected: "" }] as const) {
     it(`when it meets ${meets}, then what is heard is "${expected}"`, () => {
       expect(metHeard(meets)).toBe(expected);
     });
