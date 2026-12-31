@@ -17,7 +17,8 @@ import { PistonRig } from "../scenes/piston-rig.ts";
 import { PistonBank } from "../present/engine-pistons.ts";
 import { DoorRig, type RamShot } from "../scenes/door-rig.ts";
 import { DoorRam } from "../present/engine-doors.ts";
-import { INITIAL_HUD, type ChaseHud, type CrashHudState, type FootHud, type LookAtHud } from "../hud/hud-store.ts";
+import type { CityHud } from "../hud/city-view.ts";
+import { INITIAL_HUD, type ChaseHud, type CityLook, type CrashHudState, type FootHud, type LookAtHud } from "../hud/hud-store.ts";
 import type { WeatherChoice } from "../world/openworld/weather.ts";
 import { beginImpact, FUDGE_GAP, fudgeStrength, holdForThrow, pairEta, phaseClock, struck } from "../match/phase.ts";
 import { IMPACT_MIN } from "../match/highlights.ts";
@@ -260,6 +261,10 @@ export abstract class EngineCore {
   protected gameMinuteText(): number | null {
     return null;
   }
+  /** What the compass and the maps show of the open world; null in every other scene. */
+  protected cityHud(): CityHud | null {
+    return null;
+  }
   /** The pirate radio's story for the HUD; null where nobody hears it. */
   protected onAirText(): FootHud["said"] {
     return null;
@@ -443,6 +448,8 @@ export abstract class EngineCore {
   protected weather: WeatherChoice = INITIAL_HUD.weather;
   /** The HUD's Minds (`CrashHudState.minds`): null = Auto. */
   protected minds = INITIAL_HUD.minds;
+  /** How the open world's compass is shown (`CrashHudState`). */
+  protected cityLook: CityLook = { compass: INITIAL_HUD.compass, compassFriends: INITIAL_HUD.compassFriends };
   protected materialStrength = INITIAL_HUD.materialStrength;
   protected contourStrength = INITIAL_HUD.contourStrength;
   protected candyStrength = INITIAL_HUD.candyStrength;
