@@ -193,6 +193,8 @@ The four NCS releases are music provided by NoCopyrightSounds. Every song is cre
 ### Everything else
 - Engine sound: a Rust port of the [engine-sound-generator](https://github.com/Antonio-R1/EngineSoundGenerator) model (its worklet before), MIT
   ([`kernels/motor/LICENSE`](kernels/motor/LICENSE)).
+- Spoken voices: Phonon 13M by Gradium ([model](https://huggingface.co/gradium/phonon-13.3m-en), CC BY-NC 4.0: free use only, which this repository's license does not cover) with 14 of Gradium's
+  [Phonon voices](https://huggingface.co/gradium/phonon-voices), Apache License 2.0, run by [phonon-tts](https://www.npmjs.com/package/phonon-tts), MIT or Apache License 2.0. The files are not in this repository.
 - Ultra textures and sky: [Poly Haven](https://polyhaven.com/license), CC0; the four sets are named in `src/game/present/ultra/ultra.ts`.
 - Worn-concrete detail map on High and Ultra: "Concrete Floor Worn 02" by Dimitrios Savva, [Poly Haven](https://polyhaven.com/a/concrete_floor_worn_02), CC0; packed by `scripts/pack-concrete-detail.mjs` into `public/materials/concrete-detail.webp`.
 - The moon's face: the [CGI Moon Kit](https://science.nasa.gov/svs/cgi-moon-kit/) color map (NASA's Scientific Visualization Studio, Ernie Wright; Lunar Reconnaissance Orbiter camera data, Arizona State University), free to use
