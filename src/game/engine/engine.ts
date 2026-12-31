@@ -38,6 +38,7 @@ import { sceneryShare } from "./scenery-share.ts";
 import { CarFades } from "../present/car-fades.ts";
 import { CarsOnStreet } from "../present/cars-on-street.ts";
 import { PartsOnCurb } from "../present/parts-on-curb.ts";
+import { setDrawnStreet } from "../present/street-lift.ts";
 import { CarSnow } from "../present/car-snow.ts";
 import { FadeDoors } from "../present/fade-doors.ts";
 import { AutoFx, gpuRenderer, pageDeviceClass, type DeviceClass } from "../present/auto-fx.ts";
@@ -460,7 +461,6 @@ export class CrashEngine extends EngineGarage {
     cityHas: (x, z) => this.openWorld.litterAt(x, z, SAME_THING, _lying),
     carUnder: (x, y, z) => this.carUnder(x, y, z),
     carAt: (car) => this.live()[car]?.group.position ?? null,
-    floor: () => this.drawnFloor,
     sounds: () => this.audioEffects,
   });
   /** What the other players hold, throw and put down. */
@@ -1326,7 +1326,6 @@ export class CrashEngine extends EngineGarage {
       },
       makeServices: (litter, isLifted) => {
         const pieces = new LitterArt(litter, isLifted);
-        pieces.floor = this.drawnFloor;
         // A second set of the bodies, and a third, are made when that many cars wear the same (one stolen and one at work).
         const sets: ServiceShells[] = [];
         const addSet = (): void => {
@@ -2537,7 +2536,9 @@ export class CrashEngine extends EngineGarage {
       this.view.trauma = Math.max(0, this.view.trauma - wallDt * SHAKE_DECAY_PER_S);
       if (this.barrierUp) this.barrier.step(simDt);
       const fxDt = simDt;
-      this.debris.floor = this.glassDots.floor = this.ragdolls.drawnFloor = this.showOpenWorld ? this.drawnFloor : null;
+      const street = this.showOpenWorld ? this.drawnFloor : null;
+      setDrawnStreet(street);
+      this.debris.floor = this.glassDots.floor = this.ragdolls.drawnFloor = street;
       // The bits land on the ground and the cars' tops of the world this frame stepped, the replay's while a clip plays (`landOn`).
       armTops(this.highlights.surfaces ?? this.world.surfaces);
       lapPart(PART.rest);

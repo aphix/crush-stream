@@ -25,7 +25,6 @@ function heardOf(id: number, how: "put down" | "dropped"): Heard[] {
     cityHas: () => false,
     carUnder: () => -1,
     carAt: () => null,
-    floor: () => null,
   });
   if (how === "dropped") things.fly(0, id, HAND, new THREE.Vector3());
   else things.stand(0, id, HAND, TABLE);
