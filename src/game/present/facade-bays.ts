@@ -69,7 +69,7 @@ export function tintedColorVertex(): string {
 
 /** How far behind a house's drawn front face its centre lies (m): the position the open-facade list names, found from a kit instance (the front face's point, turned to face out of it). */
 export const KIT_HOUSE_BACK = drawnHalf(LAYOUT.houseDepth);
-/** `tvWindow`: how strong a TV's light is on the glass of the front room it is on in, whose lamps are down. */
+/** `tvWindow`: how strong a TV's light is on the glass of the front room it is on in, whose lamps are down: of the glass its panes' brightness counts and not its lamplight's color. */
 export const KIT_LOOK = { litShare: WINDOW_LIT_SHARE, seedHash: [0.0791, 0.1137], houseBack: KIT_HOUSE_BACK, tvWindow: 2.2 } as const;
 
 /** A house's seed from where it stands, then its windows light once the shared glow passes it, and only a share of its storeys. */
@@ -116,7 +116,7 @@ function makeKitMaterial(textures: KitTextures): THREE.MeshStandardMaterial {
         .replace("#include <map_fragment>", `#include <map_fragment>\nif (vKitOpen > 0.0 && diffuseColor.a < ${GLASS_ALPHA_BELOW} && facadeCuts(vKitOpen)) discard;`)
         .replace(
           "#include <emissivemap_fragment>",
-          `#include <emissivemap_fragment>\nvec3 kitGlass = totalEmissiveRadiance;\nfloat kitShare = ${facadeShareGlsl(WINDOW_LIT_SHARE.toFixed(2))};\nfloat kitStorey = windowStorey(${FRAGMENT_HEIGHT_GLSL});\nfloat kitRoom = fract(vKitSeed * 7.3 + floor(kitStorey) * ${WINDOW_ROOM.steps[0]});\ntotalEmissiveRadiance *= windowRoom(kitRoom, fract(kitStorey)) * smoothstep(vKitSeed * 0.7, vKitSeed * 0.7 + 0.2, facadeGlow) * step(kitRoom, kitShare) * step(0.0001, kitShare);\nif (vKitTv.g > 0.0 && floor(kitStorey) == 0.0) totalEmissiveRadiance = kitGlass * vKitTv * ${KIT_LOOK.tvWindow.toFixed(1)} * facadeGlow;`,
+          `#include <emissivemap_fragment>\nvec3 kitGlass = totalEmissiveRadiance;\nfloat kitShare = ${facadeShareGlsl(WINDOW_LIT_SHARE.toFixed(2))};\nfloat kitStorey = windowStorey(${FRAGMENT_HEIGHT_GLSL});\nfloat kitRoom = fract(vKitSeed * 7.3 + floor(kitStorey) * ${WINDOW_ROOM.steps[0]});\ntotalEmissiveRadiance *= windowRoom(kitRoom, fract(kitStorey)) * smoothstep(vKitSeed * 0.7, vKitSeed * 0.7 + 0.2, facadeGlow) * step(kitRoom, kitShare) * step(0.0001, kitShare);\nif (vKitTv.g > 0.0 && floor(kitStorey) == 0.0) totalEmissiveRadiance = luminance(kitGlass) * vKitTv * ${KIT_LOOK.tvWindow.toFixed(1)} * facadeGlow;`,
         );
       lightByStreetLamps(shader);
     },
