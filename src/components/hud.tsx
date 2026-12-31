@@ -373,7 +373,7 @@ function PhoneHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
   return (
     <div className="hud-grid pointer-events-none absolute inset-0 text-fg" data-focus={focus || undefined} data-calm={calm || undefined}>
       {/* The cluster is hidden, not unmounted, in a race: the online entry inside stays mounted because the race menus portal it into their own header (`online-slot.ts`). */}
-      <div className={cn("absolute hud-left hud-top max-w-[calc(100%_-_13rem)] flex-wrap items-start gap-2 calm:opacity-35 hud-fade", race === null || state.openworld || inLobby ? "flex" : "hidden")}>
+      <div className={cn("absolute hud-left hud-top max-w-[calc(100%_-_13rem)] flex-wrap items-start gap-2 hud-fade", !inLobby && "calm:opacity-35", race === null || state.openworld || inLobby ? "flex" : "hidden")}>
         <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto")} aria-label="Menu" title="Menu" onClick={() => setHomeOpen(true)}>
           <Menu />
         </Button>

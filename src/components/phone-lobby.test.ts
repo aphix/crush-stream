@@ -40,6 +40,9 @@ function isShown(markup: string, label: string): boolean | null {
   return null;
 }
 
+/** Whether the box round the Menu button goes pale once nothing has changed for a while. */
+const clusterFades = (markup: string): boolean => /<div class="([^"]*)">(?:(?!<div).)*?aria-label="Menu"/s.exec(markup)![1]!.includes("calm:opacity");
+
 describe("given a phone whose player drives round his room's lobby, where there is no race to pause", () => {
   let server: ViteDevServer;
   let hud: (phase: "racing" | null, inRoom: boolean) => string;
@@ -70,9 +73,11 @@ describe("given a phone whose player drives round his room's lobby, where there 
     expect(isShown(markup, "Online session details"), "the room's chip").toBe(true);
     expect(isShown(markup, "Menu"), "Menu").toBe(true);
     expect(isShown(markup, "Reset crash"), "Reset, whose place the chip needs").toBe(false);
+    expect(clusterFades(markup), "it fades as he drives on").toBe(false);
   });
 
   it("when the race is on, then the chip is off the road again: Pause has it", () => {
     expect(isShown(hud("racing", true), "Online session details")).toBe(false);
+    expect(clusterFades(hud("racing", true)), "control: the cluster fades in a race").toBe(true);
   });
 });
