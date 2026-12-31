@@ -28,6 +28,7 @@ import {
   viewAt,
   WalkerView,
 } from "../present/walker-camera.ts";
+import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { smoothstep } from "../present/walker-math.ts";
 
 /** What the on-foot camera works with. */
@@ -167,7 +168,8 @@ export class OnFootCamera {
     const yaw = view.orbitAngle;
     const sight = this.walkerView;
     if (first) {
-      sight.first(torso.x, torso.y, torso.z, yaw, pitch, this.sweep, wallDt);
+      // His eyes are where his head is drawn: on a sidewalk that is higher than his body has it.
+      sight.first(torso.x, torso.y + ragdolls.pickMesh.raised(WALKER_SLOT), torso.z, yaw, pitch, this.sweep, wallDt);
       this.armedShare.step(0, ARMED_TIME, wallDt);
       this.aimShare.step(0, AIM_TIME, wallDt);
     } else {
