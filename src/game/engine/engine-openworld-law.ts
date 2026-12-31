@@ -11,6 +11,7 @@ import type { CitySounds } from "./engine-audio-effects.ts";
 import type { DarkAt } from "../vehicle/street-lamps.ts";
 import type { SeatTable } from "../scenes/seat-table.ts";
 import { CHASE_STEP, RUNG } from "../ai/openworld-crime/chase-ladder.ts";
+import { HOLD } from "../ai/openworld-crime/player-hold.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import type { FootLaw } from "../ai/openworld-crime/foot-law.ts";
@@ -619,6 +620,18 @@ export class OpenWorldLaw {
   /** The pursuit strip's numbers for player `actor` on foot into `out`: see `PlayerLaw.chaseOf`. */
   footChaseOf(out: ChaseHud, actor = this.ports.ownActor()): boolean {
     return this.scene.footChaseOf(out, actor);
+  }
+
+  /** How many seconds of chase player `actor` has behind him (`ChaseLadder.secondsOf`), -1 while nobody is after him or once he is caught. */
+  chasedFor(actor: number): number {
+    const { ladder, players } = this.scene.foot;
+    return players[actor]?.isArrested === false ? ladder.secondsOf(RUNG.player + actor) : -1;
+  }
+
+  /** Whether a cop has hold of player `actor`, or has him in custody. */
+  isHeld(actor: number): boolean {
+    const player = this.scene.foot.players[actor];
+    return player !== undefined && (player.isArrested || player.hold.kind !== HOLD.none);
   }
 
   /** The pursuit strip's numbers for car `carIndex` into `out`: see `PatrolCars.chaseOf`. */

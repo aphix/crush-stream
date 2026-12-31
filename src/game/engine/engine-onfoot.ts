@@ -852,9 +852,9 @@ export class OnFootDirector {
     return this.interact.yieldsTo(car.group.position.x - _torso.x, car.group.position.z - _torso.z, hypot2(_spot.x - _torso.x, _spot.z - _torso.z), this.doorFirst);
   }
 
-  /** Somebody by the name of `name` calls `line` to him. */
-  calledTo(name: string, line: string): void {
-    this.shouts.say(name, line);
+  /** Somebody by the name of `name` calls `line` to him, or cries it near him, and somebody else says `answer` to it. */
+  calledTo(name: string, line: string, answer: FootHud["said"] = null): void {
+    this.shouts.say(name, line, answer);
   }
 
   /** What is called out to him where he is, on foot or in a car. */

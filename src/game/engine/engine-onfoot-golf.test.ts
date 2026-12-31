@@ -114,7 +114,7 @@ describe("given the real engine in the open world, its player up at the driving 
   it("when a golfer's ball meets his head, then the smack is heard", () => {
     onMat();
     const ports = golf()["heads"]!["ports"];
-    expect(heardWhile(() => ports.struck(rig.engine["ownCar"](), 0, 1, 2, 3, 1, 0)).map(({ kind }) => kind).join()).toBe(`${EFFECT.smack}`);
+    expect(heardWhile(() => ports.struck(rig.engine["ownCar"](), 0, 1, 2, 3, 1, 0, false)).map(({ kind }) => kind).join()).toBe(`${EFFECT.smack}`);
   });
 
   it("when he stands at the ball, then the club's head is down by the mat, it goes back as he winds up, and away from the ball he has it on his shoulder", () => {
@@ -198,7 +198,7 @@ describe("given the real engine in the open world, its player up at the driving 
     const heads = golf()["heads"]!;
     rig.engine["openWorld"]["grace"].pass(HEAD_GRACE_SECONDS);
     const aim = new Float64Array(3);
-    expect(heads.find(0, tees[0]!, tees[1]!, tees[2]!, NaN, aim), "control: a golfer sees him").toBe(true);
+    expect(heads.find(0, 0, tees[0]!, tees[1]!, tees[2]!, NaN, aim), "control: a golfer sees him").toBe(true);
     heads.meet(Object.assign(new LookRay(), { eyeX: aim[0]!, eyeY: aim[1]!, eyeZ: aim[2]! - 0.5, dirX: 0, dirY: 0, dirZ: 1 }), 1, 7);
     rig.run(0.3);
     expect(rig.walker().state, "he is on his feet").not.toBe("stand");
