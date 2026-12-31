@@ -47,11 +47,12 @@ import {
 import { childDescent, descentDraws, drawDescent, drawFamilyName, drawFirstName } from "./civilian-descent.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { noteEvent, noteMoment, setInPlaster } from "./civilian-body.ts";
-import { ANIMAL_LINE_MOST, EVENT_CODE, jobTitlesOf, NAME_NONE } from "./civilian-names.ts";
+import { ANIMAL_LINE_MOST, EVENT_CODE, NAME_NONE } from "./civilian-names.ts";
 import { livesOffStory, roleOf, successionOf } from "./civilian-roles.ts";
 import { ageOf, bornDayOf, CityState, isHomeless, isNamed, logHistory, markDirty, residentName, retractResident } from "./civilian-state.ts";
 import { rollCrimeDay } from "./society-crime.ts";
 import { goBackHome, isHeld } from "./society-custody.ts";
+import { titleAbove } from "./club-dj.ts";
 import { adopt, claimBed, foster, grownUpAt, homeFor, isExpecting, isNeededAtHome, isOnWayHome, moveFamily, moveHome } from "./society-family.ts";
 import { fadeBonds, forgetFriend, warmTo } from "./society-friends.ts";
 import { holdFuneral, vacatedHome } from "./society-funerals.ts";
@@ -163,10 +164,10 @@ function rollWork(state: CityState, resident: number, age: number, rolls: { job:
     noteEvent(state, resident, EVENT_CODE.fired, place, tick);
     return;
   }
-  const entry = state.map.places[place]!;
   const title = intAt(state, resident, RESIDENT_INT.jobTitle);
-  if (rolls.work < FIRE_CHANCE + PROMOTION_CHANCE && title + 1 < jobTitlesOf(entry.kind, entry.sector).length) {
-    setWork(state, resident, place, title + 1);
+  const above = titleAbove(state, place, title);
+  if (rolls.work < FIRE_CHANCE + PROMOTION_CHANCE && above > title) {
+    setWork(state, resident, place, above);
     noteEvent(state, resident, EVENT_CODE.promoted, place, tick);
   }
 }

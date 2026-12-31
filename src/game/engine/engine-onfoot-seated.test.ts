@@ -193,15 +193,20 @@ describe("given him in a booth of The Pit", () => {
     const she = sheSitsOn(across);
     expect(prompt(), "control: E was hers").toBe(talkTo(she));
     rig.run(FRAME);
-    // From now on nobody in the room is one to talk to: she has gone, and no guest of the night comes by.
-    const nobody = vi.spyOn(interact() as unknown as { wouldTalk: () => boolean }, "wouldTalk").mockReturnValue(false);
+    // She has gone, and no guest of the night comes by: after every step of the city the room is empty.
+    const crowd = city();
+    const step = crowd.step.bind(crowd);
+    const empty = vi.spyOn(crowd, "step").mockImplementation((...args) => {
+      step(...args);
+      crowd.poses.shown.fill(0);
+    });
     rig.press("KeyE");
     rig.run(0.2);
     expect(interact().figure()?.activity, "just after she went").toBe(ACTIVITY.sit);
     rig.run(0.5);
     rig.press("KeyE");
     rig.run(UP_S);
-    nobody.mockRestore();
+    empty.mockRestore();
     expect(interact().busy, "a moment later: still in his seat").toBe(false);
   });
 

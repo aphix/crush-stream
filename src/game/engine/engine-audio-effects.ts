@@ -1,4 +1,5 @@
 import type * as THREE from "three";
+import { hypot3 } from "../kernel/physics-core.js";
 import { EFFECT } from "../present/effect-synth.ts";
 import { POOF_LOG } from "../present/engine-fx.ts";
 import { BODY_HIT_FLOATS, BODY_HIT_LOG } from "../present/ragdoll-step.ts";
@@ -18,6 +19,17 @@ export interface EffectSink {
   hit(e: HitEvent): void;
   scrape(e: ScrapeEvent): void;
 }
+
+/** The calls by which what happens in the city is heard. */
+export type CitySounds = Pick<AudioEffects, "cityEffect" | "cityHit" | "cityLanding">;
+
+/** What hears the city. */
+type CityEar = {
+  /** The camera's `matrixWorld.elements` (its place at 12 to 14), null while the city is not heard: sound is off, or a clip plays. */
+  eye(): ArrayLike<number> | null;
+  /** Whether a building stands between two points. */
+  wallBetween(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean;
+};
 
 /** A flying or sliding body of a car: a torn part or a popped wheel. */
 type EffectBody = { object: { matrixWorld: THREE.Matrix4 }; velocity: THREE.Vector3; shape: { airborne: boolean; asleep: boolean } };
@@ -101,7 +113,16 @@ const WATER_MPS = 15;
 /** What the feed reads of the marks' wheel slots (`SkidMarks.wheels`): a bare hub's scrape, where it is and how it slides. */
 type HubWheels = Pick<SkidMarks["wheels"], "scrape" | "surface" | "px" | "py" | "pz" | "vx" | "vz">;
 
+/** What sounds at a wall is heard from this far (m) before it: not from behind that wall. */
+const OFF_THE_WALL = 0.3;
+/** Ground that something small lands in without a sound of its own: a hit of rubber at this speed (m/s) at full strength. */
+const SOFT: Partial<Record<SoundMat, true>> = { grass: true, dirt: true, sand: true, mud: true, gravel: true };
+const SOFT_LANDING = 3.75;
+
 const _hit: HitEvent = { impulse: 0, x: 0, y: 0, z: 0, a: "fibreglass", b: "asphalt" };
+/** The city's own events: only they know of walls. */
+const _cityFx: EffectEvent = { kind: 0, strength: 0, x: 0, y: 0, z: 0, seed: 0, behindWall: false };
+const _cityHit: HitEvent = { impulse: 0, x: 0, y: 0, z: 0, a: "steel", b: "steel", behindWall: false };
 /** The effect and scrape being handed to the sink: reused, so no double is boxed to cross each call. */
 const _fx: EffectEvent = { kind: 0, strength: 0, x: 0, y: 0, z: 0, seed: 0 };
 const _scrape: ScrapeEvent = { id: 0, speed: 0, force: 0, x: 0, y: 0, z: 0, a: "steel", b: "steel" };
@@ -127,6 +148,7 @@ function surfaceUnder(p: { x: number; y: number; z: number }): SoundMat {
  */
 export class AudioEffects {
   private readonly sink: EffectSink;
+  private readonly city: CityEar | null;
   private t = 0;
   private readonly primed = new Uint8Array(MAX_CARS);
   private readonly at = new Float64Array(MAX_CARS * 3);
@@ -153,8 +175,49 @@ export class AudioEffects {
   private sparkAt = -Infinity;
   private readonly seedState = Int32Array.of(1);
 
-  constructor(sink: EffectSink) {
+  /** `city`: null where there is none to hear. */
+  constructor(sink: EffectSink, city: CityEar | null = null) {
     this.sink = sink;
+    this.city = city;
+  }
+
+  /** The one way for something that happens in the city to be heard, called at its moment: one-shot `kind` (`EFFECT`) at `strength` 0-1 at (x, y, z). */
+  cityEffect(kind: number, strength: number, x: number, y: number, z: number): void {
+    if (!this.placeInCity(_cityFx, x, y, z)) return;
+    _cityFx.kind = kind;
+    _cityFx.strength = strength;
+    _cityFx.seed = this.next();
+    this.sink.effect(_cityFx);
+  }
+
+  /** As `cityEffect`, for `a` that meets `b` at `speed` m/s, as a car's hit of that speed sounds: what weighs little is given less. */
+  cityHit(a: SoundMat, b: SoundMat, speed: number, x: number, y: number, z: number): void {
+    if (!this.placeInCity(_cityHit, x, y, z)) return;
+    _cityHit.a = a;
+    _cityHit.b = b;
+    _cityHit.impulse = speed;
+    this.sink.hit(_cityHit);
+  }
+
+  /** Something small comes down on `surface`: as one-shot `kind` where that is hard, else as the ground gives. */
+  cityLanding(kind: number, strength: number, surface: SoundMat, x: number, y: number, z: number): void {
+    if (SOFT[surface] === true) this.cityHit("rubber", surface, strength * SOFT_LANDING, x, y, z);
+    else this.cityEffect(kind, strength, x, y, z);
+  }
+
+  /** Puts `event` at (x, y, z), behind a wall or not; false while the city is not heard. */
+  private placeInCity(event: EffectEvent | HitEvent, x: number, y: number, z: number): boolean {
+    const eye = this.city?.eye();
+    if (!eye) return false;
+    event.x = x;
+    event.y = y;
+    event.z = z;
+    const dx = x - eye[12]!;
+    const dy = y - eye[13]!;
+    const dz = z - eye[14]!;
+    const share = 1 - Math.min(1, OFF_THE_WALL / Math.max(hypot3(dx, dy, dz), OFF_THE_WALL));
+    event.behindWall = this.city!.wallBetween(eye[12]!, eye[13]!, eye[14]!, eye[12]! + share * dx, eye[13]! + share * dy, eye[14]! + share * dz);
+    return true;
   }
 
   /** Forgets what each car looked like last frame, and the showers and hits logged since: audio is off, or the scene changed. */
@@ -195,17 +258,6 @@ export class AudioEffects {
       if (_wheelDt[0]! > 0) this.hearWheels(i, car);
     }
     this.hearHubs(cars, wheels);
-  }
-
-  /** A golf ball meets a head at (x, y, z). */
-  smack(x: number, y: number, z: number): void {
-    _fx.kind = EFFECT.snap;
-    _fx.strength = 1;
-    _fx.x = x;
-    _fx.y = y;
-    _fx.z = z;
-    _fx.seed = this.next();
-    this.sink.effect(_fx);
   }
 
   /** Each spout of `spouts` (`WaterSpray.spouts`) that runs hisses at its foot this frame, by its flow; one no longer heard here fades out. */
