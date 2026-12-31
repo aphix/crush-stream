@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SUBJECT_MODE } from "./case-table.ts";
-import { CHASE_STEP, RUNG } from "./chase-ladder.ts";
+import { CHASE_STEP, RUNG, WHY } from "./chase-ladder.ts";
 import { CAR_COP, CAR_LOST_DISTANCE, DRIVER_CHASE_SECONDS, STOLEN_TOLD_SECONDS } from "./crime-constants.ts";
 import { bustedResidents, type Harness, harness, type HarnessOptions, runFor, runUntil } from "./crime-fixture.test-util.ts";
 import { WILL } from "./suspect-will.ts";
@@ -41,7 +41,7 @@ describe("given a resident the police have boxed in at the wheel", () => {
   // mutation: sed -i 's/^    if (will === WILL.runs) this.law.driverRuns(caseIndex);//' src/game/ai/openworld-crime/crime-scene.ts
   it("when she is one to run, then she is out and away on foot, with the chase on the step it had come to", () => {
     const { run, car } = redLight(DRIVER, WILL.runs);
-    run.scene.chases.noteDeed(car, 20);
+    run.scene.chases.noteDeed(car, 20, WHY.ranOver);
     runUntil(run, 60, () => run.driversOut.length > 0);
     const { table, ladder } = run.scene.foot;
     const slot = table.subjectOf[DRIVER]!;

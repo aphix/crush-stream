@@ -630,6 +630,7 @@ export class CrashEngine extends EngineGarage {
       racing: () => this.race.active,
       companyLine: (car) => this.openWorld.companyLine(car, this.isThreat(this.ownCar())),
       canBreakOut: () => this.openWorld.canBreakOut(),
+      arrestedFor: () => this.openWorld.arrestedFor(),
       blackOut: () => this.blackout.request(true),
       isRoomBuilt: (x, z) => this.openWorld.isRoomBuilt(x, z),
       breakOut: () => (this.net.client ? this.desk.askBreakOut() : this.openWorld.breakOut(this.ownCar())),

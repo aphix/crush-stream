@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { CHASE_STEP, WHY } from "../ai/openworld-crime/chase-ladder.ts";
 import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
 import { FRAME_SECONDS } from "../ai/civilians/civilian-crowd.test-util.ts";
 import { BODY_GAP } from "../ai/civilians/civilian-crowd-constants.ts";
-import { EVENT_KIND, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { actorOfChase, CHASE_STEP_STRIDE, chaseSubject, EVENT_KIND, EVENT_TRIPLE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { FakeField } from "../ai/openworld-traffic/traffic-world.test-util.ts";
@@ -18,6 +19,7 @@ import { blankStrike, stood } from "../scenes/figure-strike.ts";
 import { CrowdGaze } from "../present/civilian-gaze.ts";
 import { MEDICS } from "./engine-openworld-medics.ts";
 import { EFFECT } from "../present/effect-synth.ts";
+import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 
 const map = buildFixtureMap();
 
@@ -331,6 +333,14 @@ describe("given the player on foot in the open world", () => {
     const shown = director.bustOf(0);
     expect(shown?.cops, "the strip shows the cops after him").toBeGreaterThanOrEqual(1);
     expect(shown?.hold, "no hold yet").toBe(0);
+    expect(shown?.why, "and what for").toBe(WHY.shoved);
+  });
+
+  it("when he sits down beside a cop who takes him for a threat, then the strip gives that as the reason", () => {
+    const { director } = playerWithCop();
+    director.carCrime(0, 0, SEAT_DRIVER + 1);
+    director.step(FRAME_SECONDS);
+    expect(director.bustOf(0)?.why).toBe(WHY.inCopCar);
   });
 
   it("when a cop holds him the whole hold, then the engine's ports hear the arrest, his cop leading him, and where he is set down", () => {
@@ -401,4 +411,35 @@ describe("given the host's own player on foot beside a cop while the crowd is st
       expect(bustsWhileMoving(testCase.pace, testCase.slices), "busts the engine heard").toBe(testCase.expectedBusts);
     });
   }
+});
+
+describe("given a city another host's police were after three players in, and a law made over it anew", () => {
+  it("when it goes on, then the log says once that each chase is over that nobody has ended, after the old host's last word of it", () => {
+    const [CHASED, LET_GO, CHASED_AHEAD] = [1, 2, 3];
+    const { director } = directorWith({ law: idleLawPorts() });
+    director.step(FRAME_SECONDS);
+    const crowd = director["crowd"]!;
+    const said = (actor: number, step: number, seconds = crowd.crowdSeconds): boolean => crowd.raiseEvent(EVENT_KIND.chaseStep, chaseSubject(actor, step, WHY.fired), seconds);
+    said(CHASED, CHASE_STEP.backup);
+    said(LET_GO, CHASE_STEP.backup);
+    said(LET_GO, CHASE_STEP.none);
+    // His clock was behind the host's when the host left.
+    said(CHASED_AHEAD, CHASE_STEP.backup, crowd.crowdSeconds + 1);
+    const words = (actor: number): { step: number; seconds: number }[] => {
+      const log = crowd.eventLog();
+      const heard: { step: number; seconds: number }[] = [];
+      for (let at = 0; at < log.length; at += EVENT_TRIPLE) if (log[at] === EVENT_KIND.chaseStep && actorOfChase(log[at + 1]!) === actor) heard.push({ step: log[at + 1]! % CHASE_STEP_STRIDE, seconds: log[at + 2]! });
+      return heard;
+    };
+    director["law"]!.dispose();
+    director["law"] = director["makeLaw"](map, crowd, 1, director["gaze"]!);
+    for (let step = 0; step < 2 / FRAME_SECONDS; step++) director.step(FRAME_SECONDS);
+    for (const actor of [CHASED, LET_GO, CHASED_AHEAD]) {
+      const [first, last, ...more] = words(actor);
+      expect(first?.step, `player ${actor}: control, the old host's word`).toBe(CHASE_STEP.backup);
+      expect(last?.step, `player ${actor}: over`).toBe(CHASE_STEP.none);
+      expect(more, `player ${actor}: said once`).toHaveLength(0);
+      if (actor !== LET_GO) expect(last!.seconds, `player ${actor}: after it`).toBeGreaterThan(first!.seconds);
+    }
+  });
 });

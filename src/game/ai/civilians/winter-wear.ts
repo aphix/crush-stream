@@ -16,6 +16,24 @@ export const OUTING_WEAR = WINTER_WEAR | MARK.mourning | WEAR.funeral;
 /** Every bit of the marks that says what a person has on: when one of them changes, she is dressed anew. */
 export const CLOTHES_MARKS = OUTING_WEAR | HOUSE_CLOTHES | WEAR.crew;
 
+/** `CityState.worn` of somebody: which of `OUTING_WEAR` she has on, and whether she may be in view, so that she keeps it on. */
+const WORN = [WINTER_WEAR, MARK.mourning, WEAR.funeral] as const;
+export const WORN_IN_VIEW = 1 << WORN.length;
+export const WORN_MOST = 2 * WORN_IN_VIEW - 1;
+
+export function wornOf(marks: number, inView: boolean): number {
+  let worn = inView ? WORN_IN_VIEW : 0;
+  for (let at = 0; at < WORN.length; at++) if ((marks & WORN[at]!) !== 0) worn |= 1 << at;
+  return worn;
+}
+
+/** The bits of `OUTING_WEAR` that `worn` stands for. */
+export function marksOfWorn(worn: number): number {
+  let marks = 0;
+  for (let at = 0; at < WORN.length; at++) if ((worn & (1 << at)) !== 0) marks |= WORN[at]!;
+  return marks;
+}
+
 /** Whoever sets out dresses for this many game hours: the longest anybody was seen on the go without once being out of sight, where alone she changes, is 47. */
 const OUTING_HOURS = 48;
 /** Under more snow than this nobody sets out in summer clothes, however mild it has grown. */
@@ -69,7 +87,7 @@ export function dressesForCold(state: CityState, tick: number): boolean {
 
 /**
  * The bits of `OUTING_WEAR` that say what `resident` has on at `tick`: what the weather, her mourning and the day's funeral asked for when she last set out, so she never changes on the way.
- * From the city's rows, seed and clock alone, so every machine has her in the same clothes.
+ * From the city's rows, seed and clock alone, so every machine has her in the same clothes; who joins hears what those in view have on (`CityState.worn`), which the rows no longer tell of all of them.
  */
 export function outingWear(state: CityState, resident: number, tick: number): number {
   const setOut = setOutTick(state, resident, tick);
