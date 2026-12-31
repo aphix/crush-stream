@@ -93,7 +93,7 @@ function readKept(state: CityState, place: number, lead: number): void {
   for (let resident = 0; resident < state.capacity; resident++) {
     const row = resident * RESIDENT_INT_STRIDE;
     const hers = state.ints[row + RESIDENT_INT.groupLead]!;
-    if (hers === NO_PLACE || hers === lead || state.ints[row + RESIDENT_INT.groupPlace] !== place || state.ints[row + RESIDENT_INT.place] === place) continue;
+    if (hers === NO_PLACE || hers === lead || state.ints[row + RESIDENT_INT.alive] === 0 || state.ints[row + RESIDENT_INT.groupPlace] !== place || state.ints[row + RESIDENT_INT.place] === place) continue;
     for (let seat = 0; seat < seatCount[place]!; seat++) {
       const owner = state.seatOwner[seatBase[place]! + seat]!;
       const table = tableBefore(state, place, seat);

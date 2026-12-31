@@ -152,6 +152,25 @@ describe("given the bars of the city's map and people who come into them", () =>
     expect(isTogether(state, KELLYS, A, C) || isTogether(state, KELLYS, B, C), "the last to come sits with them").toBe(true);
   });
 
+  it("when two friends sit at a table for four and the bar fills up, then their free seats go last of all, but as any others when the friend they waited for has died", () => {
+    const { seats, counter } = map.places[KELLYS]!;
+    for (const alive of [1, 0]) {
+      const state = city();
+      for (const friend of [A, B, C]) setOut(state, friend, KELLYS, A);
+      state.ints[C * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] = 1;
+      state.ints[C * RESIDENT_INT_STRIDE + RESIDENT_INT.place] = 0;
+      for (const friend of [A, B]) comesIn(state, friend, KELLYS, A);
+      state.ints[C * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] = alive;
+      const theirs = intAt(state, A, RESIDENT_INT.seat);
+      const free = Array.from({ length: state.venues.seatCount[KELLYS]! }, (_, seat) => seat).filter((seat) => seats![seat * SEAT_STRIDE + 3]! <= counter![3]! && state.seatOwner[state.venues.seatBase[KELLYS]! + seat] === NO_PLACE);
+      const atTheirs = free.filter((seat) => isOneTable(state, KELLYS, theirs, seat));
+      expect(atTheirs.length, "control: free seats at their table").toBeGreaterThan(0);
+      const taken = free.slice(atTheirs.length).map((_, one) => comesIn(state, one, KELLYS, NO_PLACE));
+      expect(taken, "control: each has a seat").not.toContain(NO_SEAT);
+      expect(taken.some((seat) => atTheirs.includes(seat)), alive === 1 ? "at the table kept for her" : "at the table of the two").toBe(alive === 0);
+    }
+  });
+
   it("when people come in one by one, then no two of them share a table while there is a seat elsewhere", () => {
     const state = city();
     const first = comesIn(state, STRANGER, KELLYS, NO_PLACE);
