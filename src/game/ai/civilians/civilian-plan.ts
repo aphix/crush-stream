@@ -67,6 +67,7 @@ import { paceWith } from "./society-children.ts";
 import { diesOfWounds } from "./society-day.ts";
 import { hasHadEnough, noteStayAway, staysAway, walkOut } from "./society-work.ts";
 import { crimeKindOf } from "./society-crime.ts";
+import { firstClerkSpot } from "./society-decks.ts";
 import { bedTickOf, homeByTick, keepsLateHours, wakeTickOf } from "./society-awake.ts";
 import { funeralLeaveTick, isFuneralDay } from "./society-funerals.ts";
 import { fetchLeaveTick, schoolLeaveTick } from "./society-school.ts";
@@ -324,7 +325,7 @@ export function takeSeat(state: CityState, resident: number, place: number, purp
   const dwellMinutes = (state.ints[base + RESIDENT_INT.nextDecisionTick]! - state.ints[base + RESIDENT_INT.arriveTick]!) / TICKS_PER_GAME_MINUTE;
   if (state.ints[base + RESIDENT_INT.species] !== SPECIES.person) return;
   if (state.ints[base + RESIDENT_INT.work] === place) {
-    if (state.venues.clerkCount[place]! > 0) claimStand(state, resident, place, true);
+    if (state.venues.clerkCount[place]! > 0) claimStand(state, resident, place, true, firstClerkSpot(state, resident, place));
     return;
   }
   if (dwellMinutes < SEAT_MIN_DWELL_MINUTES) return;

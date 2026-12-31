@@ -248,6 +248,8 @@ export const ACTIVITIES = {
   // Before the TV at home
   watch: { about: "on the sofa before the TV", words: "watching TV", clip: 0, launch: [`${READ}readOnSofa`] },
   play: { about: "on the sofa with a video game on", words: "playing a video game", clip: 0, launch: [`${READ}readOnSofa`] },
+  // At the club
+  mix: { about: "playing the club's music at its decks", words: "playing the music", clip: 0, launch: [`${READ}readRoom`] },
   // Catch
   throwBall: { about: "throwing a ball to somebody", words: "throwing the ball", clip: 0.9, launch: CATCH },
   catchBall: { about: "catching a ball", words: "catching the ball", clip: 0.9, launch: CATCH },

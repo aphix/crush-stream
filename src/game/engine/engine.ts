@@ -96,6 +96,7 @@ import { RadioCaption } from "./engine-openworld-radio.ts";
 import { OpenWorldActs } from "./engine-openworld-acts.ts";
 import type { ActorPlace } from "./engine-openworld-law.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
+import type { CarRadios } from "./engine-openworld-radios.ts";
 import { OpenWorldSeats } from "./engine-openworld-seats.ts";
 import type { CityWheel } from "./engine-openworld-takeover.ts";
 import { gunAt } from "./engine-onfoot-arms.ts";
@@ -1347,8 +1348,10 @@ export class CrashEngine extends EngineGarage {
         };
       },
       makeInteriors: (map) => {
-        makeScreens(this.deviceClass !== "desktop");
-        const interiors = new InteriorSet(map, this.deviceClass === "desktop" ? ROOF_WORKS_REACH.desktop : ROOF_WORKS_REACH.phone);
+        const isDesktop = this.deviceClass === "desktop";
+        makeScreens(!isDesktop);
+        const show = { full: isDesktop, still: this.clock.reduceMotion, swell: (dt: number) => this.audio.worldSwell(dt) };
+        const interiors = new InteriorSet(map, isDesktop ? ROOF_WORKS_REACH.desktop : ROOF_WORKS_REACH.phone, show);
         this.scene.add(interiors.group);
         this.queueWarm();
         interiors.onSolids((boxes) => this.ragdolls.setFixedBoxes(boxes));
@@ -1568,6 +1571,10 @@ export class CrashEngine extends EngineGarage {
 
   protected override isBlind(): boolean {
     return this.onFoot.isBlind;
+  }
+
+  protected override get carRadio(): CarRadios | null {
+    return this.showOpenWorld && this.audioOn && this.musicVolume > 0 ? this.openWorld.radios : null;
   }
 
   protected override gameMinuteText(): number | null {
@@ -2673,7 +2680,7 @@ export class CrashEngine extends EngineGarage {
       this.audioEffects.moved[0] = this.highlights.playing || this.net.client ? -1 : this.pace.stepped;
       this.audioEffects.frame(wallDt, simRate, heardCars, this.cine.marks.wheels, this.sparks, this.ragdolls);
       if (simRate > 0 && this.race.active && this.race.hydrants?.active && this.race.hydrants.spray.mesh.visible) this.audioEffects.hearWater(this.race.hydrants.spray.spouts);
-      this.audio.frame(wallDt, heardCars, heard, this.clock.timeScale * this.cine.timeWarp, this.playing && !held, this.ambientScene(), this.cabinEye && !this.highlights.playing, this.cine.marks.describes(heardCars), simRate);
+      this.audio.frame(wallDt, heardCars, heard, this.clock.timeScale * this.cine.timeWarp, this.playing && !held, this.ambientScene(wallDt), this.cabinEye && !this.highlights.playing, this.cine.marks.describes(heardCars), simRate);
     } else {
       this.audioFeed.clear();
       this.audioEffects.clear(this.sparks, this.ragdolls);
@@ -2885,11 +2892,12 @@ export class CrashEngine extends EngineGarage {
   private uiCues!: UiCues;
 
   /** What the ambient bed is told each frame: where the player is, the hour, and whether he is under a roof (the wind comes from the camera's own motion, `GameAudio.frame`). */
-  private ambientScene(): AmbientScene {
+  private ambientScene(wallDt: number): AmbientScene {
     const s = this.ambientNow;
     const followed = this.followedCar();
     s.indoors = false;
     s.party = this.showOpenWorld ? this.openWorld.partyMusic() : 0;
+    s.song = this.showOpenWorld ? this.openWorld.worldSong(wallDt, this.desk.myCar()) : null;
     s.iceCream = this.showOpenWorld ? this.openWorld.iceCreamTruck() : null;
     s.rain = this.weatherArt.rain;
     s.sheltered = this.weatherArt.sheltered;

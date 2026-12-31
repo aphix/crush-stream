@@ -35,6 +35,9 @@ export const SEAT_KEYS = {
 /** The capture tool's key, in every mode: no browser and nothing in the game uses it. */
 export const LAST_TEN_KEY = "F8";
 
+/** The radio's keys (`KeyboardEvent.code`s) in a car of the open world whose owner had it on: the next song, and off or on again. */
+export const RADIO_KEYS = { next: "KeyN", toggle: "Comma" } as const;
+
 /** The hook's keys (`KeyboardEvent.code`s), the same on foot and at the wheel: call off the first end he holds, retract (held) and cut every cable; fire is the weapon's fire. No scene key may be one of them (`engine-keys.test.ts`). */
 export const TETHER_KEYS = {
   letGo: "KeyG",

@@ -560,6 +560,22 @@
     }
   },
   {
+    "name": "activity_mix",
+    "description": "playing the club's music at its decks. Read by ai/civilians/society-activity.ts#readRoom.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_mourn",
     "description": "standing with bowed head. Read by ai/civilians/society-activity.ts#readGraveside.",
     "parameters": {

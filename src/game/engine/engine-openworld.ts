@@ -108,6 +108,9 @@ import { GolfHeads, type HeadPorts } from "./openworld-golf-heads.ts";
 import { PUTT_FASTEST } from "./mini-golf.ts";
 import { TEES } from "../world/openworld/roof-range.ts";
 import { OpenWorldMinds } from "./engine-openworld-minds.ts";
+import { PlaceMusic } from "./engine-openworld-music.ts";
+import { CarRadios } from "./engine-openworld-radios.ts";
+import type { WorldSong } from "../present/world-music.ts";
 import { cityMoment, type CityMoment } from "./engine-moments.ts";
 import { OpenWorldWeather } from "./engine-openworld-weather.ts";
 import type { Stroke, Weather, WeatherChoice } from "../world/openworld/weather.ts";
@@ -246,8 +249,9 @@ type WorkLamp = { readonly isLit: boolean; readonly x: number; readonly y: numbe
 
 /** What people's feeds leave on homes and in streets, drawn: `update` once a frame with the crowd's rows and tick. */
 type FeedSigns = {
-  /** How near the eye is to a party's music (0-1). */
+  /** How near the eye is to a party's music (0-1), and to the club's. */
   readonly music: number;
+  readonly clubMusic: number;
   /** The lamp on the pirate radio's mast: lit while it is on the air and near enough to be drawn. */
   readonly workLamp: WorkLamp;
   update(state: CityState, tick: number, eyeX: number, eyeZ: number, channels: ArrayLike<number> | null): void;
@@ -285,7 +289,7 @@ const FIST_HEIGHT = 1.3;
 const FORE = "Fore! ... That was the wind, I swear!";
 
 /** Who opens the interiors' doors: the drawn crowd and the player's walker, null where there is none. */
-type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; unlit?: Uint8Array | null; channels?: Uint8Array | null; cells?: Uint8Array | null; high?: boolean; seconds?: number; pinned?: { count: number; x: Float32Array; z: Float32Array } };
+type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; unlit?: Uint8Array | null; channels?: Uint8Array | null; cells?: Uint8Array | null; high?: boolean; seconds?: number; club?: { played: boolean; eyeY: number }; pinned?: { count: number; x: Float32Array; z: Float32Array } };
 
 /** The streamed interiors of the map's places: `update` once a frame with the eye and the sight field, `dispose` when the course is left. */
 type InteriorArt = {
@@ -460,6 +464,9 @@ export class OpenWorldDirector {
   private headstones: HeadstoneSolids | null = null;
   private signs: PlaceSigns | null = null;
   private feedSigns: FeedSigns | null = null;
+  private music: PlaceMusic | null = null;
+  /** The radios of the city's cars. */
+  readonly radios = new CarRadios({ cars: () => this.ports.cars(), personOf: (car) => this.people.personOf(car), isDriven: (car) => this.people.occupantAt(car, SEAT_DRIVER) >= 0 });
   private facades: FacadeArt | null = null;
   private law: OpenWorldLaw | null = null;
   /** The crew that mends the street, on the machine that has the city; null on a guest. */
@@ -649,9 +656,11 @@ export class OpenWorldDirector {
   private readonly foot: FootBody = { x: 0, z: 0, velocityX: 0, velocityZ: 0 };
   /** The player on foot as the car panel asks (its own scratch): on foot the seat still follows his car, but the eye is his, not the car's. */
   private readonly lookFoot: FootBody = { x: 0, z: 0, velocityX: 0, velocityZ: 0 };
+  private readonly earFoot: FootBody = { x: 0, z: 0, velocityX: 0, velocityZ: 0 };
   /** The spots of the bodies the hook holds, for the interiors to keep their floors (`OpenWorldBodies.hookedSpots`). */
   private readonly pinned = { count: 0, x: new Float32Array(BODY_COUNT.desktop), z: new Float32Array(BODY_COUNT.desktop) };
-  private readonly openers: DoorOpeners = { poses: null, walker: null, others: [], closed: null, pinned: this.pinned };
+  private readonly clubNow = { played: false, eyeY: 0 };
+  private readonly openers: DoorOpeners = { poses: null, walker: null, others: [], closed: null, club: this.clubNow, pinned: this.pinned };
   /** The map's places shut now (a wreck, or outside their hours), refilled each frame from the crowd's state for the interiors. */
   private closedPlaces: Uint8Array | null = null;
   /** What is on in every home. */
@@ -709,6 +718,7 @@ export class OpenWorldDirector {
     this.stop();
     this.dropFacades();
     this.map = map;
+    this.music = new PlaceMusic(map);
     this.station = stationCells(map);
   }
 
@@ -1532,6 +1542,8 @@ export class OpenWorldDirector {
       this.openers.poses = this.crowd?.poses ?? null;
       this.openers.seconds = this.crowd?.crowdSeconds ?? 0;
       this.openers.closed = this.crowd === null ? null : this.closedPlaces;
+      this.clubNow.eyeY = this.ray.eyeY;
+      this.clubNow.played = this.crowd !== null && this.music?.isPlaying(this.crowd.state, this.crowd.crowdSeconds) === true;
       this.openers.channels = this.crowd === null ? null : this.tvs?.channels;
       this.openers.unlit = this.crowd === null ? null : this.unlitPlaces;
       const afoot = this.ports.foot(this.foot);
@@ -2343,7 +2355,21 @@ export class OpenWorldDirector {
 
   /** How loud a party's or the club's music is where the player is (0-1), for the background sound. */
   partyMusic(): number {
-    return this.feedSigns?.music ?? 0;
+    if (this.feedSigns === null || this.crowd === null) return 0;
+    const { music, clubMusic } = this.feedSigns;
+    return clubMusic > music && this.music?.isPlaying(this.crowd.state, this.crowd.crowdSeconds) === true ? clubMusic : music;
+  }
+
+  /** The music of the world the player hears, `dt` s after it was last asked, in car `myCar` (-1: none): that car's radio, else a place's, else on foot the radio of a car beside him; null where there is none. */
+  worldSong(dt: number, myCar: number): WorldSong | null {
+    if (this.crowd === null || this.music === null) return null;
+    const { state, crowdSeconds } = this.crowd;
+    const { eyeX, eyeY, eyeZ } = this.ray;
+    this.radios.frame(state.seed, crowdSeconds, myCar, eyeX, eyeZ);
+    const place = this.music.hear(state, crowdSeconds, eyeX, eyeY, eyeZ, dt);
+    const isAfoot = myCar < 0 && this.ports.foot(this.earFoot);
+    const beside = isAfoot && place === null ? this.radios.hearBeside(this.earFoot.x, this.earFoot.z, dt) : null;
+    return this.radios.hearInside() ?? place ?? beside;
   }
 
   /** The pirate radio's lamp while it is lit, else null. */
