@@ -1704,7 +1704,7 @@ export class CrashEngine extends EngineGarage {
         this.ragdolls.setCourse(track, placed, art.props, arm);
         art.props?.pressInto(this.cine.marks.props);
         this.drawnFloor = track.id === OPENWORLD_ID ? new DrawnFloor(art.sceneryPlaced, openWorldGeometry(LAYOUT)) : null;
-        if (art.props) art.props.floor = this.drawnFloor;
+        art.props?.standOn(this.drawnFloor);
         return art;
       },
       retireArt: (art) => {
