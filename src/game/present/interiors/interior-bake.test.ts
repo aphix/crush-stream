@@ -33,7 +33,7 @@ function litOneByOne(room: RoomLight, pieces: readonly Piece[], furniture: boole
 describe("given one room of each kind, its envelope and its furnishing lit one after the other by one baker", () => {
   const baker = new RoomBaker();
   it.each(ROOMS)(`when %s is lit ${STEP} corners at a time, then its light is bit for bit what lighting each corner by itself gives`, (key) => {
-    const plan = planInterior(map.places.find((place) => place.interior !== undefined && place.doorNode >= 0 && planKey(place) === key)!);
+    const plan = planInterior(map.places.find((place) => place.interior !== undefined && place.doorNode >= 0 && planKey(place).startsWith(key))!);
     const room = lightingOf(plan);
     for (const part of ["shell", "detail"] as const) {
       const { solid } = part === "shell" ? buildShell(plan) : buildDetail(plan);
