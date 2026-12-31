@@ -109,6 +109,8 @@ const INTERACT_BUTTON = 1 << PAD_BUTTON.west;
 const JUMP_BUTTON = 1 << PAD_BUTTON.rb;
 /** The pad's let go: B (Circle). */
 const LET_GO_BUTTON = 1 << PAD_BUTTON.east;
+/** The pad's dance: R3, which a finger's jump raises too. */
+const DANCE_BUTTON = 1 << PAD_BUTTON.r3;
 const SWALLOWED_BUTTONS = VIEW_BUTTON | LET_GO_BUTTON | (1 << PAD_BUTTON.lb) | (1 << PAD_BUTTON.rb) | RESET_BUTTON;
 const TOUCH_ACT_BUTTON = 1 << FOOT_TOUCH.act;
 const TOUCH_VIEW_BUTTON = 1 << FOOT_TOUCH.view;
@@ -600,6 +602,10 @@ export class OnFootDirector {
       this.interact.press();
       return true;
     }
+    if (this.armed() && e.code === SEAT_KEYS.dance) {
+      this.interact.dance();
+      return true;
+    }
     if (this.armed() && e.code === TETHER_KEYS.letGo) {
       this.hands.letGo();
       return true;
@@ -660,6 +666,7 @@ export class OnFootDirector {
     // A finger's button is named for the thing: the door has its own.
     if (interacts && (byPad & INTERACT_BUTTON) !== 0 && this.usesDoor()) this.press();
     else if (interacts) this.interact.press();
+    if (this.armed() && (byPad & DANCE_BUTTON) !== 0) this.interact.dance();
     const letsGo = this.armed() && this.lettingGo(pressed, touched) && this.hands.letGo();
     if (this.flow.active && ((byPad & VIEW_BUTTON) | (byTouch & TOUCH_VIEW_BUTTON)) !== 0) this.cycleView();
     // The touch strip's Pause in a race raises the pad's View: it still pauses.

@@ -44,7 +44,7 @@ export function footKeys(pad: PadFamily | null, prompt: string | null, arms: { s
     : ["W/A/S/D walk", "Shift run", "Space jump, vault, climb", "drag look", "; mouse look", "V camera", arms === null ? "Enter get in at your car's driver door" : "E or F get in a car"];
   const marked = WEAPON_KEYS_HINT.map((hint, slot) => (thing === null && slot === arms?.slot ? `▸${hint}` : hint)).map((hint) => (hint === "▸0 Hook" ? `▸0 Hook ${cables}/6` : hint));
   const hands = (fire: string, aim: string, letGo: string): string[] => (thing === null ? [`${aim} aim`, `${fire} fire`, `${letGo} let go`] : thingHints(thing, { fire, aim, letGo }).map((hint) => hint.join(" ")));
-  const weapons = arms === null ? [] : names ? [`hold ${names.lb} weapon wheel`, `tap ${names.lb} arm / put away`, ...hands(names.rt, names.lt, padButtonName(pad!, PAD_BUTTON.east)), `${padButtonName(pad!, PAD_BUTTON.west)} interact`, "hold D-pad ↓ back to your car", WATCH_OTHERS.pad] : [...marked, "scroll weapons", "tap Tab arm / put away", ...hands("left click", "right button", "G"), "E interact", "hold R back to your car", WATCH_OTHERS.keyboard];
+  const weapons = arms === null ? [] : names ? [`hold ${names.lb} weapon wheel`, `tap ${names.lb} arm / put away`, ...hands(names.rt, names.lt, padButtonName(pad!, PAD_BUTTON.east)), `${padButtonName(pad!, PAD_BUTTON.west)} interact`, "R3 dance", "hold D-pad ↓ back to your car", WATCH_OTHERS.pad] : [...marked, "scroll weapons", "tap Tab arm / put away", ...hands("left click", "right button", "G"), "E interact", "B dance", "hold R back to your car", WATCH_OTHERS.keyboard];
   const all = [...parts, ...weapons];
   return (prompt === null ? all : [prompt, ...all]).join(" · ");
 }

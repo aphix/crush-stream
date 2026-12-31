@@ -1,4 +1,4 @@
-import { detAsin, detCos, detSin } from "../kernel/physics-core.js";
+import { detAsin, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { ANKLE_TOES_DOWN, ANKLE_TOES_UP, ANKLE_Y } from "./ragdoll-body.ts";
 import { HIP_DROP, HIP_HALF, LEG, LEG_MAX, solveLeg } from "./walker-leg.ts";
 import { WALK_STEP } from "./walker-floor.ts";
@@ -46,6 +46,10 @@ const SETTLE_LIFT_AT = 0.4;
 const FLAT_ENOUGH = 0.02;
 /** A foot within this far (m) of where a standing foot goes is home. */
 const HOME_RADIUS = 0.05;
+/** So many steps home and he lets his feet stand where they are: a wall or a pole keeps one from its place. */
+const STEPS_HOME = 3;
+/** Pushed this far (m) from where he took the last of them, he steps home again. */
+const PUSHED = 0.2;
 /** Where the swing foot stops, beside the hip: the hip's width times this, so the feet do not cross in a turn. */
 const FOOT_WIDTH = 1.15;
 /** A foot lands this much further ahead per m/s² of braking (m): a braking step reaches out. */
@@ -183,6 +187,10 @@ export class Gait {
   private cadence = 0;
   /** Neither moving nor turning (`MOVING_SPEED`, `MOVING_TURN`): a foot that is not home steps in, one that is stays put. */
   private still = true;
+  /** The steps home he has made since he stopped, and where his root was at the last (m): pushed from there he may step again. */
+  private stepsHome = 0;
+  private homeX = 0;
+  private homeZ = 0;
   /** 1 while foot `f` (left, right) is set down, 0 in its swing. */
   readonly planted = new Uint8Array(2).fill(1);
   /** Times foot `f` has touched down: a footstep is due when it moves. */
@@ -314,6 +322,7 @@ export class Gait {
     const speed = loc.speed;
     const pace = speed / this.size;
     this.still = pace <= MOVING_SPEED && Math.abs(loc.turnRate) <= MOVING_TURN;
+    if (!this.still || loc.asked || hypot2(this.pathX - this.homeX, this.pathZ - this.homeZ) > PUSHED * this.size) this.stepsHome = 0;
     const moving = !this.still || !this.standing;
     this.pathX += detSin(loc.yaw) * speed * dt;
     this.pathZ += detCos(loc.yaw) * speed * dt;
@@ -329,7 +338,7 @@ export class Gait {
     for (let f = 0; f < 2; f++) this.stepFoot(f, loc, pace, hipX, hipZ, ground, dt);
     this.rideHeight(dt, pace, hipX, hipZ);
     this.pose(dt, loc, pace, hipX, hipZ);
-    this.checkStanding(loc, hipX, hipZ);
+    this.checkStanding(loc);
   }
 
   private park(): void {
@@ -390,14 +399,21 @@ export class Gait {
 
   /** The foot's cycle moves on: it lifts when its stance is up or it is out of reach (standing still: when it is not home), swings to where the pelvis will pass over, lands, and rolls over the ground while it is down. */
   private stepFoot(f: number, loc: Locomotion, pace: number, hipX: number, hipZ: number, ground: GroundAt, dt: number): void {
-    const mustStep = this.still && this.planted[f]! === 1 && this.planted[1 - f]! === 1 && this.awayFromHome(f, loc.yaw, hipX, hipZ);
-    if (mustStep) this.phase = (SETTLE_LIFT_AT - CYCLE_OFFSET[f]! + 1) % 1;
+    const rests = this.still && this.stepsHome >= STEPS_HOME;
+    const mustStep = this.still && !rests && this.planted[f]! === 1 && this.planted[1 - f]! === 1 && this.awayFromHome(f, loc.yaw);
+    if (mustStep) {
+      this.phase = (SETTLE_LIFT_AT - CYCLE_OFFSET[f]! + 1) % 1;
+      this.stepsHome++;
+      this.homeX = this.pathX;
+      this.homeZ = this.pathZ;
+    }
     const before = this.cycle[f]!;
     const now = (this.phase + CYCLE_OFFSET[f]!) % 1;
     this.cycle[f] = now;
-    const wrapped = now < before;
+    // A step home sets the cycle back to its lift: that is its beginning, not a stride come round. One who pushes at a wall sets the foot down at once: with a leg in the air he would tip into the slot before it.
+    const wrapped = now < before && (!mustStep || loc.asked);
     const due = this.still ? mustStep : now >= this.liftAt[f]!;
-    if (this.planted[f]! === 1 && (due || ((this.planted[1 - f]! === 1 || pace < PIVOT_FREE_SPEED) && this.outOfReach(f, hipX, hipZ)))) this.liftOff(f, now);
+    if (this.planted[f]! === 1 && !rests && (due || ((this.planted[1 - f]! === 1 || pace < PIVOT_FREE_SPEED) && this.outOfReach(f, hipX, hipZ)))) this.liftOff(f, now);
     if (this.planted[f]! === 0) {
       this.swingFoot(f, wrapped ? 1 : Math.min(1, (now - this.liftAt[f]!) / (1 - this.liftAt[f]!)), now, loc, pace, hipX, hipZ, ground);
       if (wrapped) this.land(f, pace, ground);
@@ -493,8 +509,11 @@ export class Gait {
     const across = SIDES[f]! * HIP_HALF * FOOT_WIDTH * this.size;
     const sinThen = detSin(yawThen);
     const cosThen = detCos(yawThen);
-    let targetX = hipX + detSin(loc.yaw) * speed * remaining + sinThen * ahead + cosThen * across;
-    let targetZ = hipZ + detCos(loc.yaw) * speed * remaining + cosThen * ahead - sinThen * across;
+    // Standing still he steps home beside his root: his hips sway toward the foot he is on, and one set down by them would be off again once they are back.
+    const middleX = this.still ? this.pathX : hipX;
+    const middleZ = this.still ? this.pathZ : hipZ;
+    let targetX = middleX + detSin(loc.yaw) * speed * remaining + sinThen * ahead + cosThen * across;
+    let targetZ = middleZ + detCos(loc.yaw) * speed * remaining + cosThen * ahead - sinThen * across;
     const past = this.faceAt - targetX * this.faceX - targetZ * this.faceZ;
     if (past > 0) {
       targetX += past * this.faceX;
@@ -626,9 +645,19 @@ export class Gait {
     this.sway += (SWAY * this.size * (this.weight[1]! - this.weight[0]!) - this.sway) * ease;
   }
 
-  /** Foot `f`'s ankle is more than `HOME_RADIUS` from where it stands when he does, beside the pelvis at (`hipX`, `hipZ`) facing `yaw`. */
-  private awayFromHome(f: number, yaw: number, hipX: number, hipZ: number): boolean {
-    this.homeSpot(f, yaw, hipX, hipZ);
+  /** Parked, his foot `f` really stands with its heel at (`x`, `z`): farther than `HOME_RADIUS` from where he has it planned, that is where it is from now on, and he steps home with it. */
+  standsAt(f: number, x: number, z: number): void {
+    const o = f * 3;
+    if (this.stepsHome >= STEPS_HOME || hypot2(x - this.plant[o]!, z - this.plant[o + 2]!) < HOME_RADIUS * this.size) return;
+    this.plant[o] = x;
+    this.plant[o + 2] = z;
+    this.ankleAt(f);
+    this.standing = false;
+  }
+
+  /** Foot `f`'s ankle is more than `HOME_RADIUS` from where it stands when he does, beside his root facing `yaw`. */
+  private awayFromHome(f: number, yaw: number): boolean {
+    this.homeSpot(f, yaw, this.pathX, this.pathZ);
     const dx = this.foot[f * 3]! - this.spot[0]!;
     const dz = this.foot[f * 3 + 2]! - this.spot[1]!;
     const near = HOME_RADIUS * this.size;
@@ -636,9 +665,9 @@ export class Gait {
   }
 
   /** Both feet home (planted on their heels) and he is not moving: the cycle is parked at its start. */
-  private checkStanding(loc: Locomotion, hipX: number, hipZ: number): void {
+  private checkStanding(loc: Locomotion): void {
     let home = this.still;
-    for (let f = 0; f < 2 && home; f++) home = this.planted[f]! === 1 && this.pivot[f]! === HEEL && !this.awayFromHome(f, loc.yaw, hipX, hipZ);
+    for (let f = 0; f < 2 && home; f++) home = this.planted[f]! === 1 && this.pivot[f]! === HEEL && (this.stepsHome >= STEPS_HOME || !this.awayFromHome(f, loc.yaw));
     if (home) this.park();
     else this.standing = false;
   }

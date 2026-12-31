@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { PLATE_LIFT } from "./kit-parts.ts";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { stairBoxes, wallBoxes } from "../../world/openworld/interior-draft.ts";
 import { ceilingOver, lookKind, PARTITION, ROOM_LOOK, STREET_SKIN, STRIP_WALL, type Alcove, type Box, type InteriorPlan, type Wall } from "../../world/openworld/interior-kinds.ts";
@@ -15,8 +16,6 @@ const FLOOR_MATCH = 1e-6;
 const FLOOR_LAYER = 0.03;
 /** The glass's colour: a pale blue-green, seen against the light. */
 const GLASS_COLOR = 0xbfd8e6;
-/** A plate on a floor or under a ceiling stands this far (m) clear of the slab beside it, so the two never share a plane. */
-const PLATE_LIFT = 0.004;
 /** A point of the building's local frame: x toward the street, y up, z along its face. */
 type Point = readonly [x: number, y: number, z: number];
 

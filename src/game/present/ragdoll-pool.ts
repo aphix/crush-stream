@@ -521,12 +521,15 @@ export abstract class RagdollPool {
     this.standOnStreet(s, d);
   }
 
-  /** Slot `s` is drawn as much higher as his lowest point lacks to the street as drawn: his planted soles' while he is on his feet (between two treads as his torso is), else that of any part of him. */
+  /**
+   * Slot `s` is drawn as much higher as his lowest point lacks to the street as drawn: his planted soles' while he is on his feet (between two treads as his torso is), else that of any part of him.
+   * On his feet his body is held `HOVER` over the ground: drawn that much lower, he stands on it.
+   */
   private standOnStreet(s: number, { cur, size }: Doll): void {
     const { drawnFloor, mesh } = this;
-    POINT[LIFTED] = 0;
+    const walker = this.walkers[s]!;
+    POINT[LIFTED] = walker.active ? -HOVER * size * walker.onSoles : 0;
     if (drawnFloor !== null) {
-      const walker = this.walkers[s]!;
       if (walker.active && walker.state === "stand") {
         const { level, rise } = walker.floor;
         POINT[0] = cur[0]!;

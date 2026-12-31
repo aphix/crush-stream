@@ -10,7 +10,6 @@ import { PARTS } from "../present/ragdoll-body.ts";
 import type { DummyMesh } from "../present/ragdoll-mesh.ts";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { ROAD_LIFT } from "../present/track-mesh.ts";
-import { HOVER } from "../present/walker-rocker.ts";
 import { PREFABS } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
 import { HELD } from "../world/openworld/held-items.ts";
@@ -105,7 +104,7 @@ describe("given the player on foot in the city", () => {
       expect(rig.engine["onFoot"].footView, "control").toBe("first");
       return rig.engine["camera"].position.y - rig.torso().y;
     };
-    expect(eyeOverTorso(sidewalk) - eyeOverTorso(road)).toBeCloseTo(SIDEWALK_TOP - HOVER, 2);
+    expect(eyeOverTorso(sidewalk) - eyeOverTorso(road)).toBeCloseTo(streetAt(sidewalk.x, sidewalk.z) - streetAt(road.x, road.z), 2);
   });
 
   it("when a can he left lying is one of the city's litter, then it lies on the sidewalk's top, as another does on the road's", () => {
