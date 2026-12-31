@@ -720,17 +720,32 @@ export abstract class RaceField {
     this.propsSerial++;
   }
 
+  private isPassing(i: number): boolean {
+    return PREFABS[this.placed[i]!.prefab].passing === true;
+  }
+
+  /** The props brought only for a while (`PrefabSpec.passing`), in the course's order. */
+  passing(): number[] {
+    return Array.from(this.placed, (_, i) => i).filter((i) => this.isPassing(i));
+  }
+
+  /** Prop `i`, standing or not, is taken away (`takeAway`). */
+  takeAwayWhole(i: number): void {
+    this.takeProp(i);
+    this.takeAway(i);
+  }
+
   private dropRow(i: number): void {
     const row = this.moved.find(i);
     if (row >= 0) this.moved.remove(row);
   }
 
-  /** Every prop that is off its spot or leaning, by number, into `out`; how many. */
+  /** Every prop that is off its spot or leaning and is somebody's to mend, by number, into `out`; how many. */
   broken(out: Int32Array): number {
     const { knocked } = this;
     const { posts } = this.solids;
     let count = 0;
-    for (let i = 0; i < knocked.length; i++) if (knocked[i] === 1) out[count++] = i;
+    for (let i = 0; i < knocked.length; i++) if (knocked[i] === 1 && !this.isPassing(i)) out[count++] = i;
     if (posts !== null) for (let slot = 0; slot < posts.count; slot++) if (posts.leans(slot) && knocked[posts.prop[slot]!] === 0) out[count++] = posts.prop[slot]!;
     return count;
   }
@@ -840,6 +855,7 @@ export abstract class RaceField {
       if (!holds(bits, i) || this.knocked[i]) continue;
       this.fell(i);
       this.host.knockProp(i, -1, 0, 0, 0);
+      if (this.isPassing(i)) this.host.takePropAway(i);
     }
   }
 
@@ -1061,7 +1077,7 @@ export abstract class RaceField {
   private readonly nearSpot: RoadSpot = { x: 0, z: 0, y: 0, yaw: 0 };
 
   /** Whether a car but `id` (drawn, not blown away) stands within `CAR_GAP` m of (`x`, `z`): a car put there would be in it. */
-  private carNear(id: number, x: number, z: number, gap = CAR_GAP): boolean {
+  carNear(id: number, x: number, z: number, gap = CAR_GAP): boolean {
     const cars = this.host.live();
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i]!;

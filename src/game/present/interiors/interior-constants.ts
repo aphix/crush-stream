@@ -45,6 +45,8 @@ export const ROOM_CELL = 1.0;
 /** How much of its lamps' baked light a room shows by day, and the gain on its windows' daylight. */
 export const LAMP_ROOM_DAY = 0.75;
 export const DAY_SKY_GAIN = 1.6;
+/** The share of that daylight the night takes. */
+export const NIGHT_SKY_CUT = 0.92;
 /** Lamp colour, lamp power and the ambient floor of a room, by kind: a bar is dim and amber, an office bright and cool. */
 export const ROOM_LIGHT: Record<InteriorKind, { color: readonly [number, number, number]; power: number; ambient: number }> = {
   bar: { color: [1, 0.55, 0.3], power: 7, ambient: 0.04 },

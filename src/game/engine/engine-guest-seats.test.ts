@@ -5,7 +5,6 @@ import { ACT } from "../net/act-codec.ts";
 import { exitDoorArg, packSeats, SEATS_NOTICE } from "../net/seats-codec.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { blankEjection } from "../vehicle/ejection.ts";
-import { RESET_HOLD } from "../hud/reset-hold.ts";
 import { SeatTable } from "../scenes/seat-table.ts";
 import { OPENWORLD_ID } from "../world/openworld/openworld-course.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
@@ -142,9 +141,9 @@ describe("given the real engine as a guest in a room of the open world, in car 1
     try {
       hear(packSeats(tableWith([[OTHER, GUEST_CAR, 0]]), SEATS_NOTICE.none));
       const stood = rig.torso();
+      // Each is longer than the wheel's hold that keeps the damage.
       rig.holdReset();
-      // As long as the wheel's hold that keeps the damage.
-      rig.holdReset(RESET_HOLD);
+      rig.holdReset();
       expect(rig.phase(), "he is on foot").toBe("onFoot");
       expect(rig.walker().state, "on his feet").toBe("stand");
       expect(rig.torso().distanceTo(stood), "how far he moved (m)").toBe(0);

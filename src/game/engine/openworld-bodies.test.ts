@@ -393,6 +393,64 @@ describe("given a civilian a car runs down while her body stands for her", () =>
     expect(host.stopped, "let go after staying down").toContain(slot);
   });
 
+  it("when her row goes in at her door the moment she falls, before it is told of it, then her body stays where it fell until it is up", () => {
+    const { host, poses, bodies, run } = world();
+    const told: number[] = [];
+    bodies.fell = (_, x) => told.push(x) > 0;
+    walker(poses, 0, 2, 0);
+    run(SETTLE_STEPS);
+    host.bodies.get(bodies.slotOf(0))!.standing = false;
+    poses.shown[0] = 0;
+    run(Math.round(1.2 / STEP));
+    expect(host.stopped, "bodies let go").toEqual([]);
+    expect(told, "where her row is told she fell").toEqual([2]);
+  });
+
+  it("when a player stands by her as she lies, then she waits for his hand up to 5 s, and gets up at once when he gives it", () => {
+    const upAfter = (isNear: boolean, hand: number): number => {
+      const { host, poses, bodies, run } = world();
+      bodies.handNear = () => isNear;
+      walker(poses, 0, 2, 0);
+      run(SETTLE_STEPS);
+      const body = host.bodies.get(bodies.slotOf(0))!;
+      body.standing = false;
+      for (let steps = 1; steps * STEP < 8; steps++) {
+        if (steps === Math.round(hand / STEP)) bodies.helpUp(0);
+        run(1);
+        if (body.standing) return steps * STEP;
+      }
+      return Infinity;
+    };
+    expect(upAfter(false, 99), "nobody near (s)").toBeLessThan(1.7);
+    const alone = upAfter(true, 99);
+    expect(alone, "he stands there and does nothing (s)").toBeGreaterThan(4.8);
+    expect(alone, "he stands there and does nothing (s)").toBeLessThan(5.3);
+    const helped = upAfter(true, 2.5);
+    expect(helped, "his hand 2.5 s on (s)").toBeGreaterThan(2.4);
+    expect(helped, "his hand 2.5 s on (s)").toBeLessThan(2.7);
+  });
+
+  it("when she cannot get up while a player stands by her, his hand given or not, then her body stays there however long it takes, and goes some seconds after he has left her", () => {
+    for (const isHelped of [true, false]) {
+      const { host, poses, bodies, run } = world();
+      let isNear = true;
+      bodies.handNear = () => isNear;
+      walker(poses, 0, 2, 0);
+      run(SETTLE_STEPS);
+      host.stubborn = true;
+      host.bodies.get(bodies.slotOf(0))!.standing = false;
+      run(Math.round(4.9 / STEP));
+      if (isHelped) bodies.helpUp(0);
+      run(Math.round(20 / STEP));
+      expect(host.stopped, "bodies let go beside him").toEqual([]);
+      isNear = false;
+      run(Math.round(3 / STEP));
+      expect(host.stopped, "3 s after he left: she may still get up").toEqual([]);
+      run(Math.round(5 / STEP));
+      expect(host.stopped, "bodies let go 8 s after he left").toHaveLength(1);
+    }
+  });
+
   it("when a body is down while her spot walks on for 3 s, then she is still held, her body is not let go, and it is asked to get up", () => {
     const { host, poses, bodies, run } = world();
     walker(poses, 0, 2, 0);
@@ -557,6 +615,8 @@ describe("given a civilian a car runs down while her body stands for her", () =>
     const first = bodies.slotOf(0);
     host.bodies.get(first)!.standing = false;
     run(2);
+    // Up again and still on her way back to her spot as her row goes in: nobody lying is let go.
+    host.bodies.get(first)!.standing = true;
     poses.shown[0] = 0;
     run(1);
     expect(host.stopped, "control: the fallen body went").toContain(first);
@@ -799,6 +859,19 @@ describe("given the hook taking a civilian wherever she is drawn, 30 m from the 
     expect(made.started?.z, "at her drawn z").toBe(made.poses.z[0]);
     expect(made.kept, "kept on the cable").toBe(true);
   }
+
+  it("when she wipes or rubs her forehead as she walks, then the crowd draws her with the gesture, and she has a body again after it", () => {
+    const { poses, bodies, run } = world();
+    walker(poses, 0, 2, 0);
+    run(SETTLE_STEPS);
+    const held = [bodies.held[0]];
+    for (const activity of [ACTIVITY.wipeSweat, ACTIVITY.none]) {
+      poses.activity[0] = activity;
+      run(SETTLE_STEPS);
+      held.push(bodies.held[0]);
+    }
+    expect(held.join(), "before, while and after").toBe("1,0,1");
+  });
 
   it("when she buys at a counter indoors, then a body is stood at her drawn feet and the cable keeps it", () => {
     expectBodyAtHerFeet(hooked(ACTIVITY.buy, 0.9, [HOUSE]));

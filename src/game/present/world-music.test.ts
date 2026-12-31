@@ -18,8 +18,8 @@ const inside = (clock: number): WorldSong => ({ place: 7, name: "The Pit", seed:
 const filesOf = (page: ReturnType<typeof audioPage>): string => page.heard().map(({ file }) => file).join(" ");
 
 /** The game's sound switched on in a page with these songs, its own calm music playing; `run` lets `seconds` pass with `song` round him and calls `each` after every frame. */
-async function playing({ high = HIGH, music = DEFAULT_VOLUMES.music, on = true, refuses = false } = {}) {
-  const page = audioPage({ high, calm: ["slow"], refuses });
+async function playing({ high = HIGH, music = DEFAULT_VOLUMES.music, on = true, refuses = false, ranges = true } = {}) {
+  const page = audioPage({ high, calm: ["slow"], refuses, ranges });
   const audio = new GameAudio(new THREE.PerspectiveCamera(), true, new SkidMarks(1).wheels);
   audio.setVolumes({ ...DEFAULT_VOLUMES, music });
   audio.setOn(on);
@@ -151,6 +151,18 @@ describe("given the game's music playing, and a place in the world with music of
     await run(6, (passed) => inside(38 + passed));
     expect(page.heard(), "after a tap").toHaveLength(1);
     expect(filesOf(page), "after a tap").not.toBe(GAME);
+  });
+
+  it("when the server lets no song be sought until it is wholly there, then the song plays from its start instead of standing still, and goes to its second once it can", async () => {
+    const { page, run } = await playing({ ranges: false });
+    await run(8, (passed) => inside(50 + passed));
+    const [early] = page.heard();
+    expect(filesOf(page), "not the game's own").not.toBe(GAME);
+    expect(early!.second, "how far it has played after 8 s").toBeGreaterThan(6);
+    expect(early!.second).toBeLessThan(9);
+    page.loadWhole();
+    await run(2, (passed) => inside(58 + passed));
+    expect(page.heard()[0]!.second, "once it is there").toBeCloseTo(60, 0);
   });
 
   it("when the sound goes off there and comes on again elsewhere, then the game's music is heard", async () => {

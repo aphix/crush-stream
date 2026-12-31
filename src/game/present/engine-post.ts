@@ -7,6 +7,7 @@ import { glRendererOf, type GameRenderer } from "./game-renderer.ts";
 import { notYetOnWebGpu } from "../kernel/renderer-kind.ts";
 import { NO_MOTION } from "../vehicle/seat-motion.ts";
 import type { GpuFrame, PostKind } from "./gpu-frame.ts";
+import { SENSES_PALE, SENSES_REACH, SENSES_TAPS, SENSES_TURN } from "./senses-look.ts";
 
 /**
  * Cinematic FX quality, cheapest first. `off` and `minimal` render straight to the canvas (no post chain);
@@ -99,6 +100,7 @@ uniform float uBloom;
 uniform float uFlash;
 uniform float uPunch;
 uniform float uRadial;
+uniform float uSenses;
 uniform vec2 uCenter;
 uniform float uGrain;
 uniform float uPhase;
@@ -149,6 +151,16 @@ void main() {
     vec2 tap = d * (uRadial * smoothstep(0.0, ZOOM_FULL_RADIUS, r) / (max(r, 1e-4) * float(ZOOM_TAPS)));
     for (int i = 1; i < ZOOM_TAPS; i++) c += texture2D(tScene, uv - tap * (float(i) - n)).rgb;
     c /= float(ZOOM_TAPS);
+  }
+  if (uSenses > 0.0) {
+    // The senses' softness: a few samples on a disc round the pixel, the disc turned by the noise so they read as a haze, not ghosts.
+    vec2 size = vec2(textureSize(tScene, 0));
+    vec2 reach = vec2(size.y / size.x, 1.0) * (uSenses * ${SENSES_REACH.toFixed(4)});
+    for (int i = 0; i < ${SENSES_TAPS}; i++) {
+      float turn = n * 6.2831853 + float(i) * ${SENSES_TURN.toFixed(6)};
+      c += texture2D(tScene, uv + reach * sqrt((float(i) + 0.5) / ${SENSES_TAPS.toFixed(1)}) * vec2(cos(turn), sin(turn))).rgb;
+    }
+    c /= ${(SENSES_TAPS + 1).toFixed(1)};
   }
 #endif
   if (uPunch > 0.001) {
@@ -297,6 +309,8 @@ export class PostFX {
   punch = 0;
   /** 0–1: the boost zoom's strength (`boostZoomStrength`); the composite's blur is this × `BOOST_ZOOM_CAP` at the screen corner (tiers with `zoomTaps` only). */
   radial = 0;
+  /** 0–1: how far the open world's senses are up: the picture is paler, and on the tiers with `zoomTaps` softer. */
+  senses = 0;
   readonly center = new THREE.Vector2(0.5, 0.5);
   /** How fast what the picture follows goes (m/s); 0 while the game stands. WebGPU's motion blur alone reads it. */
   pace = 0;
@@ -376,6 +390,7 @@ export class PostFX {
           uFlash: { value: 0 },
           uPunch: { value: 0 },
           uRadial: { value: 0 },
+          uSenses: { value: 0 },
           uCenter: { value: this.center },
           uGrain: { value: spec.grain },
           uPhase: { value: 0 },
@@ -577,13 +592,14 @@ export class PostFX {
     u.tBloom!.value = mips[spec.mip0]!.texture;
     u.uBloom!.value = GRADE.bloom * k;
     u.uVignette!.value = GRADE.vignette * k;
-    u.uSat!.value = 1 + (GRADE.saturation - 1) * k;
+    u.uSat!.value = this.saturationNow(k);
     u.uContrast!.value = GRADE.contrast * k;
     u.uGrade!.value = k;
     u.uGrain!.value = this.grain;
     u.uFlash!.value = this.flash;
     u.uPunch!.value = this.punch;
     u.uRadial!.value = Math.min(1, Math.max(0, this.radial)) * k * BOOST_ZOOM_CAP;
+    u.uSenses!.value = this.senses;
     u.uLetterbox!.value = this.letterbox;
     u.uCel!.value = this.cel;
     u.uDots!.value = this.dots;
@@ -591,6 +607,11 @@ export class PostFX {
     u.uPhase!.value = (u.uPhase!.value as number + GOLDEN) % 1;
     this.blit(composite, null);
     lapPart(PART.post);
+  }
+
+  /** The grade's saturation while the chain is `fade` (0 to 1) of the way in, less what the senses take of it. */
+  private saturationNow(fade: number): number {
+    return (1 + (GRADE.saturation - 1) * fade) * (1 - SENSES_PALE * this.senses);
   }
 
   /**
@@ -608,13 +629,14 @@ export class PostFX {
       const drive = frame.drive;
       drive.bloom = GRADE.bloom * k;
       drive.vignette = GRADE.vignette * k;
-      drive.saturation = 1 + (GRADE.saturation - 1) * k;
+      drive.saturation = this.saturationNow(k);
       drive.contrast = GRADE.contrast * k;
       drive.grade = k;
       drive.grain = this.grain;
       drive.flash = this.flash;
       drive.punch = this.punch;
       drive.radial = Math.min(1, Math.max(0, this.radial)) * k * BOOST_ZOOM_CAP;
+      drive.senses = this.senses;
       drive.letterbox = this.letterbox;
       drive.frameSeconds = dt;
       drive.pace = this.pace;

@@ -50,7 +50,7 @@ function tabGone(): void {
 class StandInEngine {
   disposed = 0;
   warm: () => void = () => {};
-  readonly ready = new Promise<void>((resolve) => (this.warm = resolve));
+  private readonly warmed = new Promise<void>((resolve) => (this.warm = resolve));
   private readonly lost: boolean;
 
   constructor(lost = false) {
@@ -59,6 +59,10 @@ class StandInEngine {
 
   onDeviceLost(listener: (loss: { message: string; reason: null }) => void): void {
     if (this.lost) listener({ message: "gone", reason: null });
+  }
+
+  settled(): Promise<void> {
+    return this.warmed;
   }
 
   onRendererPick(): void {}
