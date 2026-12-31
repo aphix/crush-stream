@@ -48,6 +48,8 @@ class TowCity {
   asked = 0;
   private tied = -1;
   private length = 0;
+  /** Something holds the car on the cable where it is. */
+  isCaught = false;
 
   /** `services`: the bus and the trash truck keep their timetables, from ten in the morning; `service`: how many cars there are for them and the tow truck, a phone's one or a desktop's four. */
   constructor(services = false, service = 1) {
@@ -106,7 +108,7 @@ class TowCity {
   }
 
   private pull(): void {
-    if (this.tied < 0 || this.tow.carIndex < 0) return;
+    if (this.tied < 0 || this.tow.carIndex < 0 || this.isCaught) return;
     const truck = this.field.cars[this.tow.carIndex]!;
     const car = this.field.cars[this.tied]!;
     const dx = car.group.position.x - truck.group.position.x;
@@ -178,6 +180,18 @@ describe("given the garage's tow truck and a wreck a player stands beside", () =
   });
 
   // mutation: sed -i 's/^const FETCH_AFTER = 120;/const FETCH_AFTER = 60;/' src/game/ai/openworld-traffic/tow-truck.ts
+  it("when the cable is as short as it gets and something still holds the car away from the truck, then the truck lets go after a while and hooks it again", () => {
+    const { city, id } = cityWith("traffic");
+    city.wreck(id, LANE_SPOT);
+    const hook = city.tow["hook"];
+    expect(city.run(IN_LANE_S + TRIP_S, () => hook.isTied), "control: on the hook").toBeLessThan(IN_LANE_S + TRIP_S);
+    city.isCaught = true;
+    hook["length"] = 1;
+    expect(city.run(10, () => !hook.isTied), "seconds until it lets go").toBeLessThan(10);
+    city.isCaught = false;
+    expect(city.run(TRIP_S, () => city.isBack(id)), "seconds until it is back").toBeLessThan(TRIP_S);
+  });
+
   it("when it lies in the park, then it is fetched too, after two game hours", () => {
     const { city, id } = cityWith("traffic");
     city.wreck(id, PARK_SPOT);

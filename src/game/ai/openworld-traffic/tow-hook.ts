@@ -116,7 +116,7 @@ export class TowHook {
       const span = this.desk.span(this.cable);
       if (span < 0) return PULL.slipped;
       if (this.length <= this.leastLength(handle.index) && span < this.length + 1) return PULL.holds;
-      if (this.length <= Math.max(this.lengthThen - COMES_M, this.leastLength(handle.index))) {
+      if (this.length < this.lengthThen && this.length <= Math.max(this.lengthThen - COMES_M, this.leastLength(handle.index))) {
         this.hangsFrom = seconds;
         this.lengthThen = this.length;
       } else if (seconds - this.hangsFrom > HANGS_SECONDS) return PULL.slipped;
