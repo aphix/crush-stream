@@ -115,6 +115,12 @@ export interface CarPaint {
 /** A siren's lamps: the mesh they are on, and each lens's first vertex in it and how many it has, red and blue in turn. */
 export type SirenLamps = { readonly mesh: THREE.Mesh; readonly lenses: readonly (readonly [first: number, count: number])[] };
 
+/**
+ * What is solid of a body hung on a car: per convex solid the vertices of `position` (x, y, z in the car's frame, as drawn now) it stands round; `version` counts their moves. `top` and `reach`: its
+ * highest and farthest (m) from the car's origin.
+ */
+export type HungBody = { readonly solids: readonly Int32Array[]; readonly position: ArrayLike<number>; readonly version: number; readonly top: number; readonly reach: number };
+
 type GlassBurst = (origin: THREE.Vector3, velocity: THREE.Vector3, count: number) => void;
 
 /** G-key overlay: the cage's plan box drawn as a box over this height band (m, display only). */
@@ -674,6 +680,8 @@ export abstract class CarCore {
   private sirenMat: THREE.MeshStandardMaterial | null = null;
   /** What flashes with the sirens on: the cruiser's own light bar, or what the body hung on the car has (`ServiceShells`); null: nothing. */
   sirenLamps: SirenLamps | null = null;
+  /** The body hung on the car over its own (a bus's, a rubbish truck's: `ServiceShells`), solid to whoever meets it as his own body is; null: none. The car's own physics does not know it. */
+  hungBody: HungBody | null = null;
   private sirensOn = false;
   private sirenLit = 0;
   /** How much snow stands on it (0 to 1), read by all its paints; drawing only (`setStandingSnow`). */
