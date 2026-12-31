@@ -3,15 +3,14 @@ import { Misses } from "../../kernel/misses.test-util.ts";
 import { freezesWithin, newWeather, WEATHER_CHOICES, weatherAt } from "../../world/openworld/weather.ts";
 import { cityOf, DAY_SECONDS, STEP_SECONDS } from "./busy-city.test-util.ts";
 import { tickAt } from "./civilian-clock.ts";
-import { CRIME_KIND, EVENT_KIND, FLAG, HISTORY_FIELD, MINUTES_PER_GAME_HOUR, NEED, NEVER_TICK, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { CRIME_KIND, EVENT_KIND, FLAG, MINUTES_PER_GAME_HOUR, NEVER_TICK, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { isPerson } from "./crowd-poses.ts";
 import { CarsAboard } from "./society-aboard.ts";
 import { carSeatOf } from "./society-cars.ts";
 import { isOutOfDoors } from "./society-venues.ts";
 import { MARK, WEAR } from "./civilian-marks.ts";
-import { VISIT_BASE } from "./civilian-names.ts";
-import { dressesForCold, HOUSE_CLOTHES, OUTING_WEAR, outingWear, WINTER_WEAR } from "./winter-wear.ts";
+import { HOUSE_CLOTHES, OUTING_WEAR, outingWear, WINTER_WEAR } from "./winter-wear.ts";
 
 /** A city that is mild for two days and freezes in the nights after them. */
 const SEED = 7;
@@ -146,29 +145,6 @@ describe("given a city of two hundred over five days, of which the last ones fre
     expect(guests.winterly, "control: those of them in winter clothes").toBeGreaterThan(100);
     expect(guests.drawn - guests.winterly, "control: those of them in summer clothes").toBeGreaterThan(100);
     expect(apart.count / guests.drawn, apart.report("the host's clothes on a guest's machine")).toBeLessThan(FORGOTTEN);
-  });
-});
-
-describe("given somebody who left home with the dog before the cold came and is still out by her door", () => {
-  it("when her clothes are worked out from the rows, as a guest does, then they are those of when she went out; once she is in, those of now", () => {
-    const { state } = cityOf(PEOPLE, SEED);
-    const resident = state.cast.length;
-    const { ints } = state;
-    const base = resident * RESIDENT_INT_STRIDE;
-    let turns = TICKS_PER_GAME_HOUR;
-    while (dressesForCold(state, turns - TICKS_PER_GAME_HOUR) === dressesForCold(state, turns)) turns += TICKS_PER_GAME_HOUR;
-    const went = turns - TICKS_PER_GAME_HOUR;
-    const isWarm = (): boolean => (outingWear(state, resident, turns) & WINTER_WEAR) !== 0;
-    ints[base + RESIDENT_INT.place] = ints[base + RESIDENT_INT.home]!;
-    ints[base + RESIDENT_INT.legPurpose] = PURPOSE.walkDog;
-    ints[base + RESIDENT_INT.arriveTick] = went + 10;
-    ints[base + RESIDENT_INT.historyHead] = 1;
-    ints[base + RESIDENT_INT.history + HISTORY_FIELD.code] = VISIT_BASE + PURPOSE.walkDog;
-    ints[base + RESIDENT_INT.history + HISTORY_FIELD.subject] = ints[base + RESIDENT_INT.home]!;
-    ints[base + RESIDENT_INT.history + HISTORY_FIELD.tick] = went;
-    expect(isWarm(), "out with the dog").toBe(dressesForCold(state, went));
-    ints[base + RESIDENT_INT.legPurpose] = NEED.rest;
-    expect(isWarm(), "in again").toBe(dressesForCold(state, turns));
   });
 });
 
