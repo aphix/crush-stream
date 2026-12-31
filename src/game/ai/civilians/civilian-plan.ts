@@ -305,6 +305,15 @@ function takesSpot(purpose: number): boolean {
   return !isOutdoorPurpose(purpose) || STAYS_ON_SPOT.has(purpose);
 }
 
+/** A seat or a standing spot in `place` for a guest, with company led by `lead` or without (NO_PLACE). Out together they sit at one table or stand together, but for a meal, which is eaten sitting. */
+function findsSpot(state: CityState, resident: number, place: number, lead: number, purpose: number, hasStands: boolean): boolean {
+  const sits = isSeatedVenue(state.venues.venueOf[place]!);
+  if (lead === NO_PLACE) return (sits && claimSeat(state, resident, place, false)) || (hasStands && claimStand(state, resident, place, false));
+  if (sits && claimTable(state, resident, place, lead)) return true;
+  if (purpose !== PURPOSE.mealOut && hasStands && claimStand(state, resident, place, false)) return true;
+  return (sits && claimSeat(state, resident, place, false)) || (hasStands && claimStand(state, resident, place, false));
+}
+
 /** A customer takes a free seat at a coffee shop, bar or diner for a dwell worth sitting through, else a standing spot of their own at a counter; staff take a clerk's spot; someone sitting out takes a stoop seat; someone standing at a door in the street takes nothing. */
 export function takeSeat(state: CityState, resident: number, place: number, purpose: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
@@ -331,16 +340,13 @@ export function takeSeat(state: CityState, resident: number, place: number, purp
   }
   if (dwellMinutes < SEAT_MIN_DWELL_MINUTES) return;
   const venue = state.venues.venueOf[place]!;
-  const sits = isSeatedVenue(venue);
-  // Out together they sit at one table or stand together, but for a meal, which is eaten sitting.
-  const standsRather = lead !== NO_PLACE && purpose !== PURPOSE.mealOut && isCounterVenue(venue);
-  if (sits && (lead === NO_PLACE ? claimSeat(state, resident, place, false) : claimTable(state, resident, place, lead))) return;
-  if (standsRather && claimStand(state, resident, place, false)) return;
-  if (sits && lead !== NO_PLACE && claimSeat(state, resident, place, false)) return;
-  if (!isCounterVenue(venue) || state.venues.standCount[place] === 0 || claimStand(state, resident, place, false)) return;
-  // Every seat, standing spot and spot of standing room is taken: she walks in, buys and goes, never in the room unseen.
+  const hasStands = isCounterVenue(venue) && state.venues.standCount[place]! > 0;
+  const hasSpot = findsSpot(state, resident, place, lead, purpose, hasStands);
+  if (!hasSpot && !hasStands) return;
+  // She is there long enough to buy once she has walked in; with every seat and spot taken no longer, never in the room unseen.
   const walkIn = state.ints[base + RESIDENT_INT.pathCount]! > 0 ? walkInTicks(state, resident, place) : 0;
-  state.ints[base + RESIDENT_INT.nextDecisionTick] = state.ints[base + RESIDENT_INT.arriveTick]! + walkIn + BUY_TICKS;
+  const least = state.ints[base + RESIDENT_INT.arriveTick]! + walkIn + BUY_TICKS;
+  state.ints[base + RESIDENT_INT.nextDecisionTick] = hasSpot ? Math.max(least, state.ints[base + RESIDENT_INT.nextDecisionTick]!) : least;
 }
 
 /** Whether every seat in `place`'s own room and every standing spot is held, and none by her: a room with standing spots she cannot stay in. */
