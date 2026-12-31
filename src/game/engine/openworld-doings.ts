@@ -1,8 +1,9 @@
 import { hypot2 } from "../kernel/physics-core.js";
-import { BODY_POSTURE, DOING, GRASP } from "../net/body-codec.ts";
+import { BODY_POSTURE, type BodyMotion, DOING, GRASP } from "../net/body-codec.ts";
 import { throughUse } from "../present/hand-grips.ts";
+import { HOVER } from "../present/walker-rocker.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
-import { activeGround, NO_FLOOR } from "../world/ground.ts";
+import { activeGround } from "../world/ground.ts";
 import { heldItem, isTasted } from "../world/openworld/held-items.ts";
 import type { WayUp } from "../world/openworld/openworld-ways-up.ts";
 import { SEAT } from "../world/openworld/street-seats.ts";
@@ -54,6 +55,16 @@ const _lies = { x: 0, y: 0, z: 0 };
 /** Whether animal `civilian` likes a hand with `held` in it at crowd second `seconds`, the same on every machine: a dog always does, a cat two times in three, and always when there is something to eat. */
 export function likesHand(dog: boolean, civilian: number, seconds: number, held: number): boolean {
   return dog || heldItem(held).use === "eat" || (civilian + Math.floor(seconds / CAT_MIND_S)) % CAT_REFUSES_EVERY !== 0;
+}
+
+/** His torso this near (m) over the ground: he stands on that, else on what the ground does not know (a room's floor, a stoop, a roof). */
+const ON_GROUND = 0.1;
+
+/** The floor (m) he stands on whose record has him at `place`. */
+function floorOf(place: BodyMotion): number {
+  const own = place.y - TORSO_ABOVE_FEET - HOVER;
+  const ground = activeGround().heightAt(place.x, place.z, place.y);
+  return Math.abs(own - ground) < ON_GROUND ? ground : own;
 }
 
 /** What every other player on foot does, from his record: seated, petting or buying he is drawn as a figure in his body's place, and he sips and bites as his counter says. */
@@ -233,9 +244,8 @@ export class OpenWorldDoings {
       return;
     }
     this.spotOf(car);
-    const ground = activeGround().heightAt(_spot.x, _spot.z, place.y);
     const figure = this.figures[car]!;
-    figure.stand(_spot.x, _spot.z, place.heading, ground === NO_FLOOR ? 0 : ground);
+    figure.stand(_spot.x, _spot.z, place.heading, floorOf(place));
     if (doing === DOING.sit) {
       figure.sit(this.world.seats(), target * SEAT.FLOATS);
       if (this.seen[car] === 0) figure.settle();

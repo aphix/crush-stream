@@ -7,6 +7,7 @@ import { hypot2 } from "../kernel/physics-core.js";
 import { addBodyRecord, BODY_KIND, BODY_POSTURE, clearBodyFrame, DOING, GRASP, makeBodyFrame, packArms } from "../net/body-codec.ts";
 import { HELD } from "../world/openworld/held-items.ts";
 import { raisedAt } from "../present/hand-grips.ts";
+import { HOVER } from "../present/walker-rocker.ts";
 import { LADDER } from "../world/openworld/openworld-roofs.ts";
 import type { WayUp } from "../world/openworld/openworld-ways-up.ts";
 import { WAY } from "../world/openworld/walk-graph.ts";
@@ -180,6 +181,15 @@ describe("given another player whose record says he dances", () => {
     w.run(0.5, {});
     expect(w.seen().shown, "his figure is gone").toBe(false);
     expect(w.veiled.size, "bodies not drawn").toBe(0);
+  });
+
+  it("when he does so in the club under the street, on a stoop's landing or on a roof, then his figure's feet are on that floor", () => {
+    for (const floor of [-4, 0, 0.9, 13.9]) {
+      const w = watched();
+      w.run(FRAME, {});
+      w.run(1, { doing: DOING.dance, y: floor + HOVER + TORSO_ABOVE_FEET });
+      expect(w.players.poses.feetY[CAR], `on a floor at ${floor} m`).toBeCloseTo(floor, 2);
+    }
   });
 });
 
