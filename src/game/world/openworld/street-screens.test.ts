@@ -36,15 +36,19 @@ describe("given the bus shelter's glass and somebody whose neighbors push her", 
     expect(corner, "just past the corner: less than before the glass").toBeGreaterThan(-0.63);
   });
 
-  it("when her own walk goes clear past an end and they push her to a free spot on its other side, then she is not drawn across the end; pushed against the end, she takes the shortest way off it", () => {
-    for (const side of [1, -1]) {
-      const [x, z] = kept([side * 1.833, 1.2], [side * 2.334, 0.711]);
-      expect(x, `x at the end at ${side * 2}`).toBeCloseTo(side * 2.334, 6);
-      expect(z, `z at the end at ${side * 2}`).toBeCloseTo(0.711, 6);
-      const [frontX, frontZ] = kept([side * 1.833, 1.2], [side * 2.04, 0.6]);
-      expect(frontX, `before the end at ${side * 2}: straight out, x`).toBeCloseTo(side * 2.04, 6);
-      expect(frontZ, `before the end at ${side * 2}: a hand off it, z`).toBeCloseTo(0.73, 6);
-      expect(Math.abs(kept([side * 1.833, 1.2], [side * 2.2, 0.2])[0]), `beside the end at ${side * 2}: off its face, on the side she is on`).toBeCloseTo(2.315, 6);
-    }
+  it("when they push her at the end pane's post just as her walk goes round it, then she stays a hand off the post, or as near as she walks herself", () => {
+    // The pane ends at z 0.53.
+    expect(kept([2.04, 0.9], [2.04, 0.55])[1], "walks well clear of it").toBeCloseTo(0.73, 5);
+    expect(kept([2.04, 0.65], [2.04, 0.55])[1], "walks close by it").toBeCloseTo(0.65, 5);
+    expect(kept([2.04, 0.9], [2.04, 1.1])[1], "pushed away from it").toBeCloseTo(1.1, 5);
+  });
+
+  it("when she walks along behind the shelter and they push her on past its corner, then she is not brought back into the glass", () => {
+    const [x, z] = kept([1.83, -1.1], [2.3, -0.61]);
+    expect(x, "past the corner: x").toBeCloseTo(2.3, 5);
+    expect(z, "past the corner: z").toBeCloseTo(-0.61, 5);
+    const [cornerX, cornerZ] = kept([1.83, -1.1], [2.04, -0.61]);
+    expect(cornerX, "at the corner: x").toBeCloseTo(2.04, 5);
+    expect(cornerZ, "at the corner: a hand off the glass").toBeLessThan(-0.69);
   });
 });

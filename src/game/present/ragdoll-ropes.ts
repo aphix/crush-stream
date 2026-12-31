@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { ImpulseJoint, RigidBody, World } from "@dimforge/rapier3d-simd";
 import { MAX_TETHERS, WINCH_MIN_LENGTH, WINCH_SPEED } from "../kernel/constants.ts";
 import { hypot3 } from "../kernel/physics-core.js";
-import { disable, type Rapier } from "../kernel/rapier.ts";
+import { disable, type Rapier, readLinvel } from "../kernel/rapier.ts";
 import type { BoxPile } from "./ragdoll-boxes.ts";
 import type { Doll } from "./ragdoll-body.ts";
 import type { RagCar } from "./ragdoll-car-view.ts";
@@ -16,12 +16,19 @@ const PARKED_Y = -200;
 /** The rope joint's axis in Rapier's raw joint set: its length is the limit of that axis. */
 const ROPE_AXIS = 0;
 const ORIGIN = { x: 0, y: 0, z: 0 };
+/** Nobody swings round the cable's other end faster than this (m/s): the winch pulls a circling body in, and without a bound each metre of it makes him faster. */
+const SWING_MPS = 20;
+/** The air takes this share of a swing's speed per metre of its way (1/m). */
+const SWING_DRAG = 0.02;
 
 const _p = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _local = new THREE.Vector3();
 const _world = new THREE.Vector3();
 const _next = { x: 0, y: 0, z: 0 };
+const _along = new THREE.Vector3();
+const _swing = new THREE.Vector3();
+const _speed = new Float64Array(3);
 
 type Thing = "doll" | "prop" | "box";
 
@@ -167,10 +174,11 @@ export class Ropes {
     }
   }
 
-  /** The kinematic ends `f` (0 to 1) of the way along this frame's path: each step of the frame is one stride further, as the cars' proxies are. */
-  move(f: number): void {
+  /** Before a step of `step` s: the kinematic ends are `f` (0 to 1) of the way along this frame's path, a stride further each step as the cars' proxies are, and the winch takes in what it reels in that time. */
+  move(f: number, step: number): void {
     for (const link of this.links) {
       if (!link.armed) continue;
+      if (this.reeling || link.reels) this.shorten(link, Math.max(WINCH_MIN_LENGTH, link.length - WINCH_SPEED * step));
       for (const side of link.sides) {
         if (side.held) continue;
         _next.x = side.from.x + (side.to.x - side.from.x) * f;
@@ -181,7 +189,7 @@ export class Ropes {
     }
   }
 
-  /** After the frame's steps: the winch takes `dt` s of length off every joined rope, and `out` (`MAX_TETHERS` records of `ROPE_FLOATS`) says where each rope stands. */
+  /** After the frame's steps (`dt` s): a winch that reels has taken up its rope's slack, whoever swings on a rope is braked, and `out` (`MAX_TETHERS` records of `ROPE_FLOATS`) says where each rope stands. */
   finish(dt: number, out: Float32Array): void {
     out.fill(0);
     for (let slot = 0; slot < MAX_TETHERS; slot++) {
@@ -194,15 +202,59 @@ export class Ropes {
       }
       this.place(link.sides[0], _world);
       this.place(link.sides[1], _local);
-      if (this.reeling || link.reels) {
-        link.length = Math.min(link.length, Math.max(Math.min(WINCH_MIN_LENGTH, link.length), _world.distanceTo(_local) - WINCH_SPEED * dt));
-        this.world!.impulseJoints.raw.jointSetLimits(link.joint!.handle, ROPE_AXIS, 0, link.length);
-      }
+      if (this.reeling || link.reels) this.shorten(link, Math.max(WINCH_MIN_LENGTH, _world.distanceTo(_local)));
+      this.brake(link, dt);
       out[o + ROPE_STATE] = ROPE_JOINED;
       _world.toArray(out, o + ROPE_A);
       _local.toArray(out, o + ROPE_B);
       out[o + ROPE_LENGTH] = link.length;
     }
+  }
+
+  /** `link`'s rope is `length` m long, if that is shorter than it was. */
+  private shorten(link: Link, length: number): void {
+    if (length >= link.length) return;
+    link.length = length;
+    this.world!.impulseJoints.raw.jointSetLimits(link.joint!.handle, ROPE_AXIS, 0, length);
+  }
+
+  /** The swing of `link`'s ends (at `_world` and `_local`) about each other over `dt` s: the air slows it, and `SWING_MPS` is the most of it. A winch that reels brings them together no faster than it reels: its first tug overshoots, and it takes up the slack behind them. */
+  private brake(link: Link, dt: number): void {
+    const [first, second] = link.sides;
+    this.speedOf(second, _swing);
+    this.speedOf(first, _along);
+    _swing.sub(_along);
+    _along.subVectors(_world, _local).normalize();
+    const closing = _swing.dot(_along);
+    _swing.addScaledVector(_along, -closing);
+    const swing = _swing.length();
+    _swing.multiplyScalar(1 - Math.min(1, SWING_MPS / Math.max(swing, SWING_MPS)) / (1 + SWING_DRAG * swing * dt));
+    if (this.reeling || link.reels) _swing.addScaledVector(_along, Math.max(0, closing - WINCH_SPEED));
+    if (first.held && second.held) _swing.multiplyScalar(0.5);
+    if (first.held) this.push(first, _swing);
+    if (second.held) this.push(second, _swing.negate());
+  }
+
+  /** How fast `side` goes, into `out`: a dummy by his torso, a car, or 0 for a world point. */
+  private speedOf(side: Side, out: THREE.Vector3): THREE.Vector3 {
+    if (!side.held) return side.kind === "car" && this.cars[side.id] !== undefined ? out.copy(this.cars[side.id]!.velocity) : out.set(0, 0, 0);
+    readLinvel(side.kind === "doll" ? this.dolls[side.id]!.bodies[0]! : side.body!, _speed, 0);
+    return out.fromArray(_speed);
+  }
+
+  /** What `side` holds goes `by` m/s faster: every part of a dummy alike, so nothing pulls at his joints. */
+  private push(side: Side, by: THREE.Vector3): void {
+    if (side.kind !== "doll") return this.hasten(side.body!, by);
+    const { bodies } = this.dolls[side.id]!;
+    for (let k = 0; k < bodies.length; k++) this.hasten(bodies[k]!, by);
+  }
+
+  private hasten(body: RigidBody, by: THREE.Vector3): void {
+    readLinvel(body, _speed, 0);
+    _next.x = _speed[0]! + by.x;
+    _next.y = _speed[1]! + by.y;
+    _next.z = _speed[2]! + by.z;
+    body.setLinvel(_next, false);
   }
 
   /** Both ends are bound and their places known: the rope is as long as they stand apart now, and joined. */

@@ -90,7 +90,7 @@ describe("given a crate standing 15 m from the walker's eye, with the walker 15 
 });
 
 describe("given a world nobody asked to gate its props", () => {
-  it("when a dummy is thrown on a course with far props, then every standing prop stays in the world: only a phone in the open world gates", async () => {
+  it("when a dummy is thrown on a course with far props, then every standing prop stays in the world: only the open world gates", async () => {
     const track = new Track(parseTrack(square({ props: [...NEAR, ...FAR].map((p) => ({ ...p, yaw: 0, scale: 1 })) })));
     const sys = new RagdollSystem(new THREE.Scene(), () => {}, () => {});
     await sys.preload();

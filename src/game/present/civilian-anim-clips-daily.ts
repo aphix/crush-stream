@@ -480,6 +480,40 @@ const PAINT: ClipSpec = {
   ],
 };
 
+/** Before the TV, back in the cushions: hands in the lap, a slow shift of the weight, one foot set out, a word to whoever has the other seat. */
+const WATCH: ClipSpec = {
+  blendIn: 0,
+  blendOut: 0,
+  tracks: [
+    ...seated(),
+    // Farther in than she sat down: her back is at the sofa's.
+    hold(CHANNEL.pelvisForward, -0.08),
+    ...bothArms("lap", (channel) => hold(channel, 1)),
+    ...armHeld(MAIN, IN_LAP),
+    ...armHeld(OTHER, IN_LAP),
+    loop(legPart(MAIN, "footZ"), 41, 0, 0.42, 16, 0.42, 17.5, 0.3, 30, 0.3, 31.5, 0.42, 41, 0.42),
+    loop(CHANNEL.torsoPitch, 33, 0, -0.2, 13, -0.2, 14.6, -0.12, 24, -0.12, 25.6, -0.2, 33, -0.2),
+    loop(CHANNEL.torsoRoll, 27, 0, 0.05, 11, 0.05, 12.8, -0.05, 24, -0.05, 25.8, 0.05, 27, 0.05),
+    loop(CHANNEL.headPitch, 19, 0, 0.12, 9, 0.12, 10, 0.18, 14, 0.18, 15, 0.12, 19, 0.12),
+    loop(CHANNEL.headYaw, 23, 0, 0, 15, 0, 15.8, 0.6, 17.6, 0.6, 18.4, 0, 23, 0),
+    ...breath(),
+  ],
+};
+
+/** At a video game: bent over the controller on the edge of the seat, eyes up on the TV, leaning into the bends and jerking up at a jump. */
+const PLAY: ClipSpec = {
+  blendIn: 0,
+  blendOut: 0,
+  tracks: [
+    ...seated(),
+    loop(CHANNEL.torsoPitch, 11, 0, 0.3, 4, 0.3, 4.25, 0.18, 4.9, 0.3, 8, 0.34, 11, 0.3),
+    loop(CHANNEL.torsoRoll, 7, 0, 0, 1, 0.13, 2.1, 0.02, 3.2, -0.14, 4.4, 0, 5.4, 0.06, 7, 0),
+    loop(CHANNEL.torsoTwist, 7, 0, 0, 1, -0.06, 3.2, 0.06, 4.4, 0, 7, 0),
+    loop(CHANNEL.headPitch, 11, 0, -0.2, 4, -0.2, 4.25, -0.1, 4.9, -0.2, 8, -0.24, 11, -0.2),
+    ...breath(),
+  ],
+};
+
 /** A golf swing (s): the club goes back, stops at the top, is through the ball, and is held high while he looks after it. */
 const SWING = { back: 1.6, top: 2.45, down: 2.7, strike: STRIKE_SECONDS, finish: 3.35, held: 4.9, over: 6 } as const;
 /** Both hands on the grip over the ball (m). */
@@ -606,4 +640,6 @@ export const DAILY_CLIPS = {
   sway: SWAY,
   paint: PAINT,
   teeOff: TEE_OFF,
+  watch: WATCH,
+  play: PLAY,
 } as const satisfies Readonly<Partial<Record<ActivityName, ClipSpec>>>;

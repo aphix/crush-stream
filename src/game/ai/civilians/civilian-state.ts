@@ -128,10 +128,14 @@ export class CityState {
   transit: CityTransit | null = null;
   /** The engine's: the crowd second the bus was last seen standing at each stop, so nobody is drawn getting on one that has not come. Null in the brain, whose bus is on time. */
   busSeen: Float64Array | null = null;
+  /** As `busSeen`, for the ice cream truck: nobody is served by one that is not there. */
+  iceSeen: Float64Array | null = null;
   readonly litter: LitterTable;
   readonly dogs: DogTable;
   readonly power: PowerTable;
   readonly rumors = new RumorTable();
+  /** The life logs' lines of the tick being stepped, three numbers each: whose, the code and the subject (`society-gossip.ts`). */
+  readonly linesLogged: number[] = [];
   /** The reaction steps one alarm has given out (1: taken), so that no two people react on one. */
   readonly alarmSlots: Uint8Array;
   readonly scratchNeeds: Float32Array;
@@ -286,6 +290,7 @@ export function logHistory(state: CityState, resident: number, code: number, sub
   ints[line + HISTORY_FIELD.subject] = subject;
   ints[line + HISTORY_FIELD.tick] = tick;
   ints[base + RESIDENT_INT.historyHead] = head + 1;
+  state.linesLogged.push(resident, code, subject);
   raiseFeedSigns(state, resident, code, subject, tick);
 }
 

@@ -125,6 +125,14 @@ export class PackedMesh {
     uploadRange(this.light, start, end - start);
   }
 
+  /** Writes `value` as float `component` of the light of `corners` corners of `slot`, from its corner `from` on (what a room's TV shows), and sends it. */
+  setLight(slot: number, from: number, corners: number, component: number, value: number): void {
+    const light = this.light.array as Float32Array;
+    const start = (this.slotStart[slot]! + from) * LIGHT_FLOATS;
+    for (let at = start; at < start + corners * LIGHT_FLOATS; at += LIGHT_FLOATS) light[at + component] = value;
+    uploadRange(this.light, start, corners * LIGHT_FLOATS);
+  }
+
   dispose(): void {
     this.mesh.geometry.dispose();
     this.mesh.removeFromParent();

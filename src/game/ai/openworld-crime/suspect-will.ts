@@ -7,12 +7,13 @@ export const WILL = { none: 0, givesUp: 1, talksBack: 2, runs: 3, fights: 4 } as
 
 /**
  * Of a hundred average people one cop comes for, how many do each. Who is wanted for a crime has a night in a cell to lose, so nearly half run; two who are fighting are angry already, so a third fight on (the city's
- * old share); for a red light hardly anyone risks more than words. Tuned by feel.
+ * old share); for a red light or a question hardly anyone risks more than words. Tuned by feel.
  */
 const SHARES: Readonly<Record<number, { givesUp: number; talksBack: number; runs: number; fights: number }>> = {
   [CASE_KIND.crime]: { givesUp: 31, talksBack: 17, runs: 45, fights: 7 },
   [CASE_KIND.fight]: { givesUp: 32, talksBack: 15, runs: 18, fights: 35 },
   [CASE_KIND.jaywalk]: { givesUp: 62, talksBack: 29, runs: 8, fights: 1 },
+  [CASE_KIND.asked]: { givesUp: 60, talksBack: 37, runs: 3, fights: 0 },
 };
 /** From two cops on, running or fighting looks as good to her as this share of it did, and giving up this much better. */
 const MANY_COPS = 2;

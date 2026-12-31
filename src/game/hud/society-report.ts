@@ -68,6 +68,7 @@ const WHEREABOUTS: readonly Group[] = [
   { label: "getting away by car", holds: isGettingAway },
   { label: "out with the tow truck", holds: (state, resident, tick) => isOnTowDuty(state, resident, tick) },
   { label: "out with the street sweeper", holds: (state, resident, tick) => isOnTowDuty(state, resident, tick, EVENT_KIND.sweepOut) },
+  { label: "out with the ice cream truck", holds: (state, resident, tick) => isOnTowDuty(state, resident, tick, EVENT_KIND.iceOut) },
   { label: ACTIVITIES.asleep.words, holds: isAsleep },
   { label: "at home", holds: (state, resident, tick) => isInside(state, resident, RESIDENT_INT.home, tick) },
   { label: "at work", holds: (state, resident, tick) => isInside(state, resident, RESIDENT_INT.work, tick) },

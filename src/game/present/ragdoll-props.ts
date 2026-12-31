@@ -728,7 +728,7 @@ export class PropBodies {
     this.regroup(i, car);
   }
 
-  /** Whether the standing bodies are kept in the world only near a moving body (`PropReach`); off, every one is in. A phone in the open world turns it on. */
+  /** Whether the standing bodies are kept in the world only near a moving body (`PropReach`); off, every one is in. The open world turns it on. */
   gating(on: boolean): void {
     if (on === this.gatingOn) return;
     this.gatingOn = on;

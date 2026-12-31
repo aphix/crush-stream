@@ -45,6 +45,22 @@ function horn(variant: number, rng: Rng): Float32Array {
   return withReverb(filtered(out, Biquad.low(2200, SHOT_RATE)), SHOT_RATE, 1.2, 0.5);
 }
 
+/** How a car's horn is blown close by: a tap, two taps, a long one (start and length of each note, s). */
+const BLOWN = [[[0, 0.22]], [[0, 0.14], [0.24, 0.26]], [[0, 0.75]]] as const;
+export const HORN_PATTERNS = BLOWN.length;
+
+/** A car's horn as it sounds in the street beside it, blown as pattern `pattern`. */
+export function renderHorn(pattern: number): Float32Array {
+  const notes = BLOWN[pattern]!;
+  const [start, length] = notes[notes.length - 1]!;
+  const out = new Float32Array(Math.round((start + length + 0.05) * SHOT_RATE));
+  for (const [from, long] of notes) {
+    addReed(out, from, long, 415, 9, 0.5);
+    addReed(out, from, long, 415 * 1.26, 9, 0.4);
+  }
+  return scaledToPeak(filtered(out, Biquad.high(260, SHOT_RATE), Biquad.low(4200, SHOT_RATE)), SHOT_PEAK);
+}
+
 function siren(variant: number, rng: Rng): Float32Array {
   const seconds = 7;
   const out = new Float32Array(seconds * SHOT_RATE);

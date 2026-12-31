@@ -274,6 +274,16 @@ export function actorOfCopSubject(subject: number): number {
 export function copOfCopSubject(subject: number): number {
   return ((PLAYER_COP_TOP - subject) % PLAYER_COP_STRIDE) - 1;
 }
+/** The subject of an `askedPlayer`: which cop had a word with which player. From 0 up, as the brain hears it too. */
+export function askSubject(actor: number, cop: number): number {
+  return actor * PLAYER_COP_STRIDE + cop;
+}
+export function actorOfAsk(subject: number): number {
+  return Math.floor(subject / PLAYER_COP_STRIDE);
+}
+export function copOfAsk(subject: number): number {
+  return subject % PLAYER_COP_STRIDE;
+}
 /** A fight's bearing that is none (two civilians face each other; a car is not faced). */
 export const NO_BEARING = -1;
 /** `RESIDENT_INT.fightPartner` when the other fighter is a human player on foot (-1 is none, or a car). */
@@ -328,6 +338,8 @@ export const HANGOVER_HOLD_TICKS = 7 * TICKS_PER_GAME_HOUR;
 export const SPECIES_SPEED = [1.4, 2.2, 2.6] as const;
 export const WALK_SPEED_SPREAD = 0.15;
 export const LATERAL_MAX = 1;
+/** More rain than this and people stay in or go in. */
+export const LEAST_RAIN = 0.2;
 export const LATERAL_FADE_DISTANCE = 3;
 /** Longest path (nodes) a leg may hold; a longer one is not walked. */
 export const MAX_PATH_NODES = 128;
@@ -500,7 +512,7 @@ export const DEPOSIT_RENTS = 3;
 export const PURSE_MOST = DEPOSIT_RENTS * RENT;
 
 /** Salts of the draw streams (`residentDraws`): one per kind of choice, so adding a draw to one never moves another. */
-export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, truant: 18, grave: 19, outing: 20, late: 21, wound: 22, litter: 40, group: 50, nightlife: 51, antics: 52, ride: 60, tenants: 61, street: 62, money: 63, roof: 70, pets: 80, cell: 90, who: 100, descent: 101, officer: 102, repair: 103, power: 104, heir: 110, golf: 111 } as const;
+export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, truant: 18, grave: 19, outing: 20, late: 21, wound: 22, litter: 40, group: 50, nightlife: 51, antics: 52, ride: 60, tenants: 61, street: 62, money: 63, roof: 70, pets: 80, cell: 90, who: 100, descent: 101, officer: 102, repair: 103, power: 104, heir: 110, golf: 111, iceCream: 120, rumor: 121 } as const;
 /** Odd multipliers that scramble (seed, resident, salt, index) into a mulberry32 seed. */
 export const MIX_RESIDENT = 0x9e3779b9;
 export const MIX_SALT = 0x85ebca6b;
@@ -610,15 +622,11 @@ export const KNOCKOUT_BLOW_SPAN = 4;
 export const PLAYER_STRIKE_REACH = 1.5;
 export const PUNCH_SPEED = 4;
 export const PUNCH_LIFT = 0.3;
-/** The player's punch: its reach (m), the cosine of its half-arc about his facing, the seconds between punches, the seconds from the press to the blow, and the speed (m/s) it gives the body it lands on. */
-export const PLAYER_PUNCH_REACH = 1.4;
+/** The cosine of a player's blow's half-arc about his facing (how far it reaches and what it does: `Blow`, `held-items.ts`). */
 export const PLAYER_PUNCH_ARC = 0.5;
 /** Whoever stands this far (m) or less over or under his own feet can be punched: a stoop's or a van's step apart, not a storey. */
 export const PLAYER_PUNCH_UP = 1.2;
-export const PLAYER_PUNCH_COOLDOWN = 0.6;
-export const PLAYER_PUNCH_LAND = 0.18;
-export const PLAYER_PUNCH_SPEED = 3;
-/** His punches on one civilian (within `PLAYER_KO_WINDOW` s of each other) and on one cop that put them down. */
+/** His fists' blows on one civilian (within `PLAYER_KO_WINDOW` s of each other) and on one cop that put them down; what is swung counts for more (`Blow.weight`). */
 export const PLAYER_KO_BLOWS = 3;
 export const PLAYER_KO_WINDOW = 10;
 export const COP_KO_BLOWS = 3;
@@ -626,10 +634,10 @@ export const COP_KO_BLOWS = 3;
 export const JAYWALK_STOP_TICKS = 2 * EVENT_LEAD_TICKS;
 /** The longest somebody at the wheel of a getaway car is kept off the street (ten crowd minutes): coming out of it ends it, and this only when the car was taken away with her in it. */
 const GETAWAY_TICKS = 600 * DECISION_HZ;
-/** The longest somebody is out with the tow truck or the street sweeper, longer than any trip of theirs: the truck back in ends it, and this only when no host is left to say so. */
+/** The longest somebody is out with one of the city's trucks, longer than any trip of theirs: the truck back in ends it, and this only when no host is left to say so. */
 const TOW_DUTY_TICKS = 2 * TICKS_PER_GAME_DAY;
 /** The events that take the resident they name off the street at once, and for how long (ticks). */
-export const OFF_STREET_TICKS: Readonly<Record<number, number>> = { [EVENT_KIND.knock]: HOSPITAL_TICKS, [EVENT_KIND.bust]: JAIL_TICKS, [EVENT_KIND.getaway]: GETAWAY_TICKS, [EVENT_KIND.towOut]: TOW_DUTY_TICKS, [EVENT_KIND.sweepOut]: TOW_DUTY_TICKS };
+export const OFF_STREET_TICKS: Readonly<Record<number, number>> = { [EVENT_KIND.knock]: HOSPITAL_TICKS, [EVENT_KIND.bust]: JAIL_TICKS, [EVENT_KIND.getaway]: GETAWAY_TICKS, [EVENT_KIND.towOut]: TOW_DUTY_TICKS, [EVENT_KIND.sweepOut]: TOW_DUTY_TICKS, [EVENT_KIND.iceOut]: TOW_DUTY_TICKS };
 
 /**
  * Alarm: a crash, a car heading at someone or a person down is seen by those out at a door or on the street within `ALARM_SIGHT` metres (the street's length of sight). Whether a person looks up is the seeded chance

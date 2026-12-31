@@ -3,6 +3,7 @@ import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { GARAGE_DOOR } from "../../world/openworld/garage-bay.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
+import { WEATHER_CHOICES } from "../../world/openworld/weather.ts";
 import { buildCityTransit } from "../civilians/city-transit.ts";
 import { SERVICE_COUNT } from "../civilians/litter-table.ts";
 import { GarageDoor } from "./garage-door.ts";
@@ -48,7 +49,7 @@ class TowCity {
   /** `services`: the bus and the trash truck keep their timetables, from ten in the morning, with the truck's one car between the three of them. */
   constructor(services = false) {
     const size = { movers: 9, kerb: 4, patrol: 2, ambulance: 0, service: 1 };
-    const city = { transit: buildCityTransit(map, 150), startHour: 10, startWeekday: 5, litter: { ints: new Int32Array(SERVICE_COUNT) } };
+    const city = { transit: buildCityTransit(map, 150), seed: 0, weather: WEATHER_CHOICES.indexOf("rain"), startHour: 10, startWeekday: 5, litter: { ints: new Int32Array(SERVICE_COUNT) } };
     const desk = services ? { city, car: () => {}, out: () => {} } : null;
     this.traffic = new OpenWorldTraffic(map.places, this.field.ports, new ProximitySight(this.field.ports), size, null, desk, this.desk());
     this.tow = this.traffic.tow!;

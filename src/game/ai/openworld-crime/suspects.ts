@@ -1,7 +1,7 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import type { WalkGraph } from "../../world/openworld/walk-graph.ts";
 import type { Arrests } from "./arrests.ts";
-import { CASE_KIND, type CaseTable, INDOORS, SUBJECT_MODE } from "./case-table.ts";
+import { CASE_KIND, isWord, type CaseTable, INDOORS, SUBJECT_MODE } from "./case-table.ts";
 import { BUST_REACH, COPS_PER_CASE, CRIME_HZ, CRIME_STEP_SECONDS, CRIME_STREAM, FALLEN_SECONDS, FIND_CHANCE, FLEE_GIVE_UP_SECONDS, FLEE_REPLAN_STEPS, FOOT_COP_COUNT, HAIL_REACH, HIDE_ARRIVE, HIDE_SEARCH_REACH, JAYWALK_GIVE_UP_SECONDS, JAYWALK_STOP_SECONDS, LONE_SECONDS, NEAR_COPS_REACH, SEARCH_SECONDS, SLIP_SECONDS, STARTLED_SECONDS, STRUGGLE_SECONDS, TALK_SECONDS, UNSEEN_SECONDS } from "./crime-constants.ts";
 import { crimeDraw } from "./crime-draw.ts";
 import type { FightRules } from "./fight-rules.ts";
@@ -130,7 +130,7 @@ export class Suspects {
 
   /** Whoever runs from the police or fights them is wanted for that from here on, whatever she was stopped for: the society knows of it some seconds later. */
   private wantForMore(caseIndex: number): void {
-    if (this.table.kind[caseIndex] === CASE_KIND.jaywalk) this.table.kind[caseIndex] = CASE_KIND.crime;
+    if (isWord(this.table.kind[caseIndex]!)) this.table.kind[caseIndex] = CASE_KIND.crime;
     this.table.ranAt[caseIndex] = this.hooks.seconds();
   }
 
@@ -155,9 +155,9 @@ export class Suspects {
     const { table, cops } = this;
     const kind = table.kind[caseIndex]!;
     if (kind === CASE_KIND.fight) return;
-    const jaywalks = kind === CASE_KIND.jaywalk;
+    const isStopped = isWord(kind);
     const seconds = this.hooks.seconds();
-    if (jaywalks && (seconds - table.since[slot]! > JAYWALK_GIVE_UP_SECONDS || !this.source.onStreet(table.resident[slot]!, this.walk) || !this.source.walksOn(table.resident[slot]!, seconds))) {
+    if (isStopped && (seconds - table.since[slot]! > JAYWALK_GIVE_UP_SECONDS || !this.source.onStreet(table.resident[slot]!, this.walk) || !this.source.walksOn(table.resident[slot]!, seconds))) {
       this.hooks.letGo(slot);
       return;
     }
@@ -167,7 +167,7 @@ export class Suspects {
     if (gap > BUST_REACH && !((kind === CASE_KIND.crime || gap <= HAIL_REACH) && this.hooks.seen(caseIndex, table.spotX[slot]!, table.spotZ[slot]!))) return;
     const will = this.willOf(caseIndex, slot);
     const inReach = gap <= BUST_REACH;
-    if (inReach && will !== WILL.fights && !jaywalks) {
+    if (inReach && will !== WILL.fights && !isStopped) {
       this.placeAtSpot(slot);
       this.grip(slot, cop);
     } else if (will === WILL.runs && !inReach) this.startFlee(caseIndex, slot);
@@ -175,8 +175,8 @@ export class Suspects {
       if (inReach) this.startFight(caseIndex, slot);
     } else if (gap <= HAIL_REACH) {
       this.placeAtSpot(slot);
-      this.stand(slot, jaywalks || will === WILL.talksBack ? SUBJECT_MODE.arguing : SUBJECT_MODE.surrendered);
-      if (jaywalks) this.hooks.stopped(slot);
+      this.stand(slot, isStopped || will === WILL.talksBack ? SUBJECT_MODE.arguing : SUBJECT_MODE.surrendered);
+      if (isStopped) this.hooks.stopped(slot);
     }
   }
 
@@ -194,7 +194,7 @@ export class Suspects {
     const seconds = this.hooks.seconds();
     const walker = FOOT_COP_COUNT + slot;
     const cop = this.nearestCop(caseIndex, slot);
-    if (table.kind[caseIndex] === CASE_KIND.jaywalk) {
+    if (isWord(table.kind[caseIndex]!)) {
       if (cop >= 0) walkers.face(walker, walkers.x[cop]!, walkers.z[cop]!);
       // He has said his piece, and she goes on her way.
       if (seconds - table.since[slot]! >= JAYWALK_STOP_SECONDS) table.free(slot);
@@ -212,7 +212,7 @@ export class Suspects {
   }
 
   private startFight(caseIndex: number, slot: number): void {
-    if (this.table.kind[caseIndex] === CASE_KIND.jaywalk) this.wantForMore(caseIndex);
+    if (isWord(this.table.kind[caseIndex]!)) this.wantForMore(caseIndex);
     this.placeAtSpot(slot);
     this.stand(slot, SUBJECT_MODE.fighting);
     this.hooks.resisted(this.table.resident[slot]!);
