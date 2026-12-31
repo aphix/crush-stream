@@ -54,6 +54,30 @@ describe("given a counter that sells food or drink to the city's people", () => 
     for (const [room, thing] of [["coffee", HELD.cup], ["bar", HELD.glass], ["store", HELD.sandwich], ["market", HELD.groceries], ["pizza", HELD.slice], ["club", HELD.bottle], ["parlor", HELD.tumbler], ["cards", HELD.tumbler]] as const) expect(sold[room], `over the counter of a ${room}`).toBe(thing);
   });
 
+  it("when the block party's tables stand in the street, then he takes something else off them every step along, and where no table stands there is nothing", () => {
+    const map = buildOpenWorldMap(layOutLots());
+    const city = newCrowd(map, 60, 1);
+    const coffee = new OnFootCoffee();
+    let from = Infinity;
+    const people = { city, isClosed: () => false, streetCounter: () => null, hasPartyFood: (_: number, z: number) => z >= from } as never;
+    const rows = map.places.at(-1)!.handouts!;
+    const at = (z: number, facing = rows[2]!): number => coffee.look(people, new THREE.Vector3(rows[0]!, CHEST, z), facing);
+    expect(at(3.8), "no table").toBe(Infinity);
+    from = 3.8;
+    expect(at(3), "before the one that is down").toBe(Infinity);
+    expect(at(4.6), "before the one that stands").toBeLessThan(0.01);
+    from = 0;
+    const had: number[] = [];
+    for (let z = 2.35; z <= 5.4; z += 0.4) {
+      expect(at(z), `at z ${z.toFixed(2)}: how far he is from their edge's line (m)`).toBeLessThan(0.01);
+      expect(coffee.service, "nobody serves").toBe("unattended");
+      had.push(coffee.thing);
+    }
+    expect(new Set(had).size, "things to take").toBe(5);
+    expect(at(3.8, rows[2]! + Math.PI), "his back to them").toBe(Infinity);
+    expect(at(9), "farther up the street").toBe(Infinity);
+  });
+
   it("when he stands at the ice cream truck's hatch, then it has a cone for him, handed over by its driver; two steps to the side, or turned away, it has nothing", () => {
     const map = buildOpenWorldMap(layOutLots());
     const city = newCrowd(map, 60, 1);

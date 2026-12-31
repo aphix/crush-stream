@@ -1,12 +1,16 @@
 import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { OPEN_AIR } from "../../world/openworld/open-air.ts";
+import { COOK_SPOT } from "../../world/openworld/party-street.ts";
 import { isTee, PLAYERS_TEE, RANGE_HOST } from "../../world/openworld/roof-range.ts";
 import { AISLE_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, STAND_COLUMNS, STAND_SPOTS, TABLE, TABLE_STRIDE } from "../../world/openworld/walk-graph.ts";
+import { ADULT_AGE } from "./civilian-ages.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM } from "./civilian-constants.ts";
+import { dayOf } from "./civilian-clock.ts";
+import { NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
-import { markDirty, type CityState } from "./civilian-state.ts";
+import { ageOf, markDirty, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
+import { GROUP } from "./society-groups.ts";
 
 /** Odd multiplier that scatters resident numbers over the counter's lanes. */
 const LANE_HASH = 2654435761;
@@ -40,7 +44,7 @@ function freeStands(state: CityState, place: number): number {
 }
 
 /** Metres between two seats of `place`. */
-export function seatGap(state: CityState, place: number, one: number, two: number): number {
+function seatGap(state: CityState, place: number, one: number, two: number): number {
   const seats = state.map.places[place]!.seats!;
   return hypot2(seats[one * SEAT_STRIDE]! - seats[two * SEAT_STRIDE]!, seats[one * SEAT_STRIDE + 1]! - seats[two * SEAT_STRIDE + 1]!);
 }
@@ -68,6 +72,21 @@ function isNear(state: CityState, place: number, one: number, two: number, reach
 export function isOneTable(state: CityState, place: number, one: number, two: number): boolean {
   const table = tableBefore(state, place, one);
   return table === tableBefore(state, place, two) && (table !== 0 || isNear(state, place, one, two, BESIDE));
+}
+
+/** Per place, for each seat a row of the metres to every other at its table or beside it, Infinity to the rest (`gapTable`). Keyed by the place, whose seats never move. */
+const GAP_TABLES = new WeakMap<object, Float64Array>();
+
+/** The gaps between the seats of `place`, `seatCount` a row, worked out the first time they are asked for: whoever sits looks for company in every frame. */
+export function gapTable(state: CityState, place: number): Float64Array {
+  const key = state.map.places[place]!;
+  const known = GAP_TABLES.get(key);
+  if (known !== undefined) return known;
+  const count = state.venues.seatCount[place]!;
+  const gaps = new Float64Array(count * count);
+  for (let one = 0; one < count; one++) for (let two = 0; two < count; two++) gaps[one * count + two] = isOneTable(state, place, one, two) ? seatGap(state, place, one, two) : Infinity;
+  GAP_TABLES.set(key, gaps);
+  return gaps;
 }
 
 /** The seat of `place`'s room `resident` sits on, `NO_SEAT` when she stands. */
@@ -235,12 +254,14 @@ export function hasSpots(state: CityState, place: number): boolean {
   return entry.openAir !== undefined || (entry.onRowhomeRoof === true && entry.seats !== undefined);
 }
 
-/** Whether every spot of such a place is held that a resident may have. */
-export function isFull(state: CityState, place: number): boolean {
+/** Whether such a place has not `count` spots left that a resident may have. */
+export function isFull(state: CityState, place: number, count = 1): boolean {
   if (!hasSpots(state, place)) return false;
   const first = state.venues.seatBase[place]!;
-  const kept = place === state.index.placeByName.get(PLACE_NAMES.range) ? PLAYERS_TEE : NO_SEAT;
-  for (let spot = 0; spot < state.venues.seatCount[place]!; spot++) if (spot !== kept && state.seatOwner[first + spot] === NO_PLACE) return false;
+  const { placeByName } = state.index;
+  const kept = place === placeByName.get(PLACE_NAMES.range) ? PLAYERS_TEE : place === placeByName.get(PLACE_NAMES.party) ? COOK_SPOT : NO_SEAT;
+  let left = count;
+  for (let spot = 0; spot < state.venues.seatCount[place]!; spot++) if (spot !== kept && state.seatOwner[first + spot] === NO_PLACE && --left === 0) return false;
   return true;
 }
 
@@ -261,7 +282,8 @@ function comesWith(state: CityState, resident: number, other: number): boolean {
 
 /** Whether `resident`, at a place in the open for `purpose`, falls into talk with `other` beside her. */
 function wouldTalk(state: CityState, resident: number, other: number, purpose: number): boolean {
-  if (comesWith(state, resident, other)) return true;
+  // At the block party everybody talks to whoever stands across from her.
+  if (comesWith(state, resident, other) || purpose === PURPOSE.blockParty) return true;
   if (KEEPS_APART.has(purpose) || KEEPS_APART.has(state.ints[other * RESIDENT_INT_STRIDE + RESIDENT_INT.legPurpose]!)) return false;
   return traitOf(state, resident, TRAIT.sociability) + traitOf(state, other, TRAIT.sociability) >= STRANGERS_TALK;
 }
@@ -284,16 +306,28 @@ export function joinBeside(state: CityState, resident: number, place: number, pu
   markDirty(state, other);
 }
 
+/** Nobody takes the block party's grill for less than this (ticks). */
+const COOKS_FOR = 30 * TICKS_PER_GAME_MINUTE;
+
+/** Whether `resident`, a guest of the block party from her arrival or `from` on, takes its grill if it is free: a grown-up with no child by the hand, who stays a while. */
+export function wouldCook(state: CityState, resident: number, from = state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.arriveTick]!): boolean {
+  const base = resident * RESIDENT_INT_STRIDE;
+  return state.ints[base + RESIDENT_INT.charge] === NO_PLACE && state.ints[base + RESIDENT_INT.nextDecisionTick]! - from >= COOKS_FOR && ageOf(state, resident, dayOf(from, state.startHour)) >= ADULT_AGE;
+}
+
 /** How well `spot` of `place` suits `resident` who is there for `purpose` (-1: not at all): best beside whoever she is out with; then, for company, beside somebody to talk to, else with nobody beside her. Whoever sleeps out has a pair, and a bench if there is one, to herself. */
 function spotWorth(state: CityState, resident: number, place: number, spot: number, purpose: number): number {
   // On the driving range the first mat is for whoever runs it (who learns it from him watches) and one is the players'; a guest takes a free one before she watches.
   if (purpose === PURPOSE.roofGolf) return spot === RANGE_HOST ? 2 : isTee(spot) ? -1 : 1;
   if (purpose === PURPOSE.golfGuest) return spot === RANGE_HOST || spot === PLAYERS_TEE ? -1 : isTee(spot) ? 2 : 1;
+  if (purpose === PURPOSE.blockParty && spot === COOK_SPOT) return wouldCook(state, resident) ? 4 : -1;
   const beside = besideSpot(state, place, spot);
   const lies = purpose === PURPOSE.sleepRough;
   if (beside === NO_PLACE) return lies && state.map.places[place]!.seats![spot * SEAT_STRIDE + 3]! > 0 ? 3 : 1;
   if (lies || state.ints[beside * RESIDENT_INT_STRIDE + RESIDENT_INT.legPurpose] === PURPOSE.sleepRough) return -1;
   if (comesWith(state, resident, beside)) return 3;
+  // Two who play catch have a pair of spots to themselves.
+  if (state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.groupKind] === GROUP.catch || state.ints[beside * RESIDENT_INT_STRIDE + RESIDENT_INT.groupKind] === GROUP.catch) return -1;
   return wouldTalk(state, resident, beside, purpose) ? 2 : 0;
 }
 
@@ -406,9 +440,15 @@ function buildSpotTable(state: CityState, place: number): Float64Array {
   const points = roomPoints(state, place);
   const table = new Float64Array(spots + points * points).fill(-1, spots);
   const spot = new StandSpot();
-  const { counter, doorX, doorZ } = state.map.places[place]!;
+  const { counter, handouts, doorX, doorZ } = state.map.places[place]!;
   for (let at = 0; at < STAND_COLUMNS + stands + clerks; at++) {
-    if (counter === undefined) {
+    if (handouts !== undefined) {
+      const from = at * COUNTER_STRIDE;
+      spot.x = handouts[from]!;
+      spot.z = handouts[from + 1]!;
+      spot.yaw = handouts[from + 2]!;
+      spot.surfaceY = handouts[from + 3]!;
+    } else if (counter === undefined) {
       // Nothing is bought there: its lanes are its door.
       spot.x = doorX;
       spot.z = doorZ;

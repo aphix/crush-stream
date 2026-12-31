@@ -115,6 +115,12 @@ export interface CarPaint {
 /** A siren's lamps: the mesh they are on, and each lens's first vertex in it and how many it has, red and blue in turn. */
 export type SirenLamps = { readonly mesh: THREE.Mesh; readonly lenses: readonly (readonly [first: number, count: number])[] };
 
+/**
+ * What is solid of a body hung on a car: per convex solid the vertices of `position` (x, y, z in the car's frame, as drawn now) it stands round; `version` counts their moves. `top` and `reach`: its
+ * highest and farthest (m) from the car's origin.
+ */
+export type HungBody = { readonly solids: readonly Int32Array[]; readonly position: ArrayLike<number>; readonly version: number; readonly top: number; readonly reach: number };
+
 type GlassBurst = (origin: THREE.Vector3, velocity: THREE.Vector3, count: number) => void;
 
 /** G-key overlay: the cage's plan box drawn as a box over this height band (m, display only). */
@@ -502,12 +508,19 @@ export abstract class CarCore {
   kills = 0;
   /** Last slice's drive (applyDrive writes it). `spin`: the driven wheels' longitudinal slip ratio 0–1; `lock` / `slide`: 0–1 wheel slip for tyre FX (brake lock-up, sideways slide); `spinSpeed`: m/s the driven wheels' tread runs ahead of the body, 0 gripping (state: a spin builds and fades over the driveline's rotating mass, so it rides in the flight block and on the wire; the gear and revs are read off `along + spinSpeed`); `drift`: the drift assist's state; `hold`: sideways grip (m/s) left this step, spent by a face the car is pressed on (`wallBounce`); `ebrakeK`: the handbrake grip actually applied, 0–1, ramped in and out over `DRIVE.ebrakeIn` / `ebrakeOut`; `boostK`: the boost thrust applied, 0 or 1. A car put on a spot gets it back as built (`stopDrive`). */
   readonly drive = { ...DRIVE_AT_REST };
-  /** A push from outside the crash sim (a bullet's), m/s. */
+  /** A push from outside the crash sim (a bullet's), m/s. A wreck's masses take it with its body: left behind, a lasting push at a wall ran the two apart until the car left the map. */
   shove(x: number, y: number, z: number): void {
     this.poked?.(this, POKE.shove, x, y, z);
     this.velocity.x += x;
     this.velocity.y += y;
     this.velocity.z += z;
+    if (!this.deform.massActive) return;
+    for (const m of this.deform.masses) {
+      if (!m.dynamic) continue;
+      m.vel.x += x;
+      m.vel.y += y;
+      m.vel.z += z;
+    }
   }
 
   /** The pedal (0–1) a driver holds on the grid, eased: the dial's and the engine voice's revs while the sim holds the car on its brakes (`carRpm`). Presentation only: no sim state, in no digest or clip; the race writes it each step, a guest eases it (`easeGridRevs`). */
@@ -558,6 +571,11 @@ export abstract class CarCore {
   protected readonly wheelSpin = new Float64Array(4);
   /** Each drawn wheel's rate about its axle (rad/s, forward positive): what turns `wheelSpin`. */
   readonly wheelRate = new Float64Array(4);
+  /** The speed (m/s) along the nose of what each wheel stands on, 0 for the world's ground: its tread turns against that (`applyDrive` writes it). */
+  readonly wheelGround = new Float64Array(4);
+  /** The engine's pull at the treads this step (m/s², forward positive), and how much of it the ground's grip did not take: what is there for a face its tyres press (`applyDrive` writes them, the step's end clears them). */
+  treadPull = -0;
+  treadSpare = -0;
   /** Throttle (−1..1) of a driven body in the air, which winds its wheels up (`applyDrive` writes it; drive state idles there). */
   airThrottle = -0;
   /** Every pane (`addGlass`); a car the distance detail has cut draws the shown ones through `CoverBatch`. */
@@ -674,6 +692,8 @@ export abstract class CarCore {
   private sirenMat: THREE.MeshStandardMaterial | null = null;
   /** What flashes with the sirens on: the cruiser's own light bar, or what the body hung on the car has (`ServiceShells`); null: nothing. */
   sirenLamps: SirenLamps | null = null;
+  /** The body hung on the car over its own (a bus's, a rubbish truck's: `ServiceShells`), solid to whoever meets it as his own body is; null: none. The car's own physics does not know it. */
+  hungBody: HungBody | null = null;
   private sirensOn = false;
   private sirenLit = 0;
   /** How much snow stands on it (0 to 1), read by all its paints; drawing only (`setStandingSnow`). */
@@ -1458,13 +1478,24 @@ export abstract class CarCore {
     this.gridRev = 0;
   }
 
+  /** The speed (m/s) wheel `i`'s tread runs at under a body going `along` its nose, unlocked: the driven ones' (`drivenAxles`) ahead of it by the drive's spin (`spinSpeed`). */
+  treadTravel(i: number, along: number, driven: number): number {
+    const over = along - this.wheelGround[i]!;
+    return over + ((driven & (i < 2 ? 1 : 2)) !== 0 ? Math.sign(over) * this.drive.spinSpeed : 0);
+  }
+
+  /** How far wheel `i` is locked, 0 to 1: the brakes', and the handbrake's on the rear pair. */
+  wheelLock(i: number): number {
+    const d = this.drive;
+    return i >= 2 ? Math.max(d.ebrakeK, d.lock) : d.lock;
+  }
+
   /**
    * Drawn, and the turn a popped wheel leaves at (`dropWheel`). Rolling, each tyre turns with its contact point's travel along the heading over the drawn radius
    * (tyre radius × wheel scale): body speed less yaw rate × sideways offset, so inner wheels turn slower; a locked wheel (handbrake on the
    * rear pair, hard-brake `lock`) turns less. In the air the wheels keep their rate and lose it to bearing drag, throttle winding a driven body's up.
    */
   protected spinWheels(dt: number, rolling: boolean): void {
-    const d = this.drive;
     const inv = 1 / (this.frame.rig.tyre.r * this.wheels[0]!.scale.x);
     const along = this.velocity.dot(this.forward);
     const decay = Math.exp(-dt / AIR_SPIN_TAU);
@@ -1472,8 +1503,7 @@ export abstract class CarCore {
     // The driven wheels' tread runs ahead of the body by the drive's spin (`spinSpeed`); the others roll at the body's speed.
     const driven = drivenAxles(CLASSES[carClass(this)]);
     for (let i = 0; i < this.wheels.length; i++) {
-      const tread = along + ((driven & (i < 2 ? 1 : 2)) !== 0 ? Math.sign(along) * d.spinSpeed : 0);
-      if (rolling) this.wheelRate[i] = (tread - this.angular.y * this.frame.wx[i]!) * inv * (1 - (i >= 2 ? Math.max(d.ebrakeK, d.lock) : d.lock));
+      if (rolling) this.wheelRate[i] = (this.treadTravel(i, along, driven) - this.angular.y * this.frame.wx[i]!) * inv * (1 - this.wheelLock(i));
       else this.wheelRate[i] = this.wheelRate[i]! * decay + wind;
       this.wheelSpin[i]! += this.wheelRate[i]! * dt;
       if (!this.looseWheels[i]!.loose) this.wheels[i]!.rotation.x = this.wheelSpin[i]!;

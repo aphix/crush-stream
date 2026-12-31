@@ -1,4 +1,5 @@
 import { AISLE_STRIDE, NO_SHORTCUTS, SEAT_STRIDE, STAND_COLUMNS, STAND_SPOTS } from "../../world/openworld/walk-graph.ts";
+import { COOK_SPOT } from "../../world/openworld/party-street.ts";
 import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { DECISION_HZ, NO_SEAT, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
@@ -274,6 +275,18 @@ export function walkOutTicks(state: CityState, resident: number, place: number, 
   return Math.ceil(seconds * DECISION_HZ);
 }
 
+/** Decision ticks a stay that goes on in `place` takes her to get from where she was (`RESIDENT_INT.leftSpot`) to the seat or spot she holds now; 0 when she kept it. */
+export function walkOverTicks(state: CityState, resident: number, place: number): number {
+  const left = state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.leftSpot]!;
+  const seat = state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.seat]!;
+  if (state.map.places[place]!.aisle === undefined || left === NO_SEAT || left < LEFT_DOOR || seat === NO_SEAT) return 0;
+  if (left === LEFT_DOOR) doorSpot(state, place, leftAt);
+  else leftSpotAt(state, resident, place, left, leftAt);
+  leftSpotAt(state, resident, place, seat, doorAt);
+  const table = spotTable(state, place);
+  return Math.ceil((table[walkSlot(state, place, table, leftAt, doorAt)]! / state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!) * DECISION_HZ);
+}
+
 /** Decision ticks she takes to walk in from the door of `place` to her buying lane; 0 where it has no aisle. */
 export function walkInTicks(state: CityState, resident: number, place: number): number {
   const entry = state.map.places[place]!;
@@ -327,8 +340,12 @@ function roomEnds(state: CityState, resident: number, place: number, worker: boo
   if (!isCounterVenue(state.venues.venueOf[place]!)) {
     if (spot === NO_SEAT) return false;
     ROOM.kind = leftSpotAt(state, resident, place, spot, ROOM.end) ? ROOM_END.seat : ROOM_END.loose;
-    copySpot(ROOM.end, ROOM.lane);
-    ROOM.buy = 0;
+    // At the block party a guest takes something off a table on her way to the others; its cook goes straight to the grill.
+    if (state.map.places[place]!.handouts !== undefined && spot !== COOK_SPOT) fromSpotTable(table, laneOf(resident), ROOM.lane);
+    else {
+      copySpot(ROOM.end, ROOM.lane);
+      ROOM.buy = 0;
+    }
     return true;
   }
   fromSpotTable(table, laneOf(resident), ROOM.lane);

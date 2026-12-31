@@ -63,23 +63,23 @@ function setInt(state: CityState, resident: number, field: number, value: number
 }
 
 /** Whether nothing keeps `resident` at `tick`: she is neither in trouble nor out with others, has no shift, school or funeral within `hours`, and no story to tell soon. */
-function hasTime(state: CityState, resident: number, tick: number, hours: number): boolean {
+function hasTime(state: CityState, resident: number, tick: number, hours: number, letOut = false): boolean {
   if (!isFreePerson(state, resident) || isKeptAway(state, resident) || intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.busAway || intAt(state, resident, RESIDENT_INT.groupLead) !== NO_PLACE) return false;
   if (intAt(state, resident, RESIDENT_INT.nextDecisionTick) < tick) return false;
   const flags = intAt(state, resident, RESIDENT_INT.flags);
-  if ((flags & FLAG.wanted) !== 0 || isSpokenFor(state, resident, tick, hours) || isStorySoon(state, resident, tick)) return false;
+  if ((flags & FLAG.wanted) !== 0 || isSpokenFor(state, resident, tick, hours, letOut) || isStorySoon(state, resident, tick)) return false;
   if (intAt(state, resident, RESIDENT_INT.work) === NO_PLACE || (flags & FLAG.laidOff) !== 0) return true;
   return (shiftStartOf(state, resident) - hourOfDay(tick, state.startHour) + HOURS_PER_GAME_DAY) % HOURS_PER_GAME_DAY >= hours;
 }
 
 /** Whether `resident`, staying somewhere at `tick`, is free for the evening: she has time, is not at work and mourns nobody. */
-function canStayUp(state: CityState, resident: number, tick: number, hours: number): boolean {
-  return intAt(state, resident, RESIDENT_INT.arriveTick) <= tick && intAt(state, resident, RESIDENT_INT.legPurpose) !== NEED.work && !isMourning(state, resident, tick) && hasTime(state, resident, tick, hours);
+function canStayUp(state: CityState, resident: number, tick: number, hours: number, letOut = false): boolean {
+  return intAt(state, resident, RESIDENT_INT.arriveTick) <= tick && intAt(state, resident, RESIDENT_INT.legPurpose) !== NEED.work && !isMourning(state, resident, tick) && hasTime(state, resident, tick, hours, letOut);
 }
 
-/** Whether she can be called out from there: she has no small children to stay in with either. */
-function canComeOut(state: CityState, resident: number, tick: number, hours: number): boolean {
-  return canStayUp(state, resident, tick, hours) && !mindsChildren(state, resident, tick);
+/** Whether she can be called out from there: she has no small children to stay in with either. `letOut`: from school too, as it is out. */
+export function canComeOut(state: CityState, resident: number, tick: number, hours: number, letOut = false): boolean {
+  return canStayUp(state, resident, tick, hours, letOut) && !mindsChildren(state, resident, tick);
 }
 
 /** Whether `resident`, one of a household, can be called to its table at `tick`: from where she stays, or on her way somewhere on an ordinary errand, which she then finishes with a look in at the door. */
@@ -146,7 +146,7 @@ function askFriends(state: CityState, resident: number, tick: number, draw: () =
 }
 
 /** The tick `resident`, called away at `tick`, can leave where she is at the soonest: at the door of where she is going, without going in, or once she has walked in where she has just come. */
-function soonestAway(state: CityState, resident: number, tick: number): number {
+export function soonestAway(state: CityState, resident: number, tick: number): number {
   const arrive = intAt(state, resident, RESIDENT_INT.arriveTick);
   return arrive > tick ? arrive : Math.max(tick + 1, arrive + walkInTicks(state, resident, intAt(state, resident, RESIDENT_INT.place)));
 }

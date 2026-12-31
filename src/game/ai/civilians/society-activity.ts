@@ -45,6 +45,8 @@ import { noteNeuroticism } from "./civilian-traits.ts";
 import { ageOf, isOffStreet, type CityState } from "./civilian-state.ts";
 import { FURNISHING, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD } from "../../world/openworld/interior-kinds.ts";
 import { hasStoop } from "../../world/openworld/openworld-facade-solids.ts";
+import { COOK_SPOT, isByTheSpeaker } from "../../world/openworld/party-street.ts";
+import { PARTY_FOOD_TICKS, SERVED_AFTER } from "./civilian-meal.ts";
 import { MOURNER_WAY, mournerWay, mournerWays } from "../../world/openworld/graveyard.ts";
 import { KERB_SEAT, kerbSeatOf } from "../../world/openworld/kerb-seat.ts";
 import { BED_STRIDE, ROOF_SPOT_STRIDE, SEAT_STRIDE, STAIR_ENDS, TABLE, TABLE_STRIDE } from "../../world/openworld/walk-graph.ts";
@@ -56,6 +58,7 @@ import { AISLE_WALK, aimWalk, leftSpotAt, planRoom, ROOM, ROOM_END, WALK, walkOu
 import { goesForIceCream, readLine } from "./ice-cream-line.ts";
 import { goesByBus, readAway, readBusStop } from "./society-bus.ts";
 import { getOutTick, satTick } from "./society-cars.ts";
+import { NO_BALL } from "./society-catch.ts";
 import { readCell } from "./society-cells.ts";
 import { isDecksSpot } from "./society-decks.ts";
 import { golfs, swingAt } from "./society-golf.ts";
@@ -90,6 +93,8 @@ export class ActivityReading {
   x = 0;
   z = 0;
   yaw = 0;
+  /** The ball she plays catch with: 0 in her hand, up to 1 on its way from it to her partner's, `NO_BALL` when it is not hers to show. */
+  ball = NO_BALL;
   /** World y of the floor under her bed or her chair: `abed` only. */
   floorY = 0;
   /** In her own home, whose floor is at `floorY`, asleep in bed, at table or before the TV: not one asleep out on a bench. */
@@ -661,6 +666,8 @@ function readRoom(state: CityState, resident: number, place: number, worker: boo
   placeAt(ROOM.end, ROOM.kind === ROOM_END.spot, out);
   // At the club whoever has a spot on the floor dances, to what somebody at the decks plays.
   if (isDecksSpot(state, place, spot)) out.code = ACTIVITY.mix;
+  else if (spot === COOK_SPOT && intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.blockParty) out.code = ACTIVITY.grill;
+  else if (isByTheSpeaker(spot) && intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.blockParty && scratch.age * DECISION_HZ > SERVED_AFTER + PARTY_FOOD_TICKS) out.code = ACTIVITY.dance;
   else out.code = ROOM.kind === ROOM_END.loose && spot !== NO_SEAT && intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.clubNight ? ACTIVITY.dance : ACTIVITY.idle;
   out.sinceSeconds = scratch.age;
   out.leftSeconds = scratch.rest;
@@ -1041,6 +1048,7 @@ export function readActivity(state: CityState, resident: number, seconds: number
   out.fixed = false;
   out.fromNode = NO_INDEX;
   out.toNode = NO_INDEX;
+  out.ball = NO_BALL;
   out.floorY = 0;
   out.abed = false;
   out.hidden = false;

@@ -32,6 +32,22 @@
     }
   },
   {
+    "name": "activity_awaitBall",
+    "description": "ready for the ball. Read by ai/civilians/society-catch.ts#readCatch.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_block",
     "description": "blocking a punch. Read by ai/civilians/society-activity.ts#readFight.",
     "parameters": {
@@ -146,6 +162,22 @@
   {
     "name": "activity_carOutLed",
     "description": "a suspect let out of a patrol car by the cop leading her (a 1.6 s clip). Read by ai/openworld-crime/car-boarding.ts#suspectAtDoor.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "activity_catchBall",
+    "description": "catching a ball (a 0.9 s clip). Read by ai/civilians/society-catch.ts#readCatch.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -320,6 +352,22 @@
     }
   },
   {
+    "name": "activity_grill",
+    "description": "cooking at the block party's grill. Read by ai/civilians/society-activity.ts#readRoom.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_handsInPockets",
     "description": "standing with both hands in the pockets. Read by ai/civilians/society-idle.ts#readFidget.",
     "parameters": {
@@ -338,6 +386,22 @@
   {
     "name": "activity_handsUp",
     "description": "standing with both hands up before a cop, or whoever takes her car. Read by ai/openworld-crime/crime-poses.ts#fillCopPoses.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "activity_hangHead",
+    "description": "being told off, head down. Read by ai/civilians/society-open-air.ts#readOpenAir.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -656,6 +720,22 @@
     }
   },
   {
+    "name": "activity_scold",
+    "description": "telling a child off, a hand up. Read by ai/civilians/society-open-air.ts#readOpenAir.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_shiver",
     "description": "hugging herself against the cold of the night. Read by ai/civilians/society-idle.ts#readFidget.",
     "parameters": {
@@ -866,6 +946,22 @@
   {
     "name": "activity_teeOff",
     "description": "hitting a golf ball off the roof (a 6 s clip). Read by ai/civilians/society-activity.ts#readOnRoof.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "activity_throwBall",
+    "description": "throwing a ball to somebody (a 0.9 s clip). Read by ai/civilians/society-catch.ts#readCatch.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1821,6 +1917,27 @@
     }
   },
   {
+    "name": "event_partyCalled",
+    "description": "a player asked for another block party, and there will be one. Applied by ai/civilians/block-party.ts#call.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
     "name": "event_poleDown",
     "description": "the pole that carries a block's power came down. Applied by ai/civilians/civilian-events.ts#completeEvents.",
     "parameters": {
@@ -2316,6 +2433,22 @@
     }
   },
   {
+    "name": "purpose_blockParty",
+    "description": "the block party: goes to the neighbors' party in the closed street (ends at a door, on foot). Launched by ai/civilians/society-duties.ts#attendParty.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "purpose_bottles",
     "description": "looking for bottles: someone with no home collects cans and bottles (ends standing outdoors, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
     "parameters": {
@@ -2510,6 +2643,22 @@
   {
     "name": "purpose_errand",
     "description": "an errand: run an errand at a shop (ends at a door, may take the car). Launched by ai/civilians/civilian-plan.ts#chooseByUtility.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_fetchChild",
+    "description": "fetching a child home: walks over to where a child of the household plays on after dark (ends standing outdoors, on foot). Launched by ai/civilians/society-lamps.ts#missChildren.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -2956,6 +3105,22 @@
     }
   },
   {
+    "name": "purpose_playCatch",
+    "description": "a game of catch: throws a ball about with a friend at the park's court (ends at a door, on foot). Launched by ai/civilians/society-outings.ts#playCatch.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "purpose_pullPlug",
     "description": "turning that radio off: climbs up to turn the pirate radio off (ends at a door, on foot). Launched by ai/civilians/society-radio.ts#takeSides.",
     "parameters": {
@@ -3294,6 +3459,38 @@
   {
     "name": "purpose_tabbyPlay",
     "description": "a run: the tabby gang runs about (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_tellOff",
+    "description": "telling a child off: tells a child off for playing on after the street lamps came on (ends at a door, on foot). Launched by ai/civilians/society-lamps.ts#tellOff.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_toldOff",
+    "description": "being told off: is told off for playing on after the street lamps came on (ends at a door, on foot). Launched by ai/civilians/society-lamps.ts#keepLamps.",
     "parameters": {
       "type": "object",
       "properties": {

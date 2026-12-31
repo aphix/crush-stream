@@ -104,6 +104,9 @@ const HELD_ITEMS = {
   // Eaten to the last bite: it leaves nothing.
   cone: { ...DRINK, name: "Ice cream", ...against(0.023), use: "eat", uses: 5, throwSpeed: 9, litter: null },
   lawnChair: { ...LOAD, name: "Lawn chair", throwSpeed: 9 },
+  // Whoever cooks at the block party has them; a player never does. Flat in the hand as a phone is, but on past the fingers and down, onto the grill.
+  tongs: { ...PHONE, name: "Tongs", up: [0, -0.9, -0.44], carry: "shouldered", use: "none", throwSpeed: 0, setDown: false },
+  baseball: { ...DRINK, name: "Baseball", ...against(0.036), use: "none", uses: 0, useSeconds: 0, throwSpeed: 20, litter: null },
 } as const satisfies Readonly<Record<string, HeldItem>>;
 
 type HeldName = keyof typeof HELD_ITEMS;

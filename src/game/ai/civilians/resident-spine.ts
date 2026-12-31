@@ -67,6 +67,7 @@ const DUTY = "ai/civilians/society-duties.ts#";
 const OUTINGS = "ai/civilians/society-outings.ts#";
 const TENANTS = "ai/civilians/society-tenants.ts#";
 const RADIO = "ai/civilians/society-radio.ts#";
+const LAMPS = "ai/civilians/society-lamps.ts#";
 
 /** The needs: purposes 0-5, chosen by utility from the need levels; `urge` is the mood code while the need is pressing. */
 export const NEEDS = {
@@ -157,6 +158,12 @@ export const PURPOSES = {
   iceCream: { about: "goes out to the ice cream truck and home again", label: "an ice cream", log: "had an ice cream and went back to", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: ["ai/civilians/society-ice-cream.ts#hearJingle"] },
   guardSpot: { about: "whoever guards his parking spot sits by it on a lawn chair", label: "guarding his parking spot", log: "guarded the parking spot outside", mood: M.busy, outdoor: true, drive: true, crime: C.none, launch: STORY },
   driveOut: { about: "whoever guards his parking spot drives off for the morning, however near, and the lawn chair holds it", label: "a drive for coffee, his spot saved", log: "drove out for coffee to", mood: M.fine, outdoor: false, drive: true, crime: C.none, launch: STORY },
+  blockParty: { about: "goes to the neighbors' party in the closed street", label: "the block party", log: "was at the", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: [`${DUTY}attendParty`] },
+  // Children at play
+  playCatch: { about: "throws a ball about with a friend at the park's court", label: "a game of catch", log: "played catch at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: [`${OUTINGS}playCatch`] },
+  fetchChild: { about: "walks over to where a child of the household plays on after dark", label: "fetching a child home", log: "went to fetch a child from", mood: M.annoyed, outdoor: true, drive: false, crime: C.none, launch: [`${LAMPS}missChildren`] },
+  tellOff: { about: "tells a child off for playing on after the street lamps came on", label: "telling a child off", log: "told a child off at", mood: M.angry, outdoor: false, drive: false, crime: C.none, launch: [`${LAMPS}tellOff`] },
+  toldOff: { about: "is told off for playing on after the street lamps came on", label: "being told off", log: "was told off at", mood: M.sad, outdoor: false, drive: false, crime: C.none, launch: [`${LAMPS}keepLamps`] },
 } as const satisfies Readonly<Record<string, PurposeRow>>;
 
 /** Needs then purposes: every leg purpose by its code. */
@@ -169,6 +176,8 @@ const READ = "ai/civilians/society-activity.ts#";
 const ACTS = "ai/civilians/society-act-reader.ts#";
 const FIDGET = "ai/civilians/society-idle.ts#readFidget";
 const LAW: Launch = ["ai/openworld-crime/crime-poses.ts#fillCopPoses"];
+const CATCH: Launch = ["ai/civilians/society-catch.ts#readCatch"];
+const IN_THE_OPEN: Launch = ["ai/civilians/society-open-air.ts#readOpenAir"];
 const POLICE_HOLDS: Launch = ["ai/openworld-crime/crime-poses.ts#writeHolds"];
 const HOPS: Launch = ["ai/openworld-crime/hurdles.ts#pose"];
 const LED: Launch = ["ai/openworld-crime/car-boarding.ts#suspectAtDoor"];
@@ -244,6 +253,15 @@ export const ACTIVITIES = {
   play: { about: "on the sofa with a video game on", words: "playing a video game", clip: 0, launch: [`${READ}readOnSofa`] },
   // At the club
   mix: { about: "playing the club's music at its decks", words: "playing the music", clip: 0, launch: [`${READ}readRoom`] },
+  // At the block party
+  grill: { about: "cooking at the block party's grill", words: "at the grill", clip: 0, launch: [`${READ}readRoom`] },
+  // Catch
+  throwBall: { about: "throwing a ball to somebody", words: "throwing the ball", clip: 0.9, launch: CATCH },
+  catchBall: { about: "catching a ball", words: "catching the ball", clip: 0.9, launch: CATCH },
+  awaitBall: { about: "ready for the ball", words: "waiting for the ball", clip: 0, launch: CATCH },
+  // Out after dark
+  scold: { about: "telling a child off, a hand up", words: "telling somebody off", clip: 0, launch: IN_THE_OPEN },
+  hangHead: { about: "being told off, head down", words: "getting told off", clip: 0, launch: IN_THE_OPEN },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**
@@ -339,6 +357,8 @@ export const EVENT_KINDS = {
   askedPlayer: { about: "a cop had a word with a player over what people say", remark: null, brain: [`${REACT}clearSuspect`] },
   // HelpUp: after an `ambulance` at the same second it says that a player phoned for it
   helped: { about: "a player helped someone up off the street, woke someone who slept there, or phoned for the ambulance", remark: null, brain: ["ai/civilians/society-helped.ts#applyHelped", `${EVENTS}applyReactionEvents`] },
+  // BlockParty: its subject is the cook he asked
+  partyCalled: { about: "a player asked for another block party, and there will be one", remark: "the next party in the street", brain: ["ai/civilians/block-party.ts#call"] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 export type NewsRow = Row & { readonly words: string; readonly fame: 1 | 2 | 3 | 4 | 5; readonly tone: "good" | "funny" | "bad"; readonly share?: number; readonly isCrime?: true };
@@ -557,6 +577,9 @@ export const LOG_EVENTS = {
   questioned: { about: "was asked by the police about what people say", mood: M.annoyed, stress: 0.05 },
   // HelpUp
   helpedUp: { about: "was helped up off the street by a stranger", mood: M.happy, stress: -0.05 },
+  // Out after dark
+  toldOffChild: { about: "told a child off for being out after dark", mood: M.angry, stress: 0.05 },
+  gotToldOff: { about: "was told off for being out after dark", mood: M.sad, stress: 0.05 },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
 /** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open); `meals` the hours [from, to) it cooks in, none for a place with no kitchen; `adults`: nobody under age goes in, as a guest or to work. */

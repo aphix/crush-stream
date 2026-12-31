@@ -71,6 +71,7 @@ export class StreetFights {
     const seconds = crowd.crowdSeconds;
     const tick = tickAt(seconds);
     namedSince[0] = seconds - EVENT_LEAD_TICKS / DECISION_HZ;
+    if (isFrightDue(crowd.eventLog())) return -1;
     let best = -1;
     let worst = -1;
     for (let pair = 0; pair < separation.pairCount; pair++) {
@@ -102,6 +103,17 @@ function temperShown(crowd: CivilianCrowd, resident: number, tick: number): numb
 
 /** The crowd second since which an event is one the brain has yet to come to, for the look under way: a fraction handed to each call would be boxed. */
 const namedSince = new Float64Array(1);
+
+/** What makes those near it look up, hold back at a kerb or run home (`alarmAt`). */
+const FRIGHTS: ReadonlySet<number> = new Set([EVENT_KIND.knock, EVENT_KIND.wreck, EVENT_KIND.danger, EVENT_KIND.outOfCar]);
+
+/** Whether such an event will frighten people before a fight picked now begins: whoever holds back or runs from it comes to no fight. */
+function isFrightDue(events: Float64Array): boolean {
+  for (let at = events.length - EVENT_TRIPLE; at >= 0 && events[at + 2]! >= namedSince[0]!; at -= EVENT_TRIPLE) {
+    if (FRIGHTS.has(events[at]!)) return true;
+  }
+  return false;
+}
 
 /** Whether such an event names `resident`: pushed a moment ago, she may be in a fight with whoever pushed her by the time this one would begin. */
 function isNamed(events: Float64Array, resident: number): boolean {

@@ -155,6 +155,7 @@ export class CivilianCrowd {
     this.wreckedAt = new Float64Array(map.places.length).fill(-Infinity);
     if (log === null) return;
     this.log.adopt(log);
+    this.placing.wearAsHost(this.state, this.poses);
     this.started = true;
     this.advancedThrough = remote.state.nextTick - 1;
     this.seconds = this.advancedThrough / DECISION_HZ;
@@ -162,7 +163,9 @@ export class CivilianCrowd {
 
   /** The city as it stands, for who joins now: its rows and tables after the last tick taken, the events told and not yet come true, and the log they are in. Null before the first step. */
   packed(): Uint8Array<ArrayBuffer> | null {
-    return this.started ? packCity(this.state, this.log.view()) : null;
+    if (!this.started) return null;
+    this.placing.noteWorn(this.state, this.poses);
+    return packCity(this.state, this.log.view());
   }
 
   get state(): CityState {
@@ -421,6 +424,20 @@ export class CivilianCrowd {
     }
   }
 
+  /** Tells the separation who goes hand in hand: the two are pushed as one. */
+  private joinHands(): void {
+    const { activity, partner, shown } = this.poses;
+    const { together, capacity } = this.separation;
+    together.fill(-1);
+    for (let child = 0; child < capacity; child++) {
+      if (activity[child] !== ACTIVITY.ledByHand || shown[child] === 0) continue;
+      const lead = partner[child]!;
+      if (lead < 0 || shown[lead] === 0 || activity[lead] !== ACTIVITY.leadChild) continue;
+      together[child] = lead;
+      together[lead] = child;
+    }
+  }
+
   /** Of every two who go hand in hand, the longer of their moves from (`fromX`, `fromZ`) to (`toX`, `toZ`) goes to both: they stay side by side, and no farther off than one alone may be. */
   private moveTogether(fromX: Float32Array, fromZ: Float32Array, toX: Float32Array, toZ: Float32Array): void {
     const { activity, partner, shown } = this.poses;
@@ -461,8 +478,8 @@ export class CivilianCrowd {
     }
     walkers.count = afoot;
     separation.now[0] = seconds;
+    this.joinHands();
     separation.resolve();
-    this.moveTogether(separation.brainX, separation.brainZ, separation.drawX, separation.drawZ);
     const { x, z, shown, onSpur } = this.poses;
     const { laneWalking, doorStanding, wayX, wayZ, spurLeft } = this.placing;
     const stoops = this.stoops;

@@ -281,6 +281,93 @@ const PUSH_PRAM: ClipSpec = {
   ],
 };
 
+/** Ready for the ball: a little down in the knees, both hands before her, her eyes on whoever has it. */
+const AWAIT_BALL: ClipSpec = {
+  blendIn: 0.3,
+  blendOut: 0.12,
+  side: "left",
+  tracks: [
+    ...bothArms("hand", (channel) => hold(channel, 1)),
+    ...bothArms("handZ", (channel) => hold(channel, 0.3)),
+    ...bothArms("handY", (channel) => hold(channel, 1.05)),
+    ...bothArms("handOut", (channel) => hold(channel, 0.12)),
+    hold(CHANNEL.pelvisDrop, 0.05),
+    hold(CHANNEL.torsoPitch, 0.12),
+    hold(CHANNEL.lookAtPartner, 1),
+    ...breath(),
+  ],
+};
+
+/** The arm is drawn back past the ear, the other foot goes ahead, and the ball leaves the hand at 0.42 s (`society-catch.ts`), the body after it. */
+const THROW_BALL: ClipSpec = {
+  blendIn: 0.12,
+  blendOut: 0.25,
+  side: "left",
+  tracks: [
+    track(armPart(MAIN, "hand"), 0, 1, 0.65, 1, 0.9, 0),
+    track(armPart(MAIN, "handZ"), 0, 0.25, 0.28, -0.25, 0.42, 0.5, 0.6, 0.42, 0.9, 0.2),
+    track(armPart(MAIN, "handY"), 0, 1.05, 0.28, 1.5, 0.42, 1.56, 0.62, 1, 0.9, 0.9),
+    track(armPart(MAIN, "handOut"), 0, 0.12, 0.28, 0.36, 0.42, 0.18, 0.62, 0.02, 0.9, 0.12),
+    track(armPart(OTHER, "swing"), 0, -0.5, 0.28, -1.15, 0.45, -0.2, 0.9, 0),
+    track(armPart(OTHER, "elbow"), 0, -1, 0.28, -0.35, 0.45, -0.9, 0.9, -0.2),
+    track(CHANNEL.torsoTwist, 0, 0, 0.28, 0.45, 0.42, -0.35, 0.9, 0),
+    track(CHANNEL.torsoPitch, 0, 0.1, 0.28, -0.05, 0.45, 0.22, 0.9, 0),
+    track(CHANNEL.pelvisForward, 0, 0, 0.28, -0.05, 0.45, 0.12, 0.9, 0),
+    hold(CHANNEL.plant, PLANTED_THROUGHOUT),
+    track(legPart(OTHER, "footZ"), 0, 0, 0.12, 0, 0.34, 0.24, 0.7, 0.24, 0.9, 0),
+    track(legPart(OTHER, "raise"), 0, 0, 0.12, 0, 0.23, 0.07, 0.34, 0, 0.7, 0, 0.8, 0.03, 0.9, 0),
+    hold(CHANNEL.lookAtPartner, 1),
+  ],
+};
+
+/** Both hands go out to the ball, close on it at 0.4 s and take it to the chest. */
+const CATCH_BALL: ClipSpec = {
+  blendIn: 0.12,
+  blendOut: 0.25,
+  side: "left",
+  tracks: [
+    ...bothArms("hand", (channel) => hold(channel, 1)),
+    ...bothArms("handZ", (channel) => track(channel, 0, 0.3, 0.3, 0.48, 0.4, 0.44, 0.55, 0.26, 0.9, 0.28)),
+    ...bothArms("handY", (channel) => track(channel, 0, 1.05, 0.3, 1.34, 0.4, 1.3, 0.55, 1.14, 0.9, 1.05)),
+    ...bothArms("handOut", (channel) => track(channel, 0, 0.12, 0.3, 0.07, 0.4, 0.045, 0.9, 0.08)),
+    track(CHANNEL.torsoPitch, 0, 0.12, 0.35, 0.02, 0.55, 0.14, 0.9, 0.12),
+    track(CHANNEL.pelvisDrop, 0, 0.05, 0.4, 0.02, 0.55, 0.08, 0.9, 0.05),
+    hold(CHANNEL.lookAtPartner, 1),
+  ],
+};
+
+/** One hand on the hip, the other up and shaken at whoever stands there, her back bent to him. */
+const SCOLD: ClipSpec = {
+  blendIn: BLEND.usual,
+  blendOut: BLEND.usual,
+  side: "left",
+  tracks: [
+    hold(armPart(MAIN, "hand"), 1),
+    hold(armPart(MAIN, "handZ"), 0.4),
+    loop(armPart(MAIN, "handY"), 2.4, 0, 1.36, 0.3, 1.46, 0.6, 1.36, 0.9, 1.46, 1.2, 1.36, 2.4, 1.36),
+    loop(armPart(MAIN, "handOut"), 2.4, 0, 0.14, 0.3, 0.2, 0.6, 0.12, 0.9, 0.2, 1.2, 0.14, 2.4, 0.14),
+    ...armHeld(OTHER, ON_HIP),
+    loop(CHANNEL.torsoPitch, 4.8, 0, 0.1, 1.2, 0.17, 2.4, 0.1, 3.6, 0.13, 4.8, 0.1),
+    loop(CHANNEL.headPitch, 2.4, 0, 0.05, 0.45, 0.16, 0.9, 0.05, 2.4, 0.05),
+    hold(CHANNEL.lookAtPartner, 1),
+    ...breath(),
+  ],
+};
+
+/** Arms down, the head hung, looking at her own feet, now and then a look up. */
+const HANG_HEAD: ClipSpec = {
+  blendIn: BLEND.settling,
+  blendOut: BLEND.usual,
+  tracks: [
+    ...armHeld(MAIN, HANGING),
+    ...armHeld(OTHER, HANGING),
+    loop(CHANNEL.headPitch, 7.5, 0, 0.6, 4, 0.62, 4.6, 0.25, 5.4, 0.25, 6.1, 0.6, 7.5, 0.6),
+    hold(CHANNEL.torsoPitch, 0.12),
+    loop(CHANNEL.torsoTwist, 5.2, 0, 0, 1.3, 0.09, 2.6, 0, 3.9, -0.09, 5.2, 0),
+    ...breath(),
+  ],
+};
+
 /** Down to something at her feet and up again, the hand that holds things at the ground from 0.7 to 0.95 s: picking up or setting down. */
 const PICK_UP: ClipSpec = {
   blendIn: 0.12,
@@ -371,6 +458,28 @@ const DANCE: ClipSpec = {
     loop(legPart(OTHER, "raise"), 4 * BEAT, 0, 0, 0.05, 0, 0.25, 0.05, 0.45, 0, 1.55, 0, 1.75, 0.05, 1.95, 0, 2, 0),
     ...dancingArm(MAIN, (beat) => (beat < 12 ? (beat % 2 === 0 ? PUMP_UP : PUMP_DOWN) : beat < 22 ? (beat % 2 === 0 ? RAISED : RAISED_BENT) : beat % 4 < 2 ? SWAY_OPEN : SWAY_IN)),
     ...dancingArm(OTHER, (beat) => (beat < 22 ? (beat % 2 === 0 ? PUMP_DOWN : PUMP_UP) : beat % 4 < 2 ? SWAY_IN : SWAY_OPEN)),
+  ],
+};
+
+/** The grill as its cook has it (m, his frame): the tongs reach from his hand to the grate before him, lifted clear of it as they go from one thing to the next. */
+const COOK = { over: 1.02, lifted: 1.12, near: 0.36, far: 0.42, right: 0.26, left: 0.06 } as const;
+const TURN_OVER = 6.4;
+/** At the grill: one patty turned, then the next, a look round at the others, the free hand on the hip. */
+const GRILL: ClipSpec = {
+  blendIn: BLEND.gentle,
+  blendOut: BLEND.gentle,
+  side: "right",
+  stands: true,
+  tracks: [
+    hold(armPart(MAIN, "hand"), 1),
+    loop(armPart(MAIN, "handOut"), TURN_OVER, 0, COOK.right, 1.6, COOK.right, 2.2, COOK.left, 3.8, COOK.left, 4.6, COOK.right, TURN_OVER, COOK.right),
+    loop(armPart(MAIN, "handZ"), TURN_OVER, 0, COOK.near, 0.5, COOK.far, 1.2, COOK.far, 1.6, COOK.near, 2.4, COOK.far, 3.2, COOK.far, 3.8, COOK.near, TURN_OVER, COOK.near),
+    loop(armPart(MAIN, "handY"), TURN_OVER, 0, COOK.lifted, 0.5, COOK.over, 0.9, COOK.over, 1.6, COOK.lifted, 2.4, COOK.over, 2.9, COOK.over, 3.8, COOK.lifted, TURN_OVER, COOK.lifted),
+    ...weightShift(TURN_OVER, [0, 0.03], [2.2, -0.02], [4.6, 0.03], [TURN_OVER, 0.03]),
+    loop(CHANNEL.torsoTwist, TURN_OVER, 0, 0.05, 1.6, 0.05, 2.4, -0.08, 3.8, -0.08, 5, 0.05, TURN_OVER, 0.05),
+    hold(CHANNEL.torsoPitch, 0.13),
+    loop(CHANNEL.headPitch, TURN_OVER, 0, 0.32, 3.8, 0.32, 4.6, 0, 5.6, 0, TURN_OVER, 0.32),
+    loop(CHANNEL.headYaw, TURN_OVER, 0, 0, 3.8, 0, 4.6, 0.45, 5.4, 0.45, TURN_OVER, 0),
   ],
 };
 
@@ -624,9 +733,15 @@ export const DAILY_CLIPS = {
   ledByHand: LED_BY_HAND,
   pushPram: PUSH_PRAM,
   pickUp: PICK_UP,
+  throwBall: THROW_BALL,
+  catchBall: CATCH_BALL,
+  awaitBall: AWAIT_BALL,
+  scold: SCOLD,
+  hangHead: HANG_HEAD,
   stagger: STAGGER,
   dance: DANCE,
   mix: MIX,
+  grill: GRILL,
   cheers: CHEERS,
   tossLitter: TOSS_LITTER,
   sweep: SWEEP,

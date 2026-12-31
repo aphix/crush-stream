@@ -18,6 +18,9 @@ const BEAM_FROM = 14;
 /** How far it is, under a name. The frame writes the words, so the line has its height without them: labels are measured before. */
 const DISTANCE = "h-[1.25em] min-w-[4.5em] text-center text-fg/80";
 
+/** What of the HUD is read or pressed while the senses are held: no label lies on it. */
+const KEPT_CLEAR = "[data-keep-clear], [data-touch-control], .drive-cluster";
+
 type Parts = { labels: Map<number, HTMLElement>; words: Map<number, HTMLElement> };
 
 /** Hands `layout` where everything is now: the markers first, then the players. */
@@ -50,7 +53,7 @@ function drawBeam(beam: HTMLElement, clip: ArrayLike<number>, picked: CityMarker
   beam.style.height = `${(0.5 - up / 2) * 100}%`;
 }
 
-/** While the senses are held: the best place of each kind there is to find in town (`pickSensed`) and the players stand in the view with name and distance, the nearest largest, none on another, and at the view's side what is beside or behind the player. `veiled`: a gray veil under it, where the picture itself cannot be made paler. */
+/** While the senses are held: the best place of each kind there is to find in town (`pickSensed`) and the players stand in the view with name and distance, the nearest largest, none on another or on the HUD, and at the view's side what is beside or behind the player. `veiled`: a gray veil under it, where the picture itself cannot be made paler. */
 export function CitySenses({ city, engine, veiled }: { city: CityHud; engine: HudProps["engine"]; veiled: boolean }) {
   const unit = useSpeedUnit();
   const [layout] = useState(() => new SensesLayout());
@@ -64,6 +67,7 @@ export function CitySenses({ city, engine, veiled }: { city: CityHud; engine: Hu
       layout.boxes[at * 2] = offsetWidth;
       layout.boxes[at * 2 + 1] = offsetHeight;
     }
+    layout.keepOff([...document.querySelectorAll(KEPT_CLEAR)].map((part) => part.getBoundingClientRect()).filter(({ width }) => width > 0));
   }, [layout, city.markers, city.players, unit]);
   useCityFrame(engine, (view) => {
     const clip = engine.current?.cityClip();

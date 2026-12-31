@@ -1,15 +1,17 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
+import { hypot3 } from "../kernel/physics-core.js";
 import { AMBULANCE_COLOUR } from "../ai/openworld-traffic/traffic-constants.ts";
 import { makePaintMaterial } from "../vehicle/car-materials.ts";
 import { MATERIAL_ATTRIBUTE, tagMaterial } from "../vehicle/material-class.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
-import type { SirenLamps } from "../vehicle/car-core.ts";
+import type { HungBody, SirenLamps } from "../vehicle/car-core.ts";
 import { GARAGE_DOOR } from "../world/openworld/garage-bay.ts";
 import { CANVAS_WHITE, canvasTexture } from "./lab-art.ts";
 import { CAR_STYLES } from "../vehicle/car-variants.ts";
 import { MINT, STRAWBERRY } from "./food-art.ts";
+import { solidsOf } from "./piece-solids.ts";
 import { box, cyl, painted, type Piece } from "./prefab-pieces.ts";
 
 /** Half the width (m) of the bodies put on the pickup's bed: a little over its walls'. */
@@ -459,7 +461,18 @@ export class RollerDoor {
 
 const shownToCamera = (part: THREE.Object3D): void => part.layers.enable(0);
 
-type Shelled = Pick<DeformableCar, "group" | "crashed" | "deform"> & Partial<Pick<DeformableCar, "sirenLamps" | "litSiren" | "paintRoughness">>;
+type Shelled = Pick<DeformableCar, "group" | "crashed" | "deform"> & Partial<Pick<DeformableCar, "sirenLamps" | "litSiren" | "paintRoughness" | "hungBody" | "cage">>;
+
+/** The body drawn of `pieces` as what stands on it and walks into it meets it; made before `painted` takes them apart. */
+type Solid = { solids: Int32Array[]; top: number; reach: number };
+
+/** `movingFrom`: from there on the pieces are doors. */
+function solidOf(pieces: readonly Piece[], movingFrom?: number): Solid {
+  const bounds = new THREE.Box3();
+  for (const [geometry] of pieces) bounds.union(new THREE.Box3().setFromBufferAttribute(geometry.getAttribute("position") as THREE.BufferAttribute));
+  const { min, max } = bounds;
+  return { solids: solidsOf(pieces, movingFrom), top: max.y, reach: hypot3(Math.max(-min.x, max.x), max.y, Math.max(-min.z, max.z)) };
+}
 
 const NO_CAR = -1;
 /** A flashing light's glow: this many times its color. */
@@ -479,6 +492,10 @@ export class ServiceShells {
   /** By service, what bends with its car: the body, and the ambulance's lettering and lit lamps. */
   private readonly bends: readonly Bends[][];
   private readonly bent: boolean[] = [];
+  /** By service, what is solid of its body, the car that has it on, and the cage its solids last bent with. */
+  private readonly hung: readonly (HungBody & { version: number })[];
+  private readonly wornBy: (Shelled | null)[] = [];
+  private readonly bentTo: number[] = [];
   private readonly lampGlow = tagMaterial(new THREE.MeshStandardMaterial({ color: BEACON, emissive: BEACON, emissiveIntensity: 2 }), MAT.PLASTIC);
   private readonly lamps: readonly THREE.Mesh[];
   private readonly beacon: THREE.Mesh;
@@ -495,8 +512,14 @@ export class ServiceShells {
   private readonly plates: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>[] = [];
 
   constructor() {
-    const ambulance = withDoors(painted(ambulanceBody()), painted(ambulanceDoor(1)), painted(ambulanceDoor(-1)));
-    const bodies = [painted(busBody()), painted(truckBody()), painted(sweeperBody()), painted(iceCreamBody()), painted(towBody()), ambulance.geometry];
+    const rescue = ambulanceBody();
+    const doors = [ambulanceDoor(1), ambulanceDoor(-1)] as const;
+    const rescueSolid = solidOf([...rescue, ...doors[0], ...doors[1]], rescue.length);
+    const ambulance = withDoors(painted(rescue), painted(doors[0]), painted(doors[1]));
+    const others = [busBody(), truckBody(), sweeperBody(), iceCreamBody(), towBody()];
+    const solids = [...others.map((pieces) => solidOf(pieces)), rescueSolid];
+    const bodies = [...others.map(painted), ambulance.geometry];
+    this.hung = bodies.map((body, service) => ({ ...solids[service]!, position: body.getAttribute("position").array, version: 0 }));
     this.shells = bodies.map((body, service) => {
       const { panels, trim } = halvesOf(body);
       const shell = new THREE.Mesh(panels, makePaintMaterial(0xffffff, CAR_STYLES.pickup.paintFinish));
@@ -511,6 +534,8 @@ export class ServiceShells {
       rest.receiveShadow = true;
       shell.add(rest);
       this.bent.push(false);
+      this.wornBy.push(null);
+      this.bentTo.push(-1);
       this.wait(shell);
       return shell;
     });
@@ -579,6 +604,7 @@ export class ServiceShells {
     for (let service = 0; service < this.shells.length; service++) {
       const shell = this.shells[service]!;
       const car = cars[service === AMBULANCE_SHELL ? ambulance : carOf[service]!];
+      this.wear(service, car ?? null);
       if (car === undefined) {
         if (shell.parent !== this.waiting) this.wait(shell);
         continue;
@@ -595,8 +621,21 @@ export class ServiceShells {
         const bends = this.bends[service]!;
         for (let part = 0; part < bends.length; part++) car.deform.skinPanel(bends[part]!.geometry, bends[part]!.rest, "boot", ORIGIN, 0, undefined, true, true);
         this.bent[service] = true;
+        // Its solids are built again as the car's own proxy is: when its cage has moved.
+        const serial = car.cage?.serial ?? 0;
+        if (this.bentTo[service] !== serial) this.hung[service]!.version++;
+        this.bentTo[service] = serial;
       } else if (this.bent[service]) this.straighten(service);
     }
+  }
+
+  /** Service `service`'s body is solid on `car`, and no more on the one that had it. */
+  private wear(service: number, car: Shelled | null): void {
+    const was = this.wornBy[service]!;
+    if (was === car) return;
+    if (was !== null && was.hungBody === this.hung[service]) was.hungBody = null;
+    if (car !== null) car.hungBody = this.hung[service]!;
+    this.wornBy[service] = car;
   }
 
   /** The ambulance's lamps burn as its car's siren has them, and are the lamps that siren's light comes from. */
@@ -620,6 +659,7 @@ export class ServiceShells {
     this.doors = to > this.doors ? Math.min(to, this.doors + step) : Math.max(to, this.doors - step);
     const bends = this.bends[AMBULANCE_SHELL]!;
     for (let part = 0; part < bends.length; part++) turnLeaves(bends[part]!, this.doors);
+    this.hung[AMBULANCE_SHELL]!.version++;
     if (!this.bent[AMBULANCE_SHELL]) this.straighten(AMBULANCE_SHELL);
   }
 
@@ -636,11 +676,14 @@ export class ServiceShells {
       geometry.computeVertexNormals();
       geometry.computeBoundingSphere();
     }
+    this.hung[service]!.version++;
+    this.bentTo[service] = -1;
     this.bent[service] = false;
   }
 
   dispose(): void {
     if (this.flashesOf !== null) this.flashesOf.sirenLamps = null;
+    for (let service = 0; service < this.wornBy.length; service++) this.wear(service, null);
     for (const shell of this.shells) {
       shell.removeFromParent();
       shell.geometry.dispose();
