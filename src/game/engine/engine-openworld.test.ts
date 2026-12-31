@@ -745,6 +745,36 @@ describe("given the hook aimed at the drawn people of the open world", () => {
     }
   }
 
+  /** Somebody of the crowd with a body goes down, felled by whoever is in pool slot `runner` (-1: nobody); a cop stands `copGap` m from her. The chase of the player, and whether her fall in the log is for others to tell of. */
+  function felledBy(runner: number, copGap: number): { isChased: boolean; isForOthers: boolean } {
+    const fake = new FakeBodyHost();
+    const harness = hostWithMap(fake, true);
+    shownOnTheHost(harness);
+    const crowd = harness.crowd();
+    const law = harness.director["law"]!;
+    const who = freeInOpen(harness, 4);
+    const at = { x: crowd.poses.x[who]!, z: crowd.poses.z[who]! };
+    harness.footAt = { x: at.x - 1, z: at.z, velocityX: 6, velocityZ: 0 };
+    eyeNear(harness, at.x, at.z, 3);
+    const slot = harness.director.hookBody(who);
+    expect(slot, "control: she has a body").toBeGreaterThanOrEqual(0);
+    for (let cop = 0; cop < 3; cop++) law["scene"].foot.walkers.place(cop, at.x + (cop === 0 ? copGap : 400), at.z);
+    fake.bodies.get(slot)!.standing = false;
+    if (runner >= 0) fake.runners.set(slot, runner);
+    for (let frame = 0; frame < 1.2 / FRAME; frame++) harness.frame();
+    const log = harness.director.eventLog();
+    let fell = -1;
+    for (let entry = 0; entry + EVENT_TRIPLE <= log.length; entry += EVENT_TRIPLE) if (log[entry] === EVENT_KIND.fell && log[entry + 1] === who) fell = entry;
+    expect(fell, "control: her fall is in the log").toBeGreaterThanOrEqual(0);
+    return { isChased: law["scene"].footChaseOf({ cops: 0, hold: 0, left: 0 }), isForOthers: log[fell + 3 * EVENT_TRIPLE] === EVENT_KIND.walker && log[fell + 3 * EVENT_TRIPLE + 2] === log[fell + 2] };
+  }
+
+  it("when he runs into somebody and she falls, then a cop beside her comes for him; with no cop near, her fall is told as one for others to report; nobody ran into her, neither", () => {
+    expect(felledBy(WALKER_SLOT, 5), "a cop beside her").toEqual({ isChased: true, isForOthers: false });
+    expect(felledBy(WALKER_SLOT, 400), "no cop near").toEqual({ isChased: false, isForOthers: true });
+    expect(felledBy(-1, 5), "she fell by herself").toEqual({ isChased: false, isForOthers: false });
+  });
+
   it("when the sight line passes a foot cop's chest, then the reticle names him, and the fire has him on his feet in a body of his own: nobody is thrown, no peer hears a knock, his art draws him no more", () => {
     const harness = hostWithBodies();
     const { person, cop } = copInSight(harness);
@@ -1307,24 +1337,6 @@ describe("given a client that has heard nothing yet, and then the host's crowd m
     harness.frame();
     expect(harness.crowd().poses.shown[near], "still drawn a step on").toBe(1);
     expect(hypot2(harness.crowd().poses.x[near]! - x, harness.crowd().poses.z[near]! - z), "metres from there a step on").toBeLessThan(0.3);
-  });
-
-  it("when a shove of the host's room is in the log as he leaves, then his police do not come for him over it, and they hear of one he gives after", () => {
-    const shove = [EVENT_KIND.push, 0, HOST_DAY_SECONDS - 10, EVENT_KIND.walker, 0, HOST_DAY_SECONDS - 10];
-    const shoved = vi.spyOn(CrimeScene.prototype, "playerShoved").mockImplementation(() => {});
-    try {
-      const harness = following(POPULATION_TIER.desktop, shove);
-      leave(harness);
-      for (let frame = 0; frame < 5; frame++) harness.frame();
-      expect(shoved, "shoves answered from before he left").toHaveBeenCalledTimes(0);
-      const { crowdSeconds } = harness.crowd();
-      harness.crowd()["log"].logHostEvent(EVENT_KIND.push, 0, crowdSeconds);
-      harness.crowd()["log"].logHostEvent(EVENT_KIND.walker, 0, crowdSeconds);
-      harness.frame();
-      expect(shoved, "shoves answered once he gave one").toHaveBeenCalledTimes(1);
-    } finally {
-      shoved.mockRestore();
-    }
   });
 
   it("when a phone leaves a desktop host's room, then the crowd is made again at the phone's population in the host's seed, brought to the same second with the host's events in its log, and stays that one", () => {

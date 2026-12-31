@@ -58,6 +58,8 @@ export interface OffenceSource {
   knocked(resident: number): boolean;
   /** The tick the first call reporting the resident's offence ends (a witness within reach phoning it in), `NEVER_TICK` while nobody is. */
   reportDoneTick(resident: number): number;
+  /** The tick the first call of a witness about what happened at (x, z) at tick `since` ends, `NEVER_TICK` while nobody is on the phone. */
+  callDoneTick(x: number, z: number, since: number): number;
   /** What the resident is made of and how drunk she is at `seconds`, into `out`. */
   nerveOf(resident: number, seconds: number, out: Nerve): void;
   /** Where life has brought the resident by `seconds`, into `out`. */

@@ -423,6 +423,25 @@ describe("given a crime at the bodega with sixteen people out at doors a short w
   raiseCrime(cast, happened);
   applyReactionEvents(state, happened + EVENT_LEAD_TICKS);
 
+  it("when it is somebody a player ran over on foot instead, then some of them phone the police, nobody runs from it, and she herself phones nobody", () => {
+    const fallen = crimeScene();
+    const others = Array.from({ length: 16 }, (_, at) => fallen.resident + 3 + at);
+    for (const other of [fallen.resident, ...others]) stageResident(fallen.state, other, { place: HOME_A1, tick: fallen.tick, nextDecision: fallen.tick + 1000, purpose: PURPOSE.stoopSit });
+    const { placeX, placeZ } = fallen.state.index;
+    const at = fallen.tick / DECISION_HZ;
+    const her = [EVENT_KIND.fell, fallen.resident, at, EVENT_KIND.spotX, spotSubject(placeX[HOME_A1]!), at, EVENT_KIND.spotZ, spotSubject(placeZ[HOME_A1]!), at];
+    const callersOf = (events: number[]): number[] => {
+      queueEvents(fallen.state, fallen.tick, events);
+      applyReactionEvents(fallen.state, fallen.tick + EVENT_LEAD_TICKS);
+      return [fallen.resident, ...others].filter((who) => intAt(fallen.state, who, RESIDENT_INT.legPurpose) === PURPOSE.report);
+    };
+    expect(callersOf(her), "callers when she fell by herself").toHaveLength(0);
+    const callers = callersOf([...her, EVENT_KIND.walker, 0, at]);
+    expect(callers.length, "callers when a player ran into her").toBeGreaterThan(0);
+    expect(callers.includes(fallen.resident), "she herself").toBe(false);
+    expect(others.filter((who) => historyLines(fallen.state, who)[0]?.startsWith("ran home from trouble")), "who ran home").toHaveLength(0);
+  });
+
   it("when the reaction tick has come, then some of them report it, the rest run for home, and nobody does neither", () => {
     const reported = witnesses.filter((witness) => intAt(state, witness, RESIDENT_INT.legPurpose) === PURPOSE.report);
     const fled = witnesses.filter((witness) => historyLines(state, witness)[0]!.startsWith("ran home from trouble"));

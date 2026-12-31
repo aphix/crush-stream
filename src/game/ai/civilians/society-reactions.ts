@@ -183,7 +183,7 @@ function standsAt(state: CityState, resident: number, place: number, tick: numbe
 }
 
 /** Everyone standing at a door, or in the open, within `WITNESS_RADIUS` of a crime or fight at (x, z), by `place`, sees it: the first by it who will steps into a `fight`; most of the others report it, the generous more than the nervous, and the rest run home. */
-function witnessAll(state: CityState, place: number, x: number, z: number, tick: number, partyA: number, partyB: number, fight: boolean): void {
+function witnessAll(state: CityState, place: number, x: number, z: number, tick: number, partyA: number, partyB: number, fight: boolean, isFrightening = true): void {
   let settled = !fight;
   for (let resident = 0; resident < state.capacity; resident++) {
     if (resident === partyA || resident === partyB || !isFreePerson(state, resident) || !isDwelling(state, resident, tick)) continue;
@@ -199,11 +199,16 @@ function witnessAll(state: CityState, place: number, x: number, z: number, tick:
     if (draw() < REPORT_SHARE + REPORT_LEAN * (traitOf(state, resident, TRAIT.generosity) - traitOf(state, resident, TRAIT.neuroticism))) {
       standOutside(state, resident, tick, PURPOSE.report, REPORT_MINUTES * TICKS_PER_GAME_MINUTE);
       noteEvent(state, resident, EVENT_CODE.reportedCrime, place, tick);
-    } else {
+    } else if (isFrightening) {
       fleeHome(state, resident, tick);
       noteEvent(state, resident, EVENT_CODE.fledDanger, place, tick);
     }
   }
+}
+
+/** A player ran into `resident` and put her down at (x, z), and no cop saw it: whoever stands there and will phones the police (`witnessAll`); nobody runs from that. */
+export function seeFall(state: CityState, resident: number, x: number, z: number, tick: number): void {
+  witnessAll(state, nearestPlaceTo(state.index, x, z, NO_PLACE), x, z, tick, resident, -1, false, false);
 }
 
 /** `resident` has a crime of `kind` open, done at `place` at tick `happened`: wanted for a game day from then. */

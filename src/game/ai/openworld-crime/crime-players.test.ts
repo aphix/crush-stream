@@ -28,10 +28,10 @@ function twoPlayersOnFoot(options: HarnessOptions = {}): Harness {
   return run;
 }
 
-/** The host's law once the second player has shoved a civilian where the cop sees him and the cop has held him the whole hold. */
+/** The host's law once the second player has struck a civilian where the cop sees him and the cop has held him the whole hold. */
 function hostArrestOfSecond(): Harness {
   const host = twoPlayersOnFoot();
-  host.scene.playerShoved(host.now, SECOND);
+  host.scene.playerStruck(host.now, SECOND);
   runUntil(host, STAGE_LIMIT_SECONDS, () => host.arrested.length > 0);
   runFor(host, 1);
   return host;
@@ -58,17 +58,17 @@ function slotOfSecond(run: Harness): number {
   return run.scene.foot.table.slotOfSubject(playerSubject(SECOND));
 }
 
-describe("given two players on foot and a foot cop who sees the second one shove a civilian", () => {
-  it("when he shoves, then the cops are after him and not after the first player", () => {
+describe("given two players on foot and a foot cop who sees the second one strike a civilian", () => {
+  it("when he strikes, then the cops are after him and not after the first player", () => {
     const run = twoPlayersOnFoot();
-    run.scene.playerShoved(run.now, SECOND);
+    run.scene.playerStruck(run.now, SECOND);
     expect(run.scene.footChaseOf(strip(), SECOND), "a chase of the second").toBe(true);
     expect(run.scene.footChaseOf(strip(), FIRST), "a chase of the first").toBe(false);
   });
 
-  it("when he shoves, then the host tells of a chase of him, with the cop who sees him first", () => {
+  it("when he strikes, then the host tells of a chase of him, with the cop who sees him first", () => {
     const run = twoPlayersOnFoot();
-    run.scene.playerShoved(run.now, SECOND);
+    run.scene.playerStruck(run.now, SECOND);
     expect(run.chased, "chases told").toHaveLength(1);
     expect(run.chased[0]?.actor, "whose").toBe(SECOND);
     expect(run.chased[0]?.cop, "the cop at x = 40").toBe(0);
@@ -76,7 +76,7 @@ describe("given two players on foot and a foot cop who sees the second one shove
 
   it("when two seconds have passed, then the cop has closed on the second player", () => {
     const run = twoPlayersOnFoot();
-    run.scene.playerShoved(run.now, SECOND);
+    run.scene.playerStruck(run.now, SECOND);
     const before = Math.abs(footX(run, 0) - SECOND_AT);
     runFor(run, 2);
     expect(before - Math.abs(footX(run, 0) - SECOND_AT), "metres the cop closed on him").toBeGreaterThan(5);
@@ -90,11 +90,11 @@ describe("given two players on foot and a foot cop who sees the second one shove
   });
 });
 
-describe("given both players on foot shove a civilian where a cop sees each", () => {
-  it("when both shove, then each is chased by a cop of his own and the host tells of both", () => {
+describe("given both players on foot strike a civilian where a cop sees each", () => {
+  it("when both strike, then each is chased by a cop of his own and the host tells of both", () => {
     const run = twoPlayersOnFoot();
-    run.scene.playerShoved(run.now, FIRST);
-    run.scene.playerShoved(run.now, SECOND);
+    run.scene.playerStruck(run.now, FIRST);
+    run.scene.playerStruck(run.now, SECOND);
     expect(firstMismatch(run.chased.map((told) => told.actor), [FIRST, SECOND]), "the players told of, in order").toBeUndefined();
     const [first, second] = run.chased;
     expect(first?.cop, "the first's cop is on the street").toBeGreaterThanOrEqual(0);
@@ -184,7 +184,7 @@ describe("given the host's arrest of the second player of a room has run to his 
     const host = harness([COP_AT, 0, 0], { self: SECOND });
     host.scene.setFoot(true, SECOND_AT, 0, 1, 0, 0, SECOND);
     runFor(host, LAW_SETTLES_SECONDS);
-    host.scene.playerShoved(host.now, SECOND);
+    host.scene.playerStruck(host.now, SECOND);
     runUntil(host, STAGE_LIMIT_SECONDS, () => host.footDelivered.length > 0);
     expect(host.footDelivered, "his own engine set him down").toHaveLength(1);
     expect(host.placed, "the law placed no car").toHaveLength(0);
@@ -199,18 +199,18 @@ describe("given the host's arrest of the second player of a room has run to his 
   });
 });
 
-describe("given a player on foot whose shove or fight is told to a law that is not the host's", () => {
-  it("when a peer's law is told of a shove or a fight, then it opens no chase; the host's law does for each", () => {
+describe("given a player on foot whose blow or fight is told to a law that is not the host's", () => {
+  it("when a peer's law is told of a blow or a fight, then it opens no chase; the host's law does for each", () => {
     const peer = twoPlayersOnFoot({ authority: false });
-    peer.scene.playerShoved(peer.now, SECOND);
+    peer.scene.playerStruck(peer.now, SECOND);
     peer.scene.playerFought(peer.now, SECOND);
     expect(peer.scene.footChaseOf(strip(), SECOND), "a peer's chase of him").toBe(false);
     const host = twoPlayersOnFoot();
     host.scene.playerFought(host.now, SECOND);
     expect(host.scene.footChaseOf(strip(), SECOND), "the host's chase after a fight").toBe(true);
-    const shover = twoPlayersOnFoot();
-    shover.scene.playerShoved(shover.now, SECOND);
-    expect(shover.scene.footChaseOf(strip(), SECOND), "the host's chase after a shove").toBe(true);
+    const striker = twoPlayersOnFoot();
+    striker.scene.playerStruck(striker.now, SECOND);
+    expect(striker.scene.footChaseOf(strip(), SECOND), "the host's chase after a blow").toBe(true);
   });
 });
 

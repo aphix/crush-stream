@@ -288,11 +288,11 @@ export class CivilianCrowd {
     return this.raiseAt(EVENT_KIND.paneHit, height, x, z);
   }
 
-  /** `resident`'s body fell to the ground at (x, z) with no knock of the crowd's (`EVENT_KIND.fell`): she gets up and goes on from there. Whether it is in the log: a client's call does nothing, nor one for a dog that is no resident, whose row goes with whoever has it and whose body runs after it. */
-  raiseFall(resident: number, x: number, z: number): boolean {
+  /** `resident`'s body fell to the ground at (x, z) with no knock of the crowd's (`EVENT_KIND.fell`): she gets up and goes on from there. `isForWitnesses`: a player ran into her and no cop saw it, so whoever stands there may phone it in (a `walker` triple after its spot). Whether it is in the log: a client's call does nothing, nor one for a dog that is no resident, whose row goes with whoever has it and whose body runs after it. */
+  raiseFall(resident: number, x: number, z: number, isForWitnesses = false): boolean {
     if (resident >= this.poses.count) return false;
     this.befell?.(resident, OUT_HOW.work);
-    return this.raiseAt(EVENT_KIND.fell, resident, x, z);
+    return this.raiseAt(EVENT_KIND.fell, resident, x, z, isForWitnesses);
   }
 
   /** `resident`, who is led away at the police's pace from here on, has the cuffs on at (x, z): the dog she is out with is on its own. Nothing for somebody with no dog, nor on a client. */
@@ -301,11 +301,12 @@ export class CivilianCrowd {
   }
 
   /** The host's event `kind` with subject `subject` at (x, z): it and its spot go into the log; false for a client. */
-  private raiseAt(kind: number, subject: number, x: number, z: number): boolean {
+  private raiseAt(kind: number, subject: number, x: number, z: number, byPlayer = false): boolean {
     if (!this.authority) return false;
     this.log.logHostEvent(kind, subject, this.seconds);
     this.log.logHostEvent(EVENT_KIND.spotX, spotSubject(x), this.seconds);
     this.log.logHostEvent(EVENT_KIND.spotZ, spotSubject(z), this.seconds);
+    if (byPlayer) this.log.logHostEvent(EVENT_KIND.walker, 0, this.seconds);
     this.log.postBatch();
     return true;
   }
@@ -647,6 +648,12 @@ export class CivilianCrowd {
       nearest = resident;
     }
     return nearest;
+  }
+
+  /** Whether `who` of the drawn is a grown-up resident: no child, no animal. */
+  isGrownUp(who: number): boolean {
+    const { count, age } = this.poses;
+    return who < count && age[who]! >= ADULT_AGE && this.state.ints[who * RESIDENT_INT_STRIDE + RESIDENT_INT.species] === SPECIES.person;
   }
 
   /** Whether `who` of the drawn is a child: a resident, and no animal. */

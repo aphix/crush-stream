@@ -5,7 +5,7 @@ import { ACTIVITY } from "../civilians/civilian-activity.ts";
 import { PAIR_SECONDS } from "./car-boarding.ts";
 import { CaseTable, CASE_PHASE, SUBJECT_MODE } from "./case-table.ts";
 import { BESIDE_COP, CAR_LINGER_SECONDS, CONVEY_GIVE_UP_SECONDS, ESCORT_ARRIVE, ESCORT_SECONDS, ESCORT_SPEED, FOOT_HOLD_REACH, MAX_PATROL_CARS } from "./crime-constants.ts";
-import { harness, kerbCar, KNOCKED_OUT, playerShoves, runFor, runUntil, STATION_X, type Harness } from "./crime-fixture.test-util.ts";
+import { harness, kerbCar, KNOCKED_OUT, playerStrikes, runFor, runUntil, STATION_X, type Harness } from "./crime-fixture.test-util.ts";
 import type { FakeStreet } from "./crime-street.test-util.ts";
 import { COP_MODE } from "./foot-cops.ts";
 
@@ -39,7 +39,7 @@ function standingBeforeCop(options: { station: boolean; homeCars: number }): Har
     street.homeCars = options.homeCars;
     street.leaseAt = { x: -300, z: 0, yaw: Math.PI / 2 };
   }
-  playerShoves(run);
+  playerStrikes(run);
   return run;
 }
 
@@ -192,7 +192,7 @@ describe("given a peer that hears the player on foot let out of a patrol car", (
   function letOutAfter(rideSeconds: number): Harness {
     const run = harness([40, 0, 0], { station: true, rides: kerbCar({ x: 52 }) });
     run.scene.setFoot(true, PLAYER_X, 0, 1, 0, 0);
-    playerShoves(run);
+    playerStrikes(run);
     untilBusted(run);
     untilMode(run, SUBJECT_MODE.conveyed);
     runFor(run, rideSeconds);

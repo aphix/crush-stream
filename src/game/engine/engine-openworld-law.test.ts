@@ -323,17 +323,29 @@ describe("given the player on foot in the open world", () => {
     return { director, crowd: director["crowd"]!, scene };
   }
 
-  it("when he shoves a civilian where a cop stands, then the crowd's log of it sends the cops after him and the pursuit strip counts them", () => {
-    const { director, crowd, scene } = playerWithCop();
+  it("when he bumps a civilian who keeps her feet right before a cop, or pulls at her car's door, then nobody comes for him; one light blow, by fist or club, brings the cops and the strip says what for", () => {
     const strip = { cops: 0, hold: 0, left: 0 };
-    expect(scene.footChaseOf(strip), "nobody after him yet").toBe(false);
-    crowd.raiseEvent(EVENT_KIND.walker, 3);
-    director.step(FRAME_SECONDS);
-    expect(scene.footChaseOf(strip), "the shove was seen").toBe(true);
-    const shown = director.bustOf(0);
-    expect(shown?.cops, "the strip shows the cops after him").toBeGreaterThanOrEqual(1);
-    expect(shown?.hold, "no hold yet").toBe(0);
-    expect(shown?.why, "and what for").toBe(WHY.shoved);
+    const bumps = playerWithCop();
+    bumps.crowd.raiseEvent(EVENT_KIND.push, 0);
+    bumps.crowd.raiseEvent(EVENT_KIND.walker, 3);
+    for (let frame = 0; frame < 60; frame++) bumps.director.step(FRAME_SECONDS);
+    expect(bumps.scene.footChaseOf(strip), "after the bump").toBe(false);
+    bumps.crowd.goFor(0, PLAYER_AT, PLAYER_AT, bumps.director["seconds"]);
+    for (let frame = 0; frame < 60; frame++) bumps.director.step(FRAME_SECONDS);
+    expect(bumps.scene.footChaseOf(strip), "after the car's door").toBe(false);
+    for (const held of [HELD.none, HELD.club]) {
+      const { director, crowd, scene } = playerWithCop();
+      const near = crowd.poses.shown.findIndex((shown, person) => shown === 1 && crowd.isGrownUp(person));
+      expect(near, "control: somebody is out").toBeGreaterThanOrEqual(0);
+      scene.foot.walkers.place(0, crowd.poses.x[near]! - 5, crowd.poses.z[near]!);
+      const { x, z, feetY } = crowd.poses;
+      scene.setFoot(true, x[near]! - 1, z[near]!, 1, 0, 0);
+      director.punch(0, x[near]! - 1, feetY[near]!, z[near]!, 1, 0, blowOf(held));
+      expect(crowd.poses.shown[near], "control: no knock-out").toBe(1);
+      expect(scene.footChaseOf(strip), `item ${held}: a cop saw the blow`).toBe(true);
+      director.step(FRAME_SECONDS);
+      expect(scene.foot.ladder.why[RUNG.player], `item ${held}: what for`).toBe(WHY.struck);
+    }
   });
 
   it("when he sits down beside a cop who takes him for a threat, then the strip gives that as the reason", () => {
@@ -353,7 +365,7 @@ describe("given the player on foot in the open world", () => {
       delivered: () => void heard.delivered++,
       freed: () => {},
     });
-    crowd.raiseEvent(EVENT_KIND.walker, 3);
+    director["law"]!.playerStruck(director["seconds"], false);
     for (let frame = 0; frame < MAX_ARREST_FRAMES && heard.delivered === 0; frame++) director.step(FRAME_SECONDS);
     expect(heard.busted, "his arrest").toBe(1);
     expect(heard.led, "the cop led him on the way").toBeGreaterThan(0);
@@ -363,7 +375,7 @@ describe("given the player on foot in the open world", () => {
   it("when he is in a car, then the law has no walker to judge", () => {
     const { director } = directorWith({ law: idleLawPorts() });
     director.step(FRAME_SECONDS);
-    director["crowd"]!.raiseEvent(EVENT_KIND.walker, 3);
+    director["law"]!.playerStruck(director["seconds"], false);
     director.step(FRAME_SECONDS);
     expect(director["law"]!["scene"].footChaseOf({ cops: 0, hold: 0, left: 0 }), "nobody on foot").toBe(false);
   });
@@ -398,7 +410,7 @@ describe("given the host's own player on foot beside a cop while the crowd is st
     director.step(FRAME_SECONDS);
     director["grace"].spend(0, WALKS_MPS, GRACE_SECONDS);
     director["law"]!["scene"].foot.walkers.place(0, START_X - 5, START_X);
-    director["crowd"]!.raiseEvent(EVENT_KIND.walker, 3);
+    director["law"]!.playerStruck(director["seconds"], false);
     for (let step = 0; step < RUN_SECONDS / FRAME_SECONDS; step++) {
       if (step % slices === 0) walker.x += pace * FRAME_SECONDS * slices;
       director.step(FRAME_SECONDS);

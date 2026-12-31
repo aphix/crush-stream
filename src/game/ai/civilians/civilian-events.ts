@@ -46,7 +46,7 @@ import { roleOf } from "./civilian-roles.ts";
 import { stepPower } from "./power-table.ts";
 import { ageOf, CityState, isDownAt, logHistory, markDirty, residentName, setClosedUntil, setMoodEvent, type PendingEvent } from "./civilian-state.ts";
 import { nearestPlaceTo } from "./civilian-map-index.ts";
-import { applyAsked, applyBust, clearSuspect, applyCrime, applyJaywalk, applyKnockWitness, applyPush, raiseFear, reactToCrime, releaseFightPartner, startFight } from "./society-reactions.ts";
+import { applyAsked, applyBust, clearSuspect, applyCrime, applyJaywalk, applyKnockWitness, applyPush, raiseFear, reactToCrime, releaseFightPartner, seeFall, startFight } from "./society-reactions.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { endFight, sendResidentTo } from "./civilian-plan.ts";
 import { applyBrokeOut, applyCarStolen, applyGetaway, applyGotAway, applyRan, applyResisted } from "./society-chase.ts";
@@ -188,6 +188,10 @@ export function queueEvents(state: CityState, postTick: number, events: ArrayLik
       const z = partyAt(events, at + 2 * EVENT_TRIPLE, EVENT_KIND.spotZ, seconds);
       if (x < 0 || z < 0 || !(subject >= 0 && subject < WORD)) continue;
       at += 2 * EVENT_TRIPLE;
+      if (kind === EVENT_KIND.fell && events[at + EVENT_TRIPLE] === EVENT_KIND.walker && events[at + EVENT_TRIPLE + 2] === seconds) {
+        bearing = 0;
+        at += EVENT_TRIPLE;
+      }
       subject += WORD * (x + WORD * z);
     }
     if (kind === EVENT_KIND.news) {
@@ -381,7 +385,8 @@ function drawOthersIn(state: CityState, event: PendingEvent, tick: number): void
   else if (kind === EVENT_KIND.wreck || kind === EVENT_KIND.danger) {
     const node = kind === EVENT_KIND.wreck ? state.index.doorNode[subject]! : subject;
     alarmAt(state, nodeX[node]!, nodeZ[node]!, tick, NO_PLACE, LOOK_ON_CRASH_MINUTES, ATTENTION_CRASH);
-  } else if (kind === EVENT_KIND.crime) reactToCrime(state, subject, tick);
+  } else if (kind === EVENT_KIND.fell && event.bearing !== NO_BEARING) seeFall(state, subject % WORD, spotXOf(subject), spotZOf(subject), tick);
+  else if (kind === EVENT_KIND.crime) reactToCrime(state, subject, tick);
   else if (kind === EVENT_KIND.antics) catchOn(state, subject, tick);
   else if (kind === EVENT_KIND.outOfCar && state.outOfCars.how[subject] === OUT_HOW.pulled) alarmAt(state, state.outOfCars.x[subject]!, state.outOfCars.z[subject]!, tick, subject, LOOK_ON_CRASH_MINUTES, ATTENTION_CRASH);
   else if (kind === EVENT_KIND.push) applyPush(state, subject, seconds, tick, event.bearing, event.byCar);

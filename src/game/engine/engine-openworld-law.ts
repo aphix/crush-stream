@@ -175,12 +175,9 @@ export class OpenWorldLaw {
   private readonly oldChaseAt = new Float64Array(PLAYER_ACTORS).fill(NaN);
   /** The crowd second somebody last saw a player play the fool. */
   private fooledAt = -Infinity;
-  private shoveSeconds: number;
   /** The crowd second of the newest word a cop had with this machine's player, and the cop until it is taken (`takeAsker`), -1. */
   private askSeconds: number;
   private asker = -1;
-  /** The seconds of the shoves the log had as this law was made and its city has not come to yet: a host's, whose room was left while its city was still being caught up with. */
-  private readonly shovesAhead = new Set<number>();
   /** By foot cop, how many handcuffs of the pair he has closed on whoever he arrests now. */
   private readonly cuffsClosed = new Uint8Array(FOOT_COP_COUNT);
   /** The crowd second of the last overlay: the stride of a drawn cop advances by the time since. */
@@ -189,11 +186,9 @@ export class OpenWorldLaw {
   constructor(map: OpenWorldMap, crowd: CivilianCrowd, ports: LawEnginePorts, seed: number) {
     this.crowd = crowd;
     this.ports = ports;
-    // A law made over a city already under way answers no shove its log has.
-    this.shoveSeconds = this.askSeconds = crowd.crowdSeconds;
+    this.askSeconds = crowd.crowdSeconds;
     const log = crowd.eventLog();
     for (let at = 0; at + EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) {
-      if (log[at] === EVENT_KIND.walker && log[at + 2]! > this.shoveSeconds) this.shovesAhead.add(log[at + 2]!);
       if (log[at] === EVENT_KIND.chaseStep) this.oldChaseAt[actorOfChase(log[at + 1]!)] = log[at + 1]! % CHASE_STEP_STRIDE === CHASE_STEP.none ? NaN : log[at + 2]!;
     }
     const traffic = ports.traffic();
@@ -278,7 +273,7 @@ export class OpenWorldLaw {
       this.hearFootEvents(authority);
       if (authority) this.endOldChases(crowdSeconds);
       this.feedFoot();
-      this.hearShoves(authority);
+      this.hearAsker();
       const shared = ports.shared();
       const heard = !authority && shared !== null && shared.fresh(ports.now());
       this.scene.heardPoses = heard;
@@ -451,28 +446,19 @@ export class OpenWorldLaw {
     return nearest;
   }
 
-  /** The crowd's log's shoves by players on foot (a `walker` triple follows the push it belongs to) since the last one this law answered: a cop who sees one comes for the one who shoved. And what a cop had to say to this machine's player. */
-  private hearShoves(authority: boolean): void {
-    const log = this.crowd.eventLog();
-    for (let at = 0; at + EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) {
-      if (log[at] === EVENT_KIND.askedPlayer && log[at + 2]! > this.askSeconds && actorOfAsk(log[at + 1]!) === this.scene.ownActor()) {
-        this.askSeconds = log[at + 2]!;
-        this.asker = copOfAsk(log[at + 1]!);
-      }
-      if (log[at] !== EVENT_KIND.walker || log[at + 2]! <= this.shoveSeconds || this.shovesAhead.has(log[at + 2]!)) continue;
-      this.shoveSeconds = log[at + 2]!;
-      if (!authority) continue;
-      const actor = this.shoverOf(log, at);
-      if (this.ports.graced?.(actor) !== true) this.scene.playerShoved(this.shoveSeconds, actor);
-    }
+  /** Player `actor` ran into a grown-up civilian, who went down at (x, z) at crowd second `seconds`: whether no cop saw it and it is for others to tell of. Nothing in his first moments in the city. */
+  knockedOver(x: number, z: number, seconds: number, actor: number): boolean {
+    return this.ports.graced?.(actor) !== true && this.scene.playerKnockedOver(x, z, seconds, actor);
   }
 
-  /** The actor who shoved the civilian the push before the `walker` triple at `at` names: the one on foot nearest her, else this machine's own. */
-  private shoverOf(log: Float64Array, at: number): number {
-    const poses = this.crowd.poses;
-    const victim = at >= EVENT_TRIPLE && log[at - EVENT_TRIPLE] === EVENT_KIND.push ? log[at - EVENT_TRIPLE + 1]! : -1;
-    const near = victim >= 0 && victim < poses.count ? this.scene.footActorNear(poses.x[victim]!, poses.z[victim]!) : -1;
-    return near >= 0 ? near : this.scene.ownActor();
+  /** What a cop had to say to this machine's player, by the crowd's log. */
+  private hearAsker(): void {
+    const log = this.crowd.eventLog();
+    for (let at = 0; at + EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) {
+      if (log[at] !== EVENT_KIND.askedPlayer || log[at + 2]! <= this.askSeconds || actorOfAsk(log[at + 1]!) !== this.scene.ownActor()) continue;
+      this.askSeconds = log[at + 2]!;
+      this.asker = copOfAsk(log[at + 1]!);
+    }
   }
 
   /** The host's chases and arrests of players on foot in the crowd's event log, for the scene of every peer but the host to apply once each. */

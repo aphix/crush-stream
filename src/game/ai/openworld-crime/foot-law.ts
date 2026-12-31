@@ -222,6 +222,11 @@ export class FootLaw {
     return false;
   }
 
+  /** The tick a witness's call about what happened at (x, z) at tick `since` ends, `NEVER_TICK` while nobody is on the phone. */
+  callDoneTick(x: number, z: number, since: number): number {
+    return this.source.callDoneTick(x, z, since);
+  }
+
   /** The engine's calls for player `actor`'s arrest when he is this machine's own player; null for any other. */
   engineOf(actor: number): FootArrestPorts | null {
     return actor === this.ports.self() ? this.ports.footArrest : null;
@@ -423,7 +428,10 @@ export class FootLaw {
     if (this.signals !== null) this.watchCrossings(this.signals);
     this.watchTalkedOf();
     this.keepHomeCars();
-    for (let actor = 0; actor < PLAYER_ACTORS; actor++) this.words[actor]!.poll(this.seconds);
+    for (let actor = 0; actor < PLAYER_ACTORS; actor++) {
+      this.words[actor]!.poll(this.seconds);
+      this.players[actor]!.hearCall(this.seconds);
+    }
     for (let caseIndex = 0; caseIndex < table.phase.length; caseIndex++) {
       if (table.phase[caseIndex] !== CASE_PHASE.free) this.callCops(caseIndex);
     }
