@@ -103,7 +103,7 @@ A Just Cause-style cable, on foot in the open world only, solo, as a room's host
 | Action | Mouse | Keyboard | Controller | Touch |
 |---|---|---|---|---|
 | Place an end: the first fire holds the thing under the reticle (a ring marks it, and a faint line runs from it to the reticle while the aim is in reach), the second ties it to the thing then under the reticle. Six cables at once; a seventh drops the oldest | left click (fire) | | RT | Fire |
-| Reel your cables in while held: each shortens to 3 m (`WINCH_SPEED` 28 m/s, at most 55 kN) | | Q | D-pad → (held) | Reel |
+| Reel your cables in while held: each shortens to 3 m (`WINCH_SPEED` 28 m/s, at most 55 kN); somebody on one comes no faster than that, swings round its end at 20 m/s at most, and the air slows him | | Q | D-pad → (held) | Reel |
 | Call off a held first end (a misclick); your cables stay. Taking another weapon does it too | right click (under 0.25 s; held it aims) | G | B / Circle | Let go |
 | Cut your cables (a held first end goes with them) | middle click | X | D-pad ← | Cut |
 
