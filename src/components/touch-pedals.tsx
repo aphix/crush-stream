@@ -167,7 +167,7 @@ function OnFootTap({ engine, foot, mirror, className, room, tether = null }: Pic
           </p>
           {arms === null ? tether : null}
           {foot.out ? (
-            <PadButton engine={engine} button={FOOT_TOUCH.jump} name="jump" label="Jump, vault or climb (tap)" caption="Jump" showCaption className={className}>
+            <PadButton engine={engine} button={FOOT_TOUCH.jump} name="jump" label={foot.seated ? "Stand up (tap)" : "Jump, vault or climb (tap)"} caption={foot.seated ? "Stand" : "Jump"} showCaption className={className}>
               <ArrowUpFromLine />
             </PadButton>
           ) : null}

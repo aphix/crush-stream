@@ -4,6 +4,7 @@ import { hash01 } from "../../kernel/scalar.ts";
 import { idleDrive } from "../../vehicle/car-drive.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
+import { WEATHER_CHOICES } from "../../world/openworld/weather.ts";
 import { buildCityTransit } from "../civilians/city-transit.ts";
 import { DECISION_HZ } from "../civilians/civilian-constants.ts";
 import { SERVICE, SERVICE_COUNT } from "../civilians/litter-table.ts";
@@ -34,7 +35,7 @@ class PoliceStreet {
   private nextLawStep = 0;
 
   constructor() {
-    const city = { transit: buildCityTransit(map, 150), startHour: 10, startWeekday: 5, litter: { ints: new Int32Array(SERVICE_COUNT) } };
+    const city = { transit: buildCityTransit(map, 150), seed: 0, weather: WEATHER_CHOICES.indexOf("rain"), startHour: 10, startWeekday: 5, litter: { ints: new Int32Array(SERVICE_COUNT) } };
     this.traffic = makeTraffic(this.field, { movers: 8, kerb: 0, patrol: 5, ambulance: 1, service: 2 }, null, map.places, {
       city,
       car: (service, car) => void (this.carOf[service] = car),

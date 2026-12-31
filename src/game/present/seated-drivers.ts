@@ -15,6 +15,7 @@ import { LEFT_LEG } from "./dummy-rig.ts";
 import { EYES_KEPT } from "./dummy-eyes.ts";
 import { seatedGeometry } from "./dummy-skin.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
+import { HATCH_STOOL } from "./service-shells.ts";
 
 /** Standing joints (`JOINTS` rows): [shoulder, elbow, hip, knee, ankle] per side, his right (-x) first; and his hips' middle. */
 const LIMB_JOINTS = [
@@ -177,6 +178,12 @@ export function wheelEyes(car: DeformableCar, look: DriverLook, at: THREE.Vector
   turn.premultiply(_turn);
 }
 
+/** The world frame that puts `car`'s driver, posed at the wheel, on the stool behind the hatch, turned to the kerb with his hands on the counter. */
+function atHatch(car: DeformableCar): THREE.Matrix4 {
+  const { hip } = driverSeat(car.style);
+  return _stool.compose(_at.set(HATCH_STOOL.x, HATCH_STOOL.y, HATCH_STOOL.z), TO_KERB, _scale.set(1, 1, 1)).multiply(_hips.makeTranslation(-hip.x, -hip.y, -hip.z)).premultiply(car.group.matrixWorld);
+}
+
 /** How somebody shot at in a car holds himself: `bearingOf` (`BEARING`) and how far he is into it (0 to 1). */
 type SeatBearings = { bearingOf(car: number, seat: number): number; shareOf(car: number, seat: number): number };
 
@@ -233,7 +240,12 @@ const RIDER_KEY = MAX_CARS;
 const CITY_KEY = RIDER_KEY + MAX_ACTORS;
 
 /** Who of the open world's own sits in seat `seat` of car `car` (-1: nobody), whether she is under arrest there, and how she is dressed (`CarPeople`). */
-type CitySeats = { occupantAt(car: number, seat: number): number; isHeldAt(car: number, seat: number): boolean; lookOf(resident: number): DriverLook };
+type CitySeats = { occupantAt(car: number, seat: number): number; isHeldAt(car: number, seat: number): boolean; lookOf(resident: number): DriverLook; driverPlace?(car: number): number };
+/** Where the driver of a car is: at its wheel, on his way through its body, or at the ice cream truck's hatch, facing the kerb. */
+export const DRIVER_PLACE = { wheel: 0, between: 1, hatch: 2 } as const;
+const TO_KERB = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2);
+const _stool = new THREE.Matrix4();
+const _hips = new THREE.Matrix4();
 /** A passenger's way to rest his hands, one of the two for good: `who` is his number. */
 const restingArms = (who: number): number => (who % 2 === 0 ? ARMS.thighs : ARMS.lap);
 const _hip = { x: 0, y: 0, z: 0 };
@@ -281,8 +293,10 @@ export class SeatedDrivers {
       const car = cars[c];
       const seat = car?.partSeats[PART_KIND.seatFront];
       if (!car || !seat || c === away || (riders !== null && riders.drives(c)) || this.cut(car) || !seatedShown(car, seat) || (empty !== null && empty(c, car))) continue;
+      const place = city?.driverPlace?.(c) ?? DRIVER_PLACE.wheel;
+      if (place === DRIVER_PLACE.between) continue;
       _shift.set(0, 0, 0);
-      this.figure(s++, c, car, uniform(c, copDriver(car)), lookOf(c), _shift, c, SEAT_DRIVER, ARMS.wheel);
+      this.figure(s++, c, car, uniform(c, copDriver(car)), lookOf(c), _shift, c, SEAT_DRIVER, ARMS.wheel, place === DRIVER_PLACE.hatch ? atHatch(car) : car.interior.matrixWorld);
     }
     for (let r = 0; riders !== null && r < riders.count && s < SLOTS; r++) {
       const car = cars[riders.car[r]!];
@@ -330,8 +344,8 @@ export class SeatedDrivers {
     _shift.set(_hip.x - _driver.x, _hip.y - _driver.y, _hip.z - _driver.z);
   }
 
-  /** Slot `s` holds the figure `key` of `car`, dressed `look` (a `cop` in uniform), sat `shift` (car frame) from the driver's seat: in seat `seat` of car index `index`, his arms as `arms` (`ARMS`), ducked or slumped as `bearings` has him, a child as small as she walks. */
-  private figure(s: number, key: number, car: DeformableCar, cop: boolean, look: DriverLook, shift: THREE.Vector3, index: number, seat: number, arms: number): void {
+  /** Slot `s` holds the figure `key` of `car`, dressed `look` (a `cop` in uniform), sat `shift` (car frame) from the driver's seat: in seat `seat` of car index `index`, his arms as `arms` (`ARMS`), ducked or slumped as `bearings` has him, a child as small as she walks. `frame` is where his seat is: the cabin's, or that of the stool at the hatch. */
+  private figure(s: number, key: number, car: DeformableCar, cop: boolean, look: DriverLook, shift: THREE.Vector3, index: number, seat: number, arms: number, frame: THREE.Matrix4 = car.interior.matrixWorld): void {
     // Another figure in the slot dresses it afresh, so its bust starts at rest there.
     if (this.keyOf[s] !== key || this.cops[s] !== Number(cop) || !sameLook(this.dressed[s] ?? null, look)) {
       this.mesh.dress(s, cop, look);
@@ -348,7 +362,6 @@ export class SeatedDrivers {
     const into = this.bearings?.shareOf(index, seat) ?? 0;
     const bent = into > 0 ? seatedPose(car.style, seat, this.bearings!.bearingOf(index, seat), arms, isSunk) : pose;
     this.mesh.keepEyes(s, into > 0 && this.bearings!.bearingOf(index, seat) === BEARING.slumped ? EYES_KEPT.out : EYES_KEPT.awake);
-    const frame = car.interior.matrixWorld;
     frame.decompose(_at, _turn, _scale);
     const place = driverSeat(car.style);
     const drop = duck(car.style, isOnBench ? 0 : -car.cabin.roofSink);

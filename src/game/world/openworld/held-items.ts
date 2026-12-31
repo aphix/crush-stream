@@ -101,6 +101,8 @@ const HELD_ITEMS = {
   // The house's too, in hand before its TV; a player never has one.
   remote: { ...PHONE, name: "Remote", carry: "lap", grip: [0.029, 0, 0.015], round: 0.036, use: "none", throwSpeed: 0, setDown: false },
   gamepad: { ...LOAD, name: "Controller", carry: "lap", grip: [0, 0.01, 0.03], setDown: false, throwSpeed: 0 },
+  // Eaten to the last bite: it leaves nothing.
+  cone: { ...DRINK, name: "Ice cream", ...against(0.022), use: "eat", uses: 5, throwSpeed: 9, litter: null },
 } as const satisfies Readonly<Record<string, HeldItem>>;
 
 type HeldName = keyof typeof HELD_ITEMS;

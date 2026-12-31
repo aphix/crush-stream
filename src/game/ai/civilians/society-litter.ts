@@ -189,14 +189,17 @@ function tickAtMetres(state: CityState, resident: number, metres: number): numbe
   const first = resident * MAX_PATH_NODES;
   const ticksPerMetre = DECISION_HZ / state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!;
   const depart = state.ints[base + RESIDENT_INT.departTick]!;
-  if (state.ints[base + RESIDENT_INT.driveLeaveTick] !== NEVER_TICK) {
-    if (metres <= state.pathDistance[first + state.ints[base + RESIDENT_INT.driveFirst]!]!) return Math.ceil(depart + metres * ticksPerMetre);
-    const off = state.pathDistance[first + state.ints[base + RESIDENT_INT.driveLast]!]!;
-    return metres < off ? NEVER_TICK : Math.ceil(state.ints[base + RESIDENT_INT.driveParkTick]! + boardTicks(state, resident, CAR_OUT_TICKS) + (metres - off) * ticksPerMetre);
-  }
+  let begins = 0;
   let ticks = depart + metres * ticksPerMetre;
+  // Past a ride or a line in the leg, from where it ends.
+  if (state.ints[base + RESIDENT_INT.driveLeaveTick] !== NEVER_TICK && metres > state.pathDistance[first + state.ints[base + RESIDENT_INT.driveFirst]!]!) {
+    begins = state.pathDistance[first + state.ints[base + RESIDENT_INT.driveLast]!]!;
+    if (metres < begins) return NEVER_TICK;
+    ticks = state.ints[base + RESIDENT_INT.driveParkTick]! + boardTicks(state, resident, CAR_OUT_TICKS) + (metres - begins) * ticksPerMetre;
+  }
   for (let wait = 0; wait < state.ints[base + RESIDENT_INT.waitCount]!; wait++) {
-    if (state.pathDistance[first + state.ints[base + RESIDENT_INT.waitIndex0 + wait]!]! < metres) ticks += state.ints[base + RESIDENT_INT.waitTicks0 + wait]!;
+    const at = state.pathDistance[first + state.ints[base + RESIDENT_INT.waitIndex0 + wait]!]!;
+    if (at >= begins && at < metres) ticks += state.ints[base + RESIDENT_INT.waitTicks0 + wait]!;
   }
   return Math.ceil(ticks);
 }
