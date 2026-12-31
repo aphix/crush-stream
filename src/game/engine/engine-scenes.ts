@@ -50,7 +50,7 @@ const _v = new THREE.Vector3();
 const BLACKOUT_RATE = 0.4;
 
 /** What the page is told of a scene that loads in play: when it is about to be seen, and when it runs evenly. */
-export type SceneLoad = { opened: Promise<void>; settled: Promise<void> };
+type SceneLoad = { opened: Promise<void>; settled: Promise<void> };
 
 /** Race commands a netplay client may run: viewing only (the host starts, pauses and ends races). */
 const CLIENT_RACE_COMMANDS: ReadonlySet<RaceCommand["type"]> = new Set(["fullUi", "cycle", "watch", "spectate"]);

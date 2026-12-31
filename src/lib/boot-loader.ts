@@ -1,4 +1,3 @@
-import type { SceneLoad } from "../game/engine/engine-scenes.ts";
 import { bootLines } from "./boot-lines.ts";
 
 export const BOOT_LOADER_ID = "boot-loader";
@@ -79,8 +78,8 @@ export class BootCover {
     else this.el.classList.add("boot-live");
   }
 
-  /** A scene that loads in play: covered only when it takes longer than `LATE_MS`, which the style waits by itself, for the page stands still meanwhile. */
-  async over(share: () => number, { opened, settled }: SceneLoad): Promise<void> {
+  /** A scene that loads in play: covered only when it takes longer than `LATE_MS`, which the style waits by itself, for the page stands still meanwhile. `opened`: it is about to be seen; `settled`: it runs evenly. */
+  async over(share: () => number, { opened, settled }: { opened: Promise<void>; settled: Promise<void> }): Promise<void> {
     const load = ++this.loads;
     this.share = share;
     if (this.el === null) this.raise("boot-late");
