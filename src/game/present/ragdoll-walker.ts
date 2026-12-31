@@ -72,6 +72,8 @@ const FALL_UPRIGHT = 0.5;
 const FALL_HEIGHT = 0.75;
 /** The player's control is read as held this many seconds after the last ask (the walk reads it each frame). */
 const ASK_HOLD = 0.25;
+/** A hand given to him holds this long (s). */
+const HELPED_HOLD = 2;
 /** A body lies at least this long (s) after going down, and has been still this long (s), before it gets up on the player's ask. */
 const MIN_LIE = 1;
 const LIE_STILL = 0.3;
@@ -512,6 +514,11 @@ export class Walker {
   /** The player is asking him to move: a body that has lain long enough gets up. */
   ask(): void {
     this.asking = ASK_HOLD;
+  }
+
+  /** Somebody gives him a hand: he gets up as soon as he lies still. */
+  helpUp(): void {
+    this.asking = HELPED_HOLD;
   }
 
   /** Off his feet, a ragdoll that goes down as `Fall` has it: a fall, or a blow (`cold`: to his head). Struck again as he lies, he only flops. */

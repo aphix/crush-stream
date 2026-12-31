@@ -155,6 +155,9 @@ export const PURPOSES = {
   roofGolf: { about: "whoever has the driving range on the roof runs it", label: "the driving range", log: "ran the driving range at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: STORY },
   golfGuest: { about: "a grown-up goes up to the driving range while it is open", label: "hitting golf balls", log: "hit balls off the roof at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: ["ai/civilians/society-golf.ts#rangeFor"] },
   iceCream: { about: "goes out to the ice cream truck and home again", label: "an ice cream", log: "had an ice cream and went back to", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: ["ai/civilians/society-ice-cream.ts#hearJingle"] },
+  guardSpot: { about: "whoever guards his parking spot sits by it on a lawn chair", label: "guarding his parking spot", log: "guarded the parking spot outside", mood: M.busy, outdoor: true, drive: true, crime: C.none, launch: STORY },
+  driveOut: { about: "whoever guards his parking spot drives off for the morning, however near, and the lawn chair holds it", label: "a drive for coffee, his spot saved", log: "drove out for coffee to", mood: M.fine, outdoor: false, drive: true, crime: C.none, launch: STORY },
+  blockParty: { about: "goes to the neighbors' party in the closed street", label: "the block party", log: "was at the", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: [`${DUTY}attendParty`] },
 } as const satisfies Readonly<Record<string, PurposeRow>>;
 
 /** Needs then purposes: every leg purpose by its code. */
@@ -242,6 +245,8 @@ export const ACTIVITIES = {
   play: { about: "on the sofa with a video game on", words: "playing a video game", clip: 0, launch: [`${READ}readOnSofa`] },
   // At the club
   mix: { about: "playing the club's music at its decks", words: "playing the music", clip: 0, launch: [`${READ}readRoom`] },
+  // At the block party
+  grill: { about: "cooking at the block party's grill", words: "at the grill", clip: 0, launch: [`${READ}readRoom`] },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**
@@ -335,6 +340,8 @@ export const EVENT_KINDS = {
   horn: { about: "the driver of a car honks at what is in the way", remark: null, brain: [] },
   asked: { about: "the police stopped somebody over what people say", remark: "the police asking questions", brain: [`${REACT}applyAsked`] },
   askedPlayer: { about: "a cop had a word with a player over what people say", remark: null, brain: [`${REACT}clearSuspect`] },
+  // HelpUp: after an `ambulance` at the same second it says that a player phoned for it
+  helped: { about: "a player helped someone up off the street, woke someone who slept there, or phoned for the ambulance", remark: null, brain: ["ai/civilians/society-helped.ts#applyHelped", `${EVENTS}applyReactionEvents`] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 export type NewsRow = Row & { readonly words: string; readonly fame: 1 | 2 | 3 | 4 | 5; readonly tone: "good" | "funny" | "bad"; readonly share?: number; readonly isCrime?: true };
@@ -392,6 +399,7 @@ export const NEWS_KINDS = {
   lostCards: { about: "lost at cards", words: "lost a lot at cards", fame: 2, tone: "funny", share: TALKED_OF.seldom },
   boughtRound: { about: "bought everybody a drink", words: "bought the whole bar a round", fame: 2, tone: "good", share: TALKED_OF.often },
   tookInDog: { about: "took in a stray", words: "took in a stray dog", fame: 2, tone: "good", share: TALKED_OF.always },
+  helpedSomebody: { about: "a player helped somebody up off the street", words: "helped somebody up near {place}", fame: 2, tone: "good" },
 } as const satisfies Readonly<Record<string, NewsRow>>;
 
 /**
@@ -550,6 +558,8 @@ export const LOG_EVENTS = {
   // Rumors
   toldPolice: { about: "called the police over a rumor", mood: M.worried, stress: 0.03 },
   questioned: { about: "was asked by the police about what people say", mood: M.annoyed, stress: 0.05 },
+  // HelpUp
+  helpedUp: { about: "was helped up off the street by a stranger", mood: M.happy, stress: -0.05 },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
 /** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open); `meals` the hours [from, to) it cooks in, none for a place with no kitchen; `adults`: nobody under age goes in, as a guest or to work. */

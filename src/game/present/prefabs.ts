@@ -911,12 +911,15 @@ export function prefabParts(id: PrefabId, mats: PrefabMaterials, skin: Skin = nu
     case PREFAB.busShelter:
     case PREFAB.busStopSign:
     case PREFAB.newsBox:
+    case PREFAB.lawnChair:
     case PREFAB.streetSign:
     case PREFAB.bollard:
     case PREFAB.utilityPole:
     case PREFAB.cellarDoor:
     case PREFAB.hoopFence:
     case PREFAB.streetBarrier:
+    case PREFAB.partyGrill:
+    case PREFAB.partyTable:
     case PREFAB.pavilion:
     case PREFAB.plaza:
       return streetKitParts(id, mats);

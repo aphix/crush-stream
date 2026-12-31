@@ -18,6 +18,7 @@ import { PistonBank } from "../present/engine-pistons.ts";
 import { DoorRig, type RamShot } from "../scenes/door-rig.ts";
 import { DoorRam } from "../present/engine-doors.ts";
 import type { CityHud } from "../hud/city-view.ts";
+import type { CityMap } from "./engine-openworld-map.ts";
 import { INITIAL_HUD, type ChaseHud, type CityLook, type CrashHudState, type FootHud, type LookAtHud } from "../hud/hud-store.ts";
 import type { WeatherChoice } from "../world/openworld/weather.ts";
 import { beginImpact, FUDGE_GAP, fudgeStrength, holdForThrow, pairEta, phaseClock, struck } from "../match/phase.ts";
@@ -139,6 +140,8 @@ const FLEET_PAINT: CarPaint[] = [
 export abstract class EngineCore {
   /** Defined by `CrashEngine` (its host callbacks reach every layer). */
   protected abstract readonly net: NetPlay;
+  /** What leads the player round the open world. */
+  protected abstract readonly cityMap: CityMap;
   /** What this device is (`deviceClass`): how fine a spray bitmap it draws. */
   protected abstract readonly deviceClass: DeviceClass;
   protected abstract emitHud(): void;
@@ -448,8 +451,8 @@ export abstract class EngineCore {
   protected weather: WeatherChoice = INITIAL_HUD.weather;
   /** The HUD's Minds (`CrashHudState.minds`): null = Auto. */
   protected minds = INITIAL_HUD.minds;
-  /** How the open world's compass is shown (`CrashHudState`). */
-  protected cityLook: CityLook = { compass: INITIAL_HUD.compass, compassFriends: INITIAL_HUD.compassFriends };
+  /** How the open world's compass and minimap are shown (`CrashHudState`). */
+  protected cityLook: CityLook = { compass: INITIAL_HUD.compass, compassFriends: INITIAL_HUD.compassFriends, minimap: INITIAL_HUD.minimap };
   protected materialStrength = INITIAL_HUD.materialStrength;
   protected contourStrength = INITIAL_HUD.contourStrength;
   protected candyStrength = INITIAL_HUD.candyStrength;

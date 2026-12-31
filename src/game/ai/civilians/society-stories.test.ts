@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { ROOF_SPOT_STRIDE, SECTOR, type OpenWorldMap } from "../../world/openworld/walk-graph.ts";
@@ -17,8 +17,8 @@ import { intAt } from "./society.test-util.ts";
 import { createCityState } from "./society.ts";
 
 const map = buildOpenWorldMap(layOutLots());
-/** The map as it was before its last place, the range, was laid. */
-const smaller: OpenWorldMap = { ...map, places: map.places.slice(0, -1) };
+/** The map as it was before its last two places, the range and the block party's street, were laid. */
+const smaller: OpenWorldMap = { ...map, places: map.places.slice(0, -2) };
 const NO_LOG = new Float64Array(0);
 const PEOPLE = 150;
 /** Nobody lives as long: whoever is this old is gone the next morning. */
@@ -35,6 +35,8 @@ function castOnly(seed: number, of: OpenWorldMap): CityState {
 
 /** The numbers of the stories with nobody of their own in the cast. */
 const vacant = (state: CityState): number[] => STORIES.map((_, at) => state.cast.length + at);
+/** Those of them that are a living. */
+const livings = (state: CityState): number[] => vacant(state).filter((role) => SUCCESSIONS[state.stories[role]!.member.key]!.fullTime === true);
 const everybody = (state: CityState): number[] => Array.from({ length: state.capacity }, (_, resident) => resident).filter((resident) => intAt(state, resident, RESIDENT_INT.alive) === 1);
 const lineAt = (resident: number, line: number): number => resident * RESIDENT_INT_STRIDE + RESIDENT_INT.history + line * HISTORY_FIELDS;
 
@@ -58,10 +60,11 @@ function firstDifference(one: CityState, other: CityState): string {
   return "";
 }
 
-describe("given the map with a last place that only its own story goes to, and the map without it", () => {
-  it.each([5, 0x575c1d])("when seed %i lives three game days on each and nobody has that story, then every resident's row is the same at the start and after every day", (seed) => {
+describe("given the map with the two last places that only their own story goes to, and the map without them", () => {
+  it.each([5, 0x575c1d])("when seed %i lives three game days on each, nobody has the one story and there is no party, then every resident's row is the same at the start and after every day", (seed) => {
     const without = castOnly(seed, smaller);
     const with_ = castOnly(seed, map);
+    for (const { parties } of [without, with_]) vi.spyOn(parties, "ofWeek").mockReturnValue(null);
     expect(firstDifference(without, with_), "a new city").toBe("");
     for (let day = 1; day <= 3; day++) {
       runTicks(without, TICKS_PER_GAME_DAY);
@@ -70,8 +73,8 @@ describe("given the map with a last place that only its own story goes to, and t
     }
   });
 
-  it("when the range is looked at, then it is the last place, goes in at its house's own door, and has none of the household's spots on the roof", () => {
-    const range = map.places.at(-1)!;
+  it("when the range is looked at, then it is the last place but the party's, goes in at its house's own door, and has none of the household's spots on the roof", () => {
+    const range = map.places.at(-2)!;
     const house = map.places.find((place) => place.x === range.x && place.z === range.z)!;
     const spotsOf = ({ roofSpots }: typeof range): string[] => Array.from({ length: roofSpots!.length / ROOF_SPOT_STRIDE }, (_, spot) => roofSpots!.subarray(spot * ROOF_SPOT_STRIDE, spot * ROOF_SPOT_STRIDE + 2).join());
     expect(range.name).toBe(PLACE_NAMES.range);
@@ -110,10 +113,10 @@ describe("given a city with one place alone to be outdoors at", () => {
 describe("given somebody at the house the driving range is on", () => {
   it("when the place nearest her but her own is asked for, then it is another house, not the range on her roof", () => {
     const { index } = createCityState(5, map, PEOPLE);
-    const range = map.places.at(-1)!;
+    const range = map.places.at(-2)!;
     const house = map.places.findIndex(({ x, z }) => x === range.x && z === range.z);
     const near = nearestPlaceTo(index, range.x, range.z, house);
-    expect(near).not.toBe(map.places.length - 1);
+    expect(near).not.toBe(map.places.length - 2);
     expect(near).toBe(nearestPlaceTo(createCityState(5, smaller, PEOPLE).index, range.x, range.z, house));
   });
 });
@@ -151,7 +154,7 @@ describe("given a city saved on its fifth day by a game that had neither the las
     expect(before.filter((who, at) => who !== after[at]).join("\n")).toBe("");
   });
 
-  it("when an hour has gone by, then each story is somebody's who fits it, grown up and with no job, who goes by its name and no other: nobody else has changed theirs", () => {
+  it("when an hour has gone by, then each story is somebody's who fits it, grown up and with no job if it is a living, who goes by its name and no other: nobody else has changed theirs", () => {
     const state = loaded();
     runTicks(state, TICKS_PER_GAME_HOUR + 1);
     const names = new Set(before.map((who) => who.split(" | ")[0]!));
@@ -163,7 +166,7 @@ describe("given a city saved on its fifth day by a game that had neither the las
       expect(intAt(state, holder, RESIDENT_INT.species)).toBe(SPECIES.person);
       expect(intAt(state, holder, RESIDENT_INT.gender), `${key}: a woman or a man`).toBe(gender);
       expect(ageOf(state, holder, dayOf(state.nextTick, state.startHour)), `${key}: years`).toBeGreaterThanOrEqual(Math.max(from, ADULT_AGE));
-      expect(intAt(state, holder, RESIDENT_INT.work), `${key}: a job`).toBe(NO_PLACE);
+      if (livings(state).includes(role)) expect(intAt(state, holder, RESIDENT_INT.work), `${key}: a job`).toBe(NO_PLACE);
       expect(names.has(residentNameText(state, holder)), `${key}: somebody who lived there`).toBe(true);
       expect(civilianLine(state, holder, state.nextTick - 1)).toContain(`${stageName} (${residentNameText(state, holder)}), `);
     }
@@ -180,10 +183,10 @@ describe("given a city whose stories have somebody each", () => {
   runTicks(state, TICKS_PER_GAME_HOUR + 1);
   const [rita] = vacant(state) as [number];
 
-  it("when three weeks go by, then whoever has one never takes a job or loses the home for the rent, and is never broke", () => {
+  it("when three weeks go by, then whoever has one that is a living never takes a job or loses the home for the rent, and is never broke", () => {
     for (let hour = 0; hour < 21 * 24; hour++) {
       runTicks(state, TICKS_PER_GAME_HOUR);
-      for (const role of vacant(state)) {
+      for (const role of livings(state)) {
         const holder = holderOf(state, role);
         if (holder === NO_PLACE) continue;
         const { key } = state.stories[role]!.member;

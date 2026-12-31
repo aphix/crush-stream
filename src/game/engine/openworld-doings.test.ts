@@ -19,6 +19,8 @@ const OWN = 0;
 const CAR = 3;
 const DOG = 40;
 const SHOP = 7;
+/** Somebody who lies at the origin. */
+const DOWNED = 61;
 const BODY_SLOT = 5;
 /** He stands here (m), before the one seat, whose hips are at the origin facing him. */
 const STANDS = { x: 0, z: 0.8 };
@@ -35,6 +37,7 @@ function watched() {
   const players = new OpenWorldPlayers(100);
   const frame = makeBodyFrame();
   const pets: { animal: number; seconds: number }[] = [];
+  const asked: { what: string; who: number; player: number }[] = [];
   const veiled = new Set<number>();
   const body = { slot: -1 };
   /** The leap his body was last told of (-1: none). */
@@ -53,6 +56,12 @@ function watched() {
     host: { torso: () => false, veil: (slot, on) => void (on ? veiled.add(slot) : veiled.delete(slot)), leap: (_slot, _to, word) => void (told.leap = word) },
     pet: (animal, seconds) => void pets.push({ animal, seconds }),
     feed: () => {},
+    downedAt: (who, out) => {
+      Object.assign(out, { x: 0, y: 0, z: 0 });
+      return who === DOWNED;
+    },
+    helpUp: (who, player) => void asked.push({ what: "hand", who, player }),
+    callFor: (who) => void asked.push({ what: "call", who, player: -1 }),
   });
   /** A frame in which his record says `says` (null: he is in a car). */
   const draw = (says: Says | null): void => {
@@ -74,7 +83,7 @@ function watched() {
   };
   const { poses } = players;
   const seen = () => ({ shown: poses.shown[CAR] === 1, activity: poses.activity[CAR]!, x: poses.x[CAR]!, z: poses.z[CAR]!, held: poses.held[CAR]!, raised: raisedAt(poses.use[CAR]!) });
-  return { players, doings, pets, veiled, body, told, draw, run, seen };
+  return { players, doings, pets, asked, veiled, body, told, draw, run, seen };
 }
 
 const SITS = { doing: DOING.sit, target: 0 };
@@ -262,5 +271,31 @@ describe("given another player seated with a cup", () => {
     for (let warm = 0; warm < 200; warm++) frames();
     expect(untilQuiet(() => allocatedBytes(frames), 8192), "bytes").toBeLessThanOrEqual(8192);
     expect(w.seen().activity, "control: he sat throughout").toBe(ACTIVITY.sit);
+  });
+});
+
+describe("given another player beside somebody who lies in the street", () => {
+  it("when his record says he helps her up, then he kneels and his hand is told of once; when it says he phones, he stands with a phone at his ear and the call is told of once", () => {
+    for (const [doing, activity, held, told] of [
+      [DOING.helpUp, ACTIVITY.kneel, HELD.none, { what: "hand", who: DOWNED, player: CAR }],
+      [DOING.phone, ACTIVITY.phoneCall, HELD.phone, { what: "call", who: DOWNED, player: -1 }],
+    ] as const) {
+      const w = watched();
+      w.run(FRAME, {});
+      w.run(1, { doing, target: DOWNED });
+      expect(fieldOff({ shown: w.seen().shown, activity: w.seen().activity, held: w.seen().held }, { shown: true, activity, held }), `${told.what}: his figure`).toBeUndefined();
+      expect(w.asked.length, `${told.what}: times told of`).toBe(1);
+      expect(fieldOff(w.asked[0]!, told), `${told.what}: what is told`).toBeUndefined();
+      w.run(1.5, {});
+      expect(w.seen().shown, `${told.what}: on his feet in his own body again`).toBe(false);
+    }
+  });
+
+  it("when his record names somebody who does not lie there, then nothing is told of and he is drawn in his own body", () => {
+    const w = watched();
+    w.run(FRAME, {});
+    w.run(1, { doing: DOING.phone, target: DOWNED + 1 });
+    expect(w.asked.length, "told of").toBe(0);
+    expect(w.seen().shown, "a figure").toBe(false);
   });
 });

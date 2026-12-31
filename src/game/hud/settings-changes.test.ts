@@ -85,6 +85,7 @@ describe("given the settings menu, where each setting is a group of HUD fields w
       minds: false,
       compass: false,
       compassFriends: true,
+      minimap: false,
       materialStrength: 0.5,
       contourStrength: 1.5,
       candyStrength: 0.5,

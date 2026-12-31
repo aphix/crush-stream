@@ -40,10 +40,16 @@ type DoingsWorld = {
   pet(civilian: number, seconds: number, x: number, z: number, liked: boolean): void;
   /** Player `player` holds out what he has in his hand (`HELD`) to animal `civilian`. */
   feed(civilian: number, held: number, player: number): void;
+  /** Where `who` (`personOf`) lies, into `out`; false for somebody on her feet. */
+  downedAt(who: number, out: { x: number; y: number; z: number }): boolean;
+  /** Player `player` gives `who` a hand; a player phones for an ambulance for `who`. */
+  helpUp(who: number, player: number): void;
+  callFor(who: number): void;
 };
 
 const _spot = { x: 0, y: 0, z: 0 };
 const _animal = { x: 0, z: 0, dog: false };
+const _lies = { x: 0, y: 0, z: 0 };
 
 /** Whether animal `civilian` likes a hand with `held` in it at crowd second `seconds`, the same on every machine: a dog always does, a cat two times in three, and always when there is something to eat. */
 export function likesHand(dog: boolean, civilian: number, seconds: number, held: number): boolean {
@@ -72,6 +78,7 @@ export class OpenWorldDoings {
   fits(doing: number, target: number, x: number, z: number): boolean {
     if (doing === DOING.none || doing === DOING.leap || doing === DOING.cell || doing === DOING.grasped || doing === DOING.dance) return true;
     if (doing === DOING.pet) return this.world.animalAt(target, _animal) && hypot2(_animal.x - x, _animal.z - z) <= CLAIM_M;
+    if (doing === DOING.helpUp || doing === DOING.phone) return this.world.downedAt(target, _lies) && hypot2(_lies.x - x, _lies.z - z) <= CLAIM_M;
     if (doing === DOING.buy) {
       const counter = this.world.counterAt(target);
       return counter !== undefined && hypot2(counter[0]! - x, counter[1]! - z) <= CLAIM_M;
@@ -238,6 +245,12 @@ export class OpenWorldDoings {
       const held = this.world.players.armsWeapon[car]!;
       this.world.pet(target, PET_S, _spot.x, _spot.z, likesHand(_animal.dog, target, this.world.crowdSeconds(), held));
       this.world.feed(target, held, car);
+    } else if (doing === DOING.helpUp) {
+      figure.kneel(place.heading);
+      this.world.helpUp(target, car);
+    } else if (doing === DOING.phone) {
+      figure.phone(place.heading);
+      this.world.callFor(target);
     } else if (doing === DOING.dance) figure.dance(this.world.crowdSeconds());
     else figure.buy(this.world.counterAt(target)![3]!);
   }

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { CHEST_HEIGHT, LOOK, SEATED_CHEST_HEIGHT } from "../ai/civilians/civilian-crowd-constants.ts";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
+import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { sizeOf } from "../ai/civilians/crowd-poses.ts";
 import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
 import { animalPoses, animalRow } from "../ai/civilians/dog-spot.ts";
@@ -12,6 +13,7 @@ import { DOING, GRASP } from "../net/body-codec.ts";
 import { sittingHead } from "../present/animal-figure.ts";
 import { ANIMAL_SHAPES } from "../present/animal-shapes.ts";
 import { REST_PITCH } from "../present/walker-camera.ts";
+import { helpedLine } from "../present/speech-lines.ts";
 import { WALK_SPEED } from "../present/walker-locomotion.ts";
 import { wrapAngle } from "../present/walker-math.ts";
 import { HELD, heldItem, isTasted } from "../world/openworld/held-items.ts";
@@ -27,6 +29,7 @@ import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import type { OnFootSteer } from "./engine-onfoot-steer.ts";
 import { OnFootTalk, wouldTalk } from "./engine-onfoot-talk.ts";
 import type { LyingThing } from "./engine-openworld.ts";
+import { DOWN } from "./engine-openworld-downed.ts";
 import { ActFigure, FACED, SHUFFLE_M } from "./onfoot-figure.ts";
 import { likesHand, PET_S } from "./openworld-doings.ts";
 import type { FigurePose } from "./openworld-players.ts";
@@ -40,6 +43,8 @@ export type InteractHost = HandsHost & {
   givenLoad(): number;
   /** Guest: one the host gave him that he can no longer take falls. */
   giveBackLoad(): void;
+  /** The car index that names this machine's player. */
+  ownCar(): number;
   /** Whether load `index` is in another player's hands. */
   loadTaken(index: number): boolean;
   /** The small thing lying nearest (x, z) that somebody whose feet are at `feet` m can reach, into `out`; false for none. */
@@ -48,7 +53,7 @@ export type InteractHost = HandsHost & {
   thingTaken(at: THREE.Vector3): void;
 };
 
-type TargetKind = "none" | "seat" | "person" | "animal" | "counter" | "prop" | "thing" | "ladder";
+type TargetKind = "none" | "seat" | "person" | "animal" | "counter" | "prop" | "thing" | "ladder" | "down";
 /** `talk` and `approach` are his own body's; in the last two his figure is drawn in its place (`ActFigure`). */
 type Doing = "free" | "talk" | "approach" | "figure" | "climb" | "grasped";
 
@@ -99,6 +104,21 @@ const HANDED_OVER = 1;
 const PET_AHEAD = 0.45;
 const PET_NEAR = 0.35;
 const PET_FAR = 0.55;
+/** Somebody who lies there is offered a hand within this far (m) and wide of his facing (cosine, and the one shown's), on the floor he stands on (this far (m) over or under his feet at most); he kneels this far (m) from her. Tuned by feel. */
+const DOWN_REACH = 1.9;
+const DOWN_ARC = 0.2;
+const KEPT_DOWN_ARC = -0.1;
+const DOWN_FLOOR = 0.7;
+const DOWN_KNEEL = 0.75;
+/** His hand reaches her this long (s) into the `kneel` clip, and he is up again after this long; on the phone he has said it after this long, and puts it away after this long. Tuned by feel. */
+const HAND_S = 0.7;
+const HELP_S = 1.3;
+const SAID_IT_S = 1.8;
+const CALL_S = 3.2;
+const CALL_LINES = { person: "There's somebody hurt here. Send an ambulance.", animal: "There's an animal hurt here. Can you come?" } as const;
+/** Mostly it was the player who put him down: words for a helper and for him. */
+const COP_UP = "All right. I'm up.";
+const ON_ITS_WAY = { verb: "On its way", text: "Help is on the way" } as const;
 /** The cup is in his other hand this long (s) into the `buy` clip. */
 const HANDED_S = 2.85;
 const SERVED = "Here you go. On the house.";
@@ -128,6 +148,7 @@ const _torso = new THREE.Vector3();
 const _spot = { x: 0, z: 0 };
 const _prop = new THREE.Vector3();
 const _aim = new LookRay();
+const _down = { x: 0, y: 0, z: 0 };
 const _lying: LyingThing = { id: HELD.none, x: 0, y: 0, z: 0 };
 
 /**
@@ -180,6 +201,9 @@ export class OnFootInteract {
   private arrived = false;
   private elapsed = 0;
   private weapon: WeaponId = "fists";
+  /** How whoever he helps lies there (`DOWN`), and whether his hand has reached her or his call is made. */
+  private lies: number = DOWN.no;
+  private helped = false;
   private heldFor = 0;
   private readonly shape = new ActFigure();
   readonly climb = new OnFootClimb();
@@ -215,7 +239,7 @@ export class OnFootInteract {
     return this.doing === "figure" || this.doing === "climb" || this.doing === "grasped" ? this.shape.pose : this.rest.drawn ? this.rest.pose : null;
   }
 
-  /** What the others in a room see him do (`DOING`), at the seat, animal or place `at`. */
+  /** What the others in a room see him do (`DOING`), at the seat, animal, person or place `at`. */
   does(): number {
     if (this.grasp >= 0) return DOING.grasped;
     if (this.doing === "climb") return DOING.climb;
@@ -224,6 +248,7 @@ export class OnFootInteract {
     if (this.sitsOn >= 0) return drawn && (phase === "stepIn" || phase === "sitDown" || phase === "seated") ? DOING.sit : DOING.claim;
     if (!drawn || phase !== "clip") return DOING.none;
     if (this.shape.dances) return DOING.dance;
+    if (this.kind === "down") return this.lies === DOWN.hurt ? DOING.phone : DOING.helpUp;
     return this.kind === "animal" ? DOING.pet : DOING.buy;
   }
 
@@ -291,6 +316,7 @@ export class OnFootInteract {
     else if (this.kind === "prop") this.lift();
     else if (this.kind === "thing") this.pickUp();
     else if (this.kind === "ladder") this.goClimb();
+    else if (this.kind === "down") this.goHelp();
     if (!seated) return;
     // A thing in his hand has put his weapon away: he did not reach for another one, which gets him up.
     this.weapon = this.arms.weapon;
@@ -319,6 +345,50 @@ export class OnFootInteract {
     this.shape.stand(_torso.x, _torso.z, yaw, ragdolls.walker.floor.level);
     ragdolls.showWalker(false);
     this.doing = "figure";
+  }
+
+  /** He goes to whoever lies there: down on a knee beside her to help her up or wake her, a step off to phone for her. */
+  private goHelp(): void {
+    this.lies = this.liesNow();
+    if (this.lies === DOWN.no || this.lies === DOWN.called || !this.host.ragdolls.walkerTorso(_torso)) return;
+    this.helped = false;
+    const dx = _down.x - _torso.x;
+    const dz = _down.z - _torso.z;
+    const gap = hypot2(dx, dz);
+    const near = this.lies === DOWN.hurt || gap <= DOWN_KNEEL ? 0 : (gap - DOWN_KNEEL) / gap;
+    this.goTo(_torso.x + near * dx, _torso.z + near * dz, detAtan2(dx, dz));
+  }
+
+  /** How the one he acts on lies there (`DOWN`), and where into `_down`. */
+  private liesNow(): number {
+    return this.host.people().downed?.at(this.index, _down) ?? DOWN.no;
+  }
+
+  /** Down beside her, or on the phone: his hand reaches her, or his call is made, and then he gets up. */
+  private helping(): void {
+    const { clock } = this.shape.pose;
+    const calls = this.lies === DOWN.hurt;
+    if (!this.helped && clock >= (calls ? SAID_IT_S : HAND_S)) {
+      this.helped = true;
+      // A guest's host has done it by then, so she lies another way already: the guest still says and hears what goes with it.
+      if (this.host.guest() || this.liesNow() === this.lies) this.giveHelp();
+    }
+    if (clock >= (calls ? CALL_S : HELP_S)) this.leave();
+  }
+
+  private giveHelp(): void {
+    const people = this.host.people();
+    const { downed, city } = people;
+    if (downed === null || city === null) return;
+    const isAnimal = downed.isAnimal(this.index);
+    if (this.lies === DOWN.hurt) {
+      this.talk.hear("You", isAnimal ? CALL_LINES.animal : CALL_LINES.person);
+      downed.callFor(this.index);
+      return;
+    }
+    if (this.index < city.poses.count && !isAnimal) this.talk.tell(people, city, this.index, helpedLine(this.index, this.lies === DOWN.asleep, people.didHarm), _torso.x, _torso.z, 0);
+    else if (downed.isCop(this.index)) this.talk.hear("Officer", COP_UP);
+    downed.helpUp(this.index, this.host.ownCar());
   }
 
   /** He takes hold of the ladder: his figure climbs it and his body goes with it. */
@@ -574,6 +644,7 @@ export class OnFootInteract {
     if (!shape.active) this.finish();
     else if (shape.phase !== "clip" || shape.dances) return;
     else if (this.kind === "counter") this.buying();
+    else if (this.kind === "down") this.helping();
     else if (shape.pose.clock >= PET_S || !this.atRest(this.index)) this.leave();
   }
 
@@ -704,7 +775,7 @@ export class OnFootInteract {
     const { ragdolls } = this.host;
     const { walker } = ragdolls;
     this.elapsed += dt;
-    if (this.elapsed > APPROACH_S || (this.kind === "animal" && !this.atRest(this.index))) {
+    if (this.elapsed > APPROACH_S || (this.kind === "animal" && !this.atRest(this.index)) || (this.kind === "down" && this.liesNow() !== this.lies)) {
       this.finish();
       return;
     }
@@ -718,6 +789,9 @@ export class OnFootInteract {
     if (this.kind === "counter") {
       shape.buy(this.coffee.top);
       this.clerkSays(null);
+    } else if (this.kind === "down") {
+      if (this.lies === DOWN.hurt) shape.phone(this.firstYaw);
+      else shape.kneel(this.firstYaw);
     } else if (this.kind === "animal") {
       shape.kneel(this.firstYaw);
       this.stroke();
@@ -751,9 +825,24 @@ export class OnFootInteract {
   private animalWords(civilian: number): { verb: string; text: string } {
     const { city } = this.host.people();
     const verb = heldItem(this.hands.held).use === "eat" && !(this.seated && this.host.guest()) ? "Feed" : "Pet";
-    const isResident = city === null || civilian < city.poses.count;
-    const name = isResident ? (this.speciesOf(civilian) === SPECIES.dog ? "the dog" : "the cat") : dogName(city.state.dogs.get(animalRow(city, civilian), DOG.name));
-    return { verb, text: `${verb} ${name}` };
+    return { verb, text: `${verb} ${city === null ? "it" : this.animalName(city, civilian)}` };
+  }
+
+  private animalName(city: CivilianCrowd, civilian: number): string {
+    if (civilian >= city.poses.count) return dogName(city.state.dogs.get(animalRow(city, civilian), DOG.name));
+    return this.speciesOf(civilian) === SPECIES.dog ? "the dog" : "the cat";
+  }
+
+  /** What to do for whoever lies there. */
+  private downWords(): { verb: string; text: string } | null {
+    const { downed, city } = this.host.people();
+    if (downed === null || city === null) return null;
+    const how = this.liesNow();
+    const isAnimal = downed.isAnimal(this.index);
+    if (how === DOWN.called) return ON_ITS_WAY;
+    if (how === DOWN.hurt) return { verb: "Call", text: isAnimal ? "Call the vet" : "Call an ambulance" };
+    const verb = how === DOWN.asleep ? "Wake" : "Help";
+    return how === DOWN.no ? null : { verb, text: `${verb} ${isAnimal ? this.animalName(city, this.index) : downed.nameOf(this.index)} up` };
   }
 
   /** Where he is as he is drawn (his chest into `_torso`), facing and looking where: on his feet all one with his walker, in his seat his figure's, and he looks where the camera does while that is no farther round than his head goes; it rests a little above him, which is no look down. False: he is not out. */
@@ -793,6 +882,7 @@ export class OnFootInteract {
         this.lookAtSeats();
         this.lookAtLadders();
         this.lookAtProps();
+        this.lookAtDowned();
       }
       this.lookAtPeople();
       this.lookAtDogs();
@@ -803,8 +893,8 @@ export class OnFootInteract {
 
   /** The target is the best thing found. */
   private settle(): void {
-    // A counter's words change while it stays the target: its clerk comes, its hours end.
-    if (this.bestKind === this.kind && this.bestIndex === this.index && this.kind !== "counter") return;
+    // These words change while the target stays: a counter's clerk comes, its hours end; the ambulance is called.
+    if (this.bestKind === this.kind && this.bestIndex === this.index && this.kind !== "counter" && this.kind !== "down") return;
     this.kind = this.bestKind;
     this.index = this.bestIndex;
     this.words = this.wordsOf(this.kind);
@@ -817,6 +907,7 @@ export class OnFootInteract {
     if (kind === "prop") return { verb: "Pick up", text: this.hands.load.textOf(this.index) };
     if (kind === "thing") return { verb: "Pick up", text: `Pick up the ${heldItem(this.index).name.toLowerCase()}` };
     if (kind === "animal") return this.animalWords(this.index);
+    if (kind === "down") return this.downWords();
     const { city } = this.host.people();
     return kind === "person" && city !== null ? { verb: "Talk", text: `Talk to ${residentFirstName(city.state, this.index)}` } : null;
   }
@@ -891,6 +982,26 @@ export class OnFootInteract {
       const arc = this.seated ? SEATED_ARC : this.kind === "animal" && this.index === index ? KEPT_ANIMAL_ARC : ANIMAL_ARC;
       if (dx * detSin(facing) + dz * detCos(facing) < arc * gap || people.wallBetween(_torso.x, _torso.y, _torso.z, x[dog]!, _torso.y, z[dog]!)) continue;
       this.offer("animal", index, gap, ANIMAL_REACH, this.offFacing(dx, dz, this.eyesOver(this.feet)));
+    }
+  }
+
+  /** Whoever lies on the floor he stands on, before him: down, hurt or asleep. */
+  private lookAtDowned(): void {
+    const people = this.host.people();
+    const { downed } = people;
+    if (downed === null) return;
+    const { facing } = this.host.ragdolls.walker;
+    const feet = feetUnder(_torso);
+    const { count } = downed;
+    for (let who = 0; who < count; who++) {
+      if (downed.at(who, _down) === DOWN.no) continue;
+      const dx = _down.x - _torso.x;
+      const dz = _down.z - _torso.z;
+      const gap = hypot2(dx, dz);
+      const arc = this.kind === "down" && this.index === who ? KEPT_DOWN_ARC : DOWN_ARC;
+      if (gap > DOWN_REACH + KEEP_M || Math.abs(_down.y - feet) > DOWN_FLOOR || dx * detSin(facing) + dz * detCos(facing) < arc * gap) continue;
+      if (people.wallBetween(_torso.x, _torso.y, _torso.z, _down.x, _torso.y, _down.z)) continue;
+      this.offer("down", who, gap, DOWN_REACH, this.offFacing(dx, dz));
     }
   }
 
