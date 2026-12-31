@@ -5,6 +5,7 @@ import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { WEATHER_CHOICES } from "../../world/openworld/weather.ts";
 import { buildCityTransit } from "../civilians/city-transit.ts";
+import { DECISION_HZ } from "../civilians/civilian-constants.ts";
 import { SERVICE_COUNT } from "../civilians/litter-table.ts";
 import { GarageDoor } from "./garage-door.ts";
 import { OpenWorldTraffic } from "./openworld-traffic.ts";
@@ -18,6 +19,8 @@ const APART = 4.6;
 /** A game hour is a minute: what a car in a lane may stand, and the longest way there and home. */
 const IN_LANE_S = 60;
 const TRIP_S = 420;
+/** A service that failed is out so long (s). */
+const OUT_S = 180;
 /** The truck's phases on the way to a car and on the road home. */
 const COMING = 2;
 const HOOKS = 3;
@@ -46,11 +49,12 @@ class TowCity {
   private tied = -1;
   private length = 0;
 
-  /** `services`: the bus and the trash truck keep their timetables, from ten in the morning, with the truck's one car between the three of them. */
-  constructor(services = false) {
-    const size = { movers: 9, kerb: 4, patrol: 2, ambulance: 0, service: 1 };
+  /** `services`: the bus and the trash truck keep their timetables, from ten in the morning; `service`: how many cars there are for them and the tow truck, a phone's one or a desktop's four. */
+  constructor(services = false, service = 1) {
+    const size = { movers: 8 + service, kerb: 4, patrol: 2, ambulance: 0, service };
     const city = { transit: buildCityTransit(map, 150), seed: 0, weather: WEATHER_CHOICES.indexOf("rain"), startHour: 10, startWeekday: 5, litter: { ints: new Int32Array(SERVICE_COUNT) } };
-    const desk = services ? { city, car: () => {}, out: () => {} } : null;
+    // A service that is out stays out for a while, as the brain's table has it.
+    const desk = services ? { city, car: () => {}, out: (gone: number) => void (city.litter.ints[gone] = (this.clock.seconds + OUT_S) * DECISION_HZ) } : null;
     this.traffic = new OpenWorldTraffic(map.places, this.field.ports, new ProximitySight(this.field.ports), size, null, desk, this.desk());
     this.tow = this.traffic.tow!;
     this.repairInStore();
@@ -68,6 +72,7 @@ class TowCity {
       comeIn: () => {},
       gone: () => {},
       steady: () => {},
+      lift: () => {},
       tie: (truck, car) => {
         this.tied = car;
         this.field.ties.push([truck, car]);
@@ -191,7 +196,6 @@ describe("given the garage's tow truck and a wreck a player stands beside", () =
     expect(city.run(IN_LANE_S + TRIP_S, () => city.isBack(id)), "seconds until the one he left is back").toBeLessThan(IN_LANE_S + TRIP_S);
   });
 
-  // mutation: sed -i 's/^    this.services?.step(seconds, this.sharesCar \&\& this.tow?.isWaiting === true);/    this.services?.step(seconds);/' src/game/ai/openworld-traffic/openworld-traffic.ts
   it("when the bus has the one car a phone's city keeps for its services, then it gives that up and the wreck is fetched all the same", () => {
     const city = new TowCity(true);
     city.run(3);
@@ -201,7 +205,27 @@ describe("given the garage's tow truck and a wreck a player stands beside", () =
     expect(city.run(IN_LANE_S + 2 * TRIP_S, () => city.isBack(1)), "seconds until it is back").toBeLessThan(IN_LANE_S + 2 * TRIP_S);
   });
 
-  // mutation: sed -i 's/ || other.id === this.load\[id\]) continue;/) continue;/' src/game/ai/openworld-traffic/traffic-driver.ts
+  it("when the tow truck itself lies on its side, a player beside it, and every other car of the city's is out, then the trash truck gives its car up, the bus goes on, and the garage fetches the lying one with that", () => {
+    const city = new TowCity(true, 4);
+    city.run(3);
+    city.wreck(1, PARK_SPOT);
+    expect(city.run(3 * IN_LANE_S, () => city.tow.carIndex >= 0 && city.tow.phase === COMING), "seconds until the truck is on its way").toBeLessThan(3 * IN_LANE_S);
+    const lying = city.tow.carIndex;
+    city.wreck(lying, LANE_SPOT);
+    const { movers, parkingSpots } = city.traffic;
+    city.run(2);
+    expect(movers.stand(parkingSpots.stays.findIndex((stays, spot) => stays === 0 && city.traffic["context"].standing[spot] === STANDING.none), 0), "control: the fourth car is out too").not.toBeNull();
+    const [bus, trash] = city.traffic.services!["duties"];
+    expect([bus!.handle, trash!.handle].map((handle) => handle?.lost), "control: both are out").toEqual([false, false]);
+    let busLeft = false;
+    expect(city.run(IN_LANE_S + 2 * TRIP_S, () => {
+      busLeft ||= bus!.done;
+      return city.isBack(lying);
+    }), "seconds until it is back").toBeLessThan(IN_LANE_S + 2 * TRIP_S);
+    expect(busLeft, "the bus gave its car up").toBe(false);
+    expect(city.doorAtReset, "how far up the garage's door was as it was put away").toEqual([0]);
+  });
+
   it("when a tight bend brings the car on its hook before its nose, then the truck does not wait for that to drive on", () => {
     const { city, id } = cityWith("traffic");
     city.wreck(id, PARK_SPOT);

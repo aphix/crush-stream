@@ -14,6 +14,8 @@ export type HookDesk = {
   span(slot: number): number;
   /** The winch has wound cable `slot` in to `length` m. */
   wind(slot: number, length: number): void;
+  /** The arm takes the car on cable `slot` up as far as it hangs near and straight behind the truck. */
+  lift(slot: number): void;
   /** For `dt` s the arm of car `truck` keeps car `car`, on its cable by the nose or by the tail, upright and in line behind it. */
   steady(truck: number, car: number, byNose: boolean, dt: number): void;
   cut(slot: number): void;
@@ -103,6 +105,7 @@ export class TowHook {
   step(truck: number, dt: number, isTowing: boolean): void {
     if (this.cable < 0) return;
     this.wind(truck, dt, isTowing);
+    this.desk.lift(this.cable);
     if (this.length < STEADY_FROM) this.desk.steady(truck, this.target, this.byNose, dt);
   }
 

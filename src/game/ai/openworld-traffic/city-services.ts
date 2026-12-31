@@ -63,6 +63,8 @@ class Duty {
   }
 }
 
+/** Who gives a car up first: the bus last, since people wait for it. */
+const YIELDS = [SERVICE.truck, SERVICE.sweeper, SERVICE.iceCream, SERVICE.bus] as const;
 /** Whether `service`'s car has somebody of the city at its wheel, by name. */
 const isCrewed = (service: number): boolean => service === SERVICE.sweeper || service === SERVICE.iceCream;
 
@@ -80,6 +82,8 @@ export class CityServices {
   /** The stops' spaces and the ones kept clear ahead of them, which nobody else's car may stand in. */
   private readonly held: Int32Array;
   private last = -Infinity;
+  /** When a car was last on its way in, or came free. */
+  private yieldedAt = -Infinity;
 
   constructor(context: TrafficContext, fleet: MoverFleet, desk: ServiceDesk, transit: CityTransit, driver: TrafficDriver) {
     this.context = context;
@@ -90,19 +94,29 @@ export class CityServices {
     this.held = Int32Array.from([...transit.bus.spots, ...transit.rounds.flatMap(({ spots }) => spots), ...serviceKerbs().ahead]);
   }
 
-  /** One sim step at crowd second `seconds`, before the kerb looks for spaces. `yields`: the garage's truck needs the one car there is (a phone's), and both services are out until it has it. */
+  /** One sim step at crowd second `seconds`, before the kerb looks for spaces. `yields`: the garage has a car to fetch and none for its truck, and one service is out until it has. */
   step(seconds: number, yields = false): void {
     const { taken } = this.context;
     for (let index = 0; index < this.held.length; index++) taken[this.held[index]!] = 1;
     // At the start, and when the clock was moved by hand, each car stands where it is to be, seen or not.
     const fresh = Math.abs(seconds - this.last) > SKIP_SECONDS;
     this.last = seconds;
+    const gives = yields ? this.yielding() : -1;
     for (let service = 0; service < this.duties.length; service++) {
       const duty = this.duties[service]!;
       if (fresh && duty.handle !== null) this.putAway(duty, true);
-      if (yields && duty.handle !== null && !duty.done) this.fail(duty, seconds);
+      if (service === gives) this.fail(duty, seconds);
       this.tend(duty, seconds, fresh);
     }
+  }
+
+  /** The service that gives its car up for the garage's truck: the first of `YIELDS` that is out; -1 while one is on its way in anyway. */
+  private yielding(): number {
+    for (let service = 0; service < this.duties.length; service++) if (this.duties[service]!.handle !== null && this.duties[service]!.done) this.yieldedAt = this.last;
+    // The garage looks for a car only now and then: the one that came free is not taken yet.
+    if (this.last - this.yieldedAt < TELL_SECONDS) return -1;
+    for (let index = 0; index < YIELDS.length; index++) if (this.duties[YIELDS[index]!]!.handle !== null) return YIELDS[index]!;
+    return -1;
   }
 
   /** Whether car `id` is out as a service's: its driver stays at the wheel while it stands at a stop. */
