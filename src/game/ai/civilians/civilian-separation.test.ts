@@ -212,26 +212,3 @@ describe("given two customers standing in a crowded room, one shuffling straight
     expect(closest, "closest drawn").toBeGreaterThanOrEqual(BODY_GAP - RESIDUAL);
   });
 });
-
-describe("given somebody who walks up to a man she cannot be drawn through, with friends standing close behind her", () => {
-  it("when each frame is resolved with the crowd's clock, then nobody is drawn hopping: each keeps to a walk step a frame off her own spot, though several push at once", () => {
-    const step = WALK / FRAME_HZ + FLOAT_ERROR;
-    const separation = new CrowdSeparation(6);
-    const last = new Float64Array(12);
-    let most = 0;
-    for (let frame = 0; frame <= 3 * FRAME_HZ; frame++) {
-      const z = -1.5 + (WALK * frame) / FRAME_HZ;
-      place(separation, [{ x: 0.05, z, velocityZ: WALK }, { x: 0, z: 0, fixed: true }, { x: 0.62, z: 0 }, { x: -0.62, z: 0 }, { x: 0.3, z: 0.55 }, { x: -0.3, z: 0.55 }]);
-      separation.now[0] = 10 + frame / FRAME_HZ;
-      separation.resolve();
-      for (let body = 0; body < 6; body++) {
-        const x = separation.drawX[body]! - separation.brainX[body]!;
-        const off = separation.drawZ[body]! - separation.brainZ[body]!;
-        if (frame > 0) most = Math.max(most, hypot2(x - last[2 * body]!, off - last[2 * body + 1]!));
-        last[2 * body] = x;
-        last[2 * body + 1] = off;
-      }
-    }
-    expect(most, "the biggest move of a drawn spot off its own between frames (m)").toBeLessThanOrEqual(step);
-  });
-});

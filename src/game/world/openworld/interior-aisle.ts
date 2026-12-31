@@ -225,6 +225,11 @@ function joinClerks(boxes: readonly Box[], tree: PlanAisle, stands: Float32Array
   }
 }
 
+/** The dance floor of `plan`, if it has one. */
+export function danceFloorOf(plan: InteriorPlan): InteriorPlan["furnishings"][number] | undefined {
+  return plan.furnishings.find((piece) => piece.kind === "danceFloor");
+}
+
 /** The plan's aisle, or null where it has no serving counter (nobody is drawn inside it) or no floor at its door; its standing room keeps a spot's spacing from the counter's spots (`stands`, plan x, z pairs). */
 export function planAisle(plan: InteriorPlan, doorAcross: number, stands: Float32Array): PlanAisle | null {
   const counter = plan.furnishings.find((piece) => piece.serves);
@@ -248,7 +253,7 @@ export function planAisle(plan: InteriorPlan, doorAcross: number, stands: Float3
     tree.room.push(node);
   }
   // Those who dance take their spots from the list's end (`claimFloor`): the ones on the dance floor go there.
-  const dance = plan.furnishings.find((piece) => piece.kind === "danceFloor");
+  const dance = danceFloorOf(plan);
   const onFloor = (node: number): number => (dance === undefined || clearOf([footprintOf(dance)], tree.deep[node]!, tree.across[node]!, 0) ? 0 : 1);
   tree.room.sort((a, b) => onFloor(a) - onFloor(b) || a - b);
   joinClerks(boxes, tree, stands);

@@ -1,17 +1,186 @@
-import { BANK_RATE, finish, hash32, noiseBand, Rng, ringAt, thump } from "./hit-synth.ts";
+import { BANK_RATE, finish, hash32, noiseBand, onePole, Rng, ringAt, thump } from "./hit-synth.ts";
 
-/** The one-shots the game's effects ask for: sparks, scratch strokes, dents and crush, part snaps, bodies on a surface, suspension and hinges. */
-export const EFFECT = { spark: 0, scratch: 1, bend: 2, snap: 3, thudHard: 4, thudLoose: 5, thudSoft: 6, squeak: 7, rattle: 8, knock: 9, creak: 10, dink: 11 } as const;
-export const EFFECT_KINDS = 12;
+type Render = (out: Float32Array, rng: Rng, rate: number) => void;
+
+type Shot = {
+  /** How long it lasts (s), and its peak (0-1) at full strength: a car hit at 5 m/s peaks at 0.34. */
+  readonly seconds: number;
+  readonly peak: number;
+  /** It has nothing above 4 kHz: rendered at half the rate, half the bytes. */
+  readonly isDull?: true;
+  readonly render: Render;
+};
+
+/** Air pushed aside: noise in a band that rises and falls between `low` and `high` Hz, loudest two thirds of the way through. */
+function swish(out: Float32Array, rate: number, rng: Rng, low: number, high: number): void {
+  let above = 0;
+  let below = 0;
+  for (let i = 0; i < out.length; i++) {
+    const swell = Math.sin(Math.PI * (i / out.length) ** 1.7) ** 2;
+    const hz = low + (high - low) * swell;
+    above += onePole(hz, rate) * (rng.next() * 2 - 1 - above);
+    below += onePole(hz / 3, rate) * (above - below);
+    out[i] = (above - below) * swell;
+  }
+}
+
+/** The one-shots of what people do in the city. A new one is a new row here. */
+const CITY_SHOTS = {
+  /** A golf club meets its ball: a dry strike, over in 10 ms, and the head's short bright ring. */
+  clubStrike: {
+    seconds: 0.25,
+    peak: 0.34,
+    render: (out, rng, rate) => {
+      noiseBand(out, rate, 0, 0.01, 900, 6500, 1, 0.002, rng, 0);
+      ringAt(out, rate, 0, rng.log(850, 950), 1, 0.0022);
+      const head = Math.floor(0.002 * rate);
+      ringAt(out, rate, head, rng.log(3300, 3500), 0.42, 0.06);
+      ringAt(out, rate, head, rng.log(4700, 5000), 0.26, 0.045);
+      ringAt(out, rate, head, rng.log(7000, 7400), 0.12, 0.025);
+    },
+  },
+  /** A golf ball on something hard: a dry click. */
+  tock: {
+    seconds: 0.08,
+    peak: 0.2,
+    render: (out, rng, rate) => {
+      noiseBand(out, rate, 0, 0.02, 1000, 5000, 0.5, 0.001, rng, 0);
+      ringAt(out, rate, 0, rng.log(1550, 1750), 1, 0.006);
+      ringAt(out, rate, 0, rng.log(2800, 3100), 0.6, 0.004);
+    },
+  },
+  /** A glass or a bottle put on something hard: high, clear, a little out of tune with itself. */
+  clink: {
+    seconds: 0.2,
+    peak: 0.16,
+    render: (out, rng, rate) => {
+      noiseBand(out, rate, 0, 0.01, 3000, 9000, 0.5, 0.0015, rng, 0);
+      ringAt(out, rate, 0, rng.log(2700, 2900), 1, 0.035);
+      ringAt(out, rate, 0, rng.log(5100, 5500), 0.7, 0.025);
+      ringAt(out, rate, 0, rng.log(8000, 8600), 0.35, 0.012);
+      thump(out, rate, 0, 420, 320, 0.02, 0.012, 0.35);
+    },
+  },
+  /** A mouthful out of a cup: air drawn over it, and the swallow. */
+  sip: {
+    seconds: 0.4,
+    peak: 0.06,
+    isDull: true,
+    render: (out, rng, rate) => {
+      swish(out.subarray(0, Math.floor(0.22 * rate)), rate, rng, 1200, 3600);
+      thump(out, rate, 0.3, 190, 120, 0.03, 0.02, 0.35);
+    },
+  },
+  /** A bite: a few small crunches. */
+  bite: {
+    seconds: 0.3,
+    peak: 0.07,
+    isDull: true,
+    render: (out, rng, rate) => {
+      for (let crunch = 0; crunch < 7; crunch++) noiseBand(out, rate, 0.03 * crunch + 0.02 * rng.next(), 0.04, 500, 3500, 1 - 0.1 * crunch, 0.008, rng, 0);
+    },
+  },
+  /** A golf ball drops into a cup and rattles to rest in it. */
+  cup: {
+    seconds: 0.4,
+    peak: 0.14,
+    isDull: true,
+    render: (out, rng, rate) => {
+      let at = 0;
+      for (let knock = 0; knock < 5; knock++) {
+        const amp = 0.62 ** knock;
+        noiseBand(out, rate, at, 0.02, 800, 4000, 0.6 * amp, 0.002, rng, 0);
+        ringAt(out, rate, Math.floor(at * rate), rng.log(620, 700), amp, 0.022);
+        ringAt(out, rate, Math.floor(at * rate), rng.log(1500, 1700), 0.5 * amp, 0.012);
+        at += 0.1 * 0.72 ** knock;
+      }
+    },
+  },
+  /** A door's handle turned: the latch out of its plate, and back. */
+  latch: {
+    seconds: 0.16,
+    peak: 0.12,
+    render: (out, rng, rate) => {
+      for (const [at, amp] of [[0, 0.7], [0.075, 1]] as const) {
+        noiseBand(out, rate, at, 0.03, 900, 4500, amp, 0.0025, rng, 0);
+        ringAt(out, rate, Math.floor(at * rate), rng.log(1700, 2000), 0.5 * amp, 0.007);
+        ringAt(out, rate, Math.floor(at * rate), rng.log(480, 560), 0.4 * amp, 0.012);
+      }
+    },
+  },
+  /** A house door falls shut: the leaf's low wooden knock, then its latch. */
+  doorShut: {
+    seconds: 0.3,
+    peak: 0.24,
+    isDull: true,
+    render: (out, rng, rate) => {
+      thump(out, rate, 0, 150, 95, 0.03, 0.05, 1);
+      ringAt(out, rate, 0, rng.log(230, 270), 0.5, 0.04);
+      noiseBand(out, rate, 0, 0.06, 200, 1200, 0.5, 0.012, rng, 0);
+      noiseBand(out, rate, 0.03, 0.03, 900, 3500, 0.4, 0.0025, rng, 0);
+    },
+  },
+  /** One handcuff closed: the ratchet's teeth, faster and faster, and the last. */
+  cuff: {
+    seconds: 0.22,
+    peak: 0.15,
+    render: (out, rng, rate) => {
+      let at = 0;
+      for (let tooth = 0; tooth < 8; tooth++) {
+        const amp = tooth === 7 ? 1 : 0.45 + 0.03 * tooth;
+        noiseBand(out, rate, at, 0.008, 2500, 8000, amp, 0.0012, rng, 0);
+        ringAt(out, rate, Math.floor(at * rate), rng.log(3600, 4200), 0.6 * amp, tooth === 7 ? 0.02 : 0.004);
+        at += 0.026 - 0.0018 * tooth;
+      }
+    },
+  },
+  /** A police radio: the squelch opens, somebody says something nobody can make out, it shuts. */
+  radio: {
+    seconds: 1.5,
+    peak: 0.11,
+    isDull: true,
+    render: (out, rng, rate) => {
+      noiseBand(out, rate, 0, 1.45, 900, 2800, 0.05, 10, rng, 0);
+      noiseBand(out, rate, 0, 0.05, 900, 3500, 0.5, 0.02, rng, 0);
+      for (let at = 0.12; at < 1.2; ) {
+        const length = 0.08 + 0.1 * rng.next();
+        stickSlip(out, rate, rng, at, length, 125 + 30 * rng.next(), [rng.log(500, 850), rng.log(1200, 2200)], 0.8);
+        at += length + 0.02 + (rng.next() < 0.25 ? 0.12 : 0);
+      }
+      noiseBand(out, rate, 1.38, 0.08, 900, 3500, 0.6, 0.025, rng, 0);
+    },
+  },
+  /** A club or a bat through the air: at its loudest 0.2 s in. */
+  whoosh: { seconds: 0.3, peak: 0.13, isDull: true, render: (out, rng, rate) => swish(out, rate, rng, 250, 1500) },
+  /** Something small and hard, or a flat hand, on somebody: a slap with little under it. */
+  smack: {
+    seconds: 0.12,
+    peak: 0.32,
+    render: (out, rng, rate) => {
+      noiseBand(out, rate, 0, 0.05, 700, 3500, 1, 0.005, rng, 0);
+      noiseBand(out, rate, 0, 0.1, 200, 900, 0.5, 0.015, rng, 0);
+      thump(out, rate, 0, 220, 140, 0.02, 0.02, 0.7);
+    },
+  },
+} as const satisfies Record<string, Shot>;
+const CITY_SHOT_ROWS: readonly Shot[] = Object.values(CITY_SHOTS);
+
+/** The one-shots of the cars' effects: sparks, scratch strokes, dents and crush, part snaps, bodies on a surface, suspension and hinges. */
+const CAR_EFFECT = { spark: 0, scratch: 1, bend: 2, snap: 3, thudHard: 4, thudLoose: 5, thudSoft: 6, squeak: 7, rattle: 8, knock: 9, creak: 10, dink: 11 } as const;
+const CAR_EFFECTS = Object.keys(CAR_EFFECT).length;
+/** Every one-shot the game asks for by name: the cars' and, after them, the city's (`CITY_SHOTS`). */
+// The cast holds: Object.keys lists exactly the table's keys.
+export const EFFECT = { ...CAR_EFFECT, ...(Object.fromEntries(Object.keys(CITY_SHOTS).map((name, at) => [name, CAR_EFFECTS + at])) as { readonly [K in keyof typeof CITY_SHOTS]: number }) };
+export const EFFECT_KINDS = CAR_EFFECTS + CITY_SHOT_ROWS.length;
 
 /** Seconds each kind lasts. */
-const SECONDS = [0.08, 0.15, 0.35, 0.2, 0.25, 0.25, 0.25, 0.22, 0.25, 0.2, 0.35, 0.25] as const;
+const SECONDS: readonly number[] = [0.08, 0.15, 0.35, 0.2, 0.25, 0.25, 0.25, 0.22, 0.25, 0.2, 0.35, 0.25, ...CITY_SHOT_ROWS.map(({ seconds }) => seconds)];
 
 /** The kinds with nothing above 5 kHz are rendered at half the bank's rate: the bank holds a fixed memory, and half the rate is half the bytes. */
-const DULL = [false, false, true, false, true, true, true, false, true, true, true, false] as const;
+const DULL: readonly boolean[] = [false, false, true, false, true, true, true, false, true, true, true, false, ...CITY_SHOT_ROWS.map(({ isDull }) => isDull === true)];
 
 /** Peak (0-1) of each kind at full strength: a hit at 25 m/s peaks at 0.9, so suspension and hinge sounds, and the bump stop's knock, sit under the lightest hit's. */
-export const EFFECT_PEAK = [0.35, 0.3, 0.45, 0.6, 0.5, 0.5, 0.45, 0.12, 0.14, 0.22, 0.1, 0.16] as const;
+export const EFFECT_PEAK: readonly number[] = [0.35, 0.3, 0.45, 0.6, 0.5, 0.5, 0.45, 0.12, 0.14, 0.22, 0.1, 0.16, ...CITY_SHOT_ROWS.map(({ peak }) => peak)];
 
 /** Sample rate of a kind's buffer. */
 export function effectRate(kind: number): number {
@@ -22,8 +191,6 @@ export function effectRate(kind: number): number {
 export function effectSamples(kind: number): number {
   return Math.round(SECONDS[kind]! * effectRate(kind));
 }
-
-type Render = (out: Float32Array, rng: Rng, rate: number) => void;
 
 /** The delay (s) of a spark's second, higher ping: a shower is two or three ticks, not one. */
 const SPARK_ECHO_S = 0.015;
@@ -124,7 +291,7 @@ const dink: Render = (out, rng, rate) => {
   ringAt(out, rate, 0, rng.log(1400, 1600), 0.5, 0.08);
 };
 
-const RENDER: readonly Render[] = [spark, scratch, bend, snap, thud([120, 480], 0.5, 0.3, 0.5), thud([90, 360], 0.5, 0, 0.3), thud([80, 260], 0.4, 0, 0.18), squeak, rattle, knock, creak, dink];
+const RENDER: readonly Render[] = [spark, scratch, bend, snap, thud([120, 480], 0.5, 0.3, 0.5), thud([90, 360], 0.5, 0, 0.3), thud([80, 260], 0.4, 0, 0.18), squeak, rattle, knock, creak, dink, ...CITY_SHOT_ROWS.map(({ render }) => render)];
 
 /** Renders effect `kind` into `out` (`effectSamples(kind)` long, zeroed, at `effectRate(kind)`), peak 1. */
 export function renderEffect(kind: number, out: Float32Array): void {

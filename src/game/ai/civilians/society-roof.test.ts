@@ -6,7 +6,6 @@ import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { hourOfDay } from "./civilian-clock.ts";
-import { OFFSET_SPEED } from "./civilian-crowd-constants.ts";
 import { DECISION_HZ, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { placeNow } from "./civilian-leg.ts";
 import { runTicks } from "./civilian-run.test-util.ts";
@@ -46,14 +45,14 @@ function watchDrawn(map: OpenWorldMap): { sitting: number; standing: number; low
     for (let resident = 0; resident < poses.count; resident++) {
       const last = was[resident]!;
       const line = Math.min(roofLine(state, resident), roofLine(state, resident, RESIDENT_INT.fromPlace));
-      const now = { pace: poses.speed[resident]!, shown: poses.shown[resident] === 1, up: poses.feetY[resident]! > line, x: poses.x[resident]!, z: poses.z[resident]! };
+      const now = { pace: poses.speed[resident]!, shown: poses.shown[resident] === 1, up: poses.feetY[resident]! > line, x: crowd.separation.brainX[resident]!, z: crowd.separation.brainZ[resident]! };
       was[resident] = now;
       if (!now.shown) continue;
       const who = `resident ${resident} at ${seconds} s`;
       if (last.shown && last.up !== now.up) seen.jumps.push(who);
-      // She walks between the hatch and her spot: no farther than her drawn pace has her and the crowd steps aside for whoever she passes, and at no more than a walk.
+      // She walks between the hatch and her spot: no farther than her pace has her, and at no more than a walk. It is her own way that is measured: whoever she passes, the crowd draws her a quick step aside.
       const pace = Math.max(last.pace, now.pace);
-      if (last.shown && last.up && now.up && (pace > STROLL || hypot2(last.x - now.x, last.z - now.z) > (OFFSET_SPEED + pace) / LOOKS_HZ + HAIR)) seen.jumps.push(`${who}, over the roof`);
+      if (last.shown && last.up && now.up && (pace > STROLL || hypot2(last.x - now.x, last.z - now.z) > pace / LOOKS_HZ + HAIR)) seen.jumps.push(`${who}, over the roof`);
       readActivity(state, resident, seconds, reading);
       if (reading.placed && reading.feetY > line && !now.up) seen.low.push(who);
       if (!now.up) continue;
