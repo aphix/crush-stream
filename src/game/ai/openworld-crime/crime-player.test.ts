@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FIGHT_PLAYER } from "../civilians/civilian-constants.ts";
+import { blowOf, HELD } from "../../world/openworld/held-items.ts";
 import { FOOT_HOLD_SPEED } from "./crime-constants.ts";
 import { harness, playerShoves, runFor, type HarnessOptions } from "./crime-fixture.test-util.ts";
 
@@ -153,6 +154,18 @@ describe("the player on foot is a subject of the law", () => {
     runFor(run, 1);
     expect(run.scene.stats.cases, "the police were told").toBeGreaterThanOrEqual(1);
     expect(run.scene.footChaseOf(strip()), "and come for the player too").toBe(true);
+  });
+
+  it("when the player hits a foot cop with a baseball bat from 1.8 m off, then the second blow puts him down", () => {
+    const run = harness([59]);
+    run.scene.setFoot(true, 58, 0, 1, 0, 0);
+    runFor(run, 1);
+    const swing = (): boolean => run.scene.punchCop(run.scene.copPoses.x[0]! - 1.8, 0, run.scene.copPoses.z[0]!, 1, 0, run.now, undefined, blowOf(HELD.bat));
+    expect(swing(), "the first lands").toBe(true);
+    expect(run.copDowns, "cops down after one").toHaveLength(0);
+    runFor(run, 0.2);
+    swing();
+    expect(run.copDowns, "cops down after two").toHaveLength(1);
   });
 
   it("when the player punches a foot cop, then the chase opens at once, and the third punch puts the cop down", () => {

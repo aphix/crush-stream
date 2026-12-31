@@ -7,7 +7,7 @@ export const ACT = { punch: 0, shot: 1, hookFire: 2, hookCut: 3, hookReelOn: 4, 
 export const HOOK_CUT = { all: 0, held: 1 } as const;
 
 /** What a hand did with a small thing: it threw it or let it fall (the direction is its speed, as a share of the fastest that thing is thrown), stood it at the eye's spot, or took it from there. The `arg` of `ACT.hand` is `HAND_THINGS` of these and the thing (`HELD`). */
-export const HAND = { throws: 0, stands: 1, takes: 2 } as const;
+export const HAND = { throws: 0, stands: 1, takes: 2, drives: 3 } as const;
 export const HAND_THINGS = 64;
 
 /** Act kinds this build knows: a kind from `ACT_KINDS` on is refused. */

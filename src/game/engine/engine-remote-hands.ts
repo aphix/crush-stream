@@ -4,6 +4,7 @@ import { BODY_POSTURE } from "../net/body-codec.ts";
 import type { HeldArt } from "../present/held-art.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { HELD, HELD_COUNT, heldItem, isWeapon } from "../world/openworld/held-items.ts";
+import { DRIVE_FASTEST } from "./openworld-golf.ts";
 import type { OpenWorldPlayers } from "./openworld-players.ts";
 
 type RemoteHandsHost = {
@@ -14,6 +15,9 @@ type RemoteHandsHost = {
   /** Player `car` let go of thing `id` at `from`: it flies at `v` m/s, or goes down to stand with its foot at `to`. */
   thrown(car: number, id: number, from: THREE.Vector3, v: THREE.Vector3): void;
   stood(car: number, id: number, from: THREE.Vector3, to: THREE.Vector3): void;
+  /** Player `car` struck a golf ball at `from`, off at `v` m/s; `golfTee`: the ball's place on the mat he stands at with his torso at `torso`, into `out`, false for none. */
+  golfed(car: number, from: THREE.Vector3, v: THREE.Vector3): void;
+  golfTee(torso: { x: number; y: number; z: number }, out: THREE.Vector3): boolean;
   /** Player `car` took what lay at `at`; false when nothing does. */
   taken(at: THREE.Vector3): boolean;
   /** This machine is a guest: what its own player's hands do it tells the host (`sendAct`), and what other players' did it reads off their records. */
@@ -30,6 +34,8 @@ const SET_WITHIN = 2;
 export const DROPPED_OVER = 10;
 /** The host takes a guest's word for what his hand did no farther (m) from where it last saw him than this: his arm, and a sprint of 1.5 s, which an act held up by a lost message is late. */
 const HAND_REACH = 12;
+/** He strikes no more than one golf ball in this long (s). */
+const DRIVE_EVERY_S = 1;
 /** His hands do no more than one thing in this long (s) on the whole; those of the last second may all come at once, held up together. */
 const HAND_EVERY_S = 0.1;
 const HAND_BACKLOG_S = 1;
@@ -73,11 +79,11 @@ export class RemoteHands {
     this.host = host;
   }
 
-  /** This machine's player threw thing `id` from `spot` at `v` m/s (0: it falls), stood it there or took it from there (`HAND`): a guest tells the host. */
+  /** This machine's player threw thing `id` from `spot` at `v` m/s (0: it falls), stood it there, took it from there, or struck a golf ball with it (`HAND`): a guest tells the host. */
   tell(how: number, id: number, spot: THREE.Vector3, v: THREE.Vector3 | null = null): void {
     if (!this.host.guest()) return;
     if (v === null) _way.set(0, 0, 0);
-    else _way.copy(v).divideScalar(fastest(id));
+    else _way.copy(v).divideScalar(how === HAND.drives ? DRIVE_FASTEST : fastest(id));
     this.host.sendAct(ACT.hand, how * HAND_THINGS + id, spot, _way);
   }
 
@@ -90,6 +96,11 @@ export class RemoteHands {
     const start = Math.max(this.busyUntil[car]!, now);
     _spot.set(act.eyeX, act.eyeY, act.eyeZ);
     if (id >= HELD_COUNT || !isThing(id) || start - now > HAND_BACKLOG_S || !(_spot.distanceTo(this.place[car]!) <= HAND_REACH)) return true;
+    if (how === HAND.drives) {
+      this.busyUntil[car] = start + DRIVE_EVERY_S;
+      if (id === HELD.golfClub) this.host.golfed(car, _spot, _way.set(act.dirX, act.dirY, act.dirZ).multiplyScalar(DRIVE_FASTEST).clampLength(0, DRIVE_FASTEST));
+      return true;
+    }
     this.busyUntil[car] = start + HAND_EVERY_S;
     this.gone[car] = how === HAND.takes ? HELD.none : id;
     if (how === HAND.throws) this.host.thrown(car, id, _spot, _way.set(act.dirX, act.dirY, act.dirZ).multiplyScalar(fastest(id)).clampLength(0, fastest(id)));
@@ -123,6 +134,8 @@ export class RemoteHands {
       const use = players.poses.use[car]!;
       this.host.hold(car, upright && players.figured[car] === 0 ? id : HELD.none, use);
       if (this.was[car] !== id && this.host.guest()) this.change(car, id, players);
+      // His counter steps with the club still in his hand: he struck a ball, and his record says where to.
+      else if (id === HELD.golfClub && players.armsShots[car] !== this.shots[car] && this.host.guest() && this.host.golfTee(place, _spot)) this.host.golfed(car, _spot, _way.fromArray(players.armsFar, 3 * car).sub(_spot).clampLength(0, DRIVE_FASTEST));
       if (isThing(id)) {
         if (this.host.pose(car, id, _matrix)) {
           art.add(id, _matrix);
