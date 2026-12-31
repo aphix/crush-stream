@@ -22,6 +22,7 @@ import type { GuardSpec } from "../world/track-schema.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { activeGround } from "../world/ground.ts";
 import { OPENWORLD_ID } from "../world/openworld/openworld-constants.ts";
+import { C_OWNER, HIT_SIZE } from "../world/surfaces.ts";
 
 /**
  * What a replay needs from its scene: dress a respawned car, the course's walls and props for car `slot`, and (a scene
@@ -558,7 +559,16 @@ export class ClipSim {
     // intact car), any other what the recorded step's last slice left it (`DeformableCar.contact`).
     car.restoreContact();
     car.contact(this.flight[k]!, j * FLIGHT, true);
+    this.ownWheels(car);
     if (f.falling) beginFakeFall(car, true);
+  }
+
+  /** The recorded wheels name the cars under them by their live slots, the replay's drive by their places in the clip: a car the clip leaves out is no car here. */
+  private ownWheels(car: DeformableCar): void {
+    for (let o = C_OWNER; o < car.wheelHit.length; o += HIT_SIZE) {
+      const slot = car.wheelHit[o]!;
+      if (slot >= 0) car.wheelHit[o] = this.clip.cars.findIndex((clipped) => clipped.slot === slot);
+    }
   }
 
   /** Pose, motion, drift and flight state from keyframe `k`'s frame of car `j` (the flight block's doubles, not the wire's). */

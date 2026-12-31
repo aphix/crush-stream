@@ -38,7 +38,7 @@ export type World = {
   barrierHit: ((car: number, hit: ContactHit) => void) | null;
   /** A door, mirror or panel of one car met the other (`partContactPair`), a mass of one met a mass of the other (`collideWith`), or one stood on or touched the other's top (`CarSurfaces.met`): they touched without a SAT hit. */
   partTouch: ((a: number, b: number) => void) | null;
-  /** A torn part or popped wheel of car `own` met car `top`'s top (`CarSurfaces.partMet`): `top` moved it, so a clip that keeps `own` keeps `top`. */
+  /** A torn part or popped wheel of car `own` met car `top`'s top or one of its tyres (`CarSurfaces.partMet`): `top` moved it, so a clip that keeps `own` keeps `top`. */
   partMet: ((own: number, top: number) => void) | undefined;
   /** Each car right after its `afterContacts` (the derby bowl). */
   afterCar: ((car: DeformableCar, h: number) => void) | null;
@@ -499,6 +499,11 @@ export function stepWorld(w: World, dt: number): void {
     // as this one's crush left it, not as the step began (a hit cut in two slices crushed what its first slice did not see). A lone car's one slice is its last.
     if (i < slices - 1) for (let ci = 0; ci < n; ci++) if (!lonely.flag[ci] && !idle(cars[ci]!)) cars[ci]!.bakeBetweenSlices(h);
     lap(ph, PHASE.bake);
+  }
+  // The drive's pull at the treads lasted every slice of the step it was given for: a car the drive leaves alone in the next has none to climb with.
+  for (let ci = 0; ci < n; ci++) {
+    cars[ci]!.treadPull = 0;
+    cars[ci]!.treadSpare = 0;
   }
   w.ejection?.step(cars, dt);
   w.shape = slices - 1;
