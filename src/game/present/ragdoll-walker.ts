@@ -413,6 +413,8 @@ export class Walker {
   /** What is in his hands (`HELD`), and how near his mouth it is (0 to 1). Set each frame by whoever decides it (`holds`). */
   private held: number = HELD.none;
   private raised = 0;
+  /** `armShort` as what he holds has it: farther down the hand it comes to his lips as from a longer arm. */
+  private sipShort = 0;
   private forcing = false;
   private readonly reference = new Float64Array(4);
   private readonly next = new Float64Array(4);
@@ -708,6 +710,7 @@ export class Walker {
   holds(id: number, use: number): void {
     this.held = id;
     this.raised = isTasted(id) ? raisedAt(use) : 0;
+    this.sipShort = this.armShort + heldItem(id).grip[1];
   }
 
   /** His arms' targets for what he holds, null while they are the gait's. */
@@ -1098,9 +1101,9 @@ export class Walker {
     targets[GAIT.ARM_TURN_R] = targets[GAIT.ARM_ROLL_L] = targets[GAIT.ARM_ROLL_R] = 0;
     const { hold, raised } = this;
     if (hold === null) return;
-    targets[GAIT.ARM_R] = hold[0] + raised * (SIP_ARM + this.armShort * SIP_SHORT.swing - hold[0]);
-    targets[GAIT.ELBOW_R] = hold[1] + raised * (SIP_ELBOW + this.armShort * SIP_SHORT.elbow - hold[1]);
-    targets[GAIT.ARM_TURN_R] = raised * (SIP_TURN + this.armShort * SIP_SHORT.sweep);
+    targets[GAIT.ARM_R] = hold[0] + raised * (SIP_ARM + this.sipShort * SIP_SHORT.swing - hold[0]);
+    targets[GAIT.ELBOW_R] = hold[1] + raised * (SIP_ELBOW + this.sipShort * SIP_SHORT.elbow - hold[1]);
+    targets[GAIT.ARM_TURN_R] = raised * (SIP_TURN + this.sipShort * SIP_SHORT.sweep);
     targets[GAIT.ARM_ROLL_R] = raised * SIP_ROLL;
     if (this.wound >= 0) {
       targets[GAIT.ARM_R] = AT_BALL[0] + this.wound * (WOUND_UP[0] - AT_BALL[0]);
