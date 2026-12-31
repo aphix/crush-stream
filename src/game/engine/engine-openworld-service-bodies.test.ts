@@ -24,6 +24,8 @@ const VEHICLES = [
   { name: "police car", body: "police" },
 ] as const;
 type Vehicle = (typeof VEHICLES)[number];
+/** Half a man's height (m): thrown head first, his middle comes no nearer than this to what stops him. */
+const HALF_A_MAN = 0.9;
 const SERVICES: Partial<Record<Vehicle["name"], number>> = { bus: SERVICE.bus, "trash truck": SERVICE.truck, "street sweeper": SERVICE.sweeper, "ice cream truck": SERVICE.iceCream, "tow truck": TOW_CAR };
 
 describe("given the real engine's city with one of its vehicles standing in the street by the player", () => {
@@ -259,7 +261,9 @@ describe("given the real engine's city with one of its vehicles standing in the 
         if (drawn !== solid && !(Math.abs(drawn - solid) < 0.1)) wrong.push(`from ${a.join()}: drawn at ${drawn.toFixed(2)}, solid at ${solid.toFixed(2)}`);
       }
       expect(hits, `control: the ${vehicle.name} is met`).toBeGreaterThan(1);
-      expect(wrong.length, `${vehicle.name}: ${wrong.join("; ")}`).toBe(0);
+      const by = rig.cars().filter((other) => other !== car && other.group.position.distanceTo(car.group.position) < 6).map((other) => `${other.style.id} ${other.group.position.toArray().map((v) => v.toFixed(2))}`);
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(car.group.quaternion);
+      expect(wrong.length, `${vehicle.name}: ${wrong.join("; ")} TRACE at ${car.group.position.toArray().map((v) => v.toFixed(2))} up ${up.toArray().map((v) => v.toFixed(2))} speed ${car.velocity.length().toFixed(2)} by ${by.join(" / ")}`).toBe(0);
     }
   });
 
@@ -297,7 +301,7 @@ describe("given the real engine's city with one of its vehicles standing in the 
         nearest = Math.min(nearest, Math.abs(car.group.worldToLocal(torso.clone()).x));
       }
       const side = 3 - shot(inWorld(car, 3, 1.6, -1.5), inWorld(car, 0, 1.6, -1.5));
-      expect(nearest, `control: his middle came to the ${vehicle.name}'s side, ${side.toFixed(2)} m out`).toBeLessThan(Math.max(side, 1) + 0.5);
+      expect(nearest, `control: some part of him came to the ${vehicle.name}'s side, ${side.toFixed(2)} m out`).toBeLessThan(Math.max(side, 1) + HALF_A_MAN);
       expect(thrown, `the ${vehicle.name}: thrown into (m)`).toBeLessThan(0.1);
     }
   });

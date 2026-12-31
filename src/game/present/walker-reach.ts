@@ -14,6 +14,9 @@ const STAND_CLEAR = 0.12;
 /** A probe ahead is a plate this thick (half, m), so it starts inside his own chest. */
 const PLATE = 0.01;
 
+/** What he stands on turns over when it rolls or pitches faster than this (rad/s) and its top is steeper than this (the upward share of its normal, 40 degrees). */
+const TIPS_RATE = 0.2;
+const TIPS_STEEP = 0.77;
 const _at = { x: 0, y: 0, z: 0 };
 const _turn = { x: 0, y: 0, z: 0, w: 1 };
 const _way = { x: 0, y: 0, z: 0 };
@@ -112,6 +115,15 @@ export class Reach {
     out[0] = v.x;
     out[1] = v.z;
     return true;
+  }
+
+  /** Whether what a man standing at (x, z), his soles at `y`, stands on is turning over under him: a car whose top there is steeper than he can stand on, and still going. */
+  tips(x: number, y: number, z: number): boolean {
+    const body = this.down(x, y + STAND_CLEAR, z, 2 * STAND_CLEAR)?.collider.parent() ?? null;
+    if (body === null || !body.isKinematic()) return false;
+    const turn = body.angvel();
+    // `down` has left the ray where it asked from.
+    return hypot2(turn.x, turn.z) > TIPS_RATE && this.world!.castRayAndGetNormal(this.ray!, 2 * STAND_CLEAR, true, this.R!.QueryFilterFlags.EXCLUDE_SENSORS, SIGHT_GROUPS)!.normal.y < TIPS_STEEP;
   }
 
   /** Whether the way from (`fromX`, `fromZ`) to (`toX`, `toZ`) meets a course's wall at any height: the wall keeps him in, however he got over its top. */

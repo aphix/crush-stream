@@ -309,6 +309,11 @@ export class Gait {
     }
   }
 
+  /** What he stands on rose or sank under him: his planted feet are on it as it is now. */
+  settle(ground: GroundAt): void {
+    for (let f = 0; f < 2; f++) if (this.planted[f] === 1) this.plant[f * 3 + 1] = this.restHeight(this.plant[f * 3]!, this.plant[f * 3 + 2]!, ground) + HOVER * this.size;
+  }
+
   /** One step of `dt` s with the root at `loc`'s speed and facing, over `ground`; `observed` (rotation x, y, z, w at `at`) is the torso as it really lies, null: as the root asks. */
   update(dt: number, loc: Locomotion, ground: GroundAt, observed: ArrayLike<number> | null = null, at = 0): void {
     const speed = loc.speed;
