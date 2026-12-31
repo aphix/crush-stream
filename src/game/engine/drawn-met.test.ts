@@ -3,7 +3,8 @@ import { LookRay } from "../ai/civilians/civilian-look.ts";
 import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
 import { CivilianArt } from "../present/civilian-art.ts";
 import { emptyPoses, FRAME_SECONDS, IN_SIGHT } from "../present/civilian-art.test-util.ts";
-import { DrawnMet } from "./drawn-met.ts";
+import { BODY_REACH_M } from "../present/dummy-rig.ts";
+import { DrawnMet, type DrawnPeople } from "./drawn-met.ts";
 
 /** A full bar: this many guests in rows of five, half a metre apart down the line of the shot. */
 const GUESTS = 30;
@@ -50,6 +51,21 @@ describe("given thirty people in a bar and a shot down its length", () => {
     shoot();
     expect(met.person).toBe(0);
     expect(met.along, "how far along (m)").toBeLessThan(3);
+  });
+
+  it("when it is fired from the far end, then nobody who stands a body's reach behind the one it meets is asked", () => {
+    const eyeX = 10;
+    const asked: number[] = [];
+    const counting: DrawnPeople = {
+      meets: (of, row, line, reach, out) => {
+        asked.push(row);
+        return art.meets(of, row, line, reach, out);
+      },
+    };
+    met.aim(Object.assign(new LookRay(), { eyeX, eyeY: 1.2, eyeZ: 0, dirX: -1, dirY: 0, dirZ: 0 }), 40);
+    met.ask(0, poses, GUESTS, null, counting, null, 0.35);
+    expect(met.person, "the last guest of the first column").toBe(GUESTS - 5);
+    expect(asked.filter((guest) => eyeX - poses.x[guest]! - BODY_REACH_M > met.along), "asked for nothing").toEqual([]);
   });
 
   it("when it goes down between two columns, near everybody in both, then it meets nobody and allocates under 8 KB, warm", () => {
