@@ -436,6 +436,11 @@ export class CrimeScene {
     this.law.players[actor]?.set(present, x, z, dirX, dirZ, speed, feet, does);
   }
 
+  /** Player `actor` on foot struck a civilian at crowd second `seconds`. */
+  playerStruck(seconds: number, actor = this.ports.self()): void {
+    this.law.players[actor]?.struck(seconds);
+  }
+
   /** Player `actor` on foot shoved a civilian at crowd second `seconds`. */
   playerShoved(seconds: number, actor = this.ports.self()): void {
     this.law.players[actor]?.shoved(seconds);
