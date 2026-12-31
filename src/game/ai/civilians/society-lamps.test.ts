@@ -53,7 +53,8 @@ describe("given a grown-up who has just begun to tell a child of hers off at the
     state.weather = WEATHER_CHOICES.indexOf("rain");
     while (tick < ends - 1) computeTick(state, ++tick);
     expect(rainsAt(state, tick), "control: it rains").toBe(true);
-    expect([intAt(state, grownUp, RESIDENT_INT.legPurpose), intAt(state, child, RESIDENT_INT.legPurpose)], "what they are about to the last").toEqual([PURPOSE.tellOff, PURPOSE.toldOff]);
+    expect(intAt(state, grownUp, RESIDENT_INT.legPurpose), "what she is about to the last").toBe(PURPOSE.tellOff);
+    expect(intAt(state, child, RESIDENT_INT.legPurpose), "what the child is about to the last").toBe(PURPOSE.toldOff);
     for (const until = tick + 3; tick < until; ) computeTick(state, ++tick);
     for (const person of [grownUp, child]) expect(intAt(state, person, RESIDENT_INT.place), "where they go").toBe(home);
     expect(Math.abs(intAt(state, grownUp, RESIDENT_INT.departTick) - intAt(state, child, RESIDENT_INT.departTick)), "ticks between their setting out").toBeLessThanOrEqual(1);
