@@ -39,6 +39,7 @@ const KIT = [
   PREFAB.hoopFence,
   PREFAB.streetBarrier,
   PREFAB.partyGrill,
+  PREFAB.partySpeaker,
   PREFAB.partyTable,
   PREFAB.pavilion,
   PREFAB.plaza,

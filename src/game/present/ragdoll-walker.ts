@@ -783,7 +783,7 @@ export class Walker {
     return top;
   }
 
-  /** What he stands on moves (a car): it takes him along, or, faster than `RIDE_MOST`, its going throws him off his feet. Off it, the floors he knows are enough again. */
+  /** What he stands on moves (a car): it takes him along, up and down too, or, faster than `RIDE_MOST` or turning over, it throws him off his feet. Off it, the floors he knows are enough again. */
   private rides(dt: number): void {
     const { floor, ride } = this;
     if (floor.perch === null) return;
@@ -792,12 +792,15 @@ export class Walker {
     floor.perch = null;
     if (Math.abs(floor.under(x, z) - floor.level) < SAME_FLOOR) return;
     floor.perch = this.reach;
-    this.reach.drift(x, floor.level, z, ride);
-    if (hypot2(ride[0]!, ride[1]!) > RIDE_MOST) {
+    const carried = this.reach.drift(x, floor.level, z, ride);
+    if (hypot2(ride[0]!, ride[1]!) > RIDE_MOST || (carried && this.reach.tips(x, floor.level, z))) {
       this.drop();
       return;
     }
     this.gait.shift(ride[0]! * dt, ride[1]! * dt);
+    const { plant, planted } = this.gait;
+    // Its own rise at each foot, not the height there read anew: that jumps under a foot on its toe or over an edge.
+    for (let f = 0; carried && f < 2; f++) if (planted[f] === 1) plant[f * 3 + 1]! += this.reach.riseAt(plant[f * 3]!, plant[f * 3 + 1]!, plant[f * 3 + 2]!) * dt;
     this.feet.shift(ride[0]! * dt, 0, ride[1]! * dt, dt);
   }
 

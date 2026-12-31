@@ -180,6 +180,25 @@ describe("given a page with Ultra loaded (a second pick, or the bench's Ultra ar
     expect(first.made, "programs the first Ultra frame linked").toBe(0);
   });
 
+  it("when the renderer is changed or the page reloaded while a picked Ultra is still being built, then the address the new engine reads names Ultra, and another pick takes its place there", { timeout: HANG_GUARD_MS }, async () => {
+    await engine.setFxTier("high");
+    await engine.warmsIdle();
+    engine.setFxAuto();
+    engine["scene"].add(surface("ultra-pick-address"));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { picking } = await pickHeld();
+    const { fx } = engine["shareState"]();
+    const drawnTier = engine["cine"].tier;
+    await engine.setFxTier("low");
+    hold(false);
+    vi.advanceTimersByTime(LINK_POLL_MS);
+    vi.useRealTimers();
+    await picking;
+    await engine.warmsIdle();
+    expect(drawnTier, "control: Ultra is not in yet").toBe("high");
+    expect([fx, engine["shareState"]().fx], "while it is built, after the other pick").toEqual(["ultra", "low"]);
+  });
+
   it("when another tier is picked while Ultra's programs link, then Ultra never switches in and the scene is left as that tier wears it", { timeout: HANG_GUARD_MS }, async () => {
     await engine.setFxTier("high");
     await engine.warmsIdle();

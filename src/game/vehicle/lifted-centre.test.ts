@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { afterEach, describe, expect, it } from "vitest";
 import { BODY_SIZE, BODY_VX, BODY_VZ, BODY_X, BODY_Z } from "../contact/body-contact.ts";
-import { carRow } from "../contact/external-contact.ts";
+import { carRow, moveAsOneBody } from "../contact/external-contact.ts";
 import { propContact, type PropHits } from "../contact/prop-contact.ts";
 import { FINE_HZ } from "../kernel/constants.ts";
 import { Ground, setGround } from "../world/ground.ts";
@@ -35,8 +35,8 @@ const YAW_DEG = 45;
 const LEAN_DEG = 30;
 const SPIN = 1.5;
 
-/** A monster truck's wreck heading 45 degrees off +z and leaning 30 degrees to its left, a metre up, turning at `spin` rad/s about its origin. */
-function leaningWreck(spin: number): DeformableCar {
+/** A monster truck's wreck heading 45 degrees off +z and leaning 30 degrees to its left, a metre up, turning at `spin` rad/s about its origin, and at `spinX` and `spinZ` about the level axes. */
+function leaningWreck(spin: number, spinX = 0, spinZ = 0): DeformableCar {
   const car = makeCar("monster");
   car.spawnFacing(0, 0, 0, 0);
   car.group.quaternion.setFromEuler(new THREE.Euler(0, YAW_DEG / DEG, LEAN_DEG / DEG, "YXZ"));
@@ -44,7 +44,7 @@ function leaningWreck(spin: number): DeformableCar {
   car.group.updateMatrixWorld(true);
   car.refreshBasis();
   car.crashed = true;
-  car.angular.set(0, spin, 0);
+  car.angular.set(spinX, spin, spinZ);
   car.deform.armMasses(car.group, car.velocity, car.angular);
   return car;
 }
@@ -61,6 +61,16 @@ describe("given a monster truck's wreck leaning 30 degrees, its body lifted 0.87
     expect(Math.hypot(car.velocity.x, car.velocity.z), "control: its centre's speed off the axis it turns about (m/s)").toBeGreaterThan(0.3);
     expect(rows[BODY_VX], "speed along x (m/s)").toBeCloseTo(car.velocity.x, 6);
     expect(rows[BODY_VZ], "speed along z (m/s)").toBeCloseTo(car.velocity.z, 6);
+  });
+
+  it("when it also pitches and rolls and a rigid contact hands it back the motion it has, then its speed does not change", () => {
+    const car = leaningWreck(SPIN, 1.2, 0.7);
+    const { x, z } = car.velocity;
+    const rows = new Float64Array(BODY_SIZE);
+    carRow(rows, 0, car, 1, 0, Infinity);
+    moveAsOneBody(car, rows, 0);
+    expect(car.velocity.x, "speed along x (m/s)").toBeCloseTo(x, 6);
+    expect(car.velocity.z, "speed along z (m/s)").toBeCloseTo(z, 6);
   });
 
   it("when a contact turns it, then its velocity stays the velocity of its centre of mass, as its masses move", () => {

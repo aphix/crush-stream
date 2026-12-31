@@ -3,15 +3,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FIRST_BUILD, RENDERER, WEBGPU_REFUSED, type RendererAsked, type RendererBuild, type RendererKind } from "../game/kernel/renderer-kind.ts";
 import { buildEngine } from "./engine-build.ts";
 import { remember, remembered } from "./use-stored-string.ts";
-import { firstBuild, START_LIMIT_MS } from "./webgpu-start.ts";
+import { firstBuild } from "./webgpu-start.ts";
 
 /** Where a start that has not ended is marked, and where the pick is kept. */
 const STARTING_KEY = "crush.webgpu.starting";
 const PICK_KEY = "crush.quality.renderer";
 
-/** This browser: its storage, the locks its tabs hold by name, its clock (ms), whether it has WebGPU; and the page's: whether he looks at it, and what it does when that changes. */
+/** This browser: its storage, the locks its tabs hold by name, whether its start has stalled, whether it has WebGPU; and the page's: whether he looks at it, and what it does when that changes. */
 const store = new Map<string, string>();
-const browser = { locks: [] as string[], ms: 0, gpu: { requestAdapter() {} } as object | undefined, vendor: "Google Inc." };
+const browser = { locks: [] as string[], isStalled: false, gpu: { requestAdapter() {} } as object | undefined, vendor: "Google Inc." };
 const pageShown = { hidden: false, heard: new Set<() => void>() };
 const locks = {
   request: async (name: string, held: () => Promise<void>): Promise<void> => {
@@ -31,7 +31,6 @@ const document = {
 const localStorage = { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => void store.set(key, value), removeItem: (key: string) => void store.delete(key) };
 Object.assign(globalThis, { window: { localStorage }, document });
 Object.defineProperty(globalThis, "navigator", { configurable: true, value: { locks, userAgent: "", get gpu() { return browser.gpu; }, get vendor() { return browser.vendor; } } });
-performance.now = () => browser.ms;
 
 /** He turns to the page (`hidden` false) or away from it; a reload and a closed tab hide it too. */
 function turn(hidden: boolean): void {
@@ -83,6 +82,7 @@ function onPage(build: RendererAsked, engine: StandInEngine, open: () => Promise
     open,
     runs: (_, { turn: nth }) => told.push(`runs ${nth}`),
     draws: () => told.push("draws"),
+    isStalled: () => browser.isStalled,
     rebuild: ({ asked, refused, losses, turn }) => told.push(`rebuild on ${asked}, refused ${refused}, losses ${losses}, turn ${turn}`),
     refuse: (reason) => told.push(`refused ${reason}`),
     fails: (message) => told.push(`fails ${message.split("\n")[0]}`),
@@ -93,6 +93,7 @@ function onPage(build: RendererAsked, engine: StandInEngine, open: () => Promise
 beforeEach(() => {
   for (const key of [STARTING_KEY, PICK_KEY]) remember(key, null);
   tabGone();
+  browser.isStalled = false;
 });
 
 describe("given a page whose engine is built", () => {
@@ -223,20 +224,17 @@ describe("given a browser whose tab WebGPU may kill as it starts, and a player w
     }
   });
 
-  /** What he does while it starts, second by second; then the tab goes. */
-  const leavings: { it: string; then: string; steps: readonly (readonly [after: number, hidden: boolean])[]; next: string }[] = [
-    { it: "he reloads or leaves the page, or a phone drops the tab he switched away from,", then: "tries WebGPU again", steps: [[5_000, true]], next: UNHARMED },
-    { it: "he comes back to it and the tab dies before his eyes", then: "draws with WebGL", steps: [[5_000, true], [5_000, false]], next: FAILED },
-    { it: `he has looked at a start that does not settle for ${START_LIMIT_MS / 1000} s and reloads`, then: "draws with WebGL", steps: [[START_LIMIT_MS, true]], next: FAILED },
-    { it: "he was away for a minute, looks in and leaves again", then: "tries WebGPU again", steps: [[2_000, true], [60_000, false], [1_000, true]], next: UNHARMED },
+  /** What he does while it starts, and whether nothing of it has moved for long by then (`BootCover.isStalled`); then the tab goes. */
+  const leavings: { it: string; then: string; hides: readonly boolean[]; isStalled: boolean; next: string }[] = [
+    { it: "he reloads or leaves the page while it moves on, however long it has taken, or a phone drops the tab he switched away from,", then: "tries WebGPU again", hides: [true], isStalled: false, next: UNHARMED },
+    { it: "he comes back to it and the tab dies before his eyes", then: "draws with WebGL", hides: [true, false], isStalled: false, next: FAILED },
+    { it: "he leaves a start of which nothing moves any more", then: "draws with WebGL", hides: [true], isStalled: true, next: FAILED },
   ];
-  for (const { it: when, then, steps, next } of leavings) {
-    it(`when ${when}, then the next page load ${then}`, async () => {
+  for (const { it: when, then, hides, isStalled, next } of leavings) {
+    it(`when ${when} then the next page load ${then}`, async () => {
       await starting();
-      for (const [after, hidden] of steps) {
-        browser.ms += after;
-        turn(hidden);
-      }
+      browser.isStalled = isStalled;
+      for (const hidden of hides) turn(hidden);
       tabGone();
       expect(await nextVisit()).toBe(next);
     });

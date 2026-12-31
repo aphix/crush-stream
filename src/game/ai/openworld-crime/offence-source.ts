@@ -149,7 +149,7 @@ export interface LawPorts {
   /** Foot cop `cop` has hold of player `actor` on foot from crowd second `seconds`, or he is loose again (-1): the host's event, for his own machine and every other law. */
   footGripped(actor: number, cop: number, seconds: number): void;
   /** The chase of player `actor`, on foot or in a car, is on step `step` of the ladder (`CHASE_STEP`, `none`: over) from crowd second `seconds`: the host's word, for his own strip. */
-  chaseStep(actor: number, step: number, seconds: number): void;
+  chaseStep(actor: number, step: number, seconds: number, why: number): void;
   /** The player (actor) at the wheel of car `carIndex` of the engine's list, -1 for none. */
   driverActor(carIndex: number): number;
   /** Where whoever sits at the wheel of car `carIndex` of the engine's list comes out, into `out`; false for no such car. */

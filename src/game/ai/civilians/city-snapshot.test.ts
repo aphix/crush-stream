@@ -115,6 +115,24 @@ describe("given a host's city where somebody has just paid for a room", () => {
   });
 });
 
+describe("given a host's city where a player has called a block party", () => {
+  it("when a guest joins, then he has the call and the same party as the host", () => {
+    const host = cityOf(60, SEED);
+    const { parties } = host.state;
+    let seconds = 1;
+    host.step(seconds, [], true);
+    while (parties.ifCalled(tickAt(seconds)) === null) host.step((seconds += DAY_SECONDS / 4), [], true);
+    host.raiseEvent(EVENT_KIND.partyCalled, 0, seconds);
+    host.step((seconds += 20), [], true);
+    expect(parties.calledTick, "control: the host's city has heard the call").toBeGreaterThan(0);
+    const guest = cityOf(60, SEED, host.packed());
+    expect(guest.state.parties.calledTick, "the call as the guest has it").toBe(parties.calledTick);
+    expect(cityDifference(host.state, guest.state), "between the two").toBe(null);
+    const [his, theirs] = [guest, host].map(({ state }) => state.parties.ofWeek(tickAt(seconds)));
+    expect(his?.from, "when it begins").toBe(theirs?.from);
+  });
+});
+
 const SCRATCH = new Set(Object.entries(CITY_FIELDS).flatMap(([name, what]) => (what === "scratch" ? [name] : [])));
 
 /** Rubbish in every number of `state` that `CITY_FIELDS` calls scratch: a key that fits nothing in a cache, a number nobody meant elsewhere. */
@@ -227,6 +245,28 @@ describe("given a peer's bytes for a city", () => {
     const newer: CityState = { ...sent, fear: Float32Array.from([...sent.fear, 0]) };
     expect(String(takeCity(target, packCity(older, NO_LOG)))).toMatch(/^This city was saved by an older version of the game and cannot be opened \(fear: /);
     expect(String(takeCity(target, packCity(newer, NO_LOG))), "one number more").toMatch(/^fear: /);
+  });
+
+  it("when it was packed with a part fewer than cities have now, then he is told in a plain sentence that an older version saved it", () => {
+    const host = cityOf(60, SEED);
+    host.step(1, [], true);
+    const fresh = (): CityState => cityOf(60, SEED).state;
+    const bytes = packCity(host.state, NO_LOG);
+    const sizes = Object.values(CITY_FIELDS).flatMap((field) => (typeof field === "string" ? [] : [field.form.bytes]));
+    const names = Object.entries(CITY_FIELDS).flatMap(([name, field]) => (typeof field === "string" ? [] : [name]));
+    const missing = names.indexOf("worn");
+    const aligned = (length: number): number => Math.ceil(length / 8) * 8;
+    // Whose city it is takes four numbers, then each part's length and the log's, which is empty.
+    const head = [...new Int32Array(bytes.buffer, 0, 4 + names.length + 1)];
+    const lengths = head.slice(4).map((length, part) => aligned(length * (sizes[part] ?? 8)));
+    const [headNow, headThen] = [aligned(head.length * 4), aligned((head.length - 1) * 4)];
+    const from = headNow + lengths.slice(0, missing).reduce((sum, length) => sum + length, 0);
+    const older = new Uint8Array(headThen + bytes.length - headNow - lengths[missing]!);
+    older.set(new Uint8Array(Int32Array.from(head.filter((_, at) => at !== 4 + missing)).buffer));
+    older.set(bytes.subarray(headNow, from), headThen);
+    older.set(bytes.subarray(from + lengths[missing]!), headThen + from - headNow);
+    expect(typeof takeCity(fresh(), bytes), "control: with all its parts").toBe("object");
+    expect(String(takeCity(fresh(), older))).toMatch(/^This city was saved by an older version of the game and cannot be opened \(/);
   });
 
   // mutation: sed -i 's/^  return from === buffer.byteLength ? parts : .*/  return parts;/' src/game/ai/civilians/city-snapshot.ts

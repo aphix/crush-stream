@@ -53,7 +53,7 @@ describe("given the open world's course drawn for a phone and for a desktop", ()
       const art = cityArt(phone);
       let pools = 0;
       art.group.traverse((o) => void (o instanceof THREE.Mesh && o.material === lampPool && pools++));
-      const lit = (STREET_LAMP_GRID.value.image.data as Uint16Array).some((number) => number !== 0);
+      const lit = (STREET_LAMP_GRID.value.image.data as Float32Array).some((number) => number !== 0);
       art.dispose();
       return { pools, lit };
     });

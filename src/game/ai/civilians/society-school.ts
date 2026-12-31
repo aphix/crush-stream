@@ -131,9 +131,10 @@ function childToFetch(state: CityState, home: number, school: number, tick: numb
   return child;
 }
 
-/** Whether a funeral, a school day or a child to fetch from school keeps `resident` from anything that takes `hours` from `tick` on. */
-export function isSpokenFor(state: CityState, resident: number, tick: number, hours: number): boolean {
+/** Whether a funeral, a school day or a child to fetch from school keeps `resident` from anything that takes `hours` from `tick` on. `letOut`: pupils are free from when the first of them come out. */
+export function isSpokenFor(state: CityState, resident: number, tick: number, hours: number, letOut = false): boolean {
   const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
+  if (letOut && purpose === PURPOSE.school && intAt(state, resident, RESIDENT_INT.nextDecisionTick) <= tick + LEAVING_SPREAD_TICKS) return isFuneralDay(state, resident, tick);
   if (purpose === PURPOSE.school || purpose === PURPOSE.schoolRun || isFuneralDay(state, resident, tick)) return true;
   const from = intAt(state, resident, RESIDENT_INT.place);
   return Math.min(schoolLeaveTick(state, resident, from, tick), fetchLeaveTick(state, resident, from, tick)) < tick + hours * TICKS_PER_GAME_HOUR;

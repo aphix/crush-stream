@@ -1,7 +1,7 @@
 import { detAtan2, detCos, detSin } from "../../kernel/physics-core.js";
-import { PLAYER_ACTORS } from "../civilians/civilian-constants.ts";
+import { CHASE_STEP_STRIDE, PLAYER_ACTORS } from "../civilians/civilian-constants.ts";
 import { SUBJECT_MODE } from "./case-table.ts";
-import { type ChaseLadder, CHASE_STEP, DRIVER_RUNGS, RUNG } from "./chase-ladder.ts";
+import { type ChaseLadder, CHASE_STEP, DRIVER_RUNGS, RUNG, WHY } from "./chase-ladder.ts";
 import { type ChasePack, QUARRIES, type Quarry } from "./chase-pack.ts";
 import type { LawPorts } from "./offence-source.ts";
 import { CAR_SIGHT, COP_SIGHT, CRIME_HZ, DRIVER_CHASE_SECONDS, FOOT_COP_COUNT, LET_OUT_PACE, MAX_CASES, PATROL_SLOTS, REDIRECT_SECONDS, STEP_OUT_SECONDS, STOLEN_SEARCH_SECONDS, STOLEN_SECONDS, STOLEN_TOLD_SECONDS } from "./crime-constants.ts";
@@ -43,7 +43,7 @@ export class Chases {
   private readonly stolenAt = new Float64Array(PLAYER_ACTORS);
   /** Per player: when (s) he left the car they are after, -1 while he drives it. */
   private readonly leftAt = new Float64Array(PLAYER_ACTORS).fill(-1);
-  /** Per player: the step the host last told of. */
+  /** Per player: the step the host last told of, and what for (`CHASE_STEP_STRIDE`). */
   private readonly told = new Uint8Array(PLAYER_ACTORS);
   private readonly quarries: Quarry[] = Array.from({ length: QUARRIES }, blankQuarry);
   private count = 0;
@@ -59,8 +59,8 @@ export class Chases {
     this.lineOfSight = lineOfSight;
   }
 
-  /** The police want whoever is at the wheel of car `carIndex`, at (x, z), on step `step` at least; `grace`: they know the car but have this long (s) to get it in sight. False when they are after it already, nobody is at the wheel, or no car can go. */
-  wantDriver(carIndex: number, x: number, z: number, step: number, seconds: number, grace = 0): boolean {
+  /** The police want whoever is at the wheel of car `carIndex`, at (x, z), for `why`, on step `step` at least; `grace`: they know the car but have this long (s) to get it in sight. False when they are after it already, nobody is at the wheel, or no car can go. */
+  wantDriver(carIndex: number, x: number, z: number, step: number, why: number, seconds: number, grace = 0): boolean {
     if (this.patrol === null || this.carOf.includes(carIndex)) return false;
     const actor = this.ports.driverActor(carIndex);
     let rung = RUNG.player + actor;
@@ -71,6 +71,7 @@ export class Chases {
     }
     if (!this.patrol.pursue(carIndex, 1, x, z, seconds)) return false;
     this.carOf[rung] = carIndex;
+    this.ladder.blame(rung, why);
     this.ladder.open(rung, step, grace);
     return true;
   }
@@ -104,11 +105,12 @@ export class Chases {
     return false;
   }
 
-  /** Player `actor` took car `carIndex` from somebody at crowd second `seconds`. */
+  /** Player `actor` took car `carIndex` from somebody at crowd second `seconds`: while the police are after him, one more thing they want him for. */
   noteStolen(carIndex: number, actor: number, seconds: number): void {
     if (actor < 0 || actor >= PLAYER_ACTORS) return;
     this.stolen[actor] = carIndex;
     this.stolenAt[actor] = seconds;
+    if (this.ladder.step[RUNG.player + actor] !== CHASE_STEP.none) this.ladder.blame(RUNG.player + actor, WHY.stole);
   }
 
   /** The police are after him in a car that was taken from somebody: once one of them sees it, or its owner has told them, for as long as he drives it. */
@@ -119,13 +121,15 @@ export class Chases {
     if (since > STOLEN_SECONDS || this.ladder.step[RUNG.player + actor] !== CHASE_STEP.none) this.stolen[actor] = -1;
     if (this.stolen[actor] === -1 || this.ports.driverActor(car) !== actor || !this.atWheel(car)) return;
     const seen = this.isSeen();
-    if ((seen || since >= STOLEN_TOLD_SECONDS) && this.wantDriver(car, this.at.x, this.at.z, CHASE_STEP.alone, seconds, seen ? 0 : STOLEN_SEARCH_SECONDS)) this.stolen[actor] = -1;
+    if ((seen || since >= STOLEN_TOLD_SECONDS) && this.wantDriver(car, this.at.x, this.at.z, CHASE_STEP.alone, WHY.stole, seconds, seen ? 0 : STOLEN_SEARCH_SECONDS)) this.stolen[actor] = -1;
   }
 
-  /** Whoever drives car `carIndex` did something worth `deed` seconds of chase; nothing when nobody is after him. */
-  noteDeed(carIndex: number, deed: number): void {
+  /** Whoever drives car `carIndex` did `why`, worth `deed` seconds of chase; nothing when nobody is after him. */
+  noteDeed(carIndex: number, deed: number, why: number): void {
     const rung = this.carOf.indexOf(carIndex);
-    if (rung >= 0) this.ladder.add(rung, deed);
+    if (rung < 0) return;
+    this.ladder.blame(rung, why);
+    this.ladder.add(rung, deed);
   }
 
   /** The chase of whoever drives car `carIndex` is over: he is caught. */
@@ -134,8 +138,9 @@ export class Chases {
     if (rung >= 0) this.ladder.close(rung);
   }
 
-  /** The step the chase of car `carIndex`'s driver is on, and the seconds he must hide for it to come down, into `out`. */
-  read(rung: number, out: { step?: number; hide?: number }): void {
+  /** The step the chase of `rung` is on, what it is for and the seconds he must hide for it to come down, into `out`. */
+  read(rung: number, out: { step?: number; hide?: number; why?: number }): void {
+    out.why = this.ladder.why[rung]!;
     out.step = this.ladder.step[rung]!;
     out.hide = this.ladder.hideLeft(rung);
   }
@@ -175,9 +180,11 @@ export class Chases {
       }
     } else this.keepCar(rung, seconds);
     const step = this.ladder.step[rung]!;
-    if (step === this.told[actor]) return;
-    this.told[actor] = step;
-    this.ports.chaseStep(actor, step, seconds);
+    const why = this.ladder.why[rung]!;
+    const news = step === CHASE_STEP.none ? 0 : step + why * CHASE_STEP_STRIDE;
+    if (news === this.told[actor]) return;
+    this.told[actor] = news;
+    this.ports.chaseStep(actor, step, seconds, why);
   }
 
   /** He is out of the car he fled in: the police cars come up to it, the cop of the first to stop there gets out after him, and the others go off it. */

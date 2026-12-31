@@ -64,7 +64,8 @@
             "carStolen",
             "fell",
             "poleDown",
-            "asked"
+            "asked",
+            "partyCalled"
           ]
         }
       },
