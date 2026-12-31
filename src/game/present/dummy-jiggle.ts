@@ -428,8 +428,9 @@ export const HAIR_LIES = { thick: 0.02, aside: 0.7, loose: 0.05 } as const;
 /** Whether lane `lane` (a vertex's first) names long hair. */
 const isHair = (lane: number): boolean => lane > 0 && Math.floor(lane / 2) === SITE.HAIR - LANE_FIRST[0];
 
-/** `out`, the drawn place of the vertex at rest point `rest` with first lane `lane`, laid on the ground under slot `s`'s head if it is hair that would sink into it. */
-export function layHair(rows: Float32Array, s: number, lane: number, rest: THREE.Vector3, out: THREE.Vector3): void {
+/** `out`, the drawn place of the vertex at rest point `rest` with first lane `kinds[at]`, laid on the ground under slot `s`'s head if it is hair that would sink into it. */
+export function layHair(rows: Float32Array, s: number, kinds: Float32Array, at: number, rest: THREE.Vector3, out: THREE.Vector3): void {
+  const lane = kinds[at]!;
   if (!isHair(lane)) return;
   const row = s * ROW_TEXELS * 4;
   const over = out.y - rows[row + GROUND_LANE]!;
@@ -441,8 +442,9 @@ export function layHair(rows: Float32Array, s: number, lane: number, rest: THREE
   out.z += HAIR_LIES.aside * lift * _off.z;
 }
 
-/** Adds to `out` what the vertex at rest point `rest` with `lane` (of lanes `which`) moves by, in slot `s`'s torso's frame. */
-export function addSway(rows: Float32Array, s: number, which: 0 | 1, lane: number, rest: THREE.Vector3, out: THREE.Vector3): void {
+/** Adds to `out` what the vertex at rest point `rest` whose lane `which` is `kinds[from + which]` moves by, in slot `s`'s torso's frame. Read here, not handed over: a call that is not inlined boxes it. */
+export function addSway(rows: Float32Array, s: number, which: 0 | 1, kinds: Float32Array, from: number, rest: THREE.Vector3, out: THREE.Vector3): void {
+  const lane = kinds[from + which]!;
   if (lane === 0) return;
   const pairs = Math.floor(lane / 2);
   const share = lane - 2 * pairs;

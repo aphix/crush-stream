@@ -389,7 +389,7 @@ function stretches(mesh: DummyMesh, snap: boolean): Stretch[] {
       if (!mesh.posed(0, ij[0], probe) || !mesh.posed(0, ij[1], probe)) continue;
       for (const [n, i] of ij.entries()) {
         standing[n]!.fromBufferAttribute(pos, i);
-        skinPoint(rows, 0, skin.getX(i), skin.getY(i), snap ? Math.round(skin.getZ(i)) : skin.getZ(i), standing[n]!, ends[n]!);
+        skinPoint(rows, 0, Float32Array.of(skin.getX(i), skin.getY(i), snap ? Math.round(skin.getZ(i)) : skin.getZ(i)), 0, standing[n]!, ends[n]!);
       }
       const length = standing[0]!.distanceTo(standing[1]!);
       if (length < 1e-6) continue;
