@@ -79,6 +79,9 @@ export class OpenWorldTraffic {
   /** The garage's tow truck; null where nobody runs one. */
   readonly tow: TowTruck | null;
   private readonly listeners: RedLightListener[] = [];
+  private closedLanes: readonly number[] = [];
+  /** 1 for a space held only because its street is closed. */
+  private readonly keptFree: Uint8Array;
   private readonly legKey = new Float64Array(RESIDENT_CAPACITY).fill(-1);
   private readonly candidates = new Int32Array(KERB_CANDIDATES);
   /** Per resident, the place whose door her claim was made at (`claimFor`, a trip's end), so a fallback is judged by her own door; -1: a clip's space, the brain's own pick for her, never moved for another. */
@@ -103,6 +106,7 @@ export class OpenWorldTraffic {
     const spots = buildParkingSpots(network);
     this.network = network;
     this.parkingSpots = spots;
+    this.keptFree = new Uint8Array(spots.count);
     this.places = places;
     this.feed = feed;
     let first = 1;
@@ -721,6 +725,29 @@ export class OpenWorldTraffic {
     return farthest;
   }
 
+  /** From now on exactly `lanes` (`RoadNetwork` ones) are closed to all traffic: nobody drives in, parks there or sets out from there; what stands there stays. */
+  closeLanes(lanes: readonly number[]): void {
+    const { standing, taken } = this.context;
+    for (let spot = 0; spot < taken.length; spot++) if (this.keptFree[spot] === 1 && standing[spot] === STANDING.none) taken[spot] = 0;
+    this.keptFree.fill(0);
+    this.closedLanes = lanes;
+    this.driver.streets.close(lanes);
+  }
+
+  /** The empty spaces of a closed street are held, so nobody who looks for one is sent there; not those of the cars that stand for good (`stays`): nobody is sent to these, and a held one would stay empty. */
+  private holdClosed(): void {
+    const { taken } = this.context;
+    const { laneStart, stays } = this.parkingSpots;
+    for (let at = 0; at < this.closedLanes.length; at++) {
+      const lane = this.closedLanes[at]!;
+      for (let spot = laneStart[lane]!; spot < laneStart[lane + 1]!; spot++) {
+        if (taken[spot] === 1 || stays[spot] === 1) continue;
+        taken[spot] = 1;
+        this.keptFree[spot] = 1;
+      }
+    }
+  }
+
   /** A sim step at crowd time `seconds`: the cars' bookkeeping, the society's cars, and every car's crossing of a bar. */
   step(seconds: number, dt: number): void {
     const { ports } = this.context;
@@ -728,6 +755,7 @@ export class OpenWorldTraffic {
       ports.ensureCars(this.first + this.total, this.bodyOf);
       this.wearEverydayBodies(ports);
     }
+    this.holdClosed();
     this.movers.step(seconds, dt);
     this.ambulance.step(seconds);
     this.services?.step(seconds, this.sharesCar && this.tow?.isWaiting === true);
