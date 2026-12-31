@@ -273,8 +273,9 @@ export function tendStories(state: CityState, tick: number): void {
   }
 }
 
-/** The life log's codes of the walks began here in a city saved before stories were handed on. */
-const OLD_VISIT_BASE = 114;
+/** Where the life log's codes of the walks began in a city saved before stories were handed on, and in one saved before the ice cream truck. */
+const VISITS_BEFORE_HEIRS = 114;
+const VISITS_BEFORE_ICE_CREAM = 129;
 
 /** The lines whose subject is a place and, in steps of as many as there are places, something else. */
 const PLACE_AND_MORE: ReadonlySet<number> = new Set([EVENT_CODE.arrested, EVENT_CODE.onWhim]);
@@ -293,21 +294,31 @@ export function recountPlaces(state: CityState, places: number): void {
   }
 }
 
-/** A city saved before stories were handed on (no row names one): each of the cast has her own, and grows older from the day she comes back on. */
-export function bringUpToDate(state: CityState): void {
-  if (state.cast.length === 0 || intAt(state, 0, RESIDENT_INT.role) !== 0) return;
+/**
+ * A city saved before the ice cream truck (`isOlder`) has the walks' codes begin earlier. One saved before stories were handed on, too (no row names one): each of the cast has her own, and grows older from the day she comes
+ * back on.
+ */
+export function bringUpToDate(state: CityState, isOlder: boolean): void {
+  const hasNoStories = state.cast.length > 0 && intAt(state, 0, RESIDENT_INT.role) === 0;
+  if (isOlder) moveVisits(state, hasNoStories ? VISITS_BEFORE_HEIRS : VISITS_BEFORE_ICE_CREAM);
+  if (!hasNoStories) return;
   const day = dayOf(state.nextTick, state.startHour);
   for (let resident = 0; resident < state.capacity; resident++) {
     const base = resident * RESIDENT_INT_STRIDE;
     state.ints[base + RESIDENT_INT.role] = resident < state.cast.length ? resident + 1 : -1;
-    for (let line = 0; line < LOG_LINES; line++) updateCode(state, base + RESIDENT_INT.history + line * HISTORY_FIELDS + HISTORY_FIELD.code);
-    updateCode(state, base + RESIDENT_INT.moodEvent);
     if (resident >= state.cast.length) continue;
     state.ints[base + RESIDENT_INT.agelessDays] = day;
     if (state.ints[base + RESIDENT_INT.species] === SPECIES.person) state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]! *= paceShareOf(ageOf(state, resident, day));
   }
 }
 
-function updateCode(state: CityState, at: number): void {
-  if (state.ints[at]! >= OLD_VISIT_BASE) state.ints[at]! += VISIT_BASE - OLD_VISIT_BASE;
+/** The walks in everybody's life log and mood, coded from `from` on, are coded from `VISIT_BASE` on. */
+function moveVisits({ ints, capacity }: CityState, from: number): void {
+  const move = (at: number): void => {
+    if (ints[at]! >= from) ints[at]! += VISIT_BASE - from;
+  };
+  for (let base = 0; base < capacity * RESIDENT_INT_STRIDE; base += RESIDENT_INT_STRIDE) {
+    for (let line = 0; line < LOG_LINES; line++) move(base + RESIDENT_INT.history + line * HISTORY_FIELDS + HISTORY_FIELD.code);
+    move(base + RESIDENT_INT.moodEvent);
+  }
 }

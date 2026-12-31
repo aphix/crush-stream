@@ -12,6 +12,7 @@ import { MAX_CARS } from "../scenes/fleet.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { PART_SLOTS } from "../vehicle/part-state.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
+import type { HeadTurns } from "../present/civilian-gaze.ts";
 import { BODY_EXTRAPOLATE_S, recordTarget } from "./body-follow.ts";
 import { STRIKE_COOLDOWN } from "./onfoot-shared.ts";
 import type { OpenWorldBodies } from "./openworld-bodies.ts";
@@ -54,7 +55,7 @@ function lookHash(look: DriverLook): number {
 }
 
 /** This machine's own player drawn as a figure of the crowd in his walker's place: his spot, facing, stride and pace, the ground under his feet, the seat or counter top (world y), his clip with its second and the seconds it has `left`, what is in his hand (`HELD`) and how far through a use of it he is (`CrowdPoses.use`). */
-export type FigurePose = { x: number; z: number; yaw: number; stride: number; speed: number; feetY: number; surfaceY: number; activity: number; clock: number; left: number; held: number; use: number };
+export type FigurePose = { x: number; z: number; yaw: number; stride: number; speed: number; feetY: number; surfaceY: number; activity: number; clock: number; left: number; held: number; use: number; /** How far (rad) his head is turned from the way he faces. */ look: number };
 
 /** What a guest's own walker is told (`obey`): the engine's ports to knock it, to stagger it and to drag it. */
 type OwnWalkerPorts = { knockWalker(vx: number, vy: number, vz: number): boolean; staggerWalker(dirX: number, dirZ: number): void; dragWalker(t: BodyMotion): void };
@@ -69,6 +70,15 @@ const SEEN_SPEED_MAX = 2 * SPRINT_SPEED;
  */
 export class OpenWorldPlayers {
   readonly poses = createCrowdPoses(MAX_CARS);
+  /** Where each player's figure looks (`FigurePose.look`). */
+  readonly turns: HeadTurns = {
+    headYaw: new Float32Array(MAX_CARS),
+    headPitch: new Float32Array(MAX_CARS),
+    torsoTwist: new Float32Array(MAX_CARS),
+    eyeYaw: new Float32Array(MAX_CARS),
+    eyePitch: new Float32Array(MAX_CARS),
+    aimless: new Uint8Array(MAX_CARS).fill(1),
+  };
   private readonly present = new Uint8Array(MAX_CARS);
   private readonly motion: BodyMotion[] = Array.from({ length: MAX_CARS }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0 }));
   private readonly crowdTime = new Float64Array(MAX_CARS);
@@ -146,6 +156,7 @@ export class OpenWorldPlayers {
     poses.activityLeft[car] = figure.left;
     poses.held[car] = figure.held;
     poses.use[car] = figure.use;
+    this.turns.headYaw[car] = figure.look;
   }
 
   /** Host: guest `car`'s walker as his machine sent it, heard at wall second `now`. */

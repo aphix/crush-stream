@@ -17,6 +17,7 @@ import { markDirty, measurePath, type CityState } from "./civilian-state.ts";
 import { SERVICE, SERVICE_COUNT } from "./litter-table.ts";
 import { goesByBus, settleAway, waitsForAwayBus } from "./society-bus.ts";
 import { carSeatOf, clearDriveLeg, dropCarLeg } from "./society-cars.ts";
+import { clearWaits } from "./society-crossing.ts";
 import { stayOnArrival } from "./society-hours.ts";
 import { releaseSeat } from "./society-seats.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
@@ -65,6 +66,7 @@ function onFootNow(state: CityState, resident: number): void {
   const arrive = ints[base + RESIDENT_INT.departTick]! + Math.max(1, Math.ceil(measurePath(state, resident) * ticksPerMetre));
   const left = stayOnArrival(state, resident, place, arrive, stay, purpose !== NEED.work && !isOutdoorPurpose(purpose));
   clearDriveLeg(state, resident);
+  clearWaits(state, resident);
   ints[base + RESIDENT_INT.arriveTick] = arrive;
   ints[base + RESIDENT_INT.nextDecisionTick] = arrive + left;
   ints[base + RESIDENT_INT.handTick] = NEVER_TICK;
@@ -101,7 +103,13 @@ export function leaveCar(state: CityState, resident: number, tick: number): void
   }
 }
 
-/** A service's car (`subject` % `SERVICE_COUNT`, `SERVICE`) came to grief at crowd second `seconds` near walk node `subject` / `SERVICE_COUNT`: it is out of service for `REPAIR_TICKS`, and whoever counted on the bus walks. */
+/** The subject of a `serviceOut`: `service`'s car is off near walk node `node` of `nodeCount`; `isDrivenOff`: somebody took it and drives it. */
+export const outageOf = (service: number, node: number, nodeCount: number, isDrivenOff: boolean): number => ((isDrivenOff ? nodeCount : 0) + node) * SERVICE_COUNT + service;
+
+/** Whether the car of outage `subject` was driven off. */
+export const isDrivenOff = ({ index }: CityState, subject: number): boolean => subject >= SERVICE_COUNT * index.nodeCount;
+
+/** A service's car (`subject` % `SERVICE_COUNT`, `SERVICE`) came to grief at crowd second `seconds` near a walk node (`outageOf`): it is out of service for `REPAIR_TICKS`, and whoever counted on the bus walks. */
 export function applyServiceOut(state: CityState, subject: number, seconds: number, tick: number): void {
   const service = subject % SERVICE_COUNT;
   const until = tickAt(seconds) + REPAIR_TICKS;
@@ -119,6 +127,6 @@ export function applyServiceOut(state: CityState, subject: number, seconds: numb
       continue;
     }
     if (state.ints[base + RESIDENT_INT.alive] === 0 || state.ints[base + RESIDENT_INT.pathCount] === 0 || !goesByBus(state, resident)) continue;
-    if (state.ints[base + RESIDENT_INT.driveParkTick]! > tick && state.ints[base + RESIDENT_INT.driveLeaveTick]! < until) walkInstead(state, resident, Math.floor(subject / SERVICE_COUNT), tick);
+    if (state.ints[base + RESIDENT_INT.driveParkTick]! > tick && state.ints[base + RESIDENT_INT.driveLeaveTick]! < until) walkInstead(state, resident, Math.floor(subject / SERVICE_COUNT) % state.index.nodeCount, tick);
   }
 }

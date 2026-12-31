@@ -127,7 +127,7 @@ export function planBus(state: CityState, resident: number, start: number, waits
 /** Whether her leg goes by bus: a ride in nobody's car. */
 export function goesByBus(state: CityState, resident: number): boolean {
   const base = resident * RESIDENT_INT_STRIDE;
-  return state.transit !== null && state.ints[base + RESIDENT_INT.driveFirst]! >= 0 && state.ints[base + RESIDENT_INT.carOwner] === NO_PLACE;
+  return state.transit !== null && state.ints[base + RESIDENT_INT.legPurpose] !== PURPOSE.iceCream && state.ints[base + RESIDENT_INT.driveFirst]! >= 0 && state.ints[base + RESIDENT_INT.carOwner] === NO_PLACE;
 }
 
 /** The trip `timeAway` found: the second the bus leaves with her and the one it has her back, the tick she is back at the place's point on the walk graph, and the stop. */

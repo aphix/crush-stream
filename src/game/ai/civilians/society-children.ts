@@ -7,7 +7,7 @@ import { isFuneralDay } from "./society-funerals.ts";
 import { shiftStartOf } from "./society-hours.ts";
 
 /** A child walks this far (m) to the side of the grown-up's line: a body's width and a little, hand in hand. */
-const HAND_GAP = BODY_GAP + 0.02;
+export const HAND_GAP = BODY_GAP + 0.02;
 /** Not to be taken anywhere, nor to take anyone: in hospital, in custody, ill, a named resident with a story of their own. */
 export const NOT_FREE = FLAG.hurt | FLAG.custody | FLAG.injured | FLAG.cast;
 

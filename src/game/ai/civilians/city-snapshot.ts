@@ -4,6 +4,7 @@ import { EVENT_LOG_CAPACITY, NOT_A_CIVILIAN } from "./civilian-crowd-constants.t
 import { commitResident, measurePath, type CityState } from "./civilian-state.ts";
 import { forgetChanges } from "./civilian-wire.ts";
 import { SIGN_SPOT_COUNT } from "./feed-signs.ts";
+import { SERVICE } from "./litter-table.ts";
 import { bringUpToDate, recountPlaces } from "./society-heirs.ts";
 
 /**
@@ -24,6 +25,7 @@ const PARTS: readonly Part[] = Object.entries(CITY_FIELDS).flatMap(([name, field
 const partOf = (field: keyof CityState): number => PARTS.findIndex(({ name }) => name === field);
 const ROWS = partOf("ints");
 const [PLACES, SIGNS, SIGN_ENDS] = [partOf("closedUntilTick"), partOf("signOf"), partOf("signUntil")] as const;
+const LITTER = partOf("litter");
 const HEAD = IDENTITY + PARTS.length + 1;
 
 const aligned = (bytes: number): number => Math.ceil(bytes / ALIGN) * ALIGN;
@@ -103,6 +105,10 @@ export function takeCity(state: CityState, bytes: Uint8Array): Float64Array | st
   // A copy that begins at 0: a view of numbers has to lie on a multiple of their size.
   const parts = partsOf(state, bytes.slice().buffer);
   if (typeof parts === "string") return parts;
+  const litter = parts[LITTER]!;
+  // A city saved before there was an ice cream truck: nothing says when that service runs again.
+  const isOlder = litter.length === state.litter.ints.length - 1;
+  if (isOlder) parts[LITTER] = Int32Array.of(...litter.subarray(0, SERVICE.iceCream), 0, ...litter.subarray(SERVICE.iceCream));
   for (const [part, { name, field }] of PARTS.entries()) {
     const fault = field.fault(state, parts[part]!, parts[ROWS]!);
     if (fault !== null) return field.isShort?.(state, parts[part]!) === true ? `${OLDER_CITY} (${name}: ${fault})` : `${name}: ${fault}`;
@@ -113,7 +119,7 @@ export function takeCity(state: CityState, bytes: Uint8Array): Float64Array | st
   if (parts[SIGNS]!.length !== places * SIGN_SPOT_COUNT || parts[SIGN_ENDS]!.length !== places * SIGN_SPOT_COUNT) return `signs of more or fewer than ${places} places`;
   for (const [part, { field }] of PARTS.entries()) field.take(state, parts[part]!);
   recountPlaces(state, places);
-  bringUpToDate(state);
+  bringUpToDate(state, isOlder);
   settleCity(state);
   return Float64Array.from(parts.at(-1)!);
 }
