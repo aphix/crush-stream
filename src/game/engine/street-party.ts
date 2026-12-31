@@ -1,4 +1,4 @@
-import { areBarriersUp, type BlockParty, isStreetShut, PartyCalendar } from "../ai/civilians/block-party.ts";
+import { areBarriersUp, type BlockParty, isStreetShut, type PartyCalendar } from "../ai/civilians/block-party.ts";
 import { TICKS_PER_GAME_MINUTE } from "../ai/civilians/civilian-constants.ts";
 import type { CityState } from "../ai/civilians/civilian-state.ts";
 import { partyStreet } from "../world/openworld/party-street.ts";
@@ -25,8 +25,8 @@ export class StreetParty {
   private isShut = false;
   private last = -Infinity;
 
-  constructor(city: CityState, ports: StreetPorts, seen: (x: number, z: number) => boolean) {
-    this.calendar = new PartyCalendar(city);
+  constructor(city: Pick<CityState, "parties">, ports: StreetPorts, seen: (x: number, z: number) => boolean) {
+    this.calendar = city.parties;
     this.ports = ports;
     this.seen = seen;
     this.barriers = ports.passing();

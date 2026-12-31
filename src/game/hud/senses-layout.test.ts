@@ -13,8 +13,10 @@ const TOUCHING = 1;
 type Thing = { x: number; z: number; first?: boolean; unwanted?: boolean };
 type Label = { shown: boolean; left: number; top: number; right: number; bottom: number; size: number; beyond: number };
 
-/** The labels of `things` for a player at the origin whose camera looks north from his head's height. */
-function labelsOf(things: readonly Thing[]): Label[] {
+type Box = { left: number; top: number; right: number; bottom: number };
+
+/** The labels of `things` for a player at the origin whose camera looks north from his head's height, with the HUD's own `hud` on the page. */
+function labelsOf(things: readonly Thing[], hud: readonly Box[] = []): Label[] {
   const camera = new THREE.PerspectiveCamera(60, PAGE.width / PAGE.height, 0.1, 500);
   camera.position.set(0, 1.7, 0);
   camera.updateMatrixWorld();
@@ -27,6 +29,7 @@ function labelsOf(things: readonly Thing[]): Label[] {
     layout.away[at] = hypot2(x, z);
     layout.first[at] = first === true ? 1 : 0;
   }
+  layout.keepOff(hud);
   layout.lay(clip.elements, things.length, PAGE.width, PAGE.height);
   return things.map((_, at) => {
     const [left, top, size] = [layout.left[at]!, layout.top[at]!, layout.size[at]!];
@@ -94,6 +97,22 @@ describe("given a player who holds the senses and looks north", () => {
     expect(passed!.shown, "the one passed over").toBe(false);
     expect(kept!.shown, "the other").toBe(true);
     expect(kept!.top, "where it stands alone").toBe(labelsOf([{ x: 0, z: -80 }])[0]!.top);
+  });
+
+  it("when the minimap lies where a shop's label would stand, then the label stands under the minimap; with a minimap elsewhere it does not move", () => {
+    const shop = { x: 60, z: -80 };
+    const [alone] = labelsOf([shop]);
+    const minimap = { left: alone!.left - 40, top: 16, right: PAGE.width - 16, bottom: alone!.top + 30 };
+    const [moved] = labelsOf([shop], [minimap]);
+    expect(moved!.shown, "still shown").toBe(true);
+    expect(moved!.top, "under the minimap").toBeGreaterThan(minimap.bottom);
+    expect(labelsOf([shop], [{ left: 0, top: 0, right: 100, bottom: 100 }])[0]!.top, "a minimap elsewhere").toBe(alone!.top);
+  });
+
+  it("when a button on the screen leaves no room at his side, then the place behind him there is not shown rather than laid on the button", () => {
+    const buttons = [{ left: PAGE.width - 200, top: 0, right: PAGE.width, bottom: PAGE.height }];
+    const [right, left] = labelsOf([{ x: 40, z: 60 }, { x: -40, z: 60 }], buttons);
+    expect([right!.shown, left!.shown]).toEqual([false, true]);
   });
 
   it("when a place is behind him, then its label is at the side he has to turn to, whole and on the page", () => {

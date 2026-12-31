@@ -1,6 +1,7 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { GRAVE_MAX } from "../../world/openworld/graveyard.ts";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
+import { PartyCalendar } from "./block-party.ts";
 import { ADULT_AGE, OLDEST_DRAWN, YEARS_PER_DAY } from "./civilian-ages.ts";
 import {
   ALARM_DELAY_STEPS,
@@ -60,6 +61,8 @@ export class CityState {
   /** Game hour of crowd time 0, and the weekday (Monday 0) of game day 0: from the seed. */
   readonly startHour: number;
   readonly startWeekday: number;
+  /** When the neighbors have their party in the street. */
+  readonly parties: PartyCalendar;
   readonly capacity: number;
   /** People (not animals) the society keeps the city near: deaths are replaced down to it, births may lift it a little. */
   targetPopulation = 0;
@@ -166,6 +169,7 @@ export class CityState {
     this.castHomes = castHomesOf(cast);
     this.startHour = startHour;
     this.startWeekday = startWeekday;
+    this.parties = new PartyCalendar(this);
     this.capacity = capacity;
     this.ints = new Int32Array(capacity * RESIDENT_INT_STRIDE);
     this.floats = new Float32Array(capacity * RESIDENT_FLOAT_STRIDE);
