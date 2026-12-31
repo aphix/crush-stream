@@ -21,6 +21,8 @@ const PEOPLE = 300;
 const FROM_SECONDS = (1.25 * TICKS_PER_GAME_DAY) / DECISION_HZ;
 const DAY_SECONDS = TICKS_PER_GAME_DAY / DECISION_HZ;
 const LOOKS_PER_SECOND = 8;
+/** The shelter's sitters are counted for this many days, all but the first looked at once a tick: one city's day has none to eight. */
+const SITTERS_DAYS = 2;
 /** Half a grown-up's depth (m), front to back. */
 const BODY_HALF = 0.11;
 /** A shin's, a seat's and a chest's height (m). */
@@ -52,8 +54,10 @@ function watch(seed: number): Watched {
   let seconds = 0;
   while (seconds < FROM_SECONDS) crowd.step((seconds += 1 / DECISION_HZ), [], true);
   const end = seconds + DAY_SECONDS;
-  while (seconds < end) {
-    crowd.step((seconds += 1 / LOOKS_PER_SECOND), [], true);
+  const last = end + (SITTERS_DAYS - 1) * DAY_SECONDS;
+  while (seconds < last) {
+    const isFirstDay = seconds < end;
+    crowd.step((seconds += 1 / (isFirstDay ? LOOKS_PER_SECOND : DECISION_HZ)), [], true);
     for (let person = 0; person < poses.count; person++) {
       const x = poses.x[person]!;
       const z = poses.z[person]!;
@@ -63,11 +67,12 @@ function watch(seed: number): Watched {
       if (!isShown) continue;
       for (const { prop, solids } of things) {
         if (Math.abs(prop.x - x) > BY || Math.abs(prop.z - z) > BY) continue;
-        near++;
+        if (isFirstDay) near++;
         if (prop.prefab === PREFAB.busShelter && activity === ACTIVITY.sit) {
           if (!satAt.has(person)) sat++;
           satAt.set(person, satAt.get(person) ?? seconds);
         }
+        if (!isFirstDay) continue;
         // Sitting down and up she is over the bench: `seat-fit.test.ts`.
         if (activity === ACTIVITY.sit || activity === ACTIVITY.sitDown || activity === ACTIVITY.standUp || poses.speed[person] === 0) continue;
         if (solids.some((solid) => HEIGHTS.some((y) => gap(solid, x, y, z) < BODY_HALF))) through.push(`city ${seed}, ${person} at the ${prop.prefab}, ${(x - prop.x).toFixed(2)}, ${(z - prop.z).toFixed(2)} off its middle, ${seconds} s`);
@@ -75,7 +80,7 @@ function watch(seed: number): Watched {
     }
   }
   const worksThere = (person: number): boolean => intAt(crowd.state, person, RESIDENT_INT.legPurpose) === NEED.work && map.places[intAt(crowd.state, person, RESIDENT_INT.place)] === stop;
-  return { through, sat, kept: [...satAt].filter(([person, since]) => since < end - DAY_SECONDS / 4 && !worksThere(person)).map(([person]) => `city ${seed}, ${person}`), near };
+  return { through, sat, kept: [...satAt].filter(([person, since]) => since < last - DAY_SECONDS / 4 && !worksThere(person)).map(([person]) => `city ${seed}, ${person}`), near };
 }
 
 describe("given a day of three hundred people in four cities, with café sets and the bus shelter on their sidewalks", () => {
@@ -93,8 +98,7 @@ describe("given a day of three hundred people in four cities, with café sets an
 
   // mutation: sed -i 's/^const SHELTER = { bench: \[-1.05, -0.35, 0.35, 1.05\]/const SHELTER = { bench: []/' src/game/world/openworld/open-air.ts
   it("when somebody goes to sit in the shelter, then she gets to its bench, and away from it again", () => {
-    // One city's day has anything from none to ten of them.
-    expect(days.reduce((sum, day) => sum + day.sat, 0), `sat down there in the ${CITIES.length} cities`).toBeGreaterThanOrEqual(2 * CITIES.length);
+    expect(days.reduce((sum, day) => sum + day.sat, 0), `sat down there in ${SITTERS_DAYS} days of ${CITIES.length} cities`).toBeGreaterThanOrEqual(2 * SITTERS_DAYS * CITIES.length);
     expect(days.flatMap((day) => day.kept)).toEqual([]);
   });
 });

@@ -4,6 +4,7 @@ import { DOOR, drawnHalf, homeFrontages, STOOP } from "../../world/openworld/ope
 import { PREFABS } from "../../world/catalog.ts";
 import { PREFAB } from "../../world/constants.ts";
 import { FACADE_FACE, facadeWindows } from "../../world/openworld/facade-windows.ts";
+import { KERB_OUT } from "../../world/openworld/kerb-seat.ts";
 import { levelsOf } from "../../world/openworld/interior-kinds.ts";
 import { SECTOR, type InteriorKind, type Place } from "../../world/openworld/walk-graph.ts";
 import type { Placed } from "../../world/placements.ts";
@@ -17,8 +18,6 @@ type Spots = Partial<Record<Spot, Vec>>;
 /** Where a place's signs stand: a point at the foot of its front, the turn that looks out of it, and each spot from there (x to the right as you look at the front, y up, z out to the street; m). `bare`: it has no building. */
 export type SignStand = { x: number; z: number; yaw: number; bare: boolean; spots: Spots };
 
-/** Out from a front to the middle of the kerb's furniture strip, where a sign stands clear of the walkers (m). */
-const KERB_OUT = 3.65;
 /** The places along a front tried for the kerb sign: the one farthest from trees, lamps and hydrants wins. */
 const KERB_TRIES = [0, 0.7, -0.7, 1.4, -1.4, 2.1, -2.1, 2.8, -2.8] as const;
 /** Props farther than this (m) from a front never touch its kerb. */

@@ -233,7 +233,8 @@ function dressPolice(look: number, out: DriverLook): number {
 
 /** The skin (sRGB) a dressed face shows. */
 export function skinOfLook(look: DriverLook): number {
-  return look.skin ?? FACES[look.face!]!.skin;
+  // A player's saved look names no face: he has the one `dressRow` gives him close by.
+  return look.skin ?? FACES[look.face ?? (look.woman ? FACE.WOMAN : FACE.MAN)]!.skin;
 }
 
 /** sRGB colour `hex` as linear red, green and blue written at `target[at ..]`. */

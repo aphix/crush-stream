@@ -81,6 +81,7 @@ export abstract class EngineShare extends EngineReel {
       minds: this.minds,
       compass: this.cityLook.compass,
       cfriends: this.cityLook.compassFriends,
+      minimap: this.cityLook.minimap,
       mat: this.materialStrength,
       cont: this.contourStrength,
       candy: this.candyStrength,
@@ -223,6 +224,7 @@ export abstract class EngineShare extends EngineReel {
       if (differs("rim")) this.setRimLight(t.rim);
       if (differs("minds")) this.setMinds(t.minds);
       if (differs("compass", "cfriends")) this.setCityLook({ compass: t.compass, compassFriends: t.cfriends });
+      if (differs("minimap")) this.setCityLook({ minimap: t.minimap });
       if (differs("mat")) this.setMaterialStrength(t.mat);
       if (differs("cont")) this.setContourStrength(t.cont);
       if (differs("candy")) this.setCandyStrength(t.candy);

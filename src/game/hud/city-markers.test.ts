@@ -159,8 +159,18 @@ describe("given a host's city and a guest who joined it late", () => {
     expect(his.length, "markers").toBeGreaterThan(10);
     expect(theirs.length, "the guest's markers").toBe(his.length);
     for (const [at, marker] of his.entries()) {
-      for (const field of ["id", "kind", "name", "x", "z", "open", "note"] as const) expect(theirs[at]![field], `${marker.id}: ${field}`).toBe(marker[field]);
+      for (const field of ["id", "kind", "name", "x", "z", "mapX", "mapZ", "open", "note"] as const) expect(theirs[at]![field], `${marker.id}: ${field}`).toBe(marker[field]);
     }
+  });
+});
+
+describe("given the places on the full map", () => {
+  it("when they are drawn on their buildings, then no two icons lie on each other: they are 9 m or more apart, an icon's width on a big screen", () => {
+    const state = dryCity();
+    const list = read(state, secondsAt(state, 12));
+    const apart = list.flatMap((a, at) => list.slice(at + 1).map((b) => ({ names: `${a.name} and ${b.name}`, metres: Math.sqrt((a.mapX - b.mapX) ** 2 + (a.mapZ - b.mapZ) ** 2) })));
+    const nearest = apart.reduce((least, pair) => (pair.metres < least.metres ? pair : least));
+    expect(nearest.metres, nearest.names).toBeGreaterThan(9);
   });
 });
 

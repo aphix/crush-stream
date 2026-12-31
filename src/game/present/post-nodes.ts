@@ -1,5 +1,5 @@
 import type * as THREE from "three";
-import { clamp, dot, Fn, fract, If, ivec2, length, max, mix, renderOutput, screenCoordinate, smoothstep, step, texture, uniform, uv, vec3, vec4 } from "three/tsl";
+import { clamp, cos, dot, Fn, fract, If, ivec2, length, max, mix, renderOutput, screenCoordinate, screenSize, sin, smoothstep, step, texture, uniform, uv, vec2, vec3, vec4 } from "three/tsl";
 import type { Node, TextureNode, UniformNode } from "three/webgpu";
 import { BloomChain } from "./bloom-nodes.ts";
 import { BLUE_NOISE, BLUE_NOISE_SIZE } from "./blue-noise.ts";
@@ -7,6 +7,7 @@ import { BOOST_ZOOM_FULL_RADIUS } from "./boost-zoom.ts";
 import { POST_LOOK } from "./engine-post.ts";
 import type { PostDrive, PostKind } from "./gpu-frame.ts";
 import { motionBlurred, type SceneMotion } from "./motion-blur.ts";
+import { SENSES_REACH, SENSES_TAPS, SENSES_TURN } from "./senses-look.ts";
 
 /** The luminance weights of the GLSL composite (Rec. 709). */
 const LUMA = [0.2126, 0.7152, 0.0722] as const;
@@ -31,7 +32,7 @@ function driven(read: () => number): UniformNode<"float"> {
 type PostInputs = { colour: Node<"vec4">; scene: TextureNode; kind: Exclude<PostKind, "none">; drive: PostDrive; motion?: SceneMotion | null };
 
 /** The composite's strengths as float nodes, one for each number `PostFX.render` writes into `drive`. */
-type PostStrengths = Record<"bloom" | "vignette" | "saturation" | "contrast" | "grade" | "grain" | "flash" | "punch" | "radial" | "letterbox" | "phase", UniformNode<"float">>;
+type PostStrengths = Record<"bloom" | "vignette" | "saturation" | "contrast" | "grade" | "grain" | "flash" | "punch" | "radial" | "senses" | "letterbox" | "phase", UniformNode<"float">>;
 
 /** The strengths of `drive` as nodes that read it whenever the pipeline renders. */
 export function postStrengths(drive: PostDrive): PostStrengths {
@@ -45,12 +46,13 @@ export function postStrengths(drive: PostDrive): PostStrengths {
     flash: driven(() => drive.flash),
     punch: driven(() => drive.punch),
     radial: driven(() => drive.radial),
+    senses: driven(() => drive.senses),
     letterbox: driven(() => drive.letterbox),
     phase: driven(() => drive.phase),
   };
 }
 
-/** The composite as TSL: radial blur (high), chromatic punch, bloom, flash, the renderer's tone mapping and sRGB, the grade, the vignette, letterbox and blue-noise grain. Returns the display-space frame. */
+/** The composite as TSL: radial blur and the senses' softness (high), chromatic punch, bloom, flash, the renderer's tone mapping and sRGB, the grade, the vignette, letterbox and blue-noise grain. Returns the display-space frame. */
 export function composeFrame({ colour, scene, kind, drive, motion = null }: PostInputs, toneMapping: THREE.ToneMapping, outputColorSpace: string): { output: Node<"vec4">; dispose(): void } {
   const bloom = new BloomChain(scene, kind);
   const strengths = postStrengths(drive);
@@ -72,6 +74,17 @@ export function composeFrame({ colour, scene, kind, drive, motion = null }: Post
         const sum = hdr.toVar("zoomSum");
         for (let tap = 1; tap < taps; tap++) sum.addAssign(scene.sample(position.sub(along.mul(noise.negate().add(tap)))).rgb);
         hdr.assign(sum.div(taps));
+      });
+    }
+    if (POST_LOOK.zoomTaps[kind] > 0) {
+      If(strengths.senses.greaterThan(0), () => {
+        const reach = vec2(screenSize.y.div(screenSize.x), 1).mul(strengths.senses.mul(SENSES_REACH));
+        const sum = hdr.toVar("softSum");
+        for (let tap = 0; tap < SENSES_TAPS; tap++) {
+          const turn = noise.mul(2 * Math.PI).add(tap * SENSES_TURN);
+          sum.addAssign(scene.sample(position.add(reach.mul(Math.sqrt((tap + 0.5) / SENSES_TAPS)).mul(vec2(cos(turn), sin(turn))))).rgb);
+        }
+        hdr.assign(sum.div(SENSES_TAPS + 1));
       });
     }
     If(strengths.punch.greaterThan(0.001), () => {
