@@ -358,7 +358,7 @@ function PlaybackSection({ state, engine }: HudProps) {
           Time
           <ChangedDot on={ch("ts")} />
         </span>
-        <span className="flex-1 text-xs text-muted">Fixed scale; clear for auto</span>
+        <span className="flex-1 text-xs text-muted">{state.timeNote ?? "Fixed scale; clear for auto"}</span>
         <input
           type="text"
           inputMode="decimal"

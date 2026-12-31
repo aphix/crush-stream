@@ -13,6 +13,7 @@ import { StateLog } from "../hud/state-log.ts";
 import { lookColours } from "../present/car-look.ts";
 import { ownLook } from "../present/driver-look.ts";
 import { KPH_PER_MS } from "../kernel/constants.ts";
+import { SCENE_TIME_MAX, WATCHES_ABOVE } from "./fast-time.ts";
 import type { Garage } from "./garage.ts";
 
 /** The race HUD while the open world's Auto camera is up: the camera is on no car of the viewer's, so there is no drive gauge to read. */
@@ -22,6 +23,14 @@ const NO_DRIVE_VIEW: Pick<RaceHud, "view"> = { view: null };
  * HUD publish: the engine's state as one `CrashHudState` snapshot.
  */
 export abstract class EngineHud extends EngineWarm {
+  private timeNote(): string | null {
+    const { timeSetting, speed } = this;
+    if (timeSetting === null) return null;
+    if (this.net.inRoom) return "Online: always 1x";
+    if (speed > WATCHES_ABOVE) return `Watching at ${this.fast.reached.toFixed(1)}x of ${speed}x. Touch the controls for normal speed`;
+    if (speed > 1) return `${this.fast.reached.toFixed(1)}x of ${speed}x`;
+    return timeSetting > SCENE_TIME_MAX ? `${SCENE_TIME_MAX}x here. Faster in the open world, alone` : null;
+  }
   /** The UI's store (CrashLab's, passed to the constructor): one per engine. */
   protected hudStore!: HudStore;
   /** What a quick report tells of the last minute and a half. */
@@ -152,7 +161,8 @@ export abstract class EngineHud extends EngineWarm {
       deformMode: this.deformMode,
       phase: this.clock.phase,
       timeScale: this.clock.timeScale,
-      userTimeScale: this.clock.userTimeScale,
+      userTimeScale: this.timeSetting,
+      timeNote: this.timeNote(),
       elapsed: sandbox ? this.elapsedWall : 0,
       speedA: !sandbox || this.showCompactor ? 0 : (cars[0]?.velocity.length() ?? 0),
       speedB: !sandbox || this.showCompactor ? 0 : (cars[1]?.velocity.length() ?? 0),

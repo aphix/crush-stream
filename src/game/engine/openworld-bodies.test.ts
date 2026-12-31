@@ -150,6 +150,23 @@ describe("given somebody of 3, 7, 14, 30 or 95 walking by an eye", () => {
   });
 });
 
+describe("given two people walking near the eye, each with a body, one of them fallen", () => {
+  it("when time runs too fast for passers-by to have bodies, then the one on her feet gives hers back and nobody is given one, the fallen one keeps his, and at normal speed she has one again", () => {
+    const { bodies, host, poses, run } = world();
+    walker(poses, 0, 3, 0);
+    walker(poses, 1, -3, 0);
+    run(SETTLE_STEPS);
+    expect([bodies.held[0], bodies.held[1]], "both have a body").toEqual([1, 1]);
+    host.bodies.get(bodies.slotOf(1))!.standing = false;
+    run(2);
+    bodies.passersHaveBodies = false;
+    run(SETTLE_STEPS);
+    expect([bodies.held[0], bodies.held[1]], "while time runs fast").toEqual([0, 1]);
+    bodies.passersHaveBodies = true;
+    run(SETTLE_STEPS);
+    expect(bodies.held[0], "at normal speed again").toBe(1);
+  });
+});
 describe("given a dog resting 3 m from the eye", () => {
   const OWN_SLOT = 3;
   const RUN_MPS = 3.5;

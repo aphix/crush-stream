@@ -197,6 +197,8 @@ export class OpenWorldBodies {
   private readonly bodyOf: Int16Array;
   private readonly resident: Int32Array;
   private readonly slot: Int32Array;
+  /** False while time runs too fast to pay for them: nobody is given a body, and whoever is on her feet gives hers back; one who lies, runs after her spot or hangs on a cable keeps hers. */
+  passersHaveBodies = true;
   /** 1 for a civilian whose body is drawn (`held` but for those who stand about). */
   readonly drawn: Uint8Array;
   private readonly stoodFor: Float64Array;
@@ -579,6 +581,10 @@ export class OpenWorldBodies {
 
   /** The nearest eligible civilians this machine's eye sees, without a body, take the free ones, nearest first, while there are any: the people, then the cats and dogs, whose bodies a person takes when there is no other. */
   private fill(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight | null): void {
+    if (!this.passersHaveBodies) {
+      while (this.giveUpFor(PLAYER_CLASS, eyeX, eyeZ));
+      return;
+    }
     if (sight !== null) sight.probe.radius = BODY_SIGHT_RADIUS;
     for (;;) {
       const isFull = this.count() >= this.size;
