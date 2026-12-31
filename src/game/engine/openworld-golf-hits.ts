@@ -1,5 +1,6 @@
 import { ADULT_AGE } from "../ai/civilians/civilian-ages.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
+import { NOBODY, ownerPlayer } from "../ai/civilians/dog-table.ts";
 import { chestMet, type LookRay, type Meeting } from "../ai/civilians/civilian-look.ts";
 import { MINUTES_PER_GAME_DAY, NEWS, NO_PLACE } from "../ai/civilians/civilian-constants.ts";
 import { nearestPlaceTo } from "../ai/civilians/civilian-map-index.ts";
@@ -9,6 +10,8 @@ import type { CarPick } from "./engine-openworld.ts";
 
 /** What the hits need of the engine: the cars, a ray against them, the sparks where a ball lands on one, and whether this machine is a guest. */
 type GolfHitPorts = { cars(): readonly DeformableCar[]; pickCar(ray: LookRay, range: number, out: CarPick): void; shotSparks(x: number, y: number, z: number, ray: LookRay): void; isClient(): boolean };
+/** How far (m) along a ray, within a range, what a player threw gets (`OpenWorldDirector.thrownAt`): whoever it hits is shoved, and the law hears of it. */
+type ThrownAt = (actor: number, ray: LookRay, range: number) => number;
 
 /** A ball takes a person whose chest it passes within this (m), and is tried against the cars' own shapes this near (m) to the middle of one. */
 const CHEST_RADIUS = 0.3;
@@ -28,15 +31,19 @@ export class GolfHits {
   private readonly ports: GolfHitPorts;
   private readonly met: Meeting = { index: -1, along: Infinity };
   private readonly car: CarPick = { car: -1, x: 0, y: 0, z: 0, along: Infinity, pane: null };
-  /** 1 for whoever a ball goes past: the children and the animals. */
+  /** 1 for whoever a ball goes past: the children and the animals; and for everybody but the children. */
   private readonly spared: Uint8Array;
+  private readonly grown: Uint8Array;
+  private readonly thrownAt: ThrownAt;
   /** The game day somebody last went down by one. */
   private felledDay = -1;
 
-  constructor(crowd: CivilianCrowd, ports: GolfHitPorts) {
+  constructor(crowd: CivilianCrowd, ports: GolfHitPorts, thrownAt: ThrownAt) {
     this.crowd = crowd;
     this.ports = ports;
+    this.thrownAt = thrownAt;
     this.spared = new Uint8Array(crowd.poses.bodies);
+    this.grown = new Uint8Array(crowd.poses.bodies);
   }
 
   /** The place of a grown-up who stands or sits in the park, `share` (0 to 1) of the way through them, into `out`; false where there is none. */
@@ -80,12 +87,17 @@ export class GolfHits {
 
   /** Whoever saw it at (x, z) has something to tell about `golfer` (the host's word: `raiseNews`). */
   private tell(news: number, golfer: number, x: number, z: number): void {
-    if (golfer >= 0) this.crowd.raiseNews(news, golfer, nearestPlaceTo(this.crowd.state.index, x, z, NO_PLACE));
+    if (golfer !== NOBODY) this.crowd.raiseNews(news, golfer, nearestPlaceTo(this.crowd.state.index, x, z, NO_PLACE));
   }
 
   meet(ray: LookRay, reach: number, golfer: number): number {
     const { poses, crowdSeconds } = this.crowd;
-    for (let who = 0; who < this.spared.length; who++) this.spared[who] = who >= poses.count || poses.age[who]! < ADULT_AGE ? 1 : 0;
+    for (let who = 0; who < this.spared.length; who++) {
+      this.spared[who] = who >= poses.count || poses.age[who]! < ADULT_AGE ? 1 : 0;
+      this.grown[who] = who < poses.count && poses.age[who]! < ADULT_AGE ? 0 : 1;
+    }
+    const player = ownerPlayer(golfer);
+    if (player >= 0) return this.meetPlayers(player, golfer, ray, reach);
     const { index, along } = chestMet(poses, poses.bodies, this.spared, ray, CHEST_RADIUS, reach, this.met);
     if (index >= 0) {
       const day = Math.floor(crowdSeconds / MINUTES_PER_GAME_DAY);
@@ -97,6 +109,16 @@ export class GolfHits {
       return along;
     }
     return this.meetCar(ray, reach);
+  }
+
+  /** A ball of player `player`'s: it is his as what he throws is, but goes past a child. */
+  private meetPlayers(player: number, golfer: number, ray: LookRay, reach: number): number {
+    const car = this.meetCar(ray, reach);
+    if (car < Infinity || chestMet(this.crowd.poses, this.crowd.poses.bodies, this.grown, ray, CHEST_RADIUS, reach, this.met).index >= 0) return car;
+    const met = this.thrownAt(player, ray, reach);
+    if (met >= reach) return Infinity;
+    this.tell(NEWS.golfHit, golfer, ray.eyeX, ray.eyeZ);
+    return met;
   }
 
   private meetCar(ray: LookRay, reach: number): number {

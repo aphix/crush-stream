@@ -4,17 +4,27 @@ import { hourOfDay, tickAt } from "../ai/civilians/civilian-clock.ts";
 import { MINUTES_PER_GAME_DAY, STREAM } from "../ai/civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { residentPick } from "../ai/civilians/civilian-draws.ts";
+import { ownerPlayer } from "../ai/civilians/dog-table.ts";
 import { LookRay, type Meeting, placeMet } from "../ai/civilians/civilian-look.ts";
 import { STRIKE_SECONDS, struckAt, swingNumber } from "../ai/civilians/society-golf.ts";
 import { FRAME_HZ, GRAVITY } from "../kernel/constants.ts";
 import { detAtan2, detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
+import { MiniGolf } from "./mini-golf.ts";
 import { activeGround } from "../world/ground.ts";
-import { rangeSiteOf, rangeTees, TEES } from "../world/openworld/roof-range.ts";
+import { RANGE_HOST, rangeSiteOf, rangeTees, TEES } from "../world/openworld/roof-range.ts";
 import { FACADE_FACE, roomPlaceOf, roomWindows } from "../world/openworld/facade-windows.ts";
 import type { OpenWorldMap, Place } from "../world/openworld/walk-graph.ts";
 
 /** Golf balls in the air or lying where they came to rest, at once: the oldest goes for one more. */
 export const GOLF_BALLS = 24;
+/** The fastest (m/s) a player drives one. */
+export const DRIVE_FASTEST = 46;
+/** Somebody plays from a mat with his feet this near (m) to its ball, on its roof (m up or down). */
+const AT_BALL = { reach: 1.25, floor: 0.5 } as const;
+/** He is on the range this near (m) to its first mat, and no more than this (m) under or over it. */
+const ON_RANGE = { reach: 16, floor: 1.5 } as const;
+/** A player's ball cracks the window whose middle it meets a wall this near (m) to. */
+const PANE_REACH = 0.7;
 /** What a ball does: there is none, it is on its way, it lies. */
 export const BALL = { none: 0, flies: 1, lies: 2 } as const;
 
@@ -111,9 +121,11 @@ export class OpenWorldGolf {
   readonly vy = new Float64Array(GOLF_BALLS);
   readonly vz = new Float64Array(GOLF_BALLS);
   readonly state = new Uint8Array(GOLF_BALLS);
-  /** By mat: 1 while its golfer has a ball before her feet; where (x, y, z). */
-  readonly teed = new Uint8Array(TEES.length);
-  readonly tees: Float64Array;
+  /** By mat: 1 while its golfer has a ball before her feet; where (x, y, z). The last one is the ball of this machine's player on the mini golf. */
+  readonly teed = new Uint8Array(TEES.length + 1);
+  readonly tees = new Float64Array(3 * TEES.length + 3);
+  /** This machine's player's round of mini golf, null in a city with none. */
+  readonly mini: MiniGolf | null;
   /** How many balls there are to draw, those on the mats among them. */
   shown = 0;
   /** The cracked panes: where (x, y, z), the way (rad) each looks out, and the crowd second it was cracked at (-Infinity: none). */
@@ -122,7 +134,9 @@ export class OpenWorldGolf {
   readonly crackedAt = new Float64Array(CRACKS).fill(-Infinity);
   /** How many panes are cracked now. */
   cracked = 0;
-  /** By ball, the resident who hit it. */
+  /** The mat a ball is laid on for this machine's player, -1 for none. */
+  laid = -1;
+  /** By ball, who hit it: a resident, or `playerOwner` of a player. */
   private readonly golfer = new Int32Array(GOLF_BALLS).fill(-1);
   /** By ball, the window (`windows`) it is on its way to; -1 for none. */
   private readonly window = new Int16Array(GOLF_BALLS).fill(-1);
@@ -143,7 +157,9 @@ export class OpenWorldGolf {
   /** The way (rad) straight over the park, and from each mat to the school. */
   private readonly ahead: number;
   private readonly toSchool: Float64Array;
-  private readonly range: number;
+  /** The range's place, -1 in a city with none; and where its bag of clubs stands. */
+  readonly range: number;
+  readonly bag: Readonly<{ x: number; y: number; z: number }>;
   private readonly school: number;
   private readonly map: OpenWorldMap;
 
@@ -154,9 +170,11 @@ export class OpenWorldGolf {
     const site = rangeSiteOf(map.places, roofs);
     this.range = site === null ? -1 : map.places.findIndex((place) => place.name === PLACE_NAMES.range);
     this.school = map.places.findIndex((place) => place.name === PLACE_NAMES.school);
-    const { tees, ahead } = site === null ? { tees: new Float64Array(3 * TEES.length), ahead: 0 } : rangeTees({ hatch: roofs[site.hatch]!, home: roofs[site.home]! });
-    this.tees = tees;
+    const { tees, ahead, bag } = site === null ? { tees: new Float64Array(3 * TEES.length), ahead: 0, bag: { x: 0, y: 0, z: 0 } } : rangeTees({ hatch: roofs[site.hatch]!, home: roofs[site.home]! });
+    this.tees.set(tees);
+    this.mini = site === null ? null : new MiniGolf(roofs[site.course]!);
     this.ahead = ahead;
+    this.bag = bag;
     const school = map.places[this.school];
     this.windows = windowsBeyond(map.places, this.school);
     this.toSchool = Float64Array.from(TEES, (_, tee) => (school === undefined ? Infinity : detAtan2(school.x - tees[3 * tee]!, school.z - tees[3 * tee + 2]!)));
@@ -170,7 +188,7 @@ export class OpenWorldGolf {
     for (let tee = 0; tee < TEES.length; tee++) {
       const golfer = state.seatOwner[seats + tee]!;
       const swings = golfer >= 0 && poses.shown[golfer] === 1 && poses.activity[golfer] === ACTIVITY.teeOff;
-      this.teed[tee] = swings && poses.activityClock[golfer]! < STRIKE_SECONDS ? 1 : 0;
+      this.teed[tee] = tee === this.laid || (swings && poses.activityClock[golfer]! < STRIKE_SECONDS) ? 1 : 0;
       if (!swings || this.teed[tee] === 1) continue;
       const swing = swingNumber(tee, crowdSeconds);
       if (swing === this.lastSwing[tee]) continue;
@@ -180,6 +198,8 @@ export class OpenWorldGolf {
       const schoolDay = this.school >= 0 && hour >= opensAt[this.school]! - SCHOOL_MARGIN_HOURS && hour < opensAt[this.school]! + openHours[this.school]! + SCHOOL_MARGIN_HOURS;
       this.golfer[this.strike(state.seed, tee, swing, schoolDay)] = golfer;
     }
+    this.mini?.frame(crowdSeconds);
+    this.teed[TEES.length] = this.mini?.drawnAt(this.tees, 3 * TEES.length) === true ? 1 : 0;
     this.advance(crowdSeconds);
   }
 
@@ -198,6 +218,62 @@ export class OpenWorldGolf {
     if (draw(4) * BAD_SHOT < 1 && this.find(ball, draw(5), draw(6), schoolDay ? this.toSchool[tee]! : NaN)) this.slice(ball, draw(7) < 0.5 ? -SLICE : SLICE);
     else this.drive(ball, tee, schoolDay, draw);
     return ball;
+  }
+
+  /** The mat whose ball is nearest to somebody with his feet at (x, feet, z), who can play it while no resident is on it; -1 for none. */
+  teeNear(crowd: Pick<CivilianCrowd, "state" | "poses">, x: number, feet: number, z: number): number {
+    if (this.range < 0) return -1;
+    const { state, poses } = crowd;
+    let nearest = -1;
+    let least: number = AT_BALL.reach;
+    for (let tee = 0; tee < TEES.length; tee++) {
+      const at = 3 * tee;
+      const away = hypot2(this.tees[at]! - x, this.tees[at + 2]! - z);
+      if (Math.abs(this.tees[at + 1]! - feet) > AT_BALL.floor || away > least) continue;
+      nearest = tee;
+      least = away;
+    }
+    if (nearest < 0) return -1;
+    const golfer = state.seatOwner[state.venues.seatBase[this.range]! + nearest]!;
+    return golfer < 0 || poses.shown[golfer] === 0 || hypot2(poses.x[golfer]! - this.tees[3 * nearest]!, poses.z[golfer]! - this.tees[3 * nearest + 2]!) > AT_BALL.reach ? nearest : -1;
+  }
+
+  /** Whoever runs the range while he is up there to be seen, -1 for nobody. */
+  keeper({ state, poses }: Pick<CivilianCrowd, "state" | "poses">): number {
+    const host = this.range < 0 ? -1 : state.seatOwner[state.venues.seatBase[this.range]! + RANGE_HOST]!;
+    return host >= 0 && poses.shown[host] === 1 && this.isOnRange(poses.x[host]!, poses.feetY[host]!, poses.z[host]!) ? host : -1;
+  }
+
+  /** Whether (x, feet, z) is up on the range. */
+  isOnRange(x: number, feet: number, z: number): boolean {
+    return this.range >= 0 && Math.abs(feet - this.tees[1]!) < ON_RANGE.floor && hypot2(x - this.tees[0]!, z - this.tees[2]!) < ON_RANGE.reach;
+  }
+
+  /** A ball `golfer` struck at crowd second `seconds` leaves (x, y, z) at (vx, vy, vz) m/s. */
+  launch(golfer: number, seconds: number, x: number, y: number, z: number, vx: number, vy: number, vz: number): void {
+    const ball = this.freeBall();
+    this.x[ball] = x;
+    this.y[ball] = y;
+    this.z[ball] = z;
+    this.vx[ball] = vx;
+    this.vy[ball] = vy;
+    this.vz[ball] = vz;
+    this.straighten(ball);
+    this.struck[ball] = seconds;
+    this.flown[ball] = 0;
+    this.state[ball] = BALL.flies;
+    this.window[ball] = -1;
+    this.spent[ball] = 0;
+    this.golfer[ball] = golfer;
+  }
+
+  /** The window whose pane ball `ball` is at, -1 for none. */
+  private windowAt(ball: number): number {
+    for (let window = 0; window * WINDOW < this.windows.length; window++) {
+      const at = window * WINDOW;
+      if (hypot3(this.windows[at]! - this.x[ball]!, this.windows[at + 1]! - this.y[ball]!, this.windows[at + 2]! - this.z[ball]!) < PANE_REACH) return window;
+    }
+    return -1;
   }
 
   /** A ball there is none of yet, or the oldest. */
@@ -279,7 +355,7 @@ export class OpenWorldGolf {
       if (seconds - this.crackedAt[at]! > MENDED_AFTER || seconds < this.crackedAt[at]!) this.crackedAt[at] = -Infinity;
       else this.cracked++;
     }
-    for (let tee = 0; tee < TEES.length; tee++) this.shown += this.teed[tee]!;
+    for (let tee = 0; tee < this.teed.length; tee++) this.shown += this.teed[tee]!;
     for (let ball = 0; ball < GOLF_BALLS; ball++) {
       if (this.state[ball] === BALL.none) continue;
       const age = seconds - this.struck[ball]!;
@@ -326,6 +402,7 @@ export class OpenWorldGolf {
       return;
     }
     if (wall.index >= 0) {
+      if (ownerPlayer(this.golfer[ball]!) >= 0) this.window[ball] = this.windowAt(ball);
       if (this.window[ball]! >= 0) this.crack(ball);
       this.offWall(ball, wall.index);
       return;

@@ -159,7 +159,7 @@ const _aimRay = new LookRay();
  */
 export class OnFootDirector {
   readonly flow = new OnFootFlow();
-  readonly arms = new OnFootArms({ armed: () => this.armed(), punch: () => this.punch(), land: () => this.landPunch(), captured: () => this.host.mouseCaptured(), capture: (on) => this.host.captureMouse(on), held: () => this.hands.held, wield: (id) => this.hands.wield(id), sheathe: () => this.hands.sheathe(), use: (throws) => this.interact.use(throws), shoot: (gun) => this.shoot(gun), hook: () => this.host.hook(), changed: () => this.host.changed() });
+  readonly arms = new OnFootArms({ armed: () => this.armed(), punch: () => this.punch(), land: () => this.landPunch(), captured: () => this.host.mouseCaptured(), capture: (on) => this.host.captureMouse(on), held: () => this.hands.held, wield: (id) => this.hands.wield(id), sheathe: () => this.hands.sheathe(), use: (throws) => this.interact.use(throws), released: () => this.hands.golf.release(), shoot: (gun) => this.shoot(gun), hook: () => this.host.hook(), changed: () => this.host.changed() });
   private readonly host: OnFootHost;
   private readonly sense: OnFootSense = { car: -1, speed: 0, doorBlocked: false };
   private readonly speed = new Float64Array(1);

@@ -98,6 +98,8 @@ import { OpenWorldGaze } from "./engine-openworld-gaze.ts";
 import { HeadstoneSolids } from "./engine-openworld-graves.ts";
 import { type GolfBallDrawing, OpenWorldGolf } from "./openworld-golf.ts";
 import { GolfHits } from "./openworld-golf-hits.ts";
+import { PUTT_FASTEST } from "./mini-golf.ts";
+import { TEES } from "../world/openworld/roof-range.ts";
 import { OpenWorldMinds } from "./engine-openworld-minds.ts";
 import { cityMoment, type CityMoment } from "./engine-moments.ts";
 import { OpenWorldWeather } from "./engine-openworld-weather.ts";
@@ -728,7 +730,7 @@ export class OpenWorldDirector {
     palmRest: (row, out) => this.art?.palmRest?.(row, out),
   };
 
-  private readonly holder: Holder = { yaw: 0, use: 0, left: 1, table: NO_TABLE };
+  private readonly holder: Holder = { yaw: 0, use: 0, left: 1, table: NO_TABLE, atBall: false };
 
   /** Whether resident `resident` is drawn in her seat at a table; `at` is scratch. */
   drawnAtTable(resident: number, at: THREE.Vector3): boolean {
@@ -744,6 +746,7 @@ export class OpenWorldDirector {
     this.holder.yaw = poses.yaw[resident]!;
     this.holder.use = poses.use[resident]!;
     this.holder.left = poses.left[resident]!;
+    this.holder.atBall = poses.activity[resident] === ACTIVITY.teeOff;
     this.holder.table = NO_TABLE;
     if (atTable(poses, resident)) this.holder.table = poses.tableTop[resident]!;
     return slot >= 0 ? poseHeld(pool, slot, id, this.holder, out) : poseHeld(this.figures, resident, id, this.holder, out);
@@ -820,6 +823,68 @@ export class OpenWorldDirector {
     if (hit >= 0) crowd.punched(hit, ray.eyeX, ray.eyeZ, this.seconds);
     if (hit >= 0 || this.copShot.along === nearest) this.law?.playerStruck(this.seconds, false, actor);
     return nearest;
+  }
+
+  /** The mat of the driving range somebody with his feet at (x, feet, z) can play from, its ball's place into `ball`; -1 for none. */
+  teeNear(x: number, feet: number, z: number, ball: THREE.Vector3): number {
+    const tee = this.crowd === null || this.golf === null ? -1 : this.golf.teeNear(this.crowd, x, feet, z);
+    if (tee >= 0) ball.fromArray(this.golf!.tees, 3 * tee);
+    return tee;
+  }
+
+  /** The ball this machine's player can play with his feet at (x, feet, z): a mat's, or past those a hole's of the mini golf (`TEES.length` and on); -1 for none. */
+  lieNear(x: number, feet: number, z: number, ball: THREE.Vector3): number {
+    const tee = this.teeNear(x, feet, z, ball);
+    if (tee >= 0) return tee;
+    const hole = this.golf?.mini?.near(x, feet, z) ?? -1;
+    return hole < 0 ? -1 : TEES.length + hole;
+  }
+
+  /** This machine's player has a ball before him at lie `lie` (`lieNear`; -1: none). */
+  layBall(lie: number): void {
+    if (this.golf === null) return;
+    this.golf.laid = lie;
+    if (lie < 0) this.golf.mini?.leave();
+  }
+
+  /** What the HUD calls playing from lie `lie`, and what his last hole took while it shows. */
+  lieWords(lie: number): string {
+    return lie < TEES.length ? "hold and let go to tee off" : (this.golf?.mini?.words(lie - TEES.length) ?? "");
+  }
+
+  get golfScore(): string | null {
+    return this.golf?.mini?.score ?? null;
+  }
+
+  /** This machine's player putts from lie `lie` along the level unit (dirX, dirZ), `strength` (0 to 1) of the hardest. */
+  putt(lie: number, dirX: number, dirZ: number, strength: number): void {
+    this.golf?.mini?.putt(lie - TEES.length, dirX, dirZ, strength * PUTT_FASTEST);
+  }
+
+  /** The bag of golf clubs, if it is within `reach` m of (x, z), into `out`: there is always one more in it. */
+  clubAt(x: number, z: number, reach: number, out: LyingThing): boolean {
+    if (this.golf === null || this.golf.range < 0) return false;
+    const { bag } = this.golf;
+    if (hypot2(bag.x - x, bag.z - z) > reach) return false;
+    out.id = HELD.golfClub;
+    out.x = bag.x;
+    out.y = bag.y;
+    out.z = bag.z;
+    return true;
+  }
+
+  /** Who runs the driving range while he is up there, -1 for nobody; and whether (x, feet, z) is on it. */
+  rangeKeeper(): number {
+    return this.crowd === null || this.golf === null ? -1 : this.golf.keeper(this.crowd);
+  }
+
+  isOnRange(x: number, feet: number, z: number): boolean {
+    return this.golf !== null && this.golf.isOnRange(x, feet, z);
+  }
+
+  /** Player `actor` struck a golf ball at `from`, off at `v` m/s. */
+  golfBall(actor: number, from: THREE.Vector3, v: THREE.Vector3): void {
+    this.golf?.launch(playerOwner(actor), this.seconds, from.x, from.y, from.z, v.x, v.y, v.z);
   }
 
   /** What the other players on foot do; null where there is no crowd. */
@@ -2231,7 +2296,7 @@ export class OpenWorldDirector {
     this.art.fades = true;
     this.animals = this.ports.makeAnimals?.(this.crowd.poses.count, this.crowd.dogs.poses.count) ?? null;
     this.life = this.ports.makeLife?.(this.crowd.poses.count, map.places) ?? null;
-    this.golf = new OpenWorldGolf(map, new GolfHits(this.crowd, this.ports));
+    this.golf = new OpenWorldGolf(map, new GolfHits(this.crowd, this.ports, (actor, ray, range) => this.thrownAt(actor, ray, range)));
     this.golfArt = this.ports.makeGolfBalls?.() ?? null;
     if (this.art.drawnInto !== undefined) this.life?.follow?.({ drawnInto: this.art.drawnInto.bind(this.art) });
     this.headstones = new HeadstoneSolids((grave, stands) => this.ports.headstone?.(grave, stands));

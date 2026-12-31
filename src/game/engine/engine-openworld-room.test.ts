@@ -1135,6 +1135,8 @@ function watchedHands(isDrawn = true) {
     thrown: (_car, id, _from, v) => void seen.push({ what: v.length() === 0 ? "dropped" : "thrown", id, at: v.clone() }),
     stood: (_car, id, _from, to) => void seen.push({ what: "stood", id, at: to.clone() }),
     taken: (at) => seen.push({ what: "taken", id: HELD.none, at: at.clone() }) > 0,
+    golfed: () => {},
+    golfTee: () => false,
     guest: () => true,
     sendAct: () => {},
     now: () => 0,

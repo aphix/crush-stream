@@ -33,6 +33,8 @@ type ArmsHost = {
   sheathe(): void;
   /** Fire goes to what he is doing or holds instead of the weapon, thrown if it can be (`throws`): true when it was spent on that. */
   use(throws: boolean): boolean;
+  /** Fire comes up: what he winds up for as long as it is down goes off (`OnFootGolf`). */
+  released(): void;
   /** One shot of `gun`, all its rays. */
   shoot(gun: Gun): void;
   /** Fire with the hook in hand: one end is placed. */
@@ -96,6 +98,7 @@ export class OnFootArms {
   /** Fire comes up. */
   release(): void {
     this.firing = false;
+    this.host.released();
   }
 
   /** Aim goes down or up (right mouse button, left trigger). Aiming with a free mouse captures it until aim is let go. */

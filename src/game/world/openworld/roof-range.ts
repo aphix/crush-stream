@@ -50,14 +50,14 @@ const pointOf = (roof: Roof, { x, back }: Spot): { x: number; z: number } => roo
 /** A mat lies this high (m) over its roof, and a ball on it. */
 export const MAT_HEIGHT = 0.035;
 
-/** Where the ball lies on each mat (x, y, z a mat), and the way (rad) straight out over the street from there. */
-export function rangeTees(roofs: Record<"hatch" | "home", Roof>): { tees: Float64Array; ahead: number } {
+/** Where the ball lies on each mat (x, y, z a mat), the way (rad) straight out over the street from there, and where the clubs stand in their bag. */
+export function rangeTees(roofs: Record<"hatch" | "home", Roof>): { tees: Float64Array; ahead: number; bag: { x: number; y: number; z: number } } {
   const tees = TEES.flatMap(({ on, ball }) => {
     const { x, z } = pointOf(roofs[on], ball);
     return [x, roofs[on].top + MAT_HEIGHT, z];
   });
   const [near, out] = [1, 0].map((back) => pointOf(roofs.hatch, { x: 0, back }));
-  return { tees: Float64Array.from(tees), ahead: detAtan2(out!.x - near!.x, out!.z - near!.z) };
+  return { tees: Float64Array.from(tees), ahead: detAtan2(out!.x - near!.x, out!.z - near!.z), bag: { ...pointOf(roofs.home, CLUB_BAG), y: roofs.home.top + CLUB_BAG.height } };
 }
 
 /** Where people stand on the range (`Place.roofSpots`), and their ways there over the roofs from the hatch (`Place.roofWays`). */
@@ -129,6 +129,15 @@ const WINDMILL_RATE = Math.PI / 2 / 1.6;
 export function windmillTurn(seconds: number): number {
   const quarters = (seconds * WINDMILL_RATE) / (Math.PI / 2);
   return (quarters - Math.floor(quarters)) * (Math.PI / 2);
+}
+
+/** A blade is before the gate this far (rad) either side of hanging straight down: its tip is low enough there to stop a ball. */
+const GATE_SHUT_RAD = 0.25;
+
+/** Whether a blade is before the windmill's gate at crowd second `seconds`. */
+export function isGateShut(seconds: number): boolean {
+  const turn = windmillTurn(seconds);
+  return Math.min(turn, Math.PI / 2 - turn) < GATE_SHUT_RAD;
 }
 
 const STRAIGHT: Patch = { x0: -4.4, x1: -3.2, back0: 2, back1: 8.5 };

@@ -5,6 +5,7 @@ import { ADULT_AGE } from "../ai/civilians/civilian-ages.ts";
 import { tickAt } from "../ai/civilians/civilian-clock.ts";
 import { MINUTES_PER_GAME_DAY } from "../ai/civilians/civilian-constants.ts";
 import { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
+import { playerOwner } from "../ai/civilians/dog-table.ts";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
 import { residentNameText } from "../ai/civilians/civilian-mood.ts";
 import { CivilianRemote } from "../ai/civilians/civilian-remote.ts";
@@ -85,7 +86,7 @@ describe("given a golfer whose swing goes badly wrong", () => {
 });
 
 /** The morning's city with resident 0 set in the middle of the park at age `age`, a ball on its way at his chest, and what became of him. */
-function inTheWay(age: number): { hits: GolfHits; crowd: CivilianCrowd; ray: LookRay } {
+function inTheWay(age: number): { hits: GolfHits; crowd: CivilianCrowd; ray: LookRay; thrown: number[] } {
   const crowd = new CivilianCrowd(map, SEED, 60, CivilianRemote.open((error) => { throw error; }), true);
   crowd.step(1, [], true);
   const { poses } = crowd;
@@ -97,7 +98,8 @@ function inTheWay(age: number): { hits: GolfHits; crowd: CivilianCrowd; ray: Loo
   poses.x[0] = PERSON[0];
   poses.z[0] = PERSON[2];
   const ray = Object.assign(new LookRay(), { eyeX: PERSON[0] - 1, eyeY: PERSON[1], eyeZ: PERSON[2], dirX: 1, dirY: 0, dirZ: 0 });
-  return { hits: new GolfHits(crowd, { cars: () => [], pickCar: () => {}, shotSparks: () => {}, isClient: () => false }), crowd, ray };
+  const thrown: number[] = [];
+  return { hits: new GolfHits(crowd, { cars: () => [], pickCar: () => {}, shotSparks: () => {}, isClient: () => false }, (actor) => (thrown.push(actor), 1)), crowd, ray, thrown };
 }
 
 /** What balls that come down all over a car standing on the street do to it: the showers of sparks and the blows on its glass of each. */
@@ -119,7 +121,7 @@ function onACar(balls: number): { sparks: number; glass: number }[] {
   };
   const crowd = new CivilianCrowd(map, SEED, 60, CivilianRemote.open((error) => { throw error; }), true);
   crowd.poses.shown.fill(0);
-  const golf = new OpenWorldGolf(map, new GolfHits(crowd, { cars: () => [car], pickCar, shotSparks: () => void told.sparks++, isClient: () => false }));
+  const golf = new OpenWorldGolf(map, new GolfHits(crowd, { cars: () => [car], pickCar, shotSparks: () => void told.sparks++, isClient: () => false }, () => Infinity));
   return Array.from({ length: balls }, (_, at) => {
     told.sparks = told.glass = 0;
     const ball = golf.strike(SEED, 0, at, true);
@@ -146,6 +148,15 @@ describe("given somebody in the way of a golf ball in the park", () => {
     expect(hits.person(0, new Float64Array(3))).toBe(false);
   });
 
+  it("when a player hit it, then a grown-up takes it as something he threw, and it still goes past a child", () => {
+    const grown = inTheWay(40);
+    expect(grown.hits.meet(grown.ray, 2, playerOwner(3)), "metres to him").toBe(1);
+    expect(grown.thrown, "whose it was").toEqual([3]);
+    const child = inTheWay(ADULT_AGE - 1);
+    expect(child.hits.meet(child.ray, 2, playerOwner(3))).toBe(Infinity);
+    expect(child.thrown).toEqual([]);
+  });
+
   it("when it is a grown-up, then the first of the day goes down and the next only feels it", () => {
     const { hits, crowd, ray } = inTheWay(40);
     expect(hits.person(0, new Float64Array(3)), "somebody to aim at").toBe(true);
@@ -160,7 +171,7 @@ describe("given somebody in the way of a golf ball in the park", () => {
     const crowd = new CivilianCrowd(map, SEED, 60, CivilianRemote.open((error) => { throw error; }), true);
     let seconds = 0;
     while (seconds < 500) crowd.step((seconds += 0.5), [], true);
-    const hits = new GolfHits(crowd, { cars: () => [], pickCar: () => {}, shotSparks: () => {}, isClient: () => false });
+    const hits = new GolfHits(crowd, { cars: () => [], pickCar: () => {}, shotSparks: () => {}, isClient: () => false }, () => Infinity);
     const who = Array.from({ length: crowd.state.capacity }, (_, resident) => resident).find((resident) => crowd.poses.shown[resident] === 1 && resident !== GOLFER)!;
     hits.cracked(crowd.poses.x[who]!, crowd.poses.z[who]!, GOLFER);
     for (const until = seconds + 10; seconds < until; ) crowd.step((seconds += 0.5), [], true);

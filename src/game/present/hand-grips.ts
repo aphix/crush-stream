@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { detCos, detSin, sinCosAt } from "../kernel/physics-core.js";
-import { HELD_COUNT, heldItem, isWeapon, PALM_OUT, PALM_UP } from "../world/openworld/held-items.ts";
+import { HELD, HELD_COUNT, heldItem, isWeapon, PALM_OUT, PALM_UP } from "../world/openworld/held-items.ts";
 import { SIP } from "./civilian-anim-rig.ts";
 import { HOLDING } from "./hand-close.ts";
 import { heldGeometry } from "./held-art.ts";
@@ -86,8 +86,11 @@ export function unseenPalm(id: number, place: { x: number; y: number; z: number;
 }
 
 /** How somebody stands who holds a thing: the way he faces (rad), how far through a use of it he is (`ActivityPose.use`), how much of it is not eaten yet (1: whole), and the top (world y) of the table he sits at (`NO_TABLE`: none). Kept by who asks: a double handed across a call is boxed. */
-export type Holder = { yaw: number; use: number; left: number; table: number };
+export type Holder = { yaw: number; use: number; left: number; table: number; atBall: boolean };
 export const NO_TABLE = -Infinity;
+
+/** A golf club goes down the arm to its ball, not out past the thumb. */
+const AT_BALL = [0, -1, 0] as const;
 
 /** The fist round a thing reaches this far (m) under its palm: it rests on the table when the thing is too short to stand in it. */
 const FIST = 0.05;
@@ -110,7 +113,7 @@ export function poseHeld(bodies: Bodies, body: number, id: number, holder: Holde
   if (!palmOf(bodies, body, id, 0, _at)) return false;
   const { carry, round, finger } = heldItem(id);
   if (carry === "upright") raise(holder);
-  if (carry === "ear" || carry === "shouldered") turnWithHand(bodies, body, id);
+  if (carry === "ear" || carry === "shouldered") turnWithHand(bodies, body, holder.atBall && id === HELD.golfClub ? AT_BALL : heldItem(id).up);
   else {
     // Half the lean (0) and half the way it faces (2), written by branches into an array: a double chosen among them, or handed to three's setters, would be boxed for everybody who holds something, every frame.
     _half[0] = 0;
@@ -143,9 +146,8 @@ export function poseHeld(bodies: Bodies, body: number, id: number, holder: Holde
   return true;
 }
 
-/** Into `_turn`: the thing's up axis where its row has it in the hand, its face (+z) away from the palm. */
-function turnWithHand(bodies: Bodies, body: number, id: number): void {
-  const { up } = heldItem(id);
+/** Into `_turn`: the thing's up axis where `up` has it in the hand, its face (+z) away from the palm. */
+function turnWithHand(bodies: Bodies, body: number, up: readonly [number, number, number]): void {
   bodies.partPoint(body, HOLDING, _rest.set(PALM_OUT, PALM_UP, 0), _left);
   bodies.partPoint(body, HOLDING, _rest.set(PALM_OUT - up[0], PALM_UP + up[1], up[2]), _y);
   bodies.partPoint(body, HOLDING, _rest.set(PALM_OUT - 1, PALM_UP, 0), _z);

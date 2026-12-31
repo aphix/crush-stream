@@ -73,6 +73,7 @@ const HOT = {
   "src/game/engine/onfoot-figure.ts": ["hang", "stand", "sit", "settle", "kneel", "buy", "leave", "holds", "end", "drop", "step", "stepSeat", "takeSeat", "stepTo", "turnTo", "sinkTo"],
   "src/game/engine/engine-remote-hands.ts": ["frame", "change", "takeLate", "isThing", "fastest"],
   "src/game/engine/engine-onfoot-hands.ts": ["frame", "sheathe", "feetUnder"],
+  "src/game/engine/engine-onfoot-golf.ts": ["frame", "stand", "wound"],
   "src/game/engine/openworld-things.ts": ["frame", "move", "lower", "land", "settleOnSide", "rest", "ride", "near", "halfHeight", "drop", "idOf", "spotOf", "drawnAt"],
   "src/game/net/car-pose.ts": ["carriesWreck", "readCarPose"],
   "src/game/net/net-view.ts": ["drawSnapshots", "wasPlaced", "drawSkinTurns"],

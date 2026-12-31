@@ -76,6 +76,7 @@ import { HandGuns } from "./engine-hand-gun.ts";
 import type { RacePhase } from "../match/types.ts";
 import { COUNTDOWN } from "../match/session.ts";
 import { CRACKS, GOLF_BALLS } from "./openworld-golf.ts";
+import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import { OpenWorldLoads } from "./openworld-loads.ts";
 import { HAND } from "../net/act-codec.ts";
 import { DROPPED_OVER, RemoteHands } from "./engine-remote-hands.ts";
@@ -243,6 +244,8 @@ const SAME_THING = 0.3;
 const THING_REACH = 0.8;
 const THING_LOW = -0.3;
 const THING_HIGH = 1.35;
+/** Whether somebody whose feet are at `feet` m reaches a thing `y` m up. */
+const isInReach = (y: number, feet: number): boolean => y > feet + THING_LOW && y < feet + THING_HIGH;
 /** The car a thing came to rest on is felt for from this far (m) over it, and this far (m) down. */
 const OVER_CAR = 0.1;
 const DOWN_TO_CAR = 0.5;
@@ -251,7 +254,7 @@ function ragdollsFailed(err: unknown): void {
   console.error("Crush Stream ragdoll load failed", err);
 }
 const _heldAt = new THREE.Matrix4();
-const _holder: Holder = { yaw: 0, use: 0, left: 1, table: NO_TABLE };
+const _holder: Holder = { yaw: 0, use: 0, left: 1, table: NO_TABLE, atBall: false };
 const _lying: LyingThing = { id: 0, x: 0, y: 0, z: 0 };
 const _down = new LookRay();
 const _carUnder: CarPick = { car: -1, x: 0, y: 0, z: 0, along: Infinity, pane: null };
@@ -458,12 +461,15 @@ export class CrashEngine extends EngineGarage {
       this.openWorld.playerDoings?.facesInto(car, _holder);
       _holder.use = this.openWorld.playerArms?.poses.use[car] ?? 0;
       _holder.left = 1;
+      _holder.atBall = false;
       return poseHeld(this.bodiesOf(car), this.rowOf(car), id, _holder, out);
     },
     hold: (car, id, use) => this.ragdolls.walkers[this.openWorld.playerSlot(car)]?.holds(id, use),
     thrown: (car, id, from, v) => this.things.fly(car, id, from, v),
     stood: (car, id, from, to) => this.things.stand(car, id, from, to),
     taken: (at) => this.takeThing(at),
+    golfed: (car, from, v) => this.openWorld.golfBall(car, from, v),
+    golfTee: (torso, out) => this.openWorld.teeNear(torso.x, torso.y - TORSO_ABOVE_FEET, torso.z, out) >= 0,
     guest: () => this.net.client,
     sendAct: (kind, arg, eye, dir) => this.net.sendAct(kind, arg, eye, dir),
     now: () => performance.now() / 1000,
@@ -667,6 +673,18 @@ export class CrashEngine extends EngineGarage {
         this.handAt(at.x, at.y, at.z);
       },
       lyingNear: (x, z, feet, out) => this.lyingNear(x, z, feet, out),
+      lieNear: (x, feet, z, ball) => this.openWorld.lieNear(x, feet, z, ball),
+      layBall: (lie) => this.openWorld.layBall(lie),
+      lieWords: (lie) => this.openWorld.lieWords(lie),
+      golfScore: () => this.openWorld.golfScore,
+      putted: (lie, dirX, dirZ, strength) => this.openWorld.putt(lie, dirX, dirZ, strength),
+      isOnRange: (x, feet, z) => this.openWorld.isOnRange(x, feet, z),
+      driven: (from, v) => {
+        this.openWorld.golfBall(this.ownCar(), from, v);
+        this.remoteHands.tell(HAND.drives, HELD.golfClub, from, v);
+        this.openWorld.sipMade();
+        this.handAt(from.x + v.x, from.y + v.y, from.z + v.z);
+      },
       sipped: () => this.openWorld.sipMade(),
       changed: () => this.emitHud(),
     });
@@ -2003,7 +2021,8 @@ export class CrashEngine extends EngineGarage {
   /** The small thing nearest (x, z) that somebody whose feet are at `feet` m reaches, into `out`. */
   private lyingNear(x: number, z: number, feet: number, out: LyingThing): boolean {
     const slot = this.things.near(x, z, feet + THING_LOW, feet + THING_HIGH, THING_REACH);
-    if (slot < 0) return this.openWorld.litterAt(x, z, THING_REACH, out) && out.y > feet + THING_LOW && out.y < feet + THING_HIGH;
+    // The bag of clubs first: litter on the sidewalk under its roof is out of his reach.
+    if (slot < 0) return (this.openWorld.clubAt(x, z, THING_REACH, out) && isInReach(out.y, feet)) || (this.openWorld.litterAt(x, z, THING_REACH, out) && isInReach(out.y, feet));
     out.id = this.things.idOf(slot);
     this.things.spotOf(slot, _p);
     out.x = _p.x;
@@ -2269,6 +2288,7 @@ export class CrashEngine extends EngineGarage {
     const figure = interact.figure();
     _holder.use = hands.use;
     _holder.left = hands.leftShare;
+    _holder.atBall = figure === null && this.ragdolls.walker.isAtBall;
     if (figure === null) {
       this.ragdolls.walker.facesInto(_holder);
       return poseHeld(this.ragdolls.pickMesh, WALKER_SLOT, hands.held, _holder, out);
