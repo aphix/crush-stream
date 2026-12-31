@@ -88,6 +88,7 @@ import { eatsAtHome, eatsFirst, finishMeal, servesMeals } from "./society-meals.
 import { claimFloor, claimSeat, claimSpot, claimSpotNear, claimStand, claimTable, hasSpots, isFull, isStaffIn, joinBeside, releaseSeat, spotNear, STRANGERS_TALK } from "./society-seats.ts";
 import { AISLE_WALK, LEFT_DOOR, LEFT_LANE, longestWalkOutTicks, planRoom, ROOM, ROOM_END, WALK, walkInTicks, walkOutTicks } from "./society-aisle.ts";
 import { isAtEasel } from "./society-easel.ts";
+import { missesParty, partyCallTick, partyIsNear } from "./society-block-party.ts";
 import { rangeFor } from "./society-golf.ts";
 import { isOnRoof, LEFT_EASEL, roofSpotLeft } from "./society-roof.ts";
 import { ACTIVITY_SECONDS } from "./civilian-activity.ts";
@@ -97,14 +98,14 @@ import { hasRoomFor, isCounterVenue, isForAdults, isOutdoorPurpose, isSeatedVenu
 import { learnsOf, noteLesson, roleOf, tells } from "./civilian-roles.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { opinionOf } from "./rumor-memory.ts";
-import { CLOSING_STAGGER_TICKS, shiftStartOf, staffTicksLeft, stayOnArrival, withinHours } from "./society-hours.ts";
+import { CLOSING_STAGGER_TICKS, partyTicksLeft, shiftStartOf, staffTicksLeft, stayOnArrival, withinHours } from "./society-hours.ts";
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
 }
 
 function isOpen(state: CityState, place: number, tick: number): boolean {
-  return state.closedUntilTick[place]! <= tick && !isRainedShut(state, place, tick) && !isDarkShut(state, place, tick);
+  return state.closedUntilTick[place]! <= tick && !isRainedShut(state, place, tick) && !isDarkShut(state, place, tick) && partyTicksLeft(state, place, tick) > 0;
 }
 
 /** A stay of `ticks` at `place`, cut to end when it shuts for a `guest` (a customer there, not staff, not at home) and when its staff close up for one who works there; a place already shut keeps the whole stay. */
@@ -899,7 +900,9 @@ export function isTooLateFor(state: CityState, resident: number, tick: number, c
 function missesDuty(state: CityState, resident: number, tick: number, current: number, place: number, work: boolean): boolean {
   const mourns = funeralLeaveTick(state, resident, current, tick) !== NEVER_TICK;
   if (work) return mourns && isFuneralDay(state, resident, tick);
-  if (missesStory(state, resident, tick, current, place, place === intAt(state, resident, RESIDENT_INT.home) ? 0 : LEAST_OUTING_TICKS)) return true;
+  const isHome = place === intAt(state, resident, RESIDENT_INT.home);
+  if (partyIsNear(state, resident, tick) && missesParty(state, resident, tick, current, place, tick + ticksOver(state, resident, tick, walkMetres(state, current, place)), isHome ? 0 : LEAST_OUTING_TICKS)) return true;
+  if (missesStory(state, resident, tick, current, place, isHome ? 0 : LEAST_OUTING_TICKS)) return true;
   const fetches = fetchLeaveTick(state, resident, current, tick) !== NEVER_TICK;
   if (!mourns && !fetches) return false;
   const there = tick + ticksOver(state, resident, tick, walkMetres(state, current, place));
@@ -922,7 +925,7 @@ export function cutDwellForDuty(state: CityState, resident: number, tick: number
   const isAway = purpose === PURPOSE.busAway && state.transit !== null;
   const staysOn = isAway || (place === state.ints[base + RESIDENT_INT.home] ? purpose === NEED.rest || purpose === NEED.food : purpose === NEED.work);
   const bed = staysOn ? NEVER_TICK : homeLeaveTick(state, resident, place, there, until);
-  const leaveBy = Math.min(bed, funeralLeaveTick(state, resident, place, there), schoolLeaveTick(state, resident, place, there), fetchLeaveTick(state, resident, place, there), storyLeaveTick(state, resident, place, there));
+  const leaveBy = Math.min(bed, funeralLeaveTick(state, resident, place, there), schoolLeaveTick(state, resident, place, there), fetchLeaveTick(state, resident, place, there), storyLeaveTick(state, resident, place, there), partyCallTick(state, resident, place, there, tick));
   if (leaveBy >= until) return;
   const least = there + 1 + 2 * longestWalkOutTicks(state, resident, place);
   state.ints[base + RESIDENT_INT.nextDecisionTick] = Math.min(until, Math.max(least, leaveBy));

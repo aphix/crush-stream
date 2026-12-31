@@ -21,6 +21,8 @@ export const STREET_KIT = {
   utilityPole: [1.4, 8.2, 2.4],
   cellarDoor: [1, 0.2, 1.1],
   streetBarrier: [0.625, 1.0625, 2.25],
+  partyGrill: [0.7, 1, 0.7],
+  partyTable: [0.75, 1.06, 1.8],
   pavilion: [5.8, 4.1, 5.8],
 } as const satisfies Record<string, readonly [number, number, number]>;
 
@@ -145,6 +147,8 @@ export const KNOCKABLE = {
   bikeRack: { massKg: 30, knockSpeed: 4 },
   cafeSet: { massKg: 28, knockSpeed: 2 },
   streetBarrier: { massKg: 14, knockSpeed: 1.5 },
+  partyGrill: { massKg: 16, knockSpeed: 1.5 },
+  partyTable: { massKg: 18, knockSpeed: 1.5 },
 } as const;
 
 /** The pavilion (m), as drawn and as a car meets it: a 16-sided floor and fascia, the eight posts on a ring, the roof's cone over the fascia and a finial. */
@@ -241,6 +245,21 @@ export function bikeRackPlan(): Collider[] {
 export function barrierPlan(): Collider[] {
   const plan = [boxPiece(0.03125, 1.125, 0, 0, 0.5, 0.6875), boxPiece(0.03125, 1.125, 0, 0, 0.8125, 1)];
   for (const z of [-0.9375, 0.9375]) plan.push(boxPiece(0.3125, 0.03125, 0, z, 0, 0.0625), boxPiece(0.03125, 0.03125, -0.0625, z, 0.0625, 1.0625));
+  return plan;
+}
+
+/** A kettle grill's: its bowl, and the legs it stands on. */
+export function grillPlan(): Collider[] {
+  return [circlePiece(0.3, 0.55, 0.85), circlePiece(0.2, 0, 0.55)];
+}
+
+/** The top (m) of a folding table at the block party. */
+export const PARTY_TABLE_TOP = 0.74;
+
+/** A folding table's: its top with what stands on it, and its legs. */
+export function partyTablePlan(): Collider[] {
+  const plan = [boxPiece(0.375, 0.9, 0, 0, 0.7, PARTY_TABLE_TOP + 0.1)];
+  for (const x of [-0.32, 0.32]) for (const z of [-0.82, 0.82]) plan.push(boxPiece(0.02, 0.02, x, z, 0, 0.7));
   return plan;
 }
 

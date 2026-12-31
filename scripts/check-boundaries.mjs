@@ -46,7 +46,7 @@ const SCENE_GRAPH = /^(Mesh|InstancedMesh|SkinnedMesh|Object3D|Scene|Group|Line|
 const HOT = {
   "src/game/present/feed-signs/feed-sign-art.ts": ["update", "lightLamp"],
   "src/game/engine/engine-input.ts": ["footResetDue"],
-  "src/game/hud/senses-layout.ts": ["yieldsTo", "pickSensed", "lay", "sort", "stand", "findRoom", "covered", "overlaps"],
+  "src/game/hud/senses-layout.ts": ["yieldsTo", "pickSensed", "lay", "sort", "stand", "findRoom", "covered", "take"],
   "src/game/hud/city-markers.ts": ["read"],
   "src/game/engine/engine-openworld-map.ts": ["view", "clipNow", "companyChanged"],
   "src/game/vehicle/cage-kernel.ts": ["rasteriseInKernel", "planFieldInKernel"],
@@ -146,7 +146,7 @@ const HOT = {
   "src/game/present/held-art.ts": ["begin", "add", "setTable", "stand", "end"],
   "src/game/present/hand-close.ts": ["closeHand", "closeFinger", "closeThumb", "palmRest", "armShort"],
   "src/game/ai/civilians/civilian-held.ts": ["heldOf", "writeHand", "carriedAlong", "atMeal", "servedTo", "writeTasting"],
-  "src/game/ai/civilians/civilian-meal.ts": ["pick", "drinkOf", "stoopTreatOf", "toGoOf", "hasTable", "chairAtHome", "intoMeal", "readHomeMeal", "readMeal"],
+  "src/game/ai/civilians/civilian-meal.ts": ["pick", "drinkOf", "stoopTreatOf", "partyTreatOf", "toGoOf", "hasTable", "chairAtHome", "intoMeal", "readHomeMeal", "readMeal"],
   "src/game/engine/onfoot-camera.ts": ["aim", "drawBack"],
   "src/game/engine/engine-onfoot-ride.ts": ["reach", "settle", "shedSeat", "unseated", "wheelGiven", "lateOut", "follow"],
   "src/game/engine/engine-openworld-seats.ts": ["frame", "seatRoster", "pick", "mayEnter", "exitSideOf", "myExitSide", "grip", "isRidden", "ridesAlong", "nearerRear", "pullsAt", "rideSeat"],
