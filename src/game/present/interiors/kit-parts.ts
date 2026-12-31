@@ -1,4 +1,5 @@
-import type * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import * as THREE from "three";
 import type { Furnishing, ROOM_LOOK } from "../../world/openworld/interior-kinds.ts";
 import type { InteriorKind } from "../../world/openworld/walk-graph.ts";
 import { cyl, type Piece } from "../prefab-pieces.ts";
@@ -28,4 +29,18 @@ export const part = (sx: number, sy: number, sz: number, x: number, y0: number, 
 /** A vertical cylinder at (x, z) from `y0` to `y1`. */
 export function post(radiusTop: number, radiusBottom: number, y0: number, y1: number, x = 0, z = 0): THREE.BufferGeometry {
   return cyl(radiusTop, radiusBottom, y0, y1, 10).translate(x, 0, z);
+}
+
+/** `parts` as one geometry with corners and normals only, to be copied (`copyOf`) wherever a furnishing stands that looks the same everywhere: a build pays for the copy and not for the making. */
+export function templateOf(parts: readonly THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const flat = parts.map((part) => (part.index === null ? part : part.toNonIndexed()));
+  for (const part of flat) part.deleteAttribute("uv");
+  return mergeGeometries(flat);
+}
+
+/** A copy of a template to be turned and moved: its own corners and normals. */
+export function copyOf(template: THREE.BufferGeometry): THREE.BufferGeometry {
+  const copy = new THREE.BufferGeometry();
+  for (const name of ["position", "normal"]) copy.setAttribute(name, new THREE.BufferAttribute((template.getAttribute(name).array as Float32Array).slice(), 3));
+  return copy;
 }

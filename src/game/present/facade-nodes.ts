@@ -1,3 +1,4 @@
+import { screenGlowOf } from "./screens/tv-light-nodes.ts";
 import * as THREE from "three";
 import {
   abs,
@@ -205,6 +206,13 @@ function homeOf(point: Node<"vec2">): Node<"float"> {
   const inside = cell.x.greaterThanEqual(0).and(cell.y.greaterThanEqual(0)).and(cell.x.lessThan(homeFrame.z)).and(cell.y.lessThan(homeFrame.w));
   const texel = followFrame(homeMap.load(ivec2(cell)), () => FACADE_HOMES.value);
   return select(inside, texel.r, float(0));
+}
+
+/** The light of the TV that is on in the building at `point`, whose texel is `home`: 0 for none (`facadeHomesTvGlsl`). */
+function tvOf(point: Node<"vec2">, home: Node<"float">): Node<"vec3"> {
+  const cell = floor(point.sub(homeFrame.xy).mul(1 / HOME_CELL_METRES));
+  const texel = followFrame(homeMap.load(ivec2(cell.add(vec2(0, homeFrame.w)))), () => FACADE_HOMES.value);
+  return select(home.greaterThan(0), screenGlowOf(texel.r.mul(255)), vec3(0));
 }
 
 /** The share of windows lit at full night that the fragment uses: a home's own, or `fixed` where the texel is empty. */
@@ -428,11 +436,14 @@ function kitNodes(node: NodeMaterial, source: THREE.Material): void {
     open.greaterThan(0).and(diffuseColor.a.lessThan(GLASS_ALPHA_BELOW)).and(cuts(open)).discard();
     if (!source.transparent) diffuseColor.a.assign(1);
   };
-  const share = shareOf(varying(homeOf(house)).setInterpolation(FLAT), KIT_LOOK.litShare);
+  const home = homeOf(house).toVar();
+  const share = shareOf(varying(home).setInterpolation(FLAT), KIT_LOOK.litShare);
   const ramp = smoothstep(kitSeed.mul(KIT_RAMP.seed), kitSeed.mul(KIT_RAMP.seed).add(KIT_RAMP.span), facadeGlow);
   const storey = windowStorey().toVar();
   const room = fract(kitSeed.mul(KIT_RAMP.hash).add(floor(storey).mul(WINDOW_ROOM.steps[0]))).toVar();
-  node.emissiveNode = materialEmissive.mul(windowRoom(room, fract(storey))).mul(ramp.mul(step(room, share)).mul(step(NO_SHARE, share)));
+  const tv = varying(tvOf(house, home)).setInterpolation(FLAT);
+  const byLamps = materialEmissive.mul(windowRoom(room, fract(storey))).mul(ramp.mul(step(room, share)).mul(step(NO_SHARE, share)));
+  node.emissiveNode = select(tv.g.greaterThan(0).and(floor(storey).equal(0)), tv.mul(luminance(materialEmissive)).mul(KIT_LOOK.tvWindow).mul(facadeGlow), byLamps);
 }
 
 /** Gives the facade, kit, scenery asset, interior and feed sign patches their node graphs; called when the WebGPU path boots. */

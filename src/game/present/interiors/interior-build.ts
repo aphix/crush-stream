@@ -438,6 +438,7 @@ export function* detailSteps(plan: InteriorPlan): Generator<number, Detail> {
     const lx = plan.depth / 2 - piece.deep;
     const y = plan.floors[piece.level]! + piece.lift;
     for (const made of [...parts.solid, ...parts.glow]) made[0].rotateY(TURN_ANGLE[piece.facing]).translate(lx, y, piece.across);
+    for (const [geometry] of parts.glow) geometry.userData.level = piece.level;
     solid.push(...parts.solid);
     glow.push(...parts.glow);
   }
