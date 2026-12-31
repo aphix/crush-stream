@@ -1,7 +1,11 @@
+import * as THREE from "three";
 import { beforeAll, describe, expect, it } from "vitest";
+import { LookRay } from "../ai/civilians/civilian-look.ts";
 import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import { SERVICE } from "../ai/civilians/litter-table.ts";
 import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
+import { driverLook } from "../present/driver-look.ts";
+import type { DeformableCar } from "../vehicle/car.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { AmbulanceStages } from "./engine-openworld-ambulance.ts";
 import { ServiceCars, TOW_CAR } from "./engine-openworld-services.ts";
@@ -157,6 +161,112 @@ describe("given the real engine's city with one of its vehicles standing in the 
       expect(said(bus!), "the bus, though he is wanted").toBe(CREW.takes);
     } finally {
       law.footChaseOf = asked;
+    }
+  });
+
+  /** Vehicle `vehicle` parked in the street with nobody at its wheel, and the player on foot beside its back: its car. */
+  function parked(vehicle: Vehicle): DeformableCar {
+    rig.freshAtWheel();
+    world().restart();
+    rig.run(1);
+    const index = out(vehicle);
+    world().putOut(index, SEAT_DRIVER, OUT_HOW.fled);
+    const car = rig.cars()[index]!;
+    const own = rig.cars()[0]!.group.position;
+    car.spawnFacing(own.x + 5, own.z, 0, 0);
+    rig.run(1);
+    const beside = inWorld(car, 2.4, 0, -1.5);
+    rig.standAt(beside.x, beside.z, -Math.PI / 2);
+    return car;
+  }
+
+  const inWorld = (car: DeformableCar, x: number, y: number, z: number): THREE.Vector3 => {
+    car.group.updateMatrixWorld(true);
+    return car.group.localToWorld(new THREE.Vector3(x, y, z));
+  };
+
+  /** How far (m) a shot from `from` toward `to` goes before it meets a car, as drawn; Infinity: none. */
+  function shot(from: THREE.Vector3, to: THREE.Vector3): number {
+    const way = to.clone().sub(from);
+    const length = way.length();
+    way.normalize();
+    const pick = { car: -1, x: 0, y: 0, z: 0, along: Infinity, pane: null };
+    rig.engine["pickCar"](Object.assign(new LookRay(), { eyeX: from.x, eyeY: from.y, eyeZ: from.z, dirX: way.x, dirY: way.y, dirZ: way.z }), length, pick);
+    return pick.along;
+  }
+
+  it("when he is put on top of each vehicle's back, then he stands there at the height it is drawn", () => {
+    for (const vehicle of VEHICLES) {
+      const car = parked(vehicle);
+      const [high, low] = [inWorld(car, 0.55, 3, -1.5), inWorld(car, 0.55, 0, -1.5)];
+      const top = high.y - shot(high, low);
+      expect(top, `control: the ${vehicle.name}'s top (m)`).toBeGreaterThan(0.6);
+      const ragdolls = rig.engine["ragdolls"];
+      const onRoad = rig.torso().y;
+      ragdolls.stopWalker();
+      ragdolls.startWalker(new THREE.Vector3(high.x, top + 0.05, high.z), 0, { cop: false, look: driverLook(1, 0) });
+      rig.run(1.5);
+      expect(ragdolls.walker.state, `on the ${vehicle.name}: on his feet`).toBe("stand");
+      expect(Math.abs(rig.torso().y - onRoad - top), `on the ${vehicle.name}: his height over it against his height over the road (m)`).toBeLessThan(0.08);
+    }
+  });
+
+  it("when a ball is swept at each vehicle from both sides, from behind and from above, then it stops where a shot meets the body, and goes on where a shot does", () => {
+    const BALL = 0.04;
+    const PROBES = [
+      ...[1.3, 1.6, 1.9].flatMap((y) => [-1.2, -1.9].flatMap((z) => [1, -1].map((side) => [[side * 3, y, z], [-side * 0.2, y, z]] as const))),
+      ...[1.3, 1.6, 1.9].map((y) => [[0.5, y, -5], [0.5, y, -1.6]] as const),
+      ...[-1.1, -1.6].map((z) => [[0.5, 3.4, z], [0.5, 0.3, z]] as const),
+    ];
+    for (const vehicle of VEHICLES) {
+      const car = parked(vehicle);
+      const wrong: string[] = [];
+      let hits = 0;
+      for (const [a, b] of PROBES) {
+        const [from, to] = [inWorld(car, a[0], a[1], a[2]), inWorld(car, b[0], b[1], b[2])];
+        const length = from.distanceTo(to);
+        const way = to.clone().sub(from).normalize();
+        const drawn = shot(from, to);
+        const clear = rig.engine["ragdolls"].sightClear(from.x, from.y, from.z, way.x, way.y, way.z, length, BALL);
+        const solid = clear < length ? clear + BALL : Infinity;
+        if (drawn < Infinity) hits++;
+        if (drawn !== solid && !(Math.abs(drawn - solid) < 0.1)) wrong.push(`from ${a.join()}: drawn at ${drawn.toFixed(2)}, solid at ${solid.toFixed(2)}`);
+      }
+      expect(hits, `control: the ${vehicle.name} is met`).toBeGreaterThan(1);
+      expect(wrong.join("; "), vehicle.name).toBe("");
+    }
+  });
+
+  it("when he walks at each vehicle's side for three seconds, and somebody is thrown at it, then neither is ever inside what is drawn", () => {
+    for (const vehicle of VEHICLES) {
+      const car = parked(vehicle);
+      const ragdolls = rig.engine["ragdolls"];
+      /** How deep (m) `at` is inside the car's side as drawn at its height, 0 for outside. */
+      const depth = (at: THREE.Vector3): number => {
+        const local = car.group.worldToLocal(at.clone());
+        const [from, to] = [inWorld(car, 3, local.y, local.z), inWorld(car, 0, local.y, local.z)];
+        const side = 3 - shot(from, to);
+        return local.z < -0.7 && local.z > -2.3 && Math.abs(local.x) < side ? side - Math.abs(local.x) : 0;
+      };
+      let deepest = 0;
+      const heading = Math.atan2(car.group.position.x - rig.torso().x, 0);
+      for (let step = 0; step < 30; step++) {
+        ragdolls.walker.heading = heading;
+        ragdolls.walker.command = 1.4;
+        ragdolls.walker.ask();
+        rig.run(0.1);
+        deepest = Math.max(deepest, depth(rig.torso()));
+      }
+      expect(deepest, `the ${vehicle.name}: walked into (m)`).toBeLessThan(0.05);
+      const from = inWorld(car, 2.6, 1.7, -1.5);
+      const slot = ragdolls.place(from, new THREE.Quaternion(), inWorld(car, 0, 1.7, -1.5).sub(from).normalize().multiplyScalar(6), new THREE.Vector3(), 30, -1, { cop: false, look: driverLook(1, 0) });
+      const torso = new THREE.Vector3();
+      let thrown = 0;
+      for (let step = 0; step < 60; step++) {
+        rig.run(1 / 30);
+        if (ragdolls.torso(slot, torso, null)) thrown = Math.max(thrown, depth(torso));
+      }
+      expect(thrown, `the ${vehicle.name}: thrown into (m)`).toBeLessThan(0.1);
     }
   });
 });
