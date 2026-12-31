@@ -4,7 +4,7 @@ import { activeGround, fellOffRim } from "../world/ground.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { BARRIER_HALF } from "../contact/sat.ts";
 import { CAR_BOX } from "./ragdoll-props.ts";
-import { DOLL_REACH, NEAR_HOLD, NEAR_MARGIN, PURSE_REACH } from "./ragdoll-cars.ts";
+import { DOLL_REACH, NEAR_HOLD, NEAR_MARGIN, PROP_BAND_HIGH, PURSE_REACH } from "./ragdoll-cars.ts";
 import type { RagCar } from "./ragdoll-car-view.ts";
 import { dollGroups, MAX_ACC, STEP, thrownGroups } from "./ragdoll-config.ts";
 import { CALM_FOR, type Doll, GROUND_ANGULAR, GROUND_LINEAR, give, isCalm, limit, lowestPoint, PARTS, SETTLE_AFTER, SETTLE_ANGULAR, SETTLE_LINEAR } from "./ragdoll-body.ts";
@@ -347,10 +347,14 @@ export abstract class RagdollStepper extends RagdollPool {
   protected near(i: number, car: RagCar, dt: number, frames = 1): number {
     const { boxes, reach: reaches, whole, on } = this.proxies;
     const p = car.group.position;
+    const hung = car.hungBody ?? null;
+    const reachOf = hung === null ? reaches[i]! : Math.max(reaches[i]!, hung.reach);
+    // How far (m) what stands on the car reaches over the box below.
+    const over = hung === null ? 0 : Math.max(0, hung.top - PROP_BAND_HIGH);
     // The props first, as before any dummy: a car that can touch a knocked prop this frame gets its whole proxy (`cull`).
-    const touched = this.props.touches(p, reaches[i]!, car.velocity.length(), dt * frames);
+    const touched = this.props.touches(p, reachOf, car.velocity.length(), dt * frames);
     if (frames === 1) whole[i] = touched ? 1 : 0;
-    if (touched || (frames > 1 && !this.boxes.asleep() && this.boxes.touches(p, reaches[i]! + car.velocity.length() * dt * frames))) return WANT_PARTS;
+    if (touched || (frames > 1 && !this.boxes.asleep() && this.boxes.touches(p, reachOf + car.velocity.length() * dt * frames))) return WANT_PARTS;
     const hold = on[i] ? NEAR_HOLD : 0;
     const frame = Math.min(dt, MAX_ACC) * frames;
     const speed = car.velocity.length();
@@ -364,17 +368,17 @@ export abstract class RagdollStepper extends RagdollPool {
       const r = DOLL_REACH + NEAR_MARGIN + hold + 2 * (speed + d.speed) * frame;
       _c.set(d.cur[0]! - p.x, d.cur[1]! - p.y, d.cur[2]! - p.z);
       if (!boxed) {
-        const reach = r + reaches[i]!;
+        const reach = r + reachOf;
         if (_c.lengthSq() < reach * reach) return 1;
         continue;
       }
       _c.applyQuaternion(_cq);
       const ex = Math.max(Math.abs(_c.x) - boxes[b + 2]!, 0);
-      const ey = Math.max(Math.abs(_c.y - boxes[b]!) - boxes[b + 3]!, 0);
+      const ey = Math.max(Math.abs(_c.y - boxes[b]! - over / 2) - boxes[b + 3]! - over / 2, 0);
       const ez = Math.max(Math.abs(_c.z - boxes[b + 1]!) - boxes[b + 4]!, 0);
       if (ex * ex + ey * ey + ez * ez < r * r) return 1;
     }
-    return this.purses !== null && this.purses.near(p, reaches[i]! + PURSE_REACH + NEAR_MARGIN + hold) ? 1 : 0;
+    return this.purses !== null && this.purses.near(p, reachOf + PURSE_REACH + NEAR_MARGIN + hold) ? 1 : 0;
   }
 
   /**
