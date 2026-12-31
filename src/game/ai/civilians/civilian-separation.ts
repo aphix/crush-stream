@@ -94,28 +94,19 @@ export class CrowdSeparation {
     const listedCount = this.list();
     this.buildPairs(listedCount);
     this.relax();
-    const reach = this.reachNow();
-    if (this.ease(reach)) {
-      this.relax();
-      // The pairs held back push each other on, as far as they like: the limit has the last word, so in a crowd two stand closer for a moment instead of one hopping half a meter.
-      this.ease(reach);
-    }
+    if (this.ease()) this.relax();
     this.remember();
-  }
-
-  /** How far (m) an offset may move since the last resolve; negative: no clock, or a gap in it, and no limit. */
-  private reachNow(): number {
-    const elapsed = this.now[0]! - this.then[0]!;
-    this.then[0] = this.now[0]!;
-    return elapsed >= 0 && elapsed <= OFFSET_SNAP_SECONDS ? OFFSET_SPEED * elapsed : -1;
   }
 
   /**
    * Each drawn offset moves at most `OFFSET_SPEED` times the crowd time since the last resolve from the offset last drawn (a newly present body, or a gap in the clock, takes its offset whole); true when one
    * was held back, so the pairs are relaxed again from there: a body keeps the side of a neighbour it had and gives way at a walk, instead of flipping to the other side in one frame.
    */
-  private ease(reach: number): boolean {
-    if (reach < 0) return false;
+  private ease(): boolean {
+    const elapsed = this.now[0]! - this.then[0]!;
+    this.then[0] = this.now[0]!;
+    if (!(elapsed >= 0 && elapsed <= OFFSET_SNAP_SECONDS)) return false;
+    const reach = OFFSET_SPEED * elapsed;
     const bodies = this.capacity + WALKER_CAPACITY;
     let held = false;
     for (let body = 0; body < bodies; body++) {

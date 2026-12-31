@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
 import { FRAME_SECONDS } from "../ai/civilians/civilian-crowd.test-util.ts";
+import { BODY_GAP } from "../ai/civilians/civilian-crowd-constants.ts";
 import { EVENT_KIND, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { hypot2 } from "../kernel/physics-core.js";
@@ -16,6 +17,7 @@ import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
 import { blankStrike, stood } from "../scenes/figure-strike.ts";
 import { CrowdGaze } from "../present/civilian-gaze.ts";
 import { MEDICS } from "./engine-openworld-medics.ts";
+import { EFFECT } from "../present/effect-synth.ts";
 
 const map = buildFixtureMap();
 
@@ -53,6 +55,44 @@ function directorWith(extra: Partial<OpenWorldPorts>): { director: OpenWorldDire
   director.frame(FRAME_SECONDS);
   return { director, arts };
 }
+
+/** What is heard of foot cop 2 while he acts `acts` one after the other, each from its first second to its last, with how far (s) into the act it was. */
+function copHeard(acts: readonly { activity: number; from?: number; seconds: number }[]): { kind: number; at: number; x: number }[] {
+  const heard: { kind: number; at: number; x: number }[] = [];
+  let at = 0;
+  const { director } = directorWith({ law: idleLawPorts(), sounds: { cityEffect: (kind, _strength, x) => void heard.push({ kind, at, x }), cityHit: () => {}, cityLanding: () => {} } });
+  const law = director["law"]!;
+  const poses = law["scene"].copPoses;
+  poses.shown.fill(0);
+  poses.shown[2] = 1;
+  poses.x[2] = 7;
+  for (const { activity, from = 0, seconds } of acts) {
+    poses.activity[2] = activity;
+    for (at = from; at < seconds; at += FRAME_SECONDS) {
+      poses.activityClock[2] = at;
+      law.frame(0, 0, director["sight"], FRAME_SECONDS);
+    }
+  }
+  return heard;
+}
+
+describe("given a foot cop who arrests somebody", () => {
+  it("when he puts the cuffs on and leads her off, then each cuff is heard as it closes, then his radio, all where he is", () => {
+    const heard = copHeard([{ activity: ACTIVITY.arresting, seconds: 1.5 }, { activity: ACTIVITY.escorting, seconds: 3 }]);
+    expect(heard.map(({ kind }) => kind).join(), "in this order").toBe([EFFECT.cuff, EFFECT.cuff, EFFECT.radio].join());
+    expect(heard[0]!.at, "the first wrist (s)").toBeCloseTo(0.6, 1);
+    expect(heard[1]!.at, "the second (s)").toBeCloseTo(1.05, 1);
+    expect(heard.every(({ x }) => x === 7), "at the cop").toBe(true);
+  });
+
+  it("when she gets away before the second cuff is on, then no more is heard, nor a radio", () => {
+    expect(copHeard([{ activity: ACTIVITY.arresting, seconds: 0.8 }, { activity: ACTIVITY.none, seconds: 1 }]).map(({ kind }) => kind).join()).toBe(`${EFFECT.cuff}`);
+  });
+
+  it("when a machine first hears of the arrest with the cuffs long on, then it hears none close", () => {
+    expect(copHeard([{ activity: ACTIVITY.arresting, from: 1.4, seconds: 1.5 }])).toHaveLength(0);
+  });
+});
 
 describe("given the open world's director", () => {
   it("when the engine gives traffic and law ports, then the police lease their patrol cars from the traffic, which was made before them", () => {
@@ -112,13 +152,11 @@ describe("given the open world's director", () => {
     }
     expect(civilian, "a civilian walks").toBeGreaterThanOrEqual(0);
     const cops = director["law"]!["scene"];
-    const { brainX, brainZ } = crowd.separation;
-    const aside = (): number => hypot2(crowd.poses.x[civilian]! - brainX[civilian]!, crowd.poses.z[civilian]! - brainZ[civilian]!);
-    const before = aside();
-    cops.foot.walkers.place(0, brainX[civilian]!, brainZ[civilian]!);
-    for (let frame = 0; frame < 10; frame++) director.step(FRAME_SECONDS);
-    expect(before, "control: she walked on her own spot").toBeLessThan(0.01);
-    expect(aside(), "ten frames later she is a walk's ten steps off it (0.23 m), or near").toBeGreaterThan(0.15);
+    cops.foot.walkers.place(0, crowd.separation.brainX[civilian]!, crowd.separation.brainZ[civilian]!);
+    director.step(FRAME_SECONDS);
+    director.step(FRAME_SECONDS);
+    const apart = hypot2(crowd.poses.x[civilian]! - cops.copPoses.x[0]!, crowd.poses.z[civilian]! - cops.copPoses.z[0]!);
+    expect(apart, "pushed apart toward a body's width").toBeGreaterThan(BODY_GAP * 0.75);
   });
 
   it("when the crowd runs down a suspect a cop holds, then the law lets her go at once and draws her in his hands no more, so a car on her spot does not run her down again every step", () => {
