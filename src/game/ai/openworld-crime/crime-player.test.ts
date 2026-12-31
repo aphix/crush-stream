@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FIGHT_PLAYER } from "../civilians/civilian-constants.ts";
 import { blowOf, HELD } from "../../world/openworld/held-items.ts";
+import { RUNG, WHY } from "./chase-ladder.ts";
 import { FOOT_HOLD_SPEED } from "./crime-constants.ts";
 import { harness, playerShoves, runFor, type HarnessOptions } from "./crime-fixture.test-util.ts";
 
@@ -20,7 +21,7 @@ function hasShoved(options: HarnessOptions & { speed?: number } = {}) {
   return run;
 }
 
-const strip = () => ({ cops: 0, hold: 0, left: 0 });
+const strip = (): { cops: number; hold: number; left: number; why?: number } => ({ cops: 0, hold: 0, left: 0 });
 
 describe("the player on foot is a subject of the law", () => {
   // Mike, 2026-12-30: cops ran at him for it, where a resident only gets a word.
@@ -131,6 +132,52 @@ describe("the player on foot is a subject of the law", () => {
     run.scene.setFoot(false, PLAYER_X, 0, 1, 0, 0);
     runFor(run, 0.5);
     expect(run.scene.footChaseOf(strip())).toBe(false);
+  });
+
+  it("when he lies on the ground or is thrown and touches somebody, then a cop who sees it leaves him alone; on his feet the same touch brings the cop", () => {
+    const run = harness([40, 0, 0]);
+    const touches = (lies: boolean): boolean => {
+      run.scene.setFoot(true, 50, 0, 1, 0, 2, 0, 0, { lies, strains: false, leaps: false, armed: false });
+      runFor(run, LAW_SETTLES_SECONDS);
+      run.scene.playerShoved(run.now);
+      return run.scene.footChaseOf(strip());
+    };
+    expect(touches(true), "lying").toBe(false);
+    expect(touches(false), "on his feet").toBe(true);
+  });
+
+  it("when the cops come for him, then the strip and the host's word say what for, the gravest thing he did, and it is known still once he is arrested", () => {
+    const run = hasShoved();
+    const why = (): number | undefined => {
+      const out = strip();
+      run.scene.footChaseOf(out);
+      return out.why;
+    };
+    expect(why(), "he shoved somebody").toBe(WHY.shoved);
+    run.scene.playerFought(run.now, 0, WHY.fired);
+    expect(why(), "then he fired a gun").toBe(WHY.fired);
+    run.scene.playerFought(run.now, 0, WHY.downed);
+    expect(why(), "then he knocked somebody down: the shot is the graver").toBe(WHY.fired);
+    runFor(run, 30);
+    expect(run.footBusts, "control: arrested").toHaveLength(1);
+    expect(run.scene.foot.ladder.why[RUNG.player], "arrested for").toBe(WHY.fired);
+    expect(run.chaseSteps.at(-2)?.why, "the host's last word while they were after him").toBe(WHY.fired);
+  });
+
+  it("when a cop who comes for him for a shove sees him hit somebody, or he takes a car, then he is wanted for that; once he is arrested nothing is added", () => {
+    const why = (run: ReturnType<typeof hasShoved>): number => run.scene.foot.ladder.why[RUNG.player]!;
+    const hits = hasShoved();
+    expect(why(hits), "control: for the shove").toBe(WHY.shoved);
+    hits.scene.playerStruck(hits.now);
+    expect(why(hits), "he hit somebody").toBe(WHY.struck);
+    const steals = hasShoved();
+    steals.scene.carTaken(0, steals.now, 0);
+    expect(why(steals), "he took a car").toBe(WHY.stole);
+    const held = hasShoved();
+    for (let waited = 0; waited < 30 && held.footBusts.length === 0; waited += 0.5) runFor(held, 0.5);
+    expect(held.scene.foot.players[0]!.isArrested, "control: arrested").toBe(true);
+    held.scene.playerStruck(held.now);
+    expect(why(held), "arrested for the shove").toBe(WHY.shoved);
   });
 
   it("shoving someone a cop sees brings the cops; a shove no cop sees brings none", () => {

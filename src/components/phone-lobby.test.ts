@@ -45,7 +45,7 @@ const clusterFades = (markup: string): boolean => /<div class="([^"]*)">(?:(?!<d
 
 describe("given a phone whose player drives round his room's lobby, where there is no race to pause", () => {
   let server: ViteDevServer;
-  let hud: (phase: "racing" | null, inRoom: boolean) => string;
+  let hud: (phase: "racing" | null, openworld?: boolean) => string;
 
   beforeAll(async () => {
     const matchMedia = (query: string) => ({ matches: query === "(pointer: coarse)", addEventListener: () => {}, removeEventListener: () => {} });
@@ -57,8 +57,8 @@ describe("given a phone whose player drives round his room's lobby, where there 
       server: { middlewareMode: true, hmr: false, watch: null }, resolve: { alias: { "@": `${ROOT}src` } }, optimizeDeps: { noDiscovery: true },
     });
     const { Hud } = (await server.ssrLoadModule("/src/components/hud.tsx")) as { Hud: FunctionComponent<Record<string, unknown>> };
-    hud = (phase, inRoom) => {
-      const state = { ...INITIAL_HUD, seat: "drive", inRoom, race: course(phase) };
+    hud = (phase, openworld = false) => {
+      const state = { ...INITIAL_HUD, seat: "drive", inRoom: true, openworld, race: course(phase) };
       const store = { subscribe: () => () => {}, get: () => state };
       return renderToStaticMarkup(createElement(Hud, { store, engine: { current: { net: { status: () => ROOM } } }, onlineShown: true }));
     };
@@ -69,15 +69,21 @@ describe("given a phone whose player drives round his room's lobby, where there 
   });
 
   it("when he looks for the room, then its chip and the Menu button are on the screen: Go, the code and Leave are behind the chip", () => {
-    const markup = hud(null, true);
+    const markup = hud(null);
     expect(isShown(markup, "Online session details"), "the room's chip").toBe(true);
     expect(isShown(markup, "Menu"), "Menu").toBe(true);
     expect(isShown(markup, "Reset crash"), "Reset, whose place the chip needs").toBe(false);
     expect(clusterFades(markup), "it fades as he drives on").toBe(false);
   });
 
+  it("when the room is of the open world, then the chip is there and so are Reset, the only one to a finger there, Pause and Settings", () => {
+    const markup = hud(null, true);
+    for (const label of ["Online session details", "Menu", "Reset crash", "Settings"]) expect(isShown(markup, label), label).toBe(true);
+    expect(isShown(markup, "Pause") ?? isShown(markup, "Play"), "Pause").toBe(true);
+  });
+
   it("when the race is on, then the chip is off the road again: Pause has it", () => {
-    expect(isShown(hud("racing", true), "Online session details")).toBe(false);
-    expect(clusterFades(hud("racing", true)), "control: the cluster fades in a race").toBe(true);
+    expect(isShown(hud("racing"), "Online session details")).toBe(false);
+    expect(clusterFades(hud("racing")), "control: the cluster fades in a race").toBe(true);
   });
 });

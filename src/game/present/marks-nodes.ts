@@ -6,7 +6,7 @@ import type { SnowTracks } from "../vehicle/snow-relief-nodes.ts";
 import { carLookOf } from "../vehicle/car-look-stack.ts";
 import { STREET } from "../vehicle/street-node.ts";
 import { puddleNodes } from "./puddle-nodes.ts";
-import { KIND, PAW, PLAIN, SCRAPE, SHOE, SNOW_MAP_UNIFORMS, SNOW_ON_ATTRIBUTE, SNOW_SIZE_ATTRIBUTE, SNOW_STAMP_PORT, TOUCH_TEXELS, TREAD } from "./snow-tracks.ts";
+import { KIND, PAW, PLAIN, SCRAPE, SHOE, SNOW_EDGE, SNOW_MAP_UNIFORMS, SNOW_ON_ATTRIBUTE, SNOW_SIZE_ATTRIBUTE, SNOW_STAMP_PORT, TOUCH_TEXELS, TREAD } from "./snow-tracks.ts";
 import { MARK_FADE_PORT, MARK_INK_ATTRIBUTE, MARK_MAP_NODE_PATCH, MARK_STAMP_PORT, MARK_WIPE_PORT, markMapUniforms, SNOW_TRACKS_NODE_PATCH } from "./engine-marks.ts";
 
 /**
@@ -43,14 +43,21 @@ function markReader(): { marks: () => Node<"vec4">; tracks: SnowTracks } {
   const marks = () => map.sample(positionWorld.xz.mul(rect.zw)).mul(within(positionWorld.xz.sub(rect.xy).mul(rect.zw)));
   // A window of no size: there is no fine map.
   const inFine = (at: Node<"vec2">) => within(at.sub(fineRect.xy).mul(fineRect.zw)).mul(step(1e-6, fineRect.z));
+  /** How far the fine map is to be gone by at a point: not at all at its window's edge, wholly `SNOW_EDGE` inside it. */
+  const known = (at: Node<"vec2">) => {
+    const from = at.sub(fineRect.xy).mul(fineRect.zw).toVar();
+    const off = min(from, vec2(1).sub(from)).toVar();
+    return smoothstep(0, max(1e-6, fineRect.z.mul(SNOW_EDGE)), min(off.x, off.y));
+  };
   return {
     marks,
     tracks: {
       trodden: () => marks().a,
       tread: (at, dx, dy) => {
-        const fine = fineMap.sample(at.mul(fineRect.zw)).grad(dx.mul(fineRect.zw), dy.mul(fineRect.zw)).mul(inFine(at)).toVar();
-        const coarse = map.sample(at.mul(rect.zw)).grad(dx.mul(rect.zw), dy.mul(rect.zw)).a.mul(within(at.sub(rect.xy).mul(rect.zw)));
-        return vec2(max(fine.x, coarse.mul(float(1).sub(fine.z))), fine.y);
+        const fine = fineMap.sample(at.mul(fineRect.zw)).grad(dx.mul(fineRect.zw), dy.mul(fineRect.zw)).toVar();
+        const coarse = map.sample(at.mul(rect.zw)).grad(dx.mul(rect.zw), dy.mul(rect.zw)).a.mul(within(at.sub(rect.xy).mul(rect.zw))).toVar();
+        const share = known(at).toVar();
+        return vec2(mix(coarse, max(fine.x, coarse.mul(float(1).sub(fine.z))), share), fine.y.mul(share));
       },
       touched: (at) => fineMap.sample(at.mul(fineRect.zw)).grad(vec2(texel.mul(TOUCH_TEXELS).mul(fineRect.z), 0), vec2(0, texel.mul(TOUCH_TEXELS).mul(fineRect.w))).z.mul(inFine(at)).greaterThan(0),
       texel,
@@ -199,12 +206,12 @@ function shoeAt(on: Node<"vec2">): Node<"vec2"> {
 /** The fine window's stamp: a tyre's strip or a print, its x z in the position's x and z, where on it a corner is, what it is and its size. */
 function snowStampMaterial(source: THREE.ShaderMaterial): NodeMaterial {
   const on = varying(attribute(SNOW_ON_ATTRIBUTE, "vec3"));
-  const size = varying(attribute(SNOW_SIZE_ATTRIBUTE, "vec3"));
+  const size = varying(attribute(SNOW_SIZE_ATTRIBUTE, "vec4"));
   const past = (kind: number) => on.z.greaterThan(kind + 0.5);
   const plain = () => plainAt(on.xy, size.xy, step(KIND.box + 0.5, on.z));
   const ground = varying(positionGeometry.xz);
   const patterned = () => select(past(KIND.shoe), pawAt(on.xy), select(past(KIND.tread), shoeAt(on.xy), treadAt(on.xy, on.z)));
-  return intoWindow(source, positionGeometry.xz, () => vec4(select(past(KIND.round), scrapeAt(on.xy, size.xy, ground), select(past(KIND.paw), plain(), patterned())).mul(size.z), 1, 0));
+  return intoWindow(source, positionGeometry.xz, () => vec4(select(past(KIND.round), scrapeAt(on.xy, size.xy, ground), select(past(KIND.paw), plain(), patterned())).mul(size.z).sub(size.w).max(0), 1, 0));
 }
 
 /** A triangle over the whole map (`position` is already in clip space) that draws `amount`: the fade's step, or a wipe's all of it. */

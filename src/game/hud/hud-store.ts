@@ -222,6 +222,8 @@ export type CrashHudState = {
   phase: CrashPhase;
   timeScale: number;
   userTimeScale: number | null;
+  /** What the time setting comes to when that is not what it says: the speed really reached, or why it does not hold here. */
+  timeNote: string | null;
   elapsed: number;
   speedA: number;
   speedB: number;
@@ -353,7 +355,7 @@ export const KNOB_RANGES = {
   material: { min: 0, max: 2 },
   contour: { min: 0, max: 2 },
   candy: { min: 0, max: 2 },
-  timeScale: { min: 0.02, max: 2 },
+  timeScale: { min: 0.02, max: 10 },
   musicVolume: { min: 0, max: 1 },
   engineVolume: { min: 0, max: 1 },
   tyreVolume: { min: 0, max: 1 },
@@ -431,6 +433,7 @@ export const INITIAL_HUD: CrashHudState = {
   phase: "approach",
   timeScale: 1,
   userTimeScale: null,
+  timeNote: null,
   elapsed: 0,
   speedA: 0,
   speedB: 0,

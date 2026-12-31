@@ -366,7 +366,9 @@ function PhoneHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
   // The race focus view's idea, for a Mini game: from the run-up through the flight to the score the HUD is the Menu and Reset buttons, the card's reading and the driving controls; the rest comes back once it is scored.
   const minimal = isMinigameRun(state);
   // A room's lobby is a street he drives in, with no race to pause yet: its way to Go, the code and Leave is the room's chip, beside the Menu button alone.
-  const inLobby = state.inRoom && race !== null && race.phase === null && race.menu === null;
+  const isBetweenRaces = state.inRoom && race !== null && race.phase === null && race.menu === null;
+  // The open world never has a race on, and is no lobby: his chip stands there beside all his buttons.
+  const inLobby = isBetweenRaces && !state.openworld;
   const isBare = minimal || inLobby;
   // The Online chip shows (and, upright, wraps onto the cluster's second row) only between runs with nobody driven.
   const onlineRow = onlineShown && race === null && !driving && !minimal && state.seat === "global";
@@ -389,7 +391,7 @@ function PhoneHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
         </Button>
         {/* Not while driving, but in a lobby: the pill is a thing to tap between runs. */}
         {onlineShown && race?.reel == null ? (
-          <div className={cn(!inLobby && (driving || minimal) && "hidden", !inLobby && state.seat !== "global" && "portrait:hidden")}>
+          <div className={cn(!isBetweenRaces && (driving || minimal) && "hidden", !isBetweenRaces && state.seat !== "global" && "portrait:hidden")}>
             <OnlineEntry engine={engine} state={state} />
           </div>
         ) : null}

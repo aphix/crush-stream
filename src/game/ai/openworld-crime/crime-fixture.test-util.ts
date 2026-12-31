@@ -299,7 +299,7 @@ export type Harness = {
   signals: FixtureSignals;
   playerBusts: number[];
   /** The host's word of how far the police go after a player (actor, step, crowd second). */
-  chaseSteps: { actor: number; step: number; seconds: number }[];
+  chaseSteps: { actor: number; step: number; seconds: number; why: number }[];
   /** The residents who came out of the cars they drove, by themselves or pulled out. */
   driversOut: { resident: number; pulled: boolean }[];
   street: FakeStreet | null;
@@ -350,7 +350,7 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
   const placed: CarPlacing[] = [];
   const signals = new FixtureSignals();
   const playerBusts: number[] = [];
-  const chaseSteps: { actor: number; step: number; seconds: number }[] = [];
+  const chaseSteps: { actor: number; step: number; seconds: number; why: number }[] = [];
   const driversOut: { resident: number; pulled: boolean }[] = [];
   const street = options.withCars ? new FakeStreet() : null;
   const ports: CrimePorts = {
@@ -398,7 +398,7 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
     footFelled: (actor, vx, _vy, vz) => void felled.push({ actor, vx, vz }),
     footGripped: (actor, cop, seconds) => void grips.push({ actor, cop, seconds }),
     footArrested: (actor, cop, seconds) => void arrested.push({ actor, cop, seconds }),
-    chaseStep: (actor, step, seconds) => void chaseSteps.push({ actor, step, seconds }),
+    chaseStep: (actor, step, seconds, why) => void chaseSteps.push({ actor, step, seconds, why }),
     driverActor: (car) => (street !== null && street.residents[car] === -1 && !street.leased.has(car) && !street.left.has(car) ? 0 : -1),
     carOfActor: (actor) => (street === null || actor !== 0 ? -1 : street.residents.findIndex((resident, car) => resident === -1 && !street.leased.has(car) && !street.left.has(car))),
     driverDoor: (car, out) => {

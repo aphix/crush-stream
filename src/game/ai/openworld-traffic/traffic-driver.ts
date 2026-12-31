@@ -126,6 +126,9 @@ export class TrafficDriver {
   /** Per car: the way it rolls while it straightens up in its space (1 ahead, -1 back, 0: it does not), and how long (s) it has been at it. */
   private readonly stroke = new Int8Array(MAX_CARS);
   private readonly shuffled = new Float64Array(MAX_CARS);
+  /** Per car: where on its route (arc, m) it is to halt in its lane until it has a new one, Infinity for nowhere; and 1 once it has. */
+  readonly haltAt = new Float64Array(MAX_CARS).fill(Infinity);
+  private readonly halted = new Uint8Array(MAX_CARS);
   /** Per car: how fast (m/s) it may go with another on its hook, which a fast bend would throw; 0 with none. */
   readonly hauls = new Float64Array(MAX_CARS);
   /** Per car: the one on its hook, -1 for none: it comes behind, and in a tight bend it was taken for a car ahead and waited for. */
@@ -151,6 +154,11 @@ export class TrafficDriver {
     this.order = new CrossingOrder(network, this.arc);
   }
 
+  /** Whether car `id` stands where it was to halt. */
+  isHalted(id: number): boolean {
+    return this.halted[id] === 1;
+  }
+
   /** Car `id` sets off or was put somewhere new: it has no history. */
   forget(id: number): void {
     this.newRoute(id);
@@ -170,6 +178,8 @@ export class TrafficDriver {
     this.stopLatched[id] = -1;
     this.stoodAt[id] = -1;
     this.arc[id] = 0;
+    this.haltAt[id] = Infinity;
+    this.halted[id] = 0;
     this.stroke[id] = 0;
     this.shuffled[id] = 0;
     this.pedals.forget(id);
@@ -294,6 +304,13 @@ export class TrafficDriver {
     this.arc[id] = arc;
     const speed = hypot2(self.vx, self.vz);
     const along = self.vx * detSin(self.yaw) + self.vz * detCos(self.yaw);
+    // Halted, it is on no trip meanwhile: the others go round it as round any car that stands (`StandingPass`).
+    if (this.halted[id] === 1 || (arc > this.haltAt[id]! - ARRIVED_DISTANCE && speed < ARRIVED_SPEED && !this.pass.passes(id))) {
+      this.halted[id] = 1;
+      out.brake = 1;
+      this.pedals.follow(id, out);
+      return out;
+    }
     // From here on it may count as arrived: one still turned begins to straighten up while it rolls in.
     if (chaser === null && (this.stroke[id] !== 0 || route.length - arc < ARRIVED_DISTANCE) && this.straighten(self, route, cls, along, dt, out)) {
       this.pedals.follow(id, out);
@@ -329,7 +346,7 @@ export class TrafficDriver {
       this.back.tend(self, this.lead, this.person, others, seconds, urgent);
       if (!urgent) this.horns.tend(id, speed, this.lead?.id ?? -1, this.person, this.stopLatched[id] !== -1, this.back.temper[id]!, seconds);
     }
-    target = Math.min(target, Math.sqrt(2 * STOP_BRAKE * this.ease * Math.max(0, route.length - arc)));
+    target = Math.min(target, Math.sqrt(2 * STOP_BRAKE * this.ease * Math.max(0, (this.pass.passes(id) ? route.length : Math.min(route.length, this.haltAt[id]!)) - arc)));
     const stop = target < HELD_TARGET;
     if (this.pedals.latch(id, stop ? Infinity : along - target, BRAKE_ON, BRAKE_OFF)) out.brake = stop ? 1 : clamp((along - target + BRAKE_OFF) / BRAKE_SPAN, 0, 1);
     else out.throttle = clamp(target / DRIVE.maxFwd + (target - along) * 0.15, 0, 1);

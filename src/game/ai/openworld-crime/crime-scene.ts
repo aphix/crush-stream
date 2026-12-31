@@ -12,7 +12,7 @@ import { ACTIVITY } from "../civilians/civilian-activity.ts";
 import { CAR_DOOR, carDoorOpenness, type DoorSpot } from "../civilians/civilian-car-door.ts";
 import type { CrowdPoses } from "../civilians/crowd-poses.ts";
 import type { Obstacles } from "../obstacles.ts";
-import { CHASE_STEP, DEED, RUNG } from "./chase-ladder.ts";
+import { CHASE_STEP, DEED, RUNG, WHY } from "./chase-ladder.ts";
 import { ChasePack, type MakeHunters } from "./chase-pack.ts";
 import { Chases } from "./chases.ts";
 import { fillCopPoses, liftHeard, newCopPoses, overlaySuspects } from "./crime-poses.ts";
@@ -51,7 +51,7 @@ export interface CrimePorts extends LawPorts {
 const DOES_NOTHING: FootDoes = { lies: false, strains: false, leaps: false, armed: false };
 
 /** The pursuit strip's numbers: the cops and cars after him, the bust hold run so far, the step the chase is on (`CHASE_STEP`) and the seconds he must stay out of sight for it to come down one. */
-type ChaseReading = { cops: number; hold: number; left: number; step?: number; hide?: number };
+type ChaseReading = { cops: number; hold: number; left: number; step?: number; hide?: number; why?: number };
 /** Cops a guest's strip counts on each step: his machine has no patrol cars to count. */
 const COPS_HEARD = [0, 1, 2, 2, PATROL_SLOTS] as const;
 
@@ -235,9 +235,9 @@ export class CrimeScene {
     this.footChaseCop[actor] = cop;
   }
 
-  /** The host's word that the chase of player `actor` is on step `step`, heard by a peer. */
-  hearChaseStep(actor: number, step: number): void {
-    if (actor >= 0 && actor < PLAYER_ACTORS) this.law.ladder.hear(RUNG.player + actor, step);
+  /** The host's word that the chase of player `actor` is on step `step`, and what for, heard by a peer. */
+  hearChaseStep(actor: number, step: number, why: number): void {
+    if (actor >= 0 && actor < PLAYER_ACTORS) this.law.ladder.hear(RUNG.player + actor, step, why);
   }
 
   /** The host's word that cop `cop` has player `actor` in custody at crowd second `seconds`, heard by a peer: applied once, when this peer's clock reaches it. */
@@ -352,7 +352,7 @@ export class CrimeScene {
       nearest = cop;
     }
     if (nearest < 0) return false;
-    this.law.players[actor]?.fightKnown(seconds);
+    this.law.players[actor]?.fightKnown(seconds, WHY.cop);
     this.copBlows[nearest]! += blow.weight;
     if (this.copBlows[nearest]! >= COP_KO_BLOWS) {
       this.copBlows[nearest] = 0;
@@ -361,9 +361,9 @@ export class CrimeScene {
     return true;
   }
 
-  /** The player on foot started a fight at crowd second `seconds`: the law knows at once. */
-  playerFought(seconds: number, actor = this.ports.self()): void {
-    this.law.players[actor]?.fightKnown(seconds);
+  /** The player on foot knocked somebody down at crowd second `seconds`, or did `why`: the law knows at once. */
+  playerFought(seconds: number, actor = this.ports.self(), why: number = WHY.downed): void {
+    this.law.players[actor]?.fightKnown(seconds, why);
   }
 
   /** The shown foot cop whose chest the ray passes within `radius` m, nearer than `reach` (`chestMet`). */
@@ -383,7 +383,7 @@ export class CrimeScene {
     const poses = this.copPoses;
     if (!this.authority || poses.shown[cop] === 0) return false;
     this.downCop(cop, stood(-1, cop, poses.x[cop]!, this.copGround(cop), poses.z[cop]!, detSin(poses.yaw[cop]!), detCos(poses.yaw[cop]!), blankStrike()), seconds);
-    this.law.players[actor]?.fightKnown(seconds);
+    this.law.players[actor]?.fightKnown(seconds, WHY.cop);
     return true;
   }
 
@@ -423,14 +423,14 @@ export class CrimeScene {
     if (this.patrol === null) return false;
     if (this.ports.graced?.(this.ports.driverActor(carIndex)) === true) return false;
     if (!this.law.copSees(x, z, RED_LIGHT_SIGHT) && !this.patrol.sees(x, z, RED_LIGHT_SIGHT, this.ports.lineOfSight)) return false;
-    return this.chases.wantDriver(carIndex, x, z, CHASE_STEP.alone, this.law.seconds);
+    return this.chases.wantDriver(carIndex, x, z, CHASE_STEP.alone, WHY.redLight, this.law.seconds);
   }
 
   /** Car `carIndex` ran a civilian down at (x, z): the third in a minute sends patrol cars after it, whoever saw it; each one during a chase makes it worse. True when one was sent. The host's call only. */
   noteKnock(carIndex: number, x: number, z: number): boolean {
     if (this.patrol === null || !this.authority || carIndex < 0 || carIndex >= HEAT_CARS) return false;
     const now = this.law.seconds;
-    this.chases.noteDeed(carIndex, DEED.hurt);
+    this.chases.noteDeed(carIndex, DEED.hurt, WHY.ranOver);
     if (now - this.heatSince[carIndex]! > HEAT_SECONDS || this.heatKnocks[carIndex] === 0) {
       this.heatSince[carIndex] = now;
       this.heatKnocks[carIndex] = 0;
@@ -438,7 +438,7 @@ export class CrimeScene {
     this.heatKnocks[carIndex]! += 1;
     if (this.heatKnocks[carIndex]! < HEAT_KNOCKS) return false;
     this.heatKnocks[carIndex] = 0;
-    return this.chases.wantDriver(carIndex, x, z, CHASE_STEP.backup, now);
+    return this.chases.wantDriver(carIndex, x, z, CHASE_STEP.backup, WHY.ranOver, now);
   }
 
   /** Player `actor` (a car index; default this machine's own player) on foot, from the engine: where he stands, which way he faces, how fast he moves his feet's height (m) and what he does. Only the host judges him; every peer's copy follows the host's events. */

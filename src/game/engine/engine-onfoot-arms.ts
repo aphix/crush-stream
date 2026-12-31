@@ -70,6 +70,10 @@ export class OnFootArms {
   private scrollPx = 0;
   private readonly host: ArmsHost;
   private firing = false;
+
+  get isFiring(): boolean {
+    return this.firing;
+  }
   private tookCapture = false;
   private cooldown = 0;
   private landIn = -1;

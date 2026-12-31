@@ -16,7 +16,9 @@ import { ShotWheels, WHEEL } from "./shot-wheel.ts";
 import { TrafficDriver } from "./traffic-driver.ts";
 import { residentBody, residentColour } from "./traffic-look.ts";
 import { carBehind, CARLESS, heldByHuman, spotBlocked, spotUnseen, STANDING, type TrafficCar, type TrafficContext, type TrafficPorts } from "./traffic-ports.ts";
-import { RoutePlanner, TripRoute } from "./trip-route.ts";
+import { haltOnRoute, RoutePlanner, TripRoute } from "./trip-route.ts";
+
+const _halt = { arc: 0, gap: 0 };
 
 /** A car taking a trip other than the ambient traffic's: its own driver may replace traffic's. */
 type CarDriver = (self: AiCar, cars: readonly AiCar[], dt: number) => DriveInput;
@@ -711,6 +713,31 @@ export class MoverFleet {
     return true;
   }
 
+  /** How near (m) to (x, z) the way from space `from` to space `to` has a car halt in its lane, `doors` m of it behind its middle; Infinity for no way. */
+  haltOnWay(from: number, to: number, x: number, z: number, doors: number): number {
+    if (!this.planner.plan(this.spareRoute, from, to)) return Infinity;
+    haltOnRoute(this.spareRoute, this.context.network, x, z, doors, 0, _halt);
+    return _halt.gap;
+  }
+
+  /** Leased car `handle` is to halt in its lane on its way, its doors `doors` m behind its middle beside (x, z), if that is nearer there than `within` m; a new way asks for it anew. */
+  haltBeside(handle: DrivenCar, x: number, z: number, doors: number, within: number): void {
+    const slot = handle.index - this.first;
+    const { haltAt } = this.driver;
+    if (this.state[slot] !== MOVER.driving || haltAt[handle.index] !== Infinity) return;
+    const route = this.routes[slot]!;
+    haltOnRoute(route, this.context.network, x, z, doors, route.length - this.driver.remaining(handle.index, route), _halt);
+    if (_halt.gap < within) haltAt[handle.index] = _halt.arc;
+  }
+
+  /** Whether `handle` stands in its lane at (x, z) as it was told to (`haltBeside`). Held up within `near` m of there, by whoever lies in the road before it perhaps, it halts where it is. */
+  isBeside(handle: DrivenCar, x: number, z: number, near: number): boolean {
+    const { driver } = this;
+    const self = this.context.snaps[handle.index]!;
+    if (driver.haltAt[handle.index] !== Infinity && hypot2(self.x - x, self.z - z) < near && hypot2(self.vx, self.vz) < STANDING_SPEED) driver.haltAt[handle.index] = 0;
+    return driver.isHalted(handle.index);
+  }
+
   /** The owner is done with the car: it goes on as ambient traffic from where it is; a patrol car, an ambulance or a service car is put away, or drives off first where somebody could see it go; not `atOnce`, as when the clock was moved by hand. */
   despawn(handle: DrivenCar, atOnce = false): void {
     const slot = handle.index - this.first;
@@ -930,6 +957,8 @@ export class MoverFleet {
       return;
     }
     if (this.tendGetaway(slot)) return;
+    // Shoved across the street as it stood, it needs a new way, which ends the halt.
+    if (this.driver.isHalted(id) && !this.driver.back.wantsWay(id)) return;
     // First, also for one that flees or is chased: it stands on its brake until it has a new way.
     if (this.driver.back.wantsWay(id)) this.goAnotherWay(slot);
     else if (this.wheels.mode[slot] === WHEEL.flee) {

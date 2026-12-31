@@ -3,6 +3,7 @@ import { FIGURE_KG } from "../../scenes/figure-strike.ts";
 import { STATURE_OF_AGE } from "./civilian-ages.ts";
 import { SPECIES } from "./civilian-constants.ts";
 import { CHEST_HEIGHT, LOOK } from "./civilian-crowd-constants.ts";
+import { NO_BALL } from "./society-catch.ts";
 
 /** The drawn crowd, one entry per civilian, owned by the crowd and read by its drawing; `stride` is the walk phase (rad), `shown` 0 hides one. */
 export type CrowdPoses = {
@@ -44,6 +45,8 @@ export type CrowdPoses = {
   use: Float32Array;
   /** How much of the food in her hand or on her plate is left: 1 whole, 0 eaten up. */
   left: Float32Array;
+  /** The ball she plays catch with (`ActivityReading.ball`): 0 in her hand, up to 1 on its way to her partner's, -1 for none. */
+  ball: Float32Array;
   /** The table before her: how far ahead of her seat her plate's place is (m; 0: no table) and its top (world y); 1 for a plate there, and the drink that stands by it (`HELD`). */
   tableAhead: Float32Array;
   tableTop: Float32Array;
@@ -123,6 +126,7 @@ export function createCrowdPoses(residents: number, dogs = 0): CrowdPoses {
     activityLeft: new Float32Array(capacity).fill(ACTIVITY_OPEN_ENDED),
     partner: new Int32Array(capacity).fill(-1),
     left: new Float32Array(capacity).fill(1),
+    ball: new Float32Array(capacity).fill(NO_BALL),
     tableAhead: new Float32Array(capacity),
     tableTop: new Float32Array(capacity),
     plate: new Uint8Array(capacity),

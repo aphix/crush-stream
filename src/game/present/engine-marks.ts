@@ -4,8 +4,8 @@ import { C_GRIP, C_H, C_OWNER, C_PY, C_SURF, HIT_SIZE, pointContact, PQ_MOUNT, P
 import { SURFACE_IDS, type SurfaceId } from "../world/catalog.ts";
 import { activeGround } from "../world/ground.ts";
 import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
-import { BASE_SLOTS, SLOTS } from "./ragdoll-config.ts";
-import { FOOTPRINT, FP, KIND, LEAST_HALF, MARK_TEXEL, SHOE, SNOW_MAP_UNIFORMS, SNOW_TREAD_GLSL, SnowTracks, TREAD } from "./snow-tracks.ts";
+import { SLOTS } from "./ragdoll-config.ts";
+import { FINE_QUADS, FOOTPRINT, FP, KIND, LEAST_HALF, MARK_TEXEL, SHOE, SNOW_MAP_UNIFORMS, SNOW_TREAD_GLSL, SnowTracks, TREAD } from "./snow-tracks.ts";
 import { SnowPress } from "./snow-press.ts";
 import { SnowScrapes } from "./snow-scrapes.ts";
 import { SnowWrecks } from "./snow-wrecks.ts";
@@ -201,17 +201,15 @@ const FADES_TO_EMPTY = 255;
 const TRACKS_KEEP = 4;
 /** The stamps go into the map in one draw on this frame counted from one that ran a sim step: each draw rebuilds the map's mips, and a screen faster than the sim must not ask for more of them. */
 const DRAW_EVERY_FRAMES = 2;
-/** The snow's fine window is round the point this far (m) from the eye toward what it watches, or round that where it is nearer: the ground before the lens keeps its shape however far off the car is. Under half the smaller window (`SNOW_WINDOWS`). */
-const FINE_AHEAD = 9;
 /** In snow something always presses it: half as often. */
 const SNOW_DRAW_EVERY_FRAMES = 4;
 /** Frames of every wheel's stamp the buffers hold: a 240 Hz screen can wait two frames for a step and draws on the one after it, with one to spare. */
 const HELD_FRAMES = 4;
 /** The window moves in steps of this fraction of its size (a whole number of texels), wiping the band each step enters. */
 const WINDOW_STEPS = 16;
-/** Where both windows began before this `flush`: slots, since a double that crosses a call is boxed. */
-const WAS = new Float64Array(4);
-const WAS_AT = { x: 0, z: 1, fineX: 2, fineZ: 3 } as const;
+/** Where the window began before this `flush` (x, z): slots, since a double that crosses a call is boxed. */
+const WAS = new Float64Array(2);
+const WAS_AT = { x: 0, z: 1 } as const;
 /** A phone's map stops at this edge (texels): 4 MiB, not 16 plus mips, blurrier marks, and an Auto tier flip never resizes it. */
 const PHONE_MAP_SIZE = 1024;
 
@@ -313,10 +311,6 @@ export class SkidMarks {
   /** The prams' wheels (`LifeArt`). */
   readonly prams = new SnowPress(0, this);
   private snowed = false;
-  /** The player is on his own feet, there: the fine window is round him, wherever his car stands. */
-  private afoot = false;
-  private footX = 0;
-  private footZ = 0;
   /** What a fade takes of each channel. */
   private readonly uFade = { value: new THREE.Vector4(FADE_STEP, FADE_STEP, FADE_STEP, FADE_STEP) };
   private fades = 0;
@@ -407,7 +401,7 @@ export class SkidMarks {
       ),
     );
     this.fade.frustumCulled = false;
-    this.fine = new SnowTracks(slots, this.cap, additive);
+    this.fine = new SnowTracks(slots, FINE_QUADS, additive);
     this.scene.add(this.stamp, this.fade, this.fine.stamp);
   }
 
@@ -437,6 +431,7 @@ export class SkidMarks {
   /** Wipe every mark (scene reset) and forget wheel history so nothing stamps across the teleport. */
   clear(): void {
     this.wipeMap();
+    this.fine.forget();
     this.wipeWheels();
   }
 
@@ -665,14 +660,7 @@ export class SkidMarks {
   walk(walkers: readonly TreadingWalker[], dummies: Pick<LyingDummies, "isPosed">): void {
     if (!this.on || MATERIAL_SNOW.value === 0) {
       this.stepsSeen.fill(-1);
-      this.afoot = false;
       return;
-    }
-    const own = walkers[BASE_SLOTS - 1];
-    this.afoot = own?.active === true;
-    if (own !== undefined && this.afoot) {
-      this.footX = own.gait.plant[0]!;
-      this.footZ = own.gait.plant[2]!;
     }
     const seen = this.stepsSeen;
     for (let foot = 0, feet = Math.min(walkers.length * 2, seen.length); foot < feet; foot++) {
@@ -706,14 +694,15 @@ export class SkidMarks {
   setBounds(minX: number, minZ: number, maxX: number, maxZ: number): void {
     this.course.set(minX, minZ, Math.max(1e-3, maxX - minX), Math.max(1e-3, maxZ - minZ));
     this.needsClear = true;
+    this.fine.forget();
   }
 
   /**
    * Draw the queued stamps and the periodic fade into the map; call once per frame before the main render, with the ground
-   * position the shot watches (`focusX`, `focusZ`), which the window follows; the snow's fine one stays by the eye (`eyeX`, `eyeZ`, `FINE_AHEAD`). Stamps wait for a frame with a sim step and go in one
+   * position the shot watches (`focusX`, `focusZ`), which the window follows; the snow's fine one goes by what the `lens` shows (`SnowTracks.look`). Stamps wait for a frame with a sim step and go in one
    * `render()` on the next; a fade, a wipe, a window step or a buffer with no room for another frame never waits.
    */
-  flush(renderer: MarkRenderer | GpuMarkRenderer, wallDt: number, focusX: number, focusZ: number, eyeX = this.afoot ? this.footX : focusX, eyeZ = this.afoot ? this.footZ : focusZ): void {
+  flush(renderer: MarkRenderer | GpuMarkRenderer, wallDt: number, focusX: number, focusZ: number, lens: THREE.Camera | null = null): void {
     const { rt, stepped } = this;
     this.stepped = true;
     if (!rt || !this.on) return;
@@ -727,18 +716,13 @@ export class SkidMarks {
     this.placeWindow(rt.width, focusX, focusZ);
     const moved = !this.needsClear && (rect.x !== WAS[WAS_AT.x] || rect.y !== WAS[WAS_AT.z]);
     const wiped = this.needsClear || moved;
-    const fineRect = SNOW_MAP_UNIFORMS.uSnowRect.value;
-    WAS[WAS_AT.fineX] = fineRect.x;
-    WAS[WAS_AT.fineZ] = fineRect.y;
-    // His own feet, unless the lens has left him.
-    const byFoot = this.afoot && hypot2(this.footX - eyeX, this.footZ - eyeZ) < FINE_AHEAD;
-    const towardX = (byFoot ? this.footX : focusX) - eyeX;
-    const towardZ = (byFoot ? this.footZ : focusZ) - eyeZ;
-    const ahead = FINE_AHEAD / Math.max(FINE_AHEAD, hypot2(towardX, towardZ));
-    this.fine.round[0] = eyeX + towardX * ahead;
-    this.fine.round[1] = eyeZ + towardZ * ahead;
-    const fineMoved = this.fine.place(MATERIAL_SNOW.value > 0 ? SNOW_RELIEF.value : 0);
-    if (MATERIAL_SNOW.value > 0 && (wiped || fineMoved || (due && ++this.fadesSince >= AGAIN_FADES))) {
+    const relief = MATERIAL_SNOW.value > 0 ? SNOW_RELIEF.value : 0;
+    if (lens === null) {
+      this.fine.round[0] = focusX;
+      this.fine.round[1] = focusZ;
+    } else if (relief > 0) this.fine.look(lens, relief);
+    const fineMoved = this.fine.place(relief);
+    if (MATERIAL_SNOW.value > 0 && (wiped || (due && ++this.fadesSince >= AGAIN_FADES))) {
       this.fadesSince = 0;
       this.bodies.again();
       this.debris.again();
@@ -803,27 +787,40 @@ export class SkidMarks {
     if (this.quads > 0 || fade) renderer.render(this.scene, this.camera);
   }
 
-  /** The same into the fine window; what it knows better than the wide map (its third channel) stays known. */
+  /** The same into the fine window; ground that enters it has its old prints back in the same frame, and what it knows better than the wide map (its third channel) stays known. */
   private paintFine(renderer: MarkRenderer | GpuMarkRenderer, fade: boolean): void {
     const { fine } = this;
     const { rt } = fine;
     const rect = SNOW_MAP_UNIFORMS.uSnowRect.value;
     if (rt === null || rect.z === 0) return;
-    if (fine.needsClear) this.wipe(renderer, rt, 0, 0, rt.width, rt.width);
+    const wasX = fine.was[0]!;
+    const wasZ = fine.was[1]!;
+    const isWhole = fine.needsClear || Number.isNaN(wasX);
+    if (isWhole) this.wipe(renderer, rt, 0, 0, rt.width, rt.width);
     else {
-      if (WAS[WAS_AT.fineX] !== rect.x) this.wipeBand(renderer, rt, 0, WAS[WAS_AT.fineX]!, rect.x, 1 / rect.z);
-      if (WAS[WAS_AT.fineZ] !== rect.y) this.wipeBand(renderer, rt, 1, WAS[WAS_AT.fineZ]!, rect.y, 1 / rect.w);
+      this.wipeBand(renderer, rt, 0, wasX, rect.x, 1 / rect.z);
+      this.wipeBand(renderer, rt, 1, wasZ, rect.y, 1 / rect.w);
     }
+    this.stamp.visible = false;
+    this.fade.visible = false;
+    let next = isWhole || wasX !== rect.x || wasZ !== rect.y ? fine.recall(0) : -1;
     fine.needsClear = false;
+    while (next >= 0) {
+      fine.upload();
+      renderer.setRenderTarget(rt);
+      renderer.render(this.scene, this.camera);
+      next = fine.recall(next);
+    }
     const taken = fade ? this.uFade.value.w : 0;
     const stamps = fine.upload();
-    this.stamp.visible = false;
     this.fade.visible = taken > 0;
+    if (stamps > 0) this.fadesOwed = Math.max(this.fadesOwed, FADES_TO_EMPTY * TRACKS_KEEP);
     if (stamps === 0 && taken === 0) return;
     this.uFade.value.set(taken, taken, 0, 0);
     renderer.setRenderTarget(rt);
     renderer.render(this.scene, this.camera);
     this.uFade.value.set(FADE_STEP, FADE_STEP, FADE_STEP, taken);
+    if (taken > 0) fine.fade();
   }
 
   /** The window (`uMarkRect`) for a map `size` texels wide: per axis the whole course, or `size * MARK_TEXEL` m round the focus, on the step grid, where it was while that still does. */

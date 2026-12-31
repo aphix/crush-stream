@@ -22,8 +22,6 @@ const FREEZING = 0.55;
 const OUTING_HOURS = 48;
 /** A late guest joins every this many seconds. */
 const JOINS_EVERY = 200;
-/** Of those a late guest sees, the share out for so long that their log no longer tells when they set out: other clothes on his machine until they are next out of sight. */
-const FORGOTTEN = 0.005;
 
 const isWinterly = (crowd: CivilianCrowd, resident: number): boolean => (crowd.poses.marks[resident]! & WINTER_WEAR) !== 0;
 /** What she put on to go out, as she is drawn. */
@@ -139,12 +137,11 @@ describe("given a city of two hundred over five days, of which the last ones fre
     expect(inBed.count, inBed.report("house clothes there and nowhere else")).toBe(0);
   });
 
-  // mutation: sed -i 's/^  const setOut = setOutTick(state, resident, tick);/  const setOut = tick;/' src/game/ai/civilians/winter-wear.ts
-  it("when a guest joins late, then everybody drawn has the same clothes on his machine as on the host's, but for one in two hundred at most", () => {
+  it("when a guest joins late, then everybody drawn has the same clothes on his machine as on the host's: whoever lost somebody on the way too, or turned round at her door with the dog", () => {
     expect(guests.drawn, "people drawn on both machines").toBeGreaterThan(500);
     expect(guests.winterly, "control: those of them in winter clothes").toBeGreaterThan(100);
     expect(guests.drawn - guests.winterly, "control: those of them in summer clothes").toBeGreaterThan(100);
-    expect(apart.count / guests.drawn, apart.report("the host's clothes on a guest's machine")).toBeLessThan(FORGOTTEN);
+    expect(apart.count, apart.report("the host's clothes on a guest's machine")).toBe(0);
   });
 });
 

@@ -847,7 +847,7 @@ export class Cinematics {
   render(scene: THREE.Scene, camera: THREE.Camera, wallDt: number, markFocus: THREE.Vector3): void {
     this.post.clean();
     this.gpu?.begin();
-    this.marks.flush(this.renderer, wallDt, markFocus.x, markFocus.z, camera.position.x, camera.position.z);
+    this.marks.flush(this.renderer, wallDt, markFocus.x, markFocus.z, camera);
     lapPart(PART.marks);
     this.post.render(scene, camera, wallDt);
     // Only a frame the game moved on in has a pace (`update`): turning round a paused game smears nothing.
