@@ -289,16 +289,17 @@ export class DogPlacing {
     const row = walker * RESIDENT_INT_STRIDE;
     // Still walking out of where she was, she has the next place in her row: the dog comes to where her way begins, and she takes it by the leash there.
     const setsOut = state.ints[row + RESIDENT_INT.departTick]! / DECISION_HZ;
-    // Held where she stops for it, her walk is put off by as long, and seems not to have begun.
-    const isHeld = seconds < state.ints[row + RESIDENT_INT.asideTick]! / DECISION_HZ;
+    // Held where she stops for it, her walk is put off by as long, and may seem not to have begun: she is where it has her when it goes on.
+    const heldUntil = state.ints[row + RESIDENT_INT.asideTick]! / DECISION_HZ;
+    const isHeld = seconds < heldUntil;
     const atDoor = people.activity[walker] === ACTIVITY.door;
     // She needs the hand for the door, going out and coming home, wherever the dog is on the way.
-    if ((seconds < setsOut) || atDoor) this.holder[dog] = NOBODY;
+    if ((seconds < setsOut && !isHeld) || atDoor) this.holder[dog] = NOBODY;
     const place = state.map.places[state.ints[row + RESIDENT_INT.place]!]!;
     trig[0] = place.yaw;
     sinCosAt(trig, 0);
     this.roam(dog);
-    pose.clock = isHeld ? seconds : Math.max(setsOut, seconds + (isLeashed ? lane[0]! : -BEHIND_S));
+    pose.clock = Math.max(setsOut, (isHeld ? heldUntil : seconds) + (isLeashed ? lane[0]! : -BEHIND_S));
     const isOnWay = legPoseAtClock(state, walker, pose);
     if (isOnWay) {
       goalX[0] = pose.x;
