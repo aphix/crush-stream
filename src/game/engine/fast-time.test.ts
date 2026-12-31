@@ -53,6 +53,21 @@ describe("given time running faster than the clock", () => {
     for (const speed of [2, 10]) expect(watch({ speed, seconds: 20, beatMs: 4, drawMs: 32 }).speed, `asked for ${speed}x`).toBeGreaterThan(0.98);
   });
 
+  it("when 48 frames of a sixtieth pass at ten times, then the city does 480 beats, whatever the clock read as they began", () => {
+    // Counted on from 10, 40 or 200 s the same frames come out a hair short of a sixtieth.
+    for (const from of [5_000, 10_000, 20_000, 40_000, 100_000, 200_000, 86_400_000]) {
+      const fast = new FastTime();
+      let ms = from, beats = 0;
+      for (let frame = 0; frame < 48; frame++) {
+        const last = ms;
+        ms += BEAT_S * 1000;
+        const wallS = (ms - last) / 1000;
+        if (fast.isDue(wallS, 10)) fast.frame(wallS, 10, () => ms, () => void beats++);
+      }
+      expect(beats, `beats from ${from / 1000} s`).toBe(480);
+    }
+  });
+
   it("when the very first beat takes 60 ms, then the city is as fast a few seconds later as if it had not", () => {
     const usual = watch({ speed: 10, seconds: 20, beatMs: 1.6, drawMs: 12 });
     const held = watch({ speed: 10, seconds: 20, beatMs: 1.6, drawMs: 12, firstMs: 60 });

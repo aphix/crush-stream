@@ -37,15 +37,16 @@ describe("given the bus's and the rubbish truck's bodies in the game's scene, wh
   });
 
   // mutation: sed -i 's/this.lamps\[lamp\]!.visible = lamp === lit;/this.lamps[lamp]!.visible = true;/' src/game/present/service-shells.ts
-  it("when a car is the garage's tow truck, then its body is on that car, and its two lamps are lit in turn", () => {
+  it("when a car is the garage's tow truck, or another Rita Repo's, then its body is on that car, and its two lamps are lit in turn", () => {
     const seen = new Set<string>();
     for (let tenth = 0; tenth < 20; tenth++) {
-      shells.update(cars, Int32Array.of(NONE, NONE, NONE, NONE, 0), tenth / 10);
+      shells.update(cars, Int32Array.of(NONE, NONE, NONE, NONE, 0, 1), tenth / 10);
       seen.add(shells["lamps"].map(({ visible }) => (visible ? "lit" : "dark")).join(" "));
     }
     expect(cars[0]!.group.getObjectByName("service-tow")?.visible, "on car 0").toBe(true);
-    expect([...seen].sort().join(", ")).toBe("dark lit, lit dark");
-    shells.update(cars, Int32Array.of(NONE, NONE, NONE, NONE, NONE));
+    expect(cars[1]!.group.getObjectByName("service-repo")?.visible, "on car 1").toBe(true);
+    expect([...seen].sort().join(", "), "the garage's two, then hers").toBe("dark lit dark lit, lit dark lit dark");
+    shells.update(cars, Int32Array.of(NONE, NONE, NONE, NONE, NONE, NONE));
   });
 
   /** The colours, by name, of the triangles `mesh` draws. */
@@ -59,7 +60,7 @@ describe("given the bus's and the rubbish truck's bodies in the game's scene, wh
   // mutation: sed -i 's/(id.getX(vertex) === MAT.CAR_PAINT ? panels : trim).push/panels.push/' src/game/present/service-shells.ts
   // mutation: sed -i 's/makePaintMaterial(0xffffff, CAR_STYLES.pickup.paintFinish)/new THREE.MeshPhysicalMaterial()/' src/game/present/service-shells.ts
   // mutation: sed -i 's/^      shell.castShadow = !rest.castShadow;/      shell.castShadow = true;/' src/game/present/service-shells.ts
-  it("when the six bodies are read, then their painted panels are drawn by the cars' own paint and their glass, rubber, steel, hazard strips and lamps are not, and each casts one shadow", () => {
+  it("when the seven bodies are read, then their painted panels are drawn by the cars' own paint and their glass, rubber, steel, hazard strips and lamps are not, and each casts one shadow", () => {
     const paint = makePaintMaterial(0xffffff);
     const painted: string[] = [];
     for (const shell of shells["shells"]) {
@@ -73,7 +74,7 @@ describe("given the bus's and the rubbish truck's bodies in the game's scene, wh
       expect(coloursOf(trim), `${trim.name}: its glass or rubber`).toMatch(/18212a|15171a/);
     }
     // White; two greens; two yellows; pink and cream; the garage's blue; white and red.
-    expect(painted.join(", ")).toBe("e9ecef, 24553a 2f6b46, b98814 e0a81c, f2b6c1 fbf3e4, 1f4f8f, c4242b f4f4f2");
+    expect(painted.join(", ")).toBe("e9ecef, 24553a 2f6b46, b98814 e0a81c, f2b6c1 fbf3e4, 1f4f8f, 5b2145, c4242b f4f4f2");
   });
 
   // mutation: sed -i 's/^      if (car.paintRoughness !== undefined) shell.material.roughness = car.paintRoughness;/      void car.paintRoughness;/' src/game/present/service-shells.ts

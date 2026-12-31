@@ -9,7 +9,7 @@ import { driverLook } from "../present/driver-look.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { AmbulanceStages } from "./engine-openworld-ambulance.ts";
-import { ServiceCars, TOW_CAR } from "./engine-openworld-services.ts";
+import { REPO_CAR, ServiceCars, TOW_CAR } from "./engine-openworld-services.ts";
 import { CREW } from "./engine-openworld-takeover.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 
@@ -20,13 +20,14 @@ const VEHICLES = [
   { name: "street sweeper", body: "service-sweeper" },
   { name: "ice cream truck", body: "service-ice-cream" },
   { name: "tow truck", body: "service-tow" },
+  { name: "private tow truck", body: "service-repo" },
   { name: "ambulance", body: "service-ambulance" },
   { name: "police car", body: "police" },
 ] as const;
 type Vehicle = (typeof VEHICLES)[number];
 /** Half a man's height (m): thrown head first, his middle comes no nearer than this to what stops him. */
 const HALF_A_MAN = 0.9;
-const SERVICES: Partial<Record<Vehicle["name"], number>> = { bus: SERVICE.bus, "trash truck": SERVICE.truck, "street sweeper": SERVICE.sweeper, "ice cream truck": SERVICE.iceCream, "tow truck": TOW_CAR };
+const SERVICES: Partial<Record<Vehicle["name"], number>> = { bus: SERVICE.bus, "trash truck": SERVICE.truck, "street sweeper": SERVICE.sweeper, "ice cream truck": SERVICE.iceCream, "tow truck": TOW_CAR, "private tow truck": REPO_CAR };
 
 describe("given the real engine's city with one of its vehicles standing in the street by the player", () => {
   // One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.

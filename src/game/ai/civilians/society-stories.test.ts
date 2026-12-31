@@ -4,17 +4,20 @@ import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { ROOF_SPOT_STRIDE, SECTOR, type OpenWorldMap } from "../../world/openworld/walk-graph.ts";
 import { packCity, takeCity } from "./city-snapshot.ts";
 import { ADULT_AGE, birthDayFor } from "./civilian-ages.ts";
-import { PLACE_NAMES, STORIES } from "./civilian-cast.ts";
+import { PLACE_NAMES, REPO_STORY, STORIES } from "./civilian-cast.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
-import { FLAG, HISTORY_FIELD, HISTORY_FIELDS, LOG_LINES, MAX_PATH_NODES, NO_PLACE, PURPOSE, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, FLAG, HISTORY_FIELD, HISTORY_FIELDS, LOG_LINES, MAX_PATH_NODES, NO_PLACE, PURPOSE, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { queueEvents } from "./civilian-events.ts";
 import { nearestPlaceTo } from "./civilian-map-index.ts";
 import { civilianLine, historyLines, residentNameText, whimSubject } from "./civilian-mood.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { holderOf, SUCCESSIONS } from "./civilian-roles.ts";
+import { holderOf, SUCCESSIONS, tellerOf } from "./civilian-roles.ts";
 import { runTicks } from "./civilian-run.test-util.ts";
 import { ageOf, isHomeless, isNamed, type CityState } from "./civilian-state.ts";
 import { intAt } from "./society.test-util.ts";
 import { createCityState } from "./society.ts";
+import { isOnTowDuty, repoDriverAt } from "./society-tow.ts";
+import type { CrowdPoses } from "./crowd-poses.ts";
 
 const map = buildOpenWorldMap(layOutLots());
 /** The map as it was before its last two places, the range and the block party's street, were laid. */
@@ -73,8 +76,8 @@ describe("given the map with the two last places that only their own story goes 
     }
   });
 
-  it("when the range is looked at, then it is the last place but the party's, goes in at its house's own door, and has none of the household's spots on the roof", () => {
-    const range = map.places.at(-2)!;
+  it("when the range is looked at, then it is the last place but the party's and Rita's lot, goes in at its house's own door, and has none of the household's spots on the roof", () => {
+    const range = map.places.at(-3)!;
     const house = map.places.find((place) => place.x === range.x && place.z === range.z)!;
     const spotsOf = ({ roofSpots }: typeof range): string[] => Array.from({ length: roofSpots!.length / ROOF_SPOT_STRIDE }, (_, spot) => roofSpots!.subarray(spot * ROOF_SPOT_STRIDE, spot * ROOF_SPOT_STRIDE + 2).join());
     expect(range.name).toBe(PLACE_NAMES.range);
@@ -113,10 +116,11 @@ describe("given a city with one place alone to be outdoors at", () => {
 describe("given somebody at the house the driving range is on", () => {
   it("when the place nearest her but her own is asked for, then it is another house, not the range on her roof", () => {
     const { index } = createCityState(5, map, PEOPLE);
-    const range = map.places.at(-2)!;
+    const at = map.places.findIndex(({ name }) => name === PLACE_NAMES.range);
+    const range = map.places[at]!;
     const house = map.places.findIndex(({ x, z }) => x === range.x && z === range.z);
     const near = nearestPlaceTo(index, range.x, range.z, house);
-    expect(near).not.toBe(map.places.length - 2);
+    expect(near).not.toBe(at);
     expect(near).toBe(nearestPlaceTo(createCityState(5, smaller, PEOPLE).index, range.x, range.z, house));
   });
 });
@@ -212,6 +216,37 @@ describe("given a city whose stories have somebody each", () => {
       }
     }
     expect(there / due, "share of the afternoons").toBeGreaterThan(0.6);
+  });
+
+  it("when two weeks of three cities go by, then on most mornings Rita can take her truck out, only she can, and one who comes in with it at one is at her lot at three", () => {
+    let [mornings, out, there] = [0, 0, 0];
+    for (const seed of [1, 2, 3]) {
+      const lives = createCityState(seed, map, PEOPLE);
+      const nobodyDrawn = { shown: new Uint8Array(lives.capacity), abed: new Uint8Array(lives.capacity), atWheel: new Uint8Array(lives.capacity) } as unknown as CrowdPoses;
+      const role = lives.cast.length + STORIES.findIndex(({ key }) => key === REPO_STORY);
+      let driver = NO_PLACE;
+      for (let tick = 0; tick < 14 * TICKS_PER_GAME_DAY; tick++) {
+        runTicks(lives, 1);
+        const now = lives.nextTick - 1;
+        const hour = hourOfDay(now, lives.startHour);
+        if (now % TICKS_PER_GAME_HOUR !== 0) {
+          if (driver !== NO_PLACE || hour < 8 || hour >= 11) continue;
+          driver = repoDriverAt(lives, nobodyDrawn, now, () => false);
+          if (driver === NO_PLACE) continue;
+          out++;
+          expect(driver, "who can take it out").toBe(tellerOf(lives, role));
+          queueEvents(lives, now, [EVENT_KIND.repoOut, driver, now / DECISION_HZ]);
+        } else if (hour === 8) mornings++;
+        else if (hour === 12 && driver !== NO_PLACE) expect(isOnTowDuty(lives, driver, now, EVENT_KIND.repoOut), "out with it at noon").toBe(true);
+        else if (hour === 13 && driver !== NO_PLACE) queueEvents(lives, now, [EVENT_KIND.towIn, driver, now / DECISION_HZ]);
+        else if (hour === IN_HER_HOURS && driver !== NO_PLACE) {
+          if (intAt(lives, driver, RESIDENT_INT.legPurpose) === PURPOSE.repoLot) there++;
+          driver = NO_PLACE;
+        }
+      }
+    }
+    expect(out / mornings, "share of the mornings").toBeGreaterThan(0.5);
+    expect(there / out, "share of those with an afternoon at her lot").toBeGreaterThan(0.6);
   });
 
   it("when whoever has one dies, then somebody else has it by the evening", () => {

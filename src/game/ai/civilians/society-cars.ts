@@ -4,6 +4,7 @@ import { CAR_STYLES } from "../../vehicle/car-variants.ts";
 import { residentBody } from "../openworld-traffic/traffic-look.ts";
 import { ADULT_AGE } from "./civilian-ages.ts";
 import { drunkOf } from "./civilian-body.ts";
+import { PLACE_NAMES } from "./civilian-cast.ts";
 import { dayOf } from "./civilian-clock.ts";
 import {
   CAR_IN_TICKS,
@@ -123,9 +124,19 @@ export function getOutTick(state: CityState, resident: number): number {
   return intAt(state, resident, RESIDENT_INT.driveParkTick) + (behind ? boardTicks(state, resident, CAR_OUT_TICKS) - CAR_OUT_TICKS : 0);
 }
 
+/** Rita Repo's lot. */
+export const repoLot = (state: CityState): number => state.index.placeByName.get(PLACE_NAMES.repoLot) ?? NO_PLACE;
+
+/** Whether the car of `resident` stands at Rita's lot by the rows every machine has. */
+export function isTowed(state: CityState, resident: number): boolean {
+  return (intAt(state, resident, RESIDENT_INT.flags) & FLAG.hasCar) !== 0 && intAt(state, resident, RESIDENT_INT.carPlace) === repoLot(state) && intAt(state, resident, RESIDENT_INT.carTo) === NO_PLACE;
+}
+
 /** Whether the car of `owner` is free and stands within `reach` m of the door of `current`. */
 function carIsHandy(state: CityState, owner: number, current: number, tick: number, reach = CAR_WALK_METRES): boolean {
   if (intAt(state, owner, RESIDENT_INT.alive) === 0 || !carIsFree(state, owner, tick)) return false;
+  // From Rita's lot it goes with whoever has just paid for it, and with nobody else.
+  if (isTowed(state, owner) && (current !== repoLot(state) || intAt(state, owner, RESIDENT_INT.legPurpose) !== PURPOSE.payRita)) return false;
   const stand = carStandsAt(state, owner, tick);
   if (stand === NO_PLACE || state.index.doorNode[stand]! < 0) return false;
   if (stand === current) return true;
@@ -181,7 +192,7 @@ export function isADrive(state: CityState, from: number, to: number): boolean {
 }
 
 /** The node beside the car of `owner` where it stands for `place`. */
-function nodeByCar(state: CityState, owner: number, place: number): number {
+export function nodeByCar(state: CityState, owner: number, place: number): number {
   const { kerbNodes } = state.map.places[place]!;
   return kerbNodes === undefined ? state.index.carNode[place]! : kerbNodes[owner % kerbNodes.length]!;
 }

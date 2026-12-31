@@ -45,6 +45,8 @@ const STALLS_M = 0.6;
 const COMES_M = 1;
 const HANGS_SECONDS = 6;
 const TRIES = 3;
+/** A tow truck gives up a way that takes longer (s). */
+export const WAY_SECONDS = 600;
 
 /** What a pass at the hook came to: nothing yet, the car hangs behind the truck, or the cable is gone or will not bring it. */
 export const PULL = { waits: 0, holds: 1, slipped: 2 } as const;

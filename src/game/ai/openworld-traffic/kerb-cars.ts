@@ -76,6 +76,30 @@ export class KerbCars {
     return slot >= 0 && slot < this.size ? this.spotOfSlot[slot]! : -1;
   }
 
+  /** The resident whose car kerb car `id` stands as, -1 for nobody's. */
+  residentOf(id: number): number {
+    const slot = id - this.first;
+    return slot >= 0 && slot < this.size ? this.residentOfSlot[slot]! : -1;
+  }
+
+  /** Kerb car `id` stands in empty `spot` from now on, wherever it had its space: it was set down there. */
+  moveTo(id: number, spot: number): void {
+    const slot = id - this.first;
+    const before = this.spotOfSlot[slot]!;
+    if (before >= 0) {
+      this.slotOfSpot[before] = -1;
+      this.context.standing[before] = STANDING.none;
+    }
+    this.spotOfSlot[slot] = spot;
+    this.slotOfSpot[spot] = slot;
+    this.context.standing[spot] = STANDING.kerb;
+  }
+
+  /** Whether somebody is about to get into kerb car `id`, or just got out (`bring`, `keep`). */
+  isHeld(id: number): boolean {
+    return this.heldUntil[id - this.first]! > this.seconds;
+  }
+
   /** The engine id of the kerb car standing in `spot`, -1 when none does. */
   carAt(spot: number): number {
     const slot = this.slotOfSpot[spot]!;
@@ -105,11 +129,11 @@ export class KerbCars {
     this.vacate(slot);
   }
 
-  /** Every resident's car is put away at once, seen or not, but the hook's and a human's, and the pool shows the kerbs' cars as it does when the city opens (`OpenWorldTraffic.clockJumped`). */
-  clearResidents(): void {
+  /** Every resident's car is put away at once, seen or not, but the hook's, a human's and those that are kept, and the pool shows the kerbs' cars as it does when the city opens (`OpenWorldTraffic.clockJumped`). */
+  clearResidents(isKept: (id: number) => boolean): void {
     for (let slot = 0; slot < this.size; slot++) {
       const spot = this.spotOfSlot[slot]!;
-      if (spot >= 0 && this.residentOfSlot[slot]! >= 0 && !this.dragged(spot) && !heldByHuman(this.context, this.first + slot)) this.clearSpot(spot);
+      if (spot >= 0 && this.residentOfSlot[slot]! >= 0 && !this.dragged(spot) && !heldByHuman(this.context, this.first + slot) && !isKept(this.first + slot)) this.clearSpot(spot);
     }
     this.passes = 0;
   }

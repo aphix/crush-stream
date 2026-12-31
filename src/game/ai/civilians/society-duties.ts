@@ -25,6 +25,7 @@ import { funeralChurch, funeralLeaveTick, funeralOverTick, graveLeaveTick, isFun
 import { DROP_OFF_TICKS, FETCH_STAY_TICKS, fetchLeaveTick, SCHOOL_RUN_HOURS, schoolLeaveTick, schoolMorningTicks, schoolDrive, schoolOutTick } from "./society-school.ts";
 import { keepLamps } from "./society-lamps.ts";
 import { eatsFirst } from "./society-meals.ts";
+import { fetchTowedCar } from "./society-repo.ts";
 import { isFull, releaseSeat, wouldCook } from "./society-seats.ts";
 import { isForAdults, isHourIn, isOutdoorPurpose, VENUE } from "./society-venues.ts";
 
@@ -370,7 +371,7 @@ function keepDuty(state: CityState, resident: number, tick: number, current: num
   if (keepLamps(state, resident, tick, current) || attendFuneral(state, resident, tick, current) || waitForSmallOne(state, resident, tick, current)) return true;
   if (ageOf(state, resident, dayOf(tick, state.startHour)) < ALONE_AGE) minorDay(state, resident, tick, current);
   else if (!takeChargeHome(state, resident, tick, current) && !(intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.school && goHomeByTruck(state, resident, NO_PLACE, tick, bringAlong)) && !goToSchool(state, resident, tick, current) && !fetchFromSchool(state, resident, tick, current) && !keepDogWalk(state, resident, tick, current)) {
-    if (attendParty(state, resident, tick, current)) {
+    if (fetchTowedCar(state, resident, tick, current) || attendParty(state, resident, tick, current)) {
       cutDwellForShift(state, resident, tick);
       cutDwellForDuty(state, resident, tick);
       return true;

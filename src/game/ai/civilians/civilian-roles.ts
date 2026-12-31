@@ -1,5 +1,5 @@
 import { ALONE_AGE } from "./civilian-ages.ts";
-import { PARKING_STORY } from "./civilian-cast.ts";
+import { PARKING_STORY, REPO_STORY } from "./civilian-cast.ts";
 import { FLAG, GENDER, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
 import { ANIMAL_LOVE, FRAME, TRAIT } from "./civilian-traits.ts";
@@ -22,7 +22,7 @@ export const SUCCESSIONS: Readonly<Record<string, Succession | undefined>> = {
   emeka: { what: "the Friday party", alone: "gave the Friday party", from: 21, until: 72, suits: [[TRAIT.sociability, 2], [TRAIT.generosity, 1]] },
   vince: { what: "the van that never runs", alone: "worked on the van", from: 18, until: 74, suits: [[TRAIT.discipline, -1], [FRAME.strength, 1]] },
   hector: { what: "the bench at the garage", alone: "ran the garage", from: 18, until: 65, suits: [[TRAIT.discipline, 2], [FRAME.strength, 1]] },
-  rita: { stageName: "Rita Repo", gender: GENDER.female, what: "the private tow truck", alone: "towed a car alone", from: 25, until: 68, fullTime: true, suits: [[TRAIT.thrill, 2], [TRAIT.aggression, 1], [TRAIT.sociability, 1], [TRAIT.discipline, -1]] },
+  [REPO_STORY]: { stageName: "Rita Repo", gender: GENDER.female, what: "the private tow truck", alone: "towed a car alone", from: 25, until: 68, fullTime: true, suits: [[TRAIT.thrill, 2], [TRAIT.aggression, 1], [TRAIT.sociability, 1], [TRAIT.discipline, -1]] },
   gus: { stageName: "Gus", gender: GENDER.male, what: "the driving range on the roof", alone: "ran the driving range", from: 35, until: 78, fullTime: true, suits: [[TRAIT.sociability, 2], [TRAIT.discipline, -1], [TRAIT.neuroticism, 1]] },
   [PARKING_STORY]: { stageName: "Frank Savesies", gender: GENDER.male, parks: true, what: "the parking spot and its chair", alone: "guarded the parking spot", from: 40, until: 84, suits: [[TRAIT.aggression, 2], [TRAIT.neuroticism, 1], [TRAIT.generosity, -1]] },
 };

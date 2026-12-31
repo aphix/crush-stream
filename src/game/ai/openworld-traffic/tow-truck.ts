@@ -9,7 +9,7 @@ import type { KerbCars } from "./kerb-cars.ts";
 import { isWreck, type DrivenCar, type MoverFleet } from "./mover-fleet.ts";
 import { BOOKKEEPING_SECONDS, TOW_TRUCK_COLOUR } from "./traffic-constants.ts";
 import type { TrafficDriver } from "./traffic-driver.ts";
-import { type HookDesk, isInLane, PULL, TowHook } from "./tow-hook.ts";
+import { type HookDesk, isInLane, PULL, TowHook, WAY_SECONDS } from "./tow-hook.ts";
 import type { TrafficContext } from "./traffic-ports.ts";
 
 /** What the garage's tow truck needs of the engine besides the cable: the garage's door, reports and a driver. */
@@ -39,8 +39,7 @@ const ON_SPACE_M = 1.2;
 const LEFT_FOR = 240;
 /** With a car on the hook it gets nowhere, no light being this long (s): it lets the car go. */
 const NOWHERE_SECONDS = 75;
-/** A way that takes longer than this (s) is given up; the few metres into the bay after this long, for another go. */
-const WAY_SECONDS = 600;
+/** The few metres into the bay are given up after this long (s), for another go. */
 const IN_SECONDS = 90;
 /** Its own driving off the streets: speed (m/s), the bend's radius out and in, how far it looks along its path, and how near another car or somebody may be before it (m). */
 const BAY_SPEED = 3;
@@ -97,9 +96,12 @@ export class TowTruck {
   private readonly kerb: KerbCars;
   private readonly driver: TrafficDriver;
   private readonly desk: TowDesk;
+  private readonly isImpounded: (id: number) => boolean;
   private readonly steers = (self: AiCar, others: readonly AiCar[]): DriveInput => this.steer(self, others);
 
-  constructor(context: TrafficContext, fleet: MoverFleet, kerb: KerbCars, driver: TrafficDriver, desk: TowDesk) {
+  /** `isImpounded`: whether the city's other tow truck has car `id`, on its hook or at its lot. */
+  constructor(context: TrafficContext, fleet: MoverFleet, kerb: KerbCars, driver: TrafficDriver, desk: TowDesk, isImpounded: (id: number) => boolean) {
+    this.isImpounded = isImpounded;
     this.context = context;
     this.fleet = fleet;
     this.kerb = kerb;
@@ -203,7 +205,7 @@ export class TowTruck {
   private isStray(id: number): boolean {
     const { ports, humans, spots } = this.context;
     const car = ports.cars()[id]!;
-    if (car.stored || id === this.carIndex || ports.seated(id) || ports.ridden(id) || (ports.roped(id) && id !== this.target)) return false;
+    if (car.stored || id === this.carIndex || ports.seated(id) || ports.ridden(id) || (ports.roped(id) && id !== this.target) || this.isImpounded(id)) return false;
     if (humans[id] !== 1) return this.fleet.isAstray(id) || this.kerb.isAstray(id) || (this.fleet.spotOf(id) >= 0 && isWreck(car));
     if (ports.kept(id)) return false;
     if (isWreck(car)) return true;

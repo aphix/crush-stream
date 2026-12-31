@@ -2,6 +2,7 @@ import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { stationOf } from "../ai/openworld-crime/arrests.ts";
+import { ESCORT_SPEED } from "../ai/openworld-crime/crime-constants.ts";
 import type { FootArrestPorts } from "../ai/openworld-crime/offence-source.ts";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { DOING } from "../net/body-codec.ts";
@@ -583,6 +584,18 @@ describe("given the real engine on the open world, the player on foot on the par
     law().freed(from.x, from.z, 0);
     rig.run(0.3);
     expect(rig.engine["onFoot"].interact.figure(), "free").toBe(null);
+  });
+
+  it("when his cop walks him along at an escort's pace, then he keeps up at that pace without a stop on the way", () => {
+    const from = busted();
+    const paces: number[] = [];
+    for (let s = 0; s < 5; s += FRAME) {
+      law().led(from.x + ESCORT_SPEED * s, from.z);
+      rig.run(FRAME);
+      if (s > 2) paces.push(rig.engine["ragdolls"].walker.command);
+    }
+    expect(Math.min(...paces), "the least he walks (m/s)").toBeGreaterThan(ESCORT_SPEED / 2);
+    expect(Math.abs(rig.torso().x - (from.x + ESCORT_SPEED * 5)), "how far he is from his place beside the cop (m)").toBeLessThan(0.7);
   });
 
   /** A cop's dive has him on the ground with the cop over him, and W is held. */

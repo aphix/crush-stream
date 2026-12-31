@@ -646,7 +646,7 @@ const GETAWAY_TICKS = 600 * DECISION_HZ;
 /** The longest somebody is out with one of the city's trucks, longer than any trip of theirs: the truck back in ends it, and this only when no host is left to say so. */
 const TOW_DUTY_TICKS = 2 * TICKS_PER_GAME_DAY;
 /** The events that take the resident they name off the street at once, and for how long (ticks). */
-export const OFF_STREET_TICKS: Readonly<Record<number, number>> = { [EVENT_KIND.knock]: HOSPITAL_TICKS, [EVENT_KIND.bust]: JAIL_TICKS, [EVENT_KIND.getaway]: GETAWAY_TICKS, [EVENT_KIND.towOut]: TOW_DUTY_TICKS, [EVENT_KIND.sweepOut]: TOW_DUTY_TICKS, [EVENT_KIND.iceOut]: TOW_DUTY_TICKS };
+export const OFF_STREET_TICKS: Readonly<Record<number, number>> = { [EVENT_KIND.knock]: HOSPITAL_TICKS, [EVENT_KIND.bust]: JAIL_TICKS, [EVENT_KIND.getaway]: GETAWAY_TICKS, [EVENT_KIND.towOut]: TOW_DUTY_TICKS, [EVENT_KIND.sweepOut]: TOW_DUTY_TICKS, [EVENT_KIND.iceOut]: TOW_DUTY_TICKS, [EVENT_KIND.repoOut]: TOW_DUTY_TICKS };
 
 /**
  * Alarm: a crash, a car heading at someone or a person down is seen by those out at a door or on the street within `ALARM_SIGHT` metres (the street's length of sight). Whether a person looks up is the seeded chance

@@ -20,7 +20,9 @@ import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
 
 /** The garage's tow truck is told of as the services' cars are, after them in `ServiceCars.carOf`. */
 export const TOW_CAR = SERVICE_COUNT;
-const CARS_TOLD = SERVICE_COUNT + 1;
+/** And Rita Repo's after it. */
+export const REPO_CAR = SERVICE_COUNT + 1;
+const CARS_TOLD = SERVICE_COUNT + 2;
 /** A log subject is a car's index plus one (0: the service has no car) times `CODES`, plus the service; `PLAIN`: the car was put away, and wears no body from now on. */
 const PLAIN = CARS_TOLD;
 const CODES = CARS_TOLD + 1;
@@ -42,7 +44,7 @@ export type StreetCounter = { x: number; z: number; yaw: number; top: number; ha
 export class ServiceCars {
   /** By `SERVICE`: the engine's index of its car, -1 while none was ever out, or while the other service has it. */
   readonly carOf = new Int32Array(CARS_TOLD).fill(NO_CAR);
-  /** By car, the service whose body it wears (`SERVICE`, `TOW_CAR`), -1 for none: from when it was last that service's until it is put away, whoever has it. */
+  /** By car, the service whose body it wears (`SERVICE`, `TOW_CAR`, `REPO_CAR`), -1 for none: from when it was last that service's until it is put away, whoever has it. */
   readonly wears = new Int8Array(MAX_CARS).fill(NO_CAR);
   /** The bodies as drawn, a set of all for each car the services have: by service, the car it is on. The second set and the third are worn only while cars wear the same body, one stolen or left, say, and one at work. */
   readonly bodies: readonly Int32Array[] = Array.from({ length: SERVICE_CARS.desktop }, () => new Int32Array(CARS_TOLD).fill(NO_CAR));
@@ -66,7 +68,7 @@ export class ServiceCars {
     };
   }
 
-  /** Host: car `carIndex` (-1: none) is `service`'s, or the tow truck (`TOW_CAR`). */
+  /** Host: car `carIndex` (-1: none) is `service`'s, or a tow truck (`TOW_CAR`, `REPO_CAR`). */
   tell(crowd: CivilianCrowd, service: number, carIndex: number): void {
     crowd.raiseEvent(EVENT_KIND.serviceCar, (carIndex + 1) * CODES + service);
     this.hear(crowd.eventLog());

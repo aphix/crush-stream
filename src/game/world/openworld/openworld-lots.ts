@@ -4,6 +4,7 @@ import { BLOCK_HEIGHT, buildingHeight, hasStairHall, MAX_STOREYS, SIDE_DOOR_MARK
 import { GRAVE_PATH_HALF } from "./graveyard.ts";
 import { layOpenAir } from "./open-air.ts";
 import { partyPlace } from "./party-street.ts";
+import { repoLotPlace } from "./repo-lot.ts";
 import { flatBeds, interiorDoor, interiorSpots, placeCells, planInterior, planKey } from "./interior-plan.ts";
 import { planBlocks } from "./openworld-blocks.ts";
 import { LAYOUT } from "./openworld-constants.ts";
@@ -15,6 +16,7 @@ import {
   BLOCK_ROW_LETTERS,
   BRICK_SHARE_OF_TEN,
   BUS_STOP,
+  REPO_LOT_BLOCK,
   GRAVEYARD,
   HOME_STYLES,
   HOUSE_STOREYS,
@@ -387,7 +389,13 @@ function layParty(layout: Pick<Layout, "places" | "links">): void {
   layout.places.push(partyPlace());
 }
 
-/** The playable blocks' lots and places (the programme draft), then the backdrop's, then the range, then the block party's street. */
+/** Rita Repo's lot, laid last: the west sidewalk it is on is the block's with the alley of that side. */
+function layRepoLot(layout: Pick<Layout, "places" | "links">, plans: readonly BlockPlan[]): void {
+  layout.links.push({ place: layout.places.length, block: plans.findIndex((plan) => isBlock(REPO_LOT_BLOCK, plan)), side: "west" });
+  layout.places.push(repoLotPlace());
+}
+
+/** The playable blocks' lots and places (the programme draft), then the backdrop's, then the range, then the block party's street, then Rita's lot. */
 export function layOutLots(): Lots {
   const geometry = openWorldGeometry({ ...LAYOUT });
   const plans = planBlocks(geometry);
@@ -424,6 +432,7 @@ export function layOutLots(): Lots {
   }
   layRange(laid, ways, roofs);
   layParty(laid);
+  layRepoLot(laid, plans.playable);
   const lots: Lots = { geometry, blocks: plans.playable, outer: plans.backdrop, backdropStart, ways, ...laid };
   layOpenAir(lots);
   return lots;

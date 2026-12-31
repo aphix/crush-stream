@@ -124,9 +124,10 @@ describe("given a pickup that is the bus and then each other city vehicle", () =
       const shells = new ServiceShells();
       const probe = car(at, "pickup");
       const names = new Set<string>();
-      // The services' by their numbers, then the garage's tow truck, then the ambulance.
-      for (let service = 0; service <= SERVICE_COUNT + 1; service++) {
-        shells.update([probe], Int32Array.from({ length: SERVICE_COUNT + 1 }, (_, n) => (n === service ? 0 : -1)), 0, service > SERVICE_COUNT ? 0 : -1);
+      // The services' by their numbers, then the garage's tow truck and Rita Repo's, then the ambulance.
+      const ambulance = SERVICE_COUNT + 2;
+      for (let service = 0; service <= ambulance; service++) {
+        shells.update([probe], Int32Array.from({ length: ambulance }, (_, n) => (n === service ? 0 : -1)), 0, service === ambulance ? 0 : -1);
         const body = (): string => drawn(probe, camera).filter((mesh) => mesh.name.startsWith("service-")).map((mesh) => mesh.name).join(", ");
         const near = body();
         const name = near.split(", ")[0]!;
@@ -137,7 +138,7 @@ describe("given a pickup that is the bus and then each other city vehicle", () =
         expect(body(), name).toBe(near);
         detail.update([probe], camera, probe, null);
       }
-      expect(names.size, "the control: a body of its own each").toBe(SERVICE_COUNT + 2);
+      expect(names.size, "the control: a body of its own each").toBe(ambulance + 1);
     });
   }
 });
