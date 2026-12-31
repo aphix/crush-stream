@@ -261,7 +261,7 @@ function partyTable(): Piece[] {
     [cyl(0.016, 0.03, board, board + 0.15, 5).translate(-0.24, 0, 0.21), KIT_COLOUR.mustard, MAT.CRATE_WOOD],
   ];
   for (const x of [-0.32, 0.32]) for (const z of [-0.82, 0.82]) pieces.push([box(0.03, board - 0.04, 0.03, x, (board - 0.04) / 2, z), KIT_COLOUR.galvanised, MAT.GANTRY_STEEL]);
-  for (const [at, z] of [-0.66, -0.5, -0.34].entries()) for (const x of [0.02, 0.18]) pieces.push([cyl(0.035, 0.055, board + 0.03, board + 0.08, 5).translate(x, 0, z + 0.02 * at), KIT_COLOUR.bun, MAT.CRATE_WOOD]);
+  for (const [at, z] of [-0.66, -0.5, -0.34].entries()) for (const x of [0.02, 0.18]) pieces.push([cyl(0.035, 0.055, board + 0.03, board + 0.085, 5).translate(x, 0, z + 0.02 * at), KIT_COLOUR.bun, MAT.CRATE_WOOD]);
   for (const z of [0.55, 0.69]) pieces.push([cyl(0.045, 0.045, board, board + 0.19, 6, true).translate(0.12, 0, z), KIT_COLOUR.cola, MAT.CRATE_WOOD], [cyl(0.014, 0.045, board + 0.19, board + 0.29, 6).translate(0.12, 0, z), KIT_COLOUR.cola, MAT.CRATE_WOOD]);
   return pieces;
 }
