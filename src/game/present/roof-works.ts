@@ -29,6 +29,8 @@ const COPING_OVER = 0.03;
 const LID_THICK = 0.06;
 const FRAME = 0.07;
 const CHAIR_BAR = 0.03;
+/** A chair's hind posts stand this proud (m) of its canvas all round: faces in one plane flicker. */
+const CHAIR_PROUD = 0.012;
 
 type Piece = RoofBox & { colour: number };
 
@@ -47,7 +49,7 @@ function ladderPieces(out: Piece[], way: WayUp, from: number): void {
   const base = rungBaseOf(way);
   for (let y = base + Math.ceil((from + 0.05 - base) / LADDER.rung) * LADDER.rung; y < way.top + 0.01; y += LADDER.rung) wayBox(out, way, IRON, -half, half, y - RUNG / 2, y + RUNG / 2, off - RUNG / 2, off + RUNG / 2);
   // Stays into the wall every couple of metres; a hatch's ladder leans on its curb.
-  for (let y = way.top - 0.6; y > from + 0.5; y -= 2.4) for (const side of [-1, 1]) wayBox(out, way, RUST, side * half - RAIL / 2, side * half + RAIL / 2, y - RAIL / 2, y + RAIL / 2, 0, off);
+  for (let y = way.top - 0.6; y > from + 0.5; y -= 2.4) for (const side of [-1, 1]) wayBox(out, way, RUST, side * half - RAIL / 2, side * half + RAIL / 2, y - RAIL / 2, y + RAIL / 2, 0, off - RAIL / 2);
 }
 
 function landingPieces(out: Piece[], way: WayUp, y: number): void {
@@ -103,8 +105,8 @@ function chairPieces(out: Piece[], roof: Roof): void {
     box(CANVAS, -half, half, -half, half, seat - CHAIR_BAR, seat);
     box(CANVAS, -half, half, half - CHAIR_BAR, half, seat + 0.12, top);
     for (const side of [-half, half - CHAIR_BAR]) {
-      box(LID, side, side + CHAIR_BAR, -half, -half + CHAIR_BAR, 0, seat);
-      box(LID, side, side + CHAIR_BAR, half - CHAIR_BAR, half, 0, top);
+      box(LID, side, side + CHAIR_BAR, -half, -half + CHAIR_BAR, 0, seat - CHAIR_BAR);
+      box(LID, side - CHAIR_PROUD, side + CHAIR_BAR + CHAIR_PROUD, half - CHAIR_BAR - CHAIR_PROUD, half + CHAIR_PROUD, 0, top + CHAIR_PROUD);
     }
   }
 }
