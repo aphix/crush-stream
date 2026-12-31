@@ -16,6 +16,7 @@ import { DOLL_DEPTH_NODE_PATCH, DOLL_LOOK, DOLL_NODE_PATCH, DOLL_SHADOW, dollInp
 import { FACE_RELIEF, faceReliefMap, PRINT_CELL, PRINT_CELLS, PRINT_TEXELS, printMap } from "./dummy-texture.ts";
 import { KNIT_PULL, UNDER_CAP } from "./dummy-wear.ts";
 import { RIM_LIGHT } from "./rim-light.ts";
+import { roomLit } from "./room-people-nodes.ts";
 import { CLOSED_AT, HOLDING, LEAN_OUT_AT, LEAN_UP_AT } from "./hand-close.ts";
 
 /**
@@ -509,7 +510,7 @@ function skinOver(colour: Rgb, skinShare: Scalar): { colour: Rgb; blood: Rgb } {
 }
 
 /** Everything the fragment reads of the lit material, built once per node material. */
-type DollShading = { shade: (colour: Rgb) => Rgb; height: Scalar; roughness: Scalar; metalness: Scalar; env: Scalar; blood: () => Rgb; hiddenInFirstPerson: Node<"bool"> };
+type DollShading = { shade: (colour: Rgb) => Rgb; height: Scalar; roughness: Scalar; metalness: Scalar; env: Scalar; room: Scalar; blood: () => Rgb; hiddenInFirstPerson: Node<"bool"> };
 
 function dollShading(dolls: THREE.Texture, viewHidden: { value: number }, vertex: { own: Rgb; wrapped: Scalar }): DollShading {
   const base = texture(dolls);
@@ -567,6 +568,7 @@ function dollShading(dolls: THREE.Texture, viewHidden: { value: number }, vertex
     roughness: covered(acrossEdge(asNode(select(floatTable(DOLL_LOOK.roleRoughness, roleHere).greaterThanEqual(0), floatTable(DOLL_LOOK.roleRoughness, roleHere), floatTable(FABRIC_ROUGHNESS, atMost(fabric, FABRIC.NONE))), "float"), FABRIC_ROUGHNESS), PAINT_LOOK.wetRoughness, PAINT_LOOK.hair.roughness, WRAP_ROUGHNESS),
     metalness: floatTable(DOLL_LOOK.roleMetal, roleHere),
     env: covered(acrossEdge(asNode(select(floatTable(DOLL_LOOK.roleEnv, roleHere).greaterThanEqual(0), floatTable(DOLL_LOOK.roleEnv, roleHere), floatTable(FABRIC_ENV, atMost(fabric, FABRIC.NONE))), "float"), FABRIC_ENV), 1, PAINT_LOOK.hair.env),
+    room: load(0, v.slot).w,
     blood: () => tint.blood,
     hiddenInFirstPerson: v.slot.equal(int(followed(viewHidden))).and(v.hidden.greaterThan(0.5)),
   };
@@ -614,7 +616,7 @@ function dollNodes(node: NodeMaterial, source: THREE.Material): void {
     builder.context.reflectedLight.directSpecular.addAssign(rimLit());
     builder.context.reflectedLight.indirectSpecular.mulAssign(specularShare(shading.env));
   });
-  look.add(look.outputs, rank, (rgb) => rgb.add(max(float(1).sub(length(rgb)), 0).mul(shading.blood())));
+  look.add(look.outputs, rank, (rgb) => roomLit(asNode(rgb.add(max(float(1).sub(length(rgb)), 0).mul(shading.blood())), "vec3"), shading.room));
   node.maskNode = shading.hiddenInFirstPerson.not();
 }
 
