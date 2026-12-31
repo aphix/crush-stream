@@ -218,6 +218,8 @@ describe("given the real engine's city with one of its vehicles standing in the 
       ...[1.22, 1.6, 1.9].flatMap((y) => [-1.1, -1.9].flatMap((z) => [1, -1].map((side) => [[side * 3, y, z], [-side * 0.2, y, z]] as const))),
       ...[1.22, 1.6, 1.9].map((y) => [[0.5, y, -5], [0.5, y, -1.6]] as const),
       ...[-1.1, -1.6].map((z) => [[0.5, 3.4, z], [0.5, 0.3, z]] as const),
+      // The roof and what stands on it: a cruiser's light bar.
+      ...[-0.45, -0.3, -0.15, 0].map((z) => [[0.35, 3.4, z], [0.35, 0.9, z]] as const),
     ];
     for (const vehicle of VEHICLES) {
       const car = parked(vehicle);
@@ -259,14 +261,19 @@ describe("given the real engine's city with one of its vehicles standing in the 
         deepest = Math.max(deepest, depth(rig.torso()));
       }
       expect(deepest, `the ${vehicle.name}: walked into (m)`).toBeLessThan(0.05);
-      const from = inWorld(car, 2.6, 1.7, -1.5);
-      const slot = ragdolls.place(from, new THREE.Quaternion(), inWorld(car, 0, 1.7, -1.5).sub(from).normalize().multiplyScalar(6), new THREE.Vector3(), 30, -1, { cop: false, look: driverLook(1, 0) });
+      // From the side he is not on, over the bed's own walls.
+      const from = inWorld(car, -2.4, 2, -1.5);
+      const slot = ragdolls.place(from, new THREE.Quaternion(), inWorld(car, 0, 2, -1.5).sub(from).normalize().multiplyScalar(6), new THREE.Vector3(), 30, -1, { cop: false, look: driverLook(1, 0) });
       const torso = new THREE.Vector3();
       let thrown = 0;
+      let nearest = Infinity;
       for (let step = 0; step < 60; step++) {
-        rig.run(1 / 30);
-        if (ragdolls.torso(slot, torso, null)) thrown = Math.max(thrown, depth(torso));
+        rig.run(1 / 60);
+        if (!ragdolls.torso(slot, torso, null)) continue;
+        thrown = Math.max(thrown, depth(torso));
+        nearest = Math.min(nearest, Math.abs(car.group.worldToLocal(torso.clone()).x));
       }
+      expect(nearest, `control: he reached the ${vehicle.name}`).toBeLessThan(1.5);
       expect(thrown, `the ${vehicle.name}: thrown into (m)`).toBeLessThan(0.1);
     }
   });
