@@ -308,6 +308,59 @@ describe("given a door torn off the player's car, lying on a sidewalk of the cit
   });
 });
 
+describe("given the player's car standing in the city, on the road and then on a sidewalk", () => {
+  /** What a frame has of the car once it stands: its height over the sim's own in the lamps' light, in the picture and after it, and the driver's eye's (m). */
+  function heightsAt(x: number, z: number): { lamps: number; picture: number; after: number; eye: number } {
+    const own = car();
+    const { group } = own;
+    own.spawnFacing(x, z, own.yaw, 0);
+    runSeconds(engine, 1.5);
+    let [sim, lamps, picture, after, eye] = [0, 0, 0, 0, 0];
+    const cine = vi.spyOn(engine["cine"], "render").mockImplementation((scene, camera) => {
+      scene.updateMatrixWorld();
+      picture = group.matrixWorld.elements[13]!;
+      eye = camera.position.y;
+    });
+    const lit = vi.spyOn(engine["lampLights"], "update").mockImplementation(() => void (lamps = group.position.y));
+    const updateCamera = engine["updateCamera"].bind(engine);
+    const frameDrawn = engine["frameDrawn"].bind(engine);
+    engine["updateCamera"] = (dt) => {
+      sim = group.position.y;
+      updateCamera(dt);
+    };
+    engine["frameDrawn"] = () => {
+      after = group.position.y;
+      frameDrawn();
+    };
+    runSeconds(engine, 0.05);
+    engine["updateCamera"] = updateCamera;
+    engine["frameDrawn"] = frameDrawn;
+    cine.mockRestore();
+    lit.mockRestore();
+    return { lamps: lamps - sim, picture: picture - sim, after: after - sim, eye: eye - sim };
+  }
+
+  it("when he drives in first person, then the picture, the lamps' light and his eye have the car up on the street as drawn alike, and the sim has it back as soon as the picture is done", () => {
+    const { x, z } = car().group.position;
+    const seat = engine["seat"];
+    const was = seat.view;
+    seat.view = "first";
+    try {
+      const road = heightsAt(x, z);
+      const spot = onSidewalk(x, z);
+      const sidewalk = heightsAt(spot.x, spot.z);
+      for (const [name, at, top] of [["road", road, 0.015], ["sidewalk", sidewalk, 0.06]] as const) {
+        expect(at.picture, `${name}: the picture`).toBeCloseTo(top, 3);
+        expect(at.lamps, `${name}: the lamps' light`).toBeCloseTo(at.picture, 6);
+        expect(at.after, `${name}: the sim's again`).toBe(0);
+      }
+      expect(sidewalk.eye - road.eye, "his eye, the more on the sidewalk").toBeCloseTo(sidewalk.picture - road.picture, 2);
+    } finally {
+      seat.view = was;
+    }
+  });
+});
+
 describe("given a car of the city tied behind the player's, both standing", () => {
   // mutation: in engine-race.ts `follow`, `const rolls = 1;`
   it("when the cable has pulled and leads off to the side of its nose, then it stands still: its front wheels are held toward the cable, and it turned on the spot until something hit it", () => {

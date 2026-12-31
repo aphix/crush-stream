@@ -759,7 +759,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     this.live = live;
     this.mesh.visible = this.mesh.count > 0;
     this.purses?.importPoses(r.purses);
-    this.purses?.pose(this.alpha);
+    this.purses?.pose(this.alpha, this.drawnFloor);
     this.ropeReport.command = r.ropeCommand;
     this.ropeReport.floats.set(r.ropes);
     if (r.thuds !== null) for (let k = 0; k < r.thuds.length; k += BODY_HIT_FLOATS) this.logBodyHit(r.thuds[k]!, r.thuds[k + 1]!, r.thuds[k + 2]!, r.thuds[k + 3]!, r.thuds[k + 4]!);
