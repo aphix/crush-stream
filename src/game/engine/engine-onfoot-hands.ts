@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { PLAYER_PUNCH_LAND } from "../ai/civilians/civilian-constants.ts";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
 import type { FootHud } from "../hud/hud-store.ts";
 import { detCos, detSin } from "../kernel/physics-core.js";
@@ -7,7 +6,7 @@ import { throughUse } from "../present/hand-grips.ts";
 import { PARTS } from "../present/ragdoll-body.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
-import { HELD, heldItem, isTasted, isWeapon } from "../world/openworld/held-items.ts";
+import { blowOf, HELD, heldItem, isSwung, isTasted, isWeapon } from "../world/openworld/held-items.ts";
 import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import { type CarryHost, OnFootCarry, setDownSpot } from "./engine-onfoot-carry.ts";
 import type { PeopleHere } from "./engine-onfoot-talk.ts";
@@ -150,7 +149,7 @@ export class OnFootHands {
     this.host.changed();
   }
 
-  /** Fire goes down: a load is thrown; anything else only while he aims, else he takes a sip or a bite if there is one left: no click both drinks a cup and throws it away. False: his hands hold a weapon, whose fire it is. */
+  /** Fire goes down: a load is thrown; anything else only while he aims, else he takes a sip or a bite if there is one left: no click both drinks a cup and throws it away. False: his hands hold a weapon or something to swing, whose blow it is. */
   fire(aiming: boolean): boolean {
     if (this.load.index >= 0) {
       if (!this.load.lowering) this.load.throwIt();
@@ -158,9 +157,10 @@ export class OnFootHands {
     }
     if (!this.full) return false;
     if (this.throwIn >= 0) return true;
+    if (!aiming && isSwung(this.thing)) return false;
     if (aiming) {
       this.host.ragdolls.walker.punch();
-      this.throwIn = PLAYER_PUNCH_LAND;
+      this.throwIn = blowOf(this.thing).land;
     } else if (isTasted(this.thing) && this.left > 0 && this.use === 0) {
       this.left--;
       this.usedFor = 0;
@@ -302,6 +302,7 @@ export class OnFootHands {
     if (!this.holdsThing) return null;
     const { name, use } = heldItem(this.held);
     if (this.load.index >= 0) return { name, use: "Throw", aiming };
+    if (use === "swing") return { name, use: "Swing", aiming };
     return { name, use: this.left === 0 || !isTasted(this.thing) ? null : use === "eat" ? "Eat" : "Drink", aiming };
   }
 }

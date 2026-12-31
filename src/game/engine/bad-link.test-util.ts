@@ -413,6 +413,7 @@ export class BadRoom {
     const acts = new OpenWorldActs(
       {
         actorPlace: (actor, out) => this.host.placeOf(actor, out),
+        holds: () => 0,
         now: () => this.now / 1000,
         self: () => HOST,
         guest: () => false,

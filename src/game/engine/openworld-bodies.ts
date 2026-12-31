@@ -16,6 +16,7 @@ import { PlaceFootprints } from "../world/openworld/place-footprints.ts";
 import type { Place } from "../world/openworld/walk-graph.ts";
 import { addBodyRecord, BODY_FLAG, BODY_KIND, type BodyFrame, type BodyMotion } from "../net/body-codec.ts";
 import { CATCH_UP, FASTEST, FOLLOW, followAnchor, SNAP_M, STAND_REACH, STILL } from "./body-follow.ts";
+import type { Blow } from "../world/openworld/held-items.ts";
 import { idOf, kindOf, PEOPLE_EXTRA } from "./people-index.ts";
 
 /** Physical bodies for the civilians near a player, desktop and phone: each costs a ragdoll in the dummies' world (12 parts, their joints and motors) every step. */
@@ -266,13 +267,13 @@ export class OpenWorldBodies {
     return body === NOBODY ? NOBODY : this.slot[body]!;
   }
 
-  /** The player's punch from (x, z), his feet at `feet` m, along (dirX, dirZ): the first body on its feet in its reach and arc is blown at `speed` and staggered; its civilian, or -1. */
-  punch(x: number, feet: number, z: number, dirX: number, dirZ: number, speed: number): number {
+  /** The player's `blow` from (x, z), his feet at `feet` m, along (dirX, dirZ): the first body on its feet in its reach and arc is blown at its speed and staggered; its civilian, or -1. */
+  punch(x: number, feet: number, z: number, dirX: number, dirZ: number, blow: Blow): number {
     for (let body = 0; body < this.size; body++) {
       if (this.resident[body]! === NOBODY || this.resident[body]! >= this.held.length || this.struckAt[body]! > -Infinity) continue;
       const slot = this.slot[body]!;
-      if (!this.host.torso(slot, _torso) || punchGap(x, z, dirX, dirZ, _torso.x, _torso.z, _torso.y - this.host.torsoOver(slot) - feet) < 0) continue;
-      this.host.blow(slot, dirX, 0.3, dirZ, speed);
+      if (!this.host.torso(slot, _torso) || punchGap(x, z, dirX, dirZ, _torso.x, _torso.z, _torso.y - this.host.torsoOver(slot) - feet, blow.reach) < 0) continue;
+      this.host.blow(slot, dirX, 0.3, dirZ, blow.speed);
       return this.resident[body]!;
     }
     return NOBODY;

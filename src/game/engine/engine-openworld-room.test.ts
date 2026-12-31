@@ -244,6 +244,7 @@ function room({ bodies = false, guests = 1, law = false }: RoomOptions = {}) {
   const acts = new OpenWorldActs(
     {
       actorPlace: (actor, out) => host.director.playerPlace(actor, out),
+      holds: (actor) => host.director.playerHolds(actor),
       now: () => now / 1000,
       self: () => HOST_CAR_SLOT,
       guest: () => false,

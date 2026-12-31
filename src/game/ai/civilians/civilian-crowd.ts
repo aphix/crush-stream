@@ -51,6 +51,7 @@ import { createCrowdPoses, sizeOf, type CrowdPoses } from "./crowd-poses.ts";
 import { DogPlacing } from "./dog-spot.ts";
 import { dogOutWith } from "./society-dog-walks.ts";
 import { OUT_HOW } from "./out-of-car.ts";
+import { FIST } from "../../world/openworld/held-items.ts";
 import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { keepOffScreens } from "../../world/openworld/street-screens.ts";
 
@@ -579,15 +580,15 @@ export class CivilianCrowd {
     this.log.logPair(EVENT_KIND.push, victim, pusher, seconds);
   }
 
-  /** The shown civilian nearest a punch thrown at (x, z), his feet at `feet` m, along (dirX, dirZ), within its reach and arc, whom no body stands for (`held`); -1 for none, or without authority. */
-  punchTarget(x: number, feet: number, z: number, dirX: number, dirZ: number, held: Uint8Array | null): number {
+  /** The shown civilian nearest a blow struck at (x, z), his feet at `feet` m, along (dirX, dirZ), within its `reach` m and arc, whom no body stands for (`held`); -1 for none, or without authority. */
+  punchTarget(x: number, feet: number, z: number, dirX: number, dirZ: number, held: Uint8Array | null, reach = FIST.reach): number {
     if (!this.authority) return -1;
     const { x: px, z: pz, shown, feetY } = this.poses;
     let nearest = -1;
     let nearestGap = Infinity;
     for (let resident = 0; resident < this.poses.bodies; resident++) {
       if (shown[resident] === 0 || (held !== null && held[resident] === 1)) continue;
-      const gap = punchGap(x, z, dirX, dirZ, px[resident]!, pz[resident]!, feetY[resident]! - feet);
+      const gap = punchGap(x, z, dirX, dirZ, px[resident]!, pz[resident]!, feetY[resident]! - feet, reach);
       if (gap < 0 || gap >= nearestGap) continue;
       nearestGap = gap;
       nearest = resident;

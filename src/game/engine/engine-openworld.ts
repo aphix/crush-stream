@@ -26,7 +26,7 @@ import { ClientCrowdClock } from "../ai/civilians/crowd-clock.ts";
 import { gameHourAtMinute, gameMinuteAt, secondsOfGameMinutes, tickAt } from "../ai/civilians/civilian-clock.ts";
 import { nearestPlaceTo } from "../ai/civilians/civilian-map-index.ts";
 import { playerOwner } from "../ai/civilians/dog-table.ts";
-import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, NEWS, NO_PLACE, PLAYER_ACTORS, PLAYER_KO_BLOWS, PLAYER_KO_WINDOW, PLAYER_PUNCH_REACH, PLAYER_PUNCH_SPEED, SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, NEWS, NO_PLACE, PLAYER_ACTORS, PLAYER_KO_BLOWS, PLAYER_KO_WINDOW, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { fillAwakeAtHomes } from "../ai/civilians/society-awake.ts";
 import { ImaginedHouseholds } from "../ai/civilians/society-households.ts";
 import { HomeLights } from "../present/facade-homes.ts";
@@ -93,7 +93,7 @@ import { animalPoses, animalRow } from "../ai/civilians/dog-spot.ts";
 import { handFedSubject } from "../ai/civilians/society-dogs.ts";
 import { litterKindAt, litterNear } from "../ai/civilians/society-litter.ts";
 import { type Bodies, type Holder, leashHandOf, NO_TABLE, poseHeld } from "../present/hand-grips.ts";
-import { HELD, heldItem, itemOfLitter, type LitterName } from "../world/openworld/held-items.ts";
+import { type Blow, FIST, HELD, heldItem, itemOfLitter, type LitterName } from "../world/openworld/held-items.ts";
 import { OpenWorldGaze } from "./engine-openworld-gaze.ts";
 import { HeadstoneSolids } from "./engine-openworld-graves.ts";
 import { type GolfBallDrawing, OpenWorldGolf } from "./openworld-golf.ts";
@@ -377,7 +377,7 @@ export type OpenWorldPorts = {
   /** A civilian who turned on this browser's player on foot lands a swing: he takes the walker's knockdown, pushed along (dirX, dirZ). */
   strikeWalker(dirX: number, dirZ: number): void;
   /** His punch lands where no cop or civilian took it: a knockable prop within reach and arc is knocked. */
-  punchProp(x: number, feet: number, z: number, dirX: number, dirZ: number): void;
+  punchProp(x: number, feet: number, z: number, dirX: number, dirZ: number, blow: Blow): void;
   /** A civilian's swing lands on him and does not fell him yet: a blow and a stagger, pushed along (dirX, dirZ). */
   staggerWalker(dirX: number, dirZ: number): void;
   /** The first dummy of the ragdoll pool that the ray meets within `range` m, into `out`, skipping the walker of actor `actor` when he is this machine's own player. */
@@ -1576,8 +1576,8 @@ export class OpenWorldDirector {
     } else this.ports.staggerWalker(this.walkerStrike.dirX, this.walkerStrike.dirZ);
   }
 
-  /** Actor `actor`'s punch lands from (x, z), his feet at `feet` m, going (dirX, dirZ), at the authority: the first of a foot cop, a civilian's body, a drawn civilian, another player, a knockable prop within reach and arc takes it. */
-  punch(actor: number, x: number, feet: number, z: number, dirX: number, dirZ: number): void {
+  /** Actor `actor`'s `blow` lands from (x, z), his feet at `feet` m, going (dirX, dirZ), at the authority: the first of a foot cop, a civilian's body, a drawn civilian, another player, a knockable prop within reach and arc takes it. */
+  punch(actor: number, x: number, feet: number, z: number, dirX: number, dirZ: number, blow = FIST): void {
     const crowd = this.crowd;
     if (crowd === null || this.ports.isClient()) return;
     const fist = this.fistRay;
@@ -1586,22 +1586,23 @@ export class OpenWorldDirector {
     fist.eyeZ = z;
     fist.dirX = dirX;
     fist.dirZ = dirZ;
-    if (this.toBars(fist, PLAYER_PUNCH_REACH) < PLAYER_PUNCH_REACH) return;
-    if (this.law?.punchCop(x, feet, z, dirX, dirZ, this.seconds, actor) === true) return;
-    let c = this.bodies?.punch(x, feet, z, dirX, dirZ, PLAYER_PUNCH_SPEED) ?? -1;
+    if (this.toBars(fist, blow.reach) < blow.reach) return;
+    if (this.law?.punchCop(x, feet, z, dirX, dirZ, this.seconds, actor, blow) === true) return;
+    let c = this.bodies?.punch(x, feet, z, dirX, dirZ, blow) ?? -1;
     if (c < 0) {
-      c = crowd.punchTarget(x, feet, z, dirX, dirZ, this.bodies?.held ?? null);
-      if (c >= 0) this.bodies?.flinch(crowd.poses, c, dirX, dirZ, PLAYER_PUNCH_SPEED);
+      c = crowd.punchTarget(x, feet, z, dirX, dirZ, this.bodies?.held ?? null, blow.reach);
+      if (c >= 0) this.bodies?.flinch(crowd.poses, c, dirX, dirZ, blow.speed);
     }
-    if (c < 0 && this.blows.punch(actor, x, feet, z, dirX, dirZ, this.seconds)) return;
+    if (c < 0 && this.blows.punch(actor, x, feet, z, dirX, dirZ, this.seconds, blow)) return;
     if (c < 0) {
-      this.ports.punchProp(x, feet, z, dirX, dirZ);
+      this.ports.punchProp(x, feet, z, dirX, dirZ, blow);
       return;
     }
     crowd.punched(c, x, z, this.seconds);
     if (this.seconds - this.punchedAt[c]! > PLAYER_KO_WINDOW) this.punches[c] = 0;
     this.punchedAt[c] = this.seconds;
-    const knockedOut = ++this.punches[c]! >= PLAYER_KO_BLOWS;
+    this.punches[c]! += blow.weight;
+    const knockedOut = this.punches[c]! >= PLAYER_KO_BLOWS;
     if (knockedOut) {
       this.punches[c] = 0;
       crowd.knockOut(c, this.seconds, dirX, dirZ);

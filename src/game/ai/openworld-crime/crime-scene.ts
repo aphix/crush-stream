@@ -21,6 +21,7 @@ import { COP_MODE } from "./foot-cops.ts";
 import { FootLaw } from "./foot-law.ts";
 import type { Hurdles } from "./hurdles.ts";
 import type { CrossingSignals, FootDoes, LawPorts, LineOfSight, OffenceSource, Spot } from "./offence-source.ts";
+import { FIST } from "../../world/openworld/held-items.ts";
 import { WILL } from "./suspect-will.ts";
 import { PatrolCars, type PatrolCarPorts } from "./patrol-cars.ts";
 import type { ArrestCars } from "./arrests.ts";
@@ -327,7 +328,7 @@ export class CrimeScene {
   }
 
   /** Player `actor`'s punch from (x, z), his feet at `feet` m, along (dirX, dirZ): the nearest shown foot cop in reach and arc takes it, the law knows of the fight at once, and his `COP_KO_BLOWS`th blow puts the cop down. False when no cop was hit, or without authority. */
-  punchCop(x: number, feet: number, z: number, dirX: number, dirZ: number, seconds: number, actor = this.ports.self()): boolean {
+  punchCop(x: number, feet: number, z: number, dirX: number, dirZ: number, seconds: number, actor = this.ports.self(), blow = FIST): boolean {
     if (!this.authority) return false;
     // Whoever has him from behind is hit wherever the blow goes.
     let nearest = this.law.players[actor]?.strikesOut(seconds) ?? -1;
@@ -335,14 +336,15 @@ export class CrimeScene {
     let nearestGap = nearest < 0 ? Infinity : 0;
     for (let cop = 0; cop < FOOT_COP_COUNT; cop++) {
       if (poses.shown[cop] === 0) continue;
-      const gap = punchGap(x, z, dirX, dirZ, poses.x[cop]!, poses.z[cop]!, this.copGround(cop) - feet);
+      const gap = punchGap(x, z, dirX, dirZ, poses.x[cop]!, poses.z[cop]!, this.copGround(cop) - feet, blow.reach);
       if (gap < 0 || gap >= nearestGap) continue;
       nearestGap = gap;
       nearest = cop;
     }
     if (nearest < 0) return false;
     this.law.players[actor]?.fightKnown(seconds);
-    if (++this.copBlows[nearest]! >= COP_KO_BLOWS) {
+    this.copBlows[nearest]! += blow.weight;
+    if (this.copBlows[nearest]! >= COP_KO_BLOWS) {
       this.copBlows[nearest] = 0;
       this.downCop(nearest, felled(nearest, poses.x[nearest]!, this.copGround(nearest), poses.z[nearest]!, dirX, dirZ, blankStrike()), seconds);
     }

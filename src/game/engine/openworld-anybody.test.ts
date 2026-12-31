@@ -17,6 +17,7 @@ import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import type { RagdollSystem } from "../present/engine-ragdoll.ts";
 import { flatSystem } from "../present/ragdoll-throws.test-util.ts";
 import { blankStrike, felled, FIGURE_KG, type FigureStrike } from "../scenes/figure-strike.ts";
+import { FIST } from "../world/openworld/held-items.ts";
 import { OpenWorldBodies } from "./openworld-bodies.ts";
 import { RagdollBodyHost } from "./ragdoll-body-host.ts";
 
@@ -167,7 +168,7 @@ describe.each(SEEDS.flatMap((seed) => WHO.map(({ name, out }) => ({ name, seed, 
     expect(crowd.punchTarget(x[who]! - dirX, feetY[who]!, z[who]! - dirZ, dirX, dirZ, others), "whom the fist meets").toBe(who);
     const { bodies, run } = await onTheHook(it);
     run(0.5);
-    expect(bodies.punch(x[who]! - dirX, 0, z[who]! - dirZ, dirX, dirZ, 3), "whose body takes it").toBe(who);
+    expect(bodies.punch(x[who]! - dirX, 0, z[who]! - dirZ, dirX, dirZ, FIST), "whose body takes it").toBe(who);
     run(0.5);
     expect(bodies.standing(who), "on its feet").toBe(true);
     crowd.knockOut(who, seconds, dirX, dirZ);

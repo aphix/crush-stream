@@ -9,6 +9,7 @@ import { BODY_POSTURE } from "../net/body-codec.ts";
 import type { FigureStrike } from "../scenes/figure-strike.ts";
 import { sightWhere } from "../present/civilian-art.test-util.ts";
 import type { CrowdSight } from "../present/civilian-art.ts";
+import { FIST } from "../world/openworld/held-items.ts";
 import type { Place } from "../world/openworld/walk-graph.ts";
 import { dressOfPerson } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
@@ -142,8 +143,8 @@ describe("given somebody of 3, 7, 14, 30 or 95 walking by an eye", () => {
     const slot = bodies.slotOf(0);
     expect(slot, "the slot of her body").toBeGreaterThanOrEqual(FIRST_SLOT);
     const { x, z } = host.bodies.get(slot)!;
-    expect(bodies.punch(x - 1, 3, z, 1, 0, 3), "from a floor up").toBe(-1);
-    expect(bodies.punch(x - 1, 0, z, 1, 0, 3), "on her ground").toBe(0);
+    expect(bodies.punch(x - 1, 3, z, 1, 0, FIST), "from a floor up").toBe(-1);
+    expect(bodies.punch(x - 1, 0, z, 1, 0, FIST), "on her ground").toBe(0);
     expect(host.blows, "bodies struck").toHaveLength(1);
     expect(host.blows[0]!.slot, "the one struck").toBe(slot);
   });
