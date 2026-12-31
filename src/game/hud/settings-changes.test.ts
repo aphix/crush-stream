@@ -83,6 +83,7 @@ describe("given the settings menu, where each setting is a group of HUD fields w
       hatching: 0.4,
       rimLight: 0.6,
       minds: false,
+      speech: true,
       compass: false,
       compassFriends: true,
       minimap: false,

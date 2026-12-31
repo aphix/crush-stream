@@ -89,6 +89,16 @@ export class CarRadios {
     return this.play(near, WINDOW_GAIN / (1 + (away / HALF_AT) ** 2), WINDOW_HZ + (FAR_HZ - WINDOW_HZ) * clamp01(away / LOST_BEYOND), position.x, position.z);
   }
 
+  /** Whose radio car `car` has; -1 for none. */
+  ownerOf(car: number): number {
+    return this.person[car]!;
+  }
+
+  /** Whether the radio of car `car` is there and on. */
+  isOn(car: number): boolean {
+    return this.hasRadio(this.person[car]!) && this.off[car] === 0;
+  }
+
   /** Whether the car the player sits in has somebody's radio, and whether it is on; null for a car without one. */
   state(): "on" | "off" | null {
     const { inside } = this;
@@ -125,7 +135,7 @@ export class CarRadios {
       const isHeard = car === this.beside;
       const { position } = cars[car]!.group;
       const away = hypot2(position.x - x, position.z - z);
-      if (away > (isHeard ? LOST_BEYOND : HEARD_WITHIN) || !this.hasRadio(this.person[car]!) || this.off[car] === 1) continue;
+      if (away > (isHeard ? LOST_BEYOND : HEARD_WITHIN) || !this.isOn(car)) continue;
       if (cars[car]!.velocity.length() > (isHeard ? LOST_ABOVE : HEARD_BELOW) || !this.world.isDriven(car)) continue;
       if (isHeard) return car;
       if (away >= least) continue;

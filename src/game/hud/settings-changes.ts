@@ -51,6 +51,7 @@ const BASE_SETTINGS = {
   hatch: { section: "playback", label: "Hatching", defaults: { hatching: D.hatching } },
   rim: { section: "playback", label: "Rim light", defaults: { rimLight: D.rimLight } },
   minds: { section: "playback", label: "Minds", defaults: { minds: D.minds } },
+  speech: { section: "playback", label: "Voices", defaults: { speech: D.speech } },
   compass: { section: "playback", label: "Compass", defaults: { compass: D.compass }, shown: (s) => s.openworld },
   compassFriends: { section: "playback", label: "Friends on the compass", defaults: { compassFriends: D.compassFriends }, shown: (s) => s.openworld },
   minimap: { section: "playback", label: "Minimap", defaults: { minimap: D.minimap }, shown: (s) => s.openworld },

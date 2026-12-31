@@ -154,6 +154,8 @@ const BASE_FIELDS = {
   rim: orNull(num(R.rim.min, R.rim.max, 0)),
   // null = Auto (on for a desktop at FX high or ultra); 1 or 0 pins Needle's thoughts on or off.
   minds: orNull(flag(true)),
+  // The open world's spoken voices: a download on first use, so off unless the URL says so.
+  speech: flag(D.speech),
   // null = Auto: the open world's compass is up, on a phone only while a place is picked.
   compass: orNull(flag(true)),
   cfriends: flag(D.compassFriends),

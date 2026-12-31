@@ -145,7 +145,12 @@ function airGrown(state: CityState, tick: number): number {
   return 1 + Math.floor(residentDraws(state.seed, state.capacity, STREAM.rumor, tick)() * GROWN_MOST);
 }
 
-/** Every hour of the show `host` tells what the city talks about most that she has not told yet, and is not about herself; whoever is for the show and awake has it from her. */
+/** Whether `resident` hears `host` tell the rumor in `slot` at `tick`: whoever is for the show and awake, but not the one it is about. */
+export function hearsStory(state: CityState, resident: number, host: number, slot: number, tick: number): boolean {
+  return resident !== state.rumors.get(slot, RUMOR.about) && sideOf(state, resident, host, dayOf(tick, state.startHour)) > 0 && !isAsleep(state, resident, tick);
+}
+
+/** Every hour of the show `host` tells what the city talks about most that she has not told yet, and is not about herself; her listeners have it from her (`hearsStory`). */
 function tellTalkOfTown(state: CityState, host: number, tick: number): void {
   const { rumors } = state;
   let most = 0;
@@ -161,8 +166,7 @@ function tellTalkOfTown(state: CityState, host: number, tick: number): void {
   if (slot < 0) return;
   rumors.set(slot, RUMOR.aired, tick);
   const heard = { slot, grown: airGrown(state, tick), about: rumors.get(slot, RUMOR.about), from: host };
-  const day = dayOf(tick, state.startHour);
-  for (let resident = 0; resident < state.capacity; resident++) if (resident !== heard.about && sideOf(state, resident, host, day) > 0 && !isAsleep(state, resident, tick)) learn(state, resident, heard, tick);
+  for (let resident = 0; resident < state.capacity; resident++) if (hearsStory(state, resident, host, slot, tick)) learn(state, resident, heard, tick);
 }
 
 /** What is told on the pirate radio at `tick`: by whom, which rumor, how much it has grown and when she told it; null while it is silent or plays records. */

@@ -72,6 +72,14 @@ Setting it up on the box (once; the box needs no rebuild or deploy for music):
 
 `VITE_MUSIC_BASE` (build time, a Vite client variable like `BASE_URL`) points the game at a music folder elsewhere, e.g. `VITE_MUSIC_BASE=https://cdn.example/crush-music/ npm run build:node`; on Windows `node scripts/with-app-env.mjs VITE_MUSIC_BASE=https://cdn.example/crush-music/ npm run build:node`. A value without a trailing slash gets one. The audio element is cross-origin anonymous so its samples reach the Web Audio graph: a folder on another origin must send `Access-Control-Allow-Origin` for both the mp3s and `manifest.json`, or the music plays as silence. `crush-deploy.sh` builds with `APP_BASE` only (a clean environment for `crush`), so the box uses the default `<APP_BASE>music/` unless the script is taught to pass `VITE_MUSIC_BASE`. There is no `.env` file in the repository.
 
+### The voices
+
+"Voices" speaks with files from `<APP_BASE>voices/`, a folder like the soundtrack's and like it never committed: Phonon 13M is licensed CC BY-NC 4.0, for use free of charge only, which this repository's own license does not cover. `voice-model.ts` names them; a game that earns money needs the model named there instead.
+
+1. `install -d -m 755 -o crush -g crush "$ROOT/shared/voices/phonon-13m"`, then `model.q8.gguf`, `config.json` and `tokenizer.json` from [gradium/phonon-13.3m-en](https://huggingface.co/gradium/phonon-13.3m-en) into it, unchanged (SHA-256 of the model: `76451f2ac8c4657c…`), owned by crush, mode 644.
+2. The four voices `voice-model.ts` names, `<id>.safetensors` from [gradium/phonon-voices](https://huggingface.co/gradium/phonon-voices) (Apache License 2.0), into `$ROOT/shared/voices/`.
+3. Re-render `deploy/nginx-crush.conf` as for the music. Dev: the same files under `public/voices/`.
+
 Dev: copy the mp3s (kebab names) into `public/music/`; Vite serves `public/` as is. With none there, the manifest lists files that are missing: a warn for each song of the station, then silence.
 
 ## The skin kernel (Rust -> WASM)

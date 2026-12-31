@@ -20,6 +20,28 @@ const AUTO_CHOICES: readonly (readonly [string, boolean | null])[] = [
   ["Off", false],
 ];
 
+/** A setting that is on or off, with a word beside it on how that is going (`note`). */
+export function OnOffRow({ label, title, note, value, changed, disabled, onPick }: { label: string; title: string; note: string; value: boolean; changed: boolean; disabled: boolean; onPick: (value: boolean) => void }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="hud-label relative w-12 shrink-0" title={title}>
+        {label}
+        <ChangedDot on={changed} />
+      </span>
+      <div className={cn(TRACK, "grid-cols-2")} role="group" aria-label={label}>
+        {([true, false] as const).map((pick) => (
+          <Button key={String(pick)} className={SEGMENT} variant={value === pick ? "default" : "ghost"} aria-pressed={value === pick} disabled={disabled} onClick={() => onPick(pick)}>
+            {pick ? "On" : "Off"}
+          </Button>
+        ))}
+      </div>
+      <span role="status" className="w-24 shrink-0 text-right text-xs tabular-nums text-fg/70">
+        {note}
+      </span>
+    </div>
+  );
+}
+
 /** A setting that is on, off, or the game's own to decide (`autoTitle` says how it does). */
 export function AutoRow({ label, title, autoTitle, value, changed, onPick }: { label: string; title: string; autoTitle: string; value: boolean | null; changed: boolean; onPick: (value: boolean | null) => void }) {
   return (

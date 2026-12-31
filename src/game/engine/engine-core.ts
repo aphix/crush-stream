@@ -19,7 +19,7 @@ import { DoorRig, type RamShot } from "../scenes/door-rig.ts";
 import { DoorRam } from "../present/engine-doors.ts";
 import type { CityHud } from "../hud/city-view.ts";
 import type { CityMap } from "./engine-openworld-map.ts";
-import { INITIAL_HUD, type ChaseHud, type CityLook, type CrashHudState, type FootHud, type LookAtHud } from "../hud/hud-store.ts";
+import { INITIAL_HUD, type ChaseHud, type CityLook, type CrashHudState, type FootHud, type LookAtHud, type SpeechState } from "../hud/hud-store.ts";
 import type { WeatherChoice } from "../world/openworld/weather.ts";
 import { beginImpact, FUDGE_GAP, fudgeStrength, holdForThrow, pairEta, phaseClock, struck } from "../match/phase.ts";
 import { IMPACT_MIN } from "../match/highlights.ts";
@@ -269,6 +269,11 @@ export abstract class EngineCore {
   protected cityHud(): CityHud | null {
     return null;
   }
+  /** How far the open world's voices are, for the HUD. */
+  protected speechState(): SpeechState {
+    return { phase: "none", megabytes: 0 };
+  }
+
   /** The pirate radio's story for the HUD; null where nobody hears it. */
   protected onAirText(): FootHud["said"] {
     return null;
@@ -459,6 +464,8 @@ export abstract class EngineCore {
   protected weather: WeatherChoice = INITIAL_HUD.weather;
   /** The HUD's Minds (`CrashHudState.minds`): null = Auto. */
   protected minds = INITIAL_HUD.minds;
+  /** The HUD's Voices (`CrashHudState.speech`). */
+  protected speech = INITIAL_HUD.speech;
   /** How the open world's compass and minimap are shown (`CrashHudState`). */
   protected cityLook: CityLook = { compass: INITIAL_HUD.compass, compassFriends: INITIAL_HUD.compassFriends, minimap: INITIAL_HUD.minimap };
   protected materialStrength = INITIAL_HUD.materialStrength;

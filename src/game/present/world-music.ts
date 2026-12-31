@@ -38,10 +38,10 @@ const STEP_SALT = 902;
 const SIDE_MOST = 0.7;
 const SIDE_FROM = 6;
 const PLACE_TAU_S = 0.08;
-const GAIN_STEP = 0.005;
+export const GAIN_STEP = 0.005;
 const SIDE_STEP = 0.02;
 /** A cutoff is sent again once it has moved by this share. */
-const CUTOFF_STEP = 0.03;
+export const CUTOFF_STEP = 0.03;
 /** The bass the lights go by: under this pitch (Hz), read over this many samples; its loudest of late fades by this share a second. */
 const BASS_HZ = 130;
 const BASS_SAMPLES = 1024;

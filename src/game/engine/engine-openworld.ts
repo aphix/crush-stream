@@ -783,6 +783,11 @@ export class OpenWorldDirector {
     return this.crowd?.crowdSeconds ?? 0;
   }
 
+  /** The resident at the wheel of engine car `car`; -1 for none. */
+  driverOf(car: number): number {
+    return this.people.occupantAt(car, SEAT_DRIVER);
+  }
+
   /** The crowd this machine draws, null while there is none. */
   get city(): CivilianCrowd | null {
     return this.crowd;

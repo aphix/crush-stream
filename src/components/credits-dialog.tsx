@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { MOTOR_SOUND_CREDIT } from "@/game/present/motor-tone";
 import { creditLines, loadManifest, musicBase, type MusicTrack } from "@/game/present/music-manifest";
+import { VOICE_CREDITS, VOICE_MODEL } from "@/game/present/voice-model";
 
 /** An external link: a new tab, with no opener and no referrer. */
 function ExternalLink({ href, children }: { href: string; children: string }) {
@@ -81,6 +82,15 @@ export function CreditsDialog({ open, onClose }: { open: boolean; onClose: () =>
         <p className="mt-2 text-xs">
           Engine sound: {engine.name} by {engine.author} (<ExternalLink href={engine.url}>{engine.url}</ExternalLink>), {engine.license} License (
           <ExternalLink href={engine.licenseUrl}>{engine.licenseUrl}</ExternalLink>). {engine.notice}
+        </p>
+      </section>
+      <section className="mt-3">
+        <p className="hud-label">Voices</p>
+        <p className="mt-2 text-xs">
+          Speech model: {VOICE_MODEL.name} by {VOICE_MODEL.author} (<ExternalLink href={VOICE_MODEL.url}>{VOICE_MODEL.url}</ExternalLink>), {VOICE_MODEL.license} (
+          <ExternalLink href={VOICE_MODEL.licenseUrl}>{VOICE_MODEL.licenseUrl}</ExternalLink>), unchanged; this license is the model's own, not the game's. Voices: Phonon voices by {VOICE_MODEL.author} (
+          <ExternalLink href={VOICE_CREDITS.voicesUrl}>{VOICE_CREDITS.voicesUrl}</ExternalLink>), {VOICE_CREDITS.voicesLicense}. Run by phonon-tts (
+          <ExternalLink href={VOICE_CREDITS.runtimeUrl}>{VOICE_CREDITS.runtimeUrl}</ExternalLink>), {VOICE_CREDITS.runtimeLicense}.
         </p>
       </section>
       <section className="mt-3">

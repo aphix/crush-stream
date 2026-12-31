@@ -22,6 +22,7 @@ kernels/skin/target
 # The soundtrack's mp3s are NCS music: licensed for use in the game, not for redistribution, so they never enter this public repo
 # (docs/DEPLOY.md, "Music"). The manifest beside them is committed as the reference copy.
 public/music/*.mp3
+public/voices/
 .soundAssetStaging/
 
 # The people's source models (README "Credits"): licensed for use in the game, not for passing on; only their bake is committed.

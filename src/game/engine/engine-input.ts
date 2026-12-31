@@ -382,6 +382,12 @@ export abstract class EngineInput extends EngineRigs {
     this.emitHud();
   }
 
+  /** The HUD's Voices: on, the model that speaks is loaded once. */
+  setSpeech(on: boolean): void {
+    this.speech = on;
+    this.emitHud();
+  }
+
   /** One of the settings of the open world's compass and minimap. */
   setCityLook(look: Partial<CityLook>): void {
     Object.assign(this.cityLook, look);
@@ -848,6 +854,9 @@ export abstract class EngineInput extends EngineRigs {
         break;
       case "minds":
         this.setMinds(D.minds);
+        break;
+      case "speech":
+        this.setSpeech(D.speech);
         break;
       case "compass":
       case "compassFriends":

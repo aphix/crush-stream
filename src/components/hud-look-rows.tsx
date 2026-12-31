@@ -1,12 +1,29 @@
 import type { HudProps } from "@/components/hud";
 import { CityRows } from "@/components/city-rows";
-import { AutoRow, RangeRow } from "@/components/hud-controls";
+import { AutoRow, OnOffRow, RangeRow } from "@/components/hud-controls";
 import { Button } from "@/components/ui/button";
-import { KNOB_RANGES } from "@/game/hud/hud-store";
+import { KNOB_RANGES, type SpeechState } from "@/game/hud/hud-store";
 import { isChanged } from "@/game/hud/settings-changes";
+import { VOICE_MODEL } from "@/game/present/voice-model";
 
 /** `off` for an unset look, else its strength as a percentage. */
 const strengthText = (v: number | null): string => (v === null ? "off" : `${Math.round(v * 100)}%`);
+
+/** How the voices are coming along, in a word or two. */
+function speechNote(phase: SpeechState["phase"], megabytes: number): string {
+  switch (phase) {
+    case "none":
+      return "desktop only";
+    case "loading":
+      return `${megabytes} of ${VOICE_MODEL.megabytes} MB`;
+    case "on":
+      return "ready";
+    case "failed":
+      return "failed";
+    case "off":
+      return `${VOICE_MODEL.megabytes} MB`;
+  }
+}
 
 /** The looks under Cel in the Playback section: the procedural sky, the two print looks (post tiers only), the people's rim light and minds, and the material and car contour strengths. */
 export function LookRows({ state, engine }: Pick<HudProps, "state" | "engine">) {
@@ -82,6 +99,15 @@ export function LookRows({ state, engine }: Pick<HudProps, "state" | "engine">) 
         value={state.minds}
         changed={isChanged(state, "minds")}
         onPick={(value) => engine.current?.setMinds(value)}
+      />
+      <OnOffRow
+        label="Voices"
+        title={`The pirate radio's host is heard, on her roof and from the radios of whoever listens to her (a ${VOICE_MODEL.megabytes} MB download on first use)`}
+        note={speechNote(state.speechPhase, state.speechMegabytes)}
+        value={state.speech}
+        changed={isChanged(state, "speech")}
+        disabled={state.speechPhase === "none"}
+        onPick={(value) => engine.current?.setSpeech(value)}
       />
       {state.openworld ? <CityRows state={state} engine={engine} /> : null}
       <RangeRow
