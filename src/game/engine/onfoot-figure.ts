@@ -40,10 +40,36 @@ const BUY_BLEND_S = 0.35;
 const BEAT_S = 0.5;
 const DANCE_BLEND_S = 0.5;
 
+/** A body with no news of its place for this long (s) stands. */
+const STANDS_AFTER_S = 0.1;
+
+/** How fast a figure goes that follows a body from place to place. The physics worker has no answer yet in some frames of a fast screen: those are no stop, and the way made up after them is no run. */
+export class Pace {
+  private speed = 0;
+  private waited = 0;
+
+  /** He stands. */
+  stand(): void {
+    this.speed = 0;
+    this.waited = 0;
+  }
+
+  /** His speed (m/s) `dt` s on, having gone `step` m. */
+  after(step: number, dt: number): number {
+    this.waited += dt;
+    if (step > 0 && this.waited > 0) {
+      this.speed = step / this.waited;
+      this.waited = 0;
+    } else if (this.waited > STANDS_AFTER_S) this.speed = 0;
+    return this.speed;
+  }
+}
+
 /** A player on foot drawn as a figure of the crowd while he sits, kneels or buys, from where his body stands and back to it: the same for this machine's own player and for everybody else's. */
 export class ActFigure {
   readonly pose: FigurePose = { x: 0, z: 0, yaw: 0, stride: 0, speed: 0, feetY: 0, surfaceY: 0, activity: ACTIVITY.none, clock: 0, left: ACTIVITY_OPEN_ENDED, held: 0, use: 0, look: 0 };
   phase: Phase = "none";
+  private readonly pace = new Pace();
   /** The seconds the next `step` takes (a double handed across a call is boxed; a field is written in place). */
   dt = 0;
   /** Where his body stands, which he steps back to off a seat. */
@@ -183,6 +209,7 @@ export class ActFigure {
     const { pose } = this;
     const activity = cuffed ? ACTIVITY.cuffed : ACTIVITY.cuffing;
     const step = this.phase === "grasped" ? hypot2(x - pose.x, z - pose.z) : 0;
+    if (this.phase !== "grasped") this.pace.stand();
     pose.clock = this.phase === "grasped" && pose.activity === activity ? pose.clock + dt : 0;
     this.phase = "grasped";
     this.sunk = 0;
@@ -192,7 +219,7 @@ export class ActFigure {
     pose.z = z;
     pose.yaw = yaw;
     pose.feetY = feet;
-    pose.speed = dt > 0 ? step / dt : 0;
+    pose.speed = this.pace.after(step, dt);
     pose.stride += step * STRIDE_RADIANS_PER_METRE;
   }
 

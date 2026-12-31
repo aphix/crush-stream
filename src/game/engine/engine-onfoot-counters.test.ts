@@ -60,7 +60,7 @@ describe("given a counter that sells food or drink to the city's people", () => 
     const coffee = new OnFootCoffee();
     let from = Infinity;
     const people = { city, isClosed: () => false, streetCounter: () => null, hasPartyFood: (_: number, z: number) => z >= from } as never;
-    const rows = map.places.at(-1)!.handouts!;
+    const rows = map.places.find((place) => place.handouts !== undefined)!.handouts!;
     const at = (z: number, facing = rows[2]!): number => coffee.look(people, new THREE.Vector3(rows[0]!, CHEST, z), facing);
     expect(at(3.8), "no table").toBe(Infinity);
     from = 3.8;

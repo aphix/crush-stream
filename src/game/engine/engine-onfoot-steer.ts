@@ -28,8 +28,8 @@ const FIRE_TURN_S = 0.6;
 /** Walking to a spot he slows by this much (m/s a metre left), to no less than this (m/s), so he stops on it. Tuned by feel. */
 const ARRIVE_RATE = 3;
 const ARRIVE_SPEED = 0.5;
-/** Led by the law he walks at `WALK_SPEED` (a hair over the cop's escort pace) to where his cop leads him, and stands once within this far (m) of it. */
-const LED_REACH = 0.5;
+/** Led by the law he stands once within this far (m) of where his cop leads him; on the way he slows onto it (`ARRIVE_RATE`), so he goes at the cop's own pace 0.4 m behind it. */
+const LED_REACH = 0.25;
 /** The middle of somebody dragged by the arms trails this far (m) behind the spot he would be led at. */
 const HAUL_ARMS = 1.5;
 /** In a cop's grip he gets no farther than this pace (m/s), and a push of so much (0 to 1) is a hard pull. */
@@ -85,16 +85,8 @@ export class OnFootSteer {
 
   /** In custody on foot (no patrol car has him yet): his walker walks to where his cop leads him, whatever he presses. */
   walkLed(): void {
-    const { ragdolls } = this.host;
-    const walker = ragdolls.walker;
-    if (!walker.active || !ragdolls.walkerTorso(_torso)) return;
-    if (hypot2(this.ledX - _torso.x, this.ledZ - _torso.z) < LED_REACH) {
-      walker.command = 0;
-      return;
-    }
-    walker.heading = detAtan2(this.ledX - _torso.x, this.ledZ - _torso.z);
-    walker.command = WALK_SPEED;
-    walker.ask();
+    const { walker } = this.host.ragdolls;
+    if (walker.active && !this.walkOver(this.ledX, this.ledZ, LED_REACH)) walker.ask();
   }
 
   /** The body lying at `body` is on the arms of the cop who drags him: moved into `body`, where they pull it to; false while they are slack. */
