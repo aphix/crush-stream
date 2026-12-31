@@ -47,7 +47,9 @@ const FLAT_ENOUGH = 0.02;
 /** A foot within this far (m) of where a standing foot goes is home. */
 const HOME_RADIUS = 0.05;
 /** So many steps home and he lets his feet stand where they are: a wall or a pole keeps one from its place. */
-const STEPS_HOME = 4;
+const STEPS_HOME = 3;
+/** Pushed this far (m) from where he took the last of them, he steps home again. */
+const PUSHED = 0.2;
 /** Where the swing foot stops, beside the hip: the hip's width times this, so the feet do not cross in a turn. */
 const FOOT_WIDTH = 1.15;
 /** A foot lands this much further ahead per m/s² of braking (m): a braking step reaches out. */
@@ -320,7 +322,7 @@ export class Gait {
     const speed = loc.speed;
     const pace = speed / this.size;
     this.still = pace <= MOVING_SPEED && Math.abs(loc.turnRate) <= MOVING_TURN;
-    if (!this.still || loc.asked || hypot2(this.pathX - this.homeX, this.pathZ - this.homeZ) > HOME_RADIUS * this.size) this.stepsHome = 0;
+    if (!this.still || loc.asked || hypot2(this.pathX - this.homeX, this.pathZ - this.homeZ) > PUSHED * this.size) this.stepsHome = 0;
     const moving = !this.still || !this.standing;
     this.pathX += detSin(loc.yaw) * speed * dt;
     this.pathZ += detCos(loc.yaw) * speed * dt;
@@ -397,7 +399,8 @@ export class Gait {
 
   /** The foot's cycle moves on: it lifts when its stance is up or it is out of reach (standing still: when it is not home), swings to where the pelvis will pass over, lands, and rolls over the ground while it is down. */
   private stepFoot(f: number, loc: Locomotion, pace: number, hipX: number, hipZ: number, ground: GroundAt, dt: number): void {
-    const mustStep = this.still && this.stepsHome < STEPS_HOME && this.planted[f]! === 1 && this.planted[1 - f]! === 1 && this.awayFromHome(f, loc.yaw);
+    const rests = this.still && this.stepsHome >= STEPS_HOME;
+    const mustStep = this.still && !rests && this.planted[f]! === 1 && this.planted[1 - f]! === 1 && this.awayFromHome(f, loc.yaw);
     if (mustStep) {
       this.phase = (SETTLE_LIFT_AT - CYCLE_OFFSET[f]! + 1) % 1;
       this.stepsHome++;
@@ -410,7 +413,7 @@ export class Gait {
     // A step home sets the cycle back to its lift: that is its beginning, not a stride come round. One who pushes at a wall sets the foot down at once: with a leg in the air he would tip into the slot before it.
     const wrapped = now < before && (!mustStep || loc.asked);
     const due = this.still ? mustStep : now >= this.liftAt[f]!;
-    if (this.planted[f]! === 1 && (due || ((this.planted[1 - f]! === 1 || pace < PIVOT_FREE_SPEED) && this.outOfReach(f, hipX, hipZ)))) this.liftOff(f, now);
+    if (this.planted[f]! === 1 && !rests && (due || ((this.planted[1 - f]! === 1 || pace < PIVOT_FREE_SPEED) && this.outOfReach(f, hipX, hipZ)))) this.liftOff(f, now);
     if (this.planted[f]! === 0) {
       this.swingFoot(f, wrapped ? 1 : Math.min(1, (now - this.liftAt[f]!) / (1 - this.liftAt[f]!)), now, loc, pace, hipX, hipZ, ground);
       if (wrapped) this.land(f, pace, ground);

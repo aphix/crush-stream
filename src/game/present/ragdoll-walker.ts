@@ -144,7 +144,7 @@ const NO_LOCKED_AXES: number = 0;
 /** What stands between these heights (m) over his feet he does not step on (`WALK_STEP` is the most he does): his legs or his chest would be in it. */
 const FACE_FROM = WALK_STEP + 0.02;
 const FACE_TO = 1.15;
-/** On his feet he comes to be drawn on his soles over this long (s), and off them again; not with one foot this much (m) over the other, on stairs: the lower he is drawn, the deeper a shoe is in a step. */
+/** On his feet he comes to be drawn on his soles over this long (s), and off them again: before a step and with one foot this much (m) over the other he is not, since the lower he is drawn the deeper a shoe is in the stairs. */
 const SOLES_S = 0.2;
 const UNEVEN = 0.05;
 /** He looks this far (m) ahead for it, half his breadth (m) to either side, and again this far (m) before the end of what he saw, a sprint's room to slow. */
@@ -394,6 +394,8 @@ export class Walker {
   private risesFrom = 0;
   /** How far (0 to 1) he is on his soles: at 1 he is drawn on them, not `HOVER` over the ground as his body is held. */
   onSoles = 0;
+  /** He slows for a step he is on or comes to. */
+  private nearsStep = false;
   private stageFor = 0;
   private framesOnFoot = 0;
   /** Seconds since his blow began (Infinity: none is under way), and how he strikes it. */
@@ -715,7 +717,7 @@ export class Walker {
     this.decideState(doll, upright, doll.cur[1]! + this.lower, step);
     if (this.state === "stand") this.leavesGround();
     const settles = step / SOLES_S;
-    this.onSoles = Math.max(0, Math.min(1, this.onSoles + (this.state === "stand" && !this.onPaws && this.floor.rise < UNEVEN ? settles : -settles)));
+    this.onSoles = Math.max(0, Math.min(1, this.onSoles + (this.state === "stand" && !this.onPaws && !this.nearsStep && this.floor.rise < UNEVEN ? settles : -settles)));
     this.sprinting = false;
     if (this.state === "climb") this.follow(doll, step);
     if (this.state === "leap") this.fly(doll, step);
@@ -1019,6 +1021,7 @@ export class Walker {
     this.rides(dt);
     this.getOut(dt, out, at);
     const pace = this.stays ? 0 : this.floor.pace(this.anchorPos[0]!, this.anchorPos[2]!, this.loco.yaw, this.command);
+    this.nearsStep = !this.stays && pace < this.command;
     // Ice is out of doors, and one who slows for a step has reckoned with it.
     const isSliding = this.slips && pace === this.command && !this.floor.indoors(this.gait.pathX, this.floor.level, this.gait.pathZ);
     this.loco.grip = isSliding ? activeGround().slick : 1;
