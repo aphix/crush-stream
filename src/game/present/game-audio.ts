@@ -11,6 +11,8 @@ import { DEFAULT_STATION, musicBase, type StationId } from "./music-manifest.ts"
 import { VOICES_PARAM } from "./constants.ts";
 import { StepSound } from "./step-sound.ts";
 import { SteadyAudioListener } from "./steady-audio.ts";
+import { HornSound } from "./horn-sound.ts";
+import { type JingleCar, TruckJingle } from "./truck-jingle.ts";
 import { TyreSound } from "./tyre-sound.ts";
 import { UiSound } from "./ui-sound.ts";
 import { WorldMusic, type WorldSong } from "./world-music.ts";
@@ -44,7 +46,7 @@ const PHONE_VOICES = 3;
 type WebkitWindow = Window & { webkitAudioContext?: typeof AudioContext };
 
 /** Where the player is, for the ambient bed, and the music of the world there: the engine fills one of these each frame. */
-export type AmbientScene = { place: Parameters<AmbientBed["set"]>[0]; hour: number; indoors: boolean; party?: number; rain?: number; sheltered?: boolean; song?: WorldSong | null };
+export type AmbientScene = { place: Parameters<AmbientBed["set"]>[0]; hour: number; indoors: boolean; party?: number; rain?: number; sheltered?: boolean; song?: WorldSong | null; iceCream?: JingleCar | null };
 /** A UI sound's name. */
 export type UiName = Parameters<UiSound["play"]>[0];
 
@@ -78,7 +80,7 @@ type GainBus = { gain: Pick<AudioParam, "setTargetAtTime"> };
  * The one audio façade: a single AudioContext, the three listener on the camera, and the buses
  *
  *   engines -> engineBus -> slowmoFilter -> master        tyres -> tyreBus -> slowmoFilter        music -> musicBus -> master        WorldMusic -> worldBus -> master
- *   HitSound -> hitBus (glass pairs: glassBus) -> master          AmbientBed, StepSound -> ambientBus -> master          UiSound -> uiBus -> master
+ *   HitSound -> hitBus (glass pairs: glassBus) -> master          AmbientBed, StepSound, TruckJingle, HornSound -> ambientBus -> master          UiSound -> uiBus -> master
  *   hitBus, glassBus, ambientBus, uiBus -> their sends -> one convolver (the shared reverb) -> wet -> master
  *   master -> EQ (`MASTER_EQ`) -> glue -> trim -> limiter -> ceiling (-1 dBFS) -> outlet (`mute`) -> destination
  *   the EQ's rumble cut -> bass branch (lowpass, drive, soft curve, highpass, wet) -> glue
@@ -113,6 +115,8 @@ export class GameAudio {
   private hits: Pick<HitSound, "hit" | "scrape" | "effect" | "frame" | "dispose"> | null = null;
   private ambient: Pick<AmbientBed, "set" | "setRain" | "thunder" | "frame" | "dispose"> | null = null;
   private steps: StepSound | null = null;
+  private jingle: TruckJingle | null = null;
+  private horns: HornSound | null = null;
   private ui: Pick<UiSound, "play" | "dispose"> | null = null;
   private motor: Pick<MotorSound, "update" | "playerLevel" | "releaseVoices" | "dispose"> | null = null;
   private tyres: TyreSound | null = null;
@@ -281,6 +285,8 @@ export class GameAudio {
     this.hits = new HitSound(context, hitBus, this.desktop, glassBus);
     this.ambient = new AmbientBed(context, ambientBus);
     this.steps = new StepSound(context, ambientBus, this.camera.matrixWorld.elements, this.desktop);
+    this.jingle = new TruckJingle(context, ambientBus, this.camera.matrixWorld.elements);
+    this.horns = new HornSound(context, ambientBus, this.camera.matrixWorld.elements);
     this.ui = new UiSound(context, uiBus);
     motor.load(context, listener).catch((reason: Error) => console.warn("motor sound: unavailable", reason));
     this.music = new MusicPlayer(context, musicBus, musicBase(import.meta.env), this.station);
@@ -403,12 +409,14 @@ export class GameAudio {
     this.stepCameraSpeed(dt, at[12]!, at[13]!, at[14]!);
     this.hits?.frame(dt, at[12]!, at[13]!, at[14]!, rate);
     if (this.steps) this.steps.rate = rate;
+    if (this.horns) this.horns.rate = rate;
     const now = context.currentTime;
     this.crossMusic(dt, scene.song ?? null, live, now);
     // The thud stands for a party's music, and for the club's where the real song is not heard.
     this.ambient?.set(scene.place, scene.hour, this.cameraSpeed, scene.indoors, firstPerson, (scene.party ?? 0) * (1 - (this.world?.share ?? 0)));
     this.ambient?.setRain(scene.rain ?? 0, firstPerson || scene.sheltered === true);
     this.ambient?.frame(dt, rate);
+    this.jingle?.frame(dt, scene.iceCream ?? null, rate);
     if (motor.update(dt, cars, this.camera, priority, rate, this.engineLevel === 0, firstPerson)) {
       this.engineBus.gain.setTargetAtTime(live ? engineBusGain(this.engineLevel) : 0, now, BUS_TAU_S);
       this.tyreBus?.gain.setTargetAtTime(live ? busGain(this.tyreLevel, BUS_FULL.tyres) : 0, now, BUS_TAU_S);
@@ -490,6 +498,11 @@ export class GameAudio {
     this.steps?.step(bank, speed, x, y, z);
   }
 
+  /** Car `car` at (x, y, z) honks its horn, on the World bus. */
+  horn(car: number, x: number, y: number, z: number): void {
+    this.horns?.honk(car, x, y, z);
+  }
+
   dispose(): void {
     document.removeEventListener("visibilitychange", this.onVisibility);
     if (this.listener) this.camera.remove(this.listener);
@@ -498,6 +511,8 @@ export class GameAudio {
     this.hits?.dispose();
     this.ambient?.dispose();
     this.steps?.dispose();
+    this.jingle?.dispose();
+    this.horns?.dispose();
     this.ui?.dispose();
     this.music?.dispose();
     this.world?.dispose();
@@ -522,6 +537,8 @@ export class GameAudio {
     this.ambient = null;
     this.ui = null;
     this.steps = null;
+    this.jingle = null;
+    this.horns = null;
     this.music = null;
     this.on = false;
     this.duck.level = 0;

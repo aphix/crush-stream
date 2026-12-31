@@ -50,7 +50,7 @@ export const VIEW_BOOM: Record<OnFootView, number> = { follow: FOLLOW_BOOM, shou
 /** The camera's ball (m): it stands this far off every solid, past the near plane (0.1 m). */
 export const CAMERA_RADIUS = 0.2;
 /** His head's centre and his eyes over his torso's centre (m: the head box at 1.63 m, the torso's at 1.11 m), and the eyes ahead of the head's centre. */
-const HEAD_OVER_TORSO = 0.52;
+export const HEAD_OVER_TORSO = 0.52;
 const EYE_OVER_TORSO = 0.54;
 const EYE_AHEAD = 0.1;
 /** An eye pulled in this near (m) to his head's centre would show the inside of his head and shoulders: they are not drawn to it. Tuned by feel. */

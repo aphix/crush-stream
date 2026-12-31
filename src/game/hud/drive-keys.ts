@@ -16,15 +16,18 @@ type Thing = NonNullable<FootHud["thing"]>;
 /** The names of the controls that act on it: fire, aim held, and let go. */
 export type ThingControls = { fire: string; aim: string; letGo: string };
 
-/** What each control does with `thing` in his hands, one act a control: `[control, act]`, the thing named where it leaves his hand. On a touch screen (`controls` null) the one line its Fire button needs, whose tap and hold differ. */
-export function thingHints({ name, use, aiming }: Thing, controls: ThingControls | null): [control: string, act: string][] {
+/** What each control does with `thing` in his hands, one act a control: `[control, act]`, the thing named where it leaves his hand. On a touch screen (`controls` null) the one line its Fire button needs, whose tap and hold differ but at a golf ball. */
+export function thingHints({ name, use, aiming, ball, note }: Thing, controls: ThingControls | null): [control: string, act: string][] {
+  if (note !== undefined) return [note];
   const throws = `throw the ${name.toLowerCase()}`;
-  if (controls === null) return use === "Throw" ? [] : use === null ? [["Hold Throw", throws]] : [[`Tap ${use}`, use.toLowerCase()], [`Hold ${use}`, throws]];
+  const does = ball ?? use?.toLowerCase() ?? "";
+  if (controls === null && ball !== undefined) return [[use ?? "", ball]];
+  if (controls === null) return use === "Throw" ? [] : use === null ? [["Hold Throw", throws]] : [[`Tap ${use}`, does], [`Hold ${use}`, throws]];
   const { fire, aim, letGo } = controls;
   const down: [string, string] = [letGo, "set it down"];
   if (aiming || use === "Throw") return [[fire, throws], down];
   const thrown: [string, string] = [`${aim} + ${fire}`, throws];
-  return use === null ? [thrown, down] : [[fire, use.toLowerCase()], thrown, down];
+  return use === null ? [thrown, down] : [[fire, does], thrown, down];
 }
 
 /**

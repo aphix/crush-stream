@@ -154,6 +154,7 @@ export const PURPOSES = {
   repoLot: { about: "whoever has the private tow truck waits at her lot for people to pay", label: "her own towing lot", log: "waited for people to pay at", mood: M.busy, outdoor: false, drive: false, crime: C.none, launch: STORY },
   roofGolf: { about: "whoever has the driving range on the roof runs it", label: "the driving range", log: "ran the driving range at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: STORY },
   golfGuest: { about: "a grown-up goes up to the driving range while it is open", label: "hitting golf balls", log: "hit balls off the roof at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: ["ai/civilians/society-golf.ts#rangeFor"] },
+  iceCream: { about: "goes out to the ice cream truck and home again", label: "an ice cream", log: "had an ice cream and went back to", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: ["ai/civilians/society-ice-cream.ts#hearJingle"] },
 } as const satisfies Readonly<Record<string, PurposeRow>>;
 
 /** Needs then purposes: every leg purpose by its code. */
@@ -277,8 +278,8 @@ export const EVENT_KINDS = {
   footChase: { about: "the cops were sent after a player on foot", remark: null, brain: [] },
   footArrest: { about: "a cop has a player on foot in custody", remark: null, brain: [] },
   // CityServices
-  serviceCar: { about: "which car is the bus, the rubbish truck or the street sweeper", remark: null, brain: [] },
-  serviceOut: { about: "the bus, the rubbish truck or the street sweeper came to grief", remark: null, brain: ["ai/civilians/society-outage.ts#applyServiceOut"] },
+  serviceCar: { about: "which car is the bus, the rubbish truck, the street sweeper or the ice cream truck", remark: null, brain: [] },
+  serviceOut: { about: "the bus, the rubbish truck, the street sweeper or the ice cream truck came to grief, or somebody drove it off", remark: null, brain: ["ai/civilians/society-outage.ts#applyServiceOut"] },
   // Hands
   litterDown: { about: "a player left something lying", remark: null, brain: [`${EVENTS}applyLitter`] },
   litterUp: { about: "a player picked something up", remark: null, brain: [`${EVENTS}applyLitter`] },
@@ -314,7 +315,7 @@ export const EVENT_KINDS = {
   fell: { about: "someone was knocked off their feet and gets up again", remark: "someone taking a fall", brain: ["ai/civilians/society-falls.ts#applyFall"] },
   // TowTruck
   towOut: { about: "a resident drives the garage's tow truck out", remark: null, brain: [TOW_OUT] },
-  towIn: { about: "the garage's tow truck or the street sweeper is in, and its driver has the rest of her day", remark: null, brain: ["ai/civilians/society-tow.ts#applyTowIn"] },
+  towIn: { about: "the garage's tow truck, the street sweeper or the ice cream truck is in, and its driver has the rest of her day", remark: null, brain: ["ai/civilians/society-tow.ts#applyTowIn"] },
   // StreetSweeper
   sweepOut: { about: "a resident drives the city's street sweeper out", remark: null, brain: [TOW_OUT] },
   // The dog of somebody under arrest
@@ -326,6 +327,12 @@ export const EVENT_KINDS = {
   // Blackout: the subject is the block (`PowerTable`)
   poleDown: { about: "the pole that carries a block's power came down", remark: "the lights going out", brain: [`${EVENTS}completeEvents`] },
   poleUp: { about: "a block's pole stands again", remark: null, brain: [`${EVENTS}completeEvents`] },
+  golfHead: { about: "a golfer on the roofs has hit a ball at a player's head", remark: null, brain: [] },
+  scared: { about: "a player swung a bat or a club at a child", remark: null, brain: ["ai/civilians/society-antics.ts#applyScared"] },
+  // IceCream
+  iceOut: { about: "a resident drives the ice cream truck out", remark: null, brain: [TOW_OUT] },
+  // Horns
+  horn: { about: "the driver of a car honks at what is in the way", remark: null, brain: [] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 type NewsRow = Row & { readonly words: string; readonly fame: 1 | 2 | 3 | 4 | 5; readonly tone: "good" | "funny" | "bad" };
@@ -339,6 +346,7 @@ export const NEWS_KINDS = {
   golfPane: { about: "a golf ball off the roofs cracked a window", words: "cracked a window at {place} with a golf ball, and blames the wind", fame: 2, tone: "funny" },
   golfHit: { about: "a golf ball off the roofs hit somebody", words: "hit somebody near {place} with a golf ball, and blames the wind", fame: 3, tone: "bad" },
   cutPower: { about: "a player knocked over the pole that carries a block's power", words: "knocked out the lights near {place}", fame: 5, tone: "funny" },
+  golfHead: { about: "a golf ball off the roofs knocked a player over", words: "knocked somebody over near {place} with a golf ball to the head, and blames the wind", fame: 4, tone: "funny" },
 } as const satisfies Readonly<Record<string, NewsRow>>;
 
 /**
@@ -492,6 +500,8 @@ export const LOG_EVENTS = {
   warnedRadio: { about: "warned the radio of the police", mood: M.proud },
   laidLow: { about: "stayed off the air for a night after a warning", mood: M.worried, stress: 0.05 },
   radioFined: { about: "was fined for the pirate radio", mood: M.angry, stress: 0.2 },
+  // IceCream
+  iceCreamOut: { about: "drove the ice cream truck round", mood: M.happy, stress: -0.05 },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
 /** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open); `meals` the hours [from, to) it cooks in, none for a place with no kitchen; `adults`: nobody under age goes in, as a guest or to work. */

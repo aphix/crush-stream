@@ -177,14 +177,14 @@ export function Hud({ store, engine, onlineShown }: Omit<HudProps, "state"> & { 
   const shell: HudShell = { hud: { state, engine, onlineShown }, reset, raceCommand, tapReset, focus };
   const pad = state.pad !== null && state.padMapped;
   const nameOf = (button: number) => padButtonName(state.padFamily ?? "generic", button);
-  const [interact, door, gas] = touch ? [null, null, null] : pad ? [nameOf(PAD_BUTTON.west), nameOf(PAD_BUTTON.north), nameOf(PAD_BUTTON.rt)] : ["E", "F", "W"];
+  const [interact, door, gas, up] = touch ? [null, null, null, null] : pad ? [nameOf(PAD_BUTTON.west), nameOf(PAD_BUTTON.north), nameOf(PAD_BUTTON.rt), nameOf(PAD_BUTTON.rb)] : ["E", "F", "W", "Space"];
   const hands = touch ? null : pad ? { fire: nameOf(PAD_BUTTON.rt), aim: nameOf(PAD_BUTTON.lt), letGo: nameOf(PAD_BUTTON.east) } : { fire: "Click", aim: "Right button", letGo: "G" };
   return (
     <>
       <HeadThoughts heads={state.heads} engine={engine} />
       <Crosshair arms={state.foot?.arms ?? null} throwing={state.foot?.thing?.aiming === true} mouseLook={state.mouseLook} />
       <WeaponWheel wheel={state.foot?.wheel ?? null} />
-      <FootPrompt foot={state.foot} button={interact} hands={hands} door={door} gas={gas} />
+      <FootPrompt foot={state.foot} button={interact} hands={hands} door={door} gas={gas} up={up} />
       {touch ? <PhoneHud {...shell} /> : <DesktopHud {...shell} />}
     </>
   );

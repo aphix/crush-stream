@@ -56,7 +56,10 @@ describe("given the walker's key line", () => {
     expect(thingHints({ name: "Cup", use: "Drink", aiming: true }, keyboard), "while he aims").toEqual([["Click", "throw the cup"], ["G", "set it down"]]);
     expect(thingHints({ name: "Cup", use: null, aiming: false }, keyboard), "empty").toEqual([["Right button + Click", "throw the cup"], ["G", "set it down"]]);
     expect(thingHints({ name: "Bin", use: "Throw", aiming: false }, keyboard), "a bin").toEqual([["Click", "throw the bin"], ["G", "set it down"]]);
+    expect(thingHints({ name: "Golf club", use: "Putt", aiming: false, ball: "putt, hole 2, stroke 3" }, keyboard)[0], "at a golf ball").toEqual(["Click", "putt, hole 2, stroke 3"]);
+    expect(thingHints({ name: "Golf club", use: "Swing", aiming: false, note: ["Mini golf", "in with 3 strokes"] }, keyboard), "a hole done").toEqual([["Mini golf", "in with 3 strokes"]]);
     expect(thingHints({ name: "Hot dog", use: "Eat", aiming: false }, null), "on a touch screen").toEqual([["Tap Eat", "eat"], ["Hold Eat", "throw the hot dog"]]);
+    expect(thingHints({ name: "Golf club", use: "Tee off", aiming: false, ball: "hit at 50 %" }, null), "at a golf ball there").toEqual([["Tee off", "hit at 50 %"]]);
   });
 
   it("when he walks on a pad, then View (Create) is the camera and B (Circle) is not", () => {

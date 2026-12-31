@@ -19,7 +19,8 @@ import { seatedGeometry } from "./dummy-skin.ts";
 import { JOINTS, PARTS } from "./ragdoll-body.ts";
 import { RagdollSystem } from "./engine-ragdoll.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
-import { SeatedDrivers } from "./seated-drivers.ts";
+import { DRIVER_PLACE, SeatedDrivers } from "./seated-drivers.ts";
+import { HATCH } from "./service-shells.ts";
 
 const uniform = (_car: number, cop: boolean): boolean => cop;
 
@@ -359,6 +360,37 @@ describe("given the seated drivers' batch and cars the open world says are parke
     expect(drivers.mesh.count, "nobody parked").toBe(2);
     drivers.sync(cars, look, uniform);
     expect(drivers.mesh.count, "no caller: every driver in").toBe(2);
+    drivers.dispose();
+  });
+});
+
+describe("given the ice cream truck with its driver in it", () => {
+  test("when she sells at the hatch, then her head is in its opening, under its top, and both her hands are over the counter; on her way there she is drawn nowhere, and driving she is at the wheel", () => {
+    const car = new DeformableCar(paint(), new THREE.Scene(), null, "pickup");
+    car.spawn(3, 5, 0.7);
+    car.group.updateMatrixWorld(true);
+    const drivers = new SeatedDrivers(() => false);
+    const toCar = car.group.matrixWorld.clone().invert();
+    const at = (place: number, part: number, rest: THREE.Vector3): THREE.Vector3 => {
+      const city = { occupantAt: () => -1, isHeldAt: () => false, lookOf: () => driverLook(1, 0), driverPlace: () => place };
+      drivers.sync([car], (c) => driverLook(1, c), uniform, -1, null, null, city, new THREE.Vector3(3, 1.5, 5));
+      return drivers.mesh.partPoint(0, part, rest.clone(), new THREE.Vector3()).applyMatrix4(toCar);
+    };
+    const head = at(DRIVER_PLACE.hatch, HEAD_BONE, new THREE.Vector3(...PARTS[HEAD_BONE]!.c));
+    expect(head.x, "her head: behind the wall (m)").toBeGreaterThan(-HATCH.side);
+    expect(head.x, "and near the hatch, not deep in the box").toBeLessThan(-0.3);
+    expect(head.z, "along the car").toBeCloseTo((HATCH.back + HATCH.front) / 2, 1);
+    expect(head.y, "over the counter").toBeGreaterThan(HATCH.low + 0.3);
+    expect(head.y, "under the hatch's top").toBeLessThan(HATCH.high - 0.05);
+    for (const part of [3, 5]) {
+      const [x, y, z] = PARTS[part]!.c;
+      const hand = at(DRIVER_PLACE.hatch, part, new THREE.Vector3(x, y - 0.17, z));
+      expect(hand.x, "a hand is out toward the kerb").toBeLessThan(-HATCH.side + 0.1);
+      expect(hand.y, "and over the counter").toBeGreaterThan(HATCH.low);
+    }
+    at(DRIVER_PLACE.between, 0, new THREE.Vector3());
+    expect(drivers.mesh.count, "figures while she climbs through").toBe(0);
+    expect(at(DRIVER_PLACE.wheel, HEAD_BONE, new THREE.Vector3(...PARTS[HEAD_BONE]!.c)).z, "driving: her head is in the cab").toBeGreaterThan(-0.6);
     drivers.dispose();
   });
 });

@@ -53,6 +53,7 @@ import { type RoadSpot, roadSpotNear, solidNear } from "../world/road-spot.ts";
 import { carGap, punchGap } from "../ai/civilians/civilian-contact.ts";
 import type { LookRay } from "../ai/civilians/civilian-look.ts";
 import { PREFABS } from "../world/catalog.ts";
+import type { Blow } from "../world/openworld/held-items.ts";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 
 /** The name a clip gives a car that is no racer (traffic, and the cops past it: `entrants` has no row for them). */
@@ -964,14 +965,14 @@ export abstract class RaceField {
     this.propsSerial++;
   }
 
-  /** The player's punch from (x, z), his feet at `feet` m, along (dirX, dirZ): the nearest standing knockable prop in reach and arc is knocked off its spot as a car's hit marks it, and flung along the blow. */
-  punchProp(x: number, feet: number, z: number, dirX: number, dirZ: number): void {
+  /** The player's `blow` from (x, z), his feet at `feet` m, along (dirX, dirZ): the nearest standing knockable prop in reach and arc is knocked off its spot as a car's hit marks it, and flung along the blow. */
+  punchProp(x: number, feet: number, z: number, dirX: number, dirZ: number, blow: Blow): void {
     let best = -1;
     let bestGap = Infinity;
     for (let k = 0; k < this.colliders.length; k++) {
       const c = this.colliders[k]!;
       if (c.body !== "knock" || this.knocked[c.index] === 1) continue;
-      const gap = punchGap(x, z, dirX, dirZ, c.x, c.z, c.base - feet);
+      const gap = punchGap(x, z, dirX, dirZ, c.x, c.z, c.base - feet, blow.reach);
       if (gap < 0 || gap >= bestGap) continue;
       bestGap = gap;
       best = c.index;
@@ -980,7 +981,7 @@ export abstract class RaceField {
     this.knocked[best] = 1;
     this.propsSerial++;
     this.recorder.knock(best, -1);
-    this.host.knockProp(best, -1, dirX * 3, 1, dirZ * 3);
+    this.host.knockProp(best, -1, dirX * blow.speed, 1, dirZ * blow.speed);
   }
 
   /** A bullet's ray against the standing knockable props: the nearest whose column (0.35 m round, 1.2 m tall) the ray meets nearer than `limit` m is knocked at (vx, 1, vz) as a punch knocks one; how far along the ray it stood, Infinity for none. */

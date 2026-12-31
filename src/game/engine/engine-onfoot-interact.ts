@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { PURPOSE, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { purposeNow } from "../ai/civilians/civilian-leg.ts";
-import { CHEST_HEIGHT, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
+import { CHEST_HEIGHT, LOOK, SEATED_CHEST_HEIGHT } from "../ai/civilians/civilian-crowd-constants.ts";
+import { LookRay } from "../ai/civilians/civilian-look.ts";
 import { sizeOf } from "../ai/civilians/crowd-poses.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
@@ -14,6 +15,7 @@ import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { DOING, GRASP } from "../net/body-codec.ts";
 import { sittingHead } from "../present/animal-figure.ts";
 import { ANIMAL_SHAPES } from "../present/animal-shapes.ts";
+import { REST_PITCH } from "../present/walker-camera.ts";
 import { HOVER } from "../present/walker-rocker.ts";
 import { WALK_SPEED } from "../present/walker-locomotion.ts";
 import { wrapAngle } from "../present/walker-math.ts";
@@ -69,6 +71,12 @@ const SEAT_BEHIND = 0.3;
 const PERSON_REACH = 1.8;
 const PERSON_ARC = 0.5;
 const KEPT_ARC = 0.25;
+/** From a seat his head turns to whoever sits beside him too: this wide of the way he sits (cosine). Tuned by feel. */
+const SEATED_ARC = -0.2;
+/** From a seat how near a thing is says nothing, he does not walk up to it: where he looks picks it, and another must be this much (rad) better than the one shown. Tuned by feel. */
+const KEEP_SEATED_RAD = 0.15;
+/** His eyes are this far (m) over his chest, as he sits. */
+const EYES_OVER_CHEST = 0.25;
 /** A person's body walks up to this far (m) from her spot in the crowd's rows (`openworld-bodies.ts`, `LEASH`). */
 const BODY_STRAY = 3;
 /** Standing about or walking she can be spoken to, or seated; in a fight, a car's door, cuffs or a call she cannot. */
@@ -77,6 +85,10 @@ const TALKS_WHILE = new Set<number>([ACTIVITY.none, ACTIVITY.idle, ACTIVITY.talk
 const TALK_S = 3;
 const TALK_GAP = 1;
 const TALK_CLOSE_RATE = 3;
+/** Seated, what the control was for a moment ago (s) is gone: the press was meant for that, and does not get him up. A double tap and the prompt's own delay fit in it. */
+const JUST_GONE_S = 0.4;
+/** From his seat he looks this long (s) at what he takes. Tuned by feel. */
+const GLANCE_S = 1;
 /** A cat or dog at rest is petted from this far (m) and wide of his facing (cosine, and the one shown's), on the floor he stands on (its feet this far (m) off his at most). Tuned by feel. */
 const ANIMAL_REACH = 1.3;
 const ANIMAL_ARC = 0.26;
@@ -97,9 +109,11 @@ const PET_FAR = 0.55;
 /** The cup is in his other hand this long (s) into the `buy` clip. */
 const HANDED_S = 2.85;
 const SERVED = "Here you go. On the house.";
+const CLUB_GONE = "Hey! That club stays up here!";
+const STAND_WORDS = { verb: "Stand", text: "Stand up" } as const;
 const SHUT_WORDS = { verb: "Closed", text: "Closed" } as const;
 /** What is ordered by another name than the thing in the hand has. */
-const ORDERED: Partial<Record<number, string>> = { [HELD.cup]: "a coffee", [HELD.slice]: "a slice of pizza", [HELD.can]: "a can of soda", [HELD.bottle]: "a bottle of beer", [HELD.fries]: "some fries", [HELD.groceries]: "a bag of groceries" };
+const ORDERED: Partial<Record<number, string>> = { [HELD.cup]: "a coffee", [HELD.slice]: "a slice of pizza", [HELD.can]: "a can of soda", [HELD.bottle]: "a bottle of beer", [HELD.fries]: "some fries", [HELD.groceries]: "a bag of groceries", [HELD.cone]: "an ice cream cone" };
 /** The words for each thing sold over a counter, made once: they are asked for as often as he looks round. */
 const COUNTER_WORDS = Object.fromEntries(
   SOLD.map((id) => {
@@ -116,11 +130,13 @@ const HELD_GRACE_S = 1;
 const _torso = new THREE.Vector3();
 const _spot = { x: 0, z: 0 };
 const _prop = new THREE.Vector3();
+const _aim = new LookRay();
 const _lying: LyingThing = { id: HELD.none, x: 0, y: 0, z: 0 };
 
 /**
  * What the interact control does on foot in the open world: the nearest thing to act on, and the action under way. While he sits or kneels his walker stays where it is,
- * standing and undrawn, and his figure is drawn in the clip: every hit, shot, arrest and camera reads the same body as ever.
+ * standing and undrawn, and his figure is drawn in the clip: every hit, shot, arrest and camera reads the same body as ever. Seated he acts on what is in reach of the seat
+ * and keeps it; the control gets him up where there is nothing, the jump control always.
  */
 export class OnFootInteract {
   readonly talk = new OnFootTalk();
@@ -144,6 +160,20 @@ export class OnFootInteract {
   private seats: Float64Array = new Float64Array(0);
   /** Where the taken seat's row starts in `seats`. */
   private seat = 0;
+  /** The seat he goes to, sits on or gets off (-1: none): what he acts on from it is another thing (`kind`). */
+  private sitsOn = -1;
+  /** How long (s) his seat has had nothing in reach. */
+  private idleFor = 0;
+  /** How often he has been served at the counter since he sat down at it. */
+  private rounds = 0;
+  /** The animal he strokes from his seat (-1: none), and for how much longer (s). */
+  private strokes = -1;
+  private strokeLeft = 0;
+  /** The floor (world y) under him, the way he faces, and, seated, the way he looks and how far down (rad), which is what he picks by (`himself`). */
+  private feet = 0;
+  private facing = 0;
+  private looks = 0;
+  private looksDown = 0;
   /** The spot he walks to, and the heading he turns to there before his figure takes over. */
   private goalX = 0;
   private goalZ = 0;
@@ -170,6 +200,17 @@ export class OnFootInteract {
     return this.doing !== "free" && this.doing !== "grasped";
   }
 
+  /** He sits: what the control does is done from the seat. */
+  get seated(): boolean {
+    return this.shape.phase === "seated";
+  }
+
+  /** The jump control goes down: true when it is not a leap's, for he is busy; seated it gets him up. */
+  takesJump(): boolean {
+    if (this.seated) this.leave();
+    return this.busy;
+  }
+
   /** His figure as it is drawn in his walker's place, null while the walker itself is drawn. */
   figure(): FigurePose | null {
     return this.doing === "figure" || this.doing === "climb" || this.doing === "grasped" ? this.shape.pose : this.rest.drawn ? this.rest.pose : null;
@@ -181,13 +222,13 @@ export class OnFootInteract {
     if (this.doing === "climb") return DOING.climb;
     const { phase } = this.shape;
     const drawn = this.doing === "figure";
-    if (this.kind === "seat" && (drawn || this.doing === "approach")) return drawn && (phase === "stepIn" || phase === "sitDown" || phase === "seated") ? DOING.sit : DOING.claim;
+    if (this.sitsOn >= 0) return drawn && (phase === "stepIn" || phase === "sitDown" || phase === "seated") ? DOING.sit : DOING.claim;
     if (!drawn || phase !== "clip") return DOING.none;
     return this.kind === "animal" ? DOING.pet : DOING.buy;
   }
 
   get at(): number {
-    return this.grasp >= 0 ? this.grasp : this.index;
+    return this.grasp >= 0 ? this.grasp : this.sitsOn >= 0 ? this.sitsOn : this.index;
   }
 
   /** One frame of `dt` s in the hands of the police, `how` (`GRASP`): drawn as they have him while he is on his feet, whatever he was doing over. */
@@ -217,7 +258,7 @@ export class OnFootInteract {
   use(throws: boolean): boolean {
     this.rest.end(this.host.ragdolls);
     if (this.doing === "grasped") return this.hands.fire(throws);
-    if ((this.shape.phase === "seated" || this.figure() === null) && this.hands.fire(throws)) return true;
+    if ((this.seated || this.figure() === null) && this.hands.fire(throws)) return true;
     if (this.shape.phase === "clip") this.leave();
     if (this.figure() !== null) return true;
     this.finish();
@@ -229,7 +270,7 @@ export class OnFootInteract {
     return this.shape.drop();
   }
 
-  /** The interact control goes down: the action under way ends, else the nearest thing is acted on. Both hands full it does nothing. */
+  /** The interact control goes down: the action under way ends, else the nearest thing is acted on, from a seat too. Both hands full it does nothing. */
   press(): void {
     if (this.hands.load.index >= 0 || this.grasp >= 0) return;
     this.rest.end(this.host.ragdolls);
@@ -237,9 +278,10 @@ export class OnFootInteract {
       this.leaveLadder();
       return;
     }
-    if (this.doing === "free") this.look();
-    else if (this.doing !== "talk") {
-      this.leave();
+    const { seated } = this;
+    if (this.doing === "free" || seated) this.look();
+    if (seated ? this.kind === "none" : this.busy && this.doing !== "talk") {
+      if (!seated || this.idleFor > JUST_GONE_S) this.leave();
       return;
     }
     if (this.kind === "seat") this.goSit(this.index * SEAT.FLOATS);
@@ -249,6 +291,10 @@ export class OnFootInteract {
     else if (this.kind === "prop") this.lift();
     else if (this.kind === "thing") this.pickUp();
     else if (this.kind === "ladder") this.goClimb();
+    if (!seated) return;
+    // A thing in his hand has put his weapon away: he did not reach for another one, which gets him up.
+    this.weapon = this.arms.weapon;
+    this.sinceLook = Infinity;
   }
 
   /** He takes hold of the ladder: his figure climbs it and his body goes with it. */
@@ -320,7 +366,8 @@ export class OnFootInteract {
 
   /** The small thing before him is in his hand, with what he left in it if he put it there himself. */
   private pickUp(): void {
-    this.finish();
+    if (this.seated) this.shape.lookAt(_lying.x, _lying.z, GLANCE_S);
+    else this.finish();
     this.sinceLook = Infinity;
     _prop.set(_lying.x, _lying.y, _lying.z);
     this.hands.take(_lying.id, this.hands.leftOf(_lying.id, _prop));
@@ -351,7 +398,8 @@ export class OnFootInteract {
 
   /** What the control does now, for the prompt and the touch button. */
   act(): FootHud["act"] {
-    if (this.shape.phase === "seated") return { verb: "Stand", text: "Stand up" };
+    // The seat itself is what he last acted on until he first looks round from it.
+    if (this.seated) return this.kind === "seat" ? STAND_WORDS : (this.words ?? STAND_WORDS);
     if (this.doing === "climb") {
       if (this.climb.landing() >= 0) return { verb: "Step off", text: "Step off onto the landing" };
       return this.climb.inShaft() ? null : { verb: "Let go", text: "Let go" };
@@ -365,6 +413,7 @@ export class OnFootInteract {
   hold(dt: number): boolean {
     this.talk.frame(dt);
     this.hands.frame(dt);
+    if (this.hands.golf.takeStray()) this.callAfter();
     if (this.host.guest()) this.followHost();
     this.rest.frame(dt, this.isIdle(), this.host.ragdolls);
     if (!this.host.ragdolls.walker.up) this.hands.drop();
@@ -380,9 +429,26 @@ export class OnFootInteract {
       return false;
     }
     if (this.walkAsked(dt) || this.arms.aiming || this.arms.weapon !== this.weapon || this.seatGone()) this.leave();
+    if (this.seated) this.sitThere(dt);
     this.carryOn(dt);
     this.shape.holds(this.hands.held, this.hands.use);
     return this.busy;
+  }
+
+  /** One frame in his seat: he looks round for what is in reach of it, and an animal is let be once he has stroked it. */
+  private sitThere(dt: number): void {
+    this.sinceLook += dt;
+    if (this.sinceLook >= 1 / FIND_HZ) this.look();
+    this.idleFor = this.kind === "none" ? this.idleFor + dt : 0;
+    if (this.strokes < 0) return;
+    this.strokeLeft -= dt;
+    if (this.strokeLeft <= 0 || !this.atRest(this.strokes)) this.letBe();
+  }
+
+  /** His hand is off the animal he stroked from his seat. */
+  private letBe(): void {
+    if (this.strokes >= 0) this.host.people().pet(this.strokes, 0, this.shape.pose.x, this.shape.pose.z, false);
+    this.strokes = -1;
   }
 
   /** He stands there with nothing in his hands and nothing asked of him. */
@@ -393,14 +459,22 @@ export class OnFootInteract {
 
   /** The seat he sits on, or is on his way to, is another player's, or its bench has been knocked off its spot. */
   private seatGone(): boolean {
-    if (this.kind !== "seat") return false;
-    if (this.host.people().seatTaken(this.index)) return true;
+    if (this.sitsOn < 0) return false;
+    if (this.host.people().seatTaken(this.sitsOn)) return true;
     const prop = this.seats[this.seat + SEAT.prop]!;
     return prop >= 0 && this.host.propKnocked(prop);
   }
 
+  /** He has gone off with one of the range's clubs: whoever runs it calls after him. */
+  private callAfter(): void {
+    const people = this.host.people();
+    const keeper = people.rangeKeeper();
+    if (people.city !== null && keeper >= 0 && this.host.ragdolls.walkerTorso(_torso)) this.talk.tell(people, people.city, keeper, CLUB_GONE, _torso.x, _torso.z, this.eyeDrop());
+  }
+
   /** He is not on foot in the open world any more: whatever he was doing is over, and nobody speaks to him. What is in one hand waits for him to get out of his car, but not in another scene. */
   release(): void {
+    this.hands.golf.leave();
     this.finish();
     this.rest.end(this.host.ragdolls);
     this.talk.hush();
@@ -423,6 +497,8 @@ export class OnFootInteract {
     if (this.figure() !== null) this.host.ragdolls.showWalker(true);
     if (this.host.ragdolls.walker.state === "climb") this.host.ragdolls.walker.stepOff();
     this.climb.end();
+    this.letBe();
+    this.sitsOn = -1;
     this.shape.end();
     this.doing = "free";
     this.sinceLook = Infinity;
@@ -435,6 +511,7 @@ export class OnFootInteract {
       return;
     }
     const { shape } = this;
+    this.letBe();
     if (this.kind === "animal" && shape.phase === "clip") this.host.people().pet(this.index, 0, shape.pose.x, shape.pose.z, false);
     shape.leave();
   }
@@ -477,7 +554,10 @@ export class OnFootInteract {
 
   /** The clip at the counter: what he buys is in his hand when it comes to that, and the clerk says so. */
   private buying(): void {
-    if (this.hands.full || this.shape.pose.clock < HANDED_S) return;
+    if (!this.hands.full && this.shape.pose.clock >= HANDED_S) this.served();
+  }
+
+  private served(): void {
     this.hands.take(this.coffee.thing);
     this.host.thingTaken(_prop.set(this.coffee.x, this.coffee.top + HANDED_OVER, this.coffee.z));
     this.clerkSays(SERVED);
@@ -486,24 +566,34 @@ export class OnFootInteract {
   /** Whoever serves turns to him, and says `line` if there is one. */
   private clerkSays(line: string | null): void {
     const people = this.host.people();
-    if (people.city === null || this.coffee.clerk < 0 || !this.host.ragdolls.walkerTorso(_torso)) return;
-    if (line === null) this.talk.face(people, people.city, this.coffee.clerk, _torso.x, _torso.z);
-    else this.talk.tell(people, people.city, this.coffee.clerk, line, _torso.x, _torso.z);
+    if (people.city === null || this.coffee.clerk < 0 || !this.himself()) return;
+    if (line === null) this.talk.face(people, people.city, this.coffee.clerk, _torso.x, _torso.z, this.eyeDrop());
+    else this.talk.tell(people, people.city, this.coffee.clerk, line, _torso.x, _torso.z, this.eyeDrop());
   }
 
-  /** He steps up to the counter for what it has there, and takes it himself with nobody serving: it costs nothing, there is no money in the game. */
+  /** He steps up to the counter for what it has there, or has it handed to him on his stool, and takes it himself with nobody serving: it costs nothing, there is no money in the game. */
   private goBuy(): void {
     const { coffee } = this;
     if (coffee.service === "shut") return;
+    if (this.seated) {
+      this.shape.lookAt(coffee.x + detSin(coffee.yaw), coffee.z + detCos(coffee.yaw), GLANCE_S);
+      this.rounds++;
+      this.served();
+      return;
+    }
     this.hands.wield(HELD.none);
     this.goTo(coffee.x, coffee.z, coffee.yaw);
   }
 
-  /** She says her line; standing still he turns to her, walking he hears it as he goes. */
+  /** She says her line; standing still he turns to her, seated his head does, walking he hears it as he goes. */
   private speak(): void {
     const { weapon } = this.arms;
-    if (!this.host.ragdolls.walkerTorso(_torso)) return;
-    this.talk.speak(this.host.people(), this.index, _torso.x, _torso.z, weapon !== "fists" && weapon !== "hook", this.hands.held === HELD.cup);
+    if (!this.himself()) return;
+    this.talk.speak(this.host.people(), this.index, _torso.x, _torso.z, this.eyeDrop(), weapon !== "fists" && weapon !== "hook", this.hands.held === HELD.cup);
+    if (this.seated) {
+      if (this.host.people().personSpot(this.index, _spot)) this.shape.lookAt(_spot.x, _spot.z, TALK_S);
+      return;
+    }
     if (this.steer.wantsToWalk()) return;
     this.doing = "talk";
     this.begin();
@@ -535,13 +625,27 @@ export class OnFootInteract {
     const dx = seats[row + SEAT.standX]! - seats[row + SEAT.walkX]!;
     const dz = seats[row + SEAT.standZ]! - seats[row + SEAT.walkZ]!;
     this.seat = row;
+    this.rounds = 0;
+    this.idleFor = Infinity;
+    this.sitsOn = this.index;
+    this.sinceLook = Infinity;
     this.goTo(seats[row + SEAT.walkX]!, seats[row + SEAT.walkZ]!, hypot2(dx, dz) > SHUFFLE_M ? detAtan2(dx, dz) : seats[row + SEAT.yaw]!);
   }
 
-  /** He goes to kneel with his hand on the animal's head, from in front of it or beside it. */
+  /** He goes to kneel with his hand on the animal's head, from in front of it or beside it; seated he strokes it from where he is. */
   private goPet(): void {
     const { city } = this.host.people();
-    if (city === null || !this.host.ragdolls.walkerTorso(_torso)) return;
+    if (city === null || !this.himself()) return;
+    if (this.seated) {
+      // His hand is on it already.
+      if (this.strokes === this.index) return;
+      this.letBe();
+      this.strokes = this.index;
+      this.strokeLeft = PET_S;
+      this.shape.lookAt(animalPoses(city, this.index).x[animalRow(city, this.index)]!, animalPoses(city, this.index).z[animalRow(city, this.index)]!, PET_S);
+      this.stroke();
+      return;
+    }
     const poses = animalPoses(city, this.index);
     const row = animalRow(city, this.index);
     const facing = poses.yaw[row]!;
@@ -590,12 +694,18 @@ export class OnFootInteract {
       shape.buy(this.coffee.top);
       this.clerkSays(null);
     } else if (this.kind === "animal") {
-      const people = this.host.people();
       shape.kneel(this.firstYaw);
-      const { held } = this.hands;
-      people.pet(this.index, PET_S, shape.pose.x, shape.pose.z, likesHand(this.speciesOf(this.index) === SPECIES.dog, this.index, people.city!.crowdSeconds, held));
-      people.feedAnimal(this.index, held);
+      this.stroke();
     } else shape.sit(this.seats, this.seat);
+  }
+
+  /** His hand is on the animal, with whatever is in it for it. */
+  private stroke(): void {
+    const people = this.host.people();
+    const { held } = this.hands;
+    const { pose } = this.shape;
+    people.pet(this.index, PET_S, pose.x, pose.z, likesHand(this.speciesOf(this.index) === SPECIES.dog, this.index, people.city!.crowdSeconds, held));
+    people.feedAnimal(this.index, held);
   }
 
   /** Whether animal `civilian` is still at rest, to be petted. */
@@ -612,31 +722,55 @@ export class OnFootInteract {
     return city === null ? 0 : animalPoses(city, civilian).look[animalRow(city, civilian)]! >>> LOOK.speciesShift;
   }
 
-  /** What to do with animal `civilian`: a dog with a name is called by it, and food in his hand is for it. */
+  /** What to do with animal `civilian`: a dog with a name is called by it, and food in his hand is for it; not a guest's in a seat, of whom the host hears only that he sits. */
   private animalWords(civilian: number): { verb: string; text: string } {
     const { city } = this.host.people();
-    const verb = heldItem(this.hands.held).use === "eat" ? "Feed" : "Pet";
+    const verb = heldItem(this.hands.held).use === "eat" && !(this.seated && this.host.guest()) ? "Feed" : "Pet";
     const isResident = city === null || civilian < city.poses.count;
     const name = isResident ? (this.speciesOf(civilian) === SPECIES.dog ? "the dog" : "the cat") : dogName(city.state.dogs.get(animalRow(city, civilian), DOG.name));
     return { verb, text: `${verb} ${name}` };
   }
 
-  /** The thing he can act on that he faces most squarely becomes the target; the one he has is kept until another is clearly better (`offer`). */
+  /** Where he is as he is drawn (his chest into `_torso`), facing and looking where: on his feet all one with his walker, in his seat his figure's, and he looks where the camera does while that is no farther round than his head goes; it rests a little above him, which is no look down. False: he is not out. */
+  private himself(): boolean {
+    const { walker } = this.host.ragdolls;
+    if (!this.seated) {
+      if (!this.host.ragdolls.walkerTorso(_torso)) return false;
+      this.feet = feetUnder(_torso);
+      this.facing = walker.facing;
+      return true;
+    }
+    const { pose } = this.shape;
+    _torso.set(pose.x, pose.surfaceY + SEATED_CHEST_HEIGHT, pose.z);
+    this.feet = pose.feetY;
+    this.facing = pose.yaw;
+    this.host.aimRay(true, _aim);
+    const view = detAtan2(_aim.dirX, _aim.dirZ);
+    const isAhead = detCos(view - pose.yaw) > SEATED_ARC;
+    this.looks = isAhead ? view : pose.yaw;
+    this.looksDown = isAhead ? Math.max(0, detAtan2(-_aim.dirY, hypot2(_aim.dirX, _aim.dirZ)) - REST_PITCH) : 0;
+    return true;
+  }
+
+  /** The thing he can act on that he faces most squarely becomes the target; the one he has is kept until another is clearly better (`offer`). From a seat: what its reach has, picked by where he looks. */
   private look(): void {
     const { ragdolls } = this.host;
+    const { seated } = this;
     this.sinceLook = 0;
     this.bestKind = "none";
     this.bestIndex = -1;
     this.bestScore = Infinity;
-    if (ragdolls.walker.state === "stand" && ragdolls.walkerTorso(_torso)) {
-      const gap = isTasted(this.hands.held) ? Infinity : this.coffee.look(this.host.people(), _torso, ragdolls.walker.facing);
-      // Its whole length is before him, so the clerk behind it, whom he may face more squarely than its middle, does not take the prompt.
-      if (gap < Infinity) this.offer("counter", this.coffee.shop, gap, COUNTER_REACH, 0);
-      this.lookAtSeats();
-      this.lookAtLadders();
+    if (ragdolls.walker.state === "stand" && this.himself()) {
+      const gap = isTasted(this.hands.held) ? Infinity : this.coffee.look(this.host.people(), _torso, this.facing, seated ? this.rounds : -1);
+      // Its whole length is before him, so the clerk behind it, whom he may face more squarely than its middle, does not take the prompt; from a stool he looks aside to whoever sits there.
+      if (gap < Infinity) this.offer("counter", this.coffee.shop, gap, COUNTER_REACH, seated ? this.offFacing(detSin(this.coffee.yaw), detCos(this.coffee.yaw)) : 0);
+      if (!seated) {
+        this.lookAtSeats();
+        this.lookAtLadders();
+        this.lookAtProps();
+      }
       this.lookAtPeople();
       this.lookAtDogs();
-      this.lookAtProps();
       this.lookAtThings();
     }
     this.settle();
@@ -671,16 +805,22 @@ export class OnFootInteract {
   /** Something `gap` m away and `off` rad off his facing, within `reach` m. */
   private offer(kind: TargetKind, index: number, gap: number, reach: number, off: number): void {
     const kept = kind === this.kind && index === this.index;
-    const score = off + OFF_PER_M * gap - (kept ? KEEP_RAD : 0);
+    const score = this.seated ? off - (kept ? KEEP_SEATED_RAD : 0) : off + OFF_PER_M * gap - (kept ? KEEP_RAD : 0);
     if (gap > (kept ? reach + KEEP_M : reach) || score >= this.bestScore) return;
     this.bestKind = kind;
     this.bestIndex = index;
     this.bestScore = score;
   }
 
-  /** How far (rad) off his facing the way (dx, dz) is. */
-  private offFacing(dx: number, dz: number): number {
-    return Math.abs(wrapAngle(detAtan2(dx, dz) - this.host.ragdolls.walker.facing));
+  /** How far (rad) off his facing the way (dx, dz) is; seated how far off where he looks, up and down too, for what is `under` m below his eyes: ahead is who sits there, down is the glass before him. */
+  private offFacing(dx: number, dz: number, under = 0): number {
+    if (!this.seated) return Math.abs(wrapAngle(detAtan2(dx, dz) - this.host.ragdolls.walker.facing));
+    return Math.abs(wrapAngle(detAtan2(dx, dz) - this.looks)) + Math.abs(this.looksDown - detAtan2(under, hypot2(dx, dz)));
+  }
+
+  /** How far (m) his eyes are over world height `y`. */
+  private eyesOver(y: number): number {
+    return _torso.y + EYES_OVER_CHEST - y;
   }
 
   private lookAtPeople(): void {
@@ -688,9 +828,9 @@ export class OnFootInteract {
     const crowd = people.city;
     if (crowd === null) return;
     const { poses } = crowd;
-    const facing = this.host.ragdolls.walker.facing;
-    const ahead = detCos(facing);
-    const aside = detSin(facing);
+    const { seated } = this;
+    const ahead = detCos(this.facing);
+    const aside = detSin(this.facing);
     const far = PERSON_REACH + KEEP_M;
     for (let civilian = 0; civilian < poses.count; civilian++) {
       if (Math.abs(poses.x[civilian]! - _torso.x) > far + BODY_STRAY || Math.abs(poses.z[civilian]! - _torso.z) > far + BODY_STRAY) continue;
@@ -701,13 +841,12 @@ export class OnFootInteract {
       const gap = hypot2(dx, dz);
       const chest = poses.feetY[civilian]! + CHEST_HEIGHT * (animal ? 1 : sizeOf(poses, civilian));
       const kept = (this.kind === "person" || this.kind === "animal") && this.index === civilian;
-      const arc = animal ? (kept ? KEPT_ANIMAL_ARC : ANIMAL_ARC) : kept ? KEPT_ARC : PERSON_ARC;
+      const arc = seated ? SEATED_ARC : animal ? (kept ? KEPT_ANIMAL_ARC : ANIMAL_ARC) : kept ? KEPT_ARC : PERSON_ARC;
       if (gap > far || Math.abs(chest - _torso.y) > SAME_FLOOR || dx * aside + dz * ahead < arc * gap) continue;
-      if (animal && Math.abs(poses.feetY[civilian]! - feetUnder(_torso)) > ANIMAL_FLOOR) continue;
+      if (animal && Math.abs(poses.feetY[civilian]! - this.feet) > ANIMAL_FLOOR) continue;
       if (people.wallBetween(_torso.x, _torso.y, _torso.z, _spot.x, chest, _spot.z)) continue;
-      const off = this.offFacing(dx, dz);
-      if (animal) this.offer("animal", civilian, gap, ANIMAL_REACH, off);
-      else this.offer("person", civilian, gap, PERSON_REACH, off);
+      if (animal) this.offer("animal", civilian, gap, ANIMAL_REACH, this.offFacing(dx, dz, this.eyesOver(poses.feetY[civilian]!)));
+      else this.offer("person", civilian, gap, PERSON_REACH, this.offFacing(dx, dz));
     }
   }
 
@@ -715,31 +854,30 @@ export class OnFootInteract {
   private lookAtDogs(): void {
     const people = this.host.people();
     const crowd = people.city;
-    if (crowd === null || feetUnder(_torso) > ANIMAL_FLOOR) return;
+    if (crowd === null || this.feet > ANIMAL_FLOOR) return;
     const { x, z, count } = crowd.dogs.poses;
-    const { facing } = this.host.ragdolls.walker;
+    const { facing } = this;
     for (let dog = 0; dog < count; dog++) {
       const dx = x[dog]! - _torso.x;
       const dz = z[dog]! - _torso.z;
       const gap = hypot2(dx, dz);
       const index = crowd.poses.count + dog;
       if (gap > ANIMAL_REACH + KEEP_M || !this.atRest(index)) continue;
-      const arc = this.kind === "animal" && this.index === index ? KEPT_ANIMAL_ARC : ANIMAL_ARC;
+      const arc = this.seated ? SEATED_ARC : this.kind === "animal" && this.index === index ? KEPT_ANIMAL_ARC : ANIMAL_ARC;
       if (dx * detSin(facing) + dz * detCos(facing) < arc * gap || people.wallBetween(_torso.x, _torso.y, _torso.z, x[dog]!, _torso.y, z[dog]!)) continue;
-      this.offer("animal", index, gap, ANIMAL_REACH, this.offFacing(dx, dz));
+      this.offer("animal", index, gap, ANIMAL_REACH, this.offFacing(dx, dz, this.eyesOver(this.feet)));
     }
   }
 
   /** A small thing lying before him, while the hand it would go into has no other in it. */
   private lookAtThings(): void {
-    const { facing } = this.host.ragdolls.walker;
-    const x = _torso.x + THING_AHEAD * detSin(facing);
-    const z = _torso.z + THING_AHEAD * detCos(facing);
-    if (this.hands.full || !this.host.lyingNear(x, z, feetUnder(_torso), _lying)) return;
+    const x = _torso.x + THING_AHEAD * detSin(this.facing);
+    const z = _torso.z + THING_AHEAD * detCos(this.facing);
+    if (this.hands.full || !this.host.lyingNear(x, z, this.feet, _lying)) return;
     if (this.host.people().wallBetween(_torso.x, _torso.y, _torso.z, _lying.x, _torso.y, _lying.z)) return;
     const dx = _lying.x - _torso.x;
     const dz = _lying.z - _torso.z;
-    this.offer("thing", _lying.id, hypot2(dx, dz), PROP_REACH, this.offFacing(dx, dz));
+    this.offer("thing", _lying.id, hypot2(dx, dz), PROP_REACH, this.offFacing(dx, dz, this.eyesOver(_lying.y)));
   }
 
   private lookAtProps(): void {

@@ -14,6 +14,7 @@ import type { Place } from "../../world/openworld/walk-graph.ts";
 import { blankAiCar, type AiCar } from "../derby-ai.ts";
 import { AMBULANCE, AmbulanceService } from "./ambulance.ts";
 import { CityServices, type ServiceDesk } from "./city-services.ts";
+import type { Horns } from "./horns.ts";
 import { KerbCars } from "./kerb-cars.ts";
 import { isWreck, LEASE, MoverFleet, type DrivenCar } from "./mover-fleet.ts";
 import { carPoseAtSpot, residentBody, type ResidentCarPose } from "./traffic-look.ts";
@@ -73,6 +74,8 @@ export class OpenWorldTraffic {
   private readonly ambulance: AmbulanceService;
   /** The bus, the rubbish truck and the street sweeper; null where nobody runs any. */
   readonly services: CityServices | null;
+  /** Which drivers honk. */
+  readonly horns: Horns;
   /** The garage's tow truck; null where nobody runs one. */
   readonly tow: TowTruck | null;
   private readonly listeners: RedLightListener[] = [];
@@ -143,6 +146,7 @@ export class OpenWorldTraffic {
     this.refreshSnaps(ports.cars());
     this.driver = new TrafficDriver(network);
     this.watch = new RedLightWatch(network, this.driver.unlit);
+    this.horns = this.driver.horns;
     this.movers = new MoverFleet(this.context, first, movers, patrol, ambulance, service, this.driver);
     this.ambulance = new AmbulanceService(this.context, this.movers);
     const transit = desk?.city.transit ?? null;

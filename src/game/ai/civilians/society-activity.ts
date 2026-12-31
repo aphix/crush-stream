@@ -19,6 +19,7 @@ import {
   LATERAL_MAX,
   NEVER_TICK,
   NO_BEARING,
+  CAR_OUT_TICKS,
   NO_INDEX,
   NO_PLACE,
   NO_SEAT,
@@ -50,6 +51,7 @@ import { isAsleep } from "./society-awake.ts";
 import { readRoomAct, readStreetAct, readWalkingAct } from "./society-act-reader.ts";
 import { buyLaneSpot, isStaffIn, StandSpot, standSpotAt } from "./society-seats.ts";
 import { AISLE_WALK, aimWalk, leftSpotAt, planRoom, ROOM, ROOM_END, WALK, walkOutTicks, walkRoom } from "./society-aisle.ts";
+import { goesForIceCream, readLine } from "./ice-cream-line.ts";
 import { goesByBus, readAway, readBusStop } from "./society-bus.ts";
 import { getOutTick, satTick } from "./society-cars.ts";
 import { readCell } from "./society-cells.ts";
@@ -926,7 +928,13 @@ function readWalk(state: CityState, resident: number, out: ActivityReading): voi
   let to = intAt(state, resident, RESIDENT_INT.arriveTick) / DECISION_HZ;
   const leaveTick = intAt(state, resident, RESIDENT_INT.driveLeaveTick);
   if (leaveTick === NEVER_TICK && seconds - from >= ACTIVITY_SECONDS.door && to - seconds >= ACTIVITY_SECONDS.door) return;
-  if (leaveTick !== NEVER_TICK) {
+  if (goesForIceCream(state, resident)) {
+    const joins = leaveTick / DECISION_HZ;
+    const served = intAt(state, resident, RESIDENT_INT.driveParkTick) / DECISION_HZ;
+    if (readLine(state, resident, seconds, joins, served, out)) return;
+    if (seconds < joins) to = joins;
+    else from = served + CAR_OUT_TICKS / DECISION_HZ;
+  } else if (leaveTick !== NEVER_TICK) {
     const leaveSeconds = leaveTick / DECISION_HZ;
     const parkSeconds = intAt(state, resident, RESIDENT_INT.driveParkTick) / DECISION_HZ;
     const byBus = goesByBus(state, resident);
