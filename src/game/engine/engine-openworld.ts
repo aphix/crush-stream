@@ -101,7 +101,7 @@ import { BODY_COUNT, copyLook, OpenWorldBodies, type BodyHost } from "./openworl
 import { litterSubject } from "../ai/civilians/civilian-events.ts";
 import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS } from "../ai/civilians/civilian-constants.ts";
 import { NO_FLOOR } from "../world/ground.ts";
-import { LITTER, PIECE, PIECE_INTS, SERVICE, SERVICE_COUNT } from "../ai/civilians/litter-table.ts";
+import { LITTER, PIECE, PIECE_INTS, SERVICE } from "../ai/civilians/litter-table.ts";
 import { sweptWay } from "../ai/civilians/city-transit.ts";
 import { animalPoses, animalRow } from "../ai/civilians/dog-spot.ts";
 import { handFedSubject } from "../ai/civilians/society-dogs.ts";
@@ -1210,7 +1210,7 @@ export class OpenWorldDirector {
   /** For a player's report: what the city has car `id` for, as its service's car on every machine, and what the traffic and the police hold it for where they run (solo or the host). */
   holdOf(id: number): { service: string | null; traffic: { lease: string; astray: number; fetched: boolean } | null; police: string | null } {
     const service = this.serviceCars.wears[id] ?? -1;
-    return { service: ["bus", "trash truck", "street sweeper", "ice cream truck", "tow truck"][service] ?? null, traffic: this.traffic?.holdOf(id) ?? null, police: this.law?.patrolModeOf(id) ?? null };
+    return { service: ["bus", "trash truck", "street sweeper", "ice cream truck", "tow truck", "private tow truck"][service] ?? null, traffic: this.traffic?.holdOf(id) ?? null, police: this.law?.patrolModeOf(id) ?? null };
   }
 
   moment(x: number, z: number): CityMoment | null {
@@ -1326,8 +1326,7 @@ export class OpenWorldDirector {
   /** Whether car `id` is one of the city's own out at work, whose crew takes who asks. A guest knows them by what they wear. */
   private isCrewed(id: number): boolean {
     if (this.traffic !== null) return this.traffic.isOnDuty(id);
-    const service = this.serviceCars.wears[id] ?? -1;
-    return (service >= 0 && service < SERVICE_COUNT) || id === this.stages.body || this.ports.cars()[id]?.style.id === "police";
+    return (this.serviceCars.wears[id] ?? -1) >= 0 || id === this.stages.body || this.ports.cars()[id]?.style.id === "police";
   }
 
   /** What the driver of car `id` says to this machine's player, who has sat down beside him (`threat`: see `companyOf`); null for one the city has no name for. A crew at work goes on with it (`Takeovers.sitsIn`), and says so. */
