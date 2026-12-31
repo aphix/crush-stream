@@ -160,6 +160,13 @@ describe("given the WebGPU frame compiled for the scene before it draws", () => 
     expect(`${built.map((b) => b.compiles)} ${order} ${built.map((b) => b.renders)}`).toBe("1,1 false,true 0,0");
   });
 
+  it("when the loading bar follows it, then it hears half once the native pipeline is ready and all once both are", async () => {
+    const heard: string[] = [];
+    const { maker } = countingMaker(async ({ upscaled }) => void heard.push(upscaled ? "upscaled" : "native"));
+    await new GpuFrame(maker).compile(scene, camera, undefined, (share) => heard.push(String(share)));
+    expect(heard.join()).toBe("native,0.5,upscaled,1");
+  });
+
   it("when it is compiled twice at once, then the second waits for the first, so two compiles never run together", async () => {
     const hold = gate();
     let running = 0;
