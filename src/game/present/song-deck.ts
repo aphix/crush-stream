@@ -83,8 +83,9 @@ export class SongDeck {
     if (!this.hasSound || this.element.seeking) return;
     if (this.element.paused && this.isArmed) void this.start();
     const off = this.placeOf(second) - this.element.currentTime;
-    if (Math.abs(off) > JUMP) this.toSecond();
-    const rate = Math.abs(off) < CLOSE ? 1 : 1 + clamp(Math.round(off * RATE_PER_SECOND * 200) / 200, -RATE_MOST, RATE_MOST);
+    const isFar = Math.abs(off) > JUMP;
+    if (isFar) this.toSecond();
+    const rate = isFar || Math.abs(off) < CLOSE ? 1 : 1 + clamp(Math.round(off * RATE_PER_SECOND * 200) / 200, -RATE_MOST, RATE_MOST);
     if (rate !== this.element.playbackRate) this.element.playbackRate = rate;
   }
 
@@ -113,9 +114,18 @@ export class SongDeck {
     this.level.disconnect();
   }
 
+  /** To its second, where the browser can: a server that answers no byte ranges lets it seek nowhere yet, and then the song plays on from what is there. */
   private readonly toSecond = (): void => {
-    if (this.turn !== NO_TURN) this.element.currentTime = this.placeOf(this.second);
+    if (this.turn === NO_TURN) return;
+    const place = this.placeOf(this.second);
+    if (this.canReach(place)) this.element.currentTime = place;
   };
+
+  private canReach(place: number): boolean {
+    const { seekable } = this.element;
+    for (let at = 0; at < seekable.length; at++) if (place >= seekable.start(at) && place <= seekable.end(at)) return true;
+    return false;
+  }
 
   private readonly onSound = (): void => {
     this.hasSound = this.turn !== NO_TURN;
