@@ -468,7 +468,7 @@ export class OpenWorldBodies {
     const standing = this.host.standing(slot);
     if (this.limps[body] === 1 && standing && this.seconds >= this.fellUntil[body]! && hypot2(_torso.x - this.fellX[body]!, _torso.z - this.fellZ[body]!) > FELL_ELSEWHERE && hypot2(_torso.x - poses.x[civilian]!, _torso.z - poses.z[civilian]!) > LIMP_REACH) this.tellFall(body, civilian);
     // Lying, or waiting for her row to have her here: wherever that has gone meanwhile.
-    const falls = this.limps[body] === 1 && (!standing || this.seconds < this.fellUntil[body]!);
+    const falls = !standing || (this.limps[body] === 1 && this.seconds < this.fellUntil[body]!);
     if (!falls && !this.eligible(poses, civilian, eyeX, eyeZ, kept ? Infinity : KEEP_RADIUS, kept)) {
       if (!roped) return this.release(body);
       this.host.steer(slot, poses.yaw[civilian]!, 0);
