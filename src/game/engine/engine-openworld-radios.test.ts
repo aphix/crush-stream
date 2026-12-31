@@ -43,11 +43,10 @@ function besideAfter(radios: CarRadios, x: number, seconds: number, clock = 0): 
 }
 
 describe("given the real engine in the open world, its player in a car whose owner has the radio on", () => {
-  it("when the sound or the music is switched off, then the next-song key is no radio's any more and picks its scene, and the HUD shows no radio; with both on it is the radio's", async () => {
+  it("when the sound or the music is switched off, then the HUD shows no radio and its keys leave it as it was; with both on they turn it off and on", async () => {
     stubBrowser();
     globalThis.location.hash = "#scene=openworld&seed=5";
     const engine = await bootEngine({ pacer: true });
-    engine.fadeScenes = false;
     const { radios } = engine["openWorld"];
     radios["person"][3] = listener!;
     radios.frame(SEED, 0, 3, 0, 0);
@@ -63,11 +62,13 @@ describe("given the real engine in the open world, its player in a car whose own
     expect(states().join(), "with both on, without sound, without music").toBe("on,,");
     engine["audioOn"] = true;
     engine["musicVolume"] = 0.5;
+    pressKey(engine, "Comma");
+    expect(radios.state(), "the comma with both on").toBe("off");
     pressKey(engine, "KeyN");
-    expect(engine["sceneId"], "N with both on").toBe("openworld");
+    expect(radios.state(), "N with both on").toBe("on");
     engine["audioOn"] = false;
-    pressKey(engine, "KeyN");
-    expect(engine["sceneId"], "N without sound").toBe("doors");
+    pressKey(engine, "Comma");
+    expect(radios.state(), "the comma without sound").toBe("on");
     engine.dispose();
   }, 60_000);
 });

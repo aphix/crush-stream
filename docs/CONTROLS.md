@@ -97,7 +97,7 @@ A tap shorter than one frame still registers (the press is latched until the nex
 | Zoom | scroll | | two-finger pinch |
 | Impact shake: any hit on the followed or driven car shakes the chase, far chase and hood views (the hood at 0.4 of the amount) in every mode, by how hard it hit (none under 2 m/s, full at 20). Debug views → Camera → **Impact**: **Shake strength** (`cam.shake`, 0 is off) and **Gear-change kick** (`cam.shiftKick`: the body's slight pitch at each gear change). Reduced motion never shakes | | | |
 
-**The car's radio (open world).** About a third of the city has the radio on. In a car whose owner does it plays on when you drive off in it, and **N** / D-pad → / the touch Next button goes to the next song, **,** (comma) / D-pad ← / the touch Radio button switches it off or on (`RADIO_KEYS`; while a cable is out the D-pad and touch buttons are the cable's). The key line names them only in such a car; in any other N and , pick their scenes. Your own car has none: there the game's music plays.
+**The car's radio (open world).** About a third of the city has the radio on. In a car whose owner does it plays on when you drive off in it, and **N** / D-pad → / the touch Next button goes to the next song, **,** (comma) / D-pad ← / the touch Radio button switches it off or on (`RADIO_KEYS`; while a cable is out the D-pad and touch buttons are the cable's). The key line names them only in such a car, and only while the sound and the music are on. Your own car has none: there the game's music plays.
 
 ## Tether (the grappling hook, weapon 0)
 
