@@ -34,10 +34,12 @@ export class AmbulanceService {
   onLoaded: ((victim: number) => void) | null = null;
   /** Whether its crew are still out of it or carry somebody; null: it has none to wait for. */
   crewIsOut: (() => boolean) | null = null;
-  private readonly queueX = new Float64Array(AMBULANCE_QUEUE);
-  private readonly queueZ = new Float64Array(AMBULANCE_QUEUE);
-  private readonly queueVictim = new Int32Array(AMBULANCE_QUEUE);
+  /** The calls that wait, the players' own first; those have places of their own beyond the city's `AMBULANCE_QUEUE`. */
+  private readonly queueX = new Float64Array(2 * AMBULANCE_QUEUE);
+  private readonly queueZ = new Float64Array(2 * AMBULANCE_QUEUE);
+  private readonly queueVictim = new Int32Array(2 * AMBULANCE_QUEUE);
   private queued = 0;
+  private queuedOfPlayers = 0;
   private handle: DrivenCar | null = null;
   private since = 0;
   private readonly context: TrafficContext;
@@ -49,15 +51,18 @@ export class AmbulanceService {
   }
 
   /**
-   * A call for someone down at (x, z), `victim` (-1: unknown), at crowd second `seconds`: the ambulance goes there, or when one is out already, or still on its way back, the call waits its turn. False when none is in the pool or the queue is full.
+   * A call for someone down at (x, z), `victim` (-1: unknown), at crowd second `seconds`: the ambulance goes there, or when one is out already, or still on its way back, the call waits its turn. A player's own goes before the city's that wait, never before the one it is out on. False when none is in the pool or the queue is full.
    */
-  call(x: number, z: number, seconds: number, victim = -1): boolean {
+  call(x: number, z: number, seconds: number, victim = -1, isPlayers = false): boolean {
     if (this.fleet.ambulance === 0) return false;
     if (this.state === AMBULANCE.idle && this.queued === 0 && this.start(x, z, seconds, victim)) return true;
-    if (this.queued >= AMBULANCE_QUEUE) return false;
-    this.queueX[this.queued] = x;
-    this.queueZ[this.queued] = z;
-    this.queueVictim[this.queued++] = victim;
+    if (this.queued >= (isPlayers ? 2 : 1) * AMBULANCE_QUEUE) return false;
+    const turn = isPlayers ? this.queuedOfPlayers++ : this.queued;
+    this.shiftQueue(turn + 1, turn);
+    this.queueX[turn] = x;
+    this.queueZ[turn] = z;
+    this.queueVictim[turn] = victim;
+    this.queued++;
     return true;
   }
 
@@ -79,13 +84,19 @@ export class AmbulanceService {
     return true;
   }
 
-  /** The oldest waiting call goes now if it can; it keeps its turn when it cannot (no car, no space). */
+  /** The calls that wait from place `from` on move to place `to` on. */
+  private shiftQueue(to: number, from: number): void {
+    this.queueX.copyWithin(to, from, this.queued);
+    this.queueZ.copyWithin(to, from, this.queued);
+    this.queueVictim.copyWithin(to, from, this.queued);
+  }
+
+  /** The first waiting call goes now if it can; it keeps its turn when it cannot (no car, no space). */
   private startNext(seconds: number): void {
     if (this.queued === 0 || !this.start(this.queueX[0]!, this.queueZ[0]!, seconds, this.queueVictim[0]!)) return;
-    this.queueX.copyWithin(0, 1, this.queued);
-    this.queueZ.copyWithin(0, 1, this.queued);
-    this.queueVictim.copyWithin(0, 1, this.queued);
+    this.shiftQueue(0, 1);
     this.queued--;
+    this.queuedOfPlayers = Math.max(0, this.queuedOfPlayers - 1);
   }
 
   /** The engine's index of the ambulance's car, -1 while none is out. */

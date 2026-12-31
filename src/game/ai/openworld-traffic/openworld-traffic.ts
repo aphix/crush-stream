@@ -372,9 +372,9 @@ export class OpenWorldTraffic {
     return this.context.taken;
   }
 
-  /** Sends the ambulance to the free space nearest (x, z) for `victim` (-1: unknown), or queues the call when one is out (`AmbulanceService`); false when the pool has none, there is no way or the queue is full. */
-  callAmbulance(x: number, z: number, seconds: number, victim = -1): boolean {
-    return this.ambulance.call(x, z, seconds, victim);
+  /** Sends the ambulance to the free space nearest (x, z) for `victim` (-1: unknown), or queues the call when one is out, a player's own before the city's (`AmbulanceService`); false when the pool has none, there is no way or the queue is full. */
+  callAmbulance(x: number, z: number, seconds: number, victim = -1, isPlayers = false): boolean {
+    return this.ambulance.call(x, z, seconds, victim, isPlayers);
   }
 
   /** Where the call the ambulance is out on was for (x, z: where the one run down lies) into `out`; false while none is out. */

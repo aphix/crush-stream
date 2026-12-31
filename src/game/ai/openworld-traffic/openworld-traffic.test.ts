@@ -789,6 +789,19 @@ describe("given the open world's ambulance", () => {
     expect(scene.x, "its scene").toBe(SECOND_SCENE.x);
   });
 
+  it("when players call while it is out and as many of the city's calls wait as may, then it finishes the one it is out on, comes to the players' next in their order, and then to the city's in theirs", () => {
+    const { field, traffic, clock } = ambulanceWorld();
+    const loaded: number[] = [];
+    traffic.onAmbulanceLoaded((victim) => loaded.push(victim));
+    traffic.callAmbulance(SCENE.x, SCENE.z, 0, 1);
+    for (let waiting = 0; waiting < AMBULANCE_QUEUE; waiting++) traffic.callAmbulance(SCENE.x, SCENE.z, 0, 10 + waiting);
+    expect(traffic.callAmbulance(SECOND_SCENE.x, SECOND_SCENE.z, 0, 77, true), "a player's call is taken").toBe(true);
+    expect(traffic.callAmbulance(SECOND_SCENE.x, SECOND_SCENE.z, 0, 78, true), "and another player's").toBe(true);
+    expect(traffic.callAmbulance(SCENE.x, SCENE.z, 0, 99), "one more of the city's").toBe(false);
+    for (let done = 1; done <= 7; done++) runUntil({ field, traffic, clock }, () => loaded.length === done);
+    expect(loaded.join(), "whom it came for").toBe("1,77,78,10,11,12,13");
+  });
+
   it("when more calls wait than the queue holds, then the one past it is refused", () => {
     const { traffic } = ambulanceWorld();
     expect(traffic.callAmbulance(SCENE.x, SCENE.z, 0), "the one it goes to").toBe(true);
