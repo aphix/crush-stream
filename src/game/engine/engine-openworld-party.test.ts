@@ -34,7 +34,7 @@ describe("given the city on the real engine", () => {
     const now = tickAt(world["seconds"]);
     const week = vi.spyOn(world["party"]!.calendar, "ofWeek").mockReturnValue(null);
     const tables = race().props.flatMap(({ prefab }, index) => (prefab === PREFAB.partyTable ? [index] : []));
-    const rows = world.places.at(-1)!.handouts!;
+    const rows = world.places.find((place) => place.handouts !== undefined)!.handouts!;
     const last = rows.length - 4;
     const food = (): string => [world.hasPartyFood(rows[0]!, rows[1]!), world.hasPartyFood(rows[last]!, rows[last + 1]!)].join();
     rig.run(2);

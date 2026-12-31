@@ -73,10 +73,10 @@ function wrappedShare(row: RowReader, slot: Int): Scalar {
 /** `own`: the vertex at rest in her own build, before what makes her this person. `held`: what its branches share, run before them. */
 type Skinned = { position: Rgb; normal: Rgb; own: Rgb; held: HeldValues };
 
-/** How far a knitted cap's crown is pulled down over the head (`KNIT_PULL`, the GLSL of `dollSkin`); nothing at any other vertex. */
-function knitPull(shaped: Rgb, flags: Int): Rgb {
+/** How far a knitted cap's crown is pulled down over the head (`KNIT_PULL`, the GLSL of `dollSkin`); nothing at any other vertex, her hair under the cap neither. */
+function knitPull(shaped: Rgb, role: Int, flags: Int): Rgb {
   const { rim, high, drop, slant, stretch, fold } = KNIT_PULL;
-  const isKnit = int(attribute(KINDS_ATTRIBUTE, "vec4").y.add(0.5)).bitAnd(CAPPED).notEqual(0).and(flags.bitAnd(PEAKED).equal(0));
+  const isKnit = int(attribute(KINDS_ATTRIBUTE, "vec4").y.add(0.5)).bitAnd(CAPPED).notEqual(0).and(role.notEqual(ROLE.LOCKS)).and(flags.bitAnd(PEAKED).equal(0));
   const low = clamp(float(1).sub(shaped.y.sub(rim).div(high)), 0, 1);
   const wider = clamp(low.div(fold), 0, 1).mul(stretch);
   return asNode(select(isKnit, vec3(shaped.x.mul(wider), low.mul(shaped.z.mul(slant).sub(drop)), shaped.z.mul(wider)), vec3(0)), "vec3");
@@ -100,7 +100,7 @@ function restOf(row: RowReader, slot: Int, held: HeldValues, { a, b, role, flags
   const builtNormal = held.hold(asNode(select(woman, attribute(NORMAL_WOMAN_ATTRIBUTE, "vec4").xyz, select(portly, attribute(NORMAL_PORTLY_ATTRIBUTE, "vec4").xyz, normalGeometry)), "vec3"));
   const person = held.hold(row(PERSON_AT, slot));
   const moved = youngMoved(held, { p: built, n: builtNormal, vertex: abs(bones.w).sub(1) }, marked(flags, BUILD.GIRL), person.z, mix(flag(a.equal(HEAD)), flag(b.equal(HEAD)), bones.z));
-  const shaped = held.hold(moved.position.add(knitPull(built, flags).mul(moved.size)));
+  const shaped = held.hold(moved.position.add(knitPull(built, role, flags).mul(moved.size)));
   const shapedNormal = held.hold(moved.normal);
   const radius = held.hold(row(CLOSED_AT, slot).w);
   const holds = held.hold(asNode(select(bones.z.lessThan(0.5), a, b), "int").equal(HOLDING).and(radius.greaterThan(0)));

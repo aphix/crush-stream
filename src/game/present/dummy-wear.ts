@@ -42,6 +42,8 @@ export const KNIT_PULL = { rim: 1.679, high: 0.06, drop: 0.034, slant: 0.08, str
  * corners that it cuts 2 cm into the head it is fitted to.
  */
 export const UNDER_CAP = { inward: 0.45, y: 1.655, z: 0.015, skin: [0, 0.016], locks: [-0.014, 0.004], held: [-0.075, -0.014] } as const;
+/** A cap is closed under its edge by a level ring that runs in to this share of the edge's radii, inside the skull: its inside is not drawn, and the head under it is drawn in (`UNDER_CAP`). */
+const UNDERSIDE_IN = 0.6;
 /** A print on the crown's front shows only on its front, past this z (m) of the head's middle at the rim. */
 const EMBLEM_FROM = 0.03;
 /**
@@ -155,8 +157,14 @@ export function wearFor(build: number, fit: Fit): Shell[] {
   const peakRing = (drop: number, frontShare?: number): Ring => [edge[0] - drop, 1, 1, edge[3], BRIM, frontShare, edge[6], edge[7]];
   const onHead = (kinds: number, rings: readonly Ring[], poleTop?: number, poleBottom?: number): Shell => ({ x: 0, sides: TUBE_SIDES, kinds, bone: HEAD, rings, top: poleTop, bottom: poleBottom });
   const peak = { ...onHead(build | CAPPED | PEAKED, [peakRing(0), peakRing(PEAK_TOP_DROP, reach), peakRing(PEAK_DROP, reach), peakRing(PEAK_DROP)]), frontPower: PEAK_POWER };
+  // All of it at the edge's own height, so a knitted cap's goes with its edge as that is pulled down.
+  const underside = (kinds: number, [y, halfWidth, halfDepth, middleZ, role, frontShare, radii, across]: Ring): Shell => {
+    const ringTo = (share: number): Ring => [y, halfWidth, halfDepth, middleZ, role, frontShare, radii!.map((radius) => radius * share), across];
+    return { ...onHead(kinds, [ringTo(1), ringTo(UNDERSIDE_IN)]), nearOnly: true };
+  };
   const emblem = { cell: PRINT_CELL.EMBLEM, centre: [0, rim + EMBLEM_RISE], size: EMBLEM_SIZE, along: "z", from: edge[3] + EMBLEM_FROM } as const;
   const shells: Shell[] = [{ ...onHead(build | CAPPED, [...roundTop, ...crown], (1 - DOME[0][0]) * crownRise), print: emblem, coarseRings: [CAP_SHOULDER, roundTop.length + crown.length - 1], coarseSides: Array.from({ length: TUBE_SIDES }, (_, k) => k) }, peak];
+  shells.push(underside(build | CAPPED, edge), underside(build | CAPPED | PEAKED, peakRing(PEAK_DROP)));
   shells.push(...hairFor(build, fit, head));
   if (build === BUILD.WOMAN) shells.push(...womanWear(fit));
   else shells.push(...ears(head, build & ~BUILD.GIRL)); // Her hair lies over hers.
