@@ -96,6 +96,7 @@ describe("given the real engine booted on #scene=survival&track=national-mall", 
     engine.raceCommand({ type: "start" });
     runSeconds(engine, FRAME);
     expect(engine["race"].courseId).toBe("havana");
+    expect(engine["race"].hud().view!.along, "he starts on a street far from the loop: no turn of it is ahead of him").toBeUndefined();
     expect(bar.at(-1)!, "the # follows the run").toMatch(/#scene=survival&track=havana$/);
   });
 
@@ -107,5 +108,42 @@ describe("given the real engine booted on #scene=survival&track=national-mall", 
     expect(engine["race"].courseId).toBe(TRACK_ID.nationalMall);
     expect(engine["race"].survival).toBe(true);
     expect(engine["race"].hud().time, "a fresh run clock").toBeLessThan(before);
+  });
+
+  it("when a guest drives the figure eight over its crossing, whose rules keep no place for his car, then his place runs on round the loop and never jumps to the other road", () => {
+    engine.toggleSurvival();
+    engine.toggleRace();
+    engine.raceCommand({ type: "options", options: { trackId: TRACK_ID.figure8 } });
+    engine.raceCommand({ type: "start" });
+    const race = engine["race"];
+    const id = engine["seat"].carIndex;
+    const car = engine["live"]()[id]!;
+    const { path } = race["track"]!;
+    let worst = 0;
+    for (let k = 0; k < path.count; k++) {
+      const beside = k % 2 === 0 ? 4 : -4;
+      car.group.position.set(path.x[k]! + path.tz[k]! * beside, car.group.position.y, path.z[k]! - path.tx[k]! * beside);
+      race["seg"][id] = -1;
+      const off = Math.abs(race.hud().view!.along! - (k / path.count) * path.length);
+      worst = Math.max(worst, Math.min(off, path.length - off));
+    }
+    expect(worst, "meters between where he is and where the HUD has him").toBeLessThan(5);
+  });
+
+  it("when he takes the oval's shortcut, then the turns of the road he left are not called on it, and are again on the road", () => {
+    engine.raceCommand({ type: "options", options: { trackId: TRACK_ID.oval } });
+    engine.raceCommand({ type: "start" });
+    const race = engine["race"];
+    const id = engine["seat"].carIndex;
+    const car = engine["live"]()[id]!;
+    const track = race["track"]!;
+    const at = (path: typeof track.path, k: number) => {
+      car.group.position.set(path.x[k]!, car.group.position.y, path.z[k]!);
+      race["seg"][id] = -1;
+      return race.hud().view!.along;
+    };
+    const cut = track.shortcuts[0]!.path;
+    expect(at(cut, Math.floor(cut.count / 2)), "in the middle of the shortcut").toBeUndefined();
+    expect(at(track.path, 10), "on the road").toBeDefined();
   });
 });

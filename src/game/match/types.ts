@@ -406,7 +406,7 @@ export type RaceView = {
   wheelsOff: number;
   /** How far the next corner is past what this car can brake for at its speed, 0..1 (`brakeCueAt`): the speed readout tints from its own colour to amber with it. */
   brakeCue: number;
-  /** How far along the course's loop it is (m), and whether it is driven against the course's way (Survival has no way). Absent: not on a course. */
+  /** How far along the course's loop it is (m), and whether it is driven against the course's way (Survival has no way). Absent: not on a course, or off its loop (a shortcut, a side street). */
   along?: number;
   isBack?: boolean;
   /** Police chasing this car, null when none is (`BUST`'s chasers): `cops` units; `hold` is the 0–1 share of the bust hold already run (the car held slow beside one) and `left` the seconds before the bust at this rate. */

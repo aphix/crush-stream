@@ -716,7 +716,7 @@ banner** (top centre) counts the last 500 yd / 500 m of the last lap down in 10s
 screen under the read-outs, beside them on its side): the next three of the course within 400 m (two on a phone), nearest first and largest, each an arrow, its number, 1 the tightest to 6 nearly flat out, and how far off
 it begins ("now" from there to its tightest place, past which the next moves up). `bendsOf` (`world/track-bends.ts`) works them out once a course from its middle line: the curvature over 20 m, cut where the road is
 straight, turns the other way or bends half as much as at the tightest (so a long bend that closes is two calls); the number is by the widest line through the bend (its radius, how far it turns, the road's width), so a kink a car straightens out has none. A bend of 120° or more numbered 1 or 2 is
-a hairpin with an arrow of its own. In Survival, which has no way round, they are called the way he drives. None while watching, off the road's order (wrong way, a missed checkpoint) or on the grid; off by Driving → Turns ahead (`turns=0`).
+a hairpin with an arrow of its own. In Survival, which has no way round, they are called the way he drives. None off the loop (a shortcut, a side street), while watching, off the road's order (wrong way, a missed checkpoint) or on the grid; off by Driving → Turns ahead (`turns=0`).
 There is no minimap. The HUD republishes
 at ~8 Hz (`engine.ts` `hudAcc`), never per frame.
 

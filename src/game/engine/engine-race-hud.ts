@@ -4,7 +4,7 @@ import { carGauge, gaugeDrift, gaugeLevel, gaugeMeter } from "../match/car-view.
 import { clamp } from "../kernel/scalar.ts";
 import { surfaceAt } from "../ai/race-ai.ts";
 import { brakeCueAt } from "../ai/brake-cue.ts";
-import { projectPath, type Projection, type TrackPath } from "../world/track.ts";
+import { inCorridor, projectPath, type Projection, type TrackPath } from "../world/track.ts";
 import type { Bend } from "../world/track-bends.ts";
 import { carClass, classStats, tyreGrip } from "../vehicle/vehicle-classes.ts";
 import { RACE_MODE, type RaceHud, type RaceHudRow, type RaceView } from "../match/types.ts";
@@ -63,6 +63,10 @@ export abstract class RaceHudLayer extends RaceWatch {
     return this.wentBack;
   }
   private wentBack = false;
+
+  /** Where on the main loop the watched car was last, and which car that was: a guest's rules keep no place (`seg` stays -1), and at a crossing the nearest road alone may be the other one. */
+  private viewSeg = -1;
+  private viewSegOf = -1;
 
   /** The race's part of the HUD read model; the engine adds the weather and the reel's (`reel`, `solo`, `eyes`, `shown`, `saved`, `outdated`, `autoPurge`). */
   hud(): Omit<RaceHud, "weather" | "reel" | "solo" | "eyes" | "shown" | "saved" | "outdated" | "autoPurge" | "podium" | "campaignReel"> {
@@ -123,7 +127,10 @@ export abstract class RaceHudLayer extends RaceWatch {
       const done = c === undefined ? 0 : c.status === "finished" ? 1 : clamp(c.progress / total, 0, 1);
       const cops = c !== undefined ? (this.police?.copsOn(id) ?? 0) : 0;
       const { path } = s.track;
-      const at = projectPath(path, car.group.position.x, car.group.position.z, this.seg[id]!, this.proj);
+      const last = this.viewSegOf === id ? this.viewSeg : -1;
+      const at = projectPath(path, car.group.position.x, car.group.position.z, this.seg[id]! >= 0 ? this.seg[id]! : last, this.proj);
+      this.viewSeg = at.k;
+      this.viewSegOf = id;
       const asking = c !== undefined && this.mine(id) && !this.host.afoot(id) && !this.spectating && this.menu === null && s.phase === "racing" && c.status === "racing";
       view = {
         id,
@@ -142,7 +149,7 @@ export abstract class RaceHudLayer extends RaceWatch {
           : null,
         ...carGauge(car),
         brakeCue: gaugeLevel(this.brakeCue(car, path, at)),
-        along: at.s,
+        along: inCorridor(path, at) ? at.s : undefined,
         isBack: this.goesBack(s, car, path, at),
         boost: gaugeMeter(this.meterOf(id)),
         drift: this.driftOf(id),
