@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { MAT } from "../kernel/material-ids.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { fittingBox, type Roof, type RoofBox, roofPoint } from "../world/openworld/openworld-roofs.ts";
+import { PROUD } from "./interiors/kit-parts.ts";
 import { BOARD_HEIGHT, CLUB_BAG, COURSE_RAIL, FELT_HEIGHT, HOLES, MAT_HEIGHT, NET, NETS, type Patch, RANGE_BOARD, type RangeSite, TEES, WINDMILL, windmillTurn } from "../world/openworld/roof-range.ts";
 
 const TURF = 0x33703c;
@@ -21,8 +22,6 @@ const MILL_WALL = 0xe9dfc8;
 const MILL_CAP = 0xb03a2e;
 const FLAGS = [0xe5533d, 0xf0b92e, 0x3b7fd1] as const;
 
-/** What lies on something flat stands this proud of it (m): less flickers from across the park. */
-const PROUD = 0.012;
 const BALL = 0.045;
 const POST_WIDE = 0.05;
 /** A net's cords (m): this far apart and this thick. */
