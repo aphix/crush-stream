@@ -10,6 +10,7 @@ import { NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, ST
 import { residentDraws } from "./civilian-draws.ts";
 import { ageOf, markDirty, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
+import { GROUP } from "./society-groups.ts";
 
 /** Odd multiplier that scatters resident numbers over the counter's lanes. */
 const LANE_HASH = 2654435761;
@@ -43,7 +44,7 @@ function freeStands(state: CityState, place: number): number {
 }
 
 /** Metres between two seats of `place`. */
-export function seatGap(state: CityState, place: number, one: number, two: number): number {
+function seatGap(state: CityState, place: number, one: number, two: number): number {
   const seats = state.map.places[place]!.seats!;
   return hypot2(seats[one * SEAT_STRIDE]! - seats[two * SEAT_STRIDE]!, seats[one * SEAT_STRIDE + 1]! - seats[two * SEAT_STRIDE + 1]!);
 }
@@ -71,6 +72,21 @@ function isNear(state: CityState, place: number, one: number, two: number, reach
 export function isOneTable(state: CityState, place: number, one: number, two: number): boolean {
   const table = tableBefore(state, place, one);
   return table === tableBefore(state, place, two) && (table !== 0 || isNear(state, place, one, two, BESIDE));
+}
+
+/** Per place, for each seat a row of the metres to every other at its table or beside it, Infinity to the rest (`gapTable`). Keyed by the place, whose seats never move. */
+const GAP_TABLES = new WeakMap<object, Float64Array>();
+
+/** The gaps between the seats of `place`, `seatCount` a row, worked out the first time they are asked for: whoever sits looks for company in every frame. */
+export function gapTable(state: CityState, place: number): Float64Array {
+  const key = state.map.places[place]!;
+  const known = GAP_TABLES.get(key);
+  if (known !== undefined) return known;
+  const count = state.venues.seatCount[place]!;
+  const gaps = new Float64Array(count * count);
+  for (let one = 0; one < count; one++) for (let two = 0; two < count; two++) gaps[one * count + two] = isOneTable(state, place, one, two) ? seatGap(state, place, one, two) : Infinity;
+  GAP_TABLES.set(key, gaps);
+  return gaps;
 }
 
 /** The seat of `place`'s room `resident` sits on, `NO_SEAT` when she stands. */
@@ -310,6 +326,8 @@ function spotWorth(state: CityState, resident: number, place: number, spot: numb
   if (beside === NO_PLACE) return lies && state.map.places[place]!.seats![spot * SEAT_STRIDE + 3]! > 0 ? 3 : 1;
   if (lies || state.ints[beside * RESIDENT_INT_STRIDE + RESIDENT_INT.legPurpose] === PURPOSE.sleepRough) return -1;
   if (comesWith(state, resident, beside)) return 3;
+  // Two who play catch have a pair of spots to themselves.
+  if (state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.groupKind] === GROUP.catch || state.ints[beside * RESIDENT_INT_STRIDE + RESIDENT_INT.groupKind] === GROUP.catch) return -1;
   return wouldTalk(state, resident, beside, purpose) ? 2 : 0;
 }
 

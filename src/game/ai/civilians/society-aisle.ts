@@ -275,6 +275,18 @@ export function walkOutTicks(state: CityState, resident: number, place: number, 
   return Math.ceil(seconds * DECISION_HZ);
 }
 
+/** Decision ticks a stay that goes on in `place` takes her to get from where she was (`RESIDENT_INT.leftSpot`) to the seat or spot she holds now; 0 when she kept it. */
+export function walkOverTicks(state: CityState, resident: number, place: number): number {
+  const left = state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.leftSpot]!;
+  const seat = state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.seat]!;
+  if (state.map.places[place]!.aisle === undefined || left === NO_SEAT || left < LEFT_DOOR || seat === NO_SEAT) return 0;
+  if (left === LEFT_DOOR) doorSpot(state, place, leftAt);
+  else leftSpotAt(state, resident, place, left, leftAt);
+  leftSpotAt(state, resident, place, seat, doorAt);
+  const table = spotTable(state, place);
+  return Math.ceil((table[walkSlot(state, place, table, leftAt, doorAt)]! / state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!) * DECISION_HZ);
+}
+
 /** Decision ticks she takes to walk in from the door of `place` to her buying lane; 0 where it has no aisle. */
 export function walkInTicks(state: CityState, resident: number, place: number): number {
   const entry = state.map.places[place]!;

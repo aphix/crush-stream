@@ -31,9 +31,9 @@ const ULTRA_STEP_FRAMES = 2;
  * the bench sat in its warm-up with the race never started (the strip's lights dark, 0:00.000).
  */
 const ULTRA_PASSES = 2;
-/** WebGPU: the frames drawn behind black before the player sees the scene, enough for each to have asked for what it still lacks. */
+/** The frames drawn behind black before the player sees the scene, enough for each to have asked for what it still lacks. */
 const OPENING_FRAMES = 3;
-/** WebGPU: the longest (s) those frames and the shaders they ask for may keep the page black, and the start unfinished. */
+/** The longest (s) those frames and the shaders they ask for may keep the page black with nothing of the load moving. */
 const OPENING_WAIT_S = 15;
 /** The picture stands once no frame for this long (ms) took longer than `EVEN_FRAME_MS`. */
 const EVEN_FOR_MS = 400;
@@ -84,8 +84,12 @@ export abstract class EngineWarm extends EngineCore {
   protected warmsInFlight = 0;
   /** Until the boot warm-up resolves (`ready`), the loop reads input only; after it, new scene content warms through `queueWarm`. */
   protected warming = true;
-  /** How much of the boot's warm-up is over (`WARMED`). */
+  /** How much of the boot's warm-up, or of a scene's that loads in play, is over (`WARMED`). */
   private warmed = 0;
+  /** Counts the openings behind black: only the last one lifts it. */
+  private openings = 0;
+  /** A scene picked in play loads: from the pick until the black over it lifts. */
+  protected sceneLoading = false;
   /** The last pick of Ultra, under way or over. */
   protected ultraPicking: Promise<void> = Promise.resolve();
   /** Frames the engine has drawn (`frameDrawn`). */
@@ -103,9 +107,9 @@ export abstract class EngineWarm extends EngineCore {
 
   abstract readonly ready: Promise<void>;
 
-  /** How much of the boot's warm-up is done, 0 to 1, by the city it builds and the shaders that are ready of those it asked for. */
+  /** How much of the boot's warm-up, or of the scene's that loads, is done, 0 to 1, by the city it builds and the shaders that are ready of those it asked for. */
   get startShare(): number {
-    if (!this.warming) return 1;
+    if (!this.warming && !this.sceneLoading) return 1;
     if (this.webgpu !== null || this.warmed === 0) return this.warmed;
     const programs = this.glRenderer.info.programs ?? [];
     return compiledShare(programs.filter(isLinked).length / Math.max(1, programs.length));
@@ -115,7 +119,7 @@ export abstract class EngineWarm extends EngineCore {
   private async compileCounted({ frame, trail }: WebGpuBoot): Promise<void> {
     let ready = 0;
     let longest = 0;
-    if (this.warming) {
+    if (this.warming || this.sceneLoading) {
       trail.onCompiled = (done, listed) => {
         longest = Math.max(longest, listed);
         // The street the paint mirrors compiles its own few between them.
@@ -130,7 +134,23 @@ export abstract class EngineWarm extends EngineCore {
   async settled(): Promise<void> {
     await this.ready;
     await this.ultraPicking;
+    await this.framesSettle();
+  }
+
+  protected async framesSettle(): Promise<void> {
     await Promise.race([this.framesEven(), sleep(EVEN_WAIT_S * 1000)]);
+  }
+
+  /** The new scene stands in the world: what is left of its load is its shaders. */
+  protected sceneBuilt(): void {
+    this.warmed = WARMED.laidOut;
+  }
+
+  /** A scene is picked: one that still opened gives way to it. */
+  protected sceneAsked(): void {
+    this.openings++;
+    this.sceneLoading = true;
+    this.warmed = 0;
   }
 
   private async framesEven(): Promise<void> {
@@ -298,13 +318,23 @@ export abstract class EngineWarm extends EngineCore {
   protected abstract layOut(): Promise<void>;
 
   /**
-   * WebGPU: the first frames are drawn behind the scene fade's black, its sim held, until they ask for nothing more: a first draw still sends what no compile does (a picture's mips, a pool's buffers).
-   * `OPENING_WAIT_S` ends the wait by the clock, not by the fade's frames: one of half a second counts as a tenth there, and a hidden tab draws none.
+   * The first frames are drawn behind the scene fade's black, its sim held, until they ask for nothing more: a first draw still sends what no compile does (a picture's mips, a pool's buffers).
+   * A scene picked in play opens so too, on either renderer. The wait ends when nothing of the load has moved for `OPENING_WAIT_S`, by the clock, not by the fade's frames: one of half a second counts as a tenth there, and a hidden tab draws none.
    */
   protected async openBehindBlack(): Promise<void> {
+    const opening = ++this.openings;
     const drawn = this.framesPass(OPENING_FRAMES).then(() => this.warmsIdle());
-    await Promise.race([drawn, sleep(OPENING_WAIT_S * 1000)]);
+    await Promise.race([drawn, this.loadStalls()]);
+    if (opening !== this.openings) return;
+    this.sceneLoading = false;
     this.sceneFade.lift();
+  }
+
+  private async loadStalls(): Promise<void> {
+    for (let before = -1; before !== this.startShare && !this.disposed; ) {
+      before = this.startShare;
+      await sleep(OPENING_WAIT_S * 1000);
+    }
   }
 
   /** WebGPU: the look a switch of FX tier would give a material: a car paint's finish on or off and, with `ultra`, a surface's photographs on or off. */

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { BootCover, dismissBootLoader } from "@/lib/boot-loader";
+import { BootCover } from "@/lib/boot-loader";
 import { Hud } from "@/components/hud";
 import { useDriver } from "@/components/use-driver";
 import { buildEngine } from "@/components/engine-build";
@@ -77,6 +77,7 @@ export function CrashLab() {
       },
       runs: (engine, { asked: kind, turn }) => {
         engineRef.current = engine;
+        engine.onSceneLoad((load) => void cover.over(() => STARTED.warm * engine.startShare, load));
         started = () => STARTED.engine + (STARTED.warm - STARTED.engine) * engine.startShare;
         setRefused(kind === RENDERER.webgpu ? hudStore.get().webgpuRefused : null);
         if (audioOn) engine.toggleAudio();
@@ -88,11 +89,12 @@ export function CrashLab() {
         setStarting(false);
         started = () => 1;
       },
+      isStalled: () => cover.isStalled,
       rebuild: setBuild,
       refuse: setRefused,
       fails: (message) => {
         setStarting(false);
-        dismissBootLoader();
+        cover.dismiss();
         setBootError(message);
       },
     });

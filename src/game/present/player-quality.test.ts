@@ -33,7 +33,7 @@ function boot(deviceRatio: number, upscales = false): Page {
     scene,
     stage: { setShadowLevel: (level) => void sent.maps.push(level.map) },
     detail: { setReach: (reach) => void sent.reaches.push(reach) },
-    post: { setSize: () => void sent.postSizes++, setRender: (upscaled, fraction) => void sent.renders.push(`${upscaled ? "up" : "native"} ${Math.round(fraction * 1000) / 1000} canvas ${ratio}`), get preparing() { return sent.preparing; } },
+    post: { isWashed: false, setSize: () => void sent.postSizes++, setRender: (upscaled, fraction) => void sent.renders.push(`${upscaled ? "up" : "native"} ${Math.round(fraction * 1000) / 1000} canvas ${ratio}`), get preparing() { return sent.preparing; } },
     upscales,
   };
   return { quality: new PlayerQuality(host, deviceRatio), camera, scene, sent };

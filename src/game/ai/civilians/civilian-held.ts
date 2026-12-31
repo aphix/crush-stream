@@ -1,5 +1,5 @@
 import { HELD, heldItem, isTasted, itemOfLitter, type LitterName } from "../../world/openworld/held-items.ts";
-import { COOK_SPOT } from "../../world/openworld/party-street.ts";
+import { COOK_SPOT, isByTheSpeaker } from "../../world/openworld/party-street.ts";
 import { isTee } from "../../world/openworld/roof-range.ts";
 import { TABLE, TABLE_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
@@ -42,7 +42,8 @@ const CARRIED = Object.entries(LITTER).map(([kind, code]) => (code === LITTER.me
 export function heldOf(state: CityState, resident: number, tick: number): number {
   const { ints } = state;
   const base = resident * RESIDENT_INT_STRIDE;
-  if (ints[base + RESIDENT_INT.alive] === 0) return HELD.none;
+  // Whoever plays catch has both hands free for the ball.
+  if (ints[base + RESIDENT_INT.alive] === 0 || ints[base + RESIDENT_INT.legPurpose] === PURPOSE.playCatch) return HELD.none;
   HAND.left = 1;
   HAND.plate = 0;
   HAND.beside = HELD.none;
@@ -52,7 +53,8 @@ export function heldOf(state: CityState, resident: number, tick: number): number
     HAND.left = cone;
     return HELD.cone;
   }
-  const isOnSpot = ints[base + RESIDENT_INT.handTick] !== NEVER_TICK && state.map.places[ints[base + RESIDENT_INT.place]!]!.openAir !== undefined;
+  // At the block party she has what is served there, not the coffee she came with.
+  const isOnSpot = ints[base + RESIDENT_INT.handTick] !== NEVER_TICK && ints[base + RESIDENT_INT.legPurpose] !== PURPOSE.blockParty && state.map.places[ints[base + RESIDENT_INT.place]!]!.openAir !== undefined;
   const has = isOnSpot || tick < ints[base + RESIDENT_INT.arriveTick]! ? carriedAlong(state, resident, tick) : servedTo(state, resident, tick);
   if (has !== HELD.none) return has;
   return readSofa(state, resident, tick) ? beforeTv() : phoneOf(state, resident, tick);
@@ -130,7 +132,8 @@ function servedTo(state: CityState, resident: number, tick: number): number {
     if (seat === COOK_SPOT) return HELD.tongs;
     const since = tick - arrived - SERVED_AFTER;
     HAND.left = Math.max(0, 1 - since / PARTY_FOOD_TICKS);
-    return partyTreatOf(state, resident, since);
+    // Whoever is by the speaker dances after the meal, with her hands free.
+    return since >= PARTY_FOOD_TICKS && isByTheSpeaker(seat) ? HELD.none : partyTreatOf(state, resident, since);
   }
   if (purpose === PURPOSE.stoopSit) {
     HAND.left = Math.max(0, 1 - (tick - arrived) / (ints[base + RESIDENT_INT.nextDecisionTick]! - arrived));

@@ -15,6 +15,11 @@ const HIDE_SECONDS = [0, 10, 8, 8, 8] as const;
 /** What somebody chased does on the way counts as so many seconds of chase. */
 export const DEED = { shot: 6, blow: 8, hurt: 15, copDown: 30 } as const;
 
+/** What the police are after a player for, the graver the higher; 0: not known. */
+export const WHY = { unknown: 0, redLight: 1, shoved: 2, struck: 3, stole: 4, inCopCar: 5, downed: 6, ranOver: 7, fired: 8, cop: 9, brokeOut: 10 } as const;
+/** Each in the words he reads: short enough for a phone's strip. */
+export const WHY_TEXT = ["", "you ran a red light", "you walked into somebody", "you hit somebody", "you took somebody's car", "you got into a police car", "you knocked somebody down", "you ran people over", "you fired a gun", "you attacked a cop", "you broke out"] as const;
+
 /** Whose chase a rung is: a player's (by actor, on foot or in a car), a foot case's suspect's, a resident's at the wheel. */
 export const RUNG = { player: 0, foot: PLAYER_ACTORS, driver: PLAYER_ACTORS + MAX_CASES } as const;
 export const DRIVER_RUNGS = MAX_PATROL_CARS;
@@ -31,8 +36,15 @@ export class ChaseLadder {
   readonly step = new Uint8Array(RUNGS);
   /** The highest step any chase has been on, for the diary. */
   readonly highest = new Uint8Array(RUNGS);
+  /** What each chase is for (`WHY`): kept when it is over, for whoever was caught. */
+  readonly why = new Uint8Array(RUNGS);
   private readonly heat = new Float64Array(RUNGS);
   private readonly unseen = new Float64Array(RUNGS);
+
+  /** The one of `rung` did `why`: said before the chase it opens, or on the way, where only something graver counts. */
+  blame(rung: number, why: number): void {
+    this.why[rung] = this.step[rung] === CHASE_STEP.none ? why : Math.max(this.why[rung]!, why);
+  }
 
   /** The chase of `rung` is on, on step `step` at least; `grace`: the police know of him but have so long (s) to get him in sight. */
   open(rung: number, step: number, grace = 0): void {
@@ -77,9 +89,10 @@ export class ChaseLadder {
     return this.step[rung] === CHASE_STEP.none || unseen === 0 ? 0 : HIDE_SECONDS[this.step[rung]!]! - unseen;
   }
 
-  /** A peer hears from the host what step the chase of `rung` is on. */
-  hear(rung: number, step: number): void {
+  /** A peer hears from the host what step the chase of `rung` is on, and what it is for. */
+  hear(rung: number, step: number, why: number): void {
     this.close(rung);
+    this.why[rung] = why;
     if (step !== CHASE_STEP.none) this.open(rung, step);
   }
 
@@ -93,6 +106,7 @@ export class ChaseLadder {
   /** The chase goes on as another's: a driver who got out and runs. */
   move(from: number, to: number): void {
     this.step[to] = this.step[from]!;
+    this.why[to] = this.why[from]!;
     this.highest[to] = Math.max(this.highest[to]!, this.step[from]!);
     this.heat[to] = this.heat[from]!;
     this.unseen[to] = 0;

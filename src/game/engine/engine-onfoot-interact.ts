@@ -687,7 +687,10 @@ export class OnFootInteract {
   private speak(): void {
     const { weapon } = this.arms;
     if (!this.himself()) return;
-    this.talk.speak(this.host.people(), this.index, _torso.x, _torso.z, this.eyeDrop(), weapon !== "fists" && weapon !== "hook", this.hands.held === HELD.cup);
+    if (this.host.people().canCallParty(this.index)) {
+      this.talk.askParty(this.host.people(), this.index, _torso.x, _torso.z, this.eyeDrop());
+      this.words = this.wordsOf(this.kind);
+    } else this.talk.speak(this.host.people(), this.index, _torso.x, _torso.z, this.eyeDrop(), weapon !== "fists" && weapon !== "hook", this.hands.held === HELD.cup);
     if (this.seated) {
       if (this.host.people().personSpot(this.index, _spot)) this.shape.lookAt(_spot.x, _spot.z, TALK_S);
       return;
@@ -893,8 +896,8 @@ export class OnFootInteract {
 
   /** The target is the best thing found. */
   private settle(): void {
-    // These words change while the target stays: a counter's clerk comes, its hours end; the ambulance is called.
-    if (this.bestKind === this.kind && this.bestIndex === this.index && this.kind !== "counter" && this.kind !== "down") return;
+    // These words change while the target stays: a counter's clerk comes, its hours end; the ambulance is called; the cook has said yes.
+    if (this.bestKind === this.kind && this.bestIndex === this.index && this.kind !== "counter" && this.kind !== "down" && this.kind !== "person") return;
     this.kind = this.bestKind;
     this.index = this.bestIndex;
     this.words = this.wordsOf(this.kind);
@@ -909,6 +912,7 @@ export class OnFootInteract {
     if (kind === "animal") return this.animalWords(this.index);
     if (kind === "down") return this.downWords();
     const { city } = this.host.people();
+    if (kind === "person" && city !== null && this.host.people().canCallParty(this.index)) return { verb: "Ask", text: `Ask ${residentFirstName(city.state, this.index)} for another party` };
     return kind === "person" && city !== null ? { verb: "Talk", text: `Talk to ${residentFirstName(city.state, this.index)}` } : null;
   }
 

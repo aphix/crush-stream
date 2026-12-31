@@ -51,6 +51,8 @@ interface OnFootHost extends InteractHost {
   companyLine(car: number): FootHud["said"];
   /** Whether he sits, arrested, in a police car that has crashed and stands: he can climb out. */
   canBreakOut(): boolean;
+  /** What he was arrested for, in words; empty when nobody has said. */
+  arrestedFor(): string;
   /** He does (a guest asks the host). */
   breakOut(): void;
   /** The screen goes black, and stays so while he sees nothing (`isBlind`). */
@@ -139,6 +141,7 @@ const ENTRY_TEXT: Readonly<Record<number, { text: string; verb: string }>> = {
 };
 const HOLD_ON_TEXT = "hold on: keep pressing";
 const HELD_TEXT = "A cop has you: pull away, jump or punch to get loose";
+const ARRESTED_TEXT = "Under arrest";
 /** The steps the bar of a fight for a wheel is told in: the HUD hears of whole ones only. */
 const GRIP_SHOWN = 16;
 
@@ -1010,13 +1013,18 @@ export class OnFootDirector {
     return this.host.desk() !== null ? OW_NO_CAR_TEXT : REFUSAL_TEXT.noCarInReach;
   }
 
+  private arrestText(): string {
+    const why = this.host.arrestedFor();
+    return why === "" ? ARRESTED_TEXT : `${ARRESTED_TEXT}: ${why}`;
+  }
+
   /** The line under the view: what the control does here, or why it just refused. Null when there is nothing to say. */
   prompt(): string | null {
     const refused = this.refusalText();
     if (refused !== null) return refused;
     if (!this.host.available()) return null;
     const key = !this.host.openWorld() ? "Enter" : this.usesDoor() ? "E, F" : "F";
-    if (this.flow.phase === "arrested") return this.host.canBreakOut() ? `${key} or Y: climb out and run` : "Under arrest";
+    if (this.flow.phase === "arrested") return this.host.canBreakOut() ? `${key} or Y: climb out and run` : this.arrestText();
     if (this.isHeld) return HELD_TEXT;
     if (this.flow.phase === "onFoot") return this.fights() ? `${key} or Y: ${HOLD_ON_TEXT}` : this.reach ? `${key} or Y: ${ENTRY_TEXT[this.ride.entry]!.text}` : this.noCarText();
     if (this.fights()) return `W or RT: ${HOLD_ON_TEXT}`;
