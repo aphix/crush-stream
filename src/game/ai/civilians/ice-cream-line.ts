@@ -74,8 +74,11 @@ function besideMinder({ ints, floats }: CityState, resident: number): number {
   return hers > 0 ? out : -out;
 }
 
-/** Somebody between the end of her way there (at crowd second `joins`) and the start of her way back at `seconds`: she walks up to the line, moves up in it, is served until `served` and walks off with her cone. False before and after. */
-export function readLine(state: CityState, resident: number, seconds: number, joins: number, served: number, out: ActivityReading): boolean {
+/** Somebody between the end of her way there (at tick `joinsTick`) and the start of her way back: she walks up to the line, moves up in it, is served until `served` and walks off with her cone. False before and after. */
+export function readLine(state: CityState, resident: number, joinsTick: number, servedTick: number, out: ActivityReading): boolean {
+  const seconds = out.clock;
+  const joins = joinsTick / DECISION_HZ;
+  const served = servedTick / DECISION_HZ;
   const leaves = served + CAR_OUT_TICKS / DECISION_HZ;
   if (seconds < joins || seconds >= leaves) return false;
   const isOff = seconds >= served;

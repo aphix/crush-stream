@@ -70,11 +70,12 @@ export const partyStreet = once((): PartyStreet => {
 const SPEAKER = { x: 2.95, z: 13 } as const;
 const DANCES_WITHIN = 5;
 
-/** Whether whoever has spot `spot` of the street dances once she has eaten: those round the speaker do. */
+/** By spot of the street, 1 for one round the speaker. */
+const BY_THE_SPEAKER = Uint8Array.from([...RINGS.west, ...RINGS.east].flatMap((along) => Array<number>(4).fill(Math.abs(along - SPEAKER.z) < DANCES_WITHIN ? 1 : 0)));
+
+/** Whether whoever has spot `spot` of the street dances once she has eaten: those round the speaker do. It is asked in every frame of anybody in any room, one with no spot (-1) too. */
 export function isByTheSpeaker(spot: number): boolean {
-  const ring = Math.floor(spot / 4);
-  const along = ring < RINGS.west.length ? RINGS.west[ring] : RINGS.east[ring - RINGS.west.length];
-  return along !== undefined && Math.abs(along - SPEAKER.z) < DANCES_WITHIN;
+  return spot >= 0 && spot < BY_THE_SPEAKER.length && BY_THE_SPEAKER[spot] === 1;
 }
 
 /** The party's speaker, whose music is heard so far (m). */

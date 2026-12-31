@@ -3,8 +3,8 @@ import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { ACTIVITY, ACTIVITY_OPEN_ENDED } from "./civilian-activity.ts";
 import { DECISION_HZ, FLAG, NO_PLACE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { STRIDE_RADIANS_PER_METRE } from "./civilian-crowd-constants.ts";
-import { hasLeftStreet, legPositionAt, type LegPose } from "./civilian-leg.ts";
-import { lookOf } from "./civilian-look-word.ts";
+import { hasLeftStreet, legPositionAtClock, type LegPose } from "./civilian-leg.ts";
+import { lookBits } from "./civilian-look-word.ts";
 import type { CrowdSeparation } from "./civilian-separation.ts";
 import type { CityState } from "./civilian-state.ts";
 import type { CrowdPoses } from "./crowd-poses.ts";
@@ -25,8 +25,9 @@ const DART = { metres: 1.8, out: 0.45, back: 2.2, over: 4.2 } as const;
 /** The door's yaw in, its [sin, cos] out (`sinCosAt`: no boxed argument or result; `detSin`/`detCos` calls here boxed 34 KB over 300 frames of six resting animals). */
 const doorTrig = new Float64Array(2);
 
-/** Cat `row` of `poses`, hit by something small `since` s ago, darts off from where it is drawn and comes back. */
-export function dart(poses: CrowdPoses, row: number, since: number): void {
+/** Cat `row` of `poses`, hit by something small at second `hitAt[row]`, by `now[0]` darts off from where it is drawn and comes back. */
+export function dart(poses: CrowdPoses, row: number, hitAt: Float64Array, now: Float64Array): void {
+  const since = now[0]! - hitAt[row]!;
   if (!(since >= 0 && since < DART.over)) return;
   const isBack = since > DART.back;
   const metres = DART.metres * (isBack ? (DART.over - since) / (DART.over - DART.back) : Math.min(1, since / DART.out));
@@ -43,12 +44,13 @@ export function dart(poses: CrowdPoses, row: number, since: number): void {
 }
 
 /**
- * Animal `resident` at crowd time `seconds`, written into `poses` and the separation's brain spot: walking its leg, or resting out at its place's door (`activityClock`: the seconds it has rested, which the drawing
+ * Animal `resident` at the crowd time in `leg.clock`, written into `poses` and the separation's brain spot: walking its leg, or resting out at its place's door (`activityClock`: the seconds it has rested, which the drawing
  * sits or lies it by). Nothing is written, so it stays unshown, while it is hurt, held, hidden or at a place beyond the walls. A pure function of the rows and the time.
  * `onSpur` is 1 where the animal is on a stoop's door spur, or resting at a door (a rowhome's stoop stands there): the walkers `liftWalkers` lifts onto its treads, as it lifts people. Returns whether it walks a lane that is not such a spur, where `Stoops.keepOut` keeps it off the steps' foot.
  */
-export function placeAnimal(state: CityState, resident: number, seconds: number, leg: LegPose, poses: CrowdPoses, separation: CrowdSeparation, stoops: Stoops | null): boolean {
+export function placeAnimal(state: CityState, resident: number, leg: LegPose, poses: CrowdPoses, separation: CrowdSeparation, stoops: Stoops | null): boolean {
   const { ints } = state;
+  const seconds = leg.clock;
   let laneWalking = false;
   const base = resident * RESIDENT_INT_STRIDE;
   const tick = seconds * DECISION_HZ;
@@ -58,7 +60,7 @@ export function placeAnimal(state: CityState, resident: number, seconds: number,
   const arriveTick = ints[base + RESIDENT_INT.arriveTick]!;
   const leaving = ints[base + RESIDENT_INT.pathCount]! > 0;
   if (leaving && tick >= departTick && tick < arriveTick) {
-    if (!legPositionAt(state, resident, seconds, leg)) return false;
+    if (!legPositionAtClock(state, resident, leg)) return false;
     poses.onSpur[resident] = stoops !== null && stoops.leadsToDoor(leg.from, leg.to) ? 1 : 0;
     laneWalking = poses.onSpur[resident] === 0;
     poses.yaw[resident] = leg.yaw;
@@ -96,7 +98,7 @@ export function placeAnimal(state: CityState, resident: number, seconds: number,
   }
   poses.shown[resident] = 1;
   separation.present[resident] = 1;
-  poses.look[resident] = lookOf(state.seed, ints, base);
+  poses.look[resident] = lookBits(state.seed, ints, base);
   poses.activity[resident] = ACTIVITY.none;
   poses.activityLeft[resident] = ACTIVITY_OPEN_ENDED;
   poses.partner[resident] = -1;

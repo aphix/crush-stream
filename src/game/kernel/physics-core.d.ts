@@ -39,6 +39,8 @@ export function satPushCap(dt: number): number;
 export function round4(n: number): number;
 /** Math.hypot, bit for bit, without the builtin call (allocation-free once inlined). */
 export function hypot2(x: number, y: number): number;
+/** `hypot2(v[i], v[i + 1])` to `v[i + 2]`, bit-equal to the call, boxing nothing when not inlined. */
+export function hypot2At(v: Float64Array, i: number): void;
 export function hypot3(x: number, y: number, z: number): number;
 /** Math.sin and Math.cos from + − × ÷ only: the same bits in every engine, under 1 ulp from correctly rounded for |x| < 1.6e6. */
 export function detSin(x: number): number;
@@ -48,5 +50,7 @@ export function sinCosAt(v: Float64Array, i: number): void;
 /** Math.atan, Math.atan2, Math.asin and Math.acos from + − × ÷ and sqrt only: fdlibm's, the same bits in every engine, under 1 ulp from correctly rounded. `detAsin` and `detAcos` return NaN outside [-1, 1]. */
 export function detAtan(x: number): number;
 export function detAtan2(y: number, x: number): number;
+/** `detAtan2(v[i], v[i + 1])` to `v[i]`, bit-equal to the call, boxing nothing when not inlined. */
+export function atan2At(v: Float64Array, i: number): void;
 export function detAsin(x: number): number;
 export function detAcos(x: number): number;

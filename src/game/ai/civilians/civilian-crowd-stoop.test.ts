@@ -26,7 +26,7 @@ import { PACE, people, sendAlong, streetEdge } from "./civilian-crowd-contact.te
 import { carAtWalker, FRAME_SECONDS, newCrowd } from "./civilian-crowd.test-util.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { buildFixtureMap } from "./civilian-graph.test-util.ts";
-import { readActivity } from "./society-activity.ts";
+import { readActivityAtClock } from "./society-activity.ts";
 
 const map = buildFixtureMap();
 const EDGE = streetEdge(map, 20);
@@ -100,8 +100,8 @@ describe("given a resident who walks out of a rowhome's door along the way its s
   it("when the society stands her at a seat on the steps, then her feet are on that tread and her seat is its top: the tread's height is not added to her seat's", () => {
     const { crowd, person } = leaving(new Stoops([HOUSE], [EDGE.from]));
     const onStep = (STEP_3.near + STEP_3.far) / 2;
-    crowd.activityReader = (state, resident, seconds, out) => {
-      readActivity(state, resident, seconds, out);
+    crowd.activityReader = (state, resident, out) => {
+      readActivityAtClock(state, resident, out);
       if (resident !== person) return;
       out.code = ACTIVITY.sitSteps;
       out.placed = true;
@@ -589,8 +589,9 @@ describe("given a resident who walks out of a rowhome's door, sits down on its t
     const { crowd, person } = leaving(stoops);
     const seatX = HOUSE.x + detCos(HOUSE_YAW) * SEAT_OUT + detSin(HOUSE_YAW) * (DOOR.across + SEAT_AT);
     const seatZ = HOUSE.z - detSin(HOUSE_YAW) * SEAT_OUT + detCos(HOUSE_YAW) * (DOOR.across + SEAT_AT);
-    crowd.activityReader = (state, resident, seconds, out) => {
-      readActivity(state, resident, seconds, out);
+    crowd.activityReader = (state, resident, out) => {
+      readActivityAtClock(state, resident, out);
+      const seconds = out.clock;
       if (resident !== person || seconds < arriveAt || seconds >= doneAt) return;
       out.placed = true;
       out.fixed = true;

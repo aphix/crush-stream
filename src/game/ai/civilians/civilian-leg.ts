@@ -1,4 +1,4 @@
-import { detAtan2, hypot2 } from "../../kernel/physics-core.js";
+import { atan2At, hypot2At } from "../../kernel/physics-core.js";
 import { ALARM_DELAY_STEPS_PER_SECOND, ASIDE_SECONDS, CAR_OUT_TICKS, CENTIMETRES_PER_METRE, COMES_OVER_MOST, COMES_OVER_MPS, DECISION_HZ, EVADE_HOLD_SECONDS, EVADE_LEAST_HOLD_SECONDS, EVADE_PACE_CALM, EVADE_PACE_JUMPY, EVADE_REACH, FIGHT_BACK_TICKS, FIGHT_TICKS, FLAG, LATERAL_FADE_DISTANCE, LATERAL_MAX, LEG_BEND_STRIDE, MAX_PATH_NODES, NEVER_TICK, OFF_STREET_TICKS, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
 import { noteNeuroticism } from "./civilian-traits.ts";
@@ -166,6 +166,9 @@ export function legPose(state: CityState, resident: number, seconds: number, out
   return legPoseAtClock(state, resident, out);
 }
 
+/** A way (x, z) and its length (`hypot2At`) or, in its first slot, its angle (`atan2At`). */
+const WAY = new Float64Array(3);
+
 /** `legPose` at the crowd second in `out.clock`: for who works the time out first, which handed to a call that is not inlined is boxed. */
 export function legPoseAtClock(state: CityState, resident: number, out: LegPose): boolean {
   const { ints, floats, pathNodes, pathDistance } = state;
@@ -225,7 +228,10 @@ export function legPoseAtClock(state: CityState, resident: number, out: LegPose)
   out.to = to;
   const spanX = nodeX[to]! - nodeX[from]!;
   const spanZ = nodeZ[to]! - nodeZ[from]!;
-  const span = hypot2(spanX, spanZ);
+  WAY[0] = spanX;
+  WAY[1] = spanZ;
+  hypot2At(WAY, 0);
+  const span = WAY[2]!;
   const segment = pathDistance[first + Math.min(step + 1, count - 1)]! - pathDistance[first + step]!;
   const along = segment > 0 ? Math.min(1, (walked - pathDistance[first + step]!) / segment) : 0;
   out.along = along;
@@ -259,7 +265,10 @@ export function legPoseAtClock(state: CityState, resident: number, out: LegPose)
     legBend[bend + 6] = lateral;
     const goesX = spanX + lateral * (legBend[bend + 4]! - startX);
     const goesZ = spanZ + lateral * (legBend[bend + 5]! - startZ);
-    state.legYaw[resident] = out.speed < 0 ? detAtan2(-goesX, -goesZ) : detAtan2(goesX, goesZ);
+    WAY[0] = out.speed < 0 ? -goesX : goesX;
+    WAY[1] = out.speed < 0 ? -goesZ : goesZ;
+    atan2At(WAY, 0);
+    state.legYaw[resident] = WAY[0]!;
   }
   out.yaw = state.legYaw[resident]!;
   out.x = nodeX[from]! + spanX * along + offset * (startX + (legBend[bend + 4]! - startX) * along);
@@ -268,13 +277,19 @@ export function legPoseAtClock(state: CityState, resident: number, out: LegPose)
   return true;
 }
 
-/** The second `legPose` was asked for, and what a fight makes of the walk at it: the second of her walk she is at, the share of her pace she goes at (negative: back along it) and how far she is drawn beside it (per cm of `asideX`, `asideZ`). A scratch, as `MITER`. */
-const FOUGHT = new Float64Array(3);
+/** The second `legPose` was asked for, and what a fight makes of the walk at it: the second of her walk she is at, the share of her pace she goes at (negative: back along it), how far she is drawn beside it (per cm of `asideX`, `asideZ`) and how long she takes to come over. A scratch, as `MITER`. */
+const FOUGHT = new Float64Array(4);
 
 /** How long (s) `resident` takes to come from where `setAside` found her to where her row has her: `ASIDE_SECONDS`, or as long as a run there takes. */
 export function comesOverSeconds(state: CityState, resident: number): number {
+  comeOver(state, resident);
+  return FOUGHT[3]!;
+}
+
+/** `comesOverSeconds` into `FOUGHT[3]`. */
+function comeOver(state: CityState, resident: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
-  return Math.max(ASIDE_SECONDS, Math.sqrt(state.ints[base + RESIDENT_INT.asideX]! ** 2 + state.ints[base + RESIDENT_INT.asideZ]! ** 2) / CENTIMETRES_PER_METRE / COMES_OVER_MPS);
+  FOUGHT[3] = Math.max(ASIDE_SECONDS, Math.sqrt(state.ints[base + RESIDENT_INT.asideX]! ** 2 + state.ints[base + RESIDENT_INT.asideZ]! ** 2) / CENTIMETRES_PER_METRE / COMES_OVER_MPS);
 }
 
 /** Works `FOUGHT` out for a walker whom a fight held (`asideTick`), from the second in its slot 0: out of line, so that nobody else's frame pays for it. */
@@ -286,7 +301,8 @@ function foughtWalk(state: CityState, resident: number): void {
     FOUGHT[1] = 1;
     FOUGHT[2] = 0;
     if (seconds >= asideSeconds + COMES_OVER_MOST) return;
-    FOUGHT[2] = Math.max(0, 1 - (seconds - asideSeconds) / comesOverSeconds(state, resident)) / CENTIMETRES_PER_METRE;
+    comeOver(state, resident);
+    FOUGHT[2] = Math.max(0, 1 - (seconds - asideSeconds) / FOUGHT[3]!) / CENTIMETRES_PER_METRE;
     return;
   }
   const back = state.ints[intBase + RESIDENT_INT.fightBack]!;
@@ -335,8 +351,14 @@ const LONGER_ROUND = 0.1;
 
 /** The miter at a corner from the way in (none: straight on) into the way out, each as long as its stretch, from and into `MITER`: the sum of the two right-hand normals over 1 + their dot, less where a stretch is short (`LONGER_ROUND`). */
 function cornerMiter(): void {
-  const inLength = hypot2(MITER[0]!, MITER[1]!);
-  const outLength = hypot2(MITER[2]!, MITER[3]!);
+  WAY[0] = MITER[0]!;
+  WAY[1] = MITER[1]!;
+  hypot2At(WAY, 0);
+  const inLength = WAY[2]!;
+  WAY[0] = MITER[2]!;
+  WAY[1] = MITER[3]!;
+  hypot2At(WAY, 0);
+  const outLength = WAY[2]!;
   const ux = inLength > 0 ? MITER[0]! / inLength : MITER[2]! / outLength;
   const uz = inLength > 0 ? MITER[1]! / inLength : MITER[3]! / outLength;
   const vx = outLength > 0 ? MITER[2]! / outLength : ux;
@@ -364,10 +386,16 @@ export function hasLeftStreet(state: CityState, resident: number, seconds: numbe
 
 /** `legPose` for a walker the crowd shows: also false while the resident is dead or off the street run down (a knock hides them from its second on, before any answer says so). */
 export function legPositionAt(state: CityState, resident: number, seconds: number, out: LegPose): boolean {
+  out.clock = seconds;
+  return legPositionAtClock(state, resident, out);
+}
+
+/** `legPositionAt` at the crowd second in `out.clock`, for who asks it of everybody in every frame (`legPoseAtClock`). */
+export function legPositionAtClock(state: CityState, resident: number, out: LegPose): boolean {
   if (state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] === 0) return false;
-  const tick = seconds * DECISION_HZ;
-  if (tick >= state.hiddenFromTick[resident]! && tick < state.hiddenUntilTick[resident]! && hasLeftStreet(state, resident, seconds)) return false;
-  return legPose(state, resident, seconds, out);
+  const tick = out.clock * DECISION_HZ;
+  if (tick >= state.hiddenFromTick[resident]! && tick < state.hiddenUntilTick[resident]! && hasLeftStreet(state, resident, out.clock)) return false;
+  return legPoseAtClock(state, resident, out);
 }
 
 /** What `resident` is about: the fight she is in, else what her leg or stay is for. */

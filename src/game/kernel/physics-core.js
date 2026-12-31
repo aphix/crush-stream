@@ -118,6 +118,23 @@ function hypot2(x, y) {
   return Math.sqrt(a * a + b * b) * max;
 }
 
+/** `hypot2(v[i], v[i + 1])` into `v[i + 2]`, the same bits: numbers in and out through the typed array, so a call that is not inlined boxes none of them. */
+function hypot2At(v, i) {
+  const x = Math.abs(v[i]);
+  const y = Math.abs(v[i + 1]);
+  let max = 0;
+  if (x > max) max = x;
+  if (y > max) max = y;
+  if (max > Number.MAX_VALUE) v[i + 2] = max;
+  else if (x !== x || y !== y) v[i + 2] = x + y;
+  else if (max === 0) v[i + 2] = 0;
+  else {
+    const a = x / max;
+    const b = y / max;
+    v[i + 2] = Math.sqrt(a * a + b * b) * max;
+  }
+}
+
 function hypot3(x, y, z) {
   x = Math.abs(x);
   y = Math.abs(y);
@@ -213,8 +230,9 @@ function reduceLarge(ax) {
   return Number(quarterTurns & 3n);
 }
 
-/** n = nearest multiple of π/2 to `ax` (≥ 0); the remainder y0 + y1 (|y0| ≲ π/4) goes to REDUCED. */
-function reducePio2(ax) {
+/** n = nearest multiple of π/2 to `REDUCED[0]` (≥ 0: handed over there, or a call that is not inlined boxes it); the remainder y0 + y1 (|y0| ≲ π/4) goes to REDUCED. */
+function reducePio2() {
+  const ax = REDUCED[0];
   const n = Math.floor(ax * INV_PIO2 + 0.5);
   if (n >= MEDIUM_QUADRANTS) return reduceLarge(ax);
   let r = ax - n * PIO2_1;
@@ -273,7 +291,8 @@ function detSin(x) {
   if (ax <= PIO4) {
     s = kernelSinSmall(ax);
   } else {
-    const n = reducePio2(ax);
+    REDUCED[0] = ax;
+    const n = reducePio2();
     const q = n & 3;
     if (q === 0) s = kernelSin(REDUCED[0], REDUCED[1]);
     else if (q === 1) s = kernelCos(REDUCED[0], REDUCED[1]);
@@ -286,7 +305,8 @@ function detSin(x) {
 function detCos(x) {
   const ax = Math.abs(x);
   if (ax <= PIO4) return kernelCos(ax, 0);
-  const n = reducePio2(ax);
+  REDUCED[0] = ax;
+  const n = reducePio2();
   const q = n & 3;
   if (q === 0) return kernelCos(REDUCED[0], REDUCED[1]);
   if (q === 1) return -kernelSin(REDUCED[0], REDUCED[1]);
@@ -308,7 +328,8 @@ function sinCosAt(v, i) {
   let a = ax;
   let t = 0;
   if (!near) {
-    q = reducePio2(ax) & 3;
+    REDUCED[0] = ax;
+    q = reducePio2() & 3;
     a = REDUCED[0];
     t = REDUCED[1];
   }
@@ -432,6 +453,60 @@ function detAtan2(y, x) {
   return y < 0 || (y === 0 && 1 / y < 0) ? -angle : angle;
 }
 
+/**
+ * `detAtan2(v[i], v[i + 1])` into `v[i]`, the same bits: `detAtan2` and `atanPositive` written out in their order, and the numbers in
+ * and out through the typed array, so a call that is not inlined boxes none of them (as `sinCosAt`).
+ */
+function atan2At(v, i) {
+  const y = v[i];
+  const x = v[i + 1];
+  const ay = Math.abs(y);
+  const ax = Math.abs(x);
+  let t = ay / ax;
+  if (t !== t) {
+    if (x !== x || y !== y) {
+      v[i] = NaN;
+      return;
+    }
+    if (ax === 0) {
+      const flat = 1 / x < 0 ? PI : 0;
+      v[i] = 1 / y < 0 ? -flat : flat;
+      return;
+    }
+    t = 1;
+  }
+  if (t > ATAN2_VERTICAL) {
+    v[i] = y < 0 ? -PIO2_HI : PIO2_HI;
+    return;
+  }
+  let angle = t;
+  if (t > ATAN_HUGE) angle = PIO2_HI + PIO2_LO;
+  else if (t >= ATAN_TINY) {
+    let id = -1;
+    let u = t;
+    if (t >= 2.4375) {
+      id = 3;
+      u = -1 / t;
+    } else if (t >= 1.1875) {
+      id = 2;
+      u = (t - 1.5) / (1 + 1.5 * t);
+    } else if (t >= 0.6875) {
+      id = 1;
+      u = (t - 1) / (t + 1);
+    } else if (t >= 0.4375) {
+      id = 0;
+      u = (2 * t - 1) / (2 + t);
+    }
+    const z = u * u;
+    const w = z * z;
+    const s1 = z * (AT0 + w * (AT2 + w * (AT4 + w * (AT6 + w * (AT8 + w * AT10)))));
+    const s2 = w * (AT1 + w * (AT3 + w * (AT5 + w * (AT7 + w * AT9))));
+    angle = id < 0 ? u - u * (s1 + s2) : ATAN_HI[id] - ((u * (s1 + s2) - ATAN_LO[id]) - u);
+  }
+  if (x < 0) angle = PI - (angle - PI_LO);
+  v[i] = y < 0 || (y === 0 && 1 / y < 0) ? -angle : angle;
+}
+
 /** fdlibm's rational kernel R(t) = p(t) / q(t) shared by asin and acos. */
 function asinRational(t) {
   const p = t * (AS_P0 + t * (AS_P1 + t * (AS_P2 + t * (AS_P3 + t * (AS_P4 + t * AS_P5)))));
@@ -504,12 +579,14 @@ export {
   satPushCap,
   round4,
   hypot2,
+  hypot2At,
   hypot3,
   detSin,
   detCos,
   sinCosAt,
   detAtan,
   detAtan2,
+  atan2At,
   detAsin,
   detAcos,
 };

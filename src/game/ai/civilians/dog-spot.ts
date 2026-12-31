@@ -1,5 +1,4 @@
-import { detAtan2, hypot2, sinCosAt } from "../../kernel/physics-core.js";
-import { wrapPi } from "../../kernel/scalar.ts";
+import { atan2At, hypot2At, sinCosAt } from "../../kernel/physics-core.js";
 import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { PlaceFootprints } from "../../world/openworld/place-footprints.ts";
 import type { Place } from "../../world/openworld/walk-graph.ts";
@@ -88,9 +87,14 @@ const wayZ = new Float32Array(1);
 /** What a sniffing dog faces. */
 const faceX = new Float32Array(1);
 const faceZ = new Float32Array(1);
+const TURN = Math.PI * 2;
 /** The way (x, z) the dog in hand turns to: in slots, as what is worked out and handed to a call that is not inlined is boxed. */
 const way = new Float64Array(2);
 const trig = new Float64Array(2);
+/** A spot (x, z) handed to one of the calls below, and the metres that go with it. */
+const spot = new Float64Array(3);
+/** A way (x, z) and its length (`hypot2At`). */
+const away = new Float64Array(3);
 /** How far ahead (s) and to the right (m) of its person the dog in hand would be. */
 const lane = new Float64Array(2);
 
@@ -199,8 +203,8 @@ export class DogPlacing {
       shown[dog] = 1;
       look[dog] = ((SPECIES.dog << LOOK.speciesShift) | dogs.get(dog, DOG.coat)) >>> 0;
       let isOnWay = false;
-      if (isStray) this.aimStray(state, dog, seconds);
-      else if (player >= 0) this.aimAtHeel(dog, walkers.x[player]!, walkers.z[player]!);
+      if (isStray) this.aimStray(state, dog);
+      else if (player >= 0) this.aimAtHeel(dog, walkers, player);
       else if (isLetGo) {
         goalX[0] = this.x[dog]!;
         goalZ[0] = this.z[dog]!;
@@ -208,7 +212,7 @@ export class DogPlacing {
       else {
         if (dogs.get(dog, DOG.leashed) === 1 && this.loose[dog] === 0) this.holder[dog] = walker;
         if (looksRound) this.lookRound(state, dog, walker, people);
-        isOnWay = this.aimBeside(state, dog, walker, seconds, people, people.onSpur[walker] === 1 ? null : stoops);
+        isOnWay = this.aimBeside(state, dog, walker, people, people.onSpur[walker] === 1 ? null : stoops);
       }
       const isShy = seconds >= this.shiedAt[dog]! && seconds < this.shiedAt[dog]! + SHIES_S;
       if (isShy) {
@@ -226,8 +230,9 @@ export class DogPlacing {
     }
   }
 
-  private aimStray(state: CityState, dog: number, seconds: number): void {
+  private aimStray(state: CityState, dog: number): void {
     const { dogs } = state;
+    const { seconds } = this;
     const depart = dogs.get(dog, DOG.departTick) / DECISION_HZ;
     const span = dogs.get(dog, DOG.arriveTick) / DECISION_HZ - depart;
     const share = span > 0 ? Math.max(0, Math.min(1, (seconds - depart) / span)) : 1;
@@ -235,11 +240,16 @@ export class DogPlacing {
     goalZ[0] = (dogs.get(dog, DOG.fromZ) + (dogs.get(dog, DOG.toZ) - dogs.get(dog, DOG.fromZ)) * share) / CENTIMETRES_PER_METRE;
   }
 
-  /** Near its player at (x, z), on the side it comes from. */
-  private aimAtHeel(dog: number, x: number, z: number): void {
+  /** Near its player, row `player` of `walkers`, on the side it comes from. */
+  private aimAtHeel(dog: number, walkers: CrowdWalkers, player: number): void {
+    const x = walkers.x[player]!;
+    const z = walkers.z[player]!;
     const backX = this.x[dog]! - x;
     const backZ = this.z[dog]! - z;
-    const gap = hypot2(backX, backZ);
+    away[0] = backX;
+    away[1] = backZ;
+    hypot2At(away, 0);
+    const gap = away[2]!;
     const isNear = this.placed[dog] === 1 && gap > 0 && gap <= APPEARS_M;
     goalX[0] = x + (isNear ? (backX / gap) * HEEL_M : HEEL_M);
     goalZ[0] = z + (isNear ? (backZ / gap) * HEEL_M : 0);
@@ -248,7 +258,7 @@ export class DogPlacing {
     goalZ[0] = this.z[dog]!;
   }
 
-  /** What is in the way of dog `dog`, and which cat is in reach of its person. */
+  /** What is in the way of dog `dog`, and which cat is in reach of its person. Most of the city is out of reach by one axis alone, and is not measured. */
   private lookRound(state: CityState, dog: number, walker: number, people: CrowdPoses): void {
     const { sniffed } = state.map;
     const x = people.x[walker]!;
@@ -256,7 +266,13 @@ export class DogPlacing {
     let nearest = IN_THE_WAY_M;
     this.post[dog] = -1;
     for (let at = 0; sniffed !== undefined && at * 2 < sniffed.length; at++) {
-      const gap = hypot2(sniffed[at * 2]! - x, sniffed[at * 2 + 1]! - z);
+      const offX = sniffed[at * 2]! - x;
+      const offZ = sniffed[at * 2 + 1]! - z;
+      if (Math.abs(offX) >= nearest || Math.abs(offZ) >= nearest) continue;
+      away[0] = offX;
+      away[1] = offZ;
+      hypot2At(away, 0);
+      const gap = away[2]!;
       if (gap >= nearest) continue;
       nearest = gap;
       this.post[dog] = at;
@@ -267,7 +283,14 @@ export class DogPlacing {
     this.cat[dog] = -1;
     for (let other = 0; other < people.count; other++) {
       if (people.shown[other] === 0 || other === walker) continue;
-      const gap = hypot2(people.x[other]! - x, people.z[other]! - z);
+      const offX = people.x[other]! - x;
+      const offZ = people.z[other]! - z;
+      const reach = Math.max(nearest, nearestCat);
+      if (Math.abs(offX) >= reach || Math.abs(offZ) >= reach) continue;
+      away[0] = offX;
+      away[1] = offZ;
+      hypot2At(away, 0);
+      const gap = away[2]!;
       if (gap < nearest) {
         nearest = gap;
         this.passer[dog] = other;
@@ -290,17 +313,18 @@ export class DogPlacing {
     lane[1] = ASIDE_M.middle + ASIDE_M.swing * pulled * pulled * pulled;
   }
 
-  /** A post or somebody at (x, z), `clear` m round, on that side of its person's way (`pose`): the dog passes between the two, so that the leash does not catch. */
-  private passInside(x: number, z: number, clear: number): void {
-    const outX = x - pose.x;
-    const outZ = z - pose.z;
+  /** A post or somebody at `spot`, as many metres round, on that side of its person's way (`pose`): the dog passes between the two, so that the leash does not catch. */
+  private passInside(): void {
+    const outX = spot[0]! - pose.x;
+    const outZ = spot[1]! - pose.z;
     const right = outZ * pose.dirX - outX * pose.dirZ;
     if (right < 0 || Math.abs(outX * pose.dirX + outZ * pose.dirZ) > GIVES_WAY_M) return;
-    lane[1] = Math.min(lane[1]!, Math.max(0, right - clear));
+    lane[1] = Math.min(lane[1]!, Math.max(0, right - spot[2]!));
   }
 
   /** Along its person's own way, where she is drawn on it past the `stoops`, so where they fit it fits, and out on the street from the door where she stops. Whether it is on that way. */
-  private aimBeside(state: CityState, dog: number, walker: number, seconds: number, people: CrowdPoses, stoops: Stoops | null): boolean {
+  private aimBeside(state: CityState, dog: number, walker: number, people: CrowdPoses, stoops: Stoops | null): boolean {
+    const { seconds } = this;
     const isLeashed = this.holder[dog] !== NOBODY;
     const row = walker * RESIDENT_INT_STRIDE;
     // Still walking out of where she was, she has the next place in her row: the dog comes to where her way begins, and she takes it by the leash there.
@@ -325,8 +349,18 @@ export class DogPlacing {
       const { sniffed } = state.map;
       const post = this.post[dog]!;
       const passer = this.passer[dog]!;
-      if (post >= 0) this.passInside(sniffed![post * 2]!, sniffed![post * 2 + 1]!, POST_CLEAR);
-      if (passer >= 0) this.passInside(people.x[passer]!, people.z[passer]!, PERSON_CLEAR);
+      if (post >= 0) {
+        spot[0] = sniffed![post * 2]!;
+        spot[1] = sniffed![post * 2 + 1]!;
+        spot[2] = POST_CLEAR;
+        this.passInside();
+      }
+      if (passer >= 0) {
+        spot[0] = people.x[passer]!;
+        spot[1] = people.z[passer]!;
+        spot[2] = PERSON_CLEAR;
+        this.passInside();
+      }
       // On a door's own path there is room for one.
       if (people.onSpur[walker] === 1) lane[1] = 0;
       goalX[0] = pose.x - pose.dirZ * lane[1]!;
@@ -338,20 +372,29 @@ export class DogPlacing {
     } else {
       goalX[0] = place.doorX;
       goalZ[0] = place.doorZ;
-      if (this.outOf(place, people.x[walker]!, people.z[walker]!) < -INDOORS_M) this.holder[dog] = NOBODY;
+      spot[0] = people.x[walker]!;
+      spot[1] = people.z[walker]!;
+      this.measureOut(place);
+      if (spot[2]! < -INDOORS_M) this.holder[dog] = NOBODY;
     }
     if (this.holder[dog] !== NOBODY) this.aimAside(state, dog, walker, people, isOnWay);
-    if (isOnWay && hypot2(goalX[0]! - place.doorX, goalZ[0]! - place.doorZ) > STREETWARD_M) return true;
-    const short = STREETWARD_M - this.outOf(place, goalX[0]!, goalZ[0]!);
+    away[0] = goalX[0]! - place.doorX;
+    away[1] = goalZ[0]! - place.doorZ;
+    hypot2At(away, 0);
+    if (isOnWay && away[2]! > STREETWARD_M) return true;
+    spot[0] = goalX[0]!;
+    spot[1] = goalZ[0]!;
+    this.measureOut(place);
+    const short = STREETWARD_M - spot[2]!;
     if (short <= 0) return isOnWay;
     goalX[0] = goalX[0]! + trig[1]! * short;
     goalZ[0] = goalZ[0]! - trig[0]! * short;
     return isOnWay;
   }
 
-  /** How far (m) out on the street from `place`'s door (x, z) is; `trig` holds the place's yaw. */
-  private outOf(place: Place, x: number, z: number): number {
-    return (x - place.doorX) * trig[1]! - (z - place.doorZ) * trig[0]!;
+  /** How far (m) out on the street from `place`'s door `spot` is, into `spot`'s metres; `trig` holds the place's yaw. */
+  private measureOut(place: Place): void {
+    spot[2] = (spot[0]! - place.doorX) * trig[1]! - (spot[1]! - place.doorZ) * trig[0]!;
   }
 
   /** From its way (`pose`, when `isOnWay`) to what its person waits for it to sniff at, else to a cat it sees. */
@@ -359,37 +402,58 @@ export class DogPlacing {
     const { dogs, ints } = state;
     const cat = this.cat[dog]!;
     const isWaitedFor = ints[walker * RESIDENT_INT_STRIDE + RESIDENT_INT.act] === ACTIVITY.leadDog && this.seconds >= dogs.get(dog, DOG.departTick) / DECISION_HZ && this.seconds < dogs.get(dog, DOG.arriveTick) / DECISION_HZ;
-    if (isWaitedFor) this.sniffAt(dog, dogs.get(dog, DOG.toX) / CENTIMETRES_PER_METRE, dogs.get(dog, DOG.toZ) / CENTIMETRES_PER_METRE, walker, people);
-    else if (cat >= 0 && (!isOnWay || this.isAhead(cat, walker, people))) this.aimShortOf(people.x[cat]!, people.z[cat]!, CAT_OFF, walker, people);
+    if (isWaitedFor) {
+      spot[0] = dogs.get(dog, DOG.toX) / CENTIMETRES_PER_METRE;
+      spot[1] = dogs.get(dog, DOG.toZ) / CENTIMETRES_PER_METRE;
+      this.sniffAt(dog, walker, people);
+    } else if (cat >= 0 && (!isOnWay || this.isAhead(cat, walker, people))) {
+      spot[0] = people.x[cat]!;
+      spot[1] = people.z[cat]!;
+      spot[2] = CAT_OFF;
+      this.aimShort(walker, people);
+    }
   }
 
   /** Whether cat `cat` is straight ahead of `walker` on her way (`pose`). */
   private isAhead(cat: number, walker: number, people: CrowdPoses): boolean {
     const x = people.x[cat]! - people.x[walker]!;
     const z = people.z[cat]! - people.z[walker]!;
-    return x * pose.dirX + z * pose.dirZ >= CAT_AHEAD * hypot2(x, z);
+    away[0] = x;
+    away[1] = z;
+    hypot2At(away, 0);
+    return x * pose.dirX + z * pose.dirZ >= CAT_AHEAD * away[2]!;
   }
 
-  /** To (spotX, spotZ), and once there it stays where it stands with its nose down. */
-  private sniffAt(dog: number, spotX: number, spotZ: number, walker: number, people: CrowdPoses): void {
+  /** To `spot`, and once there it stays where it stands with its nose down. */
+  private sniffAt(dog: number, walker: number, people: CrowdPoses): void {
     const x = this.x[dog]!;
     const z = this.z[dog]!;
-    if (hypot2(spotX - x, spotZ - z) > SNIFF_OFF + SNIFF_NEAR) {
-      this.aimShortOf(spotX, spotZ, SNIFF_OFF, walker, people);
+    away[0] = spot[0]! - x;
+    away[1] = spot[1]! - z;
+    hypot2At(away, 0);
+    if (away[2]! > SNIFF_OFF + SNIFF_NEAR) {
+      spot[2] = SNIFF_OFF;
+      this.aimShort(walker, people);
       return;
     }
     this.sniffs[dog] = 1;
-    faceX[0] = spotX;
-    faceZ[0] = spotZ;
+    faceX[0] = spot[0]!;
+    faceZ[0] = spot[1]!;
     goalX[0] = x;
     goalZ[0] = z;
   }
 
-  /** At (x, z) less `off` m on the side of its person. */
-  private aimShortOf(x: number, z: number, off: number, walker: number, people: CrowdPoses): void {
+  /** At `spot` less its metres on the side of its person. */
+  private aimShort(walker: number, people: CrowdPoses): void {
+    const x = spot[0]!;
+    const z = spot[1]!;
+    const off = spot[2]!;
     const backX = people.x[walker]! - x;
     const backZ = people.z[walker]! - z;
-    const gap = hypot2(backX, backZ);
+    away[0] = backX;
+    away[1] = backZ;
+    hypot2At(away, 0);
+    const gap = away[2]!;
     const share = gap > off ? off / gap : 1;
     goalX[0] = x + backX * share;
     goalZ[0] = z + backZ * share;
@@ -438,7 +502,12 @@ export class DogPlacing {
   /** Part of the way round to `way`. */
   private turnTo(dog: number): void {
     const { yaw } = this.poses;
-    yaw[dog] = wrapPi(yaw[dog]! + wrapPi(detAtan2(way[0]!, way[1]!) - yaw[dog]!) * Math.min(1, TURNS_ROUND * this.step[0]!));
+    atan2At(way, 0);
+    const from = yaw[dog]!;
+    // `wrapPi` written out, twice: it is handed a double and hands one back.
+    const turn = way[0]! - from;
+    const to = from + (turn - TURN * Math.floor((turn + Math.PI) / TURN)) * Math.min(1, TURNS_ROUND * this.step[0]!);
+    yaw[dog] = to - TURN * Math.floor((to + Math.PI) / TURN);
   }
 
   /** No farther from the hand that holds it than the leash is long, and not in her legs. */
@@ -447,7 +516,10 @@ export class DogPlacing {
     const walker = this.holder[dog]!;
     const outX = x[dog]! - people.x[walker]!;
     const outZ = z[dog]! - people.z[walker]!;
-    const gap = hypot2(outX, outZ);
+    away[0] = outX;
+    away[1] = outZ;
+    hypot2At(away, 0);
+    const gap = away[2]!;
     // Up on her stoop her hand is higher over the dog, and so much of the leash is gone.
     const reach = LEASH_M - people.feetY[walker]! * LOST_A_METRE_UP;
     if (gap === 0 || (gap >= LEGS_M && gap <= reach)) return;

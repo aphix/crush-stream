@@ -42,14 +42,14 @@ export function isOutOfCar(state: CityState, resident: number, seconds: number):
 }
 
 /** `resident` beside the car she came out of (`isOutOfCar`): on the ground and up again, or with her hands up, and then to the walk node her leg starts from. */
-export function readOutOfCar(state: CityState, resident: number, seconds: number, out: ActivityReading): void {
+export function readOutOfCar(state: CityState, resident: number, out: ActivityReading): void {
   const outs = state.outOfCars;
   const { nodeX, nodeZ } = state.map.graph;
   const node = outs.node[resident]!;
   const wayX = nodeX[node]! - outs.x[resident]!;
   const wayZ = nodeZ[node]! - outs.z[resident]!;
   const far = hypot2(wayX, wayZ);
-  const since = seconds - outs.second[resident]!;
+  const since = out.clock - outs.second[resident]!;
   const hauled = outs.how[resident] === OUT_HOW.pulled;
   const worked = outs.how[resident] === OUT_HOW.work;
   const stands = worked ? 0 : hauled ? HAULED_SECONDS : GIVES_UP_SECONDS;

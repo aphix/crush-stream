@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import "./three-trig.ts";
 import { Euler, Object3D, Quaternion, Vector3 } from "three";
-import { detAcos, detAsin, detAtan, detAtan2, detCos, detSin, sinCosAt } from "./physics-core.js";
+import { atan2At, detAcos, detAsin, detAtan, detAtan2, detCos, detSin, hypot2, hypot2At, sinCosAt } from "./physics-core.js";
 import { assertSameNumbers } from "../vehicle/test-support.ts";
 
 // The oracle: sin and cos by Taylor series in 140-bit fixed point (BigInt), the argument reduced by a 140-bit π, so each result
@@ -132,6 +132,24 @@ describe("given the game's own sine and cosine (the same bits in every browser, 
       sinCosAt(pair, 2);
       expect(Object.is(pair[2], detSin(x)) && Object.is(pair[3], detCos(x)), `angle ${x}: ${pair[2]}, ${pair[3]} against ${detSin(x)}, ${detCos(x)}`).toBe(true);
     }
+  });
+
+  it("when the angle and the length of a way are asked for through an array, then they hold the bits of the game's own of the same two numbers, for ways of every size and the special values", () => {
+    const sizes = [0, -0, NaN, Infinity, -Infinity, 1e-320, 1e-30, 1e-9, 0.3, 0.4375, 0.6875, 1, 1.1875, 2.4375, 7, 1e9, 1e30, 1e300, Number.MAX_VALUE];
+    const numbers = [...sizes.flatMap((size) => [size, -size]), ...Array.from({ length: 400 }, (_, at) => Math.fround(Math.sin(at * 12.9898) * 10 ** ((at % 9) - 4)))];
+    const way = new Float64Array(5);
+    let wrong = 0;
+    for (const y of numbers) {
+      for (const x of numbers) {
+        way[1] = y;
+        way[2] = x;
+        hypot2At(way, 1);
+        if (!Object.is(way[3], hypot2(y, x))) wrong++;
+        atan2At(way, 1);
+        if (!Object.is(way[1], detAtan2(y, x))) wrong++;
+      }
+    }
+    expect(wrong, `of ${numbers.length ** 2} pairs`).toBe(0);
   });
 
   const knownValues = [

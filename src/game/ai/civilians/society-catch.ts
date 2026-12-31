@@ -77,7 +77,7 @@ function playsWith(state: CityState, resident: number, place: number, spot: numb
 }
 
 /** `resident`, whom `out` has standing on `spot` of `place` to play catch there: where she is by now, and what she does with the ball. */
-export function readCatch(state: CityState, resident: number, place: number, spot: number, seconds: number, out: ActivityReading): void {
+export function readCatch(state: CityState, resident: number, place: number, spot: number, out: ActivityReading): void {
   const other = playsWith(state, resident, place, spot);
   // Alone she is back on her spot a tick early: when the other goes at the end of the game, that tick is all she has left.
   const ends = other === NO_PLACE ? intAt(state, resident, RESIDENT_INT.nextDecisionTick) - 1 : Math.min(intAt(state, resident, RESIDENT_INT.nextDecisionTick), intAt(state, other, RESIDENT_INT.nextDecisionTick));
@@ -85,7 +85,7 @@ export function readCatch(state: CityState, resident: number, place: number, spo
   if (other === NO_PLACE && intAt(state, resident, RESIDENT_INT.nextDecisionTick) - intAt(state, resident, RESIDENT_INT.arriveTick) < LEAST_PLAY_TICKS) return;
   // By her own clock at the spot, so she goes on from where she is when the other is knocked down or called away.
   const since = out.sinceSeconds - STANDS;
-  const left = ends / DECISION_HZ - seconds;
+  const left = ends / DECISION_HZ - out.clock;
   if (since < 0) return;
   const goes = Math.min(1, Math.max(0, since - TURNS) / BACK_SECONDS);
   const stays = Math.min(1, Math.max(0, left) / BACK_SECONDS);
@@ -106,7 +106,7 @@ export function readCatch(state: CityState, resident: number, place: number, spo
   if (turnedBack < 1) out.yaw += Math.PI * (1 - turnedBack);
   out.code = ACTIVITY.awaitBall;
   out.partner = other;
-  if (other !== NO_PLACE) throwAbout(state, resident, other, seconds, ends, out);
+  if (other !== NO_PLACE) throwAbout(state, resident, other, ends, out);
 }
 
 function walk(out: ActivityReading, speed: number, walked: number): void {
@@ -121,10 +121,10 @@ function firstThrow(state: CityState, resident: number, other: number): number {
   return FIRST_THROW + Math.max(walkOverTicks(state, resident, place), walkOverTicks(state, other, place)) / DECISION_HZ;
 }
 
-/** The ball between `resident` and `other` at `seconds`, whose game ends at tick `ends`: whoever has the lower number throws first. A throw that would not come down before they walk in is not thrown. */
-function throwAbout(state: CityState, resident: number, other: number, seconds: number, ends: number, out: ActivityReading): void {
+/** The ball between `resident` and `other`, whose game ends at tick `ends`: whoever has the lower number throws first. A throw that would not come down before they walk in is not thrown. */
+function throwAbout(state: CityState, resident: number, other: number, ends: number, out: ActivityReading): void {
   const first = firstThrow(state, resident, other);
-  const since = seconds - intAt(state, resident, RESIDENT_INT.arriveTick) / DECISION_HZ - first;
+  const since = out.clock - intAt(state, resident, RESIDENT_INT.arriveTick) / DECISION_HZ - first;
   const lasts = (ends - intAt(state, resident, RESIDENT_INT.arriveTick)) / DECISION_HZ - first - BACK_SECONDS;
   const throws = Math.max(0, Math.floor(lasts / THROW_EVERY));
   const at = Math.floor(since / THROW_EVERY);

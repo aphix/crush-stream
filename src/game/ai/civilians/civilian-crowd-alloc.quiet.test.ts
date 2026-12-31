@@ -8,9 +8,8 @@ import { buildFixtureMap } from "./civilian-graph.test-util.ts";
 import { newCrowd } from "./civilian-crowd.test-util.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
-import { gameHourAtMinute, gameMinuteAt, secondsOfGameMinutes } from "./civilian-clock.ts";
-import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
-import { ActivityReading, readActivity } from "./society-activity.ts";
+import { lateEvening, whoIsInRooms } from "./civilian-crowd-evening.test-util.ts";
+import { ActivityReading, readActivityAtClock } from "./society-activity.ts";
 
 const RESIDENTS = 300;
 /** Homes enough for 300 residents at the brain's household sizes. */
@@ -39,8 +38,7 @@ const BOUND_RATIO = 2.1;
 /** The frames are timed in rounds, a yardstick after each: a box that slows down for a while slows both sides of the ratio. */
 const TIMED_ROUNDS = 20;
 const FRAMES_PER_ROUND = 200;
-/** The city's crowd is read at this game hour, after this many crowd seconds of stepping: its bars full, people walking in and out. */
-const CITY_EVENING_HOUR = 23;
+/** Crowd seconds the city's evening is stepped before it is read: its bars full, people walking in and out. */
 const CITY_WARM_SECONDS = 20;
 
 let crowd: CivilianCrowd;
@@ -127,39 +125,27 @@ describe("given a warmed crowd of 300 civilians among eight parked cars", () => 
 });
 
 describe("given 300 civilians of the city's map in its bars, shops and coffee shops late in the evening, whose rooms have aisles", () => {
-  const city = buildOpenWorldMap(layOutLots());
-  const inRooms: number[] = [];
+  let inRooms: number[] = [];
   const reading = new ActivityReading();
   let cityCrowd: CivilianCrowd;
   let at = 0;
 
-  /** One frame's reads of everyone in a room at crowd second `seconds` (a double handed in once a frame, as the crowd hands its own). */
+  /** One frame's reads of everyone in a room at crowd second `seconds`, set once a frame as the crowd sets its own. */
   function readRooms(seconds: number): number {
     let walking = 0;
+    reading.clock = seconds;
     for (let index = 0; index < inRooms.length; index++) {
-      readActivity(cityCrowd.state, inRooms[index]!, seconds, reading);
+      readActivityAtClock(cityCrowd.state, inRooms[index]!, reading);
       if (reading.speed > 0) walking++;
     }
     return walking;
   }
 
   beforeAll(() => {
-    cityCrowd = newCrowd(city, RESIDENTS);
-    cityCrowd.step(FRAME_SECONDS, [], true);
-    const now = gameHourAtMinute(gameMinuteAt(FRAME_SECONDS), cityCrowd.state.startHour) * MINUTES_PER_GAME_HOUR;
-    at = Math.floor(secondsOfGameMinutes((CITY_EVENING_HOUR * MINUTES_PER_GAME_HOUR - now + MINUTES_PER_GAME_DAY) % MINUTES_PER_GAME_DAY) * 2) / 2;
-    cityCrowd.skipThrough(at);
-    for (let frame = 0; frame < CITY_WARM_SECONDS / WARM_STEP; frame++) cityCrowd.step((at += WARM_STEP), [], true);
-    at = Math.floor(at * 2) / 2 + 0.5;
+    cityCrowd = newCrowd(buildOpenWorldMap(layOutLots()), RESIDENTS);
+    at = lateEvening(cityCrowd, CITY_WARM_SECONDS) + 0.5;
     cityCrowd.step(at, [], true);
-    const tick = at * 2;
-    const { ints } = cityCrowd.state;
-    for (let resident = 0; resident < cityCrowd.state.capacity; resident++) {
-      const base = resident * RESIDENT_INT_STRIDE;
-      const leaving = ints[base + RESIDENT_INT.pathCount]! > 0 && tick < ints[base + RESIDENT_INT.departTick]! && city.places[ints[base + RESIDENT_INT.fromPlace]!]?.aisle !== undefined;
-      const staying = city.places[ints[base + RESIDENT_INT.place]!]?.aisle !== undefined && tick >= ints[base + RESIDENT_INT.arriveTick]! && tick < ints[base + RESIDENT_INT.nextDecisionTick]!;
-      if (leaving || staying) inRooms.push(resident);
-    }
+    inRooms = whoIsInRooms(cityCrowd, at);
   });
 
   it("when everyone in a room is read every frame for 300 frames, walking, buying, sitting and leaving, then the reads allocate nothing (the profiler's own cost is under the bound)", () => {

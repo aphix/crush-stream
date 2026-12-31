@@ -39,7 +39,7 @@ function companyOf(state: CityState, resident: number, place: number, spot: numb
 }
 
 /** Somebody who sleeps out lies along the bench she has to herself, or on her bedroll by the wall. */
-function lieDown(state: CityState, resident: number, place: number, spot: number, seconds: number, out: ActivityReading): void {
+function lieDown(state: CityState, resident: number, place: number, spot: number, out: ActivityReading): void {
   const seats = state.map.places[place]!.seats!;
   const other = (spot ^ 1) * SEAT_STRIDE;
   if (out.surfaceY > 0) {
@@ -50,7 +50,7 @@ function lieDown(state: CityState, resident: number, place: number, spot: number
   out.yaw += out.yaw < -Math.PI / 2 ? 1.5 * Math.PI : -Math.PI / 2;
   out.fixed = true;
   out.code = ACTIVITY.asleep;
-  out.sinceSeconds = seconds - intAt(state, resident, RESIDENT_INT.arriveTick) / DECISION_HZ;
+  out.sinceSeconds = out.clock - intAt(state, resident, RESIDENT_INT.arriveTick) / DECISION_HZ;
   if (!isWoken(state, resident)) return;
   if (out.surfaceY > BEDROLL_TOP) sitsUp(out);
   else {
@@ -60,19 +60,19 @@ function lieDown(state: CityState, resident: number, place: number, spot: number
 }
 
 /** What `resident`, whom `out` has sitting or standing on her spot `spot` of `place`, does there: talking to whoever has the spot beside hers, seeing to the bed before her, asleep for the night. */
-export function readOpenAir(state: CityState, resident: number, place: number, spot: number, seconds: number, out: ActivityReading): void {
+export function readOpenAir(state: CityState, resident: number, place: number, spot: number, out: ActivityReading): void {
   if (out.code !== ACTIVITY.sit && out.code !== ACTIVITY.idle) return;
   if (intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.sleepRough) {
-    lieDown(state, resident, place, spot, seconds, out);
+    lieDown(state, resident, place, spot, out);
     return;
   }
   const like = state.map.places[place]!.openAir![spot]!;
   if (out.code === ACTIVITY.idle && (like & OPEN_AIR.pair) !== 0 && intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.playCatch) {
-    readCatch(state, resident, place, spot, seconds, out);
+    readCatch(state, resident, place, spot, out);
     return;
   }
   if ((like & OPEN_AIR.steps) !== 0) out.code = ACTIVITY.sitSteps;
-  if ((like & OPEN_AIR.pair) !== 0) out.partner = companyOf(state, resident, place, spot, Math.floor(seconds * DECISION_HZ));
+  if ((like & OPEN_AIR.pair) !== 0) out.partner = companyOf(state, resident, place, spot, Math.floor(out.clock * DECISION_HZ));
   if (out.code !== ACTIVITY.idle) return;
   const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
   if (purpose === PURPOSE.toldOff || (purpose === PURPOSE.tellOff && out.partner >= 0)) {
@@ -80,7 +80,7 @@ export function readOpenAir(state: CityState, resident: number, place: number, s
     return;
   }
   // Not a double kept across the calls above: V8 would box it.
-  const into = (seconds + resident * TEND_APART) % TEND_EVERY;
+  const into = (out.clock + resident * TEND_APART) % TEND_EVERY;
   if (out.partner >= 0) out.code = ACTIVITY.talk;
   else if ((like & OPEN_AIR.bed) !== 0 && into < ACTIVITY_SECONDS.pickUp) {
     out.code = ACTIVITY.pickUp;
@@ -90,9 +90,9 @@ export function readOpenAir(state: CityState, resident: number, place: number, s
 }
 
 /** Something makes somebody who sits (`out`) get up: over the clip's length she does, then stands before her seat. True while she is getting up; `age`: the seconds since. */
-export function getsUp(state: CityState, resident: number, seconds: number, out: ActivityReading): boolean {
+export function getsUp(state: CityState, resident: number, out: ActivityReading): boolean {
   if (out.code !== ACTIVITY.sit && out.code !== ACTIVITY.sitSteps) return false;
-  const age = seconds - intAt(state, resident, RESIDENT_INT.arriveTick) / DECISION_HZ;
+  const age = out.clock - intAt(state, resident, RESIDENT_INT.arriveTick) / DECISION_HZ;
   if (age < ACTIVITY_SECONDS.standUp) {
     out.code = ACTIVITY.standUp;
     out.sinceSeconds = age;
