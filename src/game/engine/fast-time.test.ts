@@ -49,6 +49,10 @@ describe("given time running faster than the clock", () => {
     expect(seen.longest, "the longest frame (ms)").toBeLessThan(1000 / 30);
   });
 
+  it("when a picture takes 32 ms and a beat 4, then the city goes at normal speed at least, whatever was asked", () => {
+    for (const speed of [2, 10]) expect(watch({ speed, seconds: 20, beatMs: 4, drawMs: 32 }).speed, `asked for ${speed}x`).toBeGreaterThan(0.98);
+  });
+
   it("when the very first beat takes 60 ms, then the city is as fast a few seconds later as if it had not", () => {
     const usual = watch({ speed: 10, seconds: 20, beatMs: 1.6, drawMs: 12 });
     const held = watch({ speed: 10, seconds: 20, beatMs: 1.6, drawMs: 12, firstMs: 60 });

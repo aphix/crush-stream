@@ -496,7 +496,7 @@ export class CrashEngine extends EngineGarage {
     this.handGun.material,
     (car, id, hand, forearm) => this.bodyHand(car, id, hand, forearm),
     (weapon) => {
-      if (this.audioOn) this.audio.shot(weapon);
+      if (this.isHeard) this.audio.shot(weapon);
     },
   );
   /** A gun was posed in the player's hand this frame: its muzzle is where a shot leaves from. */
@@ -717,6 +717,7 @@ export class CrashEngine extends EngineGarage {
     this.view.click = () => {
       if (!this.onFoot.armed() || this.watchesOthers) return false;
       this.onFoot.arms.press();
+      this.takeInHand();
       this.onFoot.arms.release();
       return true;
     };
@@ -790,7 +791,7 @@ export class CrashEngine extends EngineGarage {
         scrape: (e) => this.audio.scrape(e),
       },
       {
-        eye: () => (this.audioOn && this.showOpenWorld && !this.highlights.playing ? this.camera.matrixWorld.elements : null),
+        eye: () => (this.isHeard && this.showOpenWorld && !this.highlights.playing ? this.camera.matrixWorld.elements : null),
         wallBetween: (ax, ay, az, bx, by, bz) => this.openWorld.wallBetween(ax, ay, az, bx, by, bz),
       },
     );
@@ -820,7 +821,7 @@ export class CrashEngine extends EngineGarage {
     this.race.drivers = (car) => this.driverActor(car);
     this.highlights = this.makeHighlights();
     this.podium = this.makePodium();
-    this.weatherArt = new EngineWeather({ scene: this.scene, stage: this.stage, camera: this.camera, view: this.quality.view, gpu: this.webgpu !== null, placed: () => (this.race.active ? this.race.props : NO_PROPS), queueWarm: () => this.queueWarm(), thunder: (distance) => void (this.audioOn && this.audio.thunder(distance)), followPosts: (told) => this.race.followPosts(told), reduceMotion: () => this.clock.reduceMotion });
+    this.weatherArt = new EngineWeather({ scene: this.scene, stage: this.stage, camera: this.camera, view: this.quality.view, gpu: this.webgpu !== null, placed: () => (this.race.active ? this.race.props : NO_PROPS), queueWarm: () => this.queueWarm(), thunder: (distance) => void (this.isHeard && this.audio.thunder(distance)), followPosts: (told) => this.race.followPosts(told), reduceMotion: () => this.clock.reduceMotion });
     this.openWorld = this.makeOpenWorld();
     const lots = layOutLots();
     this.cityMap = new CityMap({
@@ -1176,7 +1177,7 @@ export class CrashEngine extends EngineGarage {
       },
       horn: (car) => {
         const at = this.live()[car]?.group.position;
-        if (at !== undefined && this.audioOn) this.audio.horn(car, at.x, at.y + 0.6, at.z);
+        if (at !== undefined && this.isHeard) this.audio.horn(car, at.x, at.y + 0.6, at.z);
       },
       garageDoor: (open) => {
         const stands = open < GARAGE_DOOR_PASSES;
@@ -1752,7 +1753,7 @@ export class CrashEngine extends EngineGarage {
       throwFigure: (strike) => this.ragdolls.throwFigure(strike, this.live()),
       hit: (i, closing) => this.noteHit(i, closing),
       heard: (car, impulse, x, z, index, knocked) => {
-        if (!this.audioOn) return;
+        if (!this.isHeard) return;
         const struck = this.live()[car];
         if (!struck) return;
         const at = struck.group.position;
@@ -1851,7 +1852,7 @@ export class CrashEngine extends EngineGarage {
       impact: (contact, normal, closing) => this.beginCinematic(contact, normal, closing, false),
       hit: (contact, normal, impulse) => {
         this.hitFx(contact, normal, impulse);
-        if (this.audioOn) this.audioFeed.wall(this.nearestCar(contact), impulse, contact.x, contact.y, contact.z, FIBREGLASS);
+        if (this.isHeard) this.audioFeed.wall(this.nearestCar(contact), impulse, contact.x, contact.y, contact.z, FIBREGLASS);
       },
       fudge: (at, normal, strength) => this.fudgeContact(at, normal, strength),
       eject: (e, ride, kept) => {
@@ -2051,7 +2052,7 @@ export class CrashEngine extends EngineGarage {
     this.impactLight.position.copy(_p);
     this.impactLight.distance = TRANSFORMER.reach;
     this.impactLightLife = IMPACT_LIGHT_S;
-    if (this.audioOn && _p.distanceTo(this.camera.position) < TRANSFORMER.heard) this.audio.shot("shotgun");
+    if (this.isHeard && _p.distanceTo(this.camera.position) < TRANSFORMER.heard) this.audio.shot("shotgun");
   }
 
   /** Fire and aim on the canvas (`OnFootArms`): the right button held aims; a left press fires at once while the mouse is captured (a free left click is the camera's `click`). */
@@ -2116,7 +2117,7 @@ export class CrashEngine extends EngineGarage {
     this.playerShots.fire(0, ray.eyeX + ray.dirX * far, ray.eyeY + ray.dirY * far, ray.eyeZ + ray.dirZ * far);
     this.openWorld.shotMade(ray.eyeX + ray.dirX * far, ray.eyeY + ray.dirY * far, ray.eyeZ + ray.dirZ * far);
     const weapon = this.onFoot.arms.weapon;
-    if (this.audioOn && weapon !== "fists" && weapon !== "hook") this.audio.shot(weapon);
+    if (this.isHeard && weapon !== "fists" && weapon !== "hook") this.audio.shot(weapon);
   }
 
   /** Where weapon `id` is in player `car`'s hand, and the way his forearm points (elbow to hand, a unit vector), when a dummy body carries him; false when he is drawn as a figure. */
@@ -2525,7 +2526,7 @@ export class CrashEngine extends EngineGarage {
   private tick = (now: number): void => {
     if (this.disposed) return;
     try {
-      if (this.speed > WATCHES_ABOVE && this.hasHandOnControls()) this.setTimeScale(null);
+      this.takeInHand();
       if (this.speed > 1 && this.playing && !this.warming && !this.net.inRoom && !this.highlights.playing && this.sceneFade.pending === null) this.fastFrame(now);
       else this.frame(now);
     } catch (err) {
@@ -2555,7 +2556,8 @@ export class CrashEngine extends EngineGarage {
       this.fps = this.fps > 1 ? this.fps * 0.85 + inst * 0.15 : inst;
     }
     this.followTime();
-    this.pollInput(wallDt);
+    // A fast frame's buttons are held for its own seconds, once, not for each of its beats'.
+    this.pollInput(this.eyeDt === null ? wallDt : this.sinceDrawn === BEAT_S ? eyeDt : 0);
     lapPart(PART.input);
     if (this.warming && !this.layingOut) return;
     this.stepSceneFade(wallDt);
@@ -2739,6 +2741,7 @@ export class CrashEngine extends EngineGarage {
     this.standCars(stepping ? simDt : 0);
     if (!isUnseen) {
       // A camera that follows somebody keeps his time; the free one is the viewer's own.
+      this.view.handDt = this.eyeDt;
       this.updateCamera(this.view.flying ? eyeDt : cityDt);
       // Shaped for the camera this frame is drawn with, paused too.
       this.sparks.face(this.camera);
@@ -2789,7 +2792,7 @@ export class CrashEngine extends EngineGarage {
     this.carsOnStreet.lend(this.live());
     this.lampLights.update(this.showShowcase ? this.drawnCars() : this.live(), this.camera, this.followedCar(), performance.now() / 1000, this.highlights.playing ? this.highlights.cars() : undefined, eyeDt);
     lapPart(PART.scenery);
-    if (this.audioOn) {
+    if (this.isHeard) {
       const heard = this.highlights.playing ? this.highlights.focus() : this.followedCar();
       const eye = this.camera.matrixWorld.elements;
       this.audioFeed.frame(eyeDt, simRate, heard, eye[12]!, eye[13]!, eye[14]!);
@@ -2850,7 +2853,7 @@ export class CrashEngine extends EngineGarage {
     const cars = replaying ? this.highlights.cars() : this.live();
     if (reelDt !== null && reelDt <= MIN_SIM_DT) this.cine.marks.forget();
     const paced = reelDt === null && !this.net.client;
-    this.cine.wheelFrame(simDt, cars, paced ? this.pace.drawn : simDt, this.net.client && !replaying, !paced || this.pace.steps > 0, this.fxDensity, this.audioOn);
+    this.cine.wheelFrame(simDt, cars, paced ? this.pace.drawn : simDt, this.net.client && !replaying, !paced || this.pace.steps > 0, this.fxDensity, this.isHeard);
     if (!replaying) this.cine.marks.walk(this.ragdolls.walkers, this.ragdolls.pickMesh);
     this.cine.marks.lie(this.ragdolls.pickMesh, this.ragdolls.walkers, cars);
     this.carSnow.frame(cars, simDt);
@@ -2997,12 +3000,12 @@ export class CrashEngine extends EngineGarage {
     else if (this.sceneId === "fleet") this.fleetHit(a, b, hit);
     this.noteHit(a, hit.impulse);
     this.noteHit(b, hit.impulse);
-    if (this.audioOn) this.audioFeed.pair(this.cars[a]!, this.cars[b]!, hit);
+    if (this.isHeard) this.audioFeed.pair(this.cars[a]!, this.cars[b]!, hit);
   };
 
   /** The slab met a car: concrete against steel. */
   private readonly barrierHeard = (car: number, hit: ContactHit): void => {
-    if (this.audioOn) this.audioFeed.wall(this.cars[car]!, hit.impulse, hit.contact.x, hit.contact.y, hit.contact.z, "concrete");
+    if (this.isHeard) this.audioFeed.wall(this.cars[car]!, hit.impulse, hit.contact.x, hit.contact.y, hit.contact.z, "concrete");
   };
 
   private readonly ambientNow: AmbientScene = { place: DEFAULT_PLACE, hour: 13, indoors: false, party: 0, rain: 0, sheltered: false };

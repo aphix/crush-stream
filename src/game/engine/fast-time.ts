@@ -17,7 +17,7 @@ const REACHED_OVER_S = 1;
 
 /**
  * Time running faster than the wall clock: each frame does several whole beats, each a frame's work at normal speed in the same order, and draws the last one alone.
- * What does not fit into a frame is not done and not owed: the city falls short of the speed asked for (`reached`), and never catches up in a burst.
+ * What does not fit into a frame is not done and not owed: the city falls short of the speed asked for (`reached`), and never catches up in a burst. It never falls under normal speed for that.
  */
 export class FastTime {
   /** The speed really reached of late, 1 at normal speed. */
@@ -47,8 +47,8 @@ export class FastTime {
     const start = now();
     let done = 0;
     for (let from = start, isDrawn = false; !isDrawn; ) {
-      // The beat after this one would have to be drawn, and that would come too late.
-      isDrawn = this.due - done < 2 || from - start + 2 * this.beatMs + this.drawMs > DRAWN_EVERY_MS - SPARE_MS;
+      // The beat after this one would have to be drawn, and that would come too late. The beats normal speed owes are done all the same.
+      isDrawn = this.due - done < 2 || ((done + 1) * BEAT_S >= wallS && from - start + 2 * this.beatMs + this.drawMs > DRAWN_EVERY_MS - SPARE_MS);
       beat(isDrawn);
       done++;
       const to = now();

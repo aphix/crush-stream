@@ -772,12 +772,19 @@ export abstract class EngineInput extends EngineRigs {
 
   private readonly handIntent = blankWalkIntent();
 
-  /** He has a hand on the car's or the walker's controls (the free camera's keys are none): gas, brake, wheel, a walk or fire. */
-  protected hasHandOnControls(): boolean {
+  /** He has a hand on the car's or the walker's controls (the free camera's keys are none): any game key, a button, a trigger or a stick of the pad, the touch controls, fire or aim. */
+  private hasHandOnControls(): boolean {
     if (this.view.flying || (this.seat.mode !== "drive" && !this.onFoot.active)) return false;
-    const { state } = this.pad;
-    const { forward, strafe } = readWalkIntent(this.keys, state, this.pad.touch, this.handIntent);
-    return forward !== 0 || strafe !== 0 || this.onFoot.arms.isFiring || state.rt > HAND_ON_TRIGGER || state.lt > HAND_ON_TRIGGER;
+    const { arms } = this.onFoot;
+    const { state, touch } = this.pad;
+    if (this.keys.size > 0 || arms.isFiring || arms.aiming || state.held !== 0 || state.rx !== 0 || state.ry !== 0) return true;
+    const { forward, strafe } = readWalkIntent(this.keys, state, touch, this.handIntent);
+    return forward !== 0 || strafe !== 0 || state.rt > HAND_ON_TRIGGER || state.lt > HAND_ON_TRIGGER;
+  }
+
+  /** While he only watches, a hand on the controls is normal speed at once. */
+  protected takeInHand(): void {
+    if (this.speed > WATCHES_ABOVE && this.hasHandOnControls()) this.setTimeScale(null);
   }
 
   toggleCapture(): void {
@@ -1095,6 +1102,8 @@ export abstract class EngineInput extends EngineRigs {
       return;
     }
     this.keys.add(e.code);
+    // Here, not at the next frame alone: a tap can be over by then.
+    this.takeInHand();
     const driving = this.seat.mode === "drive";
     if ((this.seat.mode !== "global" || this.view.flying) && (e.code.startsWith("Arrow") || e.code === SEAT_KEYS.flyUp || e.code === SEAT_KEYS.flyDown)) e.preventDefault();
     // Every Space keydown, repeats included: an unprevented repeat arms a focused HUD button and the release clicks it.
