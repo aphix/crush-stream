@@ -52,8 +52,9 @@ export class PartyCalendar {
   private saturday = NaN;
   private party: BlockParty | null = null;
 
-  constructor(city: Clock) {
-    this.city = city;
+  /** Only these of `city`: it is a field of the city's own. */
+  constructor({ seed, startHour, startWeekday }: Clock) {
+    this.city = { seed, startHour, startWeekday };
   }
 
   /** The party of the week `tick` is in, over or still to come; null: none this week. */

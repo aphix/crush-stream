@@ -1,5 +1,5 @@
 import { PLACE_KIND, SEAT_STRIDE, SECTOR, type InteriorKind, type OpenWorldMap, type Place } from "../../world/openworld/walk-graph.ts";
-import { PLACE_HOURS } from "./civilian-cast.ts";
+import { PLACE_HOURS, STORY_PLACE_NAMES } from "./civilian-cast.ts";
 import { CLOSED_HOURS_WEIGHT, HOURS_PER_GAME_DAY, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
 import { CLERK_SPOTS, STAND_SPOTS } from "../../world/openworld/walk-graph.ts";
@@ -165,6 +165,6 @@ export function buildVenueIndex(map: OpenWorldMap): VenueIndex {
     clerkCount[place] = counted ? CLERK_SPOTS : 0;
     seatTotal += seatCount[place]! + standCount[place]! + clerkCount[place]!;
   }
-  const byVenue = Array.from({ length: VENUE_COUNT }, (_, kind) => Int32Array.from(Array.from({ length: placeCount }, (_, place) => place).filter((place) => venue[place] === kind && map.places[place]!.doorNode >= 0)));
+  const byVenue = Array.from({ length: VENUE_COUNT }, (_, kind) => Int32Array.from(Array.from({ length: placeCount }, (_, place) => place).filter((place) => venue[place] === kind && map.places[place]!.doorNode >= 0 && !STORY_PLACE_NAMES.includes(map.places[place]!.name))));
   return { venueOf: venue, byVenue, hourWeight, opensAt, openHours, seatBase, seatCount, stoopCount, standCount, clerkCount, seatTotal };
 }

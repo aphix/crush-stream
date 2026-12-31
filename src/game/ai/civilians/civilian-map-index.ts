@@ -126,7 +126,7 @@ export function buildMapIndex(map: OpenWorldMap): MapIndex {
     kindOf,
     isStoryOnly,
     blockOf,
-    placesOfBlock: Array.from({ length: BLOCK_COUNT }, (_, block) => listWhere(placeCount, (place) => blockOf[place] === block)),
+    placesOfBlock: Array.from({ length: BLOCK_COUNT }, (_, block) => listWhere(placeCount, (place) => blockOf[place] === block && isStoryOnly[place] === 0)),
     // A trade in another's building is nobody's pick by its kind: only its own rows of the interaction table send people there.
     byKind: Array.from({ length: KIND_COUNT }, (_, kind) => listWhere(placeCount, (place) => kindOf[place] === kind && doorNode[place]! >= 0 && publicPlace[place] === 1 && (kind === PLACE_KIND.home || !isFlat(place)))),
     homes,
