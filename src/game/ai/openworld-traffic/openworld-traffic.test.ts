@@ -12,7 +12,7 @@ import { fleetStyle } from "../../scenes/fleet.ts";
 import { KERB_CANDIDATES } from "../../world/openworld/openworld-parking.ts";
 import { AMBULANCE } from "./ambulance.ts";
 import { HALF_LONG, HALF_WIDE } from "../contact-guard.ts";
-import { DWELL_SECONDS, NOSE_OVERHANG, OFF_SPACE_M, PERSON_GAP, STUCK_SECONDS, TOW_SECONDS, TRIP } from "./traffic-constants.ts";
+import { DWELL_SECONDS, NOSE_OVERHANG, OFF_SPACE_M, PERSON_GAP, STUCK_SECONDS, TOW_SECONDS } from "./traffic-constants.ts";
 import { AMBULANCE_COLOUR, AMBULANCE_DEPOT_METRES, AMBULANCE_LOAD_MOST,
   AMBULANCE_LOAD_SECONDS, AMBULANCE_QUEUE, EVERYDAY_BODIES, KERB_JITTER_SIDE, KERB_KEEP, KERB_REACH } from "./traffic-constants.ts";
 import { LIGHT, lightState, SIGNAL_PHASE } from "./traffic-lights.ts";
@@ -2852,27 +2852,22 @@ describe("given people on the streets and a car of the traffic on its trip", () 
     return { field, traffic, clock: new Clock(), car, people };
   }
 
-  it("when its resident's own thing stands in the space it goes to, then it stops in its lane 6 to 10 m short of it and waits there, with nobody at the wheel once he is out; when it is gone, it parks", () => {
+  it("when its resident's own thing stands in the space it goes to, then it stops in its lane 6 to 10 m short of it and waits there; when it is gone, it parks", () => {
     const { field, traffic, clock, car } = onTheWay();
     const { parkingSpots } = traffic;
     const to = traffic["movers"].spotOf(car.index);
     const body = field.cars[car.index]!;
     const short = (): number => hypot2(body.group.position.x - parkingSpots.x[to]!, body.group.position.z - parkingSpots.z[to]!);
     traffic.haltFor(3);
-    for (let waited = 0; waited < MOST_SECONDS && traffic.haltedCar() < 0; waited++) runSeconds(field, traffic, clock, 1);
-    expect(traffic.haltedCar()).toBe(car.index);
+    for (let waited = 0; waited < MOST_SECONDS && (short() > 12 || body.speed > 0.1); waited++) runSeconds(field, traffic, clock, 1);
     expect(short(), "m short of it").toBeGreaterThan(6);
     expect(short(), "m short of it").toBeLessThan(10);
-    expect(traffic.isEmptyCar(car.index), "control: he sits in it").toBe(false);
-    traffic.driverOut(car.index);
-    expect(traffic.isEmptyCar(car.index), "nobody sits in it").toBe(true);
-    traffic.haltFor(-1);
     const was = short();
     runSeconds(field, traffic, clock, 60);
     expect(Math.abs(short() - was), "m it rolled meanwhile").toBeLessThan(0.5);
-    traffic.driverOut(-1);
-    for (let waited = 0; waited < 60 && traffic.tripOf(car.index) === TRIP.driving; waited++) runSeconds(field, traffic, clock, 1);
-    expect(traffic.tripOf(car.index)).toBe(TRIP.parked);
+    traffic.haltFor(-1);
+    for (let waited = 0; waited < 60 && !car.arrived; waited++) runSeconds(field, traffic, clock, 1);
+    expect(car.arrived, "parked").toBe(true);
     expect(short(), "m from its middle").toBeLessThan(SPOT_REACH);
   });
 

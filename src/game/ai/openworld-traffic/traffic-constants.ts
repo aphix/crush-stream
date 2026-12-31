@@ -149,8 +149,6 @@ export const SHAKEN_SECONDS = 15;
 export const DENTED_SPEED = 6;
 /** How the one at the wheel of a trip drives for a while (`MoverFleet.behave`): as ever, stopped and waiting, off at once whatever the light says, or with somebody pulling at the wheel. */
 export const MANNER = { usual: 0, stands: 1, bolts: 2, fought: 3 } as const;
-/** How a pool car's trip stands: none (put away, left, a player's), on its way, or parked where it went. */
-export const TRIP = { over: 0, driving: 1, parked: 2 } as const;
 /** A parked car farther than this (m) from the middle of its kerb space, or a driven one from its route, was dragged off it: well past what a bump shifts one. */
 export const OFF_SPACE_M = 4;
 /** A car this slow (m/s) is standing. */
