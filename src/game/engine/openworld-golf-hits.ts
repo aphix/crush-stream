@@ -1,15 +1,18 @@
 import { ADULT_AGE } from "../ai/civilians/civilian-ages.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { NOBODY, ownerPlayer } from "../ai/civilians/dog-table.ts";
-import { chestMet, type LookRay, type Meeting } from "../ai/civilians/civilian-look.ts";
+import type { LookRay } from "../ai/civilians/civilian-look.ts";
 import { MINUTES_PER_GAME_DAY, NEWS, PLAYER_ACTORS } from "../ai/civilians/civilian-constants.ts";
 import { placeOfDeed } from "../ai/civilians/society-rumors.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { STRAIGHT_UP } from "../kernel/scalar.ts";
+import { BODY_KIND } from "../net/body-codec.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { EFFECT } from "../present/effect-synth.ts";
 import type { CitySounds } from "./engine-audio-effects.ts";
+import { DrawnMet } from "./drawn-met.ts";
 import type { ActorPlace } from "./engine-openworld-law.ts";
+import { kindOf } from "./people-index.ts";
 import { BALL_FORCE, blankCarPick, type CarPick, strikeCar } from "./openworld-struck.ts";
 
 /** What the hits need of the engine: the cars, a ray against them, the sparks where a ball lands on one, the ear, and whether this machine is a guest. */
@@ -24,8 +27,8 @@ export type GolfPeople = {
   strikeActor(victim: number, dirX: number, dirZ: number, fells: boolean): void;
   /** A child or an animal, `who`, has been hit by a ball of player `striker`'s (-1: a resident's); the grown-up beside it who speaks up for it (-1: none). */
   bonked(who: number, grownUp: number, striker: number): void;
-  /** The foot cop whose chest the ray passes within `radius` m nearer than `reach` m, into `out`. */
-  copMet(ray: LookRay, radius: number, reach: number, out: Meeting): void;
+  /** Whom of the residents, the cops and the medics the ray meets first within `reach` m, into `out`; one whose drawing cannot say, within `radius` m of the chest. */
+  met(ray: LookRay, radius: number, reach: number, out: DrawnMet): void;
 };
 
 /** A ball takes a person whose chest it passes within this (m), and is tried against the cars' own shapes this near (m) to the middle of one. */
@@ -48,7 +51,7 @@ const STANDS = 0.2;
 export class GolfHits {
   private readonly crowd: CivilianCrowd;
   private readonly ports: GolfHitPorts;
-  private readonly met: Meeting = { index: -1, along: Infinity };
+  private readonly met = new DrawnMet();
   private readonly car = blankCarPick();
   /** How many children and animals each player's balls have hit in game day `bonkDay`. */
   private readonly bonks = new Uint8Array(PLAYER_ACTORS);
@@ -115,14 +118,16 @@ export class GolfHits {
     return along;
   }
 
-  /** How far (m) along `ray` a player, a resident or a cop is hit; Infinity for nobody. */
+  /** How far (m) along `ray` a player, a resident, a cop or a medic is hit; Infinity for nobody. */
   private meetSomebody(ray: LookRay, reach: number, golfer: number): number {
     const { poses, crowdSeconds } = this.crowd;
     const player = ownerPlayer(golfer);
     const toPlayer = this.meetPlayer(player, golfer, ray, reach);
     if (toPlayer < Infinity) return toPlayer;
-    const { index, along } = chestMet(poses, poses.bodies, null, ray, CHEST_RADIUS, reach, this.met);
-    if (index >= 0) {
+    this.people.met(ray, CHEST_RADIUS, reach, this.met);
+    const { person: index, along } = this.met;
+    if (index < 0) return Infinity;
+    if (index < poses.bodies) {
       const level = hypot2(ray.dirX, ray.dirZ);
       const dirX = level > STRAIGHT_UP ? ray.dirX / level : 0;
       const dirZ = level > STRAIGHT_UP ? ray.dirZ / level : 1;
@@ -137,11 +142,8 @@ export class GolfHits {
       this.tell(NEWS.golfHit, golfer, ray.eyeX, ray.eyeZ);
       return along;
     }
-    this.met.index = -1;
-    this.people.copMet(ray, CHEST_RADIUS, reach, this.met);
-    if (this.met.index < 0) return Infinity;
-    if (player >= 0) this.people.struck(player, false);
-    return this.met.along;
+    if (player >= 0 && kindOf(index, poses.bodies) === BODY_KIND.cop) this.people.struck(player, false);
+    return along;
   }
 
   /** Golfer `golfer`'s ball, player `striker`'s own if he is one, has hit child or animal `who` on its level way (dirX, dirZ). */

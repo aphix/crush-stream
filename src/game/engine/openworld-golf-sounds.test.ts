@@ -6,10 +6,12 @@ import { LookRay } from "../ai/civilians/civilian-look.ts";
 import { CivilianRemote } from "../ai/civilians/civilian-remote.ts";
 import { STRIKE_SECONDS, struckAt } from "../ai/civilians/society-golf.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
+import { BODY_KIND } from "../net/body-codec.ts";
 import { EFFECT } from "../present/effect-synth.ts";
 import { PANE_CRACK_IMPULSE } from "../present/hit-synth.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
+import { personOf } from "./people-index.ts";
 import { GolfHits } from "./openworld-golf-hits.ts";
 import { OpenWorldGolf } from "./openworld-golf.ts";
 
@@ -143,7 +145,11 @@ function metHeard(meets: "somebody" | "a player" | "a cop" | "a car's metal" | "
     actorPlace: (actor, out) => (Object.assign(out, { x: 0, y: 1.2, z: 0 }), meets === "a player" && actor === 1),
     strikeActor: () => {},
     bonked: () => {},
-    copMet: (_ray, _radius, _reach, out) => void (meets === "a cop" && Object.assign(out, { index: 0, along: 1 })),
+    met: (ray, radius, reach, out) => {
+      out.aim(ray, reach);
+      out.ask(0, crowd.poses, crowd.poses.bodies, null, null, null, radius);
+      if (meets === "a cop") Object.assign(out, { person: personOf(BODY_KIND.cop, 0, crowd.poses.bodies), along: 1 });
+    },
   }).meet(Object.assign(new LookRay(), { eyeX: -1, eyeY: 1.2, eyeZ: 0, dirX: 1, dirY: 0, dirZ: 0 }), 2, GOLFER);
   return heard.map(({ what }) => what).join();
 }

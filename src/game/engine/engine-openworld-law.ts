@@ -42,7 +42,8 @@ import { dressOfRow } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import type { SightField } from "../present/openworld-sight.ts";
 import type { CopFile } from "../hud/other-minds.ts";
-import type { FigureStrike } from "../scenes/figure-strike.ts";
+import type { FigureStrike, StrikePoint } from "../scenes/figure-strike.ts";
+import type { DrawnPeople } from "./drawn-met.ts";
 import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import { FIST } from "../world/openworld/held-items.ts";
 import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
@@ -67,7 +68,7 @@ const FOOL_SEEN_M = 14;
 const FOOL_EVERY_S = 8;
 
 /** The foot cops' drawing: the crowd art over their own poses. */
-type CopArt = {
+type CopArt = DrawnPeople & {
   update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: SightField, wallDt: number, held?: Uint8Array | null): void;
   dispose(): void;
 };
@@ -159,7 +160,7 @@ export class OpenWorldLaw {
 
   private readonly crowd: CivilianCrowd;
   private readonly ports: LawEnginePorts;
-  private readonly art: CopArt;
+  readonly art: CopArt;
   private readonly unlisten: (() => void) | null;
   /** A client's view of the host's patrol cars (it has no traffic); null where the law has the traffic's own. */
   private readonly rides: ArrestRides | null;
@@ -712,8 +713,8 @@ export class OpenWorldLaw {
     return this.scene.copMet(ray, radius, reach, out);
   }
 
-  shootCop(cop: number, dirX: number, dirZ: number, seconds: number): void {
-    this.scene.shootCop(cop, dirX, dirZ, seconds);
+  shootCop(cop: number, dirX: number, dirZ: number, seconds: number, point?: StrikePoint): void {
+    this.scene.shootCop(cop, dirX, dirZ, seconds, point);
   }
 
   /** Player `actor`'s shot was fired: the law knows at once, seen or not. */

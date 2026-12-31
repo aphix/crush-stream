@@ -134,8 +134,8 @@ subject is the bearing from the victim's brain spot to the player who shoved (`W
 and keep a life log) and the crowd shows them: on a leg at the leg's spot, as a person walks; at rest (dwelling) at their place, out on
 the pavement `REST_OUT` in front of its door, each in the spot of its own number, `REST_SPREAD` apart, so the whole cast at one door lies clear of each other (`placeAnimal`, pure in the rows and the time, so
 every peer places them alike; `activityClock` is how long they have rested). They are bodies the separation keeps apart (a resting
-one fixed), cars stop for them, and the look-at names them ("Biscuit, an orange cat ..."; the look panel and a bullet meet one at
-the middle of its trunk, `chestOver`). They open no door and turn no head (the gaze skips them as lookers), but people glance at one passing, at its body. The
+one fixed), cars stop for them, and the look-at names them ("Biscuit, an orange cat ..."; the look panel meets one at
+the middle of its trunk, `chestOver`, a bullet where it is drawn, `AnimalArt.meets`). They open no door and turn no head (the gaze skips them as lookers), but people glance at one passing, at its body. The
 cast's animals belong to nobody.
 
 **Whatever meets a body in the street** (a car, the hook, a fist, a bullet, a throw, the ambulance) goes one way for a child, a grown-up, a cat and a dog: the same functions, with the size (`sizeOf`: by age, or by `SIZE_OF_SPECIES` for a cat of 4.5 kg and a dog of 20)

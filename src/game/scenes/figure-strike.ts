@@ -38,6 +38,9 @@ const KICK_MAX = 6;
 const TUMBLE_PER_MPS = 0.3;
 const TUMBLE_MAX = 8;
 
+/** Where a bullet lands on somebody: the world point on her as she is drawn, its way (a unit vector) and the speed (m/s) it gives what it hits; 0: her body has had that already. */
+export type StrikePoint = { x: number; y: number; z: number; dirX: number; dirY: number; dirZ: number; speed: number };
+
 /**
  * A standing figure a car ran down, or a loose part of it reached (`loose`): who (`guard`: the squad's index, -1 for the VIP), the car,
  * where his feet stood and which way he faced (a unit vector on the ground), and how he is launched (world velocity and spin). Every
@@ -58,6 +61,8 @@ export type FigureStrike = {
   wy: number;
   wz: number;
   loose: boolean;
+  /** A shot: she is hit there and goes limp where she is, and is not launched whole. Only on the machine that saw it land. */
+  point?: StrikePoint;
 };
 
 /** A fresh record (decoders fill it). */

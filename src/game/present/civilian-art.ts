@@ -22,7 +22,7 @@ import { HIDE_GRACE, type SightField } from "./openworld-sight.ts";
 /** What the crowd's drawing asks of the sight field: whether a person is in view. */
 export type CrowdSight = Pick<SightField, "probe" | "seenAtProbe">;
 import { FADE_SECONDS, type FadeDoors } from "./fade-doors.ts";
-import { DummyMesh } from "./ragdoll-mesh.ts";
+import { DummyMesh, type MeshHit } from "./ragdoll-mesh.ts";
 import { CHEST, CHEST_HEIGHT, RoomPeople } from "./room-people.ts";
 import { dummyGeometry, streetGeometry } from "./dummy-skin.ts";
 
@@ -46,6 +46,21 @@ const FIGURE_MAX_GAIT = 1.6;
 const FIGURE_HEAD_YAW_LIMIT = Math.PI / 2;
 const TROUSERS_AT = FIGURE_FLOATS.COLOUR;
 const SKIN_AT = FIGURE_FLOATS.COLOUR * 2;
+
+/** How many people without a slot stay dressed for the next shot. */
+const STANDS = 16;
+const LAID = new Float32Array(16);
+const _laid = new THREE.Matrix4();
+const _standing = new THREE.Matrix4();
+const _standingRay = new THREE.Ray();
+
+/** `ray` as it passes the one laid flat with her feet at (x, y, z) (`writeFigureMatrix`), about her as she would stand there. */
+function standingRay(ray: THREE.Ray, x: number, y: number, z: number, yaw: number): THREE.Ray {
+  writeFigureMatrix(LAID, 0, x, y, z, yaw, true);
+  _laid.fromArray(LAID).invert();
+  writeFigureMatrix(LAID, 0, x, y, z, yaw, false);
+  return _standingRay.copy(ray).applyMatrix4(_standing.fromArray(LAID).multiply(_laid));
+}
 
 /**
  * The open world's crowd drawn (`CrowdPoses` is the crowd's, read each frame): the nearest civilians as posed dummies (`DummyMesh`,
@@ -79,6 +94,8 @@ export class CivilianArt {
   steps: CrowdSteps | null = null;
   /** The row drawn exactly where it is put, with no low-pass (-1: none): `PoseSmoothing.steady`. */
   steady = -1;
+  /** Dummies that are never drawn: whoever has no slot is posed in one when a shot comes near her (`meets`), and is still dressed for the next. `who`: the civilian each is dressed as (-1: nobody), `drest` her look as then. Made by `warmPicks`. */
+  private stand: { mesh: DummyMesh; smoothing: PoseSmoothing; who: Int32Array; drest: Float64Array } | null = null;
   private readonly slotCount: number;
   private readonly detailSlots: number;
   private readonly detailChunks: number;
@@ -160,6 +177,52 @@ export class CivilianArt {
     if (slot === NO_SLOT) return false;
     this.meshOf(slot).partPoint(this.indexIn(slot), part, rest, out);
     return true;
+  }
+
+  /** Makes what `meets` needs now, so the first shot does not: called where the crowd can be shot at. */
+  warmPicks(): void {
+    for (const mesh of this.dummies) mesh.warmPicks();
+    this.stand ??= { mesh: new DummyMesh(STANDS, false, streetGeometry()), smoothing: new PoseSmoothing(this.capacity), who: new Int32Array(STANDS).fill(-1), drest: new Float64Array(STANDS * 4) };
+    this.stand.mesh.warmPicks();
+  }
+
+  /** The stand-in that is dressed as `civilian` is now. */
+  private standFor(poses: CrowdPoses, civilian: number): number {
+    const { mesh, who, drest } = this.stand!;
+    const s = civilian % STANDS;
+    const at = s * 4;
+    if (who[s] === civilian && drest[at] === poses.look[civilian] && drest[at + 1] === poses.colouring[civilian] && drest[at + 2] === poses.marks[civilian] && drest[at + 3] === poses.age[civilian]) return s;
+    who[s] = civilian;
+    drest[at] = poses.look[civilian]!;
+    drest[at + 1] = poses.colouring[civilian]!;
+    drest[at + 2] = poses.marks[civilian]!;
+    drest[at + 3] = poses.age[civilian]!;
+    this.dressIn(mesh, s, poses, civilian);
+    return s;
+  }
+
+  /**
+   * Where `ray` (world, its direction a unit) first meets person `civilian` of `poses` within `reach` m, into `out`; false when it passes her. On the dummy that draws her, as last drawn;
+   * a far figure, or somebody nobody sees here, as the dummy that would stand for her now: so the answer does not hang on whose picture she is in.
+   */
+  meets(poses: CrowdPoses, civilian: number, ray: THREE.Ray, reach: number, out: MeshHit): boolean {
+    const slot = this.slotOf[civilian]!;
+    if (slot !== NO_SLOT) this.meshOf(slot).slotHit(this.indexIn(slot), ray, 0, reach, out);
+    else {
+      this.warmPicks();
+      const { mesh, smoothing } = this.stand!;
+      const s = this.standFor(poses, civilian);
+      smoothing.steady = civilian;
+      poseCivilian(mesh, s, poses, civilian, smoothing, this.stoops, this.gaze, this.floor);
+      const isLaid = poses.lying[civilian] === 1 && poses.activity[civilian] !== ACTIVITY.asleep;
+      mesh.slotHit(s, isLaid ? standingRay(ray, poses.x[civilian]!, poses.feetY[civilian]!, poses.z[civilian]!, poses.yaw[civilian]!) : ray, 0, reach, out);
+      if (isLaid && out.slot >= 0) {
+        out.x = ray.origin.x + out.along * ray.direction.x;
+        out.y = ray.origin.y + out.along * ray.direction.y;
+        out.z = ray.origin.z + out.along * ray.direction.z;
+      }
+    }
+    return out.slot >= 0;
   }
 
   /** The hand of civilian `civilian` that holds things is closed (`DummyMesh.closeHand`), if a dummy draws them. */
@@ -369,17 +432,21 @@ export class CivilianArt {
     return (slot < this.detailSlots ? slot : slot - this.detailSlots) % SLOTS_PER_DUMMY_MESH;
   }
 
-  private dressSlot(slot: number, poses: CrowdPoses, civilian: number): void {
-    const look = poses.look[civilian]!;
+  /** Slot `s` of `mesh` dressed as civilian `civilian` is (`this.dress`). */
+  private dressIn(mesh: DummyMesh, s: number, poses: CrowdPoses, civilian: number): void {
     if (this.dressOf === null) dressOfRow(poses, civilian, this.dress);
     else this.dressOf(civilian, this.dress);
     this.dress.marks = poses.marks[civilian]!;
     this.dress.age = poses.age[civilian]!;
-    this.meshOf(slot).dress(this.indexIn(slot), isPoliceLook(look), this.dress);
-    this.slotLook[slot] = look;
+    mesh.dress(s, isPoliceLook(poses.look[civilian]!), this.dress);
+  }
+
+  private dressSlot(slot: number, poses: CrowdPoses, civilian: number): void {
+    this.dressIn(this.meshOf(slot), this.indexIn(slot), poses, civilian);
+    this.slotLook[slot] = poses.look[civilian]!;
     this.slotColouring[slot] = poses.colouring[civilian]!;
-    this.slotMarks[slot] = this.dress.marks;
-    this.slotAge[slot] = this.dress.age;
+    this.slotMarks[slot] = poses.marks[civilian]!;
+    this.slotAge[slot] = poses.age[civilian]!;
   }
 
   /** Each near civilian posed in her slot, dressed again first when her look or what shows on her changed. */
