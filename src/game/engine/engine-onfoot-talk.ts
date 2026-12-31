@@ -14,7 +14,7 @@ import { speechLine } from "../present/speech-lines.ts";
 import type { OpenWorldDirector } from "./engine-openworld.ts";
 
 /** The open world's people as this machine draws them, and what its player did to them. */
-export type PeopleHere = Pick<OpenWorldDirector, "city" | "personSpot" | "pet" | "feedAnimal" | "seatTaken" | "places" | "ways" | "isClosed" | "streetCounter" | "hasPartyFood" | "didHarm" | "takeCopWord" | "ownPlayer" | "wallBetween" | "gaze" | "minds" | "downed" | "rangeKeeper" | "hasDance" | "canCallParty" | "callParty">;
+export type PeopleHere = Pick<OpenWorldDirector, "city" | "personSpot" | "pet" | "feedAnimal" | "seatTaken" | "places" | "ways" | "isClosed" | "streetCounter" | "hasPartyFood" | "didHarm" | "takeCopWord" | "ownPlayer" | "wallBetween" | "gaze" | "minds" | "downed" | "rangeKeeper" | "canCallParty" | "callParty">;
 
 /** A line stays up this long (s): the longest is read in about three. Tuned by feel. */
 const SAID_S = 3.5;

@@ -2413,11 +2413,6 @@ export class OpenWorldDirector {
     return crowd.state.parties.ifCalled(tickAt(crowd.crowdSeconds));
   }
 
-  /** Whether there is music to dance to at (x, z) for an eye at height `y`. */
-  hasDance(x: number, y: number, z: number): boolean {
-    return this.crowd !== null && this.music?.isDancedAt(this.crowd.state, this.crowd.crowdSeconds, x, y, z) === true;
-  }
-
   /** The music of the world the player hears, `dt` s after it was last asked, in car `myCar` (-1: none): that car's radio, else a place's, else on foot the radio of a car beside him; null where there is none. */
   worldSong(dt: number, myCar: number): WorldSong | null {
     if (this.crowd === null || this.music === null) return null;

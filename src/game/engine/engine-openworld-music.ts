@@ -28,8 +28,6 @@ const CLAIM_WHOLE = 12;
 const OPEN_AIR_HALF_AT = 14;
 const WHOLE_WITHIN = 4;
 const OPEN_AIR_FAR_HZ = 500;
-/** One dances this close (m) to a speaker in the open. */
-const DANCED_WITHIN = 7;
 /** Whoever goes by this fast (m/s) keeps his own music; at the slower speed he hears the place's. */
 const PASSES_BY = 12;
 const LISTENS = 6;
@@ -106,16 +104,6 @@ export class PlaceMusic {
     song.gain = 1 / (1 + (past / OPEN_AIR_HALF_AT) ** 2);
     song.cutoff = pitchBetween(OPEN_HZ, OPEN_AIR_FAR_HZ, clamp01(past / source.reach));
     return song;
-  }
-
-  /** Whether one dances at (x, z), the eye at height `y`: in the club's room or close to a speaker in the open, while it plays. */
-  isDancedAt(state: CityState, clock: number, x: number, y: number, z: number): boolean {
-    if (this.isPlaying(state, clock) && this.wayOut(x, y, z) === 0) return true;
-    for (let at = 0; at < this.openAir.length; at++) {
-      const source = this.openAir[at]!;
-      if (hypot2(x - source.x, z - source.z) <= DANCED_WITHIN && source.plays(state, clock)) return true;
-    }
-    return false;
   }
 
   private hearClub(state: CityState, clock: number, x: number, y: number, z: number): WorldSong | null {

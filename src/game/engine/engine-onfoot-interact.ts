@@ -54,7 +54,7 @@ export type InteractHost = HandsHost & {
   thingTaken(at: THREE.Vector3): void;
 };
 
-type TargetKind = "none" | "seat" | "person" | "animal" | "counter" | "prop" | "thing" | "ladder" | "down" | "dance";
+type TargetKind = "none" | "seat" | "person" | "animal" | "counter" | "prop" | "thing" | "ladder" | "down";
 /** `talk` and `approach` are his own body's; in the last two his figure is drawn in its place (`ActFigure`). */
 type Doing = "free" | "talk" | "approach" | "figure" | "climb" | "grasped";
 
@@ -249,7 +249,6 @@ export class OnFootInteract {
     if (this.sitsOn >= 0) return drawn && (phase === "stepIn" || phase === "sitDown" || phase === "seated") ? DOING.sit : DOING.claim;
     if (!drawn || phase !== "clip") return DOING.none;
     if (this.kind === "down") return this.lies === DOWN.hurt ? DOING.phone : DOING.helpUp;
-    if (this.kind === "dance") return DOING.dance;
     return this.kind === "animal" ? DOING.pet : DOING.buy;
   }
 
@@ -318,7 +317,6 @@ export class OnFootInteract {
     else if (this.kind === "thing") this.pickUp();
     else if (this.kind === "ladder") this.goClimb();
     else if (this.kind === "down") this.goHelp();
-    else if (this.kind === "dance") this.goDance();
     if (!seated) return;
     // A thing in his hand has put his weapon away: he did not reach for another one, which gets him up.
     this.weapon = this.arms.weapon;
@@ -623,28 +621,7 @@ export class OnFootInteract {
     else if (shape.phase !== "clip") return;
     else if (this.kind === "counter") this.buying();
     else if (this.kind === "down") this.helping();
-    else if (this.kind === "dance") {
-      if (!this.hasDance()) this.leave();
-    }
     else if (shape.pose.clock >= PET_S || !this.atRest(this.index)) this.leave();
-  }
-
-  /** Whether there is music to dance to where he stands (`_torso`). */
-  private hasDance(): boolean {
-    return this.host.people().hasDance(_torso.x, _torso.y + EYES_OVER_CHEST, _torso.z);
-  }
-
-  /** He dances where he stands, until the control is pressed again, he walks, or the music is over. */
-  private goDance(): void {
-    const { ragdolls } = this.host;
-    if (!ragdolls.walkerTorso(_torso)) return;
-    this.begin();
-    const { shape } = this;
-    const { facing } = ragdolls.walker;
-    shape.stand(_torso.x, _torso.z, facing, feetUnder(_torso));
-    ragdolls.showWalker(false);
-    this.doing = "figure";
-    shape.dance(facing);
   }
 
   /** The clip at the counter: what he buys is in his hand when it comes to that, and the clerk says so. */
@@ -891,11 +868,6 @@ export class OnFootInteract {
       this.lookAtPeople();
       this.lookAtDogs();
       this.lookAtThings();
-      // With music there and nothing else to do, one dances.
-      if (!seated && this.bestKind === "none" && this.hasDance()) {
-        this.bestKind = "dance";
-        this.bestIndex = 0;
-      }
     }
     this.settle();
   }
@@ -917,7 +889,6 @@ export class OnFootInteract {
     if (kind === "thing") return { verb: "Pick up", text: `Pick up the ${heldItem(this.index).name.toLowerCase()}` };
     if (kind === "animal") return this.animalWords(this.index);
     if (kind === "down") return this.downWords();
-    if (kind === "dance") return { verb: "Dance", text: "Dance" };
     const { city } = this.host.people();
     if (kind === "person" && city !== null && this.host.people().canCallParty(this.index)) return { verb: "Ask", text: `Ask ${residentFirstName(city.state, this.index)} for another party` };
     return kind === "person" && city !== null ? { verb: "Talk", text: `Talk to ${residentFirstName(city.state, this.index)}` } : null;
