@@ -71,6 +71,12 @@ const KIND_TOL: Partial<Record<PrefabId, number>> = {
   pavilion: 0.06,
   // A folding chair's open frame in two boxes: the armrests stand 0.198 m out of them, the air between the legs is 0.194 m deep.
   "lawn-chair": 0.2,
+  // Three thin legs in one circle, 0.188 m of air between them; the lid hung beside the bowl stands 0.102 m over it.
+  "party-grill": 0.19,
+  // Ketchup and mustard stand 0.15 m on the board.
+  "party-table": 0.15,
+  // The box's front runs in line with its woofers, 0.03 m before the drawn one.
+  "party-speaker": 0.03,
   // The parasol's cone in one circle over its lower half.
   "cafe-set": 0.15,
   // Boxes as drawn: float noise only.

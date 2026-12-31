@@ -258,9 +258,9 @@ export function grillPlan(): Collider[] {
 /** The top (m) of a folding table at the block party. */
 export const PARTY_TABLE_TOP = 0.74;
 
-/** A folding table's: its top with what stands on it, and its legs. */
+/** A folding table's: its top, the two bottles on it, the cooler under it, and its legs. */
 export function partyTablePlan(): Collider[] {
-  const plan = [boxPiece(0.375, 0.9, 0, 0, 0.7, PARTY_TABLE_TOP + 0.1)];
+  const plan = [boxPiece(0.375, 0.9, 0, 0, 0.7, PARTY_TABLE_TOP), boxPiece(0.045, 0.115, 0.12, 0.62, PARTY_TABLE_TOP, PARTY_TABLE_TOP + 0.19), boxPiece(0.21, 0.31, 0.05, 0.3, 0, 0.35)];
   for (const x of [-0.32, 0.32]) for (const z of [-0.82, 0.82]) plan.push(boxPiece(0.02, 0.02, x, z, 0, 0.7));
   return plan;
 }
