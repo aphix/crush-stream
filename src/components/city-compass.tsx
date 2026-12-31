@@ -1,15 +1,15 @@
 import { memo, useRef, type RefObject } from "react";
 import type { HudProps } from "@/components/hud";
-import { MarkerIcon, PLAYER_COLORS } from "@/components/marker-icon";
+import { MarkerIcon } from "@/components/marker-icon";
 import { useCityFrame } from "@/components/use-city-frame";
 import { useSpeedUnit } from "@/components/use-speed-unit";
 import type { CityMarker } from "@/game/hud/city-markers";
-import { bearingOf, CITY_VIEW, COMPASS_SPAN, compassShare, distanceText, offAhead, viewRow, type CityHud } from "@/game/hud/city-view";
+import { bearingOf, CITY_VIEW, COMPASS_SPAN, compassShare, distanceText, offAhead, PLAYER_COLORS, viewRow, type CityHud } from "@/game/hud/city-view";
 import type { SpeedUnit } from "@/game/hud/speed-units";
 import { hypot2 } from "@/game/kernel/physics-core";
 import { cn } from "@/lib/utils";
 
-const LETTERS: Readonly<Record<number, string>> = { 0: "N", 90: "E", 180: "S", 270: "W" };
+const LETTERS = ["N", "E", "S", "W"] as const;
 const TICK_EVERY = 15;
 const LABEL_EVERY = 30;
 /** The drawn scale runs from this many degrees before north to as many past the next one: a labelled tick, and past half of `COMPASS_SPAN`, so the view never sees its end. */
@@ -26,7 +26,7 @@ const Scale = memo(function Scale() {
   return TICKS.map((at) => {
     const degrees = (at + 360) % 360;
     const labelled = degrees % LABEL_EVERY === 0;
-    const letter = LETTERS[degrees];
+    const letter = LETTERS[degrees / 90];
     return (
       <span key={at} className="absolute bottom-0 flex -translate-x-1/2 flex-col items-center" style={{ left: `${((at + RUN_ON) / DRAWN) * 100}%` }}>
         {labelled ? (

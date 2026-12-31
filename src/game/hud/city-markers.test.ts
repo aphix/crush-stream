@@ -36,7 +36,18 @@ function dryCity(): CityState {
 const secondsAt = (state: CityState, hour: number): number => ((hour - state.startHour + HOURS_PER_GAME_DAY) % HOURS_PER_GAME_DAY) * HOUR_S;
 
 const read = (state: CityState, crowdSeconds: number): readonly CityMarker[] => new CityMarkers(state).read({ state, crowdSeconds });
-const named = (list: readonly CityMarker[], name: string): CityMarker => must(list.find((marker) => marker.name === name), name);
+function named(list: readonly CityMarker[], name: string): CityMarker {
+  const marker = list.find((candidate) => candidate.name === name);
+  must(marker, `${name} is on the list`);
+  return marker;
+}
+
+/** The index of the place called `name`. */
+function placeOf(state: CityState, name: string): number {
+  const place = state.index.placeByName.get(name);
+  must(place !== undefined, `the city has ${name}`);
+  return place;
+}
 
 describe("given the city's places by the clock", () => {
   const testCases = [
@@ -57,7 +68,7 @@ describe("given the city's places by the clock", () => {
 
   it("when a car has wrecked the bodega, then it is closed after a crash, at noon and at its door", () => {
     const state = dryCity();
-    const bodega = must(state.index.placeByName.get(PLACE_NAMES.bodega), "the bodega");
+    const bodega = placeOf(state, PLACE_NAMES.bodega);
     state.closedUntilTick[bodega] = NEVER_TICK;
     const marker = named(read(state, secondsAt(state, 12)), PLACE_NAMES.bodega);
     expect(marker.open, "open").toBe(false);
@@ -70,7 +81,7 @@ describe("given the city's places by the clock", () => {
 describe("given the driving range on the roof", () => {
   /** Whoever keeps the range has come up to it. */
   function keptBy(state: CityState, resident: number): void {
-    const range = must(state.index.placeByName.get(PLACE_NAMES.range), "the range");
+    const range = placeOf(state, PLACE_NAMES.range);
     state.seatOwner[state.venues.seatBase[range]! + RANGE_HOST] = resident;
     if (resident !== NO_PLACE) state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.arriveTick] = 0;
   }
@@ -93,7 +104,7 @@ describe("given a block whose pole a car knocked over", () => {
   it("when the power is out there, then the blackout stands in the middle of that block, a shop in it is closed, one elsewhere is not, and all is gone with the light back", () => {
     const state = dryCity();
     const noon = secondsAt(state, 12);
-    const bodega = state.map.places[must(state.index.placeByName.get(PLACE_NAMES.bodega), "the bodega")]!;
+    const bodega = state.map.places[placeOf(state, PLACE_NAMES.bodega)]!;
     const block = state.power.blockAt(bodega.x, bodega.z);
     const markers = new CityMarkers(state);
     const blackouts = (): CityMarker[] => markers.read({ state, crowdSeconds: noon }).filter(({ kind }) => kind === "blackout");
@@ -120,14 +131,14 @@ describe("given the ice cream truck's round", () => {
     expect(truckOf(state), "before anybody is called").toBeUndefined();
     queueEvents(state, state.nextTick - 1, [EVENT_KIND.iceOut, driver, secondsOf(state)]);
     const said: string[] = [];
-    const spots = new Set<number>();
+    const spots = new Set<string>();
     for (let tick = 0; tick < 400 * DECISION_HZ; tick++) {
       runTicks(state, 1);
       const marker = truckOf(state);
       if (marker === undefined) continue;
       if (said.at(-1) !== marker.note) said.push(marker.note);
       expect(marker.note.startsWith("Here until"), "open just while it stands there").toBe(marker.open);
-      spots.add(marker.x);
+      spots.add(`${marker.x} ${marker.z}`);
     }
     expect(said.filter((note) => note.startsWith("Here until")).length, "stops it stood at").toBeGreaterThan(1);
     expect(said.filter((note) => note.startsWith("Here at")).length, "stops it was on its way to").toBeGreaterThan(0);

@@ -10,7 +10,7 @@ const ICONS: Record<MarkerKind, LucideIcon> = {
   groceries: ShoppingBasket,
   bar: Beer,
   club: Disc3,
-  bus: BusFront,
+  busStop: BusFront,
   police: ShieldHalf,
 };
 
@@ -24,5 +24,3 @@ export function MarkerIcon({ kind, picked = false, className }: { kind: MarkerKi
   );
 }
 
-/** Colors for the eight seats of a room, told apart on the map's dark ground: a car's own paint may be black, or another's too. */
-export const PLAYER_COLORS = ["#f2f1ec", "#4cb8ff", "#ff7a45", "#6fe39a", "#e86fd8", "#f2c14e", "#b69cff", "#5fe0d8"] as const;

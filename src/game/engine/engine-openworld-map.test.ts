@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { must } from "../kernel/must.test-util.ts";
-import { CITY_VIEW, viewRow } from "../hud/city-view.ts";
+import { CITY_VIEW, type CityHud, viewRow } from "../hud/city-view.ts";
 import { OnFootRig } from "./engine-onfoot.test-util.ts";
 import { freshCity } from "./openworld-street.test-util.ts";
 
@@ -11,7 +11,11 @@ const NEAR_M = 0.5;
 describe("given the real engine in the open world and what its compass and maps are told", () => {
   // One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
   let rig: OnFootRig;
-  const city = () => must(rig.engine["cityHud"](), "the city's HUD");
+  const city = (): CityHud => {
+    const hud = rig.engine["cityHud"]();
+    must(hud, "the engine shows a city");
+    return hud;
+  };
   /** Where the map has the player. */
   const shownAt = (): THREE.Vector3 => {
     const view = rig.engine.cityView();
@@ -46,7 +50,9 @@ describe("given the real engine in the open world and what its compass and maps 
 
   it("when he is arrested, then the map has him where he stands in custody", () => {
     rig.getOut();
-    must(rig.engine["openWorld"]["ports"].law, "the engine gives law ports").footArrest.busted(0);
+    const { law } = rig.engine["openWorld"]["ports"];
+    must(law, "the engine gives law ports");
+    law.footArrest.busted(0);
     rig.run(0.5);
     expect(rig.phase(), "control: he is in custody").toBe("arrested");
     expect(shownAt().distanceTo(flat(rig.torso())), "in custody").toBeLessThan(NEAR_M);

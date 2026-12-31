@@ -22,7 +22,7 @@ const MARKER_KINDS = {
   groceries: { label: "Groceries", live: false },
   bar: { label: "Bars", live: false },
   club: { label: "The Pit", live: false },
-  bus: { label: "Bus stops", live: false },
+  busStop: { label: "Bus stops", live: false },
   police: { label: "Police", live: false },
 } as const;
 export type MarkerKind = keyof typeof MARKER_KINDS;
@@ -131,7 +131,7 @@ const SOURCES: readonly Source[] = [
   rooms("bar", ["bar"]),
   rooms("club", ["club"]),
   {
-    kind: "bus",
+    kind: "busStop",
     slots: ({ transit }) => (transit === null ? [] : [...transit.stops.keys()]),
     read: ({ state, crowdSeconds }) => (busRuns(state, state.transit!, crowdSeconds) ? PLACE.open : PLACE.hours),
     show: ({ state }, stop, now) => {
