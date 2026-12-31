@@ -101,7 +101,7 @@ export function CityCompass({ city, engine, friends, className }: { city: CityHu
     drawFriends(parts.friends.current, view, x, z, ahead, drawPicked(parts, picked, x, z, ahead, unit));
   });
   return (
-    <div role="img" aria-label={picked === undefined ? "Compass" : `Compass, leading to ${picked.name}`} className={cn("hud-ink pointer-events-none absolute left-1/2 h-[4.2em] w-[clamp(13rem,25vw,40rem)] -translate-x-1/2 font-display text-[length:clamp(12px,0.35vw+8px,18px)] tabular-nums text-fg", className)}>
+    <div data-keep-clear role="img" aria-label={picked === undefined ? "Compass" : `Compass, leading to ${picked.name}`} className={cn("hud-ink pointer-events-none absolute left-1/2 h-[4.2em] w-[clamp(13rem,25vw,40rem)] -translate-x-1/2 font-display text-[length:clamp(12px,0.35vw+8px,18px)] tabular-nums text-fg", className)}>
       <div className="absolute inset-0 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_20%,black_80%,transparent)]">
         <div ref={parts.strip} className="absolute top-0 h-[2.3em] border-b border-fg/80 will-change-transform" style={{ width: `${(DRAWN / COMPASS_SPAN) * 100}%` }}>
           <Scale />
