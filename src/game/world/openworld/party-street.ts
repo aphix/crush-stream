@@ -33,6 +33,8 @@ const COOK_X = 2.4;
 const TABLES = { x: 2.2, z: [2.9, 4.72] } as const;
 /** Whoever takes something off a table stands this far (m) from the table's middle, these along the two of them. */
 const TAKES_FROM = 0.82;
+/** Whoever takes from a table is at most this far (m) from its middle: before one of its ends. */
+export const PARTY_TABLE_REACH = 1.24;
 const TAKERS = { first: 2.35, apart: 0.75 } as const;
 /** The cook's spot: the first after the rings'. */
 export const COOK_SPOT = 4 * (RINGS.west.length + RINGS.east.length);

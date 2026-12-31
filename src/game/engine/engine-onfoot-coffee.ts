@@ -1,7 +1,5 @@
 import type * as THREE from "three";
 import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
-import { areBarriersUp } from "../ai/civilians/block-party.ts";
-import { tickAt } from "../ai/civilians/civilian-clock.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { StandSpot, standSpotAt } from "../ai/civilians/society-seats.ts";
@@ -86,11 +84,11 @@ export class OnFootCoffee {
         return gap;
       }
     }
-    if (round < 0 && this.partyOf(crowd)) {
-      const rows = this.tables!;
+    if (round < 0 && this.tables !== null) {
+      const rows = this.tables;
       const last = rows.length - COUNTER_STRIDE;
       const gap = this.standAt(rows[0]!, (rows[1]! + rows[last + 1]!) / 2, rows[2]!, rows[3]!, Math.abs(rows[last + 1]! - rows[1]!) / 2, torso, facing, false);
-      if (gap < Infinity) {
+      if (gap < Infinity && people.hasPartyFood(this.x, this.z)) {
         this.shop = TABLES;
         this.thing = PARTY_MENU.at(Math.round(this.along / COUNTER_STEP) % PARTY_MENU.length)!;
         this.clerk = -1;
@@ -131,13 +129,6 @@ export class OnFootCoffee {
     this.yaw = yaw;
     this.top = top;
     return gap;
-  }
-
-  /** Whether the block party's tables stand in the street now. */
-  private partyOf({ state, crowdSeconds }: CivilianCrowd): boolean {
-    const tick = tickAt(crowdSeconds);
-    const party = this.tables === null ? null : state.parties.ofWeek(tick);
-    return party !== null && areBarriersUp(party, tick);
   }
 
   private findShops(map: OpenWorldMap): void {
