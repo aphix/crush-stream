@@ -389,9 +389,9 @@ function PhoneHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
         <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto max-[28rem]:hidden", isBare && "hidden")} aria-label="Settings" title="Settings" onClick={() => setSettingsOpen(true)}>
           <SlidersHorizontal />
         </Button>
-        {/* Not while driving, but in a lobby: the pill is a thing to tap between runs. */}
+        {/* Not while driving, but in a room between races: the pill is a thing to tap between runs. In the open world the top strip is too long to stand beside, so it has a line of its own. */}
         {onlineShown && race?.reel == null ? (
-          <div className={cn(!isBetweenRaces && (driving || minimal) && "hidden", !isBetweenRaces && state.seat !== "global" && "portrait:hidden")}>
+          <div className={cn(!isBetweenRaces && (driving || minimal) && "hidden", !isBetweenRaces && state.seat !== "global" && "portrait:hidden", isBetweenRaces && state.openworld && "order-last w-full")}>
             <OnlineEntry engine={engine} state={state} />
           </div>
         ) : null}
