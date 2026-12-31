@@ -2296,7 +2296,12 @@ export class OpenWorldDirector {
     this.art.fades = true;
     this.animals = this.ports.makeAnimals?.(this.crowd.poses.count, this.crowd.dogs.poses.count) ?? null;
     this.life = this.ports.makeLife?.(this.crowd.poses.count, map.places) ?? null;
-    this.golf = new OpenWorldGolf(map, new GolfHits(this.crowd, this.ports, (actor, ray, range) => this.thrownAt(actor, ray, range)));
+    this.golf = new OpenWorldGolf(map, new GolfHits(this.crowd, this.ports, {
+      thrownAt: (actor, ray, range) => this.thrownAt(actor, ray, range),
+      actorPlace: (actor, out) => this.ports.actorPlace(actor, out),
+      strikeActor: (victim, dirX, dirZ, fells) => this.ports.strikeActor(victim, dirX, dirZ, fells),
+      copMet: (ray, radius, reach, out) => void this.law?.copMet(ray, radius, reach, out),
+    }));
     this.golfArt = this.ports.makeGolfBalls?.() ?? null;
     if (this.art.drawnInto !== undefined) this.life?.follow?.({ drawnInto: this.art.drawnInto.bind(this.art) });
     this.headstones = new HeadstoneSolids((grave, stands) => this.ports.headstone?.(grave, stands));
