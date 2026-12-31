@@ -1,5 +1,5 @@
 import { newWeather, weatherAt } from "../../world/openworld/weather.ts";
-import { DAYS_PER_WEEK, HOURS_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { DAYS_PER_WEEK, HOURS_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, SATURDAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { dayOf } from "./civilian-clock.ts";
 import type { CityState } from "./civilian-state.ts";
 
@@ -7,8 +7,6 @@ import type { CityState } from "./civilian-state.ts";
 export type BlockParty = { from: number; until: number };
 type Clock = Pick<CityState, "seed" | "startHour" | "startWeekday">;
 
-/** Its weekday, Monday being 0 (`weekdayOf`). */
-const SATURDAY = 5;
 /** The hours it may begin at, the best liked first, how long it lasts at least, and when it is over at the latest. */
 const BEGINS: readonly number[] = [15, 14, 16, 13, 17, 12];
 const LEAST_HOURS = 3;
