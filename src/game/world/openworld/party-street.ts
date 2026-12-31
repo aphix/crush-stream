@@ -20,8 +20,8 @@ const ROW = 1;
 const PAST_STOP_BAR = 1;
 const BARRIER_GAP = 0.25;
 
-/** Where the guests stand: in rings of four, each facing another, on either side of the middle line, which stays free to walk along; so far (m) along the street from its middle, west of the line and east of it. */
-const RINGS = { west: [-21.5, -13, -4, 4, 13, 21.5], east: [-17.5, -8.5, 8.5, 17.5], aside: 1.75, radius: 0.62 } as const;
+/** Where the guests stand: in rings of four, each facing another, on either side of the middle line, which stays free to walk along; so far (m) along the street from its middle, west of the line and east of it. Two who face each other are near enough to talk, and nobody touches her neighbor. */
+const RINGS = { west: [-21.5, -13, -4, 4, 13, 21.5], east: [-17.5, -8.5, 8.5, 17.5], aside: 1.75, radius: 0.64 } as const;
 /** They come to a ring from outside it, this far (m) from its middle. */
 const ROUND = 1.4;
 /** Everybody comes from the park's sidewalk through the gap between the two cars parked nearest the street's middle, past the tree that stands before it: the curb is this far (m) from the middle line, the way in begins this far along it, goes between the cars here, and the parked cars reach in to here. */
