@@ -123,14 +123,16 @@ describe("given somebody who learns from him how to guard the parking spot", () 
 
   it("when they do it together, then he comes to the other's house, where the one chair is, and only its owner sits", () => {
     const seen = lessons(STAGE.learning);
-    expect([...seen.learnerAt], "where he learns it").toEqual([seen.home]);
+    expect(seen.learnerAt.has(seen.home), "he learns it there").toBe(true);
+    expect(seen.learnerAt.size, "and nowhere else").toBe(1);
     expect(seen.holderSat, "ticks its owner sat").toBeGreaterThan(0);
     expect(seen.learnerSat, "ticks the learner sat").toBe(0);
   });
 
   it("when he does it alone for the first time, then he sits on the chair at the other's house, and its owner stays away", () => {
     const seen = lessons(STAGE.alone);
-    expect([...seen.learnerAt], "where he guards").toEqual([seen.home]);
+    expect(seen.learnerAt.has(seen.home), "he guards there").toBe(true);
+    expect(seen.learnerAt.size, "and nowhere else").toBe(1);
     expect(seen.learnerSat, "ticks the learner sat").toBeGreaterThan(0);
     expect(seen.holderSat, "ticks its owner sat").toBe(0);
   });

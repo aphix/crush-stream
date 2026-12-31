@@ -30,8 +30,8 @@ const HALF_TURN = Math.PI;
 
 const lots = layOutLots();
 const course = openWorldCourse(lots);
-/** All but the lawn chair and the block party's barriers, which come last (`party-street.test.ts`). */
-const courseProps = (course.props ?? []).filter((prop) => prop.prefab !== PREFAB.lawnChair && prop.prefab !== PREFAB.streetBarrier);
+/** All but the lawn chair, which comes after all that stays. */
+const courseProps = (course.props ?? []).filter((prop) => prop.prefab !== PREFAB.lawnChair);
 const allTrees = courseProps.filter((prop) => prop.prefab === PREFAB.tree);
 const isParkTree = (prop: { style?: string }): boolean => streetTreeOf(prop.style)?.kind.startsWith("park") === true;
 const trees = allTrees.filter((prop) => !isParkTree(prop));
