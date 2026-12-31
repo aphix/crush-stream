@@ -42,20 +42,28 @@ export function keepOffScreens(screens: Float64Array, xs: Float32Array, zs: Floa
     const sin = screens[row + SCREEN.sin]!;
     const beside = Math.abs(dx * sin + dz * cos) - screens[row + SCREEN.halfLong]!;
     if (beside >= KEEP + screens[row + SCREEN.halfThick]!) continue;
-    const own = (ownX[at]! - screens[row + SCREEN.x]!) * cos - (ownZ[at]! - screens[row + SCREEN.z]!) * sin;
-    if (Math.abs(own) < screens[row + SCREEN.halfThick]!) {
-      // Her walk goes round its end just now, on neither side of it: no push has her nearer that end than she walks, or than `KEEP`.
-      const along = (ownX[at]! - screens[row + SCREEN.x]!) * sin + (ownZ[at]! - screens[row + SCREEN.z]!) * cos;
-      const end = along < 0 ? -1 : 1;
-      const near = Math.min(KEEP, end * along - screens[row + SCREEN.halfLong]!) - (end * (dx * sin + dz * cos) - screens[row + SCREEN.halfLong]!);
+    const halfThick = screens[row + SCREEN.halfThick]!;
+    const halfLong = screens[row + SCREEN.halfLong]!;
+    const across = dx * cos - dz * sin;
+    const ownDx = ownX[at]! - screens[row + SCREEN.x]!;
+    const ownDz = ownZ[at]! - screens[row + SCREEN.z]!;
+    const own = ownDx * cos - ownDz * sin;
+    const ownAlong = ownDx * sin + ownDz * cos;
+    const side = own < 0 ? -1 : 1;
+    const end = ownAlong < 0 ? -1 : 1;
+    const short = halfThick + KEEP - Math.max(0, beside) - side * across;
+    // How far past the screen's end her own walk is, and how far she is from having as much room there herself.
+    const clear = Math.min(KEEP, end * ownAlong - halfLong);
+    const near = clear - Math.max(0, Math.abs(across) - halfThick) - (end * (dx * sin + dz * cos) - halfLong);
+    const onLine = Math.abs(own) < halfThick;
+    // Her walk goes by the end, on the screen's own line or well clear of it: she keeps off the end, and is not brought back to a side of the screen.
+    if (onLine ? clear > 0 : clear >= KEEP && near < short) {
       if (near <= 0) continue;
       xs[at] = xs[at]! + end * near * sin;
       zs[at] = zs[at]! + end * near * cos;
       continue;
     }
-    const side = own < 0 ? -1 : 1;
-    const short = screens[row + SCREEN.halfThick]! + KEEP - Math.max(0, beside) - side * (dx * cos - dz * sin);
-    if (short <= 0) continue;
+    if (onLine || short <= 0) continue;
     xs[at] = xs[at]! + side * short * cos;
     zs[at] = zs[at]! - side * short * sin;
   }
