@@ -2113,7 +2113,9 @@ export class OpenWorldDirector {
     if (this.homeLights === null || this.households === null) {
       const { places } = this.map!;
       const lived = new Set(places.flatMap((place, index) => (place.kind === PLACE_KIND.home ? [place.host ?? index] : [])));
-      const houses = places.flatMap(({ kind, host, doorNode, x, z }, place) => (lived.has(place) || (kind !== PLACE_KIND.home && host === undefined && doorNode >= 0) ? [{ place, x, z, isEmpty: !lived.has(place) }] : []));
+      // What stands on a rowhome's roof has the spot, and so the windows, of the home under it.
+      const isBuilding = ({ kind, host, doorNode, onRowhomeRoof }: Place): boolean => kind !== PLACE_KIND.home && host === undefined && doorNode >= 0 && onRowhomeRoof !== true;
+      const houses = places.flatMap((place, index) => (lived.has(index) || isBuilding(place) ? [{ place: index, x: place.x, z: place.z, isEmpty: !lived.has(index) }] : []));
       this.homeLights = new HomeLights(houses);
       this.households = new ImaginedHouseholds(crowd.state);
       this.awake = new Uint8Array(crowd.state.index.placeCount);

@@ -6,6 +6,8 @@ import { NOBODY, playerOwner } from "../ai/civilians/dog-table.ts";
 import { RUMOR, RUMOR_SLOTS } from "../ai/civilians/rumor-table.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import type { DarkAt } from "../vehicle/street-lamps.ts";
+import { layOutLots } from "../world/openworld/openworld-lots.ts";
+import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
 import { PLACE_KIND } from "../world/openworld/walk-graph.ts";
 import type { Place } from "../world/openworld/walk-graph.ts";
 import { OpenWorldDirector } from "./engine-openworld.ts";
@@ -175,6 +177,16 @@ describe("given the open world director in the open world", () => {
     harness.director.stop();
     expect(harness.darkAt.length, "told as the city is left").toBe(4);
     expect(harness.darkAt[3]!(-1, 0), "dark in the west after it").toBe(false);
+  });
+
+  it("when the real city's windows are lit, then no two buildings share a window cell, so a deck or a coop on a roof leaves the home under it its own", () => {
+    const city = buildOpenWorldMap(layOutLots());
+    expect(city.places.filter(({ onRowhomeRoof }) => onRowhomeRoof).length, "control: places on roofs").toBeGreaterThan(0);
+    const harness = new Harness(city);
+    harness.director.frame(FRAME);
+    const cells = [...harness.director["homeLights"]!["cells"]];
+    expect(cells.length - new Set(cells).size, "buildings on another's cell").toBe(0);
+    harness.director.stop();
   });
 
   it("when the course is left, then the signage is disposed, and it is made again on re-entering", () => {
