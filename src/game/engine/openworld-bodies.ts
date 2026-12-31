@@ -46,11 +46,11 @@ const WAY_STEP = 1;
 const WAY_MOST = 24;
 /** A body has come to a point of that way within this far (m) of it: less than cuts the corner of a house she walks 0.5 m from. */
 const WAY_REACH = 0.5;
-/** A body down (a bump, a car's nudge the crowd did not judge a knockdown) is asked to get up after this long (s), and let go if it is not up by `RELEASE_DOWN`. */
+/** A body down (a bump, a car's nudge the crowd did not judge a knockdown) is asked to get up after this long (s), and let go if it is not up `GIVES_UP` s after that. */
 const GET_UP_AFTER = 1.5;
 /** With a player standing by who may give her a hand she lies this long (s) at most: her row has her here until later (`FALL_SECONDS`). Tuned by feel. */
 const WAITS_FOR_HAND = 5;
-const RELEASE_DOWN = 8;
+const GIVES_UP = 6.5;
 /** A fall the host told of (`fell`) is in her row this long (s) after it: until then her body stays where it fell, and walks on from there with her row no faster than this (m/s) until it has caught up. */
 const FALL_SECONDS = (EVENT_LEAD_TICKS + FALL_HOLD_TICKS) / DECISION_HZ;
 const LIMP_MPS = 1.5;
@@ -201,6 +201,8 @@ export class OpenWorldBodies {
   readonly drawn: Uint8Array;
   private readonly stoodFor: Float64Array;
   private readonly downFor: Float64Array;
+  /** How long (s) each body that lies has been asked to get up with no player by it and no cable on it. */
+  private readonly triedFor: Float64Array;
   /** 1 for a body that fell or stumbled and has not yet rejoined her spot. */
   private readonly recovering: Uint8Array;
   /** Set on the host: a body fell with no knock of the crowd's. Whether her row will have her at (x, z) (`EVENT_KIND.fell`); null, or false: it goes on as planned and her body runs after it. */
@@ -240,6 +242,7 @@ export class OpenWorldBodies {
     this.drawn = new Uint8Array(capacity);
     this.stoodFor = new Float64Array(size);
     this.downFor = new Float64Array(size);
+    this.triedFor = new Float64Array(size);
     this.recovering = new Uint8Array(size);
     this.limps = new Uint8Array(size);
     this.fellX = new Float64Array(size);
@@ -481,13 +484,17 @@ export class OpenWorldBodies {
       if (this.limps[body] === 0 && this.downFor[body]! >= FALL_LANDED) this.tellFall(body, civilian);
       if (this.limps[body] === 0) this.noteWay(body, spotX, spotZ);
       this.downFor[body] = this.downFor[body]! + dt;
-      // Its time on the ground begins once the cable has let it go: one carried for long would vanish as it was set down.
-      if (kept) this.downFor[body] = Math.min(this.downFor[body]!, GET_UP_AFTER + dt);
-      if (this.downFor[body]! > RELEASE_DOWN) return this.release(body);
-      if (this.downFor[body]! > (this.handNear?.(_torso.x, _torso.z) === true ? WAITS_FOR_HAND : GET_UP_AFTER)) this.host.getUp(slot);
+      const isHandNear = this.handNear?.(_torso.x, _torso.z) === true;
+      if (this.downFor[body]! <= (isHandNear ? WAITS_FOR_HAND : GET_UP_AFTER)) return;
+      this.host.getUp(slot);
+      // Nobody vanishes from under a player's hand or off a cable, however long it takes: her time to get up runs while neither holds her.
+      if (isHandNear || kept) this.triedFor[body] = 0;
+      else this.triedFor[body] = this.triedFor[body]! + dt;
+      if (this.triedFor[body]! > GIVES_UP) this.release(body);
       return;
     }
     this.downFor[body] = 0;
+    this.triedFor[body] = 0;
     if (falls) {
       this.recovering[body] = 1;
       this.host.steer(slot, poses.yaw[civilian]!, 0);
@@ -663,6 +670,7 @@ export class OpenWorldBodies {
     this.resident[body] = person;
     this.slot[body] = slot;
     this.downFor[body] = 0;
+    this.triedFor[body] = 0;
     this.stoodFor[body] = 0;
     this.recovering[body] = 0;
     this.limps[body] = 0;
@@ -749,6 +757,7 @@ export class OpenWorldBodies {
     this.recovering[body] = 1;
     this.wayCount[body] = 0;
     this.downFor[body] = 0;
+    this.triedFor[body] = 0;
     if (gone && this.struckAt[body]! > -Infinity) this.remove(person);
   }
 

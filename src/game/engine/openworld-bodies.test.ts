@@ -430,6 +430,27 @@ describe("given a civilian a car runs down while her body stands for her", () =>
     expect(helped, "his hand 2.5 s on (s)").toBeLessThan(2.7);
   });
 
+  it("when she cannot get up while a player stands by her, his hand given or not, then her body stays there however long it takes, and goes some seconds after he has left her", () => {
+    for (const isHelped of [true, false]) {
+      const { host, poses, bodies, run } = world();
+      let isNear = true;
+      bodies.handNear = () => isNear;
+      walker(poses, 0, 2, 0);
+      run(SETTLE_STEPS);
+      host.stubborn = true;
+      host.bodies.get(bodies.slotOf(0))!.standing = false;
+      run(Math.round(4.9 / STEP));
+      if (isHelped) bodies.helpUp(0);
+      run(Math.round(20 / STEP));
+      expect(host.stopped, "bodies let go beside him").toEqual([]);
+      isNear = false;
+      run(Math.round(3 / STEP));
+      expect(host.stopped, "3 s after he left: she may still get up").toEqual([]);
+      run(Math.round(5 / STEP));
+      expect(host.stopped, "bodies let go 8 s after he left").toHaveLength(1);
+    }
+  });
+
   it("when a body is down while her spot walks on for 3 s, then she is still held, her body is not let go, and it is asked to get up", () => {
     const { host, poses, bodies, run } = world();
     walker(poses, 0, 2, 0);
