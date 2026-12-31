@@ -123,6 +123,7 @@ import type { HeadTurns } from "../present/civilian-gaze.ts";
 import type { DrawnFloor } from "../present/civilian-pose.ts";
 import { CellOfficer, type HeldIn, type StationCells, stationCells } from "./engine-openworld-cells.ts";
 import { AmbulanceCrew } from "./ambulance-crew.ts";
+import { ChairErrand } from "./chair-errand.ts";
 import { MEDICS, OpenWorldMedics } from "./engine-openworld-medics.ts";
 import { CityWorks, type RepairPorts } from "./city-works.ts";
 import { StreetParty } from "./street-party.ts";
@@ -1799,6 +1800,7 @@ export class OpenWorldDirector {
     this.law?.feedCops(crowd.walkers);
     this.players?.feed(this.seenFrame, crowd.walkers, this.ports.ownCarIndex(), crowd.crowdSeconds, this.isOverStreet);
     this.medics?.feed(crowd.walkers);
+    this.savedSpot?.feed(crowd.walkers);
   }
 
   /** Host: where each player is, on foot or at the wheel, into `x` and `z`; how many, 0 while the police are after one of them (`StreetFights`). */
@@ -2005,6 +2007,7 @@ export class OpenWorldDirector {
     }
     this.law?.writePoses(out, this.crowd!.poses);
     this.medics?.writePoses(out);
+    this.savedSpot?.writePoses(out, this.crowd!.poses);
     if (this.ambulanceCrew !== null) writePoseRows(out, BODY_KIND.civilian, this.crowd!.poses, this.ambulanceCrew.carried, 1);
     this.bodies?.writeHooked(out);
     this.bodies?.writeUnfree(out);
@@ -2749,9 +2752,20 @@ export class OpenWorldDirector {
 
   private makeSavedSpot(crowd: CivilianCrowd): SavedSpot | null {
     const { chair } = this.ports;
-    return chair === undefined ? null : new SavedSpot(crowd, chair, buildParkingSpots(buildRoadNetwork(openWorldGeometry(LAYOUT))), {
-      isSeen: this.seesSpot,
-      saveSpace: (spot, resident) => this.traffic === null || this.traffic.saveSpace(spot, resident),
+    const street = { isSeen: this.seesSpot, saveSpace: (spot: number, resident: number) => this.traffic === null || this.traffic.saveSpace(spot, resident) };
+    return chair === undefined ? null : new SavedSpot(crowd, chair, buildParkingSpots(buildRoadNetwork(openWorldGeometry(LAYOUT))), street, this.traffic === null ? null : this.makeErrand(crowd, this.traffic));
+  }
+
+  private makeErrand(crowd: CivilianCrowd, traffic: OpenWorldTraffic): ChairErrand {
+    return new ChairErrand(crowd, {
+      haltFor: (resident) => traffic.haltFor(resident),
+      haltedCar: () => traffic.haltedCar(),
+      driverOut: (id) => traffic.driverOut(id),
+      tripOf: (id) => traffic.tripOf(id),
+      abandon: (id) => traffic.abandon(id),
+      car: (id) => this.ports.cars()[id],
+      doorSpot: (id, out) => traffic.driverDoorSpotOf(id, out),
+      openDoor: (id, radians) => traffic.openDriverDoor(id, radians),
     });
   }
 

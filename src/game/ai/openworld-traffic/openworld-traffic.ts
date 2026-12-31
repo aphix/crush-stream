@@ -698,7 +698,7 @@ export class OpenWorldTraffic {
   isEmptyCar(id: number): boolean {
     const car = this.context.ports.cars()[id];
     if (car === undefined || this.context.ports.seated(id)) return false;
-    if (id < this.first || this.context.humans[id] === 1 || car.driverOut !== null) return true;
+    if (id < this.first || this.context.humans[id] === 1 || car.driverOut !== null || id === this.movers.driverOut) return true;
     if (this.occupantAt(id, SEAT_DRIVER) >= 0) return false;
     return (this.movers.standsEmpty(id) && this.services?.hasDriver(id) !== true && this.tow?.carIndex !== id) || this.kerb.holds(id);
   }
@@ -729,6 +729,26 @@ export class OpenWorldTraffic {
     }
     if (owner >= 0 && spot >= 0) this.context.taken[spot] = 0;
     return owner;
+  }
+
+  /** Resident `resident`'s car stops short of the space it goes to and waits there from now on; -1: nobody's does. */
+  haltFor(resident: number): void {
+    this.movers.haltsFor = resident;
+  }
+
+  /** The car that has stopped for that, -1 while none has. */
+  haltedCar(): number {
+    return this.movers.haltedCar();
+  }
+
+  /** Nobody is at the wheel of car `id` on its trip for a moment (`isEmptyCar`); -1: every driver is in his car. */
+  driverOut(id: number): void {
+    this.movers.driverOut = id;
+  }
+
+  /** How the trip of car `id` stands (`TRIP`). */
+  tripOf(id: number): number {
+    return this.movers.tripOf(id);
   }
 
   /** Whoever sat at the wheel of car `id` is out of it: its trip is over (`MoverFleet.abandon`); one she had only got into stays at its kerb, and its trip is not driven by nobody. */
