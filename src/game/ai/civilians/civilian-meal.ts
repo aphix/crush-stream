@@ -75,6 +75,21 @@ export function toGoOf(state: CityState, resident: number, venue: number): numbe
   return pick(state, resident, TO_GO[venue] ?? FROM_A_SHOP, FOOD_ROUND + intAt(state, resident, RESIDENT_INT.departTick));
 }
 
+/** What a guest of the block party has off its tables: something from the grill, and once that is eaten something to drink. Tuned by feel. */
+const FROM_THE_GRILL: Menu = [[HELD.hotDog, 0.45], [HELD.burger, 1]];
+const FROM_THE_COOLER: Menu = [[HELD.bottle, 0.35], [HELD.can, 0.7], [HELD.soda, 1]];
+/** So long after she is served she has eaten, and so long after that her drink is gone. */
+export const PARTY_FOOD_TICKS = 32 * TICKS_PER_GAME_MINUTE;
+const PARTY_DRINK_TICKS = 70 * TICKS_PER_GAME_MINUTE;
+
+/** What `resident` has in her hand at the block party, `since` ticks after she took it off a table. */
+export function partyTreatOf(state: CityState, resident: number, since: number): number {
+  const came = intAt(state, resident, RESIDENT_INT.arriveTick);
+  if (since < PARTY_FOOD_TICKS) return pick(state, resident, FROM_THE_GRILL, FOOD_ROUND + came);
+  if (since >= PARTY_FOOD_TICKS + PARTY_DRINK_TICKS) return HELD.none;
+  return ageOf(state, resident, dayOf(came, state.startHour)) < DRINKING_AGE ? HELD.soda : pick(state, resident, FROM_THE_COOLER, DRINK_ROUND + came);
+}
+
 /** Whether seat `seat` of `place` has a table, desk or counter before it. */
 function hasTable(state: CityState, place: number, seat: number): boolean {
   const tables = state.map.places[place]!.tables;

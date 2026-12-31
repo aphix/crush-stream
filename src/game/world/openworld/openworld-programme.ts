@@ -37,6 +37,7 @@ export const PLACE_NAMES = {
   school: "Moore St School",
   graveyard: "St. Brendan's Graveyard",
   range: "Rooftop range",
+  party: "Block party on 9th St",
   studio: "Top Light Studio",
   club: "The Pit",
   cardRoom: "the laundry's back room",
