@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import { ACTIVITY, ARREST } from "../civilians/civilian-activity.ts";
 import { CASE_PHASE, isHeldMode, SUBJECT_MODE } from "./case-table.ts";
 import { GRIP_SECONDS } from "./crime-constants.ts";
+import { COP_MODE } from "./foot-cops.ts";
 import { harness, runFor, type HarnessOptions } from "./crime-fixture.test-util.ts";
-import { detAtan2, detCos, detSin } from "../../kernel/physics-core.js";
+import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 
 const CRIMINAL = 1;
 /** The release is logged this long (s) before her grip would complete: inside the last grid step of it. */
@@ -81,25 +82,60 @@ describe("the hook takes a cop making an arrest, and then the suspect he held", 
     return slot >= 0 && isHeldMode(table.mode[slot]!);
   }
 
-  it("when the hook takes the cop, then he is down where he stood with no speed, every peer hears it, and the suspect he held is let go", () => {
+  it("when the hook takes the cop, then he keeps his feet where he stood, and the suspect he held is let go and every peer hears that she is", () => {
     const { run, cop } = cuffing();
     const spot = { x: run.scene.copPoses.x[cop]!, z: run.scene.copPoses.z[cop]! };
-    const lost = run.scene.stats.lost;
     expect(inHands(run), "control: she is in his hands").toBe(true);
     expect(run.scene.hookCop(cop, run.now), "taken").toBe(true);
-    expect(run.copDowns.length, "knocks raised for the wire").toBe(1);
-    expect(run.copDowns[0]!.resident, "for this cop").toBe(cop);
-    const strikes = run.scene.takeCopStrikes();
-    expect(strikes.length, "one figure to throw").toBe(1);
-    expect(strikes[0]!.car, "no car struck him").toBe(-1);
-    expect(strikes[0]!.x, "thrown from his x").toBeCloseTo(spot.x, 5);
-    expect(strikes[0]!.z, "thrown from his z").toBeCloseTo(spot.z, 5);
-    expect(Math.abs(strikes[0]!.vx) + Math.abs(strikes[0]!.vy) + Math.abs(strikes[0]!.vz), "his speed (m/s)").toBe(0);
-    expect(run.scene.copPoses.shown[cop], "no longer drawn standing").toBe(0);
-    expect(run.scene.stats.lost - lost, "the suspect he held was let go").toBe(1);
     expect(inHands(run), "she is in no hands now").toBe(false);
-    runFor(run, 1);
-    expect(inHands(run), "nor a second later: the cop who held her is down").toBe(false);
+    expect(run.spareds.map((word) => word.resident).join(), "whom peers hear is let go").toBe(String(CRIMINAL));
+    expect([run.copDowns.length, run.scene.takeCopStrikes().length], "knocks for the wire, figures to throw").toEqual([0, 0]);
+    runFor(run, 0.1);
+    expect(run.scene.copPoses.shown[cop], "still there").toBe(1);
+    expect(hypot2(run.scene.copPoses.x[cop]! - spot.x, run.scene.copPoses.z[cop]! - spot.z), "how far from where he stood (m)").toBeLessThan(1);
+  });
+
+  it("when a cop after her has a body that a rope holds, then he comes no nearer than it does and lays no hand on her; loose, he goes on after her from there, without a jump", () => {
+    // The rope holds him 6 m from her, farther than he reaches; the others are a minute's run away.
+    const run = harness([54, -400, -400]);
+    run.offences.x[CRIMINAL] = 60;
+    run.offences.commitCrime(CRIMINAL);
+    const { foot, copPoses } = run.scene;
+    const cop = 0;
+    const held = { x: 54, z: 0 };
+    let farthest = 0;
+    for (let step = 0; step < 100; step++) {
+      run.scene.keepAt(cop, held.x, 0, held.z, true, true);
+      runFor(run, 0.1);
+      farthest = Math.max(farthest, hypot2(foot.walkers.x[cop]! - held.x, foot.walkers.z[cop]! - held.z));
+      expect(inHands(run), "taken while he hangs on the rope").toBe(false);
+    }
+    expect(foot.cops.mode[cop], "control: he is after her").toBe(COP_MODE.respond);
+    expect(farthest, "how far his spot goes from his body (m)").toBeLessThan(1.3);
+    run.scene.keepAt(cop, held.x, 0, held.z, true, false);
+    let last = { x: foot.walkers.x[cop]!, z: foot.walkers.z[cop]! };
+    let widest = 0;
+    for (let step = 0; step < 50; step++) {
+      run.scene.keepNowhere(cop);
+      runFor(run, 0.1);
+      widest = Math.max(widest, hypot2(foot.walkers.x[cop]! - last.x, foot.walkers.z[cop]! - last.z));
+      last = { x: foot.walkers.x[cop]!, z: foot.walkers.z[cop]! };
+    }
+    expect(last.x - held.x, "how far he has come after her in 5 s (m)").toBeGreaterThan(15);
+    expect(widest, "his longest step in a tenth of a second (m)").toBeLessThan(1);
+    expect(copPoses.shown[cop], "drawn").toBe(1);
+  });
+
+  it("when the body of a cop who holds her falls, then she is let go and nobody takes her while it lies", () => {
+    const { run, cop } = cuffing();
+    const { walkers } = run.scene.foot;
+    const at = { x: walkers.x[cop]!, z: walkers.z[cop]! };
+    for (let step = 0; step < 20; step++) {
+      run.scene.keepAt(cop, at.x, 0, at.z, false, true);
+      runFor(run, 0.1);
+      expect(inHands(run), "in his hands").toBe(false);
+    }
+    expect(walkers.x[cop], "he lies where his body does").toBeCloseTo(at.x, 5);
   });
 
   it("when the hook takes a cop who is only walking his beat, then the player has fought the law: a chase of him opens", () => {

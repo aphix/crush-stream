@@ -97,6 +97,22 @@ export class FootWalkers {
     this.halt(walker);
   }
 
+  /** `walker`'s spot is pulled to at most `slack` m from (x, z), where it is drawn from with it; a way it had is dropped when a house is in it from there. Whether it was pulled. */
+  leash(walker: number, x: number, z: number, slack: number): boolean {
+    const dx = x - this.x[walker]!;
+    const dz = z - this.z[walker]!;
+    const gap = hypot2(dx, dz);
+    if (gap <= slack) return false;
+    const share = 1 - slack / gap;
+    this.x[walker]! += dx * share;
+    this.z[walker]! += dz * share;
+    this.fromX[walker]! += dx * share;
+    this.fromZ[walker]! += dz * share;
+    const next = this.nextNode(walker);
+    if (next >= 0 && !this.straightClear(this.x[walker]!, this.z[walker]!, this.graph.nodeX[next]!, this.graph.nodeZ[next]!)) this.halt(walker);
+    return true;
+  }
+
   /** The start of a grid step: every walker's place, heading and stride now are what the drawing blends from. */
   snapshot(): void {
     this.fromX.set(this.x);

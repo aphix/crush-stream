@@ -250,6 +250,14 @@ export abstract class RagdollThrower extends RagdollStepper {
     if (this.walkers[slot]!.active) this.despawn(slot);
   }
 
+  /** The dummy in `slot` is a walker's no more: it lies there limp as a thrown one does, whatever rope is on it, for at most `life` more sim s. */
+  leaveWalker(slot: number, life: number): void {
+    if (!this.walkers[slot]!.active) return;
+    this.walkers[slot]!.detach();
+    const d = this.dolls[slot]!;
+    d.life = d.age + life;
+  }
+
   /** A push of `speed` m/s along `direction` lands on the world `point` of the dummy the walker in `slot` is (`strikeAt`), and he goes limp: a ragdoll that reacts to where it landed. */
   strikeWalker(slot: number, point: THREE.Vector3, direction: THREE.Vector3, speed: number): void {
     const d = this.dolls[slot];

@@ -32,7 +32,9 @@ function scene(across: number, along: number, up = 0, isThere = true) {
   const medics = new OpenWorldMedics({ update() {}, dispose() {} });
   const lies = standing("sedan", across, along).group.position;
   const lifts: number[] = [];
-  const crew = new AmbulanceCrew(crowd, medics, null, { lying: (_, out) => isThere && Object.assign(out, { x: lies.x, y: 0.2, z: lies.z }) !== null, lift: (lifted) => void lifts.push(lifted) });
+  /** The medic whose body a rope keeps at (x, z); -1: none. */
+  const roped = { medic: -1, x: 0, z: 0 };
+  const crew = new AmbulanceCrew(crowd, medics, null, { lying: (_, out) => isThere && Object.assign(out, { x: lies.x, y: 0.2, z: lies.z }) !== null, lift: (lifted) => void lifts.push(lifted), away: (medic, out) => medic === roped.medic && Object.assign(out, { x: roped.x, y: 1, z: roped.z }) !== null });
   const cars = [standing("pickup", 0, 0), standing("sedan", 0, 5.5)];
   const step = (state: number): void => {
     seconds += FRAME_SECONDS;
@@ -41,7 +43,7 @@ function scene(across: number, along: number, up = 0, isThere = true) {
     crew.step(state, cars, 0, victim, lies.x, lies.z, up, FRAME_SECONDS);
     medics.place(state, FRAME_SECONDS);
   };
-  return { crowd, medics, crew, victim, lies, lifts, step };
+  return { crowd, medics, crew, victim, lies, lifts, roped, step };
 }
 
 /** Steps `stage` till its crew is back in, `each` after every step: how long that took (s). */
@@ -186,5 +188,46 @@ describe("given an ambulance that loads for somebody lying past the car before i
     stage.step(AMBULANCE.loading);
     expect(stage.crew.isOut()).toBe(false);
     expect(Array.from(stage.medics.poses.feetY.subarray(0, 2))).toEqual([9, 9]);
+  });
+});
+
+describe("given a crew one of whom a rope holds", () => {
+  it("when it holds him on his way to her, then he comes no nearer than it lets him and nothing begins without him; loose, he goes on and they bring her in", () => {
+    const stage = scene(0.4, 9.5);
+    const { poses } = stage.medics;
+    while (hypot2(poses.x[1]! - stage.lies.x, poses.z[1]! - stage.lies.z) > 5 || poses.shown[1] === 0) stage.step(AMBULANCE.loading);
+    Object.assign(stage.roped, { medic: 1, x: poses.x[1]!, z: poses.z[1]! });
+    let farthest = 0;
+    for (let frame = 0; frame < 20 / FRAME_SECONDS; frame++) {
+      stage.step(AMBULANCE.loading);
+      farthest = Math.max(farthest, hypot2(poses.x[1]! - stage.roped.x, poses.z[1]! - stage.roped.z));
+    }
+    expect(farthest, "how far his place goes from his body (m)").toBeLessThan(0.75);
+    expect(stage.lifts.length, "lifted without him").toBe(0);
+    stage.roped.medic = -1;
+    const took = load(stage, () => {});
+    expect(stage.lifts.join(), "lifted once he is there").toBe(String(stage.victim));
+    expect(took, "how long the rest took (s)").toBeLessThan(45);
+  });
+
+  it("when a rope drags him from the stretcher they carry, then she is set down on it and lies still, and he is waited for a minute at most", () => {
+    const stage = scene(0.4, 9.5);
+    const { poses } = stage.crowd;
+    const { victim } = stage;
+    let carried = 0;
+    while (carried < 2) {
+      stage.step(AMBULANCE.loading);
+      if (stage.crew.carried[0] !== NOBODY) carried += FRAME_SECONDS;
+    }
+    const high = poses.surfaceY[victim]!;
+    Object.assign(stage.roped, { medic: 1, x: stage.medics.poses.x[1]! + 4, z: stage.medics.poses.z[1]! });
+    for (let frame = 0; frame < 2 / FRAME_SECONDS; frame++) stage.step(AMBULANCE.loading);
+    const at = { x: poses.x[victim]!, z: poses.z[victim]!, high: poses.surfaceY[victim]! };
+    expect(at.high, "set down (m)").toBeLessThan(high - 0.2);
+    for (let frame = 0; frame < 10 / FRAME_SECONDS; frame++) stage.step(AMBULANCE.loading);
+    expect([poses.x[victim], poses.z[victim], poses.shown[victim], poses.lying[victim]], "she lies there, seen").toEqual([at.x, at.z, 1, 1]);
+    const took = load(stage, () => {});
+    expect(stage.crew.isOut(), "they are in").toBe(false);
+    expect(took, "how long until they were, without him (s)").toBeLessThan(75);
   });
 });

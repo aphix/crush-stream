@@ -48,6 +48,7 @@ import { PLACE_KIND } from "../world/openworld/walk-graph.ts";
 import { FakeBodyHost } from "./openworld-bodies.test-util.ts";
 import { FakeField } from "../ai/openworld-traffic/traffic-world.test-util.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
+import { personOf } from "./people-index.ts";
 import { WEAPONS } from "./engine-onfoot-arms.ts";
 import { COP_DOWN_SECONDS, FOOT_COP_COUNT } from "../ai/openworld-crime/crime-constants.ts";
 import { CrimeScene } from "../ai/openworld-crime/crime-scene.ts";
@@ -725,40 +726,96 @@ describe("given the hook aimed at the drawn people of the open world", () => {
     return cops;
   }
 
-  it("when the sight line passes a foot cop's chest far from any civilian, then the reticle names him, and the fire downs him where he stands, thrown and logged", () => {
+  /** Foot cop 2 on his beat, the player's eye 5 m from him; his chest under a sight line names him. */
+  function copInSight(harness: Harness): { person: number; cop: number } {
+    const cop = 2;
+    const { copPoses } = harness.director["law"]!;
+    for (let frame = 0; frame < 30 / FRAME && copPoses.shown[cop] === 0; frame++) harness.frame();
+    eyeNear(harness, copPoses.x[cop]!, copPoses.z[cop]!, 5);
+    harness.frame();
+    return { person: harness.crowd().poses.bodies + cop, cop };
+  }
+
+  /** `seconds` of frames, the bodies moving as they are steered; `each` after every one. */
+  function walkOn(harness: Harness, fake: FakeBodyHost, seconds: number, each: () => void = () => {}): void {
+    for (let frame = 0; frame < seconds / FRAME; frame++) {
+      harness.frame();
+      fake.advance(FRAME);
+      each();
+    }
+  }
+
+  it("when the sight line passes a foot cop's chest, then the reticle names him, and the fire has him on his feet in a body of his own: nobody is thrown, no peer hears a knock, his art draws him no more", () => {
     const harness = hostWithBodies();
-    eyeNear(harness, 5000, 5000, 0);
-    const people = harness.crowd().poses.bodies;
+    const { person, cop } = copInSight(harness);
     const cops = harness.director["law"]!.copPoses;
-    cops.shown[2] = 1;
-    cops.x[2] = 5000;
-    cops.z[2] = 5000;
     const met = { index: -1, along: 0 };
-    harness.director.hookMet(rayAtChest(5000, 0, 5000), 60, met);
-    expect(met.index, "the cop's number past the crowd's").toBe(people + 2);
-    expect(met.along, "how far along the sight line (m)").toBeCloseTo(5, 3);
+    harness.director.hookMet(rayAtChest(cops.x[cop]!, cops.feetY[cop]!, cops.z[cop]!), 60, met);
+    expect(met.index, "the cop's number past the crowd's").toBe(person);
     const thrown = harness.thrown.length;
-    expect(harness.director.hookBody(met.index), "the pool slot the throw gave").toBe(thrown);
-    const strike = harness.thrown[thrown]!;
-    expect(strike.guard, "the cop thrown").toBe(2);
-    expect(strike.car, "by no car").toBe(-1);
-    expect(strike.x, "from his spot").toBe(5000);
-    expect(copKnocks(harness), "the knock peers hear").toContain(2);
+    const slot = harness.director.hookBody(met.index);
+    const bodies = harness.director["bodies"]!;
+    expect(slot, "the body's pool slot").toBe(bodies.slotOf(personOf(BODY_KIND.cop, cop, harness.crowd().poses.bodies)));
+    expect(slot, "a slot").toBeGreaterThanOrEqual(0);
+    expect(harness.thrown.length - thrown, "figures thrown").toBe(0);
+    expect(copKnocks(harness), "knocks peers hear").toHaveLength(0);
+    expect(bodies.heldOf[BODY_KIND.cop]![cop], "a body stands for him").toBe(1);
   });
 
-  it("when a cop is hooked, then no body of the civilians' pool is stood for him", () => {
-    const harness = hostWithBodies();
-    eyeNear(harness, 5000, 5000, 0);
-    const people = harness.crowd().poses.bodies;
+  it("when a cop on his beat hangs on a cable, then he pulls at it and his place in the law goes no farther than his body lets it; cut loose he walks on from there, and is himself again within 15 s, with no jump", () => {
+    const fake = new FakeBodyHost();
+    const harness = hostWithMap(fake, true);
+    shownOnTheHost(harness);
+    const { person, cop } = copInSight(harness);
     const cops = harness.director["law"]!.copPoses;
-    cops.shown[1] = 1;
-    cops.x[1] = 5000;
-    cops.z[1] = 5000;
-    expect(harness.director.hookBody(people + 1), "a slot for the thrown cop").toBeGreaterThanOrEqual(0);
-    expect(harness.director["bodies"]!.count(), "bodies stood for civilians").toBe(0);
+    const slot = harness.director.hookBody(person);
+    fake.ropedSlots.add(slot);
+    const body = fake.bodies.get(slot)!;
+    const at = { x: body.x, z: body.z };
+    let pulled = 0;
+    let farthest = 0;
+    walkOn(harness, fake, 12, () => {
+      if (body.speed > 0.2) pulled++;
+      Object.assign(body, at);
+      farthest = Math.max(farthest, hypot2(cops.x[cop]! - at.x, cops.z[cop]! - at.z));
+    });
+    expect(pulled, "frames he pulls at the cable").toBeGreaterThan(60);
+    expect(farthest, "how far his place goes from his body (m)").toBeLessThan(1.2);
+    expect(body.out, "still his body").toBe(true);
+    fake.ropedSlots.delete(slot);
+    let gap = Infinity;
+    let took = 0;
+    walkOn(harness, fake, 15, () => {
+      if (!body.out) return;
+      took += FRAME;
+      gap = hypot2(cops.x[cop]! - body.x, cops.z[cop]! - body.z);
+    });
+    expect(body.out, "his body is let go").toBe(false);
+    expect(took, "how long he had it after the cut (s)").toBeGreaterThan(0);
+    expect(gap, "how far his drawn self stands from where his body last was (m)").toBeLessThan(0.7);
+    expect([cops.shown[cop], harness.director["bodies"]!.heldOf[BODY_KIND.cop]![cop]], "drawn, by his art").toEqual([1, 0]);
   });
 
-  it("when the sight line passes a kneeling medic's chest, then the reticle names him, and the fire throws him where he knelt and he is drawn no more at that scene", () => {
+  it("when a car knocks down a cop who has a body, then that body goes down as the thrown cop he is, with the cable on it, and no second one is thrown", () => {
+    const fake = new FakeBodyHost();
+    const harness = hostWithMap(fake, true);
+    shownOnTheHost(harness);
+    const { person, cop } = copInSight(harness);
+    const slot = harness.director.hookBody(person);
+    fake.ropedSlots.add(slot);
+    harness.frame();
+    const thrown = harness.thrown.length;
+    const law = harness.director["law"]!;
+    const cops = law.copPoses;
+    vi.spyOn(law["scene"], "takeCopStrikes").mockReturnValueOnce([felled(cop, cops.x[cop]!, 0, cops.z[cop]!, 0, 1, blankStrike())]);
+    law.throwTakedowns();
+    expect(fake.left.join(), "the body left lying").toBe(String(slot));
+    expect(harness.thrown.length - thrown, "figures thrown beside it").toBe(0);
+    expect(harness.director["bodies"]!.count(), "bodies steered on").toBe(0);
+    expect(fake.stopped, "bodies taken away").not.toContain(slot);
+  });
+
+  it("when the sight line passes a kneeling medic's chest, then the reticle names him, and the fire has him on his feet in a body of his own, thrown nowhere", () => {
     const harness = hostWithBodies();
     const { poses } = harness.director["medics"]!;
     poses.shown[1] = 1;
@@ -766,12 +823,15 @@ describe("given the hook aimed at the drawn people of the open world", () => {
     poses.z[1] = 5000;
     const people = harness.crowd().poses.bodies;
     const met = { index: -1, along: 0 };
+    harness.eye.eyeX = 5005;
+    harness.eye.eyeZ = 5000;
     harness.director.hookMet(rayAtChest(5000, 0, 5000), 60, met);
     expect(met.index, "the medic's number past the cops'").toBe(people + FOOT_COP_COUNT + 1);
     const thrown = harness.thrown.length;
-    expect(harness.director.hookBody(met.index), "the pool slot the throw gave").toBe(thrown);
-    expect(harness.thrown[thrown]!.x, "from where he knelt").toBe(5000);
-    expect(harness.director["medics"]!["taken"][1], "taken off his knees").toBe(1);
+    expect(harness.director.hookBody(met.index), "his body's slot").toBeGreaterThanOrEqual(0);
+    expect(harness.thrown.length - thrown, "figures thrown").toBe(0);
+    expect(harness.director["bodies"]!.heldOf[BODY_KIND.medic]![1], "a body stands for him").toBe(1);
+    expect(harness.director["medics"]!["taken"][1], "still one of his crew").toBe(0);
   });
 
   it("when the fire takes a civilian, then a body is stood for her and the law is told to let her out of any arrest", () => {
@@ -928,36 +988,17 @@ describe("given the hook aimed at the drawn people of the open world", () => {
     expect(met.index).toBe(cop);
   });
 
-  it("when a cop the hook took is up again after his time, then the dummy thrown for him is the one taken away, and not before", () => {
+  it("when a cop thrown down by a car is up again after his time, then the dummy thrown for him is the one taken away, and not before", () => {
     const harness = hostWithBodies();
-    eyeNear(harness, 5000, 5000, 0);
-    const people = harness.crowd().poses.bodies;
-    const cops = harness.director["law"]!.copPoses;
-    cops.shown[2] = 1;
-    cops.x[2] = 5000;
-    cops.z[2] = 5000;
-    const slot = harness.director.hookBody(people + 2);
-    expect(slot, "a dummy for him").toBeGreaterThanOrEqual(0);
+    const { cop } = copInSight(harness);
+    const scene = harness.director["law"]!["scene"];
+    scene["downCop"](cop, felled(cop, scene.copPoses.x[cop]!, 0, scene.copPoses.z[cop]!, 0, 1, blankStrike()), harness.director["seconds"]);
+    const slot = harness.thrown.length;
+    harness.frame();
+    expect(harness.thrown.length, "a dummy for him").toBe(slot + 1);
     for (let frame = 0; frame < Math.round((COP_DOWN_SECONDS - 5) / FRAME); frame++) harness.frame();
     expect(harness.removed.length, "still down").toBe(0);
     for (let frame = 0; frame < Math.round(10 / FRAME); frame++) harness.frame();
-    expect(harness.removed.length, "dummies taken away").toBe(1);
-    expect(harness.removed[0]!.slot, "the dummy thrown for him").toBe(slot);
-    expect(harness.removed[0]!.spawn, "the spawn the throw gave the slot").toBe(harness.spawnOf(slot));
-  });
-
-  it("when a medic the hook took is back in his ambulance (it has left), then the dummy thrown for him goes", () => {
-    const harness = hostWithBodies();
-    const { poses } = harness.director["medics"]!;
-    poses.shown[0] = 1;
-    poses.x[0] = 5000;
-    poses.z[0] = 5000;
-    const people = harness.crowd().poses.bodies;
-    const slot = harness.director.hookBody(people + FOOT_COP_COUNT);
-    expect(slot, "a dummy for him").toBeGreaterThanOrEqual(0);
-    expect(harness.removed.length, "still there while the ambulance loads").toBe(0);
-    harness.frame();
-    harness.frame();
     expect(harness.removed.length, "dummies taken away").toBe(1);
     expect(harness.removed[0]!.slot, "the dummy thrown for him").toBe(slot);
   });

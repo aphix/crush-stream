@@ -41,8 +41,8 @@ export function shotsOfArms(arms: number): number {
 
 /** A cable nobody fired. */
 export const CABLE_NO_OWNER = 255;
-/** The state bits each kind may carry, by kind: a civilian posture, roped, pinned, thrown, pose; a player posture, roped, staggered, struck, holds; a cop and a medic posture, thrown, pose. */
-const STATE_MASK = [95, 175, 83, 83] as const;
+/** The state bits each kind may carry, by kind: a civilian, a cop and a medic posture, roped, pinned, thrown, pose; a player posture, roped, staggered, struck, holds. */
+const STATE_MASK = [95, 175, 95, 95] as const;
 /** What a cable end is: a car's point in its frame, a point of the world, or a person (this plus her kind). */
 export const CABLE_END = { car: 0, world: 1, person: 2 } as const;
 /** The most records a frame carries: 8 players + 4 foot cops + 4 medics and their like + 1 worker on repairs + 1 who fetches his chair + 8 people in the law's hands + 13 pool slots that are not this machine's walker (4 + 6 + 4 less 1) is 39, the most that exist at once; 40 is the next multiple of 8. */

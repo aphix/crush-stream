@@ -64,6 +64,13 @@ export class FakeBodyHost {
     if (body) body.out = false;
   }
 
+  /** Slots whose body was left lying as a thrown figure (`leave`). */
+  readonly left: number[] = [];
+  leave(slot: number): void {
+    this.left.push(slot);
+    this.bodies.get(slot)!.held = false;
+  }
+
   torso(slot: number, out: { x: number; z: number }): boolean {
     const body = this.bodies.get(slot);
     if (!body?.out) return false;

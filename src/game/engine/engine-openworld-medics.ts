@@ -22,7 +22,7 @@ export const MEDICS = { count: MEDICS_COUNT, beside: 0.7, collector: 2, officer:
 const LOOK_SEARCH = 1 << 14;
 
 type MedicArt = {
-  update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number): void;
+  update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number, held?: Uint8Array | null): void;
   dispose(): void;
 };
 
@@ -79,7 +79,7 @@ export class OpenWorldMedics {
   private sceneZ = 0;
   private sceneY = 0;
   private readonly art: MedicArt;
-  /** 1 for a medic the hook has taken at this scene. */
+  /** 1 for a medic the others have gone on without at this scene. */
   private readonly taken = new Uint8Array(MEDICS.count);
   /** A guest has the host's medics in a fresh frame of people (`OpenWorldShared.poseRows` writes them): `place` leaves them. */
   heard = false;
@@ -133,13 +133,13 @@ export class OpenWorldMedics {
     this.sceneY = y;
   }
 
-  /** The hook took medic `medic` off his knees: he is drawn no more while the ambulance loads (the hook holds a dummy in his place), and is back at the next one. */
+  /** The others go on without medic `medic`, whom a rope keeps from them: he has no place among them any more (his body is on the rope), and is back at the next scene. */
   take(medic: number): void {
     this.taken[medic] = 1;
     this.poses.shown[medic] = 0;
   }
 
-  /** Whether the hook has him off his knees at this scene. */
+  /** Whether the others have gone on without him at this scene. */
   isTaken(medic: number): boolean {
     return this.taken[medic] === 1;
   }
@@ -168,8 +168,9 @@ export class OpenWorldMedics {
     }
   }
 
-  frame(eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number): void {
-    this.art.update(this.poses, eyeX, eyeZ, sight, wallDt);
+  /** Draws them, but those a body stands for (`held`). */
+  frame(eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number, held: Uint8Array | null = null): void {
+    this.art.update(this.poses, eyeX, eyeZ, sight, wallDt, held);
   }
 
   dispose(): void {

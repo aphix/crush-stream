@@ -1,5 +1,5 @@
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
-import { blankStrike, CAR_REACH_SQUARED, fell, felled, FLYING_NOTES, flyingNear, noteFlying, RUN_DOWN, runDownBy, stood, thrownBy, type FigureStrike } from "../../scenes/figure-strike.ts";
+import { blankStrike, CAR_REACH_SQUARED, fell, felled, FLYING_NOTES, flyingNear, noteFlying, RUN_DOWN, runDownBy, thrownBy, type FigureStrike } from "../../scenes/figure-strike.ts";
 import type { DeformableCar } from "../../vehicle/car.ts";
 import { LOOSE_BODIES } from "../../vehicle/part-state.ts";
 import { activeGround } from "../../world/ground.ts";
@@ -378,13 +378,35 @@ export class CrimeScene {
     this.downCop(cop, felled(cop, poses.x[cop]!, this.copGround(cop), poses.z[cop]!, dirX, dirZ, blankStrike()), seconds);
   }
 
-  /** The hook takes shown foot cop `cop`: he is downed where he stands, thrown with no speed (he drops at his spot, for a rope to tie to) like any cop put down, so the law knows (his case loses him: a suspect he held is let go and the chase goes on without him) and every peer hears the knock; and the player has fought the law, as a punch on a cop is. False without authority or when he is not shown. */
+  /** The hook takes shown foot cop `cop`, who keeps his feet: whoever is in his hands walks free, and the player has fought the law, as a punch on a cop is. False without authority or when he is not shown. */
   hookCop(cop: number, seconds: number, actor = this.ports.self()): boolean {
-    const poses = this.copPoses;
-    if (!this.authority || poses.shown[cop] === 0) return false;
-    this.downCop(cop, stood(-1, cop, poses.x[cop]!, this.copGround(cop), poses.z[cop]!, detSin(poses.yaw[cop]!), detCos(poses.yaw[cop]!), blankStrike()), seconds);
+    if (!this.authority || this.copPoses.shown[cop] === 0) return false;
+    this.tearAway(cop, seconds);
     this.law.players[actor]?.fightKnown(seconds, WHY.cop);
     return true;
+  }
+
+  /** Cop `cop` loses whoever is in his hands, and every peer hears it: a resident by her own word (`EVENT_KIND.spared`), a player by the cop's going down there. */
+  private tearAway(cop: number, seconds: number): void {
+    const freed = this.law.tearAway(cop);
+    if (freed === -1) return;
+    if (freed >= 0 && freed < this.sparedAt.length) {
+      this.ports.spared(freed, seconds);
+      return;
+    }
+    this.copDownAt[cop] = seconds;
+    this.ports.copDown(cop, seconds);
+  }
+
+  /** Host: where the body of foot cop `cop` is, whom the hook has taken (`FootLaw.keepAt`); one that falls lets go of whoever he holds. */
+  keepAt(cop: number, x: number, feet: number, z: number, stands: boolean, roped: boolean): void {
+    if (!stands && this.law.cops.lies[cop] === 0) this.tearAway(cop, this.law.seconds);
+    this.law.keepAt(cop, x, feet, z, stands, roped);
+  }
+
+  /** Host: foot cop `cop` has no body of his own (any more). */
+  keepNowhere(cop: number): void {
+    this.law.keepNowhere(cop);
   }
 
   /** A heard knock whose time this peer's clock has reached: the cop goes down, thrown by the car nearest him when it is fresh (as a heard civilian's knock is). */
