@@ -7,7 +7,8 @@ import { DECISION_HZ, MAX_PATH_NODES, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { LOOK } from "./civilian-crowd-constants.ts";
 import { buildFixtureMap } from "./civilian-graph.test-util.ts";
-import { legPositionAt, LegPose } from "./civilian-leg.ts";
+import { legPositionAt } from "./civilian-leg.test-util.ts";
+import { LegPose } from "./civilian-leg.ts";
 import { drawnAgeOf } from "./civilian-state.ts";
 import { SIZE_OF_SPECIES, sizeOf } from "./crowd-poses.ts";
 import { newCrowd } from "./civilian-crowd.test-util.ts";

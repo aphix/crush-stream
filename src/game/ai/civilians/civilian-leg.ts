@@ -384,13 +384,7 @@ export function hasLeftStreet(state: CityState, resident: number, seconds: numbe
   return !isToCome;
 }
 
-/** `legPose` for a walker the crowd shows: also false while the resident is dead or off the street run down (a knock hides them from its second on, before any answer says so). */
-export function legPositionAt(state: CityState, resident: number, seconds: number, out: LegPose): boolean {
-  out.clock = seconds;
-  return legPositionAtClock(state, resident, out);
-}
-
-/** `legPositionAt` at the crowd second in `out.clock`, for who asks it of everybody in every frame (`legPoseAtClock`). */
+/** `legPoseAtClock` for a walker the crowd shows: also false while the resident is dead or off the street run down (a knock hides them from its second on, before any answer says so). */
 export function legPositionAtClock(state: CityState, resident: number, out: LegPose): boolean {
   if (state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] === 0) return false;
   const tick = out.clock * DECISION_HZ;

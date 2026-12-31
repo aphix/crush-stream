@@ -99,7 +99,7 @@ per frame on a client:
 
 1. every decision tick passed is advanced through the brain (on the host, `CrimeDesk.collect` hands the crimes now due to the log as
    `crime` events);
-2. each resident on a leg is placed by `legPositionAt` at the crowd time (a pure function of the rows and the time: any frame rate,
+2. each resident on a leg is placed by `legPositionAtClock` at the crowd time (a pure function of the rows and the time: any frame rate,
    no integration, no allocation); the stride phase is the metres walked, so it needs no state. A resident in a car on a leg by car
    is not shown (the traffic draws it); one the society places (`readActivity`: seated, at a counter, fighting) is shown where it says;
 3. the shown are kept a body apart and their bumps found (below);
