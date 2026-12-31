@@ -3,6 +3,7 @@ import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS } from "../ai/civilians
 import { STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import type { RagdollSystem } from "../present/engine-ragdoll.ts";
+import { Pace } from "./onfoot-figure.ts";
 import type { FigurePose } from "./openworld-players.ts";
 
 /** He has stood this long (s) with nothing asked of him before he stands easy. Tuned by feel. */
@@ -27,6 +28,7 @@ const _torso = new THREE.Vector3();
 export class OnFootRest {
   readonly pose: FigurePose = { x: 0, z: 0, yaw: 0, stride: 0, speed: 0, feetY: 0, surfaceY: 0, activity: ACTIVITY.none, clock: 0, left: ACTIVITY_OPEN_ENDED, held: 0, use: 0, look: 0 };
   drawn = false;
+  private readonly pace = new Pace();
   private stoodFor = 0;
   private at = 0;
   private isLeaving = false;
@@ -42,7 +44,8 @@ export class OnFootRest {
     if (!this.drawn) this.begin(ragdolls);
     const { pose } = this;
     const moved = hypot2(_torso.x - pose.x, _torso.z - pose.z);
-    pose.speed = isIdle || dt === 0 ? 0 : moved / dt;
+    if (isIdle) this.pace.stand();
+    pose.speed = isIdle ? 0 : this.pace.after(moved, dt);
     if (!isIdle) pose.stride += moved * STRIDE_RADIANS_PER_METRE;
     this.standAt(ragdolls);
     pose.clock += dt;
