@@ -19,11 +19,11 @@ import { type Edge, WILL } from "./suspect-will.ts";
 /** Nodes of the line city, 10 m apart from x = 0 to x = 120 on z = 0. */
 export const LINE_NODES = 13;
 export const NODE_SPACING = 10;
-export const WEST_HIDE = 0;
+const WEST_HIDE = 0;
 export const EAST_HIDE = LINE_NODES - 1;
 /** The street between these two corners (x = 60 to 70) is a zebra crossing. */
-export const CROSSING_WEST_NODE = 6;
-export const CROSSING_EAST_NODE = 7;
+const CROSSING_WEST_NODE = 6;
+const CROSSING_EAST_NODE = 7;
 /** The corner a fixture's police station (when it has one) has its door at, past the east end at `STATION_X`: an arrest at x = 60 is far enough from it for a ride, one at x = 90 is not. */
 const STATION_NODE = LINE_NODES;
 export const STATION_X = 200;
@@ -66,7 +66,7 @@ export function lineCity(withStation = false): OpenWorldMap {
 }
 
 /** The society's rows as the law reads them, set by the row and cleared by the bust the way the brain clears them. */
-export class FixtureOffences {
+class FixtureOffences {
   readonly residentCount = RESIDENTS;
   readonly wantedUntil = new Int32Array(RESIDENTS);
   readonly fightAt = new Int32Array(RESIDENTS).fill(NEVER_TICK);
@@ -224,13 +224,13 @@ export type Bust = { resident: number; seconds: number };
 export type Ride = { resident: number; car: number; seconds: number };
 
 /** The host's word about a player on foot: which actor, which cop, at which crowd second. */
-export type PlayerEvent = { actor: number; cop: number; seconds: number };
+type PlayerEvent = { actor: number; cop: number; seconds: number };
 
 /** The host's car for `actor` put near (x, z) facing `yaw`. */
-export type CarPlacing = { actor: number; x: number; z: number; yaw: number };
+type CarPlacing = { actor: number; x: number; z: number; yaw: number };
 
 /** Signals that show every crossing one way: `against` true, a walker on any crossing crosses against them. */
-export class FixtureSignals {
+class FixtureSignals {
   against = false;
 
   againstSignal(): boolean {
@@ -468,6 +468,13 @@ export function bustedResidents(harnessed: Harness): string {
 export function runUntil(harnessed: Harness, seconds: number, done: () => boolean): void {
   const steps = Math.round(seconds * CRIME_HZ);
   for (let step = 0; step < steps && !done(); step++) runFor(harnessed, STEP_SECONDS);
+}
+
+/** The player on foot shoves somebody where he stands: a cop who sees it goes after him. */
+export function playerShoves(harnessed: Harness): void {
+  // The scene learns on its first step whether it is the host's.
+  runFor(harnessed, STEP_SECONDS);
+  harnessed.scene.playerShoved(harnessed.now);
 }
 
 /** Where a foot walker stands, for a row to read. */
