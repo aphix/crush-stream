@@ -33,15 +33,18 @@ function street() {
 const MINUTE = TICKS_PER_GAME_MINUTE;
 
 describe("given the party's speaker", () => {
-  it("when the clock is before, in and after the party, then it plays in it alone, from where the speaker stands", () => {
+  it("when the clock is before, in and after the party, then it plays in it alone, from where the speaker stands, and not once that is knocked over", () => {
     const parties = new PartyCalendar(CITY);
     const { from, until } = parties.ofWeek(21 * 24 * TICKS_PER_GAME_HOUR)!;
     const lots = layOutLots();
-    const music = partyMusic(lots);
+    let stands = true;
+    const music = partyMusic(lots, () => stands);
     const at = (tick: number): boolean => music.plays({ parties }, tick / DECISION_HZ);
     expect([at(from - 2), at(from), at(until - 2), at(until)].join()).toBe("false,true,true,false");
     expect(music.place, "no other place's songs").toBe(lots.places.length - 1);
     expect(partyThings().some(({ prefab, x, z }) => prefab === PREFAB.partySpeaker && x === music.x && z === music.z), "from the speaker").toBe(true);
+    stands = false;
+    expect(at(from), "with the speaker down").toBe(false);
   });
 });
 

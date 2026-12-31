@@ -46,7 +46,7 @@ const MORNING_HOURS = [5, 9] as const;
 const UNSTEADY = 0.15;
 
 /** Purposes that leave nobody a moment for it, or have something else in their hands. */
-const KEEPS_STILL: ReadonlySet<number> = new Set([PURPOSE.flee, PURPOSE.race, PURPOSE.funeral, PURPOSE.service, PURPOSE.school, PURPOSE.walkDog, PURPOSE.sweep, PURPOSE.fight, PURPOSE.partFight, PURPOSE.lookOn, PURPOSE.shoplift, PURPOSE.mug, PURPOSE.breakIn, PURPOSE.callAmbulance, PURPOSE.report]);
+const KEEPS_STILL: ReadonlySet<number> = new Set([PURPOSE.blockParty, PURPOSE.flee, PURPOSE.race, PURPOSE.funeral, PURPOSE.service, PURPOSE.school, PURPOSE.walkDog, PURPOSE.sweep, PURPOSE.fight, PURPOSE.partFight, PURPOSE.lookOn, PURPOSE.shoplift, PURPOSE.mug, PURPOSE.breakIn, PURPOSE.callAmbulance, PURPOSE.report]);
 
 const weights = new Float64Array(PASTIMES.length);
 const needs = new Float32Array(NEED_COUNT);

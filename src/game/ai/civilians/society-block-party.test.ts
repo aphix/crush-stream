@@ -80,8 +80,9 @@ describe("given a city of a hundred and fifty on the day of the block party", ()
     expect(rows.every((row) => row.every((held, at) => !eats.has(held) || !row.slice(0, at).some((before) => drinks.has(before)))), "nobody eats after her drink").toBe(true);
   });
 
-  it("when the evening goes on, then the guests by the speaker dance with empty hands once they have eaten, and nobody else does", () => {
-    const { state, party, guests, goTo } = beforeParty(150);
+  // In the second city some of the dancers have nobody with them, and would take out a phone anywhere else.
+  it.each([SEED, 2])("when the evening goes on in city %i, then the guests by the speaker dance with empty hands once they have eaten, and nobody else does", (seed) => {
+    const { state, party, guests, goTo } = beforeParty(150, seed);
     const place = state.map.places.length - 1;
     const out = new ActivityReading();
     let danced = 0;

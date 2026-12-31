@@ -63,14 +63,15 @@ export class StreetParty {
   }
 }
 
-/** Whether the party's speaker plays at the city's second `clock`. */
+/** Whether the party goes on at the city's second `clock`. */
 function isPartyMusicOn({ parties }: { parties: PartyCalendar }, clock: number): boolean {
   const tick = tickAt(clock);
   const party = parties.ofWeek(tick);
   return party !== null && isPartyOn(party, tick);
 }
 
-/** What the party's speaker plays, as the city's music has it. */
-export function partyMusic({ places }: Pick<OpenWorldMap, "places">): { place: number; name: string; x: number; z: number; reach: number; plays: typeof isPartyMusicOn } {
-  return { place: places.findIndex(({ name }) => name === PLACE_NAMES.party), name: PLACE_NAMES.party, ...partySpeaker(), plays: isPartyMusicOn };
+/** What the party's speaker plays, as the city's music has it, for as long as it stands (`stands`: whether one does at (x, z)). */
+export function partyMusic({ places }: Pick<OpenWorldMap, "places">, stands: (x: number, z: number) => boolean): { place: number; name: string; x: number; z: number; reach: number; plays: typeof isPartyMusicOn } {
+  const speaker = partySpeaker();
+  return { place: places.findIndex(({ name }) => name === PLACE_NAMES.party), name: PLACE_NAMES.party, ...speaker, plays: (city, clock) => isPartyMusicOn(city, clock) && stands(speaker.x, speaker.z) };
 }
