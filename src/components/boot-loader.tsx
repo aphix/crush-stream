@@ -1,12 +1,12 @@
 /**
- * Full-viewport loading cover, server-rendered in the first HTML with its CSS inlined so it paints before the
+ * Full-viewport loading cover (a scene or a renderer that loads in play gets a copy of it), server-rendered in the first HTML with its CSS inlined so it paints before the
  * app stylesheet or any JS arrives (no flash of unstyled markup). Only transform/opacity animate.
  * `BootCover` runs its bar and its line and fades it out once the game's picture stands and runs evenly (or on a boot error,
  * or when the start has stalled). The CSS `boot-timeout` animation is the backstop for a JS bundle that never loads: it hides
  * the cover after 45 s.
  */
 import { FIRST_LINE } from "@/lib/boot-lines";
-import { BOOT_FILL, BOOT_LINE, BOOT_LOADER_ID as ID } from "@/lib/boot-loader";
+import { BOOT_FILL, BOOT_LINE, BOOT_LOADER_ID as ID, LATE_MS } from "@/lib/boot-loader";
 
 const TITLE = "Crush Stream";
 
@@ -16,6 +16,7 @@ html{background:#09090b}
 background:radial-gradient(ellipse at 50% 55%,#1c1210 0,#09090b 65%);color:#fafafa;
 transition:opacity .45s ease-out;animation:boot-timeout .4s linear 45s forwards}
 #${ID}.boot-live{animation:none}
+#${ID}.boot-late{pointer-events:none;animation:boot-late .25s linear ${LATE_MS}ms both}
 #${ID}.boot-done{opacity:0;pointer-events:none}
 #${ID} .bl-lines{position:absolute;inset:0 -200px;opacity:.6;will-change:transform;
 background:repeating-linear-gradient(90deg,transparent 0 120px,rgba(255,120,60,.18) 120px 123px,transparent 123px 170px,rgba(255,255,255,.1) 170px 171px,transparent 171px 200px);
@@ -36,6 +37,7 @@ letter-spacing:.02em;text-transform:uppercase;will-change:transform;animation:bl
 88%{transform:scale(.98,1.01) skewX(-8deg)}}
 @keyframes bl-tear-a{0%{transform:translateX(0)}50%{transform:translateX(-.06em)}100%{transform:translateX(.04em)}}
 @keyframes bl-tear-b{0%{transform:translateX(0)}50%{transform:translateX(.07em)}100%{transform:translateX(-.03em)}}
+@keyframes boot-late{from{opacity:0}to{opacity:1}}
 @keyframes boot-timeout{to{opacity:0;visibility:hidden}}
 @media (prefers-reduced-motion:reduce){
 #${ID} .bl-lines,#${ID} .bl-title,#${ID} .bl-title::before,#${ID} .bl-title::after{animation:none}
