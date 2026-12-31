@@ -178,6 +178,18 @@ describe("given a monster truck coming square at a parked sedan's flank", () => 
     });
   }
 
+  it("when it comes at 3 to 20 m/s and keeps its foot down all the way, the sedan 0.6 m to either side or none, then at least half of the 42 runs are back on their wheels after 4 s, not on their roof or side", () => {
+    let standing = 0;
+    for (const speed of [3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 20]) {
+      for (const aside of [-0.6, 0, 0.6]) {
+        const run = crossing(speed, aside, STEPS[1]);
+        while (run.at < OVER_S) frameOf(run, GAS);
+        if (run.truck.group.matrixWorld.elements[5]! > 0.7) standing++;
+      }
+    }
+    expect(standing, "runs that end on the wheels, of 42").toBeGreaterThanOrEqual(21);
+  });
+
   const letGo = [
     { it: "its driver is thrown out", speed: 5, aside: 0.6, after: 0.9, pedals: COAST },
     { it: "its driver lifts off", speed: 11, aside: -0.2, after: 0.9, pedals: idleDrive() },

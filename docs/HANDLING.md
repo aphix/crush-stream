@@ -180,8 +180,11 @@ monster quickest, truck slowest off the line). Time to top is the law's.
   a wall rides on its lower tyre (`axleGround`, `AXLE_STEP` 0.1 m).
 
 **A tyre pushes whatever it presses**, by one law: its tread's friction moves the thing one way and the car the other, and what a thing takes the road
-does not get. A face or a torn part takes at most `MU_TYRE` × the load; a car's top takes what the road would have, the arcade launch pull and all. A wheel on the world's ground alone takes none of these paths.
+does not get. A face or a torn part takes at most `MU_TYRE` × the load; a car's top takes what the road would have, the arcade launch pull and all. A car on the world's ground alone, on both axles and both sides, takes none of these paths.
 
+- **On one axle or one side** (`wheel-push.ts` `tipByDrive`): the drive and the brake act where the standing tyres touch, so they also turn the car about its
+  middle: the gas lifts the nose, the brake drops it, by at most `MU_TYRE` × the load on those tyres. The gas acts at the driven axle, the handbrake at the
+  rear one. On both axles and both sides, and with the foot off, the drive acts at the middle: nothing pitches a car that stands (`wheel-tip.test.ts`).
 - **On another car's top** (`wheel-push.ts`): `applyDrive` works against that car's own motion, and that car (a wreck as one body) takes the opposite
   of the drive's change by the load on each wheel. All four tyres on a car leave the road nothing.
 - **Against a steep face** (`wheel-face.ts`: a slab, a wall, another car's side): a driven tread pulls its car up the face, out of the engine's own pull

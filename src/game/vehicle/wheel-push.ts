@@ -3,8 +3,8 @@ import type { DeformableCar } from "./car.ts";
 import { G, invInertia, rideAsOneBody, TYRE_SAG, WHEELS } from "./car-air-body.ts";
 import { centreInto, inverseInto } from "./car-cage-rig.ts";
 import { droop, SPRINGS } from "./car-suspension.ts";
-import { carClass } from "./vehicle-classes.ts";
-import { C_H, C_OWNER, C_PX, C_PY, C_PZ, HIT_SIZE } from "../world/surfaces.ts";
+import { carClass, type VehicleClassId } from "./vehicle-classes.ts";
+import { C_H, C_OWNER, C_PX, C_PY, C_PZ, HIT_SIZE, MU_TYRE } from "../world/surfaces.ts";
 
 /** `CARRIED`'s layout. Read by the drive: the plan velocity of what the wheels stand on, and the share of a relative speed the drive may take off in one slice. */
 export const CARRIED_X = 0;
@@ -35,6 +35,12 @@ const _dir = new THREE.Vector3();
 const _at = new THREE.Vector3();
 const _inverse = new THREE.Quaternion();
 
+/** One wheel's spring rate per unit mass of the car. */
+function springRate(cls: VehicleClassId): number {
+  const omega = 2 * Math.PI * SPRINGS[cls].hz;
+  return (omega * omega) / WHEELS;
+}
+
 /** The push (per unit mass of the car) of wheel `i`'s spring as `springPushes` has it at rest: a tyre that only touches carries nothing. */
 function wheelLoad(car: DeformableCar, i: number, travel: number, stiffness: number): number {
   const rise = car.wheelHit[i * HIT_SIZE + C_H]!;
@@ -45,8 +51,7 @@ function wheelLoad(car: DeformableCar, i: number, travel: number, stiffness: num
 function shareLoads(car: DeformableCar, driven: number): void {
   const cls = carClass(car);
   const travel = droop(cls);
-  const omega = 2 * Math.PI * SPRINGS[cls].hz;
-  const stiffness = (omega * omega) / WHEELS;
+  const stiffness = springRate(cls);
   let sum = 0;
   let standing = 0;
   for (let i = 0; i < WHEELS; i++) {
@@ -91,7 +96,10 @@ function yieldAlong(under: DeformableCar, dir: THREE.Vector3): number {
  */
 export function readCarriers(car: DeformableCar, driven: number): boolean {
   const cars = car.surfaces?.cars;
-  if (cars === undefined) return false;
+  if (cars === undefined) {
+    carriers.fill(null);
+    return false;
+  }
   let carried = 0;
   for (let i = 0; i < WHEELS; i++) {
     const own = ((car.wheelsDown >> i) & 1) === 0 ? -1 : car.wheelHit[i * HIT_SIZE + C_OWNER]!;
@@ -132,6 +140,51 @@ function pushAtArm(under: DeformableCar, x: number, z: number): void {
   under.velocity.add(_dir);
   under.angular.add(_spin);
   if (under.deform.massActive) rideAsOneBody(under, _dir, _spin);
+}
+
+/** The front and the rear axle, the left and the right side, as `wheelsDown` masks. */
+const HALVES = [3, 12, 5, 10] as const;
+
+/** Whether `car` stands on one axle, one side or one wheel: nothing on the other half answers what the drive does there. */
+function standsOnHalf(car: DeformableCar): boolean {
+  const down = car.wheelsDown & 15;
+  if (down === 0) return false;
+  for (let half = 0; half < HALVES.length; half++) if ((down & HALVES[half]!) === 0) return true;
+  return false;
+}
+
+/**
+ * A car that stands on one axle or one side is driven and braked where those tyres touch: `gain` (m/s, this slice's change of its speed along its nose) also turns it about its centre,
+ * nose up under the gas, down under the brake. `axles`: those that make the push (1 the front one, 2 the rear one). Their tyres give at most their friction at the load on them; what the arcade
+ * drive has beyond that stays at the centre, and so does the whole of it for a car on both axles and both sides. The heading is the steering's.
+ */
+export function tipByDrive(car: DeformableCar, gain: number, axles: number, dt: number): void {
+  if (gain === 0 || axles === 0 || !standsOnHalf(car)) return;
+  const hit = car.wheelHit;
+  const cls = carClass(car);
+  const travel = droop(cls);
+  const stiffness = springRate(cls);
+  const at = centreInto(car, _centre).applyQuaternion(car.group.quaternion).add(car.group.position);
+  let load = 0;
+  _arm.set(0, 0, 0);
+  for (let i = 0; i < WHEELS; i++) {
+    if (((car.wheelsDown >> i) & 1) === 0 || (axles & (i < 2 ? 1 : 2)) === 0) continue;
+    const o = i * HIT_SIZE;
+    const bears = wheelLoad(car, i, travel, stiffness);
+    _arm.x += bears * (hit[o + C_PX]! - at.x);
+    _arm.y += bears * (hit[o + C_PY]! + hit[o + C_H]! - at.y);
+    _arm.z += bears * (hit[o + C_PZ]! - at.z);
+    load += bears;
+  }
+  if (load === 0) return;
+  _arm.divideScalar(load);
+  const most = MU_TYRE * load * dt;
+  _dir.copy(car.fwdFlat).multiplyScalar(Math.max(-most, Math.min(most, gain)));
+  inverseInto(car, _inertia);
+  spinOf(car, _dir);
+  _spin.y = 0;
+  car.angular.add(_spin);
+  if (car.deform.massActive) rideAsOneBody(car, _dir.set(0, 0, 0), _spin);
 }
 
 /** Every car under a wheel of `car` (as `readCarriers` last read them) takes the opposite of what the drive gave `car` (`CARRIED`), by the wheel's share of the load. */

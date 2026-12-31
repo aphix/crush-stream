@@ -10,7 +10,7 @@ import { LOSS_SIZE, wheelLoss } from "./wheel-loss.ts";
 import { detSin, detCos, detAtan2 } from "../kernel/physics-core.js";
 import { GRIP_YAW_CAP, SLIDE_SPEED, FLIPPED_UP_Y } from "./constants.ts";
 import { standingBite } from "./wheel-bite.ts";
-import { CARRIED, CARRIED_ENGINE, CARRIED_LAT_X, CARRIED_LAT_Z, CARRIED_LON_X, CARRIED_LON_Z, CARRIED_STOP, CARRIED_X, CARRIED_Z, pushCarriers, readCarriers } from "./wheel-push.ts";
+import { CARRIED, CARRIED_ENGINE, CARRIED_LAT_X, CARRIED_LAT_Z, CARRIED_LON_X, CARRIED_LON_Z, CARRIED_STOP, CARRIED_X, CARRIED_Z, pushCarriers, readCarriers, tipByDrive } from "./wheel-push.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { layOnGround } from "./car-air-points.ts";
 import { restHold } from "./car-rest.ts";
@@ -455,6 +455,7 @@ export function applyDrive(car: DeformableCar, input: DriveInput, dt: number, to
   }
   let nvx = tyreShare * (fx * lon + fz * latOut) + (1 - tyreShare) * vx;
   let nvz = tyreShare * (fz * lon - fx * latOut) + (1 - tyreShare) * vz;
+  let gain = tyreShare * (speed - along);
   if (carried) {
     const stop = CARRIED[CARRIED_STOP]!;
     const mostLon = Math.abs(want - along) * stop;
@@ -467,6 +468,7 @@ export function applyDrive(car: DeformableCar, input: DriveInput, dt: number, to
     CARRIED[CARRIED_LAT_Z] = -fx * gainLat;
     CARRIED[CARRIED_ENGINE] = gainLon * want > 0 ? 1 : 0;
     pushCarriers(car);
+    gain = gainLon;
     nvx = car.velocity.x + fx * gainLon + fz * gainLat;
     nvz = car.velocity.z + fz * gainLon - fx * gainLat;
   }
@@ -476,6 +478,9 @@ export function applyDrive(car: DeformableCar, input: DriveInput, dt: number, to
   d.lock = lock;
   d.slide = Math.max(drift, Math.min(1, (3 * Math.abs(lat)) / Math.max(1, Math.abs(lon) + Math.abs(lat))));
 
+  // The axles that make it: the driven ones under the gas, both on the brake, the rear one on the handbrake. With the foot off, what slows the car is the arcade's (`DRIVE.coast`), no tyre's.
+  const pedalled = brake > 0 ? 3 : ebrake > 0 ? 2 : 0;
+  const axles = gain * want > 0 ? driven : pedalled;
   if (!car.deform.massActive) {
     car.yaw += dyaw;
     // Keep integrate's ground tilt: levelling here flattened a car on every slice above the ground (crest, lip, bank edge).
@@ -485,6 +490,7 @@ export function applyDrive(car: DeformableCar, input: DriveInput, dt: number, to
     car.velocity.set(nvx, car.velocity.y, nvz);
     car.speed = hypot2(nvx, nvz);
     car.angular.y = yawRate;
+    tipByDrive(car, gain, axles, dt);
     return;
   }
 
@@ -516,6 +522,7 @@ export function applyDrive(car: DeformableCar, input: DriveInput, dt: number, to
     g.quaternion.premultiply(_yaw.set(0, detSin(dyaw / 2), 0, detCos(dyaw / 2)));
   }
   car.deform.driveTurn(yawRate);
+  tipByDrive(car, gain, axles, dt);
   car.velocity.x = nvx;
   car.velocity.z = nvz;
   car.speed = car.velocity.length();
