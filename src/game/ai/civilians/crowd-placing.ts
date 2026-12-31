@@ -15,7 +15,7 @@ import type { CrowdSeparation } from "./civilian-separation.ts";
 import { drawnAgeOf, type CityState } from "./civilian-state.ts";
 import { ActivityReading, type readActivity } from "./society-activity.ts";
 import type { CrowdPoses } from "./crowd-poses.ts";
-import { HOUSE_CLOTHES, OUTING_WEAR, outingWear } from "./winter-wear.ts";
+import { HOUSE_CLOTHES, OUTING_WEAR, outingWear, marksOfWorn, WORN_IN_VIEW, wornOf } from "./winter-wear.ts";
 
 /** Where the driver's door of resident `resident`'s car stands (the spot and facing of a person at it, her feet's height there, her seat top's and her soles' on the cabin floor), filled for activity `code` (`ACTIVITY.carIn` or `carOut`); false when she has no car to be at. */
 export type DriverDoors = (resident: number, code: number, out: DoorSpot) => boolean;
@@ -37,6 +37,8 @@ export class CrowdPlacing {
   /** The tick each resident's marks were last read at: they are asked for once a tick, not every frame. */
   private readonly marksTick: Int32Array;
   private dressedTick = -1;
+  /** In a city just joined, until its people are first dressed here: who may be in view on the host's machine (`CityState.worn`). */
+  private inView: Uint8Array | null = null;
   private dressedWeather = 0;
   private readonly door: DoorSpot = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
   private readonly pose = new LegPose();
@@ -161,15 +163,29 @@ export class CrowdPlacing {
     return this.dressedTick < 0 || Math.abs(tick - this.dressedTick) > DECISION_HZ || state.weather !== this.dressedWeather;
   }
 
+  /** For who joins now: what everybody has on, and who may be in view. */
+  noteWorn(state: CityState, poses: CrowdPoses): void {
+    for (let resident = 0; resident < state.capacity; resident++) state.worn[resident] = wornOf(poses.marks[resident]!, mayBeInView(state, resident, poses, state.nextTick));
+  }
+
+  /** Everybody has on what the host said, in a city that was just joined. */
+  wearAsHost(state: CityState, poses: CrowdPoses): void {
+    for (let resident = 0; resident < state.capacity; resident++) poses.marks[resident] = marksOfWorn(state.worn[resident]!);
+    this.inView = state.worn.map((worn) => worn & WORN_IN_VIEW);
+  }
+
   /** Whoever may be in view keeps on what she has, unless somebody moved the clock or picked the weather. */
   private dressToGoOut(state: CityState, poses: CrowdPoses, tick: number, isAnew: boolean): void {
     const { marks } = poses;
     this.dressedTick = tick;
     this.dressedWeather = state.weather;
+    const { inView } = this;
+    this.inView = null;
     for (let resident = 0; resident < state.capacity; resident++) {
       const base = resident * RESIDENT_INT_STRIDE;
       if (state.ints[base + RESIDENT_INT.alive] === 0 || state.ints[base + RESIDENT_INT.species] !== SPECIES.person) continue;
-      if (!isAnew && mayBeInView(state, resident, poses, tick)) continue;
+      // Nobody is drawn here yet in a city just joined: who is in view the host has said.
+      if (inView !== null ? inView[resident] !== 0 : !isAnew && mayBeInView(state, resident, poses, tick)) continue;
       marks[resident] = (marks[resident]! & ~OUTING_WEAR) | outingWear(state, resident, tick);
     }
   }
@@ -232,6 +248,7 @@ export class CrowdPlacing {
     activityClock[resident] = reading.sinceSeconds;
     activityLeft[resident] = reading.leftSeconds;
     partner[resident] = reading.partner;
+    poses.ball[resident] = reading.ball;
     if (!atCar) {
       feetY[resident] = reading.feetY;
       surfaceY[resident] = reading.surfaceY;

@@ -42,6 +42,26 @@ describe("given the real engine booted on #scene=survival&track=national-mall", 
     expect(hud.survival, "a run, not a parked field").not.toBe(null);
   });
 
+  it("when he drives the Mall against the way it is laid out, then the HUD's place and the turns ahead are those of the way he drives, and stay so while he stands", () => {
+    const race = engine["race"];
+    const id = engine["seat"].carIndex;
+    const car = engine["live"]()[id]!;
+    const { path } = race["track"]!;
+    const k = Math.floor(path.count / 3);
+    const drive = (speed: number) => {
+      car.group.position.set(path.x[k]!, car.group.position.y, path.z[k]!);
+      car.velocity.set(path.tx[k]! * speed, 0, path.tz[k]! * speed);
+      race["seg"][id] = -1; // Found anew: he was set down far from where he was.
+      return race.hud();
+    };
+    const back = drive(-20);
+    expect((back.view!.along! * path.count) / path.length, "his place, in samples").toBeCloseTo(k, 0);
+    expect(back.view!.isBack, "against it").toBe(true);
+    expect(back.bends.length, "the Mall's turns").toBe(6);
+    expect(drive(0).view!.isBack, "he stands").toBe(true);
+    expect(drive(20).view!.isBack, "with it").toBe(false);
+  });
+
   it("when the scene bar's Survival is pressed from the fleet, then Survival's menu is up on the picked course with no run started, a pick moves the course behind it, and Start survival runs the picked course", () => {
     engine.toggleSurvival(); // in Survival: back to the fleet
     expect(engine["race"].active).toBe(false);

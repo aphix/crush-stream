@@ -61,11 +61,11 @@ function partsOf(state: CityState, buffer: ArrayBuffer): Numbers[] | string {
   for (let part = 0; part <= PARTS.length; part++) {
     const form = PARTS[part]?.field.form ?? DOUBLES;
     const length = head[IDENTITY + part]!;
-    if (length < 0 || from + length * form.bytes > buffer.byteLength) return `part ${part} of ${length} numbers does not fit`;
+    if (length < 0 || from + length * form.bytes > buffer.byteLength) return `${OLDER_CITY} (part ${part} of ${length} numbers does not fit)`;
     parts.push(form.view(buffer, from, length));
     from += aligned(length * form.bytes);
   }
-  return from === buffer.byteLength ? parts : `${buffer.byteLength} bytes for ${from}`;
+  return from === buffer.byteLength ? parts : `${OLDER_CITY} (${buffer.byteLength} bytes for ${from})`;
 }
 
 function logFault(log: Numbers): string | null {

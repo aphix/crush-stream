@@ -16,6 +16,8 @@ type EnginePage<E extends BuiltEngine> = {
   runs(engine: E, build: RendererAsked): void;
   /** The canvas shows the game as it will be played, and runs evenly. */
   draws(): void;
+  /** Whether nothing of the start has moved for so long that it counts as failed. */
+  isStalled(): boolean;
   /** Another build takes this one's place. */
   rebuild(next: RendererBuild): void;
   /** Why the renderer the player asked for in the page cannot be had. */
@@ -36,7 +38,7 @@ export function buildEngine<E extends BuiltEngine>(asked: Promise<RendererAsked>
     const build = await asked;
     if (cancelled) return;
     const onWebGpu = build.asked === RENDERER.webgpu && build.refused === null;
-    if (onWebGpu) unmark = markWebGpuStart();
+    if (onWebGpu) unmark = markWebGpuStart(page.isStalled);
     page.starts();
     try {
       const opened = await page.open(build, () => !cancelled);

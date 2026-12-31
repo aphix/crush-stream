@@ -63,6 +63,7 @@ import type { FleetRamps } from "../scenes/fleet-ramps.ts";
 import { RIG_BALL_FIRST, RIG_BALLS, RigSolids } from "../scenes/rig-solids.ts";
 import type { Corkscrew } from "../scenes/corkscrew.ts";
 import { TraceRecorder, type TraceClock, type TraceSetup } from "./engine-trace.ts";
+import { FastTime, WATCHES_ABOVE } from "./fast-time.ts";
 import { DerbyMatch } from "../match/derby.ts";
 import { LampBatch, LampLights } from "../vehicle/lamp-lights.ts";
 import { PartBatch } from "../vehicle/part-batch.ts";
@@ -341,6 +342,13 @@ export abstract class EngineCore {
   /** Set by `advance` on its silent frames: the frame steps everything but the post-chain draw. */
   protected skipDraw = false;
   protected readonly clock = phaseClock();
+  /** The HUD's time setting, null for automatic; `clock.userTimeScale` is what it comes to where he is (`EngineInput.applyTime`). */
+  protected timeSetting: number | null = null;
+  /** How many times normal the open world runs, by whole beats (`FastTime`): 1 for everything the clock's scale does. */
+  protected speed = 1;
+  protected readonly fast = new FastTime();
+  /** The wall seconds of a fast frame, for the eye and the ear; null when a frame's own are the city's too. */
+  protected eyeDt: number | null = null;
   protected fps = 0;
   /** Main-thread ms the last `tickInner` took (sim, camera, FX, draw submit): what the quality governors read as frame work. */
   protected workMs = 0;
@@ -526,9 +534,13 @@ export abstract class EngineCore {
 
   /** A menu or HUD cue (select, confirm, back, open, close, pickup, alert): a sound when audio is on and unlocked. */
   uiSound(name: UiName): void {
-    if (this.audioOn) this.audio.playUi(name);
+    if (this.isHeard) this.audio.playUi(name);
   }
 
+  /** Whether a sound may be started: sound is on and its clock runs. While he watches a fast city the clock stands still, and all that was started on it would go off at once when it runs again. */
+  protected get isHeard(): boolean {
+    return this.audioOn && this.speed <= WATCHES_ABOVE;
+  }
 
   protected live(): DeformableCar[] {
     const n = this.carCount;
@@ -757,7 +769,7 @@ export abstract class EngineCore {
       fxTier: this.cine.tier,
       loop: this.looping,
       autoSlomo: this.autoSlomo,
-      userTimeScale: this.clock.userTimeScale,
+      userTimeScale: this.timeSetting,
       deformMode: this.deformMode,
       playerClass: this.playerCar.cls,
       viewW: this.renderer.domElement.width,
@@ -915,7 +927,7 @@ export abstract class EngineCore {
     }
     this.fxPoofed = true;
     // The rig scenes' hits come as this one cinematic; every other scene's reach the feed contact by contact.
-    if (this.audioOn && rigScene) this.audioFeed.wall(src, impulse, contact.x, contact.y, contact.z, source.wall ? "concrete" : FIBREGLASS);
+    if (this.isHeard && rigScene) this.audioFeed.wall(src, impulse, contact.x, contact.y, contact.z, source.wall ? "concrete" : FIBREGLASS);
     this.emitHud();
   }
 

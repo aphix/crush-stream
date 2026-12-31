@@ -132,6 +132,20 @@ describe("given him on foot beside somebody who was knocked out", () => {
     expect(rig.engine["openWorld"]["traffic"]!.ambulanceVictim(), "whom the ambulance is out for").toBe(who);
   });
 
+  it("when he phones while the ambulance is out for somebody and another call of the city's waits, then it stays with the one it is out for and she is next", () => {
+    const service = rig.engine["openWorld"]["traffic"]!["ambulance"];
+    const [OUT_FOR, WAITS] = [900, 901];
+    const who = walkerBeside(SPECIES.person);
+    city().knockOut(who, city().crowdSeconds, 1, 0);
+    rig.run(1);
+    const lay = standBy(who);
+    for (const victim of [OUT_FOR, WAITS]) city().aftermath.onAmbulanceCall!(lay.x, lay.z, city().crowdSeconds, victim, false);
+    rig.press("KeyE");
+    expect(waitFor(() => isPhonedFor(who), DONE_S), "the call is made").toBe(true);
+    expect(service.victim, "whom the ambulance is out for").toBe(OUT_FOR);
+    expect(service["queueVictim"].subarray(0, service["queued"]).join(), "who waits, the next one first").toBe(`${who},${WAITS}`);
+  });
+
   it("when the call is made, then the prompt beside her says that help is on the way and E does nothing more", () => {
     const who = walkerBeside(SPECIES.person);
     city().knockOut(who, city().crowdSeconds, 1, 0);

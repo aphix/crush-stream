@@ -7,6 +7,8 @@ import { glRendererOf } from "../present/game-renderer.ts";
 import { PISTON_DEFAULTS, PISTON_IDS } from "../scenes/piston-rig.ts";
 import { RAM_DEFAULTS } from "../scenes/door-rig.ts";
 import { INITIAL_HUD, KNOB_RANGES, type CityLook } from "../hud/hud-store.ts";
+import { blankWalkIntent, readWalkIntent } from "./engine-walk-input.ts";
+import { SCENE_TIME_MAX, WATCHES_ABOVE } from "./fast-time.ts";
 import { SETTING_IDS, type SettingId } from "../hud/settings-changes.ts";
 import { armKill, carClass, HANDLING, killClass } from "../vehicle/vehicle-classes.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
@@ -63,6 +65,8 @@ const BOOST_PAD_MASK = BOOST_PAD_BUTTON === null ? 0 : 1 << BOOST_PAD_BUTTON;
 
 /** A press that misses every hull still follows the car whose centre shows this near it (share of the canvas width): the derby's far, small cars. */
 const PICK_NEAR = 0.03;
+/** A pad's trigger pulled further than this is a hand on the controls. */
+const HAND_ON_TRIGGER = 0.1;
 
 /** The panel `Stats` opens on (its panels in order: 0 frames per second, 1 ms per frame, 2 heap MB; a click on the panel cycles them). */
 const STATS_FPS_PANEL = 0;
@@ -203,7 +207,7 @@ export abstract class EngineInput extends EngineRigs {
   toggleAudio(): void {
     this.audioOn = !this.audioOn;
     this.tryUnlockAudio();
-    this.audio.setOn(this.audioOn);
+    this.audio.setOn(this.audioOn && this.speed <= WATCHES_ABOVE);
     this.emitHud();
   }
 
@@ -431,7 +435,8 @@ export abstract class EngineInput extends EngineRigs {
     this.lostSeen = lostSimS;
     const gpuMs = this.cine.gpuMs();
     timeTierWork(this.autoFx.auto);
-    if (this.adaptiveHeld) return;
+    // A fast frame is filled to its brim with the city's beats: how long it takes says nothing of the picture.
+    if (this.adaptiveHeld || this.eyeDt !== null) return;
     const matching = this.showOpenWorld || (matchTime !== null && matchTime >= 0);
     if (this.autoFx.auto) {
       const level = this.detailGov.frame(wallDt * 1000, lost * 1000, this.workMs, this.renderMs, gpuMs, matching);
@@ -740,17 +745,52 @@ export abstract class EngineInput extends EngineRigs {
   }
 
   setTimeScale(value: number | null): void {
-    if (value == null || !Number.isFinite(value)) {
-      this.clock.userTimeScale = null;
-      this.clock.targetScale = 1;
-      this.clock.timeScale = 1;
-    } else {
-      const v = THREE.MathUtils.clamp(value, KNOB_RANGES.timeScale.min, KNOB_RANGES.timeScale.max);
-      this.clock.userTimeScale = v;
-      this.clock.targetScale = v;
-      this.clock.timeScale = v;
-    }
+    this.timeSetting = value == null || !Number.isFinite(value) ? null : THREE.MathUtils.clamp(value, KNOB_RANGES.timeScale.min, KNOB_RANGES.timeScale.max);
+    this.applyTime();
     this.emitHud();
+  }
+
+  /** Where the setting was last applied: in a room, in the open world alone, or in another scene. */
+  private timePlace = "";
+
+  /** The time setting holds anew where he has come to another place: always 1 in a room, whole beats in the open world alone (`speed`), up to `SCENE_TIME_MAX` elsewhere. */
+  protected followTime(): void {
+    const place = this.net.inRoom ? "room" : this.showOpenWorld ? "city" : "elsewhere";
+    if (place === this.timePlace) return;
+    this.timePlace = place;
+    if (this.timeSetting !== null) this.applyTime();
+  }
+
+  private applyTime(): void {
+    const { timeSetting: set, clock } = this;
+    const speed = set !== null && set > 1 && this.showOpenWorld && !this.net.inRoom ? set : 1;
+    if (speed !== this.speed) {
+      const wasSilent = this.speed > WATCHES_ABOVE;
+      this.speed = speed;
+      this.fast.reset();
+      const isWatching = speed > WATCHES_ABOVE;
+      this.quality.setHurried(isWatching);
+      if (isWatching !== wasSilent) this.audio.setOn(this.audioOn && !isWatching);
+    }
+    clock.userTimeScale = set === null ? null : this.net.inRoom || speed > 1 ? 1 : Math.min(set, SCENE_TIME_MAX);
+    clock.targetScale = clock.timeScale = clock.userTimeScale ?? 1;
+  }
+
+  private readonly handIntent = blankWalkIntent();
+
+  /** He has a hand on the car's or the walker's controls (the free camera's keys are none): any game key, a button, a trigger or a stick of the pad, the touch controls, fire or aim. */
+  private hasHandOnControls(): boolean {
+    if (this.view.flying || (this.seat.mode !== "drive" && !this.onFoot.active)) return false;
+    const { arms } = this.onFoot;
+    const { state, touch } = this.pad;
+    if (this.keys.size > 0 || arms.isFiring || arms.aiming || state.held !== 0 || state.rx !== 0 || state.ry !== 0) return true;
+    const { forward, strafe } = readWalkIntent(this.keys, state, touch, this.handIntent);
+    return forward !== 0 || strafe !== 0 || state.rt > HAND_ON_TRIGGER || state.lt > HAND_ON_TRIGGER;
+  }
+
+  /** While he only watches, a hand on the controls is normal speed at once. */
+  protected takeInHand(): void {
+    if (this.speed > WATCHES_ABOVE && this.hasHandOnControls()) this.setTimeScale(null);
   }
 
   toggleCapture(): void {
@@ -1072,6 +1112,8 @@ export abstract class EngineInput extends EngineRigs {
       return;
     }
     this.keys.add(e.code);
+    // Here, not at the next frame alone: a tap can be over by then.
+    this.takeInHand();
     const driving = this.seat.mode === "drive";
     if ((this.seat.mode !== "global" || this.view.flying) && (e.code.startsWith("Arrow") || e.code === SEAT_KEYS.flyUp || e.code === SEAT_KEYS.flyDown)) e.preventDefault();
     // Every Space keydown, repeats included: an unprevented repeat arms a focused HUD button and the release clicks it.

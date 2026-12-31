@@ -6,6 +6,7 @@ import { callFriendsOut, takeHouseholdOut } from "./society-invitations.ts";
 import { cueStay } from "./society-nightlife.ts";
 import { stayInTogether } from "./society-nights-in.ts";
 import { keepCompany } from "./society-outings.ts";
+import { goPlay } from "./society-play.ts";
 import { endStreetStay } from "./society-street.ts";
 import { keepNight } from "./society-tenants.ts";
 import { VENUE } from "./society-venues.ts";
@@ -20,7 +21,7 @@ export const EVENINGS: Evenings = {
     return keepNight(state, resident, tick) || keepCompany(state, resident, tick);
   },
   stayIn: stayInTogether,
-  goOut: (state, resident, current, tick) => takeHouseholdOut(state, resident, current, tick) || callFriendsOut(state, resident, current, tick),
+  goOut: (state, resident, current, tick) => takeHouseholdOut(state, resident, current, tick) || callFriendsOut(state, resident, current, tick) || goPlay(state, resident, tick),
   morningAfter,
   afterwards: (state, resident, current, tick) => {
     const purpose = state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.legPurpose];

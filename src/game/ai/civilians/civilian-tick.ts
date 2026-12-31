@@ -16,6 +16,7 @@ import { DUTIES, handOverGrill } from "./society-duties.ts";
 import { stepGossip } from "./society-gossip.ts";
 import { EVENINGS } from "./society-evenings.ts";
 import { tendStories } from "./society-heirs.ts";
+import { missChildren, stopLoneGames } from "./society-lamps.ts";
 import { offerSeats, shareTheWay } from "./society-share.ts";
 import { sweepStreets, tipBins, handsDue, isOnSpot, keepGear } from "./society-litter.ts";
 import { stirInTheDark } from "./society-blackout.ts";
@@ -80,6 +81,8 @@ function stepTick(state: CityState, tick: number): void {
   stirInTheDark(state, tick);
   hearJingle(state, tick, DUTIES.bringAlong);
   leaveUnserved(state, tick);
+  stopLoneGames(state, tick);
+  missChildren(state, tick);
   decideDue(state, tick);
   stepGossip(state, tick);
   completeEvents(state, tick);

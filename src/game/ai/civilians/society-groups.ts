@@ -3,9 +3,9 @@ import { markDirty, type CityState } from "./civilian-state.ts";
 
 /**
  * What people are out together for, in `RESIDENT_INT.groupKind`; `sentHome`: with nobody any more, on the way home by order of the police; `lift`: in a friend's car, which drops them off one after the other;
- * `gamers`: they play games at the home of the one who asked.
+ * `gamers`: they play games at the home of the one who asked; `catch`: two children throw a ball about at the court; `fetched`: a child who stayed out after dark and the grown-up who has come for it.
  */
-export const GROUP = { none: 0, friends: 1, family: 2, sentHome: 3, lift: 4, gamers: 5 } as const;
+export const GROUP = { none: 0, friends: 1, family: 2, sentHome: 3, lift: 4, gamers: 5, catch: 6, fetched: 7 } as const;
 
 /** Friends out together, or a family at a meal: who leads, the place they meet at, the one they are off to or at, and the tick they set out together. */
 export type Group = { lead: number; kind: number; meet: number; place: number; tick: number };

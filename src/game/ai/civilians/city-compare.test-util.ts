@@ -48,6 +48,8 @@ export function cityDifference(first: CityState, second: CityState): string | nu
     if (!isField(name)) return `${name} is not in CITY_FIELDS`;
     const field = CITY_FIELDS[name];
     if (field === "scratch" || field === "own") continue;
+    // Of the moment each was last packed, not of the city: whether a joiner's people have on what the host's have, `winter-wear.test.ts` asks.
+    if (name === "worn") continue;
     const legs = name === "pathNodes" || name === "pathDistance";
     const found = legs ? difference(onLegs(first, first[name]), onLegs(second, second[name]), name, new Set()) : difference(first[name], second[name], name, new Set());
     if (found !== null) return found;

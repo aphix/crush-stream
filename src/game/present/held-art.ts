@@ -228,6 +228,14 @@ function stick(): Piece[] {
   ];
 }
 
+/** A ball of white leather with a red seam. */
+function baseball(): Piece[] {
+  return [
+    [new THREE.SphereGeometry(0.037, 12, 8), PAPER, MAT.TOOL_RUBBER],
+    [new THREE.TorusGeometry(0.0362, 0.0016, 4, 16), SODA_RED, MAT.TOOL_RUBBER],
+  ];
+}
+
 /** An iron: a rubber grip, a steel shaft and its blade. */
 function golfClub(): Piece[] {
   return [
@@ -331,6 +339,7 @@ const SHAPES = new Map<number, () => THREE.BufferGeometry>([
   [HELD.gamepad, () => painted(gamepad())],
   [HELD.cone, () => painted(cone())],
   [HELD.tongs, () => painted(tongs())],
+  [HELD.baseball, () => painted(baseball())],
   [TABLEWARE.plate, () => painted(plate())],
   [TABLEWARE.meal, () => painted(meal())],
 ]);

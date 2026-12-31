@@ -3,6 +3,7 @@ import { copCount } from "@/components/cop-count";
 import { TurnChart } from "@/components/turn-chart";
 import { useCoarsePointer } from "@/components/use-coarse-pointer";
 import { useSpeedUnit } from "@/components/use-speed-unit";
+import { WHY, WHY_TEXT } from "@/game/ai/openworld-crime/chase-ladder";
 import type { RaceHud, RaceView } from "@/game/match/types";
 import { formatDistance, type SpeedUnit } from "@/game/hud/speed-units";
 import { cn } from "@/lib/utils";
@@ -17,11 +18,12 @@ const BELOW_LIGHTS = "pt-[3.25rem] phone-landscape:pt-0";
 const CHASE_STEPS = ["", "One after you", "Backup on the way", "They hunt as a pack", "Every car they have"] as const;
 
 /**
- * The pursuit strip: police are chasing the viewed car. Cop count and, while the cops hold it slow beside one (the bust rule counting), the bust hold running out
+ * The pursuit strip: police are chasing the viewed car. Cop count, what for (the open world's) and, while the cops hold it slow beside one (the bust rule counting), the bust hold running out
  * with the seconds left. `touch`: smaller, top centre; `band`: smaller still, left-aligned under Survival's phone read-outs (`race-readouts.tsx`).
  */
 export function PursuitStrip({ chase, size }: { chase: NonNullable<RaceView["chase"]>; size: "desk" | "touch" | "band" }) {
   const desk = size === "desk";
+  const why = WHY_TEXT[chase.why ?? WHY.unknown];
   return (
     <div className={cn("hud-ink relative flex flex-col gap-1 whitespace-nowrap font-display", size === "band" ? "items-start py-0.5 pl-1 pr-6" : "items-center", size === "touch" && "px-6 py-0.5", desk && "px-8 py-1 md:min-w-80 md:px-16 md:py-1.5")} role="status">
       <div className={cn("absolute inset-0 bg-linear-to-r to-transparent", size === "band" ? "from-signal-red/60" : "from-transparent via-signal-red/60")} aria-hidden />
@@ -29,6 +31,7 @@ export function PursuitStrip({ chase, size }: { chase: NonNullable<RaceView["cha
         <Siren className={cn(desk ? "size-5 md:size-6" : "size-4", chase.hold > 0.6 && "motion-safe:animate-pulse")} />
         {chase.cops > 0 ? `Chased by ${copCount(chase.cops)}` : "The police are looking for you"}
       </p>
+      {why ? <p className="relative text-sm font-semibold text-fg first-letter:uppercase">{why}</p> : null}
       {chase.step ? (
         <p className="relative text-sm font-semibold tabular-nums text-fg/80">
           Step {chase.step} of 4: {CHASE_STEPS[chase.step]}
