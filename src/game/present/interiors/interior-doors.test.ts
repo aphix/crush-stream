@@ -7,6 +7,7 @@ import { DOOR_FACE, interiorDoors, type DoorLeaf } from "../../world/openworld/i
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { DOOR_RANGE, DOOR_REACH, DOOR_SWING_SECONDS } from "./interior-constants.ts";
 import { DoorSet, type DoorOpeners } from "./interior-doors.ts";
+import { FRAME_HZ } from "../../kernel/constants.ts";
 import { EFFECT } from "../effect-synth.ts";
 
 const LEAVES = 400;
@@ -59,7 +60,7 @@ function heardAt(stops: readonly number[], locked: boolean, eyeX = 0): number[] 
   const openers: DoorOpeners = { poses: null, walker, others: [], closed: null, sounds: { cityEffect: (kind) => void heard.push(kind) } };
   for (const stop of stops) {
     walker.z = stop;
-    for (let frame = 0; frame < 60; frame++) doors.update(eyeX, 0, 1 / 60, openers);
+    for (let frame = 0; frame < FRAME_HZ; frame++) doors.update(eyeX, 0, 1 / FRAME_HZ, openers);
   }
   doors.dispose();
   return heard;

@@ -101,10 +101,10 @@ describe("given the real engine in the open world, its player up at the driving 
       const weak = heardWhile(() => swing(0.4));
       rig.run(2);
       const strong = heardWhile(() => swing(1.05));
-      expect(weak.map(({ kind }) => kind), "a drive").toEqual([EFFECT.whoosh, EFFECT.clubStrike]);
+      expect(weak.map(({ kind }) => kind).join(), "a drive").toBe(`${EFFECT.whoosh},${EFFECT.clubStrike}`);
       expect(strong[1]!.strength, "a hard one").toBeGreaterThan(1.3 * weak[1]!.strength);
       standAt(golf().bag.x, golf().tees[1]!, golf().bag.z + 2, HELD.golfClub);
-      expect(heardWhile(() => swing(0.1)).map(({ kind }) => kind), "at nothing").toEqual([EFFECT.whoosh]);
+      expect(heardWhile(() => swing(0.1)).map(({ kind }) => kind).join(), "at nothing").toBe(`${EFFECT.whoosh}`);
     } finally {
       Reflect.deleteProperty(rig.engine["openWorld"]["golf"]!, "frame");
     }
@@ -113,7 +113,7 @@ describe("given the real engine in the open world, its player up at the driving 
   it("when a golfer's ball meets his head, then the smack is heard", () => {
     onMat();
     const ports = golf()["heads"]!["ports"];
-    expect(heardWhile(() => ports.struck(rig.engine["ownCar"](), 0, 1, 2, 3, 1, 0)).map(({ kind }) => kind)).toEqual([EFFECT.smack]);
+    expect(heardWhile(() => ports.struck(rig.engine["ownCar"](), 0, 1, 2, 3, 1, 0)).map(({ kind }) => kind).join()).toBe(`${EFFECT.smack}`);
   });
 
   it("when he stands at the ball, then the club's head is down by the mat, it goes back as he winds up, and away from the ball he has it on his shoulder", () => {
