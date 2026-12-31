@@ -615,9 +615,9 @@ export class OnFootDirector {
     return this.flow.active || this.seatedIndex() >= 0;
   }
 
-  /** The jump control goes down: on his feet he leaps by what is ahead of him (`Walker.jump`), lying he gets up, and what he is busy with (a seat, a hand on a cat) goes on. */
+  /** The jump control goes down: on his feet he leaps by what is ahead of him (`Walker.jump`), lying or seated he gets up, and what else he is busy with (a hand on a cat) goes on. */
   private jump(): void {
-    if (this.interact.busy) return;
+    if (this.interact.takesJump()) return;
     const { walker } = this.host.ragdolls;
     if (!walker.jump() && !this.isHeld) walker.ask();
   }
@@ -960,6 +960,7 @@ export class OnFootDirector {
       thing: this.armed() ? this.hands.hud(this.arms.aiming) : null,
       wheel: this.arms.wheelHud(),
       act: this.cell.index >= 0 ? this.cell.words() : this.armed() ? this.interact.act() : null,
+      seated: this.armed() && this.interact.seated,
       door: this.doorHud(),
       said: this.shouts.said ?? this.interact.talk.said,
     };
