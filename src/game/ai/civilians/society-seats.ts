@@ -290,12 +290,12 @@ function buildSpotTable(state: CityState, place: number): Float64Array {
   return table;
 }
 
-/** Gives the resident the lowest free standing spot at `place` (the clerks' when `clerk`); false when none is free. One holder to each. */
-export function claimStand(state: CityState, resident: number, place: number, clerk: boolean): boolean {
+/** Gives the resident the lowest free standing spot at `place` (the clerks' when `clerk`) from `from` on; false when none is free. One holder to each. */
+export function claimStand(state: CityState, resident: number, place: number, clerk: boolean, from = 0): boolean {
   const { seatBase, seatCount, standCount, clerkCount } = state.venues;
   const first = seatCount[place]! + (clerk ? standCount[place]! : 0);
   const count = clerk ? clerkCount[place]! : standCount[place]!;
-  for (let spot = 0; spot < count; spot++) {
+  for (let spot = from; spot < count; spot++) {
     const slot = seatBase[place]! + first + spot;
     if (state.seatOwner[slot] !== NO_PLACE) continue;
     hold(state, resident, place, first + spot);

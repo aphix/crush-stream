@@ -236,8 +236,9 @@ type WorkLamp = { readonly isLit: boolean; readonly x: number; readonly y: numbe
 
 /** What people's feeds leave on homes and in streets, drawn: `update` once a frame with the crowd's rows and tick. */
 type FeedSigns = {
-  /** How near the eye is to a party's music (0-1). */
+  /** How near the eye is to a party's music (0-1), and to the club's. */
   readonly music: number;
+  readonly clubMusic: number;
   /** The lamp on the pirate radio's mast: lit while it is on the air and near enough to be drawn. */
   readonly workLamp: WorkLamp;
   update(state: CityState, tick: number, eyeX: number, eyeZ: number): void;
@@ -2065,7 +2066,9 @@ export class OpenWorldDirector {
 
   /** How loud a party's or the club's music is where the player is (0-1), for the background sound. */
   partyMusic(): number {
-    return this.feedSigns?.music ?? 0;
+    if (this.feedSigns === null || this.crowd === null) return 0;
+    const { music, clubMusic } = this.feedSigns;
+    return clubMusic > music && this.music?.isPlaying(this.crowd.state, this.crowd.crowdSeconds) === true ? clubMusic : music;
   }
 
   /** The music of the world where the eye is, `dt` s after it was last asked; null where there is none. */

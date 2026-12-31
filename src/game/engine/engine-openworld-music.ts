@@ -1,5 +1,6 @@
 import { tickAt } from "../ai/civilians/civilian-clock.ts";
 import type { CityState } from "../ai/civilians/civilian-state.ts";
+import { playerAt } from "../ai/civilians/society-decks.ts";
 import { withinHours } from "../ai/civilians/society-hours.ts";
 import { EYE_HEIGHT } from "../ai/openworld-crime/crime-constants.ts";
 import { hypot2, hypot3 } from "../kernel/physics-core.js";
@@ -54,10 +55,15 @@ export class PlaceMusic {
     Object.assign(this.song, { place: this.club, name: club?.name ?? "", x: club?.x ?? 0, z: club?.z ?? 0 });
   }
 
+  /** Whether somebody plays at the club's decks at the city's second `clock`: with nobody there it is silent. */
+  isPlaying(state: CityState, clock: number): boolean {
+    return this.club >= 0 && withinHours(state, this.club, tickAt(clock)) && playerAt(state, this.club, clock) >= 0;
+  }
+
   /** Once a frame: what an eye at (x, y, z) hears at the city's second `clock`, or null where no music reaches it. */
   hear(state: CityState, clock: number, x: number, y: number, z: number, dt: number): WorldSong | null {
     this.follow(x, y, z, dt);
-    if (this.club < 0 || !withinHours(state, this.club, tickAt(clock))) return null;
+    if (!this.isPlaying(state, clock)) return null;
     const { song, stairLength } = this;
     const out = this.wayOut(x, y, z);
     const past = Math.max(0, out - stairLength);

@@ -53,6 +53,7 @@ import { AISLE_WALK, aimWalk, leftSpotAt, planRoom, ROOM, ROOM_END, WALK, walkOu
 import { goesByBus, readAway, readBusStop } from "./society-bus.ts";
 import { getOutTick, satTick } from "./society-cars.ts";
 import { readCell } from "./society-cells.ts";
+import { isDecksSpot } from "./society-decks.ts";
 import { golfs, swingAt } from "./society-golf.ts";
 import { readFidget } from "./society-idle.ts";
 import { getsUp, readOpenAir } from "./society-open-air.ts";
@@ -590,8 +591,9 @@ function readRoom(state: CityState, resident: number, place: number, worker: boo
     return true;
   }
   placeAt(ROOM.end, ROOM.kind === ROOM_END.spot, out);
-  // At the club whoever has a spot on the floor dances.
-  out.code = ROOM.kind === ROOM_END.loose && spot !== NO_SEAT && intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.clubNight ? ACTIVITY.dance : ACTIVITY.idle;
+  // At the club whoever has a spot on the floor dances, to what somebody at the decks plays.
+  if (isDecksSpot(state, place, spot)) out.code = ACTIVITY.mix;
+  else out.code = ROOM.kind === ROOM_END.loose && spot !== NO_SEAT && intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.clubNight ? ACTIVITY.dance : ACTIVITY.idle;
   out.sinceSeconds = scratch.age;
   out.leftSeconds = scratch.rest;
   return true;

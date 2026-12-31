@@ -95,7 +95,7 @@ export const FURNISHING = {
   blackboard: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(3.4, 0.05, 1.2) },
   ladder: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(0.45, 0.06, 2.6) },
   hatchway: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(0.9, 0.9, 0.04) },
-  djBooth: { ...BARE, ...size(1.9, 0.7, 1.05), post: 0.42 },
+  djBooth: { ...BARE, ...size(1.9, 0.7, 1.05), post: 0.3 },
   speaker: { ...BARE, ...size(0.7, 0.6, 2.2) },
   danceFloor: { ...DRESSING, ...size(4.2, 3.6, 0.02) },
   cashMachine: { ...BARE, ...size(0.55, 0.45, 1.5) },

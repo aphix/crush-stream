@@ -7,19 +7,22 @@ import { PLACE_NAMES } from "../../world/openworld/openworld-programme.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { dayOf } from "./civilian-clock.ts";
 import { CRIME_KIND, DECISION_HZ, FLAG, FLAT_CAPACITY, NEED, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
-import { EVENT_CODE } from "./civilian-names.ts";
+import { DJ_TITLE, EVENT_CODE } from "./civilian-names.ts";
 import { planLeg, sendResidentTo, takeSeat } from "./civilian-plan.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { tickOfHour } from "./civilian-run.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
 import { longestWalkOutTicks } from "./society-aisle.ts";
 import { isAsleep } from "./society-awake.ts";
+import { titleAbove } from "./club-dj.ts";
+import { playerAt } from "./society-decks.ts";
 import { DUTIES } from "./society-duties.ts";
 import { openCrime } from "./society-reactions.ts";
 import { easelStairTicks } from "./society-roof.ts";
+import { staysAway } from "./society-work.ts";
 import { keepNight, tendDoors } from "./society-tenants.ts";
 import { intAt, placeIn, stageResident } from "./society.test-util.ts";
-import { createCityState, findWorkplace } from "./society.ts";
+import { createCityState, findWorkplace, setWork, startingTitle } from "./society.ts";
 
 const map = buildOpenWorldMap(layOutLots());
 const ADULT_PLACES = [PLACE_NAMES.club, PLACE_NAMES.cardRoom, PLACE_NAMES.redLamp].map((name) => placeIn(map, name));
@@ -261,7 +264,79 @@ describe("given a night at the club: three of its staff in, and twenty let in fr
     const [player, ...bartenders] = staff.map((resident) => at(resident, 30));
     expect(hypot2(player!.x - posts![0]!, player!.z - posts![1]!), "from the decks' post").toBeLessThan(0.01);
     expect(player!.yaw, "the way the decks face").toBeCloseTo(posts![2]!, 5);
+    expect(player!.code, "what he does").toBe(ACTIVITY.mix);
+    for (const reading of bartenders) expect(reading.code, "what the others do").not.toBe(ACTIVITY.mix);
     for (const reading of bartenders) expect(reading.yaw, "facing over the bar").toBeCloseTo(counter![6]!, 5);
+  });
+});
+
+describe("given the people who work at the club", () => {
+  const club = ADULT_PLACES[0]!;
+  const comeIn = (state: CityState, dj: number, tick: number, until: number): void => {
+    stageResident(state, dj, { place: club, home: HOME, work: club, tick, nextDecision: until, purpose: NEED.work });
+    state.ints[dj * RESIDENT_INT_STRIDE + RESIDENT_INT.jobTitle] = DJ_TITLE;
+    takeSeat(state, dj, club, NEED.work);
+  };
+  /** Three of its staff at 21h on a day the third of them, the DJ, turns up; `flags` on him. The first two are in. */
+  function openingNight(flags = 0) {
+    const state = city();
+    const people = stageAtHome(state, 3, 0, 30);
+    const dj = people[2]!;
+    let day = 1;
+    while (staysAway(state, dj, tickOfHour(state, day, 21))) day++;
+    const tick = tickOfHour(state, day, 21);
+    for (const resident of people) stageResident(state, resident, { place: resident === dj ? HOME : club, home: HOME, work: club, tick, nextDecision: tick + 400, purpose: NEED.work, flags: resident === dj ? flags : 0 });
+    state.ints[dj * RESIDENT_INT_STRIDE + RESIDENT_INT.jobTitle] = DJ_TITLE;
+    for (const resident of people.slice(0, 2)) takeSeat(state, resident, club, NEED.work);
+    const player = (after = 0): number => playerAt(state, club, (tick + after) / DECISION_HZ);
+    return { state, people, dj, tick, player };
+  }
+
+  it("when the DJ is the last of them to come in, then the decks are kept for him, and he plays", () => {
+    const { state, dj, tick, player } = openingNight();
+    expect(player(), "before he is in").toBe(NO_PLACE);
+    comeIn(state, dj, tick, tick + 400);
+    expect(player(), "once he is in").toBe(dj);
+  });
+
+  it("when the DJ is in hospital, then the first of the others plays", () => {
+    const { people, player } = openingNight(FLAG.hurt);
+    expect(player()).toBe(people[0]);
+  });
+
+  it("when half an hour has gone by without the DJ, then one of the others plays, and only then does one keep the door; when the DJ comes after all, then he takes over", () => {
+    const { state, people, dj, tick, player } = openingNight();
+    const round = 10 * TICKS_PER_GAME_MINUTE;
+    const atDoor = (): number => people.filter((resident) => intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.keepDoor).length;
+    for (let after = 0; after < 3 * round; after += round) tendDoors(state, tick + after);
+    expect(player(3 * round - 1), "who plays in the first half hour").toBe(NO_PLACE);
+    expect(atDoor(), "at the door in the first half hour").toBe(0);
+    tendDoors(state, tick + 3 * round);
+    const standIn = player(3 * round);
+    expect(people.slice(0, 2), "who plays then").toContain(standIn);
+    expect(intAt(state, standIn, RESIDENT_INT.nextDecisionTick), "until when").toBe(tick + 400);
+    tendDoors(state, tick + 5 * round);
+    expect(player(5 * round), "who plays later").toBe(standIn);
+    expect(atDoor(), "at the door later").toBe(1);
+    comeIn(state, dj, tick + 5 * round + 1, tick + 400);
+    tendDoors(state, tick + 6 * round);
+    expect(player(6 * round), "once the DJ is in").toBe(dj);
+    expect(intAt(state, standIn, RESIDENT_INT.place), "where the other is").toBe(club);
+  });
+
+  it("when a dozen are taken on, and each is promoted as far as it goes, then one of them is the DJ, from first to last", () => {
+    const state = city();
+    const people = stageAtHome(state, 12, 0, 30);
+    for (const [at, resident] of people.entries()) setWork(state, resident, club, startingTitle(state, club, () => at / people.length));
+    // The city's first people may have one among them already.
+    const staff = Array.from({ length: state.capacity }, (_, resident) => resident).filter((resident) => intAt(state, resident, RESIDENT_INT.work) === club);
+    const djs = (): string => staff.filter((resident) => intAt(state, resident, RESIDENT_INT.jobTitle) === DJ_TITLE).join();
+    const dj = djs();
+    expect(dj, "one DJ").toMatch(/^\d+$/);
+    for (let round = 0; round < 5; round++) {
+      for (const resident of staff) setWork(state, resident, club, titleAbove(state, club, intAt(state, resident, RESIDENT_INT.jobTitle)));
+      expect(djs(), `after ${round + 1} promotions`).toBe(dj);
+    }
   });
 });
 

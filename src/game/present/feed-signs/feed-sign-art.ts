@@ -33,7 +33,9 @@ const FAR_SPOTS: readonly number[] = [SIGN_SPOT.roof, SIGN_SPOT.roofLamp, SIGN_S
 const MUSIC_HALF = 8;
 const MUSIC_END = 60;
 /** How loud what plays under a sign is: a club's comes up through the floor of its cellar. */
-const MUSIC_OF: Readonly<Record<number, number | undefined>> = { [SIGN.party]: 1, [SIGN.deckLights]: 1, [SIGN.clubSign]: 0.55 };
+const MUSIC_OF: Readonly<Record<number, number | undefined>> = { [SIGN.party]: 1, [SIGN.deckLights]: 1 };
+/** The same of the club's, under its neon. */
+const CLUB_MUSIC = 0.55;
 /** The least a screen's light falls to, and the step (of 1) it moves by each tick, which never settles into a beat. */
 const FLICKER_LEAST = 0.35;
 const FLICKER_STEP = 0.618;
@@ -121,8 +123,9 @@ export class FeedSignArt {
   private eyeZ = Infinity;
   /** Signs up now, near or far. */
   count = 0;
-  /** How loud a party's or the club's music is at the eye (0-1). */
+  /** How loud a party's music is at the eye (0-1), and how loud the club's is while somebody plays there. */
   music = 0;
+  clubMusic = 0;
 
   constructor(places: readonly Place[], props: readonly Placed[]) {
     this.stands = signStands(places, props);
@@ -151,6 +154,7 @@ export class FeedSignArt {
     this.eyeX = eyeX;
     this.eyeZ = eyeZ;
     this.music = 0;
+    this.clubMusic = 0;
     for (let slot = 0; slot < this.up.length; slot++) {
       const sign = this.up[slot]!;
       if (sign === SIGN.none) continue;
@@ -160,8 +164,10 @@ export class FeedSignArt {
       const isNear = away < (FAR_SPOTS.includes(slot % SIGN_SPOT_COUNT) ? FAR_RANGE : NEAR_RANGE);
       if (!isNear) this.take(slot);
       else if (this.packed[slot] === NO_SLOT) this.put(slot, stand);
-      const loud = MUSIC_OF[sign];
-      if (away < MUSIC_END && loud !== undefined) this.music = Math.max(this.music, loud / (1 + (away / MUSIC_HALF) ** 2));
+      if (away >= MUSIC_END) continue;
+      const near = 1 / (1 + (away / MUSIC_HALF) ** 2);
+      this.music = Math.max(this.music, (MUSIC_OF[sign] ?? 0) * near);
+      if (sign === SIGN.clubSign) this.clubMusic = CLUB_MUSIC * near;
     }
   }
 
