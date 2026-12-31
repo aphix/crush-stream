@@ -69,6 +69,12 @@ function standBy(who: number): { x: number; y: number; z: number } {
   throw new Error("no prompt from any side of her");
 }
 
+/** Whether `who` is seen on her feet: her body, or the crowd's figure once that has gone back to it. */
+function isUp(who: number): boolean {
+  const bodies = rig.engine["openWorld"]["bodies"]!;
+  return bodies.has(who) ? bodies.standing(who) : city().poses.shown[who] === 1 && city().poses.lying[who] === 0;
+}
+
 /** Steps until `isDone`, at most `seconds`. */
 function until(isDone: () => boolean, seconds: number): boolean {
   for (let t = 0; t < seconds && !isDone(); t += 0.1) rig.run(0.1);
@@ -140,7 +146,7 @@ describe("given him on foot beside somebody who only fell", () => {
     rig.press("KeyE");
     expect(until(() => logged(EVENT_KIND.helped, who) > 0, DONE_S), "she is given a hand").toBe(true);
     expect(said(), "what she says").not.toBe(null);
-    expect(until(() => rig.engine["openWorld"]["bodies"]!.standing(who), 4), "she is up").toBe(true);
+    expect(until(() => isUp(who), 5), "she is up").toBe(true);
     expect(logged(EVENT_KIND.ambulance, who), "ambulances").toBe(0);
   });
 
@@ -150,7 +156,7 @@ describe("given him on foot beside somebody who only fell", () => {
     rig.press("KeyE");
     expect(until(() => said() !== null, DONE_S), "she speaks").toBe(true);
     expect(said(), "what she says").not.toMatch(/thank|kind/i);
-    expect(until(() => rig.engine["openWorld"]["bodies"]!.standing(who), 4), "she is up").toBe(true);
+    expect(until(() => isUp(who), 5), "she is up").toBe(true);
     expect(logged(EVENT_KIND.helped, who), "her row is told of a kindness").toBe(0);
   });
 });

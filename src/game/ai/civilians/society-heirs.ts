@@ -202,13 +202,19 @@ function lookForHeir(state: CityState, role: number, holder: number, yearsLeft: 
   noteEvent(state, heir, EVENT_CODE.learns, roleSubject(role, residentName(state, holder)), tick);
 }
 
+/** Ends what somebody has planned in time for what is due after it (`cutDwellForDuty`, whose file needs this one's). */
+type CutForDuty = (state: CityState, resident: number, tick: number) => void;
+
 /** The heir goes a step on: from lessons to a time alone, to being ready, to the meeting it is handed over at, to having it. */
-function goOn(state: CityState, role: number, holder: number, heir: number, yearsLeft: number, tick: number): void {
+function goOn(state: CityState, role: number, holder: number, heir: number, yearsLeft: number, tick: number, cutForDuty: CutForDuty): void {
   const pace = paceOf(state, role);
   const stage = intAt(state, heir, RESIDENT_INT.stage);
   const lessons = intAt(state, heir, RESIDENT_INT.lessons);
-  if (stage === STAGE.learning && lessons >= LESSONS[pace]) setStage(state, heir, STAGE.alone);
-  else if (stage === STAGE.alone && lessons > 0) {
+  if (stage === STAGE.learning && lessons >= LESSONS[pace]) {
+    setStage(state, heir, STAGE.alone);
+    // Told at noon that the next time is hers alone, she ends in time for it what she had planned before.
+    cutForDuty(state, heir, tick);
+  } else if (stage === STAGE.alone && lessons > 0) {
     setStage(state, heir, STAGE.ready);
     noteEvent(state, heir, EVENT_CODE.toldAlone, roleSubject(role, 0), tick);
   } else if (stage === STAGE.ready && (yearsLeft <= 0 || lessons >= PATIENCE[pace])) setStage(state, heir, STAGE.handOver);
@@ -255,7 +261,7 @@ function takeUpStories(state: CityState, day: number, tick: number): void {
 }
 
 /** At every hour: a story of nobody's is taken up; once a day every one that is handed on goes a step on its way to the next. */
-export function tendStories(state: CityState, tick: number): void {
+export function tendStories(state: CityState, tick: number, cutForDuty: CutForDuty): void {
   const day = dayOf(tick, state.startHour);
   takeUpStories(state, day, tick);
   if (hourOfDay(tick, state.startHour) !== TENDED_HOUR) return;
@@ -269,7 +275,7 @@ export function tendStories(state: CityState, tick: number): void {
     const yearsLeft = givesUpAt(state, role, holder) - ageOf(state, holder, day);
     const heir = learnerOf(state, role);
     if (heir === NO_PLACE) lookForHeir(state, role, holder, yearsLeft, day, tick);
-    else goOn(state, role, holder, heir, yearsLeft, tick);
+    else goOn(state, role, holder, heir, yearsLeft, tick, cutForDuty);
   }
 }
 

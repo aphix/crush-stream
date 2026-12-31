@@ -11,7 +11,7 @@ import { COP_MODE } from "../ai/openworld-crime/foot-cops.ts";
 import { clockAt, NO_ONE, type LevelHud, type MindHud } from "./mind-readers.ts";
 
 /** What the law knows of a foot cop beside his pose: whom he deals with (`FootLaw.dealsWith`), and what he is on (`COP_MODE`) with which other cops; `duty` is null on a guest's machine, which is not told. */
-export type CopFile = { suspect: { subject: number; jaywalk: boolean } | null; duty: { mode: number; partners: number[] } | null };
+export type CopFile = { suspect: { subject: number; kind: number } | null; duty: { mode: number; partners: number[] } | null };
 
 const DUTIES: Readonly<Record<keyof typeof COP_MODE, string>> = {
   patrol: "on patrol, walking the beat",

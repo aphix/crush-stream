@@ -1,4 +1,5 @@
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
+import { playerOwner } from "./dog-table.ts";
 import { WEATHER_CHOICES } from "../../world/openworld/weather.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { dayOf, tickAt } from "./civilian-clock.ts";
@@ -34,6 +35,8 @@ import {
   TICKS_PER_GAME_HOUR,
   TICKS_PER_GAME_MINUTE,
   WRECK_FEAR,
+  actorOfAsk,
+  PLAYER_ACTORS,
 } from "./civilian-constants.ts";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { legPose, placeNow } from "./civilian-leg.ts";
@@ -43,7 +46,7 @@ import { roleOf } from "./civilian-roles.ts";
 import { stepPower } from "./power-table.ts";
 import { ageOf, CityState, isDownAt, logHistory, markDirty, residentName, setClosedUntil, setMoodEvent, type PendingEvent } from "./civilian-state.ts";
 import { nearestPlaceTo } from "./civilian-map-index.ts";
-import { applyBust, applyCrime, applyJaywalk, applyKnockWitness, applyPush, raiseFear, reactToCrime, releaseFightPartner, startFight } from "./society-reactions.ts";
+import { applyAsked, applyBust, clearSuspect, applyCrime, applyJaywalk, applyKnockWitness, applyPush, raiseFear, reactToCrime, releaseFightPartner, startFight } from "./society-reactions.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { endFight, sendResidentTo } from "./civilian-plan.ts";
 import { applyBrokeOut, applyCarStolen, applyGetaway, applyGotAway, applyRan, applyResisted } from "./society-chase.ts";
@@ -218,7 +221,7 @@ export function queueEvents(state: CityState, postTick: number, events: ArrayLik
 }
 
 /** The kinds whose subject is a resident, or, of a knock or an ambulance called, a dog of the table too. */
-const NAMES_A_RESIDENT: ReadonlySet<number> = new Set([EVENT_KIND.crime, EVENT_KIND.bust, EVENT_KIND.jaywalk, EVENT_KIND.sentHome, EVENT_KIND.scared, EVENT_KIND.antics, EVENT_KIND.outOfCar, EVENT_KIND.ran, EVENT_KIND.gotAway, EVENT_KIND.resisted, EVENT_KIND.brokeOut, EVENT_KIND.getaway, EVENT_KIND.carStolen, EVENT_KIND.towOut, EVENT_KIND.towIn, EVENT_KIND.sweepOut, EVENT_KIND.iceOut]);
+const NAMES_A_RESIDENT: ReadonlySet<number> = new Set([EVENT_KIND.crime, EVENT_KIND.bust, EVENT_KIND.jaywalk, EVENT_KIND.asked, EVENT_KIND.sentHome, EVENT_KIND.scared, EVENT_KIND.antics, EVENT_KIND.outOfCar, EVENT_KIND.ran, EVENT_KIND.gotAway, EVENT_KIND.resisted, EVENT_KIND.brokeOut, EVENT_KIND.getaway, EVENT_KIND.carStolen, EVENT_KIND.towOut, EVENT_KIND.towIn, EVENT_KIND.sweepOut, EVENT_KIND.iceOut]);
 
 /** The subject of one of `NAMES_A_RESIDENT` is a resident, a wreck's a place with a door, a danger's a walk-graph node, an idea's what `ideaSubject` packs, a push's or fight's a packed pair of residents (victim + capacity * (other + 1), other -1: a player); another kind (a lone `alongside`, `walker` or `car` too) is dropped. */
 export function subjectInRange(state: CityState, kind: number, subject: number): boolean {
@@ -235,6 +238,7 @@ export function subjectInRange(state: CityState, kind: number, subject: number):
   if (kind === EVENT_KIND.push || kind === EVENT_KIND.fight) return subject < state.capacity * (state.capacity + 1);
   if (kind === EVENT_KIND.idea) return isIdeaSubject(state, subject);
   if (kind === EVENT_KIND.news) return isNewsSubject(state, subject);
+  if (kind === EVENT_KIND.askedPlayer) return actorOfAsk(subject) < PLAYER_ACTORS;
   if (kind === EVENT_KIND.knock || kind === EVENT_KIND.ambulance || kind === EVENT_KIND.helped) return knockedOf(subject) < state.capacity + state.dogs.capacity;
   return NAMES_A_RESIDENT.has(kind) && subject < state.capacity;
 }
@@ -326,6 +330,8 @@ function changeNamed(state: CityState, event: PendingEvent, tick: number): void 
     applyBust(state, subject, seconds);
     releaseFightPartner(state, subject);
   } else if (kind === EVENT_KIND.jaywalk) applyJaywalk(state, subject, seconds, tick);
+  else if (kind === EVENT_KIND.asked) applyAsked(state, subject, seconds, tick);
+  else if (kind === EVENT_KIND.askedPlayer) clearSuspect(state, playerOwner(actorOfAsk(subject)));
   else if (kind === EVENT_KIND.serviceOut) {
     applyServiceOut(state, subject, seconds, tick);
     if (subject % SERVICE_COUNT === SERVICE.iceCream) breakUpLine(state, tick, isDrivenOff(state, subject));

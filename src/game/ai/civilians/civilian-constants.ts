@@ -274,6 +274,16 @@ export function actorOfCopSubject(subject: number): number {
 export function copOfCopSubject(subject: number): number {
   return ((PLAYER_COP_TOP - subject) % PLAYER_COP_STRIDE) - 1;
 }
+/** The subject of an `askedPlayer`: which cop had a word with which player. From 0 up, as the brain hears it too. */
+export function askSubject(actor: number, cop: number): number {
+  return actor * PLAYER_COP_STRIDE + cop;
+}
+export function actorOfAsk(subject: number): number {
+  return Math.floor(subject / PLAYER_COP_STRIDE);
+}
+export function copOfAsk(subject: number): number {
+  return subject % PLAYER_COP_STRIDE;
+}
 /** A fight's bearing that is none (two civilians face each other; a car is not faced). */
 export const NO_BEARING = -1;
 /** `RESIDENT_INT.fightPartner` when the other fighter is a human player on foot (-1 is none, or a car). */
@@ -502,7 +512,7 @@ export const DEPOSIT_RENTS = 3;
 export const PURSE_MOST = DEPOSIT_RENTS * RENT;
 
 /** Salts of the draw streams (`residentDraws`): one per kind of choice, so adding a draw to one never moves another. */
-export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, truant: 18, grave: 19, outing: 20, late: 21, wound: 22, litter: 40, group: 50, nightlife: 51, antics: 52, ride: 60, tenants: 61, street: 62, money: 63, roof: 70, pets: 80, cell: 90, who: 100, descent: 101, officer: 102, repair: 103, power: 104, heir: 110, golf: 111, iceCream: 120 } as const;
+export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, truant: 18, grave: 19, outing: 20, late: 21, wound: 22, litter: 40, group: 50, nightlife: 51, antics: 52, ride: 60, tenants: 61, street: 62, money: 63, roof: 70, pets: 80, cell: 90, who: 100, descent: 101, officer: 102, repair: 103, power: 104, heir: 110, golf: 111, iceCream: 120, rumor: 121 } as const;
 /** Odd multipliers that scramble (seed, resident, salt, index) into a mulberry32 seed. */
 export const MIX_RESIDENT = 0x9e3779b9;
 export const MIX_SALT = 0x85ebca6b;

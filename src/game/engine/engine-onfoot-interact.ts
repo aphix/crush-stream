@@ -1,15 +1,12 @@
 import * as THREE from "three";
-import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
-import { PURPOSE, SPECIES } from "../ai/civilians/civilian-constants.ts";
-import { purposeNow } from "../ai/civilians/civilian-leg.ts";
+import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { CHEST_HEIGHT, LOOK, SEATED_CHEST_HEIGHT } from "../ai/civilians/civilian-crowd-constants.ts";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
-import { sizeOf } from "../ai/civilians/crowd-poses.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
+import { sizeOf } from "../ai/civilians/crowd-poses.ts";
 import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
 import { animalPoses, animalRow } from "../ai/civilians/dog-spot.ts";
 import { DOG, dogName } from "../ai/civilians/dog-table.ts";
-import { HABITS } from "../ai/civilians/society-idle.ts";
 import type { FootHud } from "../hud/hud-store.ts";
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { DOING, GRASP } from "../net/body-codec.ts";
@@ -31,7 +28,7 @@ import { feetUnder, type HandsHost, LOAD_FLOOR, type OnFootHands } from "./engin
 import { OnFootRest } from "./engine-onfoot-rest.ts";
 import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import type { OnFootSteer } from "./engine-onfoot-steer.ts";
-import { OnFootTalk } from "./engine-onfoot-talk.ts";
+import { OnFootTalk, wouldTalk } from "./engine-onfoot-talk.ts";
 import type { LyingThing } from "./engine-openworld.ts";
 import { DOWN } from "./engine-openworld-downed.ts";
 import { ActFigure, FACED, SHUFFLE_M } from "./onfoot-figure.ts";
@@ -83,8 +80,6 @@ const KEEP_SEATED_RAD = 0.15;
 const EYES_OVER_CHEST = 0.25;
 /** A person's body walks up to this far (m) from her spot in the crowd's rows (`openworld-bodies.ts`, `LEASH`). */
 const BODY_STRAY = 3;
-/** Standing about or walking she can be spoken to, or seated; in a fight, a car's door, cuffs or a call she cannot. */
-const TALKS_WHILE = new Set<number>([ACTIVITY.none, ACTIVITY.idle, ACTIVITY.talk, ACTIVITY.sit, ACTIVITY.sitSteps, ACTIVITY.leadDog, ...HABITS]);
 /** He faces her this long (s), and walks on beside her this far (m) off if she does not stop, this much faster (m/s) a metre he falls behind. Tuned by feel. */
 const TALK_S = 3;
 const TALK_GAP = 1;
@@ -479,6 +474,7 @@ export class OnFootInteract {
   /** One frame on foot: looks round while he is free, else carries the action on. True while his walk controls are not his. */
   hold(dt: number): boolean {
     this.talk.frame(dt);
+    if (this.himself()) this.talk.notice(this.host.people(), _torso.x, this.feet, _torso.z, this.eyeDrop(), dt);
     this.hands.frame(dt);
     if (this.hands.golf.takeStray()) this.callAfter();
     if (this.host.guest()) this.followHost();
@@ -536,7 +532,7 @@ export class OnFootInteract {
   private callAfter(): void {
     const people = this.host.people();
     const keeper = people.rangeKeeper();
-    if (people.city !== null && keeper >= 0 && this.host.ragdolls.walkerTorso(_torso)) this.talk.tell(people, people.city, keeper, CLUB_GONE, _torso.x, _torso.z, this.eyeDrop());
+    if (people.city !== null && keeper >= 0 && this.himself()) this.talk.tell(people, people.city, keeper, CLUB_GONE, _torso.x, _torso.z, this.eyeDrop());
   }
 
   /** He is not on foot in the open world any more: whatever he was doing is over, and nobody speaks to him. What is in one hand waits for him to get out of his car, but not in another scene. */
@@ -923,7 +919,7 @@ export class OnFootInteract {
     for (let civilian = 0; civilian < poses.count; civilian++) {
       if (Math.abs(poses.x[civilian]! - _torso.x) > far + BODY_STRAY || Math.abs(poses.z[civilian]! - _torso.z) > far + BODY_STRAY) continue;
       const animal = poses.look[civilian]! >>> LOOK.speciesShift !== SPECIES.person;
-      if (!(animal ? this.atRest(civilian) : this.wouldTalk(crowd, civilian)) || !people.personSpot(civilian, _spot)) continue;
+      if (!(animal ? this.atRest(civilian) : wouldTalk(crowd, civilian)) || !people.personSpot(civilian, _spot)) continue;
       const dx = _spot.x - _torso.x;
       const dz = _spot.z - _torso.z;
       const gap = hypot2(dx, dz);
@@ -1004,13 +1000,6 @@ export class OnFootInteract {
       if (detCos(off) < (kept ? KEPT_PROP_ARC : PROP_ARC) || this.host.people().wallBetween(_torso.x, _torso.y, _torso.z, _prop.x, _torso.y, _prop.z)) continue;
       this.offer("prop", index, gap, PROP_REACH, off);
     }
-  }
-
-  private wouldTalk(crowd: CivilianCrowd, civilian: number): boolean {
-    const { poses, state } = crowd;
-    if (!TALKS_WHILE.has(poses.activity[civilian]!)) return false;
-    const purpose = purposeNow(state, civilian);
-    return purpose !== PURPOSE.flee && purpose !== PURPOSE.fight;
   }
 
   /** The seats' rows, read from the course's placements and the city's places once. */
