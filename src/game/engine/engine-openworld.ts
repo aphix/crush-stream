@@ -1937,6 +1937,17 @@ export class OpenWorldDirector {
     return count;
   }
 
+  /** `civilian` fell at (x, z), felled by whoever ran into her, in pool slot `runner` (-1: nobody): whether that was a player no cop saw at it, for others there to tell the police of. */
+  private isForWitnesses(crowd: CivilianCrowd, civilian: number, x: number, z: number, runner: number): boolean {
+    const { law, bodies } = this;
+    if (runner < 0 || law === null || bodies === null || !crowd.isGrownUp(civilian)) return false;
+    const person = bodies.personOfSlot(runner);
+    const people = crowd.poses.bodies;
+    if (person >= 0 && kindOf(person, people) !== BODY_KIND.player) return false;
+    // This machine's own player has no body among them: his walker is the pool's.
+    return law.knockedOver(x, z, this.seconds, person < 0 ? this.ports.ownActor() : idOf(person, people));
+  }
+
   /** A civilian the player shoved and who turned on him lands a swing while he is in reach: the walker's knockdown. The host's own walker only: a client's player is in none of the host's fights. */
   private landWalkerStrike(crowd: CivilianCrowd, dt: number): void {
     const { walkers } = crowd;
@@ -2858,7 +2869,7 @@ export class OpenWorldDirector {
     this.walkerBlowAt = -Infinity;
     if (this.ports.bodies !== undefined) this.bodies = new OpenWorldBodies(this.ports.bodies, map.places, this.crowd.poses.bodies, this.ports.tier() === POPULATION_TIER.phone ? BODY_COUNT.phone : BODY_COUNT.desktop);
     const crowd = this.crowd;
-    if (this.bodies !== null) this.bodies.fell = (civilian, x, z) => crowd.raiseFall(civilian, x, z);
+    if (this.bodies !== null) this.bodies.fell = (civilian, x, z, runner) => crowd.raiseFall(civilian, x, z, this.isForWitnesses(crowd, civilian, x, z, runner));
     this.gaze = new OpenWorldGaze(crowd.poses.count, map, { cars: () => this.ports.cars(), foot: (out) => this.ports.foot(out), lineOfSight: this.ports.law?.lineOfSight ?? null });
     if (this.art !== null) this.art.gaze = this.gaze.gaze;
     this.minds = new OpenWorldMinds(crowd.poses.count);

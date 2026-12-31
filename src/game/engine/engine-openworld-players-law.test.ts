@@ -16,7 +16,7 @@ const map = buildFixtureMap();
 /** The host's own player, and the guest whose walker the host's law is told of. */
 const OWN = 0;
 const GUEST = 1;
-/** The resident the guest shoves, and how far from her the host's own player stands (m). */
+/** The resident the guest strikes, and how far from her the host's own player stands (m). */
 const VICTIM = 0;
 const FAR_M = 400;
 /** The frames a hold and a few metres of street take, with room to spare. */
@@ -75,44 +75,39 @@ function playersNamed(crowd: CivilianCrowd, kind: number): number[] {
   return named;
 }
 
-function guestShovesVictim(crowd: CivilianCrowd): void {
-  crowd.raiseEvent(EVENT_KIND.push, VICTIM);
-  crowd.raiseEvent(EVENT_KIND.walker, 3);
+/** The guest has struck her where the cop sees it. */
+function guestStrikesVictim(director: OpenWorldDirector): void {
+  director["law"]!.playerStruck(director["seconds"], false, GUEST);
 }
 
 describe("given a solo host in the open world with its own player and a guest both on foot and a foot cop beside the guest", () => {
-  it("when the crowd's log tells of a civilian shoved where the guest stands, then the cops are after the guest, not the host's player, and the log names the guest", () => {
+  it("when the guest strikes a civilian beside a cop, then the cops are after the guest, not the host's player, and the log names the guest", () => {
     const { director, crowd, scene } = hostWithTwoOnFoot({ calls: 0 });
-    guestShovesVictim(crowd);
+    guestStrikesVictim(director);
     director.step(FRAME_SECONDS);
     expect(scene.footChaseOf(strip(), GUEST), "a chase of the guest").toBe(true);
     expect(scene.footChaseOf(strip(), OWN), "a chase of the host's player").toBe(false);
     expect(firstMismatch(playersNamed(crowd, EVENT_KIND.footChase), [GUEST]), "the players the log names as chased").toBeUndefined();
   });
 
-  // mutation: sed -i 's/      if (this.ports.graced?.(actor) !== true) this.scene.playerShoved(this.shoveSeconds, actor);/      this.scene.playerShoved(this.shoveSeconds, actor);/' src/game/engine/engine-openworld-law.ts
-  it("when the guest was seated just now and bumps somebody a cop sees, then nobody is after him; when he hits her instead, the cops come at once", () => {
-    const { director, crowd, scene } = hostWithTwoOnFoot({ calls: 0 }, true, [], false);
-    guestShovesVictim(crowd);
-    director.step(FRAME_SECONDS);
-    expect(scene.footChaseOf(strip(), GUEST), "after the bump").toBe(false);
-    director["law"]!.playerStruck(director["seconds"], false, GUEST);
-    expect(scene.footChaseOf(strip(), GUEST), "after the blow").toBe(true);
-  });
-
-  // mutation: sed -i 's/      if (!this.grace.has(actor) || (actor === this.ports.ownActor()/      if (actor > 0 || (actor === this.ports.ownActor()/' src/game/engine/engine-openworld.ts
-  it("when the guest has been on the move for the length of his grace, then a bump a cop sees brings the cops after him", () => {
+  it("when the guest was seated just now and runs somebody over beside a cop, then nobody is after him; when he hits her instead, or once he has been on the move for his grace, the cops come", () => {
     const { director, crowd, scene, places } = hostWithTwoOnFoot({ calls: 0 }, true, [], false);
-    places.guestVelocityX = 8;
-    director["spendGrace"](GRACE_SECONDS);
-    guestShovesVictim(crowd);
-    director.step(FRAME_SECONDS);
-    expect(scene.footChaseOf(strip(), GUEST), "a chase of the guest").toBe(true);
+    const runsHerOver = (): boolean => director["law"]!.knockedOver(crowd.poses.x[VICTIM]!, crowd.poses.z[VICTIM]!, director["seconds"], GUEST);
+    expect(runsHerOver(), "in his first moments: for others to tell").toBe(false);
+    expect(scene.footChaseOf(strip(), GUEST), "in his first moments").toBe(false);
+    guestStrikesVictim(director);
+    expect(scene.footChaseOf(strip(), GUEST), "after a blow").toBe(true);
+    const later = hostWithTwoOnFoot({ calls: 0 }, true, [], false);
+    later.places.guestVelocityX = 8;
+    later.director["spendGrace"](GRACE_SECONDS);
+    later.director["law"]!.knockedOver(later.crowd.poses.x[VICTIM]!, later.crowd.poses.z[VICTIM]!, later.director["seconds"], GUEST);
+    expect(later.scene.footChaseOf(strip(), GUEST), "after his grace").toBe(true);
+    expect(places.guestVelocityX, "control: the first stood").toBe(0);
   });
 
   it("when the log names a chase, then it names the cop who answers it first", () => {
     const { director, crowd } = hostWithTwoOnFoot({ calls: 0 });
-    guestShovesVictim(crowd);
+    guestStrikesVictim(director);
     director.step(FRAME_SECONDS);
     const log = crowd.eventLog();
     const at = log.findIndex((entry, index) => index % EVENT_TRIPLE === 0 && entry === EVENT_KIND.footChase);
@@ -123,7 +118,7 @@ describe("given a solo host in the open world with its own player and a guest bo
   it("when a cop holds the guest the whole hold, then the log names the guest's arrest and the host's own engine is told nothing of it", () => {
     const heard = { calls: 0 };
     const { director, crowd } = hostWithTwoOnFoot(heard);
-    guestShovesVictim(crowd);
+    guestStrikesVictim(director);
     for (let frame = 0; frame < MAX_ARREST_FRAMES && playersNamed(crowd, EVENT_KIND.footArrest).length === 0; frame++) director.step(FRAME_SECONDS);
     expect(firstMismatch(playersNamed(crowd, EVENT_KIND.footArrest), [GUEST]), "the players the log names as arrested").toBeUndefined();
     expect(heard.calls, "calls to the host's own engine about its own player's arrest").toBe(0);
@@ -131,7 +126,7 @@ describe("given a solo host in the open world with its own player and a guest bo
 
   it("when the guest is given a seat in a car with the hold over half run, his walker still by its door, then the cops let him go: no arrest is told and no car is brought anywhere", () => {
     const { director, crowd, scene, places, broughtTo } = hostWithTwoOnFoot({ calls: 0 });
-    guestShovesVictim(crowd);
+    guestStrikesVictim(director);
     const chase = strip();
     for (let frame = 0; frame < MAX_ARREST_FRAMES && chase.hold <= 0.5; frame++) {
       director.step(FRAME_SECONDS);
@@ -147,7 +142,7 @@ describe("given a solo host in the open world with its own player and a guest bo
 
   it("when the guest keeps walking at 3 m/s with the cop behind him, then the hold never fills: the chase stays open and no arrest is told", () => {
     const { director, crowd, scene, places } = hostWithTwoOnFoot({ calls: 0 });
-    guestShovesVictim(crowd);
+    guestStrikesVictim(director);
     places.guestVelocityX = GUEST_WALK_MPS;
     for (let frame = 0; frame < WALKING_FRAMES; frame++) {
       places.guestX += GUEST_WALK_MPS * FRAME_SECONDS;

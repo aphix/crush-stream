@@ -55,6 +55,10 @@ export class RagdollBodyHost {
     return true;
   }
 
+  takeRunner(slot: number): number {
+    return this.ragdolls().takeRunner(slot);
+  }
+
   torsoOver(slot: number): number {
     return this.ragdolls().dollTorsoOver(slot);
   }

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { CRIME_KIND, CRIME_LAG_TICKS, EVENT_KIND, EVENT_LEAD_TICKS, FIGHT_BACK_TICKS, FLAG, JAIL_TICKS, NEED, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR, WANTED_TICKS } from "./civilian-constants.ts";
+import { CRIME_KIND, CRIME_LAG_TICKS, DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FIGHT_BACK_TICKS, FLAG, JAIL_TICKS, NEED, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR, WANTED_TICKS } from "./civilian-constants.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
-import { applyReactionEvents, queueEvents } from "./civilian-events.ts";
+import { applyReactionEvents, queueEvents, spotSubject } from "./civilian-events.ts";
 import { buildingLines, historyLines, moodOf, residentNameText } from "./civilian-mood.ts";
 import { EVENT_CODE, MOOD } from "./civilian-names.ts";
 import { runTicks, stateDigest } from "./civilian-run.test-util.ts";
@@ -422,6 +422,25 @@ describe("given a crime at the bodega with sixteen people out at doors a short w
   const happened = sinceCrimeDue(cast);
   raiseCrime(cast, happened);
   applyReactionEvents(state, happened + EVENT_LEAD_TICKS);
+
+  it("when it is somebody a player ran over on foot instead, then some of them phone the police, nobody runs from it, and she herself phones nobody", () => {
+    const fallen = crimeScene();
+    const others = Array.from({ length: 16 }, (_, at) => fallen.resident + 3 + at);
+    for (const other of [fallen.resident, ...others]) stageResident(fallen.state, other, { place: HOME_A1, tick: fallen.tick, nextDecision: fallen.tick + 1000, purpose: PURPOSE.stoopSit });
+    const { placeX, placeZ } = fallen.state.index;
+    const at = fallen.tick / DECISION_HZ;
+    const her = [EVENT_KIND.fell, fallen.resident, at, EVENT_KIND.spotX, spotSubject(placeX[HOME_A1]!), at, EVENT_KIND.spotZ, spotSubject(placeZ[HOME_A1]!), at];
+    const callersOf = (events: number[]): number[] => {
+      queueEvents(fallen.state, fallen.tick, events);
+      applyReactionEvents(fallen.state, fallen.tick + EVENT_LEAD_TICKS);
+      return [fallen.resident, ...others].filter((who) => intAt(fallen.state, who, RESIDENT_INT.legPurpose) === PURPOSE.report);
+    };
+    expect(callersOf(her), "callers when she fell by herself").toHaveLength(0);
+    const callers = callersOf([...her, EVENT_KIND.walker, 0, at]);
+    expect(callers.length, "callers when a player ran into her").toBeGreaterThan(0);
+    expect(callers.includes(fallen.resident), "she herself").toBe(false);
+    expect(others.filter((who) => historyLines(fallen.state, who)[0]?.startsWith("ran home from trouble")), "who ran home").toHaveLength(0);
+  });
 
   it("when the reaction tick has come, then some of them report it, the rest run for home, and nobody does neither", () => {
     const reported = witnesses.filter((witness) => intAt(state, witness, RESIDENT_INT.legPurpose) === PURPOSE.report);

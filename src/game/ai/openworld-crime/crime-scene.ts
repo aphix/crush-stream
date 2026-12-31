@@ -475,14 +475,9 @@ export class CrimeScene {
     this.law.players[actor]?.struck(seconds);
   }
 
-  /** Player `actor` on foot shoved a civilian at crowd second `seconds`. */
-  playerShoved(seconds: number, actor = this.ports.self()): void {
-    this.law.players[actor]?.shoved(seconds);
-  }
-
-  /** The actor on foot nearest (x, z), -1 when none is. */
-  footActorNear(x: number, z: number): number {
-    return this.law.playerNear(x, z);
+  /** Player `actor` ran into a grown-up civilian, who went down at (x, z) at crowd second `seconds`: whether no cop saw it, and it is for others to tell of. */
+  playerKnockedOver(x: number, z: number, seconds: number, actor = this.ports.self()): boolean {
+    return this.law.players[actor]?.knockedOver(x, z, seconds) === true;
   }
 
   /** The actor this machine's own player is. */

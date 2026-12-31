@@ -9,7 +9,7 @@ import { blankAtDoor, copAtDoor, PAIR_SECONDS } from "./car-boarding.ts";
 import { CAR_AWAITED } from "./arrests.ts";
 import { CASE_PHASE, ESCORT_TO, SUBJECT_MODE } from "./case-table.ts";
 import { CAR_LINGER_SECONDS, CONVEY_GIVE_UP_SECONDS, ESCORT_SPEED, FOOT_COP_COUNT } from "./crime-constants.ts";
-import { bustedResidents, harness, kerbCar, playerShoves, runFor, runUntil, STATION_X, type Harness } from "./crime-fixture.test-util.ts";
+import { bustedResidents, harness, kerbCar, playerStrikes, runFor, runUntil, STATION_X, type Harness } from "./crime-fixture.test-util.ts";
 import type { FakeStreet } from "./crime-street.test-util.ts";
 import { COP_MODE } from "./foot-cops.ts";
 
@@ -218,7 +218,7 @@ describe("given a peer that hears of the ride of the player on foot from the hos
   function heldOnFoot(parked = { x: 52 }): Harness {
     const run = harness([40, 0, 0], { station: true, rides: { ...kerbCar(parked), carForArrest: () => CAR_AWAITED } });
     run.scene.setFoot(true, 65, 0, 1, 0, 0);
-    playerShoves(run);
+    playerStrikes(run);
     runTo(run, SUBJECT_MODE.escorted, 1);
     return run;
   }
