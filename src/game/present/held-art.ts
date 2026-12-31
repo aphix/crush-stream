@@ -237,10 +237,14 @@ function golfClub(): Piece[] {
   ];
 }
 
-/** Barbecue tongs: two steel arms from a spring in the palm to their scalloped ends, a hand's breadth apart. */
+/** Barbecue tongs, as wide in the hand as a phone: two steel arms from the spring at the wrist, a grip along either edge of the hand, to their scalloped ends. */
 function tongs(): Piece[] {
-  const pieces: Piece[] = [[cyl(0.0175, 0.0165, -0.07, 0.13, 8), GRIP_TAPE, MAT.TOOL_RUBBER]];
-  for (const side of [-1, 1]) pieces.push([box(0.012, 0.25, 0.004, side * 0.018, 0.24, 0).rotateZ(-side * 0.03), CLUB_STEEL, MAT.TOOL_CHROME], [box(0.03, 0.04, 0.008, side * 0.03, 0.37, 0), CLUB_STEEL, MAT.TOOL_CHROME]);
+  const pieces: Piece[] = [[box(0.086, 0.06, 0.01, 0, -0.06, 0), CLUB_STEEL, MAT.TOOL_CHROME]];
+  for (const side of [-1, 1]) {
+    pieces.push([box(0.014, 0.15, 0.01, side * 0.036, 0.015, 0), GRIP_TAPE, MAT.TOOL_RUBBER]);
+    pieces.push([box(0.012, 0.27, 0.004, 0, 0.135, 0).rotateZ(side * 0.06).translate(side * 0.036, 0.09, 0), CLUB_STEEL, MAT.TOOL_CHROME]);
+    pieces.push([box(0.024, 0.04, 0.012, side * 0.02, 0.37, 0), CLUB_STEEL, MAT.TOOL_CHROME]);
+  }
   return pieces;
 }
 

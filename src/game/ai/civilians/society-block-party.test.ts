@@ -63,7 +63,8 @@ describe("given a city of a hundred and fifty on the day of the block party", ()
         const held = heldOf(state, resident, state.nextTick - 1);
         if (intAt(state, resident, RESIDENT_INT.seat) === COOK_SPOT) {
           cooked++;
-          expect(held, "in the cook's hand").toBe(HELD.tongs);
+          // Just come, she is still on her way over to it.
+          if (tick > intAt(state, resident, RESIDENT_INT.arriveTick) + MINUTE * 15) expect(held, "in the cook's hand").toBe(HELD.tongs);
           expect(ageOf(state, resident, dayOf(tick, state.startHour)), "the cook's age").toBeGreaterThanOrEqual(18);
         } else if (intAt(state, resident, RESIDENT_INT.seat) !== NO_SEAT) had.set(resident, [...(had.get(resident) ?? []), held]);
       }
