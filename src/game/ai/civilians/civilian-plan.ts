@@ -329,11 +329,14 @@ export function takeSeat(state: CityState, resident: number, place: number, purp
   if (dwellMinutes < SEAT_MIN_DWELL_MINUTES) return;
   const venue = state.venues.venueOf[place]!;
   const lead = state.ints[base + RESIDENT_INT.groupLead]!;
-  if (isSeatedVenue(venue) && ((lead !== NO_PLACE && claimTable(state, resident, place, lead)) || claimSeat(state, resident, place, false))) return;
-  if (!isCounterVenue(venue) || state.venues.standCount[place] === 0 || claimStand(state, resident, place, false)) return;
-  // Every seat, standing spot and spot of standing room is taken: she walks in, buys and goes, never in the room unseen.
+  const hasStands = isCounterVenue(venue) && state.venues.standCount[place]! > 0;
+  const isSeated = isSeatedVenue(venue) && ((lead !== NO_PLACE && claimTable(state, resident, place, lead)) || claimSeat(state, resident, place, false));
+  const hasSpot = isSeated || (hasStands && claimStand(state, resident, place, false));
+  if (!hasSpot && !hasStands) return;
+  // She is there long enough to buy once she has walked in; with every seat and spot taken no longer, never in the room unseen.
   const walkIn = state.ints[base + RESIDENT_INT.pathCount]! > 0 ? walkInTicks(state, resident, place) : 0;
-  state.ints[base + RESIDENT_INT.nextDecisionTick] = state.ints[base + RESIDENT_INT.arriveTick]! + walkIn + BUY_TICKS;
+  const least = state.ints[base + RESIDENT_INT.arriveTick]! + walkIn + BUY_TICKS;
+  state.ints[base + RESIDENT_INT.nextDecisionTick] = hasSpot ? Math.max(least, state.ints[base + RESIDENT_INT.nextDecisionTick]!) : least;
 }
 
 /** Whether every seat in `place`'s own room and every standing spot is held, and none by her: a room with standing spots she cannot stay in. */
