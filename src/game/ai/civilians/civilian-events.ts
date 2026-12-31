@@ -52,6 +52,7 @@ import { endFight, sendResidentTo } from "./civilian-plan.ts";
 import { applyBrokeOut, applyCarStolen, applyGetaway, applyGotAway, applyRan, applyResisted } from "./society-chase.ts";
 import { applyTowIn, applyTowOut } from "./society-tow.ts";
 import { applyScared, applySentHome, catchOn } from "./society-antics.ts";
+import { applyHelped } from "./society-helped.ts";
 import { dogOfSubject, eatFromPlayer, knockDog } from "./society-dogs.ts";
 import { letGoOfChild } from "./society-children.ts";
 import { slipLeash } from "./society-dog-walks.ts";
@@ -133,7 +134,7 @@ function noteOutOfCar(state: CityState, events: ArrayLike<number>, at: number, r
 }
 
 /** Whose knock the subject `subject` of a `knock` or `ambulance` event is: a resident, or a dog of the table, numbered after them (a dog's knock has where it lay over it). */
-function knockedOf(subject: number): number {
+export function knockedOf(subject: number): number {
   return subject % WORD;
 }
 
@@ -238,7 +239,7 @@ export function subjectInRange(state: CityState, kind: number, subject: number):
   if (kind === EVENT_KIND.idea) return isIdeaSubject(state, subject);
   if (kind === EVENT_KIND.news) return isNewsSubject(state, subject);
   if (kind === EVENT_KIND.askedPlayer) return actorOfAsk(subject) < PLAYER_ACTORS;
-  if (kind === EVENT_KIND.knock || kind === EVENT_KIND.ambulance) return knockedOf(subject) < state.capacity + state.dogs.capacity;
+  if (kind === EVENT_KIND.knock || kind === EVENT_KIND.ambulance || kind === EVENT_KIND.helped) return knockedOf(subject) < state.capacity + state.dogs.capacity;
   return NAMES_A_RESIDENT.has(kind) && subject < state.capacity;
 }
 
@@ -351,7 +352,17 @@ function changeNamed(state: CityState, event: PendingEvent, tick: number): void 
   else if (kind === EVENT_KIND.towOut || kind === EVENT_KIND.sweepOut || kind === EVENT_KIND.iceOut) applyTowOut(state, kind, subject, seconds, tick);
   else if (kind === EVENT_KIND.towIn) applyTowIn(state, subject, tick);
   else if (kind === EVENT_KIND.handFed) eatFromPlayer(state, subject, tick);
+  else if (kind === EVENT_KIND.helped && subject < state.capacity) applyHelped(state, subject, tick);
   else if (kind === EVENT_KIND.news) hearNews(state, subject, tick);
+}
+
+/** Whether a player phoned for the ambulance of `call`: nobody else needs to. */
+function isPlayersCall(state: CityState, call: PendingEvent): boolean {
+  for (let at = 0; at < state.events.length; at++) {
+    const { kind, subject, seconds } = state.events[at]!;
+    if (kind === EVENT_KIND.helped && subject === call.subject && seconds === call.seconds) return true;
+  }
+  return false;
 }
 
 /** The others' side of the event: who saw it, phones or takes it up. */
@@ -361,7 +372,7 @@ function drawOthersIn(state: CityState, event: PendingEvent, tick: number): void
   if (kind === EVENT_KIND.knock) {
     applyKnockWitness(state, knockedOf(subject), seconds, tick);
     alarmAtKnock(state, knockedOf(subject), tick);
-  } else if (kind === EVENT_KIND.ambulance) callAmbulanceFor(state, subject, tick);
+  } else if (kind === EVENT_KIND.ambulance && !isPlayersCall(state, event)) callAmbulanceFor(state, subject, tick);
   else if (kind === EVENT_KIND.wreck || kind === EVENT_KIND.danger) {
     const node = kind === EVENT_KIND.wreck ? state.index.doorNode[subject]! : subject;
     alarmAt(state, nodeX[node]!, nodeZ[node]!, tick, NO_PLACE, LOOK_ON_CRASH_MINUTES, ATTENTION_CRASH);

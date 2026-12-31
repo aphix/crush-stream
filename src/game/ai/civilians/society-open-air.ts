@@ -5,6 +5,7 @@ import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { DECISION_HZ, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { isOffStreet, type CityState } from "./civilian-state.ts";
 import type { ActivityReading } from "./society-activity.ts";
+import { isWoken, sitsUp } from "./society-act-reader.ts";
 import { walkOutTicks } from "./society-aisle.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
 
@@ -49,6 +50,12 @@ function lieDown(state: CityState, resident: number, place: number, spot: number
   out.fixed = true;
   out.code = ACTIVITY.asleep;
   out.sinceSeconds = seconds - intAt(state, resident, RESIDENT_INT.arriveTick) / DECISION_HZ;
+  if (!isWoken(state, resident)) return;
+  if (out.surfaceY > BEDROLL_TOP) sitsUp(out);
+  else {
+    out.surfaceY = 0;
+    out.code = ACTIVITY.idle;
+  }
 }
 
 /** What `resident`, whom `out` has sitting or standing on her spot `spot` of `place`, does there: talking to whoever has the spot beside hers, seeing to the bed before her, asleep for the night. */

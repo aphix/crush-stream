@@ -1,8 +1,9 @@
 /** Seconds the reset control (R, the pad's D-pad ↓, the thumb pad's button) is held before the car goes back keeping its damage. */
 export const RESET_HOLD = 0.8;
 
-/** Seconds R or the pad's D-pad ↓ is held on foot before it puts him in his car: past any slip of a finger, short enough to wait for. */
-export const FOOT_RESET_HOLD = 0.6;
+/** Seconds any of the three is held on foot before it puts him in his car: he would lose his place, so past any slip of a finger; the HUD shows it from `FOOT_RESET_SHOWN` on. */
+export const FOOT_RESET_HOLD = 1.5;
+export const FOOT_RESET_SHOWN = 0.1;
 
 /**
  * One reset control, from press to release: a press released before `RESET_HOLD` is a tap (a reset as it always was: repaired, after
