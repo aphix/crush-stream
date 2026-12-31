@@ -11,6 +11,7 @@ import { roofPoint } from "../world/openworld/openworld-roofs.ts";
 import { HOLES, TEES } from "../world/openworld/roof-range.ts";
 import { blankPad, PAD_BUTTON } from "../vehicle/gamepad.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
+import { HEAD_GRACE_SECONDS } from "./engine-openworld-grace.ts";
 import type { OpenWorldGolf } from "./openworld-golf.ts";
 
 const LINK = "#scene=openworld&seed=beef";
@@ -195,7 +196,7 @@ describe("given the real engine in the open world, its player up at the driving 
     standAt(5, 0, 12, HELD.none);
     const { tees } = golf();
     const heads = golf()["heads"]!;
-    rig.engine["openWorld"]["grace"]["left"].fill(0);
+    rig.engine["openWorld"]["grace"].pass(HEAD_GRACE_SECONDS);
     const aim = new Float64Array(3);
     expect(heads.find(0, tees[0]!, tees[1]!, tees[2]!, NaN, aim), "control: a golfer sees him").toBe(true);
     heads.meet(Object.assign(new LookRay(), { eyeX: aim[0]!, eyeY: aim[1]!, eyeZ: aim[2]! - 0.5, dirX: 0, dirY: 0, dirZ: 1 }), 1, 7);

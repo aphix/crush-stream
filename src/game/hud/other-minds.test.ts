@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CASE_KIND } from "../ai/openworld-crime/case-table.ts";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { residentNameText } from "../ai/civilians/civilian-mood.ts";
 import { TICKS_PER_GAME_HOUR } from "../ai/civilians/civilian-constants.ts";
@@ -24,7 +25,7 @@ describe("given a city with its cops, its cats and its dogs", () => {
   it("when a cop who leads somebody away is watched, then the panel has the cop's name and duty, whom he leads and the officer with him", () => {
     const cops = createCrowdPoses(2);
     cops.activity[0] = ACTIVITY.escorting;
-    const mind = copMind(state, cops, 0, { suspect: { subject: owner, jaywalk: false }, duty: { mode: COP_MODE.escort, partners: [1] } });
+    const mind = copMind(state, cops, 0, { suspect: { subject: owner, kind: CASE_KIND.crime }, duty: { mode: COP_MODE.escort, partners: [1] } });
     expect(mind.title).toMatch(/^Officer \w+/);
     expect(factOf(mind, "Duty")).toBe("taking somebody in");
     expect(factOf(mind, "With")).toContain(`leading away ${residentNameText(state, owner)} for`);
