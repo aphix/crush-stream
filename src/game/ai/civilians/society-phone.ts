@@ -95,9 +95,9 @@ export function phoneOf(state: CityState, resident: number, tick: number): numbe
 }
 
 /** `resident`, whom `out` has standing out at a door, walks up and down along the front while she talks on the phone. */
-export function paceOnCall(state: CityState, resident: number, seconds: number, out: ActivityReading): void {
-  if (pastimeOf(state, resident, Math.floor(seconds * DECISION_HZ)) !== PASTIME.call) return;
-  const into = seconds - pastime.from / DECISION_HZ;
+export function paceOnCall(state: CityState, resident: number, out: ActivityReading): void {
+  if (pastimeOf(state, resident, Math.floor(out.clock * DECISION_HZ)) !== PASTIME.call) return;
+  const into = out.clock - pastime.from / DECISION_HZ;
   const quarter = ((into % UP_AND_DOWN_S) / UP_AND_DOWN_S) * 4;
   const isGoing = quarter < 1 || quarter >= 3;
   const along = UP_AND_DOWN_M * (quarter < 1 ? quarter : quarter < 3 ? 2 - quarter : quarter - 4);

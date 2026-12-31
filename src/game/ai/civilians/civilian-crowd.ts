@@ -39,7 +39,7 @@ import { writeHand, writeTasting } from "./civilian-held.ts";
 import type { CivilianRemote } from "./civilian-remote.ts";
 import { CrowdSeparation } from "./civilian-separation.ts";
 import type { CityState, WeighedOption } from "./civilian-state.ts";
-import { CivilianBlow, findCivilianBlow, knockoutBlow, readActivity } from "./society-activity.ts";
+import { CivilianBlow, findCivilianBlow, knockoutBlow, readActivityAtClock } from "./society-activity.ts";
 import { CrimeDesk } from "./society-crime.ts";
 import { ideaSubject } from "./society-ideas.ts";
 import { HABITS } from "./society-idle.ts";
@@ -88,7 +88,7 @@ export class CivilianCrowd {
   /** Host: something befell `resident`, told before it enters the log: one who is out on street repairs comes off them there, `how` (`OUT_HOW`). */
   befell: ((resident: number, how: number) => void) | null = null;
   /** What the society says each resident is doing: its own reader, set by a test that needs one the brain does not give yet. */
-  activityReader: typeof readActivity = readActivity;
+  activityReader = readActivityAtClock;
   /** Who is in danger of a car and who is down awaiting an ambulance; its `onAmbulanceCall` is called on the host. */
   readonly aftermath: CrowdAftermath;
   readonly dogs: DogPlacing;
@@ -420,7 +420,7 @@ export class CivilianCrowd {
       x[resident] = brainX[resident]!;
       z[resident] = brainZ[resident]!;
       if (laneWalking[resident] === 1) this.stoops?.keepOut(x, z, resident, wayX, wayZ);
-      this.walkers.addBody(x[resident]! + PRAM_AHEAD * detSin(yaw[resident]!), z[resident]! + PRAM_AHEAD * detCos(yaw[resident]!), velocityX[resident]!, velocityZ[resident]!);
+      this.walkers.addPram(resident, PRAM_AHEAD, x, z, yaw, velocityX, velocityZ);
     }
   }
 
@@ -566,7 +566,7 @@ export class CivilianCrowd {
       if (shown[resident] === 0) continue;
       const hitAge = seconds - this.hitSince[resident]!;
       if (this.state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.species] !== SPECIES.person) {
-        dart(this.poses, resident, hitAge);
+        dart(this.poses, resident, this.hitSince, this.separation.now);
         continue;
       }
       const isAtEase = activity[resident] === ACTIVITY.none || HABITS.has(activity[resident]!);

@@ -50,16 +50,21 @@ describe("given the society's rest weight by the hour", () => {
   it("when the weight is read on the hour and half past, then the hour is the table's and the half hour the mean of it and the next", () => {
     const state = emptyState();
     const rest = HOUR_WEIGHTS[NEED.rest];
+    const weightAt = (tick: number): number => {
+      const weight = new Float64Array(1);
+      restWeightAt(tick, state.startHour, weight);
+      return weight[0]!;
+    };
     for (const hour of [0, 6, 18, 20, 21, 22, 23]) {
-      expect(restWeightAt(tickAtHour(state, hour), state.startHour), `${hour}:00`).toBeCloseTo(rest[hour]!, 9);
-      expect(restWeightAt(tickAtHour(state, hour, 30), state.startHour), `${hour}:30`).toBeCloseTo((rest[hour]! + rest[(hour + 1) % 24]!) / 2, 9);
+      expect(weightAt(tickAtHour(state, hour)), `${hour}:00`).toBeCloseTo(rest[hour]!, 9);
+      expect(weightAt(tickAtHour(state, hour, 30)), `${hour}:30`).toBeCloseTo((rest[hour]! + rest[(hour + 1) % 24]!) / 2, 9);
     }
   });
 
   it("when bedtimes are read over many residents, then none sleeps below the range, all do above it, and in between they go to bed at their own pace", () => {
     const asleepShare = (weight: number): number => {
       let asleep = 0;
-      for (let resident = 0; resident < BEDTIME_SAMPLE; resident++) if (sleepsAt(lastRankAt(weight), resident)) asleep++;
+      for (let resident = 0; resident < BEDTIME_SAMPLE; resident++) if (sleepsAt(lastRankAt(Float64Array.of(weight)), resident)) asleep++;
       return asleep / BEDTIME_SAMPLE;
     };
     expect(asleepShare(0.45), "below the range").toBe(0);

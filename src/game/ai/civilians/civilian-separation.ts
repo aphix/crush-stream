@@ -1,4 +1,4 @@
-import { hypot2 } from "../../kernel/physics-core.js";
+import { hypot2At } from "../../kernel/physics-core.js";
 import { BODY_GAP, COINCIDENT_DISTANCE, MAX_OFFSET, MOVING_SPEED, OFFSET_SNAP_SECONDS, OFFSET_SPEED, PAIR_RANGE, PAIRS_PER_BODY, SEPARATION_CELLS, SEPARATION_PASSES, WALKER_CAPACITY } from "./civilian-crowd-constants.ts";
 
 /** The end of a chain of bodies in one grid cell. */
@@ -58,6 +58,8 @@ export class CrowdSeparation {
   /** The crowd time (s) of this resolve, written by the crowd (NaN: none), and of the last one: arrays, so no double is boxed. */
   readonly now = Float64Array.of(NaN);
   private readonly then = Float64Array.of(NaN);
+  /** How far (x, z) a body's offset moves in `ease`, and the length of that (`hypot2At`). */
+  private readonly moved = new Float64Array(3);
   /** Per body, its offset from the brain's spot as the last resolve drew it, and whether it was drawn. */
   private readonly lastOffsetX: Float32Array;
   private readonly lastOffsetZ: Float32Array;
@@ -116,7 +118,10 @@ export class CrowdSeparation {
       if (this.present[body] === 0 || this.drawn[body] === 0) continue;
       const moveX = this.drawX[body]! - this.brainX[body]! - this.lastOffsetX[body]!;
       const moveZ = this.drawZ[body]! - this.brainZ[body]! - this.lastOffsetZ[body]!;
-      const move = hypot2(moveX, moveZ);
+      this.moved[0] = moveX;
+      this.moved[1] = moveZ;
+      hypot2At(this.moved, 0);
+      const move = this.moved[2]!;
       if (move <= reach) continue;
       this.drawX[body] = this.brainX[body]! + this.lastOffsetX[body]! + (moveX * reach) / move;
       this.drawZ[body] = this.brainZ[body]! + this.lastOffsetZ[body]! + (moveZ * reach) / move;

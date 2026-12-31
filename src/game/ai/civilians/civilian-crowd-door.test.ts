@@ -8,7 +8,7 @@ import { PACE, people, sendAlong, streetEdge } from "./civilian-crowd-contact.te
 import { FRAME_SECONDS, newCrowd } from "./civilian-crowd.test-util.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { buildFixtureMap } from "./civilian-graph.test-util.ts";
-import { readActivity } from "./society-activity.ts";
+import { readActivityAtClock } from "./society-activity.ts";
 
 const map = buildFixtureMap();
 const EDGE = streetEdge(map, 20);
@@ -31,8 +31,8 @@ function crowdWithDriver(code: number | null, port: boolean) {
   const crowd = newCrowd(map);
   const [driver] = people(crowd, 1, true) as [number];
   const asked: number[] = [];
-  crowd.activityReader = (state, resident, seconds, out) => {
-    readActivity(state, resident, seconds, out);
+  crowd.activityReader = (state, resident, out) => {
+    readActivityAtClock(state, resident, out);
     if (resident !== driver || code === null) return;
     out.code = code;
     out.sinceSeconds = CLIP_CLOCK;

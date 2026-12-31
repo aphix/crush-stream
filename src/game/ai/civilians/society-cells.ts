@@ -197,8 +197,9 @@ function readCot(cell: Cell, bunk: Bunk, lies: boolean, out: ActivityReading): v
   out.leftSeconds = up;
 }
 
-/** `resident` in custody at crowd second `seconds`: brought in from the station's door to her cell, in it, or on her way out, to be at the door when she is free. Not placed (nobody sees her) before the rows have heard of it, with no cell to put her in, or no station. */
-export function readCell(state: CityState, resident: number, seconds: number, out: ActivityReading): void {
+/** `resident` in custody: brought in from the station's door to her cell, in it, or on her way out, to be at the door when she is free. Not placed (nobody sees her) before the rows have heard of it, with no cell to put her in, or no station. */
+export function readCell(state: CityState, resident: number, out: ActivityReading): void {
+  const seconds = out.clock;
   const cells = state.map.places[intAt(state, resident, RESIDENT_INT.place)]?.cells;
   const tick = Math.floor(seconds * DECISION_HZ);
   const held = cellOf(state, resident, tick);

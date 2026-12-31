@@ -22,7 +22,9 @@ function intAt(state: CityState, resident: number, field: number): number {
 
 /** The pirate radio's place in the cast, or none. */
 export function radioRole(state: CityState): number {
-  return state.cast.findIndex(({ member }) => member.trait === "radio");
+  // Asked in every frame of whoever is up by the mast: no function made for it.
+  for (let role = 0; role < state.cast.length; role++) if (state.cast[role]!.member.trait === "radio") return role;
+  return -1;
 }
 
 /** The house the pirate radio broadcasts from, or none. */

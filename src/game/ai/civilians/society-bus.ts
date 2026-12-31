@@ -219,10 +219,11 @@ function walkAtStop(aisle: Float32Array, start: StandSpot, end: StandSpot, into:
 }
 
 /**
- * Somebody at `place` to leave by the bus, who holds `spot` there, at crowd second `seconds`: from her place in the line to its door as it leaves, away with it (nobody sees her), and from its door when it has her back. False while she
+ * Somebody at `place` to leave by the bus, who holds `spot` there: from her place in the line to its door as it leaves, away with it (nobody sees her), and from its door when it has her back. False while she
  * waits, or when she is not taking one.
  */
-export function readAway(state: CityState, resident: number, place: number, spot: number, seconds: number, out: ActivityReading): boolean {
+export function readAway(state: CityState, resident: number, place: number, spot: number, out: ActivityReading): boolean {
+  const seconds = out.clock;
   const base = resident * RESIDENT_INT_STRIDE;
   const { ints } = state;
   if (!timeAway(state, place, ints[base + RESIDENT_INT.arriveTick]!) || ints[base + RESIDENT_INT.nextDecisionTick] !== away.ends) return false;
@@ -278,10 +279,13 @@ function stopAtNode(transit: CityTransit, node: number): number {
   return at;
 }
 
-/** Someone at a bus stop at crowd second `seconds`: she walks to her place in the row, waits facing the street and gets on as the bus leaves (at `leaves`), or gets off (at `parks`). A bus that has not come (`CityState.busSeen`) keeps her waiting. False while she is not at one. */
-export function readBusStop(state: CityState, resident: number, seconds: number, leaves: number, parks: number, out: ActivityReading): boolean {
+/** Someone at a bus stop: she walks to her place in the row, waits facing the street and gets on as the bus leaves (at `leaveTick`), or gets off (at `parkTick`). A bus that has not come (`CityState.busSeen`) keeps her waiting. False while she is not at one. */
+export function readBusStop(state: CityState, resident: number, leaveTick: number, parkTick: number, out: ActivityReading): boolean {
   const { transit, ints, pathNodes, pathDistance } = state;
   if (transit === null) return false;
+  const seconds = out.clock;
+  const parks = parkTick / DECISION_HZ;
+  let leaves = leaveTick / DECISION_HZ;
   const base = resident * RESIDENT_INT_STRIDE;
   const first = resident * MAX_PATH_NODES;
   if (seconds >= leaves && seconds < parks) {

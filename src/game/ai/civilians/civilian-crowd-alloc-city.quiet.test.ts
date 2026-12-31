@@ -6,8 +6,8 @@ import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { streetEdge, waitAtKerb } from "./civilian-crowd-contact.test-util.ts";
 import { newCrowd } from "./civilian-crowd.test-util.ts";
-import { gameHourAtMinute, gameMinuteAt, secondsOfGameMinutes } from "./civilian-clock.ts";
-import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, PURPOSE } from "./civilian-constants.ts";
+import { PURPOSE } from "./civilian-constants.ts";
+import { lateEvening } from "./civilian-crowd-evening.test-util.ts";
 import { placeNamed } from "./civilian-graph.test-util.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { stageResident } from "./society.test-util.ts";
@@ -20,10 +20,8 @@ const FRAMES_PER_TICK = 31;
 const MEASURED_FRAMES = 300;
 /** The sampling profiler's own cost and the read's boxed frame time are 4-5 KB of a read; a frame that boxes one number a walker reads far above this. */
 const BOUND_KB = 8;
-/** The city is read at this game hour, after this many crowd seconds of stepping: its streets busy with people going out and home. */
-const CITY_EVENING_HOUR = 23;
+/** Crowd seconds the city's evening is stepped before it is read: its streets busy with people going out and home. */
 const CITY_WARM_SECONDS = 200;
-const WARM_STEP = 1 / 16;
 // Its own file: the crowd's per-frame code compiles as it does in a game, not after other rows' crowds and readers taught V8 other call sites.
 
 describe("given 300 civilians on the city's own map late in the evening, many walking its streets", () => {
@@ -33,12 +31,7 @@ describe("given 300 civilians on the city's own map late in the evening, many wa
 
   beforeAll(() => {
     crowd = newCrowd(buildOpenWorldMap(layOutLots()), RESIDENTS);
-    crowd.step(FRAME_SECONDS, noCars, true);
-    const now = gameHourAtMinute(gameMinuteAt(FRAME_SECONDS), crowd.state.startHour) * MINUTES_PER_GAME_HOUR;
-    at = Math.floor(secondsOfGameMinutes((CITY_EVENING_HOUR * MINUTES_PER_GAME_HOUR - now + MINUTES_PER_GAME_DAY) % MINUTES_PER_GAME_DAY) * 2) / 2;
-    crowd.skipThrough(at);
-    for (let frame = 0; frame < CITY_WARM_SECONDS / WARM_STEP; frame++) crowd.step((at += WARM_STEP), noCars, true);
-    at = Math.floor(at * 2) / 2;
+    at = lateEvening(crowd, CITY_WARM_SECONDS);
   });
 
   it("when the whole crowd is stepped every frame for 300 frames within a tick, then the steps allocate nothing (the profiler's own cost is under the bound)", () => {

@@ -46,8 +46,9 @@ export function barksBy(dog: number, seconds: number): number {
   return Math.floor(seconds / BARK_EVERY_S + dog * 0.382);
 }
 
-/** How far open its mouth is then, 0 to 1. */
-export function barkOf(dog: number, seconds: number): number {
-  const since = (seconds / BARK_EVERY_S + dog * 0.382 - barksBy(dog, seconds)) * BARK_EVERY_S;
-  return since < BARK_S ? 4 * (since / BARK_S) * (1 - since / BARK_S) : 0;
+/** How far open its mouth is at crowd second `now[0]` as it barks, 0 to 1, into `mouths[dog]`: both in arrays, since a number handed to a call that is not inlined, or back from it, is boxed. */
+export function openMouth(mouths: Float32Array, dog: number, now: Float64Array): void {
+  const barks = now[0]! / BARK_EVERY_S + dog * 0.382;
+  const since = (barks - Math.floor(barks)) * BARK_EVERY_S;
+  mouths[dog] = since < BARK_S ? 4 * (since / BARK_S) * (1 - since / BARK_S) : 0;
 }

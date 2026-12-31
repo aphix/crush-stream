@@ -69,18 +69,18 @@ function bedtimeOf(resident: number): number {
   return BEDTIME_FROM + (1 - BEDTIME_FROM) * (bedtimeRankOf(resident) / BEDTIME_RANKS);
 }
 
-/** The society's rest weight at `tick`: the hour table's value for the hour, drawn to the next hour's by the minutes past. */
-export function restWeightAt(tick: number, startHour: number): number {
+/** The society's rest weight at `tick`, into `rest[0]` (handed back it would be boxed): the hour table's value for the hour, drawn to the next hour's by the minutes past. */
+export function restWeightAt(tick: number, startHour: number, rest: Float64Array): void {
   const hour = hourOfDay(tick, startHour);
   const into = (((tick + startHour * TICKS_PER_GAME_HOUR) % TICKS_PER_GAME_HOUR) + TICKS_PER_GAME_HOUR) % TICKS_PER_GAME_HOUR;
   const now = HOUR_WEIGHTS[NEED.rest][hour]!;
   const next = HOUR_WEIGHTS[NEED.rest][(hour + 1) % HOURS_PER_GAME_DAY]!;
-  return now + (next - now) * (into / TICKS_PER_GAME_HOUR);
+  rest[0] = now + (next - now) * (into / TICKS_PER_GAME_HOUR);
 }
 
-/** The last bedtime rank asleep at this rest weight, a whole number: V8 does not box it. */
-export function lastRankAt(restWeight: number): number {
-  return Math.floor(((restWeight - BEDTIME_FROM) / (1 - BEDTIME_FROM)) * BEDTIME_RANKS);
+/** The last bedtime rank asleep at the rest weight in `rest[0]`, a whole number: V8 does not box it. */
+export function lastRankAt(rest: Float64Array): number {
+  return Math.floor(((rest[0]! - BEDTIME_FROM) / (1 - BEDTIME_FROM)) * BEDTIME_RANKS);
 }
 
 /** Whether a resident resting at their own home is asleep when `lastRank` is the last rank that is. */
@@ -165,12 +165,14 @@ export function keepsLateHours(state: CityState, resident: number, tick: number)
 /** The last bedtime rank asleep at the tick last asked for: every resident at home asks it, every frame. One for everybody, one for those who live `NIGHT_SHIFT_HOURS` later. */
 const night = { tick: -1, startHour: -1, lastRank: 0 };
 const lateNight = { tick: -1, startHour: -1, lastRank: 0 };
+const restNow = new Float64Array(1);
 
 function lastRankAsleep(kept: typeof night, tick: number, startHour: number): number {
   if (kept.tick !== tick || kept.startHour !== startHour) {
     kept.tick = tick;
     kept.startHour = startHour;
-    kept.lastRank = lastRankAt(restWeightAt(tick, startHour));
+    restWeightAt(tick, startHour, restNow);
+    kept.lastRank = lastRankAt(restNow);
   }
   return kept.lastRank;
 }

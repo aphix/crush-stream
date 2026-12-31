@@ -79,7 +79,8 @@ describe("given three hundred people and the bus for four days", () => {
       rides.push(...boarding(state, tick));
       for (const ride of rides) {
         if (ride.parks !== tick || intAt(state, ride.resident, RESIDENT_INT.driveParkTick) !== tick) continue;
-        expect(readBusStop(state, ride.resident, tick / DECISION_HZ, ride.leaves / DECISION_HZ, tick / DECISION_HZ, reading), `resident ${ride.resident} is seen getting off`).toBe(true);
+        reading.clock = tick / DECISION_HZ;
+        expect(readBusStop(state, ride.resident, ride.leaves, tick, reading), `resident ${ride.resident} is seen getting off`).toBe(true);
         gotOff.set(ride, hypot2(reading.x - transit.stops[ride.off]!.x, reading.z - transit.stops[ride.off]!.z));
       }
       // One who finds it shut sets out again from there on the same tick.

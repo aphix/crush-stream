@@ -1,4 +1,4 @@
-import { detAtan2, detCos, detSin, hypot2, sinCosAt } from "../../kernel/physics-core.js";
+import { atan2At, detAtan2, detCos, detSin, hypot2, sinCosAt } from "../../kernel/physics-core.js";
 import { HELD } from "../../world/openworld/held-items.ts";
 import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { WALK_AGE } from "./civilian-ages.ts";
@@ -39,7 +39,7 @@ import {
 } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
-import { comesOverSeconds, hasLeftStreet, legPose } from "./civilian-leg.ts";
+import { comesOverSeconds, hasLeftStreet, legPoseAtClock } from "./civilian-leg.ts";
 import { MEAL, readMeal } from "./civilian-meal.ts";
 import { noteNeuroticism } from "./civilian-traits.ts";
 import { ageOf, isOffStreet, type CityState } from "./civilian-state.ts";
@@ -72,6 +72,8 @@ import { VENUE, hasDoor, hasRoomFor, isOutdoorPurpose } from "./society-venues.t
 
 /** What one resident is doing at a crowd time, for the crowd to copy into the drawn poses: `placed` says the brain gives their position (seated, at a counter, standing at a door, fighting) and `x`, `z`, `yaw` hold it; else they are on a leg (or inside) and the leg's pose applies. */
 export class ActivityReading {
+  /** The crowd second it is read at, for `readActivityAtClock` and every reader under it: handed down as an argument it was boxed, one object for each of them for every civilian every frame. */
+  clock = 0;
   code: number = ACTIVITY.none;
   sinceSeconds = 0;
   leftSeconds = ACTIVITY_OPEN_ENDED;
@@ -222,6 +224,9 @@ function readDoorStay(state: CityState, resident: number, place: number, stay: D
   if (intAt(state, resident, RESIDENT_INT.pathCount) > 0) walkOver(state, resident, place, out);
 }
 
+/** The way (x, z) somebody goes in, its angle out (`atan2At`). */
+const heads = new Float64Array(2);
+
 /** Her walk ended at the door of `place`, and `out` has her on her own spot by it: until she has walked over there at her own pace she is on the way. */
 function walkOver(state: CityState, resident: number, place: number, out: ActivityReading): void {
   const { doorX, doorZ } = state.map.places[place]!;
@@ -233,7 +238,10 @@ function walkOver(state: CityState, resident: number, place: number, out: Activi
   if (walked >= metres) return;
   out.x = doorX + (walked / metres) * wayX;
   out.z = doorZ + (walked / metres) * wayZ;
-  out.yaw = detAtan2(wayX, wayZ);
+  heads[0] = wayX;
+  heads[1] = wayZ;
+  atan2At(heads, 0);
+  out.yaw = heads[0]!;
   out.code = ACTIVITY.none;
   out.speed = speed;
   out.walked = walked;
@@ -267,8 +275,8 @@ function isStriker(state: CityState, resident: number, partner: number): boolean
   return partner < 0 || resident < partner || intAt(state, partner, RESIDENT_INT.fightPartner) !== resident;
 }
 
-/** A fight's clips from its first blow on, `FIGHT_TICKS` before its end; until then she comes back for it along her walk, or waits at her door for the one who does. `seconds` is `scratch.clock` as the caller was handed it. */
-function readFight(state: CityState, resident: number, seconds: number, out: ActivityReading): void {
+/** A fight's clips from its first blow on, `FIGHT_TICKS` before its end; until then she comes back for it along her walk, or waits at her door for the one who does. */
+function readFight(state: CityState, resident: number, out: ActivityReading): void {
   const partner = intAt(state, resident, RESIDENT_INT.fightPartner);
   // The other one knocked out or arrested is gone at once, her row's fight a few seconds later.
   const fighting = intAt(state, resident, RESIDENT_INT.fightTick) !== NEVER_TICK && scratch.tick < intAt(state, resident, RESIDENT_INT.fightPartedTick) && !(partner >= 0 && isOffStreet(state, partner, scratch.tick));
@@ -285,7 +293,8 @@ function readFight(state: CityState, resident: number, seconds: number, out: Act
   if (intAt(state, resident, RESIDENT_INT.pathCount) === 0) outAtDoor(state.map.places[intAt(state, resident, RESIDENT_INT.place)]!.doorNode, out);
   else {
     const { pose } = state;
-    legPose(state, resident, seconds, pose);
+    pose.clock = out.clock;
+    legPoseAtClock(state, resident, pose);
     out.fromNode = pose.from;
     out.toNode = pose.to;
     if (since < 0) {
@@ -464,11 +473,13 @@ function stepBack(state: CityState, resident: number, out: ActivityReading): voi
   out.z -= (toZ / distance) * step;
 }
 
-/** Someone walking who saw a hazard flinches for the recoil clip's length from the moment they noticed it (the hazard's tick and their own delay), stepping back from it and facing it, then walks on. `seconds` is `scratch.clock` as the caller was handed it: passed on as it came, it is not boxed again for `legPose`. */
-function readFlinch(state: CityState, resident: number, seconds: number, out: ActivityReading): void {
+/** Someone walking who saw a hazard flinches for the recoil clip's length from the moment they noticed it (the hazard's tick and their own delay), stepping back from it and facing it, then walks on. */
+function readFlinch(state: CityState, resident: number, out: ActivityReading): void {
   if (intAt(state, resident, RESIDENT_INT.alarmTick) === NEVER_TICK) return;
   scratch.flinch = scratch.clock - intAt(state, resident, RESIDENT_INT.alarmTick) / DECISION_HZ - intAt(state, resident, RESIDENT_INT.alarmDelay) / ALARM_DELAY_STEPS_PER_SECOND;
-  if (scratch.flinch < 0 || scratch.flinch >= ACTIVITY_SECONDS.recoil || !legPose(state, resident, seconds, state.pose) || state.pose.evading) return;
+  if (scratch.flinch < 0 || scratch.flinch >= ACTIVITY_SECONDS.recoil) return;
+  state.pose.clock = out.clock;
+  if (!legPoseAtClock(state, resident, state.pose) || state.pose.evading) return;
   out.placed = true;
   out.x = state.pose.x;
   out.z = state.pose.z;
@@ -778,9 +789,9 @@ function readAtEasel(state: CityState, resident: number, place: number, out: Act
 }
 
 /** A stay at a place in the open: on a spot of her own, walked to from the place's point on the walk graph as a seat in a room is from its door. Whoever has none (another place was wrecked under her) stands at that point. */
-function readOnSpot(state: CityState, resident: number, place: number, purpose: number, seconds: number, out: ActivityReading): void {
+function readOnSpot(state: CityState, resident: number, place: number, purpose: number, out: ActivityReading): void {
   const spot = intAt(state, resident, RESIDENT_INT.seat);
-  if (spot !== NO_SEAT && purpose === PURPOSE.busAway && readAway(state, resident, place, spot, seconds, out)) return;
+  if (spot !== NO_SEAT && purpose === PURPOSE.busAway && readAway(state, resident, place, spot, out)) return;
   const { age, rest } = scratch;
   if (spot === NO_SEAT || !readRoom(state, resident, place, false, spot, out)) {
     standAtDoor(state, resident, place, out);
@@ -790,12 +801,12 @@ function readOnSpot(state: CityState, resident: number, place: number, purpose: 
     return;
   }
   if (purpose !== PURPOSE.lookOn && purpose !== PURPOSE.callAmbulance) {
-    readOpenAir(state, resident, place, spot, seconds, out);
+    readOpenAir(state, resident, place, spot, out);
     return;
   }
   scratch.age = age;
   scratch.rest = rest;
-  if (out.code !== ACTIVITY.none && out.code !== ACTIVITY.sitDown && !getsUp(state, resident, seconds, out)) readWatcher(state, resident, purpose, out);
+  if (out.code !== ACTIVITY.none && out.code !== ACTIVITY.sitDown && !getsUp(state, resident, out)) readWatcher(state, resident, purpose, out);
 }
 
 function readIndoors(state: CityState, resident: number, place: number, out: ActivityReading): void {
@@ -883,6 +894,9 @@ function readRoofSpot(spots: Float32Array, ways: Float32Array | undefined, at: n
   out.feetY = spots[at + 4]!;
 }
 
+/** What `swingAt` is asked with, and answers in. */
+const swing = new Float64Array(3);
+
 /** She is up on the roof (`readRoofStay`): in a chair there, or at the parapet; on the inner stairs, up or down, nobody sees her. */
 function readOnRoof(state: CityState, resident: number, place: number, out: ActivityReading): boolean {
   if (!readRoofStay(state, resident, place, Math.floor(scratch.tick))) return false;
@@ -896,11 +910,13 @@ function readOnRoof(state: CityState, resident: number, place: number, out: Acti
   // At her stay's end she may stay on: her way back is part of her leaving (`readLeaving`).
   readRoofSpot(roofSpots!, roofWays, ROOF_STAY.spot * ROOF_SPOT_STRIDE, ROOF_STAY.downTick !== intAt(state, resident, RESIDENT_INT.nextDecisionTick), out);
   if (out.code !== ACTIVITY.idle || !golfs(intAt(state, resident, RESIDENT_INT.legPurpose))) return true;
-  const swing = swingAt(ROOF_STAY.spot, scratch.clock, scratch.age, ROOF_STAY.downTick / DECISION_HZ - scratch.clock);
-  if (swing < 0) return true;
+  swing[0] = scratch.clock;
+  swing[1] = scratch.age;
+  swing[2] = ROOF_STAY.downTick / DECISION_HZ - scratch.clock;
+  if (!swingAt(ROOF_STAY.spot, swing)) return true;
   out.code = ACTIVITY.teeOff;
-  out.sinceSeconds = swing;
-  out.leftSeconds = ACTIVITY_SECONDS.teeOff - swing;
+  out.sinceSeconds = swing[0]!;
+  out.leftSeconds = ACTIVITY_SECONDS.teeOff - swing[0]!;
   return true;
 }
 
@@ -983,16 +999,18 @@ function readWalk(state: CityState, resident: number, out: ActivityReading): voi
   const leaveTick = intAt(state, resident, RESIDENT_INT.driveLeaveTick);
   if (leaveTick === NEVER_TICK && seconds - from >= ACTIVITY_SECONDS.door && to - seconds >= ACTIVITY_SECONDS.door) return;
   if (goesForIceCream(state, resident)) {
+    const servedTick = intAt(state, resident, RESIDENT_INT.driveParkTick);
+    if (readLine(state, resident, leaveTick, servedTick, out)) return;
     const joins = leaveTick / DECISION_HZ;
-    const served = intAt(state, resident, RESIDENT_INT.driveParkTick) / DECISION_HZ;
-    if (readLine(state, resident, seconds, joins, served, out)) return;
+    const served = servedTick / DECISION_HZ;
     if (seconds < joins) to = joins;
     else from = served + CAR_OUT_TICKS / DECISION_HZ;
   } else if (leaveTick !== NEVER_TICK) {
     const leaveSeconds = leaveTick / DECISION_HZ;
-    const parkSeconds = intAt(state, resident, RESIDENT_INT.driveParkTick) / DECISION_HZ;
+    const parkTick = intAt(state, resident, RESIDENT_INT.driveParkTick);
+    const parkSeconds = parkTick / DECISION_HZ;
     const byBus = goesByBus(state, resident);
-    if (byBus && readBusStop(state, resident, seconds, leaveSeconds, parkSeconds, out)) return;
+    if (byBus && readBusStop(state, resident, leaveTick, parkTick, out)) return;
     const satSeconds = byBus ? leaveSeconds : satTick(state, resident) / DECISION_HZ;
     const gotInSeconds = satSeconds - ACTIVITY_SECONDS.carIn;
     const opensSeconds = byBus ? parkSeconds : getOutTick(state, resident) / DECISION_HZ;
@@ -1033,8 +1051,15 @@ function readWalk(state: CityState, resident: number, out: ActivityReading): voi
   }
 }
 
-/** Fills `out` with what resident `resident` is doing at crowd time `seconds`, from their row alone: a pure function of the row and the time (any frame rate, no allocation). */
+/** Fills `out` with what resident `resident` is doing at crowd time `seconds`: for one question. Whoever asks of everybody in every frame sets `out.clock` and asks `readActivityAtClock`. */
 export function readActivity(state: CityState, resident: number, seconds: number, out: ActivityReading): void {
+  out.clock = seconds;
+  readActivityAtClock(state, resident, out);
+}
+
+/** Fills `out` with what resident `resident` is doing at crowd time `out.clock`, from their row alone: a pure function of the row and the time (any frame rate, no allocation). */
+export function readActivityAtClock(state: CityState, resident: number, out: ActivityReading): void {
+  const seconds = out.clock;
   out.code = ACTIVITY.none;
   out.sinceSeconds = 0;
   out.leftSeconds = ACTIVITY_OPEN_ENDED;
@@ -1058,12 +1083,12 @@ export function readActivity(state: CityState, resident: number, seconds: number
   // Whole, as every tick it is held against is: V8 hands a whole number down unboxed.
   const tick = Math.floor(seconds * DECISION_HZ);
   if ((ints[base + RESIDENT_INT.flags]! & FLAG.custody) !== 0) {
-    readCell(state, resident, seconds, out);
+    readCell(state, resident, out);
     return;
   }
   if ((ints[base + RESIDENT_INT.flags]! & FLAG.hurt) !== 0 || (tick >= state.hiddenFromTick[resident]! && tick < state.hiddenUntilTick[resident]! && hasLeftStreet(state, resident, seconds))) return;
-  if (isOutOfCar(state, resident, seconds)) {
-    readOutOfCar(state, resident, seconds, out);
+  if (tick < state.outOfCars.untilTick[resident]! && isOutOfCar(state, resident, seconds)) {
+    readOutOfCar(state, resident, out);
     return;
   }
   scratch.clock = seconds;
@@ -1074,17 +1099,17 @@ export function readActivity(state: CityState, resident: number, seconds: number
     if (out.hidden) return;
   }
   if (ints[base + RESIDENT_INT.pathCount]! > 0 && tick < ints[base + RESIDENT_INT.asideTick]!) {
-    if (ints[base + RESIDENT_INT.act] === ACTIVITY.none) readFight(state, resident, seconds, out);
-    else readStreetAct(state, resident, seconds, out);
+    if (ints[base + RESIDENT_INT.act] === ACTIVITY.none) readFight(state, resident, out);
+    else readStreetAct(state, resident, out);
     return;
   }
   if (ints[base + RESIDENT_INT.pathCount]! > 0 && tick >= ints[base + RESIDENT_INT.departTick]! && tick < arriveTick) {
     readWalk(state, resident, out);
-    if (out.code === ACTIVITY.idle) readFidget(state, resident, seconds, out);
-    if (out.code === ACTIVITY.none) readFlinch(state, resident, seconds, out);
+    if (out.code === ACTIVITY.idle) readFidget(state, resident, out);
+    if (out.code === ACTIVITY.none) readFlinch(state, resident, out);
     if (out.code === ACTIVITY.none) readHand(state, resident, out);
-    if (out.code === ACTIVITY.none) readWalkingAct(state, resident, seconds, out);
-    if (out.code === ACTIVITY.none && ints[base + RESIDENT_INT.handTick] === NEVER_TICK && phoneOf(state, resident, Math.floor(tick)) === HELD.none) readFidget(state, resident, seconds, out);
+    if (out.code === ACTIVITY.none) readWalkingAct(state, resident, out);
+    if (out.code === ACTIVITY.none && ints[base + RESIDENT_INT.handTick] === NEVER_TICK && phoneOf(state, resident, tick) === HELD.none) readFidget(state, resident, out);
     return;
   }
   if (ints[base + RESIDENT_INT.pathCount]! > 0 && tick < ints[base + RESIDENT_INT.departTick]!) {
@@ -1106,8 +1131,8 @@ export function readActivity(state: CityState, resident: number, seconds: number
   scratch.rest = nextTick / DECISION_HZ - seconds;
   const purpose = ints[base + RESIDENT_INT.legPurpose]!;
   const isOpenAir = state.map.places[place]!.openAir !== undefined;
-  if (purpose === PURPOSE.fight) readFight(state, resident, seconds, out);
-  else if (isOpenAir && (!isOutdoorPurpose(purpose) || ints[base + RESIDENT_INT.seat] !== NO_SEAT)) readOnSpot(state, resident, place, purpose, seconds, out);
+  if (purpose === PURPOSE.fight) readFight(state, resident, out);
+  else if (isOpenAir && (!isOutdoorPurpose(purpose) || ints[base + RESIDENT_INT.seat] !== NO_SEAT)) readOnSpot(state, resident, place, purpose, out);
   else if (isOutdoorPurpose(purpose)) readOutdoor(state, resident, purpose, place, out);
   else if (comesFromEasel(state, resident, place, tick)) return;
   else if (isAsleep(state, resident, tick)) readAsleep(state, resident, place, out);
@@ -1116,11 +1141,11 @@ export function readActivity(state: CityState, resident: number, seconds: number
     else if (state.venues.venueOf[place] === VENUE.home && readSofa(state, resident, tick)) readOnSofa(state, place, out);
     else readIndoors(state, resident, place, out);
     standOnOwnFloor(state, place, out);
-    if (out.placed && !out.abed) readRoomAct(state, resident, place, seconds, out);
+    if (out.placed && !out.abed) readRoomAct(state, resident, place, out);
   }
   if (out.code === ACTIVITY.idle) {
-    if (isOutdoorPurpose(purpose) && !isOpenAir && !hasStoop(state.map.places[place]!)) paceOnCall(state, resident, seconds, out);
-    if (!isOpenAir || tick >= ints[base + RESIDENT_INT.handTick]! || ints[base + RESIDENT_INT.handTick] === NEVER_TICK) readFidget(state, resident, seconds, out);
+    if (isOutdoorPurpose(purpose) && !isOpenAir && !hasStoop(state.map.places[place]!)) paceOnCall(state, resident, out);
+    if (!isOpenAir || tick >= ints[base + RESIDENT_INT.handTick]! || ints[base + RESIDENT_INT.handTick] === NEVER_TICK) readFidget(state, resident, out);
   }
   if (ints[base + RESIDENT_INT.asideTick] !== 0) stepAside(state, resident, out);
 }

@@ -7,13 +7,13 @@ import type { DoorSpot } from "./civilian-car-door.ts";
 import { DECISION_HZ, FLAG, NO_PLACE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
 import { STRIDE_RADIANS_PER_METRE } from "./civilian-crowd-constants.ts";
 import { colouringOf } from "./civilian-descent.ts";
-import { LegPose, legPositionAt } from "./civilian-leg.ts";
+import { LegPose, legPositionAtClock } from "./civilian-leg.ts";
 import { placeAnimal } from "./animal-spot.ts";
-import { lookOf } from "./civilian-look-word.ts";
+import { lookBits } from "./civilian-look-word.ts";
 import { marksWord } from "./civilian-marks.ts";
 import type { CrowdSeparation } from "./civilian-separation.ts";
 import { drawnAgeOf, type CityState } from "./civilian-state.ts";
-import { ActivityReading, type readActivity } from "./society-activity.ts";
+import { ActivityReading, type readActivityAtClock } from "./society-activity.ts";
 import type { CrowdPoses } from "./crowd-poses.ts";
 import { HOUSE_CLOTHES, OUTING_WEAR, outingWear, marksOfWorn, WORN_IN_VIEW, wornOf } from "./winter-wear.ts";
 
@@ -55,12 +55,13 @@ export class CrowdPlacing {
   }
 
   /** `poses` and the brain spots of `separation` for crowd time `seconds`; `driverDoors`, `bonnets`, `stoops` and `activityReader` are the crowd's. */
-  fillPoses(seconds: number, state: CityState, poses: CrowdPoses, separation: CrowdSeparation, driverDoors: DriverDoors | null, bonnets: Bonnets | null, stoops: Stoops | null, activityReader: typeof readActivity): void {
+  fillPoses(seconds: number, state: CityState, poses: CrowdPoses, separation: CrowdSeparation, driverDoors: DriverDoors | null, bonnets: Bonnets | null, stoops: Stoops | null, activityReader: typeof readActivityAtClock): void {
     const { ints, floats } = state;
     const { yaw, stride, speed, shown, feetY, surfaceY } = poses;
     const { present, fixed, brainX, brainZ, velocityX, velocityZ } = separation;
     const pose = this.pose;
     const reading = this.reading;
+    reading.clock = seconds;
     const door = this.door;
     const { nodeX, nodeZ } = state.map.graph;
     const tick = Math.floor(seconds * DECISION_HZ);
@@ -82,13 +83,14 @@ export class CrowdPlacing {
       if (!isSeen || isAnew) poses.age[resident] = drawnAgeOf(state, resident, day);
       const age = poses.age[resident]!;
       if (ints[intBase + RESIDENT_INT.species] !== SPECIES.person) {
-        this.laneWalking[resident] = placeAnimal(state, resident, seconds, pose, poses, separation, stoops) ? 1 : 0;
+        pose.clock = seconds;
+        this.laneWalking[resident] = placeAnimal(state, resident, pose, poses, separation, stoops) ? 1 : 0;
         this.wayX[resident] = pose.dirX;
         this.wayZ[resident] = pose.dirZ;
         this.spurLeft[resident] = -1;
         continue;
       }
-      activityReader(state, resident, seconds, reading);
+      activityReader(state, resident, reading);
       if (reading.hidden) continue;
       if (reading.abed) {
         if (poses.atWheel[resident] === 0) this.layAbed(resident, state, poses);
@@ -127,7 +129,9 @@ export class CrowdPlacing {
         }
       } else {
         const onLeg = ints[intBase + RESIDENT_INT.pathCount]! > 0 && seconds >= ints[intBase + RESIDENT_INT.departTick]! / DECISION_HZ && seconds < ints[intBase + RESIDENT_INT.arriveTick]! / DECISION_HZ;
-        if (!onLeg || !legPositionAt(state, resident, seconds, pose)) continue;
+        if (!onLeg) continue;
+        pose.clock = seconds;
+        if (!legPositionAtClock(state, resident, pose)) continue;
         poses.onSpur[resident] = stoops !== null && stoops.leadsToDoor(pose.from, pose.to) ? 1 : 0;
         this.laneWalking[resident] = poses.onSpur[resident] === 1 ? 0 : 1;
         if (stoops !== null) {
@@ -191,9 +195,10 @@ export class CrowdPlacing {
   }
 
   /** Somebody who came out of a car this instant (`isOutOfCar`) is placed beside it at crowd time `seconds`, on ground `groundY`, before the next step places everybody: a body can be stood for her and a strike take her there. */
-  standOut(resident: number, seconds: number, state: CityState, poses: CrowdPoses, groundY: number, activityReader: typeof readActivity): void {
+  standOut(resident: number, seconds: number, state: CityState, poses: CrowdPoses, groundY: number, activityReader: typeof readActivityAtClock): void {
     const reading = this.reading;
-    activityReader(state, resident, seconds, reading);
+    reading.clock = seconds;
+    activityReader(state, resident, reading);
     this.dress(resident, seconds, state, poses);
     this.describe(resident, false, state, poses);
     poses.x[resident] = reading.x;
@@ -209,7 +214,7 @@ export class CrowdPlacing {
   dress(resident: number, seconds: number, state: CityState, poses: CrowdPoses): void {
     const tick = Math.floor(seconds * DECISION_HZ);
     if (!mayBeInView(state, resident, poses, tick)) poses.age[resident] = drawnAgeOf(state, resident, dayOf(tick, state.startHour));
-    poses.look[resident] = lookOf(state.seed, state.ints, resident * RESIDENT_INT_STRIDE);
+    poses.look[resident] = lookBits(state.seed, state.ints, resident * RESIDENT_INT_STRIDE);
     poses.colouring[resident] = colouringOf(state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.descent]!);
     poses.marks[resident] = marksWord(state, resident, tick) | (poses.marks[resident]! & OUTING_WEAR);
   }
@@ -242,7 +247,7 @@ export class CrowdPlacing {
   private describe(resident: number, atCar: boolean, state: CityState, poses: CrowdPoses): void {
     const { look, activity, activityClock, activityLeft, partner, surfaceY, feetY } = poses;
     const reading = this.reading;
-    look[resident] = lookOf(state.seed, state.ints, resident * RESIDENT_INT_STRIDE);
+    look[resident] = lookBits(state.seed, state.ints, resident * RESIDENT_INT_STRIDE);
     poses.colouring[resident] = colouringOf(state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.descent]!);
     activity[resident] = reading.code;
     activityClock[resident] = reading.sinceSeconds;

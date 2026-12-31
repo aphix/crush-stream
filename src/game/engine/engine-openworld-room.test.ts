@@ -4,7 +4,8 @@ import { carAtWalker, shownResident } from "../ai/civilians/civilian-crowd.test-
 import { actorOfCopSubject, DECISION_HZ, EVENT_KIND, FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
 import { putOnStreet, whelp } from "../ai/civilians/dog-homes.ts";
 import { CHEST_HEIGHT, LOOK, POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
-import { legPositionAt, LegPose } from "../ai/civilians/civilian-leg.ts";
+import { legPositionAt } from "../ai/civilians/civilian-leg.test-util.ts";
+import { LegPose } from "../ai/civilians/civilian-leg.ts";
 import { historyLines } from "../ai/civilians/civilian-mood.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { INTERP_DELAY } from "../net/net-constants.ts";

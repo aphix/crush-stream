@@ -1,7 +1,7 @@
 import { ACTIVITY } from "./civilian-activity.ts";
-import { hypot2 } from "../../kernel/physics-core.js";
+import { hypot2At } from "../../kernel/physics-core.js";
 import { CENTIMETRES_PER_METRE, DECISION_HZ, NEVER_TICK, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
-import { legPose } from "./civilian-leg.ts";
+import { legPoseAtClock } from "./civilian-leg.ts";
 import { markDirty, type CityState } from "./civilian-state.ts";
 
 /** What someone does part way through a leg or a stay, in `RESIDENT_INT.cue`. */
@@ -14,14 +14,19 @@ export const ACT_FLAG = { onCar: 8, complainedOf: 16 } as const;
 export const ANTIC_PACE = 1.2;
 export const CLIMB_TICKS = 4;
 
+/** The way (x, z) from somebody's walk to where she does something silly, and its length (`hypot2At`). */
+const aside = new Float64Array(3);
+
 /** How many ticks `resident`, held in the street for an act, takes from her walk to where she does it. */
 export function ticksToSpot(state: CityState, resident: number): number {
   const base = resident * RESIDENT_INT_STRIDE;
   if ((state.ints[base + RESIDENT_INT.cue]! & ACT_FLAG.onCar) !== 0) return CLIMB_TICKS;
-  if (!legPose(state, resident, state.ints[base + RESIDENT_INT.actTick]! / DECISION_HZ, state.pose)) return 0;
-  const x = state.ints[base + RESIDENT_INT.actX]! / CENTIMETRES_PER_METRE;
-  const z = state.ints[base + RESIDENT_INT.actZ]! / CENTIMETRES_PER_METRE;
-  return Math.ceil((hypot2(x - state.pose.x, z - state.pose.z) / ANTIC_PACE) * DECISION_HZ);
+  state.pose.clock = state.ints[base + RESIDENT_INT.actTick]! / DECISION_HZ;
+  if (!legPoseAtClock(state, resident, state.pose)) return 0;
+  aside[0] = state.ints[base + RESIDENT_INT.actX]! / CENTIMETRES_PER_METRE - state.pose.x;
+  aside[1] = state.ints[base + RESIDENT_INT.actZ]! / CENTIMETRES_PER_METRE - state.pose.z;
+  hypot2At(aside, 0);
+  return Math.ceil((aside[2]! / ANTIC_PACE) * DECISION_HZ);
 }
 
 /** Nothing is on `resident`'s mind, and she does nothing beside her leg or stay. */

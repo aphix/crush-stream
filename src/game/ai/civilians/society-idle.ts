@@ -169,10 +169,10 @@ export function pastimeOf(state: CityState, resident: number, tick: number): num
 }
 
 /** `resident`, whom `out` has standing about or walking, in the middle of a stretch or a look at her watch, if that is what she does now. */
-export function readFidget(state: CityState, resident: number, seconds: number, out: ActivityReading): void {
-  const { activity } = PASTIMES[pastimeOf(state, resident, Math.floor(seconds * DECISION_HZ))]!;
+export function readFidget(state: CityState, resident: number, out: ActivityReading): void {
+  const { activity } = PASTIMES[pastimeOf(state, resident, Math.floor(out.clock * DECISION_HZ))]!;
   if (activity === ACTIVITY.none) return;
   out.code = activity;
-  out.sinceSeconds = seconds - pastime.from / DECISION_HZ;
-  out.leftSeconds = pastime.until / DECISION_HZ - seconds;
+  out.sinceSeconds = out.clock - pastime.from / DECISION_HZ;
+  out.leftSeconds = pastime.until / DECISION_HZ - out.clock;
 }

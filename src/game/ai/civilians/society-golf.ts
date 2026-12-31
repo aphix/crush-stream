@@ -27,11 +27,15 @@ const HUNDRED = 100;
 /** Whether somebody at the range for `purpose` hits balls if there is a mat for her: whoever runs it does too. */
 export const golfs = (purpose: number): boolean => purpose === PURPOSE.golfGuest || purpose === PURPOSE.roofGolf;
 
-/** How far (s) whoever stands on spot `spot` of the range is into her swing at crowd second `clock`, -1 between two balls and for anybody not on a mat. Every swing is whole: none that began before she stood there (`stood` s ago) or that she would leave in (`left` s from now). */
-export function swingAt(spot: number, clock: number, stood: number, left: number): number {
-  if (!isTee(spot)) return -1;
-  const into = (((clock - spot * NEXT_MAT_SECONDS) % ROUND_SECONDS) + ROUND_SECONDS) % ROUND_SECONDS;
-  return into < ACTIVITY_SECONDS.teeOff && into <= stood && ACTIVITY_SECONDS.teeOff - into <= left ? into : -1;
+/**
+ * How far (s) whoever stands on spot `spot` of the range is into her swing, into `at[0]`; false between two balls and for anybody not on a mat. `at`: the crowd second, the seconds she has stood there and those until she
+ * leaves, in and out through the array since a number handed to a call that is not inlined is boxed. Every swing is whole: none that began before she stood there or that she would leave in.
+ */
+export function swingAt(spot: number, at: Float64Array): boolean {
+  if (!isTee(spot)) return false;
+  const into = (((at[0]! - spot * NEXT_MAT_SECONDS) % ROUND_SECONDS) + ROUND_SECONDS) % ROUND_SECONDS;
+  at[0] = into;
+  return into < ACTIVITY_SECONDS.teeOff && into <= at[1]! && ACTIVITY_SECONDS.teeOff - into <= at[2]!;
 }
 
 /** The driving range if `resident`, a grown-up who wants company, thinks of it at `tick`: whoever runs it is up there, and it is dry. Else `NO_PLACE`. */
