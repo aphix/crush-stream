@@ -129,11 +129,11 @@ export class KerbCars {
     this.vacate(slot);
   }
 
-  /** Every resident's car is put away at once, seen or not, but the hook's and a human's, and the pool shows the kerbs' cars as it does when the city opens (`OpenWorldTraffic.clockJumped`). */
-  clearResidents(): void {
+  /** Every resident's car is put away at once, seen or not, but the hook's, a human's and those that are kept, and the pool shows the kerbs' cars as it does when the city opens (`OpenWorldTraffic.clockJumped`). */
+  clearResidents(isKept: (id: number) => boolean): void {
     for (let slot = 0; slot < this.size; slot++) {
       const spot = this.spotOfSlot[slot]!;
-      if (spot >= 0 && this.residentOfSlot[slot]! >= 0 && !this.dragged(spot) && !heldByHuman(this.context, this.first + slot)) this.clearSpot(spot);
+      if (spot >= 0 && this.residentOfSlot[slot]! >= 0 && !this.dragged(spot) && !heldByHuman(this.context, this.first + slot) && !isKept(this.first + slot)) this.clearSpot(spot);
     }
     this.passes = 0;
   }

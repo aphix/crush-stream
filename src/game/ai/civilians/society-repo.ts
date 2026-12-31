@@ -1,5 +1,5 @@
 import { hourOfDay, tickAt } from "./civilian-clock.ts";
-import { FLAG, NEED, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { FLAG, NEED, NEVER_TICK, NO_PLACE, PURPOSE, RENT, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { noteEvent } from "./civilian-body.ts";
 import { sendResidentTo } from "./civilian-plan.ts";
@@ -63,6 +63,25 @@ export function applyRepoed(state: CityState, owner: number, seconds: number, ti
   if (stands !== NO_PLACE) runAfterIt(state, owner, tick, stands);
   noteEvent(state, owner, EVENT_CODE.wasTowed, intAt(state, owner, RESIDENT_INT.place), tickAt(seconds));
   markDirty(state, owner);
+}
+
+/** What she pays when the police catch her with a car behind her at most what she has: as the pirate radio's fine. */
+const REPO_FINE = RENT / 2;
+
+/** The car of `owner` came off Rita's hook on the way (the host's event): it is brought home. */
+export function applyRepoLost(state: CityState, owner: number): void {
+  if (!isTowed(state, owner)) return;
+  state.ints[owner * RESIDENT_INT_STRIDE + RESIDENT_INT.carPlace] = intAt(state, owner, RESIDENT_INT.home);
+  markDirty(state, owner);
+}
+
+/** The police have stopped `rita` with a car behind her (the host's event). */
+export function applyRepoFined(state: CityState, rita: number, tick: number): void {
+  if (intAt(state, rita, RESIDENT_INT.alive) === 0) return;
+  noteEvent(state, rita, EVENT_CODE.repoFined, NO_PLACE, tick);
+  const purse = rita * RESIDENT_INT_STRIDE + RESIDENT_INT.purse;
+  if (state.ints[purse]! > 0) state.ints[purse] = Math.max(0, state.ints[purse]! - REPO_FINE);
+  markDirty(state, rita);
 }
 
 /** Whether `resident` stands at the lot, her money on the table, at `tick`. */

@@ -639,8 +639,9 @@ export class OpenWorldTraffic {
    */
   clockJumped(): void {
     const { residentSpot, standing, taken } = this.context;
+    this.repo?.clockJumped();
     this.movers.clearStreets();
-    this.kerb.clearResidents();
+    this.kerb.clearResidents((id) => this.repo?.has(id) === true);
     for (let resident = 0; resident < RESIDENT_CAPACITY; resident++) {
       const spot = residentSpot[resident]!;
       if (spot < 0 || standing[spot] !== STANDING.none) continue;

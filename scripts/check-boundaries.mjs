@@ -127,6 +127,7 @@ const HOT = {
   "src/game/world/surfaces.ts": ["heightInto", "bil", "cellHeight", "staticTopBox", "topsTopNearBox", "patchTop", "patchTopBox"],
   "src/game/present/garage-art.ts": ["idle", "hold"],
   "src/game/engine/engine-onfoot.ts": ["shoot", "knocked", "dragged", "settle", "aimsAtCentre"],
+  "src/game/engine/repo-players.ts": ["honks", "count", "watches", "frame", "miss"],
   "src/game/engine/engine-onfoot-steer.ts": ["faceToward", "walkOver", "wantsToWalk"],
   "src/game/engine/engine-onfoot-rest.ts": ["frame", "end", "begin", "standAt", "goOn"],
   "src/game/engine/engine-onfoot-interact.ts": ["hold", "isIdle", "lookAtDogs", "seatGone", "walkAsked", "carryOn", "approach", "figure", "followHost", "does", "eyeDrop", "look", "settle", "offer", "offFacing", "buying", "converse", "lookAtSeats", "lookAtPeople", "lookAtProps", "lookAtThings", "atRest", "hangOn", "carryClimbOn", "himself", "sitThere"],

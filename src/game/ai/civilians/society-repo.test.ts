@@ -10,15 +10,17 @@ import { buildParkingSpots } from "../../world/openworld/openworld-parking.ts";
 import { buildRoadNetwork } from "../../world/openworld/openworld-roads.ts";
 import { hourOfDay } from "./civilian-clock.ts";
 import { tickAtHour } from "./society-awake.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, NO_PLACE, PURPOSE, RESIDENT_INT, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, NO_PLACE, PURPOSE, RENT, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { queueEvents } from "./civilian-events.ts";
 import { runTicks } from "./civilian-run.test-util.ts";
+import { EVENT_CODE } from "./civilian-names.ts";
+import { hasLogged } from "./society-custody.ts";
 import type { CityState } from "./civilian-state.ts";
 import { createCityState } from "./society.ts";
 import { intAt, stageResident } from "./society.test-util.ts";
 import { tellerOf } from "./civilian-roles.ts";
 import { isTowed } from "./society-cars.ts";
-import { isFairGame } from "./society-repo.ts";
+import { applyRepoFined, applyRepoLost, isFairGame } from "./society-repo.ts";
 
 const map = buildOpenWorldMap(layOutLots());
 const RESIDENTS = 150;
@@ -38,6 +40,15 @@ function tow(state: CityState, resident: number): void {
   const now = state.nextTick - 1;
   queueEvents(state, now, [EVENT_KIND.repoed, resident, now / DECISION_HZ]);
   runTicks(state, EVENT_LEAD_TICKS + 1);
+}
+
+/** A city in the morning, and somebody whose car Rita has on her hook. */
+function oneTowed(): { state: CityState; owner: number } {
+  const state = cityAt(1, 9);
+  const owner = Array.from({ length: RESIDENTS }, (_, resident) => resident).find((resident) => isFairGame(state, resident) && intAt(state, resident, RESIDENT_INT.carTo) === NO_PLACE)!;
+  tow(state, owner);
+  expect(isTowed(state, owner), "control: it is hers").toBe(true);
+  return { state, owner };
 }
 
 describe("given Rita Repo tows a resident's car", () => {
@@ -125,5 +136,22 @@ describe("given the walk map", () => {
       const spot = LOT_SPOTS[at]!;
       expect(hypot2(map.graph.nodeX[node]! - spots.x[spot]!, map.graph.nodeZ[node]! - spots.z[spot]!), `from space ${spot} (m)`).toBeLessThan(BESIDE_M);
     }
+  });
+
+  it("when it comes off the hook on the way, then nobody has to go to the lot for it: it stands at its owner's again", () => {
+    const { state, owner } = oneTowed();
+    applyRepoLost(state, owner);
+    expect(isTowed(state, owner)).toBe(false);
+    expect(intAt(state, owner, RESIDENT_INT.carPlace)).toBe(intAt(state, owner, RESIDENT_INT.home));
+  });
+
+  it("when the police stop her, then she pays no more than she has, and her log tells of it", () => {
+    const { state, owner: rita } = oneTowed();
+    for (const [has, left] of [[3, 0], [RENT, RENT / 2], [-4, -4]] as const) {
+      state.ints[rita * RESIDENT_INT_STRIDE + RESIDENT_INT.purse] = has;
+      applyRepoFined(state, rita, state.nextTick);
+      expect(intAt(state, rita, RESIDENT_INT.purse), `she had ${has}`).toBe(left);
+    }
+    expect(hasLogged(state, rita, EVENT_CODE.repoFined, 0)).toBe(true);
   });
 });

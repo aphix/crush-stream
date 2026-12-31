@@ -91,13 +91,18 @@ export function isOnCall(state: CityState, resident: number, depot: number, tick
   return intAt(state, resident, RESIDENT_INT.groupKind) === GROUP.none && mayDrive(state, resident, tick) && !mindsChildren(state, resident, tick);
 }
 
+/** Whoever tells the story of the private tow truck now, -1 for nobody. */
+export function ritaOf(state: CityState): number {
+  return tellerOf(state, state.stories.findIndex(({ member }) => member.key === REPO_STORY));
+}
+
 /** Whoever has the story of the private tow truck, if she can take it out at `tick`: at her lot or at home, fit to drive, with nobody in her care or looking at her; -1 else. */
 export function repoDriverAt(state: CityState, poses: CrowdPoses, tick: number, isSeen: (x: number, z: number) => boolean): number {
-  const resident = tellerOf(state, state.stories.findIndex(({ member }) => member.key === REPO_STORY));
+  const resident = ritaOf(state);
   if (resident < 0 || !isAtLarge(state, resident) || poses.atWheel[resident] !== 0 || intAt(state, resident, RESIDENT_INT.nextDecisionTick) - tick < CALL_TICKS) return NOBODY;
   const isWaiting = intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.repoLot && tick >= intAt(state, resident, RESIDENT_INT.arriveTick);
   if ((!isWaiting && !isInAt(state, resident, intAt(state, resident, RESIDENT_INT.home), tick)) || (poses.shown[resident] !== 0 && isSeen(poses.x[resident]!, poses.z[resident]!))) return NOBODY;
-  return intAt(state, resident, RESIDENT_INT.groupKind) === GROUP.none && mayDrive(state, resident, tick) && !mindsChildren(state, resident, tick) ? resident : NOBODY;
+  return intAt(state, resident, RESIDENT_INT.groupKind) === GROUP.none && mayDrive(state, resident, tick) && (isWaiting || !mindsChildren(state, resident, tick)) ? resident : NOBODY;
 }
 
 /** Who can take the garage's tow truck (or the truck of event `kind`: the street sweeper's people are the city's sweepers) out at `tick`, -1 for nobody: one of its people at work, else one at home, else anybody free to drive (`canDriveAbout`). `isSeen`: whether a player is near (x, z), who would see her gone; nobody is taken who is drawn standing in the open, as at the bus stop, where she is seen from afar. */

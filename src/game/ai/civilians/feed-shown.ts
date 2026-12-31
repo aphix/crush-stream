@@ -126,6 +126,7 @@ export const LOG_SHOWN: Readonly<Record<Exclude<keyof typeof LOG_EVENTS, "none">
   iceCreamOut: act("stretch"),
   repoedOut: act("stretch"),
   wasTowed: act("recoil"),
+  repoFined: { signs: [raise("policeNotice", "there")] },
   gotAway: { signs: [raise("blinds")] },
   foughtPolice: mark("blackEye"),
   fedStray: act("feedDog"),

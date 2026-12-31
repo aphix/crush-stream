@@ -231,6 +231,7 @@ export function historyText(state: CityState, code: number, subject: number): st
     case EVENT_CODE.towedOut: return "drove the garage's tow truck out";
     case EVENT_CODE.sweptOut: return "drove the street sweeper round";
     case EVENT_CODE.iceCreamOut: return "drove the ice cream truck round";
+    case EVENT_CODE.repoFined: return "got fined by the police with somebody's car on the hook";
     case EVENT_CODE.wasTowed: return "had the car towed by Rita Repo for parking badly";
     case EVENT_CODE.repoedOut: return "went looking for badly parked cars with the tow truck";
     case EVENT_CODE.walkedOut: return `had enough and walked out of the job at ${place()}`;

@@ -28,7 +28,7 @@ import type { BlockParty } from "../ai/civilians/block-party.ts";
 import type { PrefabId } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
 import { PARTY_TABLE_REACH } from "../world/openworld/party-street.ts";
-import { gameHourAtMinute, gameMinuteAt, hourOfDay, secondsOfGameMinutes, tickAt } from "../ai/civilians/civilian-clock.ts";
+import { dayOf, gameHourAtMinute, gameMinuteAt, hourOfDay, secondsOfGameMinutes, tickAt } from "../ai/civilians/civilian-clock.ts";
 import { NOBODY, playerOwner } from "../ai/civilians/dog-table.ts";
 import { copLine } from "../ai/civilians/rumor-words.ts";
 import { officerText } from "../ai/openworld-auto/cop-words.ts";
@@ -62,9 +62,10 @@ import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { GarageDoor } from "../ai/openworld-traffic/garage-door.ts";
 import { OpenWorldTraffic, type FreeDrivers } from "../ai/openworld-traffic/openworld-traffic.ts";
 import type { HookDesk } from "../ai/openworld-traffic/tow-hook.ts";
-import { isTowed } from "../ai/civilians/society-cars.ts";
+import { isTowed, repoLot } from "../ai/civilians/society-cars.ts";
+import { ritaOf } from "../ai/civilians/society-tow.ts";
 import { isFairGame, isPayingRita } from "../ai/civilians/society-repo.ts";
-import type { RepoDesk } from "../ai/openworld-traffic/repo-truck.ts";
+import { REPO_ENDS, type RepoDesk } from "../ai/openworld-traffic/repo-truck.ts";
 import { BAY_ROOM, type TowDesk } from "../ai/openworld-traffic/tow-truck.ts";
 import type { CommuterFeed } from "../ai/openworld-traffic/traffic-sight.ts";
 import { AMBULANCE_CARS, KERB_CARS, MOVER_CARS, PATROL_CARS, SERVICE_CARS } from "../ai/openworld-traffic/traffic-constants.ts";
@@ -135,6 +136,7 @@ import { MEDICS, OpenWorldMedics } from "./engine-openworld-medics.ts";
 import { CityWorks, type RepairPorts } from "./city-works.ts";
 import { partyMusic, StreetParty } from "./street-party.ts";
 import { CarHorns } from "./car-horns.ts";
+import { backSubject, GOT_BACK, isAtHerLot, PlayersTows, RepoWords, type PlayersCars, type StreetView } from "./repo-players.ts";
 import { SavedSpot, type ChairPorts } from "./saved-spot.ts";
 import { REPO_CAR, ServiceCars, type StreetCounter, TOW_CAR } from "./engine-openworld-services.ts";
 import { CREW } from "./engine-openworld-takeover.ts";
@@ -386,6 +388,7 @@ export type OpenWorldPorts = {
   headstone?(grave: number, stands: boolean): void;
   /** The cable from the tow truck's arm; absent: no tow truck runs (a harness without cables). */
   towCable?: HookDesk;
+  playersCars?: PlayersCars;
   /** The garage's roller door is `open` (0 down, 1 up): solid until a car fits under it. */
   garageDoor?(open: number): void;
   /** Car `car` honks; absent: a harness without sound. */
@@ -513,6 +516,9 @@ export class OpenWorldDirector {
   /** Which cars are the bus and the rubbish truck, and their bodies and the litter as drawn. */
   private readonly serviceCars = new ServiceCars();
   private readonly carHorns = new CarHorns();
+  /** Rita Repo and the players' cars: whose she may tow, on the machine that has the city; what she calls to this one's player. */
+  private playersTows: PlayersTows | null = null;
+  private repoWords: RepoWords | null = null;
   private readonly honk = (car: number): void => this.ports.horn?.(car);
   private readonly garageDoor = new GarageDoor();
   private readonly sweeper = new StreetSweeper();
@@ -798,9 +804,11 @@ export class OpenWorldDirector {
     return playerOwner(this.ports.ownCarIndex());
   }
 
-  /** What a cop has just come up to this machine's player to say, once; null for nothing. */
+  /** What a cop has just come up to this machine's player to say, or Rita Repo calls to him, once; null for nothing. */
   takeCopWord(): { name: string; line: string } | null {
     const { law, crowd } = this;
+    const rita = this.repoWords?.take() ?? null;
+    if (rita !== null) return rita;
     const cop = law?.takeAsker() ?? -1;
     return cop < 0 || law === null || crowd === null ? null : { name: officerText(crowd.state, law.copPoses, cop), line: copLine(crowd.state, this.ownPlayer) };
   }
@@ -1526,6 +1534,7 @@ export class OpenWorldDirector {
     if (this.crowd === null || this.ports.isClient() || !this.crowdHosted || !this.ports.inOpenWorld()) return;
     this.seconds += dt;
     this.spendGrace(dt);
+    if (this.playersTows?.honks(dt) === true && this.traffic?.repo != null) this.crowd.raiseEvent(EVENT_KIND.horn, this.traffic.repo.carIndex);
     this.feedWalkers(this.crowd);
     this.keepBetween(this.crowd);
     this.tellPoles(this.crowd);
@@ -1682,6 +1691,7 @@ export class OpenWorldDirector {
     this.serviceCars.hear(crowd.eventLog());
     this.seatsShotAt.hear(crowd.eventLog(), crowd.crowdSeconds);
     this.carHorns.hear(crowd.eventLog(), crowd.crowdSeconds, this.honk);
+    this.repoWords?.frame(crowd.eventLog(), crowd.crowdSeconds, crowd.state, ritaOf(crowd.state), this.ports.cars(), this.ray.eyeX, this.ray.eyeZ, this.keeperAt);
     this.serviceCars.watchBus(crowd, this.ports.cars());
     this.serviceCars.watchIceCream(crowd, this.ports.cars());
     this.people.sellsIn = this.serviceCars.carOf[SERVICE.iceCream]!;
@@ -2585,6 +2595,7 @@ export class OpenWorldDirector {
     this.works = this.makeWorks(map, crowd, seed);
     this.party = this.makeParty(crowd);
     this.savedSpot = this.makeSavedSpot(crowd);
+    this.playersTows = this.makePlayersTows();
     // Patrol cars are leased when the law is made.
     this.law?.dispose();
     this.law = this.makeLaw(map, crowd, seed, this.gaze!);
@@ -2690,6 +2701,8 @@ export class OpenWorldDirector {
     this.works = client ? null : this.makeWorks(map, crowd, key & CROWD_SEED_MASK);
     this.party = client ? null : this.makeParty(crowd);
     this.savedSpot = this.makeSavedSpot(crowd);
+    this.playersTows = client ? null : this.makePlayersTows();
+    this.repoWords = this.ports.playersCars === undefined ? null : new RepoWords(this.ports.playersCars);
     this.law = this.makeLaw(map, crowd, key & CROWD_SEED_MASK, gaze);
     this.medics = new OpenWorldMedics(gaze.follow(this.ports.makeArt(MEDICS.count), MEDICS.count));
     this.crewUp(crowd);
@@ -2809,6 +2822,10 @@ export class OpenWorldDirector {
   private repoDesk(crowd: CivilianCrowd): RepoDesk | null {
     const cable = this.ports.towCable;
     if (cable === undefined) return null;
+    const isInKept = (car: number): boolean => {
+      const { x, z } = this.ports.cars()[car]!.group.position;
+      return this.keeperAt(x, z) >= 0;
+    };
     return {
       ...cable,
       isDue: (seconds) => {
@@ -2825,7 +2842,55 @@ export class OpenWorldDirector {
       mayTow: (owner) => isFairGame(crowd.state, owner) && !isTowed(crowd.state, owner),
       hooked: (owner) => crowd.raiseEvent(EVENT_KIND.repoed, owner),
       hasPaid: (owner) => isPayingRita(crowd.state, owner, tickAt(crowd.crowdSeconds)),
+      playersCar: (isFit) => this.playersTows?.pick(this.today(crowd), (car) => isFit(car) && this.traffic?.tow?.target !== car, isInKept) ?? -1,
+      isKept: (x, z) => this.keeperAt(x, z) >= 0,
+      isWatched: (car) => this.playersTows?.isWatched(car) === true,
+      isDriven: (car) => this.ports.playersCars?.isDriven(car) === true,
+      hookedPlayers: (car) => {
+        this.playersTows?.hooked(this.today(crowd));
+        crowd.raiseEvent(EVENT_KIND.repoCar, car);
+      },
+      keepsPlayers: (car) => this.playersTows?.lookOut(car),
+      isStopped: (x, z) => this.law?.reportsStray(x, z) === true,
+      fined: () => {
+        const rita = ritaOf(crowd.state);
+        if (rita < 0) return;
+        crowd.raiseEvent(EVENT_KIND.repoFined, rita);
+        crowd.raiseNews(NEWS.ritaFined, rita, repoLot(crowd.state));
+      },
+      dropped: (owner) => void crowd.raiseEvent(EVENT_KIND.repoLost, owner),
+      isTowed: (owner) => isTowed(crowd.state, owner),
+      gotBack: (car, end) => this.carGotBack(crowd, car, end),
     };
+  }
+
+  /** Who keeps the parking space at (x, z) for himself, -1 for nobody. */
+  private readonly keeperAt = (x: number, z: number): number => this.savedSpot?.ownerAt(x, z) ?? -1;
+
+  private makePlayersTows(): PlayersTows | null {
+    const { playersCars, law } = this.ports;
+    if (playersCars === undefined) return null;
+    const street: StreetView = {
+      isChased: (actor, car) => this.law !== null && (this.law.chaseOf(car, this.bustScratch) || this.law.footChaseOf(this.bustScratch, actor)),
+      isWallBetween: (x0, z0, x1, z1) => law?.lineOfSight(x0, z0, x1, z1) === false,
+    };
+    return new PlayersTows(playersCars, street, () => this.ports.cars());
+  }
+
+  private today(crowd: CivilianCrowd): number {
+    return dayOf(tickAt(crowd.crowdSeconds), crowd.state.startHour);
+  }
+
+  /** Host: Rita has a player's car no more, `end` says why (`REPO_ENDS`); the city talks of it if he took it from her. */
+  private carGotBack(crowd: CivilianCrowd, car: number, end: number): void {
+    const tows = this.playersTows;
+    if (tows === null) return;
+    const actor = tows.driverOf(car);
+    const isThere = isAtHerLot(crowd.state, ritaOf(crowd.state), tickAt(crowd.crowdSeconds));
+    const how = end === REPO_ENDS.atLot ? tows.gotBack(car, isThere) : end === REPO_ENDS.offTheHook ? GOT_BACK.offTheHook : GOT_BACK.dropped;
+    crowd.raiseEvent(EVENT_KIND.repoBack, backSubject(car, how));
+    const { x, z } = this.ports.cars()[car]!.group.position;
+    if (how !== GOT_BACK.paid && how !== GOT_BACK.dropped && actor >= 0) this.raiseDeed(crowd, NEWS.tookBack, actor, x, z);
   }
 
   /** Whether the ambulance, on its way with its crew in it, has (x, z) in plain sight as a cop would. */

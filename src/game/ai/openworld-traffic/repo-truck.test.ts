@@ -37,6 +37,14 @@ class RepoCity {
   /** Whose car she may not tow, and who has paid. */
   readonly spared = new Set<number>();
   readonly paid = new Set<number>();
+  /** The car a player left, -1 for none, and whether he has it before his eyes. */
+  his = -1;
+  isWatched = true;
+  isInIt = false;
+  /** It stands in a space somebody keeps. */
+  isKept = false;
+  /** An officer sees her. */
+  isSeen = false;
   private tied = -1;
   private length = 0;
 
@@ -68,6 +76,17 @@ class RepoCity {
       mayTow: (owner) => !this.spared.has(owner),
       hooked: (owner) => void this.told.push(`hooked ${owner}`),
       hasPaid: (owner) => this.paid.has(owner),
+      playersCar: (isFit) => (this.his >= 0 && isFit(this.his) ? this.his : -1),
+      isWatched: () => this.isWatched,
+      isKept: () => this.isKept,
+      isDriven: () => this.isInIt,
+      hookedPlayers: (car) => void this.told.push(`his ${car}`),
+      keepsPlayers: () => {},
+      isStopped: () => this.isSeen,
+      fined: () => void this.told.push("fined"),
+      dropped: (owner) => void this.told.push(`dropped ${owner}`),
+      isTowed: (owner) => !this.paid.has(owner),
+      gotBack: (car, end) => void this.told.push(`back ${car} ${["dropped", "hook", "lot"][end]}`),
     };
     this.traffic = new OpenWorldTraffic(map.places, this.field.ports, new ProximitySight(this.field.ports), { movers: 8 + service, kerb: 6, patrol: 2, ambulance: 0, service }, null, null, garage, desk);
     this.repo = this.traffic.repo!;
@@ -200,5 +219,99 @@ describe("given Rita Repo's truck and residents' cars at the kerb", () => {
     city.field.cars[0]!.stand(-20, -20, 0);
     city.run(60);
     expect(city.told).toHaveLength(0);
+  });
+
+  /** A player's car left in the street, off every space, with no resident's crooked one about. */
+  function left(): RepoCity {
+    const city = new RepoCity();
+    city.run(STEP_SECONDS);
+    city.field.cars[0]!.stand(-20, -36, 0.3);
+    city.his = 0;
+    return city;
+  }
+
+  it("when a player has left his car across the street and watches, then she tows it to her lot, and once he sits in it there it is his again", () => {
+    const city = left();
+    expect(city.run(TOW_S, () => city.repo.ownerAtLot[0]! >= 0), "how long it took (s)").toBeLessThan(TOW_S);
+    expect(city.told, "she told of it").toContain("his 0");
+    expect(city.isAtLot(0), "it stands at her lot").toBe(true);
+    city.isInIt = true;
+    city.run(2);
+    expect(city.told, "he is in it").toContain("back 0 lot");
+    expect(city.repo.ownerAtLot[0]).toBe(-1);
+  });
+
+  it("when he looks away by the time she is there, then she leaves it standing", () => {
+    const city = left();
+    city.run(5);
+    city.isWatched = false;
+    city.run(TOW_S);
+    expect(city.told.filter((told) => told.startsWith("his"))).toHaveLength(0);
+    expect(city.told, "she was out for it").toContain("in");
+    expect(city.field.cars[0]!.group.position.x, "where it stands").toBeCloseTo(-20, 1);
+  });
+
+  it("when he gets into it as it hangs, then the cable is off, she tells of it and goes home without", () => {
+    const city = left();
+    expect(city.run(TOW_S, () => city.told.includes("his 0")), "how long till it was on the hook (s)").toBeLessThan(TOW_S);
+    city.isInIt = true;
+    city.run(2);
+    expect(city.told).toContain("back 0 hook");
+    expect(city.field.ties, "cables").toHaveLength(0);
+  });
+
+  it("when his car stands in a space as it should, then she has no business with it, unless somebody keeps that space for himself", () => {
+    const city = left();
+    const { parkingSpots: spots } = city.traffic;
+    const spot = city.traffic.nearestSpot(-20, -36);
+    city.field.cars[0]!.stand(spots.x[spot]!, spots.z[spot]!, spots.yaw[spot]!);
+    city.run(60);
+    expect(city.told).toHaveLength(0);
+    city.isKept = true;
+    expect(city.run(TOW_S, () => city.told.includes("his 0")), "in a space somebody keeps for himself: how long till it hung (s)").toBeLessThan(TOW_S);
+  });
+
+  it("when the clock is moved by hand while his car hangs on her hook, then she is in and it stands at her lot, his to fetch", () => {
+    const city = left();
+    expect(city.run(TOW_S, () => city.told.includes("his 0")), "how long till it was on the hook (s)").toBeLessThan(TOW_S);
+    city.traffic.clockJumped();
+    expect(city.repo.carIndex, "her truck").toBe(-1);
+    expect(city.isAtLot(0), "his car at her lot").toBe(true);
+    expect(city.told.filter((told) => told.startsWith("back")), "he has not had it back").toHaveLength(0);
+    city.isInIt = true;
+    city.run(2);
+    expect(city.told).toContain("back 0 lot");
+  });
+
+  it("when the clock is moved by hand past the hour a neighbor has fetched hers, then it stands at the lot no more; one still owed for does", () => {
+    for (const hasPaid of [true, false]) {
+      const city = new RepoCity();
+      const car = city.park(4, -6, -34, CROOKED);
+      city.field.cars[0]!.stand(-20, -20, 0);
+      expect(city.run(TOW_S, () => city.repo.ownerAtLot[car] === 4), "control: it is at the lot").toBeLessThan(TOW_S);
+      if (hasPaid) city.paid.add(4);
+      city.traffic.clockJumped();
+      expect(city.isAtLot(car), hasPaid ? "paid for" : "owed for").toBe(!hasPaid);
+      expect(city.repo.ownerAtLot[car]).toBe(hasPaid ? -1 : 4);
+    }
+  });
+
+  it("when an officer sees her with a car behind her, then she is fined, leaves it there, its owner has it again, and she goes home without; seen with nothing on the hook she drives on", () => {
+    const city = new RepoCity();
+    const car = city.park(4, -6, -34, CROOKED);
+    city.field.cars[0]!.stand(-20, -20, 0);
+    city.isSeen = true;
+    expect(city.run(TOW_S, () => city.told.includes("fined")), "how long till she was stopped (s)").toBeLessThan(TOW_S);
+    expect(city.told, "it was on the hook by then").toContain("hooked 4");
+    expect(city.told, "its owner").toContain("dropped 4");
+    expect(city.traffic["context"].residentSpot[4]).not.toBe(CARLESS);
+    city.run(TOW_S, () => city.told.includes("in"));
+    expect(city.isAtLot(car), "it is at her lot").toBe(false);
+    expect(city.told.filter((told) => told === "fined"), "fines").toHaveLength(1);
+    const next = city.park(5, 20, -34, CROOKED);
+    city.field.cars[0]!.stand(-20, -20, 0);
+    city.repo["restsUntil"] = 0;
+    expect(city.run(TOW_S, () => city.repo.ownerAtLot[next] === 5), "having paid she is let through with the next (s)").toBeLessThan(TOW_S);
+    expect(city.told.filter((told) => told === "fined"), "fines").toHaveLength(1);
   });
 });

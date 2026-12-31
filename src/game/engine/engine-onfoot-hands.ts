@@ -224,6 +224,14 @@ export class OnFootHands {
     this.host.thingThrown(thing, _from, _v.set(0, 0, 0));
   }
 
+  /** Somebody takes what is in his hand: what it was, nothing for a weapon. */
+  give(): number {
+    if (!this.full) return HELD.none;
+    const { thing } = this;
+    this.leave();
+    return thing;
+  }
+
   /** His hand is empty, and nothing is seen to leave it: he is in another scene. */
   clear(): void {
     this.thing = HELD.none;
