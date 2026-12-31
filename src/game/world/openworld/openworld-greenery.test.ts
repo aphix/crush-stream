@@ -38,6 +38,9 @@ const frontages = homeFrontages(lots.places.slice(0, lots.backdropStart));
 const fabric = fabricProps(lots, buildOpenWorldMap(lots).graph);
 const cellarDoors = fabric.filter((prop) => prop.prefab === PREFAB.cellarDoor);
 const greenery = stoopGreeneryProps(lots, fabric);
+/** The course but for what is brought for a party and taken away: that is listed last of all, so no tree changes its number, by which clips and guests name it. */
+const firstBrought = courseProps.findIndex(({ prefab }) => PREFABS[prefab].passing === true);
+const lasting = courseProps.slice(0, firstBrought);
 
 /** Each station's spot and its face's facing, as the course stands its trees. */
 function stations(): { x: number; z: number; facing: number }[] {
@@ -98,7 +101,7 @@ describe("given the open world's street trees", () => {
 });
 
 describe("given the greenery at the rowhomes' fronts", () => {
-  it("when the course is read, then the pots and shrubs are collider-less greenery assets listed after every prop but the park's trees and boxwood, at a share of the homes", () => {
+  it("when the course is read, then the pots and shrubs are collider-less greenery assets listed after every prop but the park's trees and boxwood and what is brought later, at a share of the homes", () => {
     expect(greenery.length).toBeGreaterThan(0);
     for (const prop of greenery) {
       const row = SCENERY_ASSETS.find((asset) => asset.id === prop.asset)!;
@@ -106,7 +109,7 @@ describe("given the greenery at the rowhomes' fronts", () => {
       expect(PREFABS[prop.prefab].body, prop.asset).toBe("none");
     }
     const parkCount = parkTrees.length + parkBoxwood.length;
-    const tail = courseProps.slice(courseProps.length - parkCount - greenery.length, courseProps.length - parkCount);
+    const tail = lasting.slice(lasting.length - parkCount - greenery.length, lasting.length - parkCount);
     expect(tail.map((prop) => `${prop.asset}@${keyOf(prop.x, prop.z)}`).join("|")).toBe(greenery.map((prop) => `${prop.asset}@${keyOf(prop.x, prop.z)}`).join("|"));
     const dressed = frontages.filter((frontage) => greeneryAt(frontage, lots.geometry, fabric).length > 0).length;
     expect(dressed / frontages.length).toBeGreaterThanOrEqual(SHARE_OF_HOMES.least);
@@ -202,7 +205,7 @@ function inCourtBox(x: number, z: number, reach: number): boolean {
 }
 
 describe("given the park's big trees", () => {
-  it("when the course is read, then the park has several planes and lindens as the street tree prop (same solid, no turn or size), listed with their boxwood after everything else", () => {
+  it("when the course is read, then the park has several planes and lindens as the street tree prop (same solid, no turn or size), listed with their boxwood after everything else that stays", () => {
     expect(parkTrees.length).toBeGreaterThanOrEqual(LEAST_PARK_TREES);
     expect(new Set(parkTrees.map((tree) => streetTreeOf(tree.style)!.kind)).size).toBe(2);
     for (const tree of parkTrees) {
@@ -210,7 +213,7 @@ describe("given the park's big trees", () => {
       expect(tree.yaw).toBeUndefined();
       expect(tree.size).toBeUndefined();
     }
-    const tail = courseProps.slice(courseProps.length - parkTrees.length - parkBoxwood.length);
+    const tail = lasting.slice(lasting.length - parkTrees.length - parkBoxwood.length);
     expect(tail.map((prop) => keyOf(prop.x, prop.z)).join("|")).toBe([...parkTrees, ...parkBoxwood].map((prop) => keyOf(prop.x, prop.z)).join("|"));
   });
 

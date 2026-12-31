@@ -7,7 +7,7 @@ import type { FootHud } from "@/game/hud/hud-store";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
-const seated: FootHud = { out: true, prompt: null, refusal: null, arms: null, thing: null, wheel: null, act: { verb: "Talk", text: "Talk to Ana" }, seated: true, door: null, said: null };
+const seated: FootHud = { out: true, prompt: null, refusal: null, arms: null, thing: null, wheel: null, act: { verb: "Talk", text: "Talk to Ana" }, seated: true, door: null, said: null, resetHold: 0 };
 
 describe("given a player who sits across from Ana", () => {
   let server: ViteDevServer;
@@ -27,5 +27,9 @@ describe("given a player who sits across from Ana", () => {
     expect(words(seated)).toBe("E Talk to Ana · Space: Stand up");
     expect(words({ ...seated, act: { verb: "Stand", text: "Stand up" } })).toBe("E Stand up");
     expect(words({ ...seated, seated: false })).toBe("E Talk to Ana");
+  });
+
+  it("when the reset control is being held, then the prompt says what the hold is for", () => {
+    expect(words({ ...seated, resetHold: 0.2 })).toBe("Hold: back to your car E Talk to Ana · Space: Stand up");
   });
 });

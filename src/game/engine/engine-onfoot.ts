@@ -197,12 +197,15 @@ export class OnFootDirector {
     this.ride = new OnFootRide({ seat: host.seat, desk: () => host.desk(), adopt: (index) => host.adopt(index) });
   }
 
+  /** How far (0 to 1) the reset control's hold is that takes him back to his car, 0 with none (`stepReset`). */
+  resetHold = 0;
+
   /** The view on foot (`OnFootCamera.view`): a drag, a click and every other camera's leavings never change it. */
   get footView(): OnFootView {
     return this.cam.view;
   }
 
-  /** In the open world the reset control (R, D-pad down, Respawn; a tap or a hold, on foot the first two only a hold) puts him in a fresh car near where he is (`resetIntoCar`), on foot or at the wheel; not in a passenger's seat, nor at a guest's wheel (his host does it for him). */
+  /** In the open world the reset control (R, D-pad down, Respawn; a tap or a hold, on foot only a hold) puts him in a fresh car near where he is (`resetIntoCar`), on foot or at the wheel; not in a passenger's seat, nor at a guest's wheel (his host does it for him). */
   get resetsToCar(): boolean {
     if (!this.host.openWorld()) return false;
     if (this.flow.phase === "onFoot") return true;
@@ -977,6 +980,7 @@ export class OnFootDirector {
       seated: this.armed() && this.interact.seated,
       door: this.doorHud(),
       said: this.shouts.said ?? this.interact.talk.said,
+      resetHold: this.resetHold,
     };
   }
 
