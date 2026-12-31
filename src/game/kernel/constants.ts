@@ -25,6 +25,9 @@ export const QUIET_HZ = FINE_HZ / SLICES_PER_STEP;
 /** The display frame the engine's clock and the tests advance with. */
 export const FRAME_HZ = 60;
 
+/** A body this far (m) from a map's middle is out of the world: a runaway, not a ride. From about 1e16 m on a cell count no longer grows by one, and a loop over the cells round it never ends. */
+export const OUT_OF_WORLD = 1e7;
+
 /** A body drawn between two states that lie further apart than this (m) was placed (a respawn), not driven: it is drawn where it landed. */
 export const TELEPORT_M = 5;
 

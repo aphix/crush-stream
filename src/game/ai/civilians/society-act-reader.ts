@@ -8,7 +8,7 @@ import { legPose } from "./civilian-leg.ts";
 import { isOffStreet, isPending, type CityState } from "./civilian-state.ts";
 import type { ActivityReading } from "./society-activity.ts";
 import { ACT_FLAG, isActing, ticksToSpot } from "./society-cues.ts";
-import { isOneTable, seatGap } from "./society-seats.ts";
+import { gapTable } from "./society-seats.ts";
 
 /** This drunk she reels as she walks. */
 const REELING = 0.45;
@@ -89,16 +89,16 @@ function hasCompany(purpose: number): boolean {
 
 /** The guest nearest `resident` at her table in `place`, or beside her at the counter, NO_PLACE for none: she is seated there. */
 function seatedBeside(state: CityState, resident: number, place: number, tick: number): number {
-  const own = intAt(state, resident, RESIDENT_INT.seat);
+  const seats = state.venues.seatCount[place]!;
+  const gaps = gapTable(state, place);
+  const row = intAt(state, resident, RESIDENT_INT.seat) * seats;
   let nearest = NO_PLACE;
   let least = Infinity;
   for (let other = 0; other < state.capacity; other++) {
     if (other === resident || intAt(state, other, RESIDENT_INT.place) !== place) continue;
     const seat = intAt(state, other, RESIDENT_INT.seat);
-    if (seat === NO_SEAT || seat >= state.venues.seatCount[place]! || !isOneTable(state, place, own, seat)) continue;
-    const gap = seatGap(state, place, own, seat);
-    if (gap >= least || !isInRoom(state, other, place, tick)) continue;
-    least = gap;
+    if (seat === NO_SEAT || seat >= seats || gaps[row + seat]! >= least || !isInRoom(state, other, place, tick)) continue;
+    least = gaps[row + seat]!;
     nearest = other;
   }
   return nearest;

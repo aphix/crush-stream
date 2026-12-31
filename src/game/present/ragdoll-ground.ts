@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { Collider, ColliderDesc, World } from "@dimforge/rapier3d-simd";
+import { OUT_OF_WORLD } from "../kernel/constants.ts";
 import type { Rapier } from "../kernel/rapier.ts";
 import { activeGround, type Ground } from "../world/ground.ts";
 import { GRID, P_AX, P_BX, P_CX, P_OX, P_OY, P_OZ, P_RAD2, P_STEP, P_STEPV, P_STRIDE, P_U0, P_V0, PRISM, Q_KIND, Q_NU, Q_NV, Q_SOLID, Q_STRIDE, type Surface } from "../world/surfaces.ts";
@@ -247,6 +248,7 @@ export class GroundTiles {
   /** The body of `hold` is at (x, z), and the camera on him sees from (eyeX, eyeZ): the tiles round it and between the two are in the world, and the ones only it held before are not. */
   hold(hold: GroundHold, x: number, z: number, eyeX = x, eyeZ = z): void {
     if (!this.terrain && this.touching.size === 0) return;
+    if (Math.max(Math.abs(x), Math.abs(z)) > OUT_OF_WORLD) return this.drop(hold);
     const x0 = Math.min(x, eyeX);
     const x1 = Math.max(x, eyeX);
     const z0 = Math.min(z, eyeZ);
