@@ -14,6 +14,7 @@ import { weekdayOf } from "./civilian-story.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { lampsTick } from "./society-catch.ts";
 import { rainsAt } from "./society-rain.ts";
+import { fleeHome } from "./society-reactions.ts";
 import { createCityState } from "./society.ts";
 
 const SEED = 5;
@@ -87,6 +88,23 @@ describe("given the time children are called home by the street lamps", () => {
     expect(lampsAt(hour), "half lit").toBeLessThan(0.65);
     expect(lampsAt(hour - 1), "an hour before").toBeLessThan(0.05);
     expect(lampsAt(hour + 1), "an hour after").toBeGreaterThan(0.95);
+  });
+});
+
+describe("given two in the middle of a game of catch, one of whom runs home from something", () => {
+  it.each(["whoever asked", "whoever was asked"])("when it is %s, then the other is done with the game within six seconds and does not stand there waiting for a ball", (who) => {
+    const state = createCityState(SEED, map, 150);
+    let tick = 0;
+    const isUnderWay = (player: number): boolean => tick > intAt(state, player, RESIDENT_INT.arriveTick) + 40 && intAt(state, player, RESIDENT_INT.nextDecisionTick) > tick + 60;
+    while (!playersAt(state, tick).some(isUnderWay)) computeTick(state, ++tick);
+    const player = playersAt(state, tick).find(isUnderWay)!;
+    const lead = intAt(state, player, RESIDENT_INT.groupLead);
+    const asked = lead === player ? intAt(state, player, RESIDENT_INT.companion) : player;
+    const [runs, stays] = who === "whoever asked" ? [lead, asked] : [asked, lead];
+    fleeHome(state, runs, tick);
+    for (const until = tick + 6 * DECISION_HZ; tick < until; ) computeTick(state, ++tick);
+    expect(intAt(state, runs, RESIDENT_INT.legPurpose), "the one who runs").toBe(PURPOSE.flee);
+    expect(intAt(state, stays, RESIDENT_INT.legPurpose), "what the other is about").not.toBe(PURPOSE.playCatch);
   });
 });
 
