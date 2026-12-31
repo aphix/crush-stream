@@ -8,6 +8,7 @@ import type { MaterialId } from "../kernel/material-ids.ts";
 import { writesOf } from "./attribute-writes.ts";
 import { BUMPER_F, BUMPER_R, LAMP_SEAT, LID, LIGHT_BAR } from "./constants.ts";
 import { computeNormalsFast } from "../deform/fast-normals.ts";
+import { PaintHits } from "./paint-hits.ts";
 import { PaintScrapes, paintCover, STROKE_BYTES } from "./paint-scrapes.ts";
 import { hypot2, round4 } from "../deform/physics-util.ts";
 import { PART_FAMILY } from "../kernel/physics-core.js";
@@ -251,6 +252,8 @@ export interface PartNetState {
   lamps: number;
   /** 2 bits per pane: 0 intact, 1 cracked, 2 shattered. */
   glass: number;
+  /** Where each pane was struck (`crackSpot`). */
+  readonly glassAt: Uint8Array;
   /** Bit i: wheel i is off its hub, loose in the world; bit i + `WHEEL_GONE`: and gone from the street. */
   wheelLoose: number;
   /** Per wheel × 7: world position xyz and quaternion xyzw, while loose. */
@@ -258,12 +261,24 @@ export interface PartNetState {
   /** The paint's scratch strokes (`PaintScrapes.list`): `scrapeCount` of them, 6 bytes each. */
   readonly scrapes: Uint8Array;
   scrapeCount: number;
+  /** The paint's small dents and holes (`PaintHits.list`): `dintCount` of them, 8 bytes each. */
+  readonly dints: Uint8Array;
+  dintCount: number;
 }
 
 type GlassState = "intact" | "cracked" | "shattered";
 
 /** Panes by place: doorL / doorR are the front side windows (they ride the doors; L is -x, the car's right with the nose +z, R is +x, its left: the driver's, `DRIVER_SIDE`). */
 export type GlassName = "windshield" | "rear" | "doorL" | "doorR" | "quarterL" | "quarterR";
+
+/** Where a pane's cracks start, in a byte: sixteenths across (low bits) and up. Its middle: a crack nobody's blow made. */
+export const CRACK_CENTRE = 0x88;
+const CRACK_STEPS = 16;
+/** The nearest such spot to (u, v) on a pane, 0 to 1 across and up. */
+export function crackSpot(u: number, v: number): number {
+  const step = (x: number): number => Math.max(0, Math.min(CRACK_STEPS - 1, Math.round(x * CRACK_STEPS)));
+  return step(u) | (step(v) << 4);
+}
 
 export type ExitPane = Extract<GlassName, "windshield" | "doorL" | "doorR">;
 
@@ -290,6 +305,8 @@ export interface GlassPane {
   restPos: THREE.Vector3;
   restVerts: Float32Array;
   state: GlassState;
+  /** Where its crack map's star sits (`crackSpot`). */
+  crackAt: number;
   parts: GlassPart[];
   skin: "glassFront" | "glassRear" | null;
   /** A door's pane is written as the door's paint is: its tables, its frame's place in the car, and which door. */
@@ -460,7 +477,7 @@ function seatLampFitting({ seat, on, bend }: LampFitting, skin: ArrayLike<number
 }
 
 /** What the game does to a car outside the crash sim, between steps: a door swung (its side, its angle in rad), a pane shot (its index), a push (m/s). */
-export const POKE = { door: 0, glass: 1, shove: 2, fitting: 3 } as const;
+export const POKE = { door: 0, glass: 1, shove: 2, fitting: 3, dint: 4 } as const;
 
 /** The car's state and build. Layers stack `CarCore` → `CarParts` → `DeformableCar` (the one anything constructs). */
 export abstract class CarCore {
@@ -476,6 +493,8 @@ export abstract class CarCore {
   protected readonly looseWheels: LooseWheel[] = [];
   /** The paint's scratches from slides (`DeformableCar.scrape`): damage state, carried with the wreck section. */
   readonly scratches = new PaintScrapes();
+  /** The small dents and bullet holes in its paint (`DeformableCar.dint`): damage state too, carried with the scratches. */
+  readonly hits = new PaintHits();
   readonly velocity = new THREE.Vector3();
   readonly angular = new THREE.Vector3();
   /** What this slice's own step took off `velocity` (m/s): written by `stepWorld`, read by the passes after it in the same slice (a tyre held by a post). */
@@ -1120,6 +1139,7 @@ export abstract class CarCore {
         restPos: mesh.position.clone(),
         restVerts,
         state: "intact",
+        crackAt: CRACK_CENTRE,
         parts,
         skin,
         paint: door === null ? null : { table: this.deform.bindPoints(restVerts, origin), origin, door },
@@ -1297,6 +1317,7 @@ export abstract class CarCore {
     g.mesh.visible = true;
     g.mesh.position.copy(g.restPos);
     this.restoreRest(g.mesh.geometry, g.restVerts);
+    this.seatCrack(g, CRACK_CENTRE);
     this.wearGlass(g, "clear");
     if (g.name === "windshield") this.seatWipers(g);
   }
@@ -1311,6 +1332,17 @@ export abstract class CarCore {
   /** The followed chrome trims back at their built shape: a reset repairs the body they stand on, and only a skin pass moves them. */
   protected resetTrims(): void {
     for (const t of this.trims) this.restoreRest(t.mesh.geometry, t.rest);
+  }
+
+  /** Pane `g`'s crack map with its star at `spot` (`crackSpot`): the pane's own texture coordinates move under it, since every cracked pane shares the material. */
+  protected seatCrack(g: GlassPane, spot: number): void {
+    if (spot === g.crackAt) return;
+    const uv = g.mesh.geometry.getAttribute("uv");
+    const across = ((g.crackAt & 15) - (spot & 15)) / CRACK_STEPS;
+    const up = ((g.crackAt >> 4) - (spot >> 4)) / CRACK_STEPS;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) + across, uv.getY(i) + up);
+    uv.needsUpdate = true;
+    g.crackAt = spot;
   }
 
   protected wearGlass(g: GlassPane, look: GlassLook): void {

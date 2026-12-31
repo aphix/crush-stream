@@ -645,7 +645,7 @@ import { makeSnapshot, MAX_NET_CARS, MSG, NET_VERSION, readEjection, readSnapsho
  * 292: cars an AI drives lose grip and brakes on ice and snow too, and their driven wheels do not spin there (dry driving is the same to the bit).
  * 293: a clip carries the weather it is shown in (a byte after its realism), the ground's grip (`slick`) with each change of it, and input bit 32 for the light foot on ice; it carries what the game does to a car between steps: a door swung, a bullet's push, a pane shot. A knocked prop takes its share of the closing momentum from whole cars and wrecks alike, and a driver whose door has torn off leaves by the empty doorway. A clip holds every car of the course.
  * 294: the open world's solids changed: nine poles stand at the mouths of the alleys (`utilityPoleProps`), so every prop index after them differs, and the city's course has a lawn chair, the block party's 8 barriers, its grill, two tables and speaker more at its end; a wreck's masses take a shove from outside (a bullet's) with its body (`shove`); a clip of 293 or before no longer reads. A car's windows stop a dummy again after the car was out of his world for a while, and a service vehicle's body is solid to him.
- * 295: a clip also carries a lamp a blow, a ball or a shot puts out and a mirror it snaps off (`POKE.fitting`); a wheel that spins past the road is stopped by the brakes and slowed by the engine, and its spin takes the sideways grip by its part of the whole slide only; a tyre knocks the props and bends or breaks the posts it rolls over, a post feels a car by its class's kerb weight, and a monster truck's tyre meets a pole between its edges; a clip of 294 or before no longer reads.
+ * 295: a clip also carries a lamp a blow, a ball or a shot puts out and a mirror it snaps off (`POKE.fitting`), and the dent or the hole one leaves in a car's paint (`POKE.dint`), which its keyframes' wreck sections hold too, and where on a pane its cracks start; a wheel that spins past the road is stopped by the brakes and slowed by the engine, and its spin takes the sideways grip by its part of the whole slide only; a tyre knocks the props and bends or breaks the posts it rolls over, a post feels a car by its class's kerb weight, and a monster truck's tyre meets a pole between its edges; a clip of 294 or before no longer reads.
  * A saved clip also records `NET_VERSION` (its snapshots' layout).
  */
 const REPLAY_VERSION = 295;
@@ -1040,7 +1040,7 @@ export function readClip(r: Reader, L: NetLayout): HighlightClip {
   const pokes: ClipPoke[] = [];
   for (let k = 0; k < npk; k++) {
     const x = { step: r.u32(), car: r.u8(), kind: r.u8(), a: r.f64(), b: r.f64(), c: r.f64() };
-    if (x.step >= steps || x.car >= nc || x.kind > POKE.fitting || !Number.isFinite(x.a + x.b + x.c) || (k > 0 && x.step < pokes[k - 1]!.step)) throw new RangeError("clip poke");
+    if (x.step >= steps || x.car >= nc || x.kind > POKE.dint || !Number.isFinite(x.a + x.b + x.c) || (k > 0 && x.step < pokes[k - 1]!.step)) throw new RangeError("clip poke");
     pokes.push(x);
   }
   const nsk = r.u8();

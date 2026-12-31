@@ -67,7 +67,7 @@ export function faceBands(style: OpenStyle, face: number, storeys = DEFAULT_STOR
 }
 
 /** A window on a face in plan metres: along the face (the plan's across on the street and the back, its deep on a side) and up from the ground. */
-type FacadeWindow = { face: FacadeFace; along0: number; along1: number; y0: number; y1: number };
+export type FacadeWindow = { face: FacadeFace; along0: number; along1: number; y0: number; y1: number };
 
 /** The footprint a place's windows are measured on: half its drawn width and its drawn depth (m). */
 type DrawnFootprint = { halfWidth: number; depth: number };
@@ -113,6 +113,46 @@ export function facadeWindows(place: WindowedPlace): FacadeWindow[] {
             const b = alongOf(face, (bay + u1!) / bays, place.foot);
             out.push({ face, along0: Math.min(a, b), along1: Math.max(a, b), y0: bandHeight(band, low, scale), y1: bandHeight(band, high, scale) });
           }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * The two landmarks whose windows are only painted: their bays across every face, their bands in block metres (`present/facade-layers.json`) and, per band, their windows as [u0, v0, u1, v1] of it, v up, from the
+ * boxes `scripts/pack-facades.mjs` lights them by.
+ */
+const PAINTED = {
+  church: { bays: 2, metres: { cornice: 1.54, floor: 7.32, ground: 4.62 }, floor: [[0.3487, 0.0152, 0.6991, 0.9545]], ground: [[0.3805, 0.3924, 0.6637, 0.9306]] },
+  infill: {
+    bays: 1,
+    metres: { cornice: 0.91, floor: 3.02, ground: 3.63 },
+    floor: [[0.0414, 0.2423, 0.1131, 0.9742], [0.1761, 0.2423, 0.2135, 0.9742], [0.2996, 0.2423, 0.4518, 0.9742], [0.5498, 0.2423, 0.6215, 0.9742], [0.6845, 0.2423, 0.7211, 0.9742], [0.8088, 0.2423, 0.9602, 0.9742]],
+    ground: [[0.2996, 0.0184, 0.4518, 0.8896], [0.8088, 0.6319, 0.9602, 0.8896]],
+  },
+} as const;
+const isPainted = (style: string): style is keyof typeof PAINTED => Object.hasOwn(PAINTED, style);
+
+/** Every window painted on the faces a place of a style without a window table shows: the street's ground band, then as many storeys as `present/facade-mesh.ts` draws up to the cornice; on the other faces storeys from the ground. */
+export function paintedWindows(place: WindowedPlace): FacadeWindow[] {
+  if (!isPainted(place.style)) return [];
+  const { bays, metres, floor, ground } = PAINTED[place.style];
+  const scale = buildingHeight(place.storeys, false) / BLOCK_HEIGHT;
+  const out: FacadeWindow[] = [];
+  for (const face of facesOf(place.openSides)) {
+    const foot = face === FACADE_FACE.street ? metres.ground : 0;
+    const top = ROOFLINE - metres.cornice;
+    const storeys = Math.max(1, Math.round((top - foot) / metres.floor));
+    const bands = Array.from({ length: storeys }, (_, at) => ({ y0: foot + ((top - foot) * at) / storeys, y1: foot + ((top - foot) * (at + 1)) / storeys, rects: floor as readonly (readonly number[])[] }));
+    if (face === FACADE_FACE.street) bands.push({ y0: 0, y1: foot, rects: ground });
+    for (const { y0, y1, rects } of bands) {
+      for (const [u0, v0, u1, v1] of rects) {
+        for (let bay = 0; bay < bays; bay++) {
+          const a = alongOf(face, (bay + u0!) / bays, place.foot);
+          const b = alongOf(face, (bay + u1!) / bays, place.foot);
+          out.push({ face, along0: Math.min(a, b), along1: Math.max(a, b), y0: (y0 + v0! * (y1 - y0)) * scale, y1: (y0 + v1! * (y1 - y0)) * scale });
         }
       }
     }

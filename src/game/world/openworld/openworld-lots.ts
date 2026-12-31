@@ -139,21 +139,35 @@ function ellSide(plan: BlockPlan, lot: LotPlan): 1 | -1 | 0 {
 
 /** The rear ell of a house: a wing one storey lower (two at least) whose roof, as high as it is drawn, stays under the window over it, against its back wall on `side`, in the house's own style; a solid building with no place. */
 function layEll(layout: Layout, lot: LotPlan, side: 1 | -1, storeys: number, style: string): void {
-  const covered = wingStoreys(storeys);
   const backZ = lot.inward === 1 ? lot.house.z1 : lot.house.z0;
   const x = lot.x + side * (lot.width / 2 - ELL.width / 2 - ELL.sideGap);
   const z = backZ + lot.inward * (ELL.depth / 2 - ELL.overlap);
-  const underSill = covered < storeys ? ((backSillOver(style, storeys, covered) - ELL.underSill) * BLOCK_HEIGHT) / (BLOCK_HEIGHT + roofLiftAt(x, z)) : Infinity;
   layout.buildings.push({
     x,
     z,
     yaw: lot.yaw,
     depth: ELL.depth,
     width: ELL.width,
-    height: Math.min(buildingHeight(covered, false), underSill),
+    height: ellHeight(x, z, storeys, style),
     style,
     annex: true,
   });
+}
+
+/** How high (m) the ell at (x, z) of a house of `storeys` storeys is built. */
+function ellHeight(x: number, z: number, storeys: number, style: string): number {
+  const covered = wingStoreys(storeys);
+  const underSill = covered < storeys ? ((backSillOver(style, storeys, covered) - ELL.underSill) * BLOCK_HEIGHT) / (BLOCK_HEIGHT + roofLiftAt(x, z)) : Infinity;
+  return Math.min(buildingHeight(covered, false), underSill);
+}
+
+/** The rear wing on `side` (the sign of `across`, `Place.wing`) of a house, in the house's own frame: its middle, its footprint and its height (m), as `layEll` lays it. */
+export function wingOf(house: Pick<Place, "x" | "z" | "yaw" | "width" | "depth" | "storeys" | "style">, side: 1 | -1): { deep: number; across: number; width: number; depth: number; height: number } {
+  const deep = -(house.depth / 2 + ELL.depth / 2 - ELL.overlap);
+  const across = side * (house.width / 2 - ELL.width / 2 - ELL.sideGap);
+  const cos = detCos(house.yaw);
+  const sin = detSin(house.yaw);
+  return { deep, across, width: ELL.width, depth: ELL.depth, height: ellHeight(house.x + deep * cos + across * sin, house.z - deep * sin + across * cos, house.storeys, house.style) };
 }
 
 /** A venue with an interior stands as tall as the tallest lot it spans; one without, or with a height of its own (the supermarket), as its programme says. */

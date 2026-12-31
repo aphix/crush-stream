@@ -1978,6 +1978,7 @@ export abstract class CarParts extends CarGlass {
     for (let i = 0; i < this.lamps.length; i++) if (this.lamps[i]!.intact) lamps |= 1 << i;
     out.lamps = lamps;
     out.glass = this.glassBits();
+    for (let i = 0; i < this.glassPanes.length; i++) out.glassAt[i] = this.glassPanes[i]!.crackAt;
     let wheels = 0;
     for (let i = 0; i < this.wheels.length; i++) {
       if (!this.looseWheels[i]!.loose) continue;
@@ -1988,6 +1989,8 @@ export abstract class CarParts extends CarGlass {
     out.wheelLoose = wheels;
     out.scrapes.set(this.scratches.list);
     out.scrapeCount = this.scratches.count;
+    out.dints.set(this.hits.list);
+    out.dintCount = this.hits.count;
   }
 
   /** A part is off the car (a torn mirror, panel or bumper): its net state rides a highlight keyframe even if the car is no wreck. */

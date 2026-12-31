@@ -4,6 +4,7 @@ import { beginFakeFall, type DeformableCar } from "../vehicle/car.ts";
 import { FLIGHT, FLIGHT_EULER, FLIGHT_POSITION, FLIGHT_VELOCITY } from "../vehicle/car-flight.ts";
 import { looseStateLength, PART_STATE } from "../vehicle/part-state.ts";
 import { EXIT_PANES, POKE } from "../vehicle/car-core.ts";
+import { strikeFromPoke } from "../vehicle/paint-hits.ts";
 import { applyDrive, BRAKE_STEPS, idleDrive, THROTTLE_STEPS, type DriveInput } from "../vehicle/car-drive.ts";
 import { HANDLING } from "../vehicle/vehicle-classes.ts";
 import { CLIP_NO_CAR, type ClipPoke, countsAsImpact, INPUT_BYTES, MEMORY, type HighlightClip } from "../match/highlights.ts";
@@ -475,7 +476,8 @@ export class ClipSim {
     if (kind === POKE.door) body.setDoorOpen(a, b);
     else if (kind === POKE.shove) body.shove(a, b, c);
     else if (kind === POKE.fitting) body.breakFitting(a);
-    else if (body.glassPanes[a]) body.hitGlass(body.glassPanes[a].name);
+    else if (kind === POKE.dint) strikeFromPoke(body.hits, a, b, c);
+    else if (body.glassPanes[a]) body.hitGlass(body.glassPanes[a].name, b);
   }
 
   /**
