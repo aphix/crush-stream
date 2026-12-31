@@ -80,6 +80,60 @@ const CITY_SHOTS = {
       for (let crunch = 0; crunch < 7; crunch++) noiseBand(out, rate, 0.03 * crunch + 0.02 * rng.next(), 0.04, 500, 3500, 1 - 0.1 * crunch, 0.008, rng, 0);
     },
   },
+  /** A door's handle turned: the latch out of its plate, and back. */
+  latch: {
+    seconds: 0.16,
+    peak: 0.12,
+    render: (out, rng, rate) => {
+      for (const [at, amp] of [[0, 0.7], [0.075, 1]] as const) {
+        noiseBand(out, rate, at, 0.03, 900, 4500, amp, 0.0025, rng, 0);
+        ringAt(out, rate, Math.floor(at * rate), rng.log(1700, 2000), 0.5 * amp, 0.007);
+        ringAt(out, rate, Math.floor(at * rate), rng.log(480, 560), 0.4 * amp, 0.012);
+      }
+    },
+  },
+  /** A house door falls shut: the leaf's low wooden knock, then its latch. */
+  doorShut: {
+    seconds: 0.3,
+    peak: 0.24,
+    isDull: true,
+    render: (out, rng, rate) => {
+      thump(out, rate, 0, 150, 95, 0.03, 0.05, 1);
+      ringAt(out, rate, 0, rng.log(230, 270), 0.5, 0.04);
+      noiseBand(out, rate, 0, 0.06, 200, 1200, 0.5, 0.012, rng, 0);
+      noiseBand(out, rate, 0.03, 0.03, 900, 3500, 0.4, 0.0025, rng, 0);
+    },
+  },
+  /** One handcuff closed: the ratchet's teeth, faster and faster, and the last. */
+  cuff: {
+    seconds: 0.22,
+    peak: 0.15,
+    render: (out, rng, rate) => {
+      let at = 0;
+      for (let tooth = 0; tooth < 8; tooth++) {
+        const amp = tooth === 7 ? 1 : 0.45 + 0.03 * tooth;
+        noiseBand(out, rate, at, 0.008, 2500, 8000, amp, 0.0012, rng, 0);
+        ringAt(out, rate, Math.floor(at * rate), rng.log(3600, 4200), 0.6 * amp, tooth === 7 ? 0.02 : 0.004);
+        at += 0.026 - 0.0018 * tooth;
+      }
+    },
+  },
+  /** A police radio: the squelch opens, somebody says something nobody can make out, it shuts. */
+  radio: {
+    seconds: 1.5,
+    peak: 0.11,
+    isDull: true,
+    render: (out, rng, rate) => {
+      noiseBand(out, rate, 0, 1.45, 900, 2800, 0.05, 10, rng, 0);
+      noiseBand(out, rate, 0, 0.05, 900, 3500, 0.5, 0.02, rng, 0);
+      for (let at = 0.12; at < 1.2; ) {
+        const length = 0.08 + 0.1 * rng.next();
+        stickSlip(out, rate, rng, at, length, 125 + 30 * rng.next(), [rng.log(500, 850), rng.log(1200, 2200)], 0.8);
+        at += length + 0.02 + (rng.next() < 0.25 ? 0.12 : 0);
+      }
+      noiseBand(out, rate, 1.38, 0.08, 900, 3500, 0.6, 0.025, rng, 0);
+    },
+  },
   /** A club or a bat through the air: at its loudest 0.2 s in. */
   whoosh: { seconds: 0.3, peak: 0.13, isDull: true, render: (out, rng, rate) => swish(out, rate, rng, 250, 1500) },
   /** Something small and hard, or a flat hand, on somebody: a slap with little under it. */

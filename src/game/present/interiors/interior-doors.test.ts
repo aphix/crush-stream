@@ -7,6 +7,7 @@ import { DOOR_FACE, interiorDoors, type DoorLeaf } from "../../world/openworld/i
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { DOOR_RANGE, DOOR_REACH, DOOR_SWING_SECONDS } from "./interior-constants.ts";
 import { DoorSet, type DoorOpeners } from "./interior-doors.ts";
+import { EFFECT } from "../effect-synth.ts";
 
 const LEAVES = 400;
 const SPAN = 220;
@@ -46,6 +47,38 @@ describe("given the doors of a house with a back door", () => {
     expect(over.min.y, "the lintel meets its top (m)").toBeCloseTo(leaf.max.y, 5);
     expect(over.max.y, "and reaches over the doorway (m)").toBeGreaterThan(BACK_DOOR.top);
     doors.dispose();
+  });
+});
+
+/** What is heard of a door at (0, 0), locked or not, as the player walks to each `stops` in turn (m from it) and stands there for a second. */
+function heardAt(stops: readonly number[], locked: boolean, eyeX = 0): number[] {
+  const doors = new DoorSet([leafAt(0, 0)]);
+  doors.setLocked(0, locked);
+  const heard: number[] = [];
+  const walker = { x: 0, z: 0 };
+  const openers: DoorOpeners = { poses: null, walker, others: [], closed: null, sounds: { cityEffect: (kind) => void heard.push(kind) } };
+  for (const stop of stops) {
+    walker.z = stop;
+    for (let frame = 0; frame < 60; frame++) doors.update(eyeX, 0, 1 / 60, openers);
+  }
+  doors.dispose();
+  return heard;
+}
+
+describe("given the door of a house or a shop, and the player on foot", () => {
+  it("when he goes in and on, then its latch is heard once and, behind him, the door falling shut", () => {
+    expect(heardAt([5, 0.5], false).join(), "as he comes").toBe(`${EFFECT.latch}`);
+    expect(heardAt([5, 0.5, 0.2, 5], false).join(), "once he is past").toBe(`${EFFECT.latch},${EFFECT.doorShut}`);
+  });
+
+  it("when it is locked, then he is heard to try its handle once each time he comes up to it, and not as he walks by", () => {
+    expect(heardAt([5, 0.5, 0.4], true).join(), "up against it").toBe(`${EFFECT.rattle}`);
+    expect(heardAt([5, 0.5, 5, 0.5], true), "and back again").toHaveLength(2);
+    expect(heardAt([5, 1, 5], true), "past it on the sidewalk").toHaveLength(0);
+  });
+
+  it("when it is out of the range doors move in, then nothing of it is heard", () => {
+    expect(heardAt([5, 0.5, 5], false, DOOR_RANGE + 1)).toHaveLength(0);
   });
 });
 
