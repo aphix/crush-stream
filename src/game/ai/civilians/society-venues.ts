@@ -118,7 +118,7 @@ export function isHourIn(hour: number, from: number, to: number): boolean {
 /** What the map says about a place's kind of venue, hours and seats, once: `hourWeight` holds `HOURS_PER_GAME_DAY` weights per place (1 open, `CLOSED_HOURS_WEIGHT` shut). */
 export type VenueIndex = {
   venueOf: Uint8Array;
-  /** Places with a door of each venue. */
+  /** Places with a door of each venue, but for those of `STORY_PLACE_NAMES`. */
   byVenue: readonly Int32Array[];
   hourWeight: Float32Array;
   /** The hour a place opens (-1: open at all hours) and how many hours it stays open from then: its staff's shifts keep to them. */

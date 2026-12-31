@@ -18,7 +18,7 @@ export type MapIndex = {
   isStoryOnly: Uint8Array;
   /** The block (0-8, A1 first) of each place, -1 for one beyond the walls. */
   blockOf: Int8Array;
-  /** The places in each block (0-8). */
+  /** The places in each block (0-8), but for those of `STORY_PLACE_NAMES`. */
   placesOfBlock: readonly Int32Array[];
   /** Places of each kind with a door on the walk graph. */
   byKind: readonly Int32Array[];
