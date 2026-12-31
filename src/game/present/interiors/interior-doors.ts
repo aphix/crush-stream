@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { DOOR_FACE, type DoorLeaf } from "../../world/openworld/interior-plan.ts";
+import { EFFECT } from "../effect-synth.ts";
 import { painted, type Piece } from "../prefab-pieces.ts";
 import { DOOR_RANGE, DOOR_REACH, DOOR_SWING_SECONDS } from "./interior-constants.ts";
 import { SPECIES } from "../../ai/civilians/civilian-constants.ts";
@@ -29,6 +30,8 @@ export type DoorOpeners = {
   club?: { played: boolean; eyeY: number };
   /** Bodies the hook holds, wherever they stand: the interior around each keeps its floor for the physics (`InteriorSet.update`); absent: none. */
   pinned?: PinnedSpots;
+  /** What the doors are heard by: one-shot `kind` (`EFFECT`) at `strength` (0 to 1) at (x, y, z); absent: by nothing. */
+  sounds?: { cityEffect(kind: number, strength: number, x: number, y: number, z: number): void };
 };
 
 /** `count` spots (x, z of the first `count` entries): a hooked body's feet. */
@@ -36,6 +39,10 @@ export type PinnedSpots = { count: number; x: Float32Array; z: Float32Array };
 
 /** The side (m) of a cell of the leaf grid `markOpeners` reads: never under `DOOR_REACH`, so the cells around a point hold every leaf in its reach. */
 const DOOR_CELL = Math.max(4, DOOR_REACH);
+
+/** The player this near (m) to the middle of a locked door tries its handle, which is this high (m); one who only walks by on the sidewalk does not. */
+const AT_THE_HANDLE = 0.65;
+const HANDLE_HEIGHT = 1;
 
 /** How far a door swings open: a little short of square to the wall, so the leaf stands clear of the jamb it hinges on. */
 const OPEN_ANGLE = 0.47 * Math.PI;
@@ -86,6 +93,8 @@ export class DoorSet {
   private readonly openness: Float32Array;
   /** 1 for a leaf that no one opens: its shop is shut. */
   private readonly locked: Uint8Array;
+  /** 1 for a locked leaf whose handle the player has tried since he came up to it. */
+  private readonly tried: Uint8Array;
   private readonly leafMesh: THREE.InstancedMesh;
   private readonly frameMesh: THREE.InstancedMesh;
   private readonly vestibuleMesh: THREE.InstancedMesh;
@@ -112,6 +121,7 @@ export class DoorSet {
     this.leaves = leaves;
     this.openness = new Float32Array(leaves.length);
     this.locked = new Uint8Array(leaves.length);
+    this.tried = new Uint8Array(leaves.length);
     this.touched = new Uint8Array(leaves.length);
     let x0 = Infinity;
     let z0 = Infinity;
@@ -166,13 +176,26 @@ export class DoorSet {
       const was = this.openness[door]!;
       const inRange = hypot2(leaf.x - eyeX, leaf.z - eyeZ) <= DOOR_RANGE;
       if (!inRange && was === 0) continue;
+      if (this.locked[door] === 1) this.tryHandle(door, openers);
       const next = !inRange ? 0 : this.locked[door] === 0 && this.touched[door] === 1 ? Math.min(1, was + step) : Math.max(0, was - step);
       if (next === was) continue;
+      if (was === 0) openers.sounds?.cityEffect(EFFECT.latch, 1, leaf.x, leaf.floorY + HANDLE_HEIGHT, leaf.z);
+      else if (next === 0 && inRange) openers.sounds?.cityEffect(EFFECT.doorShut, 1, leaf.x, leaf.floorY + HANDLE_HEIGHT, leaf.z);
       this.openness[door] = next;
       this.placeLeaf(door);
       moved = true;
     }
     if (moved) this.leafMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /** The player up against locked door `door` is heard to try it, once until he has left it. */
+  private tryHandle(door: number, { walker, sounds }: DoorOpeners): void {
+    const leaf = this.leaves[door]!;
+    const gap = walker === null ? Infinity : hypot2(walker.x - leaf.x, walker.z - leaf.z);
+    if (gap > DOOR_REACH) this.tried[door] = 0;
+    if (gap > AT_THE_HANDLE || this.tried[door] === 1) return;
+    this.tried[door] = 1;
+    sounds?.cityEffect(EFFECT.rattle, 1, leaf.x, leaf.floorY + HANDLE_HEIGHT, leaf.z);
   }
 
   /** A locked leaf swings shut and stays shut, whoever stands at it. */

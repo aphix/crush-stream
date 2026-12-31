@@ -109,11 +109,13 @@ describe("given a foot's speed and its distance", () => {
     expect(levels[3], "sprint").toBeCloseTo(1, 9);
   });
 
-  it("when a step is heard at 1, 3, 10 and 30 m, then its level only falls, the player's own feet are heard at full level to 3 m, and at the limit of hearing it is under a sixth", () => {
+  it("when a step is heard at 1, 3, 5, 10 and 30 m, then it is full close by, about half where the camera trails the player, under a quarter at 10 m, and next to nothing at the limit of hearing", () => {
     expect(stepDistanceGain(1)).toBe(1);
-    expect(stepDistanceGain(3)).toBe(1);
-    expect(stepDistanceGain(10)).toBeLessThan(1);
+    expect(stepDistanceGain(3)).toBeLessThan(1);
+    expect(stepDistanceGain(5)).toBeGreaterThan(0.4);
+    expect(stepDistanceGain(5)).toBeLessThan(0.6);
+    expect(stepDistanceGain(10)).toBeLessThan(0.25);
     expect(stepDistanceGain(10)).toBeGreaterThan(stepDistanceGain(30));
-    expect(stepDistanceGain(STEP_HEARD_M)).toBeLessThan(1 / 6);
+    expect(stepDistanceGain(STEP_HEARD_M)).toBeLessThan(1 / 20);
   });
 });

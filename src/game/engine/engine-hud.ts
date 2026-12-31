@@ -204,6 +204,8 @@ export abstract class EngineHud extends EngineWarm {
       lookAt: this.lookAtText(),
       bust: this.bustText(),
       gameMinute: this.gameMinuteText(),
+      city: this.cityHud(),
+      ...this.cityLook,
       onAir: this.onAirText(),
       watching: this.autoCamOn,
       tether: this.tether?.hud() ?? null,

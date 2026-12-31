@@ -1,5 +1,5 @@
 import { detAtan2, hypot2 } from "../../kernel/physics-core.js";
-import { ALARM_DELAY_STEPS_PER_SECOND, ASIDE_SECONDS, CAR_OUT_TICKS, CENTIMETRES_PER_METRE, COMES_OVER_MOST, COMES_OVER_MPS, DECISION_HZ, EVADE_HOLD_SECONDS, EVADE_LEAST_HOLD_SECONDS, EVADE_PACE_CALM, EVADE_PACE_JUMPY, EVADE_REACH, FIGHT_BACK_TICKS, FIGHT_TICKS, FLAG, LATERAL_FADE_DISTANCE, LEG_BEND_STRIDE, MAX_PATH_NODES, NEVER_TICK, OFF_STREET_TICKS, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { ALARM_DELAY_STEPS_PER_SECOND, ASIDE_SECONDS, CAR_OUT_TICKS, CENTIMETRES_PER_METRE, COMES_OVER_MOST, COMES_OVER_MPS, DECISION_HZ, EVADE_HOLD_SECONDS, EVADE_LEAST_HOLD_SECONDS, EVADE_PACE_CALM, EVADE_PACE_JUMPY, EVADE_REACH, FIGHT_BACK_TICKS, FIGHT_TICKS, FLAG, LATERAL_FADE_DISTANCE, LATERAL_MAX, LEG_BEND_STRIDE, MAX_PATH_NODES, NEVER_TICK, OFF_STREET_TICKS, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
 import { noteNeuroticism } from "./civilian-traits.ts";
 import { isCrossingBetween } from "./society-crossing.ts";
@@ -232,16 +232,10 @@ export function legPoseAtClock(state: CityState, resident: number, out: LegPose)
   if (span > 0) {
     out.dirX = spanX / span;
     out.dirZ = spanZ / span;
-    // Key 0 (node 0 to node 0) has no span and is never asked for, so a fresh table holds no stale heading.
-    const key = from * 131072 + to * 2 + (out.speed < 0 ? 1 : 0);
-    if (state.legYawKey[resident] !== key) {
-      state.legYawKey[resident] = key;
-      state.legYaw[resident] = out.speed < 0 ? detAtan2(-out.dirX, -out.dirZ) : detAtan2(out.dirX, out.dirZ);
-    }
-    out.yaw = state.legYaw[resident]!;
   }
   const fade = Math.max(0, Math.min(1, walked / LATERAL_FADE_DISTANCE, (total - walked) / LATERAL_FADE_DISTANCE));
-  const offset = floats[floatBase + RESIDENT_FLOAT.lateral]! * fade;
+  const lateral = floats[floatBase + RESIDENT_FLOAT.lateral]!;
+  const offset = lateral * fade;
   if (span === 0) {
     out.x = nodeX[from]! + out.dirZ * offset;
     out.z = nodeZ[from]! - out.dirX * offset;
@@ -254,9 +248,20 @@ export function legPoseAtClock(state: CityState, resident: number, out: LegPose)
   const { legBend } = state;
   const bend = resident * LEG_BEND_STRIDE;
   // As with the heading's key: all four nodes 0 have no span, so a fresh table holds no stale corner.
-  if (legBend[bend] !== before * 131072 + from || legBend[bend + 1] !== to * 131072 + after) keepBend(state, bend, before, from, to, after);
+  const isOther = legBend[bend] !== before * 131072 + from || legBend[bend + 1] !== to * 131072 + after;
+  if (isOther) keepBend(state, bend, before, from, to, after);
   const startX = legBend[bend + 2]!;
   const startZ = legBend[bend + 3]!;
+  // She faces where she goes: aslant of the way where one of its two corners has her nearer the middle than the other. Key 0 (node 0 to node 0) has no span and is never asked for, so a fresh table holds no stale heading.
+  const key = from * 131072 + to * 2 + (out.speed < 0 ? 1 : 0);
+  if (isOther || state.legYawKey[resident] !== key || legBend[bend + 6] !== lateral) {
+    state.legYawKey[resident] = key;
+    legBend[bend + 6] = lateral;
+    const goesX = spanX + lateral * (legBend[bend + 4]! - startX);
+    const goesZ = spanZ + lateral * (legBend[bend + 5]! - startZ);
+    state.legYaw[resident] = out.speed < 0 ? detAtan2(-goesX, -goesZ) : detAtan2(goesX, goesZ);
+  }
+  out.yaw = state.legYaw[resident]!;
   out.x = nodeX[from]! + spanX * along + offset * (startX + (legBend[bend + 4]! - startX) * along);
   out.z = nodeZ[from]! + spanZ * along + offset * (startZ + (legBend[bend + 5]! - startZ) * along);
   if (fought) drawAside(ints, intBase, out);
@@ -303,18 +308,17 @@ function keepBend(state: CityState, bend: number, before: number, from: number, 
   const { legBend } = state;
   const spanX = nodeX[to]! - nodeX[from]!;
   const spanZ = nodeZ[to]! - nodeZ[from]!;
-  const span = hypot2(spanX, spanZ);
   legBend[bend] = before * 131072 + from;
   legBend[bend + 1] = to * 131072 + after;
   MITER[0] = nodeX[from]! - nodeX[before]!;
   MITER[1] = nodeZ[from]! - nodeZ[before]!;
-  MITER[2] = spanX / span;
-  MITER[3] = spanZ / span;
+  MITER[2] = spanX;
+  MITER[3] = spanZ;
   cornerMiter();
   legBend[bend + 2] = MITER[4]!;
   legBend[bend + 3] = MITER[5]!;
-  MITER[0] = spanX / span;
-  MITER[1] = spanZ / span;
+  MITER[0] = spanX;
+  MITER[1] = spanZ;
   MITER[2] = nodeX[after]! - nodeX[to]!;
   MITER[3] = nodeZ[after]! - nodeZ[to]!;
   cornerMiter();
@@ -326,8 +330,10 @@ function keepBend(state: CityState, bend: number, before: number, from: number, 
 const MITER = new Float64Array(6);
 /** A corner's miter is at most 1 / this of the offset out (2x, at turns sharper than 120 deg): a hairpin's would run off to infinity. Tuned by feel. */
 const MITER_FLOOR = 0.5;
+/** Round the outside of a corner a stretch gets longer by at most this share of itself: at a short one she draws in to the middle of the way instead of hurrying. 0.2 left people at 1.4 times their pace. */
+const LONGER_ROUND = 0.1;
 
-/** The miter at a corner from the way in (any length; none: straight on) into the way out (a unit vector unless the way in is), from and into `MITER`: the sum of the two right-hand normals over 1 + their dot. */
+/** The miter at a corner from the way in (none: straight on) into the way out, each as long as its stretch, from and into `MITER`: the sum of the two right-hand normals over 1 + their dot, less where a stretch is short (`LONGER_ROUND`). */
 function cornerMiter(): void {
   const inLength = hypot2(MITER[0]!, MITER[1]!);
   const outLength = hypot2(MITER[2]!, MITER[3]!);
@@ -335,7 +341,11 @@ function cornerMiter(): void {
   const uz = inLength > 0 ? MITER[1]! / inLength : MITER[3]! / outLength;
   const vx = outLength > 0 ? MITER[2]! / outLength : ux;
   const vz = outLength > 0 ? MITER[3]! / outLength : uz;
-  const scale = 1 / Math.max(MITER_FLOOR, 1 + ux * vx + uz * vz);
+  let scale = 1 / Math.max(MITER_FLOOR, 1 + ux * vx + uz * vz);
+  // How much longer (m) the outermost walker's way is than the path's on each side of the corner: she has the path's time for it.
+  const longer = scale * Math.abs(ux * vz - uz * vx) * LATERAL_MAX;
+  const most = LONGER_ROUND * Math.min(inLength, outLength);
+  if (longer > most) scale *= most / longer;
   MITER[4] = (uz + vz) * scale;
   MITER[5] = -(ux + vx) * scale;
 }

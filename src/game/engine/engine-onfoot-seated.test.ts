@@ -193,15 +193,20 @@ describe("given him in a booth of The Pit", () => {
     const she = sheSitsOn(across);
     expect(prompt(), "control: E was hers").toBe(talkTo(she));
     rig.run(FRAME);
-    // From now on nobody in the room is one to talk to: she has gone, and no guest of the night comes by.
-    const nobody = vi.spyOn(interact() as unknown as { wouldTalk: () => boolean }, "wouldTalk").mockReturnValue(false);
+    // She has gone, and no guest of the night comes by: after every step of the city the room is empty.
+    const crowd = city();
+    const step = crowd.step.bind(crowd);
+    const empty = vi.spyOn(crowd, "step").mockImplementation((...args) => {
+      step(...args);
+      crowd.poses.shown.fill(0);
+    });
     rig.press("KeyE");
     rig.run(0.2);
     expect(interact().figure()?.activity, "just after she went").toBe(ACTIVITY.sit);
     rig.run(0.5);
     rig.press("KeyE");
     rig.run(UP_S);
-    nobody.mockRestore();
+    empty.mockRestore();
     expect(interact().busy, "a moment later: still in his seat").toBe(false);
   });
 
@@ -246,6 +251,21 @@ describe("given him in a booth of The Pit", () => {
       expect(interact().figure(), `his own body is drawn after ${way}`).toBeNull();
       expect(rig.walker().state, `on his feet after ${way}, not in the air`).toBe("stand");
     }
+  });
+
+  it("when R is pressed for a second with a glass in his hand, then he keeps his seat and his glass; held on, he is in his car", () => {
+    const { his } = table();
+    sitOn(his);
+    hands().take(HELD.glass, 3);
+    rig.run(0.5);
+    rig.press("KeyR");
+    rig.hold("KeyR", 1);
+    rig.run(0.5);
+    expect(interact().seated, "still seated").toBe(true);
+    expect(hands().held, "still in his hand").toBe(HELD.glass);
+    rig.press("KeyR");
+    rig.hold("KeyR", 1.6);
+    expect(rig.phase(), "after the whole hold").toBe("inCar");
   });
 
   it("when he sets his glass down, then it stands on the table and E takes it back with what is left in it, all from his seat", () => {

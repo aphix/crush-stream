@@ -11,6 +11,7 @@ import { MARK, PERSON_SHAPE, STRUCK_SIDE_GLSL } from "./dummy-person.ts";
 import { FACE_RELIEF, faceReliefMap, PRINT_CELL, PRINT_CELLS, PRINT_TEXELS, printMap } from "./dummy-texture.ts";
 import { KNIT_FOLD_V, KNIT_PULL, UNDER_CAP } from "./dummy-wear.ts";
 import { RIM_FRAGMENT, RIM_LIGHT } from "./rim-light.ts";
+import { ROOM_LIT_GLSL } from "./room-people.ts";
 import { MATERIAL_STRENGTH, MATERIAL_STRENGTH_GLSL } from "../vehicle/material-class.ts";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
@@ -608,14 +609,14 @@ vDollHidden = (int(bones.x + 0.5) <= ${VIEW_HIDDEN_LAST_PART} ? 1.0 - bones.z : 
 transformed = dollP;`,
         );
       shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", `#include <common>\n${MATERIAL_STRENGTH_GLSL}\n${DOLL_FRAGMENT_COMMON}`)
+        .replace("#include <common>", `#include <common>\n${MATERIAL_STRENGTH_GLSL}\n${ROOM_LIT_GLSL}\n${DOLL_FRAGMENT_COMMON}`)
         .replace("#include <clipping_planes_fragment>", "if (vDollSlot == uViewHidden && vDollHidden > 0.5) discard;\n#include <clipping_planes_fragment>")
         .replace("#include <map_fragment>", `#include <map_fragment>\n${CLOTH_FRAGMENT}\n${PAINT_FRAGMENT}\n${PRINT_FRAGMENT}\n${HAIRLINE_FRAGMENT}\nif (dollPick == ${PICK.BARE}) {${WRAP_FRAGMENT}}\n${SKIN_FRAGMENT}`)
         .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = dollRoughness;")
         .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = dollMetalness;")
         .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = dollBump(-vViewPosition, normal, vec2(dFdx(dollHeight), dFdy(dollHeight)), faceDirection);\n// Hair and cloth turned over by their sway keep the normals they had: one that faces away from the eye is turned to it, or it takes the whole rim.\nnormal -= 2.0 * min(dot(normal, normalize(vViewPosition)), 0.0) * normalize(vViewPosition);")
         .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>\n${RIM_FRAGMENT}\nreflectedLight.indirectSpecular *= materialSpecular(dollEnv);`)
-        .replace("#include <opaque_fragment>", `${SKIN_SHADE_FRAGMENT}\n#include <opaque_fragment>`);
+        .replace("#include <opaque_fragment>", `${SKIN_SHADE_FRAGMENT}\noutgoingLight = roomLit(outgoingLight, diffuseColor.rgb, normal, geometryViewDir, dollRow(0, vDollSlot).w);\n#include <opaque_fragment>`);
       lightByStreetLamps(shader);
     },
     key: (previous) => `${previous()}|dolls-${lit}`,
