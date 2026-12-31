@@ -309,6 +309,7 @@ export class GameAudio {
     if (!this.isMusicWanted) {
       this.world?.hush();
       this.gameShare = 1;
+      if (this.context) this.sendDuck(this.context.currentTime, DUCK_TAU_S);
       this.music?.pause();
       return;
     }
@@ -318,10 +319,10 @@ export class GameAudio {
   }
 
   /** The world's music under the ear this frame: the game's fades out before it and comes back after it, from the second it stopped at. */
-  private crossMusic(dt: number, song: WorldSong | null, rate: number, live: boolean, now: number): void {
+  private crossMusic(dt: number, song: WorldSong | null, live: boolean, now: number): void {
     const { world } = this;
     if (world === null || !this.isMusicWanted) return;
-    world.frame(dt, song, this.camera.matrixWorld.elements, rate, live);
+    world.frame(dt, song, this.camera.matrixWorld.elements, live);
     const share = world.gameShare;
     if (share === this.gameShare) return;
     const wasHeard = this.gameShare > 0;
@@ -403,7 +404,7 @@ export class GameAudio {
     this.hits?.frame(dt, at[12]!, at[13]!, at[14]!, rate);
     if (this.steps) this.steps.rate = rate;
     const now = context.currentTime;
-    this.crossMusic(dt, scene.song ?? null, rate, live, now);
+    this.crossMusic(dt, scene.song ?? null, live, now);
     // The thud stands for a party's music, and for the club's where the real song is not heard.
     this.ambient?.set(scene.place, scene.hour, this.cameraSpeed, scene.indoors, firstPerson, (scene.party ?? 0) * (1 - (this.world?.share ?? 0)));
     this.ambient?.setRain(scene.rain ?? 0, firstPerson || scene.sheltered === true);

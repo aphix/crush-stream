@@ -1540,7 +1540,7 @@ export class CrashEngine extends EngineGarage {
   }
 
   protected override get carRadio(): CarRadios | null {
-    return this.showOpenWorld ? this.openWorld.radios : null;
+    return this.showOpenWorld && this.audioOn && this.musicVolume > 0 ? this.openWorld.radios : null;
   }
 
   protected override gameMinuteText(): number | null {

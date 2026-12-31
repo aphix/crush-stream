@@ -27,6 +27,8 @@ const TURN_SECONDS = 105;
 const BLEND_SECONDS = 4;
 /** The next song is fetched this long (s) before its turn. */
 const AHEAD_SECONDS = 12;
+/** The city's clock runs at most this many times as fast as the wall's. */
+const PACE_MOST = 4;
 /** The least time (s) from the game's music alone to the world's alone, and back. */
 const CROSS_SECONDS = 2.4;
 /** One salt for the first song and one for the step from song to song. */
@@ -83,8 +85,9 @@ export class WorldMusic {
   private decks: readonly SongDeck[] = [];
   private tracks: readonly MusicTrack[] | null = null;
   private place = NOWHERE;
-  /** How far (s) the song has run ahead of the city's clock, which slow motion holds back. */
+  /** How far (s) the song has run ahead of the city's clock, which slow motion, a clip or a slow machine holds back, and where that clock was when it was last heard. */
   private slip = 0;
+  private heardAt = NaN;
   /** How loud the place was when it was last heard: what fades as he leaves it. */
   private gain = 0;
   private sentGain = 0;
@@ -154,8 +157,8 @@ export class WorldMusic {
     this.leave();
   }
 
-  /** Once a frame: `song` is what the ear is near to (null: nothing), `ear` its matrix, `rate` the pace of the city's clock and `live` whether it runs at all. */
-  frame(dt: number, song: WorldSong | null, ear: ArrayLike<number>, rate: number, live: boolean): void {
+  /** Once a frame: `song` is what the ear is near to (null: nothing), `ear` its matrix, `live` whether anything is to be heard at all. */
+  frame(dt: number, song: WorldSong | null, ear: ArrayLike<number>, live: boolean): void {
     if (this.decks.length === 0) return;
     const isHere = song !== null && song.claim > 0 && song.place === this.place;
     if (!isHere && this.crossed === 0) this.goTo(song);
@@ -165,7 +168,10 @@ export class WorldMusic {
       this.send(this.gain * this.share, this.sentCutoff, this.sentSide);
       return;
     }
-    if (live) this.slip += dt * (1 - Math.min(1, rate));
+    const moved = song.clock - this.heardAt;
+    this.heardAt = song.clock;
+    // A farther step is no pace: the clock was set, or the radio asked for its next song.
+    if (live && moved >= 0 && moved < PACE_MOST * dt) this.slip += dt - moved;
     this.turnDecks(song, live);
     this.gain = song.gain;
     this.send(this.gain * this.share, song.cutoff, sideOf(song, ear));
@@ -190,6 +196,7 @@ export class WorldMusic {
     if (this.place === NOWHERE) return;
     this.place = NOWHERE;
     this.slip = 0;
+    this.heardAt = NaN;
     this.startedTurn = NOWHERE;
     for (const deck of this.decks) deck.drop(this.context.currentTime);
   }
@@ -207,10 +214,11 @@ export class WorldMusic {
     return song.clock + this.slip;
   }
 
-  /** Whether the turn's song is heard, or still the one before it, which plays on until the turn's has come in. */
+  /** Whether the turn's song is heard, or still the one before it, which runs out until the turn's has come in. */
   private isSounding(song: WorldSong): boolean {
-    const turn = Math.floor(this.clockOf(song) / TURN_SECONDS);
-    return this.decks[turn & 1]!.has(turn) || this.decks[(turn + 1) & 1]!.has(turn - 1);
+    const clock = this.clockOf(song);
+    const turn = Math.floor(clock / TURN_SECONDS);
+    return this.decks[turn & 1]!.has(turn) || this.decks[(turn + 1) & 1]!.isNear(turn - 1, clock - (turn - 1) * TURN_SECONDS);
   }
 
   /** The turn's song on one deck; on the other the one before while it runs out, then the next as its turn comes near. */
@@ -222,7 +230,7 @@ export class WorldMusic {
     const blend = Math.min(1, second / BLEND_SECONDS);
     this.follow(song, turn, second, Math.sqrt(blend), live);
     const other = this.decks[(turn + 1) & 1]!;
-    if (blend < 1 && other.has(turn - 1)) this.follow(song, turn - 1, second + TURN_SECONDS, Math.sqrt(1 - blend), live);
+    if (blend < 1 && other.isNear(turn - 1, second + TURN_SECONDS)) this.follow(song, turn - 1, second + TURN_SECONDS, Math.sqrt(1 - blend), live);
     else if (second > TURN_SECONDS - AHEAD_SECONDS) this.fetch(song, turn + 1, 0);
     else other.drop(this.context.currentTime);
     this.name(song, turn);

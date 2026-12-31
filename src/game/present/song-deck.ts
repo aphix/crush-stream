@@ -46,15 +46,19 @@ export class SongDeck {
   async arm(): Promise<void> {
     if (this.isArmed) return;
     this.isArmed = true;
-    if (this.turn !== NO_TURN) return;
-    this.element.src = SILENCE;
+    if (this.turn === NO_TURN) this.element.src = SILENCE;
     await this.start();
-    if (this.turn === NO_TURN) this.element.pause();
+    this.element.pause();
   }
 
-  /** Whether it has the song of `turn` and enough of it to be heard. */
+  /** Whether it has the song of `turn` and enough of it to be heard, and may play it. */
   has(turn: number): boolean {
-    return this.turn === turn && this.hasSound;
+    return this.turn === turn && this.hasSound && this.isArmed;
+  }
+
+  /** Whether it has the song of `turn` and is about at `second` of it. */
+  isNear(turn: number, second: number): boolean {
+    return this.has(turn) && Math.abs(this.placeOf(second) - this.element.currentTime) < JUMP;
   }
 
   /** Whether the song of `turn` still has to be given (`load`). */

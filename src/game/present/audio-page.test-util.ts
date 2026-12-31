@@ -71,7 +71,10 @@ class PageSong extends EventTarget {
   error: { message: string } | null = null;
   readonly duration = SONG_SECONDS;
   private loaded = "";
+  /** The browser wants a tap before this one may play. */
+  isRefused: () => boolean = () => false;
   async play(): Promise<void> {
+    if (this.isRefused()) throw new DOMException("play() needs a tap", "NotAllowedError");
     this.paused = false;
     this.load();
   }
@@ -100,9 +103,10 @@ const TRACK = { artist: "Band", attribution: [], links: [] };
 
 /**
  * A browser page with sound in it, for `GameAudio` to run in under Node: every `<audio>` element's way to the speakers can be read (`heard`).
- * `high` and `calm` name the songs of either station; a file named `missing…` never loads.
+ * `high` and `calm` name the songs of either station; a file named `missing…` never loads. `refuses`: only the first element may play, until `allow`.
  */
-export function audioPage({ high, calm }: { high: readonly string[]; calm: readonly string[] }) {
+export function audioPage({ high, calm, refuses = false }: { high: readonly string[]; calm: readonly string[]; refuses?: boolean }) {
+  let refused = refuses;
   const destination = new PageNode();
   const songs: { song: PageSong; node: PageNode }[] = [];
   const made: PageSong[] = [];
@@ -135,6 +139,7 @@ export function audioPage({ high, calm }: { high: readonly string[]; calm: reado
   vi.stubGlobal("Audio", class extends PageSong {
     constructor() {
       super();
+      if (made.length > 0) this.isRefused = () => refused;
       made.push(this);
     }
   });
@@ -145,6 +150,10 @@ export function audioPage({ high, calm }: { high: readonly string[]; calm: reado
   return {
     /** The page's requests so far, for the list of songs. */
     asked,
+    /** From now on the browser lets every element play. */
+    allow(): void {
+      refused = false;
+    },
     /** The songs streaming now, playing or not. */
     streaming: (): string[] => made.filter((song) => song.src.endsWith(".mp3")).map((song) => song.src),
     /** `seconds` pass for what plays. */

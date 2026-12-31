@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import "../kernel/rapier-node.test-util.ts";
 import { must } from "../kernel/must.test-util.ts";
 import type { WorldSong } from "../present/world-music.ts";
+import { bootEngine, pressKey, stubBrowser } from "./engine-headless.test-util.ts";
 import { CarRadios } from "./engine-openworld-radios.ts";
 
 const SEED = 7;
@@ -39,6 +41,36 @@ function besideAfter(radios: CarRadios, x: number, seconds: number, clock = 0): 
   }
   return song === null ? null : { ...song };
 }
+
+describe("given the real engine in the open world, its player in a car whose owner has the radio on", () => {
+  it("when the sound or the music is switched off, then the next-song key is no radio's any more and picks its scene, and the HUD shows no radio; with both on it is the radio's", async () => {
+    stubBrowser();
+    globalThis.location.hash = "#scene=openworld&seed=5";
+    const engine = await bootEngine({ pacer: true });
+    engine.fadeScenes = false;
+    const { radios } = engine["openWorld"];
+    radios["person"][3] = listener!;
+    radios.frame(SEED, 0, 3, 0, 0);
+    const states = (): (string | null)[] => {
+      const seen: (string | null)[] = [];
+      for (const [sound, music] of [[true, 0.5], [false, 0.5], [true, 0]] as const) {
+        engine["audioOn"] = sound;
+        engine["musicVolume"] = music;
+        seen.push(engine["carRadio"]?.state() ?? null);
+      }
+      return seen;
+    };
+    expect(states().join(), "with both on, without sound, without music").toBe("on,,");
+    engine["audioOn"] = true;
+    engine["musicVolume"] = 0.5;
+    pressKey(engine, "KeyN");
+    expect(engine["sceneId"], "N with both on").toBe("openworld");
+    engine["audioOn"] = false;
+    pressKey(engine, "KeyN");
+    expect(engine["sceneId"], "N without sound").toBe("doors");
+    engine.dispose();
+  }, 60_000);
+});
 
 describe("given the cars of the city and somebody on foot", () => {
   it("when he has stood by one whose driver has the radio on for two seconds, then he hears it, duller than in the car; not at once, not from ten metres off, and not from an empty car or a fast one", () => {

@@ -252,7 +252,7 @@ export abstract class EngineCore {
   protected bustText(): ChaseHud | null {
     return null;
   }
-  /** The radios of the open world's cars; null in any other scene. */
+  /** The radios of the open world's cars; null in any other scene, and with the sound or the music off: nobody hears them. */
   protected get carRadio(): CarRadios | null {
     return null;
   }
