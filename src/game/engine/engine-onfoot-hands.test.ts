@@ -8,7 +8,9 @@ import { litterNear, takeLitter } from "../ai/civilians/society-litter.ts";
 import { WORLD } from "../contact/tether.ts";
 import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
+import { must } from "../kernel/must.test-util.ts";
 import { ACT, Act, HAND, HAND_THINGS } from "../net/act-codec.ts";
+import { CivilianArt } from "../present/civilian-art.ts";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { PAD_BUTTON } from "../vehicle/gamepad.ts";
 import { activeGround } from "../world/ground.ts";
@@ -464,12 +466,14 @@ describe("given a man standing 3 m ahead of him", () => {
     expect(rig.engine["openWorld"].city!.poses.shown[resident], "he is on his feet, drawn").toBe(1);
   });
 
-  /** A grown-up no body stands for, doing nothing, is drawn standing at (x, z): who (a thing thrown passes a child). */
+  /** A grown-up no body stands for and no figure draws elsewhere yet (nothing is drawn anew here, and he is hit where he is drawn), doing nothing, stands at (x, z): who (a thing thrown passes a child). */
   function standSomebodyAt(x: number, z: number): number {
     const { poses } = rig.engine["openWorld"].city!;
     const held = rig.engine["openWorld"]["bodies"]!.held;
+    const art = rig.engine["openWorld"]["art"];
+    must(art instanceof CivilianArt, "the figures");
     for (let resident = 0; resident < poses.count; resident++) {
-      if (held[resident] === 1 || sizeOf(poses, resident) < 1 || poses.look[resident]! >>> LOOK.speciesShift !== SPECIES.person || poses.activity[resident] !== ACTIVITY.none) continue;
+      if (held[resident] === 1 || art.slotOfCivilian(resident) >= 0 || sizeOf(poses, resident) < 1 || poses.look[resident]! >>> LOOK.speciesShift !== SPECIES.person || poses.activity[resident] !== ACTIVITY.none) continue;
       placeAt(resident, x, z);
       return resident;
     }
