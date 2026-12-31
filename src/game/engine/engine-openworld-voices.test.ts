@@ -159,6 +159,34 @@ describe("given people in the street near him", () => {
   });
 });
 
+describe("given somebody who has something to say to him", () => {
+  it("when two others speak just then, then hers is made first and heard at once instead of one of theirs", async () => {
+    const city = await street();
+    const [her, ...others] = city.people;
+    city.stand(her!, X + 2);
+    for (const [at, resident] of others.slice(0, 8).entries()) city.stand(resident, X + 4 + at);
+    await city.run(0.1);
+    for (const resident of others.slice(0, 8)) city.begin(resident, ACTIVITY.hit);
+    await city.run(0.1);
+    expect(city.speaking(), "control: two speak").toHaveLength(2);
+    city.voices.sayToHim(her!, "Nice day, isn't it?");
+    await city.run(0.1);
+    expect(city.speaking().map(({ text }) => text)).toContain("Nice day, isn't it?");
+    expect(city.speaking()).toHaveLength(2);
+  });
+
+  it("when she is to say it a second later, then it begins only then", async () => {
+    const city = await street();
+    city.stand(city.people[0]!, X + 2);
+    await city.run(0.1);
+    city.voices.sayToHim(city.people[0]!, "Watch where you aim that thing!", 1);
+    await city.run(0.5);
+    expect(city.speaking()[0]!.at, "not yet").toBeLessThan(0);
+    await city.run(0.8);
+    expect(city.speaking()[0]!.at).toBeGreaterThan(0.1);
+  });
+});
+
 describe("given somebody thrown off her feet in the street, and people not far off", () => {
   /** What is said in the three seconds after it, forty times over, by whoever `watches` from `metres` off. */
   async function remarks(metres: number, watches: (city: Street, resident: number, other: number) => void): Promise<string[]> {

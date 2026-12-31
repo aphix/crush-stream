@@ -33,6 +33,8 @@ const UNUSED_S = 12;
 /** A cry made ahead comes at once, another may take so long (s) or is not said; anything longer may take more. */
 const CRY_WAIT_S = 0.5;
 const LINE_WAIT_S = 0.7;
+/** What is said to him may take so long (s): the words stand on the screen already. */
+const TO_HIM_WAIT_S = 2.5;
 /** The cries of so many people nearest to him, within this (m), are made ahead, looked at so often (s). */
 const AHEAD_PEOPLE = 4;
 const AHEAD_M = 25;
@@ -111,6 +113,18 @@ export class StreetVoices {
     this.noteHurt(crowd, resident, x, y, z);
   }
 
+  /** `resident` says `text` to this machine's player, `after` so many seconds: before anything else, over whoever speaks. */
+  sayToHim(resident: number, text: string, after = 0): void {
+    const crowd = this.city;
+    if (crowd === null || crowd.isAnimal(resident)) return;
+    const { poses } = crowd;
+    const mouth = this.mouths.find((one) => one.resident === resident) ?? this.mouths.find((one) => one.line === null) ?? this.mouths[0]!;
+    this.spokeAt[resident] = this.clock;
+    this.open(mouth, crowd, resident, text, RANK.toHim, 0, poses.x[resident]!, poses.feetY[resident]!, poses.z[resident]!);
+    mouth.at = -after;
+    mouth.wait = TO_HIM_WAIT_S + after;
+  }
+
   private moveTo(crowd: CivilianCrowd): void {
     this.silence();
     this.city = crowd;
@@ -173,26 +187,32 @@ export class StreetVoices {
     const mouth = this.freeMouth();
     if (mouth === null || crowd.isAnimal(resident) || this.clock - this.spokeAt[resident]! < QUIET_S) return;
     if (voiceGain(hypot3(x - this.ear.x, y + MOUTH_M - this.ear.y, z - this.ear.z)) === 0 || !this.isInTheSameRoom(crowd, resident, x, y, z)) return;
-    const { state, poses } = crowd;
+    const { state } = crowd;
     const tick = tickAt(crowd.crowdSeconds);
     const draw = residentDraws(state.seed, resident, STREAM.said, tick);
     if (draw() > CHANCE[moment]) return;
     const line = this.lineFor(moment, this.saysOf(crowd, resident, moment), draw());
     if (line === null) return;
-    const person = voiceOfPerson(state, resident, tick);
     const take = line.cry === true ? Math.floor(draw() * TAKES) : 0;
     this.spokeAt[resident] = this.clock;
     this.saidAt[SPOKEN_LINES.indexOf(line)] = this.clock;
-    mouth.line = this.voice.ask(line.say, person.voice, RANK.cry, take);
-    mouth.at = 0;
-    mouth.pace = person.pace;
-    mouth.text = line.say;
-    mouth.resident = resident;
+    this.open(mouth, crowd, resident, line.say, RANK.cry, take, x, y, z);
     mouth.isPinned = isPinned;
-    mouth.x = x;
-    mouth.y = y + MOUTH_M * Math.min(1, poses.age[resident]! / ADULT_AGE);
-    mouth.z = z;
     mouth.wait = line.cry === true ? CRY_WAIT_S : LINE_WAIT_S;
+  }
+
+  /** `mouth` is `resident`'s from now on, who stands at (x, y, z) and says `text`. */
+  private open(mouth: Mouth, crowd: CivilianCrowd, resident: number, text: string, rank: number, take: number, x: number, y: number, z: number): void {
+    const { voice, pace } = voiceOfPerson(crowd.state, resident, tickAt(crowd.crowdSeconds));
+    mouth.line = this.voice.ask(text, voice, rank, take);
+    mouth.at = 0;
+    mouth.pace = pace;
+    mouth.text = text;
+    mouth.resident = resident;
+    mouth.isPinned = false;
+    mouth.x = x;
+    mouth.y = y + MOUTH_M * Math.min(1, crowd.poses.age[resident]! / ADULT_AGE);
+    mouth.z = z;
   }
 
   private freeMouth(): Mouth | null {

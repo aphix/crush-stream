@@ -14,7 +14,7 @@ type SpeakerLoader = (onBytes: (loaded: number) => void) => Promise<Speaker>;
 export type Clip = { samples: Float32Array | null; rate: number };
 
 /** What is made first, the highest before the others: `ahead` nobody waits for yet. */
-export const RANK = { ahead: 0, story: 1, cry: 2 } as const;
+export const RANK = { ahead: 0, story: 1, cry: 2, toHim: 3 } as const;
 
 /** The switch: `failed` until it is switched off and on again. */
 type VoicePhase = "off" | "loading" | "on" | "failed";

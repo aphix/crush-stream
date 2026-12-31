@@ -14,7 +14,7 @@ import { speechLine } from "../present/speech-lines.ts";
 import type { OpenWorldDirector } from "./engine-openworld.ts";
 
 /** The open world's people as this machine draws them, and what its player did to them. */
-export type PeopleHere = Pick<OpenWorldDirector, "city" | "personSpot" | "pet" | "feedAnimal" | "seatTaken" | "places" | "ways" | "isClosed" | "streetCounter" | "hasPartyFood" | "didHarm" | "takeCopWord" | "ownPlayer" | "wallBetween" | "gaze" | "minds" | "downed" | "rangeKeeper" | "canCallParty" | "callParty">;
+export type PeopleHere = Pick<OpenWorldDirector, "city" | "saysToHim" | "personSpot" | "pet" | "feedAnimal" | "seatTaken" | "places" | "ways" | "isClosed" | "streetCounter" | "hasPartyFood" | "didHarm" | "takeCopWord" | "ownPlayer" | "wallBetween" | "gaze" | "minds" | "downed" | "rangeKeeper" | "canCallParty" | "callParty">;
 
 /** A line stays up this long (s): the longest is read in about three. Tuned by feel. */
 const SAID_S = 3.5;
@@ -138,6 +138,7 @@ export class OnFootTalk {
   tell(people: PeopleHere, crowd: CivilianCrowd, resident: number, line: string, x: number, z: number, down: number): void {
     this.said = { name: residentFirstName(crowd.state, resident), line };
     this.saidLeft = SAID_S;
+    people.saysToHim(resident, line);
     this.face(people, crowd, resident, x, z, down);
   }
 
