@@ -1,9 +1,8 @@
 import type { RosterEntry } from "./roster-codec.ts";
 import type { RtcTransport } from "./rtc-transport.ts";
-import { voiceGain, voiceSendOpen } from "./voice-range.ts";
+import { HeardVoice } from "../kernel/voice-ear.ts";
+import { voiceSendOpen } from "../kernel/voice-range.ts";
 
-/** Seconds a listener's gain takes to settle on a speaker's new distance (an exponential time constant), so a moving car never clicks. */
-const GAIN_SMOOTHING_S = 0.05;
 /** Seconds between two readings of every voice's level. */
 const ANALYSIS_INTERVAL_S = 0.1;
 /** Samples per level reading. */
@@ -60,7 +59,7 @@ export interface VoiceStatus {
 
 interface PeerNodes {
   source: MediaStreamAudioSourceNode;
-  gain: GainNode;
+  heard: HeardVoice;
   analyser: AnalyserNode;
   /** Chromium delivers a remote WebRTC stream to Web Audio only while it is also attached to a media element; this one is muted. */
   keepAlive: HTMLAudioElement;
@@ -263,8 +262,7 @@ export class Voice {
     const transport = this.transport;
     if (!session || !transport) return;
     const listener = this.world.carPosition(this.world.localCar());
-    const now = session.context.currentTime;
-    for (const peer of this.peers.values()) this.steer(peer, listener, now, session, transport);
+    for (const peer of this.peers.values()) this.steer(peer, listener, session, transport);
     this.analysisClock += dt;
     if (this.analysisClock >= ANALYSIS_INTERVAL_S) {
       this.analysisClock = 0;
@@ -282,14 +280,14 @@ export class Voice {
     return peer;
   }
 
-  private steer(peer: VoicePeer, listener: Position | null, now: number, session: Session, transport: RtcTransport): void {
+  private steer(peer: VoicePeer, listener: Position | null, session: Session, transport: RtcTransport): void {
     const speaker = peer.car >= 0 ? this.world.carPosition(peer.car) : null;
     const distance = listener && speaker ? distanceBetween(listener, speaker) : Infinity;
     const open = voiceSendOpen(distance, peer.sendOpen);
     if (open !== peer.sendOpen) this.changed = true;
     peer.sendOpen = open;
     transport.sendAudio(peer.id, open && !this.muted ? session.track : null);
-    peer.nodes?.gain.gain.setTargetAtTime(peer.muted ? 0 : peer.volume * voiceGain(distance), now, GAIN_SMOOTHING_S);
+    peer.nodes?.heard.follow(peer.muted ? 0 : peer.volume, distance);
   }
 
   private readLevels(session: Session): void {
@@ -330,26 +328,25 @@ export class Voice {
     if (!peer.stream) return;
     const { context, master } = session;
     const source = context.createMediaStreamSource(peer.stream);
-    const gain = context.createGain();
-    gain.gain.value = 0;
+    const heard = new HeardVoice(context);
     const analyser = context.createAnalyser();
     analyser.fftSize = ANALYSER_WINDOW;
-    source.connect(gain);
-    gain.connect(master);
-    gain.connect(analyser);
+    source.connect(heard.gain);
+    heard.gain.connect(master);
+    heard.gain.connect(analyser);
     const keepAlive = new Audio();
     keepAlive.muted = true;
     keepAlive.autoplay = true;
     keepAlive.srcObject = peer.stream;
     document.body.append(keepAlive);
-    peer.nodes = { source, gain, analyser, keepAlive };
+    peer.nodes = { source, heard, analyser, keepAlive };
   }
 
   private dropNodes(peer: VoicePeer): void {
     const nodes = peer.nodes;
     if (!nodes) return;
     nodes.source.disconnect();
-    nodes.gain.disconnect();
+    nodes.heard.gain.disconnect();
     nodes.analyser.disconnect();
     nodes.keepAlive.srcObject = null;
     nodes.keepAlive.remove();

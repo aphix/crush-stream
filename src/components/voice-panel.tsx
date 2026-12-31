@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { useVoice, useVoiceDeviceChoice } from "@/components/use-voice";
 import type { CrashEngine } from "@/game/engine/engine";
 import type { Voice, VoicePeerStatus } from "@/game/net/voice";
-import { VOICE_MAX_RANGE_M } from "@/game/net/voice-range";
+import { VOICE_MAX_RANGE_M } from "@/game/kernel/voice-range";
 import { cn } from "@/lib/utils";
 
 /** Taps stay 44 px tall on touch, 32 px with a fine pointer. */
