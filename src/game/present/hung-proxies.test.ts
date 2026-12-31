@@ -67,7 +67,7 @@ describe("given a car with the rubbish truck's body on it and somebody standing 
   });
 
   /** He stands on the truck's tank for a second, then `drive` moves the truck, told the seconds since, for `lasts` s: whether he kept his feet, how far he was taken along it (m), and how deep his torso or head ever was in the tank as drawn (m). */
-  function rides(lasts: number, drive: (car: DeformableCar, seconds: number) => void): { stands: boolean; taken: number; deepest: number } {
+  function rides(lasts: number, drive: (car: DeformableCar, seconds: number) => void): { stands: boolean; taken: number; rose: number; deepest: number } {
     const car = makeCar();
     launch(car, 0, 0, Math.PI / 2, 0, 0);
     stands(car, TRUCK);
@@ -86,7 +86,7 @@ describe("given a car with the rubbish truck's body on it and somebody standing 
     };
     for (let f = 0; f < FRAME_HZ; f++) system.update(FRAME, [car], true, true, null);
     expect(system.walker.state, "control: he stands up there").toBe("stand");
-    const from = at(0).x;
+    const { x: from, y: high } = at(0);
     let stood = true;
     let deepest = 0;
     for (let f = 1; f <= lasts * FRAME_HZ; f++) {
@@ -99,7 +99,7 @@ describe("given a car with the rubbish truck's body on it and somebody standing 
         deepest = Math.max(deepest, Math.min(x - tank.min.x, tank.max.x - x, y - tank.min.y, tank.max.y - y, z - tank.min.z, tank.max.z - z));
       }
     }
-    return { stands: stood, taken: at(0).x - from, deepest };
+    return { stands: stood, taken: at(0).x - from, rose: at(0).y - high, deepest };
   }
 
   /** The truck goes along x at `speed` (m/s). */
@@ -118,6 +118,14 @@ describe("given a car with the rubbish truck's body on it and somebody standing 
     });
     expect(tips.stands, "tipping over: on his feet").toBe(false);
     expect(Math.max(creeps.deepest, drives.deepest, tips.deepest), `his middle in the tank (m): creeping ${creeps.deepest.toFixed(2)}, driving ${drives.deepest.toFixed(2)}, tipping ${tips.deepest.toFixed(2)}`).toBeLessThan(0.1);
+  });
+
+  it("when the truck under him is lowered 0.4 m in a second, then he goes down with it and does not stand on the air where its top was", () => {
+    const { stands: stood, rose } = rides(1.5, (car, seconds) => {
+      car.group.position.y -= seconds <= 1 ? 0.4 * FRAME : 0;
+    });
+    expect(stood, "on his feet").toBe(true);
+    expect(rose, "how far he rose (m)").toBeCloseTo(-0.4, 1);
   });
 
   it("when he goes away, the truck drives off and both come together again somewhere else, then the tank is solid there too", () => {

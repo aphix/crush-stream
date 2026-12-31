@@ -24,6 +24,8 @@ const VEHICLES = [
   { name: "police car", body: "police" },
 ] as const;
 type Vehicle = (typeof VEHICLES)[number];
+/** Half a man's height (m): thrown head first, his middle comes no nearer than this to what stops him. */
+const HALF_A_MAN = 0.9;
 const SERVICES: Partial<Record<Vehicle["name"], number>> = { bus: SERVICE.bus, "trash truck": SERVICE.truck, "street sweeper": SERVICE.sweeper, "ice cream truck": SERVICE.iceCream, "tow truck": TOW_CAR };
 
 describe("given the real engine's city with one of its vehicles standing in the street by the player", () => {
@@ -193,6 +195,8 @@ describe("given the real engine's city with one of its vehicles standing in the 
     const own = rig.cars()[0]!.group.position;
     car.spawnFacing(own.x + 5, own.z, 0, 0);
     rig.run(1);
+    // As a drawn frame does: without it a shot still meets the vehicle that stood here before, which is put away by now.
+    rig.engine["scene"].updateMatrixWorld();
     // Within reach of all of it: what nobody is near is not in the dummies' world.
     const beside = inWorld(car, 1.7, 0, -1.5);
     rig.standAt(beside.x, beside.z, -Math.PI / 2);
@@ -297,7 +301,7 @@ describe("given the real engine's city with one of its vehicles standing in the 
         nearest = Math.min(nearest, Math.abs(car.group.worldToLocal(torso.clone()).x));
       }
       const side = 3 - shot(inWorld(car, 3, 1.6, -1.5), inWorld(car, 0, 1.6, -1.5));
-      expect(nearest, `control: his middle came to the ${vehicle.name}'s side, ${side.toFixed(2)} m out`).toBeLessThan(Math.max(side, 1) + 0.5);
+      expect(nearest, `control: some part of him came to the ${vehicle.name}'s side, ${side.toFixed(2)} m out`).toBeLessThan(Math.max(side, 1) + HALF_A_MAN);
       expect(thrown, `the ${vehicle.name}: thrown into (m)`).toBeLessThan(0.1);
     }
   });

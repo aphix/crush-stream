@@ -101,6 +101,8 @@ export const PREFAB = {
   hoopFence: "hoop-fence",
   // Set across a street the neighbors close for a party.
   streetBarrier: "street-barrier",
+  partyGrill: "party-grill",
+  partyTable: "party-table",
   pavilion: "pavilion",
   // The open world park's round plaza: its stone bench rings and statue, solid.
   plaza: "plaza",
