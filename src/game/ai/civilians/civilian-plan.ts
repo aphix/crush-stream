@@ -93,7 +93,7 @@ import { ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { boardTicks, placeNow } from "./civilian-leg.ts";
 import { DRINKING_AGE, INTERACTIONS, TARGET, considerInteractions, type InteractionRow } from "./society-table.ts";
 import { hasRoomFor, isCounterVenue, isForAdults, isOutdoorPurpose, isSeatedVenue, isHourIn, VENUE } from "./society-venues.ts";
-import { noteLesson } from "./civilian-roles.ts";
+import { learnsOf, noteLesson, roleOf, tells } from "./civilian-roles.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { CLOSING_STAGGER_TICKS, shiftStartOf, staffTicksLeft, stayOnArrival, withinHours } from "./society-hours.ts";
 
@@ -174,11 +174,11 @@ function arrivalAtWork(state: CityState, resident: number, from: number, tick: n
 }
 
 
-/** Whether `resident` may set out from `from` for their work at `tick`: a job they are not laid off from, its place not wrecked, and a shift's least time left on arrival. */
+/** Whether `resident` may set out from `from` for their work at `tick`: a job they are not laid off from, its place not wrecked, and a shift's least time left on arrival, before the story they tell too. */
 function canStartShift(state: CityState, resident: number, from: number, tick: number): boolean {
   const work = intAt(state, resident, RESIDENT_INT.work);
   const shift = SHIFT_LEAST_MINUTES * TICKS_PER_GAME_MINUTE;
-  return work !== NO_PLACE && (intAt(state, resident, RESIDENT_INT.flags) & FLAG.laidOff) === 0 && isOpen(state, work, tick) && staffTicksLeft(state, work, arrivalAtWork(state, resident, from, tick), shift) >= shift;
+  return work !== NO_PLACE && (intAt(state, resident, RESIDENT_INT.flags) & FLAG.laidOff) === 0 && isOpen(state, work, tick) && staffTicksLeft(state, work, arrivalAtWork(state, resident, from, tick), shift) >= shift && !(tellsAny(state, resident) && missesStory(state, resident, tick, from, work, shift));
 }
 
 /** Whether `resident` has to set out from `from` for their shift now: they would be there `SHIFT_DUE_MINUTES` before its start or up to an hour after it. Weighed against their other needs, one woken for it slept on, and the shop had nobody to open it. */
@@ -678,6 +678,13 @@ function isKeptFromStory(state: CityState, resident: number, tick: number): bool
 function storyLeaveTick(state: CityState, resident: number, place: number, there: number): number {
   const walk = isNamed(state, resident) || isKeptFromStory(state, resident, there) ? -1 : walkToStory(state, resident, place, there);
   return walk < 0 ? NEVER_TICK : state.appointment.arriveTick - walk - longestWalkOutTicks(state, resident, place) - SCHEDULE_SLACK_TICKS;
+}
+
+/** Whether some story waits for `resident`: hers, or the one she learns, her one time alone. A lesson does not. */
+function tellsAny(state: CityState, resident: number): boolean {
+  const role = roleOf(state, resident);
+  const learns = learnsOf(state, resident);
+  return (role !== NO_PLACE && tells(state, resident, role)) || (learns !== NO_PLACE && tells(state, resident, learns));
 }
 
 /** Whether going from `current` to `place` now and staying `stay` ticks would bring `resident`, who has a story beside a life of her own, too late to its next appointment. The ways are only looked up when they could be. */

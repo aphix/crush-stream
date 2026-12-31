@@ -3,7 +3,7 @@ import { isDayTick, isHourTick } from "./civilian-clock.ts";
 import { DECISION_HZ, NEVER_TICK, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { applyReactionEvents, applySocietyEvents, completeEvents, reopenClosedPlaces } from "./civilian-events.ts";
 import { legPose } from "./civilian-leg.ts";
-import { decideResident } from "./civilian-plan.ts";
+import { cutDwellForDuty, decideResident } from "./civilian-plan.ts";
 import type { CityState } from "./civilian-state.ts";
 import { buildAnswer, type TickAnswer } from "./civilian-wire.ts";
 import { runAntic } from "./society-antics.ts";
@@ -63,7 +63,7 @@ function stepTick(state: CityState, tick: number): void {
     reopenClosedPlaces(state, tick);
     expireWanted(state, tick);
     takeSides(state, tick);
-    tendStories(state, tick);
+    tendStories(state, tick, cutDwellForDuty);
     keepNeighboursUp(state, tick);
     if (tick > 0 && isDayTick(tick, state.startHour)) runGameDay(state, tick);
   }
