@@ -5,7 +5,7 @@ import { type SpeechFacts, speechLine } from "./speech-lines.ts";
 /** The longest line the prompt shows on one row of a phone (characters). */
 const LONGEST = 60;
 const RESIDENT = 41;
-const calm: SpeechFacts = { resident: RESIDENT, mood: MOOD.fine, gun: false, cup: false, trouble: false, thought: null };
+const calm: SpeechFacts = { resident: RESIDENT, mood: MOOD.fine, gun: false, cup: false, trouble: false, thought: null, rumor: null, shuns: false };
 
 describe("given a resident he talks to", () => {
   it("when each mood speaks twice, then it has two different lines that fit the prompt, and the third turn is goodbye", () => {
@@ -33,6 +33,18 @@ describe("given a resident he talks to", () => {
     const asked = [0, 1, 2, 3, 4, 5, 6, 7].filter((resident) => speechLine({ ...calm, resident, cup: true }, 0) === "Is that from the Grind?");
     expect(asked, "who asks").toHaveLength(2);
     expect(speechLine({ ...calm, cup: true, gun: true }, 3), "a gun comes first").toBe("Whoa. Put that away.");
+  });
+
+  it("when she has heard something and has something on her mind, then she tells the news first and her thought next", () => {
+    const said = [0, 1, 2, 3, 4].map((turn) => speechLine({ ...calm, rumor: "Did you hear?", thought: "I'm starving." }, turn));
+    expect(said.slice(0, 2)).toEqual(["Did you hear?", "I'm starving."]);
+    expect(said[4], "after her mood's two").toBe("I've really got to go.");
+  });
+
+  it("when she has heard bad things of him, then she says what, and has nothing more to say to him, whatever is on her mind", () => {
+    const said = [0, 1, 2].map((turn) => speechLine({ ...calm, rumor: "You're the one.", thought: "I'm starving.", shuns: true }, turn));
+    expect(said[0]).toBe("You're the one.");
+    expect(said.slice(1).sort()).toEqual(["I don't want any trouble.", "Just leave me alone."]);
   });
 
   it("when something is on her mind, then that comes first, her mood's two lines after it and goodbye last", () => {

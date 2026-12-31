@@ -68,6 +68,11 @@ export function lineCity(withStation = false): OpenWorldMap {
 /** The society's rows as the law reads them, set by the row and cleared by the bust the way the brain clears them. */
 class FixtureOffences {
   readonly residentCount = RESIDENTS;
+  /** The player the police were told of over a rumor, -1 for none. */
+  talkedOfPlayer = -1;
+  /** Whom the police were told of over a rumor. */
+  readonly talkedOf: number[] = [];
+  readonly askedOfCount = 2;
   readonly wantedUntil = new Int32Array(RESIDENTS);
   readonly fightAt = new Int32Array(RESIDENTS).fill(NEVER_TICK);
   readonly partner = new Int32Array(RESIDENTS).fill(-1);
@@ -115,6 +120,14 @@ class FixtureOffences {
   /** What the society does with the host's word that the resident ran: wanted for it, out of the fight. */
   applyRan(resident: number): void {
     this.wantedUntil[resident] = FAR_TICK;
+  }
+
+  askedPlayer(actor: number): boolean {
+    return this.talkedOfPlayer === actor;
+  }
+
+  askedOf(at: number): number {
+    return this.talkedOf[at] ?? -1;
   }
 
   wanted(resident: number, tick: number): boolean {
@@ -244,6 +257,8 @@ export type Harness = {
   poses: CrowdPoses;
   busts: Bust[];
   jaywalks: Bust[];
+  askeds: Bust[];
+  playerAskeds: PlayerEvent[];
   /** Foot cops the host's hit test ran down (cop number and crowd second), and the engine's cars it tests. */
   copDowns: Bust[];
   /** Who ran, who got away and who fought a cop, by the host's word. */
@@ -308,6 +323,8 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
   const offences = new FixtureOffences();
   const busts: Bust[] = [];
   const jaywalks: Bust[] = [];
+  const askeds: Bust[] = [];
+  const playerAskeds: PlayerEvent[] = [];
   const cuffeds: Harness["cuffeds"] = [];
   const copDowns: Bust[] = [];
   const rans: Bust[] = [];
@@ -343,6 +360,11 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
     },
     cuffed: (resident, x, z) => void cuffeds.push({ resident, x, z }),
     jaywalked: (resident, seconds) => void jaywalks.push({ resident, seconds }),
+    asked: (resident, seconds) => void askeds.push({ resident, seconds }),
+    playerAsked: (actor, cop, seconds) => {
+      playerAskeds.push({ actor, cop, seconds });
+      offences.talkedOfPlayer = -1;
+    },
     copDown: (cop, seconds) => void copDowns.push({ resident: cop, seconds }),
     ran: (resident, seconds) => {
       rans.push({ resident, seconds });
@@ -412,7 +434,7 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
   };
   const scene = new CrimeScene(options.map ?? lineCity(options.station ?? false), offences, ports, options.seed ?? 7);
   for (let cop = 0; cop < FOOT_COP_COUNT - 1; cop++) scene.foot.walkers.place(cop, copX[cop] ?? 0, 0);
-  return { scene, offences, poses: createCrowdPoses(RESIDENTS), busts, cuffeds, jaywalks, copDowns, rans, gotAways, resisteds, carsCame, rodes, alighteds, wreckeds, brokeOuts, droveOffs, footFreed, chased, arrested, placed, grips, footHeld, footClimbs, felled, footBusts, footLed, footTaken, footDelivered, cars: [], signals, playerBusts, chaseSteps, driversOut, street, now: 0, authority: options.authority ?? true };
+  return { scene, offences, poses: createCrowdPoses(RESIDENTS), busts, cuffeds, jaywalks, askeds, playerAskeds, copDowns, rans, gotAways, resisteds, carsCame, rodes, alighteds, wreckeds, brokeOuts, droveOffs, footFreed, chased, arrested, placed, grips, footHeld, footClimbs, felled, footBusts, footLed, footTaken, footDelivered, cars: [], signals, playerBusts, chaseSteps, driversOut, street, now: 0, authority: options.authority ?? true };
 }
 
 export const GOES_IN = -1;

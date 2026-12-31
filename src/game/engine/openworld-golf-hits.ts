@@ -2,8 +2,8 @@ import { ADULT_AGE } from "../ai/civilians/civilian-ages.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { NOBODY, ownerPlayer } from "../ai/civilians/dog-table.ts";
 import { chestMet, type LookRay, type Meeting } from "../ai/civilians/civilian-look.ts";
-import { MINUTES_PER_GAME_DAY, NEWS, NO_PLACE, PLAYER_ACTORS } from "../ai/civilians/civilian-constants.ts";
-import { nearestPlaceTo } from "../ai/civilians/civilian-map-index.ts";
+import { MINUTES_PER_GAME_DAY, NEWS, PLAYER_ACTORS } from "../ai/civilians/civilian-constants.ts";
+import { placeOfDeed } from "../ai/civilians/society-rumors.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { STRAIGHT_UP } from "../kernel/scalar.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
@@ -97,7 +97,7 @@ export class GolfHits {
 
   /** Whoever saw it at (x, z) has something to tell about `golfer` (the host's word: `raiseNews`). */
   private tell(news: number, golfer: number, x: number, z: number): void {
-    if (golfer !== NOBODY) this.crowd.raiseNews(news, golfer, nearestPlaceTo(this.crowd.state.index, x, z, NO_PLACE));
+    if (golfer !== NOBODY) this.crowd.raiseNews(news, golfer, placeOfDeed(this.crowd.state, x, z));
   }
 
   meet(ray: LookRay, reach: number, golfer: number): number {

@@ -131,15 +131,15 @@ describe("given a day of three hundred people in four cities, the lights and the
   });
 
   // mutation: sed -i 's/^    if (isGrown \&\& takesSpot(purpose)) claimSpot(state, resident, place, purpose);//' src/game/ai/civilians/civilian-plan.ts
-  it("when they stay there, then each is drawn for nineteen parts in twenty of it, on a spot of her own, and all kinds of places have somebody", () => {
+  it("when they stay there, then each but a baby in its pram is drawn all along, on a spot of her own, and all kinds of places have somebody", () => {
     for (const [at, place] of map.places.entries()) {
       if (isOpen[at]) for (const day of days) expect(day.most[at], `${place.name}: the most at once`).toBeLessThanOrEqual(place.openAir!.length);
       const there = days.reduce((sum, day) => sum + day.there[at]!, 0);
       if (there < TICKS_PER_GAME_DAY / 10) continue;
-      expect(days.reduce((sum, day) => sum + day.drawn[at]!, 0) / there, `${place.name}: the share of ${there} person-steps she is drawn`).toBeGreaterThan(0.94);
+      expect(days.reduce((sum, day) => sum + day.drawn[at]!, 0) / there, `${place.name}: the share of ${there} person-steps she is drawn`).toBeGreaterThan(0.99);
     }
     const [there, drawn] = [days.flatMap((day) => day.there), days.flatMap((day) => day.drawn)].map((counts) => counts.reduce((sum, count) => sum + count, 0));
-    expect(drawn! / there!, "the share over all the places").toBeGreaterThan(0.95);
+    expect(drawn! / there!, "the share over all the places").toBeGreaterThan(0.99);
     expect(all((day) => day.spotless).slice(0, 4), "drawn there with no spot of her own").toEqual([]);
     for (const name of ["Moore Park", "A1 alley", "Moore Bus Stop", "Moore Park Court"]) expect(days.reduce((sum, day) => sum + day.there[map.places.findIndex((place) => place.name === name)]!, 0), `${name}: person-steps there`).toBeGreaterThan(500);
   });

@@ -24,7 +24,8 @@ import { type GolfTargets, OpenWorldGolf } from "./openworld-golf.ts";
 const map = buildOpenWorldMap(layOutLots());
 const SEED = 5;
 const SWINGS = 1200;
-const GOLFER = 7;
+/** A grown-up of this city: nobody under 18 is talked about. */
+const GOLFER = 3;
 /** Somebody in the park and a car on the street under the range. */
 const PERSON = [12, 1.2, 4] as const;
 const CAR = [-30, 1.1, -36] as const;

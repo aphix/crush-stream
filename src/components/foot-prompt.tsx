@@ -7,11 +7,11 @@ const PLACE = "bottom-[22%] pointer-coarse:portrait:bottom-[calc(min(36vh,280px)
 const WIDTH = "max-w-md phone-landscape:max-w-80";
 
 /**
- * On foot in the open world: what the get-in control does at a car's door he faces and how a fight for its wheel stands, else what the interact control does now, under it what each control does with a thing in his hands, and what somebody just said to him.
+ * On foot in the open world: what the get-in control does at a car's door he faces and how a fight for its wheel stands, else what the interact control does now, under it what each control does with a thing in his hands, and what somebody just said to him, else what the radio tells (`onAir`, at the wheel too).
  * `button`, `hands`, `door`, `gas`, `up` (gets him up from a seat): the controls' names (null on a touch screen, whose own buttons say it).
  */
-export function FootPrompt({ foot, button, hands, door, gas, up }: { foot: FootHud | null; button: string | null; hands: ThingControls | null; door: string | null; gas: string | null; up: string | null }) {
-  const said = foot?.said ?? null;
+export function FootPrompt({ foot, onAir, button, hands, door, gas, up }: { foot: FootHud | null; onAir: FootHud["said"]; button: string | null; hands: ThingControls | null; door: string | null; gas: string | null; up: string | null }) {
+  const said = foot?.said ?? onAir;
   const act = foot !== null && button !== null ? foot.act : null;
   const hints = foot?.thing == null ? [] : thingHints(foot.thing, hands);
   const atDoor = foot?.door ?? null;
