@@ -125,6 +125,7 @@ function metHeard(meets: "somebody" | "a car's metal" | "nobody"): string {
   if (meets === "somebody") {
     poses.shown[0] = 1;
     poses.age[0] = 40;
+    poses.activity[0] = ACTIVITY.none;
     poses.feetY[0] = poses.x[0] = poses.z[0] = 0;
   }
   const { heard, sounds } = listener();
