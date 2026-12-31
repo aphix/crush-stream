@@ -24,7 +24,7 @@ const MOMENT_OF = new Map<number, Moment>([
   [ACTIVITY.recoil, "startled"],
 ]);
 /** How often she says something then. */
-const CHANCE: Readonly<Record<Moment, number>> = { thrown: 0.95, struck: 0.9, bumped: 0.6, startled: 0.4, sawHurt: 0.6 };
+const CHANCE: Readonly<Record<Moment, number>> = { thrown: 0.95, struck: 0.9, bumped: 0.6, startled: 0.4, sawHurt: 0.8 };
 /** A clip that is older than this (s) when it is first seen did not begin now. */
 const JUST_BEGUN_S = 0.3;
 /** Who has said something is quiet for so long (s), and what somebody said is not said again by anybody for so long. */
@@ -156,7 +156,7 @@ export class StreetVoices {
   }
 
   private noteHurt(crowd: CivilianCrowd, resident: number, x: number, y: number, z: number): void {
-    if (this.hurt.resident !== NOBODY || this.clock - this.remarkAt < REMARK_EVERY_S || crowd.isAnimal(resident)) return;
+    if (this.hurt.resident !== NOBODY || this.clock - this.remarkAt < REMARK_EVERY_S || crowd.isAnimal(resident) || !this.isHeard(crowd, resident, x, y, z)) return;
     this.hurt.resident = resident;
     this.hurt.x = x;
     this.hurt.y = y;
@@ -164,7 +164,7 @@ export class StreetVoices {
     this.remarkAt = this.clock + REMARK_AFTER_S;
   }
 
-  /** One of those who saw somebody hurt has something to say to it: drawn among those who have a line for it. */
+  /** One of those who saw somebody hurt has something to say to it: drawn among those he can hear who have a line for it. Without one the next to be hurt is looked at right away. */
   private remark(crowd: CivilianCrowd): void {
     const { hurt } = this;
     const { state, poses } = crowd;
@@ -175,18 +175,28 @@ export class StreetVoices {
       if (poses.shown[resident] !== 1 || resident === hurt.resident || FIGHTING.has(this.doing[resident]!)) continue;
       if (hypot3(poses.x[resident]! - hurt.x, poses.feetY[resident]! - hurt.y, poses.z[resident]! - hurt.z) > WITNESS_M || crowd.isAnimal(resident)) continue;
       const turn = residentDraws(state.seed, resident, STREAM.witness, tick)();
-      if (turn >= first || !this.saysOf(crowd, resident, "sawHurt").some(hasRemark)) continue;
+      if (turn >= first || !this.saysOf(crowd, resident, "sawHurt").some(hasRemark) || !this.mayTalk(crowd, resident, poses.x[resident]!, poses.feetY[resident]!, poses.z[resident]!)) continue;
       first = turn;
       witness = resident;
     }
     hurt.resident = NOBODY;
-    if (witness !== NOBODY) this.speak(crowd, witness, "sawHurt", poses.x[witness]!, poses.feetY[witness]!, poses.z[witness]!, false);
+    if (witness === NOBODY) this.remarkAt = -Infinity;
+    else this.speak(crowd, witness, "sawHurt", poses.x[witness]!, poses.feetY[witness]!, poses.z[witness]!, false);
+  }
+
+  /** Whether `resident` at (x, y, z) can be heard here at all. */
+  private isHeard(crowd: CivilianCrowd, resident: number, x: number, y: number, z: number): boolean {
+    return voiceGain(hypot3(x - this.ear.x, y + MOUTH_M - this.ear.y, z - this.ear.z)) > 0 && this.isInTheSameRoom(crowd, resident, x, y, z);
+  }
+
+  /** Whether `resident` can be heard and has not only just said something. */
+  private mayTalk(crowd: CivilianCrowd, resident: number, x: number, y: number, z: number): boolean {
+    return this.clock - this.spokeAt[resident]! >= QUIET_S && this.isHeard(crowd, resident, x, y, z);
   }
 
   private speak(crowd: CivilianCrowd, resident: number, moment: Moment, x: number, y: number, z: number, isPinned: boolean): void {
     const mouth = this.freeMouth();
-    if (mouth === null || crowd.isAnimal(resident) || this.clock - this.spokeAt[resident]! < QUIET_S) return;
-    if (voiceGain(hypot3(x - this.ear.x, y + MOUTH_M - this.ear.y, z - this.ear.z)) === 0 || !this.isInTheSameRoom(crowd, resident, x, y, z)) return;
+    if (mouth === null || crowd.isAnimal(resident) || !this.mayTalk(crowd, resident, x, y, z)) return;
     const { state } = crowd;
     const tick = tickAt(crowd.crowdSeconds);
     const draw = residentDraws(state.seed, resident, STREAM.said, tick);

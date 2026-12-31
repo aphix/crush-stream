@@ -224,6 +224,15 @@ describe("given somebody thrown off her feet in the street, and people not far o
     expect(heard.filter((line) => TO_CHILD.includes(line))).toEqual([]);
   });
 
+  it("when somebody far away was hurt a moment before, where he hears nothing of it, then this one is remarked on all the same", async () => {
+    const heard = await remarks(5, ({ stand, voices, crowd }, resident, other) => {
+      stand(resident, crowd.poses.x[resident]!, 20);
+      stand(other, X + 900);
+      voices.thrown(other, X + 900, 0, 0);
+    });
+    expect(heard.length, "of forty").toBeGreaterThan(15);
+  });
+
   it("when they were too far off to see it, then nobody remarks on it", async () => {
     expect(await remarks(20, ({ stand, crowd }, resident) => stand(resident, crowd.poses.x[resident]!, 20))).toEqual([]);
   });
