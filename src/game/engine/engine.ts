@@ -9,7 +9,7 @@ import { HANDLING } from "../vehicle/vehicle-classes.ts";
 import { COUNT, countPart, lapPart, PART } from "../kernel/frame-parts.ts";
 import * as THREE from "three";
 import { DeformableCar } from "../vehicle/car.ts";
-import { hidingSight, sightLine, type Occluder, type Sight } from "../present/spectate-cam.ts";
+import { hidingSight, inLeaves, sightLine, type Occluder, type Sight } from "../present/spectate-cam.ts";
 import { holdDrift, holdHidden, holdWaits } from "./skin-hold.ts";
 import { EYE_HEIGHT } from "../ai/openworld-crime/crime-constants.ts";
 import { PISTON_ORBIT_RATE, PistonBank } from "../present/engine-pistons.ts";
@@ -1335,6 +1335,15 @@ export class CrashEngine extends EngineGarage {
         this.queueWarm();
         interiors.onSolids((boxes) => this.ragdolls.setFixedBoxes(boxes));
         return interiors;
+      },
+      golfHeads: {
+        isClear: (ax, ay, az, bx, by, bz) => {
+          const sight = this.race.courseSight();
+          return sight === null || (sightLine(hidingSight(sight), ax, ay, az, bx, by, bz) >= 0 && !inLeaves(sight, _p.set(ax, ay, az), _n.set(bx, by, bz), Infinity));
+        },
+        isInMenu: () => this.race.menuOpen,
+        smack: (x, y, z) => this.audioEffects.smack(x, y, z),
+        callOut: (name, line) => this.onFoot.calledTo(name, line),
       },
       makeGolfBalls: () => {
         const art = new GolfBallArt(GOLF_BALLS, TEES.length, CRACKS);

@@ -85,8 +85,8 @@ export type FootHud = {
   refusal: string | null;
   /** The weapon in hand on foot in the open world; null where he has none. */
   arms: { slot: number; name: string } | null;
-  /** Something that is no weapon in his hands: its name, what fire alone does with it (null: nothing, it is thrown with an aim), and whether he aims that throw; null for none. `ball`: with a golf club at a ball, that in more words; `score`: what his last hole took. */
-  thing: { name: string; use: "Drink" | "Eat" | "Swing" | "Tee off" | "Putt" | "Throw" | null; aiming: boolean; ball?: string; score?: string } | null;
+  /** Something that is no weapon in his hands: its name, what fire alone does with it (null: nothing, it is thrown with an aim), and whether he aims that throw; null for none. `ball`: with a golf club at a ball, that in more words; `note`: what is to be read in place of the controls, under its name (what his last hole took, that a mat is taken). */
+  thing: { name: string; use: "Drink" | "Eat" | "Swing" | "Tee off" | "Putt" | "Throw" | null; aiming: boolean; ball?: string; note?: [name: string, text: string] } | null;
   /** The weapon wheel while it is open: its spokes' names and the one picked. */
   wheel: { pick: number; spokes: readonly string[] } | null;
   /** What the interact control does now: the word on the touch button and the prompt's words; null when nothing is near. */

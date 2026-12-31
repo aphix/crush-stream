@@ -17,8 +17,8 @@ type Thing = NonNullable<FootHud["thing"]>;
 export type ThingControls = { fire: string; aim: string; letGo: string };
 
 /** What each control does with `thing` in his hands, one act a control: `[control, act]`, the thing named where it leaves his hand. On a touch screen (`controls` null) the one line its Fire button needs, whose tap and hold differ. */
-export function thingHints({ name, use, aiming, ball, score }: Thing, controls: ThingControls | null): [control: string, act: string][] {
-  if (score !== undefined) return [["Mini golf", score]];
+export function thingHints({ name, use, aiming, ball, note }: Thing, controls: ThingControls | null): [control: string, act: string][] {
+  if (note !== undefined) return [note];
   const throws = `throw the ${name.toLowerCase()}`;
   const does = ball ?? use?.toLowerCase() ?? "";
   if (controls === null) return use === "Throw" ? [] : use === null ? [["Hold Throw", throws]] : [[`Tap ${use}`, does], [`Hold ${use}`, throws]];

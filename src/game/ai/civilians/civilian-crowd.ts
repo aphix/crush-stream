@@ -263,6 +263,11 @@ export class CivilianCrowd {
     this.raiseAt(kind, what, x, z);
   }
 
+  /** A golf ball is on its way to a player's head at (x, z) (`golfHead`, `what` its mat and height); false for a client. */
+  raiseGolfHead(what: number, x: number, z: number): boolean {
+    return this.raiseAt(EVENT_KIND.golfHead, what, x, z);
+  }
+
   /** `resident`'s body fell to the ground at (x, z) with no knock of the crowd's (`EVENT_KIND.fell`): she gets up and goes on from there. Whether it is in the log: a client's call does nothing, nor one for a dog that is no resident, whose row goes with whoever has it and whose body runs after it. */
   raiseFall(resident: number, x: number, z: number): boolean {
     if (resident >= this.poses.count) return false;

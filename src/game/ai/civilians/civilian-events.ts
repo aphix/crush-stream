@@ -94,7 +94,7 @@ export function outSubject(resident: number, how: number): number {
 }
 
 /** The metres a `spotX` or `spotZ` event's `subject` stands for. */
-function metresOf(subject: number): number {
+export function metresOf(subject: number): number {
   return (subject - WORD / 2) / CENTIMETRES_PER_METRE;
 }
 

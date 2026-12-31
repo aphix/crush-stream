@@ -41,6 +41,8 @@ const STANDS: readonly Stand[] = [
 ];
 /** The spot of whoever runs the range. */
 export const RANGE_HOST = 0;
+/** The mat nearest the club bag is left free for players: no resident takes it. */
+export const PLAYERS_TEE = 2;
 /** Whether spot `spot` of the range is on a mat. */
 export const isTee = (spot: number): boolean => spot >= 0 && spot < TEES.length;
 

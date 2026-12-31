@@ -96,8 +96,10 @@ import { type Bodies, type Holder, leashHandOf, NO_TABLE, poseHeld } from "../pr
 import { type Blow, FIST, HELD, heldItem, itemOfLitter, type LitterName } from "../world/openworld/held-items.ts";
 import { OpenWorldGaze } from "./engine-openworld-gaze.ts";
 import { HeadstoneSolids } from "./engine-openworld-graves.ts";
-import { type GolfBallDrawing, OpenWorldGolf } from "./openworld-golf.ts";
+import { type GolfBallDrawing, MAT_TAKEN, OpenWorldGolf } from "./openworld-golf.ts";
+import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import { GolfHits } from "./openworld-golf-hits.ts";
+import { GolfHeads, type HeadPorts } from "./openworld-golf-heads.ts";
 import { PUTT_FASTEST } from "./mini-golf.ts";
 import { TEES } from "../world/openworld/roof-range.ts";
 import { OpenWorldMinds } from "./engine-openworld-minds.ts";
@@ -267,6 +269,8 @@ const NO_CELLS: readonly Cell[] = [];
 const REPAIR_SEEN_M = 2;
 /** A fist flies so high (m) over the feet of whoever strikes. */
 const FIST_HEIGHT = 1.3;
+/** What a golfer calls to a player whose head her ball has met. */
+const FORE = "Fore! ... That was the wind, I swear!";
 
 /** Who opens the interiors' doors: the drawn crowd and the player's walker, null where there is none. */
 type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; cells?: Uint8Array | null; high?: boolean; seconds?: number; pinned?: { count: number; x: Float32Array; z: Float32Array } };
@@ -376,6 +380,8 @@ export type OpenWorldPorts = {
   makeInteriors?(map: OpenWorldMap): InteriorArt;
   /** The golf balls over the city, in the scene; absent: they fly unseen (a harness without art). */
   makeGolfBalls?(): GolfBallDrawing;
+  /** What a golf ball that goes for a player's head needs: whether nothing hides a man from one point to the other, whether this machine's player has a menu before him, the sound of the ball on a head, and what the golfer calls to this machine's player. */
+  golfHeads?: { isClear: HeadPorts["isClear"]; isInMenu(): boolean; smack(x: number, y: number, z: number): void; callOut(name: string, line: string): void };
   /** A civilian who turned on this browser's player on foot lands a swing: he takes the walker's knockdown, pushed along (dirX, dirZ). */
   strikeWalker(dirX: number, dirZ: number): void;
   /** His punch lands where no cop or civilian took it: a knockable prop within reach and arc is knocked. */
@@ -540,6 +546,8 @@ export class OpenWorldDirector {
   private playersArt: CrowdArt | null = null;
   /** The frame of people this machine drew from last: the host's fresh one on a guest (null: none), its own on the host. */
   private seenFrame: BodyFrame | null = null;
+  private readonly golfMate: ActorPlace = { x: 0, y: 0, z: 0, heading: 0, velocityX: 0, velocityZ: 0 };
+  private readonly footDoes: FootDoes = { lies: false, strains: false, leaps: false, armed: false };
   /** The golf balls hit off the roofs over the park, and their drawing. */
   private golf: OpenWorldGolf | null = null;
   private golfArt: GolfBallDrawing | null = null;
@@ -825,17 +833,29 @@ export class OpenWorldDirector {
     return nearest;
   }
 
-  /** The mat of the driving range somebody with his feet at (x, feet, z) can play from, its ball's place into `ball`; -1 for none. */
+  /** The mat of the driving range this machine's player can play from with his feet at (x, feet, z), its ball's place into `ball`; -1 for none, `MAT_TAKEN` while somebody else is on it: of two players whoever was there first has it. */
   teeNear(x: number, feet: number, z: number, ball: THREE.Vector3): number {
-    const tee = this.crowd === null || this.golf === null ? -1 : this.golf.teeNear(this.crowd, x, feet, z);
-    if (tee >= 0) ball.fromArray(this.golf!.tees, 3 * tee);
+    const { crowd, golf } = this;
+    if (crowd === null || golf === null) return -1;
+    const tee = golf.teeNear(crowd, x, feet, z);
+    if (tee < 0) return tee;
+    if (tee !== golf.laid && this.isPlayerAt(golf, tee)) return MAT_TAKEN;
+    ball.fromArray(golf.tees, 3 * tee);
     return tee;
   }
 
-  /** The ball this machine's player can play with his feet at (x, feet, z): a mat's, or past those a hole's of the mini golf (`TEES.length` and on); -1 for none. */
+  /** Whether another player than this machine's stands at the ball of mat `tee`. */
+  private isPlayerAt(golf: OpenWorldGolf, tee: number): boolean {
+    for (let actor = 0; actor < PLAYER_ACTORS; actor++) {
+      if (actor !== this.ports.ownActor() && this.ports.actorPlace(actor, this.golfMate) && golf.isAtBall(tee, this.golfMate.x, this.golfMate.y - TORSO_ABOVE_FEET, this.golfMate.z)) return true;
+    }
+    return false;
+  }
+
+  /** The ball this machine's player can play with his feet at (x, feet, z): a mat's, or past those a hole's of the mini golf (`TEES.length` and on); -1 for none, `MAT_TAKEN` for one he has to wait for. */
   lieNear(x: number, feet: number, z: number, ball: THREE.Vector3): number {
     const tee = this.teeNear(x, feet, z, ball);
-    if (tee >= 0) return tee;
+    if (tee !== -1) return tee;
     const hole = this.golf?.mini?.near(x, feet, z) ?? -1;
     return hole < 0 ? -1 : TEES.length + hole;
   }
@@ -859,6 +879,26 @@ export class OpenWorldDirector {
   /** This machine's player putts from lie `lie` along the level unit (dirX, dirZ), `strength` (0 to 1) of the hardest. */
   putt(lie: number, dirX: number, dirZ: number, strength: number): void {
     this.golf?.mini?.putt(lie - TEES.length, dirX, dirZ, strength * PUTT_FASTEST);
+  }
+
+  /** What the golfers' shots at a player's head ask, and what becomes of him (`GolfHeads`). */
+  private headPorts(crowd: CivilianCrowd): HeadPorts {
+    const { ports } = this;
+    return {
+      actorPlace: (actor, out) => ports.actorPlace(actor, out),
+      isClear: (ax, ay, az, bx, by, bz) => ports.golfHeads?.isClear(ax, ay, az, bx, by, bz) !== false,
+      isFair: (actor) => {
+        if (this.grace.has(actor) || this.players?.isFree(actor) === false || (actor === ports.ownActor() && ports.golfHeads?.isInMenu() === true)) return false;
+        this.footDoes.lies = false;
+        ports.law?.actorDoes(actor, this.footDoes);
+        return !this.footDoes.lies;
+      },
+      struck: (victim, golfer, x, y, z, dirX, dirZ) => {
+        ports.golfHeads?.smack(x, y, z);
+        if (!ports.isClient()) ports.strikeActor(victim, dirX, dirZ, true);
+        if (victim === ports.ownActor()) ports.golfHeads?.callOut(residentFirstName(crowd.state, golfer), FORE);
+      },
+    };
   }
 
   /** The bag of golf clubs, if it is within `reach` m of (x, z), into `out`: there is always one more in it. */
@@ -2301,7 +2341,7 @@ export class OpenWorldDirector {
       actorPlace: (actor, out) => this.ports.actorPlace(actor, out),
       strikeActor: (victim, dirX, dirZ, fells) => this.ports.strikeActor(victim, dirX, dirZ, fells),
       copMet: (ray, radius, reach, out) => void this.law?.copMet(ray, radius, reach, out),
-    }));
+    }), new GolfHeads(this.crowd, this.headPorts(this.crowd)));
     this.golfArt = this.ports.makeGolfBalls?.() ?? null;
     if (this.art.drawnInto !== undefined) this.life?.follow?.({ drawnInto: this.art.drawnInto.bind(this.art) });
     this.headstones = new HeadstoneSolids((grave, stands) => this.ports.headstone?.(grave, stands));

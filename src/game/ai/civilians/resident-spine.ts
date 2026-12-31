@@ -318,6 +318,7 @@ export const EVENT_KINDS = {
   news: { about: "something happened that people will talk about", remark: null, brain: ["ai/civilians/society-rumors.ts#hearNews"] },
   newsWho: { about: "who did what the news is about", remark: null, brain: [`${EVENTS}queueEvents`] },
   newsAt: { about: "where the news happened", remark: null, brain: [`${EVENTS}queueEvents`] },
+  golfHead: { about: "a golfer on the roofs has hit a ball at a player's head", remark: null, brain: [] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 type NewsRow = Row & { readonly words: string; readonly fame: 1 | 2 | 3 | 4 | 5; readonly tone: "good" | "funny" | "bad" };
@@ -330,6 +331,7 @@ export const NEWS_KINDS = {
   hurtSomebody: { about: "a player ran down, shot or knocked out somebody", words: "hurt somebody near {place}", fame: 5, tone: "bad" },
   golfPane: { about: "a golf ball off the roofs cracked a window", words: "cracked a window at {place} with a golf ball, and blames the wind", fame: 2, tone: "funny" },
   golfHit: { about: "a golf ball off the roofs hit somebody", words: "hit somebody near {place} with a golf ball, and blames the wind", fame: 3, tone: "bad" },
+  golfHead: { about: "a golf ball off the roofs knocked a player over", words: "knocked somebody over near {place} with a golf ball to the head, and blames the wind", fame: 4, tone: "funny" },
 } as const satisfies Readonly<Record<string, NewsRow>>;
 
 /**

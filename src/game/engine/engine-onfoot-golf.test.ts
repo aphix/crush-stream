@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { LookRay } from "../ai/civilians/civilian-look.ts";
 import { ownerPlayer } from "../ai/civilians/dog-table.ts";
 import { hypot3 } from "../kernel/physics-core.js";
 import { driverLook } from "../present/driver-look.ts";
@@ -89,6 +90,38 @@ describe("given the real engine in the open world, its player up at the driving 
     expect(clubHead().distanceTo(address), "metres back").toBeGreaterThan(0.8);
     standAt(golf().bag.x, golf().tees[1]!, golf().bag.z + 2, HELD.golfClub);
     expect(clubHead().y - mat, "on his shoulder").toBeGreaterThan(1.2);
+  });
+
+  it("when another player is on the mat he comes to, then he is told to wait and strikes no ball; when he was there first, he plays on", () => {
+    const ports = rig.engine["openWorld"]["ports"];
+    const { actorPlace } = ports;
+    const other = { x: golf().tees[0]! - 0.6, y: golf().tees[1]! + 1.08, z: golf().tees[2]! };
+    const comes = (): void => void (ports.actorPlace = (actor, out) => (actor === ports.ownActor() + 1 ? (Object.assign(out, other), true) : actorPlace(actor, out)));
+    try {
+      onMat();
+      comes();
+      rig.run(FRAME);
+      expect(hud().thing?.use, "he was first").toBe("Tee off");
+      standAt(golf().bag.x, golf().tees[1]!, golf().bag.z + 2, HELD.golfClub);
+      onMat();
+      expect(hud().thing?.note, "he is second").toEqual(["Driving range", "wait for a free mat"]);
+      expect(swing(0.6), "his ball").toBe(0);
+    } finally {
+      ports.actorPlace = actorPlace;
+    }
+  });
+
+  it("when a golfer's ball meets his head in the park, then he lies there, and is told by name who blames the wind", () => {
+    standAt(5, 0, 12, HELD.none);
+    const { tees } = golf();
+    const heads = golf()["heads"]!;
+    rig.engine["openWorld"]["grace"]["left"].fill(0);
+    const aim = new Float64Array(3);
+    expect(heads.find(0, tees[0]!, tees[1]!, tees[2]!, NaN, aim), "control: a golfer sees him").toBe(true);
+    heads.meet(Object.assign(new LookRay(), { eyeX: aim[0]!, eyeY: aim[1]!, eyeZ: aim[2]! - 0.5, dirX: 0, dirY: 0, dirZ: 1 }), 1, 7);
+    rig.run(0.3);
+    expect(rig.walker().state, "he is on his feet").not.toBe("stand");
+    expect(rig.engine["onFoot"].hud()?.said?.line, "what he hears").toContain("the wind");
   });
 
   it("when he fires with the club away from the mats, then he strikes a blow with it as with a bat, and no ball flies", () => {

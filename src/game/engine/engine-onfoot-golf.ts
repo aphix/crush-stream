@@ -7,12 +7,12 @@ import type { RagdollSystem } from "../present/engine-ragdoll.ts";
 import { HELD } from "../world/openworld/held-items.ts";
 import { isTee } from "../world/openworld/roof-range.ts";
 import { TORSO_ABOVE_FEET } from "./body-follow.ts";
-import { DRIVE_FASTEST } from "./openworld-golf.ts";
+import { DRIVE_FASTEST, MAT_TAKEN } from "./openworld-golf.ts";
 
 /** What his golf needs of the engine. A lie is where a ball is played from: a mat of the driving range (`isTee`), or a hole of the mini golf. */
 export type GolfHost = {
   readonly ragdolls: Pick<RagdollSystem, "walkerTorso" | "walker">;
-  /** The lie somebody with his feet at (x, feet, z) can play, a mat's ball's place into `ball`; -1 for none. A ball is laid out for him there (-1: no longer). */
+  /** The lie somebody with his feet at (x, feet, z) can play, a mat's ball's place into `ball`; -1 for none, `MAT_TAKEN` for a mat somebody else is on. A ball is laid out for him there (-1: no longer). */
   lieNear(x: number, feet: number, z: number, ball: THREE.Vector3): number;
   layBall(lie: number): void;
   /** What the HUD calls playing from lie `lie`; and what his last hole took, while it shows. */
@@ -127,7 +127,8 @@ export class OnFootGolf {
 
   /** What the HUD shows of `name`, what is swung in his hand: at a golf ball, what playing it is and how far he has wound up. */
   hud(name: string, aiming: boolean): NonNullable<FootHud["thing"]> {
-    if (this.score !== null) return { name, use: "Swing", aiming, score: this.score };
+    if (this.score !== null) return { name, use: "Swing", aiming, note: ["Mini golf", this.score] };
+    if (this.lie === MAT_TAKEN) return { name, use: "Swing", aiming, note: ["Driving range", "wait for a free mat"] };
     if (this.lie < 0) return { name, use: "Swing", aiming };
     return { name, use: isTee(this.lie) ? "Tee off" : "Putt", aiming, ball: this.woundFor >= 0 ? `let go at ${this.shown} %` : this.host.lieWords(this.lie) };
   }
