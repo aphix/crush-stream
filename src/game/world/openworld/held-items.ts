@@ -4,8 +4,8 @@
 export const PALM_OUT = 0.25;
 export const PALM_UP = 0.717;
 
-/** How a thing is carried: laid along the aim; standing upright in one hand; before the chest between both hands; hanging from the hand; at the ear; its shaft through the hand, down to the ground; low before her, to be read; by its end, over the shoulder. */
-export type Carry = "aimed" | "upright" | "front" | "hanging" | "ear" | "pole" | "read" | "shouldered";
+/** How a thing is carried: laid along the aim; standing upright in one hand; before the chest between both hands; hanging from the hand; at the ear; its shaft through the hand, down to the ground; low before her, to be read; by its end, over the shoulder; over the lap, seated. */
+export type Carry = "aimed" | "upright" | "front" | "hanging" | "ear" | "pole" | "read" | "shouldered" | "lap";
 /** What using it does. */
 type Use = "punch" | "fire" | "hook" | "sip" | "eat" | "call" | "sweep" | "swing" | "none";
 /** What the city's own table of things lying about knows it as: litter once nobody wants it, and what is played with (`GEAR`, `litter-table.ts`). */
@@ -98,6 +98,9 @@ const HELD_ITEMS = {
   bat: { ...CLUB, name: "Baseball bat", litter: "bat", blow: { reach: 2, speed: 5.5, weight: 2, every: 0.95, land: 0.28 } },
   stick: { ...CLUB, name: "Stickball bat", litter: "stick", blow: { reach: 2.1, speed: 4, weight: 1, every: 0.7, land: 0.28 } },
   golfClub: { ...CLUB, name: "Golf club", blow: { reach: 2.2, speed: 5, weight: 2, every: 1, land: 0.28 } },
+  // The house's too, in hand before its TV; a player never has one.
+  remote: { ...PHONE, name: "Remote", carry: "lap", grip: [0.029, 0, 0.015], round: 0.036, use: "none", throwSpeed: 0, setDown: false },
+  gamepad: { ...LOAD, name: "Controller", carry: "lap", grip: [0, 0.01, 0.03], setDown: false, throwSpeed: 0 },
 } as const satisfies Readonly<Record<string, HeldItem>>;
 
 type HeldName = keyof typeof HELD_ITEMS;

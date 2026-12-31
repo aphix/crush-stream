@@ -5,12 +5,12 @@ import { nearestPlaceTo } from "../ai/civilians/civilian-map-index.ts";
 import { FRAME_HZ, GRAVITY } from "../kernel/constants.ts";
 import { detAtan2, hypot2 } from "../kernel/physics-core.js";
 import { STRAIGHT_UP } from "../kernel/scalar.ts";
+import { HEAD_OVER_TORSO } from "../present/walker-camera.ts";
 import type { ActorPlace } from "./engine-openworld-law.ts";
 
 /** Swings in a hundred that go for a player's head, if there is a player to go for. */
 export const HEAD_SHOTS = 3;
-/** The middle of a player's head over that of his torso, and how near (m) to it a ball hits it: the head's own half and a ball's, and a little. */
-const HEAD_OVER_TORSO = 0.52;
+/** How near (m) to the middle of a player's head a ball hits it: the head's own half and a ball's, and a little. */
 const HEAD_RADIUS = 0.2;
 /** A golfer's eyes over her ball (m), and how far off (m) a player is worth it. */
 const EYES = 1.6;

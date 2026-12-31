@@ -36,6 +36,7 @@ import { OFF_THE_STREET } from "../present/roof-floors.ts";
 import { barsMet, type Cell } from "../world/openworld/openworld-cells.ts";
 import { underARoof, type WayUp } from "../world/openworld/openworld-ways-up.ts";
 import { fillClosedPlaces } from "../ai/civilians/society-hours.ts";
+import { HomeTvs } from "../ai/civilians/society-tv.ts";
 import { CROWD_SEED_MASK, CROWD_TIER_SCALE, DOWNED_LIFE_SECONDS, LOOK, LOOK_HZ, LOOK_RADIUS, LOOK_REACH, POPULATION, POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { chestMet, insidePlace, lookAtOf, LookRay, placeMet, type LookText, type Meeting } from "../ai/civilians/civilian-look.ts";
 import { CivilianRemote } from "../ai/civilians/civilian-remote.ts";
@@ -244,7 +245,7 @@ type FeedSigns = {
   readonly music: number;
   /** The lamp on the pirate radio's mast: lit while it is on the air and near enough to be drawn. */
   readonly workLamp: WorkLamp;
-  update(state: CityState, tick: number, eyeX: number, eyeZ: number): void;
+  update(state: CityState, tick: number, eyeX: number, eyeZ: number, channels: ArrayLike<number> | null): void;
   dispose(): void;
 };
 
@@ -277,7 +278,7 @@ const FIST_HEIGHT = 1.3;
 const FORE = "Fore! ... That was the wind, I swear!";
 
 /** Who opens the interiors' doors: the drawn crowd and the player's walker, null where there is none. */
-type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; unlit?: Uint8Array | null; cells?: Uint8Array | null; high?: boolean; seconds?: number; pinned?: { count: number; x: Float32Array; z: Float32Array } };
+type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; unlit?: Uint8Array | null; channels?: Uint8Array | null; cells?: Uint8Array | null; high?: boolean; seconds?: number; pinned?: { count: number; x: Float32Array; z: Float32Array } };
 
 /** The streamed interiors of the map's places: `update` once a frame with the eye and the sight field, `dispose` when the course is left. */
 type InteriorArt = {
@@ -642,6 +643,8 @@ export class OpenWorldDirector {
   private readonly openers: DoorOpeners = { poses: null, walker: null, others: [], closed: null, pinned: this.pinned };
   /** The map's places shut now (a wreck, or outside their hours), refilled each frame from the crowd's state for the interiors. */
   private closedPlaces: Uint8Array | null = null;
+  /** What is on in every home. */
+  private tvs: HomeTvs | null = null;
   /** 1 by block and by place for those without power (`frameDark`). */
   private darkBlocks = new Uint8Array(0);
   private darkPlaces = new Uint8Array(0);
@@ -769,7 +772,7 @@ export class OpenWorldDirector {
   heldBy(resident: number, pool: Bodies, out: THREE.Matrix4): boolean {
     const poses = this.crowd!.poses;
     const id = poses.held[resident]!;
-    if (id === HELD.none || (poses.shown[resident] === 0 && (poses.abed[resident] === 0 || poses.tableAhead[resident] === 0))) return false;
+    if (id === HELD.none || (poses.shown[resident] === 0 && (poses.abed[resident] === 0 || poses.activity[resident] === ACTIVITY.asleep))) return false;
     const slot = this.drawnSlot(resident);
     this.holder.yaw = poses.yaw[resident]!;
     this.holder.use = poses.use[resident]!;
@@ -1453,10 +1456,12 @@ export class OpenWorldDirector {
         this.unlitPlaces[place] = isDark ? 1 : this.closedPlaces[place]!;
       }
     }
+    if (this.crowd !== null && this.tvs?.update(this.crowd.state, tickAt(this.crowd.crowdSeconds), this.crowd.poses.atWheel) === true) this.homeLights?.show(this.tvs.channels);
     if (this.interiors !== null) {
       this.openers.poses = this.crowd?.poses ?? null;
       this.openers.seconds = this.crowd?.crowdSeconds ?? 0;
       this.openers.closed = this.crowd === null ? null : this.closedPlaces;
+      this.openers.channels = this.crowd === null ? null : this.tvs?.channels;
       this.openers.unlit = this.crowd === null ? null : this.unlitPlaces;
       const afoot = this.ports.foot(this.foot);
       const up = afoot ? (this.foot.y ?? 0) : 0;
@@ -2391,7 +2396,7 @@ export class OpenWorldDirector {
     this.signs ??= this.ports.makeSigns(map.places);
     this.signs.update(this.ray.eyeX, this.ray.eyeZ, this.ports.signsOn(), this.sight, this.crowd === null ? null : this.unlitPlaces);
     this.feedSigns ??= this.ports.makeFeedSigns?.(map.places) ?? null;
-    if (this.crowd !== null) this.feedSigns?.update(this.crowd.state, tickAt(this.crowd.crowdSeconds), this.ray.eyeX, this.ray.eyeZ);
+    if (this.crowd !== null) this.feedSigns?.update(this.crowd.state, tickAt(this.crowd.crowdSeconds), this.ray.eyeX, this.ray.eyeZ, this.tvs?.channels ?? null);
   }
 
   /** `city`: the host's as it came over the wire, which a guest's crowd goes on from. */
@@ -2466,6 +2471,7 @@ export class OpenWorldDirector {
     if (this.art !== null) this.art.stoops = crowd.stoops;
     if (this.animals !== null) this.animals.stoops = crowd.stoops;
     this.closedPlaces = new Uint8Array(crowd.state.index.placeCount);
+    this.tvs = new HomeTvs(crowd.state.index.placeCount);
     this.darkPlaces = new Uint8Array(crowd.state.index.placeCount);
     this.unlitPlaces = new Uint8Array(crowd.state.index.placeCount);
     const { power } = crowd.state;
