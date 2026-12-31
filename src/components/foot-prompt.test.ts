@@ -18,8 +18,8 @@ describe("given a player who sits across from Ana", () => {
       root: ROOT, configFile: false, appType: "custom", logLevel: "silent",
       server: { middlewareMode: true, hmr: false, watch: null }, resolve: { alias: { "@": `${ROOT}src` } }, optimizeDeps: { noDiscovery: true },
     });
-    const { FootPrompt } = (await server.ssrLoadModule("/src/components/foot-prompt.tsx")) as { FootPrompt: FunctionComponent<{ foot: FootHud; button: string; hands: null; door: string; gas: string; up: string }> };
-    words = (foot) => renderToStaticMarkup(createElement(FootPrompt, { foot, button: "E", hands: null, door: "F", gas: "W", up: "Space" })).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    const { FootPrompt } = (await server.ssrLoadModule("/src/components/foot-prompt.tsx")) as { FootPrompt: FunctionComponent<{ foot: FootHud; onAir: null; button: string; hands: null; door: string; gas: string; up: string }> };
+    words = (foot) => renderToStaticMarkup(createElement(FootPrompt, { foot, onAir: null, button: "E", hands: null, door: "F", gas: "W", up: "Space" })).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
   });
   afterAll(() => server.close());
 

@@ -53,6 +53,7 @@ import { FIBREGLASS, type AudioFeed } from "./engine-audio-feed.ts";
 import { FX_REACH, Witness } from "../present/witness.ts";
 import type { RagdollSystem } from "../present/engine-ragdoll.ts";
 import type { OnFootDirector } from "./engine-onfoot.ts";
+import type { CarRadios } from "./engine-openworld-radios.ts";
 import type { TetherDirector } from "./engine-tether.ts";
 import { ChaseCamera } from "../present/engine-camera.ts";
 import { CompactorPress, JerseyBarrier, buildRampBalls, type LampPole, type PredictedHit, type RampBall } from "../scenes/engine-props.ts";
@@ -249,6 +250,10 @@ export abstract class EngineCore {
   }
   /** The pursuit strip's numbers for the player's car in the open world (`CrashHudState.bust`); null while no patrol car chases it. */
   protected bustText(): ChaseHud | null {
+    return null;
+  }
+  /** The radios of the open world's cars; null in any other scene, and with the sound or the music off: nobody hears them. */
+  protected get carRadio(): CarRadios | null {
     return null;
   }
   /** The open world's game minute for the HUD; null where there is none. */

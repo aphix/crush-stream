@@ -397,6 +397,32 @@ const DANCE: ClipSpec = {
   ],
 };
 
+/** The decks as whoever plays has them (m, his frame): a desk before him, a record to each hand, the mixer between them. */
+const DECKS = { up: 1.17, ahead: 0.56, record: 0.5, mixer: 0.1 } as const;
+/** Playing at the decks: a hand on the record, the other from its own to the mixer and back, the head nodding on every beat; for a few beats of each round one hand goes up. */
+const MIX: ClipSpec = {
+  blendIn: BLEND.gentle,
+  blendOut: BLEND.gentle,
+  stands: true,
+  beat: BEAT,
+  tracks: [
+    hold(CHANNEL.plant, PLANTED_THROUGHOUT),
+    loop(CHANNEL.pelvisDrop, BEAT, 0, 0.03, 0.25, 0.008, BEAT, 0.03),
+    loop(CHANNEL.pelvisSide, 4 * BEAT, 0, 0.03, 2 * BEAT, -0.03, 4 * BEAT, 0.03),
+    hold(CHANNEL.torsoPitch, 0.2),
+    loop(CHANNEL.torsoTwist, DANCE_ROUND, 0, 0, 3, 0.08, 6, 0.08, 7, -0.06, 11, -0.06, DANCE_ROUND, 0),
+    loop(CHANNEL.headPitch, BEAT, 0, 0.32, 0.25, 0.16, BEAT, 0.32),
+    loop(CHANNEL.headYaw, DANCE_ROUND, 0, 0, 3, 0.3, 5, 0.3, 7, -0.25, 10, -0.25, 11, 0, DANCE_ROUND, 0),
+    ...bothArms("handY", (channel) => hold(channel, DECKS.up)),
+    ...bothArms("handZ", (channel) => hold(channel, DECKS.ahead)),
+    hold(armPart(MAIN, "hand"), 1),
+    loop(armPart(MAIN, "handOut"), DANCE_ROUND, 0, DECKS.record, 2, DECKS.record, 2.6, DECKS.mixer, 5, DECKS.mixer, 5.6, DECKS.record, 9, DECKS.record, 9.6, DECKS.mixer, 14, DECKS.mixer, 14.6, DECKS.record, DANCE_ROUND, DECKS.record),
+    loop(armPart(OTHER, "hand"), DANCE_ROUND, 0, 1, 10.5, 1, 11, 0, 14.5, 0, 15, 1, DANCE_ROUND, 1),
+    hold(armPart(OTHER, "handOut"), DECKS.record),
+    ...dancingArm(OTHER, (beat) => (beat % 2 === 0 ? RAISED : RAISED_BENT)),
+  ],
+};
+
 /** A toast: the glass in the hand that holds things goes up and forward, meets the others' and comes back to where it is carried. */
 const CHEERS: ClipSpec = {
   blendIn: 0.25,
@@ -623,6 +649,7 @@ export const DAILY_CLIPS = {
   pickUp: PICK_UP,
   stagger: STAGGER,
   dance: DANCE,
+  mix: MIX,
   cheers: CHEERS,
   tossLitter: TOSS_LITTER,
   sweep: SWEEP,
