@@ -46,7 +46,11 @@ export class RadioVoice {
   private readonly load: SpeakerLoader;
   private readonly onChange: () => void;
   private speaker: Speaker | null = null;
+  /** The load under way. It cannot be broken off: switched off and on again, the voice waits for the same one. */
+  private loading: Promise<Speaker> | null = null;
   private asked = -1;
+  /** Lines in a row that took longer to make than to say. */
+  private slowLines = 0;
   /** Which switching-on the answers under way belong to. */
   private turn = 0;
 
@@ -78,15 +82,18 @@ export class RadioVoice {
     this.megabytes = 0;
     this.onChange();
     try {
-      const speaker = await this.load((bytes) => this.count(turn, bytes));
+      this.loading ??= this.load((bytes) => this.count(bytes));
+      const speaker = await this.loading;
+      this.loading = null;
       if (turn !== this.turn) {
-        speaker.dispose();
+        if (this.phase !== "loading" && this.speaker !== speaker) speaker.dispose();
         return;
       }
       this.speaker = speaker;
       this.phase = "on";
       this.onChange();
     } catch (reason) {
+      this.loading = null;
       this.fail(turn, reason);
     }
   }
@@ -97,16 +104,18 @@ export class RadioVoice {
       const from = performance.now();
       const samples = await speaker.synth(text, { voice });
       if (turn !== this.turn) return;
-      if (performance.now() - from > (samples.length / speaker.sampleRate) * 1000) throw new Error("this machine speaks more slowly than one talks");
+      // One slow line may have waited for the file of a voice not used before.
+      this.slowLines = performance.now() - from > (samples.length / speaker.sampleRate) * 1000 ? this.slowLines + 1 : 0;
+      if (this.slowLines > 1) throw new Error("this machine speaks more slowly than one talks");
       this.line = { key, samples, rate: speaker.sampleRate };
     } catch (reason) {
       this.fail(turn, reason);
     }
   }
 
-  private count(turn: number, bytes: number): void {
+  private count(bytes: number): void {
     const megabytes = Math.floor(bytes / BYTES_PER_MB);
-    if (turn !== this.turn || megabytes === this.megabytes) return;
+    if (this.phase !== "loading" || megabytes === this.megabytes) return;
     this.megabytes = megabytes;
     this.onChange();
   }
@@ -123,6 +132,7 @@ export class RadioVoice {
     this.speaker = null;
     this.line = null;
     this.asked = -1;
+    this.slowLines = 0;
     this.phase = phase;
     this.onChange();
   }

@@ -54,7 +54,7 @@ type AirCars = {
 
 /** What the ear hears of the pirate radio: the host herself on her roof, and the radios of whoever likes her show and is up. Reads the city's rows, writes none. */
 export class AirWaves {
-  readonly heard: AirHeard & { readonly radios: readonly Slot[] } = { line: null, at: -1, away: Infinity, radios: Array.from({ length: RADIOS_HEARD }, newSlot) };
+  readonly heard: Omit<AirHeard, "radios"> & { readonly radios: readonly Slot[] } = { line: null, at: -1, away: Infinity, radios: Array.from({ length: RADIOS_HEARD }, newSlot) };
   private readonly cars: AirCars;
   private readonly voice: RadioVoice;
   /** By resident: whether she is for the show, and whether she hears this story. */
@@ -62,6 +62,8 @@ export class AirWaves {
   private listens = new Uint8Array(0);
   private story: AirStory | null = null;
   private sinceLookedUp = Infinity;
+  /** The city all this is of: in another there may be fewer people. */
+  private city: CivilianCrowd | null = null;
   /** The line that was made late, and by how much (s) all of it is shifted. */
   private lateLine = NOBODY;
   private late = 0;
@@ -81,6 +83,11 @@ export class AirWaves {
     if (crowd === null || this.voice.phase !== "on") {
       this.silence();
       return heard;
+    }
+    if (crowd !== this.city) {
+      this.city = crowd;
+      this.story = null;
+      this.sinceLookedUp = LOOKED_UP_S;
     }
     this.sinceLookedUp += dt;
     if (this.sinceLookedUp >= LOOKED_UP_S) this.lookUp(crowd.state, tickAt(crowd.crowdSeconds));

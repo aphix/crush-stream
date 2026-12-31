@@ -419,7 +419,9 @@ export class CrashEngine extends EngineGarage {
   private readonly loads: OpenWorldLoads;
   private readonly radioCaption = new RadioCaption();
   /** The spoken voice of the pirate radio (`speech`), and where the ear hears it from. */
-  private readonly radioVoice = new RadioVoice(() => this.emitHud());
+  private readonly radioVoice = new RadioVoice(() => {
+    if (!this.disposed) this.emitHud();
+  });
   private readonly airWaves = new AirWaves({ cars: () => this.live(), driverOf: (car) => this.openWorld.driverOf(car), ownerOf: (car) => this.openWorld.radios.ownerOf(car), isOn: (car) => this.openWorld.radios.isOn(car) }, this.radioVoice);
   protected readonly cityMap: CityMap;
   /** Who sits where in the open world: the seat table and the functions that get a player in and out of a car (`MSG.seats`). */

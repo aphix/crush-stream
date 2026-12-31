@@ -23,7 +23,7 @@ async function show({ fans = 1 } = {}) {
   const day = dayOf(tick, state.startHour);
   const liking = Array.from({ length: state.capacity }, (_, resident) => resident).filter((resident) => resident !== host && sideOf(state, resident, host, day) > 0);
   expect(liking.length, "control: people who are for the show").toBeGreaterThanOrEqual(fans);
-  const chosen = liking.slice(0, fans);
+  const chosen = liking.slice(-fans);
   poses.shown.fill(0);
   for (let resident = 0; resident < state.capacity; resident++) {
     if (resident === host) continue;
@@ -154,12 +154,24 @@ describe("given somebody who likes the show in at home and awake", () => {
     const home = state.ints[row + RESIDENT_INT.home]!;
     Object.assign(state.ints, { [row + RESIDENT_INT.place]: home, [row + RESIDENT_INT.arriveTick]: tick - 40 });
     const house = map.places[home]!;
-    const outside = { ...listen(house.doorX + 2, EAR, house.doorZ + 2).radios[0]! };
+    const outside = { ...listen(house.doorX + 2 * Math.sign(house.doorX - house.x), EAR, house.doorZ + 2 * Math.sign(house.doorZ - house.z)).radios[0]! };
     const within = { ...listen(house.x, EAR, house.z).radios[0]! };
     expect(outside.gain, "at the door").toBeGreaterThan(0.1);
     expect(outside.cutoff, "through the wall (Hz)").toBeLessThan(900);
     expect(within.gain).toBeGreaterThan(outside.gain);
     expect(within.cutoff, "inside (Hz)").toBeGreaterThan(4000);
+  });
+});
+
+describe("given a story on the air in a city, and the game going on in a smaller one", () => {
+  it("when he comes there, then the next frame knows nobody of the old city any more", async () => {
+    const { listen, stand, street, air, chosen } = await show();
+    stand(0, street.x, street.z);
+    expect(radio(listen(street.x + 1, EAR, street.z)), "control: heard in the old one").toBeGreaterThan(0);
+    const smaller = onTheAir(20).crowd;
+    expect(chosen[0], "control: there is no such person in the smaller one").toBeGreaterThanOrEqual(smaller.state.capacity);
+    for (let frame = 0; frame < FRAME_HZ; frame++) air.frame(smaller, street.x + 1, EAR, street.z, -1, FRAME);
+    expect(air.heard.radios.every((tap) => tap.key < smaller.state.capacity), "radios of people who are there").toBe(true);
   });
 });
 

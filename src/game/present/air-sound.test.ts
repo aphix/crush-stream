@@ -30,6 +30,15 @@ describe("given a line of the pirate radio", () => {
     expect(sound.presence, "how much of the ear it takes").toBe(1);
   });
 
+  it("when the sound was off for two seconds of it, then it goes on at the second the story is at by now", () => {
+    const { sound, heard, lines } = radio();
+    sound.frame(heard(1, 5, 0), 1);
+    sound.frame(heard(1.02, 5, 0), 1);
+    sound.frame(heard(3.02, 5, 0), 1);
+    expect(lines().map(({ offset }) => offset)).toEqual([1, 3.02]);
+    expect(lines()[0]!.stopAt, "the first is stopped").toBe(0);
+  });
+
   it("when he comes near only in its middle, then it begins there; when it is over, or nobody is told of it any more, then it is still and the music has its room again", () => {
     const { sound, heard, lines } = radio();
     sound.frame(heard(1, Infinity, 0), 1);

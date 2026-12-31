@@ -442,7 +442,8 @@ export class GameAudio {
   private hearAir(heard: AirHeard | null, rate: number, now: number): void {
     if (this.air === null) return;
     this.air.frame(heard, rate);
-    const talk = this.air.presence;
+    // With the World slider down there is less of a voice, or none, to make room for.
+    const talk = this.air.presence * Math.min(1, this.worldLevel / DEFAULT_VOLUMES.world);
     if (Math.abs(talk - this.sentTalk) <= DUCK_STEP && (talk > 0 || this.sentTalk === 0)) return;
     this.sentTalk = talk;
     this.sendDuck(now, DUCK_TAU_S);

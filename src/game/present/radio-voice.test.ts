@@ -78,6 +78,19 @@ describe("given the radio's voice switched off", () => {
     await settle();
     expect([voice.phase, disposed()]).toEqual(["off", 1]);
   });
+
+  it("when it is switched off and on again and again while it loads, then it is loaded once, and on when that is there", async () => {
+    const { voice, loads, speaker, settle, disposed } = voiceOf();
+    voice.set(true);
+    for (let n = 0; n < 5; n++) {
+      voice.set(false);
+      voice.set(true);
+    }
+    expect(loads.length, "loads").toBe(1);
+    loads[0]!.resolve(speaker);
+    await settle();
+    expect([voice.phase, disposed()]).toEqual(["on", 0]);
+  });
 });
 
 describe("given the radio's voice switched on", () => {
@@ -92,7 +105,7 @@ describe("given the radio's voice switched on", () => {
     expect([voice.line?.key, voice.line?.samples.length, voice.line?.rate]).toEqual([7, 24000, 24000]);
   });
 
-  it("when the model does not come, or the machine speaks more slowly than one talks, then it has failed, says so once in the console, and loads anew once it is switched off and on", async () => {
+  it("when the model does not come, or the machine speaks two lines more slowly than one talks, then it has failed, says so once in the console, and loads anew once it is switched off and on", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { voice, loads, speaker, settle, disposed } = voiceOf({ spokenMs: 1500 });
     voice.set(true);
@@ -104,6 +117,9 @@ describe("given the radio's voice switched on", () => {
     loads[1]!.resolve(speaker);
     await settle();
     voice.ask(1, "Word is.", "freya");
+    await settle();
+    expect([voice.phase, voice.line?.key], "one slow line").toEqual(["on", 1]);
+    voice.ask(2, "Word is.", "freya");
     await settle();
     expect([voice.phase, voice.line, disposed(), warn.mock.calls.length], "too slow").toEqual(["failed", null, 1, 2]);
   });

@@ -25,6 +25,8 @@ const CURVE_POINTS = 257;
 export const RADIOS_HEARD = 2;
 /** How fast a tap follows (time constant, s). */
 const TAP_TAU_S = 0.06;
+/** A story that is this much (s) further on than a frame ago was not heard meanwhile (the sound was off, the tab hidden): the line goes on from where the story is. */
+const JUMP_S = 0.5;
 
 /** The speaker's bend: loud passages are flattened. */
 function speakerCurve(): Float32Array<ArrayBuffer> {
@@ -79,6 +81,8 @@ export class AirSound {
   private readonly level: GainNode;
   private readonly radios: readonly Tap[];
   private noise: AudioBuffer | null = null;
+  /** The story's second in the frame before. */
+  private at = 0;
   private playing: { readonly key: number; readonly sources: readonly AudioBufferSourceNode[] } | null = null;
 
   constructor(context: AudioContext, out: AudioNode) {
@@ -114,7 +118,9 @@ export class AirSound {
     let loudest = voiceGain(away);
     for (let tap = 0; tap < radios.length; tap++) loudest = Math.max(loudest, radios[tap]!.gain);
     const isOn = line !== null && at >= 0 && at < line.samples.length / line.rate;
-    if (this.playing !== null && (!isOn || this.playing.key !== line.key)) this.stop();
+    const hasJumped = Math.abs(at - this.at) > JUMP_S;
+    this.at = at;
+    if (this.playing !== null && (!isOn || this.playing.key !== line.key || hasJumped)) this.stop();
     if (isOn && this.playing === null && loudest > 0) this.start(line, at);
     this.presence = this.playing === null ? 0 : loudest;
     if (this.playing === null) return;
