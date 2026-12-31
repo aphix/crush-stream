@@ -7,9 +7,13 @@ export const PALM_UP = 0.717;
 /** How a thing is carried: laid along the aim; standing upright in one hand; before the chest between both hands; hanging from the hand; at the ear; its shaft through the hand, down to the ground; low before her, to be read; by its end, over the shoulder; over the lap, seated. */
 export type Carry = "aimed" | "upright" | "front" | "hanging" | "ear" | "pole" | "read" | "shouldered" | "lap";
 /** What using it does. */
-type Use = "punch" | "fire" | "hook" | "sip" | "eat" | "call" | "sweep" | "none";
-/** The litter it is once nobody wants it. */
-export type LitterName = "cup" | "can" | "bottle" | "takeaway" | "paper" | "soda" | "slice" | "sandwich" | "burger" | "fries" | "hotDog" | "bagel" | "groceries" | "wrapper";
+type Use = "punch" | "fire" | "hook" | "sip" | "eat" | "call" | "sweep" | "swing" | "none";
+/** What the city's own table of things lying about knows it as: litter once nobody wants it, and what is played with (`GEAR`, `litter-table.ts`). */
+export type LitterName = "cup" | "can" | "bottle" | "takeaway" | "paper" | "soda" | "slice" | "sandwich" | "burger" | "fries" | "hotDog" | "bagel" | "groceries" | "wrapper" | "bat" | "stick";
+
+/** A blow with a fist or with what is swung: how far (m) it reaches, how fast (m/s) it sends off what it lands on, how many fists' blows it counts for toward a knock-out, how often (s) it can come, and how long (s) after the press it lands. */
+export type Blow = { readonly reach: number; readonly speed: number; readonly weight: number; readonly every: number; readonly land: number };
+export const FIST: Blow = { reach: 1.4, speed: 3, weight: 1, every: 0.6, land: 0.18 };
 
 type HeldItem = {
   /** What the HUD calls it. */
@@ -36,6 +40,8 @@ type HeldItem = {
   readonly litter: LitterName | null;
   /** It is eaten up, paper and all that is left of it: smaller with each bite, and then `HELD.wrapper`. */
   readonly finger?: true;
+  /** What a swing of it does to whom it hits; none: nobody is hit with it. */
+  readonly blow?: Blow;
 };
 
 const TO_THUMB = [0, 0, 1] as const;
@@ -51,8 +57,8 @@ const FOOD = { ...DRINK, use: "eat", uses: 5, throwSpeed: 9, finger: true } as c
 const against = (round: number, up = 0.015) => ({ grip: [round, 0, up], round }) as const;
 /** What a phone shares: its back is to the palm, aslant across the fingers, which close round its edges; it is seen past both sides of the hand. */
 const PHONE = { ...WEAPON, name: "Phone", grip: [0.03, 0, 0.015], round: 0.046, up: [0, -0.8, 0.6], throwSpeed: 11, setDown: true } as const;
-/** What a bat, a stick and a golf club share: held by its end, the rest of it out past the thumb. More aslant than this the closed fingers sink into it. */
-const CLUB = { ...WEAPON, carry: "shouldered", ...against(0.0175), up: [0, -0.2, 0.98], use: "none", throwSpeed: 9, setDown: true } as const;
+/** What is swung shares: held by its end, the rest of it out past the thumb. More aslant than this the closed fingers sink into it. */
+const CLUB = { ...WEAPON, carry: "shouldered", ...against(0.0175), up: [0, -0.2, 0.98], use: "swing", throwSpeed: 9, setDown: true } as const;
 /** What fills both hands. */
 const LOAD = { hands: 2, carry: "front", grip: [0, -0.08, 0.02], round: 0, up: TO_THUMB, use: "none", uses: 0, useSeconds: 0, setDown: true, litter: null } as const;
 
@@ -88,10 +94,10 @@ const HELD_ITEMS = {
   wrapper: { ...DRINK, name: "Wrapper", ...against(0.028), use: "none", uses: 0, throwSpeed: 7, litter: "wrapper" },
   // The house's, with a bite on it; a player never has one, since he sits at no table.
   fork: { ...DRINK, name: "Fork", ...against(0.0175), use: "eat", uses: 8, throwSpeed: 9, litter: null },
-  bat: { ...CLUB, name: "Baseball bat" },
-  // A broom's handle, for stickball.
-  stick: { ...CLUB, name: "Stickball bat" },
-  golfClub: { ...CLUB, name: "Golf club" },
+  // Reach: an arm and a lean, as a fist's, and what stands out of the hand. A stick is a broom's handle, for stickball.
+  bat: { ...CLUB, name: "Baseball bat", litter: "bat", blow: { reach: 2, speed: 5.5, weight: 2, every: 0.95, land: 0.28 } },
+  stick: { ...CLUB, name: "Stickball bat", litter: "stick", blow: { reach: 2.1, speed: 4, weight: 1, every: 0.7, land: 0.28 } },
+  golfClub: { ...CLUB, name: "Golf club", blow: { reach: 2.2, speed: 5, weight: 2, every: 1, land: 0.28 } },
   // The house's too, in hand before its TV; a player never has one.
   remote: { ...PHONE, name: "Remote", carry: "lap", grip: [0.029, 0, 0.015], round: 0.036, use: "none", throwSpeed: 0, setDown: false },
   gamepad: { ...LOAD, name: "Controller", carry: "lap", grip: [0, 0.01, 0.03], setDown: false, throwSpeed: 0 },
@@ -121,6 +127,16 @@ export function isWeapon(id: number): boolean {
 export function isTasted(id: number): boolean {
   const { use } = heldItem(id);
   return use === "sip" || use === "eat";
+}
+
+/** Whether `id` is swung at people. */
+export function isSwung(id: number): boolean {
+  return heldItem(id).use === "swing";
+}
+
+/** The blow somebody with `id` in his hand strikes: a fist's, but with what is swung. */
+export function blowOf(id: number): Blow {
+  return heldItem(id).blow ?? FIST;
 }
 
 /** The thing a piece of litter `kind` is in the hand of whoever has it; `HELD.none` for one nobody picks up. */

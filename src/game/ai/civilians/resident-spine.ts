@@ -324,6 +324,8 @@ export const EVENT_KINDS = {
   // Blackout: the subject is the block (`PowerTable`)
   poleDown: { about: "the pole that carries a block's power came down", remark: "the lights going out", brain: [`${EVENTS}completeEvents`] },
   poleUp: { about: "a block's pole stands again", remark: null, brain: [`${EVENTS}completeEvents`] },
+  golfHead: { about: "a golfer on the roofs has hit a ball at a player's head", remark: null, brain: [] },
+  scared: { about: "a player swung a bat or a club at a child", remark: null, brain: ["ai/civilians/society-antics.ts#applyScared"] },
   // HelpUp: after an `ambulance` at the same second it says that a player phoned for it
   helped: { about: "a player helped someone up off the street, woke someone who slept there, or phoned for the ambulance", remark: null, brain: ["ai/civilians/society-helped.ts#applyHelped", `${EVENTS}applyReactionEvents`] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
@@ -339,6 +341,7 @@ export const NEWS_KINDS = {
   golfPane: { about: "a golf ball off the roofs cracked a window", words: "cracked a window at {place} with a golf ball, and blames the wind", fame: 2, tone: "funny" },
   golfHit: { about: "a golf ball off the roofs hit somebody", words: "hit somebody near {place} with a golf ball, and blames the wind", fame: 3, tone: "bad" },
   cutPower: { about: "a player knocked over the pole that carries a block's power", words: "knocked out the lights near {place}", fame: 5, tone: "funny" },
+  golfHead: { about: "a golf ball off the roofs knocked a player over", words: "knocked somebody over near {place} with a golf ball to the head, and blames the wind", fame: 4, tone: "funny" },
   helpedSomebody: { about: "a player helped somebody up off the street", words: "helped somebody up near {place}", fame: 2, tone: "good" },
 } as const satisfies Readonly<Record<string, NewsRow>>;
 

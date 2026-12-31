@@ -115,6 +115,7 @@ const ON_ITS_WAY = { verb: "On its way", text: "Help is on the way" } as const;
 /** The cup is in his other hand this long (s) into the `buy` clip. */
 const HANDED_S = 2.85;
 const SERVED = "Here you go. On the house.";
+const CLUB_GONE = "Hey! That club stays up here!";
 const SHUT_WORDS = { verb: "Closed", text: "Closed" } as const;
 /** What is ordered by another name than the thing in the hand has. */
 const ORDERED: Partial<Record<number, string>> = { [HELD.cup]: "a coffee", [HELD.slice]: "a slice of pizza", [HELD.can]: "a can of soda", [HELD.bottle]: "a bottle of beer", [HELD.fries]: "some fries", [HELD.groceries]: "a bag of groceries" };
@@ -432,6 +433,7 @@ export class OnFootInteract {
   hold(dt: number): boolean {
     this.talk.frame(dt);
     this.hands.frame(dt);
+    if (this.hands.golf.takeStray()) this.callAfter();
     if (this.host.guest()) this.followHost();
     this.rest.frame(dt, this.isIdle(), this.host.ragdolls);
     if (!this.host.ragdolls.walker.up) this.hands.drop();
@@ -466,8 +468,16 @@ export class OnFootInteract {
     return prop >= 0 && this.host.propKnocked(prop);
   }
 
+  /** He has gone off with one of the range's clubs: whoever runs it calls after him. */
+  private callAfter(): void {
+    const people = this.host.people();
+    const keeper = people.rangeKeeper();
+    if (people.city !== null && keeper >= 0 && this.host.ragdolls.walkerTorso(_torso)) this.talk.tell(people, people.city, keeper, CLUB_GONE, _torso.x, _torso.z);
+  }
+
   /** He is not on foot in the open world any more: whatever he was doing is over, and nobody speaks to him. What is in one hand waits for him to get out of his car, but not in another scene. */
   release(): void {
+    this.hands.golf.leave();
     this.finish();
     this.rest.end(this.host.ragdolls);
     this.talk.hush();

@@ -16,7 +16,7 @@ import { isCrossingBetween } from "./society-crossing.ts";
 import { ACT_FLAG, ANTIC_PACE, CLIMB_TICKS, CUE, isActing, setCue, startAct, ticksToSpot } from "./society-cues.ts";
 import { befriend } from "./society-day.ts";
 import { orderHome } from "./society-groups.ts";
-import { holdWalk, isDwelling, isFreePerson, isInFight, letGo } from "./society-reactions.ts";
+import { fleeHome, holdWalk, isDwelling, isFreePerson, isInFight, letGo } from "./society-reactions.ts";
 import { rainsAt } from "./society-rain.ts";
 import { isHourIn, isOutOfDoors } from "./society-venues.ts";
 
@@ -255,6 +255,16 @@ export function applySentHome(state: CityState, resident: number, tick: number):
   if (intAt(state, resident, RESIDENT_INT.cue) === CUE.antic) setCue(state, resident, CUE.none, NEVER_TICK);
   orderHome(state, resident);
   noteMoment(state, resident, EVENT_CODE.toldToGoHome, NO_PLACE, tick);
+}
+
+/** Somebody swings a bat or a club at `resident`, a child (the host's event): one who stands about runs home from it, one on the way somewhere goes home from there. */
+export function applyScared(state: CityState, resident: number, tick: number): void {
+  if (!isFreePerson(state, resident) || intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.flee) return;
+  const from = intAt(state, resident, RESIDENT_INT.place);
+  if (!isDwelling(state, resident, tick)) orderHome(state, resident);
+  else if (isOutOfDoors(state, resident)) fleeHome(state, resident, tick);
+  else return;
+  noteMoment(state, resident, EVENT_CODE.fledDanger, from, tick);
 }
 
 /** `resident` saw the player play the fool (the host's event): one who has it in her joins in, another laughs, as does one on her way to a car or a bus, which leaves at its time. */

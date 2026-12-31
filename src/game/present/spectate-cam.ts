@@ -648,7 +648,7 @@ const LEAVES_BEFORE = 1;
 const _toward = new THREE.Vector3();
 
 /** Whether an eye at `eye` looking at `target` stands deep in leaves, or has them so on the first `ahead` m of its line there. */
-function inLeaves(s: Sight, eye: Vec3, target: Vec3, ahead = LEAVES_BEFORE): boolean {
+export function inLeaves(s: Sight, eye: Vec3, target: Vec3, ahead = LEAVES_BEFORE): boolean {
   const { leaves } = s;
   if (leaves === undefined) return false;
   const dx = target.x - eye.x;

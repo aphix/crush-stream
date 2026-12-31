@@ -38,6 +38,7 @@ import type { SightField } from "../present/openworld-sight.ts";
 import type { CopFile } from "../hud/other-minds.ts";
 import type { FigureStrike } from "../scenes/figure-strike.ts";
 import { TORSO_ABOVE_FEET } from "./body-follow.ts";
+import { FIST } from "../world/openworld/held-items.ts";
 import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
 import * as THREE from "three";
 
@@ -600,8 +601,8 @@ export class OpenWorldLaw {
   }
 
   /** Player `actor`'s punch lands on a foot cop (the scene refuses without authority). */
-  punchCop(x: number, feet: number, z: number, dirX: number, dirZ: number, seconds: number, actor = this.ports.ownActor()): boolean {
-    return this.scene.punchCop(x, feet, z, dirX, dirZ, seconds, actor);
+  punchCop(x: number, feet: number, z: number, dirX: number, dirZ: number, seconds: number, actor = this.ports.ownActor(), blow = FIST): boolean {
+    return this.scene.punchCop(x, feet, z, dirX, dirZ, seconds, actor, blow);
   }
 
   /** Player `actor`'s punch landed on a civilian: the law hears a shove, or (`grave`, a knock-out) knows of the fight at once. */
