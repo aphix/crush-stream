@@ -54,6 +54,8 @@ export const SEGS: Int16Array = (() => {
 export const TYRE_SAMPLE_GAP = 0.2;
 /** Most samples along one edge of a tyre: the largest tyre's diameter over `TYRE_SAMPLE_GAP`, plus the end (`tyre-sides.test.ts` holds it for every class). */
 export const TYRE_ALONG_MAX = 8;
+/** Most (m) between two lines of samples across a tyre that stands clear of its body's sides (a monster truck's): the thinnest solid pole's width. Such a pole between the tyre's edges met nothing. */
+export const TYRE_LINE_GAP = 0.16;
 /** Contacts a body can hold in one slice: its four tyres' spring rows and every tyre sample's side row, its points, and a belly segment's edge each. */
 export const CONTACTS = 4 * (1 + 2 * TYRE_ALONG_MAX) + POINT_CAPACITY + SEGS.length / 2;
 /** A wheel this close (m) to the ground counts as down. */

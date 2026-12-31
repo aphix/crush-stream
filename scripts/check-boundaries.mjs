@@ -237,7 +237,7 @@ const HOT = {
   "src/game/contact/sat.ts": ["physicsSlice", "sliceSpeed", "satCars", "deepestIn", "bandGrazes", "outlineNormal", "clipCarToBarrier"],
   "src/game/contact/cage-outline.ts": ["sampleField", "worldBand", "bandsMeet"],
   "src/game/contact/pair-contact.ts": ["resolveCarPair", "impulseCar", "pushCar", "scrapePair", "pointVelocity", "exchangePair", "loadPair"],
-  "src/game/contact/prop-contact.ts": ["propContact", "solidContact", "sideContact", "measure", "coplanar", "payKnock", "breakPost", "payPost"],
+  "src/game/contact/prop-contact.ts": ["propContact", "solidContact", "sideContact", "measure", "coplanar", "payKnock", "breakPost", "payPost", "tyreIn", "tyreContact", "tyrePost", "flingProp"],
   "src/game/world/posts.ts": ["blowGain", "breaksAt", "hitOf", "costOf", "bend", "leans", "slotOf"],
   "src/game/net/course-key.ts": ["writeCourseKey"],
   "src/game/contact/leaning-frame.ts": ["liesOver", "readAxes", "levelSolid", "tiltedSolid", "readSection", "sectionWithin"],

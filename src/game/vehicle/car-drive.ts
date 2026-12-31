@@ -44,6 +44,8 @@ export const DRIVE = {
   ebrakeDrag: 0.22,
   /** Lift-off engine braking (× class brake). */
   coast: 0.45,
+  /** Seconds in which the full brakes, or the handbrake on a driven rear axle, take most of a spinning wheel's excess: a brake locks a wheel far sooner than it stops the car. */
+  brakeWheel: 0.08,
   /** Freewheel air drag (1/m, × speed²): ½ρC_dA/m for a sedan, 0.3 m/s² at 32 m/s. */
   drag: 0.0003,
   /** No slide starts below this forward speed (m/s). */
@@ -120,7 +122,7 @@ function resisted(s: number, drag: number): number {
 /**
  * `pedals` in/out: in [0] throttle, [1] brake, [2] along, [3] muF, [4] muR, [5] top-speed scale, [6] dt, [12] handbrake grip (`drive.ebrakeK`),
  * [13] boost thrust (`drive.boostK`), [14] wheel spin (`drive.spinSpeed`, m/s), [15] the road's rolling resistance over asphalt's (m/s², a driven car's),
- * [16] the whole of it (a freewheeling car's), [18] the share of the brakes the ice leaves, [19] 1 for a foot that gives no more gas than the driven wheels hold; out [7] top, [8] speed, [9] want, [10] spin (the slip ratio), [11] lock, [17] wheel spin.
+ * [16] the whole of it (a freewheeling car's), [18] the share of the brakes the ice leaves, [19] 1 for a foot that gives no more gas than the driven wheels hold; out [7] top, [8] speed, [9] want, [11] lock, [17] wheel spin.
  * Doubles in a typed array: passed or returned out of line they boxed.
  */
 const _pedal = new Float64Array(20);
@@ -174,6 +176,8 @@ function pedals(frame: CarFrame, k: (typeof CLASSES)[keyof typeof CLASSES], dmg:
   let over = io[14]!;
   const ws = Math.abs(along) + over;
   let engine = 0;
+  // The engine the driven wheels turn with no gas (m/s², as its pull): it holds them back, not only the road.
+  let motored = 0;
   const resist = io[15]!;
   if (brake > 0) {
     let s = Math.abs(speed);
@@ -203,7 +207,7 @@ function pedals(frame: CarFrame, k: (typeof CLASSES)[keyof typeof CLASSES], dmg:
         engine = enginePull(k, ws, realism) * scale * (1 - ebrake);
         if (io[19] === 1) engine = Math.min(engine, cap);
         rate = over > 0 || engine > cap ? cap : engine;
-      }
+      } else motored = k.brake * DRIVE.coast * (1 - ebrake);
       if (pushing) {
         const next = resisted(speed + dir * rate * dt, resist * dt);
         speed = dir > 0 ? Math.min(want, next) : Math.max(want, next);
@@ -224,14 +228,16 @@ function pedals(frame: CarFrame, k: (typeof CLASSES)[keyof typeof CLASSES], dmg:
   }
   // The driven wheels: the engine's gross torque (its pull × 1 + the driveline's rotating share) less the road's reaction (`cap`) spins the
   // rotating mass while the body takes the road's cap less its drag; their difference is how fast the tread runs ahead (Uncharted 4 15:33–16:55,
-  // the leftover goes back into the wheel, and it slows to meet the friction on a lift). Gripping wheels (`engine <= cap`) never start.
-  if (over > 0 || engine > cap) over = Math.max(0, over + ((engine - cap) * (1 + 1 / rotatingShare(frame, k, ws)) + resist) * dt);
-  const v1 = Math.abs(speed);
+  // the leftover goes back into the wheel, and it slows to meet the friction on a lift, held by the engine it turns too). The brakes take what is left of it at once (`DRIVE.brakeWheel`).
+  // Gripping wheels (`engine <= cap`) never start.
+  if (over > 0 || engine > cap) {
+    const share = rotatingShare(frame, k, ws);
+    const braked = Math.max(brake, (drivenAxles(k) & 2) !== 0 ? ebrake : 0);
+    over = Math.max(0, over + ((engine - cap) * (1 + 1 / share) - motored / share + resist - (over * braked) / DRIVE.brakeWheel) * dt);
+  }
   io[7] = top;
   io[8] = speed;
   io[9] = want;
-  // The slip ratio (JC4 06:48–07:03): the wheel faster than it moves forward, 0 gripping.
-  io[10] = over > 0 ? over / (v1 + over) : 0;
   io[11] = lock;
   io[17] = over;
 }
@@ -362,9 +368,12 @@ export function applyDrive(car: DeformableCar, input: DriveInput, dt: number, to
   const top = _pedal[7]!;
   const speed = _pedal[8]!;
   const want = _pedal[9]!;
-  const spin = _pedal[10]!;
   const lock = _pedal[11]!;
-  d.spinSpeed = _pedal[17]!;
+  const over = _pedal[17]!;
+  d.spinSpeed = over;
+  // The slip ratio (JC4 06:48–07:03): how much of the tyre's whole slide over the road runs along its tread, 0 gripping. Sideways speed counts: a car gliding sideways on a last turn of its
+  // wheels has nearly all its sideways grip (counted against its speed forward alone, a truck on snow had none for two seconds).
+  const spin = over > 0 ? over / (hypot2(speed, lat0) + over) : 0;
   const v = Math.abs(speed);
   // A spinning tyre has little sideways grip left (JC4 17:36–17:48; Uncharted 4 16:07–16:25, the combined force stays under the limit): the driven
   // axles' grip fades with the slip ratio, so a front-driven car understeers under power (its steering authority fades with it) and a rear-driven one oversteers.

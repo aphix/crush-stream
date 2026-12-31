@@ -95,10 +95,12 @@ transfer a·h/L with the class CG height `ClassStats.cgHeight`) for the layout t
 of its launch on a loose surface than a rear-driven one, and a locked 4wd the least. What the engine pulls past the traction spins the
 driven wheels (`drive.spinSpeed`, m/s the tread runs ahead of the body; Uncharted 4 15:42–16:55): the body takes exactly the road's
 traction while they spin, the excess accelerates the driveline's rotating mass (Gillespie's mass factor, `rotatingShare`, continuous in
-wheel speed) and the tyres slow it back to the road on a lift, never in one step. The gauge's gear and revs read the wheels, not the body
+wheel speed) and the tyres and the engine they turn slow it back to the road on a lift, never in one step; the brakes, and the handbrake on a
+driven rear axle, take it within a few hundredths of a second (`DRIVE.brakeWheel`). The gauge's gear and revs read the wheels, not the body
 (`carGear`, `carRpm`: an upshift comes early on grass, the needle climbs with the spin), the drawn wheels turn at the tread's speed, the
 stripes and the squeal read the slip ratio (`drive.spin`), and a spinning axle loses its sideways grip (a front-driven car understeers
-under power, a rear-driven one oversteers). Spin rides in the flight block and on the netplay wire (one byte, `NET_VERSION` 25). The
+under power, a rear-driven one oversteers). The ratio is the spin's part of the tyre's whole slide over the road, sideways included, so a car
+that glides sideways keeps some grip that way. Spin rides in the flight block and on the netplay wire (one byte, `NET_VERSION` 25). The
 wheels do not spin on a launch from rest on dry asphalt (the cap is the launch pull, above): a burnout there would move every race's
 digest, so the grid's revving before green is presentation only (`DeformableCar.gridRev`, RACE_DESIGN's race clock).
 
@@ -178,6 +180,10 @@ monster quickest, truck slowest off the line). Time to top is the law's.
 - **Ramps are ground and wall by one rule** (`FleetRamps.onFace`): a point stands on a wedge's face while the face is at most
   a tyre's mount height above it, else it is in the wall, which pushes the car out at most 5 cm a slice. An axle straddling
   a wall rides on its lower tyre (`axleGround`, `AXLE_STEP` 0.1 m).
+
+**A tyre over a standing prop** (`prop-contact.ts` `tyreContact`): a tyre that rolls into or onto a knockable prop its car's body clears knocks it off its spot at
+any speed, and breaks a post at the speed a post breaks at; what stands between the wheels stays. A monster truck's tyres stand clear of its body's sides, so
+they also meet a pole or a wall's end that stands between their edges (`TYRE_LINE_GAP`).
 
 **Drawn suspension** (`car-suspension.ts` `Suspension`): one spring and damper per wheel moves only the drawn body (heave,
 pitch, roll) and seats each drawn wheel on the ground under its tread. Hulls, masses, contacts, wheels, grip, flight and

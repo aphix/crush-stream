@@ -7,14 +7,14 @@ import { EPICENTER } from "../deform/epicenter.ts";
 import { G, GQ } from "../world/ground-clock.ts";
 import { CRASH, hypot2 } from "../deform/physics-util.ts";
 import { droop } from "./car-suspension.ts";
-import { carClass } from "./vehicle-classes.ts";
+import { carClass, CLASSES } from "./vehicle-classes.ts";
 import type { CarFrame } from "./car-rig.ts";
 import { PLATFORM_TYRE } from "../kernel/rig-spec.ts";
 import { CarSurfaces, REACH } from "./car-surfaces.ts";
 import { SAMPLE, sampleAt, type CageFields } from "./car-cage.ts";
 import { cageLift, centreInto, centreLift } from "./car-cage-rig.ts";
 import { HUB_POP_MPS } from "../deform/deform-solve.ts";
-import { POINT_X, POINT_Y, POINT_Z, BELLY_ABSENT, HUBS, TOUCH, RESTITUTION, BOUNCE_V, WALL_CRUSH, MU_BODY, CONTACT_HZ, HOLDING_NY, SIDE_ENTRY_SLICES, SIDE_ENTRY_SLACK, _r, centreOfMass, _dq, _eul, UP, _vp, R, _s, S_PEN, S_HELD_FROM, S_HELD_TO, SURF_V, N, DIR, TYRE, GRIP, SOFT, SHARE, HUB, SLOT, OWN, FOLLOW, SINK, CLOSING, CUT, GAPV, SPECULATIVE_GAP, CLEAR_ROUND, UNDER, BX, BY, BZ, BRISE, BPATCH, UNREAD, LOCAL, HIT, PQ, MU, TYRE_SAMPLE_GAP, TYRE_ALONG_MAX, GROUND_LIFT_V, body, carrier, pointVel } from "./car-air-body.ts";
+import { POINT_X, POINT_Y, POINT_Z, BELLY_ABSENT, HUBS, TOUCH, RESTITUTION, BOUNCE_V, WALL_CRUSH, MU_BODY, CONTACT_HZ, HOLDING_NY, SIDE_ENTRY_SLICES, SIDE_ENTRY_SLACK, _r, centreOfMass, _dq, _eul, UP, _vp, R, _s, S_PEN, S_HELD_FROM, S_HELD_TO, SURF_V, N, DIR, TYRE, GRIP, SOFT, SHARE, HUB, SLOT, OWN, FOLLOW, SINK, CLOSING, CUT, GAPV, SPECULATIVE_GAP, CLEAR_ROUND, UNDER, BX, BY, BZ, BRISE, BPATCH, UNREAD, LOCAL, HIT, PQ, MU, TYRE_LINE_GAP, TYRE_SAMPLE_GAP, TYRE_ALONG_MAX, GROUND_LIFT_V, body, carrier, pointVel } from "./car-air-body.ts";
 
 /** Belly point `i`'s reading at (`BX`, `BY`, `BZ`) for body `slot`: its contact in `HIT`, its rise in `BRISE` and its patch in `BPATCH`. With `travel2` (`pointContact`'s) the far answer is allowed: `C_H`, `C_OWNER` and `C_ARG` are all of `HIT` that is read then, and the return is true. */
 export function readBelly(i: number, slot: number, travel2 = NaN): boolean {
@@ -664,7 +664,8 @@ function tyreSampleRow(n: number, hx: number, hy: number, hz: number, a: number,
  * meet a slab its body clears, and a tyre never runs through a solid. Only where something taller than the tyre's mount stands within its
  * plan reach (the floor rows already hold it on everything lower).
  * A tread's edge is read at its rear and front corners, and, where neither reads a face, at the samples between (no further apart than
- * `TYRE_SAMPLE_GAP`): a wall thinner than the tyre is long stands between its corners while the tyre straddles it.
+ * `TYRE_SAMPLE_GAP`): a wall thinner than the tyre is long stands between its corners while the tyre straddles it. Where neither edge
+ * reads a face, a tyre that stands clear of the body's sides asks along the lines between them (`TYRE_LINE_GAP`): a post stands between its edges.
  * The tyre and its suspension give over the class's `stroke` (m, its spring travel) before the face holds the point rigid: a spring that
  * takes a hit at the speed that pops a hub (`HUB_POP_MPS`) in exactly that stroke, so a slower one stops inside it and a harder one
  * bottoms it out. Its push slows the point's closing slice by slice; once it has stopped, the tyre comes back out at no more than a body
@@ -681,6 +682,7 @@ export function readTyreSides(car: DeformableCar, n: number, stroke: number): nu
   const spring = (HUB_POP_MPS / stroke) ** 2;
   const wreck = car.deform.massActive;
   unionTops(statics, travel);
+  const lifted = hubsUnderBody(car);
   // Only a prism has a side: over ground with none and no solid about the tyres, no sample stands in one.
   if (statics.prisms === 0 && UNION_TOP[0] === -Infinity) return n;
   for (let i = 0; i < 4; i++) {
@@ -700,8 +702,11 @@ export function readTyreSides(car: DeformableCar, n: number, stroke: number): nu
     TYRE_PQ[PQ_MOUNT] = step;
     TYRE_OVER.fill(0);
     const along = Math.min(TYRE_ALONG_MAX, Math.ceil((2 * r) / TYRE_SAMPLE_GAP) + 1);
-    for (let edge = 0; edge < 2; edge++) {
-      const a = edge === 0 ? -half : half;
+    const from = n;
+    const lines = lifted ? Math.ceil((2 * half) / TYRE_LINE_GAP) + 1 : 2;
+    for (let line = 0; line < lines && (line < 2 || n === from || line > 2); line++) {
+      // The two edges first, then the lines between them.
+      const a = line === 0 ? -half : line === 1 ? half : half - ((line - 1) * 2 * half) / (lines - 1);
       const first = n;
       n = tyreSampleRow(n, hx, hy, hz, a, -r, stroke, spring, wreck);
       n = tyreSampleRow(n, hx, hy, hz, a, r, stroke, spring, wreck);
@@ -741,6 +746,14 @@ function unionTops(statics: Surface, travel: number): void {
   if (x0 === Infinity) return;
   UNION_TOP[0] = solidTop(x0, x1, z0, z1, true);
   UNION_TOP[1] = staticTop(statics, x0, x1, z0, z1, true);
+}
+
+/** Whether `car`'s hubs hang below its body's underside (a monster truck's): its tyres come to a face before its body does. */
+export function hubsUnderBody(car: DeformableCar): boolean {
+  // Only a lifted class can be: every other car is spared the read of its points, twice a slice.
+  if (CLASSES[carClass(car)].lift === 0) return false;
+  const { box } = pointsOf(car);
+  return box[1]! - box[4]! > car.frame.rig.tyre.r * car.wheels[0]!.scale.x;
 }
 
 /** How many of the wheels in `mask` stand on the world rather than on another car's top. */
