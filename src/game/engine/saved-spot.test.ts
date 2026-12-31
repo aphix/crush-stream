@@ -89,6 +89,10 @@ describe("given the lawn chair of somebody who guards his parking spot, and nobo
     const s = street();
     s.run(4);
     expect(away(s).fromKerb, "car at home").toBeLessThan(0.01);
+    // The traffic sends the car off from that very space a little later than the city has it under way.
+    s.run(48 * TICKS_PER_GAME_HOUR, () => carStandsAt(s.state, s.owner(), s.state.nextTick) === NO_PLACE);
+    s.run(4);
+    expect(away(s).fromKerb, "car on its way").toBeLessThan(0.01);
     s.run(48 * TICKS_PER_GAME_HOUR, () => isParkedAway(s.state, s.owner()));
     s.run(4);
     expect(away(s).fromSpace, "car away").toBeLessThan(0.01);

@@ -129,14 +129,12 @@ export class SavedSpot {
     return guard !== NO_PLACE && this.crowd.state.ints[guard * RESIDENT_INT_STRIDE + RESIDENT_INT.legPurpose] === PURPOSE.guardSpot;
   }
 
-  /** At the kerb while he guards his spot and while his car is home or coming home; else in his space. */
+  /** In his space while his car stands somewhere else; at the kerb while he guards his spot and while the car is home or on the road, to or from that space. */
   private wantedBy(owner: number, tick: number): number {
     const { state } = this.crowd;
-    const base = owner * RESIDENT_INT_STRIDE;
-    const home = state.ints[base + RESIDENT_INT.home]!;
     const at = carStandsAt(state, owner, tick);
-    const isComing = at === NO_PLACE && state.ints[base + RESIDENT_INT.carTo] === home;
-    return this.isOnGuard(tellerOf(state, this.role)) || at === home || isComing ? WANTED.kerb : WANTED.space;
+    const isAway = at !== NO_PLACE && at !== state.ints[owner * RESIDENT_INT_STRIDE + RESIDENT_INT.home];
+    return isAway && !this.isOnGuard(tellerOf(state, this.role)) ? WANTED.space : WANTED.kerb;
   }
 
   /** The parking space he takes at home, -1 for none. */

@@ -154,8 +154,8 @@ export const STORIES: readonly Story[] = [
     home: OWN_HOME,
     trait: null,
     appointments: [
-      { purpose: PURPOSE.driveOut, place: PLACE_NAMES.coffeeShop, hour: 9, minute: 30, weekday: null, dwellMinutes: 150 },
-      // The way back is reckoned on foot: he sets out before noon and has long been home by car.
+      // The ways are reckoned on foot: by car he is there soon after eight, and sets out for home before noon.
+      { purpose: PURPOSE.driveOut, place: PLACE_NAMES.coffeeShop, hour: 9, minute: 30, weekday: null, dwellMinutes: 240 },
       { purpose: PURPOSE.guardSpot, place: OWN_HOME, hour: 14, minute: 30, weekday: null, dwellMinutes: 100 },
       { purpose: PURPOSE.guardSpot, place: OWN_HOME, hour: 18, minute: 0, weekday: null, dwellMinutes: 100 },
     ],

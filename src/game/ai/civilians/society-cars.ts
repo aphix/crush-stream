@@ -76,7 +76,12 @@ const SOBER_ENOUGH = 0.25;
 
 /** Whether `resident` may take a wheel at `tick`: of age, near enough sober, no arm in plaster, and with a home (whoever has none is not a household with the others at the shelter, to share a car). */
 export function mayDrive(state: CityState, resident: number, tick: number): boolean {
-  return tick >= intAt(state, resident, RESIDENT_INT.plasterUntilTick) && ageOf(state, resident, dayOf(tick, state.startHour)) >= ADULT_AGE && drunkOf(state, resident, tick) < SOBER_ENOUGH && !isHomeless(state, resident);
+  return tick >= intAt(state, resident, RESIDENT_INT.plasterUntilTick) && drivesAnyway(state, resident, tick);
+}
+
+/** The same for somebody no arm in plaster keeps from the wheel. */
+function drivesAnyway(state: CityState, resident: number, tick: number): boolean {
+  return ageOf(state, resident, dayOf(tick, state.startHour)) >= ADULT_AGE && drunkOf(state, resident, tick) < SOBER_ENOUGH && !isHomeless(state, resident);
 }
 
 /** A car with a rear bench has this many seats: no small child rides in front. */
@@ -149,7 +154,9 @@ const OWN_CAR_BY = 60;
  */
 export function chooseCar(state: CityState, resident: number, current: number, destination: number, purpose: number, metres: number, tick: number, seats = 1): number {
   if (DRIVE_BY_PURPOSE[purpose] !== 1) return NO_PLACE;
-  if (purpose === PURPOSE.driveOut) return mayDrive(state, resident, tick) && (intAt(state, resident, RESIDENT_INT.flags) & FLAG.hasCar) !== 0 && carIsHandy(state, resident, current, tick, OWN_CAR_BY) ? resident : NO_PLACE;
+  // An arm in plaster keeps him neither from driving off nor from bringing the car back to its spot.
+  if (purpose === PURPOSE.guardSpot && destination === intAt(state, resident, RESIDENT_INT.home) && carStandsAt(state, resident, tick) !== destination && carIsHandy(state, resident, current, tick) && drivesAnyway(state, resident, tick)) return resident;
+  if (purpose === PURPOSE.driveOut) return drivesAnyway(state, resident, tick) && (intAt(state, resident, RESIDENT_INT.flags) & FLAG.hasCar) !== 0 && carIsHandy(state, resident, current, tick, OWN_CAR_BY) ? resident : NO_PLACE;
   if (metres >= (seats > 1 ? SHARED_DRIVE_METRES : DRIVE_MIN_METRES)) return mayDrive(state, resident, tick) ? handyCar(state, resident, current, tick, seats, Math.min(CAR_WALK_METRES, metres / 2)) : NO_PLACE;
   const home = intAt(state, resident, RESIDENT_INT.home);
   if (destination !== home || (intAt(state, resident, RESIDENT_INT.flags) & FLAG.hasCar) === 0 || seatsOf(resident) < seats || carStandsAt(state, resident, tick) === home) return NO_PLACE;

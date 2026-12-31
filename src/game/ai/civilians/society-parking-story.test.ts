@@ -23,8 +23,8 @@ const OUT_HOUR = 10;
 const BACK_HOURS = [11, 16] as const;
 
 /** A city an hour old, and the number of the story. */
-function guarded(seed: number): { state: CityState; role: number } {
-  const state = createCityState(seed, map, PEOPLE);
+function guarded(seed: number, people = PEOPLE): { state: CityState; role: number } {
+  const state = createCityState(seed, map, people);
   runTicks(state, TICKS_PER_GAME_HOUR + 1);
   return { state, role: state.stories.findIndex(({ member }) => member.key === "frank") };
 }
@@ -44,8 +44,8 @@ function runToHisStay(state: CityState, role: number): number {
 }
 
 /** In how many of the days of two weeks his car is away in `OUT_HOUR`, and he is by his spot at some time of `BACK_HOURS`. */
-function twoWeeks(seed: number): { days: number; away: number; bySpot: number } {
-  const { state, role } = guarded(seed);
+function twoWeeks(seed: number, people = PEOPLE): { days: number; away: number; bySpot: number } {
+  const { state, role } = guarded(seed, people);
   const seen = { days: 0, away: 0, bySpot: 0 };
   let isDone = false;
   for (let half = 0; half < 14 * 48; half++) {
@@ -77,12 +77,18 @@ describe("given a city in which somebody guards his parking spot", () => {
     expect(home.host, "a house, no room in one").toBeUndefined();
   });
 
-  it("when two weeks of five cities go by, then on most mornings his car is away, and on most days he is by his spot again before four", () => {
-    const weeks = SEEDS.map(twoWeeks);
+  it("when two weeks of five cities go by, then on four mornings of five his car is away, and on most days he is by his spot again before four", () => {
+    const weeks = SEEDS.map((seed) => twoWeeks(seed));
     const total = (of: "days" | "away" | "bySpot"): number => weeks.reduce((sum, week) => sum + week[of], 0);
     expect(total("days"), "days read").toBeGreaterThan(50);
-    expect(total("away") / total("days"), "mornings his car is away").toBeGreaterThan(0.5);
+    expect(total("away") / total("days"), "mornings his car is away").toBeGreaterThan(0.8);
     expect(total("bySpot") / total("days"), "days he is by his spot").toBeGreaterThan(0.5);
+  });
+
+  it("when his arm is in plaster as the city begins, then he drives off all the same, on most mornings of two weeks", () => {
+    // Mike's own city, with its 300 people.
+    const { days, away } = twoWeeks(0x678a87, 300);
+    expect(away / days).toBeGreaterThan(0.6);
   });
 });
 
