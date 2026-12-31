@@ -165,9 +165,9 @@ export function renderStep(bank: StepBank, variation: number, rate: number, out:
 
 /** A step in place sounds at this share of a sprint's. */
 const STILL_GAIN = 0.2;
-/** The player's own feet are heard at full level out to this far (m): the camera trails him. */
-const NEAR_M = 3;
-const REF_M = 6;
+/** A step fades from this far (m) on, and is at half this much (m) farther: the camera trails the player, so his own are under full too. */
+const NEAR_M = 1.5;
+const REF_M = 3.5;
 /** A step heard from farther than this (m) is dropped. */
 export const STEP_HEARD_M = 30;
 

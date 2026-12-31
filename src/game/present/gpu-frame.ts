@@ -76,6 +76,7 @@ export class PostDrive {
   flash = 0;
   punch = 0;
   radial = 0;
+  senses = 0;
   letterbox = 0;
   /** The blue noise's phase (0 to 1), stepped each frame. */
   phase = 0;
@@ -182,11 +183,20 @@ export class GpuFrame {
     this.kept[0]?.pipeline.reset();
   }
 
-  /** Compiles what the scene pass of each pipeline draws, one pipeline after another and one call after another. Resolves when all are ready; a failed compile is logged, and the first draw makes what is left. */
-  async compile(scene: THREE.Scene, camera: THREE.Camera, staged?: Staged): Promise<void> {
+  /** Compiles what the scene pass of each pipeline draws, one pipeline after another and one call after another; `isReady` hears after each which share of them is. Resolves when all are ready; a failed compile is logged, and the first draw makes what is left. */
+  async compile(scene: THREE.Scene, camera: THREE.Camera, staged?: Staged, isReady?: (share: number) => void): Promise<void> {
     this.staged = staged;
     this.build(scene, camera);
-    await this.inTurn((pipeline) => pipeline.compile(staged));
+    let ready = 0;
+    await this.inTurn(async (pipeline) => {
+      await pipeline.compile(staged);
+      isReady?.(++ready / this.kept.length);
+    });
+  }
+
+  /** How many pipelines `compile` makes ready. */
+  get pipelines(): number {
+    return this.kept.length;
   }
 
   /** Under the boot veil every post chain each pipeline can be asked for draws once, as the GLSL chain's do (`PostFX.prime`): its shaders, targets and pipelines are made there, not in the frame a tier first picks it. */

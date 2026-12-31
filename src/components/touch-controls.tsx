@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useEffectEvent, useReducer, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronLeft, ChevronRight, Eye, LockOpen, LogOut, Maximize, Minimize, Mouse, Pause, SwitchCamera, Video, Wrench } from "lucide-react";
+import { ChevronLeft, ChevronRight, Eye, LockOpen, LogOut, Map as MapIcon, Maximize, Minimize, Mouse, Pause, SwitchCamera, Video, Wrench } from "lucide-react";
 import type { HudProps } from "@/components/hud";
 import { showsDriveReadouts } from "@/components/drive-readouts";
 import { RESET_GLOW } from "@/components/reset-prompt";
@@ -185,6 +185,11 @@ function TopStrip({ state, engine }: Pick<HudProps, "state" | "engine">) {
           </StripTap>
         </>
       ) : null}
+      {state.city === null ? null : (
+        <StripTap name="map" label="Map of the city" caption="Map" onTap={() => engine.current?.showMap(true)}>
+          <MapIcon />
+        </StripTap>
+      )}
       {state.gameMinute !== null && (driving || state.foot?.out === true) ? (
         <StripTap name="watch" label={state.watching ? "Back to you" : "Watch others in town"} caption={state.watching ? "Back" : "Watch"} onTap={() => engine.current?.toggleWatch()}>
           <Eye />

@@ -2524,6 +2524,22 @@
     }
   },
   {
+    "name": "purpose_driveOut",
+    "description": "a drive for coffee, his spot saved: whoever guards his parking spot drives off for the morning, however near, and the lawn chair holds it (ends at a door, may take the car). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "purpose_errand",
     "description": "an errand: run an errand at a shop (ends at a door, may take the car). Launched by ai/civilians/civilian-plan.ts#chooseByUtility.",
     "parameters": {
@@ -2622,6 +2638,22 @@
   {
     "name": "purpose_golfGuest",
     "description": "hitting golf balls: a grown-up goes up to the driving range while it is open (ends at a door, on foot). Launched by ai/civilians/society-golf.ts#rangeFor.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_guardSpot",
+    "description": "guarding his parking spot: whoever guards his parking spot sits by it on a lawn chair (ends standing outdoors, may take the car). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
     "parameters": {
       "type": "object",
       "properties": {

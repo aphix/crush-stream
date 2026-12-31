@@ -142,6 +142,8 @@ const BASE_FIELDS = {
   // null = Auto: the open world's compass is up, on a phone only while a place is picked.
   compass: orNull(flag(true)),
   cfriends: flag(D.compassFriends),
+  // null = Auto: the minimap is up, not on a phone.
+  minimap: orNull(flag(true)),
   mat: num(R.material.min, R.material.max, D.materialStrength),
   cont: num(R.contour.min, R.contour.max, D.contourStrength),
   candy: num(R.candy.min, R.candy.max, D.candyStrength),

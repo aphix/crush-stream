@@ -32,7 +32,7 @@ const EXCLUDED: readonly string[] = [
   PREFAB.boards,
   PREFAB.stoneStep,
   // The open world's street kit: its own street's furniture (`prefabs-street.ts`), shown by the street rows' sprites in the gallery.
-  PREFAB.bench, PREFAB.bikeRack, PREFAB.litterBin, PREFAB.parkingMeter, PREFAB.hydrant, PREFAB.cafeSet, PREFAB.busShelter, PREFAB.busStopSign, PREFAB.newsBox, PREFAB.streetSign,
+  PREFAB.bench, PREFAB.bikeRack, PREFAB.litterBin, PREFAB.parkingMeter, PREFAB.hydrant, PREFAB.cafeSet, PREFAB.busShelter, PREFAB.busStopSign, PREFAB.newsBox, PREFAB.lawnChair, PREFAB.streetSign,
   PREFAB.bollard, PREFAB.utilityPole, PREFAB.cellarDoor, PREFAB.hoopFence, PREFAB.streetBarrier, PREFAB.partyGrill, PREFAB.partyTable, PREFAB.pavilion, PREFAB.plaza,
   // The open world's lamp: the lamp's acorn variant.
   PREFAB.acornLamp,

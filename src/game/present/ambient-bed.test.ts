@@ -105,6 +105,7 @@ describe("given the city bed", () => {
     const rumble = LAYER.rumble;
     expect(levelsAt("openworld", 0)[insects]!, "night crickets").toBeGreaterThan(5 * levelsAt("openworld", 12)[insects]!);
     expect(levelsAt("openworld", 0)[rumble]!, "night traffic").toBeLessThan(0.5 * levelsAt("openworld", 12)[rumble]!);
+    expect(levelsAt("openworld", 0)[insects]!, "crickets under the night's traffic").toBeLessThan(0.7 * levelsAt("openworld", 0)[rumble]!);
   });
 });
 
@@ -134,7 +135,6 @@ describe("given speed, indoors and a cheer", () => {
 });
 
 describe("given a party in a house on the street at nine in the evening", () => {
-  // mutation: sed -i 's/^const PARTY_RMS = 0.024;/const PARTY_RMS = 0.24;/' src/game/present/ambient-levels.ts
   it("when the listener stands at its door, then the background grows by its music, by 3 to 6 dB, most of it under 250 Hz; with no party the layer is silent", () => {
     const street = renderBed("openworld", 21, 0, false, 8);
     const door = renderBed("openworld", 21, 0, false, 8, 0, 1);
@@ -266,6 +266,24 @@ describe("given an AmbientBed on a recording context", () => {
     bed.set("track", 12, 50, true);
     for (let f = 0; f < 600; f++) bed.frame(1 / FRAME_HZ);
     expect(bedFilter.frequency.value, "indoors the bed is closed").toBeLessThan(1000);
+  });
+
+  it("when ten minutes of a night pass, then the crickets sing now and then, and are silent most of the time", async () => {
+    const { fake, bed } = await loadedBed("openworld", 0);
+    const crickets = fake.nodes[4 + LAYER.insects]!.gain;
+    const full = crickets.value;
+    let silentS = 0;
+    let spells = 0;
+    let singing = true;
+    for (let second = 0; second < 600; second++) {
+      for (let f = 0; f < FRAME_HZ; f++) bed.frame(1 / FRAME_HZ);
+      const sings = crickets.value > 0.5 * full;
+      if (sings && !singing) spells++;
+      singing = sings;
+      if (crickets.value < 0.05 * full) silentS++;
+    }
+    expect(spells, "spells begun in ten minutes").toBeGreaterThan(4);
+    expect(silentS, "silent seconds of 600").toBeGreaterThan(350);
   });
 
   it("when a cheer is added in the arena and left, then the cheer layer, loaded beforehand, opens at once and fades away", async () => {

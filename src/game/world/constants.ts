@@ -93,6 +93,7 @@ export const PREFAB = {
   busShelter: "bus-shelter",
   busStopSign: "bus-stop-sign",
   newsBox: "news-box",
+  lawnChair: "lawn-chair",
   streetSign: "street-sign",
   bollard: "bollard",
   utilityPole: "utility-pole",
