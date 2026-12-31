@@ -645,9 +645,10 @@ import { makeSnapshot, MAX_NET_CARS, MSG, NET_VERSION, readEjection, readSnapsho
  * 292: cars an AI drives lose grip and brakes on ice and snow too, and their driven wheels do not spin there (dry driving is the same to the bit).
  * 293: a clip carries the weather it is shown in (a byte after its realism), the ground's grip (`slick`) with each change of it, and input bit 32 for the light foot on ice; it carries what the game does to a car between steps: a door swung, a bullet's push, a pane shot. A knocked prop takes its share of the closing momentum from whole cars and wrecks alike, and a driver whose door has torn off leaves by the empty doorway. A clip holds every car of the course.
  * 294: the open world's solids changed: nine poles stand at the mouths of the alleys (`utilityPoleProps`), so every prop index after them differs, and the city's course has a lawn chair, the block party's 8 barriers, its grill, two tables and speaker more at its end; a wreck's masses take a shove from outside (a bullet's) with its body (`shove`); a clip of 293 or before no longer reads. A car's windows stop a dummy again after the car was out of his world for a while, and a service vehicle's body is solid to him.
+ * 295: a clip also carries a lamp a blow, a ball or a shot puts out and a mirror it snaps off (`POKE.fitting`); a clip of 294 or before no longer reads.
  * A saved clip also records `NET_VERSION` (its snapshots' layout).
  */
-const REPLAY_VERSION = 294;
+const REPLAY_VERSION = 295;
 /** Bounds a decoder enforces (a clip is ≤ 13 s at ≤ 300 steps/s, ≤ 15 keyframes). */
 const MAX_STEPS = 8192;
 const MAX_KEYS = 64;
