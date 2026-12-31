@@ -5,30 +5,31 @@ import type { MOODS } from "../ai/civilians/resident-spine.ts";
 export type Moment = "thrown" | "struck" | "bumped" | "startled";
 /** Who says a line: a grown-up of either temper, one quick to anger, anybody under age, a child with somebody to call for. */
 type Says = "grownUp" | "hothead" | "minor" | "littleOne";
-/** One line: as the voice reads it, when it fits, who says it. `cry`: so short that it is of use only at once: made ahead for whoever is near, in two ways. */
-export type SpokenLine = { readonly say: string; readonly when: readonly Moment[]; readonly who: readonly Says[]; readonly cry?: true };
+/** One line: when somebody would say it, as the voice reads it, at which moments it fits, who says it. `cry`: so short that it is of use only at once: made ahead for whoever is near, in two ways. */
+export type SpokenLine = { readonly about: string; readonly say: string; readonly when: readonly Moment[]; readonly who: readonly Says[]; readonly cry?: true };
 
 const ANY_AGE: readonly Says[] = ["grownUp", "hothead", "minor", "littleOne"];
 const GROWN_UPS: readonly Says[] = ["grownUp", "hothead"];
 const MINORS: readonly Says[] = ["minor", "littleOne"];
 
 /** What people say out loud. The words are the owner's, spelled as he tried them on the voice: the spelling is how it is said. Nobody under age swears. */
-export const SPOKEN_LINES: readonly SpokenLine[] = [
-  { say: "Ugg!", when: ["thrown", "struck"], who: GROWN_UPS, cry: true },
-  { say: "Oof!", when: ["thrown", "struck", "bumped"], who: GROWN_UPS, cry: true },
-  { say: "Ouch!", when: ["thrown", "struck"], who: GROWN_UPS, cry: true },
-  { say: "Holy fuck!", when: ["thrown", "struck", "startled"], who: GROWN_UPS, cry: true },
-  { say: "Holy shit!", when: ["thrown", "struck", "startled"], who: GROWN_UPS, cry: true },
-  { say: "Stop it!", when: ["struck"], who: ANY_AGE, cry: true },
-  { say: "Jeez!", when: ["bumped", "startled"], who: GROWN_UPS, cry: true },
-  { say: "What's your problem!?", when: ["bumped"], who: ["hothead"] },
-  { say: "Back off!", when: ["struck", "bumped"], who: ["hothead"] },
-  { say: "Get the hell away from me!", when: ["struck", "bumped"], who: ["hothead"] },
-  { say: "Looks like we got a tough guy here...", when: ["bumped"], who: ["hothead"] },
-  { say: "Ow!", when: ["thrown", "struck", "bumped"], who: MINORS, cry: true },
-  { say: "Hey! No fair!", when: ["bumped"], who: MINORS },
-  { say: "Mom!", when: ["thrown", "struck", "startled"], who: ["littleOne"], cry: true },
-];
+const SPOKEN: Readonly<Record<string, SpokenLine>> = {
+  ugg: { about: "the wind knocked out of her", say: "Ugg!", when: ["thrown", "struck"], who: GROWN_UPS, cry: true },
+  oof: { about: "a knock that hardly hurts", say: "Oof!", when: ["thrown", "struck", "bumped"], who: GROWN_UPS, cry: true },
+  ouch: { about: "it hurts", say: "Ouch!", when: ["thrown", "struck"], who: GROWN_UPS, cry: true },
+  holyFuck: { about: "badly hurt, or scared to death", say: "Holy fuck!", when: ["thrown", "struck", "startled"], who: GROWN_UPS, cry: true },
+  holyShit: { about: "hurt or scared out of nowhere", say: "Holy shit!", when: ["thrown", "struck", "startled"], who: GROWN_UPS, cry: true },
+  stopIt: { about: "being hit, and wanting it to end", say: "Stop it!", when: ["struck"], who: ANY_AGE, cry: true },
+  jeez: { about: "annoyed, or just missed", say: "Jeez!", when: ["bumped", "startled"], who: GROWN_UPS, cry: true },
+  yourProblem: { about: "bumped into, and ready to argue", say: "What's your problem!?", when: ["bumped"], who: ["hothead"] },
+  backOff: { about: "warning somebody who came too close", say: "Back off!", when: ["struck", "bumped"], who: ["hothead"] },
+  getAway: { about: "furious with whoever touched him", say: "Get the hell away from me!", when: ["struck", "bumped"], who: ["hothead"] },
+  toughGuy: { about: "mocking somebody who pushed him", say: "Looks like we got a tough guy here...", when: ["bumped"], who: ["hothead"] },
+  ow: { about: "a child that is hurt", say: "Ow!", when: ["thrown", "struck", "bumped"], who: MINORS, cry: true },
+  noFair: { about: "a child that was pushed", say: "Hey! No fair!", when: ["bumped"], who: MINORS },
+  mom: { about: "a small child, hurt or afraid", say: "Mom!", when: ["thrown", "struck", "startled"], who: ["littleOne"], cry: true },
+};
+export const SPOKEN_LINES: readonly SpokenLine[] = Object.values(SPOKEN);
 
 /** What a resident says to the player by mood, two lines each. */
 const MOOD_LINES = {
