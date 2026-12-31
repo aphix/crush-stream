@@ -5,6 +5,23 @@ import { cn } from "@/lib/utils";
 /** Over the right thumb's column on an upright phone, whose tallest is the pedal strip (`touch-strip.tsx`) over the dial's slot; between the two thumbs on one held sideways. */
 const PLACE = "bottom-[22%] pointer-coarse:portrait:bottom-[calc(min(36vh,280px)_+_8.5rem_+_env(safe-area-inset-bottom))]";
 const WIDTH = "max-w-md phone-landscape:max-w-80";
+/** The hold's ring, in the units of its own box. */
+const RING = { box: 24, radius: 9 } as const;
+const ROUND = 2 * Math.PI * RING.radius;
+
+/** The hold that takes him back to his car: a ring that fills with `share` (0 to 1), and what it is for, so whoever slipped lets go. */
+function BackToCar({ share }: { share: number }) {
+  const middle = RING.box / 2;
+  return (
+    <div role="progressbar" aria-label="Hold: back to your car" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)} className="flex items-center gap-2 rounded-md bg-surface/85 px-3 py-1.5 text-sm font-semibold text-fg">
+      <svg viewBox={`0 0 ${RING.box} ${RING.box}`} className="size-7 -rotate-90" aria-hidden="true">
+        <circle cx={middle} cy={middle} r={RING.radius} fill="none" strokeWidth={4} className="stroke-fg/25" />
+        <circle cx={middle} cy={middle} r={RING.radius} fill="none" strokeWidth={4} className="stroke-signal-amber" strokeDasharray={ROUND} strokeDashoffset={ROUND * (1 - share)} />
+      </svg>
+      Hold: back to your car
+    </div>
+  );
+}
 
 /**
  * On foot in the open world: what the get-in control does at a car's door he faces and how a fight for its wheel stands, else what the interact control does now, under it what each control does with a thing in his hands, and what somebody just said to him, else what the radio tells (`onAir`, at the wheel too).
@@ -29,6 +46,7 @@ export function FootPrompt({ foot, onAir, button, hands, door, gas, up }: { foot
           </>
         ) : null}
       </p>
+      {foot !== null && foot.resetHold > 0 ? <BackToCar share={foot.resetHold} /> : null}
       {key !== null || (atDoor !== null && atDoor.grip > 0) ? (
         <p className="rounded-md bg-surface/85 px-3 py-1.5 text-sm text-fg first-letter:uppercase">
           {key !== null ? <kbd className="mr-2 rounded border border-fg/40 px-1.5 font-semibold">{key}</kbd> : null}

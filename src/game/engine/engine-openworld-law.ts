@@ -23,7 +23,7 @@ import { COP_SIGHT, FACING_SPEED, FOOT_COP_COUNT, MAX_HELD, MAX_SUBJECTS } from 
 import { addHidden, BODY_FLAG, BODY_KIND, type BodyFrame } from "../net/body-codec.ts";
 import type { CityWorks } from "./city-works.ts";
 import { writePoseRows, type OpenWorldShared } from "./openworld-shared.ts";
-import { personOf } from "./people-index.ts";
+import { idOf, kindOf, personOf } from "./people-index.ts";
 import type { Hurdles } from "../ai/openworld-crime/hurdles.ts";
 import type { FootArrestPorts, FootDoes, GetawayPorts, LineOfSight } from "../ai/openworld-crime/offence-source.ts";
 import { NuisanceWatch } from "../ai/openworld-crime/nuisance-watch.ts";
@@ -47,6 +47,7 @@ import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
 import * as THREE from "three";
 
 const _door = new THREE.Vector3();
+const _lies = { x: 0, y: 0, z: 0 };
 
 /** Where an actor on foot stands (m, the ground's height included), which way he faces (rad) and how he moves (m/s: his walker's own velocity, which the law judges his pace by). */
 export type ActorPlace = { x: number; y: number; z: number; heading: number; velocityX: number; velocityZ: number };
@@ -142,6 +143,8 @@ export type LawEnginePorts = {
  */
 export class OpenWorldLaw {
   private readonly scene: CrimeScene;
+  /** When each foot cop was last given a hand (crowd s), as heard in the log. */
+  private readonly helpedAt = new Float64Array(FOOT_COP_COUNT).fill(-1);
   /** The foot side of the law. */
   get foot(): FootLaw {
     return this.scene.foot;
@@ -254,6 +257,7 @@ export class OpenWorldLaw {
     crowd.overlay = (poses, crowdSeconds, authority) => {
       if (authority) ports.crew?.()?.step(crowdSeconds);
       this.hearCopDowns();
+      this.hearHelped(crowdSeconds);
       this.hearSpared();
       this.hearFootEvents(authority);
       this.feedFoot();
@@ -516,6 +520,31 @@ export class OpenWorldLaw {
     const log = this.crowd.eventLog();
     for (let at = 0; at + EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) {
       if (log[at] === EVENT_KIND.copDown) this.scene.hearCopDown(log[at + 1]!, log[at + 2]!);
+    }
+  }
+
+  /** Host: a player gave foot cop `cop`, who lies knocked down, a hand: it goes into the log, and every machine's law has him get up (`hearHelped`). */
+  helpCop(cop: number): void {
+    this.crowd.raiseEvent(EVENT_KIND.helped, personOf(BODY_KIND.cop, cop, this.crowd.poses.bodies));
+  }
+
+  /** The cops who were given a hand by crowd second `seconds`: each gets up where he lies, once, and the dummy that lay for him goes. */
+  private hearHelped(seconds: number): void {
+    const log = this.crowd.eventLog();
+    const { bodies } = this.crowd.poses;
+    for (let at = 0; at + EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) {
+      const person = log[at + 1]!;
+      const when = log[at + 2]!;
+      if (log[at] !== EVENT_KIND.helped || kindOf(person, bodies) !== BODY_KIND.cop || when > seconds) continue;
+      const cop = idOf(person, bodies);
+      if (when <= this.helpedAt[cop]!) continue;
+      this.helpedAt[cop] = when;
+      if (!this.scene.isCopDown(cop)) continue;
+      const shared = this.ports.shared();
+      const { walkers } = this.scene.foot;
+      const lies = shared !== null && shared.dummyAt(person, _lies);
+      this.scene.helpCop(cop, lies ? _lies.x : walkers.x[cop]!, lies ? _lies.z : walkers.z[cop]!, when);
+      shared?.took(person);
     }
   }
 
