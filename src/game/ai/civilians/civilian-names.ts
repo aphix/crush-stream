@@ -69,6 +69,8 @@ const TITLES_BY_SECTOR: Readonly<Record<string, readonly string[]>> = {
   recreation: ["Helper", "Attendant", "Caretaker", "Senior Caretaker", "Manager"],
   worship: ["Sexton", "Organist", "Deacon", "Pastor", "Priest"],
 };
+/** Which of the club's titles is that of whoever plays its music. */
+export const DJ_TITLE = TITLES_BY_SECTOR.club!.indexOf("DJ");
 const TITLES_BY_KIND: readonly (readonly string[])[] = [
   ["Housekeeper"],
   TITLES_BY_SECTOR.Office!,

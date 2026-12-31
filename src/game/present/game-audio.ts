@@ -15,6 +15,7 @@ import { HornSound } from "./horn-sound.ts";
 import { type JingleCar, TruckJingle } from "./truck-jingle.ts";
 import { TyreSound } from "./tyre-sound.ts";
 import { UiSound } from "./ui-sound.ts";
+import { WorldMusic, type WorldSong } from "./world-music.ts";
 
 /** "playback" over "interactive": a larger output buffer, so a busy frame never starves the device. Network and Bluetooth outputs (Sonos) crackled
  *  under the game's load with the smallest buffer; the engine and crash sounds lose nothing a player hears. */
@@ -44,8 +45,8 @@ const PHONE_VOICES = 3;
 
 type WebkitWindow = Window & { webkitAudioContext?: typeof AudioContext };
 
-/** Where the player is, for the ambient bed: the engine fills one of these each frame. */
-export type AmbientScene = { place: Parameters<AmbientBed["set"]>[0]; hour: number; indoors: boolean; party?: number; rain?: number; sheltered?: boolean; iceCream?: JingleCar | null };
+/** Where the player is, for the ambient bed, and the music of the world there: the engine fills one of these each frame. */
+export type AmbientScene = { place: Parameters<AmbientBed["set"]>[0]; hour: number; indoors: boolean; party?: number; rain?: number; sheltered?: boolean; song?: WorldSong | null; iceCream?: JingleCar | null };
 /** A UI sound's name. */
 export type UiName = Parameters<UiSound["play"]>[0];
 
@@ -78,12 +79,13 @@ type GainBus = { gain: Pick<AudioParam, "setTargetAtTime"> };
 /**
  * The one audio façade: a single AudioContext, the three listener on the camera, and the buses
  *
- *   engines -> engineBus -> slowmoFilter -> master        tyres -> tyreBus -> slowmoFilter        music -> musicBus -> master
+ *   engines -> engineBus -> slowmoFilter -> master        tyres -> tyreBus -> slowmoFilter        music -> musicBus -> master        WorldMusic -> worldBus -> master
  *   HitSound -> hitBus (glass pairs: glassBus) -> master          AmbientBed, StepSound, TruckJingle, HornSound -> ambientBus -> master          UiSound -> uiBus -> master
  *   hitBus, glassBus, ambientBus, uiBus -> their sends -> one convolver (the shared reverb) -> wet -> master
  *   master -> EQ (`MASTER_EQ`) -> glue -> trim -> limiter -> ceiling (-1 dBFS) -> outlet (`mute`) -> destination
  *   the EQ's rumble cut -> bass branch (lowpass, drive, soft curve, highpass, wet) -> glue
  *
+ * The game's music and the world's (`WorldMusic`) share one slider and are never heard at once: the one fades out before the other comes in.
  * A crash ducks the music and the ambient bed (`CrashDuck`); each of the hit and UI buses admits a bounded number of voices (`VoiceBudget`).
  * Nothing is built until `unlock()` runs inside a user gesture. Audio is presentation: it reads the game, never writes it.
  */
@@ -121,6 +123,10 @@ export class GameAudio {
   /** The wheel state the skid marks read each frame (`SkidMarks.wheels`): what the tyre voices follow. */
   private readonly wheels: SkidMarks["wheels"];
   private music: MusicPlayer | null = null;
+  private worldBus: GainBus | null = null;
+  private world: WorldMusic | null = null;
+  /** The game's music's share of its level beside the world's, as its bus last got it. */
+  private gameShare = 1;
   /** `shotNoise`, filled with the graph so the first shot does not. */
   private noise: AudioBuffer | null = null;
   private on = false;
@@ -147,11 +153,10 @@ export class GameAudio {
     if (!context) return;
     if (document.visibilityState === "hidden") {
       void context.suspend();
-      this.music?.pause();
     } else if (this.on) {
       void context.resume();
-      if (this.musicLevel > 0) this.music?.play();
     }
+    this.playMusic();
   };
 
   constructor(camera: THREE.PerspectiveCamera, desktop: boolean, wheels: SkidMarks["wheels"]) {
@@ -169,11 +174,11 @@ export class GameAudio {
 
   /** Songs started so far (0 before the first) and the current one's "Artist – Title": the engine publishes both to the HUD's now-playing toast. */
   get trackSerial(): number {
-    return this.music?.serial ?? 0;
+    return (this.music?.serial ?? 0) + (this.world?.serial ?? 0);
   }
 
   get nowPlaying(): string {
-    return this.music?.nowPlaying ?? "";
+    return (this.gameShare === 0 ? this.world : this.music)?.nowPlaying ?? "";
   }
 
   /** The audio clock (s): it moves only while the browser plays, and is 0 before the first `unlock`. */
@@ -201,6 +206,7 @@ export class GameAudio {
   unlock(): void {
     if (this.context) {
       void this.context.resume();
+      if (this.isMusicWanted) this.world?.arm();
       return;
     }
     const Ctor = window.AudioContext || (window as WebkitWindow).webkitAudioContext;
@@ -255,6 +261,9 @@ export class GameAudio {
     const musicBus = context.createGain();
     musicBus.gain.value = this.musicTarget();
     musicBus.connect(master);
+    const worldBus = context.createGain();
+    worldBus.gain.value = this.musicTarget();
+    worldBus.connect(master);
 
     this.context = context;
     this.noise = shotNoise(context);
@@ -269,6 +278,7 @@ export class GameAudio {
     this.ambientBus = ambientBus;
     this.uiBus = uiBus;
     this.musicBus = musicBus;
+    this.worldBus = worldBus;
     const motor = new MotorSound(voiceSlots(this.desktop));
     this.motor = motor;
     this.tyres = new TyreSound(context, tyreBus, this.wheels.slip.length >> 2);
@@ -280,7 +290,8 @@ export class GameAudio {
     this.ui = new UiSound(context, uiBus);
     motor.load(context, listener).catch((reason: Error) => console.warn("motor sound: unavailable", reason));
     this.music = new MusicPlayer(context, musicBus, musicBase(import.meta.env), this.station);
-    if (this.on && this.musicLevel > 0) this.music.play();
+    this.world = new WorldMusic(context, worldBus, musicBase(import.meta.env));
+    this.playMusic();
     void context.resume();
   }
 
@@ -290,13 +301,46 @@ export class GameAudio {
     const context = this.context;
     if (!context || !this.master) return;
     this.master.gain.setTargetAtTime(on ? 1 : 0, context.currentTime, MASTER_TAU_S);
-    if (on) {
-      void context.resume();
-      if (this.musicLevel > 0) this.music?.play();
-    } else {
-      void context.suspend();
+    if (on) void context.resume();
+    else void context.suspend();
+    this.playMusic();
+  }
+
+  private get isMusicWanted(): boolean {
+    return this.on && this.musicLevel > 0 && document.visibilityState !== "hidden";
+  }
+
+  /** Starts or stops the game's music and the world's, as sound, slider and page have it. Music at 0 is off, not silent: nothing streams, and the playlist holds its place instead of moving on unheard; so it does while the world's plays. */
+  private playMusic(): void {
+    if (!this.isMusicWanted) {
+      this.world?.hush();
+      this.gameShare = 1;
+      if (this.context) this.sendDuck(this.context.currentTime, DUCK_TAU_S);
       this.music?.pause();
+      return;
     }
+    this.world?.arm();
+    if (this.gameShare === 0) this.music?.pause();
+    else this.music?.play();
+  }
+
+  /** The world's music under the ear this frame: the game's fades out before it and comes back after it, from the second it stopped at. */
+  private crossMusic(dt: number, song: WorldSong | null, live: boolean, now: number): void {
+    const { world } = this;
+    if (world === null || !this.isMusicWanted) return;
+    world.frame(dt, song, this.camera.matrixWorld.elements, live);
+    const share = world.gameShare;
+    if (share === this.gameShare) return;
+    const wasHeard = this.gameShare > 0;
+    this.gameShare = share;
+    this.sendDuck(now, DUCK_TAU_S);
+    if (share === 0) this.music?.pause();
+    else if (!wasHeard) this.music?.play();
+  }
+
+  /** How the bass of the world's music swells (0 to 1), `dt` s after it was last asked; -1 while none is heard. */
+  worldSwell(dt: number): number {
+    return this.on && this.world !== null && this.world.share > 0 ? this.world.swell(dt) : -1;
   }
 
   /** The radio station the music plays (a MusicPlayer is built on the first `unlock()` with the one set by then); a change starts a fresh track on it. */
@@ -316,19 +360,18 @@ export class GameAudio {
     this.uiLevel = levels.interface;
     const context = this.context;
     if (!context || !this.musicBus || !this.engineBus) return;
-    this.musicBus.gain.setTargetAtTime(this.musicTarget(), context.currentTime, MASTER_TAU_S);
+    this.musicBus.gain.setTargetAtTime(this.musicTarget() * this.gameShare, context.currentTime, MASTER_TAU_S);
+    this.worldBus?.gain.setTargetAtTime(this.musicTarget(), context.currentTime, MASTER_TAU_S);
     this.engineBus.gain.setTargetAtTime(this.live ? engineBusGain(levels.engines) : 0, context.currentTime, MASTER_TAU_S);
     this.tyreBus?.gain.setTargetAtTime(this.live ? busGain(levels.tyres, BUS_FULL.tyres) : 0, context.currentTime, MASTER_TAU_S);
     this.ambientBus?.gain.setTargetAtTime(this.ambientTarget(), context.currentTime, MASTER_TAU_S);
     this.hitBus?.gain.setTargetAtTime(busGain(levels.crashes, BUS_FULL.hits), context.currentTime, MASTER_TAU_S);
     this.glassBus?.gain.setTargetAtTime(busGain(levels.glass, BUS_FULL.glass), context.currentTime, MASTER_TAU_S);
     this.uiBus?.gain.setTargetAtTime(busGain(levels.interface, BUS_FULL.ui), context.currentTime, MASTER_TAU_S);
-    // Music at 0 is off, not silent: the element stops streaming and decoding, and the playlist holds its place instead of moving on unheard.
-    if (levels.music <= 0) this.music?.pause();
-    else if (this.on && document.visibilityState !== "hidden") this.music?.play();
+    this.playMusic();
   }
 
-  /** The music bus gain: the slider under the player's engine and the crash duck. */
+  /** The music's level, the game's and the world's: the slider under the player's engine and the crash duck. */
   private musicTarget(): number {
     return musicGain(this.musicLevel, this.enginesDuck, duckGain(this.duck.level, DUCK.musicDb));
   }
@@ -341,7 +384,8 @@ export class GameAudio {
   /** Sets the duck-driven buses (music, ambient) for the duck's level now; `tauS` is how fast they follow. */
   private sendDuck(now: number, tauS: number): void {
     this.sentDuck = this.duck.level;
-    this.musicBus?.gain.setTargetAtTime(this.musicTarget(), now, tauS);
+    this.musicBus?.gain.setTargetAtTime(this.musicTarget() * this.gameShare, now, tauS);
+    this.worldBus?.gain.setTargetAtTime(this.musicTarget(), now, tauS);
     this.ambientBus?.gain.setTargetAtTime(this.ambientTarget(), now, tauS);
   }
 
@@ -366,11 +410,13 @@ export class GameAudio {
     this.hits?.frame(dt, at[12]!, at[13]!, at[14]!, rate);
     if (this.steps) this.steps.rate = rate;
     if (this.horns) this.horns.rate = rate;
-    this.ambient?.set(scene.place, scene.hour, this.cameraSpeed, scene.indoors, firstPerson, scene.party);
+    const now = context.currentTime;
+    this.crossMusic(dt, scene.song ?? null, live, now);
+    // The thud stands for a party's music, and for the club's where the real song is not heard.
+    this.ambient?.set(scene.place, scene.hour, this.cameraSpeed, scene.indoors, firstPerson, (scene.party ?? 0) * (1 - (this.world?.share ?? 0)));
     this.ambient?.setRain(scene.rain ?? 0, firstPerson || scene.sheltered === true);
     this.ambient?.frame(dt, rate);
     this.jingle?.frame(dt, scene.iceCream ?? null, rate);
-    const now = context.currentTime;
     if (motor.update(dt, cars, this.camera, priority, rate, this.engineLevel === 0, firstPerson)) {
       this.engineBus.gain.setTargetAtTime(live ? engineBusGain(this.engineLevel) : 0, now, BUS_TAU_S);
       this.tyreBus?.gain.setTargetAtTime(live ? busGain(this.tyreLevel, BUS_FULL.tyres) : 0, now, BUS_TAU_S);
@@ -469,6 +515,7 @@ export class GameAudio {
     this.horns?.dispose();
     this.ui?.dispose();
     this.music?.dispose();
+    this.world?.dispose();
     void this.context?.close();
     this.context = null;
     this.listener = null;
@@ -482,6 +529,8 @@ export class GameAudio {
     this.ambientBus = null;
     this.uiBus = null;
     this.musicBus = null;
+    this.worldBus = null;
+    this.world = null;
     this.motor = null;
     this.tyres = null;
     this.hits = null;

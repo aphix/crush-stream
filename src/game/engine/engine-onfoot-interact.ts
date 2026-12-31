@@ -108,10 +108,14 @@ const STAND_WORDS = { verb: "Stand", text: "Stand up" } as const;
 const SHUT_WORDS = { verb: "Closed", text: "Closed" } as const;
 /** What is ordered by another name than the thing in the hand has. */
 const ORDERED: Partial<Record<number, string>> = { [HELD.cup]: "a coffee", [HELD.slice]: "a slice of pizza", [HELD.can]: "a can of soda", [HELD.bottle]: "a bottle of beer", [HELD.fries]: "some fries", [HELD.groceries]: "a bag of groceries", [HELD.cone]: "an ice cream cone" };
+/** What he orders, in words. */
+const orderOf = (id: number): string => ORDERED[id] ?? `a ${heldItem(id).name.toLowerCase()}`;
+/** What whoever serves says as he orders, in turn: the thing itself is in his hand only `HANDED_S` after he stands at the counter. */
+const TAKEN: readonly ((order: string) => string)[] = [(order) => `${order}, coming up!`, (order) => `${order}? Just a second.`, (order) => `Sure thing. ${order}.`];
 /** The words for each thing sold over a counter, made once: they are asked for as often as he looks round. */
 const COUNTER_WORDS = Object.fromEntries(
   SOLD.map((id) => {
-    const some = ORDERED[id] ?? `a ${heldItem(id).name.toLowerCase()}`;
+    const some = orderOf(id);
     return [id, { open: { verb: "Buy", text: `Buy ${some}` }, unattended: { verb: "Take", text: `Take ${some}` }, shut: SHUT_WORDS }];
   }),
 ) as Record<number, Record<Service, { verb: string; text: string }>>;
@@ -158,6 +162,8 @@ export class OnFootInteract {
   private sitsOn = -1;
   /** How long (s) his seat has had nothing in reach. */
   private idleFor = 0;
+  /** How often he has ordered on his feet: which of `TAKEN` comes next. */
+  private orders = 0;
   /** How often he has been served at the counter since he sat down at it. */
   private rounds = 0;
   /** The animal he strokes from his seat (-1: none), and for how much longer (s). */
@@ -577,6 +583,8 @@ export class OnFootInteract {
       return;
     }
     this.hands.wield(HELD.none);
+    const order = orderOf(coffee.thing).replace(/^an? /, "One ").replace(/^some/, "Some");
+    this.clerkSays(TAKEN[this.orders++ % TAKEN.length]!(order));
     this.goTo(coffee.x, coffee.z, coffee.yaw);
   }
 

@@ -3,7 +3,7 @@ import type { CrashHudState } from "./hud-store.ts";
 /** The readouts of the game itself: the race standings, the derby board, the speeds, the clock, the views of cars, the bubble, and the piston and door scenes' readouts. The settings screen shows none of them. */
 const SIM_READOUT = [
   "race", "derbyBoard", "derbyView", "fleetView", "derbyWinner", "derbyDecided", "derbyTime", "elapsed", "speedA", "speedB", "closingKph",
-  "impactKph", "eta", "fps", "phase", "trackSerial", "nowPlaying", "drift", "boost", "foot", "pistons", "doors",
+  "impactKph", "eta", "fps", "phase", "trackSerial", "nowPlaying", "drift", "boost", "foot", "radio", "pistons", "doors",
 ] as const satisfies readonly (keyof CrashHudState)[];
 
 /** Readings that are not settings but are shown on the settings screen: the quality rows print the draw distance, the render scale and the shadow map the governors have settled on, the Renderer row why WebGPU cannot be picked. */

@@ -4,7 +4,7 @@ import { setGround } from "../world/ground.ts";
 import { DRIVE_KEYS } from "../vehicle/drive-input.ts";
 import type { CrashEngine } from "./engine.ts";
 import { bootEngine, pressKey, stubBrowser } from "./engine-headless.test-util.ts";
-import { SCENE_KEY_BINDINGS, SEAT_KEYS, TETHER_KEYS } from "./engine-keys.ts";
+import { RADIO_KEYS, SCENE_KEY_BINDINGS, SEAT_KEYS, TETHER_KEYS } from "./engine-keys.ts";
 
 const DRIVING_CODES: string[] = [...Object.values(DRIVE_KEYS).flat(), ...Object.values(SEAT_KEYS).flat(), ...Object.values(TETHER_KEYS)];
 const SEAT_MODES = ["global", "follow", "drive"] as const;
@@ -14,6 +14,10 @@ describe("given the key tables the engine reads", () => {
     for (const code of ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight", "Space", "ShiftLeft", "KeyV", "KeyR", "Escape", "KeyC", "KeyQ", "KeyX"]) {
       expect(DRIVING_CODES.includes(code), `${code} is a driving key`).toBeTruthy();
     }
+  });
+
+  it("when the radio's keys are set against them, then neither is one", () => {
+    for (const code of Object.values(RADIO_KEYS)) expect(DRIVING_CODES.includes(code), `${code} drives too`).toBe(false);
   });
 
   for (const binding of SCENE_KEY_BINDINGS) {
@@ -74,4 +78,14 @@ describe("given the real engine in the sandbox", () => {
       expect(engine["sceneFade"].pending, "the picked scene").toBe(testCase.expectedScene);
     });
   }
+
+  it("when any scene key is pressed in the open world, then he stays there", () => {
+    seatAs(SEAT_MODES[0]!);
+    Object.defineProperty(engine, "showOpenWorld", { value: true, configurable: true });
+    for (const { code, label } of SCENE_KEY_BINDINGS) {
+      pressKey(engine, code);
+      expect(engine["sceneFade"].pending, `${label}: the scene is not switched`).toBe(null);
+    }
+    Reflect.deleteProperty(engine, "showOpenWorld");
+  });
 });

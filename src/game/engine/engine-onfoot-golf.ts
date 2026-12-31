@@ -24,6 +24,8 @@ export type GolfHost = {
   driven(from: THREE.Vector3, v: THREE.Vector3): void;
   /** He putts from lie `lie` along the level unit (dirX, dirZ), `strength` (0 to 1) of the hardest. */
   putted(lie: number, dirX: number, dirZ: number, strength: number): void;
+  /** What he swings in his hand is heard to go through the air, whether it meets something or not. */
+  swings(): void;
   /** Whether somebody with his feet at (x, feet, z) is up on the range. */
   isOnRange(x: number, feet: number, z: number): boolean;
   /** What the HUD says of it changed. */
@@ -177,7 +179,10 @@ export class OnFootGolf {
     this.woundFor = -1;
     this.isDown = false;
     const { walker } = this.host.ragdolls;
-    if (walker.punch(!isTee(this.lie))) this.strikeIn = LANDS_SECONDS;
+    if (walker.punch(!isTee(this.lie))) {
+      this.strikeIn = LANDS_SECONDS;
+      if (isTee(this.lie)) this.host.swings();
+    }
     walker.wound = 0;
   }
 

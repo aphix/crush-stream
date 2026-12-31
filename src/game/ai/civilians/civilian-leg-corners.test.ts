@@ -13,16 +13,21 @@ const map = buildOpenWorldMap(layOutLots());
 const FRAME_SECONDS = 1 / FRAME_HZ;
 /** A walk step at 60 frames a second is a few centimetres; a corner of the offset that jumps is the offset itself (up to `LATERAL_MAX` m, 1.4x it at a right angle). This allows four steps of the fastest walker. */
 const MOST_PER_FRAME = 0.1;
+/** Nobody is led faster than this many times her own pace (1.8 for one who keeps her side round a corner after a short stretch), measured over `PACE_FRAMES`. */
+const MOST_OF_HER_PACE = 1.3;
+const PACE_FRAMES = 12;
 /** The legs set out in the city's first game hour. */
 const TICKS = TICKS_PER_GAME_HOUR;
 
-/** The biggest move between two frames of every leg set out in the first game hour that turns a corner, each walked at the widest lateral offset to one side: the move and whose. */
-function biggestFrameMove(): { metres: number; who: string; corners: number } {
+/** Of every leg set out in the first game hour that turns a corner, each walked at the widest lateral offset to one side: the biggest move between two frames and whose, and the fastest anybody goes, as a share of her pace, and who. */
+function walkCorners(): { metres: number; who: string; corners: number; hurry: number; whoHurries: string } {
   const state = createCityState(5, map, 150);
   const pose = new LegPose();
   let metres = 0;
   let who = "";
   let corners = 0;
+  let hurry = 0;
+  let whoHurries = "";
   for (let tick = 0; tick < TICKS; tick++) {
     computeTick(state, tick);
     for (let resident = 0; resident < state.capacity; resident++) {
@@ -31,20 +36,35 @@ function biggestFrameMove(): { metres: number; who: string; corners: number } {
       corners++;
       let lastX = NaN;
       let lastZ = NaN;
+      let frame = 0;
+      let pace = 0;
+      let [sinceX, sinceZ] = [NaN, NaN];
       for (let seconds = tick / DECISION_HZ; legPose(state, resident, seconds, pose); seconds += FRAME_SECONDS) {
         const move = hypot2(pose.x - lastX, pose.z - lastZ);
         if (move > metres) [metres, who] = [move, `resident ${resident} at ${seconds.toFixed(2)} s`];
         [lastX, lastZ] = [pose.x, pose.z];
+        if (frame++ % PACE_FRAMES !== 0) continue;
+        // She stands at a crossing at one end of it: no pace to go by.
+        const share = pace > 0 && pose.speed > 0 ? hypot2(pose.x - sinceX, pose.z - sinceZ) / (PACE_FRAMES * FRAME_SECONDS * pace) : 0;
+        if (share > hurry) [hurry, whoHurries] = [share, `resident ${resident} at ${seconds.toFixed(2)} s`];
+        [sinceX, sinceZ] = [pose.x, pose.z];
+        pace = pose.speed;
       }
     }
   }
-  return { metres, who, corners };
+  return { metres, who, corners, hurry, whoHurries };
 }
 
 describe("given everyone who sets out in the city's first game hour on a walk that turns corners, each walking as far to one side of the way as anyone does", () => {
   it("when each walk is drawn at 60 frames a second, then nobody moves more than a few walk steps between two frames: the side they keep carries through every corner", () => {
-    const { metres, who, corners } = biggestFrameMove();
+    const { metres, who, corners } = walkCorners();
     expect(corners, "control: walks with a corner").toBeGreaterThan(10);
     expect(metres, `biggest move between frames (${who})`).toBeLessThanOrEqual(MOST_PER_FRAME);
+  });
+
+  it("when a corner comes after a short stretch, then nobody hurries round the outside of it: all go at about their own pace", () => {
+    const { hurry, whoHurries } = walkCorners();
+    expect(hurry, `control: somebody walks (${whoHurries})`).toBeGreaterThan(0.9);
+    expect(hurry, `the fastest, as a share of her pace (${whoHurries})`).toBeLessThanOrEqual(MOST_OF_HER_PACE);
   });
 });
