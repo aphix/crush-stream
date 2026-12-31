@@ -1,3 +1,4 @@
+import { PARTY_PLACES } from "./civilian-cast.ts";
 import { hourOfDay } from "./civilian-clock.ts";
 import {
   HOURS_PER_GAME_DAY,
@@ -64,12 +65,20 @@ function ticksOpen(state: CityState, place: number, resident: number, tick: numb
   return limit;
 }
 
+/** The ticks the block party goes on in its street `place` from `tick` on: none when it is over, or more than an hour before it; anywhere else, no end. */
+export function partyTicksLeft(state: CityState, place: number, tick: number): number {
+  const street = PARTY_PLACES.indexOf(state.map.places[place]!.name);
+  if (street < 0) return Infinity;
+  const party = state.parties.ofWeek(tick);
+  return party === null || party.street !== street || tick < party.from - TICKS_PER_GAME_HOUR ? 0 : Math.max(0, party.until - tick);
+}
+
 /**
  * What she gets of a stay of `ticks` at `place`, reached at tick `arrive`: cut to end when it shuts for a `customer`, and when its staff close up for one who works there. 0, the door closed to her, where less is left than the walk to its farthest
  * seat takes: with a tick left of it she was drawn through the room and out again in half a second.
  */
 export function stayOnArrival(state: CityState, resident: number, place: number, arrive: number, ticks: number, customer: boolean): number {
   const works = place === state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.work];
-  const left = customer ? ticksOpen(state, place, resident, arrive, ticks) : works ? staffTicksLeft(state, place, arrive, ticks) : ticks;
+  const left = Math.min(partyTicksLeft(state, place, arrive), customer ? ticksOpen(state, place, resident, arrive, ticks) : works ? staffTicksLeft(state, place, arrive, ticks) : ticks);
   return left < ticks && left < longestWalkOutTicks(state, resident, place) ? 0 : left;
 }

@@ -1,21 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
+import { WEATHER_CHOICES } from "../../world/openworld/weather.ts";
 import { PARTY_PLACES } from "./civilian-cast.ts";
-import { DAYS_PER_WEEK, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { DAYS_PER_WEEK, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { runTicks } from "./civilian-run.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
 import { createCityState } from "./society.ts";
-import { NO_SEAT } from "./society-seats.ts";
 
 const map = buildOpenWorldMap(layOutLots());
 const SEED = 0x575c1d;
+/** In this city's first party a grandfather with his grandchild has a family meal an hour after its end. */
+const MEAL_AFTER_SEED = 5;
 const MINUTE = TICKS_PER_GAME_MINUTE;
 const intAt = (state: CityState, resident: number, field: number): number => state.ints[resident * RESIDENT_INT_STRIDE + field]!;
 
 /** A city of `people` and its first party that is still to come. */
-function beforeParty(people: number) {
-  const state = createCityState(SEED, map, people);
+function beforeParty(people: number, seed = SEED) {
+  const state = createCityState(seed, map, people);
   let week = 0;
   let party = state.parties.ofWeek(0);
   while (party === null || party.from < 3 * TICKS_PER_GAME_HOUR) party = state.parties.ofWeek(++week * DAYS_PER_WEEK * TICKS_PER_GAME_DAY);
@@ -44,11 +46,21 @@ describe("given a city of a hundred and fifty on the day of the block party", ()
     expect(guests(), "as it ends").toHaveLength(0);
   });
 
+  it("when some of the guests have an appointment later that evening, then they do not wait for it in the street once the party is over", () => {
+    const { party, guests, goTo } = beforeParty(150, MEAL_AFTER_SEED);
+    goTo(party.until - 30 * MINUTE);
+    expect(guests().length, "control: people are there").toBeGreaterThan(10);
+    for (const minutes of [1, 15]) {
+      goTo(party.until + minutes * MINUTE);
+      expect(guests(), `${minutes} minutes after its end`).toHaveLength(0);
+    }
+  });
+
   it("when rain is picked by hand in the middle of it, then all have gone in a quarter of an hour, and nobody new sets out", () => {
     const { state, party, place, guests, goTo } = beforeParty(150);
     goTo(party.from + 80 * MINUTE);
     expect(guests().length, "control: people are there").toBeGreaterThan(10);
-    state.weather = RAIN;
+    state.weather = WEATHER_CHOICES.indexOf("rain");
     goTo(party.from + 95 * MINUTE);
     expect(guests(), "in the rain").toHaveLength(0);
     goTo(party.from + 100 * MINUTE);
