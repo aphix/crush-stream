@@ -202,8 +202,12 @@ export abstract class EngineScenes extends EngineMinigames {
     const calm = this.clock.reduceMotion || this.cine.tier === "off" || this.cine.tier === "minimal";
     const next = fade.frame(wallDt, calm, this.warmsInFlight > 0);
     if (next !== null) {
-      this.applyScene(next, true);
-      if (this.sceneLoading) void this.openScene();
+      try {
+        this.applyScene(next, true);
+      } finally {
+        // A switch that throws must not leave the page covered.
+        if (this.sceneLoading) void this.openScene();
+      }
     }
     // The Lab is flicked and the garage posed, never followed or driven: a tap by a car (`watchCar`), Q/E or LB/RB would follow it
     // and a pedal press then drive it, each taking the view off the shot and onto the car. Here, after the input and the switch, before the step and the camera.

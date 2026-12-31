@@ -116,6 +116,21 @@ describe("given the cover in the page", () => {
     expect([isGone(own), cover.isStalled], "past it").toEqual([true, true]);
   });
 
+  it("when the page draws two frames a second and nothing of the start moves, then the limit is the same by the clock", () => {
+    const cover = new BootCover();
+    cover.follow(() => 0.4);
+    const seconds = (count: number): void => {
+      for (let f = 0; f < 2 * count; f++) {
+        now += 500;
+        for (const frame of frames.splice(0)) frame(now);
+      }
+    };
+    seconds(STALL_LIMIT_S - 2);
+    expect(cover.isStalled, "before it").toBe(false);
+    seconds(3);
+    expect(cover.isStalled, "past it").toBe(true);
+  });
+
   /** The page has started; a scene is picked in play. Its load ends when the row says so. */
   const picked = (cover: BootCover) => {
     let open = (): void => {};

@@ -15,8 +15,10 @@ const CREEP = 0.012;
 const CREEP_MOST = 0.08;
 /** Never full before all is done; and full from here on once it is. */
 const NEARLY = 0.985;
-/** A frame that took longer (s) counts as this long: the page stood still in it. */
+/** A frame that took longer (s) moves the bar by this much: the page stood still in it. */
 const FRAME_MOST = 0.1;
+/** Toward the stall it counts for more, or a dead start at two frames a second would keep him five times the limit; a minute in another tab is one frame. */
+const STALL_FRAME_MOST = 0.5;
 /** A line stays this long (ms), and up to this much longer. */
 const LINE_MS = 1500;
 const LINE_MORE_MS = 1000;
@@ -35,7 +37,7 @@ export class BootBar {
 
   step(dt: number, share: number): void {
     const passed = Math.min(dt, FRAME_MOST);
-    this.stalled = share === this.last ? this.stalled + passed : 0;
+    this.stalled = share === this.last ? this.stalled + Math.min(dt, STALL_FRAME_MOST) : 0;
     this.last = share;
     this.done = Math.max(this.done, share);
     const isDone = this.done >= 1;
