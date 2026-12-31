@@ -309,7 +309,7 @@ export class CrashEngine extends EngineGarage {
   /** Resolves when `warmPrograms` is done (a failure is logged): the loop simulates and draws only after it, so play never links a program. */
   readonly ready: Promise<void>;
   /** A client draws host snapshots instead of simulating. */
-  readonly net = new NetPlay({
+  readonly net: NetPlay = new NetPlay({
     cars: () => this.live(),
     // The host's field size. Race and derby own their field (they seat peers at their next start), and a
     // client takes the host's cars without the sandbox reset.
@@ -484,7 +484,7 @@ export class CrashEngine extends EngineGarage {
     sounds: () => this.audioEffects,
   });
   /** What the other players hold, throw and put down. */
-  private readonly remoteHands = new RemoteHands({
+  private readonly remoteHands: RemoteHands = new RemoteHands({
     pose: (car, id, out) => {
       this.openWorld.playerDoings?.facesInto(car, _holder);
       _holder.use = this.openWorld.playerArms?.poses.use[car] ?? 0;
@@ -1619,9 +1619,9 @@ export class CrashEngine extends EngineGarage {
     return this.showOpenWorld && this.net.client ? this.openWorld.roomWeather() : this.courseWeatherNow();
   }
 
-  /** The weather over a course or the derby: his own pick, or as a guest his host's. */
+  /** The weather over a course or the derby: his own pick, a campaign round's own before it, or as a guest his host's. */
   private courseWeatherNow(): WeatherChoice {
-    return this.net.client ? this.hostWeather : this.weather;
+    return this.net.client ? this.hostWeather : (this.race.roundWeather ?? this.weather);
   }
 
   /** What the rain falls on: a course's ground and roofs, or (null) the derby's arena. */

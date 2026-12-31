@@ -7,7 +7,9 @@ import { brakeCueAt } from "../ai/brake-cue.ts";
 import { projectPath, type TrackPath } from "../world/track.ts";
 import { carClass, classStats, tyreGrip } from "../vehicle/vehicle-classes.ts";
 import { RACE_MODE, type RaceHud, type RaceHudRow, type RaceView } from "../match/types.ts";
+import { withCourseWeather } from "../match/campaign.ts";
 import { podiumPlaces, type PodiumPlace } from "../match/podium.ts";
+import type { WeatherChoice } from "../world/openworld/weather.ts";
 import type { CarDamage } from "./car-damage.ts";
 import { RaceWatch } from "./engine-race-watch.ts";
 import { OPENWORLD_ID } from "../world/openworld/openworld-course.ts";
@@ -214,6 +216,19 @@ export abstract class RaceHudLayer extends RaceWatch {
       this.next();
     }
     if (this.menu === "standings") this.next();
+  }
+
+  /** The weather the course in play has of its own in the campaign that runs; null with none. */
+  get roundWeather(): WeatherChoice | null {
+    return (this.campaign && this.track && this.options.campaignWeather[this.track.id]) ?? null;
+  }
+
+  /** A weather picked while a campaign round with one of its own runs is that round's (`auto`: the campaign's again); false where no such round runs. */
+  pickRoundWeather(choice: WeatherChoice): boolean {
+    if (this.roundWeather === null || this.track === null) return false;
+    this.options = { ...this.options, campaignWeather: withCourseWeather(this.options.campaignWeather, this.track.id, choice) };
+    this.syncRules();
+    return true;
   }
 
   /** A campaign is running or just over (its standings still up). */

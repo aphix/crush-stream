@@ -233,7 +233,8 @@ setup menu shows a change at once on the course behind it.
 ## Weather (`engine/engine-course-weather.ts`)
 
 The setup's **Weather** (the one `weather` setting the open world has, [`OPEN_WORLD.md`](OPEN_WORLD.md) "The weather"; `weather=` in the link) holds clear, rain, storm, fog, sleet, ice or snow over a course
-and the derby; `auto`, with no clock to go by, is clear. Clear, nothing of it is built, drawn or read, and a race runs to the bit as if there were none (`course-weather.test.ts`).
+and the derby; `auto`, with no clock to go by, is clear. The same row (`WeatherRow`) stands in the Race setup menu (for a campaign it is every course's), Survival's, a room's Host form and lobby (not for the open world), and on the results
+cards beside Retry and Next course; a guest's cards have none, the weather is his host's. Clear, nothing of it is built, drawn or read, and a race runs to the bit as if there were none (`course-weather.test.ts`).
 
 - **Grip.** Only what is frozen changes the driving: `Ground.setFrost` caps every surface at 0.35 under snow, 0.25 under ice. A tunnel's floor stays dry (`TrackGround.roofOver`, `Surface.roofed`), to the wheels and
   to the eye (its ribbons and markings are meshes of their own that take no wet or snow). Rain and storm are for the eye and the ear, as in the city.
@@ -285,6 +286,9 @@ round) or unticks it, **Select all** / **Unselect all** is one toggle, and tap o
 tapped is the campaign). **Start campaign** is disabled with nothing ticked, and the `campaign` command ignores an empty list.
 The `options` command drops unknown and repeated ids and keeps the rest in order. The pick survives a campaign and other option
 changes; picking a single-race course (`trackId`) never touches it, and the reverse.
+A ticked course has a small weather mark under its card's text (`WeatherMark`; `RaceOptions.campaignWeather`, share key `campw`: `campw=rally.snow,oval.rain`): a press steps through clear, rain, storm, fog,
+sleet, ice, snow and back to "Campaign's weather", muted, where the course has the campaign's. The standings card has the mark of the next round's course beside Next round, and a room's course list has them too. A weather picked in the
+settings while a round with a mark runs changes that round's mark, not the campaign's weather (`RaceHudLayer.pickRoundWeather`).
 Every setup control sends only the keys it owns (a course card `{ trackId }`, or `{ campaign }` in Campaign; `src/game/hud/setup-patch.ts`),
 never the HUD snapshot's whole options: the snapshot can be a publish old, and a full copy would write an older value back over a change just made.
 

@@ -64,6 +64,8 @@ export const TIME_OF_DAY = { day: "daytime", sunset: "sunset", night: "nighttime
 export const TIMES_OF_DAY = Object.values(TIME_OF_DAY);
 export type TimeOfDay = (typeof TIME_OF_DAY)[keyof typeof TIME_OF_DAY];
 
+export type CourseWeathers = Readonly<Record<string, WeatherChoice>>;
+
 export type RaceOptions = {
   trackId: string;
   /** 1 to `MAX_LAPS`; until the player picks a count, `courseLaps` of the course. */
@@ -86,6 +88,8 @@ export type RaceOptions = {
   timeOfDay: TimeOfDay;
   /** The campaign's courses, raced in this order (the menu's tap order). Course ids; empty is "not startable yet". */
   campaign: readonly string[];
+  /** The courses with a weather of their own in a campaign, by course id; a course not named has the campaign's. */
+  campaignWeather: CourseWeathers;
   /** The setup menu's Mode row: the course cards pick one course ("single") or the campaign's list ("campaign"). Kept here, not in the menu, so it outlives the menu's mount; the Start button runs the matching command. */
   mode: RaceMode;
 };
@@ -102,7 +106,7 @@ export function courseLaps(trackId: string): number {
 }
 
 /** The campaign defaults to every course in `TRACK_ID` order, which is `CAMPAIGN`'s (pinned by test: `tracks/index.ts` is not imported here, it carries the course JSON). */
-export const DEFAULT_RACE_OPTIONS: RaceOptions = { trackId: TRACK_ID.oval, laps: DEFAULT_LAPS, noReset: false, aiCount: 7, aggression: 0.35, aiDifficulty: AI_DEFAULT, spectate: false, police: false, timeOfDay: TIME_OF_DAY.day, campaign: Object.values(TRACK_ID), mode: RACE_MODE.single };
+export const DEFAULT_RACE_OPTIONS: RaceOptions = { trackId: TRACK_ID.oval, laps: DEFAULT_LAPS, noReset: false, aiCount: 7, aggression: 0.35, aiDifficulty: AI_DEFAULT, spectate: false, police: false, timeOfDay: TIME_OF_DAY.day, campaign: Object.values(TRACK_ID), campaignWeather: {}, mode: RACE_MODE.single };
 
 /** Per-step input to the rules for one car (same order as the entrants). */
 export type CarPose = {
