@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bearingOf, COMPASS_SPAN, compassShare, distanceText, isCompassShown, isMinimapShown, minimapSpot, offAhead } from "./city-view.ts";
+import { bearingOf, COMPASS_SPAN, compassPoint, compassShare, distanceText, isCompassShown, isMinimapShown, minimapSpot, offAhead } from "./city-view.ts";
 
 const QUARTER = Math.PI / 2;
 
@@ -23,6 +23,16 @@ describe("given the compass over a player who looks north", () => {
     expect(compassShare(behind), "not picked").toBeGreaterThan(1);
     expect(compassShare(offAhead(bearingOf(-20, 100), 0), true), "picked, to the left: near the left end").toBeLessThan(0.15);
   });
+});
+
+describe("given the way a player faces on the map's legend", () => {
+  const testCases = [
+    { it: "when he faces north, then it reads N", dx: 0, dz: -1, expected: "N" },
+    { it: "when he faces a little west of north, then it still reads N", dx: -0.2, dz: -1, expected: "N" },
+    { it: "when he faces south-east, then it reads SE", dx: 1, dz: 1, expected: "SE" },
+    { it: "when he faces west, then it reads W", dx: -1, dz: 0, expected: "W" },
+  ];
+  for (const testCase of testCases) it(testCase.it, () => expect(compassPoint(bearingOf(testCase.dx, testCase.dz))).toBe(testCase.expected));
 });
 
 describe("given a distance on the compass", () => {

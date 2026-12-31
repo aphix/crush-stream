@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { CityCompass } from "@/components/city-compass";
+import { CityFullMap } from "@/components/city-map";
 import { CityMinimap } from "@/components/city-minimap";
 import type { HudProps } from "@/components/hud";
 import { useCoarsePointer } from "@/components/use-coarse-pointer";
@@ -28,7 +29,7 @@ export function CityCorner({ state, engine, children }: CityProps & { children: 
   );
 }
 
-/** What leads the player round the open world: the compass, and on a touch screen the minimap under its buttons. */
+/** What leads the player round the open world: the compass, on a touch screen the minimap under its buttons, and the full map while it is up. */
 export function CityOverlay({ state, engine }: CityProps) {
   const touch = useCoarsePointer();
   const phone = usePhone();
@@ -38,6 +39,7 @@ export function CityOverlay({ state, engine }: CityProps) {
     <div className="pointer-events-none fixed inset-0 z-10">
       {isCompassShown(state.compass, touch && phone, city.selected !== null) ? <CityCompass city={city} engine={engine} friends={state.compassFriends} className={touch && phone ? BELOW_BUTTONS : "hud-top"} /> : null}
       {touch && isMinimapShown(state.minimap, phone) ? <CityMinimap city={city} engine={engine} className={cn("absolute hud-right", BELOW_BUTTONS)} /> : null}
+      {city.open ? <CityFullMap city={city} engine={engine} /> : null}
     </div>
   );
 }

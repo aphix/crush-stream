@@ -14,7 +14,7 @@ import type { InteriorKind } from "../world/openworld/walk-graph.ts";
 import { fmtClock12 } from "./race-clock.ts";
 
 /** What a marker is of, in the legend's order. `live`: it goes on now and is over some time, so the minimap points to it from its edge. */
-const MARKER_KINDS = {
+export const MARKER_KINDS = {
   iceCream: { label: "Ice cream truck", live: true },
   blackout: { label: "Blackout", live: true },
   golf: { label: "Roof golf", live: false },

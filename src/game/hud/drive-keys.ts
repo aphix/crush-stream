@@ -61,8 +61,8 @@ export function driveKeys(pad: boolean, boostable: boolean): string {
   return parts.join(" · ");
 }
 
-/** The open world's way to the camera that watches others, in the key line of the wheel and of the walk. */
-export const WATCH_OTHERS = { pad: "D-pad ↑ watch others", keyboard: "T watch others" } as const;
+/** The open world's way to the camera that watches others, and to the map, in the key line of the wheel and of the walk. */
+export const WATCH_OTHERS = { pad: "D-pad ↑ watch others, held: map", keyboard: "T watch others · M map" } as const;
 
 /** The key line while that camera is off watching. */
 export function watchKeys(pad: PadFamily | null): string {

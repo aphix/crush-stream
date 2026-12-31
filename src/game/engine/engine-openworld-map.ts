@@ -30,6 +30,8 @@ export class CityMap {
   private markers: { of: CityState; read: CityMarkers } | null = null;
   private players: readonly CityPlayer[] = [];
   private selected: string | null = null;
+  /** The full map is up. */
+  isOpen = false;
   private sinceRead = READ_SECONDS;
   private readonly numbers = new Float32Array(CITY_VIEW_FLOATS);
   private readonly spot: PlayerSpot = { x: 0, z: 0, heading: 0 };
@@ -44,6 +46,7 @@ export class CityMap {
     if (crowd === null) {
       this.markers = null;
       this.selected = null;
+      this.isOpen = false;
       this.sinceRead = READ_SECONDS;
       this.numbers.fill(0);
       return;
@@ -58,7 +61,24 @@ export class CityMap {
   }
 
   hud(): CityHud | null {
-    return this.markers === null ? null : { markers: this.markers.read.list, players: this.players, selected: this.selected };
+    return this.markers === null ? null : { markers: this.markers.read.list, players: this.players, selected: this.selected, open: this.isOpen };
+  }
+
+  /** The full map up or away; false where there is no city to show. */
+  show(up: boolean): boolean {
+    if (this.markers === null) return false;
+    this.isOpen = up;
+    return true;
+  }
+
+  /** The next place to the east of the one picked (`by` 1) or to the west of it (-1), round the town: a pad's way to pick. */
+  step(by: 1 | -1): void {
+    if (this.markers === null) return;
+    const list = [...this.markers.read.list].sort((a, b) => a.x - b.x || a.z - b.z);
+    if (list.length === 0) return;
+    const at = list.findIndex(({ id }) => id === this.selected);
+    const next = at < 0 ? (by > 0 ? 0 : list.length - 1) : (at + by + list.length) % list.length;
+    this.selected = list[next]!.id;
   }
 
   /** The marker the player wants to be led to; null for none, and for the one it already is. */

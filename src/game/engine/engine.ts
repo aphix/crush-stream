@@ -400,7 +400,7 @@ export class CrashEngine extends EngineGarage {
   /** The bins and boxes players carry. */
   private readonly loads: OpenWorldLoads;
   private readonly radioCaption = new RadioCaption();
-  private readonly cityMap: CityMap;
+  protected readonly cityMap: CityMap;
   /** Who sits where in the open world: the seat table and the functions that get a player in and out of a car (`MSG.seats`). */
   private readonly desk: OpenWorldSeats;
   /** The seated players as drawn (`SeatedDrivers`). */

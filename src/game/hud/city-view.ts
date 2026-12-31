@@ -6,8 +6,8 @@ import type { SpeedUnit } from "./speed-units.ts";
 /** A player in the city by his seat in the room (`actor`), which gives him his color. */
 export type CityPlayer = { actor: number; name: string };
 
-/** The open world as the compass, the maps and the senses show it: what does not move every frame. `players`: this machine's own first. */
-export type CityHud = { markers: readonly CityMarker[]; players: readonly CityPlayer[]; selected: string | null };
+/** The open world as the compass, the maps and the senses show it: what does not move every frame. `players`: this machine's own first. `open`: the full map is up. */
+export type CityHud = { markers: readonly CityMarker[]; players: readonly CityPlayer[]; selected: string | null; open: boolean };
 
 /** Colors for the eight seats of a room, told apart on the map's dark ground: a car's own paint may be black, or another's too. */
 export const PLAYER_COLORS = ["#f2f1ec", "#4cb8ff", "#ff7a45", "#6fe39a", "#e86fd8", "#f2c14e", "#b69cff", "#5fe0d8"] as const;
@@ -22,6 +22,13 @@ export const viewRow = (actor: number): number => CITY_VIEW.players + actor * CI
 /** The bearing of whoever or whatever faces along (dx, dz): north is -z, east +x. */
 export function bearingOf(dx: number, dz: number): number {
   return Math.atan2(dx, -dz);
+}
+
+const POINTS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"] as const;
+
+/** `bearing` in words' letters, to the nearest of eight. */
+export function compassPoint(bearing: number): (typeof POINTS)[number] {
+  return POINTS[(Math.round((bearing * POINTS.length) / (2 * Math.PI)) + POINTS.length) % POINTS.length]!;
 }
 
 /** The compass shows this many degrees across, as the player's own eyes take in: what is beside him is on it, what is behind him is not. */

@@ -31,7 +31,7 @@ function Kept({ marker, picked, keep }: { marker: CityMarker; picked: boolean; k
   );
 }
 
-/** The streets round the player, north up, moving under his arrow. Places stand on it, faint while shut; what he picked, what goes on now and his friends stay on its edge while they are farther off. */
+/** The streets round the player, north up, moving under his arrow. Places stand on it, faint while shut; what he picked, what goes on now and his friends stay on its edge while they are farther off. A click brings up the full map. */
 export function CityMinimap({ city, engine, className }: { city: CityHud; engine: HudProps["engine"]; className?: string }) {
   const sheet = useRef<HTMLDivElement>(null);
   const items = useRef(new Map<string, HTMLElement>());
@@ -58,7 +58,14 @@ export function CityMinimap({ city, engine, className }: { city: CityHud; engine
     }
   });
   return (
-    <div role="img" aria-label="Map of the streets around you" className={cn("w-[clamp(12.5rem,12.5vw,20rem)] overflow-hidden rounded-lg bg-surface/85 shadow-[var(--shadow-border)]", className)} style={{ aspectRatio: MINIMAP.aspect }}>
+    <button
+      type="button"
+      aria-label="Map of the streets around you; opens the map of the city"
+      className={cn("pointer-events-auto w-[clamp(12.5rem,12.5vw,20rem)] overflow-hidden rounded-lg bg-surface/85 shadow-[var(--shadow-border)]", className)}
+      style={{ aspectRatio: MINIMAP.aspect }}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => engine.current?.showMap(true)}
+    >
       <div className="relative size-full text-[length:clamp(11px,0.3vw+7px,15px)]">
         <div ref={sheet} className="absolute left-1/2 top-1/2 origin-top-left opacity-90 will-change-transform" style={{ width: `${(width / MINIMAP.across) * 100}%`, aspectRatio: width / depth }}>
           <CityDrawing />
@@ -79,6 +86,6 @@ export function CityMinimap({ city, engine, className }: { city: CityHud; engine
           </span>
         ))}
       </div>
-    </div>
+    </button>
   );
 }

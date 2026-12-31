@@ -18,6 +18,7 @@ import { PistonBank } from "../present/engine-pistons.ts";
 import { DoorRig, type RamShot } from "../scenes/door-rig.ts";
 import { DoorRam } from "../present/engine-doors.ts";
 import type { CityHud } from "../hud/city-view.ts";
+import type { CityMap } from "./engine-openworld-map.ts";
 import { INITIAL_HUD, type ChaseHud, type CityLook, type CrashHudState, type FootHud, type LookAtHud } from "../hud/hud-store.ts";
 import type { WeatherChoice } from "../world/openworld/weather.ts";
 import { beginImpact, FUDGE_GAP, fudgeStrength, holdForThrow, pairEta, phaseClock, struck } from "../match/phase.ts";
@@ -139,6 +140,8 @@ const FLEET_PAINT: CarPaint[] = [
 export abstract class EngineCore {
   /** Defined by `CrashEngine` (its host callbacks reach every layer). */
   protected abstract readonly net: NetPlay;
+  /** What leads the player round the open world. */
+  protected abstract readonly cityMap: CityMap;
   /** What this device is (`deviceClass`): how fine a spray bitmap it draws. */
   protected abstract readonly deviceClass: DeviceClass;
   protected abstract emitHud(): void;

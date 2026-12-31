@@ -102,7 +102,7 @@ const SCENE_KEYS: [string, string][] = [
   ["B", "Wall"],
   ["K", "Balls"],
   [".", "Ramps"],
-  ["M", "Slow-mo"],
+  ["M", "Slow-mo (in the open world the map; slow-mo is its button in the Playback section)"],
   ["O", "Orbit"],
   ["U", "Audio"],
   ["Y", "Shape / lattice"],
@@ -124,6 +124,7 @@ const CAMERA_KEYS: [string, string][] = [
   ["Open world · Num + / Num −", "Skip the light to the next or the previous game hour, at once (this machine's light only: the crowd keeps its own hour)"],
   ["Open world · in a car, on foot", "E, F or Y get out · E or F (X or Y on the pad) get in · Space or RB jump, vault, climb (sprinting takes you over by itself) · left-stick click walk slowly · scroll or hold Tab or LB: weapons · tap Tab or LB: arm / put away · right button or LT aim · left click or RT fire · E or X on the pad: what you face: a car's door, else use, sit, talk · G or B let go, set down, put away · V or Back view"],
   ["Open world · a cable out, on foot or driving", "Hold Q or D-pad → reel it in · X or D-pad ← cut it"],
+  ["Open world · M, or D-pad ↑ held", "The map: click a place (D-pad ← / →) to be led there, M, Esc or B to close it"],
   ["Open world · T or D-pad ↑", "Watch what goes on in town, and back to you (V too, or just walk on); Q / E or LB / RB: the previous or next person, foot cop or driver; drag or mouse look turns the view round them; it cuts on again 30 s after the last pick or turn"],
   ["Showcase · 1 to 9 · 0", "Throw a cone, crate, tire stack, hay bale, muscle car bumper, monster truck wheel, car wheel, man or woman at the point under the cursor (the number pad too); 0 clears everything thrown"],
 ];
