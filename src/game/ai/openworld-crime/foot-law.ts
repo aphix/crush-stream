@@ -102,7 +102,7 @@ export class FootLaw {
     this.signals = senses.signals;
     this.crossings = new CrossingWatch(map.graph);
     this.otherCopsSee = senses.otherCopsSee;
-    this.players = Array.from({ length: PLAYER_ACTORS }, (_, actor) => new PlayerLaw(this, this.crossings, senses.signals, playerBustSeconds, actor));
+    this.players = Array.from({ length: PLAYER_ACTORS }, (_, actor) => new PlayerLaw(this, playerBustSeconds, actor));
     this.arrests = new Arrests(this.walkers, this.cops, this.table, map.graph, stationOf(map), {
       raise: (caseIndex, slot) => this.raiseArrest(caseIndex, slot),
       cars: () => hooks.rides(),
@@ -215,11 +215,6 @@ export class FootLaw {
   /** The engine's calls for player `actor`'s arrest when he is this machine's own player; null for any other. */
   engineOf(actor: number): FootArrestPorts | null {
     return actor === this.ports.self() ? this.ports.footArrest : null;
-  }
-
-  /** Whether small offences of player `actor` are let pass (`LawPorts.graced`). */
-  graced(actor: number): boolean {
-    return this.ports.graced?.(actor) === true;
   }
 
   /** The host sets player `actor`'s car on the road near where the law set him down, when he is not this machine's own (whose engine places its own car); nothing on a peer. */
@@ -369,7 +364,6 @@ export class FootLaw {
     }
     if (this.signals !== null) this.watchCrossings(this.signals);
     this.keepHomeCars();
-    for (let actor = 0; actor < PLAYER_ACTORS; actor++) this.players[actor]!.poll(this.seconds);
     for (let caseIndex = 0; caseIndex < table.phase.length; caseIndex++) {
       if (table.phase[caseIndex] !== CASE_PHASE.free) this.callCops(caseIndex);
     }
