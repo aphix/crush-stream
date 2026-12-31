@@ -962,6 +962,15 @@ export abstract class RaceField {
     for (let k = 0; k < this.colliders.length; k++) if (this.colliders[k]!.index === index) this.solids.standPrism(this.walls.length + k, stands);
   }
 
+  /** Whether one of the block party's tables stands within `reach` m of (x, z): brought, and on its legs. */
+  hasPartyTable(x: number, z: number, reach: number): boolean {
+    for (let i = 0; i < this.placed.length; i++) {
+      const prop = this.placed[i]!;
+      if (prop.prefab === PREFAB.partyTable && this.knocked[i] === 0 && hypot2(prop.x - x, prop.z - z) <= reach) return true;
+    }
+    return false;
+  }
+
   /** Whether car contact has knocked placed prop `i` off its spot. */
   propKnocked(i: number): boolean {
     return this.knocked[i] === 1;

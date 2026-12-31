@@ -1,6 +1,5 @@
 import * as THREE from "three";
-import { describe, expect, it, vi } from "vitest";
-import { tickAt } from "../ai/civilians/civilian-clock.ts";
+import { describe, expect, it } from "vitest";
 import { newCrowd } from "../ai/civilians/civilian-crowd.test-util.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
@@ -55,17 +54,19 @@ describe("given a counter that sells food or drink to the city's people", () => 
     for (const [room, thing] of [["coffee", HELD.cup], ["bar", HELD.glass], ["store", HELD.sandwich], ["market", HELD.groceries], ["pizza", HELD.slice], ["club", HELD.bottle], ["parlor", HELD.tumbler], ["cards", HELD.tumbler]] as const) expect(sold[room], `over the counter of a ${room}`).toBe(thing);
   });
 
-  it("when the block party's tables stand in the street, then he takes something else off them every step along, and with no party on there is nothing", () => {
+  it("when the block party's tables stand in the street, then he takes something else off them every step along, and where no table stands there is nothing", () => {
     const map = buildOpenWorldMap(layOutLots());
     const city = newCrowd(map, 60, 1);
     const coffee = new OnFootCoffee();
-    const people = { city, isClosed: () => false, streetCounter: () => null } as never;
+    let from = Infinity;
+    const people = { city, isClosed: () => false, streetCounter: () => null, hasPartyFood: (_: number, z: number) => z >= from } as never;
     const rows = map.places.at(-1)!.handouts!;
-    const now = tickAt(city.crowdSeconds);
-    const week = vi.spyOn(city.state.parties, "ofWeek").mockReturnValue(null);
     const at = (z: number, facing = rows[2]!): number => coffee.look(people, new THREE.Vector3(rows[0]!, CHEST, z), facing);
-    expect(at(3.8), "no party").toBe(Infinity);
-    week.mockReturnValue({ from: now - 10, until: now + 1000 });
+    expect(at(3.8), "no table").toBe(Infinity);
+    from = 3.8;
+    expect(at(3), "before the one that is down").toBe(Infinity);
+    expect(at(4.6), "before the one that stands").toBeLessThan(0.01);
+    from = 0;
     const had: number[] = [];
     for (let z = 2.35; z <= 5.4; z += 0.4) {
       expect(at(z), `at z ${z.toFixed(2)}: how far he is from their edge's line (m)`).toBeLessThan(0.01);
