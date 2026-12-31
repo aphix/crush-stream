@@ -15,6 +15,7 @@ import { hubsUnderBody, loadPoints } from "../vehicle/car-air-points.ts";
 import { cageLift, centreInto, centreY } from "../vehicle/car-cage-rig.ts";
 import type { CageFields } from "../vehicle/car-cage.ts";
 import { rigidPress } from "../vehicle/paint-scrapes.ts";
+import { carClass, CLASSES } from "../vehicle/vehicle-classes.ts";
 
 /** What a scene does with a car's prop contacts (`propContact`): the race records and draws them, the Lab reads them back. */
 export type PropHits = {
@@ -46,7 +47,7 @@ const _hit = new Float64Array(FF_SIZE);
  * plane of the wall piece whose hold face it was last held on (`braked`, the face's unit normal and its offset): the pieces of one
  * wall hold a car once.
  */
-const _span = { low: 0, high: 0, fall: 0, wreck: false, cx: 0, cz: 0, hw: 0, hl: 0, mx: 0, mz: 0, atX: 0, atZ: 0, reach: 0, ahead: 0, braked: false, nx: 0, nz: 0, off: 0 };
+const _span = { low: 0, high: 0, fall: 0, wreck: false, cx: 0, cz: 0, hw: 0, hl: 0, mx: 0, mz: 0, atX: 0, atZ: 0, reach: 0, ahead: 0, braked: false, nx: 0, nz: 0, off: 0, bentPost: -1 };
 
 /** Two wall faces are one wall's: normals within 5° (cos), planes within this many metres of each other. */
 const SAME_WALL_COS = 0.996;
@@ -175,6 +176,7 @@ function measure(car: DeformableCar): void {
   _span.reach = hypot2(Math.max(-plan[0]!, plan[1]!), Math.max(-plan[2]!, plan[3]!));
   _span.ahead = aheadOf(car);
   _span.braked = false;
+  _span.bentPost = -1;
   _span.fall = v.y;
   _span.wreck = car.deform.massActive;
 }
@@ -370,7 +372,7 @@ function solidContact(car: DeformableCar, i: number, s: Surface, k: number, knoc
   if (role !== WALL) {
     const posts = role === PROP ? s.posts : null;
     const post = posts === null ? -1 : posts.slotOf(id);
-    const gain = post < 0 ? 0 : posts!.blowGain(post, _span.low, _span.high, pos.y, car.deform.totalMass);
+    const gain = post < 0 ? 0 : posts!.blowGain(post, _span.low, _span.high, pos.y, CLASSES[carClass(car)].mass);
     const box = solidFace(_face, _hit[FF_FNX]!, _hit[FF_FNZ]!, _hit[FF_FX]!, _hit[FF_FZ]!, _hit[FF_FX]!, _hit[FF_FZ]!, _hit[FF_FW]!, _hit[FF_FD]!);
     box.hardness = hardness;
     box.openEnds = true;
@@ -448,16 +450,28 @@ function tyreIn(car: DeformableCar, P: Float64Array, o: number, dt: number): boo
   return false;
 }
 
-/** The tyre `tyreIn` found meets post `slot`: it breaks by the posts' own law, at the tyre's height, and costs the car what a post costs (no body to crumple); a slower tyre climbs it or is held by it (`readTyreSides`). */
-function tyrePost(car: DeformableCar, i: number, s: Surface, slot: number, closing: number, knocked: Uint8Array, hits: PropHits): void {
+/**
+ * The tyre `tyreIn` found meets post `slot`, closing at `before` m/s as the slice began and at `after` now: it breaks by the posts' own law, at the tyre's height, and costs the car what a post costs
+ * (no body to crumple). A slower tyre climbs it or is held by it (`readTyreSides`), and what that took of its speed bends the post as a bumper's hit does, once a slice, however many pieces the post has.
+ */
+function tyrePost(car: DeformableCar, i: number, s: Surface, slot: number, before: number, after: number, knocked: Uint8Array, hits: PropHits): void {
   const posts = s.posts!;
   const r = car.frame.rig.tyre.r * car.wheels[0]!.scale.x;
-  const { totalMass } = car.deform;
-  if (!posts.breaksAt(slot, closing * posts.blowGain(slot, _hub.y - r, _hub.y + r, car.group.position.y, totalMass))) return;
-  const cost = posts.costOf(slot, closing);
-  impulseCar(car, _n.x, 0, _n.z, cost * totalMass);
-  hits.wall(posts.prop[slot]!, i, cost, _c.x, _c.z, _n.x, _n.z);
-  breakPost(car, i, s, slot, knocked, hits, closing);
+  const gain = posts.blowGain(slot, _hub.y - r, _hub.y + r, car.group.position.y, CLASSES[carClass(car)].mass);
+  if (posts.breaksAt(slot, before * gain)) {
+    const cost = Math.min(after, posts.costOf(slot, before));
+    impulseCar(car, _n.x, 0, _n.z, cost * car.deform.totalMass);
+    hits.wall(posts.prop[slot]!, i, cost, _c.x, _c.z, _n.x, _n.z);
+  } else {
+    if (_span.bentPost === slot) return;
+    _span.bentPost = slot;
+    if (!posts.bend(slot, before * gain, after * gain, -_n.x, -_n.z)) return;
+    if (posts.bent[slot]! < ROOT_GIVES) {
+      hits.lean?.(posts.prop[slot]!, posts.leanX[slot]!, posts.leanZ[slot]!);
+      return;
+    }
+  }
+  breakPost(car, i, s, slot, knocked, hits, before);
 }
 
 /** Car `i`'s tyres against knockable prism or post `k` of `s` its body left standing: a tyre that rolls into a knockable thing or onto it knocks it off its spot at any speed, a thing between the wheels stays. */
@@ -472,11 +486,11 @@ function tyreContact(car: DeformableCar, i: number, s: Surface, k: number, knock
   const nx = _hit[FF_NX]!;
   const nz = _hit[FF_NZ]!;
   const closing = Math.max(0, -(v.x * nx + v.z * nz));
-  if (closing <= TYRE_ROLLS && v.y > -TYRE_ROLLS) return;
+  if (post < 0 && closing <= TYRE_ROLLS && v.y > -TYRE_ROLLS) return;
   _c.set(_hit[FF_CX]!, Math.min(_hub.y, (P[o + PR_BASE]! + P[o + PR_TOP]!) / 2), _hit[FF_CZ]!);
   _n.set(nx, 0, nz);
   if (post >= 0) {
-    tyrePost(car, i, s, post, closing, knocked, hits);
+    tyrePost(car, i, s, post, Math.max(closing, closing - car.sliceTook.x * nx - car.sliceTook.z * nz), closing, knocked, hits);
     return;
   }
   knocked[id] = 1;

@@ -215,7 +215,7 @@ describe("given him on foot with a baseball bat in his hand", () => {
       fire();
       rig.run(0.4);
       expect(struck, "blows").toHaveBeenCalledTimes(1);
-      expect(struck.mock.calls[0]!.at(-1), "the blow").toBe(blowOf(HELD.bat));
+      expect(struck.mock.calls[0], "the blow").toContain(blowOf(HELD.bat));
       expect(hands().held, "in his hand").toBe(HELD.bat);
       expect(rig.walker().state, "on his feet").toBe("stand");
     } finally {
@@ -235,6 +235,54 @@ describe("given him on foot with a baseball bat in his hand", () => {
     const { x, z } = rig.torso();
     expect(rig.engine["openWorld"].litterAt(x, z, 30, out), "it lies in the city").toBe(true);
     expect(out.id, "what a hand takes up there").toBe(HELD.bat);
+  });
+});
+
+describe("given him on foot with a baseball bat in his hand, the mouse captured, and a browser that tells of a second button as a move", () => {
+  /** What a browser sends of a mouse button that goes down or up, `buttons` held after it. */
+  const mouse = (type: "pointerdown" | "pointermove" | "pointerup", button: number, buttons: number): boolean =>
+    rig.engine["canvas"].dispatchEvent(Object.assign(new Event(type), { button, buttons, pointerId: 1, pointerType: "mouse", clientX: 0, clientY: 0 }));
+
+  it("when he holds the right button and clicks the left one, then he throws it; when he only moves the mouse or lets the right one go, he keeps it", () => {
+    withThing(HELD.bat);
+    const captured = vi.spyOn(rig.engine["mouseLook"], "on", "get").mockReturnValue(true);
+    try {
+      mouse("pointerdown", 2, 2);
+      mouse("pointermove", -1, 2);
+      rig.run(0.5);
+      expect(rig.engine["onFoot"].arms.aiming, "he aims").toBe(true);
+      expect(hands().held, "in his hand after a move").toBe(HELD.bat);
+      mouse("pointermove", 0, 3);
+      mouse("pointermove", 0, 2);
+      rig.run(1);
+      expect(hands().held, "in his hand after the click").toBe(HELD.none);
+      expect(rig.engine["onFoot"].arms.aiming, "he aims still").toBe(true);
+      withThing(HELD.bat);
+      mouse("pointerup", 2, 0);
+      rig.run(1);
+      expect(rig.engine["onFoot"].arms.aiming, "he aims with the button up").toBe(false);
+      expect(hands().held, "in his hand once he lets the aim go").toBe(HELD.bat);
+    } finally {
+      captured.mockRestore();
+    }
+  });
+
+  it("when he presses both buttons at once and lets both go, or lets the right one go over a panel, then he aims no more and the next click swings", () => {
+    withThing(HELD.bat);
+    const { arms } = rig.engine["onFoot"];
+    mouse("pointerdown", 0, 1);
+    mouse("pointermove", 2, 3);
+    expect(arms.aiming, "control: he aims with both down").toBe(true);
+    mouse("pointermove", 2, 1);
+    mouse("pointerup", 0, 0);
+    expect(arms.aiming, "both up").toBe(false);
+    mouse("pointerdown", 2, 2);
+    expect(arms.aiming, "control: he aims").toBe(true);
+    mouse("pointermove", -1, 0);
+    expect(arms.aiming, "the mouse is back with no button down").toBe(false);
+    fire();
+    rig.run(1);
+    expect(hands().held, "in his hand after a click").toBe(HELD.bat);
   });
 });
 

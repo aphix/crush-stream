@@ -497,6 +497,8 @@ export abstract class CarCore {
   readonly hits = new PaintHits();
   readonly velocity = new THREE.Vector3();
   readonly angular = new THREE.Vector3();
+  /** What this slice's own step took off `velocity` (m/s): written by `stepWorld`, read by the passes after it in the same slice (a tyre held by a post). */
+  readonly sliceTook = new THREE.Vector3();
   readonly forward = new THREE.Vector3(0, 0, 1);
   readonly right = new THREE.Vector3(1, 0, 0);
   readonly fwdFlat = new THREE.Vector3(0, 0, 1);

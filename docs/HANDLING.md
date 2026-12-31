@@ -182,7 +182,7 @@ monster quickest, truck slowest off the line). Time to top is the law's.
   a wall rides on its lower tyre (`axleGround`, `AXLE_STEP` 0.1 m).
 
 **A tyre over a standing prop** (`prop-contact.ts` `tyreContact`): a tyre that rolls into or onto a knockable prop its car's body clears knocks it off its spot at
-any speed, and breaks a post at the speed a post breaks at; what stands between the wheels stays. A monster truck's tyres stand clear of its body's sides, so
+any speed, and breaks or bends a post as a bumper does (`RACE_DESIGN.md`, posts that give way); what stands between the wheels stays. A monster truck's tyres stand clear of its body's sides, so
 they also meet a pole or a wall's end that stands between their edges (`TYRE_LINE_GAP`).
 
 **Drawn suspension** (`car-suspension.ts` `Suspension`): one spring and damper per wheel moves only the drawn body (heave,

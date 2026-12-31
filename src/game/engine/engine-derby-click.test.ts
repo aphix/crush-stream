@@ -2,25 +2,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../kernel/rapier-node.test-util.ts";
 import { setGround } from "../world/ground.ts";
 import type { CrashEngine } from "./engine.ts";
-import { runSeconds, bootEngine, element, frameField as frameDerby, stubBrowser } from "./engine-headless.test-util.ts";
+import { runSeconds, bootEngine, frameField as frameDerby, pointerCanvas, stubBrowser } from "./engine-headless.test-util.ts";
 import { must } from "../kernel/must.test-util.ts";
 
 const CANVAS_W = 800;
 const CANVAS_H = 600;
 /** How long the button stays down (s): a slow click, long enough for a car at speed to leave the pointer. */
 const HOLD = 0.5;
-
-/** A canvas that carries the pointer events the engine's own `ChaseCamera` listens for. */
-function pointerCanvas(): HTMLCanvasElement & HTMLElement {
-  const bus = new EventTarget();
-  return Object.assign(element(), {
-    addEventListener: bus.addEventListener.bind(bus),
-    removeEventListener: bus.removeEventListener.bind(bus),
-    dispatchEvent: bus.dispatchEvent.bind(bus),
-    setPointerCapture() {},
-    releasePointerCapture() {},
-  });
-}
 
 describe("given the real engine in a running derby, and a canvas that carries pointer events", () => {
   // One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
