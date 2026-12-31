@@ -154,7 +154,7 @@ function besideWorth(state: CityState, place: number, seat: number, lead: number
   return best;
 }
 
-/** How many `lead` leads besides `resident`, and whether one of them has a seat or a spot at `place` already. */
+/** How many `lead` leads besides `resident`, and whether one of them sits at `place` already: who stands or dances there keeps nobody from a table. */
 const company = { others: 0, isThere: false };
 function readCompany(state: CityState, resident: number, place: number, lead: number): void {
   company.others = 0;
@@ -163,7 +163,7 @@ function readCompany(state: CityState, resident: number, place: number, lead: nu
     const row = other * RESIDENT_INT_STRIDE;
     if (other === resident || state.ints[row + RESIDENT_INT.groupLead] !== lead || state.ints[row + RESIDENT_INT.alive] === 0) continue;
     company.others++;
-    if (state.ints[row + RESIDENT_INT.place] === place && state.ints[row + RESIDENT_INT.seat] !== NO_SEAT) company.isThere = true;
+    if (state.ints[row + RESIDENT_INT.place] === place && sitsOn(state, place, other) !== NO_SEAT) company.isThere = true;
   }
 }
 

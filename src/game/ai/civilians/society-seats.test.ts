@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { DECISION_HZ, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { takeSeat } from "./civilian-plan.ts";
-import { stateDigest } from "./civilian-run.test-util.ts";
+import { stateDigest, tickOfHour } from "./civilian-run.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { applyAnswer } from "./civilian-wire.ts";
@@ -13,7 +13,8 @@ import { intAt, stageResident } from "./society.test-util.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { SEAT_STRIDE, TABLE, TABLE_STRIDE } from "../../world/openworld/walk-graph.ts";
-import { claimSeat, isOneTable, isTogether } from "./society-seats.ts";
+import { pickPlace } from "./society-outings.ts";
+import { claimFloor, claimSeat, isOneTable, isTogether, releaseSeat } from "./society-seats.ts";
 
 const SEED = 5;
 /** A game day and a half in ticks, looked at every thirty. */
@@ -141,6 +142,36 @@ describe("given the bars of the city's map and people who come into them", () =>
       const pairs: [number, number][] = strangers < 2 ? [[A, B], [A, C], [B, C]] : [[A, B], [A, C]];
       for (const [one, other] of pairs) expect(isTogether(state, THE_PIT, one, other), `${strangers} there before them: ${one} and ${other} at one table`).toBe(true);
     }
+  });
+
+  it("when three friends come off the dance floor of The Pit one after the other, then they sit down in one booth, though the others still dance", () => {
+    const state = city();
+    for (const friend of [A, B, C]) {
+      stageResident(state, friend, { place: THE_PIT, home: 0, tick: TICK, nextDecision: TICK + STAY_TICKS, purpose: PURPOSE.nightOut });
+      setOut(state, friend, THE_PIT, A);
+      expect(claimFloor(state, friend, THE_PIT), "control: she dances").toBe(true);
+    }
+    const seats = [A, B, C].map((friend) => {
+      releaseSeat(state, friend);
+      return comesIn(state, friend, THE_PIT, A);
+    });
+    for (const [one, other] of [[0, 1], [0, 2], [1, 2]] as const) expect(isOneTable(state, THE_PIT, seats[one]!, seats[other]!), `seats ${seats.join(", ")}: ${one} and ${other} at one table`).toBe(true);
+  });
+
+  it("when three look for a bar and the one they would go to has only standing room, then they go to another with a table for them; with no table anywhere they stand in the first", () => {
+    const state = city();
+    const tick = tickOfHour(state, 0, 20);
+    const choice = (): number => pickPlace(state, A, 0, 3, tick, false, () => 0.5);
+    const fill = (bar: number): void => {
+      state.seatOwner.fill(STRANGER, state.venues.seatBase[bar]!, state.venues.seatBase[bar]! + state.venues.seatCount[bar]!);
+    };
+    const first = choice();
+    expect(first, "control: a bar is open").not.toBe(NO_PLACE);
+    fill(first);
+    const other = choice();
+    expect([NO_PLACE, first], "where they go when the first is full").not.toContain(other);
+    for (const venue of state.venues.byVenue) for (const bar of venue) fill(bar);
+    expect(choice(), "where they go when all are full").toBe(first);
   });
 
   it("when two sit down while a friend of theirs is still to come and strangers look for seats, then she finds the seat they kept for her", () => {

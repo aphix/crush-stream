@@ -59,6 +59,8 @@ const EVENING_BOND = 9;
 const WORTH_FOLLOWING = 45;
 /** A place nobody can be seen in counts this many times as far. */
 const UNSEEN_DISTANCE = 2.5;
+/** A bar where a company would have to stand counts this share of one with a table for them: they would stand there all evening. */
+const STANDING_SHARE = 0.3;
 /** A night of games goes on until some time between these hours, past 24 those of the next morning. */
 const GAMES_END = [24, 27] as const;
 
@@ -129,11 +131,13 @@ export function pickPlace(state: CityState, lead: number, from: number, count: n
     for (let at = 0; at < list.length; at++) {
       const place = list[at]!;
       const metres = hypot2(placeX[place]! - placeX[from]!, placeZ[place]! - placeZ[from]!);
-      const score = (0.6 + 0.8 * draw()) / (1 + ((seatCount[place] === 0 ? UNSEEN_DISTANCE : 1) * metres) / DISTANCE_SCALE);
-      if (place === from || score <= bestScore || state.closedUntilTick[place]! > tick || isRainedShut(state, place, tick) || isDarkShut(state, place, tick)) continue;
+      const near = (0.6 + 0.8 * draw()) / (1 + ((seatCount[place] === 0 ? UNSEEN_DISTANCE : 1) * metres) / DISTANCE_SCALE);
+      if (place === from || near <= bestScore || state.closedUntilTick[place]! > tick || isRainedShut(state, place, tick) || isDarkShut(state, place, tick)) continue;
       const arrive = tick + Math.ceil((metres / paceOf(state, lead)) * DECISION_HZ);
       if (stayOnArrival(state, lead, place, arrive, ticks, true) < ticks / 2 || (meal && !servesMeals(state, place, arrive))) continue;
-      if (seatCount[place]! > 0 && !hasTableFor(state, place, count, !meal)) continue;
+      const sits = seatCount[place] === 0 || hasTableFor(state, place, count, false);
+      const score = sits ? near : STANDING_SHARE * near;
+      if (score <= bestScore || (!sits && (meal || !hasTableFor(state, place, count, true)))) continue;
       if (childPace > 0 && venue === VENUE.bar && hourOfDay(tick + Math.ceil((walkMetres(state, from, place) / childPace) * DECISION_HZ), state.startHour) >= NO_CHILDREN_HOUR) continue;
       if (homeBy < Infinity && homeAgainTick(state, from, place, home, pace, tick) > homeBy) continue;
       best = place;
