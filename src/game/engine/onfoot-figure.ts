@@ -107,6 +107,13 @@ export class ActFigure {
     this.phase = "clip";
   }
 
+  /** On the phone, facing `yaw`. */
+  phone(yaw: number): void {
+    this.toward = yaw;
+    this.pose.activity = ACTIVITY.phoneCall;
+    this.phase = "clip";
+  }
+
   /** At a counter whose top is at `top` m. */
   buy(top: number): void {
     this.pose.surfaceY = top;
@@ -165,10 +172,11 @@ export class ActFigure {
     }
   }
 
-  /** Thing `id` is in his hand, `use` through a use of it; a weapon is put by while he sits or kneels. */
+  /** Thing `id` is in his hand, `use` through a use of it; a weapon is put by while he sits or kneels, and on the phone he has that. */
   holds(id: number, use: number): void {
-    this.pose.held = isWeapon(id) ? HELD.none : id;
-    this.pose.use = use;
+    const phones = this.pose.activity === ACTIVITY.phoneCall;
+    this.pose.held = phones ? HELD.phone : isWeapon(id) ? HELD.none : id;
+    this.pose.use = phones ? 0 : use;
   }
 
   /** It is over this instant: his own body is drawn. */
@@ -193,7 +201,7 @@ export class ActFigure {
       if (pose.left <= 0) this.end();
     } else if (this.phase === "clip") {
       pose.clock += dt;
-      this.turnTo(this.toward + STROKE * detSin(2 * Math.PI * STROKE_HZ * pose.clock));
+      this.turnTo(pose.activity === ACTIVITY.phoneCall ? this.toward : this.toward + STROKE * detSin(2 * Math.PI * STROKE_HZ * pose.clock));
     } else if (this.phase === "straighten") {
       pose.left -= dt * STRAIGHTEN_RATE;
       if (pose.left <= 0) this.end();

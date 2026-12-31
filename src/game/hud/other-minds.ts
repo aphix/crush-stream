@@ -27,6 +27,7 @@ const DUTIES: Readonly<Record<keyof typeof COP_MODE, string>> = {
   roof: "after somebody over the roofs",
   inside: "in a house after somebody",
   gettingOut: "getting out of the patrol car",
+  rising: "getting up off the street",
 };
 // The cast holds: Object.keys lists exactly the table's keys.
 const DUTY_WORDS = (Object.keys(COP_MODE) as (keyof typeof COP_MODE)[]).map((mode) => DUTIES[mode]);

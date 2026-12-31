@@ -7,7 +7,7 @@ import { speechLine } from "../present/speech-lines.ts";
 import type { OpenWorldDirector } from "./engine-openworld.ts";
 
 /** The open world's people as this machine draws them, and what its player did to them. */
-export type PeopleHere = Pick<OpenWorldDirector, "city" | "personSpot" | "pet" | "feedAnimal" | "seatTaken" | "places" | "ways" | "isClosed" | "didHarm" | "wallBetween" | "gaze" | "minds">;
+export type PeopleHere = Pick<OpenWorldDirector, "city" | "personSpot" | "pet" | "feedAnimal" | "seatTaken" | "places" | "ways" | "isClosed" | "didHarm" | "wallBetween" | "gaze" | "minds" | "downed">;
 
 /** A line stays up this long (s): the longest is read in about three. Tuned by feel. */
 const SAID_S = 3.5;
@@ -65,6 +65,12 @@ export class OnFootTalk {
     this.said = { name: residentFirstName(crowd.state, resident), line };
     this.saidLeft = SAID_S;
     this.face(people, crowd, resident, x, z);
+  }
+
+  /** `name`, who is no resident, says `line`. */
+  hear(name: string, line: string): void {
+    this.said = { name, line };
+    this.saidLeft = SAID_S;
   }
 
   /** Resident `resident` turns to him at (x, z), and her look goes with him as he moves. */

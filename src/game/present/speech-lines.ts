@@ -28,7 +28,17 @@ const TROUBLE_LINES = ["I saw what you did.", "Stay away from me."] as const;
 const CUP_LINE = "Is that from the Grind?";
 /** One line in this many is about the cup in his hand. */
 const CUP_EVERY = 4;
+/** To whoever helped her up, to him if he knocked her down himself, and woken. */
+const THANKS = ["Thank you. I'm all right.", "Oof. Thanks for the hand.", "You're kind. Most people walk by."] as const;
+const NO_THANKS = ["Get your hands off me.", "You've done enough."] as const;
+const WOKEN = ["Huh? What time is it?", "Mmh. Five more minutes.", "All right, all right. I'm going."] as const;
 const GOODBYE = "I've really got to go.";
+
+/** What resident `resident` says to the player who helped her up (`trouble`: he hurt somebody lately, her most likely) or woke her. */
+export function helpedLine(resident: number, isWoken: boolean, trouble: boolean): string {
+  const lines = isWoken ? WOKEN : trouble ? NO_THANKS : THANKS;
+  return lines[resident % lines.length]!;
+}
 
 /** What decides what resident `resident` says: her mood (`MOOD`), a gun or a cup in his hand, somebody he hurt lately, and the worry or news on her mind (null: none). */
 export type SpeechFacts = { resident: number; mood: number; gun: boolean; cup: boolean; trouble: boolean; thought: string | null };

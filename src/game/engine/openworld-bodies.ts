@@ -47,6 +47,8 @@ const WAY_MOST = 24;
 const WAY_REACH = 0.5;
 /** A body down (a bump, a car's nudge the crowd did not judge a knockdown) is asked to get up after this long (s), and let go if it is not up by `RELEASE_DOWN`. */
 const GET_UP_AFTER = 1.5;
+/** With a player standing by who may give her a hand she lies this long (s) at most: her row has her here until later (`FALL_SECONDS`). Tuned by feel. */
+const WAITS_FOR_HAND = 5;
 const RELEASE_DOWN = 8;
 /** A fall the host told of (`fell`) is in her row this long (s) after it: until then her body stays where it fell, and walks on from there with her row no faster than this (m/s) until it has caught up. */
 const FALL_SECONDS = (EVENT_LEAD_TICKS + FALL_HOLD_TICKS) / DECISION_HZ;
@@ -202,6 +204,8 @@ export class OpenWorldBodies {
   private readonly recovering: Uint8Array;
   /** Set on the host: a body fell with no knock of the crowd's. Whether her row will have her at (x, z) (`EVENT_KIND.fell`); null, or false: it goes on as planned and her body runs after it. */
   fell: ((civilian: number, x: number, z: number) => boolean) | null = null;
+  /** Whether a player stands near (x, z) who may give somebody lying there a hand; null: nobody waits for one. */
+  handNear: ((x: number, z: number) => boolean) | null = null;
   /** Per body, 1 from a fall its row is told of until it is in step with it again; where that was; and the crowd second its row has it. */
   private readonly limps: Uint8Array;
   private readonly fellX: Float64Array;
@@ -479,7 +483,7 @@ export class OpenWorldBodies {
       // Its time on the ground begins once the cable has let it go: one carried for long would vanish as it was set down.
       if (kept) this.downFor[body] = Math.min(this.downFor[body]!, GET_UP_AFTER + dt);
       if (this.downFor[body]! > RELEASE_DOWN) return this.release(body);
-      if (this.downFor[body]! > GET_UP_AFTER) this.host.getUp(slot);
+      if (this.downFor[body]! > (this.handNear?.(_torso.x, _torso.z) === true ? WAITS_FOR_HAND : GET_UP_AFTER)) this.host.getUp(slot);
       return;
     }
     this.downFor[body] = 0;
@@ -812,6 +816,12 @@ export class OpenWorldBodies {
     const slot = this.slot[body]!;
     if (this.struckAt[body] === -Infinity && this.recovering[body] === 0 && this.limps[body] === 0 && !this.host.roped(slot) && this.host.standing(slot)) return false;
     return this.host.torso(slot, out);
+  }
+
+  /** Person `person`, whose body lies, is given a hand: it gets up now. */
+  helpUp(person: number): void {
+    const body = this.bodyOf[person]!;
+    if (body !== NOBODY && this.struckAt[body] === -Infinity) this.downFor[body] = Math.max(this.downFor[body]!, WAITS_FOR_HAND);
   }
 
   /** Whether person `person`'s body is on its feet; false when she has none. */

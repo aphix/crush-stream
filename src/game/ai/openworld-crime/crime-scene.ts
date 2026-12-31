@@ -202,6 +202,16 @@ export class CrimeScene {
     this.copDownDue[cop] = seconds;
   }
 
+  /** Whether foot cop `cop` lies knocked down, by this machine's own law. */
+  isCopDown(cop: number): boolean {
+    return this.law.cops.mode[cop] === COP_MODE.down;
+  }
+
+  /** A player's hand to foot cop `cop`, down at (x, z), at crowd second `seconds`. */
+  helpCop(cop: number, x: number, z: number, seconds: number): void {
+    this.law.cops.helpUp(cop, x, z, seconds);
+  }
+
   /** The host's release of `resident` from the police's hands (the hook took her, or she drove off) at crowd second `seconds`, heard (a client) or its own echoed back: applied once, when this peer's clock reaches it. */
   hearSpared(resident: number, seconds: number): void {
     if (resident < 0 || resident >= this.sparedAt.length || seconds <= this.sparedAt[resident]!) return;

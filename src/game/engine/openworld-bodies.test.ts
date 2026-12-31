@@ -392,6 +392,30 @@ describe("given a civilian a car runs down while her body stands for her", () =>
     expect(host.stopped, "let go after staying down").toContain(slot);
   });
 
+  it("when a player stands by her as she lies, then she waits for his hand up to 5 s, and gets up at once when he gives it", () => {
+    const upAfter = (isNear: boolean, hand: number): number => {
+      const { host, poses, bodies, run } = world();
+      bodies.handNear = () => isNear;
+      walker(poses, 0, 2, 0);
+      run(SETTLE_STEPS);
+      const body = host.bodies.get(bodies.slotOf(0))!;
+      body.standing = false;
+      for (let steps = 1; steps * STEP < 8; steps++) {
+        if (steps === Math.round(hand / STEP)) bodies.helpUp(0);
+        run(1);
+        if (body.standing) return steps * STEP;
+      }
+      return Infinity;
+    };
+    expect(upAfter(false, 99), "nobody near (s)").toBeLessThan(1.7);
+    const alone = upAfter(true, 99);
+    expect(alone, "he stands there and does nothing (s)").toBeGreaterThan(4.8);
+    expect(alone, "he stands there and does nothing (s)").toBeLessThan(5.3);
+    const helped = upAfter(true, 2.5);
+    expect(helped, "his hand 2.5 s on (s)").toBeGreaterThan(2.4);
+    expect(helped, "his hand 2.5 s on (s)").toBeLessThan(2.7);
+  });
+
   it("when a body is down while her spot walks on for 3 s, then she is still held, her body is not let go, and it is asked to get up", () => {
     const { host, poses, bodies, run } = world();
     walker(poses, 0, 2, 0);

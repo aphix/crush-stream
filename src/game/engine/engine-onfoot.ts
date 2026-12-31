@@ -320,6 +320,11 @@ export class OnFootDirector {
     return true;
   }
 
+  /** Another player gives him a hand as he lies; nobody gets up out of a cop's hands. */
+  helpedUp(): void {
+    if (!this.isHeld) this.host.ragdolls.walker.helpUp();
+  }
+
   /** A cop has laid hands on him, or he is loose again: what he was busy with is over. */
   held(on: boolean): void {
     if (on && this.flow.phase !== "onFoot") return;

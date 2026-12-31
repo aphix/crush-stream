@@ -324,6 +324,8 @@ export const EVENT_KINDS = {
   // Blackout: the subject is the block (`PowerTable`)
   poleDown: { about: "the pole that carries a block's power came down", remark: "the lights going out", brain: [`${EVENTS}completeEvents`] },
   poleUp: { about: "a block's pole stands again", remark: null, brain: [`${EVENTS}completeEvents`] },
+  // HelpUp: after an `ambulance` at the same second it says that a player phoned for it
+  helped: { about: "a player helped someone up off the street, woke someone who slept there, or phoned for the ambulance", remark: null, brain: ["ai/civilians/society-helped.ts#applyHelped", `${EVENTS}applyReactionEvents`] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 type NewsRow = Row & { readonly words: string; readonly fame: 1 | 2 | 3 | 4 | 5; readonly tone: "good" | "funny" | "bad" };
@@ -337,6 +339,7 @@ export const NEWS_KINDS = {
   golfPane: { about: "a golf ball off the roofs cracked a window", words: "cracked a window at {place} with a golf ball, and blames the wind", fame: 2, tone: "funny" },
   golfHit: { about: "a golf ball off the roofs hit somebody", words: "hit somebody near {place} with a golf ball, and blames the wind", fame: 3, tone: "bad" },
   cutPower: { about: "a player knocked over the pole that carries a block's power", words: "knocked out the lights near {place}", fame: 5, tone: "funny" },
+  helpedSomebody: { about: "a player helped somebody up off the street", words: "helped somebody up near {place}", fame: 2, tone: "good" },
 } as const satisfies Readonly<Record<string, NewsRow>>;
 
 /**
@@ -490,6 +493,8 @@ export const LOG_EVENTS = {
   warnedRadio: { about: "warned the radio of the police", mood: M.proud },
   laidLow: { about: "stayed off the air for a night after a warning", mood: M.worried, stress: 0.05 },
   radioFined: { about: "was fined for the pirate radio", mood: M.angry, stress: 0.2 },
+  // HelpUp
+  helpedUp: { about: "was helped up off the street by a stranger", mood: M.happy, stress: -0.05 },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
 /** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open); `meals` the hours [from, to) it cooks in, none for a place with no kitchen; `adults`: nobody under age goes in, as a guest or to work. */

@@ -84,6 +84,7 @@ import { getawayPorts } from "./engine-openworld-getaway.ts";
 import { putOut } from "./engine-openworld-put-out.ts";
 import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
 import { AmbulanceStages, newestCalled } from "./engine-openworld-ambulance.ts";
+import { DOWN, OpenWorldDowned } from "./engine-openworld-downed.ts";
 import { OpenWorldClientDoors } from "./engine-openworld-door-clips.ts";
 import { OpenWorldCarDoors } from "./engine-openworld-cars.ts";
 import { BODY_COUNT, copyLook, OpenWorldBodies, type BodyHost } from "./openworld-bodies.ts";
@@ -385,6 +386,8 @@ export type OpenWorldPorts = {
   makeGolfBalls?(): GolfBallDrawing;
   /** A civilian who turned on this browser's player on foot lands a swing: he takes the walker's knockdown, pushed along (dirX, dirZ). */
   strikeWalker(dirX: number, dirZ: number): void;
+  /** Another player gives this browser's own, who lies, a hand: he gets up. */
+  raiseWalker(): void;
   /** His punch lands where no cop or civilian took it: a knockable prop within reach and arc is knocked. */
   punchProp(x: number, feet: number, z: number, dirX: number, dirZ: number): void;
   /** A civilian's swing lands on him and does not fell him yet: a blow and a stagger, pushed along (dirX, dirZ). */
@@ -542,6 +545,8 @@ export class OpenWorldDirector {
   private players: OpenWorldPlayers | null = null;
   /** What the other players on foot do, as this machine draws it. */
   private doings: OpenWorldDoings | null = null;
+  /** Whoever lies in the city and could do with a hand or an ambulance; null with no city about. */
+  downed: OpenWorldDowned | null = null;
   /** The animal under this machine's own player's hand, -1 for none. */
   private ownPet = -1;
   private playersArt: CrowdArt | null = null;
@@ -1553,6 +1558,7 @@ export class OpenWorldDirector {
     this.art = null;
     this.players = null;
     this.doings = null;
+    this.downed = null;
     this.ownPet = -1;
     this.animals = null;
     this.life = null;
@@ -2373,7 +2379,11 @@ export class OpenWorldDirector {
       host: this.ports.bodies ?? null,
       pet: (civilian, seconds, x, z, liked) => this.stroke(civilian, seconds, x, z, liked),
       feed: (civilian, held, player) => this.feedAnimal(civilian, held, player),
+      downedAt: (who, out) => this.downed !== null && this.downed.at(who, out) !== DOWN.no,
+      helpUp: (who, player) => this.downed?.helpUp(who, player),
+      callFor: (who) => this.downed?.callFor(who),
     });
+    this.downed = this.makeDowned(crowd, this.players);
     this.playersArt = this.ports.makeArt(MAX_CARS);
     this.playersArt.dressOf = (row, out) => copyLook(this.ports.playerLook(row), out);
     const tables = [crowd.poses, this.players.poses, this.law?.copPoses ?? null, this.medics.poses];
@@ -2579,6 +2589,26 @@ export class OpenWorldDirector {
   /** One drawn frame of the residents who go in and come out. */
   fadeFrame(dt: number, doors: FadeDoors): void {
     this.art?.fadeFrame?.(dt, doors);
+  }
+
+  private makeDowned(crowd: CivilianCrowd, players: OpenWorldPlayers): OpenWorldDowned {
+    const downed = new OpenWorldDowned({
+      crowd,
+      players,
+      bodies: () => this.bodies,
+      shared: () => this.shared,
+      law: () => this.law,
+      liesUntil: () => this.downUntil,
+      roped: (slot) => this.ports.bodies?.roped(slot) === true,
+      ownCar: () => this.ports.ownCarIndex(),
+      foot: (out) => this.ports.foot(out),
+      peerName: (car) => this.ports.peerName(car),
+      harmedBy: (car) => this.harmedBy(car),
+      isClient: () => this.ports.isClient(),
+      raiseOwn: () => this.ports.raiseWalker(),
+    });
+    if (this.bodies !== null) this.bodies.handNear = (x, z) => downed.isHandNear(x, z);
+    return downed;
   }
 
   /** What draws the residents; null with no city about. */
