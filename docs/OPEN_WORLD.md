@@ -110,7 +110,7 @@ per frame on a client:
 spots, pairs the bodies by a hashed grid and relaxes the pairs `SEPARATION_PASSES` times, no body moving more than `MAX_OFFSET` (0.7 m) from the
 brain's spot; a pair closing head on or overtaking is moved sideways instead (the side they are drawn on, so it never flips as they cross or as one turns a corner), so they pass instead of standing off. It is a
 function of the brain's spots at that moment and of the last frame's drawn offsets (no allocation): a body's offset from the brain's moves at most a walk (`OFFSET_SPEED`, 1.4 m/s) from one
-frame to the next, then the pairs are relaxed again from there, so in a crowded room nobody flips to a neighbour's other side in one frame (a gap in the crowd clock over
+frame to the next, then the pairs are relaxed again from there, so in a crowded room nobody flips to a neighbour's other side in one frame; the walk has the last word, so where several push at once two may stand closer for a moment, and nobody hops (a gap in the crowd clock over
 `OFFSET_SNAP_SECONDS` takes the offsets whole). Peers stepped at the same crowd times draw the same; the brain's rows and the twin row never see it.
 `poses.x`/`z` are the drawn spots (the art, the look-at, the ragdoll throw's spawn and the cars' hits read them: a car meets the body the player sees). Hits are found on the host only and a client hears
 the knock as an event, so the host's drawn spots are the authority (the separation follows the brain's spots, the fixed bodies and its own last frame); a client's walker shifts only its own drawn spots, never a hit.

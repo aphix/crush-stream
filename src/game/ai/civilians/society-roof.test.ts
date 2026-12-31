@@ -6,6 +6,7 @@ import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { hourOfDay } from "./civilian-clock.ts";
+import { OFFSET_SPEED } from "./civilian-crowd-constants.ts";
 import { DECISION_HZ, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { placeNow } from "./civilian-leg.ts";
 import { runTicks } from "./civilian-run.test-util.ts";
@@ -23,6 +24,11 @@ const SOONEST_BACK_S = 12;
 /** The fastest (m/s) anybody goes over a roof. */
 const STROLL = 1.5;
 
+/** The drawn crowd is looked at this often a second: a jump shows the better, the shorter the step she could have walked meanwhile. */
+const LOOKS_HZ = 8;
+/** Rounding: a drawn spot is a 32-bit number (m). */
+const HAIR = 0.01;
+
 /** What a day of the drawn crowd shows of its roofs: how often somebody is drawn up there, sitting or standing; who went between the street's level and a roof, or to another spot of it, with no moment out of sight; and who was gone from her spot for less than the stairs take. */
 function watchDrawn(map: OpenWorldMap): { sitting: number; standing: number; low: string[]; jumps: string[]; blinks: string[] } {
   const crowd = newCrowd(map, RESIDENTS, PARAPET_SEED);
@@ -33,8 +39,9 @@ function watchDrawn(map: OpenWorldMap): { sitting: number; standing: number; low
   const was = Array.from({ length: poses.count }, () => ({ pace: 0, shown: false, up: false, x: 0, z: 0 }));
   const lastUp = new Float64Array(poses.count).fill(-Infinity);
   const seen = { sitting: 0, standing: 0, low: [] as string[], jumps: [] as string[], blinks: [] as string[] };
-  for (let tick = 1; tick < TICKS_PER_GAME_DAY; tick++) {
-    const seconds = tick / DECISION_HZ;
+  for (let look = 1; look < (TICKS_PER_GAME_DAY / DECISION_HZ) * LOOKS_HZ; look++) {
+    const seconds = look / LOOKS_HZ;
+    const isTick = look % (LOOKS_HZ / DECISION_HZ) === 0;
     crowd.step(seconds, [], true);
     for (let resident = 0; resident < poses.count; resident++) {
       const last = was[resident]!;
@@ -44,13 +51,13 @@ function watchDrawn(map: OpenWorldMap): { sitting: number; standing: number; low
       if (!now.shown) continue;
       const who = `resident ${resident} at ${seconds} s`;
       if (last.shown && last.up !== now.up) seen.jumps.push(who);
-      // She walks between the hatch and her spot: no farther than her drawn pace has her (and half a meter, for whoever she passes), and at no more than a walk.
+      // She walks between the hatch and her spot: no farther than her drawn pace has her and the crowd steps aside for whoever she passes, and at no more than a walk.
       const pace = Math.max(last.pace, now.pace);
-      if (last.shown && last.up && now.up && (pace > STROLL || hypot2(last.x - now.x, last.z - now.z) > 0.5 + pace / DECISION_HZ)) seen.jumps.push(`${who}, over the roof`);
+      if (last.shown && last.up && now.up && (pace > STROLL || hypot2(last.x - now.x, last.z - now.z) > (OFFSET_SPEED + pace) / LOOKS_HZ + HAIR)) seen.jumps.push(`${who}, over the roof`);
       readActivity(state, resident, seconds, reading);
       if (reading.placed && reading.feetY > line && !now.up) seen.low.push(who);
       if (!now.up) continue;
-      seen[poses.activity[resident] === ACTIVITY.idle ? "standing" : "sitting"]++;
+      if (isTick) seen[poses.activity[resident] === ACTIVITY.idle ? "standing" : "sitting"]++;
       if (!last.shown && seconds - lastUp[resident]! < SOONEST_BACK_S) seen.blinks.push(who);
       lastUp[resident] = seconds;
     }
