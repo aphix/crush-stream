@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 /** The spokes' distance (px) from the wheel's middle. */
 const RADIUS_PX = 92;
 
-/** The weapon wheel while LB or Tab is held: one spoke a weapon, the first at twelve o'clock and clockwise, the picked one lit. Nothing while it is shut. */
+/** The weapon wheel while LB is held: one spoke a weapon, the first at twelve o'clock and clockwise, the picked one lit. Nothing while it is shut. */
 export function WeaponWheel({ wheel }: { wheel: { pick: number; spokes: readonly string[] } | null }) {
   if (wheel === null) return null;
   return (

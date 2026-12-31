@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import * as THREE from "three";
+import { SERVICE_COUNT } from "../ai/civilians/litter-table.ts";
 import type { CarStyleId } from "../vehicle/car-variants.ts";
 import { DeformableCar } from "../vehicle/car.ts";
 import { INTERIOR_MESH, SMALL_PART_SEAT, UNDERBODY_SEAT } from "../vehicle/constants.ts";
@@ -115,7 +116,6 @@ describe("given a car and the farthest rung (small parts beyond 35 m, only the b
 });
 
 describe("given a pickup that is the bus and then each other city vehicle", () => {
-  const SERVICES = ["bus", "truck", "sweeper", "tow", "ambulance"];
   // mutation: sed -i 's/ || o.name === "panel" || o.name.startsWith(SERVICE_BODY)) return;/ || o.name === "panel") return;/' src/game/present/car-detail.ts
   // mutation: sed -i 's/ || o.name === LIGHT_BAR || o.name.startsWith(SERVICE_BODY) || / || o.name === LIGHT_BAR || /' src/game/present/car-detail.ts
   for (const at of [40, 100]) {
@@ -123,16 +123,21 @@ describe("given a pickup that is the bus and then each other city vehicle", () =
       const { camera, detail, car } = stage();
       const shells = new ServiceShells();
       const probe = car(at, "pickup");
-      for (const [service, name] of SERVICES.entries()) {
-        shells.update([probe], Int32Array.from([0, 1, 2, 3], (n) => (n === service ? 0 : -1)), 0, name === "ambulance" ? 0 : -1);
+      const names = new Set<string>();
+      // The services' by their numbers, then the garage's tow truck, then the ambulance.
+      for (let service = 0; service <= SERVICE_COUNT + 1; service++) {
+        shells.update([probe], Int32Array.from({ length: SERVICE_COUNT + 1 }, (_, n) => (n === service ? 0 : -1)), 0, service > SERVICE_COUNT ? 0 : -1);
         const body = (): string => drawn(probe, camera).filter((mesh) => mesh.name.startsWith("service-")).map((mesh) => mesh.name).join(", ");
         const near = body();
-        expect(near, "the control: panels and trim").toContain(`service-${name}, service-${name}-trim`);
+        const name = near.split(", ")[0]!;
+        names.add(name);
+        expect(near, `the control: panels and trim of body ${service}`).toContain(`${name}, ${name}-trim`);
         detail.update([probe], camera, null, null);
         expect(detail.isMid(probe) && detail.isFar(probe) === at > 75, "the control: the car is cut").toBe(true);
         expect(body(), name).toBe(near);
         detail.update([probe], camera, probe, null);
       }
+      expect(names.size, "the control: a body of its own each").toBe(SERVICE_COUNT + 2);
     });
   }
 });

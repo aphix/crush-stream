@@ -21,7 +21,7 @@ const FREEZING = 0.55;
 /** Whoever leaves home is dressed for this many game hours. */
 const OUTING_HOURS = 48;
 /** A late guest joins every this many seconds. */
-const JOINS_EVERY = 400;
+const JOINS_EVERY = 200;
 /** Of those a late guest sees, the share out for so long that their log no longer tells when they set out: other clothes on his machine until they are next out of sight. */
 const FORGOTTEN = 0.005;
 

@@ -1,24 +1,28 @@
+import { hypot2 } from "../../kernel/physics-core.js";
 import { ADULT_AGE } from "./civilian-ages.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
 import {
   BLOCK_COUNT,
   DAYS_PER_WEEK,
+  DECISION_HZ,
   FRIDAY,
   HOURS_PER_GAME_DAY,
   MINUTES_PER_GAME_DAY,
   MINUTES_PER_GAME_HOUR,
   NO_PLACE,
   PURPOSE,
+  RESIDENT_FLOAT,
+  RESIDENT_FLOAT_STRIDE,
   RESIDENT_INT,
   RESIDENT_INT_STRIDE,
   TICKS_PER_GAME_HOUR,
   TICKS_PER_GAME_MINUTE,
 } from "./civilian-constants.ts";
-import { learnsOf, roleOf, STAGE, tells } from "./civilian-roles.ts";
+import { holderOf, learnsOf, roleOf, STAGE, tells } from "./civilian-roles.ts";
 import { ageOf, isNamed, type CityState } from "./civilian-state.ts";
-import { type AppointmentSlot, BLOCK_OF_DAY_PLACE, blockOfDay, newAppointmentSlot, type ResolvedAppointment, weekdayOf } from "./civilian-story.ts";
+import { type AppointmentSlot, BLOCK_OF_DAY_PLACE, blockOfDay, newAppointmentSlot, OWN_HOME_PLACE, type ResolvedAppointment, weekdayOf } from "./civilian-story.ts";
 import { isRadioDark } from "./feed-signs.ts";
-import { rainsAt } from "./society-rain.ts";
+import { isRainedOff } from "./society-rain.ts";
 
 /** Whether `place` is within its hours from `fromTick` to `toTick`, ends included (both hours read). */
 function openThrough(state: CityState, place: number, fromTick: number, toTick: number): boolean {
@@ -56,10 +60,17 @@ export function nextAppointment(state: CityState, resident: number, afterTick: n
 const soon = newAppointmentSlot();
 /** Nobody goes along with others whose story has an appointment within this: an evening out takes six game hours and more, the walks with it. */
 const STORY_CLEAR_TICKS = 8 * TICKS_PER_GAME_HOUR;
+/** Whoever lives far from where it is told needs so many times the straight line more: home once and there once, by streets half as long again. */
+const STORY_WAYS = 3;
 
 /** Whether a story `resident` has or learns has an appointment too soon after `tick` for her to go along with anybody. */
 export function isStorySoon(state: CityState, resident: number, tick: number): boolean {
-  return nextAppointment(state, resident, tick, soon) && soon.arriveTick < tick + STORY_CLEAR_TICKS;
+  if (!nextAppointment(state, resident, tick, soon)) return false;
+  const { placeX, placeZ } = state.index;
+  const home = state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.home]!;
+  const metres = home === NO_PLACE ? 0 : hypot2(placeX[soon.place]! - placeX[home]!, placeZ[soon.place]! - placeZ[home]!);
+  const ways = (STORY_WAYS * metres * DECISION_HZ) / state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!;
+  return soon.arriveTick < tick + STORY_CLEAR_TICKS + ways;
 }
 
 /** A pupil has lessons of the school's in these hours of a weekday: a story waits for the weekend. */
@@ -72,12 +83,18 @@ const EVE_HOUR = 20;
 /** Whether `resident` has no part in story `role`'s appointment at `minuteOfDay` of game day `day`, which begins at `tick`. */
 function isLeftOut(state: CityState, resident: number, role: number, { purpose, weekday, minuteOfDay }: ResolvedAppointment, day: number, tick: number): boolean {
   if (purpose === PURPOSE.midnightShow && isRadioDark(state, tick)) return true;
-  if (purpose === PURPOSE.roofGolf && rainsAt(state, tick)) return true;
+  if (isRainedOff(state, purpose, tick)) return true;
   const hour = minuteOfDay / MINUTES_PER_GAME_HOUR;
   if (!isNamed(state, resident) && weekdayOf(state, day) <= FRIDAY && hour >= SCHOOL_HOURS[0] && hour < SCHOOL_HOURS[1] && ageOf(state, resident, day) < ADULT_AGE) return true;
   if (learnsOf(state, resident) !== role) return !tells(state, resident, role);
   // Every other day, until it is hers alone or nearly hers.
   return weekday === -1 && state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.stage] === STAGE.learning && (day + (hour >= EVE_HOUR ? 1 : 0) + resident) % 2 === 0;
+}
+
+/** The home a story told at its holder's own is told at: whoever learns it comes there, too. */
+function homeOfStory(state: CityState, resident: number, role: number): number {
+  const holder = roleOf(state, resident) === role ? resident : holderOf(state, role);
+  return state.ints[(holder === NO_PLACE ? resident : holder) * RESIDENT_INT_STRIDE + RESIDENT_INT.home]!;
 }
 
 function nextOfStory(state: CityState, resident: number, role: number, afterTick: number, slot: AppointmentSlot): boolean {
@@ -93,7 +110,12 @@ function nextOfStory(state: CityState, resident: number, role: number, afterTick
       const arriveTick = (day * MINUTES_PER_GAME_DAY + appointment.minuteOfDay) * TICKS_PER_GAME_MINUTE - state.startHour * TICKS_PER_GAME_HOUR;
       const dwellTicks = appointment.dwellMinutes * TICKS_PER_GAME_MINUTE;
       if (arriveTick <= keptTick || arriveTick + LATE_SHARE * dwellTicks <= afterTick || isLeftOut(state, resident, role, appointment, day, arriveTick)) continue;
-      const place = appointment.place === BLOCK_OF_DAY_PLACE ? placeOnBlockOfDay(state, day, at, arriveTick, dwellTicks) : appointment.place;
+      const place =
+        appointment.place === BLOCK_OF_DAY_PLACE
+          ? placeOnBlockOfDay(state, day, at, arriveTick, dwellTicks)
+          : appointment.place === OWN_HOME_PLACE
+            ? homeOfStory(state, resident, role)
+            : appointment.place;
       if (place === NO_PLACE) continue;
       slot.purpose = appointment.purpose;
       slot.place = place;

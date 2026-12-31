@@ -1,7 +1,7 @@
-import { detAtan2, hypot2 } from "../../kernel/physics-core.js";
+import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { OPEN_AIR } from "../../world/openworld/open-air.ts";
 import { isTee, PLAYERS_TEE, RANGE_HOST } from "../../world/openworld/roof-range.ts";
-import { AISLE_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, STAND_COLUMNS, STAND_SPOTS } from "../../world/openworld/walk-graph.ts";
+import { AISLE_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, STAND_COLUMNS, STAND_SPOTS, TABLE, TABLE_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
@@ -11,9 +11,12 @@ import { TRAIT, traitOf } from "./civilian-traits.ts";
 /** Odd multiplier that scatters resident numbers over the counter's lanes. */
 const LANE_HASH = 2654435761;
 
-/** Seats this near (m) each other are one table's; a group's other seats are at most `NEXT_TABLE` from the first. */
-const TABLE_REACH = 2.2;
+/** Two whose seats are this near each other (m) with no table before them, stools at a counter or a sofa's, sit side by side. */
+const BESIDE = 1.2;
+/** Whoever of a company finds no seat at its table takes a chair at most this far (m) from one of them. */
 const NEXT_TABLE = 3.5;
+/** Somebody is behind a seat when she is this much (cosine) off to the back of whoever sits on it: she would talk over her shoulder. */
+const BEHIND = -0.3;
 
 /** `resident` holds `seat` of the owner table of `place` from now on. */
 function hold(state: CityState, resident: number, place: number, seat: number): void {
@@ -28,14 +31,8 @@ function isFreeInRoom(state: CityState, place: number, seat: number): boolean {
   return counter === undefined || seats![seat * SEAT_STRIDE + 3]! <= counter[3]!;
 }
 
-/** How many seats of `place`'s room nobody holds; `freeStands`: how many of its standing spots. */
-export function freeSeats(state: CityState, place: number): number {
-  let free = 0;
-  for (let seat = 0; seat < state.venues.seatCount[place]!; seat++) if (isFreeInRoom(state, place, seat)) free++;
-  return free;
-}
-
-export function freeStands(state: CityState, place: number): number {
+/** How many of `place`'s standing spots nobody holds. */
+function freeStands(state: CityState, place: number): number {
   const { seatBase, seatCount, standCount } = state.venues;
   let free = 0;
   for (let stand = 0; stand < standCount[place]!; stand++) if (state.seatOwner[seatBase[place]! + seatCount[place]! + stand] === NO_PLACE) free++;
@@ -43,23 +40,142 @@ export function freeStands(state: CityState, place: number): number {
 }
 
 /** Metres between two seats of `place`. */
-function seatGap(state: CityState, place: number, one: number, two: number): number {
+export function seatGap(state: CityState, place: number, one: number, two: number): number {
   const seats = state.map.places[place]!.seats!;
   return hypot2(seats[one * SEAT_STRIDE]! - seats[two * SEAT_STRIDE]!, seats[one * SEAT_STRIDE + 1]! - seats[two * SEAT_STRIDE + 1]!);
 }
 
-/** A seat at `place` for `resident`, out with the group `lead` leads: he takes the one with the most free seats round it, the others the free one nearest his. False: none that near. */
-export function claimTable(state: CityState, resident: number, place: number, lead: number): boolean {
+/** The table before `seat` of `place` (`TABLE.id`), 0 for none of its own. */
+function tableBefore(state: CityState, place: number, seat: number): number {
+  return state.map.places[place]!.tables?.[seat * TABLE_STRIDE + TABLE.id] ?? 0;
+}
+
+/** Whether `two` is behind whoever sits on `one`. */
+function isBehind(seats: Float32Array, one: number, two: number): boolean {
+  const yaw = seats[one * SEAT_STRIDE + 2]!;
+  const x = seats[two * SEAT_STRIDE]! - seats[one * SEAT_STRIDE]!;
+  const z = seats[two * SEAT_STRIDE + 1]! - seats[one * SEAT_STRIDE + 1]!;
+  return x * detSin(yaw) + z * detCos(yaw) < BEHIND * hypot2(x, z);
+}
+
+/** Whether two seats of `place` are at most `reach` m apart and neither has its back to the other. */
+function isNear(state: CityState, place: number, one: number, two: number, reach: number): boolean {
+  const seats = state.map.places[place]!.seats!;
+  return seatGap(state, place, one, two) <= reach && !isBehind(seats, one, two) && !isBehind(seats, two, one);
+}
+
+/** Whether two seats of `place` are at one table, or, with none before them, side by side. */
+export function isOneTable(state: CityState, place: number, one: number, two: number): boolean {
+  const table = tableBefore(state, place, one);
+  return table === tableBefore(state, place, two) && (table !== 0 || isNear(state, place, one, two, BESIDE));
+}
+
+/** The seat of `place`'s room `resident` sits on, `NO_SEAT` when she stands. */
+function sitsOn(state: CityState, place: number, resident: number): number {
+  const seat = state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.seat]!;
+  return seat < state.venues.seatCount[place]! ? seat : NO_SEAT;
+}
+
+/** Whether `one` and `other`, who are out together at `place`, can talk there: they sit at one table, both stand, or are in the open. */
+export function isTogether(state: CityState, place: number, one: number, other: number): boolean {
+  if (state.map.places[place]!.openAir !== undefined) return true;
+  const hers = sitsOn(state, place, one);
+  const his = sitsOn(state, place, other);
+  return hers === NO_SEAT || his === NO_SEAT ? hers === his : isOneTable(state, place, hers, his);
+}
+
+/** The tables of a place at which somebody keeps the free seats for those of her company who are still to come (`readKept`). */
+const kept = new Set<number>();
+
+/** Into `kept` the tables of `place` where that is so, but for the company `lead` leads. */
+function readKept(state: CityState, place: number, lead: number): void {
+  kept.clear();
   const { seatBase, seatCount } = state.venues;
-  const his = state.ints[lead * RESIDENT_INT_STRIDE + RESIDENT_INT.seat]!;
-  const seated = lead !== resident && his !== NO_SEAT && his < seatCount[place]! && state.seatOwner[seatBase[place]! + his] === lead;
+  for (let resident = 0; resident < state.capacity; resident++) {
+    const row = resident * RESIDENT_INT_STRIDE;
+    const hers = state.ints[row + RESIDENT_INT.groupLead]!;
+    if (hers === NO_PLACE || hers === lead || state.ints[row + RESIDENT_INT.alive] === 0 || state.ints[row + RESIDENT_INT.groupPlace] !== place || state.ints[row + RESIDENT_INT.place] === place) continue;
+    for (let seat = 0; seat < seatCount[place]!; seat++) {
+      const owner = state.seatOwner[seatBase[place]! + seat]!;
+      const table = tableBefore(state, place, seat);
+      if (table !== 0 && owner !== NO_PLACE && state.ints[owner * RESIDENT_INT_STRIDE + RESIDENT_INT.groupLead] === hers) kept.add(table);
+    }
+  }
+}
+
+/** Whether a company may sit down on `seat` of `place`: free, and nobody keeps it. */
+function isFreeForThem(state: CityState, place: number, seat: number): boolean {
+  return isFreeInRoom(state, place, seat) && !kept.has(tableBefore(state, place, seat));
+}
+
+/** Whether somebody sits at the table before `seat` of `place`. */
+function isShared(state: CityState, place: number, seat: number): boolean {
+  const table = tableBefore(state, place, seat);
+  if (table === 0) return false;
+  for (let other = 0; other < state.venues.seatCount[place]!; other++) if (tableBefore(state, place, other) === table && state.seatOwner[state.venues.seatBase[place]! + other] !== NO_PLACE) return true;
+  return false;
+}
+
+/** How well `seat` of `place` suits the first of a company with `others` to come: a table to themselves with room for all of them, then seats side by side at a counter, a table with strangers, a table and the chairs next to it. 0: there is no room for them all. */
+function firstWorth(state: CityState, place: number, seat: number, others: number): number {
+  let atTable = 0;
+  let near = 0;
+  for (let other = 0; other < state.venues.seatCount[place]!; other++) {
+    if (other === seat || !isFreeForThem(state, place, other)) continue;
+    if (isOneTable(state, place, seat, other)) atTable++;
+    else if (isNear(state, place, seat, other, NEXT_TABLE)) near++;
+  }
+  if (atTable + near < others) return 0;
+  // Of two that suit alike the smaller, so that the big ones are there for bigger companies.
+  if (atTable < others) return 1 + atTable / (atTable + near + 1);
+  const small = 1 / (atTable + 1);
+  if (tableBefore(state, place, seat) === 0) return 3 + small;
+  return (isShared(state, place, seat) ? 2 : 4) + small;
+}
+
+/** Whether `count` who are out together find room together at `place`: seats, or, when they would `stand`, spots for all of them. */
+export function hasTableFor(state: CityState, place: number, count: number, stand: boolean): boolean {
+  if (stand && freeStands(state, place) >= count) return true;
+  readKept(state, place, NO_PLACE);
+  for (let seat = 0; seat < state.venues.seatCount[place]!; seat++) if (isFreeForThem(state, place, seat) && firstWorth(state, place, seat, count - 1) > 0) return true;
+  return false;
+}
+
+/** How well `seat` of `place` suits somebody whose company, led by `lead`, is there: at the table of one of them, else a chair next to one, the nearer the better. 0: not near them. */
+function besideWorth(state: CityState, place: number, seat: number, lead: number): number {
+  let best = 0;
+  for (let other = 0; other < state.venues.seatCount[place]!; other++) {
+    const owner = state.seatOwner[state.venues.seatBase[place]! + other]!;
+    if (owner === NO_PLACE || state.ints[owner * RESIDENT_INT_STRIDE + RESIDENT_INT.groupLead] !== lead) continue;
+    const closeness = 1 / (1 + seatGap(state, place, seat, other));
+    if (isOneTable(state, place, seat, other)) best = Math.max(best, 1 + closeness);
+    else if (isNear(state, place, seat, other, NEXT_TABLE)) best = Math.max(best, closeness);
+  }
+  return best;
+}
+
+/** How many `lead` leads besides `resident`, and whether one of them sits at `place` already: who stands or dances there keeps nobody from a table. */
+const company = { others: 0, isThere: false };
+function readCompany(state: CityState, resident: number, place: number, lead: number): void {
+  company.others = 0;
+  company.isThere = false;
+  for (let other = 0; other < state.capacity; other++) {
+    const row = other * RESIDENT_INT_STRIDE;
+    if (other === resident || state.ints[row + RESIDENT_INT.groupLead] !== lead || state.ints[row + RESIDENT_INT.alive] === 0) continue;
+    company.others++;
+    if (state.ints[row + RESIDENT_INT.place] === place && sitsOn(state, place, other) !== NO_SEAT) company.isThere = true;
+  }
+}
+
+/** A seat at `place` for `resident`, out with those `lead` leads: the first of them there chooses for all, the others sit down with whoever is there. False when there is none: they stand together. */
+export function claimTable(state: CityState, resident: number, place: number, lead: number): boolean {
+  readCompany(state, resident, place, lead);
+  readKept(state, place, lead);
   let best = NO_SEAT;
-  let bestWorth = seated ? -NEXT_TABLE : -1;
-  for (let seat = 0; seat < seatCount[place]!; seat++) {
-    if (!isFreeInRoom(state, place, seat)) continue;
-    let worth = 0;
-    if (seated) worth = -seatGap(state, place, seat, his);
-    else for (let other = 0; other < seatCount[place]!; other++) if (other !== seat && isFreeInRoom(state, place, other) && seatGap(state, place, seat, other) <= TABLE_REACH) worth++;
+  let bestWorth = 0;
+  for (let seat = 0; seat < state.venues.seatCount[place]!; seat++) {
+    if (!isFreeForThem(state, place, seat)) continue;
+    const worth = company.isThere ? besideWorth(state, place, seat, lead) : firstWorth(state, place, seat, company.others);
     if (worth <= bestWorth) continue;
     bestWorth = worth;
     best = seat;
@@ -80,7 +196,7 @@ export function claimFloor(state: CityState, resident: number, place: number): b
   return false;
 }
 
-/** Gives the resident the first free stoop seat (or indoor seat) at `place` from a drawn start; false when none is free. One holder per seat. An indoor seat higher than the counter's top is in a flat over the shop, not its room: never a customer's. */
+/** Gives the resident the first free stoop seat (or indoor seat) at `place` from a drawn start; false when none is free. One holder per seat. Nobody sits down at a table with strangers while there is another seat, nor on one kept for somebody while there is any. An indoor seat higher than the counter's top is in a flat over the shop, not its room: never a customer's. */
 export function claimSeat(state: CityState, resident: number, place: number, stoop: boolean): boolean {
   const { seatBase, seatCount, stoopCount } = state.venues;
   const { seats, counter } = state.map.places[place]!;
@@ -90,14 +206,27 @@ export function claimSeat(state: CityState, resident: number, place: number, sto
   if (count <= 0) return false;
   const row = resident * RESIDENT_INT_STRIDE;
   const start = Math.floor(residentDraws(state.seed, resident, STREAM.seat, state.ints[row + RESIDENT_INT.decisionCount]!)() * count);
+  readKept(state, place, NO_PLACE);
+  let shared = NO_SEAT;
+  let keptSeat = NO_SEAT;
   for (let step = 0; step < count; step++) {
     const seat = first + ((start + step) % count);
-    const slot = seatBase[place]! + seat;
-    if (state.seatOwner[slot] !== NO_PLACE || seats![seat * SEAT_STRIDE + 3]! > highest) continue;
+    if (state.seatOwner[seatBase[place]! + seat] !== NO_PLACE || seats![seat * SEAT_STRIDE + 3]! > highest) continue;
+    if (kept.has(tableBefore(state, place, seat))) {
+      keptSeat = seat;
+      continue;
+    }
+    if (isShared(state, place, seat)) {
+      shared = seat;
+      continue;
+    }
     hold(state, resident, place, seat);
     return true;
   }
-  return false;
+  const last = shared === NO_SEAT ? keptSeat : shared;
+  if (last === NO_SEAT) return false;
+  hold(state, resident, place, last);
+  return true;
 }
 
 /** Whether those who go to `place` have a spot of it each or do not go: one in the open (`Place.openAir`) or on a roof. */

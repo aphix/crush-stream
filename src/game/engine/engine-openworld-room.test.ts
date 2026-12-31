@@ -372,7 +372,8 @@ describe("given a host and a guest in a room of the open world, each with the en
     }
     r.step(AFTERMATH_FRAMES);
     expect(firstMismatch(r.host.thrown.map((strike) => strike.guard), [resident]), "the host's ragdolls").toBeUndefined();
-    expect(firstMismatch(Array.from(r.guest.director.eventLog()).slice(0, 2), [EVENT_KIND.knock, resident]), "the guest's log").toBeUndefined();
+    // Two people elsewhere may have bumped into each other before.
+    expect(firstMismatch(knocked(r.guest.director.eventLog()), [resident]), "the knocks in the guest's log").toBeUndefined();
     const society = r.guest.director["crowd"]!.state;
     expect(society.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! & FLAG.hurt, "hurt on the guest").toBe(FLAG.hurt);
     expect(historyLines(society, resident)[0], "their log line on the guest").toContain("knocked down");

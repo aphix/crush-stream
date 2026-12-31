@@ -19,6 +19,7 @@ import {
   NO_INDEX,
   NO_PLACE,
   PARK_TICKS,
+  PURPOSE,
   RESIDENT_FLOAT,
   RESIDENT_FLOAT_STRIDE,
   RESIDENT_INT,
@@ -75,7 +76,12 @@ const SOBER_ENOUGH = 0.25;
 
 /** Whether `resident` may take a wheel at `tick`: of age, near enough sober, no arm in plaster, and with a home (whoever has none is not a household with the others at the shelter, to share a car). */
 export function mayDrive(state: CityState, resident: number, tick: number): boolean {
-  return tick >= intAt(state, resident, RESIDENT_INT.plasterUntilTick) && ageOf(state, resident, dayOf(tick, state.startHour)) >= ADULT_AGE && drunkOf(state, resident, tick) < SOBER_ENOUGH && !isHomeless(state, resident);
+  return tick >= intAt(state, resident, RESIDENT_INT.plasterUntilTick) && drivesAnyway(state, resident, tick);
+}
+
+/** The same for somebody no arm in plaster keeps from the wheel. */
+function drivesAnyway(state: CityState, resident: number, tick: number): boolean {
+  return ageOf(state, resident, dayOf(tick, state.startHour)) >= ADULT_AGE && drunkOf(state, resident, tick) < SOBER_ENOUGH && !isHomeless(state, resident);
 }
 
 /** A car with a rear bench has this many seats: no small child rides in front. */
@@ -138,6 +144,9 @@ export function handyCar(state: CityState, resident: number, current: number, ti
   return NO_PLACE;
 }
 
+/** He takes the car however near he goes (`PURPOSE.driveOut`), but not when it stands farther off than this (m). */
+const OWN_CAR_BY = 60;
+
 /**
  * The owner of the car `resident` takes from `current` to `destination`, `metres` away, for `purpose` at `tick` with `seats` people in it, or none (`handyCar`). Only for the purposes that drive, by someone who may, and
  * only long trips: shorter ones when two or more go, and to bring a car of theirs home that was left about. The car stands no farther off than half the way, and one to be brought home no farther than home is: beyond that
@@ -145,6 +154,9 @@ export function handyCar(state: CityState, resident: number, current: number, ti
  */
 export function chooseCar(state: CityState, resident: number, current: number, destination: number, purpose: number, metres: number, tick: number, seats = 1): number {
   if (DRIVE_BY_PURPOSE[purpose] !== 1) return NO_PLACE;
+  // An arm in plaster keeps him neither from driving off nor from bringing the car back to its spot.
+  if (purpose === PURPOSE.guardSpot && destination === intAt(state, resident, RESIDENT_INT.home) && carStandsAt(state, resident, tick) !== destination && carIsHandy(state, resident, current, tick) && drivesAnyway(state, resident, tick)) return resident;
+  if (purpose === PURPOSE.driveOut) return drivesAnyway(state, resident, tick) && (intAt(state, resident, RESIDENT_INT.flags) & FLAG.hasCar) !== 0 && carIsHandy(state, resident, current, tick, OWN_CAR_BY) ? resident : NO_PLACE;
   if (metres >= (seats > 1 ? SHARED_DRIVE_METRES : DRIVE_MIN_METRES)) return mayDrive(state, resident, tick) ? handyCar(state, resident, current, tick, seats, Math.min(CAR_WALK_METRES, metres / 2)) : NO_PLACE;
   const home = intAt(state, resident, RESIDENT_INT.home);
   if (destination !== home || (intAt(state, resident, RESIDENT_INT.flags) & FLAG.hasCar) === 0 || seatsOf(resident) < seats || carStandsAt(state, resident, tick) === home) return NO_PLACE;
@@ -158,6 +170,14 @@ export function chooseCar(state: CityState, resident: number, current: number, d
 export function planCarPath(state: CityState, resident: number, owner: number, current: number, stand: number, destination: number, fearWeight: number): boolean {
   const { doorNode } = state.index;
   return planRide(state, resident, doorNode[current]!, nodeByCar(state, owner, stand), nodeByCar(state, owner, destination), doorNode[destination]!, fearWeight);
+}
+
+/** Nearer than this (m, on foot) there is hardly a street to drive between two doors: the car's two spaces are beside each other. */
+const LEAST_DRIVE_METRES = 100;
+
+/** Whether from `from` to `to` is far enough to drive at all (`PURPOSE.driveOut` is however near). */
+export function isADrive(state: CityState, from: number, to: number): boolean {
+  return walkMetres(state, from, to) >= LEAST_DRIVE_METRES;
 }
 
 /** The node beside the car of `owner` where it stands for `place`. */

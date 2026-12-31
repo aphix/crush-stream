@@ -307,6 +307,15 @@ function takesSpot(purpose: number): boolean {
   return !isOutdoorPurpose(purpose) || STAYS_ON_SPOT.has(purpose);
 }
 
+/** A seat or a standing spot in `place` for a guest, with company led by `lead` or without (NO_PLACE). Out together they sit at one table or stand together, but for a meal, which is eaten sitting. */
+function findsSpot(state: CityState, resident: number, place: number, lead: number, purpose: number, hasStands: boolean): boolean {
+  const sits = isSeatedVenue(state.venues.venueOf[place]!);
+  if (lead === NO_PLACE) return (sits && claimSeat(state, resident, place, false)) || (hasStands && claimStand(state, resident, place, false));
+  if (sits && claimTable(state, resident, place, lead)) return true;
+  if (purpose !== PURPOSE.mealOut && hasStands && claimStand(state, resident, place, false)) return true;
+  return (sits && claimSeat(state, resident, place, false)) || (hasStands && claimStand(state, resident, place, false));
+}
+
 /** A customer takes a free seat at a coffee shop, bar or diner for a dwell worth sitting through, else a standing spot of their own at a counter; staff take a clerk's spot; someone sitting out takes a stoop seat; someone standing at a door in the street takes nothing. */
 export function takeSeat(state: CityState, resident: number, place: number, purpose: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
@@ -324,17 +333,19 @@ export function takeSeat(state: CityState, resident: number, place: number, purp
   if (isOutdoorPurpose(purpose)) return;
   const dwellMinutes = (state.ints[base + RESIDENT_INT.nextDecisionTick]! - state.ints[base + RESIDENT_INT.arriveTick]!) / TICKS_PER_GAME_MINUTE;
   if (state.ints[base + RESIDENT_INT.species] !== SPECIES.person) return;
-  if (state.ints[base + RESIDENT_INT.work] === place) {
+  const lead = state.ints[base + RESIDENT_INT.groupLead]!;
+  // Out with others where she works she is a guest like them.
+  const isGuest = lead !== NO_PLACE && (purpose === PURPOSE.nightOut || purpose === PURPOSE.mealOut);
+  if (state.ints[base + RESIDENT_INT.work] === place && !isGuest) {
     if (state.venues.clerkCount[place]! > 0) claimStand(state, resident, place, true, firstClerkSpot(state, resident, place));
     return;
   }
   if (dwellMinutes < SEAT_MIN_DWELL_MINUTES) return;
   const venue = state.venues.venueOf[place]!;
-  const lead = state.ints[base + RESIDENT_INT.groupLead]!;
   const hasStands = isCounterVenue(venue) && state.venues.standCount[place]! > 0;
-  const isSeated = isSeatedVenue(venue) && ((lead !== NO_PLACE && claimTable(state, resident, place, lead)) || claimSeat(state, resident, place, false));
-  const hasSpot = isSeated || (hasStands && claimStand(state, resident, place, false));
-  if (!hasSpot && !hasStands) return;
+  const hasSpot = findsSpot(state, resident, place, lead, purpose, hasStands);
+  // Whoever drove out for the morning stays on in a full shop, too: it is his car that has to be gone.
+  if (!hasSpot && (!hasStands || purpose === PURPOSE.driveOut)) return;
   // She is there long enough to buy once she has walked in; with every seat and spot taken no longer, never in the room unseen.
   const walkIn = state.ints[base + RESIDENT_INT.pathCount]! > 0 ? walkInTicks(state, resident, place) : 0;
   const least = state.ints[base + RESIDENT_INT.arriveTick]! + walkIn + BUY_TICKS;
@@ -689,10 +700,15 @@ function tellsAny(state: CityState, resident: number): boolean {
   return (role !== NO_PLACE && tells(state, resident, role)) || (learns !== NO_PLACE && tells(state, resident, learns));
 }
 
+/** So long before he drives off for the morning somebody stays by his car. */
+const BEFORE_DRIVE_TICKS = 6 * TICKS_PER_GAME_HOUR;
+
 /** Whether going from `current` to `place` now and staying `stay` ticks would bring `resident`, who has a story beside a life of her own, too late to its next appointment. The ways are only looked up when they could be. */
 function missesStory(state: CityState, resident: number, tick: number, current: number, place: number, stay: number): boolean {
   if (place === current || place === NO_PLACE || isNamed(state, resident) || isKeptFromStory(state, resident, tick) || walkToStory(state, resident, current, tick) < 0) return false;
-  const { place: mast, arriveTick } = state.appointment;
+  const { place: mast, arriveTick, purpose } = state.appointment;
+  // Whoever drives off to it goes nowhere on foot before: he would be there without the car.
+  if (purpose === PURPOSE.driveOut && arriveTick - tick < BEFORE_DRIVE_TICKS && place !== carStandsAt(state, resident, tick)) return true;
   if (place === mast || tick + stay + ticksOver(state, resident, tick, WAY_AT_MOST * (distanceBetween(state, current, place) + distanceBetween(state, place, mast))) <= arriveTick) return false;
   const there = tick + leaveTicks(state, resident, tick, current, place);
   const onward = walkTicks(state, resident, place, mast, there);

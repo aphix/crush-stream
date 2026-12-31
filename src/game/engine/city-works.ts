@@ -17,7 +17,7 @@ import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
 import { writePoseRows } from "./openworld-shared.ts";
 
 /** Where a broken thing belongs, where it lies, and whether it is off its foot (else it only leans). */
-type BrokenThing = { x: number; z: number; lieX: number; lieZ: number; isDown: boolean };
+export type BrokenThing = { x: number; z: number; lieX: number; lieZ: number; isDown: boolean };
 
 /** The course's things as the crew handles them (`RaceField`), by their number in the course. */
 export type RepairPorts = {
@@ -31,9 +31,15 @@ export type RepairPorts = {
   isPole(index: number): boolean;
   /** In somebody's hands or on a hook. */
   isHeld(index: number): boolean;
+  /** Somebody of the city sees to it himself (`SavedSpot`): it is none of the crew's. */
+  isKept(index: number): boolean;
   canStand(index: number): boolean;
   takeAway(index: number): void;
   mend(index: number, swing: boolean): void;
+  /** The things brought only for a while, which nobody mends (`PrefabSpec.passing`). */
+  passing(): readonly number[];
+  /** One of them is taken away, whether it stands or lies. */
+  putAway(index: number): void;
   placeOf(index: number, out: BrokenThing): void;
   /** How far (m) it reaches from its middle, standing. */
   reachOf(index: number): number;
@@ -113,7 +119,7 @@ class RepairBook {
     for (let at = 0; at < count; at++) {
       const index = now[at]!;
       listedIn[index] = this.reading;
-      if (dueTick[index] !== 0) continue;
+      if (dueTick[index] !== 0 || ports.isKept(index)) continue;
       const { least, most } = ports.isPole(index) ? POLE_DUE : THING_DUE;
       dueTick[index] = ports.isTakenAway(index) ? Math.max(1, tick) : tick + least + residentPick(this.seed, index, STREAM.repair, tick, most - least);
     }

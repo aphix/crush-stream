@@ -93,11 +93,14 @@ export const PREFAB = {
   busShelter: "bus-shelter",
   busStopSign: "bus-stop-sign",
   newsBox: "news-box",
+  lawnChair: "lawn-chair",
   streetSign: "street-sign",
   bollard: "bollard",
   utilityPole: "utility-pole",
   cellarDoor: "cellar-door",
   hoopFence: "hoop-fence",
+  // Set across a street the neighbors close for a party.
+  streetBarrier: "street-barrier",
   pavilion: "pavilion",
   // The open world park's round plaza: its stone bench rings and statue, solid.
   plaza: "plaza",

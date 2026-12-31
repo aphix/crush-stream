@@ -3,7 +3,7 @@ import type { NodeMaterial } from "three/webgpu";
 import { vertexVec4 } from "../../vehicle/car-look-stack.ts";
 import { facadeGlow } from "../draw-nodes.ts";
 import { followNumber } from "../lattice-nodes.ts";
-import { BEAT_REST, DAY_SKY_GAIN, LAMP_DAY, LAMP_ROOM_DAY } from "./interior-constants.ts";
+import { BEAT_REST, DAY_SKY_GAIN, LAMP_DAY, LAMP_ROOM_DAY, NIGHT_SKY_CUT } from "./interior-constants.ts";
 import { INTERIOR_GLOW_NODE_PATCH, INTERIOR_SOLID_NODE_PATCH, ROOM_BEAT } from "./interior-art.ts";
 import { LIGHT_ATTRIBUTE } from "./interior-pack.ts";
 import { provideScreenNodes, roomScreen } from "../screens/screen-nodes.ts";
@@ -12,8 +12,6 @@ import { FIRST_SCREEN } from "./room-screens.ts";
 
 const roomBeat = followNumber(ROOM_BEAT);
 
-/** How far the sky's daylight is held back at full night. */
-const NIGHT_SKY_CUT = 0.92;
 
 /** A room's surfaces: each corner's colour times its baked lamp light (by day a share of it, by night all) plus its baked daylight (fading out at night). */
 function solidNodes(node: NodeMaterial): void {

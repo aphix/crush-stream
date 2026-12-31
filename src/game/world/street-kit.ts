@@ -15,10 +15,12 @@ export const STREET_KIT = {
   busShelter: [1.1, 2.6, 4.4],
   busStopSign: [0.4, 2.7, 0.4],
   newsBox: [0.5, 0.95, 0.6],
+  lawnChair: [0.62, 0.92, 0.6],
   streetSign: [0.95, 3, 0.95],
   bollard: [0.3, 0.95, 0.3],
   utilityPole: [1.4, 8.2, 2.4],
   cellarDoor: [1, 0.2, 1.1],
+  streetBarrier: [0.625, 1.0625, 2.25],
   pavilion: [5.8, 4.1, 5.8],
 } as const satisfies Record<string, readonly [number, number, number]>;
 
@@ -139,8 +141,10 @@ export const KNOCKABLE = {
   litterBin: { massKg: 20, knockSpeed: 3 },
   bench: { massKg: 45, knockSpeed: 4 },
   newsBox: { massKg: 35, knockSpeed: 3.5 },
+  lawnChair: { massKg: 4, knockSpeed: 0.5 },
   bikeRack: { massKg: 30, knockSpeed: 4 },
   cafeSet: { massKg: 28, knockSpeed: 2 },
+  streetBarrier: { massKg: 14, knockSpeed: 1.5 },
 } as const;
 
 /** The pavilion (m), as drawn and as a car meets it: a 16-sided floor and fascia, the eight posts on a ring, the roof's cone over the fascia and a finial. */
@@ -219,12 +223,24 @@ export function newsBoxPlan(): Collider[] {
   return [boxPiece(0.23, 0.28, 0, 0, 0, 0.85), boxPiece(0.25, 0.3, 0, 0, 0.85, 0.95)];
 }
 
+/** A folding chair's two boxes: the seat on its legs, and the back behind it. */
+export function lawnChairPlan(): Collider[] {
+  return [boxPiece(0.25, 0.28, 0.04, 0, 0, 0.42), boxPiece(0.05, 0.28, -0.25, 0, 0.42, 0.92)];
+}
+
 /** A bike rack's boxes: the staple's rail and two legs, then each wheel as a slab the width of its tyre and the frame's plane between them (the bicycle is what the staple holds). */
 export function bikeRackPlan(): Collider[] {
   const plan = [boxPiece(0.025, 0.575, -0.2, 0, 0.775, 0.825)];
   for (const z of [-0.55, 0.55]) plan.push(boxPiece(0.025, 0.025, -0.2, z, 0, 0.8));
   for (const z of [-0.52, 0.52]) plan.push(boxPiece(0.022, 0.332, 0.1, z, 0.008, 0.672));
   plan.push(boxPiece(0.03, 0.45, 0.1, 0, 0.2, 0.9));
+  return plan;
+}
+
+/** A street barrier's: its two boards, and each leg on its foot. */
+export function barrierPlan(): Collider[] {
+  const plan = [boxPiece(0.03125, 1.125, 0, 0, 0.5, 0.6875), boxPiece(0.03125, 1.125, 0, 0, 0.8125, 1)];
+  for (const z of [-0.9375, 0.9375]) plan.push(boxPiece(0.3125, 0.03125, 0, z, 0, 0.0625), boxPiece(0.03125, 0.03125, -0.0625, z, 0.0625, 1.0625));
   return plan;
 }
 

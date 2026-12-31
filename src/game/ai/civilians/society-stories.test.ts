@@ -35,6 +35,8 @@ function castOnly(seed: number, of: OpenWorldMap): CityState {
 
 /** The numbers of the stories with nobody of their own in the cast. */
 const vacant = (state: CityState): number[] => STORIES.map((_, at) => state.cast.length + at);
+/** Those of them that are a living. */
+const livings = (state: CityState): number[] => vacant(state).filter((role) => SUCCESSIONS[state.stories[role]!.member.key]!.fullTime === true);
 const everybody = (state: CityState): number[] => Array.from({ length: state.capacity }, (_, resident) => resident).filter((resident) => intAt(state, resident, RESIDENT_INT.alive) === 1);
 const lineAt = (resident: number, line: number): number => resident * RESIDENT_INT_STRIDE + RESIDENT_INT.history + line * HISTORY_FIELDS;
 
@@ -151,7 +153,7 @@ describe("given a city saved on its fifth day by a game that had neither the las
     expect(before.filter((who, at) => who !== after[at]).join("\n")).toBe("");
   });
 
-  it("when an hour has gone by, then each story is somebody's who fits it, grown up and with no job, who goes by its name and no other: nobody else has changed theirs", () => {
+  it("when an hour has gone by, then each story is somebody's who fits it, grown up and with no job if it is a living, who goes by its name and no other: nobody else has changed theirs", () => {
     const state = loaded();
     runTicks(state, TICKS_PER_GAME_HOUR + 1);
     const names = new Set(before.map((who) => who.split(" | ")[0]!));
@@ -163,7 +165,7 @@ describe("given a city saved on its fifth day by a game that had neither the las
       expect(intAt(state, holder, RESIDENT_INT.species)).toBe(SPECIES.person);
       expect(intAt(state, holder, RESIDENT_INT.gender), `${key}: a woman or a man`).toBe(gender);
       expect(ageOf(state, holder, dayOf(state.nextTick, state.startHour)), `${key}: years`).toBeGreaterThanOrEqual(Math.max(from, ADULT_AGE));
-      expect(intAt(state, holder, RESIDENT_INT.work), `${key}: a job`).toBe(NO_PLACE);
+      if (livings(state).includes(role)) expect(intAt(state, holder, RESIDENT_INT.work), `${key}: a job`).toBe(NO_PLACE);
       expect(names.has(residentNameText(state, holder)), `${key}: somebody who lived there`).toBe(true);
       expect(civilianLine(state, holder, state.nextTick - 1)).toContain(`${stageName} (${residentNameText(state, holder)}), `);
     }
@@ -180,10 +182,10 @@ describe("given a city whose stories have somebody each", () => {
   runTicks(state, TICKS_PER_GAME_HOUR + 1);
   const [rita] = vacant(state) as [number];
 
-  it("when three weeks go by, then whoever has one never takes a job or loses the home for the rent, and is never broke", () => {
+  it("when three weeks go by, then whoever has one that is a living never takes a job or loses the home for the rent, and is never broke", () => {
     for (let hour = 0; hour < 21 * 24; hour++) {
       runTicks(state, TICKS_PER_GAME_HOUR);
-      for (const role of vacant(state)) {
+      for (const role of livings(state)) {
         const holder = holderOf(state, role);
         if (holder === NO_PLACE) continue;
         const { key } = state.stories[role]!.member;
