@@ -1,14 +1,18 @@
+import { hypot2 } from "../../kernel/physics-core.js";
 import { ADULT_AGE } from "./civilian-ages.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
 import {
   BLOCK_COUNT,
   DAYS_PER_WEEK,
+  DECISION_HZ,
   FRIDAY,
   HOURS_PER_GAME_DAY,
   MINUTES_PER_GAME_DAY,
   MINUTES_PER_GAME_HOUR,
   NO_PLACE,
   PURPOSE,
+  RESIDENT_FLOAT,
+  RESIDENT_FLOAT_STRIDE,
   RESIDENT_INT,
   RESIDENT_INT_STRIDE,
   TICKS_PER_GAME_HOUR,
@@ -56,10 +60,17 @@ export function nextAppointment(state: CityState, resident: number, afterTick: n
 const soon = newAppointmentSlot();
 /** Nobody goes along with others whose story has an appointment within this: an evening out takes six game hours and more, the walks with it. */
 const STORY_CLEAR_TICKS = 8 * TICKS_PER_GAME_HOUR;
+/** Whoever lives far from where it is told needs so many times the straight line more: home once and there once, by streets half as long again. */
+const STORY_WAYS = 3;
 
 /** Whether a story `resident` has or learns has an appointment too soon after `tick` for her to go along with anybody. */
 export function isStorySoon(state: CityState, resident: number, tick: number): boolean {
-  return nextAppointment(state, resident, tick, soon) && soon.arriveTick < tick + STORY_CLEAR_TICKS;
+  if (!nextAppointment(state, resident, tick, soon)) return false;
+  const { placeX, placeZ } = state.index;
+  const home = state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.home]!;
+  const metres = home === NO_PLACE ? 0 : hypot2(placeX[soon.place]! - placeX[home]!, placeZ[soon.place]! - placeZ[home]!);
+  const ways = (STORY_WAYS * metres * DECISION_HZ) / state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!;
+  return soon.arriveTick < tick + STORY_CLEAR_TICKS + ways;
 }
 
 /** A pupil has lessons of the school's in these hours of a weekday: a story waits for the weekend. */
