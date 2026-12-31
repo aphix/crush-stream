@@ -4,6 +4,7 @@ import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { hypot3 } from "../kernel/physics-core.js";
 import { ACT, Act, NAMED } from "../net/act-codec.ts";
 import { SEATS_NOTICE } from "../net/seats-codec.ts";
+import { type Blow, blowOf, FIST, HELD } from "../world/openworld/held-items.ts";
 import { WEAPONS } from "./engine-onfoot-arms.ts";
 import { OpenWorldActs, PlayerBlows } from "./engine-openworld-acts.ts";
 import type { ActorPlace } from "./engine-openworld-law.ts";
@@ -18,7 +19,7 @@ const RIFLE_SLOT = 3;
 const GUEST_AT: ActorPlace = { x: 10, y: 1, z: 20, heading: 0, velocityX: 0, velocityZ: 0 };
 const SHOT_FROM_EYE = { x: 10, y: 2.3, z: 20 };
 
-type Punch = { actor: number; x: number; z: number; dirX: number; dirZ: number };
+type Punch = { actor: number; x: number; z: number; dirX: number; dirZ: number; blow: Blow };
 type Shot = { actor: number; ray: LookRay };
 type Sent = { kind: number; arg: number; eyeX: number; eyeY: number; eyeZ: number; dirX: number; dirY: number; dirZ: number };
 type Looked = { ray: LookRay; range: number };
@@ -28,6 +29,8 @@ type HookFire = { actor: number; eyeZ: number; sawPerson: boolean };
 function rig(guest = false) {
   const places = new Map<number, ActorPlace>([[GUEST, GUEST_AT]]);
   const clock = { now: 100 };
+  /** What the guest's record has in his hand. */
+  const hand = { held: HELD.none };
   const punches: Punch[] = [];
   const shots: Shot[] = [];
   const sent: Sent[] = [];
@@ -51,6 +54,7 @@ function rig(guest = false) {
         if (place) Object.assign(out, place);
         return place !== undefined;
       },
+      holds: () => hand.held,
       now: () => clock.now,
       self: () => (guest ? GUEST : HOST),
       guest: () => guest,
@@ -79,7 +83,7 @@ function rig(guest = false) {
       },
     },
     {
-      punch: (actor, x, _feet, z, dirX, dirZ) => void punches.push({ actor, x, z, dirX, dirZ }),
+      punch: (actor, x, _feet, z, dirX, dirZ, blow) => void punches.push({ actor, x, z, dirX, dirZ, blow }),
       shoot: (actor, ray) => {
         shots.push({ actor, ray: Object.assign(new LookRay(), ray) });
         return 7;
@@ -95,7 +99,7 @@ function rig(guest = false) {
       shotFired: () => void fired.count++,
     },
   );
-  return { acts, places, clock, punches, shots, sent, fired, looks, met, turned, gun, wallsAtZ, seated, getIns, getOuts, hooks };
+  return { acts, places, clock, hand, punches, shots, sent, fired, looks, met, turned, gun, wallsAtZ, seated, getIns, getOuts, hooks };
 }
 
 /** A hook act of `kind` whose eye is at (x, 1, z), looking along +z; `person` 1: his reticle was on a person (the act names a civilian). */
@@ -271,6 +275,21 @@ describe("given a host that hears a guest's acts while the guest stands on foot 
   }
 
   // mutation: sed -i 's/^    this.busyUntil\[slot\] = start + /    this.busyUntil[slot] = now + /' src/game/engine/engine-openworld-acts.ts
+  it("when the guest's record has a baseball bat in his hand, then the host strikes with the bat, no oftener than it can be swung; with a cup in it he strikes with his fist", () => {
+    const r = rig();
+    r.hand.held = HELD.bat;
+    for (let at = 0; at < 20; at++) {
+      r.acts.hear(GUEST, actAt(ACT.punch, 0, 0));
+      r.clock.now += 0.3;
+    }
+    expect(r.punches.every(({ blow }) => blow === blowOf(HELD.bat)), "every blow the bat's").toBe(true);
+    expect(r.punches.length, "blows of twenty in 6 s, one every 0.95 s and the allowance").toBeLessThanOrEqual(8);
+    r.clock.now += 1;
+    r.hand.held = HELD.cup;
+    r.acts.hear(GUEST, actAt(ACT.punch, 0, 0));
+    expect(r.punches.at(-1)!.blow, "with a cup in his hand").toBe(FIST);
+  });
+
   it("when punches keep coming twice as fast as he can throw them for six seconds, then no more are thrown than in that time and the allowance", () => {
     const r = rig();
     for (let at = 0; at < 20; at++) {
@@ -597,6 +616,14 @@ describe("given another player on foot a metre ahead of a puncher", () => {
     for (const now of [0, 1, 2]) expect(blows.punch(HOST, 0, 0, 0, 0, 1, now), `punch at ${now} s`).toBe(true);
     expect(struck.length, "blows landed").toBe(3);
     expect(firstMismatch(struck.map((blow) => (blow.victim === VICTIM && blow.knockedOut ? 1 : 0)), [0, 0, 1]), "which blows knocked him out").toBeUndefined();
+  });
+
+  it("when he stands 1.8 m off, then a fist does not reach him and a baseball bat does, and the second blow with it knocks him out", () => {
+    const { places, struck, blows } = crowdOfPlayers();
+    places.set(VICTIM, { x: 0, y: 1, z: 1.8, heading: 0, velocityX: 0, velocityZ: 0 });
+    expect(blows.punch(HOST, 0, 0, 0, 0, 1, 0), "a fist").toBe(false);
+    for (const now of [0, 1]) expect(blows.punch(HOST, 0, 0, 0, 0, 1, now, blowOf(HELD.bat)), `the bat at ${now} s`).toBe(true);
+    expect(struck.map((blow) => blow.knockedOut).join(), "which blow knocked him out").toBe("false,true");
   });
 
   it("when the punches are more than ten seconds apart, then none knocks him out", () => {

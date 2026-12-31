@@ -1469,6 +1469,27 @@
     }
   },
   {
+    "name": "event_golfHead",
+    "description": "a golfer on the roofs has hit a ball at a player's head.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
     "name": "event_gotAway",
     "description": "the police lost a suspect. Applied by ai/civilians/society-chase.ts#applyGotAway.",
     "parameters": {
@@ -1807,6 +1828,27 @@
   {
     "name": "event_resisted",
     "description": "a suspect fought the cop who laid hands on her. Applied by ai/civilians/society-chase.ts#applyResisted.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_scared",
+    "description": "a player swung a bat or a club at a child. Applied by ai/civilians/society-antics.ts#applyScared.",
     "parameters": {
       "type": "object",
       "properties": {

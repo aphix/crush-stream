@@ -29,6 +29,7 @@ function rig() {
   const acts = new OpenWorldActs(
     {
       actorPlace: (_actor, out) => (Object.assign(out, TORSO), true),
+      holds: () => 0,
       now: () => (clock.now += 1),
       self: () => 0,
       guest: () => false,
@@ -259,6 +260,7 @@ function cornerRig(guest: boolean, wallX: number | null, clearFromMuzzle: number
   const acts = new OpenWorldActs(
     {
       actorPlace: (_actor, out) => (Object.assign(out, TORSO), true),
+      holds: () => 0,
       now: () => (now += 1),
       self: () => 0,
       guest: () => guest,

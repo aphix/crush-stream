@@ -9,9 +9,9 @@ import { DECISION_HZ, NEVER_TICK, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_G
 import { openWorldSignals } from "./civilian-signals.ts";
 import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
-import { BIN_ROOM, LITTER, LITTER_CAP, NO_PIECE, PIECE, PIECE_INTS, SERVICE } from "./litter-table.ts";
+import { BIN_ROOM, isGear, LITTER, LITTER_CAP, NO_PIECE, PIECE, PIECE_INTS, SERVICE } from "./litter-table.ts";
 import { createCityState } from "./society.ts";
-import { dropLitter, litterKindAt, litterNear, tipBins } from "./society-litter.ts";
+import { dropLitter, litterKindAt, litterNear, takeLitter, tipBins } from "./society-litter.ts";
 import { stageResident } from "./society.test-util.ts";
 
 const map = buildOpenWorldMap(layOutLots());
@@ -21,9 +21,10 @@ function city(people: number, seed = SEED): CityState {
   return createCityState(seed, map, people, openWorldSignals(), buildCityTransit(map, people));
 }
 
-function lying({ litter }: CityState): number {
+/** How much rubbish lies about: the bat and the stick are none. */
+function lying(state: CityState): number {
   let pieces = 0;
-  for (let slot = 0; slot < LITTER_CAP; slot++) if (litter.ints[litter.pieceBase + slot * PIECE_INTS + PIECE.kind] !== NO_PIECE) pieces++;
+  for (let slot = 0; slot < LITTER_CAP; slot++) if (litterKindAt(state, slot) !== NO_PIECE && !isGear(litterKindAt(state, slot))) pieces++;
   return pieces;
 }
 
@@ -34,6 +35,46 @@ function run(state: CityState, ticks: number, each?: (tick: number) => void): vo
     each?.(tick);
   }
 }
+
+/** The slots a baseball bat lies in. */
+function bats(state: CityState): number[] {
+  return Array.from({ length: LITTER_CAP }, (_, slot) => slot).filter((slot) => litterKindAt(state, slot) === LITTER.bat);
+}
+
+/** How far (m) the piece in `slot` lies from the middle of the park's court. */
+function fromCourt({ litter }: CityState, slot: number): number {
+  const court = map.places.find((place) => place.name === "Moore Park Court")!;
+  const base = litter.pieceBase + slot * PIECE_INTS;
+  return hypot2(litter.ints[base + PIECE.x]! / 100 - court.x, litter.ints[base + PIECE.z]! / 100 - court.z);
+}
+
+describe("given the baseball bat at the park's court", () => {
+  it("when somebody has taken it, then within the hour another lies there, and never two", () => {
+    const state = city(60);
+    run(state, TICKS_PER_GAME_HOUR + 1);
+    expect(bats(state), "bats lying").toHaveLength(1);
+    expect(fromCourt(state, bats(state)[0]!), "from the court's middle (m)").toBeLessThan(16);
+    takeLitter(state, bats(state)[0]!);
+    run(state, TICKS_PER_GAME_HOUR);
+    expect(bats(state), "after it was taken").toHaveLength(1);
+    run(state, 5 * TICKS_PER_GAME_HOUR);
+    expect(bats(state), "five hours on").toHaveLength(1);
+  });
+
+  it("when a player leaves it in a street, then no sweeper, truck or rubbish takes it that day, and the next day it is back at the court", () => {
+    const state = city(300);
+    run(state, TICKS_PER_GAME_HOUR + 1);
+    takeLitter(state, bats(state)[0]!);
+    const bin = state.litter.bins;
+    const left = dropLitter(state, LITTER.bat, bin[0]! + 1, bin[1]! + 1, state.nextTick);
+    for (let piece = 0; piece < 2 * LITTER_CAP; piece++) dropLitter(state, LITTER.can, piece * 2, 500, state.nextTick + 1);
+    run(state, TICKS_PER_GAME_DAY - TICKS_PER_GAME_HOUR);
+    expect(bats(state).join(), "where it lies most of a day later").toBe(String(left));
+    run(state, 2 * TICKS_PER_GAME_HOUR);
+    expect(bats(state), "bats lying the next day").toHaveLength(1);
+    expect(fromCourt(state, bats(state)[0]!), "from the court's middle (m)").toBeLessThan(16);
+  });
+});
 
 describe("given a city's litter table", () => {
   // mutation: sed -i 's/^    if (since >= oldest) continue;/    if (since < oldest) continue;/' src/game/ai/civilians/society-litter.ts
@@ -46,7 +87,7 @@ describe("given a city's litter table", () => {
   });
 
   // mutation: sed -i 's/^export const LITTER_CAP = 96;/export const LITTER_CAP = 400;/' src/game/ai/civilians/litter-table.ts
-  it("when three hundred people live four days in it with every bin full and no truck, then its 96 slots fill and hold, though more than that were dropped", () => {
+  it("when three hundred people live four days in it with every bin full and no truck, then its 96 slots fill and hold, two of them the bat's and the stick's, though more than that were dropped", () => {
     const state = city(300);
     const { litter } = state;
     litter.ints[SERVICE.truck] = NEVER_TICK;
@@ -59,7 +100,7 @@ describe("given a city's litter table", () => {
       for (let slot = 0; slot < LITTER_CAP; slot++) if (litter.ints[litter.pieceBase + slot * PIECE_INTS + PIECE.tick] !== before[litter.pieceBase + slot * PIECE_INTS + PIECE.tick]) dropped++;
       before = Int32Array.from(litter.ints);
     });
-    expect(most, "the most that lay at once").toBe(96);
+    expect(most, "the most that lay at once").toBe(94);
     expect(dropped, "pieces dropped in all").toBeGreaterThan(96);
   });
 });
@@ -71,6 +112,7 @@ describe("given a Monday evening with a cup every few steps of the street sweepe
     // Nobody about: what goes, the sweeper took.
     for (let resident = 0; resident < state.capacity; resident++) state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] = 0;
     run(state, (22 - 6) * TICKS_PER_GAME_HOUR);
+    for (let slot = 0; slot < LITTER_CAP; slot++) takeLitter(state, slot);
     const ways = state.transit!.sweeps[0]!.ways;
     let laid = 0;
     for (const way of ways) for (let at = 0; at + 1 < way.length; at += 4) if (laid < 40) dropLitter(state, LITTER.cup, way[at]! + 1.5, way[at + 1]! + 1.5, laid++);
