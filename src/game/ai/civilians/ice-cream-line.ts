@@ -133,6 +133,8 @@ export function readLine(state: CityState, resident: number, joinsTick: number, 
 export function coneLeft(state: CityState, resident: number, tick: number): number {
   if (!goesForIceCream(state, resident)) return 0;
   const served = state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.driveParkTick]!;
+  // Turned round without a turn at the hatch, be it at the stop itself.
+  if (served <= state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.driveLeaveTick]!) return 0;
   const since = (tick - served) / DECISION_HZ + HANDED_SECONDS;
   if (since < 0 || since >= EATEN_SECONDS) return 0;
   const index = stopIndex(state, resident);

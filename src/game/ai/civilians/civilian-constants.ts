@@ -616,6 +616,8 @@ export const FIGHT_CLOSE_METRES = 3;
 /** She comes from where a fight had her to where her walk or stay has her over this long (s), from farther off no faster than this (m/s): it is added to her walk. */
 export const ASIDE_SECONDS = 1.5;
 export const COMES_OVER_MPS = 5.5;
+/** Out of the line at the ice cream truck she walks (m/s). */
+export const LEAVES_LINE_MPS = 1.5;
 /** No way over takes longer than this (s): it is 80 m across the park. */
 export const COMES_OVER_MOST = 15;
 /** Whoever was knocked off their feet stands this long once the row knows of it (`applyFall`; they have lain and got up in the lead), then walks no faster than this (m/s) to where they were going. */

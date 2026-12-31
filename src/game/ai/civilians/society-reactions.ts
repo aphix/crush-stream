@@ -301,8 +301,10 @@ function comesTo(state: CityState, resident: number, back: number, tick: number)
   pose.x = place.doorX;
   pose.z = place.doorZ;
   if (place.openAir !== undefined) drawnAt(state, resident, tick / DECISION_HZ, pose);
-  pose.dirX = 1;
-  pose.dirZ = 0;
+  // Along the street: the doors' run along x, a place in the open lies along its own.
+  const isAlongZ = place.openAir !== undefined && place.depth > place.width;
+  pose.dirX = isAlongZ ? 0 : 1;
+  pose.dirZ = isAlongZ ? 1 : 0;
 }
 
 /** The least (ticks) a walk that a fight put back leaves of her stay at its end: half a minute, enough to walk into a room, do what she came for and walk out. */

@@ -1,5 +1,5 @@
 import { atan2At, hypot2At } from "../../kernel/physics-core.js";
-import { ALARM_DELAY_STEPS_PER_SECOND, ASIDE_SECONDS, CAR_OUT_TICKS, CENTIMETRES_PER_METRE, COMES_OVER_MOST, COMES_OVER_MPS, DECISION_HZ, EVADE_HOLD_SECONDS, EVADE_LEAST_HOLD_SECONDS, EVADE_PACE_CALM, EVADE_PACE_JUMPY, EVADE_REACH, FIGHT_BACK_TICKS, FIGHT_TICKS, FLAG, LATERAL_FADE_DISTANCE, LATERAL_MAX, LEG_BEND_STRIDE, MAX_PATH_NODES, NEVER_TICK, OFF_STREET_TICKS, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { ALARM_DELAY_STEPS_PER_SECOND, ASIDE_SECONDS, CAR_OUT_TICKS, CENTIMETRES_PER_METRE, COMES_OVER_MOST, COMES_OVER_MPS, DECISION_HZ, EVADE_HOLD_SECONDS, EVADE_LEAST_HOLD_SECONDS, EVADE_PACE_CALM, EVADE_PACE_JUMPY, EVADE_REACH, FIGHT_BACK_TICKS, FIGHT_TICKS, LEAVES_LINE_MPS, FLAG, LATERAL_FADE_DISTANCE, LATERAL_MAX, LEG_BEND_STRIDE, MAX_PATH_NODES, NEVER_TICK, OFF_STREET_TICKS, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
 import { noteNeuroticism } from "./civilian-traits.ts";
 import { isCrossingBetween } from "./society-crossing.ts";
@@ -280,7 +280,7 @@ export function legPoseAtClock(state: CityState, resident: number, out: LegPose)
 /** The second `legPose` was asked for, and what a fight makes of the walk at it: the second of her walk she is at, the share of her pace she goes at (negative: back along it), how far she is drawn beside it (per cm of `asideX`, `asideZ`) and how long she takes to come over. A scratch, as `MITER`. */
 const FOUGHT = new Float64Array(4);
 
-/** How long (s) `resident` takes to come from where `setAside` found her to where her row has her: `ASIDE_SECONDS`, or as long as a run there takes. */
+/** How long (s) `resident` takes to come from where `setAside` found her to where her row has her: `ASIDE_SECONDS`, or as long as a run there takes, a walk out of the line at the ice cream truck. */
 export function comesOverSeconds(state: CityState, resident: number): number {
   comeOver(state, resident);
   return FOUGHT[3]!;
@@ -289,7 +289,7 @@ export function comesOverSeconds(state: CityState, resident: number): number {
 /** `comesOverSeconds` into `FOUGHT[3]`. */
 function comeOver(state: CityState, resident: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
-  FOUGHT[3] = Math.max(ASIDE_SECONDS, Math.sqrt(state.ints[base + RESIDENT_INT.asideX]! ** 2 + state.ints[base + RESIDENT_INT.asideZ]! ** 2) / CENTIMETRES_PER_METRE / COMES_OVER_MPS);
+  FOUGHT[3] = Math.max(ASIDE_SECONDS, Math.sqrt(state.ints[base + RESIDENT_INT.asideX]! ** 2 + state.ints[base + RESIDENT_INT.asideZ]! ** 2) / CENTIMETRES_PER_METRE / (state.ints[base + RESIDENT_INT.legPurpose] === PURPOSE.iceCream ? LEAVES_LINE_MPS : COMES_OVER_MPS));
 }
 
 /** Works `FOUGHT` out for a walker whom a fight held (`asideTick`), from the second in its slot 0: out of line, so that nobody else's frame pays for it. */

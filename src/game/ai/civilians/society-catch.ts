@@ -41,7 +41,7 @@ const LAMPS_HOUR = 18.6;
 export const LEAST_PLAY_TICKS = 30 * TICKS_PER_GAME_MINUTE;
 const MOST_PLAY_TICKS = 2 * TICKS_PER_GAME_HOUR;
 const STOPS_EARLY_TICKS = 15 * TICKS_PER_GAME_MINUTE;
-const STAYS_LATE_TICKS = 2 * TICKS_PER_GAME_HOUR;
+export const STAYS_LATE_TICKS = 2 * TICKS_PER_GAME_HOUR;
 
 /** The tick the street lamps come on on the day of `tick`. */
 export function lampsTick(state: CityState, tick: number): number {
