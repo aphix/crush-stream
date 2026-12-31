@@ -10,6 +10,7 @@ import { TRIP } from "../ai/openworld-traffic/traffic-constants.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { BODY_KIND, type BodyFrame } from "../net/body-codec.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
+import { activeGround } from "../world/ground.ts";
 import { HELD } from "../world/openworld/held-items.ts";
 import { writePoseRows } from "./openworld-shared.ts";
 
@@ -40,15 +41,19 @@ type ErrandChair = {
 /** What he is at: out of the car, to the chair, down to it, back, into the car; while it parks; and once his row has him on foot meanwhile, out again and after it. */
 const STAGE = { none: 0, out: 1, go: 2, lift: 3, back: 4, in: 5, parks: 6, outAgain: 7, follow: 8 } as const;
 const HIM = 0;
+/** The car of one who goes without. */
+const ON_FOOT = -1;
 const WALK = 1.5;
 /** He catches up with where his row has him at this pace (m/s). */
 const HURRY = 2.2;
 /** How near (m) he goes to a spot, to the chair, and to where his row has him before it takes over. */
 const THERE = 0.15;
 const REACH = 0.65;
-const CAUGHT_UP = 0.4;
+const CAUGHT_UP = 0.15;
 /** He goes round the front corner of his car this far (m) off it. */
 const OFF_CAR = 0.5;
+/** Home before his car, he goes for a chair no farther off than this (m). */
+const FETCHES_WITHIN = 30;
 /** So far into the clip (s) his hand is at the chair. */
 const TAKES_AT = 0.8;
 /** No stage on foot, nor the parking, goes on longer than this (s). */
@@ -56,7 +61,7 @@ const STAGE_MOST = 25;
 const ANY_WAY = { x: 0, z: 0 };
 
 /**
- * Whoever guards his parking spot comes home while somebody watches it: his car stops short of the space, he gets out, takes his chair and gets in with it, and parks. On the machine that has the city; `SavedSpot` says when.
+ * Whoever guards his parking spot comes home while somebody watches it: his car stops short of the space, he gets out, takes his chair and gets in with it, and parks; home before the car, he goes and gets it on foot. On the machine that has the city; `SavedSpot` says when.
  * He is drawn where his row does not have him, as `CityWorks`' worker is; whatever ends it (hit, shot, his car taken) puts him out there (`comeOff`).
  */
 export class ChairErrand {
@@ -97,19 +102,27 @@ export class ChairErrand {
     return this.isOut && this.stage !== STAGE.parks;
   }
 
-  /** The chair at (x, z) stands in resident `owner`'s way (`NO_PLACE`: in nobody's): his car stops short of it, and once it stands there he gets out. */
+  /** The chair at (x, z) stands in resident `owner`'s way (`NO_PLACE`: in nobody's): his car stops short of it, and once it stands there he gets out; one who is on his feet nearby goes for it at once. */
   expect(owner: number, x: number, z: number, chair: ErrandChair): void {
     if (this.isOut) return;
     this.ports.haltFor(owner);
     if (owner === NO_PLACE) return;
-    const car = this.ports.haltedCar();
-    if (car < 0) return;
+    const { poses } = this.crowd;
+    const isAfoot = poses.shown[owner] === 1 && hypot2(poses.x[owner]! - x, poses.z[owner]! - z) <= FETCHES_WITHIN;
+    const car = isAfoot ? ON_FOOT : this.ports.haltedCar();
+    if (car < 0 && !isAfoot) return;
     this.owner = owner;
     this.car = car;
     this.chair = chair;
     this.chairX = x;
     this.chairZ = z;
     this.hasChair = false;
+    if (isAfoot) {
+      this.walkers.place(HIM, poses.x[owner]!, poses.z[owner]!);
+      this.walkers.yaw[HIM] = poses.yaw[owner]!;
+      this.enter(STAGE.go);
+      return;
+    }
     this.crowd.dress(owner);
     this.ports.driverOut(car);
     this.enter(STAGE.out);
@@ -120,8 +133,9 @@ export class ChairErrand {
     if (!this.isOut) return;
     const { ports, crowd, owner } = this;
     const isAlive = crowd.state.ints[owner * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] === 1;
-    const trip = ports.tripOf(this.car);
-    if (!isAlive || !ports.doorSpot(this.car, this.door) || (trip === TRIP.over && this.stage !== STAGE.follow)) {
+    const isAfoot = this.car === ON_FOOT;
+    const trip = isAfoot ? TRIP.over : ports.tripOf(this.car);
+    if (!isAlive || (!isAfoot && (!ports.doorSpot(this.car, this.door) || (trip === TRIP.over && this.stage !== STAGE.follow)))) {
       this.comeOff(OUT_HOW.work);
       return;
     }
@@ -130,7 +144,7 @@ export class ChairErrand {
     if (this.stage === STAGE.out || this.stage === STAGE.outAgain) {
       if (this.isThroughDoor(ACTIVITY.carOut)) this.stepAway();
     } else if (this.stage === STAGE.go) {
-      if (!this.chair!.isThere()) this.enter(STAGE.back);
+      if (!this.chair!.isThere()) this.goBack();
       else if (this.walkRound(this.chairX, this.chairZ, REACH, WALK, dt) || isTooLong) this.enter(STAGE.lift);
     } else if (this.stage === STAGE.lift) this.lift();
     else if (this.stage === STAGE.back) {
@@ -148,9 +162,9 @@ export class ChairErrand {
     this.stage = STAGE.none;
     ports.driverOut(-1);
     ports.haltFor(NO_PLACE);
-    ports.openDoor(this.car, 0);
+    if (this.car !== ON_FOOT) ports.openDoor(this.car, 0);
     if (!wasDrawn) return;
-    if (ports.tripOf(this.car) === TRIP.driving) ports.abandon(this.car);
+    if (this.car !== ON_FOOT && ports.tripOf(this.car) === TRIP.driving) ports.abandon(this.car);
     spot.x = walkers.x[HIM]!;
     spot.z = walkers.z[HIM]!;
     if (this.hasChair) this.chair!.drop(spot.x, spot.z);
@@ -173,7 +187,12 @@ export class ChairErrand {
   private enter(stage: number): void {
     this.stage = stage;
     this.clock = 0;
-    this.isRoundCorner = false;
+    this.isRoundCorner = this.car === ON_FOOT;
+  }
+
+  /** To his car, or, without one, to where his row has him. */
+  private goBack(): void {
+    this.enter(this.car === ON_FOOT ? STAGE.follow : STAGE.back);
   }
 
   /** Getting out or in (`code`) at his car's door, which swings with him; whether he is through. */
@@ -205,7 +224,7 @@ export class ChairErrand {
       this.hasChair = true;
     }
     this.pose(ACTIVITY.pickUp, ACTIVITY_SECONDS.pickUp - this.clock);
-    if (this.clock >= ACTIVITY_SECONDS.pickUp) this.enter(STAGE.back);
+    if (this.clock >= ACTIVITY_SECONDS.pickUp) this.goBack();
   }
 
   private driveOn(): void {
@@ -270,7 +289,7 @@ export class ChairErrand {
 
   /** He is drawn where he is, doing `activity` for `left` s more, the chair in his hand once he has it. */
   private pose(activity: number, left: number): void {
-    const { owner, walkers, door } = this;
+    const { owner, walkers } = this;
     const { poses } = this.crowd;
     poses.shown[owner] = 1;
     poses.abed[owner] = 0;
@@ -280,7 +299,7 @@ export class ChairErrand {
     poses.yaw[owner] = walkers.yaw[HIM]!;
     poses.speed[owner] = walkers.speed[HIM]!;
     poses.stride[owner] = walkers.stride[HIM]!;
-    poses.feetY[owner] = door.feetY;
+    poses.feetY[owner] = activeGround().heightAt(walkers.x[HIM]!, walkers.z[HIM]!);
     poses.partner[owner] = -1;
     poses.activity[owner] = activity;
     poses.activityClock[owner] = activity === ACTIVITY.none ? 0 : this.clock;

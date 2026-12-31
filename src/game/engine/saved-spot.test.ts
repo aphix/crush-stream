@@ -145,7 +145,7 @@ describe("given somebody who sits down at the kerb to guard his parking spot", (
     s.run(4);
     spoil(s.chair);
     const activity = new Uint8Array(s.state.capacity).fill(ACTIVITY.sit);
-    s.keeper.settle({ activity });
+    s.keeper.settle({ activity, shown: new Uint8Array(s.state.capacity), held: new Uint8Array(s.state.capacity) });
     return activity[s.owner()]!;
   }
 
