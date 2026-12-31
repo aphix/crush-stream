@@ -336,7 +336,7 @@ const CATCH_BALL: ClipSpec = {
   ],
 };
 
-/** One hand on the hip, the other up with a finger that wags at whoever stands there, her back bent to him. */
+/** One hand on the hip, the other up and shaken at whoever stands there, her back bent to him. */
 const SCOLD: ClipSpec = {
   blendIn: BLEND.usual,
   blendOut: BLEND.usual,

@@ -673,7 +673,7 @@
   },
   {
     "name": "activity_scold",
-    "description": "telling a child off, a finger up. Read by ai/civilians/society-open-air.ts#readOpenAir.",
+    "description": "telling a child off, a hand up. Read by ai/civilians/society-open-air.ts#readOpenAir.",
     "parameters": {
       "type": "object",
       "properties": {

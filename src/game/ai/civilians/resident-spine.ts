@@ -248,7 +248,7 @@ export const ACTIVITIES = {
   catchBall: { about: "catching a ball", words: "catching the ball", clip: 0.9, launch: CATCH },
   awaitBall: { about: "ready for the ball", words: "waiting for the ball", clip: 0, launch: CATCH },
   // Out after dark
-  scold: { about: "telling a child off, a finger up", words: "telling somebody off", clip: 0, launch: ["ai/civilians/society-open-air.ts#readOpenAir"] },
+  scold: { about: "telling a child off, a hand up", words: "telling somebody off", clip: 0, launch: ["ai/civilians/society-open-air.ts#readOpenAir"] },
   hangHead: { about: "being told off, head down", words: "getting told off", clip: 0, launch: ["ai/civilians/society-open-air.ts#readOpenAir"] },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
