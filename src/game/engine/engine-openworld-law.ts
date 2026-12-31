@@ -5,6 +5,9 @@ import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import type { ChaseHud } from "../hud/hud-store.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { SEAT_DRIVER, seatDoorSide } from "../vehicle/car-seats.ts";
+import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
+import { EFFECT } from "../present/effect-synth.ts";
+import type { CitySounds } from "./engine-audio-effects.ts";
 import type { DarkAt } from "../vehicle/street-lamps.ts";
 import type { SeatTable } from "../scenes/seat-table.ts";
 import { CHASE_STEP, RUNG } from "../ai/openworld-crime/chase-ladder.ts";
@@ -65,8 +68,16 @@ type CopArt = {
   dispose(): void;
 };
 
+/** The seconds into the arresting clip at which the one and the other handcuff close; one missed by more than this (s) is not heard any more. */
+const CUFFS_CLOSE = [0.6, 1.05] as const;
+const CUFF_LATE = 0.25;
+/** A cop's hands and his radio are this high (m) over his feet. */
+const COP_HANDS = 1;
+
 /** What the law takes from the engine beyond the crowd's own ports. */
 export type LawEnginePorts = {
+  /** What the cops are heard by; absent: by nothing. */
+  sounds?: CitySounds;
   /** The open world's shared people (null before the crowd's start): a guest draws the host's cops and people in hand from its frame. */
   shared(): OpenWorldShared | null;
   /** The wall clock (s) this machine's frames are heard on. */
@@ -160,6 +171,8 @@ export class OpenWorldLaw {
   private asker = -1;
   /** The seconds of the shoves the log had as this law was made and its city has not come to yet: a host's, whose room was left while its city was still being caught up with. */
   private readonly shovesAhead = new Set<number>();
+  /** By foot cop, how many handcuffs of the pair he has closed on whoever he arrests now. */
+  private readonly cuffsClosed = new Uint8Array(FOOT_COP_COUNT);
   /** The crowd second of the last overlay: the stride of a drawn cop advances by the time since. */
   private lastOverlay = 0;
 
@@ -545,9 +558,26 @@ export class OpenWorldLaw {
     this.crowd.raiseEvent(kind, carIndex, seconds);
   }
 
-  /** Draws the foot cops. */
+  /** Draws the foot cops, and has their handcuffs and radios heard. */
   frame(eyeX: number, eyeZ: number, sight: SightField, wallDt: number): void {
     this.art.update(this.scene.copPoses, eyeX, eyeZ, sight, wallDt);
+    for (let cop = 0; cop < FOOT_COP_COUNT; cop++) this.hearArrest(cop);
+  }
+
+  /** Foot cop `cop` closes each cuff as his hands do, and calls it in as he leads whoever it is away. */
+  private hearArrest(cop: number): void {
+    const { activity, activityClock, shown, x, z, feetY } = this.scene.copPoses;
+    const closed = this.cuffsClosed[cop]!;
+    const y = feetY[cop]! + COP_HANDS;
+    if (shown[cop] === 0 || activity[cop] !== ACTIVITY.arresting) {
+      this.cuffsClosed[cop] = 0;
+      if (closed === CUFFS_CLOSE.length && shown[cop] === 1 && activity[cop] === ACTIVITY.escorting) this.ports.sounds?.cityEffect(EFFECT.radio, 1, x[cop]!, y, z[cop]!);
+      return;
+    }
+    const late = closed < CUFFS_CLOSE.length ? activityClock[cop]! - CUFFS_CLOSE[closed]! : -1;
+    if (late < 0) return;
+    this.cuffsClosed[cop] = closed + 1;
+    if (late < CUFF_LATE) this.ports.sounds?.cityEffect(EFFECT.cuff, 1, x[cop]!, y, z[cop]!);
   }
 
   /** Player `actor` took car `carIndex` from whoever drove it, at crowd second `seconds` (the host's call): the police are after it once a cop sees it or the one put out has told them. */

@@ -206,6 +206,7 @@ export abstract class EngineHud extends EngineWarm {
       onAir: this.onAirText(),
       watching: this.autoCamOn,
       tether: this.tether?.hud() ?? null,
+      radio: this.carRadio?.state() ?? null,
       boost: this.seat.boost,
       drift: seatDrift,
       view: this.seat.view,

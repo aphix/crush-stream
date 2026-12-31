@@ -9,6 +9,7 @@ import { cutDwellForDuty, cutDwellForShift, standOutside, stayPut, STAY_SPOT } f
 import { ageOf, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { longestWalkOutTicks } from "./society-aisle.ts";
+import { decksHolder, hasEmptyDecks, isDecksSpot, lateDj, wantsPlayer } from "./society-decks.ts";
 import { SIGN } from "./feed-shown.ts";
 import { raiseSign } from "./feed-signs.ts";
 import { staffTicksLeft, stayOnArrival } from "./society-hours.ts";
@@ -94,18 +95,49 @@ function isShowDay(state: CityState, tick: number): boolean {
   return (dayOf(tick, state.startHour) + state.startWeekday) % SHOW_EVERY_DAYS === 0;
 }
 
-/** While `place` is open one of its staff stands at its door, to the end of his shift: of those who have come to their spots inside, the one with the last of them, so whoever plays or receives and the bar keep theirs. */
-function keepDoor(state: CityState, place: number, tick: number): void {
-  if (staffTicksLeft(state, place, tick, 1) === 0) return;
+/** Of the staff of `place` who have come to their spots inside by `tick`, the one with the last of them, -1 for none: so whoever plays or receives and the bar keep theirs. */
+function lastInside(state: CityState, place: number, tick: number): number {
   let inside = -1;
   for (let resident = 0; resident < state.capacity; resident++) {
     if (intAt(state, resident, RESIDENT_INT.work) !== place || intAt(state, resident, RESIDENT_INT.place) !== place || !isDwelling(state, resident, tick) || !isFreePerson(state, resident)) continue;
-    const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
-    if (purpose === PURPOSE.keepDoor) return;
-    if (purpose !== NEED.work || tick < intAt(state, resident, RESIDENT_INT.arriveTick) + longestWalkOutTicks(state, resident, place)) continue;
-    if (inside === -1 || intAt(state, resident, RESIDENT_INT.seat) > intAt(state, inside, RESIDENT_INT.seat)) inside = resident;
+    if (intAt(state, resident, RESIDENT_INT.legPurpose) !== NEED.work || tick < intAt(state, resident, RESIDENT_INT.arriveTick) + longestWalkOutTicks(state, resident, place)) continue;
+    const spot = intAt(state, resident, RESIDENT_INT.seat);
+    if (!isDecksSpot(state, place, spot) && (inside === -1 || spot > intAt(state, inside, RESIDENT_INT.seat))) inside = resident;
   }
-  if (inside === -1) return;
+  return inside;
+}
+
+function isDoorKept(state: CityState, place: number, tick: number): boolean {
+  for (let resident = 0; resident < state.capacity; resident++) {
+    if (intAt(state, resident, RESIDENT_INT.place) === place && intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.keepDoor && isDwelling(state, resident, tick) && isFreePerson(state, resident)) return true;
+  }
+  return false;
+}
+
+/** One of the staff of `place` goes over to the clerks' spot that is his now (`firstClerkSpot`), to the end of his shift. */
+function changeSpot(state: CityState, resident: number, place: number, tick: number): void {
+  stayPut(state, resident, tick, place, intAt(state, resident, RESIDENT_INT.nextDecisionTick) - tick, NEED.work);
+}
+
+/** While the club is open and its DJ does not come, one of its staff goes over to the decks; a DJ who comes after that takes over from him. */
+function keepDecks(state: CityState, place: number, tick: number): void {
+  if (staffTicksLeft(state, place, tick, 1) === 0) return;
+  const dj = lateDj(state, place, tick);
+  if (dj !== NO_PLACE) {
+    const standIn = decksHolder(state, place);
+    if (standIn !== NO_PLACE) changeSpot(state, standIn, place, tick);
+    changeSpot(state, dj, place, tick);
+    return;
+  }
+  const inside = wantsPlayer(state, place, tick) ? lastInside(state, place, tick) : -1;
+  if (inside >= 0) changeSpot(state, inside, place, tick);
+}
+
+/** While `place` is open one of its staff stands at its door, to the end of his shift; at the club not before somebody plays. */
+function keepDoor(state: CityState, place: number, tick: number): void {
+  if (staffTicksLeft(state, place, tick, 1) === 0 || hasEmptyDecks(state, place) || isDoorKept(state, place, tick)) return;
+  const inside = lastInside(state, place, tick);
+  if (inside < 0) return;
   const until = intAt(state, inside, RESIDENT_INT.nextDecisionTick);
   standOutside(state, inside, tick, PURPOSE.keepDoor, until - tick);
   // The walk out to the door is part of the shift, not added to it.
@@ -164,7 +196,10 @@ function raid(state: CityState, place: number, tick: number): void {
 export function tendDoors(state: CityState, tick: number): void {
   if (tick % TEND_TICKS !== 0) return;
   const { byVenue } = state.venues;
-  for (const place of byVenue[VENUE.club]!) keepDoor(state, place, tick);
+  for (const place of byVenue[VENUE.club]!) {
+    keepDecks(state, place, tick);
+    keepDoor(state, place, tick);
+  }
   for (const place of byVenue[VENUE.cardRoom]!) keepDoor(state, place, tick);
   for (const place of byVenue[VENUE.studio]!) lightStudio(state, place, tick);
   if (!isHourTick(tick)) return;
