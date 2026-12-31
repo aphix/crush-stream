@@ -764,7 +764,7 @@ function ResultsMenu({ race, pad, isGuest, onCommand }: { race: RaceHud; pad: bo
         </tbody>
       </table>
       {campaign || isGuest ? null : (
-        <div className="mt-3">
+        <div className="mt-3 pointer-coarse:mb-1">
           <WeatherRow value={race.weather} onSet={(weather) => onCommand({ type: "weather", weather })} />
         </div>
       )}

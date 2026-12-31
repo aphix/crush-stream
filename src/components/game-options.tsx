@@ -76,16 +76,18 @@ export function GameOptions({ kind, onKind, course, onCourse, playlist, onPlayli
               return (
                 <div key={c.id} className="flex min-w-0 gap-px">
                   <Button
-                    className={cn(TAP, "min-w-0 flex-1 justify-start truncate px-2 text-xs", place > 0 && "rounded-r-none")}
+                    className={cn(TAP, "min-w-0 flex-1 justify-start px-2 text-xs pointer-fine:px-1.5 pointer-fine:tracking-tight", place > 0 && "rounded-r-none")}
                     variant={place > 0 ? "default" : "secondary"}
                     aria-pressed={place > 0}
                     onMouseDown={keepFocus}
                     onClick={() => onPlaylist(courseTap({ mode: "campaign", campaign: playlist }, c.id).campaign ?? playlist)}
                   >
-                    {place > 0 ? `${place}. ` : ""}
-                    {c.name}
+                    <span className="truncate">
+                      {place > 0 ? `${place}. ` : ""}
+                      {c.name}
+                    </span>
                   </Button>
-                  {place > 0 ? <WeatherMark course={c.name} value={courseWeather[c.id]} onTap={() => onCourseWeather(weatherTap(courseWeather, c.id))} isTight className="rounded-l-none pointer-fine:w-8" /> : null}
+                  {place > 0 ? <WeatherMark course={c.name} value={courseWeather[c.id]} onTap={() => onCourseWeather(weatherTap(courseWeather, c.id))} isTight className="rounded-l-none pointer-fine:w-7" /> : null}
                 </div>
               );
             })}

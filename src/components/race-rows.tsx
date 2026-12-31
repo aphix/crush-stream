@@ -45,7 +45,7 @@ export function Stepper({
       aria-describedby={hint ? hintId : undefined}
       className={cn("flex min-h-11 flex-wrap items-center gap-x-2 rounded-md bg-surface-2 py-0.5 pl-2 pr-0.5 shadow-[var(--shadow-border)] pointer-fine:min-h-8", FOCUS_WITHIN)}
     >
-      <span className="hud-label w-24 shrink-0 text-muted sm:w-32 phone-landscape:w-16">{label}</span>
+      <span className={cn("hud-label shrink-0 text-muted", slider && "w-24 sm:w-32 phone-landscape:w-16")}>{label}</span>
       {slider ? (
         <input
           type="range"
