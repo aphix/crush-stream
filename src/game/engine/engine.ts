@@ -1359,7 +1359,7 @@ export class CrashEngine extends EngineGarage {
         },
         isInMenu: () => this.race.menuOpen,
         smack: (x, y, z) => this.audioEffects.smack(x, y, z),
-        callOut: (name, line) => this.onFoot.calledTo(name, line),
+        callOut: (name, line, answer) => this.onFoot.calledTo(name, line, answer),
       },
       makeGolfBalls: () => {
         const art = new GolfBallArt(GOLF_BALLS, TEES.length, CRACKS);
