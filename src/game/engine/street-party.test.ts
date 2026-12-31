@@ -41,7 +41,7 @@ describe("given the party's speaker", () => {
     const music = partyMusic(lots, () => stands);
     const at = (tick: number): boolean => music.plays({ parties }, tick / DECISION_HZ);
     expect([at(from - 2), at(from), at(until - 2), at(until)].join()).toBe("false,true,true,false");
-    expect(music.place, "no other place's songs").toBe(lots.places.length - 1);
+    expect(music.place, "no other place's songs").toBe(lots.places.findIndex((place) => place.handouts !== undefined));
     expect(partyThings().some(({ prefab, x, z }) => prefab === PREFAB.partySpeaker && x === music.x && z === music.z), "from the speaker").toBe(true);
     stands = false;
     expect(at(from), "with the speaker down").toBe(false);

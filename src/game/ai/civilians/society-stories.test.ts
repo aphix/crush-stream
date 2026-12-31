@@ -116,10 +116,11 @@ describe("given a city with one place alone to be outdoors at", () => {
 describe("given somebody at the house the driving range is on", () => {
   it("when the place nearest her but her own is asked for, then it is another house, not the range on her roof", () => {
     const { index } = createCityState(5, map, PEOPLE);
-    const range = map.places.at(-2)!;
+    const at = map.places.findIndex(({ name }) => name === PLACE_NAMES.range);
+    const range = map.places[at]!;
     const house = map.places.findIndex(({ x, z }) => x === range.x && z === range.z);
     const near = nearestPlaceTo(index, range.x, range.z, house);
-    expect(near).not.toBe(map.places.length - 2);
+    expect(near).not.toBe(at);
     expect(near).toBe(nearestPlaceTo(createCityState(5, smaller, PEOPLE).index, range.x, range.z, house));
   });
 });
