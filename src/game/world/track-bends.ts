@@ -17,13 +17,15 @@ export type Bend = {
 const SPAN = 20;
 /** Gentler than this (1/m) the road is straight. */
 const STRAIGHT = 1 / 200;
-/** Two turns the same way are two calls where the road between them opens to under this share of the gentler one. */
+/** A bend is called as far as the road bends this share of its tightest: one that opens and closes, or tightens a lot, is two calls. */
 const OPENS = 0.5;
+/** Its tight part is where the road bends this share of its tightest. */
+const EVEN = 0.8;
 /** What a car keeps from the road's edge (m) as it takes a bend from the outside in: about half its width. */
 const EDGE = 1;
 /** The widest line (m of radius) through a bend of each grade, 1 first: about 55, 70, 85, 105, 130 and 180 km/h at 1 g. Wider than the last, nobody lifts for it. */
 const GRADE_RADIUS = [25, 40, 60, 90, 140, 250] as const;
-const HAIRPIN_TURN = (150 * Math.PI) / 180;
+const HAIRPIN_TURN = (120 * Math.PI) / 180;
 
 /** The radius (m) of the line from the outside to the inside and out again through a bend of radius `radius` that turns by `turn` rad, on a road with `room` m each side of its middle. */
 function lineRadius(radius: number, turn: number, room: number): number {
@@ -45,53 +47,67 @@ function openedCurvature(path: TrackPath): Float64Array {
   return out;
 }
 
-/** Where the bend that begins at `at` is tightest and where it ends: where the road is straight, or has opened enough before it tightens again. */
-function endOf(at: number, bendAt: (k: number) => number): { peak: number; end: number } {
-  let peak = at;
-  let valley = at;
-  let end = at;
-  for (; bendAt(end) >= STRAIGHT; end++) {
-    const now = bendAt(end);
-    if (now < bendAt(valley)) valley = end;
-    else if (bendAt(valley) < OPENS * Math.min(bendAt(peak), now)) return { peak, end: valley };
-    else if (now > bendAt(peak)) peak = valley = end;
-  }
-  return { peak, end };
-}
-
 /** The turns of the closed loop `path` a driver lifts for, in driving order. */
 export function bendsOf(path: TrackPath): readonly Bend[] {
   const { count, length } = path;
   const step = length / count;
   const opened = openedCurvature(path);
-  const isStraight = (k: number): boolean => Math.abs(opened[k % count]!) < STRAIGHT;
-  // Read from a straight on, so no bend lies across the ends of the walk.
-  let start = 0;
-  while (start < count && !isStraight(start)) start++;
-  const last = start + count;
+  const at = (k: number): number => opened[k % count]!;
   const bends: Bend[] = [];
-  let at = start;
-  while (at < last) {
-    if (isStraight(at)) {
-      at++;
-      continue;
-    }
-    const side = Math.sign(opened[at % count]!);
-    const bendAt = (k: number): number => (k >= last ? 0 : side * opened[k % count]!);
-    const { peak, end } = endOf(at, bendAt);
+
+  const call = (from: number, to: number): void => {
+    let peak = 0;
     let turn = 0;
     let room = 0;
-    for (let k = at; k < end; k++) {
-      turn += Math.abs(path.curv[k % count]!) * step;
-      room += (path.half[k % count]! - EDGE) / (end - at);
+    for (let k = from; k < to; k++) {
+      peak = Math.max(peak, Math.abs(at(k)));
+      turn += Math.abs(at(k)) * step;
+      room += (path.half[k % count]! - EDGE) / (to - from);
     }
-    const line = lineRadius(1 / bendAt(peak), turn, room);
+    const line = lineRadius(1 / peak, turn, room);
     const grade = GRADE_RADIUS.findIndex((radius) => line < radius) + 1;
+    if (grade === 0) return;
+    // The middle of its tight part, not the one sample that happens to be the tightest: a long even curve has no such place.
+    const isTight = (k: number): boolean => Math.abs(at(k)) >= EVEN * peak;
+    let first = from;
+    let last = to - 1;
+    while (!isTight(first)) first++;
+    while (!isTight(last)) last--;
     const place = (k: number): number => (k % count) * step;
-    if (grade > 0) bends.push({ grade, isHairpin: grade <= 2 && turn >= HAIRPIN_TURN, isLeft: side > 0, from: place(at), tightest: place(peak), to: place(end) });
-    at = end;
+    bends.push({ grade, isHairpin: grade <= 2 && turn >= HAIRPIN_TURN, isLeft: at(first) > 0, from: place(from), tightest: place((first + last) >> 1), to: place(to) });
+  };
+
+  /** Calls the stretch from `from` to `to`, which bends one way: its tightest part, as far as the road bends half as much, and what is left on either side by itself. */
+  const cut = (from: number, to: number): void => {
+    if ((to - from) * step < SPAN) return;
+    let peak = from;
+    for (let k = from; k < to; k++) if (Math.abs(at(k)) > Math.abs(at(peak))) peak = k;
+    const isIn = (k: number): boolean => Math.abs(at(k)) >= OPENS * Math.abs(at(peak));
+    let first = peak;
+    let end = peak + 1;
+    while (first > from && isIn(first - 1)) first--;
+    while (end < to && isIn(end)) end++;
+    // What is left too short to be a call of its own is this one's way in or out.
+    if ((first - from) * step < SPAN) first = from;
+    if ((to - end) * step < SPAN) end = to;
+    cut(from, first);
+    call(first, end);
+    cut(end, to);
+  };
+
+  /** Which way the road bends at `k`; 0 where it is straight. */
+  const sideAt = (k: number): number => (Math.abs(at(k)) < STRAIGHT ? 0 : Math.sign(at(k)));
+  // Read from a straight on, so no bend lies across the ends of the walk.
+  let start = 0;
+  while (start < count && sideAt(start) !== 0) start++;
+  for (let from = start; from < start + count; ) {
+    const side = sideAt(from);
+    let to = from + 1;
+    while (to < start + count && sideAt(to) === side) to++;
+    if (side !== 0) cut(from, to);
+    from = to;
   }
-  return bends.sort((a, b) => a.from - b.from);
+  return bends.sort((one, other) => one.from - other.from);
 }
 
 /** How far (m) on from `along` the place `to` of a loop `length` round lies, driven the course's way or (`isBack`) against it. */
