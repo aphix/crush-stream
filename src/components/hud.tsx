@@ -46,7 +46,7 @@ import type { RaceCommand } from "@/game/match/types";
 import { benchHoldsCommand } from "@/game/hud/submit-rules";
 import { MinigamePanel } from "@/components/minigame-panel";
 import { GameClock } from "@/components/game-clock";
-import { CityOverlay } from "@/components/city-hud";
+import { CityCorner, CityOverlay } from "@/components/city-hud";
 import { LastTenButton } from "@/components/last-ten";
 import { Crosshair } from "@/components/crosshair";
 import { WeaponWheel } from "@/components/weapon-wheel";
@@ -102,7 +102,7 @@ const SCENE_KEYS: [string, string][] = [
   ["B", "Wall"],
   ["K", "Balls"],
   [".", "Ramps"],
-  ["M", "Slow-mo"],
+  ["M", "Slow-mo (in the open world the map; slow-mo is its button in the Playback section)"],
   ["O", "Orbit"],
   ["U", "Audio"],
   ["Y", "Shape / lattice"],
@@ -122,8 +122,10 @@ const CAMERA_KEYS: [string, string][] = [
   ["V", "Camera view: chase, far, hood / trackside, wheel, orbit, auto, free fly"],
   ["Free fly · V", "Detached camera: W A S D · Space or PgUp up · Ctrl or PgDn down · Shift fast · wheel speed · drag look · V or Esc back"],
   ["Open world · Num + / Num −", "Skip the light to the next or the previous game hour, at once (this machine's light only: the crowd keeps its own hour)"],
-  ["Open world · in a car, on foot", "E, F or Y get out · E or F (X or Y on the pad) get in · Space or RB jump, vault, climb (sprinting takes you over by itself) · left-stick click walk slowly · scroll or hold Tab or LB: weapons · tap Tab or LB: arm / put away · right button or LT aim · left click or RT fire · E or X on the pad: what you face: a car's door, else use, sit, talk · G or B let go, set down, put away · V or Back view"],
+  ["Open world · in a car, on foot", "E, F or Y get out · E or F (X or Y on the pad) get in · Space or RB jump, vault, climb (sprinting takes you over by itself) · left-stick click walk slowly · scroll or hold LB: weapons · tap Tab or LB: arm / put away · right button or LT aim · left click or RT fire · E or X on the pad: what you face: a car's door, else use, sit, talk · G or B let go, set down, put away · V or Back view"],
   ["Open world · a cable out, on foot or driving", "Hold Q or D-pad → reel it in · X or D-pad ← cut it"],
+  ["Open world · Tab (hold)", "What there is to find in town stands in the view with its name and how far it is"],
+  ["Open world · M, or D-pad ↑ held", "The map: click a place (D-pad ← / →) to be led there, M, Esc or B to close it"],
   ["Open world · T or D-pad ↑", "Watch what goes on in town, and back to you (V too, or just walk on); Q / E or LB / RB: the previous or next person, foot cop or driver; drag or mouse look turns the view round them; it cuts on again 30 s after the last pick or turn"],
   ["Showcase · 1 to 9 · 0", "Throw a cone, crate, tire stack, hay bale, muscle car bumper, monster truck wheel, car wheel, man or woman at the point under the cursor (the number pad too); 0 clears everything thrown"],
 ];
@@ -248,16 +250,18 @@ function DesktopHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
         <LastTenButton state={state} engine={engine} className="mt-1" />
       </div>
 
-      {state.race ? (
-        <RaceReadouts race={state.race} corner={focus} />
-      ) : state.derbyView ? (
-        <div className="flex flex-col items-end self-start font-display tabular-nums" style={{ gridArea: "readouts" }}>
-          <Gauge view={state.derbyView} corner={false} />
-        </div>
-      ) : state.garage ? null : (
-        // The garage has no run to read: no speeds, no closing, no phase.
-        <Readouts state={state} />
-      )}
+      <CityCorner state={state} engine={engine}>
+        {state.race ? (
+          <RaceReadouts race={state.race} corner={focus} />
+        ) : state.derbyView ? (
+          <div className="flex flex-col items-end self-start font-display tabular-nums" style={{ gridArea: "readouts" }}>
+            <Gauge view={state.derbyView} corner={false} />
+          </div>
+        ) : state.garage ? null : (
+          // The garage has no run to read: no speeds, no closing, no phase.
+          <Readouts state={state} />
+        )}
+      </CityCorner>
 
       <div className="flex min-h-0 flex-col items-start" style={{ gridArea: "context" }}>
         <ScenePanels {...hud} touch={false} />

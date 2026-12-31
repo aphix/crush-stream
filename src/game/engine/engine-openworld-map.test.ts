@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { must } from "../kernel/must.test-util.ts";
 import { CITY_VIEW, type CityHud, viewRow } from "../hud/city-view.ts";
-import { OnFootRig } from "./engine-onfoot.test-util.ts";
+import { PAD_BUTTON } from "../vehicle/gamepad.ts";
+import { FRAME, holdPad, OnFootRig } from "./engine-onfoot.test-util.ts";
 import { freshCity } from "./openworld-street.test-util.ts";
 
 /** What the map says of somebody is this near (m) where he is. */
@@ -29,7 +30,11 @@ describe("given the real engine in the open world and what its compass and maps 
   beforeAll(async () => {
     rig = await OnFootRig.boot("#scene=openworld&seed=beef");
   });
-  beforeEach(() => freshCity(rig));
+  beforeEach(() => {
+    holdPad(null);
+    rig.engine.showMap(false);
+    freshCity(rig);
+  });
   afterAll(() => rig.dispose());
 
   it("when he sits at his wheel, then the map has him where his car is; when he gets out and walks off, where he stands", () => {
@@ -81,6 +86,99 @@ describe("given the real engine in the open world and what its compass and maps 
     rig.engine.pickMarker("blackout:0");
     rig.run(1.5);
     expect(city().selected, "a blackout that is over").toBe(null);
+  });
+
+  it("when he presses M, then the map is up, slow motion stays as it was, and the game goes on; M again puts it away", () => {
+    const { autoSlomo } = rig.engine;
+    const seconds = rig.engine["openWorld"].city!.crowdSeconds;
+    rig.press("KeyM");
+    expect(city().open, "up").toBe(true);
+    rig.run(1);
+    expect(rig.engine["openWorld"].city!.crowdSeconds, "the city's clock").toBeGreaterThan(seconds + 0.5);
+    rig.press("KeyM");
+    expect(city().open, "away").toBe(false);
+    expect(rig.engine.autoSlomo, "slow motion").toBe(autoSlomo);
+  });
+
+  it("when he presses Esc with the map up, then only the map goes: the game is not paused", () => {
+    rig.press("KeyM");
+    rig.press("Escape");
+    expect(city().open, "away").toBe(false);
+    expect(rig.engine.playing, "the game runs").toBe(true);
+    expect(rig.engine["race"].menuOpen, "no pause menu").toBe(false);
+  });
+
+  it("when he holds D-pad up, then the map is up; D-pad right picks the places from west to east, and B puts it away and the last one stays picked", () => {
+    const tap = (button: number): void => {
+      holdPad(button);
+      rig.run(FRAME);
+      holdPad(null);
+      rig.run(FRAME);
+    };
+    holdPad(PAD_BUTTON.up);
+    rig.run(0.2);
+    expect(city().open, "a moment in").toBe(false);
+    rig.run(0.3);
+    expect(city().open, "held").toBe(true);
+    expect(rig.engine["autoCamOn"], "the camera has not gone off to watch others").toBe(false);
+    holdPad(null);
+    rig.run(FRAME);
+    const pickedAt = (): number => {
+      const marker = city().markers.find(({ id }) => id === city().selected);
+      must(marker, "a place is picked");
+      return marker.x;
+    };
+    tap(PAD_BUTTON.right);
+    const first = pickedAt();
+    tap(PAD_BUTTON.right);
+    expect(pickedAt(), "the next one is not west of it").toBeGreaterThanOrEqual(first);
+    tap(PAD_BUTTON.left);
+    expect(pickedAt(), "and back").toBe(first);
+    tap(PAD_BUTTON.east);
+    expect(city().open, "away").toBe(false);
+    expect(pickedAt(), "still picked").toBe(first);
+    rig.engine.pickMarker(null);
+  });
+
+  it("when he holds Tab at the wheel, then the senses come up in a fifth of a second, the picture behind them goes with them, and both are gone as fast when he lets go", () => {
+    const { post } = rig.engine["cine"];
+    const sense = (): number => rig.engine.cityView()[CITY_VIEW.sense]!;
+    rig.engine["keys"].add("Tab");
+    rig.run(0.1);
+    expect(sense(), "a tap so far").toBe(0);
+    rig.run(0.15);
+    expect(sense(), "on the way up").toBeGreaterThan(0);
+    expect(sense(), "on the way up").toBeLessThan(1);
+    rig.run(0.2);
+    expect(sense(), "up").toBe(1);
+    expect(post.senses, "the picture").toBe(1);
+    rig.engine["keys"].delete("Tab");
+    rig.run(0.3);
+    expect(sense(), "gone").toBe(0);
+    expect(post.senses, "the picture").toBe(0);
+    expect(city().sensing, "nothing left of them on the page").toBe(false);
+  });
+
+  it("when he only taps D-pad up, then the camera goes off to watch others, as before, and no map is up", () => {
+    holdPad(PAD_BUTTON.up);
+    rig.run(0.1);
+    holdPad(null);
+    rig.run(FRAME);
+    expect(rig.engine["autoCamOn"], "watching others").toBe(true);
+    expect(city().open, "no map").toBe(false);
+    rig.press("KeyT");
+  });
+
+  it("when he presses M in the garage, then it is slow motion's key as in every scene but the open world", () => {
+    rig.engine.toggleGarage();
+    rig.run(1);
+    const { autoSlomo } = rig.engine;
+    rig.press("KeyM");
+    expect(rig.engine.autoSlomo, "slow motion").toBe(!autoSlomo);
+    expect(rig.engine["cityMap"].isOpen, "no map").toBe(false);
+    rig.press("KeyM");
+    rig.engine["setScene"]("openworld");
+    rig.run(3);
   });
 
   it("when he goes to the garage, then there is no city to show and asking where he is throws nothing; back in town there is one again", () => {

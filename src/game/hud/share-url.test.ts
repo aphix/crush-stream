@@ -55,6 +55,7 @@ describe("given a share state with every kind of field set", () => {
       minds: false,
       compass: false,
       cfriends: true,
+      minimap: false,
       squash: KNOB_RANGES.squash.min,
       buckle: 0.9,
       loop: false,

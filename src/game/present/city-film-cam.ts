@@ -86,14 +86,14 @@ const SPOT: Coverage = {
     { name: "long", along: -20, lead: 0, side: 8, up: 1.8, half: 3 },
   ],
 };
-/** A driver thrown out in a crash: near where he stops, about 1 s of his speed on (measured, thrown at 18 to 26 m/s), from beyond him, so what comes after him is in the frame. */
+/** A driver thrown out in a crash: near where he stops, about 1 s of his speed on (measured, thrown at 18 to 26 m/s), from beyond him, so what comes after him is in the frame. The film of him (`THROWN_SECONDS`) has time for three: the near one of him lying there is among them. */
 const THROWN: Coverage = {
   hold: 3.5,
   takes: [
     { name: "low", along: 3.5, lead: 1, side: 1.2, up: 0.5, half: 1.5 },
     { name: "beyond", along: 5.5, lead: 1, side: 1.7, up: 1.2, half: 1.6 },
-    { name: "far", along: 9, lead: 1, side: 2, up: 0.8, half: 1.8 },
     { name: "flank", along: 1.5, lead: 1, side: 3.5, up: 0.6, half: 1.5 },
+    { name: "far", along: 9, lead: 1, side: 2, up: 0.8, half: 1.8 },
   ],
 };
 const COVERAGE: Readonly<Record<FilmDoing, Coverage>> = { [FILM.still]: STILL, [FILM.pair]: PAIR, [FILM.walk]: WALK, [FILM.run]: RUN, [FILM.drive]: DRIVE, [FILM.chase]: CHASE, [FILM.down]: DOWN, [FILM.spot]: SPOT };
