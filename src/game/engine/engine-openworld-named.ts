@@ -1,6 +1,5 @@
 import * as THREE from "three";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
-import type { LookRay } from "../ai/civilians/civilian-look.ts";
 import { FOOT_COP_COUNT } from "../ai/openworld-crime/crime-constants.ts";
 import { hypot2, hypot3 } from "../kernel/physics-core.js";
 import { BODY_KIND, type BodyMotion } from "../net/body-codec.ts";
@@ -31,8 +30,8 @@ const CAR_BOX_SLACK_M = 0.3;
 const CAR_SLACK_M = 0.5;
 const PERSON_SLACK_M = 0.35;
 
-/** A named thing as the host places it: the world point, the thing's own speed (m/s), whether it can speed up (a driver, or a person), and how far past the point a shot aimed at it may fly (m). */
-export type Placed = { x: number; y: number; z: number; speed: number; driven: boolean; slack: number };
+/** A named thing as the host places it: the world point, the thing's own speed (m/s), whether it can speed up (a driver, or a person), how far past the point a shot aimed at it may fly (m), and the resident, cop or medic it is (`people-index`; -1: none of them). */
+export type Placed = { x: number; y: number; z: number; speed: number; driven: boolean; slack: number; person: number };
 
 const _spot = { x: 0, z: 0, speed: 0 };
 const _motion: BodyMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0 };
@@ -80,8 +79,7 @@ type NamedWorld = {
   playerSpeed(actor: number): number;
   doll: Pick & { slot: number };
   car: Pick & { car: number };
-  person: { along: number; index: number };
-  cop: { along: number; index: number };
+  person: Pick & { person: number };
 };
 
 /** A guest names what its aim ray met, and the host finds that thing where it stands now: the same thing, whichever machine draws it. */
@@ -152,19 +150,16 @@ export class NamedThings {
     out.z = dz;
   }
 
-  /** What the look along `ray` (reach `reach`, its nearest pick `nearest`) first met, into `out`: the pick the shot would take, in the shot's order. */
-  name(nearest: number, reach: number, ray: LookRay, out: Named): void {
+  /** What the look (reach `reach`, its nearest pick `nearest`) first met, into `out`: the pick the shot would take, in the shot's order. */
+  name(nearest: number, reach: number, out: Named): void {
     out.kind = NAMED.nothing;
     const world = this.world;
     const table = world.crowd();
     if (nearest >= reach || table === null) return;
     if (world.doll.along === nearest) {
       this.namePerson(world.bodies()?.personOfSlot(world.doll.slot) ?? -1, world.doll.x, world.doll.y, world.doll.z, out);
-    } else if (world.person.along === nearest) {
-      this.namePerson(world.person.index, ray.eyeX + ray.dirX * nearest, ray.eyeY + ray.dirY * nearest, ray.eyeZ + ray.dirZ * nearest, out);
-    } else if (world.cop.along === nearest) {
-      this.namePerson(personOf(BODY_KIND.cop, world.cop.index, table.bodies), ray.eyeX + ray.dirX * nearest, ray.eyeY + ray.dirY * nearest, ray.eyeZ + ray.dirZ * nearest, out);
-    } else this.nameCar(out);
+    } else if (world.person.along === nearest) this.namePerson(world.person.person, world.person.x, world.person.y, world.person.z, out);
+    else this.nameCar(out);
   }
 
   /** The car of the pick, its hit point in the car's own frame. */
@@ -202,6 +197,7 @@ export class NamedThings {
       out.speed = hypot3(car.velocity.x, car.velocity.y, car.velocity.z);
       out.driven = !world.carEmpty(id, car);
       out.slack = CAR_SLACK_M;
+      out.person = -1;
       return true;
     }
     const table = world.crowd();
@@ -214,6 +210,7 @@ export class NamedThings {
     out.speed = kind === NAMED.player && id !== world.ownCar() ? world.playerSpeed(id) : _spot.speed;
     out.driven = true;
     out.slack = PERSON_SLACK_M;
+    out.person = kind === NAMED.player ? -1 : person;
     return true;
   }
 }

@@ -890,6 +890,16 @@ export class OpenWorldBodies {
     return body !== NOBODY && (this.recovering[body] === 1 || this.seconds < this.hookedUntil[body]! || this.host.roped(this.slot[body]!) || !this.host.standing(this.slot[body]!));
   }
 
+  /** The pool slots, a bit each, of the bodies that are not drawn, since the crowd draws their people as it poses them (`drawAs`): a ray asks the crowd about those. */
+  posedSlots(): number {
+    let slots = 0;
+    for (let body = 0; body < this.size; body++) {
+      const person = this.resident[body]!;
+      if (person !== NOBODY && person < this.held.length && this.drawn[person] === 0) slots |= 1 << this.slot[body]!;
+    }
+    return slots;
+  }
+
   /** The person the body in pool slot `slot` stands for, -1 for none. */
   personOfSlot(slot: number): number {
     for (let body = 0; body < this.size; body++) if (this.resident[body]! !== NOBODY && this.slot[body] === slot) return this.resident[body]!;

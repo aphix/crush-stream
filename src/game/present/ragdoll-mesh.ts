@@ -38,7 +38,7 @@ const VEC4 = 4;
 const LEAST_TO_THUMB = 0.5;
 
 /** A pick's hit: the slot (-1: none), the world point and its distance along the ray (m). */
-type MeshHit = { slot: number; x: number; y: number; z: number; along: number };
+export type MeshHit = { slot: number; x: number; y: number; z: number; along: number };
 
 /** The shape attribute a slot's build is drawn in. */
 function shapeOf(flags: number): string {
@@ -104,10 +104,13 @@ const PICK_SLACK = 1e-3;
 
 /** Each vertex's bone pair (its group), and per group the rest ball its vertices lie in for every build: posed, they lie within that ball's radius of the segment between its centre carried by bone a and by bone b. */
 type PickGroups = {
-  ofVertex: Uint16Array;
   /** Per triangle, its vertices' one group, or -1 when they span several (then always skinned and tested). */
   ofTriangle: Int16Array;
-  always: Uint8Array;
+  /** The vertices the triangles use, and the triangles' corners, in sections: first those always skinned and tested, then group by group; and where each section starts, with the end last. */
+  vertices: Uint32Array;
+  firstVertex: Uint32Array;
+  corners: Uint32Array;
+  firstCorner: Uint32Array;
   a: Uint8Array;
   b: Uint8Array;
   centre: Float32Array;
@@ -120,6 +123,65 @@ type PickGroups = {
   points: Float32Array;
   drawn: Uint8Array;
 };
+
+/** How far (m) a triangle between two bones' vertices, or the armpit's halfway turn, can stand out of both bones' capsules (`BoneReach`). */
+const BETWEEN_BONES = 0.04;
+
+/** Per part, how far (m) from the line down its middle any build's vertices on it lie, and the greatest share they take of each `SITE`'s lag: a ray that passes every part farther off than that meets nobody. */
+type BoneReach = { radius: Float32Array; sways: Float32Array };
+
+const BONE_REACH = new WeakMap<THREE.BufferGeometry, BoneReach>();
+
+/** `lineToSegment`'s answer (m²): a decimal handed back by a call V8 does not inline is boxed. */
+const _apart = new Float64Array(1);
+const _fromA = new THREE.Vector3();
+const _fromB = new THREE.Vector3();
+
+/** Into `_apart`, how near (m², squared) the whole line of `ray` (its direction a unit) comes to the segment from `a` to `b`: looked at along the ray, how far its origin is from the segment. Never more than the ray itself comes. */
+function lineToSegment(ray: THREE.Ray, a: THREE.Vector3, b: THREE.Vector3): void {
+  _fromA.copy(a).sub(ray.origin);
+  _fromA.addScaledVector(ray.direction, -_fromA.dot(ray.direction));
+  _fromB.copy(b).sub(ray.origin);
+  _fromB.addScaledVector(ray.direction, -_fromB.dot(ray.direction)).sub(_fromA);
+  const long = _fromB.lengthSq();
+  const share = long > 0 ? Math.max(0, Math.min(1, -_fromA.dot(_fromB) / long)) : 0;
+  _apart[0] = _fromA.addScaledVector(_fromB, share).lengthSq();
+}
+
+function boneReachOf(geometry: THREE.BufferGeometry): BoneReach {
+  let reach = BONE_REACH.get(geometry);
+  if (reach === undefined) BONE_REACH.set(geometry, (reach = makeBoneReach(geometry)));
+  return reach;
+}
+
+function makeBoneReach(geometry: THREE.BufferGeometry): BoneReach {
+  const shapes = [floatsOf(geometry, "position", 3), floatsOf(geometry, SHAPE_WOMAN_ATTRIBUTE, VEC4), floatsOf(geometry, SHAPE_PORTLY_ATTRIBUTE, VEC4)] as const;
+  const sizes = [3, VEC4, VEC4] as const;
+  const kinds = floatsOf(geometry, KINDS_ATTRIBUTE, VEC4);
+  const bones = floatsOf(geometry, BONES_ATTRIBUTE, VEC4);
+  const radius = new Float32Array(PARTS.length);
+  const sways = new Float32Array(PARTS.length * SITES);
+  for (let i = 0; i < bones.length / VEC4; i++) {
+    const w = bones[i * VEC4 + 2]!;
+    for (let end = w === 1 ? 1 : 0; end < (w === 0 ? 1 : 2); end++) {
+      const bone = Math.round(bones[i * VEC4 + end]!);
+      const { c, h } = PARTS[bone]!;
+      for (let k = 0; k < shapes.length; k++) {
+        const at = i * sizes[k]!;
+        const up = shapes[k]![at + 1]! - c[1];
+        // One between two bones swings about their joint, at the line's end: as far from there as it is at rest.
+        const along = w === 0 || w === 1 ? Math.max(0, Math.abs(up) - h[1]) : Math.abs(h[1] - Math.abs(up));
+        radius[bone] = Math.max(radius[bone]!, Math.sqrt((shapes[k]![at]! - c[0]) ** 2 + along * along + (shapes[k]![at + 2]! - c[2]) ** 2));
+      }
+      for (const [lane, first] of LANE_FIRST.entries()) {
+        const named = kinds[i * VEC4 + 2 + lane]!;
+        const site = bone * SITES + first + Math.floor(named / 2);
+        sways[site] = Math.max(sways[site]!, named % 2);
+      }
+    }
+  }
+  return { radius, sways };
+}
 
 const PICK_GROUPS = new WeakMap<THREE.BufferGeometry, PickGroups>();
 
@@ -134,11 +196,11 @@ function makePickGroups(geometry: THREE.BufferGeometry): PickGroups {
   const { ofVertex, a, b } = bonePairs(floatsOf(geometry, BONES_ATTRIBUTE, VEC4));
   const spans = triangleGroups(geometry.index!, ofVertex, a, b);
   const count = ofVertex.length;
-  return { ofVertex, ...spans, a, b, ...restBalls(geometry, ofVertex, a.length), hit: new Uint8Array(a.length), points: new Float32Array(count * 3), drawn: new Uint8Array(count) };
+  return { ...spans, a, b, ...restBalls(geometry, ofVertex, a.length), hit: new Uint8Array(a.length), points: new Float32Array(count * 3), drawn: new Uint8Array(count) };
 }
 
 /** Each vertex's group: one per bone pair it blends between. */
-function bonePairs(bones: Float32Array): Pick<PickGroups, "ofVertex" | "a" | "b"> {
+function bonePairs(bones: Float32Array): Pick<PickGroups, "a" | "b"> & { ofVertex: Uint16Array } {
   const count = bones.length / VEC4;
   const keys = new Map<number, number>();
   const ofVertex = new Uint16Array(count);
@@ -192,20 +254,38 @@ function restBalls(geometry: THREE.BufferGeometry, ofVertex: Uint16Array, groups
   return { centre, radius, sways };
 }
 
-/** Each triangle's one group, or -1 with its vertices marked always skinned when they span groups or touch the armpit's torso-and-arm blend, which the halfway turn (`skinPoint`) carries off its groups' balls. */
-function triangleGroups(index: THREE.BufferAttribute, ofVertex: Uint16Array, a: Uint8Array, b: Uint8Array): Pick<PickGroups, "ofTriangle" | "always"> {
+/** The numbers of `section`, each in the section it names (-1: in none), section by section, and where each of the `count` sections starts, with the end last. */
+function bySection(section: Int16Array, count: number): { items: number[]; first: Uint32Array } {
+  const sections: number[][] = Array.from({ length: count }, () => []);
+  for (let item = 0; item < section.length; item++) if (section[item]! >= 0) sections[section[item]!]!.push(item);
+  const first = new Uint32Array(count + 1);
+  for (let at = 0; at < count; at++) first[at + 1] = first[at]! + sections[at]!.length;
+  return { items: sections.flat(), first };
+}
+
+/** Each triangle's one group, or -1 with its vertices always skinned when they span groups or touch the armpit's torso-and-arm blend, which the halfway turn (`skinPoint`) carries off its groups' balls. */
+function triangleGroups(index: THREE.BufferAttribute, ofVertex: Uint16Array, a: Uint8Array, b: Uint8Array): Pick<PickGroups, "ofTriangle" | "vertices" | "firstVertex" | "corners" | "firstCorner"> {
   const ofTriangle = new Int16Array(index.count / 3);
-  const always = new Uint8Array(ofVertex.length);
+  const vertexSection = new Int16Array(ofVertex.length).fill(-1);
   for (let t = 0; t < index.count; t += 3) {
     const g = ofVertex[index.getX(t)]!;
     if (ofVertex[index.getX(t + 1)] === g && ofVertex[index.getX(t + 2)] === g && !blendsTorsoAndArm(a[g]!, b[g]!, 0.5)) {
       ofTriangle[t / 3] = g;
+      for (let k = 0; k < 3; k++) if (vertexSection[index.getX(t + k)] === -1) vertexSection[index.getX(t + k)] = g + 1;
       continue;
     }
     ofTriangle[t / 3] = -1;
-    for (let k = 0; k < 3; k++) always[index.getX(t + k)] = 1;
+    for (let k = 0; k < 3; k++) vertexSection[index.getX(t + k)] = 0;
   }
-  return { ofTriangle, always };
+  const vertices = bySection(vertexSection, a.length + 1);
+  const triangles = bySection(ofTriangle.map((g) => g + 1), a.length + 1);
+  return {
+    ofTriangle,
+    vertices: Uint32Array.from(vertices.items),
+    firstVertex: vertices.first,
+    corners: Uint32Array.from(triangles.items.flatMap((t) => [index.getX(3 * t), index.getX(3 * t + 1), index.getX(3 * t + 2)])),
+    firstCorner: triangles.first.map((t) => 3 * t),
+  };
 }
 
 /**
@@ -626,6 +706,7 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
   /** Makes this body geometry's pick tables now, so the first shot does not: called where a scene's bodies can be shot, since a mesh nobody shoots needs none. */
   warmPicks(): void {
     pickGroupsOf(this.geometry);
+    boneReachOf(this.geometry);
   }
 
   /** Where slot `s`'s seat table starts in `seatTables` (made now if it was not since it was dressed): what a stoop sitter's hips must stand over and clear. */
@@ -665,6 +746,22 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     return ray.intersectsSphere(_reach);
   }
 
+  /** Whether `ray` (the slot's own, `ownRay`) passes any part of person `s` near enough to meet what is drawn on it: asked before a slot is skinned. */
+  private nearsBones(s: number, ray: THREE.Ray): boolean {
+    const { radius, sways } = boneReachOf(this.geometry);
+    for (let k = 0; k < PARTS.length; k++) {
+      const { c, h } = PARTS[k]!;
+      bonePoint(this.rows, s, k, _o.set(c[0], c[1] + h[1], c[2]), _va);
+      bonePoint(this.rows, s, k, _o.set(c[0], c[1] - h[1], c[2]), _vb);
+      let swayed = 0;
+      for (let site = 0; site < SITES; site++) if (sways[k * SITES + site]! > 0) swayed += sways[k * SITES + site]! * _sway.fromArray(this.rows, (s * ROW_TEXELS + ORBS_AT + site) * 4).length();
+      const reach = radius[k]! + SWAY_MOST * swayed + LAID_MOST * sways[k * SITES + SITE.HAIR]! + BETWEEN_BONES;
+      lineToSegment(ray, _va, _vb);
+      if (_apart[0]! <= reach * reach) return true;
+    }
+    return false;
+  }
+
   /** The first point of slot `s`'s boxes that `ray` (the slot's own, `ownRay`) meets, into `_at`; false when it passes them all. */
   private meetsBox(s: number, ray: THREE.Ray): boolean {
     const { parts } = this.rigs[s]!;
@@ -699,14 +796,18 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     const shape = floatsOf(this.geometry, name, size);
     const kinds = floatsOf(this.geometry, KINDS_ATTRIBUTE, VEC4);
     const bones = floatsOf(this.geometry, BONES_ATTRIBUTE, VEC4);
-    const { ofVertex, always, hit, points, drawn } = groups;
-    for (let i = 0; i < drawn.length; i++) {
-      if (hit[ofVertex[i]!] === 0 && always[i] === 0) continue;
-      drawn[i] = this.posedFrom(s, i, flags, shape, size, kinds, bones, _o) ? 1 : 0;
-      // Stored here, not by `_o.toArray`: its store serves every kind of array, so it boxes each double (48 B a vertex, 175 KB a shot).
-      points[3 * i] = _o.x;
-      points[3 * i + 1] = _o.y;
-      points[3 * i + 2] = _o.z;
+    const { vertices, firstVertex, hit, points, drawn } = groups;
+    for (let section = 0; section <= hit.length; section++) {
+      if (section > 0 && hit[section - 1] === 0) continue;
+      const end = firstVertex[section + 1]!;
+      for (let at = firstVertex[section]!; at < end; at++) {
+        const i = vertices[at]!;
+        drawn[i] = this.posedFrom(s, i, flags, shape, size, kinds, bones, _o) ? 1 : 0;
+        // Stored here, not by `_o.toArray`: its store serves every kind of array, so it boxes each double (48 B a vertex, 175 KB a shot).
+        points[3 * i] = _o.x;
+        points[3 * i + 1] = _o.y;
+        points[3 * i + 2] = _o.z;
+      }
     }
     return groups;
   }
@@ -721,7 +822,8 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
       let swayed = 0;
       for (let site = 0; site < SITES; site++) if (sways[g * SITES + site]! > 0) swayed += sways[g * SITES + site]! * _sway.fromArray(this.rows, (s * ROW_TEXELS + ORBS_AT + site) * 4).length();
       const reach = radius[g]! + SWAY_MOST * swayed + LAID_MOST * sways[g * SITES + SITE.HAIR]! + PICK_SLACK;
-      hit[g] = ray.distanceSqToSegment(_va, _vb) <= reach * reach ? 1 : 0;
+      lineToSegment(ray, _va, _vb);
+      hit[g] = _apart[0]! <= reach * reach ? 1 : 0;
     }
   }
 
@@ -761,28 +863,43 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
   }
 
   /**
-   * The hit `raycast` sorts first for `ray` (world) between `near` and `far` m among the slots other than `skip`: its slot (-1: none), world point
+   * The hit `raycast` sorts first for `ray` (world) between `near` and `far` m among the slots other than `skip` and those of `passed` (a bit each): its slot (-1: none), world point
    * and distance into `out`. A bullet's pick: no hit list, no sort, no allocation.
    */
-  nearestHit(ray: THREE.Ray, near: number, far: number, skip: number, out: MeshHit): void {
+  nearestHit(ray: THREE.Ray, near: number, far: number, skip: number, out: MeshHit, passed = 0): void {
+    this.aim(ray, out);
+    for (let s = 0; s < this.end; s++) if (s !== skip && ((passed >> s) & 1) === 0) this.hitSlot(s, ray, near, far, out);
+  }
+
+  /** `nearestHit` of slot `s` alone. */
+  slotHit(s: number, ray: THREE.Ray, near: number, far: number, out: MeshHit): void {
+    this.aim(ray, out);
+    this.hitSlot(s, ray, near, far, out);
+  }
+
+  /** `out` emptied and `_local` made `ray` in the mesh's frame, for the `hitSlot`s that follow. */
+  private aim(ray: THREE.Ray, out: MeshHit): void {
     out.slot = -1;
     out.along = Infinity;
     _inverse.copy(this.matrixWorld).invert();
     _local.copy(ray).applyMatrix4(_inverse);
-    const index = this.geometry.index!;
+  }
+
+  private hitSlot(s: number, ray: THREE.Ray, near: number, far: number, out: MeshHit): void {
+    if (((this.shown >> s) & 1) === 0 || !this.crosses(s, this.ownRay(s))) return;
+    if (this.rigs[s] !== PERSON) {
+      if (this.meetsBox(s, _own)) this.takeHit(s, ray, near, far, out);
+      return;
+    }
+    if (!this.nearsBones(s, _own)) return;
     const cull = this.material.side !== THREE.DoubleSide;
-    for (let s = 0; s < this.end; s++) {
-      if (s === skip || ((this.shown >> s) & 1) === 0 || !this.crosses(s, this.ownRay(s))) continue;
-      if (this.rigs[s] !== PERSON) {
-        if (this.meetsBox(s, _own)) this.takeHit(s, ray, near, far, out);
-        continue;
-      }
-      const { ofTriangle, hit, points, drawn } = this.skinSlot(s, _own);
-      for (let t = 0; t < index.count; t += 3) {
-        const g = ofTriangle[t / 3]!;
-        if (g >= 0 && hit[g] === 0) continue;
-        const a = index.getX(t);
-        if (drawn[a] === 0 || _own.intersectTriangle(_va.fromArray(points, 3 * a), _vb.fromArray(points, 3 * index.getX(t + 1)), _vc.fromArray(points, 3 * index.getX(t + 2)), cull, _at) === null) continue;
+    const { corners, firstCorner, hit, points, drawn } = this.skinSlot(s, _own);
+    for (let section = 0; section <= hit.length; section++) {
+      if (section > 0 && hit[section - 1] === 0) continue;
+      const end = firstCorner[section + 1]!;
+      for (let t = firstCorner[section]!; t < end; t += 3) {
+        const a = corners[t]!;
+        if (drawn[a] === 0 || _own.intersectTriangle(_va.fromArray(points, 3 * a), _vb.fromArray(points, 3 * corners[t + 1]!), _vc.fromArray(points, 3 * corners[t + 2]!), cull, _at) === null) continue;
         this.takeHit(s, ray, near, far, out);
       }
     }

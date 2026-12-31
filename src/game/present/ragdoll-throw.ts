@@ -10,7 +10,7 @@ import { VIP_LOOK } from "./dummy-dress.ts";
 import { isUnderAge } from "./dummy-person.ts";
 import { guardDress, passengerThrow } from "./people.ts";
 import { FADE_SECONDS } from "./fade-doors.ts";
-import { FIGURE_KG, knocksDown, type FigureStrike, weightShare } from "../scenes/figure-strike.ts";
+import { FIGURE_KG, knocksDown, type FigureStrike, type StrikePoint, weightShare } from "../scenes/figure-strike.ts";
 import type { HeldPose, PropDraw, PropTrace } from "./ragdoll-props.ts";
 import { NO_RELEASE_SCALE, type ReleaseScale } from "./ragdoll-boxes.ts";
 import type { Shape } from "@dimforge/rapier3d-simd";
@@ -39,6 +39,8 @@ const _r = new THREE.Vector3();
 const _c = new THREE.Vector3();
 const _cq = new THREE.Quaternion();
 const _v = { x: 0, y: 0, z: 0 };
+/** The way of a shot that lands (`strikePoint`). */
+const _way = new THREE.Vector3();
 const Y = new THREE.Vector3(0, 1, 0);
 const _roll = new THREE.Vector3();
 const _com = new THREE.Vector3();
@@ -195,9 +197,20 @@ export abstract class RagdollThrower extends RagdollStepper {
     t.life = life;
     this.pick();
     if (this.mode === "remote") this.launchRemote(t, cars);
-    else if (this.world) return this.spawn(t);
-    else this.later(t);
+    else if (this.world) {
+      if (s.point === undefined) return this.spawn(t);
+      t.v.set(0, 0, 0);
+      t.w.set(0, 0, 0);
+      const slot = this.spawn(t);
+      this.strikePoint(slot, s.point);
+      return slot;
+    } else this.later(t);
     return -1;
+  }
+
+  /** A shot lands on the dummy in `slot` at `at` (`strikeWalker`), if it has not already. */
+  private strikePoint(slot: number, at: StrikePoint): void {
+    if (at.speed > 0) this.strikeWalker(slot, _p.set(at.x, at.y, at.z), _way.set(at.dirX, at.dirY, at.dirZ), at.speed);
   }
 
   /** Throw `t` once Rapier is in (`stepWorld`): a copy of it, waiting. */
@@ -375,11 +388,12 @@ export abstract class RagdollThrower extends RagdollStepper {
   /**
    * A car ran him down (`runsDown`; `s` from `fell`, the launch a lawn guard or the VIP takes): every part moves as one body at the strike's
    * velocity and spin, he goes limp (`Walker.struck`) and ignores the car for `GRACE` s, as a thrown figure does. Nothing while he is not out.
-   * `slot`: the walker struck (the player's, or a civilian's body).
+   * `slot`: the walker struck (the player's, or a civilian's body). A shot (`s.point`) moves what it hits.
    */
   knockWalker(s: FigureStrike, slot = WALKER_SLOT): void {
     const d = this.dolls[slot];
     if (!d?.live) return;
+    if (s.point !== undefined) return this.strikePoint(slot, s.point);
     this.leaveGround(d);
     const centre = d.bodies[0]!.translation();
     _s.set(s.wx, s.wy, s.wz);

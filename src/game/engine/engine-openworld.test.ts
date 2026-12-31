@@ -708,6 +708,7 @@ describe("given the hook aimed at the drawn people of the open world", () => {
     ray.eyeY = feetY + CHEST_HEIGHT;
     ray.eyeZ = z;
     ray.dirX = 1;
+    ray.dirZ = 0;
     return ray;
   }
 

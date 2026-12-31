@@ -1,5 +1,5 @@
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
-import { blankStrike, CAR_REACH_SQUARED, fell, felled, FLYING_NOTES, flyingNear, noteFlying, RUN_DOWN, runDownBy, thrownBy, type FigureStrike } from "../../scenes/figure-strike.ts";
+import { blankStrike, CAR_REACH_SQUARED, fell, felled, FLYING_NOTES, flyingNear, noteFlying, RUN_DOWN, runDownBy, thrownBy, type FigureStrike, type StrikePoint } from "../../scenes/figure-strike.ts";
 import type { DeformableCar } from "../../vehicle/car.ts";
 import { LOOSE_BODIES } from "../../vehicle/part-state.ts";
 import { activeGround } from "../../world/ground.ts";
@@ -371,11 +371,13 @@ export class CrimeScene {
     return chestMet(this.copPoses, FOOT_COP_COUNT, null, ray, radius, reach, out);
   }
 
-  /** A bullet takes foot cop `cop`: down as a car's knock puts him, thrown along the shot. Authority only. */
-  shootCop(cop: number, dirX: number, dirZ: number, seconds: number): void {
+  /** A bullet takes foot cop `cop`, at `point`: down as a car's knock puts him, along the shot. Authority only. */
+  shootCop(cop: number, dirX: number, dirZ: number, seconds: number, point?: StrikePoint): void {
     if (!this.authority || this.copPoses.shown[cop] === 0) return;
     const poses = this.copPoses;
-    this.downCop(cop, felled(cop, poses.x[cop]!, this.copGround(cop), poses.z[cop]!, dirX, dirZ, blankStrike()), seconds);
+    const strike = felled(cop, poses.x[cop]!, this.copGround(cop), poses.z[cop]!, dirX, dirZ, blankStrike());
+    strike.point = point;
+    this.downCop(cop, strike, seconds);
   }
 
   /** The hook takes shown foot cop `cop`, who keeps his feet: whoever is in his hands walks free, and the player has fought the law, as a punch on a cop is. False without authority or when he is not shown. */

@@ -26,10 +26,9 @@ const things = new NamedThings({
   playerSpeed: () => world.playerSpeed,
   doll: { ...picks, slot: -1 },
   car: { ...picks, car: -1 },
-  person: { along: Infinity, index: -1 },
-  cop: { along: Infinity, index: -1 },
+  person: { ...picks, person: -1 },
 });
-const placed: Placed = { x: 0, y: 0, z: 0, speed: 0, driven: true, slack: 0 };
+const placed: Placed = { x: 0, y: 0, z: 0, speed: 0, driven: true, slack: 0, person: -1 };
 /** The grace past a car's box the host allows (m), and an offset well past it. */
 const SLACK_M = 0.3;
 const WELL_PAST_M = 1;
@@ -104,8 +103,7 @@ describe("given a guest and his host with a civilian, a foot cop and a kneeling 
       playerSpeed: () => 0,
       doll: { ...picks, slot: -1 },
       car: { ...picks, car: -1 },
-      person: { along: Infinity, index: -1 },
-      cop: { along: Infinity, index: -1 },
+      person: { ...picks, person: -1 },
     });
   };
   const guest = machine(12);
@@ -159,8 +157,7 @@ describe("given the host's own people as it draws them: only the players pass th
     playerSpeed: () => SPRINTING_MPS,
     doll: { ...picks, slot: -1 },
     car: { ...picks, car: -1 },
-    person: { along: Infinity, index: -1 },
-    cop: { along: Infinity, index: -1 },
+    person: { ...picks, person: -1 },
   });
 
   // A guard: the speed of a civilian the crowd draws is her pose row's, and she is never a figure of the shared people on the host (it records players only).
