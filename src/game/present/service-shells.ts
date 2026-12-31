@@ -10,6 +10,7 @@ import type { HungBody, SirenLamps } from "../vehicle/car-core.ts";
 import { GARAGE_DOOR } from "../world/openworld/garage-bay.ts";
 import { CANVAS_WHITE, canvasTexture } from "./lab-art.ts";
 import { CAR_STYLES } from "../vehicle/car-variants.ts";
+import { MINT, STRAWBERRY } from "./food-art.ts";
 import { solidsOf } from "./piece-solids.ts";
 import { box, cyl, painted, type Piece } from "./prefab-pieces.ts";
 
@@ -28,6 +29,9 @@ const LENS_AMBER = 0x7a3a0c;
 const SWEEPER_YELLOW = 0xe0a81c;
 const SWEEPER_RIB = 0xb98814;
 const BRISTLE = 0x3a3d40;
+const ICE_CREAM_WHITE = 0xfbf3e4;
+const AWNING_RED = 0xd9506a;
+const WAFFLE = 0xc98a45;
 const TOW_BLUE = 0x1f4f8f;
 const STEEL = 0x8b9299;
 const DOOR_STEEL = 0x9aa3a8;
@@ -36,16 +40,17 @@ const DOOR_IN = 0.12;
 const SLAT_TALL = 0.155;
 const ORIGIN = new THREE.Vector3();
 /** Each begins with `SERVICE_BODY`, and so do its parts' names: the distance detail leaves them on. */
-const SHELL_NAMES = ["service-bus", "service-truck", "service-sweeper", "service-tow", "service-ambulance"] as const;
+const SHELL_NAMES = ["service-bus", "service-truck", "service-sweeper", "service-ice-cream", "service-tow", "service-ambulance"] as const;
 const SWEEPER_SHELL = 2;
-const TOW_SHELL = 3;
-const AMBULANCE_SHELL = 4;
+const ICE_CREAM_SHELL = 3;
+const TOW_SHELL = 4;
+const AMBULANCE_SHELL = 5;
 
-/** A body `half` m either side of the car's middle with the side outline `points` (z forward, y up). */
-function hull(points: readonly (readonly [number, number])[], colour: number, material: MaterialId, half = HALF_WIDTH): Piece {
+/** A body `half` m either side of `middle` (m, the car's own if not said) with the side outline `points` (z forward, y up). */
+function hull(points: readonly (readonly [number, number])[], colour: number, material: MaterialId, half = HALF_WIDTH, middle = 0): Piece {
   const outline = new THREE.Shape(points.map(([z, y]) => new THREE.Vector2(z, y)));
   const geometry = new THREE.ExtrudeGeometry(outline, { depth: 2 * half, bevelEnabled: false });
-  return [geometry.rotateY(-Math.PI / 2).translate(half, 0, 0), colour, material];
+  return [geometry.rotateY(-Math.PI / 2).translate(middle + half, 0, 0), colour, material];
 }
 
 /** A plate standing a finger proud of both sides, from z0 to z1 and y0 to y1. */
@@ -110,6 +115,44 @@ function sweeperBody(): Piece[] {
     [cyl(0.08, 0.08, 0.8, 1.9, 10).translate(-0.9, 0, -0.56), HOPPER, MAT.RUBBER],
     [cyl(0.07, 0.08, 2.15, 2.19, 10).translate(0, 0, -0.86), HOPPER, MAT.RUBBER],
     [lampDome().translate(0, 0.18, -0.86), LENS_AMBER, MAT.PLASTIC],
+  ];
+}
+
+/** The ice cream truck's hatch, on the kerb side (-x): from `back` to `front` along the car, its counter at `low`, its top at `high`, in the wall `side` out from the middle (m). */
+export const HATCH = { back: -2.06, front: -0.98, low: 1.14, high: 1.84, side: HALF_WIDTH } as const;
+/** Behind the hatch the box is hollow, this far in (m). */
+const HATCH_DEPTH = 0.6;
+/** Whoever sells sits on a stool behind the counter: her hips are here (m, car frame). */
+export const HATCH_STOOL = { x: -0.62, y: 0.95, z: (HATCH.back + HATCH.front) / 2 } as const;
+const AWNING_STRIPES = 6;
+/** The awning is this much wider (m) than the hatch at each end. */
+const AWNING_EAVES = 0.06;
+
+/** The ice cream truck: a tall box over the bed, a hatch with a counter and a striped awning on the kerb side, and a cone of two scoops on the roof. */
+function iceCreamBody(): Piece[] {
+  const eaves = AWNING_EAVES;
+  const { back, front, low, high } = HATCH;
+  const middle = (back + front) / 2;
+  const wide = (front - back + 2 * eaves) / AWNING_STRIPES;
+  const awning = Array.from({ length: AWNING_STRIPES }, (_, at): Piece => [box(0.5, 0.03, wide, 0, 0, 0).rotateZ(0.42).translate(-HALF_WIDTH - 0.23, high - 0.02, back - eaves + (at + 0.5) * wide), at % 2 === 0 ? AWNING_RED : ICE_CREAM_WHITE, MAT.PLASTIC]);
+  const scoop = (radius: number, y: number, colour: number): Piece => [new THREE.SphereGeometry(radius, 12, 8).translate(0, y, -1.5), colour, MAT.PLASTIC];
+  // The kerb side is in four parts round the hatch, as deep as the box is hollow.
+  const kerbSide = (points: readonly (readonly [number, number])[]): Piece => hull(points, ICE_CREAM_WHITE, MAT.CAR_PAINT, HATCH_DEPTH / 2, HATCH_DEPTH / 2 - HALF_WIDTH);
+  return [
+    hull([[-0.62, 0.8], [-0.62, 2.1], [-0.74, 2.24], [-2.32, 2.24], [-2.42, 2.12], [-2.42, 0.8]], ICE_CREAM_WHITE, MAT.CAR_PAINT, HALF_WIDTH - HATCH_DEPTH / 2, HATCH_DEPTH / 2),
+    kerbSide([[-0.62, 0.8], [-0.62, low], [-2.42, low], [-2.42, 0.8]]),
+    kerbSide([[-0.62, high], [-0.62, 2.1], [-0.74, 2.24], [-2.32, 2.24], [-2.42, 2.12], [-2.42, high]]),
+    kerbSide([[-0.62, low], [-0.62, high], [front, high], [front, low]]),
+    kerbSide([[back, low], [back, high], [-2.42, high], [-2.42, low]]),
+    bothSides(-2.4, -0.64, 0.82, 1.04, STRAWBERRY, MAT.CAR_PAINT),
+    [box(0.02, high - low, front - back, HATCH_DEPTH - HALF_WIDTH, (low + high) / 2, middle), HOPPER, MAT.RUBBER],
+    [box(0.26, 0.04, front - back + 0.08, -HALF_WIDTH - 0.12, low, middle), STEEL, MAT.PAINTED_METAL],
+    ...awning,
+    [box(0.9, 0.5, 0.03, 0, 1.62, -2.42), GLASS, MAT.GLASS],
+    [box(1.5, 0.12, 0.05, 0, 0.62, -2.38), STEEL, MAT.PAINTED_METAL],
+    [cyl(0.17, 0.03, 2.2, 2.66, 10).translate(0, 0, -1.5), WAFFLE, MAT.PLASTIC],
+    scoop(0.21, 2.74, STRAWBERRY),
+    scoop(0.17, 2.97, MINT),
   ];
 }
 
@@ -368,7 +411,7 @@ function halvesOf(body: THREE.BufferGeometry): { panels: THREE.BufferGeometry; t
   return { panels: over(panels), trim: over(trim) };
 }
 
-/** The name on the doors of the tow truck and of the street sweeper: a plate this big (m), this far out from the car's middle, before the door's curve. */
+/** The name on the doors of the tow truck, the street sweeper and the ice cream truck: a plate this big (m), this far out from the car's middle, before the door's curve. */
 const NAME_PLATE = { wide: 0.78, high: 0.26, out: 0.775, y: 0.8, z: 0.1 } as const;
 
 function namePlate(ground: string, name: string, trade: string): THREE.MeshStandardMaterial {
@@ -418,7 +461,7 @@ export class RollerDoor {
 
 const shownToCamera = (part: THREE.Object3D): void => part.layers.enable(0);
 
-type Shelled = Pick<DeformableCar, "group" | "crashed" | "deform"> & Partial<Pick<DeformableCar, "sirenLamps" | "litSiren" | "paintRoughness" | "hungBody" | "cage">>;
+type Shelled = Pick<DeformableCar, "group" | "crashed" | "deform"> & Partial<Pick<DeformableCar, "sirenLamps" | "litSiren" | "paintRoughness" | "wornBody" | "cage">>;
 
 /** The body drawn of `pieces` as what stands on it and walks into it meets it; made before `painted` takes them apart. */
 type Solid = { solids: Int32Array[]; top: number; reach: number };
@@ -439,7 +482,7 @@ const LENS_VERTICES = 36;
 /** The doors swing on by no more than this (s) in a frame, however far the clock went. */
 const SWING_STEP = 0.1;
 
-/** The bodies that make a pickup the bus, another the rubbish truck, the street sweeper or the tow truck, by their place in `ServiceCars.carOf`, and last the ambulance: two meshes each, the panels in the cars' own paint and the trim, hung on the car it is now, bent with the bed's cage once the car is crashed. */
+/** The bodies that make a pickup the bus, another the rubbish truck, the street sweeper, the ice cream truck or the tow truck, by their place in `ServiceCars.carOf`, and last the ambulance: two meshes each, the panels in the cars' own paint and the trim, hung on the car it is now, bent with the bed's cage once the car is crashed. */
 export class ServiceShells {
   /** The bodies on no car wait here, hidden. In the scene from the start, so its warm-up builds their shaders: WebGPU built them in the frame of the first bus, 160 ms. */
   readonly waiting = new THREE.Group();
@@ -473,10 +516,10 @@ export class ServiceShells {
     const doors = [ambulanceDoor(1), ambulanceDoor(-1)] as const;
     const rescueSolid = solidOf([...rescue, ...doors[0], ...doors[1]], rescue.length);
     const ambulance = withDoors(painted(rescue), painted(doors[0]), painted(doors[1]));
-    const others = [busBody(), truckBody(), sweeperBody(), towBody()];
+    const others = [busBody(), truckBody(), sweeperBody(), iceCreamBody(), towBody()];
     const solids = [...others.map((pieces) => solidOf(pieces)), rescueSolid];
     const bodies = [...others.map(painted), ambulance.geometry];
-    this.hung = bodies.map((body, service) => ({ ...solids[service]!, position: body.getAttribute("position").array, version: 0 }));
+    this.hung = bodies.map((body, service) => ({ ...solids[service]!, position: body.getAttribute("position").array, at: null, version: 0 }));
     this.shells = bodies.map((body, service) => {
       const { panels, trim } = halvesOf(body);
       const shell = new THREE.Mesh(panels, makePaintMaterial(0xffffff, CAR_STYLES.pickup.paintFinish));
@@ -531,9 +574,15 @@ export class ServiceShells {
     this.bends[AMBULANCE_SHELL]!.push(bendsOf(lettering.geometry, lettering.leaves));
     this.nameOn(TOW_SHELL, namePlate("#1f4f8f", "MOORE", "AUTO BODY · TOWING"));
     this.nameOn(SWEEPER_SHELL, namePlate("#2b2f33", "CITY STREETS", "SWEEPER · KEEP BACK"));
+    // On the street side of the box too, where there is no hatch.
+    const big = this.nameOn(ICE_CREAM_SHELL, namePlate("#d9506a", "ICE CREAM", "CONES · 2 SCOOPS")).clone();
+    big.scale.setScalar(1.9);
+    big.position.set(HALF_WIDTH + 0.02, 1.6, -1.52);
+    big.rotation.y = Math.PI / 2;
+    this.shells[ICE_CREAM_SHELL]!.add(big);
   }
 
-  private nameOn(service: number, material: THREE.MeshStandardMaterial): void {
+  private nameOn(service: number, material: THREE.MeshStandardMaterial): THREE.Mesh {
     const plate = new THREE.Mesh(new THREE.PlaneGeometry(NAME_PLATE.wide, NAME_PLATE.high), material);
     this.plates.push(plate);
     for (const side of [-1, 1]) {
@@ -542,6 +591,7 @@ export class ServiceShells {
       name.position.set(side * NAME_PLATE.out, NAME_PLATE.y, NAME_PLATE.z);
       this.shells[service]!.add(name);
     }
+    return plate;
   }
 
   /** Once a frame: each body on its car (`carOf`, by service), or on none; `seconds` on any clock flash the tow truck's lamps and the sweeper's beacon. `ambulance`: the car that is one, its back doors open while it is `loading`. */
@@ -583,8 +633,8 @@ export class ServiceShells {
   private wear(service: number, car: Shelled | null): void {
     const was = this.wornBy[service]!;
     if (was === car) return;
-    if (was !== null && was.hungBody === this.hung[service]) was.hungBody = null;
-    if (car !== null) car.hungBody = this.hung[service]!;
+    if (was !== null && was.wornBody === this.hung[service]) was.wornBody = null;
+    if (car !== null) car.wornBody = this.hung[service]!;
     this.wornBy[service] = car;
   }
 

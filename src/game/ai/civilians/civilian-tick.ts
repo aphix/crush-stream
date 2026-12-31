@@ -3,7 +3,8 @@ import { isDayTick, isHourTick } from "./civilian-clock.ts";
 import { DECISION_HZ, NEVER_TICK, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { applyReactionEvents, applySocietyEvents, completeEvents, reopenClosedPlaces } from "./civilian-events.ts";
 import { legPose } from "./civilian-leg.ts";
-import { decideResident } from "./civilian-plan.ts";
+import { cutDwellForDuty, decideResident } from "./civilian-plan.ts";
+import { hearJingle, leaveUnserved } from "./society-ice-cream.ts";
 import type { CityState } from "./civilian-state.ts";
 import { buildAnswer, type TickAnswer } from "./civilian-wire.ts";
 import { runAntic } from "./society-antics.ts";
@@ -12,10 +13,12 @@ import { CUE, setCue } from "./society-cues.ts";
 import { runGameDay } from "./society-day.ts";
 import { stepDogs } from "./society-dogs.ts";
 import { DUTIES } from "./society-duties.ts";
+import { stepGossip } from "./society-gossip.ts";
 import { EVENINGS } from "./society-evenings.ts";
 import { tendStories } from "./society-heirs.ts";
 import { offerSeats, shareTheWay } from "./society-share.ts";
-import { sweepStreets, tipBins, handsDue, isOnSpot } from "./society-litter.ts";
+import { sweepStreets, tipBins, handsDue, isOnSpot, keepGear } from "./society-litter.ts";
+import { stirInTheDark } from "./society-blackout.ts";
 import { runBarCue } from "./society-nightlife.ts";
 import { takeSides } from "./society-radio.ts";
 import { callIn } from "./society-rain.ts";
@@ -56,14 +59,16 @@ function decideDue(state: CityState, tick: number): void {
  * the state, so the worker and the main thread, stepping the same ticks in order, keep equal states.
  */
 function stepTick(state: CityState, tick: number): void {
+  state.linesLogged.length = 0;
   applyReactionEvents(state, tick);
   if (isHourTick(tick)) {
     applySocietyEvents(state, tick);
     reopenClosedPlaces(state, tick);
     expireWanted(state, tick);
     takeSides(state, tick);
-    tendStories(state, tick);
+    tendStories(state, tick, cutDwellForDuty);
     keepNeighboursUp(state, tick);
+    keepGear(state, tick);
     if (tick > 0 && isDayTick(tick, state.startHour)) runGameDay(state, tick);
   }
   tipBins(state, tick);
@@ -71,7 +76,11 @@ function stepTick(state: CityState, tick: number): void {
   stepDogs(state, tick);
   tendDoors(state, tick);
   callIn(state, tick);
+  stirInTheDark(state, tick);
+  hearJingle(state, tick, DUTIES.bringAlong);
+  leaveUnserved(state, tick);
   decideDue(state, tick);
+  stepGossip(state, tick);
   completeEvents(state, tick);
   state.nextTick = tick + 1;
 }

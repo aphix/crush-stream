@@ -72,7 +72,7 @@ export function newCast(hour: number, map = societyMap): Cast {
 }
 
 /** The whole neighbourhood: built when the first scene that plays there is staged. */
-const cityMap = once(() => buildOpenWorldMap(layOutLots()));
+export const cityMap = once(() => buildOpenWorldMap(layOutLots()));
 
 /** Somebody well rested whose friends never came (a mood that holds), with the most of `trait` (the least: `least`), is at home by the door of the place called `name`. */
 function stageCaller(cast: Cast, name: string, trait: number, least = false): void {
@@ -247,7 +247,7 @@ export const SCENES: Readonly<Record<string, Scene>> = {
     purpose: PURPOSE.clubQueue,
     place: PLACE_NAMES.club,
     activity: ACTIVITY.idle,
-    readAfter: 1,
+    readAfter: 4,
   },
   "a game of cards for money": {
     hour: 20,
@@ -256,7 +256,8 @@ export const SCENES: Readonly<Record<string, Scene>> = {
     purpose: PURPOSE.knock,
     place: PLACE_NAMES.cardRoom,
     activity: ACTIVITY.idle,
-    readAfter: 0.4,
+    // One step out from the door, and let in after a second or two.
+    readAfter: 0.8,
   },
   "the red lamp door": {
     hour: 19,
@@ -302,6 +303,20 @@ export const SCENES: Readonly<Record<string, Scene>> = {
     placeKind: PLACE_KIND.home,
     activity: ACTIVITY.idle,
     readAfter: 0.1,
+  },
+  "out on the stoop while the lights are out": {
+    hour: 20,
+    map: cityMap,
+    stage: (cast) => {
+      const { state, tick } = cast;
+      const home = homeNearest(placeIn(state.map, PLACE_NAMES.bodega), state.map);
+      state.power.poleStands(state.power.blockAt(state.index.placeX[home]!, state.index.placeZ[home]!), false);
+      stageResident(state, cast.resident, { place: home, tick });
+    },
+    purpose: PURPOSE.stoopSit,
+    placeKind: PLACE_KIND.home,
+    activity: ACTIVITY.sitSteps,
+    readAfter: 3,
   },
   "asking for change by a shop": {
     hour: 11,

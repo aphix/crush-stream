@@ -91,7 +91,8 @@ export class HungProxies {
     for (let c = 0; c < corners.length; c++) {
       const from = corners[c]! * 3;
       let [x, y, z] = [of.position[from]!, of.position[from + 1]!, of.position[from + 2]!];
-      if (lift !== null) ({ x, y, z } = _corner.set(x, y, z).sub(lift.position).applyQuaternion(_turn));
+      if (of.at !== null) [x, y, z] = [x + of.at.x, y + of.at.y, z + of.at.z];
+      else if (lift !== null) ({ x, y, z } = _corner.set(x, y, z).sub(lift.position).applyQuaternion(_turn));
       const o = c * 3;
       moved ||= Math.fround(x) !== points[o] || Math.fround(y) !== points[o + 1] || Math.fround(z) !== points[o + 2];
       points[o] = x;

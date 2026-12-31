@@ -67,6 +67,7 @@ import { paceWith } from "./society-children.ts";
 import { diesOfWounds } from "./society-day.ts";
 import { hasHadEnough, noteStayAway, staysAway, walkOut } from "./society-work.ts";
 import { crimeKindOf } from "./society-crime.ts";
+import { firstClerkSpot } from "./society-decks.ts";
 import { bedTickOf, homeByTick, keepsLateHours, wakeTickOf } from "./society-awake.ts";
 import { funeralLeaveTick, isFuneralDay } from "./society-funerals.ts";
 import { fetchLeaveTick, schoolLeaveTick } from "./society-school.ts";
@@ -81,6 +82,7 @@ import { ideaOf, noteWhim } from "./society-ideas.ts";
 import { leaveGroup } from "./society-groups.ts";
 import { holdOnSpot, inHandOnSpot, isSweeping, nextToSweep, packHands, sweptNext } from "./society-litter.ts";
 import { likesToRead, noteReading, TEXTING_PACE } from "./society-phone.ts";
+import { isDarkShut } from "./society-blackout.ts";
 import { hasteAt, isRainedShut, rainsAt } from "./society-rain.ts";
 import { eatsAtHome, eatsFirst, finishMeal, servesMeals } from "./society-meals.ts";
 import { claimFloor, claimSeat, claimSpot, claimSpotNear, claimStand, claimTable, hasSpots, isFull, isStaffIn, joinBeside, releaseSeat, spotNear, STRANGERS_TALK } from "./society-seats.ts";
@@ -92,8 +94,9 @@ import { ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { boardTicks, placeNow } from "./civilian-leg.ts";
 import { DRINKING_AGE, INTERACTIONS, TARGET, considerInteractions, type InteractionRow } from "./society-table.ts";
 import { hasRoomFor, isCounterVenue, isForAdults, isOutdoorPurpose, isSeatedVenue, isHourIn, VENUE } from "./society-venues.ts";
-import { noteLesson } from "./civilian-roles.ts";
+import { learnsOf, noteLesson, roleOf, tells } from "./civilian-roles.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
+import { opinionOf } from "./rumor-memory.ts";
 import { CLOSING_STAGGER_TICKS, shiftStartOf, staffTicksLeft, stayOnArrival, withinHours } from "./society-hours.ts";
 
 function intAt(state: CityState, resident: number, field: number): number {
@@ -101,7 +104,7 @@ function intAt(state: CityState, resident: number, field: number): number {
 }
 
 function isOpen(state: CityState, place: number, tick: number): boolean {
-  return state.closedUntilTick[place]! <= tick && !isRainedShut(state, place, tick);
+  return state.closedUntilTick[place]! <= tick && !isRainedShut(state, place, tick) && !isDarkShut(state, place, tick);
 }
 
 /** A stay of `ticks` at `place`, cut to end when it shuts for a `guest` (a customer there, not staff, not at home) and when its staff close up for one who works there; a place already shut keeps the whole stay. */
@@ -173,11 +176,11 @@ function arrivalAtWork(state: CityState, resident: number, from: number, tick: n
 }
 
 
-/** Whether `resident` may set out from `from` for their work at `tick`: a job they are not laid off from, its place not wrecked, and a shift's least time left on arrival. */
+/** Whether `resident` may set out from `from` for their work at `tick`: a job they are not laid off from, its place not wrecked, and a shift's least time left on arrival, before the story they tell too. */
 function canStartShift(state: CityState, resident: number, from: number, tick: number): boolean {
   const work = intAt(state, resident, RESIDENT_INT.work);
   const shift = SHIFT_LEAST_MINUTES * TICKS_PER_GAME_MINUTE;
-  return work !== NO_PLACE && (intAt(state, resident, RESIDENT_INT.flags) & FLAG.laidOff) === 0 && isOpen(state, work, tick) && staffTicksLeft(state, work, arrivalAtWork(state, resident, from, tick), shift) >= shift;
+  return work !== NO_PLACE && (intAt(state, resident, RESIDENT_INT.flags) & FLAG.laidOff) === 0 && isOpen(state, work, tick) && staffTicksLeft(state, work, arrivalAtWork(state, resident, from, tick), shift) >= shift && !(tellsAny(state, resident) && missesStory(state, resident, tick, from, work, shift));
 }
 
 /** Whether `resident` has to set out from `from` for their shift now: they would be there `SHIFT_DUE_MINUTES` before its start or up to an hour after it. Weighed against their other needs, one woken for it slept on, and the shop had nobody to open it. */
@@ -322,17 +325,20 @@ export function takeSeat(state: CityState, resident: number, place: number, purp
   const dwellMinutes = (state.ints[base + RESIDENT_INT.nextDecisionTick]! - state.ints[base + RESIDENT_INT.arriveTick]!) / TICKS_PER_GAME_MINUTE;
   if (state.ints[base + RESIDENT_INT.species] !== SPECIES.person) return;
   if (state.ints[base + RESIDENT_INT.work] === place) {
-    if (state.venues.clerkCount[place]! > 0) claimStand(state, resident, place, true);
+    if (state.venues.clerkCount[place]! > 0) claimStand(state, resident, place, true, firstClerkSpot(state, resident, place));
     return;
   }
   if (dwellMinutes < SEAT_MIN_DWELL_MINUTES) return;
   const venue = state.venues.venueOf[place]!;
   const lead = state.ints[base + RESIDENT_INT.groupLead]!;
-  if (isSeatedVenue(venue) && ((lead !== NO_PLACE && claimTable(state, resident, place, lead)) || claimSeat(state, resident, place, false))) return;
-  if (!isCounterVenue(venue) || state.venues.standCount[place] === 0 || claimStand(state, resident, place, false)) return;
-  // Every seat, standing spot and spot of standing room is taken: she walks in, buys and goes, never in the room unseen.
+  const hasStands = isCounterVenue(venue) && state.venues.standCount[place]! > 0;
+  const isSeated = isSeatedVenue(venue) && ((lead !== NO_PLACE && claimTable(state, resident, place, lead)) || claimSeat(state, resident, place, false));
+  const hasSpot = isSeated || (hasStands && claimStand(state, resident, place, false));
+  if (!hasSpot && !hasStands) return;
+  // She is there long enough to buy once she has walked in; with every seat and spot taken no longer, never in the room unseen.
   const walkIn = state.ints[base + RESIDENT_INT.pathCount]! > 0 ? walkInTicks(state, resident, place) : 0;
-  state.ints[base + RESIDENT_INT.nextDecisionTick] = state.ints[base + RESIDENT_INT.arriveTick]! + walkIn + BUY_TICKS;
+  const least = state.ints[base + RESIDENT_INT.arriveTick]! + walkIn + BUY_TICKS;
+  state.ints[base + RESIDENT_INT.nextDecisionTick] = hasSpot ? Math.max(least, state.ints[base + RESIDENT_INT.nextDecisionTick]!) : least;
 }
 
 /** Whether every seat in `place`'s own room and every standing spot is held, and none by her: a room with standing spots she cannot stay in. */
@@ -676,6 +682,13 @@ function storyLeaveTick(state: CityState, resident: number, place: number, there
   return walk < 0 ? NEVER_TICK : state.appointment.arriveTick - walk - longestWalkOutTicks(state, resident, place) - SCHEDULE_SLACK_TICKS;
 }
 
+/** Whether some story waits for `resident`: hers, or the one she learns, her one time alone. A lesson does not. */
+function tellsAny(state: CityState, resident: number): boolean {
+  const role = roleOf(state, resident);
+  const learns = learnsOf(state, resident);
+  return (role !== NO_PLACE && tells(state, resident, role)) || (learns !== NO_PLACE && tells(state, resident, learns));
+}
+
 /** Whether going from `current` to `place` now and staying `stay` ticks would bring `resident`, who has a story beside a life of her own, too late to its next appointment. The ways are only looked up when they could be. */
 function missesStory(state: CityState, resident: number, tick: number, current: number, place: number, stay: number): boolean {
   if (place === current || place === NO_PLACE || isNamed(state, resident) || isKeptFromStory(state, resident, tick) || walkToStory(state, resident, current, tick) < 0) return false;
@@ -974,7 +987,7 @@ function linkNearbySitter(state: CityState, resident: number, tick: number): voi
     if (state.ints[base + RESIDENT_INT.alive] === 0 || state.ints[base + RESIDENT_INT.arriveTick]! > tick || state.ints[base + RESIDENT_INT.nextDecisionTick]! <= tick) continue;
     if (distanceBetween(state, home, state.ints[base + RESIDENT_INT.place]!) > SITTER_CHAT_REACH) continue;
     const housemates = state.ints[base + RESIDENT_INT.home] === intAt(state, resident, RESIDENT_INT.home);
-    if (!housemates && sociable + traitOf(state, other, TRAIT.sociability) < STRANGERS_TALK) continue;
+    if (!housemates && (sociable + traitOf(state, other, TRAIT.sociability) < STRANGERS_TALK || opinionOf(state, resident, other, tick) === "bad" || opinionOf(state, other, resident, tick) === "bad")) continue;
     state.ints[base + RESIDENT_INT.companion] = resident;
     state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.companion] = other;
     markDirty(state, other);
@@ -1029,6 +1042,8 @@ const WALK_OUT_MINUTES = 10;
 export type Evenings = {
   /** She does what the people she is out with do; false: she decides for herself. */
   keepCompany(state: CityState, resident: number, tick: number): boolean;
+  /** She and her partner have the evening to themselves, at home. */
+  stayIn(state: CityState, resident: number, current: number, tick: number): boolean;
   /** She calls friends out, or takes the household out to eat. */
   goOut(state: CityState, resident: number, current: number, tick: number): boolean;
   /** She wakes with a hangover. */
@@ -1085,6 +1100,7 @@ export function decideResident(state: CityState, resident: number, tick: number,
   if (!named && !letOut) {
     const mayGoHome = !missesDuty(state, resident, tick, current, state.ints[base + RESIDENT_INT.home]!, false);
     if (mayGoHome && duties?.goHomeToChildren(state, resident, tick, current) === true) return;
+    if (mayGoHome && evenings?.stayIn(state, resident, current, tick) === true) return;
     if (evenings?.goOut(state, resident, current, tick) === true) return;
   }
   const idea = ideaOf(state, resident, tick);

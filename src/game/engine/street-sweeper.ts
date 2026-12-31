@@ -1,6 +1,6 @@
 import { isBesideWay, SWEEP_REACH } from "../ai/civilians/city-transit.ts";
 import { CENTIMETRES_PER_METRE } from "../ai/civilians/civilian-constants.ts";
-import { LITTER_CAP, NO_PIECE, PIECE, PIECE_INTS, type LitterTable } from "../ai/civilians/litter-table.ts";
+import { isGear, LITTER_CAP, NO_PIECE, PIECE, PIECE_INTS, type LitterTable } from "../ai/civilians/litter-table.ts";
 import { isWreck } from "../ai/openworld-traffic/mover-fleet.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import type { LooseBody } from "../vehicle/car-core.ts";
@@ -97,7 +97,7 @@ export class StreetSweeper {
     for (let slot = 0; slot < LITTER_CAP; slot++) {
       const base = pieceBase + slot * PIECE_INTS;
       const tick = ints[base + PIECE.tick]!;
-      if (ints[base + PIECE.kind] === NO_PIECE || ints[base + PIECE.y]! > 0) continue;
+      if (ints[base + PIECE.kind] === NO_PIECE || isGear(ints[base + PIECE.kind]!) || ints[base + PIECE.y]! > 0) continue;
       const lieX = ints[base + PIECE.x]! / CENTIMETRES_PER_METRE;
       const lieZ = ints[base + PIECE.z]! / CENTIMETRES_PER_METRE;
       if (this.sliding[slot] !== tick) {

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "../kernel/rapier-node.test-util.ts";
 import { makeCar, runWall } from "../contact/crash-scenarios.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
-import type { DeformableCar } from "../vehicle/car.ts";
+import { DeformableCar } from "../vehicle/car.ts";
 import { driverLook } from "./driver-look.ts";
 import type { RagdollSystem } from "./engine-ragdoll.ts";
 import { flatSystem } from "./ragdoll-throws.test-util.ts";
@@ -39,14 +39,14 @@ describe("given a car with the rubbish truck's body on it and somebody standing 
     for (let f = 0; f < 5; f++) system.update(FRAME, [car], true, true, null);
   }
 
-  /** From `from` toward `to` (car frame): how far a ball goes in the dummies' world, and how far it is to the body as drawn; Infinity where nothing is met. */
-  function met(car: DeformableCar, from: THREE.Vector3, to: THREE.Vector3): { solid: number; drawn: number } {
+  /** From `from` toward `to` (car frame): how far a ball goes in the dummies' world, and how far it is to `body` as drawn; Infinity where nothing is met. */
+  function met(car: DeformableCar, from: THREE.Vector3, to: THREE.Vector3, body: THREE.Object3D = shells["shells"][1]!): { solid: number; drawn: number } {
     const [a, b] = [from, to].map((point) => car.group.localToWorld(point.clone()));
     const way = b!.clone().sub(a!);
     const length = way.length();
     way.normalize();
     const clear = system.sightClear(a!.x, a!.y, a!.z, way.x, way.y, way.z, length, BALL);
-    const hit = new THREE.Raycaster(a, way, 0, length).intersectObject(shells["shells"][1]!, true)[0];
+    const hit = new THREE.Raycaster(a, way, 0, length).intersectObject(body, true)[0];
     return { solid: clear < length ? clear + BALL : Infinity, drawn: hit?.distance ?? Infinity };
   }
 
@@ -61,6 +61,24 @@ describe("given a car with the rubbish truck's body on it and somebody standing 
     stands(car, NOBODY);
     expect(met(car, over, across).solid, "the body is gone").toBe(Infinity);
     expect(system["proxies"]["hung"].balls(0), "and its shapes with it").toBeNull();
+  });
+
+  it("when a cruiser's light bar is torn off, then nothing is met where it was; on the roof, and back on it after a reset, it is solid where it is drawn", () => {
+    const car = new DeformableCar({ name: "Cruiser", body: 0xf4f4f2, accent: 0x222222 }, new THREE.Scene(), null, "police");
+    const bar = car["lightBar"]!;
+    const { x, y, z } = car["lightBarOrigin"];
+    // Down on it, a little off its middle, where nothing sticks out.
+    const down = (): { solid: number; drawn: number } => met(car, new THREE.Vector3(x + 0.3, y + 1, z), new THREE.Vector3(x + 0.3, y, z), bar);
+    stands(car, NOBODY);
+    const on = down();
+    expect(on.drawn, "control: the bar is drawn there").toBeLessThan(1);
+    expect(on.solid, "on the roof").toBeCloseTo(on.drawn, 1);
+    car["detachPart"](car["lightBarPart"]!, 0);
+    stands(car, NOBODY);
+    expect(down().solid, "torn off").toBeGreaterThan(on.solid + 0.05);
+    car.reset();
+    stands(car, NOBODY);
+    expect(down().solid, "back on").toBeCloseTo(on.solid, 2);
   });
 
   it("when the car is crushed from behind and the body bends with it, then the tank is solid where it is now drawn, not where it was", () => {

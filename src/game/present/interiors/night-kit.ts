@@ -1,7 +1,5 @@
 import * as THREE from "three";
 import type { FurnishingKind } from "../../world/openworld/interior-kinds.ts";
-import type { Piece } from "../prefab-pieces.ts";
-import { cornersOf, LIGHT_FLOATS } from "./interior-pack.ts";
 import { BLACK, INSET, part, PROUD, STEEL, TRIM, WHITE, type Maker } from "./kit-parts.ts";
 import { strokeText } from "./stroke-text.ts";
 
@@ -25,20 +23,6 @@ function onBeat(geometry: THREE.BufferGeometry, phase: number): THREE.BufferGeom
   return geometry;
 }
 
-/** The light stream of a room's lamps and screens (`PackedMesh.add`): full light, its last float a piece's phase where it is lit in time (`onBeat`) and 1 where it is steady; null when all of them are. */
-export function beatOf(glow: readonly Piece[]): Float32Array | null {
-  if (!glow.some(([geometry]) => geometry.userData.phase !== undefined)) return null;
-  const light = new Float32Array(glow.reduce((sum, [geometry]) => sum + cornersOf(geometry), 0) * LIGHT_FLOATS).fill(1);
-  let at = 0;
-  for (const [geometry] of glow) {
-    const end = at + cornersOf(geometry) * LIGHT_FLOATS;
-    const phase: unknown = geometry.userData.phase;
-    if (typeof phase === "number") for (let corner = at; corner < end; corner += LIGHT_FLOATS) light[corner + 3] = phase;
-    at = end;
-  }
-  return light;
-}
-
 /** Tiles in a black frame, lit one hue after the next along the diagonals. */
 const danceFloor: Maker = (piece, _look, _kind, out) => {
   out.solid.push([part(piece.depth + INSET, PROUD, piece.width + INSET, 0, 0, 0), BLACK]);
@@ -53,17 +37,19 @@ const danceFloor: Maker = (piece, _look, _kind, out) => {
   }
 };
 
+/** The records and the mixer stand this far (m) from the desk's middle toward whoever plays: his hands reach them. */
+const DECKS_BACK = 0.12;
 /** Two decks and a mixer on a desk with a lit front; whoever plays stands at its back. */
 const djBooth: Maker = (piece, _look, _kind, out) => {
   const front = piece.depth / 2;
   const top = piece.height;
   out.solid.push([part(piece.depth, top - TRIM, piece.width, 0, 0, 0), CABINET], [part(piece.depth + TRIM, TRIM, piece.width + TRIM, 0, top - TRIM, 0), CONE]);
   for (const side of [-1, 1]) {
-    out.solid.push([part(0.42, 0.06, 0.46, 0, top, side * 0.6), STEEL], [new THREE.CylinderGeometry(0.17, 0.17, 0.02, 16).translate(0, top + 0.07, side * 0.6), BLACK], [part(0.24, 0.015, 0.02, -0.02, top + 0.085, side * 0.6 + 0.19), WHITE]);
+    out.solid.push([part(0.42, 0.06, 0.46, -DECKS_BACK, top, side * 0.6), STEEL], [new THREE.CylinderGeometry(0.17, 0.17, 0.02, 16).translate(-DECKS_BACK, top + 0.07, side * 0.6), BLACK], [part(0.24, 0.015, 0.02, -DECKS_BACK - 0.02, top + 0.085, side * 0.6 + 0.19), WHITE]);
     out.glow.push([onBeat(part(PROUD, 0.7, 0.05, front + PROUD, 0.12, side * 0.86), side > 0 ? 0 : 0.5), TILES[0]]);
   }
-  out.solid.push([part(0.36, 0.1, 0.34, 0, top, 0), BLACK]);
-  out.glow.push([part(0.2, 0.01, 0.24, -0.04, top + 0.1, 0), TILES[1]]);
+  out.solid.push([part(0.36, 0.1, 0.34, -DECKS_BACK, top, 0), BLACK]);
+  out.glow.push([part(0.2, 0.01, 0.24, -DECKS_BACK - 0.04, top + 0.1, 0), TILES[1]]);
   for (let bar = 0; bar < 5; bar++) out.glow.push([onBeat(part(PROUD, 0.16 + 0.1 * (2 - Math.abs(bar - 2)), 0.12, front + PROUD, 0.3, (bar - 2) * 0.24), bar / 5), TILES[bar % TILES.length]!]);
 };
 

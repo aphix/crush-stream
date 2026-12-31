@@ -3,8 +3,10 @@ import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { serviceKerbs } from "../../world/openworld/openworld-transit.ts";
+import { WEATHER_CHOICES, newWeather, weatherAt } from "../../world/openworld/weather.ts";
 import { BETWEEN_ROUNDS_SECONDS, buildCityTransit, isBesideWay, readSweeper, readTruck, TruckClock } from "../civilians/city-transit.ts";
 import { DECISION_HZ } from "../civilians/civilian-constants.ts";
+import { readIceCream } from "../civilians/ice-cream.ts";
 import { SERVICE, SERVICE_COUNT } from "../civilians/litter-table.ts";
 import type { OpenWorldTraffic } from "./openworld-traffic.ts";
 import { AMBULANCE_CARS, KERB_CARS, MOVER_CARS, PATROL_CARS, SERVICE_CARS } from "./traffic-constants.ts";
@@ -19,14 +21,18 @@ const REPAIR_SECONDS = 180;
 /** A quarter of an hour (of the game) before the street sweeper sets out, and the resident who drives it. */
 const EVENING = 21.75;
 const SWEEPER = 40;
+/** It rains the whole time: the ice cream truck stays in. */
+const RAIN = WEATHER_CHOICES.indexOf("rain");
+const CLEAR = WEATHER_CHOICES.indexOf("clear");
+const AUTO = WEATHER_CHOICES.indexOf("auto");
 
-type Outage = { service: number; seconds: number; x: number; z: number };
+type Outage = { service: number; seconds: number; x: number; z: number; isDrivenOff: boolean };
 
 /** The traffic of a `device` with its services, a brain that only keeps their outages, and what it was told. */
 class ServiceWorld {
   readonly field = new FakeField();
   readonly clock = new Clock();
-  readonly carOf = [-1, -1, -1];
+  readonly carOf = [-1, -1, -1, -1];
   readonly outs: Outage[] = [];
   /** Who can take the street sweeper out, and what its crew was told: who has which car, and that it is in. */
   sweeper = SWEEPER;
@@ -35,20 +41,20 @@ class ServiceWorld {
   readonly traffic: OpenWorldTraffic;
   readonly city;
 
-  constructor(device: "desktop" | "phone", startHour = START_HOUR) {
+  constructor(device: "desktop" | "phone", startHour = START_HOUR, { seed, weather, startWeekday } = { seed: 0, weather: RAIN, startWeekday: 0 }) {
     this.transit = buildCityTransit(map, device === "phone" ? 60 : 150);
-    this.city = { transit: this.transit, startHour, startWeekday: 0, litter: { ints: new Int32Array(SERVICE_COUNT) } };
+    this.city = { transit: this.transit, seed, weather, startHour, startWeekday, litter: { ints: new Int32Array(SERVICE_COUNT) } };
     const size = { movers: MOVER_CARS[device], kerb: KERB_CARS[device], patrol: PATROL_CARS[device], ambulance: AMBULANCE_CARS[device], service: SERVICE_CARS[device] };
     this.traffic = makeTraffic(this.field, size, null, map.places, {
       city: this.city,
       car: (service, car) => void (this.carOf[service] = car),
-      out: (service, x, z) => {
-        this.outs.push({ service, seconds: this.clock.seconds, x, z });
+      out: (service, x, z, isDrivenOff) => {
+        this.outs.push({ service, seconds: this.clock.seconds, x, z, isDrivenOff });
         this.city.litter.ints[service] = Math.ceil((this.clock.seconds + REPAIR_SECONDS) * DECISION_HZ);
       },
       crew: {
         driver: () => this.sweeper,
-        takeOut: (car, driver) => void this.crewTold.push(`${driver} has ${car}`),
+        takeOut: (_service, car, driver) => void this.crewTold.push(`${driver} has ${car}`),
         comeIn: (car) => void this.crewTold.push(`${car} is in`),
       },
     });
@@ -202,7 +208,6 @@ describe("given the street sweeper of a desktop's city at a quarter to ten on a 
     expect(world.outs.filter(({ service }) => service === SERVICE.sweeper).length, "outages").toBe(0);
   });
 
-  // mutation: sed -i 's/ \&\& (duty.driver = this.desk.crew!.driver()) < 0) return;/ \&\& (duty.driver = this.desk.crew!.driver()) < -9) return;/' src/game/ai/openworld-traffic/city-services.ts
   it("when nobody can drive it, then no sweeper is out", () => {
     const world = new ServiceWorld("desktop", EVENING);
     world.sweeper = -1;
@@ -249,17 +254,112 @@ describe("given the street sweeper of a desktop's city at a quarter to ten on a 
     }
   });
 
+  it("when a player throws the ice cream truck's driver out, then the city hears that it was driven off if he sits in it two seconds later, and that it is just out if he goes away", () => {
+    for (const getsIn of [true, false]) {
+      const world = new ServiceWorld("desktop", 14.25, warmDay(14.25, 0));
+      const { spots: stops } = world.transit.iceCream[0]!;
+      const isAtStop = (): boolean => stops.some((spot) => world.standsIn(SERVICE.iceCream, spot));
+      for (let second = 0; second < 200 && !isAtStop(); second++) world.run(1);
+      expect(isAtStop(), "control: it stands at a stop").toBe(true);
+      const id = world.carOf[SERVICE.iceCream]!;
+      world.traffic.abandon(id);
+      world.run(2);
+      if (getsIn) world.field.seats.add(id);
+      world.run(8);
+      expect(world.outs.map(({ service, isDrivenOff }) => `${service} ${isDrivenOff}`).join(), `he gets in: ${getsIn}`).toBe(`${SERVICE.iceCream} ${getsIn}`);
+    }
+  });
+
   // mutation: sed -i '/^      if (fresh \&\& duty.handle !== null) this.putAway(duty, true);/d' src/game/ai/openworld-traffic/city-services.ts
   it("when the clock is moved on to the next noon by hand, then it is in at once, with a player beside it too", () => {
     const world = new ServiceWorld("desktop", EVENING);
     world.run(120);
-    expect(world.traffic.services!.sweeperCar, "control: it is out").toBeGreaterThan(0);
+    const car = world.carOf[SERVICE.sweeper]!;
+    expect(world.traffic.services!.crewedAs(car), "control: it is out").toBe(SERVICE.sweeper);
     const { x, z } = world.carFor(SERVICE.sweeper)!.group.position;
     world.field.cars[0]!.stand(x + 8, z + 8, 0);
     world.clock.seconds += 14 * 60;
     world.run(1);
-    expect(world.traffic.services!.sweeperCar).toBe(-1);
+    expect(world.traffic.services!.crewedAs(car)).toBe(-1);
     expect(world.crewTold.at(-1)).toBe(`${world.carOf[SERVICE.sweeper]} is in`);
+  });
+});
+
+/** A Monday afternoon (Tuesday: `startWeekday` 1) from `startHour` on that is warm enough for ice cream, the sky as `weather` has it. */
+function warmDay(startHour: number, startWeekday: number, weather = CLEAR): { seed: number; weather: number; startWeekday: number } {
+  const transit = buildCityTransit(map, 150);
+  const clock = new TruckClock();
+  for (let seed = 1; ; seed++) if (readIceCream({ transit, seed, weather, startHour, startWeekday, litter: { ints: new Int32Array(SERVICE_COUNT) } }, (16 - startHour) * 60 + 45, clock)) return { seed, weather, startWeekday };
+}
+
+describe("given the ice cream truck of a desktop's city on a warm, dry afternoon", () => {
+  it("when its round is over, on a Monday and on a Tuesday, then it has stood nearly a minute at least at its stop and longer by the school with its driver, went at 25 km/h at most, never met the rubbish truck there, and is in", () => {
+    for (const startWeekday of [0, 1]) {
+      const world = new ServiceWorld("desktop", 14.25, warmDay(14.25, startWeekday));
+      const round = world.transit.iceCream[startWeekday]!;
+      const stood = round.spots.map(() => 0);
+      let fastest = 0;
+      let last = 0;
+      world.run(45 + 64 + round.seconds + 60, () => {
+        const passed = world.clock.seconds - last;
+        last = world.clock.seconds;
+        const car = world.carFor(SERVICE.iceCream);
+        if (car === undefined || car.stored) return;
+        fastest = Math.max(fastest, hypot2(car.velocity.x, car.velocity.z));
+        for (const [stop, spot] of round.spots.entries()) if (world.standsIn(SERVICE.iceCream, spot)) stood[stop] = stood[stop]! + passed;
+      });
+      expect(Math.min(...stood), `day ${startWeekday}: the shortest it stood at a stop (s): ${stood.map(Math.round).join()}`).toBeGreaterThan(55);
+      expect(stood[0], `day ${startWeekday}: how long by the school (s)`).toBeGreaterThan(100);
+      expect(fastest, "its fastest (m/s)").toBeLessThan(7.5);
+      expect(world.outs, "outages of any service").toEqual([]);
+      const car = world.carOf[SERVICE.iceCream];
+      // After that the street sweeper may take the same car for its night.
+      expect(world.crewTold.filter((told) => told.split(" ").includes(`${car}`)).slice(0, 2).join(", ")).toBe(`${SWEEPER} has ${car}, ${car} is in`);
+    }
+  });
+
+  it("when the host has it rain while it is on its round, then it sells no more, and is in within half a minute where nobody looks, and nobody calls it an outage", () => {
+    const world = new ServiceWorld("desktop", 14.75, warmDay(14.75, 0));
+    world.run(180);
+    const car = world.carOf[SERVICE.iceCream]!;
+    expect(world.traffic.services!.crewedAs(car), "control: it is out").toBe(SERVICE.iceCream);
+    world.city.weather = RAIN;
+    world.run(1);
+    expect(world.traffic.services!.crewedAs(car)).toBe(-1);
+    world.run(29);
+    expect(world.crewTold.at(-1)).toBe(`${car} is in`);
+    expect(world.outs.length, "outages").toBe(0);
+  });
+});
+
+describe("given two hundred days of a city's own weather", () => {
+  it("when the ice cream truck's days are read, then it is out on a third to a half of them, in the afternoon, sets out in the dry, is in before people go in from the rain, never out in the cold, and never due at a stop the rubbish truck stands at", () => {
+    const transit = buildCityTransit(map, 150);
+    const [ice, truck] = [new TruckClock(), new TruckClock()];
+    const sky = newWeather();
+    const stands = ({ spots: stops, due, leaves }: { spots: readonly number[]; due: Float64Array; leaves: Float64Array }, since: number): number => stops.find((_, stop) => since >= due[stop]! && since < leaves[stop]!) ?? -1;
+    for (const seed of [5, 0x575c1d]) {
+      const city = { transit, seed, weather: AUTO, startHour: 0, startWeekday: 0, litter: { ints: new Int32Array(SERVICE_COUNT) } };
+      let days = 0;
+      const wrong: string[] = [];
+      for (let day = 2; day < 202; day++) {
+        let wasOut = false;
+        for (let minute = 0; minute < 24 * 60; minute += 5) {
+          const seconds = day * 24 * 60 + minute;
+          if (!readIceCream(city, seconds, ice)) continue;
+          weatherAt(seed, seconds, "auto", sky);
+          if (!wasOut && sky.rain > 0.05) wrong.push(`day ${day}: set out in rain ${sky.rain.toFixed(2)}`);
+          wasOut = true;
+          if (minute < 14 * 60 + 55 || minute > 21 * 60) wrong.push(`day ${day}: out at minute ${minute}`);
+          if (sky.rain > 0.2 || sky.cold > 0.5) wrong.push(`day ${day}: out in rain ${sky.rain.toFixed(2)}, cold ${sky.cold.toFixed(2)}`);
+          const at = stands(transit.iceCream[ice.round]!, ice.since);
+          if (at >= 0 && readTruck(transit, 0, 0, seconds, truck) && transit.rounds[truck.round]!.spots.includes(at)) wrong.push(`day ${day}: both at space ${at}`);
+        }
+        if (wasOut) days++;
+      }
+      expect(wrong.slice(0, 3).join("; "), `seed ${seed}`).toBe("");
+      expect(days >= 66 && days <= 100, `seed ${seed}: ${days} days of 200`).toBe(true);
+    }
   });
 });
 

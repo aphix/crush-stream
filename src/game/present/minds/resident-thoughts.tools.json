@@ -62,7 +62,9 @@
             "brokeOut",
             "getaway",
             "carStolen",
-            "fell"
+            "fell",
+            "poleDown",
+            "asked"
           ]
         }
       },

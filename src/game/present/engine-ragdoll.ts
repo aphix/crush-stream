@@ -78,7 +78,7 @@ export class RagdollSystem extends RagdollThrower {
     this.away.clear();
   }
 
-  /** A phone in the open world keeps the standing props in the world only near a moving body (`PropReach`); anywhere else every one is in. */
+  /** The open world keeps its standing props in the dummies' world only near a moving body (`PropReach`); in any other scene every one is in. */
   gateProps(on: boolean): void {
     this.props.gating(on);
   }

@@ -6,7 +6,7 @@ import { hypot2, detSin, detCos } from "../kernel/physics-core.js";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { PREFAB, SURFACE } from "./constants.ts";
 import { PLAZA_REACH, PLAZA_TOP, plazaBricks } from "./openworld/openworld-plaza.ts";
-import { ACORN_LAMP, HOOP_FENCE, KNOCKABLE, PAVILION, POSTS, STREET_KIT, acornPlan, benchPlan, bikeRackPlan, binPlan, bollardPlan, busStopPlan, cafePlan, hydrantPlan, meterPlan, newsBoxPlan, pavilionPlan, shelterPlan, streetSignPlan } from "./street-kit.ts";
+import { ACORN_LAMP, HOOP_FENCE, KNOCKABLE, PAVILION, POSTS, STREET_KIT, acornPlan, benchPlan, bikeRackPlan, binPlan, bollardPlan, busStopPlan, cafePlan, hydrantPlan, meterPlan, newsBoxPlan, pavilionPlan, shelterPlan, utilityPolePlan, streetSignPlan } from "./street-kit.ts";
 import { brickCollider, bricksTop, CAPITOL, CAPITOL_POOL, CAPITOL_TOP, capitolPlan, capitolPool, FLAGPOLE, flagpolePlan, GARFIELD_MONUMENT, GRANT_MEMORIAL, PEACE_MONUMENT, type Brick, type Collider } from "./landmarks.ts";
 
 export const SURFACE_IDS = [SURFACE.asphalt, SURFACE.concrete, SURFACE.cobble, SURFACE.dirt, SURFACE.gravel, SURFACE.grass, SURFACE.sand, SURFACE.mud] as const;
@@ -126,6 +126,7 @@ export const PREFAB_IDS = [
   PREFAB.plaza,
   PREFAB.boards,
   PREFAB.stoneStep,
+  PREFAB.utilityPole,
 ] as const;
 export type PrefabId = (typeof PREFAB_IDS)[number];
 
@@ -800,6 +801,7 @@ export const PREFABS: Record<PrefabId, PrefabSpec> = {
   [PREFAB.busStopSign]: postSpec(STREET_KIT.busStopSign, MAT.SIGN_BOARD, busStopPlan(), POSTS.busStopSign.upperHalf),
   [PREFAB.streetSign]: postSpec(STREET_KIT.streetSign, MAT.SIGN_BOARD, streetSignPlan(), POSTS.streetSign.bladeHalf),
   [PREFAB.bollard]: postSpec(STREET_KIT.bollard, MAT.LAMP_POLE, bollardPlan(), POSTS.bollard.collarRadius),
+  [PREFAB.utilityPole]: postSpec(STREET_KIT.utilityPole, MAT.CRATE_WOOD, utilityPolePlan(), POSTS.utilityPole.radius),
   [PREFAB.cellarDoor]: kitSpec(STREET_KIT.cellarDoor, MAT.DUMPSTER_STEEL),
   // A section of the park's hoop fence: one box of its length, knocked loose by a hit over `HOOP_FENCE.knockSpeed`.
   [PREFAB.hoopFence]: {

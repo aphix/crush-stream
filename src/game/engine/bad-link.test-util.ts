@@ -214,7 +214,6 @@ class Machine {
       thrownAt: (_actor, _ray, range) => range,
       sightClear: (_x, _y, _z, _dx, _dy, _dz, length) => length,
       lies: (id, x, y, z) => this.director.littered(id, x, y, z),
-      floor: () => null,
       gone: (x, z) => this.director.unlittered(x, z),
       cityHas: (x, z) => this.director.litterAt(x, z, SAME_THING, { id: 0, x: 0, y: 0, z: 0 }),
       carUnder: () => -1,
@@ -229,6 +228,8 @@ class Machine {
       thrown: (car, id, from, v) => this.things.fly(car, id, from, v),
       stood: (car, id, from, to) => this.things.stand(car, id, from, to),
       taken: (at) => this.takeThing(at),
+      golfed: (car, from, v) => this.director.golfBall(car, from, v),
+      golfTee: () => false,
       guest: () => guest,
       sendAct,
       now: () => now() / 1000,
@@ -413,6 +414,7 @@ export class BadRoom {
     const acts = new OpenWorldActs(
       {
         actorPlace: (actor, out) => this.host.placeOf(actor, out),
+        holds: () => 0,
         now: () => this.now / 1000,
         self: () => HOST,
         guest: () => false,

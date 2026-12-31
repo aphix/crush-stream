@@ -44,7 +44,9 @@ import { closingKitchen } from "./society-hunger.ts";
 import { binToEatFrom, nextBottle } from "./society-litter.ts";
 import { VENUE, isHourIn, isOutOfDoors } from "./society-venues.ts";
 import { shiftStartOf } from "./society-hours.ts";
+import { isDarkShut, isPlaceDark } from "./society-blackout.ts";
 import { isRainedOff, isRainedShut } from "./society-rain.ts";
+import { opinionOf } from "./rumor-memory.ts";
 import { isFull } from "./society-seats.ts";
 
 /** Who a resident is to the table: bits a row asks for any of. */
@@ -52,7 +54,7 @@ const JOB = { employed: 1, jobless: 2, broke: 4, retired: 8, child: 16, adult: 3
 /** Where they must be now: anywhere, at home, or at their workplace after a shift's length of dwell. */
 const FROM = { anywhere: 0, home: 1, work: 2 } as const;
 /** How a row picks its place. */
-export const TARGET = { coffeeOnTheWay: 1, coffee: 2, bar: 3, ownDoor: 5, neighbour: 6, shopDoor: 7, shopWithStaff: 8, stoopSitter: 9, parkedCar: 10, hideout: 11, club: 12, cardRoom: 13, redLamp: 14, openStudio: 15, doorway: 16, bottle: 17, pitch: 18, kitchen: 19, bin: 20 } as const;
+export const TARGET = { coffeeOnTheWay: 1, coffee: 2, bar: 3, ownDoor: 5, neighbour: 6, shopDoor: 7, shopWithStaff: 8, stoopSitter: 9, parkedCar: 10, hideout: 11, club: 12, cardRoom: 13, redLamp: 14, openStudio: 15, doorway: 16, bottle: 17, pitch: 18, kitchen: 19, bin: 20, darkStoop: 21 } as const;
 
 /** The age (years) a bar serves from. */
 export const DRINKING_AGE = 21;
@@ -86,6 +88,9 @@ export type InteractionRow = {
 /** Sitting out on the stoop in the evening, and the hours someone is mugged on theirs: a mugger finds a victim only where one sits, so the muggings run from dusk to the last hour that starts a sit. */
 const STOOP_EVENING = [17, 23] as const;
 const MUG_HOURS = [20, 0] as const;
+/** In a power cut a thief dares at any hour of the dark, and oftener (`CRIME_PER_DECISION`). */
+const DUSK_TO_DAWN = [18, 6] as const;
+const CRIME_IN_THE_DARK = 0.9;
 const CALM_MOODS = moods(MOOD.fine, MOOD.happy, MOOD.proud, MOOD.lonely, MOOD.restless);
 const LOW_MOODS = moods(MOOD.sad, MOOD.angry, MOOD.annoyed, MOOD.worried, MOOD.restless);
 
@@ -115,6 +120,8 @@ export const INTERACTIONS: readonly InteractionRow[] = [
   { name: "what a kitchen has left at closing", purpose: PURPOSE.leftovers, jobs: JOB.homeless, traits: 0, moods: ANY_MOOD, from: FROM.anywhere, hours: ALL_DAY, need: NEED.food, needLevel: 0.3, strength: 2, target: TARGET.kitchen, dwell: [12, 22] },
   { name: "food out of the trash", purpose: PURPOSE.binFood, jobs: JOB.homeless, traits: 0, moods: ANY_MOOD, from: FROM.anywhere, hours: [7, 23], need: NEED.food, needLevel: 0.75, strength: 0.7, target: TARGET.bin, dwell: [4, 8], lean: [TRAIT.discipline, -0.3] },
   { name: "food from a shop without paying", purpose: PURPOSE.shoplift, jobs: JOB.homeless, traits: 0, moods: ANY_MOOD, from: FROM.anywhere, hours: [8, 21], need: NEED.food, needLevel: 0.75, strength: 1.2, target: TARGET.shopWithStaff, dwell: [8, 14], lean: [TRAIT.discipline, -0.8] },
+  // Blackout
+  { name: "out on the stoop while the lights are out", purpose: PURPOSE.stoopSit, jobs: JOB.adult, traits: 0, moods: ANY_MOOD, from: FROM.anywhere, hours: [7, 2], need: -1, needLevel: 0, strength: 3, target: TARGET.darkStoop, dwell: [20, 60], lean: [TRAIT.sociability, 0.6] },
 ];
 
 function intAt(state: CityState, resident: number, field: number): number {
@@ -153,7 +160,7 @@ function distanceBetween(state: CityState, from: number, to: number): number {
 
 /** Whether `place` lets anyone in at `tick`, whose hour of the day is `hour`. */
 export function isOpenAt(state: CityState, place: number, tick: number, hour: number): boolean {
-  return state.closedUntilTick[place]! <= tick && state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hour]! >= 1 && !isRainedShut(state, place, tick);
+  return state.closedUntilTick[place]! <= tick && state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hour]! >= 1 && !isRainedShut(state, place, tick) && !isDarkShut(state, place, tick);
 }
 
 /** The nearest place of `venue` that is open at this hour and not shut by a wreck; ties go to the lower place id. */
@@ -207,11 +214,11 @@ function nearestDweller(state: CityState, resident: number, current: number, tic
   return best;
 }
 
-/** The door of the nearest neighbour at home, no child: one whose sign draws `call` before the others (a baby's banner a chat, a party a row). */
+/** The door of the nearest neighbour at home, no child, nor for a chat one she has heard bad things of: one whose sign draws `call` before the others (a baby's banner a chat, a party a row). */
 function neighbourDoor(state: CityState, resident: number, current: number, tick: number, call: number): number {
   const day = dayOf(tick, state.startHour);
   const isNear = (other: number, place: number) =>
-    state.index.kindOf[place] === PLACE_KIND.home && place !== current && distanceBetween(state, current, place) <= NEIGHBOUR_REACH && ageOf(state, other, day) >= TEEN_AGE;
+    state.index.kindOf[place] === PLACE_KIND.home && place !== current && distanceBetween(state, current, place) <= NEIGHBOUR_REACH && ageOf(state, other, day) >= TEEN_AGE && (call === SIGN_CALL.anger || opinionOf(state, resident, other, tick) !== "bad");
   const called = nearestDweller(state, resident, current, tick, (other, place) => isNear(other, place) && placeCalls(state, place, call, tick));
   const neighbour = called !== -1 ? called : nearestDweller(state, resident, current, tick, isNear);
   state.scratchPartner = neighbour;
@@ -279,6 +286,33 @@ function stoopSitter(state: CityState, resident: number, current: number, tick: 
   return victim === -1 ? NO_PLACE : intAt(state, victim, RESIDENT_INT.place);
 }
 
+/** Where somebody caught in a dark block sits the cut out: in front of the home they are at, else on the nearest stoop of that block with a seat nobody has or is on the way to. A thief has better to do. */
+function darkStoop(state: CityState, resident: number, current: number, tick: number): number {
+  if (!isPlaceDark(state, current, tick) || (intAt(state, resident, RESIDENT_INT.flags) & FLAG.criminal) !== 0) return NO_PLACE;
+  if (state.index.kindOf[current] === PLACE_KIND.home) return current;
+  const { power, index, venues } = state;
+  const block = power.blockAt(index.placeX[current]!, index.placeZ[current]!);
+  const homes = index.byKind[PLACE_KIND.home]!;
+  let best = NO_PLACE;
+  let bestDistance = Infinity;
+  for (let at = 0; at < homes.length; at++) {
+    const home = homes[at]!;
+    if (venues.stoopCount[home] === 0 || power.blockAt(index.placeX[home]!, index.placeZ[home]!) !== block) continue;
+    const distance = distanceBetween(state, current, home);
+    if (distance >= bestDistance || sittersAt(state, home) >= venues.stoopCount[home]!) continue;
+    bestDistance = distance;
+    best = home;
+  }
+  return best;
+}
+
+/** How many sit on the stoop of `home` or are on their way to it. */
+function sittersAt(state: CityState, home: number): number {
+  let sitters = 0;
+  for (let other = 0; other < state.capacity; other++) if (intAt(state, other, RESIDENT_INT.alive) === 1 && intAt(state, other, RESIDENT_INT.place) === home && intAt(state, other, RESIDENT_INT.legPurpose) === PURPOSE.stoopSit) sitters++;
+  return sitters;
+}
+
 /** The kerb of the nearest parked car of someone dwelling at it, whose owner is the victim. */
 function parkedCar(state: CityState, resident: number, current: number, tick: number): number {
   const owner = nearestDweller(state, resident, current, tick, (other) => carStandsAt(state, other, tick) === intAt(state, other, RESIDENT_INT.place));
@@ -302,7 +336,7 @@ function nearestHideout(state: CityState, current: number): number {
 function targetPlace(state: CityState, resident: number, row: InteractionRow, current: number, tick: number, hour: number, draw: () => number): number {
   state.scratchPartner = NO_PLACE;
   const steals = row.jobs === JOB.homeless && row.purpose === PURPOSE.shoplift;
-  if ((row.jobs === JOB.criminal || steals) && (tick < intAt(state, resident, RESIDENT_INT.crimeNotBefore) || draw() >= CRIME_PER_DECISION)) return NO_PLACE;
+  if ((row.jobs === JOB.criminal || steals) && (tick < intAt(state, resident, RESIDENT_INT.crimeNotBefore) || draw() >= (isPlaceDark(state, current, tick) ? CRIME_IN_THE_DARK : CRIME_PER_DECISION))) return NO_PLACE;
   if (steals && (intAt(state, resident, RESIDENT_INT.flags) & FLAG.wanted) !== 0) return NO_PLACE;
   switch (row.target) {
     case TARGET.coffeeOnTheWay:
@@ -313,6 +347,8 @@ function targetPlace(state: CityState, resident: number, row: InteractionRow, cu
       return ageOf(state, resident, dayOf(tick, state.startHour)) < DRINKING_AGE ? NO_PLACE : nearestOpenVenue(state, VENUE.bar, current, tick, hour);
     case TARGET.ownDoor:
       return intAt(state, resident, RESIDENT_INT.home);
+    case TARGET.darkStoop:
+      return darkStoop(state, resident, current, tick);
     case TARGET.neighbour:
       return neighbourDoor(state, resident, current, tick, row.purpose === PURPOSE.argue ? SIGN_CALL.anger : SIGN_CALL.visit);
     case TARGET.shopDoor: {
@@ -354,7 +390,8 @@ function applies(state: CityState, resident: number, row: InteractionRow, jobs: 
   if (row.jobs !== 0 && (row.jobs & jobs) === 0) return false;
   if ((intAt(state, resident, RESIDENT_INT.flags) & row.traits) !== row.traits) return false;
   if (row.moods === ANY_MOOD ? mood === MOOD.afraid : ((row.moods >> mood) & 1) === 0) return false;
-  if (!isHourIn(hour, row.hours[0], row.hours[1]) || isRainedOff(state, row.purpose, tick)) return false;
+  const isInHours = isHourIn(hour, row.hours[0], row.hours[1]) || (row.jobs === JOB.criminal && row.purpose !== PURPOSE.shoplift && isHourIn(hour, DUSK_TO_DAWN[0], DUSK_TO_DAWN[1]) && isPlaceDark(state, current, tick));
+  if (!isInHours || isRainedOff(state, row.purpose, tick)) return false;
   if (row.from === FROM.home && current !== intAt(state, resident, RESIDENT_INT.home)) return false;
   if (row.from === FROM.work && (current !== intAt(state, resident, RESIDENT_INT.work) || (state.weighing?.dwelt ?? tick - intAt(state, resident, RESIDENT_INT.arriveTick)) < SHIFT_DWELL_MINUTES * TICKS_PER_GAME_MINUTE)) return false;
   return row.need === -1 || state.scratchNeeds[row.need]! >= row.needLevel;

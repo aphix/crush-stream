@@ -29,6 +29,7 @@ import { moodHold, packName } from "./civilian-names.ts";
 import { castHomesOf, newAppointmentSlot, type ResolvedMember, type ResolvedStory, storiesOf } from "./civilian-story.ts";
 import type { PedestrianSignals } from "./civilian-signals.ts";
 import { DOG, DogTable } from "./dog-table.ts";
+import { PowerTable } from "./power-table.ts";
 import { RumorTable } from "./rumor-table.ts";
 import { raiseFeedSigns, SIGN_SPOT_COUNT } from "./feed-signs.ts";
 import { LitterTable } from "./litter-table.ts";
@@ -127,9 +128,14 @@ export class CityState {
   transit: CityTransit | null = null;
   /** The engine's: the crowd second the bus was last seen standing at each stop, so nobody is drawn getting on one that has not come. Null in the brain, whose bus is on time. */
   busSeen: Float64Array | null = null;
+  /** As `busSeen`, for the ice cream truck: nobody is served by one that is not there. */
+  iceSeen: Float64Array | null = null;
   readonly litter: LitterTable;
   readonly dogs: DogTable;
+  readonly power: PowerTable;
   readonly rumors = new RumorTable();
+  /** The life logs' lines of the tick being stepped, three numbers each: whose, the code and the subject (`society-gossip.ts`). */
+  readonly linesLogged: number[] = [];
   /** The reaction steps one alarm has given out (1: taken), so that no two people react on one. */
   readonly alarmSlots: Uint8Array;
   readonly scratchNeeds: Float32Array;
@@ -153,6 +159,7 @@ export class CityState {
     this.venues = buildVenueIndex(map);
     this.litter = new LitterTable(map.bins ?? new Float32Array(0), map.benches ?? new Float32Array(0));
     this.dogs = new DogTable(people);
+    this.power = new PowerTable(map.streets);
     this.seatOwner = new Int32Array(this.venues.seatTotal).fill(NO_PLACE);
     this.cast = cast;
     this.stories = storiesOf(cast, index);
@@ -283,6 +290,7 @@ export function logHistory(state: CityState, resident: number, code: number, sub
   ints[line + HISTORY_FIELD.subject] = subject;
   ints[line + HISTORY_FIELD.tick] = tick;
   ints[base + RESIDENT_INT.historyHead] = head + 1;
+  state.linesLogged.push(resident, code, subject);
   raiseFeedSigns(state, resident, code, subject, tick);
 }
 

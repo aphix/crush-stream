@@ -4,8 +4,7 @@ import { MAT } from "../kernel/material-ids.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { hash01 } from "../kernel/scalar.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
-import type { DrawnFloor } from "./civilian-pose.ts";
-import { askStreet, LIFTED, POINT } from "./street-lift.ts";
+import { LooseBatch } from "./loose-mesh.ts";
 import { activeGround } from "../world/ground.ts";
 import { itemOfLitter } from "../world/openworld/held-items.ts";
 import { STREET_KIT } from "../world/street-kit.ts";
@@ -32,12 +31,14 @@ const LIES: Readonly<Record<number, { readonly roll: number; readonly low: numbe
   [LITTER.soda]: { roll: Math.PI / 2 - 0.04, low: 0.04, standing: 0.075 },
   [LITTER.slice]: { roll: 0, low: 0.052, standing: 0.052 },
   [LITTER.sandwich]: { roll: Math.PI / 2, low: 0.035, standing: 0.085 },
-  [LITTER.burger]: { roll: Math.PI / 2, low: 0.032, standing: 0.05 },
-  [LITTER.fries]: { roll: Math.PI / 2, low: 0.034, standing: 0.062 },
+  [LITTER.burger]: { roll: Math.PI / 2, low: 0.044, standing: 0.053 },
+  [LITTER.fries]: { roll: Math.PI / 2, low: 0.043, standing: 0.062 },
   [LITTER.hotDog]: { roll: Math.PI / 2, low: 0.028, standing: 0.08 },
-  [LITTER.bagel]: { roll: Math.PI / 2, low: 0.04, standing: 0.045 },
-  [LITTER.groceries]: { roll: 0, low: 0.5, standing: 0.5 },
+  [LITTER.bagel]: { roll: Math.PI / 2, low: 0.03, standing: 0.045 },
+  [LITTER.groceries]: { roll: 0, low: 0.45, standing: 0.45 },
   [LITTER.wrapper]: { roll: 0, low: 0.024, standing: 0.024 },
+  [LITTER.bat]: { roll: Math.PI / 2, low: 0.034, standing: 0.08 },
+  [LITTER.stick]: { roll: Math.PI / 2, low: 0.018, standing: 0.09 },
 };
 
 /** A newspaper lying half open: two leaves, one lifted. */
@@ -79,7 +80,7 @@ const ONE = new THREE.Vector3(1, 1, 1);
 
 /** All the city's litter in one draw (a draw a shown piece, seldom over eight, where the browser lacks `WEBGL_multi_draw`): a batch with an instance for each slot of the table and a heap for each bin, rewritten only when the table changed. */
 export class LitterArt {
-  readonly mesh: THREE.BatchedMesh;
+  readonly mesh: LooseBatch;
   private readonly table: LitterTable;
   private readonly shapes: Int32Array;
   private readonly bins: number;
@@ -97,7 +98,7 @@ export class LitterArt {
     const geometries = [...kinds.map(litterGeometry), heapGeometry()];
     const vertices = geometries.reduce((sum, geometry) => sum + geometry.getAttribute("position").count, 0);
     const material = tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0 }), MAT.CARDBOARD);
-    this.mesh = new THREE.BatchedMesh(LITTER_CAP + this.bins, vertices, 0, material);
+    this.mesh = new LooseBatch(LITTER_CAP + this.bins, vertices, 0, material);
     this.mesh.name = "city-litter";
     this.mesh.receiveShadow = true;
     this.mesh.sortObjects = false;
@@ -114,9 +115,6 @@ export class LitterArt {
       this.mesh.setMatrixAt(instance, _matrix.makeRotationY(hash01(bin, 1) * Math.PI * 2).setPosition(x, activeGround().heightAt(x, z) + rim, z));
     }
   }
-
-  /** How high the street is drawn over the ground, set by whoever draws one: a piece lies on it. */
-  floor: DrawnFloor | null = null;
 
   /** A piece was lifted: the next frame looks at every one again. */
   recheck(): void {
@@ -178,15 +176,9 @@ export class LitterArt {
     }
   }
 
-  /** `_at`: over the street as drawn at (x, z), `low` m up. */
+  /** `_at`: `low` m over the ground at (x, z). */
   private onGround(low: number, x: number, z: number): THREE.Vector3 {
-    const ground = activeGround().heightAt(x, z);
-    POINT[0] = x;
-    POINT[1] = ground;
-    POINT[2] = z;
-    POINT[LIFTED] = 0;
-    if (this.floor !== null) askStreet(this.floor);
-    return _at.set(x, ground + POINT[LIFTED]! + low, z);
+    return _at.set(x, activeGround().heightAt(x, z) + low, z);
   }
 
   dispose(): void {

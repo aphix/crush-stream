@@ -1,3 +1,5 @@
+import { CHANNEL } from "../../world/openworld/screens.ts";
+import { screenColor } from "../screens/screen-atlas.ts";
 import * as THREE from "three";
 import { hourOfDay } from "../../ai/civilians/civilian-clock.ts";
 import { NO_PLACE } from "../../ai/civilians/civilian-constants.ts";
@@ -16,7 +18,7 @@ import { FACADE_GLOW } from "../facades.ts";
 import { LIGHT_ATTRIBUTE, NO_SLOT, PackedMesh } from "../interiors/interior-pack.ts";
 import { paintSignAtlas, SIGN_ATLAS } from "./feed-sign-atlas.ts";
 import type { SignShape, Vec } from "./feed-sign-pieces.ts";
-import { buildLitBulbShape, buildSignShape, buildStakeShape, LAMP_LIGHT_AT } from "./feed-sign-shapes.ts";
+import { buildBlindShape, buildLitBulbShape, buildSignShape, buildStakeShape, LAMP_LIGHT_AT } from "./feed-sign-shapes.ts";
 import { signStands, type SignStand } from "./feed-sign-stands.ts";
 
 type SignId = Exclude<keyof typeof SIGNS, "none">;
@@ -33,7 +35,9 @@ const FAR_SPOTS: readonly number[] = [SIGN_SPOT.roof, SIGN_SPOT.roofLamp, SIGN_S
 const MUSIC_HALF = 8;
 const MUSIC_END = 60;
 /** How loud what plays under a sign is: a club's comes up through the floor of its cellar. */
-const MUSIC_OF: Readonly<Record<number, number | undefined>> = { [SIGN.party]: 1, [SIGN.deckLights]: 1, [SIGN.clubSign]: 0.55 };
+const MUSIC_OF: Readonly<Record<number, number | undefined>> = { [SIGN.party]: 1, [SIGN.deckLights]: 1 };
+/** The same of the club's, under its neon. */
+const CLUB_MUSIC = 0.55;
 /** The least a screen's light falls to, and the step (of 1) it moves by each tick, which never settles into a beat. */
 const FLICKER_LEAST = 0.35;
 const FLICKER_STEP = 0.618;
@@ -106,6 +110,9 @@ export class FeedSignArt {
   private readonly stake = buildStakeShape();
   private readonly laidTag = buildSignShape("graffiti");
   private readonly litBulb = buildLitBulbShape();
+  /** The blind of a night of games by what is played. */
+  private readonly blinds = new Map([CHANNEL.racer, CHANNEL.jumper].map((channel) => [channel as number, buildBlindShape(screenColor(channel))]));
+  private channels: ArrayLike<number> | null = null;
   private packedBulb = NO_SLOT;
   /** The work lamp on the radio's mast: whether it is lit, and where its light comes from. The engine lights the roof from there. */
   readonly workLamp = { isLit: false, x: 0, y: 0, z: 0 };
@@ -121,8 +128,9 @@ export class FeedSignArt {
   private eyeZ = Infinity;
   /** Signs up now, near or far. */
   count = 0;
-  /** How loud a party's or the club's music is at the eye (0-1). */
+  /** How loud a party's music is at the eye (0-1), and how loud the club's is while somebody plays there. */
   music = 0;
+  clubMusic = 0;
 
   constructor(places: readonly Place[], props: readonly Placed[]) {
     this.stands = signStands(places, props);
@@ -140,8 +148,9 @@ export class FeedSignArt {
     this.post = new Int32Array(slots).fill(NO_SLOT);
   }
 
-  /** Once a frame: the signs up at crowd tick `tick` round the eye. */
-  update(state: CityState, tick: number, eyeX: number, eyeZ: number): void {
+  /** Once a frame: the signs up at crowd tick `tick` round the eye; `channels`: what is on at each place (`CHANNEL`). */
+  update(state: CityState, tick: number, eyeX: number, eyeZ: number, channels: ArrayLike<number> | null = null): void {
+    this.channels = channels;
     const hour = hourOfDay(tick, state.startHour);
     SIGN_FLICKER.value = FLICKER_LEAST + (1 - FLICKER_LEAST) * ((tick * FLICKER_STEP) % 1);
     this.lightLamp(houseOnAir(state, tick));
@@ -151,6 +160,7 @@ export class FeedSignArt {
     this.eyeX = eyeX;
     this.eyeZ = eyeZ;
     this.music = 0;
+    this.clubMusic = 0;
     for (let slot = 0; slot < this.up.length; slot++) {
       const sign = this.up[slot]!;
       if (sign === SIGN.none) continue;
@@ -160,8 +170,10 @@ export class FeedSignArt {
       const isNear = away < (FAR_SPOTS.includes(slot % SIGN_SPOT_COUNT) ? FAR_RANGE : NEAR_RANGE);
       if (!isNear) this.take(slot);
       else if (this.packed[slot] === NO_SLOT) this.put(slot, stand);
-      const loud = MUSIC_OF[sign];
-      if (away < MUSIC_END && loud !== undefined) this.music = Math.max(this.music, loud / (1 + (away / MUSIC_HALF) ** 2));
+      if (away >= MUSIC_END) continue;
+      const near = 1 / (1 + (away / MUSIC_HALF) ** 2);
+      this.music = Math.max(this.music, (MUSIC_OF[sign] ?? 0) * near);
+      if (sign === SIGN.clubSign) this.clubMusic = CLUB_MUSIC * near;
     }
   }
 
@@ -213,7 +225,8 @@ export class FeedSignArt {
     const spot = slot % SIGN_SPOT_COUNT;
     const at = stand.spots[SPOT_IDS[spot]!];
     if (at === undefined) return;
-    this.packed[slot] = this.pack(stand.bare && spot === SIGN_SPOT.paint ? this.laidTag : this.shapes[this.up[slot]! - 1]!, stand, at);
+    const blind = this.up[slot] === SIGN.blueFlicker ? this.blinds.get(this.channels?.[Math.floor(slot / SIGN_SPOT_COUNT)] ?? CHANNEL.off) : undefined;
+    this.packed[slot] = this.pack(stand.bare && spot === SIGN_SPOT.paint ? this.laidTag : (blind ?? this.shapes[this.up[slot]! - 1]!), stand, at);
     if (stand.bare && spot === SIGN_SPOT.window) this.post[slot] = this.pack(this.stake, stand, at);
   }
 

@@ -12,7 +12,7 @@ import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import type { Placed } from "../world/placements.ts";
 import { type ActivityPose, GRIP, gripSide, isAtCarDoor, poseActivity, readCarried } from "./civilian-anim.ts";
 import type { PoseSmoothing } from "./civilian-anim-smoothing.ts";
-import type { CrowdGaze } from "./civilian-gaze.ts";
+import type { HeadTurns } from "./civilian-gaze.ts";
 import { EYES_KEPT } from "./dummy-eyes.ts";
 import type { DummyMesh } from "./ragdoll-mesh.ts";
 import { ROAD_LIFT } from "./track-mesh.ts";
@@ -29,6 +29,14 @@ const [SLAB_ACROSS, SLAB_TOP, SLAB_ALONG] = PREFABS[PREFAB.sidewalk].size;
  */
 export class DrawnFloor {
   private readonly cells: Uint8Array;
+  /**
+   * The cells a slab's edge runs through, for who asks for the very spot (`top`): each a chain in `chain` from its last slab to what is drawn there under them all. A link is two numbers: a slab's place in
+   * `slabs`, or at the end that height (m), and the next link (-1: this is the end).
+   */
+  private readonly edges = new Map<number, number>();
+  private readonly chain: number[] = [];
+  /** Per slab: its middle (x, z), the cosine and sine of its turn, its half sides across and along, and its top (m). */
+  private readonly slabs: number[] = [];
   private readonly columns: number;
   private readonly rows: number;
   private readonly halfX: number;
@@ -66,6 +74,36 @@ export class DrawnFloor {
     feet[to] = Math.max(feet[to]!, (nearer * (1 - far) + farther * far) * UNIT + 2 * Math.min(0, feet[to]!));
   }
 
+  /** `point[to]`: how high (m) the street is drawn right at (`point[0]`, `point[2]`), a curb's step and not the way up it. In place, so no number is boxed. */
+  top(point: Float64Array, to: number): void {
+    const column = Math.floor((point[0]! + this.halfX) / CELL);
+    const row = Math.floor((point[2]! + this.halfZ) / CELL);
+    if (!(column >= 0 && row >= 0 && column < this.columns && row < this.rows)) {
+      point[to] = 0;
+      return;
+    }
+    const cell = row * this.columns + column;
+    let link = this.edges.get(cell);
+    if (link === undefined) {
+      point[to] = this.cells[cell]! * UNIT;
+      return;
+    }
+    const { chain, slabs } = this;
+    while (chain[link + 1]! >= 0) {
+      const slab = chain[link]!;
+      const dx = point[0]! - slabs[slab]!;
+      const dz = point[2]! - slabs[slab + 1]!;
+      const cos = slabs[slab + 2]!;
+      const sin = slabs[slab + 3]!;
+      if (Math.abs(dx * cos - dz * sin) <= slabs[slab + 4]! && Math.abs(dx * sin + dz * cos) <= slabs[slab + 5]!) {
+        point[to] = slabs[slab + 6]!;
+        return;
+      }
+      link = chain[link + 1]!;
+    }
+    point[to] = chain[link]!;
+  }
+
   private columnOf(x: number): number {
     return Math.max(0, Math.min(this.columns, Math.round((x + this.halfX) / CELL)));
   }
@@ -78,7 +116,7 @@ export class DrawnFloor {
     for (let row = this.rowOf(z0); row < this.rowOf(z1); row++) this.cells.fill(ROAD_LIFT / UNIT, row * this.columns + this.columnOf(x0), row * this.columns + this.columnOf(x1));
   }
 
-  /** The cells whose middles `slab` covers. */
+  /** The cells whose middles `slab` covers, and those its edge runs through. */
   private laySlab(slab: Placed): void {
     const cos = detCos(slab.yaw);
     const sin = detSin(slab.yaw);
@@ -86,13 +124,26 @@ export class DrawnFloor {
     const along = (SLAB_ALONG * slab.sz) / 2;
     const reachX = Math.abs(cos) * across + Math.abs(sin) * along;
     const reachZ = Math.abs(sin) * across + Math.abs(cos) * along;
-    for (let row = this.rowOf(slab.z - reachZ); row < this.rowOf(slab.z + reachZ); row++) {
-      for (let column = this.columnOf(slab.x - reachX); column < this.columnOf(slab.x + reachX); column++) {
+    // Half a cell, as far as it reaches along a slab turned as this one is.
+    const half = (CELL / 2) * (Math.abs(cos) + Math.abs(sin));
+    const index = this.slabs.push(slab.x, slab.z, cos, sin, across, along, SLAB_TOP * slab.sy) - 7;
+    for (let row = this.rowOf(slab.z - reachZ - CELL / 2); row < this.rowOf(slab.z + reachZ + CELL / 2); row++) {
+      for (let column = this.columnOf(slab.x - reachX - CELL / 2); column < this.columnOf(slab.x + reachX + CELL / 2); column++) {
         const dx = (column + 0.5) * CELL - this.halfX - slab.x;
         const dz = (row + 0.5) * CELL - this.halfZ - slab.z;
-        if (Math.abs(dx * cos - dz * sin) <= across && Math.abs(dx * sin + dz * cos) <= along) this.cells[row * this.columns + column] = (SLAB_TOP * slab.sy) / UNIT;
+        const outAcross = Math.abs(dx * cos - dz * sin) - across;
+        const outAlong = Math.abs(dx * sin + dz * cos) - along;
+        const cell = row * this.columns + column;
+        if (outAcross < half && outAlong < half && (outAcross > -half || outAlong > -half)) this.linkEdge(cell, index);
+        if (outAcross <= 0 && outAlong <= 0) this.cells[cell] = (SLAB_TOP * slab.sy) / UNIT;
       }
     }
+  }
+
+  /** The edge of slab `slab` runs through `cell`; the first to do so finds there what is drawn under it. */
+  private linkEdge(cell: number, slab: number): void {
+    const last = this.edges.get(cell) ?? this.chain.push(this.cells[cell]! * UNIT, -1) - 2;
+    this.edges.set(cell, this.chain.push(slab, last) - 2);
   }
 }
 
@@ -202,7 +253,7 @@ function joinHands(poses: CrowdPoses, civilian: number, palm: THREE.Vector3 | nu
  * Slot `slot` of `mesh` posed as civilian `civilian` of `poses` stands, walks or does her activity: on her feet at her place facing her yaw, her pose not snapping (`smoothing`), her walk drawn smoothed
  * (`PoseSmoothing.walk`), with `stoops` her feet planted on the treads when she walks a stoop's spur, and with `gaze` her head, torso and eyes turned where she looks; `palm`: whose hand a led child holds (`joinHands`). Allocates nothing.
  */
-export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, civilian: number, smoothing: PoseSmoothing, stoops: Stoops | null, gaze: CrowdGaze | null = null, floor: DrawnFloor | null = null, palm: THREE.Vector3 | null = null): void {
+export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, civilian: number, smoothing: PoseSmoothing, stoops: Stoops | null, gaze: HeadTurns | null = null, floor: DrawnFloor | null = null, palm: THREE.Vector3 | null = null): void {
   pose.x = poses.x[civilian]!;
   pose.y = poses.feetY[civilian]!;
   pose.z = poses.z[civilian]!;
@@ -264,9 +315,13 @@ export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, c
   mesh.sizeAbout(slot, sizedAbout[0]!, pose.y + pose.surface * sizedAbout[2]!, sizedAbout[1]!);
 }
 
+/** 1 by the code of what she does wholly on a seat or a bed. A table: with a compare each `offFeet` is too long for V8 to inline, and boxes what it returns. */
+const OFF_FEET = new Uint8Array(256);
+for (const code of [ACTIVITY.sit, ACTIVITY.asleep, ACTIVITY.watch, ACTIVITY.play]) OFF_FEET[code] = 1;
+
 /** How far from her feet to what she sits or lies on her size is taken about, 0 to 1, from the pose just filled: a child on a grown-up's chair sits on it with her feet off the floor, and does not sink or hop as she sits down and gets up. */
 function offFeet(): number {
-  if (pose.activity === ACTIVITY.sit || pose.activity === ACTIVITY.asleep) return 1;
+  if (OFF_FEET[pose.activity] === 1) return 1;
   if (pose.activity === ACTIVITY.sitDown) return Math.min(1, pose.clock / ACTIVITY_SECONDS.sitDown);
   return pose.activity === ACTIVITY.standUp ? Math.max(0, 1 - pose.clock / ACTIVITY_SECONDS.standUp) : 0;
 }

@@ -314,7 +314,10 @@ export class DeformableCar extends CarParts {
     this.restoreRest(this.doorMeshR.geometry, this.doorRRest, this.drawnRest("doorR"));
     this.resetTrims();
     this.seatDoorCards();
-    if (this.lightBar) this.restoreRest(this.lightBar.geometry, this.lightBarRest!);
+    if (this.lightBar) {
+      this.restoreRest(this.lightBar.geometry, this.lightBarRest!);
+      this.barBody!.version++;
+    }
     this.wheelSpin.fill(0);
     this.wheelRate.fill(0);
     this.airThrottle = 0;
@@ -1120,6 +1123,7 @@ export class DeformableCar extends CarParts {
 
   private skinLightBar(): void {
     this.deform.skinPanel(this.lightBar!.geometry, this.lightBarRest!, "roof", this.lightBarOrigin);
+    this.barBody!.version++;
   }
 
   /** Bonnet, boot lid, door skins, the police light bar, the skinned glass and the chrome trims follow the body skin; a door's hinge pose turns its skin after. */

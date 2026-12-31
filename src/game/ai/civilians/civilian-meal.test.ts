@@ -55,7 +55,7 @@ describe("given a family of four at home", () => {
         readActivity(state, one, now / DECISION_HZ, reading);
         writeHand(state, one, now, poses);
         if (minutes === 0) {
-          expect(reading.placed, "drawn at six").toBe(false);
+          expect(`${reading.code === ACTIVITY.sit}, ${poses.plate[one]}`, "at table at six").toBe("false, 0");
           continue;
         }
         expect(reading.code, "sits").toBe(ACTIVITY.sit);

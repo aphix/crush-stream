@@ -8,7 +8,7 @@ import { layoutBarber, layoutGarage, layoutLaundry, layoutPizza } from "./interi
 import { layoutBar, layoutCoffee, layoutLofts, layoutOffice, layoutRoofLadder, layoutRowhome, layoutSchool, layoutStation, layoutStore } from "./interior-layouts.ts";
 import { layoutCards, layoutClub, layoutParlor } from "./interior-night-layouts.ts";
 import { layoutChurch, layoutShelter } from "./interior-church-layouts.ts";
-import { ceilingOver, FURNISHING, hasStairHall, isOwnRoom, MATTRESS_TOP, OPENING, PARTITION, PARTY_WALL, SHELL_WALL, SHOPFRONT, SIDE_DOORWAY, sideDoorAcross, SLEEPERS, STOOP_SEAT_HEIGHT, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD, STREET_SKIN, streetDoorways, TURN, type Box, type Furnishing, type FurnishingKind, type InteriorPlan, type Opening, type Turn, type Wall } from "./interior-kinds.ts";
+import { isTv, ceilingOver, FURNISHING, hasStairHall, isOwnRoom, MATTRESS_TOP, OPENING, PARTITION, PARTY_WALL, SHELL_WALL, SHOPFRONT, SIDE_DOORWAY, sideDoorAcross, SLEEPERS, STOOP_SEAT_HEIGHT, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD, STREET_SKIN, streetDoorways, TURN, type Box, type Furnishing, type FurnishingKind, type InteriorPlan, type Opening, type Turn, type Wall } from "./interior-kinds.ts";
 import { cellsOf, type Cell } from "./openworld-cells.ts";
 import { seatWays, type PlanSeat, type SeatWay } from "./interior-seat-ways.ts";
 import { drawnHalf } from "./openworld-facade-solids.ts";
@@ -18,11 +18,11 @@ import { AISLE_STRIDE, BED_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, STAND_COLUMNS, S
 const LAYOUTS = { rowhome: layoutRowhome, coffee: layoutCoffee, bar: layoutBar, office: layoutOffice, store: layoutStore, school: layoutSchool, station: layoutStation, laundry: layoutLaundry, barber: layoutBarber, pizza: layoutPizza, garage: layoutGarage, club: layoutClub, parlor: layoutParlor, market: layoutMarket, church: layoutChurch, shelter: layoutShelter, lofts: layoutLofts, cards: layoutCards } as const satisfies Record<InteriorKind, (draft: Draft) => void>;
 
 /** What a plan is made from: the place's interior, its facade (the style's windows, and which sides are open), its footprint (m), whether it has a back door and whether a ladder goes up from its top room. */
-type PlanPlace = Pick<Place, "interior" | "style" | "width" | "depth" | "storeys" | "openSides" | "backDoor" | "wayUp" | "hostStoreys" | "sideDoor" | "studio">;
+type PlanPlace = Pick<Place, "interior" | "style" | "width" | "depth" | "storeys" | "openSides" | "backDoor" | "wing" | "wayUp" | "hostStoreys" | "sideDoor" | "studio">;
 
 /** Places with this key have the same plan: share it. */
 export function planKey(place: PlanPlace): string {
-  return `${place.interior}:${place.style}:${place.width}:${place.depth}:${place.hostStoreys ?? place.storeys}:${place.openSides ?? 0}${place.backDoor === true ? ":back" : ""}${place.sideDoor === true ? ":side" : ""}${place.wayUp === WAY.hatch ? ":hatch" : ""}${place.studio === true ? ":studio" : ""}`;
+  return `${place.interior}:${place.style}:${place.width}:${place.depth}:${place.hostStoreys ?? place.storeys}:${place.openSides ?? 0}${place.backDoor === true ? ":back" : ""}${place.wing === undefined ? "" : `:wing${place.wing}`}${place.sideDoor === true ? ":side" : ""}${place.wayUp === WAY.hatch ? ":hatch" : ""}${place.studio === true ? ":studio" : ""}`;
 }
 
 /**
@@ -232,7 +232,7 @@ function tableRow(plan: InteriorPlan, piece: Furnishing, deep: number, across: n
 }
 
 /** What the place's interior publishes: every seat (a rowhome's two stoop seats lead: x, z, yaw, height each) and the table before it (`Place.tables`), the customer's and clerk's spots at the counter the plan marks `serves` and the standing spots by it (`Place.standSpots`; null where there is none), and its aisle and standing room (`Place.aisle`, `Place.standRoom`; null where nobody is walked inside). */
-type InteriorSpots = { seats: Float32Array; sits: Float32Array; tables: Float32Array; stoopSeats: number; beds: Float32Array | null; counter: Float32Array | null; standSpots: Float32Array | null; aisle: Float32Array | null; standRoom: Uint16Array | null; posts: Float32Array | null; stair: Float32Array | null };
+type InteriorSpots = { seats: Float32Array; sits: Float32Array; tables: Float32Array; stoopSeats: number; sofa: Uint16Array | null; beds: Float32Array | null; counter: Float32Array | null; standSpots: Float32Array | null; aisle: Float32Array | null; standRoom: Uint16Array | null; posts: Float32Array | null; stair: Float32Array | null };
 
 /** The police station's holding cells; null in any other place. */
 export function placeCells(place: Place, plan: InteriorPlan): Cell[] | null {
@@ -272,10 +272,18 @@ function stairEnds(plan: InteriorPlan, frame: Frame, width: number): Float32Arra
   return Float32Array.of(frame.x(down ? head : flight.deep0, across), frame.z(down ? head : flight.deep0, across), plan.floors[plan.street]!, frame.x(down ? flight.deep0 : head, across), frame.z(down ? flight.deep0 : head, across), plan.floors[plan.room]!);
 }
 
+/** Whether `piece` is a sofa that looks at a TV of its own floor. */
+function isBeforeTv(plan: InteriorPlan, piece: Furnishing): boolean {
+  if (piece.kind !== "sofa") return false;
+  const [stepDeep, stepAcross] = turnStep(piece.facing);
+  return plan.furnishings.some((tv) => isTv(tv) && tv.level === piece.level && (tv.deep - piece.deep) * stepDeep + (tv.across - piece.across) * stepAcross > 0);
+}
+
 export function interiorSpots(place: Place, plan: InteriorPlan = planOf(place)): InteriorSpots {
   const frame = new Frame(place);
   const rows: number[][] = [];
   const tableRows: number[][] = [];
+  const sofa: number[] = [];
   const stoopSeats = place.interior === "rowhome" ? 2 : 0;
   const doorAcross = SHOPFRONT.rowhome[0].centre;
   for (let at = 0; at < stoopSeats; at++) {
@@ -287,6 +295,7 @@ export function interiorSpots(place: Place, plan: InteriorPlan = planOf(place)):
     const spec = FURNISHING[piece.kind];
     for (let index = 0; index < spec.seats; index++) {
       const { deep, across } = hipsOn(piece, index);
+      if (plan.kind === "rowhome" && isBeforeTv(plan, piece)) sofa.push(rows.length);
       rows.push([frame.x(deep, across), frame.z(deep, across), frame.yaw(piece.facing), plan.floors[piece.level]! + spec.seatHeight]);
       tableRows.push(tableRow(plan, piece, deep, across));
     }
@@ -310,7 +319,7 @@ export function interiorSpots(place: Place, plan: InteriorPlan = planOf(place)):
   // The beds over a shop are its flats' (`flatBeds`).
   const beds = plan.kind === "rowhome" || plan.kind === "shelter" ? bedRows(plan, frame, 0, plan.floors.length) : null;
   const postRows = posts.flatMap((post) => [frame.x(post.deep, post.across), frame.z(post.deep, post.across), frame.yaw(post.facing), post.top]);
-  return { seats, sits: sitRows(plan, frame), tables, stoopSeats, beds, counter, standSpots, aisle, standRoom: tree === null ? null : Uint16Array.from(tree.room), posts: posts.length === 0 ? null : Float32Array.from(postRows), stair: stairEnds(plan, frame, place.width) };
+  return { seats, sits: sitRows(plan, frame), tables, stoopSeats, sofa: sofa.length === 0 ? null : Uint16Array.from(sofa), beds, counter, standSpots, aisle, standRoom: tree === null ? null : Uint16Array.from(tree.room), posts: posts.length === 0 ? null : Float32Array.from(postRows), stair: stairEnds(plan, frame, place.width) };
 }
 
 /** The serving counter's two sides in plan metres (x deep, z across): the customer's spot at its front and the clerk's at its back, each with the way out from the counter and how far the counter runs along from it. */

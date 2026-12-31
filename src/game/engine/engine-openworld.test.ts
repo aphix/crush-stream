@@ -27,11 +27,13 @@ import { blankStrike, felled, type FigureStrike } from "../scenes/figure-strike.
 import type { DeformableCar } from "../vehicle/car.ts";
 import type { Sight } from "../present/spectate-cam.ts";
 import { FLAT_GROUND } from "../world/ground.ts";
+import { type Blow, blowOf, HELD } from "../world/openworld/held-items.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { hourOfDay, tickAt } from "../ai/civilians/civilian-clock.ts";
 import { sceneryShare } from "./scenery-share.ts";
 import { OPENWORLD_ID } from "../world/openworld/openworld-course.ts";
 import { OpenWorldDirector } from "./engine-openworld.ts";
+import { HEAD_GRACE_SECONDS } from "./engine-openworld-grace.ts";
 import { OpenWorldMinds } from "./engine-openworld-minds.ts";
 import type { AutoOrbit } from "./engine-openworld-auto.ts";
 import { MEDICS } from "./engine-openworld-medics.ts";
@@ -145,7 +147,7 @@ class Harness {
       return true;
     },
     ...(bodies === null ? {} : { bodies }),
-    ...(traffic ? { traffic: { ...new FakeField().ports, setFreeDrivers: () => {}, makeLights: () => ({ update: () => {}, dispose: () => {} }) } } : {}),
+    ...(traffic ? { traffic: { ...new FakeField().ports, setFreeDrivers: () => {}, makeLights: () => ({ update: () => {}, darken: () => {}, dispose: () => {} }) } } : {}),
     ...(police ? { law: { solids: () => null, playerBusted: () => {}, sirens: () => {}, lineOfSight: () => true, actorDoes: () => {}, fells: () => {}, footArrest: IDLE_FOOT_ARREST } } : {}),
     strikeWalker: (dirX, dirZ) => void this.strikes.push({ dirX, dirZ }),
     staggerWalker: (dirX, dirZ) => void this.staggers.push({ dirX, dirZ }),
@@ -543,6 +545,63 @@ describe("given the player on foot in the open world", () => {
     let lastKnock = -1;
     for (let at = 0; at + EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) if (log[at] === EVENT_KIND.knock) lastKnock = log[at + 1]!;
     expect(lastKnock, "the log's last knock").toBe(c);
+  });
+
+  /** One grown-up or child of `age` alone in the street, and how often `blow` from 1.2 m off lands on her, across the front wall of a building or `open` m out from it. */
+  function blowsAcross(age: number) {
+    const harness = hostWithMap();
+    const c = shownOnTheHost(harness, () => true);
+    const { poses } = harness.crowd();
+    poses.shown.fill(0);
+    poses.shown[c] = 1;
+    poses.age[c] = age;
+    poses.feetY[c] = 0;
+    const landed = vi.spyOn(harness.crowd(), "punched");
+    const place = map.places.find(({ doorNode, host }) => doorNode >= 0 && host === undefined)!;
+    const [cos, sin] = [detCos(place.yaw), detSin(place.yaw)];
+    const across = 0.4 * place.width;
+    const strike = (blow: Blow, open = 0): number => {
+      landed.mockClear();
+      const out = place.depth / 2 + open;
+      poses.x[c] = place.x + cos * (out - 0.6) + sin * across;
+      poses.z[c] = place.z - sin * (out - 0.6) + cos * across;
+      harness.director.punch(PLAYER, place.x + cos * (out + 0.6) + sin * across, 0, place.z - sin * (out + 0.6) + cos * across, -cos, sin, blow);
+      return landed.mock.calls.length;
+    };
+    return { harness, c, strike };
+  }
+
+  it("when he was just set down in the park and stands there, then after half a minute a golfer may go for his head, though the police still let small things pass", () => {
+    const harness = hostWithMap();
+    harness.footAt = { x: 5, z: 12, velocityX: 0, velocityZ: 0 };
+    harness.director.frame(FRAME);
+    const heads = harness.director["headPorts"](harness.crowd());
+    harness.director.giveGrace(PLAYER);
+    for (let second = 1; second < HEAD_GRACE_SECONDS; second++) harness.director.step(1);
+    expect(heads.isFair(PLAYER), "a second before").toBe(false);
+    harness.director.step(1.5);
+    expect(heads.isFair(PLAYER), "half a second after").toBe(true);
+    expect(harness.director["grace"].has(PLAYER), "the police's grace").toBe(true);
+  });
+
+  it("when a wall stands between him and somebody, then neither fist, bat nor golf club reaches her; in the open all three do", () => {
+    for (const held of [HELD.none, HELD.bat, HELD.golfClub]) {
+      // Somebody new for each: a fist and a bat together already knock her out.
+      const { strike } = blowsAcross(40);
+      expect(strike(blowOf(held)), `${held} through the wall`).toBe(0);
+      expect(strike(blowOf(held), 3), `${held} in the open`).toBe(1);
+    }
+  });
+
+  it("when he swings a bat or a golf club at a child, then it goes past and the child runs from it", () => {
+    for (const held of [HELD.bat, HELD.golfClub]) {
+      const { harness, c, strike } = blowsAcross(9);
+      expect(strike(blowOf(held), 3), `${held}: blows on the child`).toBe(0);
+      const log = harness.director.eventLog();
+      let scared = 0;
+      for (let at = 0; at < log.length; at += EVENT_TRIPLE) if (log[at] === EVENT_KIND.scared && log[at + 1] === c) scared++;
+      expect(scared, `${held}: the child is told to run`).toBe(1);
+    }
   });
 
   it("when a rifle's ray passes a drawn civilian's chest 30 m off, then she is hidden and thrown and the log ends with a knock", () => {

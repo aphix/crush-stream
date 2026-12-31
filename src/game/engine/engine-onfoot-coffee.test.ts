@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { tickAt } from "../ai/civilians/civilian-clock.ts";
-import { DECISION_HZ, NEED, PLAYER_PUNCH_LAND, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
+import { DECISION_HZ, NEED, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
 import { claimStand } from "../ai/civilians/society-seats.ts";
 import { stageResident } from "../ai/civilians/society.test-util.ts";
 import { detCos, detSin } from "../kernel/physics-core.js";
 import { activeGround } from "../world/ground.ts";
-import { HELD } from "../world/openworld/held-items.ts";
+import { FIST, HELD } from "../world/openworld/held-items.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 
 const LINK = "#scene=openworld&seed=beef";
@@ -108,15 +108,34 @@ describe("given him on foot at the counter of a coffee shop", () => {
     expect(swung, "swings of his arm meanwhile").not.toHaveBeenCalled();
     expect(hud().thing?.use, "what fire does with an empty one").toBe(null);
     fire();
-    rig.run(PLAYER_PUNCH_LAND + 2 * FRAME);
+    rig.run(FIST.land + 2 * FRAME);
     expect(hands().held, "the empty cup, fire pressed once more").toBe(HELD.cup);
     rig.engine["onFoot"].arms.aim(true);
     fire();
-    rig.run(PLAYER_PUNCH_LAND + 2 * FRAME);
+    rig.run(FIST.land + 2 * FRAME);
     rig.engine["onFoot"].arms.aim(false);
     expect(hands().held, "the empty cup, fire pressed while he aims").toBe(HELD.none);
     expect(swung, "swings of his arm").toHaveBeenCalledTimes(1);
     swung.mockRestore();
+  });
+
+  it("when he orders three times, then whoever serves says so within a tenth of a second, in other words each time, and hands it over in the same words as ever", () => {
+    standServed();
+    const taken = new Set<string>();
+    for (let order = 0; order < 3; order++) {
+      rig.run(5);
+      standServed();
+      rig.press("KeyE");
+      rig.run(0.1);
+      const said = hud().said;
+      expect(said?.line, "as he orders").toContain("One coffee");
+      expect(said?.name, "who says it").not.toBe("");
+      taken.add(said!.line);
+      for (let frame = 0; frame < 7 / FRAME && !(hands().held === HELD.cup && !interact().busy); frame++) rig.run(FRAME);
+      expect(hud().said?.line, "with the cup").toBe("Here you go. On the house.");
+      hands().clear();
+    }
+    expect(taken.size, "wordings").toBe(3);
   });
 
   // mutation: sed -i 's/if (coffee.service === "shut") return;/if (coffee.service !== "open") return;/' src/game/engine/engine-onfoot-interact.ts

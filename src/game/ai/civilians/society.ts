@@ -63,6 +63,7 @@ import { VENUE } from "./society-venues.ts";
 import type { CityTransit } from "./city-transit.ts";
 import { startingCrime } from "./society-crime.ts";
 import { giveStartingDogs } from "./dog-homes.ts";
+import { titleOnHire } from "./club-dj.ts";
 import { claimBed } from "./society-family.ts";
 import { clearFriends, giveStartingFriends } from "./society-friends.ts";
 import { forgetRumorsOf } from "./rumor-memory.ts";
@@ -129,7 +130,7 @@ export function startingTitle(state: CityState, place: number, draw: () => numbe
   const entry = state.map.places[place]!;
   const titles = jobTitlesOf(entry.kind, entry.sector);
   const unit = draw();
-  return Math.floor(unit * unit * titles.length);
+  return titleOnHire(state, place, Math.floor(unit * unit * titles.length));
 }
 
 export function drawGender(draw: () => number): number {

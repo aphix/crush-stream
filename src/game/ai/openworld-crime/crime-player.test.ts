@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { FIGHT_PLAYER } from "../civilians/civilian-constants.ts";
+import { blowOf, HELD } from "../../world/openworld/held-items.ts";
 import { FOOT_HOLD_SPEED } from "./crime-constants.ts";
-import { harness, runFor, type HarnessOptions } from "./crime-fixture.test-util.ts";
+import { harness, playerShoves, runFor, type HarnessOptions } from "./crime-fixture.test-util.ts";
 
 const PLAYER_X = 65;
 /** The player's chase of the engine's seconds (Survival's hold for a human), the harness's `playerBustSeconds`. */
@@ -11,19 +12,30 @@ const BUILDING = { minX: 45, maxX: 55 };
 const LAW_SETTLES_SECONDS = 0.1;
 const RESIDENT = 1;
 
-/** The player on the middle of the crossing between x = 60 and x = 70, facing east, a cop at x = 40 who sees him; the signals against him unless said, standing still unless `speed` says. */
-function onCrossing(options: HarnessOptions & { speed?: number; against?: boolean } = {}) {
+/** The player, facing east, has just shoved somebody where a cop at x = 40 sees him, standing still unless `speed` says. */
+function hasShoved(options: HarnessOptions & { speed?: number } = {}) {
   const run = harness([40, 0, 0], options);
-  run.signals.against = options.against ?? true;
   run.scene.setFoot(true, PLAYER_X, 0, 1, 0, options.speed ?? 0);
+  playerShoves(run);
   return run;
 }
 
 const strip = () => ({ cops: 0, hold: 0, left: 0 });
 
 describe("the player on foot is a subject of the law", () => {
-  it("crossing against the signal where a cop sees him, a chase of him opens and the cops run at him", () => {
-    const run = onCrossing();
+  // Mike, 2026-12-30: cops ran at him for it, where a resident only gets a word.
+  it("when he walks across a street against the signal before a cop's eyes, then no cop comes for him", () => {
+    const run = harness([40, 0, 0]);
+    run.signals.against = true;
+    for (let x = 58; x < 72; x += 1) {
+      run.scene.setFoot(true, x, 0, 1, 0, 2);
+      runFor(run, 0.5);
+      expect(run.scene.footChaseOf(strip()), `a chase as he is at ${x}`).toBe(false);
+    }
+  });
+
+  it("shoving somebody where a cop sees him, a chase of him opens and the cops run at him", () => {
+    const run = hasShoved();
     runFor(run, 1);
     const out = strip();
     expect(run.scene.footChaseOf(out), "a chase is open").toBe(true);
@@ -34,7 +46,7 @@ describe("the player on foot is a subject of the law", () => {
   });
 
   it("one cop goes after him alone, and the nearest free one joins when he has run for a quarter of a minute", () => {
-    const run = onCrossing({ speed: 3 });
+    const run = hasShoved({ speed: 3 });
     runFor(run, 2);
     const out = strip();
     expect(run.scene.footChaseOf(out), "a chase is open").toBe(true);
@@ -44,43 +56,24 @@ describe("the player on foot is a subject of the law", () => {
     expect(out.cops, "cops after him now").toBe(2);
   });
 
-  it("is left alone when the signal is for him, when a building hides him from the cop, and when he is not on foot", () => {
-    const green = onCrossing({ against: false });
-    runFor(green, 3);
-    expect(green.scene.footChaseOf(strip()), "the light was his").toBe(false);
-    const hidden = onCrossing({ wall: BUILDING });
+  it("is left alone when a building hides him from the cop, and when he is not on foot", () => {
+    const hidden = hasShoved({ wall: BUILDING });
     runFor(hidden, 3);
     expect(hidden.scene.footChaseOf(strip()), "no cop sees him").toBe(false);
-    const driving = onCrossing();
+    const driving = hasShoved();
     driving.scene.setFoot(false, PLAYER_X, 0, 1, 0, 0);
     runFor(driving, 3);
     expect(driving.scene.footChaseOf(strip()), "he is in a car").toBe(false);
   });
 
-  // mutation: sed -i '/^    if (this.law.graced(this.actor)) this.stoppedWalk = this.walks;/d' src/game/ai/openworld-crime/player-law.ts
-  it("is let across against the signal when he was set down just now, to the far kerb though his grace ends on the way; his next walk across counts", () => {
-    const run = onCrossing();
-    let graced = true;
-    run.scene["ports"].graced = () => graced;
-    runFor(run, 1);
-    graced = false;
-    runFor(run, 2);
-    expect(run.scene.footChaseOf(strip()), "still on the walk he began").toBe(false);
-    run.scene.setFoot(true, 20, 0, 1, 0, 0);
-    runFor(run, 1);
-    run.scene.setFoot(true, PLAYER_X, 0, 1, 0, 0);
-    runFor(run, 1);
-    expect(run.scene.footChaseOf(strip()), "the next walk").toBe(true);
-  });
-
   it("a client judges nobody's walker: only the host and the solo player do", () => {
-    const run = onCrossing({ authority: false });
+    const run = hasShoved({ authority: false });
     runFor(run, 3);
     expect(run.scene.footChaseOf(strip()), "no chase on a client").toBe(false);
   });
 
   it("a cop beside him while he stands fills the bust hold as a car's, and it empties once he has torn himself loose", () => {
-    const run = onCrossing();
+    const run = hasShoved();
     runFor(run, 8);
     const out = strip();
     expect(run.scene.footChaseOf(out), "still chased").toBe(true);
@@ -96,7 +89,7 @@ describe("the player on foot is a subject of the law", () => {
   // mutation: sed -i 's/^export const HOLD_HEIGHT = 1.5;/export const HOLD_HEIGHT = 99;/' src/game/ai/openworld-crime/crime-constants.ts
   it("given he stands still higher than a cop reaches, when a cop stands right under him in the street for twenty seconds, then the hold never starts and he is not busted; a car's roof high it does", () => {
     for (const seed of [1, 2, 3, 4, 5]) {
-      const run = onCrossing({ seed });
+      const run = hasShoved({ seed });
       const out = strip();
       run.scene.setFoot(true, PLAYER_X, 0, 1, 0, 0, 0, 7);
       let nearest = Infinity;
@@ -115,7 +108,7 @@ describe("the player on foot is a subject of the law", () => {
   });
 
   it("held the whole hold, he is busted once: the engine is told, and the chase is over", () => {
-    const run = onCrossing();
+    const run = hasShoved();
     runFor(run, 30);
     expect(run.footBusts, "the arrest of the walker").toHaveLength(1);
     expect(run.footBusts[0]!, "after the cops came and held him").toBeGreaterThan(BUST_SECONDS);
@@ -124,7 +117,7 @@ describe("the player on foot is a subject of the law", () => {
 
   // mutation: sed -i 's/^      this.add(rung, dt);/      void dt;/' src/game/ai/openworld-crime/chase-ladder.ts
   it("keeps moving in the cops' sight, he is never held, and the chase of him grows to the whole force instead of running out", () => {
-    const run = onCrossing({ speed: 3 });
+    const run = hasShoved({ speed: 3 });
     runFor(run, 90);
     expect(run.footBusts, "never busted").toHaveLength(0);
     expect(run.scene.footChaseOf(strip()), "they are after him still").toBe(true);
@@ -132,7 +125,7 @@ describe("the player on foot is a subject of the law", () => {
   });
 
   it("getting into a car ends the chase of him on foot", () => {
-    const run = onCrossing();
+    const run = hasShoved();
     runFor(run, 2);
     expect(run.scene.footChaseOf(strip())).toBe(true);
     run.scene.setFoot(false, PLAYER_X, 0, 1, 0, 0);
@@ -161,6 +154,18 @@ describe("the player on foot is a subject of the law", () => {
     runFor(run, 1);
     expect(run.scene.stats.cases, "the police were told").toBeGreaterThanOrEqual(1);
     expect(run.scene.footChaseOf(strip()), "and come for the player too").toBe(true);
+  });
+
+  it("when the player hits a foot cop with a baseball bat from 1.8 m off, then the second blow puts him down", () => {
+    const run = harness([59]);
+    run.scene.setFoot(true, 58, 0, 1, 0, 0);
+    runFor(run, 1);
+    const swing = (): boolean => run.scene.punchCop(run.scene.copPoses.x[0]! - 1.8, 0, run.scene.copPoses.z[0]!, 1, 0, run.now, undefined, blowOf(HELD.bat));
+    expect(swing(), "the first lands").toBe(true);
+    expect(run.copDowns, "cops down after one").toHaveLength(0);
+    runFor(run, 0.2);
+    swing();
+    expect(run.copDowns, "cops down after two").toHaveLength(1);
   });
 
   it("when the player punches a foot cop, then the chase opens at once, and the third punch puts the cop down", () => {

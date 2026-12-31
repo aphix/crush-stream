@@ -209,7 +209,7 @@ export abstract class RagdollStepper extends RagdollPool {
       world.integrationParameters.numInternalPgsIterations = thrown ? THROWN_PASSES : INTERNAL_PASSES;
       this.proxies.move(Math.min(1, (j * step - lead) / dt));
       this.loose.move(Math.min(1, (j * step - lead) / dt));
-      this.ropes.move(Math.min(1, (j * step - lead) / dt));
+      this.ropes.move(Math.min(1, (j * step - lead) / dt), step);
       // One step this frame: the pose before it is the last frame's last (nothing moves a part between steps but a step).
       if (j === steps) {
         for (const d of this.dolls) {

@@ -10,6 +10,7 @@ import { cantX, cantY, drawnSideX, glassX, roofAt } from "../vehicle/car-mesh.ts
 import { seatHip } from "../vehicle/car-seats.ts";
 import { type BodyStyle, CAR_STYLES } from "../vehicle/car-variants.ts";
 import { HELD, PALM_OUT, PALM_UP } from "../world/openworld/held-items.ts";
+import { FURNISHING } from "../world/openworld/interior-kinds.ts";
 import { FOREARM_LENGTH } from "./civilian-anim-rig.ts";
 import { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import { ankle, type Capture, clipAt, elbow, facing, FOREARM, gap, handTip, HEAD, hip, leaning, MINUS_X, PLUS_X, pointOn, posed, SHIN, THIGH, TIGHT, TORSO, UPPER_ARM, WALKING } from "./civilian-anim.test-util.ts";
@@ -107,6 +108,25 @@ describe("given a civilian sitting down on seats of each height the interiors pu
     }
   });
 
+  it("when she watches TV on the sofa, then her back is at its back and not in it, and a hand with nothing in it lies on her thigh, whatever she shifts", () => {
+    const { seatHeight, seatAhead, depth, height } = FURNISHING.sofa;
+    /** The front of the sofa's back, 0.42 m thick, from where she sat down (m). */
+    const cushion = -depth / 2 + 0.42 - seatAhead!;
+    for (let clock = 0; clock < 45; clock += 1.5) {
+      const body = clipAt("watch", clock, { surface: seatHeight });
+      const spine = Array.from({ length: 9 }, (_, at) => pointOn(body, TORSO, new THREE.Vector3(0, PARTS[0].h[1] * (at / 4 - 1), -PARTS[0].h[2]))).filter(({ y }) => y < height);
+      const nearest = Math.min(...spine.map(({ z }) => z)) - cushion;
+      expect(nearest, `${clock} s: from her back to the sofa's (m)`).toBeGreaterThan(-0.03);
+      expect(nearest, `${clock} s: from her back to the sofa's (m)`).toBeLessThan(0.1);
+      for (const side of [MINUS_X, PLUS_X]) {
+        const tip = handTip(body, side).sub(hip(body, side));
+        const along = pointOn(body, THIGH[side]!, new THREE.Vector3(0, -PARTS[6].h[1], 0)).sub(hip(body, side)).normalize();
+        const over = tip.addScaledVector(along, -tip.dot(along));
+        expect(Math.sqrt(over.y * over.y + over.z * over.z), `${clock} s: fingertip ${side} over the bone (m)`).toBeLessThan(0.17);
+      }
+    }
+  });
+
   it("when he sits at a café table with a cup, then it is held over the tabletop and a sip brings it to his face; petting, it stays in that hand and the other one pets", () => {
     const seat = { surface: 0.47 };
     const held = handTip(clipAt("sit", 0.5, { ...seat, held: HELD.cup }), PLUS_X);
@@ -124,7 +144,7 @@ describe("given a civilian sitting down on seats of each height the interiors pu
     for (const [name, body] of [["standing", posed({ held: HELD.cup, use: 0.5 })], ["seated", clipAt("sit", 0.5, { surface: 0.47, held: HELD.cup, use: 0.5 })]] as const) {
       const cup = new THREE.Matrix4();
       const drawn: Bodies = { partPoint: (_row, part, rest, out) => out.copy(pointOn(body, part, rest.clone().sub(new THREE.Vector3(...PARTS[part]!.c)))), closeHand: () => {}, palmRest: (_row, out) => void out.set(PALM_OUT, PALM_UP, 0) };
-      expect(poseHeld(drawn, 0, HELD.cup, { yaw: 0, use: 0.5, left: 1, table: NO_TABLE }, cup), "control: it is in his hand").toBe(true);
+      expect(poseHeld(drawn, 0, HELD.cup, { yaw: 0, use: 0.5, left: 1, table: NO_TABLE, atBall: false }, cup), "control: it is in his hand").toBe(true);
       const edge = rim.clone().applyMatrix4(cup);
       expect(edge.distanceTo(headAt(body, 0, 1.556, 0.116)), `${name}: the rim from his mouth (m)`).toBeLessThan(0.04);
       for (const side of [-1, 1]) {
@@ -626,8 +646,8 @@ describe("given somebody who stands about", () => {
 });
 
 describe("given an activity that starts or ends while she walks", () => {
-  const EASED_IN: readonly ActivityName[] = ["idle", "talk", "buy", "door", "sitDown", "bump", "swing", "block", "hit", "cuffing", "arresting", "escorting", "carIn", "phoneCall", "kneel", "recoil", "handsUp", "asleep", "mourn", "leadChild", "ledByHand", "pushPram", "pickUp", "tossLitter", "stagger", "dance", "sweep", "sing", "howl", "hugPost", "wearBin", "feedDog", "leadDog", "handsInPockets", "stretch", "checkWatch", "shiver", "wipeSweat", "sway", "paint", "tackle", "drag", "mend", "hop", "vault", "brush", "teeOff"];
-  const ACTIVE_CLOCKS: Readonly<Record<ActivityName, number>> = { none: 0, idle: 10.5, talk: 2, buy: 1, door: 0.9, sitDown: 1, sit: 3, standUp: 0.5, bump: 0.12, swing: 0.3, block: 1, hit: 0.1, sitSteps: 5, cuffing: 1.2, cuffed: 3, arresting: 0.6, escorting: 2, carIn: 1.5, carOut: 1, phoneCall: 2, kneel: 2, recoil: 0.25, carInLed: 0.9, carOutLed: 0.9, asleep: 3, mourn: 3, leadChild: 5.5, ledByHand: 4, pushPram: 4, pickUp: 0.8, tossLitter: 0.6, stagger: 2, dance: 3, cheers: 1, sweep: 2, sing: 2, howl: 2, hugPost: 2, wearBin: 2, handsUp: 2, climb: 2, feedDog: 2, leadDog: 6, handsInPockets: 3, stretch: 2, checkWatch: 1.5, shiver: 2, wipeSweat: 1.5, sway: 2, paint: 3, tackle: 0.6, drag: 2, mend: 2, hop: 0.25, vault: 0.25, brush: 0.3, teeOff: 2.8 };
+  const EASED_IN: readonly ActivityName[] = ["idle", "talk", "buy", "door", "sitDown", "bump", "swing", "block", "hit", "cuffing", "arresting", "escorting", "carIn", "phoneCall", "kneel", "recoil", "handsUp", "asleep", "mourn", "leadChild", "ledByHand", "pushPram", "pickUp", "tossLitter", "stagger", "dance", "sweep", "sing", "howl", "hugPost", "wearBin", "feedDog", "leadDog", "handsInPockets", "stretch", "checkWatch", "shiver", "wipeSweat", "sway", "paint", "tackle", "drag", "mend", "hop", "vault", "brush", "teeOff", "mix"];
+  const ACTIVE_CLOCKS: Readonly<Record<ActivityName, number>> = { none: 0, idle: 10.5, talk: 2, buy: 1, door: 0.9, sitDown: 1, sit: 3, standUp: 0.5, bump: 0.12, swing: 0.3, block: 1, hit: 0.1, sitSteps: 5, cuffing: 1.2, cuffed: 3, arresting: 0.6, escorting: 2, carIn: 1.5, carOut: 1, phoneCall: 2, kneel: 2, recoil: 0.25, carInLed: 0.9, carOutLed: 0.9, asleep: 3, mourn: 3, leadChild: 5.5, ledByHand: 4, pushPram: 4, pickUp: 0.8, tossLitter: 0.6, stagger: 2, dance: 3, cheers: 1, sweep: 2, sing: 2, howl: 2, hugPost: 2, wearBin: 2, handsUp: 2, climb: 2, feedDog: 2, leadDog: 6, handsInPockets: 3, stretch: 2, checkWatch: 1.5, shiver: 2, wipeSweat: 1.5, sway: 2, paint: 3, tackle: 0.6, drag: 2, mend: 2, hop: 0.25, vault: 0.25, brush: 0.3, teeOff: 2.8, mix: 3, watch: 3, play: 3 };
   const WITH_PARTNER = { hasPartner: true, bearing: 0.6, surface: 0.9, ...WALKING } as const;
 
   it.each(EASED_IN)("when %s begins, then she is in her walk's pose at the first instant", (name) => {

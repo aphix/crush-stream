@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
 import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import { SERVICE } from "../ai/civilians/litter-table.ts";
+import { outageOf } from "../ai/civilians/society-outage.ts";
 import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
 import { driverLook } from "../present/driver-look.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
@@ -17,12 +18,13 @@ const VEHICLES = [
   { name: "bus", body: "service-bus" },
   { name: "trash truck", body: "service-truck" },
   { name: "street sweeper", body: "service-sweeper" },
+  { name: "ice cream truck", body: "service-ice-cream" },
   { name: "tow truck", body: "service-tow" },
   { name: "ambulance", body: "service-ambulance" },
   { name: "police car", body: "police" },
 ] as const;
 type Vehicle = (typeof VEHICLES)[number];
-const SERVICES: Partial<Record<Vehicle["name"], number>> = { bus: SERVICE.bus, "trash truck": SERVICE.truck, "street sweeper": SERVICE.sweeper, "tow truck": TOW_CAR };
+const SERVICES: Partial<Record<Vehicle["name"], number>> = { bus: SERVICE.bus, "trash truck": SERVICE.truck, "street sweeper": SERVICE.sweeper, "ice cream truck": SERVICE.iceCream, "tow truck": TOW_CAR };
 
 describe("given the real engine's city with one of its vehicles standing in the street by the player", () => {
   // One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
@@ -71,7 +73,7 @@ describe("given the real engine's city with one of its vehicles standing in the 
     cars.hear(crowd.eventLog());
     stages.hear(crowd.eventLog());
     if (stages.body === car) return "service-ambulance";
-    return ["service-bus", "service-truck", "service-sweeper", "service-tow"][cars.wears[car]!] ?? rig.cars()[car]!.style.id;
+    return VEHICLES.find(({ name }) => SERVICES[name] === cars.wears[car])?.body ?? rig.cars()[car]!.style.id;
   }
 
   const WAYS: Record<string, (car: number, vehicle: Vehicle) => void> = {
@@ -107,7 +109,7 @@ describe("given the real engine's city with one of its vehicles standing in the 
 
   // mutation: sed -i 's/^      if (car !== NO_CAR) this.wears\[car\] = service === PLAIN ? NO_CAR : service;/      if (service < CARS_TOLD \&\& this.carOf[service]! >= 0) this.wears[this.carOf[service]!] = NO_CAR;\n      if (car !== NO_CAR) this.wears[car] = service === PLAIN ? NO_CAR : service;/' src/game/engine/engine-openworld-services.ts
   for (const [way, happens] of Object.entries(WAYS)) {
-    it(`when ${way}, then the bus, the trash truck, the sweeper, the tow truck, the ambulance and the police car each keep their body, here and for one who joins`, () => {
+    it(`when ${way}, then the bus, the trash truck, the sweeper, the ice cream truck, the tow truck, the ambulance and the police car each keep their body, here and for one who joins`, () => {
       for (const vehicle of VEHICLES) {
         // Out of the last one first: a car he sits in is no slot of the new traffic's.
         rig.freshAtWheel();
@@ -124,8 +126,25 @@ describe("given the real engine's city with one of its vehicles standing in the 
     });
   }
 
-  // mutation: sed -i 's/^    if (this.ridesWithCrew(actor, car)) return;/    void 0;/' src/game/engine/engine-openworld-takeover.ts
-  it("when the player sits down beside its driver, then each of the six takes him along for a quarter of a minute, the driver at the wheel all the while (the tow truck's got out and left it to him)", () => {
+  it("when the player drives off in the ice cream truck and its service puts up another, then the jingle goes with him, and it is the other's once he has left his", () => {
+    rig.freshAtWheel();
+    world().restart();
+    rig.run(1);
+    const iceCream = VEHICLES.find(({ name }) => name === "ice cream truck")!;
+    const car = out(iceCream);
+    WAYS["the player hauls him out and drives it"]!(car, iceCream);
+    rig.run(1);
+    const { state } = world()["crowd"]!;
+    expect(outageOf(SERVICE.iceCream, state.index.nodeCount - 1, state.index.nodeCount, true), "the wire's 16 bits hold the farthest theft").toBeLessThan(2 ** 16);
+    const { spots } = traffic()["context"];
+    const next = traffic()["movers"].stand(spots.count - 1, 0x808080)!;
+    world()["serviceCars"].tell(world()["crowd"]!, SERVICE.iceCream, next.index);
+    expect(world().iceCreamTruck(), "with him").toBe(rig.cars()[car]);
+    rig.freshAtWheel();
+    expect(world().iceCreamTruck(), "once he sits in his own").toBe(rig.cars()[next.index]);
+  });
+
+  it("when the player sits down beside its driver, then each of the city's vehicles takes him along for a quarter of a minute, the driver at the wheel all the while (the tow truck's got out and left it to him)", () => {
     for (const vehicle of VEHICLES) {
       rig.freshAtWheel();
       world().restart();
@@ -142,13 +161,12 @@ describe("given the real engine's city with one of its vehicles standing in the 
     }
   });
 
-  // mutation: sed -i 's/^    return hasPatient || isAfterHim ? CREW.refuses : CREW.takes;/    return CREW.takes;/' src/game/engine/engine-openworld.ts
   it("when somebody lies in the ambulance, or the police are after him, then that crew will not have him; every other takes him", () => {
     rig.freshAtWheel();
     world().restart();
     rig.run(1);
     const said = (car: number): number => world().crewSays(car, 0);
-    const [bus, ambulance, cruiser] = [VEHICLES[0], VEHICLES[4], VEHICLES[5]].map(out);
+    const [bus, ambulance, cruiser] = ["bus", "ambulance", "police car"].map((wanted) => out(VEHICLES.find(({ name }) => name === wanted)!));
     expect([bus!, ambulance!, cruiser!].every((car) => said(car) === CREW.takes), "nothing the matter").toBe(true);
     expect(said(0), "his own car has no crew").toBe(CREW.none);
     traffic()["ambulance"].state = AMBULANCE.leaving;

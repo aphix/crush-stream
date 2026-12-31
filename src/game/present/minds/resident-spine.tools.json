@@ -512,6 +512,22 @@
     }
   },
   {
+    "name": "activity_mix",
+    "description": "playing the club's music at its decks. Read by ai/civilians/society-activity.ts#readRoom.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_mourn",
     "description": "standing with bowed head. Read by ai/civilians/society-activity.ts#readGraveside.",
     "parameters": {
@@ -578,6 +594,22 @@
   {
     "name": "activity_pickUp",
     "description": "bending to the ground to pick something up or set it down (a 1.6 s clip). Read by ai/civilians/society-activity.ts#readActivity.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "activity_play",
+    "description": "on the sofa with a video game on. Read by ai/civilians/society-activity.ts#readOnSofa.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -880,6 +912,22 @@
     }
   },
   {
+    "name": "activity_watch",
+    "description": "on the sofa before the TV. Read by ai/civilians/society-activity.ts#readOnSofa.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_wearBin",
     "description": "walking about with a bin over the head. Read by ai/civilians/society-act-reader.ts#readStreetAct.",
     "parameters": {
@@ -1061,6 +1109,48 @@
   {
     "name": "event_arrestWreck",
     "description": "the patrol car with an arrested resident in it has crashed and stands.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_asked",
+    "description": "the police stopped somebody over what people say. Applied by ai/civilians/society-reactions.ts#applyAsked.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_askedPlayer",
+    "description": "a cop had a word with a player over what people say. Applied by ai/civilians/society-reactions.ts#clearSuspect.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1395,6 +1485,27 @@
     }
   },
   {
+    "name": "event_golfHead",
+    "description": "a golfer on the roofs has hit a ball at a player's head.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
     "name": "event_gotAway",
     "description": "the police lost a suspect. Applied by ai/civilians/society-chase.ts#applyGotAway.",
     "parameters": {
@@ -1418,6 +1529,48 @@
   {
     "name": "event_handFed",
     "description": "a stray eats out of a player's hand. Applied by ai/civilians/society-dogs.ts#eatFromPlayer.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_horn",
+    "description": "the driver of a car honks at what is in the way.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_iceOut",
+    "description": "a resident drives the ice cream truck out. Applied by ai/civilians/society-tow.ts#applyTowOut.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1647,6 +1800,48 @@
     }
   },
   {
+    "name": "event_poleDown",
+    "description": "the pole that carries a block's power came down. Applied by ai/civilians/civilian-events.ts#completeEvents.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_poleUp",
+    "description": "a block's pole stands again. Applied by ai/civilians/civilian-events.ts#completeEvents.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
     "name": "event_push",
     "description": "someone was shoved. Applied by ai/civilians/society-reactions.ts#applyPush.",
     "parameters": {
@@ -1710,6 +1905,27 @@
     }
   },
   {
+    "name": "event_scared",
+    "description": "a player swung a bat or a club at a child. Applied by ai/civilians/society-antics.ts#applyScared.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
     "name": "event_sentHome",
     "description": "a cop sent someone making a fool of themselves home. Applied by ai/civilians/society-antics.ts#applySentHome.",
     "parameters": {
@@ -1732,7 +1948,7 @@
   },
   {
     "name": "event_serviceCar",
-    "description": "which car is the bus, the rubbish truck or the street sweeper.",
+    "description": "which car is the bus, the rubbish truck, the street sweeper or the ice cream truck.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1753,7 +1969,7 @@
   },
   {
     "name": "event_serviceOut",
-    "description": "the bus, the rubbish truck or the street sweeper came to grief. Applied by ai/civilians/society-outage.ts#applyServiceOut.",
+    "description": "the bus, the rubbish truck, the street sweeper or the ice cream truck came to grief, or somebody drove it off. Applied by ai/civilians/society-outage.ts#applyServiceOut.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1879,7 +2095,7 @@
   },
   {
     "name": "event_towIn",
-    "description": "the garage's tow truck or the street sweeper is in, and its driver has the rest of her day. Applied by ai/civilians/society-tow.ts#applyTowIn.",
+    "description": "the garage's tow truck, the street sweeper or the ice cream truck is in, and its driver has the rest of her day. Applied by ai/civilians/society-tow.ts#applyTowIn.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -2369,6 +2585,22 @@
   {
     "name": "purpose_homeward",
     "description": "the way home: walks home from an evening or a meal out (ends at a door, may take the car). Launched by ai/civilians/society-outings.ts#breakUp.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_iceCream",
+    "description": "an ice cream: goes out to the ice cream truck and home again (ends at a door, on foot). Launched by ai/civilians/society-ice-cream.ts#hearJingle.",
     "parameters": {
       "type": "object",
       "properties": {

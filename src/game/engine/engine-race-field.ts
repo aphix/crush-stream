@@ -28,6 +28,7 @@ import { SURVIVAL, humanSlot, settleRun } from "../match/survival.ts";
 import { loadBest, saveBest } from "./survival-store.ts";
 import { DORMANT, TrafficBrain } from "../ai/traffic.ts";
 import type { TrackArt } from "../present/track-art.ts";
+import type { DarkAt } from "../vehicle/street-lamps.ts";
 import type { CourseHydrants } from "../present/hydrant-water.ts";
 import type { ViewDistance } from "../present/player-quality.ts";
 import type { DriverLook } from "../present/driver-look.ts";
@@ -35,7 +36,7 @@ import type { FigureStrike } from "../scenes/figure-strike.ts";
 import { raceSight, sightLine, sightPosts, type Sight } from "../present/spectate-cam.ts";
 import { inTheWay } from "../present/ragdoll-props.ts";
 import { parseTrack, type TrackJson } from "../world/track-schema.ts";
-import { SCENERY_ARM, type SceneryArm } from "../world/constants.ts";
+import { PREFAB, SCENERY_ARM, type SceneryArm } from "../world/constants.ts";
 import { Track, blankPoint, blankProjection, pointOn } from "../world/track.ts";
 import { OFF_MENU, TRACKS } from "../world/tracks/index.ts";
 import { HAVANA } from "../world/tracks/havana.ts";
@@ -52,6 +53,7 @@ import { type RoadSpot, roadSpotNear, solidNear } from "../world/road-spot.ts";
 import { carGap, punchGap } from "../ai/civilians/civilian-contact.ts";
 import type { LookRay } from "../ai/civilians/civilian-look.ts";
 import { PREFABS } from "../world/catalog.ts";
+import type { Blow } from "../world/openworld/held-items.ts";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 
 /** The name a clip gives a car that is no racer (traffic, and the cops past it: `entrants` has no row for them). */
@@ -360,6 +362,8 @@ export abstract class RaceField {
       this.hydrants?.reset();
     },
   };
+  private isDark: DarkAt | null = null;
+  private poles: readonly number[] = [];
   private trackDebug = false;
   /** The Konami code has been typed on this course (`RaceDirector.revealSecret`): its secret sky is out, its VIP walks, its guards stand down. */
   protected secretOut = false;
@@ -779,6 +783,25 @@ export abstract class RaceField {
     }
   }
 
+  /** `note` hears of each pole that carries power: where it stands, and whether it is down. */
+  forPoles(note: (x: number, z: number, isDown: boolean) => void): void {
+    for (let at = 0; at < this.poles.length; at++) {
+      const index = this.poles[at]!;
+      note(this.placed[index]!.x, this.placed[index]!.z, this.knocked[index] === 1);
+    }
+  }
+
+  /** Whether prop `index` carries a block's power. */
+  isPole(index: number): boolean {
+    return this.placed[index]?.prefab === PREFAB.utilityPole;
+  }
+
+  /** The lamps where `isDark` says so are out, until told again. */
+  darken(isDark: DarkAt): void {
+    this.isDark = isDark;
+    this.art?.darken(isDark);
+  }
+
   /** `told` hears of every post of the course that is broken (its number among the props) or stands again. */
   followPosts(told: (index: number, broken: boolean) => void): void {
     this.art?.props.followers.push((index, _by, broken) => told(index, broken));
@@ -942,14 +965,14 @@ export abstract class RaceField {
     this.propsSerial++;
   }
 
-  /** The player's punch from (x, z), his feet at `feet` m, along (dirX, dirZ): the nearest standing knockable prop in reach and arc is knocked off its spot as a car's hit marks it, and flung along the blow. */
-  punchProp(x: number, feet: number, z: number, dirX: number, dirZ: number): void {
+  /** The player's `blow` from (x, z), his feet at `feet` m, along (dirX, dirZ): the nearest standing knockable prop in reach and arc is knocked off its spot as a car's hit marks it, and flung along the blow. */
+  punchProp(x: number, feet: number, z: number, dirX: number, dirZ: number, blow: Blow): void {
     let best = -1;
     let bestGap = Infinity;
     for (let k = 0; k < this.colliders.length; k++) {
       const c = this.colliders[k]!;
       if (c.body !== "knock" || this.knocked[c.index] === 1) continue;
-      const gap = punchGap(x, z, dirX, dirZ, c.x, c.z, c.base - feet);
+      const gap = punchGap(x, z, dirX, dirZ, c.x, c.z, c.base - feet, blow.reach);
       if (gap < 0 || gap >= bestGap) continue;
       bestGap = gap;
       best = c.index;
@@ -958,7 +981,7 @@ export abstract class RaceField {
     this.knocked[best] = 1;
     this.propsSerial++;
     this.recorder.knock(best, -1);
-    this.host.knockProp(best, -1, dirX * 3, 1, dirZ * 3);
+    this.host.knockProp(best, -1, dirX * blow.speed, 1, dirZ * blow.speed);
   }
 
   /** A bullet's ray against the standing knockable props: the nearest whose column (0.35 m round, 1.2 m tall) the ray meets nearer than `limit` m is knocked at (vx, 1, vz) as a punch knocks one; how far along the ray it stood, Infinity for none. */
@@ -1097,6 +1120,7 @@ export abstract class RaceField {
     this.track = tr;
     const course = placeCourse(tr, this.scenery, this.host.drawsFar(tr.id));
     this.placed = course.placed;
+    this.poles = this.placed.flatMap(({ prefab }, index) => (prefab === PREFAB.utilityPole ? [index] : []));
     this.colliders = propColliders(this.placed);
     this.walls = wallColliders(tr);
     this.solids = solidsOf(this.walls, this.colliders);
@@ -1113,6 +1137,7 @@ export abstract class RaceField {
     if (this.art) {
       this.host.scene.add(this.art.group);
       this.art.setTrackDebug(this.trackDebug);
+      if (this.isDark !== null) this.art.darken(this.isDark);
     }
     this.host.view.author(env.far, env.fog);
     this.host.setTimeOfDay(this.rules.timeOfDay);

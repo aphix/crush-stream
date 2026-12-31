@@ -94,7 +94,7 @@ const SCENE_KEYS: [string, string][] = [
   ["Space", "Pause / play"],
   ["R", "Reset (on foot in the open world: hold)"],
   ["L", "Loop"],
-  ...SCENE_KEY_BINDINGS.map((binding): [string, string] => [binding.label, sceneLabel(binding.scene)]),
+  ...SCENE_KEY_BINDINGS.map((binding): [string, string] => [binding.label, `${sceneLabel(binding.scene)} (not from the open world)`]),
   ["H", "In a race: race view · full menu"],
   ["1–8 · 0", "Fire ram · all"],
   ["1–3 · 4 · 5 · 6 · 7 · 8 · 9", "Door ram A–C · open · side · panel D · E · lid F · G"],
@@ -140,7 +140,7 @@ function seatHint(state: CrashHudState): { title: string; keys: string } {
   }
   if (state.seat === "drive") {
     const keys = driveKeys(buttons, state.minigame?.bail == null);
-    return { title: `Driving · ${CAM_LABEL[state.cam ?? state.view]}`, keys: withWheelExtras(keys, buttons, state.tether?.count ?? 0, state.foot?.prompt ?? null) };
+    return { title: `Driving · ${CAM_LABEL[state.cam ?? state.view]}`, keys: withWheelExtras(keys, buttons, state.tether?.count ?? 0, state.foot?.prompt ?? null, state.radio) };
   }
   if (state.cam === "free") return { title: `${state.seat === "global" ? "Whole field" : "Watching"} · ${CAM_LABEL.free}`, keys: freeHelp(state.pad !== null, false) };
   if (state.seat === "follow") {
@@ -177,14 +177,14 @@ export function Hud({ store, engine, onlineShown }: Omit<HudProps, "state"> & { 
   const shell: HudShell = { hud: { state, engine, onlineShown }, reset, raceCommand, tapReset, focus };
   const pad = state.pad !== null && state.padMapped;
   const nameOf = (button: number) => padButtonName(state.padFamily ?? "generic", button);
-  const [interact, door, gas] = touch ? [null, null, null] : pad ? [nameOf(PAD_BUTTON.west), nameOf(PAD_BUTTON.north), nameOf(PAD_BUTTON.rt)] : ["E", "F", "W"];
+  const [interact, door, gas, up] = touch ? [null, null, null, null] : pad ? [nameOf(PAD_BUTTON.west), nameOf(PAD_BUTTON.north), nameOf(PAD_BUTTON.rt), nameOf(PAD_BUTTON.rb)] : ["E", "F", "W", "Space"];
   const hands = touch ? null : pad ? { fire: nameOf(PAD_BUTTON.rt), aim: nameOf(PAD_BUTTON.lt), letGo: nameOf(PAD_BUTTON.east) } : { fire: "Click", aim: "Right button", letGo: "G" };
   return (
     <>
       <HeadThoughts heads={state.heads} engine={engine} />
       <Crosshair arms={state.foot?.arms ?? null} throwing={state.foot?.thing?.aiming === true} mouseLook={state.mouseLook} />
       <WeaponWheel wheel={state.foot?.wheel ?? null} />
-      <FootPrompt foot={state.foot} button={interact} hands={hands} door={door} gas={gas} />
+      <FootPrompt foot={state.foot} onAir={state.onAir} button={interact} hands={hands} door={door} gas={gas} up={up} />
       {touch ? <PhoneHud {...shell} /> : <DesktopHud {...shell} />}
     </>
   );

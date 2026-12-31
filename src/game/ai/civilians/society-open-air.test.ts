@@ -76,15 +76,16 @@ function watchDay(seed: number): Day {
       } else if (last.shown && !now.shown) day.vanished.push(who);
       else if (!last.shown && now.shown) day.appeared.push(who);
       else if (now.shown && hypot2(now.x - last.x, now.z - last.z) > FASTEST_STEP) day.jumped.push(`${who}: ${hypot2(now.x - last.x, now.z - last.z).toFixed(1)} m`);
-      if (!dwells || (byBus && !now.shown)) continue;
+      const isGrown = ageOf(state, resident, dayOf(tick, state.startHour)) >= WALK_AGE;
+      // A baby is in its pram, or with the grown-up who brought it: never drawn by itself.
+      if (!dwells || !isGrown || (byBus && !now.shown)) continue;
       if (!isOutdoorPurpose(purpose)) here[place]!++;
       day.there[place]!++;
       if (!now.shown) continue;
       day.drawn[place]!++;
       day.does.add(poses.activity[resident]!);
       if (poses.activity[resident] === ACTIVITY.asleep) day.asleep++;
-      const isGrown = ageOf(state, resident, dayOf(tick, state.startHour)) >= WALK_AGE;
-      if (isGrown && !isOutdoorPurpose(purpose) && of(RESIDENT_INT.seat) === NO_SEAT) day.spotless.push(who);
+      if (!isOutdoorPurpose(purpose) && of(RESIDENT_INT.seat) === NO_SEAT) day.spotless.push(who);
     }
     for (const [place, count] of here.entries()) day.most[place] = Math.max(day.most[place]!, count);
     if (step % 20 === 0) day.pile = Math.max(day.pile, biggestPile(crowd));
@@ -130,15 +131,15 @@ describe("given a day of three hundred people in four cities, the lights and the
   });
 
   // mutation: sed -i 's/^    if (isGrown \&\& takesSpot(purpose)) claimSpot(state, resident, place, purpose);//' src/game/ai/civilians/civilian-plan.ts
-  it("when they stay there, then each is drawn for nineteen parts in twenty of it, on a spot of her own, and all kinds of places have somebody", () => {
+  it("when they stay there, then each but a baby in its pram is drawn all along, on a spot of her own, and all kinds of places have somebody", () => {
     for (const [at, place] of map.places.entries()) {
       if (isOpen[at]) for (const day of days) expect(day.most[at], `${place.name}: the most at once`).toBeLessThanOrEqual(place.openAir!.length);
       const there = days.reduce((sum, day) => sum + day.there[at]!, 0);
       if (there < TICKS_PER_GAME_DAY / 10) continue;
-      expect(days.reduce((sum, day) => sum + day.drawn[at]!, 0) / there, `${place.name}: the share of ${there} person-steps she is drawn`).toBeGreaterThan(0.94);
+      expect(days.reduce((sum, day) => sum + day.drawn[at]!, 0) / there, `${place.name}: the share of ${there} person-steps she is drawn`).toBeGreaterThan(0.99);
     }
     const [there, drawn] = [days.flatMap((day) => day.there), days.flatMap((day) => day.drawn)].map((counts) => counts.reduce((sum, count) => sum + count, 0));
-    expect(drawn! / there!, "the share over all the places").toBeGreaterThan(0.95);
+    expect(drawn! / there!, "the share over all the places").toBeGreaterThan(0.99);
     expect(all((day) => day.spotless).slice(0, 4), "drawn there with no spot of her own").toEqual([]);
     for (const name of ["Moore Park", "A1 alley", "Moore Bus Stop", "Moore Park Court"]) expect(days.reduce((sum, day) => sum + day.there[map.places.findIndex((place) => place.name === name)]!, 0), `${name}: person-steps there`).toBeGreaterThan(500);
   });

@@ -16,6 +16,10 @@ import type { Place } from "../../world/openworld/walk-graph.ts";
 import { BAKE_CORNERS_PER_FRAME, CLOSED_GLOW, DOOR_SWING_SECONDS, FIRST_ENVELOPE_CORNERS, INTERIOR_FAR, INTERIOR_LINGER, INTERIOR_NEAR, OPEN_FADE_SECONDS, PIECES_STEP_CORNERS, SHELL_FAR, SHELL_NEAR, SHOPFRONT_ROOMS } from "./interior-constants.ts";
 import { InteriorSet } from "./interior-art.ts";
 import type { DoorOpeners } from "./interior-doors.ts";
+import { CHANNEL } from "../../world/openworld/screens.ts";
+import { screensOf } from "./room-screens.ts";
+import { TV_AT, TV_LIGHTS } from "../screens/tv-light.ts";
+import { detailSteps } from "./interior-build.ts";
 
 const map = buildOpenWorldMap(layOutLots());
 const coffee = map.places.find((place) => place.interior === "coffee" && place.doorNode >= 0)!;
@@ -672,6 +676,42 @@ describe("given a coffee shop whose room is built and then released", () => {
   });
 });
 
+describe("given a home whose door stands open, with a TV in its living room", () => {
+  /** What the light of each corner of the TV says it shows, over the vertices of the lamps' mesh from the TV's first on. */
+  function onScreen(set: InteriorSet): Set<number> {
+    const steps = detailSteps(planInterior(house));
+    let step = steps.next();
+    while (step.done !== true) step = steps.next();
+    const [tv] = screensOf(step.value.glow);
+    const { array } = (set.group.getObjectByName("interior-lights") as THREE.Mesh).geometry.getAttribute("light");
+    return new Set(Array.from({ length: tv!.corners }, (_, corner) => array[4 * (tv!.from + corner) + 2]!));
+  }
+
+  it("when its people sit down to a channel, change it and go, then the TV goes on, over to the other channel, and off", () => {
+    const set = new InteriorSet(loneHouse);
+    const who = openers();
+    standAtDoor(who, house);
+    const channels = new Uint8Array([CHANNEL.off]);
+    who.channels = channels;
+    const at = fromDoor(3, house);
+    settle(set, at.x, at.z, who);
+    /** The channels whose light falls into a room now. */
+    const lights = (): number[] => Array.from({ length: TV_LIGHTS }, (_, slot) => TV_AT.value[4 * slot + 3]!).filter((channel) => channel > 0);
+    expect(lights(), "a dark TV throws no light").toEqual([]);
+    const seen = [onScreen(set)];
+    for (const channel of [CHANNEL.ball, CHANNEL.movie, CHANNEL.off]) {
+      channels[0] = channel;
+      settle(set, at.x, at.z, who, 1);
+      seen.push(onScreen(set));
+      expect(lights().join(), `on channel ${channel}`).toBe(channel === CHANNEL.off ? "" : String(channel));
+    }
+    expect(seen.map((codes) => codes.size), "one channel all over the screen each time").toEqual([1, 1, 1, 1]);
+    expect(new Set(seen.map((codes) => [...codes][0])).size, "off, one channel, the other").toBe(3);
+    expect([...seen[3]!][0], "off again").toBe([...seen[0]!][0]);
+    set.dispose();
+  });
+});
+
 describe("given a coffee shop that is shut (wrecked, or outside its hours)", () => {
   /** The brightest colour channel the lamps and screens draw, over the vertices packed. */
   function brightest(set: InteriorSet): number {
@@ -762,6 +802,21 @@ describe("given a coffee shop that is shut (wrecked, or outside its hours)", () 
     who.closed = OPEN;
     settle(set, coffee.doorX, coffee.doorZ, who, 3);
     expect(lampOf(set), "open again").toBeCloseTo(bright, 5);
+    set.dispose();
+  });
+
+  it("when a place that is not shut has no power, then its lamps are as dim as a shut one's, and its street door swings for whoever stands there", () => {
+    const set = new InteriorSet(lone);
+    settle(set, coffee.doorX, coffee.doorZ, openers());
+    const bright = lampOf(set);
+    const who = openers();
+    who.closed = OPEN;
+    who.unlit = SHUT;
+    settle(set, coffee.doorX, coffee.doorZ, who, 3);
+    expect(lampOf(set), "without power").toBeCloseTo(bright * CLOSED_GLOW, 5);
+    standAtDoor(who);
+    scene(set, STREET_EYE, who).frames(SWING_FRAMES + 2);
+    expect(set.openDoors(), "doors open").toBe(1);
     set.dispose();
   });
 });

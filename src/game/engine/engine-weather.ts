@@ -11,6 +11,7 @@ import { LampHaze } from "../present/lamp-haze.ts";
 import type { ViewDistance } from "../present/player-quality.ts";
 import { Rain, type RainLight, WIND_ALONG, WIND_SPEED } from "../present/rain.ts";
 import type { RainCover } from "../present/rain-cover.ts";
+import type { DarkAt } from "../vehicle/street-lamps.ts";
 
 /** What the weather's drawing needs of the engine. */
 type WeatherHost = {
@@ -69,6 +70,7 @@ export class EngineWeather {
   private hasBolt = false;
   /** What hangs in the air for a lamp to light (0 to 1). */
   private haze = 0;
+  private isDark: DarkAt | null = null;
   private readonly beam = { at: new THREE.Vector3(), along: new THREE.Vector3() };
   private readonly air: { sky: THREE.Color; lamps: number; beam: RainLight["beam"] } = { sky: new THREE.Color(), lamps: 0, beam: null };
 
@@ -102,6 +104,12 @@ export class EngineWeather {
     FIGURE_TIME.wind.set(0, 0);
     this.light(0);
     this.dropArt();
+  }
+
+  /** The lamps where `isDark` says so light no air, until told again. */
+  darken(isDark: DarkAt): void {
+    this.isDark = isDark;
+    this.art?.lamps.darken(isDark);
   }
 
   /** Lightning strikes: a flash by how far off it is, its bolt when it is near enough, and its thunder. */
@@ -161,6 +169,7 @@ export class EngineWeather {
     scene.add(rain.mesh, bolt.mesh);
     const lamps = new LampHaze(scene, placed, gpu);
     this.host.followPosts((index, broken) => lamps.follow(index, broken));
+    if (this.isDark !== null) lamps.darken(this.isDark);
     this.host.queueWarm();
     return { cover, rain, lamps, bolt };
   }

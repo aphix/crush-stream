@@ -3,13 +3,15 @@ import { MAT } from "../../kernel/material-ids.ts";
 import { buildingPieces } from "../../present/facade-mesh.ts";
 import { PREFAB, ROOFLINE } from "../constants.ts";
 import { PREFABS } from "../catalog.ts";
-import { faceBands, FACADE_FACE, isOpenStyle, OPEN_SIDE, roomPlaceOf, roomWindows } from "./facade-windows.ts";
+import { faceBands, FACADE_FACE, isOpenStyle, OPEN_SIDE, roomPlaceOf, roomWindows, type RoomWindow } from "./facade-windows.ts";
 import { buildingHeight, CORNICE_DEPTH, DEFAULT_STOREYS, levelsOf, MAX_STOREYS, MIN_STOREYS, OPENING, type InteriorPlan, type Opening } from "./interior-kinds.ts";
 import { planInterior } from "./interior-plan.ts";
-import { BAY, bayStackOf } from "./openworld-facade-solids.ts";
+import { BAY, bayStackOf, drawnHalf } from "./openworld-facade-solids.ts";
 import { planBlocks } from "./openworld-blocks.ts";
 import { layOutLots } from "./openworld-lots.ts";
 import { LANE, LANELESS_BLOCKS } from "./openworld-programme.ts";
+import { roofPoint, type Roof, type RoofBox } from "./openworld-roofs.ts";
+import { roofSolidsOf } from "./openworld-ways-up.ts";
 import { type InteriorKind, type Place, SECTOR } from "./walk-graph.ts";
 
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
@@ -206,5 +208,68 @@ describe("given the window table's bands and the drawn building", () => {
       const height = buildingHeight(place.storeys, place.interior !== "rowhome");
       expect((plinth.y1 * height) / BLOCK_HEIGHT, `${place.name}: plinth top in metres`).toBeCloseTo(levelsOf(place.interior!, place.storeys).floors[0]!, 6);
     }
+  });
+});
+
+/** Of a window's opening this much (m) is looked at: into the wall from its face, and out before it. */
+const OPENING_DEEP = { into: 0.3, before: 0.3 } as const;
+/** Bodies that only touch share less than this (m). */
+const TOUCHING = 0.01;
+
+function boxOn(roof: Roof, out: readonly [number, number], across: readonly [number, number], y0: number, y1: number): RoofBox {
+  const a = roofPoint(roof, out[0], across[0]);
+  const b = roofPoint(roof, out[1], across[1]);
+  return { x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), z0: Math.min(a.z, b.z), z1: Math.max(a.z, b.z), y0, y1 };
+}
+
+/** The opening of a back or side window of the building under `roof`, in the world. */
+function openingOf(roof: Roof, { face, along0, along1, y0, y1 }: RoomWindow): RoofBox {
+  const { into, before } = OPENING_DEEP;
+  const front = drawnHalf(2 * roof.halfDepth);
+  if (face === FACADE_FACE.back) return boxOn(roof, [-front - before, into - front], [along0, along1], y0, y1);
+  const side = face === FACADE_FACE.plusAcross ? 1 : -1;
+  const wall = drawnHalf(2 * roof.halfWidth);
+  return boxOn(roof, [front - along1, front - along0], [side * (wall - into), side * (wall + before)], y0, y1);
+}
+
+const meets = (a: RoofBox, b: RoofBox): boolean =>
+  Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > TOUCHING && Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0) > TOUCHING && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > TOUCHING;
+
+describe("given the back and side windows of every room of the city", () => {
+  const solids = roofSolidsOf(lots);
+  /** Every building's walls up to its roof, and what stands on that roof. */
+  const bodies = solids.map(({ roof, boxes }) => [boxOn(roof, [-drawnHalf(2 * roof.halfDepth), drawnHalf(2 * roof.halfDepth)], [-drawnHalf(2 * roof.halfWidth), drawnHalf(2 * roof.halfWidth)], 0, roof.top), ...boxes]);
+  const own = (place: Place): number => solids.findIndex(({ roof }) => roof.x === place.x && roof.z === place.z);
+  const looking = (place: Place): RoomWindow[] => roomWindows(roomPlaceOf(place)!).filter(({ face }) => face !== FACADE_FACE.street);
+
+  it("when each is held against every other building and what stands on its roof, then nothing is in its opening or close before it", () => {
+    const met: string[] = [];
+    let windows = 0;
+    for (const place of furnished) {
+      const at = own(place);
+      for (const window of looking(place)) {
+        windows++;
+        const opening = openingOf(solids[at]!.roof, window);
+        if (bodies.some((boxes, other) => other !== at && boxes.some((box) => meets(box, opening)))) met.push(`${place.name}, floor ${window.level}`);
+      }
+    }
+    expect(windows, "control: windows looked at").toBeGreaterThan(2000);
+    expect(met.slice(0, 4)).toEqual([]);
+  });
+
+  it("when a house with a rear wing is compared with the same house without one, then the windows it has not are those its wing covers from sill to head", () => {
+    let covered = 0;
+    for (const place of furnished.filter(({ wing }) => wing !== undefined)) {
+      const at = own(place);
+      const kept = new Set(looking(place).map(({ along0, y0 }) => `${along0} ${y0}`));
+      // A house's wing is the building laid right after it.
+      const wing = bodies[at + 1]![0]!;
+      for (const window of looking({ ...place, wing: undefined }).filter(({ face, along0, y0 }) => face === FACADE_FACE.back && !kept.has(`${along0} ${y0}`))) {
+        covered++;
+        const opening = openingOf(solids[at]!.roof, window);
+        expect(meets(wing, opening) && wing.x0 <= opening.x0 && wing.x1 >= opening.x1 && wing.y1 >= opening.y1, `${place.name}: its wing covers the window it has not on floor ${window.level}`).toBe(true);
+      }
+    }
+    expect(covered, "control: covered windows").toBeGreaterThan(200);
   });
 });

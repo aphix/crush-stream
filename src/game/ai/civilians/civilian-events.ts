@@ -1,4 +1,5 @@
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
+import { playerOwner } from "./dog-table.ts";
 import { WEATHER_CHOICES } from "../../world/openworld/weather.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { dayOf, tickAt } from "./civilian-clock.ts";
@@ -34,29 +35,33 @@ import {
   TICKS_PER_GAME_HOUR,
   TICKS_PER_GAME_MINUTE,
   WRECK_FEAR,
+  actorOfAsk,
+  PLAYER_ACTORS,
 } from "./civilian-constants.ts";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { legPose, placeNow } from "./civilian-leg.ts";
 import { addStress, bandage, bruise, noteEvent, noteSleep, settleBody } from "./civilian-body.ts";
 import { EVENT_CODE, EVENT_STRESS } from "./civilian-names.ts";
 import { roleOf } from "./civilian-roles.ts";
+import { stepPower } from "./power-table.ts";
 import { ageOf, CityState, isDownAt, logHistory, markDirty, residentName, setClosedUntil, setMoodEvent, type PendingEvent } from "./civilian-state.ts";
 import { nearestPlaceTo } from "./civilian-map-index.ts";
-import { applyBust, applyCrime, applyJaywalk, applyKnockWitness, applyPush, raiseFear, reactToCrime, releaseFightPartner, startFight } from "./society-reactions.ts";
+import { applyAsked, applyBust, clearSuspect, applyCrime, applyJaywalk, applyKnockWitness, applyPush, raiseFear, reactToCrime, releaseFightPartner, startFight } from "./society-reactions.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { endFight, sendResidentTo } from "./civilian-plan.ts";
 import { applyBrokeOut, applyCarStolen, applyGetaway, applyGotAway, applyRan, applyResisted } from "./society-chase.ts";
 import { applyTowIn, applyTowOut } from "./society-tow.ts";
-import { applySentHome, catchOn } from "./society-antics.ts";
+import { applyScared, applySentHome, catchOn } from "./society-antics.ts";
 import { dogOfSubject, eatFromPlayer, knockDog } from "./society-dogs.ts";
 import { letGoOfChild } from "./society-children.ts";
 import { slipLeash } from "./society-dog-walks.ts";
 import { clearCues } from "./society-cues.ts";
 import { isIdeaSubject } from "./society-ideas.ts";
 import { alarmAt, alarmAtKnock, callAmbulanceFor } from "./society-alarm.ts";
-import { LITTER, LITTER_COUNT, SERVICE_COUNT } from "./litter-table.ts";
+import { LITTER, LITTER_COUNT, SERVICE, SERVICE_COUNT } from "./litter-table.ts";
 import { dropLitter, litterNear, takeLitter } from "./society-litter.ts";
-import { applyServiceOut, leaveCar } from "./society-outage.ts";
+import { breakUpLine } from "./society-ice-cream.ts";
+import { applyServiceOut, isDrivenOff, leaveCar } from "./society-outage.ts";
 import { isOutOfCar, OUT_HOW } from "./out-of-car.ts";
 import { applyOutOfCar } from "./society-out-of-car.ts";
 import { applyFall } from "./society-falls.ts";
@@ -94,7 +99,7 @@ export function outSubject(resident: number, how: number): number {
 }
 
 /** The metres a `spotX` or `spotZ` event's `subject` stands for. */
-function metresOf(subject: number): number {
+export function metresOf(subject: number): number {
   return (subject - WORD / 2) / CENTIMETRES_PER_METRE;
 }
 
@@ -215,7 +220,7 @@ export function queueEvents(state: CityState, postTick: number, events: ArrayLik
 }
 
 /** The kinds whose subject is a resident, or, of a knock or an ambulance called, a dog of the table too. */
-const NAMES_A_RESIDENT: ReadonlySet<number> = new Set([EVENT_KIND.crime, EVENT_KIND.bust, EVENT_KIND.jaywalk, EVENT_KIND.sentHome, EVENT_KIND.antics, EVENT_KIND.outOfCar, EVENT_KIND.ran, EVENT_KIND.gotAway, EVENT_KIND.resisted, EVENT_KIND.brokeOut, EVENT_KIND.getaway, EVENT_KIND.carStolen, EVENT_KIND.towOut, EVENT_KIND.towIn, EVENT_KIND.sweepOut]);
+const NAMES_A_RESIDENT: ReadonlySet<number> = new Set([EVENT_KIND.crime, EVENT_KIND.bust, EVENT_KIND.jaywalk, EVENT_KIND.asked, EVENT_KIND.sentHome, EVENT_KIND.scared, EVENT_KIND.antics, EVENT_KIND.outOfCar, EVENT_KIND.ran, EVENT_KIND.gotAway, EVENT_KIND.resisted, EVENT_KIND.brokeOut, EVENT_KIND.getaway, EVENT_KIND.carStolen, EVENT_KIND.towOut, EVENT_KIND.towIn, EVENT_KIND.sweepOut, EVENT_KIND.iceOut]);
 
 /** The subject of one of `NAMES_A_RESIDENT` is a resident, a wreck's a place with a door, a danger's a walk-graph node, an idea's what `ideaSubject` packs, a push's or fight's a packed pair of residents (victim + capacity * (other + 1), other -1: a player); another kind (a lone `alongside`, `walker` or `car` too) is dropped. */
 export function subjectInRange(state: CityState, kind: number, subject: number): boolean {
@@ -224,13 +229,15 @@ export function subjectInRange(state: CityState, kind: number, subject: number):
   if (kind === EVENT_KIND.danger) return subject < state.index.nodeCount;
   if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) return subject % LITTER_KINDS < LITTER_COUNT && subject % LITTER_KINDS !== LITTER.mess;
   if (kind === EVENT_KIND.fell || kind === EVENT_KIND.cuffed) return subject % WORD < state.capacity;
-  if (kind === EVENT_KIND.serviceOut) return subject < SERVICE_COUNT * state.index.nodeCount;
+  if (kind === EVENT_KIND.serviceOut) return subject < 2 * SERVICE_COUNT * state.index.nodeCount;
   if (kind === EVENT_KIND.weather) return subject < WEATHER_CHOICES.length;
+  if (kind === EVENT_KIND.poleDown || kind === EVENT_KIND.poleUp) return subject < state.power.blocks;
   // Whether there is a dog in that slot is asked when it eats (`eatFromPlayer`), at the same tick on every machine.
   if (kind === EVENT_KIND.handFed) return dogOfSubject(subject) < state.dogs.capacity;
   if (kind === EVENT_KIND.push || kind === EVENT_KIND.fight) return subject < state.capacity * (state.capacity + 1);
   if (kind === EVENT_KIND.idea) return isIdeaSubject(state, subject);
   if (kind === EVENT_KIND.news) return isNewsSubject(state, subject);
+  if (kind === EVENT_KIND.askedPlayer) return actorOfAsk(subject) < PLAYER_ACTORS;
   if (kind === EVENT_KIND.knock || kind === EVENT_KIND.ambulance) return knockedOf(subject) < state.capacity + state.dogs.capacity;
   return NAMES_A_RESIDENT.has(kind) && subject < state.capacity;
 }
@@ -322,11 +329,16 @@ function changeNamed(state: CityState, event: PendingEvent, tick: number): void 
     applyBust(state, subject, seconds);
     releaseFightPartner(state, subject);
   } else if (kind === EVENT_KIND.jaywalk) applyJaywalk(state, subject, seconds, tick);
-  else if (kind === EVENT_KIND.serviceOut) applyServiceOut(state, subject, seconds, tick);
-  else if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) applyLitter(state, kind, subject, tick);
+  else if (kind === EVENT_KIND.asked) applyAsked(state, subject, seconds, tick);
+  else if (kind === EVENT_KIND.askedPlayer) clearSuspect(state, playerOwner(actorOfAsk(subject)));
+  else if (kind === EVENT_KIND.serviceOut) {
+    applyServiceOut(state, subject, seconds, tick);
+    if (subject % SERVICE_COUNT === SERVICE.iceCream) breakUpLine(state, tick, isDrivenOff(state, subject));
+  } else if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) applyLitter(state, kind, subject, tick);
   else if (kind === EVENT_KIND.fell) applyFall(state, subject % WORD, metresOf(Math.floor(subject / WORD) % WORD), metresOf(Math.floor(subject / (WORD * WORD))), seconds, tick);
   else if (kind === EVENT_KIND.cuffed) slipLeash(state, subject % WORD, seconds, { x: spotXOf(subject), z: spotZOf(subject) });
   else if (kind === EVENT_KIND.sentHome) applySentHome(state, subject, tick);
+  else if (kind === EVENT_KIND.scared) applyScared(state, subject, tick);
   else if (kind === EVENT_KIND.outOfCar) applyOutOfCar(state, subject, tick);
   else if (kind === EVENT_KIND.ran) {
     applyRan(state, subject, seconds);
@@ -336,7 +348,7 @@ function changeNamed(state: CityState, event: PendingEvent, tick: number): void 
   else if (kind === EVENT_KIND.brokeOut) applyBrokeOut(state, subject, seconds);
   else if (kind === EVENT_KIND.getaway) applyGetaway(state, subject, seconds);
   else if (kind === EVENT_KIND.carStolen) applyCarStolen(state, subject, seconds);
-  else if (kind === EVENT_KIND.towOut || kind === EVENT_KIND.sweepOut) applyTowOut(state, kind, subject, seconds, tick);
+  else if (kind === EVENT_KIND.towOut || kind === EVENT_KIND.sweepOut || kind === EVENT_KIND.iceOut) applyTowOut(state, kind, subject, seconds, tick);
   else if (kind === EVENT_KIND.towIn) applyTowIn(state, subject, tick);
   else if (kind === EVENT_KIND.handFed) eatFromPlayer(state, subject, tick);
   else if (kind === EVENT_KIND.news) hearNews(state, subject, tick);
@@ -444,12 +456,14 @@ export function reopenClosedPlaces(state: CityState, tick: number): void {
 
 /** Closes the tick's books: events whose reaction tick has passed are done, those whose society tick has passed are gone. Every peer, with or without the worker's answer, ends a tick with this. */
 export function completeEvents(state: CityState, tick: number): void {
+  stepPower(state, tick);
   let kept = 0;
   for (let at = 0; at < state.events.length; at++) {
     const event = state.events[at]!;
     if (event.reactionTick <= tick) {
       event.reactionDone = true;
       if (event.kind === EVENT_KIND.weather) state.weather = event.subject;
+      if (event.kind === EVENT_KIND.poleDown || event.kind === EVENT_KIND.poleUp) state.power.poleStands(event.subject, event.kind === EVENT_KIND.poleUp);
     }
     if (event.societyTick > tick) state.events[kept++] = event;
   }

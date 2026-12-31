@@ -56,7 +56,10 @@ describe("given the walker's key line", () => {
     expect(thingHints({ name: "Cup", use: "Drink", aiming: true }, keyboard), "while he aims").toEqual([["Click", "throw the cup"], ["G", "set it down"]]);
     expect(thingHints({ name: "Cup", use: null, aiming: false }, keyboard), "empty").toEqual([["Right button + Click", "throw the cup"], ["G", "set it down"]]);
     expect(thingHints({ name: "Bin", use: "Throw", aiming: false }, keyboard), "a bin").toEqual([["Click", "throw the bin"], ["G", "set it down"]]);
+    expect(thingHints({ name: "Golf club", use: "Putt", aiming: false, ball: "putt, hole 2, stroke 3" }, keyboard)[0], "at a golf ball").toEqual(["Click", "putt, hole 2, stroke 3"]);
+    expect(thingHints({ name: "Golf club", use: "Swing", aiming: false, note: ["Mini golf", "in with 3 strokes"] }, keyboard), "a hole done").toEqual([["Mini golf", "in with 3 strokes"]]);
     expect(thingHints({ name: "Hot dog", use: "Eat", aiming: false }, null), "on a touch screen").toEqual([["Tap Eat", "eat"], ["Hold Eat", "throw the hot dog"]]);
+    expect(thingHints({ name: "Golf club", use: "Tee off", aiming: false, ball: "hit at 50 %" }, null), "at a golf ball there").toEqual([["Tee off", "hit at 50 %"]]);
   });
 
   it("when he walks on a pad, then View (Create) is the camera and B (Circle) is not", () => {
@@ -116,6 +119,15 @@ describe("given the key line at the wheel", () => {
     expect(withWheelExtras("W gas", false, 0, "Enter get out")).toBe("W gas · Enter get out");
     expect(withWheelExtras("W gas", false, 1, "Enter get out")).toBe("W gas · Q (hold) reel the cable in · X cut it · Enter get out");
     expect(withWheelExtras("RT gas", true, 2, null)).toBe("RT gas · D-pad → (hold) reel the cable in · D-pad ← cut it");
+  });
+});
+
+describe("given the key line in a car whose owner had the radio on", () => {
+  it("when it is shown, then it names the next song and the switch, which says what it does now; on a pad only while no cable is out, whose buttons they are", () => {
+    expect(withWheelExtras("W gas", false, 1, null, "on")).toBe("W gas · Q (hold) reel the cable in · X cut it · N next song · , radio off");
+    expect(withWheelExtras("W gas", false, 0, "Enter get out", "off")).toBe("W gas · N next song · , radio on · Enter get out");
+    expect(withWheelExtras("RT gas", true, 0, null, "on")).toBe("RT gas · D-pad → next song · D-pad ← radio off");
+    expect(withWheelExtras("RT gas", true, 1, null, "on")).toBe("RT gas · D-pad → (hold) reel the cable in · D-pad ← cut it");
   });
 });
 

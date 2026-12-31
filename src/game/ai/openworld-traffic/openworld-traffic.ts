@@ -4,6 +4,7 @@ import { CAR_STYLES, type CarStyleId } from "../../vehicle/car-variants.ts";
 import { carDoorSpot, type DoorSpot } from "../civilians/civilian-car-door.ts";
 import { MAX_CARS } from "../../scenes/fleet.ts";
 import type { DriveInput } from "../../vehicle/car-drive.ts";
+import type { DarkAt } from "../../vehicle/street-lamps.ts";
 import { LAYOUT } from "../../world/openworld/openworld-constants.ts";
 import { openWorldGeometry } from "../../world/openworld/openworld-layout.ts";
 import { buildParkingSpots, driverDoorPoint, KERB_CANDIDATES, kerbSpotsNear, nearestFreeSpot, residentSpotAt, spotAt, type ParkingSpots } from "../../world/openworld/openworld-parking.ts";
@@ -13,6 +14,7 @@ import type { Place } from "../../world/openworld/walk-graph.ts";
 import { blankAiCar, type AiCar } from "../derby-ai.ts";
 import { AMBULANCE, AmbulanceService } from "./ambulance.ts";
 import { CityServices, type ServiceDesk } from "./city-services.ts";
+import type { Horns } from "./horns.ts";
 import { KerbCars } from "./kerb-cars.ts";
 import { isWreck, LEASE, MoverFleet, type DrivenCar } from "./mover-fleet.ts";
 import { carPoseAtSpot, residentBody, type ResidentCarPose } from "./traffic-look.ts";
@@ -72,6 +74,8 @@ export class OpenWorldTraffic {
   private readonly ambulance: AmbulanceService;
   /** The bus, the rubbish truck and the street sweeper; null where nobody runs any. */
   readonly services: CityServices | null;
+  /** Which drivers honk. */
+  readonly horns: Horns;
   /** The garage's tow truck; null where nobody runs one. */
   readonly tow: TowTruck | null;
   private readonly listeners: RedLightListener[] = [];
@@ -140,14 +144,22 @@ export class OpenWorldTraffic {
     // A masked space is held for good: the movers, the residents and the kerb all pass it by as they do a taken one.
     this.maskedSpaces = maskSeatSpaces(spots, spawnSeats(openWorldGeometry(LAYOUT)), this.context.taken);
     this.refreshSnaps(ports.cars());
-    this.watch = new RedLightWatch(network);
     this.driver = new TrafficDriver(network);
+    this.watch = new RedLightWatch(network, this.driver.unlit);
+    this.horns = this.driver.horns;
     this.movers = new MoverFleet(this.context, first, movers, patrol, ambulance, service, this.driver);
     this.ambulance = new AmbulanceService(this.context, this.movers);
     const transit = desk?.city.transit ?? null;
     this.services = desk === null || transit === null ? null : new CityServices(this.context, this.movers, desk, transit, this.driver);
     this.kerb = new KerbCars(this.context, first + movers, kerb);
     this.tow = tow === null || service === 0 ? null : new TowTruck(this.context, this.movers, this.kerb, this.driver, tow);
+  }
+
+  /** The lights where `isDark` have no power: every such junction is a four-way stop. */
+  darken(isDark: DarkAt): void {
+    const { junctionX, junctionZ } = this.network;
+    const { unlit } = this.driver;
+    for (let junction = 0; junction < unlit.length; junction++) unlit[junction] = isDark(junctionX[junction]!, junctionZ[junction]!) ? 1 : 0;
   }
 
   /** The people on the streets (the crowd's poses): every car stops for one on its way, at a crossing or in the lane; null: none are known. */

@@ -16,15 +16,18 @@ type Thing = NonNullable<FootHud["thing"]>;
 /** The names of the controls that act on it: fire, aim held, and let go. */
 export type ThingControls = { fire: string; aim: string; letGo: string };
 
-/** What each control does with `thing` in his hands, one act a control: `[control, act]`, the thing named where it leaves his hand. On a touch screen (`controls` null) the one line its Fire button needs, whose tap and hold differ. */
-export function thingHints({ name, use, aiming }: Thing, controls: ThingControls | null): [control: string, act: string][] {
+/** What each control does with `thing` in his hands, one act a control: `[control, act]`, the thing named where it leaves his hand. On a touch screen (`controls` null) the one line its Fire button needs, whose tap and hold differ but at a golf ball. */
+export function thingHints({ name, use, aiming, ball, note }: Thing, controls: ThingControls | null): [control: string, act: string][] {
+  if (note !== undefined) return [note];
   const throws = `throw the ${name.toLowerCase()}`;
-  if (controls === null) return use === "Throw" ? [] : use === null ? [["Hold Throw", throws]] : [[`Tap ${use}`, use.toLowerCase()], [`Hold ${use}`, throws]];
+  const does = ball ?? use?.toLowerCase() ?? "";
+  if (controls === null && ball !== undefined) return [[use ?? "", ball]];
+  if (controls === null) return use === "Throw" ? [] : use === null ? [["Hold Throw", throws]] : [[`Tap ${use}`, does], [`Hold ${use}`, throws]];
   const { fire, aim, letGo } = controls;
   const down: [string, string] = [letGo, "set it down"];
   if (aiming || use === "Throw") return [[fire, throws], down];
   const thrown: [string, string] = [`${aim} + ${fire}`, throws];
-  return use === null ? [thrown, down] : [[fire, use.toLowerCase()], thrown, down];
+  return use === null ? [thrown, down] : [[fire, does], thrown, down];
 }
 
 /**
@@ -68,10 +71,13 @@ export function watchKeys(pad: PadFamily | null): string {
   return `${names.lb}/${names.rb} previous or next one · D-pad ↑ back to you · right stick look`;
 }
 
-/** `keys` (the wheel's key line) with what else he can do there after it: the hook's `cables` he tows by reeled in and cut, and `prompt`, the way out of the car. */
-export function withWheelExtras(keys: string, pad: boolean, cables: number, prompt: string | null): string {
+/** `keys` (the wheel's key line) with what else he can do there after it: the hook's `cables` he tows by reeled in and cut, or on a pad else the car's `radio`, and `prompt`, the way out of the car. */
+export function withWheelExtras(keys: string, pad: boolean, cables: number, prompt: string | null, radio: "on" | "off" | null = null): string {
   const parts = [keys];
   if (cables > 0) parts.push(pad ? "D-pad → (hold) reel the cable in · D-pad ← cut it" : "Q (hold) reel the cable in · X cut it");
+  const turned = radio === "on" ? "radio off" : "radio on";
+  if (radio !== null && !pad) parts.push(`N next song · , ${turned}`);
+  else if (radio !== null && cables === 0) parts.push(`D-pad → next song · D-pad ← ${turned}`);
   if (prompt !== null) parts.push(prompt);
   return parts.join(" · ");
 }

@@ -1,5 +1,6 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { BETWEEN_ROUNDS_SECONDS, busRuns, readSweeper, readTruck, SERVICE_GIVE_UP_SECONDS, TruckClock, type CityTransit, type ServiceCity } from "../civilians/city-transit.ts";
+import { readIceCream } from "../civilians/ice-cream.ts";
 import { DECISION_HZ } from "../civilians/civilian-constants.ts";
 import { SERVICE } from "../civilians/litter-table.ts";
 import { serviceKerbs } from "../../world/openworld/openworld-transit.ts";
@@ -7,31 +8,33 @@ import { KERB_KEEP, SERVICE_COLOURS, SWEEP_SPEED } from "./traffic-constants.ts"
 import type { ServiceRound } from "./service-timetable.ts";
 import type { TrafficDriver } from "./traffic-driver.ts";
 import { isWreck, type DrivenCar, type MoverFleet } from "./mover-fleet.ts";
-import { spotBlocked, spotUnseen, type TrafficContext } from "./traffic-ports.ts";
+import { heldByHuman, spotBlocked, spotUnseen, type TrafficContext } from "./traffic-ports.ts";
 
-/** The street sweeper's driver, by name: who can take it out now (-1: nobody), that `driver` has it as car `carIndex` from now on, and that it is in again. */
-type SweeperCrew = { readonly driver: () => number; readonly takeOut: (carIndex: number, driver: number) => void; readonly comeIn: (carIndex: number) => void };
+/** The street sweeper's driver and the ice cream truck's, by name: who can take `service`'s out now (-1: nobody), that `driver` has it as car `carIndex` from now on, and that it is in again. */
+type ServiceCrew = { readonly driver: (service: number) => number; readonly takeOut: (service: number, carIndex: number, driver: number) => void; readonly comeIn: (carIndex: number) => void };
 
 /** What the traffic asks and tells of the city's services: when they run, which car is one now, and that one came to grief at (x, z). */
 export type ServiceDesk = {
   readonly city: ServiceCity;
   readonly car: (service: number, carIndex: number) => void;
-  readonly out: (service: number, x: number, z: number) => void;
-  /** Absent: nobody drives the street sweeper, and none runs. */
-  readonly crew?: SweeperCrew;
+  readonly out: (service: number, x: number, z: number, isDrivenOff: boolean) => void;
+  /** Absent: nobody drives the street sweeper or the ice cream truck, and neither runs. */
+  readonly crew?: ServiceCrew;
 };
 
 /** A service's car is brought out this long (s) before it is due, so it can appear where nobody looks. */
 const LEAD_SECONDS = 45;
 /** A car this late (s) at a stop is set down there if nobody sees either; one this late is given up. */
-/** The street sweeper is out this long (s) before its round: where a player sees its first stop, it drives there from farther off. */
-const SWEEPER_LEAD_SECONDS = 120;
+/** The street sweeper and the ice cream truck are out this long (s) before their rounds: where a player sees the first stop, they drive there from farther off. */
+const CREWED_LEAD_SECONDS = 120;
 const CATCH_UP_SECONDS = 6;
 const GIVE_UP_SECONDS = SERVICE_GIVE_UP_SECONDS;
 /** A stop is worth making for from this long (s) before the car is to leave it. */
 const RESUME_SECONDS = 40;
 /** The crowd clock was moved by hand when it jumps this far (s) in a step. */
 const SKIP_SECONDS = 5;
+/** So long (s) after its driver was taken out a car may still be driven off by whoever did it: he has yet to get in. */
+const TAKEN_SECONDS = 5;
 /** Until the brain has heard of an outage (s): the event's lead and a little. */
 const TELL_SECONDS = 10;
 
@@ -45,8 +48,10 @@ class Duty {
   start = 0;
   stop = 0;
   downUntil = -Infinity;
-  /** The resident who has the street sweeper, -1 for nobody. */
+  /** The resident who has the street sweeper or the ice cream truck, -1 for nobody. */
   driver = -1;
+  /** The crowd second its driver was taken out of its car (Infinity: he was not). */
+  lostAt = Infinity;
   /** The crowd second its car was first looked for in vain (Infinity: it is out, or not due). */
   missingSince = Infinity;
   /** Where its car was last seen on the road (m): a car towed or taken is elsewhere by the time it is missed. */
@@ -58,15 +63,18 @@ class Duty {
   }
 }
 
-const leadOf = ({ service }: Duty): number => (service === SERVICE.sweeper ? SWEEPER_LEAD_SECONDS : LEAD_SECONDS);
+/** Whether `service`'s car has somebody of the city at its wheel, by name. */
+const isCrewed = (service: number): boolean => service === SERVICE.sweeper || service === SERVICE.iceCream;
 
-/** The bus, the rubbish truck and, by night, the street sweeper as cars of the pool: each goes from stop to stop by its timetable (`CityTransit`), driven as all traffic is. A wreck, a car taken by a player and one hopelessly late put the service out. */
+const leadOf = ({ service }: Duty): number => (isCrewed(service) ? CREWED_LEAD_SECONDS : LEAD_SECONDS);
+
+/** The bus, the rubbish truck, by night the street sweeper and on a fair afternoon the ice cream truck as cars of the pool: each goes from stop to stop by its timetable (`CityTransit`), driven as all traffic is. A wreck, a car taken by a player and one hopelessly late put the service out. */
 export class CityServices {
   private readonly context: TrafficContext;
   private readonly fleet: MoverFleet;
   private readonly desk: ServiceDesk;
   private readonly transit: CityTransit;
-  private readonly duties = [new Duty(SERVICE.bus), new Duty(SERVICE.truck), new Duty(SERVICE.sweeper)];
+  private readonly duties = [new Duty(SERVICE.bus), new Duty(SERVICE.truck), new Duty(SERVICE.sweeper), new Duty(SERVICE.iceCream)];
   private readonly driver: TrafficDriver;
   private readonly truck = new TruckClock();
   /** The stops' spaces and the ones kept clear ahead of them, which nobody else's car may stand in. */
@@ -106,10 +114,13 @@ export class CityServices {
     return false;
   }
 
-  /** The street sweeper's car while it is on its round, -1 for none. */
-  get sweeperCar(): number {
-    const { handle, done } = this.duties[SERVICE.sweeper]!;
-    return handle === null || handle.lost || done ? -1 : handle.index;
+  /** Which of the services somebody of the city drives by name (`SERVICE.sweeper`, `SERVICE.iceCream`) car `id` is on its round as, -1 for neither. */
+  crewedAs(id: number): number {
+    for (let service = 0; service < this.duties.length; service++) {
+      const { handle, done } = this.duties[service]!;
+      if (isCrewed(service) && handle !== null && handle.index === id && !handle.lost && !done) return service;
+    }
+    return -1;
   }
 
   private tend(duty: Duty, seconds: number, fresh: boolean): void {
@@ -119,7 +130,12 @@ export class CityServices {
       duty.z = handle.car.group.position.z;
     }
     if (handle !== null && (handle.lost || isWreck(handle.car))) {
-      if (!duty.done) this.fail(duty, seconds);
+      const isTaken = !isWreck(handle.car) && heldByHuman(this.context, handle.index);
+      if (!duty.done && handle.lost && !isTaken && !isWreck(handle.car)) {
+        duty.lostAt = Math.min(duty.lostAt, seconds);
+        if (seconds - duty.lostAt < TAKEN_SECONDS) return;
+      }
+      if (!duty.done) this.fail(duty, seconds, isTaken);
       if (handle.lost) this.letGo(duty, handle);
       return;
     }
@@ -155,12 +171,13 @@ export class CityServices {
   private isDue(duty: Duty, seconds: number): boolean {
     const { city } = this.desk;
     if (duty.service === SERVICE.bus) return busRuns(city, this.transit, seconds) || busRuns(city, this.transit, seconds + LEAD_SECONDS);
-    if ((duty.service === SERVICE.sweeper && this.desk.crew === undefined) || (seconds + LEAD_SECONDS) * DECISION_HZ < city.litter.ints[duty.service]!) return false;
+    if ((isCrewed(duty.service) && this.desk.crew === undefined) || (seconds + LEAD_SECONDS) * DECISION_HZ < city.litter.ints[duty.service]!) return false;
     return this.truckRound(duty, seconds) >= 0;
   }
 
-  /** The round `duty`'s truck or sweeper is on at crowd second `seconds`, into `this.truck`; false for none. */
+  /** The round `duty`'s car (no bus) is on at crowd second `seconds`, into `this.truck`; false for none. */
   private reads({ service }: Duty, seconds: number): boolean {
+    if (service === SERVICE.iceCream) return readIceCream(this.desk.city, seconds, this.truck);
     const { startHour, startWeekday } = this.desk.city;
     return service === SERVICE.sweeper ? readSweeper(this.transit, startHour, startWeekday, seconds, this.truck) : readTruck(this.transit, startHour, startWeekday, seconds, this.truck);
   }
@@ -212,9 +229,9 @@ export class CityServices {
 
   /** Stands the car at the first stop to come that nobody sees (`fresh`: the very first, seen or not), to wait for its time there. */
   private bringOut(duty: Duty, seconds: number, fresh: boolean): void {
-    if (duty.service === SERVICE.sweeper && (duty.driver = this.desk.crew!.driver()) < 0) return;
+    if (isCrewed(duty.service) && (duty.driver = this.desk.crew!.driver(duty.service)) < 0) return;
     this.aim(duty, seconds);
-    if (duty.service === SERVICE.sweeper && !fresh) {
+    if (isCrewed(duty.service) && !fresh) {
       this.comeOut(duty);
       return;
     }
@@ -227,7 +244,7 @@ export class CityServices {
     } while (this.advance(duty) && this.leavesAt(duty) < seconds + this.transit.bus.seconds);
   }
 
-  /** The street sweeper leaves out no street somebody looks at: it comes to the stop it is due at from the nearest of all the services' that nobody sees. */
+  /** The street sweeper leaves out no street somebody looks at, and the ice cream truck no stop: each comes to the stop it is due at from the nearest of all the services' that nobody sees. */
   private comeOut(duty: Duty): void {
     const { spots } = this.context;
     const due = this.spot(duty);
@@ -250,19 +267,19 @@ export class CityServices {
     duty.done = false;
     if (duty.handle === null) return;
     this.desk.car(duty.service, duty.handle.index);
-    if (duty.service !== SERVICE.sweeper) return;
+    if (!isCrewed(duty.service)) return;
     this.driver.hauls[duty.handle.index] = SWEEP_SPEED;
-    this.desk.crew!.takeOut(duty.handle.index, duty.driver);
+    this.desk.crew!.takeOut(duty.service, duty.handle.index, duty.driver);
   }
 
-  /** Off duty: put away at once where nobody sees it, else it drives to the stop farthest off, again from there while it is still in sight; the street sweeper to its depot. */
+  /** Off duty: put away at once where nobody sees it, else it drives to the stop farthest off, again from there while it is still in sight; the street sweeper and the ice cream truck to their depot. */
   private retire(duty: Duty, handle: DrivenCar, seconds: number): void {
     if (this.unseen(handle, seconds)) {
       this.putAway(duty);
       return;
     }
     if (duty.done && !handle.arrived) return;
-    if (duty.service === SERVICE.sweeper) {
+    if (isCrewed(duty.service)) {
       this.fleet.redirect(handle, serviceKerbs().depot);
       return;
     }
@@ -275,17 +292,17 @@ export class CityServices {
     this.fleet.redirect(handle, far);
   }
 
-  /** The service is out: whoever counts on it hears, and the brain says when it runs again. */
-  private fail(duty: Duty, seconds: number): void {
+  /** The service is out (`isDrivenOff`: a player has its car): whoever counts on it hears, and the brain says when it runs again. */
+  private fail(duty: Duty, seconds: number, isDrivenOff = false): void {
     duty.done = true;
     duty.missingSince = Infinity;
     duty.downUntil = seconds + TELL_SECONDS;
-    this.desk.out(duty.service, duty.x, duty.z);
+    this.desk.out(duty.service, duty.x, duty.z, isDrivenOff);
   }
 
   private putAway(duty: Duty, atOnce = false): void {
     const handle = duty.handle!;
-    if (duty.service === SERVICE.sweeper) this.desk.crew!.comeIn(handle.index);
+    if (isCrewed(duty.service)) this.desk.crew!.comeIn(handle.index);
     this.fleet.despawn(handle, atOnce);
     this.letGo(duty, handle);
   }
@@ -293,11 +310,14 @@ export class CityServices {
   private letGo(duty: Duty, handle: DrivenCar): void {
     this.driver.hauls[handle.index] = 0;
     duty.handle = null;
+    duty.lostAt = Infinity;
   }
 
   /** The timetable of the round `duty` is on. */
   private table({ service, round }: Duty): ServiceRound {
-    return service === SERVICE.bus ? this.transit.bus : (service === SERVICE.sweeper ? this.transit.sweeps : this.transit.rounds)[round]!;
+    if (service === SERVICE.bus) return this.transit.bus;
+    const { rounds, sweeps, iceCream } = this.transit;
+    return (service === SERVICE.truck ? rounds : service === SERVICE.sweeper ? sweeps : iceCream)[round]!;
   }
 
   private spot(duty: Duty): number {

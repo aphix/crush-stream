@@ -104,6 +104,8 @@ export const LOG_SHOWN: Readonly<Record<Exclude<keyof typeof LOG_EVENTS, "none">
   wokenUp: { signs: [raise("turnItDown")] },
   complained: act("phoneCall"),
   toldToGoHome: act("idle"),
+  toldPolice: act("idle"),
+  questioned: act("idle"),
   embarrassed: { signs: [raise("blinds")] },
   expecting: mark("expecting"),
   startedSchool: { signs: [raise("balloons")] },
@@ -120,6 +122,7 @@ export const LOG_SHOWN: Readonly<Record<Exclude<keyof typeof LOG_EVENTS, "none">
   carStolen: act("recoil"),
   towedOut: act("stretch"),
   sweptOut: act("stretch"),
+  iceCreamOut: act("stretch"),
   gotAway: { signs: [raise("blinds")] },
   foughtPolice: mark("blackEye"),
   fedStray: act("feedDog"),
@@ -237,4 +240,5 @@ export const WALK_SHOWN: Readonly<Record<keyof typeof NEEDS | keyof typeof PURPO
   repoLot: act("idle"),
   roofGolf: act("idle"),
   golfGuest: act("teeOff"),
+  iceCream: act("buy"),
 };

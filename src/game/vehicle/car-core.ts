@@ -28,6 +28,7 @@ import { applyDetailMap, ensureRestFrame } from "./car-detail-map.ts";
 import {
   LIGHT_BAR_FOOT,
   LIGHT_BAR_LENS,
+  LIGHT_BAR_PLAN,
   GLASS_COLOR,
   bumperMaterial,
   bumperMaterialId,
@@ -116,10 +117,10 @@ export interface CarPaint {
 export type SirenLamps = { readonly mesh: THREE.Mesh; readonly lenses: readonly (readonly [first: number, count: number])[] };
 
 /**
- * What is solid of a body hung on a car: per convex solid the vertices of `position` (x, y, z in the car's frame, as drawn now) it stands round; `version` counts their moves. `top` and `reach`: its
- * highest and farthest (m) from the car's origin.
+ * What is solid of a body hung on a car: per convex solid the vertices of `position` (x, y, z as drawn now) it stands round; `version` counts their moves. `at`: the spot on the car's own body they are
+ * told from, for what rides on that; null: they are in the car's frame. `top` and `reach`: its highest and farthest (m) from the car's origin.
  */
-export type HungBody = { readonly solids: readonly Int32Array[]; readonly position: ArrayLike<number>; readonly version: number; readonly top: number; readonly reach: number };
+export type HungBody = { readonly solids: readonly Int32Array[]; readonly position: ArrayLike<number>; readonly at: THREE.Vector3 | null; readonly version: number; readonly top: number; readonly reach: number };
 
 type GlassBurst = (origin: THREE.Vector3, velocity: THREE.Vector3, count: number) => void;
 
@@ -680,8 +681,10 @@ export abstract class CarCore {
   private sirenMat: THREE.MeshStandardMaterial | null = null;
   /** What flashes with the sirens on: the cruiser's own light bar, or what the body hung on the car has (`ServiceShells`); null: nothing. */
   sirenLamps: SirenLamps | null = null;
-  /** The body hung on the car over its own (a bus's, a rubbish truck's: `ServiceShells`), solid to whoever meets it as his own body is; null: none. The car's own physics does not know it. */
-  hungBody: HungBody | null = null;
+  /** The body the car wears over its own (a bus's, a rubbish truck's: `ServiceShells`); null: none. */
+  wornBody: HungBody | null = null;
+  /** A cruiser's light bar as whoever climbs its roof meets it. */
+  protected barBody: (HungBody & { version: number }) | null = null;
   private sirensOn = false;
   private sirenLit = 0;
   /** How much snow stands on it (0 to 1), read by all its paints; drawing only (`setStandingSnow`). */
@@ -732,6 +735,7 @@ export abstract class CarCore {
       this.lightBarOrigin.copy(this.lightBar.position);
       this.group.add(this.lightBar);
       this.lightBarRest = this.copyRest(this.lightBar.geometry);
+      this.barBody = this.solidBar(this.lightBar);
       this.sirenLamps = { mesh: this.lightBar, lenses: LIGHT_BAR_LENS };
     }
 
@@ -827,6 +831,28 @@ export abstract class CarCore {
     skinShape(this.deform.restSkin, this.body.geometry);
     skinShape(this.hoodRest, this.hood.geometry);
     for (const seat of this.partSeats) if (seat.kind === PART_KIND.interior || seat.kind === PART_KIND.engineBay) topSamples(seat.drawn);
+  }
+
+  /** What is hung on the car as drawn now, solid to whoever meets it as his own body is (the car's own physics does not know it): what it wears, else its light bar while that is on; null: nothing. */
+  get hungBody(): HungBody | null {
+    return this.wornBody ?? (this.lightBarPart?.detached === true ? null : this.barBody);
+  }
+
+  /** One solid round `bar`: its farthest vertex toward each corner of a box, so it bends as the bar is drawn. */
+  private solidBar(bar: THREE.Mesh): HungBody & { version: number } {
+    const position = bar.geometry.getAttribute("position");
+    const corners = Int32Array.from({ length: 8 }, (_, corner) => {
+      const [sx, sy, sz] = [corner & 1 ? 1 : -1, corner & 2 ? 1 : -1, corner & 4 ? 1 : -1];
+      let farthest = 0;
+      let most = -Infinity;
+      for (let vertex = 0; vertex < position.count; vertex++) {
+        const far = sx * position.getX(vertex) + sy * position.getY(vertex) + sz * position.getZ(vertex);
+        if (far > most) [farthest, most] = [vertex, far];
+      }
+      return farthest;
+    });
+    const top = Math.max(...Array.from(corners, (vertex) => position.getY(vertex))) + this.lightBarOrigin.y;
+    return { solids: [corners], position: position.array, at: this.lightBarOrigin, version: 0, top, reach: top + LIGHT_BAR_PLAN.x };
   }
 
   private copyRest(geo: THREE.BufferGeometry): Float32Array {

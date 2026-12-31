@@ -85,12 +85,14 @@ export type FootHud = {
   refusal: string | null;
   /** The weapon in hand on foot in the open world; null where he has none. */
   arms: { slot: number; name: string } | null;
-  /** Something that is no weapon in his hands: its name, what fire alone does with it (null: nothing, it is thrown with an aim), and whether he aims that throw; null for none. */
-  thing: { name: string; use: "Drink" | "Eat" | "Throw" | null; aiming: boolean } | null;
+  /** Something that is no weapon in his hands: its name, what fire alone does with it (null: nothing, it is thrown with an aim), and whether he aims that throw; null for none. `ball`: with a golf club at a ball, that in more words; `note`: what is to be read in place of the controls, under its name (what his last hole took, that a mat is taken). */
+  thing: { name: string; use: "Drink" | "Eat" | "Swing" | "Tee off" | "Putt" | "Throw" | null; aiming: boolean; ball?: string; note?: [name: string, text: string] } | null;
   /** The weapon wheel while it is open: its spokes' names and the one picked. */
   wheel: { pick: number; spokes: readonly string[] } | null;
   /** What the interact control does now: the word on the touch button and the prompt's words; null when nothing is near. */
   act: { verb: string; text: string } | null;
+  /** He sits in the open world: the jump control gets him up. */
+  seated: boolean;
   /** The get-in control at a car's door in the open world: what it does there, the word on the touch button, and how much of the wheel (0 to 1) he has of one who holds on; `seated`: he fights for it from the seat beside, with the throttle; `first`: the interact control does it too. Null anywhere else. */
   door: { text: string; verb: string; grip: number; seated: boolean; first: boolean } | null;
   /** What somebody just said to him, while it shows. */
@@ -263,10 +265,14 @@ export type CrashHudState = {
   bust: ChaseHud | null;
   /** The open world's clock in whole game minutes since midnight (0 to 1439), in steps of five; null in every other scene and before its first frame. */
   gameMinute: number | null;
+  /** What the pirate radio tells just now, while the player hears it and it shows. */
+  onAir: FootHud["said"];
   /** The open world's camera is off watching others, as the player's own doing or as his car's last view. */
   watching: boolean;
   /** The tether (a fire, retract and cut on a touch screen), null where it is not on offer. */
   tether: TetherHud | null;
+  /** The radio of the car he sits in, whose owner had it on: on or off; null without one. */
+  radio: "on" | "off" | null;
   boost: number;
   /** The seat's slide while driving, `NO_DRIFT` otherwise: the free-drive boost bar's charge cue (a race and a derby read `RaceView.drift`). */
   drift: DriftView;
@@ -451,8 +457,10 @@ export const INITIAL_HUD: CrashHudState = {
   people: null,
   bust: null,
   gameMinute: null,
+  onAir: null,
   watching: false,
   tether: null,
+  radio: null,
   boost: 1,
   drift: NO_DRIFT,
   view: "third",
