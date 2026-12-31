@@ -101,11 +101,12 @@ export class OnFootCoffee {
     const dx = torso.x - x;
     const dz = torso.z - z;
     const along = dx * cos - dz * sin;
-    const kept = Math.max(-half, Math.min(half, along));
+    // On his stool he has the bar before him, however far along it that is.
+    const kept = isSeated ? along : Math.max(-half, Math.min(half, along));
     const back = dx * sin + dz * cos;
     const gap = isSeated ? Math.abs(back) : hypot2(along - kept, back);
     if ((isSeated ? gap > STOOL_OFF_LINE || Math.abs(along) > STOOL_ALONG : gap > 2 * COUNTER_REACH) || Math.abs(top - torso.y) > SAME_FLOOR || detCos(facing - yaw) < COUNTER_ARC) return Infinity;
-    this.along = isSeated ? along : kept;
+    this.along = kept;
     this.x = x + kept * cos;
     this.z = z - kept * sin;
     this.yaw = yaw;

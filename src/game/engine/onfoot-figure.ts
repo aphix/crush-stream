@@ -201,6 +201,8 @@ export class ActFigure {
     this.phase = "none";
     this.pose.activity = ACTIVITY.none;
     this.sunk = 0;
+    this.lookLeft = 0;
+    this.pose.look = 0;
   }
 
   /** How far (m) sitting or kneeling has brought his torso down. */

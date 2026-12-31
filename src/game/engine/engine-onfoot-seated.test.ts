@@ -4,6 +4,7 @@ import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { driverLook } from "../present/driver-look.ts";
 import { wrapAngle } from "../present/walker-math.ts";
@@ -11,7 +12,8 @@ import { FOOT_TOUCH, PAD_BUTTON } from "../vehicle/gamepad.ts";
 import { HELD, heldItem } from "../world/openworld/held-items.ts";
 import { SEAT } from "../world/openworld/street-seats.ts";
 import { TORSO_ABOVE_FEET } from "./body-follow.ts";
-import { OnFootRig } from "./engine-onfoot.test-util.ts";
+import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
+import { GRASP } from "../net/body-codec.ts";
 
 const LINK = "#scene=openworld&seed=beef";
 /** The Pit is open from 21 to 4. */
@@ -60,7 +62,7 @@ const gap = (a: Spot, b: Spot): number => hypot2(a.x - b.x, a.z - b.z);
 const facesAlike = (a: Spot, b: Spot): boolean => detCos(a.yaw - b.yaw) > 0.9;
 
 /** He sits down on `seat` with nobody else about. */
-function sitOn(seat: Spot): void {
+function sitOn(seat: Spot, each: () => void = () => {}): void {
   const rows = interact().seatRows();
   const [walkX, walkZ] = [rows[seat.at + SEAT.walkX]!, rows[seat.at + SEAT.walkZ]!];
   const yaw = detAtan2(seat.x - walkX, seat.z - walkZ);
@@ -77,7 +79,10 @@ function sitOn(seat: Spot): void {
   interact()["kind"] = "seat";
   city().poses.shown.fill(0);
   rig.press("KeyE");
-  rig.run(SIT_S);
+  for (let frame = 0; frame < SIT_S * FRAME_HZ; frame++) {
+    rig.run(FRAME);
+    each();
+  }
   expect(interact().seated, "he sits").toBe(true);
   expect(hypot2(interact().figure()!.x - seat.x, interact().figure()!.z - seat.z), "on that seat (m off it)").toBeLessThan(0.05);
 }
@@ -182,6 +187,45 @@ describe("given him in a booth of The Pit", () => {
     expect(Math.abs(interact().figure()!.look), "his head afterwards (rad)").toBeLessThan(0.05);
   });
 
+  it("when she gets up and goes just as he presses E, then he still sits; a moment later E stands him up", () => {
+    const { his, across } = table();
+    sitOn(his);
+    const she = sheSitsOn(across);
+    expect(prompt(), "control: E was hers").toBe(talkTo(she));
+    rig.run(FRAME);
+    // From now on nobody in the room is one to talk to: she has gone, and no guest of the night comes by.
+    const nobody = vi.spyOn(interact() as unknown as { wouldTalk: () => boolean }, "wouldTalk").mockReturnValue(false);
+    rig.press("KeyE");
+    rig.run(0.2);
+    expect(interact().figure()?.activity, "just after she went").toBe(ACTIVITY.sit);
+    rig.run(0.5);
+    rig.press("KeyE");
+    rig.run(UP_S);
+    nobody.mockRestore();
+    expect(interact().busy, "a moment later: still in his seat").toBe(false);
+  });
+
+  it("when a cop takes hold of him while he looks at whoever sits beside him, then his head is straight", () => {
+    const { his, beside } = table();
+    sitOn(his);
+    sheSitsOn(beside);
+    interact()["look"]();
+    rig.press("KeyE");
+    rig.run(1);
+    expect(Math.abs(interact().figure()!.look), "control: how far his head was turned (rad)").toBeGreaterThan(1);
+    interact().grasped(GRASP.held, FRAME);
+    expect(interact().figure()!.look, "in the cop's hands (rad)").toBe(0);
+    interact().letGo();
+  });
+
+  it("when he has just sat down, then the prompt never says Sit", () => {
+    const { his } = table();
+    const said = new Set<string | undefined>();
+    sitOn(his, () => said.add(interact().seated ? hud().act?.text : "on his way"));
+    expect([...said].filter((text) => text === "Sit" || text === undefined), "from the first frame in his seat on").toHaveLength(0);
+    expect(said.has("Stand up"), "what it says").toBe(true);
+  });
+
   it("when he may talk to her but wants to go, then Space, RB, the touch button and W each stand him up", () => {
     const { his, across } = table();
     const ways: [string, () => void][] = [
@@ -239,10 +283,14 @@ describe("given him in a booth of The Pit", () => {
 });
 
 describe("given him on a stool at The Pit's bar", () => {
+  function row(): Spot[] {
+    const [x, z, yaw] = pit().counter!;
+    return pitSeats().filter((seat) => Math.abs((seat.x - x!) * detSin(yaw!) + (seat.z - z!) * detCos(yaw!)) < 0.3 && detCos(seat.yaw - yaw!) > 0.9);
+  }
+
   /** A stool with another right beside it. */
   function stools(): { his: Spot; beside: Spot } {
-    const [x, z, yaw] = pit().counter!;
-    const line = pitSeats().filter((seat) => Math.abs((seat.x - x!) * detSin(yaw!) + (seat.z - z!) * detCos(yaw!)) < 0.3 && detCos(seat.yaw - yaw!) > 0.9);
+    const line = row();
     const his = line[0]!;
     return { his, beside: line.find((seat) => seat !== his && gap(his, seat) < 1)! };
   }
@@ -268,6 +316,26 @@ describe("given him on a stool at The Pit's bar", () => {
     expect(next, "the next offer").not.toBe(first);
   });
 
+  it("when he buys on any of the stools, then he looks at the bar before him, not along it; a second tap right after does not get him up", () => {
+    const seats = row();
+    expect(seats.length, "stools").toBeGreaterThan(3);
+    for (const seat of seats) {
+      rig.freshAtWheel();
+      hands().clear();
+      sitOn(seat);
+      const looked = vi.spyOn(interact()["shape"], "lookAt");
+      city().poses.shown.fill(0);
+      rig.press("KeyE");
+      const [x, z] = looked.mock.calls[0]!;
+      looked.mockRestore();
+      expect(Math.abs(wrapAngle(detAtan2(x - seat.x, z - seat.z) - seat.yaw)), "how far aside he looks (rad)").toBeLessThan(0.35);
+      rig.run(0.15);
+      rig.press("KeyE");
+      rig.run(0.3);
+      expect(interact().figure()?.activity, "after a second tap").toBe(ACTIVITY.sit);
+    }
+  });
+
   it("when somebody sits on the next stool, then E is the bar's while he looks at it, and hers once he looks at her", () => {
     const { his, beside } = stools();
     sitOn(his);
@@ -290,7 +358,8 @@ describe("given him on a stool at The Pit's bar", () => {
 });
 
 describe("given him in a seat with a dog at rest by his feet", () => {
-  it("when he presses E, then his hand is on the dog for a moment and off it again, and he stays in his seat", () => {
+  /** He sits on the street's first bench, the only other one about is a dog before him. */
+  function withDog(): void {
     const rows = interact().seatRows();
     // The first seat of the street is a bench's: its floor is the ground's, where dogs are.
     sitOn({ x: rows[SEAT.hipX]!, z: rows[SEAT.hipZ]!, yaw: rows[SEAT.yaw]!, top: rows[SEAT.top]!, floor: rows[SEAT.floor]!, at: 0 });
@@ -304,6 +373,23 @@ describe("given him in a seat with a dog at rest by his feet", () => {
     poses.x[dog] = rows[SEAT.hipX]! + 0.8 * detSin(yaw);
     poses.z[dog] = rows[SEAT.hipZ]! + 0.8 * detCos(yaw);
     poses.feetY[dog] = interact().figure()!.feetY;
+  }
+
+  it("when he has food in his hand, then E feeds the dog once however often he presses; a guest, of whom the host hears only that he sits, pets it", () => {
+    withDog();
+    hands().take(HELD.burger, 3);
+    expect(prompt(), "at the host").toBe("Feed the dog");
+    const guest = vi.spyOn(interact()["host"], "guest").mockReturnValue(true);
+    expect(interact()["animalWords"](interact()["index"]).text, "on a guest's machine").toBe("Pet the dog");
+    guest.mockRestore();
+    const fed = vi.spyOn(rig.engine["openWorld"], "feedAnimal");
+    for (let press = 0; press < 3; press++) rig.press("KeyE");
+    expect(fed, "three presses").toHaveBeenCalledTimes(1);
+    fed.mockRestore();
+  });
+
+  it("when he presses E, then his hand is on the dog for a moment and off it again, and he stays in his seat", () => {
+    withDog();
     expect(prompt()).toBe("Pet the dog");
     const pet = vi.spyOn(rig.engine["openWorld"], "pet");
     rig.press("KeyE");

@@ -85,6 +85,8 @@ const TALKS_WHILE = new Set<number>([ACTIVITY.none, ACTIVITY.idle, ACTIVITY.talk
 const TALK_S = 3;
 const TALK_GAP = 1;
 const TALK_CLOSE_RATE = 3;
+/** Seated, what the control was for a moment ago (s) is gone: the press was meant for that, and does not get him up. A double tap and the prompt's own delay fit in it. */
+const JUST_GONE_S = 0.4;
 /** From his seat he looks this long (s) at what he takes. Tuned by feel. */
 const GLANCE_S = 1;
 /** A cat or dog at rest is petted from this far (m) and wide of his facing (cosine, and the one shown's), on the floor he stands on (its feet this far (m) off his at most). Tuned by feel. */
@@ -159,6 +161,8 @@ export class OnFootInteract {
   private seat = 0;
   /** The seat he goes to, sits on or gets off (-1: none): what he acts on from it is another thing (`kind`). */
   private sitsOn = -1;
+  /** How long (s) his seat has had nothing in reach. */
+  private idleFor = 0;
   /** How often he has been served at the counter since he sat down at it. */
   private rounds = 0;
   /** The animal he strokes from his seat (-1: none), and for how much longer (s). */
@@ -275,8 +279,8 @@ export class OnFootInteract {
     }
     const { seated } = this;
     if (this.doing === "free" || seated) this.look();
-    if ((seated && this.kind === "none") || (!seated && this.busy && this.doing !== "talk")) {
-      this.leave();
+    if (seated ? this.kind === "none" : this.busy && this.doing !== "talk") {
+      if (!seated || this.idleFor > JUST_GONE_S) this.leave();
       return;
     }
     if (this.kind === "seat") this.goSit(this.index * SEAT.FLOATS);
@@ -393,7 +397,8 @@ export class OnFootInteract {
 
   /** What the control does now, for the prompt and the touch button. */
   act(): FootHud["act"] {
-    if (this.seated) return this.words ?? STAND_WORDS;
+    // The seat itself is what he last acted on until he first looks round from it.
+    if (this.seated) return this.kind === "seat" ? STAND_WORDS : (this.words ?? STAND_WORDS);
     if (this.doing === "climb") {
       if (this.climb.landing() >= 0) return { verb: "Step off", text: "Step off onto the landing" };
       return this.climb.inShaft() ? null : { verb: "Let go", text: "Let go" };
@@ -432,6 +437,7 @@ export class OnFootInteract {
   private sitThere(dt: number): void {
     this.sinceLook += dt;
     if (this.sinceLook >= 1 / FIND_HZ) this.look();
+    this.idleFor = this.kind === "none" ? this.idleFor + dt : 0;
     if (this.strokes < 0) return;
     this.strokeLeft -= dt;
     if (this.strokeLeft <= 0 || !this.atRest(this.strokes)) this.letBe();
@@ -610,6 +616,7 @@ export class OnFootInteract {
     const dz = seats[row + SEAT.standZ]! - seats[row + SEAT.walkZ]!;
     this.seat = row;
     this.rounds = 0;
+    this.idleFor = Infinity;
     this.sitsOn = this.index;
     this.sinceLook = Infinity;
     this.goTo(seats[row + SEAT.walkX]!, seats[row + SEAT.walkZ]!, hypot2(dx, dz) > SHUFFLE_M ? detAtan2(dx, dz) : seats[row + SEAT.yaw]!);
@@ -620,6 +627,8 @@ export class OnFootInteract {
     const { city } = this.host.people();
     if (city === null || !this.himself()) return;
     if (this.seated) {
+      // His hand is on it already.
+      if (this.strokes === this.index) return;
       this.letBe();
       this.strokes = this.index;
       this.strokeLeft = PET_S;
@@ -703,10 +712,10 @@ export class OnFootInteract {
     return city === null ? 0 : animalPoses(city, civilian).look[animalRow(city, civilian)]! >>> LOOK.speciesShift;
   }
 
-  /** What to do with animal `civilian`: a dog with a name is called by it, and food in his hand is for it. */
+  /** What to do with animal `civilian`: a dog with a name is called by it, and food in his hand is for it; not a guest's in a seat, of whom the host hears only that he sits. */
   private animalWords(civilian: number): { verb: string; text: string } {
     const { city } = this.host.people();
-    const verb = heldItem(this.hands.held).use === "eat" ? "Feed" : "Pet";
+    const verb = heldItem(this.hands.held).use === "eat" && !(this.seated && this.host.guest()) ? "Feed" : "Pet";
     const isResident = city === null || civilian < city.poses.count;
     const name = isResident ? (this.speciesOf(civilian) === SPECIES.dog ? "the dog" : "the cat") : dogName(city.state.dogs.get(animalRow(city, civilian), DOG.name));
     return { verb, text: `${verb} ${name}` };
