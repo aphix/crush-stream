@@ -1,4 +1,4 @@
-import type { Cuboid, Ray, RayColliderHit, World } from "@dimforge/rapier3d-simd";
+import type { Cuboid, Ray, RayColliderHit, RigidBody, World } from "@dimforge/rapier3d-simd";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import type { Rapier } from "../kernel/rapier.ts";
 import { NO_FLOOR } from "../world/ground.ts";
@@ -14,6 +14,9 @@ const STAND_CLEAR = 0.12;
 /** A probe ahead is a plate this thick (half, m), so it starts inside his own chest. */
 const PLATE = 0.01;
 
+/** What he stands on turns over when it rolls or pitches faster than this (rad/s) and its top is steeper than this (the upward share of its normal, 40 degrees). */
+const TIPS_RATE = 0.2;
+const TIPS_STEEP = 0.77;
 const _at = { x: 0, y: 0, z: 0 };
 const _turn = { x: 0, y: 0, z: 0, w: 1 };
 const _way = { x: 0, y: 0, z: 0 };
@@ -38,10 +41,13 @@ export class Reach {
   private world: World | null = null;
   private ray: Ray | null = null;
   private box: Cuboid | null = null;
+  /** The car `drift` last found. */
+  private carrier: RigidBody | null = null;
 
   load(R: Rapier, world: World): void {
     this.R = R;
     this.world = world;
+    this.carrier = null;
     this.ray = new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
     this.box = new R.Cuboid(1, 1, 1);
   }
@@ -111,7 +117,25 @@ export class Reach {
     const v = body.velocityAtPoint(_at);
     out[0] = v.x;
     out[1] = v.z;
+    this.carrier = body;
     return true;
+  }
+
+  /** How fast (m/s, up) the car `drift` last found carries the point (x, y, z) of it. */
+  riseAt(x: number, y: number, z: number): number {
+    _at.x = x;
+    _at.y = y;
+    _at.z = z;
+    return this.carrier!.velocityAtPoint(_at).y;
+  }
+
+  /** Whether what a man standing at (x, z), his soles at `y`, stands on is turning over under him: a car whose top there is steeper than he can stand on, and still going. */
+  tips(x: number, y: number, z: number): boolean {
+    const body = this.down(x, y + STAND_CLEAR, z, 2 * STAND_CLEAR)?.collider.parent() ?? null;
+    if (body === null || !body.isKinematic()) return false;
+    const turn = body.angvel();
+    // `down` has left the ray where it asked from.
+    return hypot2(turn.x, turn.z) > TIPS_RATE && this.world!.castRayAndGetNormal(this.ray!, 2 * STAND_CLEAR, true, this.R!.QueryFilterFlags.EXCLUDE_SENSORS, SIGHT_GROUPS)!.normal.y < TIPS_STEEP;
   }
 
   /** Whether the way from (`fromX`, `fromZ`) to (`toX`, `toZ`) meets a course's wall at any height: the wall keeps him in, however he got over its top. */

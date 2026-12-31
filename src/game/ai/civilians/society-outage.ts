@@ -56,7 +56,7 @@ export function walkOnFrom(state: CityState, resident: number, node: number, tic
 }
 
 /** The leg of `resident`, whose path and departure were just written, is a walk: her arrival and her stay by it. */
-function onFootNow(state: CityState, resident: number): void {
+export function onFootNow(state: CityState, resident: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
   const { ints } = state;
   const place = ints[base + RESIDENT_INT.place]!;

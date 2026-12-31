@@ -247,6 +247,29 @@ const LEAD_DOG: ClipSpec = {
     ...breath(),
   ],
 };
+/** The dog pulls once in so long. */
+const TUG_S = 0.85;
+/** Holding back a dog that goes for somebody: both hands on the leash before her, feet apart, one ahead, sat back against the pull, and hauled forward a little at every tug. */
+const HAUL_DOG: ClipSpec = {
+  blendIn: 0.3,
+  blendOut: BLEND.gentle,
+  side: "right",
+  stands: true,
+  tracks: [
+    ...[MAIN, OTHER].map((group) => hold(armPart(group, "hand"), 1)),
+    hold(armPart(MAIN, "handOut"), 0.1),
+    hold(armPart(OTHER, "handOut"), -0.02),
+    ...[MAIN, OTHER].map((group, at) => loop(armPart(group, "handZ"), TUG_S, 0, 0.36 + 0.1 * at, 0.25, 0.46 + 0.1 * at, TUG_S, 0.36 + 0.1 * at)),
+    ...[MAIN, OTHER].map((group) => hold(armPart(group, "handY"), 1.02)),
+    hold(CHANNEL.plant, PLANTED_THROUGHOUT),
+    hold(legPart(MAIN, "footZ"), 0.2),
+    hold(legPart(OTHER, "footZ"), -0.16),
+    hold(CHANNEL.pelvisDrop, 0.07),
+    loop(CHANNEL.pelvisForward, TUG_S, 0, -0.08, 0.25, -0.02, TUG_S, -0.08),
+    loop(CHANNEL.torsoPitch, TUG_S, 0, -0.24, 0.25, -0.1, TUG_S, -0.24),
+    hold(CHANNEL.headPitch, 0.2),
+  ],
+};
 /** The child: that hand out to the grown-up's (`ActivityPose.grip`), and here to about where it is when nobody has posed that. The figures are a child's 0.66 of a grown-up tall. */
 const LED_BY_HAND: ClipSpec = {
   blendIn: 0.5,
@@ -277,6 +300,93 @@ const PUSH_PRAM: ClipSpec = {
     ...bothArms("roll", (channel) => hold(channel, -1.1)),
     hold(CHANNEL.torsoPitch, 0.06),
     loop(CHANNEL.headPitch, 8.3, 0, 0, 3, 0, 3.8, 0.35, 5.6, 0.35, 6.4, 0, 8.3, 0),
+    ...breath(),
+  ],
+};
+
+/** Ready for the ball: a little down in the knees, both hands before her, her eyes on whoever has it. */
+const AWAIT_BALL: ClipSpec = {
+  blendIn: 0.3,
+  blendOut: 0.12,
+  side: "left",
+  tracks: [
+    ...bothArms("hand", (channel) => hold(channel, 1)),
+    ...bothArms("handZ", (channel) => hold(channel, 0.3)),
+    ...bothArms("handY", (channel) => hold(channel, 1.05)),
+    ...bothArms("handOut", (channel) => hold(channel, 0.12)),
+    hold(CHANNEL.pelvisDrop, 0.05),
+    hold(CHANNEL.torsoPitch, 0.12),
+    hold(CHANNEL.lookAtPartner, 1),
+    ...breath(),
+  ],
+};
+
+/** The arm is drawn back past the ear, the other foot goes ahead, and the ball leaves the hand at 0.42 s (`society-catch.ts`), the body after it. */
+const THROW_BALL: ClipSpec = {
+  blendIn: 0.12,
+  blendOut: 0.25,
+  side: "left",
+  tracks: [
+    track(armPart(MAIN, "hand"), 0, 1, 0.65, 1, 0.9, 0),
+    track(armPart(MAIN, "handZ"), 0, 0.25, 0.28, -0.25, 0.42, 0.5, 0.6, 0.42, 0.9, 0.2),
+    track(armPart(MAIN, "handY"), 0, 1.05, 0.28, 1.5, 0.42, 1.56, 0.62, 1, 0.9, 0.9),
+    track(armPart(MAIN, "handOut"), 0, 0.12, 0.28, 0.36, 0.42, 0.18, 0.62, 0.02, 0.9, 0.12),
+    track(armPart(OTHER, "swing"), 0, -0.5, 0.28, -1.15, 0.45, -0.2, 0.9, 0),
+    track(armPart(OTHER, "elbow"), 0, -1, 0.28, -0.35, 0.45, -0.9, 0.9, -0.2),
+    track(CHANNEL.torsoTwist, 0, 0, 0.28, 0.45, 0.42, -0.35, 0.9, 0),
+    track(CHANNEL.torsoPitch, 0, 0.1, 0.28, -0.05, 0.45, 0.22, 0.9, 0),
+    track(CHANNEL.pelvisForward, 0, 0, 0.28, -0.05, 0.45, 0.12, 0.9, 0),
+    hold(CHANNEL.plant, PLANTED_THROUGHOUT),
+    track(legPart(OTHER, "footZ"), 0, 0, 0.12, 0, 0.34, 0.24, 0.7, 0.24, 0.9, 0),
+    track(legPart(OTHER, "raise"), 0, 0, 0.12, 0, 0.23, 0.07, 0.34, 0, 0.7, 0, 0.8, 0.03, 0.9, 0),
+    hold(CHANNEL.lookAtPartner, 1),
+  ],
+};
+
+/** Both hands go out to the ball, close on it at 0.4 s and take it to the chest. */
+const CATCH_BALL: ClipSpec = {
+  blendIn: 0.12,
+  blendOut: 0.25,
+  side: "left",
+  tracks: [
+    ...bothArms("hand", (channel) => hold(channel, 1)),
+    ...bothArms("handZ", (channel) => track(channel, 0, 0.3, 0.3, 0.48, 0.4, 0.44, 0.55, 0.26, 0.9, 0.28)),
+    ...bothArms("handY", (channel) => track(channel, 0, 1.05, 0.3, 1.34, 0.4, 1.3, 0.55, 1.14, 0.9, 1.05)),
+    ...bothArms("handOut", (channel) => track(channel, 0, 0.12, 0.3, 0.07, 0.4, 0.045, 0.9, 0.08)),
+    track(CHANNEL.torsoPitch, 0, 0.12, 0.35, 0.02, 0.55, 0.14, 0.9, 0.12),
+    track(CHANNEL.pelvisDrop, 0, 0.05, 0.4, 0.02, 0.55, 0.08, 0.9, 0.05),
+    hold(CHANNEL.lookAtPartner, 1),
+  ],
+};
+
+/** One hand on the hip, the other up and shaken at whoever stands there, her back bent to him. */
+const SCOLD: ClipSpec = {
+  blendIn: BLEND.usual,
+  blendOut: BLEND.usual,
+  side: "left",
+  tracks: [
+    hold(armPart(MAIN, "hand"), 1),
+    hold(armPart(MAIN, "handZ"), 0.4),
+    loop(armPart(MAIN, "handY"), 2.4, 0, 1.36, 0.3, 1.46, 0.6, 1.36, 0.9, 1.46, 1.2, 1.36, 2.4, 1.36),
+    loop(armPart(MAIN, "handOut"), 2.4, 0, 0.14, 0.3, 0.2, 0.6, 0.12, 0.9, 0.2, 1.2, 0.14, 2.4, 0.14),
+    ...armHeld(OTHER, ON_HIP),
+    loop(CHANNEL.torsoPitch, 4.8, 0, 0.1, 1.2, 0.17, 2.4, 0.1, 3.6, 0.13, 4.8, 0.1),
+    loop(CHANNEL.headPitch, 2.4, 0, 0.05, 0.45, 0.16, 0.9, 0.05, 2.4, 0.05),
+    hold(CHANNEL.lookAtPartner, 1),
+    ...breath(),
+  ],
+};
+
+/** Arms down, the head hung, looking at her own feet, now and then a look up. */
+const HANG_HEAD: ClipSpec = {
+  blendIn: BLEND.settling,
+  blendOut: BLEND.usual,
+  tracks: [
+    ...armHeld(MAIN, HANGING),
+    ...armHeld(OTHER, HANGING),
+    loop(CHANNEL.headPitch, 7.5, 0, 0.6, 4, 0.62, 4.6, 0.25, 5.4, 0.25, 6.1, 0.6, 7.5, 0.6),
+    hold(CHANNEL.torsoPitch, 0.12),
+    loop(CHANNEL.torsoTwist, 5.2, 0, 0, 1.3, 0.09, 2.6, 0, 3.9, -0.09, 5.2, 0),
     ...breath(),
   ],
 };
@@ -646,6 +756,11 @@ export const DAILY_CLIPS = {
   ledByHand: LED_BY_HAND,
   pushPram: PUSH_PRAM,
   pickUp: PICK_UP,
+  throwBall: THROW_BALL,
+  catchBall: CATCH_BALL,
+  awaitBall: AWAIT_BALL,
+  scold: SCOLD,
+  hangHead: HANG_HEAD,
   stagger: STAGGER,
   dance: DANCE,
   mix: MIX,
@@ -658,6 +773,7 @@ export const DAILY_CLIPS = {
   hugPost: HUG_POST,
   wearBin: WEAR_BIN,
   leadDog: LEAD_DOG,
+  haulDog: HAUL_DOG,
   handsInPockets: HANDS_IN_POCKETS,
   stretch: STRETCH,
   checkWatch: CHECK_WATCH,

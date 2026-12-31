@@ -78,6 +78,48 @@ describe("given a car driven through the spot where the player's walker stands, 
   });
 });
 
+describe("given a walker on top of a parked sedan", () => {
+  it("when he walks over it, then no planted foot moves up or down between its touchdown and its next step", async () => {
+    let steps = 0;
+    let jump = 0;
+    for (const z of [-1.9, -0.4, 1.2]) for (const heading of [0, Math.PI, Math.PI / 2]) {
+      const car = makeCar();
+      launch(car, 0, 0, 0, 0, 0);
+      system = await flatSystem();
+      const sys = system;
+      const run = (frames: number, each?: () => void): void => {
+        for (let f = 0; f < frames; f++) {
+          sys.update(FRAME, [car], true, true, null);
+          each?.();
+        }
+      };
+      // Beside it first: what nobody is near is not in the dummies' world.
+      sys.startWalker(new THREE.Vector3(1.6, 0, -0.8), 0, { cop: false, look: driverLook(0, 0) });
+      run(10);
+      const over = 4 - sys.sightClear(0.3, 4, z, 0, -1, 0, 4, 0.02);
+      sys.stopWalker();
+      sys.startWalker(new THREE.Vector3(0.3, over, z), heading, { cop: false, look: driverLook(0, 0) });
+      run(45);
+      const { gait } = sys.walker;
+      const feet = (): { y: number; on: boolean; since: string }[] => [0, 1].map((f) => ({ y: gait.plant[f * 3 + 1]!, on: gait.planted[f] === 1, since: `${gait.touchdowns[f]} ${gait.pivot[f]}` }));
+      let was = feet();
+      run(110, () => {
+        const now = feet();
+        for (let f = 0; f < 2; f++) if (sys.walker.state === "stand" && was[f]!.on && now[f]!.on && was[f]!.since === now[f]!.since) jump = Math.max(jump, Math.abs(now[f]!.y - was[f]!.y));
+        steps += sys.walker.state === "stand" && now[0]!.y > 0.3 ? 1 : 0;
+        was = now;
+        sys.walker.heading = heading;
+        sys.walker.command = 1.4;
+        sys.walker.ask();
+      });
+      system.dispose();
+      system = null;
+    }
+    expect(steps, "control: frames on his feet up on the car").toBeGreaterThan(100);
+    expect(jump, "a planted foot's greatest jump up or down (m)").toBeLessThan(0.01);
+  });
+});
+
 describe("given a walker run down by a car", () => {
   it(`when the car has struck him, then he ignores it only for ${IGNORES_CAR_S} s and collides with it again after: every part is back in the groups of a dummy with no car apart`, async () => {
     const sys = await flatSystem();

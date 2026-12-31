@@ -23,6 +23,7 @@ import { keepDogWalk } from "./society-dog-walks.ts";
 import { partyLeaveTick, partyVisit } from "./society-block-party.ts";
 import { funeralChurch, funeralLeaveTick, funeralOverTick, graveLeaveTick, isFuneralDay, serviceLeaveTick } from "./society-funerals.ts";
 import { DROP_OFF_TICKS, FETCH_STAY_TICKS, fetchLeaveTick, SCHOOL_RUN_HOURS, schoolLeaveTick, schoolMorningTicks, schoolDrive, schoolOutTick } from "./society-school.ts";
+import { keepLamps } from "./society-lamps.ts";
 import { eatsFirst } from "./society-meals.ts";
 import { isFull, releaseSeat, wouldCook } from "./society-seats.ts";
 import { isForAdults, isHourIn, isOutdoorPurpose, VENUE } from "./society-venues.ts";
@@ -296,9 +297,10 @@ function startSchoolDay(state: CityState, pupil: number, tick: number, school: n
   return true;
 }
 
-/** `resident`'s stay at the end of the leg just planned ends at tick `until`, however long the walk is. */
+/** `resident`'s stay at the end of the leg just planned ends at tick `until`, however long the walk is; one who will find the place shut has none (`stayOnArrival`), and no spot to stand on. */
 function staysUntil(state: CityState, resident: number, until: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
+  if (state.ints[base + RESIDENT_INT.nextDecisionTick] === state.ints[base + RESIDENT_INT.arriveTick]) return;
   state.ints[base + RESIDENT_INT.nextDecisionTick] = Math.max(state.ints[base + RESIDENT_INT.arriveTick]! + 1, until);
 }
 
@@ -365,7 +367,7 @@ function waitForSmallOne(state: CityState, pupil: number, tick: number, current:
 
 /** What a person does now whatever they would rather: stands at a grave, brings the child they are out with home, spends a small child's day, goes to school or fetches a child from it. True: their next leg or stay is planned. */
 function keepDuty(state: CityState, resident: number, tick: number, current: number): boolean {
-  if (attendFuneral(state, resident, tick, current) || waitForSmallOne(state, resident, tick, current)) return true;
+  if (keepLamps(state, resident, tick, current) || attendFuneral(state, resident, tick, current) || waitForSmallOne(state, resident, tick, current)) return true;
   if (ageOf(state, resident, dayOf(tick, state.startHour)) < ALONE_AGE) minorDay(state, resident, tick, current);
   else if (!takeChargeHome(state, resident, tick, current) && !(intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.school && goHomeByTruck(state, resident, NO_PLACE, tick, bringAlong)) && !goToSchool(state, resident, tick, current) && !fetchFromSchool(state, resident, tick, current) && !keepDogWalk(state, resident, tick, current)) {
     if (attendParty(state, resident, tick, current)) {

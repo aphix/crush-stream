@@ -252,6 +252,8 @@ export function describePost(tier: FxTier): string {
 
 /** Look shared by both post tiers (tuned against the studio env at exposure 1.45). `contrast` is the S-curve mix. */
 const GRADE = { bloom: 0.45, threshold: 1.6, scatter: 0.8, vignette: 0.55, saturation: 1.12, contrast: 0.22 };
+/** The share of its colour the picture keeps while time runs fast. */
+const WASHED = 0.75;
 
 /**
  * What the WebGPU post chain (`post-nodes.ts`, `bloom-nodes.ts`) takes from the GLSL one: the bloom's soft-knee threshold, its scatter and its pictures (`mip0` and `mips` of the shared chain),
@@ -447,6 +449,9 @@ export class PostFX {
     this.tierNow = tier;
   }
 
+  /** Less colour while time runs fast (`PlayerQuality.setHurried`). */
+  isWashed = false;
+
   /** On the WebGPU frame: whether the scene is drawn at `fraction` of the canvas per side and upscaled to it; the WebGL path has no upscaler and ignores it. A switch only picks the pipeline that draws. */
   setRender(upscaled: boolean, fraction: number): void {
     this.frame?.setRender(upscaled, fraction);
@@ -609,9 +614,9 @@ export class PostFX {
     lapPart(PART.post);
   }
 
-  /** The grade's saturation while the chain is `fade` (0 to 1) of the way in, less what the senses take of it. */
+  /** The grade's saturation while the chain is `fade` (0 to 1) of the way in, less what the senses and a hurried city take of it. */
   private saturationNow(fade: number): number {
-    return (1 + (GRADE.saturation - 1) * fade) * (1 - SENSES_PALE * this.senses);
+    return (1 + (GRADE.saturation - 1) * fade) * (1 - SENSES_PALE * this.senses) * (this.isWashed ? WASHED : 1);
   }
 
   /**

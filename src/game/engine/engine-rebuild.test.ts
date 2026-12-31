@@ -52,6 +52,36 @@ describe("given an engine on WebGPU that opens behind black, on a slow card that
     expect(over, "after 15 s").toBe(true);
     for (let s = 0; s < 3; s++) await second();
     expect(veil.style.opacity, "the veil 3 s later").toBe("");
+    engine["warmsInFlight"]--;
+  });
+
+  it("when a scene picked in play still builds after 8 s, then it stays black with no time passing in it and the page is not told that it opens; once it is built, he sees it", async () => {
+    const told: string[] = [];
+    engine.onSceneLoad(({ opened }) => void opened.then(() => told.push("opened")));
+    engine["loopDraws"] = true;
+    engine.fadeScenes = true;
+    try {
+      engine["setScene"]("showcase");
+      engine["warmsInFlight"]++;
+      const second = async (): Promise<void> => {
+        for (let f = 0; f < 10; f++) {
+          engine.advance(0.1, { frameDt: 0.1 });
+          await vi.advanceTimersByTimeAsync(100);
+        }
+      };
+      await second();
+      const began = engine["elapsedWall"];
+      for (let s = 0; s < 7; s++) await second();
+      expect([engine["sceneId"], veil.style.opacity, engine["elapsedWall"] - began, told.length], "after 8 s: the scene, the veil, seconds played, told").toEqual(["showcase", "1", 0, 0]);
+      engine["warmsInFlight"]++;
+      engine["warmEnded"]();
+      engine["warmEnded"]();
+      for (let s = 0; s < 2; s++) await second();
+      expect([veil.style.opacity, told.join()], "2 s after it is built").toEqual(["", "opened"]);
+    } finally {
+      engine["loopDraws"] = false;
+      engine.fadeScenes = false;
+    }
   });
 });
 

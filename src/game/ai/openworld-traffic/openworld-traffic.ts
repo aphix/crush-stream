@@ -20,7 +20,7 @@ import { isWreck, LEASE, MoverFleet, type DrivenCar } from "./mover-fleet.ts";
 import { carPoseAtSpot, residentBody, type ResidentCarPose } from "./traffic-look.ts";
 import { maskSeatSpaces } from "./spawn-mask.ts";
 import { RedLightWatch } from "./red-light-watch.ts";
-import { EVERYDAY_BODIES, FEED_SECONDS, SERVICE_CARS } from "./traffic-constants.ts";
+import { EVERYDAY_BODIES, FEED_SECONDS } from "./traffic-constants.ts";
 import { TowTruck, type TowDesk } from "./tow-truck.ts";
 import { TrafficDriver } from "./traffic-driver.ts";
 import { lightPhase } from "./traffic-lights.ts";
@@ -95,8 +95,6 @@ export class OpenWorldTraffic {
   private readonly patrolFrom: number;
   /** The ids of the city's service cars, `serviceFrom` up to `patrolFrom`. */
   private readonly serviceFrom: number;
-  /** There is no car for each of the bus, the trash truck and the tow truck. */
-  private readonly sharesCar: boolean;
   private readonly patrolEnd: number;
   /** How many of them, the last ones, are the law's. */
   private readonly patrolCount: number;
@@ -124,7 +122,6 @@ export class OpenWorldTraffic {
     this.total = movers + kerb;
     this.patrolFrom = first + movers - patrol - ambulance;
     this.serviceFrom = this.patrolFrom - service;
-    this.sharesCar = service < SERVICE_CARS.desktop;
     this.patrolEnd = first + movers;
     // New pool cars are built as their slot's everyday body at once: built from the fleet's mix and then worn, about half were built twice.
     ports.ensureCars(first + this.total, this.bodyOf);
@@ -372,9 +369,9 @@ export class OpenWorldTraffic {
     return this.context.taken;
   }
 
-  /** Sends the ambulance to the free space nearest (x, z) for `victim` (-1: unknown), or queues the call when one is out (`AmbulanceService`); false when the pool has none, there is no way or the queue is full. */
-  callAmbulance(x: number, z: number, seconds: number, victim = -1): boolean {
-    return this.ambulance.call(x, z, seconds, victim);
+  /** Sends the ambulance to the free space nearest (x, z) for `victim` (-1: unknown), or queues the call when one is out, a player's own before the city's (`AmbulanceService`); false when the pool has none, there is no way or the queue is full. */
+  callAmbulance(x: number, z: number, seconds: number, victim = -1, isPlayers = false): boolean {
+    return this.ambulance.call(x, z, seconds, victim, isPlayers);
   }
 
   /** Where the call the ambulance is out on was for (x, z: where the one run down lies) into `out`; false while none is out. */
@@ -804,7 +801,7 @@ export class OpenWorldTraffic {
     this.holdClosed();
     this.movers.step(seconds, dt);
     this.ambulance.step(seconds);
-    this.services?.step(seconds, this.sharesCar && this.tow?.isWaiting === true);
+    this.services?.step(seconds, this.tow?.isWaiting === true);
     this.tow?.step(seconds, dt);
     this.kerb.step(seconds, dt, this.feed === null ? null : this.feed.parked);
     this.sinceFeed += dt;

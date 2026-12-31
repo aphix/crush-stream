@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { SPECIES, SPECIES_SPEED } from "../ai/civilians/civilian-constants.ts";
 import { ANIMAL_STILL_SPEED, CAT_COAT, DOG_COAT, LOOK, STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
-import { type AnimalPoses, type CrowdPoses, growthOf, SIZE_OF_SPECIES } from "../ai/civilians/crowd-poses.ts";
+import { type AnimalPoses, animalScale, type CrowdPoses, SIZE_OF_SPECIES } from "../ai/civilians/crowd-poses.ts";
 import type { DogPlacing } from "../ai/civilians/dog-spot.ts";
+import { DOING } from "../ai/civilians/dog-temper.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { type CrowdSteps, DRAWN, DRAWN_AT, POSTURE } from "./snow-steps.ts";
 import { heightInto, PQ_SIZE, PQ_X, PQ_Y, PQ_Z } from "../world/surfaces.ts";
@@ -28,6 +29,16 @@ const HEAD_TURN = 1;
 const NOD = 0.95;
 const SNIFF_NOD = 0.09;
 const SNIFF_HZ = 2.2;
+/** Barking it throws its head up and its chest with it, bowed down to play its chest is low and its rump up, behind its person's legs it holds its head low (rad). Tuned by feel. */
+const BARK_HEAD = 0.5;
+const BARK_CHEST = 0.1;
+const BOW = 0.42;
+const COWER = 0.35;
+/** In the leash its chest goes up by as much as this (rad) so often (Hz). */
+const REAR = 0.34;
+const REAR_HZ = 1.2;
+/** A chest this near (rad) to level is. */
+const LEVEL = 1e-3;
 const TAIL_SWING: Readonly<Record<number, number>> = { [SPECIES.cat]: 0.35, [SPECIES.dog]: 0.7 };
 const TAIL_HZ: Readonly<Record<number, number>> = { [SPECIES.cat]: 1, [SPECIES.dog]: 3 };
 /** Figures per species at once: a city of 300 has some thirty dogs, most of them indoors. */
@@ -46,9 +57,9 @@ const _size = new THREE.Vector3();
 const _origin = new THREE.Vector3();
 const _placed = new THREE.Matrix4();
 const _trunkDown = new THREE.Vector3();
-/** The instance `write` places next: x, y, z, yaw, stride phase, gait, sit, lie, speed (m/s), size to a grown one (its shape's own numbers, and the heights its paws and body are given, are a grown one's). Scratch the call reads, so no double is boxed to cross it (eight arguments boxed about 3 KB a frame for 32 animals). */
-const PLACE = new Float64Array(10);
-const AT = { x: 0, y: 1, z: 2, yaw: 3, phase: 4, gait: 5, sit: 6, lie: 7, speed: 8, size: 9 } as const;
+/** The instance `write` places next: x, y, z, yaw, stride phase, gait, sit, lie, speed (m/s), how far its chest is down (rad), size to a grown one (its shape's own numbers, and the heights its paws and body are given, are a grown one's). Scratch the call reads, so no double is boxed to cross it (eight arguments boxed about 3 KB a frame for 32 animals). */
+const PLACE = new Float64Array(11);
+const AT = { x: 0, y: 1, z: 2, yaw: 3, phase: 4, gait: 5, sit: 6, lie: 7, speed: 8, size: 9, tilt: 10 } as const;
 /** The paws' contact heights over the instance's origin (front left, front right, hind left, hind right), and the stoop's lift under a spot: scratch the ground reads write, so no double is boxed to cross a call. */
 const PAWS = new Float64Array(GROUND_FLOATS);
 /** The ground query (the people's and the cameras' own: `heightInto`), and the spot being read: its answer, x, z, and the unit direction the ground is eased along. */
@@ -83,8 +94,8 @@ const BODY_LOOK_STEPS = 5;
 const LOOK_RECHECK = 0.15;
 /** Two grounds closer than this (m) are the same ground. */
 const SAME_GROUND = 1e-6;
-/** What an animal's drawing reads, to know whether it would come out as last frame: x, z, yaw, phase, gait, sit, lie, speed, size. And what it comes out as: the paws' ground, the body's pitch and lift, each leg's angle and stretch. */
-const KEY_FLOATS = 9;
+/** What an animal's drawing reads, to know whether it would come out as last frame: x, z, yaw, phase, gait, sit, lie, speed, size, tilt. And what it comes out as: the paws' ground, the body's pitch and lift, each leg's angle and stretch. */
+const KEY_FLOATS = 10;
 const OUT_FLOATS = 14;
 const KEY = new Float64Array(KEY_FLOATS);
 /** The ground the body aims at under each paw (over the origin), beside `PAWS`, the ground exactly under them. */
@@ -144,8 +155,9 @@ export class AnimalArt {
   private readonly headTurn: Float32Array;
   private readonly tailShare: Float32Array;
   private readonly noseDown: Float32Array;
-  /** The rows being drawn that sniff at something (1), none among the residents. */
-  private sniffs: Uint8Array | null = null;
+  private readonly tilt: Float32Array;
+  /** The dogs whose rows are being drawn, null while the residents' are: none of those does anything (`DogPlacing.doing`). */
+  private dogs: DogPlacing | null = null;
   private drawnByBody: Uint8Array | null = null;
   private clock = 0;
   /** How many of the per-animal rows are residents'; the dogs' come after them. */
@@ -198,6 +210,7 @@ export class AnimalArt {
     this.cacheKey = new Float64Array(capacity * KEY_FLOATS);
     this.cacheOut = new Float64Array(capacity * OUT_FLOATS);
     this.noseDown = new Float32Array(capacity);
+    this.tilt = new Float32Array(capacity);
     this.sit = new Float32Array(capacity);
     this.lie = new Float32Array(capacity);
     this.petUntil = new Float64Array(capacity).fill(-Infinity);
@@ -237,22 +250,22 @@ export class AnimalArt {
     }
     for (let at = 0; at < this.kinds.length; at++) this.kinds[at]!.drawn = 0;
     sight.probe.radius = SIGHT_RADIUS;
-    this.sniffs = null;
+    this.dogs = null;
     this.drawnByBody = drawn;
     this.drawRows(poses, 0, Math.min(poses.count, this.residents), sight);
     if (dogs !== null) {
-      this.sniffs = dogs.sniffs;
+      this.dogs = dogs;
       this.drawRows(dogs.poses, this.residents, Math.min(dogs.poses.count, this.unseenSeconds.length - this.residents), sight);
-      this.placeNecks(Math.min(dogs.poses.count, this.unseenSeconds.length - this.residents));
+      this.placeNecks(dogs.poses, Math.min(dogs.poses.count, this.unseenSeconds.length - this.residents));
       this.leashes.update(poses, dogs, wallDt);
     }
     this.drawBodies();
     for (let at = 0; at < this.kinds.length; at++) this.finish(this.kinds[at]!);
     if (this.steps === null || !this.steps.begin()) return;
-    this.sniffs = null;
+    this.dogs = null;
     this.treadSnow(this.steps, poses, 0, Math.min(poses.count, this.residents), drawn);
     if (dogs === null) return;
-    this.sniffs = dogs.sniffs;
+    this.dogs = dogs;
     this.treadSnow(this.steps, dogs.poses, this.residents, Math.min(dogs.poses.count, this.unseenSeconds.length - this.residents), drawn);
   }
 
@@ -273,13 +286,17 @@ export class AnimalArt {
   }
 
   /** Where the leashes of the first `count` dogs end: on their necks as they were just drawn. */
-  private placeNecks(count: number): void {
+  private placeNecks(poses: AnimalPoses, count: number): void {
     const { necks } = this.leashes;
     for (let dog = 0; dog < count; dog++) {
       const row = this.residents + dog;
-      neckTop(ANIMAL_SHAPES[SPECIES.dog]!, this.sit[row]!, this.lie[row]!, necks, dog * NECK_FLOATS);
+      const shape = ANIMAL_SHAPES[SPECIES.dog]!;
+      const size = animalScale(SPECIES.dog, poses.look[dog]!, poses.age[dog]!);
+      neckTop(shape, this.sit[row]!, this.lie[row]!, necks, dog * NECK_FLOATS);
       const lift = this.bodyState[row * LIFT_FLOATS + 1]!;
-      if (!Number.isNaN(lift)) necks[dog * NECK_FLOATS + 1] = necks[dog * NECK_FLOATS + 1]! + lift;
+      // Bowed down the neck is lower, by its distance ahead of the middle.
+      necks[dog * NECK_FLOATS + 1] = (necks[dog * NECK_FLOATS + 1]! + (Number.isNaN(lift) ? 0 : lift) - (Math.sin(this.tilt[row]!) * shape.bodyLength) / 2) * size;
+      necks[dog * NECK_FLOATS] = necks[dog * NECK_FLOATS]! * size;
     }
   }
 
@@ -316,7 +333,8 @@ export class AnimalArt {
       PLACE[AT.y] = FEET_Y;
       PLACE[AT.z] = poses.z[row]!;
       PLACE[AT.yaw] = poses.yaw[row]!;
-      PLACE[AT.size] = growthOf(poses.age[row]!);
+      PLACE[AT.size] = animalScale(species, poses.look[row]!, poses.age[row]!);
+      PLACE[AT.tilt] = this.tilt[resident]!;
       PLACE[AT.phase] = (poses.stride[row]! / STRIDE_RADIANS_PER_METRE) * ((2 * Math.PI) / (shape.stride * PLACE[AT.size]!));
       PLACE[AT.gait] = Math.min(1, poses.speed[row]! / SPECIES_SPEED[species]!);
       PLACE[AT.speed] = poses.speed[row]!;
@@ -359,15 +377,26 @@ export class AnimalArt {
     this.tailShare[resident] = this.tailShare[resident]! + ((petted && liked ? 1 : 0) - this.tailShare[resident]!) * ease;
     TURNS[0] = this.headTurn[resident]!;
     TURNS[1] = this.tailShare[resident]! * TAIL_SWING[species]! * Math.sin(2 * Math.PI * TAIL_HZ[species]! * this.clock);
-    const isSniffing = this.sniffs !== null && this.sniffs[row] === 1;
-    this.noseDown[resident] = this.noseDown[resident]! + ((isSniffing ? 1 : 0) - this.noseDown[resident]!) * ease;
-    TURNS[2] = this.noseDown[resident]! * (NOD + SNIFF_NOD * Math.sin(2 * Math.PI * SNIFF_HZ * this.clock));
+    const doing = this.doingOf(row);
+    const mouth = this.dogs === null ? 0 : this.dogs.mouths[row]!;
+    this.noseDown[resident] = this.noseDown[resident]! + ((doing === DOING.sniffs ? 1 : doing === DOING.hides ? COWER : 0) - this.noseDown[resident]!) * ease;
+    // Bowed down it still looks at the other.
+    const rears = doing === DOING.lunges ? REAR * (0.6 + 0.4 * Math.sin(2 * Math.PI * REAR_HZ * this.clock)) : 0;
+    const chest = (doing === DOING.bows ? BOW : 0) - rears - mouth * BARK_CHEST;
+    this.tilt[resident] = this.tilt[resident]! + (chest - this.tilt[resident]!) * (mouth > 0 ? 1 : ease);
+    if (Math.abs(this.tilt[resident]!) < LEVEL) this.tilt[resident] = 0;
+    TURNS[2] = this.noseDown[resident]! * (NOD + SNIFF_NOD * Math.sin(2 * Math.PI * SNIFF_HZ * this.clock)) - mouth * BARK_HEAD - Math.max(0, this.tilt[resident]!);
   }
 
-  /** How animal `resident`, row `row` of `poses`, holds itself (`POSTURE`). Still: sitting, then after `LIE_AFTER_SECONDS` of rest (the crowd's `activityClock`) lying, unless a hand is on it, which it sits up for; moving, or sniffing at something: standing. */
+  /** What the animal of row `row` being drawn does (`DOING`). */
+  private doingOf(row: number): number {
+    return this.dogs === null ? DOING.nothing : this.dogs.doing[row]!;
+  }
+
+  /** How animal `resident`, row `row` of `poses`, holds itself (`POSTURE`). Still: sitting, then after `LIE_AFTER_SECONDS` of rest (the crowd's `activityClock`) lying, unless a hand is on it, which it sits up for; moving, or at something (`DOING`): standing. */
   private postureOf(poses: AnimalPoses, row: number, resident: number, species: number): number {
     if (poses.lying[row] === 1) return POSTURE.lies;
-    if (poses.speed[row]! >= ANIMAL_STILL_SPEED || (this.sniffs !== null && this.sniffs[row] === 1)) return POSTURE.stands;
+    if (poses.speed[row]! >= ANIMAL_STILL_SPEED || this.doingOf(row) !== DOING.nothing) return POSTURE.stands;
     return this.clock >= this.petUntil[resident]! && poses.activityClock[row]! >= LIE_AFTER_SECONDS[species]! ? POSTURE.lies : POSTURE.sits;
   }
 
@@ -479,6 +508,7 @@ export class AnimalArt {
     KEY[6] = PLACE[AT.lie]!;
     KEY[7] = PLACE[AT.speed]!;
     KEY[8] = PLACE[AT.size]!;
+    KEY[9] = PLACE[AT.tilt]!;
     const key = resident * KEY_FLOATS;
     const out = resident * OUT_FLOATS;
     let same = this.cacheOn[resident] === 1;
@@ -532,7 +562,7 @@ export class AnimalArt {
     const lift = was === was ? this.bodyState[at + 1]! + (wantLift - this.bodyState[at + 1]!) * this.groundEase : wantLift;
     this.bodyState[at] = Math.max(exactPitch - PITCH_CAP, Math.min(exactPitch + PITCH_CAP, pitch));
     this.bodyState[at + 1] = Math.max(exactWantLift - LIFT_CAP * (1 - STRETCH_LEAST) * (shape.leg - PAW_HEIGHT), Math.min(exactWantLift + LIFT_CAP * (STRETCH_MOST - 1) * (shape.leg - PAW_HEIGHT), lift));
-    LIFT[0] = this.bodyState[at]!;
+    LIFT[0] = this.bodyState[at]! + PLACE[AT.tilt]! * STANCED[STANCE.walk]!;
     LIFT[1] = this.bodyState[at + 1]! + bob;
     // The paws stand where the drawn body plants them, on the ground exactly there.
     STANCED[STANCE.pitch] = LIFT[0]!;

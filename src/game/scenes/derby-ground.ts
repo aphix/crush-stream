@@ -6,6 +6,7 @@ import { detAtan2, detCos, detSin, hypot2, PART_FAMILY } from "../kernel/physics
 import { SURFACE_IDS } from "../world/catalog.ts";
 import { SURFACE } from "../world/constants.ts";
 import { Ground } from "../world/ground.ts";
+import { Surface } from "../world/surfaces.ts";
 import { raisePlateaus, type Plateau } from "../world/terrain.ts";
 import { DERBY_ARENA } from "./constants.ts";
 import { SUNK_CAR_DEPTH } from "./fleet.ts";
@@ -199,10 +200,11 @@ export const DERBY_BOXES: readonly DerbyBox[] = [
 /**
  * The collider of a listed box. What stands flush against the ring wall (tyres, containers, pads) goes on `containmentDepth` m behind its drawn
  * back, as the wall's own collider does: its back is no way out. A wreck on its side on a tyre stack, its middle past the stack's, was pushed out
- * by that back into the wall for 3.5 s and ended 1 m through it (truck, east ramp's -z side, 30 degrees off square). A K-rail stands off the wall: a wreck can lie behind it.
+ * by that back into the wall for 3.5 s and ended 1 m through it (truck, east ramp's -z side, 30 degrees off square). Behind a K-rail are at most 0.6 m of floor: room for a torn
+ * part, which meets the rail as drawn, and for no car (`forBodies`): the rails' backs pushed a police car on its side there through the wall.
  */
-function colliderOf(b: DerbyBox): DerbyBox {
-  if (b.kind === DERBY_PROP.wall || b.kind === DERBY_PROP.rail) return b;
+function colliderOf(b: DerbyBox, forBodies: boolean): DerbyBox {
+  if (b.kind === DERBY_PROP.wall || (b.kind === DERBY_PROP.rail && !forBodies)) return b;
   const back = containmentDepth / 2;
   const reach = hypot2(b.x, b.z);
   return { ...b, x: b.x + (b.x / reach) * back, z: b.z + (b.z / reach) * back, hx: b.hx + back };
@@ -271,6 +273,8 @@ export class DerbyGround extends Ground {
   readonly surfaces = new Uint8Array(NODES * NODES).fill(FLOOR);
   /** Per prism (its index in `DERBY_BOXES` is its collider id): a knocked prop, none here, kept for the one contact rule. */
   private readonly knocked = new Uint8Array(DERBY_BOXES.length);
+  /** The boxes as a car's footprint meets them (`colliderOf`, `forBodies`); tyres, hull points and torn parts ask this ground's own. */
+  readonly bodies = new Surface();
 
   constructor() {
     super();
@@ -293,14 +297,22 @@ export class DerbyGround extends Ground {
       unbounded: true,
     });
     for (const [id, listed] of DERBY_BOXES.entries()) {
-      const b = colliderOf(listed);
-      this.addPrism({ x: b.x, z: b.z, yaw: b.yaw, hx: b.hx, hz: b.hz, base: DERBY_PRISM_BASE, top: b.height, id });
+      for (const surface of [this, this.bodies]) {
+        const b = colliderOf(listed, surface === this.bodies);
+        surface.addPrism({ x: b.x, z: b.z, yaw: b.yaw, hx: b.hx, hz: b.hz, base: DERBY_PRISM_BASE, top: b.height, id });
+      }
     }
     this.seal();
+    this.bodies.seal();
   }
 
   /** The world's end-of-slice hook for a car in the arena: its footprint against the prisms (the rises are the ground, the point query's). */
   contact(car: DeformableCar, index: number, hits: PropHits, dt: number): void {
-    propContact(car, index, this, this.knocked, hits, dt);
+    const { bodies } = this;
+    propContact(car, index, bodies, this.knocked, hits, dt);
+    // The bench reads the scene's ground.
+    this.prismQueries = bodies.prismQueries;
+    this.prismsVisited = bodies.prismsVisited;
+    this.prismTouches = bodies.prismTouches;
   }
 }

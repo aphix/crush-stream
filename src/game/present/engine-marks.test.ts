@@ -8,6 +8,7 @@ import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
 import { SNOW_RELIEF } from "../vehicle/snow-relief.ts";
 import { FOOTPRINT, KIND, SNOW_MAP_UNIFORMS, TREAD } from "./snow-tracks.ts";
 import { applyMarkMap, SkidMarks, type MarkRenderer } from "./engine-marks.ts";
+import { lensAt } from "./snow-lens.test-util.ts";
 import { OFF_MENU, TRACKS } from "../world/tracks/index.ts";
 import { Track } from "../world/track.ts";
 import { FLAT_GROUND } from "../world/ground.ts";
@@ -566,13 +567,12 @@ describe("given snow on the street", () => {
     expect(marks["quads"], "he himself again").toBe(2);
   });
 
-  // mutation: sed -i 's/^    const byFoot = this.afoot \&\& .*/    const byFoot = this.afoot;/' src/game/present/engine-marks.ts
   it("when he stands still and the lens is 40 m from him, then the fine window lies where it looks, not toward him", () => {
     MATERIAL_SNOW.value = 1;
     SNOW_RELIEF.value = 1;
     const { marks, renderer } = settledMarks();
     marks.walk([walkerWith(false), walkerWith(false), walkerWith(false), walkerWith(false)], DRAWN);
-    marks.flush(renderer, 0.001, 49, 0, 40, 0);
+    marks.flush(renderer, 0.001, 49, 0, lensAt([40, 2, 0], [49, 0, 0]));
     const { x, z } = SNOW_MAP_UNIFORMS.uSnowRect.value;
     expect(x + 0.5 / z, "the window's middle (m)").toBeGreaterThan(45);
     SNOW_RELIEF.value = 0;
@@ -687,36 +687,34 @@ describe("given snow on the street", () => {
     SNOW_RELIEF.value = 0;
   });
 
-  // mutation: sed -i 's/^    this.afoot = own?.active === true;/    this.afoot = false;/' src/game/present/engine-marks.ts
-  it("when the player walks 40 m from his car, then the fine window is round his feet; back in it, round the car", () => {
+  it("when the player walks 40 m away from the camera, then the fine window stays on the ground the camera shows; when the camera comes after him, it is before the lens again", () => {
     MATERIAL_SNOW.value = 1;
     SNOW_RELIEF.value = 1;
     const { marks, renderer } = settledMarks();
     const own = walkerWith(false);
     own.gait.plant.set([40, 0, 12]);
     const others = [walkerWith(false), walkerWith(false), walkerWith(false)];
-    /** Where the fine window's middle is. */
-    const middle = () => {
-      marks.flush(renderer, WALL_DT, ...FOCUS);
-      const { x, y, z } = SNOW_MAP_UNIFORMS.uSnowRect.value;
-      return [x + 0.5 / z, y + 0.5 / z] as const;
+    /** Where the fine window's middle is with the lens at (x, z), 2 m up, looking along +x. */
+    const middle = (x: number, z: number) => {
+      marks.flush(renderer, WALL_DT, x, z, lensAt([x, 2, z], [x + 9, 0, z]));
+      const rect = SNOW_MAP_UNIFORMS.uSnowRect.value;
+      return [rect.x + 0.5 / rect.z, rect.y + 0.5 / rect.z] as const;
     };
     marks.walk([...others, own], DRAWN);
-    expect(Math.hypot(middle()[0] - 40, middle()[1] - 12), "from his feet (m)").toBeLessThan(3);
-    own.active = false;
+    expect(Math.hypot(middle(0, 0)[0] - 9, middle(0, 0)[1]), "from what the lens looks at (m)").toBeLessThan(4);
+    own.gait.plant.set([80, 0, 12]);
     marks.walk([...others, own], DRAWN);
-    expect(Math.hypot(middle()[0] - FOCUS[0], middle()[1] - FOCUS[1]), "from the car (m)").toBeLessThan(3);
+    expect(Math.hypot(middle(40, 12)[0] - 49, middle(40, 12)[1] - 12), "from what it looks at where it has come (m)").toBeLessThan(4);
     marks.dispose();
   });
 
-  // mutation: sed -i 's/^const FINE_AHEAD = 9;/const FINE_AHEAD = 900;/' src/game/present/engine-marks.ts
-  it("when the camera films the car from 40 m off, then the snow before the lens is in the fine window; from 5 m off, the window is round the car", () => {
+  it("when the camera films the car from 40 m off, then the snow before the lens is in the fine window; from 5 m off, the car is well inside it", () => {
     MATERIAL_SNOW.value = 1;
     SNOW_RELIEF.value = 1;
     const { marks, renderer } = settledMarks();
     /** How far (m) a point `ahead` m from an eye `off` m beside the car, toward it, is inside the fine window. */
     const inside = (off: number, ahead: number) => {
-      marks.flush(renderer, WALL_DT, ...FOCUS, FOCUS[0] + off, FOCUS[1]);
+      marks.flush(renderer, WALL_DT, ...FOCUS, lensAt([FOCUS[0] + off, 2, FOCUS[1]], [FOCUS[0], 0.5, FOCUS[1]]));
       const { x, y, z } = SNOW_MAP_UNIFORMS.uSnowRect.value;
       const atX = (FOCUS[0] + off - ahead - x) * z;
       const atZ = (FOCUS[1] - y) * z;
@@ -724,7 +722,7 @@ describe("given snow on the street", () => {
     };
     expect(inside(40, 3), "3 m before the lens").toBeGreaterThan(1);
     expect(inside(40, 15), "15 m before it").toBeGreaterThan(1);
-    expect(inside(5, 5), "the car itself").toBeGreaterThan(8);
+    expect(inside(5, 5), "the car itself").toBeGreaterThan(5);
     marks.dispose();
   });
 

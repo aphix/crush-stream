@@ -1,5 +1,5 @@
 import type { Obstacles } from "../ai/obstacles.ts";
-import { actorOfAsk, actorOfCopSubject, askSubject, CHASE_STEP_STRIDE, copOfAsk, copOfCopSubject, EVENT_KIND, EVENT_TRIPLE, PLAYER_ACTORS, playerCopSubject } from "../ai/civilians/civilian-constants.ts";
+import { actorOfAsk, actorOfChase, actorOfCopSubject, askSubject, CHASE_STEP_STRIDE, chaseSubject, copOfAsk, copOfCopSubject, EVENT_KIND, EVENT_TRIPLE, PLAYER_ACTORS, playerCopSubject, whyOfChase } from "../ai/civilians/civilian-constants.ts";
 import type { CrowdWalkers } from "../ai/civilians/crowd-walkers.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import type { ChaseHud } from "../hud/hud-store.ts";
@@ -10,7 +10,7 @@ import { EFFECT } from "../present/effect-synth.ts";
 import type { CitySounds } from "./engine-audio-effects.ts";
 import type { DarkAt } from "../vehicle/street-lamps.ts";
 import type { SeatTable } from "../scenes/seat-table.ts";
-import { CHASE_STEP, RUNG } from "../ai/openworld-crime/chase-ladder.ts";
+import { CHASE_STEP, RUNG, WHY, WHY_TEXT } from "../ai/openworld-crime/chase-ladder.ts";
 import { HOLD } from "../ai/openworld-crime/player-hold.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
@@ -167,6 +167,8 @@ export class OpenWorldLaw {
   private readonly nuisances: NuisanceWatch;
   /** Per player: the crowd second of the last `chaseStep` of him this peer took. */
   private readonly stepHeardAt = new Float64Array(PLAYER_ACTORS).fill(-1);
+  /** Per player: the crowd second of the log's last word of him as this law was made, where that has the police after him still: another host's police, who are gone (`endOldChases`). NaN for none. */
+  private readonly oldChaseAt = new Float64Array(PLAYER_ACTORS).fill(NaN);
   /** The crowd second somebody last saw a player play the fool. */
   private fooledAt = -Infinity;
   private shoveSeconds: number;
@@ -186,7 +188,10 @@ export class OpenWorldLaw {
     // A law made over a city already under way answers no shove its log has.
     this.shoveSeconds = this.askSeconds = crowd.crowdSeconds;
     const log = crowd.eventLog();
-    for (let at = 0; at + EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) if (log[at] === EVENT_KIND.walker && log[at + 2]! > this.shoveSeconds) this.shovesAhead.add(log[at + 2]!);
+    for (let at = 0; at + EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) {
+      if (log[at] === EVENT_KIND.walker && log[at + 2]! > this.shoveSeconds) this.shovesAhead.add(log[at + 2]!);
+      if (log[at] === EVENT_KIND.chaseStep) this.oldChaseAt[actorOfChase(log[at + 1]!)] = log[at + 1]! % CHASE_STEP_STRIDE === CHASE_STEP.none ? NaN : log[at + 2]!;
+    }
     const traffic = ports.traffic();
     this.rides = traffic === null ? new ArrestRides(() => ports.cars()) : null;
     this.scene = new CrimeScene(
@@ -219,7 +224,7 @@ export class OpenWorldLaw {
         footFelled: (actor, vx, vy, vz) => ports.fells(actor, vx, vy, vz),
         footGripped: (actor, cop, seconds) => crowd.raiseEvent(EVENT_KIND.footGrip, playerCopSubject(actor, cop), seconds),
         footArrested: (actor, cop, seconds) => crowd.raiseEvent(EVENT_KIND.footArrest, playerCopSubject(actor, cop), seconds),
-        chaseStep: (actor, step, seconds) => crowd.raiseEvent(EVENT_KIND.chaseStep, actor * CHASE_STEP_STRIDE + step, seconds),
+        chaseStep: (actor, step, seconds, why) => crowd.raiseEvent(EVENT_KIND.chaseStep, chaseSubject(actor, step, why), seconds),
         driverActor: (carIndex) => ports.driverActor(carIndex),
         carOfActor: (actor) => this.carOfActor(actor),
         driverDoor: (carIndex, out) => {
@@ -266,6 +271,7 @@ export class OpenWorldLaw {
       this.hearHelped(crowdSeconds);
       this.hearSpared();
       this.hearFootEvents(authority);
+      if (authority) this.endOldChases(crowdSeconds);
       this.feedFoot();
       this.hearShoves(authority);
       const shared = ports.shared();
@@ -478,12 +484,22 @@ export class OpenWorldLaw {
     }
   }
 
+  /** Host: a chase the log has from the host before ended with his police, and nobody has said so: who joins now would take it for one of this law's. Said after that word's second, or it would be heard before it. */
+  private endOldChases(crowdSeconds: number): void {
+    const { ladder } = this.scene.foot;
+    for (let actor = 0; actor < PLAYER_ACTORS; actor++) {
+      if (!(this.oldChaseAt[actor]! < crowdSeconds) || ladder.step[RUNG.player + actor] !== CHASE_STEP.none) continue;
+      this.oldChaseAt[actor] = NaN;
+      this.crowd.raiseEvent(EVENT_KIND.chaseStep, chaseSubject(actor, CHASE_STEP.none, WHY.unknown), crowdSeconds);
+    }
+  }
+
   /** The host's word of a chase's step, taken once, when this peer's clock reaches it. */
   private hearChaseStep(subject: number, seconds: number): void {
-    const actor = Math.floor(subject / CHASE_STEP_STRIDE);
-    if (actor >= PLAYER_ACTORS || seconds <= this.stepHeardAt[actor]! || seconds > this.scene.foot.seconds) return;
+    const actor = actorOfChase(subject);
+    if (seconds <= this.stepHeardAt[actor]! || seconds > this.scene.foot.seconds) return;
     this.stepHeardAt[actor] = seconds;
-    this.scene.hearChaseStep(actor, subject % CHASE_STEP_STRIDE);
+    this.scene.hearChaseStep(actor, subject % CHASE_STEP_STRIDE, whyOfChase(subject));
   }
 
   /** A dummy for `strike` of somebody of `kind`, dressed as her row of `poses` is drawn, reported to the engine as hers (`LawEnginePorts.threw`); its slot, -1 for none. */
@@ -676,6 +692,11 @@ export class OpenWorldLaw {
     else this.scene.playerStruck(seconds, actor);
   }
 
+  /** Player `actor` sat down beside a cop in his car, who takes him for a threat: the law knows at once. */
+  satByCop(seconds: number, actor: number): void {
+    this.scene.playerFought(seconds, actor, WHY.inCopCar);
+  }
+
   copMet(ray: LookRay, radius: number, reach: number, out: Meeting): Meeting {
     return this.scene.copMet(ray, radius, reach, out);
   }
@@ -686,7 +707,12 @@ export class OpenWorldLaw {
 
   /** Player `actor`'s shot was fired: the law knows at once, seen or not. */
   playerFired(seconds: number, actor = this.ports.ownActor()): void {
-    this.scene.playerFought(seconds, actor);
+    this.scene.playerFought(seconds, actor, WHY.fired);
+  }
+
+  /** What this machine's player was arrested for, in words; empty when nobody has said. */
+  arrestedFor(): string {
+    return WHY_TEXT[this.scene.foot.ladder.why[RUNG.player + this.ports.ownActor()]!] ?? "";
   }
 
   dispose(): void {

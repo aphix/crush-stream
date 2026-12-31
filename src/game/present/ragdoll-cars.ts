@@ -12,6 +12,7 @@ import { hypot3 } from "../kernel/physics-core.js";
 import { store3f, store4f } from "../kernel/store.ts";
 import { PURSE_BODIES, type Purses } from "./ragdoll-purse.ts";
 import { CAR_BOX } from "./ragdoll-props.ts";
+import { BALL_FLOATS, HungProxies } from "./hung-proxies.ts";
 import { BELT_Y, BOX_FLOATS, PANE_CORNERS, PANE_FLOATS, PANE_GONE, PANES, PROXY_BOXES, ProxyFitter, UNDER } from "./ragdoll-proxy.ts";
 import type { Doll } from "./ragdoll-body.ts";
 import { KEPT_OFF, PartReach } from "./ragdoll-reach.ts";
@@ -119,6 +120,7 @@ export class CarProxies {
   /** Per pane, 1 when its fit spans no volume (a pane crushed flat): no hull, until the fit moves. */
   private readonly paneFlat = new Uint8Array(MAX_CARS * PANES);
   private readonly fitter = new ProxyFitter();
+  private readonly hung = new HungProxies();
   /** Each car's fitted leaves (`BOX_FLOATS` each) and pane slabs (`PANE_FLOATS` each), kept for `cull`, which puts those near a dummy in the world. */
   private readonly leafFits = new Float64Array(MAX_CARS * PROXY_BOXES * BOX_FLOATS);
   private readonly paneFits = new Float64Array(MAX_CARS * PANES * PANE_FLOATS);
@@ -157,6 +159,7 @@ export class CarProxies {
   load(R: Rapier, world: World): void {
     this.R = R;
     this.world = world;
+    this.hung.load(R, world);
     this.cuboid = new R.Cuboid(1, 1, 1);
     for (let i = 0; i < MAX_CARS; i++) this.carBodies.push(world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(0, -100, i * 10)));
     this.barrierBody = world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(0, -100, -10));
@@ -308,6 +311,7 @@ export class CarProxies {
       this.shape(i, cage, lift, bits, car.style.proxyBelt ?? BELT_Y);
     }
     this.paneBits[i] = bits;
+    this.hung.fit(i, car.hungBody ?? null, this.drawn[i]!);
   }
 
   /**
@@ -333,6 +337,8 @@ export class CarProxies {
     const c = this.panes[s];
     if (c) {
       c.setEnabled(true);
+      // The car may have been out of the world meanwhile, which took the slab's groups (`disable`).
+      c.setCollisionGroups(carGroups(i));
     } else {
       if (this.paneFlat[s] === 1) return false;
       const R = this.R!;
@@ -374,6 +380,7 @@ export class CarProxies {
       this.shapes[i * PROXY_BOXES + k] = null;
     }
     this.shapeN[i] = 0;
+    this.hung.hideAll(i);
     for (let p = 0; p < PANES; p++) this.hidePane(i * PANES + p);
     this.paneBits[i] = -1;
     this.fitted[i] = null;
@@ -432,6 +439,20 @@ export class CarProxies {
       const want = everything || this.within(this.paneFits, paneO + p * PANE_FLOATS, this.paneFits[paneO + p * PANE_FLOATS + 3]!, this.ptN, shown ? NEAR_HOLD : 0);
       if (want && !shown) this.showPane(i, p);
       else if (!want && shown) this.hidePane(s);
+    }
+    this.cullHung(i, everything);
+  }
+
+  /** The solids of a body hung on car `i` go by the torsos, as the panes do. */
+  private cullHung(i: number, everything: boolean): void {
+    const balls = this.hung.balls(i);
+    if (balls === null) return;
+    for (let o = 0; o < balls.length; o += BALL_FLOATS) {
+      const k = o / BALL_FLOATS;
+      const shown = this.hung.isShown(i, k);
+      const want = everything || this.within(balls, o, balls[o + 3]!, this.ptN, shown ? NEAR_HOLD : 0);
+      if (want && !shown) this.hung.show(i, k, this.carBodies[i]!);
+      else if (!want && shown) this.hung.hide(i, k);
     }
   }
 
