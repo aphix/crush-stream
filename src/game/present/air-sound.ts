@@ -18,7 +18,7 @@ const DRIVE = 4;
 const SPEAKER_LEVEL = 0.6;
 const HISS_LEVEL = 0.02;
 const HISS_S = 2;
-/** Brings her own voice, with the World slider where a new game has it, to the loudness it is made with: about that of a player's microphone. */
+/** Brings the voice, with the World slider where a new game has it, to the loudness it is made with: about that of a player's microphone. */
 const VOICE_LEVEL = 1 / busGain(DEFAULT_VOLUMES.world, BUS_FULL.ambient);
 const CURVE_POINTS = 257;
 /** So many radios are heard at once at most. */
@@ -66,10 +66,6 @@ class Tap {
     this.panner.positionY.value = tap.y;
     this.panner.positionZ.value = tap.z;
   }
-
-  dispose(): void {
-    this.panner.disconnect();
-  }
 }
 
 /** The pirate radio as one hears it: each line is one sound that goes both ways at once, plain from her mouth as a player's voice is heard (`HeardVoice`), and through the speakers of the radios near by. */
@@ -80,6 +76,7 @@ export class AirSound {
   private readonly voice: GainNode;
   private readonly hiss: GainNode;
   private readonly herself: HeardVoice;
+  private readonly level: GainNode;
   private readonly radios: readonly Tap[];
   private noise: AudioBuffer | null = null;
   private playing: { readonly key: number; readonly sources: readonly AudioBufferSourceNode[] } | null = null;
@@ -99,9 +96,12 @@ export class AirSound {
     this.voice.connect(low);
     this.hiss.connect(low);
     low.connect(high).connect(speaker);
+    this.level = context.createGain();
+    this.level.gain.value = VOICE_LEVEL;
+    this.level.connect(out);
     this.herself = new HeardVoice(context);
-    this.voice.connect(this.herself.gain).connect(out);
-    this.radios = Array.from({ length: RADIOS_HEARD }, () => new Tap(context, speaker, out));
+    this.voice.connect(this.herself.gain).connect(this.level);
+    this.radios = Array.from({ length: RADIOS_HEARD }, () => new Tap(context, speaker, this.level));
   }
 
   /** Once a frame: what is `heard` (null: nothing); `rate` is the presented time's. */
@@ -120,14 +120,13 @@ export class AirSound {
     if (this.playing === null) return;
     const now = this.context.currentTime;
     this.playing.sources[0]!.playbackRate.value = slowRate(rate);
-    this.herself.follow(VOICE_LEVEL, away);
+    this.herself.follow(1, away);
     for (let tap = 0; tap < this.radios.length; tap++) this.radios[tap]!.follow(radios[tap]!, now);
   }
 
   dispose(): void {
     this.stop();
-    this.herself.gain.disconnect();
-    for (const radio of this.radios) radio.dispose();
+    this.level.disconnect();
   }
 
   private start(line: VoiceLine, at: number): void {
