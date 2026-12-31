@@ -963,7 +963,7 @@ export class MoverFleet {
     else if (this.driver.pass.heldByTurn(id)) this.rerouteFrom(slot, this.spot[slot]!, true);
     // The swing into its space is laid for whoever stands behind that one now, not for who did when it set off, until it looks into it.
     if (this.driver.remaining(id, this.routes[slot]!) > PARK_LOOK) this.planner.layPullIn(this.routes[slot]!, this.spot[slot]!, carBehind(this.context, this.spot[slot]!, id));
-    if (this.seconds > this.dueAt[slot]! && !this.isHalted(slot) && !this.context.ports.roped(id) && this.unseenAndFar(slot, car) && !spotBlocked(this.context, this.spot[slot]!, id)) this.standInSpace(slot);
+    if (this.seconds > this.dueAt[slot]! && !this.isHalted(slot) && !this.context.ports.roped(id) && this.unseenAndFar(slot, car) && spotUnseen(this.context, this.spot[slot]!, id)) this.standInSpace(slot);
     // Whoever else drives it is on no route: how near its end the traffic's driver last was says nothing of where the car is now.
     else if (this.handles[slot]!.driver !== null || !this.driver.arrived(id, this.routes[slot]!, speed)) return;
     else if (this.offSpace(slot, this.spot[slot]!)) {
